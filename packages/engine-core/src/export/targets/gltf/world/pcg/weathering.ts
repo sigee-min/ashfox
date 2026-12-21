@@ -7,7 +7,7 @@ export type PcgTileLevel = (typeof PCG_HLOD_LEVELS)[number];
 
 /** Each HLOD ancestor spans two quadtree levels (4x4 = 16 children). */
 export const PCG_LEVEL_RATIO = 4;
-export const PCG_MAX_MATERIAL_WEIGHTS = 4;
+const PCG_MAX_MATERIAL_WEIGHTS = 4;
 
 /** Bounded point/cell sample from the shared PCG terrain, water and climate fields. */
 export interface PcgFieldSample {
@@ -37,7 +37,7 @@ export interface PcgMaterialWeight {
   readonly weight: number;
 }
 
-export interface PcgWeathering {
+interface PcgWeathering {
   readonly moss: number;
   readonly wet: number;
   readonly snow: number;
@@ -48,7 +48,7 @@ export interface PcgWeathering {
   readonly roughnessDelta: number;
 }
 
-export interface PcgMacroColor {
+interface PcgMacroColor {
   readonly albedo: PcgVec3;
   readonly roughness: number;
   readonly wetMask: number;
@@ -56,7 +56,7 @@ export interface PcgMacroColor {
   readonly weathering: PcgWeathering;
 }
 
-export const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
@@ -74,7 +74,7 @@ const assertFinite = (v: number, label: string): number => {
 };
 
 /** Validates and clamps one field sample so downstream reduction stays bounded and fail-closed. */
-export const sanitizeFieldSample = (raw: PcgFieldSample): PcgFieldSample => {
+const sanitizeFieldSample = (raw: PcgFieldSample): PcgFieldSample => {
   const height = assertFinite(raw.height, 'height');
   const waterLevel = assertFinite(raw.waterLevel, 'waterLevel');
   const minHeight =
@@ -125,7 +125,7 @@ const WEAR_TINT: PcgVec3 = [0.76, 0.75, 0.73];
  * Pure weathering factors computed strictly from shared world fields so adjacent tiles and HLOD
  * levels agree continuously at borders and in motion.
  */
-export const evaluateWeathering = (
+const evaluateWeathering = (
   sample: PcgFieldSample,
   seaLevel: number,
   snowLineM = seaLevel + 96,

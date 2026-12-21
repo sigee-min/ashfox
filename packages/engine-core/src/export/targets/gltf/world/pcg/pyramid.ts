@@ -6,7 +6,6 @@ import {
   PCG_EDGE_SIDES,
   compareTileCoords,
   extractEdgeProfile,
-  pcgAffectedAncestors,
   pcgAffectedEdgeKeys,
   pcgChildCoords,
   pcgNextLevel,
@@ -35,7 +34,7 @@ import {
 } from './weathering';
 
 export const PCG_CHUNK_PAYLOAD_LIMIT_BYTES = 2_097_152;
-export const PCG_DEFAULT_GRID_RES = 16;
+const PCG_DEFAULT_GRID_RES = 16;
 
 export interface PcgLandmarkInput {
   readonly id: string;
@@ -520,7 +519,7 @@ const measureQuadMidpointError = (
 };
 
 /** Builds one 64 m leaf patch (LOD0, LOD1 or LOD2) from bounded shared fields. */
-export const buildLeafTile = (
+const buildLeafTile = (
   coord: PcgTileCoord,
   sampler: PcgFieldSampler,
   options?: PcgHlodOptions,
@@ -894,7 +893,7 @@ const mergeLandmarks = (children: readonly PcgTileSummary[]): readonly PcgLandma
  * Reduces 1..16 sparse child summaries (two quadtree levels) into one parent HLOD tile without
  * retaining any child tile or mesh references.
  */
-export const reduceParentTile = (
+const reduceParentTile = (
   parentCoord: PcgTileCoord,
   children: readonly PcgTileSummary[],
   options?: PcgHlodOptions,
@@ -995,7 +994,7 @@ export const reduceParentTile = (
 };
 
 /** Drops mesh buffers so ancestors only keep compact fixed-size summaries. */
-export const summarizeTile = (tile: PcgHlodTile): PcgTileSummary => {
+const summarizeTile = (tile: PcgHlodTile): PcgTileSummary => {
   const { mesh: _m, waterMesh: _w, ...summary } = tile;
   return summary;
 };
@@ -1111,12 +1110,6 @@ export const updateHlodLeaf = (
     totalTriangles: leaf.triangleCount + upper.totalTriangles,
   };
 };
-
-/** Returns the exact ancestor keys affected by editing one leaf tile. */
-export const affectedTileKeys = (leafCoord: PcgTileCoord): readonly string[] => [
-  pcgTileKey(leafCoord),
-  ...pcgAffectedAncestors(leafCoord).map(pcgTileKey),
-];
 
 /** Produces a watertight tile mesh stitched to mixed neighbors and corners with updated bounds/error. */
 export const stitchPyramidTile = (

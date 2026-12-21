@@ -2,7 +2,7 @@ import { PCG_HLOD_LEVELS, PCG_LEVEL_RATIO, type PcgTileLevel, type PcgVec3 } fro
 
 export const PCG_EDGE_SIDES = ['nx', 'px', 'nz', 'pz'] as const;
 export type PcgEdgeSide = (typeof PCG_EDGE_SIDES)[number];
-export type PcgCorner = 'nxnz' | 'pxnz' | 'nxpz' | 'pxpz';
+type PcgCorner = 'nxnz' | 'pxnz' | 'nxpz' | 'pxpz';
 
 /** Integer-addressed tile coordinate covering [tx*level, (tx+1)*level] x [tz*level, (tz+1)*level]. */
 export interface PcgTileCoord {
@@ -66,7 +66,7 @@ export interface PcgSeamAudit {
   readonly lightLeakCount: number;
 }
 
-export interface PcgEdgeSample {
+interface PcgEdgeSample {
   readonly height: number;
   readonly waterLevel: number;
   readonly ridgeMask: number;
@@ -82,7 +82,7 @@ export const pcgTileKey = (coord: PcgTileCoord): string => `${coord.level}:${coo
 export const compareTileCoords = (a: PcgTileCoord, b: PcgTileCoord): number =>
   a.level - b.level || a.tz - b.tz || a.tx - b.tx;
 
-export const pcgOppositeSide = (side: PcgEdgeSide): PcgEdgeSide =>
+const pcgOppositeSide = (side: PcgEdgeSide): PcgEdgeSide =>
   side === 'nx' ? 'px' : side === 'px' ? 'nx' : side === 'nz' ? 'pz' : 'nz';
 
 export const pcgNextLevel = (level: PcgTileLevel): PcgTileLevel | null => {
@@ -117,7 +117,7 @@ export const pcgChildCoords = (coord: PcgTileCoord): readonly PcgTileCoord[] => 
   return out;
 };
 
-export const pcgAffectedAncestors = (coord: PcgTileCoord): readonly PcgTileCoord[] => {
+const pcgAffectedAncestors = (coord: PcgTileCoord): readonly PcgTileCoord[] => {
   const out: PcgTileCoord[] = [];
   let cur = pcgParentCoord(coord);
   while (cur !== null) {
@@ -128,7 +128,7 @@ export const pcgAffectedAncestors = (coord: PcgTileCoord): readonly PcgTileCoord
 };
 
 /** Undirected canonical shared-edge key shared by adjacent same-level tiles. */
-export const pcgCanonicalEdgeKey = (coord: PcgTileCoord, side: PcgEdgeSide): string => {
+const pcgCanonicalEdgeKey = (coord: PcgTileCoord, side: PcgEdgeSide): string => {
   if (side === 'nx' || side === 'px') {
     const xIdx = side === 'px' ? coord.tx + 1 : coord.tx;
     return `x:${coord.level}:${xIdx}:${coord.tz}`;
@@ -210,7 +210,7 @@ export const extractEdgeProfile = (
 };
 
 /** Linearly samples an edge profile at world coordinate `worldU` clamped to its span. */
-export const sampleEdgeAt = (edge: PcgEdgeProfile, worldU: number): PcgEdgeSample => {
+const sampleEdgeAt = (edge: PcgEdgeProfile, worldU: number): PcgEdgeSample => {
   const raw = ((worldU - edge.originU) / edge.spanM) * edge.res;
   const clamped = raw < 0 ? 0 : raw > edge.res ? edge.res : raw;
   const i0 = Math.min(edge.res - 1, Math.floor(clamped));
@@ -238,7 +238,7 @@ export interface PcgEdgeLookup {
   ): PcgEdgeProfile | undefined;
 }
 
-export interface PcgStitchResult {
+interface PcgStitchResult {
   readonly maxAdjustmentM: number;
   readonly stitchedEdges: number;
   readonly stitchedCorners: number;

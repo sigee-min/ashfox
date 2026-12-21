@@ -22,3 +22,36 @@ export {
   type WorldManifestWire,
   type WorldNpcFileKind,
 } from '../../../../packages/library/sdk/spec/worldManifest';
+export {
+  PCG_CHUNK_PAYLOAD_LIMIT_BYTES,
+  buildHlodPyramid,
+  buildLeafLodChain,
+  encodeTileBinary,
+  stitchPyramidTile,
+  updateHlodLeaf,
+  type PcgHlodBuildResult,
+  type PcgHlodOptions,
+  type PcgHlodTile,
+  type PcgLandmarkInput,
+  type PcgLandmarkProxy,
+  type PcgTileSummary,
+} from '../export/targets/gltf/world/pcg/pyramid';
+export {
+  auditTileMesh,
+  auditTileSeam,
+  type PcgEdgeLookup,
+  type PcgEdgeProfile,
+  type PcgEdgeSide,
+  type PcgMeshAudit,
+  type PcgNeighborLevels,
+  type PcgSeamAudit,
+  type PcgTileCoord,
+  type PcgTileMesh,
+} from '../export/targets/gltf/world/pcg/seams';
+export {
+  type PcgFieldSample,
+  type PcgFieldSampler,
+  type PcgMaterialWeight,
+  type PcgTileLevel,
+  type PcgVec3,
+} from '../export/targets/gltf/world/pcg/weathering';
