@@ -29,27 +29,37 @@ float ashfoxCloudEffectiveSigma(float stormDeck, float contrast) {
 }
 
 // Smooth 3D gradient Perlin noise in [0, 1] (zero 2D slice banding).
+// Loops the 2 Z-slices (4 hash call sites vs 8 unrolled) to keep LLVM JIT compact across all callers.
 float ashfoxPerlin3(vec3 p) {
   vec3 i = floor(p);
   vec3 f = fract(p);
   vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-  float n000 = dot(ashfoxHash33(i + vec3(0.0, 0.0, 0.0)) * 2.0 - 1.0, f - vec3(0.0, 0.0, 0.0));
-  float n100 = dot(ashfoxHash33(i + vec3(1.0, 0.0, 0.0)) * 2.0 - 1.0, f - vec3(1.0, 0.0, 0.0));
-  float n010 = dot(ashfoxHash33(i + vec3(0.0, 1.0, 0.0)) * 2.0 - 1.0, f - vec3(0.0, 1.0, 0.0));
-  float n110 = dot(ashfoxHash33(i + vec3(1.0, 1.0, 0.0)) * 2.0 - 1.0, f - vec3(1.0, 1.0, 0.0));
-  float n001 = dot(ashfoxHash33(i + vec3(0.0, 0.0, 1.0)) * 2.0 - 1.0, f - vec3(0.0, 0.0, 1.0));
-  float n101 = dot(ashfoxHash33(i + vec3(1.0, 0.0, 1.0)) * 2.0 - 1.0, f - vec3(1.0, 0.0, 1.0));
-  float n011 = dot(ashfoxHash33(i + vec3(0.0, 1.0, 1.0)) * 2.0 - 1.0, f - vec3(0.0, 1.0, 1.0));
-  float n111 = dot(ashfoxHash33(i + vec3(1.0, 1.0, 1.0)) * 2.0 - 1.0, f - vec3(1.0, 1.0, 1.0));
-  float nx00 = mix(n000, n100, u.x);
-  float nx10 = mix(n010, n110, u.x);
-  float nx01 = mix(n001, n101, u.x);
-  float nx11 = mix(n011, n111, u.x);
-  return mix(mix(nx00, nx10, u.y), mix(nx01, nx11, u.y), u.z) * 0.5 + 0.5;
+  float sum = 0.0;
+  for (int z = 0; z < 2; z++) {
+    float fz = float(z);
+    float wz = z == 0 ? (1.0 - u.z) : u.z;
+    vec3 c0 = vec3(0.0, 0.0, fz);
+    vec3 c1 = vec3(1.0, 0.0, fz);
+    vec3 c2 = vec3(0.0, 1.0, fz);
+    vec3 c3 = vec3(1.0, 1.0, fz);
+    float a = mix(
+      dot(ashfoxHash33(i + c0) * 2.0 - 1.0, f - c0),
+      dot(ashfoxHash33(i + c1) * 2.0 - 1.0, f - c1),
+      u.x
+    );
+    float b = mix(
+      dot(ashfoxHash33(i + c2) * 2.0 - 1.0, f - c2),
+      dot(ashfoxHash33(i + c3) * 2.0 - 1.0, f - c3),
+      u.x
+    );
+    sum += mix(a, b, u.y) * wz;
+  }
+  return sum * 0.5 + 0.5;
 }
 
-// Rotated 3-octave 3D gradient Perlin FBM normalized across its natural range.
-float ashfoxPerlinFbm3(vec3 p) {
+// Rotated 3-octave 3D gradient Perlin FBM with exact analytical early-outs
+// (ashfoxPerlin3 max = 1.25 -> octaves 1+2 <= 0.575, octave 2 <= 0.20); returns -1.0 on skip.
+float ashfoxPerlinFbm3(vec3 p, float sNeed) {
   const mat3 rot = mat3(
     0.00, 0.80, 0.60,
     -0.80, 0.36, -0.48,
@@ -57,24 +67,42 @@ float ashfoxPerlinFbm3(vec3 p) {
   );
   float s = 0.0;
   vec3 q = p;
-  for (int i = 0; i < 3; i++) {
-    float w = i == 0 ? 0.54 : (i == 1 ? 0.30 : 0.16);
+  for (int o = 0; o < 3; o++) {
+    float w = o == 0 ? 0.54 : (o == 1 ? 0.30 : 0.16);
     s += w * ashfoxPerlin3(q);
-    q = rot * q * 2.08 + (i == 0 ? vec3(11.3, 5.7, 17.1) : vec3(7.1, 13.4, 3.9));
+    if (o < 2 && s + (o == 0 ? 0.575 : 0.20) <= sNeed) return -1.0;
+    if (o < 2) q = rot * q * 2.08 + (o == 0 ? vec3(11.3, 5.7, 17.1) : vec3(7.1, 13.4, 3.9));
   }
   return clamp((s - 0.28) / 0.44, 0.0, 1.0);
 }
 
-// Inverted 3D Worley F1 cellular noise in [0, 1] used to carve cauliflower billows and crevices.
+// Exact nearest-octant-first 3D Worley F1 cellular noise in [0, 1].
+// Iterates each axis in (0, +1, -1) order where 0 < dn2 <= df2 monotonically, so exact
+// lower-bound breaks skip entire slices/rows with a single hash call site for fast LLVM JIT.
 float ashfoxWorley3(vec3 p) {
   vec3 cell = floor(p);
   vec3 f = fract(p);
-  float minD2 = 1.73;
-  for (int z = -1; z <= 1; z++) {
-    for (int y = -1; y <= 1; y++) {
-      for (int x = -1; x <= 1; x++) {
-        vec3 off = vec3(float(x), float(y), float(z));
-        vec3 pt = off + ashfoxHash33(cell + off) * 0.85 + 0.075 - f;
+  vec3 base = 0.075 - f;
+  vec3 nearMask = step(vec3(0.5), f);
+  vec3 s = nearMask * 2.0 - 1.0;
+  vec3 dNear = mix(f + 0.075, 1.075 - f, nearMask);
+  vec3 dFar = mix(1.075 - f, f + 0.075, nearMask);
+  vec3 dn2 = dNear * dNear;
+  vec3 df2 = dFar * dFar;
+  float minD2 = 1.0;
+  for (int az = 0; az < 3; az++) {
+    float dz = az == 0 ? 0.0 : (az == 1 ? dn2.z : df2.z);
+    if (dz >= minD2) break;
+    float oz = (az == 2 ? -1.0 : float(az)) * s.z;
+    for (int ay = 0; ay < 3; ay++) {
+      float dyz = dz + (ay == 0 ? 0.0 : (ay == 1 ? dn2.y : df2.y));
+      if (dyz >= minD2) break;
+      float oy = (ay == 2 ? -1.0 : float(ay)) * s.y;
+      for (int ax = 0; ax < 3; ax++) {
+        float dxyz = dyz + (ax == 0 ? 0.0 : (ax == 1 ? dn2.x : df2.x));
+        if (dxyz >= minD2) break;
+        vec3 off = vec3((ax == 2 ? -1.0 : float(ax)) * s.x, oy, oz);
+        vec3 pt = off + ashfoxHash33(cell + off) * 0.85 + base;
         minD2 = min(minD2, dot(pt, pt));
       }
     }
@@ -90,8 +118,9 @@ float ashfoxCloudHeightProfile(float h01, float coverage, float stormDeck) {
   return baseIn * mix(cumulusOut, anvilOut, stormDeck * 0.72);
 }
 
-// World-anchored 3D convection field carved by domain-warped Worley/Perlin boundary erosion.
-// detailWeight in [0, 1] continuously band-limits high-frequency erosion across distance, step size, and light queries.
+// Single canonical world-anchored 3D convection field shared by sky view, light, and shadow marches.
+// Uses exact analytical early-outs (ashfoxPerlin3 max = 1.25 -> octaves 1+2 <= 0.575, octave 2 <= 0.20,
+// and shape <= perlin before macro Worley) so empty samples exit with zero density or shadow delta.
 float ashfoxSampleCloudDensity(
   vec3 p,
   float h01,
@@ -103,14 +132,17 @@ float ashfoxSampleCloudDensity(
   float profile = ashfoxCloudHeightProfile(h01, coverage, stormDeck);
   if (profile <= 0.002) return 0.0;
   vec3 ps = p * vec3(1.0, 0.80, 1.0);
-  float perlin = ashfoxPerlinFbm3(ps);
+  float cov = clamp(coverage, 0.0, 1.0);
+  float covLo = mix(0.82, 0.26, cov);
+  float profScale = 0.58 + 0.42 * profile;
+  float sNeedLocal = 0.28 + 0.44 * (covLo / profScale);
+  float perlin = ashfoxPerlinFbm3(ps, sNeedLocal);
+  if (perlin < 0.0 || perlin * profScale <= covLo) return 0.0;
   // Carve crevices out of the connected Perlin convection field instead of adding round Worley spheres.
   float worleyMacro = ashfoxWorley3(ps * 1.48 + vec3(3.1, -1.7, 5.4));
   float carveMacro = (1.0 - worleyMacro) * mix(0.36, 0.28, stormDeck);
   float shape = clamp(ashfoxCloudRemap(perlin, carveMacro, 1.0, 0.0, 1.0), 0.0, 1.0);
-  float cov = clamp(coverage, 0.0, 1.0);
-  float covLo = mix(0.82, 0.26, cov);
-  float baseD = clamp(ashfoxCloudRemap(shape * (0.58 + 0.42 * profile), covLo, 1.0, 0.0, 1.0), 0.0, 1.0);
+  float baseD = clamp(ashfoxCloudRemap(shape * profScale, covLo, 1.0, 0.0, 1.0), 0.0, 1.0);
   baseD *= smoothstep(0.0, 0.14, profile);
   if (baseD <= 0.002) return 0.0;
   // Dense cores stay solid; open sky already returned early; only the boundary shell erodes.

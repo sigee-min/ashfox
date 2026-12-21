@@ -187,8 +187,56 @@ float ashfoxCloudDualHg(float cosTheta, float gFwd, float gBack, float fwdWeight
   return mix(ashfoxCloudHg(cosTheta, gBack), ashfoxCloudHg(cosTheta, gFwd), clamp(fwdWeight, 0.0, 1.0));
 }
 
-// World-anchored 3D volumetric cloud transport with energy-bounded 3-order Beer-Lambert multiple
-// scattering, bounded Beer-Powder response, dual Henyey-Greenstein phase, and early termination.
+// Evaluates single-sample cloud radiance using non-overlapping midpoint solar quadrature,
+// energy-bounded 3-order Beer-Lambert multiple scattering, and bounded Beer-Powder contrast.
+vec3 ashfoxEvalCloudLit(
+  vec3 worldP,
+  float h01,
+  float detailWeight,
+  vec3 camPos,
+  vec3 lightDir,
+  float baseAlt,
+  float slabThick,
+  float invScale,
+  vec3 windOffset,
+  float cov,
+  float optDensity,
+  float stormDeck,
+  float sigmaEff,
+  int lSteps,
+  float p0,
+  float p1,
+  float p2,
+  float backMask,
+  vec3 ambBase,
+  vec3 litColor
+) {
+  float odLight = 0.0;
+  float lPrev = 0.0;
+  float lDist = slabThick * 0.12;
+  for (int l = 0; l < 4; l++) {
+    if (l >= lSteps || odLight >= 20.0) break;
+    float lSeg = lDist - lPrev;
+    vec3 lp = worldP + lightDir * (0.5 * (lPrev + lDist));
+    float rawLh = (ashfoxCloudShellAlt(lp, camPos) - baseAlt) / slabThick;
+    if (rawLh >= 1.0 && lightDir.y > 0.0) break;
+    if (rawLh > 0.0 && rawLh < 1.0) {
+      odLight += ashfoxSampleCloudDensity(lp * invScale + windOffset, rawLh, cov, optDensity, stormDeck, detailWeight * 0.55) * (lSeg * sigmaEff);
+    }
+    lPrev = lDist;
+    lDist *= 1.95;
+  }
+  // Energy-bounded 3-order Beer-Lambert multiple scattering (weights 1, 0.5, 0.25 normalized by 1.75).
+  float ms = (exp(-odLight) * p0 + 0.50 * exp(-odLight * 0.45) * p1 + 0.25 * exp(-odLight * 0.2025) * p2) * 0.5714286;
+  // Bounded Beer-Powder in [0.34, 1.0], fading off in forward scatter to preserve silver rims.
+  float powder = mix(1.0, mix(0.34, 1.0, 1.0 - exp(-2.0 * odLight)), backMask * 0.62);
+  float heightAmb = mix(0.34, 1.0, smoothstep(0.06, 0.84, h01));
+  return ambBase * heightAmb + litColor * (ms * powder) * mix(1.05, 0.84, stormDeck);
+}
+
+// World-anchored 3D volumetric cloud transport using deterministic bounded stratification,
+// footprint-aware trapezoidal boundary/gradient refinement, energy-bounded 3-order Beer-Lambert
+// multiple scattering, bounded Beer-Powder response, dual Henyey-Greenstein phase, and early termination.
 vec4 ashfoxEvalCloudVolume(
   int viewSteps,
   int lightSteps,
@@ -204,14 +252,15 @@ vec4 ashfoxEvalCloudVolume(
   float altitude,
   float time,
   vec2 windDir,
-  float windSpeed,
-  float jitterSeed
+  float windSpeed
 ) {
   float optDensity = max(density, 0.0);
-  if (dir.y <= 0.004 || coverage <= 0.001 || optDensity <= 0.001 || viewSteps <= 0) {
+  if (dir.y <= 0.008 || coverage <= 0.001 || optDensity <= 0.001 || viewSteps <= 0) {
     return vec4(0.0);
   }
-  int steps = viewSteps > 32 ? 32 : viewSteps;
+  int maxTotal = viewSteps > 128 ? 128 : viewSteps;
+  int refineBudget = maxTotal >= 72 ? 4 : (maxTotal >= 40 ? 3 : 2);
+  int maxBase = maxTotal > refineBudget ? maxTotal - refineBudget : 1;
   int lSteps = lightSteps > 4 ? 4 : (lightSteps < 1 ? 1 : lightSteps);
   vec4 layer = ashfoxCloudLayerState(coverage, density, contrast, 0.0);
   float cov = layer.x;
@@ -221,6 +270,14 @@ vec4 ashfoxEvalCloudVolume(
   vec2 span = ashfoxCloudShellSpan(dir.y, camPos.y, baseAlt, slabThick);
   float marchLen = span.y - span.x;
   if (marchLen <= 1.0) return vec4(0.0);
+  float invScale = ashfoxCloudInvScale(slabThick);
+  float sigmaEff = ashfoxCloudEffectiveSigma(stormDeck, layer.z);
+  // Optical-depth-aware footprint spacing: keep dense storm decks at full 0.055-cell resolution
+  // while scaling optically thinner fair skies cleanly inside [0.055, 0.120] within maxBase.
+  float sigmaRef = max(optDensity * sigmaEff, 0.01);
+  float effCell = clamp(0.008 / sigmaRef, 0.055, 0.120);
+  float footprintSteps = ceil(marchLen * invScale / effCell);
+  int steps = int(clamp(footprintSteps, float(min(14, maxBase)), float(maxBase)));
   float stepLen = marchLen / float(steps);
   float skyLum = clamp(dot(skyHorizon, vec3(0.2126, 0.7152, 0.0722)) * 2.4, 0.0, 1.0);
   float cloudDay = smoothstep(0.05, 0.38, skyLum);
@@ -242,59 +299,76 @@ vec4 ashfoxEvalCloudVolume(
   vec3 ambBase = mix(mix(nightBase, dayBase, cloudDay), graphiteBase, stormDeck * 0.90);
 
   vec3 lightDir = sunDir.y > 0.04 ? normalize(sunDir) : normalize(vec3(sunDir.x * 0.35, 0.80, sunDir.z * 0.35));
-  float invScale = ashfoxCloudInvScale(slabThick);
   vec3 windOffset = ashfoxCloudWindOffset(time, windDir, windSpeed, slabThick);
-  float sigmaEff = ashfoxCloudEffectiveSigma(stormDeck, layer.z);
   // Nyquist band-limit derived from ray step length in noise-space units so grazing rays never slice.
   float nyquistWeight = 1.0 - smoothstep(0.09, 0.24, stepLen * invScale);
 
+  // Deterministic uniform strata with trapezoidal boundary/gradient midpoint refinement (zero jitter, zero skips).
+  // Single density and light call sites keep shader IR compact for software LLVM JIT without altering output.
   float trans = 1.0;
   vec3 scatter = vec3(0.0);
-  for (int i = 0; i < 32; i++) {
-    if (i >= steps || trans < 0.004) break;
-    float t = span.x + (float(i) + jitterSeed) * stepLen;
+  float prevD = 0.0;
+  vec3 prevCol = vec3(0.0);
+  float prevT = span.x;
+  bool hasPrev = false;
+  int i = 0;
+  int phase = 0;
+  float pendingT = 0.0;
+  float pendingD = 0.0;
+  for (int iter = 0; iter < 132; iter++) {
+    if (trans < 0.004 || (phase == 0 && i >= steps)) break;
+    float t = phase == 2 ? pendingT : (phase == 1 ? 0.5 * (prevT + pendingT) : span.x + (float(i) + 0.5) * stepLen);
+    if (phase == 0) i += 1;
     vec3 worldP = camPos + dir * t;
     float h01 = clamp((ashfoxCloudShellAlt(worldP, camPos) - baseAlt) / slabThick, 0.0, 1.0);
     // Keep foreground/midground hero clouds crisply carved while suppressing far horizon shimmer and step slicing.
     float detailWeight = (1.0 - smoothstep(850.0, 2200.0, t)) * nyquistWeight;
-    float d = ashfoxSampleCloudDensity(worldP * invScale + windOffset, h01, cov, optDensity, stormDeck, detailWeight);
-    if (d <= 0.002) continue;
-
-    // Non-overlapping midpoint quadrature along the solar ray using identical density & extinction.
-    float odLight = 0.0;
-    float lPrev = 0.0;
-    float lDist = slabThick * 0.12;
-    for (int l = 0; l < 4; l++) {
-      if (l >= lSteps) break;
-      float lSeg = lDist - lPrev;
-      vec3 lp = worldP + lightDir * (0.5 * (lPrev + lDist));
-      float lh = clamp((ashfoxCloudShellAlt(lp, camPos) - baseAlt) / slabThick, 0.0, 1.0);
-      if (lh <= 1.0) {
-        odLight += ashfoxSampleCloudDensity(
-          lp * invScale + windOffset,
-          lh,
-          cov,
-          optDensity,
-          stormDeck,
-          detailWeight * 0.55
-        ) * (lSeg * sigmaEff);
+    float d = phase == 2
+      ? pendingD
+      : ashfoxSampleCloudDensity(worldP * invScale + windOffset, h01, cov, optDensity, stormDeck, detailWeight);
+    if (phase == 0) {
+      if (d <= 0.002 && prevD <= 0.002) {
+        prevD = 0.0;
+        prevT = t;
+        hasPrev = true;
+        continue;
       }
-      lPrev = lDist;
-      lDist *= 1.95;
+      if (hasPrev && refineBudget > 0 && trans > 0.04) {
+        float segCheck = t - prevT;
+        bool edgeCross = (prevD <= 0.002 && d > 0.002) || (prevD > 0.002 && d <= 0.002);
+        bool steepJump = abs(d - prevD) * segCheck * sigmaEff > 0.30;
+        if (edgeCross || steepJump) {
+          refineBudget -= 1;
+          pendingT = t;
+          pendingD = d;
+          phase = 1;
+          continue;
+        }
+      }
+    } else {
+      phase = phase == 1 ? 2 : 0;
     }
-
-    // Energy-bounded 3-order Beer-Lambert multiple scattering (weights 1, 0.5, 0.25 normalized by 1.75).
-    float ms = (exp(-odLight) * p0 + 0.50 * exp(-odLight * 0.45) * p1 + 0.25 * exp(-odLight * 0.2025) * p2) * 0.5714286;
-    // Bounded Beer-Powder in [0.34, 1.0], fading off in forward scatter to preserve silver rims.
-    float powder = mix(1.0, mix(0.34, 1.0, 1.0 - exp(-2.0 * odLight)), backMask * 0.62);
-    float directTerm = ms * powder;
-    float heightAmb = mix(0.34, 1.0, smoothstep(0.06, 0.84, h01));
-    vec3 skyBounce = ambBase * heightAmb;
-    vec3 sampleCol = skyBounce + litColor * directTerm * mix(1.05, 0.84, stormDeck);
-
-    float stepTrans = exp(-d * stepLen * sigmaEff);
-    scatter += trans * sampleCol * (1.0 - stepTrans);
-    trans *= stepTrans;
+    float segLen = hasPrev ? (t - prevT) : (t - span.x);
+    vec3 sampleCol = d > 0.002
+      ? ashfoxEvalCloudLit(worldP, h01, detailWeight, camPos, lightDir, baseAlt, slabThick, invScale, windOffset, cov, optDensity, stormDeck, sigmaEff, lSteps, p0, p1, p2, backMask, ambBase, litColor)
+      : vec3(0.0);
+    float tau = (hasPrev ? 0.5 * (prevD + d) : 0.5 * d) * segLen * sigmaEff;
+    if (tau > 0.0001) {
+      float stepTrans = exp(-tau);
+      vec3 segCol = (hasPrev && prevD > 0.002 && d > 0.002) ? 0.5 * (prevCol + sampleCol) : (d > 0.002 ? sampleCol : prevCol);
+      scatter += trans * segCol * (1.0 - stepTrans);
+      trans *= stepTrans;
+    }
+    prevD = d;
+    prevCol = sampleCol;
+    prevT = t;
+    hasPrev = true;
+  }
+  if (trans >= 0.004 && prevD > 0.002) {
+    float tailTau = 0.5 * prevD * max(span.y - prevT, 0.0) * sigmaEff;
+    float tailTrans = exp(-tailTau);
+    scatter += trans * prevCol * (1.0 - tailTrans);
+    trans *= tailTrans;
   }
   if (trans < 0.004) trans = 0.0;
 
@@ -320,7 +394,6 @@ vec4 ashfoxEvalCloudLayers(
 ) {
   int viewSteps = layerCount >= 3 ? 32 : (layerCount >= 2 ? 22 : (layerCount >= 1 ? 14 : 0));
   int lightSteps = layerCount >= 2 ? 4 : 3;
-  float jitter = ashfoxHash21(dir.xz * 719.3 + dir.y * 313.7 + fract(time * 0.01));
   return ashfoxEvalCloudVolume(
     viewSteps,
     lightSteps,
@@ -336,8 +409,7 @@ vec4 ashfoxEvalCloudLayers(
     altitude,
     time,
     vec2(0.9207, 0.3902),
-    7.5,
-    jitter
+    7.5
   );
 }
 
@@ -391,13 +463,10 @@ void main() {
   float effCover = layer.x;
   float effDensity = layer.y;
   float effContrast = layer.z;
-  int viewSteps = uCloudSteps > 0 ? uCloudSteps : (uCloudLayers >= 3 ? 32 : (uCloudLayers >= 2 ? 22 : 14));
-  int lightSteps = uCloudLightSteps > 0 ? uCloudLightSteps : (uCloudLayers >= 2 ? 4 : 3);
-  float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   vec2 wDir = length(uCloudWindDir) > 0.001 ? normalize(uCloudWindDir) : vec2(0.9207, 0.3902);
   vec4 cloud = ashfoxEvalCloudVolume(
-    viewSteps,
-    lightSteps,
+    uCloudSteps,
+    uCloudLightSteps,
     uCloudCamPos,
     dir,
     uSunDir,
@@ -410,8 +479,7 @@ void main() {
     uCloudAltitude,
     uTime,
     wDir,
-    max(uCloudWindSpeed, 0.0),
-    ign
+    max(uCloudWindSpeed, 0.0)
   );
 
   float nightHor = mix(0.032, 0.085, storm);
