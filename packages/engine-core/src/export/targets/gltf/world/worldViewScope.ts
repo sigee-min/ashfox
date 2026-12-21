@@ -1,6 +1,6 @@
 import type { WorldHeightfield, WorldProduct } from '../../../../compiler/world/contract';
 
-/** Matches `INTERIOR_PROP_CULL_M` (64m) plus building half-extent margin (24m). */
+/** Matches `INTERIOR_NEAR_RING_M` (72m) + `INTERIOR_HYSTERESIS_M` (16m) for visible interiors. */
 const WORLD_INTERIOR_VIEW_RADIUS_M = 88;
 /** Margin around chunk AABBs for trees/shadows leaning across chunk boundaries. */
 const CHUNK_FRUSTUM_PAD_M = 32;

@@ -144,10 +144,12 @@ const syncWorldRayState = (
 };
 
 const ENTITY_WORLD_OWNERS = new WeakMap<THREE.Object3D, AshfoxWorldHandle>();
-const INTERIOR_PROP_CULL_M = 64;
+const INTERIOR_PROP_SHOW_M = 64;
 const INTERIOR_NEAR_RING_M = 72;
 const INTERIOR_PREFETCH_MARGIN_M = 24;
 const INTERIOR_HYSTERESIS_M = 16;
+const INTERIOR_DROP_RADIUS_M =
+  INTERIOR_NEAR_RING_M + INTERIOR_PREFETCH_MARGIN_M + INTERIOR_HYSTERESIS_M;
 const INTERIOR_MAX_INACTIVE_COUNT = 16;
 const INTERIOR_MAX_INACTIVE_BYTES = 32 * 1024 * 1024;
 const INTERIOR_MAX_CONCURRENT = 4;
@@ -157,8 +159,11 @@ const INTERIOR_IDENT_EPS = 1e-6;
 interface WorldInteriorPropRef {
   readonly obj: THREE.Object3D;
   readonly pos: THREE.Vector3;
-  readonly cullDistSq: number;
+  readonly showDistSq: number;
+  readonly hideDistSq: number;
+  readonly windowKeepAlive: boolean;
   readonly authoredVisible: boolean;
+  visible: boolean;
 }
 
 interface InteriorTemplateEntry {
@@ -327,13 +332,18 @@ const mountSingleInteriorHolder = (
       return;
     const ud = obj.userData as { cullDistanceM?: number; ashfoxCastShadow?: boolean };
     ud.ashfoxCastShadow = true;
-    const rawDist = typeof ud.cullDistanceM === 'number' ? ud.cullDistanceM : INTERIOR_PROP_CULL_M;
-    const dist = rawDist > 0 ? Math.min(INTERIOR_PROP_CULL_M, rawDist) : INTERIOR_PROP_CULL_M;
+    const rawDist = typeof ud.cullDistanceM === 'number' ? ud.cullDistanceM : INTERIOR_PROP_SHOW_M;
+    const showDist = rawDist > 0 ? Math.min(INTERIOR_DROP_RADIUS_M, rawDist) : INTERIOR_NEAR_RING_M;
+    const pad = Math.min(INTERIOR_HYSTERESIS_M, Math.max(2, showDist * 0.25));
+    const hideDist = Math.min(INTERIOR_DROP_RADIUS_M, showDist + pad);
     propRefs.push({
       obj,
       pos: obj.getWorldPosition(new THREE.Vector3()),
-      cullDistSq: dist * dist,
+      showDistSq: showDist * showDist,
+      hideDistSq: hideDist * hideDist,
+      windowKeepAlive: showDist >= INTERIOR_PROP_SHOW_M,
       authoredVisible: obj.visible,
+      visible: obj.visible,
     });
     markInteriorPropTree(obj, meshes);
   });
@@ -352,11 +362,20 @@ const disposeHolderSkeletons = (holder: THREE.Object3D): void => {
   });
 };
 
-const syncPropVisibility = (p: InteriorPlacementEntry, camPos: THREE.Vector3): boolean => {
+const syncPropVisibility = (
+  p: InteriorPlacementEntry,
+  camPos: THREE.Vector3,
+  windowVisible: boolean,
+): boolean => {
   let anyVisible = false;
   for (let i = 0; i < p.propRefs.length; i += 1) {
     const ref = p.propRefs[i]!;
-    const vis = ref.authoredVisible && ref.pos.distanceToSquared(camPos) <= ref.cullDistSq;
+    const distSq = ref.pos.distanceToSquared(camPos);
+    const keepForWindow = windowVisible && ref.windowKeepAlive;
+    const vis =
+      ref.authoredVisible &&
+      (keepForWindow || distSq <= (ref.visible ? ref.hideDistSq : ref.showDistSq));
+    ref.visible = vis;
     ref.obj.visible = vis;
     if (vis) anyVisible = true;
   }
@@ -438,7 +457,7 @@ const classifyInteriorPlacements = (
     const inNear = p.dist <= INTERIOR_NEAR_RING_M;
     const windowVisible = p.inFrustum && p.dist <= dropRadius;
     if (p.mounted) {
-      p.pinned = syncPropVisibility(p, camPos) || inNear || windowVisible;
+      p.pinned = syncPropVisibility(p, camPos, windowVisible) || inNear || windowVisible;
       if (p.pinned) p.lastUsed = nextUse();
     } else if (p.dist <= prefetchRadius || windowVisible) {
       const entry = templatePool.get(p.url);
@@ -511,8 +530,12 @@ const evaluateInteriorStep = (ctx: {
     const p = ready[i]!;
     const entry = ctx.templatePool.get(p.url);
     if (entry?.template && !entry.disposed) {
+      const windowVisible = p.inFrustum && p.dist <= ctx.dropRadius;
       ctx.mount(p, entry);
-      p.pinned = syncPropVisibility(p, ctx.camPos) || p.dist <= INTERIOR_NEAR_RING_M || p.inFrustum;
+      p.pinned =
+        syncPropVisibility(p, ctx.camPos, windowVisible) ||
+        p.dist <= INTERIOR_NEAR_RING_M ||
+        windowVisible;
     }
   }
   if (needed.length > 1) needed.sort(byInteriorCoverage);
@@ -825,7 +848,7 @@ function createInteriorResidencyController(deps: {
   const projScreen = new THREE.Matrix4();
   const camPosScratch = new THREE.Vector3();
   const prefetchRadius = INTERIOR_NEAR_RING_M + INTERIOR_PREFETCH_MARGIN_M;
-  const dropRadius = prefetchRadius + INTERIOR_HYSTERESIS_M;
+  const dropRadius = INTERIOR_DROP_RADIUS_M;
   let useSeq = 0;
   const nextUse = () => ++useSeq;
   const loader = createInteriorTemplateLoader(

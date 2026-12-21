@@ -2,7 +2,8 @@ import { gateAssembly } from '../../../../../../library/sdk/language/world';
 import { hangingEmissions } from '../../../../../../library/sdk/language/interior';
 import { exteriorTile } from '../../../../compiler/world/silhouette';
 import { structureFrameOffset } from '../../../../compiler/structure/spatial';
-import { panel, post } from '../../../../compiler/structure/mesh/shapes';
+import { doorBoxes } from '../../../../compiler/structure/mesh/subvoxel';
+import { panel, post, type LocalBoxSpec } from '../../../../compiler/structure/mesh/shapes';
 import {
   cacheBlockState,
   type CachedBlockState,
@@ -62,24 +63,19 @@ const SUB_SHAPE_SET = new Set<string>([
   'panel',
 ]);
 
-const toDeclaredBoxes = (
-  specs: readonly {
-    readonly from: readonly [number, number, number];
-    readonly to: readonly [number, number, number];
-  }[],
-): BlockDescriptor['boxes'] =>
+const localToDeclaredBoxes = (specs: readonly LocalBoxSpec[]): BlockDescriptor['boxes'] =>
   specs.map((b) => ({
     from: b.from,
     to: b.to,
-    layer: 'opaque' as const,
+    layer: b.layer ?? 'opaque',
     trim: false,
-    surface: undefined,
-    role: undefined,
-    skip_mask: 0,
+    surface: b.tileOverride,
+    role: b.role,
+    skip_mask: b.skipMask ?? 0,
   }));
 
-const POST_BOXES = toDeclaredBoxes(post);
-const PANEL_BOXES = toDeclaredBoxes(panel);
+const POST_BOXES = localToDeclaredBoxes(post);
+const PANEL_BOXES = localToDeclaredBoxes(panel);
 
 type CardinalDeg = 0 | 90 | 180 | 270;
 
@@ -101,15 +97,31 @@ interface CachedStateLayer {
   readonly tile: string | null;
   readonly half: 'bottom' | 'top';
   readonly facing: CardinalDeg;
+  readonly boxes: BlockDescriptor['boxes'] | undefined;
 }
 
 const STRUCTURE_STATE_CACHE = new WeakMap<WorldStructureRef, readonly CachedStateLayer[]>();
+
+const structureBoxes = (
+  desc: BlockDescriptor,
+  props: Readonly<Record<string, string>>,
+  trimTile: string,
+): BlockDescriptor['boxes'] | undefined => {
+  if (desc.shape === 'door' && desc.doorParts) {
+    return localToDeclaredBoxes(doorBoxes(desc, props, 'north', trimTile));
+  }
+  if (desc.shape === 'boxes') return desc.boxes;
+  if (desc.shape === 'post') return POST_BOXES;
+  if (desc.shape === 'panel') return PANEL_BOXES;
+  return undefined;
+};
 
 const getStructureStateCache = (ref: WorldStructureRef): readonly CachedStateLayer[] => {
   const hit = STRUCTURE_STATE_CACHE.get(ref);
   if (hit) return hit;
   const grid = ref.grid!;
   const descs = ref.blockDescriptors;
+  const trimTile = resolveStructureTrimProfile(grid).slots.opening.jambTile;
   const out: CachedStateLayer[] = new Array(grid.states.length);
   for (let i = 0; i < grid.states.length; i += 1) {
     const desc = descs?.[i] ?? describeBlockState(grid.states[i]!);
@@ -122,6 +134,7 @@ const getStructureStateCache = (ref: WorldStructureRef): readonly CachedStateLay
       tile: exteriorTile(desc),
       half,
       facing: FACING_TO_DEG[parsed.facing] ?? 0,
+      boxes: structureBoxes(desc, props, trimTile),
     };
   }
   STRUCTURE_STATE_CACHE.set(ref, out);
@@ -131,15 +144,9 @@ const getStructureStateCache = (ref: WorldStructureRef): readonly CachedStateLay
 const structureKind = (d: BlockDescriptor, glaze: boolean): SubVoxelKind => {
   if (glaze) return 'pane';
   if (d.light && d.shape === 'boxes' && d.keys.includes('hanging')) return hangingEmissions.lantern;
-  if (d.shape === 'post' || d.shape === 'panel') return 'boxes';
+  if (d.shape === 'post' || d.shape === 'panel' || d.shape === 'door') return 'boxes';
   if (d.shape === 'sheet') return d.clinging ? 'vine' : 'carpet';
   return d.shape as SubVoxelKind;
-};
-const structureBoxes = (desc: BlockDescriptor): BlockDescriptor['boxes'] | undefined => {
-  if (desc.shape === 'boxes') return desc.boxes;
-  if (desc.shape === 'post') return POST_BOXES;
-  if (desc.shape === 'panel') return PANEL_BOXES;
-  return undefined;
 };
 const makeStructureSubVoxel = (
   cx: number,
@@ -152,7 +159,7 @@ const makeStructureSubVoxel = (
   glazing?: Glazing,
   windowTone?: WorldWindowTone,
 ) => {
-  const boxes = glaze ? undefined : structureBoxes(st.desc);
+  const boxes = glaze ? undefined : st.boxes;
   return {
     x: cx,
     y: ly,
