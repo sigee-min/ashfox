@@ -480,11 +480,10 @@ const lowerSpecies = (source: WorldSourceUnit, tileSize: number): readonly Speci
     source: toPcgSpan(source.id, sc.span),
   }));
 
-/** Lowers an immutable authored `WorldSourceUnit` into a domain-neutral `PcgRegionSpec`. */
-export const lowerWorldToRegionSpec = (
+const lowerWorldWithSummary = (
   source: WorldSourceUnit,
   options: PcgRegionPlanOptions = {},
-): PcgRegionSpec => {
+): { readonly spec: PcgRegionSpec; readonly macroSummary: PcgMacroSummary } => {
   const tileConfig = resolveTileConfig(source, options);
   const tileSize = tileConfig.tileCells * tileConfig.cellSize;
   const half = source.terrain.size * 0.5;
@@ -508,19 +507,28 @@ export const lowerWorldToRegionSpec = (
     coarseStep,
     features: lowerFeatures(source),
   };
-  const summary = buildMacroSummary(macroSpec);
+  const macroSummary = buildMacroSummary(macroSpec);
   const anchors = buildAnchorMap(source);
   return {
-    worldId: source.id,
-    macroSpec,
-    tileConfig,
-    routes: lowerRoutes(source, anchors, tileSize),
-    parcels: lowerParcels(source, summary, source.terrain.seaLevel, tileSize),
-    caves: lowerCaves(source, tileSize),
-    species: options.species ?? lowerSpecies(source, tileSize),
-    archetypes: options.archetypes ?? DEFAULT_ARCHETYPES,
+    spec: {
+      worldId: source.id,
+      macroSpec,
+      tileConfig,
+      routes: lowerRoutes(source, anchors, tileSize),
+      parcels: lowerParcels(source, macroSummary, source.terrain.seaLevel, tileSize),
+      caves: lowerCaves(source, tileSize),
+      species: options.species ?? lowerSpecies(source, tileSize),
+      archetypes: options.archetypes ?? DEFAULT_ARCHETYPES,
+    },
+    macroSummary,
   };
 };
+
+/** Lowers an immutable authored `WorldSourceUnit` into a domain-neutral `PcgRegionSpec`. */
+export const lowerWorldToRegionSpec = (
+  source: WorldSourceUnit,
+  options: PcgRegionPlanOptions = {},
+): PcgRegionSpec => lowerWorldWithSummary(source, options).spec;
 
 const createSummaryTerrainField = (spec: PcgMacroSpec, summary: PcgMacroSummary): TerrainField => {
   const eps = Math.max(1, summary.step * 0.25);
@@ -673,10 +681,10 @@ export const collectOneRingIds = (
   };
 };
 
-/** Compiles an immutable `PcgRegionPlan` with compact Macro summary and sparse spatial index. */
-export const createPcgRegionPlan = (
+const compilePcgRegionPlan = (
   spec: PcgRegionSpec,
   options?: { readonly supportRadius?: number },
+  precomputedSummary?: PcgMacroSummary,
 ): PcgRegionPlan => {
   const supportRadius = assertSupportedRadius(
     options?.supportRadius ?? spec.tileConfig.halo,
@@ -687,7 +695,7 @@ export const createPcgRegionPlan = (
   }
   const tileSize = spec.tileConfig.tileCells * spec.tileConfig.cellSize;
   const graph = createPcgDag(spec.tileConfig.seed, spec.tileConfig.cellSize, 0);
-  const macroSummary = buildMacroSummary(spec.macroSpec);
+  const macroSummary = precomputedSummary ?? buildMacroSummary(spec.macroSpec);
   const summaryField = createSummaryTerrainField(spec.macroSpec, macroSummary);
   const routeField = solveRouteField(summaryField, spec.routes, { tileSize });
   const parcelField = solveParcelField(routeField, spec.parcels);
@@ -710,6 +718,7 @@ export const createPcgRegionPlan = (
   const digest = digestCanonical({
     config: configDigest,
     macroSummary: macroSummary.digest,
+    features: digestCanonical(spec.macroSpec.features),
     routes: [...routeDigests.entries()].sort(),
     parcels: [...parcelDigests.entries()].sort(),
     caves: [...caveDigests.entries()].sort(),
@@ -750,8 +759,17 @@ export const createPcgRegionPlan = (
   };
 };
 
+/** Compiles an immutable `PcgRegionPlan` with compact Macro summary and sparse spatial index. */
+export const createPcgRegionPlan = (
+  spec: PcgRegionSpec,
+  options?: { readonly supportRadius?: number },
+): PcgRegionPlan => compilePcgRegionPlan(spec, options);
+
 /** Lowers a `WorldSourceUnit` and compiles its immutable `PcgRegionPlan` in one step. */
 export const planWorldRegion = (
   source: WorldSourceUnit,
   options: PcgRegionPlanOptions = {},
-): PcgRegionPlan => createPcgRegionPlan(lowerWorldToRegionSpec(source, options));
+): PcgRegionPlan => {
+  const { spec, macroSummary } = lowerWorldWithSummary(source, options);
+  return compilePcgRegionPlan(spec, undefined, macroSummary);
+};

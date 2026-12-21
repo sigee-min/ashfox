@@ -1,5 +1,5 @@
 import { D8_DIST, D8_DX, D8_DZ, type PcgFieldTileCoord } from './graph';
-import { type PcgMacroSummary } from './macro';
+import { type PcgFeatureSpec, type PcgMacroSummary } from './macro';
 import { type PcgRegionPlan, tileKey } from './plan';
 import { type PcgEvaluateOptions, type PcgRegionTile, evaluatePcgTile } from './evaluate';
 
@@ -158,6 +158,48 @@ const markCoarseCells = (
   }
 };
 
+const sameFeature = (a: PcgFeatureSpec, b: PcgFeatureSpec): boolean =>
+  a.kind === b.kind &&
+  a.cx === b.cx &&
+  a.cz === b.cz &&
+  a.radius === b.radius &&
+  a.relief === b.relief &&
+  a.azimuth === b.azimuth &&
+  a.strataStep === b.strataStep;
+
+const diffFeatures = (
+  prevPlan: PcgRegionPlan,
+  nextPlan: PcgRegionPlan,
+  coordMap: ReadonlyMap<string, PcgFieldTileCoord>,
+  reasons: Map<string, Set<PcgDirtyReason>>,
+): void => {
+  const prev = prevPlan.macroSpec.features;
+  const next = nextPlan.macroSpec.features;
+  const len = Math.max(prev.length, next.length);
+  for (let i = 0; i < len; i += 1) {
+    const a = prev[i];
+    const b = next[i];
+    if (a && b && sameFeature(a, b)) continue;
+    for (const [plan, feat] of [
+      [prevPlan, a],
+      [nextPlan, b],
+    ] as const) {
+      if (!feat) continue;
+      const r = Math.abs(feat.radius) * 1.5;
+      markTilesOverlappingBox(
+        feat.cx - r,
+        feat.cx + r,
+        feat.cz - r,
+        feat.cz + r,
+        plan.tileSize,
+        coordMap,
+        reasons,
+        'macro_upstream',
+      );
+    }
+  }
+};
+
 const diffRoutes = (
   prevPlan: PcgRegionPlan,
   nextPlan: PcgRegionPlan,
@@ -289,6 +331,7 @@ export const computePcgDirtyClosure = (
     reasons,
     'watershed_downstream',
   );
+  diffFeatures(prevPlan, nextPlan, coordMap, reasons);
   diffRoutes(prevPlan, nextPlan, coordMap, reasons);
   diffParcels(prevPlan, nextPlan, coordMap, reasons);
   diffCaves(prevPlan, nextPlan, coordMap, reasons);
@@ -366,7 +409,7 @@ export const updatePcgRegionCache = (
       rebuiltKeys.push(key);
     }
   }
-  const finalDirtyKeys = [...dirtySet].filter((k) => coordMap.has(k)).sort();
+  const finalDirtyKeys = [...coordMap.keys()].filter((k) => dirtySet.has(k));
   return {
     tiles,
     cache: nextCache,

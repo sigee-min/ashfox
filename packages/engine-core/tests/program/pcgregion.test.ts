@@ -5,7 +5,6 @@ import * as P from '../../../../packages/library/sdk/spec/pcgPlacement.ts';
 import { parseWorldSource } from '../../src/project/world';
 import { registerTest } from '../support/pending';
 import * as W from '../../src/exports/world';
-
 const src = (line: number) => ({ file: 'r', line, column: 1 });
 const CFG = { seed: 707, cellSize: 2, tileCells: 8, halo: 1, seaLevel: 0 };
 const [S, pt] = [16, (x: number, z: number) => [x, z] as const];
@@ -55,16 +54,14 @@ const run = async (): Promise<void> => {
   assert.deepEqual(dOf(base), dOf(W.evaluatePcgRegion(plan, [...cs].reverse())));
   const par = await Promise.all([...cs].reverse().map(async (c) => W.evaluatePcgTile(plan, c)));
   for (const t of par) assert.equal(t.outputDigest, byK.get(kOf(t.coord))!.outputDigest);
-  const iso = W.evaluatePcgTile(plan, { tx: -2, tz: -2 }).outputDigest;
-  assert.equal(iso, byK.get('-2,-2')!.outputDigest);
+  assert.equal(W.evaluatePcgTile(plan, cs[0]!).outputDigest, byK.get('-2,-2')!.outputDigest);
+  const k = (x: number, z: number) => byK.get(`${x},${z}`)!;
   for (const x of [-2, -1, 0])
     for (const z of [-2, -1, 0]) {
-      const a = byK.get(`${x},${z}`)!;
-      const [e, s] = [byK.get(`${x + 1},${z}`)!, byK.get(`${x},${z + 1}`)!];
-      assert.equal(a.seams.east.digest, e.seams.west.digest);
-      assert.equal(a.seams.south.digest, s.seams.north.digest);
-      assert.deepEqual(pS(a.portals, 'east'), pS(e.portals, 'west'));
-      assert.deepEqual(pS(a.portals, 'south'), pS(s.portals, 'north'));
+      assert.equal(k(x, z).seams.east.digest, k(x + 1, z).seams.west.digest);
+      assert.equal(k(x, z).seams.south.digest, k(x, z + 1).seams.north.digest);
+      assert.deepEqual(pS(k(x, z).portals, 'east'), pS(k(x + 1, z).portals, 'west'));
+      assert.deepEqual(pS(k(x, z).portals, 'south'), pS(k(x, z + 1).portals, 'north'));
     }
   const own: string[] = [];
   for (const t of base) {
@@ -75,26 +72,29 @@ const run = async (): Promise<void> => {
     for (const r of t.placementRefs) P.readPcgPlacementRef(r, [t.coord.tx, t.coord.tz], r.id);
   }
   assert.ok(new Set(own).size === own.length && own.includes('lot_a') && own.includes('lot_far'));
-  const cache0: W.PcgRegionCache = new Map(byK);
-  const lotP = W.createPcgRegionPlan(mk(-14));
+  const d = (p: W.PcgRegionPlan) => dOf(W.evaluatePcgRegion(p, cs));
+  const [lotP, cache0] = [W.createPcgRegionPlan(mk(-14)), new Map(byK)];
   const incL = W.updatePcgRegionCache(plan, lotP, cache0, cs);
-  assert.ok(incL.rebuiltKeys.length > 0 && incL.rebuiltKeys.length < cs.length);
-  assert.ok(incL.reusedKeys.includes('1,1'));
-  assert.deepEqual(dOf(incL.tiles), dOf(W.evaluatePcgRegion(lotP, cs)));
+  assert.ok(incL.rebuiltKeys.length < cs.length && incL.reusedKeys.includes('1,1'));
+  assert.deepEqual([incL.closure.dirtyKeys, dOf(incL.tiles)], [incL.rebuiltKeys, d(lotP)]);
   const cf = { kind: 'stratified_cliff' as const, cx: -24, cz: -40, radius: 14, relief: 26 };
   const upP = W.createPcgRegionPlan(mk(-16, [cf]));
   const incU = W.updatePcgRegionCache(plan, upP, cache0, cs);
   assert.ok(incU.closure.dirtyCoarseCells > 0 && incU.closure.downstreamCoarseCells > 0);
-  assert.deepEqual(dOf(incU.tiles), dOf(W.evaluatePcgRegion(upP, cs)));
-  const hFile = readFileSync(resolve('docs/showcase/assets/worlds/fantasy_harbor.ashfox'), 'utf8');
-  const h = W.planWorldRegion(parseWorldSource(hFile, 'fantasy_harbor.ashfox'));
+  assert.deepEqual(dOf(incU.tiles), d(upP));
+  const hF = 'docs/showcase/assets/worlds/fantasy_harbor.ashfox';
+  const h = W.planWorldRegion(parseWorldSource(readFileSync(resolve(hF), 'utf8'), hF));
   const hC = [0, -1].map((v) => ({ tx: v, tz: v }));
   assert.ok(W.evaluatePcgRegion(h, hC).every((t) => t.heightField.heights.every(Number.isFinite)));
-  for (const km of [4096, 16384]) {
-    const spK = W.createPcgRegionPlan({ ...mk(-16), macroSpec: mkM(km / 2, km / 64) });
-    const tK = W.evaluatePcgTile(spK, { tx: -10, tz: 12 });
-    assert.ok(spK.macroSummary.sampleCount <= 4225 && tK.stats.residentBytes < 65536);
-  }
+  const spK = (km: number, ex: readonly W.PcgFeatureSpec[] = []) =>
+    W.createPcgRegionPlan({ ...mk(-16), macroSpec: mkM(km / 2, km / 64, ex) });
+  const [q4, s4, s16] = [{ tx: -10, tz: 12 }, spK(4096), spK(16384)];
+  const [t4, b16] = [W.evaluatePcgTile(s4, q4), W.evaluatePcgTile(s16, q4).stats.residentBytes];
+  assert.ok(Math.max(t4.stats.residentBytes, b16) < 65536 && s16.macroSummary.sampleCount <= 4225);
+  const sF = spK(4096, [{ ...F[0]!, cx: -160, cz: 224, radius: 20 }]);
+  const iF = W.updatePcgRegionCache(s4, sF, new Map([['-10,12', t4]]), [q4]);
+  assert.ok(s4.macroSummary.digest === sF.macroSummary.digest && s4.digest !== sF.digest);
+  assert.deepEqual(dOf(iF.tiles), dOf(W.evaluatePcgRegion(sF, [q4])));
   console.log('pcg region tests ok');
 };
 registerTest(run());
