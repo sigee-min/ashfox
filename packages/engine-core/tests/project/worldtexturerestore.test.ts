@@ -54,6 +54,7 @@ const run = async (): Promise<void> => {
         for (let cyc = 1; cyc <= 2; cyc++) {
           const lost = ev(r.domElement, 'webglcontextlost'), restored = ev(r.domElement, 'webglcontextrestored'), ext = gl.getExtension('WEBGL_lose_context')!;
           for (const m of mounted) if (m.dis) m.w.atmosphere?.setEnabled(false); ext.loseContext(); await lost; await wait(10); ext.restoreContext(); await restored; await wait(10); for (const m of mounted) if (m.dis) m.w.atmosphere?.setEnabled(true);
+          for (let w = 0; w < 200 && mounted.some((m) => Array.from((m.w.root.userData.__ashfoxArrCache?.values() ?? []) as Iterable<THREE.Texture>).some((t) => !(r.properties.get(t) as { __webglTexture?: WebGLTexture }).__webglTexture)); w++) await wait(10);
           for (const m of mounted) {
             while (gl.getError() !== 0) {} let drawErrs = 0, tdErrs = 0, uploads = 0;
             const oDraw = gl.drawElements.bind(gl), oDel = delFns.map((k) => [k, (gl as any)[k].bind(gl)] as const);
@@ -69,6 +70,48 @@ const run = async (): Promise<void> => {
         }
         for (const m of mounted) { m.tP.dispose(); m.tL.dispose(); m.props.traverse((o: any) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); m.w.dispose(); m.rt.dispose(); }
         eq(snap().g, base.g, 'geometries released'); ok((r.info.programs ?? []).every((pr: any) => String(pr.cacheKey).startsWith('depth,')), 'no ashfox programs leaked');
+        // Direct texSubImage3D tiled upload, seam/corner/mip, UNPACK restore, slot detach, key separation, bitmap ownership.
+        const px2x2 = new Uint8ClampedArray([255,0,0,0, 0,255,0,255, 10,20,30,1, 40,50,60,255, 0,0,255,255, 255,255,0,255, 90,175,240,0, 128,200,255,1]);
+        const bmp = await createImageBitmap(new ImageData(px2x2, 4, 2), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+        let bmpCloses = 0; const origClose = bmp.close.bind(bmp); bmp.close = () => { bmpCloses++; origClose(); };
+        const aMap = new THREE.Texture(bmp); aMap.needsUpdate = true; aMap.flipY = false;
+        const aNorm = new THREE.Texture(bmp); aNorm.needsUpdate = true; aNorm.flipY = false;
+        const mOwner = new THREE.MeshStandardMaterial({ map: aMap, roughnessMap: aMap, metalnessMap: aMap, normalMap: aNorm });
+        mOwner.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 2, layerCount: 2, pomDepthM: [0.03, 0.03] };
+        const mProt = new THREE.MeshStandardMaterial({ map: aMap });
+        const tr = new THREE.Group(); const tm = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mOwner); const pm = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mProt);
+        pm.visible = false; tr.add(tm, pm);
+        const ts = new THREE.Scene(); ts.add(tr); const tc = new THREE.PerspectiveCamera(50, 1, 0.1, 10); tc.position.z = 3;
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2); gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 7); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 3);
+        let sub3Depth = 0, full2d = 0; const wS2 = gl.texSubImage2D.bind(gl), wI2 = gl.texImage2D.bind(gl), wS3 = gl.texSubImage3D.bind(gl);
+        gl.texSubImage2D = (...a: any[]) => { if (a[4] === 4 || a[5] === 4) full2d++; return wS2(...a); };
+        gl.texImage2D = (...a: any[]) => { if (a[3] === 4 || a[4] === 4) full2d++; return wI2(...a); };
+        gl.texSubImage3D = (...a: any[]) => { if (a[7] === 1) sub3Depth++; return wS3(...a); };
+        bindWorldRootPom(tr, tr, { quality: 'high' });
+        const tMat = tm.material as THREE.MeshStandardMaterial;
+        eq(tMat.map, null, 'map detached'); eq(tMat.roughnessMap, null, 'rough detached'); eq(tMat.metalnessMap, null, 'metal detached'); eq(tMat.normalMap, null, 'norm detached');
+        r.render(ts, tc);
+        gl.texSubImage2D = wS2; gl.texImage2D = wI2; gl.texSubImage3D = wS3;
+        eq(full2d, 0, 'zero full 2D terrain uploads'); ok(sub3Depth >= 6, 'depth=1 layer uploads ' + sub3Depth);
+        eq(gl.getParameter(gl.UNPACK_ALIGNMENT), 2, 'align restored'); eq(gl.getParameter(gl.UNPACK_ROW_LENGTH), 7, 'rowLen restored'); eq(gl.getParameter(gl.UNPACK_SKIP_PIXELS), 3, 'skipPx restored');
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+        const nArr = (tr.userData.__ashfoxArrCache as Map<string, THREE.DataArrayTexture>).get('terrain_normal|2|2|2|0')!;
+        const nGl = (r.properties.get(nArr) as { __webglTexture: WebGLTexture }).__webglTexture;
+        const fbo = gl.createFramebuffer()!; gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); const sample = new Uint8Array(4);
+        gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, nGl, 0, 0); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, sample); eq(Array.from(sample).join(','), '255,0,0,0', 'layer0 corner alpha0');
+        gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, nGl, 0, 1); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, sample); eq(Array.from(sample).join(','), '10,20,30,1', 'layer1 corner seam');
+        gl.readPixels(1, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, sample); eq(Array.from(sample).join(','), '128,200,255,1', 'layer1 far corner');
+        gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, nGl, 1, 0); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, sample); ok(sample[0]! > 80 && sample[1]! > 80 && sample[2]! > 30, 'layer0 mip1 generated ' + Array.from(sample).join(','));
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fbo);
+        const flipped = new THREE.Texture(bmp); flipped.flipY = true;
+        const mFlip = new THREE.MeshStandardMaterial({ map: flipped }); mFlip.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 2, layerCount: 2, pomDepthM: [0.03, 0.03] };
+        const fr = new THREE.Group().add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mFlip)); bindWorldRootPom(fr, tr, { quality: 'high' });
+        ok((tr.userData.__ashfoxArrCache as Map<string, THREE.DataArrayTexture>).size >= 4, 'key separation for flipY');
+        eq(bmpCloses, 0, 'borrowed bitmap never closed');
+        for (const t of (tr.userData.__ashfoxArrCache as Map<string, THREE.DataArrayTexture>).values()) t.dispose();
+        tm.geometry.dispose(); pm.geometry.dispose(); tMat.dispose(); mProt.dispose(); aMap.dispose(); aNorm.dispose(); flipped.dispose();
+        (fr.children[0] as THREE.Mesh).geometry.dispose(); ((fr.children[0] as THREE.Mesh).material as THREE.Material).dispose();
+        eq(bmpCloses, 0, 'borrowed bitmap still open after dispose'); origClose();
         return { ok: mounted.length };
       } finally { URL.revokeObjectURL(hUrl); for (const u of urls.values()) URL.revokeObjectURL(u); r.dispose(); r.forceContextLoss(); }
     }`,

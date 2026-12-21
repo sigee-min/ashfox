@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { CSM } from 'three/examples/jsm/csm/CSM.js';
 import type {
+  TerrainArrayUploadSpec,
+  ThreeArrayTextureHandle,
   ThreeMaterialHookBridge,
   ThreeProgramHook,
   ThreeSkyEnvironmentBaker,
@@ -24,12 +26,216 @@ function installProgramHook(material: THREE.Material, hook: ThreeProgramHook): v
   }
 }
 
-function createArrayTexture(
-  data: Uint8Array,
-  size: number,
-  layers: number,
-): THREE.DataArrayTexture {
-  return new THREE.DataArrayTexture(data, size, size, layers);
+function isRawBufferSource(
+  source: TerrainArrayUploadSpec['source'],
+): source is { readonly data: ArrayBufferView; readonly width: number; readonly height: number } {
+  return (
+    typeof source === 'object' && source !== null && 'data' in source && source.data !== undefined
+  );
+}
+
+function validateUploadSpec(spec: TerrainArrayUploadSpec): void {
+  const { srcWidth, srcHeight, cols, rows, tilePx, layerCount, unpackAlignment } = spec;
+  const dims = [srcWidth, srcHeight, cols, rows, tilePx, layerCount];
+  if (
+    !dims.every((n) => Number.isSafeInteger(n) && n > 0) ||
+    cols * tilePx > srcWidth ||
+    rows * tilePx > srcHeight ||
+    layerCount > cols * rows ||
+    (unpackAlignment !== 1 &&
+      unpackAlignment !== 2 &&
+      unpackAlignment !== 4 &&
+      unpackAlignment !== 8)
+  ) {
+    throw new Error('Invalid terrain array upload dimensions or unpack alignment');
+  }
+  if (isRawBufferSource(spec.source)) {
+    if (!ArrayBuffer.isView(spec.source.data)) {
+      throw new TypeError('Invalid terrain array buffer source');
+    }
+    if (spec.source.data.byteLength < srcWidth * srcHeight * 4) {
+      throw new Error('Truncated terrain atlas data');
+    }
+  }
+}
+
+interface SavedUnpackState {
+  readonly activeTex: number;
+  readonly boundArrayTex: WebGLTexture | null;
+  readonly align: number;
+  readonly rowLength: number;
+  readonly skipPixels: number;
+  readonly skipRows: number;
+  readonly imageHeight: number;
+  readonly skipImages: number;
+  readonly flipY?: boolean;
+  readonly premultiplyAlpha?: boolean;
+  readonly colorspace?: number;
+}
+
+function saveUnpackState(gl: WebGL2RenderingContext, touchDomFlags: boolean): SavedUnpackState {
+  return {
+    activeTex: gl.getParameter(gl.ACTIVE_TEXTURE) as number,
+    boundArrayTex: gl.getParameter(gl.TEXTURE_BINDING_2D_ARRAY) as WebGLTexture | null,
+    align: gl.getParameter(gl.UNPACK_ALIGNMENT) as number,
+    rowLength: gl.getParameter(gl.UNPACK_ROW_LENGTH) as number,
+    skipPixels: gl.getParameter(gl.UNPACK_SKIP_PIXELS) as number,
+    skipRows: gl.getParameter(gl.UNPACK_SKIP_ROWS) as number,
+    imageHeight: gl.getParameter(gl.UNPACK_IMAGE_HEIGHT) as number,
+    skipImages: gl.getParameter(gl.UNPACK_SKIP_IMAGES) as number,
+    ...(touchDomFlags
+      ? {
+          flipY: gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL) as boolean,
+          premultiplyAlpha: gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL) as boolean,
+          colorspace: gl.getParameter(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL) as number,
+        }
+      : {}),
+  };
+}
+
+function restoreUnpackState(gl: WebGL2RenderingContext, saved: SavedUnpackState): void {
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, saved.align);
+  gl.pixelStorei(gl.UNPACK_ROW_LENGTH, saved.rowLength);
+  gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, saved.skipPixels);
+  gl.pixelStorei(gl.UNPACK_SKIP_ROWS, saved.skipRows);
+  gl.pixelStorei(gl.UNPACK_IMAGE_HEIGHT, saved.imageHeight);
+  gl.pixelStorei(gl.UNPACK_SKIP_IMAGES, saved.skipImages);
+  if (saved.flipY !== undefined) gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, saved.flipY);
+  if (saved.premultiplyAlpha !== undefined) {
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, saved.premultiplyAlpha);
+  }
+  if (saved.colorspace !== undefined) {
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, saved.colorspace);
+  }
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, saved.boundArrayTex);
+  gl.activeTexture(saved.activeTex);
+}
+
+function getAllocatedArrayTexture(
+  renderer: THREE.WebGLRenderer,
+  texture: THREE.DataArrayTexture,
+): WebGLTexture | undefined {
+  const props = renderer.properties?.get(texture) as { __webglTexture?: WebGLTexture } | undefined;
+  return props?.__webglTexture;
+}
+
+function uploadArrayLayers(
+  gl: WebGL2RenderingContext,
+  glTex: WebGLTexture,
+  spec: TerrainArrayUploadSpec,
+  generateMipmaps: boolean,
+): void {
+  const isRaw = isRawBufferSource(spec.source);
+  const isImageBitmap = typeof ImageBitmap !== 'undefined' && spec.source instanceof ImageBitmap;
+  // ImageBitmap and ArrayBufferView ignore DOM unpack orientation/colorspace flags in WebGL2.
+  const touchDomFlags = !isImageBitmap && !isRaw;
+  const rawBytes = isRaw
+    ? new Uint8Array(
+        spec.source.data.buffer,
+        spec.source.data.byteOffset,
+        spec.source.data.byteLength,
+      )
+    : null;
+  const saved = saveUnpackState(gl, touchDomFlags);
+  try {
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, glTex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, spec.unpackAlignment);
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, spec.srcWidth);
+    gl.pixelStorei(gl.UNPACK_IMAGE_HEIGHT, 0);
+    gl.pixelStorei(gl.UNPACK_SKIP_IMAGES, 0);
+    if (touchDomFlags) {
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, spec.flipY);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, spec.premultiplyAlpha);
+      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    }
+    for (let layer = 0; layer < spec.layerCount; layer += 1) {
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, (layer % spec.cols) * spec.tilePx);
+      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, Math.floor(layer / spec.cols) * spec.tilePx);
+      if (rawBytes) {
+        gl.texSubImage3D(
+          gl.TEXTURE_2D_ARRAY,
+          0,
+          0,
+          0,
+          layer,
+          spec.tilePx,
+          spec.tilePx,
+          1,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          rawBytes,
+        );
+      } else {
+        gl.texSubImage3D(
+          gl.TEXTURE_2D_ARRAY,
+          0,
+          0,
+          0,
+          layer,
+          spec.tilePx,
+          spec.tilePx,
+          1,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          spec.source as TexImageSource,
+        );
+      }
+    }
+    if (generateMipmaps) gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+  } finally {
+    restoreUnpackState(gl, saved);
+  }
+}
+
+function createArrayTexture(size: number, layers: number, srgb: boolean): ThreeArrayTextureHandle {
+  const texture = new THREE.DataArrayTexture(null, size, size, layers);
+  texture.format = THREE.RGBAFormat;
+  texture.type = THREE.UnsignedByteType;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = true;
+  texture.anisotropy = 8;
+  texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  // Allocate immutable texStorage3D via Three.js without uploading a null buffer.
+  texture.source.dataReady = false;
+  texture.needsUpdate = true;
+  const uploadedVersions = new WeakMap<WebGLTexture, string>();
+  let disposed = false;
+
+  return {
+    texture,
+    isUploaded(renderer: THREE.WebGLRenderer): boolean {
+      const glTex = getAllocatedArrayTexture(renderer, texture);
+      return Boolean(glTex && uploadedVersions.has(glTex));
+    },
+    upload(renderer: THREE.WebGLRenderer, spec: TerrainArrayUploadSpec): boolean {
+      if (disposed || typeof renderer?.getContext !== 'function') return false;
+      const gl = renderer.getContext() as WebGL2RenderingContext;
+      if (!gl || typeof gl.texSubImage3D !== 'function' || gl.isContextLost()) return false;
+      validateUploadSpec(spec);
+      if (spec.tilePx !== size || spec.layerCount !== layers || spec.srgb !== srgb) {
+        throw new Error('Terrain array upload spec does not match allocated texture contract');
+      }
+      let glTex = getAllocatedArrayTexture(renderer, texture);
+      if (glTex && uploadedVersions.get(glTex) === spec.version) return false;
+      if (!glTex) {
+        renderer.initTexture(texture);
+        glTex = getAllocatedArrayTexture(renderer, texture);
+      }
+      if (!glTex) return false;
+      uploadArrayLayers(gl, glTex, spec, texture.generateMipmaps);
+      uploadedVersions.set(glTex, spec.version);
+      return true;
+    },
+    dispose(): void {
+      if (disposed) return;
+      disposed = true;
+      texture.dispose();
+    },
+  };
 }
 
 const CSM_DIR_SHADOW_CALL =

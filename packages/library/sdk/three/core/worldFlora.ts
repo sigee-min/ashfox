@@ -3,9 +3,10 @@ import { WEATHER_TUNING } from '../../spec/ambient';
 import { foliageSampler } from '../../spec/foliage';
 import type { LookQualitySpec } from '../../spec/look';
 import * as THREE from 'three';
-import { hasSharedTextureSource, isSharedTexture } from './assets';
+import { isSharedTexture } from './assets';
 import { collectRootMeshes } from './helpers';
 import { threeAdapter } from './adapter';
+import { uploadTerrainArrayTextures } from './worldWaterPom';
 import {
   LEAF_BLOCK_SSS_FRAG_BODY,
   LEAF_BLOCK_SSS_FRAG_PARS,
@@ -708,6 +709,11 @@ function areTexturesEquivalent(
   return (a.source?.uuid ?? a.uuid) === (b.source?.uuid ?? b.uuid);
 }
 
+function terrainUvKey(mat: THREE.Material, tex: THREE.Texture | null | undefined): string {
+  if (tex?.isTexture) return texUvKey(tex);
+  return (mat.userData as { __ashfoxTerrainUv?: string }).__ashfoxTerrainUv ?? '0';
+}
+
 function areMaterialTexturesEquivalent(a: THREE.Material, b: THREE.Material): boolean {
   const arrA = (a.userData as { __ashfoxTerrainArr?: THREE.Texture }).__ashfoxTerrainArr;
   const arrB = (b.userData as { __ashfoxTerrainArr?: THREE.Texture }).__ashfoxTerrainArr;
@@ -717,7 +723,7 @@ function areMaterialTexturesEquivalent(a: THREE.Material, b: THREE.Material): bo
   const pb = b as THREE.MeshPhysicalMaterial;
   for (const slot of MAT_TEX_SLOTS) {
     if (hasArr && TERRAIN_ARR_SLOTS.has(slot)) {
-      if (slot === 'map' && texUvKey(pa[slot]) !== texUvKey(pb[slot])) return false;
+      if (slot === 'map' && terrainUvKey(pa, pa[slot]) !== terrainUvKey(pb, pb[slot])) return false;
       continue;
     }
     if (!areTexturesEquivalent(pa[slot], pb[slot])) return false;
@@ -787,7 +793,7 @@ function worldMaterialKey(mat: THREE.Material, metaKey: string): string {
   const texSig = MAT_TEX_SLOTS.map((slot) => {
     const tex = phys[slot];
     if (arrKey && TERRAIN_ARR_SLOTS.has(slot)) {
-      return slot === 'map' ? `${arrKey}@${texUvKey(tex)}` : arrKey;
+      return slot === 'map' ? `${arrKey}@${terrainUvKey(mat, tex)}` : arrKey;
     }
     return texIdentityKey(tex);
   }).join(';');
@@ -902,15 +908,6 @@ export function deduplicateWorldMaterials(
       const tex = phys[slot];
       if (!tex?.isTexture || protectedResources.has(tex) || isSharedTexture(tex)) continue;
       protectedResources.add(tex);
-      const img = tex.image as { close?: () => void } | undefined;
-      if (
-        typeof img?.close === 'function' &&
-        !protectedResources.has(img) &&
-        !hasSharedTextureSource(tex)
-      ) {
-        protectedResources.add(img);
-        img.close();
-      }
       tex.dispose();
       phys[slot] = null;
     }
@@ -925,9 +922,11 @@ export function initPartTextures(
   meshes?: readonly THREE.Mesh[],
 ): void {
   if (!renderer || typeof renderer.initTexture !== 'function') return;
+  const partMeshes = meshes ?? collectRootMeshes(root);
+  uploadTerrainArrayTextures(root, renderer, worldRoot, partMeshes);
   const ud = worldRoot?.userData as { __ashfoxInitedTexs?: Set<THREE.Texture> } | undefined;
   const seen = ud ? (ud.__ashfoxInitedTexs ??= new Set<THREE.Texture>()) : new Set<THREE.Texture>();
-  for (const mesh of meshes ?? collectRootMeshes(root)) {
+  for (const mesh of partMeshes) {
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const mat of mats) {
       if (!mat) continue;
@@ -956,10 +955,7 @@ export function initPartTextures(
   )?.__ashfoxArrCache;
   if (arrCache) {
     for (const arrTex of arrCache.values()) {
-      if (!seen.has(arrTex)) {
-        seen.add(arrTex);
-        renderer.initTexture(arrTex);
-      }
+      seen.add(arrTex);
     }
   }
 }

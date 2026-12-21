@@ -544,10 +544,10 @@
       "cognitive": 27
     },
     "packages/library/sdk/three/core/worldFlora.ts::deduplicateWorldMaterials": {
-      "cognitive": 54
+      "cognitive": 50
     },
     "packages/library/sdk/three/core/worldFlora.ts::initPartTextures": {
-      "cognitive": 32
+      "cognitive": 29
     },
     "packages/library/sdk/three/core/worldFlora.ts::prepareFloraMaterialClone": {
       "cognitive": 69

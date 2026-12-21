@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { attachMeshoptDecoder } from './meshoptDecoder';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { registerSharedTextures } from '../../../packages/library/sdk/three/adapters/v185';
+import {
+  isSharedTexture,
+  registerSharedTextures,
+} from '../../../packages/library/sdk/three/adapters/v185';
 import { isThreeInstancedMesh, isThreeTexture } from './threeGuards';
 
 interface NodeRestTransform {
@@ -108,10 +111,15 @@ export const disposeMaterialWithTextures = (
 ): void => {
   for (const key of TEXTURE_KEYS) {
     const tex = Reflect.get(mat, key);
-    if (isThreeTexture(tex) && !seen?.has(tex)) {
+    if (isThreeTexture(tex) && !seen?.has(tex) && !isSharedTexture(tex)) {
       seen?.add(tex);
       tex.dispose();
     }
+  }
+  const extraNormal = Reflect.get(mat.userData ?? {}, '__ashfoxNormalTex');
+  if (isThreeTexture(extraNormal) && !seen?.has(extraNormal) && !isSharedTexture(extraNormal)) {
+    seen?.add(extraNormal);
+    extraNormal.dispose();
   }
   mat.dispose();
 };
