@@ -634,9 +634,12 @@ registerTest(
       'vec4(ashfoxPomHeightGradient(0.8,0.2,0.6,0.4,0.004,0.04,1.0),ashfoxPomExposedBevel(vec4(0.0,0.5,0.5,0.5),uvec4(1u,0u,2u,3u),1u,0.035,0.65))',
       'vec4(ashfoxPomExposedBevel(vec4(0.0),uvec4(0u,2u,3u,4u),1u,0.035,0.65),ashfoxPomContactShadow(0.9,0.5,0.4,0.02,1.0),ashfoxPomContactShadow(0.9,0.5,-0.1,0.02,1.0))',
     ];
-    const refrGlsl = readRepo(
-      'packages/library/sdk/three/adapters/v185/shaders/depthSurface/waterRefract.glsl',
+    const waterFragGlsl = readRepo(
+      'packages/library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl',
     );
+    const refrGlsl = waterFragGlsl.match(
+      /bool ashfoxWaterUvInside[\s\S]*?bool ashfoxWaterRefrDepthValid[\s\S]*?\n\}/,
+    )![0];
     const v2Probes = [
       'vec4(ashfoxWaterUvInside(vec2(0.5),0.002)?1.:0.,ashfoxWaterUvInside(vec2(0.001,0.5),0.002)?1.:0.,ashfoxWaterRefrDepthValid(5.2,5.0,0.002)?1.:0.,ashfoxWaterRefrDepthValid(4.99,5.0,0.002)?1.:0.)',
       'vec4(ashfoxWaterTransmittance(vec3(0.45,0.12,0.045),0.1,0.1).r,ashfoxWaterTransmittance(vec3(0.45,0.12,0.045),1.0,1.0).r,ashfoxWaterTransmittance(vec3(0.45,0.12,0.045),4.0,4.0).r,ashfoxWaterComposite(vec3(0.4,0.5,0.6),vec3(0.7,0.8,0.9),vec3(0.5),0.3,1.0,1.0).r)',

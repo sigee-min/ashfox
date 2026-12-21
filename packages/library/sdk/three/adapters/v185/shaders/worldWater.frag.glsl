@@ -586,6 +586,14 @@ vec3 ashfoxWaterReflectionMiss(vec3 worldPos, vec3 reflDir, vec3 envResult) {
 }
 #endif
 
+bool ashfoxWaterUvInside(vec2 uv, float margin) {
+  return uv.x > margin && uv.x < 1.0 - margin && uv.y > margin && uv.y < 1.0 - margin;
+}
+
+bool ashfoxWaterRefrDepthValid(float refrViewZ, float waterViewZ, float biasM) {
+  return refrViewZ > 0.0 && refrViewZ < 1000000.0 && refrViewZ >= waterViewZ - biasM;
+}
+
 bool waterRawDepthValid(float rawDepth) {
   #ifdef USE_REVERSED_DEPTH_BUFFER
     return rawDepth > 0.000001 && rawDepth <= 1.0;
