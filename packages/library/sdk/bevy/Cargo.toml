@@ -1,0 +1,67 @@
+[workspace]
+resolver = "3"
+members = [
+    ".",
+    "foundation",
+    "streaming",
+    "look",
+    "animation",
+]
+
+[package]
+name = "ashfox-bevy"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+publish = false
+
+[features]
+default = []
+client = [
+    "ashfox-bevy-foundation/client",
+    "ashfox-bevy-look/render",
+    "bevy/bevy_render",
+    "bevy/bevy_pbr",
+    "bevy/bevy_gltf",
+    "bevy/bevy_core_pipeline",
+    "bevy/bevy_light",
+    "bevy/bevy_camera",
+    "bevy/bevy_world_serialization",
+    "bevy/bevy_image",
+    "bevy/bevy_color",
+    "bevy/bevy_mesh",
+    "bevy/bevy_shader",
+    "bevy/bevy_window",
+    "bevy/bevy_log",
+    "bevy/png",
+    "bevy/reflect_auto_register",
+]
+
+[dependencies]
+ashfox-bevy-animation = { path = "animation" }
+ashfox-bevy-foundation = { path = "foundation" }
+ashfox-bevy-look = { path = "look" }
+ashfox-bevy-streaming = { path = "streaming" }
+bevy = { version = "=0.20.1", default-features = false, features = [
+    "std",
+    "async_executor",
+    "multi_threaded",
+    "bevy_asset",
+    "bevy_state",
+    "bevy_animation",
+] }
+
+[dev-dependencies]
+futures-lite = "2"
+serde_json = "1"
+
+[[example]]
+name = "world"
+required-features = ["client"]
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "deny"
+
+[lints.clippy]
+all = "warn"
