@@ -39,7 +39,6 @@
             public float sunIntensity;
             public Color skyColor = Color.black, horizonColor = Color.black, equatorColor = Color.black, groundColor = Color.black;
             public Vector3 skyLinearRgb, groundLinearRgb;
-            public float ambientIntensity;
             public bool fogEnabled;
             public Color fogColor = Color.black;
             public float fogDensity;
@@ -188,22 +187,15 @@
             var skyLin = new Vector3(skyLinColor.r, skyLinColor.g, skyLinColor.b);
             var groundLin = DecodeSrgbBytesToLinear(Look?.groundBounceRgb?.Length == 3 ? Look.groundBounceRgb : Atmo.defaultGroundBounceRgb);
             var sunColor = LinearToNormalizedSrgb(sunLin, out float sunIntensity);
-            float skyPeak = Mathf.Max(skyLin.x, Mathf.Max(skyLin.y, skyLin.z));
-            float groundPeak = Mathf.Max(groundLin.x, Mathf.Max(groundLin.y, groundLin.z));
-            float ambientIntensity = Mathf.Max(skyPeak, groundPeak);
-            var skyAmbient = ambientIntensity > 0f
-                ? LinearToSrgbColor(new Color(skyLin.x / ambientIntensity, skyLin.y / ambientIntensity, skyLin.z / ambientIntensity))
-                : Color.black;
-            var groundAmbient = ambientIntensity > 0f
-                ? LinearToSrgbColor(new Color(groundLin.x / ambientIntensity, groundLin.y / ambientIntensity, groundLin.z / ambientIntensity))
-                : Color.black;
+            var skyAmbient = new Color(skyLin.x, skyLin.y, skyLin.z);
+            var groundAmbient = new Color(groundLin.x, groundLin.y, groundLin.z);
             var (zenith, horizon) = ReadAtmosphereSkyColors(st);
             bool hasClouds = Look?.clouds != null;
             float cloudCov = hasClouds ? Look.clouds.coverage : 0f;
             float cloudDen = hasClouds ? (Look.clouds.hasDensity ? Look.clouds.density : Atmo.defaultCloudDensity) : 0f;
             float overcast = hasClouds ? Mathf.Clamp01(cloudCov * Mathf.Clamp01(cloudDen)) : 0f;
-            var rayleighHor = Color.Lerp(horizon, zenith, 0.25f);
-            var equator = overcast > 0f ? Color.Lerp(rayleighHor, skyAmbient, overcast * 0.45f) : rayleighHor;
+            var equatorBase = Color.Lerp(groundAmbient, skyAmbient, 0.5f);
+            var equator = overcast > 0f ? Color.Lerp(equatorBase, skyAmbient, overcast * 0.45f) : equatorBase;
             float fogDensity = st.fogDensity * ActiveWeatherFogMultiplier();
             var rawFog = Color.Lerp(ParseHexColor(st.fogColor, horizon), horizon, Atmo.fogHorizonMix);
             float fogLuma = Rec709Luminance(SrgbToLinear(rawFog.r), SrgbToLinear(rawFog.g), SrgbToLinear(rawFog.b));
@@ -222,7 +214,7 @@
                 sunRotation = Quaternion.LookRotation(-lightDir, Vector3.up),
                 sunColor = sunColor, sunLinearRgb = sunLin, sunIntensity = sunIntensity,
                 skyColor = skyAmbient, horizonColor = horizon, equatorColor = equator, groundColor = groundAmbient,
-                skyLinearRgb = skyLin, groundLinearRgb = groundLin, ambientIntensity = ambientIntensity,
+                skyLinearRgb = skyLin, groundLinearRgb = groundLin,
                 fogEnabled = fogDensity > 0f, fogColor = fogColor, fogDensity = fogDensity,
                 exposureEv = Look != null ? Look.exposureEv : 0f,
                 cloudCoverage = cloudCov, cloudDensity = cloudDen, overcastFactor = overcast,

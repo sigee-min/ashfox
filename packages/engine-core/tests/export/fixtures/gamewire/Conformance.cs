@@ -292,13 +292,21 @@ internal static class Program
             Check(Near(nl.overcastFactor, expOvercast) && nl.fogEnabled == expFog && RenderSettings.fog == expFog && nl.hasWeather == expWeather && Near(nl.wetRoughnessFloor, expFloor), label + " look state");
             Check(Near(nl.groundLinearRgb.x, gLin.x) && Near(nl.groundLinearRgb.y, gLin.y) && Near(nl.groundLinearRgb.z, gLin.z), label + " single sRGB decode");
             Check(checkInf ? (float.IsPositiveInfinity(nl.directToSkyRatio) && nl.skyHorizontalLuminance == 0f && nl.directHorizontalLuminance > 0f) : Near(nl.directToSkyRatio, expRatio, 1e-3), label + " direct-to-sky ratio");
+            if (label is "clear_noon_ref" or "night") { var sb = rw.Manifest.atmosphere.skyBounceRgb; var eq = Color.Lerp(Color.Lerp(new Color(gLin.x, gLin.y, gLin.z), new Color(sb[0], sb[1], sb[2]), 0.5f), new Color(sb[0], sb[1], sb[2]), (float)expOvercast * 0.45f); Check(RenderSettings.ambientMode == UnityEngine.Rendering.AmbientMode.Trilight && Near(RenderSettings.ambientSkyColor.r, sb[0]) && Near(RenderSettings.ambientSkyColor.g, sb[1]) && Near(RenderSettings.ambientSkyColor.b, sb[2]) && Near(RenderSettings.ambientGroundColor.r, gLin.x) && Near(RenderSettings.ambientGroundColor.g, gLin.y) && Near(RenderSettings.ambientGroundColor.b, gLin.z) && Near(RenderSettings.ambientEquatorColor.r, eq.r) && Near(RenderSettings.ambientEquatorColor.g, eq.g) && Near(RenderSettings.ambientEquatorColor.b, eq.b) && Near(RenderSettings.ambientIntensity, 3.5f), label + " trilight linear HDR"); }
             if (label == "clear_noon_ref") Check(nl.directToSkyRatio >= 4.0 && nl.directToSkyRatio <= 5.0, "clear noon 4-5:1 ref");
             if (label == "overcast_rain") Check(Near(nl.sunIntensity, 0.6) && Near(nl.rain, 0.8) && Near(nl.wetness, 0.9) && Near(nl.puddleLevel, 0.6) && Near(nl.rippleRate, 1.2), "overcast rain no double-attenuation");
             if (label == "all_zeros") Check(nl.sunIntensity == 0f && nl.exposureEv == 0f && nl.fogDensity == 0f && nl.hasWetRoughnessFloor, "valid zeros preserved");
             rw.ConfigureWorldAtmosphere(hostSun);
             Check(Near(nl.sunIntensity, rw.CurrentNativeLook.sunIntensity) && Near(RenderSettings.fogDensity, rw.CurrentNativeLook.fogDensity), label + " repeated bind idempotent");
             if (label == "clear_noon_ref")
+            {
                 ExpectThrows<ArgumentException>(() => rw.ConfigureWorldAtmosphere(hostSun, postVolume: new MeshRenderer()), "reject unsupported postVolume target");
+                var origProfile = new UnityEngine.Object(); var vol = new UnityEngine.Rendering.Volume { sharedProfile = origProfile };
+                UnityEngine.Object.Destroyed.Clear(); rw.ConfigureWorldAtmosphere(hostSun, postVolume: vol);
+                var ownedProfile = vol.RawProfile; Check(ownedProfile != null && !ReferenceEquals(ownedProfile, origProfile), "volume binds isolated profile clone");
+                rw.UnbindWorldAtmosphere();
+                Check(ReferenceEquals(vol.sharedProfile, origProfile) && vol.RawProfile == null && UnityEngine.Object.Destroyed.Contains(ownedProfile), "volume restores sharedProfile and clears profile");
+            }
             rw.UnbindWorldAtmosphere(); rw.UnbindWorldAtmosphere(); rw.Dispose();
         }
         var badFloor = MkAtmoJson("noon", 55, new[] { 1.0, 1.0, 1.0 }, new[] { 0.2, 0.2, 0.2 }, 0.001, 0.0, 0.0, 1.0, null, "1.5");
@@ -1216,5 +1224,15 @@ internal static class Program
         Check(first == second, $"Non-deterministic native C# conformance output:\n{first}\nvs\n{second}");
         Console.WriteLine("ASHFOX_RAW_GLB_SHA256:" + chunkSha + ":" + cameraSha);
         Console.WriteLine("ASHFOX_NATIVE_CONFORMANCE_OK");
+    }
+}
+
+namespace UnityEngine.Rendering
+{
+    public sealed class Volume : Component
+    {
+        public UnityEngine.Object sharedProfile;
+        public UnityEngine.Object RawProfile;
+        public UnityEngine.Object profile { get => RawProfile ??= new UnityEngine.Object(); set => RawProfile = value; }
     }
 }

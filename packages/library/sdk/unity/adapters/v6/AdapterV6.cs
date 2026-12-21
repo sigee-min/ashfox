@@ -629,16 +629,18 @@
             private readonly Component _volume;
             private readonly UnityEngine.Object _originalSharedProfile;
             private readonly UnityEngine.Object _ownedProfile;
-            private readonly System.Reflection.PropertyInfo _sharedProfileProp;
+            private readonly System.Reflection.FieldInfo _sharedProfileField;
+            private readonly System.Reflection.PropertyInfo _profileProp;
             private readonly object _postExposureParam;
             private readonly System.Reflection.PropertyInfo _overrideProp;
             private readonly System.Reflection.PropertyInfo _valueProp;
 
             private VolumeExposureBinding(Component volume, UnityEngine.Object originalSharedProfile, UnityEngine.Object ownedProfile,
-                System.Reflection.PropertyInfo sharedProfileProp, object postExposureParam, System.Reflection.PropertyInfo overrideProp, System.Reflection.PropertyInfo valueProp)
+                System.Reflection.FieldInfo sharedProfileField, System.Reflection.PropertyInfo profileProp,
+                object postExposureParam, System.Reflection.PropertyInfo overrideProp, System.Reflection.PropertyInfo valueProp)
             {
                 _volume = volume; _originalSharedProfile = originalSharedProfile; _ownedProfile = ownedProfile;
-                _sharedProfileProp = sharedProfileProp; _postExposureParam = postExposureParam;
+                _sharedProfileField = sharedProfileField; _profileProp = profileProp; _postExposureParam = postExposureParam;
                 _overrideProp = overrideProp; _valueProp = valueProp;
             }
 
@@ -659,23 +661,23 @@
                 ValidateTarget(volume);
                 if (volume == null) return null;
                 var vt = volume.GetType();
-                var sharedProp = vt.GetProperty("sharedProfile");
+                var sharedField = vt.GetField("sharedProfile");
                 var profileProp = vt.GetProperty("profile");
-                if (sharedProp == null || profileProp == null)
-                    throw new ArgumentException("Volume component lacks sharedProfile/profile properties", nameof(volume));
-                var originalShared = sharedProp.GetValue(volume) as UnityEngine.Object;
+                if (sharedField == null || profileProp == null || !profileProp.CanRead || !profileProp.CanWrite)
+                    throw new ArgumentException("Volume component lacks sharedProfile field or profile property", nameof(volume));
+                var originalShared = sharedField.GetValue(volume) as UnityEngine.Object;
                 // Reading Volume.profile in URP creates an isolated runtime clone without mutating sharedProfile asset.
                 var ownedProfile = profileProp.GetValue(volume) as UnityEngine.Object;
                 if (ownedProfile == null || ReferenceEquals(ownedProfile, originalShared))
                 {
                     var createInst = Type.GetType("UnityEngine.ScriptableObject, UnityEngine.CoreModule")?.GetMethod("CreateInstance", new[] { typeof(Type) });
-                    var profileType = sharedProp.PropertyType;
+                    var profileType = sharedField.FieldType;
                     ownedProfile = createInst?.Invoke(null, new object[] { profileType }) as UnityEngine.Object;
                     if (ownedProfile != null) profileProp.SetValue(volume, ownedProfile);
                 }
-                if (ownedProfile == null) return new VolumeExposureBinding(volume, originalShared, null, sharedProp, null, null, null);
+                if (ownedProfile == null) return new VolumeExposureBinding(volume, originalShared, null, sharedField, profileProp, null, null, null);
                 var caType = Type.GetType("UnityEngine.Rendering.Universal.ColorAdjustments, Unity.RenderPipelines.Universal.Runtime");
-                if (caType == null) return new VolumeExposureBinding(volume, originalShared, ownedProfile, sharedProp, null, null, null);
+                if (caType == null) return new VolumeExposureBinding(volume, originalShared, ownedProfile, sharedField, profileProp, null, null, null);
                 object ca = null;
                 var methods = ownedProfile.GetType().GetMethods();
                 System.Reflection.MethodInfo tryGet = null;
@@ -695,7 +697,7 @@
                 if (ca == null && add != null)
                     ca = add.MakeGenericMethod(caType).Invoke(ownedProfile, new object[] { false });
                 var pe = ca?.GetType().GetField("postExposure")?.GetValue(ca);
-                return new VolumeExposureBinding(volume, originalShared, ownedProfile, sharedProp, pe,
+                return new VolumeExposureBinding(volume, originalShared, ownedProfile, sharedField, profileProp, pe,
                     pe?.GetType().GetProperty("overrideState"), pe?.GetType().GetProperty("value"));
             }
 
@@ -708,7 +710,11 @@
 
             public void Restore()
             {
-                if (_volume != null && _sharedProfileProp != null) _sharedProfileProp.SetValue(_volume, _originalSharedProfile);
+                if (_volume != null)
+                {
+                    _sharedProfileField?.SetValue(_volume, _originalSharedProfile);
+                    _profileProp?.SetValue(_volume, null);
+                }
                 if (_ownedProfile != null && !ReferenceEquals(_ownedProfile, _originalSharedProfile)) UnityEngine.Object.Destroy(_ownedProfile);
             }
         }
@@ -759,10 +765,11 @@
             if (postVolume != null) _volumeBinding = VolumeExposureBinding.Create(postVolume);
             if (wetMaterials != null)
             {
+                var seenWet = new HashSet<Material>();
                 for (int i = 0; i < wetMaterials.Length; i++)
                 {
                     var m = wetMaterials[i];
-                    if (m == null) continue;
+                    if (m == null || !seenWet.Add(m)) continue;
                     bool isWater = AshfoxWorldBatch.IsWaterMaterialName(m.name) || m.HasProperty("_Extinction");
                     bool hasWet = m.HasProperty("_AshfoxEntitySurfaceWetness");
                     bool hasSmo = m.HasProperty("_Smoothness") || m.HasProperty("_Glossiness") || m.HasProperty("_Roughness");
@@ -871,7 +878,6 @@
                 RenderSettings.ambientSkyColor = nativeLook.skyColor;
                 RenderSettings.ambientEquatorColor = nativeLook.equatorColor;
                 RenderSettings.ambientGroundColor = nativeLook.groundColor;
-                RenderSettings.ambientIntensity = nativeLook.ambientIntensity;
                 if (_sunLight != null) RenderSettings.sun = _sunLight;
             }
             _volumeBinding?.Apply(nativeLook.exposureEv);
