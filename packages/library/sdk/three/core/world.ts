@@ -227,8 +227,17 @@ const initialPlacementBounds = (
 interface PreparedInteriorTemplate {
   readonly nodes: readonly THREE.Object3D[];
   readonly relParents: readonly (THREE.Matrix4 | null)[];
+  readonly hasSkinned: readonly boolean[];
   readonly localBounds: THREE.Box3;
 }
+
+const hasSkinnedMesh = (obj: THREE.Object3D): boolean => {
+  if ((obj as THREE.SkinnedMesh).isSkinnedMesh) return true;
+  for (let i = 0; i < obj.children.length; i += 1) {
+    if (hasSkinnedMesh(obj.children[i]!)) return true;
+  }
+  return false;
+};
 
 const PREPARED_INTERIOR_TEMPLATES = new WeakMap<THREE.Object3D, PreparedInteriorTemplate>();
 
@@ -247,6 +256,7 @@ const prepareInteriorTemplate = (scene: THREE.Object3D): PreparedInteriorTemplat
   };
   collectTop(scene);
   const relParents: (THREE.Matrix4 | null)[] = [];
+  const hasSkinned: boolean[] = [];
   const localBounds = new THREE.Box3();
   const nodeBox = new THREE.Box3();
   for (let i = 0; i < nodes.length; i += 1) {
@@ -258,13 +268,14 @@ const prepareInteriorTemplate = (scene: THREE.Object3D): PreparedInteriorTemplat
       if (!isIdentityMatrix4(mat)) rel = mat;
     }
     relParents.push(rel);
+    hasSkinned.push(hasSkinnedMesh(node));
     nodeBox.setFromObject(node);
     if (!nodeBox.isEmpty()) {
       if (rel) nodeBox.applyMatrix4(rel);
       localBounds.union(nodeBox);
     }
   }
-  const prep: PreparedInteriorTemplate = { nodes, relParents, localBounds };
+  const prep: PreparedInteriorTemplate = { nodes, relParents, hasSkinned, localBounds };
   PREPARED_INTERIOR_TEMPLATES.set(scene, prep);
   return prep;
 };
@@ -295,7 +306,8 @@ const mountSingleInteriorHolder = (
   holder.rotation.y = THREE.MathUtils.degToRad(p.facingDeg);
   if (p.alias) holder.userData.placement = p.alias;
   for (let i = 0; i < prep.nodes.length; i += 1) {
-    const cloned = cloneAshfoxScene(prep.nodes[i]!);
+    const node = prep.nodes[i]!;
+    const cloned = prep.hasSkinned[i] ? cloneAshfoxScene(node) : node.clone(true);
     const rel = prep.relParents[i];
     if (rel) {
       const wrap = new THREE.Group();
@@ -649,12 +661,17 @@ const unmountInteriorEntry = (
   templatePool: Map<string, InteriorTemplateEntry>,
   templates: AshfoxTemplateCache,
   root: THREE.Group,
+  atmosphere: AshfoxWorldAtmosphere | undefined,
   nextUse: () => number,
 ): void => {
   if (!p.mounted) return;
   p.mounted = false;
   p.pinned = false;
-  if (p.holder) (disposeHolderSkeletons(p.holder), p.holder.removeFromParent());
+  if (p.holder) {
+    atmosphere?.releaseRoot(p.holder);
+    disposeHolderSkeletons(p.holder);
+    p.holder.removeFromParent();
+  }
   p.holder = undefined;
   p.propRefs = [];
   if (group.children.length === 0) group.removeFromParent();
@@ -823,7 +840,7 @@ function createInteriorResidencyController(deps: {
   const cancelDemand = (p: InteriorPlacementEntry) =>
     cancelInteriorDemand(p, templatePool, templates, root);
   const unmount = (p: InteriorPlacementEntry) =>
-    unmountInteriorEntry(p, group, templatePool, templates, root, nextUse);
+    unmountInteriorEntry(p, group, templatePool, templates, root, deps.getAtmosphere(), nextUse);
   const mount = (p: InteriorPlacementEntry, entry: InteriorTemplateEntry) => {
     if (!deps.isDisposed()) {
       mountInteriorEntry(
