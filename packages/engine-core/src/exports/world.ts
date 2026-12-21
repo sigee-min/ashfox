@@ -134,3 +134,44 @@ export {
   type SpeciesRule,
   type VegetationPlacement,
 } from '../compiler/world/pcg/ecology';
+export {
+  createPcgRegionPlan,
+  lowerWorldToRegionSpec,
+  planWorldRegion,
+  type PcgCaveRegion,
+  type PcgInputDigests,
+  type PcgRegionPlan,
+  type PcgRegionPlanOptions,
+  type PcgRegionSpec,
+  type PcgSpatialPartition,
+  type PcgTileBucket,
+} from '../compiler/world/pcg/plan';
+export {
+  PCG_OCCUPANCY_FLAGS,
+  type PcgCaveEmission,
+  type PcgCollisionSeam,
+  type PcgHabitatSummary,
+  type PcgNavPortal,
+  type PcgSeamSide,
+} from '../compiler/world/pcg/ownership';
+export {
+  evaluatePcgRegion,
+  evaluatePcgTile,
+  type PcgEvaluateOptions,
+  type PcgGradeField,
+  type PcgHeightField,
+  type PcgOccupancyField,
+  type PcgParcelField,
+  type PcgReadEvent,
+  type PcgRegionStats,
+  type PcgRegionTile,
+  type PcgSupportDigest,
+} from '../compiler/world/pcg/evaluate';
+export {
+  computePcgDirtyClosure,
+  updatePcgRegionCache,
+  type PcgDirtyClosure,
+  type PcgDirtyReason,
+  type PcgIncrementalResult,
+  type PcgRegionCache,
+} from '../compiler/world/pcg/invalidation';
