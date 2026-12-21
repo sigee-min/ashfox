@@ -9,8 +9,8 @@ use bevy::asset::io::Reader;
 use bevy::asset::{Asset, AssetLoader, AssetPath, LoadContext};
 use bevy::platform::collections::HashSet;
 use bevy::reflect::TypePath;
-use serde::Deserialize;
-use serde_json::Value;
+use serde::{Deserialize, Deserializer};
+use serde_json::{Map, Value};
 
 /// Canonical `.world.json` schema version (`worldManifest.ts`).
 pub const WORLD_MANIFEST_SCHEMA_VERSION: u32 = 1;
@@ -18,6 +18,62 @@ pub const WORLD_MANIFEST_SCHEMA_VERSION: u32 = 1;
 pub const WORLD_HEIGHT_BIN_LAYOUT: &str = "column_top_u16";
 /// Canonical diurnal stage identifiers (`timeStages.ts`).
 pub const WORLD_TIME_STAGES: &[&str] = &["dawn", "noon", "golden_hour", "night"];
+
+const CAMERA_VIEW_KINDS: &[&str] = &["world_spawn", "world_preview", "model", "structure"];
+const CAMERA_FOCUS_MODES: &[&str] = &["auto_center", "subject", "distance"];
+const CAMERA_FOV_MIN: f64 = 15.0;
+const CAMERA_FOV_MAX: f64 = 110.0;
+const CAMERA_EV_MIN: f64 = -126.0;
+const CAMERA_EV_MAX: f64 = 127.0;
+
+/// Validated `cameraSpawn.camera.exposure` block (`CAMERA_EXPOSURE_WIRE`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WorldCameraExposure {
+    /// Base exposure value from the selected look.
+    pub exposure_ev: f64,
+    /// Camera EV compensation offset.
+    pub ev_compensation: f64,
+    /// Fixed target EV (`exposure_ev + ev_compensation`, in `[-126, 127]`).
+    pub target_ev: f64,
+}
+
+/// Validated `cameraSpawn.camera` block (`ResolvedCamera` in `camera.ts`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorldResolvedCamera {
+    /// View kind (always `"world_spawn"` for `cameraSpawn.camera`).
+    pub view_kind: String,
+    /// Non-empty camera preset identifier.
+    pub preset: String,
+    /// Vertical FOV in degrees (`[15, 110]`).
+    pub fov: f64,
+    /// Focus mode (`auto_center`, `subject`, or `distance`).
+    pub focus: String,
+    /// Fallback camera distance in meters (positive float32 range).
+    pub distance: f64,
+    /// Validated exposure contract.
+    pub exposure: WorldCameraExposure,
+}
+
+/// Validated `cameraSpawn` block (`WORLD_SPAWN_WIRE` in `worldManifest.ts`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorldCameraSpawn {
+    /// Spawn camera position `[x, y, z]` in world meters.
+    pub position: [f64; 3],
+    /// Spawn camera look target `[x, y, z]` in world meters.
+    pub target: [f64; 3],
+    /// Vertical FOV in degrees (matches `camera.fov`).
+    pub fov_deg: f64,
+    /// Minimum orbit distance in meters (`> 0`).
+    pub min_distance: f64,
+    /// Maximum orbit distance in meters (`> 0`).
+    pub max_distance: f64,
+    /// Resolved `world_spawn` camera contract.
+    pub camera: WorldResolvedCamera,
+}
+
+fn deserialize_present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(d).map(Some)
+}
 
 /// Closed `heightBin` decode contract (`WORLD_HEIGHT_BIN_WIRE`).
 #[derive(Debug, Clone, Deserialize)]
@@ -65,7 +121,7 @@ struct WorldManifestWire {
     #[serde(default)]
     #[expect(dead_code, reason = "closed schema acceptance for optional wire field")]
     playable_bounds: Option<Value>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_present")]
     camera_spawn: Option<Value>,
     #[serde(default)]
     #[expect(dead_code, reason = "closed schema acceptance for optional wire field")]
@@ -84,7 +140,7 @@ struct WorldManifestWire {
     #[serde(default)]
     #[expect(dead_code, reason = "closed schema acceptance for optional wire field")]
     ambience: Option<Value>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_present")]
     world_state: Option<Value>,
     #[serde(default)]
     #[expect(dead_code, reason = "closed schema acceptance for optional wire field")]
@@ -163,6 +219,10 @@ pub struct AshfoxWorldManifest {
     pub height_bin: WorldHeightBinFormat,
     /// Validated, duplicate-free chunk coordinates.
     pub chunks: Vec<ChunkCoord>,
+    /// Validated optional `worldState.defaultStage` (`WORLD_TIME_STAGES`).
+    pub default_stage: Option<&'static str>,
+    /// Validated optional `cameraSpawn` contract.
+    pub camera_spawn: Option<WorldCameraSpawn>,
     /// Resolved optional horizon GLB path.
     pub horizon_path: Option<AssetPath<'static>>,
     /// Resolved optional canopy GLB path.
@@ -182,6 +242,235 @@ impl AshfoxWorldManifest {
     ) -> Result<AssetPath<'static>, AshfoxManifestError> {
         resolve_manifest_relative(&self.owner_path, &coord.file_path(kind))
     }
+}
+
+fn check_closed_record<'a>(
+    value: &'a Value,
+    allowed: &[&str],
+    label: &str,
+) -> Result<&'a Map<String, Value>, AshfoxManifestError> {
+    let obj = value
+        .as_object()
+        .ok_or_else(|| invalid(format!("{label} must be an object")))?;
+    if let Some(unknown) = obj.keys().find(|k| !allowed.contains(&k.as_str())) {
+        return Err(invalid(format!("{label} has unknown field '{unknown}'")));
+    }
+    Ok(obj)
+}
+
+fn parse_finite(value: &Value, field: &str) -> Result<f64, AshfoxManifestError> {
+    value
+        .as_f64()
+        .filter(|v| v.is_finite())
+        .ok_or_else(|| invalid(format!("{field} must be a finite number")))
+}
+
+fn parse_positive(value: &Value, field: &str) -> Result<f64, AshfoxManifestError> {
+    let v = parse_finite(value, field)?;
+    check_positive_finite(v, field)?;
+    Ok(v)
+}
+
+fn parse_vec3(value: &Value, field: &str) -> Result<[f64; 3], AshfoxManifestError> {
+    let arr = value
+        .as_array()
+        .filter(|a| a.len() == 3)
+        .ok_or_else(|| invalid(format!("{field} must be a 3-number array")))?;
+    Ok([
+        parse_finite(&arr[0], &format!("{field}[0]"))?,
+        parse_finite(&arr[1], &format!("{field}[1]"))?,
+        parse_finite(&arr[2], &format!("{field}[2]"))?,
+    ])
+}
+
+fn parse_text(value: &Value, field: &str) -> Result<String, AshfoxManifestError> {
+    let s = value
+        .as_str()
+        .ok_or_else(|| invalid(format!("{field} must be a string")))?;
+    if s.is_empty() {
+        return Err(invalid(format!("{field} must be non-empty")));
+    }
+    Ok(s.to_owned())
+}
+
+fn parse_enum(value: &Value, allowed: &[&str], field: &str) -> Result<String, AshfoxManifestError> {
+    let s = parse_text(value, field)?;
+    if !allowed.contains(&s.as_str()) {
+        return Err(invalid(format!("{field} '{s}' is not a valid value")));
+    }
+    Ok(s)
+}
+
+fn parse_camera_exposure(value: &Value) -> Result<WorldCameraExposure, AshfoxManifestError> {
+    const KEYS: &[&str] = &["exposureEv", "evCompensation", "targetEv"];
+    let label = "cameraSpawn.camera.exposure";
+    let obj = check_closed_record(value, KEYS, label)?;
+    let exposure_ev = obj
+        .get("exposureEv")
+        .map(|v| parse_finite(v, "cameraSpawn.camera.exposure.exposureEv"))
+        .transpose()?;
+    let ev_compensation = obj
+        .get("evCompensation")
+        .map(|v| parse_finite(v, "cameraSpawn.camera.exposure.evCompensation"))
+        .transpose()?;
+    let target_ev = obj
+        .get("targetEv")
+        .map(|v| parse_finite(v, "cameraSpawn.camera.exposure.targetEv"))
+        .transpose()?;
+    let miss = |k| invalid(format!("{label} is missing required field '{k}'"));
+    let exposure_ev = exposure_ev.ok_or_else(|| miss("exposureEv"))?;
+    let ev_compensation = ev_compensation.ok_or_else(|| miss("evCompensation"))?;
+    let target_ev = target_ev.ok_or_else(|| miss("targetEv"))?;
+    if target_ev != exposure_ev + ev_compensation {
+        return Err(invalid(format!(
+            "{label}.targetEv must equal exposureEv plus evCompensation"
+        )));
+    }
+    if !(CAMERA_EV_MIN..=CAMERA_EV_MAX).contains(&target_ev) {
+        return Err(invalid(format!(
+            "{label}.targetEv must be in [{CAMERA_EV_MIN}, {CAMERA_EV_MAX}], got {target_ev}"
+        )));
+    }
+    Ok(WorldCameraExposure {
+        exposure_ev,
+        ev_compensation,
+        target_ev,
+    })
+}
+
+fn parse_resolved_camera(value: &Value) -> Result<WorldResolvedCamera, AshfoxManifestError> {
+    const KEYS: &[&str] = &["viewKind", "preset", "fov", "focus", "distance", "exposure"];
+    let label = "cameraSpawn.camera";
+    let obj = check_closed_record(value, KEYS, label)?;
+    let view_kind = obj
+        .get("viewKind")
+        .map(|v| parse_enum(v, CAMERA_VIEW_KINDS, "cameraSpawn.camera.viewKind"))
+        .transpose()?;
+    let preset = obj
+        .get("preset")
+        .map(|v| parse_text(v, "cameraSpawn.camera.preset"))
+        .transpose()?;
+    let fov = obj
+        .get("fov")
+        .map(|v| parse_positive(v, "cameraSpawn.camera.fov"))
+        .transpose()?;
+    let focus = obj
+        .get("focus")
+        .map(|v| parse_enum(v, CAMERA_FOCUS_MODES, "cameraSpawn.camera.focus"))
+        .transpose()?;
+    let distance = obj
+        .get("distance")
+        .map(|v| parse_positive(v, "cameraSpawn.camera.distance"))
+        .transpose()?;
+    let exposure = obj.get("exposure").map(parse_camera_exposure).transpose()?;
+    let miss = |k| invalid(format!("{label} is missing required field '{k}'"));
+    let view_kind = view_kind.ok_or_else(|| miss("viewKind"))?;
+    let preset = preset.ok_or_else(|| miss("preset"))?;
+    let fov = fov.ok_or_else(|| miss("fov"))?;
+    let focus = focus.ok_or_else(|| miss("focus"))?;
+    let distance = distance.ok_or_else(|| miss("distance"))?;
+    let exposure = exposure.ok_or_else(|| miss("exposure"))?;
+    if !(f64::from(f32::from_bits(1))..=f64::from(f32::MAX)).contains(&distance) {
+        return Err(invalid(format!(
+            "{label}.distance must fit positive Float32, got {distance}"
+        )));
+    }
+    if !(CAMERA_FOV_MIN..=CAMERA_FOV_MAX).contains(&fov) {
+        return Err(invalid(format!(
+            "{label}.fov must be in [{CAMERA_FOV_MIN}, {CAMERA_FOV_MAX}], got {fov}"
+        )));
+    }
+    Ok(WorldResolvedCamera {
+        view_kind,
+        preset,
+        fov,
+        focus,
+        distance,
+        exposure,
+    })
+}
+
+fn parse_camera_spawn(value: &Value) -> Result<WorldCameraSpawn, AshfoxManifestError> {
+    const KEYS: &[&str] = &[
+        "position",
+        "target",
+        "fovDeg",
+        "minDistance",
+        "maxDistance",
+        "camera",
+    ];
+    let label = "cameraSpawn";
+    let obj = check_closed_record(value, KEYS, label)?;
+    let position = obj
+        .get("position")
+        .map(|v| parse_vec3(v, "cameraSpawn.position"))
+        .transpose()?;
+    let target = obj
+        .get("target")
+        .map(|v| parse_vec3(v, "cameraSpawn.target"))
+        .transpose()?;
+    let fov_deg = obj
+        .get("fovDeg")
+        .map(|v| parse_positive(v, "cameraSpawn.fovDeg"))
+        .transpose()?;
+    let min_distance = obj
+        .get("minDistance")
+        .map(|v| parse_positive(v, "cameraSpawn.minDistance"))
+        .transpose()?;
+    let max_distance = obj
+        .get("maxDistance")
+        .map(|v| parse_positive(v, "cameraSpawn.maxDistance"))
+        .transpose()?;
+    let camera = obj.get("camera").map(parse_resolved_camera).transpose()?;
+    let miss = |k| invalid(format!("{label} is missing required field '{k}'"));
+    let position = position.ok_or_else(|| miss("position"))?;
+    let target = target.ok_or_else(|| miss("target"))?;
+    let fov_deg = fov_deg.ok_or_else(|| miss("fovDeg"))?;
+    let min_distance = min_distance.ok_or_else(|| miss("minDistance"))?;
+    let max_distance = max_distance.ok_or_else(|| miss("maxDistance"))?;
+    let camera = camera.ok_or_else(|| miss("camera"))?;
+    if camera.view_kind != "world_spawn" {
+        return Err(invalid(format!(
+            "cameraSpawn.camera.viewKind must be 'world_spawn', got '{}'",
+            camera.view_kind
+        )));
+    }
+    if fov_deg != camera.fov {
+        return Err(invalid(format!(
+            "cameraSpawn.fovDeg ({fov_deg}) must match camera.fov ({})",
+            camera.fov
+        )));
+    }
+    Ok(WorldCameraSpawn {
+        position,
+        target,
+        fov_deg,
+        min_distance,
+        max_distance,
+        camera,
+    })
+}
+
+fn parse_world_state(value: &Value) -> Result<Option<&'static str>, AshfoxManifestError> {
+    let obj = value
+        .as_object()
+        .ok_or_else(|| invalid("worldState must be an object"))?;
+    let Some(raw) = obj.get("defaultStage") else {
+        return Ok(None);
+    };
+    let stage = raw
+        .as_str()
+        .ok_or_else(|| invalid("worldState.defaultStage must be a string"))?;
+    WORLD_TIME_STAGES
+        .iter()
+        .copied()
+        .find(|&s| s == stage)
+        .map(Some)
+        .ok_or_else(|| {
+            invalid(format!(
+                "worldState.defaultStage '{stage}' is not a valid stage"
+            ))
+        })
 }
 
 fn parse_world_manifest(
@@ -221,19 +510,17 @@ fn parse_world_manifest(
     if let Some(speed) = w.water_flow_speed {
         check_nonneg_finite(speed, "waterFlowSpeed")?;
     }
-    if let Some(ref spawn) = w.camera_spawn
-        && let Some(fov) = spawn.get("fovDeg").and_then(Value::as_f64)
-    {
-        check_positive_finite(fov, "cameraSpawn.fovDeg")?;
-    }
-    if let Some(ref state) = w.world_state
-        && let Some(stage) = state.get("defaultStage").and_then(Value::as_str)
-        && !WORLD_TIME_STAGES.contains(&stage)
-    {
-        return Err(invalid(format!(
-            "worldState.defaultStage '{stage}' is not a valid stage"
-        )));
-    }
+    let camera_spawn = w
+        .camera_spawn
+        .as_ref()
+        .map(parse_camera_spawn)
+        .transpose()?;
+    let default_stage = w
+        .world_state
+        .as_ref()
+        .map(parse_world_state)
+        .transpose()?
+        .flatten();
     if w.height_bin.layout != WORLD_HEIGHT_BIN_LAYOUT
         || w.height_bin.samples_per_axis == 0
         || !w.height_bin.spacing.is_finite()
@@ -288,6 +575,8 @@ fn parse_world_manifest(
         height_max: w.height_max,
         height_bin: w.height_bin,
         chunks,
+        default_stage,
+        camera_spawn,
         horizon_path,
         canopy_path,
         texture_paths,
