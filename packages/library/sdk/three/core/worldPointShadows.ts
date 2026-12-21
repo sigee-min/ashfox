@@ -5,6 +5,7 @@ import {
   type PointShadowLight,
 } from '../../spec/pointShadows';
 import { threeAdapter, type ThreePointShadowCaster } from './adapter';
+import { withRenderPassState } from './depthSurface/index';
 import { createPointCasterIndex } from './shadowCasters';
 
 interface MutablePointShadowLight {
@@ -145,6 +146,186 @@ const createContextTracker = (onInvalidate: () => void) => {
   };
 };
 
+function collectWarmPointCasters(
+  scene: THREE.Scene,
+  warmMat: THREE.MeshDistanceMaterial,
+  fallbackGeo: () => THREE.BoxGeometry,
+): THREE.Scene {
+  const warmScene = new THREE.Scene();
+  const seen = new Set<string>();
+  scene.traverse((obj) => {
+    const m = obj as THREE.Mesh;
+    if (!m.isMesh || !m.castShadow || !m.geometry) return;
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    for (const sm of mats) {
+      const key = `${m.geometry.uuid}|${sm?.side ?? 0}|${sm?.alphaTest ?? 0}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const clone = new THREE.Mesh(m.geometry, warmMat);
+      clone.frustumCulled = false;
+      warmScene.add(clone);
+    }
+  });
+  if (seen.size === 0) {
+    const casterMesh = new THREE.Mesh(fallbackGeo(), warmMat);
+    casterMesh.frustumCulled = false;
+    warmScene.add(casterMesh);
+  }
+  return warmScene;
+}
+
+function withPointWarmPassState<T>(
+  renderer: THREE.WebGLRenderer,
+  cube: THREE.WebGLCubeRenderTarget,
+  fn: () => T,
+): T {
+  return withRenderPassState(renderer, () => {
+    const shadowAuto = renderer.shadowMap.autoUpdate;
+    const shadowNeeds = renderer.shadowMap.needsUpdate;
+    const shadowType = renderer.shadowMap.type;
+    try {
+      renderer.autoClear = false;
+      renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.needsUpdate = false;
+      if (shadowType === THREE.PCFSoftShadowMap) {
+        renderer.shadowMap.type = THREE.PCFShadowMap;
+      }
+      renderer.setRenderTarget(cube, 0);
+      return fn();
+    } finally {
+      renderer.shadowMap.autoUpdate = shadowAuto;
+      renderer.shadowMap.needsUpdate = shadowNeeds;
+      renderer.shadowMap.type = shadowType;
+    }
+  });
+}
+
+function pickWarmPointLight(
+  renderer: THREE.WebGLRenderer,
+  faceRenderer: ReturnType<
+    ReturnType<typeof threeAdapter>['renderer']['createPointShadowRenderer']
+  >,
+  pooledSlots: ReadonlySet<THREE.PointLight>,
+  active: ReadonlyMap<number, THREE.PointLight>,
+): THREE.PointLight | undefined {
+  let light: THREE.PointLight | undefined;
+  for (const slot of pooledSlots) {
+    if (!slot.shadow.map) faceRenderer.prepareCube(renderer, slot);
+    if (!light && slot.shadow.map instanceof THREE.WebGLCubeRenderTarget) light = slot;
+  }
+  if (light) return light;
+  for (const act of active.values()) {
+    if (act.shadow.map instanceof THREE.WebGLCubeRenderTarget) return act;
+  }
+  return undefined;
+}
+
+function createPointShadowPrewarm(
+  faceRenderer: ReturnType<
+    ReturnType<typeof threeAdapter>['renderer']['createPointShadowRenderer']
+  >,
+  pooledSlots: ReadonlySet<THREE.PointLight>,
+  active: ReadonlyMap<number, THREE.PointLight>,
+  ctxTracker: ReturnType<typeof createContextTracker>,
+  getAttachedScene: () => THREE.Scene | undefined,
+) {
+  let promise: Promise<void> | null = null;
+  let owner: THREE.WebGLRenderer | null = null;
+  let mat: THREE.MeshDistanceMaterial | null = null;
+  let geo: THREE.BoxGeometry | null = null;
+  let gen = 0;
+  let disposed = false;
+
+  const reset = (): void => {
+    gen += 1;
+    promise = null;
+    owner = null;
+    mat?.dispose();
+    mat = null;
+    geo?.dispose();
+    geo = null;
+  };
+
+  const prewarm = (renderer: THREE.WebGLRenderer, _camera: THREE.Camera): Promise<void> => {
+    const scene = getAttachedScene();
+    if (disposed || !scene || !renderer.shadowMap.enabled) return Promise.resolve();
+    ctxTracker.bind(renderer);
+    if (ctxTracker.isLost(renderer) || typeof renderer.compileAsync !== 'function') {
+      return Promise.resolve();
+    }
+    if (promise && owner === renderer) return promise;
+    const light = pickWarmPointLight(renderer, faceRenderer, pooledSlots, active);
+    const cube = light?.shadow.map;
+    if (!light || !(cube instanceof THREE.WebGLCubeRenderTarget)) return Promise.resolve();
+    if (!mat) mat = new THREE.MeshDistanceMaterial({ colorWrite: false, side: THREE.BackSide });
+    const warmMat = mat;
+    (renderer.properties.get(warmMat) as { light: THREE.PointLight }).light = light;
+    const warmScene = collectWarmPointCasters(scene, warmMat, () => {
+      if (!geo) geo = new THREE.BoxGeometry(1, 1, 1);
+      return geo;
+    });
+    const curGen = (gen += 1);
+    owner = renderer;
+    const shadowCam = light.shadow.camera;
+    Object.assign(shadowCam, { _reversedDepth: renderer.state.buffers.depth.getReversed() });
+    const pending = withPointWarmPassState(renderer, cube, () =>
+      renderer.compileAsync(warmScene, shadowCam),
+    ).then(
+      () => {
+        if (disposed || gen !== curGen || ctxTracker.isLost(renderer)) return;
+        withPointWarmPassState(renderer, cube, () => {
+          renderer.state.buffers.color.setMask(false);
+          renderer.state.buffers.depth.setMask(false);
+          try {
+            renderer.render(warmScene, shadowCam);
+          } finally {
+            renderer.state.buffers.color.setMask(true);
+            renderer.state.buffers.depth.setMask(true);
+          }
+        });
+      },
+      () => {
+        if (gen === curGen) {
+          promise = null;
+          owner = null;
+        }
+      },
+    );
+    promise = pending;
+    return pending;
+  };
+
+  return {
+    prewarm,
+    reset,
+    dispose() {
+      disposed = true;
+      reset();
+    },
+  };
+}
+
+function setPointShadowPrewarmHook(
+  prevScene: THREE.Scene | undefined,
+  nextScene?: THREE.Scene,
+  hook?: (renderer: THREE.WebGLRenderer, camera: THREE.Camera) => Promise<void>,
+): void {
+  if (prevScene) {
+    delete (prevScene.userData as { __ashfoxPointShadowPrewarm?: unknown })
+      .__ashfoxPointShadowPrewarm;
+  }
+  if (nextScene && hook) {
+    (
+      nextScene.userData as {
+        __ashfoxPointShadowPrewarm?: (
+          renderer: THREE.WebGLRenderer,
+          camera: THREE.Camera,
+        ) => Promise<void>;
+      }
+    ).__ashfoxPointShadowPrewarm = hook;
+  }
+}
+
 export function createWorldPointShadows(budget: number) {
   const schedule = createPointShadowSchedule();
   const index = createPointCasterIndex();
@@ -163,7 +344,9 @@ export function createWorldPointShadows(budget: number) {
   let submittedInFrame = 0;
   let detach: (() => void) | undefined;
   let attachedScene: THREE.Scene | undefined;
+  let prewarmCtl: ReturnType<typeof createPointShadowPrewarm>;
   const ctxTracker = createContextTracker(() => {
+    prewarmCtl.reset();
     resetPointShadowState(
       active,
       pooledSlots,
@@ -176,6 +359,13 @@ export function createWorldPointShadows(budget: number) {
     renderedFrame = -1;
     submittedInFrame = 0;
   });
+  prewarmCtl = createPointShadowPrewarm(
+    faceRenderer,
+    pooledSlots,
+    active,
+    ctxTracker,
+    () => attachedScene,
+  );
   const getShapeBuffer = (id: number): LightShapeBuffer => {
     let buffer = shapeBuffers.get(id);
     if (!buffer) {
@@ -271,6 +461,7 @@ export function createWorldPointShadows(budget: number) {
     }
     renderedFrame = frame;
   }
+
   return {
     registerSlot(light: THREE.PointLight) {
       pooledSlots.add(light);
@@ -300,10 +491,13 @@ export function createWorldPointShadows(budget: number) {
     attach(scene: THREE.Scene) {
       if (attachedScene === scene) return;
       detach?.();
+      setPointShadowPrewarmHook(attachedScene, scene, prewarmCtl.prewarm);
       attachedScene = scene;
       detach = attachPointShadowSceneHook(scene, renderShadows);
     },
     dispose() {
+      prewarmCtl.dispose();
+      setPointShadowPrewarmHook(attachedScene);
       ctxTracker.dispose();
       detach?.();
       resetPointShadowState(

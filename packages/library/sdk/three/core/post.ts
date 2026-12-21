@@ -15,7 +15,7 @@ import {
   validatePostFrameInput,
 } from '../../spec/post';
 import type { Phase2ProducerBundle } from './temporalCamera/frame/contracts';
-import { ContinuationDepthResolver } from './depthSurface';
+import { ContinuationDepthResolver, withRenderPassState } from './depthSurface';
 import {
   DEBUG_VIEW_INDEX,
   bindFilmGradeUniforms,
@@ -69,6 +69,9 @@ export class AshfoxPostGraph {
   private lastValidEv = Number.NaN;
   private lastSurfaceWetness = 0;
   private lastPuddleCoverage = 0;
+  private prewarmPromise: Promise<void> | null = null;
+  private prewarmKey = '';
+  private prewarmGen = 0;
   private stats: PostFrameStats;
 
   constructor(
@@ -148,7 +151,10 @@ export class AshfoxPostGraph {
       ds.capture(this.renderer, scene, camera, this.waterMeshesTmp);
       producers.trackWaterMaterials(this.waterMatsTmp);
       let precomputedSsrSwaps = -1;
-      let handoff: { readonly texture: THREE.Texture | null; readonly weight: number } = {
+      let handoff: {
+        readonly texture: THREE.Texture | null;
+        readonly weight: number;
+      } = {
         texture: null,
         weight: 0,
       };
@@ -354,6 +360,16 @@ export class AshfoxPostGraph {
     this.lastPuddleCoverage = options?.puddleCoverage ?? 0;
   }
 
+  private ensureTargets(width: number, height: number): void {
+    if (this.pipe.targets.ensure(width, height, this.tier)) {
+      uniformsOf(this.pipe.mats.composite).uEmissiveTex!.value = this.pipe.emptyEmissiveTex;
+      this.pipe.historyHasData = this.pipe.taaHistoryHasData = this.pipe.exposureHasData = false;
+      this.pipe.invalidateTemporal();
+      this.historyResets += 1;
+      this.targetAllocations += 1;
+    }
+  }
+
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, options?: PostRenderOptions): void {
     if (this.disposed) return;
     const size = this.renderer.getDrawingBufferSize(this.pipe.texelTmp);
@@ -374,13 +390,7 @@ export class AshfoxPostGraph {
       (this.lastWorldKey !== undefined &&
         options?.worldKey !== undefined &&
         this.lastWorldKey !== options.worldKey);
-    if (this.pipe.targets.ensure(width, height, this.tier)) {
-      uniformsOf(this.pipe.mats.composite).uEmissiveTex!.value = this.pipe.emptyEmissiveTex;
-      this.pipe.historyHasData = this.pipe.taaHistoryHasData = this.pipe.exposureHasData = false;
-      this.pipe.invalidateTemporal();
-      this.historyResets += 1;
-      this.targetAllocations += 1;
-    }
+    this.ensureTargets(width, height);
     const [spec, camSpec, po] = [
       POST_QUALITY_TIERS[this.tier],
       TEMPORAL_CAMERA_TIERS[this.tier],
@@ -413,13 +423,6 @@ export class AshfoxPostGraph {
     const jitterIndex = useTaa ? this.pipe.frameIndex : 0;
 
     // Save caller render state and unjittered camera matrices before running passes.
-    const [prevTarget, prevFace, prevMip, prevToneMapping, prevExposure] = [
-      this.renderer.getRenderTarget(),
-      this.renderer.getActiveCubeFace(),
-      this.renderer.getActiveMipmapLevel(),
-      this.renderer.toneMapping,
-      this.renderer.toneMappingExposure,
-    ];
     this.savedCameraProj.copy(camera.projectionMatrix);
     this.savedCameraInvProj.copy(camera.projectionMatrixInverse);
     this.pipe.currUnjitteredViewProj.multiplyMatrices(
@@ -427,10 +430,55 @@ export class AshfoxPostGraph {
       camera.matrixWorldInverse,
     );
     if (resetMotion) this.pipe.prevUnjitteredViewProj.copy(this.pipe.currUnjitteredViewProj);
+    withRenderPassState(this.renderer, () =>
+      this.renderWithState(
+        scene,
+        camera,
+        width,
+        height,
+        ev,
+        spec.enabled,
+        camSpec.jitterFrames,
+        ae,
+        useTaa,
+        useAutoExp,
+        frameReset,
+        ssrReset,
+        taaReset,
+        resetMotion,
+        jitterIndex,
+        producers,
+        options,
+      ),
+    );
+    void this.prewarm(scene, camera, options);
+  }
+
+  private renderWithState(
+    scene: THREE.Scene,
+    camera: THREE.PerspectiveCamera,
+    width: number,
+    height: number,
+    ev: number,
+    specEnabled: boolean,
+    jitterFrames: number,
+    ae: ReturnType<typeof resolveAutoExposureConfig>,
+    useTaa: boolean,
+    useAutoExp: boolean,
+    frameReset: boolean,
+    ssrReset: boolean,
+    taaReset: boolean,
+    resetMotion: boolean,
+    jitterIndex: number,
+    producers: Phase2ProducerBundle | undefined,
+    options?: PostRenderOptions,
+  ): void {
+    const prevToneMapping = this.renderer.toneMapping;
+    const prevExposure = this.renderer.toneMappingExposure;
     try {
       try {
-        if (useTaa && camSpec.jitterFrames > 0 && !taaReset) {
-          const [jx, jy] = jitterOffsetPx(jitterIndex, camSpec.jitterFrames);
+        if (useTaa && jitterFrames > 0 && !taaReset) {
+          const [jx, jy] = jitterOffsetPx(jitterIndex, jitterFrames);
           this.pipe.jitterUv.set(jx / width, jy / height);
           camera.projectionMatrix.elements[8] += (2 * jx) / width;
           camera.projectionMatrix.elements[9] += (2 * jy) / height;
@@ -452,14 +500,14 @@ export class AshfoxPostGraph {
           width,
           height,
           producers,
-          spec.enabled,
+          specEnabled,
           Boolean(options?.transparent),
           passFlag(options, 'ssr'),
           ssrReset,
           resetMotion,
           options,
         );
-        if (spec.enabled) {
+        if (specEnabled) {
           this.stats = this.pipe.execute(
             scene,
             camera,
@@ -529,8 +577,80 @@ export class AshfoxPostGraph {
     } finally {
       this.uiRoots.clear();
       this.uiObjects.length = 0;
-      this.renderer.setRenderTarget(prevTarget, prevFace, prevMip);
     }
+  }
+
+  /** Deduplicated async prewarm of sun visibility, weather, and point-shadow shader variants. */
+  prewarm(
+    scene: THREE.Scene,
+    camera: THREE.PerspectiveCamera,
+    options?: PostRenderOptions,
+  ): Promise<void> {
+    if (this.disposed) return Promise.resolve();
+    const gl = typeof this.renderer.getContext === 'function' ? this.renderer.getContext() : null;
+    if (gl?.isContextLost?.()) return Promise.resolve();
+    const size = this.renderer.getDrawingBufferSize(this.pipe.texelTmp);
+    const w = Math.max(1, Math.floor(size.x));
+    const h = Math.max(1, Math.floor(size.y));
+    const producers =
+      options?.producers ??
+      (scene.userData as { __ashfoxPhase2Producers?: Phase2ProducerBundle })
+        .__ashfoxPhase2Producers;
+    const key = `${scene.uuid}|${this.tier}|${w}x${h}|${scene.fog ? 1 : 0}|${this.renderer.shadowMap.enabled ? 1 : 0}`;
+    if (this.prewarmPromise && this.prewarmKey === key) return this.prewarmPromise;
+    const gen = (this.prewarmGen += 1);
+    const tasks: Promise<void>[] = [];
+    const sun =
+      producers && !producers.isDisposed()
+        ? (producers.sunVisibility as
+            | {
+                prewarm?: (r: THREE.WebGLRenderer, width: number, height: number) => Promise<void>;
+              }
+            | undefined)
+        : undefined;
+    if (sun?.prewarm) tasks.push(sun.prewarm(this.renderer, w, h));
+    const weatherGroup = scene.getObjectByName('ashfoxWorldWeather');
+    const weatherHook = (
+      weatherGroup?.userData as
+        | {
+            __ashfoxWeatherPrewarm?: (
+              r: THREE.WebGLRenderer,
+              c: THREE.Camera,
+              targetScene?: THREE.Scene,
+            ) => Promise<void>;
+          }
+        | undefined
+    )?.__ashfoxWeatherPrewarm;
+    if (weatherHook) {
+      this.ensureTargets(w, h);
+      const sceneTarget = this.pipe.targets.scene;
+      tasks.push(
+        withRenderPassState(this.renderer, () => {
+          this.renderer.toneMapping = THREE.NoToneMapping;
+          this.renderer.toneMappingExposure = 1;
+          if (sceneTarget) this.renderer.setRenderTarget(sceneTarget);
+          return weatherHook(this.renderer, camera, scene);
+        }),
+      );
+    }
+    const pointShadowHook = (
+      scene.userData as
+        | {
+            __ashfoxPointShadowPrewarm?: (r: THREE.WebGLRenderer, c: THREE.Camera) => Promise<void>;
+          }
+        | undefined
+    )?.__ashfoxPointShadowPrewarm;
+    if (pointShadowHook) tasks.push(pointShadowHook(this.renderer, camera));
+    if (tasks.length === 0) return Promise.resolve();
+    this.prewarmKey = key;
+    const pending = Promise.all(tasks).then(
+      () => undefined,
+      () => {
+        if (this.prewarmGen === gen && this.prewarmKey === key) this.prewarmPromise = null;
+      },
+    );
+    this.prewarmPromise = pending;
+    return pending;
   }
 
   private bindSoftParticleDepth(
@@ -576,6 +696,9 @@ export class AshfoxPostGraph {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.prewarmGen += 1;
+    this.prewarmPromise = null;
+    this.prewarmKey = '';
     this.continuationDepth.dispose();
     this.pipe.dispose();
   }

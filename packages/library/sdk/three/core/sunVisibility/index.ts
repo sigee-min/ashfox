@@ -11,7 +11,13 @@ import {
   SUN_VISIBILITY_TIERS,
   type SunVisibilityTierSpec,
 } from '../../../spec/sunVisibility/index';
-import { withRenderState, type ThreeCsm } from '../adapter';
+import type { ThreeCsm } from '../adapter';
+import {
+  ensureTargetFramebuffer,
+  resolveTargetFramebuffer,
+  withDepthBlitState,
+  withRenderPassState,
+} from '../depthSurface/index';
 import { CLOUD_VOLUME_CONFIG, computeCloudFieldWindow } from '../cloudVolume';
 import cloudDensityGlsl from '../../adapters/v185/shaders/cloudDensity.glsl';
 import fullscreenVertGlsl from '../../adapters/v185/shaders/sunVisibility/fullscreen.vert.glsl';
@@ -114,87 +120,11 @@ const SUN_VIS_MAX_CASCADES = 4;
 const SUN_VIS_BYTES_PER_DEPTH24 = 4;
 const SUN_VIS_BYTES_PER_RGBA16F = 8;
 const SUN_VIS_BYTES_PER_RGBA8 = 4;
-const SCISSOR_BOX_SCRATCH = new THREE.Vector4();
 const ZERO_CAM_POS = new THREE.Vector3(0, 0, 0);
 const defaultWindDir = (): readonly [number, number] => {
   const len = Math.hypot(CLOUD_VOLUME_CONFIG.baseWindDirX, CLOUD_VOLUME_CONFIG.baseWindDirZ);
   return [CLOUD_VOLUME_CONFIG.baseWindDirX / len, CLOUD_VOLUME_CONFIG.baseWindDirZ / len];
 };
-
-interface SavedScissor {
-  readonly enabled: boolean;
-  readonly box: Int32Array | null;
-}
-
-function isScissorEnabled(gl: WebGL2RenderingContext): boolean {
-  return typeof gl.isEnabled === 'function' && gl.isEnabled(gl.SCISSOR_TEST);
-}
-
-function readScissor(gl: WebGL2RenderingContext): SavedScissor {
-  return {
-    enabled: isScissorEnabled(gl),
-    box: gl.getParameter(gl.SCISSOR_BOX) as Int32Array | null,
-  };
-}
-
-function restoreScissor(
-  renderer: THREE.WebGLRenderer,
-  gl: WebGL2RenderingContext,
-  saved: SavedScissor,
-): void {
-  if (saved.box) {
-    const x = saved.box[0]!;
-    const y = saved.box[1]!;
-    const w = saved.box[2]!;
-    const h = saved.box[3]!;
-    renderer.state.scissor(SCISSOR_BOX_SCRATCH.set(x, y, w, h));
-    const cur = gl.getParameter(gl.SCISSOR_BOX) as Int32Array | null;
-    if (!cur || cur[0] !== x || cur[1] !== y || cur[2] !== w || cur[3] !== h) {
-      gl.scissor(x, y, w, h);
-    }
-  }
-  renderer.state.setScissorTest(saved.enabled);
-  if (isScissorEnabled(gl) !== saved.enabled) {
-    if (saved.enabled) gl.enable(gl.SCISSOR_TEST);
-    else gl.disable(gl.SCISSOR_TEST);
-  }
-}
-
-/** Saves/restores renderer state, scissor enable/box (cache-coherent), and READ/DRAW bindings. */
-function withDepthCopyState<T>(
-  renderer: THREE.WebGLRenderer,
-  gl: WebGL2RenderingContext,
-  fn: () => T,
-): T {
-  const prevRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-  const prevDraw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-  const savedScissor = readScissor(gl);
-  try {
-    return withRenderState(renderer, fn);
-  } finally {
-    restoreScissor(renderer, gl, savedScissor);
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prevRead);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, prevDraw);
-  }
-}
-
-/** Suppresses `SCISSOR_TEST` strictly around a raw depth blit after any target switch. */
-function withUnscissoredBlit<T>(
-  gl: WebGL2RenderingContext,
-  readFbo: WebGLFramebuffer,
-  drawFbo: WebGLFramebuffer,
-  fn: () => T,
-): T {
-  const scissorWasOn = isScissorEnabled(gl);
-  if (scissorWasOn) gl.disable(gl.SCISSOR_TEST);
-  try {
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, readFbo);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, drawFbo);
-    return fn();
-  } finally {
-    if (scissorWasOn) gl.enable(gl.SCISSOR_TEST);
-  }
-}
 
 export function createSunVisUniforms(tierSpec: SunVisibilityTierSpec): SunVisibilityUniforms {
   return {
@@ -342,6 +272,9 @@ export class SunVisibilityPass {
   private verifiedSceneMaps = new WeakSet<THREE.RenderTarget>();
   private contextCanvas: EventTarget | null = null;
   private contextLost = false;
+  private contextGen = 0;
+  private prewarmPromise: Promise<void> | null = null;
+  private prewarmKey = '';
   private readonly onContextLost = (): void => {
     this.contextLost = true;
     this.invalidateForContext();
@@ -558,6 +491,9 @@ export class SunVisibilityPass {
   }
 
   private invalidateForContext(): void {
+    this.contextGen += 1;
+    this.prewarmPromise = null;
+    this.prewarmKey = '';
     this.srcFbos = new WeakMap();
     this.verifiedSceneMaps = new WeakSet();
     this.disposeAtlas();
@@ -591,7 +527,7 @@ export class SunVisibilityPass {
     });
     this.cloudFieldTarget.texture.name = 'ashfoxCloudTransmittanceField';
     const gl = renderer.getContext() as WebGL2RenderingContext;
-    withRenderState(renderer, () => {
+    withRenderPassState(renderer, () => {
       renderer.setRenderTarget(this.cloudFieldTarget);
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
         gl.clearBufferfv(gl.COLOR, 0, [1.0, 1.0, 1.0, 1.0]);
@@ -663,7 +599,7 @@ export class SunVisibilityPass {
     const target = this.cloudFieldTarget;
     const scene = this.cloudFieldScene;
     const cam = this.cloudFieldCam;
-    withRenderState(renderer, () => {
+    withRenderPassState(renderer, () => {
       renderer.autoClear = false;
       renderer.setRenderTarget(target);
       renderer.render(scene, cam);
@@ -718,9 +654,9 @@ export class SunVisibilityPass {
       depthTexture: depthTex,
     });
     const gl = renderer.getContext() as WebGL2RenderingContext;
-    withRenderState(renderer, () => {
+    withRenderPassState(renderer, () => {
       renderer.setRenderTarget(this.atlasTarget);
-      this.atlasFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+      this.atlasFbo = resolveTargetFramebuffer(renderer, this.atlasTarget, 0, 0);
       const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
       if (status !== gl.FRAMEBUFFER_COMPLETE) this.atlasFbo = null;
       else gl.clearBufferfv(gl.DEPTH, 0, [1.0]);
@@ -818,15 +754,18 @@ export class SunVisibilityPass {
       if (!need) continue;
       let srcFbo = this.srcFbos.get(srcMap) ?? null;
       if (!srcFbo) {
-        renderer.setRenderTarget(srcMap);
-        const candidate = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+        const candidate = ensureTargetFramebuffer(renderer, srcMap);
         if (!candidate) continue;
-        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) continue;
+        const ok = withRenderPassState(renderer, () => {
+          renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, candidate);
+          return gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+        });
+        if (!ok) continue;
         this.srcFbos.set(srcMap, candidate);
         srcFbo = candidate;
       }
       const dstX = i * this.atlasTileSize;
-      withUnscissoredBlit(gl, srcFbo, atlasFbo, () => {
+      withDepthBlitState(renderer, gl, srcFbo, atlasFbo, () => {
         gl.blitFramebuffer(
           0,
           0,
@@ -847,19 +786,15 @@ export class SunVisibilityPass {
   }
 
   /** Blits dirty cascade depth buffers into the preallocated raw non-compare atlas. */
-  syncCascadeDepth(renderer: THREE.WebGLRenderer, csm: ThreeCsm, dirtyMask = 0b1111): number {
+  syncCascadeDepth(
+    renderer: THREE.WebGLRenderer,
+    csm: ThreeCsm,
+    dirtyMask = this.pendingDirtyMask,
+  ): number {
     if (!this.active || this.trackContext(renderer)) return 0;
     const gl = renderer.getContext() as WebGL2RenderingContext;
     if (typeof gl.blitFramebuffer !== 'function') return 0;
-    const prevTarget = renderer.getRenderTarget();
-    const prevFbo = prevTarget
-      ? (this.srcFbos.get(prevTarget) ??
-        (gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null))
-      : null;
-    if (prevTarget && prevFbo && !this.srcFbos.has(prevTarget)) {
-      this.srcFbos.set(prevTarget, prevFbo);
-    }
-    const synced = withDepthCopyState(renderer, gl, () => {
+    const synced = withRenderPassState(renderer, () => {
       this.ensureAtlas(renderer, csm);
       const atlasFbo = this.atlasFbo;
       if (!atlasFbo || !this.atlasTarget) return 0;
@@ -911,9 +846,9 @@ export class SunVisibilityPass {
       depthTexture: depthTex,
     });
     const gl = renderer.getContext() as WebGL2RenderingContext;
-    withRenderState(renderer, () => {
+    withRenderPassState(renderer, () => {
       renderer.setRenderTarget(this.shaftDepthTarget);
-      this.shaftDepthFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+      this.shaftDepthFbo = resolveTargetFramebuffer(renderer, this.shaftDepthTarget, 0, 0);
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
         this.shaftDepthFbo = null;
       }
@@ -927,13 +862,13 @@ export class SunVisibilityPass {
     if (this.trackContext(renderer)) return false;
     const gl = renderer.getContext() as WebGL2RenderingContext;
     if (typeof gl.blitFramebuffer !== 'function') return false;
-    return withDepthCopyState(renderer, gl, () => {
+    return withRenderPassState(renderer, () => {
       this.ensureSceneDepthCopy(renderer, srcTarget.width, srcTarget.height);
       const dstFbo = this.shaftDepthFbo;
       if (!dstFbo || !this.shaftDepthTarget) return false;
-      const srcFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+      const srcFbo = ensureTargetFramebuffer(renderer, srcTarget);
       if (!srcFbo) return false;
-      return withUnscissoredBlit(gl, srcFbo, dstFbo, () => {
+      return withDepthBlitState(renderer, gl, srcFbo, dstFbo, () => {
         let ready = this.verifiedSceneMaps.has(srcTarget);
         if (!ready) {
           ready = gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
@@ -1041,13 +976,46 @@ export class SunVisibilityPass {
     this.nearFar.set(camera.near, camera.far);
 
     const { shaftTarget, shaftScene, shaftCam } = this;
-    withRenderState(renderer, () => {
+    withRenderPassState(renderer, () => {
       renderer.autoClear = false;
       renderer.setRenderTarget(shaftTarget);
       renderer.render(shaftScene, shaftCam);
       this.shaftRenderCount += 1;
     });
     return shaftTarget;
+  }
+
+  /** Prewarms cloud field, volumetric shaft, and composite shaders without blocking interactive switches. */
+  prewarm(renderer: THREE.WebGLRenderer, width: number, height: number): Promise<void> {
+    if (!this.active || this.disposed || this.trackContext(renderer)) return Promise.resolve();
+    const w = Math.max(1, Math.floor(width));
+    const h = Math.max(1, Math.floor(height));
+    const key = `${this.contextGen}|${w}x${h}`;
+    if (this.prewarmPromise && this.prewarmKey === key) return this.prewarmPromise;
+    this.ensureCloudFieldResources(renderer);
+    this.ensureShaftResources(w, h);
+    if (typeof renderer.compileAsync !== 'function') return Promise.resolve();
+    const gen = this.contextGen;
+    const tasks: Promise<unknown>[] = [];
+    if (this.cloudFieldScene && this.cloudFieldCam) {
+      tasks.push(renderer.compileAsync(this.cloudFieldScene, this.cloudFieldCam));
+    }
+    if (this.shaftScene && this.shaftCam) {
+      tasks.push(renderer.compileAsync(this.shaftScene, this.shaftCam));
+    }
+    tasks.push(renderer.compileAsync(this.compositeScene, this.compositeCam));
+    this.prewarmKey = key;
+    const pending = Promise.all(tasks).then(
+      () => {
+        if (this.disposed || this.contextGen !== gen) return;
+      },
+      (err: unknown) => {
+        if (this.prewarmKey === key) this.prewarmPromise = null;
+        if (!this.disposed && this.contextGen === gen && !this.trackContext(renderer)) throw err;
+      },
+    );
+    this.prewarmPromise = pending;
+    return pending;
   }
 
   /** Composites half-resolution volumetric shafts onto `colorTexture` into `destination`. */
@@ -1070,7 +1038,7 @@ export class SunVisibilityPass {
     u.uShaftTex!.value = this.shaftTarget?.texture ?? this.fallbackDepth;
     u.uDepthRejectSigmaM!.value = this.uniforms.uAshfoxShaftParams.value.w;
     u.uShaftIntensity!.value = ready ? Math.max(0, intensity ?? this.shaftIntensity) : 0;
-    withRenderState(renderer, () => {
+    withRenderPassState(renderer, () => {
       renderer.autoClear = false;
       renderer.setRenderTarget(destination);
       renderer.render(this.compositeScene, this.compositeCam);
@@ -1155,6 +1123,9 @@ export class SunVisibilityPass {
 
   dispose(): void {
     this.disposed = true;
+    this.contextGen += 1;
+    this.prewarmPromise = null;
+    this.prewarmKey = '';
     this.contextCanvas?.removeEventListener('webglcontextlost', this.onContextLost);
     this.contextCanvas?.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.contextCanvas = null;

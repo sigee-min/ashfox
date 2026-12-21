@@ -10,6 +10,7 @@ import {
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import { type WetnessController, type WorldPrecipKind } from '../../spec/wetness';
 import { threeAdapter } from './adapter';
+import { withRenderPassState } from './depthSurface/index';
 import { refreshWorldTransform, WorldFrameClock } from './worldFrame';
 import type { LifeGroundPoint } from './worldLifeWalk';
 import { createWorldParticleBudget, type WorldParticleBudget } from './worldParticles';
@@ -37,7 +38,10 @@ interface AshfoxWorldWeatherOptions {
   readonly occlusionSpanM?: number;
 }
 
-const CALM_WIND: LifeGroundPoint = { x: WEATHER_TUNING.calmWindX, z: WEATHER_TUNING.calmWindZ };
+const CALM_WIND: LifeGroundPoint = {
+  x: WEATHER_TUNING.calmWindX,
+  z: WEATHER_TUNING.calmWindZ,
+};
 
 interface WeatherLayer {
   readonly geometry: THREE.InstancedBufferGeometry;
@@ -78,7 +82,9 @@ function createWeatherLayer(name: string, shared: WeatherUniforms, mode: number)
       uFallSpeed: { value: WEATHER_TUNING.rainFallSpeed },
       uWindCoupling: { value: WEATHER_TUNING.rainWindCoupling },
       uCurlStrength: { value: WEATHER_TUNING.rainCurlStrength },
-      uSize: { value: new THREE.Vector2(WEATHER_TUNING.rainWidth, WEATHER_TUNING.rainHeight) },
+      uSize: {
+        value: new THREE.Vector2(WEATHER_TUNING.rainWidth, WEATHER_TUNING.rainHeight),
+      },
       uColor: { value: new THREE.Color(WEATHER_TUNING.rainColorHex) },
       uAlpha: { value: WEATHER_TUNING.rainAlpha },
       uSkyTint: shared.skyTint,
@@ -120,6 +126,9 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
   private lastTintR = NaN;
   private lastTintG = NaN;
   private lastTintB = NaN;
+  private prewarmPromise: Promise<void> | null = null;
+  private prewarmGen = 0;
+  private prewarmedRenderer: THREE.WebGLRenderer | null = null;
   private disposed = false;
 
   constructor(parent: THREE.Object3D, options: AshfoxWorldWeatherOptions) {
@@ -136,6 +145,16 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     if (active) this.setProfile(active);
     this.group = new THREE.Group();
     this.group.name = 'ashfoxWorldWeather';
+    (
+      this.group.userData as {
+        __ashfoxWeatherPrewarm?: (
+          renderer: THREE.WebGLRenderer,
+          camera: THREE.Camera,
+          targetScene?: THREE.Scene,
+        ) => Promise<void>;
+      }
+    ).__ashfoxWeatherPrewarm = (renderer, camera, targetScene) =>
+      this.prewarm(renderer, camera, targetScene);
     parent.add(this.group);
     this.occlusion = new WeatherOcclusionMap({
       resolution: options.occlusionResolution ?? WEATHER_OCCLUSION_RES,
@@ -159,7 +178,9 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
       },
       skyTint: { value: new THREE.Vector3(1, 1, 1) },
       occlusionMap: { value: null },
-      occlusionBounds: { value: new THREE.Vector4(0, 0, 1 / this.occlusion.getSpanM(), 0) },
+      occlusionBounds: {
+        value: new THREE.Vector4(0, 0, 1 / this.occlusion.getSpanM(), 0),
+      },
       occlusionRange: { value: new THREE.Vector2(heightMin, heightSpan) },
       lampPos: {
         value: Array.from({ length: WEATHER_MAX_LAMPS }, () => new THREE.Vector3()),
@@ -299,9 +320,110 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     };
   }
 
+  private drawWarmLayers(
+    renderer: THREE.WebGLRenderer,
+    warmScene: THREE.Scene,
+    warmCam: THREE.Camera,
+    warmRenderTarget: ReturnType<THREE.WebGLRenderer['getRenderTarget']>,
+    warmToneMapping: THREE.ToneMapping,
+    warmExposure: number,
+  ): void {
+    const precip = this.precipLayer!;
+    const splash = this.splashLayer!;
+    const prevPrecipCount = precip.geometry.instanceCount;
+    const prevSplashCount = splash.geometry.instanceCount;
+    withRenderPassState(renderer, () => {
+      const prevShadowAuto = renderer.shadowMap.autoUpdate;
+      const prevShadowNeeds = renderer.shadowMap.needsUpdate;
+      const prevShadowType = renderer.shadowMap.type;
+      try {
+        renderer.autoClear = false;
+        renderer.shadowMap.autoUpdate = false;
+        renderer.shadowMap.needsUpdate = false;
+        if (prevShadowType === THREE.PCFSoftShadowMap) {
+          renderer.shadowMap.type = THREE.PCFShadowMap;
+        }
+        renderer.toneMapping = warmToneMapping;
+        renderer.toneMappingExposure = warmExposure;
+        renderer.setRenderTarget(warmRenderTarget);
+        renderer.state.buffers.color.setMask(false);
+        renderer.state.buffers.depth.setMask(false);
+        precip.geometry.instanceCount = 1;
+        splash.geometry.instanceCount = 1;
+        renderer.render(warmScene, warmCam);
+      } finally {
+        precip.geometry.instanceCount = prevPrecipCount;
+        splash.geometry.instanceCount = prevSplashCount;
+        renderer.state.buffers.color.setMask(true);
+        renderer.state.buffers.depth.setMask(true);
+        renderer.shadowMap.autoUpdate = prevShadowAuto;
+        renderer.shadowMap.needsUpdate = prevShadowNeeds;
+        renderer.shadowMap.type = prevShadowType;
+      }
+    });
+  }
+
+  prewarm(
+    renderer: THREE.WebGLRenderer,
+    camera?: THREE.Camera,
+    targetScene?: THREE.Scene,
+  ): Promise<void> {
+    if (this.disposed) return Promise.resolve();
+    const gl = typeof renderer.getContext === 'function' ? renderer.getContext() : null;
+    if (gl?.isContextLost?.() || typeof renderer.compileAsync !== 'function') {
+      return Promise.resolve();
+    }
+    if (this.prewarmPromise && this.prewarmedRenderer === renderer) return this.prewarmPromise;
+    const gen = (this.prewarmGen += 1);
+    this.prewarmedRenderer = renderer;
+    this.createLayers();
+    const warmScene = new THREE.Scene();
+    const precipClone = new THREE.Mesh(this.precipLayer!.geometry, this.precipLayer!.material);
+    const splashClone = new THREE.Mesh(this.splashLayer!.geometry, this.splashLayer!.material);
+    precipClone.frustumCulled = false;
+    splashClone.frustumCulled = false;
+    warmScene.add(precipClone, splashClone);
+    let root: THREE.Object3D | null = targetScene ?? this.group.parent;
+    while (root?.parent) root = root.parent;
+    const sceneRoot = root && 'isScene' in root ? (root as THREE.Scene) : undefined;
+    if (sceneRoot) warmScene.fog = sceneRoot.fog;
+    const warmCam = camera ?? new THREE.PerspectiveCamera();
+    const warmTarget = renderer.getRenderTarget();
+    const warmTm = renderer.toneMapping;
+    const warmExp = renderer.toneMappingExposure;
+    const prevShadowType = renderer.shadowMap.type;
+    if (prevShadowType === THREE.PCFSoftShadowMap) {
+      renderer.shadowMap.type = THREE.PCFShadowMap;
+    }
+    let task: Promise<void>;
+    try {
+      task = renderer.compileAsync(warmScene, warmCam, sceneRoot).then(
+        () => {
+          if (this.disposed || this.prewarmGen !== gen || gl?.isContextLost?.()) return;
+          this.drawWarmLayers(renderer, warmScene, warmCam, warmTarget, warmTm, warmExp);
+        },
+        (err: unknown) => {
+          if (this.prewarmGen === gen) {
+            this.prewarmPromise = null;
+            this.prewarmedRenderer = null;
+          }
+          if (!this.disposed && this.prewarmGen === gen && !gl?.isContextLost?.()) throw err;
+        },
+      );
+    } finally {
+      renderer.shadowMap.type = prevShadowType;
+    }
+    this.prewarmPromise = task;
+    return task;
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.prewarmGen += 1;
+    this.prewarmPromise = null;
+    this.prewarmedRenderer = null;
+    delete (this.group.userData as { __ashfoxWeatherPrewarm?: unknown }).__ashfoxWeatherPrewarm;
     this.unsubscribeBudget();
     this.budget.reserveWeather(0);
     this.precipLayer?.geometry.dispose();
@@ -419,10 +541,9 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     }
   }
 
-  private ensureLayers(): void {
+  private createLayers(): void {
     if (!this.precipLayer) {
       this.precipLayer = createWeatherLayer('ashfoxWorldWeather_precip', this.shared, 0);
-      this.group.add(this.precipLayer.mesh);
     }
     if (!this.splashLayer) {
       this.splashLayer = createWeatherLayer('ashfoxWorldWeather_splashes', this.shared, 2);
@@ -433,8 +554,13 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
       );
       (su.uColor!.value as THREE.Color).set(WEATHER_TUNING.splashColorHex);
       su.uAlpha!.value = WEATHER_TUNING.splashAlpha * 0.55;
-      this.group.add(this.splashLayer.mesh);
     }
+  }
+
+  private ensureLayers(): void {
+    this.createLayers();
+    if (this.precipLayer!.mesh.parent !== this.group) this.group.add(this.precipLayer!.mesh);
+    if (this.splashLayer!.mesh.parent !== this.group) this.group.add(this.splashLayer!.mesh);
   }
 
   private applyPrecipPreset(kind: Exclude<WorldPrecipKind, 'none'>): void {
