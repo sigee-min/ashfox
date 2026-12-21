@@ -310,6 +310,37 @@ const readState = (s: LodData): LodState => ({
   vertices: s.stats.vertices,
 });
 
+const resolveLodOptions = (
+  prev: LodUpdateOptions,
+  options?: LodUpdateOptions,
+  defaultQuality?: LookQualityTier,
+): LodUpdateOptions => {
+  const quality = options?.quality ?? prev.quality ?? defaultQuality;
+  const next = options ?? prev;
+  const renderer =
+    next.renderer ?? (next.viewportHeightPx === undefined ? prev.renderer : undefined);
+  const viewportHeightPx =
+    next.viewportHeightPx ?? (next.renderer === undefined ? prev.viewportHeightPx : undefined);
+  return {
+    ...(renderer !== undefined ? { renderer } : {}),
+    ...(viewportHeightPx !== undefined ? { viewportHeightPx } : {}),
+    ...(quality !== undefined ? { quality } : {}),
+  };
+};
+
+const clearAttachmentState = (s: LodData): void => {
+  s.groupSets = null;
+  s.tiers = new Map();
+  s.singleTierStats = new Map();
+  s.availableLods = [];
+  s.lodMode = 'auto';
+  s.activeLod = null;
+  s.lastCamera = null;
+  s.lastOptions = {};
+  s.lastCameraPos.set(0, 0, 0);
+  s.stats = { triangles: 0, vertices: 0 };
+};
+
 const attachModel = (
   s: LodData,
   root: THREE.Object3D,
@@ -317,7 +348,7 @@ const attachModel = (
   camera?: THREE.Camera,
   options?: LodUpdateOptions,
 ): void => {
-  s.tiers = new Map();
+  clearAttachmentState(s);
   visitTierRoots(root, (obj, tier) => {
     const label = `LOD${tier}`;
     const list = s.tiers.get(label) ?? [];
@@ -327,28 +358,21 @@ const attachModel = (
   s.availableLods = TIER_LABELS.filter((label) => s.tiers.has(label));
   s.center = bounds.getCenter(new THREE.Vector3());
   s.radius = Math.max(0.25, bounds.getSize(new THREE.Vector3()).length() * 0.5);
-  s.lodMode = 'auto';
-  s.activeLod = null;
   if (camera) {
     s.lastCamera = camera;
     camera.getWorldPosition(s.lastCameraPos);
   }
-  if (options) s.lastOptions = options;
-  if ((root?.userData as { worldMeta?: unknown } | undefined)?.worldMeta) {
+  const worldMeta = (root?.userData as { worldMeta?: { quality?: LookQualityTier } } | undefined)
+    ?.worldMeta;
+  s.lastOptions = resolveLodOptions(s.lastOptions, options, worldMeta?.quality);
+  if (worldMeta) {
     const collected = collectLodGroupSets(root);
     s.groupSets = collected.sets;
     s.stats = measureBaseGeometry(root, collected.tierRoots);
     if (!camera) s.lastCameraPos.copy(s.center).add(new THREE.Vector3(0, s.radius, 0));
-    const worldMeta = (root.userData as { worldMeta?: { quality?: LookQualityTier } }).worldMeta;
-    const effectiveOpts =
-      options?.quality !== undefined || worldMeta?.quality === undefined
-        ? (options ?? s.lastOptions)
-        : { ...(options ?? s.lastOptions), quality: worldMeta.quality };
-    s.lastOptions = effectiveOpts;
-    updateGroups(s, camera ?? null, effectiveOpts, null);
+    updateGroups(s, s.lastCamera, s.lastOptions, null);
     return;
   }
-  s.groupSets = null;
   const tierRoots = new Set<THREE.Object3D>();
   s.singleTierStats = measureTierStats(s.tiers, tierRoots);
   s.stats = measureBaseGeometry(root, tierRoots);
@@ -389,7 +413,7 @@ const updateLod = (
   } else {
     s.lastCameraPos.copy(cameraOrPos as THREE.Vector3);
   }
-  if (options) s.lastOptions = options;
+  s.lastOptions = resolveLodOptions(s.lastOptions, options);
   if (s.groupSets) {
     return s.lodMode === 'auto'
       ? updateGroups(s, camera ?? s.lastCamera, s.lastOptions, null)
@@ -434,16 +458,6 @@ export const createLodController = () => {
     update: (cameraOrPos: THREE.Camera | THREE.Vector3, options?: LodUpdateOptions) =>
       updateLod(s, cameraOrPos, options),
     getState: () => readState(s),
-    reset(): void {
-      s.groupSets = null;
-      s.tiers = new Map();
-      s.singleTierStats = new Map();
-      s.availableLods = [];
-      s.lodMode = 'auto';
-      s.activeLod = null;
-      s.lastCamera = null;
-      s.lastOptions = {};
-      s.stats = { triangles: 0, vertices: 0 };
-    },
+    reset: () => clearAttachmentState(s),
   };
 };
