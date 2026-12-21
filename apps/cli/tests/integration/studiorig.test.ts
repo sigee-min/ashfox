@@ -48,14 +48,12 @@ export async function run(cases: Record<string, StudioOptions>) {
   renderer.setSize(80, 60);
   failOnShaderError(renderer);
   const gl = renderer.getContext();
-  const out: Record<string, any> = {};
-  {
-    const ws = new THREE.Scene(), wc = new THREE.PerspectiveCamera(40, 4 / 3, 0.1, 100);
-    const warm = createStudioEnvironment(renderer, ws, wc, Object.values(cases)[0]!);
-    const wb = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
-    ws.add(wb); warm.prepare(wb); warm.render(wc); warm.dispose(); wb.geometry.dispose(); wb.material.dispose();
-  }
+  const out: Record<string, any> = {}, seen = new Map<string, any>();
+  { const ws = new THREE.Scene(), wb = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()); ws.add(wb); renderer.render(ws, new THREE.PerspectiveCamera()); wb.geometry.dispose(); wb.material.dispose(); }
   for (const [key, options] of Object.entries(cases)) {
+    const wantSky = key.endsWith('_capture') || key.endsWith('_night'), wantNeutral = key.endsWith('_capture');
+    const sig = JSON.stringify([options.quality, options.backdrop, options.look, options.resolvedCamera]);
+    const hit = seen.get(sig); if (hit && (!wantSky || hit.skyRgb) && (!wantNeutral || hit.neutralRgb)) { out[key] = hit; continue; }
     const baseTextures = renderer.info.memory.textures;
     const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(40, 4 / 3, 0.1, 100);
     camera.position.set(0, 1.5, 4); camera.lookAt(0, 0, 0);
@@ -63,20 +61,19 @@ export async function run(cases: Record<string, StudioOptions>) {
     const subject = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ color: 0xc0c0c0 }));
     scene.add(subject); studio.prepare(subject);
     const pcssMatch = (subject.material.defines?.ASHFOX_CSM_PCSS !== undefined) === (LOOK_QUALITY_TIERS[options.quality].shadowFilter === 'pcss');
-    let hasEnv = false, skyMatch = false, cascadeCountMatch = false, envPreserved = false;
-    let lightingBefore: number[][] = [], lightingAfterNeutral: number[][] = [];
-    let skyRgb: [number, number, number] = [0, 0, 0], neutralRgb: [number, number, number] = [0, 0, 0];
+    let hasEnv = false, skyMatch = false, cascadeCountMatch = false, envPreserved = false, lightingBefore: number[][] = [], lightingAfterNeutral: number[][] = [];
+    let skyRgb: [number, number, number] | undefined, neutralRgb: [number, number, number] | undefined;
     try {
       const env = scene.environment; hasEnv = Boolean(env);
       const sky = scene.getObjectByName('ashfoxWorldSky'); skyMatch = Boolean(sky) && sky!.visible === (options.backdrop === 'sky');
       const sun = scene.getObjectsByProperty('isDirectionalLight', true) as THREE.DirectionalLight[];
       cascadeCountMatch = sun.length === LOOK_QUALITY_TIERS[options.quality].csmCascades;
       const readLights = () => sun.map((l) => [l.intensity, ...l.color.toArray()]);
-      lightingBefore = readLights(); studio.render(camera); skyRgb = meanRgb(renderer, 80, 60);
+      lightingBefore = readLights(); if (wantSky) { studio.render(camera); skyRgb = meanRgb(renderer, 80, 60); }
       studio.setBackdrop('neutral'); envPreserved = sky!.visible === false && scene.environment === env;
-      lightingAfterNeutral = readLights(); studio.render(camera); neutralRgb = meanRgb(renderer, 80, 60);
+      lightingAfterNeutral = readLights(); if (wantNeutral) { studio.render(camera); neutralRgb = meanRgb(renderer, 80, 60); }
     } finally { studio.dispose(); subject.removeFromParent(); subject.geometry.dispose(); subject.material.dispose(); }
-    out[key] = { pcssMatch, hasEnv, skyMatch, cascadeCountMatch, lightingBefore, lightingAfterNeutral, envPreserved, disposedClean: scene.environment === null && scene.children.length === 0, leakedTextures: renderer.info.memory.textures - baseTextures, skyRgb, neutralRgb, glErr: gl.getError() };
+    seen.set(sig, out[key] = { pcssMatch, hasEnv, skyMatch, cascadeCountMatch, lightingBefore, lightingAfterNeutral, envPreserved, disposedClean: scene.environment === null && scene.children.length === 0, leakedTextures: renderer.info.memory.textures - baseTextures, skyRgb, neutralRgb, glErr: gl.getError() });
   }
   renderer.dispose();
   return out;
