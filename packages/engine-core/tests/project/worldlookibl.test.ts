@@ -175,8 +175,10 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
   assert.equal(result.glErr, 0, 'zero WebGL2 errors during real PMREM IBL baking');
   const { sunlit: s, overcast: o, golden: g } = result;
   assert.ok(s.envPresent && o.envPresent && g.envPresent && result.detachRestoredExposure);
-  assert.ok(s.sunIntensity > o.sunIntensity && s.sunColor[2]! >= s.sunColor[0]!);
-  assert.ok(g.sunColor[0]! > g.sunColor[2]! * 1.4 && o.sunColor[2]! >= o.sunColor[0]!);
+  assert.ok(s.sunIntensity > o.sunIntensity && s.sunColor[0]! > s.sunColor[2]!);
+  assert.ok(g.sunColor[0]! > g.sunColor[2]! * 1.4);
+  const br = [g, s, o].map((p) => (p.sunColor[0]! > 0 ? p.sunColor[2]! / p.sunColor[0]! : NaN));
+  assert.ok(br.every(Number.isFinite) && br[0]! < br[1]! && br[1]! < br[2]!);
   assert.ok(Math.abs(o.exposure - 2 ** 0.3) < 1e-6 && Math.abs(g.exposure - 2 ** -0.4) < 1e-6);
   assert.ok(g.hemiGround[0]! > s.hemiGround[0]! && g.iblWarmth > s.iblWarmth * 1.15);
   assert.ok(result.goldenSkySunB < 0.5 && result.noonSkySunB > 0.7);

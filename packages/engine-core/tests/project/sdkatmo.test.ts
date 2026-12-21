@@ -355,10 +355,13 @@ const run = async (): Promise<void> => {
           }
           env.dispose(); pmrem.dispose(); geo.dispose(); t.dispose();
         }
-        // V1 (#3345): twilight hemi contrast, clear-to-storm & sunset continuity.
+        // V1 (#3345) & C3 (#3376): calibrated clear-day direct/sky balance, twilight hemi, storm & sunset continuity.
         {
           const nP = computeWorldStageParams(resolveWorldAtmoStage({ defaultStage: 'noon', timeStages: [NOON] }, 'noon', WORLD_ATMO_TUNING), 1, false);
           const gP = computeWorldStageParams(resolveWorldAtmoStage({ defaultStage: 'golden_hour', timeStages: [GOLDEN] }, 'golden_hour', WORLD_ATMO_TUNING), 1, false);
+          const el48 = Math.sin(48 * Math.PI / 180);
+          const keyDir = nP.sun.sunIntensity * el48;
+          ok(keyDir / nP.hemiIntensity > 5.0 && keyDir / nP.hemiIntensity < 7.5, 'noon direct/hemi leaves room for IBL within 4-5:1: ' + (keyDir / nP.hemiIntensity));
           ok(gP.hemiIntensity <= nP.hemiIntensity * 1.15 && gP.sun.sunIntensity > 0, 'golden hemi bounded vs noon: ' + gP.hemiIntensity + ' vs ' + nP.hemiIntensity);
           const s0 = nightStormHorizonLuma(0, 0), s5 = nightStormHorizonLuma(0.5, 0), s1 = nightStormHorizonLuma(1, 0);
           ok(s0 < s5 && s5 < s1 && Number.isFinite(s1) && s0 < 0.02, 'night storm mist monotonic: ' + [s0, s5, s1]);
@@ -470,11 +473,17 @@ const run = async (): Promise<void> => {
         'vec4(ashfoxCloudWindOffset(10.0,vec2(1.0,0.0),10.0,200.0).x-ashfoxCloudWindOffset(0.0,vec2(1.0,0.0),10.0,200.0).x-100.0*ashfoxCloudInvScale(200.0),ashfoxCloudWindOffset(10.0,vec2(1.0,0.0),10.0,200.0).z,ashfoxCloudTransmittance(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.95,1.5,0.5,0.0,0.0,vec2(0.92,0.39),7.5,4),ashfoxCloudTransmittance(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.95,1.5,2.5,0.0,0.0,vec2(0.92,0.39),7.5,4))',
         'ashfoxEvalCloudVolume(26,4,vec3(0.0),normalize(vec3(0.0,0.5,0.86)),normalize(vec3(0.0,0.5,0.86)),vec3(1.0),vec3(0.45),vec3(0.1,0.2,0.4),0.98,6.0,1.5,180.0,0.0,vec2(0.92,0.39),7.5,0.5)',
         'vec4(ashfoxCloudDualHg(1.0,0.78,-0.32,0.68),ashfoxCloudDualHg(0.0,0.78,-0.32,0.68),ashfoxCloudDualHg(-1.0,0.78,-0.32,0.68),ashfoxCloudTransmittance(vec3(0.0),normalize(vec3(0.0,0.5,0.86)),180.0,0.98,2.0,1.2,0.0,0.0,vec2(0.92,0.39),7.5,4)-exp(-ashfoxCloudOpticalDepth(vec3(0.0),normalize(vec3(0.0,0.5,0.86)),180.0,0.98,2.0,1.2,0.0,0.0,vec2(0.92,0.39),7.5,4)))',
+        'vec4(ashfoxEvalSunDisc(normalize(vec3(0.0,0.2079,0.9781)),normalize(vec3(0.0,0.2079,0.9781)),vec3(1.0),0.36).r,ashfoxEvalSunDisc(normalize(vec3(0.0,-0.05,0.9987)),normalize(vec3(0.0,0.05,0.9987)),vec3(1.0),0.36).r,ashfoxEvalSunDisc(normalize(vec3(0.0,0.5299,0.848)),normalize(vec3(0.0,0.2079,0.9781)),vec3(1.0),0.36).r,ashfoxEvalSunDisc(normalize(vec3(0.0,0.2079,0.9781)),normalize(vec3(0.0,-0.1,0.995)),vec3(1.0),0.36).r)',
       ]),
-      count: 10,
+      count: 11,
     },
   ]);
-  const [zeroD, zeroC, grazing, thin, thick, spans, cOpt, cDrift, deepOpt, phaseSync] = probes!;
+  const [zeroD, zeroC, grazing, thin, thick, spans, cOpt, cDrift, deepOpt, phaseSync, sunDisc] =
+    probes!;
+  assert.ok(
+    sunDisc![0]! > 10 && sunDisc![1] === 0 && sunDisc![2] === 0 && sunDisc![3] === 0,
+    `bounded solar disc & zero below-horizon/off-sun leak: ${sunDisc}`,
+  );
   assert.deepEqual([...zeroD!], [0, 0, 0, 0]);
   assert.deepEqual([...zeroC!], [0, 0, 0, 0]);
   assert.ok(grazing!.every(Number.isFinite) && spans!.every((v) => Number.isFinite(v) && v >= 0));

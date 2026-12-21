@@ -502,15 +502,22 @@ const setSrgbBytes = (c: THREE.Color, rgb: readonly [number, number, number]): T
 
 const SKY_ZENITH_SCALE = 0.94;
 const SKY_GROUND_SCALE = 0.42;
+// CIE D-series ~14000 K luminance-normalized Rayleigh skylight chromaticity (linear sRGB).
+const RAYLEIGH_SKY_CHROMATICITY = new THREE.Color(0.7333, 1.0104, 1.6819);
 const CSM_LIGHT_FAR = 900;
 const CSM_LIGHT_MARGIN = 120;
 const CSM_SHADOW_BIAS = -0.00035;
 const CSM_SHADOW_NORMAL_BIAS = 0.045;
 const CSM_SHADOW_RADIUS = 2.0;
-const SUN_DAY_BASE = 2.97;
 const BLOCK_LIGHT_BOUNCE_GAIN = 0.85;
 const NIGHT_WATER_SKY_SCALE = 0.11;
 const NIGHT_FOG_SCALE = 0.032;
+
+const colorLuma = (c: THREE.Color): number => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+const normalizeByLuma = (c: THREE.Color): THREE.Color => {
+  const l = colorLuma(c);
+  return l > 1e-4 ? c.multiplyScalar(1 / l) : c;
+};
 
 function scaleAerialForDaylight(
   aerial: AshfoxAerialUniforms,
@@ -738,6 +745,7 @@ const applySkyFrameUniforms = (
 
 const updateStageHemiAndSun = (
   hemi: THREE.HemisphereLight,
+  sunColor: THREE.Color,
   skyZenith: THREE.Color,
   skyHaze: THREE.Color,
   skyBounceColor: THREE.Color,
@@ -750,12 +758,18 @@ const updateStageHemiAndSun = (
   p: ReturnType<typeof computeWorldStageParams>,
   tuning: AtmoTuningSpec,
 ): void => {
+  if (p.sun.daylight > 0) normalizeByLuma(sunColor);
   hemi.color
     .copy(skyZenith)
     .lerp(skyBounceColor, tuning.hemiSkyBounceMix)
-    .lerp(neutralFill, tuning.hemiSkyMixWhite * 0.65)
-    .lerp(fillColor.setRGB(...resolved.ambientRgb), p.sun.daylight * tuning.hemiDayAmbientMix)
+    .lerp(RAYLEIGH_SKY_CHROMATICITY, p.sun.daylight * (1 - p.rainHaze * 0.85) * 0.72)
+    .lerp(fillColor.setRGB(...resolved.ambientRgb), p.sun.daylight * p.rainHaze * 0.55)
     .lerp(nightSkyFill, p.nightness * tuning.nightHemiSkyMix);
+  if (p.sun.daylight > 0) {
+    const rawL = Math.max(colorLuma(hemi.color), 1e-4);
+    const normFactor = 1 + (1 / rawL - 1) * p.sun.daylight;
+    hemi.color.multiplyScalar(normFactor);
+  }
   hemi.groundColor
     .copy(groundBounceColor)
     .lerp(fillColor.copy(skyHaze).multiplyScalar(SKY_GROUND_SCALE), tuning.hemiGroundFogMix)
@@ -1097,7 +1111,7 @@ export function createAshfoxWorldAtmosphere(
     }
   };
   let worldRoot: THREE.Object3D | null = null;
-  let sunIntensity = SUN_DAY_BASE;
+  let sunIntensity = tuning.sunKeyScale;
   let environmentIntensity = WORLD_SCENE_ENV_BASE;
   const cascades = new WorldCascades();
   const syncSunVisibility = (): void => {
@@ -1128,7 +1142,6 @@ export function createAshfoxWorldAtmosphere(
     lastBakedKey = null;
     pendingBake = pending;
   };
-
   const bakeEnvironment = (force = false): void => {
     if (!renderer) return;
     const gen = getSkyBakeGeneration(renderer);
@@ -1299,6 +1312,7 @@ export function createAshfoxWorldAtmosphere(
       sunColor.lerp(nightSkyFill, p.nightness * tuning.nightKeyTintMix);
     updateStageHemiAndSun(
       hemi,
+      sunColor,
       skyU.uZenith.value,
       skyU.uHaze.value,
       skyBounceColor,

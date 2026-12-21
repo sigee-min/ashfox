@@ -488,6 +488,12 @@ vec4 ashfoxTestWaveSurface() {
         waterFrag.includes('ashfoxWaterReflectionMiss(vWorldPos, R, sampleEnvReflection(R))'),
       'water reflection miss composition hook exposed',
     );
+    assert.ok(
+      !/\bsunPath\b/.test(waterFrag) &&
+        !waterFrag.includes('softShoulderCap(col,') &&
+        !waterFrag.includes('mix(0.06, 1.0,'),
+      'legacy painted sunPath, premature water shoulder cap and 0.06 occluded leak deleted',
+    );
     console.log('sdkwateroptics: real WebGL2 water optics, motion & render verified');
   })(),
 );
