@@ -1341,6 +1341,61 @@ structure jamb_cut {
         items[0]!.map.dispose();
         items[1]!.map.dispose();
       }
+      // #3357: exact linear base/emissive RGB and HDR dedup across attach and reload.
+      for (const [kind, slot, x, y] of [
+        ['std', 'color', 0.5, 0.5001],
+        ['std', 'color', 1, 2],
+        ['std', 'emissive', 0.5, 0.5001],
+        ['std', 'emissive', 1, 2],
+        ['phys', 'color', 1, 2],
+        ['phys', 'emissive', 0.5, 0.5001],
+        ['basic', 'color', 0, 1],
+      ] as const) {
+        const pick = (m: THREE.Material) =>
+          slot === 'color'
+            ? (m as THREE.MeshBasicMaterial).color
+            : (m as THREE.MeshStandardMaterial).emissive;
+        const mkC = (r: number, tv: number) => {
+          const map = new THREE.DataTexture(new Uint8Array([tv, 255, 255, 255]), 1, 1);
+          const m = new (
+            kind === 'basic'
+              ? THREE.MeshBasicMaterial
+              : kind === 'phys'
+                ? THREE.MeshPhysicalMaterial
+                : THREE.MeshStandardMaterial
+          )({ name: 'world_color_probe', map });
+          pick(m).setRGB(r, 0, 0);
+          const d = { m: 0, t: 0 };
+          m.addEventListener('dispose', () => (d.m += 1));
+          map.addEventListener('dispose', () => (d.t += 1));
+          return { mesh: new THREE.Mesh(geo, m), m, map, d };
+        };
+        for (const [r0, r1] of [
+          [x, y],
+          [y, x],
+        ] as const) {
+          const wr = new THREE.Group();
+          const all = [mkC(r0, 10), mkC(r1, 10), mkC(r1, 10), mkC(r1, 20)];
+          const [c0, c1, dup, alt] = all;
+          const gs = all.map((c) => new THREE.Group().add(c.mesh));
+          for (const g of [gs[0]!, gs[1]!, gs[3]!]) {
+            deduplicateWorldMaterials(g, wr);
+            wr.add(g);
+          }
+          wr.remove(gs[1]!);
+          deduplicateWorldMaterials(gs[2]!, wr);
+          wr.add(gs[2]!);
+          assert.notEqual(c0!.mesh.material, c1!.mesh.material, `${kind}.${slot} ${r0} vs ${r1}`);
+          assert.notEqual(c1!.mesh.material, alt!.mesh.material, `${kind}.${slot} distinct map`);
+          assert.equal(dup!.mesh.material, c1!.mesh.material, `${kind}.${slot} reload ${r1}`);
+          assert.equal(
+            all.map((c) => pick(c.mesh.material).r).join(','),
+            `${r0},${r1},${r1},${r1}`,
+          );
+          assert.equal(all.map((c) => `${c.d.m}:${c.d.t}`).join(' '), '0:0 0:0 1:1 0:0');
+          for (const c of [c0!, c1!, alt!]) [c.m, c.map].forEach((r) => r.dispose());
+        }
+      }
       const [pScene, pCam] = [new THREE.Scene(), new THREE.PerspectiveCamera()];
       const pMesh = Object.assign(ms[0]!, { castShadow: true, customDepthMaterial: dLeaf });
       pScene.add(pMesh);
