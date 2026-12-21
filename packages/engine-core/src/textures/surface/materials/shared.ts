@@ -1,4 +1,8 @@
 import { clamp01 } from '@ashfox/internal-contracts';
+import {
+  ART_DIRECTION_BOUNDS,
+  ART_DIRECTION_PALETTE,
+} from '../../../../../library/sdk/spec/artDirection';
 import { hash2d } from '../../../math/noise';
 import type { LinearTriple } from '../../procedural/contract';
 import { fract, mixRgb } from '../../procedural/noise';
@@ -173,8 +177,22 @@ export const c4CanonCell = (
   return [bx, by, (4 - k) & 3, fixed];
 };
 
-/** Neutral micro-roughness reference shared across structured material generators. */
-export const ROUGHNESS_REF = 0.9;
+/** Canonical dry nonmetal reflectance and roughness bounds sourced from artDirection SSOT. */
+export const NONMETAL_ALBEDO_MIN = ART_DIRECTION_BOUNDS.nonmetalAlbedoMin;
+export const NONMETAL_ALBEDO_MAX = ART_DIRECTION_BOUNDS.nonmetalAlbedoMax;
+export const DRY_ROUGHNESS_MIN = ART_DIRECTION_BOUNDS.dryRoughnessMin;
+export const DRY_ROUGHNESS_MAX = ART_DIRECTION_BOUNDS.dryRoughnessMax;
+export const ROUGHNESS_REF = 0.88;
+
+const PALETTE_ROUGHNESS = new Map(ART_DIRECTION_PALETTE.map((m) => [m.id, m.roughness]));
+
+/** Canonical dry roughness anchor from `ART_DIRECTION_PALETTE`. */
+export const paletteRoughness = (id: string): number => PALETTE_ROUGHNESS.get(id) ?? ROUGHNESS_REF;
+
+export const clampDryRoughness = (r: number): number =>
+  r < DRY_ROUGHNESS_MIN ? DRY_ROUGHNESS_MIN : r > DRY_ROUGHNESS_MAX ? DRY_ROUGHNESS_MAX : r;
+
+const clampChannel = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
 /** Precomputed tile-invariant properties of a linear color ramp. */
 interface RampMeta {
@@ -255,38 +273,30 @@ export const getRampMeta = (colors: readonly LinearTriple[]): RampMeta => {
 };
 
 /**
- * Calibrates linear diffuse reflectance into a plausible physical envelope while
- * preserving chromaticity/saturation ratios and leaving neutral prop multipliers untouched.
+ * Calibrates linear diffuse reflectance into the canonical nonmetal envelope while
+ * leaving neutral prop multipliers untouched.
  */
 export const calibrateDiffuse = (
   rgb: LinearTriple,
   colors: readonly LinearTriple[],
-  maxLuma = 0.82,
-  minLuma = 0.018,
+  maxLuma = NONMETAL_ALBEDO_MAX,
+  minLuma = NONMETAL_ALBEDO_MIN,
 ): LinearTriple => {
   if (getRampMeta(colors).isNeutralMultiplier) return rgb;
-  const luma = rgbLuma(rgb);
-  if (luma <= 1e-6) return [minLuma, minLuma, minLuma];
-  if (luma < minLuma) {
-    const s = minLuma / luma;
-    return clampRgb(rgb[0] * s, rgb[1] * s, rgb[2] * s);
-  }
-  if (luma > maxLuma) {
-    const s = maxLuma / luma;
-    return clampRgb(rgb[0] * s, rgb[1] * s, rgb[2] * s);
-  }
-  return rgb;
+  const lo = Math.max(NONMETAL_ALBEDO_MIN, minLuma);
+  const hi = Math.min(NONMETAL_ALBEDO_MAX, maxLuma);
+  return [clampChannel(rgb[0], lo, hi), clampChannel(rgb[1], lo, hi), clampChannel(rgb[2], lo, hi)];
 };
 
-/** Scalar quantize + diffuse calibration emitting a single allocated LinearTriple. */
+/** Scalar quantize + canonical nonmetal diffuse clamp emitting a single allocated LinearTriple. */
 export const finalizeRgb = (
   r: number,
   g: number,
   b: number,
   isNeutralMultiplier: boolean,
   quantizeSteps: number,
-  maxLuma = 0.82,
-  minLuma = 0.018,
+  maxLuma = NONMETAL_ALBEDO_MAX,
+  minLuma = NONMETAL_ALBEDO_MIN,
 ): LinearTriple => {
   let qr = r;
   let qg = g;
@@ -297,17 +307,9 @@ export const finalizeRgb = (
     qb = Math.round(clamp01(qb) * quantizeSteps) / quantizeSteps;
   }
   if (isNeutralMultiplier) return [qr, qg, qb];
-  const luma = 0.2126 * qr + 0.7152 * qg + 0.0722 * qb;
-  if (luma <= 1e-6) return [minLuma, minLuma, minLuma];
-  if (luma < minLuma) {
-    const s = minLuma / luma;
-    return clampRgb(qr * s, qg * s, qb * s);
-  }
-  if (luma > maxLuma) {
-    const s = maxLuma / luma;
-    return clampRgb(qr * s, qg * s, qb * s);
-  }
-  return [qr, qg, qb];
+  const lo = Math.max(NONMETAL_ALBEDO_MIN, minLuma);
+  const hi = Math.min(NONMETAL_ALBEDO_MAX, maxLuma);
+  return [clampChannel(qr, lo, hi), clampChannel(qg, lo, hi), clampChannel(qb, lo, hi)];
 };
 
 /** Clamps a noise frequency safely below the tile's Nyquist limit to prevent aliasing (scales natively to 512px). */

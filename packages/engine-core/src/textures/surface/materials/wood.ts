@@ -2,6 +2,11 @@ import { clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
 import { hash2d } from '../../../math/noise';
 import { fract, periodicFbm2 } from '../../procedural/noise';
 import {
+  DRY_ROUGHNESS_MAX,
+  DRY_ROUGHNESS_MIN,
+  NONMETAL_ALBEDO_MAX,
+  NONMETAL_ALBEDO_MIN,
+  clampDryRoughness,
   edgeDist,
   finalizeRgb,
   getRampMeta,
@@ -237,29 +242,28 @@ export const sampleWoodPlanks = (
   const seamFloor = clamp01(lerp(clamp01(woodH), 0.02, clamp01(p.jointDepth)) + grit * 0.02);
   const height = clamp01(lerp(seamFloor, clamp01(woodH), seamMask));
 
-  // Preserve authored timber ramp chroma with crisp grain, checks & dark forged nails (ref1).
+  // Restrained 70/20/10 value grouping; seam and fastener relief live in height/normal/AO.
   const toneT = clamp01(
-    0.46 +
-      (latewood - 0.5) * 0.28 +
-      (fineFiber - 0.5) * 0.36 +
-      (streak - 0.5) * 0.26 +
-      (chamfer - 0.5) * 0.16 +
-      wear * 0.06 -
-      splitCheck * 0.32 -
-      knot.mask * (0.44 - knot.rings * 0.14),
+    0.5 +
+      (latewood - 0.5) * 0.14 +
+      (fineFiber - 0.5) * 0.16 +
+      (streak - 0.5) * 0.12 +
+      (chamfer - 0.5) * 0.08 +
+      wear * 0.04 -
+      splitCheck * 0.16 -
+      knot.mask * (0.18 - knot.rings * 0.08),
   );
   const plankTone = sampleRamp(colors, toneT, quantizeSteps);
-  const woodRgb = shiftRgbWarmth(plankTone, plankWarm * 0.42, 0.98 + plankVar * 0.22);
+  const woodRgb = shiftRgbWarmth(plankTone, plankWarm * 0.18, 1 + plankVar * 0.06);
   const c0 = colors[0]!;
-  const sr = clamp01(c0[0] * 0.3);
-  const sg = clamp01(c0[1] * 0.3);
-  const sb = clamp01(c0[2] * 0.3);
-  const ironHalo = 1 - clamp01(fasteners.recess * 0.28);
-  let r = clamp01((sr + (woodRgb[0] - sr) * seamMask) * ironHalo);
-  let g = clamp01((sg + (woodRgb[1] - sg) * seamMask) * ironHalo);
-  let b = clamp01((sb + (woodRgb[2] - sb) * seamMask) * ironHalo);
+  const sr = c0[0];
+  const sg = c0[1];
+  const sb = c0[2];
+  let r = clamp01(sr + (woodRgb[0] - sr) * seamMask);
+  let g = clamp01(sg + (woodRgb[1] - sg) * seamMask);
+  let b = clamp01(sb + (woodRgb[2] - sb) * seamMask);
   if (fasteners.mask > 0) {
-    const nm = 0.78 + fasteners.glint * 0.62;
+    const nm = 0.88 + fasteners.glint * 0.24;
     r += (clamp01(0.075 * nm) - r) * fasteners.mask;
     g += (clamp01(0.08 * nm) - g) * fasteners.mask;
     b += (clamp01(0.09 * nm) - b) * fasteners.mask;
@@ -270,23 +274,22 @@ export const sampleWoodPlanks = (
     b,
     getRampMeta(colors).isNeutralMultiplier,
     quantizeSteps,
-    0.68,
-    0.02,
+    NONMETAL_ALBEDO_MAX,
+    NONMETAL_ALBEDO_MIN,
   );
 
-  // Calibrated timber PBR contrast (ref1): satin latewood streaks & metallic fasteners vs matte seams/checks.
-  const seamR = 0.96;
-  const woodR = clamp01(
-    0.72 -
-      latewood * 0.22 -
-      (fineFiber - 0.5) * 0.14 +
-      splitCheck * 0.24 +
-      knot.mask * 0.12 +
-      (1 - chamfer) * 0.1 +
-      grit * 0.03 +
-      wear * 0.025,
+  // Dry matte timber within [0.78, 0.95]; keep metallic nail heads distinct.
+  const woodR = clampDryRoughness(
+    0.87 -
+      latewood * 0.05 -
+      (fineFiber - 0.5) * 0.04 +
+      splitCheck * 0.06 +
+      knot.mask * 0.04 +
+      (1 - chamfer) * 0.04 +
+      grit * 0.02 +
+      wear * 0.02,
   );
-  const rawR = lerp(seamR, woodR, seamMask);
-  const roughness = clamp01(lerp(rawR, 0.26, fasteners.mask));
+  const rawR = lerp(DRY_ROUGHNESS_MAX, woodR, seamMask);
+  const roughness = fasteners.mask > 0 ? lerp(rawR, DRY_ROUGHNESS_MIN, fasteners.mask) : rawR;
   return { height, rgb, roughness };
 };

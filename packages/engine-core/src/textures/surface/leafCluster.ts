@@ -1,4 +1,5 @@
 import { clamp01, smoothstep } from '@ashfox/internal-contracts';
+import { ART_DIRECTION_BOUNDS } from '../../../../library/sdk/spec/artDirection';
 import type { SurfaceTilePx } from '../../../../library/sdk/spec/surface';
 import type { RecordEntry } from '../../project/stdlib/records';
 import { linearChannelToSrgb, srgbFromHex, toLinear } from '../colorSpace';
@@ -52,6 +53,20 @@ const sampleRamp = (ramp: readonly LinearTriple[], t: number): LinearTriple => {
   return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
 };
 
+const clampNonmetal = (v: number): number =>
+  v < ART_DIRECTION_BOUNDS.nonmetalAlbedoMin
+    ? ART_DIRECTION_BOUNDS.nonmetalAlbedoMin
+    : v > ART_DIRECTION_BOUNDS.nonmetalAlbedoMax
+      ? ART_DIRECTION_BOUNDS.nonmetalAlbedoMax
+      : v;
+
+const clampDryRough = (v: number): number =>
+  v < ART_DIRECTION_BOUNDS.dryRoughnessMin
+    ? ART_DIRECTION_BOUNDS.dryRoughnessMin
+    : v > ART_DIRECTION_BOUNDS.dryRoughnessMax
+      ? ART_DIRECTION_BOUNDS.dryRoughnessMax
+      : v;
+
 const writeTexelRgb = (
   c: LeafCanvas,
   idx: number,
@@ -67,14 +82,14 @@ const writeTexelRgb = (
 ): void => {
   const len = Math.hypot(nx, ny, nz) || 1;
   const o4 = idx * 4;
-  c.rgba[o4] = encodeSrgbByte(r);
-  c.rgba[o4 + 1] = encodeSrgbByte(g);
-  c.rgba[o4 + 2] = encodeSrgbByte(b);
+  c.rgba[o4] = encodeSrgbByte(clampNonmetal(r));
+  c.rgba[o4 + 1] = encodeSrgbByte(clampNonmetal(g));
+  c.rgba[o4 + 2] = encodeSrgbByte(clampNonmetal(b));
   c.rgba[o4 + 3] = 255;
   c.zBuf[idx] = depth;
   c.height[idx] = depth;
   c.ao[idx] = ao < 0 ? 0 : ao > 1 ? 1 : ao;
-  c.roughness[idx] = rough < 0 ? 0 : rough > 1 ? 1 : rough;
+  c.roughness[idx] = clampDryRough(rough);
   const o3 = idx * 3;
   c.normals[o3] = nx / len;
   c.normals[o3 + 1] = ny / len;
@@ -184,7 +199,7 @@ const paintTwigs = (c: LeafCanvas, cluster: LeafCluster, shoots: readonly ShootS
         if (dist > rLocal) continue;
         const idx = wy * size + wrapCoord(x, size);
         if (c.zBuf[idx]! > depth) continue;
-        const shade = 0.55 + 0.45 * (1 - dist / Math.max(0.5, rLocal));
+        const shade = 0.88 + 0.12 * (1 - dist / Math.max(0.5, rLocal));
         writeTexel(
           c,
           idx,
@@ -232,8 +247,8 @@ const paintBladeRaster = (
   const isBlossom = shape === 'blossom' && accentRamp.length >= 2;
   const rampMax = ramp.length - 1;
   const rampLoMax = ramp.length - 2;
-  // Deeper interior blades sit in darker cavity shade while outer tips stay crisp and bright.
-  const shadeBase = shade * 0.62;
+  // Keep canopy value groups restrained; interior occlusion lives in baked AO.
+  const shadeBase = 0.5 + shade * 0.2;
   const hit = { inside: false, edge: 0, cross: 0, along: 0, vein: 0 };
   for (let y = minY; y <= maxY; y += 1) {
     const dy = y - cy;
@@ -248,9 +263,9 @@ const paintBladeRaster = (
       const prevZ = c.zBuf[idx]!;
       const localDepth = clamp01(depth + hit.edge * 0.055 + hit.vein * 0.025);
       if (prevZ >= localDepth) continue;
-      const overlapDark = prevZ >= 0 ? 0.8 : 1;
+      const overlapDark = prevZ >= 0 ? 0.94 : 1;
       const t =
-        clamp01(shadeBase + hit.along * 0.25 + hit.vein * 0.15 + localDepth * 0.12) * rampMax;
+        clamp01(shadeBase + hit.along * 0.12 + hit.vein * 0.08 + localDepth * 0.08) * rampMax;
       const lo = Math.min(Math.floor(t), rampLoMax);
       const f = t - lo;
       const ra = ramp[lo]!;

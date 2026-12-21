@@ -8,10 +8,14 @@ import type { LinearTriple } from '../procedural/contract';
 import { fract, mixRgb, periodicFbm2, periodicVoronoi2 } from '../procedural/noise';
 import { compileStructuredMaterial, sampleDenseGrass, type MaterialContext } from './materials';
 import {
+  DRY_ROUGHNESS_MAX,
+  DRY_ROUGHNESS_MIN,
   ROUGHNESS_REF,
   c4Fbm2,
+  clampDryRoughness,
   classifyMaterialSymmetry,
   evalVoronoiGrid,
+  finalizeRgb,
   getVoronoiGrid,
   quantizeRgb,
   scaleRgb,
@@ -282,7 +286,7 @@ const samplePlankGrain = (
   const rings = 0.5 + 0.5 * Math.sin(ringPhase * Math.PI * 2);
   const fibers = periodicFbm2(u, v, 3, rCount * 14, 2, rowSeed + 71);
   const shift = (hash2d(plankCol, rowIdx, seed + 59) - 0.5) * 0.09;
-  const woodFace = 0.44 + 0.2 * chamfer + shift + (rings - 0.5) * 0.08 + (fibers - 0.5) * 0.09;
+  const woodFace = 0.46 + 0.16 * chamfer + shift + (rings - 0.5) * 0.05 + (fibers - 0.5) * 0.06;
   let h = lerp(Math.max(0.11, 0.26 - depth * 0.25), woodFace, seamMask);
   if (nails && seamMask > 0.6) {
     const ux = fract(x);
@@ -655,6 +659,7 @@ interface SurfaceControls {
   readonly rgbMid: LinearTriple | undefined;
   readonly contrastScale: number;
   readonly quantizeSteps: number;
+  readonly clampDryNonmetal?: boolean;
 }
 
 const scaleRgbContrast = (
@@ -674,12 +679,14 @@ const scaleRgbContrast = (
 
 const applySurfaceControls = (sample: MaterialSample, c: SurfaceControls): MaterialSample => {
   const height = applyHeightContrast(sample.height, c.contrast);
-  const rgb = c.rgbMid
+  const rawRgb = c.rgbMid
     ? scaleRgbContrast(sample.rgb, c.rgbMid, c.contrastScale, c.quantizeSteps)
     : sample.rgb;
-  const roughness = clamp01(
+  const rgb = c.clampDryNonmetal ? finalizeRgb(rawRgb[0], rawRgb[1], rawRgb[2], false, 0) : rawRgb;
+  const scaledR = clamp01(
     (c.roughBase + height * c.roughFromHeight) * (sample.roughness / ROUGHNESS_REF),
   );
+  const roughness = c.clampDryNonmetal ? clampDryRoughness(scaledR) : scaledR;
   return { height, rgb, roughness };
 };
 
@@ -716,7 +723,7 @@ const compileStructuredWithControls = (
     const delta = (residualField(u, v) - 0.5) * blend;
     const blended: MaterialSample = {
       height: clamp01(raw.height + delta),
-      rgb: quantizeRgb(scaleRgb(raw.rgb, 1 + delta), ctx.quantizeSteps),
+      rgb: quantizeRgb(scaleRgb(raw.rgb, 1 + delta * 0.3), ctx.quantizeSteps),
       roughness: raw.roughness,
     };
     return applySurfaceControls(blended, bounded);
@@ -740,6 +747,10 @@ const buildOverhangSampler = (
     rgbMid: undefined,
     contrastScale: 1,
     quantizeSteps,
+    clampDryNonmetal:
+      recipe.metallic === 0 &&
+      recipe.roughness.base >= DRY_ROUGHNESS_MIN &&
+      recipe.roughness.base <= DRY_ROUGHNESS_MAX,
   };
   const turfLayer = layers.find((l) => l.kernel === 'turf');
   const turfSample =
@@ -767,6 +778,10 @@ const buildOverhangSampler = (
     rgbMid: undefined,
     contrastScale: 1,
     quantizeSteps,
+    clampDryNonmetal:
+      recipe.metallic === 0 &&
+      underRough.base >= DRY_ROUGHNESS_MIN &&
+      underRough.base <= DRY_ROUGHNESS_MAX,
   })!;
   const lipCache = new Map<number, number>();
   const sampleTurf = (u: number, v: number): MaterialSample =>
@@ -811,7 +826,7 @@ const buildOverhangSampler = (
     const distBelow = v - lipY;
     const lipShadow = distBelow > 0 ? Math.max(0, 1 - distBelow / 0.06) : 0;
     const dirtOutH = Math.max(0.02, soil.height * 0.46 - 0.08 * lipShadow);
-    const shade = 1 - 0.28 * lipShadow;
+    const shade = 1 - 0.08 * lipShadow;
     const dirtRgb: LinearTriple = [soil.rgb[0] * shade, soil.rgb[1] * shade, soil.rgb[2] * shade];
     if (mask <= 0) {
       return applyContrastOut({ height: dirtOutH, rgb: dirtRgb, roughness: soil.roughness }, mask);
@@ -874,6 +889,8 @@ export const surfaceSampler = (
     return buildOverhangSampler(layers, overhangIdx, recipe, baseCtx, contrastScale);
   }
 
+  const isDryNonmetal =
+    recipe.metallic === 0 && base >= DRY_ROUGHNESS_MIN && base <= DRY_ROUGHNESS_MAX;
   const contrast = recipe.contrast * contrastScale;
   const structured = compileStructuredWithControls(layers, baseCtx, totalWeight, {
     contrast,
@@ -882,6 +899,7 @@ export const surfaceSampler = (
     rgbMid: contrastScale === 1 ? undefined : sampleRamp(colors, 0.5, quantizeSteps),
     contrastScale,
     quantizeSteps,
+    clampDryNonmetal: isDryNonmetal,
   });
   if (structured) return structured;
 
@@ -896,10 +914,12 @@ export const surfaceSampler = (
   );
   return (u: number, v: number) => {
     const height = clamp01(0.5 + (sample(u, v) - 0.5) * contrast);
+    const rawRgb = sampleRamp(colors, height, quantizeSteps);
+    const rawR = clamp01(base + height * from_height);
     return {
       height,
-      rgb: sampleRamp(colors, height, quantizeSteps),
-      roughness: clamp01(base + height * from_height),
+      rgb: isDryNonmetal ? finalizeRgb(rawRgb[0], rawRgb[1], rawRgb[2], false, 0) : rawRgb,
+      roughness: isDryNonmetal ? clampDryRoughness(rawR) : rawR,
     };
   };
 };
