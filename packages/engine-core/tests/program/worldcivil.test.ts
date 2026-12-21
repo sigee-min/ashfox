@@ -8,7 +8,14 @@ import {
   buildCorridorRetainingWalls,
 } from '../../src/compiler/world/corridorGrade';
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
-import { getLayerWorld } from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { compileStructureUnits, parseStructureSource } from '../../src';
+import { testStructureCatalog } from '../support/look';
+import { VOXEL_GI_DIRS6 } from '../../../library/sdk/spec/voxelGi/constants';
+import {
+  getLayerLocal,
+  getLayerWorld,
+  setVoxelLocal,
+} from '../../src/export/targets/gltf/world/worldChunkVolume';
 import { compileShowcaseWorld } from '../support/showworld';
 import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
@@ -157,90 +164,182 @@ const assertCoherentWind = (
   assert.ok(dups > 0 && minW > 0 && maxW > minW, `${label}: dups=${dups} w=[${minW},${maxW}]`);
 };
 
-// 5. Canopy foliage emits pure 1 m whole-cell faces (zero fringes) with one-sided internal
-// contacts, zero coplanar duplicates, and shade contrast between interior and outer tips.
+// 5. Canopy foliage emits pure 1 m whole-cell faces matching an independent depth oracle:
+// layers 1-2 retained, >=3 culled, unique positive ownership, solid occlusion, cavity, sparse
+// pairs, corner split across differing heights, and structure emitter parity.
 {
-  const scratch = ensureChunkColumnScratch(null, 18 * 18);
-  fillChunkColumnScratch(town, -half, -half, 1, 16, scratch);
-  const vol = buildChunkVoxelVolume(town, scratch, -half, -half, 16, 1, 1);
-  vol.skyLight.fill(255);
+  const fKey = (p: readonly number[], q: number, ox = 0, oy = 0, oz = 0) =>
+    `${p[q]! + p[q + 6]! - 2 * ox},${p[q + 1]! + p[q + 7]! - 2 * oy},${p[q + 2]! + p[q + 8]! - 2 * oz}`;
+  const oracle = (
+    hasL: (x: number, y: number, z: number) => boolean,
+    hasS: (x: number, y: number, z: number) => boolean,
+    lim: readonly number[],
+    o: readonly [number, number, number] = [0, 0, 0],
+  ) => {
+    const [dist, want, counts] = [new Map<string, number>(), new Set<string>(), [0, 0, 0]];
+    const [q, k] = [[] as number[][], (x: number, y: number, z: number) => `${x},${y},${z}`];
+    for (let z = lim[4]!; z <= lim[5]!; z += 1)
+      for (let x = lim[0]!; x <= lim[1]!; x += 1)
+        for (let y = lim[2]!; y <= lim[3]!; y += 1)
+          if (
+            hasL(x, y, z) &&
+            VOXEL_GI_DIRS6.some(
+              ([a, b, c]) => !hasL(x + a, y + b, z + c) && !hasS(x + a, y + b, z + c),
+            )
+          )
+            (dist.set(k(x, y, z), 0), q.push([x, y, z]));
+    for (let h = 0; h < q.length; h += 1) {
+      const [x, y, z] = q[h]! as [number, number, number];
+      for (const [a, b, c] of VOXEL_GI_DIRS6) {
+        const nk = k(x + a, y + b, z + c);
+        if (hasL(x + a, y + b, z + c) && !dist.has(nk))
+          (dist.set(nk, dist.get(k(x, y, z))! + 1), q.push([x + a, y + b, z + c]));
+      }
+    }
+    for (const [ck, d] of dist) {
+      const [x, y, z] = ck.split(',').map(Number) as [number, number, number];
+      for (const [a, b, c] of VOXEL_GI_DIRS6) {
+        const [nx, ny, nz] = [x + a, y + b, z + c];
+        if (hasS(nx, ny, nz)) continue;
+        const fk = `${2 * (x + o[0]) + a + 1},${2 * (y + o[1]) + b + 1},${2 * (z + o[2]) + c + 1}`;
+        if (!hasL(nx, ny, nz)) want.add(fk);
+        else if (a + b + c > 0)
+          ((counts[Math.min(2, Math.min(d, dist.get(k(nx, ny, nz)) ?? 99))]! += 1),
+            Math.min(d, dist.get(k(nx, ny, nz)) ?? 99) < 2 && want.add(fk));
+      }
+    }
+    return { want, counts, dist };
+  };
+  const sc = ensureChunkColumnScratch(null, 324);
+  fillChunkColumnScratch(town, -half, -half, 1, 16, sc);
+  const vol = buildChunkVoxelVolume(town, sc, -half, -half, 16, 1, 1);
+  (vol.layers.fill(0), vol.skyLight.fill(255));
   const lv = createEmptyLeafVolume(vol);
   lv.baseY.fill(vol.minY);
-  for (let z = 4; z < 8; z += 1)
-    for (let x = 4; x < 8; x += 1)
-      for (let y = 2; y < 6; y += 1) {
-        lv.cells[leafVoxelIndex(lv, x + 1, y, z + 1)] = 1;
-        lv.count += 1;
-      }
+  const putL = (x: number, y: number, z: number) => (
+    (lv.cells[leafVoxelIndex(lv, x + 1, y, z + 1)] = 1),
+    (lv.count += 1)
+  );
+  for (let z = 2; z < 9; z += 1)
+    for (let x = 2; x < 9; x += 1) for (let y = 2; y < 9; y += 1) putL(x, y, z);
+  for (let z = 2; z < 5; z += 1)
+    for (let x = 11; x < 14; x += 1)
+      for (let y = 2; y < 5; y += 1) if (x !== 12 || y !== 3 || z !== 3) putL(x, y, z);
+  (putL(13, 4, 13), putL(14, 4, 13), setVoxelLocal(vol, 1, 5, 5, 0));
   const leaves = emitWorldLeafBlocks(town, vol, lv, 1, undefined)!;
   assert.deepEqual(emitWorldLeafBlocks(town, vol, lv, 1, undefined), leaves);
-  for (let i = 0; i < leaves.positions.length; i += 1) {
-    assert.equal(leaves.positions[i], Math.round(leaves.positions[i]!), 'whole 1 m leaf corner');
-  }
-  const centers = new Set<string>();
-  for (let q = 0; q < leaves.positions.length; q += 12) {
-    const k = `${leaves.positions[q]! + leaves.positions[q + 6]!},${leaves.positions[q + 1]! + leaves.positions[q + 7]!},${leaves.positions[q + 2]! + leaves.positions[q + 8]!}`;
-    assert.equal(centers.has(k), false, `coplanar duplicate leaf face at ${k}`);
-    centers.add(k);
-  }
-  assert.ok(centers.size > 96, `expected internal leaf faces beyond 96 outer (${centers.size})`);
-  let minShade = 1;
-  let maxShade = 0;
-  for (let i = 0; i < leaves.colors.length; i += 4) {
-    minShade = Math.min(minShade, leaves.colors[i]!);
-    maxShade = Math.max(maxShade, leaves.colors[i]!);
-  }
-  assert.ok(
-    maxShade - minShade > 0.25,
-    `expected canopy shade contrast > 0.25, got ${maxShade - minShade}`,
+  const loc = oracle(
+    (x, y, z) =>
+      x >= 0 && x < 16 && z >= 0 && z < 16 && lv.cells[leafVoxelIndex(lv, x + 1, y, z + 1)]! > 0,
+    (x, y, z) => getLayerLocal(vol, x, y, z) >= 0,
+    [0, 15, 0, vol.height - 1, 0, 15],
   );
-  // Cross-chunk halo-safe normals and wind-sway weights stay identical across differing ground heights.
-  const makeHalf = (ox: number) => {
-    const sc = ensureChunkColumnScratch(null, 18 * 18);
-    fillChunkColumnScratch(town, ox, -half, 1, 16, sc);
-    const v = buildChunkVoxelVolume(town, sc, ox, -half, 16, 1, 1);
-    v.skyLight.fill(255);
+  assert.ok(
+    loc.counts.every((c) => c > 0),
+    `layers=${loc.counts}`,
+  );
+  const [got, sum, cnt] = [new Set<string>(), [0, 0, 0], [0, 0, 0]];
+  for (let q = 0; q < leaves.positions.length; q += 12) {
+    for (let i = 0; i < 12; i += 1)
+      assert.equal(leaves.positions[q + i], Math.round(leaves.positions[q + i]!));
+    const fk = fKey(leaves.positions, q, vol.originX, vol.minY, vol.originZ);
+    (assert.equal(got.has(fk), false, `dup ${fk}`), got.add(fk));
+    const [a, b, c] = fk.split(',').map(Number) as [number, number, number];
+    const li = Math.min(2, loc.dist.get(`${a >> 1},${b >> 1},${c >> 1}`) ?? 0);
+    ((sum[li]! += leaves.colors[(q / 3) * 4]!), (cnt[li]! += 1));
+  }
+  assert.deepEqual(got, loc.want, 'retained leaf contacts must match depth oracle');
+  assert.ok(sum[0]! / cnt[0]! > sum[2]! / cnt[2]! + 0.25, 'depth shading contrast');
+  const stSrc = `ashfox 1\nstructure c { size = (6b, 6b, 6b); palette { leaf = oak_leaves; } box { from = (0b, 0b, 0b); to = (5b, 5b, 5b); block = leaf; } }`;
+  const stFaces = compileStructureUnits(
+    testStructureCatalog,
+    'c.ashfox',
+    new Map([['c.ashfox', parseStructureSource(stSrc, 'c.ashfox')]]),
+    {},
+    () => 'c.ashfox',
+  )
+    .bakedMesh.batches.filter((b) => b.isFoliage)
+    .reduce((n, b) => n + b.indices.length / 6, 0);
+  const cube6 = (x: number, y: number, z: number) =>
+    x >= 0 && x < 6 && y >= 0 && y < 6 && z >= 0 && z < 6;
+  assert.equal(stFaces, oracle(cube6, () => false, [0, 5, 0, 5, 0, 5]).want.size);
+  // Cross-chunk corner split with differing minY matches the unsplit crown oracle.
+  const tiles = [
+    [0, 0, 0],
+    [1, 0, 2],
+    [0, 1, 1],
+    [1, 1, 0],
+  ].map(([gx, gz, yOff]) => {
+    const [ox, oz, s2] = [-half + gx! * 16, -half + gz! * 16, ensureChunkColumnScratch(null, 324)];
+    fillChunkColumnScratch(town, ox, oz, 1, 16, s2);
+    const v = {
+      ...buildChunkVoxelVolume(town, s2, ox, oz, 16, 1, 1),
+      minY: vol.minY + yOff!,
+      height: 16,
+    };
+    ((v.layers = new Uint16Array(v.stride ** 2 * 16)),
+      (v.skyLight = new Uint8Array(v.stride ** 2 * 16).fill(255)));
     const l = createEmptyLeafVolume(v);
-    for (let z = 5; z < 9; z += 1)
-      for (let wx = -half + 13; wx < -half + 19; wx += 1)
-        for (let y = 3; y < 7; y += 1) {
-          const lx = wx - ox;
-          if (lx < -1 || lx > 16) continue;
-          const idx = leafVoxelIndex(l, lx + 1, y, z + 1);
-          l.cells[idx] = 1;
-          l.baseY[idx] = v.minY + (wx < -half + 15 ? 0 : wx < -half + 16 ? 1 : 2);
-          l.count += 1;
+    for (let wz = 13; wz < 19; wz += 1)
+      for (let wx = 13; wx < 19; wx += 1)
+        for (let wy = 3; wy < 9; wy += 1) {
+          const [lx, ly, lz] = [-half + wx - ox, vol.minY + wy - v.minY, -half + wz - oz];
+          if (lx >= -1 && lx <= 16 && lz >= -1 && lz <= 16 && ly >= 0 && ly < 16)
+            ((l.cells[leafVoxelIndex(l, lx + 1, ly, lz + 1)] = 1),
+              (l.baseY[leafVoxelIndex(l, lx + 1, ly, lz + 1)] =
+                vol.minY + Math.min(2, Math.max(0, wx - 14))),
+              (l.count += 1));
         }
-    return { vol: v, mesh: emitWorldLeafBlocks(town, v, l, 1, undefined)! };
-  };
-  const [{ vol: vL, mesh: mL }, { mesh: mR }] = [makeHalf(-half), makeHalf(-half + 16)];
-  const topNormals = (m: typeof mL, wx: number) => {
-    const out: string[] = [];
-    for (let i = 0; i < m.positions.length; i += 3) {
-      if (m.positions[i] === wx && m.normals[i + 1]! > 0.5 && Math.abs(m.normals[i]!) < 0.01)
-        out.push(
-          `${m.positions[i + 1]},${m.positions[i + 2]}:${m.normals[i]!.toFixed(3)},${m.normals[i + 1]!.toFixed(3)},${m.normals[i + 2]!.toFixed(3)}`,
-        );
+    return { vol: v, lv: l };
+  });
+  const splitMeshes = tiles.map((t, ti) => {
+    const nb = new Array<(typeof tiles)[number] | null>(9).fill(null);
+    tiles.forEach(
+      (o, j) => j !== ti && (nb[((j >> 1) - (ti >> 1) + 1) * 3 + ((j & 1) - (ti & 1) + 1)] = o),
+    );
+    return emitWorldLeafBlocks(town, t.vol, t.lv, 1, undefined, nb)!;
+  });
+  const [mL, mR, splitKeys] = [splitMeshes[0]!, splitMeshes[1]!, new Set<string>()];
+  for (const m of splitMeshes)
+    for (let q = 0; q < m.positions.length; q += 12) {
+      const fk = fKey(m.positions, q);
+      (assert.equal(splitKeys.has(fk), false, `dup ${fk}`), splitKeys.add(fk));
     }
-    return out.sort();
-  };
-  const seamOwned = (m: typeof mL, wx: number, sign: number) => {
-    let n = 0;
-    for (let i = 0; i < m.positions.length; i += 3)
-      if (m.positions[i] === wx && m.normals[i]! * sign > 0.2) n += 1;
-    return n;
-  };
-  assert.ok(topNormals(mL, -half + 16).length > 0);
-  assert.deepEqual(topNormals(mL, -half + 16), topNormals(mR, -half + 16));
-  assert.ok(seamOwned(mL, -half + 16, 1) > 0 && seamOwned(mR, -half + 16, -1) === 0);
-  assertCoherentWind([mL, mR], 'lod0-slope-seam');
-  assertCoherentWind([leaves], 'isolated-crown');
-  const seamTop = vL.minY + 7;
+  const shifted = oracle(
+    (x, y, z) => x >= 13 && x < 19 && y >= 3 && y < 9 && z >= 13 && z < 19,
+    () => false,
+    [12, 19, 2, 9, 12, 19],
+    [-half, vol.minY, -half],
+  ).want;
+  assert.deepEqual(splitKeys, shifted, 'corner-split crown must match unsplit oracle');
+  const vL = tiles[0]!.vol;
+  const seamVerts = (m: typeof mL, pred: (i: number) => boolean) =>
+    Array.from({ length: m.positions.length / 3 }, (_, i) => i * 3).filter(pred);
+  const topN = (m: typeof mL) =>
+    seamVerts(
+      m,
+      (i) =>
+        m.positions[i] === -half + 16 && m.normals[i + 1]! > 0.5 && Math.abs(m.normals[i]!) < 0.01,
+    )
+      .map(
+        (i) =>
+          `${m.positions[i + 1]},${m.positions[i + 2]}:${m.normals[i]!.toFixed(3)},${m.normals[i + 1]!.toFixed(3)},${m.normals[i + 2]!.toFixed(3)}`,
+      )
+      .sort();
+  assert.ok(
+    topN(mL).length > 0 &&
+      seamVerts(mL, (i) => mL.positions[i] === -half + 16 && mL.normals[i]! > 0.2).length > 0 &&
+      seamVerts(mR, (i) => mR.positions[i] === -half + 16 && mR.normals[i]! < -0.2).length === 0,
+  );
+  assert.deepEqual(topN(mL), topN(mR));
+  (assertCoherentWind(splitMeshes, 'lod0-slope-seam'),
+    assertCoherentWind([leaves], 'isolated-crown'));
+  const seamTop = vol.minY + 9;
   for (let i = 0; i < mL.positions.length / 3; i += 1)
     if (mL.positions[i * 3] === -half + 16 && mL.positions[i * 3 + 1] === seamTop)
       assert.equal(
         mL.uv1[i * 2 + 1],
-        Math.min(1, Math.max(0.25, seamTop - (vL.minY + 2)) / 10) * 0.55,
+        Math.min(1, Math.max(0.25, seamTop - (vol.minY + 2)) / 10) * 0.55,
       );
   for (const f of [2, 4]) {
     const cv = {
@@ -256,9 +355,7 @@ const assertCoherentWind = (
       for (let x = 4; x < 12; x += 1)
         for (let y = 2; y < 10; y += 1) {
           const idx = leafVoxelIndex(cl, x + 1, y, z + 1);
-          cl.cells[idx] = 1;
-          cl.baseY[idx] = vL.minY + (x < 8 ? 0 : 2);
-          cl.count += 1;
+          ((cl.cells[idx] = 1), (cl.baseY[idx] = vL.minY + (x < 8 ? 0 : 2)), (cl.count += 1));
         }
     assertCoherentWind([emitWorldLeafBlocks(town, cv, cl, f, undefined)!], `lod${f}-within-chunk`);
   }
