@@ -11,11 +11,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 require('../tests/tsRegister.js');
-const {
-  MAX_GLB_CACHE_ENTRIES,
-  acquireGlbBuffer,
-  fetchGlbBuffer,
-} = require('../../packages/render-core/src/glbBuffers.ts');
+const { acquireGlbBuffer } = require('../../packages/render-core/src/glbBuffers.ts');
 const { worldChunkFile } = require('../../packages/library/sdk/spec/worldManifest.ts');
 const { WORLD_WIRE_FIXTURE } = require('../../packages/engine-core/tests/project/worldwirefix.ts');
 const {
@@ -302,6 +298,10 @@ try {
       ),
     }
   );
+  const fetchGlbBuffer = async (u) => {
+    const l = await acquireGlbBuffer(u);
+    return (l.release(), l.buffer);
+  };
   try {
     const b1 = await fetchGlbBuffer('https://cache.test/a.glb');
     await fetchGlbBuffer('https://cache.test/b.glb');
@@ -329,8 +329,7 @@ try {
       await assert.rejects(pw1, { name: 'AbortError' }),
       releaseWait?.(),
       (await pw2).release());
-    for (let i = 0; i <= MAX_GLB_CACHE_ENTRIES; i += 1)
-      await fetchGlbBuffer(`https://cache.test/tiny-${i}.glb`);
+    for (let i = 0; i <= 64; i += 1) await fetchGlbBuffer(`https://cache.test/tiny-${i}.glb`);
     const beforeEvict = fetches;
     (await fetchGlbBuffer('https://cache.test/tiny-0.glb'), assert.equal(fetches, beforeEvict + 1));
   } finally {
@@ -350,6 +349,7 @@ try {
     import * as THREE from 'three';
     import { readWorldManifest } from './packages/library/sdk/spec/worldManifest';
     import { createAshfoxRuntime } from './packages/library/sdk/three/adapters/v185';
+    import { createTemplateCache } from './packages/library/sdk/three/core/assets';
     import { loadGlbFromCache } from './packages/render-core/src/glbCache';
     import { openWorldDelivery } from './scripts/landing/worldDelivery.js';
     export async function run(payload: { fixture: any; mpFiles: any[]; mpMap: Record<string, string> }) {
@@ -462,6 +462,17 @@ try {
             ok(cUrl > coldC && cUrl === rUrl, 'multipart glb warm reacquire');
             dlv.dispose();
           } finally { [URL.createObjectURL, URL.revokeObjectURL] = [origC, origR]; }
+        }
+        {
+          const mk = (t: THREE.Texture, f = 3, d: number[] = []) => { const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(f), 3)), m = new THREE.MeshBasicMaterial({ map: t }); return ([g, m].forEach((r) => r.addEventListener('dispose', () => d.push(1))), { scene: new THREE.Group().add(new THREE.Mesh(g, m)), animations: [] }); };
+          const [st, dA, dB, ms] = [new THREE.DataTexture(new Uint8Array(64), 4, 4), [] as number[], [] as number[], () => new Promise((r) => setTimeout(r, 5))];
+          const tb = createTemplateCache({ loadAsync: async (u) => (u === 'f' ? Promise.reject(new Error('x')) : mk(u === 'big' ? new THREE.DataTexture(new Uint8Array(120), 1, 1) : st, u === 'c' ? 6 : 3, u === 'a' ? dA : u === 'b' ? dB : [])) }, { maxBytes: 100, maxEntries: 10 });
+          const [ta, tbb] = [await tb.acquire('a'), await tb.acquire('b')]; eq(tb.stats().heldBytes, 88, 'dedup'); tb.invalidate('b'); tb.release(ta); const tc = await tb.acquire('c');
+          ok(tb.stats().evictions >= 1 && dA.length === 2 && !dB.length && tb.stats().heldBytes === 100, 'byte LRU'); tb.release(tbb); tb.release(tc); tb.invalidate();
+          const big = await tb.acquire('big'); eq(tb.size(), 0, 'oversized'); eq(tb.stats().heldBytes, 132, 'held'); tb.release(big); ok((await tb.acquire('f').then(() => false, () => true)) && tb.stats().heldBytes === 0, 'fail');
+          const tn = createTemplateCache({ loadAsync: async () => mk(new THREE.DataTexture(new Uint8Array(8), 1, 1)) }, { maxBytes: 1024, maxEntries: 2 });
+          const [n1, n2] = [await tn.acquire('1'), await tn.acquire('2')]; const p3 = tn.acquire('3'); await ms(); eq(tn.stats().pinnedWaits, 1, 'wait'); tn.release(n1);
+          const [n3, p4] = [await p3, tn.acquire('4')]; await ms(); tn.dispose(); ok(await p4.then(() => false, () => true), 'dispose'); tn.release(n2); tn.release(n3); tb.dispose(); eq(tn.stats().heldBytes, 0, 'zero');
         }
         return { ok: true, glErr: renderer.getContext().getError() };
       } finally { renderer.dispose(); renderer.forceContextLoss(); }

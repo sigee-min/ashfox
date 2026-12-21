@@ -591,83 +591,352 @@ function releaseSceneResources(root: THREE.Object3D): void {
   for (const mat of materials) mat.dispose();
 }
 
-export function createTemplateCache(loader: AshfoxGltfLoaderLike) {
+const MAX_TEMPLATE_CACHE_BYTES = 64 * 1024 * 1024;
+const MAX_TEMPLATE_CACHE_ENTRIES = 64;
+
+interface AshfoxTemplateCacheOptions {
+  readonly maxBytes?: number;
+  readonly maxEntries?: number;
+}
+
+interface ResourceCharge {
+  readonly key: object;
+  readonly bytes: number;
+}
+
+interface ResourceRef {
+  readonly bytes: number;
+  refs: number;
+}
+
+interface PressureWaiter {
+  readonly resolve: () => void;
+  readonly reject: (err: Error) => void;
+}
+
+function arrayByteLength(value: unknown): number {
+  if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return value.byteLength;
+  return 0;
+}
+
+function imageByteLength(image: unknown): number {
+  if (!image || typeof image !== 'object') return 0;
+  const img = image as { data?: unknown; width?: number; height?: number; depth?: number };
+  const dataBytes = arrayByteLength(img.data);
+  if (dataBytes > 0) return dataBytes;
+  if (typeof img.width === 'number' && typeof img.height === 'number') {
+    const depth = typeof img.depth === 'number' && img.depth > 0 ? img.depth : 1;
+    return Math.max(0, img.width * img.height * depth * 4);
+  }
+  return 0;
+}
+
+function collectGeometryCharges(geom: THREE.BufferGeometry, out: Map<object, number>): void {
+  const pushArray = (arr: unknown): void => {
+    if (!arr || typeof arr !== 'object' || out.has(arr)) return;
+    const bytes = arrayByteLength(arr);
+    if (bytes > 0) out.set(arr, bytes);
+  };
+  if (geom.index) pushArray(geom.index.array);
+  for (const attr of Object.values(geom.attributes)) {
+    const interleaved = attr as { data?: { array?: unknown }; array?: unknown };
+    pushArray(interleaved.data?.array ?? interleaved.array);
+  }
+}
+
+function collectTextureCharge(tex: THREE.Texture, out: Map<object, number>): void {
+  const img: unknown = tex.image;
+  if (Array.isArray(img)) {
+    for (const face of img) {
+      if (!face || typeof face !== 'object' || out.has(face)) continue;
+      const bytes = imageByteLength(face);
+      if (bytes > 0) out.set(face, bytes);
+    }
+    return;
+  }
+  const obj = img && typeof img === 'object' ? (img as { data?: unknown }) : undefined;
+  const data = obj?.data && typeof obj.data === 'object' ? obj.data : undefined;
+  const key = data ?? obj;
+  if (!key || out.has(key)) return;
+  const bytes = imageByteLength(img);
+  if (bytes > 0) out.set(key, bytes);
+}
+
+function collectTemplateResources(root: THREE.Object3D): ResourceCharge[] {
+  const out = new Map<object, number>();
+  const geoms = new Set<THREE.BufferGeometry>();
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry || geoms.has(mesh.geometry)) return;
+    geoms.add(mesh.geometry);
+    collectGeometryCharges(mesh.geometry, out);
+  });
+  forEachSceneTexture(root, (tex) => collectTextureCharge(tex, out));
+  return [...out].map(([key, bytes]) => ({ key, bytes }));
+}
+
+function additionalResourceBytes(
+  charges: readonly ResourceCharge[],
+  resourceRefs: ReadonlyMap<object, ResourceRef>,
+): number {
+  let added = 0;
+  for (const charge of charges) {
+    if (!resourceRefs.has(charge.key)) added += charge.bytes;
+  }
+  return added;
+}
+
+function chargeResources(
+  charges: readonly ResourceCharge[],
+  resourceRefs: Map<object, ResourceRef>,
+): number {
+  let added = 0;
+  for (const charge of charges) {
+    const existing = resourceRefs.get(charge.key);
+    if (existing) existing.refs += 1;
+    else {
+      resourceRefs.set(charge.key, { bytes: charge.bytes, refs: 1 });
+      added += charge.bytes;
+    }
+  }
+  return added;
+}
+
+function unchargeResources(
+  charges: readonly ResourceCharge[],
+  resourceRefs: Map<object, ResourceRef>,
+): number {
+  let freed = 0;
+  for (const charge of charges) {
+    const existing = resourceRefs.get(charge.key);
+    if (!existing) continue;
+    existing.refs -= 1;
+    if (existing.refs <= 0) {
+      resourceRefs.delete(charge.key);
+      freed += existing.bytes;
+    }
+  }
+  return freed;
+}
+
+const DISPOSED_ERROR = () => new Error('Ashfox runtime disposed');
+
+interface TemplateCacheState {
+  readonly maxBytes: number;
+  readonly maxEntries: number;
+  readonly entries: Map<string, Promise<AshfoxTemplate>>;
+  readonly ready: Set<AshfoxTemplate>;
+  readonly active: Set<AshfoxTemplate>;
+  readonly refs: Map<AshfoxTemplate, number>;
+  readonly waiters: Map<Promise<AshfoxTemplate>, number>;
+  readonly pendingOf: Map<AshfoxTemplate, Promise<AshfoxTemplate>>;
+  readonly resolved: Map<Promise<AshfoxTemplate>, AshfoxTemplate>;
+  readonly templateCharges: Map<AshfoxTemplate, ResourceCharge[]>;
+  readonly resourceRefs: Map<object, ResourceRef>;
+  readonly pressureWaiters: PressureWaiter[];
+  heldBytes: number;
+  highWaterBytes: number;
+  highWaterEntries: number;
+  evictions: number;
+  pinnedWaits: number;
+  inflightLoads: number;
+  disposed: boolean;
+}
+
+function createCacheState(options: AshfoxTemplateCacheOptions): TemplateCacheState {
+  return {
+    maxBytes: options.maxBytes ?? MAX_TEMPLATE_CACHE_BYTES,
+    maxEntries: options.maxEntries ?? MAX_TEMPLATE_CACHE_ENTRIES,
+    entries: new Map(),
+    ready: new Set(),
+    active: new Set(),
+    refs: new Map(),
+    waiters: new Map(),
+    pendingOf: new Map(),
+    resolved: new Map(),
+    templateCharges: new Map(),
+    resourceRefs: new Map(),
+    pressureWaiters: [],
+    heldBytes: 0,
+    highWaterBytes: 0,
+    highWaterEntries: 0,
+    evictions: 0,
+    pinnedWaits: 0,
+    inflightLoads: 0,
+    disposed: false,
+  };
+}
+
+function isTplPinned(s: TemplateCacheState, tpl: AshfoxTemplate): boolean {
+  const owner = s.pendingOf.get(tpl);
+  return (s.refs.get(tpl) ?? 0) > 0 || (owner !== undefined && s.waiters.has(owner));
+}
+
+function hasCacheCapacity(s: TemplateCacheState, addBytes: number, addSlots: number): boolean {
+  return (
+    s.heldBytes + addBytes <= s.maxBytes &&
+    s.ready.size + s.inflightLoads + addSlots <= s.maxEntries
+  );
+}
+
+function hasAnyPinnedOrInflight(s: TemplateCacheState): boolean {
+  if (s.inflightLoads > 0) return true;
+  for (const tpl of s.ready) if (isTplPinned(s, tpl)) return true;
+  return false;
+}
+
+function touchCacheEntry(
+  entries: Map<string, Promise<AshfoxTemplate>>,
+  url: string,
+  pending: Promise<AshfoxTemplate>,
+): void {
+  if (entries.get(url) !== pending) return;
+  entries.delete(url);
+  entries.set(url, pending);
+}
+
+function reclaimTemplateEntry(s: TemplateCacheState, tpl: AshfoxTemplate): boolean {
+  if (s.active.has(tpl) || isTplPinned(s, tpl) || !s.ready.delete(tpl)) return false;
+  const owner = s.pendingOf.get(tpl);
+  s.refs.delete(tpl);
+  s.pendingOf.delete(tpl);
+  if (owner) s.resolved.delete(owner);
+  const charges = s.templateCharges.get(tpl);
+  if (charges) {
+    s.templateCharges.delete(tpl);
+    s.heldBytes = Math.max(0, s.heldBytes - unchargeResources(charges, s.resourceRefs));
+  }
+  releaseSceneResources(tpl.scene);
+  return true;
+}
+
+function evictUnpinnedTemplates(s: TemplateCacheState, addBytes: number, addSlots: number): void {
+  for (const [url, pending] of s.entries) {
+    if (hasCacheCapacity(s, addBytes, addSlots)) break;
+    const tpl = s.resolved.get(pending);
+    if (!tpl || isTplPinned(s, tpl)) continue;
+    s.entries.delete(url);
+    s.active.delete(tpl);
+    if (reclaimTemplateEntry(s, tpl)) s.evictions += 1;
+  }
+}
+
+function notifyTemplatePressure(s: TemplateCacheState): void {
+  if (s.pressureWaiters.length === 0) return;
+  evictUnpinnedTemplates(s, 1, 1);
+  if (hasCacheCapacity(s, 1, 1) || !hasAnyPinnedOrInflight(s)) s.pressureWaiters.shift()?.resolve();
+}
+
+async function waitForTemplateCapacity(s: TemplateCacheState): Promise<void> {
+  while (true) {
+    if (s.disposed) throw DISPOSED_ERROR();
+    evictUnpinnedTemplates(s, 1, 1);
+    if (hasCacheCapacity(s, 1, 1) || !hasAnyPinnedOrInflight(s)) return;
+    s.pinnedWaits += 1;
+    await new Promise<void>((resolve, reject) => s.pressureWaiters.push({ resolve, reject }));
+  }
+}
+
+function admitLoadedTemplate(
+  s: TemplateCacheState,
+  url: string,
+  pending: Promise<AshfoxTemplate>,
+  gltf: { readonly scene: THREE.Object3D; readonly animations: readonly THREE.AnimationClip[] },
+): AshfoxTemplate {
+  s.inflightLoads = Math.max(0, s.inflightLoads - 1);
+  if (s.disposed) {
+    releaseSceneResources(gltf.scene);
+    throw DISPOSED_ERROR();
+  }
+  prepareAshfoxTemplate(gltf.scene);
+  ashfoxSharedTextures.recordTransforms(gltf.scene);
+  const charges = collectTemplateResources(gltf.scene);
+  evictUnpinnedTemplates(s, additionalResourceBytes(charges, s.resourceRefs), 1);
+  const hooks = (gltf.scene.userData as { ashfox?: { hooks?: AshfoxHooksDoc } } | undefined)?.ashfox
+    ?.hooks;
+  const tpl: AshfoxTemplate = { scene: gltf.scene, animations: gltf.animations, hooks };
+  s.heldBytes += chargeResources(charges, s.resourceRefs);
+  s.templateCharges.set(tpl, charges);
+  s.ready.add(tpl);
+  s.pendingOf.set(tpl, pending);
+  s.resolved.set(pending, tpl);
+  s.highWaterBytes = Math.max(s.highWaterBytes, s.heldBytes);
+  s.highWaterEntries = Math.max(s.highWaterEntries, s.ready.size);
+  if (s.entries.get(url) === pending) {
+    if (hasCacheCapacity(s, 0, 0)) s.active.add(tpl);
+    else s.entries.delete(url);
+  }
+  notifyTemplatePressure(s);
+  return tpl;
+}
+
+function disposeCacheState(s: TemplateCacheState): void {
+  s.disposed = true;
+  while (s.pressureWaiters.length) s.pressureWaiters.shift()?.reject(DISPOSED_ERROR());
+  for (const template of s.ready) releaseSceneResources(template.scene);
+  s.ready.clear();
+  s.active.clear();
+  s.refs.clear();
+  s.waiters.clear();
+  s.pendingOf.clear();
+  s.resolved.clear();
+  s.templateCharges.clear();
+  s.resourceRefs.clear();
+  s.entries.clear();
+  s.heldBytes = 0;
+  s.inflightLoads = 0;
+}
+
+export function createTemplateCache(
+  loader: AshfoxGltfLoaderLike,
+  options: AshfoxTemplateCacheOptions = {},
+) {
   loader.register?.(ashfoxSharedTextures.plugin);
-  const entries = new Map<string, Promise<AshfoxTemplate>>();
-  const ready = new Set<AshfoxTemplate>();
-  const active = new Set<AshfoxTemplate>();
-  const refs = new Map<AshfoxTemplate, number>();
-  const waiters = new Map<Promise<AshfoxTemplate>, number>();
-  const pendingOf = new Map<AshfoxTemplate, Promise<AshfoxTemplate>>();
-  const resolved = new Map<Promise<AshfoxTemplate>, AshfoxTemplate>();
-  let disposed = false;
-  const maybeReclaim = (template: AshfoxTemplate): void => {
-    const owner = pendingOf.get(template);
-    if (
-      !active.has(template) &&
-      (refs.get(template) ?? 0) <= 0 &&
-      (!owner || !waiters.has(owner)) &&
-      ready.delete(template)
-    ) {
-      refs.delete(template);
-      pendingOf.delete(template);
-      if (owner) resolved.delete(owner);
-      releaseSceneResources(template.scene);
-    }
+  const s = createCacheState(options);
+  const maybeReclaim = (tpl: AshfoxTemplate): void => {
+    reclaimTemplateEntry(s, tpl);
+    notifyTemplatePressure(s);
   };
-  const retain = (template: AshfoxTemplate): void => {
-    if (!disposed) refs.set(template, (refs.get(template) ?? 0) + 1);
+  const retain = (tpl: AshfoxTemplate): void => {
+    if (!s.disposed) s.refs.set(tpl, (s.refs.get(tpl) ?? 0) + 1);
   };
-  const release = (template: AshfoxTemplate): void => {
-    const next = (refs.get(template) ?? 0) - 1;
-    if (next > 0) {
-      refs.set(template, next);
-      return;
-    }
-    refs.delete(template);
-    maybeReclaim(template);
+  const release = (tpl: AshfoxTemplate): void => {
+    const next = (s.refs.get(tpl) ?? 0) - 1;
+    if (next > 0) return void s.refs.set(tpl, next);
+    s.refs.delete(tpl);
+    maybeReclaim(tpl);
   };
   const load = (url: string): Promise<AshfoxTemplate> => {
-    if (disposed) return Promise.reject(new Error('Ashfox runtime disposed'));
-    const hit = entries.get(url);
-    if (hit) return hit;
+    if (s.disposed) return Promise.reject(DISPOSED_ERROR());
+    const hit = s.entries.get(url);
+    if (hit) return (touchCacheEntry(s.entries, url, hit), hit);
     ashfoxSharedTextures.trackUrlQuery(url);
-    const pending = loader.loadAsync(url).then((gltf): AshfoxTemplate => {
-      if (disposed) {
-        releaseSceneResources(gltf.scene);
-        throw new Error('Ashfox runtime disposed');
-      }
-      prepareAshfoxTemplate(gltf.scene);
-      ashfoxSharedTextures.recordTransforms(gltf.scene);
-      const hooks = (gltf.scene.userData as { ashfox?: { hooks?: AshfoxHooksDoc } } | undefined)
-        ?.ashfox?.hooks;
-      const template: AshfoxTemplate = { scene: gltf.scene, animations: gltf.animations, hooks };
-      ready.add(template);
-      pendingOf.set(template, pending);
-      resolved.set(pending, template);
-      if (entries.get(url) === pending) active.add(template);
-      return template;
-    });
-    entries.set(url, pending);
-    pending.catch(() => {
-      if (entries.get(url) === pending) entries.delete(url);
-    });
+    s.inflightLoads += 1;
+    let settled = false;
+    const pending: Promise<AshfoxTemplate> = loader.loadAsync(url).then(
+      (gltf) => ((settled = true), admitLoadedTemplate(s, url, pending, gltf)),
+      (err) => {
+        if (!settled) ((settled = true), (s.inflightLoads = Math.max(0, s.inflightLoads - 1)));
+        if (s.entries.get(url) === pending) s.entries.delete(url);
+        notifyTemplatePressure(s);
+        throw err;
+      },
+    );
+    s.entries.set(url, pending);
     return pending;
   };
   const dropWaiter = (pending: Promise<AshfoxTemplate>): void => {
-    const left = (waiters.get(pending) ?? 1) - 1;
-    if (left > 0) waiters.set(pending, left);
-    else waiters.delete(pending);
+    const left = (s.waiters.get(pending) ?? 1) - 1;
+    if (left > 0) s.waiters.set(pending, left);
+    else s.waiters.delete(pending);
   };
-  const acquire = (url: string): Promise<AshfoxTemplate> => {
-    const pending = load(url);
-    waiters.set(pending, (waiters.get(pending) ?? 0) + 1);
+  const attachWaiter = (pending: Promise<AshfoxTemplate>): Promise<AshfoxTemplate> => {
+    s.waiters.set(pending, (s.waiters.get(pending) ?? 0) + 1);
     return pending.then(
-      (template) => {
+      (tpl) => {
         dropWaiter(pending);
-        if (disposed) throw new Error('Ashfox runtime disposed');
-        retain(template);
-        return template;
+        if (s.disposed) throw DISPOSED_ERROR();
+        return (retain(tpl), tpl);
       },
       (err) => {
         dropWaiter(pending);
@@ -675,50 +944,61 @@ export function createTemplateCache(loader: AshfoxGltfLoaderLike) {
       },
     );
   };
+  const acquire = async (url: string): Promise<AshfoxTemplate> => {
+    if (s.disposed) throw DISPOSED_ERROR();
+    let hit = s.entries.get(url);
+    if (hit) return (touchCacheEntry(s.entries, url, hit), attachWaiter(hit));
+    evictUnpinnedTemplates(s, 1, 1);
+    if (!hasCacheCapacity(s, 1, 1) && hasAnyPinnedOrInflight(s)) await waitForTemplateCapacity(s);
+    if (s.disposed) throw DISPOSED_ERROR();
+    hit = s.entries.get(url);
+    return attachWaiter(hit ? (touchCacheEntry(s.entries, url, hit), hit) : load(url));
+  };
   const instantiate = async (url: string): Promise<AshfoxInstance> => {
     const template = await acquire(url);
     return { template, root: cloneAshfoxScene(template.scene) };
   };
   const retireEntry = (pending: Promise<AshfoxTemplate> | undefined): void => {
     if (!pending) return;
-    const settled = resolved.get(pending);
-    if (settled) {
-      active.delete(settled);
-      maybeReclaim(settled);
-      return;
-    }
+    const settled = s.resolved.get(pending);
+    if (settled) return (s.active.delete(settled), maybeReclaim(settled));
     void pending.then(
-      (tpl) => {
-        active.delete(tpl);
-        queueMicrotask(() => maybeReclaim(tpl));
-      },
+      (tpl) => (s.active.delete(tpl), queueMicrotask(() => maybeReclaim(tpl))),
       () => {},
     );
   };
   const invalidate = (url?: string): void => {
     if (url !== undefined) {
-      const prev = entries.get(url);
-      entries.delete(url);
+      const prev = s.entries.get(url);
+      s.entries.delete(url);
       retireEntry(prev);
-      return;
+      return notifyTemplatePressure(s);
     }
-    for (const prev of entries.values()) retireEntry(prev);
-    entries.clear();
-    active.clear();
-    for (const tpl of [...ready]) maybeReclaim(tpl);
+    for (const prev of s.entries.values()) retireEntry(prev);
+    s.entries.clear();
+    s.active.clear();
+    for (const tpl of [...s.ready]) reclaimTemplateEntry(s, tpl);
+    notifyTemplatePressure(s);
   };
-  const dispose = (): void => {
-    disposed = true;
-    for (const template of ready) releaseSceneResources(template.scene);
-    ready.clear();
-    active.clear();
-    refs.clear();
-    waiters.clear();
-    pendingOf.clear();
-    resolved.clear();
-    entries.clear();
+  const stats = () => ({
+    entries: s.entries.size,
+    ready: s.ready.size,
+    heldBytes: s.heldBytes,
+    highWaterBytes: s.highWaterBytes,
+    highWaterEntries: s.highWaterEntries,
+    evictions: s.evictions,
+    pinnedWaits: s.pinnedWaits,
+  });
+  return {
+    acquire,
+    instantiate,
+    retain,
+    release,
+    invalidate,
+    dispose: () => disposeCacheState(s),
+    size: () => s.entries.size,
+    stats,
   };
-  return { acquire, instantiate, retain, release, invalidate, dispose, size: () => entries.size };
 }
 
 export type AshfoxTemplateCache = ReturnType<typeof createTemplateCache>;

@@ -1,7 +1,7 @@
-export const MAX_GLB_CACHE_BYTES = 64 * 1024 * 1024;
-export const MAX_GLB_CACHE_ENTRIES = 64;
+const MAX_GLB_CACHE_BYTES = 64 * 1024 * 1024;
+const MAX_GLB_CACHE_ENTRIES = 64;
 
-export interface GlbBufferLease {
+interface GlbBufferLease {
   readonly buffer: ArrayBuffer;
   readonly release: () => void;
 }
@@ -303,18 +303,4 @@ export const acquireGlbBuffer = async (
   const lease = await waitShared(src, existing, signal);
   onProgress?.(1);
   return lease;
-};
-
-/** Fetches a GLB into the byte- and count-bounded zero-copy LRU buffer cache. */
-export const fetchGlbBuffer = async (
-  src: string,
-  opts: {
-    readonly onProgress?: (p: number) => void;
-    readonly signal?: AbortSignal;
-    readonly fetchFn?: typeof fetch;
-  } = {},
-): Promise<ArrayBuffer> => {
-  const lease = await acquireGlbBuffer(src, opts);
-  lease.release();
-  return lease.buffer;
 };
