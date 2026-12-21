@@ -1,5 +1,6 @@
 import { readLookHex } from '../../spec/lookWire';
 import { type AtmoTuningSpec, WORLD_ATMO_TUNING } from '../../spec/atmo';
+import { windowNightLevel } from '../../spec/timeStages';
 import type { WorldAtmosphereWire } from '../../spec/worldManifest';
 import type { AshfoxWorldTimeStage } from './worldTypes';
 
@@ -7,8 +8,34 @@ export const WORLD_SCENE_ENV_BASE = 0.3;
 const NIGHT_SKY_SUN_ELEVATION_DEG = -16;
 const CLEAR_DAY_SUN_IRRADIANCE = 5.4;
 const CLEAR_DAY_HEMI_IRRADIANCE = 0.65;
+const CLEAR_DAY_REF_ELEVATION_DEG = 48;
 // CIE D54 (~5400 K) base spectrum so neutral daylight looks (~[1, 1.01, 1.04]) calibrate to ~5500 K.
 const CLEAR_DAY_SOLAR_SPECTRUM: Vec3 = [1.118, 0.985, 0.799];
+// Non-anchor look defaults matching std/core/look/presets.ashfox so explicit non-anchor stages
+// never inherit cool-white noon sun/bounce keys.
+const NON_ANCHOR_STAGE_LOOK: Readonly<
+  Partial<
+    Record<
+      string,
+      {
+        readonly sunKeyRgb: Vec3;
+        readonly skyBounceRgb: Vec3;
+        readonly groundBounceRgb: readonly [number, number, number];
+      }
+    >
+  >
+> = {
+  dawn: {
+    sunKeyRgb: [1.04, 0.78, 0.62],
+    skyBounceRgb: [0.3, 0.34, 0.5],
+    groundBounceRgb: [110, 102, 108],
+  },
+  golden_hour: {
+    sunKeyRgb: [1.08, 0.8370196078431372, 0.44894117647058823],
+    skyBounceRgb: [0.26, 0.35, 0.56],
+    groundBounceRgb: [138, 111, 79],
+  },
+};
 const NIGHT_MOON_KEY_BOOST = 0.42;
 const NIGHT_HEMI_CONTRAST_SCALE = 0.09;
 const NIGHT_SKY_BASE_HORIZON: Vec3 = [0.007, 0.011, 0.022];
@@ -59,6 +86,15 @@ export interface ComputedWorldSunParams {
   readonly stageLightScale: number;
   readonly hemiIntensity: number;
   readonly bounceScale: number;
+}
+
+export interface ResolvedLightSchedule {
+  /** Normalized emission schedule in [0, 1] driving lamps and windows (0 at noon, 1 at night). */
+  readonly emissionLevel: number;
+  /** Outdoor point-light level in [0, 1] (continuous across dusk, capped per stage policy). */
+  readonly outdoorLightLevel: number;
+  /** Effective baked emissive block-light bounce gain (emissionLevel * max(0, nightEmissiveGain)). */
+  readonly emissiveGain: number;
 }
 
 export function clamp01(v: number): number {
@@ -143,7 +179,14 @@ function linearToSrgbByte(v: number): number {
   return Math.round(clamp01(s) * 255);
 }
 
-/** Resolves the canonical world stage from authored `worldState` and manifest `atmosphere` (`ResolvedLook`). */
+/**
+ * Resolves the canonical world stage from authored `worldState` and manifest `atmosphere`.
+ * Precedence:
+ * 1. An explicit `stageName` selects that stage entry (else `defaultStage`, `'noon'`, or first).
+ * 2. When the resolved stage matches the look's `defaultStage` anchor, `atmosphere` supplies
+ *    `sunKeyRgb`, `skyBounceRgb` and `groundBounceRgb` directly (explicit look overrides win).
+ * 3. Non-anchor stages fall back to `NON_ANCHOR_STAGE_LOOK` (or `tuning.default*` for `noon`).
+ */
 export function resolveWorldAtmoStage(
   worldState?: WorldAtmoStateInput | null,
   stageName?: string,
@@ -159,6 +202,7 @@ export function resolveWorldAtmoStage(
   const amb = s?.ambientRgb ?? tuning.fallbackAmbientRgb;
   const stage = s?.stage || worldState?.defaultStage || 'noon';
   const anchorLook = !worldState?.defaultStage || stage === worldState.defaultStage;
+  const lookSrc = anchorLook ? atmosphere : NON_ANCHOR_STAGE_LOOK[stage];
   return {
     stage,
     skyColor,
@@ -176,10 +220,9 @@ export function resolveWorldAtmoStage(
       atmosphere?.sunElevationDeg,
       tuning.fallbackSunElevationDeg,
     ),
-    sunKeyRgb: (anchorLook ? atmosphere?.sunKeyRgb : undefined) ?? tuning.defaultSunKeyRgb,
-    skyBounceRgb: (anchorLook ? atmosphere?.skyBounceRgb : undefined) ?? tuning.defaultSkyBounceRgb,
-    groundBounceRgb:
-      (anchorLook ? atmosphere?.groundBounceRgb : undefined) ?? tuning.defaultGroundBounceRgb,
+    sunKeyRgb: lookSrc?.sunKeyRgb ?? tuning.defaultSunKeyRgb,
+    skyBounceRgb: lookSrc?.skyBounceRgb ?? tuning.defaultSkyBounceRgb,
+    groundBounceRgb: lookSrc?.groundBounceRgb ?? tuning.defaultGroundBounceRgb,
     blockLightRgb: atmosphere?.blockLightRgb ?? tuning.defaultBlockLightRgb,
     nightEmissiveGain: atmosphere?.nightEmissiveGain ?? tuning.defaultNightEmissiveGain,
     cloudCoverage: atmosphere?.clouds.coverage ?? tuning.defaultCloudCoverage,
@@ -211,13 +254,27 @@ function dirFromAngles(azDeg: number, elDeg: number): readonly [number, number, 
 export function computeStageEmissiveGain(
   stage: string,
   nightEmissiveGain = 1,
-  tuning: AtmoTuningSpec = WORLD_ATMO_TUNING,
+  _tuning: AtmoTuningSpec = WORLD_ATMO_TUNING,
 ): number {
-  const gain = Math.max(0, nightEmissiveGain);
-  if (stage === 'night') return gain;
-  if (stage === 'golden_hour') return tuning.emissiveGoldenHourGain * gain;
-  if (stage === 'dawn') return tuning.emissiveDawnGain * gain;
-  return 0;
+  return windowNightLevel(stage) * Math.max(0, nightEmissiveGain);
+}
+
+/** Single continuous schedule driving lamps, windows, point lights and baked emissive bounce. */
+export function computeStageEmissionSchedule(
+  stage: string,
+  daylight: number,
+  nightEmissiveGain = 1,
+  urbanStageLighting: boolean | undefined = false,
+  tuning: AtmoTuningSpec = WORLD_ATMO_TUNING,
+): ResolvedLightSchedule {
+  const isNight = stage === 'night';
+  const emissionLevel = isNight ? 1 : stage === 'noon' && daylight >= 1 ? 0 : clamp01(1 - daylight);
+  const outdoorCap = urbanStageLighting ? tuning.outdoorUrbanNightLevel : tuning.outdoorNightLevel;
+  return {
+    emissionLevel,
+    outdoorLightLevel: emissionLevel * outdoorCap,
+    emissiveGain: emissionLevel * Math.max(0, nightEmissiveGain),
+  };
 }
 
 /** Computes solar vectors, look-driven sun key, and sky-bounce fill intensities from a stage. */
@@ -240,9 +297,20 @@ export function computeWorldSunParams(
   const warmth = 1 - clamp01((lightEl - 4) / 28);
   const [kr, kg, kb] = stage.sunKeyRgb ?? tuning.defaultSunKeyRgb;
   const keyMax = Math.max(kr, kg, kb, 1e-4);
-  const sr = kr * lerpNum(1, CLEAR_DAY_SOLAR_SPECTRUM[0], daylight);
-  const sg = kg * lerpNum(1, CLEAR_DAY_SOLAR_SPECTRUM[1], daylight);
-  const sb = kb * lerpNum(1, CLEAR_DAY_SOLAR_SPECTRUM[2], daylight);
+  // Preserve D54 noon calibration for noon only; apply physical optical-depth ratio below 48 deg.
+  const noonWeight = stage.stage === 'noon' ? daylight : 0;
+  let sr = kr * lerpNum(1, CLEAR_DAY_SOLAR_SPECTRUM[0], noonWeight);
+  let sg = kg * lerpNum(1, CLEAR_DAY_SOLAR_SPECTRUM[1], noonWeight);
+  let sb = kb * lerpNum(1, CLEAR_DAY_SOLAR_SPECTRUM[2], noonWeight);
+  if (!isNight && stage.sunElevationDeg < CLEAR_DAY_REF_ELEVATION_DEG && daylight > 0) {
+    const elRad = (Math.max(stage.sunElevationDeg, 4) * Math.PI) / 180;
+    const refRad = (CLEAR_DAY_REF_ELEVATION_DEG * Math.PI) / 180;
+    const tEl = sunOdTransAt(0, elRad, 0, stage.mieHalo);
+    const tRef = sunOdTransAt(0, refRad, 0, stage.mieHalo);
+    sr *= lerpNum(1, tEl[0] / Math.max(tRef[0], 1e-4), daylight);
+    sg *= lerpNum(1, tEl[1] / Math.max(tRef[1], 1e-4), daylight);
+    sb *= lerpNum(1, tEl[2] / Math.max(tRef[2], 1e-4), daylight);
+  }
   const specMax = Math.max(sr, sg, sb, 1e-4);
   const lookSunHex = toHexColor(
     linearToSrgbByte(sr / specMax),
@@ -318,6 +386,13 @@ export function computeWorldStageParams(
       : sun;
   return {
     sun: rainSun,
+    schedule: computeStageEmissionSchedule(
+      resolved.stage,
+      rainSun.daylight,
+      resolved.nightEmissiveGain,
+      urbanStageLighting,
+      tuning,
+    ),
     nightness,
     horizonDaylight,
     rainHaze,

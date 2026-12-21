@@ -290,6 +290,50 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
       Math.abs(ambDef!.hemi[2]! / ambDef!.hemi[0]! - 1.644 / 0.747) < 0.05,
     `default noon calibration/recovery ${ambDef!.hemi}`,
   );
+  // A2 (#3493): unified solar anchor, non-anchor golden key, and continuous light schedule.
+  const harborLook = resolveLook(
+    { preset: { kind: 'std', id: 'sunlit_voxel' }, sunElevationDeg: 12, sunAzimuthDeg: 42, span },
+    'world.ashfox',
+    repoSource(),
+  ).look;
+  const harborStages = deriveTimeStages(harborLook);
+  const harborGolden = resolveWorldAtmoStage(
+    { defaultStage: harborLook.anchorStage, timeStages: harborStages },
+    'golden_hour',
+    undefined,
+    atmosphereFromLook(harborLook),
+  );
+  const defaultNoonP = computeWorldStageParams(
+    resolveWorldAtmoStage(
+      { defaultStage: 'noon', timeStages: defaultStages },
+      'noon',
+      undefined,
+      defaultAtmo,
+    ),
+    1,
+    false,
+  );
+  const harborGoldenP = computeWorldStageParams(harborGolden, 1, false);
+  const harborNightP = computeWorldStageParams(
+    resolveWorldAtmoStage(
+      { defaultStage: 'noon', timeStages: harborStages },
+      'night',
+      undefined,
+      atmosphereFromLook(harborLook),
+    ),
+    1,
+    false,
+  );
+  assert.equal(defaultNoon.sunElevationDeg, 48);
+  assert.equal(harborGolden.sunElevationDeg, 12);
+  assert.ok(harborGolden.sunKeyRgb[0] > harborGolden.sunKeyRgb[2] * 2, 'non-anchor golden key');
+  assert.ok(
+    defaultNoonP.schedule.emissionLevel === 0 &&
+      harborGoldenP.schedule.emissionLevel === 0.25 &&
+      harborNightP.schedule.emissionLevel === 1 &&
+      harborGoldenP.schedule.outdoorLightLevel <= harborNightP.schedule.outdoorLightLevel,
+    `unified schedule ${JSON.stringify([defaultNoonP.schedule, harborGoldenP.schedule, harborNightP.schedule])}`,
+  );
   console.log('worldlookibl: real WebGL2 sun, PMREM IBL, rain cycle, restore & zero-fog verified');
 };
 

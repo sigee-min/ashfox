@@ -29,7 +29,7 @@ const CANONICAL_STAGES: Readonly<Record<TimeStage, Omit<WorldTimeStageSpec, 'sta
     ambientRgb: [0.68, 0.62, 0.72],
   },
   noon: {
-    sunElevationDeg: 52,
+    sunElevationDeg: 48,
     sunAzimuthDeg: 210,
     skyColor: '#3560a3',
     horizonColor: '#d8e2ec',
@@ -38,7 +38,7 @@ const CANONICAL_STAGES: Readonly<Record<TimeStage, Omit<WorldTimeStageSpec, 'sta
     ambientRgb: [0.88, 0.91, 0.96],
   },
   golden_hour: {
-    sunElevationDeg: 22,
+    sunElevationDeg: 12,
     sunAzimuthDeg: 235,
     skyColor: '#485c8c',
     horizonColor: '#ffc280',
@@ -101,9 +101,14 @@ const URBAN_STAGE_OVERRIDES: Readonly<
 };
 
 /**
- * Derives the runtime time stages from the resolved look: the look's anchor stage carries the
- * look's sun, fog and sky; the other canonical stages keep their elevation and look, rotated by
- * the look's sun azimuth and scaled by its fog density relative to the canonical anchor stage.
+ * Derives the runtime time stages from the resolved look.
+ * Precedence:
+ * 1. Explicit `look` overrides (`sun_elevation`, `sun_azimuth`, `fog_*`) take precedence over the
+ *    selected preset for `look.anchorStage`.
+ * 2. Non-anchor stages keep their own canonical diurnal elevation, sky, horizon, fog color and
+ *    ambient from `CANONICAL_STAGES` (rotated by the anchor azimuth delta and fog-scaled by the
+ *    anchor fog ratio), so explicit stage requests never inherit the anchor stage's noon color or
+ *    elevation.
  */
 export const deriveTimeStages = (
   look: ResolvedLook,

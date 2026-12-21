@@ -314,7 +314,7 @@ export async function run() {
     const lamp = (id: string, z: number, shadow: boolean) => ({ id, sourceKind: 'poi', fixture: 'street_lamp', position: [0, 3, z], color: '#ffc27a', radius: 12, intensity: 45, shadow, flicker: 0 });
     const c = mk([lamp('near', 8, false), lamp('far', 1000, true)], 1, 1);
     lookAtZ(0); for (let f = 0; f < 60; f++) c.l.update(cam, 1 / 60); renderer.render(c.s, cam);
-    const s0 = c.slots[0]!, m0 = s0.shadow.map, ok0 = c.slots.length === 1 && s0.visible && s0.castShadow && s0.shadow.intensity === 0 && Math.abs(s0.intensity - 23.2875) < 1e-4;
+    const s0 = c.slots[0]!, m0 = s0.shadow.map, ok0 = c.slots.length === 1 && s0.visible && s0.castShadow && s0.shadow.intensity === 0 && Math.abs(s0.intensity - 45 * 0.45) < 1e-4;
     lookAtZ(992); for (let f = 0; f <= POINT_SHADOW_FADE_FRAMES + 1; f++) { c.l.update(cam, 1 / 60); renderer.render(c.s, cam); }
     const swap = mk([lamp('a', 8, true), lamp('b', 28, true)], 2, 1);
     lookAtZ(0);
@@ -328,11 +328,11 @@ export async function run() {
       const farOk = s0.position.z === 1000 && s0.shadow.intensity === 1;
       lookAtZ(0); c.l.update(cam, 1 / 60); renderer.render(c.s, cam);
       const act: THREE.PointLight[] = []; c.l.forEachPointLight((l) => act.push(l));
-      let swOk = p0.castShadow && !p1.castShadow && p0.position.z === 8 && p1.position.z === 28 && p0.shadow.intensity === 1 && p1.shadow.intensity === 0 && Math.abs(p0.intensity - 23.2875) < 1e-4 && Math.abs(p1.intensity - 23.2875) < 1e-4;
+      let swOk = p0.castShadow && !p1.castShadow && p0.position.z === 8 && p1.position.z === 28 && p0.shadow.intensity === 1 && p1.shadow.intensity === 0 && Math.abs(p0.intensity - 45 * 0.45) < 1e-4 && Math.abs(p1.intensity - 45 * 0.45) < 1e-4;
       for (const [z, shZ, regZ] of [[24, 28, 8], [0, 8, 28]] as const) {
         lookAtZ(z); swap.l.update(cam, 1 / 60); renderer.render(swap.s, cam);
         const zs: number[] = []; swap.l.forEachPointLight((l) => zs.push(l.position.z));
-        swOk = swOk && p0.castShadow && !p1.castShadow && p0.position.z === shZ && p1.position.z === regZ && p0.shadow.intensity === 0 && p1.shadow.intensity === 0 && Math.abs(p0.intensity - 23.2875) < 1e-4 && Math.abs(p1.intensity - 23.2875) < 1e-4 && zs.length === 2 && new Set(zs).size === 2;
+        swOk = swOk && p0.castShadow && !p1.castShadow && p0.position.z === shZ && p1.position.z === regZ && p0.shadow.intensity === 0 && p1.shadow.intensity === 0 && Math.abs(p0.intensity - 45 * 0.45) < 1e-4 && Math.abs(p1.intensity - 45 * 0.45) < 1e-4 && zs.length === 2 && new Set(zs).size === 2;
         for (let f = 0; f <= POINT_SHADOW_FADE_FRAMES + 1; f++) { swap.l.update(cam, 1 / 60); renderer.render(swap.s, cam); }
         swOk = swOk && p0.position.z === shZ && p1.position.z === regZ && p0.shadow.intensity === 1 && p1.shadow.intensity === 0 && p0.shadow.map === pm0 && p1.shadow.map === pm1;
       }
@@ -341,7 +341,7 @@ export async function run() {
     const z0 = mk([lamp('near', 8, false), lamp('far', 1000, true)], 1, 0), mix = mk([lamp('near', 8, false), lamp('mid', 10, true)], 2, 1);
     lookAtZ(0); z0.l.update(cam, 1 / 60); renderer.render(z0.s, cam); mix.l.update(cam, 1 / 60); renderer.render(mix.s, cam);
     const zIds: number[] = []; mix.l.forEachPointLight((l) => zIds.push(l.position.z));
-    unshadowedSlotOk = ok1 && !z0.slots[0]!.castShadow && z0.slots[0]!.shadow.intensity === 0 && Math.abs(z0.slots[0]!.intensity - 23.2875) < 1e-4 && zIds.length === 2 && new Set(zIds).size === 2 && mix.slots[0]!.castShadow && mix.slots[0]!.position.z === 10 && !mix.slots[1]!.castShadow && mix.slots[1]!.position.z === 8;
+    unshadowedSlotOk = ok1 && !z0.slots[0]!.castShadow && z0.slots[0]!.shadow.intensity === 0 && Math.abs(z0.slots[0]!.intensity - 45 * 0.45) < 1e-4 && zIds.length === 2 && new Set(zIds).size === 2 && mix.slots[0]!.castShadow && mix.slots[0]!.position.z === 10 && !mix.slots[1]!.castShadow && mix.slots[1]!.position.z === 8;
     z0.l.dispose(); mix.l.dispose();
   }
 

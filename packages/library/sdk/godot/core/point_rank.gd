@@ -139,9 +139,9 @@
 		match active_time_stage:
 			"night":
 				var urban: bool = manifest.worldState.get("urbanStageLighting", false)
-				return t.outdoorLightGain * (t.outdoorUrbanNightLevel if urban else t.outdoorNightLevel)
+				return t.outdoorUrbanNightLevel if urban else t.outdoorNightLevel
 			"golden_hour":
-				return t.outdoorLightGain * t.outdoorGoldenHourLevel
+				return t.outdoorGoldenHourLevel
 			"dawn":
-				return t.outdoorLightGain * t.outdoorDawnLevel
+				return t.outdoorDawnLevel
 		return 0.0

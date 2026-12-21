@@ -62,7 +62,8 @@ export const collectInteriorLights = (
   for (const room of grid.interiors ?? []) {
     const start = out.length;
     for (const hook of room.playable_meta.hooks) {
-      if (hook.kind !== 'toggle_light' || seen.has(hook.light_id)) continue;
+      if (hook.kind !== 'toggle_light' || hook.default_on === false || seen.has(hook.light_id))
+        continue;
       seen.add(hook.light_id);
       out.push({
         id: hook.light_id,

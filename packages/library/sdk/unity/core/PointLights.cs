@@ -162,7 +162,7 @@
             light.transform.position = AshfoxGltfSpace.ToUnity(fixture.position);
             light.range = fixture.radius;
             light.color = ParseHexColor(fixture.color, Color.white);
-            light.intensity = fixture.intensity * Atmo.outdoorLightGain;
+            light.intensity = fixture.intensity;
         }
 
         private bool Reserved(int index) => index < _owners.Length && _owners[index] != null;

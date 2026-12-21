@@ -336,25 +336,58 @@ const testOpenTrussFramingAndMountLighting = (): void => {
   assert.ok(litOn > litOff + 0.25, `mount on (${litOn}) > off (${litOff})`);
   assert.ok(Math.abs(litDedup - litOn) < 0.01, `dedup (${litDedup} vs ${litOn})`);
   assert.ok(litOcc < litOn, `occluded (${litOcc} vs ${litOn})`);
-  const [kind, pos, emission] = ['toggle_light' as const, [4, 2, 4] as const, { intensity: 70 }];
-  const hook = {
-    kind,
-    id: 'l',
-    light_id: 'r:l',
-    position: pos,
+  const mkHook = (id: string, default_on: boolean, intensity: number) => ({
+    kind: 'toggle_light' as const,
+    id,
+    light_id: `r:${id}`,
+    position: [1, 2, 1] as const,
     color: '#ffd080',
-    default_on: true,
-    emission,
-  };
-  const [bounds_from, bounds_to] = [[2, 0, 2] as const, [6, 5, 6] as const];
-  const tiny = {
-    ...room,
-    input: { ...room.input, bounds_from, bounds_to },
-    playable_meta: { ...room.playable_meta, hooks: [hook] },
-  };
-  const tinyLights = collectInteriorLights({ ...product.grid, interiors: [tiny] }, []);
-  const tinySum = tinyLights.reduce((s, l) => s + l.intensity, 0);
-  assert.ok(tinySum > 0 && tinySum < 36, `small cavity lights must normalize (${tinySum})`);
+    default_on,
+    emission: { intensity },
+  });
+  const [onHook, offHook] = [mkHook('a', true, 25), mkHook('b', false, 45)];
+  const collect = (hooks: readonly (typeof onHook)[], light?: { level: number; warmth: number }) =>
+    collectInteriorLights(
+      {
+        ...product.grid,
+        interiors: [
+          {
+            ...room,
+            input: {
+              ...room.input,
+              bounds_from: [0, 0, 0] as const,
+              bounds_to: [3, 4, 3] as const,
+              ...(light ? { program: { ...room.input.program!, light } } : {}),
+            },
+            playable_meta: { ...room.playable_meta, hooks },
+          },
+        ],
+      },
+      [],
+    );
+  for (const [label, hooks, light, expected] of [
+    ['on-only', [onHook], undefined, [['r:a', 15.75]]],
+    ['on+off', [onHook, offHook], undefined, [['r:a', 15.75]]],
+    ['all-off', [offHook], undefined, []],
+    ['target on+off', [onHook, offHook], { level: 20, warmth: 0 }, [['r:a', 20]]],
+  ] as const) {
+    assert.deepEqual(
+      collect(hooks, light).map((l) => [l.id, l.intensity]),
+      expected,
+      label,
+    );
+  }
+  assert.ok(
+    litOn > litOff && collect([onHook, offHook]).length === 1 && collect([offHook]).length === 0,
+  );
+  const reactivated = { ...room.playable_meta, hooks: [onHook, offHook] }.hooks;
+  assert.deepEqual(
+    reactivated.map((h) => [h.light_id, h.default_on]),
+    [
+      ['r:a', true],
+      ['r:b', false],
+    ],
+  );
 };
 
 registerTest(
