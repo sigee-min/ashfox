@@ -245,6 +245,7 @@
 		if _canopy_node != null and is_instance_valid(_canopy_node):
 			_canopy_node.queue_free()
 		_canopy_node = null
+		unbind_world_atmosphere()
 		_dispose_voxel_gi()
 		_release_world_materials()
 		for c in _bound_crowds.duplicate():

@@ -41,6 +41,12 @@ class AshfoxWorldHandle:
 	var _chunk_meta_by_key: Dictionary = {}
 	var _disposed: bool = false
 	var _sun_light: DirectionalLight3D = null
+	var _world_env: WorldEnvironment = null
+	var _owned_env: Environment = null
+	var _owned_sky: Sky = null
+	var _owned_sky_mat: PhysicalSkyMaterial = null
+	var _mat_snapshots: Array = []
+	var _look_report: Dictionary = {}
 	var _ambience: AmbiencePlayer
 	var _water_plane_y: float = 0.0
 	var _water_meshes: Array[MeshInstance3D] = []

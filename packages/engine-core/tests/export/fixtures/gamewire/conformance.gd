@@ -284,6 +284,10 @@ static func _run_camera_and_world(runtime: AshfoxRuntime, data: Dictionary, chec
 	var host := WorldEnvironment.new()
 	var orig_env := Environment.new()
 	orig_env.tonemap_exposure = 1.35
+	var orig_sky := Sky.new()
+	var orig_sky_mat := PhysicalSkyMaterial.new()
+	orig_sky.sky_material = orig_sky_mat
+	orig_env.sky = orig_sky
 	host.environment = orig_env
 	var orig_comp := Compositor.new()
 	host.compositor = orig_comp
@@ -292,6 +296,13 @@ static func _run_camera_and_world(runtime: AshfoxRuntime, data: Dictionary, chec
 	var orig_attr := CameraAttributesPractical.new()
 	cam.attributes = orig_attr
 	var sun := DirectionalLight3D.new()
+	var orig_sun_energy := sun.light_energy
+	var orig_sun_color := sun.light_color
+	var std_mat := StandardMaterial3D.new()
+	std_mat.roughness = 0.8
+	var unshaded_mat := StandardMaterial3D.new()
+	unshaded_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	unshaded_mat.roughness = 0.8
 	runtime.add_child(cam)
 	runtime.add_child(sun)
 	world.configure_world_atmosphere(sun)
@@ -302,8 +313,22 @@ static func _run_camera_and_world(runtime: AshfoxRuntime, data: Dictionary, chec
 	check.call(_near(cam.fov, 75.0, 1e-4) and cam.attributes == orig_attr, "world load preserves host camera FOV and attributes")
 	check.call(host.environment == orig_env and _near(host.environment.tonemap_exposure, 1.35, 1e-4), "world load preserves host environment")
 	check.call(host.compositor == orig_comp and host.compositor.compositor_effects.is_empty(), "world load installs no custom compositor")
+	var bad_target: Dictionary = world.configure_world_atmosphere(sun, cam)
+	check.call(not bool(bad_target["ok"]) and host.environment == orig_env, "unsupported world_env target fails closed before mutation")
+	var rep: Dictionary = world.configure_world_atmosphere(sun, host, [std_mat, unshaded_mat])
+	var scoped_env: Environment = host.environment
+	check.call(bool(rep["ok"]) and scoped_env != orig_env and scoped_env.sky is Sky and scoped_env.sky.sky_material is PhysicalSkyMaterial, "WorldEnvironment binds scoped Sky and PhysicalSkyMaterial")
+	check.call(rep["unsupported"].has("clouds.volumetricShape") and rep["unsupported"].has("material_targets[1]:unshaded") and _near(unshaded_mat.roughness, 0.8, 1e-4), "reports unsupported controls and skips unshaded target")
+	check.call(_near(scoped_env.tonemap_exposure, pow(2.0, float(world._look["exposureEv"])), 1e-4) and _near(orig_env.tonemap_exposure, 1.35, 1e-4) and orig_env.sky == orig_sky and orig_sky.sky_material == orig_sky_mat, "exposureEv applied once without mutating host resources")
+	check.call(world.configure_world_atmosphere(sun, host, [std_mat, unshaded_mat])["ok"] and host.environment == scoped_env and host.compositor == orig_comp, "repeated bind is idempotent and installs no compositor")
+	var other_w := runtime.load_world_from_dict(doc)
+	check.call(bool(other_w.configure_world_atmosphere(sun, host, [std_mat])["ok"]) and host.environment != scoped_env and host.environment != orig_env, "second simultaneous world isolates its own environment")
+	other_w.dispose()
+	check.call(host.environment == scoped_env and orig_env.sky == orig_sky and orig_sky.sky_material == orig_sky_mat, "unloading second world preserves first world and original resources")
 	world.dispose()
 	world.dispose()
+	check.call(host.environment == orig_env and _near(orig_env.tonemap_exposure, 1.35, 1e-4) and orig_env.sky == orig_sky and orig_sky.sky_material == orig_sky_mat, "dispose restores original WorldEnvironment/Sky/PhysicalSkyMaterial")
+	check.call(_near(sun.light_energy, orig_sun_energy, 1e-4) and sun.light_color == orig_sun_color and _near(std_mat.roughness, 0.8, 1e-4), "dispose restores original DirectionalLight3D and material roughness")
 	check.call(runtime._worlds.size() == before_worlds, "double dispose cleans _worlds once")
 	var reloaded := runtime.load_world_from_dict(doc)
 	check.call(reloaded != null and runtime._worlds.size() == before_worlds + 1, "reload succeeds after dispose")
@@ -311,6 +336,7 @@ static func _run_camera_and_world(runtime: AshfoxRuntime, data: Dictionary, chec
 	check.call(host.compositor == orig_comp and host.compositor.compositor_effects.is_empty(), "reload installs no custom compositor")
 	reloaded.dispose()
 	check.call(runtime._worlds.size() == before_worlds, "reload dispose cleans _worlds")
+	orig_sky.sky_material = null
 	runtime.remove_child(sun)
 	sun.free()
 	runtime.remove_child(cam)
