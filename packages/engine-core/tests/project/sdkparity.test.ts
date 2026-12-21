@@ -626,6 +626,8 @@ registerTest(
       `vec4(ashfoxPostClipAabb(vec3(0.1), vec3(0.3), vec3(1.0, 0.2, 0.2)), 1.0)`,
       `vec4(ashfoxPostAdaptEv(2.0, -2.0, 0.5, 1.8, 0.6, -4.0, 4.0), ashfoxPostAdaptEv(-2.0, 2.0, 0.5, 1.8, 0.6, -4.0, 4.0), ashfoxPostTaaAlpha(0.08, 0.0, 0.0, 10.0, 20.0, 1.0, 1.0, 1.0, 0), ashfoxPostTaaAlpha(0.08, 0.65, 0.0, 10.0, 10.0, 1.0, 1.0, 1.0, 0))`,
       `vec4(ashfoxPostMotionUv(vec4(0.0, 0.0, 0.5, 1.0), vec4(0.2, -0.4, 0.5, 1.0)), ashfoxPostTargetEv(log(0.18), 0.18, 0.0, -4.0, 4.0), ashfoxPostTargetEv(10.0, 0.18, 0.0, -4.0, 4.0))`,
+      `vec4(ashfoxPostWaterFresnel(1.0), ashfoxPostWaterFresnel(0.2), ashfoxPostWaterFresnel(0.0), ashfoxPostStormEnvRadiance(vec3(0.0, 1.0, 0.0), vec3(2.0), vec3(2.0), 0.0, 0.0, 1.0, 0.02).r)`,
+      `vec4(ashfoxPostStormEnvRadiance(vec3(0.0, 0.5, 0.866), vec3(0.001), vec3(0.0004), 0.78, 0.36, 0.0, 0.02).b, ashfoxPostStormEnvRadiance(vec3(0.0, -0.5, 0.866), vec3(2.0), vec3(2.0), 0.0, 0.0, 1.0, 0.02).r, ashfoxPostComposite(vec3(1.0), vec3(0.0), 1.0, vec3(3.0), 1.0, vec3(0.0), 1.0, 0.0, 0.0, 0).r, 1.0)`,
     ];
     const pomGlsl = emitGlslCore('noise', 'surface', 'terrainPom');
     const deformFn = readRepo('packages/library/sdk/three/adapters/v185/shaders/post.glsl').match(
@@ -742,8 +744,17 @@ registerTest(
         } finally { renderer.dispose(); renderer.forceContextLoss(); }
       }
     `);
-    const [p0, p1, p2, p3, p4, p5] = pRows!;
-    assert.ok(p0![0]! < 0.01 && p0![1]! > 0.2 && p0![2] === 1 && p0![3] === 0);
+    const [p0, p1, p2, p3, p4, p5, p6, p7] = pRows!;
+    assert.ok(p0![0] === 0 && Math.abs(p0![1]! - 0.02275) < 1e-3 && p0![2] === 1 && p0![3] === 0);
+    assert.ok(
+      Math.abs(p6![0]! - 0.0203732) < 1e-4 &&
+        p6![1]! > p6![0]! &&
+        Math.abs(p6![2]! - 1) < 1e-5 &&
+        Math.abs(p6![3]! - 2) < 1e-4 &&
+        p7![0]! > 0.08 &&
+        Math.abs(p7![1]! - 0.56) < 1e-3 &&
+        p7![2] === 1,
+    );
     assert.ok(p1![0] === 0 && p1![1]! > 1 && p1![2] === 1 && Math.abs(p1![3]! - 0.1) < 1e-5);
     assert.ok(p2!.every((v, i) => v > 0.1 && v <= 1 && (i === 0 || v > p2![i - 1]!)));
     assert.ok(p3![0]! <= 0.301 && p3![0]! >= 0.099);

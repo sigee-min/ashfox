@@ -216,7 +216,12 @@ vec4 evalPbrSurface(float skyExp, float wetLevel, float puddleCov, float rainInt
     const filmGlsl = fs.readFileSync(path.join(v185, 'surfaceFilm.glsl'), 'utf8');
     assert.ok(
       !/gbufNoise|gbufHash/.test(postSrc) &&
-        !aerialSrc.split('// @section wetness_body')[1]!.includes('ashfoxWetPuddleMask('),
+        !aerialSrc.split('// @section wetness_body')[1]!.includes('ashfoxWetPuddleMask(') &&
+        aerialSrc.includes('ashfoxWetPoolNormal(') &&
+        postSrc.includes('ashfoxWetPoolNormal(') &&
+        !fs
+          .readFileSync(path.join(v185, 'worldWater.frag.glsl'), 'utf8')
+          .includes('rainImpactRingGrad'),
     );
     const dirVisFn = fs
       .readFileSync(path.join(v185, 'atlasPom.glsl'), 'utf8')

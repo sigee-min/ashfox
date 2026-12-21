@@ -368,21 +368,69 @@ float ashfoxWetPuddleMask(float wetMask, float puddleCoverage, float cavity, flo
   return wetMask * level * smoothstep(threshold - 0.08, threshold + 0.08, cavity);
 }
 
+vec2 ashfoxWetRingLayerGrad(vec2 worldXZ, float t, float scale, float speed, float freq) {
+  vec2 uv = worldXZ * scale;
+  vec2 cell = floor(uv);
+  vec2 local = fract(uv);
+  vec2 grad = vec2(0.0, 0.0);
+  for (int dy = -1; dy <= 1; dy++) {
+    for (int dx = -1; dx <= 1; dx++) {
+      vec2 offset = vec2(float(dx), float(dy));
+      vec2 id = cell + offset;
+      float h0 = ashfoxHash21(id);
+      float h1 = ashfoxHash21(id + vec2(17.13, 31.7));
+      float h2 = ashfoxHash21(id + vec2(43.9, 11.4));
+      float cycle = t * speed * (0.85 + 0.30 * h1) + h2;
+      float age = fract(cycle);
+      float dropSeed = floor(cycle);
+      vec2 center = offset + vec2(
+        0.2 + 0.6 * ashfoxHash21(id + vec2(dropSeed * 3.17, 1.3)),
+        0.2 + 0.6 * ashfoxHash21(id + vec2(7.7, 19.3 + dropSeed * 5.23))
+      );
+      vec2 delta = local - center;
+      float dist = length(delta);
+      // Max radius 0.72 + half-width 0.18 = 0.90 stays strictly inside the 3x3 cell margin (> 1.18),
+      // guaranteeing C1 continuity across tile and chunk boundaries.
+      float radius = age * 0.72;
+      float band = dist - radius;
+      float ageEnv = smoothstep(0.0, 0.08, age) * (1.0 - age) * (1.0 - age);
+      float radialEnv = 1.0 - smoothstep(0.0, 0.18, abs(band));
+      radialEnv *= radialEnv;
+      float centerFade = smoothstep(0.0, 0.06, dist);
+      vec2 radialDir = delta / max(dist, 0.001);
+      float amp = (0.55 + 0.45 * h0) * ageEnv * radialEnv * centerFade;
+      grad += radialDir * (sin(band * freq) * amp);
+    }
+  }
+  return grad;
+}
+
 vec3 ashfoxWetRippleNormal(vec2 worldXZ, float time, float rainIntensity, vec2 frequencySpeed) {
   float rain = clamp(rainIntensity, 0.0, 1.0);
   if (rain <= 0.0 || frequencySpeed.y <= 0.0) {
     return vec3(0.0, 1.0, 0.0);
   }
-  float freq = max(frequencySpeed.x, 0.1) * 1.15;
-  float phase = time * frequencySpeed.y * 6.2831853;
-  float w1 = ashfoxValueNoise(worldXZ * 1.65 + vec2(time * 0.31, -time * 0.23));
-  float w2 = ashfoxValueNoise(worldXZ * 2.25 + vec2(-time * 0.27, time * 0.37));
-  float p1 = dot(worldXZ, vec2(0.8660, 0.5000)) * freq - phase + w1 * 6.2831853;
-  float p2 = dot(worldXZ, vec2(-0.5000, 0.8660)) * (freq * 1.17) - phase * 1.23 + w2 * 6.2831853;
-  float p3 = dot(worldXZ, vec2(0.2588, -0.9659)) * (freq * 1.37) + phase * 0.89 + (w1 - w2) * 4.712389;
-  vec2 grad = vec2(0.8660, 0.5000) * cos(p1) + vec2(-0.5000, 0.8660) * cos(p2) * 0.85 + vec2(0.2588, -0.9659) * cos(p3) * 0.7;
-  float amp = rain * 0.18;
+  float scale = clamp(frequencySpeed.x * 0.16, 0.45, 2.2);
+  float speed = frequencySpeed.y * 0.65;
+  vec2 grad = ashfoxWetRingLayerGrad(worldXZ, time, scale, speed, 34.0) * 0.68
+    + ashfoxWetRingLayerGrad(worldXZ + vec2(3.71, 5.19), time + 0.37, scale * 1.55, speed * 1.27, 40.0) * 0.32;
+  float amp = rain * 0.22;
   return normalize(vec3(grad.x * amp, 1.0, grad.y * amp));
+}
+
+// Shared pooled-film world normal starting from flattened (0, 1, 0),
+// filtered smoothly by world-space pixel footprint so distant films stay calm.
+vec3 ashfoxWetPoolNormal(vec2 worldXZ, float time, float rainIntensity, vec2 frequencySpeed, float footprint) {
+  float rain = clamp(rainIntensity, 0.0, 1.0);
+  if (rain <= 0.001 || frequencySpeed.y <= 0.0) {
+    return vec3(0.0, 1.0, 0.0);
+  }
+  float filterFade = 1.0 - smoothstep(0.08, 0.42, max(footprint, 0.0));
+  if (filterFade <= 0.001) {
+    return vec3(0.0, 1.0, 0.0);
+  }
+  vec3 ripN = ashfoxWetRippleNormal(worldXZ, time, rain, frequencySpeed);
+  return normalize(mix(vec3(0.0, 1.0, 0.0), ripN, vec3(clamp(rain * 0.65 * filterFade, 0.0, 1.0))));
 }
 
 float ashfoxWetVerticalSheen(float wetMask, float upFacing, float viewFresnel, float gain) {
@@ -460,38 +508,6 @@ vec3 sampleRipple(vec2 uv, float gain) {
   vec2 grad = g0 * 0.65 + g1 * 0.35;
   float k = -gain * 0.36;
   return normalize(vec3(grad.x * k, 1.0, grad.y * k));
-}
-
-// Coherent world-space expanding concentric rain impact rings (analytic normal gradient, no decals).
-vec2 rainImpactRingGrad(vec2 worldXZ, float t, float scale, float speed) {
-  vec2 uv = worldXZ * scale;
-  vec2 cell = floor(uv);
-  vec2 local = fract(uv);
-  vec2 grad = vec2(0.0);
-  for (int dy = -1; dy <= 1; dy++) {
-    for (int dx = -1; dx <= 1; dx++) {
-      vec2 id = cell + vec2(float(dx), float(dy));
-      float h0 = ashfoxHash21(id);
-      float h1 = ashfoxHash21(id + vec2(17.13, 31.7));
-      float h2 = ashfoxHash21(id + vec2(43.9, 11.4));
-      float cycle = t * speed + h2;
-      float age = fract(cycle);
-      float dropSeed = floor(cycle);
-      vec2 center = vec2(dx, dy) + vec2(
-        0.2 + 0.6 * ashfoxHash21(id + dropSeed * 3.17),
-        0.2 + 0.6 * ashfoxHash21(id + vec2(7.7, 19.3) + dropSeed * 5.23)
-      );
-      vec2 delta = local - center;
-      float dist = length(delta);
-      float radius = age * 0.85;
-      float band = dist - radius;
-      float env = (1.0 - smoothstep(0.0, 0.20, abs(band))) * (1.0 - age) * smoothstep(0.0, 0.08, age);
-      float phase = band * 36.0;
-      float amp = (h0 * 0.5 + 0.5) * env * sin(phase) * (0.65 + 0.35 * h1);
-      if (dist > 0.002) grad += (delta / dist) * amp;
-    }
-  }
-  return grad;
 }
 
 // Shared overcast hemisphere blend factor from cloudDensity.glsl (indirect sky miss / env validity).
@@ -791,15 +807,11 @@ void main() {
     N = normalize(surfN * tangN.y + rightVec * tangN.x * 0.55 + downVec * tangN.z * 0.55);
   }
 
-  float rainMask = distNormFade * ashfoxWetSkyMask(vSkyExposure, uRainIntensity, ASHFOX_WET_DRY_CUTOFF) * (1.0 - fallMask) * (1.0 - isVert);
+  float rainMask = distNormFade * fineFade * ashfoxWetSkyMask(vSkyExposure, uRainIntensity, ASHFOX_WET_DRY_CUTOFF) * (1.0 - fallMask) * (1.0 - isVert);
   if (rainMask > 0.001) {
     float ripT = uAshfoxRippleTime > 0.0 ? uAshfoxRippleTime : uTime;
-    vec2 ringGrad = rainImpactRingGrad(worldXZ, ripT, 0.72, 1.15) * 0.65
-      + rainImpactRingGrad(worldXZ + vec2(3.7, 5.1), ripT + 0.37, 1.12, 1.42) * 0.35;
-    vec3 ringN = normalize(vec3(ringGrad.x * 0.095 * uRainIntensity, 1.0, ringGrad.y * 0.095 * uRainIntensity));
-    vec3 rainRipN = ashfoxWetRippleNormal(worldXZ * 0.85, ripT, uRainIntensity, vec2(ASHFOX_WET_RIPPLE_FREQ, ASHFOX_WET_RIPPLE_SPEED));
-    vec3 combinedRainN = normalize(mix(rainRipN, ringN, 0.72));
-    N = normalize(mix(N, combinedRainN, clamp(rainMask * 0.20, 0.0, 0.20)));
+    vec3 rainRipN = ashfoxWetRippleNormal(worldXZ, ripT, uRainIntensity, vec2(ASHFOX_WET_RIPPLE_FREQ, ASHFOX_WET_RIPPLE_SPEED));
+    N = normalize(mix(N, rainRipN, clamp(rainMask * 0.20, 0.0, 0.20)));
   }
 
   float contactDepthM = uHasSceneDepth > 0.5 ? (centerDepthOk > 0.5 ? max(centerSceneZ - vViewZ, 0.0) : 0.0) : fallbackDepthM;

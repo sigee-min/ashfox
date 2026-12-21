@@ -675,21 +675,11 @@ const bakePeriodicCavityAo = (
   return ao;
 };
 
-const basinValue = (
-  hC: number,
-  hL: number,
-  hR: number,
-  hU: number,
-  hD: number,
-  aoV: number,
-  reliefDepthM: number,
-  depthNorm: number,
-): number => {
-  const mean = (hL + hR + hU + hD) * 0.25;
-  const concavity = Math.max(0, (mean - hC) * reliefDepthM);
+const basinValue = (concavity: number, aoV: number, depthNorm: number): number => {
+  if (concavity <= 1e-5) return 0;
   const hBasin = clamp01(concavity / depthNorm);
-  const aoCavity = clamp01((1 - aoV) / 0.42);
-  const t = clamp01((hBasin * 0.65 + aoCavity * 0.35 - 0.14) / 0.66);
+  const aoCavity = clamp01((1 - aoV) / (1 - CAVITY_AO_FLOOR));
+  const t = clamp01((hBasin * 0.9 + aoCavity * 0.1 - 0.14) / 0.66);
   return t * t * (3 - 2 * t);
 };
 
@@ -701,52 +691,14 @@ const bakeConcavityBasin = (
 ): Float32Array => {
   const out = new Float32Array(size * size);
   if (reliefDepthM <= 0 || size < 4) return out;
-  const rw = Math.max(1, Math.round(size / 42)) % size;
-  const midEnd = size - rw;
-  const depthNorm = Math.max(0.002, Math.min(0.05, reliefDepthM)) * 0.52;
-  for (let y = 0; y < size; y += 1) {
-    const rowC = y * size;
-    const rowU = (y < rw ? y + size - rw : y - rw) * size;
-    const rowD = (y + rw >= size ? y + rw - size : y + rw) * size;
-    for (let x = 0; x < rw; x += 1) {
-      const i = rowC + x;
-      out[i] = basinValue(
-        height01[i]!,
-        height01[i - rw + size]!,
-        height01[i + rw]!,
-        height01[rowU + x]!,
-        height01[rowD + x]!,
-        ao[i]!,
-        reliefDepthM,
-        depthNorm,
-      );
-    }
-    for (let x = rw; x < midEnd; x += 1) {
-      const i = rowC + x;
-      out[i] = basinValue(
-        height01[i]!,
-        height01[i - rw]!,
-        height01[i + rw]!,
-        height01[rowU + x]!,
-        height01[rowD + x]!,
-        ao[i]!,
-        reliefDepthM,
-        depthNorm,
-      );
-    }
-    for (let x = midEnd; x < size; x += 1) {
-      const i = rowC + x;
-      out[i] = basinValue(
-        height01[i]!,
-        height01[i - rw]!,
-        height01[i + rw - size]!,
-        height01[rowU + x]!,
-        height01[rowD + x]!,
-        ao[i]!,
-        reliefDepthM,
-        depthNorm,
-      );
-    }
+  const count = size * size;
+  let sum = 0;
+  for (let i = 0; i < count; i += 1) sum += height01[i]!;
+  const tileMean = sum / count;
+  const depthNorm = Math.max(0.013, reliefDepthM * 0.25);
+  for (let i = 0; i < count; i += 1) {
+    const concavity = (tileMean - height01[i]!) * reliefDepthM;
+    out[i] = basinValue(concavity, ao[i]!, depthNorm);
   }
   return out;
 };

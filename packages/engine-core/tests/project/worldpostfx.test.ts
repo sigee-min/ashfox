@@ -128,7 +128,7 @@ export async function run() {
     return origRender(sc, cm);
   };
   const seq: [number, number][] = [];
-  for (const opts of [{ envHorizon: new THREE.Color(1, 0, 0), envZenith: new THREE.Color(0, 1, 0) }, { passes: { ssr: false }, cameraCut: true }, {}, {}, { invalidHistory: true }, {}, { passes: { ssr: false }, taa: true }, { passes: { ssr: false }, taa: true }]) {
+  for (const opts of [{ envHorizon: new THREE.Color(1, 0, 0), envZenith: new THREE.Color(0, 1, 0) }, { passes: { ssr: false }, cameraCut: true }, {}, {}, { invalidHistory: true }, { surfaceWetness: 0.9, puddleCoverage: 0.8 }, { surfaceWetness: 0, puddleCoverage: 0 }, { passes: { ssr: false }, taa: true }, { passes: { ssr: false }, taa: true }]) {
     graph.render(scene, cam, opts);
     const st = graph.getStats(); seq.push([st.jitterIndex, st.historyResets]);
   }
@@ -827,17 +827,17 @@ const runSkyWebgl = async (): Promise<void> => {
   const ssrDraws = r.draws.filter((d) => d[0] === 'ssr');
   assert.deepEqual(
     ssrDraws.map((d) => d[1]),
-    [1, 0, 1, 0, 1],
-    'SSR cut/default/invalid/reuse',
+    [1, 0, 1, 0, 1, 0],
+    'SSR cut/default/invalid/wet-to-dry/reuse',
   );
   for (const d of ssrDraws.slice(1)) {
     assert.deepEqual(d.slice(2), [0.28, 0.36, 0.48, 0.08, 0.14, 0.28], 'default env');
   }
   assert.deepEqual(
     r.draws.filter((d) => d[0] === 'taa').map((d) => d[1]),
-    [1, 0, 1, 1, 0, 1, 1, 1],
+    [1, 0, 1, 1, 0, 1, 1, 1, 1],
   );
-  assert.ok(r.seq[7]![1] === r.seq[6]![1] && r.seq[7]![0] !== r.seq[6]![0], 'TAA runs w/ SSR off');
+  assert.ok(r.seq[8]![1] === r.seq[7]![1] && r.seq[8]![0] !== r.seq[7]![0], 'TAA runs w/ SSR off');
   assert.deepEqual(
     { px: r.dsPx, out: r.dsOutPx, draws: r.dsDraws, ok: r.dsOkState, thr: r.dsThrowState },
     {

@@ -652,7 +652,9 @@ registerTest(
   const resolved = resolvePbrMapPack(maps, 16, 0.04, 1);
   assert.equal(resolved.rgba[0], 180);
   assert.ok(
-    resolved.basinPotential.some((v) => v > 0.2),
+    resolved.basinPotential.some((v) => v > 0.2) &&
+      resolved.basinPotential[7 * 16 + 7]! > 0.2 &&
+      resolved.basinPotential[0]! === 0,
     'basin derived from authored height',
   );
   assert.ok(resolved.normals![1]! > 0.2, '+Y tangent normal preserved');

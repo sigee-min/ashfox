@@ -148,6 +148,14 @@ Shader "Hidden/Ashfox/PostProcess"
           return lo.x * lo.y * hi.x * hi.y;
         }
 
+        // Dielectric water Schlick Fresnel for IOR 1.333: F0 = ((1.333 - 1) / (1.333 + 1))^2 ≈ 0.0203732.
+        float ashfoxPostWaterFresnel(float cosTheta) {
+          float f0 = 0.0203732;
+          float m = 1.0 - saturate(cosTheta);
+          float m2 = m * m;
+          return f0 + (1.0 - f0) * m2 * m2 * m;
+        }
+
         float ashfoxPostSsrWeight(
           float roughness,
           float puddleCoverage,
@@ -157,14 +165,17 @@ Shader "Hidden/Ashfox/PostProcess"
           float r = clamp(roughness, 0.0, 1.0);
           float p = clamp(puddleCoverage, 0.0, 1.0);
           float m = clamp(reflectMask, 0.0, 1.0);
-          float effRough = lerp(r, 0.04, p);
-          float gloss = smoothstep(0.58, 0.08, effRough);
+          float gloss = smoothstep(0.58, 0.08, r);
           gloss *= gloss;
-          float f0 = lerp(0.04, 0.02, max(p, m));
-          float fresnel = f0 + (1.0 - f0) * pow(saturate(1.0 - cosTheta), 5.0);
-          float surfaceBoost = max(p, m);
-          float base = max(gloss * 0.55 * (1.0 - step(0.58, effRough)), surfaceBoost * 0.9);
-          return saturate(base * (0.22 + 0.78 * saturate(fresnel * 3.5)));
+          float nfF0 = lerp(0.04, 0.0203732, m);
+          float nfOneMinus = saturate(1.0 - cosTheta);
+          float nfF = nfF0 + (1.0 - nfF0) * pow(nfOneMinus, 5.0);
+          float nfBase = max(gloss * 0.55 * (1.0 - step(0.58, r)), m * 0.9);
+          float nonFilmW = saturate(nfBase * (0.22 + 0.78 * saturate(nfF * 3.5)));
+          if (p <= 0.0) {
+            return nonFilmW;
+          }
+          return saturate(lerp(nonFilmW, ashfoxPostWaterFresnel(cosTheta), p));
         }
 
         float ashfoxPostSsrHitValid(
@@ -194,6 +205,36 @@ Shader "Hidden/Ashfox/PostProcess"
           float3 sky = lerp(horizonRgb, zenithRgb, pow(up, 0.85 * blur));
           float groundDim = lerp(0.28, 1.0, smoothstep(-0.15, 0.15, reflDir.y));
           return sky * groundDim;
+        }
+
+        // Live world-space sky and storm-deck environment radiance matching worldSky.frag.glsl.
+        float3 ashfoxPostStormEnvRadiance(
+          float3 worldReflDir,
+          float3 horizonRgb,
+          float3 zenithRgb,
+          float storm,
+          float cloudCover,
+          float daylight,
+          float roughness
+        ) {
+          float s = clamp(storm, 0.0, 1.0);
+          float cov = clamp(cloudCover, 0.0, 1.0);
+          float day = clamp(daylight, 0.0, 1.0);
+          float h = clamp(worldReflDir.y, 0.0, 1.0);
+          float blur = lerp(1.0, 0.5, saturate(roughness));
+          float3 baseSky = lerp(horizonRgb, zenithRgb, pow(max(h, 0.0), 0.75 * blur));
+          float skyLum = ashfoxPostLuma(baseSky);
+          float3 desat = lerp(baseSky, ((float3)(skyLum)), s * 0.85);
+          float3 dayOvercast = lerp(desat, ((float3)(skyLum * lerp(0.88, 0.62, cov))), s * 0.45);
+          float nightStorm = s * (1.0 - day);
+          float3 stormGlow = lerp(
+            float3(0.085, 0.088, 0.095),
+            float3(0.16, 0.165, 0.178),
+            smoothstep(0.0, 0.45, h)
+          );
+          float3 liveSky = lerp(dayOvercast, max(dayOvercast, stormGlow), nightStorm * 0.9);
+          float groundDim = lerp(0.28, 1.0, smoothstep(-0.15, 0.15, worldReflDir.y));
+          return max(liveSky, ((float3)(0.0))) * groundDim;
         }
 
         float3 ashfoxPostBloomThreshold(float3 emissiveLinear, float threshold, float knee) {
@@ -310,7 +351,7 @@ Shader "Hidden/Ashfox/PostProcess"
           int applyAgx
         ) {
           float3 lit = ashfoxPostApplyGtao(sceneLinear, emissiveLinear, ao, indirectShare);
-          lit = lerp(lit, max(ssrLinear, ((float3)(0.0))), clamp(ssrWeight, 0.0, 0.85));
+          lit = lerp(lit, max(ssrLinear, ((float3)(0.0))), clamp(ssrWeight, 0.0, 1.0));
           lit += max(bloomLinear, ((float3)(0.0))) * max(bloomIntensity, 0.0);
           if (applyAgx != 0) {
             return ashfoxPostAgxLinear(lit, exposureMul);

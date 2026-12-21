@@ -107,9 +107,11 @@ float ashfoxSurfacePoolFilm(
   );
   if (rawPool <= 0.001) return 0.0;
   float fill = clamp(rawPool * poolWeight, 0.0, 1.0);
-  // Water pools in low mortar/joints first, leaving raised stone/brick crowns drier and readable.
-  float lowMask = 1.0 - smoothstep(mix(0.18, 0.48, fill), mix(0.32, 0.68, fill), surfHeight);
-  return smoothstep(0.08, 0.55, fill * lowMask);
+  // Water floods low mortar and cobble basins continuously while raised stone crowns stay proud.
+  float floodLo = mix(0.28, 0.72, fill);
+  float floodHi = mix(0.46, 0.88, fill);
+  float lowMask = 1.0 - smoothstep(floodLo, floodHi, surfHeight);
+  return smoothstep(0.06, 0.42, fill * lowMask);
 }
 
 // Single canonical wet-surface roughness shared by forward and G-buffer.

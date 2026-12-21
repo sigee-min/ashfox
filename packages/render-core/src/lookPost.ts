@@ -32,8 +32,13 @@ export interface LookPostRenderOptions {
   readonly waveTime?: number;
   readonly surfaceWetness?: number;
   readonly puddleCoverage?: number;
+  readonly rainIntensity?: number;
+  readonly rippleTime?: number;
   readonly envHorizon?: THREE.Color;
   readonly envZenith?: THREE.Color;
+  readonly envStorm?: number;
+  readonly envCloudCover?: number;
+  readonly envDaylight?: number;
   readonly historyValid?: boolean;
   readonly cameraCut?: boolean;
   readonly passes?: Partial<PostPassFlags>;
