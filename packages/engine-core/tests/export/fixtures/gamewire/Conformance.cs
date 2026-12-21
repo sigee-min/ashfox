@@ -392,8 +392,40 @@ internal static class Program
                 var volB2 = new UnityEngine.Rendering.Volume { sharedProfile = origA, RawProfile = hostB2 };
                 UnityEngine.Object.Destroyed.Clear(); rw.ConfigureWorldAtmosphere(hostSun, postVolume: volB2);
                 Check(hostB2.TryGet<UnityEngine.Rendering.Universal.ColorAdjustments>(out var addedCa) && addedCa.postExposure.overrideState && Near(addedCa.postExposure.value, nl.exposureEv), "host profile without ColorAdjustments adds exposure override");
-                rw.UnbindWorldAtmosphere();
-                Check(!hostB2.TryGet<UnityEngine.Rendering.Universal.ColorAdjustments>(out _) && hostB2.components.Contains(other) && UnityEngine.Object.Destroyed.Contains(addedCa) && !UnityEngine.Object.Destroyed.Contains(hostB2), "unbind removes and destroys only added ColorAdjustments");
+                rw.UnbindWorldAtmosphere(); rw.UnbindWorldAtmosphere();
+                Check(!hostB2.TryGet<UnityEngine.Rendering.Universal.ColorAdjustments>(out _) && hostB2.components.Contains(other) && UnityEngine.Object.Destroyed.Count(o => ReferenceEquals(o, addedCa)) == 1 && !UnityEngine.Object.Destroyed.Contains(hostB2), "unbind removes and destroys only added ColorAdjustments once");
+                UnityEngine.Object.Destroyed.Clear(); rw.ConfigureWorldAtmosphere(hostSun, postVolume: volB2);
+                Check(hostB2.TryGet<UnityEngine.Rendering.Universal.ColorAdjustments>(out var addedCaGone), "hostB2 adds ColorAdjustments before removal");
+                hostB2.components.Remove(addedCaGone); rw.UnbindWorldAtmosphere();
+                Check(!hostB2.TryGet<UnityEngine.Rendering.Universal.ColorAdjustments>(out _) && hostB2.components.Contains(other) && !UnityEngine.Object.Destroyed.Contains(addedCaGone) && !UnityEngine.Object.Destroyed.Contains(hostB2), "unbind leaves absent ColorAdjustments alone");
+                UnityEngine.Object.Destroyed.Clear(); rw.ConfigureWorldAtmosphere(hostSun, postVolume: volB2);
+                Check(hostB2.TryGet<UnityEngine.Rendering.Universal.ColorAdjustments>(out var addedCaRepl), "hostB2 adds ColorAdjustments before profile replacement");
+                volB2.profile = repl; rw.UnbindWorldAtmosphere();
+                Check(ReferenceEquals(volB2.RawProfile, repl) && !UnityEngine.Object.Destroyed.Contains(repl) && !hostB2.TryGet<UnityEngine.Rendering.Universal.ColorAdjustments>(out _) && hostB2.components.Contains(other) && UnityEngine.Object.Destroyed.Count(o => ReferenceEquals(o, addedCaRepl)) == 1 && !UnityEngine.Object.Destroyed.Contains(hostB2), "teardown preserves whole-profile replacement over hostB2");
+                volB2.profile = hostB2;
+                var compB = new UnityEngine.Rendering.Universal.ColorAdjustments { postExposure = { overrideState = true, value = 1.25f } };
+                UnityEngine.Object.Destroyed.Clear(); rw.ConfigureWorldAtmosphere(hostSun, postVolume: volB2);
+                Check(hostB2.TryGet<UnityEngine.Rendering.Universal.ColorAdjustments>(out var addedCaB) && !ReferenceEquals(addedCaB, compB), "hostB2 adds A before replacement B");
+                hostB2.components.Remove(addedCaB); hostB2.components.Add(compB); rw.UnbindWorldAtmosphere(); rw.UnbindWorldAtmosphere();
+                Check(hostB2.TryGet<UnityEngine.Rendering.Universal.ColorAdjustments>(out var keptB) && ReferenceEquals(keptB, compB) && hostB2.components.Contains(compB) && compB.postExposure.overrideState && Near(compB.postExposure.value, 1.25f) && !UnityEngine.Object.Destroyed.Contains(compB) && !UnityEngine.Object.Destroyed.Contains(addedCaB) && hostB2.components.Contains(other) && !UnityEngine.Object.Destroyed.Contains(hostB2), "repeated unbind preserves replacement ColorAdjustments B");
+                hostB2.components.Remove(compB); compB.postExposure.overrideState = true; compB.postExposure.value = 0.5f;
+                UnityEngine.Object.Destroyed.Clear(); rw.ConfigureWorldAtmosphere(hostSun, postVolume: volB2);
+                Check(hostB2.TryGet<UnityEngine.Rendering.Universal.ColorAdjustments>(out var addedCaDup), "hostB2 adds A before coexisting B");
+                hostB2.components.Insert(0, compB); rw.UnbindWorldAtmosphere();
+                Check(!hostB2.components.Contains(addedCaDup) && UnityEngine.Object.Destroyed.Count(o => ReferenceEquals(o, addedCaDup)) == 1 && hostB2.TryGet<UnityEngine.Rendering.Universal.ColorAdjustments>(out var keptDup) && ReferenceEquals(keptDup, compB) && compB.postExposure.overrideState && Near(compB.postExposure.value, 0.5f) && !UnityEngine.Object.Destroyed.Contains(compB), "unbind removes only owned A when host B precedes it");
+                hostB2.components.Remove(compB); compB.postExposure.overrideState = false; compB.postExposure.value = 1.25f;
+                var rwB2 = lookRuntime.LoadWorldFromJson(json);
+                UnityEngine.Object.Destroyed.Clear(); rwB2.ConfigureWorldAtmosphere(hostSun, postVolume: volB2);
+                Check(hostB2.TryGet<UnityEngine.Rendering.Universal.ColorAdjustments>(out var addedCaR), "hostB2 adds A before rebind replacement");
+                hostB2.components.Remove(addedCaR); hostB2.components.Add(compB); rwB2.ConfigureWorldAtmosphere(hostSun, postVolume: volB2);
+                Check(hostB2.TryGet<UnityEngine.Rendering.Universal.ColorAdjustments>(out var reboundB) && ReferenceEquals(reboundB, compB) && compB.postExposure.overrideState && Near(compB.postExposure.value, nl.exposureEv) && !UnityEngine.Object.Destroyed.Contains(compB) && !UnityEngine.Object.Destroyed.Contains(addedCaR), "same-volume rebind preserves and binds replacement B");
+                rwB2.UnbindWorldAtmosphere();
+                Check(hostB2.components.Contains(compB) && !compB.postExposure.overrideState && Near(compB.postExposure.value, 1.25f) && !UnityEngine.Object.Destroyed.Contains(compB), "unbind after rebind restores replacement B exposure");
+                hostB2.components.Remove(compB); compB.postExposure.overrideState = true; compB.postExposure.value = 1.25f;
+                UnityEngine.Object.Destroyed.Clear(); rwB2.ConfigureWorldAtmosphere(hostSun, postVolume: volB2);
+                Check(hostB2.TryGet<UnityEngine.Rendering.Universal.ColorAdjustments>(out var addedCaD), "hostB2 adds A before dispose replacement");
+                hostB2.components.Remove(addedCaD); hostB2.components.Add(compB); rwB2.Dispose();
+                Check(hostB2.TryGet<UnityEngine.Rendering.Universal.ColorAdjustments>(out var disposedB) && ReferenceEquals(disposedB, compB) && hostB2.components.Contains(compB) && compB.postExposure.overrideState && Near(compB.postExposure.value, 1.25f) && !UnityEngine.Object.Destroyed.Contains(compB) && !UnityEngine.Object.Destroyed.Contains(addedCaD) && hostB2.components.Contains(other), "dispose preserves replacement ColorAdjustments B");
             }
             rw.UnbindWorldAtmosphere(); rw.UnbindWorldAtmosphere(); rw.Dispose();
         }
@@ -1323,7 +1355,7 @@ namespace UnityEngine.Rendering
         public bool allowAdd = true;
         public bool TryGet<T>(out T c) where T : class { c = components.OfType<T>().FirstOrDefault(); return c != null; }
         public T Add<T>(bool overrides = false) where T : class, new() { if (!allowAdd) return null; var c = new T(); if (c is UnityEngine.Object o) components.Add(o); return c; }
-        public void Remove(Type type) => components.RemoveAll(c => c.GetType() == type);
+        public void Remove(Type type) { int i = components.FindIndex(c => c != null && c.GetType() == type); if (i >= 0) components.RemoveAt(i); }
     }
     public sealed class Volume : Component
     {

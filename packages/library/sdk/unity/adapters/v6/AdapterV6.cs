@@ -634,9 +634,11 @@
             private readonly UnityEngine.Object _originalSharedProfile;
             private readonly UnityEngine.Object _targetProfile;
             private readonly bool _ownsProfile;
-            private readonly Type _caType;
-            private readonly System.Reflection.MethodInfo _removeMethod;
-            private readonly object _addedComponent;
+            private readonly System.Reflection.MethodInfo _tryGetMethod;
+            private readonly System.Reflection.FieldInfo _componentsField;
+            private readonly System.Reflection.FieldInfo _isDirtyField;
+            private readonly object _component;
+            private readonly bool _ownsComponent;
             private readonly object _postExposureParam;
             private readonly System.Reflection.PropertyInfo _overrideProp;
             private readonly System.Reflection.PropertyInfo _valueProp;
@@ -647,15 +649,19 @@
 
             private VolumeExposureBinding(Component volume, System.Reflection.MethodInfo hasInstantiatedMethod,
                 System.Reflection.PropertyInfo profileProp, UnityEngine.Object originalSharedProfile,
-                UnityEngine.Object targetProfile, bool ownsProfile, Type caType,
-                System.Reflection.MethodInfo removeMethod, object addedComponent, object postExposureParam,
-                System.Reflection.PropertyInfo overrideProp, System.Reflection.PropertyInfo valueProp,
-                bool hasOriginalExposure, bool originalOverrideState, float originalValue)
+                UnityEngine.Object targetProfile, bool ownsProfile,
+                System.Reflection.MethodInfo tryGetMethod, System.Reflection.FieldInfo componentsField,
+                System.Reflection.FieldInfo isDirtyField, object component, bool ownsComponent,
+                object postExposureParam, System.Reflection.PropertyInfo overrideProp,
+                System.Reflection.PropertyInfo valueProp, bool hasOriginalExposure,
+                bool originalOverrideState, float originalValue)
             {
                 _volume = volume; _hasInstantiatedMethod = hasInstantiatedMethod; _profileProp = profileProp;
                 _originalSharedProfile = originalSharedProfile; _targetProfile = targetProfile;
-                _ownsProfile = ownsProfile; _caType = caType; _removeMethod = removeMethod;
-                _addedComponent = addedComponent; _postExposureParam = postExposureParam;
+                _ownsProfile = ownsProfile; _tryGetMethod = tryGetMethod;
+                _componentsField = componentsField; _isDirtyField = isDirtyField;
+                _component = component; _ownsComponent = ownsComponent;
+                _postExposureParam = postExposureParam;
                 _overrideProp = overrideProp; _valueProp = valueProp;
                 _hasOriginalExposure = hasOriginalExposure; _originalOverrideState = originalOverrideState;
                 _originalValue = originalValue;
@@ -749,12 +755,14 @@
                     throw new InvalidOperationException("Volume component lacks HasInstantiatedProfile() to establish profile ownership safely");
                 var originalShared = sharedField.GetValue(volume) as UnityEngine.Object;
                 var (targetProfile, ownsProfile) = AcquireTargetProfile(volume, sharedField, profileProp, hasInstantiated, originalShared);
-                Type caType = null;
-                System.Reflection.MethodInfo removeMethod = null;
-                object addedComponent = null;
+                System.Reflection.MethodInfo tryGetBound = null;
+                System.Reflection.FieldInfo componentsField = null;
+                System.Reflection.FieldInfo isDirtyField = null;
+                object component = null;
+                bool ownsComponent = false;
                 try
                 {
-                    caType = Type.GetType("UnityEngine.Rendering.Universal.ColorAdjustments, Unity.RenderPipelines.Universal.Runtime")
+                    var caType = Type.GetType("UnityEngine.Rendering.Universal.ColorAdjustments, Unity.RenderPipelines.Universal.Runtime")
                         ?? vt.Assembly.GetType("UnityEngine.Rendering.Universal.ColorAdjustments");
                     if (caType == null)
                         throw new InvalidOperationException("Volume exposure binding requires URP ColorAdjustments");
@@ -762,32 +770,64 @@
                     var (tryGet, add) = FindProfileMethods(profileType);
                     if (tryGet == null)
                         throw new InvalidOperationException("Volume profile lacks TryGet<T>");
+                    tryGetBound = tryGet.MakeGenericMethod(caType);
                     var args = new object[] { null };
-                    object ca = (bool)tryGet.MakeGenericMethod(caType).Invoke(targetProfile, args) ? args[0] : null;
-                    if (ca == null)
+                    component = (bool)tryGetBound.Invoke(targetProfile, args) ? args[0] : null;
+                    if (component == null)
                     {
                         if (add == null)
                             throw new InvalidOperationException("Volume profile lacks ColorAdjustments and cannot Add it");
-                        removeMethod = profileType.GetMethod("Remove", PubInst, null, new[] { typeof(Type) }, null);
-                        if (!ownsProfile && removeMethod == null)
-                            throw new InvalidOperationException("Volume profile lacks Remove(Type) needed to restore added ColorAdjustments");
-                        addedComponent = add.MakeGenericMethod(caType).Invoke(targetProfile, new object[] { false });
-                        ca = addedComponent;
+                        if (!ownsProfile)
+                        {
+                            componentsField = profileType.GetField("components", PubInst);
+                            var compList = componentsField?.GetValue(targetProfile) as System.Collections.IList;
+                            if (compList == null || compList.IsReadOnly)
+                                throw new InvalidOperationException("Volume profile lacks mutable components list needed to restore added ColorAdjustments");
+                            isDirtyField = profileType.GetField("isDirty", PubInst);
+                            if (isDirtyField != null && isDirtyField.FieldType != typeof(bool)) isDirtyField = null;
+                        }
+                        component = add.MakeGenericMethod(caType).Invoke(targetProfile, new object[] { false });
+                        ownsComponent = component != null;
                     }
-                    if (ca == null)
+                    if (component == null)
                         throw new InvalidOperationException("Volume profile could not provide ColorAdjustments");
-                    var (pe, overrideProp, valueProp) = ReadWritableExposure(ca);
+                    var (pe, overrideProp, valueProp) = ReadWritableExposure(component);
                     return new VolumeExposureBinding(volume, hasInstantiated, profileProp, originalShared,
-                        targetProfile, ownsProfile, caType, removeMethod, addedComponent, pe, overrideProp, valueProp,
-                        true, (bool)overrideProp.GetValue(pe), (float)valueProp.GetValue(pe));
+                        targetProfile, ownsProfile, tryGetBound, componentsField, isDirtyField, component, ownsComponent,
+                        pe, overrideProp, valueProp, true, (bool)overrideProp.GetValue(pe), (float)valueProp.GetValue(pe));
                 }
                 catch
                 {
                     new VolumeExposureBinding(volume, hasInstantiated, profileProp, originalShared,
-                        targetProfile, ownsProfile, caType, removeMethod, addedComponent, null, null, null,
-                        false, false, 0f).Restore();
+                        targetProfile, ownsProfile, tryGetBound, componentsField, isDirtyField, component, ownsComponent,
+                        null, null, null, false, false, 0f).Restore();
                     throw;
                 }
+            }
+
+            private bool IsComponentAlive() =>
+                _component is UnityEngine.Object obj ? obj != null : _component != null;
+
+            private bool RemoveOwnedComponent()
+            {
+                if (_targetProfile == null || _componentsField == null || !IsComponentAlive()) return false;
+                var list = _componentsField.GetValue(_targetProfile) as System.Collections.IList;
+                if (list == null || list.IsReadOnly) return false;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (!ReferenceEquals(list[i], _component)) continue;
+                    list.RemoveAt(i);
+                    _isDirtyField?.SetValue(_targetProfile, true);
+                    return true;
+                }
+                return false;
+            }
+
+            private bool IsBoundComponentCurrent()
+            {
+                if (_targetProfile == null || _tryGetMethod == null || !IsComponentAlive()) return false;
+                var args = new object[] { null };
+                return (bool)_tryGetMethod.Invoke(_targetProfile, args) && ReferenceEquals(args[0], _component);
             }
 
             public void Apply(float exposureEv)
@@ -812,13 +852,12 @@
                     return;
                 }
                 if (_targetProfile == null) return;
-                if (_addedComponent != null)
+                if (_ownsComponent)
                 {
-                    _removeMethod?.Invoke(_targetProfile, new object[] { _caType });
-                    if (_addedComponent is UnityEngine.Object addedObj && addedObj != null)
+                    if (RemoveOwnedComponent() && _component is UnityEngine.Object addedObj && addedObj != null)
                         UnityEngine.Object.Destroy(addedObj);
                 }
-                else if (_hasOriginalExposure)
+                else if (_hasOriginalExposure && IsBoundComponentCurrent())
                 {
                     _overrideProp.SetValue(_postExposureParam, _originalOverrideState);
                     _valueProp.SetValue(_postExposureParam, _originalValue);
