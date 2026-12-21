@@ -319,6 +319,11 @@ impl WorldGrid {
                 "world manifest dimensions must be finite and positive".into(),
             ));
         }
+        if estimated_glb_bytes == 0 {
+            return Err(StreamingConfigError::Invalid(
+                "estimated_glb_bytes must be > 0".into(),
+            ));
+        }
         let origin = -manifest.size * 0.5;
         let mut grid = Self {
             world_id: Some(manifest.id.clone()),
@@ -351,7 +356,7 @@ impl WorldGrid {
                 level_paths: [manifest.horizon_path.clone(), Some(glb.clone()), Some(glb)],
                 level_bytes: [
                     if manifest.horizon_path.is_some() {
-                        estimated_glb_bytes / 4
+                        estimated_glb_bytes.div_ceil(4)
                     } else {
                         1024
                     },
@@ -471,6 +476,64 @@ fn select_tier_with_hysteresis(
         }
     }
     ChunkTier::Unloaded
+}
+
+/// Reason a valid request is temporarily deferred by current load.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AdmissionWait {
+    /// `in_flight_jobs >= max_in_flight_jobs`.
+    JobCap,
+    /// Aggregate reservation would exceed `max_in_flight_bytes` or overflow `u64`.
+    ByteCap,
+}
+
+/// Reason a request is rejected at admission until grid or config changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AdmissionRejection {
+    /// Active tier declared a zero-byte reservation for byte-consuming work.
+    ZeroEstimate,
+    /// Single request reservation exceeded `max_in_flight_bytes`.
+    ExceedsCap,
+}
+
+/// Checked admission result for one queued chunk load or derived proxy job.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdmissionDecision {
+    /// Request fits both caps; carries the checked aggregate reserved bytes.
+    Admit {
+        /// Aggregate in-flight reserved bytes after admitting this request.
+        next_in_flight_bytes: u64,
+    },
+    /// Valid request is deferred due to temporary pressure.
+    Wait(AdmissionWait),
+    /// Request is invalid or impossible under the current config cap.
+    Reject(AdmissionRejection),
+}
+
+/// Evaluates whether a byte-consuming job can be admitted without overflow or cap bypass.
+pub fn check_admission(
+    in_flight_jobs: usize,
+    in_flight_bytes: u64,
+    reserve_bytes: u64,
+    config: &AshfoxStreamingConfig,
+) -> AdmissionDecision {
+    if reserve_bytes == 0 {
+        return AdmissionDecision::Reject(AdmissionRejection::ZeroEstimate);
+    }
+    if reserve_bytes > config.max_in_flight_bytes {
+        return AdmissionDecision::Reject(AdmissionRejection::ExceedsCap);
+    }
+    if in_flight_jobs >= config.max_in_flight_jobs {
+        return AdmissionDecision::Wait(AdmissionWait::JobCap);
+    }
+    match in_flight_bytes.checked_add(reserve_bytes) {
+        Some(next_in_flight_bytes) if next_in_flight_bytes <= config.max_in_flight_bytes => {
+            AdmissionDecision::Admit {
+                next_in_flight_bytes,
+            }
+        }
+        Some(_) | None => AdmissionDecision::Wait(AdmissionWait::ByteCap),
+    }
 }
 
 /// Priority-queue ordering key with bounded starvation and deterministic tie breaking.

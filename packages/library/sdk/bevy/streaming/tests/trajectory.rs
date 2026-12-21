@@ -31,6 +31,29 @@ fn mk(mem: Option<Dir>, ap: AssetPlugin, c: AshfoxStreamingConfig) -> App {
 fn tick(a: &mut App, n: usize) {
     (0..n).for_each(|_| (a.update(), std::thread::yield_now()).1);
 }
+fn desc(cx: i32, p: Option<&str>, lb: [u64; 3], ch: usize) -> WorldChunkDescriptor {
+    let (mn, gp) = (
+        DVec3::new(cx as f64 * 64., 0., 0.),
+        p.map(|s| s.to_owned().into()),
+    );
+    WorldChunkDescriptor {
+        coord: ChunkCoord::new(cx, 0),
+        world_id: AssetKey::new("w").unwrap(),
+        bounds_min: mn,
+        bounds_max: mn + DVec3::new(64., 12., 64.),
+        lod_errors: [0., 0.5, 1.],
+        lod_distances: [64., 128., 256.],
+        level_paths: [None, gp.clone(), gp],
+        level_bytes: lb,
+        expected_children: ch,
+    }
+}
+fn mk_cfg() -> AshfoxStreamingConfig {
+    let (mut c, r) = (AshfoxStreamingConfig::default(), TierRadii::new);
+    c.tier_radii = [r(220., 260.), r(110., 140.), r(40., 60.)];
+    (c.max_in_flight_jobs, c.max_in_flight_bytes) = (2, 512);
+    c
+}
 fn mv(a: &mut App, es: &[Entity], x: f64) {
     let cs = rs::<AshfoxOriginConfig>(a).cell_size_m;
     let (c, l) = normalize_cell_local(GridCell::default(), DVec3::new(x, 0., 32.), cs).unwrap();
@@ -45,22 +68,9 @@ fn trajectories_budgets_hysteresis_starvation_and_cleanup() {
     for cx in 0..4 {
         let p = format!("chunks/c_{cx}_0.glb");
         let _ = (cx != 2).then(|| dir.insert_asset(Path::new(&p), glb.clone()));
-        let (mn, gp) = (DVec3::new(cx as f64 * 64., 0., 0.), Some(p.into()));
-        g.register_chunk(WorldChunkDescriptor {
-            coord: ChunkCoord::new(cx, 0),
-            world_id: AssetKey::new("w").unwrap(),
-            bounds_min: mn,
-            bounds_max: mn + DVec3::new(64., 12., 64.),
-            lod_errors: [0., 0.5, 1.],
-            lod_distances: [64., 128., 256.],
-            level_paths: [None, gp.clone(), gp],
-            level_bytes: [64, 256, 256],
-            expected_children: 5,
-        });
+        g.register_chunk(desc(cx, Some(&p), [64, 256, 256], 5));
     }
-    let (mut cfg, r) = (AshfoxStreamingConfig::default(), TierRadii::new);
-    cfg.tier_radii = [r(220., 260.), r(110., 140.), r(40., 60.)];
-    (cfg.max_in_flight_jobs, cfg.max_in_flight_bytes) = (2, 512);
+    let mut cfg = mk_cfg();
     (cfg.max_cached_handles, cfg.frame_cpu_budget_us) = (3, 100_000);
     (cfg.max_spawns_per_frame, cfg.max_despawns_per_frame) = (1, 1);
     (cfg.max_child_ops_per_frame, cfg.retry_max_ticks) = (2, 8);
@@ -80,7 +90,7 @@ fn trajectories_budgets_hysteresis_starvation_and_cleanup() {
     let (ev0, s, m) = (ev(&a), rs::<Ss>(&a), rs::<Mt>(&a));
     assert!(s.resident_tier(c2) == Unloaded && m.failed_loads >= 1 && m.total_io_bytes > 0);
     assert!(m.max_spawns_per_frame <= 1 && m.max_child_ops_per_frame <= 2);
-    assert!(m.peak_in_flight_jobs <= 2 && m.peak_in_flight_bytes <= 512);
+    assert!(m.peak_in_flight_jobs <= 2 && m.peak_reserved_bytes <= 512);
     dir.insert_asset(Path::new("chunks/c_2_0.glb"), glb);
     tick(&mut a, 16);
     assert_eq!(rs::<Ss>(&a).resident_tier(c2), Coarse);
@@ -122,6 +132,92 @@ fn trajectories_budgets_hysteresis_starvation_and_cleanup() {
     let (s, ci) = (rs::<Ss>(&a), rs::<ChunkCollisionIndex>(&a).len());
     let sum = s.in_flight_count() + s.queue_depth() + s.cached_handle_count();
     assert_eq!(sum + n + ci, 0);
+}
+#[test]
+fn admission_cap_overflow_proxy_and_shared_glb() {
+    use {AdmissionDecision::*, AdmissionRejection::*, AdmissionWait::*};
+    let cfg = mk_cfg();
+    let mut mc = cfg.clone();
+    mc.max_in_flight_bytes = u64::MAX;
+    let ad = |next_in_flight_bytes| Admit {
+        next_in_flight_bytes,
+    };
+    for (j, b, v, c, e) in [
+        (0, 0, 511, &cfg, ad(511)),
+        (0, 0, 512, &cfg, ad(512)),
+        (0, 0, 513, &cfg, Reject(ExceedsCap)),
+        (1, 1, 511, &cfg, ad(512)),
+        (1, 1, 512, &cfg, Wait(ByteCap)),
+        (1, 1, 513, &cfg, Reject(ExceedsCap)),
+        (0, 0, 0, &cfg, Reject(ZeroEstimate)),
+        (0, 0, u64::MAX, &cfg, Reject(ExceedsCap)),
+        (1, u64::MAX - 10, 20, &mc, Wait(ByteCap)),
+        (1, u64::MAX - 10, 10, &mc, ad(u64::MAX)),
+    ] {
+        assert_eq!(check_admission(j, b, v, c), e);
+    }
+    let glb = b"glTF\x02\0\0\0\x30\0\0\0\x1c\0\0\0JSON{\"nodes\":[{\"name\":\"LOD0\"}]} ".to_vec();
+    let (dir, c) = (Dir::default(), [0, 1, 2, 3].map(|x| ChunkCoord::new(x, 0)));
+    dir.insert_asset(Path::new("chunks/s.glb"), glb.clone());
+    let run = |d, items: &[(i32, Option<&str>, [u64; 3])], x: f64| {
+        let mut g = WorldGrid::default();
+        for &(cx, p, lb) in items {
+            g.register_chunk(desc(cx, p, lb, 1));
+        }
+        let mut a = mk(d, AssetPlugin::default(), cfg.clone());
+        a.add_observer(|e: On<AshfoxChunkRejected>, mut l: ResMut<Log>| l.0.push(e.coord));
+        a.insert_resource(g);
+        let cam = a.world_mut().spawn((Fo, Sa::default())).id();
+        a.world_mut().resource_mut::<NextState<_>>().set(Ph::Active);
+        mv(&mut a, &[cam], x);
+        tick(&mut a, 12);
+        (a, cam)
+    };
+    let rt = |x: &App, i: usize| rs::<Ss>(x).resident_tier(c[i]);
+    let rr = |x: &App, i: usize| rs::<Ss>(x).rejected_reason(c[i]);
+    let (s, l) = (Some("chunks/s.glb"), [64, 256, 513]);
+    let it = [
+        (0, s, l),
+        (1, s, [64, 256, 256]),
+        (2, s, [0; 3]),
+        (3, None, [513; 3]),
+    ];
+    let (mut a, cam) = run(Some(dir), &it, 10.);
+    let m = rs::<Mt>(&a);
+    assert!(rt(&a, 0) == Unloaded && rr(&a, 0) == Some(ExceedsCap) && rt(&a, 1) == Coarse);
+    assert!(rr(&a, 2) == Some(ZeroEstimate) && rr(&a, 3) == Some(ExceedsCap));
+    assert!(m.total_io_bytes == glb.len() as u64 && m.max_wait_frames_observed == 0);
+    assert!(m.peak_reserved_bytes <= 512 && rs::<Log>(&a).0.contains(&c[0]));
+    mv(&mut a, &[cam], 130.);
+    tick(&mut a, 12);
+    let (m, rej) = (rs::<Mt>(&a), rs::<Mt>(&a).rejected_requests);
+    assert!(rt(&a, 0) == Coarse && rt(&a, 1) == Full && m.handle_reuses >= 2);
+    assert_eq!(m.total_io_bytes, glb.len() as u64);
+    mv(&mut a, &[cam], 10.);
+    tick(&mut a, 16);
+    assert!(rt(&a, 0) == Coarse && rr(&a, 0) == Some(ExceedsCap));
+    assert_eq!(rs::<Mt>(&a).rejected_requests, rej + 3);
+    tick(&mut a, 12);
+    assert_eq!(rs::<Mt>(&a).rejected_requests, rej + 3);
+    let (a2, _) = run(None, &[(0, None, [512; 3]), (1, None, [0; 3])], 200.);
+    assert!(rt(&a2, 0) == Horizon && rr(&a2, 1) == Some(ZeroEstimate));
+    assert!(rs::<Mt>(&a2).peak_reserved_bytes == 512 && rs::<Mt>(&a2).total_io_bytes == 0);
+    let cap = |x: &mut App, b| {
+        x.world_mut()
+            .resource_mut::<AshfoxStreamingConfig>()
+            .max_in_flight_bytes = b
+    };
+    cap(&mut a, 1024);
+    tick(&mut a, 12);
+    assert_eq!(rt(&a, 0), Full);
+    cap(&mut a, 256);
+    a.world_mut()
+        .resource_scope(|w, mut s: Mut<Ss>| s.cancel_chunk(c[0], &mut w.resource_mut::<Mt>()));
+    a.world_mut().resource_mut::<NextState<_>>().set(Ph::Idle);
+    tick(&mut a, 4);
+    let s = rs::<Ss>(&a);
+    let sum = s.in_flight_count() + s.queue_depth() + s.cached_handle_count();
+    assert_eq!(s.in_flight_bytes() + sum as u64, 0);
 }
 #[test]
 fn standalone_collision_sidecars_queries_and_dedup() {
