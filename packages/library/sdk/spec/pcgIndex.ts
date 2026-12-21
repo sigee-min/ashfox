@@ -290,12 +290,14 @@ const readHlodRecord = (
 ): PcgHlodRecord => {
   const rec = checkPcgRecord(value, PCG_HLOD_WIRE, label);
   const level = assertPcgU32(rec.level, `${label}.level`);
+  if (level === 0) failPcg(`${label}.level 0 is reserved for chunk records`);
   const expectedSpan = pcgHlodSpanForLevel(level);
   if (expectedSpan === undefined) failPcg(`${label}.level ${level} is out of range`);
   const spanM = assertPcgU32(rec.spanM, `${label}.spanM`);
   if (spanM !== expectedSpan) failPcg(`${label}.spanM ${spanM} must equal ${expectedSpan}`);
   const tx = assertPcgI32(rec.tx, `${label}.tx`);
   const tz = assertPcgI32(rec.tz, `${label}.tz`);
+  const parentKey = pcgTileKey({ level, tx, tz });
   const bounds = pcgValidateBounds3(rec.boundsMin, rec.boundsMax, `${label}.bounds`);
   pcgAssertBoundsXzMatch(bounds, pcgCellBounds(tx, tz, spanM), label);
   const rawChildren = rec.children as readonly unknown[];
@@ -311,6 +313,10 @@ const readHlodRecord = (
       failPcg(`${label}.children must be sorted and unique`);
     const childSpan = pcgHlodSpanForLevel(child.level);
     if (childSpan === undefined) failPcg(`${label}.children[${i}].level is out of range`);
+    const childKey = pcgTileKey(child);
+    if (childKey === parentKey) failPcg(`HLOD self-cycle detected at tile '${parentKey}'`);
+    if (child.level >= level)
+      failPcg(`HLOD cycle or invalid level descent '${parentKey}' -> '${childKey}'`);
     const childBounds = pcgTileBounds(child, bounds.min[1], bounds.max[1]);
     if (!pcgContainsBounds3(bounds, childBounds))
       failPcg(`${label}.children[${i}] lies outside parent tile bounds`);
@@ -337,28 +343,21 @@ const readHlodRecord = (
   };
 };
 
-const assertAcyclicHlod = (nodes: readonly PcgHlodRecord[]): void => {
-  const byKey = new Map<string, PcgHlodRecord>();
-  for (const node of nodes) byKey.set(pcgTileKey(node), node);
-  const state = new Map<string, 1 | 2>();
-  const visit = (key: string): void => {
-    const cur = state.get(key);
-    if (cur === 1) failPcg(`HLOD cycle detected at tile '${key}'`);
-    if (cur === 2) return;
-    state.set(key, 1);
-    const node = byKey.get(key);
-    if (node) {
-      for (const child of node.children) {
-        const ck = pcgTileKey(child);
-        if (ck === key) failPcg(`HLOD self-cycle detected at tile '${key}'`);
-        if (byKey.has(ck) && byKey.get(ck)!.level >= node.level)
-          failPcg(`HLOD cycle or inverted level edge '${key}' -> '${ck}'`);
-        visit(ck);
+const assertHlodClosure = (
+  hlodByKey: ReadonlyMap<string, PcgHlodRecord>,
+  chunkKeys: ReadonlySet<string>,
+): void => {
+  for (const [parentKey, node] of hlodByKey) {
+    for (const child of node.children) {
+      const childKey = pcgTileKey(child);
+      if (child.level === 0) {
+        if (!chunkKeys.has(childKey))
+          failPcg(`HLOD tile '${parentKey}' references missing chunk child '${childKey}'`);
+      } else if (!hlodByKey.has(childKey)) {
+        failPcg(`HLOD tile '${parentKey}' references missing HLOD child '${childKey}'`);
       }
     }
-    state.set(key, 2);
-  };
-  for (const key of byKey.keys()) visit(key);
+  }
 };
 
 const readPageChunks = (
@@ -454,7 +453,6 @@ export const readPcgRegionPage = (
       failPcg('page.hlod must be sorted and unique by (level, tz, tx)');
     hlod.push(h);
   }
-  assertAcyclicHlod(hlod);
   return {
     schemaVersion: PCG_SCHEMA_VERSION,
     worldId: macro.worldId,
@@ -546,7 +544,31 @@ export const readPcgTile = (
   return findChunkInPage(page, cx, cz);
 };
 
-/** Validates all pages in a sparse index, global placement uniqueness and owner refs. */
+const collectPageRecords = (
+  page: PcgRegionPage,
+  allPlacements: Map<string, string>,
+  globalRefs: { readonly id: string; readonly ownerCell: PcgCoord2 }[],
+  chunkKeys: Set<string>,
+  hlodByKey: Map<string, PcgHlodRecord>,
+): void => {
+  for (const ch of page.chunks) {
+    const chunkKey = pcgTileKey({ level: 0, tx: ch.cx, tz: ch.cz });
+    if (chunkKeys.has(chunkKey)) failPcg(`duplicate global chunk address '${chunkKey}'`);
+    chunkKeys.add(chunkKey);
+    for (const p of ch.placements) {
+      if (allPlacements.has(p.id)) failPcg(`duplicate global placement ID '${p.id}'`);
+      allPlacements.set(p.id, pcgCellKey(p.ownerCell[0], p.ownerCell[1]));
+    }
+    for (const ref of ch.placementRefs) globalRefs.push(ref);
+  }
+  for (const h of page.hlod) {
+    const hlodKey = pcgTileKey(h);
+    if (hlodByKey.has(hlodKey)) failPcg(`duplicate global HLOD tile address '${hlodKey}'`);
+    hlodByKey.set(hlodKey, h);
+  }
+};
+
+/** Validates all pages in a sparse index, global placement ownership and HLOD closure. */
 export const validatePcgIndex = (
   macro: PcgMacroIndex,
   pagesByPath: ReadonlyMap<string, Uint8Array>,
@@ -554,19 +576,13 @@ export const validatePcgIndex = (
   const pages: PcgRegionPage[] = [];
   const allPlacements = new Map<string, string>();
   const globalRefs: { readonly id: string; readonly ownerCell: PcgCoord2 }[] = [];
-  const allHlod: PcgHlodRecord[] = [];
+  const chunkKeys = new Set<string>();
+  const hlodByKey = new Map<string, PcgHlodRecord>();
   for (const loc of macro.pages) {
     const bytes = pagesByPath.get(loc.path);
     if (!bytes) failPcg(`missing page payload at '${loc.path}'`);
     const page = decodePcgPageBytes(bytes, macro, loc);
-    for (const ch of page.chunks) {
-      for (const p of ch.placements) {
-        if (allPlacements.has(p.id)) failPcg(`duplicate global placement ID '${p.id}'`);
-        allPlacements.set(p.id, pcgCellKey(p.ownerCell[0], p.ownerCell[1]));
-      }
-      for (const ref of ch.placementRefs) globalRefs.push(ref);
-    }
-    for (const h of page.hlod) allHlod.push(h);
+    collectPageRecords(page, allPlacements, globalRefs, chunkKeys, hlodByKey);
     pages.push(page);
   }
   for (const ref of globalRefs) {
@@ -576,7 +592,7 @@ export const validatePcgIndex = (
         `placementRef '${ref.id}' references absent owner (${ref.ownerCell[0]},${ref.ownerCell[1]})`,
       );
   }
-  assertAcyclicHlod(allHlod);
+  assertHlodClosure(hlodByKey, chunkKeys);
   return pages;
 };
 
@@ -741,6 +757,130 @@ export interface PcgInvalidVector {
   readonly expected: RegExp;
   readonly run: () => void;
 }
+
+const makeSampleHlod = (
+  level: number,
+  tx: number,
+  tz: number,
+  children: readonly PcgTileAddress[],
+): PcgHlodRecord => {
+  const spanM = pcgHlodSpanForLevel(level)!;
+  const b = pcgCellBounds(tx, tz, spanM);
+  const boundsMin: readonly [number, number, number] = [b.minX, 0, b.minZ];
+  const boundsMax: readonly [number, number, number] = [b.maxX, 64, b.maxZ];
+  return {
+    level,
+    tx,
+    tz,
+    spanM,
+    maxErrorM: Math.max(0, level - 1),
+    boundsMin,
+    boundsMax,
+    children,
+    artifacts: [
+      {
+        kind: 'mesh',
+        path: pcgCanonicalHlodPath(level, tx, tz, 'mesh'),
+        layout: 'gltf_glb_v2',
+        codec: 'meshopt',
+        byteLength: 2048,
+        digest: ZERO_DIGEST,
+        boundsMin,
+        boundsMax,
+      },
+    ],
+  };
+};
+
+const makeHlodInvalidVectors = (
+  macro: PcgMacroIndex,
+  pNeg: PcgRegionPage,
+  pPos: PcgRegionPage,
+  encNeg: { readonly bytes: Uint8Array },
+  reEncode: (
+    page: PcgRegionPage,
+    idx: 0 | 1,
+  ) => { readonly nextMacro: PcgMacroIndex; readonly enc: { readonly bytes: Uint8Array } },
+): PcgInvalidVector[] => {
+  const validateWithPos = (page: PcgRegionPage): void => {
+    const { nextMacro, enc } = reEncode(page, 1);
+    validatePcgIndex(
+      nextMacro,
+      new Map([
+        [nextMacro.pages[0]!.path, encNeg.bytes],
+        [nextMacro.pages[1]!.path, enc.bytes],
+      ]),
+    );
+  };
+  return [
+    {
+      name: 'hlod_missing_intermediate_child',
+      expected: /HLOD tile '4:0,0' references missing HLOD child '3:0,0'/,
+      run: () =>
+        validateWithPos({ ...pPos, hlod: [makeSampleHlod(4, 0, 0, [{ level: 3, tx: 0, tz: 0 }])] }),
+    },
+    {
+      name: 'hlod_missing_chunk_child',
+      expected: /HLOD tile '3:0,0' references missing chunk child '0:3,3'/,
+      run: () =>
+        validateWithPos({
+          ...pPos,
+          hlod: [{ ...pPos.hlod[0]!, children: [{ level: 0, tx: 3, tz: 3 }] }],
+        }),
+    },
+    {
+      name: 'hlod_invalid_descent',
+      expected: /HLOD cycle or invalid level descent '3:0,0' -> '3:1,0'/,
+      run: () => {
+        const bad: PcgRegionPage = {
+          ...pPos,
+          hlod: [{ ...pPos.hlod[0]!, children: [{ level: 3, tx: 1, tz: 0 }] }],
+        };
+        const { nextMacro, enc } = reEncode(bad, 1);
+        readPcgRegionPage(
+          JSON.parse(UTF8_DECODER.decode(enc.bytes)),
+          nextMacro,
+          nextMacro.pages[1]!,
+        );
+      },
+    },
+    {
+      name: 'hlod_duplicate_global_address',
+      expected: /duplicate global HLOD tile address '5:-1,0'/,
+      run: () => {
+        const l5 = makeSampleHlod(5, -1, 0, []);
+        const e0 = encodePcgRegionPage({ ...pNeg, hlod: [l5] });
+        const e1 = encodePcgRegionPage({ ...pPos, hlod: [pPos.hlod[0]!, l5] });
+        const nextMacro: PcgMacroIndex = {
+          ...macro,
+          pages: [
+            { ...macro.pages[0]!, digest: e0.digest, byteLength: e0.byteLength },
+            { ...macro.pages[1]!, digest: e1.digest, byteLength: e1.byteLength },
+          ],
+        };
+        validatePcgIndex(
+          nextMacro,
+          new Map([
+            [nextMacro.pages[0]!.path, e0.bytes],
+            [nextMacro.pages[1]!.path, e1.bytes],
+          ]),
+        );
+      },
+    },
+    {
+      name: 'hlod_level_zero_record',
+      expected: /level 0 is reserved for chunk records/,
+      run: () => {
+        const { nextMacro, enc } = reEncode({ ...pPos, hlod: [makeSampleHlod(0, 0, 0, [])] }, 1);
+        readPcgRegionPage(
+          JSON.parse(UTF8_DECODER.decode(enc.bytes)),
+          nextMacro,
+          nextMacro.pages[1]!,
+        );
+      },
+    },
+  ];
+};
 
 /** Portable valid and invalid conformance vectors for Three.js and Bevy runners. */
 export const PCG_CONFORMANCE_VECTORS = (() => {
@@ -919,6 +1059,7 @@ export const PCG_CONFORMANCE_VECTORS = (() => {
         decodePcgPageBytes(enc.bytes, nextMacro, nextMacro.pages[0]!);
       },
     },
+    ...makeHlodInvalidVectors(macro, pNeg, pPos, encNeg, reEncode),
   ];
   return Object.freeze({
     valid: Object.freeze({ macro, pages: baseMap(), pNeg, pPos }),
