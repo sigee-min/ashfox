@@ -1,3 +1,21 @@
+	func _validate_and_decode_chunk_sub(cx: int, cz: int, meta: Dictionary, sub_bin: PackedByteArray) -> Dictionary:
+		var raw_sub_path: Variant = meta.get("subBinPath", "")
+		var declared_sub := str(raw_sub_path) if raw_sub_path != null else ""
+		var sub_raw := sub_bin
+		if not declared_sub.is_empty() and sub_raw.is_empty():
+			if not AshfoxWorldChunkImport._safe_rel_path(declared_sub):
+				return {"ok": false, "error": "Unsafe subBinPath: %s" % declared_sub, "sub": {}}
+			if not base_dir.is_empty():
+				var full_sub := base_dir.path_join(declared_sub)
+				if FileAccess.file_exists(full_sub):
+					sub_raw = FileAccess.get_file_as_bytes(full_sub)
+		if declared_sub.is_empty() and sub_raw.is_empty():
+			return {"ok": true, "error": "", "sub": {}}
+		var sub_data := _decode_sub_spans(sub_raw)
+		if sub_data.is_empty():
+			return {"ok": false, "error": "Invalid or missing ASUB sidecar for chunk (%d, %d)" % [cx, cz], "sub": {}}
+		return {"ok": true, "error": "", "sub": sub_data}
+
 	func register_chunk(cx: int, cz: int, node: Node3D, nav_bin := PackedByteArray(), height_bin := PackedByteArray(), sub_bin := PackedByteArray(), glb := PackedByteArray(), gi_bin := PackedByteArray()) -> bool:
 		if _disposed:
 			if node != null:
@@ -12,26 +30,13 @@
 				node.queue_free()
 			push_error(str(gi_res["error"]))
 			return false
-		var declared_sub := str(meta.get("subBinPath", ""))
-		var sub_raw := sub_bin
-		if not declared_sub.is_empty() and sub_raw.is_empty():
-			if not AshfoxWorldChunkImport._safe_rel_path(declared_sub):
-				if node != null:
-					node.queue_free()
-				push_error("Unsafe subBinPath: %s" % declared_sub)
-				return false
-			if not base_dir.is_empty():
-				var full_sub := base_dir.path_join(declared_sub)
-				if FileAccess.file_exists(full_sub):
-					sub_raw = FileAccess.get_file_as_bytes(full_sub)
-		var sub_data := {}
-		if not declared_sub.is_empty() or not sub_raw.is_empty():
-			sub_data = _decode_sub_spans(sub_raw)
-			if sub_data.is_empty():
-				if node != null:
-					node.queue_free()
-				push_error("Invalid or missing ASUB sidecar for chunk (%d, %d)" % [cx, cz])
-				return false
+		var sub_res := _validate_and_decode_chunk_sub(cx, cz, meta, sub_bin)
+		if not bool(sub_res["ok"]):
+			if node != null:
+				node.queue_free()
+			push_error(str(sub_res["error"]))
+			return false
+		var sub_data: Dictionary = sub_res["sub"]
 		unload_chunk(cx, cz)
 		var water_out: Array = []
 		var flora_out := {}

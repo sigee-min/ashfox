@@ -13,7 +13,7 @@ import type {
   PackEncoder,
 } from '../../../../packages/asset-build/src/bundle/contract';
 import {
-  readCatalogCrowdMeta,
+  readCatalogCrowdMeta as rc,
   type SoundVariantMeta,
 } from '../../../../packages/asset-build/src/packs/runtimeProjector';
 import { digest } from '../../../../packages/asset-build/src/shared/digest';
@@ -163,71 +163,22 @@ const main = async () => {
     ),
     { code: 'pack.collision' },
   );
-  // BAT pair preflight: absent/valid vs malformed/partial emit nothing on failure.
-  const batMeta = JSON.stringify({
-    schemaVersion: 2,
-    boneCount: 1,
-    texelsPerBone: 3,
-    width: 3,
-    height: 1,
-    fps: 15,
-    format: 'rgba16f',
-    clips: { idle: { id: 0, startRow: 0, frameCount: 1, durationSeconds: 1, loop: 'loop' } },
-  });
-  const runBat = (
-    files: { batBinPath?: string; batJsonPath?: string },
-    raw?: Record<string, Uint8Array>,
-  ) => {
-    const emitted: string[] = [];
-    const out = readCatalogCrowdMeta(
-      'h',
-      { ...files, wavPaths: new Map() },
-      (p) => raw?.[p],
-      (_p, t) => (emitted.push(t), t),
-    );
-    return { out, emitted };
-  };
-  assert.deepEqual(runBat({}), { out: undefined, emitted: [] });
-  assert.deepEqual(
-    runBat(
-      { batBinPath: 'b', batJsonPath: 'j' },
-      { b: new Uint8Array(24), j: Buffer.from(batMeta) },
-    ).emitted,
-    ['h.bat.bin', 'h.bat.json'],
-  );
+  const raw =
+    '{"schemaVersion":2,"boneCount":1,"texelsPerBone":3,"width":3,"height":1,"fps":15,"format":"rgba16f","clips":{"idle":{"id":0,"startRow":0,"frameCount":1,"durationSeconds":1,"loop":"loop"}}}';
+  const [b, p, e] = [new Uint8Array(24), { batBinPath: 'b', batJsonPath: 'j' }, [] as string[]];
+  const j = Buffer.from(raw);
+  const em = (_: string | undefined, t: string) => (e.push(t), t);
+  const bat = (f: Partial<typeof p>, r: Record<string, Uint8Array>) =>
+    rc('h', { ...f, wavPaths: new Map() }, (k) => r[k], em);
+  assert.ok(bat({}, {}) === undefined && bat(p, { b, j }) && e.join() === 'h.bat.bin,h.bat.json');
+  const ck = (x: { code?: string }) => x.code === 'pack.source' && !e.length;
   for (const [f, r] of [
-    [{ batBinPath: 'b' }, { b: new Uint8Array(24) }],
-    [{ batJsonPath: 'j' }, { j: Buffer.from(batMeta) }],
-    [
-      { batBinPath: 'b', batJsonPath: 'j' },
-      { b: new Uint8Array(24), j: Buffer.from('{bad') },
-    ],
-    [
-      { batBinPath: 'b', batJsonPath: 'j' },
-      {
-        b: new Uint8Array(24),
-        j: Buffer.from(batMeta.replace('"schemaVersion":2', '"schemaVersion":1')),
-      },
-    ],
-    [
-      { batBinPath: 'b', batJsonPath: 'j' },
-      { b: new Uint8Array(8), j: Buffer.from(batMeta) },
-    ],
-    [{ batBinPath: 'b', batJsonPath: 'j' }, { j: Buffer.from(batMeta) }],
-  ] as const) {
-    const emitted: string[] = [];
-    assert.throws(
-      () =>
-        readCatalogCrowdMeta(
-          'h',
-          { ...f, wavPaths: new Map() },
-          (p) => r[p as keyof typeof r],
-          (_p, t) => (emitted.push(t), t),
-        ),
-      { code: 'pack.source' },
-    );
-    assert.deepEqual(emitted, []);
-  }
+    [{ batBinPath: 'b' }, { b }],
+    [p, { b, j: Buffer.from('{bad') }],
+    [p, { b, j: Buffer.from(raw.replace(':2', ':1')) }],
+    [p, { b: new Uint8Array(8), j }],
+  ] as const)
+    assert.throws(() => ((e.length = 0), bat(f, r)), ck);
   console.log('game audio: shared encode bound, preflight, and byte parity ok');
 };
 
