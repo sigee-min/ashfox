@@ -258,15 +258,14 @@ export class VoxelRayGridResidency {
     this.indirectionTex.needsUpdate = true;
   }
 
-  private recenterForBounds(
-    minBx: number,
-    maxBx: number,
-    minBy: number,
-    maxBy: number,
-    minBz: number,
-    maxBz: number,
-  ): void {
-    const [ix, iy, iz] = this.cfg.indirectionBricks;
+  private liveBounds(
+    minBx = Infinity,
+    maxBx = -Infinity,
+    minBy = Infinity,
+    maxBy = -Infinity,
+    minBz = Infinity,
+    maxBz = -Infinity,
+  ): readonly [number, number, number, number, number, number] | null {
     for (const c of this.chunkOwners.values()) {
       minBx = Math.min(minBx, c.minBx);
       maxBx = Math.max(maxBx, c.maxBx);
@@ -283,11 +282,44 @@ export class VoxelRayGridResidency {
       minBz = Math.min(minBz, e.bz);
       maxBz = Math.max(maxBz, e.bz);
     }
-    this.originBrick[0] = Math.floor((minBx + maxBx - ix + 1) * 0.5);
-    this.originBrick[1] = Math.floor((minBy + maxBy - iy + 1) * 0.5);
-    this.originBrick[2] = Math.floor((minBz + maxBz - iz + 1) * 0.5);
+    return Number.isFinite(minBx) ? [minBx, maxBx, minBy, maxBy, minBz, maxBz] : null;
+  }
+
+  private recenterForBounds(
+    minBx?: number,
+    maxBx?: number,
+    minBy?: number,
+    maxBy?: number,
+    minBz?: number,
+    maxBz?: number,
+  ): boolean {
+    const bounds = this.liveBounds(minBx, maxBx, minBy, maxBy, minBz, maxBz);
+    if (!bounds) {
+      this.hasOrigin = false;
+      return false;
+    }
+    const [loX, hiX, loY, hiY, loZ, hiZ] = bounds;
+    if (this.hasOrigin && this.fitsWindow(loX, loY, loZ) && this.fitsWindow(hiX, hiY, hiZ)) {
+      return false;
+    }
+    const [ix, iy, iz] = this.cfg.indirectionBricks;
+    const nextX = Math.floor((loX + hiX - ix + 1) * 0.5);
+    const nextY = Math.floor((loY + hiY - iy + 1) * 0.5);
+    const nextZ = Math.floor((loZ + hiZ - iz + 1) * 0.5);
+    if (
+      this.hasOrigin &&
+      nextX === this.originBrick[0] &&
+      nextY === this.originBrick[1] &&
+      nextZ === this.originBrick[2]
+    ) {
+      return false;
+    }
+    this.originBrick[0] = nextX;
+    this.originBrick[1] = nextY;
+    this.originBrick[2] = nextZ;
     this.hasOrigin = true;
     this.rebuildIndirection();
+    return true;
   }
 
   private fitsWindow(bx: number, by: number, bz: number): boolean {
@@ -443,7 +475,7 @@ export class VoxelRayGridResidency {
     originZ: number,
   ): number {
     if (this.disposed || !this.cfg.enabled) return 0;
-    this.unloadChunk(owner);
+    this.removeChunk(owner, false);
     const minBx = Math.floor(originX / VOXEL_RAY_BRICK_SIZE);
     const maxBx = minBx + Math.max(1, Math.round(chunkSpanM / VOXEL_RAY_BRICK_SIZE)) - 1;
     const minBz = Math.floor(originZ / VOXEL_RAY_BRICK_SIZE);
@@ -454,12 +486,7 @@ export class VoxelRayGridResidency {
     for (const b of payload.bricks) occupiedSet.add(voxelGiBrickKey(b.bx, b.by, b.bz));
 
     let dirtyMask = 0;
-    if (
-      !this.hasOrigin ||
-      !this.fitsWindow(minBx, payload.minBy, minBz) ||
-      !this.fitsWindow(maxBx, payload.maxBy, maxBz)
-    ) {
-      this.recenterForBounds(minBx, maxBx, payload.minBy, payload.maxBy, minBz, maxBz);
+    if (this.recenterForBounds(minBx, maxBx, payload.minBy, payload.maxBy, minBz, maxBz)) {
       dirtyMask |= DIRTY_INDIR;
     }
 
@@ -510,7 +537,7 @@ export class VoxelRayGridResidency {
     return this.drainPending(cap);
   }
 
-  unloadChunk(owner: string): boolean {
+  private removeChunk(owner: string, recenter: boolean): boolean {
     const owned = this.chunkOwners.get(owner);
     if (!owned) return false;
     this.chunkOwners.delete(owner);
@@ -536,9 +563,16 @@ export class VoxelRayGridResidency {
       this.writeIndirCell(entry.bx, entry.by, entry.bz, 0, 0);
       dirtyMask |= DIRTY_ALL;
     }
-    if (this.chunkOwners.size === 0) this.hasOrigin = false;
+    if (recenter) {
+      if (this.chunkOwners.size === 0) this.hasOrigin = false;
+      else if (this.recenterForBounds()) dirtyMask |= DIRTY_INDIR;
+    }
     if (dirtyMask !== 0) this.markTexDirty(dirtyMask);
     return true;
+  }
+
+  unloadChunk(owner: string): boolean {
+    return this.removeChunk(owner, true);
   }
 
   /** Marks all resident 3D textures dirty for full replay after WebGL context restoration. */
