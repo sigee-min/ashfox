@@ -12,7 +12,7 @@ import {
   measurePostQuantizeSlope,
 } from './corridor';
 import { CLEARANCE_DECK, corridorLevelsAt, markCorridorClearanceCell } from './corridorClearance';
-import { applyCorridorCivilGrading } from './corridorGrade';
+import { applyCorridorCivilGrading, buildCorridorRetainingWalls } from './corridorGrade';
 import { sampleGridBilinear } from './noise';
 import { prepareRoadBridgesAndBanks, type ResolvedBridgePlan } from './bridgeSynth';
 import type { WorldCompiledRoad, WorldCompiledSettlement, WorldLake } from './contract';
@@ -393,6 +393,54 @@ const validateRoutedGradeMode = (
   });
 };
 
+const applyCorridorDampAndWalls = (
+  ctx: RoadCompileCtx,
+  item: RoadItem,
+  base: Float32Array,
+  points: readonly (readonly [number, number, number])[],
+  decks: readonly BridgeDeckFootprint[],
+) => {
+  if ((item.noiseDamp ?? 0) <= 0) return [];
+  const grid = {
+    gridSize: ctx.gridSize,
+    size: ctx.source.terrain.size,
+    cellSize: ctx.cellSize,
+  };
+  const filtered = applyCorridorCivilGrading(
+    base,
+    grid,
+    ctx.roadMask,
+    [
+      {
+        id: item.name,
+        width: item.width,
+        points,
+        noiseDamp: item.noiseDamp,
+        ...(item.smoothRadius !== undefined ? { smoothRadius: item.smoothRadius } : {}),
+        ...(item.falloffRadius !== undefined ? { falloffRadius: item.falloffRadius } : {}),
+        ...(item.retainingThreshold !== undefined
+          ? { retainingThreshold: item.retainingThreshold }
+          : {}),
+        ...(item.edgeBlend !== undefined ? { edgeBlend: item.edgeBlend } : {}),
+      },
+    ],
+    {
+      isExcluded: (idx) =>
+        Boolean(ctx.lockedPads[idx]) ||
+        ctx.water.riverMask[idx]! > 0.25 ||
+        ctx.water.waterLevel[idx]! >= ctx.heights[idx]! - 0.1,
+    },
+  );
+  for (let i = 0; i < filtered.touched.length; i += 1) {
+    if (filtered.touched[i]) ctx.heights[i] = filtered.heights[i]!;
+  }
+  return buildCorridorRetainingWalls(
+    filtered,
+    grid,
+    decks.length ? (wx, wz) => decks.some((d) => isPointOnBridgeDeck(d, wx, wz)) : undefined,
+  );
+};
+
 /** Grades a routed road or trail entry along its bridge-aligned and switchback-adjusted path. */
 export const gradeSingleRoutedEntry = (
   ctx: RoadCompileCtx,
@@ -432,36 +480,13 @@ export const gradeSingleRoutedEntry = (
         Math.round(sampleGridBilinear(ctx.heights, ctx.gridSize, ctx.source.terrain.size, x, z)),
     ),
   );
-  if ((item.noiseDamp ?? 0) > 0) {
-    const filtered = applyCorridorCivilGrading(
-      preGrade ?? ctx.heights,
-      { gridSize: ctx.gridSize, size: ctx.source.terrain.size, cellSize: ctx.cellSize },
-      ctx.roadMask,
-      [
-        {
-          id: item.name,
-          width: item.width,
-          points: graded.points,
-          noiseDamp: item.noiseDamp,
-          ...(item.smoothRadius !== undefined ? { smoothRadius: item.smoothRadius } : {}),
-          ...(item.falloffRadius !== undefined ? { falloffRadius: item.falloffRadius } : {}),
-          ...(item.retainingThreshold !== undefined
-            ? { retainingThreshold: item.retainingThreshold }
-            : {}),
-          ...(item.edgeBlend !== undefined ? { edgeBlend: item.edgeBlend } : {}),
-        },
-      ],
-      {
-        isExcluded: (idx) =>
-          Boolean(ctx.lockedPads[idx]) ||
-          ctx.water.riverMask[idx]! > 0.25 ||
-          ctx.water.waterLevel[idx]! >= ctx.heights[idx]! - 0.1,
-      },
-    );
-    for (let i = 0; i < filtered.touched.length; i += 1) {
-      if (filtered.touched[i]) ctx.heights[i] = filtered.heights[i]!;
-    }
-  }
+  const retainingWalls = applyCorridorDampAndWalls(
+    ctx,
+    item,
+    preGrade ?? ctx.heights,
+    graded.points,
+    decks,
+  );
   return {
     name: item.name,
     kind,
@@ -472,6 +497,7 @@ export const gradeSingleRoutedEntry = (
     maxSlopeLimit: item.maxSlope,
     actualMaxSlope,
     points: graded.points,
+    ...(retainingWalls.length ? { retainingWalls } : {}),
   };
 };
 
