@@ -4,15 +4,21 @@ import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 import type { WindowStyle, WorldProduct } from '../../src/compiler/world/contract';
 import { windowToneForBox } from '../../src/compiler/world/windowStyle';
+import { columnLevel } from '../../src/compiler/world/placement';
 import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { emitChunkArchTrims } from '../../src/export/targets/gltf/world/worldArchTrims';
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
-import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
+import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
+import {
+  buildWorldChunkArtifact,
+  prepareWorldChunk,
+} from '../../src/export/targets/gltf/world/worldGltf';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh, finePipeline } from '../../src/export/targets/gltf/world/worldMesh';
 import { emitWorldLeafBlocks } from '../../src/export/targets/gltf/world/worldLeafBlocks';
 import { leafVoxelIndex } from '../../src/export/targets/gltf/world/worldLeafVolume';
 import { preparedRegion } from '../../src/export/targets/gltf/world/worldRegionCache';
+import { getExactChunkScatters } from '../../src/export/targets/gltf/world/worldTreeIndex';
 import * as THREE from 'three';
 import {
   VOXEL_GI_BRICK_CORE,
@@ -41,9 +47,8 @@ import { createPhase2FrameController } from '../../../library/sdk/three/core/tem
 import { createThreeVoxelGiPass } from '../../../library/sdk/three/core/voxelGi';
 import { VoxelRayGridResidency } from '../../../library/sdk/three/core/voxelGi/rayGrid';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
-
 import { assertValidGlb, decodePrimitive, parseGlb, parseGlbJson } from '../support/glb';
-import { assertPineScatter, sha256 } from '../support/worldgltf';
+import { sha256 } from '../support/worldgltf';
 import { quickWorld } from '../support/worldqa';
 const runTests = async (): Promise<void> => {
   // Verify non-divisible chunk_size stays strictly within chunk bounds at LOD2 (stepM = 4)
@@ -58,10 +63,11 @@ world odd_extent {
   const oddProd = compileTestWorld(oddUnit);
   const oddLod2 = buildVoxelRegionMesh(oddProd, -130, -130, 130, 4);
   for (let i = 0; i < oddLod2.terrain.positions.length; i += 3) {
-    const px = oddLod2.terrain.positions[i]!;
-    const pz = oddLod2.terrain.positions[i + 2]!;
-    assert.ok(px >= -130 - 1e-4 && px <= 1e-4, `LOD2 x=${px} exceeded chunk [-130, 0]`);
-    assert.ok(pz >= -130 - 1e-4 && pz <= 1e-4, `LOD2 z=${pz} exceeded chunk [-130, 0]`);
+    const [px, pz] = [oddLod2.terrain.positions[i]!, oddLod2.terrain.positions[i + 2]!];
+    assert.ok(
+      px >= -130 - 1e-4 && px <= 1e-4 && pz >= -130 - 1e-4 && pz <= 1e-4,
+      `LOD2 ${px},${pz}`,
+    );
   }
   const oddParsed = parseGlb(buildWorldHorizonGlb(oddProd));
   const oddNode = oddParsed.doc.nodes.find((n) => n.mesh === 0)!;
@@ -73,70 +79,89 @@ world odd_extent {
     oMinZ = Math.min(oMinZ, oddMesh.positions[i + 2]!);
     oMaxZ = Math.max(oMaxZ, oddMesh.positions[i + 2]!);
   }
-  assert.ok(oMinX <= -800 && oMaxX >= 800, 'outer horizon rings extend >= 800m');
-  assert.ok(oMinZ <= -800 && oMaxZ >= 800, 'outer horizon rings extend >= 800m');
+  assert.ok(oMinX <= -800 && oMaxX >= 800 && oMinZ <= -800 && oMaxZ >= 800, 'outer horizon >=800m');
   assert.ok(
-    Math.abs((oMinX + 130) % 130) < 0.15 && Math.abs((oMaxX - 130) % 130) < 0.15,
-    'horizon X extent stays chunkSize-aligned',
-  );
-  assert.ok(
-    Math.abs((oMinZ + 130) % 130) < 0.15 && Math.abs((oMaxZ - 130) % 130) < 0.15,
-    'horizon Z extent stays chunkSize-aligned',
+    Math.abs((oMinX + 130) % 130) < 0.15 &&
+      Math.abs((oMaxX - 130) % 130) < 0.15 &&
+      Math.abs((oMinZ + 130) % 130) < 0.15 &&
+      Math.abs((oMaxZ - 130) % 130) < 0.15,
+    'horizon extent stays chunkSize-aligned',
   );
 
-  assertPineScatter(256);
+  // Skip unused horizon/512px terrain atlas bakes; build only the first chunk with >= 4 pines.
+  const wp = quickWorld(
+    'wide_hills',
+    `import "../structures/trees/scots_pine.ashfox" as scots_pine; terrain { size = 256u; chunk_size = 128u; streaming = true; seed = 19; }
+  region hills { landform = alpine_valley; at = (0, 0); radius = 110; elevation = 84; climate = temperate; }
+  scatter pines { asset = scots_pine; biome = [temperate_forest, temperate_grass, alpine_rock]; density = 0.25; min_spacing = 12; avoid = [settlements, water, cliffs]; }`,
+  );
+  const { chunksPerAxis: cpa, chunkSize: csz, size: wsz } = wp.heightfield;
+  assert.ok(
+    wp.scatters.length >= 20 &&
+      wp.scatters.every(
+        (i) => i.position[1] === columnLevel(wp.heightfield, i.position[0], i.position[2]),
+      ),
+  );
+  const pc = [0, 1, 2, 3]
+    .map((i) => [i % cpa, (i / cpa) | 0] as const)
+    .find(([x, z]) => getExactChunkScatters(wp, x * csz - wsz / 2, z * csz - wsz / 2).length >= 4)!;
+  const pj = parseGlbJson(buildWorldChunkArtifact(wp, pc[0], pc[1]).glbBytes);
+  assert.equal(pj.meshes.find((m) => m.name?.endsWith('_lod0_leaves'))?.primitives.length, 1);
+  assert.ok(pj.nodes.some((n) => n.name?.endsWith('_LOD0_leaves')));
+  assert.equal(
+    pj.meshes.some((m) => /(_lod0_scatter$|^scatter_)/.test(m.name ?? '')),
+    false,
+  );
   const flatWorld = quickWorld(
     'flat_bounds',
-    `import "../structures/trees/english_oak.ashfox" as english_oak; terrain { size = 64u; chunk_size = 64u; streaming = true; seed = 4; }
-  region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 10; climate = temperate; blend = 0; } scatter oaks { asset = english_oak; biome = any; density = 0.4; min_spacing = 8; avoid = [settlements, water]; }`,
+    `import "../structures/trees/english_oak.ashfox" as english_oak; terrain { size = 64u; chunk_size = 64u; streaming = true; seed = 4; } region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 10; climate = temperate; blend = 0; } scatter oaks { asset = english_oak; biome = any; density = 0.4; min_spacing = 8; avoid = [settlements, water]; }`,
   );
-  const flatBundle = buildWorldGltfBundle(flatWorld);
-  const flatMeta = flatBundle.chunks[0]!.meta;
-  assert.ok(flatMeta.scatterCount >= 1);
-  assert.ok(flatMeta.boundsMin[1] < flatMeta.heightMin, 'boundsMin.y must cover the world rim');
+  const flatChunk = prepareWorldChunk(flatWorld, 0, 0);
+  const fm = flatChunk.meta;
   assert.ok(
-    flatMeta.boundsMax[1] > flatMeta.heightMax + 3,
-    'boundsMax.y must cover scatter height',
+    fm.scatterCount >= 1 && fm.boundsMin[1] < fm.heightMin && fm.boundsMax[1] > fm.heightMax + 3,
   );
-
-  const makeSurfaceWorld = (surface: string) =>
-    buildWorldGltfBundle(
+  const surf = (s: string) =>
+    buildWorldChunkArtifact(
       quickWorld(
-        `road_${surface}`,
-        `terrain { size = 64u; chunk_size = 64u; streaming = true; seed = 4; }
-  region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 12; climate = temperate; blend = 0; }
-  road main_rd { from = (-20, 0); to = (20, 0); width = 6; max_slope = 0.3; surface = ${surface}; }`,
+        `road_${s}`,
+        `terrain { size = 64u; chunk_size = 64u; streaming = true; seed = 4; } region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 12; climate = temperate; blend = 0; } road main_rd { from = (-20, 0); to = (20, 0); width = 6; max_slope = 0.3; surface = ${s}; }`,
       ),
+      0,
+      0,
+    ).glbBytes;
+  assert.notEqual(sha256(surf('dirt')), sha256(surf('sand')), 'dirt vs sand road surfaces');
+  const basin = (id: string, sz: number) =>
+    quickWorld(
+      id,
+      `terrain { size = ${sz}u; chunk_size = ${sz}u; sea_level = 0; ocean_floor = -24; seed = 3; } region shoal { landform = basin; at = (0, 0); radius = 12; elevation = -16; climate = temperate; }`,
     );
-  assert.notEqual(
-    sha256(makeSurfaceWorld('dirt').chunks[0]!.glbBytes),
-    sha256(makeSurfaceWorld('sand').chunks[0]!.glbBytes),
-    'dirt vs sand road surfaces must emit distinct chunk GLB colors',
-  );
-
-  const oceanWorld = quickWorld(
-    'deep_sea',
-    'terrain { size = 64u; chunk_size = 64u; sea_level = 0; ocean_floor = -24; seed = 3; } region shoal { landform = basin; at = (0, 0); radius = 12; elevation = -16; climate = temperate; }',
-  );
-  const oceanBundle = buildWorldGltfBundle(oceanWorld);
-  await assertValidGlb(oceanBundle.horizonGlbBytes, 'ocean_horizon', { allowWarnings: false });
-  const hDoc = parseGlbJson(oceanBundle.horizonGlbBytes);
-  assert.equal(hDoc.meshes[0]!.primitives.length, 1);
+  const oceanWorld = basin('deep_sea', 64);
+  const [c0, oceanHorizon] = [
+    buildWorldChunkArtifact(oceanWorld, 0, 0),
+    buildWorldHorizonGlb(oceanWorld),
+  ];
+  const oceanManifest = buildWorldManifestJson(oceanWorld, [c0.meta], false, []);
+  await assertValidGlb(oceanHorizon, 'ocean_horizon', { allowWarnings: false });
+  const hDoc = parseGlbJson(oceanHorizon);
   assert.ok(
-    (hDoc.accessors[hDoc.meshes[0]!.primitives[0]!.attributes.POSITION!]!.max?.[1] ?? -99) >= 0,
+    hDoc.meshes[0]!.primitives.length === 1 &&
+      (hDoc.accessors[hDoc.meshes[0]!.primitives[0]!.attributes.POSITION!]!.max?.[1] ?? -99) >= 0,
   );
 
   // Verify [LOD0, LOD1, LOD2] are direct children of root node without MSFT_lod
-  const c0Doc = parseGlbJson(oceanBundle.chunks[0]!.glbBytes);
+  const c0Doc = parseGlbJson(c0.glbBytes);
   assert.ok(!c0Doc.extensionsUsed?.includes('MSFT_lod'));
-  const rootChildren = (c0Doc.nodes[0]!.children ?? []).map((idx) => c0Doc.nodes[idx]!);
-  const tierNames = rootChildren
-    .filter((n) => n.extras?.ashfoxTier !== undefined)
-    .map((n) => n.name);
-  assert.deepEqual(tierNames, ['c_0_0_LOD0', 'c_0_0_LOD1', 'c_0_0_LOD2']);
-  for (const extra of rootChildren.filter((n) => n.extras?.ashfoxTier === undefined)) {
-    assert.equal(extra.name, 'c_0_0_LOD0_flora');
-  }
+  const rc0 = (c0Doc.nodes[0]!.children ?? []).map((idx) => c0Doc.nodes[idx]!);
+  assert.deepEqual(
+    rc0.filter((n) => n.extras?.ashfoxTier !== undefined).map((n) => n.name),
+    ['c_0_0_LOD0', 'c_0_0_LOD1', 'c_0_0_LOD2'],
+  );
+  assert.ok(
+    rc0
+      .filter((n) => n.extras?.ashfoxTier === undefined)
+      .every((n) => n.name === 'c_0_0_LOD0_flora'),
+  );
   assert.ok(Array.isArray(c0Doc.nodes[0]!.extras?.ashfoxLod?.distances));
 
   // Verify glass facade trims share the placement-relative floor palette rule with windows.
@@ -217,34 +242,38 @@ world odd_extent {
   assert.deepEqual(pos([mixed!.windows, mixed!.windowTones!.cool!]), pos([plain!.windows]));
 
   // Voxel GI meta, AGIB round-trip, malformed rejection, decoder contract & slot accounting.
-  const span96Bundle = buildWorldGltfBundle(
-    quickWorld(
-      'span_96',
-      'terrain { size = 96u; chunk_size = 96u; sea_level = 0; ocean_floor = -24; seed = 3; } region shoal { landform = basin; at = (0, 0); radius = 12; elevation = -16; climate = temperate; }',
-    ),
-  );
-  const c0 = oceanBundle.chunks[0]!;
+  const span96World = basin('span_96', 96);
+  const span96Chunk = prepareWorldChunk(span96World, 0, 0);
+  const span96Manifest = buildWorldManifestJson(span96World, [span96Chunk.meta], false, []);
   const d0 = decodeVoxelGiPayload(c0.giBinBytes, { cx: 0, cz: 0 });
-  for (const [bundle, chunkSpan, expectedScale, expectedStep] of [
-    [oceanBundle, 64, 8, 1],
-    [span96Bundle, 96, 12, 1],
+  for (const [chunk, manifestJson, chunkSpan, expectedScale, expectedStep] of [
+    [c0, oceanManifest, 64, 8, 1],
+    [span96Chunk, span96Manifest, 96, 12, 1],
   ] as const) {
-    const chunk = bundle.chunks[0]!;
     const giPath = worldChunkFile(chunk.cx, chunk.cz, 'gi');
     const decoded = decodeVoxelGiPayload(chunk.giBinBytes, { cx: chunk.cx, cz: chunk.cz });
     const parsedGi = JSON.parse(chunk.metaJson).voxelGi;
-    assert.equal(validateVoxelGiChunkMeta(chunk.meta.voxelGi!), null);
-    assert.equal(validateVoxelGiChunkMeta(parsedGi), null);
+    assert.deepEqual(
+      [validateVoxelGiChunkMeta(chunk.meta.voxelGi!), validateVoxelGiChunkMeta(parsedGi)],
+      [null, null],
+    );
     assert.deepEqual(
       [chunk.giBinPath, chunk.meta.giBinPath, chunk.meta.giBrickCount],
       [giPath, giPath, decoded.length],
     );
-    assert.equal(chunk.meta.voxelGi!.cellScaleM, expectedScale);
-    assert.equal(parsedGi.cellScaleM, expectedScale);
+    assert.deepEqual(
+      [
+        chunk.meta.voxelGi!.cellScaleM,
+        parsedGi.cellScaleM,
+        JSON.parse(manifestJson).heightBin.spacing,
+      ],
+      [expectedScale, expectedScale, expectedStep],
+    );
     assert.ok(decoded.every((b) => b.cellScaleM === expectedScale));
-    assert.ok(Math.abs(VOXEL_GI_BRICK_CORE * chunk.meta.voxelGi!.cellScaleM - chunkSpan) < 1e-6);
-    assert.ok(Math.abs(VOXEL_GI_BRICK_CORE * parsedGi.cellScaleM - chunkSpan) < 1e-6);
-    assert.equal(JSON.parse(bundle.manifestJson).heightBin.spacing, expectedStep);
+    assert.ok(
+      Math.abs(VOXEL_GI_BRICK_CORE * chunk.meta.voxelGi!.cellScaleM - chunkSpan) < 1e-6 &&
+        Math.abs(VOXEL_GI_BRICK_CORE * parsedGi.cellScaleM - chunkSpan) < 1e-6,
+    );
   }
   assert.ok(validateVoxelGiChunkMeta({ ...c0.meta.voxelGi!, cellScaleM: 0 }));
   const s = encodeVoxelGiPayload(-1, -2, [
@@ -252,7 +281,7 @@ world odd_extent {
     createVoxelGiBrick(-1, 1, -2, 1),
   ]);
   const mut = (fn: (b: Uint8Array) => void) => ((c) => (fn(c), c))(s.slice());
-  const badPayloads = [
+  const bad = [
     undefined,
     s.subarray(0, 12),
     new Uint8Array(s.length + 1),
@@ -260,7 +289,7 @@ world odd_extent {
     mut((b) => new DataView(b.buffer).setFloat32(24076, NaN, true)),
     mut((b) => new DataView(b.buffer).setInt32(72080, 0, true)),
   ];
-  for (const bad of badPayloads) assert.throws(() => decodeVoxelGiPayload(bad, { cx: -1, cz: -2 }));
+  for (const x of bad) assert.throws(() => decodeVoxelGiPayload(x, { cx: -1, cz: -2 }));
   const noop = () => {};
   const gl = {
     autoClear: true,
@@ -269,9 +298,12 @@ world odd_extent {
     render: noop,
     copyTextureToTexture: noop,
   };
-  const pass = createThreeVoxelGiPass(Object.assign(Object.create(null), gl), 'high');
-  const root3 = new THREE.Group();
-  const mat4 = new THREE.Matrix4();
+  const mkGl = () => Object.assign(Object.create(null), gl);
+  const [pass, root3, mat4] = [
+    createThreeVoxelGiPass(mkGl(), 'high'),
+    new THREE.Group(),
+    new THREE.Matrix4(),
+  ];
   const req = (giBinPath: string | undefined, bytes: Uint8Array | undefined, cx = 0, cz = 0) => {
     const b = { cx, cz, boundsMin: [0, 0, 0] as const, boundsMax: [8, 8, 8] as const };
     const p = giBinPath ? { giBinPath } : {};
@@ -322,14 +354,13 @@ world odd_extent {
   const ax = (p: number): [number, number] =>
     p === 0 ? [0, 1] : p === 9 ? [65, 66] : [1 + ((p - 1) << 3), Math.min(66, 1 + (p << 3))];
   const giByMode: (readonly [Float32Array, Float32Array, Float32Array])[] = [];
-  for (const [world, bundle, isZero] of [
-    [flatWorld, flatBundle, false],
-    [zeroFlatWorld, buildWorldGltfBundle(zeroFlatWorld), true],
+  for (const [world, fc, isZero] of [
+    [flatWorld, flatChunk, false],
+    [zeroFlatWorld, prepareWorldChunk(zeroFlatWorld, 0, 0), true],
   ] as const) {
-    const fc = bundle.chunks[0]!;
     const fBricks = decodeVoxelGiPayload(fc.giBinBytes, { cx: fc.cx, cz: fc.cz });
     assert.deepEqual(
-      decodeVoxelGiPayload(buildWorldGltfBundle(world).chunks[0]!.giBinBytes),
+      decodeVoxelGiPayload(prepareWorldChunk({ ...world }, 0, 0).giBinBytes),
       fBricks,
     );
     const { vol: wv, leaves: wl } = isZero
@@ -438,9 +469,9 @@ world odd_extent {
   for (const [lo, hi, cell] of axes) {
     for (const end of [0, 1] as const) {
       const pool = new VoxelGiBrickPool();
-      const [a, b] = [
-        createVoxelGiBrick(lo[0], lo[1], lo[2], 1),
-        createVoxelGiBrick(hi[0], hi[1], hi[2], 1),
+      const [a, b] = [lo, hi].map((p) => createVoxelGiBrick(p[0], p[1], p[2], 1)) as [
+        ReturnType<typeof createVoxelGiBrick>,
+        ReturnType<typeof createVoxelGiBrick>,
       ];
       pool.set(a);
       pool.set(b);
@@ -458,16 +489,19 @@ world odd_extent {
         buf.set(keep[k]!, far * 4);
       });
       exchangeBrickBorders(pool.bricks);
-      assert.deepEqual(sh(a, cell(9)), fB);
-      assert.deepEqual(sh(b, cell(0)), fA);
-      assert.deepEqual(sh(a, cell(8)), blended);
-      assert.deepEqual(sh(b, cell(1)), blended);
+      assert.deepEqual(
+        [sh(a, cell(9)), sh(b, cell(0)), sh(a, cell(8)), sh(b, cell(1))],
+        [fB, fA, blended, blended],
+      );
       const [drop, surv, halo, seam] = end ? [hi, a, 9, 8] : [lo, b, 0, 1];
-      assert.equal(pool.evict(drop[0], drop[1], drop[2]), true);
-      assert.deepEqual([pool.pendingDirtyCount(), surv.dirty], [1, true]);
-      assert.deepEqual(sh(surv, cell(halo)), [zero, zero, zero]);
-      assert.deepEqual(sh(surv, cell(seam)), blended);
-      assert.deepEqual(sh(surv, far), keep);
+      assert.deepEqual(
+        [pool.evict(drop[0], drop[1], drop[2]), pool.pendingDirtyCount(), surv.dirty],
+        [true, 1, true],
+      );
+      assert.deepEqual(
+        [sh(surv, cell(halo)), sh(surv, cell(seam)), sh(surv, far)],
+        [[zero, zero, zero], blended, keep],
+      );
       pool.dispose();
     }
   }
@@ -475,64 +509,45 @@ world odd_extent {
 
   // R3 (#3275): 1 m ARAY export, codec, CPU oracle, residency & WebGL2 DDA parity + sampler <= 16.
   const rDec = decodeVoxelRayPayload(c0.rayBinBytes, { cx: 0, cz: 0 });
-  assert.equal(c0.meta.rayBrickCount, rDec.bricks.length);
-  assert.equal(c0.rayBinPath, 'chunks/c_0_0.ray.bin');
-  const rBad = [
-    undefined,
-    c0.rayBinBytes!.subarray(0, 8),
-    new Uint8Array(c0.rayBinBytes!.length + 1),
-  ];
-  for (const b of rBad) assert.throws(() => decodeVoxelRayPayload(b, { cx: 0, cz: 0 }));
-  const brickA = createVoxelRayBrick(-1, 0, 0);
-  const putSolid = (
-    br: typeof brickA,
-    lx: number,
-    ly: number,
-    lz: number,
-    r: number,
-    g: number,
-    b: number,
-  ) => {
-    const o = voxelRayCellIndex(lx, ly, lz) * 4;
-    br.albedoOcc.set([r, g, b, 255], o);
-  };
-  putSolid(brickA, 7, 1, 1, 220, 40, 20);
-  const brickB = createVoxelRayBrick(0, 0, 0);
-  putSolid(brickB, 2, 1, 1, 20, 80, 230);
+  assert.deepEqual(
+    [c0.meta.rayBrickCount, c0.rayBinPath],
+    [rDec.bricks.length, 'chunks/c_0_0.ray.bin'],
+  );
+  const rBy = c0.rayBinBytes!;
+  for (const b of [undefined, rBy.subarray(0, 8), new Uint8Array(rBy.length + 1)])
+    assert.throws(() => decodeVoxelRayPayload(b, { cx: 0, cz: 0 }));
+  const [brickA, brickB] = [createVoxelRayBrick(-1, 0, 0), createVoxelRayBrick(0, 0, 0)];
+  brickA.albedoOcc.set([220, 40, 20, 255], voxelRayCellIndex(7, 1, 1) * 4);
+  brickB.albedoOcc.set([20, 80, 230, 255], voxelRayCellIndex(2, 1, 1) * 4);
   const encR = encodeVoxelRayPayload(0, 0, 0, 0, [brickA, brickB]);
   assert.equal(decodeVoxelRayPayload(encR, { cx: 0, cz: 0 }).bricks.length, 2);
+  const byX = new Map<number, typeof brickA | 'empty'>([
+    [-1, brickA],
+    [0, brickB],
+    [1, 'empty'],
+  ]);
   const brMap = {
-    getBrick: (bx: number, by: number, bz: number) =>
-      bx === -1 && by === 0 && bz === 0
-        ? brickA
-        : bx === 0 && by === 0 && bz === 0
-          ? brickB
-          : bx === 1 && by === 0 && bz === 0
-            ? ('empty' as const)
-            : ('missing' as const),
+    getBrick: (x: number, y: number, z: number) => (y || z ? 'missing' : (byX.get(x) ?? 'missing')),
   };
-  const hNeg = traceVoxelDdaCpu(brMap, [-3.5, 1.5, 1.5], [1, 0, 0], 10, 32, 0.02);
-  const hCross = traceVoxelDdaCpu(brMap, [0.25, 1.5, 1.5], [1, 0, 0], 10, 32, 0.02);
-  const hBias = traceVoxelDdaCpu(brMap, [-0.01, 1.5, 1.5], [1, 0, 0], 10, 32, 0.02);
+  const tr = (x: number, m = 10) => traceVoxelDdaCpu(brMap, [x, 1.5, 1.5], [1, 0, 0], m, 32, 0.02);
+  const [hNeg, hCross, hBias, hEmpty, hMiss] = [
+    tr(-3.5),
+    tr(0.25),
+    tr(-0.01),
+    tr(8.5, 5),
+    tr(14.5),
+  ];
   assert.deepEqual([hBias.status, hBias.cell], [2, [2, 1, 1]]);
-  const hEmpty = traceVoxelDdaCpu(brMap, [8.5, 1.5, 1.5], [1, 0, 0], 5, 32, 0.02);
-  const hMiss = traceVoxelDdaCpu(brMap, [14.5, 1.5, 1.5], [1, 0, 0], 10, 32, 0.02);
   assert.deepEqual([hNeg.status, hNeg.cell, hNeg.normal], [2, [-1, 1, 1], [-1, 0, 0]]);
   assert.deepEqual([hCross.status, hCross.cell, hCross.normal], [2, [2, 1, 1], [-1, 0, 0]]);
   assert.deepEqual([hEmpty.status, hMiss.status], [1, 0]);
-  const rPass = createThreeVoxelGiPass(Object.assign(Object.create(null), gl), 'high');
-  assert.equal(
-    rPass.commitRayChunk?.('c0', { cx: 0, cz: 0, minBy: 0, maxBy: 0, bricks: [brickB] }, 64, 0, 0),
-    1,
-  );
-  assert.equal(rPass.getRayDiagnostics?.().activeBricks, 1);
-  assert.ok((rPass.getRayDiagnostics?.().emptyBricks ?? 0) > 0);
-  assert.equal(rPass.unloadRayChunk?.('c0'), true);
-  assert.equal(rPass.getRayDiagnostics?.().activeBricks, 0);
-  assert.equal(
-    rPass.commitRayChunk?.('c0', { cx: 0, cz: 0, minBy: 0, maxBy: 0, bricks: [brickB] }, 64, 0, 0),
-    1,
-  );
+  const rPass = createThreeVoxelGiPass(mkGl(), 'high');
+  const rayC = { cx: 0, cz: 0, minBy: 0, maxBy: 0, bricks: [brickB] },
+    rd = () => rPass.getRayDiagnostics?.();
+  assert.equal(rPass.commitRayChunk?.('c0', rayC, 64, 0, 0), 1);
+  assert.ok(rd()?.activeBricks === 1 && (rd()?.emptyBricks ?? 0) > 0);
+  assert.deepEqual([rPass.unloadRayChunk?.('c0'), rd()?.activeBricks], [true, 0]);
+  assert.equal(rPass.commitRayChunk?.('c0', rayC, 64, 0, 0), 1);
   // R3 round-2 fixes: fallback 3D texture reset & non-mobile tier switches replay ray bricks.
   const fb3 = createEmptyRay3DTex();
   const rScene = new THREE.Scene();
@@ -560,53 +575,46 @@ world odd_extent {
     [rayDst.uAshfoxRayReady!.value, rayDst.uAshfoxRayIndirection3D!.value],
     [1, rCtrl.rayUniforms.uAshfoxRayIndirection3D.value],
   );
-  for (const inactive of [undefined, { ...rCtrl.rayUniforms, uAshfoxRayReady: { value: 0 } }]) {
+  const ru = rCtrl.rayUniforms;
+  for (const inactive of [undefined, { ...ru, uAshfoxRayReady: { value: 0 } }]) {
     syncRayTraceUniforms(rayDst, inactive, fb3);
-    assert.deepEqual(
-      [
-        rayDst.uAshfoxRayReady!.value,
-        rayDst.uAshfoxAreaLightCount!.value,
-        rayDst.uAshfoxRayIndirection3D!.value,
-        rayDst.uAshfoxRayGeom3D!.value,
-        rayDst.uAshfoxRayEmissive3D!.value,
-      ],
-      [0, 0, fb3, fb3, fb3],
-    );
+    const d = rayDst;
+    const eq = [d.uAshfoxRayReady!.value, d.uAshfoxAreaLightCount!.value];
+    const ts = [d.uAshfoxRayIndirection3D!.value, d.uAshfoxRayGeom3D!.value];
+    assert.deepEqual([...eq, ...ts, d.uAshfoxRayEmissive3D!.value], [0, 0, fb3, fb3, fb3]);
   }
+  const uq = () => [
+    rCtrl.rayUniforms.uAshfoxRayIndirection3D.value,
+    rCtrl.rayUniforms.uAshfoxRayGeom3D.value,
+    rCtrl.rayUniforms.uAshfoxRayEmissive3D.value,
+  ];
   for (const [nextTier, expectReady] of [
     ['ultra', 1],
     ['balanced', 1],
     ['mobile', 0],
     ['high', 1],
   ] as const) {
-    const prev = [
-      rCtrl.rayUniforms.uAshfoxRayIndirection3D.value,
-      rCtrl.rayUniforms.uAshfoxRayGeom3D.value,
-      rCtrl.rayUniforms.uAshfoxRayEmissive3D.value,
-    ];
+    const prev = uq();
     rCtrl.setTier(nextTier);
     await rCtrl.whenGiSettled(rScene);
-    const cur = rCtrl.rayUniforms;
-    assert.equal(cur.uAshfoxRayReady.value, expectReady, `tier=${nextTier} ray ready`);
+    const next = uq();
+    assert.equal(
+      rCtrl.rayUniforms.uAshfoxRayReady.value,
+      expectReady,
+      `tier=${nextTier} ray ready`,
+    );
     assert.ok(
-      cur.uAshfoxRayIndirection3D.value !== prev[0] &&
-        cur.uAshfoxRayGeom3D.value !== prev[1] &&
-        cur.uAshfoxRayEmissive3D.value !== prev[2],
+      next.every((v, i) => v !== prev[i]),
       `tier=${nextTier} textures replaced`,
     );
-    if (expectReady === 1)
-      assert.deepEqual(
-        [rPass.getRayDiagnostics?.().tier, rPass.getRayDiagnostics?.().activeBricks],
-        [nextTier, 1],
-      );
+    if (expectReady === 1) assert.deepEqual([rd()?.tier, rd()?.activeBricks], [nextTier, 1]);
   }
   rCtrl.dispose();
   // #3313: per-tier budget, aggregate frame writes, recovery, overflow & lifecycle edges.
   const mkB = (n: number, ox = 0) =>
     Array.from({ length: n }, (_, i) => {
       const b = createVoxelRayBrick(ox + (i % 8), i >> 6, (i >> 3) & 7);
-      b.albedoOcc.set([200, 100, 50, 255], voxelRayCellIndex(0, 0, 0) * 4);
-      return b;
+      return (b.albedoOcc.set([200, 100, 50, 255], voxelRayCellIndex(0, 0, 0) * 4), b);
     });
   for (const tier of ['balanced', 'high', 'ultra'] as const) {
     const cap = VOXEL_RAY_TIERS[tier].dirtyBricksPerFrame;
@@ -620,7 +628,7 @@ world odd_extent {
     );
     g.dispose();
   }
-  const aggPass = createThreeVoxelGiPass(Object.assign(Object.create(null), gl), 'balanced');
+  const aggPass = createThreeVoxelGiPass(mkGl(), 'balanced');
   const aggCtrl = createPhase2FrameController({ root: root3, tier: 'balanced' });
   aggCtrl.registerVoxelGi(aggPass);
   const rc = (cx: number, readBytes: () => Promise<Uint8Array>) => {
@@ -670,15 +678,13 @@ world odd_extent {
   // #3327: recenter live ray window on unload across histories, negative coords, overflow & tracker.
   const mkC = (cx: number) => {
     const b = createVoxelRayBrick(cx * 8 + 7, 0, 0);
-    b.albedoOcc.set([240, 20, 50, 255], voxelRayCellIndex(0, 0, 0) * 4);
-    return { cx, cz: 0, minBy: 0, maxBy: 0, bricks: [b] };
+    return (b.albedoOcc.set([240, 20, 50, 255], 0), { cx, cz: 0, minBy: 0, maxBy: 0, bricks: [b] });
   };
   const checkWin = (g: VoxelRayGridResidency, live: readonly number[]) => {
     const u = createVoxelRayUniforms(g.indirectionTex);
     g.syncUniforms(u);
-    const o = u.uAshfoxRayOriginBrick.value,
-      sz = u.uAshfoxRayIndirSize.value,
-      pb = u.uAshfoxRayPoolBricks.value;
+    const { value: o } = u.uAshfoxRayOriginBrick;
+    const [sz, pb] = [u.uAshfoxRayIndirSize.value, u.uAshfoxRayPoolBricks.value];
     let [occ, emp, stale] = [0, 0, 0];
     const map = new Uint8Array(sz.x * sz.y * sz.z);
     for (let i = 0, n = map.length; i < n; i += 1) {
@@ -702,6 +708,7 @@ world odd_extent {
   };
   const runC = (g: VoxelRayGridResidency, cs: readonly number[]) =>
     cs.forEach((c) => (g.commitChunk(`${c}_0`, mkC(c), 64, c * 64, 0), g.flush()));
+  const mkG = () => new VoxelRayGridResidency('balanced', VOXEL_RAY_TIERS.balanced);
   for (const [load, drop, live] of [
     [[0, 2], 0, [2]],
     [[2, 0], 2, [0]],
@@ -709,14 +716,12 @@ world odd_extent {
     [[0, -2], 0, [-2]],
     [[0, 2, 3], 3, [0, 2]],
   ] as const) {
-    const [g, ref] = [0, 1].map(
-      () => new VoxelRayGridResidency('balanced', VOXEL_RAY_TIERS.balanced),
-    );
-    (runC(g!, load), g!.unloadChunk(`${drop}_0`), g!.markRestored(), g!.flush(), runC(ref!, live));
-    assert.deepEqual(checkWin(g!, live), checkWin(ref!, live), `load=${load} drop=${drop}`);
-    (g!.dispose(), ref!.dispose());
+    const [g, ref] = [mkG(), mkG()];
+    (runC(g, load), g.unloadChunk(`${drop}_0`), g.markRestored(), g.flush(), runC(ref, live));
+    assert.deepEqual(checkWin(g, live), checkWin(ref, live), `load=${load} drop=${drop}`);
+    (g.dispose(), ref.dispose());
   }
-  const wg = new VoxelRayGridResidency('balanced', VOXEL_RAY_TIERS.balanced);
+  const wg = mkG();
   let fills = 0;
   const oFill = wg.indirectionData.fill.bind(wg.indirectionData);
   wg.indirectionData.fill = (...a: Parameters<Uint8Array['fill']>) => ((fills += 1), oFill(...a));
@@ -724,7 +729,7 @@ world odd_extent {
   (runC(wg, [1]), (fills = 0), wg.unloadChunk('0_0'), runC(wg, [1]));
   (assert.equal(fills, 0, 'in-window unload/replace'), runC(wg, [2]), (fills = 0), runC(wg, [2]));
   (assert.equal(fills, 0, 'out-of-window replace'), wg.dispose());
-  const trPass = createThreeVoxelGiPass(Object.assign(Object.create(null), gl), 'balanced');
+  const trPass = createThreeVoxelGiPass(mkGl(), 'balanced');
   const trCtrl = createPhase2FrameController({ root: root3, tier: 'balanced' });
   trCtrl.registerVoxelGi(trPass);
   for (const c of [0, 2])
@@ -733,22 +738,10 @@ world odd_extent {
   const vPre = trCtrl.rayUniforms.uAshfoxRayIndirection3D.value.version;
   (trCtrl.onChunkUnload('0_0'), trPass.markRayRestored?.(), trCtrl.syncGi(rScene));
   const tu = trCtrl.rayUniforms;
-  assert.deepEqual(
-    [
-      tu.uAshfoxRayOriginBrick.value.x,
-      trPass.getRayDiagnostics?.().activeBricks,
-      tu.uAshfoxRayIndirection3D.value.version > vPre,
-    ],
-    [12, 1, true],
-  );
-  (trCtrl.dispose(), trPass.dispose());
-  aggPass.dispose();
-  fb3.dispose();
-  rPass.dispose();
-  assert.equal(
-    rPass.commitRayChunk?.('c0', { cx: 0, cz: 0, minBy: 0, maxBy: 0, bricks: [brickB] }, 64, 0, 0),
-    0,
-  );
+  const tp = [tu.uAshfoxRayOriginBrick.value.x, trPass.getRayDiagnostics?.().activeBricks];
+  assert.deepEqual([...tp, tu.uAshfoxRayIndirection3D.value.version > vPre], [12, 1, true]);
+  (trCtrl.dispose(), trPass.dispose(), aggPass.dispose(), fb3.dispose(), rPass.dispose());
+  assert.equal(rPass.commitRayChunk?.('c0', rayC, 64, 0, 0), 0);
   const ddaGlsl = (await import('node:fs')).readFileSync(
     'packages/library/sdk/three/adapters/v185/shaders/voxelDda.glsl',
     'utf8',
@@ -844,18 +837,20 @@ world odd_extent {
     }`,
     { ddaGlsl },
   );
-  assert.equal(glCheck.glErr, 0, 'WebGL2 DDA zero GL errors');
-  assert.equal(glCheck.waterTexDelta, 0, 'water fallback 3D texture disposed with material');
+  assert.deepEqual(
+    [glCheck.glErr, glCheck.waterTexDelta, glCheck.hits[2]![0], glCheck.survHit[8]],
+    [0, 0, 0, 0],
+  );
   assert.ok(glCheck.waterSamplers <= 16, `water samplers=${glCheck.waterSamplers}`);
   assert.ok(glCheck.hits[0]![0]! > 110 && glCheck.hits[0]![1]! > 200, 'neg brick red hit');
   assert.ok(glCheck.hits[1]![0]! > 110 && glCheck.hits[1]![2]! > 200, 'cross-chunk blue hit');
-  assert.equal(glCheck.hits[2]![0], 0, 'missing brick status 0');
-  assert.ok(glCheck.hits[3]![0]! < 10, 'solid blocker shadows area emitter');
-  assert.ok(glCheck.recHit[0]! > 110 && glCheck.recHit[1]! > 200, 'recovered brick hit');
+  assert.ok(
+    glCheck.hits[3]![0]! < 10 && glCheck.recHit[0]! > 110 && glCheck.recHit[1]! > 200,
+    'shadow/rec',
+  );
   assert.deepEqual(glCheck.recHit.slice(3), [0, 0, 1, 0, 9, 512 * 4096, 1, 0, 1, 1, 63]);
   assert.ok(glCheck.survHit[0]! > 110 && glCheck.survHit[1]! > 200, 'surviving brick hit');
   assert.deepEqual(glCheck.survHit.slice(0, 4), glCheck.survHit.slice(4, 8), 'matches control');
-  assert.equal(glCheck.survHit[8], 0, 'surviving test disposes ray textures');
 };
 
 registerTest(runTests());
