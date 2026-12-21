@@ -10,7 +10,11 @@ import {
   structureTileTextureId,
   tileLayerKey,
 } from '../../src/compiler/structure/mesh/atlasSheet';
-import { cachedStructureTile } from '../../src/compiler/structure/mesh/atlasTiles';
+import {
+  cachedStructureTile,
+  tileIdentity,
+  tileMeanSrgb,
+} from '../../src/compiler/structure/mesh/atlasTiles';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import {
@@ -1076,4 +1080,96 @@ registerTest(
       ),
     );
   }
+  // #3428: resolved PBR maps (digest identity, channels, overrides) and leaf relief.
+  const c = (r: number, g: number, b: number) => mkPng(16, 16, () => [r, g, b, 255]);
+  const [a3, n3, h3, o3] = [c(255, 0, 0), c(128, 128, 255), c(64, 64, 64), c(255, 120, 40)];
+  const mb = { albedo: a3, normal: n3, height: h3, orm: o3 };
+  const rowsP = [
+    [mb, ['1', '1', '1', '1']],
+    [{ ...mb, albedo: c(0, 255, 0) }, ['2', '1', '1', '1']],
+    [{ ...mb, normal: c(128, 200, 236) }, ['1', '2', '1', '1']],
+    [{ ...mb, height: c(192, 192, 192) }, ['1', '1', '2', '1']],
+    [{ ...mb, orm: c(200, 80, 180) }, ['1', '1', '1', '2']],
+    [mb, ['1', '1', '1', '1'], 0.25, 0.5],
+  ] as const;
+  const r3 = rowsP.map(([bytes, d, roughness, metallic]) => ({
+    ...pbrRec,
+    id: 'pm_3428',
+    value: { ...pbrRec.value, tiles: ['pm_3428'], relief_depth: 0.04, roughness, metallic },
+    pbrMaps: {
+      paths: pbrRec.pbrMaps.paths,
+      bytes,
+      digests: { albedo: d[0], normal: d[1], height: d[2], orm: d[3] },
+    },
+  }));
+  const c3 = (r: (typeof r3)[number]) => ({ ...testSurfaceCatalog, surfaces: [r] });
+  assert.equal(new Set(r3.slice(0, 5).map((r) => tileIdentity(c3(r), 'pm_3428'))).size, 5);
+  const [s3, p3] = [buildStructureTileTextures, buildPackedStructureAtlases];
+  const k3 = [{ layer: 'opaque' as const, tileId: 'pm_3428' }];
+  for (const r of [...r3, ...[...r3].reverse()]) {
+    const [cat, ref] = [c3(r), resolvePbrMapPack(r.pbrMaps.bytes, tPx, 0.04, 1)];
+    const rB = u8((r.value.roughness ?? ref.roughness[0]!) * 255);
+    const mB = r.value.metallic !== undefined ? u8(r.value.metallic * 255) : ref.metallicMap![0]!;
+    const mn = tileMeanSrgb('pm_3428', cat, rdB)!;
+    assert.ok(mn.every((v, j) => Math.abs(v - ref.rgba[j]! / 255) < 0.01));
+    const [sA, pk] = [s3(k3, cat, rdB)['struct_opaque_pm_3428']!.pbr!, p3(k3, cat, rdB)];
+    const [pA, pR] = [pk.textures['struct_atlas_opaque']!, pk.rects.get('opaque:pm_3428')!];
+    const pO = (Math.round(pR.v0 * pA.height) * pA.width + Math.round(pR.u0 * pA.width)) * 4;
+    const g = packGutteredSurfaceAtlas([r], tCfg, 4);
+    const gB = decodePngBytesRgba(g.baseColorPng.bytes)!.rgba;
+    const gM = decodePngBytesRgba(g.metallicRoughnessPng.bytes)!.rgba;
+    const gN = decodePngBytesRgba(g.normalPng.bytes)!.rgba;
+    const wN = [0, 1, 2].map((k) => u8((ref.normals![k]! * 0.5 + 0.5) * 255));
+    const w = [...ref.rgba.subarray(0, 3), u8(ref.ao[0]! * 255), rB, mB, ...wN];
+    for (const [bc, mr, nr, o] of [
+      [sA.baseColor!.rgba, sA.metallicRoughness!.rgba, sA.normal!.rgba, 0],
+      [pA.pbr!.baseColor!.rgba, pA.pbr!.metallicRoughness!.rgba, pA.pbr!.normal!.rgba, pO],
+      [gB, gM, gN, (4 * (tPx + 8) + 4) * 4],
+    ] as const) {
+      const a = [...bc.subarray(o, o + 3), mr[o], mr[o + 1], mr[o + 2], ...nr.subarray(o, o + 3)];
+      assert.deepEqual(a, w);
+      assert.ok(Math.abs((mr[o + 3]! / 255) * 0.04 - ref.height[0]!) <= 0.04 / 255 + 1e-6);
+    }
+  }
+  const oe = leafEntries[0]!;
+  assert.ok(oe.recipe.schema === 'leaf_cluster');
+  const oR = oe.recipe.value.relief;
+  const lr = [
+    ['lf_h', oR / 2, 1, oR / 2, 0.5],
+    ['lf_d', oR * 2, 1, oR * 2, 2],
+    ['lf_z', undefined, 0, oR, 0],
+    ['lf_u', undefined, undefined, oR, 1],
+  ] as const;
+  const lR = lr.map(([t, rd, h]) => ({
+    ...oe,
+    id: t,
+    value: { ...oe.value, tiles: [t], relief_depth: rd, height: h },
+  }));
+  const [lC, lB] = [{ ...testSurfaceCatalog, surfaces: lR }, bakeLeafCluster(oe.recipe.value, tPx)];
+  const lQ = lr.map(([tileId]) => ({ layer: 'cutout' as const, tileId }));
+  const [lS, lP] = [s3(lQ, lC, rdB), p3(lQ, lC, rdB)];
+  const lA = lP.textures['struct_atlas_cutout']!;
+  const gP = packGutteredSurfaceAtlas(lR, tCfg, 4).metallicRoughnessPng.bytes;
+  const lG = decodePngBytesRgba(gP)!;
+  assert.equal(lA.pbr!.pomDepthM, oR * 2);
+  const dL = sortN(lA.surfaceTiles!.map((x) => x.layer.reliefDepthM!));
+  assert.deepEqual(dL, [oR / 2, oR, oR, oR * 2]);
+  lr.forEach(([t, , , d, sc], j) => {
+    const ct = cachedStructureTile(lC, t, rdB);
+    const [sA, pR] = [lS[`struct_cutout_${t}`]!, lP.rects.get(`cutout:${t}`)!];
+    assert.deepEqual([ct.rgba, ct.normals, ct.reliefDepthM], [lB.rgba, lB.normals, d]);
+    assert.equal(sA.pbr!.pomDepthM, d);
+    const [pX, pY] = [Math.round(pR.u0 * lA.width), Math.round(pR.v0 * lA.height)];
+    const [gX, gY] = [(j % 2) * (tPx + 8) + 4, (j >> 1) * (tPx + 8) + 4];
+    for (const [mr, w, ox, oy, pom] of [
+      [sA.pbr!.metallicRoughness!.rgba, tPx, 0, 0, d],
+      [lA.pbr!.metallicRoughness!.rgba, lA.width, pX, pY, oR * 2],
+      [lG.rgba, lG.width, gX, gY, d],
+    ] as const) {
+      for (let p = 0; p < tPx * tPx; p += 1) {
+        const q = ((oy + ((p / tPx) | 0)) * w + ox + (p % tPx)) * 4 + 3;
+        assert.ok(Math.abs((mr[q]! / 255) * pom - lB.height[p]! * sc) <= pom / 255 + 1e-6);
+      }
+    }
+  });
 }
