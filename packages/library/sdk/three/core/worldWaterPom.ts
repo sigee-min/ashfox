@@ -94,6 +94,24 @@ interface ScatterArrayBundle {
   readonly key: string;
 }
 
+interface RendererSlotState {
+  inFlightGen: number;
+  failedGen: number;
+}
+
+interface RendererContextTracker {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly slots: Set<TerrainArraySlotRecord>;
+  readonly onLost: () => void;
+  readonly onRestored: () => void;
+  dom: EventTarget | null;
+  lastGl: WebGLRenderingContext | WebGL2RenderingContext | null;
+  generation: number;
+  disposed: boolean;
+  origDispose: (() => void) | null;
+  wrappedDispose: (() => void) | null;
+}
+
 interface TerrainArraySlotRecord {
   readonly key: string;
   readonly role: 'terrain_base' | 'terrain_ormh' | 'terrain_normal';
@@ -111,10 +129,13 @@ interface TerrainArraySlotRecord {
   sourceTex: THREE.Texture | null;
   borrowedImage: TerrainAtlasImageSource | null;
   protectedByOther: boolean;
-  reloading: Promise<void> | null;
   disposed: boolean;
-  readonly restoreListeners: Map<EventTarget, () => void>;
+  readonly rendererStates: WeakMap<THREE.WebGLRenderer, RendererSlotState>;
+  readonly trackers: Set<RendererContextTracker>;
 }
+
+const rendererTrackers = new WeakMap<THREE.WebGLRenderer, RendererContextTracker>();
+const disposedRenderers = new WeakSet<THREE.WebGLRenderer>();
 
 const globalTerrainArrayCache = new WeakMap<object, Map<string, THREE.DataArrayTexture>>();
 const slotRecords = new WeakMap<THREE.DataArrayTexture, TerrainArraySlotRecord>();
@@ -261,17 +282,101 @@ function buildUploadSpec(
   };
 }
 
-function attachContextRestoreListener(
+function releaseRendererTracker(tracker: RendererContextTracker): void {
+  tracker.slots.clear();
+  if (tracker.dom && typeof tracker.dom.removeEventListener === 'function') {
+    tracker.dom.removeEventListener('webglcontextlost', tracker.onLost);
+    tracker.dom.removeEventListener('webglcontextrestored', tracker.onRestored);
+  }
+  tracker.dom = null;
+  tracker.lastGl = null;
+  if (tracker.origDispose && tracker.renderer.dispose === tracker.wrappedDispose) {
+    tracker.renderer.dispose = tracker.origDispose;
+  }
+  tracker.origDispose = null;
+  tracker.wrappedDispose = null;
+  if (rendererTrackers.get(tracker.renderer) === tracker) {
+    rendererTrackers.delete(tracker.renderer);
+  }
+}
+
+function bindTrackerDom(tracker: RendererContextTracker, dom: EventTarget | null): void {
+  if (tracker.dom === dom) return;
+  if (tracker.dom && typeof tracker.dom.removeEventListener === 'function') {
+    tracker.dom.removeEventListener('webglcontextlost', tracker.onLost);
+    tracker.dom.removeEventListener('webglcontextrestored', tracker.onRestored);
+  }
+  tracker.dom = dom && typeof dom.addEventListener === 'function' ? dom : null;
+  if (tracker.dom) {
+    tracker.dom.addEventListener('webglcontextlost', tracker.onLost);
+    tracker.dom.addEventListener('webglcontextrestored', tracker.onRestored);
+  }
+}
+
+function ensureRendererTracker(
   slot: TerrainArraySlotRecord,
   renderer: THREE.WebGLRenderer,
-): void {
-  const dom = renderer.domElement;
-  if (!dom || typeof dom.addEventListener !== 'function' || slot.restoreListeners.has(dom)) return;
-  const onRestore = () => {
-    if (!slot.disposed) uploadSlot(slot, renderer);
-  };
-  slot.restoreListeners.set(dom, onRestore);
-  dom.addEventListener('webglcontextrestored', onRestore);
+  gl: WebGLRenderingContext | WebGL2RenderingContext,
+): RendererContextTracker {
+  let tracker = rendererTrackers.get(renderer);
+  if (!tracker) {
+    const next: RendererContextTracker = {
+      renderer,
+      slots: new Set(),
+      onLost: () => {
+        next.generation += 1;
+      },
+      onRestored: () => {
+        next.generation += 1;
+        next.lastGl = renderer.getContext?.() ?? null;
+        for (const active of [...next.slots]) {
+          if (!active.disposed && !next.disposed) uploadSlot(active, renderer);
+        }
+      },
+      dom: null,
+      lastGl: gl,
+      generation: 0,
+      disposed: false,
+      origDispose: null,
+      wrappedDispose: null,
+    };
+    if (typeof renderer.dispose === 'function') {
+      const origDispose = renderer.dispose;
+      const wrappedDispose = function (this: THREE.WebGLRenderer): void {
+        if (next.disposed) return;
+        next.disposed = true;
+        next.generation += 1;
+        disposedRenderers.add(renderer);
+        for (const active of next.slots) active.trackers.delete(next);
+        releaseRendererTracker(next);
+        origDispose.call(this);
+      };
+      next.origDispose = origDispose;
+      next.wrappedDispose = wrappedDispose;
+      renderer.dispose = wrappedDispose;
+    }
+    rendererTrackers.set(renderer, next);
+    tracker = next;
+  } else if (tracker.lastGl !== gl) {
+    tracker.lastGl = gl;
+    tracker.generation += 1;
+  }
+  bindTrackerDom(tracker, (renderer.domElement ?? null) as EventTarget | null);
+  tracker.slots.add(slot);
+  slot.trackers.add(tracker);
+  return tracker;
+}
+
+function getRendererSlotState(
+  slot: TerrainArraySlotRecord,
+  renderer: THREE.WebGLRenderer,
+): RendererSlotState {
+  let state = slot.rendererStates.get(renderer);
+  if (!state) {
+    state = { inFlightGen: -1, failedGen: -1 };
+    slot.rendererStates.set(renderer, state);
+  }
+  return state;
 }
 
 function canReleaseSourceBitmap(slot: TerrainArraySlotRecord): boolean {
@@ -279,32 +384,69 @@ function canReleaseSourceBitmap(slot: TerrainArraySlotRecord): boolean {
   return true;
 }
 
+function reportTerrainReloadError(error: unknown): void {
+  const reporter = (globalThis as { readonly reportError?: (err: unknown) => void }).reportError;
+  if (typeof reporter === 'function') {
+    reporter.call(globalThis, error instanceof Error ? error : new Error(String(error)));
+  }
+}
+
+function isAttemptCurrent(
+  slot: TerrainArraySlotRecord,
+  tracker: RendererContextTracker,
+  startGen: number,
+): boolean {
+  return !slot.disposed && !tracker.disposed && tracker.generation === startGen;
+}
+
 async function reloadAndUploadSlot(
   slot: TerrainArraySlotRecord,
   renderer: THREE.WebGLRenderer,
+  tracker: RendererContextTracker,
+  state: RendererSlotState,
+  startGen: number,
 ): Promise<void> {
   const desc = slot.reloadDesc;
   if (!desc) return;
   let bitmap: ImageBitmap | null = null;
   try {
     bitmap = await reloadTextureSource(desc);
-    if (!bitmap || slot.disposed) return;
+    if (!isAttemptCurrent(slot, tracker, startGen)) return;
     const gl = renderer.getContext?.();
     if (!gl || gl.isContextLost()) return;
+    if (!bitmap) throw new Error(`Terrain texture reload returned no bitmap: ${slot.version}`);
     const spec = buildUploadSpec(slot, bitmap);
-    if (spec) slot.handle.upload(renderer, spec);
+    if (!spec || !slot.handle.upload(renderer, spec)) {
+      if (!slot.handle.isUploaded(renderer) && !gl.isContextLost()) {
+        throw new Error(`Terrain texture upload failed: ${slot.version}`);
+      }
+      return;
+    }
+    state.failedGen = -1;
+  } catch (err) {
+    if (isAttemptCurrent(slot, tracker, startGen)) {
+      state.failedGen = startGen;
+      reportTerrainReloadError(err);
+    }
   } finally {
     if (bitmap) releaseOwnedBitmap(bitmap);
-    slot.reloading = null;
+    if (state.inFlightGen === startGen) state.inFlightGen = -1;
   }
 }
 
 function uploadSlot(slot: TerrainArraySlotRecord, renderer: THREE.WebGLRenderer): void {
-  if (slot.disposed || typeof renderer?.getContext !== 'function') return;
+  if (
+    slot.disposed ||
+    disposedRenderers.has(renderer) ||
+    typeof renderer?.getContext !== 'function'
+  ) {
+    return;
+  }
   const gl = renderer.getContext();
   if (!gl || gl.isContextLost()) return;
   if (slot.handle.isUploaded(renderer)) return;
-  attachContextRestoreListener(slot, renderer);
+  const tracker = ensureRendererTracker(slot, renderer, gl);
+  const state = getRendererSlotState(slot, renderer);
   const liveImg = (slot.sourceTex?.image ?? slot.borrowedImage) as TerrainAtlasImageSource | null;
   if (liveImg) {
     const spec = buildUploadSpec(slot, liveImg);
@@ -313,6 +455,7 @@ function uploadSlot(slot: TerrainArraySlotRecord, renderer: THREE.WebGLRenderer)
       if (wasOwned) retainOwnedBitmap(liveImg);
       try {
         const uploaded = slot.handle.upload(renderer, spec);
+        if (uploaded) state.failedGen = -1;
         if (uploaded && wasOwned && canReleaseSourceBitmap(slot) && slot.sourceTex) {
           releaseTextureImageAfterUpload(slot.sourceTex);
         }
@@ -322,9 +465,11 @@ function uploadSlot(slot: TerrainArraySlotRecord, renderer: THREE.WebGLRenderer)
       return;
     }
   }
-  if (slot.reloadDesc && !slot.reloading) {
-    slot.reloading = reloadAndUploadSlot(slot, renderer);
-  }
+  if (!slot.reloadDesc) return;
+  const gen = tracker.generation;
+  if (state.inFlightGen === gen || state.failedGen === gen) return;
+  state.inFlightGen = gen;
+  void reloadAndUploadSlot(slot, renderer, tracker, state, gen);
 }
 
 function uploadBundle(bundle: AshfoxTerrainArrayBundle, renderer: THREE.WebGLRenderer): void {
@@ -497,10 +642,11 @@ function bindSlotDispose(
     if (record.disposed) return;
     record.disposed = true;
     record.handle.texture.removeEventListener('dispose', onDispose);
-    for (const [dom, listener] of record.restoreListeners) {
-      dom.removeEventListener('webglcontextrestored', listener);
+    for (const tracker of record.trackers) {
+      tracker.slots.delete(record);
+      if (tracker.slots.size === 0) releaseRendererTracker(tracker);
     }
-    record.restoreListeners.clear();
+    record.trackers.clear();
     if (cache.get(record.key) === record.handle.texture) cache.delete(record.key);
     const owners = (
       record.worldRoot?.userData as { __ashfoxArrOwners?: Map<string, THREE.Texture> }
@@ -550,9 +696,9 @@ function buildAshfoxArrayTex(
     sourceTex: tex,
     borrowedImage: !img || isOwnedBitmap(img) ? null : (img as TerrainAtlasImageSource),
     protectedByOther: isProtected,
-    reloading: null,
     disposed: false,
-    restoreListeners: new Map(),
+    rendererStates: new WeakMap(),
+    trackers: new Set(),
   };
   slotRecords.set(handle.texture, record);
   bindSlotDispose(record, cache, tex);
