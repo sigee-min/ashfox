@@ -2,6 +2,7 @@ import { compareText } from '@ashfox/internal-contracts';
 import { bakeClip } from '../../../animation/bake';
 import type {
   BakedChannel,
+  BakedClip,
   BakedKey,
   ClipSpec,
   JointChannelKind,
@@ -22,6 +23,9 @@ import {
   quatAngleDeg,
   quatFromEulerXyzDeg,
 } from '../../../animation/quat';
+import { IkConstraintError } from '../../../animation/ik';
+import { buildRigJointIndex, computeWorldTransforms } from '../../../animation/rigIndex';
+import { evaluateFootLockGates, type FootLockGateSpec } from '../../../audit/model/motionGates';
 import { retargetHumanoidClip } from '../../../animation/retarget';
 import { MotionBakeBudgetError } from '../../../animation/schedule';
 import { MotionTimingError } from '../../../animation/timing';
@@ -596,6 +600,95 @@ const lowerBakedChannel = (
   return keys.length ? reg.finish(keys) : null;
 };
 
+const handleBakeError = (c: RigMotionCtx, error: unknown): null => {
+  if (error instanceof IkConstraintError) {
+    addIssue(c.diagnostics, c.loc, error.code, error.message);
+    return null;
+  }
+  if (error instanceof MotionBakeBudgetError) {
+    addIssue(c.diagnostics, c.loc, 'asset.motion-joint-sample-limit', error.message);
+    return null;
+  }
+  if (!(error instanceof MotionTimingError)) throw error;
+  addIssue(c.diagnostics, c.loc, 'asset.motion-key-precision', error.message);
+  return null;
+};
+
+const lowerClipKeyValue = (
+  property: JointChannelKind,
+  k: AnimationClip['channels'][string]['keys'][number],
+  joint: RigJoint | undefined,
+): Vec3 | Quat => {
+  const v: Vec3 = [
+    typeof k.value[0] === 'number' ? k.value[0] : 0,
+    typeof k.value[1] === 'number' ? k.value[1] : 0,
+    typeof k.value[2] === 'number' ? k.value[2] : 0,
+  ];
+  if (property === 'rotation') {
+    return mulQuat(joint?.restRotation ?? IDENTITY_QUAT, k.quaternion ?? quatFromEulerXyzDeg(v));
+  }
+  if (property === 'position') {
+    const restPos = joint?.restPosition ?? [0, 0, 0];
+    return [restPos[0] + v[0], restPos[1] + v[1], restPos[2] + v[2]];
+  }
+  const restScale = joint?.restScale ?? [1, 1, 1];
+  return [restScale[0] * v[0], restScale[1] * v[1], restScale[2] * v[2]];
+};
+
+const buildFootLockGateSpecs = (rigSpec: RigSpec): readonly FootLockGateSpec[] => {
+  const rigIndex = buildRigJointIndex(rigSpec.joints);
+  const restPose = Object.fromEntries(
+    rigSpec.joints.map((j) => [
+      j.id,
+      { position: j.restPosition, rotation: j.restRotation, scale: j.restScale },
+    ]),
+  );
+  const restWorld = computeWorldTransforms(rigIndex, restPose);
+  const specs: FootLockGateSpec[] = [];
+  for (const ik of rigSpec.ikLimbs ?? []) {
+    if (!ik.footLockWindows?.length) continue;
+    const endJoint = rigIndex.byId.get(ik.endEffectorId);
+    const upperJoint = rigIndex.byId.get(ik.chain[0]);
+    const groundY = ik.ground ?? 0;
+    const restEndY = restWorld.get(ik.endEffectorId)?.pos[1] ?? groundY;
+    specs.push({
+      limbId: ik.id,
+      side: endJoint?.side ?? upperJoint?.side ?? ik.id,
+      endEffectorId: ik.endEffectorId,
+      groundY,
+      soleOffsetY: restEndY - groundY,
+      windows: ik.footLockWindows,
+    });
+  }
+  return specs;
+};
+
+const handleLoweringError = (c: RigMotionCtx, error: unknown): null => {
+  if (error instanceof IkConstraintError) {
+    addIssue(c.diagnostics, c.loc, error.code, error.message);
+    return null;
+  }
+  if (!(error instanceof Error)) throw error;
+  addIssue(c.diagnostics, c.loc, 'asset.canonical-lowering', error.message);
+  return null;
+};
+
+const finalizeMotionClip = (
+  c: RigMotionCtx,
+  bones: readonly BoneNode[],
+  motion: TypedMotion,
+  clip: AnimationClip,
+  initialDiagnostics: number,
+): AnimationClip | null => {
+  try {
+    const finalClip = retargetHumanoidClip(clip, bones, { skipPelvis: motion.iks.length > 0 });
+    verifyFinalFootLockGates(c, bones, motion, finalClip);
+    return c.diagnostics.length === initialDiagnostics ? finalClip : null;
+  } catch (error) {
+    return handleLoweringError(c, error);
+  }
+};
+
 const bakeMotion = (
   c: RigMotionCtx,
   bones: readonly BoneNode[],
@@ -644,13 +737,7 @@ const bakeMotion = (
   try {
     baked = bakeClip(clipSpec);
   } catch (error) {
-    if (error instanceof MotionBakeBudgetError) {
-      addIssue(c.diagnostics, c.loc, 'asset.motion-joint-sample-limit', error.message);
-      return null;
-    }
-    if (!(error instanceof MotionTimingError)) throw error;
-    addIssue(c.diagnostics, c.loc, 'asset.motion-key-precision', error.message);
-    return null;
+    return handleBakeError(c, error);
   }
   const jointById = new Map(rigSpec.joints.map((j) => [j.id, j]));
   const authored = new Set(motion.tracks.map((t) => `${t.target}:${t.property}`));
@@ -687,6 +774,42 @@ type CanonicalRigLoweringResult =
       expressionSpecsByClipId: Readonly<Record<string, readonly LocatedExpression[]>>;
     }>
   | Readonly<{ ok: false; diagnostics: readonly AssetDiagnostic[] }>;
+
+const verifyFinalFootLockGates = (
+  c: RigMotionCtx,
+  bones: readonly BoneNode[],
+  motion: TypedMotion,
+  clip: AnimationClip,
+): void => {
+  if (motion.iks.length === 0) return;
+  const rigSpec = buildRigSpec(c.rig, bones, motion, clip.durationSeconds);
+  const specs = buildFootLockGateSpecs(rigSpec);
+  if (specs.length === 0) return;
+  const jointById = new Map(rigSpec.joints.map((j) => [j.id, j]));
+  const bakedClip: BakedClip = {
+    id: clip.id,
+    name: clip.name,
+    ...(motion.purpose ? { purpose: motion.purpose } : {}),
+    duration: clip.durationSeconds,
+    fps: clip.fps,
+    loop: clip.loop === 'loop' ? 'loop' : 'once',
+    loopMode: clip.loop,
+    channels: Object.values(clip.channels).map((ch) => ({
+      jointId: ch.targetNodeId,
+      property: ch.property,
+      keys: ch.keys.map((k) => ({
+        time: k.timeSeconds,
+        value: lowerClipKeyValue(ch.property, k, jointById.get(ch.targetNodeId)),
+        interpolation: k.interpolation === 'step' ? 'step' : 'linear',
+      })),
+    })),
+    cues: clip.cues ?? [],
+    sampledFrames: Math.max(2, Math.round(clip.durationSeconds * clip.fps)),
+  };
+  for (const failure of evaluateFootLockGates(bakedClip, rigSpec.joints, specs)) {
+    addIssue(c.diagnostics, c.loc, 'asset.motion-ik-gate', failure);
+  }
+};
 
 const lowerSingleMotion = (
   c: RigMotionCtx,
@@ -758,13 +881,7 @@ const lowerSingleMotion = (
       );
   }
   if (c.diagnostics.length !== initialDiagnostics || !clip) return null;
-  try {
-    return retargetHumanoidClip(clip, bones);
-  } catch (error) {
-    if (!(error instanceof Error)) throw error;
-    addIssue(c.diagnostics, c.loc, 'asset.canonical-lowering', error.message);
-    return null;
-  }
+  return finalizeMotionClip(c, bones, motion, clip, initialDiagnostics);
 };
 
 export const lowerAssetRigAndMotions = (
@@ -816,15 +933,17 @@ export const lowerAssetRigAndMotions = (
       motionPurposes,
       expressionSpecsByClipId,
     });
-  } catch {
+  } catch (error) {
     const firstId = Object.keys(rig.joints).sort(compareText)[0];
     const firstJoint = firstId ? rig.joints[firstId] : undefined;
     if (firstJoint)
       addIssue(
         diagnostics,
         { path: rigPath, span: firstJoint.span },
-        'asset.canonical-lowering',
-        'Canonical rig lowering failed closed.',
+        error instanceof IkConstraintError ? error.code : 'asset.canonical-lowering',
+        error instanceof Error && error.message
+          ? error.message
+          : 'Canonical rig lowering failed closed.',
       );
     return failed();
   }

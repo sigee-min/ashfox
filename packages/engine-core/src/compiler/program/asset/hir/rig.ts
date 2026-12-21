@@ -13,7 +13,9 @@ import type {
 import type { SourceSpan } from '../../../../project/source/contract';
 import {
   checkGraphAcyclic,
+  fractionToFloat,
   nullRecord,
+  resolveChain,
   type AssetIntegerValue,
   type AssetSymbolId,
   type TypedAssetAssembly,
@@ -208,15 +210,152 @@ const buildRigIkLimb = (
       'asset.missing-ik-joint',
       `IK limb "${ik.id}" requires a distinct end_effector directly under "${lower}". Specify it unless that joint has exactly one child.`,
     );
+  if (
+    !joints[upper]!.channels.includes('rotation') ||
+    !joints[lower]!.channels.includes('rotation')
+  )
+    return s.fail(
+      ik.span,
+      'asset.invalid-ik-channel',
+      `IK limb "${ik.id}" chain joints "${upper}" and "${lower}" must declare the rotation channel.`,
+    );
+  const pole = ik.pole ? s.vec3(ik.pole, 'vec3<ratio>') : ([0, 0, -1] as const);
+  if (!pole) return null;
+  const poleLen = Math.hypot(pole[0], pole[1], pole[2]);
+  if (!Number.isFinite(poleLen) || poleLen <= 1e-6)
+    return s.fail(
+      ik.pole?.span ?? ik.span,
+      'asset.invalid-ik-pole',
+      `IK limb "${ik.id}" pole must be a finite non-zero vector.`,
+    );
   return {
     id: ik.id,
     chain: [upper, lower],
     endEffector,
-    pole: ik.pole ? (s.vec3(ik.pole, 'vec3<ratio>') ?? [0, 0, -1]) : [0, 0, -1],
+    pole,
     ground: ik.ground ? s.scalar(ik.ground, 'unit') : null,
     mirror: ik.mirror?.segments[0] ?? null,
     span: ik.span,
   };
+};
+
+const validateIkMirrors = (
+  s: LowerScope,
+  ikLimbs: TypedRigContract['ikLimbs'],
+  joints: TypedRigContract['joints'],
+): void => {
+  for (const ik of Object.values(ikLimbs)) {
+    if (ik.mirror === null) continue;
+    const other = ikLimbs[ik.mirror];
+    if (ik.mirror === ik.id) {
+      s.issue(ik.span, 'asset.invalid-ik-mirror', `IK limb "${ik.id}" cannot mirror itself.`);
+      continue;
+    }
+    if (!other || other.mirror !== ik.id) {
+      s.issue(
+        ik.span,
+        'asset.invalid-ik-mirror',
+        `IK limb "${ik.id}" requires a reciprocal mirror pair.`,
+      );
+      continue;
+    }
+    if (ik.id > other.id) continue;
+    const pairs = [
+      [ik.chain[0], other.chain[0]],
+      [ik.chain[1], other.chain[1]],
+      [ik.endEffector, other.endEffector],
+    ] as const;
+    if (pairs.some(([a, b]) => joints[a]?.mirror !== b)) {
+      s.issue(
+        ik.span,
+        'asset.invalid-ik-mirror',
+        `Mirrored IK limbs "${ik.id}" and "${other.id}" must bind reciprocally mirrored joints.`,
+      );
+    }
+    const aLen = Math.hypot(ik.pole[0], ik.pole[1], ik.pole[2]);
+    const bLen = Math.hypot(other.pole[0], other.pole[1], other.pole[2]);
+    if (
+      Math.hypot(
+        -ik.pole[0] / aLen - other.pole[0] / bLen,
+        ik.pole[1] / aLen - other.pole[1] / bLen,
+        ik.pole[2] / aLen - other.pole[2] / bLen,
+      ) > 1e-4
+    ) {
+      s.issue(
+        ik.span,
+        'asset.invalid-ik-pole',
+        `Mirrored IK limbs "${ik.id}" and "${other.id}" must have X-mirrored pole directions.`,
+      );
+    }
+  }
+};
+
+type RestFrame = {
+  readonly pos: readonly [number, number, number];
+  readonly x: readonly [number, number, number];
+  readonly y: readonly [number, number, number];
+  readonly z: readonly [number, number, number];
+};
+
+const composeBindFrame = (parent: RestFrame, bind: TypedFrame): RestFrame => {
+  const ox = fractionToFloat(bind.origin[0]);
+  const oy = fractionToFloat(bind.origin[1]);
+  const oz = fractionToFloat(bind.origin[2]);
+  const map = (v: readonly [number, number, number]): readonly [number, number, number] => [
+    parent.x[0] * v[0] + parent.y[0] * v[1] + parent.z[0] * v[2],
+    parent.x[1] * v[0] + parent.y[1] * v[1] + parent.z[1] * v[2],
+    parent.x[2] * v[0] + parent.y[2] * v[1] + parent.z[2] * v[2],
+  ];
+  const off = map([ox, oy, oz]);
+  return {
+    pos: [parent.pos[0] + off[0], parent.pos[1] + off[1], parent.pos[2] + off[2]],
+    x: map([bind.xAxis[0], bind.xAxis[1], bind.xAxis[2]]),
+    y: map([bind.yAxis[0], bind.yAxis[1], bind.yAxis[2]]),
+    z: map([bind.zAxis[0], bind.zAxis[1], bind.zAxis[2]]),
+  };
+};
+
+const validateSkeletonIkLimbs = (
+  s: LowerScope,
+  rig: TypedRigContract,
+  binds: Readonly<Record<string, TypedFrame>>,
+  span: SourceSpan,
+): void => {
+  const limbs = Object.values(rig.ikLimbs);
+  if (limbs.length === 0) return;
+  const cache = new Map<string, RestFrame | null>();
+  const worldPos = (id: string): readonly [number, number, number] | null =>
+    resolveChain(
+      id,
+      cache,
+      (j) => rig.joints[j]?.parent,
+      (): RestFrame => ({ pos: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }),
+      (j, parent) => (binds[j] ? composeBindFrame(parent, binds[j]!) : null),
+    )?.pos ?? null;
+  for (const ik of limbs) {
+    const u = worldPos(ik.chain[0]);
+    const l = worldPos(ik.chain[1]);
+    const e = worldPos(ik.endEffector);
+    if (!u || !l || !e) continue;
+    const side = rig.joints[ik.endEffector]?.side ?? rig.joints[ik.chain[0]]?.side ?? ik.id;
+    const upperLen = Math.hypot(l[0] - u[0], l[1] - u[1], l[2] - u[2]);
+    const lowerLen = Math.hypot(e[0] - l[0], e[1] - l[1], e[2] - l[2]);
+    if (upperLen <= 1e-6 || lowerLen <= 1e-6) {
+      s.issue(
+        span,
+        'asset.invalid-ik-length',
+        `IK limb "${ik.id}" (${side}) requires non-zero bind segment lengths.`,
+      );
+    }
+    if (ik.ground !== null && e[1] - ik.ground < -1e-6) {
+      const residual = ik.ground - e[1];
+      s.issue(
+        span,
+        'asset.invalid-ik-sole',
+        `IK limb "${ik.id}" (${side}) rest end_effector Y=${e[1].toFixed(4)}u is below ground=${ik.ground.toFixed(4)}u (residual=${residual.toFixed(4)}u).`,
+      );
+    }
+  }
 };
 
 export const buildRigContract = (s: LowerScope, entry: AssemblyEntry): TypedRigContract | null => {
@@ -263,6 +402,7 @@ export const buildRigContract = (s: LowerScope, entry: AssemblyEntry): TypedRigC
   const ikLimbs = collectRecord(s, decl.ikLimbs, 'asset.duplicate-ik-limb', 'Rig ik_limb', (ik) =>
     buildRigIkLimb(s, ik, joints, onlyChildren),
   );
+  validateIkMirrors(s, ikLimbs, joints);
   const anchors = collectRecord(s, decl.anchors, 'asset.duplicate-anchor', 'Rig anchor', (a) => {
     const joint = a.joint.segments[0] ?? '';
     if (!joints[joint])
@@ -321,6 +461,7 @@ export const buildSkeleton = (s: LowerScope, entry: AssemblyEntry): TypedSkeleto
         'asset.missing-skeleton-bind',
         `Skeleton must implement semantic joint "${joint}" exactly once.`,
       );
+  validateSkeletonIkLimbs(s, rig, binds, decl.span);
   return { symbol: entry.symbol, rig: rig.symbol, binds, span: decl.span };
 };
 

@@ -230,12 +230,13 @@ export const decimateBakedQuatChannel = (
   samples: readonly TimedVal<Quat>[],
   stepJumpTimes: readonly number[],
   trailingStep: boolean,
+  toleranceDeg = DEFAULT_ANGLE_TOL_DEG,
 ): readonly BakedKey[] =>
   decimateChannelSamples(
     samples,
     stepJumpTimes,
     trailingStep,
-    DEFAULT_ANGLE_TOL_DEG,
+    toleranceDeg,
     quatErr,
     (a, b) => quatAngleDeg(a, b) <= 1e-4,
     cleanQuat,
@@ -247,12 +248,13 @@ export const decimateBakedVec3Channel = (
   samples: readonly TimedVal<Vec3>[],
   stepJumpTimes: readonly number[],
   trailingStep: boolean,
+  tolerance = DEFAULT_POS_TOL,
 ): readonly BakedKey[] =>
   decimateChannelSamples(
     samples,
     stepJumpTimes,
     trailingStep,
-    DEFAULT_POS_TOL,
+    tolerance,
     vec3Err,
     (a, b) => length3(sub3(a, b)) <= 1e-5,
     cleanVec,

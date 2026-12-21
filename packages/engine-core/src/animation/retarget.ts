@@ -132,8 +132,9 @@ const retargetChannel = (
   leftArmId: string,
   rightArmId: string,
   metrics: BipedProportionMetrics,
+  skipPelvis: boolean,
 ): TransformChannel => {
-  if (channel.targetNodeId === pelvisId && channel.property === 'position') {
+  if (!skipPelvis && channel.targetNodeId === pelvisId && channel.property === 'position') {
     return {
       ...channel,
       keys: channel.keys.map((k) => scalePelvisPosKey(k, metrics.strideScale, metrics.pelvisScale)),
@@ -151,19 +152,29 @@ const retargetChannel = (
 
 /**
  * Compile-time proportion-aware retargeting for declared biped locomotion.
- * Identity on `BipedSkeleton` (`*Scale === 1`).
+ * Identity on `BipedSkeleton` (`*Scale === 1`). When `options.skipPelvis` is set
+ * (IK-solved clips), pelvis positions stay untouched so planted foot locks hold.
  */
 export const retargetHumanoidClip = (
   clip: AnimationClip,
   bones: readonly BoneNode[],
+  options: { readonly skipPelvis?: boolean } = {},
 ): AnimationClip => {
   if (!bones.some((b) => b.locomotion === 'biped')) return clip;
   const rig = bipedJoints(bones);
   const metrics = computeBipedProportions(bones, rig);
   if (isIdentityMetrics(metrics)) return clip;
+  const skipPelvis = options.skipPelvis ?? false;
   const nextChannels: Record<string, TransformChannel> = {};
   for (const [id, ch] of Object.entries(clip.channels)) {
-    nextChannels[id] = retargetChannel(ch, rig.hips.id, rig.left.arm.id, rig.right.arm.id, metrics);
+    nextChannels[id] = retargetChannel(
+      ch,
+      rig.hips.id,
+      rig.left.arm.id,
+      rig.right.arm.id,
+      metrics,
+      skipPelvis,
+    );
   }
   return deepFreeze({ ...clip, channels: nextChannels });
 };

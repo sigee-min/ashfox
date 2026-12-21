@@ -87,6 +87,29 @@ interface LocalJointTrs {
 }
 
 /**
+ * Evaluate parent-first TRS world poses into a caller-supplied map in O(N), avoiding per-frame
+ * Map allocation in bake/IK hot loops.
+ */
+export const writeWorldTransforms = (
+  rigIndex: RigJointIndex,
+  localPose: Readonly<Record<string, LocalJointTrs>>,
+  out: Map<string, WorldPose>,
+): Map<string, WorldPose> => {
+  out.clear();
+  for (const { joint, parentId } of rigIndex.order) {
+    const local = localPose[joint.id];
+    if (!local) continue;
+    if (!joint.parentId) {
+      out.set(joint.id, worldPoseFromTrs(local.position, local.rotation, local.scale));
+      continue;
+    }
+    const parent = (parentId ? out.get(parentId) : undefined) ?? IDENTITY_WORLD;
+    out.set(joint.id, composeWorldPose(parent, local.position, local.rotation, local.scale));
+  }
+  return out;
+};
+
+/**
  * Evaluate parent-first TRS world poses for a sampled local pose in O(N) using a precomputed
  * RigJointIndex. Parent rotation and accumulated scale both apply to child offsets, so bake
  * FK consumers (IK, secondary forcing) share the rendered/exported world space.
@@ -94,17 +117,5 @@ interface LocalJointTrs {
 export const computeWorldTransforms = (
   rigIndex: RigJointIndex,
   localPose: Readonly<Record<string, LocalJointTrs>>,
-): Map<string, WorldPose> => {
-  const world = new Map<string, WorldPose>();
-  for (const { joint, parentId } of rigIndex.order) {
-    const local = localPose[joint.id];
-    if (!local) continue;
-    if (!joint.parentId) {
-      world.set(joint.id, worldPoseFromTrs(local.position, local.rotation, local.scale));
-      continue;
-    }
-    const parent = (parentId ? world.get(parentId) : undefined) ?? IDENTITY_WORLD;
-    world.set(joint.id, composeWorldPose(parent, local.position, local.rotation, local.scale));
-  }
-  return world;
-};
+): Map<string, WorldPose> =>
+  writeWorldTransforms(rigIndex, localPose, new Map<string, WorldPose>());
