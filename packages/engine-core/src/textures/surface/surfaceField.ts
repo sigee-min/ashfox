@@ -753,12 +753,13 @@ const resolveOverhangOutput = (
   let outRgb = rgb;
   if (policy.contrastScale !== 1) {
     outH = clamp01(0.5 + (height - 0.5) * policy.contrastScale);
-    outRgb = scaleRgbContrast(
-      rgb,
-      mixRgb(policy.underMidRgb!, policy.turfMidRgb!, mask),
-      policy.contrastScale,
-      policy.quantizeSteps,
-    );
+    const midRgb =
+      mask >= 1
+        ? policy.turfMidRgb!
+        : mask <= 0
+          ? policy.underMidRgb!
+          : mixRgb(policy.underMidRgb!, policy.turfMidRgb!, mask);
+    outRgb = scaleRgbContrast(rgb, midRgb, policy.contrastScale, policy.quantizeSteps);
   }
   const clampRgb =
     mask >= 1
@@ -844,7 +845,8 @@ const buildOverhangSampler = (
     const lipShadow = distBelow > 0 ? Math.max(0, 1 - distBelow / 0.06) : 0;
     const dirtOutH = Math.max(0.02, soil.height * 0.46 - 0.08 * lipShadow);
     const shade = 1 - 0.08 * lipShadow;
-    const dirtRgb: LinearTriple = [soil.rgb[0] * shade, soil.rgb[1] * shade, soil.rgb[2] * shade];
+    const dirtRgb: LinearTriple =
+      shade === 1 ? soil.rgb : [soil.rgb[0] * shade, soil.rgb[1] * shade, soil.rgb[2] * shade];
     if (mask <= 0) {
       return resolveOverhangOutput(dirtOutH, dirtRgb, soil.roughness, mask, outPolicy);
     }

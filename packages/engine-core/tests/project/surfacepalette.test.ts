@@ -95,6 +95,12 @@ const ovRepro = {
     },
   ],
 };
+const ovDark = { ...ovRepro, ramp: ['#101812', '#18241a', '#202e22', '#263628'] };
+const ovBright = {
+  ...ovRepro,
+  ramp: ['#f2d8c0', '#f6e4d0', '#faf0dc'],
+  layers: [{ ...ovRepro.layers[0]!, under_ramp: ['#f0d0b0', '#f5dec0', '#faecc8'] }],
+};
 const defB = DEFAULT_ASHFOX_SETTINGS.blocks;
 const hiB = { ...defB, groundContrastMax: defB.groundContrastMax * 2, maxColors: 6 };
 const ovChecks = [
@@ -102,20 +108,42 @@ const ovChecks = [
   [512, defB, [0, 122, 128], ovRepro, true],
   [128, hiB, [0, 30, 32], ovRepro, true],
   [512, hiB, [0, 122, 128], ovRepro, true],
+  [128, defB, [0, 30, 32], ovDark, true],
+  [512, defB, [0, 122, 128], ovDark, true],
+  [128, hiB, [0, 30, 32], ovDark, true],
+  [512, hiB, [0, 122, 128], ovDark, true],
+  [128, defB, [0, 30, 32], ovBright, true],
+  [512, defB, [0, 122, 128], ovBright, true],
+  [128, hiB, [0, 30, 32], ovBright, true],
+  [512, hiB, [0, 122, 128], ovBright, true],
+  [128, defB, [0, 30, 64], baseOv.value, true],
+  [512, defB, [0, 122, 256], baseOv.value, true],
+  [128, hiB, [0, 30, 64], baseOv.value, true],
+  [512, hiB, [0, 122, 256], baseOv.value, true],
   [128, defB, [32], { ...ovRepro, metallic: 0.9 }, false],
   [128, defB, [0], { ...ovRepro, ramp: ['#d8d8d8', '#e8e8e8', '#f5f5f5'] }, false],
 ] as const;
+const decLin = (v: number) => {
+  const c = v / 255;
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+};
 for (const [px, blocks, rows, rec, clamped] of ovChecks) {
   const b = bakePbrSurfaceTile(rec, px, blocks);
   assert.deepEqual(b.rgba, bakePbrSurfaceTile(rec, px, blocks).rgba, `${px}:${clamped}`);
   if (!clamped) {
-    const l = srgbChannelToLinear(b.rgba[rows[0]! * px * 4]! / 255);
+    const l = decLin(b.rgba[rows[0]! * px * 4]!);
     assert.ok(rec.metallic > 0 ? l < B.nonmetalAlbedoMin - 0.002 : l > B.nonmetalAlbedoMax + 0.002);
     continue;
   }
+  if (rec !== baseOv.value) {
+    assert.ok(
+      b.height[rows[0]! * px]! > b.height[rows[1]! * px]! &&
+        b.height[rows[1]! * px]! > b.height[rows[2]! * px]!,
+    );
+  }
   for (let i = 0; i < px * px; i++) {
     for (let c = 0; c < 3; c++) {
-      const l = srgbChannelToLinear(b.rgba[i * 4 + c]! / 255);
+      const l = decLin(b.rgba[i * 4 + c]!);
       assert.ok(l >= B.nonmetalAlbedoMin - 0.002 && l <= B.nonmetalAlbedoMax + 0.002);
     }
     assert.ok(
