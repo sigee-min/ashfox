@@ -45,6 +45,7 @@ import worldWeatherFragGlsl from './shaders/worldWeather.frag.glsl';
 import worldWeatherVertGlsl from './shaders/worldWeather.vert.glsl';
 import atlasPomGlsl from './shaders/atlasPom.glsl';
 import cloudDensityGlsl from './shaders/cloudDensity.glsl';
+import surfaceFilmGlsl from './shaders/surfaceFilm.glsl';
 import worldEdgesGlsl from './shaders/worldEdges.glsl';
 import worldPomGlsl from './shaders/worldPom.glsl';
 import worldShadowBakeGlsl from './shaders/worldShadowBake.glsl';
@@ -237,9 +238,11 @@ const SHADOW_BAKE_SECTIONS = parseGlslSections(worldShadowBakeGlsl);
 
 const fog = AERIAL_SECTIONS.fog! + '\n';
 const SHARED_NOISE = AERIAL_SECTIONS.noise!;
+const SHARED_SURFACE = AERIAL_SECTIONS.surface_pars!;
+const SHARED_SURFACE_FILM = `${SHARED_NOISE}\n${SHARED_SURFACE}\n${surfaceFilmGlsl}`;
 export const WORLD_AERIAL_VERT_PARS = AERIAL_SECTIONS.vert_pars!;
 export const WORLD_AERIAL_VERT_BODY = AERIAL_SECTIONS.vert_body!;
-export const WORLD_AERIAL_FRAG_PARS = fog + AERIAL_SECTIONS.frag_pars!;
+export const WORLD_AERIAL_FRAG_PARS = `${fog}${SHARED_SURFACE_FILM}\n${AERIAL_SECTIONS.frag_pars!}`;
 export const WORLD_AERIAL_WETNESS_BODY = AERIAL_SECTIONS.wetness_body!;
 export const WORLD_AERIAL_LIGHTS_BODY = AERIAL_SECTIONS.lights_body!;
 export const WORLD_AERIAL_FRAG_BODY = AERIAL_SECTIONS.frag_body!;
@@ -267,7 +270,7 @@ export function patchThreeTerrainArrayShaderSource(
   const atlas = layers ? ATLAS_SECTIONS.atlas_surface! : '';
   const vertPars = edges + POM_SECTIONS.arr_vert_pars!;
   const header = edges + buildPomTuningHeader(waterTuning, quality);
-  const fragPars = `${SHARED_NOISE}\n${AERIAL_SECTIONS.surface_pars!}\n${atlas}\n${POM_SECTIONS.arr_frag_pars!}\n${ATLAS_SECTIONS.pom_shared!}\n${POM_SECTIONS.terrain_surface!}\n${worldEdgesGlsl}`;
+  const fragPars = `${SHARED_SURFACE_FILM}\n${atlas}\n${POM_SECTIONS.arr_frag_pars!}\n${ATLAS_SECTIONS.pom_shared!}\n${POM_SECTIONS.terrain_surface!}\n${worldEdgesGlsl}`;
   const fragSetup =
     quality.pomSteps > 0
       ? POM_SECTIONS.arr_frag_setup!
@@ -362,6 +365,7 @@ export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
   worldWeatherFrag: worldWeatherFragGlsl,
   patchScatterGrid,
   aerial: Object.freeze({
+    surfaceFilm: SHARED_SURFACE_FILM,
     vertPars: WORLD_AERIAL_VERT_PARS,
     vertBody: WORLD_AERIAL_VERT_BODY,
     fragPars: WORLD_AERIAL_FRAG_PARS,

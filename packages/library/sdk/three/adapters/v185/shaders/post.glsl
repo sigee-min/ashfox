@@ -596,21 +596,6 @@ layout(location = 1) out vec4 outMaterial;
 layout(location = 2) out vec4 outEmissive;
 layout(location = 3) out vec4 outVelocity;
 
-float gbufHash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-}
-
-float gbufNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(gbufHash(i), gbufHash(i + vec2(1.0, 0.0)), u.x),
-    mix(gbufHash(i + vec2(0.0, 1.0)), gbufHash(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
-
 #if !defined(ASHFOX_GBUF_ARR_NORM) || !defined(ASHFOX_GBUF_ARR_ORMH)
 vec4 gbufSampleAtlas2d(vec2 localUv, vec2 dx, vec2 dy, float layerIdx, sampler2D tex, vec4 atlasMeta, float flipY) {
   float cols = max(atlasMeta.x, 1.0);
@@ -643,10 +628,10 @@ vec3 gbufSampleRipple(vec2 uv, float gain) {
     return normalize(vec3(m.x * gain, 1.0, m.y * gain));
   }
   #endif
-  float hL = gbufNoise(uv * 8.0 + vec2(-0.08, 0.0));
-  float hR = gbufNoise(uv * 8.0 + vec2(0.08, 0.0));
-  float hD = gbufNoise(uv * 8.0 + vec2(0.0, -0.08));
-  float hU = gbufNoise(uv * 8.0 + vec2(0.0, 0.08));
+  float hL = ashfoxValueNoise(uv * 8.0 + vec2(-0.08, 0.0));
+  float hR = ashfoxValueNoise(uv * 8.0 + vec2(0.08, 0.0));
+  float hD = ashfoxValueNoise(uv * 8.0 + vec2(0.0, -0.08));
+  float hU = ashfoxValueNoise(uv * 8.0 + vec2(0.0, 0.08));
   return normalize(vec3((hL - hR) * gain * 0.55, 1.0, (hD - hU) * gain * 0.55));
 }
 
@@ -751,7 +736,7 @@ void main() {
       surfHeight = orm.a;
     }
   }
-  // Match forward PBR wet response (worldAerial.glsl): separate alpha-tested foliage and water,
+  // Match forward PBR wet response (surfaceFilm.glsl): separate alpha-tested foliage and water,
   // respect sky exposure shelter, per-layer wet/basin flags, porosity, mortar-first pooling, slope.
   float puddle = 0.0;
   float reflectMask = 0.0;
@@ -766,70 +751,47 @@ void main() {
   } else {
     float upFacing = clamp(normalize(vWorldNormal).y, -1.0, 1.0);
     float skyExp = uWetExposureMode > 0.5 ? clamp(vSkyExposure, 0.0, 1.0) : 1.0;
-    float rainWet = (uSurfaceWetness <= 0.0 || skyExp <= uWetDryCutoff)
-      ? 0.0
-      : clamp(uSurfaceWetness, 0.0, 1.0) * smoothstep(uWetDryCutoff, 1.0, skyExp);
+    float rainWet = ashfoxSurfaceRainMask(skyExp, uSurfaceWetness, uWetDryCutoff);
     float porosity = hasBasin > 0.5
       ? lpPorosity
       : (1.0 - clamp(uMetalness, 0.0, 1.0)) * clamp(rough, 0.15, 1.0);
     if (layerWet && (rainWet > 0.001 || uHasMaterialPuddle > 0.5)) {
-      float rainAbsorb = rainWet * mix(0.48, 1.0, max(upFacing, 0.0));
+      float rainAbsorb = ashfoxRainAbsorption(rainWet, upFacing);
       float poolMask = 0.0;
       if (uHasMaterialPuddle > 0.5) {
-        float upMat = smoothstep(0.68, 0.94, upFacing);
-        poolMask = clamp(uPuddleCoverage * upMat, 0.0, 1.0);
-      } else if (rainWet > 0.0 && uPuddleCoverage > 0.0) {
-        float macroPool = smoothstep(
-          0.18,
-          0.62,
-          0.62 * gbufNoise(vWorldPos.xz * 0.23 + vec2(3.1, 7.4)) +
-            0.38 * gbufNoise(vWorldPos.xz * 0.87)
+        poolMask = clamp(uPuddleCoverage * smoothstep(0.68, 0.94, upFacing), 0.0, 1.0);
+      } else if (rainWet > 0.0 && uPuddleCoverage > 0.0 && hasBasin > 0.5) {
+        AshfoxWeatherField wf = ashfoxEvalWeatherField(
+          vWorldPos,
+          vWorldNormal,
+          ao,
+          surfHeight,
+          uHasPackedOrmh > 0.5,
+          vec2(24.0, 96.0)
         );
-        if (hasBasin > 0.5) {
-          // Match ashfoxPooledPuddleCoverage (terrainPom.core.glsl) slope gate across all fill terms.
-          float up = smoothstep(0.82, 0.97, upFacing);
-          float drain = 1.0 - 0.35 * clamp(porosity, 0.0, 1.0);
-          float drive = rainWet * uPuddleCoverage * surfAffinity * drain;
-          float thr = 1.0 - drive;
-          float rawPool = (basinPot > 0.001 && surfAffinity > 0.001)
-            ? rainWet * smoothstep(thr - 0.12, thr + 0.12, basinPot)
-            : 0.0;
-          float fill = clamp(
-            up *
-              max(rawPool * 1.35, basinPot * rainWet * uPuddleCoverage * 0.9) *
-              mix(0.45, 1.0, macroPool),
-            0.0,
-            1.0
-          );
-          float lowMask = 1.0 - smoothstep(mix(0.18, 0.48, fill), mix(0.32, 0.68, fill), surfHeight);
-          poolMask = smoothstep(0.08, 0.55, fill * lowMask);
-        } else {
-          float macroPool = smoothstep(
-            0.18,
-            0.60,
-            0.62 * gbufNoise(vWorldPos.xz * 0.23 + vec2(3.1, 7.4)) +
-              0.38 * gbufNoise(vWorldPos.xz * 0.87)
-          );
-          float microRelief = gbufNoise(vWorldPos.xz * 3.1 + vec2(11.3, 5.7));
-          float level = smoothstep(0.85, 0.97, upFacing);
-          float cav = 0.55 * gbufNoise(vWorldPos.xz * 0.38) + 0.45 * gbufNoise(vWorldPos.xz * 1.45);
-          float thr = 1.0 - uPuddleCoverage * 0.72;
-          float legacy = rainWet * level * smoothstep(thr - 0.09, thr + 0.09, cav);
-          float reliefH = uHasPackedOrmh > 0.5 ? surfHeight : (0.35 + 0.65 * microRelief);
-          // Leave raised stone/wood crowns damp and readable while basins/joints pool glossy film.
-          poolMask = legacy * mix(0.5, 1.0, macroPool) * (1.0 - smoothstep(0.32, 0.74, reliefH));
-        }
+        poolMask = ashfoxSurfacePoolFilm(
+          hasBasin,
+          basinPot,
+          surfAffinity,
+          porosity,
+          rainWet,
+          uPuddleCoverage,
+          upFacing,
+          surfHeight,
+          wf.poolWeight
+        );
       }
       if (rainAbsorb > 0.001 || poolMask > 0.001) {
-        float floorRough = clamp(uWetTuning.z, 0.0, 1.0);
-        // Shared wet mineral roughness rule: grain & porosity keep damp masonry textured above floor,
-        // while pooled basins drop to the resolved floor (explicit 0 retained cleanly).
-        float mineralBias = clamp(0.45 + 0.55 * porosity, 0.0, 1.0);
-        float dampRough = rough * (1.0 - uWetTuning.y * rainAbsorb * mineralBias);
-        float grainKeep = mix(0.0, 0.14, clamp(surfHeight, 0.0, 1.0) * (1.0 - poolMask));
-        dampRough = max(dampRough, max(floorRough + 0.06, 0.18) + grainKeep * (0.4 + 0.6 * porosity));
-        float baseRough = min(rough, dampRough);
-        rough = clamp(mix(baseRough, floorRough, poolMask), 0.0, 1.0);
+        rough = ashfoxWetSurfaceRoughness(
+          rough,
+          rainAbsorb,
+          0.0,
+          poolMask,
+          porosity,
+          surfHeight,
+          uWetTuning.y,
+          uWetTuning.z
+        );
         puddle = poolMask;
       }
     }

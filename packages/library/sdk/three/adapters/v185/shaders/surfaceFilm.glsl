@@ -1,0 +1,137 @@
+#ifndef ASHFOX_SURFACE_FILM
+#define ASHFOX_SURFACE_FILM
+
+// Shared continuous world-space weathering, moisture, bank capillary, and eligible pooled-film
+// leaf for forward (worldAerial/worldPom) and G-buffer (post.glsl) passes.
+// Requires noise.core.glsl (ashfoxValueNoise) and surface_pars (ashfoxSurfaceMacroSignal,
+// ashfoxPooledPuddleCoverage).
+
+struct AshfoxWeatherField {
+  float signal;
+  float moisture;
+  float dirt;
+  float moss;
+  float poolWeight;
+};
+
+// One continuous world-space low-frequency weathering field across chunks, faces, LODs, and
+// translated origins. Drives macro albedo/roughness, moisture, dirt, moss, and puddle modulation.
+AshfoxWeatherField ashfoxEvalWeatherField(
+  vec3 worldPos,
+  vec3 worldNormal,
+  float ao,
+  float surfHeight,
+  bool hasOrmh,
+  vec2 macroScales
+) {
+  AshfoxWeatherField f;
+  f.signal = ashfoxSurfaceMacroSignal(worldPos, macroScales);
+  float crevice = hasOrmh
+    ? clamp(
+        (1.0 - clamp(ao, 0.0, 1.0)) * 0.62 +
+          (1.0 - smoothstep(0.16, 0.72, clamp(surfHeight, 0.0, 1.0))) * 0.38,
+        0.0,
+        1.0
+      )
+    : 0.0;
+  f.moisture = 1.0 - smoothstep(-0.62, 0.18, f.signal);
+  f.dirt = clamp(
+    f.moisture * 0.65 + (1.0 - smoothstep(-0.35, 0.45, f.signal)) * 0.35,
+    0.0,
+    1.0
+  ) * crevice;
+  f.moss = f.moisture * crevice * smoothstep(0.28, 0.86, normalize(worldNormal).y);
+  f.poolWeight = mix(0.45, 1.0, smoothstep(-0.55, 0.35, -f.signal));
+  return f;
+}
+
+float ashfoxSurfaceRainMask(float skyExposure, float surfaceWetness, float dryCutoff) {
+  if (surfaceWetness <= 0.0 || skyExposure <= dryCutoff) return 0.0;
+  return clamp(surfaceWetness, 0.0, 1.0) * smoothstep(dryCutoff, 1.0, skyExposure);
+}
+
+float ashfoxRainAbsorption(float rainWet, float upFacing) {
+  return rainWet * mix(0.48, 1.0, max(upFacing, 0.0));
+}
+
+// Capillary shoreline bank saturation: independent of rain shelter, rises on vertical and horizontal
+// banks strictly inside [0, bandH] above localWaterY, and stays strictly 0 on upper walls.
+float ashfoxBankCapillaryMask(
+  float worldY,
+  float localWaterY,
+  float shoreProximity,
+  float upFacing,
+  float porosity
+) {
+  float prox = clamp(shoreProximity, 0.0, 1.0);
+  if (prox <= 0.001) return 0.0;
+  float shoreH = worldY - localWaterY;
+  float bandH = mix(0.28, 0.60, clamp(porosity, 0.0, 1.0));
+  if (shoreH < -0.08 || shoreH > bandH) return 0.0;
+  float rise = 1.0 - smoothstep(0.06, bandH, max(shoreH, 0.0));
+  float sideOrTop = smoothstep(-0.25, -0.02, upFacing);
+  return prox * rise * sideOrTop;
+}
+
+// Linear-space porous darkening with internal-reflection chroma deepening (never brightens any channel).
+vec3 ashfoxPorousWetAlbedo(vec3 albedo, float wetAmt, float porosity, float darkenGain) {
+  float strength = clamp(wetAmt * clamp(porosity, 0.0, 1.0), 0.0, 1.0);
+  if (strength <= 0.001) return albedo;
+  vec3 safeAlb = clamp(albedo, vec3(0.0), vec3(1.0));
+  vec3 deep = pow(max(safeAlb, vec3(0.0001)), vec3(1.0 + 0.34 * strength));
+  float atten = 1.0 - clamp(darkenGain * strength, 0.0, 0.84);
+  return clamp(min(deep * atten, safeAlb), vec3(0.0), vec3(1.0));
+}
+
+// Single canonical eligible pooled water-film coverage shared by forward and G-buffer.
+// Strictly 0 for absent basin data, zero affinity, dry/sheltered surfaces, or steep/vertical faces.
+float ashfoxSurfacePoolFilm(
+  float hasBasin,
+  float basinPot,
+  float affinity,
+  float porosity,
+  float rainWet,
+  float puddleCoverage,
+  float upFacing,
+  float surfHeight,
+  float poolWeight
+) {
+  if (hasBasin < 0.5) return 0.0;
+  float rawPool = ashfoxPooledPuddleCoverage(
+    basinPot,
+    affinity,
+    porosity,
+    rainWet,
+    puddleCoverage,
+    upFacing
+  );
+  if (rawPool <= 0.001) return 0.0;
+  float fill = clamp(rawPool * poolWeight, 0.0, 1.0);
+  // Water pools in low mortar/joints first, leaving raised stone/brick crowns drier and readable.
+  float lowMask = 1.0 - smoothstep(mix(0.18, 0.48, fill), mix(0.32, 0.68, fill), surfHeight);
+  return smoothstep(0.08, 0.55, fill * lowMask);
+}
+
+// Single canonical wet-surface roughness shared by forward and G-buffer.
+float ashfoxWetSurfaceRoughness(
+  float baseRough,
+  float absorbWet,
+  float shoreWet,
+  float poolMask,
+  float porosity,
+  float surfHeight,
+  float roughDrop,
+  float floorRough
+) {
+  float floorClamped = clamp(floorRough, 0.0, 1.0);
+  float por = clamp(porosity, 0.0, 1.0);
+  float mineralBias = clamp(0.45 + 0.55 * por, 0.0, 1.0);
+  float dampRough = baseRough * (1.0 - roughDrop * absorbWet * mineralBias);
+  float grainKeep = mix(0.0, 0.14, clamp(surfHeight, 0.0, 1.0) * (1.0 - poolMask));
+  dampRough = max(dampRough, max(floorClamped + 0.06, 0.18) + grainKeep * (0.4 + 0.6 * por));
+  float capRough = mix(baseRough, max(floorClamped, 0.12), shoreWet * mix(0.35, 1.0, por));
+  float wetBase = min(min(baseRough, dampRough), capRough);
+  return clamp(mix(wetBase, floorClamped, poolMask), 0.0, 1.0);
+}
+
+#endif

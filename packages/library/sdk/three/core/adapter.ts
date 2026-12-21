@@ -92,6 +92,7 @@ export interface ThreeShaderSources {
 
 /** Aerial-perspective and global wetness chunks spliced into lit world materials. */
 export interface ThreeAerialChunks {
+  readonly surfaceFilm: string;
   readonly vertPars: string;
   readonly vertBody: string;
   readonly fragPars: string;
