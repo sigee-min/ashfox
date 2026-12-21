@@ -328,10 +328,14 @@ class ViewportHost {
   private handleVisibility(next: boolean): void {
     if (next === this.visible) return;
     if (!next && leased === this) {
-      if (!this.disposed && this.host.isConnected && this.renderedFrames > 0) {
-        if (!this.snapshotFresh || !this.fallback) this.snapshot(this.renderer);
-        this.fallback!.style.animation = 'none';
-        mountCanvas(this.host, this.fallback!, Boolean(this.opts.prepend));
+      const canShow = !this.disposed && this.host.isConnected && this.renderedFrames > 0;
+      if (canShow && (!this.snapshotFresh || !this.fallback) && this.canDrawNow()) {
+        this.renderFrame(this.renderer, 0);
+        this.snapshot(this.renderer);
+      }
+      if (canShow && this.fallback) {
+        this.fallback.style.animation = 'none';
+        mountCanvas(this.host, this.fallback, Boolean(this.opts.prepend));
       } else if (this.renderer.domElement.parentNode === this.host) {
         this.renderer.domElement.remove();
       }

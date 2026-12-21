@@ -202,7 +202,7 @@ try {
     const eq = (a: unknown, b: unknown, m: string) => { if (a !== b) throw new Error(m + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
     const ok = (c: unknown, m: string) => { if (!c) throw new Error(m); };
     const throws = (fn: () => void, re: RegExp, m: string) => { try { fn(); throw new Error(m + ': did not throw'); } catch (e) { ok(re.test(String(e)), m + ': ' + e); } };
-    const mkHost = () => Object.assign(document.body.appendChild(document.createElement('div')), { style: 'width:64px;height:64px;' });
+    const mkHost = () => Object.assign(document.body.appendChild(document.createElement('div')), { style: 'position:fixed;left:0;top:0;width:64px;height:64px;' });
     export async function run() {
       throws(() => assertValidWorldHandle({}, 'w.world.json'), /root\\/userData/, 'missing root');
       throws(() => assertValidWorldHandle({ root: new THREE.Group(), streamAround: () => {}, getLoadedChunks: () => [] }, 'w.world.json'), /worldMeta/, 'missing worldMeta');
@@ -239,6 +239,14 @@ try {
       const px = snap.getContext('2d')!.getImageData(8, 8, 1, 1).data;
       ok(snap !== sharedDom && px[1]! > 100 && px[3]! > 200, 'fallback copied WebGL pixels');
       vpB.dispose(); vpA.renderNow(0.016); eq(sharedDom.parentNode, hostA, 'vpA reclaim');
+      const fBeforeOut = framesA;
+      vpA.renderer.setClearColor(0, 0); vpA.renderer.clear();
+      hostA.style.top = '-2000px';
+      for (const end = Date.now() + 1000; Date.now() < end && vpA.isVisible;) await new Promise((r) => requestAnimationFrame(r));
+      eq(vpA.isVisible, false, 'vpA scrolled out');
+      const outSnap = hostA.children[0] as HTMLCanvasElement;
+      const outPx = outSnap.getContext('2d')!.getImageData(8, 8, 1, 1).data;
+      ok(framesA > fBeforeOut && outSnap !== sharedDom && outPx[1]! > 100 && outPx[3]! > 200, 'scroll-out re-renders before fallback snapshot');
       vpA.setPaused(true); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       eq(getViewportLifecycleStats().rafActive, false, 'paused stops rAF loop');
       const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
@@ -515,6 +523,17 @@ try {
         bh.dispose();
         eq(offHero.dataset.ready, undefined, 'backdrop dispose clears stale ready flag');
         offHero.remove();
+        const OrigIO = window.IntersectionObserver;
+        let raceIo = null, bhRace = null;
+        window.IntersectionObserver = class { constructor(cb) { raceIo = cb; } observe() {} disconnect() {} };
+        const raceHero = Object.assign(document.body.appendChild(document.createElement('div')), { style: 'position:fixed;left:0;top:0;width:64px;height:64px;' });
+        try {
+          const bp = viewer.mountBackdrop(raceHero, '/test-assets/test.world.json');
+          Promise.resolve().then(() => Promise.resolve().then(() => raceIo?.([{ isIntersecting: false }])));
+          bhRace = await bp;
+          eq(bhRace, null, 'parked acquire aborts load');
+          eq(viewer.getLifecycleStats().worlds.activeLeases, 0, 'parked acquire releases lease');
+        } finally { bhRace?.dispose(); window.IntersectionObserver = OrigIO; raceHero.remove(); }
         eq(await viewer.mountScene(hosts[0], hosts[0].dataset.stageModel, { domain: 'model' }), null, '404 null');
         const sibling = await viewer.mountScene(hosts[1], hosts[1].dataset.stageModel, { domain: 'structure' });
         ok(sibling?.getState().ready, 'sibling mounts'); sibling.dispose();

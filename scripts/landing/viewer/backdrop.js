@@ -127,10 +127,10 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
     vp.dispose();
   };
 
-  const ensureSession = async (signal) => {
+  const ensureSession = async (signal, mySeq) => {
     if (sharedSession) return sharedSession;
     const session = await acquireWorldSession(src, { signal, structures: options.structures });
-    if (disposed) {
+    if (disposed || parked || signal?.aborted || mySeq !== loadSeq || sharedSession) {
       session.release();
       return null;
     }
@@ -145,7 +145,7 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
     const myAbort = (abort = new AbortController());
     let localRuntime = null;
     try {
-      const session = await ensureSession(myAbort.signal);
+      const session = await ensureSession(myAbort.signal, mySeq);
       if (!session || disposed || parked || mySeq !== loadSeq) return null;
       const loaded = await loadWorldRuntime({
         scene,
