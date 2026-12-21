@@ -224,12 +224,15 @@ const computeCaveQuadSkyAccess = (
   return s0 < 0.999 || s1 < 0.999 || s2 < 0.999 || s3 < 0.999 ? [s0, s1, s2, s3] : undefined;
 };
 
-const faceSource = (vol: ChunkVoxelVolume, layer: number, faceIdx: number) => {
+export const faceSource = (vol: ChunkVoxelVolume, layer: number, faceIdx: number): number => {
   const traits = vol.surface.traits[layer];
-  return traits?.opaque ?? (faceIdx >= 2 ? traits?.side : traits?.cap) ?? layer;
+  if (!traits) return layer;
+  if (traits.opaque !== undefined) return traits.opaque;
+  if (faceIdx >= 2) return traits.side ?? layer;
+  if (faceIdx === 1 && traits.side !== undefined) return vol.surface.strata[layer]?.[0] ?? layer;
+  return traits.cap ?? layer;
 };
-// Keep the source identity in the merge key, including when several surfaces
-// share one opaque proxy. Extra variants occupy consecutive draft slots.
+// Resolve variants on the final face slot; extra variants occupy consecutive draft slots.
 const terrainFaceLayer = (
   vol: ChunkVoxelVolume,
   layer: number,
@@ -237,10 +240,10 @@ const terrainFaceLayer = (
   cx: number,
   ly: number,
   cz: number,
-) => {
+): number => {
   const slot = faceSource(vol, layer, faceIdx);
   const traits = vol.surface.traits[slot];
-  if (!traits || traits.variants === 1 || traits.symmetry !== 'directional') return layer;
+  if (!traits || traits.variants === 1 || traits.symmetry !== 'directional') return slot;
   const { seed, variants: count } = traits;
   const choice =
     worldBlockHash(
@@ -249,7 +252,7 @@ const terrainFaceLayer = (
       vol.originZ + cz * vol.stepM,
       seed,
     ) % count;
-  return choice === 0 ? layer : slot + choice;
+  return slot + choice;
 };
 
 export const emitFaceSliceQuad = (
@@ -266,8 +269,7 @@ export const emitFaceSliceQuad = (
   aoSteps: number,
   edgeWord = 0,
 ): void => {
-  const layer = ((key & 255) | ((key >>> 24) << 8)) - 1;
-  const faceLayer = faceSource(vol, layer, faceIdx);
+  const faceLayer = ((key & 255) | ((key >>> 24) << 8)) - 1;
   const div = Math.max(1, aoSteps - 1);
   const a0 = ((key >>> 8) & 7) / div;
   const a1 = ((key >>> 11) & 7) / div;

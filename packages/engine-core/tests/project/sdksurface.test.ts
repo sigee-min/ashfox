@@ -1104,4 +1104,12 @@ for (const rows of [8, 12, 5]) {
     if (gy2 > 0) assert.ok(Math.abs(gx2 / gy2 - 1) < 0.05, `${id} isotropy ${gx2 / gy2}`);
   }
   assert.notEqual(tbl.layers[tbl.index('grass_top')]!.variation, 'none', 'directional grass kept');
+  const [gSide, dirt] = [tbl.index('grass_side'), tbl.index('dirt')];
+  assert.ok(tbl.traits[gSide]!.flipV && tbl.traits[gSide]!.side === undefined);
+  for (const id of ['grass_top', 'grass_top_tropical', 'moss', 'tundra_lichen'] as const) {
+    const i = tbl.index(id);
+    assert.deepEqual([tbl.traits[i]!.side, tbl.strata[i]![0]], [gSide, dirt], id);
+  }
+  for (const id of ['prop_moss_rock', 'prop_leaf_broad'] as const)
+    assert.equal(tbl.traits[tbl.index(id)]!.side, undefined, id);
 }
