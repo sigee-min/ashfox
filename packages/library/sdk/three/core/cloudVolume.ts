@@ -44,11 +44,13 @@ export function computeCloudFieldWindow(
   return out.set(cx, cz, 1 / span, baseAlt);
 }
 
+// Total per-ray evaluation cap (base march + bounded midpoint refinements) per quality tier.
+// Single step-budget SSOT; worldSky.frag.glsl derives footprint-aware steps strictly within it.
 const CLOUD_TIER_BUDGETS: Readonly<Record<LookQualityTier, CloudStepBudget>> = Object.freeze({
-  mobile: Object.freeze({ viewSteps: 14, lightSteps: 3 }),
-  balanced: Object.freeze({ viewSteps: 20, lightSteps: 4 }),
-  high: Object.freeze({ viewSteps: 26, lightSteps: 4 }),
-  ultra: Object.freeze({ viewSteps: 32, lightSteps: 4 }),
+  mobile: Object.freeze({ viewSteps: 48, lightSteps: 3 }),
+  balanced: Object.freeze({ viewSteps: 72, lightSteps: 4 }),
+  high: Object.freeze({ viewSteps: 96, lightSteps: 4 }),
+  ultra: Object.freeze({ viewSteps: 128, lightSteps: 4 }),
 });
 
 /** Allocates reusable uniforms once per atmosphere instance (zero per-frame allocations). */

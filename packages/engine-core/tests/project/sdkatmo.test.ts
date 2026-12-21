@@ -477,8 +477,11 @@ const run = async (): Promise<void> => {
         'ashfoxEvalCloudLayers(2,normalize(vec3(0.200,0.450,0.870)),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.8,1.5,1.2,185.0,0.0)',
         'ashfoxEvalCloudLayers(2,normalize(vec3(0.201,0.450,0.870)),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.8,1.5,1.2,185.0,0.0)',
         'ashfoxEvalCloudVolume(32,4,vec3(0.0),normalize(vec3(0.200,0.450,0.870)),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.8,1.5,1.2,185.0,0.0,vec2(0.9207,0.3902),7.5)',
+        'ashfoxEvalCloudVolume(96,4,vec3(0.0,32.0,68.0),normalize(vec3(0.18,0.12,0.9763)),vec3(0.0,0.37,0.93),vec3(0.22,0.24,0.30),vec3(0.14,0.145,0.155),vec3(0.06,0.065,0.075),0.88,2.04,1.87,185.0,0.0,vec2(0.9207,0.3902),7.5)',
+        'ashfoxEvalCloudVolume(128,4,vec3(0.0,32.0,68.0),normalize(vec3(0.18,0.12,0.9763)),vec3(0.0,0.37,0.93),vec3(0.22,0.24,0.30),vec3(0.14,0.145,0.155),vec3(0.06,0.065,0.075),0.88,2.04,1.87,185.0,0.0,vec2(0.9207,0.3902),7.5)',
+        'ashfoxEvalCloudVolume(32,4,vec3(0.0,32.0,68.0),normalize(vec3(0.18,0.12,0.9763)),vec3(0.0,0.37,0.93),vec3(0.22,0.24,0.30),vec3(0.14,0.145,0.155),vec3(0.06,0.065,0.075),0.88,2.04,1.87,185.0,0.0,vec2(0.9207,0.3902),7.5)',
       ]),
-      count: 14,
+      count: 17,
     },
   ]);
   const [
@@ -496,6 +499,9 @@ const run = async (): Promise<void> => {
     adjA,
     adjB,
     ref32,
+    graz96,
+    graz128,
+    graz32,
   ] = probes!;
   assert.ok(
     sunDisc![0]! > 10 && sunDisc![1] === 0 && sunDisc![2] === 0 && sunDisc![3] === 0,
@@ -518,8 +524,13 @@ const run = async (): Promise<void> => {
     `continuous jitter-free cloud integration: adj=${adjA} vs ${adjB}, ref32=${ref32}`,
   );
   assert.ok(
-    !/gl_FragCoord|52\.9829189|jitterSeed/.test(WORLD_SKY_FRAGMENT_GLSL),
-    'legacy correlated cloud jitter paths removed',
+    graz96!.every((v, i) => Math.abs(v - graz128![i]!) < 0.015) &&
+      graz96!.some((v, i) => Math.abs(v - graz32![i]!) > 0.0001),
+    `grazing storm converges beyond 32 steps: g32=${graz32}, g96=${graz96}, g128=${graz128}`,
+  );
+  assert.ok(
+    !/gl_FragCoord|52\.9829189|jitterSeed|uCloudLayers\s*>=/.test(WORLD_SKY_FRAGMENT_GLSL),
+    'legacy correlated cloud jitter and tier fallback paths removed',
   );
   assert.equal(
     compileSunVisibilityIr({ ...baseAtmosphere(), fogDensity: 0 }, undefined, 'high').config

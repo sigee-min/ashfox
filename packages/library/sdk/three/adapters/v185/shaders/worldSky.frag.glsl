@@ -264,7 +264,9 @@ vec4 ashfoxEvalCloudVolume(
   if (dir.y <= 0.004 || coverage <= 0.001 || optDensity <= 0.001 || viewSteps <= 0) {
     return vec4(0.0);
   }
-  int steps = viewSteps > 32 ? 32 : viewSteps;
+  int maxTotal = viewSteps > 128 ? 128 : viewSteps;
+  int refineBudget = maxTotal >= 72 ? 4 : (maxTotal >= 40 ? 3 : 2);
+  int maxBase = maxTotal > refineBudget ? maxTotal - refineBudget : 1;
   int lSteps = lightSteps > 4 ? 4 : (lightSteps < 1 ? 1 : lightSteps);
   vec4 layer = ashfoxCloudLayerState(coverage, density, contrast, 0.0);
   float cov = layer.x;
@@ -274,6 +276,11 @@ vec4 ashfoxEvalCloudVolume(
   vec2 span = ashfoxCloudShellSpan(dir.y, camPos.y, baseAlt, slabThick);
   float marchLen = span.y - span.x;
   if (marchLen <= 1.0) return vec4(0.0);
+  float invScale = ashfoxCloudInvScale(slabThick);
+  // Footprint-aware step count targeting <= 0.055 noise cells per step, bounded strictly by maxBase
+  // so total density + lighting evaluations (base + midpoint refinements) never exceed uCloudSteps.
+  float footprintSteps = ceil(marchLen * invScale / 0.055);
+  int steps = int(clamp(footprintSteps, float(min(14, maxBase)), float(maxBase)));
   float stepLen = marchLen / float(steps);
   float skyLum = clamp(dot(skyHorizon, vec3(0.2126, 0.7152, 0.0722)) * 2.4, 0.0, 1.0);
   float cloudDay = smoothstep(0.05, 0.38, skyLum);
@@ -295,7 +302,6 @@ vec4 ashfoxEvalCloudVolume(
   vec3 ambBase = mix(mix(nightBase, dayBase, cloudDay), graphiteBase, stormDeck * 0.90);
 
   vec3 lightDir = sunDir.y > 0.04 ? normalize(sunDir) : normalize(vec3(sunDir.x * 0.35, 0.80, sunDir.z * 0.35));
-  float invScale = ashfoxCloudInvScale(slabThick);
   vec3 windOffset = ashfoxCloudWindOffset(time, windDir, windSpeed, slabThick);
   float sigmaEff = ashfoxCloudEffectiveSigma(stormDeck, layer.z);
   // Nyquist band-limit derived from ray step length in noise-space units so grazing rays never slice.
@@ -308,8 +314,7 @@ vec4 ashfoxEvalCloudVolume(
   float prevD = 0.0;
   vec3 prevCol = vec3(0.0);
   float prevT = span.x;
-  int refineBudget = steps >= 26 ? 4 : (steps >= 20 ? 3 : 2);
-  for (int i = 0; i < 32; i++) {
+  for (int i = 0; i < 128; i++) {
     if (i >= steps || trans < 0.004) break;
     float t = span.x + (float(i) + 0.5) * stepLen;
     vec3 worldP = camPos + dir * t;
@@ -461,12 +466,10 @@ void main() {
   float effCover = layer.x;
   float effDensity = layer.y;
   float effContrast = layer.z;
-  int viewSteps = uCloudSteps > 0 ? uCloudSteps : (uCloudLayers >= 3 ? 32 : (uCloudLayers >= 2 ? 22 : 14));
-  int lightSteps = uCloudLightSteps > 0 ? uCloudLightSteps : (uCloudLayers >= 2 ? 4 : 3);
   vec2 wDir = length(uCloudWindDir) > 0.001 ? normalize(uCloudWindDir) : vec2(0.9207, 0.3902);
   vec4 cloud = ashfoxEvalCloudVolume(
-    viewSteps,
-    lightSteps,
+    uCloudSteps,
+    uCloudLightSteps,
     uCloudCamPos,
     dir,
     uSunDir,
