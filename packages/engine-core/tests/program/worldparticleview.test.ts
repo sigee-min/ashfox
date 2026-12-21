@@ -47,7 +47,7 @@ import { ALL_STD_PRESETS, cameraLookingAt } from '../support/worldparticles';
   ctrl.dispose();
 }
 
-// 2. Real Chrome WebGL2: mobile cap, upgrade to ultra, pixel readback & zero GPU leaks on dispose.
+// 2. Real Chrome WebGL2: mobile cap, upgrade to ultra, subpixel energy conservation & dispose.
 registerTest(
   (async () => {
     const result = await runBrowserModule<
@@ -57,6 +57,8 @@ registerTest(
         geometriesAfterUpgrade: number;
         ultraInstances: number;
         ultraLit: number;
+        nearPeak: number;
+        farPeak: number;
         geometriesAfterDispose: number;
         texturesAfterDispose: number;
         glErr: number;
@@ -78,12 +80,15 @@ registerTest(
           preset: 'ember', shape: 'point', position: [((i % 20) - 10) * 0.5, 4, (Math.floor(i / 20) - 5) * 0.5],
           rateScale: 5, seed: 'upgrade_' + i, stageMask: 15,
         }));
-        const countLit = () => {
+        const readStats = () => {
           const px = new Uint8Array(64 * 64 * 4);
           gl.readPixels(0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, px);
-          let sum = 0;
-          for (let i = 0; i < px.length; i += 4) sum += px[i]! + px[i + 1]! + px[i + 2]!;
-          return sum;
+          let sum = 0, peak = 0;
+          for (let i = 0; i < px.length; i += 4) {
+            const l = px[i]! + px[i + 1]! + px[i + 2]!;
+            sum += l; if (l > peak) peak = l;
+          }
+          return { sum, peak };
         };
         const ctrl = createWorldParticlesController(scene, emitters, { quality: 'mobile', presets });
         const instCount = () => ((ctrl.group.getObjectByName('ashfoxWorldParticles_voxel_cube_additive') as THREE.Mesh).geometry as THREE.InstancedBufferGeometry).instanceCount;
@@ -91,16 +96,30 @@ registerTest(
           ctrl.update(0.016, 'noon', { x: 0, z: 0 }, undefined, cam);
           const mobileInstances = instCount();
           renderer.render(scene, cam);
-          const mobileLit = countLit();
+          const mobileLit = readStats().sum;
           ctrl.setQuality('ultra');
           const geometriesAfterUpgrade = renderer.info.memory.geometries;
           ctrl.update(0.016, 'noon', { x: 0, z: 0 }, undefined, cam);
           const ultraInstances = instCount();
           renderer.render(scene, cam);
-          const ultraLit = countLit();
+          const ultraLit = readStats().sum;
           ctrl.dispose();
+          const subScene = new THREE.Scene();
+          const sub = createWorldParticlesController(subScene, [{
+            preset: 'sun_dust', shape: 'point', position: [0, 0, 0], radius: 0.01, rateScale: 1, seed: 'sub', stageMask: 15,
+          }], { quality: 'high', presets: { sun_dust: { ...presets.sun_dust, sizeStart: 0.2, sizeEnd: 0.2, alphaStart: 1, alphaEnd: 1, emissiveGain: 1, buoyancy: 0, curlStrength: 0, windCoupling: 0, lit: false } } });
+          const mesh = sub.group.getObjectByName('ashfoxWorldParticles_puff_additive') as THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
+          mesh.material.uniforms.uResolution!.value.set(64, 64);
+          cam.position.set(0, 0, 6); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(true);
+          sub.update(0.2, 'noon', { x: 0, z: 0 }, undefined, cam);
+          renderer.render(subScene, cam); const nearPeak = readStats().peak;
+          cam.position.set(0, 0, 40); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(true);
+          sub.update(0.2, 'noon', { x: 0, z: 0 }, undefined, cam);
+          renderer.render(subScene, cam); const farPeak = readStats().peak;
+          sub.dispose();
           return {
             mobileInstances, mobileLit, geometriesAfterUpgrade, ultraInstances, ultraLit,
+            nearPeak, farPeak,
             geometriesAfterDispose: renderer.info.memory.geometries,
             texturesAfterDispose: renderer.info.memory.textures,
             glErr: gl.getError(),
@@ -116,6 +135,10 @@ registerTest(
     assert.equal(result.geometriesAfterUpgrade, 0);
     assert.equal(result.ultraInstances, 10800);
     assert.ok(result.ultraLit >= result.mobileLit);
+    assert.ok(
+      result.farPeak > 0 && result.farPeak * 2 < result.nearPeak,
+      `expected subpixel footprint attenuation farPeak=${result.farPeak} nearPeak=${result.nearPeak}`,
+    );
     assert.equal(result.geometriesAfterDispose, 0);
     assert.equal(result.texturesAfterDispose, 0);
     console.log('worldparticleview: culling + real WebGL2 instanced upgrade & dispose verified');

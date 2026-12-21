@@ -6,6 +6,7 @@ uniform float uTime;
 uniform vec4 uStage;
 uniform vec2 uWind;
 uniform int uSpriteShape;
+uniform vec2 uResolution;
 
 varying vec2 vCorner;
 varying vec3 vColor;
@@ -15,6 +16,7 @@ varying float vPhase;
 varying float vEmissive;
 varying float vViewDepth;
 varying float vSoftFade;
+varying float vPixelRadius;
 uniform vec3 uSkyTint;
 
 #include <fog_pars_vertex>
@@ -244,20 +246,36 @@ void main() {
     ASHFOX_PARTICLE_SOFT_FADE_END,
     viewDepth
   );
-  float finalAlpha = col.a * emitterAlpha * nearFade;
+  float pxPerMeter = uResolution.y > 1.5
+    ? (0.5 * uResolution.y * abs(projectionMatrix[1][1])) / max(viewDepth, 0.05)
+    : 0.0;
+  float rawHalfPx = size * pxPerMeter;
+  float effSize = size;
+  float footprintCov = 1.0;
+  if (pxPerMeter > 0.0 && size > 0.0001) {
+    float effHalfPx = max(rawHalfPx, 1.25);
+    float ratio = rawHalfPx / effHalfPx;
+    footprintCov = clamp(ratio * ratio, 0.0, 1.0);
+    effSize = size * (effHalfPx / max(rawHalfPx, 0.00001));
+  }
+  float finalAlpha = col.a * emitterAlpha * nearFade * footprintCov;
+
+  float isLit = t7.w >= 0.0 ? 1.0 : 0.0;
+  float rawSoft = isLit > 0.5 ? t7.w : -(t7.w + 1.0);
+  vec3 lightTint = mix(vec3(1.0), max(uSkyTint, vec3(0.04)), isLit);
 
   vCorner = position.xy;
-  vColor = col.rgb;
+  vColor = col.rgb * lightTint;
   vAlpha = finalAlpha;
   vSeed = h.w;
   vPhase = phase;
   vEmissive = t3.w;
   vViewDepth = viewDepth;
-  float rawSoft = t7.w >= 0.0 ? t7.w : -(t7.w + 1.0);
   vSoftFade = max(rawSoft, 0.35);
+  vPixelRadius = pxPerMeter > 0.0 ? rawHalfPx : 100.0;
 
   vec2 corner = ashfoxParticleCorner(position.xy, uSpriteShape, h, phase);
-  mvPosition.xy += corner * size * step(0.003, finalAlpha);
+  mvPosition.xy += corner * effSize * step(0.003, finalAlpha);
 
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
