@@ -227,17 +227,36 @@
         public float saturation, shadowFade, highlightFade, wetRoughnessFloor;
         [NonSerialized] public bool hasSaturation, hasShadowFade, hasHighlightFade, hasWetRoughnessFloor;
 
+        internal static float RequireRange(Dictionary<string, object> raw, string key, string label, float min, float max)
+        {
+            if (!raw.TryGetValue(key, out var val) || !(val is double d) || !double.IsFinite(d))
+                throw new FormatException(label + "." + key + " must be a finite number");
+            float f = (float)d;
+            if (!float.IsFinite(f) || f < min || f > max)
+                throw new FormatException(label + "." + key + " must be in [" + min + ", " + max + "]");
+            return f;
+        }
+
+        internal static string CheckRange(float v, string label, float min, float max) =>
+            !float.IsFinite(v) || v < min || v > max ? label + " must be finite and in [" + min + ", " + max + "]" : null;
+
         internal void Bind(Dictionary<string, object> raw)
         {
-            hasSaturation = raw.TryGetValue("saturation", out var sat);
-            saturation = hasSaturation ? (float)(double)sat : 0f;
-            hasShadowFade = raw.TryGetValue("shadowFade", out var sf);
-            shadowFade = hasShadowFade ? (float)(double)sf : 0f;
-            hasHighlightFade = raw.TryGetValue("highlightFade", out var hf);
-            highlightFade = hasHighlightFade ? (float)(double)hf : 0f;
-            hasWetRoughnessFloor = raw.TryGetValue("wetRoughnessFloor", out var wf);
-            wetRoughnessFloor = hasWetRoughnessFloor ? (float)(double)wf : 0f;
+            hasSaturation = raw.ContainsKey("saturation");
+            saturation = hasSaturation ? RequireRange(raw, "saturation", "grade", 0f, float.MaxValue) : 0f;
+            hasShadowFade = raw.ContainsKey("shadowFade");
+            shadowFade = hasShadowFade ? RequireRange(raw, "shadowFade", "grade", 0f, 1f) : 0f;
+            hasHighlightFade = raw.ContainsKey("highlightFade");
+            highlightFade = hasHighlightFade ? RequireRange(raw, "highlightFade", "grade", 0f, 1f) : 0f;
+            hasWetRoughnessFloor = raw.ContainsKey("wetRoughnessFloor");
+            wetRoughnessFloor = hasWetRoughnessFloor ? RequireRange(raw, "wetRoughnessFloor", "grade", 0f, 1f) : 0f;
         }
+
+        internal string Validate() =>
+            (hasSaturation ? CheckRange(saturation, "grade.saturation", 0f, float.MaxValue) : null)
+            ?? (hasShadowFade ? CheckRange(shadowFade, "grade.shadowFade", 0f, 1f) : null)
+            ?? (hasHighlightFade ? CheckRange(highlightFade, "grade.highlightFade", 0f, 1f) : null)
+            ?? (hasWetRoughnessFloor ? CheckRange(wetRoughnessFloor, "grade.wetRoughnessFloor", 0f, 1f) : null);
     }
     [Serializable] public sealed class AshfoxClouds
     {
@@ -246,13 +265,19 @@
 
         internal void Bind(Dictionary<string, object> raw)
         {
-            coverage = (float)(double)raw["coverage"];
-            altitude = (float)(double)raw["altitude"];
-            hasDensity = raw.TryGetValue("density", out var dv);
-            density = hasDensity ? (float)(double)dv : 0f;
-            hasContrast = raw.TryGetValue("contrast", out var cv);
-            contrast = hasContrast ? (float)(double)cv : 0f;
+            coverage = AshfoxGrade.RequireRange(raw, "coverage", "clouds", 0f, 1f);
+            altitude = AshfoxGrade.RequireRange(raw, "altitude", "clouds", -float.MaxValue, float.MaxValue);
+            hasDensity = raw.ContainsKey("density");
+            density = hasDensity ? AshfoxGrade.RequireRange(raw, "density", "clouds", 0f, float.MaxValue) : 0f;
+            hasContrast = raw.ContainsKey("contrast");
+            contrast = hasContrast ? AshfoxGrade.RequireRange(raw, "contrast", "clouds", 0f, float.MaxValue) : 0f;
         }
+
+        internal string Validate() =>
+            AshfoxGrade.CheckRange(coverage, "clouds.coverage", 0f, 1f)
+            ?? AshfoxGrade.CheckRange(altitude, "clouds.altitude", -float.MaxValue, float.MaxValue)
+            ?? (hasDensity ? AshfoxGrade.CheckRange(density, "clouds.density", 0f, float.MaxValue) : null)
+            ?? (hasContrast ? AshfoxGrade.CheckRange(contrast, "clouds.contrast", 0f, float.MaxValue) : null);
     }
     [Serializable] public sealed class AshfoxWeather
     {
@@ -260,11 +285,17 @@
 
         internal void Bind(Dictionary<string, object> raw)
         {
-            rain = (float)(double)raw["rain"];
-            wetness = (float)(double)raw["wetness"];
-            puddleLevel = (float)(double)raw["puddleLevel"];
-            rippleRate = (float)(double)raw["rippleRate"];
+            rain = AshfoxGrade.RequireRange(raw, "rain", "weather", 0f, 1f);
+            wetness = AshfoxGrade.RequireRange(raw, "wetness", "weather", 0f, 1f);
+            puddleLevel = AshfoxGrade.RequireRange(raw, "puddleLevel", "weather", 0f, 1f);
+            rippleRate = AshfoxGrade.RequireRange(raw, "rippleRate", "weather", 0f, float.MaxValue);
         }
+
+        internal string Validate() =>
+            AshfoxGrade.CheckRange(rain, "weather.rain", 0f, 1f)
+            ?? AshfoxGrade.CheckRange(wetness, "weather.wetness", 0f, 1f)
+            ?? AshfoxGrade.CheckRange(puddleLevel, "weather.puddleLevel", 0f, 1f)
+            ?? AshfoxGrade.CheckRange(rippleRate, "weather.rippleRate", 0f, float.MaxValue);
     }
     [Serializable] public sealed class AshfoxValleyMist { public float altitude, density; }
     [Serializable] public sealed class AshfoxAtmosphere
@@ -278,24 +309,57 @@
         public AshfoxValleyMist valleyMist;
         public AshfoxWeather weather;
 
+        private static string CheckRgb(float[] rgb, string label, float maxVal)
+        {
+            if (rgb == null) return null;
+            if (rgb.Length != 3) return label + " must contain 3 values";
+            for (int i = 0; i < 3; i++)
+                if (!float.IsFinite(rgb[i]) || rgb[i] < 0f || rgb[i] > maxVal)
+                    return label + "[" + i + "] must be finite and in [0, " + maxVal + "]";
+            return null;
+        }
+
+        internal string Validate() =>
+            AshfoxGrade.CheckRange(exposureEv, "atmosphere.exposureEv", -float.MaxValue, float.MaxValue)
+            ?? AshfoxGrade.CheckRange(nightEmissiveGain, "atmosphere.nightEmissiveGain", 0f, float.MaxValue)
+            ?? AshfoxGrade.CheckRange(sunElevationDeg, "atmosphere.sunElevationDeg", -float.MaxValue, float.MaxValue)
+            ?? AshfoxGrade.CheckRange(sunAzimuthDeg, "atmosphere.sunAzimuthDeg", -float.MaxValue, float.MaxValue)
+            ?? AshfoxGrade.CheckRange(alpenglow, "atmosphere.alpenglow", -float.MaxValue, float.MaxValue)
+            ?? AshfoxGrade.CheckRange(mieHalo, "atmosphere.mieHalo", -float.MaxValue, float.MaxValue)
+            ?? AshfoxGrade.CheckRange(fogDensity, "atmosphere.fogDensity", 0f, float.MaxValue)
+            ?? AshfoxGrade.CheckRange(fogHeightFalloff, "atmosphere.fogHeightFalloff", 0f, float.MaxValue)
+            ?? CheckRgb(sunKeyRgb, "atmosphere.sunKeyRgb", float.MaxValue)
+            ?? CheckRgb(skyBounceRgb, "atmosphere.skyBounceRgb", float.MaxValue)
+            ?? CheckRgb(groundBounceRgb, "atmosphere.groundBounceRgb", 255f)
+            ?? CheckRgb(blockLightRgb, "atmosphere.blockLightRgb", 255f)
+            ?? (valleyMist != null ? (AshfoxGrade.CheckRange(valleyMist.altitude, "valleyMist.altitude", -float.MaxValue, float.MaxValue) ?? AshfoxGrade.CheckRange(valleyMist.density, "valleyMist.density", 0f, 1f)) : null)
+            ?? grade?.Validate()
+            ?? clouds?.Validate()
+            ?? weather?.Validate();
+
         internal void BindWeatherAndClouds(Dictionary<string, object> raw)
         {
+            AshfoxGrade nextGrade = grade;
             if (raw.TryGetValue("grade", out var gv) && gv is Dictionary<string, object> gd)
             {
-                if (grade == null) grade = new AshfoxGrade();
-                grade.Bind(gd);
+                nextGrade = new AshfoxGrade { coolRgb = grade?.coolRgb, warmRgb = grade?.warmRgb };
+                nextGrade.Bind(gd);
             }
+            AshfoxClouds nextClouds = clouds;
             if (raw.TryGetValue("clouds", out var cv) && cv is Dictionary<string, object> cd)
             {
-                if (clouds == null) clouds = new AshfoxClouds();
-                clouds.Bind(cd);
+                nextClouds = new AshfoxClouds();
+                nextClouds.Bind(cd);
             }
+            AshfoxWeather nextWeather = null;
             if (raw.TryGetValue("weather", out var wv) && wv is Dictionary<string, object> wd)
             {
-                if (weather == null) weather = new AshfoxWeather();
-                weather.Bind(wd);
+                nextWeather = new AshfoxWeather();
+                nextWeather.Bind(wd);
             }
-            else weather = null;
+            grade = nextGrade;
+            clouds = nextClouds;
+            weather = nextWeather;
         }
     }
     [Serializable] public sealed class AshfoxWorldCameraSpawn { public ResolvedCamera camera { get; internal set; } public float[] position = Array.Empty<float>(); public float[] target = Array.Empty<float>(); public float fovDeg = 46f; public float minDistance = 6f; public float maxDistance = 300f; }

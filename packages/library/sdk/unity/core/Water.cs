@@ -34,4 +34,51 @@
 
         internal static int FoamStyleIndex(string style) =>
             Array.IndexOf((object[])Array.Find(Water, row => row.Key == "foamStyle").Value, style);
+
+        private static bool FiniteNonNeg(float v) => float.IsFinite(v) && v >= 0f;
+        private static bool FiniteUnit(float v) => float.IsFinite(v) && v >= 0f && v <= 1f;
+        private static bool FiniteVec3NonNeg(float[] v) =>
+            v != null && v.Length == 3 && FiniteNonNeg(v[0]) && FiniteNonNeg(v[1]) && FiniteNonNeg(v[2]);
+
+        /// <summary>Validates water optical coefficients before mutating materials; preserves valid zeros.</summary>
+        internal string OpticsError()
+        {
+            if (string.IsNullOrEmpty(id)) return "water.id must be non-empty";
+            if (!FiniteVec3NonNeg(extinctionPerMeter)) return "water.extinctionPerMeter must be 3 finite non-negative values";
+            if (!FiniteVec3NonNeg(shoreExtinctionPerMeter)) return "water.shoreExtinctionPerMeter must be 3 finite non-negative values";
+            if (!FiniteVec3NonNeg(scatterAlbedo)) return "water.scatterAlbedo must be 3 finite non-negative values";
+            if (!FiniteNonNeg(fresnelF0) || !FiniteNonNeg(fresnelMax) || !FiniteNonNeg(minSurfaceAlpha)) return "water fresnel/alpha must be finite non-negative";
+            if (!FiniteNonNeg(ggxRoughness) || !float.IsFinite(toksvigDistMeters) || toksvigDistMeters <= 0f || !FiniteNonNeg(toksvigRoughnessGain))
+                return "water roughness/toksvig parameters invalid";
+            if (!FiniteNonNeg(refractionStrength) || !FiniteNonNeg(causticStrength) || !FiniteNonNeg(foamStrength) ||
+                !FiniteNonNeg(foamBandWidthM) || !FiniteNonNeg(foamPersistenceS) || !FiniteNonNeg(waveScale) ||
+                !FiniteNonNeg(choppiness) || !FiniteNonNeg(flowSpeedScale) || !FiniteNonNeg(godRayStrength))
+                return "water surface optical coefficients must be finite non-negative";
+            if (!FiniteUnit(clarity) || !FiniteUnit(underwaterClarity)) return "water clarity must be in [0, 1]";
+            if (FoamStyleIndex(foamStyle) < 0) return "water.foamStyle is unsupported";
+            return null;
+        }
+
+        internal static ResolvedWater ResolveBody(ResolvedWater[] bodies, int bodyIndex)
+        {
+            if (bodies == null || bodyIndex < 0 || bodyIndex >= bodies.Length || bodies[bodyIndex] == null)
+                throw new FormatException("Invalid water bodyIndex");
+            var err = bodies[bodyIndex].OpticsError();
+            if (err != null) throw new FormatException(err);
+            return bodies[bodyIndex];
+        }
+
+        /// <summary>Beer-Lambert RGB transmittance for actual scene water depth in metres; never invents depth.</summary>
+        internal static float[] TransmittanceRgb(float[] extinctionPerMeter, float depthMeters)
+        {
+            if (!FiniteVec3NonNeg(extinctionPerMeter))
+                throw new ArgumentException("extinctionPerMeter must be 3 finite non-negative values", nameof(extinctionPerMeter));
+            if (!FiniteNonNeg(depthMeters))
+                throw new ArgumentException("depthMeters must be finite and non-negative", nameof(depthMeters));
+            return new[] {
+                (float)Math.Exp(-extinctionPerMeter[0] * depthMeters),
+                (float)Math.Exp(-extinctionPerMeter[1] * depthMeters),
+                (float)Math.Exp(-extinctionPerMeter[2] * depthMeters),
+            };
+        }
     }
