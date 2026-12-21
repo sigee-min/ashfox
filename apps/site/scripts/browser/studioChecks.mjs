@@ -82,8 +82,14 @@ const checkPager = async (ctx, { total, pageSize, visibleCards, prebuilt }) => {
 const checkGalleryAndFilters = async (ctx) => {
   const { w, q, qa, until, check } = ctx;
   const catalogData = await (await fetch('/media/catalog/catalog.json')).json();
+  const showcaseWs = await (await fetch('/showcase/.ashfoxworkspace')).json();
+  const expectedIds = showcaseWs.exports.map((e) => e.name).sort();
+  const actualIds = catalogData.map((e) => e.id).sort();
   const total = catalogData.length;
-  check(total === 35, `Expected 35 catalog entries, got ${total}`);
+  check(
+    total === expectedIds.length && expectedIds.every((id, i) => actualIds[i] === id),
+    `Catalog mismatch vs showcase exports: ${total} vs ${expectedIds.length}`,
+  );
   const domainCounts = Object.entries(
     catalogData.reduce((acc, item) => ((acc[item.domain] = (acc[item.domain] || 0) + 1), acc), {}),
   );

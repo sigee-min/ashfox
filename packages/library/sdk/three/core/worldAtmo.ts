@@ -512,11 +512,33 @@ const CSM_SHADOW_RADIUS = 2.0;
 const BLOCK_LIGHT_BOUNCE_GAIN = 0.85;
 const NIGHT_WATER_SKY_SCALE = 0.11;
 const NIGHT_FOG_SCALE = 0.032;
+const DAY_AMBIENT_CHROMATICITY_MIX = 0.55;
 
 const colorLuma = (c: THREE.Color): number => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-const normalizeByLuma = (c: THREE.Color): THREE.Color => {
+const normalizeByLuma = (c: THREE.Color, weight = 1): THREE.Color => {
+  if (weight <= 0) return c;
   const l = colorLuma(c);
-  return l > 1e-4 ? c.multiplyScalar(1 / l) : c;
+  return l > 1e-4 ? c.multiplyScalar(1 + (1 / l - 1) * weight) : c;
+};
+const applyAmbientChromaticity = (
+  target: THREE.Color,
+  ambientRgb: readonly [number, number, number],
+  defaultAmbientRgb: readonly [number, number, number],
+  weight: number,
+): THREE.Color => {
+  if (weight <= 0) return target;
+  const [ar, ag, ab] = ambientRgb;
+  const [dr, dg, db] = defaultAmbientRgb;
+  const ambL = 0.2126 * ar + 0.7152 * ag + 0.0722 * ab;
+  const defL = 0.2126 * dr + 0.7152 * dg + 0.0722 * db;
+  if (!(ambL > 1e-4) || !(defL > 1e-4)) return target;
+  const scale = (a: number, d: number): number =>
+    1 + (Math.max(0, a / ambL) / Math.max(d / defL, 1e-4) - 1) * weight;
+  return target.setRGB(
+    target.r * scale(ar, dr),
+    target.g * scale(ag, dg),
+    target.b * scale(ab, db),
+  );
 };
 
 function scaleAerialForDaylight(
@@ -758,18 +780,24 @@ const updateStageHemiAndSun = (
   p: ReturnType<typeof computeWorldStageParams>,
   tuning: AtmoTuningSpec,
 ): void => {
-  if (p.sun.daylight > 0) normalizeByLuma(sunColor);
+  normalizeByLuma(sunColor, p.sun.daylight);
   hemi.color
     .copy(skyZenith)
     .lerp(skyBounceColor, tuning.hemiSkyBounceMix)
-    .lerp(RAYLEIGH_SKY_CHROMATICITY, p.sun.daylight * (1 - p.rainHaze * 0.85) * 0.72)
-    .lerp(fillColor.setRGB(...resolved.ambientRgb), p.sun.daylight * p.rainHaze * 0.55)
+    .lerp(RAYLEIGH_SKY_CHROMATICITY, p.sun.daylight * (1 - p.rainHaze * 0.85) * 0.72);
+  applyAmbientChromaticity(
+    hemi.color,
+    resolved.ambientRgb,
+    tuning.fallbackAmbientRgb,
+    p.sun.daylight * (1 - p.rainHaze) * DAY_AMBIENT_CHROMATICITY_MIX,
+  );
+  hemi.color
+    .lerp(
+      fillColor.setRGB(...resolved.ambientRgb),
+      p.sun.daylight * p.rainHaze * DAY_AMBIENT_CHROMATICITY_MIX,
+    )
     .lerp(nightSkyFill, p.nightness * tuning.nightHemiSkyMix);
-  if (p.sun.daylight > 0) {
-    const rawL = Math.max(colorLuma(hemi.color), 1e-4);
-    const normFactor = 1 + (1 / rawL - 1) * p.sun.daylight;
-    hemi.color.multiplyScalar(normFactor);
-  }
+  normalizeByLuma(hemi.color, p.sun.daylight);
   hemi.groundColor
     .copy(groundBounceColor)
     .lerp(fillColor.copy(skyHaze).multiplyScalar(SKY_GROUND_SCALE), tuning.hemiGroundFogMix)

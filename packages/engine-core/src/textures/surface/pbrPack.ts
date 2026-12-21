@@ -917,7 +917,7 @@ export const bakePbrSurfaceTile = (
 ): ProceduralSurface => {
   const size = assertSurfaceTilePx(tilePx);
   if ('shape' in recipe) {
-    return bakeLeafCluster(recipe, size);
+    return bakeLeafCluster(recipe, size, heightScale);
   }
   const sampler = surfaceSampler(recipe, blocks, size, surfaceMaterial, masonryCap);
   const reliefDepthM = recipe.relief * heightScale;

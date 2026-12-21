@@ -141,7 +141,7 @@ module terrain {
     flags = { natural = true; wet = true; snow = true; foliage = true; };
   }
   export design GrassTopTropicalSurface : surface {
-    tiles = [grass_top_tropical]; side = grass_side;
+    tiles = [grass_top_tropical]; strata = [dirt, alpine_cliff]; side = grass_side;
     texture = textures.grass_top_tropical_texture; variation = offset;
     flags = { natural = true; wet = true; snow = true; foliage = true; };
   }
@@ -151,7 +151,7 @@ module terrain {
     flags = { wet = true; snow = true; };
   }
   export design MossSurface : surface {
-    tiles = [moss]; strata = [dirt, alpine_cliff]; hosts = [ocean_floor, temperate_grass, temperate_forest, alpine_rock, snow_peak, tundra, savanna, tropical_rainforest, volcanic_basalt, riverbed]; horizon = true;
+    tiles = [moss]; strata = [dirt, alpine_cliff]; side = grass_side; hosts = [ocean_floor, temperate_grass, temperate_forest, alpine_rock, snow_peak, tundra, savanna, tropical_rainforest, volcanic_basalt, riverbed]; horizon = true;
     texture = textures.moss_texture; variation = offset;
     flags = { natural = true; wet = true; snow = true; foliage = true; };
   }
@@ -249,7 +249,7 @@ module terrain {
     flags = { wet = true; snow = true; };
   }
   export design TundraLichenSurface : surface {
-    tiles = [tundra_lichen]; strata = [dirt, alpine_cliff]; hosts = [ocean_floor, temperate_grass, temperate_forest, alpine_rock, snow_peak, tundra, savanna, tropical_rainforest, volcanic_basalt, riverbed]; horizon = true;
+    tiles = [tundra_lichen]; strata = [dirt, alpine_cliff]; side = grass_side; hosts = [ocean_floor, temperate_grass, temperate_forest, alpine_rock, snow_peak, tundra, savanna, tropical_rainforest, volcanic_basalt, riverbed]; horizon = true;
     texture = textures.tundra_lichen_texture; variation = offset;
     flags = { natural = true; wet = true; snow = true; foliage = true; };
   }

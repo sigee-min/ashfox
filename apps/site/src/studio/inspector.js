@@ -1,5 +1,6 @@
 import { createCameraPanel } from './camera.js';
 import { formatByteSize } from '../../../../scripts/landing/build/specs.js';
+import { downloadWorldZip } from '../../../../scripts/landing/worldDelivery.js';
 import { highlightAshfox } from './highlight.js';
 import { buildAgentPrompt, buildUseSnippets } from './snippets.js';
 import { copyAndFlash, is2dDomain, is3dDomain, resetCopyButton } from './state.js';
@@ -97,6 +98,72 @@ export const initInspector = (root, { lang, copy, onFilterTag }) => {
   let activeEntry = null;
   let source = { status: 'loading' };
   let rawMode = false;
+  let zipAbort = null;
+  const downloadLabel = `${copy.studioDownload || 'Download'} ↓`;
+
+  const syncDownloadAction = (entry) => {
+    if (!els.downloadEl) return;
+    els.downloadEl.removeAttribute('aria-busy');
+    els.downloadEl.textContent = downloadLabel;
+    if (entry.domain === 'world') {
+      els.downloadEl.removeAttribute('href');
+      els.downloadEl.removeAttribute('download');
+      els.downloadEl.setAttribute('role', 'button');
+      els.downloadEl.tabIndex = 0;
+      els.downloadEl.dataset.worldDelivery = entry.deliveryHref || '';
+    } else {
+      delete els.downloadEl.dataset.worldDelivery;
+      els.downloadEl.removeAttribute('role');
+      els.downloadEl.removeAttribute('tabindex');
+      els.downloadEl.href = entry.downloadHref || '';
+      els.downloadEl.setAttribute('download', '');
+    }
+  };
+
+  const triggerWorldDownload = async () => {
+    const entry = activeEntry;
+    const deliveryHref = entry?.deliveryHref;
+    if (!entry || entry.domain !== 'world' || !deliveryHref || zipAbort) return;
+    const controller = new AbortController();
+    zipAbort = controller;
+    els.downloadEl.setAttribute('aria-busy', 'true');
+    try {
+      await downloadWorldZip(deliveryHref, {
+        filename: `${entry.id.replaceAll('_', '-')}.zip`,
+        signal: controller.signal,
+        onProgress: (ratio) => {
+          if (zipAbort === controller) {
+            els.downloadEl.textContent = `${copy.studioDownload || 'Download'} ${Math.round(ratio * 100)}%`;
+          }
+        },
+      });
+    } catch (err) {
+      if (err?.name !== 'AbortError' && zipAbort === controller) {
+        els.downloadEl.textContent = copy.retry || 'Retry';
+        return;
+      }
+    } finally {
+      if (zipAbort === controller) {
+        zipAbort = null;
+        els.downloadEl.removeAttribute('aria-busy');
+      }
+    }
+    if (activeEntry === entry && els.downloadEl.textContent !== (copy.retry || 'Retry')) {
+      els.downloadEl.textContent = downloadLabel;
+    }
+  };
+
+  els.downloadEl?.addEventListener('click', (event) => {
+    if (activeEntry?.domain !== 'world') return;
+    event.preventDefault();
+    void triggerWorldDownload();
+  });
+  els.downloadEl?.addEventListener('keydown', (event) => {
+    if (activeEntry?.domain !== 'world') return;
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    void triggerWorldDownload();
+  });
 
   const renderSourceView = () => {
     if (els.copySourceBtn) {
@@ -222,6 +289,8 @@ export const initInspector = (root, { lang, copy, onFilterTag }) => {
   return {
     setTab,
     render: async (entry) => {
+      zipAbort?.abort();
+      zipAbort = null;
       activeEntry = entry;
       if (els.camera) els.camera.hidden = true;
       resetCopyButton(els.copyPromptBtn, copy.studioCopyPrompt);
@@ -237,7 +306,7 @@ export const initInspector = (root, { lang, copy, onFilterTag }) => {
       if (els.specsEl) els.specsEl.textContent = entry.specs?.[lang] || entry.specs?.en || '';
       if (els.summaryEl)
         els.summaryEl.textContent = entry.summary?.[lang] || entry.summary?.en || '';
-      if (els.downloadEl) els.downloadEl.href = entry.downloadHref;
+      syncDownloadAction(entry);
       if (els.srcPathEl) els.srcPathEl.textContent = entry.sourcePath;
       if (els.srcLinkEl) els.srcLinkEl.href = entry.sourceHref;
       if (els.specsTable) {

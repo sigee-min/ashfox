@@ -12,6 +12,11 @@ export const computeSoftReach = (
   maxReach: number,
   softScale: number,
 ): { readonly reach: number; readonly clamped: boolean } => {
+  if (softScale >= 1) {
+    if (dist <= minReach) return { reach: minReach, clamped: dist < minReach };
+    if (dist >= maxReach) return { reach: maxReach, clamped: dist > maxReach };
+    return { reach: dist, clamped: false };
+  }
   const softDist = maxReach * Math.min(0.995, Math.max(0.85, softScale));
   if (dist <= minReach) return { reach: minReach, clamped: true };
   if (dist <= softDist) return { reach: dist, clamped: false };
@@ -20,10 +25,14 @@ export const computeSoftReach = (
   return { reach: Math.min(maxReach, soft), clamped: true };
 };
 
-export const orthogonalPole = (dir: Vec3, poleDir: Vec3): Vec3 => {
+export const orthogonalPole = (dir: Vec3, poleDir: Vec3, fallbackPole?: Vec3): Vec3 => {
   const proj = dot3(poleDir, dir);
   const perp = sub3(poleDir, scale3(dir, proj));
   if (length3(perp) > 1e-4) return normalize3(perp);
+  if (fallbackPole) {
+    const fbPerp = sub3(fallbackPole, scale3(dir, dot3(fallbackPole, dir)));
+    if (length3(fbPerp) > 1e-4) return normalize3(fbPerp);
+  }
   const fallback: Vec3 = Math.abs(dir[2]) < 0.9 ? [0, 0, -1] : [1, 0, 0];
   return normalize3(sub3(fallback, scale3(dir, dot3(fallback, dir))));
 };

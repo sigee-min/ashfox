@@ -51,24 +51,35 @@ const main = async () => {
   fs.mkdirSync(out, { recursive: true });
 
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-landing-'));
+  const tStart = performance.now();
   let compiled;
   try {
     compiled = await compileAllAssets(root, temp);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
+  const tCompiled = performance.now();
 
   const catalog = ASSET_CATALOG.map((entry) => buildEntryRecord(entry, compiled, { outDir: out }));
   attachWorldStructures(catalog, compiled);
+  const tPackaged = performance.now();
   const thumbResult = await renderBuildTimeThumbs({ root, outDir: out, catalog });
   if (thumbResult.rendered > 0) applyRenderedThumbnails(catalog, out);
   fs.writeFileSync(path.join(out, 'catalog.json'), JSON.stringify(catalog, null, 2));
+  const tThumbs = performance.now();
 
   await Promise.all([
     bundleScript(path.join(root, 'scripts/landing/viewer.js'), path.join(out, 'viewer.js')),
     bundleScript(path.join(root, 'apps/site/src/studio/index.js'), path.join(out, 'studio.js')),
   ]);
-  console.log(`Built landing catalog (${catalog.length} assets) -> ${out}`);
+  const tBundled = performance.now();
+  console.log(
+    `Built landing catalog (${catalog.length} assets) -> ${out} ` +
+      `(compile=${((tCompiled - tStart) / 1000).toFixed(2)}s, ` +
+      `package=${((tPackaged - tCompiled) / 1000).toFixed(2)}s, ` +
+      `thumbs=${((tThumbs - tPackaged) / 1000).toFixed(2)}s, ` +
+      `bundle=${((tBundled - tThumbs) / 1000).toFixed(2)}s)`,
+  );
 };
 
 main().catch((error) => {

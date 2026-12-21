@@ -24,6 +24,7 @@ import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { mergeGridColliders } from '../../src/compiler/structure/meta/colliders';
 import { blockLightReaches } from '../../src/export/targets/gltf/world/worldBlockLight';
 import { chunkSubVoxelCoverage } from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { TERRAIN_UV_UNIT_SCALE } from '../../src/export/targets/gltf/world/terrainMaterial';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { bakeLeafCluster } from '../../src/textures/surface/leafCluster';
 import { caveSegmentHasLantern } from '../../src/export/targets/gltf/world/worldVolDetail';
@@ -1265,6 +1266,97 @@ structure jamb_cut {
     const noLan = !cvLo.caves[0]!.segments.some(caveSegmentHasLantern);
     assert.ok(noLan && !blockLightReaches(cvLo, -32, -32, 64, 1));
     assert.ok(!lo.ids.includes('Block_iron_flue') && !lo.ids.includes('ArchWindowGlowSurface'));
+    {
+      // #3426: one faceSource contract across blocks, stacked slabs, rotated stairs and merged runs.
+      const [S, C, G, B] = [
+        'GrassSideSurface',
+        'DirtSurface',
+        'GrassTopSurface',
+        'ArchStoneBrickSurface',
+      ];
+      const gPairs = [
+        ['grass_top', G],
+        ['grass_top_tropical', 'GrassTopTropicalSurface'],
+        ['moss', 'MossSurface'],
+        ['tundra_lichen', 'TundraLichenSurface'],
+      ] as const;
+      const rows = [
+        ...gPairs.flatMap(([t, u], i) => [
+          [4 + i * 4, 12, 4, t, 'full', u, S, C] as const,
+          [4 + i * 4, 12, 10, t, 'slab', u, S, C] as const,
+        ]),
+        [0, 12, 4, 'grass_top', 'full', G, S, C] as const,
+        [5, 12, 4, 'grass_top', 'full', G, S, C] as const,
+        [5, 12, 10, 'grass_top', 'slab', G, S, C] as const,
+        [4, 13, 10, 'grass_top', 'slab', G, S, C, 0, 'top'] as const,
+        [20, 12, 4, 'stone_bricks', 'full', B + '__cap', B, B + '__cap'] as const,
+        [24, 12, 4, 'glass', 'full', 'ArchIronSurface'] as const,
+        [28, 12, 4, 'alpine_rock', 'full', 'AlpineRockSurface'] as const,
+        [4, 12, 16, 'grass_top', 'stair', G, S, C, 0] as const,
+        [5, 12, 16, 'grass_top', 'stair', G, S, C, 0] as const,
+        [8, 12, 16, 'grass_top', 'stair', G, S, C, 90] as const,
+        [12, 12, 16, 'grass_top', 'stair', G, S, C, 180, 'top'] as const,
+        [16, 12, 16, 'grass_top', 'stair', G, S, C, 270] as const,
+      ];
+      const wS =
+        'ashfox 1\nworld gf { terrain { seed = 1; size = 64u; chunk_size = 32u; sea_level = -8; } region r { landform = continent; at = (0, 0); radius = 32; elevation = 0; blend = 2; ruggedness = 0; } }';
+      const civilBlocks = rows.map(
+        ([x, y, z, tile, shape, , , , facing = 0, half = 'bottom' as const]) =>
+          ({ x, y, z, tile, shape, facing, half, kind: 'staircase' }) as const,
+      );
+      const gw = buildWorldChunkArtifact(
+        { ...compileTestWorld(parseWorldSource(wS)), civilBlocks },
+        1,
+        1,
+      );
+      const { doc, bin } = parseGlb(gw.glbBytes);
+      const nd = doc.nodes.find((d) => d.name?.endsWith('_LOD0'))!;
+      const at = doc.meshes[nd.mesh!]!.primitives[0]!.attributes;
+      const rd = (k: number) => readAccessor(doc, bin, k, new Map());
+      const [P, N, U0, U1] = [
+        applyNodeTransform(rd(at.POSITION!), nd),
+        rd(at.NORMAL!),
+        rd(at.TEXCOORD_0!),
+        rd(at.TEXCOORD_1!),
+      ];
+      for (const [x, y, z, , sh, up, sd = up, dn = up, , half = 'bottom'] of rows) {
+        if (x === 5) continue;
+        const [x1, y0, y1] = [
+          x + (x === 4 ? 2 : 1),
+          sh === 'slab' && half === 'top' ? y + 0.5 : y,
+          sh === 'slab' && half === 'bottom' ? y + 0.5 : y + 1,
+        ];
+        const seen = new Set<string>();
+        for (let q = 0; q < P.length / 3; q += 4) {
+          const hit = [x, x1, y0, y1, z, z + 1];
+          if (
+            [0, 1, 2].some((o) => {
+              const c = (P[q * 3 + o]! + P[q * 3 + 6 + o]!) / 2;
+              return c < hit[o * 2]! - 0.02 || c > hit[o * 2 + 1]! + 0.02;
+            })
+          )
+            continue;
+          const k = N[q * 3 + 1]! > 0.5 ? 'up' : N[q * 3 + 1]! < -0.5 ? 'dn' : 'sd';
+          seen.add(k);
+          assert.equal(
+            gw.surfaceIds[Math.round(U1[q * 2 + 1]! * 255)]!,
+            k === 'up' ? up : k === 'dn' ? dn : sd,
+          );
+          if (k !== 'sd' || sd !== S) continue;
+          const ys = [0, 1, 2, 3].map((v) => P[(q + v) * 3 + 1]!);
+          const hi = Math.max(...ys),
+            h = hi - Math.min(...ys);
+          for (let v = 0; v < 4; v += 1)
+            assert.ok(
+              Math.abs(
+                U0[(q + v) * 2 + 1]! / TERRAIN_UV_UNIT_SCALE -
+                  (Math.abs(ys[v]! - hi) < 1e-3 ? 0 : h),
+              ) < 0.01,
+            );
+        }
+        assert.deepEqual([...seen].sort(), ['dn', 'sd', 'up'], `${up}@${x},${y},${z}`);
+      }
+    }
     {
       // V3 #3344: cutout depth parity, cache separation, dedup keys, point-caster & CSM dirtyMask.
       const tex = new THREE.DataTexture(new Uint8Array(4), 1, 1);

@@ -18,7 +18,7 @@ import {
   decimateVec3Samples,
 } from './bakeDecimate';
 import { evaluateCombatForJoint, evaluateHitstop } from './combat';
-import { applyIkLimbPass } from './ik';
+import { applyBilateralIkPass } from './ik';
 import { isRootOrHipsRole, trackKey } from './layerSample';
 import {
   evaluateLayerStack,
@@ -128,10 +128,14 @@ const applyCombatPass = (frames: SampledFrame[], clip: ClipSpec): void => {
   }
 };
 
+const IK_ANGLE_TOL_DEG = 0.0005;
+const IK_POS_TOL = 1e-5;
+
 const bakeJointChannels = (
   joint: RigJoint,
   frames: readonly SampledFrame[],
   schedule: TransitionSchedule,
+  ikLocked: boolean,
 ): BakedChannel[] => {
   const channels: BakedChannel[] = [];
   const jumpsFor = (prop: JointChannelKind): readonly number[] =>
@@ -146,6 +150,7 @@ const bakeJointChannels = (
         frames.map((f) => ({ time: f.time, val: f.pose[joint.id]!.position })),
         jumpsFor('position'),
         trailingFor('position'),
+        ikLocked ? IK_POS_TOL : undefined,
       ),
     });
   }
@@ -157,6 +162,7 @@ const bakeJointChannels = (
         frames.map((f) => ({ time: f.time, val: f.pose[joint.id]!.rotation })),
         jumpsFor('rotation'),
         trailingFor('rotation'),
+        ikLocked ? IK_ANGLE_TOL_DEG : undefined,
       ),
     });
   }
@@ -176,9 +182,7 @@ const bakeJointChannels = (
 
 /**
  * Full 120Hz deterministic Animation pipeline:
- * Layer Stack -> IK & Foot-Lock -> RK4 Secondary Physics -> Combat Ops -> Quat RDP Bake + Cues.
- * A rig IK limb with `footLockWindows: []` explicitly enables ground correction; a limb
- * without `footLockWindows` supplies geometry for active gait layers only.
+ * Layer Stack -> Bilateral IK & Foot-Lock -> RK4 Secondary Physics -> Combat Ops -> Quat RDP Bake + Cues.
  */
 export const bakeClip = (clip: ClipSpec): BakedClip => {
   const evaluator = prepareLayerEvaluator(clip);
@@ -186,16 +190,24 @@ export const bakeClip = (clip: ClipSpec): BakedClip => {
   const schedule = buildTransitionSchedule(clip, evaluator, rigIndex);
   const frames = sampleBaseFrames(clip, evaluator, schedule.sampleTimes);
 
-  for (const limb of clip.rig.ikLimbs ?? []) {
-    applyIkLimbPass(frames, clip, limb, resolveLimbConstraints(evaluator, limb), rigIndex);
-  }
+  const ikLocked = applyBilateralIkPass(
+    frames,
+    clip,
+    (clip.rig.ikLimbs ?? []).map((limb) => ({
+      limb,
+      constraints: resolveLimbConstraints(evaluator, limb),
+    })),
+    rigIndex,
+  );
   for (const sec of clip.secondaries ?? []) {
     applySecondaryPass(frames, clip, sec, rigIndex, schedule.uniformTimes);
   }
   applyCombatPass(frames, clip);
 
   const sortedJoints = [...clip.rig.joints].sort((a, b) => compareText(a.id, b.id));
-  const channels = sortedJoints.flatMap((j) => bakeJointChannels(j, frames, schedule));
+  const channels = sortedJoints.flatMap((j) =>
+    bakeJointChannels(j, frames, schedule, ikLocked.has(j.id)),
+  );
 
   return deepFreeze({
     id: clip.id,

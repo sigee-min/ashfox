@@ -2,7 +2,6 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
 const { ASSET_CATALOG } = require('../catalog.js');
 const {
   collectExportDirectories,
@@ -121,67 +120,80 @@ const buildCompiledRecord = (entry, built) => {
   };
 };
 
-const compilePrivateWorldStructures = (root, temp, stem, missingIds, wsPath) => {
-  const ws = JSON.parse(fs.readFileSync(path.join(temp, wsPath), 'utf8'));
-  const structPkg = ws.packages.find((pkg) => pkg.name === 'structures');
-  if (!structPkg) throw new Error(`Missing structures package for ${stem}`);
-  const needed = new Set(missingIds);
-  const promoted = (structPkg.manifest.modules || []).filter((m) =>
-    needed.has(path.posix.basename(m.path, '.ashfox')),
-  );
-  if (promoted.length !== needed.size) {
-    const found = new Set(promoted.map((m) => path.posix.basename(m.path, '.ashfox')));
-    const absent = [...needed].filter((id) => !found.has(id));
-    throw new Error(`Missing private structure module(s) for ${stem}: ${absent.join(', ')}`);
+const collectWorldPlacedStructureIds = (ws, wsDirRel, temp) => {
+  const placed = new Set();
+  const worldsPkg = (ws.packages || []).find((pkg) => pkg.name === 'worlds');
+  if (!worldsPkg) return placed;
+  for (const entry of worldsPkg.manifest?.entries || []) {
+    const worldAbs = path.join(temp, wsDirRel, worldsPkg.root, entry.path);
+    const src = fs.readFileSync(worldAbs, 'utf8');
+    const aliases = new Map();
+    for (const match of src.matchAll(/\bimport\s+"([^"]+\.ashfox)"\s+as\s+([A-Za-z_]\w*)\s*;/gu)) {
+      const target = path.posix.join(path.posix.dirname(entry.path), match[1]);
+      aliases.set(match[2], path.posix.basename(target, '.ashfox'));
+    }
+    for (const block of src.matchAll(/\bbuildings\s*\{([\s\S]*?)\n\s*\}/gu)) {
+      for (const useMatch of block[1].matchAll(/\buse\s+[A-Za-z_]\w*\s*:\s*([A-Za-z_]\w*)/gu)) {
+        const id = aliases.get(useMatch[1]) ?? useMatch[1];
+        placed.add(id);
+      }
+    }
   }
-  const entries = promoted.map((m) => ({
-    name: path.posix.basename(m.path, '.ashfox'),
-    path: m.path,
-  }));
-  const wsCopy = {
-    format: ws.format,
-    version: ws.version,
-    name: `${stem}_structures`,
-    packages: ws.packages.map((p) =>
-      p.name !== 'structures'
-        ? p
+  return placed;
+};
+
+const promotePrivateStructures = (ws, rel, temp) => {
+  const structPkg = (ws.packages || []).find((pkg) => pkg.name === 'structures');
+  if (!structPkg?.manifest?.modules?.length) return ws;
+  const needed = collectWorldPlacedStructureIds(ws, path.posix.dirname(rel), temp);
+  if (needed.size === 0) return ws;
+  const existing = new Set((structPkg.manifest.entries || []).map((item) => item.name));
+  const promoted = structPkg.manifest.modules
+    .map((mod) => ({ mod, name: path.posix.basename(mod.path, '.ashfox') }))
+    .filter(({ name }) => needed.has(name) && !existing.has(name));
+  if (promoted.length === 0) return ws;
+  const promotedNames = new Set(promoted.map((item) => item.name));
+  const entries = promoted.map(({ mod, name }) => ({ name, path: mod.path }));
+  return {
+    ...ws,
+    packages: ws.packages.map((pkg) =>
+      pkg.name !== 'structures'
+        ? pkg
         : {
-            ...p,
+            ...pkg,
             manifest: {
-              ...p.manifest,
-              entries: [...p.manifest.entries, ...entries],
-              modules: (p.manifest.modules || []).filter(
-                (m) => !needed.has(path.posix.basename(m.path, '.ashfox')),
+              ...pkg.manifest,
+              entries: [...(pkg.manifest.entries || []), ...entries],
+              modules: (pkg.manifest.modules || []).filter(
+                (mod) => !promotedNames.has(path.posix.basename(mod.path, '.ashfox')),
               ),
             },
           },
     ),
-    include: ws.include,
-    ignore: ws.ignore,
-    build: { directory: 'dist/build' },
-    exports: entries.map((e) => ({
-      name: e.name,
-      entry: { packageName: 'structures', entryName: e.name },
-      format: 'glb',
-      directory: `dist/structures/${e.name}`,
-    })),
+    exports: [
+      ...(ws.exports || []),
+      ...entries.map((entry) => ({
+        name: entry.name,
+        entry: { packageName: 'structures', entryName: entry.name },
+        format: 'glb',
+        directory: `dist/structures/${entry.name}`,
+      })),
+    ],
   };
-  const cfgPath = path.join(temp, wsPath);
-  fs.writeFileSync(cfgPath, JSON.stringify(wsCopy));
-  const cli = path.join(root, 'apps/cli/dist/ashfox.cjs');
-  const raw = execFileSync(process.execPath, [cli, 'build', cfgPath, '--json'], {
-    cwd: temp,
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  const built = JSON.parse(raw).result;
+};
+
+const packageWorldPrivateStructures = (byId, stem, missingIds) => {
   const extraFiles = [];
   const privateStructures = {};
-  for (const exp of built.exports) {
-    const outPath = path.posix.join(`worlds/${stem}/structures`, `${exp.id}.glb`);
-    const bytes = fs.readFileSync(path.join(exp.directory, `${exp.id}.glb`));
+  for (const id of missingIds) {
+    const built = byId.get(id);
+    if (!built || built.kind !== 'structure') {
+      throw new Error(`Missing private structure module(s) for ${stem}: ${id}`);
+    }
+    const outPath = path.posix.join(`worlds/${stem}/structures`, `${id}.glb`);
+    const bytes = fs.readFileSync(path.join(built.directory, `${id}.glb`));
     extraFiles.push({ outPath, bytes });
-    privateStructures[exp.id] = { outPath, bytes };
+    privateStructures[id] = { outPath, bytes };
   }
   return { extraFiles, privateStructures };
 };
@@ -197,8 +209,11 @@ const compileAllAssets = async (root, temp) => {
     },
   });
   const workspaces = listShowcaseWorkspaces(root);
-  const byId = await collectExportDirectories(workspaces, temp);
+  const byId = await collectExportDirectories(workspaces, temp, {
+    prepareWorkspace: promotePrivateStructures,
+  });
   syncWorkspaceCaches(root, temp, workspaces);
+  const catalogIds = new Set(ASSET_CATALOG.map((e) => e.id));
   const catalogStructureIds = new Set(
     ASSET_CATALOG.filter(
       (e) => e.category === 'structure' || byId.get(e.id)?.kind === 'structure',
@@ -210,15 +225,11 @@ const compileAllAssets = async (root, temp) => {
     if (!built) throw new Error(`Missing showcase export ${entry.id}`);
     const record = buildCompiledRecord(entry, built);
     if (record.domain === 'world' && record.structureIds.length > 0) {
-      const missing = record.structureIds.filter((id) => !catalogStructureIds.has(id));
+      const missing = record.structureIds.filter(
+        (id) => !catalogStructureIds.has(id) && !catalogIds.has(id),
+      );
       if (missing.length > 0) {
-        const extra = compilePrivateWorldStructures(
-          root,
-          temp,
-          catalogFileStem(entry.id),
-          missing,
-          workspaces[0],
-        );
+        const extra = packageWorldPrivateStructures(byId, catalogFileStem(entry.id), missing);
         record.extraFiles.push(...extra.extraFiles);
         record.privateStructures = extra.privateStructures;
       }

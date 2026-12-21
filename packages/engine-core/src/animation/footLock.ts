@@ -6,15 +6,34 @@ import { IDENTITY_QUAT, quatBetweenVectors } from './quat';
 
 export const EPS = 1e-6;
 
+/** Fail-closed error carrying diagnostic side, sample and residual context. */
+export class IkConstraintError extends Error {
+  readonly code: string;
+  readonly side: string;
+  readonly sample: number;
+  readonly residual: number;
+
+  constructor(code: string, side: string, sample: number, residual: number, message: string) {
+    super(message);
+    this.name = 'IkConstraintError';
+    this.code = code;
+    this.side = side;
+    this.sample = sample;
+    this.residual = residual;
+  }
+}
+
 interface TwoBoneIkInput {
   readonly rootPos: Vec3;
   readonly targetPos: Vec3;
   readonly poleDir: Vec3;
+  readonly fallbackPole?: Vec3;
   readonly upperLen: number;
   readonly lowerLen: number;
   readonly restUpperDir?: Vec3;
   readonly restLowerDir?: Vec3;
   readonly softScale?: number;
+  readonly side?: string;
 }
 
 interface TwoBoneIkResult {
@@ -25,28 +44,41 @@ interface TwoBoneIkResult {
   readonly upperDeltaQuat: Quat;
   readonly lowerDeltaQuat: Quat;
   readonly softClamped: boolean;
+  readonly poleUsed: Vec3;
 }
 
+const isFiniteVec3 = (v: Vec3): boolean =>
+  Number.isFinite(v[0]) && Number.isFinite(v[1]) && Number.isFinite(v[2]);
+
 /**
- * Deterministic 2-bone analytical Law-of-Cosines IK with pole projection and Soft-IK clamp.
+ * Deterministic 2-bone analytical Law-of-Cosines IK with pole projection and optional Soft-IK.
+ * Defaults to exact reach (`softScale = 1`) so locked contacts incur zero pull-back drift.
  */
 export const solveTwoBoneIk = (input: TwoBoneIkInput): TwoBoneIkResult => {
+  if (!isFiniteVec3(input.poleDir) || length3(input.poleDir) <= EPS) {
+    const side = input.side ?? 'limb';
+    throw new IkConstraintError(
+      'asset.invalid-ik-pole',
+      side,
+      -1,
+      0,
+      `IK invalid pole (${side}): pole vector must be finite and non-zero.`,
+    );
+  }
   const uLen = Math.max(1e-4, input.upperLen);
   const lLen = Math.max(1e-4, input.lowerLen);
   const delta = sub3(input.targetPos, input.rootPos);
   const dist = length3(delta);
   const aimDir =
     dist > EPS ? scale3(delta, 1 / dist) : normalize3(input.restUpperDir ?? [0, -1, 0]);
-  const { reach, clamped } = computeSoftReach(
-    dist,
-    Math.abs(uLen - lLen) + 1e-4,
-    uLen + lLen - 1e-4,
-    input.softScale ?? 0.97,
+  const softScale = input.softScale ?? 1;
+  const { reach, clamped } = computeSoftReach(dist, Math.abs(uLen - lLen), uLen + lLen, softScale);
+  const safeReach = Math.max(EPS, reach);
+  const cosAlpha = clampCos(
+    (uLen * uLen + safeReach * safeReach - lLen * lLen) / (2 * uLen * safeReach),
   );
-
-  const cosAlpha = clampCos((uLen * uLen + reach * reach - lLen * lLen) / (2 * uLen * reach));
   const sinAlpha = Math.sqrt(Math.max(0, 1 - cosAlpha * cosAlpha));
-  const pole = orthogonalPole(aimDir, input.poleDir);
+  const pole = orthogonalPole(aimDir, input.poleDir, input.fallbackPole);
 
   const midPos = add3(
     input.rootPos,
@@ -67,38 +99,93 @@ export const solveTwoBoneIk = (input: TwoBoneIkInput): TwoBoneIkResult => {
     upperDeltaQuat: quatBetweenVectors(restUpper, upperDir) ?? IDENTITY_QUAT,
     lowerDeltaQuat: quatBetweenVectors(restLower, lowerDir) ?? IDENTITY_QUAT,
     softClamped: clamped,
+    poleUsed: pole,
   };
 };
 
-const windowWeight = (phase: number, window: FootLockWindow, margin: number): number => {
-  if (phase < window.start || phase > window.end) return 0;
-  const span = window.end - window.start;
-  if (span <= EPS) return 1;
-  const m = Math.min(margin, 0.25 * span);
-  if (m <= EPS) return 1;
-  if (phase < window.start + m) return (phase - window.start) / m;
-  if (phase > window.end - m) return (window.end - phase) / m;
-  return 1;
-};
+interface FootLockResolveOptions {
+  readonly soleOffsetY?: number;
+  readonly loop?: boolean;
+  readonly side?: string;
+  readonly limbId?: string;
+}
 
-const activeWindowWeight = (
-  phase: number,
+export interface ResolvedFootLockTarget {
+  readonly target: Vec3;
+  readonly weight: number;
+  readonly groupIndex: number;
+}
+
+/** Validate foot-lock windows strictly inside `[0, 1]` with `start <= end`. */
+const validateFootLockWindows = (
   windows: readonly FootLockWindow[],
-  margin: number,
-): { readonly windowIndex: number; readonly weight: number } => {
-  let bestIdx = -1;
-  let bestWeight = 0;
+  side: string,
+  limbId: string,
+): void => {
   for (let i = 0; i < windows.length; i += 1) {
-    const w = windowWeight(phase, windows[i]!, margin);
-    if (w > bestWeight) {
-      bestWeight = w;
-      bestIdx = i;
+    const w = windows[i]!;
+    if (!Number.isFinite(w.start) || !Number.isFinite(w.end)) {
+      throw new IkConstraintError(
+        'asset.invalid-ik-lock',
+        side,
+        i,
+        NaN,
+        `IK invalid lock (${side}, limb=${limbId}, sample=${i}): non-finite window [${w.start}, ${w.end}].`,
+      );
+    }
+    if (w.start < -EPS || w.end > 1 + EPS || w.start > w.end + EPS) {
+      const residual = w.start < 0 ? -w.start : w.end > 1 ? w.end - 1 : w.start - w.end;
+      throw new IkConstraintError(
+        'asset.invalid-ik-lock',
+        side,
+        i,
+        residual,
+        `IK invalid lock (${side}, limb=${limbId}, sample=${i}): window [${w.start.toFixed(4)}, ${w.end.toFixed(4)}] violates 0 <= start <= end <= 1 (residual=${residual.toFixed(4)}).`,
+      );
     }
   }
-  return { windowIndex: bestIdx, weight: bestWeight };
 };
 
-/** Resolve per-frame ground-clamped, stance-anchored foot-lock targets and window weights. */
+/**
+ * Group windows so a loop-seam wrap (`end == 1` paired with `start == 0`) shares one anchor.
+ */
+export const groupFootLockWindows = (
+  windows: readonly FootLockWindow[],
+  loop: boolean,
+): readonly number[] => {
+  const groups = windows.map((_, i) => i);
+  if (!loop || windows.length < 2) return groups;
+  let headIdx = -1;
+  let tailIdx = -1;
+  for (let i = 0; i < windows.length; i += 1) {
+    const w = windows[i]!;
+    if (headIdx < 0 && w.start <= EPS) headIdx = i;
+    if (tailIdx < 0 && w.end >= 1 - EPS) tailIdx = i;
+  }
+  if (headIdx >= 0 && tailIdx >= 0 && headIdx !== tailIdx) {
+    const merged = Math.min(headIdx, tailIdx);
+    groups[headIdx] = merged;
+    groups[tailIdx] = merged;
+  }
+  return groups;
+};
+
+const activeWindowGroup = (
+  phase: number,
+  windows: readonly FootLockWindow[],
+  groups: readonly number[],
+): number => {
+  for (let i = 0; i < windows.length; i += 1) {
+    const w = windows[i]!;
+    if (phase >= w.start - EPS && phase <= w.end + EPS) return groups[i]!;
+  }
+  return -1;
+};
+
+/**
+ * Resolve per-frame foot-lock targets in world space with bind-derived `soleOffsetY`.
+ * Inside a declared window weight is 1 (hard pin); during flight weight is 0 (unpinned).
+ */
 export const resolveFootLockTargets = (
   samples: readonly {
     readonly phase: number;
@@ -106,36 +193,27 @@ export const resolveFootLockTargets = (
   }[],
   windows: readonly FootLockWindow[],
   groundY: number,
-  margin = 0.04,
-): readonly { readonly target: Vec3; readonly weight: number }[] => {
+  options: FootLockResolveOptions = {},
+): readonly ResolvedFootLockTarget[] => {
+  const soleOffsetY = options.soleOffsetY ?? 0;
+  const loop = options.loop ?? false;
+  const side = options.side ?? 'limb';
+  const limbId = options.limbId ?? side;
+  validateFootLockWindows(windows, side, limbId);
+  const groups = groupFootLockWindows(windows, loop);
+  const anchorY = groundY + soleOffsetY;
   const anchors = new Map<number, Vec3>();
   for (const sample of samples) {
-    const active = activeWindowWeight(sample.phase, windows, margin);
-    if (active.windowIndex >= 0 && !anchors.has(active.windowIndex)) {
-      anchors.set(active.windowIndex, [
-        sample.desiredFootWorldPos[0],
-        groundY,
-        sample.desiredFootWorldPos[2],
-      ]);
+    const group = activeWindowGroup(sample.phase, windows, groups);
+    if (group >= 0 && !anchors.has(group)) {
+      anchors.set(group, [sample.desiredFootWorldPos[0], anchorY, sample.desiredFootWorldPos[2]]);
     }
   }
   return samples.map((sample) => {
-    const active = activeWindowWeight(sample.phase, windows, margin);
-    const clamped: Vec3 = [
-      sample.desiredFootWorldPos[0],
-      Math.max(groundY, sample.desiredFootWorldPos[1]),
-      sample.desiredFootWorldPos[2],
-    ];
-    if (active.windowIndex < 0 || active.weight <= 0) return { target: clamped, weight: 0 };
-    const anchor = anchors.get(active.windowIndex) ?? clamped;
-    const w = active.weight;
-    return {
-      target: [
-        clamped[0] + (anchor[0] - clamped[0]) * w,
-        clamped[1] + (groundY - clamped[1]) * w,
-        clamped[2] + (anchor[2] - clamped[2]) * w,
-      ],
-      weight: w,
-    };
+    const group = activeWindowGroup(sample.phase, windows, groups);
+    if (group < 0) {
+      return { target: sample.desiredFootWorldPos, weight: 0, groupIndex: -1 };
+    }
+    return { target: anchors.get(group)!, weight: 1, groupIndex: group };
   });
 };

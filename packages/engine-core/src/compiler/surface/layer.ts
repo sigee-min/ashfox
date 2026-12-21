@@ -1,4 +1,10 @@
-import { SURFACE_CLASSES, validPomDepth } from '../../../../library/sdk/spec/surface';
+import {
+  SURFACE_CLASSES,
+  validPomDepth,
+  type SurfaceTilePx,
+} from '../../../../library/sdk/spec/surface';
+import type { AshfoxBlockSettings } from '../../settings';
+import { bakePbrSurfaceTile, resolvePbrMapPack } from '../../textures/surface/pbrPack';
 import { classifyMaterialSymmetry } from '../../textures/surface/materials/shared';
 import { SourceFailureError } from '../../project/source/failure';
 import type { SurfaceCatalog } from './surfaceLookup';
@@ -66,6 +72,27 @@ export const resolveSurfaceDescriptor = (record: Surface) => {
     puddleAffinity: value.puddle_affinity ?? spec.puddleAffinity,
     weatheringClass: spec.weatheringClass,
   };
+};
+
+/** Resolves a surface record's PBR tile from validated map bytes or its procedural/leaf recipe. */
+export const resolveSurfaceTile = (
+  record: Surface,
+  tilePx: SurfaceTilePx,
+  blocks: AshfoxBlockSettings,
+  descriptor = resolveSurfaceDescriptor(record),
+  masonryCap = false,
+) => {
+  const { recipe, value, pbrMaps } = record;
+  if (pbrMaps) {
+    return resolvePbrMapPack(
+      pbrMaps.bytes,
+      tilePx,
+      descriptor.reliefDepthM,
+      descriptor.legacyHeightScale,
+    );
+  }
+  const bakeScale = (descriptor.reliefDepthM * descriptor.legacyHeightScale) / recipe.value.relief;
+  return bakePbrSurfaceTile(recipe.value, tilePx, blocks, bakeScale, value.material, masonryCap);
 };
 
 export const layerMetadata = (record: Surface, indices: ReadonlyMap<string, number>) => {

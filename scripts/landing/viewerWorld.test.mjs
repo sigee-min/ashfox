@@ -18,6 +18,12 @@ const {
 } = require('../../packages/engine-core/tests/support/chromeHarness.ts');
 const { buildEntryRecord } = require('./build/catalog.js');
 const { collectWorldPackage } = require('./build/compile.js');
+const {
+  WORLD_PART_MAX_BYTES,
+  assembleWorldZip,
+  openWorldDelivery,
+  validateWorldDelivery,
+} = require('./worldDelivery.js');
 
 const makeMinimalGlb = (triangles) => {
   const raw = Buffer.from(
@@ -77,7 +83,8 @@ try {
   );
   write(dir, 'canopy.glb', makeMinimalGlb(3));
   write(dir, 'world_horizon.glb', makeMinimalGlb(2));
-  write(dir, 'textures/terrain_base.png', Buffer.from([1, 2, 3, 4]));
+  const bigTex = Buffer.alloc(WORLD_PART_MAX_BYTES + 1024, 0x5a);
+  write(dir, 'textures/terrain_base.png', bigTex);
   for (const [cx, cz] of world.coords) {
     write(dir, worldChunkFile(cx, cz, 'glb'), makeMinimalGlb(1));
     write(dir, worldChunkFile(cx, cz, 'nav'), Buffer.from([1]));
@@ -96,14 +103,57 @@ try {
     [world.id, { ...pkg, domain: 'world', sourcePath: 'docs/world.ashfox' }],
   ]);
   const record = buildEntryRecord(world, compiled, { outDir });
-  assert.equal(buildEntryRecord(world, compiled, { outDir }).downloadHref, record.downloadHref);
-  const entries = unzipSync(
-    fs.readFileSync(
-      path.join(outDir, record.downloadHref.split('?')[0].slice('/media/catalog/'.length)),
-    ),
+  const baseUrl = 'https://t.local';
+  const rel = (u) => path.join(outDir, new URL(u, baseUrl).pathname.slice(15));
+  const inv = validateWorldDelivery(
+    JSON.parse(fs.readFileSync(rel(record.deliveryHref), 'utf8')),
+    world.id,
   );
-  assert.equal(Object.keys(entries).length, files.length);
-  fs.unlinkSync(path.join(dir, 'textures/terrain_base.png'));
+  const texPath = 'textures/terrain_base.png';
+  const texEntry = inv.files.find((f) => f.path === texPath);
+  assert.equal(record.downloadHref, undefined);
+  assert.equal(buildEntryRecord(world, compiled, { outDir }).deliveryHref, record.deliveryHref);
+  assert.ok(!fs.existsSync(path.join(outDir, `${world.outputRelDir}.zip`)));
+  assert.ok(!fs.existsSync(path.join(outDir, world.outputRelDir, texPath)));
+  assert.equal(texEntry.parts.length, 2);
+  assert.throws(() => validateWorldDelivery({ ...inv, files: [{ ...texEntry, path: '../x' }] }));
+  assert.throws(() =>
+    validateWorldDelivery({
+      ...inv,
+      files: [{ ...texEntry, parts: [...texEntry.parts].reverse() }],
+    }),
+  );
+  const localFetch = async (u) =>
+    fs.existsSync(rel(u))
+      ? new Response(fs.readFileSync(rel(u)))
+      : new Response(null, { status: 404 });
+  const { blob } = await assembleWorldZip(`${baseUrl}${record.deliveryHref}`, {
+    fetchFn: localFetch,
+  });
+  const entries = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+  assert.ok(
+    Object.keys(entries).length === files.length &&
+      !Object.keys(entries).some((k) => k.includes('.part-')),
+  );
+  assert.deepEqual(Buffer.from(entries[`${world.outputRelDir}/${texPath}`]), bigTex);
+  const dlv = await openWorldDelivery(`${baseUrl}${record.deliveryHref}`, { fetchFn: localFetch });
+  const texBlob = await dlv.ensureBlobUrl(texPath);
+  assert.equal(
+    dlv.resolveBlobUrl(`${baseUrl}/media/catalog/${world.outputRelDir}/${texPath}?v=old`),
+    texBlob,
+  );
+  dlv.dispose();
+  const badFetch = async (u) => {
+    const r = await localFetch(u);
+    if (!String(u).includes('.part-000.bin')) return r;
+    const b = Buffer.from(await r.arrayBuffer());
+    return ((b[0] ^= 0xff), new Response(b));
+  };
+  await assert.rejects(
+    assembleWorldZip(`${baseUrl}${record.deliveryHref}`, { fetchFn: badFetch }),
+    /Digest mismatch/u,
+  );
+  fs.unlinkSync(path.join(dir, texPath));
   assert.throws(
     () => collectWorldPackage({ directory: dir, files }, world.outputRelDir),
     /terrain_base.png/u,
@@ -179,9 +229,11 @@ try {
           });
           const world = await rt.loadWorld('https://cdn.example/worlds/s/stream.world.json', { camera: cam, streamSidecars: true, enableAtmosphere: false });
           ok(world.root.getObjectByName('world_horizon') && world.root.getObjectByName('world_canopy'), 'sidecars');
-          await world.streamAround(cam, 240);
+          const texturesBefore = renderer.info.memory.textures;
+          const loaded = await world.streamAround(cam, 240);
+          eq(loaded.length, manifestChunks.length, 'all chunks streamed');
           ok(peak <= 4, 'concurrency <= 4');
-          eq(renderer.info.memory.textures, 1, 'flora texture uploaded once');
+          eq(renderer.info.memory.textures - texturesBefore, 1, 'flora texture uploaded once');
           renderer.render(scene, cam);
           rt.dispose();
         }

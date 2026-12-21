@@ -17,12 +17,12 @@ import {
   linearChannelToSrgb,
   srgbChannelToLinear,
 } from '../../../textures/colorSpace';
-import { bakeSurfaceTexture } from '../../../textures/surface/kernel';
 import { baseTileId, isMasonryCapTile } from '../../../textures/surface/materials/shared';
 import { tileSurfaceNormals } from '../../../textures/surface/normals';
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { BatchLayer, UvRemapRect } from '../contract';
 import type { BlockDescriptor, GridState } from '../tiles';
+import { resolveSurfaceDescriptor, resolveSurfaceTile } from '../../surface/layer';
 import { surfaceIndex, surfaceOf, type SurfaceCatalog } from '../../surface/surfaceLookup';
 
 export const blockSettingsKey = (blocks: AshfoxBlockSettings): string =>
@@ -82,8 +82,11 @@ export const cachedTileLinearRgb = (
 };
 
 export const tileIdentity = (catalog: SurfaceCatalog, id: string) => {
-  const { value, recipe } = surfaceOf(catalog, baseTileId(id));
-  return JSON.stringify([isMasonryCapTile(id) ? 'cap' : 'wall', value, recipe.value]);
+  const { value, recipe, pbrMaps } = surfaceOf(catalog, baseTileId(id));
+  const digests = pbrMaps
+    ? [pbrMaps.digests.albedo, pbrMaps.digests.normal, pbrMaps.digests.height, pbrMaps.digests.orm]
+    : null;
+  return JSON.stringify([isMasonryCapTile(id) ? 'cap' : 'wall', value, recipe.value, digests]);
 };
 
 type CachedStructureSurface = Omit<
@@ -156,21 +159,22 @@ const bakeStructureTile = (
   blocks: AshfoxBlockSettings,
 ): StructureProceduralSurface => {
   const size = blocks.tilePx;
-  const { recipe, value } = surfaceOf(catalog, baseTileId(tileId));
-  const tile = bakeSurfaceTexture(
-    recipe.value,
-    size,
-    blocks,
-    value.height,
-    value.material,
-    isMasonryCapTile(tileId),
-  );
+  const record = surfaceOf(catalog, baseTileId(tileId));
+  const { recipe, value } = record;
+  const descriptor = resolveSurfaceDescriptor(record);
+  const tile = resolveSurfaceTile(record, size, blocks, descriptor, isMasonryCapTile(tileId));
   const { rgba, height, roughness } = tile;
   const alphaMask = new Uint8Array(size * size);
   for (let i = 0; i < height.length; i++) {
     alphaMask[i] = rgba[4 * i + 3]! > 0 ? 1 : 0;
   }
   if (value.roughness !== undefined) roughness.fill(value.roughness);
+  const metallic = new Float32Array(height.length);
+  if (value.metallic !== undefined || !tile.metallicMap) {
+    metallic.fill(value.metallic ?? recipe.value.metallic);
+  } else {
+    for (let i = 0; i < height.length; i++) metallic[i] = tile.metallicMap[i]! / 255;
+  }
   const normals = tileSurfaceNormals(
     tileId,
     new Map([[tileId, tile]]),
@@ -184,8 +188,8 @@ const bakeStructureTile = (
     alphaMask,
     normals,
     ao: tile.ao,
-    reliefDepthM: recipe.value.relief,
-    metallic: new Float32Array(height.length).fill(value.metallic ?? recipe.value.metallic),
+    reliefDepthM: descriptor.reliefDepthM,
+    metallic,
   };
 };
 

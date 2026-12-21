@@ -1,19 +1,14 @@
 import { clamp01, crc32 } from '@ashfox/internal-contracts';
 import type { WorldSurface } from '../../../../compiler/surface/surfaces';
-import { resolveSurfaceDescriptor } from '../../../../compiler/surface/layer';
+import { resolveSurfaceDescriptor, resolveSurfaceTile } from '../../../../compiler/surface/layer';
 import {
   DEFAULT_ASHFOX_SETTINGS,
   resolveSettings,
   type AshfoxSettingsOverride,
 } from '../../../../settings';
-import {
-  assertSurfaceTilePx,
-  bakePbrSurfaceTile,
-  resolvePbrMapPack,
-} from '../../../../textures/surface/pbrPack';
+import { assertSurfaceTilePx } from '../../../../textures/surface/pbrPack';
 import { baseTileId, isMasonryCapTile } from '../../../../textures/surface/materials/shared';
 import { tileSurfaceNormals, type TileSurface } from '../../../../textures/surface/normals';
-import type { Texture } from '../../../../textures/surface/surfaceField';
 import { zlibDeflateFixed } from '../../../../textures/textureRecipe/pngDeflate';
 import { encodeAtlasPng } from '../material/atlasPack';
 import {
@@ -237,7 +232,7 @@ const tileKeyOf = (
 ): string => {
   const { recipe, value, pbrMaps } = record;
   const mapSig = pbrMaps
-    ? `maps\u0000${pbrMaps.digests.albedo}:${pbrMaps.digests.normal}:${pbrMaps.digests.height}:${pbrMaps.digests.orm}`
+    ? `maps\u0000${JSON.stringify([pbrMaps.digests.albedo, pbrMaps.digests.normal, pbrMaps.digests.height, pbrMaps.digests.orm])}`
     : `proc\u0000${value.material === undefined ? '' : `mat:${value.material}`}`;
   const capTag = isMasonryCapTile(record.id) ? 'cap' : 'wall';
   return `${recipe.file}#${baseTileId(recipe.id)}\u0000${capTag}\u0000${desc.reliefDepthM}\u0000${desc.legacyHeightScale}\u0000${tilePx}\u0000${mapSig}`;
@@ -294,25 +289,12 @@ const packAtlasWithGutter = (
   let mrRgba: Uint8Array | null = new Uint8Array(byteLen);
   let normRgba: Uint8Array | null = new Uint8Array(byteLen);
   records.forEach((record, i) => {
-    const { recipe, value, pbrMaps } = record;
+    const { recipe } = record;
     const desc = descs[i]!;
     const tile = keys[i]!;
     let source = sources.get(tile);
     if (!source) {
-      const isLeaf = 'shape' in recipe.value;
-      const bakeScale = isLeaf
-        ? 1
-        : (desc.reliefDepthM * desc.legacyHeightScale) / recipe.value.relief;
-      const surface = pbrMaps
-        ? resolvePbrMapPack(pbrMaps.bytes, tilePx, desc.reliefDepthM, desc.legacyHeightScale)
-        : bakePbrSurfaceTile(
-            recipe.value as Texture,
-            tilePx,
-            blocks,
-            bakeScale,
-            value.material,
-            isMasonryCapTile(record.id),
-          );
+      const surface = resolveSurfaceTile(record, tilePx, blocks, desc, isMasonryCapTile(record.id));
       singleSurface.set(tile, surface);
       const normals = tileSurfaceNormals(tile, singleSurface, normalStrength);
       singleSurface.clear();
@@ -327,10 +309,10 @@ const packAtlasWithGutter = (
     }
     const n = source.surface.size;
     if (spec.gutterPx === 0 && n === spec.tilePx) {
-      writeSlotDirect(spec, i, source, value, baseRgba!, mrRgba!, normRgba!);
+      writeSlotDirect(spec, i, source, record.value, baseRgba!, mrRgba!, normRgba!);
     } else {
       const xMap = getOrBuildXMap(xMaps, spec, n);
-      writeSlotMapped(spec, i, source, xMap, value, baseRgba!, mrRgba!, normRgba!);
+      writeSlotMapped(spec, i, source, xMap, record.value, baseRgba!, mrRgba!, normRgba!);
     }
     releaseAtlasSource(remaining, sources, tile);
   });
