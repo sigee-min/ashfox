@@ -364,9 +364,11 @@ function cacheSharedTexture(
     entry.texture = tex;
     keyOf.set(tex, key);
     if (tex.source && !keyOfSource.has(tex.source)) keyOfSource.set(tex.source, key);
-    if (adopt?.ownsBitmap && isImageBitmapLike(tex.image) && !ownedBitmaps.has(tex.image)) {
+    if (adopt?.ownsBitmap && isImageBitmapLike(tex.image)) {
       attachOwnedBitmapToTexture(tex, tex.image);
-      textureReloadDescriptors.set(tex, createBitmapReloadDescriptor(key, adopt.reloadUrl, key));
+      if (!textureReloadDescriptors.has(tex)) {
+        textureReloadDescriptors.set(tex, createBitmapReloadDescriptor(key, adopt.reloadUrl, key));
+      }
     }
     registerSourceBucket(bySource, tex);
     tex.addEventListener('dispose', evict);
@@ -406,6 +408,7 @@ async function attachTerrainNormals(
   store: SharedTexStore,
   parser: ThreeGltfParser,
   scene: THREE.Object3D,
+  isFailed: () => boolean,
 ): Promise<void> {
   const jobs: Promise<void>[] = [];
   scene.traverse((obj) => {
@@ -420,12 +423,26 @@ async function attachTerrainNormals(
       if (!uri || (mat as THREE.MeshStandardMaterial).normalMap || ud.__ashfoxNormalTex) continue;
       jobs.push(
         loadSharedExtraUri(store, parser, uri).then((tex) => {
-          ud.__ashfoxNormalTex = tex;
+          if (!isFailed()) ud.__ashfoxNormalTex = tex;
         }),
       );
     }
   });
   await Promise.all(jobs);
+}
+
+function attachEmbeddedBitmaps(
+  scene: THREE.Object3D,
+  parser: ThreeGltfParser,
+  isShared: (tex: THREE.Texture) => boolean,
+): void {
+  if (THREE.Cache.enabled || !('isImageBitmapLoader' in parser.textureLoader)) return;
+  const seen = new Set<THREE.Texture>();
+  forEachSceneTexture(scene, (tex) => {
+    if (seen.has(tex) || isShared(tex) || detachBitmapCallbacks.has(tex)) return;
+    seen.add(tex);
+    if (isImageBitmapLike(tex.image)) attachOwnedBitmapToTexture(tex, tex.image);
+  });
 }
 
 function loadSharedTexture(store: SharedTexStore, parser: ThreeGltfParser, index: number) {
@@ -466,6 +483,23 @@ function loadSharedTexture(store: SharedTexStore, parser: ThreeGltfParser, index
   );
 }
 
+async function finalizeSharedRoot(
+  result: { readonly scene?: THREE.Object3D; readonly scenes?: readonly THREE.Object3D[] },
+  store: SharedTexStore,
+  parser: ThreeGltfParser,
+  txSig: WeakMap<THREE.Texture, string>,
+  owned: WeakMap<THREE.Object3D, Set<SharedTexture>>,
+  isFailed: () => boolean,
+): Promise<void> {
+  const scene = result.scene ?? result.scenes?.[0];
+  if (!scene || isFailed()) return releaseClaims(store.claims);
+  reconcileSharedTexClones(scene, { keyOf: store.keyOf, bySource: store.bySource, txSig });
+  attachEmbeddedBitmaps(scene, parser, (tex) => store.keyOf.has(tex));
+  await attachTerrainNormals(store, parser, scene, isFailed);
+  if (isFailed()) return releaseClaims(store.claims);
+  owned.set(scene, store.claims);
+}
+
 function createSharedTextures() {
   const keyOf = new WeakMap<THREE.Texture, string>();
   const keyOfSource = new WeakMap<THREE.Source<unknown>, string>();
@@ -495,13 +529,7 @@ function createSharedTextures() {
       });
     return {
       name: 'ashfox_shared_textures',
-      afterRoot: async (result) => {
-        const scene = result.scene ?? result.scenes?.[0];
-        if (!scene) return releaseClaims(claims);
-        reconcileSharedTexClones(scene, { keyOf, bySource, txSig });
-        await attachTerrainNormals(store, parser, scene);
-        owned.set(scene, claims);
-      },
+      afterRoot: (result) => finalizeSharedRoot(result, store, parser, txSig, owned, () => failed),
       loadTexture: (index) => (failed ? null : loadSharedTexture(store, parser, index)),
     };
   };
@@ -534,6 +562,8 @@ export const getSharedTextureKey = (tex: THREE.Texture): string | undefined =>
   ashfoxSharedTextures.sharedKeyOf(tex);
 export const hasSharedTextureSource = (tex: THREE.Texture): boolean =>
   ashfoxSharedTextures.hasSharedSource(tex);
+export const releaseSharedTextures = (root: THREE.Object3D): void =>
+  ashfoxSharedTextures.release(root);
 export const registerSharedTextures = <T extends AshfoxGltfLoaderLike>(loader: T): T => {
   loader.register?.(ashfoxSharedTextures.plugin);
   return loader;

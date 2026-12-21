@@ -108,6 +108,38 @@ const run = async (): Promise<void> => {
         const fr = new THREE.Group().add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mFlip)); bindWorldRootPom(fr, tr, { quality: 'high' });
         ok((tr.userData.__ashfoxArrCache as Map<string, THREE.DataArrayTexture>).size >= 4, 'key separation for flipY');
         eq(bmpCloses, 0, 'borrowed bitmap never closed');
+        // Leaf block & scatter grid reuse the terrain array slots and detach all 2D atlas bindings.
+        const lm = new THREE.MeshStandardMaterial({ name: 'world_leaf_block', map: aMap, roughnessMap: aMap, metalnessMap: aMap, aoMap: aMap, alphaTest: 0.5 });
+        const sm = new THREE.MeshStandardMaterial({ name: 'world_scatter_emissive', map: aMap, roughnessMap: aMap, metalnessMap: aMap, normalMap: aNorm, emissiveMap: aMap, emissive: 0xffffff });
+        sm.userData.ashfoxScatterGrid = { source: [2, 1], packed: [2, 1], slots: [0, 1] };
+        const lr = new THREE.Group().add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), lm), new THREE.Mesh(new THREE.PlaneGeometry(1, 1), sm));
+        let ext2d = 0; const eS2 = gl.texSubImage2D.bind(gl), eI2 = gl.texImage2D.bind(gl);
+        gl.texSubImage2D = (...a: any[]) => { if (a[4] === 4 || a[5] === 4) ext2d++; return eS2(...a); };
+        gl.texImage2D = (...a: any[]) => { if (a[3] === 4 || a[4] === 4) ext2d++; return eI2(...a); };
+        bindWorldRootPom(lr, tr, { quality: 'high' });
+        for (const [tag, mat] of [['leaf', lm], ['scatter', sm]] as const) {
+          for (const sl of ['map', 'roughnessMap', 'metalnessMap', 'normalMap', 'aoMap', 'emissiveMap'] as const) eq(mat[sl], null, tag + '.' + sl + ' detached');
+        }
+        while (gl.getError() !== 0) {}
+        const ls = new THREE.Scene().add(lr, new THREE.DirectionalLight(0xffffff, 2)); r.render(ls, tc);
+        gl.texSubImage2D = eS2; gl.texImage2D = eI2; eq(ext2d, 0, 'zero leaf/scatter 2D uploads'); eq(gl.getError(), 0, 'leaf/scatter glError');
+        // world_voxel_terrain_pbr with std.normalMap === null must still apply ud.__ashfoxNormalTex.
+        const renderNorm = async (rgba: number[]) => {
+          const nb = new THREE.DataTexture(new Uint8Array(rgba), 4, 2); nb.needsUpdate = true; nb.flipY = false;
+          const bb = new THREE.DataTexture(new Uint8Array(32).fill(200), 4, 2); bb.needsUpdate = true; bb.flipY = false;
+          const tm2 = new THREE.MeshStandardMaterial({ name: 'world_voxel_terrain_pbr', map: bb });
+          tm2.userData.__ashfoxNormalTex = nb; tm2.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 2, layerCount: 2, pomDepthM: [0.03, 0.03] };
+          const g2 = new THREE.Group().add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), tm2)); bindWorldRootPom(g2, g2, { quality: 'high' });
+          const sc2 = new THREE.Scene(), dl = new THREE.DirectionalLight(0xffffff, 3); dl.position.set(2, 0, 1); sc2.add(g2, dl);
+          r.render(sc2, tc); const p = new Uint8Array(S * S * 4); gl.readPixels(0, 0, S, S, gl.RGBA, gl.UNSIGNED_BYTE, p);
+          for (const t of (g2.userData.__ashfoxArrCache as Map<string, THREE.DataArrayTexture>).values()) t.dispose();
+          nb.dispose(); bb.dispose(); ((g2.children[0] as THREE.Mesh).material as THREE.Material).dispose(); (g2.children[0] as THREE.Mesh).geometry.dispose();
+          return p[(16 * S + 16) * 4]! + p[(16 * S + 16) * 4 + 1]! + p[(16 * S + 16) * 4 + 2]!;
+        };
+        const flatL = await renderNorm(Array.from({ length: 8 }, () => [128, 128, 255, 255]).flat());
+        const tiltL = await renderNorm(Array.from({ length: 8 }, () => [255, 128, 128, 255]).flat());
+        ok(Math.abs(tiltL - flatL) > 5, 'normalUri must perturb terrain lighting: ' + flatL + ' vs ' + tiltL);
+        lm.dispose(); sm.dispose(); lr.children.forEach((o: any) => o.geometry?.dispose());
         for (const t of (tr.userData.__ashfoxArrCache as Map<string, THREE.DataArrayTexture>).values()) t.dispose();
         tm.geometry.dispose(); pm.geometry.dispose(); tMat.dispose(); mProt.dispose(); aMap.dispose(); aNorm.dispose(); flipped.dispose();
         (fr.children[0] as THREE.Mesh).geometry.dispose(); ((fr.children[0] as THREE.Mesh).material as THREE.Material).dispose();

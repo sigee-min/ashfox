@@ -4,6 +4,7 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import {
   isSharedTexture,
   registerSharedTextures,
+  releaseSharedTextures,
 } from '../../../packages/library/sdk/three/adapters/v185';
 import { isThreeInstancedMesh, isThreeTexture } from './threeGuards';
 
@@ -135,4 +136,5 @@ export const disposeGlbTree = (root: THREE.Object3D): void => {
       mesh.material.forEach((m) => disposeMaterialWithTextures(m, textures));
     else if (mesh.material) disposeMaterialWithTextures(mesh.material, textures);
   });
+  releaseSharedTextures(root);
 };
