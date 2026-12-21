@@ -95,6 +95,9 @@ const run = async (): Promise<void> => {
         eq(full2d, 0, 'zero full 2D terrain uploads'); ok(sub3Depth >= 6, 'depth=1 layer uploads ' + sub3Depth);
         eq(gl.getParameter(gl.UNPACK_ALIGNMENT), 2, 'align restored'); eq(gl.getParameter(gl.UNPACK_ROW_LENGTH), 7, 'rowLen restored'); eq(gl.getParameter(gl.UNPACK_SKIP_PIXELS), 3, 'skipPx restored');
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+        const uh = threeAdapter().materialHooks.createArrayTexture(2, 2, false), ut0 = gl.createTexture()!, ut1 = gl.createTexture()!, uSpec = { source: { data: new Uint8Array(32), width: 4, height: 2 }, srcWidth: 4, srcHeight: 2, cols: 2, rows: 1, tilePx: 2, layerCount: 2, srgb: false, flipY: false, premultiplyAlpha: false, unpackAlignment: 1, version: 'u1' };
+        uh.upload(r, uSpec); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, ut0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, ut1); uh.upload(r, { ...uSpec, version: 'u2' });
+        eq(gl.getParameter(gl.ACTIVE_TEXTURE), gl.TEXTURE1, 'activeTex preserved'); eq(gl.getParameter(gl.TEXTURE_BINDING_2D_ARRAY), ut1, 'unit1 array preserved'); gl.activeTexture(gl.TEXTURE0); eq(gl.getParameter(gl.TEXTURE_BINDING_2D_ARRAY), ut0, 'unit0 array preserved'); gl.bindTexture(gl.TEXTURE_2D_ARRAY, null); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, null); gl.activeTexture(gl.TEXTURE0); gl.deleteTexture(ut0); gl.deleteTexture(ut1); uh.dispose();
         const nArr = (tr.userData.__ashfoxArrCache as Map<string, THREE.DataArrayTexture>).get('terrain_normal|2|2|2|0')!;
         const nGl = (r.properties.get(nArr) as { __webglTexture: WebGLTexture }).__webglTexture;
         const fbo = gl.createFramebuffer()!; gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); const sample = new Uint8Array(4);

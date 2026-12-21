@@ -60,7 +60,6 @@ function validateUploadSpec(spec: TerrainArrayUploadSpec): void {
 }
 
 interface SavedUnpackState {
-  readonly activeTex: number;
   readonly boundArrayTex: WebGLTexture | null;
   readonly align: number;
   readonly rowLength: number;
@@ -75,7 +74,6 @@ interface SavedUnpackState {
 
 function saveUnpackState(gl: WebGL2RenderingContext, touchDomFlags: boolean): SavedUnpackState {
   return {
-    activeTex: gl.getParameter(gl.ACTIVE_TEXTURE) as number,
     boundArrayTex: gl.getParameter(gl.TEXTURE_BINDING_2D_ARRAY) as WebGLTexture | null,
     align: gl.getParameter(gl.UNPACK_ALIGNMENT) as number,
     rowLength: gl.getParameter(gl.UNPACK_ROW_LENGTH) as number,
@@ -108,7 +106,6 @@ function restoreUnpackState(gl: WebGL2RenderingContext, saved: SavedUnpackState)
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, saved.colorspace);
   }
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, saved.boundArrayTex);
-  gl.activeTexture(saved.activeTex);
 }
 
 function getAllocatedArrayTexture(
@@ -138,7 +135,6 @@ function uploadArrayLayers(
     : null;
   const saved = saveUnpackState(gl, touchDomFlags);
   try {
-    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, glTex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, spec.unpackAlignment);
     gl.pixelStorei(gl.UNPACK_ROW_LENGTH, spec.srcWidth);
