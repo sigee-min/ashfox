@@ -592,6 +592,16 @@ fn release_cached_handle(cache: &mut HashMap<String, CachedHandle>, path: &str) 
     }
 }
 
+fn release_failed_handle(cache: &mut HashMap<String, CachedHandle>, path: &str) {
+    release_cached_handle(cache, path);
+    if cache
+        .get(path)
+        .is_some_and(|e| e.ref_count == 0 && !e.io_bytes_charged)
+    {
+        cache.remove(path);
+    }
+}
+
 fn release_opt_handle(cache: &mut HashMap<String, CachedHandle>, path: Option<&str>) {
     if let Some(p) = path {
         release_cached_handle(cache, p);
@@ -694,7 +704,11 @@ fn stream_diff_system(
                 slot.retry_attempts = 0;
                 slot.retry_after_tick = 0;
                 let _ = state.cancel_chunk(coord, &mut metrics);
-                let already_queued = state.pending_despawns.iter().any(|p| p.coord == coord);
+                let slot_entity = state.slots.get(&coord).and_then(|s| s.entity);
+                let already_queued = state
+                    .pending_despawns
+                    .iter()
+                    .any(|p| p.coord == coord && slot_entity == Some(p.entity));
                 if let Some(slot) = state.slots.get_mut(&coord)
                     && slot.resident_tier != ChunkTier::Unloaded
                     && let Some(entity) = slot.entity
@@ -713,7 +727,11 @@ fn stream_diff_system(
         }
 
         // Remove from pending despawns if the chunk re-entered before eviction completed.
-        if let Some(pos) = state.pending_despawns.iter().position(|p| p.coord == coord)
+        let slot_entity = state.slots.get(&coord).and_then(|s| s.entity);
+        if let Some(pos) = state
+            .pending_despawns
+            .iter()
+            .position(|p| p.coord == coord && slot_entity == Some(p.entity))
             && let Some(restored) = state.pending_despawns.remove(pos)
             && let Some(slot) = state.slots.get_mut(&coord)
         {
@@ -721,7 +739,8 @@ fn stream_diff_system(
         }
 
         let slot = state.slots.get_mut(&coord).expect("slot present");
-        if slot.resident_tier == next_desired {
+        if slot.resident_tier == next_desired && slot.child_entities.len() >= desc.expected_children
+        {
             if desired_changed {
                 let _ = state.cancel_chunk(coord, &mut metrics);
             }
@@ -817,7 +836,11 @@ fn dispatch_and_budget_system(
         state.in_flight_bytes = state.in_flight_bytes.saturating_sub(job.reserved_bytes);
         if !state.is_current(coord, job.generation, job.tier) {
             if let ActiveJob::Asset { ref path, .. } = job.kind {
-                release_cached_handle(&mut state.handle_cache, path);
+                if result.is_err() {
+                    release_failed_handle(&mut state.handle_cache, path);
+                } else {
+                    release_cached_handle(&mut state.handle_cache, path);
+                }
             }
             metrics.stale_completions_dropped += 1;
             continue;
@@ -863,7 +886,7 @@ fn dispatch_and_budget_system(
                 });
             }
             Err(path) => {
-                release_cached_handle(&mut state.handle_cache, &path);
+                release_failed_handle(&mut state.handle_cache, &path);
                 metrics.failed_loads += 1;
                 if let Some(slot) = state.slots.get_mut(&coord) {
                     slot.retry_attempts = slot.retry_attempts.saturating_add(1);
@@ -979,7 +1002,9 @@ fn dispatch_and_budget_system(
         }
         commands.entity(pd.entity).despawn();
         despawns_done += 1;
-        if let Some(slot) = state.slots.get_mut(&pd.coord) {
+        if let Some(slot) = state.slots.get_mut(&pd.coord)
+            && slot.entity == Some(pd.entity)
+        {
             if let Some(prev_path) = slot.resident_path.take() {
                 release_cached_handle(&mut state.handle_cache, &prev_path);
             }
