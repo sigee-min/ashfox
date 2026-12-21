@@ -1290,6 +1290,57 @@ structure jamb_cut {
       pRoot.add(...dm);
       deduplicateWorldMaterials(pRoot, wRoot);
       assert.ok(dm[0]!.material !== dm[1]!.material && dm[0]!.material !== dm[2]!.material);
+      const mkCut = (alpha: number, all: boolean, off: number, pad: number) => {
+        const buf = new Uint8Array(off + 1024).fill(pad);
+        const view = buf.subarray(off, off + 1024).fill(255);
+        for (let i = 3; i < (all ? 1024 : 4); i += 4) view[i] = alpha;
+        const map = new THREE.DataTexture(view, 16, 16);
+        const mat = mk('world_leaf_block', false, 0.5, 0.3, THREE.FrontSide);
+        mat.map = map;
+        const disp = { mat: 0, map: 0 };
+        mat.addEventListener('dispose', () => (disp.mat += 1));
+        map.addEventListener('dispose', () => (disp.map += 1));
+        return { mesh: new THREE.Mesh(geo, mat), mat, map, disp };
+      };
+      for (const [a, b, all, off] of [
+        [255, 0, false, 0],
+        [255, 0, true, 0],
+        [0, 255, true, 0],
+        [255, 0, false, 16],
+      ] as const) {
+        const wr = new THREE.Group();
+        const items = [
+          mkCut(a, all, off, 1),
+          mkCut(b, all, off, 1),
+          mkCut(b, all, off ? off + 16 : 0, 7),
+        ];
+        for (const it of items) deduplicateWorldMaterials(new THREE.Group().add(it.mesh), wr);
+        const [m0, m1, m2] = items.map((it) => it.mesh.material as THREE.MeshStandardMaterial);
+        assert.notEqual(m0, m1);
+        assert.equal(m2, m1);
+        const prevKey = m1!.customProgramCacheKey;
+        m1!.customProgramCacheKey = () => `${prevKey.call(m1)}|aerial`;
+        const b3 = mkCut(b, all, off ? off + 16 : 0, 9);
+        deduplicateWorldMaterials(new THREE.Group().add(b3.mesh), wr);
+        assert.equal(b3.mesh.material, m1);
+        assert.deepEqual([b3.disp.mat, b3.disp.map], [1, 1]);
+        assert.equal(((m0!.map as THREE.DataTexture).image.data as Uint8Array)[3], a);
+        assert.equal(((m1!.map as THREE.DataTexture).image.data as Uint8Array)[3], b);
+        assert.deepEqual(
+          items.map((it) => [it.disp.mat, it.disp.map]),
+          [
+            [0, 0],
+            [0, 0],
+            [1, 1],
+          ],
+        );
+        const shared = wr.userData.__ashfoxSharedWorldMats as Map<string, THREE.Material>;
+        assert.equal(shared.size, 2);
+        for (const m of shared.values()) m.dispose();
+        assert.deepEqual([items[0]!.disp.mat, items[1]!.disp.mat], [1, 1]);
+        items[0]!.map.dispose();
+        items[1]!.map.dispose();
+      }
       const [pScene, pCam] = [new THREE.Scene(), new THREE.PerspectiveCamera()];
       const pMesh = Object.assign(ms[0]!, { castShadow: true, customDepthMaterial: dLeaf });
       pScene.add(pMesh);
