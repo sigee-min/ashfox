@@ -9,7 +9,7 @@ import { resolveRoadEdgeCell, selectRoadLane } from '../../src/compiler/world/ro
 import { roadTraits } from '../../src/compiler/world/roadRaster';
 import { collectRoadSlopeBlocks } from '../../src/compiler/world/roadSlabs';
 import {
-  resolveRoadSlopeTile,
+  resolveRoadColumnTile,
   roadSurfaceAt,
   surfaceIndexOf,
 } from '../../src/compiler/world/roadSurface';
@@ -183,7 +183,7 @@ for (const [cx, cz, want] of [
   assert.ok(layers.has(want), `GLB (${cx},${cz}) missing ${want}`);
 }
 
-// 4. Stale-code mismatch control falls back to class-based resolveRoadSlopeTile.
+// 4. Stale-code mismatch control falls back to class-based resolveRoadColumnTile.
 const staleTiles = Object.fromEntries(
   Object.entries(hf.roadTiles ?? {}).map(([k, v]) => [k, { ...v, code: v.code ^ 1 }]),
 );
@@ -206,7 +206,7 @@ assert.ok(
 );
 assert.ok(
   staleSlopes.some(
-    (b) => b.tile === resolveRoadSlopeTile(hf.roadBindings, ROAD_SURFACES.asphalt.id, 1),
+    (b) => b.tile === resolveRoadColumnTile(hf.roadBindings, 1, ROAD_SURFACES.asphalt.id),
   ),
 );
 
@@ -344,3 +344,58 @@ const bendHf = compile(
   ),
 ).heightfield;
 assert.deepEqual([tileAt(-3, 0, bendHf), tileAt(0, -21, bendHf)], ['amber_lane', 'amber_lane']);
+
+// 8. Canonical cobble edge, reverse-order slope arbitration, and cut/drop-only retaining curbs.
+assert.deepEqual([ROAD_SURFACES.cobble.edgeTile, ROAD_SURFACES.stone.edgeTile], ['cobble', 'arch']);
+assert.equal(resolveRoadColumnTile(hf.roadBindings, 0.42, ROAD_SURFACES.cobble.id), 'cobble_road');
+assert.equal(resolveRoadColumnTile(hf.roadBindings, 0.2, ROAD_SURFACES.cobble.id), null);
+const runSlopes = (roads: typeof demo.roads, over = {}) => {
+  const out: (typeof civil)[number][] = [];
+  collectRoadSlopeBlocks(
+    { ...hf, settlements: [], bridges: [], roads, ...over },
+    () => new Set(),
+    [],
+    [],
+    out,
+  );
+  return out;
+};
+assert.deepEqual(runSlopes([...demo.roads].reverse()), runSlopes(demo.roads));
+const fn = 17 * 17;
+const fMask = Float32Array.from({ length: fn }, (_, i) => (i % 17 >= 7 && i % 17 <= 9 ? 0.95 : 0));
+const fH = Float32Array.from({ length: fn }, (_, i) => 10 + Math.min(2, Math.max(0, (i % 17) - 8)));
+const mkR = (name: string) => ({
+  name,
+  kind: 'road' as const,
+  surface: 'cobble' as const,
+  width: 3,
+  maxSlopeLimit: 1,
+  actualMaxSlope: 0.25,
+  points: [
+    [0, 10, -4],
+    [0, 10, 4],
+  ] as const,
+});
+const cOut = runSlopes([mkR('z_lane'), mkR('a_lane')], {
+  gridSize: 17,
+  size: 16,
+  chunkSize: 16,
+  heights: fH,
+  roadMask: fMask,
+  roadSurface: new Uint8Array(fn),
+  roadTiles: undefined,
+  riverMask: new Float32Array(fn),
+  waterLevel: new Float32Array(fn).fill(-100),
+  seaLevel: 0,
+});
+assert.ok(cOut.some((b) => b.kind === 'road_slope' || b.kind === 'staircase'));
+assert.ok(
+  cOut
+    .filter((b) => b.kind === 'road_slope' || b.kind === 'staircase')
+    .every((b) => b.ownerId === 'road:a_lane'),
+);
+assert.ok(
+  cOut
+    .filter((b) => b.kind === 'retaining_wall')
+    .every((b) => fMask[(b.z + 8) * 17 + (b.x + 8)]! < 0.36),
+);

@@ -1,3 +1,4 @@
+import { compareText } from '@ashfox/internal-contracts';
 import { streetSection } from '../roadSurface';
 import { fieldMask } from '../contract';
 import { failWorldLayout } from '../../../project/world/parseSpec';
@@ -359,6 +360,46 @@ const gradeSealAndRepaveStreets = (
   repaveStreetOrder(village, lanes, env, buildingsMask);
 };
 
+const lanePriority = (lane: WorldCompiledLane): number =>
+  lane.targetAlias !== undefined ? 0 : lane.rank === 'avenue' ? 2 : 1;
+
+const orderedLanes = (lanes: readonly WorldCompiledLane[]): readonly WorldCompiledLane[] =>
+  [...lanes].sort((a, b) => lanePriority(b) - lanePriority(a) || compareText(a.id, b.id));
+
+const majoritySurface = (surfaces: readonly number[]): number => {
+  let best = surfaces[0]!;
+  let bestCount = 0;
+  for (const s of surfaces) {
+    let count = 0;
+    for (const other of surfaces) if (other === s) count += 1;
+    if (count > bestCount || (count === bestCount && s < best)) {
+      best = s;
+      bestCount = count;
+    }
+  }
+  return best;
+};
+
+const fillEnclosedPockets = (env: VillageTerrainEnv, mask: BuildingMask): void => {
+  const n = env.gridSize;
+  const fills: { readonly idx: number; readonly surface: number; readonly level: number }[] = [];
+  for (let gz = 1; gz < n - 1; gz += 1) {
+    const row = gz * n;
+    for (let gx = 1; gx < n - 1; gx += 1) {
+      const idx = row + gx;
+      if (mask[idx] || isWetCell(env, idx) || env.roadMask[idx]! >= 0.36) continue;
+      const nbs = [idx - 1, idx + 1, idx - n, idx + n];
+      if (!nbs.every((ni) => env.roadMask[ni]! >= 0.8)) continue;
+      fills.push({
+        idx,
+        surface: majoritySurface(nbs.map((ni) => env.roadSurface[ni]!)),
+        level: Math.min(...nbs.map((ni) => env.roadMask[ni]!)),
+      });
+    }
+  }
+  for (const f of fills) applyRoadLayer(env, f.idx, f.level, f.surface);
+};
+
 /** Re-asserts plaza & street surfaces after external world roads are routed. */
 export const reassertVillagePlazaSurface = (
   village: PlannedVillage,
@@ -374,7 +415,8 @@ export const reassertVillagePlazaSurface = (
   bakePlazaSurface(village, env, mask, roadCoreLock);
   const roadway = authoredRoadway ?? keepRoadway(env, village, lanes);
   const byAlias = firstEntries(village.entries);
-  for (const lane of lanes) {
+  const sortedLanes = orderedLanes(lanes);
+  for (const lane of sortedLanes) {
     const entry = lane.targetAlias === undefined ? undefined : byAlias.get(lane.targetAlias);
     paintStreetStrip(
       lane.points,
@@ -386,12 +428,13 @@ export const reassertVillagePlazaSurface = (
       roadCoreLock,
     );
   }
-  gradeSealAndRepaveStreets(village, lanes, env, mask, roadCoreLock);
+  gradeSealAndRepaveStreets(village, sortedLanes, env, mask, roadCoreLock);
   roadway.restore();
   repavePlaza(village, env, mask);
-  stampModernUrbanRoadMarkings(village, lanes, env, mask);
-  for (const lane of lanes) bakeLaneCurbBorders(village, lane, env, mask);
+  stampModernUrbanRoadMarkings(village, sortedLanes, env, mask);
+  for (const lane of sortedLanes) bakeLaneCurbBorders(village, lane, env, mask);
   for (const entry of village.entries) bakeEntryForecourt(entry, env, mask, village.theme);
+  fillEnclosedPockets(env, mask);
   authoredRoadway?.restore(roadCoreLock);
 };
 

@@ -1,3 +1,4 @@
+import { compareText } from '@ashfox/internal-contracts';
 import type { WorldCompiledLane, WorldCompiledRoad, WorldVillageProp } from '../contract';
 import { fbm2d, hash2d } from '../../../math/noise';
 import { gridWorldCoord } from '../noise';
@@ -25,6 +26,7 @@ type WearVillage = Pick<
 
 /** Where a cell lies across the widest street that covers or borders it. */
 interface StreetBand {
+  readonly id: string;
   readonly course: Course;
   readonly wear: number;
   readonly authored: boolean;
@@ -34,6 +36,7 @@ interface StreetBand {
 }
 
 type Street = Pick<WorldCompiledLane, 'width' | 'points'> & {
+  readonly id: string;
   readonly course: Course;
   readonly wear: number;
   readonly authored: boolean;
@@ -62,6 +65,7 @@ const streetsOf = (
   theme: WearVillage['theme'],
 ): readonly Street[] => [
   ...lanes.map((l): Street => ({
+    id: l.id,
     width: l.width,
     wear: streetSection(theme, l).wear,
     authored: false,
@@ -71,6 +75,7 @@ const streetsOf = (
   ...roads
     .filter((r) => r.routeKind !== 'ferry')
     .map((r): Street => ({
+      id: `road:${r.name}`,
       width: r.width,
       wear: theme.avenue.wear,
       course: 'avenue',
@@ -86,7 +91,9 @@ const outranks = (a: StreetBand, b: StreetBand | undefined): boolean => {
   if (authoredCore(a) !== authoredCore(b)) return authoredCore(a);
   if (a.edgeM <= 0 !== b.edgeM <= 0) return a.edgeM <= 0;
   const rank = COURSE_RANK[a.course] - COURSE_RANK[b.course];
-  return a.edgeM <= 0 && rank !== 0 ? rank > 0 : a.edgeM < b.edgeM;
+  if (a.edgeM <= 0 && rank !== 0) return rank > 0;
+  if (Math.abs(a.edgeM - b.edgeM) > 1e-6) return a.edgeM < b.edgeM;
+  return compareText(a.id, b.id) < 0;
 };
 
 const gridRange = (env: VillageTerrainEnv, lo: number, hi: number): Xz => {
@@ -127,6 +134,7 @@ const surveySegment = (
       if (centerM > reach || (street.authored && Math.hypot(at[0] - cx, at[1] - cz) > radius))
         continue;
       const band = {
+        id: street.id,
         course: street.course,
         wear: street.wear,
         authored: street.authored,
@@ -170,23 +178,23 @@ const wearAt = (x: number, z: number): Wear => ({
 });
 
 /** Cobbled crown, flagged wheel tracks either side of it, and a pebble gutter under the kerb. */
-const avenue = ({ centerM, edgeM }: StreetBand, { patch, grain }: Wear): number => {
+const avenue = ({ centerM, edgeM }: StreetBand, { patch }: Wear): number => {
   if (edgeM > -0.75) return patch > 0.3 ? DIRT_SURFACE : COBBLE_SURFACE;
   if (centerM <= 0.6) return COBBLE_SURFACE;
-  if (centerM <= 1.6) return grain < 0.14 || patch > 0.36 ? COBBLE_SURFACE : STONE_SURFACE;
+  if (centerM <= 1.6) return patch > 0.36 ? COBBLE_SURFACE : STONE_SURFACE;
   return patch > 0.1 ? DIRT_SURFACE : COBBLE_SURFACE;
 };
 
 /** A cobbled middle with trodden earth and gravel where walls keep carts off. */
 const laneSurface = ({ centerM }: StreetBand, { patch, grain }: Wear): number => {
-  if (centerM <= 0.6) return grain < 0.12 ? STONE_SURFACE : COBBLE_SURFACE;
+  if (centerM <= 0.6) return COBBLE_SURFACE;
   if (patch > 0.12) return DIRT_SURFACE;
   return grain < 0.18 ? DIRT_SURFACE : COBBLE_SURFACE;
 };
 
-const pathSurface = ({ patch, grain }: Wear): number => {
+const pathSurface = ({ patch }: Wear): number => {
   if (patch > 0.05) return DIRT_SURFACE;
-  return grain < 0.55 ? COBBLE_SURFACE : STONE_SURFACE;
+  return patch < -0.22 ? STONE_SURFACE : COBBLE_SURFACE;
 };
 
 /** Grass works in from the verge, deepest where nobody walks. */
@@ -204,12 +212,12 @@ const bandSurface = (band: StreetBand, wear: Wear): number => {
 };
 
 /** Flags around the well, then cobbles patched with bare earth out to the gutter. */
-const plazaSurfaceAt = (distM: number, radiusM: number, { patch, grain }: Wear): number => {
+const plazaSurfaceAt = (distM: number, radiusM: number, { patch }: Wear): number => {
   if (distM <= 2.4) return STONE_SURFACE;
   if (distM <= 3.4) return COBBLE_SURFACE;
   if (distM > radiusM * PLAZA_CORE) return patch > 0.3 ? DIRT_SURFACE : COBBLE_SURFACE;
   if (patch > 0.46) return DIRT_SURFACE;
-  return patch < -0.12 && grain < 0.85 ? STONE_SURFACE : COBBLE_SURFACE;
+  return patch < -0.18 ? STONE_SURFACE : COBBLE_SURFACE;
 };
 
 /** Grass rim round the square where its stalls, lamps and benches stand. */

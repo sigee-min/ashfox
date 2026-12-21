@@ -54,12 +54,16 @@ export const URBAN_ROAD_SURFACE_CODES = Object.fromEntries(
   Object.entries(ROAD_MARKINGS).map(([name, marking]) => [name, marking.id]),
 ) as { readonly [K in keyof Markings]: Markings[K]['id'] };
 export const roadSurfaceAt = createSurfaceLookup(ROAD_SURFACES);
-export const resolveRoadSlopeTile = (
+/** Single canonical road surface tile selector shared by road slopes, civil sync, and columns. */
+export const resolveRoadColumnTile = (
   bindings: RoadBindings,
-  id: number,
   mask: number,
-): WorldZ3TileRole => {
-  const slope = roadSurfaceAt(id).slope;
+  code: number,
+  strip?: { readonly code: number; readonly tile: string },
+): WorldZ3TileRole | null => {
+  const slope = roadSurfaceAt(code).slope;
+  if (mask < slope.edgeMin) return null;
+  if (strip && strip.code === code) return strip.tile as WorldZ3TileRole;
   return bindings[mask >= slope.coreMin ? slope.coreTile : slope.edgeTile];
 };
 

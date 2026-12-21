@@ -68,14 +68,16 @@ const resolveForecourtSample = (
   const inCore = d <= depthEnd && Math.abs(l) <= halfLat;
   if (theme?.features.sidewalks) {
     if (inCore) return { maskVal: 0.88, surface: URBAN_ROAD_SURFACE_CODES.sidewalkPaver };
-    if (Math.abs(l) <= halfLat + 0.35) {
+    if (d <= depthEnd && Math.abs(l) <= halfLat + 0.35) {
       return { maskVal: 0.48, surface: URBAN_ROAD_SURFACE_CODES.curbStone };
     }
     return { maskVal: 0.24, surface: URBAN_ROAD_SURFACE_CODES.sidewalkPaver };
   }
   if (inCore && d <= depthStart + 1.6) return { maskVal: 0.94, surface: STONE_SURFACE };
   if (inCore) return { maskVal: 0.82, surface: COBBLE_SURFACE };
-  if (Math.abs(l) <= halfLat + 0.35) return { maskVal: 0.42, surface: COBBLE_SURFACE };
+  if (d <= depthEnd && Math.abs(l) <= halfLat + 0.35) {
+    return { maskVal: 0.42, surface: COBBLE_SURFACE };
+  }
   return { maskVal: 0.23, surface: GRAVEL_SURFACE };
 };
 

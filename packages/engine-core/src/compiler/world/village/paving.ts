@@ -1,3 +1,4 @@
+import { compareText } from '@ashfox/internal-contracts';
 import { paintPaving, rasterizePavingSegment } from './urbanCurb';
 import { roadSurfaceAt, streetSection } from '../roadSurface';
 import { selectRoadLane } from '../roadProfile';
@@ -423,7 +424,9 @@ export const repaveStreetOrder = (
   buildingsMask: BuildingMask,
 ): void => {
   const streets = lanes.filter((l) => l.targetAlias === undefined);
-  const order = streets.sort((a, b) => Number(a.rank === 'avenue') - Number(b.rank === 'avenue'));
+  const order = streets.sort(
+    (a, b) => Number(a.rank === 'avenue') - Number(b.rank === 'avenue') || compareText(a.id, b.id),
+  );
   for (const lane of order) {
     const section = streetSection(village.theme, lane);
     repaveLane(lane, section.code, env, buildingsMask);
