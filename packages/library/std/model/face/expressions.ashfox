@@ -9,23 +9,6 @@ export design SoftLids {
   reopen: second = 0.204s;
 }
 
-// Overlay these on the same four-pixel iris at integer row offsets.
-export resource lid_row : stamp { params { skin = color; }
-  size = (4px, 1px);
-  rect edge { at = (0px, 0px); size = (4px, 1px); fill = skin; }
-}
-
-export resource lid_half : stamp { params { skin = color; }
-  size = (4px, 2px);
-  rect upper { at = (0px, 0px); size = (4px, 2px); fill = skin; }
-}
-
-export resource lid_contact : stamp { params { skin = color; seam = color; }
-  size = (4px, 4px);
-  rect cover { at = (0px, 0px); size = (4px, 4px); fill = skin; }
-  rect edge { at = (0px, 2px); size = (4px, 1px); fill = seam; }
-}
-
 export resource eyes_neutral : stamp { params { lash = color; iris = color; glint = color; }
 size=(10px,3px);
 rect lash{at=(0px, 0px);size=(2px, 1px);mirror=x;fill=lash;}

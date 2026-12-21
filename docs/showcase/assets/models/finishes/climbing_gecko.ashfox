@@ -1,6 +1,5 @@
 ashfox 1
 module climbing_gecko_finish{
-import "std/model/face/expressions" as lids;
 import "std/core/material/natural"{natural_coat,natural_light,natural_shade,natural_signal,natural_trim};
 style dorsal_coat : natural_coat {
   face up { pattern gradient { to = fill.light; axis = z; space = local; soft = 0.35; } }
@@ -18,14 +17,38 @@ export surface hero_paint{
    signal=ramp(#d17d41,vivid);
    shade=ramp(#396d47,stone);
   }
-  stamp row = lids.lid_row(coat);
-  stamp half = lids.lid_half(coat);
-  stamp contact = lids.lid_contact(coat, ink);
   stamp glance{
    size=(6px,4px);
    rect iris{at=(1px, 0px);size=(4px, 4px);fill=amber;}
    rect pupil{at=(2px, 0px);size=(2px, 4px);fill=ink;}
    rect glint{at=(3px, 1px);size=(1px, 1px);fill=light;}
+  }
+  stamp glance_lowered{
+   size=(6px,4px);
+   rect iris{at=(1px, 0px);size=(4px, 4px);fill=amber;}
+   rect pupil{at=(2px, 0px);size=(2px, 4px);fill=ink;}
+   rect glint{at=(3px, 1px);size=(1px, 1px);fill=light;}
+   rect lid_top{at=(1px, 0px);size=(4px, 1px);fill=coat;}
+  }
+  stamp glance_half{
+   size=(6px,4px);
+   rect iris{at=(1px, 0px);size=(4px, 4px);fill=amber;}
+   rect pupil{at=(2px, 0px);size=(2px, 4px);fill=ink;}
+   rect glint{at=(3px, 1px);size=(1px, 1px);fill=light;}
+   rect lid_top{at=(1px, 0px);size=(4px, 2px);fill=coat;}
+  }
+  stamp glance_slit{
+   size=(6px,4px);
+   rect iris{at=(1px, 0px);size=(4px, 4px);fill=amber;}
+   rect pupil{at=(2px, 0px);size=(2px, 4px);fill=ink;}
+   rect glint{at=(3px, 1px);size=(1px, 1px);fill=light;}
+   rect lid_top{at=(1px, 0px);size=(4px, 2px);fill=coat;}
+   rect lid_bot{at=(1px, 3px);size=(4px, 1px);fill=coat;}
+  }
+  stamp glance_shut{
+   size=(6px,4px);
+   rect cover{at=(1px, 0px);size=(4px, 4px);fill=coat;}
+   rect seam{at=(1px, 2px);size=(4px, 1px);fill=ink;}
   }
   chart belly:natural_light{paint_key=hero_paint_0d92a7eaca6e__belly;}
   chart back:dorsal_coat{paint_key=hero_paint_0d92a7eaca6e__back;}
@@ -36,26 +59,10 @@ export surface hero_paint{
   chart jaw:natural_light{paint_key=hero_paint_0d92a7eaca6e__jaw;}
   chart snout:natural_coat{paint_key=hero_paint_0d92a7eaca6e__snout;}
   chart gaze { layout = flat;paint_key=hero_paint_0d92a7eaca6e__gaze;fill=ink;stamp glance{at=(0px,0px);protect=true;}}
-  chart lowered { layout = flat;paint_key=hero_paint_0d92a7eaca6e__lowered;
-    fill = ink;
-    stamp glance { at = (0px, 0px); protect = true; }
-    stamp row { at = (1px, 0px); protect = true; }
-  }
-  chart half { layout = flat;paint_key=hero_paint_0d92a7eaca6e__half;
-    fill = ink;
-    stamp glance { at = (0px, 0px); protect = true; }
-    stamp half { at = (1px, 0px); protect = true; }
-  }
-  chart slit { layout = flat;paint_key=hero_paint_0d92a7eaca6e__slit;
-    fill = ink;
-    stamp glance { at = (0px, 0px); protect = true; }
-    stamp half { at = (1px, 0px); protect = true; }
-    stamp row { at = (1px, 3px); protect = true; }
-  }
-  chart shut { layout = flat;paint_key=hero_paint_0d92a7eaca6e__shut;
-    fill = ink;
-    stamp contact { at = (1px, 0px); protect = true; }
-  }
+  chart lowered { layout = flat;paint_key=hero_paint_0d92a7eaca6e__lowered;fill=ink;stamp glance_lowered{at=(0px,0px);protect=true;}}
+  chart half { layout = flat;paint_key=hero_paint_0d92a7eaca6e__half;fill=ink;stamp glance_half{at=(0px,0px);protect=true;}}
+  chart slit { layout = flat;paint_key=hero_paint_0d92a7eaca6e__slit;fill=ink;stamp glance_slit{at=(0px,0px);protect=true;}}
+  chart shut { layout = flat;paint_key=hero_paint_0d92a7eaca6e__shut;fill=ink;stamp glance_shut{at=(0px,0px);protect=true;}}
   chart left_fore_thigh:natural_coat{paint_key=hero_paint_0d92a7eaca6e__left_fore_thigh;}
   chart left_fore_wrist:natural_shade{paint_key=hero_paint_0d92a7eaca6e__left_fore_wrist;}
   chart left_fore_pad:natural_trim{paint_key=hero_paint_0d92a7eaca6e__left_fore_pad;}

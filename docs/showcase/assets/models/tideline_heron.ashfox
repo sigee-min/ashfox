@@ -15,14 +15,38 @@ model tideline_heron {
      signal=ramp(#dcb660,vivid);
      shade=ramp(#405d80,stone);
     }
-    stamp row = lids.lid_row(light);
-    stamp half = lids.lid_half(light);
-    stamp contact = lids.lid_contact(light, ink);
     stamp glance{
      size=(6px,4px);
      rect iris{at=(1px, 0px);size=(4px, 4px);fill=amber;}
      rect pupil{at=(1px, 1px);size=(3px, 2px);fill=ink;}
      rect glint{at=(3px, 1px);size=(1px, 1px);fill=light;}
+    }
+    stamp glance_lowered{
+     size=(6px,4px);
+     rect iris{at=(1px, 0px);size=(4px, 4px);fill=amber;}
+     rect pupil{at=(1px, 1px);size=(3px, 2px);fill=ink;}
+     rect glint{at=(3px, 1px);size=(1px, 1px);fill=light;}
+     rect lid_top{at=(1px, 0px);size=(4px, 1px);fill=light;}
+    }
+    stamp glance_half{
+     size=(6px,4px);
+     rect iris{at=(1px, 0px);size=(4px, 4px);fill=amber;}
+     rect pupil{at=(1px, 1px);size=(3px, 2px);fill=ink;}
+     rect glint{at=(3px, 1px);size=(1px, 1px);fill=light;}
+     rect lid_top{at=(1px, 0px);size=(4px, 2px);fill=light;}
+    }
+    stamp glance_slit{
+     size=(6px,4px);
+     rect iris{at=(1px, 0px);size=(4px, 4px);fill=amber;}
+     rect pupil{at=(1px, 1px);size=(3px, 2px);fill=ink;}
+     rect glint{at=(3px, 1px);size=(1px, 1px);fill=light;}
+     rect lid_top{at=(1px, 0px);size=(4px, 2px);fill=light;}
+     rect lid_bot{at=(1px, 3px);size=(4px, 1px);fill=light;}
+    }
+    stamp glance_shut{
+     size=(6px,4px);
+     rect cover{at=(1px, 0px);size=(4px, 4px);fill=light;}
+     rect seam{at=(1px, 2px);size=(4px, 1px);fill=ink;}
     }
     chart shank:natural_trim{paint_key=hero_paint_bf4650437ee2__shank;}
     chart heel:natural_shade{paint_key=hero_paint_bf4650437ee2__heel;}
@@ -39,10 +63,10 @@ model tideline_heron {
     chart crown:natural_ink{paint_key=hero_paint_bf4650437ee2__crown;}
     chart crest:natural_shade{paint_key=hero_paint_bf4650437ee2__crest;}
     chart gaze { layout = flat;paint_key=hero_paint_bf4650437ee2__gaze;fill=ink;stamp glance{at=(0px,0px);protect=true;}}
-    chart lowered { layout = flat;paint_key=hero_paint_bf4650437ee2__lowered; fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp row { at = (1px, 0px); protect = true; } }
-    chart half { layout = flat;paint_key=hero_paint_bf4650437ee2__half; fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp half { at = (1px, 0px); protect = true; } }
-    chart slit { layout = flat;paint_key=hero_paint_bf4650437ee2__slit; fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp half { at = (1px, 0px); protect = true; } stamp row { at = (1px, 3px); protect = true; } }
-    chart shut { layout = flat;paint_key=hero_paint_bf4650437ee2__shut; fill = ink; stamp contact { at = (1px, 0px); protect = true; } }
+    chart lowered { layout = flat;paint_key=hero_paint_bf4650437ee2__lowered;fill=ink;stamp glance_lowered{at=(0px,0px);protect=true;}}
+    chart half { layout = flat;paint_key=hero_paint_bf4650437ee2__half;fill=ink;stamp glance_half{at=(0px,0px);protect=true;}}
+    chart slit { layout = flat;paint_key=hero_paint_bf4650437ee2__slit;fill=ink;stamp glance_slit{at=(0px,0px);protect=true;}}
+    chart shut { layout = flat;paint_key=hero_paint_bf4650437ee2__shut;fill=ink;stamp glance_shut{at=(0px,0px);protect=true;}}
     chart beak:natural_trim{paint_key=hero_paint_bf4650437ee2__beak;}
     chart point:natural_signal{paint_key=hero_paint_bf4650437ee2__point;}
     grain soft{seed=43;}

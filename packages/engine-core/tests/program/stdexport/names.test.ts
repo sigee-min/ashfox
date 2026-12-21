@@ -65,4 +65,16 @@ assert.deepEqual(
   ['surface_contract RifleSurface: std/a/b/c, std/a/b/d'],
 );
 
+// Regression: obsolete QuickLids pixel stamps are deleted and masked humanoid actions stay upper-body.
+const faceExports = new Set(modules.get('std/model/face/expressions')!.exports.map((e) => e.name));
+assert.ok(!['lid_row', 'lid_half', 'lid_contact'].some((id) => faceExports.has(id)));
+const lowerWrite =
+  /\b(root|pelvis|left_leg|left_shin|left_foot|right_leg|right_shin|right_foot)\.(position|rotation|scale)\b/u;
+const upperMods =
+  'onehand_melee,twohand_melee,shield,bow,crossbow,staff,gesture,horde,infected'.split(',');
+assert.deepEqual(
+  upperMods.filter((m) => lowerWrite.test(modules.get(`std/model/motion/humanoid/${m}`)!.source)),
+  [],
+);
+
 console.log('std export names: unique');
