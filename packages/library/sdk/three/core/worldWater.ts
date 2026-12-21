@@ -13,6 +13,7 @@ import { DEPTH_SURFACE_NEUTRAL_DEFAULTS, DEPTH_SURFACE_TUNING } from '../../spec
 import { threeAdapter } from './adapter';
 import { CLOUD_VOLUME_CONFIG } from './cloudVolume';
 import ddaGlsl from '../adapters/v185/shaders/voxelDda.glsl';
+import waterRefractGlsl from '../adapters/v185/shaders/depthSurface/waterRefract.glsl';
 import {
   createEmptyRay3DTex,
   syncRayTraceUniforms,
@@ -228,7 +229,7 @@ function buildWorldWaterFragmentShader(opts?: WaterShaderOptions): string {
       'ashfoxWaterOutColor = linearToOutputTexel(ashfoxWaterOutColor);',
     )
     .replace(/\bgl_FragColor\b/g, 'ashfoxWaterOutColor');
-  return `out vec4 ashfoxWaterOutColor;\n${glsl3.replace(
+  return `out vec4 ashfoxWaterOutColor;\n${waterRefractGlsl}\n${glsl3.replace(
     '// @ashfox:hook waterReflectionMiss',
     `${WATER_REFLECTION_MISS_GLSL}\n// @ashfox:hook waterReflectionMiss`,
   )}`;

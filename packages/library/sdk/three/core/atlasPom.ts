@@ -4,7 +4,6 @@ import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
 import { validPomDepth, POM_BOUNDS_ATTRIBUTE, POM_BOUNDS_LAYOUT } from '../../spec/surface';
 import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../spec/water';
-import { WETNESS_TUNING } from '../../spec/wetness';
 import { threeAdapter, type ThreeProgramHook } from './adapter';
 import type { AshfoxAerialMaterialState } from './helpers';
 
@@ -12,16 +11,9 @@ interface AtlasSettings {
   quality: LookQualityTier;
   waterTuning: WaterTuningSpec;
   sunElevation: { value: number };
-  wetRoughnessFloor: { value: number };
   depth: number;
   surface: AtlasSurface | undefined;
 }
-
-export const worldWetRoughnessFloorRef = (
-  world: THREE.Object3D | null | undefined,
-): { value: number } | undefined =>
-  (world?.userData as { __ashfoxWetRoughnessFloorRef?: { value: number } } | undefined)
-    ?.__ashfoxWetRoughnessFloorRef;
 
 interface PomBinding {
   readonly base: ThreeProgramHook;
@@ -101,7 +93,6 @@ function bindAtlasPom(
     quality?: LookQualityTier;
     waterTuning?: WaterTuningSpec;
     sunElevation?: { value: number };
-    wetRoughnessFloor?: { value: number };
   },
 ): void {
   const std = mat as THREE.MeshStandardMaterial;
@@ -125,8 +116,6 @@ function bindAtlasPom(
     quality: tier,
     waterTuning: water,
     sunElevation: options?.sunElevation ?? previous?.atlas?.sunElevation ?? { value: 1 },
-    wetRoughnessFloor: options?.wetRoughnessFloor ??
-      previous?.atlas?.wetRoughnessFloor ?? { value: WETNESS_TUNING.wetRoughnessFloor },
     depth,
     surface,
   };
@@ -230,11 +219,9 @@ export function bindWorldAtlas(
   if (previous && previous.world !== world) previous.dispose();
   const use = atlasUses.get(material) ?? trackAtlas(material, world);
   use.retain(part);
-  const wetRef = worldWetRoughnessFloorRef(world);
   use.options = {
     ...use.options,
     ...options,
-    ...(wetRef && !options.wetRoughnessFloor ? { wetRoughnessFloor: wetRef } : {}),
   };
   bindAtlasPom(material, use.options);
 }
@@ -274,17 +261,11 @@ const DEFAULT_TERRAIN_POM_FADE_END_M = 32;
 export function pomUniforms(settings: {
   waterTuning: WaterTuningSpec;
   sunElevation: { value: number };
-  wetRoughnessFloor?: { value: number };
 }) {
   return {
     uAshfoxSunElevation: {
       get value() {
         return settings.sunElevation.value;
-      },
-    },
-    uAshfoxWetRoughnessFloor: {
-      get value() {
-        return settings.wetRoughnessFloor?.value ?? WETNESS_TUNING.wetRoughnessFloor;
       },
     },
     uAshfoxPomFadeStart: {

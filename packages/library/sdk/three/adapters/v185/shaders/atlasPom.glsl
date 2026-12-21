@@ -49,9 +49,6 @@ if (ashfoxDepth > 0.0) {
   #endif
   ashfoxUv = hit.xy;
 }
-#ifdef USE_AOMAP
-ashfoxDirectAo = mix(1.0, texture2D(aoMap, ashfoxUv).r, ashfoxFade);
-#endif
 #define vMapUv ashfoxUv
 #define vNormalMapUv ashfoxUv
 #define vMetalnessMapUv ashfoxUv
