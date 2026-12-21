@@ -122,6 +122,9 @@ export function resolveTargetFramebuffer(
   mip = 0,
 ): WebGLFramebuffer | null {
   if (!target) return null;
+  if (typeof renderer.properties.has === 'function' && !renderer.properties.has(target)) {
+    return null;
+  }
   const props = renderer.properties.get(target) as TargetFboProps | undefined;
   if (!props) return null;
   if (props.__useDefaultFramebuffer !== undefined) {
@@ -227,6 +230,10 @@ function restorePassState(
     renderer.getActiveCubeFace() !== slot.face ||
     renderer.getActiveMipmapLevel() !== slot.mip;
   if (targetChanged || (slot.fboMutated && slot.target !== null && !slot.hasExplicitDraw)) {
+    if (gl && typeof gl.READ_FRAMEBUFFER === 'number' && !slot.hasExplicitRead) {
+      // Clear Three's stale READ cache before setRenderTarget binds gl.FRAMEBUFFER to _scratchFramebuffer.
+      renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    }
     renderer.setRenderTarget(slot.target, slot.face, slot.mip);
     reboundFramebuffer = true;
   }
@@ -308,7 +315,7 @@ export function withDepthBlitState<T>(
     active.drawFbo = drawFbo;
     active.hasExplicitRead = true;
     active.hasExplicitDraw = true;
-    if (tracker.depth >= 2) tracker.stack[tracker.depth - 2]!.fboMutated = true;
+    active.fboMutated = true;
     renderer.state.setScissorTest(false);
     renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, readFbo);
     renderer.state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, drawFbo);

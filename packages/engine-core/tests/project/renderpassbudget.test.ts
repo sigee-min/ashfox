@@ -52,37 +52,38 @@ export async function run() {
   const [p1, p2] = [w.prewarm(renderer, cam), w.prewarm(renderer, cam)];
   const wOk = p1 === p2 && w.group.children.length === 0;
   await p1; w.dispose();
+  const mipRt = new THREE.WebGLRenderTarget(16, 16, { generateMipmaps: true });
+  renderer.setRenderTarget(mipRt, 0, 1);
+  const scratch = oGet(gl.DRAW_FRAMEBUFFER_BINDING);
+  withDepthBlitState(renderer, gl, fA, fB, () => {});
+  const mipDirect = scratch !== fA && scratch !== fB && oGet(gl.READ_FRAMEBUFFER_BINDING) === scratch && oGet(gl.DRAW_FRAMEBUFFER_BINDING) === scratch;
+  const mipNested = withRenderPassState(renderer, () => { withDepthBlitState(renderer, gl, fA, fB, () => {}); return oGet(gl.READ_FRAMEBUFFER_BINDING) === scratch && oGet(gl.DRAW_FRAMEBUFFER_BINDING) === scratch && withDepthBlitState(renderer, gl, fA, fB, () => oGet(gl.READ_FRAMEBUFFER_BINDING) === fA); });
+  const dead = mkRt(16, 16); renderer.setRenderTarget(dead);
+  const oComp = renderer.compileAsync.bind(renderer); let done!: () => void;
+  renderer.compileAsync = () => new Promise<void>((res) => { done = res; });
+  const wd = createWorldWeatherController(new THREE.Group(), { wetness: new WetnessController(), quality: 'high' });
+  const pd = wd.prewarm(renderer, cam); dead.dispose(); renderer.setRenderTarget(null); done(); await pd;
+  renderer.compileAsync = oComp; const deadOk = !renderer.properties.has(dead); wd.dispose();
   const glErr = gl.getError();
-  sv.dispose(); dr.dispose(); pt.dispose(); lamp.dispose();
+  sv.dispose(); dr.dispose(); pt.dispose(); lamp.dispose(); mipRt.dispose();
   for (const rt of [src, m0, m1, sc]) { rt.depthTexture?.dispose(); rt.dispose(); }
   renderer.dispose();
-  return { gets, en, chk, nestedOk, smallMask, step1Mask, step2Mask, teleMask, wOk, glErr };
+  return [gets, en, chk, nestedOk, mipDirect && mipNested, deadOk, smallMask, step1Mask, step2Mask, teleMask, wOk, glErr];
 }`;
 
 registerTest(
   (async () => {
-    const r = await runBrowserModule<{
-      gets: number;
-      en: number;
-      chk: number;
-      nestedOk: boolean;
-      smallMask: number;
-      step1Mask: number;
-      step2Mask: number;
-      teleMask: number;
-      wOk: boolean;
-      glErr: number;
-    }>(B, {}, path.resolve(__dirname, '../support'));
+    const r = await runBrowserModule<(number | boolean)[]>(
+      B,
+      {},
+      path.resolve(__dirname, '../support'),
+    );
+    const [gets, en, chk, nestedOk, mipOk, deadOk, small, s1m, s2m, tele, wOk, glErr] = r;
     assert.deepEqual(
-      [r.gets, r.en, r.chk, r.nestedOk, r.smallMask, r.teleMask, r.wOk, r.glErr],
-      [0, 0, 0, true, 1, 0b111, true, 0],
+      [gets, en, chk, nestedOk, mipOk, deadOk, small, tele, wOk, glErr],
+      [0, 0, 0, true, true, true, 1, 0b111, true, 0],
     );
-    const s1 = r.step1Mask & 0b110;
-    assert.ok(
-      s1 !== 0 &&
-        (s1 & (s1 - 1)) === 0 &&
-        (r.step2Mask & 0b110) !== 0 &&
-        r.step2Mask !== r.step1Mask,
-    );
+    const s1 = Number(s1m) & 0b110;
+    assert.ok(s1 !== 0 && (s1 & (s1 - 1)) === 0 && (Number(s2m) & 0b110) !== 0 && s2m !== s1m);
   })(),
 );

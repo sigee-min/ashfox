@@ -10,7 +10,7 @@ import {
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import { type WetnessController, type WorldPrecipKind } from '../../spec/wetness';
 import { threeAdapter } from './adapter';
-import { withRenderPassState } from './depthSurface/index';
+import { resolveTargetFramebuffer, withRenderPassState } from './depthSurface/index';
 import { refreshWorldTransform, WorldFrameClock } from './worldFrame';
 import type { LifeGroundPoint } from './worldLifeWalk';
 import { createWorldParticleBudget, type WorldParticleBudget } from './worldParticles';
@@ -327,7 +327,13 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     warmRenderTarget: ReturnType<THREE.WebGLRenderer['getRenderTarget']>,
     warmToneMapping: THREE.ToneMapping,
     warmExposure: number,
-  ): void {
+  ): boolean {
+    if (
+      warmRenderTarget !== null &&
+      resolveTargetFramebuffer(renderer, warmRenderTarget) === null
+    ) {
+      return false;
+    }
     const precip = this.precipLayer!;
     const splash = this.splashLayer!;
     const prevPrecipCount = precip.geometry.instanceCount;
@@ -361,6 +367,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
         renderer.shadowMap.type = prevShadowType;
       }
     });
+    return true;
   }
 
   prewarm(
@@ -400,7 +407,13 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
       task = renderer.compileAsync(warmScene, warmCam, sceneRoot).then(
         () => {
           if (this.disposed || this.prewarmGen !== gen || gl?.isContextLost?.()) return;
-          this.drawWarmLayers(renderer, warmScene, warmCam, warmTarget, warmTm, warmExp);
+          if (
+            !this.drawWarmLayers(renderer, warmScene, warmCam, warmTarget, warmTm, warmExp) &&
+            this.prewarmGen === gen
+          ) {
+            this.prewarmPromise = null;
+            this.prewarmedRenderer = null;
+          }
         },
         (err: unknown) => {
           if (this.prewarmGen === gen) {
