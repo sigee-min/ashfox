@@ -39,8 +39,15 @@ for (const [k, t] of base.tiles) {
   const sumW = t.materialWeights.reduce((a, w) => a + w.weight, 0);
   const okM = W.auditTileMesh(t.mesh, t.coord, t.boundsMin, t.boundsMax).ok;
   const dist = projectLodReferenceDistance(t.metricErrorM, TIER[t.coord.level], 'balanced');
-  const eq = Buffer.compare(W.encodeTileBinary(t), W.encodeTileBinary(rev.tiles.get(k)!)) === 0;
+  const bin = W.encodeTileBinary(t);
+  const revBin = W.encodeTileBinary(rev.tiles.get(k)!);
+  const eq = Buffer.compare(bin, revBin) === 0;
+  const trailerHash = new DataView(bin.buffer, bin.byteOffset, bin.byteLength).getUint32(
+    bin.byteLength - 4,
+    true,
+  );
   assert.ok(!('children' in t) && t.payloadBytes <= W.PCG_CHUNK_PAYLOAD_LIMIT_BYTES, k);
+  assert.ok(bin.byteLength === t.payloadBytes && trailerHash === t.hash, k);
   assert.ok(t.coverage > 0 && t.coverage <= 1 && Math.abs(sumW - 1) < 1e-5 && okM && eq, k);
   assert.ok(t.triangleCount === noLm.tiles.get(k)!.triangleCount && t.referenceDistanceM === dist);
 }
@@ -88,3 +95,67 @@ assert.deepEqual(inc.rebuiltTileKeys, ['64:-1:-1', '256:-1:-1', '1024:-1:-1', '4
 assert.equal(inc.summaries.get('64:0:0'), base.summaries.get('64:0:0'));
 for (const k of inc.rebuiltTileKeys)
   assert.equal(inc.summaries.get(k)!.hash, full.summaries.get(k)!.hash);
+
+const binEq = (a: W.PcgHlodTile, b: W.PcgHlodTile) =>
+  Buffer.compare(W.encodeTileBinary(a), W.encodeTileBinary(b)) === 0;
+const flat = (m = 2): W.PcgFieldSampler => {
+  const s = { ...f()(0, 0, 1), height: 3, waterLevel: -10, slope: 0, curvature: 0, materialId: m };
+  return () => s;
+};
+const flv: W.PcgTileCoord[] = [
+  { level: 64, tx: 0, tz: 0 },
+  { level: 64, tx: 1, tz: 0 },
+];
+const flm = { ...lm, x: 30, z: 20, color: [0.7, 0.7, 0.6] as const, materialId: 4 };
+const fopts = (ov: Partial<W.PcgLandmarkInput> = {}): W.PcgHlodOptions => ({
+  ...opts,
+  landmarks: [{ ...flm, ...ov }],
+});
+const fb = W.buildHlodPyramid(flv, flat(), fopts());
+const tiers = ['64:0:0', '256:0:0', '1024:0:0', '4096:0:0'];
+const muts: readonly (readonly [string, Partial<W.PcgLandmarkInput>])[] = [
+  ['height', { heightM: 40 }],
+  ['sameLenId', { id: 'c' }],
+  ['color', { color: [0.8, 0.7, 0.6] }],
+  ['material', { materialId: 5 }],
+  ['footprint', { widthM: 10 }],
+  ['boundsX', { x: 31 }],
+  ['baseY', { baseY: 13 }],
+];
+for (const [label, ov] of muts) {
+  const next = W.buildHlodPyramid(flv, flat(), fopts(ov));
+  for (const k of tiers) {
+    const [a, b] = [fb.tiles.get(k)!, next.tiles.get(k)!];
+    assert.ok(a.hash !== b.hash && !binEq(a, b), `${label}:${k}`);
+    if (label === 'height') assert.deepEqual([a.boundsMax[1], b.boundsMax[1]], [40, 52], k);
+  }
+  assert.ok(binEq(fb.tiles.get('64:1:0')!, next.tiles.get('64:1:0')!), label);
+}
+const tallClean = W.buildHlodPyramid(flv, flat(), fopts({ heightM: 40 }));
+const tallInc = W.updateHlodLeaf(fb.summaries, flv[0]!, flat(), fopts({ heightM: 40 }));
+assert.equal(tallInc.summaries.get('64:1:0'), fb.summaries.get('64:1:0'));
+for (const k of tiers) {
+  const [ti, tc] = [tallInc.tiles.get(k)!, tallClean.tiles.get(k)!];
+  assert.ok(ti.hash === tc.hash && binEq(ti, tc), k);
+}
+const leaf0 = fb.tiles.get('64:0:0')!;
+const wDiff = { ...leaf0, materialWeights: [{ materialId: 2, weight: 0.9999999 }] };
+const utf8Tile = W.buildHlodPyramid(flv, flat(), fopts({ id: 'tower-α' })).tiles.get('64:0:0')!;
+const pad = W.PCG_CHUNK_PAYLOAD_LIMIT_BYTES - leaf0.payloadBytes;
+const buildId = (id: string) => W.buildHlodPyramid([flv[0]!], flat(), fopts({ id }));
+assert.notEqual(leaf0.hash, W.buildHlodPyramid(flv, flat(7), fopts()).tiles.get('64:0:0')!.hash);
+assert.ok(!binEq(leaf0, wDiff));
+assert.equal(utf8Tile.payloadBytes, leaf0.payloadBytes + 7);
+assert.equal(W.encodeTileBinary(utf8Tile).byteLength, utf8Tile.payloadBytes);
+assert.equal(
+  W.encodeTileBinary(buildId('b' + 'x'.repeat(pad)).tiles.get('64:0:0')!).byteLength,
+  W.PCG_CHUNK_PAYLOAD_LIMIT_BYTES,
+);
+assert.throws(() => buildId('b' + 'x'.repeat(pad + 1)));
+assert.throws(() => buildId('x'.repeat(3_000_000)));
+assert.throws(() =>
+  W.encodeTileBinary({
+    ...leaf0,
+    landmarkProxies: [{ ...leaf0.landmarkProxies[0]!, id: 'x'.repeat(3_000_000) }],
+  }),
+);

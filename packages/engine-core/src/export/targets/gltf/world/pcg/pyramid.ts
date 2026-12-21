@@ -372,103 +372,247 @@ const computeBounds = (
   };
 };
 
-const meshBytes = (mesh: PcgTileMesh | null): number =>
-  mesh
-    ? mesh.positions.byteLength +
-      mesh.normals.byteLength +
-      mesh.uvs.byteLength +
-      mesh.colors.byteLength +
-      mesh.weatherAux.byteLength +
-      mesh.indices.byteLength
-    : 0;
+const MAX_PAYLOAD_CONTENT_BYTES = PCG_CHUNK_PAYLOAD_LIMIT_BYTES - 4;
+const PCG_TILE_MAGIC = 0x484c4f44;
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+const UTF8_ENCODER = new TextEncoder();
 
-const edgeBytes = (edges: Readonly<Record<PcgEdgeSide, PcgEdgeProfile>>): number => {
-  let total = 0;
-  for (const side of PCG_EDGE_SIDES) {
-    const e = edges[side];
-    total +=
-      e.heights.byteLength +
-      e.waterLevels.byteLength +
-      e.ridgeMasks.byteLength +
-      e.wetMasks.byteLength +
-      e.colors.byteLength +
-      e.roughness.byteLength +
-      e.materialIds.byteLength;
+interface TilePayloadInput {
+  readonly coord: PcgTileCoord;
+  readonly lod: 0 | 1 | 2;
+  readonly gridRes: number;
+  readonly metricErrorM: number;
+  readonly referenceDistanceM: number;
+  readonly coverage: number;
+  readonly boundsMin: PcgVec3;
+  readonly boundsMax: PcgVec3;
+  readonly materialWeights: readonly PcgMaterialWeight[];
+  readonly landmarkProxies: readonly PcgLandmarkProxy[];
+  readonly minHeights: Float32Array;
+  readonly maxHeights: Float32Array;
+  readonly waterLevels: Float32Array;
+  readonly slopes: Float32Array;
+  readonly curvatures: Float32Array;
+  readonly roughness: Float32Array;
+  readonly materialIds: Uint16Array;
+  readonly coveredMask: Uint8Array;
+  readonly mesh: PcgTileMesh;
+  readonly waterMesh: PcgTileMesh | null;
+  readonly edges: Readonly<Record<PcgEdgeSide, PcgEdgeProfile>>;
+}
+
+interface TileBinarySink {
+  u8(v: number): void;
+  u32(v: number): void;
+  i32(v: number): void;
+  f64(v: number): void;
+  bytes(v: Uint8Array): void;
+  str(v: string): void;
+}
+
+const payloadLimitError = (): Error =>
+  new Error(`PCG tile payload exceeds ${PCG_CHUNK_PAYLOAD_LIMIT_BYTES} bytes`);
+
+const addChecked = (current: number, delta: number, limit = MAX_PAYLOAD_CONTENT_BYTES): number => {
+  if (!Number.isSafeInteger(delta) || delta < 0 || current > limit - delta) {
+    throw payloadLimitError();
   }
-  return total;
+  return current + delta;
 };
 
-const measurePayloadBytes = (
-  mesh: PcgTileMesh,
-  waterMesh: PcgTileMesh | null,
-  edges: Readonly<Record<PcgEdgeSide, PcgEdgeProfile>>,
-  weights: readonly PcgMaterialWeight[],
-  landmarks: readonly PcgLandmarkProxy[],
-): number => {
-  const bytes =
-    64 +
-    meshBytes(mesh) +
-    meshBytes(waterMesh) +
-    edgeBytes(edges) +
-    weights.length * 8 +
-    landmarks.length * 48;
-  if (bytes > PCG_CHUNK_PAYLOAD_LIMIT_BYTES) {
-    throw new Error(`PCG tile payload ${bytes} exceeds ${PCG_CHUNK_PAYLOAD_LIMIT_BYTES} bytes`);
+const utf8ByteLengthBounded = (text: string, maxBytes: number): number => {
+  if (text.length > maxBytes) throw payloadLimitError();
+  let bytes = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        i += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+    if (bytes > maxBytes) throw payloadLimitError();
   }
   return bytes;
 };
 
-const hashArray = (seed: number, view: Uint8Array): number => {
+const hashRange = (seed: number, view: Uint8Array, length = view.byteLength): number => {
   let h = seed >>> 0;
-  for (let i = 0; i < view.length; i += 1) {
+  for (let i = 0; i < length; i += 1) {
     h ^= view[i]!;
     h = Math.imul(h, 0x01000193) >>> 0;
   }
   return h;
 };
 
-const hashTile = (
-  coord: PcgTileCoord,
-  lod: number,
-  metricErrorM: number,
-  coverage: number,
-  mesh: PcgTileMesh,
-  waterMesh: PcgTileMesh | null,
-  landmarks: readonly PcgLandmarkProxy[],
-): number => {
-  const header = new Float32Array([
-    coord.level,
-    coord.tx,
-    coord.tz,
-    lod,
-    metricErrorM,
-    coverage,
-    landmarks.length,
-  ]);
-  let h = hashArray(0x811c9dc5, new Uint8Array(header.buffer));
-  h = hashArray(
-    h,
-    new Uint8Array(mesh.positions.buffer, mesh.positions.byteOffset, mesh.positions.byteLength),
-  );
-  h = hashArray(
-    h,
-    new Uint8Array(mesh.colors.buffer, mesh.colors.byteOffset, mesh.colors.byteLength),
-  );
-  h = hashArray(
-    h,
-    new Uint8Array(mesh.indices.buffer, mesh.indices.byteOffset, mesh.indices.byteLength),
-  );
-  if (waterMesh) {
-    h = hashArray(
-      h,
-      new Uint8Array(
-        waterMesh.positions.buffer,
-        waterMesh.positions.byteOffset,
-        waterMesh.positions.byteLength,
-      ),
-    );
+const writeVec3 = (sink: TileBinarySink, v: PcgVec3): void => {
+  sink.f64(v[0]);
+  sink.f64(v[1]);
+  sink.f64(v[2]);
+};
+
+const writeArray = (sink: TileBinarySink, arr: ArrayBufferView): void => {
+  sink.u32(arr.byteLength);
+  if (arr.byteLength === 0) return;
+  if (IS_LITTLE_ENDIAN || arr instanceof Uint8Array) {
+    sink.bytes(new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength));
+    return;
   }
-  return h >>> 0;
+  const stride = arr instanceof Uint16Array ? 2 : 4;
+  const src = new DataView(arr.buffer, arr.byteOffset, arr.byteLength);
+  const tmp = new Uint8Array(arr.byteLength);
+  const dst = new DataView(tmp.buffer);
+  for (let i = 0; i < arr.byteLength; i += stride) {
+    if (stride === 2) dst.setUint16(i, src.getUint16(i, false), true);
+    else dst.setUint32(i, src.getUint32(i, false), true);
+  }
+  sink.bytes(tmp);
+};
+
+const writeMesh = (sink: TileBinarySink, mesh: PcgTileMesh): void => {
+  writeArray(sink, mesh.positions);
+  writeArray(sink, mesh.normals);
+  writeArray(sink, mesh.uvs);
+  writeArray(sink, mesh.colors);
+  writeArray(sink, mesh.weatherAux);
+  writeArray(sink, mesh.indices);
+};
+
+const writeTileFields = (tile: TilePayloadInput, sink: TileBinarySink): void => {
+  sink.u32(PCG_TILE_MAGIC);
+  sink.u32(tile.coord.level);
+  sink.i32(tile.coord.tx);
+  sink.i32(tile.coord.tz);
+  sink.u32(tile.lod);
+  sink.u32(tile.gridRes);
+  sink.f64(tile.metricErrorM);
+  sink.f64(tile.referenceDistanceM);
+  sink.f64(tile.coverage);
+  writeVec3(sink, tile.boundsMin);
+  writeVec3(sink, tile.boundsMax);
+  sink.u32(tile.materialWeights.length);
+  for (const w of tile.materialWeights) {
+    sink.u32(w.materialId);
+    sink.f64(w.weight);
+  }
+  sink.u32(tile.landmarkProxies.length);
+  for (const lm of tile.landmarkProxies) {
+    sink.str(lm.id);
+    writeVec3(sink, lm.boundsMin);
+    writeVec3(sink, lm.boundsMax);
+    writeVec3(sink, lm.color);
+    sink.u32(lm.materialId);
+    sink.f64(lm.footprintAreaM2);
+    sink.f64(lm.heightM);
+  }
+  writeArray(sink, tile.minHeights);
+  writeArray(sink, tile.maxHeights);
+  writeArray(sink, tile.waterLevels);
+  writeArray(sink, tile.slopes);
+  writeArray(sink, tile.curvatures);
+  writeArray(sink, tile.roughness);
+  writeArray(sink, tile.materialIds);
+  writeArray(sink, tile.coveredMask);
+  writeMesh(sink, tile.mesh);
+  sink.u8(tile.waterMesh ? 1 : 0);
+  if (tile.waterMesh) writeMesh(sink, tile.waterMesh);
+  for (const side of PCG_EDGE_SIDES) {
+    const e = tile.edges[side];
+    writeArray(sink, e.heights);
+    writeArray(sink, e.waterLevels);
+    writeArray(sink, e.ridgeMasks);
+    writeArray(sink, e.wetMasks);
+    writeArray(sink, e.colors);
+    writeArray(sink, e.roughness);
+    writeArray(sink, e.materialIds);
+  }
+};
+
+const measurePayloadBytes = (tile: TilePayloadInput): number => {
+  let count = 0;
+  const sink: TileBinarySink = {
+    u8: () => {
+      count = addChecked(count, 1);
+    },
+    u32: () => {
+      count = addChecked(count, 4);
+    },
+    i32: () => {
+      count = addChecked(count, 4);
+    },
+    f64: () => {
+      count = addChecked(count, 8);
+    },
+    bytes: (v) => {
+      count = addChecked(count, v.byteLength);
+    },
+    str: (v) => {
+      const byteLen = utf8ByteLengthBounded(v, MAX_PAYLOAD_CONTENT_BYTES - count - 4);
+      count = addChecked(count, 4 + byteLen);
+    },
+  };
+  writeTileFields(tile, sink);
+  return addChecked(count, 4, PCG_CHUNK_PAYLOAD_LIMIT_BYTES);
+};
+
+const measureAndHashTile = (
+  tile: TilePayloadInput,
+): { readonly payloadBytes: number; readonly hash: number } => {
+  const scratch = new Uint8Array(256);
+  const scratchView = new DataView(scratch.buffer);
+  let count = 0;
+  let h = 0x811c9dc5;
+  const sink: TileBinarySink = {
+    u8: (v) => {
+      count = addChecked(count, 1);
+      h ^= v & 0xff;
+      h = Math.imul(h, 0x01000193) >>> 0;
+    },
+    u32: (v) => {
+      count = addChecked(count, 4);
+      scratchView.setUint32(0, v >>> 0, true);
+      h = hashRange(h, scratch, 4);
+    },
+    i32: (v) => {
+      count = addChecked(count, 4);
+      scratchView.setInt32(0, v | 0, true);
+      h = hashRange(h, scratch, 4);
+    },
+    f64: (v) => {
+      count = addChecked(count, 8);
+      scratchView.setFloat64(0, v === 0 ? 0 : v, true);
+      h = hashRange(h, scratch, 8);
+    },
+    bytes: (v) => {
+      count = addChecked(count, v.byteLength);
+      h = hashRange(h, v, v.byteLength);
+    },
+    str: (v) => {
+      const byteLen = utf8ByteLengthBounded(v, MAX_PAYLOAD_CONTENT_BYTES - count - 4);
+      sink.u32(byteLen);
+      count = addChecked(count, byteLen);
+      let pos = 0;
+      while (pos < v.length) {
+        let end = Math.min(v.length, pos + scratch.byteLength);
+        if (end < v.length && (v.charCodeAt(end - 1) & 0xfc00) === 0xd800) end -= 1;
+        const { read, written } = UTF8_ENCODER.encodeInto(
+          pos === 0 && end === v.length ? v : v.slice(pos, end),
+          scratch,
+        );
+        h = hashRange(h, scratch, written);
+        pos += read;
+      }
+    },
+  };
+  writeTileFields(tile, sink);
+  return { payloadBytes: addChecked(count, 4, PCG_CHUNK_PAYLOAD_LIMIT_BYTES), hash: h >>> 0 };
 };
 
 const levelTierIndex = (level: PcgTileLevel, lod: 0 | 1 | 2): number => {
@@ -589,15 +733,23 @@ const buildLeafTile = (
   );
   const materialWeights = aggregateMaterialWeights(g.materialIds);
   const triangleCount = (mesh.indices.length + (waterMesh?.indices.length ?? 0)) / 3;
-  const payloadBytes = measurePayloadBytes(
+  const scratchBytes = g.count * 48;
+  const { payloadBytes, hash } = measureAndHashTile({
+    coord,
+    lod,
+    gridRes: res,
+    metricErrorM,
+    referenceDistanceM,
+    coverage: 1,
+    boundsMin,
+    boundsMax,
+    materialWeights,
+    landmarkProxies,
+    ...g,
     mesh,
     waterMesh,
     edges,
-    materialWeights,
-    landmarkProxies,
-  );
-  const scratchBytes = g.count * 48;
-  const hash = hashTile(coord, lod, metricErrorM, 1, mesh, waterMesh, landmarkProxies);
+  });
   return {
     key: pcgTileKey(coord),
     coord,
@@ -961,15 +1113,23 @@ const reduceParentTile = (
     sorted.map((c) => c.coverage),
   );
   const triangleCount = (mesh.indices.length + (waterMesh?.indices.length ?? 0)) / 3;
-  const payloadBytes = measurePayloadBytes(
+  const scratchBytes = grids.count * 56;
+  const { payloadBytes, hash } = measureAndHashTile({
+    coord: parentCoord,
+    lod: 0,
+    gridRes: res,
+    metricErrorM,
+    referenceDistanceM,
+    coverage,
+    boundsMin,
+    boundsMax,
+    materialWeights,
+    landmarkProxies,
+    ...grids,
     mesh,
     waterMesh,
     edges,
-    materialWeights,
-    landmarkProxies,
-  );
-  const scratchBytes = grids.count * 56;
-  const hash = hashTile(parentCoord, 0, metricErrorM, coverage, mesh, waterMesh, landmarkProxies);
+  });
   return {
     key: pcgTileKey(parentCoord),
     coord: parentCoord,
@@ -1174,22 +1334,29 @@ export const stitchPyramidTile = (
     levelTierIndex(tile.coord.level, tile.lod),
     options?.lodQuality ?? 'balanced',
   );
-  const payloadBytes = measurePayloadBytes(
+  const { payloadBytes, hash } = measureAndHashTile({
+    coord: tile.coord,
+    lod: tile.lod,
+    gridRes: tile.gridRes,
+    metricErrorM,
+    referenceDistanceM,
+    coverage: tile.coverage,
+    boundsMin,
+    boundsMax,
+    materialWeights: tile.materialWeights,
+    landmarkProxies: tile.landmarkProxies,
+    minHeights,
+    maxHeights,
+    waterLevels,
+    slopes: tile.slopes,
+    curvatures: tile.curvatures,
+    roughness: tile.roughness,
+    materialIds: tile.materialIds,
+    coveredMask: tile.coveredMask,
     mesh,
     waterMesh,
     edges,
-    tile.materialWeights,
-    tile.landmarkProxies,
-  );
-  const hash = hashTile(
-    tile.coord,
-    tile.lod,
-    metricErrorM,
-    tile.coverage,
-    mesh,
-    waterMesh,
-    tile.landmarkProxies,
-  );
+  });
   return {
     ...tile,
     heights,
@@ -1214,48 +1381,51 @@ export const stitchPyramidTile = (
 
 /** Encodes a tile deterministically to little-endian bytes for byte-level equality checks. */
 export const encodeTileBinary = (tile: PcgHlodTile): Uint8Array => {
-  const bytes = new Uint8Array(tile.payloadBytes);
+  const size = measurePayloadBytes(tile);
+  const bytes = new Uint8Array(size);
   const view = new DataView(bytes.buffer);
   let off = 0;
-  view.setUint32(off, 0x484c4f44, true);
-  off += 4;
-  view.setUint32(off, tile.coord.level, true);
-  off += 4;
-  view.setInt32(off, tile.coord.tx, true);
-  off += 4;
-  view.setInt32(off, tile.coord.tz, true);
-  off += 4;
-  view.setUint32(off, tile.lod, true);
-  off += 4;
-  view.setFloat32(off, tile.metricErrorM, true);
-  off += 4;
-  view.setFloat32(off, tile.coverage, true);
-  off += 4;
-  view.setUint32(off, tile.hash, true);
-  off += 4;
-  const copy = (arr: ArrayBufferView) => {
-    const u8 = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
-    bytes.set(u8, off);
-    off += u8.length;
+  const reserve = (n: number): number => {
+    if (off > bytes.byteLength - n) throw payloadLimitError();
+    const pos = off;
+    off += n;
+    return pos;
   };
-  for (const m of [tile.mesh, tile.waterMesh]) {
-    if (!m) continue;
-    copy(m.positions);
-    copy(m.normals);
-    copy(m.uvs);
-    copy(m.colors);
-    copy(m.weatherAux);
-    copy(m.indices);
-  }
-  for (const side of PCG_EDGE_SIDES) {
-    const e = tile.edges[side];
-    copy(e.heights);
-    copy(e.waterLevels);
-    copy(e.ridgeMasks);
-    copy(e.wetMasks);
-    copy(e.colors);
-    copy(e.roughness);
-    copy(e.materialIds);
+  const sink: TileBinarySink = {
+    u8: (v) => {
+      view.setUint8(reserve(1), v & 0xff);
+    },
+    u32: (v) => {
+      view.setUint32(reserve(4), v >>> 0, true);
+    },
+    i32: (v) => {
+      view.setInt32(reserve(4), v | 0, true);
+    },
+    f64: (v) => {
+      view.setFloat64(reserve(8), v === 0 ? 0 : v, true);
+    },
+    bytes: (v) => {
+      const pos = reserve(v.byteLength);
+      bytes.set(v, pos);
+    },
+    str: (v) => {
+      const byteLen = utf8ByteLengthBounded(v, bytes.byteLength - off - 4);
+      const lenPos = reserve(4);
+      const dataPos = reserve(byteLen);
+      const { read, written } = UTF8_ENCODER.encodeInto(
+        v,
+        bytes.subarray(dataPos, dataPos + byteLen),
+      );
+      if (read !== v.length || written !== byteLen) {
+        throw new Error('PCG tile string encoding length mismatch');
+      }
+      view.setUint32(lenPos, byteLen, true);
+    },
+  };
+  writeTileFields(tile, sink);
+  view.setUint32(reserve(4), tile.hash >>> 0, true);
+  if (off !== bytes.byteLength) {
+    throw new Error(`PCG tile payload wrote ${off} bytes, expected ${bytes.byteLength}`);
   }
   return bytes;
 };
