@@ -144,12 +144,12 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
         switchAtmo.dispose();
         const preRestoreErr = gl.getError();
         const sunlit = await runLook(p.sunlit, p.defaultNoon, p.cams[0], 'noon');
-        const mkProbe = (shadowed: boolean, stage: any) => {
+        const mkProbe = (shadowed: boolean) => {
           renderer.shadowMap.enabled = shadowed;
           const sc = new THREE.Scene(), rt = new THREE.Group();
-          rt.userData.worldMeta = { size: 256, worldState: { defaultStage: stage.stage, timeStages: [stage] }, atmosphere: p.sunlit };
+          rt.userData.worldMeta = { size: 256, worldState: { defaultStage: p.defaultNoon.stage, timeStages: [p.defaultNoon] }, atmosphere: p.sunlit };
           const a = createAshfoxWorldAtmosphere(sc, renderer);
-          a.attach(rt, new THREE.PerspectiveCamera(48, 1, 0.25, 600)); a.setEnabled(true);
+          a.attach(rt, new THREE.PerspectiveCamera(48, 1, 0.25, 600));
           const read = (st: any, wm: number) => {
             a.setStage(st, { weatherMultiplier: wm });
             const ls: THREE.DirectionalLight[] = [];
@@ -161,20 +161,18 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
         };
         const lum = (c: readonly number[]) => 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
         const els = [-6.1, -6.01, -6.001, -6, -5.999, -5.99, -5.9, -3, 0, 18, 48, -16], twSteps: number[][] = [];
-        for (const sh of [false, true]) for (const wm of [1, 1.8]) {
-          const pr = mkProbe(sh, p.defaultNoon);
+        const pUnsh = mkProbe(false), pSh = mkProbe(true);
+        for (const [sh, pr] of [[false, pUnsh], [true, pSh]] as const) for (const wm of [1, 1.8]) {
           const f = els.map((el) => pr.read({ ...p.defaultNoon, stage: el === -16 ? 'night' : 'dawn', sunElevationDeg: el }, wm));
           const r = [...els].reverse().map((el) => pr.read({ ...p.defaultNoon, stage: el === -16 ? 'night' : 'dawn', sunElevationDeg: el }, wm));
-          const synced = f.every((x) => x.keys.every((k) => k.every(Number.isFinite) && Math.abs(lum(k) - lum(x.keys[0]!)) < 1e-6) && x.hemi.every(Number.isFinite));
+          const synced = f.every((x) => x.keys.length > 0 && x.keys.every((k) => k.every(Number.isFinite) && Math.abs(lum(k) - lum(x.keys[0]!)) < 1e-6) && x.hemi.every(Number.isFinite));
           twSteps.push([+sh, wm, ...f.map((x) => lum(x.keys[0]!)), ...f.map((x, i) => Math.max(...x.keys.map((k, j) => Math.abs(lum(k) - lum(r[els.length - 1 - i]!.keys[j]!))))), +synced]);
-          pr.dispose();
         }
-        const ap = mkProbe(false, p.defaultNoon);
-        const ambClear = [[0.88, 0.91, 0.96], [0.9, 0.3, 0.2], [0.2, 0.3, 0.9]].map((a) => ap.read({ ...p.defaultNoon, ambientRgb: a }, 1));
-        const ambRain = [[0.9, 0.3, 0.2], [0.2, 0.3, 0.9]].map((a) => ap.read({ ...p.defaultNoon, ambientRgb: a }, 1.8));
-        ap.read(p.defaultNight, 1);
-        const ambRec = ap.read({ ...p.defaultNoon, ambientRgb: [0.88, 0.91, 0.96] }, 1);
-        ap.dispose();
+        const ambClear = [[0.88, 0.91, 0.96], [0.9, 0.3, 0.2], [0.2, 0.3, 0.9]].map((a) => pUnsh.read({ ...p.defaultNoon, ambientRgb: a }, 1));
+        const ambRain = [[0.9, 0.3, 0.2], [0.2, 0.3, 0.9]].map((a) => pUnsh.read({ ...p.defaultNoon, ambientRgb: a }, 1.8));
+        pUnsh.read(p.defaultNight, 1);
+        const ambRec = pUnsh.read({ ...p.defaultNoon, ambientRgb: [0.88, 0.91, 0.96] }, 1);
+        pUnsh.dispose(); pSh.dispose();
         return { sunlit, overcast, golden, detachRestoredExposure, goldenSkySunB, noonSkySunB, switchExposure, rainCycle, rainEnvReused, rainFirst, rainRestore, twSteps, ambClear, ambRain, ambRec, glErr: preRestoreErr || restoreErr };
       } finally { renderer.dispose(); renderer.forceContextLoss(); }
     }
