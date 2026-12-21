@@ -1,0 +1,1042 @@
+//! Opt-in client asset source normalizing Ashfox CLI GLBs ahead of stock `bevy_gltf`.
+//!
+//! Normalizes `EXT_meshopt_compression`, `KHR_mesh_quantization`, and per-slot
+//! `KHR_texture_transform` asynchronously inside an [`ErasedAssetReader`] wrapper
+//! before Bevy 0.20.1's `GltfLoader` parses the document. Preserves labels,
+//! relative asset resolution, dependency tracking, source identity, extras,
+//! animations, skins, and all material channels.
+
+mod material;
+mod mesh;
+
+use bevy::app::App;
+use bevy::asset::AssetApp;
+use bevy::asset::io::{
+    AssetReaderError, AssetSourceBuilder, AssetSourceId, ErasedAssetReader, PathStream, Reader,
+    VecReader,
+};
+use bevy::tasks::BoxedFuture;
+use serde_json::Value;
+use std::io::ErrorKind;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use thiserror::Error;
+
+const GLB_MAGIC: u32 = 0x4654_6C67;
+const GLB_VERSION: u32 = 2;
+const CHUNK_JSON: u32 = 0x4E4F_534A;
+const CHUNK_BIN: u32 = 0x004E_4942;
+
+pub(crate) const EXT_MESHOPT: &str = "EXT_meshopt_compression";
+pub(crate) const EXT_QUANTIZATION: &str = "KHR_mesh_quantization";
+pub(crate) const EXT_TEX_TRANSFORM: &str = "KHR_texture_transform";
+
+/// Required glTF extensions supported natively by Bevy 0.20.1 (`bevy_gltf` enabled features).
+const BEVY_SUPPORTED_REQUIRED_EXTS: &[&str] = &[
+    "KHR_lights_punctual",
+    "KHR_materials_transmission",
+    "KHR_materials_ior",
+    "KHR_materials_specular",
+    "KHR_materials_volume",
+    "KHR_materials_unlit",
+    "KHR_materials_emissive_strength",
+    EXT_TEX_TRANSFORM,
+];
+
+/// Hard allocation and structural bounds enforced before decoding any GLB bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GlbDecodeLimits {
+    /// Maximum accepted raw GLB input byte length.
+    pub max_input_bytes: usize,
+    /// Maximum accepted JSON chunk byte length.
+    pub max_json_bytes: usize,
+    /// Maximum decoded byte length for any single bufferView or expanded attribute buffer.
+    pub max_view_bytes: usize,
+    /// Maximum cumulative decoded/rebuilt BIN byte length across the whole GLB.
+    pub max_total_decoded_bytes: usize,
+    /// Maximum number of bufferViews permitted in one GLB.
+    pub max_buffer_views: usize,
+    /// Maximum number of accessors permitted in one GLB.
+    pub max_accessors: usize,
+}
+
+impl Default for GlbDecodeLimits {
+    fn default() -> Self {
+        Self {
+            max_input_bytes: 64 * 1024 * 1024,
+            max_json_bytes: 32 * 1024 * 1024,
+            max_view_bytes: 64 * 1024 * 1024,
+            max_total_decoded_bytes: 256 * 1024 * 1024,
+            max_buffer_views: 65_536,
+            max_accessors: 65_536,
+        }
+    }
+}
+
+/// Fail-closed GLB normalization error with asset path and extension diagnostics.
+#[derive(Debug, Error)]
+pub enum GlbNormalizeError {
+    /// GLB container header, chunk layout, or JSON payload is malformed.
+    #[error("GLB '{path}': invalid container or document: {reason}")]
+    InvalidContainer {
+        /// Asset path for diagnostics.
+        path: String,
+        /// Specific structural failure reason.
+        reason: String,
+    },
+    /// Required glTF extension is neither normalized by this crate nor supported by Bevy 0.20.1.
+    #[error("GLB '{path}': unsupported required extension '{extension}'")]
+    UnsupportedRequiredExtension {
+        /// Asset path for diagnostics.
+        path: String,
+        /// Unsupported extension identifier.
+        extension: String,
+    },
+    /// Invalid or corrupt `EXT_meshopt_compression` view payload or descriptor.
+    #[error("GLB '{path}': extension '{extension}': {reason}")]
+    Extension {
+        /// Asset path for diagnostics.
+        path: String,
+        /// Extension name (`EXT_meshopt_compression`, `KHR_mesh_quantization`, `KHR_texture_transform`).
+        extension: &'static str,
+        /// Specific validation or decode failure reason.
+        reason: String,
+    },
+    /// Decoded size or item count exceeded configured [`GlbDecodeLimits`].
+    #[error("GLB '{path}': limit exceeded ({extension}): {reason}")]
+    LimitExceeded {
+        /// Asset path for diagnostics.
+        path: String,
+        /// Responsible stage or extension name.
+        extension: &'static str,
+        /// Specific limit failure.
+        reason: String,
+    },
+}
+
+/// Output bytes and diagnostic metrics returned by [`normalize_glb`].
+#[derive(Debug, Clone)]
+pub struct GlbNormalizeStats {
+    /// Normalized GLB bytes (or unchanged original bytes when no rewrite was needed).
+    pub bytes: Vec<u8>,
+    /// True when the GLB was decoded or rewritten; false on plain GLB pass-through.
+    pub modified: bool,
+    /// Elapsed wall-clock time spent validating and normalizing this GLB.
+    pub decode_time: Duration,
+    /// Peak working buffer bytes tracked during decoding and rebuilding.
+    pub peak_bytes: usize,
+    /// Original `extensionsUsed` declared in the input GLB.
+    pub extensions_used: Vec<String>,
+    /// Original `extensionsRequired` declared in the input GLB.
+    pub extensions_required: Vec<String>,
+    /// Number of `EXT_meshopt_compression` bufferViews decompressed.
+    pub decompressed_views: usize,
+    /// Number of quantized vertex/morph accessors dequantized.
+    pub dequantized_accessors: usize,
+    /// Number of unique UV accessor transforms baked to `f32`.
+    pub baked_uv_channels: usize,
+}
+
+#[derive(Default)]
+pub(crate) struct PeakTracker {
+    current: usize,
+    peak: usize,
+}
+
+impl PeakTracker {
+    pub(crate) fn add(&mut self, bytes: usize) {
+        self.current = self.current.saturating_add(bytes);
+        if self.current > self.peak {
+            self.peak = self.current;
+        }
+    }
+
+    pub(crate) fn sub(&mut self, bytes: usize) {
+        self.current = self.current.saturating_sub(bytes);
+    }
+
+    pub(crate) fn peak(&self) -> usize {
+        self.peak
+    }
+}
+
+pub(crate) fn invalid_container(path: &str, reason: impl Into<String>) -> GlbNormalizeError {
+    GlbNormalizeError::InvalidContainer {
+        path: path.to_owned(),
+        reason: reason.into(),
+    }
+}
+
+pub(crate) fn ext_err(
+    path: &str,
+    extension: &'static str,
+    reason: impl Into<String>,
+) -> GlbNormalizeError {
+    GlbNormalizeError::Extension {
+        path: path.to_owned(),
+        extension,
+        reason: reason.into(),
+    }
+}
+
+pub(crate) fn limit_err(
+    path: &str,
+    extension: &'static str,
+    reason: impl Into<String>,
+) -> GlbNormalizeError {
+    GlbNormalizeError::LimitExceeded {
+        path: path.to_owned(),
+        extension,
+        reason: reason.into(),
+    }
+}
+
+pub(crate) fn checked_slice<'a>(
+    buf: &'a [u8],
+    offset: usize,
+    len: usize,
+    path: &str,
+    extension: &'static str,
+    ctx: &str,
+) -> Result<&'a [u8], GlbNormalizeError> {
+    let end = offset
+        .checked_add(len)
+        .ok_or_else(|| ext_err(path, extension, format!("{ctx}: offset+length overflow")))?;
+    buf.get(offset..end).ok_or_else(|| {
+        ext_err(
+            path,
+            extension,
+            format!(
+                "{ctx}: range {offset}..{end} exceeds buffer length {}",
+                buf.len()
+            ),
+        )
+    })
+}
+
+pub(crate) fn json_usize(
+    v: &Value,
+    key: &str,
+    path: &str,
+    extension: &'static str,
+    ctx: &str,
+) -> Result<usize, GlbNormalizeError> {
+    let raw = v.get(key).and_then(Value::as_u64).ok_or_else(|| {
+        ext_err(
+            path,
+            extension,
+            format!("{ctx}: missing unsigned integer '{key}'"),
+        )
+    })?;
+    usize::try_from(raw)
+        .map_err(|_| ext_err(path, extension, format!("{ctx}: '{key}' overflows usize")))
+}
+
+pub(crate) fn json_opt_usize(
+    v: &Value,
+    key: &str,
+    path: &str,
+    extension: &'static str,
+    ctx: &str,
+) -> Result<Option<usize>, GlbNormalizeError> {
+    match v.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(val) => val
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .map(Some)
+            .ok_or_else(|| {
+                ext_err(
+                    path,
+                    extension,
+                    format!("{ctx}: invalid unsigned integer '{key}'"),
+                )
+            }),
+    }
+}
+
+pub(crate) fn component_byte_size(component_type: u64) -> Option<usize> {
+    match component_type {
+        5120 | 5121 => Some(1),
+        5122 | 5123 => Some(2),
+        5125 | 5126 => Some(4),
+        _ => None,
+    }
+}
+
+pub(crate) fn type_component_count(ty: &str) -> Option<usize> {
+    match ty {
+        "SCALAR" => Some(1),
+        "VEC2" => Some(2),
+        "VEC3" => Some(3),
+        "VEC4" => Some(4),
+        "MAT2" => Some(4),
+        "MAT3" => Some(9),
+        "MAT4" => Some(16),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct AccessorLayout {
+    pub(crate) offset: usize,
+    pub(crate) stride: usize,
+    pub(crate) count: usize,
+    pub(crate) component_type: u64,
+    pub(crate) components: usize,
+    pub(crate) normalized: bool,
+    pub(crate) elem_size: usize,
+}
+
+pub(crate) fn accessor_layout(
+    doc: &Value,
+    bin: &[u8],
+    idx: usize,
+    path: &str,
+    extension: &'static str,
+    ctx: &str,
+) -> Result<AccessorLayout, GlbNormalizeError> {
+    let acc = doc
+        .get("accessors")
+        .and_then(Value::as_array)
+        .and_then(|a| a.get(idx))
+        .ok_or_else(|| {
+            ext_err(
+                path,
+                extension,
+                format!("{ctx}: accessor[{idx}] out of range"),
+            )
+        })?;
+    if acc.get("sparse").is_some() {
+        return Err(ext_err(
+            path,
+            extension,
+            format!("{ctx}: sparse accessor[{idx}] is not supported"),
+        ));
+    }
+    let bv_idx = json_usize(acc, "bufferView", path, extension, ctx)?;
+    let bv = doc
+        .get("bufferViews")
+        .and_then(Value::as_array)
+        .and_then(|a| a.get(bv_idx))
+        .ok_or_else(|| {
+            ext_err(
+                path,
+                extension,
+                format!("{ctx}: accessor[{idx}] bufferView[{bv_idx}] out of range"),
+            )
+        })?;
+    let buf_idx = json_opt_usize(bv, "buffer", path, extension, ctx)?.unwrap_or(0);
+    if buf_idx != 0 {
+        return Err(ext_err(
+            path,
+            extension,
+            format!("{ctx}: accessor[{idx}] references external buffer[{buf_idx}]"),
+        ));
+    }
+    let component_type = acc
+        .get("componentType")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| {
+            ext_err(
+                path,
+                extension,
+                format!("{ctx}: accessor[{idx}] missing componentType"),
+            )
+        })?;
+    let comp_size = component_byte_size(component_type).ok_or_else(|| {
+        ext_err(
+            path,
+            extension,
+            format!("{ctx}: accessor[{idx}] unsupported componentType {component_type}"),
+        )
+    })?;
+    let ty = acc.get("type").and_then(Value::as_str).ok_or_else(|| {
+        ext_err(
+            path,
+            extension,
+            format!("{ctx}: accessor[{idx}] missing type"),
+        )
+    })?;
+    let components = type_component_count(ty).ok_or_else(|| {
+        ext_err(
+            path,
+            extension,
+            format!("{ctx}: accessor[{idx}] unsupported type '{ty}'"),
+        )
+    })?;
+    let elem_size = comp_size
+        .checked_mul(components)
+        .ok_or_else(|| ext_err(path, extension, format!("{ctx}: element size overflow")))?;
+    let count = json_usize(acc, "count", path, extension, ctx)?;
+    let normalized = acc
+        .get("normalized")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let bv_off = json_opt_usize(bv, "byteOffset", path, extension, ctx)?.unwrap_or(0);
+    let bv_len = json_usize(bv, "byteLength", path, extension, ctx)?;
+    let acc_off = json_opt_usize(acc, "byteOffset", path, extension, ctx)?.unwrap_or(0);
+    let stride = json_opt_usize(bv, "byteStride", path, extension, ctx)?.unwrap_or(elem_size);
+    if stride < elem_size || (bv.get("byteStride").is_some() && !stride.is_multiple_of(4)) {
+        return Err(ext_err(
+            path,
+            extension,
+            format!(
+                "{ctx}: accessor[{idx}] invalid byteStride {stride} for element size {elem_size}"
+            ),
+        ));
+    }
+    let span = if count == 0 {
+        0
+    } else {
+        (count - 1)
+            .checked_mul(stride)
+            .and_then(|n| n.checked_add(elem_size))
+            .ok_or_else(|| {
+                ext_err(
+                    path,
+                    extension,
+                    format!("{ctx}: accessor[{idx}] span overflow"),
+                )
+            })?
+    };
+    let bv_end = acc_off.checked_add(span).ok_or_else(|| {
+        ext_err(
+            path,
+            extension,
+            format!("{ctx}: accessor[{idx}] offset overflow"),
+        )
+    })?;
+    if bv_end > bv_len {
+        return Err(ext_err(
+            path,
+            extension,
+            format!(
+                "{ctx}: accessor[{idx}] span {acc_off}..{bv_end} exceeds bufferView[{bv_idx}] length {bv_len}"
+            ),
+        ));
+    }
+    let offset = bv_off.checked_add(acc_off).ok_or_else(|| {
+        ext_err(
+            path,
+            extension,
+            format!("{ctx}: accessor[{idx}] buffer offset overflow"),
+        )
+    })?;
+    checked_slice(bin, offset, span, path, extension, ctx)?;
+    Ok(AccessorLayout {
+        offset,
+        stride,
+        count,
+        component_type,
+        components,
+        normalized,
+        elem_size,
+    })
+}
+
+pub(crate) fn read_component_f64(
+    bytes: &[u8],
+    component_type: u64,
+    normalized: bool,
+    path: &str,
+    extension: &'static str,
+) -> Result<f64, GlbNormalizeError> {
+    let val = match component_type {
+        5120 => {
+            let v = i8::from_le_bytes([bytes[0]]);
+            if normalized {
+                (f64::from(v) / 127.0).max(-1.0)
+            } else {
+                f64::from(v)
+            }
+        }
+        5121 => {
+            let v = bytes[0];
+            if normalized {
+                f64::from(v) / 255.0
+            } else {
+                f64::from(v)
+            }
+        }
+        5122 => {
+            let v = i16::from_le_bytes([bytes[0], bytes[1]]);
+            if normalized {
+                (f64::from(v) / 32767.0).max(-1.0)
+            } else {
+                f64::from(v)
+            }
+        }
+        5123 => {
+            let v = u16::from_le_bytes([bytes[0], bytes[1]]);
+            if normalized {
+                f64::from(v) / 65535.0
+            } else {
+                f64::from(v)
+            }
+        }
+        5126 => f64::from(f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])),
+        _ => {
+            return Err(ext_err(
+                path,
+                extension,
+                format!("unsupported float-convertible componentType {component_type}"),
+            ));
+        }
+    };
+    if !val.is_finite() {
+        return Err(ext_err(
+            path,
+            extension,
+            "non-finite vertex attribute value",
+        ));
+    }
+    Ok(val)
+}
+
+pub(crate) fn append_aligned(
+    bin: &mut Vec<u8>,
+    bytes: &[u8],
+    limits: &GlbDecodeLimits,
+    peak: &mut PeakTracker,
+    path: &str,
+    extension: &'static str,
+) -> Result<usize, GlbNormalizeError> {
+    let pad = (4 - (bin.len() % 4)) % 4;
+    let offset = bin
+        .len()
+        .checked_add(pad)
+        .ok_or_else(|| limit_err(path, extension, "BIN offset overflow"))?;
+    let new_len = offset
+        .checked_add(bytes.len())
+        .ok_or_else(|| limit_err(path, extension, "BIN length overflow"))?;
+    if new_len > limits.max_total_decoded_bytes {
+        return Err(limit_err(
+            path,
+            extension,
+            format!(
+                "total BIN size {new_len} exceeds limit {}",
+                limits.max_total_decoded_bytes
+            ),
+        ));
+    }
+    let delta = new_len - bin.len();
+    bin.resize(offset, 0);
+    bin.extend_from_slice(bytes);
+    peak.add(delta);
+    Ok(offset)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn push_f32_accessor(
+    doc: &mut Value,
+    bin: &mut Vec<u8>,
+    values: &[f32],
+    components: usize,
+    type_name: &str,
+    count: usize,
+    include_bounds: bool,
+    target: Option<u64>,
+    limits: &GlbDecodeLimits,
+    peak: &mut PeakTracker,
+    path: &str,
+    extension: &'static str,
+) -> Result<usize, GlbNormalizeError> {
+    let expected = count
+        .checked_mul(components)
+        .ok_or_else(|| limit_err(path, extension, "accessor element count overflow"))?;
+    if values.len() != expected {
+        return Err(ext_err(path, extension, "accessor value count mismatch"));
+    }
+    let byte_len = expected
+        .checked_mul(4)
+        .ok_or_else(|| limit_err(path, extension, "accessor byte length overflow"))?;
+    if byte_len > limits.max_view_bytes {
+        return Err(limit_err(
+            path,
+            extension,
+            format!(
+                "expanded accessor size {byte_len} exceeds view limit {}",
+                limits.max_view_bytes
+            ),
+        ));
+    }
+    let mut raw = Vec::with_capacity(byte_len);
+    peak.add(byte_len);
+    let mut min = if include_bounds && count > 0 {
+        Some(vec![f32::INFINITY; components])
+    } else {
+        None
+    };
+    let mut max = if include_bounds && count > 0 {
+        Some(vec![f32::NEG_INFINITY; components])
+    } else {
+        None
+    };
+    for chunk in values.chunks_exact(components) {
+        for (c, &v) in chunk.iter().enumerate() {
+            raw.extend_from_slice(&v.to_le_bytes());
+            if let (Some(mn), Some(mx)) = (&mut min, &mut max) {
+                if v < mn[c] {
+                    mn[c] = v;
+                }
+                if v > mx[c] {
+                    mx[c] = v;
+                }
+            }
+        }
+    }
+    let bv_offset = append_aligned(bin, &raw, limits, peak, path, extension)?;
+    peak.sub(byte_len);
+    drop(raw);
+
+    let bvs = doc
+        .get_mut("bufferViews")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| invalid_container(path, "missing bufferViews array"))?;
+    if bvs.len() >= limits.max_buffer_views {
+        return Err(limit_err(
+            path,
+            extension,
+            format!("bufferView count exceeds limit {}", limits.max_buffer_views),
+        ));
+    }
+    let mut bv = serde_json::json!({
+        "buffer": 0,
+        "byteOffset": bv_offset,
+        "byteLength": byte_len,
+    });
+    if let Some(t) = target {
+        bv["target"] = Value::from(t);
+    }
+    let bv_idx = bvs.len();
+    bvs.push(bv);
+
+    let accs = doc
+        .get_mut("accessors")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| invalid_container(path, "missing accessors array"))?;
+    if accs.len() >= limits.max_accessors {
+        return Err(limit_err(
+            path,
+            extension,
+            format!("accessor count exceeds limit {}", limits.max_accessors),
+        ));
+    }
+    let mut acc = serde_json::json!({
+        "bufferView": bv_idx,
+        "componentType": 5126,
+        "count": count,
+        "type": type_name,
+    });
+    if let (Some(mn), Some(mx)) = (min, max) {
+        acc["min"] = Value::from(mn.into_iter().map(Value::from).collect::<Vec<_>>());
+        acc["max"] = Value::from(mx.into_iter().map(Value::from).collect::<Vec<_>>());
+    }
+    let acc_idx = accs.len();
+    accs.push(acc);
+    Ok(acc_idx)
+}
+
+fn read_u32_le(bytes: &[u8], off: usize, path: &str) -> Result<u32, GlbNormalizeError> {
+    let s = bytes
+        .get(off..off + 4)
+        .ok_or_else(|| invalid_container(path, "unexpected end of GLB container"))?;
+    Ok(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+}
+
+fn parse_glb<'a>(
+    bytes: &'a [u8],
+    path: &str,
+    limits: &GlbDecodeLimits,
+) -> Result<(Value, &'a [u8]), GlbNormalizeError> {
+    if bytes.len() > limits.max_input_bytes {
+        return Err(limit_err(
+            path,
+            "GLB",
+            format!(
+                "input size {} exceeds limit {}",
+                bytes.len(),
+                limits.max_input_bytes
+            ),
+        ));
+    }
+    if bytes.len() < 20 {
+        return Err(invalid_container(
+            path,
+            "GLB smaller than 20-byte header + JSON chunk",
+        ));
+    }
+    if read_u32_le(bytes, 0, path)? != GLB_MAGIC {
+        return Err(invalid_container(path, "invalid GLB magic"));
+    }
+    let version = read_u32_le(bytes, 4, path)?;
+    if version != GLB_VERSION {
+        return Err(invalid_container(
+            path,
+            format!("unsupported GLB version {version} (expected 2)"),
+        ));
+    }
+    let total_len = read_u32_le(bytes, 8, path)? as usize;
+    if total_len != bytes.len() || total_len < 20 {
+        return Err(invalid_container(
+            path,
+            format!(
+                "declared GLB length {total_len} does not match byte length {}",
+                bytes.len()
+            ),
+        ));
+    }
+    let json_len = read_u32_le(bytes, 12, path)? as usize;
+    let json_type = read_u32_le(bytes, 16, path)?;
+    if json_type != CHUNK_JSON {
+        return Err(invalid_container(path, "first GLB chunk is not JSON"));
+    }
+    if !json_len.is_multiple_of(4) || json_len > limits.max_json_bytes {
+        return Err(limit_err(
+            path,
+            "GLB",
+            format!(
+                "JSON chunk length {json_len} invalid or exceeds limit {}",
+                limits.max_json_bytes
+            ),
+        ));
+    }
+    let json_end = 20usize
+        .checked_add(json_len)
+        .ok_or_else(|| invalid_container(path, "JSON chunk end overflow"))?;
+    let json_bytes = bytes
+        .get(20..json_end)
+        .ok_or_else(|| invalid_container(path, "truncated JSON chunk"))?;
+    let doc: Value = serde_json::from_slice(json_bytes)
+        .map_err(|e| invalid_container(path, format!("invalid JSON chunk: {e}")))?;
+    if !doc.is_object() {
+        return Err(invalid_container(path, "JSON root must be an object"));
+    }
+    let mut bin: &'a [u8] = &[];
+    let mut pos = json_end;
+    if pos < total_len {
+        let bin_hdr_end = pos
+            .checked_add(8)
+            .ok_or_else(|| invalid_container(path, "BIN header overflow"))?;
+        if bin_hdr_end > total_len {
+            return Err(invalid_container(path, "truncated BIN chunk header"));
+        }
+        let bin_len = read_u32_le(bytes, pos, path)? as usize;
+        let bin_type = read_u32_le(bytes, pos + 4, path)?;
+        if bin_type != CHUNK_BIN {
+            return Err(invalid_container(path, "second GLB chunk is not BIN"));
+        }
+        if !bin_len.is_multiple_of(4) {
+            return Err(invalid_container(
+                path,
+                "BIN chunk length not 4-byte aligned",
+            ));
+        }
+        let bin_end = bin_hdr_end
+            .checked_add(bin_len)
+            .ok_or_else(|| invalid_container(path, "BIN chunk end overflow"))?;
+        bin = bytes
+            .get(bin_hdr_end..bin_end)
+            .ok_or_else(|| invalid_container(path, "truncated BIN chunk"))?;
+        pos = bin_end;
+    }
+    if pos != total_len {
+        return Err(invalid_container(path, "unexpected trailing chunks in GLB"));
+    }
+    Ok((doc, bin))
+}
+
+fn read_string_list(doc: &Value, key: &str) -> Vec<String> {
+    doc.get(key)
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn update_ext_list(doc: &mut Value, key: &str, remove: &[&str]) {
+    let Some(arr) = doc.get_mut(key).and_then(Value::as_array_mut) else {
+        return;
+    };
+    arr.retain(|v| v.as_str().is_none_or(|s| !remove.contains(&s)));
+    if arr.is_empty()
+        && let Some(obj) = doc.as_object_mut()
+    {
+        obj.remove(key);
+    }
+}
+
+fn build_glb(doc: &Value, bin: &[u8], path: &str) -> Result<Vec<u8>, GlbNormalizeError> {
+    let mut json_bytes = serde_json::to_vec(doc)
+        .map_err(|e| invalid_container(path, format!("JSON serialize failed: {e}")))?;
+    while !json_bytes.len().is_multiple_of(4) {
+        json_bytes.push(b' ');
+    }
+    let bin_pad = (4 - (bin.len() % 4)) % 4;
+    let bin_chunk_len = bin
+        .len()
+        .checked_add(bin_pad)
+        .ok_or_else(|| invalid_container(path, "BIN chunk padded length overflow"))?;
+    let bin_section = if bin.is_empty() {
+        0usize
+    } else {
+        8usize
+            .checked_add(bin_chunk_len)
+            .ok_or_else(|| invalid_container(path, "BIN section length overflow"))?
+    };
+    let total = 20usize
+        .checked_add(json_bytes.len())
+        .and_then(|n| n.checked_add(bin_section))
+        .ok_or_else(|| invalid_container(path, "GLB length overflow"))?;
+    let total_u32 =
+        u32::try_from(total).map_err(|_| invalid_container(path, "GLB length exceeds u32::MAX"))?;
+    let json_len_u32 = u32::try_from(json_bytes.len())
+        .map_err(|_| invalid_container(path, "JSON chunk length exceeds u32::MAX"))?;
+
+    let mut out = Vec::with_capacity(total);
+    out.extend_from_slice(&GLB_MAGIC.to_le_bytes());
+    out.extend_from_slice(&GLB_VERSION.to_le_bytes());
+    out.extend_from_slice(&total_u32.to_le_bytes());
+    out.extend_from_slice(&json_len_u32.to_le_bytes());
+    out.extend_from_slice(&CHUNK_JSON.to_le_bytes());
+    out.extend_from_slice(&json_bytes);
+    if !bin.is_empty() {
+        let bin_len_u32 = u32::try_from(bin_chunk_len)
+            .map_err(|_| invalid_container(path, "BIN chunk length exceeds u32::MAX"))?;
+        out.extend_from_slice(&bin_len_u32.to_le_bytes());
+        out.extend_from_slice(&CHUNK_BIN.to_le_bytes());
+        out.extend_from_slice(bin);
+        out.resize(out.len() + bin_pad, 0);
+    }
+    Ok(out)
+}
+
+/// Validates and normalizes an original Ashfox GLB into stock Bevy 0.20.1-compatible GLB bytes.
+///
+/// Plain GLBs without meshopt compression, Bevy-incompatible quantized vertex attributes,
+/// or unmapped `KHR_texture_transform` slots pass through unchanged.
+pub fn normalize_glb(
+    bytes: &[u8],
+    path: &str,
+    limits: &GlbDecodeLimits,
+) -> Result<GlbNormalizeStats, GlbNormalizeError> {
+    let start = Instant::now();
+    let mut peak = PeakTracker::default();
+    let (mut doc, orig_bin) = parse_glb(bytes, path, limits)?;
+
+    let bv_count = doc
+        .get("bufferViews")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    let acc_count = doc
+        .get("accessors")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    if bv_count > limits.max_buffer_views {
+        return Err(limit_err(
+            path,
+            "GLB",
+            format!(
+                "bufferView count {bv_count} exceeds limit {}",
+                limits.max_buffer_views
+            ),
+        ));
+    }
+    if acc_count > limits.max_accessors {
+        return Err(limit_err(
+            path,
+            "GLB",
+            format!(
+                "accessor count {acc_count} exceeds limit {}",
+                limits.max_accessors
+            ),
+        ));
+    }
+
+    let extensions_used = read_string_list(&doc, "extensionsUsed");
+    let extensions_required = read_string_list(&doc, "extensionsRequired");
+    for ext in &extensions_required {
+        if ext != EXT_MESHOPT
+            && ext != EXT_QUANTIZATION
+            && !BEVY_SUPPORTED_REQUIRED_EXTS.contains(&ext.as_str())
+        {
+            return Err(GlbNormalizeError::UnsupportedRequiredExtension {
+                path: path.to_owned(),
+                extension: ext.clone(),
+            });
+        }
+    }
+
+    let has_meshopt = mesh::has_meshopt_views(&doc);
+    let needs_dequant = mesh::needs_vertex_dequantization(&doc);
+    let needs_uv_bake = material::needs_uv_bake(&doc, path)?;
+    let strip_meshopt_decl = extensions_used.iter().any(|e| e == EXT_MESHOPT)
+        || extensions_required.iter().any(|e| e == EXT_MESHOPT);
+    let strip_quant_decl = extensions_used.iter().any(|e| e == EXT_QUANTIZATION)
+        || extensions_required.iter().any(|e| e == EXT_QUANTIZATION);
+
+    if !has_meshopt && !needs_dequant && !needs_uv_bake && !strip_meshopt_decl && !strip_quant_decl
+    {
+        mesh::validate_primitive_indices(&doc, orig_bin, path)?;
+        return Ok(GlbNormalizeStats {
+            bytes: bytes.to_vec(),
+            modified: false,
+            decode_time: start.elapsed(),
+            peak_bytes: bytes.len(),
+            extensions_used,
+            extensions_required,
+            decompressed_views: 0,
+            dequantized_accessors: 0,
+            baked_uv_channels: 0,
+        });
+    }
+
+    let (mut bin, decompressed_views) = if has_meshopt {
+        mesh::decompress_views(&mut doc, orig_bin, path, limits, &mut peak)?
+    } else {
+        peak.add(orig_bin.len());
+        (orig_bin.to_vec(), 0)
+    };
+
+    let dequantized_accessors =
+        mesh::dequantize_vertex_attributes(&mut doc, &mut bin, path, limits, &mut peak)?;
+    mesh::validate_primitive_indices(&doc, &bin, path)?;
+    let (baked_uv_channels, any_remaining_tx) =
+        material::normalize_material_uv_transforms(&mut doc, &mut bin, path, limits, &mut peak)?;
+
+    let mut remove_exts: Vec<&str> = vec![EXT_MESHOPT, EXT_QUANTIZATION];
+    if !any_remaining_tx {
+        remove_exts.push(EXT_TEX_TRANSFORM);
+    }
+    update_ext_list(&mut doc, "extensionsUsed", &remove_exts);
+    update_ext_list(&mut doc, "extensionsRequired", &remove_exts);
+
+    if !bin.is_empty()
+        && let Some(bufs) = doc.get_mut("buffers").and_then(Value::as_array_mut)
+        && let Some(b0) = bufs.first_mut()
+    {
+        let pad = (4 - (bin.len() % 4)) % 4;
+        b0["byteLength"] = Value::from(bin.len() + pad);
+    }
+
+    let out_bytes = build_glb(&doc, &bin, path)?;
+    peak.add(out_bytes.len());
+    let peak_bytes = peak.peak();
+    Ok(GlbNormalizeStats {
+        bytes: out_bytes,
+        modified: true,
+        decode_time: start.elapsed(),
+        peak_bytes,
+        extensions_used,
+        extensions_required,
+        decompressed_views,
+        dequantized_accessors,
+        baked_uv_channels,
+    })
+}
+
+/// Asynchronous [`ErasedAssetReader`] wrapper normalizing `.glb` reads before `bevy_gltf`.
+pub struct AshfoxGlbAssetReader {
+    inner: Box<dyn ErasedAssetReader>,
+    limits: GlbDecodeLimits,
+}
+
+impl AshfoxGlbAssetReader {
+    /// Wraps an existing erased asset reader with bounded GLB normalization.
+    pub fn new(inner: Box<dyn ErasedAssetReader>, limits: GlbDecodeLimits) -> Self {
+        Self { inner, limits }
+    }
+
+    fn is_glb(path: &Path) -> bool {
+        path.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("glb"))
+    }
+}
+
+impl ErasedAssetReader for AshfoxGlbAssetReader {
+    fn read<'a>(
+        &'a self,
+        path: &'a Path,
+    ) -> BoxedFuture<'a, Result<Box<dyn Reader + 'a>, AssetReaderError>> {
+        if !Self::is_glb(path) {
+            return self.inner.read(path);
+        }
+        let limits = self.limits;
+        Box::pin(async move {
+            let mut reader = self.inner.read(path).await?;
+            let mut raw = Vec::new();
+            reader.read_to_end(&mut raw).await?;
+            let label = path.to_string_lossy();
+            let normalized = normalize_glb(&raw, &label, &limits).map_err(|err| {
+                AssetReaderError::Io(Arc::new(std::io::Error::new(ErrorKind::InvalidData, err)))
+            })?;
+            Ok(Box::new(VecReader::new(normalized.bytes)) as Box<dyn Reader>)
+        })
+    }
+
+    fn read_meta<'a>(
+        &'a self,
+        path: &'a Path,
+    ) -> BoxedFuture<'a, Result<Box<dyn Reader + 'a>, AssetReaderError>> {
+        self.inner.read_meta(path)
+    }
+
+    fn read_directory<'a>(
+        &'a self,
+        path: &'a Path,
+    ) -> BoxedFuture<'a, Result<Box<PathStream>, AssetReaderError>> {
+        self.inner.read_directory(path)
+    }
+
+    fn is_directory<'a>(
+        &'a self,
+        path: &'a Path,
+    ) -> BoxedFuture<'a, Result<bool, AssetReaderError>> {
+        self.inner.is_directory(path)
+    }
+
+    fn read_meta_bytes<'a>(
+        &'a self,
+        path: &'a Path,
+    ) -> BoxedFuture<'a, Result<Vec<u8>, AssetReaderError>> {
+        self.inner.read_meta_bytes(path)
+    }
+}
+
+/// Wraps an [`AssetSourceBuilder`] so `.glb` reads normalize asynchronously before `AssetLoader`.
+///
+/// Preserves writers, watchers, source identity, relative asset resolution, and non-GLB reads.
+pub fn ashfox_glb_source(
+    mut base: AssetSourceBuilder,
+    limits: GlbDecodeLimits,
+) -> AssetSourceBuilder {
+    let mut inner_reader = base.reader;
+    base.reader = Box::new(move || Box::new(AshfoxGlbAssetReader::new(inner_reader(), limits)));
+    if let Some(mut inner_processed) = base.processed_reader.take() {
+        base.processed_reader = Some(Box::new(move || {
+            Box::new(AshfoxGlbAssetReader::new(inner_processed(), limits))
+        }));
+    }
+    base
+}
+
+/// Registers the Ashfox normalizing GLB client asset source on `app`.
+///
+/// Must be called by the host before adding `AssetPlugin` (or `DefaultPlugins`).
+pub fn register_ashfox_glb_source(
+    app: &mut App,
+    source_id: impl Into<AssetSourceId<'static>>,
+    asset_root: impl AsRef<Path>,
+    limits: GlbDecodeLimits,
+) {
+    let root = asset_root.as_ref().to_string_lossy();
+    let source = ashfox_glb_source(AssetSourceBuilder::platform_default(&root, None), limits);
+    app.register_asset_source(source_id, source);
+}
