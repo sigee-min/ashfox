@@ -24,11 +24,49 @@ static func run(runtime: AshfoxRuntime, data: Dictionary, check: Callable, night
 	if empty != null:
 		empty.dispose()
 	doc.worldState.weatherPresets = [{"preset": "mist", "precipKind": "none", "fogMultiplier": 3.0}]
+	doc.worldState.timeStages.append({"stage": "night", "sunElevationDeg": -10.0, "fogDensity": 0.002})
+	doc.atmosphere = doc.get("atmosphere", {}).merged({"sunKeyRgb": [1.0, 1.01, 1.04], "skyBounceRgb": [0.16, 0.18, 0.21], "groundBounceRgb": [125, 128, 120], "exposureEv": 0.0, "fogHeightFalloff": 0.0, "clouds": {"altitude": 220.0, "coverage": 0.0, "density": 1.0, "contrast": 1.0}, "grade": {"warmRgb": [255, 240, 220], "coolRgb": [200, 220, 255], "wetRoughnessFloor": 0.2}}, true)
+	doc.atmosphere.erase("weather")
 	var world := runtime.load_world_from_dict(doc.duplicate(true))
 	var base_density: float = world._aerial_fog_density
 	world.set_weather("mist")
 	check.call(is_equal_approx(world._aerial_fog_density, 3.0 * base_density), "weather scales aerial fog density without mutating WorldEnvironment")
+	var sun := DirectionalLight3D.new()
+	var env := WorldEnvironment.new()
+	var mat := StandardMaterial3D.new()
+	mat.roughness = 0.8
+	world._look["fogDensity"] = 0.0
+	world._look.erase("valleyMist")
+	world.manifest["worldState"]["timeStages"][0]["fogDensity"] = 0.0
+	world.set_weather("clear")
+	var clear_rep: Dictionary = world.configure_world_atmosphere(sun, env, mat)
+	var clear_energy := sun.light_energy
+	var clear_sky := env.environment.sky.sky_material as PhysicalSkyMaterial
+	check.call(bool(clear_rep["ok"]) and not bool(clear_rep["weatherPresent"]) and not env.environment.fog_enabled and env.environment.fog_density == 0.0 and env.environment.fog_height_density == 0.0 and is_equal_approx(env.environment.tonemap_exposure, 1.0) and clear_sky.sun_disk_scale == 1.0 and float(clear_rep["directToSkyRatio"]) >= 4.0 and float(clear_rep["directToSkyRatio"]) <= 5.0, "clear noon preserves zero fog/EV, absent weather, and fixture 4-5:1 ratio")
+	world._look["clouds"] = {"altitude": 220.0, "coverage": 1.0, "density": 1.0, "contrast": 1.0}
+	world._look["weather"] = {"rain": 1.0, "wetness": 1.0, "puddleLevel": 0.5, "rippleRate": 1.0}
+	world._apply_look_weather()
+	world.manifest["worldState"]["timeStages"][0]["fogDensity"] = 0.002
+	var rain_rep: Dictionary = world.configure_world_atmosphere(sun, env, mat)
+	check.call(bool(rain_rep["ok"]) and bool(rain_rep["weatherPresent"]) and clear_sky.turbidity > 20.0 and is_equal_approx(sun.light_energy, clear_energy) and env.environment.fog_enabled and mat.roughness < 0.8 and mat.roughness >= 0.2, "overcast rain maps turbidity and wetness without double-attenuating sun")
+	world.set_time_stage("night")
+	var night_rep: Dictionary = world.get_look_report()
+	check.call(clear_sky.sun_disk_scale == 0.0 and night_rep["directLuminance"] == 0.0, "night stage disables sun disk and horizontal direct luminance")
+	world._look["sunKeyRgb"] = [-1.0, 0.0, 0.0]
+	var saved_energy := sun.light_energy
+	check.call(not bool(world.configure_world_atmosphere(sun, env, mat)["ok"]) and is_equal_approx(sun.light_energy, saved_energy), "malformed sunKeyRgb rejected before mutation")
+	world._look["sunKeyRgb"] = [1.0, 1.0, 1.0]
+	world._look["skyBounceRgb"] = [0.0, 0.0, 0.0]
+	world.set_time_stage("noon")
+	var zero_sky: Dictionary = world.configure_world_atmosphere(sun, env, mat)
+	check.call(zero_sky["directLuminance"] > 0.0 and zero_sky["skyLuminance"] == 0.0 and zero_sky["directToSkyRatio"] == null and clear_sky.energy_multiplier == 0.0 and env.environment.ambient_light_energy == 0.0, "zero sky reports terms separately and preserves zero energy")
+	world._look["sunKeyRgb"] = [0.0, 0.0, 0.0]
+	world.configure_world_atmosphere(sun, env, mat)
+	check.call(sun.light_energy == 0.0, "zero sunKeyRgb preserves zero DirectionalLight3D energy")
 	world.dispose()
+	check.call(env.environment == null and is_equal_approx(mat.roughness, 0.8), "dispose restores null environment and material roughness")
+	sun.free()
+	env.free()
 
 static func baked(mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()

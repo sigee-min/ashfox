@@ -533,6 +533,19 @@ func verify_water_unload(runtime: AshfoxRuntime, data: Dictionary) -> void:
 	check(is_equal_approx(float(last_mat.get_shader_parameter("underwater_factor")), 0.0) and is_equal_approx(w.update_underwater_optics(cam), 0.0), "final unload resets underwater optics")
 	w.register_chunk(0, 1, mk.call(2.0))
 	check(is_equal_approx(w.resolve_water_y_at(Vector3.ZERO), 2.0) and w._shore_tex.get_image().get_data() == fresh._shore_tex.get_image().get_data(), "reload matches fresh grid")
+	var base_body := {"kind": "ocean", "preset": "open_ocean", "shoreExtinctionPerMeter": [0.1, 0.1, 0.1], "scatterAlbedo": [0.1, 0.2, 0.3], "fresnelMax": 0.98, "minSurfaceAlpha": 0.2, "toksvigDistMeters": 10.0, "toksvigRoughnessGain": 0.2, "causticStrength": 0.2, "foamStyle": "contact", "foamStrength": 0.2, "foamBandWidthM": 1.0, "foamPersistenceS": 1.0, "waveScale": 0.2, "choppiness": 0.1, "flowSpeedScale": 1.0, "clarity": 0.8, "godRayStrength": 0.2, "underwaterClarity": 0.8}
+	w.manifest["water"] = [base_body.merged({"id": "calm", "extinctionPerMeter": [0.0, 0.0, 0.0], "fresnelF0": 0.0, "ggxRoughness": 0.05, "refractionStrength": 0.0}), base_body.merged({"id": "deep", "extinctionPerMeter": [0.5, 0.2, 0.1], "fresnelF0": 0.04, "ggxRoughness": 0.15, "refractionStrength": 0.04})]
+	var host_water := StandardMaterial3D.new()
+	host_water.albedo_color = Color(1.0, 1.0, 1.0, 0.9)
+	w.set_water_material(host_water)
+	var wb0 := w._body_material(0, null) as StandardMaterial3D
+	var wb1 := w._body_material(1, null) as StandardMaterial3D
+	var wb1_d := w._body_material(1, null, 2.0) as StandardMaterial3D
+	check(wb0 != wb1 and wb0 != host_water and not wb0.refraction_enabled and wb0.refraction_scale == 0.0 and wb0.metallic_specular == 0.0, "water body 0 disables zero refraction and specular")
+	check(wb1.refraction_enabled and is_equal_approx(wb1.refraction_scale, 0.04) and is_equal_approx(wb1.roughness, 0.15) and is_equal_approx(wb1.metallic_specular, 0.5), "water body 1 binds optical coefficients")
+	check(wb1.albedo_color == host_water.albedo_color and wb1.get_meta("ashfox_water_binding")["unsupported"].has("extinctionPerMeter_requires_scene_depth_m"), "water without scene depth avoids invented absorption")
+	check(is_equal_approx(wb1_d.albedo_color.r, exp(-1.0)) and is_equal_approx(wb1_d.albedo_color.g, exp(-0.4)) and is_equal_approx(wb1_d.albedo_color.b, exp(-0.2)), "water with scene depth applies Beer-Lambert extinction")
+	check(w._body_material(99, null) == host_water and not host_water.refraction_enabled and host_water.albedo_color == Color(1.0, 1.0, 1.0, 0.9), "out-of-range water body does not substitute body 0 or mutate host")
 	cam.free()
 	w.dispose()
 	fresh.dispose()
