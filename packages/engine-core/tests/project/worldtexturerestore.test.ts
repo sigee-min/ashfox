@@ -156,6 +156,68 @@ const run = async (): Promise<void> => {
         tm.geometry.dispose(); pm.geometry.dispose(); tMat.dispose(); mProt.dispose(); aMap.dispose(); aNorm.dispose(); flipped.dispose();
         (fr.children[0] as THREE.Mesh).geometry.dispose(); ((fr.children[0] as THREE.Mesh).material as THREE.Material).dispose();
         eq(bmpCloses, 0, 'borrowed bitmap still open after dispose'); origClose();
+        // Bounded per-renderer reload recovery, error reporting, dual-renderer mid-flight dispose, layer/mip parity, and listener/bitmap balance.
+        const oFetch = globalThis.fetch, oCib = globalThis.createImageBitmap, prevCache = THREE.Cache.enabled;
+        THREE.Cache.enabled = false;
+        const dualPx = new Uint8ClampedArray([255,0,0,255, 0,255,0,255, 10,20,30,255, 40,50,60,255, 0,0,255,255, 255,255,0,255, 90,175,240,255, 128,200,255,255]);
+        const cv = new OffscreenCanvas(4, 2); cv.getContext('2d')!.putImageData(new ImageData(dualPx, 4, 2), 0, 0);
+        const atlasBytes = new Uint8Array(await (await cv.convertToBlob({ type: 'image/png' })).arrayBuffer());
+        const mkSlot = async (uri: string) => {
+          const b0 = await oCib(new Blob([atlasBytes], { type: 'image/png' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+          let p: any; const parser: any = { options: { manager: new THREE.LoadingManager(), path: '' }, textureLoader: Object.assign(new THREE.ImageBitmapLoader(), { isImageBitmapLoader: true }), json: { textures: [{ source: 0 }], images: [{ uri }], samplers: [] }, parse: (d: any) => d({}), loadTextureImage: async () => { const t = new THREE.Texture(b0); return ((t.flipY = false), (t.needsUpdate = true), t); } };
+          registerSharedTextures({ register: (fn: any) => { p = fn(parser); }, loadAsync: async () => ({}) });
+          const lt: THREE.Texture = await p.loadTexture(0), mat = new THREE.MeshStandardMaterial({ map: lt });
+          mat.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 2, layerCount: 2, pomDepthM: [0.03, 0.03] };
+          const grp = new THREE.Group().add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat)), sc = new THREE.Scene().add(grp);
+          return { lt, grp, sc, mat, dispose: () => { for (const t of (grp.userData.__ashfoxArrCache?.values() ?? []) as Iterable<THREE.Texture>) t.dispose(); (grp.children[0] as THREE.Mesh).geometry.dispose(); ((grp.children[0] as THREE.Mesh).material as THREE.Material).dispose(); lt.dispose(); } };
+        };
+        const loseRestore = async (ren: THREE.WebGLRenderer) => { const g = ren.getContext() as WebGL2RenderingContext, l = ev(ren.domElement, 'webglcontextlost'), re = ev(ren.domElement, 'webglcontextrestored'), ex = g.getExtension('WEBGL_lose_context')!; ex.loseContext(); await l; await wait(5); ex.restoreContext(); await re; await wait(10); };
+        let bmpOpen = 0, bmpClosed = 0;
+        const wrapCib = (fail: () => boolean) => (async (src: any, o?: any) => { if (fail()) throw new Error('decode fail'); const b = await oCib(src, o); bmpOpen++; const cl = b.close.bind(b); b.close = () => { bmpClosed++; cl(); }; return b; }) as typeof createImageBitmap;
+        try {
+          for (const [mode, draws] of [['http404', 120], ['http404', 600], ['rejectFetch', 120], ['rejectFetch', 600], ['badDecode', 120], ['badDecode', 600]] as const) {
+            let attempts = 0, unhandled = 0, reported = 0, failDec = false;
+            const onU = (e: PromiseRejectionEvent) => { e.preventDefault(); unhandled++; }, onE = (e: ErrorEvent) => { e.preventDefault(); reported++; };
+            globalThis.addEventListener('unhandledrejection', onU); globalThis.addEventListener('error', onE);
+            globalThis.fetch = (async (u: any) => { if (!String(u).startsWith('https://ashfox.invalid/')) return oFetch(u); attempts++; if (mode === 'http404') return new Response(null, { status: 404 }); if (mode === 'rejectFetch') throw new TypeError('net fail'); return new Response(atlasBytes, { status: 200, headers: { 'content-type': 'image/png' } }); }) as typeof fetch;
+            globalThis.createImageBitmap = wrapCib(() => failDec && mode === 'badDecode');
+            const rr = new THREE.WebGLRenderer({ antialias: false }), sl = await mkSlot('https://ashfox.invalid/' + mode + '_' + draws + '.png');
+            rr.setSize(16, 16, false); bindWorldRootPom(sl.grp, sl.grp, { quality: 'high' }); rr.render(sl.sc, tc); eq(sl.lt.image, null, mode + ' released');
+            failDec = true; await loseRestore(rr);
+            for (let i = 0; i < draws; i++) { rr.render(sl.sc, tc); if ((i & 31) === 31) await wait(0); }
+            await wait(15); eq(attempts, 1, mode + '@' + draws + ' bounded attempts'); eq(reported, 1, mode + '@' + draws + ' reported'); eq(unhandled, 0, mode + '@' + draws + ' unhandled');
+            if (mode === 'http404' && draws === 120) { globalThis.fetch = (async (u: any) => (String(u).startsWith('https://ashfox.invalid/') ? (attempts++, new Response(atlasBytes, { status: 200, headers: { 'content-type': 'image/png' } })) : oFetch(u))) as typeof fetch; await loseRestore(rr); await wait(15); eq(attempts, 2, 'reactivated on new gen'); ok(Boolean((rr.properties.get([...sl.grp.userData.__ashfoxArrCache.values()][0]) as any).__webglTexture), 'recovered after reactivation'); }
+            sl.dispose(); rr.dispose(); rr.forceContextLoss(); globalThis.removeEventListener('unhandledrejection', onU); globalThis.removeEventListener('error', onE);
+          }
+          // Dual-renderer simultaneous restore: dispose r1 mid-flight, recover r2 with pixel+mip parity, balanced ownership & listeners.
+          let gate!: () => void, gating = false, dualFetches = 0, staleSub3 = 0, liveL = 0;
+          const gateP = new Promise<void>((res) => { gate = res; });
+          const r1 = new THREE.WebGLRenderer({ antialias: false }), r2 = new THREE.WebGLRenderer({ antialias: false }); r1.setSize(16, 16, false); r2.setSize(16, 16, false);
+          for (const ren of [r1, r2]) { const d = ren.domElement, add = d.addEventListener.bind(d), rem = d.removeEventListener.bind(d); d.addEventListener = ((t: any, l: any, o: any) => { if (t === 'webglcontextlost' || t === 'webglcontextrestored') liveL++; return add(t, l, o); }) as any; d.removeEventListener = ((t: any, l: any, o: any) => { if (t === 'webglcontextlost' || t === 'webglcontextrestored') liveL--; return rem(t, l, o); }) as any; }
+          globalThis.fetch = (async (u: any) => { if (!String(u).startsWith('https://ashfox.invalid/')) return oFetch(u); if (gating) { dualFetches++; await gateP; } return new Response(atlasBytes, { status: 200, headers: { 'content-type': 'image/png' } }); }) as typeof fetch;
+          globalThis.createImageBitmap = wrapCib(() => false);
+          const dual = await mkSlot('https://ashfox.invalid/dual.png'); bindWorldRootPom(dual.grp, dual.grp, { quality: 'high' });
+          r1.render(dual.sc, tc); r2.render(dual.sc, tc); eq(dual.lt.image, null, 'dual released'); await wait(20);
+          gating = true;
+          const g1 = r1.getContext() as WebGL2RenderingContext, g2 = r2.getContext() as WebGL2RenderingContext, oSub1 = g1.texSubImage3D.bind(g1);
+          g1.texSubImage3D = (...a: any[]) => (staleSub3++, oSub1(...a));
+          const [l1, re1, l2, re2] = [ev(r1.domElement, 'webglcontextlost'), ev(r1.domElement, 'webglcontextrestored'), ev(r2.domElement, 'webglcontextlost'), ev(r2.domElement, 'webglcontextrestored')];
+          const ex1 = g1.getExtension('WEBGL_lose_context')!, ex2 = g2.getExtension('WEBGL_lose_context')!;
+          ex1.loseContext(); ex2.loseContext(); await Promise.all([l1, l2]); await wait(5);
+          ex1.restoreContext(); ex2.restoreContext(); await Promise.all([re1, re2]); await wait(10);
+          eq(dualFetches, 1, 'coalesced dual fetch'); r1.dispose(); gate(); await wait(30);
+          eq(staleSub3, 0, 'zero stale uploads to disposed r1');
+          const dArr = [...dual.grp.userData.__ashfoxArrCache.values()][0] as THREE.DataArrayTexture, dGl = (r2.properties.get(dArr) as { __webglTexture: WebGLTexture }).__webglTexture;
+          const dFbo = g2.createFramebuffer()!, dPx = new Uint8Array(4); g2.bindFramebuffer(g2.FRAMEBUFFER, dFbo);
+          g2.framebufferTextureLayer(g2.FRAMEBUFFER, g2.COLOR_ATTACHMENT0, dGl, 0, 0); g2.readPixels(0, 0, 1, 1, g2.RGBA, g2.UNSIGNED_BYTE, dPx); eq(Array.from(dPx).join(','), '255,0,0,255', 'dual layer0 px');
+          g2.framebufferTextureLayer(g2.FRAMEBUFFER, g2.COLOR_ATTACHMENT0, dGl, 0, 1); g2.readPixels(0, 0, 1, 1, g2.RGBA, g2.UNSIGNED_BYTE, dPx); eq(Array.from(dPx).join(','), '10,20,30,255', 'dual layer1 seam');
+          g2.readPixels(1, 1, 1, 1, g2.RGBA, g2.UNSIGNED_BYTE, dPx); eq(Array.from(dPx).join(','), '128,200,255,255', 'dual layer1 far');
+          g2.framebufferTextureLayer(g2.FRAMEBUFFER, g2.COLOR_ATTACHMENT0, dGl, 1, 0); g2.readPixels(0, 0, 1, 1, g2.RGBA, g2.UNSIGNED_BYTE, dPx); ok(dPx[0]! > 80 && dPx[1]! > 80 && dPx[2]! > 30, 'dual mip1 ' + Array.from(dPx).join(','));
+          g2.bindFramebuffer(g2.FRAMEBUFFER, null); g2.deleteFramebuffer(dFbo);
+          const beforeSwap = liveL; for (let i = 0; i < 4; i++) { const sw = await mkSlot('https://ashfox.invalid/swap_' + i + '.png'); bindWorldRootPom(sw.grp, sw.grp, { quality: 'high' }); r2.render(sw.sc, tc); sw.dispose(); }
+          eq(liveL, beforeSwap, 'zero listener growth across slot swaps');
+          dual.dispose(); r2.dispose(); r2.forceContextLoss(); r1.forceContextLoss(); eq(bmpClosed, bmpOpen, 'balanced reloaded bitmap closes');
+        } finally { globalThis.fetch = oFetch; globalThis.createImageBitmap = oCib; THREE.Cache.enabled = prevCache; }
         return { ok: mounted.length };
       } finally { URL.revokeObjectURL(hUrl); for (const u of urls.values()) URL.revokeObjectURL(u); r.dispose(); r.forceContextLoss(); }
     }`,

@@ -159,10 +159,12 @@ export function releaseTextureImageAfterUpload(tex: THREE.Texture): boolean {
   return true;
 }
 
-async function fetchReloadBitmap(url: string): Promise<ImageBitmap | null> {
-  if (typeof fetch !== 'function' || typeof createImageBitmap !== 'function') return null;
+async function fetchReloadBitmap(url: string): Promise<ImageBitmap> {
+  if (typeof fetch !== 'function' || typeof createImageBitmap !== 'function') {
+    throw new Error(`Texture reload unavailable: ${url}`);
+  }
   const res = await fetch(url);
-  if (!res.ok) return null;
+  if (!res.ok) throw new Error(`Texture reload failed (${res.status}): ${url}`);
   const blob = await res.blob();
   const bitmap = await createImageBitmap(blob, {
     premultiplyAlpha: 'none',
@@ -172,11 +174,16 @@ async function fetchReloadBitmap(url: string): Promise<ImageBitmap | null> {
   return bitmap;
 }
 
+function reloadDescriptorKey(desc: OwnedBitmapReloadDescriptor): string {
+  return desc.version && desc.version !== desc.key ? `${desc.key}\0${desc.version}` : desc.key;
+}
+
 /** Coalesces concurrent reloads for the same versioned descriptor; caller receives a retained bitmap. */
 export async function reloadTextureSource(
   desc: OwnedBitmapReloadDescriptor,
 ): Promise<ImageBitmap | null> {
-  let entry = inflightBitmapReloads.get(desc.key);
+  const cacheKey = reloadDescriptorKey(desc);
+  let entry = inflightBitmapReloads.get(cacheKey);
   if (!entry) {
     entry = {
       promise: desc.reload(),
@@ -186,17 +193,17 @@ export async function reloadTextureSource(
     const created = entry;
     void created.promise.then(
       () => {
-        if (inflightBitmapReloads.get(desc.key) === created) {
-          inflightBitmapReloads.delete(desc.key);
+        if (inflightBitmapReloads.get(cacheKey) === created) {
+          inflightBitmapReloads.delete(cacheKey);
         }
       },
       () => {
-        if (inflightBitmapReloads.get(desc.key) === created) {
-          inflightBitmapReloads.delete(desc.key);
+        if (inflightBitmapReloads.get(cacheKey) === created) {
+          inflightBitmapReloads.delete(cacheKey);
         }
       },
     );
-    inflightBitmapReloads.set(desc.key, entry);
+    inflightBitmapReloads.set(cacheKey, entry);
   }
   entry.waiters += 1;
   let shared: ImageBitmap | null = null;
@@ -208,8 +215,8 @@ export async function reloadTextureSource(
     entry.waiters -= 1;
     if (entry.waiters === 0 && !entry.released) {
       entry.released = true;
-      if (inflightBitmapReloads.get(desc.key) === entry) {
-        inflightBitmapReloads.delete(desc.key);
+      if (inflightBitmapReloads.get(cacheKey) === entry) {
+        inflightBitmapReloads.delete(cacheKey);
       }
       if (shared) releaseOwnedBitmap(shared);
       else
