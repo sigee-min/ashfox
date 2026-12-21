@@ -503,9 +503,12 @@ vec4 ashfoxEvalNativeAerial(vec3 camPos, vec3 worldPos, float refY, float densit
 // @ashfox:generated-end aerial
 vec4 worldFog(vec3 worldPos, float access) {
   float distM = length(worldPos - cameraPosition);
-  // Bring forward Mie atmospheric glare closer to the camera so backlit masonry picks up subtle haze.
-  float mieFade = smoothstep(6.0, 72.0, distM);
-  return ashfoxEvalNativeAerial(cameraPosition, worldPos, uAerialRefY, uAerialFogDensity, uAerialHeightFalloff, vec2(uAerialMistAltitude, uAerialMistDensity), uAerialHorizonBase, uAerialHorizonRayleigh, uAerialHorizonMie * mieFade, uAerialUpperRayleigh, uAerialSunDir, access, uCameraSubterraneanFactor);
+  float storm = smoothstep(0.0035, 0.01, uAerialFogDensity);
+  // Keep nearby clear air strictly neutral while wrapping distant silhouettes cleanly in storm mist.
+  float nearFade = smoothstep(mix(24.0, 8.0, storm), mix(78.0, 32.0, storm), distM);
+  float mieFade = smoothstep(mix(26.0, 8.0, storm), mix(140.0, 56.0, storm), distM);
+  vec4 f = ashfoxEvalNativeAerial(cameraPosition, worldPos, uAerialRefY, uAerialFogDensity, uAerialHeightFalloff, vec2(uAerialMistAltitude, uAerialMistDensity), uAerialHorizonBase, uAerialHorizonRayleigh, uAerialHorizonMie * mieFade, uAerialUpperRayleigh, uAerialSunDir, access, uCameraSubterraneanFactor);
+  return vec4(f.rgb, f.a * nearFade);
 }
 
 // @section vert_body
@@ -821,12 +824,9 @@ if (ashfoxIblDesat > 0.001) {
         float ext = exp(-(t0 * ashfoxAirExtSigma + dPerp * ashfoxLocalExt));
         ashfoxWarmHaze += pointLights[i].color * (scat * vis * ext * ashfoxHazeSigma * 0.095);
       }
-      // Keep warm point-light haze separate from cool night skylight and roll off softly in HDR.
-      float ashfoxCoolLuma = dot(uAshfoxLampHazeCoolTint, vec3(0.2126, 0.7152, 0.0722));
-      vec3 ashfoxRainTint = mix(uAshfoxLampHazeCoolTint, vec3(ashfoxCoolLuma), clamp(uAshfoxRainIntensity, 0.0, 1.0) * 0.88);
-      vec3 ashfoxCoolSub = ashfoxRainTint * (1.0 - exp(-ashfoxFragDist * ashfoxAirExtSigma)) * 0.025;
+      // Keep warm point-light haze strictly additive within each lamp's local sphere; worldFog owns aerial scatter.
       vec3 ashfoxCapped = ashfoxWarmHaze / (vec3(1.0) + ashfoxWarmHaze / max(ashfoxHdrCap, 0.001));
-      gl_FragColor.rgb += ashfoxCapped + ashfoxCoolSub * (1.0 - clamp(dot(ashfoxCapped, vec3(0.2126, 0.7152, 0.0722)) * 2.0, 0.0, 1.0));
+      gl_FragColor.rgb += ashfoxCapped;
     }
   }
 }

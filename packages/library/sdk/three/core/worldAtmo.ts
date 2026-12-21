@@ -34,6 +34,7 @@ import {
   computeStageEmissiveGain,
   computeWorldStageParams,
   evalPhysicalSkyHorizonBasis,
+  nightStormHorizonLuma,
   resolveWorldAtmoStage,
   type ResolvedWorldAtmoStage,
 } from './worldAtmoMath';
@@ -508,7 +509,6 @@ const CSM_SHADOW_NORMAL_BIAS = 0.045;
 const CSM_SHADOW_RADIUS = 2.0;
 const SUN_DAY_BASE = 2.97;
 const BLOCK_LIGHT_BOUNCE_GAIN = 0.85;
-const DAY_AERIAL_MIE_SCALE = 1.15;
 const NIGHT_WATER_SKY_SCALE = 0.11;
 const NIGHT_FOG_SCALE = 0.032;
 
@@ -518,15 +518,12 @@ function scaleAerialForDaylight(
   gradeMie: THREE.Vector3,
   gradeWarm: THREE.Vector3,
   gradeMieMix: number,
-  horizonDaylight: number,
 ): void {
   aerial.uAerialHorizonBase.value.multiply(gradeHorizon);
   aerial.uAerialHorizonRayleigh.value.multiply(gradeHorizon);
   aerial.uAerialUpperRayleigh.value.multiply(gradeHorizon);
   gradeMie.copy(gradeHorizon).lerp(gradeWarm, gradeMieMix);
-  aerial.uAerialHorizonMie.value
-    .multiply(gradeMie)
-    .multiplyScalar(1 + (DAY_AERIAL_MIE_SCALE - 1) * horizonDaylight);
+  aerial.uAerialHorizonMie.value.multiply(gradeMie);
 }
 
 function scaleWaterSky(
@@ -776,10 +773,12 @@ const syncRainMistAerial = (
   horizonDaylight: number,
 ): void => {
   if (rainHaze <= 0) return;
-  const mistMix = rainHaze * 0.48;
-  blendRainMistInto(aerial.uAerialHorizonBase.value, mistMix, 0.006 + 0.56 * horizonDaylight, true);
-  blendRainMistInto(aerial.uAerialHorizonRayleigh.value, mistMix, 0, false);
-  blendRainMistInto(aerial.uAerialUpperRayleigh.value, mistMix, 0, false);
+  const mistMix = rainHaze * (0.48 + 0.34 * (1 - horizonDaylight));
+  const nightFloor = nightStormHorizonLuma(rainHaze, horizonDaylight);
+  const minLuma = nightFloor + 0.3 * horizonDaylight;
+  blendRainMistInto(aerial.uAerialHorizonBase.value, mistMix, minLuma, true, horizonDaylight);
+  blendRainMistInto(aerial.uAerialHorizonRayleigh.value, mistMix, 0, false, horizonDaylight);
+  blendRainMistInto(aerial.uAerialUpperRayleigh.value, mistMix, 0, false, horizonDaylight);
 };
 
 const syncFogAndClear = (
@@ -797,8 +796,16 @@ const syncFogAndClear = (
     haze.g * gradeHorizon.y * fogMul,
     haze.b * gradeHorizon.z * fogMul,
   );
-  if (rainHaze > 0)
-    blendRainMistInto(gradeMie, rainHaze * 0.42, 0.005 + 0.56 * horizonDaylight, true);
+  if (rainHaze > 0) {
+    const nightFloor = nightStormHorizonLuma(rainHaze, horizonDaylight);
+    blendRainMistInto(
+      gradeMie,
+      rainHaze * (0.48 + 0.34 * (1 - horizonDaylight)),
+      nightFloor + 0.3 * horizonDaylight,
+      true,
+      horizonDaylight,
+    );
+  }
   if (fog) {
     fog.color.setRGB(gradeMie.x, gradeMie.y, gradeMie.z);
     fog.density = fogDensity;
@@ -1336,14 +1343,7 @@ export function createAshfoxWorldAtmosphere(
     );
     skyU.uRainHaze.value = p.rainHaze;
     gradeHorizon.copy(skyU.uGradeCool.value).lerp(skyU.uGradeWarm.value, p.gradeHorizonMix);
-    scaleAerialForDaylight(
-      aerial,
-      gradeHorizon,
-      gradeMie,
-      skyU.uGradeWarm.value,
-      p.gradeMieMix,
-      p.horizonDaylight,
-    );
+    scaleAerialForDaylight(aerial, gradeHorizon, gradeMie, skyU.uGradeWarm.value, p.gradeMieMix);
     syncRainMistAerial(aerial, p.rainHaze, p.horizonDaylight);
     syncAerialMeta(
       aerial,

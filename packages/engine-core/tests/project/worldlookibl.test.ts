@@ -196,7 +196,11 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
     assert.ok(Math.abs(dry![2]! - rec![2]!) < 1e-6 && dry![4] === rec![4], `${label} recovered`);
     assert.ok(heavy![4]! <= dry![4]! && heavy![5]! <= dry![5]!, `${label} low chroma under rain`);
     const c = [5, 15, 30, 60].map((d) => Math.exp(-(heavy![2]! - dry![2]!) * d));
-    assert.ok(c[0]! > 0.8 && c[1]! > 0.35 && c[2]! < 0.6 && c[3]! < 0.35, `${label} contrast=${c}`);
+    // Re-derived for the single storm fog multiplier (1 + rainHaze * 3.5; delta = 7.1x base fog).
+    assert.ok(
+      c[0]! > 0.85 && c[1]! > 0.65 && c[2]! < 0.65 && c[3]! < 0.45,
+      `${label} contrast=${c}`,
+    );
     if (id === 0) {
       const [dryO, hvyO, recO] = [dry!.slice(7, 10), heavy!.slice(7, 10), rec!.slice(7, 10)];
       const [dryR, hvyR, recR] = [dry!.slice(10, 13), heavy!.slice(10, 13), rec!.slice(10, 13)];

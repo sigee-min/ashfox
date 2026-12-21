@@ -127,9 +127,9 @@ vec4 ashfoxCloudLayerState(
 ) {
   float s = clamp(storm, 0.0, 1.0);
   float cov0 = clamp(coverage, 0.0, 1.0);
-  float effCover = mix(cov0, max(cov0, 0.92), s);
-  float effDensity = max(density, 0.0) * (1.0 + s * 0.85);
-  float effContrast = max(contrast, 0.0) * (1.0 + s * 0.40);
+  float effCover = mix(cov0, max(cov0, 0.88), s);
+  float effDensity = max(density, 0.0) * (1.0 + s * 0.45);
+  float effContrast = max(contrast, 0.0) * (1.0 + s * 0.55);
   float slabThick = mix(145.0, 290.0, effCover);
   return vec4(effCover, effDensity, effContrast, slabThick);
 }

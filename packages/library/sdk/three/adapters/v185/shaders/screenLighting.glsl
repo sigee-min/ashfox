@@ -89,9 +89,9 @@ vec4 ashfoxSlFetchGiCell(float slot, vec3 cell, float stride, float cols) {
   return vec4(s.rgb * uAshfoxGiRadianceDecode, s.a);
 }
 
-vec3 ashfoxSlSampleVoxelGi(vec3 viewPos, vec3 viewNorm) {
+vec4 ashfoxSlSampleVoxelGi(vec3 viewPos, vec3 viewNorm) {
   int count = int(uAshfoxGiOrigin.w + 0.5);
-  if (uAshfoxGiReady <= 0.5 || count <= 0) return vec3(0.0);
+  if (uAshfoxGiReady <= 0.5 || count <= 0) return vec4(0.0);
   vec3 worldPos = (uInvView * vec4(viewPos, 1.0)).xyz;
   vec3 worldNorm = ashfoxSlSafeNorm(mat3(uInvView) * viewNorm);
   float core = max(uAshfoxGiGrid.x, 1.0);
@@ -112,10 +112,10 @@ vec3 ashfoxSlSampleVoxelGi(vec3 viewPos, vec3 viewNorm) {
       break;
     }
   }
-  if (slot < -0.5) return vec3(0.0);
+  if (slot < -0.5) return vec4(0.0);
   vec3 c = clamp(floor(cellF - brickF * core) + halo, vec3(0.0), vec3(stride - 1.0));
   vec4 s = ashfoxSlFetchGiCell(slot, c, stride, cols);
-  return max(s.rgb, vec3(0.0)) * clamp(s.a, 0.0, 1.0);
+  return vec4(max(s.rgb, vec3(0.0)), clamp(s.a, 0.0, 1.0));
 }
 
 void main() {
@@ -146,6 +146,7 @@ void main() {
 
   vec3 giAccum = vec3(0.0);
   float giWeight = 0.0;
+  float giHits = 0.0;
   float contactOcc = 0.0;
 
   for (int d = 0; d < 8; d++) {
@@ -181,15 +182,16 @@ void main() {
       if (!hitGi && depthDiff < thicknessM && (cosHit > 0.18 || texture(uEmissiveTex, sUv).a > 0.5)) {
         vec3 sCol = max(texture(uSceneColorTex, sUv).rgb, vec3(0.0));
         vec4 sEm = texture(uEmissiveTex, sUv);
-        // Emissive lanterns carry richer local color bleed onto wet masonry and walls.
-        vec3 rad = sCol + max(sEm.rgb, vec3(0.0)) * sEm.a * 1.05;
-        // Soft Karis clamp suppresses HDR mirror/firefly rings while keeping warm lantern pools rich.
+        // Scene color already includes emission; take max to prevent double-counting emissive cores.
+        vec3 rad = max(sCol, max(sEm.rgb, vec3(0.0)) * sEm.a);
+        // True Karis average weight suppresses isolated fireflies without dimming constant radiance.
         float lum = ashfoxSlLuma(rad);
-        rad /= (1.0 + lum * 0.55);
+        float karis = 1.0 / (1.0 + lum * 0.25);
         float distFall = 1.0 / (1.0 + dist * dist * invR2);
-        float w = cosSurf * mix(0.45, 1.0, cosHit) * distFall;
+        float w = cosSurf * mix(0.45, 1.0, cosHit) * distFall * karis;
         giAccum += rad * w;
         giWeight += w;
+        giHits += 1.0;
         hitGi = true;
       }
     }
@@ -220,10 +222,16 @@ void main() {
   }
 
   // Lambertian normalization (1 / PI) keeps screen-space SSGI in the same radiometric units as DDA.
-  vec3 ssgi = giWeight > 1e-4 ? (giAccum / max(dirs * 0.55, giWeight)) * 0.31830989 : vec3(0.0);
+  vec3 ssgiRad = giWeight > 1e-4 ? (giAccum / giWeight) * 0.31830989 : vec3(0.0);
+  float ssgiConf = clamp(giHits / dirs, 0.0, 1.0);
   // Resident 1 m voxel DDA: occluded diffuse color bleeding + finite area emitter soft shadows.
   float areaShadowVis = 1.0;
   float ddaResolvedFrac = 0.0;
+  vec3 ddaRad = vec3(0.0);
+  vec3 cBase = max(texture(uSceneColorTex, vUv).rgb, vec3(0.0));
+  float cLum = ashfoxSlLuma(cBase);
+  // Dark-safe receiver reflectance prevents black objects (iron lanterns, railings) from turning silver.
+  vec3 recvAlb = (cLum > 1e-4 ? clamp(cBase / cLum, vec3(0.0), vec3(2.0)) : vec3(0.0)) * min(0.85, cLum * 2.2);
 #ifdef ASHFOX_VOXEL_DDA_AVAILABLE
   if (uAshfoxRayReady > 0.5 && uAshfoxRayMaxSteps > 0) {
     vec3 worldPos = (uInvView * vec4(viewPos, 1.0)).xyz;
@@ -264,13 +272,7 @@ void main() {
       }
       if (resolvedRays > 0.5) {
         ddaResolvedFrac = resolvedRays / float(uAshfoxRayGiRays);
-        vec3 voxelBleed = giRayAccum / resolvedRays;
-        // Modulate 1 m DDA diffuse bounce by the receiving surface's linear diffuse albedo:
-        // exact resident voxel albedo for solid blocks, or dark-safe scene reflectance for
-        // non-voxel props (black iron lanterns, railings, lamp posts) so they never turn silver.
-        vec3 cBase = max(texture(uSceneColorTex, vUv).rgb, vec3(0.0));
-        float cLum = ashfoxSlLuma(cBase);
-        vec3 recvAlb = (cLum > 1e-4 ? clamp(cBase / cLum, vec3(0.0), vec3(2.0)) : vec3(0.0)) * min(0.85, cLum * 2.2);
+        ddaRad = giRayAccum / resolvedRays;
         vec3 probePos = worldPos - worldNorm * 0.35;
         ivec3 recvCell = ivec3(floor(probePos));
         ivec3 recvBrick = ivec3(floor(vec3(recvCell) * 0.125));
@@ -279,9 +281,6 @@ void main() {
           vec4 recvGeom = texelFetch(uAshfoxRayGeom3D, ashfoxRayPoolTexel(recvSlot, recvCell - recvBrick * 8), 0);
           if (recvGeom.a >= 0.5) recvAlb = recvGeom.rgb;
         }
-        voxelBleed *= recvAlb;
-        // Replace screen bounce across the fraction resolved by 1 m DDA (zero double-counting).
-        ssgi = mix(ssgi, voxelBleed, ddaResolvedFrac);
       }
     }
     // 2. Finite lantern & window emitter area shadows (top-2 contributing emitters per pixel).
@@ -329,15 +328,17 @@ void main() {
     }
   }
 #endif
-  // Subtract overlapping W1 offscreen voxel GI irradiance without erasing 1 m DDA color bleed.
-  if (uAshfoxGiReady > 0.5) {
-    vec3 voxelIrr = ashfoxSlSampleVoxelGi(viewPos, viewNorm);
-    float voxelLum = ashfoxSlLuma(voxelIrr);
-    float ssgiLum = ashfoxSlLuma(ssgi);
-    float overlapSub = mix(0.85, 0.35, ddaResolvedFrac);
-    float residualMask = clamp(1.0 - voxelLum / max(ssgiLum + voxelLum, 0.06), 0.0, 1.0);
-    ssgi = max(ssgi - voxelIrr * overlapSub, vec3(0.0)) * mix(residualMask, 1.0, ddaResolvedFrac * 0.65);
-  }
+  // Single normalized partition across R3 DDA, confidence-weighted W2-C SSGI, and W1 residual.
+  // Identical constant-radiance inputs remain strictly invariant as coverage shifts between estimators.
+  vec4 w1Sample = uAshfoxGiReady > 0.5 ? ashfoxSlSampleVoxelGi(viewPos, viewNorm) : vec4(0.0);
+  vec3 w1Rad = w1Sample.rgb * 0.31830989;
+  float wDda = clamp(ddaResolvedFrac, 0.0, 1.0);
+  float remDda = 1.0 - wDda;
+  float wSsgi = remDda * ssgiConf;
+  float wW1 = (remDda - wSsgi) * w1Sample.a;
+  float wTotal = wDda + wSsgi + wW1;
+  vec3 indirectIrr = wTotal > 1e-4 ? (ddaRad * wDda + ssgiRad * wSsgi + w1Rad * wW1) / wTotal : vec3(0.0);
+  vec3 ssgi = indirectIrr * recvAlb;
 
   float contactVis = (1.0 - clamp((contactOcc / dirs) * 1.15, 0.0, 0.75)) * mix(0.28, 1.0, areaShadowVis);
   outScreenLight = vec4(max(ssgi, vec3(0.0)), clamp(contactVis, 0.2, 1.0));
@@ -493,11 +494,13 @@ void main() {
   float residualOcc = clamp(contactVis / max(macroAo, 0.25), 0.25, 1.0);
   float contactFactor = mix(1.0, residualOcc, clamp(uContactStrength, 0.0, 1.0));
 
+  // Separate emission so contact shadow occlusion never attenuates emissive cores.
+  vec3 emOut = max(em.rgb, vec3(0.0)) * em.a;
+  vec3 nonEmBase = max(base - emOut, vec3(0.0));
   // Suppress diffuse bounce on smooth/metallic/puddle films (SSR handles specular).
   float rough = clamp(mat.r, 0.04, 1.0);
   float specMask = clamp(max(mat.g, mat.b), 0.0, 1.0);
   float diffuseMask = smoothstep(0.08, 0.55, rough) * (1.0 - specMask);
-  // When DDA is inactive, screen-space emissive bounce still illuminates rough dark walls in shadow.
-  vec3 lit = base * contactFactor + max(sl.rgb, vec3(0.0)) * (uSsgiIntensity * diffuseMask);
+  vec3 lit = nonEmBase * contactFactor + max(sl.rgb, vec3(0.0)) * (uSsgiIntensity * diffuseMask) + emOut;
   outSceneLit = vec4(lit * scene.a, scene.a);
 }

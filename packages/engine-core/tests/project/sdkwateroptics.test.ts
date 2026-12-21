@@ -448,7 +448,8 @@ vec4 ashfoxTestWaveSurface() {
     );
     assert.ok(luma(cp[5]!) < luma(cp[3]!) - 0.01, 'dense bed');
     assert.ok(luma(cp[8]!) < luma(cp[6]!) && luma(cp[9]!) < luma(cp[7]!), 'contrast');
-    assert.ok(br(cp[10]!) < br(cp[2]!) * 0.9 && luma(cp[11]!) < luma(cp[3]!), 'ashfall');
+    // With nearFade = 0 at 4.5 m, bedCam tests neutral ashfall reflection desaturation (no near cave fog).
+    assert.ok(br(cp[10]!) < br(cp[2]!) * 0.9 && br(cp[11]!) < br(cp[3]!) * 0.95, 'ashfall');
     assert.ok(cv[0]! > 0.9 && cv[1]! < 0.2 && cv[2]! > 0.9 && cv[3]! < 0.6, `stale env: ${cv}`);
     assert.deepEqual(
       cs,

@@ -145,10 +145,21 @@ registerTest(
     ]);
 
     for (const { name, fogIdx, skyIdx } of horizonPairs) {
+      const s = stages.find((st) => st.name === name)!;
       const fog = aerialRows![fogIdx]!;
       const sky = aerialRows![skyIdx]!;
       assert.ok(fog[3] >= 0 && fog[3] <= 0.9601, name);
-      for (let c = 0; c < 3; c++) assert.ok(Math.abs(fog[c]! - sky[c]!) < 0.05, name);
+      // Remove directional sunAlign alpenglow vs isotropic basis mean (0.34) before parity check.
+      const sl = Math.hypot(...s.sunDir);
+      const t = Math.max(0, Math.min(1, (s.sunDir[1] / sl + 0.08) / 0.12));
+      const alpEnv = t * t * (3 - 2 * t) * Math.min(1.5, Math.max(0, s.alp));
+      const cosT = Math.max(0, s.sunDir[0] / sl);
+      const alpDelta = Math.exp(-0.001 * 5.5) * (0.2 + 0.8 * cosT * cosT) - 0.34;
+      const alpGl = [0.24, 0.11, 0.03] as const;
+      for (let c = 0; c < 3; c++) {
+        const res = fog[c]! - (sky[c]! - s.sunCol[c]! * alpGl[c]! * alpEnv * alpDelta);
+        assert.ok(Math.abs(res) < 0.05, `${name}[${c}] residual=${res}`);
+      }
     }
     const [zNoon, hNoon, mNight, cZero, c3, dryAir, caveAir] = skyRows!;
     assert.ok(zNoon![2]! / zNoon![0]! > hNoon![2]! / hNoon![0]!);
@@ -175,9 +186,9 @@ registerTest(
     assert.deepEqual([...rip![0]!.slice(0, 3), ...rip![1]!.slice(0, 3)], [0, 1, 0, 0, 1, 0]);
     assert.ok(Math.abs(rip![2]![0]!) + Math.abs(rip![2]![2]!) > 1e-4);
     assert.ok(rip![3]!.slice(0, 3).every((v) => v >= 0 && v < 30));
-    const mist = (mix: number, minLuma: number, rgb: V3, tinted = true) => {
+    const mist = (mix: number, minLuma: number, rgb: V3, tinted = true, day = 1) => {
       const t = { x: rgb[0], y: rgb[1], z: rgb[2] };
-      return (blendRainMistInto(t, mix, minLuma, tinted), [t.x, t.y, t.z] as const);
+      return (blendRainMistInto(t, mix, minLuma, tinted, day), [t.x, t.y, t.z] as const);
     };
     const [dim, bright, chr] = [
       [0.04, 0.04, 0.04],
@@ -195,23 +206,23 @@ registerTest(
             [d - 1e-7, d + 1e-7],
             [d + 1e-7, d - 1e-7],
           ] as const) {
-            const a = mist(mix, off + 0.56 * d0, rgb);
-            const b = mist(mix, off + 0.56 * d1, rgb);
+            const a = mist(mix, off + 0.56 * d0, rgb, true, d0);
+            const b = mist(mix, off + 0.56 * d1, rgb, true, d1);
             for (let c = 0; c < 3; c++)
               assert.ok(Math.abs(a[c]! - b[c]!) < 1e-4, `step ${off}/${edge}/${rgb[0]}/${c}`);
           }
         }
       }
       assert.deepEqual(mist(0, off + 0.56, chr), chr);
-      for (const [ml, rgb, want, tinted] of [
-        [off, [0.001, 0.001, 0.001], 0.022, true],
-        [off, bright, 0.6, true],
-        [off + 0.56, dim, 0.28, true],
-        [off + 0.56, bright, 0.34, true],
-        [0, dim, 0.04, false],
-        [off + 0.56, dim, off + 0.56, false],
+      for (const [ml, rgb, want, tinted, day] of [
+        [off, [0.001, 0.001, 0.001], off, true, 0],
+        [off, bright, 0.6, true, 0],
+        [off + 0.56, dim, 0.28, true, 1],
+        [off + 0.56, bright, 0.34, true, 1],
+        [0, dim, 0.04, false, 0],
+        [off + 0.56, dim, off + 0.56, false, 1],
       ] as const) {
-        const out = mist(mix, ml, rgb, tinted);
+        const out = mist(mix, ml, rgb, tinted, day);
         for (let c = 0; c < 3; c++)
           assert.ok(Math.abs(out[c]! - (rgb[c] + (want - rgb[c]) * mix)) < 1e-9, `end ${ml}`);
       }

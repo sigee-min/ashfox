@@ -117,7 +117,13 @@ export async function run() {
   const origRender = renderer.render.bind(renderer);
   renderer.render = (sc, cm) => {
     const u = (sc.children[0] as THREE.Mesh | undefined)?.material as THREE.ShaderMaterial | undefined;
-    if (u?.uniforms?.uEnvHorizon) draws.push(['ssr', u.uniforms.uHistoryValid.value, ...u.uniforms.uEnvHorizon.value.toArray(), ...u.uniforms.uEnvZenith.value.toArray()]);
+    if (u?.uniforms?.uEnvHorizon && u?.uniforms?.uHistoryValid)
+      draws.push([
+        'ssr',
+        u.uniforms.uHistoryValid.value,
+        ...u.uniforms.uEnvHorizon.value.toArray(),
+        ...u.uniforms.uEnvZenith.value.toArray(),
+      ]);
     else if (u?.uniforms?.uUseTaa && u?.uniforms?.uBaseAlpha) draws.push(['taa', u.uniforms.uHistoryValid.value]);
     return origRender(sc, cm);
   };
@@ -649,6 +655,27 @@ export async function run() {
   const bTexAfterDisp = renderer.info.memory.textures;
   const basinRes = { wet: bWet, dry: bDry, sh: bSh, off: bOff, vert: bVert, arr: bArr, wat: bWat, ord: bOrd, borrowedDisp: bBorrowedDisp, ownedReleased: bTexBeforeDisp - bTexAfterDisp };
   [bM0, bMS, bM1, bMV, bWatM].forEach((m) => m.geometry.dispose()); bMat.dispose(); bOwnerMat.dispose(); bWatMat.dispose(); bNorm.dispose(); bOrm.dispose(); bArrN.dispose(); bArrO.dispose(); bRt.dispose();
+  const slGlsl = postGlsl.split('// @section compositeFrag')[1]!;
+  const maxSamplers = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number;
+  const sampTypes = [gl.SAMPLER_2D, gl.SAMPLER_2D_SHADOW, gl.SAMPLER_2D_ARRAY, gl.SAMPLER_2D_ARRAY_SHADOW, gl.SAMPLER_3D, gl.SAMPLER_CUBE, gl.SAMPLER_CUBE_SHADOW];
+  const progSamplers = (mat: THREE.ShaderMaterial) => {
+    const p = (renderer.properties.get(mat) as any)?.currentProgram?.program as WebGLProgram | undefined;
+    if (!p) return -1;
+    let n = 0;
+    for (let i = 0, c = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < c; i++) {
+      const info = gl.getActiveUniform(p, i);
+      if (info && sampTypes.includes(info.type)) n += info.size;
+    }
+    return n;
+  };
+  const v1Samplers = {
+    max: maxSamplers,
+    composite: progSamplers((graph as any).pipe.mats.composite),
+    ssr: progSamplers((graph as any).pipe.mats.ssr),
+    slTrace: progSamplers((graph as any).pipe.screenLighting.traceMat),
+    hasNoEnvFloor: !postGlsl.includes('envFloor'),
+    skipsWater: slGlsl.includes('isWaterPx'),
+  };
   const glErr = gl.getError();
   graph.dispose(); renderer.dispose();
   const dsState = [
@@ -659,7 +686,7 @@ export async function run() {
     dsBindCalls,
     dsUnbindCalls,
   ];
-  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, projCheck, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, vigCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes, lRes, aeBnd, aeLive, aeMan, wgRough, aoRes, hbRes, basinRes, filmRes, wetFloors };
+  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, projCheck, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, vigCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes, lRes, aeBnd, aeLive, aeMan, wgRough, aoRes, hbRes, basinRes, filmRes, wetFloors, v1Samplers };
 }
 `;
 
@@ -766,6 +793,14 @@ const runSkyWebgl = async (): Promise<void> => {
     };
     filmRes: Record<'def' | 'sat0' | 'noSh' | 'noHi' | 'isoA' | 'isoB' | 'isoA2', number[][]>;
     wetFloors: [number, number][];
+    v1Samplers: {
+      max: number;
+      composite: number;
+      ssr: number;
+      slTrace: number;
+      hasNoEnvFloor: boolean;
+      skipsWater: boolean;
+    };
   }>(BROWSER_SKY, undefined, path.resolve(__dirname, '../support'));
   assert.equal(r.glErr, 0, 'zero WebGL2 errors during direct sky + post camera optics');
   for (const [mode, px] of Object.entries(r.skyPixels)) {
@@ -1132,6 +1167,16 @@ const runSkyWebgl = async (): Promise<void> => {
     wf: w0![0] < w12![0] && w12![0] < w35![0] && w12![1] > w12![0] + 50,
   }))
     assert.ok(ok, `${k}: ${JSON.stringify(k === 'wf' ? r.wetFloors : r.filmRes)}`);
+  const v1s = r.v1Samplers;
+  assert.ok(
+    v1s.composite > 0 &&
+      v1s.composite <= 16 &&
+      v1s.ssr <= 16 &&
+      v1s.slTrace <= 16 &&
+      v1s.hasNoEnvFloor &&
+      v1s.skipsWater,
+    `v1Samplers=${JSON.stringify(v1s)}`,
+  );
   console.log('worldpostfx: quality specs + direct WebGL2 sky + auto-exposure/TAA verified');
 };
 
