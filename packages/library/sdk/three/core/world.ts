@@ -161,7 +161,6 @@ interface WorldInteriorPropRef {
   readonly pos: THREE.Vector3;
   readonly showDistSq: number;
   readonly hideDistSq: number;
-  readonly windowKeepAlive: boolean;
   readonly authoredVisible: boolean;
   visible: boolean;
 }
@@ -341,9 +340,8 @@ const mountSingleInteriorHolder = (
       pos: obj.getWorldPosition(new THREE.Vector3()),
       showDistSq: showDist * showDist,
       hideDistSq: hideDist * hideDist,
-      windowKeepAlive: showDist >= INTERIOR_PROP_SHOW_M,
       authoredVisible: obj.visible,
-      visible: obj.visible,
+      visible: false,
     });
     markInteriorPropTree(obj, meshes);
   });
@@ -362,19 +360,12 @@ const disposeHolderSkeletons = (holder: THREE.Object3D): void => {
   });
 };
 
-const syncPropVisibility = (
-  p: InteriorPlacementEntry,
-  camPos: THREE.Vector3,
-  windowVisible: boolean,
-): boolean => {
+const syncPropVisibility = (p: InteriorPlacementEntry, camPos: THREE.Vector3): boolean => {
   let anyVisible = false;
   for (let i = 0; i < p.propRefs.length; i += 1) {
     const ref = p.propRefs[i]!;
     const distSq = ref.pos.distanceToSquared(camPos);
-    const keepForWindow = windowVisible && ref.windowKeepAlive;
-    const vis =
-      ref.authoredVisible &&
-      (keepForWindow || distSq <= (ref.visible ? ref.hideDistSq : ref.showDistSq));
+    const vis = ref.authoredVisible && distSq <= (ref.visible ? ref.hideDistSq : ref.showDistSq);
     ref.visible = vis;
     ref.obj.visible = vis;
     if (vis) anyVisible = true;
@@ -457,7 +448,7 @@ const classifyInteriorPlacements = (
     const inNear = p.dist <= INTERIOR_NEAR_RING_M;
     const windowVisible = p.inFrustum && p.dist <= dropRadius;
     if (p.mounted) {
-      p.pinned = syncPropVisibility(p, camPos, windowVisible) || inNear || windowVisible;
+      p.pinned = syncPropVisibility(p, camPos) || inNear || windowVisible;
       if (p.pinned) p.lastUsed = nextUse();
     } else if (p.dist <= prefetchRadius || windowVisible) {
       const entry = templatePool.get(p.url);
@@ -533,9 +524,7 @@ const evaluateInteriorStep = (ctx: {
       const windowVisible = p.inFrustum && p.dist <= ctx.dropRadius;
       ctx.mount(p, entry);
       p.pinned =
-        syncPropVisibility(p, ctx.camPos, windowVisible) ||
-        p.dist <= INTERIOR_NEAR_RING_M ||
-        windowVisible;
+        syncPropVisibility(p, ctx.camPos) || p.dist <= INTERIOR_NEAR_RING_M || windowVisible;
     }
   }
   if (needed.length > 1) needed.sort(byInteriorCoverage);
