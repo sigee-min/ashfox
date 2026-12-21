@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { POST_LEGACY_DEFAULTS } from '../../spec/post';
+import { POST_MATERIAL_DEFAULTS } from '../../spec/post';
 import { TERRAIN_ATLAS_VERSION } from '../../spec/surface';
 import { WETNESS_TUNING } from '../../spec/wetness';
 import { withRenderState } from './adapter';
@@ -549,11 +549,11 @@ export class PostGbufferPass {
       blending: THREE.NoBlending,
       toneMapped: false,
       uniforms: {
-        uRoughness: { value: POST_LEGACY_DEFAULTS.roughness },
+        uRoughness: { value: POST_MATERIAL_DEFAULTS.roughness },
         uMetalness: { value: 0 },
-        uPuddleCoverage: { value: POST_LEGACY_DEFAULTS.puddleCoverage },
+        uPuddleCoverage: { value: POST_MATERIAL_DEFAULTS.puddleCoverage },
         uHasMaterialPuddle: { value: 0 },
-        uReflectMask: { value: POST_LEGACY_DEFAULTS.reflectMask },
+        uReflectMask: { value: POST_MATERIAL_DEFAULTS.reflectMask },
         uSurfaceWetness: { value: 0 },
         uWetTuning: { value: DEFAULT_WET_TUNING.clone() },
         uWetDryCutoff: { value: WETNESS_TUNING.skyExposureDryCutoff },
@@ -581,7 +581,7 @@ export class PostGbufferPass {
         uEmissiveIntensity: { value: 0 },
         uEmissiveVertexColor: { value: lampColor ? 1 : 0 },
         uIsTransparent: { value: 0 },
-        uStaticAo: { value: POST_LEGACY_DEFAULTS.ao },
+        uStaticAo: { value: POST_MATERIAL_DEFAULTS.ao },
         uPomDepthM: { value: 0 },
         uPrevModelMatrix: { value: new THREE.Matrix4() },
         uCurrUnjitteredViewProj: { value: this.currUnjitteredViewProj },

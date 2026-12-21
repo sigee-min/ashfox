@@ -3,13 +3,6 @@
 export const FOLIAGE_MAX_LOD = 4;
 export const FOLIAGE_CUTOFF = 0.5;
 
-/** Shared two-sided ground flora lighting constants (Three, Godot, Unity). */
-export const FLORA_SSS_POWER = 2.2;
-export const FLORA_GROUND_SSS_STRENGTH = 0.22;
-export const FLORA_SSS_HALF_BIAS = 0.45;
-export const FLORA_SSS_BACK_GAIN = 0.95;
-export const FLORA_WRAP_GAIN = 0.16;
-
 /** Padded bilinear mip sampling blended in premultiplied alpha space, returning straight albedo. */
 export function foliageSampler(target: 'three' | 'godot' | 'unity'): string {
   const unity = target === 'unity';
