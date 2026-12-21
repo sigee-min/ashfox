@@ -521,6 +521,46 @@ function protectMatTextures(
   }
 }
 
+interface TexImageLike {
+  readonly currentSrc?: string;
+  readonly src?: string;
+  readonly data?: unknown;
+  readonly width?: number;
+  readonly height?: number;
+  readonly depth?: number;
+}
+
+interface TexExtraFields extends THREE.Texture {
+  readonly wrapR?: number;
+  readonly isDataTexture?: boolean;
+  readonly isDataArrayTexture?: boolean;
+  readonly isData3DTexture?: boolean;
+  readonly isCompressedTexture?: boolean;
+  readonly isCompressedArrayTexture?: boolean;
+}
+
+interface DedupEntry {
+  readonly material: THREE.Material;
+  readonly isLod12: boolean;
+  readonly metaKey: string;
+}
+
+const WORLD_MAT_BUCKETS = new WeakMap<Map<string, THREE.Material>, Map<string, DedupEntry[]>>();
+
+function texImage(tex: THREE.Texture): TexImageLike | null | undefined {
+  return (tex.source?.data ?? tex.image) as TexImageLike | null | undefined;
+}
+
+function texUrl(img: TexImageLike | null | undefined): string {
+  const raw =
+    typeof img?.currentSrc === 'string' && img.currentSrc
+      ? img.currentSrc
+      : typeof img?.src === 'string'
+        ? img.src
+        : '';
+  return raw && !raw.startsWith('blob:') ? raw : '';
+}
+
 function texUvKey(tex: THREE.Texture | null | undefined): string {
   return !tex?.isTexture
     ? '0'
@@ -529,29 +569,160 @@ function texUvKey(tex: THREE.Texture | null | undefined): string {
 
 function texIdentityKey(tex: THREE.Texture | null | undefined): string {
   if (!tex?.isTexture) return '0';
-  const img = (tex.source?.data ?? tex.image) as
-    | { currentSrc?: string; src?: string; data?: unknown; width?: number; height?: number }
-    | null
-    | undefined;
-  const raw =
-    typeof img?.currentSrc === 'string' && img.currentSrc
-      ? img.currentSrc
-      : typeof img?.src === 'string'
-        ? img.src
-        : '';
+  const img = texImage(tex);
+  const raw = texUrl(img);
   let id: string;
-  if (raw && !raw.startsWith('blob:')) {
+  if (raw) {
     id = `u:${raw}`;
   } else if (img && ArrayBuffer.isView(img.data)) {
+    // Candidate bucket fingerprint only; full equivalence is checked before aliasing or disposal.
     const bytes = new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.byteLength);
     let h = 2166136261;
     for (let i = 0, step = Math.max(1, Math.ceil(bytes.length / 128)); i < bytes.length; i += step)
       h = Math.imul(h ^ bytes[i]!, 16777619) >>> 0;
-    id = `${img.width ?? 0}x${img.height ?? 0}:b:${bytes.length}:${h}`;
+    id = `${img.width ?? 0}x${img.height ?? 0}x${img.depth ?? 0}:${img.data.constructor.name}:b:${bytes.length}:${h}`;
   } else {
     id = tex.source?.uuid ?? tex.uuid;
   }
-  return `${id}@${texUvKey(tex)}@${tex.wrapS},${tex.wrapT},${tex.magFilter},${tex.minFilter},${tex.colorSpace},${tex.flipY ? 1 : 0},${tex.channel ?? 0}`;
+  const ex = tex as TexExtraFields;
+  const flags = `${ex.isDataTexture ? 1 : 0}${ex.isDataArrayTexture ? 1 : 0}${ex.isData3DTexture ? 1 : 0}${ex.isCompressedTexture ? 1 : 0}${ex.isCompressedArrayTexture ? 1 : 0}`;
+  return `${id}@${texUvKey(tex)}@${tex.wrapS},${tex.wrapT},${ex.wrapR ?? 0},${tex.magFilter},${tex.minFilter},${tex.anisotropy},${tex.format},${tex.type},${tex.internalFormat ?? ''},${tex.colorSpace},${tex.flipY ? 1 : 0},${tex.premultiplyAlpha ? 1 : 0},${tex.unpackAlignment},${tex.generateMipmaps ? 1 : 0},${tex.matrixAutoUpdate ? 1 : 0},${tex.channel ?? 0},${flags},${tex.mipmaps?.length ?? 0}`;
+}
+
+function areTypedViewsEqual(a: ArrayBufferView, b: ArrayBufferView): boolean {
+  if (a === b) return true;
+  if (a.constructor !== b.constructor || a.byteLength !== b.byteLength) return false;
+  if (a.buffer === b.buffer && a.byteOffset === b.byteOffset) return true;
+  const len = a.byteLength;
+  let i = 0;
+  if (len >= 4 && ((a.byteOffset | b.byteOffset) & 3) === 0) {
+    const words = len >>> 2;
+    const u32a = new Uint32Array(a.buffer, a.byteOffset, words);
+    const u32b = new Uint32Array(b.buffer, b.byteOffset, words);
+    for (let w = 0; w < words; w += 1) {
+      if (u32a[w] !== u32b[w]) return false;
+    }
+    i = words << 2;
+  }
+  const u8a = new Uint8Array(a.buffer, a.byteOffset, len);
+  const u8b = new Uint8Array(b.buffer, b.byteOffset, len);
+  for (; i < len; i += 1) {
+    if (u8a[i] !== u8b[i]) return false;
+  }
+  return true;
+}
+
+function areTexDimsEqual(
+  a: TexImageLike | null | undefined,
+  b: TexImageLike | null | undefined,
+): boolean {
+  return (
+    (a?.width ?? 0) === (b?.width ?? 0) &&
+    (a?.height ?? 0) === (b?.height ?? 0) &&
+    (a?.depth ?? 0) === (b?.depth ?? 0)
+  );
+}
+
+function areMipmapsEqual(a: readonly unknown[], b: readonly unknown[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const ma = a[i] as TexImageLike | null | undefined;
+    const mb = b[i] as TexImageLike | null | undefined;
+    if (!areTexDimsEqual(ma, mb)) return false;
+    const da = ma?.data;
+    const db = mb?.data;
+    if (ArrayBuffer.isView(da) || ArrayBuffer.isView(db)) {
+      if (!ArrayBuffer.isView(da) || !ArrayBuffer.isView(db) || !areTypedViewsEqual(da, db)) {
+        return false;
+      }
+    } else if (da !== db) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function areTexMatrixEqual(a: THREE.Texture, b: THREE.Texture): boolean {
+  if (a.matrixAutoUpdate !== b.matrixAutoUpdate) return false;
+  if (a.matrixAutoUpdate) return true;
+  for (let i = 0; i < 16; i += 1) {
+    if (a.matrix.elements[i] !== b.matrix.elements[i]) return false;
+  }
+  return true;
+}
+
+function areTexSamplingEqual(a: THREE.Texture, b: THREE.Texture): boolean {
+  if (texUvKey(a) !== texUvKey(b) || !areTexMatrixEqual(a, b)) return false;
+  const ea = a as TexExtraFields;
+  const eb = b as TexExtraFields;
+  return (
+    a.wrapS === b.wrapS &&
+    a.wrapT === b.wrapT &&
+    ea.wrapR === eb.wrapR &&
+    a.magFilter === b.magFilter &&
+    a.minFilter === b.minFilter &&
+    a.anisotropy === b.anisotropy &&
+    a.format === b.format &&
+    a.type === b.type &&
+    a.internalFormat === b.internalFormat &&
+    a.colorSpace === b.colorSpace &&
+    a.flipY === b.flipY &&
+    a.premultiplyAlpha === b.premultiplyAlpha &&
+    a.unpackAlignment === b.unpackAlignment &&
+    a.generateMipmaps === b.generateMipmaps &&
+    a.channel === b.channel &&
+    Boolean(ea.isDataTexture) === Boolean(eb.isDataTexture) &&
+    Boolean(ea.isDataArrayTexture) === Boolean(eb.isDataArrayTexture) &&
+    Boolean(ea.isData3DTexture) === Boolean(eb.isData3DTexture) &&
+    Boolean(ea.isCompressedTexture) === Boolean(eb.isCompressedTexture) &&
+    Boolean(ea.isCompressedArrayTexture) === Boolean(eb.isCompressedArrayTexture)
+  );
+}
+
+function areTexturesEquivalent(
+  a: THREE.Texture | null | undefined,
+  b: THREE.Texture | null | undefined,
+): boolean {
+  if (!a?.isTexture || !b?.isTexture) return Boolean(a?.isTexture) === Boolean(b?.isTexture);
+  if (a === b) return true;
+  if (!areTexSamplingEqual(a, b)) return false;
+  if ((a.mipmaps?.length || b.mipmaps?.length) && !areMipmapsEqual(a.mipmaps, b.mipmaps)) {
+    return false;
+  }
+  const imgA = texImage(a);
+  const imgB = texImage(b);
+  if (a.source && a.source === b.source && imgA === imgB) return true;
+  const urlA = texUrl(imgA);
+  const urlB = texUrl(imgB);
+  if (urlA || urlB) return Boolean(urlA) && urlA === urlB && areTexDimsEqual(imgA, imgB);
+  const dA = imgA?.data;
+  const dB = imgB?.data;
+  if (ArrayBuffer.isView(dA) || ArrayBuffer.isView(dB)) {
+    return (
+      ArrayBuffer.isView(dA) &&
+      ArrayBuffer.isView(dB) &&
+      areTexDimsEqual(imgA, imgB) &&
+      areTypedViewsEqual(dA, dB)
+    );
+  }
+  return (a.source?.uuid ?? a.uuid) === (b.source?.uuid ?? b.uuid);
+}
+
+function areMaterialTexturesEquivalent(a: THREE.Material, b: THREE.Material): boolean {
+  const arrA = (a.userData as { __ashfoxTerrainArr?: THREE.Texture }).__ashfoxTerrainArr;
+  const arrB = (b.userData as { __ashfoxTerrainArr?: THREE.Texture }).__ashfoxTerrainArr;
+  const hasArr = Boolean(arrA || arrB);
+  if (hasArr && !areTexturesEquivalent(arrA, arrB)) return false;
+  const pa = a as THREE.MeshPhysicalMaterial;
+  const pb = b as THREE.MeshPhysicalMaterial;
+  for (const slot of MAT_TEX_SLOTS) {
+    if (hasArr && TERRAIN_ARR_SLOTS.has(slot)) {
+      if (slot === 'map' && texUvKey(pa[slot]) !== texUvKey(pb[slot])) return false;
+      continue;
+    }
+    if (!areTexturesEquivalent(pa[slot], pb[slot])) return false;
+  }
+  return true;
 }
 
 function matScalarSignature(mat: THREE.Material): string {
@@ -588,16 +759,23 @@ function matScalarSignature(mat: THREE.Material): string {
   return `${common}|${std.color?.getHexString() ?? ''}|${std.roughness}|${std.metalness}|${std.emissive?.getHexString() ?? ''}|${std.emissiveIntensity}|${ns}|${std.aoMapIntensity}|${std.envMapIntensity}|${std.flatShading ? 1 : 0}|${phys}`;
 }
 
-function worldMaterialKey(mat: THREE.Material, isLod12: boolean): string {
-  const phys = mat as THREE.MeshPhysicalMaterial;
+function matNonTexKey(mat: THREE.Material, isLod12: boolean): string {
   const ud = mat.userData as {
-    __ashfoxTerrainArr?: THREE.Texture;
     ashfoxTerrainArray?: unknown;
     ashfoxWater?: unknown;
     ashfoxFlora?: unknown;
     ashfoxSss?: unknown;
   };
-  const arrKey = ud?.__ashfoxTerrainArr ? `arr:${texIdentityKey(ud.__ashfoxTerrainArr)}` : '';
+  const progKey = threeAdapter().materialHooks.read(mat).cacheKey;
+  const prog = progKey ? progKey.call(mat) : '';
+  const meta = `${JSON.stringify(ud?.ashfoxTerrainArray ?? null)}|${JSON.stringify(ud?.ashfoxWater ?? null)}|${JSON.stringify(ud?.ashfoxFlora ?? null)}|${JSON.stringify(ud?.ashfoxSss ?? null)}`;
+  return `${mat.type}|${mat.name}|${isLod12 ? 1 : 0}|${matScalarSignature(mat)}|${prog}|${atlasMaterialKey(mat)}|${meta}`;
+}
+
+function worldMaterialKey(mat: THREE.Material, metaKey: string): string {
+  const phys = mat as THREE.MeshPhysicalMaterial;
+  const arr = (mat.userData as { __ashfoxTerrainArr?: THREE.Texture }).__ashfoxTerrainArr;
+  const arrKey = arr ? `arr:${texIdentityKey(arr)}` : '';
   const texSig = MAT_TEX_SLOTS.map((slot) => {
     const tex = phys[slot];
     if (arrKey && TERRAIN_ARR_SLOTS.has(slot)) {
@@ -605,10 +783,47 @@ function worldMaterialKey(mat: THREE.Material, isLod12: boolean): string {
     }
     return texIdentityKey(tex);
   }).join(';');
-  const progKey = threeAdapter().materialHooks.read(mat).cacheKey;
-  const prog = progKey ? progKey.call(mat) : '';
-  const meta = `${JSON.stringify(ud?.ashfoxTerrainArray ?? null)}|${JSON.stringify(ud?.ashfoxWater ?? null)}|${JSON.stringify(ud?.ashfoxFlora ?? null)}|${JSON.stringify(ud?.ashfoxSss ?? null)}`;
-  return `${mat.type}|${mat.name}|${isLod12 ? 1 : 0}|${matScalarSignature(mat)}|${texSig}|${prog}|${atlasMaterialKey(mat)}|${meta}`;
+  return `${metaKey}|${texSig}`;
+}
+
+function getWorldMatBuckets(shared: Map<string, THREE.Material>): Map<string, DedupEntry[]> {
+  let buckets = WORLD_MAT_BUCKETS.get(shared);
+  if (!buckets) {
+    buckets = new Map();
+    WORLD_MAT_BUCKETS.set(shared, buckets);
+  } else if (shared.size === 0 && buckets.size > 0) {
+    buckets.clear();
+  }
+  return buckets;
+}
+
+function findEquivalentCandidate(
+  buckets: ReadonlyMap<string, DedupEntry[]>,
+  key: string,
+  mat: THREE.Material,
+  isLod12: boolean,
+  metaKey: string,
+): THREE.Material | undefined {
+  const bucket = buckets.get(key);
+  if (!bucket) return undefined;
+  for (const entry of bucket) {
+    if (entry.material === mat) return entry.material;
+    if (entry.isLod12 !== isLod12 || entry.metaKey !== metaKey) continue;
+    if (areMaterialTexturesEquivalent(entry.material, mat)) return entry.material;
+  }
+  return undefined;
+}
+
+function recordDedupCandidate(
+  buckets: Map<string, DedupEntry[]>,
+  shared: Map<string, THREE.Material>,
+  key: string,
+  entry: DedupEntry,
+): void {
+  const bucket = buckets.get(key);
+  if (bucket) bucket.push(entry);
+  else buckets.set(key, [entry]);
+  shared.set(shared.has(key) ? `${key}\0${entry.material.uuid}` : key, entry.material);
 }
 
 /** Deduplicates named chunk materials across `worldRoot` and disposes superseded duplicates + textures. */
@@ -619,6 +834,7 @@ export function deduplicateWorldMaterials(
 ): void {
   const ud = worldRoot.userData as { __ashfoxSharedWorldMats?: Map<string, THREE.Material> };
   const shared = (ud.__ashfoxSharedWorldMats ??= new Map<string, THREE.Material>());
+  const buckets = getWorldMatBuckets(shared);
   const targets = meshes ?? collectRootMeshes(partRoot);
   const usedInLod0 = new Set<THREE.Material>();
   for (const mesh of targets) {
@@ -649,10 +865,12 @@ export function deduplicateWorldMaterials(
         if (m) survivingLocal.add(m);
         return m;
       }
-      const key = worldMaterialKey(m, !usedInLod0.has(m));
-      const canon = shared.get(key);
+      const isLod12 = !usedInLod0.has(m);
+      const metaKey = matNonTexKey(m, isLod12);
+      const key = worldMaterialKey(m, metaKey);
+      const canon = findEquivalentCandidate(buckets, key, m, isLod12, metaKey);
       if (!canon) {
-        shared.set(key, m);
+        recordDedupCandidate(buckets, shared, key, { material: m, isLod12, metaKey });
         survivingLocal.add(m);
         return m;
       }
