@@ -51,6 +51,8 @@ interface MaterialUserData {
   ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number };
   ashfoxTerrainArray?: TerrainArrayMeta;
   __ashfoxNormalTex?: THREE.Texture;
+  __ashfoxEmissiveArrSlot?: string;
+  __ashfoxEmissiveArrGrid?: readonly [number, number];
   pomDepthM?: number;
   ashfoxEmissive?: { intensity?: number; color?: readonly [number, number, number] };
 }
@@ -115,14 +117,12 @@ const resolveLayerMode = (
   return 0;
 };
 
-const findAtlasEntry = (
+const findAtlasEntryByKey = (
   obj: THREE.Object3D,
   mapKey: '__ashfoxArrCache' | '__ashfoxArrOwners',
-  prefix: 'terrain_ormh' | 'terrain_normal',
-  meta: GridAtlasMeta | null,
+  key: string | undefined,
 ): THREE.Texture | null => {
-  if (!meta) return null;
-  const key = `${prefix}|${meta.cols}|${meta.layerCount}|${meta.tilePx}|0`;
+  if (!key) return null;
   for (let cur: THREE.Object3D | null = obj; cur; cur = cur.parent) {
     const map = (cur.userData as Record<string, Map<string, THREE.Texture> | undefined>)[mapKey];
     const tex = map?.get(key);
@@ -131,6 +131,16 @@ const findAtlasEntry = (
   return null;
 };
 
+const findAtlasEntry = (
+  obj: THREE.Object3D,
+  mapKey: '__ashfoxArrCache' | '__ashfoxArrOwners',
+  prefix: 'terrain_ormh' | 'terrain_normal',
+  meta: GridAtlasMeta | null,
+): THREE.Texture | null =>
+  meta
+    ? findAtlasEntryByKey(obj, mapKey, `${prefix}|${meta.cols}|${meta.layerCount}|${meta.tilePx}|0`)
+    : null;
+
 const isArrayTex = (tex: THREE.Texture | null | undefined): tex is THREE.DataArrayTexture =>
   Boolean(tex && (tex as THREE.DataArrayTexture).isDataArrayTexture);
 
@@ -138,8 +148,11 @@ interface ResolvedTerrainSources {
   readonly gridAtlas: GridAtlasMeta | null;
   readonly ormhTex: THREE.Texture | null;
   readonly basinNorm: THREE.Texture | null;
+  readonly emissiveTex: THREE.Texture | null;
+  readonly emissiveGrid: readonly [number, number] | null;
   readonly arrOrmh: boolean;
   readonly arrNorm: boolean;
+  readonly arrEmissive: boolean;
 }
 
 const resolveTerrainSources = (
@@ -165,12 +178,21 @@ const resolveTerrainSources = (
         ud.__ashfoxNormalTex ??
         findAtlasEntry(obj, '__ashfoxArrOwners', 'terrain_normal', gridAtlas))
       : null;
+  const emissiveTex = isWater
+    ? null
+    : (std?.emissiveMap ??
+      findAtlasEntryByKey(obj, '__ashfoxArrCache', ud.__ashfoxEmissiveArrSlot) ??
+      null);
+  const arrEmissive = isArrayTex(emissiveTex);
   return {
     gridAtlas,
     ormhTex,
     basinNorm,
+    emissiveTex,
+    emissiveGrid: arrEmissive ? (ud.__ashfoxEmissiveArrGrid ?? null) : null,
     arrOrmh: isArrayTex(ormhTex),
     arrNorm: isArrayTex(basinNorm),
+    arrEmissive,
   };
 };
 
@@ -303,6 +325,7 @@ const buildProxyDefines = (
   if (layerDefine) defines[layerDefine] = 1;
   if (sources.arrOrmh) defines.ASHFOX_GBUF_ARR_ORMH = 1;
   if (sources.arrNorm) defines.ASHFOX_GBUF_ARR_NORM = 1;
+  if (sources.arrEmissive) defines.ASHFOX_GBUF_ARR_EMISSIVE = 1;
   return defines;
 };
 
@@ -552,7 +575,8 @@ export class PostGbufferPass {
       this.proxies.set(source, variants);
       this.trackSourceDispose(source);
     }
-    const arrBits = (sources.arrOrmh ? 1 : 0) | (sources.arrNorm ? 2 : 0);
+    const arrBits =
+      (sources.arrOrmh ? 1 : 0) | (sources.arrNorm ? 2 : 0) | (sources.arrEmissive ? 4 : 0);
     const key = isWater ? 'w' : `${lampColor ? 1 : 0}|${wetMode}|${layerMode}|${arrBits}`;
     variants.byKey ??= new Map();
     const existing = variants.byKey.get(key);
@@ -601,7 +625,8 @@ export class PostGbufferPass {
         uRippleParams: { value: new THREE.Vector3(0, 0, 0) },
         uRippleTime: { value: 0 },
         uHasEmissiveMap: { value: 0 },
-        uEmissiveMap: { value: this.fallbackTex },
+        uEmissiveMap: { value: sources.arrEmissive ? sources.emissiveTex! : this.fallbackTex },
+        uEmissiveArrGrid: { value: new THREE.Vector2(1, 1) },
         uEmissiveColor: { value: new THREE.Color(0, 0, 0) },
         uEmissiveIntensity: { value: 0 },
         uEmissiveVertexColor: { value: lampColor ? 1 : 0 },
@@ -708,7 +733,13 @@ export class PostGbufferPass {
       resetMotion,
       this.fallbackTex,
     );
-    setTexUniform(u, 'uHasEmissiveMap', 'uEmissiveMap', std?.emissiveMap, this.fallbackTex);
+    if (sources.emissiveGrid) {
+      (u.uEmissiveArrGrid!.value as THREE.Vector2).set(
+        sources.emissiveGrid[0],
+        sources.emissiveGrid[1],
+      );
+    }
+    setTexUniform(u, 'uHasEmissiveMap', 'uEmissiveMap', sources.emissiveTex, this.fallbackTex);
     syncProxyEmissive(u, ud, std, lampColor);
   }
 

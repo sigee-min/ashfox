@@ -139,6 +139,15 @@ const run = async (): Promise<void> => {
         const flatL = await renderNorm(Array.from({ length: 8 }, () => [128, 128, 255, 255]).flat());
         const tiltL = await renderNorm(Array.from({ length: 8 }, () => [255, 128, 128, 255]).flat());
         ok(Math.abs(tiltL - flatL) > 5, 'normalUri must perturb terrain lighting: ' + flatL + ' vs ' + tiltL);
+        // Emissive array parity: preserves emissiveMap UV transform + sRGB decode + intensity=0 zero.
+        const emMap = new THREE.DataTexture(new Uint8Array([88,88,88,255, 88,88,88,255, 255,255,255,255, 255,255,255,255, 88,88,88,255, 88,88,88,255, 255,255,255,255, 255,255,255,255]), 4, 2); emMap.colorSpace = THREE.SRGBColorSpace; emMap.flipY = false; emMap.needsUpdate = true;
+        const emTx = emMap.clone(); emTx.repeat.set(0, 0); emTx.offset.set(0.25, 0.5); emTx.needsUpdate = true;
+        const emSrc = new THREE.MeshStandardMaterial({ name: 'world_scatter_emissive', color: 0x000000, map: emMap, emissive: 0xffffff, emissiveMap: emTx, emissiveIntensity: 1 }); emSrc.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 2, layerCount: 2, pomDepthM: [0.03, 0.03], scatter: true, uvScale: 1, emissiveLayers: [{ layer: 1, role: 'w', rgb: [1, 1, 1], intensity: 2 }] };
+        const emGeo = new THREE.PlaneGeometry(2, 2); const emUv = emGeo.getAttribute('uv'); for (let i = 0; i < emUv.count; i++) emUv.setX(i, 0.55 + emUv.getX(i) * 0.4);
+        const emGrp = new THREE.Group().add(new THREE.Mesh(emGeo, emSrc)); bindWorldRootPom(emGrp, emGrp, { quality: 'high' }); const emMat = (emGrp.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial, emSc = new THREE.Scene().add(emGrp), ep = new Uint8Array(S * S * 4);
+        r.render(emSc, tc); gl.readPixels(16, 16, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, ep); ok(Math.abs(ep[0]! - 88) <= 4, 'emissive parity sRGB ' + ep[0]);
+        emMat.emissiveIntensity = 0; r.render(emSc, tc); gl.readPixels(16, 16, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, ep); eq(ep[0]! + ep[1]! + ep[2]!, 0, 'emissive intensity=0');
+        for (const t of (emGrp.userData.__ashfoxArrCache as Map<string, THREE.DataArrayTexture>).values()) t.dispose(); emGeo.dispose(); emMat.dispose(); emMap.dispose(); emTx.dispose();
         lm.dispose(); sm.dispose(); lr.children.forEach((o: any) => o.geometry?.dispose());
         for (const t of (tr.userData.__ashfoxArrCache as Map<string, THREE.DataArrayTexture>).values()) t.dispose();
         tm.geometry.dispose(); pm.geometry.dispose(); tMat.dispose(); mProt.dispose(); aMap.dispose(); aNorm.dispose(); flipped.dispose();

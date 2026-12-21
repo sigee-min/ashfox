@@ -45,6 +45,12 @@ import {
   type AshfoxTerrainEmissiveLayer,
 } from './worldWaterMath';
 
+interface EmissiveArraySampling {
+  readonly grid: readonly [number, number];
+  /** Present when emissiveMap has a non-identity UV transform (e.g. KHR_texture_transform). */
+  readonly uvTransform?: THREE.Matrix3;
+}
+
 interface AshfoxTerrainArrayBundle {
   readonly key?: string;
   readonly pomDepthM: readonly number[];
@@ -52,7 +58,7 @@ interface AshfoxTerrainArrayBundle {
   readonly ormh: THREE.DataArrayTexture | null;
   readonly normal: THREE.DataArrayTexture | null;
   readonly uvScale: number;
-  readonly emissiveFromBase?: boolean;
+  readonly emissiveSampling?: EmissiveArraySampling;
   readonly scatterGrid?: readonly [number, number];
   readonly normalScale?: THREE.Vector2;
   readonly emissiveLayers: readonly AshfoxTerrainEmissiveLayer[];
@@ -83,7 +89,7 @@ interface ScatterArrayBundle {
   readonly ormh: THREE.DataArrayTexture | null;
   readonly normal: THREE.DataArrayTexture | null;
   readonly grid: ScatterGridSpec;
-  readonly emissiveFromBase: boolean;
+  readonly emissiveSampling?: EmissiveArraySampling;
   readonly normalScale: THREE.Vector2;
   readonly key: string;
 }
@@ -620,7 +626,7 @@ function patchTerrainProgram(
     uAshfoxPomDepth: { value: depth },
     ...pomUniforms(settings),
     uAshfoxTerrainUvScale: { value: bundle.uvScale },
-    uAshfoxEmissiveCount: { value: packedEmissive.count },
+    uAshfoxEmissiveCount: { value: bundle.emissiveSampling ? 0 : packedEmissive.count },
     uAshfoxEmissiveLayers: { value: Array.from(packedEmissive.layers) },
     uAshfoxEmissiveColors: {
       value: Array.from(
@@ -643,12 +649,19 @@ function patchTerrainProgram(
     bundle.ormh ? quality : { ...quality, pomSteps: 0, pomShadowSteps: 0 },
   );
   // 2D atlas slots are detached so Three.js skips redundant 2D uploads; enable array map/normal branches directly.
+  let vert = patched.vertexShader;
   let frag = patched.fragmentShader.replace('#ifdef USE_MAP', '#if 1');
-  if (bundle.emissiveFromBase) {
-    frag = frag.replace(
-      '#include <emissivemap_fragment>',
-      'totalEmissiveRadiance *= textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxSampleUv, ashfoxArrLayer), ashfoxUvDx, ashfoxUvDy).rgb;',
+  if (bundle.emissiveSampling) {
+    const applied = applyEmissiveArrayPatch(
+      shader,
+      vert,
+      frag,
+      bundle.emissiveSampling,
+      'uAshfoxTerrainBaseArr',
+      'textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxSampleUv, ashfoxArrLayer), ashfoxUvDx, ashfoxUvDy).rgb',
     );
+    vert = applied.vert;
+    frag = applied.frag;
   }
   if (bundle.normal) {
     frag =
@@ -660,7 +673,7 @@ function patchTerrainProgram(
       );
     shader.uniforms.normalScale = { value: bundle.normalScale ?? new THREE.Vector2(1, 1) };
   }
-  shader.vertexShader = patched.vertexShader;
+  shader.vertexShader = vert;
   shader.fragmentShader = settings.hasAerialWetness
     ? '#define ASHFOX_HAS_AERIAL_WETNESS\n' + frag
     : frag;
@@ -702,6 +715,73 @@ function sameAtlasSource(a: THREE.Texture | null | undefined, b: THREE.Texture):
     textureVersionId(a, a.image as AtlasImgLike | undefined) ===
     textureVersionId(b, b.image as AtlasImgLike | undefined)
   );
+}
+
+const IDENTITY_MAT3 = [1, 0, 0, 0, 1, 0, 0, 0, 1] as const;
+
+function readEmissiveSampling(
+  std: THREE.MeshStandardMaterial,
+  map: THREE.Texture,
+  grid: readonly [number, number],
+): EmissiveArraySampling | undefined {
+  const em = std.emissiveMap;
+  if (!em || !sameAtlasSource(em, map) || em.colorSpace !== map.colorSpace) return undefined;
+  em.updateMatrix();
+  const isIdentity = em.matrix.elements.every((v, i) => v === IDENTITY_MAT3[i]);
+  return isIdentity ? { grid } : { grid, uvTransform: em.matrix.clone() };
+}
+
+function emissiveSamplingKey(sampling: EmissiveArraySampling | undefined): string {
+  if (!sampling) return 'e:0';
+  return sampling.uvTransform ? `e:uv:${sampling.uvTransform.elements.join(',')}` : 'e:1';
+}
+
+function applyEmissiveArrayPatch(
+  shader: THREE.WebGLProgramParametersWithUniforms,
+  vert: string,
+  frag: string,
+  sampling: EmissiveArraySampling,
+  samplerName: string,
+  identityExpr: string,
+  fragUvExpr?: string,
+): { vert: string; frag: string } {
+  if (!sampling.uvTransform) {
+    return {
+      vert,
+      frag: frag.replace(
+        '#include <emissivemap_fragment>',
+        `totalEmissiveRadiance *= ${identityExpr};`,
+      ),
+    };
+  }
+  shader.uniforms.uAshfoxEmissiveUvTransform = { value: sampling.uvTransform };
+  shader.uniforms.uAshfoxEmissiveGrid = {
+    value: new THREE.Vector2(sampling.grid[0], sampling.grid[1]),
+  };
+  const nextVert = fragUvExpr
+    ? vert
+    : (
+        'uniform mat3 uAshfoxEmissiveUvTransform;\nvarying vec2 vAshfoxEmissiveUv;\n' + vert
+      ).replace(
+        '#include <uv_vertex>',
+        '#include <uv_vertex>\nvAshfoxEmissiveUv = (uAshfoxEmissiveUvTransform * vec3(uv, 1.0)).xy;',
+      );
+  const fragPars = fragUvExpr
+    ? 'uniform mat3 uAshfoxEmissiveUvTransform;\nuniform vec2 uAshfoxEmissiveGrid;\n'
+    : 'uniform vec2 uAshfoxEmissiveGrid;\nvarying vec2 vAshfoxEmissiveUv;\n';
+  const rawExpr = fragUvExpr ?? 'vAshfoxEmissiveUv';
+  const body =
+    `vec2 ashfoxEmRaw = ${rawExpr};\n` +
+    'vec2 ashfoxEmScaled = fract(ashfoxEmRaw) * uAshfoxEmissiveGrid;\n' +
+    'vec2 ashfoxEmCell = clamp(floor(ashfoxEmScaled), vec2(0.0), uAshfoxEmissiveGrid - 1.0);\n' +
+    'float ashfoxEmLayer = dot(ashfoxEmCell, vec2(1.0, uAshfoxEmissiveGrid.x));\n' +
+    'vec2 ashfoxEmLocal = ashfoxEmScaled - ashfoxEmCell;\n' +
+    'vec2 ashfoxEmGrad = ashfoxEmRaw * uAshfoxEmissiveGrid;\n' +
+    `totalEmissiveRadiance *= textureGrad(${samplerName}, vec3(ashfoxEmLocal, ashfoxEmLayer), dFdx(ashfoxEmGrad), dFdy(ashfoxEmGrad)).rgb;`;
+  return {
+    vert: nextVert,
+    frag: (fragPars + frag).replace('#include <emissivemap_fragment>', body),
+  };
 }
 
 function findMatchingArraySlot(
@@ -948,11 +1028,16 @@ function patchScatterArrayShader(
         '#endif\n',
     );
   }
-  if (bundle.emissiveFromBase) {
-    frag = frag.replace(
-      '#include <emissivemap_fragment>',
-      'totalEmissiveRadiance *= ashfoxScBase.rgb;',
-    );
+  if (bundle.emissiveSampling) {
+    frag = applyEmissiveArrayPatch(
+      shader,
+      shader.vertexShader,
+      frag,
+      bundle.emissiveSampling,
+      'uAshfoxScBaseArr',
+      'ashfoxScBase.rgb',
+      '(uAshfoxEmissiveUvTransform * vec3(ashfoxScUv, 1.0)).xy',
+    ).frag;
   }
   shader.fragmentShader = frag;
 }
@@ -978,24 +1063,32 @@ function bindScatterGridArray(
     ? findMatchingArraySlot(worldRoot, 'terrain_normal', std.normalMap, false)
     : null;
   if ((ormhSrc && !ormhRec) || (std.normalMap && !normRec)) return;
-  const emissiveFromBase = Boolean(std.emissiveMap && sameAtlasSource(std.emissiveMap, std.map));
+  const emissiveSampling = readEmissiveSampling(std, std.map, grid.packed);
   const bundle: ScatterArrayBundle = {
     base: baseRec.handle.texture,
     ormh: ormhRec?.handle.texture ?? null,
     normal: normRec?.handle.texture ?? null,
     grid,
-    emissiveFromBase,
+    emissiveSampling,
     normalScale: std.normalScale.clone(),
-    key: `${baseRec.key}|${ormhRec?.key ?? ''}|${normRec?.key ?? ''}|e:${emissiveFromBase ? 1 : 0}|${JSON.stringify(grid)}`,
+    key: `${baseRec.key}|${ormhRec?.key ?? ''}|${normRec?.key ?? ''}|${emissiveSamplingKey(emissiveSampling)}|${JSON.stringify(grid)}`,
   };
   scatterArrayBundles.set(std, bundle);
   delete ud.ashfoxScatterGrid;
   ud.__ashfoxScatterArrKey = bundle.key;
+  if (emissiveSampling) {
+    const emUd = ud as {
+      __ashfoxEmissiveArrSlot?: string;
+      __ashfoxEmissiveArrGrid?: readonly [number, number];
+    };
+    emUd.__ashfoxEmissiveArrSlot = baseRec.key;
+    emUd.__ashfoxEmissiveArrGrid = emissiveSampling.grid;
+  }
   detachAndDisposeAtlasSlots(
     std,
     worldRoot,
     protectedResources,
-    emissiveFromBase ? ['emissiveMap'] : [],
+    emissiveSampling ? ['emissiveMap'] : [],
   );
   installScatterBundleHooks(std, bundle, worldRoot);
 }
@@ -1026,13 +1119,21 @@ function installTerrainBundleHooks(
     uploadBundle(bundle, renderer);
     prevBeforeRender.call(this, renderer, scene, camera, geometry, material, group);
   };
-  installPomMaterialHook(physical, program.tag, (shader) =>
-    patchTerrainProgram(shader, bundle, {
-      ...program,
-      hasAerialWetness: Boolean(
-        (physical.userData as { __ashfoxAerialBound?: boolean }).__ashfoxAerialBound,
-      ),
-    }),
+  const emTag = bundle.emissiveSampling
+    ? bundle.emissiveSampling.uvTransform
+      ? '|em:uv'
+      : '|em:arr'
+    : '';
+  installPomMaterialHook(
+    physical,
+    () => program.tag() + emTag,
+    (shader) =>
+      patchTerrainProgram(shader, bundle, {
+        ...program,
+        hasAerialWetness: Boolean(
+          (physical.userData as { __ashfoxAerialBound?: boolean }).__ashfoxAerialBound,
+        ),
+      }),
   );
   // Also trigger direct upload on compile so cloned materials without onBeforeRender upload on first use.
   const prevCompile = physical.onBeforeCompile;
@@ -1091,7 +1192,7 @@ function bindWorldMaterialPom(
     protectedResources,
   );
   if (!base) return mat;
-  const emissiveFromBase = Boolean(std.emissiveMap && sameAtlasSource(std.emissiveMap, std.map));
+  const emissiveSampling = readEmissiveSampling(std, std.map, [meta.cols, meta.rows]);
   const ormhTex = std.roughnessMap
     ? buildAshfoxArrayTex(
         terrainImage(std.roughnessMap, meta),
@@ -1112,7 +1213,7 @@ function bindWorldMaterialPom(
         protectedResources,
       )
     : null;
-  const bundleKey = `${base.uuid}|${ormhTex?.uuid ?? ''}|${normTex?.uuid ?? ''}|e:${emissiveFromBase ? 1 : 0}|s:${meta.scatter ? `${meta.cols}x${meta.rows}` : ''}`;
+  const bundleKey = `${base.uuid}|${ormhTex?.uuid ?? ''}|${normTex?.uuid ?? ''}|${emissiveSamplingKey(emissiveSampling)}|s:${meta.scatter ? `${meta.cols}x${meta.rows}` : ''}`;
   const bundle: AshfoxTerrainArrayBundle = {
     key: bundleKey,
     pomDepthM: depths,
@@ -1120,7 +1221,7 @@ function bindWorldMaterialPom(
     ormh: ormhTex,
     normal: normTex,
     uvScale: meta.uvScale ?? std.map.repeat.x,
-    emissiveFromBase,
+    emissiveSampling,
     ...(meta.scatter ? { scatterGrid: [meta.cols, meta.rows] as const } : {}),
     normalScale: std.normalScale.clone(),
     emissiveLayers: meta.emissiveLayers ?? [],
@@ -1138,15 +1239,22 @@ function bindWorldMaterialPom(
       ASHFOX_SCATTER_COLS: meta.cols,
       ASHFOX_SCATTER_ROWS: meta.rows,
     };
-  if (emissiveFromBase) {
-    (physical.userData as { __ashfoxEmissiveArrKey?: string }).__ashfoxEmissiveArrKey = bundleKey;
+  if (emissiveSampling) {
+    const emUd = physical.userData as {
+      __ashfoxEmissiveArrKey?: string;
+      __ashfoxEmissiveArrSlot?: string;
+      __ashfoxEmissiveArrGrid?: readonly [number, number];
+    };
+    emUd.__ashfoxEmissiveArrKey = bundleKey;
+    emUd.__ashfoxEmissiveArrSlot = slotRecords.get(bundle.base)?.key;
+    emUd.__ashfoxEmissiveArrGrid = emissiveSampling.grid;
     saveWorldBundle(worldEmissiveBundles, worldRoot, bundleKey, { bundle, options });
   }
   detachAndDisposeAtlasSlots(
     physical,
     worldRoot,
     protectedResources,
-    emissiveFromBase ? ['emissiveMap'] : [],
+    emissiveSampling ? ['emissiveMap'] : [],
   );
   installTerrainBundleHooks(physical, worldRoot, bundle, options);
   return physical;
