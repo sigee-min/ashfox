@@ -3,22 +3,22 @@ module terrain {
   import "std/world/surface/textures" as textures;
   export design AlpineCliffSurface : surface {
     tiles = [alpine_cliff]; strata = [alpine_cliff]; horizon = true;
-    texture = textures.alpine_cliff_texture; material = stone; variation = none;
+    texture = textures.alpine_cliff_texture; material = stone;
     flags = { natural = true; wet = true; snow = true; };
   }
   export design AlpineCliffBSurface : surface {
     tiles = [alpine_cliff_b]; strata = [alpine_cliff];
-    texture = textures.alpine_cliff_b_texture; material = stone; variation = none;
+    texture = textures.alpine_cliff_b_texture; material = stone;
     flags = { natural = true; wet = true; snow = true; };
   }
   export design AlpineCliffCSurface : surface {
     tiles = [alpine_cliff_c]; strata = [alpine_cliff];
-    texture = textures.alpine_cliff_c_texture; material = stone; variation = none;
+    texture = textures.alpine_cliff_c_texture; material = stone;
     flags = { natural = true; wet = true; snow = true; };
   }
   export design AlpineCliffDSurface : surface {
     tiles = [alpine_cliff_d]; strata = [alpine_cliff];
-    texture = textures.alpine_cliff_d_texture; material = stone; variation = none;
+    texture = textures.alpine_cliff_d_texture; material = stone;
     flags = { natural = true; wet = true; snow = true; };
   }
   export design AlpineRockSurface : surface {
@@ -50,71 +50,71 @@ module terrain {
   export design BridgeArchSurface : surface {
     tiles = [bridge_arch]; strata = [alpine_cliff];
     texture = textures.bridge_arch_texture; material = brick; variation = mirror; connect = 1;
-    relief_depth = 0.036m; porosity = 0.52; puddle_affinity = 0.72;
+    porosity = 0.52; puddle_affinity = 0.72;
     flags = { wet = true; snow = true; };
   }
   export design BridgeTimberSurface : surface {
     tiles = [bridge_timber]; strata = [dirt, alpine_cliff];
     texture = textures.bridge_timber_texture; material = wood; variation = none;
-    relief_depth = 0.028m; porosity = 0.62; puddle_affinity = 0.45;
+    porosity = 0.62; puddle_affinity = 0.45;
     flags = { wet = true; snow = true; };
   }
   export design CaveStoneSurface : surface {
     tiles = [cave_stone]; strata = [cave_stone, alpine_cliff];
-    texture = textures.cave_stone_texture; material = stone; variation = none;
+    texture = textures.cave_stone_texture; material = stone;
     flags = { natural = true; wet = true; snow = true; };
   }
   export design CaveStoneBSurface : surface {
     tiles = [cave_stone_b]; strata = [cave_stone, alpine_cliff];
-    texture = textures.cave_stone_b_texture; material = stone; variation = none;
+    texture = textures.cave_stone_b_texture; material = stone;
     flags = { natural = true; wet = true; snow = true; };
   }
   export design CaveStoneCSurface : surface {
     tiles = [cave_stone_c]; strata = [cave_stone, alpine_cliff];
-    texture = textures.cave_stone_c_texture; material = stone; variation = none;
+    texture = textures.cave_stone_c_texture; material = stone;
     flags = { natural = true; wet = true; snow = true; };
   }
   export design CaveStoneDSurface : surface {
     tiles = [cave_stone_d]; strata = [cave_stone, alpine_cliff];
-    texture = textures.cave_stone_d_texture; material = stone; variation = none;
+    texture = textures.cave_stone_d_texture; material = stone;
     flags = { natural = true; wet = true; snow = true; };
   }
   export design CobbleRoadSurface : surface {
     tiles = [cobble_road]; strata = [alpine_cliff];
     texture = textures.cobble_road_texture; material = cobble; variation = rot4; connect = 2;
-    relief_depth = 0.04m; porosity = 0.42; puddle_affinity = 0.88;
+    porosity = 0.42; puddle_affinity = 0.88;
     flags = { wet = true; snow = true; };
   }
   export design ConcreteSlabSurface : surface {
     tiles = [concrete_slab]; strata = [alpine_cliff];
     texture = textures.concrete_slab_texture; material = stone; variation = rot4; connect = 2; border = curb_stone;
-    relief_depth = 0.022m; porosity = 0.55; puddle_affinity = 0.78;
+    porosity = 0.55; puddle_affinity = 0.78;
     flags = { wet = true; snow = true; };
   }
   export design CurbStoneSurface : surface {
     tiles = [curb_stone]; strata = [alpine_cliff]; verge = curb;
-    texture = textures.curb_stone_texture; material = stone; variation = none; connect = 3;
-    relief_depth = 0.026m; porosity = 0.48; puddle_affinity = 0.62;
+    texture = textures.curb_stone_texture; material = stone; connect = 3;
+    porosity = 0.48; puddle_affinity = 0.62;
     flags = { wet = true; snow = true; };
   }
   export design DarkBasaltSurface : surface {
     tiles = [dark_basalt]; strata = [dark_basalt];
-    texture = textures.dark_basalt_texture; material = stone; variation = none;
+    texture = textures.dark_basalt_texture; material = stone;
     flags = { natural = true; wet = true; snow = true; };
   }
   export design DarkBasaltBSurface : surface {
     tiles = [dark_basalt_b]; strata = [dark_basalt];
-    texture = textures.dark_basalt_b_texture; material = stone; variation = none;
+    texture = textures.dark_basalt_b_texture; material = stone;
     flags = { natural = true; wet = true; snow = true; };
   }
   export design DarkBasaltCSurface : surface {
     tiles = [dark_basalt_c]; strata = [dark_basalt];
-    texture = textures.dark_basalt_c_texture; material = stone; variation = none;
+    texture = textures.dark_basalt_c_texture; material = stone;
     flags = { natural = true; wet = true; snow = true; };
   }
   export design DarkBasaltDSurface : surface {
     tiles = [dark_basalt_d]; strata = [dark_basalt];
-    texture = textures.dark_basalt_d_texture; material = stone; variation = none;
+    texture = textures.dark_basalt_d_texture; material = stone;
     flags = { natural = true; wet = true; snow = true; };
   }
   export design DirtSurface : surface {
@@ -142,42 +142,42 @@ module terrain {
   }
   export design GrassTopTropicalSurface : surface {
     tiles = [grass_top_tropical]; side = grass_side;
-    texture = textures.grass_top_tropical_texture; material = foliage; variation = offset;
+    texture = textures.grass_top_tropical_texture; variation = offset;
     flags = { natural = true; wet = true; snow = true; foliage = true; };
   }
   export design ManholeCoverSurface : surface {
     tiles = [manhole_cover]; strata = [alpine_cliff];
-    texture = textures.manhole_cover_texture; material = metal; variation = none;
+    texture = textures.manhole_cover_texture; material = metal;
     flags = { wet = true; snow = true; };
   }
   export design MossSurface : surface {
     tiles = [moss]; strata = [dirt, alpine_cliff]; hosts = [ocean_floor, temperate_grass, temperate_forest, alpine_rock, snow_peak, tundra, savanna, tropical_rainforest, volcanic_basalt, riverbed]; horizon = true;
-    texture = textures.moss_texture; material = foliage; variation = offset;
+    texture = textures.moss_texture; variation = offset;
     flags = { natural = true; wet = true; snow = true; foliage = true; };
   }
   export design PropBarkSurface : surface {
     tiles = [prop_bark];
-    texture = textures.prop_bark_texture; material = wood; variation = none;
+    texture = textures.prop_bark_texture; material = wood;
     flags = { wet = true; snow = true; };
   }
   export design PropBarkPaleSurface : surface {
     tiles = [prop_bark_pale];
-    texture = textures.prop_bark_pale_texture; material = wood; variation = none;
+    texture = textures.prop_bark_pale_texture; material = wood;
     flags = { wet = true; snow = true; };
   }
   export design PropClothSurface : surface {
     tiles = [prop_cloth];
-    texture = textures.prop_cloth_texture; material = foliage; variation = none;
+    texture = textures.prop_cloth_texture;
     flags = { wet = true; snow = true; foliage = true; };
   }
   export design PropGlassGlowSurface : surface {
     tiles = [prop_glass_glow];
-    texture = textures.prop_glass_glow_texture; material = glass; variation = none;
+    texture = textures.prop_glass_glow_texture; material = glass;
     flags = { wet = true; snow = true; };
   }
   export design PropLeafBroadSurface : surface {
     tiles = [prop_leaf_broad];
-    texture = textures.prop_leaf_broad_texture; material = foliage; variation = rot4;
+    texture = textures.prop_leaf_broad_texture; variation = rot4;
     flags = { wet = true; snow = true; foliage = true; };
   }
   export design PropMetalSurface : surface {
@@ -202,17 +202,17 @@ module terrain {
   }
   export design PropThatchSurface : surface {
     tiles = [prop_thatch];
-    texture = textures.prop_thatch_texture; material = wood; variation = none;
+    texture = textures.prop_thatch_texture; material = wood;
     flags = { wet = true; snow = true; };
   }
   export design PropWaterSurface : surface {
     tiles = [prop_water];
-    texture = textures.prop_water_texture; material = glass; variation = none;
+    texture = textures.prop_water_texture; material = glass;
     flags = { wet = true; snow = true; water = true; };
   }
   export design PropWoodPlankSurface : surface {
     tiles = [prop_wood_plank];
-    texture = textures.prop_wood_plank_texture; material = wood; variation = none;
+    texture = textures.prop_wood_plank_texture; material = wood;
     flags = { wet = true; snow = true; };
   }
   export design RiverbedPebbleSurface : surface {
@@ -224,7 +224,7 @@ module terrain {
   export design SidewalkPaverSurface : surface {
     tiles = [sidewalk_paver]; strata = [alpine_cliff]; verge = curb;
     texture = textures.sidewalk_paver_texture; material = ceramic_tile; variation = mirror; connect = 2; border = curb_stone;
-    relief_depth = 0.024m; porosity = 0.36; puddle_affinity = 0.8;
+    porosity = 0.36; puddle_affinity = 0.8;
     flags = { wet = true; snow = true; };
   }
   export design SnowTopSurface : surface {
@@ -234,7 +234,7 @@ module terrain {
   }
   export design StormDrainGrateSurface : surface {
     tiles = [storm_drain_grate]; strata = [alpine_cliff]; verge = drain;
-    texture = textures.storm_drain_grate_texture; material = metal; variation = none;
+    texture = textures.storm_drain_grate_texture; material = metal;
     flags = { wet = true; snow = true; };
   }
   export design TerracottaSurface : surface {
@@ -245,12 +245,12 @@ module terrain {
   }
   export design TreeGrateSurface : surface {
     tiles = [tree_grate]; strata = [alpine_cliff];
-    texture = textures.tree_grate_texture; material = metal; variation = none;
+    texture = textures.tree_grate_texture; material = metal;
     flags = { wet = true; snow = true; };
   }
   export design TundraLichenSurface : surface {
     tiles = [tundra_lichen]; strata = [dirt, alpine_cliff]; hosts = [ocean_floor, temperate_grass, temperate_forest, alpine_rock, snow_peak, tundra, savanna, tropical_rainforest, volcanic_basalt, riverbed]; horizon = true;
-    texture = textures.tundra_lichen_texture; material = foliage; variation = offset;
+    texture = textures.tundra_lichen_texture; variation = offset;
     flags = { natural = true; wet = true; snow = true; foliage = true; };
   }
   export design VolcanicAshSurface : surface {
