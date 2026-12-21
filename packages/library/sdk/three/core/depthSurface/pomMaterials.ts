@@ -56,9 +56,38 @@ const POM_DEPTH_WRITE_RE = /#define\s+ASHFOX_POM_DEPTH_WRITE\s+\d+/gu;
 const POM_FRAG_DEPTH_BLOCK_RE =
   /\/\/ @ashfox:frag-depth-start[\s\S]*?\/\/ @ashfox:frag-depth-end\n?/gu;
 const POM_STEPS_MATCH_RE = /#define\s+ASHFOX_POM_STEPS\s+(\d+)/u;
+const ATLAS_COUNT_RE = /#define\s+ASHFOX_ATLAS_COUNT\s+(\d+)/gu;
+const ATLAS_COUNT_ONCE_RE = /#define\s+ASHFOX_ATLAS_COUNT\s+(\d+)/u;
+const ATLAS_KEY_RE = /\|layers:(\d+)\|/u;
+const ATLAS_CAP_BUCKET = 16;
+
+const atlasRectCapacity = (count: number): number =>
+  Math.max(ATLAS_CAP_BUCKET, Math.ceil(count / ATLAS_CAP_BUCKET) * ATLAS_CAP_BUCKET);
+
+const normalizeAtlasKey = (key: string): string =>
+  key.replace(ATLAS_KEY_RE, (match, raw: string) => {
+    const count = Number(raw);
+    return count > 0 ? `|layers:cap${atlasRectCapacity(count)}|` : match;
+  });
+
+function normalizeAtlasRectCapacity(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  const rectsUniform = shader.uniforms.uAshfoxRects as { value?: THREE.Vector4[] } | undefined;
+  const match = ATLAS_COUNT_ONCE_RE.exec(shader.fragmentShader);
+  if (!rectsUniform?.value || !match) return;
+  const rawCount = Number(match[1]);
+  const cap = atlasRectCapacity(rawCount);
+  if (cap <= rawCount) return;
+  const padded = rectsUniform.value.slice();
+  while (padded.length < cap) padded.push(new THREE.Vector4(0, 0, 1, 1));
+  // Fresh uniform box per variant avoids aliasing uAshfoxRects across source materials.
+  shader.uniforms.uAshfoxRects = { value: padded };
+  const defineNext = `#define ASHFOX_ATLAS_COUNT ${cap}`;
+  shader.vertexShader = shader.vertexShader.replace(ATLAS_COUNT_RE, defineNext);
+  shader.fragmentShader = shader.fragmentShader.replace(ATLAS_COUNT_RE, defineNext);
+}
 
 const pomPairByNear = new WeakMap<THREE.Material, PomDepthPair | null>();
-export const pomPairByAny = new WeakMap<THREE.Material, PomDepthPair>();
+const pomPairByAny = new WeakMap<THREE.Material, PomDepthPair>();
 
 const stripPomDepthWriteOnly = (fs: string): string =>
   fs
@@ -72,7 +101,13 @@ const stripPomFragDepthForFar = (fs: string): string =>
 
 function readMaxReliefDepthM(mat: THREE.Material): number {
   const ud = mat.userData as PomDepthUserData | undefined;
-  if (!ud || ud.__ashfoxPomFarVariant || !(mat.customProgramCacheKey?.() ?? '').includes('|pom:')) {
+  if (
+    !ud ||
+    ud.__ashfoxPomFarVariant ||
+    mat.transparent ||
+    !mat.depthWrite ||
+    !(mat.customProgramCacheKey?.() ?? '').includes('|pom:')
+  ) {
     return 0;
   }
   const depths = ud.ashfoxTerrainArray?.pomDepthM;
@@ -282,7 +317,8 @@ function cloneVariantMaterial(
   }
   variant.userData = { ...cleanUd, __ashfoxPomFarVariant: true };
   if (mat.defines) variant.defines = { ...mat.defines };
-  variant.customProgramCacheKey = () => `${nearCacheKey.call(mat)}${cacheSuffix}`;
+  variant.customProgramCacheKey = () =>
+    `${normalizeAtlasKey(nearCacheKey.call(mat))}${cacheSuffix}`;
   variant.onBeforeCompile = function (shader, renderer) {
     const prevNearShader = csm?.shaders.get(mat);
     nearCompile.call(mat, shader, renderer);
@@ -292,6 +328,7 @@ function cloneVariantMaterial(
       csm.shaders.set(variant, shader);
     }
     onShader?.(shader);
+    normalizeAtlasRectCapacity(shader);
     shader.fragmentShader = transform(shader.fragmentShader);
   };
   return variant;

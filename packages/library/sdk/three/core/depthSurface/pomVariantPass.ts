@@ -12,7 +12,6 @@ import { resolveCameraWorldPosition } from '../worldFrame';
 import {
   buildDepthOnlyPomMaterial,
   getOrCreatePomDepthPair,
-  pomPairByAny,
   readFadeUniformRange,
   syncVariantDynamicProps,
   type PomDepthPair,
@@ -108,8 +107,30 @@ const compileBatch = (
   }
 };
 
+const prepareNearDepthMaterial = (
+  state: PomPassState,
+  renderer: THREE.WebGLRenderer,
+  obj: THREE.Mesh,
+  pair: PomDepthPair,
+  camera: THREE.Camera,
+  scene: THREE.Scene,
+  compiled: WeakSet<THREE.Material>,
+  depthBatch: ProbeBatch,
+): void => {
+  if (pair.depthOnlyMat || pair.depthOnlyTried) return;
+  if (!pair.captured.uAshfoxTerrainOrmhArr && !compiled.has(pair.midMat)) {
+    const batch: ProbeBatch = { group: null, mats: [] };
+    pushProbe(batch, obj, pair.midMat);
+    compileBatch(state, renderer, batch, camera, scene, compiled);
+  }
+  ensureDepthOnlyMat(pair, obj, depthBatch);
+};
+
 function assignMeshVariant(
   state: PomPassState,
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
   obj: THREE.Mesh,
   pair: PomDepthPair,
   cameraWorldPos: THREE.Vector3,
@@ -117,6 +138,7 @@ function assignMeshVariant(
   proj11: number,
   isOrtho: boolean,
   revDepth: number,
+  useDecoupledNear: boolean,
   compiled: WeakSet<THREE.Material>,
   depthBatch: ProbeBatch,
 ): void {
@@ -178,6 +200,9 @@ function assignMeshVariant(
     }
     return;
   }
+  if (useDecoupledNear) {
+    prepareNearDepthMaterial(state, renderer, obj, pair, camera, scene, compiled, depthBatch);
+  }
   if (pair.depthOnlyMat) {
     if (!compiled.has(pair.depthOnlyMat)) pushProbe(depthBatch, obj, pair.depthOnlyMat);
     pair.depthOnlyMat.uniforms.uIsOrtho!.value = isOrtho ? 1 : 0;
@@ -199,6 +224,7 @@ export function selectScenePomDepthVariants(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: THREE.Camera,
+  useDecoupledNear = true,
 ): boolean {
   if (state.isPrewarmingPomVariants) return false;
   state.nearDrawsTmp.length = 0;
@@ -211,7 +237,6 @@ export function selectScenePomDepthVariants(
   setSharedPomProjScale(0.5 * heightPx * proj11);
 
   const compiled = markCompiledSet(renderer);
-  const variantBatch: ProbeBatch = { group: null, mats: [] };
   const depthBatch: ProbeBatch = { group: null, mats: [] };
 
   scene.traverseVisible((obj) => {
@@ -223,12 +248,12 @@ export function selectScenePomDepthVariants(
       return;
     const pair = getOrCreatePomDepthPair(obj.material);
     if (!pair) return;
-    for (const mat of [pair.midMat, pair.farMat, pair.nearMat]) {
-      if (!compiled.has(mat)) pushProbe(variantBatch, obj, mat);
-    }
     syncVariantDynamicProps(pair);
     assignMeshVariant(
       state,
+      renderer,
+      scene,
+      camera,
       obj,
       pair,
       cameraWorldPos,
@@ -236,21 +261,13 @@ export function selectScenePomDepthVariants(
       proj11,
       isOrtho,
       revDepth,
+      useDecoupledNear,
       compiled,
       depthBatch,
     );
   });
 
-  compileBatch(state, renderer, variantBatch, camera, scene, compiled);
-  for (let i = 0; i < state.nearDrawsTmp.length; i += 1) {
-    ensureDepthOnlyMat(state.nearDrawsTmp[i]!.pair, state.nearDrawsTmp[i]!.mesh, depthBatch);
-  }
-  scene.traverseVisible((obj) => {
-    if (!(obj instanceof THREE.Mesh) || !obj.layers.test(camera.layers)) return;
-    const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-    const pair = mat ? pomPairByAny.get(mat) : undefined;
-    if (pair?.captured.uAshfoxTerrainOrmhArr) ensureDepthOnlyMat(pair, obj, depthBatch);
-  });
+  if (!useDecoupledNear || state.nearDrawsTmp.length === 0) return false;
   compileBatch(state, renderer, depthBatch, camera, state.depthOnlyScene, compiled);
   return state.nearDrawsTmp.length > 0;
 }
