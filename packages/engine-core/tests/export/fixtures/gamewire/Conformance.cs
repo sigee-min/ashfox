@@ -359,11 +359,41 @@ internal static class Program
             if (label == "clear_noon_ref")
             {
                 ExpectThrows<ArgumentException>(() => rw.ConfigureWorldAtmosphere(hostSun, postVolume: new MeshRenderer()), "reject unsupported postVolume target");
-                var origProfile = new UnityEngine.Object(); var vol = new UnityEngine.Rendering.Volume { sharedProfile = origProfile };
+                var other = new UnityEngine.Object { name = "unrelated" };
+                var origA = new UnityEngine.Rendering.VolumeProfile { name = "A" };
+                var caA = origA.Add<UnityEngine.Rendering.Universal.ColorAdjustments>(); caA.postExposure.overrideState = true; caA.postExposure.value = 0.75f; origA.components.Add(other);
+                var vol = new UnityEngine.Rendering.Volume { sharedProfile = origA };
                 UnityEngine.Object.Destroyed.Clear(); rw.ConfigureWorldAtmosphere(hostSun, postVolume: vol);
-                var ownedProfile = vol.RawProfile; Check(ownedProfile != null && !ReferenceEquals(ownedProfile, origProfile), "volume binds isolated profile clone");
+                var owned1 = vol.RawProfile;
+                Check(owned1 != null && !ReferenceEquals(owned1, origA) && owned1.TryGet<UnityEngine.Rendering.Universal.ColorAdjustments>(out var oCa1) && oCa1.postExposure.overrideState && Near(oCa1.postExposure.value, nl.exposureEv) && Near(caA.postExposure.value, 0.75f) && owned1.components.Contains(other), "volume binds isolated profile clone");
+                rw.ConfigureWorldAtmosphere(hostSun, postVolume: vol);
+                var owned2 = vol.RawProfile;
+                Check(owned2 != null && !ReferenceEquals(owned2, owned1) && !ReferenceEquals(owned2, origA) && UnityEngine.Object.Destroyed.Contains(owned1), "repeated bind replaces owned clone");
                 rw.UnbindWorldAtmosphere();
-                Check(ReferenceEquals(vol.sharedProfile, origProfile) && vol.RawProfile == null && UnityEngine.Object.Destroyed.Contains(ownedProfile), "volume restores sharedProfile and clears profile");
+                Check(ReferenceEquals(vol.sharedProfile, origA) && !vol.HasInstantiatedProfile() && UnityEngine.Object.Destroyed.Contains(owned2) && !UnityEngine.Object.Destroyed.Contains(origA), "volume restores sharedProfile and clears owned clone");
+                rw.ConfigureWorldAtmosphere(hostSun, postVolume: vol);
+                var owned3 = vol.RawProfile; var repl = new UnityEngine.Rendering.VolumeProfile { name = "C" }; vol.profile = repl; vol.sharedProfile = repl;
+                rw.UnbindWorldAtmosphere();
+                Check(ReferenceEquals(vol.RawProfile, repl) && ReferenceEquals(vol.sharedProfile, repl) && !UnityEngine.Object.Destroyed.Contains(repl) && UnityEngine.Object.Destroyed.Contains(owned3), "teardown preserves host replacement over owned clone");
+                var hostB = new UnityEngine.Rendering.VolumeProfile { name = "B" };
+                var caB = hostB.Add<UnityEngine.Rendering.Universal.ColorAdjustments>(); caB.postExposure.overrideState = false; caB.postExposure.value = -0.25f; hostB.components.Add(other);
+                var volB = new UnityEngine.Rendering.Volume { sharedProfile = origA, RawProfile = hostB };
+                UnityEngine.Object.Destroyed.Clear(); rw.ConfigureWorldAtmosphere(hostSun, postVolume: volB);
+                Check(ReferenceEquals(volB.sharedProfile, origA) && ReferenceEquals(volB.RawProfile, hostB) && caB.postExposure.overrideState && Near(caB.postExposure.value, nl.exposureEv) && hostB.components.Contains(other), "host profile identity and unrelated components preserved");
+                rw.ConfigureWorldAtmosphere(hostSun, postVolume: volB);
+                var badVol = new UnityEngine.Rendering.Volume { sharedProfile = new UnityEngine.Rendering.VolumeProfile { allowAdd = false } };
+                ExpectThrows<InvalidOperationException>(() => rw.ConfigureWorldAtmosphere(hostSun, postVolume: badVol), "reject volume without writable postExposure");
+                Check(!badVol.HasInstantiatedProfile() && UnityEngine.Object.Destroyed.Count == 1 && !UnityEngine.Object.Destroyed.Contains(badVol.sharedProfile) && ReferenceEquals(volB.RawProfile, hostB) && caB.postExposure.overrideState, "failed volume setup cleans temp clone without dropping prior bind");
+                rw.UnbindWorldAtmosphere();
+                Check(ReferenceEquals(volB.sharedProfile, origA) && ReferenceEquals(volB.RawProfile, hostB) && !UnityEngine.Object.Destroyed.Contains(hostB) && !caB.postExposure.overrideState && Near(caB.postExposure.value, -0.25f) && hostB.components.Contains(other), "host profile preserved and exposure restored on unbind");
+                rw.ConfigureWorldAtmosphere(hostSun, postVolume: volB); volB.profile = repl; rw.UnbindWorldAtmosphere();
+                Check(ReferenceEquals(volB.RawProfile, repl) && !UnityEngine.Object.Destroyed.Contains(repl) && !UnityEngine.Object.Destroyed.Contains(hostB) && !caB.postExposure.overrideState && Near(caB.postExposure.value, -0.25f), "teardown preserves host replacement over host profile");
+                var hostB2 = new UnityEngine.Rendering.VolumeProfile { name = "B2" }; hostB2.components.Add(other);
+                var volB2 = new UnityEngine.Rendering.Volume { sharedProfile = origA, RawProfile = hostB2 };
+                UnityEngine.Object.Destroyed.Clear(); rw.ConfigureWorldAtmosphere(hostSun, postVolume: volB2);
+                Check(hostB2.TryGet<UnityEngine.Rendering.Universal.ColorAdjustments>(out var addedCa) && addedCa.postExposure.overrideState && Near(addedCa.postExposure.value, nl.exposureEv), "host profile without ColorAdjustments adds exposure override");
+                rw.UnbindWorldAtmosphere();
+                Check(!hostB2.TryGet<UnityEngine.Rendering.Universal.ColorAdjustments>(out _) && hostB2.components.Contains(other) && UnityEngine.Object.Destroyed.Contains(addedCa) && !UnityEngine.Object.Destroyed.Contains(hostB2), "unbind removes and destroys only added ColorAdjustments");
             }
             rw.UnbindWorldAtmosphere(); rw.UnbindWorldAtmosphere(); rw.Dispose();
         }
@@ -1287,10 +1317,30 @@ internal static class Program
 
 namespace UnityEngine.Rendering
 {
+    public sealed class VolumeProfile : UnityEngine.Object
+    {
+        public readonly List<UnityEngine.Object> components = new();
+        public bool allowAdd = true;
+        public bool TryGet<T>(out T c) where T : class { c = components.OfType<T>().FirstOrDefault(); return c != null; }
+        public T Add<T>(bool overrides = false) where T : class, new() { if (!allowAdd) return null; var c = new T(); if (c is UnityEngine.Object o) components.Add(o); return c; }
+        public void Remove(Type type) => components.RemoveAll(c => c.GetType() == type);
+    }
     public sealed class Volume : Component
     {
-        public UnityEngine.Object sharedProfile;
-        public UnityEngine.Object RawProfile;
-        public UnityEngine.Object profile { get => RawProfile ??= new UnityEngine.Object(); set => RawProfile = value; }
+        public VolumeProfile sharedProfile;
+        public VolumeProfile RawProfile;
+        public bool HasInstantiatedProfile() => RawProfile != null;
+        public VolumeProfile profile { get => RawProfile ??= CloneShared(); set => RawProfile = value; }
+        private VolumeProfile CloneShared()
+        {
+            var p = new VolumeProfile { name = sharedProfile?.name, allowAdd = sharedProfile?.allowAdd ?? true };
+            if (sharedProfile != null) foreach (var c in sharedProfile.components) p.components.Add(c is Universal.ColorAdjustments ca ? new Universal.ColorAdjustments { postExposure = { overrideState = ca.postExposure.overrideState, value = ca.postExposure.value } } : c);
+            return p;
+        }
     }
+}
+namespace UnityEngine.Rendering.Universal
+{
+    public sealed class FloatParameter { public bool overrideState { get; set; } public float value { get; set; } }
+    public sealed class ColorAdjustments : UnityEngine.Object { public FloatParameter postExposure = new(); }
 }
