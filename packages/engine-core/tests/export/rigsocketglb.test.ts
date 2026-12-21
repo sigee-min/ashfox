@@ -15,7 +15,7 @@ import {
   exportModelProductToGlb as exportProductGlb,
   makeDirectoryConfig,
 } from '../project/harness';
-import { armorJoints, compileActors, rigImport } from '../support/actors';
+import { armorJoints, bipedSource, compileActors, rigImport } from '../support/actors';
 import { compileDirectoryWorkspace } from '../support/camera';
 import { registerTest } from '../support/pending';
 import { loadStdLibsCached } from '../support/stdlibs';
@@ -237,5 +237,87 @@ registerTest(
         ),
       /conflicts with declared rig socket/,
     );
+
+    // Bilateral biped IK contact fixtures across all 5 standard skeletons + break-once rejections.
+    const contactMotion = `motion stance_walk : biped.BipedRig {
+      purpose = stride; duration = 1.0s; fps = 30; loop = loop; rest_relative = true;
+      track pelvis.position { key 0s = (0u,-0.4u,0u) smooth; key 0.25s = (0u,0.4u,0u) smooth; key 0.5s = (0u,-0.4u,0u) smooth; key 0.75s = (0u,0.4u,0u) smooth; key 1.0s = (0u,-0.4u,0u) smooth; }
+      track left_leg.rotation { key 0s = (12deg,0deg,0deg) smooth; key 0.5s = (-10deg,0deg,0deg) smooth; key 0.75s = (24deg,0deg,0deg) smooth; key 1.0s = (12deg,0deg,0deg) smooth; }
+      track left_shin.rotation { key 0s = (-24deg,0deg,0deg) smooth; key 0.5s = (-12deg,0deg,0deg) smooth; key 0.75s = (-48deg,0deg,0deg) smooth; key 1.0s = (-24deg,0deg,0deg) smooth; }
+      track right_leg.rotation { key 0s = (-10deg,0deg,0deg) smooth; key 0.25s = (24deg,0deg,0deg) smooth; key 0.5s = (12deg,0deg,0deg) smooth; key 1.0s = (-10deg,0deg,0deg) smooth; }
+      track right_shin.rotation { key 0s = (-12deg,0deg,0deg) smooth; key 0.25s = (-48deg,0deg,0deg) smooth; key 0.5s = (-24deg,0deg,0deg) smooth; key 1.0s = (-12deg,0deg,0deg) smooth; }
+      ik leg_l { foot_lock = 0s..0.45s; foot_lock = 0.95s..1.0s; }
+      ik leg_r { foot_lock = 0.45s..0.95s; }
+    } motions = [stance_walk];`;
+    const bipedSkels = [
+      'BipedSkeleton',
+      'GoblinBipedSkeleton',
+      'DwarfBipedSkeleton',
+      'WarlordBipedSkeleton',
+      'TrollBipedSkeleton',
+    ];
+    for (const skel of bipedSkels) {
+      const id = skel.toLowerCase();
+      const [prod] = compileActors({ [id]: bipedSource(skel, id, contactMotion) });
+      const exported = await exportModelProductToGlb(prod!);
+      assert.equal(exported.gltf.scenes[0]?.extras?.ashfox?.rig?.contract, 'BipedRig', skel);
+      for (const [slotId, boneId] of Object.entries(armorJoints('biped'))) {
+        assertBoneParentedAnchor(exported.gltf, slotId, boneId, 'rig.socket', skel);
+      }
+      await validateGlb(exported.bytes, id, {
+        ...SELF_CONTAINED_GLB_OPTIONS,
+        allowWarnings: false,
+      });
+    }
+    const breakSrc = (pole: string, ground: string, pelZ: string, lock: string) => `ashfox 1
+model b {
+  resource R : rig_contract {
+    joint root { parent = none; role = root; locomotion = biped; channels = (rotation, scale); }
+    joint pelvis { parent = root; role = hips; channels = (position, rotation); }
+    joint left_leg { parent = pelvis; role = upper_limb; limb = leg; side = left; channels = rotation; }
+    joint left_shin { parent = left_leg; role = lower_limb; limb = leg; side = left; channels = rotation; }
+    joint left_foot { parent = left_shin; role = end_limb; limb = leg; side = left; channels = rotation; }
+    ik_limb leg_l { chain = (left_leg, left_shin); end_effector = left_foot; pole = ${pole}; ground = ${ground}u; }
+  }
+  skeleton S : R { bind root { parent_origin = (0,0,0); } bind pelvis { parent_origin = (0,12u,0); } bind left_leg { parent_origin = (-2u,0,0); } bind left_shin { parent_origin = (0,-6u,0); } bind left_foot { parent_origin = (0,-4.5u,0); } }
+  resource Surf : surface_contract { chart c { layout = box; coverage = opaque; } material = opaque; }
+  surface s : Surf { material = opaque; texture atlas { density = 2; background = bg; background_alpha = 255; palette { bg = #101010; t = (#444444,#777777,#aaaaaa); } chart c { layout = box; fill = t; } } }
+  component B { requires rig sk: R; requires surface sf: Surf; bind bone root to sk.root; geometry { bone root { cube c { at = (-1u,0,-1u); size = (2u,2u,2u); surface = sf.c; } } } }
+  motion m : R { duration = 1.0s; fps = 30; loop = loop; rest_relative = true; track pelvis.position { key 0s = (0,0,0) linear; key 0.5s = (${pelZ}u,0,0) linear; key 1s = (0,0,0) linear; } ik leg_l { ${lock} } }
+  settings { density = 16; forward = north; profile = creature; } skeleton = S; motions = [m]; use body : B { sk = R; sf = s; }
+}`;
+    for (const [label, src, codeRe] of [
+      ['pole', breakSrc('(0,0,0)', '0', '0', 'foot_lock = 0s..0.5s;'), /asset\.invalid-ik-pole/],
+      [
+        'reach',
+        breakSrc('(0,0,-1)', '0', '20', 'foot_lock = 0s..0.8s;'),
+        /asset\.ik-unreachable.*left.*sample=.*residual=/,
+      ],
+      [
+        'lock',
+        breakSrc('(0,0,-1)', '0', '0', 'foot_lock = 0.6s..0.2s;'),
+        /asset\.invalid-motion-key/,
+      ],
+      [
+        'sole',
+        breakSrc('(0,0,-1)', '5', '0', 'foot_lock = 0s..0.5s;'),
+        /asset\.invalid-ik-sole.*left.*residual=/,
+      ],
+    ] as const) {
+      const res = compileDirectoryWorkspace(
+        makeDirectoryConfig({
+          name: `brk_${label}`,
+          packageName: 'p',
+          root: 'assets/models',
+          entries: [{ name: 'b', path: 'b.ashfox' }],
+        }),
+        [{ path: 'assets/models/b.ashfox', source: src }],
+        loadStdLibsCached(),
+      );
+      assert.ok(
+        !res.ok && res.diagnostics.some((d) => codeRe.test(`${d.code}:${d.message}`)),
+        label,
+      );
+    }
   })(),
 );

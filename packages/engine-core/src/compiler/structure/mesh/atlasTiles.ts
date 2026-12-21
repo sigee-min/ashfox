@@ -17,13 +17,12 @@ import {
   linearChannelToSrgb,
   srgbChannelToLinear,
 } from '../../../textures/colorSpace';
-import { bakeSurfaceTexture } from '../../../textures/surface/kernel';
 import { baseTileId, isMasonryCapTile } from '../../../textures/surface/materials/shared';
 import { tileSurfaceNormals } from '../../../textures/surface/normals';
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { BatchLayer, UvRemapRect } from '../contract';
 import type { BlockDescriptor, GridState } from '../tiles';
-import { resolveSurfaceDescriptor } from '../../surface/layer';
+import { resolveSurfaceDescriptor, resolveSurfaceTile } from '../../surface/layer';
 import { surfaceIndex, surfaceOf, type SurfaceCatalog } from '../../surface/surfaceLookup';
 
 export const blockSettingsKey = (blocks: AshfoxBlockSettings): string =>
@@ -83,8 +82,11 @@ export const cachedTileLinearRgb = (
 };
 
 export const tileIdentity = (catalog: SurfaceCatalog, id: string) => {
-  const { value, recipe } = surfaceOf(catalog, baseTileId(id));
-  return JSON.stringify([isMasonryCapTile(id) ? 'cap' : 'wall', value, recipe.value]);
+  const { value, recipe, pbrMaps } = surfaceOf(catalog, baseTileId(id));
+  const digests = pbrMaps
+    ? [pbrMaps.digests.albedo, pbrMaps.digests.normal, pbrMaps.digests.height, pbrMaps.digests.orm]
+    : null;
+  return JSON.stringify([isMasonryCapTile(id) ? 'cap' : 'wall', value, recipe.value, digests]);
 };
 
 type CachedStructureSurface = Omit<
@@ -160,24 +162,19 @@ const bakeStructureTile = (
   const record = surfaceOf(catalog, baseTileId(tileId));
   const { recipe, value } = record;
   const descriptor = resolveSurfaceDescriptor(record);
-  const bakeScale =
-    'shape' in recipe.value
-      ? 1
-      : (descriptor.reliefDepthM * descriptor.legacyHeightScale) / recipe.value.relief;
-  const tile = bakeSurfaceTexture(
-    recipe.value,
-    size,
-    blocks,
-    bakeScale,
-    value.material,
-    isMasonryCapTile(tileId),
-  );
+  const tile = resolveSurfaceTile(record, size, blocks, descriptor, isMasonryCapTile(tileId));
   const { rgba, height, roughness } = tile;
   const alphaMask = new Uint8Array(size * size);
   for (let i = 0; i < height.length; i++) {
     alphaMask[i] = rgba[4 * i + 3]! > 0 ? 1 : 0;
   }
   if (value.roughness !== undefined) roughness.fill(value.roughness);
+  const metallic = new Float32Array(height.length);
+  if (value.metallic !== undefined || !tile.metallicMap) {
+    metallic.fill(value.metallic ?? recipe.value.metallic);
+  } else {
+    for (let i = 0; i < height.length; i++) metallic[i] = tile.metallicMap[i]! / 255;
+  }
   const normals = tileSurfaceNormals(
     tileId,
     new Map([[tileId, tile]]),
@@ -192,7 +189,7 @@ const bakeStructureTile = (
     normals,
     ao: tile.ao,
     reliefDepthM: descriptor.reliefDepthM,
-    metallic: new Float32Array(height.length).fill(value.metallic ?? recipe.value.metallic),
+    metallic,
   };
 };
 

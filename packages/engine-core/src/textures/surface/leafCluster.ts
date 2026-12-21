@@ -447,7 +447,7 @@ const paintAccents = (
  * cluster texture with albedo, binary cutout alpha, analytic tangent-space normals, cavity AO,
  * and per-texel roughness. All channels are dilated across transparent pixels for clean mips.
  */
-export const bakeLeafCluster = (cluster: LeafCluster, size: SurfaceTilePx) => {
+export const bakeLeafCluster = (cluster: LeafCluster, size: SurfaceTilePx, heightScale = 1) => {
   const rng = { s: (cluster.seed | 0) ^ 0x4b1d92f3 };
   const ramp = cluster.ramp.map(toLinearHex);
   const accentRamp = cluster.accent_ramp.map(toLinearHex);
@@ -483,7 +483,8 @@ export const bakeLeafCluster = (cluster: LeafCluster, size: SurfaceTilePx) => {
     },
   );
   if (!any) c.rgba.fill(0);
-  for (let i = 0; i < n; i += 1) c.height[i] = c.height[i]! * cluster.relief;
+  const reliefDepthM = cluster.relief * heightScale;
+  for (let i = 0; i < n; i += 1) c.height[i] = c.height[i]! * reliefDepthM;
   return {
     size,
     rgba: c.rgba,
@@ -493,7 +494,7 @@ export const bakeLeafCluster = (cluster: LeafCluster, size: SurfaceTilePx) => {
     basinPotential: new Float32Array(n),
     normals: c.normals,
     metallic: cluster.metallic,
-    reliefDepthM: cluster.relief,
+    reliefDepthM,
     regions: new Array<string>(n).fill('leaf'),
     authored: { height: true, roughness: true },
   };
