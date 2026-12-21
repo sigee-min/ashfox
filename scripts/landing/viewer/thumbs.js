@@ -7,6 +7,7 @@ import {
 } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
 import { loadGlbFromCache } from '../../../packages/render-core/src/glbCache.ts';
 import { poseAssetForThumbnail } from '../../../packages/render-core/src/viewer/playback.ts';
+import { runWithSharedRenderer } from '../../../packages/render-core/src/viewer/viewportHost.ts';
 import {
   configureStudioRenderer,
   createStudioEnvironment,
@@ -22,12 +23,22 @@ import { normalizeThumbSpec, parseThumbSpec, thumbSpecKey } from './thumbSpec.js
 
 const THUMB_WIDTH = 640;
 const THUMB_HEIGHT = 480;
+const STUDIO_THUMB_BG = '#151a21';
 
 const applyThumbUrl = (img, url) => {
   img.src = url;
   img.dataset.thumbReady = 'true';
   delete img.dataset.thumbPending;
   img.classList.add('is-rendered');
+};
+
+const isSupersededStagePoster = (img) => {
+  const stageHost = img.closest?.('[data-stage-model]');
+  if (!stageHost) return false;
+  if (stageHost.dataset.phase === 'ready') return true;
+  return Boolean(
+    stageHost.closest?.('main.landing.has-live') && stageHost.dataset.phase !== 'failed',
+  );
 };
 
 const snapCanvasOutput = (canvas, asDataUrl) =>
@@ -40,83 +51,121 @@ const snapCanvasOutput = (canvas, asDataUrl) =>
         ),
       );
 
-const renderThumb = async ({ canvas, renderer, studioScene, camera }, spec, asDataUrl) => {
-  if (spec.domain === 'world') {
-    const worldScene = new THREE.Scene();
+const captureInto2d = (captureCanvas, ctx2d, glCanvas, fillBg) => {
+  if (fillBg) {
+    ctx2d.fillStyle = fillBg;
+    ctx2d.fillRect(0, 0, THUMB_WIDTH, THUMB_HEIGHT);
+  } else {
+    ctx2d.clearRect(0, 0, THUMB_WIDTH, THUMB_HEIGHT);
+  }
+  ctx2d.drawImage(glCanvas, 0, 0, THUMB_WIDTH, THUMB_HEIGHT);
+  return captureCanvas;
+};
+
+const renderWorldThumb = async (captureCanvas, ctx2d, spec, asDataUrl) => {
+  const worldScene = new THREE.Scene();
+  const frustumCam = new THREE.PerspectiveCamera(46, THUMB_WIDTH / THUMB_HEIGHT, 0.25, 4000);
+  // Acquire manifest/chunks outside the shared renderer borrow lock so frames stay responsive.
+  let prepared = null;
+  try {
     const { runtime, world } = await loadWorldRuntime({
       scene: worldScene,
-      renderer,
+      camera: frustumCam,
       src: spec.src,
       structures: spec.structures,
     });
-    try {
-      await Promise.all(world.manifest.chunks.map((c) => world.loadChunk(c.cx, c.cz)));
-      const frustum = computeWorldFrustumPlanes(world.root);
-      const spawn = world.manifest.cameraSpawn;
-      const cam = new THREE.PerspectiveCamera(
-        spawn?.fovDeg ?? 46,
-        THUMB_WIDTH / THUMB_HEIGHT,
-        frustum.near,
-        frustum.far,
+    prepared = { runtime, world };
+    await Promise.all(world.manifest.chunks.map((c) => world.loadChunk(c.cx, c.cz)));
+    const frustum = computeWorldFrustumPlanes(world.root);
+    const spawn = world.manifest.cameraSpawn;
+    frustumCam.fov = spawn?.fovDeg ?? 46;
+    frustumCam.near = frustum.near;
+    frustumCam.far = frustum.far;
+    if (spawn) {
+      frustumCam.position.set(...spawn.position);
+      frustumCam.lookAt(...spawn.target);
+      frustumCam.updateMatrixWorld(true);
+      frustumCam.updateProjectionMatrix();
+    } else {
+      framePerspectiveOptically(
+        frustumCam,
+        computeRenderedSceneBounds(world.root, { excludeHorizon: true }),
+        { azimuth: 0.66, elevation: 0.34, padding: 1.14 },
       );
-      if (spawn) {
-        cam.position.set(...spawn.position);
-        cam.lookAt(...spawn.target);
-        cam.updateMatrixWorld(true);
-        cam.updateProjectionMatrix();
-      } else {
-        framePerspectiveOptically(
-          cam,
-          computeRenderedSceneBounds(world.root, { excludeHorizon: true }),
-          { azimuth: 0.66, elevation: 0.34, padding: 1.14 },
-        );
-      }
-      world.attachAtmosphere(renderer, cam);
-      world.updateStill(cam, 1.2);
-      if (!world.render(cam)) renderSceneWithLayers(worldScene, cam, renderer);
-      return await snapCanvasOutput(canvas, asDataUrl);
-    } finally {
-      runtime.dispose();
-      renderer.setRenderTarget(null);
     }
+    await runWithSharedRenderer((renderer) => {
+      try {
+        configureStudioRenderer(renderer);
+        renderer.setPixelRatio(1);
+        renderer.setSize(THUMB_WIDTH, THUMB_HEIGHT, false);
+        renderer.setRenderTarget(null);
+        renderer.setViewport(0, 0, THUMB_WIDTH, THUMB_HEIGHT);
+        renderer.setScissorTest(false);
+        world.attachAtmosphere(renderer, frustumCam);
+        world.updateStill(frustumCam, 1.2);
+        if (!world.render(frustumCam)) renderSceneWithLayers(worldScene, frustumCam, renderer);
+        captureInto2d(captureCanvas, ctx2d, renderer.domElement, null);
+      } finally {
+        runtime.dispose();
+        prepared = null;
+      }
+    });
+    return await snapCanvasOutput(captureCanvas, asDataUrl);
+  } finally {
+    prepared?.runtime.dispose();
   }
+};
+
+const renderAssetThumb = async (captureCanvas, ctx2d, studioScene, camera, spec, asDataUrl) => {
   const gltf = await loadGlbFromCache(spec.src);
   let pose = null;
-  let studio = null;
   try {
     studioScene.add(gltf.scene);
     applyWorldInitialLod0(gltf.scene);
     pose = poseAssetForThumbnail(gltf.scene, gltf.animations, spec.domain, spec.peakTimeSec);
     const box = computeRenderedSceneBounds(gltf.scene);
-    fitDirectionalShadowBounds(studioScene, box);
     framePerspectiveOptically(camera, box, {
       azimuth: spec.domain === 'vfx' ? Math.PI + 0.58 : Math.PI + 0.65,
       elevation: spec.domain === 'structure' ? 0.42 : 0.34,
       padding: spec.domain === 'vfx' ? 1.16 : 1.14,
     });
-    studio = createStudioEnvironment(renderer, studioScene, camera, {
-      quality: 'high',
-      backdrop: 'neutral',
-      look: landingLook(gltf, spec.domain),
+    await runWithSharedRenderer((renderer) => {
+      let studio = null;
+      try {
+        configureStudioRenderer(renderer);
+        renderer.setPixelRatio(1);
+        renderer.setSize(THUMB_WIDTH, THUMB_HEIGHT, false);
+        studio = createStudioEnvironment(renderer, studioScene, camera, {
+          quality: 'high',
+          backdrop: 'neutral',
+          look: landingLook(gltf, spec.domain),
+        });
+        studio.prepare(gltf.scene);
+        fitDirectionalShadowBounds(studioScene, box);
+        studio.setBackdrop('neutral', new THREE.Color(STUDIO_THUMB_BG));
+        renderer.setRenderTarget(null);
+        renderer.setViewport(0, 0, THUMB_WIDTH, THUMB_HEIGHT);
+        renderer.setScissorTest(false);
+        studio.render(camera);
+        captureInto2d(captureCanvas, ctx2d, renderer.domElement, STUDIO_THUMB_BG);
+      } finally {
+        studio?.dispose();
+      }
     });
-    studio.prepare(gltf.scene);
-    studio.setBackdrop('neutral', new THREE.Color('#151a21'));
-    renderer.setRenderTarget(null);
-    renderer.setViewport(0, 0, THUMB_WIDTH, THUMB_HEIGHT);
-    renderer.setScissorTest(false);
-    studio.render(camera);
-    return await snapCanvasOutput(canvas, asDataUrl);
+    return await snapCanvasOutput(captureCanvas, asDataUrl);
   } finally {
-    studio?.dispose();
     pose?.dispose();
     studioScene.remove(gltf.scene);
     disposeObjectResources(gltf.scene);
   }
 };
 
+/** Thumbnail generator sharing the single Flyweight WebGLRenderer from ViewportHost. */
 export const createThumbnailController = () => {
-  let ctx = null;
-  let ctxFailed = false;
+  let captureCanvas = null;
+  let captureCtx = null;
+  const studioScene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(34, THUMB_WIDTH / THUMB_HEIGHT, 0.05, 500);
   const cache = new Map();
   const inflight = new Map();
   const queue = [];
@@ -124,32 +173,21 @@ export const createThumbnailController = () => {
   let running = false;
   let observer = null;
 
-  const getCtx = () => {
-    if (ctx || ctxFailed) return ctx;
-    try {
-      const canvas = document.createElement('canvas');
-      canvas.width = THUMB_WIDTH;
-      canvas.height = THUMB_HEIGHT;
-      const renderer = new THREE.WebGLRenderer({
-        canvas,
-        antialias: true,
-        preserveDrawingBuffer: true,
-        alpha: false,
-      });
-      renderer.setPixelRatio(1);
-      renderer.setSize(THUMB_WIDTH, THUMB_HEIGHT, false);
-      configureStudioRenderer(renderer);
-      ctx = {
-        canvas,
-        renderer,
-        studioScene: new THREE.Scene(),
-        camera: new THREE.PerspectiveCamera(34, THUMB_WIDTH / THUMB_HEIGHT, 0.05, 500),
-      };
-      return ctx;
-    } catch {
-      ctxFailed = true;
-      return null;
-    }
+  const ensureCapture2d = () => {
+    if (captureCanvas && captureCtx) return { captureCanvas, captureCtx };
+    captureCanvas = document.createElement('canvas');
+    captureCanvas.width = THUMB_WIDTH;
+    captureCanvas.height = THUMB_HEIGHT;
+    captureCtx = captureCanvas.getContext('2d');
+    if (!captureCtx) return null;
+    return { captureCanvas, captureCtx };
+  };
+  const renderThumb = (spec, asDataUrl) => {
+    const cap = ensureCapture2d();
+    if (!cap) return Promise.resolve(null);
+    return spec.domain === 'world'
+      ? renderWorldThumb(cap.captureCanvas, cap.captureCtx, spec, asDataUrl)
+      : renderAssetThumb(cap.captureCanvas, cap.captureCtx, studioScene, camera, spec, asDataUrl);
   };
   const pumpQueue = async () => {
     if (running) return;
@@ -160,7 +198,14 @@ export const createThumbnailController = () => {
         const targets = targetsByKey.get(job.key);
         const visible =
           job.asDataUrl ||
-          (targets && [...targets].some((img) => img.isConnected && !img.closest('[hidden]')));
+          (targets &&
+            [...targets].some(
+              (img) =>
+                img.isConnected &&
+                !img.hidden &&
+                !img.closest('[hidden]') &&
+                !isSupersededStagePoster(img),
+            ));
         if (!visible) {
           targetsByKey.delete(job.key);
           inflight.delete(job.key);
@@ -168,13 +213,10 @@ export const createThumbnailController = () => {
           continue;
         }
         let url = null;
-        const c = getCtx();
-        if (c) {
-          try {
-            url = await renderThumb(c, job.spec, job.asDataUrl);
-          } catch {
-            url = null;
-          }
+        try {
+          url = await renderThumb(job.spec, job.asDataUrl);
+        } catch {
+          url = null;
         }
         if (url && !job.asDataUrl) cache.set(job.key, url);
         if (url && targets) {
@@ -205,6 +247,7 @@ export const createThumbnailController = () => {
     return promise;
   };
   const scheduleImg = (img) => {
+    if (isSupersededStagePoster(img)) return;
     const spec = parseThumbSpec(img?.dataset);
     if (!spec) return;
     const key = thumbSpecKey(spec);
@@ -230,6 +273,7 @@ export const createThumbnailController = () => {
     for (const img of root.querySelectorAll('img[data-thumb-src]')) {
       if (
         img.dataset.thumbReady === 'true' ||
+        isSupersededStagePoster(img) ||
         /\.png(?:\?|$)/iu.test(img.getAttribute('src') || '')
       )
         continue;
@@ -241,6 +285,11 @@ export const createThumbnailController = () => {
       }
     }
   };
+  const getStats = () => ({
+    cacheSize: cache.size,
+    queueLength: queue.length,
+    inflightCount: inflight.size,
+  });
 
-  return { observe, render };
+  return { observe, render, getStats };
 };

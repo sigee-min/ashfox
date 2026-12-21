@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { computeWorldFrustumPlanes } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
-import { createViewportHost } from '../../../packages/render-core/src/viewer/viewportHost.ts';
-import { loadWorldRuntime, renderSceneWithLayers } from './scene.js';
+import {
+  createViewportHost,
+  wakeViewportScheduler,
+} from '../../../packages/render-core/src/viewer/viewportHost.ts';
+import { acquireWorldSession, loadWorldRuntime, renderSceneWithLayers } from './scene.js';
 
 /** Non-interactive world backdrop rendered through the shared Flyweight ViewportHost. */
 export const mountWorldBackdrop = async (host, src, options = {}) => {
@@ -13,15 +16,18 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(38, 1, 0.5, 4000);
-  const abort = new AbortController();
+  let abort = null;
+  let loadSeq = 0;
   let azimuth = baseAzimuth;
   let elapsed = 0;
   let world = null;
   let runtime = null;
+  let sharedSession = null;
   let disposed = false;
   let ready = false;
+  let parked = false;
   let shadowFrames = 0;
-  let target = new THREE.Vector3();
+  const target = new THREE.Vector3();
   let worldSize = 0;
 
   const place = () => {
@@ -35,6 +41,20 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
     camera.lookAt(target);
     camera.updateMatrixWorld(true);
   };
+  const releaseRuntime = () => {
+    loadSeq += 1;
+    abort?.abort();
+    abort = null;
+    ready = false;
+    runtime?.dispose();
+    runtime = world = null;
+  };
+  const onReducedChange = () => {
+    if (ready && !disposed && !parked) wakeViewportScheduler();
+  };
+  reduced.addEventListener?.('change', onReducedChange);
+
+  let loadWorld = async () => null;
   const vp = createViewportHost(host, {
     isBackdrop: true,
     prepend: true,
@@ -44,10 +64,30 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
     shadowEnabled: true,
     shadowAutoUpdate: false,
     minIntervalMs: 1000 / 30,
-    canDraw: () => ready && !reduced.matches,
+    canDraw: () => ready && !parked && !reduced.matches,
     onResize: (w, h) => {
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+    },
+    onVisibilityChange: (visible) => {
+      if (disposed) return;
+      if (!visible) {
+        parked = true;
+        if (ready && world) {
+          world.atmosphere?.setEnabled(false);
+        } else {
+          releaseRuntime();
+        }
+      } else if (parked) {
+        parked = false;
+        if (ready && world) {
+          world.atmosphere?.setEnabled(true);
+          vp.renderNow(0);
+          wakeViewportScheduler();
+        } else {
+          void loadWorld();
+        }
+      }
     },
     onFrame: (delta, renderer) => {
       if (!ready || !world) return;
@@ -64,47 +104,88 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
   const dispose = () => {
     if (disposed) return;
     disposed = true;
-    abort.abort();
+    reduced.removeEventListener?.('change', onReducedChange);
+    releaseRuntime();
+    sharedSession?.release();
+    sharedSession = null;
     vp.dispose();
-    runtime?.dispose();
-    runtime = world = null;
   };
 
-  try {
-    ({ runtime, world } = await loadWorldRuntime({
-      scene,
-      renderer: vp.renderer,
-      camera,
-      src,
-      signal: abort.signal,
-      structures: options.structures,
-    }));
-    if (disposed) return null;
-    const spawnTarget = world.root.userData.worldMeta?.cameraSpawn?.target;
-    if (!Array.isArray(spawnTarget) || spawnTarget.length < 3) {
-      dispose();
-      throw new Error(`World manifest ${src} is missing required cameraSpawn.target`);
+  const ensureSession = async (signal) => {
+    if (sharedSession) return sharedSession;
+    const session = await acquireWorldSession(src, { signal, structures: options.structures });
+    if (disposed) {
+      session.release();
+      return null;
     }
-    const frustum = computeWorldFrustumPlanes(world.root);
-    camera.near = frustum.near;
-    camera.far = frustum.far;
-    worldSize = frustum.size;
-    target.set(spawnTarget[0], spawnTarget[1], spawnTarget[2]);
-    const { w, h } = vp.getSize();
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-    place();
-    await world.streamAround(camera);
-    if (disposed) return null;
-    world.attachAtmosphere(vp.renderer, camera);
-    ready = true;
-    vp.renderNow(0);
-    host.dataset.ready = 'true';
-    return { dispose };
-  } catch (error) {
-    dispose();
-    if (error?.name !== 'AbortError') host.dataset.failed = 'true';
-    if (/missing required cameraSpawn/.test(error?.message || '')) throw error;
-    return null;
-  }
+    sharedSession = session;
+    return session;
+  };
+
+  loadWorld = async () => {
+    if (disposed || parked) return null;
+    const mySeq = ++loadSeq;
+    abort?.abort();
+    const myAbort = (abort = new AbortController());
+    let localRuntime = null;
+    try {
+      const session = await ensureSession(myAbort.signal);
+      if (!session || disposed || parked || mySeq !== loadSeq) return null;
+      const loaded = await loadWorldRuntime({
+        scene,
+        renderer: vp.renderer,
+        camera,
+        src,
+        signal: myAbort.signal,
+        structures: options.structures,
+        requireSpawnTarget: true,
+        session,
+      });
+      localRuntime = loaded.runtime;
+      if (disposed || parked || mySeq !== loadSeq) {
+        localRuntime.dispose();
+        return null;
+      }
+      const spawnTarget = loaded.world.root.userData.worldMeta.cameraSpawn.target;
+      const frustum = computeWorldFrustumPlanes(loaded.world.root);
+      camera.near = frustum.near;
+      camera.far = frustum.far;
+      worldSize = frustum.size;
+      target.set(spawnTarget[0], spawnTarget[1], spawnTarget[2]);
+      const { w, h } = vp.getSize();
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      place();
+      await loaded.world.streamAround(camera);
+      if (disposed || parked || mySeq !== loadSeq) {
+        localRuntime.dispose();
+        return null;
+      }
+      runtime = loaded.runtime;
+      world = loaded.world;
+      world.attachAtmosphere(vp.renderer, camera);
+      ready = true;
+      shadowFrames = 0;
+      vp.renderNow(0);
+      wakeViewportScheduler();
+      host.dataset.ready = 'true';
+      delete host.dataset.failed;
+      return { dispose };
+    } catch (error) {
+      localRuntime?.dispose();
+      if (error?.name === 'AbortError' || mySeq !== loadSeq || disposed || parked) return null;
+      dispose();
+      host.dataset.failed = 'true';
+      if (
+        /missing required cameraSpawn|missing valid worldMeta|missing required root/.test(
+          error?.message || '',
+        )
+      ) {
+        throw error;
+      }
+      return null;
+    }
+  };
+
+  return loadWorld();
 };

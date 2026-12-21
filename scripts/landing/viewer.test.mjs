@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -194,13 +195,19 @@ try {
   const gpuRes = await runBrowserModule(
     `
     import * as THREE from 'three';
-    import { createViewportHost } from './packages/render-core/src/viewer/viewportHost';
+    import { createViewportHost, getViewportLifecycleStats, runWithSharedRenderer } from './packages/render-core/src/viewer/viewportHost';
     import { createStudioEnvironment } from './packages/render-core/src/viewportEnvironment';
+    import { assertValidWorldHandle } from './scripts/landing/viewer/scene.js';
     declare const ASHFOX_DEFAULT_LOOK: any;
     const eq = (a: unknown, b: unknown, m: string) => { if (a !== b) throw new Error(m + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
     const ok = (c: unknown, m: string) => { if (!c) throw new Error(m); };
+    const throws = (fn: () => void, re: RegExp, m: string) => { try { fn(); throw new Error(m + ': did not throw'); } catch (e) { ok(re.test(String(e)), m + ': ' + e); } };
     const mkHost = () => Object.assign(document.body.appendChild(document.createElement('div')), { style: 'width:64px;height:64px;' });
     export async function run() {
+      throws(() => assertValidWorldHandle({}, 'w.world.json'), /root\\/userData/, 'missing root');
+      throws(() => assertValidWorldHandle({ root: new THREE.Group(), streamAround: () => {}, getLoadedChunks: () => [] }, 'w.world.json'), /worldMeta/, 'missing worldMeta');
+      const okWorld = { root: Object.assign(new THREE.Group(), { userData: { worldMeta: { size: 64 } } }), streamAround: () => {}, getLoadedChunks: () => [] };
+      throws(() => assertValidWorldHandle(okWorld, 'w.world.json', { requireSpawnTarget: true }), /cameraSpawn\\.target/, 'missing spawn');
       const badR = new THREE.WebGLRenderer({ antialias: false });
       let badDisposed = false, threw = false;
       const origDispose = badR.dispose.bind(badR);
@@ -224,11 +231,14 @@ try {
       eq(vpB.renderer, vpA.renderer, 'shared WebGL2');
       vpB.renderNow(0.016);
       eq(framesA, 2, 'outgoing re-renders before handoff');
+      await runWithSharedRenderer((r) => { eq(r, vpA.renderer, 'borrow reuses shared WebGL2'); r.setSize(32, 32, false); });
       eq(sharedDom.parentNode, hostB, 'vpB leases');
       const snap = hostA.children[0] as HTMLCanvasElement;
       const px = snap.getContext('2d')!.getImageData(8, 8, 1, 1).data;
       ok(snap !== sharedDom && px[1]! > 100 && px[3]! > 200, 'fallback copied WebGL pixels');
       vpB.dispose(); vpA.renderNow(0.016); eq(sharedDom.parentNode, hostA, 'vpA reclaim');
+      vpA.setPaused(true); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      eq(getViewportLifecycleStats().rafActive, false, 'paused stops rAF loop');
       const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
       const studio = createStudioEnvironment(vpA.renderer, scene, cam, { look: ASHFOX_DEFAULT_LOOK, quality: 'balanced', backdrop: 'sky' });
       const env1 = scene.environment;
@@ -243,6 +253,7 @@ try {
       studio.rebake(); ok(scene.environment instanceof THREE.Texture && scene.environment !== env1, 'rebake after restore');
       studio.dispose(); eq(scene.environment, null, 'dispose env');
       vpA.dispose(); hostA.remove(); hostB.remove();
+      eq(getViewportLifecycleStats().activeContexts, 0, 'idle shared renderer disposed');
       return { ok: true, glErr };
     }
     `,
@@ -270,17 +281,35 @@ try {
   ]);
   const plainGlb = makeGlb();
   const heightBin = new Uint8Array(WORLD_WIRE_FIXTURE.heightBin.samplesPerAxis ** 2 * 2);
-  const worldJson = (id) =>
-    JSON.stringify(
-      readWorldManifest({
-        ...WORLD_WIRE_FIXTURE,
-        id,
-        size: 64,
-        chunkSize: 64,
-        chunksPerAxis: 1,
-        chunks: [{ cx: 0, cz: 0 }],
-      }),
+  const sha256 = (b) => createHash('sha256').update(b).digest('hex');
+  const worldBytes = (id) =>
+    Buffer.from(
+      JSON.stringify(
+        readWorldManifest({
+          ...WORLD_WIRE_FIXTURE,
+          id,
+          size: 64,
+          chunkSize: 64,
+          chunksPerAxis: 1,
+          chunks: [{ cx: 0, cz: 0 }],
+        }),
+      ),
     );
+  const testDelivery = () => {
+    const w = worldBytes('test');
+    const mk = (p, b) => ({
+      path: p,
+      url: `/media/catalog/test-assets/${p}?v=000000000000`,
+      size: b.length,
+      sha256: sha256(b),
+    });
+    return JSON.stringify({
+      schemaVersion: 1,
+      id: 'test',
+      baseDir: 'test-assets',
+      files: [mk('test.world.json', w)],
+    });
+  };
   const held = new Map();
   let viewerMode = 'normal';
   let missingModel = false;
@@ -314,10 +343,12 @@ try {
       return void res
         .writeHead(200, { 'content-type': 'model/gltf-binary' })
         .end(glbByPath.get(p) ?? plainGlb);
+    if (p.startsWith('/test-assets/') && p.endsWith('/delivery.json'))
+      return void res.writeHead(200, { 'content-type': 'application/json' }).end(testDelivery());
     if (p.startsWith('/test-assets/') && p.endsWith('.world.json'))
       return void res
         .writeHead(200, { 'content-type': 'application/json' })
-        .end(worldJson(path.basename(p, '.world.json')));
+        .end(worldBytes(path.basename(p, '.world.json')));
     if (p.startsWith('/test-assets/') && p.endsWith('.height.bin'))
       return void res.writeHead(200, { 'content-type': 'application/octet-stream' }).end(heightBin);
     serveStaticFile(req, res, { rootDir: siteDist, pathname: p });
@@ -447,6 +478,15 @@ try {
         const ok = (c, m) => { if (!c) throw new Error(m); };
         const { viewer } = await window.ashfoxWhenViewer();
         const hosts = [...document.querySelectorAll('[data-scene] [data-stage-model]')];
+        const worldHost = document.querySelector('#scene-world [data-stage-model]');
+        const worldDiorama = await viewer.mountScene(worldHost, '/test-assets/test.world.json', { domain: 'structure' });
+        ok(worldDiorama?.getState().ready && !worldDiorama.getState().error, 'world diorama mounts with structure domain');
+        const creationsBeforeThumb = viewer.getLifecycleStats().rendererCreations;
+        const thumbUrl = await viewer.renderThumbnail({ src: '/test-assets/loop.glb', domain: 'model' }, { asDataUrl: true });
+        ok(thumbUrl?.startsWith('data:image/png'), 'thumbnail uses shared context');
+        eq(viewer.getLifecycleStats().rendererCreations, creationsBeforeThumb, 'thumbnail creates zero extra WebGL contexts');
+        eq(viewer.getLifecycleStats().activeContexts, 1, 'single shared WebGL context');
+        worldDiorama.dispose();
         eq(await viewer.mountScene(hosts[0], hosts[0].dataset.stageModel, { domain: 'model' }), null, '404 null');
         const sibling = await viewer.mountScene(hosts[1], hosts[1].dataset.stageModel, { domain: 'structure' });
         ok(sibling?.getState().ready, 'sibling mounts'); sibling.dispose();

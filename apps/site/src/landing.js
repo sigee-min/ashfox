@@ -69,21 +69,49 @@
     }
   };
 
-  const failScene = (host) => {
+  const failScene = (host, err) => {
     setLoadStatus(host, 'failed');
+    if (err) host.dataset.error = err?.message || String(err);
     const poster = host.querySelector('img');
     if (poster) poster.hidden = false;
     const label = host.querySelector('[data-scene-status]');
     if (label) {
-      label.textContent = siteCopy.viewerUnavailable;
+      const msg = typeof siteCopy !== 'undefined' ? siteCopy?.viewerUnavailable : '';
+      if (msg) label.textContent = msg;
       label.parentElement.removeAttribute('aria-hidden');
       label.setAttribute('role', 'status');
     }
   };
 
+  const vfxTimers = new Map();
+  const stopVfxTimer = (host) => {
+    const id = vfxTimers.get(host);
+    if (id !== undefined) {
+      window.clearInterval(id);
+      vfxTimers.delete(host);
+    }
+  };
+  const syncVfxTimer = (host) => {
+    const controller = controllers.get(host);
+    if (!controller || host.dataset.stageDomain !== 'vfx') return;
+    if (reducedMotion.matches || !visibleHosts.has(host)) return stopVfxTimer(host);
+    if (vfxTimers.has(host)) return;
+    vfxTimers.set(
+      host,
+      window.setInterval(() => {
+        if (reducedMotion.matches || !visibleHosts.has(host) || controller.disposed) {
+          stopVfxTimer(host);
+          return;
+        }
+        if (!controller.getState().playing) controller.replay?.({ auto: true });
+      }, 700),
+    );
+  };
+
   const mountScene = async (host, viewer) => {
     let controller = null;
     let mounting = true;
+    let mountError = null;
     try {
       setLoadStatus(host, 'loading', 0.02);
       controller = await viewer.mountScene(host, host.dataset.stageModel, {
@@ -103,16 +131,13 @@
       if (!controller) return;
       controllers.set(host, controller);
       syncSection(host.closest('[data-scene]'));
-      if (host.dataset.stageDomain === 'vfx') {
-        window.setInterval(() => {
-          if (!reducedMotion.matches && visibleHosts.has(host) && !controller.getState().playing) {
-            controller.replay?.({ auto: true });
-          }
-        }, 700);
-      }
+      syncVfxTimer(host);
       host.dataset.phase = 'ready';
-    } catch {
+      delete host.dataset.error;
+    } catch (err) {
+      mountError = err;
       controllers.delete(host);
+      stopVfxTimer(host);
       try {
         controller?.dispose();
       } catch {
@@ -120,7 +145,7 @@
       }
     } finally {
       mounting = false;
-      if (host.dataset.phase !== 'ready') failScene(host);
+      if (host.dataset.phase !== 'ready') failScene(host, mountError);
     }
   };
 
@@ -128,6 +153,8 @@
     document.querySelector('main.landing').classList.add('has-live');
     const hosts = [...document.querySelectorAll('[data-scene] [data-stage-model]')];
     const queue = [...hosts];
+    const heroHost = document.querySelector('[data-hero-world]');
+    let heroVisible = Boolean(heroHost);
     const sceneViewer = window
       .ashfoxWhenViewer()
       .then((r) =>
@@ -139,8 +166,10 @@
       running = true;
       try {
         const viewer = await sceneViewer;
-        if (!viewer) return queue.splice(0).forEach(failScene);
-        await Promise.race([backdropReady, new Promise((r) => window.setTimeout(r, 4000))]);
+        if (!viewer) return queue.splice(0).forEach((h) => failScene(h));
+        if (heroVisible) {
+          await Promise.race([backdropReady, new Promise((r) => window.setTimeout(r, 4000))]);
+        }
         while (queue.length) {
           await settle();
           await mountScene(queue.shift(), viewer);
@@ -151,14 +180,22 @@
     };
     const visibility = new IntersectionObserver((entries) => {
       for (const entry of entries) {
-        if (!entry.isIntersecting) visibleHosts.delete(entry.target);
-        else {
+        if (entry.target === heroHost) {
+          heroVisible = entry.isIntersecting;
+          continue;
+        }
+        if (!entry.isIntersecting) {
+          visibleHosts.delete(entry.target);
+          stopVfxTimer(entry.target);
+        } else {
           visibleHosts.add(entry.target);
+          syncVfxTimer(entry.target);
           const idx = queue.indexOf(entry.target);
           if (idx > 0) queue.unshift(...queue.splice(idx, 1));
         }
       }
     });
+    if (heroHost) visibility.observe(heroHost);
     for (const host of hosts) visibility.observe(host);
     const stage = document.querySelector('[data-stage]');
     const approach = new IntersectionObserver(
@@ -169,6 +206,15 @@
     );
     if (stage) approach.observe(stage);
     void sceneViewer.then((viewer) => !viewer && (approach.disconnect(), void pump()));
+    window.addEventListener(
+      'pagehide',
+      () => {
+        visibility.disconnect();
+        approach.disconnect();
+        for (const host of [...vfxTimers.keys()]) stopVfxTimer(host);
+      },
+      { once: true },
+    );
   };
 
   for (const button of document.querySelectorAll('[data-stage-section]')) {

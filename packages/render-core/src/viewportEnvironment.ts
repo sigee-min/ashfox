@@ -163,7 +163,18 @@ export const fitDirectionalShadowBounds = (scene: THREE.Scene, bounds: THREE.Box
   }
 };
 
-const radialDiscMaterial = (stops: readonly (readonly [number, string])[]) => {
+const radialDiscTextures = new Map<
+  string,
+  { readonly texture: THREE.CanvasTexture; refs: number }
+>();
+
+const acquireRadialDiscTexture = (stops: readonly (readonly [number, string])[]) => {
+  const key = JSON.stringify(stops);
+  const existing = radialDiscTextures.get(key);
+  if (existing) {
+    existing.refs += 1;
+    return { key, texture: existing.texture };
+  }
   const canvas = window.document.createElement('canvas');
   canvas.width = canvas.height = 128;
   const context = canvas.getContext('2d');
@@ -172,16 +183,32 @@ const radialDiscMaterial = (stops: readonly (readonly [number, string])[]) => {
   for (const [offset, color] of stops) gradient.addColorStop(offset, color);
   context.fillStyle = gradient;
   context.fillRect(0, 0, 128, 128);
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.magFilter = map.minFilter = THREE.LinearFilter;
-  map.generateMipmaps = false;
-  return new THREE.MeshBasicMaterial({
-    map,
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.magFilter = texture.minFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  radialDiscTextures.set(key, { texture, refs: 1 });
+  return { key, texture };
+};
+
+const releaseRadialDiscTexture = (key: string): void => {
+  const entry = radialDiscTextures.get(key);
+  if (!entry) return;
+  entry.refs -= 1;
+  if (entry.refs > 0) return;
+  radialDiscTextures.delete(key);
+  entry.texture.dispose();
+};
+
+const radialDiscMaterial = (stops: readonly (readonly [number, string])[]) => {
+  const { key, texture } = acquireRadialDiscTexture(stops);
+  const material = new THREE.MeshBasicMaterial({
+    map: texture,
     transparent: true,
     depthWrite: false,
     toneMapped: false,
   });
+  return { material, releaseMap: () => releaseRadialDiscTexture(key) };
 };
 
 const groundLayer = (
@@ -189,6 +216,7 @@ const groundLayer = (
   material: THREE.MeshBasicMaterial | THREE.ShadowMaterial,
   geometry: (footprint: number) => THREE.BufferGeometry,
   offset: number,
+  releaseMap?: () => void,
 ) => {
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
   mesh.rotation.x = -Math.PI / 2;
@@ -206,7 +234,8 @@ const groundLayer = (
     },
     dispose() {
       mesh.geometry.dispose();
-      if (material instanceof THREE.MeshBasicMaterial) material.map?.dispose();
+      if (releaseMap) releaseMap();
+      else if (material instanceof THREE.MeshBasicMaterial) material.map?.dispose();
       material.dispose();
     },
   };
@@ -221,7 +250,13 @@ const groundLayers = (group: THREE.Group, stage: boolean) => {
       [1, 'rgba(23, 27, 32, 0)'],
     ]);
     layers.push(
-      groundLayer(group, floor, (size) => new THREE.CircleGeometry(size * 1.6, 48), -0.001),
+      groundLayer(
+        group,
+        floor.material,
+        (size) => new THREE.CircleGeometry(size * 1.6, 48),
+        -0.001,
+        floor.releaseMap,
+      ),
     );
   }
   const contact = radialDiscMaterial([
@@ -230,7 +265,13 @@ const groundLayers = (group: THREE.Group, stage: boolean) => {
     [1, 'rgba(5, 8, 13, 0)'],
   ]);
   layers.push(
-    groundLayer(group, contact, (size) => new THREE.CircleGeometry(size * 0.72, 48), 0.001),
+    groundLayer(
+      group,
+      contact.material,
+      (size) => new THREE.CircleGeometry(size * 0.72, 48),
+      0.001,
+      contact.releaseMap,
+    ),
   );
   const receiver = new THREE.ShadowMaterial({ color: '#05080d', opacity: 0.36, depthWrite: false });
   layers.push(
