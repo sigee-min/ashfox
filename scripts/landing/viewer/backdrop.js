@@ -25,7 +25,17 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
   let sharedSession = null;
   let disposed = false;
   let ready = false;
-  let parked = false;
+  const isHostVisible = () => {
+    if (typeof window === 'undefined' || typeof host.getBoundingClientRect !== 'function') {
+      return true;
+    }
+    const r = host.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return true;
+    const vh = window.innerHeight || document.documentElement?.clientHeight || 0;
+    const vw = window.innerWidth || document.documentElement?.clientWidth || 0;
+    return r.bottom > 0 && r.right > 0 && (vh === 0 || r.top < vh) && (vw === 0 || r.left < vw);
+  };
+  let parked = !isHostVisible();
   let shadowFrames = 0;
   const target = new THREE.Vector3();
   let worldSize = 0;
@@ -48,6 +58,8 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
     ready = false;
     runtime?.dispose();
     runtime = world = null;
+    sharedSession?.release();
+    sharedSession = null;
   };
   const onReducedChange = () => {
     if (ready && !disposed && !parked) wakeViewportScheduler();
@@ -73,20 +85,10 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
       if (disposed) return;
       if (!visible) {
         parked = true;
-        if (ready && world) {
-          world.atmosphere?.setEnabled(false);
-        } else {
-          releaseRuntime();
-        }
+        releaseRuntime();
       } else if (parked) {
         parked = false;
-        if (ready && world) {
-          world.atmosphere?.setEnabled(true);
-          vp.renderNow(0);
-          wakeViewportScheduler();
-        } else {
-          void loadWorld();
-        }
+        void loadWorld();
       }
     },
     onFrame: (delta, renderer) => {
@@ -187,5 +189,6 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
     }
   };
 
+  if (parked) return { dispose };
   return loadWorld();
 };

@@ -39,6 +39,32 @@ const isImmutableSidecarUrl = (url) => {
   return clean.endsWith('.json') || clean.endsWith('.bin');
 };
 
+const isFiniteVec3 = (v) =>
+  Array.isArray(v) && v.length >= 3 && v.slice(0, 3).every(Number.isFinite);
+
+/** Validates a world manifest chunk entry before starting its fetch/decode. */
+export const assertValidChunkSpec = (chunk, src) => {
+  if (
+    !chunk ||
+    typeof chunk !== 'object' ||
+    !Number.isSafeInteger(chunk.cx) ||
+    !Number.isSafeInteger(chunk.cz)
+  ) {
+    throw new Error(`World ${src} contains invalid chunk coordinates`);
+  }
+  if (chunk.boundsMin !== undefined || chunk.boundsMax !== undefined) {
+    if (!isFiniteVec3(chunk.boundsMin) || !isFiniteVec3(chunk.boundsMax)) {
+      throw new Error(`World ${src} chunk ${chunk.cx},${chunk.cz} has invalid bounds`);
+    }
+    for (let i = 0; i < 3; i += 1) {
+      if (chunk.boundsMin[i] > chunk.boundsMax[i]) {
+        throw new Error(`World ${src} chunk ${chunk.cx},${chunk.cz} has inverted bounds`);
+      }
+    }
+  }
+  return chunk;
+};
+
 /** Validates the canonical world handle/root/metadata contract before consumers dereference it. */
 export const assertValidWorldHandle = (world, src, { requireSpawnTarget = false } = {}) => {
   if (!world || typeof world !== 'object') {
@@ -64,13 +90,16 @@ export const assertValidWorldHandle = (world, src, { requireSpawnTarget = false 
   return world;
 };
 
+const MAX_WARM_SESSIONS = 2;
 const worldSessions = new Map();
+let activeWorldLeases = 0;
 let sessionCreated = 0;
 let sessionReused = 0;
 let manifestFetches = 0;
 
 export const getWorldAcquisitionStats = () => ({
-  activeLeases: worldSessions.size,
+  activeLeases: activeWorldLeases,
+  warmSessions: worldSessions.size,
   totalCreated: sessionCreated,
   totalReused: sessionReused,
   manifestFetches,
@@ -97,16 +126,40 @@ const waitOnShared = (session, promise, signal) => {
   });
 };
 
-const releaseWorldSession = (session) => {
+const destroyWorldSession = (session) => {
   if (session.disposed) return;
-  session.refs -= 1;
-  if (session.refs > 0) return;
   session.disposed = true;
   if (worldSessions.get(session.key) === session) worldSessions.delete(session.key);
   session.controller.abort();
   session.sidecarCache.clear();
   session.delivery?.dispose();
   session.delivery = null;
+};
+
+const evictIdleSessions = () => {
+  for (const [key, session] of worldSessions) {
+    if (worldSessions.size <= MAX_WARM_SESSIONS) break;
+    if (session.refs > 0) continue;
+    worldSessions.delete(key);
+    destroyWorldSession(session);
+  }
+};
+
+export const disposeWorldSessions = () => {
+  for (const session of [...worldSessions.values()]) destroyWorldSession(session);
+  worldSessions.clear();
+};
+
+const releaseWorldSession = (session) => {
+  if (session.disposed) return;
+  session.refs = Math.max(0, session.refs - 1);
+  activeWorldLeases = Math.max(0, activeWorldLeases - 1);
+  if (session.refs > 0) return;
+  // Keep resolved delivery/sidecar caches warm across same-page scroll-outs so re-entry does
+  // not re-fetch or re-mint Blob URLs (which defeats texture reuse and leaks ImageBitmaps).
+  // Navigation (pagehide) calls disposeWorldSessions() to revoke everything immediately.
+  if (!session.ready) destroyWorldSession(session);
+  else evictIdleSessions();
 };
 
 const createWorldSession = (key, src) => {
@@ -116,6 +169,7 @@ const createWorldSession = (key, src) => {
     src,
     controller,
     refs: 0,
+    ready: false,
     disposed: false,
     delivery: null,
     sidecarCache: new Map(),
@@ -131,6 +185,7 @@ const createWorldSession = (key, src) => {
         throw abortError();
       }
       session.delivery = delivery;
+      session.ready = true;
       return delivery;
     })
     .catch((err) => {
@@ -204,6 +259,10 @@ export const acquireWorldSession = async (src, { signal, structures } = {}) => {
     worldSessions.set(key, session);
   }
   session.refs += 1;
+  activeWorldLeases += 1;
+  // Touch LRU order.
+  worldSessions.delete(key);
+  worldSessions.set(key, session);
   let released = false;
   const release = () => {
     if (released) return;

@@ -51,6 +51,19 @@ const resolveDpr = (maxDpr?: number): number =>
 
 const isDocumentHidden = (): boolean => typeof document !== 'undefined' && document.hidden;
 
+const isInitiallyVisible = (host: HTMLElement): boolean => {
+  if (typeof window === 'undefined' || typeof host.getBoundingClientRect !== 'function') {
+    return true;
+  }
+  const rect = host.getBoundingClientRect();
+  if (rect.width === 0 && rect.height === 0) return true;
+  const vh = window.innerHeight || document.documentElement?.clientHeight || 0;
+  const vw = window.innerWidth || document.documentElement?.clientWidth || 0;
+  return (
+    rect.bottom > 0 && rect.right > 0 && (vh === 0 || rect.top < vh) && (vw === 0 || rect.left < vw)
+  );
+};
+
 const disposeSharedRendererIfIdle = (): void => {
   if (!sharedRenderer || entries.size > 0 || activeBorrows > 0) return;
   const r = sharedRenderer;
@@ -279,6 +292,7 @@ class ViewportHost {
   ) {
     this.renderer = ensureRenderer(opts.createRenderer);
     this.ariaLabel = opts.ariaLabel || '';
+    this.visible = isInitiallyVisible(host);
     this.dpr = opts.pixelRatio ?? resolveDpr(opts.maxPixelRatio);
     try {
       this.syncSize(host.clientWidth || 1, host.clientHeight || 1);
@@ -297,7 +311,7 @@ class ViewportHost {
       }
       entries.add(this);
       syncVisibilityListener();
-      if (leased === null) this.lease(this.renderer);
+      if (leased === null && this.visible) this.lease(this.renderer);
       wakeViewportScheduler();
     } catch (error) {
       this.dispose();

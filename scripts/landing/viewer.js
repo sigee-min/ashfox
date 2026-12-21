@@ -12,8 +12,10 @@ import {
   previewAssetLabel as defaultPreviewAssetLabel,
 } from '../../apps/site/src/messages/en.json';
 import {
+  assertValidChunkSpec,
   assertValidWorldHandle,
   createStudioStage,
+  disposeWorldSessions,
   getWorldAcquisitionStats,
   landingLook,
   loadWorldRuntime,
@@ -22,6 +24,11 @@ import {
 import { mountWorldBackdrop } from './viewer/backdrop.js';
 import { createSpectatorCameraController } from './viewer/spectatorCamera.js';
 import { createThumbnailController } from './viewer/thumbs.js';
+
+const nextFrame = () =>
+  typeof requestAnimationFrame === 'function'
+    ? new Promise((resolve) => requestAnimationFrame(resolve))
+    : Promise.resolve();
 
 const isWorldManifestUrl = (url) =>
   typeof url === 'string' && url.split('?')[0].endsWith('.world.json');
@@ -75,6 +82,7 @@ const createStudioController = (host, initialOptions = {}) => {
   let lodChanged = false;
   let stage = null;
   let parkedWorldSpec = null;
+  const externalLifecycle = Boolean(initialOptions.externalLifecycle);
   const isStudioHost = () => Boolean(host.closest?.('[data-studio-stage]'));
   const sectionPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), Infinity);
   let sectionBounds = null;
@@ -141,15 +149,22 @@ const createStudioController = (host, initialOptions = {}) => {
       });
     },
     onVisibilityChange: (visible) => {
-      if (viewer.disposed || isStudioHost()) return;
+      if (viewer.disposed || isStudioHost() || externalLifecycle) return;
       if (!visible) {
-        if (stage?.park()) {
+        if (loading) {
+          parkedWorldSpec = { src: currentSrc, opts: { ...lastLoadOpts } };
+          viewer.stop();
+          resetHostState();
           parkedControllers.add(host);
-        } else if (activeWorld && !loading) {
+          loading = false;
+          pendingCameraMode = null;
+        } else if (activeWorld) {
           parkedWorldSpec = { src: currentSrc, opts: { ...lastLoadOpts } };
           resetHostState();
           parkedControllers.add(host);
           viewer.viewport.setPaused(true);
+        } else if (stage?.park()) {
+          parkedControllers.add(host);
         }
       } else {
         parkedControllers.delete(host);
@@ -293,12 +308,20 @@ const createStudioController = (host, initialOptions = {}) => {
       if (!isCurrent()) return (releaseUncommitted(), null);
       const isDiorama = Boolean(loaded.world && domain !== 'world');
       if (isDiorama) {
+        const chunks = loaded.world.manifest?.chunks;
+        if (!Array.isArray(chunks)) throw new Error(`World ${src} is missing manifest.chunks`);
+        for (const c of chunks) assertValidChunkSpec(c, src);
         if (loaded.world.horizon) loaded.world.horizon.visible = false;
         if (loaded.world.canopy) loaded.world.canopy.visible = false;
         onProgress?.(0.35);
-        await Promise.all(
-          loaded.world.manifest.chunks.map((c) => loaded.world.loadChunk(c.cx, c.cz)),
-        );
+        for (let i = 0; i < chunks.length; i += 1) {
+          if (!isCurrent()) return (releaseUncommitted(), null);
+          const c = chunks[i];
+          await loaded.world.loadChunk(c.cx, c.cz);
+          if (!isCurrent()) return (releaseUncommitted(), null);
+          onProgress?.(0.35 + ((i + 1) / Math.max(1, chunks.length)) * 0.55);
+          await nextFrame();
+        }
         if (!isCurrent()) return (releaseUncommitted(), null);
       }
       const root = loaded.gltf.scene;
@@ -326,6 +349,8 @@ const createStudioController = (host, initialOptions = {}) => {
         lastStreamPos = viewer.camera.position.clone();
         loadedChunkCount = loaded.world.getLoadedChunks().length;
         onProgress?.(1);
+        await nextFrame();
+        if (!isCurrent()) return (releaseUncommitted(), null);
       }
       stage.attachModel(
         root,
@@ -335,6 +360,10 @@ const createStudioController = (host, initialOptions = {}) => {
         domain === 'world' ? null : landingLook(loaded.gltf, domain),
         loaded.world,
       );
+      if (loaded.world) {
+        await nextFrame();
+        if (!isCurrent()) return (releaseUncommitted(), null);
+      }
       stage.resize(dims.w, dims.h);
       viewer.viewport.setLocalClipping(domain === 'structure');
       if (domain === 'structure') attachSection(root, bounds);
@@ -479,23 +508,37 @@ const mount = async (host, src, options = {}) => {
 const thumbCtrl = createThumbnailController();
 const sceneControllers = new WeakMap();
 const mountScene = async (host, src, options = {}) => {
-  if (!host) return null;
+  const { signal, ...loadOptions } = options;
+  if (!host || signal?.aborted) return null;
   let slot = sceneControllers.get(host);
   if (!slot || slot.controller.disposed) {
-    slot = { controller: createStudioController(host, options), pending: null };
+    slot = {
+      controller: createStudioController(host, {
+        ...loadOptions,
+        externalLifecycle: Boolean(signal),
+      }),
+      pending: null,
+    };
     sceneControllers.set(host, slot);
   }
   const { controller } = slot;
-  const pending = controller.load(src, options);
+  let aborted = false;
+  const onAbort = () => {
+    aborted = true;
+    controller.release();
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
+  const pending = controller.load(src, loadOptions);
   slot.pending = pending;
   let loaded = null;
   try {
     loaded = await pending;
-    return loaded ? controller : null;
+    return !aborted && loaded ? controller : null;
   } finally {
+    signal?.removeEventListener('abort', onAbort);
     if (slot.pending === pending) {
       slot.pending = null;
-      if (!loaded) {
+      if (aborted || !loaded) {
         sceneControllers.delete(host);
         controller.dispose();
       }
@@ -504,6 +547,7 @@ const mountScene = async (host, src, options = {}) => {
 };
 
 window.ashfoxViewer = {
+  disposeWorldSessions,
   getExpressionVariantScales: () => activeMount?.getExpressionVariantScales() ?? [],
   getLifecycleStats: () => ({
     ...getViewportLifecycleStats(),

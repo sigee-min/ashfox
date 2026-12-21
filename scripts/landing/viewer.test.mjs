@@ -197,7 +197,7 @@ try {
     import * as THREE from 'three';
     import { createViewportHost, getViewportLifecycleStats, runWithSharedRenderer } from './packages/render-core/src/viewer/viewportHost';
     import { createStudioEnvironment } from './packages/render-core/src/viewportEnvironment';
-    import { assertValidWorldHandle } from './scripts/landing/viewer/scene.js';
+    import { assertValidChunkSpec, assertValidWorldHandle } from './scripts/landing/viewer/scene.js';
     declare const ASHFOX_DEFAULT_LOOK: any;
     const eq = (a: unknown, b: unknown, m: string) => { if (a !== b) throw new Error(m + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
     const ok = (c: unknown, m: string) => { if (!c) throw new Error(m); };
@@ -208,6 +208,8 @@ try {
       throws(() => assertValidWorldHandle({ root: new THREE.Group(), streamAround: () => {}, getLoadedChunks: () => [] }, 'w.world.json'), /worldMeta/, 'missing worldMeta');
       const okWorld = { root: Object.assign(new THREE.Group(), { userData: { worldMeta: { size: 64 } } }), streamAround: () => {}, getLoadedChunks: () => [] };
       throws(() => assertValidWorldHandle(okWorld, 'w.world.json', { requireSpawnTarget: true }), /cameraSpawn\\.target/, 'missing spawn');
+      throws(() => assertValidChunkSpec({ cx: 1.5, cz: 0 }, 'w.world.json'), /invalid chunk/, 'bad chunk coord');
+      throws(() => assertValidChunkSpec({ cx: 0, cz: 0, boundsMin: [2, 0, 0], boundsMax: [1, 0, 0] }, 'w.world.json'), /inverted bounds/, 'inverted chunk bounds');
       const badR = new THREE.WebGLRenderer({ antialias: false });
       let badDisposed = false, threw = false;
       const origDispose = badR.dispose.bind(badR);
@@ -241,6 +243,17 @@ try {
       eq(getViewportLifecycleStats().rafActive, false, 'paused stops rAF loop');
       const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
       const studio = createStudioEnvironment(vpA.renderer, scene, cam, { look: ASHFOX_DEFAULT_LOOK, quality: 'balanced', backdrop: 'sky' });
+      const texCanvas = Object.assign(document.createElement('canvas'), { width: 4, height: 4 });
+      const origTdu = HTMLCanvasElement.prototype.toDataURL;
+      let tduCalls = 0;
+      HTMLCanvasElement.prototype.toDataURL = () => { tduCalls += 1; return ''; };
+      const udMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshPhysicalMaterial());
+      const udTex = new THREE.CanvasTexture(texCanvas);
+      (udMesh.material as THREE.Material).userData.__ashfoxNormalTex = udTex;
+      try { studio.prepare(udMesh); } finally { HTMLCanvasElement.prototype.toDataURL = origTdu; }
+      eq(tduCalls, 0, 'studio.prepare skips userData texture toDataURL');
+      eq((udMesh.material as THREE.Material).userData.__ashfoxNormalTex, udTex, 'userData texture preserved');
+      udMesh.geometry.dispose(); (udMesh.material as THREE.Material).dispose(); udTex.dispose();
       const env1 = scene.environment;
       ok(env1 instanceof THREE.Texture, 'PMREM baked');
       studio.setBackdrop('neutral'); eq(scene.environment, env1, 'neutral reuses PMREM');
@@ -481,12 +494,21 @@ try {
         const worldHost = document.querySelector('#scene-world [data-stage-model]');
         const worldDiorama = await viewer.mountScene(worldHost, '/test-assets/test.world.json', { domain: 'structure' });
         ok(worldDiorama?.getState().ready && !worldDiorama.getState().error, 'world diorama mounts with structure domain');
+        eq(viewer.getLifecycleStats().worlds.activeLeases, 1, 'world holds one active lease');
         const creationsBeforeThumb = viewer.getLifecycleStats().rendererCreations;
         const thumbUrl = await viewer.renderThumbnail({ src: '/test-assets/loop.glb', domain: 'model' }, { asDataUrl: true });
         ok(thumbUrl?.startsWith('data:image/png'), 'thumbnail uses shared context');
         eq(viewer.getLifecycleStats().rendererCreations, creationsBeforeThumb, 'thumbnail creates zero extra WebGL contexts');
         eq(viewer.getLifecycleStats().activeContexts, 1, 'single shared WebGL context');
         worldDiorama.dispose();
+        eq(viewer.getLifecycleStats().worlds.activeLeases, 0, 'disposing world releases lease');
+        const preAborted = new AbortController(); preAborted.abort();
+        eq(await viewer.mountScene(worldHost, '/test-assets/test.world.json', { domain: 'structure', signal: preAborted.signal }), null, 'aborted mountScene returns null');
+        const remountWorld = await viewer.mountScene(worldHost, '/test-assets/test.world.json', { domain: 'structure' });
+        ok(remountWorld?.getState().ready && !remountWorld.getState().error, 'world diorama remounts cleanly');
+        eq(viewer.getLifecycleStats().worlds.activeLeases, 1, 'remount holds single lease');
+        remountWorld.dispose();
+        eq(viewer.getLifecycleStats().worlds.activeLeases, 0, 'remount dispose releases lease');
         eq(await viewer.mountScene(hosts[0], hosts[0].dataset.stageModel, { domain: 'model' }), null, '404 null');
         const sibling = await viewer.mountScene(hosts[1], hosts[1].dataset.stageModel, { domain: 'structure' });
         ok(sibling?.getState().ready, 'sibling mounts'); sibling.dispose();

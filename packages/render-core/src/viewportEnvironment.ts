@@ -52,6 +52,42 @@ export interface StudioEnvironment {
   readonly dispose: () => void;
 }
 
+// worldAtmoMaterials clones materials via Three's clone() and immediately overwrites clone.userData;
+// skip serializing userData textures (e.g. 4096x4608 __ashfoxNormalTex) through toDataURL during clone.
+const withoutUserDataClone = (root: THREE.Object3D, run: () => void): void => {
+  const restore: Array<() => void> = [];
+  const seen = new Set<THREE.Material>();
+  root.traverse((node) => {
+    const raw = (node as THREE.Mesh).material;
+    const mats = Array.isArray(raw) ? raw : raw ? [raw] : [];
+    for (const mat of mats) {
+      if (!mat || seen.has(mat)) continue;
+      seen.add(mat);
+      const hadOwn = Object.prototype.hasOwnProperty.call(mat, 'clone');
+      const prevDesc = hadOwn ? Object.getOwnPropertyDescriptor(mat, 'clone') : undefined;
+      const origClone = mat.clone;
+      mat.clone = function (this: THREE.Material) {
+        const prev = this.userData;
+        this.userData = {};
+        try {
+          return origClone.call(this);
+        } finally {
+          this.userData = prev;
+        }
+      };
+      restore.push(() => {
+        if (prevDesc) Object.defineProperty(mat, 'clone', prevDesc);
+        else delete (mat as { clone?: unknown }).clone;
+      });
+    }
+  });
+  try {
+    run();
+  } finally {
+    for (let i = restore.length - 1; i >= 0; i -= 1) restore[i]!();
+  }
+};
+
 /** One atmosphere bake per mounted look, shared across poses and sheet tiles. */
 export const createStudioEnvironment = (
   renderer: THREE.WebGLRenderer,
@@ -112,7 +148,7 @@ export const createStudioEnvironment = (
     return {
       prepare(object) {
         if (prepared.has(object)) return;
-        atmosphere.prepareRoot(object);
+        withoutUserDataClone(object, () => atmosphere.prepareRoot(object));
         prepared.add(object);
       },
       setCamera,
