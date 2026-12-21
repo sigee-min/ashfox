@@ -1,0 +1,1568 @@
+//! Renderer-free Bevy 0.20.1 masked actor layer blending and deterministic cue delivery.
+//!
+//! Matches the single canonical layer, mask, crossfade, cue, and socket contract used by
+//! `packages/library/sdk/three/core/actor.ts`:
+//! - Role masks resolve from validated skeleton identities into disjoint `Base` and `Upper`
+//!   sets plus `Full` (all validated joints).
+//! - Independent `Base` and `Upper` clocks and weights ensure fading one layer never stops
+//!   the other; `Full` takes priority and fades out lower/upper weights without pops or
+//!   orphan weights.
+//! - One immutable `Handle<AnimationGraph>` is shared per `(archetype, clip_set)` in
+//!   [`AshfoxGraphCache`]; handles are released when unused or unloaded.
+//! - Cues follow `CueAuthority::Incoming`, retain time across wraps and multi-loop ticks,
+//!   deduplicate contact/hitstop cues, and trigger [`AshfoxAnimationCue`] via observers.
+//! - Sockets resolve via [`ChildOf`] in [`AshfoxSet::SocketSync`] after pose updates.
+
+use ashfox_bevy_foundation::{AshfoxSet, AssetKey, SocketId, configure_ashfox_sets};
+use bevy::animation::{
+    AnimationClip, AnimationPlayer, AnimationPlugin, AnimationTargetId, RepeatAnimation,
+    graph::{AnimationGraph, AnimationGraphHandle, AnimationNodeIndex},
+};
+use bevy::app::{App, Plugin, Update};
+use bevy::asset::{Assets, Handle};
+use bevy::ecs::{
+    component::Component,
+    entity::Entity,
+    event::EntityEvent,
+    hierarchy::ChildOf,
+    lifecycle::Remove,
+    observer::On,
+    resource::Resource,
+    schedule::IntoScheduleConfigs,
+    system::{Commands, Query, Res, ResMut},
+};
+use bevy::platform::collections::{HashMap, HashSet};
+use bevy::time::Time;
+use bevy::transform::components::Transform;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+/// Mask group index assigned to lower-body/locomotion joints.
+pub const MASK_GROUP_LOWER: u32 = 0;
+/// Mask group index assigned to upper-body/action joints.
+pub const MASK_GROUP_UPPER: u32 = 1;
+/// Exclusion bitmask applied to upper-body clip nodes (masks out lower-body bones).
+pub const MASK_EXCLUDE_LOWER: u64 = 1 << MASK_GROUP_LOWER;
+/// Exclusion bitmask applied to lower-body clip nodes (masks out upper-body bones).
+pub const MASK_EXCLUDE_UPPER: u64 = 1 << MASK_GROUP_UPPER;
+
+const CUE_DEDUP_EPS: f32 = 1e-5;
+const BOUNDARY_EPS: f32 = 1e-6;
+const DEATH_CLIP_TOKENS: [&str; 7] = [
+    "death",
+    "die",
+    "dying",
+    "collapse",
+    "fall_dead",
+    "topple",
+    "slump",
+];
+
+/// Independent animation layer roles shared across Three.js and Bevy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActorLayer {
+    /// Lower-body locomotion layer (root, pelvis, legs, tail).
+    Base,
+    /// Upper-body action layer (spine, chest, neck, head, arms, hands, weapon, digits).
+    Upper,
+    /// Full-body priority layer (death, dodge rolls, full-body overrides).
+    Full,
+}
+
+impl ActorLayer {
+    /// Canonical evaluation order.
+    pub const ALL: [Self; 3] = [Self::Base, Self::Upper, Self::Full];
+}
+
+/// Authority rule specifying who emits cues during a crossfade.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CueAuthority {
+    /// Only the incoming clip on a layer emits cues; outgoing fading clips are silent.
+    #[default]
+    Incoming,
+}
+
+/// Cue category matching `AshfoxCueRecord.kind` in the Three.js runtime.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CueKind {
+    /// Visual effect spawn cue.
+    Vfx,
+    /// Audio playback cue.
+    Sound,
+    /// Gameplay observer event cue.
+    Event,
+}
+
+/// Motion purpose used to determine compatible stride phase-matching.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MotionPurpose {
+    /// Looping locomotion stride eligible for phase matching on `Base`.
+    Stride,
+    /// Discrete action clip.
+    Action,
+    /// Resting aim pose.
+    AimRest,
+    /// Active aim pose.
+    Aim,
+}
+
+/// Nominal joint roles matching Ashfox `rig_contract` declarations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JointRole {
+    /// Root joint.
+    Root,
+    /// Pelvis / hips joint.
+    Hips,
+    /// Spine joint.
+    Spine,
+    /// Chest joint.
+    Chest,
+    /// Neck joint.
+    Neck,
+    /// Head joint.
+    Head,
+    /// Upper limb segment.
+    UpperLimb,
+    /// Lower limb segment.
+    LowerLimb,
+    /// Terminal limb segment.
+    EndLimb,
+    /// Digit / ear / jaw accessory joint.
+    Digit,
+    /// Tail segment.
+    Tail,
+    /// Held prop / weapon joint.
+    Prop,
+}
+
+/// Limb kind disambiguating upper vs lower limb segments.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LimbKind {
+    /// Arm limb (upper body).
+    Arm,
+    /// Leg limb (base/lower body).
+    Leg,
+    /// Wing limb (upper body).
+    Wing,
+}
+
+/// Validated joint identity record from a rig contract.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JointDef {
+    /// Nominal joint ID (e.g. `"pelvis"`, `"right_hand"`).
+    pub id: String,
+    /// Declared nominal joint role.
+    pub role: JointRole,
+    /// Optional limb classification.
+    pub limb: Option<LimbKind>,
+    /// Target UUID bound in [`AnimationGraph::mask_groups`] and clip curves.
+    pub target_id: AnimationTargetId,
+}
+
+impl JointDef {
+    /// Creates a validated joint definition deriving [`AnimationTargetId`] from its name.
+    pub fn new(id: impl Into<String>, role: JointRole, limb: Option<LimbKind>) -> Self {
+        let id = id.into();
+        let target_id = AnimationTargetId::from_iter([id.as_str()]);
+        Self {
+            id,
+            role,
+            limb,
+            target_id,
+        }
+    }
+}
+
+/// Validated skeleton mask schema mapping joint identities to disjoint `Base`/`Upper` groups.
+#[derive(Clone, Debug)]
+pub struct SkeletonSchema {
+    all: HashSet<String>,
+    base: HashSet<String>,
+    upper: HashSet<String>,
+    joints: Vec<JointDef>,
+}
+
+impl SkeletonSchema {
+    /// Builds and validates a skeleton schema, rejecting empty/duplicate joints.
+    pub fn new(joints: Vec<JointDef>) -> Result<Self, AnimationError> {
+        let mut all = HashSet::new();
+        let mut base = HashSet::new();
+        let mut upper = HashSet::new();
+        for joint in &joints {
+            if joint.id.trim().is_empty() {
+                return Err(AnimationError::UnknownJoint {
+                    joint: joint.id.clone(),
+                    layer: ActorLayer::Full,
+                });
+            }
+            if !all.insert(joint.id.clone()) {
+                return Err(AnimationError::DuplicateJoint {
+                    joint: joint.id.clone(),
+                });
+            }
+            match classify_joint_role(joint.role, joint.limb) {
+                Some(ActorLayer::Base) => {
+                    base.insert(joint.id.clone());
+                }
+                Some(ActorLayer::Upper) => {
+                    upper.insert(joint.id.clone());
+                }
+                Some(ActorLayer::Full) | None => {}
+            }
+        }
+        Ok(Self {
+            all,
+            base,
+            upper,
+            joints,
+        })
+    }
+
+    /// Returns all validated joints in declaration order.
+    pub fn joints(&self) -> &[JointDef] {
+        &self.joints
+    }
+
+    /// Returns the joint IDs assigned to `layer`.
+    pub fn role_mask(&self, layer: ActorLayer) -> &HashSet<String> {
+        match layer {
+            ActorLayer::Base => &self.base,
+            ActorLayer::Upper => &self.upper,
+            ActorLayer::Full => &self.all,
+        }
+    }
+
+    /// Validates an optional explicit sub-mask against the skeleton and layer role mask.
+    pub fn validate_mask(
+        &self,
+        layer: ActorLayer,
+        explicit: Option<&[String]>,
+    ) -> Result<(), AnimationError> {
+        let Some(mask) = explicit else {
+            return Ok(());
+        };
+        if mask.is_empty() {
+            return Err(AnimationError::EmptyMask { layer });
+        }
+        let allowed = self.role_mask(layer);
+        for joint in mask {
+            if !self.all.contains(joint) {
+                return Err(AnimationError::UnknownJoint {
+                    joint: joint.clone(),
+                    layer,
+                });
+            }
+            if layer != ActorLayer::Full && !allowed.contains(joint) {
+                return Err(AnimationError::ChannelOutsideMask {
+                    clip: String::new(),
+                    joint: joint.clone(),
+                    layer,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Validates that every joint targeted by `clip` lies within `layer` and optional sub-mask.
+    pub fn validate_clip_targets(
+        &self,
+        clip_name: &str,
+        targets: &[String],
+        layer: ActorLayer,
+        explicit: Option<&[String]>,
+    ) -> Result<(), AnimationError> {
+        self.validate_mask(layer, explicit)?;
+        let allowed = self.role_mask(layer);
+        let sub: Option<HashSet<&str>> = explicit.map(|m| m.iter().map(String::as_str).collect());
+        for joint in targets {
+            let in_mask = sub
+                .as_ref()
+                .map_or_else(|| allowed.contains(joint), |s| s.contains(joint.as_str()));
+            if !in_mask {
+                return Err(AnimationError::ChannelOutsideMask {
+                    clip: clip_name.to_owned(),
+                    joint: joint.clone(),
+                    layer,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    fn applies_to_layer(&self, layer: ActorLayer, targets: &[String]) -> bool {
+        let allowed = self.role_mask(layer);
+        targets.iter().all(|j| allowed.contains(j))
+    }
+}
+
+fn classify_joint_role(role: JointRole, limb: Option<LimbKind>) -> Option<ActorLayer> {
+    match role {
+        JointRole::Root | JointRole::Hips | JointRole::Tail => Some(ActorLayer::Base),
+        JointRole::Spine
+        | JointRole::Chest
+        | JointRole::Neck
+        | JointRole::Head
+        | JointRole::Digit
+        | JointRole::Prop => Some(ActorLayer::Upper),
+        JointRole::UpperLimb | JointRole::LowerLimb | JointRole::EndLimb => match limb {
+            Some(LimbKind::Leg) => Some(ActorLayer::Base),
+            Some(LimbKind::Arm | LimbKind::Wing) => Some(ActorLayer::Upper),
+            None => None,
+        },
+    }
+}
+
+/// Returns whether a cue name belongs to the deduplicated contact/hitstop class.
+pub fn is_dedup_cue(name: &str) -> bool {
+    name == "hitstop"
+        || name.starts_with("footstep")
+        || name.starts_with("contact")
+        || name.starts_with("impact")
+        || name.ends_with("_hitstop")
+        || name.ends_with("_contact")
+        || name.ends_with("_impact")
+}
+
+fn is_death_clip_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower
+        .split(['_', '-'])
+        .any(|tok| DEATH_CLIP_TOKENS.contains(&tok))
+        || DEATH_CLIP_TOKENS
+            .iter()
+            .any(|tok| tok.contains('_') && lower.contains(tok))
+}
+
+/// Fail-closed validation errors returned before mutating any actor state.
+#[derive(Debug, Error, Clone, PartialEq)]
+pub enum AnimationError {
+    /// Requested clip is not registered on the actor's shared graph.
+    #[error("missing animation clip '{clip}' on layer {layer:?}")]
+    MissingClip {
+        /// Clip name requested.
+        clip: String,
+        /// Target layer.
+        layer: ActorLayer,
+    },
+    /// Duration was negative, NaN, or infinite.
+    #[error("invalid duration ({value}) on layer {layer:?}")]
+    InvalidDuration {
+        /// Rejected value.
+        value: f32,
+        /// Target layer.
+        layer: ActorLayer,
+    },
+    /// Time scale was non-positive, NaN, or infinite.
+    #[error("invalid time scale ({value}) on layer {layer:?}")]
+    InvalidTimeScale {
+        /// Rejected value.
+        value: f32,
+        /// Target layer.
+        layer: ActorLayer,
+    },
+    /// Weight was outside `[0, 1]`, NaN, or infinite.
+    #[error("invalid weight ({value}) on layer {layer:?}")]
+    InvalidWeight {
+        /// Rejected value.
+        value: f32,
+        /// Target layer.
+        layer: ActorLayer,
+    },
+    /// Explicit mask was empty.
+    #[error("explicit mask must be non-empty on layer {layer:?}")]
+    EmptyMask {
+        /// Target layer.
+        layer: ActorLayer,
+    },
+    /// Joint name does not belong to the validated skeleton schema.
+    #[error("unknown skeleton joint '{joint}' on layer {layer:?}")]
+    UnknownJoint {
+        /// Rejected joint name.
+        joint: String,
+        /// Target layer.
+        layer: ActorLayer,
+    },
+    /// Duplicate joint ID in skeleton schema.
+    #[error("duplicate skeleton joint '{joint}'")]
+    DuplicateJoint {
+        /// Duplicate joint name.
+        joint: String,
+    },
+    /// Clip channel or explicit mask targets a joint outside the resolved layer mask.
+    #[error("clip '{clip}' channel '{joint}' is outside layer {layer:?} mask")]
+    ChannelOutsideMask {
+        /// Clip name (empty for mask validation).
+        clip: String,
+        /// Out-of-mask joint name.
+        joint: String,
+        /// Target layer.
+        layer: ActorLayer,
+    },
+    /// Archetype graph key is not registered in [`AshfoxGraphCache`].
+    #[error("unknown animation graph key '{archetype}' / '{clip_set}'")]
+    UnknownArchetype {
+        /// Archetype key.
+        archetype: String,
+        /// Clip set identifier.
+        clip_set: String,
+    },
+    /// Requested socket ID is absent from the host's [`AshfoxSocketMap`].
+    #[error("unknown socket '{socket}'")]
+    UnknownSocket {
+        /// Missing socket identifier.
+        socket: String,
+    },
+    /// Actor lifecycle does not permit playback transitions.
+    #[error("cannot mutate actor in lifecycle state {state:?}")]
+    InvalidState {
+        /// Current lifecycle state.
+        state: ActorLifecycleState,
+    },
+}
+
+/// Deterministic cue record carried by a clip definition.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CueRecord {
+    /// Cue category.
+    pub kind: CueKind,
+    /// Clip-local fire timestamp in seconds.
+    pub time: f32,
+    /// Optional end timestamp for ranged cues.
+    #[serde(default)]
+    pub end_time: Option<f32>,
+    /// Cue identifier.
+    pub name: String,
+    /// Optional anchor/socket name.
+    #[serde(default)]
+    pub anchor: Option<String>,
+}
+
+/// Clip registration metadata bound into a shared [`AnimationGraph`].
+#[derive(Clone, Debug)]
+pub struct ClipSpec {
+    /// Unique clip name within the archetype clip set.
+    pub name: String,
+    /// Clip duration in seconds (`>= 0`).
+    pub duration: f32,
+    /// Whether the clip loops by default.
+    pub looping: bool,
+    /// Optional motion purpose controlling stride phase-matching.
+    pub purpose: Option<MotionPurpose>,
+    /// Validated joint IDs animated by this clip's channels.
+    pub target_joints: Vec<String>,
+    /// Authored/generated cue records (sorted stably on registration).
+    pub cues: Vec<CueRecord>,
+    /// Shared Bevy [`AnimationClip`] handle.
+    pub handle: Handle<AnimationClip>,
+}
+
+#[derive(Clone, Debug)]
+struct ClipMeta {
+    duration: f32,
+    looping: bool,
+    purpose: Option<MotionPurpose>,
+    target_joints: Vec<String>,
+    cues: Vec<CueRecord>,
+}
+
+/// Cache key identifying one immutable shared [`AnimationGraph`] instance.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct GraphCacheKey {
+    /// Rig archetype asset key.
+    pub archetype: AssetKey,
+    /// Compatible clip set identifier.
+    pub clip_set: String,
+}
+
+impl GraphCacheKey {
+    /// Creates a new graph cache key.
+    pub fn new(archetype: AssetKey, clip_set: impl Into<String>) -> Self {
+        Self {
+            archetype,
+            clip_set: clip_set.into(),
+        }
+    }
+}
+
+/// Shared immutable animation graph metadata owned by [`AshfoxGraphCache`].
+#[derive(Clone, Debug)]
+pub struct SharedActorGraph {
+    /// Shared handle cloned across every actor using this archetype and clip set.
+    pub handle: Handle<AnimationGraph>,
+    /// Validated skeleton mask schema.
+    pub schema: SkeletonSchema,
+    nodes: HashMap<(ActorLayer, String, usize), AnimationNodeIndex>,
+    clip_order: Vec<String>,
+    clips: HashMap<String, ClipMeta>,
+    ref_count: usize,
+}
+
+impl SharedActorGraph {
+    /// Returns the number of live actors referencing this shared graph.
+    pub fn ref_count(&self) -> usize {
+        self.ref_count
+    }
+
+    /// Returns the graph node index for `(layer, clip_name, slot)`.
+    pub fn node_index(
+        &self,
+        layer: ActorLayer,
+        clip_name: &str,
+        slot: usize,
+    ) -> Option<AnimationNodeIndex> {
+        self.nodes
+            .get(&(layer, clip_name.to_owned(), slot))
+            .copied()
+    }
+}
+
+/// Resource owning one immutable `Handle<AnimationGraph>` per `(archetype, clip_set)`.
+#[derive(Resource, Default)]
+pub struct AshfoxGraphCache {
+    graphs: HashMap<GraphCacheKey, SharedActorGraph>,
+}
+
+impl AshfoxGraphCache {
+    /// Registers or reuses an immutable shared [`AnimationGraph`] for `key`.
+    ///
+    /// Existing entries return a cloned handle pointing to the same `AssetId<AnimationGraph>`.
+    pub fn register_archetype(
+        &mut self,
+        key: GraphCacheKey,
+        schema: SkeletonSchema,
+        clips: Vec<ClipSpec>,
+        graph_assets: &mut Assets<AnimationGraph>,
+    ) -> Result<Handle<AnimationGraph>, AnimationError> {
+        if let Some(existing) = self.graphs.get(&key) {
+            return Ok(existing.handle.clone());
+        }
+        let mut graph = AnimationGraph::new();
+        for joint in schema.joints() {
+            match classify_joint_role(joint.role, joint.limb) {
+                Some(ActorLayer::Base) => {
+                    graph.add_target_to_mask_group(joint.target_id, MASK_GROUP_LOWER);
+                }
+                Some(ActorLayer::Upper) => {
+                    graph.add_target_to_mask_group(joint.target_id, MASK_GROUP_UPPER);
+                }
+                Some(ActorLayer::Full) | None => {}
+            }
+        }
+        let mut nodes = HashMap::new();
+        let mut clip_order = Vec::with_capacity(clips.len());
+        let mut clip_meta = HashMap::new();
+        for clip in clips {
+            if !clip.duration.is_finite() || clip.duration < 0.0 {
+                return Err(AnimationError::InvalidDuration {
+                    value: clip.duration,
+                    layer: ActorLayer::Full,
+                });
+            }
+            for layer in ActorLayer::ALL {
+                if !schema.applies_to_layer(layer, &clip.target_joints) {
+                    continue;
+                }
+                let mask = match layer {
+                    ActorLayer::Base => MASK_EXCLUDE_UPPER,
+                    ActorLayer::Upper => MASK_EXCLUDE_LOWER,
+                    ActorLayer::Full => 0,
+                };
+                for slot in 0..2 {
+                    let idx = graph.add_clip_with_mask(clip.handle.clone(), mask, 1.0, graph.root);
+                    nodes.insert((layer, clip.name.clone(), slot), idx);
+                }
+            }
+            let mut sorted_cues = clip.cues;
+            sorted_cues.sort_by(|a, b| a.time.total_cmp(&b.time));
+            clip_order.push(clip.name.clone());
+            clip_meta.insert(
+                clip.name,
+                ClipMeta {
+                    duration: clip.duration,
+                    looping: clip.looping,
+                    purpose: clip.purpose,
+                    target_joints: clip.target_joints,
+                    cues: sorted_cues,
+                },
+            );
+        }
+        let handle = graph_assets.add(graph);
+        self.graphs.insert(
+            key,
+            SharedActorGraph {
+                handle: handle.clone(),
+                schema,
+                nodes,
+                clip_order,
+                clips: clip_meta,
+                ref_count: 0,
+            },
+        );
+        Ok(handle)
+    }
+
+    /// Returns a shared graph entry by key.
+    pub fn get(&self, key: &GraphCacheKey) -> Option<&SharedActorGraph> {
+        self.graphs.get(key)
+    }
+
+    /// Increments the active actor count for `key` and returns its handle.
+    pub fn acquire(
+        &mut self,
+        key: &GraphCacheKey,
+    ) -> Result<Handle<AnimationGraph>, AnimationError> {
+        let entry = self
+            .graphs
+            .get_mut(key)
+            .ok_or_else(|| AnimationError::UnknownArchetype {
+                archetype: key.archetype.as_str().to_owned(),
+                clip_set: key.clip_set.clone(),
+            })?;
+        entry.ref_count += 1;
+        Ok(entry.handle.clone())
+    }
+
+    /// Decrements the active actor count for `key`.
+    pub fn release(&mut self, key: &GraphCacheKey) {
+        if let Some(entry) = self.graphs.get_mut(key) {
+            entry.ref_count = entry.ref_count.saturating_sub(1);
+        }
+    }
+
+    /// Drops cached graphs with zero active actors, returning the number removed.
+    pub fn release_unused(&mut self, graph_assets: &mut Assets<AnimationGraph>) -> usize {
+        let drop_keys: Vec<GraphCacheKey> = self
+            .graphs
+            .iter()
+            .filter(|(_, v)| v.ref_count == 0)
+            .map(|(k, _)| k.clone())
+            .collect();
+        for key in &drop_keys {
+            if let Some(entry) = self.graphs.remove(key) {
+                graph_assets.remove(&entry.handle);
+            }
+        }
+        drop_keys.len()
+    }
+
+    /// Explicitly removes a cached graph entry and releases its asset handle.
+    pub fn unload_archetype(
+        &mut self,
+        key: &GraphCacheKey,
+        graph_assets: &mut Assets<AnimationGraph>,
+    ) -> bool {
+        if let Some(entry) = self.graphs.remove(key) {
+            graph_assets.remove(&entry.handle);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Returns the number of cached shared graphs.
+    pub fn len(&self) -> usize {
+        self.graphs.len()
+    }
+
+    /// Returns true when no shared graphs are cached.
+    pub fn is_empty(&self) -> bool {
+        self.graphs.is_empty()
+    }
+}
+
+/// Playback parameters matching `AshfoxPlayOptions` in the Three.js runtime.
+#[derive(Clone, Debug)]
+pub struct PlayOptions {
+    /// Target animation layer (`Base`, `Upper`, or `Full`).
+    pub layer: ActorLayer,
+    /// Optional explicit joint sub-mask validated against the skeleton and layer role.
+    pub mask: Option<Vec<String>>,
+    /// Explicit loop override (`None` uses the clip's authored default).
+    pub looping: Option<bool>,
+    /// Playback speed multiplier (`> 0`).
+    pub time_scale: f32,
+    /// Target layer weight in `[0, 1]`.
+    pub weight: f32,
+    /// Crossfade duration in seconds (`>= 0`; `0.0` is an explicit hard cut).
+    pub transition_duration: f32,
+    /// Optional motion purpose override for stride phase-matching.
+    pub purpose: Option<MotionPurpose>,
+    /// Enables phase-matching between compatible looping stride clips on `Base`.
+    pub phase_match: bool,
+}
+
+impl Default for PlayOptions {
+    fn default() -> Self {
+        Self {
+            layer: ActorLayer::Full,
+            mask: None,
+            looping: None,
+            time_scale: 1.0,
+            weight: 1.0,
+            transition_duration: 0.0,
+            purpose: None,
+            phase_match: true,
+        }
+    }
+}
+
+/// Lifecycle state matching `AshfoxActorLifecycleState`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ActorLifecycleState {
+    /// Active and accepting playback transitions.
+    #[default]
+    Alive,
+    /// Playing a death clip on `Full`.
+    Dying,
+    /// Death clip finished; holding pose.
+    Dead,
+    /// Despawning / fading out.
+    Despawning,
+    /// Disposed / unloaded.
+    Disposed,
+}
+
+/// Read-only snapshot of one actor layer matching `AshfoxActorLayerState`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayerState {
+    /// Layer identifier.
+    pub layer: ActorLayer,
+    /// Active clip name, if any.
+    pub clip: Option<String>,
+    /// Outgoing fading clip name, if any.
+    pub outgoing_clip: Option<String>,
+    /// Current local clock in seconds.
+    pub time: f32,
+    /// Active clip duration in seconds.
+    pub duration: f32,
+    /// Completed loop count.
+    pub cycle: u64,
+    /// Whether the active clip loops.
+    pub looping: bool,
+    /// Active playback speed multiplier.
+    pub time_scale: f32,
+    /// Independent layer weight in `[0, 1]`.
+    pub weight: f32,
+    /// Effective weight after `Full`-body priority scaling.
+    pub effective_weight: f32,
+    /// Elapsed crossfade time in seconds.
+    pub fade_elapsed: f32,
+    /// Total crossfade duration in seconds.
+    pub fade_duration: f32,
+    /// Cue emission authority rule.
+    pub cue_authority: CueAuthority,
+}
+
+/// Observer event emitted deterministically from an actor's active layer clocks.
+#[derive(EntityEvent, Clone, Debug, PartialEq)]
+pub struct AshfoxAnimationCue {
+    /// Target actor entity carrying [`AshfoxAnimationActor`].
+    pub entity: Entity,
+    /// Layer whose incoming clip emitted this cue.
+    pub layer: ActorLayer,
+    /// Loop cycle index on that layer (`0` on the first pass).
+    pub cycle: u64,
+    /// Cue kind (`Vfx`, `Sound`, or `Event`).
+    pub kind: CueKind,
+    /// Clip-local timestamp in seconds.
+    pub time: f32,
+    /// Cue name.
+    pub name: String,
+    /// Optional anchor/socket name.
+    pub anchor: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+struct LayerSlot {
+    layer: ActorLayer,
+    clip_name: Option<String>,
+    active_node: Option<AnimationNodeIndex>,
+    slot_index: usize,
+    outgoing_name: Option<String>,
+    outgoing_node: Option<AnimationNodeIndex>,
+    cues: Vec<CueRecord>,
+    time: f32,
+    duration: f32,
+    cycle: u64,
+    looping: bool,
+    time_scale: f32,
+    purpose: Option<MotionPurpose>,
+    first_tick: bool,
+    weight: f32,
+    weight_from: f32,
+    weight_to: f32,
+    weight_elapsed: f32,
+    weight_duration: f32,
+    fade_elapsed: f32,
+    fade_duration: f32,
+    in_weight: f32,
+    out_weight: f32,
+    out_start_weight: f32,
+    stop_when_weight_zero: bool,
+    last_dedup_at: HashMap<(CueKind, String, String), f32>,
+}
+
+impl LayerSlot {
+    fn new(layer: ActorLayer) -> Self {
+        Self {
+            layer,
+            clip_name: None,
+            active_node: None,
+            slot_index: 0,
+            outgoing_name: None,
+            outgoing_node: None,
+            cues: Vec::new(),
+            time: 0.0,
+            duration: 0.0,
+            cycle: 0,
+            looping: false,
+            time_scale: 1.0,
+            purpose: None,
+            first_tick: true,
+            weight: 0.0,
+            weight_from: 0.0,
+            weight_to: 0.0,
+            weight_elapsed: 0.0,
+            weight_duration: 0.0,
+            fade_elapsed: 0.0,
+            fade_duration: 0.0,
+            in_weight: 0.0,
+            out_weight: 0.0,
+            out_start_weight: 0.0,
+            stop_when_weight_zero: false,
+            last_dedup_at: HashMap::new(),
+        }
+    }
+
+    fn clear(&mut self, player: &mut AnimationPlayer) {
+        if let Some(node) = self.active_node.take() {
+            player.stop(node);
+        }
+        if let Some(node) = self.outgoing_node.take() {
+            player.stop(node);
+        }
+        self.clip_name = None;
+        self.outgoing_name = None;
+        self.cues.clear();
+        self.time = 0.0;
+        self.duration = 0.0;
+        self.cycle = 0;
+        self.looping = false;
+        self.time_scale = 1.0;
+        self.purpose = None;
+        self.first_tick = true;
+        self.weight = 0.0;
+        self.weight_from = 0.0;
+        self.weight_to = 0.0;
+        self.weight_elapsed = 0.0;
+        self.weight_duration = 0.0;
+        self.fade_elapsed = 0.0;
+        self.fade_duration = 0.0;
+        self.in_weight = 0.0;
+        self.out_weight = 0.0;
+        self.out_start_weight = 0.0;
+        self.stop_when_weight_zero = false;
+        self.last_dedup_at.clear();
+    }
+
+    fn advance_fade(&mut self, dt: f32, player: &mut AnimationPlayer) {
+        if self.weight_duration > 0.0 && self.weight_elapsed < self.weight_duration {
+            self.weight_elapsed = (self.weight_elapsed + dt).min(self.weight_duration);
+            let t = self.weight_elapsed / self.weight_duration;
+            self.weight = self.weight_from + (self.weight_to - self.weight_from) * t;
+            if self.weight_elapsed >= self.weight_duration {
+                self.weight = self.weight_to;
+                self.weight_duration = 0.0;
+                if self.stop_when_weight_zero && self.weight == 0.0 {
+                    self.clear(player);
+                }
+            }
+        }
+        if self.fade_duration > 0.0 && self.fade_elapsed < self.fade_duration {
+            self.fade_elapsed = (self.fade_elapsed + dt).min(self.fade_duration);
+            let t = self.fade_elapsed / self.fade_duration;
+            self.in_weight = t;
+            self.out_weight = self.out_start_weight * (1.0 - t);
+            if self.fade_elapsed >= self.fade_duration {
+                self.fade_duration = 0.0;
+                self.in_weight = 1.0;
+                self.out_weight = 0.0;
+                if let Some(out) = self.outgoing_node.take() {
+                    player.stop(out);
+                }
+                self.outgoing_name = None;
+            }
+        }
+    }
+
+    fn apply_player_state(&self, player: &mut AnimationPlayer, scale: f32) {
+        if let Some(node) = self.active_node
+            && let Some(anim) = player.animation_mut(node)
+        {
+            anim.set_weight(self.weight * self.in_weight * scale);
+            anim.seek_to(self.time);
+            anim.pause();
+        }
+        if let Some(node) = self.outgoing_node
+            && let Some(anim) = player.animation_mut(node)
+        {
+            anim.set_weight(self.weight * self.out_weight * scale);
+            anim.pause();
+        }
+    }
+}
+
+/// Per-entity masked actor animation controller paired with a shared `AnimationGraphHandle`.
+#[derive(Component, Debug)]
+pub struct AshfoxAnimationActor {
+    graph_key: GraphCacheKey,
+    lifecycle: ActorLifecycleState,
+    actor_time: f32,
+    base: LayerSlot,
+    upper: LayerSlot,
+    full: LayerSlot,
+}
+
+impl AshfoxAnimationActor {
+    /// Creates a new actor controller bound to `graph_key`.
+    ///
+    /// Call [`AshfoxGraphCache::acquire`] when spawning so handle lifetimes remain tracked.
+    pub fn new(graph_key: GraphCacheKey) -> Self {
+        Self {
+            graph_key,
+            lifecycle: ActorLifecycleState::Alive,
+            actor_time: 0.0,
+            base: LayerSlot::new(ActorLayer::Base),
+            upper: LayerSlot::new(ActorLayer::Upper),
+            full: LayerSlot::new(ActorLayer::Full),
+        }
+    }
+
+    /// Returns the shared graph cache key bound to this actor.
+    pub fn graph_key(&self) -> &GraphCacheKey {
+        &self.graph_key
+    }
+
+    /// Returns the current lifecycle state.
+    pub fn lifecycle_state(&self) -> ActorLifecycleState {
+        self.lifecycle
+    }
+
+    fn slot(&self, layer: ActorLayer) -> &LayerSlot {
+        match layer {
+            ActorLayer::Base => &self.base,
+            ActorLayer::Upper => &self.upper,
+            ActorLayer::Full => &self.full,
+        }
+    }
+
+    fn slot_mut(&mut self, layer: ActorLayer) -> &mut LayerSlot {
+        match layer {
+            ActorLayer::Base => &mut self.base,
+            ActorLayer::Upper => &mut self.upper,
+            ActorLayer::Full => &mut self.full,
+        }
+    }
+
+    fn full_override(&self) -> f32 {
+        if self.full.active_node.is_some() {
+            self.full.weight * self.full.in_weight
+        } else {
+            0.0
+        }
+    }
+
+    fn sync_player_weights(&self, player: &mut AnimationPlayer) {
+        let override_w = self.full_override();
+        self.full.apply_player_state(player, 1.0);
+        self.base.apply_player_state(player, 1.0 - override_w);
+        self.upper.apply_player_state(player, 1.0 - override_w);
+    }
+
+    /// Validates inputs fail-closed before starting or crossfading `clip_name` on `opts.layer`.
+    pub fn play(
+        &mut self,
+        clip_name: &str,
+        opts: PlayOptions,
+        cache: &AshfoxGraphCache,
+        player: &mut AnimationPlayer,
+    ) -> Result<(), AnimationError> {
+        if self.lifecycle != ActorLifecycleState::Alive {
+            return Err(AnimationError::InvalidState {
+                state: self.lifecycle,
+            });
+        }
+        self.start_clip(clip_name, opts, cache, player)
+    }
+
+    fn start_clip(
+        &mut self,
+        clip_name: &str,
+        opts: PlayOptions,
+        cache: &AshfoxGraphCache,
+        player: &mut AnimationPlayer,
+    ) -> Result<(), AnimationError> {
+        let layer = opts.layer;
+        if !opts.transition_duration.is_finite() || opts.transition_duration < 0.0 {
+            return Err(AnimationError::InvalidDuration {
+                value: opts.transition_duration,
+                layer,
+            });
+        }
+        if !opts.time_scale.is_finite() || opts.time_scale <= 0.0 {
+            return Err(AnimationError::InvalidTimeScale {
+                value: opts.time_scale,
+                layer,
+            });
+        }
+        if !opts.weight.is_finite() || opts.weight < 0.0 || opts.weight > 1.0 {
+            return Err(AnimationError::InvalidWeight {
+                value: opts.weight,
+                layer,
+            });
+        }
+        let graph = cache
+            .get(&self.graph_key)
+            .ok_or_else(|| AnimationError::UnknownArchetype {
+                archetype: self.graph_key.archetype.as_str().to_owned(),
+                clip_set: self.graph_key.clip_set.clone(),
+            })?;
+        let meta = graph
+            .clips
+            .get(clip_name)
+            .ok_or_else(|| AnimationError::MissingClip {
+                clip: clip_name.to_owned(),
+                layer,
+            })?;
+        graph.schema.validate_clip_targets(
+            clip_name,
+            &meta.target_joints,
+            layer,
+            opts.mask.as_deref(),
+        )?;
+
+        let looping = opts.looping.unwrap_or(meta.looping);
+        let purpose = opts.purpose.or(meta.purpose);
+        let slot = self.slot_mut(layer);
+        let should_phase_match = layer == ActorLayer::Base
+            && opts.phase_match
+            && slot.active_node.is_some()
+            && slot.looping
+            && looping
+            && slot.duration > 0.0
+            && meta.duration > 0.0
+            && slot.purpose == Some(MotionPurpose::Stride)
+            && purpose == Some(MotionPurpose::Stride);
+        let next_time = if should_phase_match {
+            (slot.time / slot.duration) * meta.duration
+        } else {
+            0.0
+        };
+
+        let next_slot_index = if opts.transition_duration > 0.0 && slot.active_node.is_some() {
+            if let Some(old_out) = slot.outgoing_node.take() {
+                player.stop(old_out);
+            }
+            slot.outgoing_node = slot.active_node.take();
+            slot.outgoing_name = slot.clip_name.take();
+            slot.out_start_weight = if slot.in_weight > 0.0 {
+                slot.in_weight
+            } else {
+                1.0
+            };
+            slot.out_weight = slot.out_start_weight;
+            slot.in_weight = 0.0;
+            slot.fade_elapsed = 0.0;
+            slot.fade_duration = opts.transition_duration;
+            1 - slot.slot_index
+        } else {
+            if let Some(old_out) = slot.outgoing_node.take() {
+                player.stop(old_out);
+            }
+            if let Some(old_in) = slot.active_node.take() {
+                player.stop(old_in);
+            }
+            slot.outgoing_name = None;
+            slot.out_start_weight = 0.0;
+            slot.out_weight = 0.0;
+            slot.in_weight = if opts.transition_duration > 0.0 {
+                0.0
+            } else {
+                1.0
+            };
+            slot.fade_elapsed = 0.0;
+            slot.fade_duration = opts.transition_duration;
+            slot.slot_index
+        };
+
+        let node = graph
+            .node_index(layer, clip_name, next_slot_index)
+            .ok_or_else(|| AnimationError::MissingClip {
+                clip: clip_name.to_owned(),
+                layer,
+            })?;
+        let anim = player.start(node);
+        anim.set_repeat(if looping {
+            RepeatAnimation::Forever
+        } else {
+            RepeatAnimation::Never
+        });
+        anim.set_speed(opts.time_scale);
+        anim.seek_to(next_time);
+        anim.pause();
+
+        slot.slot_index = next_slot_index;
+        slot.active_node = Some(node);
+        slot.clip_name = Some(clip_name.to_owned());
+        slot.cues = meta.cues.clone();
+        slot.time = next_time;
+        slot.duration = meta.duration.max(0.0);
+        slot.cycle = 0;
+        slot.looping = looping;
+        slot.time_scale = opts.time_scale;
+        slot.purpose = purpose;
+        slot.first_tick = next_time == 0.0;
+        slot.weight = opts.weight;
+        slot.weight_from = opts.weight;
+        slot.weight_to = opts.weight;
+        slot.weight_elapsed = 0.0;
+        slot.weight_duration = 0.0;
+        slot.stop_when_weight_zero = false;
+        self.sync_player_weights(player);
+        Ok(())
+    }
+
+    /// Sets an independent layer weight (with optional fade duration) without stopping other layers.
+    pub fn set_layer_weight(
+        &mut self,
+        layer: ActorLayer,
+        weight: f32,
+        transition_duration: f32,
+        player: &mut AnimationPlayer,
+    ) -> Result<(), AnimationError> {
+        if !transition_duration.is_finite() || transition_duration < 0.0 {
+            return Err(AnimationError::InvalidDuration {
+                value: transition_duration,
+                layer,
+            });
+        }
+        if !weight.is_finite() || weight < 0.0 || weight > 1.0 {
+            return Err(AnimationError::InvalidWeight {
+                value: weight,
+                layer,
+            });
+        }
+        let slot = self.slot_mut(layer);
+        slot.weight_from = slot.weight;
+        slot.weight_to = weight;
+        slot.weight_elapsed = 0.0;
+        slot.weight_duration = transition_duration;
+        slot.stop_when_weight_zero = false;
+        if transition_duration == 0.0 {
+            slot.weight = weight;
+        }
+        self.sync_player_weights(player);
+        Ok(())
+    }
+
+    /// Stops or fades out one layer without affecting the others.
+    pub fn stop_layer(
+        &mut self,
+        layer: ActorLayer,
+        transition_duration: f32,
+        player: &mut AnimationPlayer,
+    ) -> Result<(), AnimationError> {
+        if !transition_duration.is_finite() || transition_duration < 0.0 {
+            return Err(AnimationError::InvalidDuration {
+                value: transition_duration,
+                layer,
+            });
+        }
+        let slot = self.slot_mut(layer);
+        if transition_duration == 0.0 {
+            slot.clear(player);
+        } else {
+            slot.weight_from = slot.weight;
+            slot.weight_to = 0.0;
+            slot.weight_elapsed = 0.0;
+            slot.weight_duration = transition_duration;
+            slot.stop_when_weight_zero = true;
+        }
+        self.sync_player_weights(player);
+        Ok(())
+    }
+
+    /// Stops all layers and clears clocks and cue deduplication state.
+    pub fn stop(&mut self, player: &mut AnimationPlayer) {
+        self.base.clear(player);
+        self.upper.clear(player);
+        self.full.clear(player);
+    }
+
+    /// Transitions into `Dying`, clears base/upper, and starts the death clip on `Full`.
+    pub fn die(
+        &mut self,
+        clip_name: Option<&str>,
+        transition_duration: f32,
+        cache: &AshfoxGraphCache,
+        player: &mut AnimationPlayer,
+    ) -> Result<(), AnimationError> {
+        if self.lifecycle != ActorLifecycleState::Alive {
+            return Ok(());
+        }
+        if !transition_duration.is_finite() || transition_duration < 0.0 {
+            return Err(AnimationError::InvalidDuration {
+                value: transition_duration,
+                layer: ActorLayer::Full,
+            });
+        }
+        self.lifecycle = ActorLifecycleState::Dying;
+        self.base.clear(player);
+        self.upper.clear(player);
+        let resolved = cache.get(&self.graph_key).and_then(|g| {
+            clip_name
+                .filter(|n| g.clips.contains_key(*n))
+                .map(str::to_owned)
+                .or_else(|| g.clip_order.iter().find(|n| is_death_clip_name(n)).cloned())
+        });
+        let Some(name) = resolved else {
+            self.full.clear(player);
+            self.lifecycle = ActorLifecycleState::Dead;
+            return Ok(());
+        };
+        let opts = PlayOptions {
+            layer: ActorLayer::Full,
+            looping: Some(false),
+            time_scale: 1.0,
+            transition_duration,
+            ..PlayOptions::default()
+        };
+        self.start_clip(&name, opts, cache, player)
+    }
+
+    /// Returns a snapshot of `layer`'s clock, clip, fade, and effective weight state.
+    pub fn layer_state(&self, layer: ActorLayer) -> LayerState {
+        let override_w = self.full_override();
+        let slot = self.slot(layer);
+        let scale = if layer == ActorLayer::Full {
+            1.0
+        } else {
+            1.0 - override_w
+        };
+        LayerState {
+            layer,
+            clip: slot.clip_name.clone(),
+            outgoing_clip: slot.outgoing_name.clone(),
+            time: slot.time,
+            duration: slot.duration,
+            cycle: slot.cycle,
+            looping: slot.looping,
+            time_scale: slot.time_scale,
+            weight: slot.weight,
+            effective_weight: if slot.active_node.is_some() {
+                slot.weight * slot.in_weight * scale
+            } else {
+                0.0
+            },
+            fade_elapsed: slot.fade_elapsed,
+            fade_duration: slot.fade_duration,
+            cue_authority: CueAuthority::Incoming,
+        }
+    }
+
+    /// Advances layer fades, clocks, and `AnimationPlayer`, returning emitted deterministic cues.
+    pub fn advance(
+        &mut self,
+        entity: Entity,
+        dt: f32,
+        player: &mut AnimationPlayer,
+    ) -> Vec<AshfoxAnimationCue> {
+        if dt < 0.0
+            || matches!(
+                self.lifecycle,
+                ActorLifecycleState::Dead | ActorLifecycleState::Disposed
+            )
+        {
+            return Vec::new();
+        }
+        self.actor_time += dt;
+        self.base.advance_fade(dt, player);
+        self.upper.advance_fade(dt, player);
+        self.full.advance_fade(dt, player);
+
+        let full_owns_cues = self.full.active_node.is_some() && self.full.weight > 0.0;
+        let mut out = Vec::new();
+        collect_slot_cues(
+            &mut self.full,
+            entity,
+            dt,
+            self.actor_time,
+            full_owns_cues,
+            &mut out,
+        );
+        collect_slot_cues(
+            &mut self.base,
+            entity,
+            dt,
+            self.actor_time,
+            !full_owns_cues,
+            &mut out,
+        );
+        collect_slot_cues(
+            &mut self.upper,
+            entity,
+            dt,
+            self.actor_time,
+            !full_owns_cues,
+            &mut out,
+        );
+        self.sync_player_weights(player);
+
+        if self.lifecycle == ActorLifecycleState::Dying
+            && (self.full.active_node.is_none()
+                || (self.full.duration > 0.0 && self.full.time >= self.full.duration))
+        {
+            self.lifecycle = ActorLifecycleState::Dead;
+        }
+        out
+    }
+}
+
+fn collect_slot_cues(
+    slot: &mut LayerSlot,
+    entity: Entity,
+    dt: f32,
+    actor_time: f32,
+    allow_emit: bool,
+    out: &mut Vec<AshfoxAnimationCue>,
+) {
+    if slot.active_node.is_none() {
+        return;
+    }
+    let dur = slot.duration.max(0.0);
+    let delta = dt * slot.time_scale;
+    let prev = slot.time;
+    let tick_start = actor_time - dt;
+
+    if slot.looping && dur > 0.0 {
+        let total = prev + delta;
+        let wraps = (total / dur).floor() as u64;
+        let next_local = total - (wraps as f32) * dur;
+        if allow_emit && !slot.cues.is_empty() {
+            for k in 0..=wraps {
+                let cycle = slot.cycle + k;
+                for cue in &slot.cues {
+                    if cue.time < -BOUNDARY_EPS || cue.time > dur + BOUNDARY_EPS {
+                        continue;
+                    }
+                    if k == 0
+                        && if slot.first_tick {
+                            cue.time < prev
+                        } else {
+                            cue.time <= prev
+                        }
+                    {
+                        continue;
+                    }
+                    if k == wraps && cue.time > next_local + BOUNDARY_EPS {
+                        continue;
+                    }
+                    let rel = (k as f32) * dur + cue.time - prev;
+                    let ev_time = tick_start + rel / slot.time_scale;
+                    push_if_not_dedup(
+                        &mut slot.last_dedup_at,
+                        slot.layer,
+                        entity,
+                        cue,
+                        cycle,
+                        ev_time,
+                        out,
+                    );
+                }
+            }
+        }
+        slot.time = next_local;
+        slot.cycle += wraps;
+    } else {
+        let clamped = if dur > 0.0 {
+            (prev + delta).min(dur)
+        } else {
+            prev + delta
+        };
+        if allow_emit && !slot.cues.is_empty() {
+            for cue in &slot.cues {
+                let in_window = if slot.first_tick {
+                    cue.time >= prev
+                } else {
+                    cue.time > prev
+                };
+                if in_window && cue.time <= clamped + BOUNDARY_EPS {
+                    let ev_time = tick_start + (cue.time - prev) / slot.time_scale;
+                    push_if_not_dedup(
+                        &mut slot.last_dedup_at,
+                        slot.layer,
+                        entity,
+                        cue,
+                        slot.cycle,
+                        ev_time,
+                        out,
+                    );
+                }
+            }
+        }
+        slot.time = clamped;
+    }
+    slot.first_tick = false;
+}
+
+fn push_if_not_dedup(
+    last_dedup_at: &mut HashMap<(CueKind, String, String), f32>,
+    layer: ActorLayer,
+    entity: Entity,
+    cue: &CueRecord,
+    cycle: u64,
+    event_time: f32,
+    out: &mut Vec<AshfoxAnimationCue>,
+) {
+    if is_dedup_cue(&cue.name) {
+        let key = (
+            cue.kind,
+            cue.name.clone(),
+            cue.anchor.clone().unwrap_or_default(),
+        );
+        if let Some(last) = last_dedup_at.get(&key)
+            && (event_time - *last).abs() <= CUE_DEDUP_EPS
+        {
+            return;
+        }
+        last_dedup_at.insert(key, event_time);
+    }
+    out.push(AshfoxAnimationCue {
+        entity,
+        layer,
+        cycle,
+        kind: cue.kind,
+        time: cue.time,
+        name: cue.name.clone(),
+        anchor: cue.anchor.clone(),
+    });
+}
+
+/// Mapping from validated [`SocketId`] names to bone entities on an actor rig.
+#[derive(Component, Debug, Default, Clone)]
+pub struct AshfoxSocketMap {
+    sockets: HashMap<SocketId, Entity>,
+}
+
+impl AshfoxSocketMap {
+    /// Creates an empty socket map.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Registers a bone entity for a typed [`SocketId`].
+    pub fn insert(&mut self, socket: SocketId, bone_entity: Entity) {
+        self.sockets.insert(socket, bone_entity);
+    }
+
+    /// Resolves the bone entity for `socket`.
+    pub fn resolve(&self, socket: &SocketId) -> Result<Entity, AnimationError> {
+        self.sockets
+            .get(socket)
+            .copied()
+            .ok_or_else(|| AnimationError::UnknownSocket {
+                socket: socket.as_str().to_owned(),
+            })
+    }
+}
+
+/// Attaches an entity to a host actor's typed socket via Bevy [`ChildOf`].
+#[derive(Component, Debug, Clone)]
+pub struct AshfoxSocketAttachment {
+    /// Host actor entity carrying [`AshfoxSocketMap`].
+    pub host: Entity,
+    /// Target socket identifier on the host rig.
+    pub socket: SocketId,
+    /// Local transform offset relative to the socket bone.
+    pub local_transform: Transform,
+}
+
+fn sync_actor_animations(
+    time: Res<Time>,
+    mut commands: Commands,
+    mut actors: Query<(Entity, &mut AshfoxAnimationActor, &mut AnimationPlayer)>,
+) {
+    let dt = time.delta_secs();
+    for (entity, mut actor, mut player) in &mut actors {
+        let cues = actor.advance(entity, dt, &mut player);
+        for cue in cues {
+            commands.trigger(cue);
+        }
+    }
+}
+
+fn sync_actor_sockets(
+    mut commands: Commands,
+    hosts: Query<&AshfoxSocketMap>,
+    attachments: Query<(Entity, &AshfoxSocketAttachment, Option<&ChildOf>)>,
+) {
+    for (entity, attachment, current_parent) in &attachments {
+        let Ok(socket_map) = hosts.get(attachment.host) else {
+            continue;
+        };
+        let Ok(bone) = socket_map.resolve(&attachment.socket) else {
+            continue;
+        };
+        let already_bound = current_parent.is_some_and(|c| c.parent() == bone);
+        if !already_bound {
+            commands
+                .entity(entity)
+                .insert((ChildOf(bone), attachment.local_transform));
+        }
+    }
+}
+
+fn on_actor_removed(
+    removed: On<Remove<AshfoxAnimationActor>>,
+    actors: Query<&AshfoxAnimationActor>,
+    mut cache: ResMut<AshfoxGraphCache>,
+) {
+    if let Ok(actor) = actors.get(removed.entity) {
+        cache.release(actor.graph_key());
+    }
+}
+
+/// Registers Ashfox masked actor animation and socket sync on Bevy 0.20.1.
+#[derive(Default)]
+pub struct AshfoxAnimationPlugin;
+
+impl Plugin for AshfoxAnimationPlugin {
+    fn build(&self, app: &mut App) {
+        configure_ashfox_sets(app);
+        if !app.is_plugin_added::<AnimationPlugin>() {
+            app.add_plugins(AnimationPlugin);
+        }
+        app.init_resource::<AshfoxGraphCache>()
+            .add_systems(
+                Update,
+                sync_actor_animations.in_set(AshfoxSet::AnimationSync),
+            )
+            .add_systems(Update, sync_actor_sockets.in_set(AshfoxSet::SocketSync))
+            .add_observer(on_actor_removed);
+    }
+}
+
+/// Convenience helper returning the canonical `Handle<AnimationGraph>` component bundle
+/// for spawning an actor attached to a cached shared graph.
+pub fn shared_actor_graph_handle(
+    cache: &mut AshfoxGraphCache,
+    key: &GraphCacheKey,
+) -> Result<AnimationGraphHandle, AnimationError> {
+    cache.acquire(key).map(AnimationGraphHandle)
+}

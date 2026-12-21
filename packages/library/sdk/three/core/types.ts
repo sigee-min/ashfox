@@ -24,10 +24,45 @@ export interface AshfoxCueRecord {
   readonly payload?: Readonly<Record<string, string | number | boolean>>;
 }
 
+export type AshfoxActorLayer = 'base' | 'upper' | 'full';
+
+export type AshfoxCueAuthority = 'incoming';
+
+export type AshfoxActorMotionPurpose = 'stride' | 'action' | 'aim_rest' | 'aim';
+
+export interface AshfoxPlayOptions {
+  readonly layer?: AshfoxActorLayer;
+  readonly mask?: readonly string[];
+  readonly loop?: boolean;
+  readonly timeScale?: number;
+  readonly weight?: number;
+  readonly transitionDuration?: number;
+  readonly purpose?: AshfoxActorMotionPurpose;
+  readonly phaseMatch?: boolean;
+}
+
+export interface AshfoxActorLayerState {
+  readonly layer: AshfoxActorLayer;
+  readonly clip: string | null;
+  readonly outgoingClip: string | null;
+  readonly time: number;
+  readonly duration: number;
+  readonly cycle: number;
+  readonly loop: boolean;
+  readonly timeScale: number;
+  readonly weight: number;
+  readonly effectiveWeight: number;
+  readonly fadeElapsed: number;
+  readonly fadeDuration: number;
+  readonly cueAuthority: AshfoxCueAuthority;
+}
+
 export interface AshfoxCueEvent {
   readonly name: string;
   readonly kind: AshfoxCueKind;
   readonly time: number;
+  readonly layer?: AshfoxActorLayer;
+  readonly cycle?: number;
   readonly anchor?: string;
   readonly worldPosition: readonly [number, number, number];
   readonly worldDirection: readonly [number, number, number];
@@ -317,10 +352,10 @@ export interface AshfoxActor {
   unequip(socket: string): void;
   unequipAllArmor(): void;
   getEquippedArmor(): Readonly<Record<string, string>>;
-  play(
-    clipName: string,
-    opts?: { readonly loop?: boolean; readonly timeScale?: number },
-  ): THREE.AnimationAction | null;
+  play(clipName: string, opts?: AshfoxPlayOptions): THREE.AnimationAction | null;
+  setLayerWeight(layer: AshfoxActorLayer, weight: number, transitionDuration?: number): void;
+  stopLayer(layer: AshfoxActorLayer, transitionDuration?: number): void;
+  getLayerState(layer: AshfoxActorLayer): AshfoxActorLayerState;
   die(clipName?: string, opts?: AshfoxDeathOptions): THREE.AnimationAction | null;
   stop(): void;
   update(dt: number, cameraOrPos?: AshfoxCameraTarget): void;

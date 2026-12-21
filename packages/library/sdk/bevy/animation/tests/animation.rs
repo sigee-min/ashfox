@@ -1,0 +1,197 @@
+//! Bevy 0.20.1 masked layers, cue parity, sockets, and handle-sharing contract test.
+use ashfox_bevy_animation::{ActorLayer::*, JointRole::*, LimbKind::*, MotionPurpose::*, *};
+use ashfox_bevy_foundation::{AssetKey, SocketId};
+use bevy::animation::{AnimationClip, AnimationPlayer, graph::AnimationGraph};
+use bevy::transform::components::Transform;
+use bevy::{app::App, asset::*, ecs::prelude::*, ecs::system::RunSystemOnce, time::Time};
+use std::time::Duration;
+
+#[derive(Resource, Default)]
+struct Log(Vec<String>);
+type AQ<'w, 's> = Query<'w, 's, (&'static mut A, &'static mut AnimationPlayer)>;
+use ashfox_bevy_animation::AshfoxAnimationActor as A;
+
+fn schema(spec: &str) -> SkeletonSchema {
+    let t = [
+        Root, Hips, Tail, UpperLimb, Spine, Chest, Head, Digit, UpperLimb, Prop,
+    ];
+    let it = spec.split(',').map(|p| {
+        let (n, c) = p.split_once(':').unwrap();
+        let i: usize = c.parse().unwrap();
+        JointDef::new(n, t[i], (i == 3).then_some(Leg).or((i == 8).then_some(Arm)))
+    });
+    SkeletonSchema::new(it.collect()).unwrap()
+}
+
+fn clip(ca: &mut Assets<AnimationClip>, row: &str) -> ClipSpec {
+    let p: Vec<&str> = row.split('|').collect();
+    let (duration, mut raw) = (p[1].parse().unwrap(), AnimationClip::default());
+    raw.set_duration(duration);
+    let cues = p[5].split(',').filter(|s| !s.is_empty()).map(|c| {
+        let (n, t) = c.split_once('@').unwrap();
+        serde_json::from_str(&format!(r#"{{"kind":"event","time":{t},"name":"{n}"}}"#)).unwrap()
+    });
+    let purpose = Some(if p[3] == "stride" { Stride } else { Action });
+    let (name, looping, handle) = (p[0].into(), p[2] == "1", ca.add(raw));
+    let target_joints = p[4].split(',').map(Into::into).collect();
+    ClipSpec {
+        name,
+        duration,
+        looping,
+        purpose,
+        target_joints,
+        cues: cues.collect(),
+        handle,
+    }
+}
+
+fn step(app: &mut App, dt: f32) -> String {
+    let secs = Duration::from_secs_f32(dt);
+    app.world_mut().resource_mut::<Time>().advance_by(secs);
+    app.update();
+    std::mem::take(&mut app.world_mut().resource_mut::<Log>().0).join(",")
+}
+
+#[test]
+fn parity_layers_cues_rejection_sockets_and_1000_handles() {
+    let mut app = App::new();
+    app.init_resource::<Time>().init_resource::<Log>();
+    app.add_plugins((AssetPlugin::default(), AshfoxAnimationPlugin));
+    app.add_observer(|e: On<AshfoxAnimationCue>, mut l: ResMut<Log>| {
+        let s = ["base", "upper", "full"][e.layer as usize];
+        l.0.push(format!("{s}:{}:{}@{}", e.cycle, e.name, e.time));
+    });
+    let q = schema("root:0,tail:2,fl:3,spine:4,head:6,ear_l:7");
+    assert!(q.role_mask(Base).is_disjoint(q.role_mask(Upper)));
+    // Shared rows (mirrored in packages/engine-core/tests/project/actorLayers.test.ts).
+    let rows = "walk|1|1|stride|pelvis,left_leg|footstep_l@0.4,footstep_r@0.9;run|0.8|1|stride|pelvis,left_leg|footstep_l@0.32,footstep_r@0.72;slash|0.7|0|action|chest,right_arm,weapon|hitstop@0.42,melee_slash@0.42;death|0.6|0|action|pelvis,chest|collapse_end@0.5;bad_upper|0.5|0|action|left_leg|;dup_seam|1|1|stride|pelvis|footstep_l@0,footstep_l@1";
+    let sp = rows
+        .split(';')
+        .map(|r| clip(&mut app.world_mut().resource_mut(), r))
+        .collect();
+    let k = GraphCacheKey::new(AssetKey::new("b").unwrap(), "v1");
+    let bi = schema("root:0,pelvis:1,left_leg:3,chest:5,right_arm:8,weapon:9");
+    let w = app.world_mut();
+    w.resource_scope(|wd, mut c: Mut<AshfoxGraphCache>| {
+        c.register_archetype(k.clone(), bi, sp, &mut wd.resource_mut())
+            .unwrap();
+    });
+    let id = w
+        .resource::<AshfoxGraphCache>()
+        .get(&k)
+        .unwrap()
+        .handle
+        .id();
+    let bone = w.spawn(Transform::from_xyz(1.0, 2.0, 3.0)).id();
+    let (socket, mut map) = (SocketId::new("main_hand").unwrap(), AshfoxSocketMap::new());
+    map.insert(socket.clone(), bone);
+    let gh = shared_actor_graph_handle(&mut w.resource_mut(), &k).unwrap();
+    let a = w
+        .spawn((
+            AshfoxAnimationActor::new(k.clone()),
+            AnimationPlayer::default(),
+            gh,
+            map,
+        ))
+        .id();
+    let att = (a, socket, Transform::IDENTITY);
+    let bl = w
+        .spawn(AshfoxSocketAttachment {
+            host: att.0,
+            socket: att.1,
+            local_transform: att.2,
+        })
+        .id();
+    let st = |w: &App| w.world().get::<A>(a).unwrap().layer_state(Base);
+    let pl = |w: &mut App, n, l, td, pm, wt| {
+        let o = PlayOptions {
+            layer: l,
+            transition_duration: td,
+            phase_match: pm,
+            weight: wt,
+            ..Default::default()
+        };
+        let sys = move |mut q: AQ, c: Res<AshfoxGraphCache>| {
+            let (mut x, mut p) = q.get_mut(a).unwrap();
+            x.play(n, o.clone(), &c, &mut p)
+        };
+        w.world_mut().run_system_once(sys).unwrap()
+    };
+    pl(&mut app, "walk", Base, 0.0, true, 1.0).unwrap();
+    assert_eq!(step(&mut app, 0.5), "base:0:footstep_l@0.4");
+    assert_eq!(
+        app.world().get::<ChildOf>(bl).map(ChildOf::parent),
+        Some(bone)
+    );
+    pl(&mut app, "slash", Upper, 0.0, true, 1.0).unwrap();
+    assert_eq!(
+        step(&mut app, 0.45),
+        "base:0:footstep_r@0.9,upper:0:hitstop@0.42,upper:0:melee_slash@0.42"
+    );
+    assert!(
+        step(&mut app, 0.1).is_empty()
+            && st(&app).cycle == 1
+            && (st(&app).time - 0.05).abs() < 1e-4
+    );
+    pl(&mut app, "run", Base, 0.2, true, 1.0).unwrap();
+    assert!((st(&app).time - 0.04).abs() < 1e-4 && step(&mut app, 0.1).is_empty());
+    assert!(st(&app).outgoing_clip.as_deref() == Some("walk") && step(&mut app, 0.1).is_empty());
+    let l7 = "base:0:footstep_l@0.32,base:0:footstep_r@0.72,base:1:footstep_l@0.32,base:1:footstep_r@0.72,base:2:footstep_l@0.32,base:2:footstep_r@0.72,base:3:footstep_l@0.32";
+    assert!(st(&app).outgoing_clip.is_none() && step(&mut app, 2.5) == l7);
+    pl(&mut app, "dup_seam", Base, 0.0, false, 1.0).unwrap();
+    assert_eq!(
+        step(&mut app, 1.0),
+        "base:0:footstep_l@0,base:0:footstep_l@1"
+    );
+    assert!(step(&mut app, 0.5).is_empty());
+    let keep = st(&app);
+    for r in "nope|0|0|1;bad_upper|1|0|1;walk|0|-0.1|1;walk|0|NaN|1;walk|0|0|1.5".split(';') {
+        let f: Vec<&str> = r.split('|').collect();
+        let (l, td, wt) = (
+            if f[1] == "1" { Upper } else { Base },
+            f[2].parse().unwrap(),
+            f[3].parse().unwrap(),
+        );
+        assert!(pl(&mut app, f[0], l, td, true, wt).is_err());
+    }
+    assert_eq!(st(&app), keep);
+    let die = move |mut q: AQ, c: Res<AshfoxGraphCache>| {
+        let (mut x, mut p) = q.get_mut(a).unwrap();
+        x.die(Some("death"), 0.0, &c, &mut p).unwrap();
+    };
+    app.world_mut().run_system_once(die).unwrap();
+    assert_eq!(step(&mut app, 0.6), "full:0:collapse_end@0.5");
+    assert_eq!(
+        app.world().get::<A>(a).unwrap().lifecycle_state(),
+        ActorLifecycleState::Dead
+    );
+    app.world_mut().despawn(a);
+    let mut crowd = Vec::with_capacity(1000);
+    for _ in 0..1000 {
+        let h = shared_actor_graph_handle(&mut app.world_mut().resource_mut(), &k).unwrap();
+        assert_eq!(h.0.id(), id);
+        crowd.push(
+            app.world_mut()
+                .spawn((A::new(k.clone()), AnimationPlayer::default(), h))
+                .id(),
+        );
+    }
+    let rc = |w: &App| {
+        w.world()
+            .resource::<AshfoxGraphCache>()
+            .get(&k)
+            .unwrap()
+            .ref_count()
+    };
+    assert_eq!(rc(&app), 1000);
+    for e in crowd {
+        app.world_mut().despawn(e);
+    }
+    assert_eq!(rc(&app), 0);
+    app.world_mut()
+        .resource_scope(|wd, mut c: Mut<AshfoxGraphCache>| {
+            let mut g = wd.resource_mut::<Assets<AnimationGraph>>();
+            assert_eq!(c.release_unused(&mut g), 1);
+            assert!(g.get(id).is_none());
+        });
+}
