@@ -12,8 +12,7 @@ const ATMO_TUNING_DATA = {
   nightHemiBoost: 0.65,
   twilightEnvBoost: 0.4,
   // Local point lights provide night street readability. Dense village pools need less gain
-  // than the wider urban streets; keep the shared cross-engine fixture multiplier intact.
-  outdoorLightGain: 1.15,
+  // than the wider urban streets.
   outdoorNightLevel: 0.45,
   outdoorUrbanNightLevel: 1,
   outdoorGoldenHourLevel: 0.25,

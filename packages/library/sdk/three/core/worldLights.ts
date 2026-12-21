@@ -258,9 +258,8 @@ function updatePointSlot(
   }
   const phase = elapsed * 3.3 + source.phase;
   const flicker = 1 + (data.flicker ?? 0) * (Math.sin(phase) * 0.7 + Math.sin(phase * 2.63) * 0.3);
-  const gain = source.outdoor ? WORLD_ATMO_TUNING.outdoorLightGain : 1;
   slot.light.color.set(data.color);
-  slot.light.intensity = data.intensity * gain * slot.power * flicker;
+  slot.light.intensity = data.intensity * slot.power * flicker;
 }
 
 function readWindowGlow(material: THREE.Material): readonly [number, number, number] | undefined {
