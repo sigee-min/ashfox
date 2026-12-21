@@ -57,8 +57,19 @@ registerTest(
         geometriesAfterUpgrade: number;
         ultraInstances: number;
         ultraLit: number;
-        nearPeak: number;
-        farPeak: number;
+        cases: {
+          blend: string;
+          vpDirect: number;
+          resDirect: number;
+          nearPeak: number;
+          farPeak: number;
+          vpDepth: number;
+          resDepth: number;
+          depthFarPeak: number;
+          vpRt: number;
+          vpResized: number;
+          resizedFarPeak: number;
+        }[];
         geometriesAfterDispose: number;
         texturesAfterDispose: number;
         glErr: number;
@@ -80,9 +91,9 @@ registerTest(
           preset: 'ember', shape: 'point', position: [((i % 20) - 10) * 0.5, 4, (Math.floor(i / 20) - 5) * 0.5],
           rateScale: 5, seed: 'upgrade_' + i, stageMask: 15,
         }));
-        const readStats = () => {
-          const px = new Uint8Array(64 * 64 * 4);
-          gl.readPixels(0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        const readStats = (w = 64, h = 64) => {
+          const px = new Uint8Array(w * h * 4);
+          gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
           let sum = 0, peak = 0;
           for (let i = 0; i < px.length; i += 4) {
             const l = px[i]! + px[i + 1]! + px[i + 2]!;
@@ -104,22 +115,39 @@ registerTest(
           renderer.render(scene, cam);
           const ultraLit = readStats().sum;
           ctrl.dispose();
-          const subScene = new THREE.Scene();
-          const sub = createWorldParticlesController(subScene, [{
-            preset: 'sun_dust', shape: 'point', position: [0, 0, 0], radius: 0.01, rateScale: 1, seed: 'sub', stageMask: 15,
-          }], { quality: 'high', presets: { sun_dust: { ...presets.sun_dust, sizeStart: 0.2, sizeEnd: 0.2, alphaStart: 1, alphaEnd: 1, emissiveGain: 1, buoyancy: 0, curlStrength: 0, windCoupling: 0, lit: false } } });
-          const mesh = sub.group.getObjectByName('ashfoxWorldParticles_puff_additive') as THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
-          mesh.material.uniforms.uResolution!.value.set(64, 64);
-          cam.position.set(0, 0, 6); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(true);
-          sub.update(0.2, 'noon', { x: 0, z: 0 }, undefined, cam);
-          renderer.render(subScene, cam); const nearPeak = readStats().peak;
-          cam.position.set(0, 0, 40); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(true);
-          sub.update(0.2, 'noon', { x: 0, z: 0 }, undefined, cam);
-          renderer.render(subScene, cam); const farPeak = readStats().peak;
-          sub.dispose();
+          const depthTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+          depthTex.needsUpdate = true;
+          const rt = new THREE.WebGLRenderTarget(32, 32);
+          const cases = [];
+          for (const blend of ['additive', 'alpha'] as const) {
+            renderer.setPixelRatio(1); renderer.setSize(64, 64, false); renderer.setRenderTarget(null);
+            const subScene = new THREE.Scene();
+            const sub = createWorldParticlesController(subScene, [{
+              preset: 'sun_dust', shape: 'point', position: [0, 0, 0], radius: 0.01, rateScale: 1, seed: 'sub', stageMask: 15,
+            }], { quality: 'high', presets: { sun_dust: { ...presets.sun_dust, blend, sizeStart: 0.1, sizeEnd: 0.1, alphaStart: 1, alphaEnd: 1, emissiveGain: 1, buoyancy: 0, curlStrength: 0, windCoupling: 0, lit: false } } });
+            const u = (sub.group.getObjectByName('ashfoxWorldParticles_puff_' + blend) as THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>).material.uniforms;
+            const shot = (z: number, dt = 0, w = 64, h = 64) => {
+              cam.position.set(0, 0, z); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(true);
+              sub.update(dt, 'noon', { x: 0, z: 0 }, undefined, cam);
+              renderer.render(subScene, cam); return readStats(w, h).peak;
+            };
+            const nearPeak = shot(4, 0.2);
+            const farPeak = shot(20);
+            const vpDirect = u.uViewportHeight!.value, resDirect = u.uResolution!.value.y;
+            u.uHasSceneDepth!.value = 1; u.uSceneDepthTex!.value = depthTex; u.uResolution!.value.set(16, 16);
+            const depthFarPeak = shot(20);
+            const vpDepth = u.uViewportHeight!.value, resDepth = u.uResolution!.value.y;
+            u.uHasSceneDepth!.value = 0; u.uSceneDepthTex!.value = null;
+            renderer.setRenderTarget(rt); shot(20, 0, 32, 32); const vpRt = u.uViewportHeight!.value;
+            renderer.setRenderTarget(null); renderer.setPixelRatio(2); renderer.setSize(64, 64, false);
+            const resizedFarPeak = shot(40, 0, 128, 128);
+            const vpResized = u.uViewportHeight!.value;
+            cases.push({ blend, vpDirect, resDirect, nearPeak, farPeak, vpDepth, resDepth, depthFarPeak, vpRt, vpResized, resizedFarPeak });
+            sub.dispose();
+          }
+          depthTex.dispose(); rt.dispose();
           return {
-            mobileInstances, mobileLit, geometriesAfterUpgrade, ultraInstances, ultraLit,
-            nearPeak, farPeak,
+            mobileInstances, mobileLit, geometriesAfterUpgrade, ultraInstances, ultraLit, cases,
             geometriesAfterDispose: renderer.info.memory.geometries,
             texturesAfterDispose: renderer.info.memory.textures,
             glErr: gl.getError(),
@@ -135,10 +163,20 @@ registerTest(
     assert.equal(result.geometriesAfterUpgrade, 0);
     assert.equal(result.ultraInstances, 10800);
     assert.ok(result.ultraLit >= result.mobileLit);
-    assert.ok(
-      result.farPeak > 0 && result.farPeak * 2 < result.nearPeak,
-      `expected subpixel footprint attenuation farPeak=${result.farPeak} nearPeak=${result.nearPeak}`,
-    );
+    for (const c of result.cases) {
+      assert.deepEqual(
+        [c.vpDirect, c.resDirect, c.vpDepth, c.resDepth, c.vpRt, c.vpResized],
+        [64, 1, 64, 16, 32, 128],
+      );
+      assert.ok(
+        c.farPeak > 0 && c.farPeak * 2 < c.nearPeak,
+        `${c.blend}: ${c.farPeak} vs ${c.nearPeak}`,
+      );
+      assert.ok(
+        Math.abs(c.depthFarPeak - c.farPeak) <= 1 && Math.abs(c.resizedFarPeak - c.farPeak) <= 1,
+        JSON.stringify(c),
+      );
+    }
     assert.equal(result.geometriesAfterDispose, 0);
     assert.equal(result.texturesAfterDispose, 0);
     console.log('worldparticleview: culling + real WebGL2 instanced upgrade & dispose verified');

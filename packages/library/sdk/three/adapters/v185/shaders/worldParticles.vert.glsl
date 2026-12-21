@@ -6,7 +6,7 @@ uniform float uTime;
 uniform vec4 uStage;
 uniform vec2 uWind;
 uniform int uSpriteShape;
-uniform vec2 uResolution;
+uniform float uViewportHeight;
 
 varying vec2 vCorner;
 varying vec3 vColor;
@@ -246,13 +246,11 @@ void main() {
     ASHFOX_PARTICLE_SOFT_FADE_END,
     viewDepth
   );
-  float pxPerMeter = uResolution.y > 1.5
-    ? (0.5 * uResolution.y * abs(projectionMatrix[1][1])) / max(viewDepth, 0.05)
-    : 0.0;
+  float pxPerMeter = (0.5 * max(uViewportHeight, 0.0) * abs(projectionMatrix[1][1])) / max(viewDepth, 0.05);
   float rawHalfPx = size * pxPerMeter;
   float effSize = size;
   float footprintCov = 1.0;
-  if (pxPerMeter > 0.0 && size > 0.0001) {
+  if (size > 0.0001) {
     float effHalfPx = max(rawHalfPx, 1.25);
     float ratio = rawHalfPx / effHalfPx;
     footprintCov = clamp(ratio * ratio, 0.0, 1.0);
@@ -272,7 +270,7 @@ void main() {
   vEmissive = t3.w;
   vViewDepth = viewDepth;
   vSoftFade = max(rawSoft, 0.35);
-  vPixelRadius = pxPerMeter > 0.0 ? rawHalfPx : 100.0;
+  vPixelRadius = rawHalfPx;
 
   vec2 corner = ashfoxParticleCorner(position.xy, uSpriteShape, h, phase);
   mvPosition.xy += corner * effSize * step(0.003, finalAlpha);
