@@ -161,9 +161,19 @@ vec4 ashfoxTestWaveSurface() {
       aer: Record<string, unknown>;
       cloudOpt: { p: number[][]; u: number[]; v: number[]; s: number[][] };
       cloudDetach: { states: unknown[]; px: number[][]; glErr: number; calls: number };
+      glsl3Out: {
+        linAces: number[];
+        linNone: number[];
+        directAces: number[];
+        directNone: number[];
+        occWater: number[];
+        occPost: number[];
+        errs: number[];
+        linked: boolean;
+      };
     }>(`
       import * as THREE from 'three';
-      import { createAshfoxRuntime, createAshfoxWaterMaterial, mountAshfoxWorldWater } from './packages/library/sdk/three/adapters/v185';
+      import { createAshfoxRuntime, createAshfoxWaterMaterial, mountAshfoxWorldWater, waterMaterialForGeometry } from './packages/library/sdk/three/adapters/v185';
       export async function run() {
         const renderer = new THREE.WebGLRenderer({ antialias: false });
         renderer.setSize(32, 32);
@@ -377,8 +387,37 @@ vec4 ashfoxTestWaveSurface() {
         pRig.position.set(-8, 4, 2); pWorld.update(0.016, pCam); const poseParentOut = snap();
         pWorld.updateStill(pCam, 1); const poseStillOut = snap();
         pWorld.dispose(); pRt.dispose(); pWater.geometry.dispose();
+        const gl = renderer.getContext();
+        const errs: number[] = [];
+        const pxNull = (x = 16, y = 16) => { const b = new Uint8Array(4); gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, b); return Array.from(b); };
+        const oScene = new THREE.Scene(), oCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+        oCam.position.set(0, 0.85, 3.5); oCam.lookAt(0, 0, -1.5);
+        const oGeo = geo.clone(); oGeo.setAttribute('_water_depth', new THREE.BufferAttribute(new Float32Array(oGeo.attributes.position.count).fill(8), 1));
+        const oMesh = new THREE.Mesh(oGeo), oVariants = new Map<string, THREE.ShaderMaterial>();
+        oMesh.material = waterMaterialForGeometry(mat, oVariants, oMesh, false); oScene.add(oMesh);
+        mat.uniforms.uSunDir.value.set(0, 0.168, -0.986).normalize(); mat.uniforms.uSunColor.value.set(3.2, 2.8, 2.2); mat.uniforms.uCloudCoverage.value = 0;
+        renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1;
+        const linAces = readCenter(oScene, oCam); errs.push(gl.getError());
+        renderer.toneMapping = THREE.NoToneMapping;
+        const linNone = readCenter(oScene, oCam); errs.push(gl.getError());
+        renderer.setRenderTarget(null); renderer.render(oScene, oCam); errs.push(gl.getError());
+        const directNone = pxNull(8, 16);
+        renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.render(oScene, oCam); errs.push(gl.getError());
+        const directAces = pxNull(8, 16);
+        const bed = new THREE.Mesh(new THREE.PlaneGeometry(8, 8).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x00ff00, toneMapped: false }));
+        bed.position.y = -0.2;
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.6, 2, 0.6), new THREE.MeshBasicMaterial({ color: 0xff0000, toneMapped: false }));
+        post.position.set(0, 0.3, 1.5); oScene.add(bed, post);
+        renderer.render(oScene, oCam); errs.push(gl.getError());
+        const occWater = pxNull(6, 16), occPost = pxNull(16, 16);
+        oMesh.material = waterMaterialForGeometry(mat, oVariants, oMesh, true);
+        renderer.render(oScene, oCam); errs.push(gl.getError());
+        const linked = (renderer.info.programs ?? []).every((pr: any) => Boolean(pr.program && gl.getProgramParameter(pr.program, gl.LINK_STATUS)));
+        const glsl3Out = { linAces, linNone, directAces, directNone, occWater, occPost, errs, linked };
+        bed.geometry.dispose(); (bed.material as THREE.Material).dispose(); post.geometry.dispose(); (post.material as THREE.Material).dispose();
+        for (const v of oVariants.values()) v.dispose(); oGeo.dispose();
         rt.dispose(); mat.dispose(); geo.dispose(); renderer.dispose();
-        return { day, night, clearMiss, ash, ashReplay, glint, ssrFallback, ssrCut, ssrCut2, ssrSettled, ssrDepth, worldValid, soloValid, envValid: [vClear1, vOvercast, vClear2], poseWeather, poseParentIn, poseDirectIn, poseStillIn, poseParentOut, poseStillOut, aer, cloudOpt, cloudDetach };
+        return { day, night, clearMiss, ash, ashReplay, glint, ssrFallback, ssrCut, ssrCut2, ssrSettled, ssrDepth, worldValid, soloValid, envValid: [vClear1, vOvercast, vClear2], poseWeather, poseParentIn, poseDirectIn, poseStillIn, poseParentOut, poseStillOut, aer, cloudOpt, cloudDetach, glsl3Out };
       }
     `);
     const luma = (p: number[]) => 0.2126 * p[0]! + 0.7152 * p[1]! + 0.0722 * p[2]!;
@@ -479,6 +518,26 @@ vec4 ashfoxTestWaveSurface() {
     assert.ok(
       luma(cd.px[2]!) < luma(cd.px[0]!) - 0.015,
       `live field distinct: ${cd.px[2]} vs ${cd.px[0]}`,
+    );
+    const g3 = pixels.glsl3Out;
+    assert.equal(g3.linked, true, 'all water programs linked');
+    assert.ok(
+      g3.errs.every((e) => e === 0),
+      `GL errors in GLSL3 output paths: ${g3.errs}`,
+    );
+    assert.deepEqual(g3.linAces, g3.linNone, 'linear target skips tone and color-space conversion');
+    assert.ok(g3.directAces[0]! + g3.directAces[1]! + g3.directAces[2]! > 0, 'direct ACES draws');
+    assert.ok(
+      g3.directAces.some((v, i) => i < 3 && Math.abs(v - g3.directNone[i]!) > 3),
+      `direct ACES applies tone mapping: aces=${g3.directAces} none=${g3.directNone}`,
+    );
+    assert.ok(
+      g3.occPost[0]! > 200 && g3.occPost[1]! < 30,
+      `foreground post occludes: ${g3.occPost}`,
+    );
+    assert.ok(
+      g3.occWater[1]! > g3.occWater[0]! && g3.occWater[2]! > 20,
+      `water blends over bed: ${g3.occWater}`,
     );
     const waterFrag = readRepo(
       'packages/library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl',

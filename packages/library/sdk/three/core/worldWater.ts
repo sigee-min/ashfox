@@ -214,24 +214,18 @@ vec3 ashfoxWaterReflectionMiss(vec3 worldPos, vec3 reflDir, vec3 envResult) {
 
 const WATER_RAY_FALLBACKS = new WeakMap<THREE.IUniform, THREE.Data3DTexture>();
 
-const upgradeWaterVertToGlsl3 = (src: string): string =>
-  src.replace(/\battribute\b/g, 'in').replace(/\bvarying\b/g, 'out');
-
 function buildWorldWaterFragmentShader(opts?: WaterShaderOptions): string {
   const water = resolveWaterTuning(opts);
   const raw = `${threeAdapter().shaders.waterHeader(water)}${threeAdapter().shaders.worldWaterFrag}`;
   const glsl3 = raw
-    .replace(/\bvarying\b/g, 'in')
-    .replace(/\btexture2D\(/g, 'texture(')
+    .replace(/#include\s+<tonemapping_fragment>/g, () => THREE.ShaderChunk.tonemapping_fragment)
+    .replace(/#include\s+<colorspace_fragment>/g, () => THREE.ShaderChunk.colorspace_fragment)
+    .replace(/\bgl_FragColor\b/g, 'ashfoxWaterOutColor')
     .replace(
-      /#include\s+<colorspace_fragment>/g,
-      'ashfoxWaterOutColor = linearToOutputTexel(ashfoxWaterOutColor);',
-    )
-    .replace(/\bgl_FragColor\b/g, 'ashfoxWaterOutColor');
-  return `out vec4 ashfoxWaterOutColor;\n${glsl3.replace(
-    '// @ashfox:hook waterReflectionMiss',
-    `${WATER_REFLECTION_MISS_GLSL}\n// @ashfox:hook waterReflectionMiss`,
-  )}`;
+      '// @ashfox:hook waterReflectionMiss',
+      `${WATER_REFLECTION_MISS_GLSL}\n// @ashfox:hook waterReflectionMiss`,
+    );
+  return `layout(location = 0) out highp vec4 ashfoxWaterOutColor;\n${glsl3}`;
 }
 
 /** Zero-alloc setter syncing resident 1 m voxel DDA ray uniforms onto a water material. */
@@ -263,7 +257,7 @@ export function createAshfoxWaterMaterial(
   const fb3d = createEmptyRay3DTex();
   const mat = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
-    vertexShader: upgradeWaterVertToGlsl3(threeAdapter().shaders.worldWaterVert),
+    vertexShader: threeAdapter().shaders.worldWaterVert,
     fragmentShader: buildWorldWaterFragmentShader(opts),
     transparent: true,
     depthWrite: false,
