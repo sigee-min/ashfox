@@ -16,6 +16,8 @@ import {
 import {
   axialBox,
   type BoxBounds6,
+  resolveMezzanineRect,
+  resolveMezzanineYOffset,
   roomWallCoords,
   type StructuralOccupancy,
   subvoxelBox,
@@ -250,10 +252,244 @@ const emitCeilingRibs = (
   else if (style === 'vault') emitVaultRibs(c, tall);
 };
 
-const emitOpenTrussPlates = (
+const TRUSS_RIDGE_H = 28;
+const TRUSS_THICK = 3;
+const TRUSS_SPACING = 2 * SUBVOXEL_UNITS_PER_BLOCK;
+
+const emitTrussBox = (
+  out: SubVoxelBoxIR[],
+  id: string,
+  bounds: BoxBounds6,
+  tile: string,
+  tag: string,
+  headroom: ReadonlySet<number>,
+  fixture: 'truss' | 'trim' = 'truss',
+): void => {
+  const before = out.length;
+  pushMaskedBox(out, id, bounds, tile, tag, headroom, fixture === 'trim');
+  if (fixture === 'truss' && out.length > before) {
+    out[out.length - 1] = { ...out[out.length - 1]!, fixture: 'truss', contactShade: true };
+  }
+};
+
+const emitTrussSpan = (
+  out: SubVoxelBoxIR[],
+  id: string,
+  alongX: boolean,
+  bounds: BoxBounds6,
+  tile: string,
+  tag: string,
+  headroom: ReadonlySet<number>,
+): void => {
+  const before = out.length;
+  pushClippedSpan(out, id, alongX, bounds, tile, tag, headroom);
+  for (let i = before; i < out.length; i += 1) {
+    out[i] = { ...out[i]!, fixture: 'truss', contactShade: true };
+  }
+};
+
+const emitTrussWallSupports = (
+  out: SubVoxelBoxIR[],
+  bay: number,
+  ax: boolean,
+  u: number,
+  s0: number,
+  s1: number,
+  fy: number,
+  baseY: number,
+  p: TileTuple,
+  headroom: ReadonlySet<number>,
+): void => {
+  const specs: readonly (readonly [string, BoxBounds6, 'truss' | 'trim'])[] = [
+    [`cl_tcb_a_${bay}`, axialBox(!ax, s0, baseY - 3, u, s0 + 4.5, baseY, u + TRUSS_THICK), 'truss'],
+    [
+      `cl_tkb_a_${bay}`,
+      axialBox(!ax, s0, baseY - 7, u + 0.3, s0 + 2.5, baseY - 3, u + TRUSS_THICK - 0.3),
+      'truss',
+    ],
+    [
+      `cl_tpl_a_${bay}`,
+      axialBox(
+        !ax,
+        s0,
+        Math.max(fy + 4, baseY - 22),
+        u + 0.5,
+        s0 + 1.4,
+        baseY - 7,
+        u + TRUSS_THICK - 0.5,
+      ),
+      'trim',
+    ],
+    [`cl_tcb_b_${bay}`, axialBox(!ax, s1 - 4.5, baseY - 3, u, s1, baseY, u + TRUSS_THICK), 'truss'],
+    [
+      `cl_tkb_b_${bay}`,
+      axialBox(!ax, s1 - 2.5, baseY - 7, u + 0.3, s1, baseY - 3, u + TRUSS_THICK - 0.3),
+      'truss',
+    ],
+    [
+      `cl_tpl_b_${bay}`,
+      axialBox(
+        !ax,
+        s1 - 1.4,
+        Math.max(fy + 4, baseY - 22),
+        u + 0.5,
+        s1,
+        baseY - 7,
+        u + TRUSS_THICK - 0.5,
+      ),
+      'trim',
+    ],
+  ];
+  for (const [id, bounds, fixture] of specs) {
+    emitTrussBox(
+      out,
+      id,
+      bounds,
+      p[2],
+      fixture === 'trim' ? 'corner_post_pilaster' : 'truss_brace',
+      headroom,
+      fixture,
+    );
+  }
+};
+
+const emitTrussBayFraming = (
+  out: SubVoxelBoxIR[],
+  bay: number,
+  ax: boolean,
+  u: number,
+  s0: number,
+  s1: number,
+  fy: number,
+  baseY: number,
+  p: TileTuple,
+  headroom: ReadonlySet<number>,
+  needsPrimaryTruss: boolean,
+  needsKingPost: boolean,
+): void => {
+  const span = s1 - s0;
+  const half = span * 0.5;
+  const mid = s0 + half;
+  if (needsPrimaryTruss) {
+    emitTrussSpan(
+      out,
+      `cl_tt_${bay}`,
+      !ax,
+      axialBox(!ax, s0, baseY, u, s1, baseY + TRUSS_THICK, u + TRUSS_THICK),
+      p[2],
+      'truss_tie',
+      headroom,
+    );
+    const steps = Math.max(4, Math.round(half / 8));
+    for (let i = 0; i < steps; i += 1) {
+      const [t0, t1] = [i / steps, (i + 1) / steps];
+      const [y0, y1] = [baseY + t0 * TRUSS_RIDGE_H, baseY + t0 * TRUSS_RIDGE_H + TRUSS_THICK];
+      emitTrussSpan(
+        out,
+        `cl_trl_${bay}_${i}`,
+        !ax,
+        axialBox(!ax, s0 + t0 * half, y0, u, s0 + t1 * half, y1, u + TRUSS_THICK),
+        p[2],
+        'truss_rafter',
+        headroom,
+      );
+      emitTrussSpan(
+        out,
+        `cl_trr_${bay}_${i}`,
+        !ax,
+        axialBox(!ax, s1 - t1 * half, y0, u, s1 - t0 * half, y1, u + TRUSS_THICK),
+        p[2],
+        'truss_rafter',
+        headroom,
+      );
+    }
+  }
+  if (needsKingPost) {
+    emitTrussBox(
+      out,
+      `cl_tkp_${bay}`,
+      axialBox(
+        !ax,
+        mid - 1.3,
+        baseY + TRUSS_THICK,
+        u + 0.2,
+        mid + 1.3,
+        baseY + TRUSS_RIDGE_H,
+        u + TRUSS_THICK - 0.2,
+      ),
+      p[2],
+      'truss_king_post',
+      headroom,
+    );
+  }
+  if (span >= 64) {
+    const collarY = baseY + Math.round(TRUSS_RIDGE_H * 0.52);
+    emitTrussSpan(
+      out,
+      `cl_tcl_${bay}`,
+      !ax,
+      axialBox(
+        !ax,
+        s0 + half * 0.48,
+        collarY,
+        u + 0.3,
+        s1 - half * 0.48,
+        collarY + 2.4,
+        u + TRUSS_THICK - 0.3,
+      ),
+      p[2],
+      'truss_collar',
+      headroom,
+    );
+  }
+  if (span >= 80) {
+    const q = Math.round(half * 0.45);
+    const strutTop = baseY + Math.round(TRUSS_RIDGE_H * 0.46);
+    emitTrussBox(
+      out,
+      `cl_tsl_${bay}`,
+      axialBox(
+        !ax,
+        mid - q,
+        baseY + TRUSS_THICK,
+        u + 0.4,
+        mid - q + 2.2,
+        strutTop,
+        u + TRUSS_THICK - 0.4,
+      ),
+      p[2],
+      'truss_strut',
+      headroom,
+    );
+    emitTrussBox(
+      out,
+      `cl_tsr_${bay}`,
+      axialBox(
+        !ax,
+        mid + q - 2.2,
+        baseY + TRUSS_THICK,
+        u + 0.4,
+        mid + q,
+        strutTop,
+        u + TRUSS_THICK - 0.4,
+      ),
+      p[2],
+      'truss_strut',
+      headroom,
+    );
+  }
+  if (baseY - fy >= 40) emitTrussWallSupports(out, bay, ax, u, s0, s1, fy, baseY, p, headroom);
+};
+
+const emitOpenTrussFraming = (
+  from: IntVec3,
+  to: IntVec3,
   [ix0, ix1, iz0, iz1, cy]: readonly [number, number, number, number, number],
   p: TileTuple,
   stairHeadroomCells: ReadonlySet<number>,
+  trussStyle: string,
+  hasVolumeTruss: boolean,
+  ceilingFinish: CeilingFinish,
 ): readonly SubVoxelBoxIR[] => {
   const out: SubVoxelBoxIR[] = [];
   for (const [id, xAxis, bounds] of [
@@ -263,6 +499,67 @@ const emitOpenTrussPlates = (
     ['cl_pe', false, [ix1 - 2.5, cy - 3, iz0, ix1, cy, iz1] as const],
   ] as const) {
     pushClippedSpan(out, id, xAxis, bounds, p[2], 'ceiling_open_truss', stairHeadroomCells);
+  }
+  const fy = (from[1] + 1) * SUBVOXEL_UNITS_PER_BLOCK;
+  const ax = to[0] - from[0] >= to[2] - from[2];
+  const baseY = cy - (ceilingFinish === 'exposed' ? 0 : 4);
+  const [uStart, uEnd, s0, s1] = ax ? [ix0 + 8, ix1 - 8, iz0, iz1] : [iz0 + 8, iz1 - 8, ix0, ix1];
+  const needsPrimaryTruss = !hasVolumeTruss;
+  const needsKingPost = needsPrimaryTruss || trussStyle === 'a_frame';
+  let bay = 0;
+  for (let u = uStart; u <= uEnd; u += TRUSS_SPACING) {
+    emitTrussBayFraming(
+      out,
+      bay++,
+      ax,
+      u,
+      s0,
+      s1,
+      fy,
+      baseY,
+      p,
+      stairHeadroomCells,
+      needsPrimaryTruss,
+      needsKingPost,
+    );
+  }
+  const mid = (s0 + s1) * 0.5;
+  if (needsPrimaryTruss) {
+    emitTrussSpan(
+      out,
+      'cl_tr_rg',
+      ax,
+      axialBox(
+        ax,
+        ax ? ix0 : iz0,
+        baseY + TRUSS_RIDGE_H - TRUSS_THICK,
+        mid - 2,
+        ax ? ix1 : iz1,
+        baseY + TRUSS_RIDGE_H,
+        mid + 2,
+      ),
+      p[2],
+      'truss_ridge',
+      stairHeadroomCells,
+    );
+  }
+  if (bay >= 2 && s1 - s0 >= 64) {
+    const purlinY = baseY + Math.round(TRUSS_RIDGE_H * 0.48);
+    const offset = (s1 - s0) * 0.25;
+    for (const [id, at] of [
+      ['cl_purl_a', s0 + offset - 1.2],
+      ['cl_purl_b', s1 - offset - 1.2],
+    ] as const) {
+      emitTrussSpan(
+        out,
+        id,
+        ax,
+        axialBox(ax, ax ? ix0 : iz0, purlinY, at, ax ? ix1 : iz1, purlinY + 2.4, at + 2.4),
+        p[2],
+        'truss_purlin',
+        stairHeadroomCells,
+      );
+    }
   }
   return out;
 };
@@ -307,6 +604,8 @@ const emitCeiling = (
   stripColor?: string,
   stairHeadroomCells: ReadonlySet<number> = new Set(),
   ceilingFinish: CeilingFinish = 'full',
+  trussStyle = 'a_frame',
+  hasVolumeTruss = false,
 ): readonly SubVoxelBoxIR[] => {
   if (ceilingFinish === 'exposed') return [];
   const rect = [
@@ -316,7 +615,18 @@ const emitCeiling = (
     to[2] * SUBVOXEL_UNITS_PER_BLOCK,
     to[1] * SUBVOXEL_UNITS_PER_BLOCK,
   ] as const;
-  if (style === 'open_truss') return emitOpenTrussPlates(rect, p, stairHeadroomCells);
+  if (style === 'open_truss') {
+    return emitOpenTrussFraming(
+      from,
+      to,
+      rect,
+      p,
+      stairHeadroomCells,
+      trussStyle,
+      hasVolumeTruss,
+      ceilingFinish,
+    );
+  }
   const out: SubVoxelBoxIR[] = [...emitCeilingSkin(from, to, rect, style, p, stairHeadroomCells)];
   emitCeilingRibs(
     { from, to, rect, p, headroom: stairHeadroomCells, out },
@@ -325,6 +635,41 @@ const emitCeiling = (
     stripColor,
   );
   return out.map((box) => ({ ...box, contactShade: style === 'beamed' }));
+};
+
+const emitMezzanineFraming = (
+  input: InteriorRoomInput,
+  p: TileTuple,
+  stairHeadroomCells: ReadonlySet<number>,
+): readonly SubVoxelBoxIR[] => {
+  const out: SubVoxelBoxIR[] = [];
+  const iy0 = input.bounds_from[1] + 1;
+  for (const vol of input.volumes) {
+    if (vol.kind !== 'mezzanine') continue;
+    const yOff = resolveMezzanineYOffset(input, vol.y_offset_b);
+    const deckBot = (iy0 + yOff) * SUBVOXEL_UNITS_PER_BLOCK - 4;
+    const { ox, oz, w, d } = resolveMezzanineRect(input, vol);
+    const [x0, z0, x1, z1] = [
+      ox * SUBVOXEL_UNITS_PER_BLOCK,
+      oz * SUBVOXEL_UNITS_PER_BLOCK,
+      (ox + w) * SUBVOXEL_UNITS_PER_BLOCK,
+      (oz + d) * SUBVOXEL_UNITS_PER_BLOCK,
+    ];
+    const alongX = vol.on === 'north' || vol.on === 'south';
+    const [lo, hi, s0, s1] = alongX ? [x0 + 6, x1 - 6, z0, z1] : [z0 + 6, z1 - 6, x0, x1];
+    for (let u = lo; u <= hi; u += 16) {
+      emitTrussSpan(
+        out,
+        `mez_j_${vol.id}_${u}`,
+        !alongX,
+        axialBox(!alongX, s0, deckBot - 2.4, u - 1, s1, deckBot, u + 1),
+        p[2],
+        'mezzanine_joist',
+        stairHeadroomCells,
+      );
+    }
+  }
+  return out;
 };
 
 interface InteriorShellResult {
@@ -517,6 +862,7 @@ export const buildInteriorShell = (
     ...emitCornerPosts(from, to, ops, baseboard.height, baseboard.cornerTile, p[2], wallSkipCells),
     ...emitOpeningMillwork(walls, input, p, metalTile, wallSkipCells),
     ...emitStaircaseMillwork(input, p),
+    ...emitMezzanineFraming(input, p, headroomCells),
     ...emitCeiling(
       from,
       to,
@@ -526,6 +872,8 @@ export const buildInteriorShell = (
       arch.strip_light_color,
       headroomCells,
       arch.ceiling_finish,
+      input.volumes.find((v) => v.kind === 'open_truss')?.style ?? style.truss,
+      input.volumes.some((v) => v.kind === 'open_truss'),
     ),
   ];
   const roomMeta = { from, to, enclosed: input.kind !== 'courtyard' };

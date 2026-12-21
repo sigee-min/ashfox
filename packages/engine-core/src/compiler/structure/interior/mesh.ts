@@ -1,5 +1,5 @@
 import { boxYawCosSin, rotateBoxCorner, rotatedBoxBounds16 } from './propFootprint';
-import { bakeSubVoxelContactAo, bakeSubVoxelWarmLight } from './contactAo';
+import { bakeRoomSurfaceLighting } from './contactAo';
 import { type BatchDraft, BatchStore } from '../mesh/batch';
 import type { CompiledModel } from '../../../model/compiled';
 import {
@@ -336,10 +336,13 @@ const buildFaceBuffers = (
     pos12[k + 1] = ry / SUBVOXEL_UNITS_PER_BLOCK;
     pos12[k + 2] = rz / SUBVOXEL_UNITS_PER_BLOCK - hd;
     const ao = ao24[f * 4 + c]!;
-    const w = warm24 ? warm24[f * 4 + c]! : 0;
-    col12[k] = clamp01((ao + w * 0.72) * tr);
-    col12[k + 1] = clamp01((ao + w * 0.44) * tg);
-    col12[k + 2] = clamp01((ao + w * 0.14) * tb);
+    const wo = (f * 4 + c) * 3;
+    const wr = warm24 ? warm24[wo]! : 0;
+    const wg = warm24 ? warm24[wo + 1]! : 0;
+    const wb = warm24 ? warm24[wo + 2]! : 0;
+    col12[k] = clamp01((ao + wr) * tr);
+    col12[k + 1] = clamp01((ao + wg) * tg);
+    col12[k + 2] = clamp01((ao + wb) * tb);
   }
   return { pos12, col12, rnx, rny, rnz };
 };
@@ -506,8 +509,12 @@ export const emitInteriorBakedMeshes = (
   const [hw, hd] = [grid.size[0] / 2, grid.size[2] / 2];
   const extraInstances: StructurePropInstance[] = [];
   for (const room of interiors) {
-    const contactAo = bakeSubVoxelContactAo(room.ir, room.contact_ao_strength, lighting);
-    const warmLight = bakeSubVoxelWarmLight(room.ir);
+    const { contactAo, warmLight } = bakeRoomSurfaceLighting(
+      room.ir,
+      room.contact_ao_strength,
+      lighting,
+      room.anchors,
+    );
     const roomCtx: RoomMeshCtx = {
       grid,
       hw,

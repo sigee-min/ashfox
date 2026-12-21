@@ -323,6 +323,32 @@ const emitWallFixtureAt = (
   return 'other';
 };
 
+const markMountedWallProps = (
+  wc: WallSpan,
+  input: WallInput,
+  props: readonly InteriorPropSpec[],
+  used: Set<number>,
+): boolean => {
+  let hasWallLight = false;
+  for (const prop of props) {
+    if (prop.mount_on !== 'wall') continue;
+    const cu = propCenterUOnWall(prop, wc, input.bounds_from, input.bounds_to);
+    if (cu === null) continue;
+    const [wB, dB] = prop.size ?? [1, 1];
+    const span = wc.alongX
+      ? prop.facing === 'east' || prop.facing === 'west'
+        ? dB
+        : wB
+      : prop.facing === 'east' || prop.facing === 'west'
+        ? wB
+        : dB;
+    const half = Math.max(0, Math.floor(span * 0.5));
+    for (let u = cu - half; u <= cu + half; u += 1) used.add(u);
+    if (prop.profile?.activities.includes('illuminate')) hasWallLight = true;
+  }
+  return hasWallLight;
+};
+
 const placeWallFocalAndFlanks = (
   wc: WallSpan,
   input: WallInput,
@@ -333,7 +359,13 @@ const placeWallFocalAndFlanks = (
 ): void => {
   const fy = (input.bounds_from[1] + 1) * SUBVOXEL_UNITS_PER_BLOCK;
   const used = new Set<number>();
-  let sconces = placePropFocalDecor(wc, input, props, p, wallSkipCells, used, out);
+  const hasAuthoredWallLight = markMountedWallProps(wc, input, props, used);
+  let sconces = hasAuthoredWallLight
+    ? 2
+    : placePropFocalDecor(wc, input, props, p, wallSkipCells, used, out);
+  if (hasAuthoredWallLight) {
+    placePropFocalDecor(wc, input, props, p, wallSkipCells, used, out);
+  }
   sconces = emitFlankingSconces(
     wc,
     collectFlankingCells(wc, input.openings),

@@ -1,13 +1,20 @@
 ashfox 1
 structure harbor_lighthouse {
+  import "std/structure/block/fixtures" as fixtures;
   import "std/structure/block/lighting" as lighting;
   import "std/structure/block/shapes" as shapes;
   import "std/structure/block/solids" as solids;
   import "std/structure/block/trees" as trees;
   import "std/structure/style/interiors" as styles;
-  import "std/asset/furniture/cabinet" as f_cabinet;
+  import "std/asset/furniture/barrel" as f_barrel;
+  import "std/asset/furniture/candle" as f_candle;
+  import "std/asset/furniture/mounted_astrolabe" as f_astrolabe;
+  import "std/asset/furniture/oak_chair" as f_chair;
+  import "std/asset/furniture/oak_sconce" as f_sconce;
+  import "std/asset/furniture/open_ledger" as f_ledger;
   import "std/asset/furniture/pendant" as f_pendant;
-  import "std/asset/furniture/shelving" as f_shelving;
+  import "std/asset/furniture/side_table" as f_side_table;
+  import "std/asset/furniture/spruce_crate" as f_crate;
   import "../../module/quay/quay.ashfox" as quay;
   seed = 1409; density = 2; traits { tags = [watchtower, coastal]; }
   style = styles.NordicInterior;
@@ -23,6 +30,7 @@ structure harbor_lighthouse {
     glass = shapes.block_glass_pane;
     ledge = shapes.block_spruce_slab(type = top);
     beam = trees.block_spruce_log(axis = x);
+    ladder = fixtures.block_ladder;
     cap = solids.block_oxidized_copper;
     trim = shapes.block_polished_deepslate_stairs;
     door = shapes.block_spruce_door(facing = north, half = lower, hinge = left, open = false);
@@ -40,8 +48,12 @@ structure harbor_lighthouse {
       interior {
         dna { arch = nordic; mood = warm_hearth; }
         architecture { ceiling = vault; baseboard = trim; }
-        place logs { asset = f_cabinet; at = (3, 1, 3); facing = east; }
-        place charts { asset = f_shelving; at = (5, 1, 3); facing = west; }
+        place logs { asset = f_barrel; at = (5, 1, 3); facing = south; }
+        place crate { asset = f_crate; at = (3, 1, 5); facing = north; }
+        place desk { asset = f_side_table; at = (5, 1, 5); facing = north; }
+        scatter ledger { query = { all = [ledger]; }; on = desk; count = 1; }
+        scatter taper { query = { all = [candle]; }; on = desk; count = 1; }
+        place sconce { asset = f_sconce; at = (5, 3, 5); facing = north; }
         place light { asset = f_pendant; }
         lighting { contact_ao_strength = 0.42; }
       }
@@ -58,7 +70,69 @@ structure harbor_lighthouse {
       window { at = center; size = (1b, 2b); y_offset = 1b; glass = glass; sill = ledge; lintel = beam; }
     }
   }
-  // Alternating white and red masonry shaft with lookout slits.
+  floor keeper {
+    at = 5b; height = 5b;
+    room keeper_room {
+      from = (2b, 2b); size = (5b, 5b); kind = watchtower;
+      plinth = white; wall = white; floor = boards; ceiling = boards; frame = post;
+      interior {
+        dna { arch = nordic; mood = warm_hearth; }
+        architecture { ceiling = vault; baseboard = trim; }
+        place seat { asset = f_chair; at = (5, 6, 3); facing = south; }
+        place table { asset = f_side_table; at = (5, 6, 5); facing = north; }
+        scatter taper { query = { all = [candle]; }; on = table; count = 1; }
+        place sconce { asset = f_sconce; at = (3, 8, 5); facing = north; }
+        place light { asset = f_pendant; }
+        lighting { contact_ao_strength = 0.42; }
+      }
+    }
+    facade keeper_ports {
+      on = [keeper_room.north, keeper_room.south];
+      window { at = center; size = (1b, 1b); y_offset = 2b; glass = glass; }
+    }
+  }
+  floor watch {
+    at = 10b; height = 5b;
+    room watch_room {
+      from = (2b, 2b); size = (5b, 5b); kind = watchtower;
+      plinth = stripe; wall = white; floor = boards; ceiling = boards; frame = post;
+      interior {
+        dna { arch = nordic; mood = warm_hearth; }
+        architecture { ceiling = vault; baseboard = trim; }
+        place oil_cask { asset = f_barrel; at = (5, 11, 3); facing = south; }
+        place crate { asset = f_crate; at = (3, 11, 5); facing = north; }
+        place table { asset = f_side_table; at = (5, 11, 5); facing = north; }
+        scatter astrolabe { query = { all = [astrolabe]; }; on = table; count = 1; }
+        scatter taper { query = { all = [candle]; }; on = table; count = 1; }
+        place light { asset = f_pendant; }
+        lighting { contact_ao_strength = 0.42; }
+      }
+    }
+    facade watch_ports {
+      on = [watch_room.north, watch_room.south, watch_room.east, watch_room.west];
+      window { at = center; size = (1b, 1b); y_offset = 3b; glass = glass; }
+    }
+  }
+  floor service {
+    at = 15b; height = 4b;
+    room lantern_room {
+      from = (2b, 2b); size = (5b, 5b); kind = watchtower;
+      plinth = white; wall = stripe; floor = boards; ceiling = boards; frame = post;
+      interior {
+        dna { arch = nordic; mood = warm_hearth; }
+        architecture { ceiling = vault; baseboard = trim; }
+        place oil_top { asset = f_barrel; at = (5, 16, 3); facing = south; }
+        place sconce_top { asset = f_sconce; at = (5, 17, 5); facing = north; }
+        place sconce_top_w { asset = f_sconce; at = (3, 17, 5); facing = north; }
+        lighting { contact_ao_strength = 0.42; }
+      }
+    }
+    facade lantern_ports {
+      on = [lantern_room.north, lantern_room.south, lantern_room.east, lantern_room.west];
+      window { at = center; size = (1b, 1b); y_offset = 2b; glass = glass; }
+    }
+  }
+  // Preserve exterior striped masonry banding over the multi-level shaft.
   walls { from = (2b, 5b, 2b); to = (6b, 8b, 6b); block = white; }
   walls { from = (2b, 9b, 2b); to = (6b, 11b, 6b); block = stripe; }
   walls { from = (2b, 12b, 2b); to = (6b, 15b, 6b); block = white; }
@@ -69,6 +143,8 @@ structure harbor_lighthouse {
   set { at = (4b, 13b, 6b); block = glass; }
   set { at = (2b, 13b, 4b); block = glass; }
   set { at = (6b, 13b, 4b); block = glass; }
+  // Continuous interior vertical ladder shaft & hatch openings from ground to beacon gallery.
+  box { from = (3b, 1b, 3b); to = (3b, 19b, 3b); block = ladder; }
   // Gallery platform and iron rail around the glowing beacon lantern.
   box { from = (1b, 19b, 1b); to = (7b, 19b, 7b); block = base; }
   walls { from = (1b, 20b, 1b); to = (7b, 20b, 7b); block = rail; }

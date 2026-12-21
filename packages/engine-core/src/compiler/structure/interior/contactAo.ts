@@ -1,5 +1,7 @@
 import { boxYawCosSin, rotateBoxCorner, rotatedBoxBounds16 } from './propFootprint';
+import type { CompiledAnchor } from '../../../hooks/contract';
 import type { Vec3 } from '../../../model/identity';
+import { linearTintFromHex } from '../../../textures/colorSpace';
 import { clamp01 } from '@ashfox/internal-contracts';
 import {
   type InteriorSubVoxelIR,
@@ -234,83 +236,328 @@ const bakeBoxCorners = (
  * Per-corner linear occlusion (6 faces x 4 corners per SubVoxelBoxIR) combining 0.5–1.0 m
  * multi-sample contact/ambient occlusion with unified directional sky visibility.
  */
-export const bakeSubVoxelContactAo = (
+interface RoomLightSource {
+  readonly id: string;
+  readonly source: 'mount' | 'box';
+  readonly cx: number;
+  readonly cy: number;
+  readonly cz: number;
+  readonly strength: number;
+  readonly radiusSq: number;
+  readonly color: readonly [number, number, number];
+}
+
+const DEFAULT_BOX_RADIUS = 84;
+const DEFAULT_WARM_COLOR: readonly [number, number, number] = [0.72, 0.44, 0.14];
+const DEFAULT_HEARTH_COLOR: readonly [number, number, number] = [0.95, 0.46, 0.16];
+const MOUNT_DEDUP_DIST_SQ = 10 * 10;
+const MAX_BOUNCE_CHANNEL = 0.24;
+const SELF_LIGHT_CLEAR_SQ = 6 * 6;
+
+const parseAnchorColor = (raw: unknown, isHearth: boolean): readonly [number, number, number] => {
+  if (typeof raw === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw)) {
+    const parsed = linearTintFromHex(raw);
+    if (parsed) return parsed;
+  }
+  return isHearth ? DEFAULT_HEARTH_COLOR : DEFAULT_WARM_COLOR;
+};
+
+const mountLightStrength = (emission: string, intensity: number | undefined): number => {
+  if (emission === 'hearth') return 0.22;
+  if (emission === 'candle') return 0.1;
+  if (typeof intensity === 'number' && Number.isFinite(intensity)) {
+    return Math.min(0.22, Math.max(0.08, 0.08 + (intensity / 80) * 0.14));
+  }
+  return 0.16;
+};
+
+const mountLightRadius = (emission: string, radius: number | undefined): number => {
+  if (typeof radius === 'number' && Number.isFinite(radius) && radius > 0) {
+    return Math.min(180, Math.max(56, radius * 10));
+  }
+  if (emission === 'hearth') return 144;
+  if (emission === 'candle') return 72;
+  return 112;
+};
+
+const isNearAnyPoint = (
+  x: number,
+  y: number,
+  z: number,
+  points: readonly (readonly [number, number, number])[],
+): boolean => {
+  for (const [px, py, pz] of points) {
+    const dx = x - px;
+    const dy = y - py;
+    const dz = z - pz;
+    if (dx * dx + dy * dy + dz * dz <= MOUNT_DEDUP_DIST_SQ) return true;
+  }
+  return false;
+};
+
+/**
+ * Resolves mounted `std.toggle_light` emitters and emissive box lights once in 1/16 room
+ * coordinates, honoring `default_on` and deduplicating colocated box lights.
+ */
+const resolveRoomLightSources = (
   ir: InteriorSubVoxelIR,
-  aoStrength: number,
-  lighting?: StructureLightingField,
-): ReadonlyMap<string, Float32Array> => {
-  const grid = buildCasterGrid(
+  anchors: readonly CompiledAnchor[] = [],
+): readonly RoomLightSource[] => {
+  const out: RoomLightSource[] = [];
+  const mountPositions: [number, number, number][] = [];
+  for (const anchor of anchors) {
+    if (anchor.schema !== 'std.toggle_light') continue;
+    const cx = anchor.position[0] * U;
+    const cy = anchor.position[1] * U;
+    const cz = anchor.position[2] * U;
+    mountPositions.push([cx, cy, cz]);
+    if (anchor.props.default_on === false) continue;
+    const emission = typeof anchor.props.emission === 'string' ? anchor.props.emission : 'lantern';
+    const isHearth = emission === 'hearth';
+    const r = mountLightRadius(
+      emission,
+      typeof anchor.props.radius === 'number' ? anchor.props.radius : undefined,
+    );
+    const intensity =
+      typeof anchor.props.intensity === 'number' ? anchor.props.intensity : undefined;
+    out.push({
+      id: anchor.id,
+      source: 'mount',
+      cx,
+      cy,
+      cz,
+      strength: mountLightStrength(emission, intensity),
+      radiusSq: r * r,
+      color: parseAnchorColor(anchor.props.color, isHearth),
+    });
+  }
+  for (const box of ir.boxes) {
+    if (!box.lightSource) continue;
+    const cx = (box.from_16[0] + box.to_16[0]) * 0.5;
+    const cy = (box.from_16[1] + box.to_16[1]) * 0.5;
+    const cz = (box.from_16[2] + box.to_16[2]) * 0.5;
+    if (isNearAnyPoint(cx, cy, cz, mountPositions)) continue;
+    const isHearth =
+      Boolean(box.semantic_tag?.includes('hearth')) ||
+      Boolean(box.semantic_tag?.startsWith('alcove_'));
+    out.push({
+      id: box.id,
+      source: 'box',
+      cx,
+      cy,
+      cz,
+      strength: isHearth ? 0.22 : 0.14,
+      radiusSq: DEFAULT_BOX_RADIUS * DEFAULT_BOX_RADIUS,
+      color: parseAnchorColor(box.color_tint, isHearth),
+    });
+  }
+  return out;
+};
+
+const rayHitsAxisSlab = (
+  origin: number,
+  dir: number,
+  minB: number,
+  maxB: number,
+  tRange: [number, number],
+): boolean => {
+  if (Math.abs(dir) < 1e-6) return origin >= minB && origin <= maxB;
+  const inv = 1 / dir;
+  let t0 = (minB - origin) * inv;
+  let t1 = (maxB - origin) * inv;
+  if (t0 > t1) {
+    const tmp = t0;
+    t0 = t1;
+    t1 = tmp;
+  }
+  tRange[0] = Math.max(tRange[0], t0);
+  tRange[1] = Math.min(tRange[1], t1);
+  return tRange[0] <= tRange[1];
+};
+
+const rayHitsCaster = (
+  c: CasterEntry,
+  ox: number,
+  oy: number,
+  oz: number,
+  dx: number,
+  dy: number,
+  dz: number,
+): boolean => {
+  let lox = ox;
+  let loz = oz;
+  let ldx = dx;
+  let ldz = dz;
+  if (c.box.pivot_16 && (c.negSin !== 0 || c.cos !== 1)) {
+    const px = c.box.pivot_16[0];
+    const pz = c.box.pivot_16[2];
+    const rx = ox - px;
+    const rz = oz - pz;
+    lox = px + rx * c.cos - rz * c.negSin;
+    loz = pz + rx * c.negSin + rz * c.cos;
+    ldx = dx * c.cos - dz * c.negSin;
+    ldz = dx * c.negSin + dz * c.cos;
+  }
+  const tRange: [number, number] = [0.05, 0.88];
+  if (!rayHitsAxisSlab(lox, ldx, c.box.from_16[0], c.box.to_16[0], tRange)) return false;
+  if (!rayHitsAxisSlab(oy, dy, c.box.from_16[1], c.box.to_16[1], tRange)) return false;
+  return rayHitsAxisSlab(loz, ldz, c.box.from_16[2], c.box.to_16[2], tRange);
+};
+
+const isSegmentOccluded = (
+  grid: ReadonlyMap<number, readonly CasterEntry[]>,
+  ox: number,
+  oy: number,
+  oz: number,
+  light: RoomLightSource,
+  skipId: string,
+): boolean => {
+  const dx = light.cx - ox;
+  const dy = light.cy - oy;
+  const dz = light.cz - oz;
+  const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  if (dist < 1) return false;
+  const steps = Math.min(16, Math.max(2, Math.ceil(dist / 10)));
+  let lastCell = Number.NaN;
+  const checked = new Set<string>();
+  for (let i = 1; i < steps; i += 1) {
+    const t = i / steps;
+    const sx = ox + dx * t;
+    const sy = oy + dy * t;
+    const sz = oz + dz * t;
+    const cell = casterCellKey(
+      Math.floor(sx / CASTER_CELL_SIZE),
+      Math.floor(sy / CASTER_CELL_SIZE),
+      Math.floor(sz / CASTER_CELL_SIZE),
+    );
+    if (cell === lastCell) continue;
+    lastCell = cell;
+    const casters = grid.get(cell);
+    if (!casters) continue;
+    for (const c of casters) {
+      if (c.box.id === skipId || checked.has(c.box.id)) continue;
+      checked.add(c.box.id);
+      if (casterDistSq16(c, light.cx, light.cy, light.cz) <= SELF_LIGHT_CLEAR_SQ) continue;
+      if (rayHitsCaster(c, ox, oy, oz, dx, dy, dz)) return true;
+    }
+  }
+  return false;
+};
+
+const sampleWarmRgbAt = (
+  lights: readonly RoomLightSource[],
+  grid: ReadonlyMap<number, readonly CasterEntry[]>,
+  pt: Vec3,
+  nrm: Vec3,
+  skipId: string,
+): readonly [number, number, number] => {
+  const ox = pt[0] + nrm[0] * 0.75;
+  const oy = pt[1] + nrm[1] * 0.75;
+  const oz = pt[2] + nrm[2] * 0.75;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  for (const l of lights) {
+    const dx = l.cx - pt[0];
+    const dy = l.cy - pt[1];
+    const dz = l.cz - pt[2];
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 >= l.radiusSq || d2 < 0.01) continue;
+    if (isSegmentOccluded(grid, ox, oy, oz, l, skipId)) continue;
+    const invD = 1 / Math.sqrt(d2);
+    const ndl = Math.max(0, (dx * nrm[0] + dy * nrm[1] + dz * nrm[2]) * invD);
+    const edgeFade = clamp01(1 - d2 / l.radiusSq);
+    const atten = (edgeFade * edgeFade) / (1 + d2 / 360);
+    const w = l.strength * atten * (0.38 + 0.62 * ndl);
+    r += w * l.color[0];
+    g += w * l.color[1];
+    b += w * l.color[2];
+    if (r >= MAX_BOUNCE_CHANNEL && g >= MAX_BOUNCE_CHANNEL && b >= MAX_BOUNCE_CHANNEL) {
+      return [MAX_BOUNCE_CHANNEL, MAX_BOUNCE_CHANNEL, MAX_BOUNCE_CHANNEL];
+    }
+  }
+  return [
+    Math.min(MAX_BOUNCE_CHANNEL, r),
+    Math.min(MAX_BOUNCE_CHANNEL, g),
+    Math.min(MAX_BOUNCE_CHANNEL, b),
+  ];
+};
+
+const bakeBoxLightRgbCorners = (
+  box: SubVoxelBoxIR,
+  sample: (pt: Vec3, nrm: Vec3) => readonly [number, number, number],
+): Float32Array => {
+  const out = new Float32Array(72);
+  if (box.lightSource) return out;
+  const [cos, sin] = boxYawCosSin(box.rotation_y_deg);
+  for (let f = 0; f < 6; f += 1) {
+    const dir = DIRS6[f]!;
+    const tbl = FACE_CORNER_TABLE[dir];
+    const baseN = FACE_BASIS[dir].normal;
+    const nrm = rotateBoxCorner(baseN[0], baseN[1], baseN[2], [0, 0, 0], cos, sin);
+    for (let c = 0; c < 4; c += 1) {
+      const k = c * 3;
+      const pt = rotateBoxCorner(
+        tbl[k]! ? box.to_16[0] : box.from_16[0],
+        tbl[k + 1]! ? box.to_16[1] : box.from_16[1],
+        tbl[k + 2]! ? box.to_16[2] : box.from_16[2],
+        box.pivot_16,
+        cos,
+        sin,
+      );
+      const rgb = sample(pt, nrm);
+      const o = (f * 4 + c) * 3;
+      out[o] = rgb[0];
+      out[o + 1] = rgb[1];
+      out[o + 2] = rgb[2];
+    }
+  }
+  return out;
+};
+
+const buildRoomCasterGrid = (ir: InteriorSubVoxelIR): ReadonlyMap<number, readonly CasterEntry[]> =>
+  buildCasterGrid(
     ir.boxes
       .filter((box) => box.contactShade && !box.lightSource && box.layer !== 'translucent')
       .map(buildCasterEntry),
   );
+
+const bakeWarmLightWithGrid = (
+  ir: InteriorSubVoxelIR,
+  grid: ReadonlyMap<number, readonly CasterEntry[]>,
+  anchors: readonly CompiledAnchor[] = [],
+): ReadonlyMap<string, Float32Array> => {
+  const lights = resolveRoomLightSources(ir, anchors);
   const result = new Map<string, Float32Array>();
+  if (lights.length === 0) return result;
   for (const box of ir.boxes) {
     result.set(
+      box.id,
+      bakeBoxLightRgbCorners(box, (pt, nrm) => sampleWarmRgbAt(lights, grid, pt, nrm, box.id)),
+    );
+  }
+  return result;
+};
+
+/** Bakes contact AO (24 floats/box) and occluded mount+box light bounce (72 floats/box) with one grid. */
+export const bakeRoomSurfaceLighting = (
+  ir: InteriorSubVoxelIR,
+  aoStrength: number,
+  lighting?: StructureLightingField,
+  anchors: readonly CompiledAnchor[] = [],
+): {
+  readonly contactAo: ReadonlyMap<string, Float32Array>;
+  readonly warmLight: ReadonlyMap<string, Float32Array>;
+} => {
+  const grid = buildRoomCasterGrid(ir);
+  const contactAo = new Map<string, Float32Array>();
+  for (const box of ir.boxes) {
+    contactAo.set(
       box.id,
       bakeBoxCorners(box, 1, (pt, nrm) =>
         sampleUnifiedOcclusion(grid, aoStrength, pt, nrm, box.id, lighting),
       ),
     );
   }
-  return result;
-};
-
-interface EmissiveLightSource {
-  readonly cx: number;
-  readonly cy: number;
-  readonly cz: number;
-  readonly strength: number;
-}
-
-const LIGHT_RADIUS_SQ = 84 * 84;
-
-const collectEmissiveLights = (ir: InteriorSubVoxelIR): readonly EmissiveLightSource[] => {
-  const out: EmissiveLightSource[] = [];
-  for (const box of ir.boxes) {
-    if (!box.lightSource) continue;
-    const isHearth =
-      Boolean(box.semantic_tag?.includes('hearth')) ||
-      Boolean(box.semantic_tag?.startsWith('alcove_'));
-    out.push({
-      cx: (box.from_16[0] + box.to_16[0]) * 0.5,
-      cy: (box.from_16[1] + box.to_16[1]) * 0.5,
-      cz: (box.from_16[2] + box.to_16[2]) * 0.5,
-      strength: isHearth ? 0.34 : 0.22,
-    });
-  }
-  return out;
-};
-
-const sampleWarmBoostAt = (lights: readonly EmissiveLightSource[], pt: Vec3, nrm: Vec3): number => {
-  let boost = 0;
-  for (const l of lights) {
-    const dx = l.cx - pt[0];
-    const dy = l.cy - pt[1];
-    const dz = l.cz - pt[2];
-    const d2 = dx * dx + dy * dy + dz * dz;
-    if (d2 >= LIGHT_RADIUS_SQ || d2 < 0.01) continue;
-    const invD = 1 / Math.sqrt(d2);
-    const ndl = Math.max(0, (dx * nrm[0] + dy * nrm[1] + dz * nrm[2]) * invD);
-    const atten = 1 / (1 + d2 / 360);
-    boost += l.strength * atten * (0.42 + 0.58 * ndl);
-    if (boost >= 0.42) return 0.42;
-  }
-  return boost;
-};
-
-/** Computes per-corner warm directional radiance boost (24 floats per box) from room emissive lights. */
-export const bakeSubVoxelWarmLight = (
-  ir: InteriorSubVoxelIR,
-): ReadonlyMap<string, Float32Array> => {
-  const lights = collectEmissiveLights(ir);
-  const result = new Map<string, Float32Array>();
-  if (lights.length === 0) return result;
-  for (const box of ir.boxes) {
-    result.set(
-      box.id,
-      bakeBoxCorners(box, 0, (pt, nrm) => sampleWarmBoostAt(lights, pt, nrm)),
-    );
-  }
-  return result;
+  return { contactAo, warmLight: bakeWarmLightWithGrid(ir, grid, anchors) };
 };

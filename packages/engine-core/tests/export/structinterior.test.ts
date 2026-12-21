@@ -7,7 +7,8 @@ import {
   parseWorldSource,
 } from '../../src';
 import type { WorldStructureRef } from '../../src/compiler/world/contract';
-import { assertValidGlb, parseGlbJson } from '../support/glb';
+import { buildStructureBakedMesh } from '../../src/compiler/structure/mesh/greedyMesh';
+import { assertValidGlb, parseGlb, parseGlbJson, readAccessor } from '../support/glb';
 import { meshVertCount, testShowcaseInteriorsInGlb } from '../support/interiorglb';
 import { compileWithStdLook, testStructureCatalog } from '../support/look';
 import { registerTest } from '../support/pending';
@@ -261,9 +262,102 @@ const testInteriorTargetValidation = (): void => {
   }
 };
 
+const testOpenTrussFramingAndMountLighting = (): void => {
+  const product = compileInterior(
+    `ashfox 1
+structure truss_probe {
+  size = (11b, 8b, 9b);
+  palette { wall = stone_bricks; floor = oak_planks; door = oak_door(facing = south, half = lower, hinge = left, open = false); }
+  floor ground {
+    at = 0b; height = 7b;
+    room hall { from = (1b, 1b); size = (9b, 7b); kind = hall; wall = wall; floor = floor; ceiling = floor; interior { dna { arch = rustic; } architecture { ceiling = open_truss; } } }
+    facade hall.south { door { at = center; size = (1b, 2b); block = door; } }
+  }
+}`,
+  );
+  const room = product.grid.interiors![0]!;
+  const tags = new Set(room.ir.boxes.map((b) => b.semantic_tag));
+  for (const tag of ['truss_king_post', 'truss_collar', 'truss_brace', 'truss_purlin']) {
+    assert.ok(tags.has(tag), `open_truss room must emit ${tag}`);
+  }
+  const colorSum = (irBoxes: typeof room.ir.boxes, default_on: boolean) => {
+    const anchors = [
+      {
+        id: 'hall:l:glow',
+        schema: 'std.toggle_light',
+        position: [4.5, 2.875, 3.5] as const,
+        normal: [0, 1, 0] as const,
+        rotation: [0, 0, 0] as const,
+        space: '3d' as const,
+        room: 'hall',
+        parent: { kind: 'room' as const, id: 'hall' },
+        props: { default_on, emission: 'lantern', intensity: 40, radius: 12, color: '#ff9d3b' },
+      },
+    ];
+    const grid = {
+      ...product.grid,
+      interiors: [{ ...room, ir: { ...room.ir, boxes: irBoxes }, anchors }],
+    };
+    const bakedMesh = buildStructureBakedMesh(
+      { id: 'truss_probe', ...testStructureCatalog },
+      grid,
+      product.lighting,
+      product.customModels,
+      { blockSettings: product.blockSettings },
+    );
+    const parsed = parseGlb(buildStructureGlbBytes({ ...product, grid, bakedMesh }));
+    const mesh = parsed.doc.meshes.find((_, i) =>
+      parsed.doc.nodes.some((n) => n.name === 'truss_probe_interior_mesh' && n.mesh === i),
+    )!;
+    const prim =
+      mesh.primitives.find((p) => {
+        const y = readAccessor(parsed.doc, parsed.bin, p.attributes.POSITION!);
+        return Math.abs(y[1]! - 2.25) < 0.01 || Math.abs(y[4]! - 2.25) < 0.01;
+      }) ?? mesh.primitives[0]!;
+    const pos = readAccessor(parsed.doc, parsed.bin, prim.attributes.POSITION!);
+    const cols = readAccessor(parsed.doc, parsed.bin, prim.attributes.COLOR_0!);
+    let sum = 0;
+    for (let i = 0; i < cols.length / 3; i += 1) if (pos[i * 3 + 2]! > 0.2) sum += cols[i * 3]!;
+    return sum;
+  };
+  const bx = (
+    id: string,
+    f: readonly [number, number, number],
+    t: readonly [number, number, number],
+    tile_id: string,
+    layer: 'opaque' | 'emissive' = 'opaque',
+    lightSource = false,
+  ) => ({
+    id,
+    from_16: f,
+    to_16: t,
+    tile_id,
+    layer,
+    collides: !lightSource,
+    contactShade: !lightSource,
+    lightSource,
+  });
+  const slab = bx('rx', [48, 32, 48], [96, 36, 96], 'oak_planks');
+  const wall = bx('oc', [48, 32, 68], [96, 64, 72], 'stone_bricks');
+  const glow = bx('bx', [70, 44, 54], [74, 48, 58], 'window_glow', 'emissive', true);
+  const [litOn, litOff, litDedup, litOcc] = [
+    colorSum([slab], true),
+    colorSum([slab], false),
+    colorSum([slab, glow], true),
+    colorSum([slab, wall], true),
+  ];
+  assert.ok(litOn > litOff + 0.25, `mounted light on (${litOn}) must exceed off (${litOff})`);
+  assert.ok(
+    Math.abs(litDedup - litOn) < 0.01,
+    `colocated box light must not double count (${litDedup} vs ${litOn})`,
+  );
+  assert.ok(litOcc < litOn, `opaque divider must occlude bounce (${litOcc} vs ${litOn})`);
+};
+
 registerTest(
   (async () => {
     testInteriorTargetValidation();
+    testOpenTrussFramingAndMountLighting();
     await testOrthogonalShellAndLosslessInteriorSplit();
     await testShowcaseInteriorsInGlb(showcaseEntryNames('structures'));
     testInfillCatalogKeyAndBasements();
