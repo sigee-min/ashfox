@@ -744,16 +744,16 @@
             if (_disposed) return;
             // Validate all supplied targets and manifest/look data before mutating any state.
             VolumeExposureBinding.ValidateTarget(postVolume);
-            if (waterRenderers != null && Manifest.water != null && Manifest.water.Length > 0)
+            (Renderer renderer, AshfoxNodeMeta meta, int?[] bodyIndices, ResolvedWater[] resolved)[] resolvedWater = null;
+            if (waterRenderers != null)
             {
+                resolvedWater = new (Renderer, AshfoxNodeMeta, int?[], ResolvedWater[])[waterRenderers.Length];
                 for (int i = 0; i < waterRenderers.Length; i++)
                 {
                     var r = waterRenderers[i];
                     if (r == null) continue;
-                    var bodies = r.GetComponent<AshfoxNodeMeta>()?.waterBodies;
-                    var mats = r.sharedMaterials;
-                    for (int si = 0; si < mats.Length; si++)
-                        ResolvedWater.ResolveBody(Manifest.water, bodies == null || si >= bodies.Length ? 0 : bodies[si]);
+                    var (meta, bodyIndices, resolved) = ResolveRendererWaterSlots(r);
+                    resolvedWater[i] = (r, meta, bodyIndices, resolved);
                 }
             }
             _ = EvaluateNativeLook(ResolveActiveTimeStage());
@@ -777,15 +777,15 @@
                         _wetSnapshots.Add(WetMaterialSnapshot.Capture(m));
                 }
             }
-            if (waterRenderers != null)
+            if (resolvedWater != null)
             {
-                for (int i = 0; i < waterRenderers.Length; i++)
+                for (int i = 0; i < resolvedWater.Length; i++)
                 {
-                    var r = waterRenderers[i];
+                    var (r, meta, bodyIndices, resolved) = resolvedWater[i];
                     if (r == null) continue;
                     var orig = r.sharedMaterials != null ? (Material[])r.sharedMaterials.Clone() : Array.Empty<Material>();
                     _waterRendererSnapshots.Add(new WaterRendererSnapshot { renderer = r, originalMaterials = orig });
-                    BindWaterRendererMaterials(r);
+                    ApplyResolvedWaterMaterials(r, meta, bodyIndices, resolved);
                 }
             }
             if (bindRenderSettings)

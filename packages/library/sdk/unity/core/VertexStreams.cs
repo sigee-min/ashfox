@@ -150,13 +150,14 @@
             if (mesh == null) return false;
             int totalVerts = mesh.vertexCount;
             if (totalVerts <= 0) return false;
-            if (gltfMesh.primitives[0]?.attributes?._WATER_MOTION >= 0)
+            if (Array.Exists(gltfMesh.primitives, prim => prim?.attributes?._WATER_MOTION >= 0))
             {
+                var matBodies = doc.materials == null ? null : Array.ConvertAll(doc.materials, m => m?.extras?.ashfoxWater?.bodyIndex);
+                var primMats = Array.ConvertAll(gltfMesh.primitives, prim => prim != null ? prim.material : -2);
+                var waterBodies = ResolveGlbWaterBodies(matBodies, primMats, $"mesh[{meshIdx}]");
                 BindWaterMotion(mesh, gltfMesh, doc, glb, binOffset, binLength);
                 var waterMeta = tr.GetComponent<AshfoxNodeMeta>() ?? tr.gameObject.AddComponent<AshfoxNodeMeta>();
-                waterMeta.waterBodies = Array.ConvertAll(gltfMesh.primitives, prim =>
-                    prim.material >= 0 && prim.material < doc.materials.Length
-                        ? doc.materials[prim.material]?.extras?.ashfoxWater?.bodyIndex ?? 0 : 0);
+                if (waterMeta != null) waterMeta.waterBodies = waterBodies;
             }
             int vertexOffset = 0;
             var slots = new List<Vector4>();
@@ -233,12 +234,17 @@
         private static AshfoxGltfNodeDocument ParseNodeDoc(string json)
         {
             if (string.IsNullOrEmpty(json)) return null;
+            var matBodies = ParseGltfWaterMaterialBodies(json, out var meshPrimMats, out var meshHasWater);
+            for (int m = 0; m < meshHasWater.Length; m++)
+                if (meshHasWater[m]) ResolveGlbWaterBodies(matBodies, meshPrimMats[m], $"mesh[{m}]");
             // JsonUtility cannot deserialize nested numeric arrays. Flatten only atlas rectangles.
             if (json.Contains("\"rects\""))
                 json = System.Text.RegularExpressions.Regex.Replace(json, @"""rects""\s*:\s*\[((?:\s*\[[0-9eE.,+\s-]+\]\s*,?)+)\]",
                     m => "\"surfaceRects\":[" + m.Groups[1].Value.Replace("[","").Replace("]","") + "]");
             var doc = JsonUtility.FromJson<AshfoxGltfNodeDocument>(json);
-            return doc?.nodes != null && doc.nodes.Length > 0 ? doc : null;
+            if (doc?.nodes == null || doc.nodes.Length == 0) return null;
+            ApplyGltfWaterMeta(doc, matBodies, meshPrimMats);
+            return doc;
         }
 
         public static int BindSkyExposureFromGlb(GameObject root, byte[] glb)

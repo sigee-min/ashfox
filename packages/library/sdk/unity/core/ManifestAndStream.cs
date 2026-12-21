@@ -232,7 +232,7 @@ namespace Ashfox.Runtime
         public bool ashfoxCastShadow = true;
         public bool ashfoxHasSkyExposure, hasLightBake;
         public bool ashfoxInstancedScatter;
-        internal int[] waterBodies;
+        internal int?[] waterBodies;
         internal SurfaceAtlas[] surfaces;
     }
 
@@ -381,5 +381,136 @@ namespace Ashfox.Runtime
             {
                 meta.hasCastShadow = true;
                 meta.ashfoxCastShadow = castShadow.Value;
+            }
+        }
+
+        private static bool TryReadNonNegInt(object value, out int result)
+        {
+            result = -1;
+            if (!AshfoxWorldWire.Whole(value, 0) || (double)value > int.MaxValue) return false;
+            result = (int)(double)value;
+            return true;
+        }
+
+        private static int? ParseWaterMaterialBody(object matObj, int index)
+        {
+            if (matObj == null) return null;
+            if (!(matObj is Dictionary<string, object> matDict))
+                throw new FormatException($"glTF material[{index}] must be an object.");
+            if (!matDict.TryGetValue("extras", out var extrasObj) || !(extrasObj is Dictionary<string, object> extrasDict))
+                return null;
+            if (!extrasDict.TryGetValue("ashfoxWater", out var waterObj))
+                return null;
+            if (!(waterObj is Dictionary<string, object> waterDict))
+                throw new FormatException($"glTF material[{index}].extras.ashfoxWater must be an object.");
+            if (!waterDict.TryGetValue("bodyIndex", out var bodyObj))
+                throw new FormatException($"glTF material[{index}].extras.ashfoxWater is missing bodyIndex.");
+            if (!TryReadNonNegInt(bodyObj, out int bodyIndex))
+                throw new FormatException($"glTF material[{index}].extras.ashfoxWater.bodyIndex must be a non-negative integer.");
+            return bodyIndex;
+        }
+
+        internal static int?[] ParseGltfWaterMaterialBodies(string json, out int[][] meshPrimMaterials, out bool[] meshHasWater)
+        {
+            meshPrimMaterials = Array.Empty<int[]>();
+            meshHasWater = Array.Empty<bool>();
+            if (string.IsNullOrEmpty(json)) return Array.Empty<int?>();
+            if (!(new AshfoxWorldWire.JsonCursor(json).ReadDocument() is Dictionary<string, object> root))
+                return Array.Empty<int?>();
+            var matBodies = Array.Empty<int?>();
+            if (root.TryGetValue("materials", out var matsObj) && matsObj != null)
+            {
+                if (!(matsObj is List<object> matsList))
+                    throw new FormatException("glTF materials must be an array.");
+                matBodies = new int?[matsList.Count];
+                for (int i = 0; i < matsList.Count; i++)
+                    matBodies[i] = ParseWaterMaterialBody(matsList[i], i);
+            }
+            if (root.TryGetValue("meshes", out var meshesObj) && meshesObj != null)
+            {
+                if (!(meshesObj is List<object> meshesList))
+                    throw new FormatException("glTF meshes must be an array.");
+                meshPrimMaterials = new int[meshesList.Count][];
+                meshHasWater = new bool[meshesList.Count];
+                for (int m = 0; m < meshesList.Count; m++)
+                {
+                    if (!(meshesList[m] is Dictionary<string, object> meshDict)
+                        || !meshDict.TryGetValue("primitives", out var primsObj)
+                        || !(primsObj is List<object> primsList))
+                    {
+                        meshPrimMaterials[m] = Array.Empty<int>();
+                        continue;
+                    }
+                    var refs = new int[primsList.Count];
+                    bool hasWater = false;
+                    for (int p = 0; p < primsList.Count; p++)
+                    {
+                        refs[p] = -1;
+                        if (!(primsList[p] is Dictionary<string, object> primDict)) continue;
+                        if (primDict.TryGetValue("material", out var matRef))
+                            refs[p] = TryReadNonNegInt(matRef, out int matIdx) ? matIdx : -2;
+                        if (primDict.TryGetValue("attributes", out var attrsObj)
+                            && attrsObj is Dictionary<string, object> attrsDict
+                            && attrsDict.TryGetValue("_WATER_MOTION", out var wmObj)
+                            && wmObj != null && !(wmObj is double wd && wd < 0))
+                            hasWater = true;
+                    }
+                    meshPrimMaterials[m] = refs;
+                    meshHasWater[m] = hasWater;
+                }
+            }
+            return matBodies;
+        }
+
+        internal static int?[] ResolveGlbWaterBodies(int?[] materialBodies, int[] primMaterials, string owner)
+        {
+            if (primMaterials == null || primMaterials.Length == 0)
+                throw new FormatException($"Water {owner} has no primitives.");
+            var bodies = new int?[primMaterials.Length];
+            for (int p = 0; p < primMaterials.Length; p++)
+            {
+                int matIdx = primMaterials[p];
+                if (matIdx < 0)
+                    throw new FormatException($"Water {owner} primitive {p} has missing or invalid material reference.");
+                if (materialBodies == null || matIdx >= materialBodies.Length)
+                    throw new FormatException($"Water {owner} primitive {p} references out-of-range material {matIdx}.");
+                if (!materialBodies[matIdx].HasValue)
+                    throw new FormatException($"Water {owner} primitive {p} material {matIdx} is missing extras.ashfoxWater.bodyIndex.");
+                bodies[p] = materialBodies[matIdx];
+            }
+            return bodies;
+        }
+
+        internal static void ApplyGltfWaterMeta(AshfoxGltfNodeDocument doc, int?[] matBodies, int[][] meshPrimMats)
+        {
+            if (matBodies.Length > 0 && (doc.materials == null || doc.materials.Length != matBodies.Length))
+            {
+                var resized = new WaterMaterial[matBodies.Length];
+                if (doc.materials != null) Array.Copy(doc.materials, resized, Math.Min(doc.materials.Length, resized.Length));
+                doc.materials = resized;
+            }
+            for (int i = 0; i < matBodies.Length; i++)
+            {
+                var mat = doc.materials[i];
+                if (matBodies[i].HasValue)
+                {
+                    if (mat == null) doc.materials[i] = mat = new WaterMaterial();
+                    if (mat.extras == null) mat.extras = new WaterExtras();
+                    mat.extras.ashfoxWater = new WaterIndex { bodyIndex = matBodies[i].Value };
+                }
+                else if (mat?.extras != null)
+                {
+                    mat.extras.ashfoxWater = null;
+                    if (mat.extras.ashfoxTerrainArray == null) mat.extras = null;
+                }
+            }
+            if (doc.meshes == null) return;
+            for (int m = 0; m < meshPrimMats.Length && m < doc.meshes.Length; m++)
+            {
+                var prims = doc.meshes[m]?.primitives;
+                var refs = meshPrimMats[m];
+                if (prims == null || refs == null) continue;
+                for (int p = 0; p < refs.Length && p < prims.Length; p++)
+                    if (prims[p] != null) prims[p].material = refs[p];
             }
         }

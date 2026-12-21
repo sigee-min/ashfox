@@ -258,6 +258,64 @@ internal static class Program
         var t2 = ResolvedWater.TransmittanceRgb(waterBodies[0].extinctionPerMeter, 2f);
         Check(Near(t0[0], 1f) && Near(t2[0], Math.Exp(-0.4)) && Near(t2[2], Math.Exp(-0.1)), "Beer-Lambert depth transmittance");
         ExpectThrows<ArgumentException>(() => ResolvedWater.TransmittanceRgb(waterBodies[0].extinctionPerMeter, -1f), "reject negative water depth");
+        // #3390: explicit per-primitive water body identity from GLB JSON through slot validation and rebinding.
+        const System.Reflection.BindingFlags WPriv = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var parseDoc = typeof(AshfoxWorldBatch).GetMethod("ParseNodeDoc", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+        var bindWater = typeof(AshfoxWorldHandle).GetMethod("BindWaterRendererMaterials", WPriv);
+        string MkWaterGlb(string matsJson, string primsJson) => $"{{\"nodes\":[{{\"name\":\"w\",\"mesh\":0}}],\"materials\":[{matsJson}],\"meshes\":[{{\"primitives\":[{primsJson}]}}]}}";
+        string wAttrs = "\"attributes\":{\"_WATER_MOTION\":0}";
+        void ExpectFmt(Action call, string msg)
+        {
+            try { call(); }
+            catch (FormatException) { return; }
+            catch (System.Reflection.TargetInvocationException e) when (e.InnerException is FormatException) { return; }
+            throw new Exception(msg);
+        }
+        var parsedTwo = (AshfoxGltfNodeDocument)parseDoc.Invoke(null, new object[] { MkWaterGlb("{\"extras\":{\"ashfoxWater\":{\"bodyIndex\":1}}},{\"extras\":{\"ashfoxWater\":{\"bodyIndex\":0}}}", $"{{\"material\":0,{wAttrs}}},{{\"material\":1,{wAttrs}}}") });
+        Check(parsedTwo.materials[0].extras.ashfoxWater.bodyIndex == 1 && parsedTwo.materials[1].extras.ashfoxWater.bodyIndex == 0, "GLB JSON preserves explicit [1,0]");
+        var parsedNonWater = (AshfoxGltfNodeDocument)parseDoc.Invoke(null, new object[] { MkWaterGlb("{}", "{\"material\":0,\"attributes\":{\"POSITION\":0}}") });
+        Check(parsedNonWater.materials[0]?.extras?.ashfoxWater == null, "non-water primitive without ashfoxWater allowed");
+        var parsedRep0 = (AshfoxGltfNodeDocument)parseDoc.Invoke(null, new object[] { MkWaterGlb("{\"extras\":{\"ashfoxWater\":{\"bodyIndex\":0}}}", $"{{\"material\":0,{wAttrs}}},{{\"material\":0,{wAttrs}}}") });
+        Check(AshfoxWorldBatch.ResolveGlbWaterBodies(parsedRep0.materials.Select(m => m?.extras?.ashfoxWater?.bodyIndex).ToArray(), parsedRep0.meshes[0].primitives.Select(p => p.material).ToArray(), "m").SequenceEqual(new int?[] { 0, 0 }), "repeated explicit zero preserved");
+        foreach (var (lbl, mJson, pJson) in new[] {
+            ("missing second extras", "{\"extras\":{\"ashfoxWater\":{\"bodyIndex\":1}}},{}", $"{{\"material\":0,{wAttrs}}},{{\"material\":1,{wAttrs}}}"),
+            ("missing ashfoxWater", "{\"extras\":{\"ashfoxWater\":{\"bodyIndex\":1}}},{\"extras\":{}}", $"{{\"material\":0,{wAttrs}}},{{\"material\":1,{wAttrs}}}"),
+            ("omitted bodyIndex", "{\"extras\":{\"ashfoxWater\":{\"bodyIndex\":1}}},{\"extras\":{\"ashfoxWater\":{}}}", $"{{\"material\":0,{wAttrs}}},{{\"material\":1,{wAttrs}}}"),
+            ("malformed bodyIndex", "{\"extras\":{\"ashfoxWater\":{\"bodyIndex\":1}}},{\"extras\":{\"ashfoxWater\":{\"bodyIndex\":\"0\"}}}", $"{{\"material\":0,{wAttrs}}},{{\"material\":1,{wAttrs}}}"),
+            ("invalid material ref", "{\"extras\":{\"ashfoxWater\":{\"bodyIndex\":1}}},{\"extras\":{\"ashfoxWater\":{\"bodyIndex\":0}}}", $"{{\"material\":0,{wAttrs}}},{{\"material\":\"bad\",{wAttrs}}}"),
+            ("missing material ref", "{\"extras\":{\"ashfoxWater\":{\"bodyIndex\":1}}}", $"{{\"material\":0,{wAttrs}}},{{{wAttrs}}}"),
+        }) ExpectFmt(() => parseDoc.Invoke(null, new object[] { MkWaterGlb(mJson, pJson) }), "reject GLB " + lbl);
+        var wBindRt = new AshfoxRuntime();
+        var wBind = wBindRt.LoadWorldFromJson(manifestJson);
+        wBind.Manifest.water = waterBodies;
+        var wRenderer = new MeshRenderer { name = "water_two", sharedMaterials = new[] { new Material((Shader)null) { name = "init0" }, new Material((Shader)null) { name = "init1" } } };
+        var wMeta = new AshfoxNodeMeta();
+        var sharedMats = (System.Collections.IDictionary)typeof(AshfoxWorldHandle).GetField("_sharedChunkMaterials", WPriv).GetValue(wBind);
+        var waterList = (List<Material>)typeof(AshfoxWorldHandle).GetField("_waterMaterials", WPriv).GetValue(wBind);
+        var waterSet = (HashSet<Material>)typeof(AshfoxWorldHandle).GetField("_waterMatSet", WPriv).GetValue(wBind);
+        var badSlotCases = new[] { (int?[])null, new int?[] { 1 }, new int?[] { 1, null }, new int?[] { 1, 2 } };
+        void CheckBadSlots(string phase)
+        {
+            var (m0, m1) = (wRenderer.sharedMaterials[0], wRenderer.sharedMaterials[1]);
+            var (cS, cL, cT) = (sharedMats.Count, waterList.Count, waterSet.Count);
+            foreach (var badSlots in badSlotCases)
+            {
+                wMeta.waterBodies = badSlots;
+                ExpectFmt(() => bindWater.Invoke(wBind, new object[] { wRenderer, wMeta }), "reject bad " + phase);
+                Check(ReferenceEquals(wRenderer.sharedMaterials[0], m0) && ReferenceEquals(wRenderer.sharedMaterials[1], m1)
+                    && sharedMats.Count == cS && waterList.Count == cL && waterSet.Count == cT, phase + " preserves bindings and caches");
+            }
+        }
+        CheckBadSlots("initial water slots");
+        wMeta.waterBodies = new int?[] { 1, 0 };
+        bindWater.Invoke(wBind, new object[] { wRenderer, wMeta });
+        Check(wRenderer.sharedMaterials[0].name.StartsWith("zero (") && wRenderer.sharedMaterials[1].name.StartsWith("lake ("), "explicit [1,0] survives rebinding");
+        CheckBadSlots("water rebind");
+        var soloMat = new Material((Shader)null) { name = "custom_water" };
+        var soloR = new MeshRenderer { name = "solo", sharedMaterials = new[] { soloMat } };
+        wBind.ConfigureWorldAtmosphere(waterRenderers: new Renderer[] { soloR });
+        Check(ReferenceEquals(soloR.sharedMaterials[0], soloMat) && soloMat.name == "custom_water", "standalone renderer keeps own material");
+        wBind.Dispose(); wBindRt.DisposeWorlds();
         var lookRuntime = new AshfoxRuntime();
         string MkAtmoJson(string stage, double el, double[] sunKey, double[] skyBounce, double fog, double ev, double cov, double den, string weatherJson, string floorJson)
         {
