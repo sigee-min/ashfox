@@ -166,7 +166,6 @@ const evaluateBlankComponent = (
     c.axis,
     c.v,
     c.uLen,
-    c.buf.nearOpen,
     comp.minY,
     comp.maxY,
     comp.cells,

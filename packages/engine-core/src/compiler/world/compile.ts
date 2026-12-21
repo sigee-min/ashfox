@@ -415,14 +415,7 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
     source.settlements.length > 0 || source.boulevards.length > 0 || hasRoadNetwork(source);
   const protection = needsFloodFloor
     ? {
-        floodFloor: computeFloodFloorGrid(
-          heights,
-          hydro.waterLevel,
-          hydro.riverMask,
-          seaLevel,
-          gridSize,
-          cellSize,
-        ),
+        floodFloor: computeFloodFloorGrid(heights, hydro.waterLevel, seaLevel, gridSize, cellSize),
       }
     : {};
   const lockedPads = new Uint8Array(gridSize * gridSize);

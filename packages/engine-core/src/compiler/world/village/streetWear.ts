@@ -184,7 +184,7 @@ const laneSurface = ({ centerM }: StreetBand, { patch, grain }: Wear): number =>
   return grain < 0.18 ? DIRT_SURFACE : COBBLE_SURFACE;
 };
 
-const pathSurface = (_band: StreetBand, { patch, grain }: Wear): number => {
+const pathSurface = ({ patch, grain }: Wear): number => {
   if (patch > 0.05) return DIRT_SURFACE;
   return grain < 0.55 ? COBBLE_SURFACE : STONE_SURFACE;
 };
@@ -200,7 +200,7 @@ const bandSurface = (band: StreetBand, wear: Wear): number => {
   const ragged = band.edgeM > -0.6 && band.centerM > CORRIDOR_HALF_M;
   if (ragged && band.course !== 'avenue' && wear.grain > 0.8) return TURF;
   if (band.course === 'avenue') return avenue(band, wear);
-  return band.course === 'lane' ? laneSurface(band, wear) : pathSurface(band, wear);
+  return band.course === 'lane' ? laneSurface(band, wear) : pathSurface(wear);
 };
 
 /** Flags around the well, then cobbles patched with bare earth out to the gutter. */
