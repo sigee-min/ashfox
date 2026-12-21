@@ -9,6 +9,8 @@
 //!   floating origin with checked wide/`f64` math and interpolation-preserving rebasing.
 
 pub mod assets;
+#[cfg(feature = "client")]
+pub mod glb;
 pub mod origin;
 
 use bevy::app::App;
@@ -25,6 +27,11 @@ pub use assets::{
     GAME_ASSETS_FORMAT, GAME_ASSETS_VERSION, GameAssetEntry, GameFileRecord,
     WORLD_HEIGHT_BIN_LAYOUT, WORLD_MANIFEST_SCHEMA_VERSION, WORLD_TIME_STAGES, WorldChunkRef,
     WorldHeightBinFormat, resolve_manifest_relative,
+};
+#[cfg(feature = "client")]
+pub use glb::{
+    AshfoxGlbAssetReader, GlbDecodeLimits, GlbNormalizeError, GlbNormalizeStats, ashfox_glb_source,
+    normalize_glb, register_ashfox_glb_source,
 };
 pub use origin::{
     AshfoxOriginConfig, AshfoxOriginPlugin, CellLocalOffset, DEFAULT_CELL_SIZE_M,
