@@ -90,7 +90,7 @@ interface FaceExtractionResult {
   readonly source?: string;
 }
 
-class ParcelTopologyError extends Error {
+export class ParcelTopologyError extends Error {
   readonly code: string;
   readonly source?: string;
 
@@ -227,6 +227,27 @@ const pointOnSeg = (p: Pt2, a: Pt2, b: Pt2, tol: number): boolean => {
     p[1] >= Math.min(a[1], b[1]) - tol &&
     p[1] <= Math.max(a[1], b[1]) + tol
   );
+};
+
+/** Returns true when `ring` is a convex CCW polygon within relative turn tolerance `eps`. */
+export const isConvexCcwRing = (ring: ParcelRing, eps = 1e-6): boolean => {
+  const n = ring.length;
+  if (n < 3) return false;
+  let hasTurn = false;
+  for (let i = 0; i < n; i += 1) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % n]!;
+    const c = ring[(i + 2) % n]!;
+    const ux = b[0] - a[0];
+    const uz = b[1] - a[1];
+    const vx = c[0] - b[0];
+    const vz = c[1] - b[1];
+    const scale = Math.max(1, Math.hypot(ux, uz) * Math.hypot(vx, vz));
+    const cr = cross2(ux, uz, vx, vz);
+    if (cr < -eps * scale) return false;
+    if (cr > eps * scale) hasTurn = true;
+  }
+  return hasTurn && signedRingArea(ring) > 0;
 };
 
 /** Standard ray-casting point-in-ring test (strict interior or boundary). */

@@ -175,4 +175,38 @@ assert.throws(
   () => pf.extractCorridorFaces([{ id: 'b', a: [NaN, 0], b: [1, 0] }], { source: 'bad.ashfox' }),
   /bad\.ashfox/,
 );
+// Issue #3362: independent setbacks, whole-envelope containment, and convex-CCW precondition.
+const pBase = subdivideCorridorFace(face, { ...base, mode: 'obb' }).parcels[0]!;
+const pts = (...ns: number[]): pf.Pt2[] =>
+  Array.from({ length: ns.length / 2 }, (_, i) => [ns[i * 2]!, ns[i * 2 + 1]!]);
+const mkP = (outer: readonly pf.Pt2[], entryPoint: pf.Pt2, inwardNormal: pf.Pt2, fl: number) => ({
+  ...pBase,
+  outer,
+  frontageLength: fl,
+  inwardNormal,
+  entryPoint,
+  obb: { center: [5, 3] as const, width: fl, depth: 6, angleDeg: 0 },
+});
+const rect = mkP(pts(0, 0, 10, 0, 10, 6, 0, 6), [5, 0], [0, 1], 10);
+const rRect = mkP(
+  pts(0, 0, 10, 0, 10, 6, 0, 6).map(([x, z]) => rot(x, z)),
+  rot(5, 0),
+  rot(0, 1),
+  10,
+);
+const slant = mkP(pts(0, 0, 6, 0, 10, 6, 0, 6), [4, 0], [0, 1], 6);
+const fitCases: [typeof rect, readonly [number, number, number], number | null][] = [
+  [rect, [1, 0, 2], null],
+  [rect, [1, 0.1, 2], null],
+  [rect, [1, 0.1, 1], 1],
+  [rect, [1, 0, 1], 1],
+  [rect, [0, 0, 0], 0],
+  [rRect, [0, 0, 0], 0],
+  [slant, [1, 0.5, 0], 2],
+];
+for (const [p, sb, exp] of fitCases) {
+  assert.equal(fitPoseInParcel(p, [4, 4], sb)?.entryDistanceM ?? null, exp, JSON.stringify(sb));
+}
+const notch = mkP(pts(0, 0, 10, 0, 10, 6, 6, 6, 6, 3, 4, 3, 4, 6, 0, 6), [5, 0], [0, 1], 10);
+assert.throws(() => fitPoseInParcel(notch, [4, 4], [1, 0, 0]), /convex CCW/);
 console.log('worldlife city plan tests ok');
