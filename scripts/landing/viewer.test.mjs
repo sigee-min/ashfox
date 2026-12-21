@@ -532,17 +532,69 @@ try {
         bh.dispose();
         eq(offHero.dataset.ready, undefined, 'backdrop dispose clears stale ready flag');
         offHero.remove();
-        const OrigIO = window.IntersectionObserver;
-        let raceIo = null, bhRace = null;
+        const [OrigIO, origFetch, origMM] = [window.IntersectionObserver, window.fetch, window.matchMedia];
+        const base = viewer.getLifecycleStats();
+        let raceIo = null, bhRace = null, remRace = null, navRace = null, mmListeners = 0;
+        const fetches = [], heldRace = [];
+        const flush = () => new Promise((r) => setTimeout(r, 15));
+        const waitFor = async (n) => { for (let i = 0; i < 40 && fetches.length < n; i += 1) await Promise.resolve(); };
         window.IntersectionObserver = class { constructor(cb) { raceIo = cb; } observe() {} disconnect() {} };
-        const raceHero = Object.assign(document.body.appendChild(document.createElement('div')), { style: 'position:fixed;left:0;top:0;width:64px;height:64px;' });
+        window.matchMedia = (q) => ({ matches: false, media: q, addEventListener: () => { mmListeners += 1; }, removeEventListener: () => { mmListeners -= 1; } });
+        window.fetch = (u, init) => String(u).includes('/race-')
+          ? (fetches.push(String(u)), new Promise((res) => heldRace.push(() => res(new Response(null, { status: 404 })))))
+          : origFetch(u, init);
+        const mkBox = (top) => Object.assign(document.body.appendChild(document.createElement('div')), { style: 'position:fixed;left:0;top:' + top + 'px;width:64px;height:64px;' });
+        const raceHero = mkBox(0), remHero = mkBox(-2000), navHero = mkBox(0);
+        const atBase = (label) => {
+          const s = viewer.getLifecycleStats();
+          eq(s.activeEntries, base.activeEntries, label + ' entries');
+          eq(s.activeContexts, base.activeContexts, label + ' contexts');
+          eq(s.worlds.activeLeases, base.worlds.activeLeases, label + ' leases');
+          eq(s.parkedViews, base.parkedViews, label + ' parked');
+          eq(s.rafActive, base.rafActive, label + ' raf');
+          eq(mmListeners, 0, label + ' listeners');
+        };
         try {
-          const bp = viewer.mountBackdrop(raceHero, '/test-assets/test.world.json');
-          Promise.resolve().then(() => Promise.resolve().then(() => raceIo?.([{ isIntersecting: false }])));
+          const bp = viewer.mountBackdrop(raceHero, '/test-assets/race-1/race.world.json');
+          await waitFor(1);
+          raceIo?.([{ isIntersecting: false }]);
           bhRace = await bp;
-          eq(bhRace, null, 'parked acquire aborts load');
+          ok(typeof bhRace?.dispose === 'function', 'parked acquire retains disposable handle');
           eq(viewer.getLifecycleStats().worlds.activeLeases, 0, 'parked acquire releases lease');
-        } finally { bhRace?.dispose(); window.IntersectionObserver = OrigIO; raceHero.remove(); }
+          eq(viewer.getLifecycleStats().activeEntries, base.activeEntries + 1, 'parked host keeps viewport');
+          eq(mmListeners, 1, 'parked host keeps listener');
+          raceIo?.([{ isIntersecting: true }]);
+          await waitFor(2);
+          eq(fetches.length, 2, 're-entry resumes acquire');
+          bhRace.dispose();
+          raceIo?.([{ isIntersecting: true }]);
+          await flush();
+          eq(fetches.length, 2, 'disposed observer cannot fetch');
+          heldRace.splice(0).forEach((fn) => fn());
+          await flush();
+          atBase('after late completion');
+          remRace = await viewer.mountBackdrop(remHero, '/test-assets/race-2/race.world.json');
+          remHero.remove();
+          raceIo?.([{ isIntersecting: true }]);
+          await flush();
+          eq(fetches.length, 2, 'detached host cannot fetch');
+          remRace.dispose();
+          atBase('after detached dispose');
+          const navP = viewer.mountBackdrop(navHero, '/test-assets/race-3/race.world.json');
+          await waitFor(3);
+          eq(viewer.getLifecycleStats().worlds.activeLeases, 1, 'nav acquire holds lease');
+          viewer.disposeWorldSessions();
+          navRace = await navP;
+          eq(navRace, null, 'nav abort returns null');
+          heldRace.splice(0).forEach((fn) => fn());
+          await flush();
+          atBase('after nav abort');
+        } finally {
+          heldRace.splice(0).forEach((fn) => fn());
+          bhRace?.dispose(); remRace?.dispose(); navRace?.dispose();
+          window.IntersectionObserver = OrigIO; window.fetch = origFetch; window.matchMedia = origMM;
+          raceHero.remove(); remHero.remove(); navHero.remove();
+        }
         eq(await viewer.mountScene(hosts[0], hosts[0].dataset.stageModel, { domain: 'model' }), null, '404 null');
         const sibling = await viewer.mountScene(hosts[1], hosts[1].dataset.stageModel, { domain: 'structure' });
         ok(sibling?.getState().ready, 'sibling mounts'); sibling.dispose();

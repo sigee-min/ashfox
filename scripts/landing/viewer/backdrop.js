@@ -25,17 +25,7 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
   let sharedSession = null;
   let disposed = false;
   let ready = false;
-  const isHostVisible = () => {
-    if (typeof window === 'undefined' || typeof host.getBoundingClientRect !== 'function') {
-      return true;
-    }
-    const r = host.getBoundingClientRect();
-    if (r.width === 0 && r.height === 0) return true;
-    const vh = window.innerHeight || document.documentElement?.clientHeight || 0;
-    const vw = window.innerWidth || document.documentElement?.clientWidth || 0;
-    return r.bottom > 0 && r.right > 0 && (vh === 0 || r.top < vh) && (vw === 0 || r.left < vw);
-  };
-  let parked = !isHostVisible();
+  let parked = false;
   let shadowFrames = 0;
   const target = new THREE.Vector3();
   let worldSize = 0;
@@ -65,7 +55,6 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
   const onReducedChange = () => {
     if (ready && !disposed && !parked) wakeViewportScheduler();
   };
-  reduced.addEventListener?.('change', onReducedChange);
 
   const headerPx =
     typeof window !== 'undefined' && typeof getComputedStyle === 'function'
@@ -101,6 +90,7 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
         parked = true;
         releaseRuntime();
       } else if (parked) {
+        if (host.isConnected === false) return;
         parked = false;
         void loadWorld();
       }
@@ -117,15 +107,17 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
       if (!world.render(camera)) renderSceneWithLayers(scene, camera, renderer);
     },
   });
+  parked = !vp.isVisible;
+  reduced.addEventListener?.('change', onReducedChange);
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    parked = true;
     reduced.removeEventListener?.('change', onReducedChange);
     releaseRuntime();
-    sharedSession?.release();
-    sharedSession = null;
     vp.dispose();
   };
+  const handle = { dispose };
 
   const ensureSession = async (signal, mySeq) => {
     if (sharedSession) return sharedSession;
@@ -182,14 +174,17 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
       world.attachAtmosphere(vp.renderer, camera);
       ready = true;
       shadowFrames = 0;
-      vp.renderNow(0);
-      wakeViewportScheduler();
       host.dataset.ready = 'true';
       delete host.dataset.failed;
-      return { dispose };
+      vp.renderNow(0);
+      wakeViewportScheduler();
+      return handle;
     } catch (error) {
       localRuntime?.dispose();
-      if (error?.name === 'AbortError' || mySeq !== loadSeq || disposed || parked) return null;
+      if (error?.name === 'AbortError' || mySeq !== loadSeq || disposed || parked) {
+        if (error?.name === 'AbortError' && !disposed && !parked && mySeq === loadSeq) dispose();
+        return null;
+      }
       dispose();
       host.dataset.failed = 'true';
       if (
@@ -203,6 +198,11 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
     }
   };
 
-  if (parked) return { dispose };
-  return loadWorld();
+  if (parked) return handle;
+  const initialSeq = loadSeq + 1;
+  const mounted = await loadWorld();
+  if (disposed) return null;
+  if (mounted || parked || loadSeq !== initialSeq) return handle;
+  dispose();
+  return null;
 };
