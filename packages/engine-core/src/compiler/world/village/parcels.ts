@@ -168,6 +168,7 @@ export const partitionSettlementCorridors = (
     for (let i = 1; i < pts.length; i += 1) {
       segments.push({
         id: `${edge.id}_${i - 1}`,
+        parentId: edge.id,
         a: pts[i - 1]!,
         b: pts[i]!,
         kind: 'surface',

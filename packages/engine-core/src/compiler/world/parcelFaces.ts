@@ -12,8 +12,27 @@
 export type Pt2 = readonly [number, number];
 export type ParcelRing = readonly Pt2[];
 
+export type CorridorBoundaryKind = 'surface' | 'boundary';
+
+export interface CorridorBoundarySource {
+  readonly segmentId: string;
+  readonly parentId: string;
+  readonly kind: CorridorBoundaryKind;
+}
+
+/** Usable boundary line segment on the clipped face carrying exact source provenance. */
+export interface CorridorBoundarySegment {
+  readonly a: Pt2;
+  readonly b: Pt2;
+  readonly offsetM: number;
+  readonly kind: CorridorBoundaryKind;
+  readonly sources: readonly CorridorBoundarySource[];
+}
+
 export interface CorridorSegmentInput {
   readonly id: string;
+  /** Exact parent corridor/street ID; defaults to `id` when omitted. */
+  readonly parentId?: string;
   readonly a: Pt2;
   readonly b: Pt2;
   readonly level?: number;
@@ -57,6 +76,7 @@ export interface CorridorFace {
   readonly area: number;
   readonly grossArea: number;
   readonly edgeIds: readonly string[];
+  readonly boundarySegments: readonly CorridorBoundarySegment[];
   readonly level: number;
   readonly clippedSetbackArea: number;
   readonly clippedProtectedArea: number;
@@ -480,6 +500,7 @@ const triangulateFace = (
 
 interface NormalizedSeg {
   readonly id: string;
+  readonly parentId: string;
   readonly a: Pt2;
   readonly b: Pt2;
   readonly level: number;
@@ -487,6 +508,19 @@ interface NormalizedSeg {
   readonly planeKey: string;
   readonly width: number;
 }
+
+const cmpCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+const compareBoundarySources = (a: CorridorBoundarySource, b: CorridorBoundarySource): number =>
+  (a.kind === b.kind ? 0 : a.kind === 'surface' ? -1 : 1) ||
+  cmpCodeUnit(a.parentId, b.parentId) ||
+  cmpCodeUnit(a.segmentId, b.segmentId);
+
+const sourceOfSeg = (seg: NormalizedSeg): CorridorBoundarySource => ({
+  segmentId: seg.id,
+  parentId: seg.parentId,
+  kind: seg.kind === 'boundary' ? 'boundary' : 'surface',
+});
 
 const normalizeSegments = (
   segments: readonly CorridorSegmentInput[],
@@ -535,7 +569,16 @@ const normalizeSegments = (
           ? `tunnel:${level}`
           : `surface:${level}`;
     const [p0, p1] = ptLess(a, b, tol) ? [a, b] : [b, a];
-    out.push({ id: s.id, a: p0, b: p1, level, kind, planeKey, width });
+    out.push({
+      id: s.id,
+      parentId: s.parentId ?? s.id,
+      a: p0,
+      b: p1,
+      level,
+      kind,
+      planeKey,
+      width,
+    });
   }
   return out;
 };
@@ -586,6 +629,7 @@ interface PlanarEdge {
   readonly a: string;
   readonly b: string;
   readonly ids: string[];
+  readonly sources: CorridorBoundarySource[];
   width: number;
 }
 
@@ -650,12 +694,20 @@ const addSplitEdge = (
   const [e0, e1] = ku < kv ? [ku, kv] : [kv, ku];
   const ek = `${e0}|${e1}`;
   const existing = edgeMap.get(ek);
+  const src = sourceOfSeg(seg);
   if (existing) {
     if (!existing.ids.includes(seg.id)) existing.ids.push(seg.id);
+    if (
+      !existing.sources.some(
+        (s) => s.segmentId === src.segmentId && s.parentId === src.parentId && s.kind === src.kind,
+      )
+    ) {
+      existing.sources.push(src);
+    }
     existing.width = Math.max(existing.width, seg.width);
     return true;
   }
-  edgeMap.set(ek, { a: e0, b: e1, ids: [seg.id], width: seg.width });
+  edgeMap.set(ek, { a: e0, b: e1, ids: [seg.id], sources: [src], width: seg.width });
   return false;
 };
 
@@ -683,7 +735,10 @@ const nodePlaneSegments = (
       }
     }
   });
-  for (const e of edgeMap.values()) e.ids.sort();
+  for (const e of edgeMap.values()) {
+    e.ids.sort();
+    e.sources.sort(compareBoundarySources);
+  }
   return { vertices, edges: [...edgeMap.values()], mergedCoincidentCount };
 };
 
@@ -721,14 +776,71 @@ interface HalfEdge {
   twin: number;
 }
 
+interface CycleEdgeRef {
+  readonly a: Pt2;
+  readonly b: Pt2;
+  readonly edge: PlanarEdge;
+}
+
+interface TracedOuterRing {
+  readonly ring: ParcelRing;
+  readonly area: number;
+  readonly edgeIds: string[];
+  readonly widths: number[];
+  readonly boundaryEdges: readonly CycleEdgeRef[];
+}
+
+interface TracedHoleRing {
+  readonly ring: ParcelRing;
+  readonly boundaryEdges: readonly CycleEdgeRef[];
+}
+
+const makeBoundarySegment = (
+  ref: CycleEdgeRef,
+  setbackM: number,
+): CorridorBoundarySegment | null => {
+  const dx = ref.b[0] - ref.a[0];
+  const dz = ref.b[1] - ref.a[1];
+  const len = Math.hypot(dx, dz);
+  if (len < 1e-8) return null;
+  const offsetM = Math.max(0, ref.edge.width * 0.5 + setbackM);
+  const nx = (-dz / len) * offsetM;
+  const nz = (dx / len) * offsetM;
+  const sources = ref.edge.sources;
+  return {
+    a: [ref.a[0] + nx, ref.a[1] + nz],
+    b: [ref.b[0] + nx, ref.b[1] + nz],
+    offsetM,
+    kind: sources[0]?.kind ?? 'boundary',
+    sources,
+  };
+};
+
+const compareBoundarySegments = (
+  a: CorridorBoundarySegment,
+  b: CorridorBoundarySegment,
+): number => {
+  const sa = a.sources[0];
+  const sb = b.sources[0];
+  return (
+    (a.kind === b.kind ? 0 : a.kind === 'surface' ? -1 : 1) ||
+    cmpCodeUnit(sa?.parentId ?? '', sb?.parentId ?? '') ||
+    cmpCodeUnit(sa?.segmentId ?? '', sb?.segmentId ?? '') ||
+    a.a[0] - b.a[0] ||
+    a.a[1] - b.a[1] ||
+    a.b[0] - b.b[0] ||
+    a.b[1] - b.b[1]
+  );
+};
+
 const traceHalfEdgeCycles = (
   vertices: ReadonlyMap<string, Pt2>,
   edges: readonly PlanarEdge[],
   tol: number,
   areaTol: number,
 ): {
-  readonly outerRings: { ring: ParcelRing; area: number; edgeIds: string[]; widths: number[] }[];
-  readonly holeRings: ParcelRing[];
+  readonly outerRings: TracedOuterRing[];
+  readonly holeRings: TracedHoleRing[];
 } => {
   const halfEdges: HalfEdge[] = [];
   const outgoing = new Map<string, number[]>();
@@ -763,21 +875,25 @@ const traceHalfEdgeCycles = (
     list.sort((i, j) => halfEdges[i]!.angle - halfEdges[j]!.angle);
   }
   const visited = new Uint8Array(halfEdges.length);
-  const outerRings: { ring: ParcelRing; area: number; edgeIds: string[]; widths: number[] }[] = [];
-  const holeRings: ParcelRing[] = [];
+  const outerRings: TracedOuterRing[] = [];
+  const holeRings: TracedHoleRing[] = [];
   for (let start = 0; start < halfEdges.length; start += 1) {
     if (visited[start]) continue;
     const pts: Pt2[] = [];
     const edgeSet = new Set<string>();
     const widths: number[] = [];
+    const boundaryEdges: CycleEdgeRef[] = [];
     let cur = start;
     let steps = 0;
     while (!visited[cur] && steps++ <= halfEdges.length) {
       visited[cur] = 1;
       const he = halfEdges[cur]!;
-      pts.push(vertices.get(he.from)!);
+      const fromPt = vertices.get(he.from)!;
+      const toPt = vertices.get(he.to)!;
+      pts.push(fromPt);
       for (const id of he.edge.ids) edgeSet.add(id);
       widths.push(he.edge.width);
+      boundaryEdges.push({ a: fromPt, b: toPt, edge: he.edge });
       const list = outgoing.get(he.to)!;
       const twinPos = list.indexOf(he.twin);
       cur = list[(twinPos - 1 + list.length) % list.length]!;
@@ -790,9 +906,13 @@ const traceHalfEdgeCycles = (
         area: sa,
         edgeIds: [...edgeSet].sort(),
         widths,
+        boundaryEdges,
       });
     } else if (sa < -areaTol) {
-      holeRings.push(canonicalizeRing(pts, 'cw', tol));
+      holeRings.push({
+        ring: canonicalizeRing(pts, 'cw', tol),
+        boundaryEdges,
+      });
     }
   }
   return { outerRings, holeRings };
@@ -908,8 +1028,8 @@ const clipFaceProtected = (
 };
 
 const buildCorridorFace = (
-  o: { ring: ParcelRing; area: number; edgeIds: string[]; widths: number[] },
-  rawHoles: readonly ParcelRing[],
+  o: TracedOuterRing,
+  rawHoles: readonly TracedHoleRing[],
   extraHoles: readonly ProtectedAreaInput[],
   clipZones: readonly ProtectedAreaInput[],
   kept: readonly PlanarEdge[],
@@ -919,7 +1039,7 @@ const buildCorridorFace = (
   tol: number,
   areaTol: number,
 ): CorridorFace | null => {
-  const holes = [...rawHoles];
+  const holes = rawHoles.map((h) => h.ring);
   for (const eh of extraHoles) {
     if (pointInRing(eh.ring[0]!, o.ring, tol)) holes.push(canonicalizeRing(eh.ring, 'cw', tol));
   }
@@ -935,6 +1055,18 @@ const buildCorridorFace = (
   cells = prot.cells;
   const area = cells.reduce((s, c) => s + ringArea(c), 0);
   if (area <= areaTol) return null;
+  const boundarySegments: CorridorBoundarySegment[] = [];
+  for (const ref of o.boundaryEdges) {
+    const seg = makeBoundarySegment(ref, setbackM);
+    if (seg) boundarySegments.push(seg);
+  }
+  for (const h of rawHoles) {
+    for (const ref of h.boundaryEdges) {
+      const seg = makeBoundarySegment(ref, setbackM);
+      if (seg) boundarySegments.push(seg);
+    }
+  }
+  boundarySegments.sort(compareBoundarySegments);
   return {
     id: ringId('face', o.ring, tol),
     outer: o.ring,
@@ -943,6 +1075,7 @@ const buildCorridorFace = (
     area,
     grossArea,
     edgeIds: o.edgeIds,
+    boundarySegments,
     level,
     clippedSetbackArea,
     clippedProtectedArea: prot.clipped,
@@ -963,11 +1096,11 @@ const extractPlaneFaces = (
   const { kept, dangling } = pruneDanglingEdges(noded.edges);
   const { outerRings, holeRings } = traceHalfEdgeCycles(noded.vertices, kept, tol, areaTol);
   const sortedOuters = [...outerRings].sort((a, b) => a.area - b.area);
-  const faceHoles = sortedOuters.map(() => [] as ParcelRing[]);
+  const faceHoles = sortedOuters.map(() => [] as TracedHoleRing[]);
   for (const h of holeRings) {
-    const ha = ringArea(h);
+    const ha = ringArea(h.ring);
     const ownerIdx = sortedOuters.findIndex(
-      (o) => o.area > ha + areaTol && pointInRing(h[0]!, o.ring, tol),
+      (o) => o.area > ha + areaTol && pointInRing(h.ring[0]!, o.ring, tol),
     );
     if (ownerIdx >= 0) faceHoles[ownerIdx]!.push(h);
   }

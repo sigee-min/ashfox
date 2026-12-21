@@ -20,6 +20,8 @@ import {
   ringArea,
   ringCentroid,
   ringId,
+  type CorridorBoundaryKind,
+  type CorridorBoundarySegment,
   type CorridorFace,
   type ParcelRing,
   type Pt2,
@@ -44,12 +46,21 @@ export interface ParcelRecipe {
   readonly areaTol?: number;
 }
 
+export type ResidualReason =
+  | 'below_min_area'
+  | 'above_max_area'
+  | 'below_min_frontage'
+  | 'above_max_frontage'
+  | 'no_frontage'
+  | 'degenerate'
+  | 'clip_budget';
+
 export interface ResidualPolygon {
   readonly id: string;
   readonly faceId: string;
   readonly outer: ParcelRing;
   readonly area: number;
-  readonly reason: 'below_min_area' | 'below_min_frontage' | 'degenerate' | 'clip_budget';
+  readonly reason: ResidualReason;
 }
 
 export interface OrientedParcel {
@@ -63,7 +74,14 @@ export interface OrientedParcel {
   readonly frontageAngleDeg: number;
   readonly inwardNormal: Pt2;
   readonly entryPoint: Pt2;
+  /** Exact parent corridor/street ID of the physical frontage segment. */
   readonly entryEdgeId: string;
+  /** Exact segment ID of the physical frontage segment. */
+  readonly entrySegmentId: string;
+  /** Explicit distinction between a real corridor/street (`'surface'`) and synthetic `'boundary'`. */
+  readonly entryKind: CorridorBoundaryKind;
+  /** Exact parent street ID when `entryKind === 'surface'`, otherwise `null`. */
+  readonly entryStreetId: string | null;
   readonly useTag: string;
   readonly adjacentIds: readonly string[];
   readonly orientationDeg: number;
@@ -103,8 +121,14 @@ interface FittedParcelPose {
 const DEFAULT_MAX_DEPTH = 10;
 const DEFAULT_MAX_SITES = 64;
 const DEFAULT_MAX_CLIPS = 512;
+/** Default area tolerance in m² for sliver discarding and area conservation checks. */
 const DEFAULT_AREA_TOL = 1e-2;
+/** Inclusive range tolerance in m² for clipped parcel area bounds. */
+const AREA_RANGE_TOL = 1e-4;
+/** Collinearity and overlap tolerance in metres for matching edges to boundary provenance. */
 const SHARED_EDGE_TOL = 1e-3;
+/** Inclusive range tolerance in metres for clipped parcel frontage bounds. */
+const FRONTAGE_TOL = 1e-3;
 
 const hashSeed = (seed: number, index: number, salt: number): number => {
   let h = (seed ^ Math.imul(index + 1, 0x9e3779b1) ^ Math.imul(salt + 17, 0x85ebca6b)) >>> 0;
@@ -425,35 +449,164 @@ const splitVoronoi = (
   return out;
 };
 
-const frontageEdgeOf = (
-  ring: ParcelRing,
-  faceOuter: ParcelRing,
-): { a: Pt2; b: Pt2; len: number } => {
-  let bestOuter = { a: ring[0]!, b: ring[1 % ring.length]!, len: 0 };
-  let bestAny = bestOuter;
-  for (let i = 0; i < ring.length; i += 1) {
-    const a = ring[i]!;
-    const b = ring[(i + 1) % ring.length]!;
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (len > bestAny.len) bestAny = { a, b, len };
-    let onFaceBoundary = false;
-    for (let j = 0; j < faceOuter.length; j += 1) {
-      if (
-        edgesShareOverlap(
-          a,
-          b,
-          faceOuter[j]!,
-          faceOuter[(j + 1) % faceOuter.length]!,
-          SHARED_EDGE_TOL,
-        )
-      ) {
-        onFaceBoundary = true;
-        break;
+const cmpCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+interface ResolvedFrontage {
+  readonly a: Pt2;
+  readonly b: Pt2;
+  readonly len: number;
+  readonly entryPoint: Pt2;
+  readonly parentId: string;
+  readonly segmentId: string;
+  readonly kind: CorridorBoundaryKind;
+}
+
+const edgeOverlapSegment = (
+  a0: Pt2,
+  a1: Pt2,
+  b0: Pt2,
+  b1: Pt2,
+  tol: number,
+): { readonly a: Pt2; readonly b: Pt2; readonly len: number } | null => {
+  const dx = a1[0] - a0[0];
+  const dz = a1[1] - a0[1];
+  const len = Math.hypot(dx, dz);
+  if (len <= tol) return null;
+  // Require matching half-edge orientation so the face/parcel interior stays on the left.
+  if (dx * (b1[0] - b0[0]) + dz * (b1[1] - b0[1]) <= 0) return null;
+  const ux = dx / len;
+  const uz = dz / len;
+  const perp = (p: Pt2) => Math.abs((p[0] - a0[0]) * -uz + (p[1] - a0[1]) * ux);
+  if (perp(b0) > tol || perp(b1) > tol) return null;
+  const proj = (p: Pt2) => (p[0] - a0[0]) * ux + (p[1] - a0[1]) * uz;
+  const t0 = Math.max(0, Math.min(len, Math.min(proj(b0), proj(b1))));
+  const t1 = Math.max(0, Math.min(len, Math.max(proj(b0), proj(b1))));
+  const overlap = t1 - t0;
+  if (overlap <= tol) return null;
+  return {
+    a: [a0[0] + ux * t0, a0[1] + uz * t0],
+    b: [a0[0] + ux * t1, a0[1] + uz * t1],
+    len: overlap,
+  };
+};
+
+interface SpanInterval {
+  readonly t0: number;
+  readonly t1: number;
+  readonly segmentId: string;
+}
+
+const mergeFrontageIntervals = (
+  a0: Pt2,
+  ux: number,
+  uz: number,
+  parentId: string,
+  kind: CorridorBoundaryKind,
+  intervals: SpanInterval[],
+): ResolvedFrontage[] => {
+  intervals.sort((x, y) => x.t0 - y.t0 || cmpCodeUnit(x.segmentId, y.segmentId));
+  const out: ResolvedFrontage[] = [];
+  let cur = intervals[0]!;
+  let bestSeg = cur.segmentId;
+  let bestLen = cur.t1 - cur.t0;
+  const flush = () => {
+    const a: Pt2 = [a0[0] + ux * cur.t0, a0[1] + uz * cur.t0];
+    const b: Pt2 = [a0[0] + ux * cur.t1, a0[1] + uz * cur.t1];
+    out.push({
+      a,
+      b,
+      len: cur.t1 - cur.t0,
+      entryPoint: [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5],
+      parentId,
+      segmentId: bestSeg,
+      kind,
+    });
+  };
+  for (let i = 1; i < intervals.length; i += 1) {
+    const next = intervals[i]!;
+    const nLen = next.t1 - next.t0;
+    if (next.t0 <= cur.t1 + SHARED_EDGE_TOL) {
+      cur = { t0: cur.t0, t1: Math.max(cur.t1, next.t1), segmentId: cur.segmentId };
+      if (nLen > bestLen) {
+        bestLen = nLen;
+        bestSeg = next.segmentId;
       }
+      continue;
     }
-    if (onFaceBoundary && len > bestOuter.len) bestOuter = { a, b, len };
+    flush();
+    cur = next;
+    bestSeg = next.segmentId;
+    bestLen = nLen;
   }
-  return bestOuter.len > SHARED_EDGE_TOL ? bestOuter : bestAny;
+  flush();
+  return out;
+};
+
+const collectEdgeFrontages = (
+  a0: Pt2,
+  a1: Pt2,
+  boundarySegments: readonly CorridorBoundarySegment[],
+): ResolvedFrontage[] => {
+  const dx = a1[0] - a0[0];
+  const dz = a1[1] - a0[1];
+  const len = Math.hypot(dx, dz);
+  if (len <= SHARED_EDGE_TOL) return [];
+  const ux = dx / len;
+  const uz = dz / len;
+  const grouped = new Map<
+    string,
+    { parentId: string; kind: CorridorBoundaryKind; intervals: SpanInterval[] }
+  >();
+  for (const seg of boundarySegments) {
+    const primary = seg.sources[0];
+    if (!primary) continue;
+    const hit = edgeOverlapSegment(a0, a1, seg.a, seg.b, SHARED_EDGE_TOL);
+    if (!hit) continue;
+    const t0 = (hit.a[0] - a0[0]) * ux + (hit.a[1] - a0[1]) * uz;
+    const t1 = (hit.b[0] - a0[0]) * ux + (hit.b[1] - a0[1]) * uz;
+    const key = `${primary.kind}\0${primary.parentId}`;
+    const entry = grouped.get(key) ?? {
+      parentId: primary.parentId,
+      kind: primary.kind,
+      intervals: [],
+    };
+    entry.intervals.push({ t0, t1, segmentId: primary.segmentId });
+    grouped.set(key, entry);
+  }
+  const out: ResolvedFrontage[] = [];
+  for (const g of grouped.values()) {
+    out.push(...mergeFrontageIntervals(a0, ux, uz, g.parentId, g.kind, g.intervals));
+  }
+  return out;
+};
+
+const compareFrontageChoice = (a: ResolvedFrontage, b: ResolvedFrontage): number =>
+  b.len - a.len ||
+  cmpCodeUnit(a.parentId, b.parentId) ||
+  cmpCodeUnit(a.segmentId, b.segmentId) ||
+  a.entryPoint[0] - b.entryPoint[0] ||
+  a.entryPoint[1] - b.entryPoint[1];
+
+const resolveParcelFrontage = (
+  ring: ParcelRing,
+  boundarySegments: readonly CorridorBoundarySegment[],
+  minFront: number,
+  maxFront: number,
+): ResolvedFrontage | null => {
+  const candidates: ResolvedFrontage[] = [];
+  for (let i = 0; i < ring.length; i += 1) {
+    candidates.push(
+      ...collectEdgeFrontages(ring[i]!, ring[(i + 1) % ring.length]!, boundarySegments),
+    );
+  }
+  if (!candidates.length) return null;
+  const surface = candidates.filter((c) => c.kind === 'surface');
+  const pool = surface.length > 0 ? surface : candidates;
+  const inRange = pool.filter(
+    (c) => c.len >= minFront - FRONTAGE_TOL && c.len <= maxFront + FRONTAGE_TOL,
+  );
+  const chosen = (inRange.length > 0 ? inRange : pool).sort(compareFrontageChoice);
+  return chosen[0]!;
 };
 
 const computeObb = (ring: ParcelRing, angleRad: number) => {
@@ -528,15 +681,163 @@ const computeAdjacency = (parcels: readonly OrientedParcel[]): readonly Oriented
   return parcels.map((p, i) => ({ ...p, adjacentIds: [...adj[i]!].sort() }));
 };
 
+type CandidateEval =
+  | { readonly ok: true; readonly area: number; readonly frontage: ResolvedFrontage }
+  | {
+      readonly ok: false;
+      readonly area: number;
+      readonly reason: ResidualReason;
+      readonly frontage: ResolvedFrontage | null;
+    };
+
+interface AcceptCtx {
+  readonly boundarySegments: readonly CorridorBoundarySegment[];
+  readonly minArea: number;
+  readonly maxArea: number;
+  readonly minFront: number;
+  readonly maxFront: number;
+  readonly areaTol: number;
+  readonly areaRangeTol: number;
+  readonly maxDepth: number;
+  readonly budget: { remaining: number };
+}
+
+/** Single canonical acceptance check shared by all subdivision strategies. */
+const evaluateCandidate = (outer: ParcelRing, ctx: AcceptCtx): CandidateEval => {
+  const area = ringArea(outer);
+  if (outer.length < 3 || !Number.isFinite(area) || area <= ctx.areaTol) {
+    return {
+      ok: false,
+      area: Number.isFinite(area) ? area : 0,
+      reason: 'degenerate',
+      frontage: null,
+    };
+  }
+  const frontage = resolveParcelFrontage(outer, ctx.boundarySegments, ctx.minFront, ctx.maxFront);
+  if (!frontage) return { ok: false, area, reason: 'no_frontage', frontage: null };
+  if (area < ctx.minArea - ctx.areaRangeTol) {
+    return { ok: false, area, reason: 'below_min_area', frontage };
+  }
+  if (area > ctx.maxArea + ctx.areaRangeTol) {
+    return { ok: false, area, reason: 'above_max_area', frontage };
+  }
+  if (frontage.len < ctx.minFront - FRONTAGE_TOL) {
+    return { ok: false, area, reason: 'below_min_frontage', frontage };
+  }
+  if (frontage.len > ctx.maxFront + FRONTAGE_TOL) {
+    return { ok: false, area, reason: 'above_max_frontage', frontage };
+  }
+  return { ok: true, area, frontage };
+};
+
+const longestRingAxis = (
+  ring: ParcelRing,
+): { readonly a: Pt2; readonly b: Pt2; readonly len: number } => {
+  let bestLen = 0;
+  let bestA = ring[0]!;
+  let bestB = ring[1 % ring.length]!;
+  for (let i = 0; i < ring.length; i += 1) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % ring.length]!;
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (len > bestLen) {
+      bestLen = len;
+      bestA = a;
+      bestB = b;
+    }
+  }
+  return { a: bestA, b: bestB, len: bestLen };
+};
+
+const splitOversizedRing = (
+  outer: ParcelRing,
+  ev: Extract<CandidateEval, { readonly ok: false }>,
+  ctx: AcceptCtx,
+): readonly ParcelRing[] | null => {
+  const isOverFront = ev.reason === 'above_max_frontage' && ev.frontage !== null;
+  const isOverArea = ev.reason === 'above_max_area';
+  if (!isOverFront && !isOverArea) return null;
+  if (ctx.budget.remaining <= 0) return null;
+  ctx.budget.remaining -= 1;
+  const axis = isOverFront ? ev.frontage! : longestRingAxis(outer);
+  const dx = axis.b[0] - axis.a[0];
+  const dz = axis.b[1] - axis.a[1];
+  const len = Math.hypot(dx, dz);
+  if (len <= SHARED_EDGE_TOL * 2) return null;
+  const t =
+    isOverFront && len > ctx.maxFront * 2 ? Math.max(0.25, Math.min(0.5, ctx.maxFront / len)) : 0.5;
+  const basePt: Pt2 = isOverFront ? [axis.a[0] + dx * t, axis.a[1] + dz * t] : ringCentroid(outer);
+  const lineEnd: Pt2 = [basePt[0] - dz, basePt[1] + dx];
+  const left = canonicalizeRing(clipConvexHalfPlane(outer, basePt, lineEnd, 1), 'ccw');
+  const right = canonicalizeRing(clipConvexHalfPlane(outer, basePt, lineEnd, -1), 'ccw');
+  if (left.length < 3 || right.length < 3) return null;
+  if (ringArea(left) <= ctx.areaTol || ringArea(right) <= ctx.areaTol) return null;
+  return [left, right];
+};
+
+const partitionWithLimits = (
+  outer: ParcelRing,
+  depth: number,
+  ctx: AcceptCtx,
+): {
+  readonly accepted: {
+    readonly outer: ParcelRing;
+    readonly area: number;
+    readonly frontage: ResolvedFrontage;
+  }[];
+  readonly residuals: ResidualPolygon[];
+  readonly faceId: string;
+} => {
+  const ev = evaluateCandidate(outer, ctx);
+  if (ev.ok) {
+    return {
+      accepted: [{ outer, area: ev.area, frontage: ev.frontage }],
+      residuals: [],
+      faceId: '',
+    };
+  }
+  const canSplit = ev.reason === 'above_max_area' || ev.reason === 'above_max_frontage';
+  if (canSplit && depth < ctx.maxDepth) {
+    if (ctx.budget.remaining <= 0) {
+      return {
+        accepted: [],
+        residuals: [
+          { id: ringId('res', outer), faceId: '', outer, area: ev.area, reason: 'clip_budget' },
+        ],
+        faceId: '',
+      };
+    }
+    const split = splitOversizedRing(outer, ev, ctx);
+    if (split) {
+      const a = partitionWithLimits(split[0]!, depth + 1, ctx);
+      const b = partitionWithLimits(split[1]!, depth + 1, ctx);
+      if (a.accepted.length + b.accepted.length > 0) {
+        return {
+          accepted: [...a.accepted, ...b.accepted],
+          residuals: [...a.residuals, ...b.residuals],
+          faceId: '',
+        };
+      }
+    }
+  }
+  return {
+    accepted: [],
+    residuals: [{ id: ringId('res', outer), faceId: '', outer, area: ev.area, reason: ev.reason }],
+    faceId: '',
+  };
+};
+
 /**
  * Subdivides a single extracted `CorridorFace` into oriented parcels and explicit residuals.
- * Guarantees exact area accounting `|face.area - (sum(parcels) + sum(residuals))| <= areaTol`.
+ * Guarantees exact area accounting `|face.area - (sum(parcels) + sum(residuals))| <= areaTol`
+ * and enforces both inclusive area and frontage bounds on actual clipped geometry.
  */
 export const subdivideCorridorFace = (
   face: CorridorFace,
   recipe: ParcelRecipe,
 ): ParcelSubdivisionResult => {
   const areaTol = recipe.areaTol ?? DEFAULT_AREA_TOL;
+  const areaRangeTol = Math.min(areaTol, AREA_RANGE_TOL);
   const budget = { remaining: recipe.maxClips ?? DEFAULT_MAX_CLIPS };
   const angleRad = computeOrientationRad(face, recipe);
   const raw =
@@ -546,55 +847,50 @@ export const subdivideCorridorFace = (
         ? splitVoronoi(face, angleRad, recipe, budget, areaTol)
         : splitObb(face.cells, angleRad, recipe, budget, areaTol);
 
-  const [minArea] = recipe.parcelArea;
-  const [minFront] = recipe.frontageBounds;
+  const [minArea, maxArea] = recipe.parcelArea;
+  const [minFront, maxFront] = recipe.frontageBounds;
   const uses = recipe.uses.length > 0 ? recipe.uses : ['parcel'];
+  const acceptCtx: AcceptCtx = {
+    boundarySegments: face.boundarySegments,
+    minArea,
+    maxArea,
+    minFront,
+    maxFront,
+    areaTol,
+    areaRangeTol,
+    maxDepth: recipe.maxDepth ?? DEFAULT_MAX_DEPTH,
+    budget,
+  };
   const parcels: OrientedParcel[] = [];
   const residuals: ResidualPolygon[] = [];
-  const entryEdgeId = face.edgeIds[0] ?? face.id;
 
   const canonical = raw
     .map((r) => canonicalizeRing(r, 'ccw'))
     .filter((r) => r.length >= 3)
     .sort((a, b) => a[0]![0] - b[0]![0] || a[0]![1] - b[0]![1] || ringArea(b) - ringArea(a));
 
-  canonical.forEach((outer, idx) => {
-    const area = ringArea(outer);
+  const acceptedEntries: {
+    readonly outer: ParcelRing;
+    readonly area: number;
+    readonly frontage: ResolvedFrontage;
+  }[] = [];
+  for (const ring of canonical) {
+    const out = partitionWithLimits(ring, 0, acceptCtx);
+    acceptedEntries.push(...out.accepted);
+    for (const r of out.residuals) residuals.push({ ...r, faceId: face.id });
+  }
+  acceptedEntries.sort(
+    (a, b) => a.outer[0]![0] - b.outer[0]![0] || a.outer[0]![1] - b.outer[0]![1] || b.area - a.area,
+  );
+  residuals.sort(
+    (a, b) => a.outer[0]![0] - b.outer[0]![0] || a.outer[0]![1] - b.outer[0]![1] || b.area - a.area,
+  );
+
+  acceptedEntries.forEach(({ outer, area, frontage }, idx) => {
     const id = ringId('parcel', outer);
-    if (area <= areaTol) {
-      residuals.push({
-        id: ringId('res', outer),
-        faceId: face.id,
-        outer,
-        area,
-        reason: 'degenerate',
-      });
-      return;
-    }
-    const front = frontageEdgeOf(outer, face.outer);
-    if (area < minArea) {
-      residuals.push({
-        id: ringId('res', outer),
-        faceId: face.id,
-        outer,
-        area,
-        reason: 'below_min_area',
-      });
-      return;
-    }
-    if (front.len < minFront) {
-      residuals.push({
-        id: ringId('res', outer),
-        faceId: face.id,
-        outer,
-        area,
-        reason: 'below_min_frontage',
-      });
-      return;
-    }
-    const dx = front.b[0] - front.a[0];
-    const dz = front.b[1] - front.a[1];
-    const len = Math.max(1e-8, front.len);
+    const dx = frontage.b[0] - frontage.a[0];
+    const dz = frontage.b[1] - frontage.a[1];
+    const len = Math.max(1e-8, frontage.len);
     // CCW outer ring has interior on the LEFT of edge a->b: `(-dz/len, dx/len)`.
     // Front door faces outward toward the street (`-inwardNormal`), matching Ashfox facingDeg.
     const inwardNormal: Pt2 = [-dz / len, dx / len];
@@ -608,12 +904,15 @@ export const subdivideCorridorFace = (
       outer,
       area,
       centroid: ringCentroid(outer),
-      frontageEdge: [front.a, front.b],
-      frontageLength: front.len,
+      frontageEdge: [frontage.a, frontage.b],
+      frontageLength: frontage.len,
       frontageAngleDeg,
       inwardNormal,
-      entryPoint: [(front.a[0] + front.b[0]) * 0.5, (front.a[1] + front.b[1]) * 0.5],
-      entryEdgeId,
+      entryPoint: frontage.entryPoint,
+      entryEdgeId: frontage.parentId,
+      entrySegmentId: frontage.segmentId,
+      entryKind: frontage.kind,
+      entryStreetId: frontage.kind === 'surface' ? frontage.parentId : null,
       useTag: uses[useIdx]!,
       adjacentIds: [],
       orientationDeg: normDeg((angleRad * 180) / Math.PI),

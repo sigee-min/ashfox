@@ -202,6 +202,7 @@ const facesRequest = (req: BuildingRequest, inward: Xz): boolean =>
 const parcelCandidates = (ctx: SitePlanCtx, req: BuildingRequest): ScoredSiteCandidate[] => {
   const recipe = resolveSettlementRecipe(ctx.spec, ctx.theme, 0);
   const { parcels } = partitionSettlementCorridors(ctx);
+  const edgeById = new Map(ctx.edges.map((e) => [e.id, e]));
   const reqTags = req.building?.tags ?? [];
   const hasSharedUseTag = reqTags.length > 0 && recipe.uses.some((u) => reqTags.includes(u));
   const out: ScoredSiteCandidate[] = [];
@@ -217,7 +218,10 @@ const parcelCandidates = (ctx: SitePlanCtx, req: BuildingRequest): ScoredSiteCan
       req.facingDeg ?? pose.facingDeg,
       req,
     );
-    const edge = ctx.edges.find((e) => parcel.entryEdgeId.startsWith(e.id));
+    const edge =
+      parcel.entryKind === 'surface' && parcel.entryStreetId !== null
+        ? edgeById.get(parcel.entryStreetId)
+        : undefined;
     const street: Pick<StreetEdge, 'id' | 'rank'> = edge ?? OPEN_GROUND;
     const at: Xz = [site.position[0], site.position[2]];
     const dist = Math.hypot(at[0] - ctx.plazaCenter[0], at[1] - ctx.plazaCenter[1]);

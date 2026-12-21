@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import * as pf from '../../src/compiler/world/parcelFaces';
-import { fitPoseInParcel, subdivideCorridorFace } from '../../src/compiler/world/parcelSplit';
+import {
+  fitPoseInParcel,
+  subdivideCorridorFace,
+  type ParcelRecipe,
+} from '../../src/compiler/world/parcelSplit';
 import { assertTierPlanShapes } from '../support/villageplans';
 
 // Split from worldlife.test.ts by settlement tier: walled cities and metropolises lay out
@@ -44,20 +48,53 @@ const base = {
   seed: 42,
   slopeAt: () => [0.2, 0.1] as const,
 };
-const runs = (['obb', 'grid', 'voronoi'] as const).map((mode) => {
-  const res = subdivideCorridorFace(face, { ...base, mode });
-  const ps = res.parcels;
-  assert.ok(ps.length > 0 && res.accounting.delta <= 1e-2, mode);
-  assert.ok(ps.some((p) => p.frontageAngleDeg % 90 > 2 && p.frontageAngleDeg % 90 < 88));
-  assert.ok(
-    ps.every(
-      (p, i) =>
-        p.area > 0 &&
-        base.uses.includes(p.useTag) &&
+const onSeg = (p: pf.Pt2, a: pf.Pt2, b: pf.Pt2, tol = 1e-3): boolean => {
+  const [dx, dz] = [b[0] - a[0], b[1] - a[1]];
+  const len = Math.hypot(dx, dz);
+  const t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (len * len);
+  const cr = Math.abs(dx * (p[1] - a[1]) - dz * (p[0] - a[0]));
+  return len > tol && cr <= tol * len && t >= -tol / len && t <= 1 + tol / len;
+};
+const checkSub = (f: pf.CorridorFace, rec: Omit<ParcelRecipe, 'mode'>) =>
+  (['obb', 'grid', 'voronoi'] as const).map((mode) => {
+    const res = subdivideCorridorFace(f, { ...rec, mode });
+    const [minA, maxA] = rec.parcelArea;
+    const [minF, maxF] = rec.frontageBounds;
+    assert.ok(res.parcels.length > 0 && res.accounting.delta <= 1e-2, mode);
+    res.parcels.forEach((p, i) => {
+      const a = pf.ringArea(p.outer);
+      const [e0, e1] = p.frontageEdge;
+      const fl = Math.hypot(e1[0] - e0[0], e1[1] - e0[1]);
+      const bs = f.boundarySegments.find(
+        (s) =>
+          s.sources[0]?.parentId === p.entryEdgeId &&
+          s.sources[0]?.segmentId === p.entrySegmentId &&
+          onSeg(p.entryPoint, s.a, s.b),
+      );
+      const idOk =
+        bs &&
+        p.entryKind === bs.kind &&
+        p.entryStreetId === (bs.kind === 'surface' ? p.entryEdgeId : null);
+      const bOk =
+        Math.abs(a - p.area) < 1e-4 &&
+        Math.abs(fl - p.frontageLength) < 1e-4 &&
+        a >= minA - 1e-4 &&
+        a <= maxA + 1e-4 &&
+        fl >= minF - 1e-3 &&
+        fl <= maxF + 1e-3;
+      const gOk =
+        rec.uses.includes(p.useTag) &&
         pf.pointInRing(p.entryPoint, p.outer, 1e-3) &&
-        ps.slice(i + 1).every((q) => !pf.intersectConvexPolygons(p.outer, q.outer, 1e-3).length),
-    ),
-  );
+        res.parcels
+          .slice(i + 1)
+          .every((q) => !pf.intersectConvexPolygons(p.outer, q.outer, 1e-3).length);
+      assert.ok(idOk && bOk && gOk, mode);
+    });
+    return res;
+  });
+const runs = checkSub(face, base).map((res) => {
+  const ps = res.parcels;
+  assert.ok(ps.some((p) => p.frontageAngleDeg % 90 > 2 && p.frontageAngleDeg % 90 < 88));
   const fit = ps.map((p) => fitPoseInParcel(p, [5, 4], [0.5, 0.5, 0.5])).find(Boolean)!;
   const host = ps.find((p) => p.entryPoint === fit.entryPoint)!;
   assert.ok(
@@ -67,6 +104,62 @@ const runs = (['obb', 'grid', 'voronoi'] as const).map((mode) => {
   return ps.map((p) => p.id).join(',');
 });
 assert.equal(new Set(runs).size, 3);
+// Issue #3323: 40m square (normal & reversed), prefix-overlapping IDs, boundary vs street, setback.
+const sq: pf.Pt2[] = [
+  [0, 0],
+  [40, 0],
+  [40, 40],
+  [0, 40],
+];
+const sqBase: Omit<ParcelRecipe, 'mode'> = {
+  ...base,
+  axisWeights: [1, 1],
+  setbacks: [0, 0, 0],
+  parcelArea: [60, 110],
+  frontageBounds: [5, 9],
+  uses: ['a'],
+  contourBias: 0,
+};
+const mkSq = (ids: readonly string[], width = 0, bIdx = -1) =>
+  ids.map((id, i) => ({
+    id: `${id}_0`,
+    parentId: id,
+    a: sq[i]!,
+    b: sq[(i + 1) % 4]!,
+    width,
+    kind: i === bIdx ? ('boundary' as const) : ('surface' as const),
+  }));
+const sqRows: [pf.CorridorSegmentInput[], number, typeof sqBase, (string | null)[]][] = [
+  [mkSq(['south', 'east', 'north', 'west']), 0, sqBase, ['east', 'north', 'south', 'west']],
+  [
+    mkSq(['main', 'main_east', 'boundary_0', 'main_west'], 0, 2),
+    0,
+    sqBase,
+    ['main', 'main_east', 'main_west', null],
+  ],
+  [
+    mkSq(['south', 'east', 'north', 'west'], 4),
+    2,
+    { ...sqBase, setbacks: [2, 0, 0], parcelArea: [40, 140], frontageBounds: [5, 12] },
+    ['east', 'north', 'south', 'west'],
+  ],
+];
+for (const [ss, sb, rec, exp] of sqRows) {
+  const fwd = checkSub(pf.extractCorridorFaces(ss, { setbackM: sb }).faces[0]!, rec);
+  const bwd = checkSub(pf.extractCorridorFaces([...ss].reverse(), { setbackM: sb }).faces[0]!, rec);
+  assert.deepEqual(
+    bwd.map((r) => r.parcels.map((p) => [p.id, p.entryStreetId])),
+    fwd.map((r) => r.parcels.map((p) => [p.id, p.entryStreetId])),
+  );
+  assert.ok(exp.every((id) => fwd[1]!.parcels.some((p) => p.entryStreetId === id)));
+  assert.ok(
+    fwd.every(
+      (r) =>
+        r.residuals.length > 0 &&
+        r.parcels.every((p) => p.entryEdgeId !== 'boundary_0' || p.entryKind === 'boundary'),
+    ),
+  );
+}
 const gid = (contourBias: number, axisWeights: readonly [number, number]) =>
   subdivideCorridorFace(face, { ...base, mode: 'grid', contourBias, axisWeights }).parcels.map(
     (p) => p.id,
