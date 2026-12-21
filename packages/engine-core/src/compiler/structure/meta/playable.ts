@@ -10,7 +10,13 @@ import type {
   StructureSocketMeta,
 } from '../contract';
 import { doorHingeCorner } from '../mesh/subvoxel';
-import { readFacing, socketFramePoint, structureFrameOffset, packVoxelKey } from '../spatial';
+import {
+  cavityLightScale,
+  readFacing,
+  socketFramePoint,
+  structureFrameOffset,
+  packVoxelKey,
+} from '../spatial';
 import { stateParts } from '../../../project/structure/block';
 import type { IntVec3 } from '../../../project/structure/contract';
 import { describeBlockState, type BlockDescriptor, type GridState } from '../tiles';
@@ -69,6 +75,17 @@ export const collectInteriorLights = (
       });
     }
     if (room.input.program?.light) applyRoomLightTarget(out, start, room.input.program.light);
+    else {
+      let total = 0;
+      for (let n = start; n < out.length; n++) total += out[n]!.intensity;
+      const scale = cavityLightScale(room.input.bounds_from, room.input.bounds_to, total);
+      if (scale < 1) {
+        for (let n = start; n < out.length; n++) {
+          const light = out[n]!;
+          out[n] = { ...light, intensity: light.intensity * scale };
+        }
+      }
+    }
   }
   return out;
 };

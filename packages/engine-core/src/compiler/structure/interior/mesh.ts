@@ -514,6 +514,8 @@ export const emitInteriorBakedMeshes = (
       room.contact_ao_strength,
       lighting,
       room.anchors,
+      room.input.bounds_from,
+      room.input.bounds_to,
     );
     const roomCtx: RoomMeshCtx = {
       grid,

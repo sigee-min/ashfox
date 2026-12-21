@@ -11,7 +11,7 @@ import {
   type SubVoxelBoxIR,
 } from '../contract';
 import { FACE_BASIS, FACE_CORNER_TABLE, sampleSkyVisibilitySmooth } from '../mesh/lighting';
-import { DIRS6 } from '../spatial';
+import { cavityLightScale, DIRS6 } from '../spatial';
 import { type StructureCatalog } from '../tiles';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
@@ -242,12 +242,14 @@ interface RoomLightSource {
   readonly cx: number;
   readonly cy: number;
   readonly cz: number;
+  readonly intensity: number;
   readonly strength: number;
   readonly radiusSq: number;
   readonly color: readonly [number, number, number];
 }
 
 const DEFAULT_BOX_RADIUS = 84;
+const DEFAULT_LIGHT_INTENSITY = 12;
 const DEFAULT_WARM_COLOR: readonly [number, number, number] = [0.72, 0.44, 0.14];
 const DEFAULT_HEARTH_COLOR: readonly [number, number, number] = [0.95, 0.46, 0.16];
 const MOUNT_DEDUP_DIST_SQ = 10 * 10;
@@ -302,6 +304,8 @@ const isNearAnyPoint = (
 const resolveRoomLightSources = (
   ir: InteriorSubVoxelIR,
   anchors: readonly CompiledAnchor[] = [],
+  boundsFrom?: readonly [number, number, number],
+  boundsTo?: readonly [number, number, number],
 ): readonly RoomLightSource[] => {
   const out: RoomLightSource[] = [];
   const mountPositions: [number, number, number][] = [];
@@ -318,15 +322,18 @@ const resolveRoomLightSources = (
       emission,
       typeof anchor.props.radius === 'number' ? anchor.props.radius : undefined,
     );
-    const intensity =
-      typeof anchor.props.intensity === 'number' ? anchor.props.intensity : undefined;
+    const rawIntensity =
+      typeof anchor.props.intensity === 'number' && Number.isFinite(anchor.props.intensity)
+        ? anchor.props.intensity
+        : undefined;
     out.push({
       id: anchor.id,
       source: 'mount',
       cx,
       cy,
       cz,
-      strength: mountLightStrength(emission, intensity),
+      intensity: rawIntensity ?? DEFAULT_LIGHT_INTENSITY,
+      strength: mountLightStrength(emission, rawIntensity),
       radiusSq: r * r,
       color: parseAnchorColor(anchor.props.color, isHearth),
     });
@@ -346,12 +353,17 @@ const resolveRoomLightSources = (
       cx,
       cy,
       cz,
+      intensity: DEFAULT_LIGHT_INTENSITY,
       strength: isHearth ? 0.22 : 0.14,
       radiusSq: DEFAULT_BOX_RADIUS * DEFAULT_BOX_RADIUS,
       color: parseAnchorColor(box.color_tint, isHearth),
     });
   }
-  return out;
+  if (!boundsFrom || !boundsTo || out.length === 0) return out;
+  const totalIntensity = out.reduce((sum, l) => sum + l.intensity, 0);
+  const scale = cavityLightScale(boundsFrom, boundsTo, totalIntensity);
+  if (scale >= 1) return out;
+  return out.map((l) => ({ ...l, strength: l.strength * scale }));
 };
 
 const rayHitsAxisSlab = (
@@ -526,8 +538,10 @@ const bakeWarmLightWithGrid = (
   ir: InteriorSubVoxelIR,
   grid: ReadonlyMap<number, readonly CasterEntry[]>,
   anchors: readonly CompiledAnchor[] = [],
+  boundsFrom?: readonly [number, number, number],
+  boundsTo?: readonly [number, number, number],
 ): ReadonlyMap<string, Float32Array> => {
-  const lights = resolveRoomLightSources(ir, anchors);
+  const lights = resolveRoomLightSources(ir, anchors, boundsFrom, boundsTo);
   const result = new Map<string, Float32Array>();
   if (lights.length === 0) return result;
   for (const box of ir.boxes) {
@@ -545,6 +559,8 @@ export const bakeRoomSurfaceLighting = (
   aoStrength: number,
   lighting?: StructureLightingField,
   anchors: readonly CompiledAnchor[] = [],
+  boundsFrom?: readonly [number, number, number],
+  boundsTo?: readonly [number, number, number],
 ): {
   readonly contactAo: ReadonlyMap<string, Float32Array>;
   readonly warmLight: ReadonlyMap<string, Float32Array>;
@@ -559,5 +575,8 @@ export const bakeRoomSurfaceLighting = (
       ),
     );
   }
-  return { contactAo, warmLight: bakeWarmLightWithGrid(ir, grid, anchors) };
+  return {
+    contactAo,
+    warmLight: bakeWarmLightWithGrid(ir, grid, anchors, boundsFrom, boundsTo),
+  };
 };
