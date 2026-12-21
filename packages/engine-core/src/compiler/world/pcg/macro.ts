@@ -6,9 +6,9 @@ import {
   D8_DX,
   D8_DZ,
   type PcgBufferLayout,
+  type PcgFieldTileCoord,
   type PcgStageStats,
   type PcgTileConfig,
-  type PcgTileCoord,
   createBufferLayout,
   fieldDigestHex,
   hexDigest,
@@ -42,7 +42,7 @@ export interface PcgMacroSpec {
   readonly features: readonly PcgFeatureSpec[];
 }
 
-export interface PcgMacroSample {
+interface PcgMacroSample {
   readonly height: number;
   readonly strataResistance: number;
   readonly tempBase: number;
@@ -66,7 +66,7 @@ export interface PcgMacroSummary {
   readonly sampleCount: number;
 }
 
-export interface PcgSummarySample {
+interface PcgSummarySample {
   readonly elevation: number;
   readonly spillLevel: number;
   readonly flux: number;
@@ -166,7 +166,7 @@ const computeStrataResistance = (h: number, strataStep: number): number => {
   return clamp01(0.62 + wave * 0.34);
 };
 
-export const sampleMacroPoint = (spec: PcgMacroSpec, wx: number, wz: number): PcgMacroSample => {
+const sampleMacroPoint = (spec: PcgMacroSpec, wx: number, wz: number): PcgMacroSample => {
   const baseSeed = layerSeed(spec.seed, 'macro.base');
   const moistSeed = layerSeed(spec.seed, 'macro.moist');
   const tempSeed = layerSeed(spec.seed, 'macro.temp');
@@ -396,7 +396,7 @@ export const sampleMacroSummaryBilinear = (
 
 export const evaluateMacroTile = (
   spec: PcgMacroSpec,
-  coord: PcgTileCoord,
+  coord: PcgFieldTileCoord,
   cfg: PcgTileConfig,
   halo = cfg.halo,
 ): PcgMacroTile => {

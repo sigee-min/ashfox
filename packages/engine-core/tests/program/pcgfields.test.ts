@@ -1,13 +1,9 @@
 import assert from 'node:assert/strict';
 import { registerTest } from '../support/pending';
-import * as G from '../../src/compiler/world/pcg/graph';
-import * as M from '../../src/compiler/world/pcg/macro';
-import { evaluateErosionTile as evEro } from '../../src/compiler/world/pcg/erosion';
-import { evaluateWaterTile as evWat } from '../../src/compiler/world/pcg/water';
-import * as C from '../../src/compiler/world/pcg/climate';
+import * as W from '../../src/exports/world';
 
 const CFG = { seed: 4242, cellSize: 2, tileCells: 8, halo: 1, seaLevel: 0 };
-const F: readonly M.PcgFeatureSpec[] = [
+const F: readonly W.PcgFeatureSpec[] = [
   { kind: 'ravine', cx: -32, cz: -24, radius: 18, relief: 16 },
   { kind: 'tributary', cx: 8, cz: -28, radius: 22, relief: 12 },
   { kind: 'basin', cx: -28, cz: 24, radius: 20, relief: 18 },
@@ -15,22 +11,22 @@ const F: readonly M.PcgFeatureSpec[] = [
   { kind: 'stratified_cliff', cx: -4, cz: 0, radius: 22, relief: 30, strataStep: 4 },
   { kind: 'sea_cliff', cx: 36, cz: -8, radius: 22, relief: 26 },
 ];
-const mk = (e: number): M.PcgMacroSpec => ({
+const mk = (e: number): W.PcgMacroSpec => ({
   ...{ seed: 4242, cellSize: 2, seaLevel: 0, baseElevation: 4, noiseAmp: 2.5, coarseStep: 8 },
   ...{ extentMinX: -e, extentMinZ: -e, extentMaxX: e, extentMaxZ: e, features: F },
 });
-const ev = (sp: M.PcgMacroSpec, s: M.PcgMacroSummary, tx: number, tz: number) => {
-  const m = M.evaluateMacroTile(sp, { tx, tz }, CFG);
-  const [mD, sD] = [G.fieldDigestHex(m.heights), G.fieldDigestHex(s.spillLevel)];
-  const e = evEro(m, s, CFG);
-  const w = evWat(e, s, CFG, 2.5);
-  assert.ok(G.fieldDigestHex(m.heights) === mD && G.fieldDigestHex(s.spillLevel) === sD);
-  return { m, e, w, c: C.evaluateClimateTile(e, w, s, CFG) };
+const ev = (sp: W.PcgMacroSpec, s: W.PcgMacroSummary, tx: number, tz: number) => {
+  const m = W.evaluateMacroTile(sp, { tx, tz }, CFG);
+  const [mD, sD] = [W.fieldDigestHex(m.heights), W.fieldDigestHex(s.spillLevel)];
+  const e = W.evaluateErosionTile(m, s, CFG);
+  const w = W.evaluateWaterTile(e, s, CFG, 2.5);
+  assert.ok(W.fieldDigestHex(m.heights) === mD && W.fieldDigestHex(s.spillLevel) === sD);
+  return { m, e, w, c: W.evaluateClimateTile(e, w, s, CFG) };
 };
 const nd = (id: string, inputs: string[], supportRadius: number) => ({
   ...{ id, unit: 'm' as const, inputs, supportRadius, digest: id },
 });
-const [eq, Q] = [(a: number, b: number, t: number) => Math.abs(a - b) <= t, G.PCG_QUANT];
+const [eq, Q] = [(a: number, b: number, t: number) => Math.abs(a - b) <= t, W.PCG_QUANT];
 const seam = (a: ReturnType<typeof ev>, b: ReturnType<typeof ev>, dx: number) => {
   for (let k = 0; k < 9; k++) {
     const [i, j] = dx ? [k * 9 + 8, k * 9] : [72 + k, k];
@@ -42,13 +38,13 @@ const seam = (a: ReturnType<typeof ev>, b: ReturnType<typeof ev>, dx: number) =>
   }
 };
 const run = async (): Promise<void> => {
-  assert.equal(G.createPcgDag(CFG.seed, 2).order.length, 5);
-  assert.throws(() => G.buildPcgGraph([nd('a', ['b'], 0), nd('b', ['a'], 0)], 1), /cycle/);
-  assert.throws(() => G.buildPcgGraph([nd('a', [], 1), nd('b', ['a'], 1)], 1), /support/);
-  const [sp, sum] = [mk(64), M.buildMacroSummary(mk(64))];
-  const [spBig, sumBig] = [mk(256), M.buildMacroSummary(mk(256))];
+  assert.equal(W.createPcgDag(CFG.seed, 2).order.length, 5);
+  assert.throws(() => W.buildPcgGraph([nd('a', ['b'], 0), nd('b', ['a'], 0)], 1), /cycle/);
+  assert.throws(() => W.buildPcgGraph([nd('a', [], 1), nd('b', ['a'], 1)], 1), /support/);
+  const [sp, sum] = [mk(64), W.buildMacroSummary(mk(64))];
+  const [spBig, sumBig] = [mk(256), W.buildMacroSummary(mk(256))];
   const cs = [-2, -1, 0, 1, 2].flatMap((x) => [-2, -1, 0, 1, 2].map((z) => [x, z] as const));
-  const fAt = (x: number, z: number) => M.sampleMacroSummaryBilinear(sum, x, z).flux;
+  const fAt = (x: number, z: number) => W.sampleMacroSummaryBilinear(sum, x, z).flux;
   const fwd = new Map(cs.map(([x, z]) => [`${x},${z}`, ev(sp, sum, x, z)]));
   const par = await Promise.all(
     [...cs].reverse().map(async ([x, z]) => [x, z, ev(sp, sum, x, z)] as const),

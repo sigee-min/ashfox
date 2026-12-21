@@ -1,9 +1,9 @@
 import { fnv1a32 } from '@ashfox/internal-contracts';
 
-export type PcgUnit =
+type PcgUnit =
   'm' | 'm/s' | 'm3/s' | 'm2' | 'norm01' | 'unitVec3' | 'rad' | 'index' | 'weight' | 'bool';
 
-export type PcgLayerId = 'macro' | 'macro_summary' | 'erosion' | 'water' | 'climate';
+type PcgLayerId = 'macro' | 'macro_summary' | 'erosion' | 'water' | 'climate';
 
 export interface PcgNodeSpec<TId extends string = PcgLayerId> {
   readonly id: TId;
@@ -21,7 +21,7 @@ export interface PcgGraph {
   readonly digest: string;
 }
 
-export interface PcgTileCoord {
+export interface PcgFieldTileCoord {
   readonly tx: number;
   readonly tz: number;
 }
@@ -51,13 +51,6 @@ export interface PcgStageStats {
   readonly stencilReads: number;
   readonly maxReadRadius: number;
   readonly scratchBytes: number;
-}
-
-export interface PcgDoubleBuffer {
-  front: Float64Array;
-  back: Float64Array;
-  readonly byteLength: number;
-  swap(): void;
 }
 
 export const PCG_QUANT = Object.freeze({
@@ -95,7 +88,7 @@ export const layerSeed = (seed: number, layer: string): number =>
   (seed | 0) ^ fnv1a32(layer, 0x811c9dc5);
 
 export const createBufferLayout = (
-  coord: PcgTileCoord,
+  coord: PcgFieldTileCoord,
   cfg: PcgTileConfig,
   halo = cfg.halo,
 ): PcgBufferLayout => {
@@ -114,19 +107,16 @@ export const createBufferLayout = (
   };
 };
 
-export const createDoubleBuffer = (length: number): PcgDoubleBuffer => {
-  const state = {
-    front: new Float64Array(length),
-    back: new Float64Array(length),
-    byteLength: length * Float64Array.BYTES_PER_ELEMENT * 2,
-    swap(): void {
-      const tmp = state.front;
-      state.front = state.back;
-      state.back = tmp;
-    },
-  };
-  return state;
-};
+export const createDoubleBuffer = (length: number) => ({
+  front: new Float64Array(length),
+  back: new Float64Array(length),
+  byteLength: length * Float64Array.BYTES_PER_ELEMENT * 2,
+  swap(): void {
+    const tmp = this.front;
+    this.front = this.back;
+    this.back = tmp;
+  },
+});
 
 const validateNodeSpecs = (
   nodes: readonly PcgNodeSpec<string>[],
