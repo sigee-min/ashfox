@@ -1040,8 +1040,7 @@ void main() {
   vec3 reflDir = reflect(viewDir, viewNorm);
   float effRough = mix(rough, 0.04, puddle);
   float fresnel = 0.04 + 0.96 * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
-  vec3 envMiss = ashfoxPostEnvMissRadiance(reflDir, uEnvHorizon, uEnvZenith, effRough);
-  vec3 currColor = envMiss;
+  vec3 currColor = vec3(0.0);
   float hitConf = 0.0;
   float hitEmissive = 0.0;
 
@@ -1099,9 +1098,9 @@ void main() {
       vec4 hitEm = texture(uEmissiveTex, bestUv);
       hitEmissive = hitEm.a;
       if (hitEm.a > 0.5) {
-        hitRgb = max(hitRgb, hitEm.rgb * 1.15);
+        hitRgb = max(hitRgb, hitEm.rgb);
       }
-      currColor = mix(envMiss, hitRgb, fade);
+      currColor = hitRgb;
       hitConf = fade;
     } else if (reflDir.y > -0.05) {
       // Roughness-filtered sky/cloud IBL miss sampling along reflected ray.
@@ -1126,14 +1125,14 @@ void main() {
           }
         }
         if (skyW > 0.0) {
-          currColor = mix(envMiss, skyAcc / skyW, skyFade);
+          currColor = skyAcc / skyW;
           hitConf = skyFade * (0.72 + 0.24 * clamp(fresnel * 4.0, 0.0, 1.0));
         }
       }
     }
   }
 #ifdef ASHFOX_VOXEL_DDA_AVAILABLE
-  // Preserve confident SSR hits; fill misses on wet stone/puddles via 1 m voxel DDA before env fallback.
+  // Priority order: SSR hit, resident 1 m DDA miss recovery, remaining sky PMREM left untouched.
   if (uAshfoxRayReady > 0.5 && uAshfoxRayMaxSteps > 0 && hitConf < 0.99) {
     vec3 wOrigin = (uInvView * vec4(viewPos + viewNorm * max(0.14, depthM * 0.012), 1.0)).xyz;
     vec3 wRefl = ashfoxPostSafeNormalize(mat3(uInvView) * reflDir);
@@ -1145,8 +1144,12 @@ void main() {
     if (st == 2) {
       vec3 voxelCol = ashfoxShadeVoxelRayHit(hAlb, hEm, hN, uRaySunDir, uRaySunColor);
       float distFade = 1.0 - smoothstep(uAshfoxRayMaxReach * 0.72, uAshfoxRayMaxReach, hDist);
-      currColor = mix(mix(envMiss, voxelCol, distFade), currColor, hitConf);
-      hitConf = max(hitConf, distFade * 0.88);
+      float ddaW = (1.0 - hitConf) * distFade * 0.88;
+      float totW = hitConf + ddaW;
+      if (totW > 1e-4) {
+        currColor = (currColor * hitConf + voxelCol * ddaW) / totW;
+        hitConf = totW;
+      }
     }
   }
 #endif
@@ -1172,12 +1175,9 @@ void main() {
     }
   }
 
-  // Energy-conserving Fresnel + confidence blend: zero fake mirrors on dry/vertical rough stone,
-  // crisp roughness-filtered sky/cloud and local lamp reflections on real puddles/glossy film.
+  // Strict hit confidence only: unresolved rays leave forward sky PMREM completely untouched.
   float glossConf = 1.0 - smoothstep(0.08, 0.52, effRough);
-  float surfaceGloss = clamp(max(puddle, reflectMask), 0.0, 1.0);
-  float envFloor = surfaceGloss * (0.14 + 0.32 * clamp(fresnel * 3.0, 0.0, 1.0));
-  outColor = vec4(resolved, reflWeight * glossConf * (envFloor + (1.0 - envFloor) * hitConf));
+  outColor = vec4(resolved, reflWeight * glossConf * hitConf);
 }
 
 // @section bloomExtractFrag
@@ -1493,6 +1493,10 @@ uniform vec3 uGradeCool;
 uniform float uGradeSaturation;
 uniform float uGradeShadowFade;
 uniform float uGradeHighlightFade;
+uniform mat4 uInvProj;
+uniform vec3 uEnvHorizon;
+uniform vec3 uEnvZenith;
+uniform float uEnvIntensity;
 uniform int uUseGtao;
 uniform int uUseSsr;
 uniform int uUseBloom;
@@ -1590,7 +1594,24 @@ void main() {
     : uExposureMul;
   vec3 emOut = max(em.rgb, vec3(0.0)) * em.a;
   vec3 lit = ashfoxPostApplyGtao(raw, emOut, ao, uIndirectShare);
-  lit = mix(lit, max(ssr.rgb, vec3(0.0)), clamp(ssr.a, 0.0, 0.85));
+  // Replace only the specular share on non-water, non-emissive surfaces so direct light and
+  // emission remain intact; water reflections are reserved strictly for the water shader.
+  bool isWaterPx = (mat.b > 0.5 && mat.a < 0.002);
+  if (uUseSsr != 0 && !isWaterPx && em.a <= 0.5 && ssr.a > 0.001) {
+    vec3 nonEm = max(lit - emOut, vec3(0.0));
+    float specShare = clamp(ssr.a, 0.0, 0.85);
+    vec3 envRef = vec3(0.0);
+    if (dn.a > 0.0 && uEnvIntensity > 0.0001) {
+      vec3 viewPos = ashfoxPostReconstructViewPos(vUv, dn.a, uInvProj);
+      vec3 viewNorm = ashfoxPostSafeNormalize(dn.rgb);
+      vec3 viewDir = ashfoxPostSafeNormalize(viewPos);
+      vec3 reflDir = reflect(viewDir, viewNorm);
+      float effRough = mix(clamp(mat.r, 0.04, 1.0), 0.04, clamp(mat.g, 0.0, 1.0));
+      envRef = ashfoxPostEnvMissRadiance(reflDir, uEnvHorizon, uEnvZenith, effRough) * uEnvIntensity;
+    }
+    vec3 prevSpec = min(nonEm, max(envRef, vec3(0.0)) * specShare);
+    lit = (nonEm - prevSpec) + max(ssr.rgb, vec3(0.0)) * specShare + emOut;
+  }
   lit += max(bloom, vec3(0.0)) * max(uBloomIntensity, 0.0);
   vec3 lin;
   if (uUseAgx != 0) {

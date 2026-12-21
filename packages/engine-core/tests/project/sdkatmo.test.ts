@@ -355,6 +355,19 @@ const run = async (): Promise<void> => {
           }
           env.dispose(); pmrem.dispose(); geo.dispose(); t.dispose();
         }
+        // V1 (#3345): twilight hemi contrast, clear-to-storm & sunset continuity.
+        {
+          const nP = computeWorldStageParams(resolveWorldAtmoStage({ defaultStage: 'noon', timeStages: [NOON] }, 'noon', WORLD_ATMO_TUNING), 1, false);
+          const gP = computeWorldStageParams(resolveWorldAtmoStage({ defaultStage: 'golden_hour', timeStages: [GOLDEN] }, 'golden_hour', WORLD_ATMO_TUNING), 1, false);
+          ok(gP.hemiIntensity <= nP.hemiIntensity * 1.15 && gP.sun.sunIntensity > 0, 'golden hemi bounded vs noon: ' + gP.hemiIntensity + ' vs ' + nP.hemiIntensity);
+          const s0 = nightStormHorizonLuma(0, 0), s5 = nightStormHorizonLuma(0.5, 0), s1 = nightStormHorizonLuma(1, 0);
+          ok(s0 < s5 && s5 < s1 && Number.isFinite(s1) && s0 < 0.02, 'night storm mist monotonic: ' + [s0, s5, s1]);
+          for (const el of [48, 24, 12, 0, -16]) {
+            const b = evalPhysicalSkyHorizonBasis(Math.sin(el * Math.PI / 180), [1, 0.72, 0.42], [0.2, 0.35, 0.75], [0.8, 0.7, 0.6], 0.4, 0.8);
+            ok(b.flat().every(Number.isFinite), 'sunset basis finite at ' + el);
+            if (el === 12) ok(b[3][2] > b[3][0], 'upper Rayleigh blue > red at 12deg: ' + b[3]);
+          }
+        }
         return { ok: true, glErr: gl.getError() };
       } finally {
         URL.revokeObjectURL(chunkUrl);

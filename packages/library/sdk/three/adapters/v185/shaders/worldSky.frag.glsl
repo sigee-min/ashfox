@@ -108,7 +108,7 @@ vec3 ashfoxEvalPhysicalSky(
   float mu = clamp(dir.y, 0.001, 1.0);
   float sunLift = smoothstep(-0.18, 0.06, sunDir.y);
   float nightScale = 1.0 - sunLift;
-  vec3 nightBase = mix(vec3(0.0020, 0.0034, 0.0085), vec3(0.0007, 0.0014, 0.0042), 1.0 - exp(-mu * 2.8));
+  vec3 nightBase = mix(vec3(0.0070, 0.0110, 0.0220), vec3(0.0022, 0.0040, 0.0100), 1.0 - exp(-mu * 2.8));
   vec3 nightGrad = mix(horizonTint, zenithTint, 1.0 - exp(-mu * 3.4));
   vec3 nightFloor = (nightBase + nightGrad * 0.012) * nightScale;
   if (sunLift <= 0.0) {
@@ -155,13 +155,19 @@ vec3 ashfoxEvalPhysicalSky(
     sumM += trans * dM;
   }
 
-  vec3 rTerm = sumR * betaR * (18.0 * sunColor * sunLift);
+  // High-altitude Rayleigh scatter uses neutral solar luminance so low-sun horizons stay warm
+  // while the upper sky remains cobalt blue.
+  float sunLuma = max(dot(sunColor, vec3(0.2126, 0.7152, 0.0722)), 0.0001);
+  vec3 rayleighSun = mix(sunColor, vec3(sunLuma), 0.85 * smoothstep(-0.02, 0.24, sunDir.y));
+  vec3 rTerm = sumR * betaR * (18.0 * rayleighSun * sunLift);
   vec3 mTerm = sumM * (betaMScat * 18.0 * sunColor * sunLift);
   float mieRatio = length(mTerm) / max(length(rTerm) + length(mTerm), 0.0001);
   float mieG = clamp(0.76 + 0.06 * smoothstep(0.18, 0.45, mieRatio), 0.72, 0.86);
   vec3 scatter = rTerm * phaseR + mTerm * ashfoxMiePhase(cosTheta, mieG);
   float lowHorizon = exp(-mu * 5.5) * smoothstep(-0.08, 0.04, sunDir.y) * clamp(alpenglow, 0.0, 1.5);
-  scatter += sunColor * vec3(0.24, 0.11, 0.03) * lowHorizon * (0.4 + 0.6 * max(cosTheta, 0.0));
+  // Directional warm alpenglow toward the sun; keep anti-solar horizon crisp and blue.
+  float sunAlign = 0.2 + 0.8 * pow(max(cosTheta, 0.0), 2.0);
+  scatter += sunColor * vec3(0.24, 0.11, 0.03) * lowHorizon * sunAlign;
 
   return max(scatter + nightFloor, vec3(0.0));
 }
@@ -218,15 +224,15 @@ vec4 ashfoxEvalCloudVolume(
   float phase1 = ashfoxCloudPhase(cosTheta, 1.0);
   float kContrast = layer.z;
 
-  vec3 sunLit = mix(vec3(1.24, 1.26, 1.28), sunColor * 1.72, 0.40);
+  vec3 sunLit = mix(vec3(1.24, 1.26, 1.28), sunColor * 1.48, 0.25);
   float horLum = dot(skyHorizon, vec3(0.2126, 0.7152, 0.0722));
-  vec3 stormLit = vec3(mix(max(horLum * 0.72, 0.095), 0.92, cloudDay));
-  vec3 nightRim = mix(skyHorizon * 0.85, vec3(max(horLum * 0.65, 0.068)), 0.58);
+  vec3 stormLit = vec3(mix(max(horLum * 0.9, 0.44), 0.92, cloudDay));
+  vec3 nightRim = mix(skyHorizon * 0.85, vec3(max(horLum * 0.75, 0.30)), 0.65);
   vec3 litColor = mix(mix(nightRim, sunLit, cloudDay), stormLit, stormDeck * 0.82);
-  vec3 dayBase = mix(vec3(0.11, 0.125, 0.148), skyZenith * 0.36, 0.36);
-  vec3 nightBase = mix(vec3(0.004, 0.0045, 0.0058), skyZenith * 0.10, 0.25);
-  vec3 graphiteBase = vec3(mix(0.011, 0.068, cloudDay));
-  vec3 ambBase = mix(mix(nightBase, dayBase, cloudDay), graphiteBase, stormDeck * 0.88) * mix(1.0, 0.62, stormDeck);
+  vec3 dayBase = mix(vec3(0.16, 0.22, 0.34), skyZenith * 0.56, 0.50);
+  vec3 nightBase = mix(vec3(0.010, 0.012, 0.016), skyZenith * 0.14, 0.25);
+  vec3 graphiteBase = vec3(mix(0.022, 0.095, cloudDay));
+  vec3 ambBase = mix(mix(nightBase, dayBase, cloudDay), graphiteBase, stormDeck * 0.86) * mix(1.0, 0.70, stormDeck);
 
   vec3 lightDir = sunDir.y > 0.04 ? normalize(sunDir) : normalize(vec3(sunDir.x * 0.35, 0.80, sunDir.z * 0.35));
   // Shared world-anchored scale and wind advection matching terrain, water, and shafts.
@@ -257,19 +263,20 @@ vec4 ashfoxEvalCloudVolume(
       odLight += ashfoxSampleCloudDensity(lp * invScale + windOffset, lh, cov, optDensity, stormDeck, false) * (lDist * 0.012);
       lDist *= 1.85;
     }
-    // Beer-Powder + bounded 2-octave multiple scattering for silver sunlit rims and dark optical bases.
+    // Beer-Powder + bounded 2-octave multiple scattering with isotropic cloud bounce so sunlit
+    // cumulus stay crisp white from all viewing angles while optical bases remain sculpted.
     float powder = 1.0 - exp(-odLight * 2.2 * beerK);
     float ms0 = exp(-odLight * beerK) * phase0 * 1.18;
-    float ms1 = exp(-odLight * beerK * 0.38) * (0.46 * phase1 + 0.22);
-    float directEnergy = clamp((ms0 + ms1) * mix(0.50, 1.44, powder), 0.0, 3.0);
+    float ms1 = exp(-odLight * beerK * 0.38) * (0.46 * phase1 + 0.58);
+    float directEnergy = clamp((ms0 + ms1) * mix(0.42, 1.52, powder), 0.0, 3.0);
     float silverRim = pow(max(cosTheta, 0.0), 6.0) * exp(-odLight * 0.75) * (1.0 - smoothstep(0.18, 0.78, d / max(optDensity, 0.01)));
-    float heightAmb = mix(0.24, 1.12, smoothstep(0.06, 0.86, h01));
+    float heightAmb = mix(0.32, 1.16, smoothstep(0.06, 0.86, h01));
     float litWeight = clamp(directEnergy * (0.58 + 0.42 * heightAmb), 0.0, 1.0);
-    vec3 sampleCol = mix(ambBase * heightAmb, litColor * (0.76 + 0.72 * directEnergy), litWeight);
-    sampleCol += litColor * silverRim * mix(0.22, 1.15, cloudDay);
-    // Crisp storm breaks so overcast decks retain dramatic contrast instead of flat midgray.
+    vec3 sampleCol = mix(ambBase * heightAmb, litColor * (0.78 + 0.68 * directEnergy), litWeight);
+    sampleCol += litColor * silverRim * mix(0.32, 1.15, cloudDay);
+    // Crisp storm breaks so overcast decks retain silver sky contrast instead of flat midgray.
     float breakGlow = (1.0 - smoothstep(0.08, 0.42, d / max(optDensity, 0.01))) * exp(-odLight * 0.9) * stormDeck;
-    sampleCol += litColor * breakGlow * mix(0.20, 0.58, cloudDay);
+    sampleCol += litColor * breakGlow * mix(0.58, 0.62, cloudDay);
 
     float stepTrans = exp(-d * stepLen * sigma);
     scatter += trans * sampleCol * (1.0 - stepTrans);
@@ -350,6 +357,12 @@ void main() {
   vec3 effHaze = mix(vec3(dot(uHaze, vec3(0.2126, 0.7152, 0.0722))), uHaze, skySat);
   vec3 effGround = mix(vec3(dot(uGround, vec3(0.2126, 0.7152, 0.0722))), uGround, skySat);
   scatter = mix(scatter, vec3(dot(scatter, vec3(0.2126, 0.7152, 0.0722))), storm * 0.85) * mix(1.0, 0.65, storm * dayHaze);
+  float nightStorm = storm * (1.0 - dayHaze);
+  if (nightStorm > 0.001) {
+    // Overcast storm clouds scatter moonlight/skyglow behind cloud breaks instead of pure black voids.
+    vec3 stormSkyGlow = mix(vec3(0.085, 0.088, 0.095), vec3(0.16, 0.165, 0.178), smoothstep(0.0, 0.45, max(h, 0.0)));
+    scatter = mix(scatter, max(scatter, stormSkyGlow), nightStorm * 0.9);
+  }
   vec4 layer = ashfoxCloudLayerState(uCloudCover, uCloudDensity, uCloudContrast, storm);
   float effCover = layer.x;
   float effDensity = layer.y;
@@ -388,6 +401,9 @@ void main() {
   if (uRainHaze > 0.001) {
     float hazeLuma = dot(effHaze, vec3(0.2126, 0.7152, 0.0722));
     vec3 mistCol = mix(effHaze, vec3(hazeLuma), 0.78 + 0.22 * storm) * mix(nightHor, mix(0.68, 0.36, storm), dayHaze);
+    if (nightStorm > 0.001) {
+      mistCol = mix(mistCol, vec3(0.085), nightStorm * 0.9);
+    }
     float band = exp(-max(h, 0.0) * mix(5.6, 3.8, storm));
     col = mix(col, mistCol, clamp(uRainHaze * 0.62 * band, 0.0, 0.72));
   }

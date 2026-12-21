@@ -266,6 +266,13 @@ export class PostPipeline {
       uAshfoxRayGroundBounce: { value: new THREE.Vector3(0.22, 0.2, 0.18) },
     });
     this.mats.ssr.needsUpdate = true;
+    Object.assign(this.mats.composite.uniforms, {
+      uInvProj: { value: this.invProjTmp },
+      uEnvHorizon: { value: DEFAULT_ENV_HORIZON.clone() },
+      uEnvZenith: { value: DEFAULT_ENV_ZENITH.clone() },
+      uEnvIntensity: { value: 0 },
+    });
+    this.mats.composite.needsUpdate = true;
     this.quadMesh = new THREE.Mesh(this.quadGeo, this.mats.composite);
     this.quadMesh.frustumCulled = false;
     this.quadScene.add(this.quadMesh);
@@ -630,6 +637,7 @@ export class PostPipeline {
   }
 
   private compose(
+    scene: THREE.Scene,
     camera: THREE.PerspectiveCamera,
     sceneColorTex: THREE.Texture,
     expTex: THREE.Texture,
@@ -705,6 +713,9 @@ export class PostPipeline {
     cu.uUseBloom!.value = useBloom ? 1 : 0;
     cu.uUseAgx!.value = useAgx ? 1 : 0;
     cu.uUseAutoExposure!.value = useAutoExp ? 1 : 0;
+    (cu.uEnvHorizon!.value as THREE.Color).copy(options?.envHorizon ?? DEFAULT_ENV_HORIZON);
+    (cu.uEnvZenith!.value as THREE.Color).copy(options?.envZenith ?? DEFAULT_ENV_ZENITH);
+    cu.uEnvIntensity!.value = scene.environment ? Math.max(0, scene.environmentIntensity) : 0;
     cu.uDebugView!.value = DEBUG_VIEW_INDEX[options?.debugView ?? 'final'];
     this.drawQuad(this.mats.composite, null);
     return passes + bloom.passes;
@@ -868,6 +879,7 @@ export class PostPipeline {
       shaft.passes +
       exp.passes +
       this.compose(
+        scene,
         camera,
         sceneColorTex,
         exp.tex,

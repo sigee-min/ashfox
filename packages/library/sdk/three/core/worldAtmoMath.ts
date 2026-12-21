@@ -5,13 +5,14 @@ import type { AshfoxWorldTimeStage } from './worldTypes';
 
 export const WORLD_SCENE_ENV_BASE = 0.32;
 const NIGHT_SKY_SUN_ELEVATION_DEG = -16;
-const DAY_KEY_CONTRAST_SCALE = 2.08;
-const DAY_HEMI_CONTRAST_SCALE = 0.34;
+const DAY_KEY_CONTRAST_SCALE = 2.18;
+const DAY_HEMI_CONTRAST_SCALE = 0.28;
 const NIGHT_MOON_KEY_BOOST = 0.42;
-const NIGHT_HEMI_CONTRAST_SCALE = 0.14;
-const NIGHT_SKY_BASE_HORIZON: Vec3 = [0.002, 0.0034, 0.0085];
-const NIGHT_SKY_BASE_ZENITH: Vec3 = [0.0007, 0.0014, 0.0042];
+const NIGHT_HEMI_CONTRAST_SCALE = 0.09;
+const NIGHT_SKY_BASE_HORIZON: Vec3 = [0.007, 0.011, 0.022];
+const NIGHT_SKY_BASE_ZENITH: Vec3 = [0.0022, 0.004, 0.01];
 const NIGHT_GRAD_SCALE = 0.012;
+const NIGHT_STORM_HORIZON_LUMA = 0.085;
 
 type Vec3Mut = { x: number; y: number; z: number };
 
@@ -83,19 +84,24 @@ export function blendRainMistInto(
   mistMix: number,
   minLuma: number,
   tinted: boolean,
+  horizonDaylight = 1,
 ): void {
-  // Keep overcast rain mist neutral storm gray: moody graphite at night, non-milky slate by day.
+  // Keep overcast rain mist neutral storm gray: silver-slate at night, non-milky slate by day.
   const raw = rgbLuma(target.x, target.y, target.z);
+  const nightTarget = Math.max(minLuma, raw);
+  const dayTarget = Math.min(Math.max(0.28, raw), 0.34);
   const targetLuma = tinted
-    ? lerpNum(
-        Math.max(minLuma, 0.022, raw),
-        Math.min(Math.max(0.28, raw), 0.34),
-        smooth01(0.05, 0.28, minLuma),
-      )
+    ? lerpNum(nightTarget, dayTarget, clamp01(horizonDaylight))
     : Math.max(minLuma, raw);
   target.x = lerpNum(target.x, targetLuma, mistMix);
   target.y = lerpNum(target.y, targetLuma, mistMix);
   target.z = lerpNum(target.z, targetLuma, mistMix);
+}
+
+/** Shared storm-night horizon mist target matching worldSky.frag.glsl cloud-deck scatter. */
+export function nightStormHorizonLuma(rainHaze: number, horizonDaylight: number): number {
+  const night = 1 - clamp01(horizonDaylight);
+  return 0.006 + (NIGHT_STORM_HORIZON_LUMA - 0.006) * clamp01(rainHaze) * night;
 }
 
 function lerpNum(a: number, b: number, t: number): number {
@@ -309,20 +315,19 @@ export function computeWorldStageParams(
     fogDensity:
       computeWorldFogDensity(0, resolved.fogDensity, weatherMult) *
       fogDensityScale *
-      (1 + rainHaze * 7),
+      (1 + rainHaze * 3.5),
     hemiIntensity:
       sun.hemiIntensity *
       (isNight
         ? (1 + tuning.nightHemiBoost * nightness) *
           tuning.nightFillRatio *
           NIGHT_HEMI_CONTRAST_SCALE
-        : (1 + tuning.hemiDayBoost * sun.daylight + tuning.twilightHemiBoost * nightness) *
-          lerpNum(1, DAY_HEMI_CONTRAST_SCALE, sun.daylight) *
+        : (1 + tuning.hemiDayBoost * sun.daylight) *
+          lerpNum(NIGHT_HEMI_CONTRAST_SCALE, DAY_HEMI_CONTRAST_SCALE, sun.daylight) *
           lerpNum(1, 1.08, rainHaze * sun.daylight)),
     environmentIntensity:
       WORLD_SCENE_ENV_BASE *
       (0.75 + 0.25 * sun.bounceScale) *
-      (1 + tuning.twilightEnvBoost * (isNight ? 0 : nightness)) *
       sun.stageLightScale *
       lerpNum(1, 0.78, rainHaze),
     skySunScale: tuning.skyNightSunScale + (1 - tuning.skyNightSunScale) * sun.daylight,
@@ -410,7 +415,7 @@ export function evalPhysicalSkyHorizonBasis(
 ): PhysicalSkyHorizonBasis {
   const lift = smooth01(-0.18, 0.06, sunY);
   const lowH =
-    lift > 0 ? 0.69616 * smooth01(-0.08, 0.04, sunY) * Math.min(1.5, Math.max(0, alpenglow)) : 0;
+    lift > 0 ? 0.34 * smooth01(-0.08, 0.04, sunY) * Math.min(1.5, Math.max(0, alpenglow)) : 0;
   const nb: Vec3 = NIGHT_SKY_BASE_HORIZON;
   const ng: Vec3 = NIGHT_SKY_BASE_ZENITH;
   const gl: Vec3 = [0.24, 0.11, 0.03];
@@ -421,8 +426,18 @@ export function evalPhysicalSkyHorizonBasis(
     sunCol[k] * gl[k] * lowH;
   const base: Vec3 = [baseChannel(0), baseChannel(1), baseChannel(2)];
   if (lift <= 0) return [base, [0, 0, 0], [0, 0, 0], [0, 0, 0]];
-  const [hR, hM] = evalSkySlice(0.001, sunY, sunCol, mieHalo, lift);
-  return [base, hR, hM, evalSkySlice(0.14, sunY, sunCol, mieHalo, lift)[0]];
+  // High-altitude Rayleigh scatter uses neutral solar luminance so low-sun horizons stay warm
+  // while the upper sky remains cobalt blue.
+  const sunLuma = Math.max(rgbLuma(sunCol[0], sunCol[1], sunCol[2]), 0.0001);
+  const neutralMix = 0.85 * smooth01(-0.02, 0.24, sunY);
+  const rayleighSun: Vec3 = [
+    lerpNum(sunCol[0], sunLuma, neutralMix),
+    lerpNum(sunCol[1], sunLuma, neutralMix),
+    lerpNum(sunCol[2], sunLuma, neutralMix),
+  ];
+  const [hR] = evalSkySlice(0.001, sunY, rayleighSun, mieHalo, lift);
+  const [, hM] = evalSkySlice(0.001, sunY, sunCol, mieHalo, lift);
+  return [base, hR, hM, evalSkySlice(0.14, sunY, rayleighSun, mieHalo, lift)[0]];
 }
 
 /** Computes 1..4 cascade split fractions (2-cascade keeps 32 m hero; 3/4 scale geometrically). */
