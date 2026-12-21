@@ -55,3 +55,36 @@ export {
   type PcgTileLevel,
   type PcgVec3,
 } from '../export/targets/gltf/world/pcg/weathering';
+export {
+  PCG_QUANT,
+  buildPcgGraph,
+  createPcgDag,
+  fieldDigestHex,
+  type PcgBufferLayout,
+  type PcgFieldTileCoord,
+  type PcgGraph,
+  type PcgNodeSpec,
+  type PcgStageStats,
+  type PcgTileConfig,
+} from '../compiler/world/pcg/graph';
+export {
+  buildMacroSummary,
+  evaluateMacroTile,
+  sampleMacroSummaryBilinear,
+  type PcgFeatureSpec,
+  type PcgLandformKind,
+  type PcgMacroSpec,
+  type PcgMacroSummary,
+  type PcgMacroTile,
+} from '../compiler/world/pcg/macro';
+export {
+  evaluateErosionTile,
+  type PcgErosionTile,
+  type PcgMassBalance,
+} from '../compiler/world/pcg/erosion';
+export { evaluateWaterTile, type PcgWaterTile } from '../compiler/world/pcg/water';
+export {
+  BIOME_WEIGHT_CHANNELS,
+  evaluateClimateTile,
+  type PcgClimateTile,
+} from '../compiler/world/pcg/climate';
