@@ -4,8 +4,8 @@
 //! `AshfoxChunkMeta` interaction/box-collider records into typed cell-local ECS components.
 
 use ashfox_bevy_foundation::{
-    AshfoxChunkMeta, AshfoxOriginConfig, AshfoxWorldPhase, CellLocalOffset, ChunkCoord, GridCell,
-    WorldHeightBinFormat, normalize_cell_local,
+    AshfoxChunkMeta, AshfoxWorldPhase, CellLocalOffset, ChunkCoord, GridCell,
+    WORLD_HEIGHT_BIN_LAYOUT, WorldHeightBinFormat,
 };
 use bevy::app::{App, Plugin};
 use bevy::ecs::component::Component;
@@ -14,7 +14,6 @@ use bevy::ecs::resource::Resource;
 use bevy::ecs::system::Commands;
 use bevy::ecs::world::World;
 use bevy::math::DVec3;
-use bevy::state::app::{AppExtStates, StatesPlugin};
 use bevy::state::state::OnExit;
 use bevy::transform::components::Transform;
 use serde_json::Value;
@@ -48,6 +47,15 @@ fn bad(kind: &'static str, reason: impl Into<String>) -> CollisionError {
         kind,
         reason: reason.into(),
     }
+}
+
+fn checked_sq(res: u32, kind: &'static str, label: &'static str) -> Result<usize, CollisionError> {
+    if res == 0 {
+        return Err(bad(kind, format!("{label} must be > 0")));
+    }
+    let n = res as usize;
+    n.checked_mul(n)
+        .ok_or_else(|| bad(kind, format!("{label} overflow")))
 }
 
 /// Box collider category matching `AshfoxWorldBoxCollider.kind`.
@@ -157,8 +165,7 @@ impl ChunkHeightField {
         bytes: &[u8],
         fmt: &WorldHeightBinFormat,
     ) -> Result<Self, CollisionError> {
-        if fmt.layout != "column_top_u16"
-            || fmt.samples_per_axis == 0
+        if fmt.layout != WORLD_HEIGHT_BIN_LAYOUT
             || !fmt.spacing.is_finite()
             || fmt.spacing <= 0.0
             || !fmt.decode_min.is_finite()
@@ -167,9 +174,7 @@ impl ChunkHeightField {
         {
             return Err(bad("height", "invalid heightBin format contract"));
         }
-        let count = (fmt.samples_per_axis as usize)
-            .checked_mul(fmt.samples_per_axis as usize)
-            .ok_or_else(|| bad("height", "samples_per_axis overflow"))?;
+        let count = checked_sq(fmt.samples_per_axis, "height", "samples_per_axis")?;
         let expected = count
             .checked_mul(2)
             .ok_or_else(|| bad("height", "byte length overflow"))?;
@@ -240,12 +245,7 @@ impl ChunkNavGrid {
         nav_res: u32,
         bytes: &[u8],
     ) -> Result<Self, CollisionError> {
-        if nav_res == 0 {
-            return Err(bad("nav", "nav_res must be > 0"));
-        }
-        let cells = (nav_res as usize)
-            .checked_mul(nav_res as usize)
-            .ok_or_else(|| bad("nav", "nav_res overflow"))?;
+        let cells = checked_sq(nav_res, "nav", "nav_res")?;
         let expected = cells.div_ceil(8);
         if bytes.len() != expected {
             return Err(bad(
@@ -313,15 +313,15 @@ impl ChunkSubSpans {
             ));
         }
         let mut by_cell: HashMap<u16, Vec<SubSpanRecord>> = HashMap::new();
-        for i in 0..count {
-            let o = ASUB_HEADER_BYTES + i * ASUB_RECORD_BYTES;
-            let cell_idx = u16::from_le_bytes([bytes[o], bytes[o + 1]]);
-            let flags = bytes[o + 2];
-            let sky = bytes[o + 3];
-            let floor_y =
-                f32::from_le_bytes([bytes[o + 4], bytes[o + 5], bytes[o + 6], bytes[o + 7]]);
-            let ceiling_y =
-                f32::from_le_bytes([bytes[o + 8], bytes[o + 9], bytes[o + 10], bytes[o + 11]]);
+        for rec in bytes[ASUB_HEADER_BYTES..required]
+            .as_chunks::<ASUB_RECORD_BYTES>()
+            .0
+        {
+            let cell_idx = u16::from_le_bytes([rec[0], rec[1]]);
+            let flags = rec[2];
+            let sky = rec[3];
+            let floor_y = f32::from_le_bytes([rec[4], rec[5], rec[6], rec[7]]);
+            let ceiling_y = f32::from_le_bytes([rec[8], rec[9], rec[10], rec[11]]);
             if !floor_y.is_finite() || !ceiling_y.is_finite() {
                 return Err(bad("sub", "non-finite floor_y or ceiling_y"));
             }
@@ -537,81 +537,50 @@ pub fn bind_chunk_collision(
     input: ChunkCollisionInput<'_>,
 ) -> Result<Entity, CollisionError> {
     let interaction = ChunkInteractionMeta::from_chunk_meta(input.meta)?;
-    let height = match input.height {
-        Some((bytes, fmt)) => Some(ChunkHeightField::decode(
-            input.coord,
-            input.origin_xz,
-            input.chunk_size_m,
-            bytes,
-            fmt,
-        )?),
-        None => None,
-    };
-    let nav = match input.nav_bytes {
-        Some(bytes) => Some(ChunkNavGrid::decode(
-            input.coord,
-            input.origin_xz,
-            input.chunk_size_m,
-            input.meta.nav_res,
-            bytes,
-        )?),
-        None => None,
-    };
-    let sub = match input.sub_bytes {
-        Some(bytes) => Some(ChunkSubSpans::decode(
-            input.coord,
-            input.origin_xz,
-            input.chunk_size_m,
-            bytes,
-        )?),
-        None => None,
-    };
+    let (c, ox, sz) = (input.coord, input.origin_xz, input.chunk_size_m);
+    let height = input
+        .height
+        .map(|(b, fmt)| ChunkHeightField::decode(c, ox, sz, b, fmt))
+        .transpose()?;
+    let nav = input
+        .nav_bytes
+        .map(|b| ChunkNavGrid::decode(c, ox, sz, input.meta.nav_res, b))
+        .transpose()?;
+    let sub = input
+        .sub_bytes
+        .map(|b| ChunkSubSpans::decode(c, ox, sz, b))
+        .transpose()?;
     let cell_size = world
-        .get_resource::<AshfoxOriginConfig>()
+        .get_resource::<ashfox_bevy_foundation::AshfoxOriginConfig>()
         .copied()
         .unwrap_or_default()
         .cell_size_m;
     let center = DVec3::new(
-        input.origin_xz[0] + input.chunk_size_m * 0.5,
+        ox[0] + sz * 0.5,
         (input.meta.height_min + input.meta.height_max) * 0.5,
-        input.origin_xz[1] + input.chunk_size_m * 0.5,
+        ox[1] + sz * 0.5,
     );
-    let (cell, local) = normalize_cell_local(GridCell::default(), center, cell_size)
-        .unwrap_or((GridCell::default(), DVec3::ZERO));
+    let (cell, local) = crate::center_cell_local(center, cell_size);
 
     let (existing, revision) = {
         let mut idx = world.resource_mut::<ChunkCollisionIndex>();
         idx.next_revision = idx.next_revision.wrapping_add(1);
-        (idx.by_coord.get(&input.coord).copied(), idx.next_revision)
+        (idx.by_coord.get(&c).copied(), idx.next_revision)
     };
+    let core = (
+        ChunkCollisionKey { coord: c, revision },
+        cell,
+        local,
+        interaction,
+    );
     // Update existing entity in place so reloads/tier swaps never create duplicate colliders.
-    let entity = if let Some(ent) = existing
-        && world.get_entity(ent).is_ok()
-    {
+    let entity = if let Some(ent) = existing.filter(|&e| world.get_entity(e).is_ok()) {
         let mut e = world.entity_mut(ent);
         e.remove::<(ChunkHeightField, ChunkNavGrid, ChunkSubSpans)>();
-        e.insert((
-            ChunkCollisionKey {
-                coord: input.coord,
-                revision,
-            },
-            cell,
-            CellLocalOffset(local),
-            interaction,
-        ));
+        e.insert(core);
         ent
     } else {
-        world
-            .spawn((
-                ChunkCollisionKey {
-                    coord: input.coord,
-                    revision,
-                },
-                cell,
-                CellLocalOffset(local),
-                interaction,
-            ))
-            .id()
+        world.spawn(core).id()
     };
     let mut e = world.entity_mut(entity);
     if let Some(h) = height {
@@ -645,6 +614,31 @@ pub fn unbind_chunk_collision(world: &mut World, coord: ChunkCoord) -> bool {
     true
 }
 
+fn chunk_ent(world: &World, coord: ChunkCoord) -> Option<Entity> {
+    world.get_resource::<ChunkCollisionIndex>()?.entity(coord)
+}
+
+fn surface_y(world: &World, ent: Entity, wx: f64, wz: f64) -> Option<f64> {
+    world
+        .get::<ChunkHeightField>(ent)
+        .map(|h| h.sample_surface(wx, wz))
+}
+
+fn pick_sub(
+    world: &World,
+    ent: Entity,
+    wx: f64,
+    wz: f64,
+    ref_y: f64,
+    require_walkable: bool,
+) -> (Option<f64>, Option<SubSpanRecord>) {
+    let surf = surface_y(world, ent, wx, wz);
+    let sub = world
+        .get::<ChunkSubSpans>(ent)
+        .and_then(|s| s.pick_local(wx, wz, ref_y, surf, require_walkable));
+    (surf, sub)
+}
+
 /// Headless spatial height query matching `worldSubQuery.ts::queryChunkHeightAt`.
 pub fn query_height_at(
     world: &World,
@@ -653,12 +647,8 @@ pub fn query_height_at(
     wz: f64,
     ref_y: Option<f64>,
 ) -> Option<f64> {
-    let ent = world.get_resource::<ChunkCollisionIndex>()?.entity(coord)?;
-    let surface = world
-        .get::<ChunkHeightField>(ent)
-        .map(|h| h.sample_surface(wx, wz));
     match ref_y {
-        None => surface,
+        None => surface_y(world, chunk_ent(world, coord)?, wx, wz),
         Some(ry) => sample_vertical_span(world, coord, wx, wz, ry, true).map(|s| s.floor_y),
     }
 }
@@ -671,17 +661,11 @@ pub fn query_walkable_at(
     wz: f64,
     ref_y: Option<f64>,
 ) -> Option<bool> {
-    let ent = world.get_resource::<ChunkCollisionIndex>()?.entity(coord)?;
-    if let Some(ry) = ref_y {
-        let surface = world
-            .get::<ChunkHeightField>(ent)
-            .map(|h| h.sample_surface(wx, wz));
-        if let Some(sub) = world
-            .get::<ChunkSubSpans>(ent)
-            .and_then(|s| s.pick_local(wx, wz, ry, surface, false))
-        {
-            return Some(sub.walkable);
-        }
+    let ent = chunk_ent(world, coord)?;
+    if let Some(ry) = ref_y
+        && let (_, Some(sub)) = pick_sub(world, ent, wx, wz, ry, false)
+    {
+        return Some(sub.walkable);
     }
     world
         .get::<ChunkNavGrid>(ent)
@@ -697,14 +681,15 @@ pub fn sample_vertical_span(
     ref_y: f64,
     require_walkable: bool,
 ) -> Option<VerticalSpan> {
-    let ent = world.get_resource::<ChunkCollisionIndex>()?.entity(coord)?;
-    let surface = world
-        .get::<ChunkHeightField>(ent)
-        .map(|h| h.sample_surface(wx, wz));
-    if let Some(sub) = world
-        .get::<ChunkSubSpans>(ent)
-        .and_then(|s| s.pick_local(wx, wz, ref_y, surface, require_walkable))
-    {
+    let (surf, sub) = pick_sub(
+        world,
+        chunk_ent(world, coord)?,
+        wx,
+        wz,
+        ref_y,
+        require_walkable,
+    );
+    if let Some(sub) = sub {
         return Some(VerticalSpan {
             floor_y: f64::from(sub.floor_y),
             ceiling_y: f64::from(sub.ceiling_y),
@@ -712,7 +697,7 @@ pub fn sample_vertical_span(
             sky_access: f64::from(sub.sky_access),
         });
     }
-    surface.map(|floor_y| VerticalSpan {
+    surf.map(|floor_y| VerticalSpan {
         floor_y,
         ceiling_y: f64::INFINITY,
         subterranean: false,
@@ -722,19 +707,10 @@ pub fn sample_vertical_span(
 
 /// Returns `[0, 1]` subterranean factor matching `computeSubterraneanCameraFactor`.
 pub fn query_subterranean_factor(world: &World, coord: ChunkCoord, x: f64, y: f64, z: f64) -> f64 {
-    let Some(ent) = world
-        .get_resource::<ChunkCollisionIndex>()
-        .and_then(|i| i.entity(coord))
-    else {
+    let Some(ent) = chunk_ent(world, coord) else {
         return 0.0;
     };
-    let surface = world
-        .get::<ChunkHeightField>(ent)
-        .map(|h| h.sample_surface(x, z));
-    let Some(sub) = world
-        .get::<ChunkSubSpans>(ent)
-        .and_then(|s| s.pick_local(x, z, y, surface, false))
-    else {
+    let (_, Some(sub)) = pick_sub(world, ent, x, z, y, false) else {
         return 0.0;
     };
     if y > f64::from(sub.ceiling_y) + 0.5 {
@@ -749,13 +725,8 @@ pub fn query_box_colliders_at(
     coord: ChunkCoord,
     point: DVec3,
 ) -> Vec<ChunkBoxCollider> {
-    let Some(ent) = world
-        .get_resource::<ChunkCollisionIndex>()
-        .and_then(|i| i.entity(coord))
+    let Some(meta) = chunk_ent(world, coord).and_then(|e| world.get::<ChunkInteractionMeta>(e))
     else {
-        return Vec::new();
-    };
-    let Some(meta) = world.get::<ChunkInteractionMeta>(ent) else {
         return Vec::new();
     };
     meta.box_colliders
@@ -792,12 +763,8 @@ pub struct AshfoxCollisionPlugin;
 
 impl Plugin for AshfoxCollisionPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<StatesPlugin>() {
-            app.add_plugins(StatesPlugin);
-        }
-        app.init_state::<AshfoxWorldPhase>()
-            .init_resource::<AshfoxOriginConfig>()
-            .init_resource::<ChunkCollisionIndex>()
+        crate::init_world_phase(app);
+        app.init_resource::<ChunkCollisionIndex>()
             .add_systems(OnExit(AshfoxWorldPhase::Active), cleanup_collision_on_exit)
             .add_observer(unbind_on_chunk_unloaded);
     }

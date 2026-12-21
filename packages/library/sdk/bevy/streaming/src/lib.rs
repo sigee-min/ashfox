@@ -110,42 +110,63 @@ impl AssetLoader for AshfoxRawChunkAssetLoader {
     }
 }
 
-fn inspect_glb_lod_groups(bytes: &[u8]) -> u8 {
-    if bytes.len() < 20 {
-        return 1;
+pub(crate) fn center_cell_local(center: DVec3, cell_size_m: f64) -> (GridCell, CellLocalOffset) {
+    let (cell, local) = normalize_cell_local(GridCell::default(), center, cell_size_m)
+        .unwrap_or((GridCell::default(), DVec3::ZERO));
+    (cell, CellLocalOffset(local))
+}
+
+pub(crate) fn init_world_phase(app: &mut App) {
+    if !app.is_plugin_added::<StatesPlugin>() {
+        app.add_plugins(StatesPlugin);
     }
-    let magic = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-    let version = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
-    let json_len = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) as usize;
-    let chunk_type = u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+    app.init_state::<AshfoxWorldPhase>()
+        .init_resource::<AshfoxOriginConfig>();
+}
+
+fn inspect_glb_lod_groups(bytes: &[u8]) -> u8 {
+    let u32_at = |o: usize| -> Option<u32> {
+        Some(u32::from_le_bytes(bytes.get(o..o + 4)?.try_into().ok()?))
+    };
+    let (Some(magic), Some(version), Some(json_len), Some(chunk_type)) =
+        (u32_at(0), u32_at(4), u32_at(12), u32_at(16))
+    else {
+        return 1;
+    };
+    let Some(end) = 20usize.checked_add(json_len as usize) else {
+        return 1;
+    };
     if magic != GLB_MAGIC || version != GLB_VERSION || chunk_type != GLB_CHUNK_JSON {
         return 1;
     }
-    let Some(json_slice) = bytes.get(20..20 + json_len) else {
-        return 1;
-    };
-    let Ok(root) = serde_json::from_slice::<serde_json::Value>(json_slice) else {
+    let Some(Ok(root)) = bytes
+        .get(20..end)
+        .map(serde_json::from_slice::<serde_json::Value>)
+    else {
         return 1;
     };
     let mut distinct = std::collections::HashSet::new();
-    if let Some(nodes) = root.get("nodes").and_then(serde_json::Value::as_array) {
-        for node in nodes {
-            if let Some(name) = node.get("name").and_then(serde_json::Value::as_str) {
-                let lower = name.to_ascii_lowercase();
-                for tag in ["lod0", "lod1", "lod2", "lod_0", "lod_1", "lod_2", "hlod"] {
-                    if lower.contains(tag) {
-                        distinct.insert(tag.replace('_', ""));
-                    }
+    for node in root
+        .get("nodes")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        if let Some(name) = node.get("name").and_then(serde_json::Value::as_str) {
+            let lower = name.to_ascii_lowercase();
+            for tag in ["lod0", "lod1", "lod2", "lod_0", "lod_1", "lod_2", "hlod"] {
+                if lower.contains(tag) {
+                    distinct.insert(tag.replace('_', ""));
                 }
             }
-            if let Some(lod) = node
-                .get("extras")
-                .and_then(|e| e.get("ashfoxLod"))
-                .and_then(serde_json::Value::as_object)
-                && let Some(levels) = lod.get("levels").and_then(serde_json::Value::as_array)
-            {
-                return levels.len().clamp(1, u8::MAX as usize) as u8;
-            }
+        }
+        if let Some(levels) = node
+            .get("extras")
+            .and_then(|e| e.get("ashfoxLod"))
+            .and_then(|l| l.get("levels"))
+            .and_then(serde_json::Value::as_array)
+        {
+            return levels.len().clamp(1, u8::MAX as usize) as u8;
         }
     }
     distinct.len().clamp(1, u8::MAX as usize) as u8
@@ -379,6 +400,26 @@ struct QueuedRequest {
     enqueued_frame: u64,
 }
 
+impl QueuedRequest {
+    fn waited_frames(&self, tick: u64) -> u32 {
+        tick.saturating_sub(self.enqueued_frame)
+            .min(u64::from(u32::MAX)) as u32
+    }
+
+    fn priority(&self, tick: u64, max_wait: u32) -> WorkPriority {
+        let waited_frames = self.waited_frames(tick);
+        WorkPriority {
+            starved: waited_frames >= max_wait,
+            waited_frames,
+            score: self.score,
+            distance_m: self.distance_m,
+            coord: self.coord,
+            tier: self.tier,
+            generation: self.generation,
+        }
+    }
+}
+
 struct PendingDespawn {
     coord: ChunkCoord,
     entity: Entity,
@@ -435,6 +476,12 @@ impl AshfoxStreamingState {
     fn alloc_gen(&mut self) -> u64 {
         self.next_gen = self.next_gen.wrapping_add(1);
         self.next_gen
+    }
+
+    fn is_current(&self, coord: ChunkCoord, generation: u64, tier: ChunkTier) -> bool {
+        self.slots
+            .get(&coord)
+            .is_some_and(|s| s.active_gen == generation && s.desired_tier == tier)
     }
 
     /// Returns currently resident tier for `coord`.
@@ -500,9 +547,7 @@ impl AshfoxStreamingState {
         while let Some(r) = self.ready.pop_front() {
             if r.coord == coord {
                 had_ready = true;
-                if let Some(ref path) = r.path {
-                    release_cached_handle(&mut self.handle_cache, path);
-                }
+                release_opt_handle(&mut self.handle_cache, r.path.as_deref());
                 if let Some(ent) = r.root_entity
                     && Some(ent) != slot_entity
                 {
@@ -544,6 +589,12 @@ impl AshfoxStreamingState {
 fn release_cached_handle(cache: &mut HashMap<String, CachedHandle>, path: &str) {
     if let Some(entry) = cache.get_mut(path) {
         entry.ref_count = entry.ref_count.saturating_sub(1);
+    }
+}
+
+fn release_opt_handle(cache: &mut HashMap<String, CachedHandle>, path: Option<&str>) {
+    if let Some(p) = path {
+        release_cached_handle(cache, p);
     }
 }
 
@@ -764,11 +815,7 @@ fn dispatch_and_budget_system(
             continue;
         };
         state.in_flight_bytes = state.in_flight_bytes.saturating_sub(job.reserved_bytes);
-        let is_current = state
-            .slots
-            .get(&coord)
-            .is_some_and(|s| s.active_gen == job.generation && s.desired_tier == job.tier);
-        if !is_current {
+        if !state.is_current(coord, job.generation, job.tier) {
             if let ActiveJob::Asset { ref path, .. } = job.kind {
                 release_cached_handle(&mut state.handle_cache, path);
             }
@@ -835,40 +882,12 @@ fn dispatch_and_budget_system(
     if !state.queue.is_empty() {
         let max_wait = config.max_starvation_frames;
         state.queue.sort_by(|a, b| {
-            let wa = tick
-                .saturating_sub(a.enqueued_frame)
-                .min(u64::from(u32::MAX)) as u32;
-            let wb = tick
-                .saturating_sub(b.enqueued_frame)
-                .min(u64::from(u32::MAX)) as u32;
-            let pa = WorkPriority {
-                starved: wa >= max_wait,
-                waited_frames: wa,
-                score: a.score,
-                distance_m: a.distance_m,
-                coord: a.coord,
-                tier: a.tier,
-                generation: a.generation,
-            };
-            let pb = WorkPriority {
-                starved: wb >= max_wait,
-                waited_frames: wb,
-                score: b.score,
-                distance_m: b.distance_m,
-                coord: b.coord,
-                tier: b.tier,
-                generation: b.generation,
-            };
-            pa.cmp_order(&pb)
+            a.priority(tick, max_wait)
+                .cmp_order(&b.priority(tick, max_wait))
         });
         let mut kept = Vec::new();
-        let queued = std::mem::take(&mut state.queue);
-        for req in queued {
-            let valid = state
-                .slots
-                .get(&req.coord)
-                .is_some_and(|s| s.active_gen == req.generation && s.desired_tier == req.tier);
-            if !valid {
+        for req in std::mem::take(&mut state.queue) {
+            if !state.is_current(req.coord, req.generation, req.tier) {
                 metrics.stale_completions_dropped += 1;
                 continue;
             }
@@ -884,10 +903,9 @@ fn dispatch_and_budget_system(
                 kept.push(req);
                 continue;
             }
-            let waited = tick
-                .saturating_sub(req.enqueued_frame)
-                .min(u64::from(u32::MAX)) as u32;
-            metrics.max_wait_frames_observed = metrics.max_wait_frames_observed.max(waited);
+            metrics.max_wait_frames_observed = metrics
+                .max_wait_frames_observed
+                .max(req.waited_frames(tick));
             let job_kind = match desc.path_for(req.tier) {
                 Some(asset_path) => {
                     let key = asset_path.to_string();
@@ -940,12 +958,12 @@ fn dispatch_and_budget_system(
     metrics.peak_in_flight_bytes = metrics.peak_in_flight_bytes.max(state.in_flight_bytes);
     metrics.peak_queue_depth = metrics.peak_queue_depth.max(state.queue.len());
 
+    let has_budget = || start.elapsed().as_micros() as u64 <= config.frame_cpu_budget_us;
+
     // 3. Budgeted despawns and child teardowns.
     let mut despawns_done = 0usize;
     let mut child_ops_done = 0usize;
-    while despawns_done < config.max_despawns_per_frame
-        && start.elapsed().as_micros() as u64 <= config.frame_cpu_budget_us
-    {
+    while despawns_done < config.max_despawns_per_frame && has_budget() {
         let Some(mut pd) = state.pending_despawns.pop_front() else {
             break;
         };
@@ -986,14 +1004,8 @@ fn dispatch_and_budget_system(
     let mut spawns_done = 0usize;
     let mut deferred_ready = VecDeque::new();
     while let Some(mut item) = state.ready.pop_front() {
-        let valid = state
-            .slots
-            .get(&item.coord)
-            .is_some_and(|s| s.active_gen == item.generation && s.desired_tier == item.tier);
-        if !valid {
-            if let Some(ref path) = item.path {
-                release_cached_handle(&mut state.handle_cache, path);
-            }
+        if !state.is_current(item.coord, item.generation, item.tier) {
+            release_opt_handle(&mut state.handle_cache, item.path.as_deref());
             let slot_ent = state.slots.get(&item.coord).and_then(|s| s.entity);
             if let Some(ent) = item.root_entity
                 && Some(ent) != slot_ent
@@ -1007,37 +1019,33 @@ fn dispatch_and_budget_system(
             metrics.stale_completions_dropped += 1;
             continue;
         }
-        if start.elapsed().as_micros() as u64 > config.frame_cpu_budget_us {
+        if !has_budget() {
             deferred_ready.push_back(item);
             break;
         }
-        let existing = state.slots.get(&item.coord).and_then(|s| s.entity);
+        let Some(desc) = grid.get(item.coord) else {
+            continue;
+        };
+        let (cell, local) = center_cell_local(desc.center(), origin_config.cell_size_m);
+        let residency = AshfoxChunkResidency {
+            coord: item.coord,
+            tier: item.tier,
+            generation: item.generation,
+            shared_handle: item.reused_handle,
+            lod_group_count: item.lod_group_count,
+        };
         if item.root_entity.is_none() {
             if spawns_done >= config.max_spawns_per_frame {
                 deferred_ready.push_back(item);
                 continue;
             }
-            let Some(desc) = grid.get(item.coord) else {
-                continue;
-            };
-            let (cell, local) = normalize_cell_local(
-                GridCell::default(),
-                desc.center(),
-                origin_config.cell_size_m,
-            )
-            .unwrap_or((GridCell::default(), DVec3::ZERO));
+            let existing = state.slots.get(&item.coord).and_then(|s| s.entity);
             let root = existing.unwrap_or_else(|| {
                 commands
                     .spawn((
-                        AshfoxChunkResidency {
-                            coord: item.coord,
-                            tier: item.tier,
-                            generation: item.generation,
-                            shared_handle: item.reused_handle,
-                            lod_group_count: item.lod_group_count,
-                        },
+                        residency,
                         cell,
-                        CellLocalOffset(local),
+                        local,
                         DespawnOnExit(AshfoxWorldPhase::Active),
                     ))
                     .id()
@@ -1051,19 +1059,16 @@ fn dispatch_and_budget_system(
             .slots
             .get(&item.coord)
             .map_or(0, |s| s.child_entities.len());
-        if item.spawned_children < existing_children {
-            item.spawned_children = existing_children;
-        }
+        item.spawned_children = item.spawned_children.max(existing_children);
         while item.spawned_children < item.expected_children
             && child_ops_done < config.max_child_ops_per_frame
-            && start.elapsed().as_micros() as u64 <= config.frame_cpu_budget_us
+            && has_budget()
         {
-            let slot_idx = item.spawned_children as u32;
             let child = commands
                 .spawn((
                     AshfoxChunkChild {
                         coord: item.coord,
-                        slot: slot_idx,
+                        slot: item.spawned_children as u32,
                     },
                     ChildOf(root),
                     DespawnOnExit(AshfoxWorldPhase::Active),
@@ -1080,26 +1085,7 @@ fn dispatch_and_budget_system(
         }
 
         // Commit residency swap atomically once root and split children are ready.
-        let Some(desc) = grid.get(item.coord) else {
-            continue;
-        };
-        let (cell, local) = normalize_cell_local(
-            GridCell::default(),
-            desc.center(),
-            origin_config.cell_size_m,
-        )
-        .unwrap_or((GridCell::default(), DVec3::ZERO));
-        commands.entity(root).insert((
-            AshfoxChunkResidency {
-                coord: item.coord,
-                tier: item.tier,
-                generation: item.generation,
-                shared_handle: item.reused_handle,
-                lod_group_count: item.lod_group_count,
-            },
-            cell,
-            CellLocalOffset(local),
-        ));
+        commands.entity(root).insert((residency, cell, local));
         let prev_tier = if let Some(slot) = state.slots.get_mut(&item.coord) {
             let prev = slot.resident_tier;
             if let Some(old_path) = std::mem::replace(&mut slot.resident_path, item.path.clone()) {
@@ -1146,6 +1132,11 @@ fn cleanup_streaming_on_exit(
     mut commands: Commands,
 ) {
     let mut despawned = std::collections::HashSet::new();
+    let mut despawn_once = |commands: &mut Commands, e: Entity| {
+        if despawned.insert(e) {
+            commands.entity(e).despawn();
+        }
+    };
     let unload_items: Vec<(ChunkCoord, ChunkTier, u64, Option<Entity>)> = state
         .slots
         .iter()
@@ -1153,10 +1144,8 @@ fn cleanup_streaming_on_exit(
         .map(|(&c, s)| (c, s.resident_tier, s.resident_gen, s.entity))
         .collect();
     for (coord, prev_tier, prev_gen, ent) in unload_items {
-        if let Some(e) = ent
-            && despawned.insert(e)
-        {
-            commands.entity(e).despawn();
+        if let Some(e) = ent {
+            despawn_once(&mut commands, e);
         }
         metrics.unloaded_events += 1;
         commands.trigger(AshfoxChunkUnloaded {
@@ -1167,15 +1156,11 @@ fn cleanup_streaming_on_exit(
         });
     }
     for pd in state.pending_despawns.drain(..) {
-        if despawned.insert(pd.entity) {
-            commands.entity(pd.entity).despawn();
-        }
+        despawn_once(&mut commands, pd.entity);
     }
     for r in state.ready.drain(..) {
-        if let Some(ent) = r.root_entity
-            && despawned.insert(ent)
-        {
-            commands.entity(ent).despawn();
+        if let Some(ent) = r.root_entity {
+            despawn_once(&mut commands, ent);
         }
     }
     state.queue.clear();
@@ -1194,12 +1179,8 @@ pub struct AshfoxStreamingPlugin;
 
 impl Plugin for AshfoxStreamingPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<StatesPlugin>() {
-            app.add_plugins(StatesPlugin);
-        }
-        app.init_state::<AshfoxWorldPhase>()
-            .init_resource::<AshfoxOriginConfig>()
-            .init_resource::<OriginAnchor>()
+        init_world_phase(app);
+        app.init_resource::<OriginAnchor>()
             .init_resource::<AshfoxStreamingConfig>()
             .init_resource::<WorldGrid>()
             .init_resource::<AshfoxStreamingState>()

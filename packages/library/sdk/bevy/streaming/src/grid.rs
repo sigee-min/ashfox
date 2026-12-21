@@ -133,24 +133,26 @@ impl AshfoxStreamingConfig {
             }
         }
         let [h, c, f] = self.tier_radii;
-        if !(f.enter_m <= c.enter_m && c.enter_m <= h.enter_m) {
-            return Err(StreamingConfigError::Invalid(
-                "tier enter radii must satisfy Full <= Coarse <= Horizon".into(),
-            ));
+        for (name, [fv, cv, hv]) in [
+            ("enter", [f.enter_m, c.enter_m, h.enter_m]),
+            ("leave", [f.leave_m, c.leave_m, h.leave_m]),
+        ] {
+            if !(fv <= cv && cv <= hv) {
+                return Err(StreamingConfigError::Invalid(format!(
+                    "tier {name} radii must satisfy Full <= Coarse <= Horizon"
+                )));
+            }
         }
-        if !(f.leave_m <= c.leave_m && c.leave_m <= h.leave_m) {
-            return Err(StreamingConfigError::Invalid(
-                "tier leave radii must satisfy Full <= Coarse <= Horizon".into(),
-            ));
-        }
-        if self.max_in_flight_jobs == 0
-            || self.max_in_flight_bytes == 0
-            || self.max_cached_handles == 0
-            || self.max_spawns_per_frame == 0
-            || self.max_despawns_per_frame == 0
-            || self.max_child_ops_per_frame == 0
-            || self.frame_cpu_budget_us == 0
-        {
+        let caps = [
+            self.max_in_flight_jobs as u64,
+            self.max_in_flight_bytes,
+            self.max_cached_handles as u64,
+            self.max_spawns_per_frame as u64,
+            self.max_despawns_per_frame as u64,
+            self.max_child_ops_per_frame as u64,
+            self.frame_cpu_budget_us,
+        ];
+        if caps.contains(&0) {
             return Err(StreamingConfigError::Invalid(
                 "all streaming caps and CPU budget must be > 0".into(),
             ));
@@ -227,23 +229,16 @@ impl AnchorSnapshot {
         } else {
             [0.0, 0.0]
         };
-        let radius_scale = if anchor.radius_scale.is_finite() && anchor.radius_scale > 0.0 {
-            f64::from(anchor.radius_scale)
-        } else {
-            1.0
-        };
-        let priority_weight = if anchor.priority_weight.is_finite() && anchor.priority_weight > 0.0
-        {
-            f64::from(anchor.priority_weight)
-        } else {
-            1.0
+        let pos_or_1 = |v: f32| {
+            let v = f64::from(v);
+            if v.is_finite() && v > 0.0 { v } else { 1.0 }
         };
         Self {
             cell,
             local: local.0,
             forward_xz,
-            radius_scale,
-            priority_weight,
+            radius_scale: pos_or_1(anchor.radius_scale),
+            priority_weight: pos_or_1(anchor.priority_weight),
         }
     }
 }
@@ -316,10 +311,9 @@ impl WorldGrid {
         estimated_glb_bytes: u64,
         expected_children: usize,
     ) -> Result<Self, StreamingConfigError> {
-        if !manifest.size.is_finite()
-            || manifest.size <= 0.0
-            || !manifest.chunk_size.is_finite()
-            || manifest.chunk_size <= 0.0
+        if [manifest.size, manifest.chunk_size]
+            .iter()
+            .any(|&v| !v.is_finite() || v <= 0.0)
         {
             return Err(StreamingConfigError::Invalid(
                 "world manifest dimensions must be finite and positive".into(),

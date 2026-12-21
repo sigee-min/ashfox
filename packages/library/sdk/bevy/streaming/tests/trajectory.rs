@@ -1,19 +1,26 @@
 //! Headless contract tests for `ashfox-bevy-streaming` (no GPU, window, or renderer).
 
-use ashfox_bevy_foundation::*;
-use ashfox_bevy_streaming::*;
 use bevy::asset::io::{AssetSourceBuilder, AssetSourceId, memory::*};
 use bevy::asset::{AssetApp, AssetPath, AssetPlugin, AssetServer, Assets};
 use bevy::ecs::{entity::Entity, observer::On, resource::Resource, system::ResMut};
-use bevy::state::state::NextState;
-use bevy::{MinimalPlugins, app::App, math::DVec3, transform::components::Transform};
-use std::path::Path;
+use bevy::{MinimalPlugins, app::App, math::DVec3, state::state::NextState};
+use std::{fs, path::Path};
+use {ChunkTier::*, FloatingOriginObserver as Fo, WorldChunkFileKind::*};
+use {ashfox_bevy_foundation::*, ashfox_bevy_streaming::*};
 
-#[derive(Resource, Default)]
-struct Log(Vec<(ChunkCoord, ChunkTier, bool, u64)>);
-type St = AshfoxStreamingState;
+type Ph = AshfoxWorldPhase;
+type Sa = AshfoxStreamingAnchor;
+type Ss = AshfoxStreamingState;
 type Mt = AshfoxStreamingMetrics;
 type Cfg = AshfoxStreamingConfig;
+type Wm = AshfoxWorldManifest;
+const CM: &str = r#"{"cx":0,"cz":0,"boundsMin":[0,0,0],"boundsMax":[64,16,64],"heightMin":0,"heightMax":16,"worldHeightMin":0,"worldHeightMax":16,"lodErrors":[0,0.5,1],"lodDistances":[64,128,256],"drawCallsLod0":1,"scatterCount":0,"poiCount":1,"settlements":["s"],"bridgeCount":0,"caveCount":1,"navRes":4,"zoneIds":["z"],"landmarkCount":1,"boxColliderCount":1,"boxColliders":[{"min":[1,0,1],"max":[5,4,5],"kind":"structure"}]}"#;
+const FMT: &str = r#"{"layout":"column_top_u16","samplesPerAxis":2,"spacing":32,"decodeMin":0,"decodeMax":65.535}"#;
+#[derive(Resource, Default)]
+struct Log(Vec<ChunkCoord>);
+fn rs<T: Resource>(a: &App) -> &T {
+    a.world().resource()
+}
 fn mk(mem: Option<Dir>, ap: AssetPlugin, c: Cfg) -> App {
     let mut a = App::new();
     if let Some(d) = mem {
@@ -21,278 +28,132 @@ fn mk(mem: Option<Dir>, ap: AssetPlugin, c: Cfg) -> App {
         a.register_asset_source(AssetSourceId::Default, s);
     }
     let ps = (MinimalPlugins, ap, AshfoxOriginPlugin);
-    a.add_plugins((ps, AshfoxStreamingPlugin, AshfoxCollisionPlugin))
-        .insert_resource(c)
-        .init_resource::<Log>();
-    a.add_observer(|e: On<AshfoxChunkLoaded>, mut l: ResMut<Log>| {
-        l.0.push((e.coord, e.tier, e.reused_handle, e.io_bytes));
-    });
-    a.add_observer(|e: On<AshfoxChunkUnloaded>, mut l: ResMut<Log>| {
-        l.0.push((e.coord, ChunkTier::Unloaded, false, e.generation));
-    });
+    a.add_plugins((ps, AshfoxStreamingPlugin, AshfoxCollisionPlugin));
+    a.insert_resource(c).init_resource::<Log>();
+    a.add_observer(|e: On<AshfoxChunkLoaded>, mut l: ResMut<Log>| l.0.push(e.coord));
+    a.add_observer(|e: On<AshfoxChunkUnloaded>, mut l: ResMut<Log>| l.0.push(e.coord));
     a
 }
-fn glb(len: usize) -> Vec<u8> {
-    let jb = b"{\"nodes\":[{\"name\":\"LOD0\"},{\"name\":\"LOD1\"}]}";
-    let mut out = vec![0u8; len.max(20 + jb.len())];
-    out[0..4].copy_from_slice(&0x4654_6C67u32.to_le_bytes());
-    out[4..8].copy_from_slice(&2u32.to_le_bytes());
-    let total = out.len() as u32;
-    out[8..12].copy_from_slice(&total.to_le_bytes());
-    out[12..16].copy_from_slice(&(jb.len() as u32).to_le_bytes());
-    out[16..20].copy_from_slice(&0x4E4F_534Au32.to_le_bytes());
-    out[20..20 + jb.len()].copy_from_slice(jb);
-    out
-}
 fn tick(a: &mut App, n: usize) {
-    for _ in 0..n {
-        a.update();
-        std::thread::yield_now();
+    (0..n).for_each(|_| (a.update(), std::thread::yield_now()).1);
+}
+fn mv(a: &mut App, es: &[Entity], x: f64) {
+    let cs = rs::<AshfoxOriginConfig>(a).cell_size_m;
+    let (c, l) = normalize_cell_local(GridCell::default(), DVec3::new(x, 0., 32.), cs).unwrap();
+    for &e in es {
+        *a.world_mut().get_mut::<GridCell>(e).unwrap() = c;
+        a.world_mut().get_mut::<CellLocalOffset>(e).unwrap().0 = l;
     }
-}
-fn mv(a: &mut App, e: Entity, p: DVec3) {
-    let cs = a.world().resource::<AshfoxOriginConfig>().cell_size_m;
-    let (c, l) = normalize_cell_local(GridCell::default(), p, cs).unwrap();
-    *a.world_mut().get_mut::<GridCell>(e).unwrap() = c;
-    a.world_mut().get_mut::<CellLocalOffset>(e).unwrap().0 = l;
-}
-fn ev_c(a: &App, c: ChunkCoord) -> usize {
-    a.world()
-        .resource::<Log>()
-        .0
-        .iter()
-        .filter(|e| e.0 == c)
-        .count()
 }
 #[test]
 fn trajectories_budgets_hysteresis_starvation_and_cleanup() {
     let (dir, wid) = (Dir::default(), AssetKey::new("w").unwrap());
-    let (mut g, stub) = (WorldGrid::default(), glb(256));
-    (g.world_size_m, g.chunk_size_m, g.chunks_per_axis) = (256.0, 64.0, 4);
+    let mut g = WorldGrid::default();
+    (g.world_size_m, g.chunk_size_m, g.chunks_per_axis) = (256., 64., 4);
     for cx in 0..4 {
         let p = format!("chunks/c_{cx}_0.glb");
-        if cx != 2 {
-            dir.insert_asset(Path::new(&p), stub.clone());
-        }
-        let mn = DVec3::new(cx as f64 * 64.0, 0.0, 0.0);
+        let b = b"glTF\x02\0\0\0\x30\0\0\0\x1c\0\0\0JSON{\"nodes\":[{\"name\":\"LOD0\"}]} ";
+        let _ = (cx != 2).then(|| dir.insert_asset(Path::new(&p), b.to_vec()));
+        let mn = DVec3::new(cx as f64 * 64., 0., 0.);
         let gp = Some(AssetPath::from(p));
-        let (level_paths, level_bytes) = ([None, gp.clone(), gp], [64, 256, 256]);
-        let (lod_errors, lod_distances) = ([0.0, 0.5, 1.0], [64.0, 128.0, 256.0]);
-        let d = WorldChunkDescriptor {
+        g.register_chunk(WorldChunkDescriptor {
             coord: ChunkCoord::new(cx, 0),
             world_id: wid.clone(),
             bounds_min: mn,
-            bounds_max: mn + DVec3::new(64.0, 12.0, 64.0),
-            lod_errors,
-            lod_distances,
-            level_paths,
-            level_bytes,
+            bounds_max: mn + DVec3::new(64., 12., 64.),
+            lod_errors: [0., 0.5, 1.],
+            lod_distances: [64., 128., 256.],
+            level_paths: [None, gp.clone(), gp],
+            level_bytes: [64, 256, 256],
             expected_children: 5,
-        };
-        g.register_chunk(d);
+        });
     }
-    let rr = [
-        TierRadii::new(220., 260.),
-        TierRadii::new(110., 140.),
-        TierRadii::new(40., 60.),
-    ];
-    let cfg = Cfg {
-        tier_radii: rr,
-        max_in_flight_jobs: 2,
-        max_in_flight_bytes: 512,
-        max_cached_handles: 3,
-        max_spawns_per_frame: 1,
-        max_despawns_per_frame: 1,
-        max_child_ops_per_frame: 2,
-        frame_cpu_budget_us: 100_000,
-        max_starvation_frames: 4,
-        retry_base_ticks: 2,
-        retry_max_ticks: 8,
-        ..Default::default()
-    };
-    let mut a = mk(Some(dir), AssetPlugin::default(), cfg.clone());
+    let (mut cfg, r) = (Cfg::default(), TierRadii::new);
+    cfg.tier_radii = [r(220., 260.), r(110., 140.), r(40., 60.)];
+    (cfg.max_in_flight_jobs, cfg.max_in_flight_bytes) = (2, 512);
+    (cfg.max_cached_handles, cfg.frame_cpu_budget_us) = (3, 100_000);
+    (cfg.max_spawns_per_frame, cfg.max_despawns_per_frame) = (1, 1);
+    cfg.max_child_ops_per_frame = 2;
+    let mut a = mk(Some(dir), AssetPlugin::default(), cfg);
     a.insert_resource(g);
-    a.world_mut()
-        .resource_mut::<NextState<_>>()
-        .set(AshfoxWorldPhase::Active);
-    let obs = (FloatingOriginObserver, AshfoxStreamingAnchor::default());
-    let (cam, p2) = (
-        a.world_mut().spawn(obs).id(),
-        a.world_mut().spawn(AshfoxStreamingAnchor::default()).id(),
-    );
+    a.world_mut().resource_mut::<NextState<_>>().set(Ph::Active);
+    let cam = a.world_mut().spawn((Fo, Sa::default())).id();
+    let p2 = a.world_mut().spawn(Sa::default()).id();
     let (c0, c2) = (ChunkCoord::new(0, 0), ChunkCoord::new(2, 0));
-    mv(&mut a, cam, DVec3::new(32.0, 0.0, 32.0));
-    mv(&mut a, p2, DVec3::new(32.0, 0.0, 32.0));
-    tick(&mut a, 24);
-    let (st, m) = (a.world().resource::<St>(), a.world().resource::<Mt>());
-    assert_eq!(
-        (st.resident_tier(c0), st.resident_tier(c2)),
-        (ChunkTier::Full, ChunkTier::Unloaded)
-    );
-    assert!(
-        m.max_spawns_per_frame <= cfg.max_spawns_per_frame
-            && m.max_child_ops_per_frame <= cfg.max_child_ops_per_frame
-    );
-    assert!(
-        m.peak_in_flight_jobs <= cfg.max_in_flight_jobs
-            && m.peak_in_flight_bytes <= cfg.max_in_flight_bytes
-    );
-    assert!(m.failed_loads >= 1 && m.total_io_bytes > 0);
-    let ev0 = ev_c(&a, c0);
-    for x in [115.0_f64, 130.0, 118.0, 128.0] {
-        mv(&mut a, cam, DVec3::new(x, 0.0, 32.0));
-        tick(&mut a, 2);
-    }
-    assert_eq!(
-        a.world().resource::<St>().resident_tier(c0),
-        ChunkTier::Full
-    );
-    mv(&mut a, p2, DVec3::new(115.0, 0.0, 32.0));
-    tick(&mut a, 6);
-    assert_eq!(
-        (a.world().resource::<St>().resident_tier(c0), ev_c(&a, c0)),
-        (ChunkTier::Full, ev0)
-    );
+    let st = |a: &mut App, es: &[Entity], x, n, w| {
+        mv(a, es, x);
+        tick(a, n);
+        assert_eq!(rs::<Ss>(a).resident_tier(c0), w);
+    };
+    st(&mut a, &[cam, p2], 32., 24, Full);
+    let ev = |x: &App| rs::<Log>(x).0.iter().filter(|&&c| c == c0).count();
+    let (ev0, s, m) = (ev(&a), rs::<Ss>(&a), rs::<Mt>(&a));
+    assert!(s.resident_tier(c2) == Unloaded && m.failed_loads >= 1 && m.total_io_bytes > 0);
+    assert!(m.max_spawns_per_frame <= 1 && m.max_child_ops_per_frame <= 2);
+    assert!(m.peak_in_flight_jobs <= 2 && m.peak_in_flight_bytes <= 512);
+    let _ = [115., 130., 118., 128.].map(|x| st(&mut a, &[cam], x, 2, Full));
+    st(&mut a, &[p2], 115., 6, Full);
+    assert_eq!(ev(&a), ev0);
+    st(&mut a, &[cam, p2], 100_000., 20, Unloaded);
+    let tf = a.world().get::<bevy::transform::components::Transform>(cam);
+    assert!(rs::<OriginAnchor>(&a).shift_count >= 1 && tf.unwrap().translation.length() <= 1024.);
+    assert!(rs::<Mt>(&a).max_despawns_per_frame <= 1);
+    st(&mut a, &[cam, p2], 32., 16, Full);
     let wp = |st, w, sc, cx| WorkPriority {
         starved: st,
         waited_frames: w,
         score: sc,
         distance_m: sc,
         coord: ChunkCoord::new(cx, 0),
-        tier: ChunkTier::Full,
+        tier: Full,
         generation: 1,
     };
-    assert!(
-        wp(true, 5, 99.0, 9)
-            .cmp_order(&wp(false, 1, 1.0, 0))
-            .is_lt()
-    );
-    assert!(
-        wp(false, 0, 10.0, 0)
-            .cmp_order(&wp(false, 0, 10.0, 1))
-            .is_lt()
-    );
-    mv(&mut a, cam, DVec3::new(100_000.0, 0.0, 32.0));
-    mv(&mut a, p2, DVec3::new(100_000.0, 0.0, 32.0));
-    tick(&mut a, 20);
-    assert!(a.world().resource::<OriginAnchor>().shift_count >= 1);
-    assert_eq!(
-        a.world().resource::<St>().resident_tier(c0),
-        ChunkTier::Unloaded
-    );
-    assert!(a.world().resource::<Mt>().max_despawns_per_frame <= cfg.max_despawns_per_frame);
-    assert!(
-        a.world()
-            .get::<Transform>(cam)
-            .unwrap()
-            .translation
-            .length()
-            <= 1024.0
-    );
-    mv(&mut a, cam, DVec3::new(32.0, 0.0, 32.0));
-    mv(&mut a, p2, DVec3::new(32.0, 0.0, 32.0));
-    tick(&mut a, 16);
-    assert_eq!(
-        a.world().resource::<St>().resident_tier(c0),
-        ChunkTier::Full
-    );
-    a.world_mut()
-        .resource_mut::<NextState<_>>()
-        .set(AshfoxWorldPhase::Idle);
+    let (a1, b1) = (wp(true, 5, 99., 9), wp(false, 1, 1., 0));
+    let (a2, b2) = (wp(false, 0, 10., 0), wp(false, 0, 10., 1));
+    assert!(a1.cmp_order(&b1).is_lt() && a2.cmp_order(&b2).is_lt());
+    a.world_mut().resource_mut::<NextState<_>>().set(Ph::Idle);
     tick(&mut a, 4);
-    let n = a
-        .world_mut()
-        .query::<&AshfoxChunkResidency>()
-        .iter(a.world())
-        .count();
-    let se = a.world().resource::<St>();
-    let end = (
-        se.in_flight_count(),
-        se.queue_depth(),
-        se.cached_handle_count(),
-        n,
-    );
-    assert_eq!(end, (0, 0, 0, 0));
-    assert_eq!(a.world().resource::<ChunkCollisionIndex>().len(), 0);
+    let w = a.world_mut();
+    let n = w.query::<&AshfoxChunkResidency>().iter(w).count();
+    let (s, ci) = (rs::<Ss>(&a), rs::<ChunkCollisionIndex>(&a).len());
+    let sum = s.in_flight_count() + s.queue_depth() + s.cached_handle_count();
+    assert_eq!(sum + n + ci, 0);
 }
 #[test]
 fn standalone_collision_sidecars_queries_and_dedup() {
     let (mut a, c) = (App::new(), ChunkCoord::new(0, 0));
     a.add_plugins((MinimalPlugins, AshfoxCollisionPlugin));
-    let fmt = WorldHeightBinFormat {
-        layout: "column_top_u16".into(),
-        samples_per_axis: 2,
-        spacing: 32.0,
-        decode_min: 0.0,
-        decode_max: 65.535,
-    };
-    let hb: Vec<u8> = [0u16, 1000, 2000, 3000]
-        .into_iter()
-        .flat_map(u16::to_le_bytes)
-        .collect();
-    let mut sub = b"ASUB".to_vec();
-    for v in [1u16, 2u16] {
-        sub.extend_from_slice(&v.to_le_bytes());
-    }
-    sub.extend_from_slice(&1u32.to_le_bytes());
-    sub.extend_from_slice(&0u16.to_le_bytes());
-    sub.extend_from_slice(&[1u8, 128u8]);
-    for v in [-4.0f32, 0.0f32] {
-        sub.extend_from_slice(&v.to_le_bytes());
-    }
-    let j = r#"{"cx":0,"cz":0,"boundsMin":[0,0,0],"boundsMax":[64,16,64],"heightMin":0,"heightMax":16,"worldHeightMin":0,"worldHeightMax":16,"lodErrors":[0,0.5,1],"lodDistances":[64,128,256],"drawCallsLod0":1,"scatterCount":0,"poiCount":1,"settlements":["s"],"bridgeCount":0,"caveCount":1,"navRes":4,"zoneIds":["z"],"landmarkCount":1,"boxColliderCount":1,"boxColliders":[{"min":[1,0,1],"max":[5,4,5],"kind":"structure"}]}"#;
-    let meta: AshfoxChunkMeta = serde_json::from_str(j).unwrap();
-    assert!(ChunkHeightField::decode(c, [0., 0.], 64., &[0; 3], &fmt).is_err());
-    assert!(ChunkNavGrid::decode(c, [0., 0.], 64., 4, &[0; 1]).is_err());
-    assert!(ChunkSubSpans::decode(c, [0., 0.], 64., b"NOPE").is_err());
-    let (h, nb) = (Some((hb.as_slice(), &fmt)), [0b0000_0101u8, 0]);
+    let fmt: WorldHeightBinFormat = serde_json::from_str(FMT).unwrap();
+    let meta: AshfoxChunkMeta = serde_json::from_str(CM).unwrap();
+    assert!(ChunkHeightField::decode(c, [0.; 2], 64., &[0; 3], &fmt).is_err());
+    assert!(ChunkNavGrid::decode(c, [0.; 2], 64., 4, &[0; 1]).is_err());
+    assert!(ChunkSubSpans::decode(c, [0.; 2], 64., b"NOPE").is_err());
+    let nb = [0b0000_0101u8, 0];
     let inp = || ChunkCollisionInput {
         coord: c,
-        origin_xz: [0., 0.],
+        origin_xz: [0.; 2],
         chunk_size_m: 64.,
         meta: &meta,
-        height: h,
+        height: Some((b"\0\0\xe8\x03\xd0\x07\xb8\x0b", &fmt)),
         nav_bytes: Some(&nb),
-        sub_bytes: Some(&sub),
+        sub_bytes: Some(b"ASUB\x01\0\x02\0\x01\0\0\0\0\0\x01\x80\0\0\x80\xc0\0\0\0\0"),
     };
-    let (e1, e2) = (
-        bind_chunk_collision(a.world_mut(), inp()).unwrap(),
-        bind_chunk_collision(a.world_mut(), inp()).unwrap(),
-    );
-    assert_eq!(
-        (e1, a.world().resource::<ChunkCollisionIndex>().len()),
-        (e2, 1)
-    );
-    assert_eq!(
-        (
-            query_height_at(a.world(), c, 16., 16., None),
-            query_height_at(a.world(), c, 16., 16., Some(-3.))
-        ),
-        (Some(0.), Some(-4.))
-    );
-    assert_eq!(
-        (
-            query_walkable_at(a.world(), c, 4., 4., None),
-            query_walkable_at(a.world(), c, 20., 4., None)
-        ),
-        (Some(true), Some(false))
-    );
-    assert!(
-        sample_vertical_span(a.world(), c, 16., 16., -3., true)
-            .unwrap()
-            .subterranean
-    );
-    assert_eq!(
-        query_box_colliders_at(a.world(), c, DVec3::new(2., 2., 2.)).len(),
-        1
-    );
-    assert!(query_subterranean_factor(a.world(), c, 16., -2., 16.) > 0.4);
+    let e1 = bind_chunk_collision(a.world_mut(), inp()).unwrap();
+    let e2 = bind_chunk_collision(a.world_mut(), inp()).unwrap();
+    assert_eq!((e1, rs::<ChunkCollisionIndex>(&a).len()), (e2, 1));
+    let (w, h, k) = (a.world(), query_height_at, query_walkable_at);
+    assert!(h(w, c, 16., 16., None) == Some(0.) && h(w, c, 16., 16., Some(-3.)) == Some(-4.));
+    assert!(k(w, c, 4., 4., None) == Some(true) && k(w, c, 20., 4., None) == Some(false));
+    let sp = sample_vertical_span(w, c, 16., 16., -3., true).unwrap();
+    assert!(sp.subterranean && query_box_colliders_at(w, c, DVec3::splat(2.)).len() == 1);
+    assert!(query_subterranean_factor(w, c, 16., -2., 16.) > 0.4);
 }
 #[test]
 #[ignore = "requires ASHFOX_REAL_EXPORT_DIR pointing at a CLI-exported game-assets pack"]
 fn real_cli_export() {
-    use WorldChunkFileKind::{Glb, Height, Meta, Nav};
-    let env = std::env::var("ASHFOX_REAL_EXPORT_DIR").unwrap();
+    type Tr = AshfoxAssetTracker;
+    type Gm = AshfoxGameManifest;
+    let env = std::env::var("ASHFOX_REAL_EXPORT_DIR").expect("ASHFOX_REAL_EXPORT_DIR unset");
     let (dir, km) = (Path::new(&env), AssetKey::new("m").unwrap());
     let ap = AssetPlugin {
         file_path: env.clone(),
@@ -300,96 +161,40 @@ fn real_cli_export() {
     };
     let mut a = mk(None, ap, Cfg::default());
     a.add_plugins(AshfoxAssetsPlugin);
-    let srv = a.world().resource::<AssetServer>().clone();
-    let mh = a
-        .world_mut()
-        .resource_mut::<AshfoxAssetTracker>()
-        .request::<AshfoxGameManifest>(&srv, km.clone(), "manifest.json")
-        .handle;
-    for _ in 0..400 {
-        a.update();
-        if matches!(
-            a.world().resource::<AshfoxAssetTracker>().state(&km),
-            Some(AshfoxAssetState::Ready { .. })
-        ) {
-            break;
-        }
-    }
-    let m = a
-        .world()
-        .resource::<Assets<AshfoxGameManifest>>()
-        .get(&mh)
-        .unwrap()
-        .clone();
-    let (_, wh) = m.world_handles.iter().next().unwrap();
-    let wm = a
-        .world()
-        .resource::<Assets<AshfoxWorldManifest>>()
-        .get(wh)
-        .unwrap()
-        .clone();
-    let c0 = wm.chunks[0];
+    let srv = rs::<AssetServer>(&a).clone();
+    let mut tr = a.world_mut().resource_mut::<Tr>();
+    let mh = tr.request::<Gm>(&srv, km.clone(), "manifest.json").handle;
+    let ok = |x: &App| matches!(rs::<Tr>(x).state(&km), Some(AshfoxAssetState::Ready { .. }));
+    let _ = (0..400).find(|_| ok(&a) || (a.update(), false).1);
+    let gm = rs::<Assets<Gm>>(&a).get(&mh).unwrap();
+    let wh = gm.world_handles.values().next().unwrap();
+    let wm = rs::<Assets<Wm>>(&a).get(wh).unwrap().clone();
+    let (c0, sz) = (wm.chunks[0], wm.chunk_size);
     let p = |k| dir.join(wm.chunk_file_path(c0, k).unwrap().path());
-    let est = std::fs::metadata(p(Glb)).unwrap().len();
+    let est = fs::metadata(p(Glb)).unwrap().len();
     a.insert_resource(WorldGrid::from_world_manifest(&wm, est, 4).unwrap());
-    a.world_mut()
-        .resource_mut::<NextState<_>>()
-        .set(AshfoxWorldPhase::Active);
-    let obs = a
-        .world_mut()
-        .spawn((FloatingOriginObserver, AshfoxStreamingAnchor::default()))
-        .id();
-    mv(&mut a, obs, DVec3::ZERO);
+    a.world_mut().resource_mut::<NextState<_>>().set(Ph::Active);
+    let obs = a.world_mut().spawn((Fo, Sa::default())).id();
+    mv(&mut a, &[obs], 0.);
     tick(&mut a, 120);
-    let meta: AshfoxChunkMeta = serde_json::from_slice(&std::fs::read(p(Meta)).unwrap()).unwrap();
-    let (hb, nb) = (
-        std::fs::read(p(Height)).unwrap(),
-        std::fs::read(p(Nav)).unwrap(),
-    );
-    let (ox, oz) = (
-        -wm.size * 0.5 + f64::from(c0.cx) * wm.chunk_size,
-        -wm.size * 0.5 + f64::from(c0.cz) * wm.chunk_size,
-    );
+    let meta: AshfoxChunkMeta = serde_json::from_slice(&fs::read(p(Meta)).unwrap()).unwrap();
+    let (hb, nb) = (fs::read(p(Height)).unwrap(), fs::read(p(Nav)).unwrap());
+    let (o, b) = (-wm.size * 0.5, &wm.height_bin);
+    let (ox, oz) = (o + c0.cx as f64 * sz, o + c0.cz as f64 * sz);
     let inp = ChunkCollisionInput {
         coord: c0,
         origin_xz: [ox, oz],
-        chunk_size_m: wm.chunk_size,
+        chunk_size_m: sz,
         meta: &meta,
-        height: Some((&hb, &wm.height_bin)),
+        height: Some((&hb, b)),
         nav_bytes: Some(&nb),
         sub_bytes: None,
     };
     bind_chunk_collision(a.world_mut(), inp).unwrap();
-    let ey = wm.height_bin.decode_min
-        + u16::from_le_bytes([hb[0], hb[1]]) as f64 / 65535.
-            * (wm.height_bin.decode_max - wm.height_bin.decode_min);
-    assert!(
-        (query_height_at(
-            a.world(),
-            c0,
-            ox + 0.5 * wm.height_bin.spacing,
-            oz + 0.5 * wm.height_bin.spacing,
-            None
-        )
-        .unwrap()
-            - ey)
-            .abs()
-            < 1e-2
-    );
-    let t = a.world().resource::<Mt>();
-    println!(
-        "REAL_STREAM chunks={} max_s={} max_d={} max_c={} p95={} p99={} worst={} q={} bytes={} io={} reuses={} first={:?}",
-        wm.chunks.len(),
-        t.max_spawns_per_frame,
-        t.max_despawns_per_frame,
-        t.max_child_ops_per_frame,
-        t.p95_update_us(),
-        t.p99_update_us(),
-        t.worst_update_us(),
-        t.peak_queue_depth,
-        t.peak_in_flight_bytes,
-        t.total_io_bytes,
-        t.handle_reuses,
-        t.first_usable_tier
-    );
+    let (lo, sp) = (b.decode_min, 0.5 * b.spacing);
+    let ey = lo + u16::from_le_bytes([hb[0], hb[1]]) as f64 / 65535. * (b.decode_max - lo);
+    assert!((query_height_at(a.world(), c0, ox + sp, oz + sp, None).unwrap() - ey).abs() < 1e-2);
+    let t = rs::<Mt>(&a);
+    let ps = (t.p95_update_us(), t.p99_update_us(), t.worst_update_us());
+    println!("REAL_STREAM n={} p={ps:?} {t:?}", wm.chunks.len());
 }
