@@ -19,9 +19,10 @@ See [localization maintenance](../../docs/contributing/localization.md) to add a
 Canonical and social metadata use `https://ashfox.io`.
 
 The landing opens on Fantasy Harbor. Each scene pairs a native source with its
-compiled output. Asset Studio presents five works per category, with sprite and
-tile cards classified by the compiled sprite profile. Waveforms come from the
-same WAV files that play in the inspector.
+compiled output. Asset Studio presents the compiled showcase works from
+`docs/showcase/.ashfoxworkspace`, with sprite and tile cards classified by the
+compiled sprite profile. Waveforms come from the same WAV files that play in the
+inspector.
 
 In Asset Studio, Space opens or closes the focused language or View menu.
 Outside interactive controls, the preview keeps its playback and fly shortcuts.

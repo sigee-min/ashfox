@@ -21,11 +21,11 @@ const ensureCliBuilt = (root = repoRoot) => {
 /** Single consolidated showcase workspace the landing catalog compiles. */
 const listShowcaseWorkspaces = () => ['docs/showcase/.ashfoxworkspace'];
 
-const buildWorkspace = (temp, rel) =>
+const buildWorkspace = (temp, rel, configPath) =>
   new Promise((resolve, reject) => {
     execFile(
       process.execPath,
-      [cli, 'build', path.join(temp, rel), '--json'],
+      [cli, 'build', configPath || path.join(temp, rel), '--json'],
       { cwd: temp, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
       (error, stdout, stderr) => {
         if (error) {
@@ -52,17 +52,26 @@ const resolveExportSourcePath = (wsDirRel, ws, exp, temp) => {
   throw new Error(`Unable to resolve sourcePath for export ${exp.name}`);
 };
 
-const collectExportDirectories = async (workspaces, temp) => {
+const collectExportDirectories = async (workspaces, temp, { prepareWorkspace } = {}) => {
   ensureCliBuilt();
+  const configs = [];
+  for (const rel of workspaces) {
+    const abs = path.join(temp, rel);
+    const originalWs = JSON.parse(fs.readFileSync(abs, 'utf8'));
+    const buildWs = prepareWorkspace ? prepareWorkspace(originalWs, rel, temp) : originalWs;
+    if (buildWs !== originalWs) fs.writeFileSync(abs, JSON.stringify(buildWs));
+    configs.push({ rel, originalWs, buildWs });
+  }
   const results = [];
-  for (const rel of workspaces) results.push(await buildWorkspace(temp, rel));
+  for (const cfg of configs) {
+    results.push(await buildWorkspace(temp, cfg.rel, path.join(temp, cfg.rel)));
+  }
   const byId = new Map();
   const owner = new Map();
-  workspaces.forEach((rel, index) => {
+  configs.forEach(({ rel, originalWs: ws, buildWs }, index) => {
     const res = results[index];
-    const ws = JSON.parse(fs.readFileSync(path.join(temp, rel), 'utf8'));
     const wsDirRel = path.posix.dirname(rel);
-    const wsExportsById = new Map((ws.exports || []).map((item) => [item.name, item]));
+    const wsExportsById = new Map((buildWs.exports || []).map((item) => [item.name, item]));
     const catalog = JSON.parse(fs.readFileSync(res.catalogPath, 'utf8'));
     const catalogById = new Map((catalog.assets || []).map((item) => [item.id, item]));
     for (const exp of res.exports) {
@@ -83,7 +92,7 @@ const collectExportDirectories = async (workspaces, temp) => {
               pack.format === 'game_assets' && pack.assets.some((asset) => asset.source === exp.id),
           )?.spriteFilter ?? 'linear',
         metadata: catalogAsset.metadata,
-        sourcePath: resolveExportSourcePath(wsDirRel, ws, wsExp, temp),
+        sourcePath: resolveExportSourcePath(wsDirRel, buildWs, wsExp, temp),
       });
       owner.set(exp.id, rel);
     }

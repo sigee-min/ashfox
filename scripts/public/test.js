@@ -1,14 +1,30 @@
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { MAX_PUBLIC_ASSET_BYTES, checkPublicAssetSizes } = require('./build');
 const root = path.resolve(__dirname, '../..');
 const output = path.join(root, 'dist/public');
 const descriptor = JSON.parse(fs.readFileSync(path.join(output, 'skills/ashfox/latest.json')));
 assert.equal(descriptor.documentationUrl, 'https://ashfox.io/docs/guides/agent-workflow/');
 const skill = fs.readFileSync(path.join(output, 'skills/ashfox/files/SKILL.md'), 'utf8');
 assert.match(skill, /Ashfox CLI/);
+const sizeReport = checkPublicAssetSizes(output, MAX_PUBLIC_ASSET_BYTES);
+assert.ok(sizeReport.largest.size <= MAX_PUBLIC_ASSET_BYTES);
+const tmpSizeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-public-cap-'));
+try {
+  const nested = path.join(tmpSizeDir, 'nested/deep');
+  fs.mkdirSync(nested, { recursive: true });
+  const exact = path.join(nested, 'exact.bin');
+  fs.writeFileSync(exact, Buffer.alloc(MAX_PUBLIC_ASSET_BYTES));
+  assert.equal(checkPublicAssetSizes(tmpSizeDir).largest.size, MAX_PUBLIC_ASSET_BYTES);
+  fs.writeFileSync(path.join(nested, 'over.bin'), Buffer.alloc(MAX_PUBLIC_ASSET_BYTES + 1));
+  assert.throws(() => checkPublicAssetSizes(tmpSizeDir), /nested\/deep\/over\.bin.*25165825 B/u);
+} finally {
+  fs.rmSync(tmpSizeDir, { recursive: true, force: true });
+}
 const server = spawn(process.execPath, [path.join(__dirname, 'serve.js')], {
   cwd: root,
   env: { ...process.env, PORT: '0' },

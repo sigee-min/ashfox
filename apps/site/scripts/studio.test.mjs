@@ -22,6 +22,11 @@ const { applyRenderedThumbnails } = require(
   path.join(repoRoot, 'scripts/landing/build/catalog.js'),
 );
 const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/thumbs.js'));
+const { assembleWorldZip, validateWorldDelivery } = require(
+  path.join(repoRoot, 'scripts/landing/worldDelivery.js'),
+);
+const catalogDisk = (u) =>
+  path.join(repoRoot, 'dist/landing', new URL(u, 'https://t.local').pathname.slice(15));
 
 const snippetsFor = (entry) =>
   Object.fromEntries(
@@ -54,8 +59,16 @@ for (const entry of builtCatalog) {
   const snippets = snippetsFor(entry);
   const file = catalogFilePath(entry);
   if (entry.domain === 'world') {
-    const archive = entry.downloadHref.split('?')[0].slice('/media/catalog/'.length);
-    const files = unzipSync(readFileSync(path.join(repoRoot, 'dist/landing', archive)));
+    assert.equal(entry.downloadHref, undefined);
+    const inv = validateWorldDelivery(
+      JSON.parse(readFileSync(catalogDisk(entry.deliveryHref), 'utf8')),
+      entry.id,
+    );
+    assert.equal(existsSync(path.join(repoRoot, 'dist/landing', `${inv.baseDir}.zip`)), false);
+    const fetchFn = async (u) => new Response(readFileSync(catalogDisk(u)));
+    const { blob } = await assembleWorldZip(`https://t.local${entry.deliveryHref}`, { fetchFn });
+    const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+    assert.ok(!Object.keys(files).some((k) => k.includes('.part-')));
     assert.deepEqual(
       Buffer.from(files[file]),
       readFileSync(path.join(repoRoot, 'dist/landing', file)),
@@ -67,7 +80,7 @@ for (const entry of builtCatalog) {
     assert.equal(entry.downloadHref, entry.outputHref);
   }
 }
-assert.equal(domains.size, 7);
+assert.deepEqual([builtCatalog.length, domains.size], [31, 7]);
 
 // 2. Thumbnails, waveform SVG, and syntax highlighting contracts.
 const thumbItems = buildThumbItems(builtCatalog);

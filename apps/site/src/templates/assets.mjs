@@ -232,7 +232,11 @@ const renderInspector = (t, initial, lang) => `
           <p class="panel-specs" data-inspector-specs>${entryText(initial, 'specs', lang)}</p>
           <p class="panel-summary" data-inspector-summary>${entryText(initial, 'summary', lang)}</p>
           <div class="inspector-actions">
-            <a class="button button-primary" data-inspector-download href="${escapeHtml(initial.downloadHref || '')}" download>${t('studioDownload')} ↓</a>
+            ${
+              initial.domain === 'world'
+                ? `<a class="button button-primary" data-inspector-download role="button" tabindex="0" data-world-delivery="${escapeHtml(initial.deliveryHref || '')}">${t('studioDownload')} ↓</a>`
+                : `<a class="button button-primary" data-inspector-download href="${escapeHtml(initial.downloadHref || '')}" download>${t('studioDownload')} ↓</a>`
+            }
             <button type="button" class="button button-ghost" data-copy-asset-prompt>${t('studioCopyPrompt')}</button>
           </div>
         </div>

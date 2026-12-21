@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createAshfoxRuntime } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
 import { loadGlbFromCache } from '../../../packages/render-core/src/glbCache.ts';
+import { openWorldDelivery } from '../worldDelivery.js';
 import { disposeGlbTree as disposeObjectResources } from '../../../packages/render-core/src/glbLoad.ts';
 import { computeAssetBounds } from '../../../packages/render-core/src/viewer/assetViewer.ts';
 import {
@@ -24,14 +25,29 @@ export const renderSceneWithLayers = (scene, camera, renderer) => {
 };
 
 export const loadWorldRuntime = async ({ scene, renderer, camera, src, signal, structures }) => {
-  const runtime = createAshfoxRuntime({
-    scene,
-    renderer,
-    camera,
-    quality: 'balanced',
-    loader: { loadAsync: (url) => loadGlbFromCache(url, { signal }) },
-    fetchFn: fetch,
+  const delivery = await openWorldDelivery(src, {
+    signal,
+    loadGlbImpl: loadGlbFromCache,
   });
+  let runtime;
+  try {
+    runtime = createAshfoxRuntime({
+      scene,
+      renderer,
+      camera,
+      quality: 'balanced',
+      loader: { loadAsync: (url) => delivery.loadGlb(url, { signal }) },
+      fetchFn: delivery.fetchFn,
+    });
+    const disposeRuntime = runtime.dispose.bind(runtime);
+    runtime.dispose = () => {
+      disposeRuntime();
+      delivery.dispose();
+    };
+  } catch (err) {
+    delivery.dispose();
+    throw err;
+  }
   try {
     const world = await runtime.loadWorld(src, {
       signal,

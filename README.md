@@ -4,7 +4,7 @@
 
 *One deterministic compiler. Five game-asset domains. Built for developers and coding agents.*
 
-[**Asset Studio (35 works with live previews) →**](https://ashfox.io/assets/) ·
+[**Asset Studio (live previews) →**](https://ashfox.io/assets/) ·
 [Interactive Examples](https://ashfox.io/#stage) ·
 [Docs](docs/README.md) ·
 [Quick Start](#60-second-quick-start)
