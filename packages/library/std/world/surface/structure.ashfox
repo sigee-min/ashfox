@@ -98,8 +98,8 @@ module structure {
   }
   export design ArchDeepslateTileSurface : surface {
     tiles = [arch_deepslate_tile, deepslate_tiles];
-    finish = polished_stone; relief_pattern = tile; contact = stone;
-    texture = textures.arch_deepslate_tile_texture; material = ceramic_tile; variation = mirror; connect = 1;
+    finish = stone; relief_pattern = tile; contact = stone;
+    texture = textures.arch_deepslate_tile_texture; material = stone; variation = mirror; connect = 1;
     flags = { wet = true; snow = true; architecture = true; };
   }
   export design ArchDoorOakSurface : surface {
@@ -201,14 +201,14 @@ module structure {
   }
   export design ArchRoofClaySurface : surface {
     tiles = [arch_roof_clay, red_terracotta];
-    finish = plaster; relief_pattern = none; contact = stone;
-    texture = textures.arch_roof_clay_texture; material = ceramic_tile;
+    finish = stone; relief_pattern = tile; contact = stone;
+    texture = textures.arch_roof_clay_texture; material = brick;
     flags = { wet = true; snow = true; architecture = true; };
   }
   export design ArchRoofSlateSurface : surface {
     tiles = [arch_roof_slate, slate_shingles];
-    finish = polished_stone; relief_pattern = tile; contact = stone;
-    texture = textures.arch_roof_slate_texture; material = ceramic_tile;
+    finish = stone; relief_pattern = tile; contact = stone;
+    texture = textures.arch_roof_slate_texture; material = stone;
     flags = { wet = true; snow = true; architecture = true; };
   }
   export design ArchRoofThatchSurface : surface {
@@ -249,7 +249,7 @@ module structure {
   }
   export design ArchTerracottaSurface : surface {
     tiles = [arch_terracotta];
-    texture = textures.arch_terracotta_texture; material = ceramic_tile; variation = rot4; connect = 1;
+    texture = textures.arch_terracotta_texture; material = brick; variation = rot4; connect = 1;
     flags = { wet = true; snow = true; architecture = true; };
   }
   export design ArchTimberFrameSurface : surface {

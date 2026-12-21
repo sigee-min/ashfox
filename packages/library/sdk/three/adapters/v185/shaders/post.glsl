@@ -989,8 +989,9 @@ void main() {
   float macroAo = 1.0 - clamp((occSum / dirs) * 1.15, 0.0, 0.92);
   float contactAo = 1.0 - clamp((contactSum / dirs) * 1.35, 0.0, 0.78);
   // Combine macro GTAO and metric contact shadow once via min (no double-darkening multiplication).
+  // Static AO (mat.a) is already applied in the forward material pass.
   float ao = min(macroAo, contactAo);
-  ao = pow(clamp(ao * mat.a, 0.0, 1.0), uPower);
+  ao = pow(clamp(ao, 0.0, 1.0), uPower);
   outColor = vec4(ao, depthM, 0.0, 1.0);
 }
 
@@ -1257,10 +1258,12 @@ void main() {
 // @section bloomExtractFrag
 uniform sampler2D uEmissiveTex;
 uniform sampler2D uSceneColorTex;
+uniform sampler2D uExposureTex;
 uniform float uThreshold;
 uniform float uKnee;
 uniform float uSceneThreshold;
 uniform float uSceneKnee;
+uniform int uUseAutoExposure;
 
 in vec2 vUv;
 out vec4 outColor;
@@ -1270,8 +1273,11 @@ void main() {
   // Emissive buffer isolates authored lamps/cores, so warm lantern halos glow cleanly with zero sky milkiness.
   vec3 emBloom = ashfoxPostBloomThreshold(em.rgb * em.a, uThreshold, uKnee) * 2.25;
   vec3 sceneRgb = max(texture(uSceneColorTex, vUv).rgb, vec3(0.0));
-  // Strict scene HDR threshold keeps sunlit sky/brick crisp while letting solar peaks & wet glints bloom.
-  vec3 sceneBloom = ashfoxPostBloomThreshold(sceneRgb, max(uSceneThreshold, 1.15), uSceneKnee) * 0.65;
+  // Threshold in exposed linear space so dry diffuse walls (<= 1.0 exposed white) stay out of bloom.
+  float expScale = uUseAutoExposure != 0
+    ? max(texelFetch(uExposureTex, ivec2(0, 0), 0).b, 1e-4)
+    : 1.0;
+  vec3 sceneBloom = ashfoxPostBloomThreshold(sceneRgb * expScale, uSceneThreshold, uSceneKnee) / expScale * 0.65;
   vec3 bloom = emBloom + sceneBloom;
   // Gentle firefly damper preserves true HDR peak hierarchy (no 1/(1+luma) flattening of lamps/sun).
   float bLum = ashfoxPostLuma(bloom);
@@ -1718,12 +1724,7 @@ void main() {
     vec3 c = log2(max(ashfoxPostAgxInset(exposed), vec3(1e-10)));
     c = clamp((c - vec3(-12.47393)) / (4.026069 - (-12.47393)), vec3(0.0), vec3(1.0));
     c = ashfoxPostAgxOutset(ashfoxPostAgxContrast(c));
-    c = clamp(pow(max(c, vec3(0.0)), vec3(2.05)), vec3(0.0), vec3(1.0));
-    // Anchored shoulder rolloff: zero black lift, preserves shadow depth and bright cloud/glare detail.
-    float preLum = ashfoxPostLuma(c);
-    vec3 shaped = c * (1.0 + 0.16 * smoothstep(0.06, 0.58, preLum));
-    vec3 over = max(shaped - vec3(0.76), vec3(0.0));
-    c = min(shaped, vec3(0.76)) + 0.24 * (over / (over + vec3(0.24)));
+    c = clamp(pow(max(c, vec3(0.0)), vec3(2.2)), vec3(0.0), vec3(1.0));
     // Single luminance-dependent grade: fade scene chroma toward charcoal in shadows and
     // gently neutralize bright shoulders, then apply authored cool/warm split-tone tint.
     float lum = ashfoxPostLuma(c);
