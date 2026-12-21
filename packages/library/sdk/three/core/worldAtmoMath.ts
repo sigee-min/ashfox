@@ -358,11 +358,35 @@ const rayDist = (r: number, mu: number): number =>
 const BETA_R: Vec3 = [0.005802, 0.013558, 0.0331];
 const BETA_O: Vec3 = [0.00065, 0.001881, 0.000085];
 
-function evalSkySlice(mu: number, sunY: number, s: Vec3, mie: number, lift: number): [Vec3, Vec3] {
+const ATMO_PLANET_R_KM = 6360;
+const SUN_ANGULAR_RADIUS_RAD = 0.004654211;
+const HORIZON_REFRAC_RAD = 0.009948377;
+
+const horizonDipRad = (heightKm: number): number => {
+  const h = Math.max(heightKm, 0);
+  const r = ATMO_PLANET_R_KM + h;
+  return Math.asin(clamp01(Math.sqrt(Math.max(h * (2 * ATMO_PLANET_R_KM + h), 0)) / r));
+};
+
+/** Exact circular solar disk fraction visible above the refracted curved planet horizon at heightM. */
+export function solarHorizonVisibility(heightM: number, sunDirY: number): number {
+  const dip = horizonDipRad(Math.max(heightM, 0) * 0.001);
+  const sunEl = Math.asin(Math.min(1, Math.max(-1, sunDirY)));
+  const x = Math.min(1, Math.max(-1, (sunEl + dip + HORIZON_REFRAC_RAD) / SUN_ANGULAR_RADIUS_RAD));
+  return clamp01(0.5 + (x * Math.sqrt(Math.max(1 - x * x, 0)) + Math.asin(x)) / Math.PI);
+}
+
+const refractedSunMu = (heightKm: number, sunDirY: number): number => {
+  const dip = horizonDipRad(heightKm);
+  const sunEl = Math.asin(Math.min(1, Math.max(-1, sunDirY)));
+  const refracEl = HORIZON_REFRAC_RAD * (1 - smooth01(0, 0.25, sunEl));
+  return Math.sin(Math.max(sunEl + refracEl, -dip));
+};
+
+function evalSkySlice(mu: number, sunY: number, s: Vec3, mie: number): [Vec3, Vec3] {
   const tMax = rayDist(6360.2, mu);
   const mSc = 0.65 + Math.min(2, Math.max(0, mie)) * 1.45;
   const muS = Math.min(1, Math.max(-1, sunY));
-  const muSC = Math.max(muS, -0.25);
   const sumR = [0, 0, 0];
   const sumM = [0, 0, 0];
   const odV = [0, 0, 0];
@@ -372,14 +396,15 @@ function evalSkySlice(mu: number, sunY: number, s: Vec3, mie: number, lift: numb
     const tm = 0.5 * (t0 + t1);
     const ds = t1 - t0;
     const r = Math.sqrt(Math.max(40452144.04 + 12720.4 * tm * mu + tm * tm, 40449600));
-    const alt = Math.max(r - 6360, 0);
+    const alt = Math.max(r - ATMO_PLANET_R_KM, 0);
     const dR = Math.exp(-alt / 8) * ds;
     const dM = Math.exp(-alt / 1.2) * ds;
     odV[0]! += dR;
     odV[1]! += dM;
     odV[2]! += Math.max(0, 1 - Math.abs(alt - 25) / 15) * ds;
-    const muH = -Math.sqrt(Math.max(1 - (6360 / r) ** 2, 0));
-    const vis = smooth01(muH - 0.06, muH + 0.03, muS);
+    const vis = solarHorizonVisibility(alt * 1000, muS);
+    if (vis <= 0.0001) continue;
+    const muSC = refractedSunMu(alt, muS);
     const tS = rayDist(r, muSC);
     let [sR, sM, sO] = [odV[0]!, odV[1]!, odV[2]!];
     for (let j = 0; j < 3; j += 1) {
@@ -398,7 +423,7 @@ function evalSkySlice(mu: number, sunY: number, s: Vec3, mie: number, lift: numb
       sumM[k]! += tr * dM;
     }
   }
-  const sc = 18 * lift;
+  const sc = 18;
   const r: Vec3 = [
     sumR[0]! * BETA_R[0]! * sc * s[0]!,
     sumR[1]! * BETA_R[1]! * sc * s[1]!,
@@ -421,19 +446,17 @@ export function evalPhysicalSkyHorizonBasis(
   mieHalo: number,
   alpenglow: number,
 ): PhysicalSkyHorizonBasis {
-  const lift = smooth01(-0.18, 0.06, sunY);
-  const lowH =
-    lift > 0 ? 0.34 * smooth01(-0.08, 0.04, sunY) * Math.min(1.5, Math.max(0, alpenglow)) : 0;
+  const lowH = 0.34 * smooth01(-0.08, 0.04, sunY) * Math.min(1.5, Math.max(0, alpenglow));
   const nb: Vec3 = NIGHT_SKY_BASE_HORIZON;
   const ng: Vec3 = NIGHT_SKY_BASE_ZENITH;
   const gl: Vec3 = [0.24, 0.11, 0.03];
-  const nightScale = 1 - lift;
+  const nightScale = 1 - smooth01(-0.18, 0.06, sunY);
   const baseChannel = (k: 0 | 1 | 2): number =>
     lerpNum(nb[k], ng[k], 0.00349388) * nightScale +
     lerpNum(horTint[k], zenTint[k], 0.003992) * (NIGHT_GRAD_SCALE * nightScale) +
     sunCol[k] * gl[k] * lowH;
   const base: Vec3 = [baseChannel(0), baseChannel(1), baseChannel(2)];
-  if (lift <= 0) return [base, [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  if (solarHorizonVisibility(60000, sunY) <= 0.0001) return [base, [0, 0, 0], [0, 0, 0], [0, 0, 0]];
   // High-altitude Rayleigh scatter uses neutral solar luminance so low-sun horizons stay warm
   // while the upper sky remains cobalt blue.
   const sunLuma = Math.max(rgbLuma(sunCol[0], sunCol[1], sunCol[2]), 0.0001);
@@ -443,9 +466,9 @@ export function evalPhysicalSkyHorizonBasis(
     lerpNum(sunCol[1], sunLuma, neutralMix),
     lerpNum(sunCol[2], sunLuma, neutralMix),
   ];
-  const [hR] = evalSkySlice(0.001, sunY, rayleighSun, mieHalo, lift);
-  const [, hM] = evalSkySlice(0.001, sunY, sunCol, mieHalo, lift);
-  return [base, hR, hM, evalSkySlice(0.14, sunY, rayleighSun, mieHalo, lift)[0]];
+  const [hR] = evalSkySlice(0.001, sunY, rayleighSun, mieHalo);
+  const [, hM] = evalSkySlice(0.001, sunY, sunCol, mieHalo);
+  return [base, hR, hM, evalSkySlice(0.14, sunY, rayleighSun, mieHalo)[0]];
 }
 
 /** Computes 1..4 cascade split fractions (2-cascade keeps 32 m hero; 3/4 scale geometrically). */
