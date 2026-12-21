@@ -321,12 +321,16 @@ function createCsm(params: ConstructorParameters<typeof CSM>[0]): CSM {
   return csm;
 }
 
+type PmremWithPingPong = THREE.PMREMGenerator & {
+  readonly _pingPongRenderTarget?: THREE.WebGLRenderTarget | null;
+};
+
 /**
  * Capture the sky at the same 256px angular resolution as PMREM.fromScene.
  * The sky has no overlapping geometry, so neither the capture nor the final
- * filtered atlas needs a depth attachment. Reuse the scratch cubemap target and
- * PMREMGenerator across rebakes so Three.js does not recompile the PMREM filter
- * shaders on every stage change, and dispose both when the owner tears down.
+ * filtered atlas needs a depth attachment. Release the 3 MiB cubemap and
+ * 6 MiB PMREM ping-pong FBOs after each bake while keeping the generator's
+ * compiled filter materials warm until the pool owner disposes it.
  */
 function createSkyEnvironmentBaker(renderer: THREE.WebGLRenderer): ThreeSkyEnvironmentBaker {
   let cube: THREE.WebGLCubeRenderTarget | null = null;
@@ -346,8 +350,13 @@ function createSkyEnvironmentBaker(renderer: THREE.WebGLRenderer): ThreeSkyEnvir
         camera = new THREE.CubeCamera(0.1, 100, cube);
         pmrem = new THREE.PMREMGenerator(renderer);
       }
-      camera.update(renderer, scene);
-      return pmrem.fromCubemap(cube.texture);
+      try {
+        camera.update(renderer, scene);
+        return pmrem.fromCubemap(cube.texture);
+      } finally {
+        cube.dispose();
+        (pmrem as PmremWithPingPong)._pingPongRenderTarget?.dispose();
+      }
     },
     dispose(): void {
       pmrem?.dispose();
