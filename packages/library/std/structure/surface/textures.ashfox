@@ -8,229 +8,229 @@ ashfox 1
 //   palette { wall = pal.my_block; }
 module textures {
   export design arch_stone_brick_texture : surface_texture {
-    contrast = 1.45; size = 256px; seed = 56; relief = 0.036; metallic = 0;
+    contrast = 1.45; size = 256px; seed = 56; relief = 0.036;
     ramp = [#484c53, #62666e, #787c84, #8d9198];
-    layers = [{ kernel = masonry_bevel; scale = 4; rows = 8; stagger = 0.5; bevel = 0.08; width = 3px; joint_depth = 0.52; amount = 0.72; }, { kernel = micro_fracture; scale = 6; fracture_density = 0.34; width = 1.5px; joint_depth = 0.34; amount = 0.12; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
+    layers = [{ kernel = masonry_bevel; scale = 4; rows = 8; bevel = 0.08; width = 3px; joint_depth = 0.52; amount = 0.72; }, { kernel = micro_fracture; fracture_density = 0.34; amount = 0.12; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_moss_brick_texture : surface_texture {
-    contrast = 1.45; size = 256px; seed = 57; relief = 0.036; metallic = 0;
+    contrast = 1.45; size = 256px; seed = 57; relief = 0.036;
     ramp = [#454e49, #5c6660, #707b74, #848e87];
-    layers = [{ kernel = masonry_bevel; scale = 4; rows = 8; stagger = 0.5; bevel = 0.08; width = 3px; joint_depth = 0.52; amount = 0.72; }, { kernel = micro_fracture; scale = 6; fracture_density = 0.38; width = 1.5px; joint_depth = 0.36; amount = 0.12; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
+    layers = [{ kernel = masonry_bevel; scale = 4; rows = 8; bevel = 0.08; width = 3px; joint_depth = 0.52; amount = 0.72; }, { kernel = micro_fracture; fracture_density = 0.38; amount = 0.12; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_cobblestone_texture : surface_texture {
-    contrast = 1.65; size = 256px; seed = 58; relief = 0.04; metallic = 0;
+    contrast = 1.65; size = 256px; seed = 58; relief = 0.04;
     ramp = [#484c52, #61666c, #767b82, #898e94];
-    layers = [{ kernel = masonry_bevel; scale = 5; rows = 10; stagger = 0.45; bevel = 0.14; width = 3px; joint_depth = 0.62; amount = 0.72; }, { kernel = micro_fracture; scale = 6; fracture_density = 0.4; width = 2px; joint_depth = 0.42; amount = 0.14; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.14; }];
+    layers = [{ kernel = masonry_bevel; scale = 5; rows = 10; stagger = 0.45; bevel = 0.14; width = 3px; joint_depth = 0.62; amount = 0.72; }, { kernel = micro_fracture; fracture_density = 0.4; amount = 0.14; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.14; }];
     roughness = { base = 0.88; from_height = -0.14; };
   }
   export design arch_deepslate_brick_texture : surface_texture {
-    contrast = 1.45; size = 256px; seed = 59; relief = 0.036; metallic = 0;
+    contrast = 1.45; size = 256px; seed = 59; relief = 0.036;
     ramp = [#1e2329, #343941, #4b5058, #60656d];
-    layers = [{ kernel = masonry_bevel; scale = 4; rows = 8; stagger = 0.5; bevel = 0.07; width = 3px; joint_depth = 0.5; amount = 0.74; }, { kernel = micro_fracture; scale = 6; fracture_density = 0.32; width = 1.5px; joint_depth = 0.32; amount = 0.1; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
+    layers = [{ kernel = masonry_bevel; scale = 4; rows = 8; bevel = 0.07; width = 3px; amount = 0.74; }, { kernel = micro_fracture; fracture_density = 0.32; amount = 0.1; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_deepslate_tile_texture : surface_texture {
-    size = 128px; seed = 60; relief = 0.03; metallic = 0;
+    size = 128px; seed = 60; relief = 0.03;
     ramp = [#262c36, #3e444e, #565c66];
     layers = [{ kernel = tiles; scale = 3; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_plaster_clean_texture : surface_texture {
-    size = 128px; seed = 61; relief = 0.01375; metallic = 0;
+    size = 128px; seed = 61; relief = 0.01375;
     ramp = [#b4aca0, #c5bdb1, #d5cdc1];
-    layers = [{ kernel = fbm; scale = 7; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    layers = [{ kernel = fbm; scale = 7; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_plaster_warm_texture : surface_texture {
-    size = 128px; seed = 62; relief = 0.01375; metallic = 0;
+    size = 128px; seed = 62; relief = 0.01375;
     ramp = [#b0a591, #c1b5a0, #d1c5b0];
-    layers = [{ kernel = fbm; scale = 7; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    layers = [{ kernel = fbm; scale = 7; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_timber_frame_texture : surface_texture {
-    contrast = 1.4; size = 256px; seed = 63; relief = 0.028; metallic = 0;
+    contrast = 1.4; size = 256px; seed = 63; relief = 0.028;
     ramp = [#23150a, #3a291c, #503d2e, #644e3d];
-    layers = [{ kernel = plank_grain; scale = 6; stagger = 0.5; width = 3px; joint_depth = 0.46; nails = true; amount = 0.84; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
+    layers = [{ kernel = plank_grain; width = 3px; joint_depth = 0.46; nails = true; amount = 0.84; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_oak_planks_texture : surface_texture {
-    contrast = 1.4; size = 256px; seed = 64; relief = 0.028; metallic = 0;
+    contrast = 1.4; size = 256px; seed = 64; relief = 0.028;
     ramp = [#523922, #6d4e33, #846244, #9a7757];
-    layers = [{ kernel = plank_grain; scale = 6; stagger = 0.5; width = 3px; joint_depth = 0.46; nails = true; amount = 0.84; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
+    layers = [{ kernel = plank_grain; width = 3px; joint_depth = 0.46; nails = true; amount = 0.84; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_spruce_planks_texture : surface_texture {
-    contrast = 1.4; size = 256px; seed = 65; relief = 0.028; metallic = 0;
+    contrast = 1.4; size = 256px; seed = 65; relief = 0.028;
     ramp = [#342112, #4c3422, #624631, #765740];
-    layers = [{ kernel = plank_grain; scale = 6; stagger = 0.5; width = 3px; joint_depth = 0.46; nails = true; amount = 0.84; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
+    layers = [{ kernel = plank_grain; width = 3px; joint_depth = 0.46; nails = true; amount = 0.84; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_dark_oak_planks_texture : surface_texture {
-    contrast = 1.4; size = 256px; seed = 66; relief = 0.028; metallic = 0;
+    contrast = 1.4; size = 256px; seed = 66; relief = 0.028;
     ramp = [#1d1108, #312116, #453225, #584233];
-    layers = [{ kernel = plank_grain; scale = 6; stagger = 0.5; width = 3px; joint_depth = 0.46; nails = true; amount = 0.84; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
+    layers = [{ kernel = plank_grain; width = 3px; joint_depth = 0.46; nails = true; amount = 0.84; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_roof_slate_texture : surface_texture {
-    size = 128px; seed = 67; relief = 0.03; metallic = 0;
+    size = 128px; seed = 67; relief = 0.03;
     ramp = [#303641, #484e59, #606671];
     layers = [{ kernel = tiles; scale = 3; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_roof_clay_texture : surface_texture {
-    size = 128px; seed = 68; relief = 0.015; metallic = 0;
+    size = 128px; seed = 68; relief = 0.015;
     ramp = [#5d352c, #74463b, #895649];
     layers = [{ kernel = tiles; scale = 3; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_roof_thatch_texture : surface_texture {
-    size = 128px; seed = 69; relief = 0.02375; metallic = 0;
+    size = 128px; seed = 69; relief = 0.02375;
     ramp = [#867343, #998451, #ab9560];
-    layers = [{ kernel = fibers; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    layers = [{ kernel = fibers; scale = 5; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_chimney_brick_texture : surface_texture {
-    contrast = 1.45; size = 256px; seed = 70; relief = 0.036; metallic = 0;
+    contrast = 1.45; size = 256px; seed = 70; relief = 0.036;
     ramp = [#563e35, #755346, #8c6658, #a0796a];
-    layers = [{ kernel = masonry_bevel; scale = 4; rows = 8; stagger = 0.5; bevel = 0.08; width = 3px; joint_depth = 0.52; amount = 0.72; }, { kernel = micro_fracture; scale = 6; fracture_density = 0.34; width = 1.5px; joint_depth = 0.32; amount = 0.12; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
+    layers = [{ kernel = masonry_bevel; scale = 4; rows = 8; bevel = 0.08; width = 3px; joint_depth = 0.52; amount = 0.72; }, { kernel = micro_fracture; fracture_density = 0.34; amount = 0.12; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_flagstone_texture : surface_texture {
-    contrast = 1.45; size = 256px; seed = 71; relief = 0.028; metallic = 0;
+    contrast = 1.45; size = 256px; seed = 71; relief = 0.028;
     ramp = [#5e6268, #75797f, #8c9096];
-    layers = [{ kernel = masonry_bevel; scale = 3; rows = 3; stagger = 0.5; bevel = 0.09; width = 3px; joint_depth = 0.52; amount = 0.72; }, { kernel = micro_fracture; scale = 5; fracture_density = 0.38; width = 1.5px; joint_depth = 0.34; amount = 0.12; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
+    layers = [{ kernel = masonry_bevel; scale = 3; rows = 3; bevel = 0.09; width = 3px; joint_depth = 0.52; amount = 0.72; }, { kernel = micro_fracture; fracture_density = 0.38; amount = 0.12; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_door_oak_texture : surface_texture {
-    contrast = 1.4; size = 256px; seed = 72; relief = 0.028; metallic = 0;
+    contrast = 1.4; size = 256px; seed = 72; relief = 0.028;
     ramp = [#4e3f30, #675544, #7d6a58, #927e6b];
-    layers = [{ kernel = plank_grain; scale = 6; stagger = 0.5; width = 3px; joint_depth = 0.46; nails = true; amount = 0.84; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
+    layers = [{ kernel = plank_grain; width = 3px; joint_depth = 0.46; nails = true; amount = 0.84; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_shutter_wood_texture : surface_texture {
-    contrast = 1.4; size = 256px; seed = 73; relief = 0.028; metallic = 0;
+    contrast = 1.4; size = 256px; seed = 73; relief = 0.028;
     ramp = [#39322d, #504843, #665d58, #7b716b];
-    layers = [{ kernel = plank_grain; scale = 6; stagger = 0.5; width = 3px; joint_depth = 0.46; nails = true; amount = 0.84; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
+    layers = [{ kernel = plank_grain; width = 3px; joint_depth = 0.46; nails = true; amount = 0.84; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_window_glow_texture : surface_texture {
-    size = 128px; seed = 74; relief = 0.01; metallic = 0;
+    size = 128px; seed = 74; relief = 0.01;
     ramp = [#ab8855, #bd9a67, #cfac79];
-    layers = [{ kernel = fbm; scale = 7; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    layers = [{ kernel = fbm; scale = 7; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_iron_bars_texture : surface_texture {
-    size = 128px; seed = 75; relief = 0.02; metallic = 0.9;
+    size = 128px; seed = 75; metallic = 0.9;
     ramp = [#353b45, #474d57, #595f69];
     layers = [{ kernel = stripes; scale = 12; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.4; from_height = -0.12; };
   }
   export design arch_oak_log_texture : surface_texture {
-    contrast = 2.4; size = 128px; seed = 76; relief = 0.036; metallic = 0;
+    contrast = 2.4; size = 128px; seed = 76; relief = 0.036;
     ramp = [#322417, #533e2b, #73583f];
-    layers = [{ kernel = bark; scale = 5; width = 2px; amount = 0.72; }, { kernel = fbm; scale = 24; amount = 0.28; }];
+    layers = [{ kernel = bark; scale = 5; amount = 0.72; }, { kernel = fbm; scale = 24; amount = 0.28; }];
     roughness = { base = 0.94; from_height = -0.06; };
   }
   export design arch_birch_log_texture : surface_texture {
-    contrast = 7.5; size = 512px; seed = 431; relief = 0.014; metallic = 0;
+    contrast = 7.5; size = 512px; seed = 431; relief = 0.014;
     ramp = [#332c25, #52493f, #9a9387, #d2cdc4, #e0dcd3, #e7e3db, #edeae2, #f1eee7, #f4f1ea, #f7f4ed, #f9f7f0, #faf8f2];
-    layers = [{ kernel = planks; scale = 6; joint_depth = 0; amount = 0.44; }, { kernel = planks; scale = 10; joint_depth = 0; amount = 0.34; }, { kernel = planks; scale = 14; joint_depth = 0; amount = 0.14; }, { kernel = blotch; scale = 4; amount = 0.032; }, { kernel = fbm; scale = 18; octaves = 3; amount = 0.048; }];
+    layers = [{ kernel = planks; joint_depth = 0; amount = 0.44; }, { kernel = planks; scale = 10; joint_depth = 0; amount = 0.34; }, { kernel = planks; scale = 14; joint_depth = 0; amount = 0.14; }, { kernel = blotch; scale = 4; amount = 0.032; }, { kernel = fbm; scale = 18; amount = 0.048; }];
     roughness = { base = 0.92; from_height = -0.05; };
   }
   export design arch_palm_log_texture : surface_texture {
-    contrast = 2.6; size = 128px; seed = 78; relief = 0.03; metallic = 0;
+    contrast = 2.6; size = 128px; seed = 78; relief = 0.03;
     ramp = [#3c220e, #684426, #906944];
-    layers = [{ kernel = strata; scale = 8; amount = 0.55; }, { kernel = fibers; scale = 6; amount = 0.25; }, { kernel = fbm; scale = 24; amount = 0.2; }];
+    layers = [{ kernel = strata; scale = 8; amount = 0.55; }, { kernel = fibers; amount = 0.25; }, { kernel = fbm; scale = 24; amount = 0.2; }];
     roughness = { base = 0.93; from_height = -0.06; };
   }
   export design arch_chiseled_stone_texture : surface_texture {
-    contrast = 1.25; size = 256px; seed = 79; relief = 0.036; metallic = 0;
+    contrast = 1.25; size = 256px; seed = 79; relief = 0.036;
     ramp = [#4e535a, #666b72, #7d8289, #92979d];
-    layers = [{ kernel = bevel_frame; scale = 2; border = 0.14; recess = 0.44; width = 3px; joint_depth = 0.6; amount = 0.8; }, { kernel = micro_fracture; scale = 5; fracture_density = 0.28; width = 1.5px; joint_depth = 0.24; amount = 0.08; }, { kernel = fbm; scale = 24; octaves = 3; amount = 0.12; }];
+    layers = [{ kernel = bevel_frame; scale = 2; recess = 0.44; width = 3px; joint_depth = 0.6; amount = 0.8; }, { kernel = micro_fracture; scale = 5; fracture_density = 0.28; width = 1.5px; joint_depth = 0.24; amount = 0.08; }, { kernel = fbm; scale = 24; amount = 0.12; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_dark_oak_log_texture : surface_texture {
-    contrast = 2.8; size = 128px; seed = 80; relief = 0.034; metallic = 0;
+    contrast = 2.8; size = 128px; seed = 80; relief = 0.034;
     ramp = [#19100a, #2f2119, #49352a];
-    layers = [{ kernel = bark; scale = 5; width = 2px; amount = 0.7; }, { kernel = fbm; scale = 24; amount = 0.3; }];
+    layers = [{ kernel = bark; scale = 5; amount = 0.7; }, { kernel = fbm; scale = 24; amount = 0.3; }];
     roughness = { base = 0.94; from_height = -0.06; };
   }
   export design arch_pine_bark_texture : surface_texture {
-    contrast = 2.8; size = 128px; seed = 81; relief = 0.034; metallic = 0;
+    contrast = 2.8; size = 128px; seed = 81; relief = 0.034;
     ramp = [#442617, #6c422c, #8e5f44];
-    layers = [{ kernel = bark; scale = 5; width = 2px; amount = 0.7; }, { kernel = fbm; scale = 24; amount = 0.3; }];
+    layers = [{ kernel = bark; scale = 5; amount = 0.7; }, { kernel = fbm; scale = 24; amount = 0.3; }];
     roughness = { base = 0.93; from_height = -0.06; };
   }
   export design arch_spruce_bark_texture : surface_texture {
-    contrast = 2.8; size = 128px; seed = 99; relief = 0.032; metallic = 0;
+    contrast = 2.8; size = 128px; seed = 99; relief = 0.032;
     ramp = [#251810, #442e20, #614331];
-    layers = [{ kernel = bark; scale = 6; width = 2px; amount = 0.6; }, { kernel = voronoi; scale = 10; amount = 0.2; }, { kernel = fbm; scale = 24; amount = 0.2; }];
+    layers = [{ kernel = bark; amount = 0.6; }, { kernel = voronoi; scale = 10; amount = 0.2; }, { kernel = fbm; scale = 24; amount = 0.2; }];
     roughness = { base = 0.94; from_height = -0.06; };
   }
   export design arch_willow_bark_texture : surface_texture {
-    contrast = 2.7; size = 128px; seed = 82; relief = 0.032; metallic = 0;
+    contrast = 2.7; size = 128px; seed = 82; relief = 0.032;
     ramp = [#292219, #4a4134, #6b604f];
-    layers = [{ kernel = bark; scale = 6; width = 2px; amount = 0.7; }, { kernel = fbm; scale = 24; amount = 0.3; }];
+    layers = [{ kernel = bark; amount = 0.7; }, { kernel = fbm; scale = 24; amount = 0.3; }];
     roughness = { base = 0.94; from_height = -0.06; };
   }
   export design arch_cherry_bark_texture : surface_texture {
-    contrast = 2.6; size = 128px; seed = 83; relief = 0.024; metallic = 0;
+    contrast = 2.6; size = 128px; seed = 83; relief = 0.024;
     ramp = [#361c16, #59332a, #784c40];
     layers = [{ kernel = strata; scale = 12; amount = 0.45; }, { kernel = fibers; scale = 5; amount = 0.3; }, { kernel = fbm; scale = 24; amount = 0.25; }];
     roughness = { base = 0.9; from_height = -0.06; };
   }
   export design arch_deadwood_bark_texture : surface_texture {
-    contrast = 2.7; size = 128px; seed = 84; relief = 0.032; metallic = 0;
+    contrast = 2.7; size = 128px; seed = 84; relief = 0.032;
     ramp = [#5a554c, #868076, #b0aaa0];
-    layers = [{ kernel = bark; scale = 5; width = 2px; amount = 0.7; }, { kernel = fbm; scale = 24; amount = 0.3; }];
+    layers = [{ kernel = bark; scale = 5; amount = 0.7; }, { kernel = fbm; scale = 24; amount = 0.3; }];
     roughness = { base = 0.95; from_height = -0.05; };
   }
   export design arch_timber_trim_texture : surface_texture {
-    contrast = 1.4; size = 256px; seed = 85; relief = 0.028; metallic = 0;
+    contrast = 1.4; size = 256px; seed = 85; relief = 0.028;
     ramp = [#2e1c0e, #473121, #5f4634, #745945];
-    layers = [{ kernel = plank_grain; scale = 6; stagger = 0.5; width = 3px; joint_depth = 0.46; nails = true; amount = 0.84; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
+    layers = [{ kernel = plank_grain; width = 3px; joint_depth = 0.46; nails = true; amount = 0.84; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_terracotta_texture : surface_texture {
-    size = 128px; seed = 86; relief = 0.015; metallic = 0;
+    size = 128px; seed = 86; relief = 0.015;
     ramp = [#795140, #8d614e, #9f705b];
-    layers = [{ kernel = strata; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    layers = [{ kernel = strata; scale = 5; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_iron_texture : surface_texture {
-    size = 128px; seed = 87; relief = 0.02; metallic = 0.9;
+    size = 128px; seed = 87; metallic = 0.9;
     ramp = [#9098a1, #a2aab3, #b4bcc5];
-    layers = [{ kernel = fbm; scale = 7; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    layers = [{ kernel = fbm; scale = 7; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.4; from_height = -0.12; };
   }
   export design arch_glass_texture : surface_texture {
-    size = 128px; seed = 88; relief = 0.005; metallic = 0;
+    size = 128px; seed = 88; relief = 0.005;
     ramp = [#84bed3, #96d0e5, #a8e2f7];
-    layers = [{ kernel = fbm; scale = 7; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    layers = [{ kernel = fbm; scale = 7; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.18; from_height = -0.12; };
   }
   export design arch_lantern_texture : surface_texture {
-    size = 128px; seed = 89; relief = 0.015; metallic = 0;
+    size = 128px; seed = 89; relief = 0.015;
     ramp = [#af8b53, #c19d65, #d3af77];
-    layers = [{ kernel = fbm; scale = 7; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    layers = [{ kernel = fbm; scale = 7; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_soul_lantern_texture : surface_texture {
-    size = 128px; seed = 90; relief = 0.015; metallic = 0;
+    size = 128px; seed = 90; relief = 0.015;
     ramp = [#5da1a8, #6fb3ba, #81c5cc];
-    layers = [{ kernel = fbm; scale = 7; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    layers = [{ kernel = fbm; scale = 7; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_concrete_raw_texture : surface_texture {
-    size = 128px; seed = 91; relief = 0.02; metallic = 0;
+    size = 128px; seed = 91;
     ramp = [#363b43, #484d55, #5a5f67];
-    layers = [{ kernel = fbm; scale = 7; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    layers = [{ kernel = fbm; scale = 7; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_concrete_panel_texture : surface_texture {
-    size = 128px; seed = 92; relief = 0.02; metallic = 0;
+    size = 128px; seed = 92;
     ramp = [#91959d, #a9adb5, #c1c5cd];
     layers = [{ kernel = tiles; scale = 3; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
@@ -238,7 +238,7 @@ module textures {
   export design arch_anodized_metal_texture : surface_texture {
     size = 128px; seed = 93; relief = 0.01625; metallic = 0.9;
     ramp = [#191e26, #2b3038, #3d424a];
-    layers = [{ kernel = fbm; scale = 7; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    layers = [{ kernel = fbm; scale = 7; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.38; from_height = -0.12; };
   }
   export design arch_corrugated_steel_texture : surface_texture {
@@ -248,27 +248,27 @@ module textures {
     roughness = { base = 0.4; from_height = -0.12; };
   }
   export design arch_brick_urban_texture : surface_texture {
-    contrast = 1.45; size = 256px; seed = 95; relief = 0.036; metallic = 0;
+    contrast = 1.45; size = 256px; seed = 95; relief = 0.036;
     ramp = [#4f362f, #6b493f, #805a4f, #926a5e];
-    layers = [{ kernel = masonry_bevel; scale = 4; rows = 8; stagger = 0.5; bevel = 0.08; width = 3px; joint_depth = 0.52; amount = 0.72; }, { kernel = micro_fracture; scale = 6; fracture_density = 0.35; width = 1.5px; joint_depth = 0.34; amount = 0.12; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
+    layers = [{ kernel = masonry_bevel; scale = 4; rows = 8; bevel = 0.08; width = 3px; joint_depth = 0.52; amount = 0.72; }, { kernel = micro_fracture; fracture_density = 0.35; amount = 0.12; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_neon_cyan_texture : surface_texture {
-    size = 128px; seed = 96; relief = 0.0075; metallic = 0;
+    size = 128px; seed = 96; relief = 0.0075;
     ramp = [#82bdc0, #94cfd2, #a6e1e4];
-    layers = [{ kernel = fbm; scale = 7; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    layers = [{ kernel = fbm; scale = 7; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_neon_magenta_texture : surface_texture {
-    size = 128px; seed = 97; relief = 0.0075; metallic = 0;
+    size = 128px; seed = 97; relief = 0.0075;
     ramp = [#cb7fa9, #dd91bb, #efa3cd];
-    layers = [{ kernel = fbm; scale = 7; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    layers = [{ kernel = fbm; scale = 7; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_neon_amber_texture : surface_texture {
-    size = 128px; seed = 98; relief = 0.0075; metallic = 0;
+    size = 128px; seed = 98; relief = 0.0075;
     ramp = [#cb9e6b, #ddb07d, #efc28f];
-    layers = [{ kernel = fbm; scale = 7; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    layers = [{ kernel = fbm; scale = 7; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
 }

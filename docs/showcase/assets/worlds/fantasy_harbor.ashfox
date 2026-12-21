@@ -25,7 +25,7 @@ world fantasy_harbor {
 
   terrain {
     seed = 714; size = 256u; chunk_size = 64u; streaming = true;
-    sea_level = 0; ocean_floor = -14; edge = ocean;
+    ocean_floor = -14; edge = ocean;
     erosion { hydraulic = 0.36; thermal = 0.26; }
     hydrology { rivers = 0; lakes = false; }
   }
@@ -71,8 +71,8 @@ world fantasy_harbor {
   settlement harbor_town {
     theme = harbor.HarborTheme;
     at = (-16, -6); radius = 58; safe_zone = 64;
-    tier = town; plan = hillside; center = market_square;
-    dressing = high; palette = stucco_tile;
+    plan = hillside; center = market_square;
+    dressing = high;
     districts = [harbor_quay, market_ward, artisan_residential];
     buildings {
       use port_inn : harbor_inn { at = (-15.5, 9); facing = north; }
@@ -93,7 +93,7 @@ world fantasy_harbor {
   settlement breakwater_beacon {
     theme = harbor.HarborTheme;
     at = (54, 44); radius = 14; safe_zone = 16;
-    tier = hamlet; plan = main_street; dressing = low; infill = false;
+    plan = main_street; dressing = low; infill = false;
     buildings {
       use beacon_tower : harbor_lighthouse { offset = (0.5, 0.5); facing = west; }
     }
@@ -108,14 +108,13 @@ world fantasy_harbor {
 
   scatter coastal_woods {
     asset = wild_tree;
-    biome = any;
     seed = 19; density = 0.92; min_spacing = 5;
     avoid = [settlements, roads, water, cliffs];
   }
   scatter shore_rocks {
     asset = granite_boulder;
     biome = [alpine_rock];
-    seed = 31; density = 0.04; min_spacing = 12;
+    seed = 31; min_spacing = 12;
     avoid = [settlements, roads, water, cliffs];
   }
 

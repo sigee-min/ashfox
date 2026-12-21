@@ -13,18 +13,18 @@ module crust {
     roughness = { base = 0.46; from_height = -0.1; };
   }
   export design indigo_ink : surface_texture {
-    contrast = 1.6; size = 128px; seed = 907; relief = 0.02; metallic = 0.42;
+    contrast = 1.6; size = 128px; seed = 907; metallic = 0.42;
     ramp = [#131734, #27304b, #47607c];
-    layers = [{ kernel = stripes; scale = 6; width = 3px; amount = 0.6; }];
+    layers = [{ kernel = stripes; width = 3px; amount = 0.6; }];
     roughness = { base = 0.58; from_height = -0.08; };
   }
   export design pearl_surface : surface {
-    tiles = [lunar_pearl]; texture = ceramic_ink; material = metal; variation = none;
+    tiles = [lunar_pearl]; texture = ceramic_ink; material = metal;
     finish = anodized_metal; relief_pattern = seam; contact = metal;
     flags = { architecture = true; };
   }
   export design cobalt_surface : surface {
-    tiles = [ion_plate]; strata = [ion_plate]; texture = indigo_ink; material = metal; variation = none;
+    tiles = [ion_plate]; strata = [ion_plate]; texture = indigo_ink; material = metal;
     finish = anodized_metal; relief_pattern = seam; contact = metal; bark = true;
     flags = { architecture = true; };
   }
