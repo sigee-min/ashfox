@@ -7,6 +7,7 @@ import {
   WORLD_ROAD_SURFACES,
   WORLD_ROUTE_KINDS,
   WORLD_SCATTER_AVOIDS,
+  WORLD_SCATTER_EXCLUDE_TAGS,
   WORLD_SETTLEMENT_PALETTES,
   WORLD_SETTLEMENT_TIERS,
   WORLD_SUBDIVISION_MODES,
@@ -21,6 +22,7 @@ import {
   type WorldRoadSpec,
   type WorldRoadSurface,
   type WorldRouteSpec,
+  type WorldScatterExcludeTag,
   type WorldScatterSpec,
   type WorldSettlementRecipeSpec,
   type WorldSettlementSpec,
@@ -558,10 +560,20 @@ const scatterSpacing = (
   return { along: 'road' as const, minSpacing };
 };
 
+const readScatterExcludeTag = (expr: AshfoxExpr, file: string): WorldScatterExcludeTag => {
+  const raw = readIdent(expr, file, 'exclude mask tag');
+  const tag = WORLD_SCATTER_EXCLUDE_TAGS.find((entry) => entry === raw.toLowerCase());
+  if (!tag) {
+    return failWorld(file, expr.span, 'scatter exclude_mask tag', raw, WORLD_SCATTER_EXCLUDE_TAGS);
+  }
+  return tag;
+};
+
 const parseScatterSpatialFields = (
   f: ReturnType<typeof readWorldBlock>,
   file: string,
   owner: string,
+  hasEdgeAlong: boolean,
   pending?: WorldPendingConstraint[],
 ) => {
   const mark = (field: string) => {
@@ -604,8 +616,16 @@ const parseScatterSpatialFields = (
   });
   const excludeMask = f.opt('exclude_mask', (e) => {
     mark('exclude_mask');
-    return readList(e, (el) => readIdent(el, file, 'exclude mask tag'));
+    return readList(e, (el) => readScatterExcludeTag(el, file));
   });
+  if (inset !== undefined && !hasEdgeAlong && alongEdge === undefined) {
+    failWorld(
+      file,
+      f.spans.get('inset')!,
+      'inset requires along = road or along_edge',
+      String(inset),
+    );
+  }
   return {
     ...(corridorBand !== undefined ? { corridorBand } : {}),
     ...(coastBand !== undefined ? { coastBand } : {}),
@@ -629,6 +649,7 @@ export const parseScatterBlock = (
   const f = splitBlockSubBlocks(stmt.block, worldFields.scatter, file, stmt.span);
   const cluster = parseClusterBlock(f.subs.get('cluster') ?? null, file);
   const hasExplicitAvoid = f.exprs.has('avoid');
+  const spacing = scatterSpacing(f.exprs, file, stmt, !!cluster);
   return {
     name,
     ...plantingTarget(f.exprs, file, stmt),
@@ -637,7 +658,7 @@ export const parseScatterBlock = (
     ),
     climates: f.get('climate', [], (e) => readList(e, (el) => readIdent(el, file, 'climate kind'))),
     density: f.get('density', 0.04, (e) => readRange(e, file, 'density', 0, 1)),
-    ...scatterSpacing(f.exprs, file, stmt, !!cluster),
+    ...spacing,
     avoid: f.get('avoid', ['settlements', 'roads', 'water'] as const, (e) =>
       readList(e, (el) =>
         readEnum(el, WORLD_SCATTER_AVOIDS, file, 'scatter avoid target', 'avoid target'),
@@ -647,7 +668,7 @@ export const parseScatterBlock = (
     scaleRange: readScatterScaleRange(f.exprs.get('scale'), file),
     seedOffset: f.get('seed', index + 1, (e) => Math.round(readNum(e, file))),
     ...(cluster ? { cluster } : {}),
-    ...parseScatterSpatialFields(f, file, `scatter ${name}`, pending),
+    ...parseScatterSpatialFields(f, file, `scatter ${name}`, spacing.along === 'road', pending),
     span: stmt.span,
   };
 };

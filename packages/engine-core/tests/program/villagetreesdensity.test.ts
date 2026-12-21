@@ -8,6 +8,7 @@ import {
 import { distPointToSeg } from '../../src/compiler/world/footprint';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
 import { parseWorldSource } from '../../src/project/world';
+import { WorldInputError } from '../../src/project/world/contract';
 import { registerTest } from '../support/pending';
 import { district } from '../support/district';
 import { CAMPUS_FILES, mountainCampusSource } from '../support/spatialCampus';
@@ -58,6 +59,59 @@ const run = async (): Promise<void> => {
     assert.equal(out.scatters.length, 0, extra);
   }
   assert.ok(noCliff!.scatters.length > 0 && noCliff!.scatters.length < allRock!.scatters.length);
+  const boulder = 'asset = natural_boulder; biome = any; min_spacing = 2;';
+  // Unknown exclude_mask tags and orphan inset fail at their source spans, even at zero demand.
+  for (const [rule, token, want] of [
+    [`${boulder} density = 1; exclude_mask = [clif]; avoid = [];`, 'clif', /exclude_mask/],
+    [`${boulder} density = 1; exclude_mask = [cliff, clif]; avoid = [];`, 'clif', /exclude_mask/],
+    [`${boulder} density = 0; exclude_mask = [clif]; avoid = [];`, 'clif', /exclude_mask/],
+    [
+      `${boulder} density = 1; inset = 1000; avoid = [];`,
+      'inset = 1000;',
+      /along = road.*along_edge/,
+    ],
+    [`${boulder} density = 0; inset = 0; avoid = [];`, 'inset = 0;', /along = road.*along_edge/],
+  ] as const) {
+    const src = mountainCampusSource({ roadExtra: 'contour_bias = 0.4;' }).replace(
+      /scatter alpine_pines \{[^}]+\}/,
+      `scatter s { ${rule} }`,
+    );
+    assert.throws(
+      () => parseWorldSource(src, 's3_campus.ashfox'),
+      (err: unknown) => {
+        assert.ok(err instanceof WorldInputError);
+        const { file, expected, span } = err.detail;
+        assert.equal(file, 's3_campus.ashfox');
+        assert.match(expected, want);
+        assert.ok(span);
+        assert.equal(src.slice(span.start.offset, span.end.offset), token);
+        return true;
+      },
+      rule,
+    );
+  }
+  assert.deepEqual(
+    campus(`${boulder} density = 1; exclude_mask = [steep]; avoid = [];`).scatters,
+    noCliff!.scatters,
+  );
+  assert.deepEqual(
+    campus(`${boulder} density = 1; exclude_mask = [Cliff]; avoid = [];`).scatters,
+    noCliff!.scatters,
+  );
+  assert.deepEqual(
+    campus(
+      'asset = village_lantern; biome = any; density = 1; min_spacing = 4; inset = 2; along_edge = (6, 6); avoid = [];',
+    ).scatters,
+    edgeNear!.scatters,
+  );
+  assert.deepEqual(
+    campus(
+      'asset = village_lantern; biome = any; inset = 2; along = road; spacing = 4; avoid = [];',
+    ).scatters,
+    campus(
+      'asset = village_lantern; biome = any; along = road; spacing = 4; inset = 2; avoid = [];',
+    ).scatters,
+  );
   // Spatial constraints, poisson_spacing, exclude_mask, and S1 hard clearance hold on placed rocks.
   const hf = rock!.heightfield;
   const fv = createWorldSpatialFieldView({

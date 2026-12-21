@@ -1,4 +1,8 @@
-import type { WorldScatterSpec } from '../../project/world/contract';
+import {
+  WORLD_SCATTER_EXCLUDE_TAGS,
+  type WorldScatterExcludeTag,
+  type WorldScatterSpec,
+} from '../../project/world/contract';
 import { createLazyValue } from '../../lazy';
 import {
   corridorLevelsAt,
@@ -20,6 +24,7 @@ const CLIFF_NORMAL_Y_LIMIT = 0.78;
 const SHORE_WET_RIVER_MASK = 0.12;
 const SHORE_WATER_MARGIN_M = 0.1;
 const INF_DIST = 1e9;
+const SCATTER_EXCLUDE_TAG_SET: ReadonlySet<string> = new Set(WORLD_SCATTER_EXCLUDE_TAGS);
 
 type FieldInterval = readonly [number, number];
 
@@ -80,7 +85,12 @@ export interface WorldSpatialFieldView {
   /** Upstream S1 corridor clearance state at `(wx, wz)` (no duplicate clearance grid). */
   readonly clearanceAt: (wx: number, wz: number, queryY?: number) => ClearanceSample;
   /** Evaluates whether `(wx, wz)` carries a given semantic exclusion tag. */
-  readonly hasMaskTag: (tag: string, wx: number, wz: number, queryY?: number) => boolean;
+  readonly hasMaskTag: (
+    tag: WorldScatterExcludeTag,
+    wx: number,
+    wz: number,
+    queryY?: number,
+  ) => boolean;
 }
 
 const isWetGridCell = (hf: SpatialFieldHeightfield, idx: number): boolean => {
@@ -276,6 +286,9 @@ export const validateScatterFieldConstraints = (rule: WorldScatterSpec): void =>
   if (rule.inset !== undefined && (!Number.isFinite(rule.inset) || rule.inset < 0)) {
     throw new Error(`${rule.name}.inset must be non-negative and finite (got ${rule.inset})`);
   }
+  if (rule.inset !== undefined && rule.along !== 'road' && !rule.alongEdge) {
+    throw new Error(`${rule.name}.inset requires along = road or along_edge`);
+  }
   if (
     rule.poissonSpacing !== undefined &&
     (!Number.isFinite(rule.poissonSpacing) || rule.poissonSpacing <= 0)
@@ -283,6 +296,13 @@ export const validateScatterFieldConstraints = (rule: WorldScatterSpec): void =>
     throw new Error(
       `${rule.name}.poisson_spacing must be positive and finite (got ${rule.poissonSpacing})`,
     );
+  }
+  if (rule.excludeMask) {
+    for (const tag of rule.excludeMask) {
+      if (!SCATTER_EXCLUDE_TAG_SET.has(tag)) {
+        throw new Error(`${rule.name}.exclude_mask has unknown tag "${tag}"`);
+      }
+    }
   }
 };
 
@@ -354,21 +374,8 @@ const evalCorridorDist = (
   return best;
 };
 
-const matchesLandUseTag = (
-  tag: string,
-  landUseAt: ((wx: number, wz: number) => WorldLandUse) | undefined,
-  wx: number,
-  wz: number,
-): boolean => {
-  if (!landUseAt) return false;
-  const lu = landUseAt(wx, wz);
-  if (tag === 'building') return lu === 'building_footprint';
-  if (tag === 'plaza') return lu === 'village_plaza';
-  return (tag === 'settlement' || tag === 'village') && lu !== 'wild' && lu !== 'water';
-};
-
 const evalMaskTag = (
-  rawTag: string,
+  tag: WorldScatterExcludeTag,
   wx: number,
   wz: number,
   queryY: number | undefined,
@@ -377,19 +384,48 @@ const evalMaskTag = (
   coastDistM: (wx: number, wz: number) => number,
   landUseAt: ((wx: number, wz: number) => WorldLandUse) | undefined,
 ): boolean => {
-  const tag = rawTag.toLowerCase();
   const idx = worldGridIndex(hf, wx, wz);
-  const clearance = clearanceOfCell(hf.roadMask, idx, queryY);
-  if (tag === 'corridor' || tag === 'road' || tag === 'paved') {
-    return clearance.hardProtected || corridorDistM(wx, wz, queryY) <= 0;
+  switch (tag) {
+    case 'corridor':
+    case 'road':
+    case 'paved':
+      return (
+        clearanceOfCell(hf.roadMask, idx, queryY).hardProtected ||
+        corridorDistM(wx, wz, queryY) <= 0
+      );
+    case 'deck':
+    case 'bridge':
+      return clearanceOfCell(hf.roadMask, idx, queryY).hasDeckAtLevel;
+    case 'flora':
+    case 'vegetation':
+      return clearanceOfCell(hf.roadMask, idx, queryY).floraCleared;
+    case 'water':
+    case 'wet':
+    case 'shore':
+      return coastDistM(wx, wz) <= 0;
+    case 'coast':
+      return coastDistM(wx, wz) <= 2;
+    case 'cliff':
+    case 'steep':
+      return hf.normals[idx * 3 + 1]! < CLIFF_NORMAL_Y_LIMIT;
+    case 'cave':
+    case 'portal':
+      return (hf.cavePortalMask[idx]! & 3) !== 0;
+    case 'building':
+      return landUseAt !== undefined && landUseAt(wx, wz) === 'building_footprint';
+    case 'plaza':
+      return landUseAt !== undefined && landUseAt(wx, wz) === 'village_plaza';
+    case 'settlement':
+    case 'village': {
+      if (!landUseAt) return false;
+      const lu = landUseAt(wx, wz);
+      return lu !== 'wild' && lu !== 'water';
+    }
+    default: {
+      const exhaustive: never = tag;
+      throw new Error(`Unknown exclude_mask tag "${String(exhaustive)}"`);
+    }
   }
-  if (tag === 'deck' || tag === 'bridge') return clearance.hasDeckAtLevel;
-  if (tag === 'flora' || tag === 'vegetation') return clearance.floraCleared;
-  if (tag === 'water' || tag === 'wet' || tag === 'shore') return coastDistM(wx, wz) <= 0;
-  if (tag === 'coast') return coastDistM(wx, wz) <= 2;
-  if (tag === 'cliff' || tag === 'steep') return hf.normals[idx * 3 + 1]! < CLIFF_NORMAL_Y_LIMIT;
-  if (tag === 'cave' || tag === 'portal') return (hf.cavePortalMask[idx]! & 3) !== 0;
-  return matchesLandUseTag(tag, landUseAt, wx, wz);
 };
 
 /**
@@ -420,8 +456,12 @@ export const createWorldSpatialFieldView = (input: SpatialFieldInput): WorldSpat
   };
   const clearanceAt = (wx: number, wz: number, queryY?: number): ClearanceSample =>
     clearanceOfCell(hf.roadMask, worldGridIndex(hf, wx, wz), queryY);
-  const hasMaskTag = (rawTag: string, wx: number, wz: number, queryY?: number): boolean =>
-    evalMaskTag(rawTag, wx, wz, queryY, hf, corridorDistM, coastDistM, landUseAt);
+  const hasMaskTag = (
+    tag: WorldScatterExcludeTag,
+    wx: number,
+    wz: number,
+    queryY?: number,
+  ): boolean => evalMaskTag(tag, wx, wz, queryY, hf, corridorDistM, coastDistM, landUseAt);
   return { corridorDistM, coastDistM, slopeAt, elevationAt, clearanceAt, hasMaskTag };
 };
 
