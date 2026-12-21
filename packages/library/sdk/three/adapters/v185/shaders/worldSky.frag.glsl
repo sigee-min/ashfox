@@ -315,60 +315,38 @@ vec4 ashfoxEvalCloudVolume(
   int phase = 0;
   float pendingT = 0.0;
   float pendingD = 0.0;
-  float pendingH = 0.0;
-  float pendingDw = 0.0;
-  vec3 pendingWp = vec3(0.0);
   for (int iter = 0; iter < 132; iter++) {
     if (trans < 0.004 || (phase == 0 && i >= steps)) break;
-    float t = 0.0;
-    vec3 worldP = vec3(0.0);
-    float h01 = 0.0;
-    float detailWeight = 0.0;
-    float d = 0.0;
-    if (phase == 2) {
-      phase = 0;
-      t = pendingT;
-      worldP = pendingWp;
-      h01 = pendingH;
-      detailWeight = pendingDw;
-      d = pendingD;
-    } else {
-      if (phase == 1) {
-        t = 0.5 * (prevT + pendingT);
-      } else {
-        t = span.x + (float(i) + 0.5) * stepLen;
-        i += 1;
+    float t = phase == 2 ? pendingT : (phase == 1 ? 0.5 * (prevT + pendingT) : span.x + (float(i) + 0.5) * stepLen);
+    if (phase == 0) i += 1;
+    vec3 worldP = camPos + dir * t;
+    float h01 = clamp((ashfoxCloudShellAlt(worldP, camPos) - baseAlt) / slabThick, 0.0, 1.0);
+    // Keep foreground/midground hero clouds crisply carved while suppressing far horizon shimmer and step slicing.
+    float detailWeight = (1.0 - smoothstep(850.0, 2200.0, t)) * nyquistWeight;
+    float d = phase == 2
+      ? pendingD
+      : ashfoxSampleCloudDensity(worldP * invScale + windOffset, h01, cov, optDensity, stormDeck, detailWeight);
+    if (phase == 0) {
+      if (d <= 0.002 && prevD <= 0.002) {
+        prevD = 0.0;
+        prevT = t;
+        hasPrev = true;
+        continue;
       }
-      worldP = camPos + dir * t;
-      h01 = clamp((ashfoxCloudShellAlt(worldP, camPos) - baseAlt) / slabThick, 0.0, 1.0);
-      // Keep foreground/midground hero clouds crisply carved while suppressing far horizon shimmer and step slicing.
-      detailWeight = (1.0 - smoothstep(850.0, 2200.0, t)) * nyquistWeight;
-      d = ashfoxSampleCloudDensity(worldP * invScale + windOffset, h01, cov, optDensity, stormDeck, detailWeight);
-      if (phase == 0) {
-        if (d <= 0.002 && prevD <= 0.002) {
-          prevD = 0.0;
-          prevT = t;
-          hasPrev = true;
+      if (hasPrev && refineBudget > 0 && trans > 0.04) {
+        float segCheck = t - prevT;
+        bool edgeCross = (prevD <= 0.002 && d > 0.002) || (prevD > 0.002 && d <= 0.002);
+        bool steepJump = abs(d - prevD) * segCheck * sigmaEff > 0.30;
+        if (edgeCross || steepJump) {
+          refineBudget -= 1;
+          pendingT = t;
+          pendingD = d;
+          phase = 1;
           continue;
         }
-        if (hasPrev && refineBudget > 0 && trans > 0.04) {
-          float segCheck = t - prevT;
-          bool edgeCross = (prevD <= 0.002 && d > 0.002) || (prevD > 0.002 && d <= 0.002);
-          bool steepJump = abs(d - prevD) * segCheck * sigmaEff > 0.30;
-          if (edgeCross || steepJump) {
-            refineBudget -= 1;
-            pendingT = t;
-            pendingWp = worldP;
-            pendingH = h01;
-            pendingDw = detailWeight;
-            pendingD = d;
-            phase = 1;
-            continue;
-          }
-        }
-      } else {
-        phase = 2;
       }
+    } else {
+      phase = phase == 1 ? 2 : 0;
     }
     float segLen = hasPrev ? (t - prevT) : (t - span.x);
     vec3 sampleCol = d > 0.002
