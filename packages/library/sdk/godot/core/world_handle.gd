@@ -109,8 +109,10 @@ class AshfoxWorldHandle:
 			return false
 		if _canopy_node != null and is_instance_valid(_canopy_node):
 			return true
-		var rel: String = str(manifest.get("canopyFile", ""))
-		if rel.is_empty() or base_dir.is_empty() or not AshfoxWorldChunkImport._safe_rel_path(rel):
+		if not manifest.has("canopyFile") or not AshfoxWorldWire._kind_ok(manifest["canopyFile"], AshfoxWorldWire.MANIFEST["canopyFile"]):
+			return false
+		var rel: String = String(manifest["canopyFile"])
+		if base_dir.is_empty() or not AshfoxWorldChunkImport._safe_rel_path(rel):
 			return false
 		var res: Dictionary = AshfoxWorldChunkImport.import_glb_file(base_dir.path_join(rel), base_dir)
 		if not bool(res.get("ok", false)):
