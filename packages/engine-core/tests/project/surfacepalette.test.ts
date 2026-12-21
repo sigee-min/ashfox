@@ -8,7 +8,6 @@ import {
 import { SURFACE_CLASSES, SURFACE_CLASS_IDS } from '../../../library/sdk/spec/surface';
 import { readRecordModule } from '../../src/project/stdlib/records';
 import { srgbChannelToLinear } from '../../src/textures/colorSpace';
-import { tileSurfaceNormals } from '../../src/textures/surface/normals';
 import { bakePbrSurfaceTile } from '../../src/textures/surface/pbrPack';
 
 for (const id of SURFACE_CLASS_IDS)
@@ -80,20 +79,3 @@ const [r, t, rd, w] = (['roofs', 'terrain', 'roads', 'walls'] as const).map(
   (k) => bands[k].reduce((s, id) => s + check(id, k), 0) / bands[k].length,
 );
 assert.ok(r! < t! && t! < rd! && rd! < w!);
-const grass = recipes.get('grass_top_texture')!;
-assert.ok(grass && grass.schema === 'surface_texture');
-for (const px of [256, 512] as const) {
-  const b = bakePbrSurfaceTile(grass.value, px);
-  const n = tileSurfaceNormals('grass_top_texture', new Map([['grass_top_texture', b]]));
-  let [tilt, rLo, rHi] = [0, 1, 0];
-  for (let i = 0; i < px * px; i++) {
-    tilt += Math.hypot(n[i * 3]!, n[i * 3 + 1]!);
-    [rLo, rHi] = [Math.min(rLo, b.roughness[i]!), Math.max(rHi, b.roughness[i]!)];
-  }
-  const ok = (t: number) =>
-    t > 0.08 &&
-    rLo >= B.dryRoughnessMin - 1e-4 &&
-    rHi <= B.dryRoughnessMax + 1e-4 &&
-    rHi - rLo >= 0.04;
-  assert.ok(ok(tilt / (px * px)) && !ok(0), `grass@${px}`);
-}

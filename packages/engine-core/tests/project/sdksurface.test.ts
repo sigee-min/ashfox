@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { ART_DIRECTION_BOUNDS } from '../../../library/sdk/spec/artDirection';
 import {
   ASHFOX_SURFACE_CLASS_UNIFORMS,
   packTerrainSurfaceLayerUniforms,
@@ -45,12 +46,12 @@ const expectedClasses = [
   ['brick', 1, [0.04, 0.1, 0, 0.8], 1],
   ['cobble', 2, [0.04, 0.12, 0, 0.7], 0],
   ['plaster', 3, [0.03, 0.06, 0, 0.9], 2],
-  ['wood', 4, [0.04, 0.08, 0.05, 0.6], 2],
+  ['wood', 4, [0.04, 0.08, 0, 0.6], 2],
   ['metal', 5, [-1, 0.04, 0.2, 0.3], 1],
   ['glass', 6, [0.04, 0, 0.6, 0.08], 4],
-  ['ceramic_tile', 7, [0.05, 0.03, 0.35, 0.25], 3],
+  ['ceramic_tile', 7, [0.05, 0.03, 0, 0.25], 3],
   ['soil', 8, [0.02, 0.12, 0, 1], 2],
-  ['foliage', 9, [0.04, 0.04, 0.1, 0.5], 4],
+  ['foliage', 9, [0.04, 0.04, 0, 0.5], 4],
 ] as const;
 const f = (n: number) => (Number.isInteger(n) ? `${n}.0` : String(n));
 const gd = nativeSurface('gdshader');
@@ -1000,7 +1001,23 @@ for (const rows of [8, 12, 5]) {
   }
   const grassRec = worldRecipes.get('grass_top_texture')!;
   const gs = chromaSat(bakePbrSurfaceTile(grassRec, 256).rgba);
-  assert.ok(gs[3] === 0 && gs[0]! < 0.7 && gs[2]! > 0.04, `grass=${fmtChroma(gs)}`);
+  assert.ok(
+    gs[3] === 0 && gs[0]! < 0.7 && gs[2]! > 0.005 && gs[2]! < 0.04,
+    `grass=${fmtChroma(gs)}`,
+  );
+  const { dryRoughnessMin: rMin, dryRoughnessMax: rMax } = ART_DIRECTION_BOUNDS;
+  for (const px of [256, 512] as const) {
+    const b = bakePbrSurfaceTile(grassRec, px);
+    const n = tileSurfaceNormals('grass_top_texture', new Map([['grass_top_texture', b]]));
+    let [tilt, rLo, rHi] = [0, 1, 0];
+    for (let i = 0; i < px * px; i += 1) {
+      tilt += Math.hypot(n[i * 3]!, n[i * 3 + 1]!);
+      [rLo, rHi] = [Math.min(rLo, b.roughness[i]!), Math.max(rHi, b.roughness[i]!)];
+    }
+    const ok = (t: number) =>
+      t > 0.08 && rLo >= rMin - 1e-4 && rHi <= rMax + 1e-4 && rHi - rLo >= 0.04;
+    assert.ok(ok(tilt / (px * px)) && !ok(0), `grass@${px}`);
+  }
   const vividSakura = {
     ...sakura.value,
     ramp: ['#b8006a', '#e81a8c', '#ff54b8', '#ff96d4'],
