@@ -27,6 +27,10 @@
             "path": "orchard_automaton.ashfox"
           },
           {
+            "name": "port_sailor",
+            "path": "harbor/port_sailor.ashfox"
+          },
+          {
             "name": "tideline_heron",
             "path": "tideline_heron.ashfox"
           }
@@ -47,10 +51,6 @@
           {
             "subpath": "./orchard_automaton_finish",
             "path": "finishes/orchard_automaton.ashfox"
-          },
-          {
-            "subpath": "./harbor/port_sailor",
-            "path": "harbor/port_sailor.ashfox"
           },
           {
             "subpath": "./harbor/harbor_gull",
@@ -359,6 +359,15 @@
       },
       "format": "glb",
       "directory": "dist/models/orchard_automaton"
+    },
+    {
+      "name": "port_sailor",
+      "entry": {
+        "packageName": "models",
+        "entryName": "port_sailor"
+      },
+      "format": "glb",
+      "directory": "dist/models/port_sailor"
     },
     {
       "name": "tideline_heron",
