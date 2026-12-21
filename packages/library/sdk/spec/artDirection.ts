@@ -1,0 +1,794 @@
+/**
+ * Portable linear Color Script and physical look contract (Layer 1 spec SSOT).
+ *
+ * Sole authority for the muted palette, stable material IDs, ordered linear
+ * luminance bands, 70/20/10 area masks, mip semantics, stage lighting and
+ * continuous 35 m clear-air atmosphere shared by TypeScript and Rust SDKs.
+ */
+import { WORLD_TIME_STAGES, type WorldTimeStage } from './timeStages.ts';
+import { isWireRecord, wireRecordError, wireRequired, type WireTable } from './wire.ts';
+
+export type ArtDirectionRgb = readonly [number, number, number];
+export type ArtDirectionBandId = 'roofs' | 'terrain' | 'roads' | 'walls';
+export type ArtDirectionAreaClass = 'primary' | 'secondary' | 'accent';
+export type ArtDirectionSurfaceState = 'dry' | 'wet' | 'water' | 'metal' | 'glass';
+
+export const ART_DIRECTION_SCHEMA_VERSION = 1 as const;
+export const ART_DIRECTION_BAND_ORDER = Object.freeze([
+  'roofs',
+  'terrain',
+  'roads',
+  'walls',
+] as const satisfies readonly ArtDirectionBandId[]);
+export const ART_DIRECTION_GLOSS_ROLES = Object.freeze([
+  'wet',
+  'water',
+  'metal',
+  'glass',
+] as const satisfies readonly ArtDirectionSurfaceState[]);
+export const ART_DIRECTION_SURFACE_STATES = Object.freeze([
+  'dry',
+  ...ART_DIRECTION_GLOSS_ROLES,
+] as const satisfies readonly ArtDirectionSurfaceState[]);
+export const ART_DIRECTION_AREA_CLASSES = Object.freeze([
+  'primary',
+  'secondary',
+  'accent',
+] as const satisfies readonly ArtDirectionAreaClass[]);
+
+export const ART_DIRECTION_COLOR_SPACE = Object.freeze({
+  primaries: 'rec709_linear_rgb',
+  transfer: 'iec_61966_2_1_srgb_once',
+  lumaWeights: Object.freeze([0.2126, 0.7152, 0.0722] as const),
+} as const);
+
+export const ART_DIRECTION_UNITS = Object.freeze({
+  rgb: 'linear_rec709_0_1',
+  radiance: 'linear_rec709_radiance',
+  roughness: 'perceptual_roughness_0_1',
+  metallic: 'metallic_0_1',
+  coat: 'clearcoat_0_1',
+  alpha: 'coverage_0_1',
+  ior: 'refractive_index',
+  transmission: 'transmission_0_1',
+  luminance: 'relative_linear_luminance_0_1',
+  areaRatio: 'fraction_0_1',
+  tolerance: 'relative_fraction_0_1',
+  exposureEv100: 'ev100',
+  sunLux: 'lux',
+  angleDeg: 'degrees',
+  heightM: 'metres',
+  rangeM: 'metres',
+  clearAirM: 'metres',
+  extinctionPerM: 'per_metre',
+} as const);
+
+export const ART_DIRECTION_PRECEDENCE = Object.freeze([
+  'manifest.artDirection',
+  'material.authoredOpticalOverrides',
+  'artDirection.materialClass',
+  'artDirection.palette',
+] as const);
+
+export const ART_DIRECTION_WIRE_NAMES = Object.freeze({
+  schemaVersion: 'schemaVersion',
+  colorSpace: 'colorSpace',
+  units: 'units',
+  precedence: 'precedence',
+  luminanceTolerance: 'luminanceTolerance',
+  luminanceBands: 'luminanceBands',
+  areaMasks: 'areaMasks',
+  mipSemantics: 'mipSemantics',
+  palette: 'palette',
+  stages: 'stages',
+  atmosphere: 'atmosphere',
+} as const);
+
+export const ART_DIRECTION_BOUNDS = Object.freeze({
+  nonmetalAlbedoMin: 0.04,
+  nonmetalAlbedoMax: 0.65,
+  dryRoughnessMin: 0.78,
+  dryRoughnessMax: 0.95,
+  dryCoatMax: 0,
+  luminanceToleranceMin: 0.08,
+  luminanceToleranceMax: 0.12,
+  defaultLuminanceTolerance: 0.1,
+  clearAirMinM: 35,
+  exposureEv100Min: -8,
+  exposureEv100Max: 18,
+} as const);
+
+export interface ArtDirectionBand {
+  readonly min: number;
+  readonly max: number;
+}
+
+export interface ArtDirectionMaterialSpec {
+  readonly id: string;
+  readonly index: number;
+  readonly band: ArtDirectionBandId | null;
+  readonly areaClass: ArtDirectionAreaClass;
+  readonly surfaceState: ArtDirectionSurfaceState;
+  readonly albedoLinear: ArtDirectionRgb;
+  readonly roughness: number;
+  readonly metallic: number;
+  readonly coat: number;
+  readonly alpha: number;
+  readonly emissionLinear: ArtDirectionRgb;
+  readonly ior: number;
+  readonly transmission: number;
+}
+
+export interface ArtDirectionAreaMasks {
+  readonly primary: number;
+  readonly secondary: number;
+  readonly accent: number;
+  readonly tileSpan: 10;
+}
+
+export interface ArtDirectionMipSemantics {
+  readonly baseColor: 'linear_box_decode_once';
+  readonly normal: 'unit_vector_renormalize_toksvig';
+  readonly roughness: 'toksvig_variance_convolved_perceptual';
+  readonly metallic: 'linear_box';
+  readonly emissive: 'linear_hdr_box';
+  readonly alpha: 'coverage_preserving_mips';
+  readonly maxLevelRule: 'floor_log2_max_dim';
+  readonly requiresCompleteChain: true;
+}
+
+export interface ArtDirectionStageSpec {
+  readonly skyZenithRadiance: ArtDirectionRgb;
+  readonly skyHorizonRadiance: ArtDirectionRgb;
+  readonly skyIrradiance: ArtDirectionRgb;
+  readonly groundIrradiance: ArtDirectionRgb;
+  readonly exposureEv100: number;
+  readonly sunLux: number;
+  readonly sunElevationDeg: number;
+  readonly sunAzimuthDeg: number;
+}
+
+export interface ArtDirectionAtmosphereLayer {
+  readonly id: string;
+  readonly baseHeightM: number;
+  readonly topHeightM: number;
+  readonly rangeM: number;
+  readonly extinctionPerM: number;
+}
+
+export interface ArtDirectionAtmosphere {
+  readonly clearAirM: number;
+  readonly layers: readonly ArtDirectionAtmosphereLayer[];
+}
+
+export interface ArtDirectionContract {
+  readonly schemaVersion: typeof ART_DIRECTION_SCHEMA_VERSION;
+  readonly colorSpace: typeof ART_DIRECTION_COLOR_SPACE;
+  readonly units: typeof ART_DIRECTION_UNITS;
+  readonly precedence: typeof ART_DIRECTION_PRECEDENCE;
+  readonly luminanceTolerance: number;
+  readonly luminanceBands: Readonly<Record<ArtDirectionBandId, ArtDirectionBand>>;
+  readonly areaMasks: ArtDirectionAreaMasks;
+  readonly mipSemantics: ArtDirectionMipSemantics;
+  readonly palette: readonly ArtDirectionMaterialSpec[];
+  readonly stages: Readonly<Record<WorldTimeStage, ArtDirectionStageSpec>>;
+  readonly atmosphere: ArtDirectionAtmosphere;
+}
+
+const ZERO_RGB: ArtDirectionRgb = Object.freeze([0, 0, 0] as const);
+
+const mkMat = (
+  id: string,
+  index: number,
+  band: ArtDirectionBandId | null,
+  areaClass: ArtDirectionAreaClass,
+  surfaceState: ArtDirectionSurfaceState,
+  albedoLinear: ArtDirectionRgb,
+  roughness: number,
+  opts?: Partial<
+    Pick<
+      ArtDirectionMaterialSpec,
+      'metallic' | 'coat' | 'alpha' | 'emissionLinear' | 'ior' | 'transmission'
+    >
+  >,
+): ArtDirectionMaterialSpec =>
+  Object.freeze({
+    id,
+    index,
+    band,
+    areaClass,
+    surfaceState,
+    albedoLinear: Object.freeze([...albedoLinear] as const),
+    roughness,
+    metallic: opts?.metallic ?? 0,
+    coat: opts?.coat ?? 0,
+    alpha: opts?.alpha ?? 1,
+    emissionLinear: Object.freeze([...(opts?.emissionLinear ?? ZERO_RGB)] as const),
+    ior: opts?.ior ?? 1.5,
+    transmission: opts?.transmission ?? 0,
+  });
+
+export const ART_DIRECTION_PALETTE: readonly ArtDirectionMaterialSpec[] = Object.freeze([
+  mkMat('roof_slate', 0, 'roofs', 'secondary', 'dry', [0.09, 0.1, 0.12], 0.88),
+  mkMat('roof_terracotta', 1, 'roofs', 'secondary', 'dry', [0.18, 0.1, 0.08], 0.86),
+  mkMat('roof_thatch', 2, 'roofs', 'secondary', 'dry', [0.15, 0.13, 0.08], 0.93),
+  mkMat('terrain_meadow', 3, 'terrain', 'primary', 'dry', [0.14, 0.2, 0.11], 0.92),
+  mkMat('terrain_soil', 4, 'terrain', 'primary', 'dry', [0.18, 0.15, 0.1], 0.94),
+  mkMat('terrain_rock', 5, 'terrain', 'primary', 'dry', [0.21, 0.22, 0.23], 0.87),
+  mkMat('foliage_canopy', 6, 'terrain', 'primary', 'dry', [0.12, 0.19, 0.1], 0.9),
+  mkMat('wood_bark', 7, 'terrain', 'primary', 'dry', [0.17, 0.14, 0.11], 0.91),
+  mkMat('road_cobble', 8, 'roads', 'secondary', 'dry', [0.3, 0.3, 0.29], 0.82),
+  mkMat('road_dirt', 9, 'roads', 'secondary', 'dry', [0.34, 0.29, 0.22], 0.9),
+  mkMat('road_asphalt', 10, 'roads', 'secondary', 'dry', [0.27, 0.28, 0.3], 0.84),
+  mkMat('wall_stone', 11, 'walls', 'accent', 'dry', [0.42, 0.42, 0.4], 0.85),
+  mkMat('wall_plaster', 12, 'walls', 'accent', 'dry', [0.55, 0.52, 0.46], 0.89),
+  mkMat('wall_brick', 13, 'walls', 'accent', 'dry', [0.48, 0.38, 0.33], 0.86),
+  mkMat('wall_timber', 14, 'walls', 'secondary', 'dry', [0.43, 0.39, 0.33], 0.83),
+  mkMat('metal_iron', 15, null, 'accent', 'metal', [0.56, 0.57, 0.58], 0.32, { metallic: 1 }),
+  mkMat('glass_clear', 16, null, 'accent', 'glass', [0.85, 0.9, 0.92], 0.06, {
+    coat: 0.6,
+    alpha: 0.35,
+    ior: 1.5,
+    transmission: 0.9,
+  }),
+  mkMat('water_surface', 17, null, 'primary', 'water', [0.06, 0.14, 0.18], 0.05, {
+    coat: 0.8,
+    alpha: 0.82,
+    ior: 1.333,
+    transmission: 0.85,
+  }),
+  mkMat('wet_stone', 18, null, 'secondary', 'wet', [0.22, 0.22, 0.21], 0.28, { coat: 0.65 }),
+]);
+
+export const ART_DIRECTION_MATERIAL_IDS = Object.freeze(
+  ART_DIRECTION_PALETTE.map((entry) => entry.id),
+);
+
+export const ART_DIRECTION_LUMINANCE_BANDS: Readonly<Record<ArtDirectionBandId, ArtDirectionBand>> =
+  Object.freeze({
+    roofs: Object.freeze({ min: 0.06, max: 0.14 }),
+    terrain: Object.freeze({ min: 0.14, max: 0.26 }),
+    roads: Object.freeze({ min: 0.26, max: 0.38 }),
+    walls: Object.freeze({ min: 0.38, max: 0.56 }),
+  });
+
+export const ART_DIRECTION_AREA_MASKS: ArtDirectionAreaMasks = Object.freeze({
+  primary: 0.7,
+  secondary: 0.2,
+  accent: 0.1,
+  tileSpan: 10,
+});
+
+export const ART_DIRECTION_MIP_SEMANTICS: ArtDirectionMipSemantics = Object.freeze({
+  baseColor: 'linear_box_decode_once',
+  normal: 'unit_vector_renormalize_toksvig',
+  roughness: 'toksvig_variance_convolved_perceptual',
+  metallic: 'linear_box',
+  emissive: 'linear_hdr_box',
+  alpha: 'coverage_preserving_mips',
+  maxLevelRule: 'floor_log2_max_dim',
+  requiresCompleteChain: true,
+});
+
+export const ART_DIRECTION_STAGES: Readonly<Record<WorldTimeStage, ArtDirectionStageSpec>> =
+  Object.freeze({
+    dawn: Object.freeze({
+      skyZenithRadiance: Object.freeze([0.16, 0.22, 0.38] as const),
+      skyHorizonRadiance: Object.freeze([0.62, 0.44, 0.34] as const),
+      skyIrradiance: Object.freeze([0.24, 0.28, 0.42] as const),
+      groundIrradiance: Object.freeze([0.22, 0.17, 0.12] as const),
+      exposureEv100: 8.2,
+      sunLux: 1800,
+      sunElevationDeg: 8,
+      sunAzimuthDeg: 95,
+    }),
+    noon: Object.freeze({
+      skyZenithRadiance: Object.freeze([0.2, 0.38, 0.72] as const),
+      skyHorizonRadiance: Object.freeze([0.62, 0.7, 0.78] as const),
+      skyIrradiance: Object.freeze([0.36, 0.42, 0.52] as const),
+      groundIrradiance: Object.freeze([0.32, 0.27, 0.21] as const),
+      exposureEv100: 9.7,
+      sunLux: 10000,
+      sunElevationDeg: 52,
+      sunAzimuthDeg: 210,
+    }),
+    golden_hour: Object.freeze({
+      skyZenithRadiance: Object.freeze([0.18, 0.26, 0.48] as const),
+      skyHorizonRadiance: Object.freeze([0.78, 0.52, 0.3] as const),
+      skyIrradiance: Object.freeze([0.26, 0.34, 0.52] as const),
+      groundIrradiance: Object.freeze([0.34, 0.24, 0.15] as const),
+      exposureEv100: 8.8,
+      sunLux: 4200,
+      sunElevationDeg: 18,
+      sunAzimuthDeg: 245,
+    }),
+    night: Object.freeze({
+      skyZenithRadiance: Object.freeze([0.015, 0.024, 0.052] as const),
+      skyHorizonRadiance: Object.freeze([0.032, 0.048, 0.088] as const),
+      skyIrradiance: Object.freeze([0.04, 0.06, 0.11] as const),
+      groundIrradiance: Object.freeze([0.028, 0.024, 0.02] as const),
+      exposureEv100: 4.0,
+      sunLux: 120,
+      sunElevationDeg: 24,
+      sunAzimuthDeg: 315,
+    }),
+  });
+
+export const ART_DIRECTION_ATMOSPHERE: ArtDirectionAtmosphere = Object.freeze({
+  clearAirM: 35,
+  layers: Object.freeze([
+    Object.freeze({
+      id: 'valley_haze',
+      baseHeightM: 0,
+      topHeightM: 80,
+      rangeM: 600,
+      extinctionPerM: 0.0018,
+    }),
+    Object.freeze({
+      id: 'boundary_air',
+      baseHeightM: 60,
+      topHeightM: 400,
+      rangeM: 1800,
+      extinctionPerM: 0.0007,
+    }),
+  ]),
+});
+
+export const DEFAULT_ART_DIRECTION_CONTRACT: ArtDirectionContract = Object.freeze({
+  schemaVersion: ART_DIRECTION_SCHEMA_VERSION,
+  colorSpace: ART_DIRECTION_COLOR_SPACE,
+  units: ART_DIRECTION_UNITS,
+  precedence: ART_DIRECTION_PRECEDENCE,
+  luminanceTolerance: ART_DIRECTION_BOUNDS.defaultLuminanceTolerance,
+  luminanceBands: ART_DIRECTION_LUMINANCE_BANDS,
+  areaMasks: ART_DIRECTION_AREA_MASKS,
+  mipSemantics: ART_DIRECTION_MIP_SEMANTICS,
+  palette: ART_DIRECTION_PALETTE,
+  stages: ART_DIRECTION_STAGES,
+  atmosphere: ART_DIRECTION_ATMOSPHERE,
+});
+
+const CONTRACT_WIRE = {
+  schemaVersion: wireRequired('const', ART_DIRECTION_SCHEMA_VERSION),
+  colorSpace: wireRequired('record'),
+  units: wireRequired('record'),
+  precedence: wireRequired('texts'),
+  luminanceTolerance: wireRequired('positive'),
+  luminanceBands: wireRequired('record'),
+  areaMasks: wireRequired('record'),
+  mipSemantics: wireRequired('record'),
+  palette: wireRequired('list'),
+  stages: wireRequired('record'),
+  atmosphere: wireRequired('record'),
+} as const satisfies WireTable;
+
+const BAND_WIRE = { min: wireRequired('nonneg'), max: wireRequired('positive') } as const;
+const AREA_WIRE = {
+  primary: wireRequired('positive'),
+  secondary: wireRequired('positive'),
+  accent: wireRequired('positive'),
+  tileSpan: wireRequired('const', 10),
+} as const;
+const MATERIAL_WIRE = {
+  id: wireRequired('text'),
+  index: wireRequired('index'),
+  band: wireRequired('enum', [...ART_DIRECTION_BAND_ORDER]),
+  areaClass: wireRequired('enum', [...ART_DIRECTION_AREA_CLASSES]),
+  surfaceState: wireRequired('enum', [...ART_DIRECTION_SURFACE_STATES]),
+  albedoLinear: wireRequired('vec3'),
+  roughness: wireRequired('nonneg'),
+  metallic: wireRequired('nonneg'),
+  coat: wireRequired('nonneg'),
+  alpha: wireRequired('nonneg'),
+  emissionLinear: wireRequired('vec3'),
+  ior: wireRequired('positive'),
+  transmission: wireRequired('nonneg'),
+} as const;
+const STAGE_WIRE = {
+  skyZenithRadiance: wireRequired('vec3'),
+  skyHorizonRadiance: wireRequired('vec3'),
+  skyIrradiance: wireRequired('vec3'),
+  groundIrradiance: wireRequired('vec3'),
+  exposureEv100: wireRequired('finite'),
+  sunLux: wireRequired('nonneg'),
+  sunElevationDeg: wireRequired('finite'),
+  sunAzimuthDeg: wireRequired('finite'),
+} as const;
+const LAYER_WIRE = {
+  id: wireRequired('text'),
+  baseHeightM: wireRequired('nonneg'),
+  topHeightM: wireRequired('positive'),
+  rangeM: wireRequired('positive'),
+  extinctionPerM: wireRequired('nonneg'),
+} as const;
+const ATMOSPHERE_WIRE = {
+  clearAirM: wireRequired('nonneg'),
+  layers: wireRequired('list'),
+} as const;
+const MIP_WIRE = {
+  baseColor: wireRequired('const', 'linear_box_decode_once'),
+  normal: wireRequired('const', 'unit_vector_renormalize_toksvig'),
+  roughness: wireRequired('const', 'toksvig_variance_convolved_perceptual'),
+  metallic: wireRequired('const', 'linear_box'),
+  emissive: wireRequired('const', 'linear_hdr_box'),
+  alpha: wireRequired('const', 'coverage_preserving_mips'),
+  maxLevelRule: wireRequired('const', 'floor_log2_max_dim'),
+  requiresCompleteChain: wireRequired('flag'),
+} as const;
+
+const PALETTE_BY_ID = new Map<string, ArtDirectionMaterialSpec>(
+  ART_DIRECTION_PALETTE.map((entry) => [entry.id, entry]),
+);
+
+const fail = (message: string): never => {
+  throw new Error(`ArtDirection: ${message}`);
+};
+
+const requireRecord = (value: unknown, label: string): Readonly<Record<string, unknown>> =>
+  isWireRecord(value) ? value : fail(`${label} must be an object`);
+
+const checkRecord = (
+  value: unknown,
+  wire: WireTable,
+  label: string,
+): Readonly<Record<string, unknown>> => {
+  const err = wireRecordError(value, wire, label, true);
+  if (err !== null) fail(err);
+  return requireRecord(value, label);
+};
+
+const asVec3 = (value: unknown, label: string): ArtDirectionRgb => {
+  if (!Array.isArray(value) || value.length !== 3) fail(`${label} must contain 3 values`);
+  const [a, b, c] = value as readonly unknown[];
+  return [Number(a), Number(b), Number(c)];
+};
+
+const checkRange = (v: number, lo: number, hi: number, label: string): void => {
+  if (!Number.isFinite(v) || v < lo || v > hi) fail(`${label} must be in [${lo}, ${hi}]`);
+};
+
+const checkVec3Range = (v: readonly unknown[], lo: number, hi: number, label: string): void => {
+  if (v.length !== 3) fail(`${label} must contain 3 values`);
+  v.forEach((c, i) => checkRange(Number(c), lo, hi, `${label}[${i}]`));
+};
+
+const checkOptics = (
+  id: string,
+  state: ArtDirectionSurfaceState,
+  albedo: ArtDirectionRgb,
+  roughness: number,
+  metallic: number,
+  coat: number,
+  transmission: number,
+): void => {
+  const b = ART_DIRECTION_BOUNDS;
+  if (state === 'glass' || state === 'water') {
+    checkVec3Range(albedo, 0, 1, `${id}.albedoLinear`);
+    checkRange(roughness, 0, state === 'glass' ? 0.25 : 0.3, `${id}.roughness`);
+    if (transmission <= 0) fail(`${id}.transmission must be > 0`);
+    return;
+  }
+  if (metallic === 0) {
+    checkVec3Range(albedo, b.nonmetalAlbedoMin, b.nonmetalAlbedoMax, `${id}.albedoLinear`);
+    const minR = state === 'dry' ? b.dryRoughnessMin : 0.04;
+    checkRange(roughness, minR, b.dryRoughnessMax, `${id}.roughness`);
+    if (state === 'dry' && coat > b.dryCoatMax) fail(`${id}.coat must be 0 on dry nonmetal`);
+    return;
+  }
+  checkVec3Range(albedo, b.nonmetalAlbedoMin, 1, `${id}.albedoLinear`);
+  checkRange(roughness, 0.04, 1, `${id}.roughness`);
+  if (metallic < 1) {
+    checkVec3Range(
+      albedo.map((c) => c * (1 - metallic)),
+      0,
+      b.nonmetalAlbedoMax,
+      `${id}.dielectricDiffuse`,
+    );
+    if (state === 'dry' && coat > b.dryCoatMax) fail(`${id}.coat must be 0 on dry mixed metal`);
+  }
+};
+
+/** Decodes one IEC 61966-2-1 sRGB channel in [0, 1] to linear light exactly once. */
+export const srgbToLinear = (value: number): number => {
+  checkRange(value, 0, 1, 'srgb');
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+};
+
+/** Rec.709 relative linear luminance for a linear RGB triple. */
+export const linearLuminance = (rgb: ArtDirectionRgb): number => {
+  checkVec3Range(rgb, 0, Number.MAX_VALUE, 'rgb');
+  const [wr, wg, wb] = ART_DIRECTION_COLOR_SPACE.lumaWeights;
+  return wr * rgb[0] + wg * rgb[1] + wb * rgb[2];
+};
+
+/** Deterministic 70/20/10 mask class over a 10x10 repeating tile (zero seed/RNG). */
+export const artDirectionAreaMaskAt = (x: number, y: number): ArtDirectionAreaClass => {
+  if (!Number.isInteger(x) || !Number.isInteger(y)) fail('area mask coordinates must be integers');
+  const slot = (((y * 10 + x) % 100) + 100) % 100;
+  return slot < 70 ? 'primary' : slot < 90 ? 'secondary' : 'accent';
+};
+
+/** Optical depth through continuous atmospheric layers with 35 m clear near air. */
+export const atmosphereOpticalDepth = (
+  atmo: ArtDirectionAtmosphere,
+  distanceM: number,
+  heightM: number,
+): number => {
+  checkRange(distanceM, 0, Number.MAX_VALUE, 'distanceM');
+  if (!Number.isFinite(heightM)) fail('heightM must be finite');
+  if (distanceM <= atmo.clearAirM) return 0;
+  const effectiveM = distanceM - atmo.clearAirM;
+  let depth = 0;
+  for (const layer of atmo.layers) {
+    if (heightM >= layer.baseHeightM && heightM <= layer.topHeightM) {
+      depth += Math.min(effectiveM, layer.rangeM) * layer.extinctionPerM;
+    }
+  }
+  return depth;
+};
+
+const checkExactTable = (
+  value: unknown,
+  expected: Readonly<Record<string, unknown>>,
+  label: string,
+): void => {
+  const rec = requireRecord(value, label);
+  const keys = Object.keys(expected);
+  if (Object.keys(rec).length !== keys.length) fail(`${label} key set mismatch`);
+  for (const key of keys) {
+    if (!Object.hasOwn(rec, key)) fail(`${label} is missing required field '${key}'`);
+    const exp = expected[key];
+    const got = rec[key];
+    const ok = Array.isArray(exp)
+      ? Array.isArray(got) && got.length === exp.length && exp.every((v, i) => got[i] === v)
+      : got === exp;
+    if (!ok) fail(`${label}.${key} mismatch: expected ${String(exp)}, got ${String(got)}`);
+  }
+};
+
+const checkBands = (value: unknown): Readonly<Record<ArtDirectionBandId, ArtDirectionBand>> => {
+  const rec = requireRecord(value, 'luminanceBands');
+  if (Object.keys(rec).length !== ART_DIRECTION_BAND_ORDER.length) {
+    fail('luminanceBands key set mismatch');
+  }
+  const out: Partial<Record<ArtDirectionBandId, ArtDirectionBand>> = {};
+  let prevMax = -Infinity;
+  for (const id of ART_DIRECTION_BAND_ORDER) {
+    if (!Object.hasOwn(rec, id)) fail(`luminanceBands missing '${id}'`);
+    const b = checkRecord(rec[id], BAND_WIRE, `luminanceBands.${id}`);
+    const lo = Number(b.min);
+    const hi = Number(b.max);
+    checkRange(lo, 0, 1, `luminanceBands.${id}.min`);
+    checkRange(hi, 0, 1, `luminanceBands.${id}.max`);
+    if (hi <= lo || lo < prevMax) fail(`luminanceBands.${id} is inverted or overlaps`);
+    prevMax = hi;
+    out[id] = { min: lo, max: hi };
+  }
+  return {
+    roofs: out.roofs!,
+    terrain: out.terrain!,
+    roads: out.roads!,
+    walls: out.walls!,
+  };
+};
+
+/** Validates one material entry against physical reflectance, roughness, coat and band rules. */
+export const validateArtDirectionMaterial = (
+  value: unknown,
+  bands: Readonly<Record<ArtDirectionBandId, ArtDirectionBand>> = ART_DIRECTION_LUMINANCE_BANDS,
+  tolerance: number = ART_DIRECTION_BOUNDS.defaultLuminanceTolerance,
+): ArtDirectionMaterialSpec => {
+  const rec = requireRecord(value, 'material');
+  const rawBand = rec.band;
+  const normalized = rawBand === null ? { ...rec, band: 'roofs' } : rec;
+  checkRecord(normalized, MATERIAL_WIRE, 'material');
+  const id = String(rec.id);
+  const canonical = PALETTE_BY_ID.get(id) ?? fail(`unknown material id '${id}'`);
+  if (rawBand !== canonical.band) fail(`${id}.band must be ${String(canonical.band)}`);
+  const state = String(rec.surfaceState) as ArtDirectionSurfaceState;
+  const areaClass = String(rec.areaClass) as ArtDirectionAreaClass;
+  const albedo = asVec3(rec.albedoLinear, `${id}.albedoLinear`);
+  const emission = asVec3(rec.emissionLinear, `${id}.emissionLinear`);
+  const roughness = Number(rec.roughness);
+  const metallic = Number(rec.metallic);
+  const coat = Number(rec.coat);
+  const alpha = Number(rec.alpha);
+  const ior = Number(rec.ior);
+  const transmission = Number(rec.transmission);
+  checkRange(metallic, 0, 1, `${id}.metallic`);
+  checkRange(coat, 0, 1, `${id}.coat`);
+  checkRange(alpha, 0, 1, `${id}.alpha`);
+  checkRange(ior, 1, 4, `${id}.ior`);
+  checkRange(transmission, 0, 1, `${id}.transmission`);
+  checkVec3Range(emission, 0, Number.MAX_VALUE, `${id}.emissionLinear`);
+  checkOptics(id, state, albedo, roughness, metallic, coat, transmission);
+  if (canonical.band !== null) {
+    const band = bands[canonical.band];
+    const y = linearLuminance(albedo);
+    if (y < band.min * (1 - tolerance) || y > band.max * (1 + tolerance)) {
+      fail(`${id} luminance ${y.toFixed(4)} outside band ${canonical.band}`);
+    }
+  }
+  return {
+    id,
+    index: Number(rec.index),
+    band: canonical.band,
+    areaClass,
+    surfaceState: state,
+    albedoLinear: albedo,
+    roughness,
+    metallic,
+    coat,
+    alpha,
+    emissionLinear: emission,
+    ior,
+    transmission,
+  };
+};
+
+const readStage = (raw: unknown, stage: WorldTimeStage): ArtDirectionStageSpec => {
+  const s = checkRecord(raw, STAGE_WIRE, `stages.${stage}`);
+  const readRad = (key: string): ArtDirectionRgb => {
+    const vec = asVec3(s[key], `stages.${stage}.${key}`);
+    checkVec3Range(vec, 0, Number.MAX_VALUE, `stages.${stage}.${key}`);
+    return vec;
+  };
+  const exposureEv100 = Number(s.exposureEv100);
+  const sunElevationDeg = Number(s.sunElevationDeg);
+  const sunAzimuthDeg = Number(s.sunAzimuthDeg);
+  checkRange(
+    exposureEv100,
+    ART_DIRECTION_BOUNDS.exposureEv100Min,
+    ART_DIRECTION_BOUNDS.exposureEv100Max,
+    `stages.${stage}.exposureEv100`,
+  );
+  checkRange(sunElevationDeg, -90, 90, `stages.${stage}.sunElevationDeg`);
+  checkRange(sunAzimuthDeg, 0, 360, `stages.${stage}.sunAzimuthDeg`);
+  return {
+    skyZenithRadiance: readRad('skyZenithRadiance'),
+    skyHorizonRadiance: readRad('skyHorizonRadiance'),
+    skyIrradiance: readRad('skyIrradiance'),
+    groundIrradiance: readRad('groundIrradiance'),
+    exposureEv100,
+    sunLux: Number(s.sunLux),
+    sunElevationDeg,
+    sunAzimuthDeg,
+  };
+};
+
+const readStages = (value: unknown): Readonly<Record<WorldTimeStage, ArtDirectionStageSpec>> => {
+  const rec = requireRecord(value, 'stages');
+  if (Object.keys(rec).length !== WORLD_TIME_STAGES.length) fail('stages key set mismatch');
+  for (const stage of WORLD_TIME_STAGES) {
+    if (!Object.hasOwn(rec, stage)) fail(`stages missing '${stage}'`);
+  }
+  return {
+    dawn: readStage(rec.dawn, 'dawn'),
+    noon: readStage(rec.noon, 'noon'),
+    golden_hour: readStage(rec.golden_hour, 'golden_hour'),
+    night: readStage(rec.night, 'night'),
+  };
+};
+
+const readAtmosphere = (value: unknown): ArtDirectionAtmosphere => {
+  const a = checkRecord(value, ATMOSPHERE_WIRE, 'atmosphere');
+  const clearAirM = Number(a.clearAirM);
+  if (clearAirM < ART_DIRECTION_BOUNDS.clearAirMinM) {
+    fail(`atmosphere.clearAirM must be >= ${ART_DIRECTION_BOUNDS.clearAirMinM}`);
+  }
+  const rawLayers = a.layers as readonly unknown[];
+  if (rawLayers.length === 0) fail('atmosphere.layers must be non-empty');
+  let prevTop = 0;
+  const layers = rawLayers.map((raw, i) => {
+    const l = checkRecord(raw, LAYER_WIRE, `atmosphere.layers[${i}]`);
+    const baseHeightM = Number(l.baseHeightM);
+    const topHeightM = Number(l.topHeightM);
+    if (topHeightM <= baseHeightM)
+      fail(`atmosphere.layers[${i}] topHeightM must exceed baseHeightM`);
+    if (i > 0 && baseHeightM > prevTop) fail(`atmosphere.layers[${i}] leaves a vertical gap`);
+    prevTop = topHeightM;
+    return {
+      id: String(l.id),
+      baseHeightM,
+      topHeightM,
+      rangeM: Number(l.rangeM),
+      extinctionPerM: Number(l.extinctionPerM),
+    };
+  });
+  return { clearAirM, layers };
+};
+
+/** Fail-closed parser for the canonical `artDirection` manifest section. */
+export const readArtDirectionContract = (value: unknown): ArtDirectionContract => {
+  const doc = checkRecord(value, CONTRACT_WIRE, 'artDirection');
+  checkExactTable(doc.colorSpace, ART_DIRECTION_COLOR_SPACE, 'artDirection.colorSpace');
+  checkExactTable(doc.units, ART_DIRECTION_UNITS, 'artDirection.units');
+  const prec = doc.precedence as readonly unknown[];
+  if (
+    prec.length !== ART_DIRECTION_PRECEDENCE.length ||
+    ART_DIRECTION_PRECEDENCE.some((p, i) => prec[i] !== p)
+  ) {
+    fail('artDirection.precedence mismatch');
+  }
+  const tol = Number(doc.luminanceTolerance);
+  checkRange(
+    tol,
+    ART_DIRECTION_BOUNDS.luminanceToleranceMin,
+    ART_DIRECTION_BOUNDS.luminanceToleranceMax,
+    'artDirection.luminanceTolerance',
+  );
+  const bands = checkBands(doc.luminanceBands);
+  const masks = checkRecord(doc.areaMasks, AREA_WIRE, 'artDirection.areaMasks');
+  const primary = Number(masks.primary);
+  const secondary = Number(masks.secondary);
+  const accent = Number(masks.accent);
+  if (Math.abs(primary + secondary + accent - 1) > 1e-6)
+    fail('artDirection.areaMasks must sum to 1');
+  const mip = checkRecord(doc.mipSemantics, MIP_WIRE, 'artDirection.mipSemantics');
+  if (mip.requiresCompleteChain !== true)
+    fail('artDirection.mipSemantics.requiresCompleteChain must be true');
+  const rawPalette = doc.palette as readonly unknown[];
+  if (rawPalette.length !== ART_DIRECTION_PALETTE.length)
+    fail('artDirection.palette length mismatch');
+  const seen = new Set<string>();
+  const palette = rawPalette.map((m, i) => {
+    const spec = validateArtDirectionMaterial(m, bands, tol);
+    if (spec.index !== i || seen.has(spec.id)) fail(`artDirection.palette index/id error at ${i}`);
+    seen.add(spec.id);
+    return spec;
+  });
+  return {
+    schemaVersion: ART_DIRECTION_SCHEMA_VERSION,
+    colorSpace: ART_DIRECTION_COLOR_SPACE,
+    units: ART_DIRECTION_UNITS,
+    precedence: ART_DIRECTION_PRECEDENCE,
+    luminanceTolerance: tol,
+    luminanceBands: bands,
+    areaMasks: { primary, secondary, accent, tileSpan: 10 },
+    mipSemantics: ART_DIRECTION_MIP_SEMANTICS,
+    palette,
+    stages: readStages(doc.stages),
+    atmosphere: readAtmosphere(doc.atmosphere),
+  };
+};
+
+const canonicalize = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (isWireRecord(value)) {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value).sort()) out[key] = canonicalize(value[key]);
+    return out;
+  }
+  if (typeof value === 'number' && !Number.isFinite(value)) fail('nonfinite number in wire output');
+  return Object.is(value, -0) ? 0 : value;
+};
+
+/** Canonical sorted-key JSON wire string identical across TypeScript and Rust consumers. */
+export const serializeArtDirectionContract = (contract: ArtDirectionContract): string =>
+  JSON.stringify(canonicalize(readArtDirectionContract(contract)));
+
+export const ART_DIRECTION_VECTORS = Object.freeze({
+  canonical: DEFAULT_ART_DIRECTION_CONTRACT,
+  materials: Object.freeze([
+    mkMat('roof_slate', 0, 'roofs', 'secondary', 'dry', [0.06, 0.06, 0.06], 0.78),
+    mkMat('wall_plaster', 12, 'walls', 'accent', 'dry', [0.56, 0.56, 0.56], 0.95),
+    mkMat('metal_iron', 15, null, 'accent', 'dry', [0.8, 0.78, 0.72], 0.42, { metallic: 0.5 }),
+    mkMat('wet_stone', 18, null, 'secondary', 'wet', [0.22, 0.22, 0.21], 0.22, { coat: 0.7 }),
+    mkMat('glass_clear', 16, null, 'accent', 'glass', [0.9, 0.92, 0.94], 0.04, {
+      coat: 0.6,
+      alpha: 0.3,
+      emissionLinear: [0.05, 0.04, 0.02],
+      ior: 1.52,
+      transmission: 0.92,
+    }),
+  ]),
+  expectedWire: Object.freeze({
+    srgb128Linear: 0.21586050011389926,
+    maskCounts100: Object.freeze({ primary: 70, secondary: 20, accent: 10 }),
+    opticalDepth35m: 0,
+    opticalDepth135mAt10m: 0.18,
+    noonExposureEv100: 9.7,
+    noonSunLux: 10000,
+    clearAirM: 35,
+  }),
+});
