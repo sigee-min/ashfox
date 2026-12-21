@@ -1,3 +1,4 @@
+import { compareText } from '@ashfox/internal-contracts';
 import { sourceTable } from './surfaceRegistry';
 import { WATER_FLUSH_OFFSET, waterSurface } from '../../../../compiler/world/waterSurface';
 import { columnTopHeight, columnGridIndex } from '../../../../compiler/world/columnTop';
@@ -89,6 +90,70 @@ const terrainTile = (profile: Profile, hf: WorldHeightfield, i: number, block: S
   throw new Error('Missing terrain fallback in ' + profile.id);
 };
 
+const nonDitherBiomesCache = new WeakMap<WorldHeightfield, Uint8Array>();
+
+const nonDitherBiomes = (hf: WorldHeightfield): Uint8Array => {
+  let blocked = nonDitherBiomesCache.get(hf);
+  if (!blocked) {
+    blocked = new Uint8Array(hf.biomeProfiles.length);
+    for (const c of hf.climateProfiles) {
+      blocked[c.submerged] = 1;
+      blocked[c.channel] = 1;
+      blocked[c.exposed] = 1;
+      if (c.shore !== undefined) blocked[c.shore] = 1;
+      if (c.frozen !== undefined) blocked[c.frozen.index] = 1;
+    }
+    nonDitherBiomesCache.set(hf, blocked);
+  }
+  return blocked;
+};
+
+const pickDitherBiome = (
+  hf: WorldHeightfield,
+  idx: number,
+  rawBiome: number,
+  block: SurfaceBlock,
+): number => {
+  const blocked = nonDitherBiomes(hf);
+  if (blocked[rawBiome]) return rawBiome;
+  const rawSplat = hf.biomeProfiles[rawBiome]!.splat;
+  const n = hf.gridSize;
+  const gx = idx % n;
+  const gz = (idx - gx) / n;
+  const maxG = n - 1;
+  const nbs = [-1, -1, -1, -1];
+  let any = false;
+  for (let i = 0; i < DITHER_OFFSETS.length; i += 1) {
+    const [ox, oz] = DITHER_OFFSETS[i]!;
+    const nb =
+      hf.biomes[Math.max(0, Math.min(maxG, gz + oz)) * n + Math.max(0, Math.min(maxG, gx + ox))]!;
+    if (nb === rawBiome || blocked[nb] || hf.biomeProfiles[nb]!.splat !== rawSplat) continue;
+    nbs[i] = nb;
+    any = true;
+  }
+  if (!any) return rawBiome;
+  let bestBiome = -1;
+  let bestCount = 0;
+  let bestId = '';
+  for (let i = 0; i < nbs.length; i += 1) {
+    const nb = nbs[i]!;
+    if (nb < 0) continue;
+    let count = 1;
+    for (let j = i + 1; j < nbs.length; j += 1) if (nbs[j] === nb) count += 1;
+    const id = hf.biomeProfiles[nb]!.id;
+    if (count > bestCount || (count === bestCount && compareText(id, bestId) < 0)) {
+      bestBiome = nb;
+      bestCount = count;
+      bestId = id;
+    }
+  }
+  if (bestBiome < 0) return rawBiome;
+  const noise =
+    fbm2d(Math.floor(block.wx) * 0.14, Math.floor(block.wz) * 0.14, block.seed + 4099, 2) * 0.5 +
+    0.5;
+  return noise < bestCount * 0.11 ? bestBiome : rawBiome;
+};
+
 const resolveColumnSurface = (
   hf: WorldHeightfield,
   idx: number,
@@ -107,32 +172,13 @@ const resolveColumnSurface = (
     );
     if (resolved.isRoad) return resolved;
   }
-  let dithered = rawBiome;
-  if (hf.gridSize >= 16 && roadVal < 0.14) {
-    const gx = idx % hf.gridSize;
-    const gz = (idx - gx) / hf.gridSize;
-    const maxG = hf.gridSize - 1;
-    let diffBiome = -1;
-    let diffCount = 0;
-    for (const [ox, oz] of DITHER_OFFSETS) {
-      const nb =
-        hf.biomes[
-          Math.max(0, Math.min(maxG, gz + oz)) * hf.gridSize + Math.max(0, Math.min(maxG, gx + ox))
-        ]!;
-      if (nb !== rawBiome) {
-        diffBiome = nb;
-        diffCount += 1;
-      }
-    }
-    if (diffCount > 0 && diffBiome >= 0) {
-      const s = ((block.seed + 4099) | 0) & 1023;
-      const f =
-        (0.06711056 * Math.floor(block.wx) + 0.00583715 * Math.floor(block.wz) + s * 0.0009765625) %
-        1;
-      const g = (52.9829189 * (f < 0 ? f + 1 : f)) % 1;
-      if ((g < 0 ? g + 1 : g) < diffCount * 0.11) dithered = diffBiome;
-    }
-  }
+  const dithered =
+    hf.gridSize >= 16 &&
+    roadVal < 0.14 &&
+    hf.waterLevel[idx]! <= hf.heights[idx]! + 0.05 &&
+    (hf.normals[idx * 3 + 1] ?? 1) >= 0.64
+      ? pickDitherBiome(hf, idx, rawBiome, block)
+      : rawBiome;
   const profile = hf.biomeProfiles[dithered]!;
   const tile = terrainTile(profile, hf, idx, block);
   return tile === profile.base ? { tile, slot: profile.slot, isRoad: false } : tileResult(tile);

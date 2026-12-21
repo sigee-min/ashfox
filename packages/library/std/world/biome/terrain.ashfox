@@ -67,9 +67,7 @@ module terrain {
     horizon = #6c7078;
     overlay = WaterlineOverlay;
     surfaces = [
-      { surface = ground.DarkBasaltSurface; when = { normal_below = 0.36; strata_below = -0.78; detail_above = 0.32; }; },
       { surface = ground.AlpineCliffSurface; when = { strata_above = 0.64; noise_above = 0.04; detail_above = 0.36; }; },
-      { surface = ground.DirtSurface; when = { altitude_below = 52; strata_above = 0.95; noise_above = 0.3; detail_above = 0.65; }; },
       { surface = ground.TundraLichenSurface; when = { normal_min = 0.85; altitude_below = 64; noise_below = -0.22; }; },
       { surface = ground.AlpineRockSurface; }
     ];
@@ -80,7 +78,6 @@ module terrain {
     base = ground.SnowTopSurface;
     surfaces = [
       { surface = ground.SnowTopSurface; when = { normal_min = 0.7; }; },
-      { surface = ground.DarkBasaltSurface; when = { strata_below = -0.78; detail_above = 0.45; }; },
       { surface = ground.AlpineCliffSurface; when = { strata_above = 0.78; detail_above = 0.45; }; },
       { surface = ground.AlpineRockSurface; }
     ];

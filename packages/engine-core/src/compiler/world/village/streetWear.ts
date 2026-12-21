@@ -10,11 +10,10 @@ import {
   type VillageTerrainEnv,
   type Xz,
 } from './contract';
-import { COBBLE_SURFACE, PLAZA_CORE, STONE_SURFACE } from './paving';
-import { streetSection, surfaceIndexOf } from '../roadSurface';
+import { PLAZA_CORE, plazaSurface, vergeSurfaceOf } from './paving';
+import { roadSurfaceAt, streetSection, surfaceIndexOf } from '../roadSurface';
 import { isCorridorHardProtected } from '../corridorClearance';
 
-const DIRT_SURFACE = surfaceIndexOf('dirt');
 /** Not a paving: the cell goes back to the ground it was cut from. */
 const TURF = -1;
 
@@ -28,6 +27,7 @@ type WearVillage = Pick<
 interface StreetBand {
   readonly id: string;
   readonly course: Course;
+  readonly surface: number;
   readonly wear: number;
   readonly authored: boolean;
   /** Metres from the centre line, and from the paving's edge (negative on the street). */
@@ -38,6 +38,7 @@ interface StreetBand {
 type Street = Pick<WorldCompiledLane, 'width' | 'points'> & {
   readonly id: string;
   readonly course: Course;
+  readonly surface: number;
   readonly wear: number;
   readonly authored: boolean;
 };
@@ -64,19 +65,24 @@ const streetsOf = (
   roads: readonly WorldCompiledRoad[],
   theme: WearVillage['theme'],
 ): readonly Street[] => [
-  ...lanes.map((l): Street => ({
-    id: l.id,
-    width: l.width,
-    wear: streetSection(theme, l).wear,
-    authored: false,
-    points: l.points,
-    course: l.targetAlias ? 'path' : l.rank === 'avenue' ? 'avenue' : 'lane',
-  })),
+  ...lanes.map((l): Street => {
+    const section = streetSection(theme, l);
+    return {
+      id: l.id,
+      width: l.width,
+      surface: section.code,
+      wear: section.wear,
+      authored: false,
+      points: l.points,
+      course: l.targetAlias ? 'path' : l.rank === 'avenue' ? 'avenue' : 'lane',
+    };
+  }),
   ...roads
     .filter((r) => r.routeKind !== 'ferry')
     .map((r): Street => ({
       id: `road:${r.name}`,
       width: r.width,
+      surface: surfaceIndexOf(r.surface),
       wear: theme.avenue.wear,
       course: 'avenue',
       authored: true,
@@ -136,6 +142,7 @@ const surveySegment = (
       const band = {
         id: street.id,
         course: street.course,
+        surface: street.surface,
         wear: street.wear,
         authored: street.authored,
         centerM,
@@ -163,61 +170,30 @@ const surveyStreets = (
   return bands;
 };
 
-/** Seeded ground noise: broad patches of repair and wear, and one loose stone at a time. */
-interface Wear {
-  readonly patch: number;
-  readonly grain: number;
-}
-
 const worn = (fraction: number, idx: number, n: number) =>
   fraction === 1 || hash2d(idx % n, Math.floor(idx / n), 11987139, 'decimeter') < fraction;
 
-const wearAt = (x: number, z: number): Wear => ({
-  patch: fbm2d(x * 0.27, z * 0.27, 6113, 2),
-  grain: hash2d(x, z, 6121, 'decimeter'),
-});
+const patchAt = (x: number, z: number): number => fbm2d(x * 0.27, z * 0.27, 6113, 2);
 
-/** Cobbled crown, flagged wheel tracks either side of it, and a pebble gutter under the kerb. */
-const avenue = ({ centerM, edgeM }: StreetBand, { patch }: Wear): number => {
-  if (edgeM > -0.75) return patch > 0.3 ? DIRT_SURFACE : COBBLE_SURFACE;
-  if (centerM <= 0.6) return COBBLE_SURFACE;
-  if (centerM <= 1.6) return patch > 0.36 ? COBBLE_SURFACE : STONE_SURFACE;
-  return patch > 0.1 ? DIRT_SURFACE : COBBLE_SURFACE;
+/** Keeps variation subordinate to the authored road family; only unpaved trails weather to their verge. */
+const wearFamilySurface = (surface: number, patch: number, edgeBias: boolean): number => {
+  if (roadSurfaceAt(surface).slope.profile !== 'trail') return surface;
+  const verge = vergeSurfaceOf(surface);
+  if (verge === surface) return surface;
+  return patch > (edgeBias ? 0.1 : 0.25) ? verge : surface;
 };
 
-/** A cobbled middle with trodden earth and gravel where walls keep carts off. */
-const laneSurface = ({ centerM }: StreetBand, { patch, grain }: Wear): number => {
-  if (centerM <= 0.6) return COBBLE_SURFACE;
-  if (patch > 0.12) return DIRT_SURFACE;
-  return grain < 0.18 ? DIRT_SURFACE : COBBLE_SURFACE;
-};
-
-const pathSurface = ({ patch }: Wear): number => {
-  if (patch > 0.05) return DIRT_SURFACE;
-  return patch < -0.22 ? STONE_SURFACE : COBBLE_SURFACE;
-};
-
-/** Grass works in from the verge, deepest where nobody walks. */
-const marginSurface = (course: Course, { patch, grain }: Wear): number => {
+/** Grass meets paved curbs cleanly; unpaved trails feather through their family verge. */
+const marginSurface = (surface: number, course: Course, patch: number): number => {
+  if (roadSurfaceAt(surface).slope.profile !== 'trail') return TURF;
   const trodden = course === 'avenue' ? 0.2 : 0.26;
-  return patch + (grain - 0.5) * 0.4 < trodden ? TURF : DIRT_SURFACE;
+  return patch < trodden ? TURF : vergeSurfaceOf(surface);
 };
 
-const bandSurface = (band: StreetBand, wear: Wear): number => {
-  if (band.edgeM > 0.05) return marginSurface(band.course, wear);
-  const ragged = band.edgeM > -0.6 && band.centerM > CORRIDOR_HALF_M;
-  if (ragged && band.course !== 'avenue' && wear.grain > 0.8) return TURF;
-  if (band.course === 'avenue') return avenue(band, wear);
-  return band.course === 'lane' ? laneSurface(band, wear) : pathSurface(wear);
-};
-
-/** Flags around the well, then cobbles patched with bare earth out to the gutter. */
-const plazaSurfaceAt = (distM: number, radiusM: number, { patch }: Wear): number => {
-  if (distM <= 2.4) return STONE_SURFACE;
-  if (distM <= 3.4) return COBBLE_SURFACE;
-  if (distM > radiusM * PLAZA_CORE) return patch > 0.3 ? DIRT_SURFACE : COBBLE_SURFACE;
-  if (patch > 0.46) return DIRT_SURFACE;
-  return patch < -0.18 ? STONE_SURFACE : COBBLE_SURFACE;
+const bandSurface = (band: StreetBand, patch: number, cellSurf: number): number => {
+  const surface = band.course === 'path' ? cellSurf : band.surface;
+  if (band.edgeM > 0.05) return marginSurface(surface, band.course, patch);
+  return wearFamilySurface(surface, patch, band.edgeM > -0.75);
 };
 
 /** Grass rim round the square where its stalls, lamps and benches stand. */
@@ -251,17 +227,17 @@ const isLevel = (env: VillageTerrainEnv, idx: number): boolean => {
 };
 
 const lay = (env: VillageTerrainEnv, idx: number, surface: number, mask: number): void => {
-  // Hard-cut: never bleed turf/dirt or strip explicit overrides on hard-protected paved cores.
-  if (
-    isCorridorHardProtected(env.roadMask, idx) &&
-    (surface === TURF || surface === DIRT_SURFACE)
-  ) {
-    return;
-  }
   if (surface === TURF) {
-    if (!isLevel(env, idx) || env.roadMask[idx]! >= STREET_CORE) return;
+    if (
+      isCorridorHardProtected(env.roadMask, idx) ||
+      !isLevel(env, idx) ||
+      env.roadMask[idx]! >= STREET_CORE
+    ) {
+      return;
+    }
     env.roadMask[idx] = TURF_MASK;
   } else {
+    if (env.roadSurface[idx] === surface && env.roadMask[idx]! >= mask) return;
     env.roadSurface[idx] = surface;
     env.roadMask[idx] = Math.max(env.roadMask[idx]!, mask);
   }
@@ -281,13 +257,17 @@ const wearSquareCell = (
   idx: number,
   { at, distM, band }: SquareCell,
   paved: number,
+  plazaSurf: number,
   inBed: ReturnType<typeof createBedTest>,
 ): void => {
-  const wear = wearAt(...at);
+  const patch = patchAt(...at);
   const onStreet = (band?.edgeM ?? 1) <= 0.05;
   if (inBed(at, distM, band?.centerM ?? Infinity)) lay(env, idx, TURF, 0);
-  else if (distM > paved && !onStreet) lay(env, idx, marginSurface('avenue', wear), 0.62);
-  else lay(env, idx, plazaSurfaceAt(distM, paved, wear), 0.84);
+  else if (distM > paved && !onStreet) {
+    lay(env, idx, marginSurface(plazaSurf, 'avenue', patch), 0.62);
+  } else {
+    lay(env, idx, wearFamilySurface(plazaSurf, patch, distM > paved * PLAZA_CORE), 0.84);
+  }
 };
 
 const wearPlaza = (
@@ -299,6 +279,7 @@ const wearPlaza = (
 ): void => {
   if (village.center === 'none') return;
   const [[cx, cz], r] = [village.plazaCenter, village.plazaRadius + 1.05];
+  const plazaSurf = plazaSurface(village as PlannedVillage);
   const [x0, x1] = gridRange(env, cx - r, cx + r);
   const [z0, z1] = gridRange(env, cz - r, cz + r);
   for (let gz = z0; gz <= z1; gz += 1) {
@@ -314,7 +295,7 @@ const wearPlaza = (
       bands.delete(idx);
       if (authoredCore(band)) continue;
       if (!worn(band?.wear ?? village.theme.road.wear, idx, env.gridSize)) continue;
-      wearSquareCell(env, idx, { at, distM, band }, pavedSquareM(village), inBed);
+      wearSquareCell(env, idx, { at, distM, band }, pavedSquareM(village), plazaSurf, inBed);
     }
   }
 };
@@ -336,13 +317,12 @@ const wearStreetCell = (
   const gx = idx % env.gridSize;
   const x = gridWorldCoord(gx, env.gridSize, env.size);
   const z = gridWorldCoord((idx - gx) / env.gridSize, env.gridSize, env.size);
-  lay(env, idx, bandSurface(band, wearAt(x, z)), isMargin ? 0.62 : 0.94);
+  lay(env, idx, bandSurface(band, patchAt(x, z), env.roadSurface[idx]!), isMargin ? 0.62 : 0.94);
 };
 
 /**
- * Wears a medieval settlement's paving in: every street gets a cross-section of crown, tracks and
- * gutter, patched by seeded noise, and grass breaks up its outer edge. Only surfaces and road masks
- * change; the graded ground, and a paved middle on every street, stay as they were.
+ * Wears a settlement's streets and square within their authored material families while letting
+ * turf frame paved edges and tree beds. Graded ground and paved cores remain unchanged.
  */
 export const wearStreets = (
   village: WearVillage,

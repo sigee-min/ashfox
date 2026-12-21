@@ -22,22 +22,19 @@ import { siteProfile } from './roles';
 import type { WorldXzBounds } from '../spatialBins';
 
 export const STONE_SURFACE = surfaceIndexOf('stone');
-export const COBBLE_SURFACE = surfaceIndexOf('cobble');
-export const GRAVEL_SURFACE = surfaceIndexOf('gravel');
 export const ASPHALT_SURFACE = surfaceIndexOf('asphalt');
 const isUrbanSurface = (surface: number): boolean =>
   roadSurfaceAt(surface).slope.profile === 'modern';
 
-/**
- * The border laid against a paved surface: always the other stone, so a kerb or gutter reads as its
- * own course instead of dissolving into the street.
- */
+/** The border surface laid against a road or plaza, derived from its canonical road family. */
 export const borderSurfaceOf = (surface: number): number => {
   if (isUrbanSurface(surface)) return URBAN_ROAD_SURFACE_CODES.curbStone;
-  if (surface === STONE_SURFACE) return COBBLE_SURFACE;
-  if (surface === COBBLE_SURFACE) return STONE_SURFACE;
-  return surface === GRAVEL_SURFACE ? surfaceIndexOf('dirt') : GRAVEL_SURFACE;
+  return surfaceIndexOf(roadSurfaceAt(surface).slope.curbSurface);
 };
+
+/** The verge/outer-edge surface paired with a road or plaza, derived from its canonical road family. */
+export const vergeSurfaceOf = (surface: number): number =>
+  surfaceIndexOf(roadSurfaceAt(surface).slope.vergeSurface);
 
 /** What the square itself is paved with. */
 export const plazaSurface = (village: PlannedVillage): number => {
@@ -45,7 +42,7 @@ export const plazaSurface = (village: PlannedVillage): number => {
   return surfaceIndexOf(village.theme.plaza);
 };
 
-/** Yards that live off a worn path rather than a paved approach. */
+/** Yards that live off an unpaved path rather than a paved approach. */
 const PATH_YARDS: ReadonlySet<string> = new Set(['cottage', 'farm']);
 
 export const laneSurfaceOf = (
@@ -60,29 +57,18 @@ export const doorSurfaceOf = (
   entry: PlannedVillage['entries'][number] | undefined,
 ): number => {
   if (village.theme.features.sidewalks) return URBAN_ROAD_SURFACE_CODES.sidewalkPaver;
-  return PATH_YARDS.has(siteProfile(entry?.placement.building).yard)
-    ? GRAVEL_SURFACE
-    : STONE_SURFACE;
+  const roadCode = village.theme.road.code;
+  const profile = roadSurfaceAt(roadCode).slope.profile;
+  if (PATH_YARDS.has(siteProfile(entry?.placement.building).yard)) {
+    return profile === 'trail' ? roadCode : surfaceIndexOf('dirt');
+  }
+  return roadCode;
 };
 
 /** Share of the plaza radius laid as one patterned floor, inside its kerb ring. */
 export const PLAZA_CORE = 0.86;
-/** Cobbles worn around the centerpiece, and the eight courses that drain the square outward. */
-const CENTER_APRON_M = 2.3;
-const DRAIN_HALF_M = 0.55;
 
-/** True where a paved square changes course: around its centerpiece and along its drains. */
-export const isPlazaCobble = (village: PlannedVillage, dx: number, dz: number): boolean => {
-  const dist = Math.hypot(dx, dz);
-  if (village.center === 'none' || village.theme.features.sidewalks) return false;
-  if (dist <= CENTER_APRON_M) return true;
-  const turn = Math.atan2(dx, dz) - (village.mainAxisDeg * Math.PI) / 180;
-  const eighth = Math.PI / 4;
-  const off = turn - Math.round(turn / eighth) * eighth;
-  return Math.abs(Math.sin(off)) * dist <= DRAIN_HALF_M;
-};
-
-/** Lays the square's pattern over every street and road that crosses it. */
+/** Lays the square's surface over every street and road that crosses it. */
 export const repavePlaza = (
   village: PlannedVillage,
   env: VillageTerrainEnv,
@@ -96,7 +82,7 @@ export const repavePlaza = (
     for (let dx = -reach; dx <= reach; dx += env.cellSize) {
       const idx = gridCellIndex(env, cx + dx, cz + dz);
       if (Math.hypot(dx, dz) > reach || buildingsMask[idx] || env.roadMask[idx]! < 0.9) continue;
-      paintPaving(env, idx, isPlazaCobble(village, dx, dz) ? borderSurfaceOf(surface) : surface);
+      paintPaving(env, idx, surface);
     }
   }
 };

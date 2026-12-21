@@ -30,9 +30,9 @@ export interface RoadSurfaceDeclaration {
   /** Scale factor converting corridor width to embankment blend width. */
   readonly embankmentScale: number;
   /** Built-in surface id used for curb bands when no explicit edge surface is authored. */
-  readonly curbSurface: 'concrete' | 'stone' | 'dirt';
+  readonly curbSurface: 'concrete' | 'stone' | 'cobble' | 'dirt';
   /** Built-in surface id used for outer embankment bands. */
-  readonly vergeSurface: 'concrete' | 'gravel' | 'dirt';
+  readonly vergeSurface: 'concrete' | 'stone' | 'cobble' | 'dirt';
 }
 
 export const ROAD_SURFACES = {
@@ -47,8 +47,8 @@ export const ROAD_SURFACES = {
     curbWidthM: 1.08,
     vergeScale: 0.28,
     embankmentScale: 0.55,
-    curbSurface: 'stone',
-    vergeSurface: 'gravel',
+    curbSurface: 'cobble',
+    vergeSurface: 'cobble',
   },
   dirt: {
     id: 1,
@@ -76,7 +76,7 @@ export const ROAD_SURFACES = {
     vergeScale: 0.28,
     embankmentScale: 0.55,
     curbSurface: 'stone',
-    vergeSurface: 'gravel',
+    vergeSurface: 'stone',
   },
   gravel: {
     id: 3,

@@ -13,6 +13,12 @@ import {
   roadSurfaceAt,
   surfaceIndexOf,
 } from '../../src/compiler/world/roadSurface';
+import {
+  borderSurfaceOf,
+  doorSurfaceOf,
+  STONE_SURFACE,
+  vergeSurfaceOf,
+} from '../../src/compiler/world/village/paving';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import {
   ensureChunkColumnScratch,
@@ -398,4 +404,25 @@ assert.ok(
   cOut
     .filter((b) => b.kind === 'retaining_wall')
     .every((b) => fMask[(b.z + 8) * 17 + (b.x + 8)]! < 0.36),
+);
+
+// 9. Single road-family authority across borders, verges, and door approaches.
+const [cc, dc] = [ROAD_SURFACES.cobble.id, ROAD_SURFACES.dirt.id];
+for (const [k, c] of [
+  ['cobble', cc],
+  ['stone', STONE_SURFACE],
+  ['dirt', dc],
+] as const) {
+  const d = ROAD_SURFACES[k];
+  assert.deepEqual(
+    [d.curbSurface, d.vergeSurface, borderSurfaceOf(c), vergeSurfaceOf(c)],
+    [k, k, c, c],
+  );
+}
+const th = { road: { code: cc }, features: { sidewalks: false } } as never;
+const shop = { placement: { building: { policy: { site: { yard: 'shopfront' } } } } } as never;
+const yard = { placement: { building: { policy: { site: { yard: 'cottage' } } } } } as never;
+assert.deepEqual(
+  [doorSurfaceOf({ theme: th }, shop), doorSurfaceOf({ theme: th }, yard)],
+  [cc, dc],
 );
