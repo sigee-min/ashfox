@@ -639,6 +639,7 @@
             private readonly System.Reflection.FieldInfo _isDirtyField;
             private readonly object _component;
             private readonly bool _ownsComponent;
+            private readonly System.Reflection.FieldInfo _postExposureField;
             private readonly object _postExposureParam;
             private readonly System.Reflection.PropertyInfo _overrideProp;
             private readonly System.Reflection.PropertyInfo _valueProp;
@@ -652,7 +653,8 @@
                 UnityEngine.Object targetProfile, bool ownsProfile,
                 System.Reflection.MethodInfo tryGetMethod, System.Reflection.FieldInfo componentsField,
                 System.Reflection.FieldInfo isDirtyField, object component, bool ownsComponent,
-                object postExposureParam, System.Reflection.PropertyInfo overrideProp,
+                System.Reflection.FieldInfo postExposureField, object postExposureParam,
+                System.Reflection.PropertyInfo overrideProp,
                 System.Reflection.PropertyInfo valueProp, bool hasOriginalExposure,
                 bool originalOverrideState, float originalValue)
             {
@@ -661,7 +663,7 @@
                 _ownsProfile = ownsProfile; _tryGetMethod = tryGetMethod;
                 _componentsField = componentsField; _isDirtyField = isDirtyField;
                 _component = component; _ownsComponent = ownsComponent;
-                _postExposureParam = postExposureParam;
+                _postExposureField = postExposureField; _postExposureParam = postExposureParam;
                 _overrideProp = overrideProp; _valueProp = valueProp;
                 _hasOriginalExposure = hasOriginalExposure; _originalOverrideState = originalOverrideState;
                 _originalValue = originalValue;
@@ -730,15 +732,16 @@
                 return (tryGet, add);
             }
 
-            private static (object param, System.Reflection.PropertyInfo overrideProp, System.Reflection.PropertyInfo valueProp) ReadWritableExposure(object ca)
+            private static (System.Reflection.FieldInfo field, object param, System.Reflection.PropertyInfo overrideProp, System.Reflection.PropertyInfo valueProp) ReadWritableExposure(object ca)
             {
-                var pe = ca?.GetType().GetField("postExposure", PubInst)?.GetValue(ca);
+                var peField = ca?.GetType().GetField("postExposure", PubInst);
+                var pe = peField?.GetValue(ca);
                 var overrideProp = pe?.GetType().GetProperty("overrideState", PubInst);
                 var valueProp = pe?.GetType().GetProperty("value", PubInst);
                 if (pe == null || overrideProp == null || !overrideProp.CanRead || !overrideProp.CanWrite || overrideProp.PropertyType != typeof(bool)
                     || valueProp == null || !valueProp.CanRead || !valueProp.CanWrite || valueProp.PropertyType != typeof(float))
                     throw new InvalidOperationException("Volume ColorAdjustments lacks writable postExposure parameter");
-                return (pe, overrideProp, valueProp);
+                return (peField, pe, overrideProp, valueProp);
             }
 
             public static VolumeExposureBinding Create(Component volume)
@@ -791,16 +794,16 @@
                     }
                     if (component == null)
                         throw new InvalidOperationException("Volume profile could not provide ColorAdjustments");
-                    var (pe, overrideProp, valueProp) = ReadWritableExposure(component);
+                    var (peField, pe, overrideProp, valueProp) = ReadWritableExposure(component);
                     return new VolumeExposureBinding(volume, hasInstantiated, profileProp, originalShared,
                         targetProfile, ownsProfile, tryGetBound, componentsField, isDirtyField, component, ownsComponent,
-                        pe, overrideProp, valueProp, true, (bool)overrideProp.GetValue(pe), (float)valueProp.GetValue(pe));
+                        peField, pe, overrideProp, valueProp, true, (bool)overrideProp.GetValue(pe), (float)valueProp.GetValue(pe));
                 }
                 catch
                 {
                     new VolumeExposureBinding(volume, hasInstantiated, profileProp, originalShared,
                         targetProfile, ownsProfile, tryGetBound, componentsField, isDirtyField, component, ownsComponent,
-                        null, null, null, false, false, 0f).Restore();
+                        null, null, null, null, false, false, 0f).Restore();
                     throw;
                 }
             }
@@ -823,15 +826,30 @@
                 return false;
             }
 
-            private bool IsBoundComponentCurrent()
+            private UnityEngine.Object ReadCurrentProfile() =>
+                _volume != null && (bool)_hasInstantiatedMethod.Invoke(_volume, null)
+                    ? _profileProp.GetValue(_volume) as UnityEngine.Object
+                    : null;
+
+            private bool IsBoundExposureCurrent()
             {
-                if (_targetProfile == null || _tryGetMethod == null || !IsComponentAlive()) return false;
+                if (_targetProfile == null || _tryGetMethod == null || _postExposureField == null
+                    || _postExposureParam == null || !IsComponentAlive())
+                    return false;
                 var args = new object[] { null };
-                return (bool)_tryGetMethod.Invoke(_targetProfile, args) && ReferenceEquals(args[0], _component);
+                return (bool)_tryGetMethod.Invoke(_targetProfile, args)
+                    && ReferenceEquals(args[0], _component)
+                    && ReferenceEquals(_postExposureField.GetValue(_component), _postExposureParam);
             }
+
+            private bool IsLiveTargetCurrent() =>
+                !_restored && _targetProfile != null
+                && ReferenceEquals(ReadCurrentProfile(), _targetProfile)
+                && IsBoundExposureCurrent();
 
             public void Apply(float exposureEv)
             {
+                if (!IsLiveTargetCurrent()) return;
                 _overrideProp.SetValue(_postExposureParam, true);
                 _valueProp.SetValue(_postExposureParam, exposureEv);
             }
@@ -840,12 +858,10 @@
             {
                 if (_restored) return;
                 _restored = true;
-                UnityEngine.Object current = null;
-                if (_volume != null && (bool)_hasInstantiatedMethod.Invoke(_volume, null))
-                    current = _profileProp.GetValue(_volume) as UnityEngine.Object;
+                UnityEngine.Object current = ReadCurrentProfile();
                 if (_ownsProfile)
                 {
-                    if (_volume != null && ReferenceEquals(current, _targetProfile))
+                    if (_volume != null && _targetProfile != null && ReferenceEquals(current, _targetProfile))
                         _profileProp.SetValue(_volume, null);
                     if (_targetProfile != null && !ReferenceEquals(_targetProfile, _originalSharedProfile))
                         UnityEngine.Object.Destroy(_targetProfile);
@@ -857,7 +873,7 @@
                     if (RemoveOwnedComponent() && _component is UnityEngine.Object addedObj && addedObj != null)
                         UnityEngine.Object.Destroy(addedObj);
                 }
-                else if (_hasOriginalExposure && IsBoundComponentCurrent())
+                else if (_hasOriginalExposure && IsBoundExposureCurrent())
                 {
                     _overrideProp.SetValue(_postExposureParam, _originalOverrideState);
                     _valueProp.SetValue(_postExposureParam, _originalValue);
