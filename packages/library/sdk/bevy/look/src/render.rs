@@ -10,19 +10,20 @@ use crate::{
 use ashfox_bevy_foundation::{AshfoxSet, AssetKey};
 use bevy::app::{App, Update};
 use bevy::asset::{AssetApp, AssetId, Assets, Handle};
-use bevy::camera::Exposure;
-use bevy::camera::visibility::Visibility;
+use bevy::camera::{Exposure, visibility::Visibility};
 use bevy::color::{Color, LinearRgba};
 use bevy::core_pipeline::tonemapping::Tonemapping;
-use bevy::ecs::component::Component;
-use bevy::ecs::entity::Entity;
-use bevy::ecs::hierarchy::Children;
-use bevy::ecs::lifecycle::Remove;
-use bevy::ecs::observer::On;
-use bevy::ecs::query::With;
-use bevy::ecs::resource::Resource;
-use bevy::ecs::schedule::IntoScheduleConfigs;
-use bevy::ecs::system::{Commands, Query, Res, ResMut};
+use bevy::ecs::{
+    component::Component,
+    entity::Entity,
+    hierarchy::Children,
+    lifecycle::Remove,
+    observer::On,
+    query::With,
+    resource::Resource,
+    schedule::IntoScheduleConfigs,
+    system::{Commands, Query, Res, ResMut},
+};
 use bevy::gltf::{Gltf, GltfMaterial};
 use bevy::image::Image;
 use bevy::light::atmosphere::ScatteringMedium;
@@ -38,8 +39,6 @@ use bevy::transform::components::Transform;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
 
 /// Marks a camera owned by an Ashfox world instance.
-///
-/// Cameras without this component are never modified by `AshfoxLookPlugin`.
 #[derive(Component, Debug, Clone)]
 pub struct AshfoxLookCamera {
     /// Typed world asset identity matching [`AshfoxLookRegistry`].
@@ -56,8 +55,6 @@ pub struct AshfoxLookEnvironmentMaps {
 }
 
 /// Marks a directional sun/moon light owned by an Ashfox world instance.
-///
-/// Lights without this component are never modified by `AshfoxLookPlugin`.
 #[derive(Component, Debug, Clone)]
 pub struct AshfoxLookSun {
     /// Typed world asset identity matching [`AshfoxLookRegistry`].
@@ -72,13 +69,11 @@ pub struct AshfoxLookSceneRoot {
     pub key: AssetKey,
 }
 
-/// References a native [`GltfMaterial`] to convert and bind as an instance-owned
-/// [`StandardMaterial`] when its owning `WorldInstanceReady` fires.
+/// References a native [`GltfMaterial`] to convert and bind on `WorldInstanceReady`.
 #[derive(Component, Debug, Clone)]
 pub struct AshfoxGltfMaterialSource(pub Handle<GltfMaterial>);
 
-/// Marker applied to mesh entities whose [`MeshMaterial3d<StandardMaterial>`] is
-/// owned and cached by Ashfox.
+/// Marker applied to mesh entities whose [`MeshMaterial3d<StandardMaterial>`] is Ashfox-owned.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct AshfoxBoundMaterial;
 
@@ -168,25 +163,22 @@ impl AshfoxMaterialCache {
         self.mediums.get(key).map(|(h, _)| h)
     }
 
-    fn get_or_insert_gltf(
+    fn get_or_insert_material(
         &mut self,
-        key: &AssetKey,
-        src_handle: &Handle<GltfMaterial>,
-        gltf_materials: &Assets<GltfMaterial>,
+        cache_key: MaterialCacheKey,
+        gain: f32,
         std_materials: &mut Assets<StandardMaterial>,
-        plan: &AshfoxLookPlan,
         stats: &mut AshfoxLookRenderStats,
+        build: impl FnOnce(&Assets<StandardMaterial>) -> Option<StandardMaterial>,
     ) -> Option<Handle<StandardMaterial>> {
-        let cache_key = MaterialCacheKey::Gltf(key.clone(), src_handle.id());
         if let Some(entry) = self.materials.get_mut(&cache_key) {
             stats.materials_reused += 1;
-            apply_gain_if_changed(entry, plan.emissive.stage_gain, std_materials, stats);
+            apply_gain_if_changed(entry, gain, std_materials, stats);
             return Some(entry.handle.clone());
         }
-        let gltf_mat = gltf_materials.get(src_handle)?;
-        let mut std_mat = standard_material_from_gltf_material(gltf_mat);
+        let mut std_mat = build(std_materials)?;
         let base_emissive = std_mat.emissive;
-        std_mat.emissive = scale_emissive(base_emissive, plan.emissive.stage_gain);
+        std_mat.emissive = scale_emissive(base_emissive, gain);
         let handle = std_materials.add(std_mat);
         self.owned_std_ids.insert(handle.id());
         self.materials.insert(
@@ -194,11 +186,33 @@ impl AshfoxMaterialCache {
             CachedMaterial {
                 handle: handle.clone(),
                 base_emissive,
-                last_gain: plan.emissive.stage_gain,
+                last_gain: gain,
             },
         );
         stats.materials_created += 1;
         Some(handle)
+    }
+
+    fn get_or_insert_gltf(
+        &mut self,
+        key: &AssetKey,
+        src_handle: &Handle<GltfMaterial>,
+        gltf_materials: &Assets<GltfMaterial>,
+        std_materials: &mut Assets<StandardMaterial>,
+        gain: f32,
+        stats: &mut AshfoxLookRenderStats,
+    ) -> Option<Handle<StandardMaterial>> {
+        self.get_or_insert_material(
+            MaterialCacheKey::Gltf(key.clone(), src_handle.id()),
+            gain,
+            std_materials,
+            stats,
+            |_| {
+                gltf_materials
+                    .get(src_handle)
+                    .map(standard_material_from_gltf_material)
+            },
+        )
     }
 
     fn get_or_clone_standard(
@@ -206,63 +220,31 @@ impl AshfoxMaterialCache {
         key: &AssetKey,
         src_handle: &Handle<StandardMaterial>,
         std_materials: &mut Assets<StandardMaterial>,
-        plan: &AshfoxLookPlan,
+        gain: f32,
         stats: &mut AshfoxLookRenderStats,
     ) -> Option<Handle<StandardMaterial>> {
         if self.owned_std_ids.contains(&src_handle.id()) {
-            // Already owned by Ashfox; update only if gain changed without duplicating.
             stats.materials_reused += 1;
-            for entry in self.materials.values_mut() {
-                if entry.handle.id() == src_handle.id() {
-                    apply_gain_if_changed(entry, plan.emissive.stage_gain, std_materials, stats);
-                    break;
-                }
+            if let Some(entry) = self
+                .materials
+                .values_mut()
+                .find(|e| e.handle.id() == src_handle.id())
+            {
+                apply_gain_if_changed(entry, gain, std_materials, stats);
             }
             return Some(src_handle.clone());
         }
-        let cache_key = MaterialCacheKey::Standard(key.clone(), src_handle.id());
-        if let Some(entry) = self.materials.get_mut(&cache_key) {
-            stats.materials_reused += 1;
-            apply_gain_if_changed(entry, plan.emissive.stage_gain, std_materials, stats);
-            return Some(entry.handle.clone());
-        }
         // Clone instead of mutating shared host material assets.
-        let mut cloned = std_materials.get(src_handle)?.clone();
-        let base_emissive = cloned.emissive;
-        cloned.emissive = scale_emissive(base_emissive, plan.emissive.stage_gain);
-        let handle = std_materials.add(cloned);
-        self.owned_std_ids.insert(handle.id());
-        self.materials.insert(
-            cache_key,
-            CachedMaterial {
-                handle: handle.clone(),
-                base_emissive,
-                last_gain: plan.emissive.stage_gain,
-            },
-        );
-        stats.materials_created += 1;
-        Some(handle)
+        self.get_or_insert_material(
+            MaterialCacheKey::Standard(key.clone(), src_handle.id()),
+            gain,
+            std_materials,
+            stats,
+            |mats| mats.get(src_handle).cloned(),
+        )
     }
 
-    fn update_gain_for_key(
-        &mut self,
-        key: &AssetKey,
-        stage_gain: f32,
-        std_materials: &mut Assets<StandardMaterial>,
-        stats: &mut AshfoxLookRenderStats,
-    ) {
-        for (ck, entry) in &mut self.materials {
-            if ck.key() == key {
-                apply_gain_if_changed(entry, stage_gain, std_materials, stats);
-            }
-        }
-    }
-
-    fn release_materials_for_key(
-        &mut self,
-        key: &AssetKey,
-        stats: &mut AshfoxLookRenderStats,
-    ) -> usize {
+    fn release_materials_for_key(&mut self, key: &AssetKey, stats: &mut AshfoxLookRenderStats) {
         let mut removed = 0;
         self.materials.retain(|ck, entry| {
             if ck.key() == key {
@@ -274,20 +256,6 @@ impl AshfoxMaterialCache {
             }
         });
         stats.materials_removed += removed;
-        removed
-    }
-
-    fn release_medium_for_key(
-        &mut self,
-        key: &AssetKey,
-        stats: &mut AshfoxLookRenderStats,
-    ) -> bool {
-        if self.mediums.remove(key).is_some() {
-            stats.mediums_removed += 1;
-            true
-        } else {
-            false
-        }
     }
 
     fn ensure_medium(
@@ -297,20 +265,19 @@ impl AshfoxMaterialCache {
         mediums: &mut Assets<ScatteringMedium>,
         stats: &mut AshfoxLookRenderStats,
     ) -> Handle<ScatteringMedium> {
+        let make = || {
+            ScatteringMedium::earth(256, 256)
+                .with_density_multiplier(plan.atmosphere.scattering_density_scale)
+        };
         if let Some((handle, rev)) = self.mediums.get_mut(key) {
             if *rev != plan.revision {
-                let updated = ScatteringMedium::earth(256, 256)
-                    .with_density_multiplier(plan.atmosphere.scattering_density_scale);
-                let _ = mediums.insert(handle.id(), updated);
+                let _ = mediums.insert(handle.id(), make());
                 *rev = plan.revision;
                 stats.mediums_updated += 1;
             }
             return handle.clone();
         }
-        let handle = mediums.add(
-            ScatteringMedium::earth(256, 256)
-                .with_density_multiplier(plan.atmosphere.scattering_density_scale),
-        );
+        let handle = mediums.add(make());
         self.mediums
             .insert(key.clone(), (handle.clone(), plan.revision));
         stats.mediums_created += 1;
@@ -342,8 +309,7 @@ fn apply_gain_if_changed(
     }
 }
 
-/// Converts every material inside a loaded [`Gltf`] asset into cached, instance-owned
-/// [`StandardMaterial`] handles using Bevy's native `standard_material_from_gltf_material`.
+/// Converts every material in a loaded [`Gltf`] into cached, instance-owned [`StandardMaterial`]s.
 pub fn resolve_gltf_materials(
     key: &AssetKey,
     gltf: &Gltf,
@@ -356,7 +322,14 @@ pub fn resolve_gltf_materials(
     gltf.materials
         .iter()
         .filter_map(|h| {
-            cache.get_or_insert_gltf(key, h, gltf_materials, std_materials, plan, stats)
+            cache.get_or_insert_gltf(
+                key,
+                h,
+                gltf_materials,
+                std_materials,
+                plan.emissive.stage_gain,
+                stats,
+            )
         })
         .collect()
 }
@@ -418,19 +391,18 @@ fn sync_look_cameras(
         let tonemapping = match plan.tonemapping {
             TonemappingPlan::AcesFitted => Tonemapping::AcesFitted,
         };
-        let exposure = Exposure {
-            ev100: plan.exposure.ev100,
-        };
-        let mut entity_cmd = commands.entity(entity);
-        entity_cmd.insert((
+        let mut cmd = commands.entity(entity);
+        cmd.insert((
             atmo,
-            exposure,
+            Exposure {
+                ev100: plan.exposure.ev100,
+            },
             tonemapping,
             LastAppliedRevision(plan.revision),
         ));
         if plan.fog.enabled {
             let [r, g, b] = plan.fog.color_linear;
-            entity_cmd.insert(DistanceFog {
+            cmd.insert(DistanceFog {
                 color: Color::linear_rgb(r, g, b),
                 directional_light_color: Color::NONE,
                 directional_light_exponent: 8.0,
@@ -439,25 +411,26 @@ fn sync_look_cameras(
                 },
             });
         } else {
-            entity_cmd.remove::<DistanceFog>();
+            cmd.remove::<DistanceFog>();
         }
         // Single exclusive source of diffuse/specular environment energy.
         match plan.environment.source {
             EnvironmentEnergySource::AtmosphereIbl { size } => {
-                entity_cmd.remove::<EnvironmentMapLight>();
-                entity_cmd.insert(AtmosphereEnvironmentMapLight {
-                    intensity: plan.environment.intensity_cd_m2,
-                    affects_lightmapped_mesh_diffuse: false,
-                    size: UVec2::splat(size),
-                });
+                cmd.remove::<EnvironmentMapLight>()
+                    .insert(AtmosphereEnvironmentMapLight {
+                        intensity: plan.environment.intensity_cd_m2,
+                        affects_lightmapped_mesh_diffuse: false,
+                        size: UVec2::splat(size),
+                    });
             }
             EnvironmentEnergySource::EnvironmentMap { .. } => {
-                entity_cmd.remove::<AtmosphereEnvironmentMapLight>();
-                let diffuse = env_maps.and_then(|m| m.diffuse.clone());
-                let specular = env_maps.and_then(|m| m.specular.clone());
-                match (diffuse, specular) {
+                cmd.remove::<AtmosphereEnvironmentMapLight>();
+                match (
+                    env_maps.and_then(|m| m.diffuse.clone()),
+                    env_maps.and_then(|m| m.specular.clone()),
+                ) {
                     (Some(diffuse_map), Some(specular_map)) => {
-                        entity_cmd.insert(EnvironmentMapLight {
+                        cmd.insert(EnvironmentMapLight {
                             diffuse_map,
                             specular_map,
                             intensity: plan.environment.intensity_cd_m2,
@@ -466,7 +439,7 @@ fn sync_look_cameras(
                         });
                     }
                     (d, s) => {
-                        entity_cmd.remove::<EnvironmentMapLight>();
+                        cmd.remove::<EnvironmentMapLight>();
                         diagnostics
                             .entries
                             .push(LookDiagnostic::MissingEnvironmentMap {
@@ -478,8 +451,7 @@ fn sync_look_cameras(
                 }
             }
             EnvironmentEnergySource::None => {
-                entity_cmd.remove::<AtmosphereEnvironmentMapLight>();
-                entity_cmd.remove::<EnvironmentMapLight>();
+                cmd.remove::<(AtmosphereEnvironmentMapLight, EnvironmentMapLight)>();
             }
         }
         stats.camera_syncs += 1;
@@ -534,18 +506,10 @@ fn sync_material_emissive(
     mut cache: ResMut<AshfoxMaterialCache>,
     mut stats: ResMut<AshfoxLookRenderStats>,
 ) {
-    let keys: Vec<AssetKey> = cache
-        .materials
-        .keys()
-        .map(MaterialCacheKey::key)
-        .cloned()
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
-    for key in keys {
-        if let Some(plan) = registry.get(&key) {
-            cache.update_gain_for_key(
-                &key,
+    for (ck, entry) in &mut cache.materials {
+        if let Some(plan) = registry.get(ck.key()) {
+            apply_gain_if_changed(
+                entry,
                 plan.emissive.stage_gain,
                 &mut std_materials,
                 &mut stats,
@@ -575,7 +539,7 @@ fn on_world_instance_ready(
         return;
     };
     stats.readiness_events += 1;
-    // Bounded DFS over only this instance's hierarchy (never polls all loaded entities).
+    let gain = plan.emissive.stage_gain;
     let mut stack = vec![ready.entity];
     while let Some(entity) = stack.pop() {
         if let Ok(src) = gltf_sources.get(entity) {
@@ -584,7 +548,7 @@ fn on_world_instance_ready(
                 &src.0,
                 &gltf_materials,
                 &mut std_materials,
-                plan,
+                gain,
                 &mut stats,
             ) {
                 commands
@@ -596,7 +560,7 @@ fn on_world_instance_ready(
                 &root.key,
                 &mat_comp.0,
                 &mut std_materials,
-                plan,
+                gain,
                 &mut stats,
             )
             && handle.id() != mat_comp.0.id()
@@ -606,11 +570,18 @@ fn on_world_instance_ready(
                 .insert((MeshMaterial3d(handle), AshfoxBoundMaterial));
         }
         if let Ok(children) = children_q.get(entity) {
-            for child in children.iter() {
-                stack.push(*child);
-            }
+            stack.extend(children.iter().copied());
         }
     }
+}
+
+fn take_last_key<C: Component>(
+    entity: Entity,
+    query: &Query<(Entity, &C)>,
+    key_of: impl Fn(&C) -> &AssetKey,
+) -> Option<AssetKey> {
+    let key = key_of(query.get(entity).ok()?.1);
+    (!query.iter().any(|(e, c)| e != entity && key_of(c) == key)).then(|| key.clone())
 }
 
 fn on_look_root_removed(
@@ -619,14 +590,8 @@ fn on_look_root_removed(
     mut cache: ResMut<AshfoxMaterialCache>,
     mut stats: ResMut<AshfoxLookRenderStats>,
 ) {
-    let Ok((_, root)) = roots.get(removed.entity) else {
-        return;
-    };
-    let still_used = roots
-        .iter()
-        .any(|(e, r)| e != removed.entity && r.key == root.key);
-    if !still_used {
-        cache.release_materials_for_key(&root.key, &mut stats);
+    if let Some(key) = take_last_key(removed.entity, &roots, |r| &r.key) {
+        cache.release_materials_for_key(&key, &mut stats);
     }
 }
 
@@ -636,13 +601,9 @@ fn on_look_camera_removed(
     mut cache: ResMut<AshfoxMaterialCache>,
     mut stats: ResMut<AshfoxLookRenderStats>,
 ) {
-    let Ok((_, cam)) = cameras.get(removed.entity) else {
-        return;
-    };
-    let still_used = cameras
-        .iter()
-        .any(|(e, c)| e != removed.entity && c.key == cam.key);
-    if !still_used {
-        cache.release_medium_for_key(&cam.key, &mut stats);
+    if let Some(key) = take_last_key(removed.entity, &cameras, |c| &c.key)
+        && cache.mediums.remove(&key).is_some()
+    {
+        stats.mediums_removed += 1;
     }
 }
