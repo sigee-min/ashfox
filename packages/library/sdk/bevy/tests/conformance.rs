@@ -1,61 +1,54 @@
 //! Integration conformance tests for `ashfox-bevy` (`AshfoxPlugins`, ordering, lifecycle).
-use ashfox_bevy::{animation::JointRole::*, animation::LimbKind::Leg, foundation::*, *};
-use bevy::asset::io::{AssetSourceBuilder, AssetSourceId::Default as Def, memory::*};
-use bevy::ecs::{observer::On, resource::Resource, schedule::IntoScheduleConfigs as _};
-use bevy::state::{state::NextState, state_scoped::DespawnOnExit};
-use bevy::time::TimeUpdateStrategy::ManualDuration;
-use bevy::transform::components::{GlobalTransform, Transform};
-use bevy::{animation::*, app::*, asset::*, ecs::system::*, ecs::world::Mut, math::DVec3};
+use ashfox_bevy::{animation::*, foundation::*, *};
+use bevy::asset::io::{AssetSourceBuilder as Asb, AssetSourceId::Default as Def, memory::*};
+use bevy::{math::DVec3, prelude::*, state::state_scoped::DespawnOnExit};
 use {AshfoxChangeQueue as CQ, AshfoxInstanceMap as IM, AshfoxSet as S, AshfoxWorldPhase::*};
-use {std::path::Path, std::time::Duration};
+use {JointRole::*, LimbKind::Leg, std::path::Path, std::time::Duration};
 #[derive(Resource, Default)]
-struct Log(Vec<&'static str>, Vec<String>, usize);
+struct Log(Vec<usize>, Vec<String>, usize);
 const GLB: &[u8] = b"glTF\x02\0\0\0\x30\0\0\0\x1c\0\0\0JSON{\"nodes\":[{\"name\":\"LOD0\"}]} ";
-fn k(s: &str) -> AssetKey {
-    AssetKey::new(s).unwrap()
-}
 fn rs<T: Resource>(a: &App) -> &T {
     a.world().resource()
 }
 fn tk(a: &mut App, n: usize) {
     (0..n).for_each(|_| (a.update(), std::thread::yield_now()).1);
 }
-fn go(a: &mut App, p: AshfoxWorldPhase) {
+fn go(a: &mut App, p: AshfoxWorldPhase, n: usize) {
     a.world_mut().resource_mut::<NextState<_>>().set(p);
+    tk(a, n);
 }
 #[test]
 fn plugin_group_schedule_lifecycle_actors_origin_and_streaming() {
-    let (d, mut app) = (Dir::default(), App::new());
+    use {AnimationPlayer as Ap, AshfoxAnimationActor as Act, AshfoxGraphCache as Gc};
+    use {AshfoxAnimationPlugin as An, AshfoxAssetsPlugin as As, AshfoxCollisionPlugin as Co};
+    use {AshfoxLookPlugin as Lk, AshfoxOriginPlugin as Or, AshfoxRuntimePlugin as Rt};
+    use {AshfoxSocketAttachment as Att, AshfoxStreamingPlugin as St, JointDef as J};
+    use {S::*, UpperLimb as U, WorldChunkDescriptor as Wd};
+    let k = |s: &str| AssetKey::new(s).unwrap();
+    let (d, mut a) = (Dir::default(), App::new());
     d.insert_asset(Path::new("chunks/c_0_0.glb"), GLB.to_vec());
-    let src = AssetSourceBuilder::new(move || Box::new(MemoryAssetReader { root: d.clone() }));
-    app.register_asset_source(Def, src);
+    let src = Asb::new(move || Box::new(MemoryAssetReader { root: d.clone() }));
+    let md = bevy::time::TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(0.4));
     let ps = (bevy::MinimalPlugins, AssetPlugin::default(), AshfoxPlugins);
-    let a = app.add_plugins(ps).init_resource::<Log>();
-    a.insert_resource(ManualDuration(Duration::from_secs_f32(0.4)));
-    assert!(a.is_plugin_added::<AshfoxAssetsPlugin>() && a.is_plugin_added::<AshfoxLookPlugin>());
-    let ok = a.is_plugin_added::<AshfoxOriginPlugin>()
-        && a.is_plugin_added::<AshfoxRuntimePlugin>()
-        && a.is_plugin_added::<AshfoxStreamingPlugin>()
-        && a.is_plugin_added::<AshfoxCollisionPlugin>()
-        && a.is_plugin_added::<AshfoxAnimationPlugin>();
-    assert!(ok);
+    let a = a.register_asset_source(Def, src).add_plugins(ps);
+    a.init_resource::<Log>().insert_resource(md);
+    let ok = a.is_plugin_added::<As>() && a.is_plugin_added::<Lk>() && a.is_plugin_added::<Or>();
+    assert!(ok && a.is_plugin_added::<Rt>() && a.is_plugin_added::<St>());
+    assert!(a.is_plugin_added::<Co>() && a.is_plugin_added::<An>());
     a.add_observer(|e: On<AshfoxChangeDispatched>, mut t: ResMut<Log>| t.1.push(e.label.clone()));
     a.add_observer(|e: On<AshfoxAnimationCue>, mut t: ResMut<Log>| t.1.push(e.name.clone()));
-    let r = |l, s| (move |mut t: ResMut<Log>| t.0.push(l)).in_set(s);
-    let u = (
-        (r("a", S::AssetSync), r("o", S::OriginShift)),
-        (r("s", S::StreamDiff), r("p", S::SpawnBudget)),
-        (r("l", S::LookBind), r("n", S::AnimationSync)),
-        r("k", S::SocketSync),
-    );
-    a.add_systems(Update, u);
+    let st = [AssetSync, OriginShift, StreamDiff, SpawnBudget];
+    let s2 = [LookBind, AnimationSync, SocketSync];
+    for (i, s) in st.into_iter().chain(s2).enumerate() {
+        a.add_systems(Update, (move |mut t: ResMut<Log>| t.0.push(i)).in_set(s));
+    }
     let (mut cfg, mut g) = (AshfoxStreamingConfig::default(), WorldGrid::default());
     let tr = TierRadii::new;
     cfg.tier_radii = [tr(220., 260.), tr(110., 140.), tr(40., 60.)];
     (cfg.max_in_flight_jobs, cfg.max_spawns_per_frame) = (1, 1);
     (g.world_size_m, g.chunk_size_m, g.chunks_per_axis) = (64., 64., 1);
     let (c0, gp) = (ChunkCoord::new(0, 0), Some("chunks/c_0_0.glb".into()));
-    let w = WorldChunkDescriptor {
+    g.register_chunk(Wd {
         coord: c0,
         world_id: k("w"),
         bounds_min: DVec3::ZERO,
@@ -65,138 +58,113 @@ fn plugin_group_schedule_lifecycle_actors_origin_and_streaming() {
         level_paths: [None, gp.clone(), gp],
         level_bytes: [64, 256, 256],
         expected_children: 3,
-    };
-    g.register_chunk(w);
+    });
     a.insert_resource(cfg).insert_resource(g);
-    go(a, Active);
+    go(a, Active, 0);
     let anc = (FloatingOriginObserver, AshfoxStreamingAnchor::default());
-    let obs = a.world_mut().spawn(anc).id();
+    let (obs, key) = (a.world_mut().spawn(anc).id(), k("h"));
     let mut m = a.world_mut().resource_mut::<IM>();
-    let (o1, o2) = (m.reserve_owner(&k("h")), m.reserve_owner(&k("h")));
-    let sp = |a: &mut App, owner| {
-        let inst = AshfoxInstance { key: k("h"), owner };
-        a.world_mut().spawn((inst, DespawnOnExit(Active))).id()
+    let (o1, o2) = (m.reserve_owner(&key), m.reserve_owner(&key));
+    let i = |o| AshfoxInstance {
+        key: key.clone(),
+        owner: o,
     };
-    let (e1, e2) = (sp(a, o1), sp(a, o2));
+    let [e1, e2] = [o1, o2].map(|o| a.world_mut().spawn((i(o), DespawnOnExit(Active))).id());
     let mut m = a.world_mut().resource_mut::<IM>();
-    assert!(m.bind(k("h"), o1, e1).is_none() && m.bind(k("h"), o2, e2) == Some(e1));
+    assert!(m.bind(key.clone(), o1, e1).is_none() && m.bind(key.clone(), o2, e2) == Some(e1));
     a.world_mut().despawn(e1);
-    let mut q = a.world_mut().resource_mut::<CQ>();
-    assert!(q.enqueue(k("h"), "p") && !q.enqueue(k("h"), "p"));
-    let g0 = q.generation();
+    let (g0, mut q) = (rs::<CQ>(a).generation(), a.world_mut().resource_mut::<CQ>());
+    assert!(q.enqueue(key.clone(), "p") && !q.enqueue(key.clone(), "p"));
     a.update();
-    assert!(rs::<Log>(a).0[..7] == ["a", "o", "s", "p", "l", "n", "k"]);
-    assert!((rs::<IM>(a).entity(&k("h")), rs::<CQ>(a).dispatched_total) == (Some(e2), 1));
-    a.world_mut().resource_mut::<CQ>().enqueue(k("h"), "s");
-    go(a, Idle);
-    tk(a, 2);
+    let (lg, cq) = (rs::<Log>(a), rs::<CQ>(a));
+    assert!(lg.0[..7] == [0, 1, 2, 3, 4, 5, 6] && cq.dispatched_total == 1);
+    assert!(rs::<IM>(a).entity(&key) == Some(e2));
+    a.world_mut().resource_mut::<CQ>().enqueue(key.clone(), "s");
+    go(a, Idle, 2);
     let mut q = a.world_mut().resource_mut::<CQ>();
-    assert!(q.generation() > g0 && !q.enqueue_for_generation(g0, k("h"), "l"));
-    assert!(rs::<IM>(a).is_empty());
-    go(a, Active);
-    let mv = |a: &mut App, x| {
+    let ok = q.generation() > g0 && !q.enqueue_for_generation(g0, key, "l");
+    assert!(ok && rs::<IM>(a).is_empty());
+    go(a, Active, 0);
+    let mv = |a: &mut App, x, n| {
         let p = DVec3::new(x, 0., 32.);
         let (c, l) = normalize_cell_local(GridCell::default(), p, 1024.).unwrap();
-        let _ = a
-            .world_mut()
-            .entity_mut(obs)
-            .insert((c, CellLocalOffset(l)));
+        let mut e = a.world_mut().entity_mut(obs);
+        e.insert((c, CellLocalOffset(l)));
+        tk(a, n);
     };
-    mv(a, 32.);
-    tk(a, 24);
+    mv(a, 32., 24);
     assert!(rs::<AshfoxStreamingState>(a).resident_tier(c0) == ChunkTier::Full);
-    mv(a, 2500.);
-    a.update();
-    let tr_len = a.world().get::<Transform>(obs).unwrap().translation.x.abs();
-    assert!(rs::<OriginAnchor>(a).shift_count >= 1 && tr_len <= 1024.);
-    let (mut cl, jd) = (AnimationClip::default(), JointDef::new);
+    mv(a, 2500., 1);
+    let tx = a.world().get::<Transform>(obs).unwrap().translation.x.abs();
+    assert!(rs::<OriginAnchor>(a).shift_count >= 1 && tx <= 1024.);
+    let mut cl = AnimationClip::default();
     cl.set_duration(1.0);
-    let ch = a.world_mut().resource_mut::<Assets<_>>().add(cl);
-    let gk = GraphCacheKey::new(k("a"), "v1");
-    let jts = vec![
-        jd("r", Root, None),
-        jd("p", Hips, None),
-        jd("l", UpperLimb, Some(Leg)),
-    ];
-    let cue = serde_json::from_str(r#"{"kind":"event","time":0.25,"name":"step"}"#).unwrap();
+    let handle = a.world_mut().resource_mut::<Assets<_>>().add(cl);
+    let (gk, j) = (GraphCacheKey::new(k("a"), "v1"), J::new);
+    let jts = vec![j("r", Root, None), j("p", Hips, None), j("l", U, Some(Leg))];
     let c = ClipSpec {
         name: "w".into(),
         duration: 1.,
         looping: true,
         purpose: Some(MotionPurpose::Stride),
         target_joints: vec!["p".into(), "l".into()],
-        cues: vec![cue],
-        handle: ch,
+        cues: vec![serde_json::from_str(r#"{"kind":"event","time":0.25,"name":"step"}"#).unwrap()],
+        handle,
     };
     let sc = SkeletonSchema::new(jts).unwrap();
-    a.world_mut()
-        .resource_scope(|w, mut gc: Mut<AshfoxGraphCache>| {
-            gc.register_archetype(gk.clone(), sc, vec![c], &mut w.resource_mut())
-                .unwrap();
-        });
-    let gid = rs::<AshfoxGraphCache>(a).get(&gk).unwrap().handle.id();
+    a.world_mut().resource_scope(|w, mut gc: Mut<Gc>| {
+        gc.register_archetype(gk.clone(), sc, vec![c], &mut w.resource_mut())
+            .unwrap()
+    });
+    let gid = rs::<Gc>(a).get(&gk).unwrap().handle.id();
     let bone = a.world_mut().spawn(Transform::from_xyz(2., 3., 4.)).id();
-    let (sk, mut sm, mut host) = (SocketId::new("h").unwrap(), AshfoxSocketMap::new(), None);
-    sm.insert(sk.clone(), bone);
-    for i in 0..128 {
-        let gh = shared_actor_graph_handle(&mut a.world_mut().resource_mut(), &gk).unwrap();
-        let (mut ac, mut pl) = (
-            AshfoxAnimationActor::new(gk.clone()),
-            AnimationPlayer::default(),
-        );
+    let (socket, mut sm) = (SocketId::new("h").unwrap(), AshfoxSocketMap::new());
+    sm.insert(socket.clone(), bone);
+    let (mut ac, mut pl, mut po) = (Act::new(gk.clone()), Ap::default(), PlayOptions::default());
+    po.layer = ActorLayer::Base;
+    ac.play("w", po, rs(a), &mut pl).unwrap();
+    let w = a.world_mut();
+    let gh = shared_actor_graph_handle(&mut w.resource_mut(), &gk).unwrap();
+    assert_eq!(gh.0.id(), gid);
+    let (host, local_transform) = (w.spawn((ac, pl, gh, sm)).id(), Transform::IDENTITY);
+    for _ in 1..128 {
+        let gh = shared_actor_graph_handle(&mut w.resource_mut(), &gk).unwrap();
         assert_eq!(gh.0.id(), gid);
-        if i == 0 {
-            let po = PlayOptions {
-                layer: ActorLayer::Base,
-                ..Default::default()
-            };
-            ac.play("w", po, rs(a), &mut pl).unwrap();
-            host = Some(a.world_mut().spawn((ac, pl, gh, sm.clone())).id());
-        } else {
-            a.world_mut().spawn((ac, pl, gh));
-        }
+        w.spawn((Act::new(gk.clone()), Ap::default(), gh));
     }
-    let att_c = AshfoxSocketAttachment {
-        host: host.unwrap(),
-        socket: sk,
-        local_transform: Transform::IDENTITY,
-    };
-    let att = a.world_mut().spawn(att_c).id();
-    let f = |g: &GlobalTransform| (g.translation().x - 2.).abs() < 1e-4;
+    let att = w
+        .spawn(Att {
+            host,
+            socket,
+            local_transform,
+        })
+        .id();
     let sys = move |q: Query<&GlobalTransform>, mut t: ResMut<Log>| {
-        t.2 += usize::from(q.get(att).is_ok_and(f));
+        if let Ok(g) = q.get(att) {
+            t.2 += usize::from((g.translation().x - 2.).abs() < 1e-4);
+        }
     };
     a.add_systems(PostUpdate, sys.in_set(AshfoxPostSet::SocketConsumers));
     a.update();
-    assert!(rs::<Log>(a).1 == vec!["p", "step"] && rs::<Log>(a).2 >= 1);
-    assert!(rs::<AshfoxGraphCache>(a).get(&gk).unwrap().ref_count() == 128);
+    let ok = rs::<Log>(a).1 == vec!["p", "step"] && rs::<Log>(a).2 >= 1;
+    assert!(ok && rs::<Gc>(a).get(&gk).unwrap().ref_count() == 128);
 }
 #[cfg(feature = "client")]
 #[test]
 fn client_gltf_label_helper_and_exit_cleanup() {
     use bevy::{camera::CameraPlugin as Cp, gltf::GltfPlugin as Gp, image::ImagePlugin as Ip};
     use bevy::{mesh::MeshPlugin as Mp, world_serialization::WorldAssetRoot as War};
+    let k = |s: &str| AssetKey::new(s).unwrap();
     let (mut a, root) = (App::new(), std::env::var("ASHFOX_REAL_EXPORT_DIR").ok());
+    let (mut ap, ip, gp) = (AssetPlugin::default(), Ip::default(), Gp::default());
     if let Some(d) = &root {
         register_ashfox_glb_source(&mut a, Def, d, GlbDecodeLimits::default());
-    }
-    let mut ap = AssetPlugin::default();
-    if let Some(d) = &root {
         ap.file_path = d.clone();
     }
-    let a = a.add_plugins((
-        bevy::MinimalPlugins,
-        ap,
-        Cp,
-        Ip::default(),
-        Mp,
-        Gp::default(),
-        AshfoxPlugins,
-    ));
+    let a = a.add_plugins((bevy::MinimalPlugins, ap, Cp, ip, Mp, gp, AshfoxPlugins));
     a.finish();
     a.cleanup();
-    go(a, Active);
-    a.update();
+    go(a, Active, 1);
     let srv = rs::<AssetServer>(a).clone();
     let sp = |a: &mut App, x: &str| {
         a.world_mut().resource_scope(|w, mut m: Mut<IM>| {
@@ -206,8 +174,7 @@ fn client_gltf_label_helper_and_exit_cleanup() {
     let e = sp(a, "m.glb");
     a.update();
     assert!(a.world().get::<War>(e).is_some() && rs::<IM>(a).entity(&k("m.glb")) == Some(e));
-    go(a, Idle);
-    tk(a, 2);
+    go(a, Idle, 2);
     assert!(rs::<IM>(a).is_empty());
     let Some(r) = root else { return };
     let (mut rels, mut st) = (vec![], vec![Path::new(&r).to_path_buf()]);
@@ -215,24 +182,15 @@ fn client_gltf_label_helper_and_exit_cleanup() {
         for p in std::fs::read_dir(d).unwrap().flatten().map(|e| e.path()) {
             if p.is_dir() {
                 st.push(p);
-                continue;
-            }
-            if p.extension().is_some_and(|x| x == "glb") {
-                rels.push(
-                    p.strip_prefix(&r)
-                        .unwrap()
-                        .to_str()
-                        .unwrap()
-                        .replace('\\', "/"),
-                );
+            } else if p.extension().is_some_and(|x| x == "glb") {
+                let s = p.strip_prefix(&r).unwrap().to_str().unwrap();
+                rels.push(s.replace('\\', "/"));
             }
         }
     }
-    go(a, Active);
-    a.update();
-    rels.iter().for_each(|x| {
-        sp(a, x);
-    });
+    rels.sort();
+    go(a, Active, 1);
+    rels.iter().for_each(|x| _ = sp(a, x));
     let end = std::time::Instant::now() + Duration::from_secs(30);
     while !rels.iter().all(|x| rs::<IM>(a).is_ready(&k(x))) {
         assert!(!rels.is_empty() && std::time::Instant::now() < end);
