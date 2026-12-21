@@ -160,6 +160,8 @@ const DEFAULT_DRY_MARGIN_M = 0.5;
 const DEFAULT_BRIDGE_PENALTY = 8;
 const WATER_DEPTH_EPS = 0.05;
 const DIST_EPS = 1e-6;
+const isPos = (v: number): boolean => Number.isFinite(v) && v > 0;
+const isNonNeg = (v: number): boolean => Number.isFinite(v) && v >= 0;
 
 /** Half-open floor-negative cell owner for world `(wx, wz)`. */
 export const ownerCell = (wx: number, wz: number, tileSize: number): readonly [number, number] => [
@@ -173,15 +175,6 @@ export const tileContains = (tile: TileAddress, wx: number, wz: number): boolean
   return cx === tile.tx && cz === tile.tz;
 };
 
-/** True when `(wx, wz)` lies inside the tile or its 1-ring halo. */
-export const inOneRing = (tile: TileAddress, wx: number, wz: number): boolean => {
-  const minX = (tile.tx - 1) * tile.tileSize;
-  const maxX = (tile.tx + 2) * tile.tileSize;
-  const minZ = (tile.tz - 1) * tile.tileSize;
-  const maxZ = (tile.tz + 2) * tile.tileSize;
-  return wx >= minX && wx <= maxX && wz >= minZ && wz <= maxZ;
-};
-
 export const hashCoord = (seed: number, layer: number, ix: number, iz: number): number =>
   hash2d(ix, iz, (seed ^ Math.imul(layer | 0, 0x9e3779b1)) | 0);
 
@@ -190,30 +183,41 @@ export const comparePriorityId = (
   b: { readonly priority: number; readonly id: string },
 ): number => b.priority - a.priority || compareText(a.id, b.id);
 
-const boundsContains = (b: Bounds2, wx: number, wz: number, pad = 0): boolean =>
-  wx >= b.minX - pad && wx <= b.maxX + pad && wz >= b.minZ - pad && wz <= b.maxZ + pad;
-
-const quinticTaper = (u: number): number => {
+export const quinticTaper = (u: number): number => {
   const t = clamp01(u);
   return 1 - t * t * t * (t * (t * 6 - 15) + 10);
 };
 
+export const isBetterInfluence = (
+  inf: number,
+  prio: number,
+  id: string,
+  bestInf: number,
+  bestPrio: number,
+  bestId: string | null,
+): boolean =>
+  inf > bestInf + DIST_EPS ||
+  (Math.abs(inf - bestInf) <= DIST_EPS &&
+    (prio > bestPrio || (prio === bestPrio && compareText(id, bestId ?? '') < 0)));
+
+const boundsContains = (b: Bounds2, wx: number, wz: number, pad = 0): boolean =>
+  wx >= b.minX - pad && wx <= b.maxX + pad && wz >= b.minZ - pad && wz <= b.maxZ + pad;
+
+const cm1 = (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  t: number,
+  t2: number,
+  t3: number,
+): number =>
+  0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+
 const catmullRom = (p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, t: number): Vec2 => {
   const t2 = t * t;
   const t3 = t2 * t;
-  const x =
-    0.5 *
-    (2 * p1[0] +
-      (-p0[0] + p2[0]) * t +
-      (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 +
-      (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3);
-  const z =
-    0.5 *
-    (2 * p1[1] +
-      (-p0[1] + p2[1]) * t +
-      (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 +
-      (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
-  return [x, z];
+  return [cm1(p0[0], p1[0], p2[0], p3[0], t, t2, t3), cm1(p0[1], p1[1], p2[1], p3[1], t, t2, t3)];
 };
 
 const ROUTE_DEFAULTS = {
@@ -239,20 +243,14 @@ const validateRouteIntent = (intent: ResolvedRouteIntent, tileSize: number): voi
     throw new PcgConstraintError(code, intent.id, intent.source, msg);
   };
   if (intent.waypoints.length < 2) fail('invalid_route', 'requires at least 2 waypoints');
-  if (!(intent.width > 0) || !Number.isFinite(intent.width)) {
-    fail('invalid_route', 'width must be finite positive metres');
+  if (!isPos(intent.width) || !isPos(intent.sampleStep)) {
+    fail('invalid_route', 'width and sampleStep must be finite positive metres');
   }
-  if (intent.shoulder < 0 || !Number.isFinite(intent.shoulder)) {
-    fail('invalid_route', 'shoulder must be finite non-negative metres');
+  if (!isNonNeg(intent.shoulder) || !isNonNeg(intent.maxGrade)) {
+    fail('invalid_route', 'shoulder and maxGrade must be finite non-negative');
   }
   if (intent.shoulder > tileSize) {
     fail('support_radius_exceeded', `shoulder ${intent.shoulder}m exceeds tileSize ${tileSize}m`);
-  }
-  if (!(intent.sampleStep > 0) || !Number.isFinite(intent.sampleStep)) {
-    fail('invalid_route', 'sampleStep must be finite positive metres');
-  }
-  if (!(intent.maxGrade >= 0) || !Number.isFinite(intent.maxGrade)) {
-    fail('invalid_route', 'maxGrade must be finite non-negative');
   }
   if (intent.maxCut < 0 || intent.maxFill < 0) {
     fail('invalid_route', 'maxCut and maxFill must be non-negative');
@@ -301,33 +299,34 @@ const sampleSplineArcLength = (
   return { points, arc };
 };
 
+const clampEnvelope = (
+  arc: readonly number[],
+  out: Float64Array,
+  maxGrade: number,
+  up: boolean,
+): void => {
+  const n = arc.length;
+  const sign = up ? -1 : 1;
+  const pick = up ? Math.max : Math.min;
+  for (let i = 1; i < n; i += 1) {
+    out[i] = pick(out[i]!, out[i - 1]! + sign * maxGrade * (arc[i]! - arc[i - 1]!));
+  }
+  for (let i = n - 2; i >= 0; i -= 1) {
+    out[i] = pick(out[i]!, out[i + 1]! + sign * maxGrade * (arc[i + 1]! - arc[i]!));
+  }
+};
+
 const solveGradeEnvelope = (
   arc: readonly number[],
   lower: readonly number[],
   target: readonly number[],
   maxGrade: number,
 ): Float64Array => {
-  const n = arc.length;
-  const env = new Float64Array(n);
-  env[0] = lower[0]!;
-  for (let i = 1; i < n; i += 1) {
-    const ds = arc[i]! - arc[i - 1]!;
-    env[i] = Math.max(lower[i]!, env[i - 1]! - maxGrade * ds);
-  }
-  for (let i = n - 2; i >= 0; i -= 1) {
-    const ds = arc[i + 1]! - arc[i]!;
-    env[i] = Math.max(env[i]!, env[i + 1]! - maxGrade * ds);
-  }
-  const graded = new Float64Array(n);
-  for (let i = 0; i < n; i += 1) graded[i] = Math.max(env[i]!, target[i]!);
-  for (let i = 1; i < n; i += 1) {
-    const ds = arc[i]! - arc[i - 1]!;
-    graded[i] = Math.min(graded[i]!, graded[i - 1]! + maxGrade * ds);
-  }
-  for (let i = n - 2; i >= 0; i -= 1) {
-    const ds = arc[i + 1]! - arc[i]!;
-    graded[i] = Math.min(graded[i]!, graded[i + 1]! + maxGrade * ds);
-  }
+  const env = Float64Array.from(lower);
+  clampEnvelope(arc, env, maxGrade, true);
+  const graded = new Float64Array(arc.length);
+  for (let i = 0; i < arc.length; i += 1) graded[i] = Math.max(env[i]!, target[i]!);
+  clampEnvelope(arc, graded, maxGrade, false);
   return graded;
 };
 
@@ -568,12 +567,7 @@ const sampleCorridorsAt = (
     if (verge < bestVerge) bestVerge = verge;
     if (hit.dist > reach) continue;
     const inf = hit.dist <= halfW ? 1 : quinticTaper(c.shoulder > 0 ? verge / c.shoulder : 1);
-    const better =
-      inf > bestInf + DIST_EPS ||
-      (Math.abs(inf - bestInf) <= DIST_EPS &&
-        (c.priority > bestPrio ||
-          (c.priority === bestPrio && compareText(c.id, bestId ?? '') < 0)));
-    if (better) {
+    if (isBetterInfluence(inf, c.priority, c.id, bestInf, bestPrio, bestId)) {
       bestInf = inf;
       bestPrio = c.priority;
       bestId = c.id;
@@ -653,29 +647,22 @@ export const solveRouteField = (
     seenIds.add(intent.id);
     corridors.push(compileCorridor(base, intent, tileSize, dryMargin, bridgePenalty));
   }
-  const macroCorridors = corridors.filter((c) => c.isMacro);
-  const bridges = corridors.flatMap((c) => c.bridges).sort(comparePriorityId);
-  const sample = (wx: number, wz: number): GradedSample =>
-    sampleCorridorsAt(base, corridors, wx, wz);
-  const nearestStation = (wx: number, wz: number, maxDist: number): StationQuery | null =>
-    queryNearestStation(corridors, wx, wz, maxDist);
-  const vergeDistance = (wx: number, wz: number, maxDist: number): number => {
-    let best = maxDist;
-    for (const c of corridors) {
-      if (!boundsContains(c.bounds, wx, wz, maxDist + c.width * 0.5)) continue;
-      const d = Math.max(0, nearestOnCorridor(c, wx, wz).dist - c.width * 0.5);
-      if (d < best) best = d;
-    }
-    return best;
-  };
   return {
     base,
     tileSize,
     corridors,
-    macroCorridors,
-    bridges,
-    sample,
-    nearestStation,
-    vergeDistance,
+    macroCorridors: corridors.filter((c) => c.isMacro),
+    bridges: corridors.flatMap((c) => c.bridges).sort(comparePriorityId),
+    sample: (wx, wz) => sampleCorridorsAt(base, corridors, wx, wz),
+    nearestStation: (wx, wz, maxDist) => queryNearestStation(corridors, wx, wz, maxDist),
+    vergeDistance: (wx, wz, maxDist) => {
+      let best = maxDist;
+      for (const c of corridors) {
+        if (!boundsContains(c.bounds, wx, wz, maxDist + c.width * 0.5)) continue;
+        const d = Math.max(0, nearestOnCorridor(c, wx, wz).dist - c.width * 0.5);
+        if (d < best) best = d;
+      }
+      return best;
+    },
   };
 };

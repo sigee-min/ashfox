@@ -1,6 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { placementCorners, placementWorldPoint, type PlacementBox } from '../footprint';
-import { hashCoord, PcgConstraintError, type BridgeSpan, type Vec3 } from './routes';
+import { hashCoord, PcgConstraintError, type SourceSpan, type Vec3 } from './routes';
 import type { ParcelField, ResolvedParcel } from './parcels';
 
 export type SkirtKind = 'none' | 'plinth' | 'retaining' | 'pilings' | 'keel';
@@ -67,6 +67,11 @@ const DEFAULT_RETAINING_THRESHOLD_M = 2.0;
 const DEFAULT_MAX_SKIRT_DEPTH_M = 24.0;
 const DEFAULT_MAX_CANDIDATES = 3;
 
+const probeSupport = (field: ParcelField, x: number, z: number, refY: number): CornerSupport => {
+  const s = field.routes.sample(x, z);
+  return { x, z, groundY: s.rawElevation, waterLevel: s.waterLevel, delta: refY - s.rawElevation };
+};
+
 const sampleFootprintPerimeter = (
   parcel: ResolvedParcel,
   field: ParcelField,
@@ -76,7 +81,6 @@ const sampleFootprintPerimeter = (
     footprint: parcel.footprint,
     facingDeg: parcel.facingDeg,
   };
-  const corners = placementCorners(box);
   const hw = parcel.footprint[0] * 0.5;
   const hd = parcel.footprint[1] * 0.5;
   const mids = [
@@ -86,33 +90,29 @@ const sampleFootprintPerimeter = (
     [-hw, 0],
     [0, 0],
   ] as const;
-  const pts: (readonly [number, number])[] = [
-    ...corners,
+  return [
+    ...placementCorners(box),
     ...mids.map(([lx, lz]) => {
       const [wx, , wz] = placementWorldPoint(box, [lx, 0, lz]);
       return [wx, wz] as const;
     }),
-  ];
-  return pts.map(([x, z]) => {
-    const s = field.routes.sample(x, z);
-    return {
-      x,
-      z,
-      groundY: s.rawElevation,
-      waterLevel: s.waterLevel,
-      delta: parcel.padElevation - s.rawElevation,
-    };
-  });
+  ].map(([x, z]) => probeSupport(field, x, z, parcel.padElevation));
 };
 
-const computeParcelSkirt = (
-  parcel: ResolvedParcel,
-  field: ParcelField,
+const buildSkirt = (
+  id: string,
+  ownerCell: readonly [number, number],
+  source: SourceSpan,
+  baseY: number,
+  supports: readonly CornerSupport[],
   embedDepth: number,
-  retainingThreshold: number,
   maxSkirtDepth: number,
+  label: string,
+  selectKind: (
+    maxDrop: number,
+    touchesWater: boolean,
+  ) => { kind: SkirtKind; bottomY: number; water: boolean },
 ): SkirtDescriptor => {
-  const supports = sampleFootprintPerimeter(parcel, field);
   let minGround = Infinity;
   let maxGround = -Infinity;
   let touchesWater = false;
@@ -121,85 +121,27 @@ const computeParcelSkirt = (
     if (pt.groundY > maxGround) maxGround = pt.groundY;
     if (pt.waterLevel > pt.groundY) touchesWater = true;
   }
-  const baseY = parcel.padElevation;
   const maxDrop = Math.max(0, baseY - minGround);
-  const maxCut = Math.max(0, maxGround - baseY);
-  const isFloatingWater = parcel.waterDepth > 0 && Math.abs(baseY - parcel.waterLevel) < 1e-4;
-  let kind: SkirtKind;
-  let skirtBottomY: number;
-  if (isFloatingWater) {
-    kind = 'keel';
-    skirtBottomY = baseY - Math.min(0.6, Math.max(0.2, parcel.waterDepth * 0.5));
-  } else if (touchesWater) {
-    kind = 'pilings';
-    skirtBottomY = minGround - embedDepth;
-  } else if (maxDrop <= 0.05) {
-    kind = 'none';
-    skirtBottomY = minGround - embedDepth;
-  } else {
-    kind = maxDrop > retainingThreshold ? 'retaining' : 'plinth';
-    skirtBottomY = minGround - embedDepth;
-  }
   if (maxDrop > maxSkirtDepth) {
     throw new PcgConstraintError(
       'skirt_depth_exceeded',
-      parcel.id,
-      parcel.source,
-      `foundation drop ${maxDrop.toFixed(2)}m exceeds limit ${maxSkirtDepth}m`,
+      id,
+      source,
+      `${label} drop ${maxDrop.toFixed(2)}m exceeds limit ${maxSkirtDepth}m`,
     );
   }
+  const { kind, bottomY, water } = selectKind(maxDrop, touchesWater);
   return {
-    id: parcel.id,
-    ownerCell: parcel.ownerCell,
+    id,
+    ownerCell,
     kind,
     baseY,
-    skirtBottomY,
-    embedDepth,
-    maxDrop,
-    maxCut,
-    perimeterDepths: supports,
-    supportsWater: touchesWater || isFloatingWater,
-  };
-};
-
-const computeBridgeSkirt = (
-  bridge: BridgeSpan,
-  field: ParcelField,
-  embedDepth: number,
-  maxSkirtDepth: number,
-): SkirtDescriptor => {
-  const probes = [bridge.start, bridge.mid, bridge.end];
-  const supports: CornerSupport[] = probes.map(([x, y, z]) => {
-    const s = field.routes.sample(x, z);
-    return { x, z, groundY: s.rawElevation, waterLevel: s.waterLevel, delta: y - s.rawElevation };
-  });
-  let minGround = Infinity;
-  let maxGround = -Infinity;
-  for (const pt of supports) {
-    if (pt.groundY < minGround) minGround = pt.groundY;
-    if (pt.groundY > maxGround) maxGround = pt.groundY;
-  }
-  const baseY = bridge.mid[1];
-  const maxDrop = Math.max(0, baseY - minGround);
-  if (maxDrop > maxSkirtDepth) {
-    throw new PcgConstraintError(
-      'skirt_depth_exceeded',
-      bridge.id,
-      bridge.source,
-      `bridge pier drop ${maxDrop.toFixed(2)}m exceeds limit ${maxSkirtDepth}m`,
-    );
-  }
-  return {
-    id: bridge.id,
-    ownerCell: bridge.ownerCell,
-    kind: 'pilings',
-    baseY,
-    skirtBottomY: minGround - embedDepth,
+    skirtBottomY: bottomY === -Infinity ? minGround - embedDepth : bottomY,
     embedDepth,
     maxDrop,
     maxCut: Math.max(0, maxGround - baseY),
     perimeterDepths: supports,
-    supportsWater: true,
+    supportsWater: water,
   };
 };
 
@@ -212,6 +154,10 @@ const selectCandidates = (
 ): ArchetypeCandidate[] => {
   const [w, d] = parcel.footprint;
   const nearWater = Number.isFinite(parcel.waterDist) && parcel.waterDist <= 24;
+  const px = Math.floor(parcel.position[0]);
+  const pz = Math.floor(parcel.position[2]);
+  const variantSeed = Math.floor(hashCoord(seed, 89, px, pz) * 0x7fffffff);
+  const jitter = hashCoord(seed, 71, px, pz);
   const scored: ArchetypeCandidate[] = [];
   for (const rule of rules) {
     if (!rule.roles.includes(parcel.role)) continue;
@@ -221,20 +167,7 @@ const selectCandidates = (
     if (!rule.allowedSkirts.includes(skirt.kind)) continue;
     if (rule.waterAdjacent && !nearWater && !skirt.supportsWater) continue;
     const hintBonus = rule.archetypeId === parcel.archetypeHint ? 10 : 0;
-    const midW = (minW + maxW) * 0.5;
-    const midD = (minD + maxD) * 0.5;
-    const fitPenalty = Math.abs(w - midW) + Math.abs(d - midD);
-    const jitter = hashCoord(
-      seed,
-      71,
-      Math.floor(parcel.position[0]),
-      Math.floor(parcel.position[2]),
-    );
-    const score = rule.priority + hintBonus - fitPenalty * 0.1 + jitter * 0.01;
-    const variantSeed = Math.floor(
-      hashCoord(seed, 89, Math.floor(parcel.position[0]), Math.floor(parcel.position[2])) *
-        0x7fffffff,
-    );
+    const fitPenalty = Math.abs(w - (minW + maxW) * 0.5) + Math.abs(d - (minD + maxD) * 0.5);
     scored.push({
       parcelId: parcel.id,
       ownerCell: parcel.ownerCell,
@@ -244,7 +177,7 @@ const selectCandidates = (
       footprint: parcel.footprint,
       position: parcel.position,
       facingDeg: parcel.facingDeg,
-      score,
+      score: rule.priority + hintBonus - fitPenalty * 0.1 + jitter * 0.01,
       skirtKind: skirt.kind,
     });
   }
@@ -278,14 +211,48 @@ export const solveFoundations = (
   const skirts: SkirtDescriptor[] = [];
   const candidates: ArchetypeCandidate[] = [];
   for (const parcel of field.parcels) {
-    const skirt = computeParcelSkirt(parcel, field, embedDepth, retainingThreshold, maxSkirtDepth);
+    const baseY = parcel.padElevation;
+    const floating = parcel.waterDepth > 0 && Math.abs(baseY - parcel.waterLevel) < 1e-4;
+    const skirt = buildSkirt(
+      parcel.id,
+      parcel.ownerCell,
+      parcel.source,
+      baseY,
+      sampleFootprintPerimeter(parcel, field),
+      embedDepth,
+      maxSkirtDepth,
+      'foundation',
+      (maxDrop, touchesWater) => {
+        if (floating) {
+          return {
+            kind: 'keel',
+            bottomY: baseY - Math.min(0.6, Math.max(0.2, parcel.waterDepth * 0.5)),
+            water: true,
+          };
+        }
+        if (touchesWater) return { kind: 'pilings', bottomY: -Infinity, water: true };
+        const kind: SkirtKind =
+          maxDrop <= 0.05 ? 'none' : maxDrop > retainingThreshold ? 'retaining' : 'plinth';
+        return { kind, bottomY: -Infinity, water: false };
+      },
+    );
     skirts.push(skirt);
     candidates.push(
       ...selectCandidates(parcel, skirt, rules, field.routes.base.seed, maxCandidates),
     );
   }
   const bridgeSkirts = field.routes.bridges.map((b) =>
-    computeBridgeSkirt(b, field, embedDepth, maxSkirtDepth),
+    buildSkirt(
+      b.id,
+      b.ownerCell,
+      b.source,
+      b.mid[1],
+      [b.start, b.mid, b.end].map(([x, y, z]) => probeSupport(field, x, z, y)),
+      embedDepth,
+      maxSkirtDepth,
+      'bridge pier',
+      () => ({ kind: 'pilings', bottomY: -Infinity, water: true }),
+    ),
   );
   return { skirts, bridgeSkirts, candidates };
 };

@@ -1,4 +1,3 @@
-import { clamp01, compareText } from '@ashfox/internal-contracts';
 import {
   distToPlacementBox,
   placementCorners,
@@ -8,8 +7,10 @@ import {
 } from '../footprint';
 import {
   comparePriorityId,
+  isBetterInfluence,
   ownerCell,
   PcgConstraintError,
+  quinticTaper,
   tileContains,
   type BridgeSpan,
   type GradedSample,
@@ -86,12 +87,6 @@ export interface ParcelField {
 
 const WATER_RINGS = 4;
 const WATER_DIRS = 12;
-const DIST_EPS = 1e-6;
-
-const quinticTaper = (u: number): number => {
-  const t = clamp01(u);
-  return 1 - t * t * t * (t * (t * 6 - 15) + 10);
-};
 
 const PARCEL_DEFAULTS = {
   setback: 2,
@@ -103,15 +98,15 @@ const PARCEL_DEFAULTS = {
   dryMargin: 0.4,
 } as const;
 
-type ResolvedParcelIntent = Omit<ParcelIntent, 'entryLocal'> & {
-  readonly setback: number;
-  readonly padFalloff: number;
-  readonly maxSlope: number;
-  readonly maxRoadDist: number;
-  readonly maxWaterDist: number;
-  readonly minWaterDepth: number;
-  readonly dryMargin: number;
-  readonly entryLocal?: Vec2;
+type ResolvedParcelIntent = Omit<Required<ParcelIntent>, 'entryLocal'> &
+  Pick<ParcelIntent, 'entryLocal'>;
+
+const failIntent = (
+  intent: Pick<ParcelIntent, 'id' | 'source'>,
+  code: string,
+  msg: string,
+): never => {
+  throw new PcgConstraintError(code, intent.id, intent.source, msg);
 };
 
 const resolveParcelIntent = (intent: ParcelIntent): ResolvedParcelIntent => ({
@@ -124,24 +119,23 @@ const parcelHalfSpan = (
 ): number => Math.hypot(p.footprint[0], p.footprint[1]) * 0.5 + p.setback + p.padFalloff;
 
 const validateParcelIntent = (intent: ResolvedParcelIntent, tileSize: number): void => {
-  const fail = (code: string, msg: string): never => {
-    throw new PcgConstraintError(code, intent.id, intent.source, msg);
-  };
   const [w, d] = intent.footprint;
   if (!(w > 0) || !(d > 0) || !Number.isFinite(w) || !Number.isFinite(d)) {
-    fail('invalid_parcel', 'footprint dimensions must be finite positive metres');
+    failIntent(intent, 'invalid_parcel', 'footprint dimensions must be finite positive metres');
   }
   if (intent.setback < 0 || intent.padFalloff < 0 || intent.maxSlope < 0) {
-    fail('invalid_parcel', 'setback, padFalloff and maxSlope must be non-negative');
+    failIntent(intent, 'invalid_parcel', 'setback, padFalloff and maxSlope must be non-negative');
   }
   if (intent.maxWaterDist > tileSize) {
-    fail(
+    failIntent(
+      intent,
       'support_radius_exceeded',
       `maxWaterDist ${intent.maxWaterDist}m exceeds tileSize ${tileSize}m`,
     );
   }
   if (intent.maxRoadDist > tileSize) {
-    fail(
+    failIntent(
+      intent,
       'support_radius_exceeded',
       `maxRoadDist ${intent.maxRoadDist}m exceeds tileSize ${tileSize}m`,
     );
@@ -193,12 +187,12 @@ const resolvePadElevation = (
   center: GradedSample,
   maxGround: number,
   maxWater: number,
-  fail: (code: string, msg: string) => never,
 ): number => {
   const waterDepth = center.waterLevel - center.rawElevation;
   if (intent.elevationPolicy === 'water_surface') {
     if (waterDepth < intent.minWaterDepth) {
-      fail(
+      failIntent(
+        intent,
         'insufficient_water_depth',
         `depth ${waterDepth.toFixed(2)}m < minWaterDepth ${intent.minWaterDepth}m`,
       );
@@ -206,7 +200,7 @@ const resolvePadElevation = (
     return center.waterLevel;
   }
   if (intent.elevationPolicy === 'dry' && center.rawElevation < center.waterLevel) {
-    fail('flooded_parcel', 'dry parcel center sits below waterLevel');
+    failIntent(intent, 'flooded_parcel', 'dry parcel center sits below waterLevel');
   }
   return Math.max(maxGround, maxWater + intent.dryMargin);
 };
@@ -215,7 +209,6 @@ const assertNoParcelOverlap = (
   intent: ResolvedParcelIntent,
   position: Vec3,
   accepted: readonly ResolvedParcel[],
-  fail: (code: string, msg: string) => never,
 ): void => {
   for (const prev of accepted) {
     const pad = Math.max(intent.setback, prev.setback);
@@ -225,7 +218,11 @@ const assertNoParcelOverlap = (
       facingDeg: intent.facingDeg,
     };
     if (placementsOverlap(expandedA, prev)) {
-      fail('parcel_overlap', `footprint/setback overlaps higher-priority parcel ${prev.id}`);
+      failIntent(
+        intent,
+        'parcel_overlap',
+        `footprint/setback overlaps higher-priority parcel ${prev.id}`,
+      );
     }
   }
 };
@@ -235,17 +232,18 @@ const checkParcelPlacement = (
   intent: ResolvedParcelIntent,
   accepted: readonly ResolvedParcel[],
 ): ResolvedParcel => {
-  const fail = (code: string, msg: string): never => {
-    throw new PcgConstraintError(code, intent.id, intent.source, msg);
-  };
   const b = sampleParcelBounds(routes, intent);
   if (b.touchesRoadCore && intent.elevationPolicy !== 'water_surface') {
-    fail('road_clearance_violation', 'footprint intersects active road core');
+    failIntent(intent, 'road_clearance_violation', 'footprint intersects active road core');
   }
   if (b.maxSlope > intent.maxSlope) {
-    fail('slope_exceeded', `slope ${b.maxSlope.toFixed(3)} exceeds maxSlope ${intent.maxSlope}`);
+    failIntent(
+      intent,
+      'slope_exceeded',
+      `slope ${b.maxSlope.toFixed(3)} exceeds maxSlope ${intent.maxSlope}`,
+    );
   }
-  const padElevation = resolvePadElevation(intent, b.center, b.maxGround, b.maxWater, fail);
+  const padElevation = resolvePadElevation(intent, b.center, b.maxGround, b.maxWater);
   const position: Vec3 = [intent.position[0], padElevation, intent.position[1]];
   const entryLocal: Vec2 = intent.entryLocal ?? [0, intent.footprint[1] * 0.5];
   const entryWorld = placementWorldPoint({ position, facingDeg: intent.facingDeg }, [
@@ -255,15 +253,20 @@ const checkParcelPlacement = (
   ]);
   const entryDryMargin = entryWorld[1] - routes.sample(entryWorld[0], entryWorld[2]).waterLevel;
   if (intent.elevationPolicy !== 'water_surface' && entryDryMargin < intent.dryMargin - 1e-4) {
-    fail(
+    failIntent(
+      intent,
       'flooded_door',
       `entry margin ${entryDryMargin.toFixed(2)}m below dryMargin ${intent.dryMargin}m`,
     );
   }
-  assertNoParcelOverlap(intent, position, accepted, fail);
+  assertNoParcelOverlap(intent, position, accepted);
   const roadHit = routes.nearestStation(entryWorld[0], entryWorld[2], intent.maxRoadDist);
   if ((intent.access === 'road' || intent.access === 'both') && !roadHit) {
-    fail('road_disconnected', `no road station within ${intent.maxRoadDist}m of entry`);
+    failIntent(
+      intent,
+      'road_disconnected',
+      `no road station within ${intent.maxRoadDist}m of entry`,
+    );
   }
   const waterDist = findNearestWater(
     routes,
@@ -272,7 +275,7 @@ const checkParcelPlacement = (
     intent.maxWaterDist,
   );
   if ((intent.access === 'water' || intent.access === 'both') && !Number.isFinite(waterDist)) {
-    fail('water_disconnected', `no water within ${intent.maxWaterDist}m`);
+    failIntent(intent, 'water_disconnected', `no water within ${intent.maxWaterDist}m`);
   }
   return {
     id: intent.id,
@@ -317,16 +320,11 @@ const sampleParcelsAt = (
     const d = distToPlacementBox(p, wx, wz);
     if (d < bestDist) bestDist = d;
     const clearR = p.setback;
-    if (d <= clearR + DIST_EPS) insideClearance = true;
+    if (d <= clearR + 1e-6) insideClearance = true;
     const reach = clearR + p.padFalloff;
     if (d > reach) continue;
     const inf = d <= clearR ? 1 : quinticTaper(p.padFalloff > 0 ? (d - clearR) / p.padFalloff : 1);
-    const better =
-      inf > bestInf + DIST_EPS ||
-      (Math.abs(inf - bestInf) <= DIST_EPS &&
-        (p.priority > bestPrio ||
-          (p.priority === bestPrio && compareText(p.id, bestId ?? '') < 0)));
-    if (better) {
+    if (isBetterInfluence(inf, p.priority, p.id, bestInf, bestPrio, bestId)) {
       bestInf = inf;
       bestId = p.id;
       bestPrio = p.priority;
@@ -370,23 +368,20 @@ export const solveParcelField = (
     validateParcelIntent(intent, routes.tileSize);
     parcels.push(checkParcelPlacement(routes, intent, parcels));
   }
-  const macroParcels = parcels.filter((p) => p.isMacro);
-  const sample = (wx: number, wz: number): ParcelSample => sampleParcelsAt(routes, parcels, wx, wz);
-  const distanceToNearestParcel = (wx: number, wz: number, maxDist: number): number => {
-    let best = maxDist;
-    for (const p of parcels) {
-      const d = distToPlacementBox(p, wx, wz);
-      if (d < best) best = d;
-    }
-    return best;
-  };
   return {
     routes,
     tileSize: routes.tileSize,
     parcels,
-    macroParcels,
-    sample,
-    distanceToNearestParcel,
+    macroParcels: parcels.filter((p) => p.isMacro),
+    sample: (wx, wz) => sampleParcelsAt(routes, parcels, wx, wz),
+    distanceToNearestParcel: (wx, wz, maxDist) => {
+      let best = maxDist;
+      for (const p of parcels) {
+        const d = distToPlacementBox(p, wx, wz);
+        if (d < best) best = d;
+      }
+      return best;
+    },
   };
 };
 

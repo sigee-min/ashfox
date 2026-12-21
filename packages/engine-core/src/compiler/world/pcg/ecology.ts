@@ -2,7 +2,6 @@ import { clamp01, compareText } from '@ashfox/internal-contracts';
 import { fbm2d } from '../../../math/noise';
 import {
   hashCoord,
-  inOneRing,
   ownerCell,
   PcgConstraintError,
   tileContains,
@@ -11,6 +10,12 @@ import {
   type TileAddress,
   type Vec3,
 } from './routes';
+
+const inOneRing = (tile: TileAddress, wx: number, wz: number): boolean =>
+  wx >= (tile.tx - 1) * tile.tileSize &&
+  wx <= (tile.tx + 2) * tile.tileSize &&
+  wz >= (tile.tz - 1) * tile.tileSize &&
+  wz <= (tile.tz + 2) * tile.tileSize;
 import type { ParcelField } from './parcels';
 
 export interface SpeciesRule {
