@@ -17,6 +17,7 @@ const M: &str = r#"{"format":"ashfox-game-assets","version":1,"assets":[{"id":"f
 const W: &str = r#"{"schemaVersion":1,"id":"fantasy_harbor","size":128,"chunkSize":64,"chunksPerAxis":2,"seaLevel":0,"heightMin":-4,"heightMax":32,"heightBin":{"layout":"column_top_u16","samplesPerAxis":64,"spacing":1,"decodeMin":-4,"decodeMax":32},"horizonFile":"world_horizon.glb","chunks":[{"cx":0,"cz":0},{"cx":1,"cz":0}]}"#;
 const C: &str = r#"{"cx":0,"cz":0,"boundsMin":[-64,-4,-64],"boundsMax":[0,32,0],"heightMin":0,"heightMax":12,"worldHeightMin":-4,"worldHeightMax":32,"lodErrors":[0.0,0.5,1.0],"lodDistances":[64,128,256],"drawCallsLod0":4,"scatterCount":10,"poiCount":1,"settlements":["harbor_town"],"bridgeCount":0,"caveCount":0,"navRes":32,"zoneIds":["quay"],"landmarkCount":1,"giBinPath":"chunks/c_0_0.gi.bin","giBrickCount":2,"boxColliderCount":0,"voxelGi":{"schemaVersion":1,"cx":0,"cz":0}}"#;
 const M2: &str = r#"{"format":"ashfox-game-assets","version":1,"assets":[{"id":"a","kind":"world","meta":"w.world.json","coordinateSystem":"gltf2","size":64,"chunkSize":64,"chunkCount":1,"files":[{"path":"w.world.json","sha256":"0","byteLength":1}]},{"id":"a","kind":"world","meta":"w.world.json","coordinateSystem":"gltf2","size":64,"chunkSize":64,"chunkCount":1,"files":[{"path":"w.world.json","sha256":"0","byteLength":1}]}]}"#;
+const SP: &str = r#","worldState":{"defaultStage":"noon"},"cameraSpawn":{"position":[0,10,20],"target":[0,0,0],"fovDeg":60,"minDistance":6,"maxDistance":180,"camera":{"viewKind":"world_spawn","preset":"default","fov":60,"focus":"auto_center","distance":20,"exposure":{"exposureEv":0,"evCompensation":0,"targetEv":0}}}"#;
 #[derive(Resource)]
 struct Log<T>(Vec<T>);
 fn mk(mem: Option<Dir>, ap: AssetPlugin) -> App {
@@ -59,6 +60,7 @@ fn async_manifests_malformed_reload_cancel_and_cleanup() {
     let cm = "worlds/chunks/c_0_0.meta.json";
     let put = |p: &str, s: &str| dir.insert_asset_text(Path::new(p), s);
     let _ = [("manifest.json", M), (wp, W), (cm, C), ("u.json", "{}")].map(|(p, s)| put(p, s));
+    let ws = W.replace(",\"chunks\"", &format!("{SP},\"chunks\""));
     let bad = [
         ("0/manifest.json", 0, ":1,", ":1,\"x\":1,", "unknown"),
         ("1/manifest.json", 0, ":1,", ":2,", "version"),
@@ -69,6 +71,42 @@ fn async_manifests_malformed_reload_cancel_and_cleanup() {
         ("1.world.json", 1, "\"cx\":1", "\"cx\":0", "duplicate"),
         ("2.world.json", 1, "\"cx\":1", "\"cx\":2", "outside"),
         ("3.world.json", 1, "eMin\":-4", "eMin\":32", "decode"),
+        (
+            "4.world.json",
+            1,
+            ",\"chunks\"",
+            r#","worldState":{"defaultStage":42},"chunks""#,
+            "defaultstage",
+        ),
+        (
+            "5.world.json",
+            1,
+            ",\"chunks\"",
+            r#","cameraSpawn":{"fovDeg":"wide"},"chunks""#,
+            "fovdeg",
+        ),
+        (
+            "6.world.json",
+            4,
+            "world_spawn",
+            "world_preview",
+            "viewkind",
+        ),
+        ("7.world.json", 4, "fovDeg\":60", "fovDeg\":45", "fov"),
+        (
+            "8.world.json",
+            1,
+            ",\"chunks\"",
+            r#","worldState":null,"chunks""#,
+            "worldstate",
+        ),
+        (
+            "9.world.json",
+            1,
+            ",\"chunks\"",
+            r#","cameraSpawn":null,"chunks""#,
+            "cameraspawn",
+        ),
         ("c_0_0.meta.json", 2, "\"cx\":0", "\"cx\":1", "disagree"),
         ("m1.meta.json", 2, "[0,32", "[-99,32", "bound"),
         ("m2.meta.json", 2, ",\"giBrickCount\":2", "", "gibin"),
@@ -78,24 +116,52 @@ fn async_manifests_malformed_reload_cancel_and_cleanup() {
     let un = srv.load_builder().load_untyped("u.json");
     let k = |s: &str| AssetKey::new(s).unwrap();
     let (k0, k1, kc, kr, ks, ko, kx) = (k("p"), k("c"), k("ca"), k("r"), k("s"), k("o"), k("x"));
-    rq::<Gm>(&mut a, &k0, "manifest.json");
+    let k0h = rq::<Gm>(&mut a, &k0, "manifest.json").handle;
     rq::<Cm>(&mut a, &k1, cm);
     let uf = |_: &App| matches!(srv.get_load_state(&un), Some(LoadState::Failed(_)));
     wt(&mut a, uf);
     wt(&mut a, |x| dn(x, &k0) && dn(x, &k1));
     assert!(matches!(st(&a, &k0), Some(St::Ready { .. })));
     assert!(matches!(st(&a, &k1), Some(St::Ready { .. })));
+    let wh = a
+        .world()
+        .resource::<Assets<Gm>>()
+        .get(&k0h)
+        .unwrap()
+        .world_handles[&k("fantasy_harbor")]
+        .clone();
+    let w0 = a.world().resource::<Assets<Wm>>().get(&wh).unwrap();
+    assert!(w0.default_stage.is_none() && w0.camera_spawn.is_none());
+    put("ok.world.json", &ws);
+    let kw = k("w");
+    let okh = rq::<Wm>(&mut a, &kw, "ok.world.json").handle;
+    wt(&mut a, |x| dn(x, &kw));
+    let wok = a.world().resource::<Assets<Wm>>().get(&okh).unwrap();
+    let sp = wok.camera_spawn.as_ref().unwrap();
+    assert!(
+        wok.default_stage == Some("noon")
+            && sp.fov_deg == 60.0
+            && sp.camera.fov == 60.0
+            && sp.camera.view_kind == "world_spawn"
+    );
     for (i, &(p, kd, f, t, err)) in bad.iter().enumerate() {
-        put(p, &[M, W, C, M2][kd].replace(f, t));
+        put(p, &[M, W, C, M2, &ws][kd].replace(f, t));
         let bk = k(&format!("b{i}"));
         match kd {
-            1 => drop(rq::<Wm>(&mut a, &bk, p)),
+            1 | 4 => drop(rq::<Wm>(&mut a, &bk, p)),
             2 => drop(rq::<Cm>(&mut a, &bk, p)),
             _ => drop(rq::<Gm>(&mut a, &bk, p)),
         }
         wt(&mut a, |x| dn(x, &bk));
         let msg = format!("{:?}", st(&a, &bk)).to_lowercase();
-        assert!(matches!(st(&a, &bk), Some(St::Failed { .. })) && msg.contains(err));
+        let evs = &a.world().resource::<Log<Ev>>().0;
+        let ready = evs
+            .iter()
+            .any(|e| e.key == bk && matches!(e.state, St::Ready { .. }));
+        assert!(
+            !ready && matches!(st(&a, &bk), Some(St::Failed { .. })) && msg.contains(err),
+            "{p}: ready={ready} {msg}"
+        );
     }
     rq::<Cm>(&mut a, &kc, cm); // Cached load settles immediately and emits Ready.
     assert!(matches!(st(&a, &kc), Some(St::Ready { .. })));
@@ -249,6 +315,19 @@ fn real_cli_export() {
         let wr = rj(&dir.join(w.owner_path.path()));
         let n = wr["chunks"].as_array().unwrap().len();
         assert_eq!((w.chunks.len(), w.size), (n, wr["size"].as_f64().unwrap()));
+        assert_eq!(w.default_stage, wr["worldState"]["defaultStage"].as_str());
+        assert_eq!(
+            w.camera_spawn.as_ref().map(|s| s.fov_deg),
+            wr["cameraSpawn"]["fovDeg"].as_f64()
+        );
+        assert_eq!(
+            w.camera_spawn.as_ref().map(|s| s.camera.fov),
+            wr["cameraSpawn"]["camera"]["fov"].as_f64()
+        );
+        assert_eq!(
+            w.camera_spawn.as_ref().map(|s| s.camera.view_kind.as_str()),
+            wr["cameraSpawn"]["camera"]["viewKind"].as_str()
+        );
         if let Some(ref hp) = w.horizon_path {
             assert!(dir.join(hp.path()).is_file());
         }
