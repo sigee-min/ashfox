@@ -5,17 +5,23 @@ import { createLodController } from '../../../../packages/render-core/src/lodCon
 import { registerTest } from '../support/pending';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 
+const p = (s: string, a: string, x: number) => ({
+  structure: s,
+  alias: a,
+  position: [x, 0, 0] as const,
+  facingDeg: 0,
+});
+const box = () => new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+const mv = (c: THREE.PerspectiveCamera, x: number) => (
+  c.position.set(x, 2, 20),
+  c.lookAt(x, 2, 0),
+  c.updateMatrixWorld(true)
+);
 registerTest(
   (async () => {
     const loads: string[] = [];
-    let releaseLate!: () => void;
-    const lateGate = new Promise<void>((r) => (releaseLate = r));
-    const p = (structure: string, alias: string, x: number) => ({
-      structure,
-      alias,
-      position: [x, 0, 0] as const,
-      facingDeg: 0,
-    });
+    let [closed, open] = [0, () => {}];
+    const gate = new Promise<void>((r) => (open = r));
     const manifest = {
       ...WORLD_WIRE_FIXTURE,
       id: 'rw',
@@ -26,61 +32,58 @@ registerTest(
       settlements: [{ placements: [p('hall', 'a', 0), p('hall', 'b', 10), p('late', 'c', 300)] }],
     };
     const mk = () => {
-      const g = new THREE.Group(),
-        w = new THREE.Group();
-      w.position.set(1, 2, 3);
-      w.add(
-        Object.assign(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()), {
-          userData: { ashfoxRole: 'interior_props' },
-        }),
+      const [g, w, m] = [
+        new THREE.Group(),
+        new THREE.Group(),
+        new THREE.Mesh(
+          new THREE.BoxGeometry(),
+          new THREE.MeshBasicMaterial({
+            map: new THREE.Texture({ close: () => (closed += 1) } as never),
+          }),
+        ),
+      ];
+      return (
+        w.position.set(1, 2, 3),
+        Object.assign(m.userData, { ashfoxRole: 'interior_props' }),
+        w.add(m),
+        g.add(w),
+        { scene: g, animations: [] } as never
       );
-      g.add(w);
-      return { scene: g, animations: [] } as never;
     };
     const rt = createAshfoxRuntime({
       scene: new THREE.Scene(),
-      fetchFn: async () => new Response(JSON.stringify(manifest), { status: 200 }),
+      fetchFn: async () => new Response(JSON.stringify(manifest)),
       loader: {
         loadAsync: async (u: string) => (
           loads.push(u),
-          u.includes('late.glb') && (await lateGate),
+          u.includes('late.glb') && (await gate),
           mk()
         ),
       },
     });
+    const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 1000);
     try {
-      const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 1000);
-      cam.position.set(0, 2, 20);
-      cam.lookAt(0, 2, 0);
-      cam.updateMatrixWorld(true);
+      mv(cam, 0);
       const w = await rt.loadWorld('https://cdn.example/w/r.world.json', {
         camera: cam,
         streamSidecars: false,
         enableAtmosphere: false,
         structures: { hall: '/s/hall.glb', late: '/s/late.glb' },
       });
+      const halls = () => loads.filter((u) => u.includes('hall.glb')).length;
       assert.equal(loads.length, 0);
       await w.streamAround(cam, 80);
       assert.deepEqual(
         [
-          loads.filter((u) => u.includes('hall.glb')).length,
+          halls(),
           loads.some((u) => u.includes('late.glb')),
+          w.root.getObjectByName('structure_a')?.children[0]?.position.toArray(),
         ],
-        [1, false],
+        [1, false, [1, 2, 3]],
       );
-      assert.deepEqual(
-        w.root.getObjectByName('structure_a')?.children[0]?.position.toArray(),
-        [1, 2, 3],
-      );
-      cam.position.set(300, 2, 20);
-      cam.lookAt(300, 2, 0);
-      cam.updateMatrixWorld(true);
+      mv(cam, 300);
       const pending = w.streamAround(cam, 80);
-      cam.position.set(0, 2, 20);
-      cam.lookAt(0, 2, 0);
-      cam.updateMatrixWorld(true);
-      w.update(0.016, cam);
-      releaseLate();
+      (mv(cam, 0), w.update(0.016, cam), open());
       await pending;
       assert.equal(w.root.getObjectByName('structure_c'), undefined);
       await w.streamAround([500, 2, 0], 10);
@@ -88,17 +91,11 @@ registerTest(
         [w.root.getObjectByName('structure_a'), w.root.getObjectByName('structure_b')],
         [undefined, undefined],
       );
-      const lod = createLodController(),
-        root = new THREE.Group(),
-        par = new THREE.Group();
+      await w.streamAround(cam, 80);
+      assert.equal(halls(), 1);
+      const [lod, root, par] = [createLodController(), new THREE.Group(), new THREE.Group()];
       root.userData.worldMeta = { quality: 'high' };
-      [0, 1].forEach((t) =>
-        par.add(
-          Object.assign(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()), {
-            userData: { ashfoxTier: t },
-          }),
-        ),
-      );
+      [0, 1].forEach((t) => par.add(Object.assign(box(), { userData: { ashfoxTier: t } })));
       root.add(par);
       let scans = 0;
       const orig = par.worldToLocal.bind(par);
@@ -112,12 +109,13 @@ registerTest(
       const s1 = scans;
       assert.equal(lod.update(cam, { viewportHeightPx: 720 }), false);
       assert.equal(scans, s1);
-      cam.position.x += 5;
-      cam.updateMatrixWorld(true);
-      lod.update(cam, { viewportHeightPx: 720 });
+      ((cam.position.x += 5),
+        cam.updateMatrixWorld(true),
+        lod.update(cam, { viewportHeightPx: 720 }));
       assert.ok(scans > s1);
     } finally {
       rt.dispose();
     }
+    assert.ok(closed >= 1);
   })(),
 );

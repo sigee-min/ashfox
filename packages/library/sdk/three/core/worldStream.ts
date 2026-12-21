@@ -7,6 +7,7 @@ import {
 } from '../../spec/wetness';
 import {
   cloneAshfoxScene,
+  hasSharedTextureSource,
   isSharedTexture,
   type AshfoxTemplate,
   type AshfoxTemplateCache,
@@ -96,32 +97,130 @@ const addMatTexBytes = (
   return bytes;
 };
 
-const collectSharedWorldTextures = (worldRoot: THREE.Object3D): Set<THREE.Texture> => {
-  const cache = (worldRoot.userData as { __ashfoxArrCache?: Map<string, THREE.Texture> })
-    .__ashfoxArrCache;
-  return cache ? new Set(cache.values()) : new Set();
+const collectWorldProtectedTextures = (worldRoot: THREE.Object3D): Set<THREE.Texture> => {
+  const ud = worldRoot.userData as {
+    __ashfoxArrCache?: Map<string, THREE.Texture>;
+    __ashfoxSharedWorldMats?: Map<string, THREE.Material>;
+  };
+  const out = new Set<THREE.Texture>();
+  if (ud.__ashfoxArrCache) {
+    for (const tex of ud.__ashfoxArrCache.values()) out.add(tex);
+  }
+  if (ud.__ashfoxSharedWorldMats) {
+    for (const mat of ud.__ashfoxSharedWorldMats.values()) {
+      for (const val of Object.values(mat)) {
+        const tex = val as THREE.Texture | null;
+        if (tex?.isTexture) out.add(tex);
+      }
+      const nrm = mat.userData?.__ashfoxNormalTex as THREE.Texture | undefined;
+      if (nrm?.isTexture) out.add(nrm);
+    }
+  }
+  return out;
 };
 
-const estimateChunkResidencyBytes = (
+/** Estimates geometry + unshared texture + optional sidecar bytes owned by `root`. */
+export const estimateObjectBytes = (
   root: THREE.Object3D,
   worldRoot: THREE.Object3D,
-  navBytes?: Uint8Array,
-  heightBytes?: Uint8Array,
-  subBytes?: Uint8Array,
+  extraBytes = 0,
 ): number => {
   const geoms = new Set<THREE.BufferGeometry>();
   const texs = new Set<THREE.Texture>();
-  const sharedWorldTexs = collectSharedWorldTextures(worldRoot);
-  let bytes =
-    (navBytes?.byteLength ?? 0) + (heightBytes?.byteLength ?? 0) + (subBytes?.byteLength ?? 0);
+  const protectedTexs = collectWorldProtectedTextures(worldRoot);
+  let bytes = extraBytes;
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
     bytes += addGeomBytes(mesh.geometry, geoms);
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    for (const mat of mats) bytes += addMatTexBytes(mat, texs, sharedWorldTexs, true);
+    for (const mat of mats) bytes += addMatTexBytes(mat, texs, protectedTexs, true);
   });
   return bytes;
+};
+
+const collectWorldSharedMats = (worldRoot: THREE.Object3D): Set<THREE.Material> => {
+  const shared = (worldRoot.userData as { __ashfoxSharedWorldMats?: Map<string, THREE.Material> })
+    .__ashfoxSharedWorldMats;
+  return shared ? new Set(shared.values()) : new Set();
+};
+
+const closeTexIfOwned = (
+  raw: unknown,
+  protectedTexs: ReadonlySet<THREE.Texture>,
+  closed: Set<object>,
+): void => {
+  const tex = raw as THREE.Texture | null;
+  if (
+    !tex?.isTexture ||
+    isSharedTexture(tex) ||
+    hasSharedTextureSource(tex) ||
+    protectedTexs.has(tex)
+  ) {
+    return;
+  }
+  const img = tex.image as { close?: () => void } | undefined;
+  if (typeof img?.close === 'function' && !closed.has(img)) {
+    closed.add(img);
+    img.close();
+  }
+};
+
+const releaseMeshMaterials = (
+  mesh: THREE.Mesh,
+  protectedTexs: ReadonlySet<THREE.Texture>,
+  sharedMats: ReadonlySet<THREE.Material>,
+  closed: Set<object>,
+): void => {
+  const isArr = Array.isArray(mesh.material);
+  const mats: readonly THREE.Material[] = isArr
+    ? (mesh.material as THREE.Material[])
+    : [mesh.material as THREE.Material];
+  let hasShared = false;
+  for (const mat of mats) {
+    if (!mat) continue;
+    if (sharedMats.has(mat)) hasShared = true;
+    for (const val of Object.values(mat)) closeTexIfOwned(val, protectedTexs, closed);
+    closeTexIfOwned(mat.userData?.__ashfoxNormalTex, protectedTexs, closed);
+  }
+  if (!hasShared) return;
+  const kept = mats.filter((m) => m && !sharedMats.has(m));
+  mesh.material = isArr || kept.length !== 1 ? kept : kept[0]!;
+};
+
+/**
+ * Releases unshared ImageBitmaps on an evicted template scene and detaches materials still
+ * owned by `worldRoot.__ashfoxSharedWorldMats` so `templates.release` cannot dispose live peers.
+ */
+export const releaseEvictedTemplate = (scene: THREE.Object3D, worldRoot: THREE.Object3D): void => {
+  const protectedTexs = collectWorldProtectedTextures(worldRoot);
+  const sharedMats = collectWorldSharedMats(worldRoot);
+  const closed = new Set<object>();
+  scene.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh) {
+      releaseMeshMaterials(obj as THREE.Mesh, protectedTexs, sharedMats, closed);
+    }
+  });
+};
+
+const chunkBoxScratch = new THREE.Box3();
+const chunkFrustumScratch = new THREE.Frustum();
+const chunkProjScreenScratch = new THREE.Matrix4();
+
+const resolveActiveFrustum = (cameraOrPos: AshfoxCameraTarget): THREE.Frustum | null => {
+  if (!(cameraOrPos as { isCamera?: boolean }).isCamera) return null;
+  const cam = cameraOrPos as THREE.Camera;
+  cam.updateWorldMatrix(true, false);
+  chunkProjScreenScratch.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+  chunkFrustumScratch.setFromProjectionMatrix(chunkProjScreenScratch);
+  return chunkFrustumScratch;
+};
+
+const chunkInFrustum = (meta: AshfoxWorldChunkMeta, frustum: THREE.Frustum | null): boolean => {
+  if (!frustum) return false;
+  chunkBoxScratch.min.set(meta.boundsMin[0], meta.boundsMin[1], meta.boundsMin[2]);
+  chunkBoxScratch.max.set(meta.boundsMax[0], meta.boundsMax[1], meta.boundsMax[2]);
+  return frustum.intersectsBox(chunkBoxScratch);
 };
 
 const fetchChunkSidecars = (
@@ -175,11 +274,43 @@ interface LoadedChunkEntry {
   lastUsed: number;
 }
 
+const collectStreamCandidates = (
+  normalizedChunks: readonly AshfoxWorldChunkMeta[],
+  retryBackoff: ReadonlyMap<string, { attempts: number; retryAtMs: number }>,
+  pos: THREE.Vector3,
+  rSq: number,
+  nowMs: number,
+  score: (x: number, z: number) => number,
+) => {
+  const candidates: {
+    readonly key: string;
+    readonly meta: AshfoxWorldChunkMeta;
+    readonly priority: number;
+  }[] = [];
+  for (const meta of normalizedChunks) {
+    if (chunkDistSq(meta, pos) > rSq) continue;
+    const key = `${meta.cx}_${meta.cz}`;
+    const backoff = retryBackoff.get(key);
+    if (backoff && nowMs < backoff.retryAtMs) continue;
+    candidates.push({
+      key,
+      meta,
+      priority: score(
+        (meta.boundsMin[0] + meta.boundsMax[0]) * 0.5,
+        (meta.boundsMin[2] + meta.boundsMax[2]) * 0.5,
+      ),
+    });
+  }
+  candidates.sort((a, b) => a.priority - b.priority);
+  return candidates;
+};
+
 const evictDetachedChunksLru = (
   loaded: ReadonlyMap<string, LoadedChunkEntry>,
   pos: THREE.Vector3,
   rSq: number,
   dropSq: number,
+  frustum: THREE.Frustum | null,
   nextUse: () => number,
   unload: (cx: number, cz: number) => boolean,
 ): boolean => {
@@ -190,7 +321,7 @@ const evictDetachedChunksLru = (
     const distSq = chunkDistSq(entry.handle.meta, pos);
     if (distSq > dropSq) {
       if (unload(entry.handle.cx, entry.handle.cz)) unloadedAny = true;
-    } else if (distSq <= rSq) {
+    } else if (distSq <= rSq || chunkInFrustum(entry.handle.meta, frustum)) {
       entry.lastUsed = nextUse();
     } else {
       outside.push(entry);
@@ -471,6 +602,7 @@ export function createWorldStreamer(deps: {
       releaseScatter?.();
       chunkRoot.removeFromParent();
       if (releaseTemplate) {
+        releaseEvictedTemplate(template.scene, root);
         templates.release(template);
         templates.invalidate(glbUrl);
       }
@@ -536,7 +668,11 @@ export function createWorldStreamer(deps: {
       };
       const prev = loaded.get(key);
       if (prev) (loaded.delete(key), prev.release());
-      const bytes = estimateChunkResidencyBytes(chunkRoot, root, navBytes, heightBytes, subBytes);
+      const bytes = estimateObjectBytes(
+        chunkRoot,
+        root,
+        (navBytes?.byteLength ?? 0) + (heightBytes?.byteLength ?? 0) + (subBytes?.byteLength ?? 0),
+      );
       loaded.set(key, { handle, release: () => teardown(true), bytes, lastUsed: nextUse() });
       deps.getAtmosphere()?.prepareRoot(chunkRoot, meshes);
       deps.onChunkCommit?.(handle);
@@ -571,6 +707,7 @@ export function createWorldStreamer(deps: {
       let acquiredTpl: AshfoxTemplate | undefined;
       let loadEnded = false;
       const releaseTemplate = (t: AshfoxTemplate): void => (
+        releaseEvictedTemplate(t.scene, root),
         templates.release(t),
         templates.invalidate(glbUrl)
       );
@@ -673,9 +810,8 @@ export function createWorldStreamer(deps: {
     viewRadius = 152,
   ): Promise<readonly AshfoxWorldChunkHandle[]> => {
     if (deps.isDisposed() || deps.signal?.aborted) return [];
-    if ((cameraOrPos as { isCamera?: boolean }).isCamera) {
-      lastCamera = cameraOrPos as THREE.Camera;
-    }
+    const activeFrustum = resolveActiveFrustum(cameraOrPos);
+    if (activeFrustum) lastCamera = cameraOrPos as THREE.Camera;
     const pos = resolveWorldPos(cameraOrPos, CAM_SCRATCH);
     const rSq = viewRadius * viewRadius;
     const dropSq = Math.pow(viewRadius + manifest.chunkSize * 0.5, 2);
@@ -685,32 +821,26 @@ export function createWorldStreamer(deps: {
       const meta = chunkByKey.get(key);
       if (!meta || chunkDistSq(meta, pos) > dropSq) retryBackoff.delete(key);
     }
-    const unloadedAny = evictDetachedChunksLru(loaded, pos, rSq, dropSq, nextUse, (cx, cz) =>
-      unloadChunkInternal(cx, cz, false),
+    const unloadedAny = evictDetachedChunksLru(
+      loaded,
+      pos,
+      rSq,
+      dropSq,
+      activeFrustum,
+      nextUse,
+      (cx, cz) => unloadChunkInternal(cx, cz, false),
     );
     for (const e of [...inFlight.values()])
       if (chunkDistSq(e.meta, pos) > dropSq) unloadChunkInternal(e.meta.cx, e.meta.cz, false);
     if (unloadedAny) deps.onCommitBatch(new Set(loaded.keys()));
-    const candidates: {
-      readonly key: string;
-      readonly meta: AshfoxWorldChunkMeta;
-      readonly priority: number;
-    }[] = [];
-    for (const meta of normalizedChunks) {
-      if (chunkDistSq(meta, pos) > rSq) continue;
-      const key = `${meta.cx}_${meta.cz}`;
-      const backoff = retryBackoff.get(key);
-      if (backoff && nowMs < backoff.retryAtMs) continue;
-      candidates.push({
-        key,
-        meta,
-        priority: score(
-          (meta.boundsMin[0] + meta.boundsMax[0]) * 0.5,
-          (meta.boundsMin[2] + meta.boundsMax[2]) * 0.5,
-        ),
-      });
-    }
-    candidates.sort((a, b) => a.priority - b.priority);
+    const candidates = collectStreamCandidates(
+      normalizedChunks,
+      retryBackoff,
+      pos,
+      rSq,
+      nowMs,
+      score,
+    );
     const loads = candidates.map((c) =>
       loadChunk(c.meta.cx, c.meta.cz, c.priority).catch(() => {
         recordFailure(c.key);
