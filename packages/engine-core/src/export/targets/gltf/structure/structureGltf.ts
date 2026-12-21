@@ -49,7 +49,7 @@ import { appendHooksToGltfDocument } from '../hooksEmit';
 import { attachStructureLods } from '../lod/lodEmit';
 import { encodeOrderedGltfTextures as encodeGltfTextures } from '../lod/lodMat';
 import { finalizeGlbSync } from '../mesh/glb';
-import { compressGltfWithMeshopt, isMeshoptEncoderReady } from '../mesh/meshopt';
+import { compressGltfWithMeshopt, waitForMeshoptEncoder } from '../mesh/meshopt';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import { optionalLinearVertexColors } from '../../../../textures/vertexColor';
 import { collapseStructureBatches, type BakedStaticPropPrimitive } from './structureAtlas';
@@ -361,7 +361,7 @@ const buildStructureGltf = (
   product: StructureProduct,
   options: { readonly includeLods?: boolean } = {},
 ): BuiltStructureGltf => {
-  const writer = new GltfBinaryWriter({ deferVertexCache: isMeshoptEncoderReady() });
+  const writer = new GltfBinaryWriter({ deferVertexCache: true });
   const { textures: rawTextures, modelTexRemap } = collectUsedTextures(product);
   const includeLods = options.includeLods !== false;
   const partition = partitionStructureProps(product, modelTexRemap, rawTextures, includeLods);
@@ -487,6 +487,7 @@ export async function exportStructureGltfResolved(
     compilerFingerprint: ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
   };
   if ('bakedMesh' in input && 'playableMeta' in input) {
+    await waitForMeshoptEncoder();
     const { camera, look } = structuredClone({ camera: options.camera, look: options.look });
     const { compiled, textures } = buildStructureGltf(input, { includeLods: options.includeLods });
     const docStub = createProjectDocument({

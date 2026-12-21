@@ -664,6 +664,9 @@ static func _run_world_data_contract(runtime: AshfoxRuntime, data: Dictionary, c
 	var w2 := runtime.load_world_from_dict(doc, "res://")
 	check.call(w2 != null and w2.canopy() != null and count_canopy.call(w2.root) == 1, "reload acquires single canopy")
 	w2.dispose()
+	var sd: Dictionary = doc.duplicate(true); sd["chunks"][0]["subBinPath"] = "m.sub.bin"; var sw := runtime.load_world_from_dict(sd, "res://")
+	check.call(not bool(sw._validate_and_decode_chunk_sub(0, 0, sd["chunks"][0], PackedByteArray([66, 83, 85, 66, 1, 0, 2, 0, 0, 0, 0, 0]))["ok"]), "corrupt sub rejected")
+	sw.dispose()
 	return "2603:ok"
 
 static func _run_pass(runtime: AshfoxRuntime, data: Dictionary, check: Callable) -> String:

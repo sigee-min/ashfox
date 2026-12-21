@@ -38,7 +38,6 @@ import {
   normalizePositionsWithBounds,
 } from '../mesh/binary';
 import { finalizeGlbSync } from '../mesh/glb';
-import { isMeshoptEncoderReady } from '../mesh/meshopt';
 
 const clipTrackToClipStart = (
   times: readonly number[],
@@ -319,7 +318,7 @@ const emitParticleBurst = (state: VfxGlbState, burst: VfxBakedBurst, clip: Compi
 
 export const emitVfxGlb = (compiled: CompiledVfx): Uint8Array => {
   const state: VfxGlbState = {
-    writer: new GltfBinaryWriter({ deferVertexCache: isMeshoptEncoderReady() }),
+    writer: new GltfBinaryWriter({ deferVertexCache: true }),
     nodes: [],
     rootNodes: [],
     meshes: [],

@@ -525,34 +525,87 @@ const optimizeMeshData = (compiled: CompiledGltf): CompiledGltf => {
   return encodeMeshoptBufferViews(compiled, index, overrides);
 };
 
-const meshoptInit = { encoderReady: false, decoderReady: false, promise: Promise.resolve() };
+const meshoptInit: {
+  encoderReady: boolean;
+  decoderReady: boolean;
+  encoderRef: Promise<unknown> | undefined;
+  decoderRef: Promise<unknown> | undefined;
+  encoderSupported: boolean;
+  decoderSupported: boolean;
+  promise: Promise<void> | undefined;
+} = {
+  encoderReady: false,
+  decoderReady: false,
+  encoderRef: undefined,
+  decoderRef: undefined,
+  encoderSupported: MeshoptEncoder.supported,
+  decoderSupported: MeshoptDecoder.supported,
+  promise: undefined,
+};
+
+const codecError = (name: string, cause: unknown): Error =>
+  new Error(
+    `Meshopt ${name} unavailable: ${cause instanceof Error ? cause.message : String(cause)}`,
+    cause instanceof Error ? { cause } : undefined,
+  );
+
 const trackReady = (
+  name: string,
   codec: { readonly supported: boolean; readonly ready: Promise<unknown> },
   key: 'encoderReady' | 'decoderReady',
-): Promise<void> =>
-  codec.supported
-    ? codec.ready.then(
-        () => {
-          meshoptInit[key] = true;
-        },
-        () => {
-          meshoptInit[key] = false;
-        },
-      )
-    : Promise.resolve();
-meshoptInit.promise = Promise.all([
-  trackReady(MeshoptEncoder, 'encoderReady'),
-  trackReady(MeshoptDecoder, 'decoderReady'),
-]).then(() => undefined);
+  refKey: 'encoderRef' | 'decoderRef',
+): Promise<void> => {
+  const readyRef = codec.ready;
+  if (!codec.supported) {
+    meshoptInit[key] = false;
+    return Promise.reject(codecError(name, 'unsupported'));
+  }
+  return readyRef.then(
+    () => {
+      if (meshoptInit[refKey] === readyRef) meshoptInit[key] = true;
+    },
+    (cause) => {
+      if (meshoptInit[refKey] === readyRef) meshoptInit[key] = false;
+      throw codecError(name, cause);
+    },
+  );
+};
 
-/** Awaits Meshopt WASM encoder & decoder initialization so sync GLB builders can run directly. */
-export const waitForMeshoptEncoder = (): Promise<void> => meshoptInit.promise;
+/** Awaits Meshopt WASM encoder & decoder initialization, rejecting if either is unavailable. */
+export const waitForMeshoptEncoder = (): Promise<void> => {
+  if (
+    !meshoptInit.promise ||
+    meshoptInit.encoderRef !== MeshoptEncoder.ready ||
+    meshoptInit.decoderRef !== MeshoptDecoder.ready ||
+    meshoptInit.encoderSupported !== MeshoptEncoder.supported ||
+    meshoptInit.decoderSupported !== MeshoptDecoder.supported
+  ) {
+    meshoptInit.encoderReady = false;
+    meshoptInit.decoderReady = false;
+    meshoptInit.encoderRef = MeshoptEncoder.ready;
+    meshoptInit.decoderRef = MeshoptDecoder.ready;
+    meshoptInit.encoderSupported = MeshoptEncoder.supported;
+    meshoptInit.decoderSupported = MeshoptDecoder.supported;
+    meshoptInit.promise = Promise.all([
+      trackReady('encoder', MeshoptEncoder, 'encoderReady', 'encoderRef'),
+      trackReady('decoder', MeshoptDecoder, 'decoderReady', 'decoderRef'),
+    ]).then(() => undefined);
+  }
+  return meshoptInit.promise;
+};
 
-const probeCodec = (key: 'encoderReady' | 'decoderReady', probe: () => void): boolean => {
-  if (meshoptInit[key]) return true;
+const probeCodec = (
+  key: 'encoderReady' | 'decoderReady',
+  refKey: 'encoderRef' | 'decoderRef',
+  codecReady: Promise<unknown>,
+  probe: () => void,
+): boolean => {
+  if (meshoptInit[key] && meshoptInit[refKey] === codecReady) return true;
+  if (meshoptInit[refKey] !== undefined) return false;
   try {
     probe();
     meshoptInit[key] = true;
+    meshoptInit[refKey] = codecReady;
     return true;
   } catch {
     return false;
@@ -560,19 +613,28 @@ const probeCodec = (key: 'encoderReady' | 'decoderReady', probe: () => void): bo
 };
 
 /** Returns whether Meshopt WASM encoder is initialized for synchronous compression. */
-export const isMeshoptEncoderReady = (): boolean =>
+const isMeshoptEncoderReady = (): boolean =>
   MeshoptEncoder.supported &&
-  probeCodec('encoderReady', () => {
+  probeCodec('encoderReady', 'encoderRef', MeshoptEncoder.ready, () => {
     MeshoptEncoder.encodeGltfBuffer(new Uint8Array(4), 1, 4, 'ATTRIBUTES');
   });
 
 const isMeshoptDecoderReady = (): boolean =>
   MeshoptDecoder.supported &&
   isMeshoptEncoderReady() &&
-  probeCodec('decoderReady', () => {
+  probeCodec('decoderReady', 'decoderRef', MeshoptDecoder.ready, () => {
     const probe = MeshoptEncoder.encodeGltfBuffer(new Uint8Array(4), 1, 4, 'ATTRIBUTES');
     MeshoptDecoder.decodeGltfBuffer(new Uint8Array(4), 1, 4, probe, 'ATTRIBUTES');
   });
+
+const assertMeshoptEncoderReady = (): void => {
+  if (!MeshoptEncoder.supported) throw codecError('encoder', 'unsupported');
+  if (!isMeshoptEncoderReady()) {
+    throw new Error(
+      'Meshopt encoder is not ready; await waitForMeshoptEncoder() before exporting GLB.',
+    );
+  }
+};
 
 /** Decodes an `EXT_meshopt_compression` glTF bufferView slice into raw unpacked bytes. */
 export const decodeMeshoptGltfView = (
@@ -617,13 +679,17 @@ const canOptimize = (compiled: CompiledGltf): boolean =>
   Boolean(compiled.document.bufferViews) &&
   Boolean(compiled.document.accessors);
 
-/** Synchronously reorders and compresses eligible buffer views when Meshopt is pre-warmed. */
-export const compressGltfWithMeshoptSync = (compiled: CompiledGltf): CompiledGltf =>
-  canOptimize(compiled) && isMeshoptEncoderReady() ? optimizeMeshData(compiled) : compiled;
+/** Synchronously reorders and compresses eligible buffer views when Meshopt is ready. */
+export const compressGltfWithMeshoptSync = (compiled: CompiledGltf): CompiledGltf => {
+  if (!canOptimize(compiled)) return compiled;
+  assertMeshoptEncoderReady();
+  return optimizeMeshData(compiled);
+};
 
 /** Reorders triangle vertex/index streams and compresses eligible glTF buffer views with meshopt. */
 export const compressGltfWithMeshopt = async (compiled: CompiledGltf): Promise<CompiledGltf> => {
-  if (!canOptimize(compiled) || !MeshoptEncoder.supported) return compiled;
+  if (!canOptimize(compiled)) return compiled;
   await waitForMeshoptEncoder();
-  return meshoptInit.encoderReady ? optimizeMeshData(compiled) : compiled;
+  assertMeshoptEncoderReady();
+  return optimizeMeshData(compiled);
 };

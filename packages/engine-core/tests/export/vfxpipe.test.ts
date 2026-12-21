@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { MeshoptEncoder } from 'meshoptimizer';
 import {
   auditVfx,
   compileVfxRecipe,
@@ -6,6 +8,7 @@ import {
   encodeCanonicalPng,
   rasterizeCanonicalTexture,
 } from '../../src';
+import * as mo from '../../src/export/targets/gltf/mesh/meshopt';
 import { compileDirectoryVfx } from '../../src/compiler/directory/vfx';
 import { exportProducts } from '../../src/export/directoryCore';
 import { compileNonWorldDirectory } from '../../src/exports/nonWorld';
@@ -151,6 +154,16 @@ registerTest(
     assert.deepEqual(emitVfxGlb(eddy), emitVfxGlb(eddy));
     for (const [name, recipe] of Object.entries(showcaseVfx)) {
       await assertValidGlb(emitVfxGlb(compileVfxRecipe(recipe)), name, { allowWarnings: false });
+    }
+    const cmd = `require('./scripts/tests/tsRegister').register();require('./packages/engine-core/src/export/targets/gltf/mesh/meshopt').compressGltfWithMeshoptSync({binary:new Uint8Array(64),document:{"asset":{"version":"2.0","generator":"t"},"scene":0,"scenes":[{"nodes":[]}],"nodes":[],"buffers":[{"byteLength":64}],"bufferViews":[{"buffer":0,"byteLength":64,"target":34962}],"accessors":[{"bufferView":0,"count":16,"componentType":5126,"type":"SCALAR"}]}})`;
+    const cold = spawnSync(process.execPath, ['-e', cmd], { encoding: 'utf8' });
+    assert.ok(cold.status !== 0 && /Meshopt encoder is not ready/.test(cold.stderr));
+    const orig = MeshoptEncoder.ready;
+    try {
+      (MeshoptEncoder.ready = Promise.reject(new Error('init boom'))).catch(() => 0);
+      await assert.rejects(() => mo.waitForMeshoptEncoder(), /init boom/);
+    } finally {
+      await ((MeshoptEncoder.ready = orig), mo.waitForMeshoptEncoder());
     }
   })(),
 );

@@ -1107,6 +1107,10 @@ internal static class Program
         Check(float.IsNaN(ww.SampleWaterCellY(cam.transform.position)) && Near(ww.UpdateUnderwaterOptics(cam), 0f, 1e-5), "out-of-bounds stays dry");
         ww.Dispose();
         runtime.DisposeWorlds();
+        var sd = JsonNode.Parse(compactJson).AsObject(); sd["chunks"][0]["subBinPath"] = "m.sub.bin";
+        var sw = runtime.LoadWorldFromJson(sd.ToJsonString(), ".");
+        ExpectThrows<InvalidDataException>(() => sw.RegisterChunk(0, 0, null, subBin: new byte[12] { 66, 83, 85, 66, 1, 0, 2, 0, 0, 0, 0, 0 }), "corrupt sub");
+        sw.Dispose(); runtime.DisposeWorlds();
         return "2603:ok";
     }
 

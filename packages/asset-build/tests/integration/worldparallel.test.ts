@@ -141,6 +141,7 @@ const runTests = async (): Promise<void> => {
     const header = Buffer.from(bytes);
     return header.toString('utf8', 20, 20 + header.readUInt32LE(12));
   };
+  for (const c of singleBundle.chunks) assert.ok(c.glbBytes.byteLength <= 2097152, c.glbPath);
   assert.ok(
     singleBundle.chunks.some((chunk) => chunkJson(chunk.glbBytes).includes('ashfoxTrimCount')),
   );

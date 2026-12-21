@@ -36,13 +36,37 @@
             }
             PushSubterraneanGlobals(oc, openings, zc, zonesXZ, zonesY);
         }
+        private AshfoxSubChunkData ValidateAndDecodeChunkSub(int cx, int cz, AshfoxWorldChunkMeta meta, byte[] subBin)
+        {
+            string declared = meta?.subBinPath;
+            byte[] raw = subBin;
+            if (!string.IsNullOrEmpty(declared) && (raw == null || raw.Length == 0))
+            {
+                if (!IsSafeRelPath(declared)) throw new InvalidDataException("Unsafe subBinPath: " + declared);
+                if (!string.IsNullOrEmpty(BaseDir))
+                {
+                    string full = Path.Combine(BaseDir, declared);
+                    if (File.Exists(full)) raw = File.ReadAllBytes(full);
+                }
+            }
+            if (string.IsNullOrEmpty(declared) && raw == null) return null;
+            var decoded = DecodeSubSpans(raw);
+            if (decoded == null)
+                throw new InvalidDataException("Invalid or missing ASUB sidecar for chunk (" + cx + ", " + cz + ")");
+            return decoded;
+        }
         public void RegisterChunk(int cx, int cz, GameObject chunkGo, byte[] navBin = null, byte[] heightBin = null, byte[] subBin = null, byte[] glb = null, byte[] giBin = null)
         {
             if (_disposed) { if (chunkGo != null) UnityEngine.Object.Destroy(chunkGo); return; }
             var meta = FindChunkMeta(cx, cz);
+            AshfoxSubChunkData subData = null;
             byte[] giBytes;
             Ashfox.Sdk.VoxelGi.VoxelGiBrick[] giBricks;
-            try { (giBytes, giBricks) = ValidateAndDecodeChunkGi(cx, cz, meta, giBin); }
+            try
+            {
+                (giBytes, giBricks) = ValidateAndDecodeChunkGi(cx, cz, meta, giBin);
+                subData = ValidateAndDecodeChunkSub(cx, cz, meta, subBin);
+            }
             catch { if (chunkGo != null) UnityEngine.Object.Destroy(chunkGo); throw; }
             UnloadChunk(cx, cz);
             TerrainData td = null;
@@ -64,7 +88,7 @@
                 if (!_hasColliderFocus || AshfoxWorldBatch.ChunkDistanceSq(meta, cx, cz, Manifest.size, Manifest.chunkSize, AshfoxGltfSpace.ToGltfX(_colliderFocus.x), _colliderFocus.z) <= colliderRadius * colliderRadius)
                     td = AttachChunkColliders(cx, cz, chunkGo, heightBin, out colliderHost);
             }
-            var record = new AshfoxChunkRecord { cx = cx, cz = cz, go = chunkGo, nav = navBin, height = heightBin, gi = giBytes, td = td, colliderHost = colliderHost, sub = DecodeSubSpans(subBin), water = waterOut, flora = floraOut };
+            var record = new AshfoxChunkRecord { cx = cx, cz = cz, go = chunkGo, nav = navBin, height = heightBin, gi = giBytes, td = td, colliderHost = colliderHost, sub = subData, water = waterOut, flora = floraOut };
             _chunks[(cx, cz)] = record;
             PublishChunkGiBricks(cx, cz, giBricks);
             _shelterGrids.Remove((cx, cz));

@@ -1,6 +1,9 @@
 import {
+  GAME_ASSETS_FORMAT,
+  GAME_ASSETS_VERSION,
   GAME_WIRE_LIMITS,
   isStreamedSoundVariant,
+  readGameAssetsManifest,
   type CrowdBatMetadata,
   type GameSoundVariant,
   type ModelColliderSet,
@@ -40,32 +43,81 @@ export const readCatalogCrowdMeta = (
   readBytes: (path: string) => Uint8Array | undefined,
   emitAssetPath: (catalogPath: string | undefined, targetName: string) => string | undefined,
 ): Extract<RuntimeAsset, { kind: 'model' }>['crowd'] => {
-  if (!sourceFiles.batBinPath || !sourceFiles.batJsonPath) return undefined;
-  const binPath = emitAssetPath(sourceFiles.batBinPath, `${sourceId}.bat.bin`);
-  const jsonBytes = readBytes(sourceFiles.batJsonPath);
-  const metaPath = emitAssetPath(sourceFiles.batJsonPath, `${sourceId}.bat.json`);
-  if (!binPath || !metaPath || !jsonBytes) return undefined;
+  const { batBinPath, batJsonPath } = sourceFiles;
+  if (!batBinPath && !batJsonPath) return undefined;
+  if (!batBinPath || !batJsonPath)
+    throw new BuildFailure('pack.source', `${sourceId}: incomplete BAT pair`);
+  const binBytes = readBytes(batBinPath);
+  const jsonBytes = readBytes(batJsonPath);
+  if (!binBytes || !jsonBytes)
+    throw new BuildFailure('pack.source', `${sourceId}: missing BAT input`);
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(decodeUtf8(jsonBytes)) as CrowdBatMetadata;
-    if (parsed.schemaVersion !== GAME_WIRE_LIMITS.crowdBatVersion)
-      throw new BuildFailure('pack.source', `${sourceId}: unsupported BAT schemaVersion`);
-    return {
-      schemaVersion: parsed.schemaVersion,
-      texture: binPath,
-      meta: metaPath,
-      boneCount: parsed.boneCount,
-      texelsPerBone: parsed.texelsPerBone,
-      width: parsed.width,
-      height: parsed.height,
-      fps: parsed.fps,
-      format: parsed.format,
-      ...(parsed.normalScale ? { normalScale: parsed.normalScale } : {}),
-      clips: parsed.clips,
-    };
-  } catch (error) {
-    if (error instanceof BuildFailure) throw error;
-    return undefined;
+    parsed = JSON.parse(decodeUtf8(jsonBytes));
+  } catch {
+    throw new BuildFailure('pack.source', `${sourceId}: malformed BAT metadata JSON`);
   }
+  if (
+    typeof parsed !== 'object' ||
+    parsed === null ||
+    Array.isArray(parsed) ||
+    Object.hasOwn(parsed, 'texture') ||
+    Object.hasOwn(parsed, 'meta')
+  ) {
+    throw new BuildFailure('pack.source', `${sourceId}: invalid BAT metadata`);
+  }
+  const batBinTarget = `${sourceId}.bat.bin`;
+  const batJsonTarget = `${sourceId}.bat.json`;
+  readGameAssetsManifest(
+    {
+      format: GAME_ASSETS_FORMAT,
+      version: GAME_ASSETS_VERSION,
+      assets: [
+        {
+          id: 'bat',
+          kind: 'model',
+          files: [{ path: batBinTarget, sha256: '0'.repeat(64), byteLength: binBytes.byteLength }],
+          model: `${sourceId}.glb`,
+          coordinateSystem: 'gltf2',
+          unitsPerMeter: 1,
+          clips: [],
+          requiredExtensions: [],
+          crowd: { ...parsed, texture: batBinTarget, meta: batJsonTarget },
+        },
+      ],
+    },
+    (message) => {
+      throw new BuildFailure('pack.source', `${sourceId}: ${message}`);
+    },
+  );
+  const meta = parsed as CrowdBatMetadata;
+  const maxAxis = GAME_WIRE_LIMITS.crowdBatMaxAxis;
+  const expectedBytes = meta.width * meta.height * GAME_WIRE_LIMITS.crowdBatBytesPerTexel;
+  if (
+    meta.width > maxAxis ||
+    meta.height > maxAxis ||
+    expectedBytes > GAME_WIRE_LIMITS.crowdBatMaxBytes ||
+    binBytes.byteLength !== expectedBytes
+  ) {
+    throw new BuildFailure('pack.source', `${sourceId}: invalid BAT binary size`);
+  }
+  const binPath = emitAssetPath(batBinPath, batBinTarget);
+  const metaPath = emitAssetPath(batJsonPath, batJsonTarget);
+  if (!binPath || !metaPath)
+    throw new BuildFailure('pack.source', `${sourceId}: failed to emit BAT pair`);
+  return {
+    schemaVersion: meta.schemaVersion,
+    texture: binPath,
+    meta: metaPath,
+    boneCount: meta.boneCount,
+    texelsPerBone: meta.texelsPerBone,
+    width: meta.width,
+    height: meta.height,
+    fps: meta.fps,
+    format: meta.format,
+    ...(meta.normalScale ? { normalScale: meta.normalScale } : {}),
+    clips: meta.clips,
+  };
 };
 
 export const readCatalogVfxSpec = (

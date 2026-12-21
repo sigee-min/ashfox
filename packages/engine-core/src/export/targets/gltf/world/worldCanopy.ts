@@ -2,7 +2,6 @@ import type { WorldProduct } from '../../../../compiler/world/contract';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { computePositionsBounds, GltfBinaryWriter } from '../mesh/binary';
 import { finalizeGlbSync } from '../mesh/glb';
-import { isMeshoptEncoderReady } from '../mesh/meshopt';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import { linearVertexColors } from '../../../../textures/vertexColor';
 import { pushQuadFlat, type GreedyMeshBuffers } from './worldBuffer';
@@ -59,7 +58,7 @@ const buildDeclaredCanopyMesh = (product: WorldProduct): GreedyMeshBuffers | nul
 export const buildDeclaredCanopyGlb = (product: WorldProduct): Uint8Array | undefined => {
   const canopy = buildDeclaredCanopyMesh(product);
   if (!canopy) return undefined;
-  const writer = new GltfBinaryWriter({ deferVertexCache: isMeshoptEncoderReady() });
+  const writer = new GltfBinaryWriter({ deferVertexCache: true });
   const bounds = computePositionsBounds([canopy.positions]);
   const prim = compileQuantizedGltfPrimitive(
     writer,
