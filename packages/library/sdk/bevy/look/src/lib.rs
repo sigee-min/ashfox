@@ -802,21 +802,25 @@ pub fn plan_world_look(
     section.validate()?;
     let mut diagnostics = Vec::new();
     let default_stage = section.world_state.default_stage.unwrap_or(LookStage::Noon);
-    let stage = requested_stage.unwrap_or(default_stage);
-    let stage_override = section
-        .world_state
-        .time_stages
-        .iter()
-        .find(|s| s.stage == stage.as_str());
-    if requested_stage.is_some()
-        && stage_override.is_none()
-        && !section.world_state.time_stages.is_empty()
-    {
-        diagnostics.push(LookDiagnostic::MissingStageFallback {
-            requested: stage,
-            used: default_stage,
-        });
-    }
+    let requested = requested_stage.unwrap_or(default_stage);
+    let find_stage = |s: LookStage| {
+        section
+            .world_state
+            .time_stages
+            .iter()
+            .find(|t| t.stage == s.as_str())
+    };
+    let (stage, stage_override) = match find_stage(requested) {
+        Some(ov) => (requested, Some(ov)),
+        None if requested_stage.is_some() && !section.world_state.time_stages.is_empty() => {
+            diagnostics.push(LookDiagnostic::MissingStageFallback {
+                requested,
+                used: default_stage,
+            });
+            (default_stage, find_stage(default_stage))
+        }
+        None => (requested, None),
+    };
     let inputs = match section.atmosphere {
         Some(ref a) => {
             record_unsupported_diagnostics(a, &mut diagnostics);
