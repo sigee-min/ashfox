@@ -6,6 +6,7 @@ const { Zip, ZipPassThrough } = require('fflate');
 
 const WORLD_DELIVERY_FILE = 'delivery.json';
 const WORLD_PART_MAX_BYTES = 16 * 1024 * 1024;
+const WORLD_OOO_MAX_BYTES = 2 * WORLD_PART_MAX_BYTES;
 const WORLD_DELIVERY_CONCURRENCY = 4;
 const VERSION_HASH_RE = /^[a-f0-9]{12}$/u;
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/u;
@@ -221,12 +222,26 @@ const createLimiter = (max) => {
       waiters.shift()?.();
     }
   };
+  run.max = max;
   return run;
 };
 
 const abortError = () => new DOMException('Aborted', 'AbortError');
 
-const waitForShared = (entry, signal, onCancel) => {
+const revokeBlobUrl = (url) => {
+  if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+    URL.revokeObjectURL(url);
+  }
+};
+
+const maybeEvictBlob = (shared, relPath, rec) => {
+  if (!rec || rec.evicted || rec.holders > 0 || rec.inflight?.waiters > 0) return;
+  rec.evicted = true;
+  if (shared.blobs.get(relPath) === rec) shared.blobs.delete(relPath);
+  revokeBlobUrl(rec.url);
+};
+
+const waitForShared = (entry, signal, onCancel, onClaim) => {
   if (signal?.aborted) return Promise.reject(abortError());
   entry.waiters += 1;
   return new Promise((resolve, reject) => {
@@ -245,7 +260,14 @@ const waitForShared = (entry, signal, onCancel) => {
     };
     signal?.addEventListener('abort', onAbort, { once: true });
     entry.promise.then(
-      (value) => leave() && resolve(value),
+      (value) => {
+        if (!leave()) return;
+        try {
+          resolve(onClaim ? onClaim(value) : value);
+        } catch (err) {
+          reject(err);
+        }
+      },
       (err) => leave() && reject(err),
     );
   });
@@ -261,26 +283,108 @@ const fetchVerifiedBytes = async (url, size, expectedSha256, label, fetchFn, sig
   return bytes;
 };
 
-const readSplitFileParts = async (entry, { fetchFn, signal, limit }) => {
-  const parts = new Array(entry.parts.length);
-  await Promise.all(
-    entry.parts.map((part, index) =>
-      limit(async () => {
-        parts[index] = await fetchVerifiedBytes(
-          part.url,
-          part.size,
-          part.sha256,
-          `${entry.path}[${index}]`,
-          fetchFn,
-          signal,
-        );
-      }),
-    ),
-  );
+const readSplitFileBlob = async (entry, { fetchFn, signal, limit }) => {
+  if (signal?.aborted) throw abortError();
+  const count = entry.parts.length;
+  const maxAhead = Math.max(1, limit.max || WORLD_DELIVERY_CONCURRENCY);
   const verifier = createByteVerifier(entry.size, entry.sha256, entry.path);
-  for (const part of parts) verifier.update(part);
-  verifier.finish();
-  return parts;
+  const ready = new Map();
+  const blobParts = new Array(count);
+  const localAbort = new AbortController();
+  const onParentAbort = () => localAbort.abort();
+  signal?.addEventListener('abort', onParentAbort, { once: true });
+  let nextFetch = 0;
+  let nextCommit = 0;
+  let reservedBytes = 0;
+  let inflight = 0;
+  let failed = null;
+  let notify = null;
+  const wake = () => {
+    const fn = notify;
+    notify = null;
+    fn?.();
+  };
+  const drainReady = () => {
+    while (ready.has(nextCommit)) {
+      const bytes = ready.get(nextCommit);
+      ready.delete(nextCommit);
+      reservedBytes -= bytes.byteLength;
+      verifier.update(bytes);
+      blobParts[nextCommit] = new Blob([bytes]);
+      nextCommit += 1;
+    }
+  };
+  const startPart = (index, part) => {
+    inflight += 1;
+    reservedBytes += part.size;
+    let inserted = false;
+    void limit(async () => {
+      const bytes = await fetchVerifiedBytes(
+        part.url,
+        part.size,
+        part.sha256,
+        `${entry.path}[${index}]`,
+        fetchFn,
+        localAbort.signal,
+      );
+      if (failed || localAbort.signal.aborted) return;
+      ready.set(index, bytes);
+      inserted = true;
+      drainReady();
+    })
+      .catch((err) => {
+        if (!failed) {
+          failed = err;
+          localAbort.abort();
+        }
+      })
+      .finally(() => {
+        if (!inserted) reservedBytes -= part.size;
+        inflight -= 1;
+        wake();
+      });
+  };
+  try {
+    while (nextCommit < count) {
+      if (failed) throw failed;
+      if (localAbort.signal.aborted) throw abortError();
+      while (nextFetch < count && inflight < maxAhead && !failed) {
+        const part = entry.parts[nextFetch];
+        const overWindow =
+          nextFetch > nextCommit &&
+          (nextFetch - nextCommit >= maxAhead || reservedBytes + part.size > WORLD_OOO_MAX_BYTES);
+        if (overWindow) break;
+        startPart(nextFetch++, part);
+      }
+      if (nextCommit < count && !failed) {
+        await new Promise((resolve) => {
+          notify = resolve;
+        });
+      }
+    }
+    if (failed) throw failed;
+    if (localAbort.signal.aborted) throw abortError();
+    verifier.finish();
+    return new Blob(blobParts, { type: mimeForPath(entry.path) });
+  } finally {
+    signal?.removeEventListener('abort', onParentAbort);
+    localAbort.abort();
+    ready.clear();
+    blobParts.length = 0;
+  }
+};
+
+const readEntryBlob = async (entry, { fetchFn, signal, limit }) => {
+  if (entry.parts) return readSplitFileBlob(entry, { fetchFn, signal, limit });
+  const bytes = await fetchVerifiedBytes(
+    entry.url,
+    entry.size,
+    entry.sha256,
+    entry.path,
+    fetchFn,
+    signal,
+  );
+  return new Blob([bytes], { type: mimeForPath(entry.path) });
 };
 
 const loadDeliveryInventory = async (deliveryUrl, { fetchFn = fetch, signal } = {}) => {
@@ -317,8 +421,9 @@ const acquireSharedDelivery = async (deliveryUrl, { fetchFn, signal, maxConcurre
       origin,
       refs: 0,
       waiters: 0,
+      blobGen: 0,
       promise,
-      blobUrls: new Map(),
+      blobs: new Map(),
       inflightBlobs: new Map(),
       disposed: false,
     };
@@ -354,17 +459,18 @@ const releaseSharedDelivery = (deliveryUrl, shared) => {
   shared.controller.abort();
   for (const inf of shared.inflightBlobs.values()) inf.controller.abort();
   shared.inflightBlobs.clear();
-  for (const url of shared.blobUrls.values()) {
-    if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
-      URL.revokeObjectURL(url);
+  for (const rec of shared.blobs.values()) {
+    if (!rec.evicted) {
+      rec.evicted = true;
+      revokeBlobUrl(rec.url);
     }
   }
-  shared.blobUrls.clear();
+  shared.blobs.clear();
 };
 
 /**
  * Opens a shared, ref-counted world delivery reader bound to one delivery.json inventory.
- * Concurrent holders (e.g. hero backdrop + stage world) share assembled texture Blob URLs.
+ * Concurrent consumers share verified Blob URL leases that revoke when the last lease releases.
  */
 const openWorldDelivery = async (
   manifestOrDeliveryUrl,
@@ -380,69 +486,91 @@ const openWorldDelivery = async (
     },
   );
   let closed = false;
-  const cleanBlobUrlMap = new Map();
-  const cleanPathUrl = (relPath) => stripQueryHash(`${originDir}${relPath}`, shared.origin);
+  const activeLeases = new Set();
 
-  const ensureBlobUrl = (relPath, opts = {}) => {
+  const bindLease = (relPath, rec) => {
+    rec.holders += 1;
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      activeLeases.delete(release);
+      rec.holders -= 1;
+      maybeEvictBlob(shared, relPath, rec);
+    };
+    activeLeases.add(release);
+    return { url: rec.url, release };
+  };
+
+  const acquireBlobUrl = (relPath, opts = {}) => {
+    if (closed || shared.disposed || opts.signal?.aborted) return Promise.reject(abortError());
     const entry = byPath.get(relPath);
     if (!entry) return Promise.reject(new Error(`Unknown world delivery file: ${relPath}`));
-    const cached = shared.blobUrls.get(relPath);
-    if (cached) {
-      cleanBlobUrlMap.set(cleanPathUrl(relPath), cached);
-      return Promise.resolve(cached);
-    }
+    const live = shared.blobs.get(relPath);
+    if (live && !live.evicted) return Promise.resolve(bindLease(relPath, live));
     let inf = shared.inflightBlobs.get(relPath);
     if (!inf) {
       const controller = new AbortController();
-      inf = { controller, waiters: 0, promise: null };
+      shared.blobGen += 1;
+      inf = { controller, generation: shared.blobGen, waiters: 0, record: null, promise: null };
+      const currentInf = inf;
       inf.promise = (async () => {
-        const parts = entry.parts
-          ? await readSplitFileParts(entry, {
-              fetchFn,
-              signal: controller.signal,
-              limit: shared.limit,
-            })
-          : [
-              await fetchVerifiedBytes(
-                entry.url,
-                entry.size,
-                entry.sha256,
-                entry.path,
-                fetchFn,
-                controller.signal,
-              ),
-            ];
-        if (controller.signal.aborted || shared.disposed) throw abortError();
-        const blobUrl = URL.createObjectURL(new Blob(parts, { type: mimeForPath(entry.path) }));
-        if (controller.signal.aborted || shared.disposed) {
-          URL.revokeObjectURL(blobUrl);
+        const blob = await readEntryBlob(entry, {
+          fetchFn,
+          signal: controller.signal,
+          limit: shared.limit,
+        });
+        const isStale = () =>
+          controller.signal.aborted ||
+          shared.disposed ||
+          shared.inflightBlobs.get(relPath) !== currentInf ||
+          currentInf.waiters === 0;
+        if (isStale()) throw abortError();
+        const blobUrl = URL.createObjectURL(blob);
+        if (isStale()) {
+          revokeBlobUrl(blobUrl);
           throw abortError();
         }
-        shared.blobUrls.set(relPath, blobUrl);
-        return blobUrl;
+        const rec = {
+          url: blobUrl,
+          generation: currentInf.generation,
+          holders: 0,
+          inflight: currentInf,
+          evicted: false,
+        };
+        currentInf.record = rec;
+        shared.blobs.set(relPath, rec);
+        return rec;
       })().finally(() => {
-        if (shared.inflightBlobs.get(relPath) === inf) shared.inflightBlobs.delete(relPath);
+        if (shared.inflightBlobs.get(relPath) === currentInf) shared.inflightBlobs.delete(relPath);
       });
       shared.inflightBlobs.set(relPath, inf);
     }
-    return waitForShared(inf, opts.signal, (active) => {
-      if (active.waiters !== 0) return;
-      if (shared.inflightBlobs.get(relPath) === active) shared.inflightBlobs.delete(relPath);
-      active.controller.abort();
-    }).then((blobUrl) => {
-      cleanBlobUrlMap.set(cleanPathUrl(relPath), blobUrl);
-      return blobUrl;
-    });
+    return waitForShared(
+      inf,
+      opts.signal,
+      (active) => {
+        if (active.waiters !== 0) return;
+        if (shared.inflightBlobs.get(relPath) === active) shared.inflightBlobs.delete(relPath);
+        active.controller.abort();
+        maybeEvictBlob(shared, relPath, active.record);
+      },
+      (rec) => {
+        if (closed || shared.disposed || opts.signal?.aborted) {
+          maybeEvictBlob(shared, relPath, rec);
+          throw abortError();
+        }
+        return bindLease(relPath, rec);
+      },
+    );
   };
 
   const resolveBlobUrl = (url) => {
     const clean = stripQueryHash(url, shared.origin);
-    const local = cleanBlobUrlMap.get(clean);
-    if (local) return local;
     const entry = byCleanUrl.get(clean);
     if (!entry) return url;
-    const sharedUrl = shared.blobUrls.get(entry.path);
-    return sharedUrl || url;
+    const live = shared.blobs.get(entry.path);
+    return live && !live.evicted ? live.url : url;
   };
 
   const prepareBuffer = async (buffer, resourcePath, prepSignal) => {
@@ -456,8 +584,39 @@ const openWorldDelivery = async (
       const entry = byCleanUrl.get(resolved);
       if (entry?.parts) needed.add(entry.path);
     }
-    if (needed.size === 0) return;
-    await Promise.all([...needed].map((relPath) => ensureBlobUrl(relPath, { signal: prepSignal })));
+    if (needed.size === 0) return () => {};
+    const localAbort = new AbortController();
+    const onParentAbort = () => localAbort.abort();
+    if (prepSignal?.aborted || closed) throw abortError();
+    prepSignal?.addEventListener('abort', onParentAbort, { once: true });
+    const leases = [];
+    let cancelled = false;
+    const releaseAll = () => {
+      while (leases.length) leases.pop().release();
+    };
+    try {
+      const results = await Promise.allSettled(
+        [...needed].map(async (relPath) => {
+          const lease = await acquireBlobUrl(relPath, { signal: localAbort.signal });
+          if (cancelled || localAbort.signal.aborted || closed) {
+            lease.release();
+            throw abortError();
+          }
+          leases.push(lease);
+          return lease;
+        }),
+      );
+      const failed = results.find((r) => r.status === 'rejected');
+      if (failed) {
+        cancelled = true;
+        localAbort.abort();
+        releaseAll();
+        throw failed.reason;
+      }
+      return releaseAll;
+    } finally {
+      prepSignal?.removeEventListener('abort', onParentAbort);
+    }
   };
 
   const loadGlb = (url, opts = {}) =>
@@ -474,19 +633,8 @@ const openWorldDelivery = async (
     const entry = byCleanUrl.get(clean);
     if (!entry) return fetchFn(input, init);
     const reqSignal = init.signal || signal;
-    const parts = entry.parts
-      ? await readSplitFileParts(entry, { fetchFn, signal: reqSignal, limit: shared.limit })
-      : [
-          await fetchVerifiedBytes(
-            entry.url,
-            entry.size,
-            entry.sha256,
-            entry.path,
-            fetchFn,
-            reqSignal,
-          ),
-        ];
-    return new Response(new Blob(parts, { type: mimeForPath(entry.path) }), {
+    const blob = await readEntryBlob(entry, { fetchFn, signal: reqSignal, limit: shared.limit });
+    return new Response(blob, {
       status: 200,
       headers: {
         'Content-Type': mimeForPath(entry.path),
@@ -498,14 +646,14 @@ const openWorldDelivery = async (
   const dispose = () => {
     if (closed) return;
     closed = true;
-    cleanBlobUrlMap.clear();
+    for (const release of [...activeLeases]) release();
     releaseSharedDelivery(deliveryUrl, shared);
   };
 
   return {
     deliveryUrl,
     inventory,
-    ensureBlobUrl,
+    acquireBlobUrl,
     resolveBlobUrl,
     prepareBuffer,
     loadGlb,

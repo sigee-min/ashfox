@@ -11,7 +11,11 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 require('../tests/tsRegister.js');
-const { fetchGlbBuffer } = require('../../packages/render-core/src/glbBuffers.ts');
+const {
+  MAX_GLB_CACHE_ENTRIES,
+  acquireGlbBuffer,
+  fetchGlbBuffer,
+} = require('../../packages/render-core/src/glbBuffers.ts');
 const { worldChunkFile } = require('../../packages/library/sdk/spec/worldManifest.ts');
 const { WORLD_WIRE_FIXTURE } = require('../../packages/engine-core/tests/project/worldwirefix.ts');
 const {
@@ -159,11 +163,10 @@ try {
   );
   assert.deepEqual(Buffer.from(entries[`${world.outputRelDir}/${texPath}`]), bigTex);
   const dlv = await openWorldDelivery(`${baseUrl}${record.deliveryHref}`, { fetchFn: localFetch });
-  const texBlob = await dlv.ensureBlobUrl(texPath);
-  assert.equal(
-    dlv.resolveBlobUrl(`${baseUrl}/media/catalog/${world.outputRelDir}/${texPath}?v=old`),
-    texBlob,
-  );
+  const texUrl = `${baseUrl}/media/catalog/${world.outputRelDir}/${texPath}?v=old`;
+  const texLease = await dlv.acquireBlobUrl(texPath);
+  assert.equal(dlv.resolveBlobUrl(texUrl), texLease.url);
+  assert.equal((texLease.release(), dlv.resolveBlobUrl(texUrl)), texUrl);
   dlv.dispose();
   const zUrl = `${baseUrl}${record.deliveryHref}`;
   const zipSha = sha(Buffer.from(await blob.arrayBuffer()));
@@ -173,57 +176,100 @@ try {
   for (const TZ of ['UTC', 'America/Los_Angeles', 'Asia/Seoul'])
     assert.equal(String(runTz(TZ)), zipSha);
   const badInv = JSON.stringify({ ...inv, files: [{ ...texEntry, sha256: '0'.repeat(64) }] });
-  const badPart = async (u) => {
+  const mutPart = (match, fn) => async (u) => {
     const r = await localFetch(u);
-    const b = String(u).includes('.part-000.bin') && Buffer.from(await r.arrayBuffer());
-    return b ? ((b[0] ^= 0xff), new Response(b)) : r;
+    return String(u).includes(match) ? new Response(fn(Buffer.from(await r.arrayBuffer()))) : r;
   };
-  for (const fetchFn of [
-    (u) => (/delivery\.json/u.test(u) ? new Response(badInv) : localFetch(u)),
-    badPart,
+  const badPart = mutPart('.part-000.bin', (b) => ((b[0] ^= 0xff), b));
+  const truncPart = mutPart('.part-001.bin', (b) => b.subarray(1));
+  const zCopy = (signal) => assembleWorldZip(zUrl, { fetchFn: localFetch, signal });
+  for (const z of await Promise.all([zCopy(), zCopy()]))
+    assert.equal(sha(Buffer.from(await z.blob.arrayBuffer())), zipSha);
+  for (const [fetchFn, re] of [
+    [(u) => (/delivery\.json/u.test(u) ? new Response(badInv) : localFetch(u)), /Digest mismatch/u],
+    [badPart, /Digest mismatch/u],
+    [truncPart, /Size mismatch/u],
   ]) {
     const prog = [];
-    const opts = { fetchFn, onProgress: (p) => prog.push(p) };
-    await assert.rejects(assembleWorldZip(zUrl, opts), /Digest mismatch/u);
+    await assert.rejects(assembleWorldZip(zUrl, { fetchFn, onProgress: (p) => prog.push(p) }), re);
     assert.ok(!prog.includes(1));
     const bad = await openWorldDelivery(zUrl, { fetchFn });
-    await assert.rejects(bad.ensureBlobUrl(texPath), /Digest mismatch/u);
+    await assert.rejects(bad.acquireBlobUrl(texPath), re);
     bad.dispose();
   }
-  const [reqs, rev, prevR] = [[], [], URL.revokeObjectURL];
+  const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+  let failOnce = true;
+  const rDlv = await openWorldDelivery(zUrl, {
+    maxConcurrency: 2,
+    fetchFn: async (u) =>
+      failOnce && String(u).includes('.part-000.bin')
+        ? ((failOnce = false), badPart(u))
+        : (String(u).includes('.part-000.bin') && (await tick(10)), localFetch(u)),
+  });
+  await assert.rejects(rDlv.acquireBlobUrl(texPath), /Digest mismatch/u);
+  const okL = await rDlv.acquireBlobUrl(texPath);
+  assert.deepEqual(Buffer.from(await (await fetch(okL.url)).arrayBuffer()), bigTex);
+  (okL.release(), rDlv.dispose());
+  const [reqs, made, rev, prevC, prevR] = [[], [], [], URL.createObjectURL, URL.revokeObjectURL];
   const xb = `${baseUrl}/media/catalog/${world.outputRelDir}`;
   const [vA, vB] = ['aaaaaaaaaaaa', 'bbbbbbbbbbbb'];
   const bs = [Buffer.from('A'), Buffer.from('B')];
   const es = bs.map((b) => invFile('x.bin', b, world.outputRelDir));
+  let [hold, releaseStale] = [false, null];
   const vFetch = async (u) => {
     const s = String(u);
     const i = +(s.includes(vB) || s.includes(es[1].sha256.slice(0, 12)));
     reqs.push(s);
-    const body = /delivery\.json/u.test(s) ? JSON.stringify({ ...inv, files: [es[i]] }) : bs[i];
-    return new Response(body);
+    if (hold && !/delivery\.json/u.test(s))
+      ((hold = false), await new Promise((r) => (releaseStale = r)));
+    return new Response(
+      /delivery\.json/u.test(s) ? JSON.stringify({ ...inv, files: [es[i]] }) : bs[i],
+    );
   };
   const openV = (p, signal) => openWorldDelivery(`${xb}/${p}`, { fetchFn: vFetch, signal });
+  URL.createObjectURL = (b) => ((b = prevC.call(URL, b)), made.push(b), b);
   URL.revokeObjectURL = (u) => rev.push(u);
   try {
-    const [a, bc] = [await openV(`x.world.json?v=${vA}&e=1#f`), new AbortController()];
+    const [a, bc, sc] = [
+      await openV(`x.world.json?v=${vA}&e=1#f`),
+      new AbortController(),
+      new AbortController(),
+    ];
     const pb = openV(`delivery.json?v=${vA}&z=2#h`, bc.signal);
     bc.abort();
     const ae = { name: 'AbortError' };
     const [, , c, d] = await Promise.all([
-      assert.rejects(assembleWorldZip(zUrl, { fetchFn: localFetch, signal: bc.signal }), ae),
+      assert.rejects(zCopy(bc.signal), ae),
       assert.rejects(pb, ae),
       openV(`delivery.json?v=${vA}`),
       openV(`x.world.json?v=${vB}`),
     ]);
     assert.deepEqual(reqs, [`${xb}/delivery.json?v=${vA}`, `${xb}/delivery.json?v=${vB}`]);
-    const [uA, uC, uD] = await Promise.all([a, c, d].map((r) => r.ensureBlobUrl('x.bin')));
-    assert.equal(uA, uC);
-    assert.ok(uA !== uD && c.inventory.files[0].sha256 !== d.inventory.files[0].sha256);
-    const revs = [a, c, d].map((x) => (x.dispose(), [...rev]));
-    assert.deepEqual(revs, [[], [uA], [uA, uD]]);
+    const [lA, lC, lD] = await Promise.all([a, c, d].map((r) => r.acquireBlobUrl('x.bin')));
+    assert.ok(
+      lA.url === lC.url &&
+        lA.url !== lD.url &&
+        c.inventory.files[0].sha256 !== d.inventory.files[0].sha256,
+    );
+    assert.deepEqual((lA.release(), rev), []);
+    assert.deepEqual((lC.release(), rev), [lA.url]);
+    hold = true;
+    const pStale = a.acquireBlobUrl('x.bin', { signal: sc.signal });
+    await tick();
+    sc.abort();
+    await assert.rejects(pStale, ae);
+    const lFresh = await a.acquireBlobUrl('x.bin');
+    releaseStale?.();
+    await tick();
+    assert.equal(a.resolveBlobUrl(`${xb}/x.bin`), lFresh.url);
+    lFresh.release();
+    lD.release();
+    assert.equal(made.length, rev.length);
+    [a, c, d].forEach((x) => x.dispose());
     (await openV(`delivery.json?v=${vA}`)).dispose();
     assert.equal(reqs.filter((r) => /delivery\.json/u.test(r)).length, 3);
   } finally {
+    URL.createObjectURL = prevC;
     URL.revokeObjectURL = prevR;
   }
   fs.unlinkSync(path.join(dir, texPath));
@@ -236,16 +282,26 @@ try {
 }
 
 try {
-  // 2. 64MB LRU GLB buffer cache eviction.
-  const prevFetch = globalThis.fetch;
-  const half = 32 * 1024 * 1024;
-  let fetches = 0;
-  globalThis.fetch = async (u) => ({
-    ok: true,
-    status: 200,
-    headers: new Headers(),
-    arrayBuffer: async () => ((fetches += 1), new ArrayBuffer(u.endsWith('c.glb') ? 1 : half)),
-  });
+  // 2. 64MB byte + count LRU GLB buffer cache, pinning, waiter separation & backpressure.
+  const [prevFetch, half, wc, bpAbort] = [
+    globalThis.fetch,
+    32 * 1024 * 1024,
+    new AbortController(),
+    new AbortController(),
+  ];
+  let [fetches, releaseWait, blockedDone] = [0, null, false];
+  globalThis.fetch = async (u) => (
+    u.endsWith('wait.glb') && (await new Promise((r) => (releaseWait = r))),
+    {
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      arrayBuffer: async () => (
+        (fetches += 1),
+        new ArrayBuffer(u.includes('tiny') || u.endsWith('c.glb') ? 1 : half)
+      ),
+    }
+  );
   try {
     const b1 = await fetchGlbBuffer('https://cache.test/a.glb');
     await fetchGlbBuffer('https://cache.test/b.glb');
@@ -255,6 +311,28 @@ try {
     assert.equal(fetches, 3);
     await fetchGlbBuffer('https://cache.test/b.glb');
     assert.equal(fetches, 4);
+    const [pA, pB] = await Promise.all(
+      ['a', 'b'].map((k) => acquireGlbBuffer(`https://cache.test/${k}.glb`)),
+    );
+    const pBlocked = acquireGlbBuffer('https://cache.test/c.glb').then(
+      (l) => ((blockedDone = true), l),
+    );
+    const pBpAbort = acquireGlbBuffer('https://cache.test/d.glb', { signal: bpAbort.signal });
+    (bpAbort.abort(), await assert.rejects(pBpAbort, { name: 'AbortError' }));
+    (await new Promise((r) => setTimeout(r, 10)), assert.equal(blockedDone, false));
+    (pA.release(), (await pBlocked).release(), pB.release(), assert.equal(blockedDone, true));
+    const [pw1, pw2] = [
+      acquireGlbBuffer('https://cache.test/wait.glb', { signal: wc.signal }),
+      acquireGlbBuffer('https://cache.test/wait.glb'),
+    ];
+    (wc.abort(),
+      await assert.rejects(pw1, { name: 'AbortError' }),
+      releaseWait?.(),
+      (await pw2).release());
+    for (let i = 0; i <= MAX_GLB_CACHE_ENTRIES; i += 1)
+      await fetchGlbBuffer(`https://cache.test/tiny-${i}.glb`);
+    const beforeEvict = fetches;
+    (await fetchGlbBuffer('https://cache.test/tiny-0.glb'), assert.equal(fetches, beforeEvict + 1));
   } finally {
     globalThis.fetch = prevFetch;
   }
@@ -366,17 +444,24 @@ try {
         }
         {
           const seen: string[] = [];
-          const o = 'https://t.local/media/catalog/worlds/mp/';
-          const fetchFn = async (u: RequestInfo | URL) => {
-            const p = new URL(String(u), o).pathname; seen.push(p);
-            if (p.endsWith('/delivery.json')) return new Response(JSON.stringify({ schemaVersion: 1, id: 'mp', baseDir: 'worlds/mp', files: payload.mpFiles }));
-            return payload.mpMap[p] ? new Response(Uint8Array.from(atob(payload.mpMap[p]), (c) => c.charCodeAt(0))) : new Response(null, { status: 404 });
-          };
-          const dlv = await openWorldDelivery(o + 'delivery.json?v=dddddddddddd', { fetchFn, loadGlbImpl: loadGlbFromCache });
-          let hasTex = false;
-          (await dlv.loadGlb(o + 'world.glb')).scene.traverse((n: any) => { if (n.material?.map) hasTex = true; });
-          ok(hasTex && !seen.includes('/media/catalog/worlds/mp/world.glb') && !seen.includes('/media/catalog/worlds/mp/textures/t.png'), 'multipart glb');
-          dlv.dispose();
+          let cUrl = 0, rUrl = 0;
+          const [origC, origR] = [URL.createObjectURL, URL.revokeObjectURL];
+          [URL.createObjectURL, URL.revokeObjectURL] = [(b) => ((cUrl += 1), origC.call(URL, b)), (u) => ((rUrl += 1), origR.call(URL, u))];
+          try {
+            const o = 'https://t.local/media/catalog/worlds/mp/';
+            const fetchFn = async (u: RequestInfo | URL) => {
+              const p = new URL(String(u), o).pathname; seen.push(p);
+              if (p.endsWith('/delivery.json')) return new Response(JSON.stringify({ schemaVersion: 1, id: 'mp', baseDir: 'worlds/mp', files: payload.mpFiles }));
+              return payload.mpMap[p] ? new Response(Uint8Array.from(atob(payload.mpMap[p]), (c) => c.charCodeAt(0))) : new Response(null, { status: 404 });
+            };
+            const dlv = await openWorldDelivery(o + 'delivery.json?v=dddddddddddd', { fetchFn, loadGlbImpl: loadGlbFromCache });
+            let hasTex = false;
+            (await dlv.loadGlb(o + 'world.glb')).scene.traverse((n: any) => { if (n.material?.map) hasTex = true; });
+            ok(hasTex && cUrl > 0 && cUrl === rUrl && !seen.includes('/media/catalog/worlds/mp/world.glb') && !seen.includes('/media/catalog/worlds/mp/textures/t.png'), 'multipart glb cold lease');
+            const coldC = cUrl; await dlv.loadGlb(o + 'world.glb');
+            ok(cUrl > coldC && cUrl === rUrl, 'multipart glb warm reacquire');
+            dlv.dispose();
+          } finally { [URL.createObjectURL, URL.revokeObjectURL] = [origC, origR]; }
         }
         return { ok: true, glErr: renderer.getContext().getError() };
       } finally { renderer.dispose(); renderer.forceContextLoss(); }

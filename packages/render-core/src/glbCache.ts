@@ -1,4 +1,4 @@
-import { fetchGlbBuffer } from './glbBuffers';
+import { acquireGlbBuffer } from './glbBuffers';
 import { LoadingManager } from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { attachMeshoptDecoder } from './meshoptDecoder';
@@ -58,16 +58,29 @@ export const loadGlbFromCache = async (
       buffer: ArrayBuffer,
       resourcePath: string,
       signal?: AbortSignal,
-    ) => Promise<void>;
+    ) => Promise<(() => void) | void>;
   } = {},
 ): Promise<GLTF> => {
   trackSharedTextureUrlQuery(src);
-  const buffer = await fetchGlbBuffer(src, { onProgress, signal, fetchFn });
-  const resourcePath = resolveResourcePath(src);
-  if (prepareBuffer) await prepareBuffer(buffer, resourcePath, signal);
-  const loader = await attachMeshoptDecoder(createScopedLoader(searchOf(src), resolveUrl));
-  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  const gltf = await loader.parseAsync(buffer, resourcePath);
-  prepareAshfoxTemplate(gltf.scene);
-  return gltf;
+  const { buffer, release: releaseBuffer } = await acquireGlbBuffer(src, {
+    onProgress,
+    signal,
+    fetchFn,
+  });
+  let releasePrepared: (() => void) | undefined;
+  try {
+    const resourcePath = resolveResourcePath(src);
+    if (prepareBuffer) {
+      const cleanup = await prepareBuffer(buffer, resourcePath, signal);
+      if (typeof cleanup === 'function') releasePrepared = cleanup;
+    }
+    const loader = await attachMeshoptDecoder(createScopedLoader(searchOf(src), resolveUrl));
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const gltf = await loader.parseAsync(buffer, resourcePath);
+    prepareAshfoxTemplate(gltf.scene);
+    return gltf;
+  } finally {
+    releasePrepared?.();
+    releaseBuffer();
+  }
 };
