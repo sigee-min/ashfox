@@ -137,6 +137,7 @@ export const bundleLandingAndStudio = async ({
   assets.studioJs = `/static/${studioName}`;
   const catalog = JSON.parse(catalogRaw);
 
+  const tCopyStart = performance.now();
   await rm(path.join(outputRoot, 'media/catalog'), { recursive: true, force: true });
   await Promise.all([
     writeFile(path.join(outputRoot, 'static', viewerName), viewerBytes),
@@ -164,6 +165,9 @@ export const bundleLandingAndStudio = async ({
         )
       : Promise.resolve(),
   ]);
+  console.log(
+    `Copied site catalog & docs delivery (${((performance.now() - tCopyStart) / 1000).toFixed(2)}s)`,
+  );
   return { catalog, stdlibMeta: { total: stdlibCatalog.length } };
 };
 

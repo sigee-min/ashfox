@@ -1,9 +1,15 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import landingCatalog from '../../../../scripts/landing/catalog.js';
 import { exists, walk } from './fs.mjs';
 
 import { DOMAIN_IDS, is3dDomain } from '../../../../scripts/landing/domains.js';
+const require = createRequire(import.meta.url);
+const {
+  WORLD_PART_MAX_BYTES,
+  validateWorldDelivery,
+} = require('../../../../scripts/landing/worldDelivery.js');
 const { ASSET_CATALOG } = landingCatalog;
 
 const VALID_STD_DOMAINS = new Set([
@@ -27,6 +33,52 @@ const verifyCatalogHref = async (outputRoot, failures, href, label, requireVersi
   }
 };
 
+const checkWorldDelivery = async (entry, outputRoot, failures) => {
+  if (entry.downloadHref !== undefined) {
+    failures.push(`World catalog entry must not expose downloadHref: ${entry.id}`);
+  }
+  if (!entry.deliveryHref) {
+    failures.push(`World catalog entry missing deliveryHref: ${entry.id}`);
+    return;
+  }
+  await verifyCatalogHref(outputRoot, failures, entry.deliveryHref, 'delivery');
+  const deliveryPath = path.join(outputRoot, entry.deliveryHref.split('?')[0]);
+  if (!(await exists(deliveryPath))) return;
+  let inventory;
+  try {
+    inventory = validateWorldDelivery(JSON.parse(await readFile(deliveryPath, 'utf8')), entry.id);
+  } catch (err) {
+    failures.push(`Invalid world delivery for ${entry.id}: ${err.message}`);
+    return;
+  }
+  const worldDir = path.join(outputRoot, 'media/catalog', inventory.baseDir);
+  if (await exists(`${worldDir}.zip`)) {
+    failures.push(`Forbidden monolithic world ZIP present: ${inventory.baseDir}.zip`);
+  }
+  for (const file of await walk(worldDir)) {
+    const info = await stat(file);
+    if (info.size > WORLD_PART_MAX_BYTES) {
+      failures.push(`Unsplit world file exceeds 16 MiB part cap (${info.size} B): ${file}`);
+    }
+  }
+  const checkTarget = async (href, expectedSize, label) => {
+    await verifyCatalogHref(outputRoot, failures, href, label);
+    const target = path.join(outputRoot, href.split('?')[0]);
+    if (!(await exists(target))) return;
+    const actual = (await stat(target)).size;
+    if (actual !== expectedSize) {
+      failures.push(`World delivery size mismatch for ${label}: ${actual} !== ${expectedSize}`);
+    }
+  };
+  await Promise.all(
+    inventory.files.flatMap((file) =>
+      file.parts
+        ? file.parts.map((p, i) => checkTarget(p.url, p.size, `${file.path}[${i}]`))
+        : [checkTarget(file.url, file.size, file.path)],
+    ),
+  );
+};
+
 const checkCatalogEntry = async (entry, outputRoot, actualDomainCounts, failures) => {
   if (!DOMAIN_IDS.includes(entry.domain)) {
     failures.push(`Unknown catalog domain: ${entry.domain}`);
@@ -35,7 +87,9 @@ const checkCatalogEntry = async (entry, outputRoot, actualDomainCounts, failures
   actualDomainCounts[entry.domain] = (actualDomainCounts[entry.domain] || 0) + 1;
   const checks = [
     verifyCatalogHref(outputRoot, failures, entry.outputHref, 'output'),
-    verifyCatalogHref(outputRoot, failures, entry.downloadHref, 'download'),
+    entry.domain === 'world'
+      ? checkWorldDelivery(entry, outputRoot, failures)
+      : verifyCatalogHref(outputRoot, failures, entry.downloadHref, 'download'),
     exists(path.join(outputRoot, entry.sourceHref)).then(
       (ok) => ok || failures.push(`Missing catalog source: ${entry.sourceHref}`),
     ),
