@@ -896,4 +896,86 @@ registerTest(
       );
     }
   });
+  // #3411: procedural atlas source identity includes value.material across orders, gutters, and overrides.
+  const tBase = testSurfaceCatalog.surfaces.find(
+    (e) => e.recipe.id === 'arch_deepslate_tile_texture',
+  )!;
+  assert.ok(tBase && tBase.recipe.schema === 'surface_texture');
+  const tPx = 128 as const;
+  const tRec = tBase.recipe.value;
+  const mkT = (id: string, material: string, over?: { roughness?: number; metallic?: number }) => ({
+    ...tBase,
+    id,
+    value: { ...tBase.value, material, ...over },
+  });
+  const [cer, stn] = [mkT('t_cer', 'ceramic_tile'), mkT('t_stn', 'stone')];
+  const cerOv = mkT('t_cer_ov', 'ceramic_tile', { roughness: 0.25, metallic: 0.5 });
+  const bakeRef = (mat: string) => {
+    const s = bakePbrSurfaceTile(tRec, tPx, DEFAULT_ASHFOX_SETTINGS.blocks, 1, mat, false);
+    const n = tileSurfaceNormals(mat, new Map([[mat, s]]));
+    const [mr, norm] = [new Uint8Array(tPx * tPx * 4), new Uint8Array(tPx * tPx * 4)];
+    const invR = 1 / tRec.relief;
+    const met = Math.round(Math.max(0, Math.min(1, tRec.metallic)) * 255);
+    const u = (v: number) => Math.round((v * 0.5 + 0.5) * 255);
+    for (let i = 0; i < tPx * tPx; i += 1) {
+      const [o, o3] = [i * 4, i * 3];
+      mr.set(
+        [
+          Math.round(s.ao[i]! * 255),
+          Math.round(Math.max(0.04, Math.min(1, s.roughness[i]!)) * 255),
+          met,
+          Math.round(s.height[i]! * invR * 255),
+        ],
+        o,
+      );
+      norm.set(
+        [u(n[o3]!), u(n[o3 + 1]!), u(n[o3 + 2]!), Math.round(s.basinPotential![i]! * 255)],
+        o,
+      );
+    }
+    return [s.rgba, mr, norm] as const;
+  };
+  const refs = new Map([
+    ['ceramic_tile', bakeRef('ceramic_tile')],
+    ['stone', bakeRef('stone')],
+  ]);
+  for (let ch = 0; ch < 3; ch += 1)
+    assert.notDeepEqual(refs.get('ceramic_tile')![ch], refs.get('stone')![ch]);
+  const tCfg = { world: { terrainTilePx: tPx } };
+  for (const g of [0, 4]) {
+    for (const recs of [
+      [cer, stn],
+      [stn, cer],
+      [cer, cer, cerOv, stn],
+    ]) {
+      const at = g === 0 ? packSurfaceAtlas(recs, tCfg) : packGutteredSurfaceAtlas(recs, tCfg, g);
+      const spec = terrainAtlasSpec(tPx, recs.length, g);
+      const imgs = [at.baseColorPng, at.metallicRoughnessPng, at.normalPng].map((p) =>
+        decodePngBytesRgba(p.bytes)!,
+      );
+      recs.forEach((r, slot) => {
+        const ox = (slot % spec.cols) * spec.slotPx + spec.gutterPx;
+        const oy = Math.floor(slot / spec.cols) * spec.slotPx + spec.gutterPx;
+        for (let ch = 0; ch < 3; ch += 1) {
+          const [img, want] = [imgs[ch]!, refs.get(r.value.material)![ch]!];
+          const ov = ch === 1 && r === cerOv ? [64, 128] : undefined;
+          for (let y = 0; y < tPx; y += 1) {
+            for (let x = 0; x < tPx; x += 1) {
+              const [d, s] = [((oy + y) * img.width + ox + x) * 4, (y * tPx + x) * 4];
+              assert.equal(img.rgba[d], want[s]);
+              assert.equal(img.rgba[d + 1], ov ? ov[0] : want[s + 1]);
+              assert.equal(img.rgba[d + 2], ov ? ov[1] : want[s + 2]);
+              assert.equal(img.rgba[d + 3], want[s + 3]);
+            }
+          }
+        }
+      });
+    }
+  }
+  const pmCer = { ...pbrRec, id: 'pm_cer', value: { ...pbrRec.value, material: 'ceramic_tile' } };
+  const pmStn = { ...pbrRec, id: 'pm_stn', value: { ...pbrRec.value, material: 'stone' } };
+  assert.deepEqual(
+    packSurfaceAtlas([pmCer, pmStn], tCfg),
+    packSurfaceAtlas([pmCer, { ...pmCer, id: 'pm_cer2' }], tCfg),
+  );
 }
