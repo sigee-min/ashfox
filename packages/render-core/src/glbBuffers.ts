@@ -270,8 +270,8 @@ export const acquireGlbBuffer = async (
     readonly fetchFn?: typeof fetch;
   } = {},
 ): Promise<GlbBufferLease> => {
+  if (signal?.aborted) throw abortError();
   if (fetchFn) {
-    if (signal?.aborted) throw abortError();
     const response = await fetchFn(src, { signal });
     if (!response.ok) throw new Error(`Failed to fetch GLB (${response.status}): ${src}`);
     const buffer = await readWithProgress(response, onProgress);
@@ -285,7 +285,6 @@ export const acquireGlbBuffer = async (
   let existing = inflightFetches.get(src);
   if (existing) onProgress?.(0.25);
   else {
-    if (signal?.aborted) throw abortError();
     evictUnpinned(1, 1);
     if (!hasCapacity(1, 1) && hasPinned()) {
       await waitForCapacity(signal);

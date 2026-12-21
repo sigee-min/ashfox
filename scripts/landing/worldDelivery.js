@@ -328,20 +328,23 @@ const readSplitFileBlob = async (entry, { fetchFn, signal, limit }) => {
   const verifier = createByteVerifier(entry.size, entry.sha256, entry.path);
   const ready = new Map();
   const blobParts = new Array(count);
-  const localAbort = new AbortController();
-  const onParentAbort = () => localAbort.abort();
-  signal?.addEventListener('abort', onParentAbort, { once: true });
-  let nextFetch = 0;
-  let nextCommit = 0;
-  let reservedBytes = 0;
-  let inflight = 0;
-  let failed = null;
   let notify = null;
   const wake = () => {
     const fn = notify;
     notify = null;
     fn?.();
   };
+  const localAbort = new AbortController();
+  const onParentAbort = () => {
+    localAbort.abort();
+    wake();
+  };
+  signal?.addEventListener('abort', onParentAbort, { once: true });
+  let nextFetch = 0;
+  let nextCommit = 0;
+  let reservedBytes = 0;
+  let inflight = 0;
+  let failed = null;
   const drainReady = () => {
     while (ready.has(nextCommit)) {
       const bytes = ready.get(nextCommit);
@@ -613,6 +616,7 @@ const openWorldDelivery = async (
   };
 
   const prepareBuffer = async (buffer, resourcePath, prepSignal, isTextureLive) => {
+    if (prepSignal?.aborted || closed) throw abortError();
     const refs = extractGlbTextureRefs(buffer);
     const needed = new Set();
     for (const [uri, samplerKeys] of refs) {
@@ -621,14 +625,13 @@ const openWorldDelivery = async (
         shared.origin,
       );
       const entry = byCleanUrl.get(resolved);
-      if (!entry?.parts) continue;
+      if (!entry) continue;
       if (isTextureLive && [...samplerKeys].every((sk) => isTextureLive(uri, sk))) continue;
       needed.add(entry.path);
     }
     if (needed.size === 0) return () => {};
     const localAbort = new AbortController();
     const onParentAbort = () => localAbort.abort();
-    if (prepSignal?.aborted || closed) throw abortError();
     prepSignal?.addEventListener('abort', onParentAbort, { once: true });
     const leases = [];
     let cancelled = false;
