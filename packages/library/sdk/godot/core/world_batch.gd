@@ -130,6 +130,7 @@ class AshfoxWorldBatch:
 	class SurfaceMesh extends ArrayMesh:
 		var water_bodies: Dictionary = {}
 		var surface_tables: Dictionary = {}
+		var water_error: String = ""
 
 	static func _water_streams(arrays: Array, attrs: Dictionary, doc: Dictionary, data: PackedByteArray, n: int) -> bool:
 		var flow := _read_attribute_accessor(doc, data, attrs["TEXCOORD_1"], 2, false, n)
@@ -186,6 +187,29 @@ class AshfoxWorldBatch:
 					break
 		return slots
 
+	static func _parse_water_body_index(prim: Dictionary, materials: Array, surface: int) -> Dictionary:
+		var ctx := "water surface %d" % surface
+		if not prim.has("material"):
+			return {"status": "none", "index": -1, "error": ""}
+		var slot := _index(prim["material"])
+		if slot < 0 or slot >= materials.size() or not materials[slot] is Dictionary:
+			return {"status": "error", "index": -1, "error": "%s: invalid water material index %s" % [ctx, str(prim["material"])]}
+		var mat_doc: Dictionary = materials[slot]
+		if not mat_doc.has("extras"):
+			return {"status": "none", "index": -1, "error": ""}
+		var extras: Variant = mat_doc["extras"]
+		if not extras is Dictionary:
+			return {"status": "error", "index": -1, "error": "%s: malformed material extras" % ctx}
+		if not (extras as Dictionary).has("ashfoxWater"):
+			return {"status": "none", "index": -1, "error": ""}
+		var config: Variant = (extras as Dictionary)["ashfoxWater"]
+		if not config is Dictionary:
+			return {"status": "error", "index": -1, "error": "%s: malformed extras.ashfoxWater" % ctx}
+		var cfg_dict: Dictionary = config
+		if not cfg_dict.has("bodyIndex"):
+			return {"status": "error", "index": -1, "error": "%s: missing extras.ashfoxWater.bodyIndex" % ctx}
+		return AshfoxWorldHandle._resolve_water_body(cfg_dict["bodyIndex"], true, [], ctx, false)
+
 	static func _bind_surface(rebuilt: SurfaceMesh, mesh: ArrayMesh, s: int, prim: Dictionary, doc: Dictionary, data: PackedByteArray, views: Dictionary) -> bool:
 		var attrs: Dictionary = prim.get("attributes", {})
 		var n := mesh.surface_get_array_len(s)
@@ -203,10 +227,11 @@ class AshfoxWorldBatch:
 				return false
 		var arrays := mesh.surface_get_arrays(s)
 		var flags := mesh.surface_get_format(s)
-		var index := int(prim.get("material", -1))
+		var index := _index(prim.get("material", -1))
 		var materials: Array = doc.get("materials", [])
-		if index >= 0 and index < materials.size():
-			var atlas: Dictionary = materials[index].get("extras", {}).get("ashfoxTerrainArray", {})
+		if index >= 0 and index < materials.size() and materials[index] is Dictionary:
+			var mat_extras: Variant = materials[index].get("extras")
+			var atlas: Dictionary = mat_extras.get("ashfoxTerrainArray", {}) if mat_extras is Dictionary and mat_extras.get("ashfoxTerrainArray") is Dictionary else {}
 			if not atlas.is_empty():
 				rebuilt.surface_tables[s] = atlas
 			if attrs.has("_POM_BOUNDS") and atlas.has("rects"):
@@ -221,10 +246,12 @@ class AshfoxWorldBatch:
 		if attrs.has("_WATER_MOTION"):
 			if not _water_streams(arrays, attrs, doc, data, n):
 				return false
-			var slot: int = int(prim.get("material", -1))
-			if slot >= 0 and slot < doc.get("materials", []).size():
-				var config: Dictionary = doc.materials[slot].get("extras", {}).get("ashfoxWater", {})
-				rebuilt.water_bodies[s] = int(config.get("bodyIndex", 0))
+			var water_body := _parse_water_body_index(prim, materials, s)
+			if water_body["status"] == "error":
+				rebuilt.water_error = str(water_body["error"])
+				return false
+			if water_body["status"] == "body":
+				rebuilt.water_bodies[s] = int(water_body["index"])
 			flags |= Mesh.ARRAY_FORMAT_CUSTOM1 | Mesh.ARRAY_FORMAT_CUSTOM2 | Mesh.ARRAY_FORMAT_CUSTOM3
 			for shift in [Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT, Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT, Mesh.ARRAY_FORMAT_CUSTOM3_SHIFT]:
 				flags = _custom_format(flags, shift, 0, Mesh.ARRAY_CUSTOM_RGBA_FLOAT)
@@ -250,6 +277,8 @@ class AshfoxWorldBatch:
 		var meshes: Array = doc.get("meshes", [])
 		if mi == null or mi.mesh == null or mesh_idx < 0 or mesh_idx >= meshes.size():
 			return false
+		if mi.has_meta("ashfox_water_error"):
+			mi.remove_meta("ashfox_water_error")
 		var prims: Array = meshes[mesh_idx].get("primitives", [])
 		var surf_count: int = mi.mesh.get_surface_count()
 		var streams := _mesh_streams(prims, surf_count)
@@ -262,6 +291,8 @@ class AshfoxWorldBatch:
 		for s in range(surf_count):
 			var prim: Dictionary = prims[s] if s < prims.size() else {}
 			if not _bind_surface(rebuilt, mi.mesh, s, prim, doc, bin_chunk, views):
+				if not rebuilt.water_error.is_empty():
+					mi.set_meta("ashfox_water_error", "%s on %s" % [rebuilt.water_error, str(mi.name)])
 				return false
 		mi.mesh = rebuilt
 		mi.set_instance_shader_parameter("has_sky_exposure", 1.0 if streams.has("_SKY_EDGE") else 0.0)
