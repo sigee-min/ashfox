@@ -11,6 +11,7 @@
  * accounted for as either an accepted parcel or an explicit residual polygon within `areaTol`.
  */
 
+import { placementCorners } from './footprint';
 import {
   ParcelTopologyError,
   canonicalizeRing,
@@ -937,52 +938,98 @@ export const subdivideCorridorFace = (
   };
 };
 
-/**
- * Fits a realizable structure pose inside a convex CCW parcel polygon with independent nonnegative
- * front/side/rear setbacks and an interior entry link. Every `subdivideCorridorFace` strategy emits
- * convex CCW cells, so checking the four corners of the expanded clearance envelope enforces
- * whole-envelope (and footprint) containment. Returns conservative integer voxel bounds.
- */
-export const fitPoseInParcel = (
-  parcel: OrientedParcel,
-  footprint: readonly [number, number],
-  setbacks: readonly [number, number, number] = [0, 0, 0],
-): FittedParcelPose | null => {
+/** Inclusive boundary tolerance in metres for parcel-envelope containment checks. */
+const ENVELOPE_TOL = 1e-4;
+
+const assertConvexCcwParcel = (parcel: OrientedParcel): void => {
   if (!isConvexCcwRing(parcel.outer)) {
     throw new ParcelTopologyError(
       'parcel.non_convex',
       `Parcel ${parcel.id} outer ring must be a convex CCW polygon`,
     );
   }
-  const [fw, fd] = footprint;
+};
+
+/**
+ * Shared containment authority for both the continuous fitter and final aligned building sites.
+ * Checks the Minkowski sum of the footprint corners with the parcel-frame setback box
+ * `[-sideSet, sideSet] x [-frontSet, rearSet]` against a convex CCW parcel ring.
+ */
+const checkEnvelopeInParcel = (
+  parcel: OrientedParcel,
+  corners: readonly Pt2[],
+  setbacks: readonly [number, number, number],
+): { readonly entryDistanceM: number } | null => {
+  assertConvexCcwParcel(parcel);
   const [frontSet, sideSet, rearSet] = setbacks;
-  if (fw + sideSet * 2 > parcel.frontageLength + 1e-4) return null;
+  const [nx, nz] = parcel.inwardNormal;
+  const tx = nz;
+  const tz = -nx;
+  const [ex, ez] = parcel.entryPoint;
+  const sides = sideSet === 0 ? [0] : [-sideSet, sideSet];
+  const depths = frontSet === 0 && rearSet === 0 ? [0] : [-frontSet, rearSet];
+  const shifts: Pt2[] = sides.flatMap((s) =>
+    depths.map((d): Pt2 => [tx * s + nx * d, tz * s + nz * d]),
+  );
+  let minV = Infinity;
+  for (const [px, pz] of corners) {
+    minV = Math.min(minV, (px - ex) * nx + (pz - ez) * nz);
+    if (!shifts.every(([ox, oz]) => pointInRing([px + ox, pz + oz], parcel.outer, ENVELOPE_TOL))) {
+      return null;
+    }
+  }
+  return { entryDistanceM: Math.max(0, minV) };
+};
+
+/**
+ * Verifies that a final building site (center, facing, footprint) keeps its front/side/rear
+ * clearance envelope inside the convex CCW parcel polygon in the parcel frame.
+ */
+export const checkSiteInParcel = (
+  parcel: OrientedParcel,
+  center: Pt2,
+  facingDeg: number,
+  footprint: readonly [number, number],
+  setbacks: readonly [number, number, number] = [0, 0, 0],
+): { readonly entryDistanceM: number } | null =>
+  checkEnvelopeInParcel(
+    parcel,
+    placementCorners({ position: [center[0], 0, center[1]], facingDeg, footprint }),
+    setbacks,
+  );
+
+/**
+ * Fits a realizable structure pose inside a convex CCW parcel polygon with independent nonnegative
+ * front/side/rear setbacks and an interior entry link. Every `subdivideCorridorFace` strategy emits
+ * convex CCW cells, so checking the expanded clearance envelope enforces whole-envelope
+ * (and footprint) containment. Returns conservative integer voxel bounds.
+ */
+export const fitPoseInParcel = (
+  parcel: OrientedParcel,
+  footprint: readonly [number, number],
+  setbacks: readonly [number, number, number] = [0, 0, 0],
+): FittedParcelPose | null => {
+  assertConvexCcwParcel(parcel);
+  const [fw, fd] = footprint;
+  const [frontSet, sideSet] = setbacks;
+  if (fw + sideSet * 2 > parcel.frontageLength + ENVELOPE_TOL) return null;
   const [nx, nz] = parcel.inwardNormal;
   const tx = nz;
   const tz = -nx;
   const entry = parcel.entryPoint;
   const hw = fw * 0.5;
   const hd = fd * 0.5;
-  const sideExt = hw + sideSet;
-  const frontExt = hd + frontSet;
-  const rearExt = hd + rearSet;
   const maxTryDepth = Math.max(0, parcel.obb.depth);
   for (let extra = 0; extra <= Math.min(8, maxTryDepth); extra += 0.5) {
     const shiftIn = frontSet + hd + extra;
     const center: Pt2 = [entry[0] + nx * shiftIn, entry[1] + nz * shiftIn];
-    const envelope: Pt2[] = [
-      [center[0] - tx * sideExt - nx * frontExt, center[1] - tz * sideExt - nz * frontExt],
-      [center[0] + tx * sideExt - nx * frontExt, center[1] + tz * sideExt - nz * frontExt],
-      [center[0] + tx * sideExt + nx * rearExt, center[1] + tz * sideExt + nz * rearExt],
-      [center[0] - tx * sideExt + nx * rearExt, center[1] - tz * sideExt + nz * rearExt],
-    ];
-    if (!envelope.every((p) => pointInRing(p, parcel.outer, 1e-4))) continue;
     const corners: Pt2[] = [
       [center[0] - tx * hw - nx * hd, center[1] - tz * hw - nz * hd],
       [center[0] + tx * hw - nx * hd, center[1] + tz * hw - nz * hd],
       [center[0] + tx * hw + nx * hd, center[1] + tz * hw + nz * hd],
       [center[0] - tx * hw + nx * hd, center[1] - tz * hw + nz * hd],
     ];
+    if (!checkEnvelopeInParcel(parcel, corners, setbacks)) continue;
     let minX = Infinity;
     let maxX = -Infinity;
     let minZ = Infinity;

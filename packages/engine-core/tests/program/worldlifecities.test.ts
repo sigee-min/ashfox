@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import * as pf from '../../src/compiler/world/parcelFaces';
 import {
+  checkSiteInParcel,
   fitPoseInParcel,
   subdivideCorridorFace,
   type ParcelRecipe,
 } from '../../src/compiler/world/parcelSplit';
-import { assertTierPlanShapes } from '../support/villageplans';
+import { placeRequestedBuildings } from '../../src/compiler/world/village/planRequests';
+import { LocalSites, type SitePlanCtx } from '../../src/compiler/world/village/siteCheck';
+import { parseWorldSource } from '../../src/project/world';
+import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
+import { FLAT_TEST_TERRAIN, assertTierPlanShapes } from '../support/villageplans';
 
 // Split from worldlife.test.ts by settlement tier: walled cities and metropolises lay out
 // the largest village plans, so they compile in their own unit.
@@ -209,4 +214,67 @@ for (const [p, sb, exp] of fitCases) {
 }
 const notch = mkP(pts(0, 0, 10, 0, 10, 6, 6, 6, 6, 3, 4, 3, 4, 6, 0, 6), [5, 0], [0, 1], 10);
 assert.throws(() => fitPoseInParcel(notch, [4, 4], [1, 0, 0]), /convex CCW/);
+// Issue #3365: validate final snapped & grid-aligned SiteBox clearance before ranking.
+const r45 = (x: number, z: number): pf.Pt2 => [(x - z) * Math.SQRT1_2, (x + z) * Math.SQRT1_2];
+const dOuter = pts(-2.5, 0, 2.5, 0, 2.5, 5, -2.5, 5).map(([x, z]) => r45(x, z));
+const diagP = { ...mkP(dOuter, [0, 0], r45(0, 1), 5), frontageAngleDeg: 135 };
+const diagFit = fitPoseInParcel(diagP, [4, 4], [0, 0, 0])!;
+assert.ok(Math.hypot(diagFit.center[0] + Math.SQRT2, diagFit.center[1] - Math.SQRT2) < 1e-6);
+assert.equal(checkSiteInParcel(diagP, diagFit.center, 180, [4, 4], [0, 0, 0]), null);
+const pSrc = `ashfox 1\nworld p { ${VILLAGE_TREE_IMPORTS} ${FLAT_TEST_TERRAIN} settlement v { at = (0, 0); radius = 24; tier = village; plan = main_street; } }`;
+const pSpec = parseWorldSource(pSrc, 'p.ashfox');
+const theme = compileTestWorld(pSpec).settlements[0]!.theme!;
+const [z64, h64, b64] = [
+  new Float32Array(4096),
+  new Float32Array(4096).fill(14),
+  new Uint8Array(4096),
+];
+const e0 = { chunkSize: 64, gridSize: 64, size: 64, cellSize: 1, seaLevel: 0 };
+const e1 = { heights: h64, baseHeights: h64, riverMask: z64, waterLevel: z64 };
+const env = { ...e0, ...e1, lockedPads: b64, roadMask: z64, roadSurface: b64 };
+const s0 = pSpec.settlements[0]!.span;
+const noHit = { hits: () => false, add: () => {} };
+const cat = new Map([['h', { id: 'h', size: [4, 4, 4] as const, file: 'h.ashfox' }]]);
+const r0 = { subdivision: 'obb' as const, axisWeights: [1, 1] as const, spacing: 0 };
+const r1 = { parcelArea: [60, 120] as const, frontageBounds: [15, 22] as const };
+const r2 = { ...r0, ...r1, uses: ['a'], contourBias: 0 };
+const plaza = { center: [50, 50] as const, plazaRadius: 0, plazaElevation: 14, radius: 28 };
+const z1 = { tier: 'village' as const, plan: 'main_street' as const, theme, waterEdges: [] };
+const zoning = { env, ...plaza, ...z1 };
+const c1 = { plazaCenter: plaza.center, plazaRadius: 0, plazaElevation: 14 };
+const c2 = { gradeAt: () => 14, nearestStreet: () => ({ dist: 1, elev: 14 }), anchors: [] };
+const c3 = { prior: { some: () => false }, world: { keepouts: noHit, corridors: noHit } };
+const c0 = { env, theme, zoning, ...c1, ...c2, ...c3 };
+const sp0 = { name: 'v', at: [0, 0] as const, radius: 28, safeZone: 28, span: s0 };
+const flatten = { ...pSpec.settlements[0]!.flatten, elevation: 14 };
+const ed0 = { rank: 'secondary' as const, width: 0, surface: 0, isStepped: false };
+const iso = (ox: number, oz: number, hw = 9, s = 0.25): pf.Pt2[] => [
+  [ox - hw - s * 2.414, oz - s],
+  [ox + hw + s * 2.414, oz - s],
+  [ox, oz + hw + s * Math.SQRT2],
+];
+const rows: [pf.Pt2[], readonly [number, number, number], number, readonly number[]][] = [
+  [iso(0, 0), [1, 1, 1], 180, [0, 3, 180]],
+  [iso(0.5, 0.5), [1, 1, 1], 180, [10, 5, 180]],
+  [iso(0, 0).map(([x, z]) => r45(x, z)), [1, 0, 1], 135, [4, 9, 180]],
+];
+for (const [ring, setbacks, facingDeg, exp] of rows) {
+  const local = new LocalSites();
+  const edges = ring.map((a, i) => ({
+    ...ed0,
+    id: `e${i}`,
+    fromId: `n${i}`,
+    toId: `n${(i + 1) % 3}`,
+    points: [a, ring[(i + 1) % 3]!],
+  }));
+  const buildings = [{ structure: 'h', alias: 'b', facingDeg, span: s0 }];
+  const spec = { ...sp0, flatten, recipe: { ...r2, setbacks }, buildings };
+  const ctx: SitePlanCtx = { ...c0, spec, edges, local };
+  assert.equal(
+    placeRequestedBuildings(ctx, cat, 'p.ashfox', 'last', () => {}),
+    null,
+  );
+  const p = local.entries[0]!.placement;
+  assert.deepEqual([p.position[0], p.position[2], p.facingDeg], exp);
+}
 console.log('worldlife city plan tests ok');
