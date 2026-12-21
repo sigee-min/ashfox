@@ -1,14 +1,15 @@
 import { clamp01, compareText } from '@ashfox/internal-contracts';
 import { fbm2d } from '../../../math/noise';
+import type { Vec3 } from '../../../model/identity';
+import type { ParcelField } from './parcels';
 import {
   hashCoord,
   ownerCell,
   PcgConstraintError,
   tileContains,
   type Bounds2,
-  type SourceSpan,
+  type PcgSourceSpan,
   type TileAddress,
-  type Vec3,
 } from './routes';
 
 const inOneRing = (tile: TileAddress, wx: number, wz: number): boolean =>
@@ -16,7 +17,6 @@ const inOneRing = (tile: TileAddress, wx: number, wz: number): boolean =>
   wx <= (tile.tx + 2) * tile.tileSize &&
   wz >= (tile.tz - 1) * tile.tileSize &&
   wz <= (tile.tz + 2) * tile.tileSize;
-import type { ParcelField } from './parcels';
 
 export interface SpeciesRule {
   readonly speciesId: string;
@@ -33,7 +33,7 @@ export interface SpeciesRule {
   readonly clusterFreq?: number;
   readonly clusterWeight?: number;
   readonly threshold?: number;
-  readonly source: SourceSpan;
+  readonly source: PcgSourceSpan;
 }
 
 const SPECIES_DEFAULTS = {

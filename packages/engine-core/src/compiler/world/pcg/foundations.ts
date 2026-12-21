@@ -1,6 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
+import type { Vec3 } from '../../../model/identity';
 import { placementCorners, placementWorldPoint, type PlacementBox } from '../footprint';
-import { hashCoord, PcgConstraintError, type SourceSpan, type Vec3 } from './routes';
+import { hashCoord, PcgConstraintError, type PcgSourceSpan } from './routes';
 import type { ParcelField, ResolvedParcel } from './parcels';
 
 export type SkirtKind = 'none' | 'plinth' | 'retaining' | 'pilings' | 'keel';
@@ -102,7 +103,7 @@ const sampleFootprintPerimeter = (
 const buildSkirt = (
   id: string,
   ownerCell: readonly [number, number],
-  source: SourceSpan,
+  source: PcgSourceSpan,
   baseY: number,
   supports: readonly CornerSupport[],
   embedDepth: number,

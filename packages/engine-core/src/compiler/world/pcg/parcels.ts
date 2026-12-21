@@ -1,3 +1,4 @@
+import type { Vec2, Vec3 } from '../../../model/identity';
 import {
   distToPlacementBox,
   placementCorners,
@@ -15,10 +16,8 @@ import {
   type BridgeSpan,
   type GradedSample,
   type RouteField,
-  type SourceSpan,
+  type PcgSourceSpan,
   type TileAddress,
-  type Vec2,
-  type Vec3,
 } from './routes';
 
 export type AccessMode = 'road' | 'water' | 'both' | 'any';
@@ -42,7 +41,7 @@ export interface ParcelIntent {
   readonly elevationPolicy: ElevationPolicy;
   readonly entryLocal?: Vec2;
   readonly archetypeHint: string;
-  readonly source: SourceSpan;
+  readonly source: PcgSourceSpan;
 }
 
 export interface ResolvedParcel {
@@ -66,7 +65,7 @@ export interface ResolvedParcel {
   readonly isMacro: boolean;
   readonly ownerCell: readonly [number, number];
   readonly archetypeHint: string;
-  readonly source: SourceSpan;
+  readonly source: PcgSourceSpan;
 }
 
 export interface ParcelSample extends GradedSample {

@@ -88,3 +88,49 @@ export {
   evaluateClimateTile,
   type PcgClimateTile,
 } from '../compiler/world/pcg/climate';
+export { type Vec2 } from '../model/identity';
+export {
+  PcgConstraintError,
+  solveRouteField,
+  type Bounds2,
+  type BridgeSpan,
+  type CompiledCorridor,
+  type GradedSample,
+  type RouteField,
+  type RouteIntent,
+  type RouteSolveOptions,
+  type RouteStation,
+  type PcgSourceSpan,
+  type StationQuery,
+  type TerrainField,
+  type TerrainSample,
+  type TileAddress,
+} from '../compiler/world/pcg/routes';
+export {
+  solveParcelField,
+  tileOwnedPlacements,
+  type AccessMode,
+  type ElevationPolicy,
+  type ParcelField,
+  type ParcelIntent,
+  type ParcelSample,
+  type ResolvedParcel,
+} from '../compiler/world/pcg/parcels';
+export {
+  solveFoundations,
+  type ArchetypeCandidate,
+  type ArchetypeRule,
+  type CornerSupport,
+  type FoundationOptions,
+  type FoundationPlan,
+  type SkirtDescriptor,
+  type SkirtKind,
+} from '../compiler/world/pcg/foundations';
+export {
+  measureEcologyClustering,
+  solveTileEcology,
+  type EcologyOptions,
+  type EcologyStats,
+  type SpeciesRule,
+  type VegetationPlacement,
+} from '../compiler/world/pcg/ecology';

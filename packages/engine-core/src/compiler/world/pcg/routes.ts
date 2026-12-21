@@ -1,10 +1,9 @@
 import { clamp01, compareText, smoothstep01 } from '@ashfox/internal-contracts';
 import { hash2d } from '../../../math/noise';
+import type { Vec2, Vec3 } from '../../../model/identity';
+import type { PcgFieldTileCoord } from './graph';
 
-export type Vec2 = readonly [number, number];
-export type Vec3 = readonly [number, number, number];
-
-export interface SourceSpan {
+export interface PcgSourceSpan {
   readonly file: string;
   readonly line: number;
   readonly column: number;
@@ -12,10 +11,10 @@ export interface SourceSpan {
 
 export class PcgConstraintError extends Error {
   readonly code: string;
-  readonly source: SourceSpan;
+  readonly source: PcgSourceSpan;
   readonly subjectId: string;
 
-  constructor(code: string, subjectId: string, source: SourceSpan, detail: string) {
+  constructor(code: string, subjectId: string, source: PcgSourceSpan, detail: string) {
     super(`${source.file}:${source.line}:${source.column} [${code}] ${subjectId}: ${detail}`);
     this.name = 'PcgConstraintError';
     this.code = code;
@@ -24,9 +23,7 @@ export class PcgConstraintError extends Error {
   }
 }
 
-export interface TileAddress {
-  readonly tx: number;
-  readonly tz: number;
+export interface TileAddress extends PcgFieldTileCoord {
   readonly tileSize: number;
 }
 
@@ -67,7 +64,7 @@ export interface RouteIntent {
   readonly ditchDepth?: number;
   readonly sampleStep?: number;
   readonly allowBridge?: boolean;
-  readonly source: SourceSpan;
+  readonly source: PcgSourceSpan;
 }
 
 export interface RouteStation {
@@ -101,7 +98,7 @@ export interface BridgeSpan {
   readonly waterLevel: number;
   readonly ownerCell: readonly [number, number];
   readonly priority: number;
-  readonly source: SourceSpan;
+  readonly source: PcgSourceSpan;
 }
 
 export interface CompiledCorridor {
@@ -118,7 +115,7 @@ export interface CompiledCorridor {
   readonly totalFill: number;
   readonly totalCost: number;
   readonly drainageOutlets: readonly Vec3[];
-  readonly source: SourceSpan;
+  readonly source: PcgSourceSpan;
 }
 
 export interface GradedSample extends TerrainSample {
