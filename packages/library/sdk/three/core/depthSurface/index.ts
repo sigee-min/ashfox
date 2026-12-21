@@ -132,7 +132,7 @@ export class ThreeWaterSnapshotPool {
       renderer.toneMappingExposure = 1;
       renderer.setRenderTarget(target);
       if (
-        selectScenePomDepthVariants(this.pomState, renderer, scene, camera) &&
+        selectScenePomDepthVariants(this.pomState, renderer, scene, camera, this.captures > 0) &&
         this.captures > 0
       ) {
         renderDecoupledNearScene(
