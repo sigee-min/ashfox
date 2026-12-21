@@ -1,11 +1,13 @@
 'use strict';
 
+const { sha256 } = require('@noble/hashes/sha2.js');
+const { bytesToHex } = require('@noble/hashes/utils.js');
 const { Zip, ZipPassThrough } = require('fflate');
 
 const WORLD_DELIVERY_FILE = 'delivery.json';
 const WORLD_PART_MAX_BYTES = 16 * 1024 * 1024;
 const WORLD_DELIVERY_CONCURRENCY = 4;
-const DETERMINISTIC_ZIP_MTIME = new Date('1980-01-01T00:00:00.000Z');
+const VERSION_HASH_RE = /^[a-f0-9]{12}$/u;
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/u;
 const VERSIONED_URL_RE = /^\/media\/catalog\/[^\s?#]+\?v=[a-f0-9]{12}$/u;
 const PART_SUFFIX_RE = /\.part-\d{3,}\.bin$/u;
@@ -134,27 +136,30 @@ const mimeForPath = (rel) => {
   return (dot >= 0 && MIME_BY_EXT[rel.slice(dot).toLowerCase()]) || 'application/octet-stream';
 };
 
-const hexFromBuffer = (buf) => {
-  const bytes = new Uint8Array(buf);
-  let out = '';
-  for (let i = 0; i < bytes.length; i += 1) out += bytes[i].toString(16).padStart(2, '0');
-  return out;
+const createByteVerifier = (expectedSize, expectedSha256, label) => {
+  const hash = sha256.create();
+  let size = 0;
+  return {
+    update(bytes) {
+      size += bytes.byteLength;
+      hash.update(bytes);
+    },
+    finish() {
+      if (size !== expectedSize) {
+        throw new Error(`Size mismatch for ${label}: ${size} !== ${expectedSize}`);
+      }
+      const digest = bytesToHex(hash.digest());
+      if (digest !== expectedSha256) {
+        throw new Error(`Digest mismatch for ${label}: ${digest} !== ${expectedSha256}`);
+      }
+    },
+  };
 };
 
-const sha256Hex = async (bytes) => {
-  const subtle = globalThis.crypto?.subtle;
-  if (!subtle) throw new Error('Web Crypto SHA-256 is unavailable');
-  return hexFromBuffer(await subtle.digest('SHA-256', bytes));
-};
-
-const verifyBytes = async (bytes, expectedSize, expectedSha256, label) => {
-  if (bytes.byteLength !== expectedSize) {
-    throw new Error(`Size mismatch for ${label}: ${bytes.byteLength} !== ${expectedSize}`);
-  }
-  const digest = await sha256Hex(bytes);
-  if (digest !== expectedSha256) {
-    throw new Error(`Digest mismatch for ${label}: ${digest} !== ${expectedSha256}`);
-  }
+const verifyBytes = (bytes, expectedSize, expectedSha256, label) => {
+  const verifier = createByteVerifier(expectedSize, expectedSha256, label);
+  verifier.update(bytes);
+  verifier.finish();
 };
 
 const extractGlbTextureUris = (buffer) => {
@@ -192,9 +197,15 @@ const stripQueryHash = (url, origin = baseOrigin()) => {
   }
 };
 
-const deliveryUrlForManifest = (manifestUrl) => {
-  const parsed = new URL(manifestUrl, baseOrigin());
-  return new URL(WORLD_DELIVERY_FILE, parsed).href;
+const deliveryUrlFor = (manifestOrDeliveryUrl) => {
+  const parsed = new URL(manifestOrDeliveryUrl, baseOrigin());
+  const delivery = parsed.pathname.endsWith(`/${WORLD_DELIVERY_FILE}`)
+    ? parsed
+    : new URL(WORLD_DELIVERY_FILE, parsed);
+  const version = parsed.searchParams.get('v');
+  delivery.search = version && VERSION_HASH_RE.test(version) ? `?v=${version}` : '';
+  delivery.hash = '';
+  return delivery.href;
 };
 
 const createLimiter = (max) => {
@@ -215,7 +226,7 @@ const createLimiter = (max) => {
 
 const abortError = () => new DOMException('Aborted', 'AbortError');
 
-const waitForShared = (entry, map, key, signal) => {
+const waitForShared = (entry, signal, onCancel) => {
   if (signal?.aborted) return Promise.reject(abortError());
   entry.waiters += 1;
   return new Promise((resolve, reject) => {
@@ -229,10 +240,7 @@ const waitForShared = (entry, map, key, signal) => {
     };
     const onAbort = () => {
       if (!leave()) return;
-      if (entry.waiters === 0) {
-        if (map.get(key) === entry) map.delete(key);
-        entry.controller.abort();
-      }
+      onCancel?.(entry);
       reject(abortError());
     };
     signal?.addEventListener('abort', onAbort, { once: true });
@@ -243,16 +251,17 @@ const waitForShared = (entry, map, key, signal) => {
   });
 };
 
-const fetchVerifiedBytes = async (url, size, sha256, label, fetchFn, signal) => {
+const fetchVerifiedBytes = async (url, size, expectedSha256, label, fetchFn, signal) => {
   if (signal?.aborted) throw abortError();
   const res = await fetchFn(url, { signal });
   if (!res.ok) throw new Error(`Failed to fetch ${label} (${res.status}): ${url}`);
   const bytes = new Uint8Array(await res.arrayBuffer());
-  await verifyBytes(bytes, size, sha256, label);
+  if (signal?.aborted) throw abortError();
+  verifyBytes(bytes, size, expectedSha256, label);
   return bytes;
 };
 
-const readSplitFileBytes = async (entry, { fetchFn, signal, limit }) => {
+const readSplitFileParts = async (entry, { fetchFn, signal, limit }) => {
   const parts = new Array(entry.parts.length);
   await Promise.all(
     entry.parts.map((part, index) =>
@@ -268,14 +277,10 @@ const readSplitFileBytes = async (entry, { fetchFn, signal, limit }) => {
       }),
     ),
   );
-  const merged = new Uint8Array(entry.size);
-  let offset = 0;
-  for (const part of parts) {
-    merged.set(part, offset);
-    offset += part.byteLength;
-  }
-  await verifyBytes(merged, entry.size, entry.sha256, entry.path);
-  return merged;
+  const verifier = createByteVerifier(entry.size, entry.sha256, entry.path);
+  for (const part of parts) verifier.update(part);
+  verifier.finish();
+  return parts;
 };
 
 const loadDeliveryInventory = async (deliveryUrl, { fetchFn = fetch, signal } = {}) => {
@@ -287,6 +292,7 @@ const loadDeliveryInventory = async (deliveryUrl, { fetchFn = fetch, signal } = 
 const sharedDeliveries = new Map();
 
 const acquireSharedDelivery = async (deliveryUrl, { fetchFn, signal, maxConcurrency }) => {
+  if (signal?.aborted) throw abortError();
   const origin = new URL(deliveryUrl, baseOrigin()).origin;
   let shared = sharedDeliveries.get(deliveryUrl);
   if (!shared) {
@@ -323,16 +329,17 @@ const acquireSharedDelivery = async (deliveryUrl, { fetchFn, signal, maxConcurre
     sharedDeliveries.set(deliveryUrl, shared);
   }
   shared.refs += 1;
+  let held = true;
+  const release = () => {
+    if (!held) return;
+    held = false;
+    releaseSharedDelivery(deliveryUrl, shared);
+  };
   let loaded;
   try {
-    loaded = await waitForShared(shared, sharedDeliveries, deliveryUrl, signal);
+    loaded = await waitForShared(shared, signal, release);
   } catch (err) {
-    shared.refs = Math.max(0, shared.refs - 1);
-    if (shared.refs === 0) {
-      shared.disposed = true;
-      if (sharedDeliveries.get(deliveryUrl) === shared) sharedDeliveries.delete(deliveryUrl);
-      shared.controller.abort();
-    }
+    release();
     throw err;
   }
   return { shared, ...loaded };
@@ -341,7 +348,7 @@ const acquireSharedDelivery = async (deliveryUrl, { fetchFn, signal, maxConcurre
 const releaseSharedDelivery = (deliveryUrl, shared) => {
   if (shared.disposed) return;
   shared.refs -= 1;
-  if (shared.refs > 0) return;
+  if (shared.refs > 0 || shared.waiters > 0) return;
   shared.disposed = true;
   if (sharedDeliveries.get(deliveryUrl) === shared) sharedDeliveries.delete(deliveryUrl);
   shared.controller.abort();
@@ -363,11 +370,7 @@ const openWorldDelivery = async (
   manifestOrDeliveryUrl,
   { signal, fetchFn = fetch, maxConcurrency = WORLD_DELIVERY_CONCURRENCY, loadGlbImpl } = {},
 ) => {
-  const deliveryUrl = String(manifestOrDeliveryUrl)
-    .split(/[?#]/u)[0]
-    .endsWith(`/${WORLD_DELIVERY_FILE}`)
-    ? new URL(manifestOrDeliveryUrl, baseOrigin()).href
-    : deliveryUrlForManifest(manifestOrDeliveryUrl);
+  const deliveryUrl = deliveryUrlFor(manifestOrDeliveryUrl);
   const { shared, inventory, byPath, byCleanUrl, originDir } = await acquireSharedDelivery(
     deliveryUrl,
     {
@@ -393,22 +396,24 @@ const openWorldDelivery = async (
       const controller = new AbortController();
       inf = { controller, waiters: 0, promise: null };
       inf.promise = (async () => {
-        const bytes = entry.parts
-          ? await readSplitFileBytes(entry, {
+        const parts = entry.parts
+          ? await readSplitFileParts(entry, {
               fetchFn,
               signal: controller.signal,
               limit: shared.limit,
             })
-          : await fetchVerifiedBytes(
-              entry.url,
-              entry.size,
-              entry.sha256,
-              entry.path,
-              fetchFn,
-              controller.signal,
-            );
+          : [
+              await fetchVerifiedBytes(
+                entry.url,
+                entry.size,
+                entry.sha256,
+                entry.path,
+                fetchFn,
+                controller.signal,
+              ),
+            ];
         if (controller.signal.aborted || shared.disposed) throw abortError();
-        const blobUrl = URL.createObjectURL(new Blob([bytes], { type: mimeForPath(entry.path) }));
+        const blobUrl = URL.createObjectURL(new Blob(parts, { type: mimeForPath(entry.path) }));
         if (controller.signal.aborted || shared.disposed) {
           URL.revokeObjectURL(blobUrl);
           throw abortError();
@@ -420,7 +425,11 @@ const openWorldDelivery = async (
       });
       shared.inflightBlobs.set(relPath, inf);
     }
-    return waitForShared(inf, shared.inflightBlobs, relPath, opts.signal).then((blobUrl) => {
+    return waitForShared(inf, opts.signal, (active) => {
+      if (active.waiters !== 0) return;
+      if (shared.inflightBlobs.get(relPath) === active) shared.inflightBlobs.delete(relPath);
+      active.controller.abort();
+    }).then((blobUrl) => {
       cleanBlobUrlMap.set(cleanPathUrl(relPath), blobUrl);
       return blobUrl;
     });
@@ -454,6 +463,7 @@ const openWorldDelivery = async (
   const loadGlb = (url, opts = {}) =>
     loadGlbImpl(url, {
       ...opts,
+      fetchFn: scopedFetch,
       resolveUrl: resolveBlobUrl,
       prepareBuffer,
     });
@@ -464,21 +474,23 @@ const openWorldDelivery = async (
     const entry = byCleanUrl.get(clean);
     if (!entry) return fetchFn(input, init);
     const reqSignal = init.signal || signal;
-    const bytes = entry.parts
-      ? await readSplitFileBytes(entry, { fetchFn, signal: reqSignal, limit: shared.limit })
-      : await fetchVerifiedBytes(
-          entry.url,
-          entry.size,
-          entry.sha256,
-          entry.path,
-          fetchFn,
-          reqSignal,
-        );
-    return new Response(bytes, {
+    const parts = entry.parts
+      ? await readSplitFileParts(entry, { fetchFn, signal: reqSignal, limit: shared.limit })
+      : [
+          await fetchVerifiedBytes(
+            entry.url,
+            entry.size,
+            entry.sha256,
+            entry.path,
+            fetchFn,
+            reqSignal,
+          ),
+        ];
+    return new Response(new Blob(parts, { type: mimeForPath(entry.path) }), {
       status: 200,
       headers: {
         'Content-Type': mimeForPath(entry.path),
-        'Content-Length': String(bytes.byteLength),
+        'Content-Length': String(entry.size),
       },
     });
   };
@@ -524,9 +536,10 @@ const assembleWorldZip = async (deliveryUrl, { fetchFn = fetch, signal, onProgre
     if (signal?.aborted) throw abortError();
     const archivePath = `${inventory.baseDir}/${entry.path}`;
     const zipEntry = new ZipPassThrough(archivePath);
-    zipEntry.mtime = DETERMINISTIC_ZIP_MTIME;
+    zipEntry.mtime = new Date(1980, 0, 1, 0, 0, 0);
     zip.add(zipEntry);
     if (entry.parts) {
+      const fileVerifier = createByteVerifier(entry.size, entry.sha256, entry.path);
       for (let i = 0; i < entry.parts.length; i += 1) {
         const part = entry.parts[i];
         const bytes = await fetchVerifiedBytes(
@@ -537,10 +550,13 @@ const assembleWorldZip = async (deliveryUrl, { fetchFn = fetch, signal, onProgre
           fetchFn,
           signal,
         );
-        zipEntry.push(bytes, i === entry.parts.length - 1);
+        const isLast = i === entry.parts.length - 1;
+        fileVerifier.update(bytes);
+        if (isLast) fileVerifier.finish();
+        zipEntry.push(bytes, isLast);
+        if (zipError) throw zipError;
         doneBytes += bytes.byteLength;
         if (onProgress && totalBytes > 0) onProgress(doneBytes / totalBytes);
-        if (zipError) throw zipError;
       }
       continue;
     }
@@ -553,9 +569,9 @@ const assembleWorldZip = async (deliveryUrl, { fetchFn = fetch, signal, onProgre
       signal,
     );
     zipEntry.push(bytes, true);
+    if (zipError) throw zipError;
     doneBytes += bytes.byteLength;
     if (onProgress && totalBytes > 0) onProgress(doneBytes / totalBytes);
-    if (zipError) throw zipError;
   }
 
   zip.end();

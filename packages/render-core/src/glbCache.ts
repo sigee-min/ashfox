@@ -46,11 +46,13 @@ export const loadGlbFromCache = async (
   {
     onProgress,
     signal,
+    fetchFn,
     resolveUrl,
     prepareBuffer,
   }: {
     readonly onProgress?: (p: number) => void;
     readonly signal?: AbortSignal;
+    readonly fetchFn?: typeof fetch;
     readonly resolveUrl?: (url: string) => string;
     readonly prepareBuffer?: (
       buffer: ArrayBuffer,
@@ -60,7 +62,7 @@ export const loadGlbFromCache = async (
   } = {},
 ): Promise<GLTF> => {
   trackSharedTextureUrlQuery(src);
-  const buffer = await fetchGlbBuffer(src, { onProgress, signal });
+  const buffer = await fetchGlbBuffer(src, { onProgress, signal, fetchFn });
   const resourcePath = resolveResourcePath(src);
   if (prepareBuffer) await prepareBuffer(buffer, resourcePath, signal);
   const loader = await attachMeshoptDecoder(createScopedLoader(searchOf(src), resolveUrl));

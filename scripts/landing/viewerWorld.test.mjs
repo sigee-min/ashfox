@@ -1,5 +1,7 @@
 import { unzipSync } from 'fflate';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -25,25 +27,38 @@ const {
   validateWorldDelivery,
 } = require('./worldDelivery.js');
 
-const makeMinimalGlb = (triangles) => {
+const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
+
+const makeMinimalGlb = (triangles, texUri) => {
+  const n = triangles * 3;
   const raw = Buffer.from(
     JSON.stringify({
       asset: { version: '2.0' },
       scenes: [{ nodes: [0] }],
       nodes: [{ mesh: 0 }],
-      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
-      accessors: [{ count: triangles * 3, type: 'VEC3', componentType: 5126 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, ...(texUri && { material: 0 }) }] }],
+      accessors: [
+        { count: n, type: 'VEC3', componentType: 5126, ...(texUri && { bufferView: 0 }) },
+      ],
+      ...(texUri && {
+        materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
+        textures: [{ source: 0 }],
+        images: [{ uri: texUri }],
+        buffers: [{ byteLength: n * 12 }],
+        bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: n * 12 }],
+      }),
     }),
     'utf8',
   );
-  const jsonChunk = Buffer.concat([raw, Buffer.alloc((4 - (raw.length % 4)) % 4, 0x20)]);
+  const json = Buffer.concat([raw, Buffer.alloc((4 - (raw.length % 4)) % 4, 0x20)]);
+  const bin = texUri ? [Buffer.from([n * 12, 0, 0, 0, 66, 73, 78, 0]), Buffer.alloc(n * 12)] : [];
   const header = Buffer.alloc(20);
   header.write('glTF', 0, 'ascii');
   header.writeUInt32LE(2, 4);
-  header.writeUInt32LE(20 + jsonChunk.length, 8);
-  header.writeUInt32LE(jsonChunk.length, 12);
+  header.writeUInt32LE(20 + json.length + bin.reduce((s, b) => s + b.length, 0), 8);
+  header.writeUInt32LE(json.length, 12);
   header.writeUInt32LE(0x4e4f534a, 16);
-  return Buffer.concat([header, jsonChunk]);
+  return Buffer.concat([header, json, ...bin]);
 };
 
 // 1. World compile canonical chunk paths, archive publication & missing-texture rejection.
@@ -149,10 +164,91 @@ try {
     const b = Buffer.from(await r.arrayBuffer());
     return ((b[0] ^= 0xff), new Response(b));
   };
-  await assert.rejects(
-    assembleWorldZip(`${baseUrl}${record.deliveryHref}`, { fetchFn: badFetch }),
-    /Digest mismatch/u,
+  const zUrl = `${baseUrl}${record.deliveryHref}`;
+  const zRun = `const f=require('node:fs'),c=require('node:crypto'),p=require('node:path');require('./scripts/landing/worldDelivery.js').assembleWorldZip(${JSON.stringify(zUrl)},{fetchFn:async x=>{const d=p.join(${JSON.stringify(outDir)},new URL(x,${JSON.stringify(baseUrl)}).pathname.slice(15));return f.existsSync(d)?new Response(f.readFileSync(d)):new Response(null,{status:404});}}).then(async({blob})=>process.stdout.write(c.createHash('sha256').update(Buffer.from(await blob.arrayBuffer())).digest('hex')));`;
+  const tz = ['UTC', 'America/Los_Angeles', 'Asia/Seoul'].map((TZ) =>
+    execFileSync(process.execPath, ['-e', zRun], { env: { ...process.env, TZ }, encoding: 'utf8' }),
   );
+  assert.deepEqual(new Set(tz), new Set([sha(Buffer.from(await blob.arrayBuffer()))]));
+  const logInv = {
+    ...inv,
+    files: inv.files.map((f) => (f === texEntry ? { ...f, sha256: '0'.repeat(64) } : f)),
+  };
+  const logFetch = (u) =>
+    String(u).includes('delivery.json') ? new Response(JSON.stringify(logInv)) : localFetch(u);
+  for (const fn of [logFetch, badFetch]) {
+    const prog = [];
+    await assert.rejects(
+      assembleWorldZip(zUrl, { fetchFn: fn, onProgress: (p) => prog.push(p) }),
+      /Digest mismatch/u,
+    );
+    assert.ok(!prog.includes(1));
+    const bad = await openWorldDelivery(zUrl, { fetchFn: fn });
+    await assert.rejects(bad.ensureBlobUrl(texPath), /Digest mismatch/u);
+    bad.dispose();
+  }
+  const ac = new AbortController();
+  ac.abort();
+  await assert.rejects(assembleWorldZip(zUrl, { fetchFn: localFetch, signal: ac.signal }), {
+    name: 'AbortError',
+  });
+  const [reqs, rev, prevR] = [[], [], URL.revokeObjectURL];
+  URL.revokeObjectURL = (u) => rev.push(u);
+  const vOf = (t) => {
+    const b = Buffer.from(t),
+      d = sha(b);
+    return {
+      b,
+      e: {
+        path: 'x.bin',
+        size: 1,
+        sha256: d,
+        url: `/media/catalog/${world.outputRelDir}/x.bin?v=${d.slice(0, 12)}`,
+      },
+    };
+  };
+  const [vA, vB, mA, mB] = ['aaaaaaaaaaaa', 'bbbbbbbbbbbb', vOf('A'), vOf('B')];
+  const vFetch = async (u) => {
+    const s = String(u),
+      m = s.includes(vB) || s.includes(mB.e.sha256.slice(0, 12)) ? mB : mA;
+    return (
+      reqs.push(s),
+      new Response(s.includes('delivery.json') ? JSON.stringify({ ...inv, files: [m.e] }) : m.b)
+    );
+  };
+  try {
+    const xb = `${baseUrl}/media/catalog/${world.outputRelDir}`;
+    const [a, bc] = [
+      await openWorldDelivery(`${xb}/x.world.json?v=${vA}&e=1#f`, { fetchFn: vFetch }),
+      new AbortController(),
+    ];
+    const pb = openWorldDelivery(`${xb}/delivery.json?v=${vA}&z=2#h`, {
+      fetchFn: vFetch,
+      signal: bc.signal,
+    });
+    bc.abort();
+    const pc = openWorldDelivery(`${xb}/delivery.json?v=${vA}`, { fetchFn: vFetch });
+    const [, c, d] = await Promise.all([
+      assert.rejects(pb, { name: 'AbortError' }),
+      pc,
+      openWorldDelivery(`${xb}/x.world.json?v=${vB}`, { fetchFn: vFetch }),
+    ]);
+    assert.deepEqual(reqs, [`${xb}/delivery.json?v=${vA}`, `${xb}/delivery.json?v=${vB}`]);
+    const [uA, uC, uD] = await Promise.all([a, c, d].map((r) => r.ensureBlobUrl('x.bin')));
+    assert.ok(
+      uA === uC && uA !== uD && c.inventory.files[0].sha256 !== d.inventory.files[0].sha256,
+    );
+    a.dispose();
+    assert.equal(rev.length, 0);
+    c.dispose();
+    assert.deepEqual(rev, [uA]);
+    d.dispose();
+    assert.deepEqual(rev, [uA, uD]);
+    (await openWorldDelivery(`${xb}/delivery.json?v=${vA}`, { fetchFn: vFetch })).dispose();
+    assert.equal(reqs.filter((r) => r.includes('delivery.json')).length, 3);
+  } finally {
+    URL.revokeObjectURL = prevR;
+  }
   fs.unlinkSync(path.join(dir, texPath));
   assert.throws(
     () => collectWorldPackage({ directory: dir, files }, world.outputRelDir),
@@ -187,12 +283,37 @@ try {
   }
 
   // 3. Real Chrome WebGL2: worldStream texture upload, terrain array & leaf uSunDir noon-to-sunset sync.
+  const split = (p, b) => {
+    const ps = [b.subarray(0, b.length >> 1), b.subarray(b.length >> 1)];
+    const parts = ps.map((s, i) => ({
+      url: `/media/catalog/worlds/mp/${p}.part-00${i}.bin?v=${sha(s).slice(0, 12)}`,
+      size: s.length,
+      sha256: sha(s),
+    }));
+    return [{ path: p, size: b.length, sha256: sha(b), parts }, ps];
+  };
+  const mpT = split(
+    'textures/t.png',
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    ),
+  );
+  const mpG = split('world.glb', makeMinimalGlb(1, 'textures/t.png'));
+  const mpInv = { schemaVersion: 1, id: 'mp', baseDir: 'worlds/mp', files: [mpT[0], mpG[0]] };
+  const mpMap = Object.fromEntries(
+    [mpT, mpG].flatMap(([e, ps]) =>
+      e.parts.map((p, i) => [p.url.split('?')[0], ps[i].toString('base64')]),
+    ),
+  );
   const gpu = await runBrowserModule(
     `
     import * as THREE from 'three';
     import { readWorldManifest } from './packages/library/sdk/spec/worldManifest';
     import { createAshfoxRuntime } from './packages/library/sdk/three/adapters/v185';
-    export async function run(payload: { fixture: any }) {
+    import { loadGlbFromCache } from './packages/render-core/src/glbCache';
+    import { openWorldDelivery } from './scripts/landing/worldDelivery.js';
+    export async function run(payload: { fixture: any; mpInv: any; mpMap: Record<string, string> }) {
       const eq = (a: unknown, b: unknown, m: string) => { if (a !== b) throw new Error(m + ': ' + a + ' !== ' + b); };
       const ok = (c: unknown, m: string) => { if (!c) throw new Error(m); };
       const renderer = new THREE.WebGLRenderer({ antialias: false });
@@ -282,11 +403,25 @@ try {
           ok(sunsetDir.distanceTo(noonDir) > 0.1 && uSunDir!.value.distanceTo(sunsetDir) < 1e-5, 'uSunDir tracks sunset');
           rt.dispose(); atlas.dispose();
         }
+        {
+          const seen: string[] = [];
+          const o = 'https://t.local';
+          const fetchFn = async (u: RequestInfo | URL) => {
+            const p = new URL(String(u), o).pathname; seen.push(p);
+            if (p.endsWith('/delivery.json')) return new Response(JSON.stringify(payload.mpInv));
+            return payload.mpMap[p] ? new Response(Uint8Array.from(atob(payload.mpMap[p]), (c) => c.charCodeAt(0))) : new Response(null, { status: 404 });
+          };
+          const dlv = await openWorldDelivery(o + '/media/catalog/worlds/mp/delivery.json?v=dddddddddddd', { fetchFn, loadGlbImpl: loadGlbFromCache });
+          let hasTex = false;
+          (await dlv.loadGlb(o + '/media/catalog/worlds/mp/world.glb')).scene.traverse((n: any) => { if (n.material?.map) hasTex = true; });
+          ok(hasTex && !seen.includes('/media/catalog/worlds/mp/world.glb') && !seen.includes('/media/catalog/worlds/mp/textures/t.png'), 'multipart glb + relative tex without unsplit');
+          dlv.dispose();
+        }
         return { ok: true, glErr: renderer.getContext().getError() };
       } finally { renderer.dispose(); renderer.forceContextLoss(); }
     }
     `,
-    { fixture: WORLD_WIRE_FIXTURE },
+    { fixture: WORLD_WIRE_FIXTURE, mpInv, mpMap },
     repoRoot,
   );
   assert.equal(gpu.ok, true);
