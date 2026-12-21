@@ -91,7 +91,6 @@ export const detectBlankGable = (
   axis: GableWallDir,
   v: number,
   uLen: number,
-  _nearOpen: Uint8Array,
   minY: number,
   maxY: number,
   cells: readonly number[],

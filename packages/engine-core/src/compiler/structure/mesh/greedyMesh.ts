@@ -23,7 +23,7 @@ import { consumeGreedyRectangle } from '../../../math/greedyRectangle';
 import type { CompiledModel } from '../../../model/compiled';
 import { type CubeFaceDirection } from '../../../model/scene';
 import type { TextureAsset } from '../../../model/texture';
-import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../../settings/index';
+import type { AshfoxBlockSettings } from '../../../settings/index';
 import type {
   GableCellKey,
   StructureBakedMesh,
@@ -416,10 +416,9 @@ type StructureDraftOptions = StructureTrimOptions & {
   readonly cutawayY?: number;
   readonly descriptors?: readonly BlockDescriptor[];
   readonly tileTextureCache?: Map<string, TextureAsset>;
-  readonly blockSettings?: AshfoxBlockSettings;
 };
 
-type StructureBakedMeshOptions = Omit<StructureDraftOptions, 'blockSettings'> & {
+type StructureBakedMeshOptions = StructureDraftOptions & {
   readonly blockSettings: AshfoxBlockSettings;
 };
 
@@ -431,9 +430,7 @@ export const buildStructureDraft = (
 ) => {
   const maxY = Math.min(grid.size[1], options?.cutawayY ?? grid.size[1]);
   const descriptors = options?.descriptors ?? grid.states.map(describeBlockState);
-  const blockSettings = options?.blockSettings ?? DEFAULT_ASHFOX_SETTINGS.blocks;
   const g = initGreedyState(grid, lighting, descriptors, maxY);
-  void blockSettings;
   const baseProfile = resolveStructureTrimProfile(grid, options);
   const fullCounts = greedyMeshFullBlocks(g);
   const nonFullCount = emitNonFullBlocks(g, baseProfile);

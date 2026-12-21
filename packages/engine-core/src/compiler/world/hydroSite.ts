@@ -328,7 +328,6 @@ const scatterRowSpans = (
 export const computeFloodFloorGrid = (
   heights: Float32Array,
   waterLevel: Float32Array,
-  _riverMask: Float32Array,
   seaLevel: number,
   gridSize: number,
   cellSize: number,
