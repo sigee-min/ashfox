@@ -1,0 +1,272 @@
+//! Headless contract tests for `ashfox-bevy-foundation` (no window, renderer, or GPU).
+
+use AshfoxWorldPhase::{Active, Idle};
+use WorldChunkFileKind::{Glb, Height, Meta, Nav};
+use ashfox_bevy_foundation::{AshfoxAssetState as St, AshfoxAssetStatusEvent as Ev, *};
+use ashfox_bevy_foundation::{AshfoxAssetTracker as Tr, AshfoxChunkMeta as Cm};
+use ashfox_bevy_foundation::{AshfoxGameManifest as Gm, AshfoxWorldManifest as Wm};
+use bevy::asset::io::{AssetSourceBuilder, AssetSourceId, memory::*};
+use bevy::asset::{Asset, AssetApp, AssetPlugin, AssetServer, Assets, LoadState};
+use bevy::ecs::{hierarchy::ChildOf, observer::On, resource::Resource, system::*};
+use bevy::state::{state::NextState, state_scoped::DespawnOnExit};
+use bevy::{MinimalPlugins, app::*, math::*, transform::components::Transform};
+use serde_json::Value;
+use std::{path::Path, time::*};
+
+const M: &str = r#"{"format":"ashfox-game-assets","version":1,"assets":[{"id":"fantasy_harbor","kind":"world","meta":"worlds/fantasy_harbor.world.json","coordinateSystem":"gltf2","size":128,"chunkSize":64,"chunkCount":2,"files":[{"path":"worlds/fantasy_harbor.world.json","sha256":"abc","byteLength":200}]}]}"#;
+const W: &str = r#"{"schemaVersion":1,"id":"fantasy_harbor","size":128,"chunkSize":64,"chunksPerAxis":2,"seaLevel":0,"heightMin":-4,"heightMax":32,"heightBin":{"layout":"column_top_u16","samplesPerAxis":64,"spacing":1,"decodeMin":-4,"decodeMax":32},"horizonFile":"world_horizon.glb","chunks":[{"cx":0,"cz":0},{"cx":1,"cz":0}]}"#;
+const C: &str = r#"{"cx":0,"cz":0,"boundsMin":[-64,-4,-64],"boundsMax":[0,32,0],"heightMin":0,"heightMax":12,"worldHeightMin":-4,"worldHeightMax":32,"lodErrors":[0.0,0.5,1.0],"lodDistances":[64,128,256],"drawCallsLod0":4,"scatterCount":10,"poiCount":1,"settlements":["harbor_town"],"bridgeCount":0,"caveCount":0,"navRes":32,"zoneIds":["quay"],"landmarkCount":1,"giBinPath":"chunks/c_0_0.gi.bin","giBrickCount":2,"boxColliderCount":0,"voxelGi":{"schemaVersion":1,"cx":0,"cz":0}}"#;
+const M2: &str = r#"{"format":"ashfox-game-assets","version":1,"assets":[{"id":"a","kind":"world","meta":"w.world.json","coordinateSystem":"gltf2","size":64,"chunkSize":64,"chunkCount":1,"files":[{"path":"w.world.json","sha256":"0","byteLength":1}]},{"id":"a","kind":"world","meta":"w.world.json","coordinateSystem":"gltf2","size":64,"chunkSize":64,"chunkCount":1,"files":[{"path":"w.world.json","sha256":"0","byteLength":1}]}]}"#;
+#[derive(Resource)]
+struct Log<T>(Vec<T>);
+fn mk(mem: Option<Dir>, ap: AssetPlugin) -> App {
+    let mut a = App::new();
+    if let Some(d) = mem {
+        let s = AssetSourceBuilder::new(move || Box::new(MemoryAssetReader { root: d.clone() }));
+        a.register_asset_source(AssetSourceId::Default, s);
+    }
+    let ps = (MinimalPlugins, ap, AshfoxAssetsPlugin, AshfoxOriginPlugin);
+    a.add_plugins(ps).insert_resource(Log::<Ev>(vec![]));
+    a.add_observer(|e: On<Ev>, mut l: ResMut<Log<Ev>>| l.0.push(e.clone()));
+    a
+}
+fn rq<A: Asset>(a: &mut App, k: &AssetKey, p: &str) -> AshfoxAssetRequest<A> {
+    let s = a.world().resource::<AssetServer>().clone();
+    let mut t = a.world_mut().resource_mut::<Tr>();
+    t.request::<A>(&s, k.clone(), p.to_owned())
+}
+fn rl(a: &mut App, k: &AssetKey) -> u64 {
+    let s = a.world().resource::<AssetServer>().clone();
+    let mut t = a.world_mut().resource_mut::<Tr>();
+    t.reload(&s, k).unwrap()
+}
+fn st<'a>(a: &'a App, k: &AssetKey) -> Option<&'a St> {
+    a.world().resource::<Tr>().state(k)
+}
+fn wt(a: &mut App, done: impl Fn(&App) -> bool) {
+    let end = Instant::now() + Duration::from_secs(5);
+    while !done(a) {
+        assert!(Instant::now() < end, "timeout");
+        a.update();
+    }
+}
+fn dn(a: &App, k: &AssetKey) -> bool {
+    !matches!(st(a, k), None | Some(St::Pending { .. }))
+}
+#[test]
+fn async_manifests_malformed_reload_cancel_and_cleanup() {
+    let (dir, wp) = (Dir::default(), "worlds/fantasy_harbor.world.json");
+    let cm = "worlds/chunks/c_0_0.meta.json";
+    let put = |p: &str, s: &str| dir.insert_asset_text(Path::new(p), s);
+    let _ = [("manifest.json", M), (wp, W), (cm, C), ("u.json", "{}")].map(|(p, s)| put(p, s));
+    let bad = [
+        ("0/manifest.json", 0, ":1,", ":1,\"x\":1,", "unknown"),
+        ("1/manifest.json", 0, ":1,", ":2,", "version"),
+        ("2/manifest.json", 3, "", "", "duplicate"),
+        ("3/manifest.json", 0, wp, "../e.world.json", "path"),
+        ("4/manifest.json", 0, wp, "miss.world.json", "fail"),
+        ("0.world.json", 1, "128", "99", "size"),
+        ("1.world.json", 1, "\"cx\":1", "\"cx\":0", "duplicate"),
+        ("2.world.json", 1, "\"cx\":1", "\"cx\":2", "outside"),
+        ("3.world.json", 1, "eMin\":-4", "eMin\":32", "decode"),
+        ("c_0_0.meta.json", 2, "\"cx\":0", "\"cx\":1", "disagree"),
+        ("m1.meta.json", 2, "[0,32", "[-99,32", "bound"),
+        ("m2.meta.json", 2, ",\"giBrickCount\":2", "", "gibin"),
+    ];
+    let mut a = mk(Some(dir.clone()), AssetPlugin::default());
+    let srv = a.world().resource::<AssetServer>().clone();
+    let un = srv.load_builder().load_untyped("u.json");
+    let k = |s: &str| AssetKey::new(s).unwrap();
+    let (k0, k1, kc, kr, ks, ko, kx) = (k("p"), k("c"), k("ca"), k("r"), k("s"), k("o"), k("x"));
+    rq::<Gm>(&mut a, &k0, "manifest.json");
+    rq::<Cm>(&mut a, &k1, cm);
+    let uf = |_: &App| matches!(srv.get_load_state(&un), Some(LoadState::Failed(_)));
+    wt(&mut a, uf);
+    wt(&mut a, |x| dn(x, &k0) && dn(x, &k1));
+    assert!(matches!(st(&a, &k0), Some(St::Ready { .. })));
+    assert!(matches!(st(&a, &k1), Some(St::Ready { .. })));
+    for (i, &(p, kd, f, t, err)) in bad.iter().enumerate() {
+        put(p, &[M, W, C, M2][kd].replace(f, t));
+        let bk = k(&format!("b{i}"));
+        match kd {
+            1 => drop(rq::<Wm>(&mut a, &bk, p)),
+            2 => drop(rq::<Cm>(&mut a, &bk, p)),
+            _ => drop(rq::<Gm>(&mut a, &bk, p)),
+        }
+        wt(&mut a, |x| dn(x, &bk));
+        let msg = format!("{:?}", st(&a, &bk)).to_lowercase();
+        assert!(matches!(st(&a, &bk), Some(St::Failed { .. })) && msg.contains(err));
+    }
+    rq::<Cm>(&mut a, &kc, cm); // Cached load settles immediately and emits Ready.
+    assert!(matches!(st(&a, &kc), Some(St::Ready { .. })));
+    a.update();
+    let ec = |e: &Ev| e.key == kc && matches!(e.state, St::Ready { .. });
+    assert!(a.world().resource::<Log<Ev>>().0.iter().any(ec));
+    put("r/c_0_0.meta.json", C); // Concurrent reloads coalesce; newest wins.
+    let rid = rq::<Cm>(&mut a, &kr, "r/c_0_0.meta.json").handle.id();
+    wt(&mut a, |x| dn(x, &kr));
+    put("r/c_0_0.meta.json", &C.replace("ax\":12", "ax\":20"));
+    let g2 = rl(&mut a, &kr);
+    put("r/c_0_0.meta.json", &C.replace("ax\":12", "ax\":30"));
+    let g3 = rl(&mut a, &kr);
+    let r3 = |x: &App| matches!(st(x, &kr), Some(St::Ready { generation: g }) if *g == g3);
+    wt(&mut a, r3);
+    let cms = a.world().resource::<Assets<Cm>>();
+    let hm = cms.get(rid).unwrap().height_max;
+    let evs = &a.world().resource::<Log<Ev>>().0;
+    let mut ev = vec![];
+    for e in evs {
+        if let (true, St::Ready { generation: g }) = (e.key == kr, &e.state) {
+            ev.push(*g);
+        }
+    }
+    assert!(g3 > g2 && hm == 30.0 && ev.len() == 2 && ev[1] == g3 && ev[0] < ev[1]);
+    put("s/c_0_0.meta.json", C); // Reload+exit releases handle; no Pending(0).
+    a.world_mut().resource_mut::<NextState<_>>().set(Active);
+    a.update();
+    let r = rq::<Cm>(&mut a, &ks, "s/c_0_0.meta.json");
+    let sid = r.handle.id();
+    let ent = a.world_mut().spawn((r, DespawnOnExit(Active))).id();
+    assert!(a.world().get::<St>(ent).is_none());
+    wt(&mut a, |x| dn(x, &ks));
+    rl(&mut a, &ks);
+    a.world_mut().resource_mut::<NextState<_>>().set(Idle);
+    a.update();
+    a.update();
+    let h = a.world().resource::<Tr>().handle::<Cm>(&ks);
+    let got = a.world().resource::<Assets<Cm>>().get(sid);
+    assert!(a.world().get_entity(ent).is_err() && h.is_none() && got.is_none());
+    assert!(matches!(st(&a, &ks), Some(St::Cancelled { .. })));
+    let r1 = rq::<Cm>(&mut a, &ko, cm); // Stale owner cannot cancel replacement.
+    let e1 = a.world_mut().spawn(r1).id();
+    let r2 = rq::<Cm>(&mut a, &ko, cm);
+    let e2 = a.world_mut().spawn(r2).id();
+    a.world_mut().despawn(e1);
+    a.update();
+    assert!(matches!(st(&a, &ko), Some(St::Ready { .. })));
+    a.world_mut().despawn(e2);
+    a.update();
+    assert!(matches!(st(&a, &ko), Some(St::Cancelled { .. })));
+    rq::<Cm>(&mut a, &kx, cm); // Explicit cancel ignores late events.
+    let sys = move |mut t: ResMut<Tr>, mut c: Commands| {
+        let _ = t.cancel(&kx, &mut c);
+    };
+    a.add_systems(Update, sys);
+    a.update();
+    a.update();
+    assert!(matches!(st(&a, &k("x")), Some(St::Cancelled { .. })));
+}
+#[test]
+fn floating_origin_oracle_jitter_and_hierarchy() {
+    type Sh = OriginShiftEvent;
+    let mut a = App::new();
+    let ps = (MinimalPlugins, AshfoxOriginPlugin);
+    a.add_plugins(ps).insert_resource(Log::<Sh>(vec![]));
+    a.add_observer(|e: On<Sh>, mut l: ResMut<Log<Sh>>| l.0.push(*e.event()));
+    let obs = a.world_mut().spawn(FloatingOriginObserver).id();
+    let w = a.world();
+    assert!(w.get::<FloatingOriginRoot>(obs).is_some() && w.get::<GridCell>(obs).is_some());
+    assert!(w.get::<Transform>(obs).is_some() && w.get::<CellLocalOffset>(obs).is_some());
+    let (co, rel) = (Vec3::new(1.5, 2.0, -3.25), DVec3::new(42.3, -1.7, 19.1));
+    let (cs, mut h0) = (DEFAULT_CELL_SIZE_M, InterpolationHistory::default());
+    h0.prev_translation = DVec3::X * 10.0;
+    h0.curr_translation = DVec3::new(12.5, 0.5, -1.0);
+    let root = a.world_mut().spawn((FloatingOriginRoot, h0)).id();
+    let ch = (Transform::from_translation(co), ChildOf(root));
+    let child = a.world_mut().spawn(ch).id();
+    let vel0 = h0.curr_translation - h0.prev_translation;
+    let bound = local_quantization_bound(cs);
+    let (mut jit, mut o) = (0.0_f64, DVec3::ZERO);
+    let pos = |x: &App, e| x.world().get::<Transform>(e).unwrap().translation;
+    let gc = |x: &App, e| *x.world().get::<GridCell>(e).unwrap();
+    let gl = |x: &App, e| x.world().get::<CellLocalOffset>(e).unwrap().0;
+    let set = |x: &mut App, e, c, l| {
+        *x.world_mut().get_mut::<GridCell>(e).unwrap() = c;
+        x.world_mut().get_mut::<CellLocalOffset>(e).unwrap().0 = l;
+    };
+    for b in [0.0, 1e4, -1e4, 1e5, -1e5, 1e6, -1e7] {
+        o = DVec3::new(b - 511.7, -b * 0.125, b * 0.5 + 511.3);
+        let (tc, tl) = normalize_cell_local(GridCell::default(), o, cs).unwrap();
+        let (rc, rl) = normalize_cell_local(GridCell::default(), o + rel, cs).unwrap();
+        set(&mut a, obs, tc, tl);
+        set(&mut a, root, rc, rl);
+        a.update();
+        let (op, rp) = (pos(&a, obs), pos(&a, root));
+        let res = (op.as_dvec3() - tl).abs().max_element();
+        let j = ((rp - op).as_dvec3() - rel).abs().max_element();
+        assert!(res <= bound);
+        jit = jit.max(j);
+        println!("REGIME {b:.0} {} {res:.6e} {j:.6e}", tc.0);
+    }
+    let (step, sc, sl) = (DVec3::new(1037.3, -19.7, -1111.1), gc(&a, obs), gl(&a, obs));
+    for dir in [1.0_f64, -1.0] {
+        for _ in 0..1_200 {
+            let d = step * dir;
+            o += d;
+            a.world_mut().get_mut::<CellLocalOffset>(obs).unwrap().0 += d;
+            a.world_mut().get_mut::<CellLocalOffset>(root).unwrap().0 += d;
+            a.update();
+            let (oc, ol, ot, rt) = (gc(&a, obs), gl(&a, obs), pos(&a, obs), pos(&a, root));
+            let err = (to_world_f64(oc, ol, cs).unwrap() - o).abs().max_element();
+            assert!(err < 1e-6 && (ot.as_dvec3() - ol).abs().max_element() <= bound);
+            jit = jit.max(((rt - ot).as_dvec3() - rel).abs().max_element());
+        }
+    }
+    let h = a.world().get::<InterpolationHistory>(root).unwrap();
+    let v = h.curr_translation - h.prev_translation - vel0;
+    let dv = v.abs().max_element();
+    let shifts = a.world().resource::<OriginAnchor>().shift_count;
+    assert!(gc(&a, obs) == sc && (gl(&a, obs) - sl).abs().max_element() < 1e-9);
+    assert!(pos(&a, child) == co && dv < 1e-6 && shifts >= 2_400);
+    assert!(!a.world().resource::<Log<Sh>>().0.is_empty());
+    let ov = normalize_cell_local(GridCell(IVec3::MAX), DVec3::splat(cs), cs);
+    assert!(matches!(ov, Err(OriginError::CellOverflow { .. })));
+    println!("ORACLE shifts={shifts} max_jit={jit:.6e} bound={bound:.6e}");
+}
+#[test]
+#[ignore = "requires ASHFOX_REAL_EXPORT_DIR pointing at a CLI-exported game-assets pack"]
+fn real_cli_export() {
+    let env = std::env::var("ASHFOX_REAL_EXPORT_DIR").expect("ASHFOX_REAL_EXPORT_DIR must be set");
+    let dir = Path::new(&env);
+    let rj = |p: &Path| serde_json::from_slice::<Value>(&std::fs::read(p).unwrap()).unwrap();
+    let mr = rj(&dir.join("manifest.json"));
+    let ap = AssetPlugin {
+        file_path: env.clone(),
+        ..Default::default()
+    };
+    let (mut a, kp) = (mk(None, ap), AssetKey::new("real_pack").unwrap());
+    let mh = rq::<Gm>(&mut a, &kp, "manifest.json").handle;
+    wt(&mut a, |x| dn(x, &kp));
+    assert!(matches!(st(&a, &kp), Some(St::Ready { .. })));
+    let m = a.world().resource::<Assets<Gm>>().get(&mh).unwrap().clone();
+    assert_eq!(m.format, mr["format"].as_str().unwrap());
+    assert_eq!(m.assets.len(), mr["assets"].as_array().unwrap().len());
+    for p in &m.shared_texture_paths {
+        assert!(dir.join(p.path()).is_file());
+    }
+    for (wid, wh) in &m.world_handles {
+        let w = a.world().resource::<Assets<Wm>>().get(wh).unwrap().clone();
+        let wr = rj(&dir.join(w.owner_path.path()));
+        let n = wr["chunks"].as_array().unwrap().len();
+        assert_eq!((w.chunks.len(), w.size), (n, wr["size"].as_f64().unwrap()));
+        if let Some(ref hp) = w.horizon_path {
+            assert!(dir.join(hp.path()).is_file());
+        }
+        for &c in &w.chunks {
+            for fk in [Glb, Height, Nav, Meta] {
+                assert!(dir.join(w.chunk_file_path(c, fk).unwrap().path()).is_file());
+            }
+            let mp = w.chunk_file_path(c, Meta).unwrap();
+            let kc = AssetKey::new(format!("{wid}_{}_{}", c.cx, c.cz)).unwrap();
+            let ch = rq::<Cm>(&mut a, &kc, &mp.to_string()).handle;
+            wt(&mut a, |x| dn(x, &kc));
+            assert!(matches!(st(&a, &kc), Some(St::Ready { .. })));
+            let cm = a.world().resource::<Assets<Cm>>().get(&ch).unwrap();
+            let j = rj(&dir.join(mp.path()));
+            assert_eq!((cm.cx, cm.cz), (c.cx, c.cz));
+            assert_eq!(cm.bounds_min[0], j["boundsMin"][0].as_f64().unwrap());
+            assert_eq!(cm.bounds_max[2], j["boundsMax"][2].as_f64().unwrap());
+        }
+        println!("REAL_EXPORT {wid} {} {}", w.size, w.chunks.len());
+    }
+}

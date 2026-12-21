@@ -1,0 +1,162 @@
+//! Asynchronous, fail-closed Bevy `AssetLoader`s for Ashfox manifests and chunk metadata.
+//!
+//! Mirrors the canonical wire contracts in `packages/library/sdk/spec/gameManifest.ts`,
+//! `packages/library/sdk/spec/worldManifest.ts`, and `worldChunk.ts` (`WorldChunkMeta`).
+//! All I/O and JSON decoding run inside `AssetLoader::load` off the main thread.
+//! No bare `.json` extension is registered so unrelated JSON assets are never captured.
+
+mod chunk;
+mod game;
+mod tracker;
+mod world;
+
+pub use chunk::{AshfoxChunkMeta, AshfoxChunkMetaLoader};
+pub use game::{
+    AshfoxGameManifest, AshfoxGameManifestLoader, GAME_ASSETS_FORMAT, GAME_ASSETS_VERSION,
+    GameAssetEntry, GameFileRecord,
+};
+pub use tracker::{
+    AshfoxAssetRequest, AshfoxAssetState, AshfoxAssetStatusEvent, AshfoxAssetTracker,
+};
+pub use world::{
+    AshfoxWorldManifest, AshfoxWorldManifestLoader, WORLD_HEIGHT_BIN_LAYOUT,
+    WORLD_MANIFEST_SCHEMA_VERSION, WORLD_TIME_STAGES, WorldChunkRef, WorldHeightBinFormat,
+};
+
+use crate::{AshfoxSet, AshfoxWorldPhase, configure_ashfox_sets};
+use bevy::app::{App, Plugin, Update};
+use bevy::asset::{AssetApp, AssetPath};
+use bevy::ecs::schedule::IntoScheduleConfigs;
+use bevy::state::app::{AppExtStates, StatesPlugin};
+use std::path::{Component as PathComponent, Path};
+use thiserror::Error;
+
+/// Fail-closed manifest loading and validation error.
+#[derive(Debug, Error)]
+pub enum AshfoxManifestError {
+    /// Underlying async byte reader failure.
+    #[error("failed reading asset bytes: {0}")]
+    Io(#[from] std::io::Error),
+    /// Strict JSON parse or closed-schema violation.
+    #[error("invalid JSON schema: {0}")]
+    Json(#[from] serde_json::Error),
+    /// Semantic contract violation (version, bounds, duplicates, path escape, filename mismatch).
+    #[error("manifest validation failed: {0}")]
+    Validation(String),
+}
+
+pub(crate) fn invalid(msg: impl Into<String>) -> AshfoxManifestError {
+    AshfoxManifestError::Validation(msg.into())
+}
+
+/// Resolves a relative dependency path against the directory containing `owner`.
+///
+/// Rejects absolute paths, parent traversal (`..`), empty segments, backslashes, and schemes.
+pub fn resolve_manifest_relative(
+    owner: &AssetPath<'_>,
+    relative: &str,
+) -> Result<AssetPath<'static>, AshfoxManifestError> {
+    if relative.is_empty()
+        || relative.contains('\\')
+        || relative.contains(':')
+        || relative.starts_with('/')
+    {
+        return Err(invalid(format!("invalid relative asset path '{relative}'")));
+    }
+    let rel_path = Path::new(relative);
+    if rel_path.is_absolute() {
+        return Err(invalid(format!(
+            "absolute dependency path rejected: '{relative}'"
+        )));
+    }
+    let mut parts = Vec::new();
+    for comp in rel_path.components() {
+        match comp {
+            PathComponent::Normal(seg) => {
+                let s = seg
+                    .to_str()
+                    .ok_or_else(|| invalid(format!("non-UTF-8 path segment in '{relative}'")))?;
+                if s.is_empty() {
+                    return Err(invalid(format!("empty segment in '{relative}'")));
+                }
+                parts.push(s);
+            }
+            _ => {
+                return Err(invalid(format!(
+                    "disallowed path component in '{relative}'"
+                )));
+            }
+        }
+    }
+    if parts.is_empty() {
+        return Err(invalid(format!("empty dependency path '{relative}'")));
+    }
+    let joined_rel = parts.join("/");
+    let base = owner
+        .parent()
+        .unwrap_or_else(|| AssetPath::from_path(Path::new("")));
+    let full = if base.path().as_os_str().is_empty() {
+        joined_rel
+    } else {
+        format!("{}/{}", base.path().to_string_lossy(), joined_rel)
+    };
+    Ok(AssetPath::from_path_buf(full.into()).with_source(owner.source().clone_owned()))
+}
+
+pub(crate) fn check_non_empty(s: &str, label: &str) -> Result<(), AshfoxManifestError> {
+    if s.is_empty() {
+        return Err(invalid(format!("{label} must be non-empty")));
+    }
+    Ok(())
+}
+
+pub(crate) fn check_positive_finite(v: f64, label: &str) -> Result<(), AshfoxManifestError> {
+    if !v.is_finite() || v <= 0.0 {
+        return Err(invalid(format!("{label} must be finite and > 0, got {v}")));
+    }
+    Ok(())
+}
+
+pub(crate) fn check_nonneg_finite(v: f64, label: &str) -> Result<(), AshfoxManifestError> {
+    if !v.is_finite() || v < 0.0 {
+        return Err(invalid(format!("{label} must be finite and >= 0, got {v}")));
+    }
+    Ok(())
+}
+
+/// Registers Ashfox manifest/chunk asset types, async loaders, state cleanup, and event sync.
+///
+/// Requires `MinimalPlugins` and `AssetPlugin` (or `DefaultPlugins`).
+#[derive(Default)]
+pub struct AshfoxAssetsPlugin;
+
+impl Plugin for AshfoxAssetsPlugin {
+    fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<StatesPlugin>() {
+            app.add_plugins(StatesPlugin);
+        }
+        app.init_state::<AshfoxWorldPhase>();
+        app.init_asset::<AshfoxGameManifest>()
+            .init_asset::<AshfoxWorldManifest>()
+            .init_asset::<AshfoxChunkMeta>()
+            .register_asset_loader(AshfoxGameManifestLoader)
+            .register_asset_loader(AshfoxWorldManifestLoader)
+            .register_asset_loader(AshfoxChunkMetaLoader)
+            .init_resource::<AshfoxAssetTracker>();
+        configure_ashfox_sets(app);
+        app.add_systems(
+            Update,
+            (
+                tracker::flush_deferred_events,
+                tracker::sync_asset_events::<AshfoxGameManifest>,
+                tracker::sync_asset_events::<AshfoxWorldManifest>,
+                tracker::sync_asset_events::<AshfoxChunkMeta>,
+                tracker::sync_untyped_failures,
+            )
+                .in_set(AshfoxSet::AssetSync),
+        );
+        app.add_observer(tracker::on_request_removed::<AshfoxGameManifest>)
+            .add_observer(tracker::on_request_removed::<AshfoxWorldManifest>)
+            .add_observer(tracker::on_request_removed::<AshfoxChunkMeta>);
+    }
+}
