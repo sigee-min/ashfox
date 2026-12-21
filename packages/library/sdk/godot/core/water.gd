@@ -1,5 +1,26 @@
 	var _water_by_body: Dictionary = {}
+	var _water_binding_errors: Array[String] = []
 	var _water_shader: Shader
+
+	# Single water body lookup policy shared by GLB import and material binding paths.
+	# Outcomes: "body" (valid index), "none" (no contract and no manifest bodies), "error".
+	static func _resolve_water_body(raw_index: Variant, has_contract: bool, bodies: Array, context: String = "", check_table: bool = true) -> Dictionary:
+		if has_contract:
+			if not AshfoxWorldWire._whole(raw_index, 0.0):
+				return {"status": "error", "index": -1, "error": "%s: invalid water bodyIndex %s" % [context, str(raw_index)]}
+			var index := int(raw_index)
+			if check_table and (bodies.is_empty() or index >= bodies.size()):
+				return {"status": "error", "index": -1, "error": "%s: water bodyIndex %d out of range (%d)" % [context, index, bodies.size()]}
+			return {"status": "body", "index": index, "error": ""}
+		if bodies.is_empty():
+			return {"status": "none", "index": -1, "error": ""}
+		if bodies.size() == 1:
+			return {"status": "body", "index": 0, "error": ""}
+		return {"status": "error", "index": -1, "error": "%s: missing water bodyIndex is ambiguous for %d bodies" % [context, bodies.size()]}
+
+	func _record_water_error(msg: String) -> void:
+		if not msg.is_empty() and not _water_binding_errors.has(msg):
+			_water_binding_errors.append(msg)
 
 	func _water_uniforms(resolved: ResolvedWater) -> Dictionary:
 		return {
@@ -26,17 +47,15 @@
 			"underwater_clarity": resolved.underwaterClarity,
 		}
 
-	func _water_standard_material(index: int, base: Material, depth_m: float = NAN) -> Material:
+	func _water_standard_material(body_index: int, depth_m: float = NAN) -> Material:
 		var bodies: Array = manifest.get("water", [])
-		if bodies.is_empty() or index < 0 or index >= bodies.size():
-			return _water_material
-		var ripple: Texture2D = base.normal_texture if base is BaseMaterial3D else null
 		var depth_key: Variant = depth_m if is_finite(depth_m) and depth_m >= 0.0 else null
-		var key: Array = [index, ripple, depth_key]
+		# Native StandardMaterial3D clones never consume normal_texture; key only by effective inputs.
+		var key: Array = ["std", body_index, depth_key]
 		if _water_by_body.has(key):
 			return _water_by_body[key]
 		var bm := (_water_material as StandardMaterial3D).duplicate(false) as StandardMaterial3D
-		var resolved := ResolvedWater.new(bodies[index])
+		var resolved := ResolvedWater.new(bodies[body_index])
 		# Godot 4 BaseMaterial3D dielectric reflectance: F0 = 0.16 * metallic_specular^2.
 		bm.roughness = clampf(resolved.ggxRoughness, 0.0, 1.0)
 		bm.metallic = 0.0
@@ -61,7 +80,7 @@
 			# No invented depth: report absorption unsupported until real scene depth (m) is supplied.
 			unsupported.append("extinctionPerMeter_requires_scene_depth_m")
 		bm.set_meta("ashfox_water_binding", {
-			"bodyIndex": index, "id": resolved.id,
+			"bodyIndex": body_index, "id": resolved.id,
 			"ggxRoughness": bm.roughness, "fresnelF0": resolved.fresnelF0, "fresnelMax": resolved.fresnelMax,
 			"metallicSpecular": bm.metallic_specular, "refractionStrength": refr,
 			"extinctionPerMeter": resolved.extinctionPerMeter, "depthM": depth_key,
@@ -73,19 +92,21 @@
 		_water_by_body[key] = bm
 		return bm
 
-	func _body_material(index: int, base: Material, depth_m: float = NAN) -> Material:
+	func _body_material(index: Variant, base: Material, depth_m: float = NAN, has_contract: bool = true, context: String = "water material") -> Material:
+		var bodies: Array = manifest.get("water", [])
+		var resolved_ref := _resolve_water_body(index, has_contract, bodies, context)
 		if _water_material is StandardMaterial3D:
-			return _water_standard_material(index, base, depth_m)
+			return _water_standard_material(int(resolved_ref["index"]), depth_m) if resolved_ref["status"] == "body" else _water_material
+		if resolved_ref["status"] == "error":
+			return null
 		if _water_material is BaseMaterial3D:
 			return _water_material
-		var bodies: Array = manifest.get("water", [])
-		if bodies.is_empty() and not (_water_material is ShaderMaterial):
+		if resolved_ref["status"] == "none" and not (_water_material is ShaderMaterial):
 			return _water_material if _water_material != null else base
-		if index < 0 or index >= bodies.size():
-			index = 0
+		var body_index: int = int(resolved_ref["index"])
 		# Horizon and chunk surfaces can share a body but use different ripple maps.
 		var ripple: Texture2D = base.normal_texture if base is BaseMaterial3D else null
-		var key: Array = [index, ripple]
+		var key: Array = ["sh", body_index, ripple]
 		if _water_by_body.has(key):
 			return _water_by_body[key]
 		var sm: ShaderMaterial
@@ -97,7 +118,7 @@
 				_water_shader.code = WATER_SHADER
 			sm = ShaderMaterial.new()
 			sm.shader = _water_shader
-		var params: Dictionary = {} if bodies.is_empty() else _water_uniforms(ResolvedWater.new(bodies[index]))
+		var params: Dictionary = {} if body_index < 0 else _water_uniforms(ResolvedWater.new(bodies[body_index]))
 		params.uWaterCausticOctaves = float(_tier.waterCausticOctaves)
 		if ripple != null:
 			params.ripple_map = ripple
@@ -107,10 +128,25 @@
 		return sm
 
 	func _bind_water_surfaces(mi: MeshInstance3D) -> void:
+		if mi.has_meta("ashfox_water_error"):
+			_record_water_error(str(mi.get_meta("ashfox_water_error")))
+			return
 		var mesh: AshfoxWorldBatch.SurfaceMesh = mi.mesh as AshfoxWorldBatch.SurfaceMesh
+		var bodies: Array = manifest.get("water", [])
 		for surface in range(_surface_count(mi)):
-			var index: int = mesh.water_bodies.get(surface, 0) if mesh != null else 0
-			var mat: Material = _body_material(index, mi.mesh.surface_get_material(surface))
+			var has_contract: bool = mesh != null and mesh.water_bodies.has(surface)
+			var raw_index: Variant = mesh.water_bodies[surface] if has_contract else null
+			var ctx := "water surface %d on %s" % [surface, str(mi.name)]
+			var resolved_ref := _resolve_water_body(raw_index, has_contract, bodies, ctx)
+			if resolved_ref["status"] == "error":
+				_record_water_error(str(resolved_ref["error"]))
+				continue
+			if resolved_ref["status"] == "none" and _water_material == null:
+				_track_water_mat(mi.get_active_material(surface))
+				continue
+			var mat: Material = _body_material(raw_index, mi.mesh.surface_get_material(surface), NAN, has_contract, ctx)
+			if mat == null:
+				continue
 			mi.set_surface_override_material(surface, mat)
 			_track_water_mat(mi.get_active_material(surface))
 
@@ -119,6 +155,7 @@
 			return
 		_water_material = mat
 		_water_by_body.clear()
+		_water_binding_errors.clear()
 		_water_mat_refs.clear()
 		_water_base_mats.clear()
 		_water_shader_mats.clear()

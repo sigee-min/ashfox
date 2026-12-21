@@ -223,6 +223,82 @@ func verify_rejections(chunk_bytes: PackedByteArray) -> void:
 	d["meshes"][0]["primitives"][0]["mode"] = 0
 	reject.call("non-triangle mode", encode_glb(d, base_bin))
 
+func verify_water_body_identity(runtime: AshfoxRuntime, cfg: Dictionary, chunk_bytes: PackedByteArray, water_mat: ShaderMaterial) -> void:
+	var parsed := AshfoxRuntime.AshfoxWorldBatch._parse_glb_chunks(chunk_bytes)
+	var base_doc: Dictionary = parsed["doc"]
+	var base_bin := chunk_bytes.slice(parsed.bin_start, parsed.bin_end)
+	var two_doc: Dictionary = cfg["manifest"].duplicate(true)
+	var b0: Dictionary = two_doc["water"][0].duplicate(true)
+	two_doc["water"] = [
+		b0.merged({"id": "calm", "extinctionPerMeter": [0.0, 0.0, 0.0], "fresnelF0": 0.0, "ggxRoughness": 0.05, "refractionStrength": 0.0}, true),
+		b0.merged({"id": "deep", "extinctionPerMeter": [0.5, 0.2, 0.1], "fresnelF0": 0.04, "ggxRoughness": 0.15, "refractionStrength": 0.04}, true),
+	]
+	var two_err := AshfoxRuntime.AshfoxWorldWire.manifest_error(two_doc)
+	check(two_err.is_empty(), "two-body water manifest valid: " + two_err)
+	if not two_err.is_empty(): return
+	var open := func(glb: PackedByteArray, host: Material, label: String) -> Array:
+		var res := AshfoxRuntime.AshfoxWorldChunkImport.import_glb(glb)
+		var node := res["node"] as Node3D
+		var w: AshfoxRuntime.AshfoxWorldHandle = runtime.load_world_from_dict(two_doc.duplicate(true))
+		if w == null or not bool(res["ok"]) or node == null:
+			check(false, "load/import " + label)
+			if node != null: node.free()
+			if w != null: w.dispose()
+			return []
+		w.set_water_material(host)
+		if not w.register_chunk(0, 1, node, PackedByteArray(), PackedByteArray(), PackedByteArray(), glb):
+			check(false, "register " + label)
+			w.dispose()
+			return []
+		return [w, node.find_child("c_0_1_LOD0_water", true, false) as MeshInstance3D]
+	for bad in ["missing", 1.5, -1, 99]:
+		var d := base_doc.duplicate(true)
+		for m in d.get("materials", []):
+			var cfg_w: Variant = m.get("extras", {}).get("ashfoxWater")
+			if cfg_w is Dictionary:
+				if bad is String: cfg_w.erase("bodyIndex")
+				else: cfg_w["bodyIndex"] = bad
+		var host := StandardMaterial3D.new()
+		var got: Array = open.call(encode_glb(d, base_bin), host, "bad water " + str(bad))
+		if got.is_empty(): continue
+		var bw: AshfoxRuntime.AshfoxWorldHandle = got[0]
+		var mi: MeshInstance3D = got[1]
+		check(mi != null and mi.get_surface_override_material(0) == null and mi.get_surface_override_material(1) == null and bw._water_by_body.is_empty() and not bw._water_binding_errors.is_empty() and not host.refraction_enabled, "reject bad water " + str(bad))
+		if mi != null and not (bad is int and bad == 99):
+			check(not (mi.mesh is AshfoxRuntime.AshfoxWorldBatch.SurfaceMesh) and mi.has_meta("ashfox_water_error"), "import rejects malformed " + str(bad))
+		elif mi != null:
+			bw.set_water_material(water_mat)
+			check(mi.get_surface_override_material(0) == null and mi.get_surface_override_material(1) == null and bw._water_by_body.is_empty() and not bw._water_binding_errors.is_empty(), "shader rejects out-of-range 99")
+		bw.dispose()
+	var gd := base_doc.duplicate(true)
+	for gn in gd.get("nodes", []):
+		if str(gn.get("name", "")) == "c_0_1_LOD0_water":
+			var prims: Array = gd["meshes"][int(gn["mesh"])]["primitives"]
+			var m0 := int(prims[0]["material"])
+			var m1 := int(prims[1]["material"])
+			if m0 == m1:
+				m1 = gd["materials"].size()
+				gd["materials"].append(gd["materials"][m0].duplicate(true))
+				prims[1]["material"] = m1
+			gd["materials"][m0]["extras"]["ashfoxWater"]["bodyIndex"] = 0.0
+			gd["materials"][m1]["extras"]["ashfoxWater"]["bodyIndex"] = 1.0
+	var good: Array = open.call(encode_glb(gd, base_bin), StandardMaterial3D.new(), "two-body water")
+	if good.is_empty(): return
+	var gw: AshfoxRuntime.AshfoxWorldHandle = good[0]
+	var gmi: MeshInstance3D = good[1]
+	check(gmi != null, "two-body water mesh exists")
+	if gmi != null:
+		var n0 := gmi.get_active_material(0) as StandardMaterial3D
+		var n1 := gmi.get_active_material(1) as StandardMaterial3D
+		check(n0 != null and n1 != null and n0 != n1 and not n0.refraction_enabled and n1.refraction_enabled and gw._water_binding_errors.is_empty(), "native attach keeps distinct body 0 and 1")
+		for mat_opt in [water_mat, null]:
+			gw.set_water_material(mat_opt)
+			var s0 := gmi.get_active_material(0) as ShaderMaterial
+			var s1 := gmi.get_active_material(1) as ShaderMaterial
+			check(s0 != null and s1 != null and (s0.get_shader_parameter("uWaterAbsorbCoeff") as Vector3).is_equal_approx(Vector3.ZERO) and (s1.get_shader_parameter("uWaterAbsorbCoeff") as Vector3).is_equal_approx(Vector3(0.5, 0.2, 0.1)), "shader rebind keeps distinct body 0 and 1")
+	check(gw.unload_chunk(0, 1) and gw._water_by_body.is_empty() and gw._water_mat_refs.is_empty(), "unload clears two-body water caches")
+	gw.dispose()
+
 func _run() -> void:
 	var cfg: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://chunk_import.json"))
 	var runtime := AshfoxRuntime.new()
@@ -275,6 +351,7 @@ func _run() -> void:
 			check((leaf_mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2] as PackedVector2Array).size() > 0, "leaf retains UV2")
 		fworld.dispose()
 
+	verify_water_body_identity(runtime, cfg, chunk_bytes, water_mat)
 	verify_rejections(chunk_bytes)
 	world.dispose()
 	runtime.dispose()
