@@ -667,6 +667,81 @@ world odd_extent {
   await aggCtrl.whenGiSettled(rScene);
   assert.deepEqual([gd().activeBricks, gd().pendingBricks], [1, 0]);
   aggCtrl.dispose();
+  // #3327: recenter live ray window on unload across histories, negative coords, overflow & tracker.
+  const mkC = (cx: number) => {
+    const b = createVoxelRayBrick(cx * 8 + 7, 0, 0);
+    b.albedoOcc.set([240, 20, 50, 255], voxelRayCellIndex(0, 0, 0) * 4);
+    return { cx, cz: 0, minBy: 0, maxBy: 0, bricks: [b] };
+  };
+  const checkWin = (g: VoxelRayGridResidency, live: readonly number[]) => {
+    const u = createVoxelRayUniforms(g.indirectionTex);
+    g.syncUniforms(u);
+    const o = u.uAshfoxRayOriginBrick.value,
+      sz = u.uAshfoxRayIndirSize.value,
+      pb = u.uAshfoxRayPoolBricks.value;
+    let [occ, emp, stale] = [0, 0, 0];
+    const map = new Uint8Array(sz.x * sz.y * sz.z);
+    for (let i = 0, n = map.length; i < n; i += 1) {
+      const [x, y, z] = [i % sz.x, Math.floor(i / sz.x) % sz.y, Math.floor(i / (sz.x * sz.y))];
+      const [bx, by, bz, a] = [x + o.x, y + o.y, z + o.z, g.indirectionData[i * 4 + 3]!];
+      const inL = by === 0 && bz >= 0 && bz <= 7 && live.some((c) => bx >= c * 8 && bx < c * 8 + 8);
+      const isO = inL && live.some((c) => bx === c * 8 + 7 && bz === 0);
+      map[i] = a;
+      if (a === 255 && isO) {
+        const s = g.indirectionData[i * 4]! + g.indirectionData[i * 4 + 1]! * 256;
+        const off =
+          ((Math.floor(s / (pb.x * pb.y)) * pb.y + (Math.floor(s / pb.x) % pb.y)) * 64 * pb.x +
+            (s % pb.x) * 8) *
+          4;
+        assert.deepEqual([...g.geomData.subarray(off, off + 4)], [240, 20, 50, 255]);
+        occ += 1;
+      } else if (a === 128 && inL && !isO) emp += 1;
+      else if (a !== 0) stale += 1;
+    }
+    return { ox: o.x, occ, emp, stale, map };
+  };
+  const runC = (g: VoxelRayGridResidency, cs: readonly number[]) =>
+    cs.forEach((c) => (g.commitChunk(`${c}_0`, mkC(c), 64, c * 64, 0), g.flush()));
+  for (const [load, drop, live] of [
+    [[0, 2], 0, [2]],
+    [[2, 0], 2, [0]],
+    [[-2, 0], -2, [0]],
+    [[0, -2], 0, [-2]],
+    [[0, 2, 3], 3, [0, 2]],
+  ] as const) {
+    const [g, ref] = [0, 1].map(
+      () => new VoxelRayGridResidency('balanced', VOXEL_RAY_TIERS.balanced),
+    );
+    (runC(g!, load), g!.unloadChunk(`${drop}_0`), g!.markRestored(), g!.flush(), runC(ref!, live));
+    assert.deepEqual(checkWin(g!, live), checkWin(ref!, live), `load=${load} drop=${drop}`);
+    (g!.dispose(), ref!.dispose());
+  }
+  const wg = new VoxelRayGridResidency('balanced', VOXEL_RAY_TIERS.balanced);
+  let fills = 0;
+  const oFill = wg.indirectionData.fill.bind(wg.indirectionData);
+  wg.indirectionData.fill = (...a: Parameters<Uint8Array['fill']>) => ((fills += 1), oFill(...a));
+  (runC(wg, [0]), (fills = 0), runC(wg, [0]), assert.equal(fills, 0, 'single-owner replace'));
+  (runC(wg, [1]), (fills = 0), wg.unloadChunk('0_0'), runC(wg, [1]));
+  (assert.equal(fills, 0, 'in-window unload/replace'), runC(wg, [2]), (fills = 0), runC(wg, [2]));
+  (assert.equal(fills, 0, 'out-of-window replace'), wg.dispose());
+  const trPass = createThreeVoxelGiPass(Object.assign(Object.create(null), gl), 'balanced');
+  const trCtrl = createPhase2FrameController({ root: root3, tier: 'balanced' });
+  trCtrl.registerVoxelGi(trPass);
+  for (const c of [0, 2])
+    trCtrl.onChunkCommit(rc(c, async () => encodeVoxelRayPayload(c, 0, 0, 0, mkC(c).bricks)));
+  await trCtrl.whenGiSettled(rScene);
+  const vPre = trCtrl.rayUniforms.uAshfoxRayIndirection3D.value.version;
+  (trCtrl.onChunkUnload('0_0'), trPass.markRayRestored?.(), trCtrl.syncGi(rScene));
+  const tu = trCtrl.rayUniforms;
+  assert.deepEqual(
+    [
+      tu.uAshfoxRayOriginBrick.value.x,
+      trPass.getRayDiagnostics?.().activeBricks,
+      tu.uAshfoxRayIndirection3D.value.version > vPre,
+    ],
+    [12, 1, true],
+  );
+  (trCtrl.dispose(), trPass.dispose());
   aggPass.dispose();
   fb3.dispose();
   rPass.dispose();
@@ -682,6 +757,7 @@ world odd_extent {
     {
       readonly hits: readonly number[][];
       readonly recHit: readonly number[];
+      readonly survHit: readonly number[];
       readonly glErr: number;
       readonly waterSamplers: number;
       readonly waterTexDelta: number;
@@ -742,10 +818,29 @@ world odd_extent {
       const rsc = new THREE.Scene(); rsc.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2), rm));
       r.setRenderTarget(rt); r.render(rsc, cam); const rpx = new Uint8Array(4); r.readRenderTargetPixels(rt, 0, 0, 1, 1, rpx);
       const recHit = [rpx[0]!, rpx[1]!, rpx[2]!, ...pre, ...ovd, rv ? 1 : 0, ...post];
+      const texB = r.info.memory.textures;
+      const runSurv = (ctrl: boolean) => {
+        const tg = new VoxelRayGridResidency('balanced', VOXEL_RAY_TIERS.balanced);
+        const mkS = (cx: number) => {
+          const br = createVoxelRayBrick(cx * 8 + 7, 0, 0);
+          br.albedoOcc.set([240, 20, 50, 255], voxelRayCellIndex(0, 0, 0) * 4);
+          return { cx, cz: 0, minBy: 0, maxBy: 0, bricks: [br] };
+        };
+        if (!ctrl) (tg.commitChunk('0_0', mkS(0), 64, 0, 0), tg.flush());
+        (tg.commitChunk('2_0', mkS(2), 64, 128, 0), tg.flush());
+        if (!ctrl) (tg.unloadChunk('0_0'), tg.markRestored(), tg.flush());
+        tg.syncUniforms(u);
+        const sm = rm.clone(); sm.uniforms = u as any;
+        sm.fragmentShader = p.ddaGlsl + ' out vec4 o; void main(){ vec3 a,e,n; float d; int s=ashfoxTraceVoxelDda(vec3(180.5,0.5,0.5),vec3(1,0,0),8.0,0.02,a,e,n,d); o=vec4(float(s)/4.0,a.r,a.g,a.b); }';
+        (rsc.children[0] as THREE.Mesh).material = sm;
+        r.setRenderTarget(rt); r.render(rsc, cam); const spx = new Uint8Array(4); r.readRenderTargetPixels(rt, 0, 0, 1, 1, spx);
+        (sm.dispose(), tg.dispose()); return [...spx];
+      };
+      const survHit = [...runSurv(false), ...runSurv(true), r.info.memory.textures - texB];
       rm.dispose(); sg.dispose();
       wm.dispose(); const waterTexDelta = r.info.memory.textures - texBeforeWm;
       mat.dispose(); rt.dispose(); g.dispose(); const err = gl.getError(); r.dispose();
-      return { hits, recHit, glErr: err, waterSamplers: wCount, waterTexDelta };
+      return { hits, recHit, survHit, glErr: err, waterSamplers: wCount, waterTexDelta };
     }`,
     { ddaGlsl },
   );
@@ -758,6 +853,9 @@ world odd_extent {
   assert.ok(glCheck.hits[3]![0]! < 10, 'solid blocker shadows area emitter');
   assert.ok(glCheck.recHit[0]! > 110 && glCheck.recHit[1]! > 200, 'recovered brick hit');
   assert.deepEqual(glCheck.recHit.slice(3), [0, 0, 1, 0, 9, 512 * 4096, 1, 0, 1, 1, 63]);
+  assert.ok(glCheck.survHit[0]! > 110 && glCheck.survHit[1]! > 200, 'surviving brick hit');
+  assert.deepEqual(glCheck.survHit.slice(0, 4), glCheck.survHit.slice(4, 8), 'matches control');
+  assert.equal(glCheck.survHit[8], 0, 'surviving test disposes ray textures');
 };
 
 registerTest(runTests());

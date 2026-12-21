@@ -390,7 +390,13 @@ const createRayTracker = (
       chunkGen.delete(key);
       errors.delete(key);
       ready.delete(key);
-      gi?.unloadRayChunk?.(key);
+      const changed = gi?.unloadRayChunk?.(key) ?? false;
+      gi?.syncRayUniforms?.(rayUniforms);
+      if (changed) onNeedsBind();
+    },
+    restore(): void {
+      const gi = resolveActiveGi();
+      gi?.markRayRestored?.();
       gi?.syncRayUniforms?.(rayUniforms);
     },
     commit(chunk: Phase2VoxelGiChunkInput, gi: Phase2VoxelGiProducer | undefined): void {
@@ -490,7 +496,7 @@ export function createPhase2FrameController(
   );
   const glGate = createGlContextGate(ctx.renderer, () => {
     giDirty = true;
-    resolveActiveGi()?.markRayRestored?.();
+    rayTracker.restore();
     onInvalidate();
   });
   const markGiDirty = (): void => {
