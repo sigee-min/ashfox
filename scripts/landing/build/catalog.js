@@ -49,7 +49,10 @@ const writeWorldDelivery = (id, folder, files, outDir) => {
     }
     const parts = [];
     for (let offset = 0, i = 0; offset < bytes.byteLength; offset += WORLD_PART_MAX_BYTES, i += 1) {
-      const slice = bytes.subarray(offset, Math.min(offset + WORLD_PART_MAX_BYTES, bytes.byteLength));
+      const slice = bytes.subarray(
+        offset,
+        Math.min(offset + WORLD_PART_MAX_BYTES, bytes.byteLength),
+      );
       const partRel = `${rel}.part-${String(i).padStart(3, '0')}.bin`;
       const partSha = sha256Full(slice);
       writeFileBytes(outDir, path.posix.join(folder, partRel), slice);
@@ -168,6 +171,9 @@ const buildEntryRecord = (entry, compiled, paths) => {
   if (isWorld) {
     const folder = path.posix.dirname(asset.outputFile);
     const delivery = writeWorldDelivery(entry.id, folder, files, paths.outDir);
+    for (const interior of asset.interiorFiles || []) {
+      writeFileBytes(paths.outDir, interior.outPath, interior.bytes);
+    }
     outputHref = `/media/catalog/${asset.outputFile}?v=${delivery.version}`;
     deliveryHref = delivery.deliveryHref;
   } else {
@@ -201,29 +207,19 @@ const buildEntryRecord = (entry, compiled, paths) => {
 };
 
 /**
- * Resolves every structure a world's settlements place to its built catalog GLB so
- * the viewer can stand the buildings on their pads (the world GLB carries terrain only).
+ * Links each world's preview-only `interior_props` sidecar GLBs separately from standalone
+ * structure assets and complete world downloads (worlds with no interior props omit the field).
  */
 const attachWorldStructures = (catalog, compiled) => {
-  const byId = new Map(catalog.map((record) => [record.id, record]));
   for (const record of catalog) {
     if (record.domain !== 'world') continue;
-    const ids = compiled.get(record.id)?.structureIds || [];
-    const privateStructures = compiled.get(record.id)?.privateStructures || {};
-    if (ids.length === 0) continue;
-    record.structures = Object.fromEntries(
-      ids.map((id) => {
-        const structure = byId.get(id);
-        if (structure && structure.domain === 'structure') {
-          return [id, structure.outputHref];
-        }
-        const priv = privateStructures[id];
-        if (priv) {
-          return [id, withVersion(`/media/catalog/${priv.outPath}`, priv.bytes)];
-        }
-        throw new Error(`World ${record.id} places missing structure asset ${id}`);
-      }),
-    );
+    const interiors = compiled.get(record.id)?.structureInteriors;
+    if (!interiors) continue;
+    const entries = Object.entries(interiors)
+      .sort(([a], [b]) => compareText(a, b))
+      .map(([id, { outPath, bytes }]) => [id, withVersion(`/media/catalog/${outPath}`, bytes)]);
+    if (entries.length > 0) record.structures = Object.fromEntries(entries);
+    else delete record.structures;
   }
 };
 

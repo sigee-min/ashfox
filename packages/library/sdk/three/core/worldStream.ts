@@ -5,7 +5,12 @@ import {
   queryChunkOccluderTop,
   wetShelterChunkAt,
 } from '../../spec/wetness';
-import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
+import {
+  cloneAshfoxScene,
+  isSharedTexture,
+  type AshfoxTemplate,
+  type AshfoxTemplateCache,
+} from './assets';
 import {
   CAM_SCRATCH,
   collectRootMeshes,
@@ -40,6 +45,174 @@ const NO_SHELTER_BOXES = [] as const;
 
 const CHUNK_RETRY_BASE_MS = 1000;
 const CHUNK_RETRY_MAX_MS = 30_000;
+/** Maximum inactive chunks kept in the hysteresis ring beyond required viewRadius coverage. */
+const DETACHED_CHUNK_MAX_COUNT = 8;
+/** Maximum estimated bytes kept in the hysteresis ring beyond required viewRadius coverage. */
+const DETACHED_CHUNK_MAX_BYTES = 48 * 1024 * 1024;
+
+const estimateTextureBytes = (tex: THREE.Texture): number => {
+  const img = tex.image as
+    { width?: number; height?: number; depth?: number; data?: ArrayBufferView } | undefined;
+  if (!img) return 0;
+  if (img.data?.byteLength) return img.data.byteLength;
+  const w = img.width ?? 0;
+  const h = img.height ?? 0;
+  const d = Math.max(1, img.depth ?? 1);
+  if (!(w > 0 && h > 0)) return 0;
+  const mip = tex.generateMipmaps ? 4 / 3 : 1;
+  return Math.round(w * h * d * 4 * mip);
+};
+
+const addGeomBytes = (
+  geom: THREE.BufferGeometry | undefined,
+  seen: Set<THREE.BufferGeometry>,
+): number => {
+  if (!geom || seen.has(geom)) return 0;
+  seen.add(geom);
+  let bytes = 0;
+  for (const attr of Object.values(geom.attributes)) {
+    bytes += (attr.array as ArrayBufferView | undefined)?.byteLength ?? 0;
+  }
+  return bytes + ((geom.index?.array as ArrayBufferView | undefined)?.byteLength ?? 0);
+};
+
+const addMatTexBytes = (
+  mat: THREE.Material | undefined,
+  seen: Set<THREE.Texture>,
+  sharedWorldTexs: ReadonlySet<THREE.Texture>,
+  includeNormal = false,
+): number => {
+  if (!mat) return 0;
+  let bytes = 0;
+  const visit = (raw: unknown): void => {
+    const tex = raw as THREE.Texture | null;
+    if (!tex?.isTexture || seen.has(tex) || isSharedTexture(tex) || sharedWorldTexs.has(tex))
+      return;
+    seen.add(tex);
+    bytes += estimateTextureBytes(tex);
+  };
+  for (const val of Object.values(mat)) visit(val);
+  if (includeNormal) visit(mat.userData?.__ashfoxNormalTex);
+  return bytes;
+};
+
+const collectSharedWorldTextures = (worldRoot: THREE.Object3D): Set<THREE.Texture> => {
+  const cache = (worldRoot.userData as { __ashfoxArrCache?: Map<string, THREE.Texture> })
+    .__ashfoxArrCache;
+  return cache ? new Set(cache.values()) : new Set();
+};
+
+const estimateChunkResidencyBytes = (
+  root: THREE.Object3D,
+  worldRoot: THREE.Object3D,
+  navBytes?: Uint8Array,
+  heightBytes?: Uint8Array,
+  subBytes?: Uint8Array,
+): number => {
+  const geoms = new Set<THREE.BufferGeometry>();
+  const texs = new Set<THREE.Texture>();
+  const sharedWorldTexs = collectSharedWorldTextures(worldRoot);
+  let bytes =
+    (navBytes?.byteLength ?? 0) + (heightBytes?.byteLength ?? 0) + (subBytes?.byteLength ?? 0);
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    bytes += addGeomBytes(mesh.geometry, geoms);
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) bytes += addMatTexBytes(mat, texs, sharedWorldTexs, true);
+  });
+  return bytes;
+};
+
+const fetchChunkSidecars = (
+  fetchFn: typeof fetch | undefined,
+  worldBaseUrl: string | undefined,
+  key: string,
+  cx: number,
+  cz: number,
+  meta: AshfoxWorldChunkMeta,
+  chunksWithHeight: ReadonlySet<string>,
+  streamSidecars: boolean,
+  signal: AbortSignal,
+) => {
+  const navRes = meta.navRes ?? 0;
+  return {
+    navPromise:
+      streamSidecars && navRes > 0
+        ? fetchNavSidecar(fetchFn, worldBaseUrl, cx, cz, navRes, signal)
+        : Promise.resolve(undefined),
+    hPromise:
+      streamSidecars && chunksWithHeight.has(key)
+        ? fetchSidecarBytes(
+            fetchFn,
+            resolveRelUrl(worldChunkFile(cx, cz, 'height'), worldBaseUrl),
+            'height',
+            signal,
+          )
+        : Promise.resolve(undefined),
+    subPromise:
+      streamSidecars && meta.subBinPath
+        ? fetchSidecarBytes(fetchFn, resolveRelUrl(meta.subBinPath, worldBaseUrl), 'sub', signal)
+        : Promise.resolve(undefined),
+  };
+};
+
+const linkAbortController = (parent?: AbortSignal) => {
+  const ctrl = new AbortController();
+  const onAbort = () => ctrl.abort();
+  if (parent?.aborted) ctrl.abort();
+  else parent?.addEventListener('abort', onAbort, { once: true });
+  return {
+    controller: ctrl,
+    cleanup: () => parent?.removeEventListener('abort', onAbort),
+  };
+};
+
+interface LoadedChunkEntry {
+  readonly handle: AshfoxWorldChunkHandle;
+  readonly release: () => void;
+  readonly bytes: number;
+  lastUsed: number;
+}
+
+const evictDetachedChunksLru = (
+  loaded: ReadonlyMap<string, LoadedChunkEntry>,
+  pos: THREE.Vector3,
+  rSq: number,
+  dropSq: number,
+  nextUse: () => number,
+  unload: (cx: number, cz: number) => boolean,
+): boolean => {
+  let unloadedAny = false;
+  const outside: LoadedChunkEntry[] = [];
+  let outsideBytes = 0;
+  for (const entry of [...loaded.values()]) {
+    const distSq = chunkDistSq(entry.handle.meta, pos);
+    if (distSq > dropSq) {
+      if (unload(entry.handle.cx, entry.handle.cz)) unloadedAny = true;
+    } else if (distSq <= rSq) {
+      entry.lastUsed = nextUse();
+    } else {
+      outside.push(entry);
+      outsideBytes += entry.bytes;
+    }
+  }
+  if (outside.length > DETACHED_CHUNK_MAX_COUNT || outsideBytes > DETACHED_CHUNK_MAX_BYTES) {
+    outside.sort((a, b) => a.lastUsed - b.lastUsed);
+    let idx = 0;
+    while (
+      idx < outside.length &&
+      (outside.length - idx > DETACHED_CHUNK_MAX_COUNT || outsideBytes > DETACHED_CHUNK_MAX_BYTES)
+    ) {
+      const victim = outside[idx++]!;
+      if (unload(victim.handle.cx, victim.handle.cz)) {
+        unloadedAny = true;
+        outsideBytes -= victim.bytes;
+      }
+    }
+  }
+  return unloadedAny;
+};
 
 const mountChunkLod = (
   chunkRoot: THREE.Object3D,
@@ -172,10 +345,9 @@ export function createWorldStreamer(deps: {
   readonly quality?: LookQualityTier;
 }) {
   const { manifest, worldBaseUrl, templates, fetchFn, root, waterMeshes } = deps;
-  const loaded = new Map<
-    string,
-    { readonly handle: AshfoxWorldChunkHandle; readonly release: () => void }
-  >();
+  const loaded = new Map<string, LoadedChunkEntry>();
+  let useSeq = 0;
+  const nextUse = () => ++useSeq;
   const { chunkKeyByCoord, chunksWithHeight, normalizedChunks } = normalizeChunkList(manifest);
   const chunkByKey = new Map(normalizedChunks.map((meta) => [`${meta.cx}_${meta.cz}`, meta]));
   const chunkAt = (wx: number, wz: number): AshfoxWorldChunkHandle | undefined => {
@@ -219,17 +391,18 @@ export function createWorldStreamer(deps: {
     return queryChunkOccluderTop(occluderChunkScratch, manifest, x, z);
   };
 
-  const fetchSub = (path: string) =>
-    fetchSidecarBytes(fetchFn, resolveRelUrl(path, worldBaseUrl), 'sub', deps.signal);
+  const fetchSub = (path: string, signal?: AbortSignal) =>
+    fetchSidecarBytes(fetchFn, resolveRelUrl(path, worldBaseUrl), 'sub', signal ?? deps.signal);
   // A quantized translation can land across the owner chunk's seam. Resolve
   // its cave data directly, even when that neighbor's scene is not mounted.
   const loadScatterShelter = async (
     scene: THREE.Object3D,
     ownKey: string,
     ownSub: Promise<Uint8Array | undefined>,
+    signal?: AbortSignal,
   ): Promise<ReadonlyMap<string, AshfoxSubChunkData | undefined>> => {
     const pending = new Map<string, Promise<Uint8Array | undefined>>();
-    if (hasSubSidecars) {
+    if (hasSubSidecars && !signal?.aborted) {
       const visited = new Set<string>();
       forEachStaticScatter(scene, (mesh, probeAt) => {
         for (let i = 0; i < mesh.count; i++) {
@@ -240,7 +413,10 @@ export function createWorldStreamer(deps: {
           visited.add(key);
           const path = chunkByKey.get(key)?.subBinPath;
           if (path)
-            pending.set(key, key === ownKey && deps.streamSidecars ? ownSub : fetchSub(path));
+            pending.set(
+              key,
+              key === ownKey && deps.streamSidecars ? ownSub : fetchSub(path, signal),
+            );
         }
       });
     }
@@ -258,6 +434,7 @@ export function createWorldStreamer(deps: {
       readonly promise: Promise<AshfoxWorldChunkHandle | undefined>;
       readonly gen: number;
       readonly meta: AshfoxWorldChunkMeta;
+      readonly abort: AbortController;
     }
   >();
   const scheduler = createChunkScheduler(() => deps.onCommitBatch(new Set(loaded.keys())));
@@ -358,11 +535,9 @@ export function createWorldStreamer(deps: {
         ...(subData ? { subData } : {}),
       };
       const prev = loaded.get(key);
-      if (prev) {
-        loaded.delete(key);
-        prev.release();
-      }
-      loaded.set(key, { handle, release: () => teardown(true) });
+      if (prev) (loaded.delete(key), prev.release());
+      const bytes = estimateChunkResidencyBytes(chunkRoot, root, navBytes, heightBytes, subBytes);
+      loaded.set(key, { handle, release: () => teardown(true), bytes, lastUsed: nextUse() });
       deps.getAtmosphere()?.prepareRoot(chunkRoot, meshes);
       deps.onChunkCommit?.(handle);
       return handle;
@@ -388,15 +563,17 @@ export function createWorldStreamer(deps: {
     if (!meta) return Promise.resolve(undefined);
     const glbUrl = resolveRelUrl(worldChunkFile(cx, cz, 'glb'), worldBaseUrl);
     const gen = chunkGen.next(key);
+    const linked = linkAbortController(deps.signal);
+    const chunkSignal = linked.controller.signal;
     const current = () =>
-      !deps.isDisposed() && !deps.signal?.aborted && chunkGen.isCurrent(key, gen);
+      !deps.isDisposed() && !chunkSignal.aborted && chunkGen.isCurrent(key, gen);
     const load = async () => {
       let acquiredTpl: AshfoxTemplate | undefined;
       let loadEnded = false;
-      const releaseTemplate = (template: AshfoxTemplate): void => {
-        templates.release(template);
-        templates.invalidate(glbUrl);
-      };
+      const releaseTemplate = (t: AshfoxTemplate): void => (
+        templates.release(t),
+        templates.invalidate(glbUrl)
+      );
       try {
         const task = await scheduler.decode(key, priority, async () => {
           const tplPromise = templates.acquire(glbUrl).then((t) => {
@@ -407,28 +584,21 @@ export function createWorldStreamer(deps: {
             acquiredTpl = t;
             return t;
           });
-          const navRes = meta.navRes ?? 0;
-          const navPromise =
-            deps.streamSidecars && navRes > 0
-              ? fetchNavSidecar(fetchFn, worldBaseUrl, cx, cz, navRes, deps.signal)
-              : Promise.resolve(undefined);
-          const hPromise =
-            deps.streamSidecars && chunksWithHeight.has(key)
-              ? fetchSidecarBytes(
-                  fetchFn,
-                  resolveRelUrl(worldChunkFile(cx, cz, 'height'), worldBaseUrl),
-                  'height',
-                  deps.signal,
-                )
-              : Promise.resolve(undefined);
-          const subPromise =
-            deps.streamSidecars && meta.subBinPath
-              ? fetchSub(meta.subBinPath)
-              : Promise.resolve(undefined);
+          const { navPromise, hPromise, subPromise } = fetchChunkSidecars(
+            fetchFn,
+            worldBaseUrl,
+            key,
+            cx,
+            cz,
+            meta,
+            chunksWithHeight,
+            deps.streamSidecars,
+            chunkSignal,
+          );
           const scatterSubPromise = tplPromise.then((tpl) =>
-            loadEnded
+            loadEnded || !current()
               ? new Map<string, AshfoxSubChunkData | undefined>()
-              : loadScatterShelter(tpl.scene, key, subPromise),
+              : loadScatterShelter(tpl.scene, key, subPromise, chunkSignal),
           );
           const [template, navBytes, heightBytes, subBytes, scatterSub] = await Promise.all([
             tplPromise,
@@ -464,6 +634,7 @@ export function createWorldStreamer(deps: {
         if (current()) throw error;
       } finally {
         loadEnded = true;
+        linked.cleanup();
         if (inFlight.get(key)?.gen === gen) inFlight.delete(key);
         if (acquiredTpl) {
           const tpl = acquiredTpl;
@@ -473,14 +644,16 @@ export function createWorldStreamer(deps: {
       }
     };
     const pending = load();
-    inFlight.set(key, { promise: pending, gen, meta });
+    inFlight.set(key, { promise: pending, gen, meta, abort: linked.controller });
     return pending;
   };
 
   const unloadChunkInternal = (cx: number, cz: number, commit: boolean): boolean => {
     const key = `${cx}_${cz}`;
     chunkGen.invalidate(key);
+    const active = inFlight.get(key);
     inFlight.delete(key);
+    active?.abort.abort();
     retryBackoff.delete(key);
     scheduler.cancel(key);
     const entry = loaded.get(key);
@@ -512,16 +685,11 @@ export function createWorldStreamer(deps: {
       const meta = chunkByKey.get(key);
       if (!meta || chunkDistSq(meta, pos) > dropSq) retryBackoff.delete(key);
     }
-    let unloadedAny = false;
-    for (const entry of [...loaded.values()]) {
-      if (chunkDistSq(entry.handle.meta, pos) > dropSq) {
-        if (unloadChunkInternal(entry.handle.cx, entry.handle.cz, false)) unloadedAny = true;
-      }
-    }
-    for (const entry of [...inFlight.values()]) {
-      if (chunkDistSq(entry.meta, pos) > dropSq)
-        unloadChunkInternal(entry.meta.cx, entry.meta.cz, false);
-    }
+    const unloadedAny = evictDetachedChunksLru(loaded, pos, rSq, dropSq, nextUse, (cx, cz) =>
+      unloadChunkInternal(cx, cz, false),
+    );
+    for (const e of [...inFlight.values()])
+      if (chunkDistSq(e.meta, pos) > dropSq) unloadChunkInternal(e.meta.cx, e.meta.cz, false);
     if (unloadedAny) deps.onCommitBatch(new Set(loaded.keys()));
     const candidates: {
       readonly key: string;
@@ -562,6 +730,7 @@ export function createWorldStreamer(deps: {
     streamAround,
     dispose() {
       chunkGen.invalidateAll();
+      for (const e of inFlight.values()) e.abort.abort();
       inFlight.clear();
       retryBackoff.clear();
       scheduler.dispose();

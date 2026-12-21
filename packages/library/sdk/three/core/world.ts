@@ -5,7 +5,7 @@ import { applyWorldLens, setWorldCamera, readWorldQuality } from './worldIntent'
 import type { ResolvedCamera } from '../../spec/camera';
 import type { LookQualityTier } from '../../spec/look';
 import { readWorldManifest } from '../../spec/worldManifest';
-import { collectRootMeshes, resolveRelUrl } from './helpers';
+import { collectRootMeshes, resolveRelUrl, resolveWorldPos } from './helpers';
 import type { AshfoxManifest } from './types';
 import { bindChunkWaterMeshes, createWaterSurfaceRegistry } from './worldWaterMount';
 import { createAshfoxWorldAtmosphere } from './worldAtmo';
@@ -145,77 +145,672 @@ const syncWorldRayState = (
 
 const ENTITY_WORLD_OWNERS = new WeakMap<THREE.Object3D, AshfoxWorldHandle>();
 const INTERIOR_PROP_CULL_M = 64;
+const INTERIOR_NEAR_RING_M = 72;
+const INTERIOR_PREFETCH_MARGIN_M = 24;
+const INTERIOR_HYSTERESIS_M = 16;
+const INTERIOR_MAX_INACTIVE_COUNT = 16;
+const INTERIOR_MAX_INACTIVE_BYTES = 32 * 1024 * 1024;
+const INTERIOR_MAX_CONCURRENT = 4;
+const INTERIOR_MAX_COMMITS_PER_FRAME = 2;
+const INTERIOR_IDENT_EPS = 1e-6;
 
 interface WorldInteriorPropRef {
   readonly obj: THREE.Object3D;
   readonly pos: THREE.Vector3;
   readonly cullDistSq: number;
+  readonly authoredVisible: boolean;
 }
 
-function mountSettlementInteriors(
+interface InteriorTemplateEntry {
+  readonly url: string;
+  promise?: Promise<AshfoxTemplate | undefined>;
+  template?: AshfoxTemplate;
+  localBounds?: THREE.Box3;
+  byteEstimate: number;
+  refs: number;
+  waiters: number;
+  disposed: boolean;
+}
+
+interface InteriorPlacementEntry {
+  readonly placement: AshfoxWorldSettlementPlacement;
+  readonly url: string;
+  bounds: THREE.Box3;
+  holder?: THREE.Group;
+  propRefs: WorldInteriorPropRef[];
+  mounted: boolean;
+  demandEntry?: InteriorTemplateEntry;
+  gen: number;
+  lastUsed: number;
+  pinned: boolean;
+  dist: number;
+  inFrustum: boolean;
+}
+
+const isIdentityMatrix4 = (m: THREE.Matrix4): boolean => {
+  const e = m.elements;
+  for (let i = 0; i < 16; i += 1) {
+    const expected = i % 5 === 0 ? 1 : 0;
+    if (Math.abs(e[i]! - expected) > INTERIOR_IDENT_EPS) return false;
+  }
+  return true;
+};
+
+const addInteriorGeomBytes = (
+  geom: THREE.BufferGeometry | undefined,
+  seen: Set<THREE.BufferGeometry>,
+): number => {
+  if (!geom || seen.has(geom)) return 0;
+  seen.add(geom);
+  let bytes = 0;
+  for (const attr of Object.values(geom.attributes)) {
+    bytes += (attr.array as ArrayBufferView | undefined)?.byteLength ?? 0;
+  }
+  return bytes + ((geom.index?.array as ArrayBufferView | undefined)?.byteLength ?? 0);
+};
+
+const addInteriorTexBytes = (tex: THREE.Texture | null, seen: Set<THREE.Texture>): number => {
+  if (!tex?.isTexture || seen.has(tex)) return 0;
+  seen.add(tex);
+  const img = tex.image as { width?: number; height?: number; data?: ArrayBufferView } | undefined;
+  if (img?.data?.byteLength) return img.data.byteLength;
+  if (img?.width && img?.height) {
+    return Math.round(img.width * img.height * 4 * (tex.generateMipmaps ? 4 / 3 : 1));
+  }
+  return 0;
+};
+
+const estimateInteriorTemplateBytes = (scene: THREE.Object3D): number => {
+  const geoms = new Set<THREE.BufferGeometry>();
+  const texs = new Set<THREE.Texture>();
+  let bytes = 0;
+  scene.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    bytes += addInteriorGeomBytes(mesh.geometry, geoms);
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) {
+      if (!mat) continue;
+      for (const val of Object.values(mat))
+        bytes += addInteriorTexBytes(val as THREE.Texture, texs);
+    }
+  });
+  return bytes;
+};
+
+const computeTemplateInteriorBounds = (scene: THREE.Object3D): THREE.Box3 => {
+  scene.updateMatrixWorld(true);
+  const invRoot = new THREE.Matrix4().copy(scene.matrixWorld).invert();
+  const mat = new THREE.Matrix4();
+  const box = new THREE.Box3();
+  const temp = new THREE.Box3();
+  const collect = (obj: THREE.Object3D): void => {
+    if ((obj.userData as { ashfoxRole?: string } | undefined)?.ashfoxRole === 'interior_props') {
+      obj.traverse((sub) => {
+        const mesh = sub as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.geometry) return;
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+        if (!mesh.geometry.boundingBox) return;
+        mat.multiplyMatrices(invRoot, mesh.matrixWorld);
+        temp.copy(mesh.geometry.boundingBox).applyMatrix4(mat);
+        box.union(temp);
+      });
+      return;
+    }
+    for (let i = 0; i < obj.children.length; i += 1) collect(obj.children[i]!);
+  };
+  collect(scene);
+  return box.isEmpty() ? new THREE.Box3(new THREE.Vector3(), new THREE.Vector3()) : box;
+};
+
+const initialPlacementBounds = (
   manifest: AshfoxWorldManifest,
-  structureTemplates: ReadonlyMap<string, AshfoxTemplate>,
+  p: AshfoxWorldSettlementPlacement,
+): THREE.Box3 => {
+  const [px, py, pz] = p.position;
+  for (const chunk of manifest.chunks) {
+    for (const c of chunk.boxColliders ?? []) {
+      if (
+        c.kind === 'structure' &&
+        px >= c.min[0] - 0.5 &&
+        px <= c.max[0] + 0.5 &&
+        pz >= c.min[2] - 0.5 &&
+        pz <= c.max[2] + 0.5 &&
+        py >= c.min[1] - 1 &&
+        py <= c.max[1] + 1
+      ) {
+        return new THREE.Box3(
+          new THREE.Vector3(c.min[0], c.min[1], c.min[2]),
+          new THREE.Vector3(c.max[0], c.max[1], c.max[2]),
+        );
+      }
+    }
+  }
+  return new THREE.Box3(new THREE.Vector3(px, py, pz), new THREE.Vector3(px, py, pz));
+};
+
+const mountSingleInteriorHolder = (
+  p: AshfoxWorldSettlementPlacement,
+  tpl: AshfoxTemplate,
+  group: THREE.Group,
   root: THREE.Group,
   renderer: THREE.WebGLRenderer | undefined,
   quality: LookQualityTier,
   sunElevation: { value: number },
-): readonly WorldInteriorPropRef[] {
-  if (structureTemplates.size === 0 || !manifest.settlements?.length) return [];
-  const placements: AshfoxWorldSettlementPlacement[] = [];
-  for (const s of manifest.settlements) {
-    if (s.placements) placements.push(...s.placements);
-  }
-  if (placements.length === 0) return [];
-  const group = new THREE.Group();
-  group.name = 'settlement_structures';
-  const refs: WorldInteriorPropRef[] = [];
-  const collectTop = (obj: THREE.Object3D, out: THREE.Object3D[]): void => {
+): { holder: THREE.Group; propRefs: WorldInteriorPropRef[]; worldBounds: THREE.Box3 } | null => {
+  tpl.scene.updateMatrixWorld(true);
+  const invRoot = new THREE.Matrix4().copy(tpl.scene.matrixWorld).invert();
+  const nodes: THREE.Object3D[] = [];
+  const collectTop = (obj: THREE.Object3D): void => {
     if ((obj.userData as { ashfoxRole?: string } | undefined)?.ashfoxRole === 'interior_props') {
-      out.push(obj);
+      nodes.push(obj);
       return;
     }
-    for (let i = 0; i < obj.children.length; i += 1) collectTop(obj.children[i]!, out);
+    for (let i = 0; i < obj.children.length; i += 1) collectTop(obj.children[i]!);
   };
-  for (const p of placements) {
-    const tpl = structureTemplates.get(p.structure);
-    if (!tpl) continue;
-    const nodes: THREE.Object3D[] = [];
-    collectTop(tpl.scene, nodes);
-    if (nodes.length === 0) continue;
-    const holder = new THREE.Group();
-    holder.name = `structure_${p.alias ?? p.structure}`;
-    holder.position.set(p.position[0], p.position[1], p.position[2]);
-    holder.rotation.y = THREE.MathUtils.degToRad(p.facingDeg);
-    if (p.alias) holder.userData.placement = p.alias;
-    for (const node of nodes) holder.add(cloneAshfoxScene(node));
-    group.add(holder);
-    holder.updateMatrixWorld(true);
-    holder.traverse((obj) => {
-      if ((obj.userData as { ashfoxRole?: string } | undefined)?.ashfoxRole !== 'interior_props')
-        return;
-      const ud = obj.userData as { cullDistanceM?: number; ashfoxCastShadow?: boolean };
-      ud.ashfoxCastShadow = true;
-      const rawDist =
-        typeof ud.cullDistanceM === 'number' ? ud.cullDistanceM : INTERIOR_PROP_CULL_M;
-      const dist = rawDist > 0 ? Math.min(INTERIOR_PROP_CULL_M, rawDist) : INTERIOR_PROP_CULL_M;
-      refs.push({ obj, pos: obj.getWorldPosition(new THREE.Vector3()), cullDistSq: dist * dist });
-      obj.traverse((sub) => {
-        const mesh = sub as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        mesh.userData.ashfoxCastShadow = true;
-      });
+  collectTop(tpl.scene);
+  if (nodes.length === 0) return null;
+  const holder = new THREE.Group();
+  holder.name = `structure_${p.alias ?? p.structure}`;
+  holder.position.set(p.position[0], p.position[1], p.position[2]);
+  holder.rotation.y = THREE.MathUtils.degToRad(p.facingDeg);
+  if (p.alias) holder.userData.placement = p.alias;
+  for (const node of nodes) {
+    const cloned = cloneAshfoxScene(node);
+    const parent = node.parent;
+    if (parent && parent !== tpl.scene) {
+      const relParent = new THREE.Matrix4().multiplyMatrices(invRoot, parent.matrixWorld);
+      if (!isIdentityMatrix4(relParent)) {
+        const wrap = new THREE.Group();
+        wrap.applyMatrix4(relParent);
+        wrap.add(cloned);
+        holder.add(wrap);
+        continue;
+      }
+    }
+    holder.add(cloned);
+  }
+  const propRefs: WorldInteriorPropRef[] = [];
+  holder.updateMatrixWorld(true);
+  holder.traverse((obj) => {
+    if ((obj.userData as { ashfoxRole?: string } | undefined)?.ashfoxRole !== 'interior_props')
+      return;
+    const ud = obj.userData as { cullDistanceM?: number; ashfoxCastShadow?: boolean };
+    ud.ashfoxCastShadow = true;
+    const rawDist = typeof ud.cullDistanceM === 'number' ? ud.cullDistanceM : INTERIOR_PROP_CULL_M;
+    const dist = rawDist > 0 ? Math.min(INTERIOR_PROP_CULL_M, rawDist) : INTERIOR_PROP_CULL_M;
+    propRefs.push({
+      obj,
+      pos: obj.getWorldPosition(new THREE.Vector3()),
+      cullDistSq: dist * dist,
+      authoredVisible: obj.visible,
     });
+    obj.traverse((sub) => {
+      const mesh = sub as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.userData.ashfoxCastShadow = true;
+    });
+  });
+  const meshes = collectRootMeshes(holder);
+  bindWorldRootPom(holder, root, { quality, sunElevation }, meshes);
+  deduplicateWorldMaterials(holder, root, meshes);
+  initPartTextures(holder, renderer, root, meshes);
+  group.add(holder);
+  const worldBounds = new THREE.Box3().setFromObject(holder);
+  return { holder, propRefs, worldBounds };
+};
+
+const disposeHolderSkeletons = (holder: THREE.Object3D): void => {
+  holder.traverse((obj) => {
+    const sk = obj as THREE.SkinnedMesh;
+    if (sk.isSkinnedMesh && sk.skeleton) sk.skeleton.dispose();
+  });
+};
+
+const syncPropVisibility = (p: InteriorPlacementEntry, camPos: THREE.Vector3): boolean => {
+  let anyVisible = false;
+  for (let i = 0; i < p.propRefs.length; i += 1) {
+    const ref = p.propRefs[i]!;
+    const vis = ref.authoredVisible && ref.pos.distanceToSquared(camPos) <= ref.cullDistSq;
+    ref.obj.visible = vis;
+    if (vis) anyVisible = true;
   }
-  if (group.children.length > 0) {
-    const meshes = collectRootMeshes(group);
-    bindWorldRootPom(group, root, { quality, sunElevation }, meshes);
-    deduplicateWorldMaterials(group, root, meshes);
-    initPartTextures(group, renderer, root, meshes);
-    root.add(group);
+  return anyVisible;
+};
+
+const evictInactiveInteriors = (
+  placements: readonly InteriorPlacementEntry[],
+  dropRadius: number,
+  templatePool: ReadonlyMap<string, InteriorTemplateEntry>,
+  unmount: (p: InteriorPlacementEntry) => void,
+): void => {
+  const inactive: InteriorPlacementEntry[] = [];
+  const activeUrls = new Map<string, number>();
+  for (const p of placements) {
+    if (!p.mounted || p.pinned) continue;
+    if (p.dist > dropRadius) {
+      unmount(p);
+      continue;
+    }
+    inactive.push(p);
+    activeUrls.set(p.url, (activeUrls.get(p.url) ?? 0) + 1);
   }
-  return refs;
+  let inactiveBytes = 0;
+  for (const url of activeUrls.keys()) {
+    inactiveBytes += templatePool.get(url)?.byteEstimate ?? 0;
+  }
+  if (
+    inactive.length <= INTERIOR_MAX_INACTIVE_COUNT &&
+    inactiveBytes <= INTERIOR_MAX_INACTIVE_BYTES
+  ) {
+    return;
+  }
+  inactive.sort((a, b) => a.lastUsed - b.lastUsed);
+  for (let i = 0; i < inactive.length; i += 1) {
+    if (
+      inactive.length - i <= INTERIOR_MAX_INACTIVE_COUNT &&
+      inactiveBytes <= INTERIOR_MAX_INACTIVE_BYTES
+    ) {
+      break;
+    }
+    const victim = inactive[i]!;
+    unmount(victim);
+    const left = (activeUrls.get(victim.url) ?? 1) - 1;
+    if (left <= 0) {
+      activeUrls.delete(victim.url);
+      inactiveBytes -= templatePool.get(victim.url)?.byteEstimate ?? 0;
+    } else {
+      activeUrls.set(victim.url, left);
+    }
+  }
+};
+
+const byInteriorCoverage = (a: InteriorPlacementEntry, b: InteriorPlacementEntry): number =>
+  a.inFrustum !== b.inFrustum ? (a.inFrustum ? -1 : 1) : a.dist - b.dist;
+
+const classifyInteriorPlacements = (
+  placements: readonly InteriorPlacementEntry[],
+  templatePool: ReadonlyMap<string, InteriorTemplateEntry>,
+  camPos: THREE.Vector3,
+  frustum: THREE.Frustum | null,
+  prefetchRadius: number,
+  dropRadius: number,
+  nextUse: () => number,
+  cancelDemand: (p: InteriorPlacementEntry) => void,
+) => {
+  const ready: InteriorPlacementEntry[] = [];
+  const needed: InteriorPlacementEntry[] = [];
+  for (const p of placements) {
+    p.dist = p.bounds.distanceToPoint(camPos);
+    p.inFrustum = frustum !== null && frustum.intersectsBox(p.bounds);
+    const inNear = p.dist <= INTERIOR_NEAR_RING_M;
+    const windowVisible = p.inFrustum && p.dist <= dropRadius;
+    if (p.mounted) {
+      p.pinned = syncPropVisibility(p, camPos) || inNear || windowVisible;
+      if (p.pinned) p.lastUsed = nextUse();
+    } else if (p.dist <= prefetchRadius || windowVisible) {
+      const entry = templatePool.get(p.url);
+      if (entry?.template && !entry.disposed) ready.push(p);
+      else if (!p.demandEntry) needed.push(p);
+    } else if (p.demandEntry) {
+      cancelDemand(p);
+    }
+  }
+  return { ready, needed };
+};
+
+const evaluateInteriorStep = (ctx: {
+  readonly placements: readonly InteriorPlacementEntry[];
+  readonly templatePool: ReadonlyMap<string, InteriorTemplateEntry>;
+  readonly camera: THREE.Camera | undefined;
+  readonly camPos: THREE.Vector3;
+  readonly frustum: THREE.Frustum;
+  readonly projScreen: THREE.Matrix4;
+  readonly prefetchRadius: number;
+  readonly dropRadius: number;
+  readonly flushAll: boolean;
+  readonly activeFetches: () => number;
+  readonly nextUse: () => number;
+  readonly cancelDemand: (p: InteriorPlacementEntry) => void;
+  readonly unmount: (p: InteriorPlacementEntry) => void;
+  readonly mount: (p: InteriorPlacementEntry, entry: InteriorTemplateEntry) => void;
+  readonly startDemand: (p: InteriorPlacementEntry) => Promise<void>;
+}): Promise<void>[] => {
+  let activeFrustum: THREE.Frustum | null = null;
+  if (ctx.camera) {
+    ctx.camera.updateWorldMatrix(true, false);
+    ctx.projScreen.multiplyMatrices(ctx.camera.projectionMatrix, ctx.camera.matrixWorldInverse);
+    ctx.frustum.setFromProjectionMatrix(ctx.projScreen);
+    activeFrustum = ctx.frustum;
+  }
+  const { ready, needed } = classifyInteriorPlacements(
+    ctx.placements,
+    ctx.templatePool,
+    ctx.camPos,
+    activeFrustum,
+    ctx.prefetchRadius,
+    ctx.dropRadius,
+    ctx.nextUse,
+    ctx.cancelDemand,
+  );
+  evictInactiveInteriors(ctx.placements, ctx.dropRadius, ctx.templatePool, ctx.unmount);
+  ready.sort(byInteriorCoverage);
+  const limit = ctx.flushAll ? ready.length : INTERIOR_MAX_COMMITS_PER_FRAME;
+  for (let i = 0; i < Math.min(ready.length, limit); i += 1) {
+    const p = ready[i]!;
+    const entry = ctx.templatePool.get(p.url);
+    if (entry?.template && !entry.disposed) {
+      ctx.mount(p, entry);
+      p.pinned = syncPropVisibility(p, ctx.camPos) || p.dist <= INTERIOR_NEAR_RING_M || p.inFrustum;
+    }
+  }
+  needed.sort(byInteriorCoverage);
+  const launched: Promise<void>[] = [];
+  for (const p of needed) {
+    if (!ctx.flushAll && ctx.activeFetches() >= INTERIOR_MAX_CONCURRENT) break;
+    launched.push(ctx.startDemand(p));
+  }
+  return launched;
+};
+
+const collectInteriorPlacements = (
+  manifest: AshfoxWorldManifest,
+  structureUrls: Readonly<Record<string, string>>,
+): InteriorPlacementEntry[] => {
+  const out: InteriorPlacementEntry[] = [];
+  for (const s of manifest.settlements ?? []) {
+    for (const p of s.placements ?? []) {
+      const url = structureUrls[p.structure];
+      if (!url) continue;
+      out.push({
+        placement: p,
+        url,
+        bounds: initialPlacementBounds(manifest, p),
+        propRefs: [],
+        mounted: false,
+        gen: 0,
+        lastUsed: 0,
+        pinned: false,
+        dist: Infinity,
+        inFrustum: false,
+      });
+    }
+  }
+  return out;
+};
+
+const collectPlacedStructureUrls = (
+  manifest: AshfoxWorldManifest,
+  structures: Readonly<Record<string, string>> | undefined,
+  worldUrl: string | undefined,
+): Record<string, string> => {
+  const out: Record<string, string> = {};
+  if (!structures || !manifest.settlements?.length) return out;
+  for (const s of manifest.settlements) {
+    for (const p of s.placements ?? []) {
+      const rel = structures[p.structure];
+      if (rel && !(p.structure in out)) out[p.structure] = resolveRelUrl(rel, worldUrl);
+    }
+  }
+  return out;
+};
+
+const createInteriorTemplateLoader = (
+  templatePool: Map<string, InteriorTemplateEntry>,
+  templates: AshfoxTemplateCache,
+  isDisposed: () => boolean,
+) => {
+  let activeFetches = 0;
+  const ensure = (url: string): InteriorTemplateEntry => {
+    let entry = templatePool.get(url);
+    if (entry && !entry.disposed) return entry;
+    entry = { url, byteEstimate: 0, refs: 0, waiters: 0, disposed: false };
+    templatePool.set(url, entry);
+    activeFetches += 1;
+    entry.promise = templates
+      .acquire(url)
+      .then((tpl) => {
+        activeFetches = Math.max(0, activeFetches - 1);
+        if (isDisposed() || entry!.disposed) {
+          templates.release(tpl);
+          templates.invalidate(url);
+          return undefined;
+        }
+        entry!.template = tpl;
+        entry!.localBounds = computeTemplateInteriorBounds(tpl.scene);
+        entry!.byteEstimate = estimateInteriorTemplateBytes(tpl.scene);
+        return tpl;
+      })
+      .catch(() => {
+        activeFetches = Math.max(0, activeFetches - 1);
+        if (templatePool.get(url) === entry) templatePool.delete(url);
+        entry!.disposed = true;
+        return undefined;
+      });
+    return entry;
+  };
+  return { ensure, activeFetches: () => activeFetches };
+};
+
+const releaseInteriorIfUnused = (
+  entry: InteriorTemplateEntry,
+  templatePool: Map<string, InteriorTemplateEntry>,
+  templates: AshfoxTemplateCache,
+): void => {
+  if (entry.disposed || entry.refs > 0 || entry.waiters > 0) return;
+  entry.disposed = true;
+  if (templatePool.get(entry.url) === entry) templatePool.delete(entry.url);
+  if (entry.template) {
+    templates.release(entry.template);
+    templates.invalidate(entry.url);
+    entry.template = undefined;
+  }
+};
+
+const unmountInteriorEntry = (
+  p: InteriorPlacementEntry,
+  group: THREE.Group,
+  templatePool: Map<string, InteriorTemplateEntry>,
+  templates: AshfoxTemplateCache,
+): void => {
+  if (!p.mounted) return;
+  p.mounted = false;
+  p.pinned = false;
+  if (p.holder) (disposeHolderSkeletons(p.holder), p.holder.removeFromParent());
+  p.holder = undefined;
+  p.propRefs = [];
+  if (group.children.length === 0) group.removeFromParent();
+  const entry = templatePool.get(p.url);
+  if (entry) {
+    entry.refs = Math.max(0, entry.refs - 1);
+    releaseInteriorIfUnused(entry, templatePool, templates);
+  }
+};
+
+const cancelInteriorDemand = (
+  p: InteriorPlacementEntry,
+  templatePool: Map<string, InteriorTemplateEntry>,
+  templates: AshfoxTemplateCache,
+): void => {
+  const entry = p.demandEntry;
+  if (!entry) return;
+  p.demandEntry = undefined;
+  p.gen += 1;
+  entry.waiters = Math.max(0, entry.waiters - 1);
+  releaseInteriorIfUnused(entry, templatePool, templates);
+};
+
+const mountInteriorEntry = (
+  p: InteriorPlacementEntry,
+  entry: InteriorTemplateEntry,
+  group: THREE.Group,
+  root: THREE.Group,
+  templatePool: Map<string, InteriorTemplateEntry>,
+  templates: AshfoxTemplateCache,
+  renderer: THREE.WebGLRenderer | undefined,
+  quality: LookQualityTier,
+  sunElevation: { value: number },
+  nextUse: () => number,
+): void => {
+  if (p.mounted || !entry.template) return;
+  if (p.demandEntry === entry) {
+    p.demandEntry = undefined;
+    entry.waiters = Math.max(0, entry.waiters - 1);
+  }
+  const built = mountSingleInteriorHolder(
+    p.placement,
+    entry.template,
+    group,
+    root,
+    renderer,
+    quality,
+    sunElevation,
+  );
+  if (!built) return releaseInteriorIfUnused(entry, templatePool, templates);
+  if (!group.parent) root.add(group);
+  p.holder = built.holder;
+  p.propRefs = built.propRefs;
+  if (!built.worldBounds.isEmpty()) p.bounds = built.worldBounds;
+  p.mounted = true;
+  p.lastUsed = nextUse();
+  entry.refs += 1;
+};
+
+const initInteriorController = (
+  manifest: AshfoxWorldManifest,
+  structureUrls: Readonly<Record<string, string>>,
+  templates: AshfoxTemplateCache,
+  root: THREE.Group,
+  getRenderer: () => THREE.WebGLRenderer | undefined,
+  getQuality: () => LookQualityTier,
+  sunElevation: { value: number },
+  isDisposed: () => boolean,
+) =>
+  createInteriorResidencyController({
+    manifest,
+    structureUrls,
+    templates,
+    root,
+    getRenderer,
+    getQuality,
+    sunElevation,
+    isDisposed,
+  });
+
+const runInteriorStream = async (
+  placements: readonly InteriorPlacementEntry[],
+  isDisposed: () => boolean,
+  camPosScratch: THREE.Vector3,
+  runEval: (
+    cam: THREE.Camera | undefined,
+    pos: THREE.Vector3,
+    flushAll: boolean,
+  ) => Promise<void>[],
+  target: THREE.Object3D | THREE.Vector3 | readonly [number, number, number],
+): Promise<void> => {
+  if (placements.length === 0 || isDisposed()) return;
+  const cam = (target as { isCamera?: boolean }).isCamera ? (target as THREE.Camera) : undefined;
+  const pos = resolveWorldPos(target, camPosScratch);
+  const pending = runEval(cam, pos, true);
+  if (pending.length > 0) await Promise.all(pending);
+  if (!isDisposed()) runEval(cam, pos, true);
+};
+
+function createInteriorResidencyController(deps: {
+  readonly manifest: AshfoxWorldManifest;
+  readonly structureUrls: Readonly<Record<string, string>>;
+  readonly templates: AshfoxTemplateCache;
+  readonly root: THREE.Group;
+  readonly getRenderer: () => THREE.WebGLRenderer | undefined;
+  readonly getQuality: () => LookQualityTier;
+  readonly sunElevation: { value: number };
+  readonly isDisposed: () => boolean;
+}) {
+  const { manifest, structureUrls, templates, root } = deps;
+  const placements = collectInteriorPlacements(manifest, structureUrls);
+  const group = new THREE.Group();
+  group.name = 'settlement_structures';
+  const templatePool = new Map<string, InteriorTemplateEntry>();
+  const loader = createInteriorTemplateLoader(templatePool, templates, deps.isDisposed);
+  const frustum = new THREE.Frustum();
+  const projScreen = new THREE.Matrix4();
+  const camPosScratch = new THREE.Vector3();
+  const prefetchRadius = INTERIOR_NEAR_RING_M + INTERIOR_PREFETCH_MARGIN_M;
+  const dropRadius = prefetchRadius + INTERIOR_HYSTERESIS_M;
+  let useSeq = 0;
+  const nextUse = () => ++useSeq;
+  const cancelDemand = (p: InteriorPlacementEntry) =>
+    cancelInteriorDemand(p, templatePool, templates);
+  const unmount = (p: InteriorPlacementEntry) =>
+    unmountInteriorEntry(p, group, templatePool, templates);
+  const mount = (p: InteriorPlacementEntry, entry: InteriorTemplateEntry) => {
+    if (!deps.isDisposed()) {
+      mountInteriorEntry(
+        p,
+        entry,
+        group,
+        root,
+        templatePool,
+        templates,
+        deps.getRenderer(),
+        deps.getQuality(),
+        deps.sunElevation,
+        nextUse,
+      );
+    }
+  };
+  const startDemand = (p: InteriorPlacementEntry): Promise<void> => {
+    const gen = ++p.gen;
+    const entry = loader.ensure(p.url);
+    p.demandEntry = entry;
+    entry.waiters += 1;
+    return (entry.promise ?? Promise.resolve(entry.template)).then((tpl) => {
+      if (
+        p.gen === gen &&
+        p.demandEntry === entry &&
+        !deps.isDisposed() &&
+        (!tpl || entry.disposed)
+      )
+        cancelDemand(p);
+    });
+  };
+  const runEval = (cam: THREE.Camera | undefined, pos: THREE.Vector3, flushAll: boolean) =>
+    placements.length === 0 || deps.isDisposed()
+      ? []
+      : evaluateInteriorStep({
+          placements,
+          templatePool,
+          camera: cam,
+          camPos: pos,
+          frustum,
+          projScreen,
+          prefetchRadius,
+          dropRadius,
+          flushAll,
+          activeFetches: loader.activeFetches,
+          nextUse,
+          cancelDemand,
+          unmount,
+          mount,
+          startDemand,
+        });
+  const streamAt = (target: THREE.Object3D | THREE.Vector3 | readonly [number, number, number]) =>
+    runInteriorStream(placements, deps.isDisposed, camPosScratch, runEval, target);
+  const update = (camera: THREE.Camera | undefined, flushAll: boolean): void => {
+    if (camera && placements.length > 0 && !deps.isDisposed())
+      runEval(camera, resolveCameraWorldPosition(camera, camPosScratch), flushAll);
+  };
+  const dispose = (): void => {
+    for (const p of placements) (cancelDemand(p), unmount(p));
+    for (const entry of [...templatePool.values()]) {
+      entry.waiters = 0;
+      releaseInteriorIfUnused(entry, templatePool, templates);
+    }
+    group.removeFromParent();
+  };
+  return { streamAt, update, dispose };
 }
 
 function computeWeatherHeightRange(manifest: AshfoxWorldManifest): readonly [number, number] {
@@ -284,7 +879,7 @@ function createWorldHandle(
   horizonTpl: AshfoxTemplate | undefined,
   canopyTpl: AshfoxTemplate | undefined,
   npcs: AshfoxWorldNpcKit | undefined,
-  structureTemplates: ReadonlyMap<string, AshfoxTemplate>,
+  structureUrls: Readonly<Record<string, string>>,
   streamSidecars: boolean,
   worldOpts: AshfoxWorldLoadOptions & { readonly quality: LookQualityTier },
   runtimeRenderer: THREE.WebGLRenderer | undefined,
@@ -346,9 +941,8 @@ function createWorldHandle(
   root.add(horizon);
   const canopy = canopyTpl ? cloneAshfoxScene(canopyTpl.scene) : undefined;
   if (canopy) {
-    canopy.name = 'world_canopy';
-    canopy.userData.ashfoxRole = 'canopy_mist';
-    canopy.userData.ashfoxCastShadow = false;
+    Object.assign(canopy, { name: 'world_canopy' });
+    Object.assign(canopy.userData, { ashfoxRole: 'canopy_mist', ashfoxCastShadow: false });
     root.add(canopy);
   }
   const lighting = createWorldLighting(root, manifest.worldState, {
@@ -552,13 +1146,15 @@ function createWorldHandle(
       return quality;
     },
   });
-  const interiorProps = mountSettlementInteriors(
+  const interiors = initInteriorController(
     manifest,
-    structureTemplates,
+    structureUrls,
+    templates,
     root,
-    initRenderer,
-    quality,
+    () => initRenderer,
+    () => quality,
     sunElevation,
+    () => disposed,
   );
   const updateWater = (dt: number): void => {
     if (disposed || !(dt > 0)) return;
@@ -572,10 +1168,7 @@ function createWorldHandle(
     water.updateUnderwater(scene, camera, false, still, dt > 0);
     if (camera) {
       const camPos = resolveCameraWorldPosition(camera, cameraWorldPosition);
-      for (let i = 0; i < interiorProps.length; i += 1) {
-        const p = interiorProps[i]!;
-        p.obj.visible = p.pos.distanceToSquared(camPos) <= p.cullDistSq;
-      }
+      interiors.update(camera, still);
       if (effectiveFogMult(camera, camPos) !== appliedFogMult) applyAtmo(false, camera, camPos);
       const subFactor = hasLoadedChunks
         ? computeSubterraneanCameraFactor(
@@ -656,7 +1249,8 @@ function createWorldHandle(
     },
     loadChunk: streamer.loadChunk,
     unloadChunk: streamer.unloadChunk,
-    streamAround: streamer.streamAround,
+    streamAround: async (c, r) =>
+      (await Promise.all([streamer.streamAround(c, r), interiors.streamAt(c)]))[0],
     getLoadedChunks: () => [...streamer.loaded.values()].map((e) => e.handle),
     setCamera(intent) {
       if (disposed) return;
@@ -797,6 +1391,7 @@ function createWorldHandle(
       if (disposed) return;
       disposed = true;
       ambience?.dispose();
+      interiors.dispose();
       streamer.dispose();
       lighting.dispose();
       weatherVfx.dispose();
@@ -914,7 +1509,6 @@ export function createWorldLoader(
     const worldManifest = readWorldManifest(rawManifest) as AshfoxWorldManifest;
     let npcs: AshfoxWorldNpcKit | undefined;
     const acquired: [string, AshfoxTemplate][] = [];
-    const structureTemplates = new Map<string, AshfoxTemplate>();
     let released = false;
     const releaseTemplate = (url: string, tpl: AshfoxTemplate): void => {
       templates.release(tpl);
@@ -926,7 +1520,6 @@ export function createWorldLoader(
       npcs?.release();
       for (const [url, tpl] of acquired) releaseTemplate(url, tpl);
       acquired.length = 0;
-      structureTemplates.clear();
     };
     const acquireTracked = async (rel: string | undefined): Promise<AshfoxTemplate | undefined> => {
       if (!rel) return undefined;
@@ -945,19 +1538,11 @@ export function createWorldLoader(
     try {
       const horizonTpl = await acquireTracked(worldManifest.horizonFile);
       const canopyTpl = await acquireTracked(worldManifest.canopyFile);
-      if (worldOpts?.structures && worldManifest.settlements?.length) {
-        const ids = [
-          ...new Set(
-            worldManifest.settlements.flatMap((s) => s.placements?.map((p) => p.structure) ?? []),
-          ),
-        ].filter((id) => worldOpts.structures?.[id]);
-        await Promise.all(
-          ids.map(async (id) => {
-            const tpl = await acquireTracked(worldOpts.structures![id]!);
-            if (tpl && !released) structureTemplates.set(id, tpl);
-          }),
-        );
-      }
+      const structureUrls = collectPlacedStructureUrls(
+        worldManifest,
+        worldOpts?.structures,
+        worldUrl,
+      );
       const npcIds = worldModelBindings(worldManifest.worldState?.life);
       if (npcIds.length > 0) {
         if (!scopedFetch) throw new Error('Missing fetchFn to load world NPC sidecars');
@@ -984,7 +1569,7 @@ export function createWorldLoader(
         horizonTpl,
         canopyTpl,
         npcs,
-        structureTemplates,
+        structureUrls,
         worldOpts?.streamSidecars !== false,
         { ...worldOpts, quality },
         opts.renderer,

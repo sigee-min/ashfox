@@ -9,6 +9,7 @@ const {
   listShowcaseWorkspaces,
 } = require('../workspaces.js');
 const { inspectGlbMeta } = require('./inspect');
+const { extractInteriorPropsGlb } = require('./interiorProps');
 const { galleryDomain } = require('../domains');
 const catalogFileStem = (id) => id.replaceAll('_', '-');
 
@@ -198,6 +199,22 @@ const packageWorldPrivateStructures = (byId, stem, missingIds) => {
   return { extraFiles, privateStructures };
 };
 
+const packageWorldInteriorSidecars = (byId, stem, structureIds) => {
+  const interiorFiles = [];
+  const structureInteriors = {};
+  for (const id of structureIds) {
+    const built = byId.get(id);
+    if (!built || built.kind !== 'structure') continue;
+    const srcBytes = fs.readFileSync(path.join(built.directory, `${id}.glb`));
+    const interiorBytes = extractInteriorPropsGlb(srcBytes);
+    if (!interiorBytes) continue;
+    const outPath = path.posix.join(`worlds/${stem}/interiors`, `${id}.glb`);
+    interiorFiles.push({ outPath, bytes: interiorBytes });
+    structureInteriors[id] = { outPath, bytes: interiorBytes };
+  }
+  return { interiorFiles, structureInteriors };
+};
+
 const compileAllAssets = async (root, temp) => {
   ensureCliBuilt(root);
   const showcaseRoot = path.join(root, 'docs/showcase');
@@ -225,14 +242,18 @@ const compileAllAssets = async (root, temp) => {
     if (!built) throw new Error(`Missing showcase export ${entry.id}`);
     const record = buildCompiledRecord(entry, built);
     if (record.domain === 'world' && record.structureIds.length > 0) {
+      const stem = catalogFileStem(entry.id);
       const missing = record.structureIds.filter(
         (id) => !catalogStructureIds.has(id) && !catalogIds.has(id),
       );
       if (missing.length > 0) {
-        const extra = packageWorldPrivateStructures(byId, catalogFileStem(entry.id), missing);
+        const extra = packageWorldPrivateStructures(byId, stem, missing);
         record.extraFiles.push(...extra.extraFiles);
         record.privateStructures = extra.privateStructures;
       }
+      const interiors = packageWorldInteriorSidecars(byId, stem, record.structureIds);
+      record.interiorFiles = interiors.interiorFiles;
+      record.structureInteriors = interiors.structureInteriors;
     }
     compiled.set(entry.id, record);
   }
