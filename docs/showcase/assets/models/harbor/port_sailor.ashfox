@@ -1,109 +1,283 @@
 ashfox 1
 model port_sailor {
-  resource SailorRig : rig_contract {
-    joint root { parent = none; role = root; channels = rotation; }
-    joint torso { parent = root; role = chest; channels = rotation; }
-    joint leg_l { parent = root; role = upper_limb; channels = rotation; }
-    joint leg_r { parent = root; role = upper_limb; channels = rotation; }
-    joint arm_l { parent = torso; role = upper_limb; channels = rotation; }
-    joint arm_r { parent = torso; role = upper_limb; channels = rotation; }
+  import "std/core/material/finish" as finish;
+  import "std/model/rig/biped" as biped;
+  import "std/model/anatomy/human_body" as body_kit;
+  import "std/model/face/expressions" as lids;
+
+  resource SailorCapSurface : surface_contract {
+    chart crown { layout = box; }
+    chart band { layout = box; }
+    chart visor { layout = box; }
+    material = opaque;
   }
-  skeleton SailorSkel : SailorRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-    bind torso { parent_origin = (0u, 11u, 0u); }
-    bind leg_l { parent_origin = (-3u, 11u, 0u); }
-    bind leg_r { parent_origin = (3u, 11u, 0u); }
-    bind arm_l { parent_origin = (-6u, 9u, 0u); }
-    bind arm_r { parent_origin = (6u, 9u, 0u); }
+
+  style brass {
+    fill = gold;
+    roughness = 0.36;
+    metallic = 0.42;
+    roughness_variation = 0.08;
+    normal_strength = 0.2;
+    surface_role = prop_metal;
   }
-  style wool { fill = navy; grain = soft; roughness = 0.78; surface_role = prop_fabric; pattern ao { strength = 0.45; radius = 1u; } }
-  style brass { fill = gold; grain = brushed; roughness = 0.42; surface_role = prop_metal; pattern ao { strength = 0.4; radius = 1u; } }
-  style skin { fill = peach; grain = soft; roughness = 0.65; surface_role = prop_fabric; pattern ao { strength = 0.35; radius = 1u; } }
-  style leather { fill = bark; grain = soft; roughness = 0.80; surface_role = prop_wood; pattern ao { strength = 0.45; radius = 1u; } }
-  style slate { fill = cap; grain = soft; roughness = 0.76; surface_role = prop_fabric; pattern ao { strength = 0.45; radius = 1u; } }
-  surface SailorPaint {
-    material opaque { edge_wear = 0.06; }
-    texture body {
-      density = 2; background = cap; background_alpha = 255;
+
+  surface SailorSkin : body_kit.HumanBodySurface {
+    material = double;
+    texture atlas {
+      density = 2;
+      atlas = (128px, 128px);
+      background = cap;
+      background_alpha = 255;
       palette {
         navy = ramp(#1f3c5c, cool);
-        gold = ramp(#c9963b, metal);
+        navy_dark = ramp(#182e47, cool);
+        gold = ramp(#e0ad48, metal);
         peach = ramp(#d7a98c, warm);
         bark = ramp(#3b2a1e, warm);
         cap = ramp(#2a2e38, cool);
+        slate_mid = ramp(#39404f, cool);
       }
-      chart coat0 : wool {}
-      chart coat1 : wool {}
-      chart coat2 : wool {}
-      chart belt0 : brass {}
-      chart skin0 : skin {}
-      chart boot0 : leather {}
-      chart boot1 : leather {}
-      chart hat0 : slate {}
-      chart hat1 : slate {}
-      chart hat2 : slate {}
-      chart hat3 : slate {}
+      chart pelvis : finish.shaded_cloth { fill = cap; }
+      chart belt : brass {}
+      chart waist : finish.shaded_cloth { fill = navy_dark; }
+      chart chest : finish.shaded_cloth { fill = navy; }
+      chart chest_detail : finish.shaded_cloth { fill = navy_dark; }
+      chart shoulder : finish.shaded_cloth { fill = navy; }
+      chart neck : finish.skin_finish { fill = peach; }
+      chart head : finish.skin_finish { fill = peach; }
+      chart jaw : finish.skin_finish { fill = peach; }
+      chart brow : finish.shaded_cloth { fill = bark; }
+      chart ear : finish.skin_finish { fill = peach; }
+      chart upper_arm : finish.shaded_cloth { fill = navy; }
+      chart forearm : finish.shaded_cloth { fill = navy_dark; }
+      chart hand : finish.skin_finish { fill = peach; }
+      chart thumb : finish.skin_finish { fill = peach; }
+      chart thigh : finish.shaded_cloth { fill = slate_mid; }
+      chart shin : finish.shaded_cloth { fill = cap; }
+      chart boot_cuff : finish.shaded_leather { fill = bark; }
+      chart boot : finish.shaded_leather { fill = bark; }
+      chart sole : finish.shaded_leather { fill = cap; }
     }
   }
-  component SailorBody {
-    requires rig body : SailorRig;
-    requires surface paint : SailorPaint;
-    bind bone root to body.root;
-    bind bone torso to body.torso;
-    bind bone leg_l to body.leg_l;
-    bind bone leg_r to body.leg_r;
-    bind bone arm_l to body.arm_l;
-    bind bone arm_r to body.arm_r;
+
+  surface SailorFace : body_kit.HumanFaceSurface {
+    material = cutout;
+    texture atlas {
+      density = 2;
+      atlas = (128px, 128px);
+      background = void;
+      background_alpha = 0;
+      palette {
+        void = #000000;
+        skin = #d7a98c;
+        skin_base = ramp(#d7a98c, warm);
+        lash = #1b222c;
+        iris = #2f4f6b;
+        glint = #e8edf2;
+        mouth = #7d4e42;
+        hurt_red = #b84b44;
+      }
+      stamp open_face {
+        size = (6px, 4px);
+        dot eye_l { at = (0px, 1px); mirror = x; fill = lash; }
+        dot iris_l { at = (1px, 1px); mirror = x; fill = iris; }
+        rect mouth_l { at = (2px, 3px); size = (2px, 1px); fill = mouth; }
+      }
+      stamp lowered_face {
+        size = (6px, 4px);
+        rect lid_l { at = (0px, 0px); size = (2px, 1px); mirror = x; fill = skin; }
+        dot eye_l { at = (1px, 1px); mirror = x; fill = iris; }
+        rect mouth_l { at = (2px, 3px); size = (2px, 1px); fill = mouth; }
+      }
+      stamp half_face {
+        size = (6px, 4px);
+        rect lid_l { at = (0px, 0px); size = (2px, 1px); mirror = x; fill = skin; }
+        dot eye_l { at = (0px, 1px); mirror = x; fill = lash; }
+        rect mouth_l { at = (2px, 3px); size = (2px, 1px); fill = mouth; }
+      }
+      stamp slit_face {
+        size = (6px, 4px);
+        dot lid_l { at = (0px, 1px); mirror = x; fill = skin; }
+        dot eye_l { at = (1px, 1px); mirror = x; fill = lash; }
+        rect mouth_l { at = (2px, 3px); size = (2px, 1px); fill = mouth; }
+      }
+      stamp blink_face {
+        size = (6px, 4px);
+        rect line_l { at = (0px, 2px); size = (2px, 1px); mirror = x; fill = lash; }
+        rect mouth_l { at = (2px, 3px); size = (2px, 1px); fill = mouth; }
+      }
+      stamp happy_face {
+        size = (6px, 4px);
+        dot lash_l { at = (0px, 1px); mirror = x; fill = lash; }
+        dot lash_l2 { at = (1px, 0px); mirror = x; fill = lash; }
+        rect mouth_l { at = (1px, 3px); size = (4px, 1px); fill = mouth; }
+      }
+      stamp angry_face {
+        size = (6px, 4px);
+        dot brow_l { at = (0px, 0px); mirror = x; fill = lash; }
+        dot eye_l { at = (1px, 1px); mirror = x; fill = iris; }
+        rect mouth_l { at = (2px, 3px); size = (2px, 1px); fill = mouth; }
+      }
+      stamp hurt_face {
+        size = (6px, 4px);
+        dot lash_l { at = (0px, 0px); mirror = x; fill = lash; }
+        dot lash_l2 { at = (1px, 1px); mirror = x; fill = lash; }
+        rect mouth_l { at = (2px, 3px); size = (2px, 1px); fill = hurt_red; }
+      }
+      chart neutral { layout = flat; fill = skin_base; stamp open_face { at = (0px, 0px); protect = true; } mask { rect full { at = (0px, 0px); size = (6px, 4px); } } }
+      chart lowered { layout = flat; fill = skin_base; stamp lowered_face { at = (0px, 0px); protect = true; } mask { rect full { at = (0px, 0px); size = (6px, 4px); } } }
+      chart half { layout = flat; fill = skin_base; stamp half_face { at = (0px, 0px); protect = true; } mask { rect full { at = (0px, 0px); size = (6px, 4px); } } }
+      chart slit { layout = flat; fill = skin_base; stamp slit_face { at = (0px, 0px); protect = true; } mask { rect full { at = (0px, 0px); size = (6px, 4px); } } }
+      chart blink { layout = flat; fill = skin_base; stamp blink_face { at = (0px, 0px); protect = true; } mask { rect full { at = (0px, 0px); size = (6px, 4px); } } }
+      chart happy { layout = flat; fill = skin_base; stamp happy_face { at = (0px, 0px); protect = true; } mask { rect full { at = (0px, 0px); size = (6px, 4px); } } }
+      chart angry { layout = flat; fill = skin_base; stamp angry_face { at = (0px, 0px); protect = true; } mask { rect full { at = (0px, 0px); size = (6px, 4px); } } }
+      chart hurt { layout = flat; fill = skin_base; stamp hurt_face { at = (0px, 0px); protect = true; } mask { rect full { at = (0px, 0px); size = (6px, 4px); } } }
+    }
+  }
+
+  surface SailorCapPaint : SailorCapSurface {
+    material = opaque;
+    texture cap {
+      density = 2;
+      atlas = (128px, 128px);
+      background = cap;
+      background_alpha = 255;
+      palette {
+        cap = ramp(#2a2e38, cool);
+        navy = ramp(#1f3c5c, cool);
+        gold = ramp(#e0ad48, metal);
+      }
+      chart crown : finish.shaded_cloth { fill = navy; }
+      chart band : brass {}
+      chart visor : finish.shaded_cloth { fill = cap; }
+    }
+  }
+
+  component SailorCap {
+    requires socket mount : biped.HeadMount;
+    requires surface hat : SailorCapSurface;
+    bind socket mount to bone root {
+      frame { at = (0, 0, 0); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    }
     geometry {
       bone root {
-        cube pelvis { at = (-4u, 9u, -2u); size = (8u, 2u, 4u); surface = paint.hat0; }
-      }
-      bone torso {
-        cube chest { at = (-4u, 13u, -2u); size = (8u, 8u, 4u); surface = paint.coat0; }
-        cube belt { at = (-5u, 11u, -3u); size = (10u, 2u, 6u); surface = paint.belt0; }
-        cube head { at = (-3u, 21u, -3u); size = (6u, 7u, 6u); surface = paint.skin0; }
-        cube cap { at = (-4u, 28u, -4u); size = (8u, 2u, 8u); surface = paint.hat1; }
-      }
-      bone leg_l {
-        cube thigh_l { at = (-4u, 3u, -2u); size = (3u, 6u, 4u); surface = paint.hat2; }
-        cube boot_l { at = (-4u, 0u, -3u); size = (3u, 3u, 5u); surface = paint.boot0; }
-      }
-      bone leg_r {
-        cube thigh_r { at = (1u, 3u, -2u); size = (3u, 6u, 4u); surface = paint.hat3; }
-        cube boot_r { at = (1u, 0u, -3u); size = (3u, 3u, 5u); surface = paint.boot1; }
-      }
-      bone arm_l {
-        cube sleeve_l { at = (-7u, 13u, -1u); size = (3u, 7u, 3u); surface = paint.coat1; }
-      }
-      bone arm_r {
-        cube sleeve_r { at = (4u, 13u, -1u); size = (3u, 7u, 3u); surface = paint.coat2; }
+        cube crown { at = (-4.5u, 1u, -4.5u); size = (9u, 2u, 9u); surface = hat.crown; }
+        cube band { at = (-5u, 0u, -5u); size = (10u, 1u, 10u); surface = hat.band; }
+        cube visor { at = (-4u, -0.3u, -7u); size = (8u, 1u, 3u); surface = hat.visor; }
       }
     }
   }
-  settings { density = 16; forward = north; profile = prop; crowd = true; crowd_fps = 15; }
-  motion idle : SailorRig {
-    duration = 1.2s; fps = 15; loop = loop;
-    track torso.rotation { key 0s = (0deg,0deg,0deg) linear; key 0.6s = (2deg,0deg,0deg) linear; key 1.2s = (0deg,0deg,0deg) linear; }
+
+  settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 15; }
+  skeleton = biped.BipedSkeleton;
+
+  motion idle : biped.BipedRig {
+    purpose = aim_rest;
+    duration = 2.4s;
+    fps = 24;
+    loop = loop;
+    layer lower : biped_stand {
+      torso = none;
+      arm_l = none;
+      arm_r = none;
+      thigh_l = none;
+      shin_l = none;
+      thigh_r = none;
+      shin_r = none;
+    }
+    expression face {
+      at 0s = neutral;
+      at 1.60s..1.72s = blink via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
+    }
   }
-  motion walk : SailorRig {
-    duration = 0.8s; fps = 15; loop = loop;
-    track leg_l.rotation { key 0s = (-22deg,0deg,0deg) linear; key 0.4s = (22deg,0deg,0deg) linear; key 0.8s = (-22deg,0deg,0deg) linear; }
-    track leg_r.rotation { key 0s = (22deg,0deg,0deg) linear; key 0.4s = (-22deg,0deg,0deg) linear; key 0.8s = (22deg,0deg,0deg) linear; }
-    track arm_l.rotation { key 0s = (18deg,0deg,0deg) linear; key 0.4s = (-18deg,0deg,0deg) linear; key 0.8s = (18deg,0deg,0deg) linear; }
-    track arm_r.rotation { key 0s = (-18deg,0deg,0deg) linear; key 0.4s = (18deg,0deg,0deg) linear; key 0.8s = (-18deg,0deg,0deg) linear; }
+
+  motion walk : biped.BipedRig {
+    purpose = stride;
+    duration = 1.1s;
+    fps = 24;
+    loop = loop;
+    layer lower : biped_walk {
+      torso = none;
+      arm_l = none;
+      arm_r = none;
+      thigh_l = none;
+      shin_l = none;
+      thigh_r = none;
+      shin_r = none;
+    }
   }
-  motion sit : SailorRig {
-    duration = 1.0s; fps = 15; loop = loop;
-    track torso.rotation { key 0s = (4deg,0deg,0deg) linear; key 1.0s = (4deg,0deg,0deg) linear; }
-    track leg_l.rotation { key 0s = (-75deg,0deg,0deg) linear; key 1.0s = (-75deg,0deg,0deg) linear; }
-    track leg_r.rotation { key 0s = (-75deg,0deg,0deg) linear; key 1.0s = (-75deg,0deg,0deg) linear; }
+
+  motion sit : biped.BipedRig {
+    purpose = aim_rest;
+    duration = 2.0s;
+    fps = 24;
+    loop = loop;
+    layer lower : biped_sit {
+      torso = none;
+      arm_l = none;
+      arm_r = none;
+      thigh_l = none;
+      shin_l = none;
+      thigh_r = none;
+      shin_r = none;
+    }
   }
-  motion work : SailorRig {
-    duration = 0.9s; fps = 15; loop = loop;
-    track torso.rotation { key 0s = (10deg,0deg,0deg) linear; key 0.45s = (18deg,0deg,0deg) linear; key 0.9s = (10deg,0deg,0deg) linear; }
-    track arm_r.rotation { key 0s = (-35deg,0deg,0deg) linear; key 0.45s = (-65deg,0deg,0deg) linear; key 0.9s = (-35deg,0deg,0deg) linear; }
+
+  motion work : biped.BipedRig {
+    duration = 1.2s;
+    fps = 24;
+    loop = loop;
+    rest_relative = true;
+    layer lower : biped_stand {
+      torso = none;
+      arm_l = none;
+      arm_r = none;
+      thigh_l = none;
+      shin_l = none;
+      thigh_r = none;
+      shin_r = none;
+    }
+    pose ready {
+      chest.rotation = (0deg, 0deg, 0deg);
+      left_arm.rotation = (18deg, 0deg, -8deg);
+      left_forearm.rotation = (34deg, 0deg, 0deg);
+      left_hand.rotation = (0deg, 0deg, 0deg);
+      right_arm.rotation = (18deg, 0deg, 8deg);
+      right_forearm.rotation = (34deg, 0deg, 0deg);
+      right_hand.rotation = (0deg, 0deg, 0deg);
+    }
+    pose haul {
+      chest.rotation = (-12deg, -10deg, 0deg);
+      left_arm.rotation = (48deg, 6deg, -8deg);
+      left_forearm.rotation = (56deg, 0deg, 0deg);
+      left_hand.rotation = (-8deg, 0deg, 0deg);
+      right_arm.rotation = (68deg, 12deg, 6deg);
+      right_forearm.rotation = (44deg, 0deg, 0deg);
+      right_hand.rotation = (-12deg, 0deg, 0deg);
+    }
+    pose stow {
+      chest.rotation = (-8deg, 8deg, 0deg);
+      left_arm.rotation = (62deg, -10deg, -6deg);
+      left_forearm.rotation = (38deg, 0deg, 0deg);
+      left_hand.rotation = (10deg, 0deg, 0deg);
+      right_arm.rotation = (44deg, -6deg, 8deg);
+      right_forearm.rotation = (54deg, 0deg, 0deg);
+      right_hand.rotation = (8deg, 0deg, 0deg);
+    }
+    layer action : override {
+      mask = [chest, left_arm, left_forearm, left_hand, right_arm, right_forearm, right_hand];
+      at 0s pose ready smooth;
+      at 0.4s pose haul ease_out;
+      at 0.8s pose stow ease_in_out;
+      at 1.2s pose ready smooth;
+    }
+    expression face {
+      at 0s = neutral;
+    }
   }
+
   motions = [idle, walk, sit, work];
-  skeleton = SailorSkel;
-  use body : SailorBody { body = SailorRig; paint = SailorPaint; }
+  use body : body_kit.HumanBody { skeleton = biped.BipedRig; skin = SailorSkin; face_surf = SailorFace; }
+  use cap : SailorCap { hat = SailorCapPaint; }
+  connect body.head_wear -> cap.mount;
 }

@@ -1,4 +1,4 @@
-import { crowdClipError, GAME_WIRE_LIMITS } from '../../spec/gameManifest';
+import { crowdBindingError, GAME_WIRE_LIMITS } from '../../spec/gameManifest';
 import { NPC_CLIPS, type WorldModelBinding } from '../../spec/lifeModels';
 import * as THREE from 'three';
 import { worldNpcFile, type WorldNpcFileKind } from '../../spec/worldManifest';
@@ -8,8 +8,25 @@ import type { AshfoxCrowdHandle, AshfoxCrowdMeta } from './types';
 import { lifeHash, lifeWithinReach, type LifeGroundPoint, type LifeWalker } from './worldLifeWalk';
 
 const NPC_WORK = new Set(['browse', 'chores', 'draw_water', 'forage', 'smith', 'tend_field']);
-/** Lantern held in the right hand, in the resident's local frame. */
-const NPC_LANTERN_OFFSET = new THREE.Vector3(0.3, 0.92, 0.18);
+const NPC_HAND_SOCKETS = ['anchor_main_hand', 'right_hand'] as const;
+
+/** Derive the handheld lantern mount from bind data without hardcoded character dimensions. */
+function deriveLanternOffset(template: AshfoxTemplate): THREE.Vector3 {
+  template.scene.updateMatrixWorld(true);
+  for (const name of NPC_HAND_SOCKETS) {
+    const hand = template.scene.getObjectByName(name);
+    if (!hand) continue;
+    const pos = new THREE.Vector3();
+    hand.getWorldPosition(pos);
+    return pos.applyMatrix4(NPC_SCRATCH.matrix.copy(template.scene.matrixWorld).invert());
+  }
+  const box = new THREE.Box3().setFromObject(template.scene);
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  box.getSize(size);
+  box.getCenter(center);
+  return new THREE.Vector3(size.x * 0.42, center.y, size.z * 0.25);
+}
 
 /** One loaded animated model: its template GLB and its baked crowd BAT. */
 export interface AshfoxWorldNpcAsset {
@@ -59,16 +76,19 @@ async function loadNpcAsset(
   const meta = (await metaRes.json()) as Omit<AshfoxCrowdMeta, 'texture' | 'meta'>;
   if (meta.schemaVersion !== GAME_WIRE_LIMITS.crowdBatVersion)
     throw new Error(`Unsupported BAT schemaVersion for ${archetype}`);
-  const error = crowdClipError(meta.clips, meta.height, archetype);
-  if (error !== null) throw new Error(error);
-  const missing = clips.find((clip) => !meta.clips?.[clip]);
-  if (missing) throw new Error(`Ashfox world NPC ${archetype} BAT has no "${missing}" clip`);
   const crowd: AshfoxCrowdMeta = {
     ...meta,
     texture: worldNpcFile(archetype, 'bat'),
     meta: worldNpcFile(archetype, 'batMeta'),
   };
+  const error = crowdBindingError(crowd, archetype);
+  if (error !== null) throw new Error(error);
+  const missing = clips.find((clip) => !Object.hasOwn(crowd.clips, clip));
+  if (missing) throw new Error(`Ashfox world NPC ${archetype} BAT has no "${missing}" clip`);
   const batWords = new Uint16Array(await batRes.arrayBuffer());
+  const expectedWords = crowd.width * crowd.height * (GAME_WIRE_LIMITS.crowdBatBytesPerTexel / 2);
+  if (batWords.length < expectedWords)
+    throw new Error(`Ashfox world NPC ${archetype} BAT texture is truncated`);
   const url = loader.resolve(worldNpcFile(archetype, 'glb'));
   return { template: await loader.acquire(url), crowd, batWords, url };
 }
@@ -126,16 +146,18 @@ const NPC_SCRATCH = {
 /** All residents of one archetype share one BAT crowd: no per-resident clone or mixer. */
 class NpcTroupe {
   readonly handle: AshfoxCrowdHandle;
+  readonly lanternOffset: THREE.Vector3;
   private readonly clips: Int8Array;
   private readonly hidden: Uint8Array;
 
   constructor(
-    archetype: string,
+    readonly archetype: string,
     asset: AshfoxWorldNpcAsset,
     readonly walkers: readonly LifeWalker[],
     parent: THREE.Object3D,
   ) {
     const { template, crowd, batWords } = asset;
+    this.lanternOffset = deriveLanternOffset(template);
     this.handle = createCrowdGroup(
       `life_${archetype}`,
       template,
@@ -167,8 +189,10 @@ class NpcTroupe {
       const size = lifeWithinReach(w, viewer, reach) ? w.shown : 0;
       const clip = npcClipOf(w);
       if (clip !== this.clips[i]) {
+        const clipName = NPC_CLIPS[clip]!;
+        if (!this.handle.play(i, clipName, { phase: lifeHash(w.id, 7) * 2 }))
+          throw new Error(`Ashfox world NPC ${this.archetype} is missing clip "${clipName}"`);
         this.clips[i] = clip;
-        this.handle.play(i, NPC_CLIPS[clip]!, { phase: lifeHash(w.id, 7) * 2 });
       }
       if (size === 0 && this.hidden[i]) continue;
       this.hidden[i] = Number(size === 0);
@@ -206,6 +230,7 @@ export class LifeNpcs {
   private readonly lanternCarriers: readonly {
     readonly walker: LifeWalker;
     readonly carry: string;
+    readonly offset: THREE.Vector3;
   }[];
   private readonly lanternPos = new THREE.Vector3();
 
@@ -222,17 +247,22 @@ export class LifeNpcs {
     const missing = archetypes.find((a) => !kit.archetypes.has(a));
     if (missing) throw new Error(`Ashfox world NPC archetype "${missing}" is not loaded`);
     const troupes: NpcTroupe[] = [];
+    const offsetByArchetype = new Map<string, THREE.Vector3>();
     try {
       for (const a of archetypes) {
         const walkers = residents.filter((r) => r.archetype === a).map((r) => r.walker);
-        troupes.push(new NpcTroupe(a, kit.archetypes.get(a)!, walkers, this.group));
+        const troupe = new NpcTroupe(a, kit.archetypes.get(a)!, walkers, this.group);
+        troupes.push(troupe);
+        offsetByArchetype.set(a, troupe.lanternOffset);
       }
     } catch (err) {
       for (const troupe of troupes) troupe.handle.dispose();
       throw err;
     }
     this.troupes = troupes;
-    this.lanternCarriers = residents.filter((r) => r.carry !== 'none');
+    this.lanternCarriers = residents
+      .filter((r) => r.carry !== 'none')
+      .map((r) => ({ ...r, offset: offsetByArchetype.get(r.archetype)! }));
     this.lanterns = createNpcLanterns(this.lanternCarriers.length);
     this.group.add(this.lanterns);
   }
@@ -246,11 +276,11 @@ export class LifeNpcs {
     const s = NPC_SCRATCH;
     let lit = 0;
     for (let i = 0; level > 0.5 && i < this.lanternCarriers.length; i += 1) {
-      const { walker: w, carry } = this.lanternCarriers[i]!;
+      const { walker: w, carry, offset } = this.lanternCarriers[i]!;
       const isCarried = carry === 'dusk' || level > 0.85 || (i & 1) === 0;
       if (!isCarried || w.shown <= 0 || w.sit > 0.5 || !lifeWithinReach(w, viewer, reach)) continue;
       s.turn.setFromAxisAngle(s.up, w.heading);
-      this.lanternPos.copy(NPC_LANTERN_OFFSET).applyQuaternion(s.turn).add(w.visualPosition);
+      this.lanternPos.copy(offset).applyQuaternion(s.turn).add(w.visualPosition);
       s.scale.setScalar(w.shown);
       this.lanterns.setMatrixAt(lit, s.matrix.compose(this.lanternPos, s.turn, s.scale));
       lit += 1;

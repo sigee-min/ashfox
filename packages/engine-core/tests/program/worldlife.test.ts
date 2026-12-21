@@ -1,18 +1,27 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { NPC_CLIPS } from '../../../library/sdk/spec/lifeModels';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { modelFrame } from '../../src/compiler/world/modelFrame';
+import { ProjectExportError } from '../../src/export/contract';
+import { bakeModelCrowdBat } from '../../src/export/targets/gltf/animation/crowdBat';
+import { compiledModelToProjectDocument } from '../../src/project/create';
 import { resolvePropBundle } from '../../src/export/targets/gltf/world/propBundle';
 import { packWorldSurfaces } from '../../src/export/targets/gltf/world/surfacePacking';
 import { encodeChunkDraft } from '../../src/export/targets/gltf/world/worldChunkGlb';
 import { prepareWorldChunk } from '../../src/export/targets/gltf/world/worldGltf';
 import { collectStandingProps } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
+import { makeDirectoryConfig } from '../project/harness';
 import { testFixtures } from '../support/fixtures';
+import { compileDirectoryWorkspace } from '../support/camera';
 import { glbDecoderReady, parseGlb, readAccessor, type GlbDoc } from '../support/glb';
 import { compileWithStdLook } from '../support/look';
 import { registerTest } from '../support/pending';
 import { testPropModels } from '../support/propbundle';
+import { loadStdLibsCached } from '../support/stdlibs';
 import { assertDistrict } from '../support/villagelife';
 import { FLAT_TEST_TERRAIN, assertTierPlanShapes } from '../support/villageplans';
 import { compileTestWorld, shelter } from '../support/world';
@@ -126,4 +135,56 @@ assert.throws(
 assertTierPlanShapes('settlements');
 assertDistrict('crossroads', { millbank: 15 });
 assertDistrict('plaza_ring', { millbank: 15 });
+
+// 4. Harbor resident uses BipedRig/HumanBody, exact NPC_CLIPS, and fail-closed BAT baking.
+const showcase = path.resolve(__dirname, '../../../../docs/showcase');
+const ws = JSON.parse(fs.readFileSync(path.join(showcase, '.ashfoxworkspace'), 'utf8'));
+const mPkg = ws.packages.find((p: { name: string }) => p.name === 'models')!;
+const has = (list: { name: string; path?: string; format?: string }[], k: string, v: string) =>
+  list.some((x) => x.name === 'port_sailor' && x[k as 'path' | 'format'] === v);
+assert.ok(ws.packages.some((p: { name: string }) => p.name === 'harbor'));
+assert.ok(has(mPkg.manifest.entries, 'path', 'harbor/port_sailor.ashfox'));
+assert.ok(has(ws.exports, 'format', 'glb'));
+const entries = ['port_sailor', 'harbor_gull'].map((name) => ({
+  name,
+  path: `harbor/${name}.ashfox`,
+}));
+const files = entries.map((e) => ({
+  path: 'assets/models/' + e.path,
+  source: fs.readFileSync(path.join(showcase, 'assets/models/' + e.path), 'utf8'),
+}));
+assert.doesNotMatch(files[0]!.source, /\b(?:SailorRig|SailorSkel|SailorBody)\b/);
+const cfg = makeDirectoryConfig({
+  name: 'harbor',
+  packageName: 'models',
+  root: 'assets/models',
+  entries,
+  buildDir: 'dist',
+});
+const built = compileDirectoryWorkspace(cfg, files, loadStdLibsCached());
+assert.ok(built.ok, built.ok ? '' : JSON.stringify(built.diagnostics));
+const [gull, sailor] = built.products.filter((p) => p.kind === 'model');
+assert.ok(sailor?.kind === 'model' && gull?.kind === 'model');
+assert.equal(sailor.telemetry?.rigContract, 'BipedRig');
+const sDoc = compiledModelToProjectDocument(sailor.model);
+const sAnims = Object.values(sDoc.animations);
+assert.deepEqual(sAnims.map((c) => c.name).sort(), [...NPC_CLIPS].sort());
+const orphan = {
+  ...sDoc,
+  animations: { ...sDoc.animations, o: { ...sAnims[0]!, id: 'o', name: 'orphan' } },
+};
+const sBat = bakeModelCrowdBat(orphan, undefined, { requiredClips: NPC_CLIPS })!;
+assert.deepEqual(Object.keys(sBat.metadata.clips).sort(), [...NPC_CLIPS].sort());
+assert.ok(Object.values(sBat.metadata.clips).every((c) => c.loop === 'loop'));
+const noWork = sAnims.filter((c) => c.name !== 'work').map((c) => [c.id, c] as const);
+assert.throws(
+  () =>
+    bakeModelCrowdBat({ ...sDoc, animations: Object.fromEntries(noWork) }, undefined, {
+      requiredClips: NPC_CLIPS,
+    }),
+  ProjectExportError,
+);
+const gBat = bakeModelCrowdBat(compiledModelToProjectDocument(gull.model))!;
+assert.deepEqual(Object.keys(gBat.metadata.clips).sort(), ['flap', 'glide']);
+
 console.log('worldlife tests ok');
