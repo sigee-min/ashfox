@@ -1,28 +1,26 @@
+import { projectLodReferenceDistance } from '../../../../../../../packages/library/sdk/spec/look';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 
-import { chunkLodBlockSizes } from './worldBorder';
+import { chunkLodSteps } from './worldBorder';
 import type { GreedyMeshBuffers } from './worldBuffer';
 
 /**
- * World-space geometric error budget for chunk LOD transitions:
- * each level `k` approximates terrain with block size `b_k`, introducing at most `0.5 * b_k`
- * metres of quantization error. Switching when angular error `e / d <= WORLD_LOD_MAX_ANGULAR_ERROR_RAD`
- * yields stable thresholds proportional to block size across arbitrary world scales.
+ * Worst-case local-space geometric error (metres) of stepping into each chunk LOD tier,
+ * derived from the real emitted mesh column steps (`chunkLodSteps`).
  */
-const WORLD_LOD_MAX_ANGULAR_ERROR_RAD = 0.0125;
-
-/** Worst-case world-space height error (metres) of stepping into each chunk LOD tier. */
-const worldLodErrors = (hf: WorldProduct['heightfield']): readonly [number, number, number] => {
-  const [b0, b1] = chunkLodBlockSizes(hf);
-  return [0, b0! * 0.5, b1! * 0.5];
+export const worldLodErrors = (
+  hf: WorldProduct['heightfield'],
+): readonly [number, number, number] => {
+  const [s0, s1] = chunkLodSteps(hf);
+  return [0, s0! * 0.5, s1! * 0.5];
 };
 
-/** Ring start distance of each chunk LOD derived from world-space error (`extras.ashfoxLod.distances`). */
+/** Reference ring start distances projected from `worldLodErrors` (`extras.ashfoxLod.distances`). */
 export const worldLodDistances = (
   hf: WorldProduct['heightfield'],
 ): readonly [number, number, number] => {
   const [, e1, e2] = worldLodErrors(hf);
-  return [0, e1 / WORLD_LOD_MAX_ANGULAR_ERROR_RAD, e2 / WORLD_LOD_MAX_ANGULAR_ERROR_RAD];
+  return [0, projectLodReferenceDistance(e1, 1), projectLodReferenceDistance(e2, 2)];
 };
 
 const expandPositionsBounds = (

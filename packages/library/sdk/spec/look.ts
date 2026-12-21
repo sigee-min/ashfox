@@ -14,6 +14,17 @@ export type LookPresetId = string;
 
 export type LookQualityTier = 'ultra' | 'high' | 'balanced' | 'mobile';
 
+/** Reference physical viewport height (px) for serialized LOD distance metadata. */
+export const LOD_REFERENCE_VIEWPORT_HEIGHT_PX = 720;
+/** Reference vertical FOV (deg) for serialized LOD distance metadata. */
+export const LOD_REFERENCE_FOV_DEG = 60;
+/** Reference perspective projection scale |Pyy| = 1 / tan(fov / 2). */
+export const LOD_REFERENCE_PYY = 1 / Math.tan((LOD_REFERENCE_FOV_DEG * Math.PI) / 360);
+/** Reference pixel projection scale H * |Pyy| / 2 at 720p, 60 deg vertical FOV. */
+export const LOD_REFERENCE_SCALE_PX = (LOD_REFERENCE_VIEWPORT_HEIGHT_PX * LOD_REFERENCE_PYY) / 2;
+/** Quality tier whose pixel tolerances anchor serialized reference LOD distances. */
+export const LOD_REFERENCE_QUALITY: LookQualityTier = 'balanced';
+
 /** Per-tier runtime budget every engine SDK picks from. */
 export interface LookQualitySpec {
   /** Requested cascade count. The native adapter maps unsupported counts to available modes. */
@@ -50,6 +61,8 @@ export interface LookQualitySpec {
   readonly weatherParticlesMax: number;
   /** Whether rain spawns surface splash particles from the occlusion map. */
   readonly weatherSplashes: boolean;
+  /** Ordered projected pixel-error tolerances [LOD0->LOD1, LOD1->LOD2] in physical pixels. */
+  readonly lodPixelErrors: readonly [number, number];
 }
 
 /** Quality tier table; `balanced` matches the shipped single-tier CSM budget. */
@@ -83,6 +96,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       waterCausticOctaves: 2,
       weatherParticlesMax: 16384,
       weatherSplashes: true,
+      lodPixelErrors: Object.freeze([2.5, 3.0] as const),
     }),
     high: Object.freeze({
       csmCascades: 3,
@@ -112,6 +126,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       waterCausticOctaves: 2,
       weatherParticlesMax: 8192,
       weatherSplashes: true,
+      lodPixelErrors: Object.freeze([3.5, 4.0] as const),
     }),
     balanced: Object.freeze({
       csmCascades: 2,
@@ -141,6 +156,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       waterCausticOctaves: 1,
       weatherParticlesMax: 4096,
       weatherSplashes: true,
+      lodPixelErrors: Object.freeze([7.5, 7.8] as const),
     }),
     mobile: Object.freeze({
       csmCascades: 1,
@@ -170,9 +186,36 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       waterCausticOctaves: 1,
       weatherParticlesMax: 1024,
       weatherSplashes: false,
+      lodPixelErrors: Object.freeze([10, 12] as const),
     }),
   },
 );
+
+/** Projects geometric error (metres) to its reference switch distance at 720p, 60 deg FOV. */
+export const projectLodReferenceDistance = (
+  errorM: number,
+  tierIndex: number,
+  quality: LookQualityTier = LOD_REFERENCE_QUALITY,
+): number => {
+  if (!(errorM > 0)) return 0;
+  if (!Number.isFinite(errorM)) return Infinity;
+  const tols = LOOK_QUALITY_TIERS[quality].lodPixelErrors;
+  const tol = tols[Math.min(tols.length - 1, Math.max(0, tierIndex - 1))]!;
+  return (errorM * LOD_REFERENCE_SCALE_PX) / tol;
+};
+
+/** Inverts a serialized reference switch distance back to geometric error (metres). */
+export const lodErrorFromReferenceDistance = (
+  distanceM: number,
+  tierIndex: number,
+  quality: LookQualityTier = LOD_REFERENCE_QUALITY,
+): number => {
+  if (!(distanceM > 0)) return 0;
+  if (!Number.isFinite(distanceM)) return Infinity;
+  const tols = LOOK_QUALITY_TIERS[quality].lodPixelErrors;
+  const tol = tols[Math.min(tols.length - 1, Math.max(0, tierIndex - 1))]!;
+  return (distanceM * tol) / LOD_REFERENCE_SCALE_PX;
+};
 
 /** Linear RGB multiplier triple. */
 export type LookRgb = readonly [number, number, number];

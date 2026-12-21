@@ -115,11 +115,17 @@ const createStudioController = (host, initialOptions = {}) => {
           const next = activeWorld.getLoadedChunks().length;
           if (next === loadedChunkCount) return;
           loadedChunkCount = next;
-          lod.attachModel(activeWorld.root, computeAssetBounds(activeWorld.root, 'world'));
+          lod.attachModel(activeWorld.root, computeAssetBounds(activeWorld.root, 'world'), cam, {
+            renderer: viewer.renderer,
+            quality: activeWorld.root.userData?.worldMeta?.quality,
+          });
         });
       }
       stage.update(cam, animDelta);
-      lodChanged = lod.update(cam.position);
+      lodChanged = lod.update(cam, {
+        renderer: viewer.renderer,
+        quality: activeWorld?.root?.userData?.worldMeta?.quality,
+      });
     },
     renderScene: (scene, cam, renderer) => {
       if (!stage.render(cam)) renderSceneWithLayers(scene, cam, renderer);
@@ -271,7 +277,10 @@ const createStudioController = (host, initialOptions = {}) => {
       stage.resize(dims.w, dims.h);
       viewer.viewport.setLocalClipping(domain === 'structure');
       if (domain === 'structure') attachSection(root, bounds);
-      lod.attachModel(root, bounds);
+      lod.attachModel(root, bounds, viewer.camera, {
+        renderer: viewer.renderer,
+        quality: root.userData?.worldMeta?.quality,
+      });
       if (fallback) fallback.hidden = true;
       host.dataset.ready = 'true';
       if (status) status.textContent = siteCopy.dragModel || '';

@@ -1,7 +1,7 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { type AshfoxSettingsOverride } from '../../../../settings';
 import { chunkLodBlockSizes, chunkLodSteps } from './worldBorder';
-import { worldLodDistances } from './worldLodRing';
+import { worldLodDistances, worldLodErrors } from './worldLodRing';
 import { preparedRegion } from './worldRegionCache';
 import { skirtNeighbours } from './worldSkirts';
 import { buildVoxelRegionMesh, finePipeline, coarsePipeline } from './worldMesh';
@@ -47,6 +47,7 @@ export const buildChunkLods = (
     lod0,
     lod1: coarse(1),
     lod2: coarse(2),
+    errors: worldLodErrors(hf),
     distances: worldLodDistances(hf),
   };
 };

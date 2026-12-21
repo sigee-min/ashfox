@@ -48,10 +48,16 @@ const mountChunkLod = (
   now: () => number,
   getCamera: () => THREE.Camera | undefined,
   setCamera: (camera: THREE.Camera) => void,
+  getRenderer: () => THREE.WebGLRenderer | undefined,
+  getQuality: () => LookQualityTier | undefined,
 ): THREE.LOD | undefined => {
   const lod = buildChunkLodGroup(chunkRoot);
   if (!lod) return undefined;
   const ashfoxLod = findAshfoxLodMeta(chunkRoot, lod.parent);
+  if (meta.lodErrors && lod.parent) {
+    const ud = lod.parent.userData as { ashfoxLod?: Record<string, unknown> };
+    ud.ashfoxLod = { ...(ud.ashfoxLod ?? ashfoxLod ?? {}), errors: meta.lodErrors };
+  }
   configureChunkLod(
     lod,
     meta,
@@ -59,7 +65,12 @@ const mountChunkLod = (
     ashfoxLod?.hysteresis ?? 0.15,
     (camera, forceImmediate) => {
       setCamera(camera);
-      updateChunkLodByBounds(lod, meta, worldRoot, camera, { nowMs: now(), forceImmediate });
+      updateChunkLodByBounds(lod, meta, worldRoot, camera, {
+        nowMs: now(),
+        forceImmediate,
+        renderer: getRenderer(),
+        quality: getQuality(),
+      });
     },
     getCamera(),
   );
@@ -123,6 +134,12 @@ const normalizeChunkList = (manifest: AshfoxWorldManifest) => {
     return norm;
   });
   return { chunkKeyByCoord, chunksWithHeight, normalizedChunks };
+};
+
+const chunkDistSq = (meta: AshfoxWorldChunkMeta, pos: THREE.Vector3): number => {
+  const dx = Math.max(meta.boundsMin[0] - pos.x, 0, pos.x - meta.boundsMax[0]);
+  const dz = Math.max(meta.boundsMin[2] - pos.z, 0, pos.z - meta.boundsMax[2]);
+  return dx * dx + dz * dz;
 };
 
 export function createWorldStreamer(deps: {
@@ -245,12 +262,6 @@ export function createWorldStreamer(deps: {
   >();
   const scheduler = createChunkScheduler(() => deps.onCommitBatch(new Set(loaded.keys())));
 
-  const chunkDistSq = (meta: AshfoxWorldChunkMeta, pos: THREE.Vector3): number => {
-    const dx = Math.max(meta.boundsMin[0] - pos.x, 0, pos.x - meta.boundsMax[0]);
-    const dz = Math.max(meta.boundsMin[2] - pos.z, 0, pos.z - meta.boundsMax[2]);
-    return dx * dx + dz * dz;
-  };
-
   const commitSingleChunk = (
     key: string,
     cx: number,
@@ -292,13 +303,18 @@ export function createWorldStreamer(deps: {
         chunkRoot,
         shelterSampler((k) => scatterSub.get(k)),
       );
+      const getCam = () => lastCamera;
+      const setCam = (c: THREE.Camera) => (lastCamera = c);
+      const getQual = () => deps.quality;
       const lod = mountChunkLod(
         chunkRoot,
         meta,
         root,
         now,
-        () => lastCamera,
-        (c) => (lastCamera = c),
+        getCam,
+        setCam,
+        deps.getRenderer,
+        getQual,
       );
       activeLod = lod;
       const meshes = collectRootMeshes(chunkRoot);
