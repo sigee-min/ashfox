@@ -139,7 +139,7 @@ export const assertSupportedRadius = (radius: number, subject = 'region'): 1 => 
 export const digestCanonical = (value: unknown): string =>
   pcgSha256Hex(UTF8_ENCODER.encode(JSON.stringify(value)));
 
-export const EMPTY_SUPPORT_DIGEST = digestCanonical([]);
+const EMPTY_SUPPORT_DIGEST = digestCanonical([]);
 
 /** Computes the archetypes provenance digest scoped to tiles with one-ring parcel dependencies. */
 export const archetypeSupportDigest = (plan: PcgRegionPlan, parcelCount: number): string =>

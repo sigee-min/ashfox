@@ -47,7 +47,7 @@ export interface PcgEvaluateOptions {
   readonly riverFluxThreshold?: number;
 }
 
-export interface ResolvedPcgEvaluateOptions {
+interface ResolvedPcgEvaluateOptions {
   readonly supportRadius: 1;
   readonly riverFluxThreshold: number;
   readonly waterDigest: string;
