@@ -13,6 +13,21 @@ float ashfoxCloudRemap(float val, float lo, float hi, float newLo, float newHi) 
   return newLo + (val - lo) * (newHi - newLo) / max(hi - lo, 0.0001);
 }
 
+// Canonical extinction coefficient (m^-1 per unit density) shared across view, light, and shadow queries.
+float ashfoxCloudExtinctionSigma(float stormDeck) {
+  return mix(0.044, 0.062, clamp(stormDeck, 0.0, 1.0));
+}
+
+// Canonical Beer-Lambert contrast multiplier shared across view, light, and shadow queries.
+float ashfoxCloudBeerK(float contrast) {
+  return 0.72 + 0.44 * max(contrast, 0.0);
+}
+
+// Effective extinction (m^-1 per unit density) combining storm deck and authored contrast once.
+float ashfoxCloudEffectiveSigma(float stormDeck, float contrast) {
+  return ashfoxCloudExtinctionSigma(stormDeck) * ashfoxCloudBeerK(contrast);
+}
+
 // Smooth 3D gradient Perlin noise in [0, 1] (zero 2D slice banding).
 float ashfoxPerlin3(vec3 p) {
   vec3 i = floor(p);
@@ -33,18 +48,24 @@ float ashfoxPerlin3(vec3 p) {
   return mix(mix(nx00, nx10, u.y), mix(nx01, nx11, u.y), u.z) * 0.5 + 0.5;
 }
 
+// Rotated 3-octave 3D gradient Perlin FBM normalized across its natural range.
 float ashfoxPerlinFbm3(vec3 p) {
+  const mat3 rot = mat3(
+    0.00, 0.80, 0.60,
+    -0.80, 0.36, -0.48,
+    -0.60, -0.48, 0.64
+  );
   float s = 0.0;
   vec3 q = p;
   for (int i = 0; i < 3; i++) {
     float w = i == 0 ? 0.54 : (i == 1 ? 0.30 : 0.16);
     s += w * ashfoxPerlin3(q);
-    q = i == 0 ? (q * 2.04 + vec3(11.3, 5.7, 17.1)) : (q * 2.07 + vec3(7.1, 13.4, 3.9));
+    q = rot * q * 2.08 + (i == 0 ? vec3(11.3, 5.7, 17.1) : vec3(7.1, 13.4, 3.9));
   }
-  return s;
+  return clamp((s - 0.28) / 0.44, 0.0, 1.0);
 }
 
-// Inverted 3D Worley F1 cellular noise in [0, 1] for puffy billowing cloud lobes.
+// Inverted 3D Worley F1 cellular noise in [0, 1] used to carve cauliflower billows and crevices.
 float ashfoxWorley3(vec3 p) {
   vec3 cell = floor(p);
   vec3 f = fract(p);
@@ -61,47 +82,61 @@ float ashfoxWorley3(vec3 p) {
   return clamp(1.0 - sqrt(minD2), 0.0, 1.0);
 }
 
-// Altitude shaping: flat condensation base, rounded cumulus tops, deeper stratocumulus under storm cover.
+// Altitude shaping: flat condensation base, rounded cumulus turrets, deeper stratocumulus under storm cover.
 float ashfoxCloudHeightProfile(float h01, float coverage, float stormDeck) {
-  float baseIn = smoothstep(0.0, mix(0.14, 0.09, stormDeck), h01);
-  float cumulusOut = 1.0 - smoothstep(mix(0.42, 0.72, coverage), mix(0.86, 1.0, coverage), h01);
-  float anvilOut = 1.0 - smoothstep(0.76, 1.0, h01);
-  return baseIn * mix(cumulusOut, anvilOut, stormDeck * 0.68);
+  float baseIn = smoothstep(0.0, mix(0.14, 0.07, stormDeck), h01);
+  float cumulusOut = 1.0 - smoothstep(mix(0.36, 0.72, coverage), mix(0.84, 1.0, coverage), h01);
+  float anvilOut = 1.0 - smoothstep(0.74, 1.0, h01);
+  return baseIn * mix(cumulusOut, anvilOut, stormDeck * 0.72);
 }
 
-// World-anchored 3D Perlin-Worley density with open sky gaps and crisp cauliflower erosion.
+// World-anchored 3D convection field carved by domain-warped Worley/Perlin boundary erosion.
+// detailWeight in [0, 1] continuously band-limits high-frequency erosion across distance, step size, and light queries.
 float ashfoxSampleCloudDensity(
   vec3 p,
   float h01,
   float coverage,
   float optDensity,
   float stormDeck,
-  bool highDetail
+  float detailWeight
 ) {
   float profile = ashfoxCloudHeightProfile(h01, coverage, stormDeck);
   if (profile <= 0.002) return 0.0;
-  float perlin = ashfoxPerlinFbm3(p);
-  float worleyMacro = ashfoxWorley3(p * 1.15 + vec3(3.1, -1.7, 5.4));
-  // Nubis-style Perlin-Worley carving: preserves open clear sky gaps instead of flattening into a sheet.
-  float pw = clamp(perlin * 0.68 + worleyMacro * 0.52 - 0.18, 0.0, 1.0);
+  vec3 ps = p * vec3(1.0, 0.80, 1.0);
+  float perlin = ashfoxPerlinFbm3(ps);
+  // Carve crevices out of the connected Perlin convection field instead of adding round Worley spheres.
+  float worleyMacro = ashfoxWorley3(ps * 1.48 + vec3(3.1, -1.7, 5.4));
+  float carveMacro = (1.0 - worleyMacro) * mix(0.36, 0.28, stormDeck);
+  float shape = clamp(ashfoxCloudRemap(perlin, carveMacro, 1.0, 0.0, 1.0), 0.0, 1.0);
   float cov = clamp(coverage, 0.0, 1.0);
-  float covLo = mix(0.68, 0.28, cov);
-  float baseD = clamp((pw * (0.45 + 0.72 * profile) - covLo) / max(1.0 - covLo, 0.12), 0.0, 1.0);
-  baseD *= profile;
-  if (baseD <= 0.003) return 0.0;
-  if (highDetail) {
-    float erodeW = 0.70 * ashfoxWorley3(p * 2.85 + vec3(-4.2, 2.6, 8.7)) +
-      0.30 * ashfoxPerlin3(p * 4.8 + vec3(9.4, -3.1, 1.8));
-    float edgeMask = 1.0 - smoothstep(0.08, 0.72, baseD);
-    baseD = clamp((baseD - (1.0 - erodeW) * 0.40 * edgeMask) / max(1.0 - (1.0 - erodeW) * 0.24 * edgeMask, 0.22), 0.0, 1.0);
-    // Sharpen outer silhouette slightly so volumetric cumulus puffs read as sculpted lobes, not fog smudges.
-    baseD = smoothstep(0.02, 0.46, baseD) * max(baseD, 0.35);
+  float covLo = mix(0.82, 0.26, cov);
+  float baseD = clamp(ashfoxCloudRemap(shape * (0.58 + 0.42 * profile), covLo, 1.0, 0.0, 1.0), 0.0, 1.0);
+  baseD *= smoothstep(0.0, 0.14, profile);
+  if (baseD <= 0.002) return 0.0;
+  // Dense cores stay solid; open sky already returned early; only the boundary shell erodes.
+  float edgeBand = 1.0 - smoothstep(0.16, 0.84, baseD);
+  float effDetail = clamp(detailWeight, 0.0, 1.0) * edgeBand;
+  if (effDetail > 0.01) {
+    float warp = ashfoxPerlin3(ps * 2.3 + vec3(9.4, -3.1, 1.8));
+    vec3 ep = ps * 3.15 + vec3(-4.2, 2.6, 8.7) + (warp - 0.5) * 0.62;
+    float wFine = ashfoxWorley3(ep);
+    // Gate higher-frequency wisps strictly by remaining detail budget to satisfy raymarch Nyquist.
+    float fineMix = 0.36 * smoothstep(0.28, 0.88, detailWeight);
+    float pFine = fineMix > 0.005
+      ? ashfoxPerlin3(ps * 5.1 + vec3(-2.7, 5.1, -6.3) + (warp - 0.5) * 0.42)
+      : 0.5;
+    float erodeField = clamp(mix(wFine, pFine, fineMix), 0.0, 1.0);
+    float heightErode = mix(0.64, 1.0, smoothstep(0.0, 0.34, h01));
+    // Zero-mean symmetric carving preserves macro coverage across view, light, shadow, and horizon detailWeight.
+    float erodeSub = (0.5 - erodeField) * mix(0.68, 0.50, stormDeck) * heightErode * effDetail;
+    baseD = clamp(ashfoxCloudRemap(baseD, erodeSub, 1.0, 0.0, 1.0), 0.0, 1.0);
   }
   return baseD * optDensity;
 }
 
-float ashfoxCloudRadius(vec3 p) {
-  return length(vec3(p.x, p.y + 18000.0, p.z)) - 18000.0;
+// Camera-relative spherical shell altitude matching ashfoxCloudShellSpan everywhere in the world.
+float ashfoxCloudShellAlt(vec3 worldP, vec3 camPos) {
+  return length(vec3(worldP.x - camPos.x, worldP.y + 18000.0, worldP.z - camPos.z)) - 18000.0;
 }
 
 // Analytic concentric spherical-shell intersection [tEnter, tExit] eliminating flat 2D horizon rings.
@@ -191,25 +226,23 @@ float ashfoxCloudOpticalDepth(
   float stepLen = marchLen / float(steps);
   float invScale = ashfoxCloudInvScale(slabThick);
   vec3 windOffset = ashfoxCloudWindOffset(time, windDir, windSpeed, slabThick);
-  float sigma = mix(0.048, 0.062, stormDeck);
+  float sigmaEff = ashfoxCloudEffectiveSigma(stormDeck, layer.z);
   float od = 0.0;
   for (int i = 0; i < 6; i++) {
     if (i >= steps) break;
     float t = tEnter + (float(i) + 0.5) * stepLen;
     vec3 wp = worldPos + rayDir * t;
     float h01 = clamp((wp.y - baseAlt) / slabThick, 0.0, 1.0);
-    od += ashfoxSampleCloudDensity(wp * invScale + windOffset, h01, effCover, effDensity, stormDeck, false) * (stepLen * sigma);
+    od += ashfoxSampleCloudDensity(wp * invScale + windOffset, h01, effCover, effDensity, stormDeck, 0.55) * (stepLen * sigmaEff);
   }
   return max(od, 0.0);
 }
 
-// Converts integrated solar optical depth into bounded direct transmittance using cloud contrast.
+// Converts integrated solar optical depth (already contrast-weighted) into bounded direct transmittance.
 float ashfoxCloudTransmittanceFromDepth(float opticalDepth, float contrast, float sunY) {
   if (opticalDepth <= 0.0001 || sunY <= 0.004) return 1.0;
-  float k = 0.68 + 0.42 * max(contrast, 0.0);
   float horizonFade = smoothstep(0.004, 0.10, sunY);
-  float raw = exp(-opticalDepth * k);
-  return mix(1.0, clamp(raw, 0.0, 1.0), horizonFade);
+  return mix(1.0, clamp(exp(-opticalDepth), 0.0, 1.0), horizonFade);
 }
 
 // Direct world-space cloud shadow transmittance toward sunDir (no 2D plane approximations).
