@@ -19,6 +19,8 @@ const {
 } = require('../../packages/engine-core/tests/support/chromeHarness.ts');
 const { serveStaticFile } = require('../shared/staticServer.js');
 const { landingLookDefines } = require('./build/inspect.js');
+const THREE = require('three');
+const { createLodController } = require('../../packages/render-core/src/lodController.ts');
 const { readWorldManifest } = require('../../packages/library/sdk/spec/worldManifest.ts');
 const { WORLD_WIRE_FIXTURE } = require('../../packages/engine-core/tests/project/worldwirefix.ts');
 
@@ -91,6 +93,56 @@ const makeGlb = (clips = []) => {
 };
 
 try {
+  // 0. LOD controller preserves world quality on partial updates, manual-to-auto, and reattach.
+  const mkLodWorld = (quality) => {
+    const world = Object.assign(new THREE.Group(), {
+      userData: { worldMeta: quality ? { quality } : {} },
+    });
+    const parent = Object.assign(new THREE.Group(), {
+      userData: { ashfoxLod: { distances: [0, 28, 75] } },
+    });
+    const tiers = [0, 1, 2].map((i) => {
+      const g = Object.assign(new THREE.Group(), { userData: { ashfoxTier: i } });
+      const m = new THREE.Mesh(new THREE.BoxGeometry(8, 8, 8));
+      m.position.set(0, 4, 0);
+      return (g.add(m), parent.add(g), g);
+    });
+    return { world: world.add(parent), tiers };
+  };
+  const lodBounds = new THREE.Box3(new THREE.Vector3(-4, 0, -4), new THREE.Vector3(4, 8, 4));
+  const lodCam = new THREE.PerspectiveCamera(60, 16 / 9, 0.25, 500);
+  lodCam.position.set(0, 4, 49);
+  lodCam.lookAt(0, 4, 0);
+  lodCam.updateMatrixWorld(true);
+  const lodCtrl = createLodController();
+  const r720 = { getDrawingBufferSize: (v) => v.set(1280, 720) };
+  let w = mkLodWorld('high');
+  const step = (fn, tier) => {
+    fn();
+    assert.deepEqual(
+      [lodCtrl.getState().activeLod, w.tiers.map((t) => t.visible)],
+      [tier, [tier === 'LOD0', tier === 'LOD1', tier === 'LOD2']],
+    );
+  };
+  for (const [fn, tier] of [
+    [() => lodCtrl.attachModel(w.world, lodBounds, lodCam, { viewportHeightPx: 720 }), 'LOD0'],
+    [() => lodCtrl.update(lodCam, { viewportHeightPx: 720 }), 'LOD0'],
+    [() => lodCtrl.update(lodCam, { renderer: r720 }), 'LOD0'],
+    [() => (lodCtrl.setLod('LOD1'), lodCtrl.update(lodCam, { viewportHeightPx: 720 })), 'LOD1'],
+    [() => lodCtrl.setLod('auto'), 'LOD0'],
+    [() => lodCtrl.attachModel((w = mkLodWorld('')).world, lodBounds, lodCam), 'LOD1'],
+    [
+      () =>
+        lodCtrl.attachModel((w = mkLodWorld('high')).world, lodBounds, lodCam, {
+          viewportHeightPx: 720,
+        }),
+      'LOD0',
+    ],
+    [() => lodCtrl.update(lodCam, { quality: 'balanced' }), 'LOD1'],
+    [() => lodCtrl.update(lodCam, { viewportHeightPx: 720 }), 'LOD1'],
+  ])
+    step(fn, tier);
+
   // 1. Real Chrome WebGL2: ViewportHost lease/fallback/atomicity, PMREM bake/rebake & WEBGL_lose_context recovery.
   const gpuRes = await runBrowserModule(
     `
