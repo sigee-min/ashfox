@@ -229,9 +229,11 @@ try {
           });
           const world = await rt.loadWorld('https://cdn.example/worlds/s/stream.world.json', { camera: cam, streamSidecars: true, enableAtmosphere: false });
           ok(world.root.getObjectByName('world_horizon') && world.root.getObjectByName('world_canopy'), 'sidecars');
-          await world.streamAround(cam, 240);
+          const texturesBefore = renderer.info.memory.textures;
+          const loaded = await world.streamAround(cam, 240);
+          eq(loaded.length, manifestChunks.length, 'all chunks streamed');
           ok(peak <= 4, 'concurrency <= 4');
-          eq(renderer.info.memory.textures, 1, 'flora texture uploaded once');
+          eq(renderer.info.memory.textures - texturesBefore, 1, 'flora texture uploaded once');
           renderer.render(scene, cam);
           rt.dispose();
         }
