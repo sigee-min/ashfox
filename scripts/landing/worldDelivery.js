@@ -6,6 +6,7 @@ const { Zip, ZipPassThrough } = require('fflate');
 
 const WORLD_DELIVERY_FILE = 'delivery.json';
 const WORLD_PART_MAX_BYTES = 16 * 1024 * 1024;
+const WORLD_OOO_MAX_BYTES = 2 * WORLD_PART_MAX_BYTES;
 const WORLD_DELIVERY_CONCURRENCY = 4;
 const VERSION_HASH_RE = /^[a-f0-9]{12}$/u;
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/u;
@@ -156,31 +157,62 @@ const createByteVerifier = (expectedSize, expectedSha256, label) => {
   };
 };
 
-const verifyBytes = (bytes, expectedSize, expectedSha256, label) => {
-  const verifier = createByteVerifier(expectedSize, expectedSha256, label);
-  verifier.update(bytes);
-  verifier.finish();
+const DEFAULT_ATLAS_SAMPLER_KEY = '{"magFilter":9729,"minFilter":9987,"wrapS":10497,"wrapT":10497}';
+
+const canonicalSamplerKey = (sampler) =>
+  JSON.stringify({
+    magFilter: sampler?.magFilter ?? 9729,
+    minFilter: sampler?.minFilter ?? 9987,
+    wrapS: sampler?.wrapS ?? 10497,
+    wrapT: sampler?.wrapT ?? 10497,
+  });
+
+// Whole-buffer SHA-256 uses Web Crypto only; callers require a secure context (HTTPS or localhost).
+// Streaming multi-part whole-file verification uses createByteVerifier (@noble/hashes/sha2.js).
+const sha256Hex = async (bytes, label) => {
+  const subtle = globalThis.crypto?.subtle;
+  if (typeof subtle?.digest !== 'function') {
+    throw new Error(
+      `World delivery requires Web Crypto (crypto.subtle.digest) in a secure context (HTTPS or localhost) to verify ${label}`,
+    );
+  }
+  try {
+    return bytesToHex(new Uint8Array(await subtle.digest('SHA-256', bytes)));
+  } catch (err) {
+    throw new Error(
+      `Web Crypto SHA-256 digest failed for ${label}: ${err?.message || String(err)}`,
+      { cause: err },
+    );
+  }
 };
 
-const extractGlbTextureUris = (buffer) => {
+const extractGlbTextureRefs = (buffer) => {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-  if (bytes.byteLength < 20) return [];
+  const refs = new Map();
+  const add = (uri, samplerKey) => {
+    if (typeof uri !== 'string' || /^(data:|blob:)/iu.test(uri)) return;
+    let keys = refs.get(uri);
+    if (!keys) {
+      keys = new Set();
+      refs.set(uri, keys);
+    }
+    keys.add(samplerKey);
+  };
+  if (bytes.byteLength < 20) return refs;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint32(0, true) !== 0x46546c67) return [];
+  if (view.getUint32(0, true) !== 0x46546c67) return refs;
   const jsonLen = view.getUint32(12, true);
-  if (view.getUint32(16, true) !== 0x4e4f534a || 20 + jsonLen > bytes.byteLength) return [];
+  if (view.getUint32(16, true) !== 0x4e4f534a || 20 + jsonLen > bytes.byteLength) return refs;
   const json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLen)));
-  const uris = new Set();
-  for (const img of json.images || []) {
-    if (typeof img?.uri === 'string' && !/^(data:|blob:)/iu.test(img.uri)) uris.add(img.uri);
+  for (const tex of json.textures || []) {
+    const uri = tex?.source === undefined ? undefined : json.images?.[tex.source]?.uri;
+    const sampler = tex?.sampler === undefined ? null : (json.samplers?.[tex.sampler] ?? null);
+    add(uri, canonicalSamplerKey(sampler));
   }
   for (const mat of json.materials || []) {
-    const normalUri = mat?.extras?.ashfoxTerrainArray?.normalUri;
-    if (typeof normalUri === 'string' && !/^(data:|blob:)/iu.test(normalUri)) {
-      uris.add(normalUri);
-    }
+    add(mat?.extras?.ashfoxTerrainArray?.normalUri, DEFAULT_ATLAS_SAMPLER_KEY);
   }
-  return [...uris];
+  return refs;
 };
 
 const baseOrigin = () =>
@@ -221,12 +253,26 @@ const createLimiter = (max) => {
       waiters.shift()?.();
     }
   };
+  run.max = max;
   return run;
 };
 
 const abortError = () => new DOMException('Aborted', 'AbortError');
 
-const waitForShared = (entry, signal, onCancel) => {
+const revokeBlobUrl = (url) => {
+  if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+    URL.revokeObjectURL(url);
+  }
+};
+
+const maybeEvictBlob = (shared, relPath, rec) => {
+  if (!rec || rec.evicted || rec.holders > 0 || rec.inflight?.waiters > 0) return;
+  rec.evicted = true;
+  if (shared.blobs.get(relPath) === rec) shared.blobs.delete(relPath);
+  revokeBlobUrl(rec.url);
+};
+
+const waitForShared = (entry, signal, onCancel, onClaim) => {
   if (signal?.aborted) return Promise.reject(abortError());
   entry.waiters += 1;
   return new Promise((resolve, reject) => {
@@ -245,7 +291,14 @@ const waitForShared = (entry, signal, onCancel) => {
     };
     signal?.addEventListener('abort', onAbort, { once: true });
     entry.promise.then(
-      (value) => leave() && resolve(value),
+      (value) => {
+        if (!leave()) return;
+        try {
+          resolve(onClaim ? onClaim(value) : value);
+        } catch (err) {
+          reject(err);
+        }
+      },
       (err) => leave() && reject(err),
     );
   });
@@ -257,30 +310,122 @@ const fetchVerifiedBytes = async (url, size, expectedSha256, label, fetchFn, sig
   if (!res.ok) throw new Error(`Failed to fetch ${label} (${res.status}): ${url}`);
   const bytes = new Uint8Array(await res.arrayBuffer());
   if (signal?.aborted) throw abortError();
-  verifyBytes(bytes, size, expectedSha256, label);
+  if (bytes.byteLength !== size) {
+    throw new Error(`Size mismatch for ${label}: ${bytes.byteLength} !== ${size}`);
+  }
+  const digest = await sha256Hex(bytes, label);
+  if (digest !== expectedSha256) {
+    throw new Error(`Digest mismatch for ${label}: ${digest} !== ${expectedSha256}`);
+  }
+  if (signal?.aborted) throw abortError();
   return bytes;
 };
 
-const readSplitFileParts = async (entry, { fetchFn, signal, limit }) => {
-  const parts = new Array(entry.parts.length);
-  await Promise.all(
-    entry.parts.map((part, index) =>
-      limit(async () => {
-        parts[index] = await fetchVerifiedBytes(
-          part.url,
-          part.size,
-          part.sha256,
-          `${entry.path}[${index}]`,
-          fetchFn,
-          signal,
-        );
-      }),
-    ),
-  );
+const readSplitFileBlob = async (entry, { fetchFn, signal, limit }) => {
+  if (signal?.aborted) throw abortError();
+  const count = entry.parts.length;
+  const maxAhead = Math.max(1, limit.max || WORLD_DELIVERY_CONCURRENCY);
   const verifier = createByteVerifier(entry.size, entry.sha256, entry.path);
-  for (const part of parts) verifier.update(part);
-  verifier.finish();
-  return parts;
+  const ready = new Map();
+  const blobParts = new Array(count);
+  let notify = null;
+  const wake = () => {
+    const fn = notify;
+    notify = null;
+    fn?.();
+  };
+  const localAbort = new AbortController();
+  const onParentAbort = () => {
+    localAbort.abort();
+    wake();
+  };
+  signal?.addEventListener('abort', onParentAbort, { once: true });
+  let nextFetch = 0;
+  let nextCommit = 0;
+  let reservedBytes = 0;
+  let inflight = 0;
+  let failed = null;
+  const drainReady = () => {
+    while (ready.has(nextCommit)) {
+      const bytes = ready.get(nextCommit);
+      ready.delete(nextCommit);
+      reservedBytes -= bytes.byteLength;
+      verifier.update(bytes);
+      blobParts[nextCommit] = new Blob([bytes]);
+      nextCommit += 1;
+    }
+  };
+  const startPart = (index, part) => {
+    inflight += 1;
+    reservedBytes += part.size;
+    let inserted = false;
+    void limit(async () => {
+      const bytes = await fetchVerifiedBytes(
+        part.url,
+        part.size,
+        part.sha256,
+        `${entry.path}[${index}]`,
+        fetchFn,
+        localAbort.signal,
+      );
+      if (failed || localAbort.signal.aborted) return;
+      ready.set(index, bytes);
+      inserted = true;
+      drainReady();
+    })
+      .catch((err) => {
+        if (!failed) {
+          failed = err;
+          localAbort.abort();
+        }
+      })
+      .finally(() => {
+        if (!inserted) reservedBytes -= part.size;
+        inflight -= 1;
+        wake();
+      });
+  };
+  try {
+    while (nextCommit < count) {
+      if (failed) throw failed;
+      if (localAbort.signal.aborted) throw abortError();
+      while (nextFetch < count && inflight < maxAhead && !failed) {
+        const part = entry.parts[nextFetch];
+        const overWindow =
+          nextFetch > nextCommit &&
+          (nextFetch - nextCommit >= maxAhead || reservedBytes + part.size > WORLD_OOO_MAX_BYTES);
+        if (overWindow) break;
+        startPart(nextFetch++, part);
+      }
+      if (nextCommit < count && !failed) {
+        await new Promise((resolve) => {
+          notify = resolve;
+        });
+      }
+    }
+    if (failed) throw failed;
+    if (localAbort.signal.aborted) throw abortError();
+    verifier.finish();
+    return new Blob(blobParts, { type: mimeForPath(entry.path) });
+  } finally {
+    signal?.removeEventListener('abort', onParentAbort);
+    localAbort.abort();
+    ready.clear();
+    blobParts.length = 0;
+  }
+};
+
+const readEntryBlob = async (entry, { fetchFn, signal, limit }) => {
+  if (entry.parts) return readSplitFileBlob(entry, { fetchFn, signal, limit });
+  const bytes = await fetchVerifiedBytes(
+    entry.url,
+    entry.size,
+    entry.sha256,
+    entry.path,
+    fetchFn,
+    signal,
+  );
+  return new Blob([bytes], { type: mimeForPath(entry.path) });
 };
 
 const loadDeliveryInventory = async (deliveryUrl, { fetchFn = fetch, signal } = {}) => {
@@ -317,8 +462,9 @@ const acquireSharedDelivery = async (deliveryUrl, { fetchFn, signal, maxConcurre
       origin,
       refs: 0,
       waiters: 0,
+      blobGen: 0,
       promise,
-      blobUrls: new Map(),
+      blobs: new Map(),
       inflightBlobs: new Map(),
       disposed: false,
     };
@@ -354,17 +500,19 @@ const releaseSharedDelivery = (deliveryUrl, shared) => {
   shared.controller.abort();
   for (const inf of shared.inflightBlobs.values()) inf.controller.abort();
   shared.inflightBlobs.clear();
-  for (const url of shared.blobUrls.values()) {
-    if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
-      URL.revokeObjectURL(url);
+  for (const rec of shared.blobs.values()) {
+    if (!rec.evicted) {
+      rec.evicted = true;
+      revokeBlobUrl(rec.url);
     }
   }
-  shared.blobUrls.clear();
+  shared.blobs.clear();
 };
 
 /**
  * Opens a shared, ref-counted world delivery reader bound to one delivery.json inventory.
- * Concurrent holders (e.g. hero backdrop + stage world) share assembled texture Blob URLs.
+ * Concurrent consumers share verified Blob URL leases that revoke when the last lease releases.
+ * Requires a secure context (HTTPS or localhost) for whole-buffer Web Crypto SHA-256 verification.
  */
 const openWorldDelivery = async (
   manifestOrDeliveryUrl,
@@ -380,84 +528,139 @@ const openWorldDelivery = async (
     },
   );
   let closed = false;
-  const cleanBlobUrlMap = new Map();
-  const cleanPathUrl = (relPath) => stripQueryHash(`${originDir}${relPath}`, shared.origin);
+  const activeLeases = new Set();
 
-  const ensureBlobUrl = (relPath, opts = {}) => {
+  const bindLease = (relPath, rec) => {
+    rec.holders += 1;
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      activeLeases.delete(release);
+      rec.holders -= 1;
+      maybeEvictBlob(shared, relPath, rec);
+    };
+    activeLeases.add(release);
+    return { url: rec.url, release };
+  };
+
+  const acquireBlobUrl = (relPath, opts = {}) => {
+    if (closed || shared.disposed || opts.signal?.aborted) return Promise.reject(abortError());
     const entry = byPath.get(relPath);
     if (!entry) return Promise.reject(new Error(`Unknown world delivery file: ${relPath}`));
-    const cached = shared.blobUrls.get(relPath);
-    if (cached) {
-      cleanBlobUrlMap.set(cleanPathUrl(relPath), cached);
-      return Promise.resolve(cached);
-    }
+    const live = shared.blobs.get(relPath);
+    if (live && !live.evicted) return Promise.resolve(bindLease(relPath, live));
     let inf = shared.inflightBlobs.get(relPath);
     if (!inf) {
       const controller = new AbortController();
-      inf = { controller, waiters: 0, promise: null };
+      shared.blobGen += 1;
+      inf = { controller, generation: shared.blobGen, waiters: 0, record: null, promise: null };
+      const currentInf = inf;
       inf.promise = (async () => {
-        const parts = entry.parts
-          ? await readSplitFileParts(entry, {
-              fetchFn,
-              signal: controller.signal,
-              limit: shared.limit,
-            })
-          : [
-              await fetchVerifiedBytes(
-                entry.url,
-                entry.size,
-                entry.sha256,
-                entry.path,
-                fetchFn,
-                controller.signal,
-              ),
-            ];
-        if (controller.signal.aborted || shared.disposed) throw abortError();
-        const blobUrl = URL.createObjectURL(new Blob(parts, { type: mimeForPath(entry.path) }));
-        if (controller.signal.aborted || shared.disposed) {
-          URL.revokeObjectURL(blobUrl);
+        const blob = await readEntryBlob(entry, {
+          fetchFn,
+          signal: controller.signal,
+          limit: shared.limit,
+        });
+        const isStale = () =>
+          controller.signal.aborted ||
+          shared.disposed ||
+          shared.inflightBlobs.get(relPath) !== currentInf ||
+          currentInf.waiters === 0;
+        if (isStale()) throw abortError();
+        const blobUrl = URL.createObjectURL(blob);
+        if (isStale()) {
+          revokeBlobUrl(blobUrl);
           throw abortError();
         }
-        shared.blobUrls.set(relPath, blobUrl);
-        return blobUrl;
+        const rec = {
+          url: blobUrl,
+          generation: currentInf.generation,
+          holders: 0,
+          inflight: currentInf,
+          evicted: false,
+        };
+        currentInf.record = rec;
+        shared.blobs.set(relPath, rec);
+        return rec;
       })().finally(() => {
-        if (shared.inflightBlobs.get(relPath) === inf) shared.inflightBlobs.delete(relPath);
+        if (shared.inflightBlobs.get(relPath) === currentInf) shared.inflightBlobs.delete(relPath);
       });
       shared.inflightBlobs.set(relPath, inf);
     }
-    return waitForShared(inf, opts.signal, (active) => {
-      if (active.waiters !== 0) return;
-      if (shared.inflightBlobs.get(relPath) === active) shared.inflightBlobs.delete(relPath);
-      active.controller.abort();
-    }).then((blobUrl) => {
-      cleanBlobUrlMap.set(cleanPathUrl(relPath), blobUrl);
-      return blobUrl;
-    });
+    return waitForShared(
+      inf,
+      opts.signal,
+      (active) => {
+        if (active.waiters !== 0) return;
+        if (shared.inflightBlobs.get(relPath) === active) shared.inflightBlobs.delete(relPath);
+        active.controller.abort();
+        maybeEvictBlob(shared, relPath, active.record);
+      },
+      (rec) => {
+        if (closed || shared.disposed || opts.signal?.aborted) {
+          maybeEvictBlob(shared, relPath, rec);
+          throw abortError();
+        }
+        return bindLease(relPath, rec);
+      },
+    );
   };
 
   const resolveBlobUrl = (url) => {
     const clean = stripQueryHash(url, shared.origin);
-    const local = cleanBlobUrlMap.get(clean);
-    if (local) return local;
     const entry = byCleanUrl.get(clean);
     if (!entry) return url;
-    const sharedUrl = shared.blobUrls.get(entry.path);
-    return sharedUrl || url;
+    const live = shared.blobs.get(entry.path);
+    return live && !live.evicted ? live.url : url;
   };
 
-  const prepareBuffer = async (buffer, resourcePath, prepSignal) => {
-    const uris = extractGlbTextureUris(buffer);
+  const prepareBuffer = async (buffer, resourcePath, prepSignal, isTextureLive) => {
+    if (prepSignal?.aborted || closed) throw abortError();
+    const refs = extractGlbTextureRefs(buffer);
     const needed = new Set();
-    for (const uri of uris) {
+    for (const [uri, samplerKeys] of refs) {
       const resolved = stripQueryHash(
         new URL(uri, resourcePath || shared.origin).href,
         shared.origin,
       );
       const entry = byCleanUrl.get(resolved);
-      if (entry?.parts) needed.add(entry.path);
+      if (!entry) continue;
+      if (isTextureLive && [...samplerKeys].every((sk) => isTextureLive(uri, sk))) continue;
+      needed.add(entry.path);
     }
-    if (needed.size === 0) return;
-    await Promise.all([...needed].map((relPath) => ensureBlobUrl(relPath, { signal: prepSignal })));
+    if (needed.size === 0) return () => {};
+    const localAbort = new AbortController();
+    const onParentAbort = () => localAbort.abort();
+    prepSignal?.addEventListener('abort', onParentAbort, { once: true });
+    const leases = [];
+    let cancelled = false;
+    const releaseAll = () => {
+      while (leases.length) leases.pop().release();
+    };
+    try {
+      const results = await Promise.allSettled(
+        [...needed].map(async (relPath) => {
+          const lease = await acquireBlobUrl(relPath, { signal: localAbort.signal });
+          if (cancelled || localAbort.signal.aborted || closed) {
+            lease.release();
+            throw abortError();
+          }
+          leases.push(lease);
+          return lease;
+        }),
+      );
+      const failed = results.find((r) => r.status === 'rejected');
+      if (failed) {
+        cancelled = true;
+        localAbort.abort();
+        releaseAll();
+        throw failed.reason;
+      }
+      return releaseAll;
+    } finally {
+      prepSignal?.removeEventListener('abort', onParentAbort);
+    }
   };
 
   const loadGlb = (url, opts = {}) =>
@@ -474,19 +677,8 @@ const openWorldDelivery = async (
     const entry = byCleanUrl.get(clean);
     if (!entry) return fetchFn(input, init);
     const reqSignal = init.signal || signal;
-    const parts = entry.parts
-      ? await readSplitFileParts(entry, { fetchFn, signal: reqSignal, limit: shared.limit })
-      : [
-          await fetchVerifiedBytes(
-            entry.url,
-            entry.size,
-            entry.sha256,
-            entry.path,
-            fetchFn,
-            reqSignal,
-          ),
-        ];
-    return new Response(new Blob(parts, { type: mimeForPath(entry.path) }), {
+    const blob = await readEntryBlob(entry, { fetchFn, signal: reqSignal, limit: shared.limit });
+    return new Response(blob, {
       status: 200,
       headers: {
         'Content-Type': mimeForPath(entry.path),
@@ -498,14 +690,14 @@ const openWorldDelivery = async (
   const dispose = () => {
     if (closed) return;
     closed = true;
-    cleanBlobUrlMap.clear();
+    for (const release of [...activeLeases]) release();
     releaseSharedDelivery(deliveryUrl, shared);
   };
 
   return {
     deliveryUrl,
     inventory,
-    ensureBlobUrl,
+    acquireBlobUrl,
     resolveBlobUrl,
     prepareBuffer,
     loadGlb,
@@ -517,6 +709,7 @@ const openWorldDelivery = async (
 /**
  * Streams a deterministic ZIP archive from delivery.json using fflate.
  * Each split file streams one verified <=16 MiB part at a time with bounded working memory.
+ * Requires a secure context (HTTPS or localhost) for whole-buffer Web Crypto SHA-256 verification.
  */
 const assembleWorldZip = async (deliveryUrl, { fetchFn = fetch, signal, onProgress } = {}) => {
   const inventory = await loadDeliveryInventory(deliveryUrl, { fetchFn, signal });
@@ -532,52 +725,57 @@ const assembleWorldZip = async (deliveryUrl, { fetchFn = fetch, signal, onProgre
     if (data?.byteLength) zipChunks.push(data);
   });
 
-  for (const entry of inventory.files) {
-    if (signal?.aborted) throw abortError();
-    const archivePath = `${inventory.baseDir}/${entry.path}`;
-    const zipEntry = new ZipPassThrough(archivePath);
-    zipEntry.mtime = new Date(1980, 0, 1, 0, 0, 0);
-    zip.add(zipEntry);
-    if (entry.parts) {
-      const fileVerifier = createByteVerifier(entry.size, entry.sha256, entry.path);
-      for (let i = 0; i < entry.parts.length; i += 1) {
-        const part = entry.parts[i];
-        const bytes = await fetchVerifiedBytes(
-          part.url,
-          part.size,
-          part.sha256,
-          `${entry.path}[${i}]`,
-          fetchFn,
-          signal,
-        );
-        const isLast = i === entry.parts.length - 1;
-        fileVerifier.update(bytes);
-        if (isLast) fileVerifier.finish();
-        zipEntry.push(bytes, isLast);
-        if (zipError) throw zipError;
-        doneBytes += bytes.byteLength;
-        if (onProgress && totalBytes > 0) onProgress(doneBytes / totalBytes);
+  try {
+    for (const entry of inventory.files) {
+      if (signal?.aborted) throw abortError();
+      const archivePath = `${inventory.baseDir}/${entry.path}`;
+      const zipEntry = new ZipPassThrough(archivePath);
+      zipEntry.mtime = new Date(1980, 0, 1, 0, 0, 0);
+      zip.add(zipEntry);
+      if (entry.parts) {
+        const fileVerifier = createByteVerifier(entry.size, entry.sha256, entry.path);
+        for (let i = 0; i < entry.parts.length; i += 1) {
+          const part = entry.parts[i];
+          const bytes = await fetchVerifiedBytes(
+            part.url,
+            part.size,
+            part.sha256,
+            `${entry.path}[${i}]`,
+            fetchFn,
+            signal,
+          );
+          const isLast = i === entry.parts.length - 1;
+          fileVerifier.update(bytes);
+          if (isLast) fileVerifier.finish();
+          zipEntry.push(bytes, isLast);
+          if (zipError) throw zipError;
+          doneBytes += bytes.byteLength;
+          if (onProgress && totalBytes > 0) onProgress(doneBytes / totalBytes);
+        }
+        continue;
       }
-      continue;
+      const bytes = await fetchVerifiedBytes(
+        entry.url,
+        entry.size,
+        entry.sha256,
+        entry.path,
+        fetchFn,
+        signal,
+      );
+      zipEntry.push(bytes, true);
+      if (zipError) throw zipError;
+      doneBytes += bytes.byteLength;
+      if (onProgress && totalBytes > 0) onProgress(doneBytes / totalBytes);
     }
-    const bytes = await fetchVerifiedBytes(
-      entry.url,
-      entry.size,
-      entry.sha256,
-      entry.path,
-      fetchFn,
-      signal,
-    );
-    zipEntry.push(bytes, true);
-    if (zipError) throw zipError;
-    doneBytes += bytes.byteLength;
-    if (onProgress && totalBytes > 0) onProgress(doneBytes / totalBytes);
-  }
 
-  zip.end();
-  if (zipError) throw zipError;
-  if (signal?.aborted) throw abortError();
-  return { inventory, blob: new Blob(zipChunks, { type: 'application/zip' }), chunks: zipChunks };
+    zip.end();
+    if (zipError) throw zipError;
+    if (signal?.aborted) throw abortError();
+    return { inventory, blob: new Blob(zipChunks, { type: 'application/zip' }), chunks: zipChunks };
+  } catch (err) {
+    zipChunks.length = 0;
+    throw err;
+  }
 };
 
 const downloadWorldZip = async (deliveryUrl, { filename, signal, onProgress } = {}) => {

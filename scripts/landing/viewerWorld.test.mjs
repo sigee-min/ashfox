@@ -1,8 +1,10 @@
+import { buildSync } from 'esbuild';
 import { unzipSync } from 'fflate';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,11 +13,11 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 require('../tests/tsRegister.js');
-const { fetchGlbBuffer } = require('../../packages/render-core/src/glbBuffers.ts');
+const { acquireGlbBuffer } = require('../../packages/render-core/src/glbBuffers.ts');
 const { worldChunkFile } = require('../../packages/library/sdk/spec/worldManifest.ts');
 const { WORLD_WIRE_FIXTURE } = require('../../packages/engine-core/tests/project/worldwirefix.ts');
 const {
-  runBrowserModule,
+  getSharedChrome,
   closeSharedChrome,
 } = require('../../packages/engine-core/tests/support/chromeHarness.ts');
 const { buildEntryRecord } = require('./build/catalog.js');
@@ -159,11 +161,10 @@ try {
   );
   assert.deepEqual(Buffer.from(entries[`${world.outputRelDir}/${texPath}`]), bigTex);
   const dlv = await openWorldDelivery(`${baseUrl}${record.deliveryHref}`, { fetchFn: localFetch });
-  const texBlob = await dlv.ensureBlobUrl(texPath);
-  assert.equal(
-    dlv.resolveBlobUrl(`${baseUrl}/media/catalog/${world.outputRelDir}/${texPath}?v=old`),
-    texBlob,
-  );
+  const texUrl = `${baseUrl}/media/catalog/${world.outputRelDir}/${texPath}?v=old`;
+  const texLease = await dlv.acquireBlobUrl(texPath);
+  assert.equal(dlv.resolveBlobUrl(texUrl), texLease.url);
+  assert.equal((texLease.release(), dlv.resolveBlobUrl(texUrl)), texUrl);
   dlv.dispose();
   const zUrl = `${baseUrl}${record.deliveryHref}`;
   const zipSha = sha(Buffer.from(await blob.arrayBuffer()));
@@ -173,24 +174,22 @@ try {
   for (const TZ of ['UTC', 'America/Los_Angeles', 'Asia/Seoul'])
     assert.equal(String(runTz(TZ)), zipSha);
   const badInv = JSON.stringify({ ...inv, files: [{ ...texEntry, sha256: '0'.repeat(64) }] });
-  const badPart = async (u) => {
+  const mutPart = (match, fn) => async (u) => {
     const r = await localFetch(u);
-    const b = String(u).includes('.part-000.bin') && Buffer.from(await r.arrayBuffer());
-    return b ? ((b[0] ^= 0xff), new Response(b)) : r;
+    return String(u).includes(match) ? new Response(fn(Buffer.from(await r.arrayBuffer()))) : r;
   };
-  for (const fetchFn of [
-    (u) => (/delivery\.json/u.test(u) ? new Response(badInv) : localFetch(u)),
-    badPart,
-  ]) {
-    const prog = [];
-    const opts = { fetchFn, onProgress: (p) => prog.push(p) };
-    await assert.rejects(assembleWorldZip(zUrl, opts), /Digest mismatch/u);
-    assert.ok(!prog.includes(1));
-    const bad = await openWorldDelivery(zUrl, { fetchFn });
-    await assert.rejects(bad.ensureBlobUrl(texPath), /Digest mismatch/u);
-    bad.dispose();
-  }
-  const [reqs, rev, prevR] = [[], [], URL.revokeObjectURL];
+  const badPart = mutPart('.part-000.bin', (b) => ((b[0] ^= 0xff), b));
+  const truncPart = mutPart('.part-001.bin', (b) => b.subarray(1));
+  const zCopy = (signal) => assembleWorldZip(zUrl, { fetchFn: localFetch, signal });
+  for (const z of await Promise.all([zCopy(), zCopy()]))
+    assert.equal(sha(Buffer.from(await z.blob.arrayBuffer())), zipSha);
+  const [reqs, made, rev, prevC, prevR] = [[], [], [], URL.createObjectURL, URL.revokeObjectURL];
+  const prevCr = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  const setCr = (v) => Object.defineProperty(globalThis, 'crypto', v ?? prevCr);
+  const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+  let [failOnce, hold, releaseStale] = [true, false, null];
+  URL.createObjectURL = (b) => ((b = prevC.call(URL, b)), made.push(b), b);
+  URL.revokeObjectURL = (u) => rev.push(u);
   const xb = `${baseUrl}/media/catalog/${world.outputRelDir}`;
   const [vA, vB] = ['aaaaaaaaaaaa', 'bbbbbbbbbbbb'];
   const bs = [Buffer.from('A'), Buffer.from('B')];
@@ -199,32 +198,75 @@ try {
     const s = String(u);
     const i = +(s.includes(vB) || s.includes(es[1].sha256.slice(0, 12)));
     reqs.push(s);
-    const body = /delivery\.json/u.test(s) ? JSON.stringify({ ...inv, files: [es[i]] }) : bs[i];
-    return new Response(body);
+    if (hold && !/delivery\.json/u.test(s))
+      ((hold = false), await new Promise((r) => (releaseStale = r)));
+    return new Response(
+      /delivery\.json/u.test(s) ? JSON.stringify({ ...inv, files: [es[i]] }) : bs[i],
+    );
   };
   const openV = (p, signal) => openWorldDelivery(`${xb}/${p}`, { fetchFn: vFetch, signal });
-  URL.revokeObjectURL = (u) => rev.push(u);
+  const ae = { name: 'AbortError' };
+  const ac = () => new AbortController();
   try {
-    const [a, bc] = [await openV(`x.world.json?v=${vA}&e=1#f`), new AbortController()];
+    for (const [fetchFn, re, cr] of [
+      [(u) => (/delivery/u.test(u) ? new Response(badInv) : localFetch(u)), /Digest mismatch/u],
+      [badPart, /Digest mismatch/u],
+      [truncPart, /Size mismatch/u],
+      [localFetch, /secure context/u, { value: {}, configurable: true }],
+    ]) {
+      setCr(cr);
+      const [prog, mc] = [[], made.length];
+      await assert.rejects(
+        assembleWorldZip(zUrl, { fetchFn, onProgress: (p) => prog.push(p) }),
+        re,
+      );
+      assert.ok(!prog.includes(1) && made.length === mc);
+      const bad = await openWorldDelivery(zUrl, { fetchFn });
+      await assert.rejects(bad.acquireBlobUrl(texPath), re);
+      assert.equal(made.length === mc && bad.resolveBlobUrl(texUrl), texUrl);
+      if (cr) (setCr(), (await bad.acquireBlobUrl(texPath)).release());
+      (assert.equal(made.length, rev.length), bad.dispose());
+    }
+    const rDlv = await openWorldDelivery(zUrl, {
+      maxConcurrency: 2,
+      fetchFn: async (u) =>
+        `${u}`.includes('.part-000.bin')
+          ? failOnce
+            ? ((failOnce = false), badPart(u))
+            : (await tick(10), localFetch(u))
+          : localFetch(u),
+    });
+    await assert.rejects(rDlv.acquireBlobUrl(texPath), /Digest mismatch/u);
+    const okL = await rDlv.acquireBlobUrl(texPath);
+    assert.deepEqual(Buffer.from(await (await fetch(okL.url)).arrayBuffer()), bigTex);
+    (okL.release(), rDlv.dispose(), (made.length = rev.length = 0));
+    const [a, bc, sc, pre] = [await openV(`x.world.json?v=${vA}&e=1#f`), ac(), ac(), ac()];
     const pb = openV(`delivery.json?v=${vA}&z=2#h`, bc.signal);
-    bc.abort();
-    const ae = { name: 'AbortError' };
+    (bc.abort(), pre.abort());
     const [, , c, d] = await Promise.all([
-      assert.rejects(assembleWorldZip(zUrl, { fetchFn: localFetch, signal: bc.signal }), ae),
+      assert.rejects(zCopy(bc.signal), ae),
       assert.rejects(pb, ae),
       openV(`delivery.json?v=${vA}`),
       openV(`x.world.json?v=${vB}`),
     ]);
     assert.deepEqual(reqs, [`${xb}/delivery.json?v=${vA}`, `${xb}/delivery.json?v=${vB}`]);
-    const [uA, uC, uD] = await Promise.all([a, c, d].map((r) => r.ensureBlobUrl('x.bin')));
-    assert.equal(uA, uC);
-    assert.ok(uA !== uD && c.inventory.files[0].sha256 !== d.inventory.files[0].sha256);
-    const revs = [a, c, d].map((x) => (x.dispose(), [...rev]));
-    assert.deepEqual(revs, [[], [uA], [uA, uD]]);
-    (await openV(`delivery.json?v=${vA}`)).dispose();
-    assert.equal(reqs.filter((r) => /delivery\.json/u.test(r)).length, 3);
+    const [lA, lC, lD] = await Promise.all([a, c, d].map((r) => r.acquireBlobUrl('x.bin')));
+    assert.ok(lA.url === lC.url && lA.url !== lD.url);
+    assert.notEqual(c.inventory.files[0].sha256, d.inventory.files[0].sha256);
+    assert.deepEqual([(lA.release(), [...rev]), (lC.release(), [...rev])], [[], [lA.url]]);
+    const [preR, preM] = [reqs.length, made.length];
+    await assert.rejects(a.prepareBuffer(new ArrayBuffer(0), `${xb}/`, pre.signal), ae);
+    assert.deepEqual([reqs.length, made.length], [preR, preM]);
+    hold = true;
+    const pStale = a.acquireBlobUrl('x.bin', { signal: sc.signal });
+    (await tick(), sc.abort(), await assert.rejects(pStale, ae));
+    const lFresh = await a.acquireBlobUrl('x.bin');
+    (releaseStale?.(), await tick(), assert.equal(a.resolveBlobUrl(`${xb}/x.bin`), lFresh.url));
+    (lFresh.release(), lD.release(), assert.equal(made.length, rev.length));
+    ([a, c, d].forEach((x) => x.dispose()), (await openV(`delivery.json?v=${vA}`)).dispose());
+    assert.equal(reqs.filter((r) => /delivery/u.test(r)).length, 3);
   } finally {
-    URL.revokeObjectURL = prevR;
+    (setCr(), (URL.createObjectURL = prevC), (URL.revokeObjectURL = prevR));
   }
   fs.unlinkSync(path.join(dir, texPath));
   assert.throws(
@@ -236,45 +278,84 @@ try {
 }
 
 try {
-  // 2. 64MB LRU GLB buffer cache eviction.
-  const prevFetch = globalThis.fetch;
-  const half = 32 * 1024 * 1024;
-  let fetches = 0;
-  globalThis.fetch = async (u) => ({
-    ok: true,
-    status: 200,
-    headers: new Headers(),
-    arrayBuffer: async () => ((fetches += 1), new ArrayBuffer(u.endsWith('c.glb') ? 1 : half)),
-  });
+  // 2. 64MB byte + count LRU GLB buffer cache, pinning, waiter separation & backpressure.
+  const [prevF, half, ct, ae] = [globalThis.fetch, 32 << 20, 'https://t/', { name: 'AbortError' }];
+  const [wc, bp, pre] = [0, 1, 2].map(() => new AbortController());
+  let [fetches, wake, blkDone, prog] = [0, null, false, 0];
+  globalThis.fetch = async (u) => {
+    if (u.endsWith('w')) await new Promise((r) => (wake = r));
+    return {
+      ok: true,
+      headers: new Headers(),
+      arrayBuffer: async () => ((fetches += 1), new ArrayBuffer(/t\d|c$/.test(u) ? 1 : half)),
+    };
+  };
+  const fb = (k) => acquireGlbBuffer(ct + k).then((l) => (l.release(), l.buffer));
   try {
-    const b1 = await fetchGlbBuffer('https://cache.test/a.glb');
-    await fetchGlbBuffer('https://cache.test/b.glb');
-    assert.equal(await fetchGlbBuffer('https://cache.test/a.glb'), b1);
-    await fetchGlbBuffer('https://cache.test/c.glb');
-    await fetchGlbBuffer('https://cache.test/a.glb');
-    assert.equal(fetches, 3);
-    await fetchGlbBuffer('https://cache.test/b.glb');
-    assert.equal(fetches, 4);
+    const [b1] = [await fb('a'), await fb('b')];
+    assert.equal(await fb('a'), b1);
+    (await fb('c'), await fb('a'), assert.equal(fetches, 3));
+    (await fb('b'), assert.equal(fetches, 4));
+    const preF = (pre.abort(), fetches);
+    const o = { signal: pre.signal, onProgress: () => (prog += 1) };
+    for (const k of ['a', 'n']) await assert.rejects(acquireGlbBuffer(ct + k, o), ae);
+    assert.deepEqual([fetches, prog], [preF, 0]);
+    const [pA, pB] = await Promise.all(['a', 'b'].map((k) => acquireGlbBuffer(ct + k)));
+    const pBlk = acquireGlbBuffer(`${ct}c`).then((l) => ((blkDone = true), l));
+    (bp.abort(), await assert.rejects(acquireGlbBuffer(`${ct}d`, { signal: bp.signal }), ae));
+    (await new Promise((r) => setTimeout(r, 10)), assert.equal(blkDone, false));
+    (pA.release(), (await pBlk).release(), pB.release(), assert.equal(blkDone, true));
+    const [pw1, pw2] = [
+      acquireGlbBuffer(`${ct}w`, { signal: wc.signal }),
+      acquireGlbBuffer(`${ct}w`),
+    ];
+    (wc.abort(), await assert.rejects(pw1, ae), wake?.(), (await pw2).release());
+    for (let i = 0; i <= 64; i += 1) await fb(`t${i}`);
+    const before = fetches;
+    (await fb('t0'), assert.equal(fetches, before + 1));
   } finally {
-    globalThis.fetch = prevFetch;
+    globalThis.fetch = prevF;
   }
 
   // 3. Real Chrome WebGL2: worldStream texture upload, terrain array & leaf uSunDir noon-to-sunset sync.
-  const mpMap = {};
   const b64 =
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const [pngB, glbB, mpMap] = [Buffer.from(b64, 'base64'), makeMinimalGlb(1, 'textures/t.png'), {}];
   const mpFiles = [
-    invFile('textures/t.png', Buffer.from(b64, 'base64'), 'worlds/mp', mpMap),
-    invFile('world.glb', makeMinimalGlb(1, 'textures/t.png'), 'worlds/mp', mpMap),
+    invFile('textures/t.png', pngB, 'worlds/mp', mpMap),
+    invFile('world.glb', glbB, 'worlds/mp', mpMap),
   ];
-  const gpu = await runBrowserModule(
+  const spFiles = [
+    invFile('textures/t.png', pngB, 'worlds/sp'),
+    invFile('world.glb', glbB, 'worlds/sp'),
+  ];
+  const srv = http.createServer((_, r) => r.writeHead(200).end('<!doctype html>'));
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const runGpu = (src, arg) =>
+    getSharedChrome().withPage(async (p) => {
+      const bundle = {
+        stdin: { contents: `${src}\nglobalThis.__r=run;`, loader: 'ts', resolveDir: repoRoot },
+        bundle: true,
+        write: false,
+        format: 'iife',
+        platform: 'browser',
+        loader: { '.glsl': 'text' },
+      };
+      await p.navigate(`http://127.0.0.1:${srv.address().port}/`);
+      return (
+        await p.evaluate(buildSync(bundle).outputFiles[0].text),
+        p.evaluate(`globalThis.__r(${JSON.stringify(arg)})`)
+      );
+    });
+  const gpu = await runGpu(
     `
     import * as THREE from 'three';
     import { readWorldManifest } from './packages/library/sdk/spec/worldManifest';
     import { createAshfoxRuntime } from './packages/library/sdk/three/adapters/v185';
+    import { createTemplateCache, releaseSharedTextures } from './packages/library/sdk/three/core/assets';
     import { loadGlbFromCache } from './packages/render-core/src/glbCache';
     import { openWorldDelivery } from './scripts/landing/worldDelivery.js';
-    export async function run(payload: { fixture: any; mpFiles: any[]; mpMap: Record<string, string> }) {
+    export async function run(payload: { fixture: any; mpFiles: any[]; spFiles: any[]; mpMap: Record<string, string>; b64: string; glb64: string }) {
       const eq = (a: unknown, b: unknown, m: string) => { if (a !== b) throw new Error(m + ': ' + a + ' !== ' + b); };
       const ok = (c: unknown, m: string) => { if (!c) throw new Error(m); };
       const renderer = new THREE.WebGLRenderer({ antialias: false });
@@ -365,26 +446,43 @@ try {
           rt.dispose(); atlas.dispose();
         }
         {
-          const seen: string[] = [];
-          const o = 'https://t.local/media/catalog/worlds/mp/';
-          const fetchFn = async (u: RequestInfo | URL) => {
-            const p = new URL(String(u), o).pathname; seen.push(p);
-            if (p.endsWith('/delivery.json')) return new Response(JSON.stringify({ schemaVersion: 1, id: 'mp', baseDir: 'worlds/mp', files: payload.mpFiles }));
-            return payload.mpMap[p] ? new Response(Uint8Array.from(atob(payload.mpMap[p]), (c) => c.charCodeAt(0))) : new Response(null, { status: 404 });
-          };
-          const dlv = await openWorldDelivery(o + 'delivery.json?v=dddddddddddd', { fetchFn, loadGlbImpl: loadGlbFromCache });
-          let hasTex = false;
-          (await dlv.loadGlb(o + 'world.glb')).scene.traverse((n: any) => { if (n.material?.map) hasTex = true; });
-          ok(hasTex && !seen.includes('/media/catalog/worlds/mp/world.glb') && !seen.includes('/media/catalog/worlds/mp/textures/t.png'), 'multipart glb');
-          dlv.dispose();
+          let cUrl = 0, rUrl = 0, dec = 0;
+          const [origC, origR, origDec] = [URL.createObjectURL, URL.revokeObjectURL, globalThis.createImageBitmap];
+          [URL.createObjectURL, URL.revokeObjectURL] = [(b) => ((cUrl += 1), origC.call(URL, b)), (u) => ((rUrl += 1), origR.call(URL, u))];
+          if (origDec) globalThis.createImageBitmap = (...a: Parameters<typeof createImageBitmap>) => ((dec += 1), origDec(...a));
+          try {
+            const getMap = (g: any) => { let m: THREE.Texture | null = null; g.scene.traverse((n: any) => { if (n.material?.map) m = n.material.map; }); return m; };
+            for (const mode of [{ id: 'mp', files: payload.mpFiles, map: payload.mpMap }, { id: 'sp', files: payload.spFiles, map: { '/media/catalog/worlds/sp/textures/t.png': payload.b64, '/media/catalog/worlds/sp/world.glb': payload.glb64 } }]) {
+              const seen: string[] = [], o = 'https://t.local/media/catalog/worlds/' + mode.id + '/';
+              let tamper = mode.id === 'sp';
+              const fetchFn = async (u: RequestInfo | URL) => { const p = new URL(String(u), o).pathname; seen.push(p); if (p.endsWith('/delivery.json')) return new Response(JSON.stringify({ schemaVersion: 1, id: mode.id, baseDir: 'worlds/' + mode.id, files: mode.files })); if (!mode.map[p]) return new Response(null, { status: 404 }); const raw = Uint8Array.from(atob(mode.map[p]), (c) => c.charCodeAt(0)); if (tamper && p.endsWith('/t.png')) { tamper = false; raw[0] ^= 0xff; } return new Response(raw); };
+              const dlv = await openWorldDelivery(o + 'delivery.json?v=dddddddddddd', { fetchFn, loadGlbImpl: loadGlbFromCache });
+              if (mode.id === 'sp') { const [c0, d0] = [cUrl, dec]; ok(await dlv.loadGlb(o + 'world.glb').then(() => false, (e) => /Digest mismatch/u.test(String(e))), 'single digest reject'); eq(cUrl, c0, 'no blob on bad single'); eq(dec, d0, 'no decode on bad single'); eq(seen.filter((p) => p.endsWith('/t.png')).length, 1, 'no raw fallback'); }
+              const cBase = cUrl, g1 = await dlv.loadGlb(o + 'world.glb'), map1 = getMap(g1), coldC = cUrl, g2 = await dlv.loadGlb(o + 'world.glb');
+              ok(map1 && cUrl > cBase && cUrl === rUrl && (mode.id !== 'mp' || (!seen.includes('/media/catalog/worlds/mp/world.glb') && !seen.includes('/media/catalog/worlds/mp/textures/t.png'))), mode.id + ' glb cold lease');
+              if (mode.id === 'sp') renderer.render(new THREE.Scene().add(g1.scene), new THREE.PerspectiveCamera());
+              ok(getMap(g2) === map1 && cUrl === coldC && cUrl === rUrl, mode.id + ' glb skips live shared'); releaseSharedTextures(g1.scene); releaseSharedTextures(g2.scene);
+              const g3 = await dlv.loadGlb(o + 'world.glb'); ok(cUrl > coldC && cUrl === rUrl, mode.id + ' glb reacquires after dispose'); releaseSharedTextures(g3.scene); dlv.dispose();
+            }
+          } finally { [URL.createObjectURL, URL.revokeObjectURL] = [origC, origR]; if (origDec) globalThis.createImageBitmap = origDec; }
+        }
+        {
+          const mk = (t: THREE.Texture, f = 3, d: number[] = []) => { const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(f), 3)), m = new THREE.MeshBasicMaterial({ map: t }); return ([g, m].forEach((r) => r.addEventListener('dispose', () => d.push(1))), { scene: new THREE.Group().add(new THREE.Mesh(g, m)), animations: [] }); };
+          const [st, dA, dB, ms] = [new THREE.DataTexture(new Uint8Array(64), 4, 4), [] as number[], [] as number[], () => new Promise((r) => setTimeout(r, 5))];
+          const tb = createTemplateCache({ loadAsync: async (u) => (u === 'f' ? Promise.reject(new Error('x')) : mk(u === 'big' ? new THREE.DataTexture(new Uint8Array(120), 1, 1) : st, u === 'c' ? 6 : 3, u === 'a' ? dA : u === 'b' ? dB : [])) }, { maxBytes: 100, maxEntries: 10 });
+          const [ta, tbb] = [await tb.acquire('a'), await tb.acquire('b')]; eq(tb.stats().heldBytes, 88, 'dedup'); tb.invalidate('b'); tb.release(ta); const tc = await tb.acquire('c');
+          ok(tb.stats().evictions >= 1 && dA.length === 2 && !dB.length && tb.stats().heldBytes === 100, 'byte LRU'); tb.release(tbb); tb.release(tc); tb.invalidate();
+          const big = await tb.acquire('big'); eq(tb.size(), 0, 'oversized'); eq(tb.stats().heldBytes, 132, 'held'); tb.release(big); ok((await tb.acquire('f').then(() => false, () => true)) && tb.stats().heldBytes === 0, 'fail');
+          const tn = createTemplateCache({ loadAsync: async () => mk(new THREE.DataTexture(new Uint8Array(8), 1, 1)) }, { maxBytes: 1024, maxEntries: 2 });
+          const [n1, n2] = [await tn.acquire('1'), await tn.acquire('2')]; const p3 = tn.acquire('3'); await ms(); eq(tn.stats().pinnedWaits, 1, 'wait'); tn.release(n1);
+          const [n3, p4] = [await p3, tn.acquire('4')]; await ms(); tn.dispose(); ok(await p4.then(() => false, () => true), 'dispose'); tn.release(n2); tn.release(n3); tb.dispose(); eq(tn.stats().heldBytes, 0, 'zero');
         }
         return { ok: true, glErr: renderer.getContext().getError() };
       } finally { renderer.dispose(); renderer.forceContextLoss(); }
     }
     `,
-    { fixture: WORLD_WIRE_FIXTURE, mpFiles, mpMap },
-    repoRoot,
-  );
+    { fixture: WORLD_WIRE_FIXTURE, mpFiles, spFiles, mpMap, b64, glb64: glbB.toString('base64') },
+  ).finally(() => srv.close());
   assert.equal(gpu.ok, true);
   assert.equal(gpu.glErr, 0);
   console.log('viewerWorld: compile, LRU & WebGL2 streaming/sun verified');

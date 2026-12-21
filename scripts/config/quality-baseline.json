@@ -486,7 +486,7 @@
       "cognitive": 197
     },
     "packages/library/sdk/three/core/assets.ts::createTemplateCache": {
-      "cognitive": 48
+      "cognitive": 45
     },
     "packages/library/sdk/three/core/helpers.ts::matchHitZone": {
       "cognitive": 31
