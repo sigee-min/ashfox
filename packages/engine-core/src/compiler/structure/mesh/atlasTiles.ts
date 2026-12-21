@@ -18,6 +18,7 @@ import {
   srgbChannelToLinear,
 } from '../../../textures/colorSpace';
 import { bakeSurfaceTexture } from '../../../textures/surface/kernel';
+import { baseTileId, isMasonryCapTile } from '../../../textures/surface/materials/shared';
 import { tileSurfaceNormals } from '../../../textures/surface/normals';
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { BatchLayer, UvRemapRect } from '../contract';
@@ -81,8 +82,8 @@ export const cachedTileLinearRgb = (
 };
 
 export const tileIdentity = (catalog: SurfaceCatalog, id: string) => {
-  const { value, recipe } = surfaceOf(catalog, id);
-  return JSON.stringify([value, recipe.value]);
+  const { value, recipe } = surfaceOf(catalog, baseTileId(id));
+  return JSON.stringify([isMasonryCapTile(id) ? 'cap' : 'wall', value, recipe.value]);
 };
 
 type CachedStructureSurface = Omit<
@@ -155,8 +156,15 @@ const bakeStructureTile = (
   blocks: AshfoxBlockSettings,
 ): StructureProceduralSurface => {
   const size = blocks.tilePx;
-  const { recipe, value } = surfaceOf(catalog, tileId);
-  const tile = bakeSurfaceTexture(recipe.value, size, blocks, value.height);
+  const { recipe, value } = surfaceOf(catalog, baseTileId(tileId));
+  const tile = bakeSurfaceTexture(
+    recipe.value,
+    size,
+    blocks,
+    value.height,
+    value.material,
+    isMasonryCapTile(tileId),
+  );
   const { rgba, height, roughness } = tile;
   const alphaMask = new Uint8Array(size * size);
   for (let i = 0; i < height.length; i++) {

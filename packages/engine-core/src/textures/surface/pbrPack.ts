@@ -960,12 +960,14 @@ export const bakePbrSurfaceTile = (
   tilePx: SurfaceTilePx,
   blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
   heightScale = 1,
+  surfaceMaterial?: string,
+  masonryCap = false,
 ): ProceduralSurface => {
   const size = assertSurfaceTilePx(tilePx);
   if ('shape' in recipe) {
     return bakeLeafCluster(recipe, size);
   }
-  const sampler = surfaceSampler(recipe, blocks, size);
+  const sampler = surfaceSampler(recipe, blocks, size, surfaceMaterial, masonryCap);
   const reliefDepthM = recipe.relief * heightScale;
   if (size <= 256) {
     return bakeProceduralSurface(

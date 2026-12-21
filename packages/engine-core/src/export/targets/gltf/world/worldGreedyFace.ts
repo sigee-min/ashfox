@@ -151,13 +151,14 @@ export const packFaceMergeKey = (
   const q2 = quantAoStep(c2, aoSteps);
   const q3 = quantAoStep(c3, aoSteps);
   const axis = vol.barkAxes.get(voxelIndex(vol, cx + 1, ly, cz + 1));
+  const face = terrainFaceLayer(vol, layer, faceIdx, cx, ly, cz);
+  const directional = (vol.surface.traits[face]?.symmetry ?? 'directional') === 'directional';
   const rot90 =
     axis !== undefined
       ? Number(spec.uAxis[axis] !== 0)
-      : faceIdx === 0 && vol.topRot90
+      : directional && faceIdx === 0 && vol.topRot90
         ? (vol.topRot90[(cz + 1) * vol.stride + (cx + 1)] ?? 0)
         : 0;
-  const face = terrainFaceLayer(vol, layer, faceIdx, cx, ly, cz);
   const exposure = airCellSkyExposure(vol, field, x, y, z);
   return (
     ((face + 1) & 255) |
@@ -225,7 +226,7 @@ const computeCaveQuadSkyAccess = (
 
 const faceSource = (vol: ChunkVoxelVolume, layer: number, faceIdx: number) => {
   const traits = vol.surface.traits[layer];
-  return traits?.opaque ?? (faceIdx >= 2 ? traits?.side : undefined) ?? layer;
+  return traits?.opaque ?? (faceIdx >= 2 ? traits?.side : traits?.cap) ?? layer;
 };
 // Keep the source identity in the merge key, including when several surfaces
 // share one opaque proxy. Extra variants occupy consecutive draft slots.
@@ -239,7 +240,7 @@ const terrainFaceLayer = (
 ) => {
   const slot = faceSource(vol, layer, faceIdx);
   const traits = vol.surface.traits[slot];
-  if (!traits || traits.variants === 1) return layer;
+  if (!traits || traits.variants === 1 || traits.symmetry !== 'directional') return layer;
   const { seed, variants: count } = traits;
   const choice =
     worldBlockHash(
@@ -272,11 +273,14 @@ export const emitFaceSliceQuad = (
   const a1 = ((key >>> 11) & 7) / div;
   const a2 = ((key >>> 14) & 7) / div;
   const a3 = ((key >>> 17) & 7) / div;
-  const { local, flipV } = vol.surface.traits[faceLayer] ?? { local: false, flipV: false };
+  const traits = vol.surface.traits[faceLayer];
+  const directional = (traits?.symmetry ?? 'directional') === 'directional';
+  const local = traits?.local ?? false;
+  const flipV = directional && (traits?.flipV ?? false);
   const wm = local ? 1 : w * vol.stepM;
   const hm = local ? 1 : h * (faceIdx < 2 ? vol.stepM : vol.stepY);
   const corners = quadCornersForFace(vol, faceIdx, sliceCoord, u, v, w, h);
-  const rot90 = ((key >>> 20) & 1) === 1;
+  const rot90 = directional && ((key >>> 20) & 1) === 1;
   const uv = flipV
     ? [0, hm, wm, hm, wm, 0, 0, 0]
     : rot90

@@ -8,4 +8,6 @@ export const bakeSurfaceTexture = (
   size: SurfaceTilePx,
   blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
   heightScale = 1,
-) => bakePbrSurfaceTile(recipe, size, blocks, heightScale);
+  surfaceMaterial?: string,
+  masonryCap = false,
+) => bakePbrSurfaceTile(recipe, size, blocks, heightScale, surfaceMaterial, masonryCap);

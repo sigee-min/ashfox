@@ -20,6 +20,7 @@ import type { BatchLayer, StructureBakedBatch, StructureGrid } from '../contract
 import type { BlockRenderLayer } from '../tiles';
 import type { TrimProfileRegistry } from '../trim/profile';
 import { surfaceOf, type SurfaceCatalog } from '../../surface/surfaceLookup';
+import { baseTileId } from '../../../textures/surface/materials/shared';
 
 const MAX_REPEATING_BATCHES = 9;
 
@@ -197,7 +198,7 @@ export const packStructureBatches = (
   const plan = collectPackingPlan(
     fullBatches,
     promotedKeys,
-    (tile) => !!surfaceOf(catalog, profiles?.tileSource(tile) ?? tile).value.border,
+    (tile) => !!surfaceOf(catalog, baseTileId(profiles?.tileSource(tile) ?? tile)).value.border,
     nonRepeatingBatches,
   );
   const { atlasBatches, textures } = buildAtlasBatches(

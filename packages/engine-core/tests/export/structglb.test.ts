@@ -80,6 +80,28 @@ const glbA = buildStructureGlbBytes(structure, { includeLods: true });
 const glbB = buildStructureGlbBytes(structure, { includeLods: true });
 assert.equal(Buffer.from(glbA).subarray(0, 4).toString('utf8'), 'glTF');
 assert.equal(Buffer.compare(glbA, glbB), 0);
+// #3371: masonry side faces align to common Y origin; ±Y uses C4 cap in the same atlas.
+{
+  const mat = parseGlb(glbA).doc.materials!.find((m) => m.name?.endsWith('atlas_opaque'))!;
+  const rects = (mat.extras as { ashfoxTerrainArray?: { rects?: unknown[] } })?.ashfoxTerrainArray
+    ?.rects;
+  assert.ok(rects && rects.length >= 2, 'wall + cap packed into single atlas');
+  const side = structure.bakedMesh.batches.find(
+    (b) => b.textureId === 'struct_opaque_stone_bricks' || b.textureId === 'struct_atlas_opaque',
+  )!;
+  let checked = 0;
+  for (let i = 0; i < side.positions.length; i += 3) {
+    if (Math.abs(side.normals[i + 1]!) >= 0.1) continue;
+    checked += 1;
+    const v = side.uvs[(i / 3) * 2 + 1]!;
+    assert.ok(
+      Number.isFinite(v) &&
+        (side.textureId !== 'struct_opaque_stone_bricks' ||
+          Math.abs(v + side.positions[i + 1]!) < 1e-5),
+    );
+  }
+  assert.ok(checked > 0);
+}
 
 registerTest(
   (async () => {

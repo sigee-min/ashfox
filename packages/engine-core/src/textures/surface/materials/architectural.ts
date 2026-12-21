@@ -2,6 +2,8 @@ import { clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
 import { hash2d } from '../../../math/noise';
 import { fract, periodicFbm2 } from '../../procedural/noise';
 import {
+  c4CanonCell,
+  c4Fbm2,
   calibrateDiffuse,
   edgeDist,
   evalVoronoiGrid,
@@ -108,7 +110,60 @@ export const sampleRoofTiles = (
   return { height, rgb, roughness };
 };
 
-/** Isotropic wind-settled sand with multi-scale mineral grains and soft quartz micro-glint. */
+/** Exact C4-symmetric neutral square architectural panels (concrete slabs, coping, panels). */
+export const sampleSquarePanelTile = (
+  u: number,
+  v: number,
+  scale: number,
+  widthPx: number,
+  ctx: MaterialContext,
+): MaterialSample => {
+  const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
+  const n = Math.max(1, Math.round(scale));
+  const fx = u * n;
+  const fy = v * n;
+  const col = wrapIdx(Math.floor(fx), n);
+  const row = wrapIdx(Math.floor(fy), n);
+  const ex = edgeDist(fx);
+  const ey = edgeDist(fy);
+  const w = Math.max(0.95 / size, Math.min(0.014, (widthPx / 256) * 0.42)) * n;
+  const aa = Math.max(1e-4, (0.9 * n) / size);
+  const mask = Math.min(
+    smoothstep(w - aa * 0.5, w + aa * 0.5, ex),
+    smoothstep(w - aa * 0.5, w + aa * 0.5, ey),
+  );
+  const bevel = Math.min(smoothstep(w, w + 0.065, ex), smoothstep(w, w + 0.065, ey));
+  const [bx, by] = c4CanonCell(col, row, n);
+  const cellVar = signedHash(bx, by, seed + 41);
+  const mottle = (c4Fbm2(u, v, Math.max(4, n * 3), 2, seed + 71) - 0.5) * noiseScale;
+  const agg = mineralAggregate(u, v, seed + 181, size, 32, true) * noiseScale;
+  const wear = microWear(u, v, seed + 269, size, true) * noiseScale;
+  const height = clamp01(
+    lerp(
+      0.2 + agg * 0.025,
+      0.54 + bevel * 0.16 + cellVar * 0.055 + mottle * 0.05 + agg * 0.06 + wear * 0.032,
+      mask,
+    ),
+  );
+  const base = sampleRamp(
+    colors,
+    clamp01(0.46 + bevel * 0.16 + cellVar * 0.14 + mottle * 0.22 + agg * 0.18),
+    quantizeSteps,
+  );
+  const c0 = colors[0]!;
+  const gm = (1 - mask) * 0.48;
+  const rgb = finalizeRgb(
+    base[0] + (c0[0] * 0.72 - base[0]) * gm,
+    base[1] + (c0[1] * 0.72 - base[1]) * gm,
+    base[2] + (c0[2] * 0.72 - base[2]) * gm,
+    getRampMeta(colors).isNeutralMultiplier,
+    quantizeSteps,
+  );
+  const roughness = clamp01(lerp(0.92, 0.8 - bevel * 0.07 + mottle * 0.05 + agg * 0.05, mask));
+  return { height, rgb, roughness };
+};
+
+/** Exact C4-symmetric sand with isotropic multi-scale mineral grains and soft quartz micro-glint. */
 export const sampleSandRipples = (
   u: number,
   v: number,
@@ -116,25 +171,31 @@ export const sampleSandRipples = (
   ctx: MaterialContext,
 ): MaterialSample => {
   const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
-  // Strictly equal X/Y periodic frequencies keep the angular spectrum isotropic across rotations.
   const baseFreq = Math.max(2, Math.round(scale * 0.75));
-  const hollow = tileNoiseInt(u, v, baseFreq, baseFreq, seed + 19);
-  const meso = tileNoiseInt(u, v, baseFreq * 2 + 1, baseFreq * 2 + 1, seed + 53);
+  const hollow = tileNoiseInt(u, v, baseFreq, baseFreq, seed + 19, true);
+  const meso = tileNoiseInt(u, v, baseFreq * 2 + 1, baseFreq * 2 + 1, seed + 53, true);
   const fineFreq = nyquistFreq(Math.max(12, baseFreq * 4), size, 0.28);
-  const cluster = tileNoiseInt(u, v, fineFreq, fineFreq, seed + 89);
+  const cluster = tileNoiseInt(u, v, fineFreq, fineFreq, seed + 89, true);
   const grainCells = nyquistFreq(24, size, 0.24);
-  evalVoronoiGrid(u, v, getVoronoiGrid(grainCells, grainCells, 0.92, seed + 131), sandVorOut, true);
+  evalVoronoiGrid(
+    u,
+    v,
+    getVoronoiGrid(grainCells, grainCells, 0.92, seed + 131, true),
+    sandVorOut,
+    true,
+  );
   const grains = sandVorOut;
   const grainBump = (1 - smoothstep(0.0, 0.55, grains.f1)) * (0.45 + 0.55 * grains.cellHash);
-  const grit = microGrit(u, v, 38, seed + 149, size) * noiseScale;
+  const grit = microGrit(u, v, 38, seed + 149, size, true) * noiseScale;
 
-  // Band-limited quartz fleck sparkle sampled on an isotropic grid below Nyquist.
-  const sparkN = Math.max(16, Math.min(64, Math.floor(size * 0.5)));
-  const sparkle = hash2d(
+  // Band-limited isotropic C4 quartz fleck sparkle at ~2px scale (no blocky 8px squares at 512px).
+  const sparkN = Math.max(32, Math.min(size, Math.floor(size * 0.5)));
+  const [csx, csy] = c4CanonCell(
     wrapIdx(Math.floor(u * sparkN), sparkN),
     wrapIdx(Math.floor(v * sparkN), sparkN),
-    seed + 307,
+    sparkN,
   );
+  const sparkle = hash2d(csx, csy, seed + 307);
   const glint = sparkle > 0.972 ? 0.09 : 0;
 
   const macroMix = hollow * 0.46 + meso * 0.34 + cluster * 0.2;
@@ -312,11 +373,9 @@ export const sampleBevelFramePbr = (
     if (d > innerD) h -= 0.06 * smoothstep(innerD, innerD + gw * 1.5, d);
   }
   const resScale = size >= 512 ? 2 : 1;
-  const chisel =
-    tileNoiseInt(u, v, nyquistFreq(36 * resScale, size, 0.32), 12 * resScale, seed + 67) - 0.5;
-  const grit = microGrit(u, v, 42 * resScale, seed + 193, size) * noiseScale;
-  const wear = microWear(u, v, seed + 269, size) * noiseScale;
-  const height = clamp01(h + chisel * 0.032 + grit * 0.025 + wear * 0.02);
+  const grit = microGrit(u, v, 42 * resScale, seed + 193, size, true) * noiseScale;
+  const wear = microWear(u, v, seed + 269, size, true) * noiseScale;
+  const height = clamp01(h + grit * 0.032 + wear * 0.024);
   const bevelEdge = clamp01(
     1 - Math.abs(outerRise - 0.5) * 2.5 + 1 - Math.abs(innerDrop - 0.5) * 2.5,
   );
@@ -325,7 +384,7 @@ export const sampleBevelFramePbr = (
     clamp01(0.3 + height * 0.62 + grit * 0.1 + wear * 0.05),
     quantizeSteps,
   );
-  const bm = 0.92 + bevelEdge * 0.12 + chisel * 0.08;
+  const bm = 0.92 + bevelEdge * 0.12 + grit * 0.04;
   const c0 = colors[0]!;
   const gm = grooveMask * 0.8;
   const rgb = finalizeRgb(

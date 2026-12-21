@@ -49,7 +49,8 @@ import {
 import { emitVoxelFoliageBatch } from './foliageBatch';
 import { emitArchitecturalTrims, resolveStructureTrimProfile } from '../trim/gableTruss';
 import type { StructureTrimOptions } from '../trim/profile';
-import type { SurfaceCatalog } from '../../surface/surfaceLookup';
+import { surfaceIndex, type SurfaceCatalog } from '../../surface/surfaceLookup';
+import { hasMasonryCapSurface, masonryCapTileId } from '../../../textures/surface/materials/shared';
 
 const isFaceCulled = (
   g: GreedyState,
@@ -81,6 +82,7 @@ interface GreedyState {
   readonly intBatches: BatchStore;
   readonly scratch: NonFullScratch;
   readonly shadeScratch: MutableFaceShadeInfo;
+  readonly capTileFor?: (tileId: string) => string;
 }
 
 const fillSliceRow = (
@@ -180,20 +182,50 @@ const clearRectRowBits = (
   }
 };
 
-const batchForSpan = (g: GreedyState, tileIdx: number, mw: number, mh: number): BatchDraft => {
+const batchForSpan = (
+  g: GreedyState,
+  tileIdx: number,
+  mw: number,
+  mh: number,
+  dir: CubeFaceDirection,
+): BatchDraft => {
   const interior = g.tiles.isInterior[tileIdx] === 1;
-  let batch = g.tiles.batches[tileIdx];
+  const baseTile = g.tiles.tileIds[tileIdx]!;
+  const tileId =
+    (dir === 'up' || dir === 'down') && g.capTileFor ? g.capTileFor(baseTile) : baseTile;
+  let batch = tileId === baseTile ? g.tiles.batches[tileIdx] : undefined;
   if (batch === undefined) {
-    batch = (interior ? g.intFullBatches : g.fullBatches).get(
-      g.tiles.layers[tileIdx]!,
-      g.tiles.tileIds[tileIdx]!,
-    );
-    g.tiles.batches[tileIdx] = batch;
+    batch = (interior ? g.intFullBatches : g.fullBatches).get(g.tiles.layers[tileIdx]!, tileId);
+    if (tileId === baseTile) g.tiles.batches[tileIdx] = batch;
   }
   if (mw > 1 || mh > 1) {
-    (interior ? g.intRepeatingKeys : g.repeatingKeys).add(g.tiles.repeatKeys[tileIdx]!);
+    const key =
+      tileId === baseTile
+        ? g.tiles.repeatKeys[tileIdx]!
+        : `${g.tiles.layers[tileIdx]!}:${batch.textureId}`;
+    (interior ? g.intRepeatingKeys : g.repeatingKeys).add(key);
   }
   return batch;
+};
+
+const writeFullBlockUv = (
+  uvs: number[],
+  dir: CubeFaceDirection,
+  uSign: number,
+  rotated: boolean,
+  u: number,
+  v: number,
+  mw: number,
+  mh: number,
+  originY: number,
+): void => {
+  if (rotated) {
+    writeQuadUvRotated(uvs, 0, 0, mw, mh);
+    return;
+  }
+  const pu = uSign < 0 ? -(u + mw) : u;
+  const pv = dir === 'up' ? v : dir === 'down' ? -(v + mh) : -(v + mh + originY);
+  writeQuadUv(uvs, pu, pv, mw, mh);
 };
 
 const emitMergedSliceQuads = (
@@ -205,6 +237,7 @@ const emitMergedSliceQuads = (
 ): number => {
   const hw = g.ctx.grid.size[0] / 2;
   const hd = g.ctx.grid.size[2] / 2;
+  const originY = g.ctx.grid.originY ?? 0;
   const { uLen, vLen, axis } = dims;
   const { keys, meta, rowMinU, rowMaxU, rowBits, wordsPerRow } = slice;
   const basis = FACE_BASIS[dir];
@@ -228,15 +261,19 @@ const emitMergedSliceQuads = (
         const mh = packed & 0xffff;
         copySpanColors(slice.colors, cellIdx, basis, mw, mh, uLen, g.scratch.colors);
         writeSliceBounds(axis, s, u, v, mw, mh, hw, hd, g.scratch.from, g.scratch.to);
-        (g.tiles.rotated[tileIdx] === 1 ? writeQuadUvRotated : writeQuadUv)(
+        writeFullBlockUv(
           g.scratch.uvs,
-          0,
-          0,
+          dir,
+          basis.uSign,
+          g.tiles.rotated[tileIdx] === 1,
+          u,
+          v,
           mw,
           mh,
+          originY,
         );
         pushQuad(
-          batchForSpan(g, tileIdx, mw, mh),
+          batchForSpan(g, tileIdx, mw, mh, dir),
           dir,
           g.scratch.from,
           g.scratch.to,
@@ -328,9 +365,15 @@ const scanGridShapeRun = (
 };
 
 const makeEmitQuad =
-  (full: BatchStore, nonRep: BatchStore, repKeys: Set<string>): EmitCulledQuadFn =>
+  (
+    full: BatchStore,
+    nonRep: BatchStore,
+    repKeys: Set<string>,
+    capTileFor?: (tileId: string) => string,
+  ): EmitCulledQuadFn =>
   (layer, tile, dir, from, to, uvs, cols, flip, stretch) => {
-    const b = (stretch ? full : nonRep).get(layer, tile);
+    const tileId = (dir === 'up' || dir === 'down') && capTileFor ? capTileFor(tile) : tile;
+    const b = (stretch ? full : nonRep).get(layer, tileId);
     if (stretch) repKeys.add(`${layer}:${b.textureId}`);
     pushQuad(b, dir, from, to, uvs, cols, flip);
   };
@@ -344,8 +387,13 @@ const emitNonFullBlocks = (
   const boxesAt = createShapeLookup(ctx, baseProfile);
   const total = ctx.maxY * d * w;
   const visited = new Uint8Array(total);
-  const emitShellQuad = makeEmitQuad(g.fullBatches, ctx.batches, g.repeatingKeys);
-  const emitIntQuad = makeEmitQuad(g.intFullBatches, g.intBatches, g.intRepeatingKeys);
+  const emitShellQuad = makeEmitQuad(g.fullBatches, ctx.batches, g.repeatingKeys, g.capTileFor);
+  const emitIntQuad = makeEmitQuad(
+    g.intFullBatches,
+    g.intBatches,
+    g.intRepeatingKeys,
+    g.capTileFor,
+  );
   const { voxels, customTags } = ctx.grid;
   let count = 0;
   for (let idx = 0; idx < total; idx += 1) {
@@ -382,11 +430,25 @@ const emitNonFullBlocks = (
   return count;
 };
 
+const masonryCapLookup = (catalog: SurfaceCatalog): ((tileId: string) => string) => {
+  const index = surfaceIndex(catalog);
+  const memo = new Map<string, string>();
+  return (tileId: string) => {
+    const hit = memo.get(tileId);
+    if (hit !== undefined) return hit;
+    const rec = index.get(tileId);
+    const out = rec && hasMasonryCapSurface(rec) ? masonryCapTileId(tileId) : tileId;
+    memo.set(tileId, out);
+    return out;
+  };
+};
+
 const initGreedyState = (
   grid: StructureGrid,
   lighting: StructureLightingField,
   descriptors: readonly BlockDescriptor[],
   maxY: number,
+  capTileFor?: (tileId: string) => string,
 ): GreedyState => {
   const parsedStates: CachedBlockState[] = grid.states.map(cacheBlockState);
   const ctx: MeshCtx = {
@@ -409,6 +471,7 @@ const initGreedyState = (
     intBatches: new BatchStore(),
     scratch: { from: [0, 0, 0], to: [0, 0, 0], uvs: new Array(8), colors },
     shadeScratch: { aoCode: 0, flip: false, skyByte: 255, colors },
+    ...(capTileFor ? { capTileFor } : {}),
   };
 };
 
@@ -422,15 +485,16 @@ type StructureBakedMeshOptions = StructureDraftOptions & {
   readonly blockSettings: AshfoxBlockSettings;
 };
 
-export const buildStructureDraft = (
+const draftWithCaps = (
   grid: StructureGrid,
   lighting: StructureLightingField,
   customModels: Readonly<Record<string, CompiledModel>>,
   options?: StructureDraftOptions,
+  capTileFor?: (tileId: string) => string,
 ) => {
   const maxY = Math.min(grid.size[1], options?.cutawayY ?? grid.size[1]);
   const descriptors = options?.descriptors ?? grid.states.map(describeBlockState);
-  const g = initGreedyState(grid, lighting, descriptors, maxY);
+  const g = initGreedyState(grid, lighting, descriptors, maxY, capTileFor);
   const baseProfile = resolveStructureTrimProfile(grid, options);
   const fullCounts = greedyMeshFullBlocks(g);
   const nonFullCount = emitNonFullBlocks(g, baseProfile);
@@ -451,6 +515,13 @@ export const buildStructureDraft = (
   };
 };
 
+export const buildStructureDraft = (
+  grid: StructureGrid,
+  lighting: StructureLightingField,
+  customModels: Readonly<Record<string, CompiledModel>>,
+  options?: StructureDraftOptions,
+) => draftWithCaps(grid, lighting, customModels, options);
+
 export const buildStructureBakedMesh = (
   catalog: SurfaceCatalog,
   grid: StructureGrid,
@@ -458,7 +529,13 @@ export const buildStructureBakedMesh = (
   customModels: Readonly<Record<string, CompiledModel>>,
   options: StructureBakedMeshOptions,
 ): StructureBakedMesh => {
-  const { g, ...mesh } = buildStructureDraft(grid, lighting, customModels, options);
+  const { g, ...mesh } = draftWithCaps(
+    grid,
+    lighting,
+    customModels,
+    options,
+    masonryCapLookup(catalog),
+  );
   const { blockSettings } = options;
   const packed = packGreedyMesh(
     catalog,

@@ -6,13 +6,22 @@
 
 import type { TerrainTilePx } from '../../../../settings';
 import {
+  MAX_SURFACE_ATLAS_BYTES,
+  MAX_SURFACE_ATLAS_LONG_PX,
   MAX_SURFACE_ATLAS_PX,
+  MAX_SURFACE_TILE_PX,
   TERRAIN_ATLAS_CHANNEL_LAYOUT,
   TERRAIN_ATLAS_VERSION,
   isSurfaceTilePx,
 } from '../../../../../../../packages/library/sdk/spec/surface';
 
-export { MAX_SURFACE_ATLAS_PX, TERRAIN_ATLAS_CHANNEL_LAYOUT, TERRAIN_ATLAS_VERSION };
+export {
+  MAX_SURFACE_ATLAS_BYTES,
+  MAX_SURFACE_ATLAS_LONG_PX,
+  MAX_SURFACE_ATLAS_PX,
+  TERRAIN_ATLAS_CHANNEL_LAYOUT,
+  TERRAIN_ATLAS_VERSION,
+};
 
 export interface TerrainAtlasSpec {
   readonly tilePx: TerrainTilePx;
@@ -61,19 +70,36 @@ export const terrainAtlasSpec = (
     }
   }
   const slotPx = tilePx + gutterPx * 2;
-  const width = best!.cols * slotPx;
-  const height = best!.rows * slotPx;
-  if (width > MAX_SURFACE_ATLAS_PX || height > MAX_SURFACE_ATLAS_PX) {
+  let cols = best!.cols;
+  let rows = best!.rows;
+  let width = cols * slotPx;
+  let height = rows * slotPx;
+  // Pack 512px gutterless terrain atlases tightly beyond 4096^2 instead of doubling to 128 slots.
+  if (
+    (width > MAX_SURFACE_ATLAS_PX || height > MAX_SURFACE_ATLAS_PX) &&
+    tilePx === MAX_SURFACE_TILE_PX &&
+    gutterPx === 0
+  ) {
+    cols = Math.floor(MAX_SURFACE_ATLAS_PX / slotPx);
+    rows = Math.ceil(slotCount / cols);
+    width = cols * slotPx;
+    height = rows * slotPx;
+  }
+  if (
+    Math.min(width, height) > MAX_SURFACE_ATLAS_PX ||
+    Math.max(width, height) > MAX_SURFACE_ATLAS_LONG_PX ||
+    width * height * 4 > MAX_SURFACE_ATLAS_BYTES
+  ) {
     throw new RangeError(
-      `Terrain atlas ${width}x${height} exceeds ${MAX_SURFACE_ATLAS_PX}px limit (${slotCount} slots at ${tilePx}px, gutter ${gutterPx}px).`,
+      `Terrain atlas ${width}x${height} exceeds ${MAX_SURFACE_ATLAS_PX}x${MAX_SURFACE_ATLAS_LONG_PX}px (${MAX_SURFACE_ATLAS_BYTES}B) limit (${slotCount} slots at ${tilePx}px, gutter ${gutterPx}px).`,
     );
   }
   return {
     tilePx,
     gutterPx,
     slotPx,
-    cols: best!.cols,
-    rows: best!.rows,
+    cols,
+    rows,
     width,
     height,
   };

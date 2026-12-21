@@ -16,7 +16,162 @@ export interface MaterialContext {
   readonly size: number;
   readonly quantizeSteps: number;
   readonly noiseScale: number;
+  readonly surfaceMaterial?: string;
+  readonly masonryCap?: boolean;
 }
+
+type MaterialSymmetryPolicy = 'neutral' | 'masonry' | 'directional';
+
+interface PolicyLayerInput {
+  readonly kernel: string;
+  readonly scale: number;
+  readonly rows?: number;
+  readonly stagger?: number;
+  readonly bevel?: number;
+  readonly amount: number;
+}
+
+export const MASONRY_CAP_SUFFIX = '__cap';
+
+export const isMasonryCapTile = (id: string): boolean => id.endsWith(MASONRY_CAP_SUFFIX);
+
+export const baseTileId = (id: string): string =>
+  isMasonryCapTile(id) ? id.slice(0, -MASONRY_CAP_SUFFIX.length) : id;
+
+export const masonryCapTileId = (id: string): string =>
+  isMasonryCapTile(id) ? id : `${id}${MASONRY_CAP_SUFFIX}`;
+
+const DIRECTIONAL_KERNELS: ReadonlySet<string> = new Set([
+  'overhang',
+  'turf',
+  'bark',
+  'planks',
+  'plank_grain',
+  'fibers',
+  'strata',
+  'stripes',
+]);
+
+/** Single canonical material-family policy derived solely from active layer & surface semantics. */
+export const classifyMaterialSymmetry = (
+  layers: readonly PolicyLayerInput[],
+  surfaceMaterial?: string,
+): MaterialSymmetryPolicy => {
+  const active = layers.filter((l) => l.amount > 0);
+  if (active.length === 0) return 'directional';
+  if (active.some((l) => DIRECTIONAL_KERNELS.has(l.kernel))) return 'directional';
+  const masonry = active.find((l) => l.kernel === 'masonry_bevel');
+  if (masonry) {
+    const cols = Math.max(1, Math.round(masonry.scale));
+    const rows = Math.max(1, Math.round(masonry.rows ?? 2 * masonry.scale));
+    const bevel = masonry.bevel ?? 0.08;
+    const stagger = masonry.stagger ?? 0.5;
+    return bevel >= 0.11 || (cols === rows && stagger === 0) ? 'neutral' : 'masonry';
+  }
+  if (active.some((l) => l.kernel === 'bricks')) return 'masonry';
+  if (active.some((l) => l.kernel === 'tiles')) {
+    return surfaceMaterial === 'ceramic_tile' || surfaceMaterial === undefined
+      ? 'directional'
+      : 'neutral';
+  }
+  return 'neutral';
+};
+
+/** True when a surface record gets a paired C4 `cols × cols` cap tile for `±Y` faces. */
+export const hasMasonryCapSurface = (record: {
+  readonly recipe:
+    | { readonly schema: 'leaf_cluster' }
+    | {
+        readonly schema: 'surface_texture';
+        readonly value: { readonly layers: readonly PolicyLayerInput[] };
+      };
+  readonly value: { readonly side?: string; readonly opaque?: string; readonly material?: string };
+}): boolean =>
+  record.recipe.schema !== 'leaf_cluster' &&
+  !record.value.side &&
+  !record.value.opaque &&
+  classifyMaterialSymmetry(record.recipe.value.layers, record.value.material) === 'masonry' &&
+  record.recipe.value.layers.some((l) => l.amount > 0 && l.kernel === 'masonry_bevel');
+
+/** Maps periodic lattice vertex `(ix, iy)` to its canonical C4 orbit representative mod `p`. */
+const c4CanonVertex = (ix: number, iy: number, p: number): readonly [number, number] => {
+  const x = ix >= 0 && ix < p ? ix : wrapIdx(ix, p);
+  const y = iy >= 0 && iy < p ? iy : wrapIdx(iy, p);
+  const rx = x === 0 ? 0 : p - x;
+  const ry = y === 0 ? 0 : p - y;
+  let bx = x;
+  let by = y;
+  if (ry < bx || (ry === bx && x < by)) {
+    bx = ry;
+    by = x;
+  }
+  if (rx < bx || (rx === bx && ry < by)) {
+    bx = rx;
+    by = ry;
+  }
+  if (y < bx || (y === bx && rx < by)) {
+    bx = y;
+    by = rx;
+  }
+  return [bx, by];
+};
+
+const vertexHash = (ix: number, iy: number, px: number, py: number, seed: number, c4: boolean) => {
+  if (!c4 || px !== py) return hash2d(ix, iy, seed);
+  const [cx, cy] = c4CanonVertex(ix, iy, px);
+  return hash2d(cx, cy, seed);
+};
+
+/** Exact C4-symmetric toroidal multi-octave value noise in `[0, 1]`. */
+export const c4Fbm2 = (
+  u: number,
+  v: number,
+  basePeriod: number,
+  octaves: number,
+  seed: number,
+): number => {
+  let sum = 0;
+  let amp = 0.5;
+  let norm = 0;
+  let p = Math.max(1, Math.round(basePeriod));
+  for (let o = 0; o < octaves; o += 1) {
+    sum += tileNoiseInt(u, v, p, p, seed + o * 101, true) * amp;
+    norm += amp;
+    amp *= 0.5;
+    p *= 2;
+  }
+  return sum / norm;
+};
+
+/** Maps Voronoi cell `(ix, iy)` in `[0, n)^2` to its canonical C4 orbit cell and inverse turn. */
+export const c4CanonCell = (
+  ix: number,
+  iy: number,
+  n: number,
+): readonly [cx: number, cy: number, invTurn: number, fixed: boolean] => {
+  const rx = n - 1 - ix;
+  const ry = n - 1 - iy;
+  const fixed = ix === rx && iy === ry;
+  let bx = ix;
+  let by = iy;
+  let k = 0;
+  if (ry < bx || (ry === bx && ix < by)) {
+    bx = ry;
+    by = ix;
+    k = 1;
+  }
+  if (rx < bx || (rx === bx && ry < by)) {
+    bx = rx;
+    by = ry;
+    k = 2;
+  }
+  if (iy < bx || (iy === bx && rx < by)) {
+    bx = iy;
+    by = rx;
+    k = 3;
+  }
+  return [bx, by, (4 - k) & 3, fixed];
+};
 
 /** Neutral micro-roughness reference shared across structured material generators. */
 export const ROUGHNESS_REF = 0.9;
@@ -160,14 +315,13 @@ export const nyquistFreq = (freq: number, size: number, maxRatio = 0.36): number
   Math.max(4, Math.min(Math.round(freq), Math.max(4, Math.floor(size * maxRatio))));
 
 /** High-frequency native-resolution wear and pitting signal in [-1, 1] scaled cleanly up to 512px. */
-export const microWear = (u: number, v: number, seed: number, size = 256): number => {
+export const microWear = (u: number, v: number, seed: number, size = 256, c4 = false): number => {
   const baseScale = size >= 512 ? 2 : 1;
   const fPit = nyquistFreq(68 * baseScale, size, 0.32);
   const fFine = nyquistFreq(136 * baseScale, size, 0.36);
-  const pit = sampleNoiseRow(wearPitRow, u, v, fPit, fPit, seed + 409) - 0.5;
-  const scratch =
-    sampleNoiseRow(wearFineRow, u, v, fFine, Math.max(4, Math.floor(fFine * 0.35)), seed + 467) -
-    0.5;
+  const pit = sampleNoiseRow(wearPitRow, u, v, fPit, fPit, seed + 409, c4) - 0.5;
+  const scratchY = c4 ? fFine : Math.max(4, Math.floor(fFine * 0.35));
+  const scratch = sampleNoiseRow(wearFineRow, u, v, fFine, scratchY, seed + 467, c4) - 0.5;
   return (pit * 0.65 + scratch * 0.35) * 2;
 };
 
@@ -178,14 +332,15 @@ export const mineralAggregate = (
   seed: number,
   size = 256,
   baseFreq = 28,
+  c4 = false,
 ): number => {
   const res = size >= 512 ? 2 : 1;
   const f1 = nyquistFreq(baseFreq * res, size, 0.24);
   const f2 = nyquistFreq(baseFreq * 2.1 * res, size, 0.32);
   const f3 = nyquistFreq(baseFreq * 3.8 * res, size, 0.36);
-  const n1 = sampleNoiseRow(aggRow1, u, v, f1, f1, seed + 17) - 0.5;
-  const n2 = sampleNoiseRow(aggRow2, u, v, f2, f2, seed + 83) - 0.5;
-  const n3 = sampleNoiseRow(aggRow3, u, v, f3, f3, seed + 193) - 0.5;
+  const n1 = sampleNoiseRow(aggRow1, u, v, f1, f1, seed + 17, c4) - 0.5;
+  const n2 = sampleNoiseRow(aggRow2, u, v, f2, f2, seed + 83, c4) - 0.5;
+  const n3 = sampleNoiseRow(aggRow3, u, v, f3, f3, seed + 193, c4) - 0.5;
   return (n1 * 0.5 + n2 * 0.32 + n3 * 0.18) * 2;
 };
 
@@ -214,6 +369,7 @@ interface NoiseRowSlot {
   px: number;
   py: number;
   seed: number;
+  c4: boolean;
   v: number;
   row: Float64Array;
 }
@@ -222,6 +378,7 @@ const makeNoiseRowSlot = (maxPeriod: number): NoiseRowSlot => ({
   px: -1,
   py: -1,
   seed: 0,
+  c4: false,
   v: NaN,
   row: new Float64Array(maxPeriod + 1),
 });
@@ -232,6 +389,7 @@ const fillNoiseRow = (
   px: number,
   py: number,
   seed: number,
+  c4: boolean,
 ): void => {
   const fy = (v - Math.floor(v)) * py;
   const y0 = Math.floor(fy);
@@ -242,13 +400,14 @@ const fillNoiseRow = (
   if (slot.row.length <= px) slot.row = new Float64Array(px + 1);
   const row = slot.row;
   for (let ix = 0; ix < px; ix += 1) {
-    const a = hash2d(ix, iy0, seed);
-    row[ix] = a + (hash2d(ix, iy1, seed) - a) * sy;
+    const a = vertexHash(ix, iy0, px, py, seed, c4);
+    row[ix] = a + (vertexHash(ix, iy1, px, py, seed, c4) - a) * sy;
   }
   row[px] = row[0]!;
   slot.px = px;
   slot.py = py;
   slot.seed = seed;
+  slot.c4 = c4;
   slot.v = v;
 };
 
@@ -259,9 +418,10 @@ const sampleNoiseRow = (
   px: number,
   py: number,
   seed: number,
+  c4 = false,
 ): number => {
-  if (slot.px !== px || slot.py !== py || slot.seed !== seed || slot.v !== v) {
-    fillNoiseRow(slot, v, px, py, seed);
+  if (slot.px !== px || slot.py !== py || slot.seed !== seed || slot.c4 !== c4 || slot.v !== v) {
+    fillNoiseRow(slot, v, px, py, seed, c4);
   }
   const fx = (u >= 0 && u < 1 ? u : u - Math.floor(u)) * px;
   const x0 = fx | 0;
@@ -284,6 +444,7 @@ interface TileNoiseRowSlot {
   px: number;
   py: number;
   seed: number;
+  c4: boolean;
   v: number;
   sy: number;
   row0: Float64Array;
@@ -295,14 +456,15 @@ const tileNoisePool: TileNoiseRowSlot[] = Array.from({ length: TILE_NOISE_SLOTS 
   px: -1,
   py: -1,
   seed: 0,
+  c4: false,
   v: NaN,
   sy: 0,
   row0: new Float64Array(65),
   row1: new Float64Array(65),
 }));
 
-const tileNoiseBucket = (px: number, py: number, seed: number): number =>
-  (Math.imul(px ^ (py << 9), 0x9e3779b1) ^ Math.imul(seed, 0x85ebca6b)) >>> 26;
+const tileNoiseBucket = (px: number, py: number, seed: number, c4: boolean): number =>
+  (Math.imul(px ^ (py << 9) ^ (c4 ? 0x5555 : 0), 0x9e3779b1) ^ Math.imul(seed, 0x85ebca6b)) >>> 26;
 
 const fillTileNoiseRows = (
   slot: TileNoiseRowSlot,
@@ -310,6 +472,7 @@ const fillTileNoiseRows = (
   px: number,
   py: number,
   seed: number,
+  c4: boolean,
 ): void => {
   const fy = (v - Math.floor(v)) * py;
   const y0 = Math.floor(fy);
@@ -324,14 +487,15 @@ const fillTileNoiseRows = (
   const r0 = slot.row0;
   const r1 = slot.row1;
   for (let ix = 0; ix < px; ix += 1) {
-    r0[ix] = hash2d(ix, iy0, seed);
-    r1[ix] = hash2d(ix, iy1, seed);
+    r0[ix] = vertexHash(ix, iy0, px, py, seed, c4);
+    r1[ix] = vertexHash(ix, iy1, px, py, seed, c4);
   }
   r0[px] = r0[0]!;
   r1[px] = r1[0]!;
   slot.px = px;
   slot.py = py;
   slot.seed = seed;
+  slot.c4 = c4;
   slot.v = v;
 };
 
@@ -342,16 +506,17 @@ export const tileNoiseInt = (
   px: number,
   py: number,
   seed: number,
+  c4 = false,
 ): number => {
-  const bucket = tileNoiseBucket(px, py, seed);
+  const bucket = tileNoiseBucket(px, py, seed, c4);
   let slot = tileNoisePool[bucket]!;
-  if (slot.px !== px || slot.py !== py || slot.seed !== seed || slot.v !== v) {
+  if (slot.px !== px || slot.py !== py || slot.seed !== seed || slot.c4 !== c4 || slot.v !== v) {
     const alt = tileNoisePool[bucket ^ 1]!;
-    if (alt.px === px && alt.py === py && alt.seed === seed && alt.v === v) {
+    if (alt.px === px && alt.py === py && alt.seed === seed && alt.c4 === c4 && alt.v === v) {
       slot = alt;
     } else {
       if (slot.v === v) slot = alt;
-      fillTileNoiseRows(slot, v, px, py, seed);
+      fillTileNoiseRows(slot, v, px, py, seed, c4);
     }
   }
   const fx = (u >= 0 && u < 1 ? u : u - Math.floor(u)) * px;
@@ -369,12 +534,19 @@ export const tileNoiseInt = (
 };
 
 /** Nyquist-filtered high-frequency secondary mineral grit in [-1, 1] without cloud blobs. */
-export const microGrit = (u: number, v: number, freq: number, seed: number, size = 256): number => {
+export const microGrit = (
+  u: number,
+  v: number,
+  freq: number,
+  seed: number,
+  size = 256,
+  c4 = false,
+): number => {
   const f1 = nyquistFreq(freq, size, 0.32);
   const f2 = nyquistFreq(freq * 2, size, 0.44);
-  const n1 = sampleNoiseRow(gritRow1, u, v, f1, f1, seed);
+  const n1 = sampleNoiseRow(gritRow1, u, v, f1, f1, seed, c4);
   if (f2 <= f1) return (n1 - 0.5) * 2;
-  const n2 = sampleNoiseRow(gritRow2, u, v, f2, f2, seed + 73);
+  const n2 = sampleNoiseRow(gritRow2, u, v, f2, f2, seed + 73, c4);
   return (n1 * 0.62 + n2 * 0.38 - 0.5) * 2;
 };
 
@@ -384,6 +556,7 @@ interface VoronoiGrid {
   readonly cellsY: number;
   readonly jitter: number;
   readonly seed: number;
+  readonly c4: boolean;
   readonly dxOff: Float64Array;
   readonly dyOff: Float64Array;
   readonly h1: Float64Array;
@@ -403,53 +576,93 @@ const MAX_VORONOI_CACHE = 4;
 const voronoiCache: VoronoiGrid[] = [];
 let lastVoronoiGrid: VoronoiGrid | undefined;
 
+const writeC4VoronoiCell = (
+  idx: number,
+  ix: number,
+  iy: number,
+  cellsX: number,
+  jitter: number,
+  seed: number,
+  dxOff: Float64Array,
+  dyOff: Float64Array,
+  h1: Float64Array,
+  h2: Float64Array,
+): void => {
+  const [cx, cy, invTurn, fixed] = c4CanonCell(ix, iy, cellsX);
+  const jx = fixed ? 0 : (hash2d(cx, cy, seed) - 0.5) * jitter;
+  const jy = fixed ? 0 : (hash2d(cx, cy, seed + 79) - 0.5) * jitter;
+  const rx = [jx, -jy, -jx, jy][invTurn]!;
+  const ry = [jy, jx, -jy, -jx][invTurn]!;
+  dxOff[idx] = 0.5 + rx;
+  dyOff[idx] = 0.5 + ry;
+  h1[idx] = hash2d(cx, cy, seed + 193);
+  h2[idx] = hash2d(cx, cy, seed + 311);
+};
+
+const populateVoronoiCells = (
+  cellsX: number,
+  cellsY: number,
+  jitter: number,
+  seed: number,
+  sym: boolean,
+  dxOff: Float64Array,
+  dyOff: Float64Array,
+  h1: Float64Array,
+  h2: Float64Array,
+): void => {
+  for (let iy = 0; iy < cellsY; iy += 1) {
+    const row = iy * cellsX;
+    for (let ix = 0; ix < cellsX; ix += 1) {
+      const idx = row + ix;
+      if (sym) {
+        writeC4VoronoiCell(idx, ix, iy, cellsX, jitter, seed, dxOff, dyOff, h1, h2);
+        continue;
+      }
+      dxOff[idx] = 0.5 + (hash2d(ix, iy, seed) - 0.5) * jitter;
+      dyOff[idx] = 0.5 + (hash2d(ix, iy, seed + 79) - 0.5) * jitter;
+      h1[idx] = hash2d(ix, iy, seed + 193);
+      h2[idx] = hash2d(ix, iy, seed + 311);
+    }
+  }
+};
+
+const voronoiGridMatches = (
+  entry: VoronoiGrid,
+  cellsX: number,
+  cellsY: number,
+  jitter: number,
+  seed: number,
+  sym: boolean,
+): boolean =>
+  entry.cellsX === cellsX &&
+  entry.cellsY === cellsY &&
+  entry.jitter === jitter &&
+  entry.seed === seed &&
+  entry.c4 === sym;
+
 export const getVoronoiGrid = (
   cellsX: number,
   cellsY: number,
   jitter: number,
   seed: number,
+  c4 = false,
 ): VoronoiGrid => {
-  const last = lastVoronoiGrid;
-  if (
-    last &&
-    last.cellsX === cellsX &&
-    last.cellsY === cellsY &&
-    last.jitter === jitter &&
-    last.seed === seed
-  ) {
-    return last;
+  const sym = c4 && cellsX === cellsY;
+  if (lastVoronoiGrid && voronoiGridMatches(lastVoronoiGrid, cellsX, cellsY, jitter, seed, sym)) {
+    return lastVoronoiGrid;
   }
-  for (let i = 0; i < voronoiCache.length; i += 1) {
-    const entry = voronoiCache[i]!;
-    if (
-      entry.cellsX === cellsX &&
-      entry.cellsY === cellsY &&
-      entry.jitter === jitter &&
-      entry.seed === seed
-    ) {
-      lastVoronoiGrid = entry;
-      return entry;
-    }
+  const hit = voronoiCache.find((e) => voronoiGridMatches(e, cellsX, cellsY, jitter, seed, sym));
+  if (hit) {
+    lastVoronoiGrid = hit;
+    return hit;
   }
   const total = cellsX * cellsY;
   const dxOff = new Float64Array(total);
   const dyOff = new Float64Array(total);
   const h1 = new Float64Array(total);
   const h2 = new Float64Array(total);
-  const seedY = seed + 79;
-  const seedH1 = seed + 193;
-  const seedH2 = seed + 311;
-  for (let iy = 0; iy < cellsY; iy += 1) {
-    const row = iy * cellsX;
-    for (let ix = 0; ix < cellsX; ix += 1) {
-      const idx = row + ix;
-      dxOff[idx] = 0.5 + (hash2d(ix, iy, seed) - 0.5) * jitter;
-      dyOff[idx] = 0.5 + (hash2d(ix, iy, seedY) - 0.5) * jitter;
-      h1[idx] = hash2d(ix, iy, seedH1);
-      h2[idx] = hash2d(ix, iy, seedH2);
-    }
-  }
-  const grid: VoronoiGrid = { cellsX, cellsY, jitter, seed, dxOff, dyOff, h1, h2 };
+  populateVoronoiCells(cellsX, cellsY, jitter, seed, sym, dxOff, dyOff, h1, h2);
+  const grid: VoronoiGrid = { cellsX, cellsY, jitter, seed, c4: sym, dxOff, dyOff, h1, h2 };
   if (total <= 4096) {
     if (voronoiCache.length >= MAX_VORONOI_CACHE) voronoiCache.shift();
     voronoiCache.push(grid);

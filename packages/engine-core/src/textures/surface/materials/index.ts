@@ -5,11 +5,17 @@ import {
   sampleFiberBundles,
   sampleRoofTiles,
   sampleSandRipples,
+  sampleSquarePanelTile,
 } from './architectural';
 import { sampleDenseGrass, sampleStructuredSoil } from './grass';
 import { sampleMasonry } from './masonry';
-import { sampleFracturedRock, sampleMineralSurface, sampleStratifiedRock } from './rock';
-import type { MaterialContext, MaterialSample } from './shared';
+import {
+  sampleFracturedRock,
+  sampleIsotropicSoil,
+  sampleMineralSurface,
+  sampleStratifiedRock,
+} from './rock';
+import { classifyMaterialSymmetry, type MaterialContext, type MaterialSample } from './shared';
 import { sampleWoodPlanks } from './wood';
 
 interface StructuredLayerInput {
@@ -72,7 +78,6 @@ const compileComposite = (
   if (masonryIdx >= 0) {
     const masonry = layers[masonryIdx]!;
     const fracIdx = findLayerIndex(layers, 'micro_fracture');
-    const frac = fracIdx >= 0 ? layers[fracIdx]! : undefined;
     const consumed = new Set([masonryIdx]);
     if (fracIdx >= 0) consumed.add(fracIdx);
     const params = {
@@ -82,8 +87,12 @@ const compileComposite = (
       bevel: masonry.bevel ?? 0.08,
       jointDepth: masonry.joint_depth,
       widthPx: Math.max(1, masonry.width),
-      fractureDensity: frac ? (frac.fracture_density ?? 0.3) : 0,
+      fractureDensity: 0,
     };
+    // Suppress low/mid-scale cloudy fbm residuals on masonry & neutral cobble/slab tiles.
+    layers.forEach((l, i) => {
+      if (l.kernel === 'fbm' || l.kernel === 'blotch') consumed.add(i);
+    });
     return compileResult(layers, (u, v) => sampleMasonry(u, v, params, ctx), consumed);
   }
   const plankIdx = findLayerIndex(layers, 'plank_grain');
@@ -139,6 +148,18 @@ const PRIMARY_BUILDERS: Readonly<Record<string, PrimaryBuilder>> = {
   },
   tiles: (p, idx, layers, ctx) => {
     const widthPx = Math.max(1, p.width);
+    const isNeutral = classifyMaterialSymmetry(layers, ctx.surfaceMaterial) === 'neutral';
+    if (isNeutral) {
+      const consumed = new Set([idx]);
+      layers.forEach((l, i) => {
+        if (l.kernel === 'fbm' || l.kernel === 'blotch') consumed.add(i);
+      });
+      return compileResult(
+        layers,
+        (u, v) => sampleSquarePanelTile(u, v, p.scale, widthPx, ctx),
+        consumed,
+      );
+    }
     return compileResult(
       layers,
       (u, v) => sampleRoofTiles(u, v, p.scale, widthPx, ctx),
@@ -150,7 +171,14 @@ const PRIMARY_BUILDERS: Readonly<Record<string, PrimaryBuilder>> = {
   fibers: (p, idx, layers, ctx) =>
     compileResult(layers, (u, v) => sampleFiberBundles(u, v, p.scale, ctx), new Set([idx])),
   speckle: (p, idx, layers, ctx) =>
-    compileResult(layers, (u, v) => sampleStructuredSoil(u, v, p.scale, ctx), new Set([idx])),
+    compileResult(
+      layers,
+      (u, v) =>
+        classifyMaterialSymmetry(layers, ctx.surfaceMaterial) === 'directional'
+          ? sampleStructuredSoil(u, v, p.scale, ctx)
+          : sampleIsotropicSoil(u, v, p.scale, ctx),
+      new Set([idx]),
+    ),
   planks: (p, idx, layers, ctx) =>
     p.joint_depth > 0
       ? compileResult(layers, buildPlankSampler(p, ctx), new Set([idx]))

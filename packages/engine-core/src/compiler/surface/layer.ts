@@ -1,4 +1,5 @@
 import { SURFACE_CLASSES, validPomDepth } from '../../../../library/sdk/spec/surface';
+import { classifyMaterialSymmetry } from '../../textures/surface/materials/shared';
 import { SourceFailureError } from '../../project/source/failure';
 import type { SurfaceCatalog } from './surfaceLookup';
 type Surface = SurfaceCatalog['surfaces'][number];
@@ -70,11 +71,15 @@ export const resolveSurfaceDescriptor = (record: Surface) => {
 export const layerMetadata = (record: Surface, indices: ReadonlyMap<string, number>) => {
   const { variation, border, connect, flags } = record.value;
   const descriptor = resolveSurfaceDescriptor(record);
+  const symmetry =
+    record.recipe.schema === 'leaf_cluster'
+      ? 'directional'
+      : classifyMaterialSymmetry(record.recipe.value.layers, record.value.material);
   return {
     surfaceClass: descriptor.surfaceClass,
     ...flags,
-    triplanar: flags.triplanar && record.value.tiling === 'world',
-    variation,
+    triplanar: record.value.tiling === 'world' && (flags.triplanar || symmetry !== 'directional'),
+    variation: symmetry === 'directional' ? variation : 'none',
     connectClass: connect,
     borderLayer: border ? resolveLayer(indices, border) : -1,
     weatheringClass: descriptor.weatheringClass,
