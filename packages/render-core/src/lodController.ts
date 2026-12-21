@@ -100,6 +100,13 @@ interface LodData {
   viewCamera: THREE.Camera | null;
   lastOptions: LodUpdateOptions;
   readonly lastCameraPos: THREE.Vector3;
+  hasEvaluated: boolean;
+  lastCameraKind: 'none' | 'pos' | 'persp' | 'ortho' | 'cam';
+  readonly lastMatrixWorld: Float64Array;
+  readonly lastProjection: Float64Array;
+  lastNear: number;
+  lastViewportHeightPx: number;
+  lastQuality: LookQualityTier | undefined;
 }
 
 const HYSTERESIS = 0.35;
@@ -108,6 +115,7 @@ const CTRL_SPHERE_SCRATCH = new THREE.Sphere();
 const CTRL_INV_SCRATCH = new THREE.Matrix4();
 const CTRL_LOCAL_MAT_SCRATCH = new THREE.Matrix4();
 const CTRL_BOX_SCRATCH = new THREE.Box3();
+const CTRL_VIEWPORT_SCRATCH = new THREE.Vector2();
 
 const computeLocalBounds = (parent: THREE.Object3D): THREE.Box3 => {
   parent.updateMatrixWorld(true);
@@ -283,6 +291,73 @@ const captureCameraView = (current: THREE.Camera | null, source: THREE.Camera): 
   return view;
 };
 
+const cameraKindOf = (cameraOrPos: THREE.Camera | THREE.Vector3): LodData['lastCameraKind'] => {
+  if (!(cameraOrPos as THREE.Camera).isCamera) return 'pos';
+  const cam = cameraOrPos as THREE.Camera;
+  if (isPerspectiveCamera(cam)) return 'persp';
+  if (isOrthographicCamera(cam)) return 'ortho';
+  return 'cam';
+};
+
+const readViewportHeightPx = (options: LodUpdateOptions): number => {
+  const r = options.renderer;
+  if (r && typeof r.getDrawingBufferSize === 'function') {
+    r.getDrawingBufferSize(CTRL_VIEWPORT_SCRATCH);
+    if (CTRL_VIEWPORT_SCRATCH.y > 0) return CTRL_VIEWPORT_SCRATCH.y;
+  }
+  return typeof options.viewportHeightPx === 'number' && Number.isFinite(options.viewportHeightPx)
+    ? options.viewportHeightPx
+    : 0;
+};
+
+const arrayEquals = (dst: Float64Array, src: ArrayLike<number>): boolean => {
+  for (let i = 0; i < 16; i += 1) if (dst[i] !== src[i]) return false;
+  return true;
+};
+
+const matchesLastView = (
+  s: LodData,
+  cameraOrPos: THREE.Camera | THREE.Vector3,
+  options: LodUpdateOptions,
+): boolean => {
+  if (!s.hasEvaluated) return false;
+  const kind = cameraKindOf(cameraOrPos);
+  if (s.lastCameraKind !== kind) return false;
+  if (s.lastQuality !== options.quality) return false;
+  if (s.lastViewportHeightPx !== readViewportHeightPx(options)) return false;
+  if (kind === 'pos') {
+    const pos = cameraOrPos as THREE.Vector3;
+    return (
+      s.lastCameraPos.x === pos.x && s.lastCameraPos.y === pos.y && s.lastCameraPos.z === pos.z
+    );
+  }
+  const cam = cameraOrPos as THREE.Camera;
+  cam.updateWorldMatrix(true, false);
+  const near = isPerspectiveCamera(cam) || isOrthographicCamera(cam) ? cam.near : 0;
+  return (
+    s.lastNear === near &&
+    arrayEquals(s.lastMatrixWorld, cam.matrixWorld.elements) &&
+    arrayEquals(s.lastProjection, cam.projectionMatrix.elements)
+  );
+};
+
+const recordLastView = (
+  s: LodData,
+  cameraOrPos: THREE.Camera | THREE.Vector3,
+  options: LodUpdateOptions,
+): void => {
+  const kind = cameraKindOf(cameraOrPos);
+  s.hasEvaluated = true;
+  s.lastCameraKind = kind;
+  s.lastQuality = options.quality;
+  s.lastViewportHeightPx = readViewportHeightPx(options);
+  if (kind === 'pos') return;
+  const cam = cameraOrPos as THREE.Camera;
+  s.lastNear = isPerspectiveCamera(cam) || isOrthographicCamera(cam) ? cam.near : 0;
+  s.lastMatrixWorld.set(cam.matrixWorld.elements);
+  s.lastProjection.set(cam.projectionMatrix.elements);
+};
+
 const setCurrentCamera = (s: LodData, camera: THREE.Camera): void => {
   s.viewCamera = captureCameraView(s.viewCamera, camera);
   s.lastCameraPos.copy(s.viewCamera.position);
@@ -376,6 +451,11 @@ const clearAttachmentState = (s: LodData): void => {
   s.lastOptions = {};
   s.lastCameraPos.set(0, 0, 0);
   s.stats = { triangles: 0, vertices: 0 };
+  s.hasEvaluated = false;
+  s.lastCameraKind = 'none';
+  s.lastNear = 0;
+  s.lastViewportHeightPx = 0;
+  s.lastQuality = undefined;
 };
 
 const attachModel = (
@@ -405,6 +485,7 @@ const attachModel = (
     s.stats = measureBaseGeometry(root, collected.tierRoots);
     if (!camera) s.lastCameraPos.copy(s.center).add(new THREE.Vector3(0, s.radius, 0));
     updateGroups(s, s.lastOptions, null);
+    if (camera) recordLastView(s, camera, s.lastOptions);
     return;
   }
   const tierRoots = new Set<THREE.Object3D>();
@@ -423,6 +504,7 @@ const setLodMode = (s: LodData, mode: string | null | undefined): LodState => {
         : upper === 'LOD2' || upper === '2'
           ? 'LOD2'
           : 'auto';
+  s.hasEvaluated = false;
   if (!s.availableLods.length) {
     s.lodMode = 'auto';
     return readState(s);
@@ -440,12 +522,17 @@ const updateLod = (
   cameraOrPos: THREE.Camera | THREE.Vector3,
   options?: LodUpdateOptions,
 ): boolean => {
+  const nextOptions = resolveLodOptions(s.lastOptions, options);
+  if (matchesLastView(s, cameraOrPos, nextOptions)) return false;
   if ((cameraOrPos as THREE.Camera).isCamera) setCurrentCamera(s, cameraOrPos as THREE.Camera);
   else setCurrentPosition(s, cameraOrPos as THREE.Vector3);
-  s.lastOptions = resolveLodOptions(s.lastOptions, options);
+  s.lastOptions = nextOptions;
   if (s.groupSets) {
-    return s.lodMode === 'auto' ? updateGroups(s, s.lastOptions, null) : false;
+    const changed = s.lodMode === 'auto' ? updateGroups(s, s.lastOptions, null) : false;
+    recordLastView(s, cameraOrPos, nextOptions);
+    return changed;
   }
+  recordLastView(s, cameraOrPos, nextOptions);
   if (s.lodMode !== 'auto' || s.availableLods.length <= 1) return false;
   const ratio = s.lastCameraPos.distanceTo(s.center) / Math.max(s.radius, 0.001);
   const next =
@@ -473,6 +560,13 @@ export const createLodController = () => {
     viewCamera: null,
     lastOptions: {},
     lastCameraPos: new THREE.Vector3(),
+    hasEvaluated: false,
+    lastCameraKind: 'none',
+    lastMatrixWorld: new Float64Array(16),
+    lastProjection: new Float64Array(16),
+    lastNear: 0,
+    lastViewportHeightPx: 0,
+    lastQuality: undefined,
   };
   return {
     attachModel: (

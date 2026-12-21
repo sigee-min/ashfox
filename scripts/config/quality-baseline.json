@@ -516,13 +516,10 @@
     },
     "packages/library/sdk/three/core/world.ts::createWorldHandle": {
       "lines": 585,
-      "cognitive": 196
+      "cognitive": 193
     },
     "packages/library/sdk/three/core/world.ts::createWorldLoader": {
-      "cognitive": 75
-    },
-    "packages/library/sdk/three/core/world.ts::mountSettlementInteriors": {
-      "cognitive": 34
+      "cognitive": 66
     },
     "packages/library/sdk/three/core/worldAmbience.ts::ambienceVoices": {
       "cognitive": 30
@@ -582,8 +579,8 @@
       "cognitive": 61
     },
     "packages/library/sdk/three/core/worldStream.ts::createWorldStreamer": {
-      "lines": 428,
-      "cognitive": 164
+      "lines": 423,
+      "cognitive": 138
     },
     "packages/library/sdk/three/core/worldUnderwater.ts::createAshfoxUnderwaterController": {
       "cognitive": 103
