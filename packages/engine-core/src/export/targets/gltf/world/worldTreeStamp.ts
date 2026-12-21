@@ -9,6 +9,7 @@ import type { WorldProduct } from '../../../../compiler/world/contract';
 import type { WorldTreeVariant } from '../../../../compiler/world/treeVariant';
 import {
   voxelIndex,
+  getLayerLocal,
   getLayerWorld,
   setVoxelLocal,
   type ChunkVoxelVolume,
@@ -180,71 +181,122 @@ export const stampWorldTrees = (
   return lv;
 };
 
-const mostFrequent = <T>(counts: ReadonlyMap<T, number>): T | null => {
-  let best: T | null = null;
-  let bestCount = 0;
-  for (const [item, count] of counts) {
-    if (count > bestCount) {
-      best = item;
-      bestCount = count;
-    }
-  }
-  return best;
-};
+interface HorizonTreeCell {
+  total: number;
+  topLayer: number;
+  topCount: number;
+  layers?: Map<number, number>;
+}
 
-const cellCanopyLayer = (surface: SurfaceTable, variant: WorldTreeVariant): number | null => {
-  const codes = variantCodes(surface, variant);
-  const leafCounts = new Map<number, number>();
-  const solidCounts = new Map<string, number>();
-  for (let i = 3; i < variant.cells.length; i += 4) {
-    const code = codes[variant.cells[i]!]!;
-    if ('leaf' in code) leafCounts.set(code.leaf, (leafCounts.get(code.leaf) ?? 0) + 1);
-    else solidCounts.set(code.solid, (solidCounts.get(code.solid) ?? 0) + 1);
-  }
-  const topLeaf = mostFrequent(leafCounts);
-  if (topLeaf !== null) return surface.leaves.slots[topLeaf - 1]!;
-  const topSolid = mostFrequent(solidCounts);
-  return topSolid !== null ? surface.index(topSolid) : null;
-};
+const TREE_NEIGHBORS: readonly (readonly [number, number, number])[] = [
+  [0, -1, 0],
+  [0, 1, 0],
+  [-1, 0, 0],
+  [1, 0, 0],
+  [0, 0, -1],
+  [0, 0, 1],
+];
 
-const canopyCache = new WeakMap<SurfaceTable, WeakMap<WorldTreeVariant, number | null>>();
-const horizonCanopyLayer = (surface: SurfaceTable, variant: WorldTreeVariant): number | null => {
-  const cache = canopyCache.get(surface) ?? new WeakMap<WorldTreeVariant, number | null>();
-  canopyCache.set(surface, cache);
-  if (cache.has(variant)) return cache.get(variant)!;
-  const layer = cellCanopyLayer(surface, variant);
-  cache.set(variant, layer);
-  return layer;
-};
-
-const stampCanopyDisc = (
+const addHorizonTreeVoxel = (
+  bins: Map<number, HorizonTreeCell>,
   vol: ChunkVoxelVolume,
-  ax: number,
-  ly: number,
-  az: number,
-  r: number,
+  wx: number,
+  wy: number,
+  wz: number,
   layer: number,
 ): void => {
-  if (ly < 0) return;
-  for (let dz = -r; dz <= r; dz += 1) {
-    for (let dx = -r; dx <= r; dx += 1) {
-      const [cx, cz] = [ax + dx, az + dz];
-      if (dx * dx + dz * dz > r * r || cx < 0 || cx >= vol.n || cz < 0 || cz >= vol.n) continue;
-      setVoxelLocal(vol, cx, ly, cz, layer);
+  const [cx, ly, cz] = localCell(vol, wx, wy, wz);
+  if (cx < 0 || cx >= vol.n || cz < 0 || cz >= vol.n || ly < 0 || ly >= vol.height) return;
+  const key = (cz * vol.n + cx) * vol.height + ly;
+  const cur = bins.get(key);
+  if (!cur) {
+    bins.set(key, { total: 1, topLayer: layer, topCount: 1 });
+    return;
+  }
+  cur.total += 1;
+  if (!cur.layers) {
+    if (cur.topLayer === layer) {
+      cur.topCount += 1;
+      return;
+    }
+    cur.layers = new Map([[cur.topLayer, cur.topCount]]);
+  }
+  const next = (cur.layers.get(layer) ?? 0) + 1;
+  cur.layers.set(layer, next);
+  if (next > cur.topCount) {
+    cur.topCount = next;
+    cur.topLayer = layer;
+  }
+};
+
+const stampSupportedTreeCells = (
+  vol: ChunkVoxelVolume,
+  bins: ReadonlyMap<number, HorizonTreeCell>,
+  minFill: number,
+): void => {
+  const candidates = new Map<number, number>();
+  for (const [key, cell] of bins) {
+    if (cell.total >= minFill) candidates.set(key, cell.topLayer);
+  }
+  if (candidates.size === 0) return;
+  const queue: number[] = [];
+  const reached = new Set<number>();
+  for (const key of candidates.keys()) {
+    const ly = key % vol.height;
+    const xz = (key - ly) / vol.height;
+    const cx = xz % vol.n;
+    const cz = (xz - cx) / vol.n;
+    if (ly === 0 || getLayerLocal(vol, cx, ly - 1, cz) >= 0) {
+      reached.add(key);
+      queue.push(key);
+    }
+  }
+  for (let head = 0; head < queue.length; head += 1) {
+    const key = queue[head]!;
+    const ly = key % vol.height;
+    const xz = (key - ly) / vol.height;
+    const cx = xz % vol.n;
+    const cz = (xz - cx) / vol.n;
+    if (getLayerLocal(vol, cx, ly, cz) < 0) setVoxelLocal(vol, cx, ly, cz, candidates.get(key)!);
+    for (const [dx, dy, dz] of TREE_NEIGHBORS) {
+      const [nx, ny, nz] = [cx + dx, ly + dy, cz + dz];
+      if (nx < 0 || nx >= vol.n || nz < 0 || nz >= vol.n || ny < 0 || ny >= vol.height) continue;
+      const nKey = (nz * vol.n + nx) * vol.height + ny;
+      if (!reached.has(nKey) && candidates.has(nKey)) {
+        reached.add(nKey);
+        queue.push(nKey);
+      }
     }
   }
 };
 
-/** Horizon helper: one coarse canopy disc per tree at its true voxel variant height and crown width. */
+/** Horizon helper: projects real occupied tree cells into supported coarse core cells (no floating discs). */
 export const stampHorizonTreeSilhouettes = (vol: ChunkVoxelVolume, product: WorldProduct): void => {
+  const bins = new Map<number, HorizonTreeCell>();
+  const spanM = vol.n * vol.stepM;
+  const half = product.heightfield.size * 0.5;
   for (const e of getChunkBlockProps(product, vol.originX, vol.originZ)) {
     if (!e.tree) continue;
-    const layer = horizonCanopyLayer(vol.surface, e.tree.variant);
-    if (layer === null) continue;
-    const { heightM, maxRadius } = e.tree.variant;
-    const topY = e.groundY + e.tree.yEmbed + heightM - 1;
-    const ly = Math.min(vol.height - 1, Math.floor((topY - vol.minY) / vol.stepY));
-    const [ax, , az] = localCell(vol, e.x, topY, e.z);
-    stampCanopyDisc(vol, ax, ly, az, Math.floor(maxRadius / vol.stepM), layer);
+    const codes = variantCodes(vol.surface, e.stamp.variant);
+    const { cells } = e.stamp.variant;
+    for (let i = 0; i < cells.length; i += 4) {
+      const code = codes[cells[i + 3]!]!;
+      const layer =
+        'leaf' in code ? vol.surface.leaves.slots[code.leaf - 1]! : vol.surface.index(code.solid);
+      visitPlacementColumns(product.heightfield, stampBox(e, i), (wx, wy, wz) => {
+        if (!isInsideWorld(wx, wz, half)) return;
+        if (
+          wx < vol.originX ||
+          wx >= vol.originX + spanM ||
+          wz < vol.originZ ||
+          wz >= vol.originZ + spanM
+        )
+          return;
+        addHorizonTreeVoxel(bins, vol, wx, wy, wz, layer);
+      });
+    }
   }
+  // Require at least one coarse face's worth of real tree voxels so thin isolated crowns never float as cubes.
+  const minFill = Math.max(1, vol.stepM * vol.stepY);
+  stampSupportedTreeCells(vol, bins, minFill);
 };

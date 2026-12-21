@@ -30,44 +30,140 @@ interface HorizonTileEntry {
   readonly groups: Map<string, number[]>;
 }
 
+function axisChunkOwner(
+  minU: number,
+  maxU: number,
+  avgU: number,
+  normalU: number,
+  origin: number,
+  cs: number,
+  eps: number,
+): number {
+  const k = Math.round((avgU - origin) / cs);
+  const plane = origin + k * cs;
+  if (maxU - minU <= eps * 2 && Math.abs(avgU - plane) <= eps) {
+    // A side face lying on a chunk plane belongs to the solid voxel on its -normal side.
+    if (normalU > 0.5) return k - 1;
+    if (normalU < -0.5) return k;
+  }
+  return Math.floor((avgU - origin) / cs);
+}
+
+function classifyHorizonTriangle(
+  pts: readonly (readonly [number, number])[],
+  normal: readonly [number, number],
+  origin: number,
+  cs: number,
+  chunksPerAxis: number,
+  eps: number,
+  isWater: boolean,
+  triIndex: number,
+): string {
+  const minX = Math.min(pts[0]![0], pts[1]![0], pts[2]![0]);
+  const maxX = Math.max(pts[0]![0], pts[1]![0], pts[2]![0]);
+  const minZ = Math.min(pts[0]![1], pts[1]![1], pts[2]![1]);
+  const maxZ = Math.max(pts[0]![1], pts[1]![1], pts[2]![1]);
+  const avgX = (pts[0]![0] + pts[1]![0] + pts[2]![0]) / 3;
+  const avgZ = (pts[0]![1] + pts[1]![1] + pts[2]![1]) / 3;
+  const cx = axisChunkOwner(minX, maxX, avgX, normal[0], origin, cs, eps);
+  const cz = axisChunkOwner(minZ, maxZ, avgZ, normal[1], origin, cs, eps);
+  const isInner = cx >= 0 && cx < chunksPerAxis && cz >= 0 && cz < chunksPerAxis;
+  // River bank-tuck shifts corners by up to 0.25 m; keep inner water tucked corners on their chunk.
+  const tol = isWater && isInner ? Math.max(eps, 0.3) : eps;
+  const inside =
+    minX >= origin + cx * cs - tol &&
+    maxX <= origin + (cx + 1) * cs + tol &&
+    minZ >= origin + cz * cs - tol &&
+    maxZ <= origin + (cz + 1) * cs + tol;
+  if (!inside && !isWater) {
+    throw new Error(
+      `World horizon triangle ${triIndex} crosses chunk c_${cx}_${cz}; recompile the world`,
+    );
+  }
+  return inside && isInner ? `${cx}_${cz}` : '__outer';
+}
+
+function resolveTriangleNormalXZ(
+  nrm: THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined,
+  normalMatrix: THREE.Matrix3,
+  a: number,
+  b: number,
+  c: number,
+  va: THREE.Vector3,
+  vb: THREE.Vector3,
+  vc: THREE.Vector3,
+  scratchA: THREE.Vector3,
+  scratchB: THREE.Vector3,
+): readonly [number, number] {
+  if (nrm) {
+    scratchA
+      .fromBufferAttribute(nrm, a)
+      .add(scratchB.fromBufferAttribute(nrm, b))
+      .add(scratchB.fromBufferAttribute(nrm, c))
+      .applyMatrix3(normalMatrix);
+  } else {
+    scratchA.subVectors(vb, va).cross(scratchB.subVectors(vc, va));
+  }
+  const len = scratchA.length();
+  return len > 1e-8 ? [scratchA.x / len, scratchA.z / len] : [0, 0];
+}
+
 function classifyHorizonMesh(
   mesh: THREE.Mesh,
   isWater: boolean,
   rootInv: THREE.Matrix4,
   origin: number,
   cs: number,
+  chunksPerAxis: number,
 ): HorizonTileEntry | null {
   const srcIndex = mesh.geometry.index;
   if (!srcIndex) return null;
   const toRoot = rootInv.clone().multiply(mesh.matrixWorld);
+  const normalMatrix = new THREE.Matrix3().getNormalMatrix(toRoot);
   const pos = mesh.geometry.getAttribute('position');
-  const eps = 1e-3 * cs;
-  const v = new THREE.Vector3();
-  const cellOf = (i: number): [number, number] => {
-    v.fromBufferAttribute(pos, i).applyMatrix4(toRoot);
-    return [v.x, v.z];
-  };
+  const nrm = mesh.geometry.getAttribute('normal');
+  const maxScale = Math.max(Math.abs(toRoot.elements[0]!), Math.abs(toRoot.elements[10]!));
+  const quantEps = pos.normalized ? (maxScale / 32767) * 0.6 : 0;
+  const eps = Math.max(1e-3 * cs, quantEps);
+  const va = new THREE.Vector3();
+  const vb = new THREE.Vector3();
+  const vc = new THREE.Vector3();
+  const scratchA = new THREE.Vector3();
+  const scratchB = new THREE.Vector3();
   const groups = new Map<string, number[]>();
   for (let t = 0; t < srcIndex.count; t += 3) {
     const a = srcIndex.getX(t);
     const b = srcIndex.getX(t + 1);
     const c = srcIndex.getX(t + 2);
-    const pts = [cellOf(a), cellOf(b), cellOf(c)];
-    const cx = Math.floor(((pts[0]![0] + pts[1]![0] + pts[2]![0]) / 3 - origin) / cs);
-    const cz = Math.floor(((pts[0]![1] + pts[1]![1] + pts[2]![1]) / 3 - origin) / cs);
-    const inside = pts.every(
-      ([x, z]) =>
-        x >= origin + cx * cs - eps &&
-        x <= origin + (cx + 1) * cs + eps &&
-        z >= origin + cz * cs - eps &&
-        z <= origin + (cz + 1) * cs + eps,
+    va.fromBufferAttribute(pos, a).applyMatrix4(toRoot);
+    vb.fromBufferAttribute(pos, b).applyMatrix4(toRoot);
+    vc.fromBufferAttribute(pos, c).applyMatrix4(toRoot);
+    const normalXZ = resolveTriangleNormalXZ(
+      nrm,
+      normalMatrix,
+      a,
+      b,
+      c,
+      va,
+      vb,
+      vc,
+      scratchA,
+      scratchB,
     );
-    if (!inside && !isWater) {
-      throw new Error(
-        `World horizon triangle ${t / 3} crosses chunk c_${cx}_${cz}; recompile the world`,
-      );
-    }
-    const key = inside ? `${cx}_${cz}` : '__outer';
+    const key = classifyHorizonTriangle(
+      [
+        [va.x, va.z],
+        [vb.x, vb.z],
+        [vc.x, vc.z],
+      ],
+      normalXZ,
+      origin,
+      cs,
+      chunksPerAxis,
+      eps,
+      isWater,
+      t / 3,
+    );
     let g = groups.get(key);
     if (!g) {
       g = [];
@@ -91,10 +187,11 @@ export function bindHorizonTiles(
   const rootInv = horizon.matrixWorld.clone().invert();
   const origin = -manifest.size / 2;
   const cs = manifest.chunkSize;
+  const chunksPerAxis = Math.round(manifest.size / cs);
   horizon.traverse((o) => {
     const m = o as THREE.Mesh;
     if (!m.isMesh || !m.geometry.index) return;
-    const entry = classifyHorizonMesh(m, isWorldWaterMesh(o), rootInv, origin, cs);
+    const entry = classifyHorizonMesh(m, isWorldWaterMesh(o), rootInv, origin, cs, chunksPerAxis);
     if (entry) entries.push(entry);
   });
   if (entries.length === 0) throw new Error('World horizon has no indexed mesh');
