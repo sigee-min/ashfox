@@ -368,20 +368,92 @@ const horizonDipRad = (heightKm: number): number => {
   return Math.asin(clamp01(Math.sqrt(Math.max(h * (2 * ATMO_PLANET_R_KM + h), 0)) / r));
 };
 
+const solarDiskVisFromEl = (heightKm: number, sunEl: number): number => {
+  const dip = horizonDipRad(heightKm);
+  const x = (sunEl + dip + HORIZON_REFRAC_RAD) / SUN_ANGULAR_RADIUS_RAD;
+  if (x >= 1) return 1;
+  if (x <= -1) return 0;
+  return clamp01(0.5 + (x * Math.sqrt(Math.max(1 - x * x, 0)) + Math.asin(x)) / Math.PI);
+};
+
 /** Exact circular solar disk fraction visible above the refracted curved planet horizon at heightM. */
 export function solarHorizonVisibility(heightM: number, sunDirY: number): number {
-  const dip = horizonDipRad(Math.max(heightM, 0) * 0.001);
   const sunEl = Math.asin(Math.min(1, Math.max(-1, sunDirY)));
-  const x = Math.min(1, Math.max(-1, (sunEl + dip + HORIZON_REFRAC_RAD) / SUN_ANGULAR_RADIUS_RAD));
-  return clamp01(0.5 + (x * Math.sqrt(Math.max(1 - x * x, 0)) + Math.asin(x)) / Math.PI);
+  return solarDiskVisFromEl(Math.max(heightM, 0) * 0.001, sunEl);
 }
 
-const refractedSunMu = (heightKm: number, sunDirY: number): number => {
+const refractedSunMuFromEl = (heightKm: number, sunEl: number, refracEl: number): number => {
   const dip = horizonDipRad(heightKm);
-  const sunEl = Math.asin(Math.min(1, Math.max(-1, sunDirY)));
-  const refracEl = HORIZON_REFRAC_RAD * (1 - smooth01(0, 0.25, sunEl));
   return Math.sin(Math.max(sunEl + refracEl, -dip));
 };
+
+const refractedSunMu = (heightKm: number, sunDirY: number): number => {
+  const sunEl = Math.asin(Math.min(1, Math.max(-1, sunDirY)));
+  const refracEl = HORIZON_REFRAC_RAD * (1 - smooth01(0, 0.25, sunEl));
+  return refractedSunMuFromEl(heightKm, sunEl, refracEl);
+};
+
+const sunOpticalDepth = (r: number, muSun: number): Vec3 => {
+  const tS = rayDist(r, muSun);
+  let sR = 0;
+  let sM = 0;
+  let sO = 0;
+  for (let j = 0; j < 3; j += 1) {
+    const u = (j + 0.5) / 3;
+    const t = tS * u * u;
+    const dS = (tS * 2 * u) / 3;
+    const a = Math.max(Math.sqrt(Math.max(r * r + 2 * r * t * muSun + t * t, 40449600)) - 6360, 0);
+    sR += Math.exp(-a / 8) * dS;
+    sM += Math.exp(-a / 1.2) * dS;
+    sO += Math.max(0, 1 - Math.abs(a - 25) / 15) * dS;
+  }
+  return [sR, sM, sO];
+};
+
+const sunOdTransAt = (heightM: number, sunEl: number, refracEl: number, mieHalo: number): Vec3 => {
+  const hKm = Math.max(heightM, 0) * 0.001;
+  const r = ATMO_PLANET_R_KM + hKm;
+  const od = sunOpticalDepth(r, refractedSunMuFromEl(hKm, sunEl, refracEl));
+  const betaMExt = 0.0044 * (0.65 + Math.min(2, Math.max(0, mieHalo)) * 1.45);
+  return [
+    Math.exp(-Math.min(BETA_R[0] * od[0] + betaMExt * od[1] + BETA_O[0] * od[2], 40)),
+    Math.exp(-Math.min(BETA_R[1] * od[0] + betaMExt * od[1] + BETA_O[1] * od[2], 40)),
+    Math.exp(-Math.min(BETA_R[2] * od[0] + betaMExt * od[1] + BETA_O[2] * od[2], 40)),
+  ];
+};
+
+export interface CloudSolarSlab {
+  readonly odLo: Vec3;
+  readonly odMid: Vec3;
+  readonly odHi: Vec3;
+  /** `[visLo, visHi, sunElRad]` matching `ashfoxSolarDiskVis` at slab base and top. */
+  readonly vis: Vec3;
+}
+
+/** Precomputes altitude-dependent solar transmittance across `[baseAltM, baseAltM + slabThickM]`. */
+export function evalCloudSolarSlab(
+  baseAltM: number,
+  slabThickM: number,
+  sunDirY: number,
+  mieHalo: number,
+): CloudSolarSlab {
+  const sunEl = Math.asin(Math.min(1, Math.max(-1, sunDirY)));
+  const hLo = Math.max(baseAltM, 0);
+  const hHi = hLo + Math.max(slabThickM, 0);
+  const visLo = solarDiskVisFromEl(hLo * 0.001, sunEl);
+  const visHi = solarDiskVisFromEl(hHi * 0.001, sunEl);
+  if (visHi <= 0.0001) {
+    const z: Vec3 = [0, 0, 0];
+    return { odLo: z, odMid: z, odHi: z, vis: [0, 0, sunEl] };
+  }
+  const refracEl = HORIZON_REFRAC_RAD * (1 - smooth01(0, 0.25, sunEl));
+  return {
+    odLo: sunOdTransAt(hLo, sunEl, refracEl, mieHalo),
+    odMid: sunOdTransAt(0.5 * (hLo + hHi), sunEl, refracEl, mieHalo),
+    odHi: sunOdTransAt(hHi, sunEl, refracEl, mieHalo),
+    vis: [visLo, visHi, sunEl],
+  };
+}
 
 function evalSkySlice(mu: number, sunY: number, s: Vec3, mie: number): [Vec3, Vec3] {
   const tMax = rayDist(6360.2, mu);
@@ -405,17 +477,10 @@ function evalSkySlice(mu: number, sunY: number, s: Vec3, mie: number): [Vec3, Ve
     const vis = solarHorizonVisibility(alt * 1000, muS);
     if (vis <= 0.0001) continue;
     const muSC = refractedSunMu(alt, muS);
-    const tS = rayDist(r, muSC);
-    let [sR, sM, sO] = [odV[0]!, odV[1]!, odV[2]!];
-    for (let j = 0; j < 3; j += 1) {
-      const u = (j + 0.5) / 3;
-      const t = tS * u * u;
-      const dS = (tS * 2 * u) / 3;
-      const a = Math.max(Math.sqrt(Math.max(r * r + 2 * r * t * muSC + t * t, 40449600)) - 6360, 0);
-      sR += Math.exp(-a / 8) * dS;
-      sM += Math.exp(-a / 1.2) * dS;
-      sO += Math.max(0, 1 - Math.abs(a - 25) / 15) * dS;
-    }
+    const od = sunOpticalDepth(r, muSC);
+    const sR = odV[0]! + od[0];
+    const sM = odV[1]! + od[1];
+    const sO = odV[2]! + od[2];
     for (let k = 0; k < 3; k += 1) {
       const tau = BETA_R[k]! * sR + 0.0044 * mSc * sM + BETA_O[k]! * sO;
       const tr = Math.exp(-Math.min(tau, 40)) * vis;
@@ -435,6 +500,121 @@ function evalSkySlice(mu: number, sunY: number, s: Vec3, mie: number): [Vec3, Ve
     sumM[2]! * 0.003996 * mSc * sc * s[2]!,
   ];
   return [r, m];
+}
+
+const rayleighPhase = (cosTheta: number): number => 0.0596831 * (1 + cosTheta * cosTheta);
+const miePhase = (cosTheta: number, g: number): number => {
+  const g2 = g * g;
+  return (
+    (0.1193662 * (1 - g2) * (1 + cosTheta * cosTheta)) /
+    ((2 + g2) * Math.max(1 + g2 - 2 * g * cosTheta, 0.001) ** 1.5)
+  );
+};
+
+const evalPhysicalSkyDir = (
+  dir: Vec3,
+  sunDir: Vec3,
+  sunCol: Vec3,
+  zenTint: Vec3,
+  horTint: Vec3,
+  mieHalo: number,
+  alpenglow: number,
+  hasSun: boolean,
+  rayleighSun: Vec3,
+): Vec3 => {
+  const mu = Math.min(1, Math.max(0.001, dir[1]));
+  const nightScale = 1 - smooth01(-0.18, 0.06, sunDir[1]);
+  const nbT = 1 - Math.exp(-mu * 2.8);
+  const ngT = 1 - Math.exp(-mu * 3.4);
+  const nf = (k: 0 | 1 | 2): number =>
+    (lerpNum(NIGHT_SKY_BASE_HORIZON[k], NIGHT_SKY_BASE_ZENITH[k], nbT) +
+      lerpNum(horTint[k], zenTint[k], ngT) * NIGHT_GRAD_SCALE) *
+    nightScale;
+  const nightFloor: Vec3 = [nf(0), nf(1), nf(2)];
+  if (!hasSun)
+    return [Math.max(nightFloor[0], 0), Math.max(nightFloor[1], 0), Math.max(nightFloor[2], 0)];
+  const cosTheta = Math.min(
+    1,
+    Math.max(-1, dir[0] * sunDir[0] + dir[1] * sunDir[1] + dir[2] * sunDir[2]),
+  );
+  const phaseR = rayleighPhase(cosTheta);
+  const [rTerm] = evalSkySlice(mu, sunDir[1], rayleighSun, mieHalo);
+  const [, mTerm] = evalSkySlice(mu, sunDir[1], sunCol, mieHalo);
+  const rLen = Math.hypot(rTerm[0], rTerm[1], rTerm[2]);
+  const mLen = Math.hypot(mTerm[0], mTerm[1], mTerm[2]);
+  const mieG = Math.min(
+    0.86,
+    Math.max(0.72, 0.76 + 0.06 * smooth01(0.18, 0.45, mLen / Math.max(rLen + mLen, 0.0001))),
+  );
+  const phaseM = miePhase(cosTheta, mieG);
+  const lowHorizon =
+    Math.exp(-mu * 5.5) * smooth01(-0.08, 0.04, sunDir[1]) * Math.min(1.5, Math.max(0, alpenglow));
+  const sunAlign = 0.2 + 0.8 * Math.max(cosTheta, 0) ** 2;
+  const glow = lowHorizon * sunAlign;
+  const ch = (k: 0 | 1 | 2, gl: number): number =>
+    Math.max(rTerm[k] * phaseR + mTerm[k] * phaseM + sunCol[k] * gl * glow + nightFloor[k], 0);
+  return [ch(0, 0.24), ch(1, 0.11), ch(2, 0.03)];
+};
+
+/** Precomputes the 3-direction diffuse sky scatter term matching `worldSky.frag.glsl`. */
+export function evalPhysicalSkyDiffuse(
+  sunDir: Vec3,
+  sunCol: Vec3,
+  zenTint: Vec3,
+  horTint: Vec3,
+  mieHalo: number,
+  alpenglow: number,
+): Vec3 {
+  const hasSun = solarHorizonVisibility(60000, sunDir[1]) > 0.0001;
+  const sunLuma = Math.max(rgbLuma(sunCol[0], sunCol[1], sunCol[2]), 0.0001);
+  const neutralMix = 0.85 * smooth01(-0.02, 0.24, sunDir[1]);
+  const rayleighSun: Vec3 = [
+    lerpNum(sunCol[0], sunLuma, neutralMix),
+    lerpNum(sunCol[1], sunLuma, neutralMix),
+    lerpNum(sunCol[2], sunLuma, neutralMix),
+  ];
+  const hLen = Math.hypot(sunDir[0], sunDir[2]);
+  const shx = hLen > 0.001 ? sunDir[0] / hLen : 1;
+  const shz = hLen > 0.001 ? sunDir[2] / hLen : 0;
+  const n = Math.hypot(shx, 0.08, shz);
+  const d1 = evalPhysicalSkyDir(
+    [0, 1, 0],
+    sunDir,
+    sunCol,
+    zenTint,
+    horTint,
+    mieHalo,
+    alpenglow,
+    hasSun,
+    rayleighSun,
+  );
+  const d2 = evalPhysicalSkyDir(
+    [shx / n, 0.08 / n, shz / n],
+    sunDir,
+    sunCol,
+    zenTint,
+    horTint,
+    mieHalo,
+    alpenglow,
+    hasSun,
+    rayleighSun,
+  );
+  const d3 = evalPhysicalSkyDir(
+    [-shx / n, 0.08 / n, -shz / n],
+    sunDir,
+    sunCol,
+    zenTint,
+    horTint,
+    mieHalo,
+    alpenglow,
+    hasSun,
+    rayleighSun,
+  );
+  return [
+    d1[0] * 0.45 + d2[0] * 0.3 + d3[0] * 0.25,
+    d1[1] * 0.45 + d2[1] * 0.3 + d3[1] * 0.25,
+    d1[2] * 0.45 + d2[2] * 0.3 + d3[2] * 0.25,
+  ];
 }
 
 /** Precomputes `[horizonBase, horizonRayleigh, horizonMie, upperRayleigh]` matching `ashfoxEvalPhysicalSky`. */
