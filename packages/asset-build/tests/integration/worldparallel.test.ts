@@ -10,15 +10,21 @@ import {
   testStampKits,
 } from '../../../../packages/engine-core/tests/support/look';
 import { testSurfaces } from '../../../../packages/engine-core/tests/support/look';
-import { testPropModels } from '../../../../packages/engine-core/tests/support/propbundle';
 import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
 import { resolveWorldAmbience } from '../../../../packages/engine-core/src/compiler/world/ambienceDesign';
 import { resolveWorldAmbient } from '../../../../packages/engine-core/src/compiler/world/ambientDesign';
 import { resolveWorldWaterModule } from '../../../../packages/engine-core/src/compiler/world/waterLook';
 import assert from 'node:assert/strict';
-import { compileWorldBundleParallel } from '@ashfox/asset-build';
+import fs from 'node:fs';
+import path from 'node:path';
+import { compileWorldBundleParallel, createWorldNpcCompiler } from '@ashfox/asset-build';
 import { compileWorld, parseWorldSource } from '@ashfox/engine-core';
 import { evaluateWorldAudit } from '@ashfox/engine-core/exports/world';
+import { NPC_CLIPS } from '../../../library/sdk/spec/lifeModels';
+import {
+  testModelWorkspace,
+  testPropModels,
+} from '../../../../packages/engine-core/tests/support/propbundle';
 import { worldDeliveryStrategy } from '../../src/bundle/delivery/world';
 import { hasWorldArtifacts } from '../../src/bundle/delivery/worldArtifacts';
 import { workspaceConfig } from './support/workspace';
@@ -230,6 +236,86 @@ const runTests = async (): Promise<void> => {
   ])
     await assert.rejects(() => deliver(b));
   assert.throws(() => has(ok, badF), /Invalid world GI path/);
+
+  // Required crowd clips and canonical delivery caching via createWorldNpcCompiler.
+  const sailorPath = 'assets/models/harbor/port_sailor.ashfox';
+  const sailor = fs.readFileSync(
+    path.resolve(__dirname, '../../../../docs/showcase', sailorPath),
+    'utf8',
+  );
+  const noWork = sailor
+    .replace(/\s*motion work :[\s\S]*?\n  \}\n/, '\n')
+    .replace('[idle, walk, sit, work]', '[idle, walk, sit]');
+  const extra = sailor
+    .replace('motion sit', 'motion wave')
+    .replace('[idle, walk, sit, work]', '[idle, walk, sit, work, wave]')
+    .replace(
+      'motions =',
+      sailor.slice(sailor.indexOf('motion sit'), sailor.indexOf('motion work')) + 'motions =',
+    );
+  const ws = testModelWorkspace(['chicken', 'parked_sedan'], true);
+  const [modelsPkg, ...restPkgs] = ws.packages;
+  const manifest = {
+    ...modelsPkg!.manifest,
+    entries: [
+      ...modelsPkg!.manifest.entries,
+      { name: 'port_sailor', path: 'harbor/port_sailor.ashfox' },
+    ],
+  };
+  const workspace = { ...JSON.parse(ws.cfg), packages: [{ ...modelsPkg!, manifest }, ...restPkgs] };
+  const npcSrc = (source: string) => ({
+    sourcePath: 'assets/worlds/npc.ashfox',
+    files: [...ws.files, { path: sailorPath, source }],
+    workspace,
+  });
+  const owner = {
+    source: {
+      id: 'npc_test',
+      entryImports: [
+        ...ws.entries.map((e) => ({ kind: 'model' as const, path: `../${e.path.slice(7)}` })),
+        { kind: 'model' as const, path: `../${sailorPath.slice(7)}` },
+      ],
+    },
+  };
+  const bind = (id: string, clips: readonly string[]) => [{ id, clips, scale: 1 }];
+  const clipsOf = (files: readonly { path: string; bytes: Uint8Array }[], id: string) => {
+    const meta = files.find((f) => f.path === `npcs/${id}.bat.json`)!.bytes;
+    return Object.keys(JSON.parse(Buffer.from(meta).toString('utf8')).clips).sort();
+  };
+  const binOf = (files: readonly { path: string; bytes: Uint8Array }[]) =>
+    Buffer.from(files.find((f) => f.path === 'npcs/port_sailor.bat.bin')!.bytes);
+  await assert.rejects(
+    () => createWorldNpcCompiler()(owner, bind('port_sailor', NPC_CLIPS), npcSrc(noWork)),
+    (e: unknown) => e instanceof Error && /port_sailor/.test(e.message) && /work/.test(e.message),
+  );
+  const shared = createWorldNpcCompiler();
+  const baseOut = await createWorldNpcCompiler()(
+    owner,
+    bind('port_sailor', NPC_CLIPS),
+    npcSrc(sailor),
+  );
+  const extraOut = await shared(owner, bind('port_sailor', NPC_CLIPS), npcSrc(extra));
+  const altClips = ['idle', 'walk', 'sit', 'wave'];
+  const waveOut = await shared(owner, bind('port_sailor', altClips), npcSrc(extra));
+  const repeatOut = await shared(
+    owner,
+    bind('port_sailor', ['work', 'sit', 'walk', 'idle']),
+    npcSrc(extra),
+  );
+  assert.deepEqual(clipsOf(extraOut, 'port_sailor'), [...NPC_CLIPS].sort());
+  assert.deepEqual(clipsOf(waveOut, 'port_sailor'), [...altClips].sort());
+  assert.deepEqual(binOf(extraOut), binOf(baseOut));
+  assert.equal(repeatOut[0]!.bytes, extraOut[0]!.bytes);
+  const misc = await shared(
+    owner,
+    [...bind('chicken', ['walk', 'peck']), ...bind('parked_sedan', [])],
+    npcSrc(extra),
+  );
+  assert.deepEqual(clipsOf(misc, 'chicken'), ['peck', 'walk']);
+  assert.deepEqual(
+    misc.filter((f) => f.path.includes('parked_sedan')).map((f) => f.path),
+    ['npcs/parked_sedan.glb'],
+  );
 };
 
 runTests()

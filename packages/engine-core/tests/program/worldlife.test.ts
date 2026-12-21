@@ -177,13 +177,18 @@ const sBat = bakeModelCrowdBat(orphan, undefined, { requiredClips: NPC_CLIPS })!
 assert.deepEqual(Object.keys(sBat.metadata.clips).sort(), [...NPC_CLIPS].sort());
 assert.ok(Object.values(sBat.metadata.clips).every((c) => c.loop === 'loop'));
 const noWork = sAnims.filter((c) => c.name !== 'work').map((c) => [c.id, c] as const);
-assert.throws(
-  () =>
-    bakeModelCrowdBat({ ...sDoc, animations: Object.fromEntries(noWork) }, undefined, {
-      requiredClips: NPC_CLIPS,
-    }),
-  ProjectExportError,
-);
+const deadWork = sAnims.map((c) => [c.id, c.name === 'work' ? { ...c, channels: {} } : c] as const);
+for (const anims of [noWork, deadWork])
+  assert.throws(
+    () =>
+      bakeModelCrowdBat({ ...sDoc, animations: Object.fromEntries(anims) }, undefined, {
+        requiredClips: NPC_CLIPS,
+      }),
+    (err: unknown) =>
+      err instanceof ProjectExportError &&
+      /port_sailor/.test(err.message) &&
+      /work/.test(err.message),
+  );
 const gBat = bakeModelCrowdBat(compiledModelToProjectDocument(gull.model))!;
 assert.deepEqual(Object.keys(gBat.metadata.clips).sort(), ['flap', 'glide']);
 

@@ -267,14 +267,19 @@ const NPC_FILE_SUFFIXES: Readonly<Record<WorldNpcFileKind, string>> = {
   batMeta: '.bat.json',
 };
 
+const canonicalClips = (clips: readonly string[]): readonly string[] =>
+  [...new Set(clips)].sort(compareText);
+
 const deliverNpcSidecars = async (
   model: WorldModelBinding,
   product: CompiledProduct,
   buildKey: string,
+  requiredClips: readonly string[],
 ): Promise<readonly Artifact[]> => {
   const archetype = model.id;
   const delivered = await deliverProductTarget({ name: archetype, format: 'glb' }, product, {
     buildKey,
+    ...(requiredClips.length ? { requiredClips } : {}),
   });
   return worldModelFiles(model).map((kind) => {
     const file = delivered.files.find((f) => f.path === `${archetype}${NPC_FILE_SUFFIXES[kind]}`);
@@ -301,12 +306,13 @@ const compileNpcSource = async (
   const deliveries = new Map<string, Promise<readonly Artifact[]>>();
   return (model: WorldModelBinding, path: string) => {
     const name = model.id;
-    const cacheKey = name + ':' + model.clips.length;
+    const requiredClips = canonicalClips(model.clips);
+    const cacheKey = json([name, requiredClips]);
     const cached = deliveries.get(cacheKey);
     if (cached) return cached;
     const product = products.get(name);
     if (product?.kind !== 'model') throw new BuildFailure('export.world-npc', path);
-    const result = deliverNpcSidecars(model, product, `sha256:${key}`);
+    const result = deliverNpcSidecars(model, product, `sha256:${key}`, requiredClips);
     deliveries.set(cacheKey, result);
     return result;
   };
