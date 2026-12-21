@@ -14,12 +14,12 @@ import {
   type VoronoiOut,
 } from './shared';
 
-interface BladeHit {
+interface BladeAccum {
+  cov: number;
   height: number;
   tint: number;
   tip: number;
   dry: number;
-  ridge: number;
 }
 
 interface BladePassTable {
@@ -78,10 +78,10 @@ const buildBladePass = (
       const angle = (hash2d(ix, iy, seed + 37) + phase) * TWO_PI;
       ca[idx] = Math.cos(angle);
       sa[idx] = Math.sin(angle);
-      halfLen[idx] = (0.5 + 0.3 * hash2d(ix, iy, seed + 61)) * lenScale;
-      bend[idx] = (hash2d(ix, iy, seed + 97) - 0.5) * 0.62;
-      halfW[idx] = widthScale * (0.76 + 0.48 * hash2d(ix, iy, seed + 79));
-      peak[idx] = 0.38 + 0.6 * hash2d(ix, iy, seed + 127);
+      halfLen[idx] = (0.34 + 0.14 * hash2d(ix, iy, seed + 61)) * lenScale;
+      bend[idx] = (hash2d(ix, iy, seed + 97) - 0.5) * 0.18;
+      halfW[idx] = widthScale * (0.78 + 0.42 * hash2d(ix, iy, seed + 79));
+      peak[idx] = 0.35 + 0.6 * hash2d(ix, iy, seed + 127);
       tint[idx] = hash2d(ix, iy, seed + 163);
       dry[idx] = hash2d(ix, iy, seed + 211) > 0.9 ? 1 : 0;
     }
@@ -95,7 +95,7 @@ let cachedGrassPlan: GrassTilePlan | undefined;
 const getGrassPlan = (scale: number, phase: number, seed: number, size: number): GrassTilePlan => {
   const c = cachedGrassPlan;
   if (c && c.scale === scale && c.phase === phase && c.seed === seed && c.size === size) return c;
-  const baseCells = Math.max(9, Math.round(scale * 0.9));
+  const baseCells = Math.max(14, Math.round(scale * 1.3));
   const resScale = size >= 512 ? 2 : 1;
   const thatchFreq = nyquistFreq(baseCells * 2 * resScale, size, 0.34);
   const gritF1 = nyquistFreq(baseCells * 3 * resScale, size, 0.32);
@@ -106,9 +106,9 @@ const getGrassPlan = (scale: number, phase: number, seed: number, size: number):
     seed,
     size,
     passes: [
-      buildBladePass(Math.round(baseCells * 1.6), 0.25, 0.96, phase + 0.07, seed + 11),
-      buildBladePass(Math.round(baseCells * 1.2), 0.23, 1.1, phase + 0.36, seed + 577),
-      buildBladePass(baseCells, 0.21, 1.22, phase + 0.68, seed + 1153),
+      buildBladePass(Math.round(baseCells * 1.5), 0.19, 0.72, phase + 0.07, seed + 11),
+      buildBladePass(Math.round(baseCells * 1.25), 0.175, 0.8, phase + 0.36, seed + 577),
+      buildBladePass(baseCells, 0.16, 0.88, phase + 0.68, seed + 1153),
     ],
     thatchFreq,
     gritF1,
@@ -118,96 +118,60 @@ const getGrassPlan = (scale: number, phase: number, seed: number, size: number):
   return cachedGrassPlan;
 };
 
-const evalBladePassWrap = (
+const accumulateBlade = (
   gx: number,
   gy: number,
-  cx0: number,
-  cy0: number,
+  rx: number,
+  ry: number,
+  idx: number,
   pass: BladePassTable,
-  out: BladeHit,
+  out: BladeAccum,
 ): void => {
-  const { cells, pxOff, pyOff, ca, sa, halfLen, bend, halfW, peak, tint, dry } = pass;
-  for (let oy = -1; oy <= 1; oy += 1) {
-    const ry = cy0 + oy;
-    const row = wrapNeighbor(ry, cells) * cells;
-    for (let ox = -1; ox <= 1; ox += 1) {
-      const rx = cx0 + ox;
-      const idx = row + wrapNeighbor(rx, cells);
-      const p = peak[idx]!;
-      if (p <= out.height) continue;
-      const c = ca[idx]!;
-      const s = sa[idx]!;
-      const dx = gx - (rx + pxOff[idx]!);
-      const dy = gy - (ry + pyOff[idx]!);
-      const hl = halfLen[idx]!;
-      const along = dx * c + dy * s;
-      if (along > hl || along < -hl) continue;
-      const t = (along / hl + 1) * 0.5;
-      const halfWidth = halfW[idx]!;
-      const perp = -dx * s + dy * c - bend[idx]! * (t * t - 0.25) * hl;
-      if (perp >= halfWidth || perp <= -halfWidth) continue;
-      const wAt = halfWidth * smoothstep(0.0, 0.2, t) * (1 - t * Math.sqrt(t) * 0.92);
-      if (wAt <= 1e-4 || perp >= wAt || perp <= -wAt) continue;
-      const ridge = 1 - Math.abs(perp) / wAt;
-      const h = p * (0.32 + 0.68 * t) * (0.45 + 0.55 * ridge);
-      if (h > out.height) {
-        out.height = h;
-        out.tint = tint[idx]!;
-        out.tip = t;
-        out.dry = dry[idx]!;
-        out.ridge = ridge;
-      }
-    }
-  }
+  const c = pass.ca[idx]!;
+  const s = pass.sa[idx]!;
+  const dx = gx - (rx + pass.pxOff[idx]!);
+  const dy = gy - (ry + pass.pyOff[idx]!);
+  const hl = pass.halfLen[idx]!;
+  const along = dx * c + dy * s;
+  if (along > hl || along < -hl) return;
+  const t = (along / hl + 1) * 0.5;
+  const halfWidth = pass.halfW[idx]!;
+  const perp = -dx * s + dy * c - pass.bend[idx]! * (t * t - 0.25) * hl;
+  if (perp >= halfWidth || perp <= -halfWidth) return;
+  const wAt = halfWidth * smoothstep(0.0, 0.22, t) * (1 - t * Math.sqrt(t) * 0.88);
+  if (wAt <= 1e-4 || perp >= wAt || perp <= -wAt) return;
+  const uPerp = perp / wAt;
+  const crown = 1 - uPerp * uPerp;
+  const cov = smoothstep(0.0, 0.45, crown) * smoothstep(0.0, 0.14, t) * (1 - t * 0.16);
+  if (cov <= 1e-4) return;
+  const p = pass.peak[idx]!;
+  const weight = cov * (0.5 + 0.5 * p);
+  out.cov += weight;
+  out.height += p * (0.35 + 0.65 * t) * (0.55 + 0.45 * crown) * weight;
+  out.tint += pass.tint[idx]! * weight;
+  out.tip += t * weight;
+  out.dry += pass.dry[idx]! * weight;
 };
 
-const evalBladePassTable = (u: number, v: number, pass: BladePassTable, out: BladeHit): void => {
-  const { cells, pxOff, pyOff, ca, sa, halfLen, bend, halfW, peak, tint, dry } = pass;
+const evalBladePassTable = (u: number, v: number, pass: BladePassTable, out: BladeAccum): void => {
+  const { cells } = pass;
   const gx = u * cells;
   const gy = v * cells;
   const cx0 = gx | 0;
   const cy0 = gy | 0;
-  if (cx0 <= 0 || cx0 + 1 >= cells || cy0 <= 0 || cy0 + 1 >= cells) {
-    evalBladePassWrap(gx, gy, cx0, cy0, pass, out);
-    return;
-  }
+  const wrap = cx0 <= 0 || cx0 + 1 >= cells || cy0 <= 0 || cy0 + 1 >= cells;
   for (let oy = -1; oy <= 1; oy += 1) {
     const ry = cy0 + oy;
-    const row = ry * cells;
+    const row = (wrap ? wrapNeighbor(ry, cells) : ry) * cells;
     for (let ox = -1; ox <= 1; ox += 1) {
       const rx = cx0 + ox;
-      const idx = row + rx;
-      const p = peak[idx]!;
-      if (p <= out.height) continue;
-      const c = ca[idx]!;
-      const s = sa[idx]!;
-      const dx = gx - (rx + pxOff[idx]!);
-      const dy = gy - (ry + pyOff[idx]!);
-      const hl = halfLen[idx]!;
-      const along = dx * c + dy * s;
-      if (Math.abs(along) > hl) continue;
-      const t = (along / hl + 1) * 0.5;
-      const baseT = p * (0.32 + 0.68 * t);
-      if (baseT <= out.height) continue;
-      const halfWidth = halfW[idx]!;
-      const perp = -dx * s + dy * c - bend[idx]! * (t * t - 0.25) * hl;
-      if (Math.abs(perp) >= halfWidth) continue;
-      const wAt = halfWidth * smoothstep(0.0, 0.2, t) * (1 - t * Math.sqrt(t) * 0.92);
-      if (wAt <= 1e-4 || Math.abs(perp) >= wAt) continue;
-      const ridge = 1 - Math.abs(perp) / wAt;
-      const h = baseT * (0.45 + 0.55 * ridge);
-      if (h > out.height) {
-        out.height = h;
-        out.tint = tint[idx]!;
-        out.tip = t;
-        out.dry = dry[idx]!;
-        out.ridge = ridge;
-      }
+      const idx = row + (wrap ? wrapNeighbor(rx, cells) : rx);
+      accumulateBlade(gx, gy, rx, ry, idx, pass, out);
     }
   }
 };
 
-/** Dense multi-layer overlapping arched grass blades over a deep shaded root bed. */
+/** Dense multi-layer short independent grass blades over a cohesive shaded root bed. */
 export const sampleDenseGrass = (
   u: number,
   v: number,
@@ -226,23 +190,23 @@ export const sampleDenseGrass = (
       2 *
       noiseScale
     : (n1 - 0.5) * 2 * noiseScale;
-  const baseH = 0.16 + thatch * 0.14 + grit * 0.03;
+  const baseH = 0.24 + thatch * 0.12 + grit * 0.035;
 
-  // 3 dense wide-coverage overlapping strata for crisp readability at both near and mid range.
-  const hit: BladeHit = { height: 0, tint: 0.5, tip: 0, dry: 0, ridge: 0 };
+  const acc: BladeAccum = { cov: 0, height: 0, tint: 0, tip: 0, dry: 0 };
   const passes = plan.passes;
-  evalBladePassTable(fu, fv, passes[0], hit);
-  evalBladePassTable(fu, fv, passes[1], hit);
-  evalBladePassTable(fu, fv, passes[2], hit);
+  evalBladePassTable(fu, fv, passes[0], acc);
+  evalBladePassTable(fu, fv, passes[1], acc);
+  evalBladePassTable(fu, fv, passes[2], acc);
 
-  const hasBlade = hit.height > baseH;
-  const height = clamp01(hasBlade ? 0.22 + hit.height * 0.74 + grit * 0.025 : baseH);
+  const cov = smoothstep(0.08, 0.72, acc.cov);
+  const inv = acc.cov > 1e-5 ? 1 / acc.cov : 0;
+  const bH = acc.height * inv;
+  const bTint = inv > 0 ? acc.tint * inv : 0.5;
+  const bTip = acc.tip * inv;
+  const bDry = acc.dry * inv;
+  const height = clamp01(lerp(baseH, 0.32 + bH * 0.46 + grit * 0.025, cov));
 
-  const toneT = clamp01(
-    hasBlade
-      ? 0.2 + hit.tip * 0.68 + (hit.tint - 0.5) * 0.32 + (hit.ridge - 0.5) * 0.14
-      : 0.1 + thatch * 0.16,
-  );
+  const toneT = clamp01(lerp(0.06 + thatch * 0.12, 0.25 + bTip * 0.58 + (bTint - 0.5) * 0.32, cov));
   const q = quantizeSteps > 0 ? Math.round(toneT * quantizeSteps) / quantizeSteps : toneT;
   const scaled = q * (colors.length - 1);
   const lo = Math.min(Math.floor(scaled), colors.length - 2);
@@ -252,13 +216,13 @@ export const sampleDenseGrass = (
   let r = c0[0] + (c1[0] - c0[0]) * fracT;
   let g = c0[1] + (c1[1] - c0[1]) * fracT;
   let b = c0[2] + (c1[2] - c0[2]) * fracT;
-  if (hasBlade && hit.dry > 0) {
-    const dt = hit.tip * 0.55;
+  const dt = bDry * cov * bTip * 0.42;
+  if (dt > 0) {
     r += (r * 1.28 + 0.02 - r) * dt;
     g += (g * 1.32 + 0.025 - g) * dt;
     b += (b * 0.55 - b) * dt;
   }
-  const shadow = hasBlade ? 0.72 + hit.tip * 0.44 : 0.52 + thatch * 0.22;
+  const shadow = lerp(0.46 + thatch * 0.18, 0.82 + bTip * 0.44, cov);
   const rgb = finalizeRgb(
     clamp01(r * shadow),
     clamp01(g * shadow),
@@ -267,7 +231,7 @@ export const sampleDenseGrass = (
     quantizeSteps,
   );
 
-  const roughness = clamp01(hasBlade ? 0.86 - hit.tip * 0.18 - hit.ridge * 0.05 : 0.96);
+  const roughness = clamp01(lerp(0.96, 0.86 - bTip * 0.06, cov));
   return { height, rgb, roughness };
 };
 

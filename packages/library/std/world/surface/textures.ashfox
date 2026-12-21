@@ -279,10 +279,10 @@ module textures {
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design prop_metal_texture : surface_texture {
-    contrast = 1.55; size = 128px; seed = 52; relief = 0.025; metallic = 0.9;
+    contrast = 0.45; size = 128px; seed = 52; relief = 0.003; metallic = 0.9;
     ramp = [#c6c6c6, #d8d8d8, #eaeaea];
-    layers = [{ kernel = fbm; scale = 7; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
-    roughness = { base = 0.4; from_height = -0.12; };
+    layers = [{ kernel = fbm; scale = 24; amount = 0.65; }, { kernel = fbm; scale = 48; amount = 0.35; }];
+    roughness = { base = 0.44; from_height = -0.04; };
   }
   export design prop_glass_glow_texture : surface_texture {
     contrast = 1.55; size = 128px; seed = 53; relief = 0.025;

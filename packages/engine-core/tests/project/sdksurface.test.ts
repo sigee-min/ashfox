@@ -619,6 +619,50 @@ for (const size of [64, 128] as const) {
   }
 }
 
+// #3402: bounded grass ridges, matte turf, satin prop_metal & clean buoy styles.
+{
+  const gTile = bakePbrSurfaceTile(worldRecipes.get('grass_top_texture')!, 128);
+  const gThr =
+    Math.min(...gTile.height) + (Math.max(...gTile.height) - Math.min(...gTile.height)) * 0.6;
+  const gVis = new Uint8Array(16384);
+  let gMaxSpan = 0;
+  for (let s = 0; s < 16384; s += 1) {
+    if (gVis[s] || gTile.height[s]! < gThr) continue;
+    const q = [s];
+    gVis[s] = 1;
+    let [x0, x1, y0, y1] = [s & 127, s & 127, s >> 7, s >> 7];
+    for (let k = 0; k < q.length; k += 1) {
+      const [cx, cy] = [q[k]! & 127, q[k]! >> 7];
+      [x0, x1, y0, y1] = [Math.min(x0, cx), Math.max(x1, cx), Math.min(y0, cy), Math.max(y1, cy)];
+      for (let dy = -1; dy <= 1; dy += 1)
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const [nx, ny] = [cx + dx, cy + dy];
+          const ni = (ny << 7) | nx;
+          if (nx >= 0 && nx < 128 && ny >= 0 && ny < 128 && !gVis[ni] && gTile.height[ni]! >= gThr)
+            ((gVis[ni] = 1), q.push(ni));
+        }
+    }
+    gMaxSpan = Math.max(gMaxSpan, Math.hypot(x1 - x0, y1 - y0));
+  }
+  assert.ok(gMaxSpan < 18 && Math.min(...gTile.roughness) >= 0.7, `grass span=${gMaxSpan}`);
+  const mTile = bakePbrSurfaceTile(worldRecipes.get('prop_metal_texture')!, 512);
+  const mNrm = tileSurfaceNormals('m', new Map([['m', mTile]]));
+  let [mSlope, mRMin] = [0, 1];
+  for (let i = 0; i < 262144; i += 1) {
+    mSlope = Math.max(
+      mSlope,
+      Math.hypot(mNrm[i * 3]!, mNrm[i * 3 + 1]!) / Math.max(1e-4, mNrm[i * 3 + 2]!),
+    );
+    mRMin = Math.min(mRMin, mTile.roughness[i]!);
+  }
+  assert.ok(
+    mTile.metallic >= 0.85 && mSlope < 0.12 && mRMin >= 0.35,
+    `metal slope=${mSlope} r=${mRMin}`,
+  );
+  const metalSrc = fs.readFileSync('packages/library/std/core/material/metal.ashfox', 'utf8');
+  assert.ok(!/buoy_(dark|patina)[^}]*(paint = (patina|brass)|grain = clustered)/u.test(metalSrc));
+}
+
 // bevel_frame (chiseled stone): raised chamfered border, recessed inner panel, grooves.
 for (const size of [64, 128] as const) {
   const chiseled = structRecipes.get('arch_chiseled_stone_texture')!;
