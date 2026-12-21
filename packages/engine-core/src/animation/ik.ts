@@ -35,7 +35,7 @@ export { IkConstraintError };
 
 const REACH_EPS = 1e-4;
 const REFINE_DRIFT_TOL = 0.00015;
-const MAX_REFINE_ITERS = 256;
+const MAX_REFINE_ITERS = 1024;
 const MIN_REFINE_DT = 1 / 16384;
 
 interface IkSampledFrame {
@@ -210,24 +210,40 @@ const buildIkSamples = (
     };
   });
 
+const sampleGaitTargetOffset = (
+  targets: readonly { readonly offset: Vec3 }[],
+  phase: number,
+): Vec3 => {
+  const maxIdx = targets.length - 1;
+  if (maxIdx <= 0) return targets[0]?.offset ?? [0, 0, 0];
+  const clamped = Math.max(0, Math.min(1, phase)) * maxIdx;
+  const lo = Math.floor(clamped);
+  const hi = Math.min(maxIdx, lo + 1);
+  const u = clamped - lo;
+  const a = targets[lo]!.offset;
+  if (u <= EPS || lo === hi) return a;
+  const b = targets[hi]!.offset;
+  return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
+};
+
 const applyGaitTargets = (
   samples: readonly IkSample[],
   constraint: LimbConstraint,
+  restHipWorldPos: Vec3,
   groundY: number,
   soleOffsetY: number,
 ): readonly IkSample[] => {
   if (constraint.kind === 'explicit') return samples;
   const targets = constraint.targets;
+  const evalFn = constraint.evaluateOffset;
   return samples.map((sample) => {
-    const phase = Math.max(0, Math.min(1, sample.phase));
-    const { offset } = targets[Math.round(phase * (targets.length - 1))]!;
-    const hip = sample.hipWorldPos;
+    const offset = evalFn?.(sample.phase) ?? sampleGaitTargetOffset(targets, sample.phase);
     return {
       ...sample,
       desiredFootWorldPos: [
-        hip[0] + offset[0],
+        restHipWorldPos[0] + offset[0],
         groundY + soleOffsetY + offset[1],
-        hip[2] + offset[2],
+        restHipWorldPos[2] + offset[2],
       ],
     };
   });
@@ -567,13 +583,22 @@ const prepareConstraintPlans = (
     const geo = resolveLimbGeo(rigIndex, entry.limb, restWorld);
     if (!geo) continue;
     const authoredSamples = buildIkSamples(frames, clip, rigIndex, geo, worldBuf);
+    const restHipPos = restWorld.get(geo.upperJoint.id)?.pos ?? [0, 0, 0];
     for (const constraint of entry.constraints) {
-      const samples = applyGaitTargets(authoredSamples, constraint, geo.groundY, geo.soleOffsetY);
+      const samples = applyGaitTargets(
+        authoredSamples,
+        constraint,
+        restHipPos,
+        geo.groundY,
+        geo.soleOffsetY,
+      );
       const targets = resolveFootLockTargets(samples, constraint.windows, geo.groundY, {
         soleOffsetY: geo.soleOffsetY,
         loop,
         side: geo.side,
         limbId: entry.limb.id,
+        duration: clip.duration,
+        groundVelocity: constraint.groundVelocity ?? entry.limb.groundVelocity,
       });
       plans.push({
         entry,
@@ -581,7 +606,9 @@ const prepareConstraintPlans = (
         constraint,
         samples,
         targets,
-        exactReach: constraint.kind === 'explicit',
+        exactReach:
+          constraint.kind === 'explicit' ||
+          (constraint.kind === 'gait' && constraint.weight >= 1 - EPS),
         prevPoleLocal: geo.restPoleLocal,
       });
     }
@@ -701,6 +728,12 @@ const solveFrameGroup = (
   }
 };
 
+const lerpMidVec3 = (a: Vec3, b: Vec3): Vec3 => [
+  0.5 * (a[0] + b[0]),
+  0.5 * (a[1] + b[1]),
+  0.5 * (a[2] + b[2]),
+];
+
 const midpointLockError = (
   plans: readonly PreparedConstraintPlan[],
   idx: number,
@@ -715,10 +748,61 @@ const midpointLockError = (
     }
     const pos = worldBuf.get(plan.geo.endJoint.id)?.pos;
     if (!pos) continue;
-    const d = Math.hypot(pos[0] - aT.target[0], pos[1] - aT.target[1], pos[2] - aT.target[2]);
+    const mid = lerpMidVec3(aT.target, bT.target);
+    const d = Math.hypot(pos[0] - mid[0], pos[1] - mid[1], pos[2] - mid[2]);
     if (d > worst) worst = d;
   }
   return worst;
+};
+
+const collectBoundaryTimes = (duration: number, entries: readonly BilateralIkEntry[]): number[] => {
+  const times = new Set<number>();
+  for (const entry of entries) {
+    for (const c of entry.constraints) {
+      for (const w of c.windows) {
+        if (w.start > EPS && w.start < 1 - EPS) times.add(Number((w.start * duration).toFixed(6)));
+        if (w.end > EPS && w.end < 1 - EPS) times.add(Number((w.end * duration).toFixed(6)));
+      }
+    }
+  }
+  return [...times].sort((a, b) => a - b);
+};
+
+const lerpPoseAt = (fa: IkSampledFrame, fb: IkSampledFrame, t: number): IkSampledFrame['pose'] => {
+  const u = (t - fa.time) / Math.max(EPS, fb.time - fa.time);
+  const pose: IkSampledFrame['pose'] = {};
+  for (const id of Object.keys(fa.pose)) {
+    const pa = fa.pose[id]!;
+    const pb = fb.pose[id]!;
+    pose[id] = {
+      position: [
+        pa.position[0] + (pb.position[0] - pa.position[0]) * u,
+        pa.position[1] + (pb.position[1] - pa.position[1]) * u,
+        pa.position[2] + (pb.position[2] - pa.position[2]) * u,
+      ],
+      rotation: slerpQuat(pa.rotation, pb.rotation, u),
+      scale: [
+        pa.scale[0] + (pb.scale[0] - pa.scale[0]) * u,
+        pa.scale[1] + (pb.scale[1] - pa.scale[1]) * u,
+        pa.scale[2] + (pb.scale[2] - pa.scale[2]) * u,
+      ],
+    };
+  }
+  return pose;
+};
+
+const ensureWindowBoundaryFrames = (
+  frames: IkSampledFrame[],
+  clip: ClipSpec,
+  entries: readonly BilateralIkEntry[],
+): void => {
+  if (clip.duration <= EPS || frames.length < 2) return;
+  for (const t of collectBoundaryTimes(clip.duration, entries)) {
+    let idx = 0;
+    while (idx < frames.length && frames[idx]!.time < t - EPS) idx += 1;
+    if (idx === 0 || idx >= frames.length || Math.abs(frames[idx]!.time - t) <= EPS) continue;
+    frames.splice(idx, 0, { time: t, pose: lerpPoseAt(frames[idx - 1]!, frames[idx]!, t) });
+  }
 };
 
 const refineNearExtensionMidpoints = (
@@ -767,7 +851,7 @@ const refineNearExtensionMidpoints = (
         activeLocked.push({
           plan,
           sample,
-          target: aT.target,
+          target: lerpMidVec3(aT.target, bT.target),
           weight: 1,
           minReach: bounds.minReach,
           maxReach: bounds.maxReach,
@@ -783,7 +867,9 @@ const refineNearExtensionMidpoints = (
       (plan.targets as ResolvedFootLockTarget[]).splice(
         idx + 1,
         0,
-        keepLocked ? aT : { target: aT.target, weight: 0, groupIndex: -1 },
+        keepLocked
+          ? { target: lerpMidVec3(aT.target, bT.target), weight: 1, groupIndex: aT.groupIndex }
+          : { target: lerpMidVec3(aT.target, bT.target), weight: 0, groupIndex: -1 },
       );
     }
     inserted += 1;
@@ -923,6 +1009,7 @@ export const applyBilateralIkPass = (
   if (entries.length === 0 || frames.length === 0) return lockedJoints;
   const worldBuf = new Map<string, WorldPose>();
   const restWorld = computeRestWorld(rigIndex, new Map<string, WorldPose>());
+  ensureWindowBoundaryFrames(frames, clip, entries);
   const plans = prepareConstraintPlans(frames, clip, entries, rigIndex, restWorld, worldBuf);
   if (plans.length === 0) return lockedJoints;
 

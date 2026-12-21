@@ -65,6 +65,7 @@ export interface IkLimbSpec {
   readonly ground?: number;
   readonly mirror?: string;
   readonly footLockWindows?: readonly FootLockWindow[];
+  readonly groundVelocity?: Vec3;
 }
 
 export interface SecondarySpec {
@@ -129,6 +130,10 @@ export interface GaitSpec {
   readonly counterTwist?: number;
   readonly lean?: number;
   readonly armSwing?: number;
+  readonly stanceDuty?: number;
+  readonly phaseOffset?: number;
+  readonly speed?: number;
+  readonly direction?: Vec3;
   readonly footstepSound?: string;
   readonly leftFootAnchor?: string;
   readonly rightFootAnchor?: string;
