@@ -236,7 +236,20 @@ float testSample(float u, float v, bool blend) {
           const r2 = new THREE.Group(); const m2 = new THREE.MeshStandardMaterial({ name: 't', map: bTex, normalMap: nTex });
           m2.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 1, layerCount: 2, atlasVersion: 2, hasBasinPotential: true, pomDepthM: [0.03, 0.03], layers: payload.layers };
           r2.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m2)); bindWorldRootPom(r2, r2, { quality: 'high' });
-          out[0]!.k = Array.from(((r2.userData.__ashfoxArrCache as Map<string, THREE.DataArrayTexture>).get('terrain_normal|2|2|1|0')!.image as { data: Uint8Array }).data);
+          const nArr = (r2.userData.__ashfoxArrCache as Map<string, THREE.DataArrayTexture>).get('terrain_normal|2|2|1|0')!;
+          const ns = new THREE.Scene(); ns.add(r2); const nc = new THREE.PerspectiveCamera(50, 1, 0.1, 10); nc.position.z = 3;
+          renderer.render(ns, nc);
+          const gl2 = gl as WebGL2RenderingContext;
+          const nGlTex = (renderer.properties.get(nArr) as { __webglTexture: WebGLTexture }).__webglTexture;
+          const rf = gl2.createFramebuffer()!; gl2.bindFramebuffer(gl2.FRAMEBUFFER, rf);
+          const pxOut: number[] = [];
+          for (let l = 0; l < 2; l += 1) {
+            gl2.framebufferTextureLayer(gl2.FRAMEBUFFER, gl2.COLOR_ATTACHMENT0, nGlTex, 0, l);
+            const tmp = new Uint8Array(4); gl2.readPixels(0, 0, 1, 1, gl2.RGBA, gl2.UNSIGNED_BYTE, tmp); pxOut.push(...tmp);
+          }
+          gl2.bindFramebuffer(gl2.FRAMEBUFFER, null); gl2.deleteFramebuffer(rf);
+          out[0]!.k = pxOut;
+          nTex.dispose(); bTex.dispose(); nArr.dispose();
           const ms = new THREE.Scene(), mc = new THREE.OrthographicCamera(-2, 2, 2, -2, 0.1, 10);
           mc.position.set(0, -1, 1); mc.lookAt(0, 0, 0);
           const ml = new THREE.DirectionalLight(0xffffff, 0.15); ml.position.set(0, 1, 1); ms.add(ml);

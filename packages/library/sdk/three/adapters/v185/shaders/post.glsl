@@ -610,7 +610,12 @@ uniform sampler2D uNormalMap;
 uniform vec3 uRippleParams;
 uniform float uRippleTime;
 uniform float uHasEmissiveMap;
+uniform vec2 uEmissiveArrGrid;
+#ifdef ASHFOX_GBUF_ARR_EMISSIVE
+uniform highp sampler2DArray uEmissiveMap;
+#else
 uniform sampler2D uEmissiveMap;
+#endif
 uniform vec3 uEmissiveColor;
 uniform float uEmissiveIntensity;
 uniform float uEmissiveVertexColor;
@@ -858,7 +863,17 @@ void main() {
 
   vec3 em = uEmissiveColor * uEmissiveIntensity;
   if (uHasEmissiveMap > 0.5) {
-    em *= texture(uEmissiveMap, vUv).rgb;
+    #ifdef ASHFOX_GBUF_ARR_EMISSIVE
+      vec2 emGrid = max(uEmissiveArrGrid, vec2(1.0));
+      vec2 emScaled = fract(vUv) * emGrid;
+      vec2 emCell = clamp(floor(emScaled), vec2(0.0), emGrid - 1.0);
+      float emLayer = dot(emCell, vec2(1.0, emGrid.x));
+      vec2 emLocal = emScaled - emCell;
+      vec2 emGrad = vUv * emGrid;
+      em *= textureGrad(uEmissiveMap, vec3(emLocal, emLayer), dFdx(emGrad), dFdy(emGrad)).rgb;
+    #else
+      em *= texture(uEmissiveMap, vUv).rgb;
+    #endif
   }
   if (uEmissiveVertexColor > 0.5) {
     em *= max(vLampColor, vec3(0.0));

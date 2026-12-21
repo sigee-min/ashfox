@@ -3,9 +3,17 @@ import { WEATHER_TUNING } from '../../spec/ambient';
 import { foliageSampler } from '../../spec/foliage';
 import type { LookQualitySpec } from '../../spec/look';
 import * as THREE from 'three';
-import { hasSharedTextureSource, isSharedTexture } from './assets';
+import { isSharedTexture } from './assets';
 import { collectRootMeshes } from './helpers';
 import { threeAdapter } from './adapter';
+import {
+  copyLeafArrayBinding,
+  getLeafArrayBinding,
+  isArrayBoundMaterial,
+  patchLeafDepthShader,
+  uploadTerrainArrayTextures,
+  type LeafArrayBinding,
+} from './worldWaterPom';
 import {
   LEAF_BLOCK_SSS_FRAG_BODY,
   LEAF_BLOCK_SSS_FRAG_PARS,
@@ -130,7 +138,9 @@ function readFloraSwayConfig(mat: THREE.Material): {
 function hasFloraCutout(source: THREE.Material): boolean {
   const std = source as THREE.MeshStandardMaterial;
   return (
-    source.name !== 'world_scatter' && source.alphaTest > 0 && Boolean(std.map || std.alphaMap)
+    source.name !== 'world_scatter' &&
+    source.alphaTest > 0 &&
+    Boolean(std.map || std.alphaMap || getLeafArrayBinding(source))
   );
 }
 
@@ -144,6 +154,7 @@ function installFloraDepthHook(
   base: number,
   freq: number,
   environment?: FloraEnvironment,
+  leafArr?: LeafArrayBinding,
 ): void {
   threeAdapter().materialHooks.install(mat, {
     cacheKey: () => shaderKey,
@@ -170,7 +181,8 @@ function installFloraDepthHook(
           );
         }
       }
-      if (patchMap) patchFoliageMap(shader);
+      if (leafArr) patchLeafDepthShader(shader, leafArr);
+      else if (patchMap) patchFoliageMap(shader);
     },
   });
 }
@@ -191,8 +203,9 @@ function resolveFloraDepthSpec(
   const isLeafBlock = source.name === 'world_leaf_block';
   const kind = isLeafBlock ? 'leaf_block' : 'flora';
   const cutout = hasFloraCutout(source);
+  const leafArr = isLeafBlock && cutout ? getLeafArrayBinding(source) : undefined;
   const envKey = windSway ? floraEnvId(environment) : 0;
-  const patchMap = cutout && Boolean(map);
+  const patchMap = cutout && Boolean(map) && !leafArr;
   return {
     map,
     alphaMap,
@@ -201,8 +214,9 @@ function resolveFloraDepthSpec(
     shadowSide,
     isLeafBlock,
     patchMap,
-    key: `${kind}:${windSway ? 1 : 0}:${envKey}:${base}:${freq}:${alphaTest}:${side}:${shadowSide ?? -1}:${cutout ? 1 : 0}:${map?.uuid ?? ''}:${alphaMap?.uuid ?? ''}`,
-    shaderKey: `ashfox_${kind}_depth_${windSway ? 1 : 0}_${patchMap ? 1 : 0}_${alphaTest > 0 ? 1 : 0}_${alphaMap ? 1 : 0}_${side}_${shadowSide ?? -1}`,
+    leafArr,
+    key: `${kind}:${windSway ? 1 : 0}:${envKey}:${base}:${freq}:${alphaTest}:${side}:${shadowSide ?? -1}:${cutout ? 1 : 0}:${map?.uuid ?? ''}:${alphaMap?.uuid ?? ''}:${leafArr?.key ?? ''}`,
+    shaderKey: `ashfox_${kind}_depth_${windSway ? 1 : 0}_${patchMap ? 1 : 0}_${leafArr ? 1 : 0}_${alphaTest > 0 ? 1 : 0}_${alphaMap ? 1 : 0}_${side}_${shadowSide ?? -1}`,
   };
 }
 
@@ -240,11 +254,12 @@ function getFloraSwayDepthMaterial(
     base,
     freq,
     environment,
+    spec.leafArr,
   );
   const targets: (THREE.Texture | THREE.Material)[] = [];
   if (spec.map) targets.push(spec.map);
   if (spec.alphaMap && spec.alphaMap !== spec.map) targets.push(spec.alphaMap);
-  if (targets.length === 0) targets.push(source);
+  if (targets.length === 0) targets.push(spec.leafArr?.base ?? source);
   let released = false;
   const release = (): void => {
     if (released) return;
@@ -281,6 +296,50 @@ const buildLeafTransmissionUniforms = (sssCfg?: FloraSssSpec) => {
   };
 };
 
+function patchLeafBlockCompile(
+  shader: THREE.WebGLProgramParametersWithUniforms,
+  sunRef: { value: THREE.Vector3 },
+  environment: FloraEnvironment | undefined,
+  sssCfg: FloraSssSpec | undefined,
+  leafArr: LeafArrayBinding | undefined,
+  leafSssBody: string,
+): void {
+  if (typeof shader.fragmentShader !== 'string') return;
+  if (!leafArr) patchFoliageMap(shader);
+  Object.assign(shader.uniforms, {
+    uSunDir: sunRef,
+    uLeafSunColor: environment?.sunColor ?? { value: new THREE.Color(1, 1, 1) },
+    ...buildLeafTransmissionUniforms(sssCfg),
+    uLeafSssStrength: {
+      value: typeof sssCfg?.strength === 'number' ? sssCfg.strength : 0.34,
+    },
+    uLeafSssPower: { value: typeof sssCfg?.power === 'number' ? sssCfg.power : 2.2 },
+  });
+  shader.fragmentShader = `${LEAF_BLOCK_SSS_FRAG_PARS}\n${shader.fragmentShader}`.replace(
+    '#include <lights_fragment_end>',
+    leafSssBody,
+  );
+}
+
+function resolveLeafSssBody(
+  src: THREE.Material,
+  dst: THREE.Material,
+): {
+  readonly leafArr: LeafArrayBinding | undefined;
+  readonly body: string;
+} {
+  const leafArr = getLeafArrayBinding(src);
+  if (!leafArr) return { leafArr: undefined, body: LEAF_BLOCK_SSS_FRAG_BODY };
+  copyLeafArrayBinding(src, dst);
+  return {
+    leafArr,
+    body: LEAF_BLOCK_SSS_FRAG_BODY.replace('#ifdef USE_MAP', '#if 1').replace(
+      'vMapUv',
+      'vAshfoxLeafUv',
+    ),
+  };
+}
+
 function prepareFloraMaterialClone(
   mat: THREE.Material,
   timeUniform: { value: number },
@@ -297,6 +356,7 @@ function prepareFloraMaterialClone(
   const existing = clones.get(mat);
   if (existing) return existing;
   const cloned = mat.clone();
+  const { leafArr, body: leafSssBody } = resolveLeafSssBody(mat, cloned);
   const isGroundMat = mat.name === 'world_flora_mask';
   const isLeafBlock = mat.name === 'world_leaf_block';
   const isScatter = mat.name === 'world_scatter';
@@ -327,22 +387,7 @@ function prepareFloraMaterialClone(
     compile: (shader, r) => {
       if (prevCompile) prevCompile.call(cloned, shader, r);
       if (isLeafBlock) {
-        if (typeof shader.fragmentShader === 'string') {
-          patchFoliageMap(shader);
-          Object.assign(shader.uniforms, {
-            uSunDir: sunRef,
-            uLeafSunColor: environment?.sunColor ?? { value: new THREE.Color(1, 1, 1) },
-            ...buildLeafTransmissionUniforms(sssCfg),
-            uLeafSssStrength: {
-              value: typeof sssCfg?.strength === 'number' ? sssCfg.strength : 0.34,
-            },
-            uLeafSssPower: { value: typeof sssCfg?.power === 'number' ? sssCfg.power : 2.2 },
-          });
-          shader.fragmentShader = `${LEAF_BLOCK_SSS_FRAG_PARS}\n${shader.fragmentShader}`.replace(
-            '#include <lights_fragment_end>',
-            LEAF_BLOCK_SSS_FRAG_BODY,
-          );
-        }
+        patchLeafBlockCompile(shader, sunRef, environment, sssCfg, leafArr, leafSssBody);
         if (windSway) {
           shader.uniforms.uLeafTime = timeUniform;
           shader.uniforms.uLeafAmp = amplitude;
@@ -708,6 +753,11 @@ function areTexturesEquivalent(
   return (a.source?.uuid ?? a.uuid) === (b.source?.uuid ?? b.uuid);
 }
 
+function terrainUvKey(mat: THREE.Material, tex: THREE.Texture | null | undefined): string {
+  if (tex?.isTexture) return texUvKey(tex);
+  return (mat.userData as { __ashfoxTerrainUv?: string }).__ashfoxTerrainUv ?? '0';
+}
+
 function areMaterialTexturesEquivalent(a: THREE.Material, b: THREE.Material): boolean {
   const arrA = (a.userData as { __ashfoxTerrainArr?: THREE.Texture }).__ashfoxTerrainArr;
   const arrB = (b.userData as { __ashfoxTerrainArr?: THREE.Texture }).__ashfoxTerrainArr;
@@ -717,7 +767,7 @@ function areMaterialTexturesEquivalent(a: THREE.Material, b: THREE.Material): bo
   const pb = b as THREE.MeshPhysicalMaterial;
   for (const slot of MAT_TEX_SLOTS) {
     if (hasArr && TERRAIN_ARR_SLOTS.has(slot)) {
-      if (slot === 'map' && texUvKey(pa[slot]) !== texUvKey(pb[slot])) return false;
+      if (slot === 'map' && terrainUvKey(pa, pa[slot]) !== terrainUvKey(pb, pb[slot])) return false;
       continue;
     }
     if (!areTexturesEquivalent(pa[slot], pb[slot])) return false;
@@ -773,10 +823,12 @@ function matNonTexKey(mat: THREE.Material, isLod12: boolean): string {
     ashfoxWater?: unknown;
     ashfoxFlora?: unknown;
     ashfoxSss?: unknown;
+    __ashfoxLeafArrKey?: string;
+    __ashfoxScatterArrKey?: string;
   };
   const progKey = threeAdapter().materialHooks.read(mat).cacheKey;
   const prog = progKey ? progKey.call(mat) : '';
-  const meta = `${JSON.stringify(ud?.ashfoxTerrainArray ?? null)}|${JSON.stringify(ud?.ashfoxWater ?? null)}|${JSON.stringify(ud?.ashfoxFlora ?? null)}|${JSON.stringify(ud?.ashfoxSss ?? null)}`;
+  const meta = `${JSON.stringify(ud?.ashfoxTerrainArray ?? null)}|${JSON.stringify(ud?.ashfoxWater ?? null)}|${JSON.stringify(ud?.ashfoxFlora ?? null)}|${JSON.stringify(ud?.ashfoxSss ?? null)}|${ud?.__ashfoxLeafArrKey ?? ''}|${ud?.__ashfoxScatterArrKey ?? ''}`;
   return `${mat.type}|${mat.name}|${isLod12 ? 1 : 0}|${matScalarSignature(mat)}|${prog}|${atlasMaterialKey(mat)}|${meta}`;
 }
 
@@ -787,7 +839,7 @@ function worldMaterialKey(mat: THREE.Material, metaKey: string): string {
   const texSig = MAT_TEX_SLOTS.map((slot) => {
     const tex = phys[slot];
     if (arrKey && TERRAIN_ARR_SLOTS.has(slot)) {
-      return slot === 'map' ? `${arrKey}@${texUvKey(tex)}` : arrKey;
+      return slot === 'map' ? `${arrKey}@${terrainUvKey(mat, tex)}` : arrKey;
     }
     return texIdentityKey(tex);
   }).join(';');
@@ -902,20 +954,28 @@ export function deduplicateWorldMaterials(
       const tex = phys[slot];
       if (!tex?.isTexture || protectedResources.has(tex) || isSharedTexture(tex)) continue;
       protectedResources.add(tex);
-      const img = tex.image as { close?: () => void } | undefined;
-      if (
-        typeof img?.close === 'function' &&
-        !protectedResources.has(img) &&
-        !hasSharedTextureSource(tex)
-      ) {
-        protectedResources.add(img);
-        img.close();
-      }
       tex.dispose();
       phys[slot] = null;
     }
     dup.dispose();
   }
+}
+
+function isDetachedArraySlot(
+  mat: THREE.Material,
+  tex: THREE.Texture,
+  isArrBound: boolean,
+): boolean {
+  if (!isArrBound) return false;
+  const std = mat as THREE.MeshStandardMaterial;
+  return (
+    tex === std.map ||
+    tex === std.roughnessMap ||
+    tex === std.metalnessMap ||
+    tex === std.normalMap ||
+    tex === std.aoMap ||
+    tex === std.emissiveMap
+  );
 }
 
 export function initPartTextures(
@@ -925,27 +985,19 @@ export function initPartTextures(
   meshes?: readonly THREE.Mesh[],
 ): void {
   if (!renderer || typeof renderer.initTexture !== 'function') return;
+  const partMeshes = meshes ?? collectRootMeshes(root);
+  uploadTerrainArrayTextures(root, renderer, worldRoot, partMeshes);
   const ud = worldRoot?.userData as { __ashfoxInitedTexs?: Set<THREE.Texture> } | undefined;
   const seen = ud ? (ud.__ashfoxInitedTexs ??= new Set<THREE.Texture>()) : new Set<THREE.Texture>();
-  for (const mesh of meshes ?? collectRootMeshes(root)) {
+  for (const mesh of partMeshes) {
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const mat of mats) {
       if (!mat) continue;
-      const isArrBound = Boolean(
-        (mat.userData as { __ashfoxTerrainArr?: unknown }).__ashfoxTerrainArr,
-      );
+      const isArrBound = isArrayBoundMaterial(mat);
       for (const val of Object.values(mat)) {
         const tex = val as THREE.Texture | null | undefined;
         if (!tex?.isTexture || seen.has(tex)) continue;
-        const std = mat as THREE.MeshStandardMaterial;
-        if (
-          isArrBound &&
-          (tex === std.map ||
-            tex === std.roughnessMap ||
-            tex === std.metalnessMap ||
-            tex === std.normalMap)
-        )
-          continue;
+        if (isDetachedArraySlot(mat, tex, isArrBound)) continue;
         seen.add(tex);
         renderer.initTexture(tex);
       }
@@ -956,10 +1008,7 @@ export function initPartTextures(
   )?.__ashfoxArrCache;
   if (arrCache) {
     for (const arrTex of arrCache.values()) {
-      if (!seen.has(arrTex)) {
-        seen.add(arrTex);
-        renderer.initTexture(arrTex);
-      }
+      seen.add(arrTex);
     }
   }
 }
