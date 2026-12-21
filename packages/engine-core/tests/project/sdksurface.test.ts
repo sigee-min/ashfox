@@ -15,6 +15,8 @@ import { DEFAULT_ASHFOX_SETTINGS, resolveSettings } from '../../src/settings';
 import { terrainAtlasSpec } from '../../src/export/targets/gltf/world/worldAtlasSpec';
 import { surfaceSampler } from '../../src/textures/surface/surfaceField';
 import { bakePbrSurfaceTile } from '../../src/textures/surface/pbrPack';
+import { tileSurfaceNormals } from '../../src/textures/surface/normals';
+import { classifyMaterialSymmetry } from '../../src/textures/surface/materials/shared';
 import { srgbChannelToLinear, srgbFromHex, toLinear } from '../../src/textures/colorSpace';
 import { writeSobelNormal } from '../../src/textures/procedural/noise';
 import { testLayer } from '../support/atlas';
@@ -750,11 +752,15 @@ for (const rows of [8, 12, 5]) {
     const b = bakeSurfaceTexture(r, 256);
     assert.ok(r.size === 256 && b.basinPotential.some((v) => v > 0.2), `${id} basins`);
     assert.deepEqual(b.basinPotential, bakeSurfaceTexture(r, 256).basinPotential);
-    for (let i = 0; i < 256; i += 16)
+    const samp = surfaceSampler(r, DEFAULT_ASHFOX_SETTINGS.blocks, 256);
+    for (let i = 0; i < 256; i += 16) {
+      const t = (i + 0.5) / 256;
       assert.ok(
-        Math.abs(b.height[i]! - b.height[65280 + i]!) < 0.015 &&
-          Math.abs(b.height[i * 256]! - b.height[i * 256 + 255]!) < 0.015,
+        Math.abs(samp(0, t).height - samp(1, t).height) < 1e-6 &&
+          Math.abs(samp(t, 0).height - samp(t, 1).height) < 1e-6,
+        `${id} periodic seam`,
       );
+    }
   }
   const base = worldRecipes.get('cobble_road_texture')!;
   const flat = {
@@ -970,7 +976,8 @@ for (const rows of [8, 12, 5]) {
   assert.equal(resolveSettings({ world: { terrainTilePx: 256 } }).world.terrainTilePx, 256);
   const fullGrid = sourceTable(testSurfaceCatalog).draftSpec;
   assert.ok(fullGrid.cols * fullGrid.rows >= testSurfaceCatalog.surfaces.length);
-  assert.throws(() => terrainAtlasSpec(512, 65), /4096/);
+  assert.equal(terrainAtlasSpec(512, 67).height, 4608);
+  assert.throws(() => terrainAtlasSpec(512, 73), /4608/);
   const birch = structRecipes.get('arch_birch_log_texture')!;
   const b256 = bakePbrSurfaceTile(birch, 256);
   const b512 = bakePbrSurfaceTile(birch, 512);
@@ -998,4 +1005,59 @@ for (const rows of [8, 12, 5]) {
     }
     assert.ok(e512 > eUp * 1.05, `${id} native 512px detail must exceed upscaled 256px`);
   }
+}
+
+// #3371: C4 neutral blocks, covariant normals, isotropy, masonry caps & world policy.
+{
+  const tbl = sourceTable(testSurfaceCatalog);
+  const ids = [
+    'cobble_road',
+    'dirt',
+    'beach_sand',
+    'arch_plaster_clean',
+    'concrete_slab',
+    'alpine_rock',
+    'riverbed_pebble',
+    'arch_chiseled_stone',
+    'stone_bricks',
+    'bricks',
+  ] as const;
+  for (const id of ids) {
+    const idx = tbl.index(id);
+    const layer = tbl.layers[idx]!;
+    const capSlot = tbl.traits[idx]!.cap;
+    const isCap = id === 'stone_bricks' || id === 'bricks';
+    assert.ok(
+      layer.variation === 'none' && layer.triplanar && (capSlot !== undefined) === isCap,
+      id,
+    );
+    const rec = isCap ? tbl.records[capSlot!]! : tbl.records[idx]!;
+    if (rec.recipe.schema === 'leaf_cluster') continue;
+    const s = bakePbrSurfaceTile(rec.recipe.value, 512, undefined, 1, rec.value.material, isCap);
+    const nrm = tileSurfaceNormals(rec.id, new Map([[rec.id, s]]));
+    assert.equal(
+      isCap || classifyMaterialSymmetry(rec.recipe.value.layers, rec.value.material) === 'neutral',
+      true,
+    );
+    let [gx2, gy2] = [0, 0];
+    for (let y = 0; y < 512; y += 4)
+      for (let x = 0; x < 512; x += 4) {
+        const [i, j] = [y * 512 + x, x * 512 + (511 - y)];
+        const [ex, ey, ez] = [nrm[i * 3 + 1]!, -nrm[i * 3]!, nrm[i * 3 + 2]!];
+        assert.ok(
+          Math.abs(s.height[i]! - s.height[j]!) < 1e-5 &&
+            Math.abs(s.roughness[i]! - s.roughness[j]!) < 1e-5 &&
+            s.rgba[i * 4] === s.rgba[j * 4],
+          `${id} C4`,
+        );
+        assert.ok(
+          Math.hypot(nrm[j * 3]! - ex, nrm[j * 3 + 1]! - ey, nrm[j * 3 + 2]! - ez) < 1e-3,
+          `${id} normal`,
+        );
+        gx2 += (s.height[y * 512 + ((x + 1) & 511)]! - s.height[i]!) ** 2;
+        gy2 += (s.height[((x + 1) & 511) * 512 + (511 - y)]! - s.height[j]!) ** 2;
+      }
+    if (gy2 > 0) assert.ok(Math.abs(gx2 / gy2 - 1) < 0.05, `${id} isotropy ${gx2 / gy2}`);
+  }
+  assert.notEqual(tbl.layers[tbl.index('grass_top')]!.variation, 'none', 'directional grass kept');
 }

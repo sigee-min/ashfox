@@ -28,6 +28,10 @@ import { tileSurfaceNormals, type TileSurface } from '../../src/textures/surface
 import { wrapIdx } from '../../src/textures/surface/materials/shared';
 import { surfaceSampler } from '../../src/textures/surface/surfaceField';
 import { testAtlas, testLayer } from '../support/atlas';
+import {
+  checkTerrainAtlasGrid,
+  sliceAtlasToArrayBuffer,
+} from '../../../library/sdk/three/core/worldWaterMath';
 import { terrainAtlasSpec } from '../../src/export/targets/gltf/world/worldAtlasSpec';
 import { emitGlslCore, gf, gv, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
 import { glbDecoderReady, parseGlb, readAccessor, type BufferViewCache } from '../support/glb';
@@ -601,8 +605,20 @@ registerTest(
 
 // W1-B: 512px resolution limits, PBR PNG pack round-trip, validation, guttered mip bleed, native detail.
 {
-  assert.equal(terrainAtlasSpec(512, 64).width, 4096);
-  assert.throws(() => terrainAtlasSpec(512, 65), /4096/);
+  assert.deepEqual(
+    [64, 65, 67, 72].map((n) => terrainAtlasSpec(512, n).height),
+    [4096, 4608, 4608, 4608],
+  );
+  assert.throws(() => terrainAtlasSpec(512, 73), /4608/);
+  assert.throws(() => checkTerrainAtlasGrid(4608, 4608, 9, 9, 512, 72));
+  assert.throws(() => checkTerrainAtlasGrid(4096, 4608, 8, 9, 512, 73));
+  const atlas67 = new Uint8Array(4096 * 4608 * 4);
+  atlas67.set([0xde, 0xad, 0xbe, 0xef], (8 * 512 * 4096 + 2 * 512) * 4);
+  const sliced67 = sliceAtlasToArrayBuffer(atlas67, 4096, 4608, 8, 512, 67);
+  assert.deepEqual(
+    [...sliced67.subarray(66 * 1048576, 66 * 1048576 + 4)],
+    [0xde, 0xad, 0xbe, 0xef],
+  );
   const mkPng = (
     w: number,
     h: number,

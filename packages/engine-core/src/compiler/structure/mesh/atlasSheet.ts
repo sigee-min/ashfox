@@ -23,6 +23,11 @@ import { packTileGrid } from '../../../textures/atlas/pack';
 import { clamp01, clampByte, compareText } from '@ashfox/internal-contracts';
 import { layerMetadata } from '../../surface/layer';
 import { surfaceOf, type SurfaceCatalog } from '../../surface/surfaceLookup';
+import {
+  MASONRY_CAP_SUFFIX,
+  baseTileId,
+  isMasonryCapTile,
+} from '../../../textures/surface/materials/shared';
 
 const blitSurface = (
   dst: SheetBuffers,
@@ -160,7 +165,7 @@ const cloneTex = (asset: TextureAsset): TextureAsset => ({ ...asset, source: { .
 const atlasSlots = (tileIds: readonly string[], catalog: SurfaceCatalog) => {
   const visible = new Set(tileIds);
   for (const id of visible) {
-    const border = surfaceOf(catalog, id).value.border;
+    const border = surfaceOf(catalog, baseTileId(id)).value.border;
     if (border) visible.add(border);
   }
   const sorted: string[] = [];
@@ -168,10 +173,11 @@ const atlasSlots = (tileIds: readonly string[], catalog: SurfaceCatalog) => {
   const aliases = new Map<string, string>();
   const bySurface = new Map<string, number>();
   for (const id of [...visible].sort(compareText)) {
-    const surface = surfaceOf(catalog, id).id;
-    const slot = bySurface.get(surface) ?? sorted.length;
+    const surfaceKey =
+      surfaceOf(catalog, baseTileId(id)).id + (isMasonryCapTile(id) ? MASONRY_CAP_SUFFIX : '');
+    const slot = bySurface.get(surfaceKey) ?? sorted.length;
     if (slot === sorted.length) {
-      bySurface.set(surface, slot);
+      bySurface.set(surfaceKey, slot);
       sorted.push(id);
     } else aliases.set(id, sorted[slot]!);
     slots.set(id, slot);
@@ -209,7 +215,7 @@ const buildPackedLayerAtlas = (
     width,
     height,
     layer === 'cutout' ? 0 : 255,
-    Math.max(...sorted.map((id) => surfaceOf(catalog, id).recipe.value.relief)),
+    Math.max(...sorted.map((id) => surfaceOf(catalog, baseTileId(id)).recipe.value.relief)),
   );
   const layerRects: [string, AtlasSubRect][] = [];
   for (const tileId of sorted) {
@@ -236,7 +242,7 @@ const buildPackedLayerAtlas = (
     const { x, y } = layout.placements.get(id)!;
     return {
       rect: [x / width, y / height, tilePx / width, tilePx / height] as const,
-      layer: layerMetadata(surfaceOf(catalog, id), slots),
+      layer: layerMetadata(surfaceOf(catalog, baseTileId(id)), slots),
     };
   });
   const asset = { ...sheet.encode(textureId, layer, true), surfaceTiles };
@@ -289,8 +295,8 @@ const buildSingleTileTexture = (
       {
         rect: [0, 0, 1, 1] as const,
         layer: layerMetadata(
-          surfaceOf(catalog, tileId),
-          new Map([[surfaceOf(catalog, tileId).value.border ?? '', -1]]),
+          surfaceOf(catalog, baseTileId(tileId)),
+          new Map([[surfaceOf(catalog, baseTileId(tileId)).value.border ?? '', -1]]),
         ),
       },
     ],

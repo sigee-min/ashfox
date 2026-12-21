@@ -7,7 +7,17 @@ import { srgbFromHex, toLinear } from '../colorSpace';
 import type { LinearTriple } from '../procedural/contract';
 import { fract, mixRgb, periodicFbm2, periodicVoronoi2 } from '../procedural/noise';
 import { compileStructuredMaterial, sampleDenseGrass, type MaterialContext } from './materials';
-import { ROUGHNESS_REF, quantizeRgb, scaleRgb, type MaterialSample } from './materials/shared';
+import {
+  ROUGHNESS_REF,
+  c4Fbm2,
+  classifyMaterialSymmetry,
+  evalVoronoiGrid,
+  getVoronoiGrid,
+  quantizeRgb,
+  scaleRgb,
+  type MaterialSample,
+  type VoronoiOut,
+} from './materials/shared';
 
 type Recipe = RecordEntry<'surface_texture'>['value'];
 type RawLayer = Recipe['layers'][number];
@@ -542,12 +552,52 @@ const SUBSTRATE_LAYERS: readonly Layer[] = [
   { ...SUBSTRATE_LAYER_BASE, kernel: 'fbm', scale: 25, width: 1, amount: 0.35 },
 ];
 
+const kernelVorOut: VoronoiOut = { f1Sq: 0, f2Sq: 0, f1: 0, edge: 0, cellHash: 0, cellHash2: 0 };
+
+const buildC4LayerField = (layer: Layer, layerSeed: number, w: number): Field | null => {
+  if (layer.kernel === 'fbm') return (u, v) => c4Fbm2(u, v, layer.scale, layer.octaves, layerSeed);
+  if (layer.kernel === 'speckle') return (u, v) => c4Fbm2(u, v, layer.scale, 1, layerSeed);
+  if (layer.kernel === 'blotch')
+    return (u, v) => smoothstep(0.3, 0.7, c4Fbm2(u, v, layer.scale, 3, layerSeed));
+  if (layer.kernel === 'voronoi') {
+    const grid = getVoronoiGrid(layer.scale, layer.scale, 0.85, layerSeed, true);
+    return (u, v) => {
+      evalVoronoiGrid(u, v, grid, kernelVorOut, true);
+      return 1 - clamp01(kernelVorOut.f1);
+    };
+  }
+  if (layer.kernel === 'cracks') {
+    const grid = getVoronoiGrid(layer.scale, layer.scale, 0.85, layerSeed, true);
+    const depth = layer.joint_depth;
+    return (u, v) => {
+      evalVoronoiGrid(u, v, grid, kernelVorOut, false);
+      return 0.5 - depth * (1 - smoothstep(0, w, kernelVorOut.edge));
+    };
+  }
+  if (layer.kernel !== 'micro_fracture') return null;
+  const s = Math.max(1, Math.round(layer.scale));
+  const density = layer.fracture_density ?? 0.35;
+  const depth = layer.joint_depth;
+  const g1 = getVoronoiGrid(s, s, 0.9, layerSeed, true);
+  const g2 = getVoronoiGrid(s * 2, s * 2, 0.92, layerSeed + 157, true);
+  return (u, v) => {
+    evalVoronoiGrid(u, v, g1, kernelVorOut, false);
+    const crack1 = 1 - smoothstep(0, Math.max(0.003, w * 1.1), kernelVorOut.edge);
+    const branchMask = smoothstep(1 - clamp01(density), 1, kernelVorOut.cellHash2);
+    evalVoronoiGrid(u, v, g2, kernelVorOut, false);
+    const crack2 =
+      branchMask * (1 - smoothstep(0, Math.max(0.002, w * 0.75), kernelVorOut.edge)) * 0.65;
+    return clamp01(0.5 - Math.max(crack1, crack2) * depth * 0.68);
+  };
+};
+
 const weightedField = (
   layers: readonly Layer[],
   indices: readonly number[],
   seed: number,
   size: number,
   noiseScale: number,
+  c4 = false,
 ): Field => {
   const entries = indices.map((idx) => {
     const layer = layers[idx]!;
@@ -555,15 +605,16 @@ const weightedField = (
       layer.kernel === 'bricks' || layer.kernel === 'masonry_bevel'
         ? (layer.rows ?? 2 * layer.scale)
         : layer.scale;
+    const w = (layer.width * unitScale) / size;
+    const layerSeed = seed + idx * 103;
+    const field =
+      (c4 ? buildC4LayerField(layer, layerSeed, w) : null) ??
+      surfaceKernels[layer.kernel](layer, layerSeed, w);
     return {
       weight: layer.amount,
       isNoise: NOISE_KERNELS.has(layer.kernel),
       isExact: isPeriodicLayer(layer),
-      field: surfaceKernels[layer.kernel](
-        layer,
-        seed + idx * 103,
-        (layer.width * unitScale) / size,
-      ),
+      field,
     };
   });
   const total = entries.reduce((sum, entry) => sum + entry.weight, 0);
@@ -651,12 +702,14 @@ const compileStructuredWithControls = (
   }
   const residualWeight = compiled.residualIndices.reduce((sum, i) => sum + layers[i]!.amount, 0);
   const blend = residualWeight / totalWeight;
+  const c4 = classifyMaterialSymmetry(layers, ctx.surfaceMaterial) === 'neutral';
   const residualField = weightedField(
     layers,
     compiled.residualIndices,
     ctx.seed,
     ctx.size,
     ctx.noiseScale,
+    c4,
   );
   return (u, v) => {
     const raw = compiled.sample(u, v);
@@ -781,6 +834,8 @@ export const surfaceSampler = (
   recipe: RecipeInput,
   blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
   targetSize?: number,
+  surfaceMaterial?: string,
+  masonryCap = false,
 ) => {
   for (const layer of recipe.layers) validateLayer(layer);
   const overhangCount = recipe.layers.filter((layer) => layer.kernel === 'overhang').length;
@@ -810,6 +865,8 @@ export const surfaceSampler = (
     size: effectiveSize,
     quantizeSteps,
     noiseScale,
+    surfaceMaterial,
+    masonryCap,
   };
 
   const overhangIdx = layers.findIndex((layer) => layer.kernel === 'overhang');
@@ -828,12 +885,14 @@ export const surfaceSampler = (
   });
   if (structured) return structured;
 
+  const c4 = classifyMaterialSymmetry(layers, surfaceMaterial) === 'neutral';
   const sample = weightedField(
     layers,
     layers.map((_layer, i) => i),
     recipe.seed,
     effectiveSize,
     noiseScale,
+    c4,
   );
   return (u: number, v: number) => {
     const height = clamp01(0.5 + (sample(u, v) - 0.5) * contrast);

@@ -10,6 +10,11 @@ import {
 export { surfaceOf };
 import { compareText } from '@ashfox/internal-contracts';
 import { layerMetadata, resolveLayer } from '../../../../compiler/surface/layer';
+import {
+  classifyMaterialSymmetry,
+  hasMasonryCapSurface,
+  masonryCapTileId,
+} from '../../../../textures/surface/materials/shared';
 
 import { DEFAULT_ASHFOX_SETTINGS, type TerrainTilePx } from '../../../../settings';
 import { terrainAtlasSpec } from './worldAtlasSpec';
@@ -81,13 +86,32 @@ const expandChoices = (record: Surface): Surface[] =>
       },
     };
   });
-const traitsOf = ({ value, recipe }: Surface, indices: ReadonlyMap<string, number>) => {
-  const ref = (id: string | undefined) => (id ? resolveLayer(indices, id) : undefined);
+const makeCapRecord = (record: Surface): Surface => ({
+  ...record,
+  id: masonryCapTileId(record.id),
+  value: {
+    ...record.value,
+    variants: 1,
+    tiles: record.value.tiles.map(masonryCapTileId),
+    leaf_blocks: [],
+    side: undefined,
+    opaque: undefined,
+  },
+});
+
+const traitsOf = ({ id, value, recipe }: Surface, indices: ReadonlyMap<string, number>) => {
+  const ref = (name: string | undefined) => (name ? resolveLayer(indices, name) : undefined);
+  const symmetry =
+    recipe.schema === 'leaf_cluster'
+      ? ('directional' as const)
+      : classifyMaterialSymmetry(recipe.value.layers, value.material);
   return {
     side: ref(value.side),
+    cap: indices.get(masonryCapTileId(id)),
     opaque: ref(value.opaque),
     paneLod: ref(value.pane_lod),
-    flipV: value.flip_v,
+    flipV: symmetry === 'directional' && value.flip_v,
+    symmetry,
     hosts: value.hosts,
     verge: value.verge,
     emitsLight: value.emits_light,
@@ -112,9 +136,10 @@ const sourceTables = new WeakMap<Catalog, ReturnType<typeof buildSourceTable>>()
 const buildSourceTable = (world: Catalog) => {
   // Keep source slots grouped by declaring module. Packed chunks still sort visible IDs globally.
   surfaceIndex(world);
-  const records = [...world.surfaces]
+  const baseRecords = [...world.surfaces]
     .sort((a, b) => compareText(a.file, b.file) || compareText(a.id, b.id))
     .flatMap(expandChoices);
+  const records = [...baseRecords, ...baseRecords.filter(hasMasonryCapSurface).map(makeCapRecord)];
   if (records.length > 65535)
     throw new SourceFailureError([
       {
@@ -184,7 +209,7 @@ export const buildSurfaceRegistry = (
   const table = sourceTable(world);
   const recordFor = (id: string) => table.records[table.index(id)]!;
   const names = new Set([...used].map((id) => recordFor(id).id));
-  for (const id of names) {
+  for (const id of [...names]) {
     const { border } = recordFor(id).value;
     if (border) names.add(surfaceOf(world, border).id);
   }

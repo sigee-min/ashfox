@@ -1,3 +1,8 @@
+import {
+  MAX_SURFACE_ATLAS_BYTES,
+  MAX_SURFACE_ATLAS_LONG_PX,
+  MAX_SURFACE_ATLAS_PX,
+} from '../../spec/surface';
 import type { AshfoxTerrainSurfaceLayerMeta } from './worldSurface';
 export interface AshfoxTerrainEmissiveLayer {
   readonly layer: number;
@@ -76,9 +81,6 @@ export function computeUnderwaterBlend(
   return t * t * (3 - 2 * t);
 }
 
-// Bound both canvas readback and packed RGBA8 storage to a 4096² atlas per map.
-const MAX_TERRAIN_ATLAS_BYTES = 4096 * 4096 * 4;
-
 export function checkTerrainAtlasGrid(
   width: number,
   height: number,
@@ -90,11 +92,13 @@ export function checkTerrainAtlasGrid(
   const dimensions = [width, height, cols, rows, tilePx, layerCount];
   if (
     !dimensions.every((n) => Number.isSafeInteger(n) && n > 0) ||
-    width * height * 4 > MAX_TERRAIN_ATLAS_BYTES ||
+    Math.min(width, height) > MAX_SURFACE_ATLAS_PX ||
+    Math.max(width, height) > MAX_SURFACE_ATLAS_LONG_PX ||
+    width * height * 4 > MAX_SURFACE_ATLAS_BYTES ||
     cols * tilePx > width ||
     rows * tilePx > height ||
     layerCount > cols * rows ||
-    layerCount * tilePx * tilePx * 4 > MAX_TERRAIN_ATLAS_BYTES
+    layerCount * tilePx * tilePx * 4 > MAX_SURFACE_ATLAS_BYTES
   )
     throw new Error('Invalid terrain atlas dimensions');
 }

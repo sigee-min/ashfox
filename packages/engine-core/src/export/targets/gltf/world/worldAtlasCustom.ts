@@ -1,4 +1,4 @@
-import { clamp01 } from '@ashfox/internal-contracts';
+import { clamp01, crc32 } from '@ashfox/internal-contracts';
 import type { WorldSurface } from '../../../../compiler/surface/surfaces';
 import { resolveSurfaceDescriptor } from '../../../../compiler/surface/layer';
 import {
@@ -11,10 +11,73 @@ import {
   bakePbrSurfaceTile,
   resolvePbrMapPack,
 } from '../../../../textures/surface/pbrPack';
+import { baseTileId, isMasonryCapTile } from '../../../../textures/surface/materials/shared';
 import { tileSurfaceNormals, type TileSurface } from '../../../../textures/surface/normals';
 import type { Texture } from '../../../../textures/surface/surfaceField';
+import { zlibDeflateFixed } from '../../../../textures/textureRecipe/pngDeflate';
 import { encodeAtlasPng } from '../material/atlasPack';
-import { terrainAtlasSpec, type TerrainAtlasSpec } from './worldAtlasSpec';
+import {
+  MAX_SURFACE_ATLAS_BYTES,
+  MAX_SURFACE_ATLAS_LONG_PX,
+  MAX_SURFACE_ATLAS_PX,
+  terrainAtlasSpec,
+  type TerrainAtlasSpec,
+} from './worldAtlasSpec';
+
+const PNG_SIG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+
+const writePngChunk = (
+  out: Uint8Array,
+  view: DataView,
+  off: number,
+  type: string,
+  data: Uint8Array,
+) => {
+  view.setUint32(off, data.length);
+  for (let i = 0; i < 4; i += 1) out[off + 4 + i] = type.charCodeAt(i);
+  out.set(data, off + 8);
+  view.setUint32(off + 8 + data.length, crc32(out, off + 4, off + 8 + data.length));
+  return off + 12 + data.length;
+};
+
+/** Encodes a terrain atlas PNG within the spec limits (reuses canonical encoder up to 4096^2). */
+const encodeTerrainAtlasPng = (width: number, height: number, rgba: Uint8Array): Uint8Array => {
+  if (width <= MAX_SURFACE_ATLAS_PX && height <= MAX_SURFACE_ATLAS_PX) {
+    return encodeAtlasPng(width, height, rgba);
+  }
+  if (
+    Math.min(width, height) > MAX_SURFACE_ATLAS_PX ||
+    Math.max(width, height) > MAX_SURFACE_ATLAS_LONG_PX ||
+    width * height * 4 > MAX_SURFACE_ATLAS_BYTES
+  ) {
+    throw new RangeError(`Terrain atlas ${width}x${height} exceeds PNG limit.`);
+  }
+  const rowBytes = width * 4;
+  const scanlines = new Uint8Array((rowBytes + 1) * height);
+  for (let y = 0; y < height; y += 1) {
+    const src = y * rowBytes;
+    const dst = y * (rowBytes + 1);
+    scanlines[dst] = 1;
+    for (let x = 0; x < 4; x += 1) scanlines[dst + 1 + x] = rgba[src + x]!;
+    for (let x = 4; x < rowBytes; x += 1) {
+      scanlines[dst + 1 + x] = (rgba[src + x]! - rgba[src + x - 4]!) & 0xff;
+    }
+  }
+  const idat = zlibDeflateFixed(scanlines);
+  const ihdr = new Uint8Array(13);
+  const iv = new DataView(ihdr.buffer);
+  iv.setUint32(0, width);
+  iv.setUint32(4, height);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const out = new Uint8Array(8 + 12 + 13 + 12 + idat.length + 12);
+  out.set(PNG_SIG, 0);
+  const view = new DataView(out.buffer);
+  let off = writePngChunk(out, view, 8, 'IHDR', ihdr);
+  off = writePngChunk(out, view, off, 'IDAT', idat);
+  writePngChunk(out, view, off, 'IEND', new Uint8Array(0));
+  return out;
+};
 
 /** Ownership of atlas PNG backing bytes after one world bundle build. */
 export interface WorldAtlasPng {
@@ -176,7 +239,8 @@ const tileKeyOf = (
   const mapSig = pbrMaps
     ? `${pbrMaps.digests.albedo}:${pbrMaps.digests.normal}:${pbrMaps.digests.height}:${pbrMaps.digests.orm}`
     : 'proc';
-  return `${recipe.file}#${recipe.id}\u0000${desc.reliefDepthM}\u0000${desc.legacyHeightScale}\u0000${tilePx}\u0000${mapSig}`;
+  const capTag = isMasonryCapTile(record.id) ? 'cap' : 'wall';
+  return `${recipe.file}#${baseTileId(recipe.id)}\u0000${capTag}\u0000${desc.reliefDepthM}\u0000${desc.legacyHeightScale}\u0000${tilePx}\u0000${mapSig}`;
 };
 
 const getOrBuildXMap = (
@@ -241,7 +305,14 @@ const packAtlasWithGutter = (
         : (desc.reliefDepthM * desc.legacyHeightScale) / recipe.value.relief;
       const surface = pbrMaps
         ? resolvePbrMapPack(pbrMaps.bytes, tilePx, desc.reliefDepthM, desc.legacyHeightScale)
-        : bakePbrSurfaceTile(recipe.value as Texture, tilePx, blocks, bakeScale);
+        : bakePbrSurfaceTile(
+            recipe.value as Texture,
+            tilePx,
+            blocks,
+            bakeScale,
+            value.material,
+            isMasonryCapTile(record.id),
+          );
       singleSurface.set(tile, surface);
       const normals = tileSurfaceNormals(tile, singleSurface, normalStrength);
       singleSurface.clear();
@@ -266,7 +337,7 @@ const packAtlasWithGutter = (
   sources.clear();
   xMaps.clear();
   const encode = (rgba: Uint8Array): WorldAtlasPng => ({
-    bytes: encodeAtlasPng(spec.width, spec.height, rgba),
+    bytes: encodeTerrainAtlasPng(spec.width, spec.height, rgba),
     ownership: 'disposable',
   });
   const baseColorPng = encode(baseRgba);
