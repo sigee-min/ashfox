@@ -304,63 +304,87 @@ vec4 ashfoxEvalCloudVolume(
   float nyquistWeight = 1.0 - smoothstep(0.09, 0.24, stepLen * invScale);
 
   // Deterministic uniform strata with trapezoidal boundary/gradient midpoint refinement (zero jitter, zero skips).
+  // Single density and light call sites keep shader IR compact for software LLVM JIT without altering output.
   float trans = 1.0;
   vec3 scatter = vec3(0.0);
   float prevD = 0.0;
   vec3 prevCol = vec3(0.0);
   float prevT = span.x;
-  for (int i = 0; i < 128; i++) {
-    if (i >= steps || trans < 0.004) break;
-    float t = span.x + (float(i) + 0.5) * stepLen;
-    vec3 worldP = camPos + dir * t;
-    float h01 = clamp((ashfoxCloudShellAlt(worldP, camPos) - baseAlt) / slabThick, 0.0, 1.0);
-    // Keep foreground/midground hero clouds crisply carved while suppressing far horizon shimmer and step slicing.
-    float detailWeight = (1.0 - smoothstep(850.0, 2200.0, t)) * nyquistWeight;
-    float d = ashfoxSampleCloudDensity(worldP * invScale + windOffset, h01, cov, optDensity, stormDeck, detailWeight);
-    if (d <= 0.002 && prevD <= 0.002) {
-      prevD = 0.0;
-      prevT = t;
-      continue;
-    }
-    float segLen = i == 0 ? (t - span.x) : (t - prevT);
-    bool edgeCross = i > 0 && ((prevD <= 0.002 && d > 0.002) || (prevD > 0.002 && d <= 0.002));
-    bool steepJump = i > 0 && abs(d - prevD) * segLen * sigmaEff > 0.30;
-    if ((edgeCross || steepJump) && refineBudget > 0 && trans > 0.04) {
-      refineBudget -= 1;
-      float tMid = 0.5 * (prevT + t);
-      vec3 wpMid = camPos + dir * tMid;
-      float hMid = clamp((ashfoxCloudShellAlt(wpMid, camPos) - baseAlt) / slabThick, 0.0, 1.0);
-      float dwMid = (1.0 - smoothstep(850.0, 2200.0, tMid)) * nyquistWeight;
-      float dMid = ashfoxSampleCloudDensity(wpMid * invScale + windOffset, hMid, cov, optDensity, stormDeck, dwMid);
-      vec3 colMid = dMid > 0.002
-        ? ashfoxEvalCloudLit(wpMid, hMid, dwMid, camPos, lightDir, baseAlt, slabThick, invScale, windOffset, cov, optDensity, stormDeck, sigmaEff, lSteps, p0, p1, p2, backMask, ambBase, litColor)
-        : vec3(0.0);
-      float halfLen = 0.5 * segLen;
-      float tau0 = 0.5 * (prevD + dMid) * halfLen * sigmaEff;
-      if (tau0 > 0.0001) {
-        float st0 = exp(-tau0);
-        vec3 c0 = (prevD > 0.002 && dMid > 0.002) ? 0.5 * (prevCol + colMid) : (dMid > 0.002 ? colMid : prevCol);
-        scatter += trans * c0 * (1.0 - st0);
-        trans *= st0;
+  bool hasPrev = false;
+  int i = 0;
+  int phase = 0;
+  float pendingT = 0.0;
+  float pendingD = 0.0;
+  float pendingH = 0.0;
+  float pendingDw = 0.0;
+  vec3 pendingWp = vec3(0.0);
+  for (int iter = 0; iter < 132; iter++) {
+    if (trans < 0.004 || (phase == 0 && i >= steps)) break;
+    float t = 0.0;
+    vec3 worldP = vec3(0.0);
+    float h01 = 0.0;
+    float detailWeight = 0.0;
+    float d = 0.0;
+    if (phase == 2) {
+      phase = 0;
+      t = pendingT;
+      worldP = pendingWp;
+      h01 = pendingH;
+      detailWeight = pendingDw;
+      d = pendingD;
+    } else {
+      if (phase == 1) {
+        t = 0.5 * (prevT + pendingT);
+      } else {
+        t = span.x + (float(i) + 0.5) * stepLen;
+        i += 1;
       }
-      prevD = dMid;
-      prevCol = colMid;
-      segLen = halfLen;
-      if (trans < 0.004) break;
+      worldP = camPos + dir * t;
+      h01 = clamp((ashfoxCloudShellAlt(worldP, camPos) - baseAlt) / slabThick, 0.0, 1.0);
+      // Keep foreground/midground hero clouds crisply carved while suppressing far horizon shimmer and step slicing.
+      detailWeight = (1.0 - smoothstep(850.0, 2200.0, t)) * nyquistWeight;
+      d = ashfoxSampleCloudDensity(worldP * invScale + windOffset, h01, cov, optDensity, stormDeck, detailWeight);
+      if (phase == 0) {
+        if (d <= 0.002 && prevD <= 0.002) {
+          prevD = 0.0;
+          prevT = t;
+          hasPrev = true;
+          continue;
+        }
+        if (hasPrev && refineBudget > 0 && trans > 0.04) {
+          float segCheck = t - prevT;
+          bool edgeCross = (prevD <= 0.002 && d > 0.002) || (prevD > 0.002 && d <= 0.002);
+          bool steepJump = abs(d - prevD) * segCheck * sigmaEff > 0.30;
+          if (edgeCross || steepJump) {
+            refineBudget -= 1;
+            pendingT = t;
+            pendingWp = worldP;
+            pendingH = h01;
+            pendingDw = detailWeight;
+            pendingD = d;
+            phase = 1;
+            continue;
+          }
+        }
+      } else {
+        phase = 2;
+      }
     }
+    float segLen = hasPrev ? (t - prevT) : (t - span.x);
     vec3 sampleCol = d > 0.002
       ? ashfoxEvalCloudLit(worldP, h01, detailWeight, camPos, lightDir, baseAlt, slabThick, invScale, windOffset, cov, optDensity, stormDeck, sigmaEff, lSteps, p0, p1, p2, backMask, ambBase, litColor)
       : vec3(0.0);
-    float tau = (i == 0 ? 0.5 * d : 0.5 * (prevD + d)) * segLen * sigmaEff;
+    float tau = (hasPrev ? 0.5 * (prevD + d) : 0.5 * d) * segLen * sigmaEff;
     if (tau > 0.0001) {
       float stepTrans = exp(-tau);
-      vec3 segCol = (i > 0 && prevD > 0.002 && d > 0.002) ? 0.5 * (prevCol + sampleCol) : (d > 0.002 ? sampleCol : prevCol);
+      vec3 segCol = (hasPrev && prevD > 0.002 && d > 0.002) ? 0.5 * (prevCol + sampleCol) : (d > 0.002 ? sampleCol : prevCol);
       scatter += trans * segCol * (1.0 - stepTrans);
       trans *= stepTrans;
     }
     prevD = d;
     prevCol = sampleCol;
     prevT = t;
+    hasPrev = true;
   }
   if (trans >= 0.004 && prevD > 0.002) {
     float tailTau = 0.5 * prevD * max(span.y - prevT, 0.0) * sigmaEff;

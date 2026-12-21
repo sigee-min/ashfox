@@ -49,49 +49,36 @@ float ashfoxPerlin3(vec3 p) {
 }
 
 // Exact nearest-octant-first 3D Worley F1 cellular noise in [0, 1].
-// Every cell feature point sits in [0.075, 0.925]^3, so exact per-axis lower bounds safely
-// skip unreachable cells with bit-identical output to checking all 27 neighbors.
+// Evaluates the 8 near-octant cells in a compact loop, exits early when minD2 <= farMin^2,
+// and falls through to the 19 far cells only when needed (2 hash call sites for fast LLVM JIT).
 float ashfoxWorley3(vec3 p) {
   vec3 cell = floor(p);
   vec3 f = fract(p);
   vec3 base = 0.075 - f;
   vec3 nearMask = step(vec3(0.5), f);
   vec3 s = nearMask * 2.0 - 1.0;
-  vec3 pt = ashfoxHash33(cell) * 0.85 + base;
-  float minD2 = min(1.0, dot(pt, pt));
-  vec3 dNear = mix(f + 0.075, 1.075 - f, nearMask);
+  float minD2 = 1.0;
+  for (int z = 0; z <= 1; z++) {
+    for (int y = 0; y <= 1; y++) {
+      for (int x = 0; x <= 1; x++) {
+        vec3 off = vec3(float(x), float(y), float(z)) * s;
+        vec3 pt = off + ashfoxHash33(cell + off) * 0.85 + base;
+        minD2 = min(minD2, dot(pt, pt));
+      }
+    }
+  }
   vec3 dFar = mix(1.075 - f, f + 0.075, nearMask);
-  vec3 dn2 = dNear * dNear;
-  vec3 df2 = dFar * dFar;
-  if (dn2.x < minD2) { pt = vec3(s.x, 0.0, 0.0) + ashfoxHash33(cell + vec3(s.x, 0.0, 0.0)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-  if (dn2.y < minD2) { pt = vec3(0.0, s.y, 0.0) + ashfoxHash33(cell + vec3(0.0, s.y, 0.0)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-  if (dn2.z < minD2) { pt = vec3(0.0, 0.0, s.z) + ashfoxHash33(cell + vec3(0.0, 0.0, s.z)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-  if (dn2.x + dn2.y < minD2) { pt = vec3(s.x, s.y, 0.0) + ashfoxHash33(cell + vec3(s.x, s.y, 0.0)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-  if (dn2.x + dn2.z < minD2) { pt = vec3(s.x, 0.0, s.z) + ashfoxHash33(cell + vec3(s.x, 0.0, s.z)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-  if (dn2.y + dn2.z < minD2) { pt = vec3(0.0, s.y, s.z) + ashfoxHash33(cell + vec3(0.0, s.y, s.z)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-  if (dn2.x + dn2.y + dn2.z < minD2) { pt = s + ashfoxHash33(cell + s) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-  float farMin = min(min(df2.x, df2.y), df2.z);
-  if (minD2 <= farMin) return clamp(1.0 - sqrt(minD2), 0.0, 1.0);
-  if (df2.x < minD2) { pt = vec3(-s.x, 0.0, 0.0) + ashfoxHash33(cell + vec3(-s.x, 0.0, 0.0)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-  if (df2.y < minD2) { pt = vec3(0.0, -s.y, 0.0) + ashfoxHash33(cell + vec3(0.0, -s.y, 0.0)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-  if (df2.z < minD2) { pt = vec3(0.0, 0.0, -s.z) + ashfoxHash33(cell + vec3(0.0, 0.0, -s.z)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-  if (df2.x + dn2.y < minD2) { pt = vec3(-s.x, s.y, 0.0) + ashfoxHash33(cell + vec3(-s.x, s.y, 0.0)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-  if (dn2.x + df2.y < minD2) { pt = vec3(s.x, -s.y, 0.0) + ashfoxHash33(cell + vec3(s.x, -s.y, 0.0)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-  if (df2.x + df2.y < minD2) { pt = vec3(-s.x, -s.y, 0.0) + ashfoxHash33(cell + vec3(-s.x, -s.y, 0.0)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-  if (df2.x + dn2.z < minD2) { pt = vec3(-s.x, 0.0, s.z) + ashfoxHash33(cell + vec3(-s.x, 0.0, s.z)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-  if (dn2.x + df2.z < minD2) { pt = vec3(s.x, 0.0, -s.z) + ashfoxHash33(cell + vec3(s.x, 0.0, -s.z)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-  if (df2.x + df2.z < minD2) { pt = vec3(-s.x, 0.0, -s.z) + ashfoxHash33(cell + vec3(-s.x, 0.0, -s.z)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-  if (df2.y + dn2.z < minD2) { pt = vec3(0.0, -s.y, s.z) + ashfoxHash33(cell + vec3(0.0, -s.y, s.z)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-  if (dn2.y + df2.z < minD2) { pt = vec3(0.0, s.y, -s.z) + ashfoxHash33(cell + vec3(0.0, s.y, -s.z)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-  if (df2.y + df2.z < minD2) { pt = vec3(0.0, -s.y, -s.z) + ashfoxHash33(cell + vec3(0.0, -s.y, -s.z)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-  if (farMin + dn2.x < minD2 || farMin + dn2.y < minD2 || farMin + dn2.z < minD2) {
-    if (df2.x + dn2.y + dn2.z < minD2) { pt = vec3(-s.x, s.y, s.z) + ashfoxHash33(cell + vec3(-s.x, s.y, s.z)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-    if (dn2.x + df2.y + dn2.z < minD2) { pt = vec3(s.x, -s.y, s.z) + ashfoxHash33(cell + vec3(s.x, -s.y, s.z)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-    if (dn2.x + dn2.y + df2.z < minD2) { pt = vec3(s.x, s.y, -s.z) + ashfoxHash33(cell + vec3(s.x, s.y, -s.z)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-    if (df2.x + df2.y + dn2.z < minD2) { pt = vec3(-s.x, -s.y, s.z) + ashfoxHash33(cell + vec3(-s.x, -s.y, s.z)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-    if (df2.x + dn2.y + df2.z < minD2) { pt = vec3(-s.x, s.y, -s.z) + ashfoxHash33(cell + vec3(-s.x, s.y, -s.z)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-    if (dn2.x + df2.y + df2.z < minD2) { pt = vec3(s.x, -s.y, -s.z) + ashfoxHash33(cell + vec3(s.x, -s.y, -s.z)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
-    if (df2.x + df2.y + df2.z < minD2) { pt = -s + ashfoxHash33(cell - s) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
+  float farMin = min(min(dFar.x, dFar.y), dFar.z);
+  if (minD2 <= farMin * farMin) return clamp(1.0 - sqrt(minD2), 0.0, 1.0);
+  for (int z = -1; z <= 1; z++) {
+    for (int y = -1; y <= 1; y++) {
+      for (int x = -1; x <= 1; x++) {
+        if (x >= 0 && y >= 0 && z >= 0) continue;
+        vec3 off = vec3(float(x), float(y), float(z)) * s;
+        vec3 pt = off + ashfoxHash33(cell + off) * 0.85 + base;
+        minD2 = min(minD2, dot(pt, pt));
+      }
+    }
   }
   return clamp(1.0 - sqrt(minD2), 0.0, 1.0);
 }
@@ -128,13 +115,14 @@ float ashfoxSampleCloudDensity(
     -0.60, -0.48, 0.64
   );
   vec3 q = ps;
-  float s = 0.54 * ashfoxPerlin3(q);
-  if (s + 0.575 <= sNeedLocal) return 0.0;
-  q = rot * q * 2.08 + vec3(11.3, 5.7, 17.1);
-  s += 0.30 * ashfoxPerlin3(q);
-  if (s + 0.20 <= sNeedLocal) return 0.0;
-  q = rot * q * 2.08 + vec3(7.1, 13.4, 3.9);
-  s += 0.16 * ashfoxPerlin3(q);
+  float s = 0.0;
+  for (int o = 0; o < 3; o++) {
+    float w = o == 0 ? 0.54 : (o == 1 ? 0.30 : 0.16);
+    s += w * ashfoxPerlin3(q);
+    if (o == 0 && s + 0.575 <= sNeedLocal) return 0.0;
+    if (o == 1 && s + 0.20 <= sNeedLocal) return 0.0;
+    if (o < 2) q = rot * q * 2.08 + (o == 0 ? vec3(11.3, 5.7, 17.1) : vec3(7.1, 13.4, 3.9));
+  }
   float perlin = clamp((s - 0.28) / 0.44, 0.0, 1.0);
   if (perlin * profScale <= covLo) return 0.0;
   // Carve crevices out of the connected Perlin convection field instead of adding round Worley spheres.
