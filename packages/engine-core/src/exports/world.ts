@@ -175,3 +175,40 @@ export {
   type PcgIncrementalResult,
   type PcgRegionCache,
 } from '../compiler/world/pcg/invalidation';
+export {
+  PCG_DEFAULT_CELLS_PER_PAGE,
+  PCG_DEFAULT_MAX_IN_FLIGHT_BYTES,
+  createCreditBoundedSink,
+  type PcgArtifactSink,
+  type PcgSinkStats,
+} from '../export/targets/gltf/world/pcg/artifacts';
+export {
+  compilePcgArchetypeRegistry,
+  resolvePlacementSocketWorld,
+  type PcgArchetypeArtifact,
+  type PcgArchetypeRegistry,
+  type PcgArchetypeSocket,
+  type PcgArchetypeSource,
+  type PcgMeshPrimitiveData,
+} from '../export/targets/gltf/world/pcg/archetypes';
+export {
+  decodePcgNavWalkable,
+  encodePcgHeightSidecar,
+  encodePcgNavSidecar,
+  encodePcgTileMeshGlb,
+  validatePcgArtifactSet,
+} from '../export/targets/gltf/world/pcg/sidecars';
+export {
+  compareHlodSummaries,
+  summarizeRegionTile,
+  type PcgRegionSummary,
+} from '../export/targets/gltf/world/pcg/reduce';
+export {
+  publishPcgRegion,
+  type PcgPublishOptions,
+  type PcgPublishResult,
+  type PcgPublishStats,
+  type PcgPublishedState,
+  type PcgTileBakeTask,
+  type PcgTileBakeWorker,
+} from '../export/targets/gltf/world/pcg/publish';
