@@ -479,7 +479,7 @@
       "cognitive": 83
     },
     "packages/library/sdk/three/adapters/v185/pointShadowFace.ts::createPointShadowRenderer": {
-      "cognitive": 48
+      "cognitive": 43
     },
     "packages/library/sdk/three/core/actor.ts::createActorInstance": {
       "lines": 497,
@@ -492,9 +492,6 @@
       "cognitive": 31
     },
     "packages/library/sdk/three/core/hotReload.ts::createHotReloadHandle": {
-      "cognitive": 33
-    },
-    "packages/library/sdk/three/core/post.ts::AshfoxPostGraph/render": {
       "cognitive": 33
     },
     "packages/library/sdk/three/core/runtime.ts::createAshfoxRuntime": {

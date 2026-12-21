@@ -1,10 +1,7 @@
 import * as THREE from 'three';
 import { POINT_SHADOW_FACE_COUNT, POINT_SHADOW_NEAR_M } from '../../../spec/pointShadows';
-import {
-  withRenderState,
-  type ThreePointShadowRenderer,
-  type ThreePointShadowCaster,
-} from '../../core/adapter';
+import { type ThreePointShadowRenderer, type ThreePointShadowCaster } from '../../core/adapter';
+import { withDepthBlitState, withRenderPassState } from '../../core/depthSurface/index';
 
 // r185 samples a hardware depth cubemap, in OpenGL cube-face order.
 const POINT_FACE_DIRS = [
@@ -386,7 +383,7 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
         restoreScratch.push(bindCaster(mesh, renderer, light, view));
         pass.children.push(mesh);
       }
-      withRenderState(renderer, () =>
+      withRenderPassState(renderer, () =>
         submitPointFace(renderer, cube, face, pass, camera, clearFirst, casters.length > 0),
       );
     } finally {
@@ -419,12 +416,12 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
       const existing = pool.get(light);
       if (isCubeReusable(existing, renderer, gen, cfg)) {
         // Reuse pooled targets across reassignments; clear stale composite faces only.
-        withRenderState(renderer, () => clearCompositeFaces(renderer, existing.composite));
+        withRenderPassState(renderer, () => clearCompositeFaces(renderer, existing.composite));
         light.shadow.map = existing.composite;
         return;
       }
       if (existing) releaseCube(light);
-      withRenderState(renderer, () =>
+      withRenderPassState(renderer, () =>
         pool.set(light, allocatePointCubes(renderer, gen, light, cfg)),
       );
     },
@@ -453,20 +450,10 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
       );
       if (!srcFbo || !dstFbo) return false;
       const size = map.width;
-      const prevRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-      const prevDraw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-      const scissorWasOn = typeof gl.isEnabled === 'function' && gl.isEnabled(gl.SCISSOR_TEST);
-      if (scissorWasOn) gl.disable(gl.SCISSOR_TEST);
-      try {
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, srcFbo);
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dstFbo);
+      return withDepthBlitState(renderer, gl, srcFbo, dstFbo, () => {
         gl.blitFramebuffer(0, 0, size, size, 0, 0, size, size, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
         return true;
-      } finally {
-        if (scissorWasOn) gl.enable(gl.SCISSOR_TEST);
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prevRead);
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, prevDraw);
-      }
+      });
     },
     renderDynamicFace(renderer, light, face, casters, view, clearFirst = false) {
       const map = light.shadow.map;

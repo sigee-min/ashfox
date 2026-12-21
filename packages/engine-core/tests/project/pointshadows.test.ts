@@ -456,7 +456,7 @@ export async function run() {
       const testSc = readD((b.mesh.material as THREE.ShaderMaterial).uniforms.uDepthTex!.value, 0.75, 0.75);
       sc.scissorTest = true; sc.scissor.set(1, 1, 3, 3); renderer.setRenderTarget(sc);
       const origBlit = gl.blitFramebuffer.bind(gl);
-      gl.blitFramebuffer = () => { gl.scissor(0, 0, 1, 1); throw new Error('blit boom'); };
+      gl.blitFramebuffer = () => { renderer.state.scissor(new THREE.Vector4(0, 0, 1, 1)); throw new Error('blit boom'); };
       let threwC = false, threwS = false;
       try { b.p.syncCascadeDepth(renderer, csm, 0b10); } catch { threwC = true; }
       const trC = snap(true, [1, 1, 3, 3], prevRead, prevDraw);
@@ -467,7 +467,7 @@ export async function run() {
       b.p.syncCascadeDepth(renderer, csm, 0b10); const offC = !gl.isEnabled(gl.SCISSOR_TEST);
       runScene(b); const offS = !gl.isEnabled(gl.SCISSOR_TEST);
       const m1b = mkRt(128, 128); fillD(m1b, 0.4); csm.lights[1]!.shadow.map = m1b;
-      renderer.setRenderTarget(sc); gl.enable(gl.SCISSOR_TEST); gl.scissor(2, 2, 3, 3);
+      sc.scissorTest = true; sc.scissor.set(2, 2, 3, 3); renderer.setRenderTarget(sc);
       b.p.syncCascadeDepth(renderer, csm, 0b10);
       const rawOk = snap(true, [2, 2, 3, 3], prevRead, prevDraw);
       renderer.setScissorTest(false); const rawCache = !gl.isEnabled(gl.SCISSOR_TEST);

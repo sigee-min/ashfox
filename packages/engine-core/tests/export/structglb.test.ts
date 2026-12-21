@@ -1535,8 +1535,17 @@ structure jamb_cut {
       };
       pCam.updateMatrixWorld();
       casc.update(csm as never, pCam);
+      assert.equal(casc.getDirtyMask(), 3);
+      csm.lights[1]!.shadow.needsUpdate = false;
+      for (let f = 0; f < 2; f++) {
+        casc.update(csm as never, pCam);
+        assert.equal(casc.getDirtyMask(), 1);
+        assert.equal(csm.lights[1]!.shadow.needsUpdate, false);
+      }
+      casc.invalidate();
       casc.update(csm as never, pCam);
       assert.equal(casc.getDirtyMask(), 3);
+      assert.equal(csm.lights[1]!.shadow.needsUpdate, true);
       releaseFloraDepthMaterials(clk);
       geo.dispose();
       tex.dispose();
