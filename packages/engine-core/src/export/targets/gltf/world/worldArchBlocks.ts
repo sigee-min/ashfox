@@ -1,6 +1,6 @@
 import { gateAssembly } from '../../../../../../library/sdk/language/world';
 import { hangingEmissions } from '../../../../../../library/sdk/language/interior';
-import { exteriorTile, measureSilhouette } from '../../../../compiler/world/silhouette';
+import { exteriorTile } from '../../../../compiler/world/silhouette';
 import { structureFrameOffset } from '../../../../compiler/structure/spatial';
 import { panel, post } from '../../../../compiler/structure/mesh/shapes';
 import {
@@ -19,7 +19,6 @@ import type {
 } from '../../../../compiler/world/contract';
 import type { WorldKitStamp } from '../../../../compiler/world/contractCivil';
 import {
-  distantBuilding,
   placementBounds,
   placementWorldPoint,
   type PlacementBox,
@@ -336,12 +335,16 @@ const stampBounds = (vol: ChunkVoxelVolume, pad = vol.stepM): WorldXzBounds =>
 
 type ArchStamp = (vol: ChunkVoxelVolume, promoteSubToFull: boolean) => void;
 
-type SkylineBox = ReturnType<typeof distantBuilding>;
+interface HorizonStructureEntry {
+  readonly placement: PlacementBox;
+  readonly ref: WorldStructureRef;
+}
 
 interface ArchIndex {
   readonly civil: WorldSpatialBins<WorldZ3VoxelBlock>;
   readonly architecture: WorldSpatialBins<ArchStamp>;
-  readonly skylines: WorldSpatialBins<SkylineBox>;
+  readonly horizonStructures: WorldSpatialBins<HorizonStructureEntry>;
+  readonly horizonGates: WorldSpatialBins<WorldZ3VoxelBlock>;
   /** Footprints of civil blocks and structure stamps that seed baked block light. */
   readonly emitters: WorldSpatialBins<WorldXzBounds>;
 }
@@ -377,22 +380,12 @@ const indexStructureStamp = (
 
 const ARCH_INDEX = new WeakMap<WorldProduct, ArchIndex>();
 
-/** Indexes one fort or bridge kit stamp: its skyline box and its `StructureGrid` stamp. */
+/** Indexes one fort or bridge kit stamp: its horizon voxel source and its `StructureGrid` stamp. */
 const indexKitStamp = (index: ArchIndex, product: WorldProduct, stamp: WorldKitStamp): void => {
   const ref = product.structures?.[stamp.structure];
   if (!ref?.grid) return;
   const bounds = placementBounds(stamp);
-  const baseY = stamp.position[1] + (ref.grid.originY ?? 0);
-  const surface =
-    ref.distantProxy?.surface ??
-    measureSilhouette(ref.grid, ref.blockDescriptors ?? ref.grid.states.map(describeBlockState))
-      ?.surface;
-  if (surface)
-    index.skylines.add(bounds, {
-      bounds,
-      topY: baseY + ref.grid.size[1],
-      surface,
-    });
+  index.horizonStructures.add(bounds, { placement: stamp, ref });
   indexStructureStamp(index, ref, bounds, (vol, promote) => {
     stampStructurePlacement(vol, stamp, ref, promote);
   });
@@ -418,8 +411,8 @@ const indexSettlement = (
   // Stacked towers (host and modules) read in the horizon as the tower proxy draw only.
   for (const p of settlement.placements) {
     if (p.stack) continue;
-    const box = distantBuilding(p, product.structures?.[p.structure]);
-    index.skylines.add(box.bounds, box);
+    const ref = product.structures?.[p.structure];
+    if (ref?.grid) index.horizonStructures.add(placementBounds(p), { placement: p, ref });
   }
   for (const p of stackedPlacements(settlement.placements)) {
     const ref = product.structures?.[p.structure];
@@ -443,12 +436,14 @@ const getArchIndex = (product: WorldProduct): ArchIndex => {
   const index: ArchIndex = {
     civil: new WorldSpatialBins(span),
     architecture: new WorldSpatialBins(span),
-    skylines: new WorldSpatialBins(span),
+    horizonStructures: new WorldSpatialBins(span),
+    horizonGates: new WorldSpatialBins(span),
     emitters: new WorldSpatialBins(span),
   };
   for (const b of product.civilBlocks ?? []) {
     const bounds = radiusBounds(b.x, b.z, 0);
     index.civil.add(bounds, b);
+    if (b.kind === gateAssembly) index.horizonGates.add(bounds, b);
     if (
       b.shape === hangingEmissions.lantern ||
       sourceTable(product).traits[sourceTable(product).index(b.tile)]!.emitsLight
@@ -465,45 +460,169 @@ const getArchIndex = (product: WorldProduct): ArchIndex => {
   return index;
 };
 
-const paintVolumeTopBox = (
+interface HorizonCellAccum {
+  total: number;
+  topLayer: number;
+  topWeight: number;
+  layers?: Map<number, number>;
+}
+
+const HORIZON_NEIGHBORS: readonly (readonly [number, number, number])[] = [
+  [0, -1, 0],
+  [0, 1, 0],
+  [-1, 0, 0],
+  [1, 0, 0],
+  [0, 0, -1],
+  [0, 0, 1],
+];
+
+const addHorizonCellSample = (
+  bins: Map<number, HorizonCellAccum>,
   vol: ChunkVoxelVolume,
-  bounds: WorldXzBounds,
-  topY: number,
+  wx: number,
+  wy: number,
+  wz: number,
   layer: number,
+  weight: number,
 ): void => {
-  const x0 = Math.max(0, Math.floor((bounds.minX - vol.originX) / vol.stepM));
-  const x1 = Math.min(vol.n - 1, Math.floor((bounds.maxX - vol.originX) / vol.stepM));
-  const z0 = Math.max(0, Math.floor((bounds.minZ - vol.originZ) / vol.stepM));
-  const z1 = Math.min(vol.n - 1, Math.floor((bounds.maxZ - vol.originZ) / vol.stepM));
-  const yHi = Math.min(vol.height - 1, Math.ceil((topY - vol.minY) / vol.stepY) - 1);
-  if (x1 < x0 || z1 < z0 || yHi < 0) return;
-  for (let czIdx = z0; czIdx <= z1; czIdx += 1) {
-    for (let cxIdx = x0; cxIdx <= x1; cxIdx += 1) {
-      const baseTop = Math.max(
-        0,
-        Math.floor((vol.colTops[(czIdx + 1) * vol.stride + (cxIdx + 1)]! - vol.minY) / vol.stepY) -
-          1,
-      );
-      for (let ly = baseTop; ly <= yHi; ly += 1) setVoxelLocal(vol, cxIdx, ly, czIdx, layer);
+  const spanM = vol.n * vol.stepM;
+  if (
+    wx < vol.originX ||
+    wx >= vol.originX + spanM ||
+    wz < vol.originZ ||
+    wz >= vol.originZ + spanM
+  )
+    return;
+  const cx = Math.floor((wx - vol.originX) / vol.stepM);
+  const cz = Math.floor((wz - vol.originZ) / vol.stepM);
+  const ly = Math.floor((wy - vol.minY) / vol.stepY);
+  if (cx < 0 || cx >= vol.n || cz < 0 || cz >= vol.n || ly < 0 || ly >= vol.height) return;
+  const key = (cz * vol.n + cx) * vol.height + ly;
+  const cur = bins.get(key);
+  if (!cur) {
+    bins.set(key, { total: weight, topLayer: layer, topWeight: weight });
+    return;
+  }
+  cur.total += weight;
+  if (!cur.layers) {
+    if (cur.topLayer === layer) {
+      cur.topWeight += weight;
+      return;
+    }
+    cur.layers = new Map([[cur.topLayer, cur.topWeight]]);
+  }
+  const next = (cur.layers.get(layer) ?? 0) + weight;
+  cur.layers.set(layer, next);
+  if (next > cur.topWeight) {
+    cur.topWeight = next;
+    cur.topLayer = layer;
+  }
+};
+
+const binHorizonStructure = (
+  bins: Map<number, HorizonCellAccum>,
+  vol: ChunkVoxelVolume,
+  entry: HorizonStructureEntry,
+): void => {
+  const grid = entry.ref.grid;
+  if (!grid) return;
+  const [w, h, d] = grid.size;
+  const offset = structureFrameOffset(grid);
+  const baseY = entry.placement.position[1] + offset[1];
+  const cache = getStructureStateCache(entry.ref);
+  for (let gy = 0; gy < h; gy += 1) {
+    const wy = baseY + gy + 0.5;
+    for (let gz = 0; gz < d; gz += 1) {
+      for (let gx = 0; gx < w; gx += 1) {
+        const v = grid.voxels[(gy * d + gz) * w + gx]!;
+        const st = v > 0 ? cache[v] : undefined;
+        if (!st || st.tile === null || isInteriorVoxelDescriptor(st.desc)) continue;
+        const [wx, , wz] = placementWorldPoint(entry.placement, [
+          offset[0] + gx + 0.5,
+          0,
+          offset[2] + gz + 0.5,
+        ]);
+        const weight = SUB_SHAPE_SET.has(st.desc.shape) ? 0.5 : 1;
+        addHorizonCellSample(bins, vol, wx, wy, wz, vol.surface.index(st.tile), weight);
+      }
     }
   }
 };
 
-/** Projects the indexed architecture into the horizon's coarse voxel columns. */
+const isHorizonCellSupported = (
+  vol: ChunkVoxelVolume,
+  cx: number,
+  ly: number,
+  cz: number,
+): boolean => {
+  if (ly === 0 || vol.minY + ly * vol.stepY <= vol.colTops[(cz + 1) * vol.stride + (cx + 1)]!) {
+    return true;
+  }
+  for (const [dx, dy, dz] of HORIZON_NEIGHBORS) {
+    if (getLayerLocal(vol, cx + dx, ly + dy, cz + dz) >= 0) return true;
+  }
+  return false;
+};
+
+const stampSupportedHorizonCells = (
+  vol: ChunkVoxelVolume,
+  bins: ReadonlyMap<number, HorizonCellAccum>,
+  minFill: number,
+): void => {
+  const candidates = new Map<number, number>();
+  for (const [key, accum] of bins) {
+    if (accum.total >= minFill) candidates.set(key, accum.topLayer);
+  }
+  if (candidates.size === 0) return;
+  const queue: number[] = [];
+  const reached = new Set<number>();
+  for (const key of candidates.keys()) {
+    const ly = key % vol.height;
+    const xz = (key - ly) / vol.height;
+    const cx = xz % vol.n;
+    const cz = (xz - cx) / vol.n;
+    if (isHorizonCellSupported(vol, cx, ly, cz)) {
+      reached.add(key);
+      queue.push(key);
+    }
+  }
+  for (let head = 0; head < queue.length; head += 1) {
+    const key = queue[head]!;
+    const ly = key % vol.height;
+    const xz = (key - ly) / vol.height;
+    const cx = xz % vol.n;
+    const cz = (xz - cx) / vol.n;
+    setVoxelLocal(vol, cx, ly, cz, candidates.get(key)!);
+    for (const [dx, dy, dz] of HORIZON_NEIGHBORS) {
+      const [nx, ny, nz] = [cx + dx, ly + dy, cz + dz];
+      if (nx < 0 || nx >= vol.n || nz < 0 || nz >= vol.n || ny < 0 || ny >= vol.height) continue;
+      const nKey = (nz * vol.n + nx) * vol.height + ny;
+      if (!reached.has(nKey) && candidates.has(nKey)) {
+        reached.add(nKey);
+        queue.push(nKey);
+      }
+    }
+  }
+};
+
+/** Projects occupied, grounded architecture voxels into the horizon's coarse core cells. */
 export const stampHorizonVolumeSkylines = (vol: ChunkVoxelVolume, product: WorldProduct): void => {
   const index = getArchIndex(product);
-  for (const b of index.civil.query(stampBounds(vol, vol.stepM * 0.5 + 0.5))) {
-    if (b.kind !== gateAssembly) continue;
-    paintVolumeTopBox(
-      vol,
-      radiusBounds(b.x + 0.5, b.z + 0.5, vol.stepM * 0.5),
-      b.y + 1,
-      sourceTable(product).index(b.tile),
-    );
+  const region = stampBounds(vol, 0);
+  const bins = new Map<number, HorizonCellAccum>();
+  const surface = sourceTable(product);
+  for (const b of index.horizonGates.query(region)) {
+    addHorizonCellSample(bins, vol, b.x + 0.5, b.y + 0.5, b.z + 0.5, surface.index(b.tile), 1);
   }
-  for (const { bounds, topY, surface } of index.skylines.query(stampBounds(vol, 0))) {
-    if (surface) paintVolumeTopBox(vol, bounds, topY, vol.surface.index(surface));
+  const seen = new Set<HorizonStructureEntry>();
+  for (const entry of index.horizonStructures.query(region)) {
+    if (seen.has(entry)) continue;
+    seen.add(entry);
+    binHorizonStructure(bins, vol, entry);
   }
+  // Require at least 3/4 of one coarse wall face so hollow buildings survive while spillover air drops.
+  const minFill = Math.max(1, vol.stepM * vol.stepY * 0.75);
+  stampSupportedHorizonCells(vol, bins, minFill);
 };
 
 /** Stamps indexed civil blocks, fortifications, and structure shells in their original order. */

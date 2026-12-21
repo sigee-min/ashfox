@@ -51,9 +51,7 @@ const isCellCoarseEligible = (
   if (cascadeHandled[z * grid.n + x] !== 0) return false;
   const s = cellSampleAt(grid, x, z);
   return (
-    s.wet &&
-    (grid.blockSize > 4 || (!s.isRiver && s.fx === 0 && s.fz === 0)) &&
-    Math.abs(s.waterLevel - constLevel) <= 1e-5
+    s.wet && !s.isRiver && s.fx === 0 && s.fz === 0 && Math.abs(s.waterLevel - constLevel) <= 1e-5
   );
 };
 
@@ -72,14 +70,12 @@ const checkBlockCells = (
   return constLevel;
 };
 
-const isCornerCoarseEligible = (c: SolvedCorner, constLevel: number, block: number): boolean =>
+const isCornerCoarseEligible = (c: SolvedCorner, constLevel: number): boolean =>
   Math.abs(c.y - constLevel) <= 1e-5 &&
-  c.depth > 0 &&
-  (block > 4 ||
-    (c.depth >= COARSE_MIN_DEPTH_M &&
-      (c.marine >= 0.99 || c.marine <= 0.01) &&
-      c.fx === 0 &&
-      c.fz === 0)) &&
+  c.depth >= COARSE_MIN_DEPTH_M &&
+  (c.marine >= 0.99 || c.marine <= 0.01) &&
+  c.fx === 0 &&
+  c.fz === 0 &&
   c.tuckX === 0 &&
   c.tuckZ === 0 &&
   c.crestMask === 0 &&
@@ -99,11 +95,7 @@ const checkBlockCorners = (
     for (let dx = 0; dx <= grid.blockSize; dx += 1) {
       const seed = (dx < grid.blockSize ? 1 : 0) | (dz < grid.blockSize ? 2 : 0);
       if (
-        !isCornerCoarseEligible(
-          resolveSharedCorner(grid, table, x0 + dx, vz, seed),
-          constLevel,
-          grid.blockSize,
-        )
+        !isCornerCoarseEligible(resolveSharedCorner(grid, table, x0 + dx, vz, seed), constLevel)
       ) {
         return false;
       }
@@ -273,5 +265,11 @@ export const emitCoarseDeepWaterBlocks = (
 export const isCellInCoarseBlock = (plan: CoarseWaterPlan, x: number, z: number): boolean => {
   const bx = Math.floor(x / plan.blockSize);
   const bz = Math.floor(z / plan.blockSize);
-  return bx < plan.bxCount && bz < plan.bzCount && plan.mask[bz * plan.bxCount + bx] === 1;
+  return (
+    bx >= 0 &&
+    bz >= 0 &&
+    bx < plan.bxCount &&
+    bz < plan.bzCount &&
+    plan.mask[bz * plan.bxCount + bx] === 1
+  );
 };
