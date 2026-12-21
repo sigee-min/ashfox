@@ -179,6 +179,32 @@ const main = async () => {
     [p, { b: new Uint8Array(8), j }],
   ] as const)
     assert.throws(() => ((e.length = 0), bat(f, r)), ck);
+  const gj = Buffer.from('{"asset":{"version":"2.0"}} ');
+  const glb = Buffer.alloc(20 + gj.length);
+  [0x46546c67, 2, glb.length, gj.length, 0x4e4f534a].forEach((v, i) => glb.writeUInt32LE(v, i * 4));
+  gj.copy(glb, 20);
+  const sha = '0'.repeat(64);
+  const hf = (b?: Uint8Array, decl = true) => {
+    const f = { path: 'assets/h/h.glb', sha256: sha, byteLength: glb.length };
+    const h = { path: 'assets/h/h.hooks.json', sha256: sha, byteLength: b?.length ?? 1 };
+    const meta = { id: 'h', kind: 'model' as const, directory: 'h', metadata: { clips: [] } };
+    const arts = [{ path: f.path, bytes: glb }, ...(b ? [{ path: h.path, bytes: b }] : [])];
+    const pk = { ...single, assets: [{ source: 'h', id: 'm.h', path: 'm/h' }] };
+    return compileGamePack(pk, [{ ...meta, files: decl ? [f, h] : [f] }], arts);
+  };
+  const hM = async (b?: Uint8Array, decl = true) =>
+    readGameAssetManifest(JSON.parse(Buffer.from((await hf(b, decl))[1]!.bytes).toString()))
+      .assets[0] as { colliders?: unknown; damageState?: unknown };
+  const col = { profile: 'prop', aabb: { min: [0, 0, 0], max: [1, 1, 1] }, colliders: [] };
+  const dmg = { state: 'intact' };
+  const hErr = (x: { code?: string; message?: string }) =>
+    x.code === 'pack.source' && String(x.message).includes('h.hooks.json');
+  assert.equal((await hM(undefined, false)).colliders, undefined);
+  assert.equal((await hM(Buffer.from('{"anchors":[]}'))).colliders, undefined);
+  const validH = await hM(Buffer.from(JSON.stringify({ colliders: col, damageState: dmg })));
+  assert.deepEqual([validH.colliders, validH.damageState], [col, dmg]);
+  for (const s of [undefined, '{', '[]', '{"colliders":false}', '{"damageState":false}'])
+    await assert.rejects(hf(s === undefined ? undefined : Buffer.from(s)), hErr);
   console.log('game audio: shared encode bound, preflight, and byte parity ok');
 };
 

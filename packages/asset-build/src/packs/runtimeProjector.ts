@@ -16,25 +16,64 @@ import type { RuntimeAsset } from './game/contract';
 
 export type SoundVariantMeta = CatalogAsset<'sound'>['metadata']['variants'][number];
 
+const validateModelMeta = (
+  source: string,
+  filePath: string,
+  byteLength: number,
+  extra: Readonly<Record<string, unknown>>,
+): void => {
+  readGameAssetsManifest(
+    {
+      format: GAME_ASSETS_FORMAT,
+      version: GAME_ASSETS_VERSION,
+      assets: [
+        {
+          id: 'meta',
+          kind: 'model',
+          files: [{ path: filePath, sha256: '0'.repeat(64), byteLength }],
+          model: 'model.glb',
+          coordinateSystem: 'gltf2',
+          unitsPerMeter: 1,
+          clips: [],
+          requiredExtensions: [],
+          ...extra,
+        },
+      ],
+    },
+    (message) => {
+      throw new BuildFailure('pack.source', `${source}: ${message}`);
+    },
+  );
+};
+
 export const readCatalogHooksMeta = (
   hooksPath: string | undefined,
   readBytes: (path: string) => Uint8Array | undefined,
 ): { readonly colliders?: ModelColliderSet; readonly damageState?: ModelDamageStateMeta } => {
   if (!hooksPath) return {};
   const bytes = readBytes(hooksPath);
-  if (!bytes) return {};
+  if (!bytes) throw new BuildFailure('pack.source', `${hooksPath}: missing hooks input`);
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(decodeUtf8(bytes)) as {
-      colliders?: ModelColliderSet;
-      damageState?: ModelDamageStateMeta;
-    };
-    return {
-      ...(parsed.colliders !== undefined ? { colliders: parsed.colliders } : {}),
-      ...(parsed.damageState !== undefined ? { damageState: parsed.damageState } : {}),
-    };
+    parsed = JSON.parse(decodeUtf8(bytes));
   } catch {
-    return {};
+    throw new BuildFailure('pack.source', `${hooksPath}: malformed hooks JSON`);
   }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new BuildFailure('pack.source', `${hooksPath}: invalid hooks document`);
+  }
+  const record = parsed as Readonly<Record<string, unknown>>;
+  const hooks = {
+    ...(Object.hasOwn(record, 'colliders') ? { colliders: record.colliders } : {}),
+    ...(Object.hasOwn(record, 'damageState') ? { damageState: record.damageState } : {}),
+  };
+  if (Object.hasOwn(hooks, 'colliders') || Object.hasOwn(hooks, 'damageState')) {
+    validateModelMeta(hooksPath, hooksPath, bytes.byteLength, hooks);
+  }
+  return hooks as {
+    readonly colliders?: ModelColliderSet;
+    readonly damageState?: ModelDamageStateMeta;
+  };
 };
 
 export const readCatalogCrowdMeta = (
@@ -68,28 +107,9 @@ export const readCatalogCrowdMeta = (
   }
   const batBinTarget = `${sourceId}.bat.bin`;
   const batJsonTarget = `${sourceId}.bat.json`;
-  readGameAssetsManifest(
-    {
-      format: GAME_ASSETS_FORMAT,
-      version: GAME_ASSETS_VERSION,
-      assets: [
-        {
-          id: 'bat',
-          kind: 'model',
-          files: [{ path: batBinTarget, sha256: '0'.repeat(64), byteLength: binBytes.byteLength }],
-          model: `${sourceId}.glb`,
-          coordinateSystem: 'gltf2',
-          unitsPerMeter: 1,
-          clips: [],
-          requiredExtensions: [],
-          crowd: { ...parsed, texture: batBinTarget, meta: batJsonTarget },
-        },
-      ],
-    },
-    (message) => {
-      throw new BuildFailure('pack.source', `${sourceId}: ${message}`);
-    },
-  );
+  validateModelMeta(sourceId, batBinTarget, binBytes.byteLength, {
+    crowd: { ...parsed, texture: batBinTarget, meta: batJsonTarget },
+  });
   const meta = parsed as CrowdBatMetadata;
   const maxAxis = GAME_WIRE_LIMITS.crowdBatMaxAxis;
   const expectedBytes = meta.width * meta.height * GAME_WIRE_LIMITS.crowdBatBytesPerTexel;
