@@ -341,15 +341,24 @@ vec4 ashfoxEvalCloudLayers(
   );
 }
 
-// Physical solar disc and wide atmospheric forward Mie aureole for backlit daylight glare.
-vec3 ashfoxEvalSunDisc(vec3 dir, vec3 sunDir, vec3 sunColor) {
-  float sd = max(dot(dir, sunDir), 0.0);
-  float vis = smoothstep(-0.02, 0.04, sunDir.y);
-  float disc = smoothstep(0.9989, 0.99965, sd) * vis;
-  float lowBoost = 1.0 + 0.95 * (1.0 - clamp(sunDir.y, 0.0, 1.0));
-  float aureole =
-    (pow(sd, 160.0) * 8.5 + pow(sd, 36.0) * 1.35 + pow(sd, 12.0) * 0.08) * lowBoost;
-  return sunColor * (disc * 36.0 + aureole * vis);
+// Energy-bounded solar disc and directional forward Mie excess (g=0.94 minus LUT base g=0.78)
+// weighted by atmospheric optical depth and strict above-horizon visibility.
+vec3 ashfoxEvalSunDisc(vec3 dir, vec3 sunDir, vec3 sunColor, float mieHalo) {
+  float sunVis = smoothstep(-0.01, 0.04, sunDir.y);
+  float horizonVis = smoothstep(-0.004, 0.02, dir.y);
+  float vis = sunVis * horizonVis;
+  if (vis <= 0.0001) return vec3(0.0);
+  float cosTheta = clamp(dot(dir, sunDir), -1.0, 1.0);
+  float muSun = clamp(sunDir.y, 0.0, 1.0);
+  vec3 odSun = ashfoxSunOpticalDepth(6360.2, muSun);
+  float mieScale = 0.65 + clamp(mieHalo, 0.0, 2.0) * 1.45;
+  vec3 tau = vec3(0.005802, 0.013558, 0.0331) * odSun.x + vec3(0.00440 * mieScale * odSun.y) + vec3(0.000650, 0.001881, 0.000085) * odSun.z;
+  vec3 trans = exp(-min(tau, vec3(40.0)));
+  vec3 discTrans = mix(vec3(1.0), trans, 0.55);
+  float disc = smoothstep(0.99935, 0.99982, cosTheta);
+  float mieExcess = max(ashfoxMiePhase(cosTheta, 0.94) - ashfoxMiePhase(cosTheta, 0.78), 0.0);
+  float tauM = 0.003996 * mieScale * odSun.y;
+  return sunColor * discTrans * (disc * 24.0 + mieExcess * tauM * 18.0) * vis;
 }
 
 void main() {
@@ -406,11 +415,11 @@ void main() {
   );
 
   float nightHor = mix(0.032, 0.085, storm);
-  vec3 col = mix(scatter, mix(effHaze * mix(nightHor, 1.0, dayHaze), effGround, 0.45), 1.0 - smoothstep(-0.18, 0.0, h));
+  vec3 col = mix(scatter, mix(effHaze * mix(nightHor, 1.0, dayHaze), effGround, 0.45), 1.0 - smoothstep(-0.04, 0.0, h));
   col = col * (1.0 - cloud.a) + cloud.rgb;
 
   float sunTrans = clamp(1.0 - cloud.a, 0.0, 1.0);
-  col += ashfoxEvalSunDisc(dir, uSunDir, effSunColor) * sunTrans;
+  col += ashfoxEvalSunDisc(dir, uSunDir, effSunColor, uMieHalo) * sunTrans;
   float skyLuma = clamp(dot(col, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
   col *= mix(uGradeCool, uGradeWarm, skyLuma);
   if (uRainHaze > 0.001) {

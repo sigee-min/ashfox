@@ -959,15 +959,11 @@ void main() {
     col = (refl * f + body * (1.0 - f)) / max(surfaceAlpha, 0.001);
   }
 
-  float effRough = clamp(sqrt(ASHFOX_WATER_ROUGHNESS * ASHFOX_WATER_ROUGHNESS + waveVar * 0.25), ASHFOX_WATER_ROUGHNESS, 0.42);
+  float effRough = clamp(sqrt(ASHFOX_WATER_ROUGHNESS * ASHFOX_WATER_ROUGHNESS + waveVar), ASHFOX_WATER_ROUGHNESS, 0.42);
   float spec = ashfoxGgxToksvigSpec(N, V, L, effRough, dist, vec2(ASHFOX_TOKSVIG_DIST_M, ASHFOX_TOKSVIG_ROUGHNESS_GAIN));
-  // Coherent HDR solar glitter path: tight GGX core plus variance-broadened forward sun-path aureole.
-  float reflSunDot = max(dot(R, L), 0.0);
-  float pathExp = mix(220.0, 32.0, clamp(effRough * 2.4, 0.0, 1.0));
-  float sunPath = pow(reflSunDot, pathExp) * (0.45 + 0.55 * fresnel);
-  // Suppress direct solar glint under overcast/ashfall mist via the same live weather state.
-  float sunGlintGate = mix(0.06, 1.0, clearSkyGate * (1.0 - wState.y * 0.88));
-  col += sunIrrad * sunGlintGate * (spec * fresnel * 1.85 + sunPath * 3.4);
+  // Single Fresnel-weighted microfacet solar glint gated to exact zero when occluded or overcast.
+  float sunGlintGate = clamp(clearSkyGate * (1.0 - wState.y), 0.0, 1.0);
+  col += directSunIrrad * sunGlintGate * (spec * fresnel);
 
   float foamBandM = max(uFoamBandWidthM > 0.001 ? uFoamBandWidthM : ASHFOX_CONTACT_FOAM_DEPTH_M, 0.02);
   vec2 flowUv = mix(
@@ -1000,7 +996,7 @@ void main() {
     alpha = mix(alpha, mix(0.94, 0.52, winMask), uIsUnderwater);
   }
 
-  col = softShoulderCap(col, ASHFOX_BLOOM_SAFE_MAX_LUM);
+  col = max(col, vec3(0.0));
   if (uHasSceneDepth > 0.5) {
     if (uIsUnderwater > 0.0 && alpha < 0.999) {
       col = ashfoxWaterSceneComposite(col, texture2D(uSceneColorMap, screenUv).rgb, alpha);

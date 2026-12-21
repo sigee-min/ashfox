@@ -3,10 +3,12 @@ import { type AtmoTuningSpec, WORLD_ATMO_TUNING } from '../../spec/atmo';
 import type { WorldAtmosphereWire } from '../../spec/worldManifest';
 import type { AshfoxWorldTimeStage } from './worldTypes';
 
-export const WORLD_SCENE_ENV_BASE = 0.32;
+export const WORLD_SCENE_ENV_BASE = 0.3;
 const NIGHT_SKY_SUN_ELEVATION_DEG = -16;
-const DAY_KEY_CONTRAST_SCALE = 2.18;
-const DAY_HEMI_CONTRAST_SCALE = 0.28;
+const CLEAR_DAY_SUN_IRRADIANCE = 5.4;
+const CLEAR_DAY_HEMI_IRRADIANCE = 0.65;
+// CIE D54 (~5400 K) base spectrum so neutral daylight looks (~[1, 1.01, 1.04]) calibrate to ~5500 K.
+const CLEAR_DAY_SOLAR_SPECTRUM: Vec3 = [1.118, 0.985, 0.799];
 const NIGHT_MOON_KEY_BOOST = 0.42;
 const NIGHT_HEMI_CONTRAST_SCALE = 0.09;
 const NIGHT_SKY_BASE_HORIZON: Vec3 = [0.007, 0.011, 0.022];
@@ -238,23 +240,27 @@ export function computeWorldSunParams(
   const warmth = 1 - clamp01((lightEl - 4) / 28);
   const [kr, kg, kb] = stage.sunKeyRgb ?? tuning.defaultSunKeyRgb;
   const keyMax = Math.max(kr, kg, kb, 1e-4);
+  const sr = kr * lerpNum(1, CLEAR_DAY_SOLAR_SPECTRUM[0], daylight);
+  const sg = kg * lerpNum(1, CLEAR_DAY_SOLAR_SPECTRUM[1], daylight);
+  const sb = kb * lerpNum(1, CLEAR_DAY_SOLAR_SPECTRUM[2], daylight);
+  const specMax = Math.max(sr, sg, sb, 1e-4);
   const lookSunHex = toHexColor(
-    linearToSrgbByte(kr / keyMax),
-    linearToSrgbByte(kg / keyMax),
-    linearToSrgbByte(kb / keyMax),
+    linearToSrgbByte(sr / specMax),
+    linearToSrgbByte(sg / specMax),
+    linearToSrgbByte(sb / specMax),
   );
   let sunHex = mixSrgbHex(lookSunHex, tuning.sunWarmHex, warmth * tuning.sunWarmMix);
   if (daylight < 1) sunHex = mixSrgbHex(tuning.sunNightHex, sunHex, daylight);
   const [ax, ay, az] = stage.ambientRgb;
   const ambLuma = clamp01(rgbLuma(ax, ay, az));
-  const [sr, sg, sb] = stage.skyBounceRgb ?? tuning.defaultSkyBounceRgb;
-  const bounceLuma = rgbLuma(sr, sg, sb);
+  const [bR, bG, bB] = stage.skyBounceRgb ?? tuning.defaultSkyBounceRgb;
+  const bounceLuma = rgbLuma(bR, bG, bB);
   const bounceScale = Math.min(1.6, Math.max(0.45, bounceLuma / tuning.refSkyBounceLuma));
   const nightIntensity = Math.max(
     tuning.sunNightMin,
     tuning.sunNightBase * (keyMax / tuning.refSunKeyMax),
   );
-  const dayIntensity = keyMax * tuning.sunKeyScale * DAY_KEY_CONTRAST_SCALE;
+  const dayIntensity = CLEAR_DAY_SUN_IRRADIANCE * (keyMax / tuning.refSunKeyMax);
   const twilightness = isNight ? 0 : 1 - daylight;
   const sunIntensity =
     (lerpNum(nightIntensity, dayIntensity, daylight) + tuning.twilightKeyBoost * twilightness) *
@@ -267,10 +273,13 @@ export function computeWorldSunParams(
     sunHex,
     sunIntensity,
     stageLightScale: clamp01(sunIntensity / Math.max(dayIntensity, nightIntensity)),
-    hemiIntensity:
-      lerpNum(tuning.hemiNightBase, tuning.hemiDayBase, daylight) *
-      (0.72 + 0.32 * ambLuma) *
-      (0.75 + 0.25 * bounceScale),
+    hemiIntensity: isNight
+      ? tuning.hemiNightBase * (0.72 + 0.32 * ambLuma) * (0.75 + 0.25 * bounceScale)
+      : lerpNum(
+          tuning.hemiNightBase * (0.72 + 0.32 * ambLuma),
+          CLEAR_DAY_HEMI_IRRADIANCE * (0.85 + 0.15 * bounceScale),
+          daylight,
+        ),
     bounceScale,
   };
 }
@@ -322,9 +331,8 @@ export function computeWorldStageParams(
         ? (1 + tuning.nightHemiBoost * nightness) *
           tuning.nightFillRatio *
           NIGHT_HEMI_CONTRAST_SCALE
-        : (1 + tuning.hemiDayBoost * sun.daylight) *
-          lerpNum(NIGHT_HEMI_CONTRAST_SCALE, DAY_HEMI_CONTRAST_SCALE, sun.daylight) *
-          lerpNum(1, 1.08, rainHaze * sun.daylight)),
+        : lerpNum(NIGHT_HEMI_CONTRAST_SCALE, 1, sun.daylight) *
+          lerpNum(1, 1.15, rainHaze * sun.daylight)),
     environmentIntensity:
       WORLD_SCENE_ENV_BASE *
       (0.75 + 0.25 * sun.bounceScale) *

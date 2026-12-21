@@ -506,7 +506,8 @@ vec4 worldFog(vec3 worldPos, float access) {
   float storm = smoothstep(0.0035, 0.01, uAerialFogDensity);
   // Keep nearby clear air strictly neutral while wrapping distant silhouettes cleanly in storm mist.
   float nearFade = smoothstep(mix(24.0, 8.0, storm), mix(78.0, 32.0, storm), distM);
-  float mieFade = smoothstep(mix(26.0, 8.0, storm), mix(140.0, 56.0, storm), distM);
+  float airTau = 1.0 - exp(-distM * max(uAerialFogDensity, 0.0) * 0.45);
+  float mieFade = mix(airTau * 0.65, smoothstep(8.0, 56.0, distM), storm);
   vec4 f = ashfoxEvalNativeAerial(cameraPosition, worldPos, uAerialRefY, uAerialFogDensity, uAerialHeightFalloff, vec2(uAerialMistAltitude, uAerialMistDensity), uAerialHorizonBase, uAerialHorizonRayleigh, uAerialHorizonMie * mieFade, uAerialUpperRayleigh, uAerialSunDir, access, uCameraSubterraneanFactor);
   return vec4(f.rgb, f.a * nearFade);
 }
