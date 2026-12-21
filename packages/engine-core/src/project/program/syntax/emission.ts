@@ -56,17 +56,6 @@ const byteHex = (channel: number): string =>
 export const linearRgbToHex = (rgb: readonly [number, number, number]): string =>
   `#${byteHex(rgb[0])}${byteHex(rgb[1])}${byteHex(rgb[2])}`;
 
-/** Canonical linear equivalents of legacy named block emission profiles. */
-export const EMISSION_PROFILES: Readonly<Record<string, EmissionRecord>> = Object.freeze({
-  soul: freezeEmission(1.15, [0.1878, 0.8308, 1], 7),
-  warm: freezeEmission(1.2, [1, 0.6308, 0.2159], 8),
-  fire: freezeEmission(1.35, [1, 0.3763, 0.0908], 9),
-  furnace: freezeEmission(0.95, [1, 0.305, 0.0704], 6),
-  torch: freezeEmission(0.95, [1, 0.5457, 0.1559], 6),
-});
-
-export const EMISSION_PROFILE_NAMES = Object.freeze(Object.keys(EMISSION_PROFILES));
-
 export const isFiniteEmission = (value: EmissionRecord): boolean =>
   Number.isFinite(value.intensity) &&
   value.intensity >= 0 &&
@@ -89,6 +78,3 @@ export const emissionEmits = (
 export const emissionEmitsPointLight = (
   emission: EmissionRecord | null | undefined,
 ): emission is EmissionRecord => emissionEmits(emission) && emission.radius > 0;
-
-export const normalizeLegacyEmissionProfile = (name: string): EmissionRecord | undefined =>
-  Object.hasOwn(EMISSION_PROFILES, name) ? EMISSION_PROFILES[name] : undefined;

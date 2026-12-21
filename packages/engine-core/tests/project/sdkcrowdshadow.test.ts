@@ -13,6 +13,8 @@ import { emissionEmits, emissionEmitsPointLight } from '../../src/project/progra
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import { prepareStructureLightBake } from '../../src/compiler/structure/mesh/lightBake';
 import { testStructureCatalog } from '../support/look';
+import { resolveGridState } from '../../src/compiler/structure/tiles';
+import { SourceFailureError } from '../../src/project/source/failure';
 import { canonicalizeWorldLights, clusterWorldLights } from '../../src/compiler/world/emission';
 import { buildingLightEffects, buildUrbanNightLight } from '../../src/compiler/world/fixtureLights';
 import {
@@ -194,24 +196,54 @@ for (const [src, key, exp] of [
     'b',
     { intensity: 2, color: [1, 0.5, 0.25], radius: 9 },
   ],
-  [blk('emissive = warm;'), 'b', { intensity: 1.2, color: [1, 0.6308, 0.2159], radius: 8 }],
+  [
+    blk('emissive = { intensity = 1.2; color = (1, 0.6308, 0.2159); radius = 8m; };'),
+    'b',
+    { intensity: 1.2, color: [1, 0.6308, 0.2159], radius: 8 },
+  ],
   [
     srf('emissive = 2; emission_color = (1, 0.5, 0);'),
     's',
     { intensity: 2, color: [1, 0.5, 0], radius: 6 },
   ],
+  [srf('emissive = 0;'), 's', { intensity: 0, color: [1, 1, 1], radius: 0 }],
 ] as const) {
   const d = readEm(src).typedDesigns.get(key);
   assert.ok(d && (d.schema === 'block' || d.schema === 'surface'));
   assert.deepEqual(d.value.emissive, exp);
 }
-for (const bad of [
-  blk('emissive = { intensity = -1; color = (1, 0, 0); radius = 4m; };'),
-  blk('emissive = bogus;'),
-  srf('emissive = { intensity = 1; color = (1, 0, 0); radius = 4m; }; emission_color = (1, 0, 0);'),
-  srf('emissive = 0; emission_color = (1, 0, 0);'),
-])
-  assert.throws(() => readEm(bad));
+for (const [bad, token] of [
+  [blk('emissive = { intensity = -1; color = (1, 0, 0); radius = 4m; };')],
+  [blk('emissive = bogus;'), 'bogus'],
+  ...(['soul', 'warm', 'fire', 'furnace', 'torch'] as const).map(
+    (n) => [blk(`emissive = ${n};`), n] as const,
+  ),
+  [srf('emissive = warm;'), 'warm'],
+  [srf('emissive = warm; emission_color = (1, 0, 0);'), 'warm'],
+  [
+    srf(
+      'emissive = { intensity = 1; color = (1, 0, 0); radius = 4m; }; emission_color = (1, 0, 0);',
+    ),
+  ],
+  [srf('emissive = 0; emission_color = (1, 0, 0);')],
+  [srf('emission_color = (1, 0, 0);')],
+  [srf('emissive = 0; emissive = 0;')],
+] as const)
+  assert.throws(
+    () => readEm(bad),
+    (err: unknown) => {
+      assert.ok(err instanceof SourceFailureError);
+      const f = err.diagnostics[0]!;
+      assert.equal(f.code, 'design.invalid-declaration');
+      assert.doesNotMatch(f.message, /named (?:emissive )?profile|one of/i);
+      if (token) {
+        const start = `ashfox 1 module t { ${bad} }`.indexOf(`= ${token};`) + 2;
+        assert.equal(f.location?.span?.start.offset, start);
+        assert.equal(f.location?.span?.end.offset, start + token.length);
+      }
+      return true;
+    },
+  );
 const lA = {
   id: 'a',
   sourceKind: 'poi' as const,
@@ -332,6 +364,20 @@ assert.deepEqual(runEm(emCases[0][0]), emBlk);
 assert.equal(emPos[0], true);
 assert.equal(emPos[2].length, 1);
 assert.ok(emPos[3][3]! > emZero[3][3]!);
+const furnace = testStructureCatalog.blocks.get('furnace')!;
+const overrideEm = { intensity: 2, color: [0.5, 0.6, 0.7] as const, radius: 5 };
+const fCat = new Map(testStructureCatalog.blocks);
+fCat.set('furnace_ovr', {
+  ...furnace,
+  id: 'furnace_ovr',
+  value: { ...furnace.value, emissive: overrideEm },
+});
+const fEm = (block: string, lit: 'true' | 'false') =>
+  resolveGridState(fCat, { block, properties: { lit } }).descriptor.emissive;
+assert.deepEqual(
+  [fEm('furnace', 'false'), fEm('furnace', 'true'), fEm('furnace_ovr', 'true')],
+  [null, { intensity: 0.95, color: [1, 0.305, 0.0704], radius: 6 }, overrideEm],
+);
 
 // Open lattice lowering wraps bare user lamp cores, preserves already-caged props, and classifies roles.
 assert.equal(isLatticeFixtureRole('street_lamp'), true);

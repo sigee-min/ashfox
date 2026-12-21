@@ -1,7 +1,7 @@
 import { suggestionText } from '@ashfox/internal-contracts';
 import {
-  EMISSION_PROFILES,
   emissionEmits,
+  freezeEmission,
   type EmissionRecord,
 } from '../../project/program/syntax/emission';
 import { SourceFailureError } from '../../project/source/failure';
@@ -145,10 +145,12 @@ const surfaceFacesOf = (v: Definition, lit: boolean) => ({
   paneGlow: v.window ?? v.surface,
 });
 
+const LIT_FURNACE_EMISSION = freezeEmission(0.95, [1, 0.305, 0.0704], 6);
+
 const descriptorFor = (v: Definition, state: BlockState): BlockDescriptor => {
   const has = (key: string) => v.tags.includes(key);
   const lit = !!v.lit_front && state.properties?.lit === 'true';
-  const emissive = lit ? (v.emissive ?? EMISSION_PROFILES.furnace) : (v.emissive ?? null);
+  const emissive = lit ? (v.emissive ?? LIT_FURNACE_EMISSION) : (v.emissive ?? null);
   const furniture = has('furniture');
   const passable = v.passable || v.climbable;
   const solidOpaque = v.form === 'full' && v.layer !== 'cutout';
