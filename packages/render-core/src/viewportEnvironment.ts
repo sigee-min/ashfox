@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import { applyWorldLens } from '../../library/sdk/three/core/worldIntent';
 import type { ResolvedCamera } from '../../library/sdk/spec/camera';
-import { createAshfoxWorldAtmosphere } from '../../../packages/library/sdk/three/adapters/v185';
+import {
+  createAshfoxWorldAtmosphere,
+  registerSkyBakeOwner,
+} from '../../../packages/library/sdk/three/adapters/v185';
+
+export { registerSkyBakeOwner };
 import type { LookQualityTier, ResolvedLook } from '../../../packages/library/sdk/spec/look';
 import { atmosphereFromLook } from '../../../packages/library/sdk/spec/lookAtmosphere';
 import { readResolvedLook } from '../../../packages/library/sdk/spec/lookWire';
@@ -52,6 +57,42 @@ export interface StudioEnvironment {
   readonly dispose: () => void;
 }
 
+// worldAtmoMaterials clones materials via Three's clone() and immediately overwrites clone.userData;
+// skip serializing userData textures (e.g. 4096x4608 __ashfoxNormalTex) through toDataURL during clone.
+const withoutUserDataClone = (root: THREE.Object3D, run: () => void): void => {
+  const restore: Array<() => void> = [];
+  const seen = new Set<THREE.Material>();
+  root.traverse((node) => {
+    const raw = (node as THREE.Mesh).material;
+    const mats = Array.isArray(raw) ? raw : raw ? [raw] : [];
+    for (const mat of mats) {
+      if (!mat || seen.has(mat)) continue;
+      seen.add(mat);
+      const hadOwn = Object.prototype.hasOwnProperty.call(mat, 'clone');
+      const prevDesc = hadOwn ? Object.getOwnPropertyDescriptor(mat, 'clone') : undefined;
+      const origClone = mat.clone;
+      mat.clone = function (this: THREE.Material) {
+        const prev = this.userData;
+        this.userData = {};
+        try {
+          return origClone.call(this);
+        } finally {
+          this.userData = prev;
+        }
+      };
+      restore.push(() => {
+        if (prevDesc) Object.defineProperty(mat, 'clone', prevDesc);
+        else delete (mat as { clone?: unknown }).clone;
+      });
+    }
+  });
+  try {
+    run();
+  } finally {
+    for (let i = restore.length - 1; i >= 0; i -= 1) restore[i]!();
+  }
+};
+
 /** One atmosphere bake per mounted look, shared across poses and sheet tiles. */
 export const createStudioEnvironment = (
   renderer: THREE.WebGLRenderer,
@@ -60,14 +101,22 @@ export const createStudioEnvironment = (
   { quality, look, backdrop, resolvedCamera }: StudioOptions,
 ): StudioEnvironment => {
   configureStudioRenderer(renderer);
+  const releaseSkyBake = registerSkyBakeOwner(renderer);
   const start = scene.children.length;
-  const atmosphere = createAshfoxWorldAtmosphere(scene, renderer, { quality });
+  let atmosphere: ReturnType<typeof createAshfoxWorldAtmosphere>;
+  try {
+    atmosphere = createAshfoxWorldAtmosphere(scene, renderer, { quality });
+  } catch (error) {
+    releaseSkyBake();
+    throw error;
+  }
   // The SDK adds its sky mesh and lights to its own group. Only hide the mesh,
   // leaving the cubemap bake, fog, shadows and material lighting intact.
   const group = scene.children[start];
   const sky = group?.children.find((child) => child instanceof THREE.Mesh);
   if (!group || !sky) {
     atmosphere.dispose();
+    releaseSkyBake();
     throw new Error('Missing SDK sky');
   }
   const clearBackdrop = () => {
@@ -83,6 +132,7 @@ export const createStudioEnvironment = (
     if (disposed) return;
     disposed = true;
     atmosphere.dispose();
+    releaseSkyBake();
   };
   try {
     const setCamera: StudioEnvironment['setCamera'] = (view, intent) => {
@@ -112,7 +162,7 @@ export const createStudioEnvironment = (
     return {
       prepare(object) {
         if (prepared.has(object)) return;
-        atmosphere.prepareRoot(object);
+        withoutUserDataClone(object, () => atmosphere.prepareRoot(object));
         prepared.add(object);
       },
       setCamera,
@@ -163,7 +213,18 @@ export const fitDirectionalShadowBounds = (scene: THREE.Scene, bounds: THREE.Box
   }
 };
 
-const radialDiscMaterial = (stops: readonly (readonly [number, string])[]) => {
+const radialDiscTextures = new Map<
+  string,
+  { readonly texture: THREE.CanvasTexture; refs: number }
+>();
+
+const acquireRadialDiscTexture = (stops: readonly (readonly [number, string])[]) => {
+  const key = JSON.stringify(stops);
+  const existing = radialDiscTextures.get(key);
+  if (existing) {
+    existing.refs += 1;
+    return { key, texture: existing.texture };
+  }
   const canvas = window.document.createElement('canvas');
   canvas.width = canvas.height = 128;
   const context = canvas.getContext('2d');
@@ -172,16 +233,32 @@ const radialDiscMaterial = (stops: readonly (readonly [number, string])[]) => {
   for (const [offset, color] of stops) gradient.addColorStop(offset, color);
   context.fillStyle = gradient;
   context.fillRect(0, 0, 128, 128);
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.magFilter = map.minFilter = THREE.LinearFilter;
-  map.generateMipmaps = false;
-  return new THREE.MeshBasicMaterial({
-    map,
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.magFilter = texture.minFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  radialDiscTextures.set(key, { texture, refs: 1 });
+  return { key, texture };
+};
+
+const releaseRadialDiscTexture = (key: string): void => {
+  const entry = radialDiscTextures.get(key);
+  if (!entry) return;
+  entry.refs -= 1;
+  if (entry.refs > 0) return;
+  radialDiscTextures.delete(key);
+  entry.texture.dispose();
+};
+
+const radialDiscMaterial = (stops: readonly (readonly [number, string])[]) => {
+  const { key, texture } = acquireRadialDiscTexture(stops);
+  const material = new THREE.MeshBasicMaterial({
+    map: texture,
     transparent: true,
     depthWrite: false,
     toneMapped: false,
   });
+  return { material, releaseMap: () => releaseRadialDiscTexture(key) };
 };
 
 const groundLayer = (
@@ -189,6 +266,7 @@ const groundLayer = (
   material: THREE.MeshBasicMaterial | THREE.ShadowMaterial,
   geometry: (footprint: number) => THREE.BufferGeometry,
   offset: number,
+  releaseMap?: () => void,
 ) => {
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
   mesh.rotation.x = -Math.PI / 2;
@@ -206,7 +284,8 @@ const groundLayer = (
     },
     dispose() {
       mesh.geometry.dispose();
-      if (material instanceof THREE.MeshBasicMaterial) material.map?.dispose();
+      if (releaseMap) releaseMap();
+      else if (material instanceof THREE.MeshBasicMaterial) material.map?.dispose();
       material.dispose();
     },
   };
@@ -221,7 +300,13 @@ const groundLayers = (group: THREE.Group, stage: boolean) => {
       [1, 'rgba(23, 27, 32, 0)'],
     ]);
     layers.push(
-      groundLayer(group, floor, (size) => new THREE.CircleGeometry(size * 1.6, 48), -0.001),
+      groundLayer(
+        group,
+        floor.material,
+        (size) => new THREE.CircleGeometry(size * 1.6, 48),
+        -0.001,
+        floor.releaseMap,
+      ),
     );
   }
   const contact = radialDiscMaterial([
@@ -230,7 +315,13 @@ const groundLayers = (group: THREE.Group, stage: boolean) => {
     [1, 'rgba(5, 8, 13, 0)'],
   ]);
   layers.push(
-    groundLayer(group, contact, (size) => new THREE.CircleGeometry(size * 0.72, 48), 0.001),
+    groundLayer(
+      group,
+      contact.material,
+      (size) => new THREE.CircleGeometry(size * 0.72, 48),
+      0.001,
+      contact.releaseMap,
+    ),
   );
   const receiver = new THREE.ShadowMaterial({ color: '#05080d', opacity: 0.36, depthWrite: false });
   layers.push(

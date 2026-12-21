@@ -20,7 +20,11 @@ import {
   type PlaybackState,
   createPlaybackController,
 } from './playback';
-import { type ViewportHostOptions, createViewportHost } from './viewportHost';
+import {
+  type ViewportHostOptions,
+  createViewportHost,
+  wakeViewportScheduler,
+} from './viewportHost';
 
 interface MediaQueryLike extends ReducedMotionLike {
   readonly addEventListener?: (type: 'change', fn: () => void) => void;
@@ -168,6 +172,7 @@ export class AssetViewer {
         this.environment?.rebake();
         opts.onContextRestored?.();
         opts.onStateChange?.();
+        wakeViewportScheduler();
       },
     });
     try {
@@ -183,6 +188,7 @@ export class AssetViewer {
     this.orbit.syncAutoRotate();
     this.playback.syncReducedMotion();
     this.opts.onStateChange?.();
+    wakeViewportScheduler();
   };
 
   private renderFrame(delta: number, r: THREE.WebGLRenderer): void {
@@ -315,6 +321,7 @@ export class AssetViewer {
 
   getState = () => ({
     ready: this.ready,
+    visible: this.viewport.isVisible,
     contextLost: this.contextLost,
     renderedFrames: this.renderedFrames,
     ...this.playback.getState(),
@@ -336,8 +343,8 @@ export class AssetViewer {
     this.loadToken += 1;
     this.abortCtrl?.abort();
     this.rq.removeEventListener?.('change', this.onReducedChange);
-    this.viewport.dispose();
     this.clearContent();
+    this.viewport.dispose();
     this.orbit.dispose();
   }
 }

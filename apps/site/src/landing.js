@@ -36,13 +36,21 @@
       check();
     });
 
+  let backdropHandle = null;
+  const isRectVisible = (el) => {
+    if (!el || typeof el.getBoundingClientRect !== 'function') return false;
+    const r = el.getBoundingClientRect();
+    return r.bottom > 0 && r.top < (window.innerHeight || document.documentElement.clientHeight);
+  };
   const initBackdrop = async () => {
     const host = document.querySelector('[data-hero-world]');
     const src = host?.dataset.worldSrc;
     if (!host || !src || fastLayout || lightweightClient()) return;
     const result = await window.ashfoxWhenViewer();
     if (result.status === 'ready') {
-      await result.viewer.mountBackdrop?.(host, src, { structures: readStructures(host) });
+      backdropHandle = await result.viewer.mountBackdrop?.(host, src, {
+        structures: readStructures(host),
+      });
     }
   };
 
@@ -69,21 +77,49 @@
     }
   };
 
-  const failScene = (host) => {
+  const failScene = (host, err) => {
     setLoadStatus(host, 'failed');
+    if (err) host.dataset.error = err?.message || String(err);
     const poster = host.querySelector('img');
     if (poster) poster.hidden = false;
     const label = host.querySelector('[data-scene-status]');
     if (label) {
-      label.textContent = siteCopy.viewerUnavailable;
+      const msg = typeof siteCopy !== 'undefined' ? siteCopy?.viewerUnavailable : '';
+      if (msg) label.textContent = msg;
       label.parentElement.removeAttribute('aria-hidden');
       label.setAttribute('role', 'status');
     }
   };
 
-  const mountScene = async (host, viewer) => {
+  const vfxTimers = new Map();
+  const stopVfxTimer = (host) => {
+    const id = vfxTimers.get(host);
+    if (id !== undefined) {
+      window.clearInterval(id);
+      vfxTimers.delete(host);
+    }
+  };
+  const syncVfxTimer = (host) => {
+    const controller = controllers.get(host);
+    if (!controller || host.dataset.stageDomain !== 'vfx') return;
+    if (reducedMotion.matches || !visibleHosts.has(host)) return stopVfxTimer(host);
+    if (vfxTimers.has(host)) return;
+    vfxTimers.set(
+      host,
+      window.setInterval(() => {
+        if (reducedMotion.matches || !visibleHosts.has(host) || controller.disposed) {
+          stopVfxTimer(host);
+          return;
+        }
+        if (!controller.getState().playing) controller.replay?.({ auto: true });
+      }, 700),
+    );
+  };
+
+  const mountScene = async (host, viewer, signal) => {
     let controller = null;
     let mounting = true;
+    let mountError = null;
     try {
       setLoadStatus(host, 'loading', 0.02);
       controller = await viewer.mountScene(host, host.dataset.stageModel, {
@@ -96,23 +132,27 @@
         grid: false,
         controlsRoot: null,
         statusEl: null,
+        signal,
         structures: readStructures(host),
         onProgress: (r) =>
-          mounting && setLoadStatus(host, r >= 1 ? 'building' : 'loading', Math.max(0.02, r)),
+          mounting &&
+          !signal?.aborted &&
+          setLoadStatus(host, r >= 1 ? 'building' : 'loading', Math.max(0.02, r)),
       });
+      if (signal?.aborted) {
+        controller?.dispose();
+        return;
+      }
       if (!controller) return;
       controllers.set(host, controller);
       syncSection(host.closest('[data-scene]'));
-      if (host.dataset.stageDomain === 'vfx') {
-        window.setInterval(() => {
-          if (!reducedMotion.matches && visibleHosts.has(host) && !controller.getState().playing) {
-            controller.replay?.({ auto: true });
-          }
-        }, 700);
-      }
+      syncVfxTimer(host);
       host.dataset.phase = 'ready';
-    } catch {
+      delete host.dataset.error;
+    } catch (err) {
+      mountError = err;
       controllers.delete(host);
+      stopVfxTimer(host);
       try {
         controller?.dispose();
       } catch {
@@ -120,55 +160,136 @@
       }
     } finally {
       mounting = false;
-      if (host.dataset.phase !== 'ready') failScene(host);
+      if (signal?.aborted) {
+        if (host.dataset.phase !== 'ready') {
+          setLoadStatus(host, 'queued', 0);
+          const poster = host.querySelector('img');
+          if (poster) poster.hidden = false;
+        }
+      } else if (host.dataset.phase !== 'ready') {
+        failScene(host, mountError);
+      }
     }
   };
 
   const initLiveViews = () => {
     document.querySelector('main.landing').classList.add('has-live');
     const hosts = [...document.querySelectorAll('[data-scene] [data-stage-model]')];
-    const queue = [...hosts];
+    const mountQueue = [];
+    const inFlightAborts = new Map();
+    const heroHost = document.querySelector('[data-hero-world]');
+    let heroVisible = isRectVisible(heroHost);
     const sceneViewer = window
       .ashfoxWhenViewer()
       .then((r) =>
         r.status === 'ready' && typeof r.viewer.mountScene === 'function' ? r.viewer : null,
       );
+    const releaseHost = (host) => {
+      visibleHosts.delete(host);
+      stopVfxTimer(host);
+      const qIdx = mountQueue.indexOf(host);
+      if (qIdx >= 0) mountQueue.splice(qIdx, 1);
+      const ac = inFlightAborts.get(host);
+      if (ac) {
+        inFlightAborts.delete(host);
+        ac.abort();
+      }
+      const ctrl = controllers.get(host);
+      if (ctrl) {
+        controllers.delete(host);
+        ctrl.dispose();
+        setLoadStatus(host, 'queued', 0);
+        const poster = host.querySelector('img');
+        if (poster) poster.hidden = false;
+      }
+    };
     let running = false;
     const pump = async () => {
       if (running) return;
       running = true;
       try {
         const viewer = await sceneViewer;
-        if (!viewer) return queue.splice(0).forEach(failScene);
-        await Promise.race([backdropReady, new Promise((r) => window.setTimeout(r, 4000))]);
-        while (queue.length) {
+        if (!viewer) {
+          for (const h of hosts) failScene(h);
+          return;
+        }
+        while (mountQueue.length) {
+          const host = mountQueue.shift();
+          if (!visibleHosts.has(host) || controllers.has(host) || inFlightAborts.has(host)) {
+            continue;
+          }
+          if (heroVisible) {
+            await Promise.race([backdropReady, new Promise((r) => window.setTimeout(r, 4000))]);
+          }
           await settle();
-          await mountScene(queue.shift(), viewer);
+          if (!visibleHosts.has(host) || controllers.has(host) || inFlightAborts.has(host)) {
+            continue;
+          }
+          const ac = new AbortController();
+          inFlightAborts.set(host, ac);
+          try {
+            await mountScene(host, viewer, ac.signal);
+          } finally {
+            if (inFlightAborts.get(host) === ac) inFlightAborts.delete(host);
+          }
         }
       } finally {
         running = false;
+        if (mountQueue.length) void pump();
       }
     };
-    const visibility = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) visibleHosts.delete(entry.target);
-        else {
-          visibleHosts.add(entry.target);
-          const idx = queue.indexOf(entry.target);
-          if (idx > 0) queue.unshift(...queue.splice(idx, 1));
-        }
-      }
-    });
-    for (const host of hosts) visibility.observe(host);
-    const stage = document.querySelector('[data-stage]');
-    const approach = new IntersectionObserver(
+    const headerPx =
+      Math.max(
+        0,
+        Math.round(
+          parseFloat(
+            getComputedStyle(document.documentElement).getPropertyValue('--header-height'),
+          ) || 0,
+        ),
+      ) || 0;
+    const visibility = new IntersectionObserver(
       (entries) => {
-        if (entries.some((e) => e.isIntersecting)) (approach.disconnect(), void pump());
+        for (const entry of entries) {
+          if (entry.target === heroHost) {
+            heroVisible = entry.isIntersecting;
+            continue;
+          }
+          const host = entry.target;
+          if (!entry.isIntersecting) {
+            releaseHost(host);
+            continue;
+          }
+          visibleHosts.add(host);
+          syncVfxTimer(host);
+          if (
+            !controllers.has(host) &&
+            !inFlightAborts.has(host) &&
+            host.dataset.phase !== 'failed' &&
+            !mountQueue.includes(host)
+          ) {
+            mountQueue.push(host);
+            void pump();
+          }
+        }
       },
-      { rootMargin: '1600px 0px' },
+      { threshold: 0.15, rootMargin: headerPx > 0 ? `-${headerPx}px 0px 0px 0px` : '0px' },
     );
-    if (stage) approach.observe(stage);
-    void sceneViewer.then((viewer) => !viewer && (approach.disconnect(), void pump()));
+    if (heroHost) visibility.observe(heroHost);
+    for (const host of hosts) visibility.observe(host);
+    void sceneViewer.then((viewer) => {
+      if (!viewer) for (const h of hosts) failScene(h);
+    });
+    window.addEventListener(
+      'pagehide',
+      () => {
+        visibility.disconnect();
+        for (const host of hosts) releaseHost(host);
+        backdropHandle?.dispose();
+        backdropHandle = null;
+        void sceneViewer.then((viewer) => viewer?.disposeWorldSessions?.());
+      },
+      { once: true },
+    );
   };
 
   for (const button of document.querySelectorAll('[data-stage-section]')) {

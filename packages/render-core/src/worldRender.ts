@@ -144,7 +144,12 @@ class ObservationWorld {
     private readonly host: WorldRenderHost,
     private readonly handle: AshfoxWorldHandle,
   ) {
-    this.originalMeta = handle.root.userData.worldMeta;
+    const meta = (handle?.root?.userData as { worldMeta?: Record<string, unknown> } | undefined)
+      ?.worldMeta;
+    if (!meta || typeof meta !== 'object') {
+      throw new Error(`World manifest ${manifestUrl} produced invalid root worldMeta`);
+    }
+    this.originalMeta = meta;
     this.activeState = handle.manifest.worldState;
     const life = this.activeState?.life;
     this.staticShadows =

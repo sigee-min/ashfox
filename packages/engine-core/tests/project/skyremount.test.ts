@@ -27,6 +27,10 @@ world sky_remount {
       const manifest = { ...p.compiled.manifest, horizonFile: url, chunks: [], worldState: { ...p.compiled.manifest.worldState, defaultStage: 'noon', timeStages: [p.NOON, p.NIGHT], weatherPresets: [] } };
       const mk = () => { const r = new THREE.WebGLRenderer({ alpha: true, antialias: false, preserveDrawingBuffer: true }); return (r.setSize(32, 32, false), (r.shadowMap.enabled = false), r); };
       const [rA, rB] = [mk(), mk()], [glA, glB] = [rA.getContext(), rB.getContext()];
+      const g2 = glB as WebGL2RenderingContext, dfgKey = g2.TEXTURE_2D + ':' + g2.RG16F + ':16x16', liveB = new Map<any, string>(); let curB: any = null;
+      const [oC, oD, oB, oS] = [g2.createTexture.bind(g2), g2.deleteTexture.bind(g2), g2.bindTexture.bind(g2), g2.texStorage2D.bind(g2)];
+      g2.createTexture = () => { const t = oC(); return (liveB.set(t, 'other'), t); }; g2.deleteTexture = (t) => (liveB.delete(t), oD(t)); g2.bindTexture = (tg, t) => ((curB = t), oB(tg, t)); g2.texStorage2D = (tg, lv, fmt, w, h) => (curB && liveB.has(curB) && liveB.set(curB, tg + ':' + fmt + ':' + w + 'x' + h), oS(tg, lv, fmt, w, h));
+      const onlyDfgB = () => [...liveB.values()].join(',');
       let skyCompiles = 0;
       const shSrc = new Map<any, string>(), prSrc = new Map<any, string>();
       const [oSS, oAS, oLP] = [glA.shaderSource.bind(glA), glA.attachShader.bind(glA), glA.linkProgram.bind(glA)];
@@ -107,14 +111,13 @@ world sky_remount {
         eq(sB.environment, envB0, 'rB unaffected by rA restore');
         sA.remove(probe); probe.geometry.dispose(); probe.material.dispose(); wR.dispose();
         rtA.dispose();
-        eq(snap(rA).t < idleRef!.t, true, 'rtA releases pool textures'); eq(snap(rA).g, baseA.g, 'rtA geometries'); eq(snap(rA).p, baseA.p, 'rtA programs');
-        wB.dispose();
-        const idleB = snap(rB);
-        ok(idleB.p > baseB.p, 'independent renderer B keeps own pool');
+        eq(idleRef!.t, 1, 'idle A holds only DFG_LUT'); eq(snap(rA).t, baseA.t, 'rtA textures back to base'); eq(snap(rA).g, baseA.g, 'rtA geometries'); eq(snap(rA).p, baseA.p, 'rtA programs');
+        wB.dispose(); const idleB = snap(rB);
+        eq(idleB.t, 1, 'idle B holds only DFG_LUT'); eq(onlyDfgB(), dfgKey, 'idle B DFG_LUT'); ok(idleB.p > baseB.p, 'independent renderer B keeps own pool');
         rB.domElement.dispatchEvent(new Event('webglcontextlost'));
-        eq(snap(rB).p, baseB.p, 'context loss releases idle pool');
+        eq(snap(rB).p, baseB.p, 'context loss releases idle pool'); eq(snap(rB).t, idleB.t, 'context loss leaves only DFG_LUT');
         rtB.dispose();
-        eq(snap(rB).t < idleB.t, true, 'rtB releases pool textures'); eq(snap(rB).g, baseB.g, 'rtB geometries');
+        eq(snap(rB).t, idleB.t, 'rtB textures unchanged'); eq(onlyDfgB(), dfgKey, 'rtB DFG_LUT'); eq(snap(rB).g, baseB.g, 'rtB geometries'); eq(snap(rB).p, baseB.p, 'rtB programs');
         // Clear GL_INVALID_OPERATION left when Three disposes pre-loss handles on the restored context.
         while (glA.getError());
         draw(rB, glB, sB, cB);
