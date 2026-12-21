@@ -239,6 +239,82 @@ internal static class Program
         Check(AshfoxWorldBatch.DecodeMeshoptAttributesV0(encoded, 0, encoded.Length, count, 0) == null, "reject zero stride");
         Check(AshfoxWorldBatch.DecodeMeshoptAttributesV0(encoded, 1, encoded.Length, count, stride) == null, "reject out-of-bounds offset");
         digest.Append(decoded.Length).Append(':').Append(decoded.Sum(b => (int)b)).Append(';');
+
+        // #3377: Unity 6 URP native look bindings, linear luminance, weather, optics, zeros, rebind & restore.
+        Check(Near(AshfoxWetBinding.RoughnessToSmoothness(0f), 1f) && Near(AshfoxWetBinding.RoughnessToSmoothness(0.3f), 0.7f)
+            && Near(AshfoxWetBinding.RoughnessToSmoothness(1f), 0f), "roughness-to-smoothness inversion");
+        Check(Near(AshfoxWetBinding.WetRoughness(0.8f, 1f, 1f, 0.12f, 1f), 0.12f)
+            && Near(AshfoxWetBinding.WetRoughness(0.8f, 1f, 1f, 0f, 1f), 0f)
+            && Near(AshfoxWetBinding.WetRoughness(0.8f, 0f, 1f, 0.12f, 0f), 0.8f)
+            && !AshfoxWetBinding.IsEligibleWetMaterial(false, true, true)
+            && AshfoxWetBinding.IsEligibleWetMaterial(false, false, true), "wet eligibility and roughness floor");
+        var waterBodies = new[] {
+            new ResolvedWater { id = "lake", kind = "lake", preset = "clear", foamStyle = "contact", extinctionPerMeter = new[] { 0.2f, 0.1f, 0.05f }, shoreExtinctionPerMeter = new[] { 0f, 0f, 0f }, scatterAlbedo = new[] { 0.1f, 0.2f, 0.3f }, fresnelF0 = 0.02f, fresnelMax = 0.96f, ggxRoughness = 0.05f, toksvigDistMeters = 38f, refractionStrength = 0.5f, clarity = 0.8f, underwaterClarity = 0.7f },
+            new ResolvedWater { id = "zero", kind = "river", preset = "clear", foamStyle = "none", extinctionPerMeter = new[] { 0f, 0f, 0f }, shoreExtinctionPerMeter = new[] { 0f, 0f, 0f }, scatterAlbedo = new[] { 0f, 0f, 0f }, toksvigDistMeters = 1f },
+        };
+        Check(ResolvedWater.ResolveBody(waterBodies, 0).id == "lake" && ResolvedWater.ResolveBody(waterBodies, 1).id == "zero", "resolve two water bodies including zeros");
+        ExpectThrows<FormatException>(() => ResolvedWater.ResolveBody(waterBodies, 2), "reject out-of-range water bodyIndex");
+        var t0 = ResolvedWater.TransmittanceRgb(waterBodies[0].extinctionPerMeter, 0f);
+        var t2 = ResolvedWater.TransmittanceRgb(waterBodies[0].extinctionPerMeter, 2f);
+        Check(Near(t0[0], 1f) && Near(t2[0], Math.Exp(-0.4)) && Near(t2[2], Math.Exp(-0.1)), "Beer-Lambert depth transmittance");
+        ExpectThrows<ArgumentException>(() => ResolvedWater.TransmittanceRgb(waterBodies[0].extinctionPerMeter, -1f), "reject negative water depth");
+        var lookRuntime = new AshfoxRuntime();
+        string MkAtmoJson(string stage, double el, double[] sunKey, double[] skyBounce, double fog, double ev, double cov, double den, string weatherJson, string floorJson)
+        {
+            var doc = JsonNode.Parse(manifestJson).AsObject();
+            var at = doc["atmosphere"].AsObject();
+            at["sunElevationDeg"] = el; at["fogDensity"] = fog; at["exposureEv"] = ev;
+            at["sunKeyRgb"] = new JsonArray(sunKey[0], sunKey[1], sunKey[2]);
+            at["skyBounceRgb"] = new JsonArray(skyBounce[0], skyBounce[1], skyBounce[2]);
+            at["clouds"] = new JsonObject { ["altitude"] = 220, ["coverage"] = cov, ["density"] = den };
+            if (weatherJson != null) at["weather"] = JsonNode.Parse(weatherJson); else at.Remove("weather");
+            if (floorJson != null) at["grade"]["wetRoughnessFloor"] = JsonNode.Parse(floorJson); else at["grade"].AsObject().Remove("wetRoughnessFloor");
+            doc["worldState"]["defaultStage"] = stage;
+            doc["worldState"]["timeStages"] = new JsonArray(new JsonObject { ["stage"] = stage, ["sunElevationDeg"] = el, ["sunAzimuthDeg"] = 180, ["skyColor"] = "#4c88d4", ["horizonColor"] = "#c4def5", ["fogColor"] = "#cfe4f7", ["fogDensity"] = fog, ["ambientRgb"] = new JsonArray(0.9, 0.92, 0.96) });
+            return doc.ToJsonString();
+        }
+        var rows = new (string label, string json, double expOvercast, bool expFog, bool expWeather, double expRatio, bool checkInf, double expFloor)[] {
+            ("clear_noon_ref", MkAtmoJson("noon", 55, new[] { 1.0, 1.0, 1.0 }, new[] { 0.2, 0.2, 0.2 }, 0.001, 0.5, 0.0, 1.0, null, "0.12"), 0.0, true, false, Math.Sin(55 * Math.PI / 180) / 0.2, false, 0.12),
+            ("overcast_rain", MkAtmoJson("noon", 55, new[] { 0.6, 0.6, 0.6 }, new[] { 0.3, 0.3, 0.3 }, 0.003, -0.5, 1.0, 1.0, "{\"rain\":0.8,\"wetness\":0.9,\"puddleLevel\":0.6,\"rippleRate\":1.2}", null), 1.0, true, true, 0.6 * Math.Sin(55 * Math.PI / 180) / 0.3, false, 0.12),
+            ("night", MkAtmoJson("night", -18, new[] { 0.2, 0.25, 0.4 }, new[] { 0.05, 0.06, 0.1 }, 0.002, -1.5, 0.2, 0.5, null, null), 0.1, true, false, 0.0, false, 0.12),
+            ("zero_sky", MkAtmoJson("noon", 30, new[] { 1.0, 1.0, 1.0 }, new[] { 0.0, 0.0, 0.0 }, 0.001, 0.0, 0.0, 0.0, null, "0.0"), 0.0, true, false, 0.0, true, 0.0),
+            ("all_zeros", MkAtmoJson("noon", 30, new[] { 0.0, 0.0, 0.0 }, new[] { 0.0, 0.0, 0.0 }, 0.0, 0.0, 0.0, 0.0, "{\"rain\":0,\"wetness\":0,\"puddleLevel\":0,\"rippleRate\":0}", "0.0"), 0.0, false, true, 0.0, false, 0.0),
+        };
+        RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear; RenderSettings.fogDensity = 0.25f;
+        RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat; RenderSettings.ambientIntensity = 3.5f; RenderSettings.sun = null;
+        var hostSun = new Light { type = LightType.Point, color = new Color(1f, 0f, 0f), intensity = 7f };
+        foreach (var (label, json, expOvercast, expFog, expWeather, expRatio, checkInf, expFloor) in rows)
+        {
+            var rw = lookRuntime.LoadWorldFromJson(json);
+            rw.ConfigureWorldAtmosphere(hostSun);
+            var nl = rw.CurrentNativeLook;
+            var gLin = AshfoxWorldHandle.DecodeSrgbBytesToLinear(rw.Manifest.atmosphere.groundBounceRgb);
+            Check(Near(nl.overcastFactor, expOvercast) && nl.fogEnabled == expFog && RenderSettings.fog == expFog && nl.hasWeather == expWeather && Near(nl.wetRoughnessFloor, expFloor), label + " look state");
+            Check(Near(nl.groundLinearRgb.x, gLin.x) && Near(nl.groundLinearRgb.y, gLin.y) && Near(nl.groundLinearRgb.z, gLin.z), label + " single sRGB decode");
+            Check(checkInf ? (float.IsPositiveInfinity(nl.directToSkyRatio) && nl.skyHorizontalLuminance == 0f && nl.directHorizontalLuminance > 0f) : Near(nl.directToSkyRatio, expRatio, 1e-3), label + " direct-to-sky ratio");
+            if (label == "clear_noon_ref") Check(nl.directToSkyRatio >= 4.0 && nl.directToSkyRatio <= 5.0, "clear noon 4-5:1 ref");
+            if (label == "overcast_rain") Check(Near(nl.sunIntensity, 0.6) && Near(nl.rain, 0.8) && Near(nl.wetness, 0.9) && Near(nl.puddleLevel, 0.6) && Near(nl.rippleRate, 1.2), "overcast rain no double-attenuation");
+            if (label == "all_zeros") Check(nl.sunIntensity == 0f && nl.exposureEv == 0f && nl.fogDensity == 0f && nl.hasWetRoughnessFloor, "valid zeros preserved");
+            rw.ConfigureWorldAtmosphere(hostSun);
+            Check(Near(nl.sunIntensity, rw.CurrentNativeLook.sunIntensity) && Near(RenderSettings.fogDensity, rw.CurrentNativeLook.fogDensity), label + " repeated bind idempotent");
+            if (label == "clear_noon_ref")
+                ExpectThrows<ArgumentException>(() => rw.ConfigureWorldAtmosphere(hostSun, postVolume: new MeshRenderer()), "reject unsupported postVolume target");
+            rw.UnbindWorldAtmosphere(); rw.UnbindWorldAtmosphere(); rw.Dispose();
+        }
+        var badFloor = MkAtmoJson("noon", 55, new[] { 1.0, 1.0, 1.0 }, new[] { 0.2, 0.2, 0.2 }, 0.001, 0.0, 0.0, 1.0, null, "1.5");
+        ExpectThrows<FormatException>(() => lookRuntime.LoadWorldFromJson(badFloor), "reject out-of-range wetRoughnessFloor on load");
+        var badW = lookRuntime.LoadWorldFromJson(rows[0].json);
+        badW.Manifest.atmosphere.grade.wetRoughnessFloor = 1.5f;
+        ExpectThrows<InvalidDataException>(() => badW.ConfigureWorldAtmosphere(hostSun), "reject out-of-range wetRoughnessFloor before mutation");
+        Check(RenderSettings.fog && Near(RenderSettings.fogDensity, 0.25f) && hostSun.type == LightType.Point && Near(hostSun.intensity, 7f), "failed bind and unbind restore host state");
+        var otherSun = new Light { type = LightType.Point, color = new Color(0f, 1f, 0f), intensity = 3f };
+        var w1 = lookRuntime.LoadWorldFromJson(rows[0].json); var w2 = lookRuntime.LoadWorldFromJson(rows[1].json);
+        w1.ConfigureWorldAtmosphere(hostSun); w2.ConfigureWorldAtmosphere(otherSun); w1.Dispose();
+        Check(Near(RenderSettings.fogDensity, w2.CurrentNativeLook.fogDensity) && hostSun.type == LightType.Point && Near(hostSun.intensity, 7f), "disposing non-owner preserves live world globals and restores own light");
+        w2.Dispose(); badW.Dispose(); lookRuntime.DisposeWorlds();
+        Check(RenderSettings.fog && RenderSettings.fogMode == FogMode.Linear && Near(RenderSettings.fogDensity, 0.25f)
+            && RenderSettings.ambientMode == UnityEngine.Rendering.AmbientMode.Flat && Near(RenderSettings.ambientIntensity, 3.5f)
+            && RenderSettings.sun == null && otherSun.type == LightType.Point && Near(otherSun.intensity, 3f) && Near(hostSun.color.r, 1f), "full restore after multi-world dispose");
         return digest.ToString();
     }
 

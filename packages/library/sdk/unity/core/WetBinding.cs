@@ -75,6 +75,45 @@
             return hasExposure && supportsExposure ? owned.Track(allocate()) : imported;
         }
 
+        internal const float RoughnessDrop = 0.65f;
+        internal const float MinWetRoughness = 0.08f;
+        internal const float DefaultWetRoughnessFloor = 0.12f;
+        internal const float WetDryCutoff = 0.02f;
+
+        private static float Smoothstep(float edge0, float edge1, float x)
+        {
+            float t = Math.Clamp((x - edge0) / (edge1 - edge0), 0f, 1f);
+            return t * t * (3f - 2f * t);
+        }
+
+        /// <summary>Unity native Smoothness is inverted PBR roughness: smoothness = 1 - clamp(roughness, 0, 1).</summary>
+        internal static float RoughnessToSmoothness(float roughness) =>
+            float.IsFinite(roughness) ? 1f - Math.Clamp(roughness, 0f, 1f) : throw new ArgumentException("Roughness must be finite", nameof(roughness));
+
+        /// <summary>Effective surface roughness under sky-exposed wetness and puddles, honoring valid zero floor.</summary>
+        internal static float WetRoughness(float dryRoughness, float skyExposure, float surfaceWetness, float roughnessFloor = DefaultWetRoughnessFloor, float puddleCoverage = 0f)
+        {
+            if (!float.IsFinite(dryRoughness) || !float.IsFinite(skyExposure) || !float.IsFinite(surfaceWetness) ||
+                !float.IsFinite(roughnessFloor) || !float.IsFinite(puddleCoverage))
+                throw new ArgumentException("Wetness parameters must be finite");
+            if (roughnessFloor < 0f || roughnessFloor > 1f)
+                throw new ArgumentException("wetRoughnessFloor must be in [0, 1]", nameof(roughnessFloor));
+            float dry = Math.Clamp(dryRoughness, 0f, 1f);
+            float wet = Math.Clamp(surfaceWetness, 0f, 1f);
+            float exp = Math.Clamp(skyExposure, 0f, 1f);
+            if (wet <= 0f || exp <= WetDryCutoff) return dry;
+            float wetMask = wet * Smoothstep(WetDryCutoff, 1f, exp);
+            float puddle = wetMask * Math.Clamp(puddleCoverage, 0f, 1f);
+            float floorR = roughnessFloor;
+            float wetR = Math.Max(dry * (1f - RoughnessDrop * wetMask), floorR);
+            wetR = Math.Min(dry, wetR);
+            return wetR + (Math.Min(wetR, floorR) - wetR) * puddle;
+        }
+
+        /// <summary>Only non-water materials exposing wetness or native smoothness/roughness slots are eligible.</summary>
+        internal static bool IsEligibleWetMaterial(bool hasWetProp, bool isWater, bool hasSmoothnessOrRoughnessProp) =>
+            !isWater && (hasWetProp || hasSmoothnessOrRoughnessProp);
+
         internal static float EntityExposure(float x, float y, float z, Func<float,float,float,float> owningQuery) =>
             Math.Clamp(owningQuery(x,y+0.9f,z),0f,1f);
 

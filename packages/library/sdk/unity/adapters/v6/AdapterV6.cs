@@ -159,6 +159,7 @@
             Shader.SetGlobalFloat("uAshfoxPuddleCoverage", _wetPuddle);
             Shader.SetGlobalFloat("uAshfoxRippleTime", _wetRippleTime);
             Shader.SetGlobalFloat("_AshfoxRippleRate", _wetRippleRate);
+            ApplyBoundWetMaterials();
         }
         private void PushShoreGlobals()
         {
@@ -503,6 +504,7 @@
 
         private void DisposeVoxelGi()
         {
+            UnbindWorldAtmosphere();
             _giWorldGen++;
             _giChunkGen.Clear();
             _giChunkBricks.Clear();
@@ -524,10 +526,318 @@
 
         private void ApplyUnderwaterOptics(float uw) => Shader.SetGlobalFloat("_AshfoxUnderwater", uw);
 
-        public void ConfigureWorldAtmosphere(Light sunLight = null)
+        private sealed class RenderSettingsSnapshot
         {
+            public bool fog;
+            public FogMode fogMode;
+            public Color fogColor, ambientSkyColor, ambientEquatorColor, ambientGroundColor;
+            public float fogDensity, ambientIntensity;
+            public UnityEngine.Rendering.AmbientMode ambientMode;
+            public Light sun;
+
+            public static RenderSettingsSnapshot Capture() => new RenderSettingsSnapshot {
+                fog = RenderSettings.fog, fogMode = RenderSettings.fogMode, fogColor = RenderSettings.fogColor,
+                fogDensity = RenderSettings.fogDensity, ambientMode = RenderSettings.ambientMode,
+                ambientSkyColor = RenderSettings.ambientSkyColor, ambientEquatorColor = RenderSettings.ambientEquatorColor,
+                ambientGroundColor = RenderSettings.ambientGroundColor, ambientIntensity = RenderSettings.ambientIntensity,
+                sun = RenderSettings.sun
+            };
+
+            public void Restore()
+            {
+                RenderSettings.fog = fog; RenderSettings.fogMode = fogMode; RenderSettings.fogColor = fogColor;
+                RenderSettings.fogDensity = fogDensity; RenderSettings.ambientMode = ambientMode;
+                RenderSettings.ambientSkyColor = ambientSkyColor; RenderSettings.ambientEquatorColor = ambientEquatorColor;
+                RenderSettings.ambientGroundColor = ambientGroundColor; RenderSettings.ambientIntensity = ambientIntensity;
+                RenderSettings.sun = sun;
+            }
+        }
+
+        private sealed class LightSnapshot
+        {
+            public Light light;
+            public LightType type;
+            public Color color;
+            public float intensity;
+            public Quaternion rotation;
+
+            public static LightSnapshot Capture(Light light) => new LightSnapshot {
+                light = light, type = light.type, color = light.color,
+                intensity = light.intensity, rotation = light.transform.rotation
+            };
+
+            public void Restore()
+            {
+                if (light == null) return;
+                light.type = type; light.color = color; light.intensity = intensity;
+                light.transform.rotation = rotation;
+            }
+        }
+
+        private sealed class WetMaterialSnapshot
+        {
+            public Material material;
+            public bool hasSmoothness, hasGlossiness, hasRoughness, hasEntityWet, hasRippleRate;
+            public float smoothness, glossiness, roughness, entityWet, rippleRate, dryRoughness;
+
+            public static WetMaterialSnapshot Capture(Material m)
+            {
+                var snap = new WetMaterialSnapshot {
+                    material = m,
+                    hasSmoothness = m.HasProperty("_Smoothness"),
+                    hasGlossiness = m.HasProperty("_Glossiness"),
+                    hasRoughness = m.HasProperty("_Roughness"),
+                    hasEntityWet = m.HasProperty("_AshfoxEntitySurfaceWetness"),
+                    hasRippleRate = m.HasProperty("_AshfoxRippleRate")
+                };
+                if (snap.hasSmoothness) snap.smoothness = m.GetFloat("_Smoothness");
+                if (snap.hasGlossiness) snap.glossiness = m.GetFloat("_Glossiness");
+                if (snap.hasRoughness) snap.roughness = m.GetFloat("_Roughness");
+                if (snap.hasEntityWet) snap.entityWet = m.GetFloat("_AshfoxEntitySurfaceWetness");
+                if (snap.hasRippleRate) snap.rippleRate = m.GetFloat("_AshfoxRippleRate");
+                snap.dryRoughness = snap.hasRoughness ? snap.roughness
+                    : snap.hasSmoothness ? 1f - Mathf.Clamp01(snap.smoothness)
+                    : snap.hasGlossiness ? 1f - Mathf.Clamp01(snap.glossiness) : 0.5f;
+                return snap;
+            }
+
+            public void Restore()
+            {
+                if (material == null) return;
+                if (hasSmoothness) material.SetFloat("_Smoothness", smoothness);
+                if (hasGlossiness) material.SetFloat("_Glossiness", glossiness);
+                if (hasRoughness) material.SetFloat("_Roughness", roughness);
+                if (hasEntityWet) material.SetFloat("_AshfoxEntitySurfaceWetness", entityWet);
+                if (hasRippleRate) material.SetFloat("_AshfoxRippleRate", rippleRate);
+            }
+        }
+
+        private sealed class WaterRendererSnapshot
+        {
+            public Renderer renderer;
+            public Material[] originalMaterials;
+
+            public void Restore()
+            {
+                if (renderer != null && originalMaterials != null) renderer.sharedMaterials = originalMaterials;
+            }
+        }
+
+        // Reflection-isolated URP Volume binding: avoids compile-time URP dependency in plain .NET builds.
+        private sealed class VolumeExposureBinding
+        {
+            private readonly Component _volume;
+            private readonly UnityEngine.Object _originalSharedProfile;
+            private readonly UnityEngine.Object _ownedProfile;
+            private readonly System.Reflection.PropertyInfo _sharedProfileProp;
+            private readonly object _postExposureParam;
+            private readonly System.Reflection.PropertyInfo _overrideProp;
+            private readonly System.Reflection.PropertyInfo _valueProp;
+
+            private VolumeExposureBinding(Component volume, UnityEngine.Object originalSharedProfile, UnityEngine.Object ownedProfile,
+                System.Reflection.PropertyInfo sharedProfileProp, object postExposureParam, System.Reflection.PropertyInfo overrideProp, System.Reflection.PropertyInfo valueProp)
+            {
+                _volume = volume; _originalSharedProfile = originalSharedProfile; _ownedProfile = ownedProfile;
+                _sharedProfileProp = sharedProfileProp; _postExposureParam = postExposureParam;
+                _overrideProp = overrideProp; _valueProp = valueProp;
+            }
+
+            private static bool IsVolumeComponent(Component c)
+            {
+                var volType = Type.GetType("UnityEngine.Rendering.Volume, Unity.RenderPipelines.Core.Runtime");
+                return volType != null ? volType.IsInstanceOfType(c) : c.GetType().FullName == "UnityEngine.Rendering.Volume";
+            }
+
+            public static void ValidateTarget(Component volume)
+            {
+                if (volume != null && !IsVolumeComponent(volume))
+                    throw new ArgumentException("Unsupported postVolume target: expected UnityEngine.Rendering.Volume", nameof(volume));
+            }
+
+            public static VolumeExposureBinding Create(Component volume)
+            {
+                ValidateTarget(volume);
+                if (volume == null) return null;
+                var vt = volume.GetType();
+                var sharedProp = vt.GetProperty("sharedProfile");
+                var profileProp = vt.GetProperty("profile");
+                if (sharedProp == null || profileProp == null)
+                    throw new ArgumentException("Volume component lacks sharedProfile/profile properties", nameof(volume));
+                var originalShared = sharedProp.GetValue(volume) as UnityEngine.Object;
+                // Reading Volume.profile in URP creates an isolated runtime clone without mutating sharedProfile asset.
+                var ownedProfile = profileProp.GetValue(volume) as UnityEngine.Object;
+                if (ownedProfile == null || ReferenceEquals(ownedProfile, originalShared))
+                {
+                    var createInst = Type.GetType("UnityEngine.ScriptableObject, UnityEngine.CoreModule")?.GetMethod("CreateInstance", new[] { typeof(Type) });
+                    var profileType = sharedProp.PropertyType;
+                    ownedProfile = createInst?.Invoke(null, new object[] { profileType }) as UnityEngine.Object;
+                    if (ownedProfile != null) profileProp.SetValue(volume, ownedProfile);
+                }
+                if (ownedProfile == null) return new VolumeExposureBinding(volume, originalShared, null, sharedProp, null, null, null);
+                var caType = Type.GetType("UnityEngine.Rendering.Universal.ColorAdjustments, Unity.RenderPipelines.Universal.Runtime");
+                if (caType == null) return new VolumeExposureBinding(volume, originalShared, ownedProfile, sharedProp, null, null, null);
+                object ca = null;
+                var methods = ownedProfile.GetType().GetMethods();
+                System.Reflection.MethodInfo tryGet = null;
+                System.Reflection.MethodInfo add = null;
+                for (int i = 0; i < methods.Length; i++)
+                {
+                    var m = methods[i];
+                    if (!m.IsGenericMethodDefinition || m.GetParameters().Length != 1) continue;
+                    if (tryGet == null && m.Name == "TryGet") tryGet = m;
+                    else if (add == null && m.Name == "Add") add = m;
+                }
+                if (tryGet != null)
+                {
+                    var args = new object[] { null };
+                    if ((bool)tryGet.MakeGenericMethod(caType).Invoke(ownedProfile, args)) ca = args[0];
+                }
+                if (ca == null && add != null)
+                    ca = add.MakeGenericMethod(caType).Invoke(ownedProfile, new object[] { false });
+                var pe = ca?.GetType().GetField("postExposure")?.GetValue(ca);
+                return new VolumeExposureBinding(volume, originalShared, ownedProfile, sharedProp, pe,
+                    pe?.GetType().GetProperty("overrideState"), pe?.GetType().GetProperty("value"));
+            }
+
+            public void Apply(float exposureEv)
+            {
+                if (_postExposureParam == null || _overrideProp == null || _valueProp == null) return;
+                _overrideProp.SetValue(_postExposureParam, true);
+                _valueProp.SetValue(_postExposureParam, exposureEv);
+            }
+
+            public void Restore()
+            {
+                if (_volume != null && _sharedProfileProp != null) _sharedProfileProp.SetValue(_volume, _originalSharedProfile);
+                if (_ownedProfile != null && !ReferenceEquals(_ownedProfile, _originalSharedProfile)) UnityEngine.Object.Destroy(_ownedProfile);
+            }
+        }
+
+        private static WeakReference<AshfoxWorldHandle> s_renderSettingsOwner;
+        private static RenderSettingsSnapshot s_sharedRenderSettingsSnapshot;
+        private bool _renderSettingsBound;
+        private LightSnapshot _lightSnapshot;
+        private VolumeExposureBinding _volumeBinding;
+        private readonly List<WetMaterialSnapshot> _wetSnapshots = new List<WetMaterialSnapshot>();
+        private readonly List<WaterRendererSnapshot> _waterRendererSnapshots = new List<WaterRendererSnapshot>();
+
+        private static bool IsRenderSettingsOwner(AshfoxWorldHandle target) =>
+            s_renderSettingsOwner != null && s_renderSettingsOwner.TryGetTarget(out var owner) && ReferenceEquals(owner, target);
+
+        public bool IsWorldAtmosphereBound =>
+            _renderSettingsBound || _lightSnapshot != null || _volumeBinding != null ||
+            _wetSnapshots.Count > 0 || _waterRendererSnapshots.Count > 0;
+
+        public void ConfigureWorldAtmosphere(
+            Light sunLight = null,
+            Component postVolume = null,
+            Material[] wetMaterials = null,
+            Renderer[] waterRenderers = null,
+            bool bindRenderSettings = true)
+        {
+            if (_disposed) return;
+            // Validate all supplied targets and manifest/look data before mutating any state.
+            VolumeExposureBinding.ValidateTarget(postVolume);
+            if (waterRenderers != null && Manifest.water != null && Manifest.water.Length > 0)
+            {
+                for (int i = 0; i < waterRenderers.Length; i++)
+                {
+                    var r = waterRenderers[i];
+                    if (r == null) continue;
+                    var bodies = r.GetComponent<AshfoxNodeMeta>()?.waterBodies;
+                    var mats = r.sharedMaterials;
+                    for (int si = 0; si < mats.Length; si++)
+                        ResolvedWater.ResolveBody(Manifest.water, bodies == null || si >= bodies.Length ? 0 : bodies[si]);
+                }
+            }
+            _ = EvaluateNativeLook(ResolveActiveTimeStage());
+
+            bool wasOwner = _renderSettingsBound && IsRenderSettingsOwner(this);
+            ReleaseScopedAtmosphereBindings(releaseGlobals: !bindRenderSettings && wasOwner);
             _sunLight = sunLight;
+            if (sunLight != null) _lightSnapshot = LightSnapshot.Capture(sunLight);
+            if (postVolume != null) _volumeBinding = VolumeExposureBinding.Create(postVolume);
+            if (wetMaterials != null)
+            {
+                for (int i = 0; i < wetMaterials.Length; i++)
+                {
+                    var m = wetMaterials[i];
+                    if (m == null) continue;
+                    bool isWater = AshfoxWorldBatch.IsWaterMaterialName(m.name) || m.HasProperty("_Extinction");
+                    bool hasWet = m.HasProperty("_AshfoxEntitySurfaceWetness");
+                    bool hasSmo = m.HasProperty("_Smoothness") || m.HasProperty("_Glossiness") || m.HasProperty("_Roughness");
+                    if (AshfoxWetBinding.IsEligibleWetMaterial(hasWet, isWater, hasSmo))
+                        _wetSnapshots.Add(WetMaterialSnapshot.Capture(m));
+                }
+            }
+            if (waterRenderers != null)
+            {
+                for (int i = 0; i < waterRenderers.Length; i++)
+                {
+                    var r = waterRenderers[i];
+                    if (r == null) continue;
+                    var orig = r.sharedMaterials != null ? (Material[])r.sharedMaterials.Clone() : Array.Empty<Material>();
+                    _waterRendererSnapshots.Add(new WaterRendererSnapshot { renderer = r, originalMaterials = orig });
+                    BindWaterRendererMaterials(r);
+                }
+            }
+            if (bindRenderSettings)
+            {
+                if (s_sharedRenderSettingsSnapshot == null)
+                    s_sharedRenderSettingsSnapshot = RenderSettingsSnapshot.Capture();
+                s_renderSettingsOwner = new WeakReference<AshfoxWorldHandle>(this);
+                _renderSettingsBound = true;
+            }
             ApplyAtmosphereStage();
+        }
+
+        private void ReleaseScopedAtmosphereBindings(bool releaseGlobals)
+        {
+            _lightSnapshot?.Restore();
+            _lightSnapshot = null;
+            _volumeBinding?.Restore();
+            _volumeBinding = null;
+            for (int i = 0; i < _wetSnapshots.Count; i++) _wetSnapshots[i].Restore();
+            _wetSnapshots.Clear();
+            for (int i = 0; i < _waterRendererSnapshots.Count; i++) _waterRendererSnapshots[i].Restore();
+            _waterRendererSnapshots.Clear();
+            if (releaseGlobals)
+            {
+                if (IsRenderSettingsOwner(this))
+                {
+                    s_sharedRenderSettingsSnapshot?.Restore();
+                    s_sharedRenderSettingsSnapshot = null;
+                    s_renderSettingsOwner = null;
+                }
+                _renderSettingsBound = false;
+            }
+        }
+
+        public void UnbindWorldAtmosphere()
+        {
+            ReleaseScopedAtmosphereBindings(releaseGlobals: true);
+            _sunLight = null;
+            CurrentNativeLook = null;
+        }
+
+        private void ApplyBoundWetMaterials()
+        {
+            if (_wetSnapshots.Count == 0) return;
+            bool hasFloor = Look?.grade != null && Look.grade.hasWetRoughnessFloor;
+            float floorR = hasFloor ? Look.grade.wetRoughnessFloor : AshfoxWetBinding.DefaultWetRoughnessFloor;
+            for (int i = 0; i < _wetSnapshots.Count; i++)
+            {
+                var snap = _wetSnapshots[i];
+                var m = snap.material;
+                if (m == null) continue;
+                float wetRough = AshfoxWetBinding.WetRoughness(snap.dryRoughness, 1f, _wetSurface, floorR, _wetPuddle);
+                float smoothness = AshfoxWetBinding.RoughnessToSmoothness(wetRough);
+                if (snap.hasSmoothness) m.SetFloat("_Smoothness", smoothness);
+                if (snap.hasGlossiness) m.SetFloat("_Glossiness", smoothness);
+                if (snap.hasRoughness) m.SetFloat("_Roughness", wetRough);
+                if (snap.hasEntityWet) m.SetFloat("_AshfoxEntitySurfaceWetness", _wetSurface);
+                if (snap.hasRippleRate) m.SetFloat("_AshfoxRippleRate", _wetRippleRate);
+            }
         }
 
         private void BindSun(Vector3 sunDir, Color tint, float energy)
@@ -546,9 +856,25 @@
             Shader.SetGlobalFloat("_AshfoxPomEnable", 1f);
             var st = ResolveActiveTimeStage();
             float gain = AshfoxSdkTuning.EmissiveGain(st.stage);
-            var (sunDir, lightDir, zenith, horizon, _, fogDensity, _, tint, energy, key, _, _, _) =
+            var nativeLook = EvaluateNativeLook(st);
+            CurrentNativeLook = nativeLook;
+            var (sunDir, _, zenith, horizon, _, fogDensity, _, _, _, key, _, _, _) =
                 EvaluateAtmosphereLighting(st);
-            BindSun(lightDir, tint, energy);
+            BindSun(nativeLook.lightDir, nativeLook.sunColor, nativeLook.sunIntensity);
+            if (_renderSettingsBound && IsRenderSettingsOwner(this))
+            {
+                RenderSettings.fog = nativeLook.fogEnabled;
+                RenderSettings.fogMode = FogMode.ExponentialSquared;
+                RenderSettings.fogColor = nativeLook.fogColor;
+                RenderSettings.fogDensity = nativeLook.fogDensity;
+                RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+                RenderSettings.ambientSkyColor = nativeLook.skyColor;
+                RenderSettings.ambientEquatorColor = nativeLook.equatorColor;
+                RenderSettings.ambientGroundColor = nativeLook.groundColor;
+                RenderSettings.ambientIntensity = nativeLook.ambientIntensity;
+                if (_sunLight != null) RenderSettings.sun = _sunLight;
+            }
+            _volumeBinding?.Apply(nativeLook.exposureEv);
             var block = Look == null ? Color.black : Bytes(Look.blockLightRgb).linear * (gain * Look.nightEmissiveGain);
             Shader.SetGlobalColor("_AshfoxBlockLight", block);
             Shader.SetGlobalColor("_AshfoxSunColor", key);
@@ -668,7 +994,7 @@
             if (m.HasProperty("_HasOpaqueTex")) m.SetFloat("_HasOpaqueTex", WaterSceneColorFlag());
             if (m.HasProperty("_WaterCausticOctaves")) m.SetFloat("_WaterCausticOctaves", _tier.waterCausticOctaves);
             if (!_hasWaterAtmosphere) return;
-            if (Look != null && m.HasProperty("_CloudCoverage")) m.SetFloat("_CloudCoverage", Look.clouds.coverage);
+            if (Look?.clouds != null && m.HasProperty("_CloudCoverage")) m.SetFloat("_CloudCoverage", Look.clouds.coverage);
             if (m.HasProperty("_CloudDensity")) m.SetFloat("_CloudDensity", _cloudDensity);
             if (m.HasProperty("_CloudContrast")) m.SetFloat("_CloudContrast", _cloudContrast);
             if (m.HasProperty("_SunDir")) m.SetVector("_SunDir", _waterSunDir);

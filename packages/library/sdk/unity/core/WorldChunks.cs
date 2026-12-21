@@ -395,9 +395,11 @@
         }
         private static void BindWaterMaterial(ResolvedWater r, Material m)
         {
+            var err = r.OpticsError();
+            if (err != null) throw new FormatException(err);
             m.name = r.id + " (" + r.kind + ", " + r.preset + ")";
             foreach (var (k, v) in new (string, float[])[] { ("_Extinction", r.extinctionPerMeter), ("_ShoreExtinction", r.shoreExtinctionPerMeter), ("_ScatterAlbedo", r.scatterAlbedo) })
-                m.SetVector(k, new Vector4(v[0], v[1], v[2], 0));
+                if (m.HasProperty(k)) m.SetVector(k, new Vector4(v[0], v[1], v[2], 0));
             foreach (var (k, v) in new (string, float)[] {
                 ("_FresnelF0", r.fresnelF0), ("_FresnelMax", r.fresnelMax), ("_MinAlpha", r.minSurfaceAlpha),
                 ("_Roughness", r.ggxRoughness), ("_ToksvigDistance", r.toksvigDistMeters), ("_ToksvigGain", r.toksvigRoughnessGain),
@@ -406,14 +408,21 @@
                 ("_FoamBand", r.foamBandWidthM), ("_FoamPersistence", r.foamPersistenceS),
                 ("_WaveHeight", r.waveScale), ("_Choppiness", r.choppiness), ("_FlowSpeed", r.flowSpeedScale),
                 ("_Clarity", r.clarity), ("_GodRayStrength", r.godRayStrength), ("_UnderwaterClarity", r.underwaterClarity)
-            }) m.SetFloat(k, v);
+            }) if (m.HasProperty(k)) m.SetFloat(k, v);
+            // Native URP/Standard water materials without _Roughness expose inverted _Smoothness/_Glossiness.
+            if (!m.HasProperty("_Roughness"))
+            {
+                float smoothness = AshfoxWetBinding.RoughnessToSmoothness(r.ggxRoughness);
+                if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smoothness);
+                if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", smoothness);
+            }
         }
         private Material ResolveWaterMaterialForRenderer(bool hasSkyExp, Material imported, int body)
         {
             var records = Manifest.water;
             var src = _waterMaterial != null ? _waterMaterial : imported;
             if (records == null || records.Length == 0) return src;
-            if (body < 0 || body >= records.Length) throw new FormatException("Invalid water bodyIndex");
+            var record = ResolvedWater.ResolveBody(records, body);
             var ripple = imported != null && imported.HasProperty("_BumpMap") ? imported.GetTexture("_BumpMap") : null;
             bool custom = _waterMaterial != null;
             string key = "water:" + body + "|" + hasSkyExp + "|" + ripple?.GetInstanceID() + "|" + _waterMaterial?.GetInstanceID();
@@ -425,7 +434,7 @@
                 if (!custom && ripple != null) variant.SetTexture("_RippleMap", ripple);
                 variant.SetFloat("_HasRippleMap", variant.GetTexture("_RippleMap") != null ? 1f : 0f);
                 variant.SetFloat("_AshfoxHasSkyExposure", hasSkyExp ? 1f : 0f);
-                BindWaterMaterial(records[body], variant);
+                BindWaterMaterial(record, variant);
                 _sharedChunkMaterials[key] = variant;
             }
             return variant;
