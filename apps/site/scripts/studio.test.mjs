@@ -18,6 +18,8 @@ const { buildCliSnippet, catalogFilePath } = await importRepo(
 const { is3dDomain } = await importRepo('apps/site/src/studio/state.js');
 const { highlightAshfox } = await importRepo('apps/site/src/studio/highlight.js');
 const { ASHFOX_LANGUAGE_KEYWORDS, renderWaveformSvg } = require('@ashfox/internal-contracts');
+const { ASSET_CATALOG } = require(path.join(repoRoot, 'scripts/landing/catalog.js'));
+const { DOMAIN_IDS } = require(path.join(repoRoot, 'scripts/landing/domains.js'));
 const { applyRenderedThumbnails } = require(
   path.join(repoRoot, 'scripts/landing/build/catalog.js'),
 );
@@ -80,7 +82,10 @@ for (const entry of builtCatalog) {
     assert.equal(entry.downloadHref, entry.outputHref);
   }
 }
-assert.deepEqual([builtCatalog.length, domains.size], [31, 7]);
+assert.deepEqual(
+  [builtCatalog.map((e) => e.id).sort(), domains.size],
+  [ASSET_CATALOG.map((e) => e.id).sort(), DOMAIN_IDS.length],
+);
 
 // 2. Thumbnails, waveform SVG, and syntax highlighting contracts.
 const thumbItems = buildThumbItems(builtCatalog);
