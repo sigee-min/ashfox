@@ -24,6 +24,7 @@ import {
   solidSubAt,
   type CornerAoSampler,
 } from './worldTerrainAo';
+import { emitStreetEdgePlan, type StreetEdgePlan } from './worldStreetEdge';
 
 interface SubVoxelSkyContext {
   readonly product: WorldProduct;
@@ -130,39 +131,6 @@ const subBoxOcclusion = (
       nz,
     );
   }
-  if (kind === 'curb') {
-    const h = typeof sub !== 'string' && sub.curbHeightM !== undefined ? sub.curbHeightM : 0.25;
-    return aabbContactOcclusion(
-      x0,
-      y0,
-      z0,
-      x0 + vol.stepM,
-      y0 + h,
-      z0 + vol.stepM,
-      px,
-      py,
-      pz,
-      nx,
-      ny,
-      nz,
-    );
-  }
-  if (kind === 'drain') {
-    return aabbContactOcclusion(
-      x0,
-      y0,
-      z0,
-      x0 + vol.stepM,
-      y0 + 0.94,
-      z0 + vol.stepM,
-      px,
-      py,
-      pz,
-      nx,
-      ny,
-      nz,
-    );
-  }
   return kind === 'stair'
     ? aabbContactOcclusion(
         x0,
@@ -220,7 +188,13 @@ const sampleCellOcc = (
   return subBoxOcclusion(vol, sub, cx, cy, cz, px, py, pz, nx, ny, nz);
 };
 
-const createVolumeCornerSampler = (
+const buildSubVoxelGrid = (vol: ChunkVoxelVolume): Map<number, SubVoxelEntry> => {
+  const subGrid = new Map<number, SubVoxelEntry>();
+  for (const s of vol.subVoxels) subGrid.set((s.z * vol.n + s.x) * vol.height + s.y, s);
+  return subGrid;
+};
+
+const createVolumeOcclusionSampler = (
   vol: ChunkVoxelVolume,
   subGrid: ReadonlyMap<number, SubVoxelEntry>,
 ): SubVoxelSkyContext['sampleAo'] => {
@@ -245,10 +219,18 @@ const createVolumeCornerSampler = (
         }
       }
     }
-    const vis = finalizeContactVisibility(occ);
-    cache.set(key, vis);
-    return vis;
+    cache.set(key, occ);
+    return occ;
   };
+};
+
+const createVolumeCornerSampler = (
+  vol: ChunkVoxelVolume,
+  subGrid: ReadonlyMap<number, SubVoxelEntry>,
+): SubVoxelSkyContext['sampleAo'] => {
+  const sampleOcc = createVolumeOcclusionSampler(vol, subGrid);
+  return (px, py, pz, normal, skipOwnStair = false) =>
+    finalizeContactVisibility(sampleOcc(px, py, pz, normal, skipOwnStair));
 };
 
 const pushBoxMeters = (
@@ -894,6 +876,18 @@ export const emitChunkSubVoxels = (
   windows?: TerrainMeshBuffers,
   windowTones?: WindowToneBufferMap,
 ): void => {
+  if (vol.streetEdge) {
+    const plan = vol.streetEdge as StreetEdgePlan;
+    vol.streetEdge = undefined;
+    emitStreetEdgePlan(
+      plan,
+      vol,
+      product,
+      buf,
+      field,
+      createVolumeOcclusionSampler(vol, buildSubVoxelGrid(vol)),
+    );
+  }
   if (vol.subVoxels.length === 0) return;
   const subGrid = new Map<number, SubVoxelEntry>();
   const slabs: SubVoxelEntry[] = [];

@@ -74,6 +74,12 @@ export interface ChunkVoxelVolume {
   readonly sharedArchitectureVoxels: Set<number> | null;
   /** `layers` indices of block-light emitters, from stamped descriptors (layers are shared). */
   readonly lightEmitters: Set<number>;
+  /** Transient LOD0 mixed street-border replacement plan consumed by `emitChunkSubVoxels`. */
+  streetEdge?: {
+    readonly replaced: Map<number, number>;
+    readonly quadSlots: number[];
+    readonly cells: readonly unknown[];
+  };
 }
 
 export interface VolumeYRange {

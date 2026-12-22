@@ -16,6 +16,7 @@ import { compileSubterraneanCaves } from './subterranean';
 import { effectiveRoadMask } from './corridorClearance';
 import { columnGridIndex } from './columnTop';
 import { resolveRoadColumnTile, roadSurfaceAt } from './roadSurface';
+import { resolveWorldStreetBorders, type StreetSectionRecord } from './pcg/streetSection';
 import { compileWorldCivilBlocks } from './civilBlocks';
 import { compileWorldFeatures } from './compileFeatures';
 import type { WorldProduct } from './contract';
@@ -70,6 +71,7 @@ const compileSettlementAndRoadPass = (
     curbProfile: {
       height: inputs.civilProfiles.themes.boulevard.curb,
       cells: {} as Record<number, number>,
+      sections: {} as Record<number, StreetSectionRecord>,
     },
     propDensity: resolveSettings(inputs.settings).world.village.prop_density,
     heights,
@@ -281,6 +283,44 @@ const compileLayoutFeatures = (
       file: inputs.file,
     },
     resolver,
+  );
+  // Single post-producer border pass after all writes and rollback, before chunk clipping.
+  resolveWorldStreetBorders(
+    {
+      size,
+      chunkSize: source.terrain.chunkSize,
+      chunkQuads: source.terrain.chunkQuads,
+      gridSize,
+      cellSize,
+      seaLevel: source.terrain.seaLevel,
+      oceanFloor: source.terrain.oceanFloor,
+      heightMin: 0,
+      heightMax: 0,
+      chunksPerAxis: Math.round(size / source.terrain.chunkSize),
+      heights: pass.env.heights,
+      normals: bio.normals,
+      temperature: macro.temperature,
+      moisture: macro.moisture,
+      climates: macro.climates,
+      biomes: bio.biomes,
+      splatmap: bio.splatmap,
+      roadMask: pass.roadMask,
+      roadSurface: pass.roadSurface,
+      roadTiles: pass.env.roadTiles,
+      roadBindings: pass.env.roadBindings!,
+      riverMask: pass.env.riverMask,
+      waterLevel: pass.env.waterLevel,
+      cavePortalMask: layout.cavePortalMask,
+      skylight: macro.heights,
+      biomeProfiles: bio.biomeProfiles,
+      climateProfiles: macro.climateProfiles,
+      primaryClimate: macro.primaryClimate,
+    },
+    layout.roads,
+    dressed,
+    pass.env.roadBindings,
+    source.terrain.seed,
+    pass.env.curbProfile.sections,
   );
   // Settlement dressing (wearStreets) finalizes roadMask/roadSurface/roadTiles after civil block
   // placement, so sync slope and stair tread tiles to the exact column tile owner before export.

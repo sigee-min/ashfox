@@ -154,6 +154,16 @@ const pickDitherBiome = (
   return noise < bestCount * 0.11 ? bestBiome : rawBiome;
 };
 
+/** Natural biome tile under a column (ignores road overrides) for mixed-cell terrain spans. */
+export const resolveColumnTerrainTile = (
+  hf: WorldHeightfield,
+  idx: number,
+  wx: number,
+  wz: number,
+  y: number,
+  seed: number,
+): string => terrainTile(hf.biomeProfiles[hf.biomes[idx]!]!, hf, idx, { wx, wz, y, seed });
+
 const resolveColumnSurface = (
   hf: WorldHeightfield,
   idx: number,

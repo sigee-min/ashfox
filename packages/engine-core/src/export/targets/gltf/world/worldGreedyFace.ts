@@ -215,7 +215,7 @@ const quadCornersForFace = (
   return [x, y0, z0, x, y0, z0 + wm, x, y0 + hmY, z0 + wm, x, y0 + hmY, z0];
 };
 
-const computeCaveQuadSkyAccess = (
+export const computeCaveQuadSkyAccess = (
   product: WorldProduct,
   c: readonly number[],
 ): readonly [number, number, number, number] | undefined => {

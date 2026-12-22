@@ -463,6 +463,7 @@ export interface WorldProduct extends WorldFloraProduct {
   readonly curbProfile: {
     readonly height: number;
     readonly cells: Readonly<Record<number, number>>;
+    readonly sections: Readonly<Record<number, import('./pcg/streetSection').StreetSectionRecord>>;
   };
   readonly growth: import('./growth').Growth;
   readonly stampKits: import('./stampKits').StampKits;

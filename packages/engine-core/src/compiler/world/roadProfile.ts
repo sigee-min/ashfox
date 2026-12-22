@@ -9,7 +9,12 @@ import { failWorld } from '../../project/world/parseSpec';
 import { SourceFailureError, sourceLocation } from '../../project/source/failure';
 import { surfaceTile, type RoadBindings } from './biomeProfiles';
 import type { WorldRoadEdge, WorldRoadLane, WorldRoadLaneUse, WorldRoadProfile } from './contract';
-import { ROAD_SURFACES, roadSurfaceAt, URBAN_ROAD_SURFACE_CODES } from './roadSurface';
+import { ROAD_SURFACES, URBAN_ROAD_SURFACE_CODES } from './roadSurface';
+import {
+  sampleStreetEdge,
+  type StreetDrainOptions,
+  type StreetSectionRecord,
+} from './pcg/streetSection';
 
 type RoadLaneUse = WorldRoadLaneUse;
 type ResolvedRoadLane = WorldRoadLane;
@@ -25,6 +30,7 @@ export interface RoadTileOverride {
 export interface RoadCurbProfile {
   readonly height: number;
   readonly cells: Record<number, number>;
+  readonly sections: Record<number, StreetSectionRecord>;
 }
 
 /**
@@ -172,31 +178,31 @@ export const selectRoadLane = <L extends { readonly offset: number; readonly wid
   return section.lanes.find((s) => pos < s.offset + s.width / 2) ?? section.lanes.at(-1)!;
 };
 
-/** Shared curb/gutter/shoulder edge classifier for settlement streets and direct roads. */
+/** Shared curb/gutter/shoulder edge classifier driven by explicit low-point drainage stations. */
 export const resolveRoadEdgeCell = (
-  edge: Pick<ResolvedRoadEdge, 'kind' | 'surface'> | undefined,
+  edge: (Pick<ResolvedRoadEdge, 'kind' | 'surface'> & { readonly height?: number }) | undefined,
   along: number,
   totalLen: number,
+  drainOpts?: StreetDrainOptions,
 ): {
   readonly code: number;
   readonly verge: 'curb' | 'drain' | 'none';
   readonly tile: string;
 } | null => {
-  const kind = edge?.kind ?? 'curb';
-  if (kind === 'none') return null;
-  const codes = URBAN_ROAD_SURFACE_CODES;
-  const drain =
-    kind === 'gutter' ||
-    (kind === 'curb' && along >= 3 && along <= totalLen - 3 && Math.floor(along) % 12 === 6);
-  const verge = drain ? 'drain' : kind === 'curb' ? 'curb' : 'none';
-  const code = drain
-    ? codes.stormDrainGrate
-    : verge === 'none'
-      ? codes.sidewalkPaver
-      : codes.curbStone;
-  const core = roadSurfaceAt(code).section.coreTile;
-  const surface = drain && kind === 'curb' ? undefined : edge?.surface;
-  return { code, verge, tile: surface ?? core };
+  const sample = sampleStreetEdge(
+    edge
+      ? {
+          kind: edge.kind,
+          height: edge.height ?? 0.18,
+          ...(edge.surface ? { surface: edge.surface } : {}),
+        }
+      : undefined,
+    along,
+    totalLen,
+    drainOpts,
+  );
+  if (!sample) return null;
+  return { code: sample.code, verge: sample.verge, tile: sample.tile };
 };
 
 /** Writes per-cell `roadTiles` and `curbProfile` overrides, clearing stale values when absent. */

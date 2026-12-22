@@ -2,13 +2,12 @@ import { hangingEmissions } from '../../../../../../library/sdk/language/interio
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { worldBlockHash } from '../../../../math/blockHash';
 import {
-  addSubVoxelLocal,
   addSubVoxelWorld,
   getLayerLocal,
   setVoxelLocal,
   type ChunkVoxelVolume,
 } from './worldChunkVolume';
-import { columnGridIndex, ROAD_CELL_FLAG, type ChunkColumnScratch } from './worldColumns';
+import { ROAD_CELL_FLAG, type ChunkColumnScratch } from './worldColumns';
 import { columnStrata } from './worldRisers';
 
 const DIRS: readonly (readonly [number, number])[] = [
@@ -124,57 +123,9 @@ export const stampVolumeTerrainDetails = (
   }
 };
 
-const isEmptyAt = (vol: ChunkVoxelVolume, cx: number, ly: number, cz: number): boolean =>
-  ly >= 0 &&
-  ly < vol.height &&
-  getLayerLocal(vol, cx, ly, cz) < 0 &&
-  !vol.subMap.has((cz * vol.n + cx) * vol.height + ly);
-
-const stampUrbanCurbCell = (
-  vol: ChunkVoxelVolume,
-  cx: number,
-  cz: number,
-  tile: number,
-  product: WorldProduct,
-): void => {
-  const hf = product.heightfield;
-  const idx = columnGridIndex(hf, vol.originX + cx + 0.5, vol.originZ + cz + 0.5);
-  const strip = hf.roadTiles?.[idx];
-  const override =
-    strip && strip.code === hf.roadSurface[idx] && vol.surface.index(strip.tile) === tile
-      ? strip.verge
-      : undefined;
-  const verge = override ?? vol.surface.traits[tile]!.verge;
-  if (verge === 'none' || isWetAt(vol, cx, cz)) return;
-  const aboveLy = colTopAt(vol, cx, cz) - vol.minY;
-  if (!isEmptyAt(vol, cx, aboveLy, cz)) return;
-
-  const { height, cells } = product.curbProfile;
-  const curbHeightM = cells[idx] ?? height;
-  if (verge === 'curb' && !curbHeightM) return;
-  addSubVoxelLocal(vol, {
-    x: cx,
-    y: verge === 'drain' ? aboveLy - 1 : aboveLy,
-    z: cz,
-    kind: verge,
-    curbHeightM,
-    layer: tile,
-    facing: 0,
-    half: 'bottom',
-    connMask: 0,
-  });
-};
-
-/** Stamps raised curb/sidewalk caps and recessed gutter storm-drain grates at LOD0. */
+/** Replaced by clipped 1/16m street-border geometry in `worldStreetEdge.ts`. */
 export const stampUrbanCurbProfile = (
-  vol: ChunkVoxelVolume,
-  scratch: ChunkColumnScratch,
-  product: WorldProduct,
-): void => {
-  if (vol.stepM !== 1) return;
-  for (let cz = 0; cz < vol.n; cz += 1) {
-    for (let cx = 0; cx < vol.n; cx += 1) {
-      stampUrbanCurbCell(vol, cx, cz, scratch.tiles[cz * vol.n + cx]!, product);
-    }
-  }
-};
+  _vol: ChunkVoxelVolume,
+  _scratch: ChunkColumnScratch,
+  _product: WorldProduct,
+): void => {};

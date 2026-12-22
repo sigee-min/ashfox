@@ -5,6 +5,7 @@ import { gridWorldCoord } from '../noise';
 import { isWetCell, type VillageTerrainEnv } from './contract';
 import { roadSurfaceAt, URBAN_ROAD_SURFACE_CODES } from '../roadSurface';
 import { resolveRoadEdgeCell, writeRoadCellOverrides } from '../roadProfile';
+import { resolveDrainStationsFromPoints } from '../pcg/streetSection';
 import {
   CLEARANCE_HARD_CORE,
   CLEARANCE_PAVED,
@@ -87,10 +88,16 @@ const applyUrbanCurbIdx = (
   curbEnd: number,
   along: number,
   totalLen: number,
+  drainStations?: readonly number[],
 ): void => {
   if (isProtected(idx) || isWetCell(env, idx)) return;
   const isCurbBand = dist <= curbEdge;
-  const edge = resolveRoadEdgeCell(env.roadEdge, along, totalLen);
+  const edge = resolveRoadEdgeCell(
+    env.roadEdge,
+    along,
+    totalLen,
+    drainStations ? { drainStations } : undefined,
+  );
   if (!isCurbBand || !edge) {
     applyRoadLayer(env, idx, dist <= curbEnd ? 0.78 : 0.42, URBAN_ROAD_SURFACE_CODES.sidewalkPaver);
     return;
@@ -121,6 +128,7 @@ const stampUrbanCurbSegment = (
   sidewalkW: number,
   alongStart: number,
   totalLen: number,
+  drainStations?: readonly number[],
 ): number => {
   const len = rasterizePavingSegment(env, a[0], a[2], b[0], b[2], halfW, (innerW, length) => {
     const curbEdge = innerW + env.cellSize * 0.95;
@@ -138,13 +146,14 @@ const stampUrbanCurbSegment = (
           curbEnd,
           alongStart + t * length,
           totalLen,
+          drainStations,
         ),
     };
   });
   return alongStart + len;
 };
 
-/** Stamps `paved` curb stones, recessed storm-drain grates, and sidewalk pavers along a street. */
+/** Stamps `paved` curb stones, low-point storm-drain grates, and sidewalk pavers along a street. */
 export const bakeModernUrbanCurbBorders = (
   lane: WorldCompiledLane,
   env: VillageTerrainEnv,
@@ -153,6 +162,7 @@ export const bakeModernUrbanCurbBorders = (
   const halfW = lane.width * 0.5;
   const sidewalkW = lane.sidewalkWidthM ?? 0;
   const totalLen = laneLength(lane.points);
+  const drainStations = resolveDrainStationsFromPoints(lane.points);
   let along = 0;
   for (let i = 1; i < lane.points.length; i += 1) {
     along = stampUrbanCurbSegment(
@@ -164,6 +174,7 @@ export const bakeModernUrbanCurbBorders = (
       sidewalkW,
       along,
       totalLen,
+      drainStations,
     );
   }
 };

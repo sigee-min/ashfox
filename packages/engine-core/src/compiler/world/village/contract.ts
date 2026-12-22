@@ -56,7 +56,7 @@ export type StreetObstacleShape =
     };
 
 export interface VillageTerrainEnv {
-  readonly curbProfile?: { readonly height: number; readonly cells: Record<number, number> };
+  readonly curbProfile?: import('../roadProfile').RoadCurbProfile;
   readonly curbHeightM?: number;
   readonly hasSidewalks?: boolean;
   readonly roadEdge?: SettlementTheme['road']['edge'];

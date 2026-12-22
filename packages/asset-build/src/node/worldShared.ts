@@ -183,7 +183,23 @@ const isWorldScalarMeta = (value: unknown, byteLength: number): value is WorldSc
       object(v) && v.kind === 'world' && text(v.id),
     landUse: record({ gridSize: count, size: number, cellSize: number }),
     cameraViews: record({ camera: object, previews: array(object) }),
-    curbProfile: record({ height: number, cells: recordOf(number) }),
+    curbProfile: record({
+      height: number,
+      cells: recordOf(number),
+      sections: recordOf(
+        record({
+          pieces: array(
+            record({
+              pts: array(number),
+              tile: text,
+              curbH: number,
+              edge: literal('hard', 'worn', 'curb', 'none'),
+              riserMask: optional(count),
+            }),
+          ),
+        }),
+      ),
+    }),
     flora: record({ cells: array(text), habitats: recordOf(array(object)) }),
     heightfield: record(heightfieldScalarFields),
     ...fields(

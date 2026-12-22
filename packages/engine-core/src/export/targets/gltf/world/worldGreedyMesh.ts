@@ -12,6 +12,7 @@ import {
 } from './worldGreedyFace';
 import { blockLightReaches } from './worldBlockLight';
 import type { LightBakeField } from './worldLightBake';
+import { prepareStreetEdgePlan } from './worldStreetEdge';
 
 export const terrainMaxRun = (vol: ChunkVoxelVolume): number =>
   Math.max(1, Math.floor(255 / vol.stepM));
@@ -145,17 +146,27 @@ const writeFaceMaskSlot = (
   }
 };
 
+interface DeferredTopCell {
+  readonly cx: number;
+  readonly cz: number;
+  readonly key: number;
+  readonly edgeWord: number;
+}
+
 const fillVerticalSliceMask = (
   ctx: SliceMaskContext,
   ly: number,
   wy: number,
   bit: number,
   upFace: boolean,
+  replaced?: ReadonlyMap<number, number>,
+  deferred?: DeferredTopCell[],
 ): boolean => {
   const { vol, mask } = ctx;
   const n = vol.n;
   let any = false;
   mask.fill(0);
+  if (deferred) deferred.length = 0;
   for (let cz = 0; cz < n; cz += 1) {
     for (let cx = 0; cx < n; cx += 1) {
       const bOff = bitColOffset(vol, cx + 1, cz + 1) + wy;
@@ -164,6 +175,17 @@ const fillVerticalSliceMask = (
         ((word >>> bit) & 1) === 0 ||
         verticalNeighborBit(vol, bOff, word, bit, wy, upFace) !== 0
       ) {
+        continue;
+      }
+      if (upFace && deferred && replaced?.get(cz * n + cx) === ly) {
+        const layer = getLayerLocal(vol, cx, ly, cz);
+        deferred.push({
+          cx,
+          cz,
+          key: packFaceMergeKey(vol, cx, ly, cz, 0, layer, ctx.aoSteps, ctx.field),
+          edgeWord: ctx.classify(cx, ly, cz, layer),
+        });
+        any = true;
         continue;
       }
       const slot = (upFace ? n - 1 - cz : cz) * n + cx;
@@ -185,12 +207,15 @@ const emitVerticalBitboardFaces = (
   hasWater: boolean,
   field: SkyExposureField,
   light?: LightBakeField,
+  streetEdge?: NonNullable<ChunkVoxelVolume['streetEdge']>,
 ): void => {
   const n = vol.n;
   const faceIdx = upFace ? 0 : 1;
   const ctx = createSliceMaskContext(vol, n * n, faceIdx, aoSteps, hasWater, field, light);
+  const deferred: DeferredTopCell[] | undefined = upFace && streetEdge ? [] : undefined;
   for (let ly = 0; ly < vol.height; ly += 1) {
-    if (!fillVerticalSliceMask(ctx, ly, ly >>> 5, ly & 31, upFace)) continue;
+    if (!fillVerticalSliceMask(ctx, ly, ly >>> 5, ly & 31, upFace, streetEdge?.replaced, deferred))
+      continue;
     greedyMergeSlice2D(
       ctx.mask,
       ctx.edgeMask,
@@ -204,6 +229,12 @@ const emitVerticalBitboardFaces = (
       projectAo,
       ctx.lightMask,
     );
+    if (deferred && streetEdge) {
+      for (const d of deferred) {
+        streetEdge.quadSlots.push(buf.positions.length / 12);
+        emitFaceSliceQuad(vol, product, buf, 0, ly, d.cx, d.cz, 1, 1, d.key, aoSteps, d.edgeWord);
+      }
+    }
   }
 };
 
@@ -347,6 +378,8 @@ export const emitBitboardGreedyMesh = (
   const clampedAo = Math.max(2, Math.min(8, aoSteps));
   const maxRun = terrainMaxRun(vol);
   const hasWater = volumeHasWater(vol);
+  const streetEdge = isLod0 ? prepareStreetEdgePlan(vol, product) : null;
+  vol.streetEdge = streetEdge ?? undefined;
   emitVerticalBitboardFaces(
     vol,
     product,
@@ -358,6 +391,7 @@ export const emitBitboardGreedyMesh = (
     hasWater,
     field,
     light,
+    streetEdge ?? undefined,
   );
   if (isLod0 || product.caves.length > 0) {
     emitVerticalBitboardFaces(

@@ -35,6 +35,15 @@ export interface RoadSurfaceDeclaration {
   readonly vergeSurface: 'concrete' | 'stone' | 'cobble' | 'dirt';
 }
 
+/** Named, validated metric defaults governing curb reveal, drainage, and shoulder transitions. */
+export const STREET_SECTION_METRICS = {
+  defaultCurbHeightM: 0.18,
+  drainEndMarginM: 3.0,
+  drainInletHalfLenM: 0.45,
+  drainSlopeEps: 0.002,
+  shoulderDefaultM: 0.85,
+} as const;
+
 export const ROAD_SURFACES = {
   cobble: {
     id: 0,

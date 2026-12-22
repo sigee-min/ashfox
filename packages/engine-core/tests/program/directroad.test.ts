@@ -224,10 +224,11 @@ assert.deepEqual(
 assert.deepEqual(
   [
     resolveRoadEdgeCell(amber!.profile!.edge, 6.2, 64)?.verge,
+    resolveRoadEdgeCell(amber!.profile!.edge, 6.2, 64, { drainStations: [6.2] })?.verge,
     resolveRoadEdgeCell(amber!.profile!.edge, 1, 64)?.tile,
     resolveRoadEdgeCell(teal!.profile!.edge, 1, 64),
   ],
-  ['drain', 'slate_edge', null],
+  ['curb', 'drain', 'slate_edge', null],
 );
 const builtin = compile(
   mkWorld(
@@ -315,7 +316,7 @@ for (const [label, a, b, idA, idB, dflt, sw] of [
     section: sec,
     ...(dflt ? { roadBindings: hf.roadBindings } : {}),
     roadTiles: {} as NonNullable<typeof hf.roadTiles>,
-    curbProfile: { height: 0.22, cells: {} },
+    curbProfile: { height: 0.22, cells: {}, sections: {} },
     gradeTerrain: true,
     surfaceIndex: ROAD_SURFACES.asphalt.id,
     seaLevel: 0,
