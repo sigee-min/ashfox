@@ -18,6 +18,7 @@ import {
   encodePcgCanonicalJson,
   failPcg,
   pcgAssertBoundsXzMatch,
+  pcgBoundsXzOverlaps,
   pcgCanonicalChunkPath,
   pcgCanonicalHlodPath,
   pcgCanonicalPagePath,
@@ -36,6 +37,7 @@ import {
   readPcgArtifactList,
   type PcgArtifactRef,
   type PcgBounds3,
+  type PcgBoundsXz,
   type PcgCoord2,
   type PcgTileAddress,
 } from './pcgTile.ts';
@@ -544,10 +546,60 @@ export const readPcgTile = (
   return findChunkInPage(page, cx, cz);
 };
 
+interface PcgIndexedRef {
+  readonly id: string;
+  readonly cx: number;
+  readonly cz: number;
+  readonly ownerCell: PcgCoord2;
+}
+
+const axisOverlapsHalfOpen = (
+  min: number,
+  max: number,
+  cellMin: number,
+  cellMax: number,
+): boolean => (max > min ? min < cellMax && max > cellMin : min >= cellMin && min < cellMax);
+
+const footprintOverlapsCell = (fp: PcgBoundsXz, cell: PcgBoundsXz): boolean =>
+  fp.maxX > fp.minX && fp.maxZ > fp.minZ
+    ? pcgBoundsXzOverlaps(fp, cell)
+    : axisOverlapsHalfOpen(fp.minX, fp.maxX, cell.minX, cell.maxX) &&
+      axisOverlapsHalfOpen(fp.minZ, fp.maxZ, cell.minZ, cell.maxZ);
+
+const lowerBoundNum = (values: readonly number[], target: number): number => {
+  let lo = 0;
+  let hi = values.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (values[mid]! < target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+};
+
+const indexChunksByRow = (
+  pages: readonly PcgRegionPage[],
+): {
+  readonly rowZs: readonly number[];
+  readonly rowCxs: ReadonlyMap<number, readonly number[]>;
+} => {
+  const rows = new Map<number, number[]>();
+  for (const page of pages) {
+    for (const ch of page.chunks) {
+      const list = rows.get(ch.cz);
+      if (list) list.push(ch.cx);
+      else rows.set(ch.cz, [ch.cx]);
+    }
+  }
+  const rowZs = [...rows.keys()].sort((a, b) => a - b);
+  for (const list of rows.values()) list.sort((a, b) => a - b);
+  return { rowZs, rowCxs: rows };
+};
+
 const collectPageRecords = (
   page: PcgRegionPage,
-  allPlacements: Map<string, string>,
-  globalRefs: { readonly id: string; readonly ownerCell: PcgCoord2 }[],
+  allPlacements: Map<string, PcgPlacement>,
+  globalRefs: PcgIndexedRef[],
   chunkKeys: Set<string>,
   hlodByKey: Map<string, PcgHlodRecord>,
 ): void => {
@@ -557,14 +609,98 @@ const collectPageRecords = (
     chunkKeys.add(chunkKey);
     for (const p of ch.placements) {
       if (allPlacements.has(p.id)) failPcg(`duplicate global placement ID '${p.id}'`);
-      allPlacements.set(p.id, pcgCellKey(p.ownerCell[0], p.ownerCell[1]));
+      allPlacements.set(p.id, p);
     }
-    for (const ref of ch.placementRefs) globalRefs.push(ref);
+    for (const ref of ch.placementRefs) {
+      globalRefs.push({ id: ref.id, cx: ch.cx, cz: ch.cz, ownerCell: ref.ownerCell });
+    }
   }
   for (const h of page.hlod) {
     const hlodKey = pcgTileKey(h);
     if (hlodByKey.has(hlodKey)) failPcg(`duplicate global HLOD tile address '${hlodKey}'`);
     hlodByKey.set(hlodKey, h);
+  }
+};
+
+const assertPlacementRefsMatchFootprints = (
+  allPlacements: ReadonlyMap<string, PcgPlacement>,
+  globalRefs: readonly PcgIndexedRef[],
+  baseTileSizeM: number,
+): Map<string, Set<string>> => {
+  const refsByPlacement = new Map<string, Set<string>>();
+  for (const ref of globalRefs) {
+    const owner = allPlacements.get(ref.id);
+    if (
+      !owner ||
+      owner.ownerCell[0] !== ref.ownerCell[0] ||
+      owner.ownerCell[1] !== ref.ownerCell[1]
+    ) {
+      failPcg(
+        `placementRef '${ref.id}' in cell (${ref.cx},${ref.cz}) references absent owner (${ref.ownerCell[0]},${ref.ownerCell[1]})`,
+      );
+    }
+    if (!footprintOverlapsCell(owner.footprint, pcgCellBounds(ref.cx, ref.cz, baseTileSizeM))) {
+      failPcg(
+        `placementRef '${ref.id}' in cell (${ref.cx},${ref.cz}) does not overlap owner (${owner.ownerCell[0]},${owner.ownerCell[1]}) footprint`,
+      );
+    }
+    let cells = refsByPlacement.get(ref.id);
+    if (!cells) {
+      cells = new Set<string>();
+      refsByPlacement.set(ref.id, cells);
+    }
+    cells.add(pcgCellKey(ref.cx, ref.cz));
+  }
+  return refsByPlacement;
+};
+
+const assertRowOverlapsReferenced = (
+  p: PcgPlacement,
+  cz: number,
+  cxs: readonly number[],
+  minCx: number,
+  maxCx: number,
+  baseTileSizeM: number,
+  refCells: ReadonlySet<string> | undefined,
+): void => {
+  const [ownerCx, ownerCz] = p.ownerCell;
+  for (let ci = lowerBoundNum(cxs, minCx); ci < cxs.length; ci += 1) {
+    const cx = cxs[ci]!;
+    if (cx > maxCx) break;
+    if (cx === ownerCx && cz === ownerCz) continue;
+    if (!footprintOverlapsCell(p.footprint, pcgCellBounds(cx, cz, baseTileSizeM))) continue;
+    if (!refCells?.has(pcgCellKey(cx, cz))) {
+      failPcg(
+        `placement '${p.id}' owned by (${ownerCx},${ownerCz}) is missing placementRef in overlapping cell (${cx},${cz})`,
+      );
+    }
+  }
+};
+
+const assertPlacementOwnership = (
+  pages: readonly PcgRegionPage[],
+  allPlacements: ReadonlyMap<string, PcgPlacement>,
+  globalRefs: readonly PcgIndexedRef[],
+  baseTileSizeM: number,
+): void => {
+  const refsByPlacement = assertPlacementRefsMatchFootprints(
+    allPlacements,
+    globalRefs,
+    baseTileSizeM,
+  );
+  const { rowZs, rowCxs } = indexChunksByRow(pages);
+  for (const p of allPlacements.values()) {
+    const fp = p.footprint;
+    const minCx = Math.floor(fp.minX / baseTileSizeM);
+    const minCz = Math.floor(fp.minZ / baseTileSizeM);
+    const maxCx = fp.maxX > fp.minX ? Math.ceil(fp.maxX / baseTileSizeM) - 1 : minCx;
+    const maxCz = fp.maxZ > fp.minZ ? Math.ceil(fp.maxZ / baseTileSizeM) - 1 : minCz;
+    const refCells = refsByPlacement.get(p.id);
+    for (let ri = lowerBoundNum(rowZs, minCz); ri < rowZs.length; ri += 1) {
+      const cz = rowZs[ri]!;
+      if (cz > maxCz) break;
+      assertRowOverlapsReferenced(p, cz, rowCxs.get(cz)!, minCx, maxCx, baseTileSizeM, refCells);
+    }
   }
 };
 
@@ -574,8 +710,8 @@ export const validatePcgIndex = (
   pagesByPath: ReadonlyMap<string, Uint8Array>,
 ): readonly PcgRegionPage[] => {
   const pages: PcgRegionPage[] = [];
-  const allPlacements = new Map<string, string>();
-  const globalRefs: { readonly id: string; readonly ownerCell: PcgCoord2 }[] = [];
+  const allPlacements = new Map<string, PcgPlacement>();
+  const globalRefs: PcgIndexedRef[] = [];
   const chunkKeys = new Set<string>();
   const hlodByKey = new Map<string, PcgHlodRecord>();
   for (const loc of macro.pages) {
@@ -585,13 +721,7 @@ export const validatePcgIndex = (
     collectPageRecords(page, allPlacements, globalRefs, chunkKeys, hlodByKey);
     pages.push(page);
   }
-  for (const ref of globalRefs) {
-    const owner = allPlacements.get(ref.id);
-    if (owner !== pcgCellKey(ref.ownerCell[0], ref.ownerCell[1]))
-      failPcg(
-        `placementRef '${ref.id}' references absent owner (${ref.ownerCell[0]},${ref.ownerCell[1]})`,
-      );
-  }
+  assertPlacementOwnership(pages, allPlacements, globalRefs, macro.baseTileSizeM);
   assertHlodClosure(hlodByKey, chunkKeys);
   return pages;
 };
@@ -792,7 +922,7 @@ const makeSampleHlod = (
   };
 };
 
-const makeHlodInvalidVectors = (
+const makeCrossPageInvalidVectors = (
   macro: PcgMacroIndex,
   pNeg: PcgRegionPage,
   pPos: PcgRegionPage,
@@ -813,6 +943,12 @@ const makeHlodInvalidVectors = (
     );
   };
   return [
+    {
+      name: 'missing_cross_cell_ref',
+      expected:
+        /placement 'hall_seam' owned by \(-1,0\) is missing placementRef in overlapping cell \(0,0\)/,
+      run: () => validateWithPos({ ...pPos, chunks: [{ ...pPos.chunks[0]!, placementRefs: [] }] }),
+    },
     {
       name: 'hlod_missing_intermediate_child',
       expected: /HLOD tile '4:0,0' references missing HLOD child '3:0,0'/,
@@ -1059,7 +1195,7 @@ export const PCG_CONFORMANCE_VECTORS = (() => {
         decodePcgPageBytes(enc.bytes, nextMacro, nextMacro.pages[0]!);
       },
     },
-    ...makeHlodInvalidVectors(macro, pNeg, pPos, encNeg, reEncode),
+    ...makeCrossPageInvalidVectors(macro, pNeg, pPos, encNeg, reEncode),
   ];
   return Object.freeze({
     valid: Object.freeze({ macro, pages: baseMap(), pNeg, pPos }),
