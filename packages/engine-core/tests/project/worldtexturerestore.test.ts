@@ -374,6 +374,32 @@ const run = async (): Promise<void> => {
           ts1.dispose(); ts2.dispose(); for (const a of arrB) a.dispose(); releaseSharedTextures(gB.scene); releaseSharedTextures(gBseq.scene); releaseSharedTextures(gV2.scene);
           dB.dispose(); dBseq.dispose(); dV2.dispose(); dBad.dispose();
         } finally { rb.dispose(); rb.forceContextLoss(); ra.dispose(); ra.forceContextLoss(); }
+        // #3643: Enforce every opener's inventory constraints across cold, warmed, and concurrent shared loads.
+        const pOne = new Uint8Array([1]), pSha = sha(pOne), pFiles = [{ path: 'a.png', mediaType: 'image/png', size: 1, sha256: pSha }, { path: 'b.png', mediaType: 'image/png', size: 1, sha256: pSha }];
+        const pBody = JSON.stringify({ format: WORLD_DELIVERY_FORMAT, version: WORLD_DELIVERY_VERSION, layout: 'hosted', id: 'first', generation: sha(new TextEncoder().encode(worldDeliveryGenerationPayload('first', 'hosted', pFiles))), files: pFiles });
+        const pUrl = 'https://cdn.example/p/delivery.json'; let pInv = 0;
+        const pFetch: typeof fetch = async (u) => String(u).endsWith('delivery.json') ? (pInv++, new Response(pBody, { status: 200 })) : new Response(pOne, { status: 200 });
+        const pErr = async (o: object) => openWorldDelivery(pUrl, { fetchFn: pFetch, ...o }).then((h) => (h.dispose(), ''), (e) => String(e));
+        const pCases = [{ expectedId: 'other' }, { maxFiles: 2 }], pCold: string[] = [];
+        for (const o of pCases) pCold.push(await pErr(o));
+        ok(pCold[0]!.includes('Unexpected world delivery id: first') && pCold[1]!.includes('World delivery exceeds max file count 2'), 'cold msgs ' + JSON.stringify(pCold));
+        const pWarm = await openWorldDelivery(pUrl, { fetchFn: pFetch });
+        for (const [i, o] of pCases.entries()) eq(await pErr(o), pCold[i], 'warmed diag ' + i);
+        eq(JSON.stringify([pWarm.stats().activeHolders, pWarm.stats().activeWaiters, pWarm.stats().activeBlobs]), '[1,0,0]', 'warmed clean'); pWarm.dispose();
+        for (const [i, o] of pCases.entries()) for (const invFirst of [true, false]) {
+          pInv = 0; const [s0, s1] = await Promise.allSettled(invFirst ? [openWorldDelivery(pUrl, { fetchFn: pFetch, ...o }), openWorldDelivery(pUrl, { fetchFn: pFetch })] : [openWorldDelivery(pUrl, { fetchFn: pFetch }), openWorldDelivery(pUrl, { fetchFn: pFetch, ...o })]);
+          const [invR, valR] = invFirst ? [s0, s1] : [s1, s0];
+          eq(pInv, 1, 'conc single fetch ' + i + '/' + invFirst); eq(invR.status, 'rejected', 'conc inv rej'); eq(String((invR as PromiseRejectedResult).reason), pCold[i], 'conc inv diag');
+          ok(valR.status === 'fulfilled', 'conc valid ok'); const st = valR.value.stats(); eq(JSON.stringify([st.activeHolders, st.activeWaiters, st.activeBlobs]), '[1,0,0]', 'conc clean'); valR.value.dispose();
+        }
+        pInv = 0; const [e1, e2] = await Promise.all([openWorldDelivery(pUrl, { fetchFn: pFetch }), openWorldDelivery(pUrl, { fetchFn: pFetch, expectedId: 'first', maxFiles: 3 })]);
+        eq(pInv, 1, 'compat single fetch'); eq(e1.stats().activeHolders, 2, 'compat holders'); eq(e1.stats().activeWaiters, 0, 'compat waiters'); e1.dispose(); e2.dispose();
+        for (const [a, b] of [[{ maxRetainedBytes: 0 }, { maxRetainedBytes: 100 }], [{ maxConcurrency: 1 }, { maxConcurrency: 4 }], [{ maxStagingBytes: 1 }, { maxStagingBytes: 100 }]]) {
+          pInv = 0; const [ha, hb] = await Promise.all([openWorldDelivery(pUrl, { fetchFn: pFetch, ...a }), openWorldDelivery(pUrl, { fetchFn: pFetch, ...b })]);
+          eq(pInv, 2, 'distinct policy ' + JSON.stringify(a)); if ('maxRetainedBytes' in a) { ok(await ha.acquireBlobUrl('a.png').then(() => false, (e) => /budget/i.test(String(e))), 'ret0 cap'); (await hb.acquireBlobUrl('a.png')).release(); }
+          ha.dispose(); hb.dispose();
+        }
+        pInv = 0; const pRel = await openWorldDelivery(pUrl, { fetchFn: pFetch }); eq(pInv, 1, 'reload after dispose'); (await pRel.acquireBlobUrl('a.png')).release(); eq(pRel.stats().activeBlobs, 0, 'reload clean'); pRel.dispose();
         eq(bmpClosed, bmpOpen, 'balanced bitmaps'); eq(liveBlobs.size, 0, 'final blobs'); return { ok: 1 };
       } finally { globalThis.fetch = oFetch; globalThis.createImageBitmap = oCib; URL.createObjectURL = oCu; URL.revokeObjectURL = oRu; THREE.Cache.enabled = prevCache; }
     }`,

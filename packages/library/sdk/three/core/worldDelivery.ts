@@ -11,9 +11,12 @@
 import {
   WORLD_DELIVERY_CONCURRENCY,
   WORLD_DELIVERY_FILE,
+  WORLD_DELIVERY_MAX_FILES,
   WORLD_DELIVERY_MAX_FILE_BYTES,
+  WORLD_DELIVERY_MAX_PARTS,
   WORLD_HOSTED_MAX_FILE_BYTES,
   WORLD_OOO_MAX_BYTES,
+  WORLD_PART_MAX_BYTES,
   validateWorldDelivery,
   worldDeliveryGenerationPayload,
   type WorldDeliveryFileRecord,
@@ -693,16 +696,36 @@ const snapshotStats = (shared: SharedDelivery): WorldDeliveryStats => ({
   revokedUrls: shared.counters.revokedUrls,
 });
 
+const limitCeiling = (value: number | undefined, fallback: number): number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value > fallback ? value : fallback;
+
+interface DeliveryPolicy {
+  readonly maxConcurrency: number;
+  readonly maxStagingBytes: number;
+  readonly maxRetainedBytes: number;
+  readonly limits: Required<WorldDeliveryLimits>;
+}
+
+const resolveDeliveryPolicy = (options: WorldDeliveryOptions): DeliveryPolicy => ({
+  maxConcurrency: Math.max(1, options.maxConcurrency ?? WORLD_DELIVERY_CONCURRENCY),
+  maxStagingBytes: options.maxStagingBytes ?? WORLD_OOO_MAX_BYTES,
+  maxRetainedBytes: options.maxRetainedBytes ?? WORLD_DELIVERY_MAX_FILE_BYTES,
+  limits: {
+    maxPartBytes: limitCeiling(options.maxPartBytes, WORLD_PART_MAX_BYTES),
+    maxFileBytes: limitCeiling(options.maxFileBytes, WORLD_DELIVERY_MAX_FILE_BYTES),
+    maxFiles: limitCeiling(options.maxFiles, WORLD_DELIVERY_MAX_FILES),
+    maxParts: limitCeiling(options.maxParts, WORLD_DELIVERY_MAX_PARTS),
+  },
+});
+
 const acquireSharedDelivery = async (
   cacheKey: string,
   deliveryUrl: string,
   options: WorldDeliveryOptions,
+  policy: DeliveryPolicy,
 ): Promise<{ shared: SharedDelivery; loaded: LoadedInventory }> => {
   if (options.signal?.aborted) throw abortError();
   const origin = new URL(deliveryUrl, baseOrigin()).origin;
-  const maxConcurrency = Math.max(1, options.maxConcurrency ?? WORLD_DELIVERY_CONCURRENCY);
-  const maxStagingBytes = options.maxStagingBytes ?? WORLD_OOO_MAX_BYTES;
-  const maxRetainedBytes = options.maxRetainedBytes ?? WORLD_DELIVERY_MAX_FILE_BYTES;
   const fetchFn = options.fetchFn ?? fetch;
   let shared = sharedDeliveries.get(cacheKey);
   if (!shared) {
@@ -718,7 +741,13 @@ const acquireSharedDelivery = async (
     };
     const promise = loadWorldDelivery(
       deliveryUrl,
-      { ...options, fetchFn, signal: controller.signal },
+      {
+        fetchFn,
+        signal: controller.signal,
+        expectedLayout: options.expectedLayout,
+        expectedGeneration: options.expectedGeneration,
+        ...policy.limits,
+      },
       counters,
     ).then((inventory) => {
       const baseDirUrl = new URL('./', deliveryUrl).href;
@@ -732,10 +761,10 @@ const acquireSharedDelivery = async (
     });
     const created: SharedDelivery = {
       controller,
-      limit: createLimiter(maxConcurrency),
+      limit: createLimiter(policy.maxConcurrency),
       origin,
-      maxStagingBytes,
-      maxRetainedBytes,
+      maxStagingBytes: policy.maxStagingBytes,
+      maxRetainedBytes: policy.maxRetainedBytes,
       counters,
       holders: 0,
       waiters: 0,
@@ -751,21 +780,23 @@ const acquireSharedDelivery = async (
     sharedDeliveries.set(cacheKey, shared);
   }
   const active = shared;
-  const loaded = await waitForShared(
-    active,
-    options.signal,
-    () => {
-      if (active.holders === 0 && active.waiters === 0) releaseSharedDelivery(cacheKey, active);
-    },
-    (value) => {
-      if (active.disposed || options.signal?.aborted) {
-        if (active.holders === 0 && active.waiters === 0) releaseSharedDelivery(cacheKey, active);
-        throw abortError();
-      }
-      active.holders += 1;
-      return value;
-    },
-  );
+  const releaseIfIdle = (): void => {
+    if (active.holders === 0 && active.waiters === 0) releaseSharedDelivery(cacheKey, active);
+  };
+  const loaded = await waitForShared(active, options.signal, releaseIfIdle, (value) => {
+    if (active.disposed || options.signal?.aborted) {
+      releaseIfIdle();
+      throw abortError();
+    }
+    try {
+      validateWorldDelivery(value.inventory, options);
+    } catch (err) {
+      releaseIfIdle();
+      throw err;
+    }
+    active.holders += 1;
+    return value;
+  });
   return { shared: active, loaded };
 };
 
@@ -923,10 +954,7 @@ const acquireBlobFromShared = (
   }
   const entry = ctx.loaded.byPath.get(relPath);
   if (!entry) return Promise.reject(new Error(`Unknown world delivery file: ${relPath}`));
-  const limitBytes = Math.min(
-    ctx.shared.maxRetainedBytes,
-    ctx.options.maxRetainedBytes ?? ctx.shared.maxRetainedBytes,
-  );
+  const limitBytes = ctx.shared.maxRetainedBytes;
   if (entry.size > limitBytes) {
     return Promise.reject(new Error(`World delivery retained byte budget exceeded: ${relPath}`));
   }
@@ -995,8 +1023,23 @@ export const openWorldDelivery = async (
   const deliveryUrl = deliveryUrlFor(manifestOrDeliveryUrl);
   const fetchFn = options.fetchFn ?? fetch;
   const parsedDelivery = new URL(deliveryUrl);
-  const cacheKey = `${parsedDelivery.origin}${parsedDelivery.pathname}${parsedDelivery.search}${fetchScopeToken(options.fetchFn)}::${options.expectedGeneration ?? ''}::${options.expectedLayout ?? ''}`;
-  const { shared, loaded } = await acquireSharedDelivery(cacheKey, deliveryUrl, options);
+  const policy = resolveDeliveryPolicy(options);
+  const cacheKey = JSON.stringify([
+    parsedDelivery.origin,
+    parsedDelivery.pathname,
+    parsedDelivery.search,
+    fetchScopeToken(options.fetchFn),
+    options.expectedGeneration ?? '',
+    options.expectedLayout ?? '',
+    String(policy.maxConcurrency),
+    String(policy.maxStagingBytes),
+    String(policy.maxRetainedBytes),
+    policy.limits.maxPartBytes,
+    policy.limits.maxFileBytes,
+    policy.limits.maxFiles,
+    policy.limits.maxParts,
+  ]);
+  const { shared, loaded } = await acquireSharedDelivery(cacheKey, deliveryUrl, options, policy);
   const { inventory, baseDirUrl, byPath, byCleanUrl } = loaded;
   let closed = false;
   const activeLeases = new Set<() => void>();
