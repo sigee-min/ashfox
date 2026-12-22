@@ -83,6 +83,46 @@ function isImageBitmapLike(value: unknown): value is ImageBitmap {
   return typeof ImageBitmap !== 'undefined' && value instanceof ImageBitmap;
 }
 
+const skippedTextureUrls = new Map<string, number>();
+let skippedPlaceholderTex: THREE.DataTexture | null = null;
+
+const stripTexUrlQuery = (url: string): string => url.split(/[?#]/u)[0] ?? url;
+
+/** Returns a shared 1x1 placeholder texture for skipped terrain atlas PNG URIs (zero fetch/upload). */
+function getSkippedPlaceholderTexture(): THREE.DataTexture {
+  if (skippedPlaceholderTex) return skippedPlaceholderTex;
+  const tex = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat);
+  tex.source.dataReady = false;
+  tex.needsUpdate = false;
+  skippedPlaceholderTex = tex;
+  return tex;
+}
+
+/** Ref-counts absolute URLs whose glTF texture fetches must be skipped (e.g. superseded by KTX2 arrays). */
+export function registerSkippedTextureUrls(urls: readonly string[]): () => void {
+  const keys = urls.map(stripTexUrlQuery);
+  for (const key of keys) {
+    skippedTextureUrls.set(key, (skippedTextureUrls.get(key) ?? 0) + 1);
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    for (const key of keys) {
+      const next = (skippedTextureUrls.get(key) ?? 0) - 1;
+      if (next > 0) skippedTextureUrls.set(key, next);
+      else skippedTextureUrls.delete(key);
+    }
+  };
+}
+
+function isSkippedTextureUrl(rawUrl: string, identityUrl: string): boolean {
+  if (skippedTextureUrls.size === 0) return false;
+  return (
+    skippedTextureUrls.has(stripTexUrlQuery(rawUrl)) ||
+    skippedTextureUrls.has(stripTexUrlQuery(identityUrl))
+  );
+}
 function registerOwnedBitmap(bitmap: ImageBitmap): OwnedBitmapState {
   const existing = ownedBitmaps.get(bitmap);
   if (existing) {
@@ -461,7 +501,10 @@ function resolveSharedTexUrl(store: SharedTexStore, parser: ThreeGltfParser, uri
 }
 
 function loadSharedExtraUri(store: SharedTexStore, parser: ThreeGltfParser, uri: string) {
-  const { effUri, resolvedUrl, identityUrl } = resolveSharedTexUrl(store, parser, uri);
+  const { effUri, rawUrl, resolvedUrl, identityUrl } = resolveSharedTexUrl(store, parser, uri);
+  if (isSkippedTextureUrl(rawUrl, identityUrl)) {
+    return Promise.resolve(getSkippedPlaceholderTexture());
+  }
   const key = sharedTextureKey(identityUrl, DEFAULT_ATLAS_SAMPLER_KEY, store.fetchFn);
   return claimTexture(store, key, async () => {
     const tex = await loadTextureUrl(parser, effUri, resolvedUrl, key, identityUrl, store.fetchFn);
@@ -489,6 +532,8 @@ async function attachTerrainNormals(
       };
       const uri = ud?.ashfoxTerrainArray?.normalUri;
       if (!uri || (mat as THREE.MeshStandardMaterial).normalMap || ud.__ashfoxNormalTex) continue;
+      const { rawUrl, identityUrl } = resolveSharedTexUrl(store, parser, uri);
+      if (isSkippedTextureUrl(rawUrl, identityUrl)) continue;
       jobs.push(
         loadSharedExtraUri(store, parser, uri).then((tex) => {
           if (!isFailed()) ud.__ashfoxNormalTex = tex;
@@ -526,6 +571,11 @@ function loadSharedTexture(store: SharedTexStore, parser: ThreeGltfParser, index
     return null;
   }
   const { effUri, rawUrl, resolvedUrl, identityUrl } = resolveSharedTexUrl(store, parser, uri);
+  if (isSkippedTextureUrl(rawUrl, identityUrl)) {
+    const placeholder = getSkippedPlaceholderTexture();
+    store.keyOf.set(placeholder, '__ashfox_skipped_terrain__');
+    return Promise.resolve(placeholder);
+  }
   const sampler = def?.sampler === undefined ? null : (json.samplers?.[def.sampler] ?? null);
   const key = sharedTextureKey(identityUrl, canonicalSamplerKey(sampler), store.fetchFn);
   const handler = parser.options.manager.getHandler(effUri);

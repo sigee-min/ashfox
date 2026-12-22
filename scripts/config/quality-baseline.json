@@ -512,7 +512,7 @@
       "cognitive": 64
     },
     "packages/library/sdk/three/core/world.ts::createWorldHandle": {
-      "lines": 585,
+      "lines": 583,
       "cognitive": 193
     },
     "packages/library/sdk/three/core/world.ts::createWorldLoader": {
