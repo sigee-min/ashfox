@@ -1,0 +1,630 @@
+/**
+ * Ownership: signed regional tile synthesis from the bounded node summary (#3716).
+ * Guarantees: closed half-tick bilinear lake/sea contours across tiles, monotone stepped
+ * streams with 1 tick/block bank erosion over BANK_WIDTH_BLOCKS, one stable owner per
+ * border crossing, and exact footprint digest with no revision number or global digest.
+ */
+
+import { buildCatchmentSummary, lakeAt, sampleBaseTicks } from './catchment';
+import {
+  assertTileInDomain,
+  compareTiles,
+  createHasher,
+  editOverlaps,
+  floorDiv,
+  formatId,
+  hashCoords,
+  normalizeTerrain,
+  sortEdits,
+} from './coords';
+import {
+  STREAM_FLOW_THRESHOLD_M2,
+  WATER_LAKE,
+  WATER_NONE,
+  WATER_OCEAN,
+  WATER_STREAM,
+  type CatchmentSummary,
+  type NormalizedTerrain,
+  type RegionEdgeExit,
+  type RegionEdit,
+  type RegionRevision,
+  type RegionTerrainSpec,
+  type RegionTile,
+  type SignedTile,
+  type WaterKind,
+} from './types';
+
+export const BANK_WIDTH_BLOCKS = 6;
+const MAX_STREAM_HALF_WIDTH = 2;
+const INF = 0x3fffffff;
+const PAD = BANK_WIDTH_BLOCKS + 1;
+const CARDINAL_DIRS: readonly (readonly [number, -1 | 0 | 1, -1 | 0 | 1])[] = [
+  [0, 1, 0],
+  [1, -1, 0],
+  [2, 0, 1],
+  [3, 0, -1],
+];
+
+type NodeWindow = { minGx: number; minGz: number; maxGx: number; maxGz: number };
+type StreamBuffer = {
+  originX: number;
+  originZ: number;
+  size: number;
+  level: Int32Array;
+  flow: Float64Array;
+};
+type PaddedTile = {
+  size: number;
+  heights: Int32Array;
+  waterKinds: Uint8Array;
+  waterLevels: Int32Array;
+  flows: Float64Array;
+  lakeRoots: Int32Array;
+};
+
+const jitterRadius = (stepBlocks: number): number => Math.floor(stepBlocks / 4);
+const streamHalfWidth = (flowM2: number): number =>
+  flowM2 >= STREAM_FLOW_THRESHOLD_M2 * 16 ? 2 : flowM2 >= STREAM_FLOW_THRESHOLD_M2 * 4 ? 1 : 0;
+
+const nodeWindow = (t: SignedTile, T: number, s: CatchmentSummary): NodeWindow => {
+  const reach = PAD + jitterRadius(s.stepBlocks) * 2 + MAX_STREAM_HALF_WIDTH;
+  const [mx, mz] = [t.tx * T, t.tz * T];
+  return {
+    minGx: Math.max(0, floorDiv(mx - reach - s.originX, s.stepBlocks) - 1),
+    minGz: Math.max(0, floorDiv(mz - reach - s.originZ, s.stepBlocks) - 1),
+    maxGx: Math.min(s.nx - 1, floorDiv(mx + T - 1 + reach - s.originX, s.stepBlocks) + 1),
+    maxGz: Math.min(s.nz - 1, floorDiv(mz + T - 1 + reach - s.originZ, s.stepBlocks) + 1),
+  };
+};
+
+export const footprintFor = (
+  seed: number,
+  t: NormalizedTerrain,
+  tile: SignedTile,
+  s: CatchmentSummary,
+  edits: readonly RegionEdit[],
+) => {
+  const w = nodeWindow(tile, t.tileBlocks, s);
+  const h = createHasher();
+  h.addInt(seed);
+  h.addInt(tile.tx);
+  h.addInt(tile.tz);
+  h.addInt(t.tileBlocks);
+  h.addInt(t.seaLevelTicks);
+  h.addInt(t.baseElevationTicks);
+  h.addInt(t.reliefTicks);
+  h.addInt(t.maxBuildSlopeTicks);
+  h.addInt(s.originX);
+  h.addInt(s.originZ);
+  h.addInt(s.stepBlocks);
+  h.addString(t.id);
+  for (const lf of t.landforms) {
+    h.addInt(lf.kind === 'basin' ? 0 : 1);
+    h.addInt(lf.x);
+    h.addInt(lf.z);
+    h.addInt(lf.radiusBlocks);
+    h.addInt(lf.deltaTicks);
+  }
+  const lakeRoots = new Set<number>();
+  for (let gz = w.minGz; gz <= w.maxGz; gz += 1) {
+    for (let gx = w.minGx; gx <= w.maxGx; gx += 1) {
+      const i = gz * s.nx + gx;
+      const lr = s.lakeRoot[i]!;
+      if (lr >= 0) lakeRoots.add(lr);
+      h.addInt(s.rawTicks[i]!);
+      h.addInt(s.levelTicks[i]!);
+      h.addInt(s.parent[i]!);
+      h.addInt(lr);
+      h.addInt(s.isSea[i]!);
+      h.addInt(Math.round(s.flowM2[i]!));
+    }
+  }
+  for (const r of [...lakeRoots].sort((a, b) => a - b)) {
+    h.addInt(r);
+    h.addInt(s.levelTicks[r]!);
+    h.addInt(Math.round(s.flowM2[r]!));
+  }
+  const [ex0, ez0] = [tile.tx * t.tileBlocks - 1, tile.tz * t.tileBlocks - 1];
+  const editIds: string[] = [];
+  for (const e of edits) {
+    if (
+      e.deltaTicks === 0 ||
+      !editOverlaps(e, ex0, ez0, ex0 + t.tileBlocks + 2, ez0 + t.tileBlocks + 2)
+    ) {
+      continue;
+    }
+    editIds.push(e.id);
+    h.addString(e.id);
+    h.addInt(e.x);
+    h.addInt(e.z);
+    h.addInt(e.radiusBlocks);
+    h.addInt(e.deltaTicks);
+  }
+  return Object.freeze({
+    tile: Object.freeze({ ...tile }),
+    ...w,
+    editIds: Object.freeze(editIds),
+    digest: h.hex(),
+  });
+};
+
+const nearWater = (s: CatchmentSummary, gx: number, gz: number): boolean => {
+  for (let oz = -1; oz <= 1; oz += 1) {
+    for (let ox = -1; ox <= 1; ox += 1) {
+      const [x, z] = [gx + ox, gz + oz];
+      if (
+        x >= 0 &&
+        z >= 0 &&
+        x < s.nx &&
+        z < s.nz &&
+        (s.lakeRoot[z * s.nx + x]! >= 0 || s.isSea[z * s.nx + x])
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
+const anchor = (s: CatchmentSummary, gx: number, gz: number): [number, number] => {
+  const [bx, bz, jr] = [
+    s.originX + gx * s.stepBlocks,
+    s.originZ + gz * s.stepBlocks,
+    jitterRadius(s.stepBlocks),
+  ];
+  if (jr <= 0 || gx <= 0 || gz <= 0 || gx >= s.nx - 1 || gz >= s.nz - 1 || nearWater(s, gx, gz)) {
+    return [bx, bz];
+  }
+  return [
+    bx + (hashCoords(s.seed, gx, gz, 1) % (jr * 2 + 1)) - jr,
+    bz + (hashCoords(s.seed, gx, gz, 2) % (jr * 2 + 1)) - jr,
+  ];
+};
+
+const stampLine = (
+  buffer: StreamBuffer,
+  x0: number,
+  z0: number,
+  x1: number,
+  z1: number,
+  l0: number,
+  l1: number,
+  flowM2: number,
+): void => {
+  const [dx, dz, sx, sz, hw] = [
+    Math.abs(x1 - x0),
+    Math.abs(z1 - z0),
+    x0 < x1 ? 1 : -1,
+    z0 < z1 ? 1 : -1,
+    streamHalfWidth(flowM2),
+  ];
+  const total = dx + dz;
+  let [x, z, err, step] = [x0, z0, dx - dz, 0];
+  while (true) {
+    const lv = total > 0 ? l0 - Math.floor(((l0 - l1) * step) / total) : l1;
+    for (
+      let bz = Math.max(0, z - hw - buffer.originZ);
+      bz <= Math.min(buffer.size - 1, z + hw - buffer.originZ);
+      bz += 1
+    ) {
+      for (
+        let bx = Math.max(0, x - hw - buffer.originX);
+        bx <= Math.min(buffer.size - 1, x + hw - buffer.originX);
+        bx += 1
+      ) {
+        const i = bz * buffer.size + bx;
+        if (lv < buffer.level[i]! || (lv === buffer.level[i]! && flowM2 > buffer.flow[i]!)) {
+          buffer.level[i] = lv;
+          buffer.flow[i] = flowM2;
+        }
+      }
+    }
+    if (x === x1 && z === z1) break;
+    const e2 = err * 2;
+    if (e2 > -dz && (e2 >= dx || dx >= dz)) {
+      err -= dz;
+      x += sx;
+    } else {
+      err += dx;
+      z += sz;
+    }
+    step += 1;
+  }
+};
+
+const bestOutlets = (s: CatchmentSummary, nodes: readonly number[]): Map<number, number> => {
+  const out = new Map<number, number>();
+  for (const i of nodes) {
+    const p = s.parent[i]!;
+    if (s.lakeRoot[i]! < 0 || s.lakeRoot[p]! >= 0 || s.flowM2[p]! < STREAM_FLOW_THRESHOLD_M2)
+      continue;
+    const prev = out.get(p);
+    if (
+      prev === undefined ||
+      s.flowM2[i]! > s.flowM2[prev]! ||
+      (s.flowM2[i] === s.flowM2[prev] && i < prev)
+    ) {
+      out.set(p, i);
+    }
+  }
+  return out;
+};
+
+const emitEdge = (
+  buffer: StreamBuffer,
+  s: CatchmentSummary,
+  i: number,
+  p: number,
+  flowM2: number,
+): void => {
+  const [gx, gz, px, pz] = [i % s.nx, (i / s.nx) | 0, p % s.nx, (p / s.nx) | 0];
+  const [[ax, az], [bx, bz]] = [anchor(s, gx, gz), anchor(s, px, pz)];
+  const [l0, l1, jr] = [s.levelTicks[i]!, s.levelTicks[p]!, jitterRadius(s.stepBlocks)];
+  if (jr <= 0 || nearWater(s, gx, gz) || nearWater(s, px, pz)) {
+    stampLine(buffer, ax, az, bx, bz, l0, l1, flowM2);
+    return;
+  }
+  const len = Math.hypot(bx - ax, bz - az);
+  const off = (hashCoords(s.seed, i, p, 3) % (jr * 2 + 1)) - jr;
+  const mx = Math.round((ax + bx) / 2 + (len > 0 ? (-(bz - az) / len) * off : 0));
+  const mz = Math.round((az + bz) / 2 + (len > 0 ? ((bx - ax) / len) * off : 0));
+  const lm = Math.floor((l0 + l1) / 2);
+  stampLine(buffer, ax, az, mx, mz, l0, lm, flowM2);
+  stampLine(buffer, mx, mz, bx, bz, lm, l1, flowM2);
+};
+
+/** Rasterizes threshold-exceeding stream edges and one dominant outlet per lake into a padded grid, keeping the lowest level (and highest flow on ties) per cell. */
+const rasterizeStreams = (
+  s: CatchmentSummary,
+  window: NodeWindow,
+  originX: number,
+  originZ: number,
+  size: number,
+) => {
+  const buffer: StreamBuffer = {
+    originX,
+    originZ,
+    size,
+    level: new Int32Array(size * size).fill(INF),
+    flow: new Float64Array(size * size),
+  };
+  const nodes: number[] = [];
+  for (let gz = window.minGz; gz <= window.maxGz; gz += 1) {
+    for (let gx = window.minGx; gx <= window.maxGx; gx += 1) {
+      const i = gz * s.nx + gx;
+      if (s.parent[i]! >= 0 && !s.isSea[i]) nodes.push(i);
+    }
+  }
+  const outlets = bestOutlets(s, nodes);
+  for (const i of nodes) {
+    const p = s.parent[i]!;
+    const isOut = s.lakeRoot[i]! >= 0 && outlets.get(p) === i;
+    if (isOut) emitEdge(buffer, s, i, p, s.flowM2[p]!);
+    else if (s.lakeRoot[i]! < 0 && s.flowM2[i]! >= STREAM_FLOW_THRESHOLD_M2)
+      emitEdge(buffer, s, i, p, s.flowM2[i]!);
+  }
+  return buffer;
+};
+
+const stepBankNeighbor = (
+  src: Int32Array,
+  dst: Int32Array,
+  i: number,
+  x: number,
+  z: number,
+  size: number,
+  sign: 1 | -1,
+) => {
+  let v = dst[i]!;
+  if (x > 0 && (src[i - 1]! + sign - v) * sign < 0) v = src[i - 1]! + sign;
+  if (x < size - 1 && (src[i + 1]! + sign - v) * sign < 0) v = src[i + 1]! + sign;
+  if (z > 0 && (src[i - size]! + sign - v) * sign < 0) v = src[i - size]! + sign;
+  if (z < size - 1 && (src[i + size]! + sign - v) * sign < 0) v = src[i + size]! + sign;
+  dst[i] = v;
+};
+
+const computeBanks = (streamLevel: Int32Array, size: number) => {
+  let fl = Int32Array.from(streamLevel, (lv) => (lv < INF ? lv + 1 : -INF));
+  let ce = new Int32Array(streamLevel);
+  let [nf, nc] = [new Int32Array(fl.length), new Int32Array(ce.length)];
+  for (let pass = 0; pass < BANK_WIDTH_BLOCKS; pass += 1) {
+    nf.set(fl);
+    nc.set(ce);
+    for (let z = 0; z < size; z += 1) {
+      for (let x = 0; x < size; x += 1) {
+        const i = z * size + x;
+        stepBankNeighbor(fl, nf, i, x, z, size, -1);
+        stepBankNeighbor(ce, nc, i, x, z, size, 1);
+      }
+    }
+    [fl, nf, ce, nc] = [nf, fl, nc, ce];
+  }
+  return { floor: fl, ceil: ce };
+};
+
+interface SquareState {
+  kind: WaterKind;
+  level: number;
+  root: number;
+  rim: number;
+}
+
+const checkSquare = (
+  s: CatchmentSummary,
+  squareX: number,
+  squareZ: number,
+  wx: number,
+  wz: number,
+  out: SquareState,
+): void => {
+  if (squareX < 0 || squareZ < 0 || squareX >= s.nx - 1 || squareZ >= s.nz - 1) return;
+  const c00 = squareZ * s.nx + squareX;
+  const c10 = c00 + 1;
+  const c01 = c00 + s.nx;
+  const c11 = c01 + 1;
+  let root = -1;
+  let sea = false;
+  let level = 0;
+  const visit = (c: number): void => {
+    if (s.isSea[c]) {
+      sea = true;
+      level = s.levelTicks[c]!;
+    } else if (s.lakeRoot[c]! >= 0) {
+      root = s.lakeRoot[c]!;
+      level = s.levelTicks[c]!;
+    }
+  };
+  visit(c00);
+  visit(c10);
+  visit(c01);
+  visit(c11);
+  if (!sea && root < 0) return;
+  const S = s.stepBlocks;
+  const u = wx - (s.originX + squareX * S);
+  const v = wz - (s.originZ + squareZ * S);
+  const num =
+    s.rawTicks[c00]! * (S - u) * (S - v) +
+    s.rawTicks[c10]! * u * (S - v) +
+    s.rawTicks[c01]! * (S - u) * v +
+    s.rawTicks[c11]! * u * v;
+  // Half-tick contour avoids pinning shores onto flat grid lines at raw === level.
+  if (num * 2 < (level * 2 - 1) * S * S) {
+    out.kind = sea ? WATER_OCEAN : WATER_LAKE;
+    out.level = level;
+    out.root = sea ? -1 : root;
+  } else if (level > out.rim) {
+    out.rim = level;
+  }
+};
+
+const evalSquareRim = (s: CatchmentSummary, wx: number, wz: number, out: SquareState): void => {
+  out.kind = WATER_NONE;
+  out.level = 0;
+  out.root = -1;
+  out.rim = -INF;
+  const gx = floorDiv(wx - s.originX, s.stepBlocks);
+  const gz = floorDiv(wz - s.originZ, s.stepBlocks);
+  const onX = wx - (s.originX + gx * s.stepBlocks) === 0;
+  const onZ = wz - (s.originZ + gz * s.stepBlocks) === 0;
+  checkSquare(s, gx, gz, wx, wz, out);
+  if (out.kind === WATER_NONE && onX) checkSquare(s, gx - 1, gz, wx, wz, out);
+  if (out.kind === WATER_NONE && onZ) checkSquare(s, gx, gz - 1, wx, wz, out);
+  if (out.kind === WATER_NONE && onX && onZ) checkSquare(s, gx - 1, gz - 1, wx, wz, out);
+};
+
+/** Assigns each cell in the 1-block-padded tile from lake/sea contours first, then rasterized streams, else base ground clamped between the lake rim and 1-tick/block bank bounds. */
+const evalPadded = (
+  s: CatchmentSummary,
+  terrain: NormalizedTerrain,
+  edits: readonly RegionEdit[],
+  tile: SignedTile,
+  buffer: StreamBuffer,
+  banks: { floor: Int32Array; ceil: Int32Array },
+): PaddedTile => {
+  const T = terrain.tileBlocks;
+  const size = T + 2;
+  const minX = tile.tx * T;
+  const minZ = tile.tz * T;
+  const out: PaddedTile = {
+    size,
+    heights: new Int32Array(size * size),
+    waterKinds: new Uint8Array(size * size),
+    waterLevels: new Int32Array(size * size),
+    flows: new Float64Array(size * size),
+    lakeRoots: new Int32Array(size * size).fill(-1),
+  };
+  const square: SquareState = { kind: WATER_NONE, level: 0, root: -1, rim: -INF };
+  for (let pz = 0; pz < size; pz += 1) {
+    const wz = minZ + pz - 1;
+    const bRow = (wz - buffer.originZ) * buffer.size;
+    const pRow = pz * size;
+    for (let px = 0; px < size; px += 1) {
+      const wx = minX + px - 1;
+      const bi = bRow + (wx - buffer.originX);
+      const pi = pRow + px;
+      evalSquareRim(s, wx, wz, square);
+      const base = sampleBaseTicks(wx, wz, s.seed, terrain, edits);
+      if (square.kind === WATER_OCEAN || square.kind === WATER_LAKE) {
+        out.heights[pi] = Math.min(base, square.level - 1);
+        out.waterKinds[pi] = square.kind;
+        out.waterLevels[pi] = square.level;
+        out.flows[pi] = square.root >= 0 ? s.flowM2[square.root]! : 0;
+        out.lakeRoots[pi] = square.root;
+      } else if (buffer.level[bi]! < INF) {
+        const fl = buffer.flow[bi]!;
+        const lv = buffer.level[bi]!;
+        out.heights[pi] = Math.min(base, lv - streamHalfWidth(fl) - 1);
+        out.waterKinds[pi] = WATER_STREAM;
+        out.waterLevels[pi] = lv;
+        out.flows[pi] = fl;
+      } else {
+        const h = Math.max(Math.max(square.rim, banks.floor[bi]!), Math.min(base, banks.ceil[bi]!));
+        out.heights[pi] = h;
+        out.waterLevels[pi] = h;
+      }
+    }
+  }
+  return out;
+};
+
+const borderPair = (dir: number, t: number, T: number, size: number): [number, number] =>
+  dir === 0
+    ? [(t + 1) * size + T, (t + 1) * size + T + 1]
+    : dir === 1
+      ? [(t + 1) * size + 1, (t + 1) * size]
+      : dir === 2
+        ? [T * size + t + 1, (T + 1) * size + t + 1]
+        : [size + t + 1, t + 1];
+
+const sameCrossing = (padded: PaddedTile, a0: number, aj: number, bj: number): boolean =>
+  padded.waterKinds[a0] === WATER_STREAM
+    ? padded.waterKinds[aj] === WATER_STREAM && padded.waterKinds[bj]! !== WATER_NONE
+    : padded.waterKinds[aj] === WATER_LAKE &&
+      padded.waterKinds[bj] === WATER_LAKE &&
+      padded.lakeRoots[aj] === padded.lakeRoots[a0] &&
+      padded.lakeRoots[bj] === padded.lakeRoots[a0];
+
+const ownsExit = (
+  padded: PaddedTile,
+  a: number,
+  b: number,
+  tile: SignedTile,
+  nb: SignedTile,
+): boolean => {
+  if (padded.waterKinds[a] === WATER_LAKE) return compareTiles(tile, nb) < 0;
+  if (padded.waterKinds[b] !== WATER_STREAM) return true;
+  return padded.waterLevels[a]! !== padded.waterLevels[b]!
+    ? padded.waterLevels[a]! > padded.waterLevels[b]!
+    : padded.flows[a]! !== padded.flows[b]!
+      ? padded.flows[a]! < padded.flows[b]!
+      : compareTiles(tile, nb) < 0;
+};
+
+/** Merges contiguous stream or same-lake border crossings into one exit record at the maximum-flow cell, owned by the upstream or lexicographically smaller tile. */
+const scanBorder = (
+  exits: RegionEdgeExit[],
+  padded: PaddedTile,
+  dir: readonly [number, -1 | 0 | 1, -1 | 0 | 1],
+  T: number,
+  tile: SignedTile,
+  s: CatchmentSummary,
+): void => {
+  const [dIdx, dx, dz] = dir;
+  const nb: SignedTile = { tx: tile.tx + dx, tz: tile.tz + dz };
+  const [minX, minZ] = [tile.tx * T, tile.tz * T];
+  for (let t = 0; t < T;) {
+    const [a0, b0] = borderPair(dIdx, t, T, padded.size);
+    const k = padded.waterKinds[a0]!;
+    const valid =
+      (k === WATER_STREAM && padded.waterKinds[b0]! !== WATER_NONE) ||
+      (k === WATER_LAKE &&
+        padded.waterKinds[b0] === WATER_LAKE &&
+        padded.lakeRoots[a0] === padded.lakeRoots[b0]);
+    if (!valid) {
+      t += 1;
+      continue;
+    }
+    let [best, bestFl, j] = [t, Math.max(padded.flows[a0]!, padded.flows[b0]!), t + 1];
+    while (j < T) {
+      const [aj, bj] = borderPair(dIdx, j, T, padded.size);
+      if (!sameCrossing(padded, a0, aj, bj)) break;
+      const fl = Math.max(padded.flows[aj]!, padded.flows[bj]!);
+      if (k === WATER_STREAM && fl > bestFl) [best, bestFl] = [j, fl];
+      j += 1;
+    }
+    const [a, b] = borderPair(dIdx, best, T, padded.size);
+    if (ownsExit(padded, a, b, tile, nb)) {
+      const [ax, az] = [minX + (a % padded.size) - 1, minZ + ((a / padded.size) | 0) - 1];
+      exits.push(
+        Object.freeze({
+          id: `${formatId(s.terrainId, s.seed, 'e', ax, az)}:${dIdx}`,
+          fromCell: Object.freeze({ x: ax, z: az }),
+          toCell: Object.freeze({ x: ax + dx, z: az + dz }),
+          dx,
+          dz,
+          dirIndex: dIdx,
+          ownerTile: Object.freeze({ ...tile }),
+          targetTile: Object.freeze(nb),
+          heightTicks: padded.heights[a]!,
+          waterLevelTicks: padded.waterLevels[a]!,
+          waterKind: k as WaterKind,
+          flow: padded.flows[a]!,
+          lakeId: padded.lakeRoots[a]! >= 0 ? lakeAt(s, padded.lakeRoots[a]!).id : null,
+        }),
+      );
+    }
+    t = j;
+  }
+};
+
+/** Evaluates one signed 64 m tile deterministically inside the terrain domain. */
+export const region = (
+  seed: number,
+  terrainSpec: RegionTerrainSpec,
+  signedTile: SignedTile,
+  revision: RegionRevision,
+  catchment?: CatchmentSummary,
+): RegionTile => {
+  if (!Number.isInteger(seed) || !Number.isInteger(revision.number) || revision.number < 0) {
+    throw new RangeError('seed must be an integer and revision.number >= 0');
+  }
+  const terrain = normalizeTerrain(terrainSpec);
+  const tile = assertTileInDomain(signedTile, terrain);
+  const edits = sortEdits(revision.edits);
+  const s = catchment ?? buildCatchmentSummary(seed, terrain, edits);
+  const T = terrain.tileBlocks;
+  const [minX, minZ, size] = [tile.tx * T, tile.tz * T, T + PAD * 2];
+  const buffer = rasterizeStreams(s, nodeWindow(tile, T, s), minX - PAD, minZ - PAD, size);
+  const padded = evalPadded(s, terrain, edits, tile, buffer, computeBanks(buffer.level, size));
+  const n = T * T;
+  const [heights, waterKind, waterLevelTicks] = [
+    new Int32Array(n),
+    new Uint8Array(n),
+    new Int32Array(n),
+  ];
+  const [slope, buildable, flow] = [new Uint16Array(n), new Uint8Array(n), new Float64Array(n)];
+  const roots = new Set<number>();
+  for (let lz = 0; lz < T; lz += 1) {
+    const row = lz * T;
+    const pRow = (lz + 1) * padded.size;
+    for (let lx = 0; lx < T; lx += 1) {
+      const i = row + lx;
+      const pi = pRow + lx + 1;
+      const h = (heights[i] = padded.heights[pi]!);
+      waterKind[i] = padded.waterKinds[pi]!;
+      waterLevelTicks[i] = padded.waterLevels[pi]!;
+      flow[i] = padded.flows[pi]!;
+      if (padded.lakeRoots[pi]! >= 0) roots.add(padded.lakeRoots[pi]!);
+      const ms = Math.max(
+        Math.abs(h - padded.heights[pi - 1]!),
+        Math.abs(h - padded.heights[pi + 1]!),
+        Math.abs(h - padded.heights[pi - padded.size]!),
+        Math.abs(h - padded.heights[pi + padded.size]!),
+      );
+      slope[i] = Math.min(65535, ms);
+      buildable[i] =
+        padded.waterKinds[pi] === WATER_NONE && ms <= terrain.maxBuildSlopeTicks ? 1 : 0;
+    }
+  }
+  const edgeExits: RegionEdgeExit[] = [];
+  for (const d of CARDINAL_DIRS) scanBorder(edgeExits, padded, d, T, tile, s);
+  return Object.freeze({
+    id: formatId(terrain.id, seed, 't', tile.tx, tile.tz),
+    seed,
+    terrainId: terrain.id,
+    revision: revision.number,
+    tile: Object.freeze({ ...tile }),
+    tileBlocks: T,
+    minX,
+    minZ,
+    heights,
+    waterKind,
+    waterLevelTicks,
+    slope,
+    buildable,
+    flow,
+    lakeOwners: Object.freeze([...roots].sort((a, b) => a - b).map((r) => lakeAt(s, r))),
+    edgeExits: Object.freeze(edgeExits),
+    footprint: footprintFor(seed, terrain, tile, s, edits),
+  });
+};

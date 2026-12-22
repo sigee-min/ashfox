@@ -1,0 +1,171 @@
+/**
+ * Ownership: regional terrain, water, and cross-boundary drainage contracts (#3716).
+ * Guarantees: immutable records, integer block X/Z, half-block Y ticks, safe-integer keys,
+ * finite bank halo, and bounded node summary (<= MAX_NODE_DIM per axis).
+ */
+
+export const REGION_TILE_METERS = 64;
+export const MAX_NODE_DIM = 257;
+export const STREAM_FLOW_THRESHOLD_M2 = 4096;
+
+export const WATER_NONE = 0;
+export const WATER_STREAM = 1;
+export const WATER_LAKE = 2;
+export const WATER_OCEAN = 3;
+
+export type WaterKind =
+  typeof WATER_NONE | typeof WATER_STREAM | typeof WATER_LAKE | typeof WATER_OCEAN;
+
+export interface SignedTile {
+  readonly tx: number;
+  readonly tz: number;
+}
+export interface SignedCell {
+  readonly x: number;
+  readonly z: number;
+}
+export interface TileRange {
+  readonly minTx: number;
+  readonly minTz: number;
+  readonly maxTx: number;
+  readonly maxTz: number;
+}
+
+/** Minimal geometric landform input; source: #3715. */
+export interface RegionLandform {
+  readonly kind: 'basin' | 'ridge';
+  readonly xMeters: number;
+  readonly zMeters: number;
+  readonly radiusMeters: number;
+  readonly deltaMeters: number;
+}
+
+/** Minimal terrain input record; source: #3715. */
+export interface RegionTerrainSpec {
+  readonly id: string;
+  readonly blockMeters: number;
+  readonly widthMeters: number;
+  readonly depthMeters: number;
+  readonly seaLevelMeters: number;
+  readonly baseElevationMeters: number;
+  readonly reliefMeters: number;
+  readonly maxBuildSlopeTicks: number;
+  readonly landforms?: readonly RegionLandform[];
+}
+
+/** Integer-block terrain edit in a revision; source: #3715. */
+export interface RegionEdit {
+  readonly id: string;
+  readonly x: number;
+  readonly z: number;
+  readonly radiusBlocks: number;
+  readonly deltaTicks: number;
+}
+
+export interface RegionRevision {
+  readonly number: number;
+  readonly edits: readonly RegionEdit[];
+}
+
+export interface NormalizedTerrain {
+  readonly id: string;
+  readonly blockMeters: number;
+  readonly tileBlocks: number;
+  readonly minTx: number;
+  readonly minTz: number;
+  readonly maxTx: number;
+  readonly maxTz: number;
+  readonly seaLevelTicks: number;
+  readonly baseElevationTicks: number;
+  readonly reliefTicks: number;
+  readonly maxBuildSlopeTicks: number;
+  readonly landforms: readonly {
+    readonly kind: 'basin' | 'ridge';
+    readonly x: number;
+    readonly z: number;
+    readonly radiusBlocks: number;
+    readonly deltaTicks: number;
+  }[];
+}
+
+export interface LakeSummary {
+  readonly id: string;
+  readonly outletCell: SignedCell;
+  readonly outletTile: SignedTile;
+  readonly levelTicks: number;
+  readonly flowM2: number;
+}
+
+/** Bounded regular node grid summary (<= MAX_NODE_DIM nodes per axis). */
+export interface CatchmentSummary {
+  readonly seed: number;
+  readonly terrainId: string;
+  readonly originX: number;
+  readonly originZ: number;
+  readonly stepBlocks: number;
+  readonly tileBlocks: number;
+  readonly nx: number;
+  readonly nz: number;
+  readonly rawTicks: Int32Array;
+  readonly levelTicks: Int32Array;
+  readonly parent: Int32Array;
+  readonly lakeRoot: Int32Array;
+  readonly isSea: Uint8Array;
+  readonly flowM2: Float64Array;
+  readonly lakes: readonly LakeSummary[];
+}
+
+export interface RegionEdgeExit {
+  readonly id: string;
+  readonly fromCell: SignedCell;
+  readonly toCell: SignedCell;
+  readonly dx: -1 | 0 | 1;
+  readonly dz: -1 | 0 | 1;
+  readonly dirIndex: number;
+  readonly ownerTile: SignedTile;
+  readonly targetTile: SignedTile;
+  readonly heightTicks: number;
+  readonly waterLevelTicks: number;
+  readonly waterKind: WaterKind;
+  readonly flow: number;
+  readonly lakeId: string | null;
+}
+
+export interface RegionTile {
+  readonly id: string;
+  readonly seed: number;
+  readonly terrainId: string;
+  readonly revision: number;
+  readonly tile: SignedTile;
+  readonly tileBlocks: number;
+  readonly minX: number;
+  readonly minZ: number;
+  readonly heights: Int32Array;
+  readonly waterKind: Uint8Array;
+  readonly waterLevelTicks: Int32Array;
+  readonly slope: Uint16Array;
+  readonly buildable: Uint8Array;
+  readonly flow: Float64Array;
+  readonly lakeOwners: readonly LakeSummary[];
+  readonly edgeExits: readonly RegionEdgeExit[];
+  readonly footprint: {
+    readonly tile: SignedTile;
+    readonly minGx: number;
+    readonly minGz: number;
+    readonly maxGx: number;
+    readonly maxGz: number;
+    readonly editIds: readonly string[];
+    readonly digest: string;
+  };
+}
+
+export interface RegionRangeStats {
+  readonly haloCells: number;
+  readonly nodeCount: number;
+}
+
+export interface RegionRangeOptions {
+  readonly signal?: AbortSignal;
+  readonly catchment?: CatchmentSummary;
+  readonly onStats?: (stats: RegionRangeStats) => void;
+}
