@@ -10,7 +10,7 @@ import {
   finalizeRgb,
   getRampMeta,
   getVoronoiGrid,
-  microHeightDelta,
+  microSignalHeightDelta,
   microWear,
   mineralAggregate,
   nyquistFreq,
@@ -38,8 +38,8 @@ export const sampleStratifiedRock = (
 ): MaterialSample => {
   const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
   const profile = resolveBoundProfile(ctx);
-  const micro = sampleMicroRelief(u, v, seed, size, profile, false);
-  const microH = microHeightDelta(micro, ctx.reliefDepthM) * noiseScale;
+  const microSignal = sampleMicroRelief(u, v, seed, size, profile, false);
+  const microH = microSignalHeightDelta(microSignal, profile, ctx.reliefDepthM) * noiseScale;
   const strata = Math.max(4, Math.round(scale * 1.4));
   // Subtle irregular cliff drift breaks uniform stripes while staying toroidal.
   const warp =
@@ -102,7 +102,7 @@ export const sampleStratifiedRock = (
     cg += (mt[1] - cg) * mossW;
     cb += (mt[2] - cb) * mossW;
   }
-  const mul = 1 + agg * 0.04 + micro.signal * 0.015;
+  const mul = 1 + agg * 0.04 + microSignal * 0.015;
   const rgb = finalizeRgb(
     clamp01((bandRgb[0] + (cr - bandRgb[0]) * creviceAmt) * mul),
     clamp01((bandRgb[1] + (cg - bandRgb[1]) * creviceAmt) * mul),
@@ -113,7 +113,7 @@ export const sampleStratifiedRock = (
 
   const faceR = calibrateMicroRoughness(
     profile,
-    micro.signal,
+    microSignal,
     (0.5 - shelfMask) * 0.04 + (0.5 - lam) * 0.025,
     noiseScale,
   );
@@ -131,8 +131,8 @@ export const sampleFracturedRock = (
 ): MaterialSample => {
   const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
   const profile = resolveBoundProfile(ctx);
-  const micro = sampleMicroRelief(u, v, seed, size, profile, true);
-  const microH = microHeightDelta(micro, ctx.reliefDepthM) * noiseScale;
+  const microSignal = sampleMicroRelief(u, v, seed, size, profile, true);
+  const microH = microSignalHeightDelta(microSignal, profile, ctx.reliefDepthM) * noiseScale;
   const cells = Math.max(3, Math.round(scale));
   const c2 = cells * 2;
   evalVoronoiGrid(u, v, getVoronoiGrid(cells, cells, 0.86, seed, true), rockVor1);
@@ -178,7 +178,7 @@ export const sampleFracturedRock = (
   const rockRgb = shiftRgbWarmth(
     base,
     plateWarm * 0.14,
-    1 + plateVar * 0.06 + agg * 0.04 + micro.signal * 0.015,
+    1 + plateVar * 0.06 + agg * 0.04 + microSignal * 0.015,
   );
   const meta = getRampMeta(colors);
   const c0 = colors[0]!;
@@ -204,7 +204,7 @@ export const sampleFracturedRock = (
 
   const faceR = calibrateMicroRoughness(
     profile,
-    micro.signal,
+    microSignal,
     (0.5 - bevel) * 0.04 + plateVar * 0.025,
     noiseScale,
   );
@@ -221,8 +221,8 @@ export const sampleMineralSurface = (
 ): MaterialSample => {
   const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
   const profile = resolveBoundProfile(ctx);
-  const micro = sampleMicroRelief(u, v, seed, size, profile, true);
-  const microH = microHeightDelta(micro, ctx.reliefDepthM) * noiseScale;
+  const microSignal = sampleMicroRelief(u, v, seed, size, profile, true);
+  const microH = microSignalHeightDelta(microSignal, profile, ctx.reliefDepthM) * noiseScale;
   const freq = Math.max(4, Math.round(scale));
   const meso = (tileNoiseInt(u, v, freq * 2, freq * 2, seed + 149, true) - 0.5) * noiseScale;
   const trowel = (c4Fbm2(u, v, freq, 3, seed + 53) - 0.5) * noiseScale;
@@ -230,11 +230,11 @@ export const sampleMineralSurface = (
   const height = clamp01(0.5 + meso * 0.035 + trowel * 0.045 + microH);
   const base = sampleRamp(
     colors,
-    clamp01(0.48 + meso * 0.22 + trowel * 0.26 + micro.signal * 0.04),
+    clamp01(0.48 + meso * 0.22 + trowel * 0.26 + microSignal * 0.04),
     quantizeSteps,
   );
   const warm = trowel * 0.22;
-  const value = 1 + micro.signal * 0.015;
+  const value = 1 + microSignal * 0.015;
   const rgb = finalizeRgb(
     clamp01(base[0] * value * (1 + warm * 0.16)),
     clamp01(base[1] * value * (1 + warm * 0.03)),
@@ -243,7 +243,7 @@ export const sampleMineralSurface = (
     quantizeSteps,
   );
   // Consistent negative correlation: crests smoother, recessed pores rougher; unclipped for conductors.
-  const roughness = calibrateMicroRoughness(profile, micro.signal, -trowel * 0.015, noiseScale);
+  const roughness = calibrateMicroRoughness(profile, microSignal, -trowel * 0.015, noiseScale);
   return { height, rgb, roughness };
 };
 
@@ -256,8 +256,8 @@ export const sampleIsotropicSoil = (
 ): MaterialSample => {
   const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
   const profile = resolveBoundProfile(ctx);
-  const micro = sampleMicroRelief(u, v, seed, size, profile, true);
-  const microH = microHeightDelta(micro, ctx.reliefDepthM) * noiseScale;
+  const microSignal = sampleMicroRelief(u, v, seed, size, profile, true);
+  const microH = microSignalHeightDelta(microSignal, profile, ctx.reliefDepthM) * noiseScale;
   const pebFreq = Math.max(12, Math.round(scale * 0.36));
   evalVoronoiGrid(u, v, getVoronoiGrid(pebFreq, pebFreq, 0.94, seed + 83, true), rockVor1, true);
   const vPeb = rockVor1;
@@ -294,7 +294,7 @@ export const sampleIsotropicSoil = (
     );
     const roughness = calibrateMicroRoughness(
       profile,
-      micro.signal,
+      microSignal,
       (0.5 - drift) * 0.03,
       noiseScale,
     );
@@ -325,7 +325,7 @@ export const sampleIsotropicSoil = (
   const s = 1 + grit * 0.05 + fine * 0.05;
   const rgb = finalizeRgb(clamp01(r * s), clamp01(g * s), clamp01(b * s), isNeutral, quantizeSteps);
   const roughness = lerp(
-    calibrateMicroRoughness(profile, micro.signal, (0.5 - midCrumb) * 0.04, noiseScale),
+    calibrateMicroRoughness(profile, microSignal, (0.5 - midCrumb) * 0.04, noiseScale),
     0.82,
     pebMask,
   );

@@ -1202,11 +1202,11 @@ for (const rows of [8, 12, 5]) {
     const iso = pr.relief.freqUCyclesPerM === pr.relief.freqVCyclesPerM;
     let [s2, uD, vD] = [0, 0, 0];
     for (let i = 0; i < 16384; i++) {
-      const [u, v] = [((i & 127) + 0.5) / 128, ((i >> 7) + 0.5) / 128];
-      const a = sampleMicroRelief(u, v, 7, 128, pr, iso).heightM;
+      const [u, v, m] = [((i & 127) + 0.5) / 128, ((i >> 7) + 0.5) / 128, pr.relief.rmsHeightM];
+      const a = sampleMicroRelief(u, v, 7, 128, pr, iso) * m;
       s2 += a * a;
-      uD += Math.abs(sampleMicroRelief(u + 1 / 128, v, 7, 128, pr, iso).heightM - a);
-      vD += Math.abs(sampleMicroRelief(u, v + 1 / 128, 7, 128, pr, iso).heightM - a);
+      uD += Math.abs(sampleMicroRelief(u + 1 / 128, v, 7, 128, pr, iso) * m - a);
+      vD += Math.abs(sampleMicroRelief(u, v + 1 / 128, 7, 128, pr, iso) * m - a);
     }
     assert.ok(Math.abs(Math.sqrt(s2 / 16384) - +want!) <= +tol!, id);
     if (id === 'wall_timber') assert.ok(vD > uD * 2, 'timber aniso');

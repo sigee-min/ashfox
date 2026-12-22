@@ -16,8 +16,15 @@ import { fract, mixRgb } from '../../procedural/noise';
 /** Canonical physical repeat extent of one voxel face tile in metres. */
 const TILE_REPEAT_EXTENT_M = 1;
 
-/** Empirical std of zero-mean half-period Laplacian band-pass periodic value noise. */
-const BANDPASS_LAPLACIAN_STD = 0.222;
+/** Peak-frequency multiplier compensating the ~0.377x transfer ratio of the half-period Laplacian. */
+const LAPLACIAN_PEAK_MULTIPLIER = 2.65;
+
+/** Inverse empirical std of zero-mean half-period Laplacian band-pass periodic value noise. */
+const INV_BANDPASS_LAPLACIAN_STD = 1 / 0.222;
+
+const MICRO_RELIEF_SEED_OFFSET = 613;
+const MAX_MICRO_RELIEF_CACHE = 8;
+const MAX_MICRO_RELIEF_CELLS = 262144;
 
 /** Prebound canonical palette optics and bake-only micro-relief profile for one material ID. */
 export interface BoundMaterialProfile {
@@ -25,12 +32,6 @@ export interface BoundMaterialProfile {
   readonly roughness: number;
   readonly relief: ArtDirectionMicroReliefProfile;
   readonly spec: ArtDirectionMaterialSpec;
-}
-
-/** Zero-mean unit-RMS relief sample paired with its physical height offset in metres. */
-interface MicroReliefSample {
-  readonly signal: number;
-  readonly heightM: number;
 }
 
 /** Full correlated per-texel PBR sample emitted by structured material generators. */
@@ -137,12 +138,12 @@ export const hasMasonryCapSurface = (record: {
   classifyMaterialSymmetry(record.recipe.value.layers, record.value.material) === 'masonry' &&
   record.recipe.value.layers.some((l) => l.amount > 0 && l.kernel === 'masonry_bevel');
 
-/** Maps periodic lattice vertex `(ix, iy)` to its canonical C4 orbit representative mod `p`. */
-const c4CanonVertex = (ix: number, iy: number, p: number): readonly [number, number] => {
-  const x = ix >= 0 && ix < p ? ix : wrapIdx(ix, p);
-  const y = iy >= 0 && iy < p ? iy : wrapIdx(iy, p);
-  const rx = x === 0 ? 0 : p - x;
-  const ry = y === 0 ? 0 : p - y;
+const vertexHash = (ix: number, iy: number, px: number, py: number, seed: number, c4: boolean) => {
+  if (!c4 || px !== py) return hash2d(ix, iy, seed);
+  const x = ix >= 0 && ix < px ? ix : wrapIdx(ix, px);
+  const y = iy >= 0 && iy < px ? iy : wrapIdx(iy, px);
+  const rx = x === 0 ? 0 : px - x;
+  const ry = y === 0 ? 0 : px - y;
   let bx = x;
   let by = y;
   if (ry < bx || (ry === bx && x < by)) {
@@ -157,13 +158,7 @@ const c4CanonVertex = (ix: number, iy: number, p: number): readonly [number, num
     bx = y;
     by = rx;
   }
-  return [bx, by];
-};
-
-const vertexHash = (ix: number, iy: number, px: number, py: number, seed: number, c4: boolean) => {
-  if (!c4 || px !== py) return hash2d(ix, iy, seed);
-  const [cx, cy] = c4CanonVertex(ix, iy, px);
-  return hash2d(cx, cy, seed);
+  return hash2d(bx, by, seed);
 };
 
 /** Exact C4-symmetric toroidal multi-octave value noise in `[0, 1]`. */
@@ -361,11 +356,99 @@ export const physicalCyclesPerTile = (
   return Math.max(1, Math.min(maxCycles, Math.round(freqCyclesPerM * repeatExtentM)));
 };
 
+interface MicroReliefGrid {
+  readonly fx: number;
+  readonly fy: number;
+  readonly seed: number;
+  readonly c4: boolean;
+  readonly stride: number;
+  readonly data: Float64Array;
+}
+
+const microReliefCache: MicroReliefGrid[] = [];
+let lastMicroReliefGrid: MicroReliefGrid | undefined;
+let microReliefScratch = new Float64Array(0);
+
+const buildMicroReliefGrid = (
+  fx: number,
+  fy: number,
+  seed: number,
+  c4: boolean,
+): MicroReliefGrid => {
+  const count = fx * fy;
+  if (microReliefScratch.length < count) microReliefScratch = new Float64Array(count);
+  const raw = microReliefScratch;
+  for (let iy = 0; iy < fy; iy += 1) {
+    const row = iy * fx;
+    for (let ix = 0; ix < fx; ix += 1) {
+      raw[row + ix] = vertexHash(ix, iy, fx, fy, seed, c4);
+    }
+  }
+  const stride = fx + 1;
+  const data = new Float64Array(stride * (fy + 1));
+  for (let iy = 0; iy < fy; iy += 1) {
+    const row = iy * fx;
+    const rowUp = (iy === 0 ? fy - 1 : iy - 1) * fx;
+    const rowDn = (iy + 1 === fy ? 0 : iy + 1) * fx;
+    const dst = iy * stride;
+    for (let ix = 0; ix < fx; ix += 1) {
+      const xl = ix === 0 ? fx - 1 : ix - 1;
+      const xr = ix + 1 === fx ? 0 : ix + 1;
+      const nb = 0.25 * (raw[row + xr]! + raw[row + xl]! + raw[rowDn + ix]! + raw[rowUp + ix]!);
+      data[dst + ix] = (raw[row + ix]! - nb) * INV_BANDPASS_LAPLACIAN_STD;
+    }
+    data[dst + fx] = data[dst]!;
+  }
+  data.copyWithin(fy * stride, 0, stride);
+  return { fx, fy, seed, c4, stride, data };
+};
+
+const getMicroReliefGrid = (fx: number, fy: number, seed: number, c4: boolean): MicroReliefGrid => {
+  const last = lastMicroReliefGrid;
+  if (last && last.fx === fx && last.fy === fy && last.seed === seed && last.c4 === c4) {
+    return last;
+  }
+  for (let i = 0; i < microReliefCache.length; i += 1) {
+    const e = microReliefCache[i]!;
+    if (e.fx === fx && e.fy === fy && e.seed === seed && e.c4 === c4) {
+      lastMicroReliefGrid = e;
+      return e;
+    }
+  }
+  const grid = buildMicroReliefGrid(fx, fy, seed, c4);
+  if (fx * fy <= MAX_MICRO_RELIEF_CELLS) {
+    if (microReliefCache.length >= MAX_MICRO_RELIEF_CACHE) microReliefCache.shift();
+    microReliefCache.push(grid);
+  }
+  lastMicroReliefGrid = grid;
+  return grid;
+};
+
+const evalMicroReliefGrid = (grid: MicroReliefGrid, u: number, v: number): number => {
+  const { fx, fy, stride, data } = grid;
+  const fu = (u >= 0 && u < 1 ? u : u - Math.floor(u)) * fx;
+  const fv = (v >= 0 && v < 1 ? v : v - Math.floor(v)) * fy;
+  const x0 = fu | 0;
+  const y0 = fv | 0;
+  const tx = fu - x0;
+  const ty = fv - y0;
+  const sx = tx * tx * tx * (tx * (tx * 6 - 15) + 10);
+  const sy = ty * ty * ty * (ty * (ty * 6 - 15) + 10);
+  const ix = x0 >= fx ? 0 : x0;
+  const iy = y0 >= fy ? 0 : y0;
+  const row0 = iy * stride + ix;
+  const row1 = row0 + stride;
+  const a = data[row0]!;
+  const ab = a + (data[row0 + 1]! - a) * sx;
+  const c = data[row1]!;
+  const cd = c + (data[row1 + 1]! - c) * sx;
+  return ab + (cd - ab) * sy;
+};
+
 /**
- * Samples one periodic, band-limited, zero-mean unit-RMS micro-relief signal from a
- * prebound canonical profile using a half-period Laplacian filter centered on
- * `(freqUCyclesPerM, freqVCyclesPerM)`. Exact zero mean, exact C4 symmetry when
- * isotropic, and exact zeros when `profile.policy === 'none'`.
+ * Samples the zero-mean unit-RMS periodic band-limited micro-relief signal without
+ * per-texel allocation using the precomputed discrete Laplacian lattice. Exact zero
+ * mean, exact C4 symmetry when isotropic, and exact zero when `profile.policy === 'none'`.
  */
 export const sampleMicroRelief = (
   u: number,
@@ -375,32 +458,35 @@ export const sampleMicroRelief = (
   profile: BoundMaterialProfile,
   c4 = false,
   repeatExtentM = TILE_REPEAT_EXTENT_M,
-): MicroReliefSample => {
+): number => {
   const { relief } = profile;
-  if (relief.policy === 'none' || relief.rmsHeightM <= 0) {
-    return { signal: 0, heightM: 0 };
-  }
-  const fx = physicalCyclesPerTile(relief.freqUCyclesPerM * 2.65, size, repeatExtentM, 0.44);
-  const fy = physicalCyclesPerTile(relief.freqVCyclesPerM * 2.65, size, repeatExtentM, 0.44);
-  if (fx <= 0 || fy <= 0) return { signal: 0, heightM: 0 };
-  const sym = c4 && fx === fy;
-  const s = seed + 613;
-  const dx = 1 / fx;
-  const dy = 1 / fy;
-  const c = tileNoiseInt(u, v, fx, fy, s, sym);
-  const nb =
-    0.25 *
-    (tileNoiseInt(u + dx, v, fx, fy, s, sym) +
-      tileNoiseInt(u - dx, v, fx, fy, s, sym) +
-      tileNoiseInt(u, v + dy, fx, fy, s, sym) +
-      tileNoiseInt(u, v - dy, fx, fy, s, sym));
-  const signal = (c - nb) / BANDPASS_LAPLACIAN_STD;
-  return { signal, heightM: signal * relief.rmsHeightM };
+  if (relief.policy === 'none' || relief.rmsHeightM <= 0) return 0;
+  const fx = physicalCyclesPerTile(
+    relief.freqUCyclesPerM * LAPLACIAN_PEAK_MULTIPLIER,
+    size,
+    repeatExtentM,
+    0.44,
+  );
+  const fy = physicalCyclesPerTile(
+    relief.freqVCyclesPerM * LAPLACIAN_PEAK_MULTIPLIER,
+    size,
+    repeatExtentM,
+    0.44,
+  );
+  if (fx <= 0 || fy <= 0) return 0;
+  return evalMicroReliefGrid(
+    getMicroReliefGrid(fx, fy, seed + MICRO_RELIEF_SEED_OFFSET, c4 && fx === fy),
+    u,
+    v,
+  );
 };
 
-/** Converts a physical height offset in metres to normalized `[0, 1]` tile height units. */
-export const microHeightDelta = (sample: MicroReliefSample, reliefDepthM = 0.02): number =>
-  reliefDepthM > 0 ? sample.heightM / reliefDepthM : 0;
+/** Converts a unit-RMS relief signal to normalized `[0, 1]` tile height units. */
+export const microSignalHeightDelta = (
+  signal: number,
+  profile: BoundMaterialProfile,
+  reliefDepthM = 0.02,
+): number => (reliefDepthM > 0 ? (signal * profile.relief.rmsHeightM) / reliefDepthM : 0);
 
 /**
  * Derives micro-roughness about the resolved material baseline from the same relief signal

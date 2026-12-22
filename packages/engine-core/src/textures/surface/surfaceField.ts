@@ -17,7 +17,7 @@ import {
   getRampMeta,
   getVoronoiGrid,
   isDryNonmetal,
-  microHeightDelta,
+  microSignalHeightDelta,
   quantizeRgb,
   resolveCanonicalMaterialId,
   sampleMicroRelief,
@@ -951,15 +951,17 @@ export const surfaceSampler = (
     profile.relief.policy === 'detail' &&
     !layers.every((l) => l.kernel === 'stripes' && l.width === 0);
   return (u: number, v: number) => {
-    const micro = applyMicro
+    const microSignal = applyMicro
       ? sampleMicroRelief(u, v, recipe.seed, effectiveSize, profile, c4)
-      : { signal: 0, heightM: 0 };
+      : 0;
     const height = clamp01(
-      0.5 + (sample(u, v) - 0.5) * contrast + microHeightDelta(micro, recipe.relief) * noiseScale,
+      0.5 +
+        (sample(u, v) - 0.5) * contrast +
+        microSignalHeightDelta(microSignal, profile, recipe.relief) * noiseScale,
     );
     const rawRgb = sampleRamp(colors, height, quantizeSteps);
     const rawR = clamp01(
-      base + height * from_height - micro.signal * profile.relief.roughnessFromRelief * noiseScale,
+      base + height * from_height - microSignal * profile.relief.roughnessFromRelief * noiseScale,
     );
     return {
       height,

@@ -10,7 +10,7 @@ import {
   edgeDist,
   finalizeRgb,
   getRampMeta,
-  microHeightDelta,
+  microSignalHeightDelta,
   microWear,
   physicalCyclesPerTile,
   resolveBoundProfile,
@@ -183,8 +183,8 @@ export const sampleWoodPlanks = (
   const vy = fract(y);
   // Period-1 horizontal wrap guarantees zero vertical brightness seam at u = 0 / 1.
   const plankSeed = tab.plankSeed[row]!;
-  const micro = sampleMicroRelief(u, v, plankSeed, size, profile, false);
-  const microH = microHeightDelta(micro, ctx.reliefDepthM) * noiseScale;
+  const microSignal = sampleMicroRelief(u, v, plankSeed, size, profile, false);
+  const microH = microSignalHeightDelta(microSignal, profile, ctx.reliefDepthM) * noiseScale;
 
   // Deep crisp plank seams & staggered butt joints (ref1).
   const distLong = edgeDist(y);
@@ -292,7 +292,7 @@ export const sampleWoodPlanks = (
   // Micro-roughness driven from the same relief signal about the resolved canonical profile baseline.
   const woodR = calibrateMicroRoughness(
     profile,
-    micro.signal,
+    microSignal,
     (0.5 - latewood) * 0.04 + splitCheck * 0.05 + knot.mask * 0.03 + (0.5 - chamfer) * 0.03,
     noiseScale,
   );

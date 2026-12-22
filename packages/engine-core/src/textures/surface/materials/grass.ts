@@ -10,7 +10,7 @@ import {
   finalizeRgb,
   getRampMeta,
   getVoronoiGrid,
-  microHeightDelta,
+  microSignalHeightDelta,
   nyquistFreq,
   resolveBoundProfile,
   sampleMicroRelief,
@@ -189,8 +189,8 @@ export const sampleDenseGrass = (
   const fu = fract(u);
   const fv = fract(v);
   const profile = resolveBoundProfile(ctx);
-  const micro = sampleMicroRelief(fu, fv, seed, size, profile, false);
-  const microH = microHeightDelta(micro, ctx.reliefDepthM) * noiseScale;
+  const microSignal = sampleMicroRelief(fu, fv, seed, size, profile, false);
+  const microH = microSignalHeightDelta(microSignal, profile, ctx.reliefDepthM) * noiseScale;
   const plan = getGrassPlan(scale, phase, seed, size);
   const thatch = tileNoiseInt(fu, fv, plan.thatchFreq, plan.thatchFreq, seed + 131);
   const n1 = tileNoiseInt(fu, fv, plan.gritF1, plan.gritF1, seed + 257);
@@ -243,7 +243,7 @@ export const sampleDenseGrass = (
 
   const roughness = lerp(
     DRY_ROUGHNESS_MAX,
-    calibrateMicroRoughness(profile, micro.signal, (0.5 - bTip) * 0.04, noiseScale),
+    calibrateMicroRoughness(profile, microSignal, (0.5 - bTip) * 0.04, noiseScale),
     cov,
   );
   return { height, rgb, roughness };
@@ -260,8 +260,8 @@ export const sampleStructuredSoil = (
 ): MaterialSample => {
   const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
   const profile = resolveBoundProfile(ctx);
-  const micro = sampleMicroRelief(u, v, seed, size, profile, false);
-  const microH = microHeightDelta(micro, ctx.reliefDepthM) * noiseScale;
+  const microSignal = sampleMicroRelief(u, v, seed, size, profile, false);
+  const microH = microSignalHeightDelta(microSignal, profile, ctx.reliefDepthM) * noiseScale;
   const pebFreq = Math.max(12, Math.round(scale * 0.36));
   const wxFreq = pebFreq * 2;
   const wx = (tileNoiseInt(u, v, wxFreq, wxFreq, seed + 37) - 0.5) * 0.024;
@@ -306,7 +306,7 @@ export const sampleStructuredSoil = (
       NONMETAL_ALBEDO_MAX,
     );
     const roughness = clampDryRoughness(
-      calibrateMicroRoughness(profile, micro.signal, (0.5 - drift) * 0.04, noiseScale),
+      calibrateMicroRoughness(profile, microSignal, (0.5 - drift) * 0.04, noiseScale),
     );
     return { height, rgb, roughness };
   }
@@ -336,7 +336,7 @@ export const sampleStructuredSoil = (
   const s = 1 + grit * 0.05 + fine * 0.05;
   const rgb = finalizeRgb(clamp01(r * s), clamp01(g * s), clamp01(b * s), isNeutral, quantizeSteps);
   const roughness = lerp(
-    calibrateMicroRoughness(profile, micro.signal, (0.5 - midCrumb) * 0.04, noiseScale),
+    calibrateMicroRoughness(profile, microSignal, (0.5 - midCrumb) * 0.04, noiseScale),
     0.82,
     pebMask,
   );
