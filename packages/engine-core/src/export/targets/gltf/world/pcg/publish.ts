@@ -32,11 +32,9 @@ import {
   type PcgCoord2,
   type PcgTileAddress,
 } from '../../../../../../../library/sdk/spec/pcgTile';
-import { evaluatePcgTile, type PcgRegionTile } from '../../../../../compiler/world/pcg/evaluate';
 import { computePcgDirtyClosure } from '../../../../../compiler/world/pcg/invalidation';
 import type { PcgRegionPlan } from '../../../../../compiler/world/pcg/plan';
 import {
-  bindPlacementsToArchetypes,
   compilePcgArchetypeRegistry,
   emitArchetypeBlobs,
   type PcgArchetypeRegistry,
@@ -50,26 +48,17 @@ import {
   makeArtifactRef,
   type PcgArtifactSink,
 } from './artifacts';
-import { buildLeafLodChain, type PcgLandmarkInput, type PcgTileSummary } from './pyramid';
+import { type PcgLandmarkInput, type PcgTileSummary } from './pyramid';
 import {
   compareHlodSummaries,
   hlodSpanToIndexLevel,
   planHlodPrune,
   reduceHlodPyramid,
-  regionTileToFieldSampler,
-  summarizeRegionTile,
   unionBounds3,
   type PcgRegionSummary,
 } from './reduce';
 import { pcgChildCoords, pcgTileKey, type PcgTileCoord } from './seams';
-import {
-  encodePcgGiRayPair,
-  encodePcgHeightSidecar,
-  encodePcgNavSidecar,
-  encodePcgSubSidecar,
-  encodePcgTileMeshGlb,
-  validatePcgArtifactSet,
-} from './sidecars';
+import { encodePcgTileMeshGlb, validatePcgArtifactSet } from './sidecars';
 import type { PcgFieldSampler } from './weathering';
 
 const HLOD_LEAF_SPAN_M = 64;
@@ -84,7 +73,7 @@ export interface PcgTileBakeTask {
   readonly archetypeRegistry: PcgArchetypeRegistry;
 }
 
-interface PcgTileBakeOutput {
+export interface PcgTileBakeOutput {
   readonly coord: PcgCoord2;
   readonly chunkRecord: PcgChunkRecord;
   readonly regionSummary: PcgRegionSummary;
@@ -139,7 +128,7 @@ export interface PcgPublishOptions {
   readonly includeGiRay?: boolean;
   readonly signal?: AbortSignal;
   readonly sink: PcgArtifactSink;
-  readonly worker?: PcgTileBakeWorker;
+  readonly worker: PcgTileBakeWorker;
   readonly previous?: PcgPublishedState;
   readonly previousPlan?: PcgRegionPlan;
 }
@@ -182,90 +171,6 @@ const normalizeCoords = (coords: readonly PcgCoord2[]): readonly PcgCoord2[] => 
     seen.set(pcgCellKey(nx, nz), [nx, nz]);
   }
   return [...seen.values()].sort(pcgCompareCoord);
-};
-
-const tileBounds64 = (tile: PcgRegionTile, cx: number, cz: number): PcgBounds3 => {
-  const xz = pcgCellBounds(cx, cz, HLOD_LEAF_SPAN_M);
-  const minY = pcgNormZero(tile.boundsMin[1]);
-  const maxY = pcgNormZero(Math.max(minY, tile.boundsMax[1]));
-  return { min: [xz.minX, minY, xz.minZ], max: [xz.maxX, maxY, xz.maxZ] };
-};
-
-const bakeOneTile = (task: PcgTileBakeTask): PcgTileBakeOutput => {
-  const [cx, cz] = task.coord;
-  const tile = evaluatePcgTile(task.plan, { tx: cx, tz: cz });
-  const bounds = tileBounds64(tile, cx, cz);
-  const bound = bindPlacementsToArchetypes(
-    tile.placements,
-    tile.candidates,
-    tile.skirts,
-    task.archetypeRegistry,
-    HLOD_LEAF_SPAN_M,
-  );
-  const sampler = regionTileToFieldSampler(tile);
-  const leafCoord: PcgTileCoord = { level: HLOD_LEAF_SPAN_M, tx: cx, tz: cz };
-  const [lod0] = buildLeafLodChain(leafCoord, sampler, {
-    gridRes: task.gridRes,
-    seaLevel: task.plan.tileConfig.seaLevel,
-    landmarks: bound.landmarks,
-  });
-  const meshBytes = encodePcgTileMeshGlb(`c_${cx}_${cz}`, lod0.mesh, 0, lod0.hash);
-  const heightEnc = encodePcgHeightSidecar(
-    tile.parcelField.heights,
-    tile.tileVerts,
-    tile.tileSize / Math.max(1, tile.tileVerts - 1),
-    Math.floor(bounds.min[1]),
-    Math.ceil(bounds.max[1]),
-  );
-  const navEnc = encodePcgNavSidecar(tile.occupancyField.flags, tile.tileVerts);
-  const subBytes = encodePcgSubSidecar(tile);
-  const artifacts: PcgArtifactRef[] = [];
-  const blobs: { path: string; bytes: Uint8Array; digest: string }[] = [];
-  const push = (kind: PcgArtifactRef['kind'], bytes: Uint8Array, ext: string): void => {
-    const tmpDigest = pcgSha256Hex(bytes);
-    const path = digestAddressedPath(`chunks/${kind}`, tmpDigest, ext);
-    const { ref, digest } = makeArtifactRef(kind, path, 'raw', bytes, bounds);
-    artifacts.push(ref);
-    blobs.push({ path, bytes, digest });
-  };
-  push('mesh', meshBytes, 'glb');
-  push('height', heightEnc.bytes, 'height.bin');
-  push('nav', navEnc.bytes, 'nav.bin');
-  if (subBytes) push('sub', subBytes, 'sub.bin');
-  if (task.includeGiRay) {
-    const { giBytes, rayBytes } = encodePcgGiRayPair(tile);
-    push('gi', giBytes, 'gi.bin');
-    push('ray', rayBytes, 'ray.bin');
-  }
-  artifacts.sort((a, b) => (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0));
-  validatePcgArtifactSet(new Set(artifacts.map((a) => a.kind)), true, pcgCellKey(cx, cz));
-  let maxArtifactBytes = 0;
-  let totalBytes = 0;
-  for (const b of blobs) {
-    totalBytes += b.bytes.byteLength;
-    if (b.bytes.byteLength > maxArtifactBytes) maxArtifactBytes = b.bytes.byteLength;
-  }
-  const { mesh: _m, waterMesh: _w, ...leafSummary } = lod0;
-  return {
-    coord: [cx, cz],
-    chunkRecord: {
-      cx,
-      cz,
-      boundsMin: bounds.min,
-      boundsMax: bounds.max,
-      artifacts,
-      placements: bound.placements,
-      placementRefs: tile.placementRefs,
-    },
-    regionSummary: summarizeRegionTile(tile, lod0.landmarkProxies),
-    leafSummary,
-    landmarks: bound.landmarks,
-    maxArtifactBytes,
-    totalBytes,
-    peakScratchBytes: tile.stats.scratchBytes + lod0.scratchBytes,
-    blobs,
-    sampler,
-  };
 };
 
 const runBoundedWorkers = async (
@@ -697,19 +602,14 @@ const populatePruneSeedSamplers = async (
   for (const seedLeaf of seedLeaves) {
     const lk = pcgTileKey(seedLeaf);
     if (samplerByLeafKey.has(lk)) continue;
-    if (options.worker) {
-      const out = await options.worker({
-        plan: options.plan,
-        coord: [seedLeaf.tx, seedLeaf.tz],
-        gridRes,
-        includeGiRay,
-        archetypeRegistry,
-      });
-      samplerByLeafKey.set(lk, out.sampler);
-    } else {
-      const tile = evaluatePcgTile(options.plan, { tx: seedLeaf.tx, tz: seedLeaf.tz });
-      samplerByLeafKey.set(lk, regionTileToFieldSampler(tile));
-    }
+    const out = await options.worker({
+      plan: options.plan,
+      coord: [seedLeaf.tx, seedLeaf.tz],
+      gridRes,
+      includeGiRay,
+      archetypeRegistry,
+    });
+    samplerByLeafKey.set(lk, out.sampler);
   }
 };
 
@@ -765,7 +665,7 @@ export const publishPcgRegion = async (options: PcgPublishOptions): Promise<PcgP
     const workersUsed = await runBoundedWorkers(
       work.tasks,
       maxWorkers,
-      options.worker ?? bakeOneTile,
+      options.worker,
       options.signal,
       async (out) => {
         const key = pcgCellKey(out.coord[0], out.coord[1]);

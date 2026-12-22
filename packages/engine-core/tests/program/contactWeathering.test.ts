@@ -8,10 +8,7 @@ import {
   type PcgFieldSample as S,
 } from '../../src/export/targets/gltf/world/pcg/weathering';
 
-const [cfg, d0h] = [
-  { seed: 707, cellSize: 8, seaLevel: 0 },
-  { height: 10, waterLevel: 10 },
-];
+const d0h = { height: 10, waterLevel: 10 };
 const m0 = { slope: 0, curvature: 0, moisture: 0, flow: 0, exposure: 1, sediment: 0 };
 const b: S = { ...m0, ...d0h, materialId: 11, albedo: [0.42, 0.42, 0.4], roughness: 0.85 };
 const ev = (o: Partial<S> = {}) => em({ ...b, ...o });
@@ -57,29 +54,56 @@ assert.ok(rn > dn && dp.drip === 1 && !dp.rain && wr.wear === 1 && !wr.wet);
 assert.ok(!ev({ affinity: 0, flow: 0.8, rain: 0.8 }).weathering.puddle);
 assert.equal(ev({ hasWater: true, waterLevel: 6, height: 4.5 }).weathering.underwater, true);
 assert.throws(() => ev({ supportHeight: NaN }));
-// Real regional build: dry inactive water vs wet ocean bank, weatherAux, roughness & HLOD.
-const nil = { routes: [], caves: [], species: [], archetypes: [], parcels: [] };
-const box = {
-  extentMinX: -2e3,
-  extentMinZ: -2e3,
-  extentMaxX: 2e3,
-  extentMaxZ: 2e3,
-  coarseStep: 62.5,
-  noiseAmp: 0.5,
-  features: [],
+// Real regional tile fixtures: dry inactive water vs wet ocean bank, weatherAux, roughness & HLOD.
+const mkTile = (elev: number, cells = 8, wet = false): W.PcgRegionTile => {
+  const [tv, n] = [cells + 1, (cells + 1) ** 2];
+  const [h, norms, z, zu, bio] = [
+    new Float32Array(n).fill(elev),
+    new Float32Array(n * 3),
+    new Float32Array(n),
+    new Uint8Array(n),
+    new Float32Array(n * 6),
+  ];
+  for (let i = 0; i < n; i++) [norms[i * 3 + 1], bio[i * 6 + 3]] = [1, 1];
+  const om = new Uint8Array(n).fill(wet ? 1 : 0);
+  const wl = new Float32Array(n).fill(wet ? Math.max(0, elev) : 0);
+  const wd = new Float32Array(n).fill(wet ? Math.max(0, -elev) : 0);
+  const e = '';
+  const sm = { side: 'north' as const, heights: h, waterLevels: wl, occupancy: zu, digest: e };
+  const sd: W.PcgSupportDigest = {
+    ...{ config: e, macroPad: e, macroInputs: e, summary: e, routes: e, parcels: e },
+    ...{ caves: e, ecology: e, archetypes: e, water: e, combined: e },
+  };
+  const habitat = {
+    ...{ dominantBiome: 3, meanTemp: 0, meanMoisture: 0, meanSoil: 0, meanSun: 1 },
+    ...{ meanTreeShade: 0, vegetationCount: 0, speciesCounts: {}, clusteringR: 1 },
+  };
+  return {
+    ...{ coord: { tx: 0, tz: 0 }, tileSize: 64, tileVerts: tv, habitat, supportDigest: sd },
+    ...{ boundsMin: [0, elev, 0], boundsMax: [64, Math.max(elev, 0), 64], outputDigest: e },
+    ...{
+      heightField: { heights: h, normals: norms, sedimentDelta: z },
+      parcelField: { heights: h },
+    },
+    ...{ occupancyField: { flags: zu, cavePortalMask: zu, ownerX: 0, ownerZ: 0 }, treeShade: z },
+    water: {
+      waterLevel: wl,
+      waterDepth: wd,
+      flowMag: z,
+      riverMask: z,
+      lakeMask: zu,
+      oceanMask: om,
+    },
+    climate: { moisture: z, sunExposure: new Float32Array(n).fill(1), biomeWeights: bio },
+    ...{ placements: [], placementRefs: [], skirts: [], candidates: [], caves: [], portals: [] },
+    seams: { north: sm, south: sm, east: sm, west: sm },
+  };
 };
-const mk = (e: number) =>
-  W.createPcgRegionPlan({
-    worldId: `c${e}`,
-    ...nil,
-    tileConfig: { ...cfg, tileCells: 8, halo: 1 },
-    macroSpec: { ...cfg, ...box, baseElevation: e },
-  });
-const dT = W.evaluatePcgTile(mk(6), { tx: 0, tz: 0 }, { riverFluxThreshold: 1e6 });
+const dT = mkTile(6);
 const zf = new Float32Array(dT.water.flowMag.length);
 const d0 = { ...dT, water: { ...dT.water, flowMag: zf } };
 const d1 = { ...d0, water: { ...d0.water, waterLevel: new Float32Array(zf.length).fill(5.8) } };
-const wT = W.evaluatePcgTile(mk(-1), { tx: 0, tz: 0 });
+const wT = mkTile(-1, 8, true);
 const k0: W.PcgTileCoord = { level: 64, tx: 0, tz: 0 };
 const [l0, l1, lw] = [d0, d1, wT].map((t) => W.buildLeafLodChain(k0, toS(t), { gridRes: 8 })[0]);
 assert.ok(!Math.max(...l0!.wetMasks) && !Math.max(...l1!.wetMasks));
@@ -130,19 +154,7 @@ assert.ok(
   W.auditTileSeam(mP[2]!.tiles.get('64:0:0')!.edges.px, mP[2]!.tiles.get('64:1:0')!.edges.nx).ok,
 );
 const fTile = (cells: number, rv = false) => {
-  const r =
-    cells === 8
-      ? d0
-      : W.evaluatePcgTile(
-          W.createPcgRegionPlan({
-            worldId: 'b16',
-            ...nil,
-            tileConfig: { ...cfg, cellSize: 4, tileCells: 16, halo: 1 },
-            macroSpec: { ...cfg, ...box, cellSize: 4, baseElevation: 10 },
-          }),
-          { tx: 0, tz: 0 },
-          { riverFluxThreshold: 1e6 },
-        );
+  const r = cells === 8 ? d0 : mkTile(10, 16);
   const [n, idx] = [r.water.oceanMask.length, (cells >> 1) * (cells + 1) + (5 * cells) / 8];
   const [z, h, om, rm, wl] = [
     new Float32Array(n),

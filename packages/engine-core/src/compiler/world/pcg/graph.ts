@@ -34,7 +34,7 @@ export interface PcgTileConfig {
   readonly seaLevel: number;
 }
 
-export interface PcgBufferLayout {
+interface PcgBufferLayout {
   readonly tx: number;
   readonly tz: number;
   readonly halo: number;
@@ -46,20 +46,48 @@ export interface PcgBufferLayout {
   readonly coreCount: number;
 }
 
-export interface PcgStageStats {
-  readonly sampleCount: number;
-  readonly stencilReads: number;
-  readonly maxReadRadius: number;
-  readonly scratchBytes: number;
+export interface PcgSourceSpan {
+  readonly file: string;
+  readonly line: number;
+  readonly column: number;
 }
 
-export const PCG_QUANT = Object.freeze({
-  height: 1e-3,
-  water: 1e-3,
-  flow: 1e-3,
-  normal: 1e-4,
-  weight: 1e-4,
-});
+export class PcgConstraintError extends Error {
+  readonly code: string;
+  readonly source: PcgSourceSpan;
+  readonly subjectId: string;
+
+  constructor(code: string, subjectId: string, source: PcgSourceSpan, detail: string) {
+    super(`${source.file}:${source.line}:${source.column} [${code}] ${subjectId}: ${detail}`);
+    this.name = 'PcgConstraintError';
+    this.code = code;
+    this.source = source;
+    this.subjectId = subjectId;
+  }
+}
+
+export interface TileAddress extends PcgFieldTileCoord {
+  readonly tileSize: number;
+}
+
+export interface Bounds2 {
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+}
+
+/** Half-open floor-negative cell owner for world `(wx, wz)`. */
+export const ownerCell = (wx: number, wz: number, tileSize: number): readonly [number, number] => [
+  Math.floor(wx / tileSize) || 0,
+  Math.floor(wz / tileSize) || 0,
+];
+
+/** True when `(wx, wz)` lies inside the half-open tile `[min, max)`. */
+export const tileContains = (tile: TileAddress, wx: number, wz: number): boolean => {
+  const [cx, cz] = ownerCell(wx, wz, tile.tileSize);
+  return cx === tile.tx && cz === tile.tz;
+};
 
 export const D8_DX = new Int8Array([-1, 0, 1, -1, 1, -1, 0, 1]);
 export const D8_DZ = new Int8Array([-1, -1, -1, 0, 0, 1, 1, 1]);
@@ -74,18 +102,7 @@ export const D8_DIST = new Float64Array([
   Math.SQRT2,
 ]);
 
-export const hexDigest = (value: number): string => (value >>> 0).toString(16).padStart(8, '0');
-
-export const fieldDigestHex = (values: ArrayBufferView): string =>
-  hexDigest(fnv1a32(new Uint8Array(values.buffer, values.byteOffset, values.byteLength)));
-
-export const quantize = (value: number, step: number): number => {
-  const q = Math.round(value / step) * step;
-  return q === 0 ? 0 : q;
-};
-
-export const layerSeed = (seed: number, layer: string): number =>
-  (seed | 0) ^ fnv1a32(layer, 0x811c9dc5);
+const hexDigest = (value: number): string => (value >>> 0).toString(16).padStart(8, '0');
 
 export const createBufferLayout = (
   coord: PcgFieldTileCoord,
@@ -106,17 +123,6 @@ export const createBufferLayout = (
     coreCount: tileVerts * tileVerts,
   };
 };
-
-export const createDoubleBuffer = (length: number) => ({
-  front: new Float64Array(length),
-  back: new Float64Array(length),
-  byteLength: length * Float64Array.BYTES_PER_ELEMENT * 2,
-  swap(): void {
-    const tmp = this.front;
-    this.front = this.back;
-    this.back = tmp;
-  },
-});
 
 const validateNodeSpecs = (
   nodes: readonly PcgNodeSpec<string>[],
@@ -171,10 +177,7 @@ const topoSortNodes = (nodes: ReadonlyMap<string, PcgNodeSpec<string>>): readonl
   return order;
 };
 
-export const buildPcgGraph = (
-  nodes: readonly PcgNodeSpec<string>[],
-  maxSupport: number,
-): PcgGraph => {
+const buildPcgGraph = (nodes: readonly PcgNodeSpec<string>[], maxSupport: number): PcgGraph => {
   const map = validateNodeSpecs(nodes);
   const order = topoSortNodes(map);
   const cumulativeSupport = new Map<string, number>();
