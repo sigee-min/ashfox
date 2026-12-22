@@ -1,14 +1,5 @@
 const siteCopy = JSON.parse(document.body.dataset.siteCopy);
 
-const siteHeader = document.querySelector('.site-header');
-if (siteHeader && document.body.classList.contains('landing-page')) {
-  const syncHeaderSurface = () => {
-    siteHeader.classList.toggle('is-scrolled', window.scrollY > 12);
-  };
-  syncHeaderSurface();
-  window.addEventListener('scroll', syncHeaderSurface, { passive: true });
-}
-
 const currentYear = String(new Date().getFullYear());
 for (const target of document.querySelectorAll('[data-current-year]')) {
   target.textContent = currentYear;

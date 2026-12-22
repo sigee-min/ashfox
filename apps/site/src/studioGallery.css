@@ -4,10 +4,8 @@
   z-index: 20;
   top: var(--header-height);
   padding: 0 var(--studio-inline);
-  border-bottom: 1px solid var(--line-soft);
-  background: var(--bg-overlay);
-  backdrop-filter: blur(14px) saturate(140%);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border-bottom: 1px solid var(--line);
+  background: var(--raised);
 }
 
 .studio-bar {
@@ -26,24 +24,22 @@
   align-items: baseline;
   gap: 8px;
   margin: 0;
-  font-size: 1rem;
-  font-weight: 620;
+  font-size: var(--type-h3);
+  font-weight: 720;
   letter-spacing: -0.01em;
   white-space: nowrap;
 }
 
 .studio-count {
-  color: var(--text-4);
+  color: var(--ink3);
   font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  font-weight: 450;
+  font-size: var(--type-note);
   font-variant-numeric: tabular-nums;
 }
 
 .studio-chips {
   grid-area: chips;
   display: flex;
-  gap: 2px;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
@@ -59,14 +55,13 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 30px;
+  height: 36px;
   padding: 0 10px;
   border: 0;
-  border-radius: var(--radius-inner);
   background: transparent;
-  color: var(--text-3);
-  font-size: var(--text-sm);
-  font-weight: 520;
+  color: var(--ink2);
+  font-size: 14px;
+  font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
   transition:
@@ -75,9 +70,8 @@
 }
 
 .studio .tab-count {
-  color: var(--text-4);
-  font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: var(--type-note);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 
@@ -101,35 +95,35 @@
   width: 5px;
   height: 5px;
   margin-top: -4px;
-  border-right: 1.5px solid var(--text-3);
-  border-bottom: 1.5px solid var(--text-3);
+  border-right: 1.5px solid var(--ink2);
+  border-bottom: 1.5px solid var(--ink2);
   transform: rotate(45deg);
   pointer-events: none;
 }
 
 .studio-select select {
-  height: 32px;
+  height: 36px;
   padding: 0 28px 0 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-inner);
-  outline: 0;
+  border: 1px solid var(--ink3);
   appearance: none;
-  background: var(--bg-l1);
-  color: var(--text-2);
+  background: var(--raised);
+  color: var(--ink);
   font: inherit;
-  font-size: var(--text-sm);
+  font-size: 14px;
   cursor: pointer;
 }
 
-.studio-select select:hover,
-.studio-select select:focus-visible {
-  border-color: rgba(255, 255, 255, 0.24);
-  color: var(--text-1);
+.studio-select select:hover {
+  background: var(--sunk);
 }
 
 .studio-select select.is-set {
-  border-color: var(--copper-line);
-  color: var(--copper);
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.studio-select:has(.is-set)::after {
+  border-color: var(--paper);
 }
 
 .studio-search {
@@ -137,18 +131,16 @@
   align-items: center;
   gap: 8px;
   width: 232px;
-  height: 32px;
+  height: 36px;
   padding: 0 6px 0 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-inner);
-  background: var(--bg-l1);
-  color: var(--text-4);
-  transition: border-color var(--dur-fast) var(--ease-out);
+  border: 1px solid var(--ink3);
+  background: var(--raised);
+  color: var(--ink3);
 }
 
 .studio-search:focus-within {
-  border-color: var(--copper-line);
-  color: var(--text-2);
+  outline: 3px solid var(--sea);
+  outline-offset: 2px;
 }
 
 .studio-search input {
@@ -159,12 +151,13 @@
   border: 0;
   outline: 0;
   background: transparent;
-  color: var(--text-1);
-  font-size: var(--text-sm);
+  color: var(--ink);
+  font-size: 14px;
 }
 
 .studio-search input::placeholder {
-  color: var(--text-4);
+  color: var(--ink3);
+  opacity: 1;
 }
 
 .studio-search input::-webkit-search-cancel-button {
@@ -173,10 +166,8 @@
 
 .studio-search kbd {
   padding: 0 5px;
-  border: 1px solid var(--line-strong);
-  border-radius: 4px;
-  color: var(--text-4);
-  font-size: 0.6875rem;
+  border: 1px solid var(--line);
+  font-size: var(--type-note);
   line-height: 1.5;
 }
 
@@ -197,20 +188,17 @@
   min-width: 0;
   padding: 0;
   overflow: hidden;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-card);
-  background: var(--bg-l1);
-  color: var(--text-1);
+  border: 1px solid var(--line);
+  background: var(--raised);
+  color: var(--ink);
   text-align: left;
   cursor: pointer;
-  transition:
-    border-color 180ms var(--ease-out),
-    background-color 180ms var(--ease-out);
+  transition: background-color var(--dur-fast) var(--ease-out);
 }
 
 .asset-card:hover {
-  border-color: var(--copper-line);
-  background: var(--bg-l2);
+  border-color: var(--ink3);
+  background: var(--sunk);
 }
 
 .asset-card-media {
@@ -219,8 +207,6 @@
   place-items: center;
   aspect-ratio: 4 / 3;
   overflow: hidden;
-  background:
-    radial-gradient(110% 90% at 50% 20%, rgba(255, 255, 255, 0.055), transparent 62%), var(--bg-l2);
 }
 
 .asset-card-media img {
@@ -228,34 +214,22 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
-  transition: transform 360ms var(--ease-out);
 }
 
-.asset-card:hover .asset-card-media img {
-  transform: scale(1.05);
-}
-
-/* A 3D card waits on its client WebGL render: show a subtle shimmer until the real PNG lands. */
+/* A 3D card waits on its client WebGL render: the loading blocks show until the real PNG lands. */
 .asset-card-media img[data-thumb-src][data-thumb-pending='true'] {
   opacity: 0;
 }
 
 .asset-card-media img.is-rendered {
-  animation: studio-fade 360ms var(--ease-out);
+  animation: studio-fade var(--dur-enter) var(--ease-out);
 }
 
 .asset-card-media:has(img[data-thumb-src][data-thumb-pending='true'])::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    100deg,
-    transparent 30%,
-    rgba(255, 255, 255, 0.06) 50%,
-    transparent 70%
-  );
-  background-size: 220% 100%;
-  animation: studio-shimmer 1.4s linear infinite;
+  margin: auto;
 }
 
 .asset-card-media img[data-filter='nearest'] {
@@ -269,13 +243,12 @@
 
 .asset-card-media img.thumb-wave {
   object-fit: cover;
-  opacity: 0.85;
 }
 
 .thumb-fallback {
-  color: var(--text-4);
+  color: var(--ink3);
   font-family: var(--font-mono);
-  font-size: var(--text-xs);
+  font-size: var(--type-note);
 }
 
 .asset-card-body {
@@ -289,16 +262,15 @@
 .asset-card-body strong {
   min-width: 0;
   overflow: hidden;
-  font-size: 0.9375rem;
-  font-weight: 560;
+  font-weight: 640;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .asset-card-kicker {
   flex: 0 0 auto;
-  color: var(--text-4);
-  font-size: var(--text-xs);
+  color: var(--ink2);
+  font-size: var(--type-note);
 }
 
 .studio-pager {
@@ -309,13 +281,13 @@
   gap: 12px;
   margin-top: 24px;
   padding-top: 16px;
-  border-top: 1px solid var(--line-soft);
+  border-top: 1px solid var(--line);
 }
 
 .pager-range {
-  color: var(--text-3);
+  color: var(--ink2);
   font-family: var(--font-mono);
-  font-size: var(--text-xs);
+  font-size: var(--type-note);
   font-variant-numeric: tabular-nums;
 }
 
@@ -326,14 +298,13 @@
 }
 
 .pager-pages button {
-  min-width: 32px;
-  height: 32px;
+  min-width: 36px;
+  height: 36px;
   padding: 0 8px;
   border: 1px solid transparent;
-  border-radius: var(--radius-inner);
   background: transparent;
-  color: var(--text-2);
-  font-size: var(--text-sm);
+  color: var(--ink2);
+  font-size: var(--type-ui);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition:
@@ -342,9 +313,6 @@
 }
 
 .pager-pages button[aria-current='page'] {
-  border-color: var(--copper-line);
-  background: var(--copper-soft);
-  color: var(--copper);
   cursor: default;
 }
 
@@ -355,7 +323,7 @@
 
 .pager-gap {
   padding: 0 4px;
-  color: var(--text-4);
+  color: var(--ink3);
 }
 
 .studio-empty {
@@ -368,12 +336,11 @@
 
 .studio-empty h2 {
   margin: 0;
-  font-size: 1.0625rem;
-  font-weight: 600;
+  font-size: var(--type-h3);
+  font-weight: 680;
 }
 
 .studio-empty p {
   margin: 0 0 8px;
-  color: var(--text-3);
-  font-size: var(--text-sm);
+  color: var(--ink2);
 }

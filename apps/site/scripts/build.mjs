@@ -87,6 +87,13 @@ const renderPages = async ({ assets, catalog, stdlibMeta, config, documents, doc
         `${locale.prefix}/assets/`,
         renderAssetsPage({ assets, catalog, config, locale }),
       ),
+      // The host serves the nearest 404.html up the path, so /ko/ answers in Korean.
+      mkdir(path.join(outputRoot, locale.prefix), { recursive: true }).then(() =>
+        writeFile(
+          path.join(outputRoot, locale.prefix, '404.html'),
+          renderNotFoundPage({ assets, config, locale }),
+        ),
+      ),
     ]),
     ...documents.map((document) =>
       writeRoute(
@@ -100,7 +107,6 @@ const renderPages = async ({ assets, catalog, stdlibMeta, config, documents, doc
         }),
       ),
     ),
-    writeFile(path.join(outputRoot, '404.html'), renderNotFoundPage({ assets, config })),
   ]);
 };
 

@@ -148,21 +148,22 @@ try {
 
 // 4. Built dist HTML verification across en/ko landing, studio, docs, 404, and sitemap.
 const output = new URL('../dist/', import.meta.url);
-const [enDocs, koDocs, enLand, koLand, enStudio, koStudio, missing, sitemap] = await Promise.all(
-  [
-    'docs/index.html',
-    'ko/docs/index.html',
-    'index.html',
-    'ko/index.html',
-    'assets/index.html',
-    'ko/assets/index.html',
-    '404.html',
-    'sitemap.xml',
-  ].map((f) => readFile(new URL(f, output), 'utf8')),
-);
+const [enDocs, koDocs, enLand, koLand, enStudio, koStudio, enMissing, koMissing, sitemap] =
+  await Promise.all(
+    [
+      'docs/index.html',
+      'ko/docs/index.html',
+      'index.html',
+      'ko/index.html',
+      'assets/index.html',
+      'ko/assets/index.html',
+      '404.html',
+      'ko/404.html',
+      'sitemap.xml',
+    ].map((f) => readFile(new URL(f, output), 'utf8')),
+  );
 assert.match(enDocs, /<html lang="en">/);
 assert.match(koDocs, /<html lang="ko">/);
-assert.doesNotMatch(missing, /<link rel="alternate" hreflang=/);
 assert.match(sitemap, /<loc>https:\/\/ashfox\.io\/ko\/<\/loc>/);
 for (const [defaultPath, en, ko] of [
   ['/', enLand, koLand],
@@ -180,11 +181,22 @@ for (const [defaultPath, en, ko] of [
     defaultPath,
   });
 }
-for (const [code, docs, studio] of [
-  ['en', enDocs, enStudio],
-  ['ko', koDocs, koStudio],
+for (const [code, docs, studio, missing] of [
+  ['en', enDocs, enStudio, enMissing],
+  ['ko', koDocs, koStudio, koMissing],
 ]) {
-  const msgs = siteMessages(localeRegistry.locales.find((l) => l.code === code));
+  const { prefix } = localeRegistry.locales.find((l) => l.code === code);
+  const msgs = siteMessages({ code });
+  assert.ok(missing.includes(`<html lang="${code}">`));
+  assert.ok(missing.includes(`<h1>${escapeHtml(msgs.missingTitle)}</h1>`));
+  assert.match(missing, /<meta name="robots" content="noindex,follow">/);
+  assert.doesNotMatch(missing, /<link rel="alternate" hreflang=/);
+  assert.match(missing, new RegExp(`data-docs-search-url="/static/docs-search-${code}-`));
+  const main = missing.slice(missing.indexOf('<main'), missing.indexOf('</main>'));
+  assert.deepEqual(
+    [...main.matchAll(/<a href="([^"]+)"/g)].map(([, href]) => href),
+    [`${prefix}/`, `${prefix}/assets/`, `${prefix}/docs/`],
+  );
   assert.ok(docs.includes(`data-copy-label="${escapeHtml(msgs.copy)}"`));
   assert.doesNotMatch(studio, />undefined<|\bundefined\b/);
 }
