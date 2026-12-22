@@ -170,12 +170,20 @@ const distSq = (ax: number, az: number, bx: number, bz: number): number => {
   return dx * dx + dz * dz;
 };
 
+interface OccupiedZone {
+  readonly center: Xz;
+  readonly radiusM: number;
+  readonly radiusSq: number;
+  readonly owner: PoleOccupant;
+}
+
 /**
  * World-owned spatial index and deterministic arbitrator for street-pole occupancy.
  * Never holds global mutable state: create one instance per compile or validation pass.
  */
 export class StreetOccupancy {
   private readonly bins = new WorldReachTieredBins<PoleOccupant>(BASE_BIN_SPAN_M);
+  private readonly zones = new WorldReachTieredBins<OccupiedZone>(BASE_BIN_SPAN_M);
   private readonly items: PoleOccupant[] = [];
   private readonly occupiedZones = new Set<string>();
   private readonly rejectionCounts = emptyRejections();
@@ -191,15 +199,39 @@ export class StreetOccupancy {
   }
 
   private insert(occ: PoleOccupant): void {
-    const reach = Math.max(
-      STREET_POLE_POLICY.minGeneratedSeparationM,
-      occ.minSpacingM ?? 0,
-      occ.zoneRadiusM ?? 0,
-    );
+    const reach = Math.max(STREET_POLE_POLICY.minGeneratedSeparationM, occ.minSpacingM ?? 0);
     if (reach > this.maxSpacingM) this.maxSpacingM = reach;
     this.bins.add(occ.x, occ.z, reach, occ);
     this.items.push(occ);
-    if (occ.poleClass === 'emitter' && occ.zoneId) this.occupiedZones.add(occ.zoneId);
+    if (occ.poleClass !== 'emitter') return;
+    if (occ.zoneId) this.occupiedZones.add(occ.zoneId);
+    if (occ.zoneCenter && occ.zoneRadiusM && occ.zoneRadiusM > 0) {
+      const radiusM = occ.zoneRadiusM;
+      this.zones.add(occ.zoneCenter[0], occ.zoneCenter[1], radiusM, {
+        center: occ.zoneCenter,
+        radiusM,
+        radiusSq: radiusM * radiusM,
+        owner: occ,
+      });
+    }
+  }
+
+  private zoneRejection(
+    cand: PoleOccupant,
+    blocker: PoleOccupant,
+    center: Xz,
+    point: Xz,
+    radiusM: number,
+  ): PoleRejection {
+    return {
+      id: cand.id,
+      reason: 'zone_occupied',
+      conflictWith: blocker.id,
+      distanceM: Math.hypot(center[0] - point[0], center[1] - point[1]),
+      requiredM: radiusM,
+      sourceA: cand.source,
+      sourceB: blocker.source,
+    };
   }
 
   private zoneConflict(cand: PoleOccupant): PoleRejection | null {
@@ -212,29 +244,29 @@ export class StreetOccupancy {
         sourceA: cand.source,
       };
     }
-    if (!cand.zoneCenter || !(cand.zoneRadiusM && cand.zoneRadiusM > 0)) return null;
-    const [cx, cz] = cand.zoneCenter;
-    const r2 = cand.zoneRadiusM * cand.zoneRadiusM;
-    let blocker: PoleOccupant | undefined;
-    this.bins.someNear(cx, cz, cand.zoneRadiusM, (other) => {
-      if (other.poleClass !== 'emitter') return false;
+    let hit: PoleRejection | null = null;
+    this.zones.someNear(cand.x, cand.z, 0, (zone) => {
       this.comparisonCount += 1;
-      if (distSq(cx, cz, other.x, other.z) <= r2) {
-        blocker = other;
+      if (distSq(zone.center[0], zone.center[1], cand.x, cand.z) <= zone.radiusSq) {
+        hit = this.zoneRejection(cand, zone.owner, zone.center, [cand.x, cand.z], zone.radiusM);
         return true;
       }
       return false;
     });
-    if (!blocker) return null;
-    return {
-      id: cand.id,
-      reason: 'zone_occupied',
-      conflictWith: blocker.id,
-      distanceM: Math.hypot(cx - blocker.x, cz - blocker.z),
-      requiredM: cand.zoneRadiusM,
-      sourceA: cand.source,
-      sourceB: blocker.source,
-    };
+    if (hit || !cand.zoneCenter || !(cand.zoneRadiusM && cand.zoneRadiusM > 0)) return hit;
+    const center = cand.zoneCenter;
+    const radiusM = cand.zoneRadiusM;
+    const radiusSq = radiusM * radiusM;
+    this.bins.someNear(center[0], center[1], radiusM, (other) => {
+      if (other.poleClass !== 'emitter') return false;
+      this.comparisonCount += 1;
+      if (distSq(center[0], center[1], other.x, other.z) <= radiusSq) {
+        hit = this.zoneRejection(cand, other, center, [other.x, other.z], radiusM);
+        return true;
+      }
+      return false;
+    });
+    return hit;
   }
 
   private spacingConflict(cand: PoleOccupant): PoleRejection | null {
