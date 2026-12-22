@@ -305,6 +305,11 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     a.update();
     let w = a.world();
     assert!(w.get::<EMap>(cam).is_none() && w.get::<AEnv>(cam).is_none());
+    let cls = |n, m| classify_surface_class(n, m);
+    assert!(cls("world_water", Am::Blend) == AshfoxSurfaceClass::Water);
+    assert!(cls("world_window_glass_unlit", Am::Blend) == AshfoxSurfaceClass::Glass);
+    assert!(cls("world_voxel_terrain_pbr", Am::Opaque) == AshfoxSurfaceClass::Standard);
+    assert!(cls("world_leaf_block", Am::Mask(0.5)) == AshfoxSurfaceClass::Standard);
     let cache = w.resource::<AshfoxMaterialCache>();
     let med = cache.medium_handle(&hk).unwrap().id();
     a.world_mut().resource_mut::<NextState<_>>().set(Idle);

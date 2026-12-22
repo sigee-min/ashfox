@@ -19,7 +19,14 @@
 
 pub mod art_direction;
 #[cfg(feature = "render")]
+pub mod glass_material;
+pub mod materials;
+#[cfg(feature = "render")]
 pub mod render;
+#[cfg(feature = "render")]
+pub mod water_material;
+#[cfg(feature = "render")]
+pub mod wet_material;
 
 pub use art_direction::{
     ART_DIRECTION_CLEAR_AIR_MIN_M, ART_DIRECTION_SCHEMA_VERSION, ArtDirectionAreaClass,
@@ -31,6 +38,26 @@ pub use art_direction::{
     evaluate_contact_visibility, evaluate_surface_response, linear_luminance,
     read_art_direction_contract, serialize_art_direction_contract, srgb_to_linear,
     validate_art_direction_contract,
+};
+#[cfg(feature = "render")]
+pub use glass_material::{
+    AshfoxGlassExtension, AshfoxGlassMaterial, AshfoxGlassParams, GLASS_EXT_SHADER_HANDLE,
+};
+pub use materials::{
+    BrdfSample, GLASS_IOR, GLASS_PANE_ALPHA, GLASS_ROUGHNESS, GLASS_SHADER_WGSL,
+    ResolvedPhysicalMaterial, WATER_IOR, WATER_SHADER_WGSL, WET_SHADER_WGSL,
+    bevy_reflectance_from_ior, crevice_dirt, crevice_factor, crevice_water, dielectric_f0_from_ior,
+    evaluate_brdf_angles, micro_shadow, resolve_physical_material, schlick_fresnel,
+    specular_occlusion,
+};
+#[cfg(feature = "render")]
+pub use water_material::{
+    AshfoxWaterExtension, AshfoxWaterMaterial, AshfoxWaterParams, WATER_EXT_SHADER_HANDLE,
+};
+#[cfg(feature = "render")]
+pub use wet_material::{
+    AshfoxWetExtension, AshfoxWetMaterial, AshfoxWetParams, AshfoxWetnessState,
+    WET_EXT_SHADER_HANDLE, terrain_wet_hook_wgsl,
 };
 
 use ashfox_bevy_foundation::{AssetKey, WORLD_TIME_STAGES, configure_ashfox_sets};
@@ -249,9 +276,6 @@ pub struct LookGradeInput {
     /// Optional highlight fade (`>= 0`).
     #[serde(default)]
     pub highlight_fade: Option<f64>,
-    /// Optional wet roughness floor (`>= 0`).
-    #[serde(default)]
-    pub wet_roughness_floor: Option<f64>,
 }
 
 /// Closed `atmosphere` input matching `WORLD_ATMOSPHERE_WIRE` (`spec/lookWire.ts`).
@@ -642,6 +666,11 @@ impl AshfoxLookRegistry {
         self.plans.get(key)
     }
 
+    /// Iterates over all active registered look plans.
+    pub fn values(&self) -> impl Iterator<Item = &AshfoxLookPlan> {
+        self.plans.values()
+    }
+
     /// Removes a plan for `key`, returning it if present.
     pub fn remove(&mut self, key: &AssetKey) -> Option<AshfoxLookPlan> {
         self.plans.remove(key)
@@ -680,6 +709,11 @@ impl Plugin for AshfoxLookPlugin {
         app.init_resource::<AshfoxLookRegistry>();
         #[cfg(feature = "render")]
         render::install_render_plugin(app, self.manage_global_ambient);
+    }
+
+    #[cfg(feature = "render")]
+    fn finish(&self, app: &mut App) {
+        render::finish_render_plugin(app);
     }
 }
 
@@ -1050,7 +1084,7 @@ fn record_unsupported_diagnostics(atmo: &LookAtmosphereInput, out: &mut Vec<Look
         (
             true,
             "grade",
-            "split-tone warmRgb/coolRgb and wetRoughnessFloor are not mapped to AcesFitted",
+            "split-tone warmRgb/coolRgb are not mapped to AcesFitted",
         ),
     ] {
         if present {

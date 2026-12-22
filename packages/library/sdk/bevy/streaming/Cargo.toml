@@ -9,6 +9,7 @@ publish = false
 default = []
 render = [
     "ashfox-bevy-foundation/client",
+    "ashfox-bevy-look/render",
     "bevy/bevy_render",
     "bevy/bevy_pbr",
     "bevy/bevy_image",
@@ -24,6 +25,7 @@ render = [
 
 [dependencies]
 ashfox-bevy-foundation = { path = "../foundation" }
+ashfox-bevy-look = { path = "../look", optional = true }
 bevy = { version = "=0.20.1", default-features = false, features = [
     "std",
     "async_executor",
