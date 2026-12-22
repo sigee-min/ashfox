@@ -1,6 +1,7 @@
 import './ambientpacking';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import prettier from 'prettier';
 import * as THREE from 'three';
 import ts from 'typescript';
@@ -24,8 +25,10 @@ import type {
 } from '../../../../packages/library/sdk/three/core/temporalCamera/frame/contracts';
 import { GiResidencyStore } from '../../../../packages/library/sdk/three/core/temporalCamera/frame/giResidency';
 import { patchThreeTerrainArrayShaderSource } from '../../src/exports/worldSdk';
+import { buildSync } from 'esbuild';
 import {
   emitGlslCore,
+  getSharedChrome,
   gf,
   probeSwitch,
   runBrowserModule,
@@ -96,6 +99,7 @@ assert.equal(floraCoverage(LOOK_QUALITY_TIERS.high, 2), true);
 let giActiveJs = '';
 let giEmptyJs = '';
 let giNoneJs = '';
+let nodeEsmOuts: [string, string, string] = ['', '', ''];
 const producerSubsets: [string, string][] = [];
 {
   const ok = { version: 1, width: 1920, height: 1080, nearM: 0.25, farM: 400 };
@@ -194,41 +198,9 @@ const producerSubsets: [string, string][] = [];
   const sh = (m: string, f: string): string => `three/adapters/v185/shaders/${m}/${f}`;
   const emit3 = (): string =>
     generateRuntimeSdk('three', ['m']).find((f) => f.fileName === 'ashfox-three.ts')!.content;
-  const runEmitted3 = (src: string) => {
-    const js = ts.transpileModule(src, {
-      compilerOptions: {
-        module: ts.ModuleKind.CommonJS,
-        target: ts.ScriptTarget.ES2022,
-        esModuleInterop: true,
-      },
-    }).outputText;
-    const mod = { exports: {} as Record<string, unknown> };
-    const stub = { GLTFLoader: class {}, CSM: class {}, MeshoptDecoder: undefined };
-    new Function('require', 'module', 'exports', js)(
-      (id: string) => (id === 'three' ? THREE : stub),
-      mod,
-      mod.exports,
-    );
-    return (
-      mod.exports as {
-        createPhase2FrameController: (c: {
-          root: THREE.Group;
-          renderer?: THREE.WebGLRenderer;
-          tier: 'high';
-        }) => {
-          ids: readonly string[];
-          voxelGi?: { __disposed: number };
-          sunVisibility?: { shaders: string[] };
-          depthSurface?: object;
-          dispose: () => void;
-        };
-      }
-    ).createPhase2FrameController({
-      root: new THREE.Group(),
-      renderer: {} as THREE.WebGLRenderer,
-      tier: 'high',
-    });
-  };
+  const toEsm = (src: string) =>
+    ts.transpileModule(src, { compilerOptions: { module: 99, target: 9, esModuleInterop: true } })
+      .outputText;
   const fxGi = {
     'three/core/voxelGi/index.ts':
       'export const createThreeVoxelGiPass = () => ({ __disposed: 0, atlasWidth: 1, atlasHeight: 1, estimatedBytes: 0, activeBrickCount: () => 0, getTextures: () => ({}), propagate() {}, setTier() {}, warmup() {}, dispose() { this.__disposed += 1; } });',
@@ -245,46 +217,17 @@ const producerSubsets: [string, string][] = [];
     'three/core/depthSurface/index.ts': 'export class ThreeWaterSnapshotPool { dispose() {} }',
   };
   withLib({}, () => {
-    const out = emit3();
-    const p = runEmitted3(out);
-    assert.ok(
-      !out.includes('ashfoxP2Shader_') &&
-        p.ids.length === 0 &&
-        !p.voxelGi &&
-        !p.sunVisibility &&
-        !p.depthSurface,
-    );
-    p.dispose();
+    nodeEsmOuts[0] = emit3();
   });
   withLib(fxSun, () => {
-    const out = emit3();
-    const markers = ['/*sv_v*/', '/*sv_c*/', '/*sv_s*/', '/*sv_u*/'];
-    for (const m of markers) assert.equal(out.split(m).length - 1, 1);
-    const p = runEmitted3(out);
-    assert.deepEqual([p.ids, p.sunVisibility?.shaders], [['sunVisibility'], markers]);
-    p.dispose();
+    nodeEsmOuts[1] = emit3();
   });
   withLib({ ...fxDs, ...fxSun, ...fxGi }, () => {
-    const out = emit3();
-    const p = runEmitted3(out);
-    const gi = p.voxelGi!;
-    assert.deepEqual(p.ids, ['voxelGi', 'sunVisibility', 'depthSurface']);
-    assert.ok(!out.includes('ashfoxP2Shader_') && gi && p.sunVisibility && p.depthSurface);
-    p.dispose();
-    p.dispose();
-    assert.equal(p.voxelGi, undefined);
-    assert.equal(gi.__disposed, 1);
+    nodeEsmOuts[2] = emit3();
   });
   withLib(fxGi, () => assert.ok(emit3().includes('__disposed')));
   withLib({}, () => assert.ok(!emit3().includes('__disposed')));
-  const transpile3 = () =>
-    ts.transpileModule(emit3(), {
-      compilerOptions: {
-        module: ts.ModuleKind.CommonJS,
-        target: ts.ScriptTarget.ES2022,
-        esModuleInterop: true,
-      },
-    }).outputText;
+  const transpile3 = () => toEsm(emit3());
   withLib(
     {
       'three/core/voxelGi/index.ts':
@@ -728,7 +671,27 @@ registerTest(
     assert.ok(Math.abs(p5![0]! - 0.1) < 1e-5 && Math.abs(p5![1]! + 0.2) < 1e-5);
     assert.ok(Math.abs(p5![2]!) < 1e-4 && p5![3] === -4);
 
-    const giRes = await runBrowserModule<{
+    const runEsmModule = async <T, P = unknown>(source: string, payload: P): Promise<T> => {
+      const code = buildSync({
+        stdin: {
+          contents: `${source}\nglobalThis.__ashfoxRun = run;`,
+          loader: 'ts',
+          resolveDir: path.resolve(__dirname, '../../../..'),
+        },
+        bundle: true,
+        write: false,
+        format: 'iife',
+        platform: 'browser',
+        loader: { '.glsl': 'text' },
+      }).outputFiles[0]!.text;
+      return getSharedChrome().withPage(
+        async (page) => (
+          await page.evaluate(code),
+          page.evaluate<T>(`globalThis.__ashfoxRun(${JSON.stringify(payload)})`)
+        ),
+      );
+    };
+    const giRes = await runEsmModule<{
       maxUnits: number;
       emptySamplers: number;
       activeSamplers: number;
@@ -766,13 +729,26 @@ registerTest(
         const maxUnits = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS);
         let err = '';
         renderer.debug.onShaderError = (g, pr, v, f) => { err = (g.getProgramInfoLog(pr) || '') + ' ' + (g.getShaderInfoLog(f) || '') + ' ' + (g.getShaderInfoLog(v) || ''); };
-        const load = (js: string) => { const m = { exports: {} as any }; new Function('require', 'module', 'exports', js)((id: string) => (id === 'three' ? THREE : { GLTFLoader: class {}, CSM: class {} }), m, m.exports); return m.exports; };
+        Object.assign(globalThis, { __ashfoxT: THREE, __ashfoxS: { GLTFLoader: class {}, CSM: class {} } });
+        const load = async (js: string) => {
+          const src = js
+            .replace(/^import \\* as THREE from ['"]three['"];?/m, 'const THREE = globalThis.__ashfoxT;')
+            .replace(/^import \\{[^}]+\\} from ['"]three\\/examples\\/jsm\\/loaders\\/GLTFLoader\\.js['"];?/m, 'const { GLTFLoader } = globalThis.__ashfoxS;')
+            .replace(/^import \\* as MeshoptModule from ['"]three\\/examples\\/jsm\\/libs\\/meshopt_decoder\\.module\\.js['"];?/m, 'const MeshoptModule = {};')
+            .replace(/^import \\{ CSM \\} from ['"]three\\/examples\\/jsm\\/csm\\/CSM\\.js['"];?/m, 'const { CSM } = globalThis.__ashfoxS;');
+          const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+          try {
+            return await import(url);
+          } finally {
+            URL.revokeObjectURL(url);
+          }
+        };
         const mkBrick = (cx: number, cy: number, cz: number, r: number, g: number, b: number) => {
           const n = 1000, z = new Float32Array(n), shR = new Float32Array(n * 4), shG = new Float32Array(n * 4), shB = new Float32Array(n * 4);
           for (let i = 0; i < n; i += 1) { shR[i * 4] = r; shG[i * 4] = g; shB[i * 4] = b; }
           return { cx, cy, cz, opacity: z, transmittance: z, skyVisibility: new Float32Array(n).fill(1), albedo: new Float32Array(n * 3), shR, shG, shB };
         };
-        const probe = (js: string) => {
+        const probe = async (js: string) => {
           err = '';
           const scene = new THREE.Scene();
           const t = new THREE.DataTexture(new Uint8Array(16).fill(200), 2, 2); t.needsUpdate = true;
@@ -785,7 +761,7 @@ registerTest(
           const sl = new THREE.SpotLight(0xffffff, 1); sl.castShadow = true; scene.add(sl);
           const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 20); cam.position.z = 3;
           renderer.shadowMap.enabled = true;
-          const ctrl = load(js).createPhase2FrameController({ root: scene, renderer, tier: 'high' });
+          const ctrl = (await load(js)).createPhase2FrameController({ root: scene, renderer, tier: 'high' });
           ctrl.syncGi(scene);
           renderer.render(scene, cam);
           const prog = (renderer.properties.get(mat) as any).currentProgram?.program as WebGLProgram | undefined;
@@ -804,9 +780,9 @@ registerTest(
           return { giSamplers, totalSamplers, linked, err };
         };
         try {
-          const e = probe(p.emptyJs);
-          const a = probe(p.activeJs);
-          const mod = load(p.activeJs);
+          const e = await probe(p.emptyJs);
+          const a = await probe(p.activeJs);
+          const mod = await load(p.activeJs);
           const scene = new THREE.Scene(); const order: string[] = [];
           const rt = mod.createAshfoxRuntime({ scene, renderer, quality: 'high' });
           const manifest = { schemaVersion: 1, id: 'p2', size: 16, chunkSize: 16, chunksPerAxis: 1, seaLevel: 10, heightMin: 0, heightMax: 16, heightBin: { layout: 'column_top_u16', samplesPerAxis: 1, spacing: 16, decodeMin: 0, decodeMax: 16 }, chunks: [{ cx: 0, cz: 0 }] };
@@ -831,7 +807,7 @@ registerTest(
           const csm = sun.__cascades; const stale = world.producers; graph.dispose(); world.dispose();
           const g0 = gi.__props; const s0 = sunSyncs; out.render(cam, { producers: stale, passes });
           const disposed: [number, number, number] = [gi.__props - g0, sunSyncs - s0, (scene.userData.__ashfoxBeforeRender ?? []).length];
-          const eScene = new THREE.Scene(); const eCtrl = load(p.emptyJs).createPhase2FrameController({ root: eScene, renderer, tier: 'high' });
+          const eScene = new THREE.Scene(); const eCtrl = (await load(p.emptyJs)).createPhase2FrameController({ root: eScene, renderer, tier: 'high' });
           eCtrl.syncGi(eScene); eCtrl.syncSun(renderer, eScene, {} as any);
           const empty = eCtrl.voxelGi?.__props ?? 0;
           eCtrl.dispose(); out.dispose(); rt.dispose(); renderer.render = origRender; sunMesh.geometry.dispose(); sunMat.dispose();
@@ -877,7 +853,7 @@ registerTest(
           const sScene = new THREE.Scene(); const sScene2 = new THREE.Scene();
           const sManifest = { schemaVersion: 1, id: 'st', size: 16, chunkSize: 8, chunksPerAxis: 2, seaLevel: 0, heightMin: 0, heightMax: 16, heightBin: { layout: 'column_top_u16', samplesPerAxis: 1, spacing: 8, decodeMin: 0, decodeMax: 16 }, chunks: [{ cx: 0, cz: 0 }, { cx: 1, cz: 0 }] };
           const stubLoader = { loadAsync: async () => ({ scene: new THREE.Group(), animations: [] }) };
-          const sRt = load(p.noneJs).createAshfoxRuntime({ scene: sScene, renderer, quality: 'high', loader: stubLoader });
+          const sRt = (await load(p.noneJs)).createAshfoxRuntime({ scene: sScene, renderer, quality: 'high', loader: stubLoader });
           const sRt2 = mod.createAshfoxRuntime({ scene: sScene2, renderer, quality: 'high', loader: stubLoader });
           const sWorld = await sRt.loadWorld('st', { manifest: sManifest, enableAtmosphere: false, streamSidecars: false });
           await sWorld.loadChunk(0, 0); await sWorld.loadChunk(1, 0);
@@ -955,7 +931,7 @@ registerTest(
           lMat.userData.ashfoxFlora = { windSway: true, swayAmplitude: 0.1 };
           const lGeo = new THREE.BoxGeometry(); lGeo.setAttribute('uv1', lGeo.getAttribute('uv').clone());
           const lMesh = new THREE.Mesh(lGeo, lMat); lMesh.castShadow = true; lScene.add(lMesh);
-          load(p.noneJs).bindChunkFloraMeshes(lMesh, { value: 0 }, new Map(), undefined, { windSpeed: 1, sunColor: { value: new THREE.Color(1, 0.6, 0.25) }, alphaToCoverage: true });
+          (await load(p.noneJs)).bindChunkFloraMeshes(lMesh, { value: 0 }, new Map(), undefined, { windSpeed: 1, sunColor: { value: new THREE.Color(1, 0.6, 0.25) }, alphaToCoverage: true });
           const lCam = new THREE.PerspectiveCamera(50, 1, 0.1, 20); lCam.position.z = 3;
           origRender(lScene, lCam);
           const lSh = { vertexShader: 'void main(){#include <begin_vertex>}', fragmentShader: 'void main(){#include <lights_fragment_end>}', uniforms: {} };
@@ -995,7 +971,7 @@ registerTest(
             leafOk,
             fg,
           };
-        } finally { renderer.dispose(); renderer.forceContextLoss(); }
+        } finally { delete (globalThis as Record<string, unknown>).__ashfoxT; delete (globalThis as Record<string, unknown>).__ashfoxS; renderer.dispose(); renderer.forceContextLoss(); }
       }`,
       { activeJs: giActiveJs, emptyJs: giEmptyJs, noneJs: giNoneJs },
     );
@@ -1053,6 +1029,41 @@ registerTest(
       if (!ok) unformatted.push(label);
     }
     assert.deepEqual(unformatted, [], 'producers.ts subsets must be prettier-clean');
+    const loadEsm = async (src: string) => {
+      const tf = (sub: string) =>
+        JSON.stringify(pathToFileURL(path.resolve('node_modules/three', sub)).href);
+      const js = ts
+        .transpileModule(src, { compilerOptions: { module: 99, target: 9, esModuleInterop: true } })
+        .outputText.replace(/'three\/examples\/jsm\/([^']+)'/g, (_, s: string) =>
+          tf(`examples/jsm/${s}`),
+        )
+        .replace("'three'", tf('build/three.module.js'));
+      return import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
+    };
+    const [outEmpty, outSun, outAll] = nodeEsmOuts;
+    const ctrlArgs = { root: new THREE.Group(), renderer: {}, tier: 'high' };
+    let p = (await loadEsm(outEmpty)).createPhase2FrameController(ctrlArgs);
+    assert.ok(
+      !outEmpty.includes('ashfoxP2Shader_') &&
+        !p.ids.length &&
+        !p.voxelGi &&
+        !p.sunVisibility &&
+        !p.depthSurface,
+    );
+    p.dispose();
+    const markers = ['/*sv_v*/', '/*sv_c*/', '/*sv_s*/', '/*sv_u*/'];
+    for (const m of markers) assert.equal(outSun.split(m).length - 1, 1);
+    p = (await loadEsm(outSun)).createPhase2FrameController(ctrlArgs);
+    assert.deepEqual([p.ids, p.sunVisibility?.shaders], [['sunVisibility'], markers]);
+    p.dispose();
+    p = (await loadEsm(outAll)).createPhase2FrameController(ctrlArgs);
+    const gi = p.voxelGi!;
+    assert.deepEqual(p.ids, ['voxelGi', 'sunVisibility', 'depthSurface']);
+    assert.ok(!outAll.includes('ashfoxP2Shader_') && gi && p.sunVisibility && p.depthSurface);
+    p.dispose();
+    p.dispose();
+    assert.equal(p.voxelGi, undefined);
+    assert.equal(gi.__disposed, 1);
     console.log('sdkparity: cross-engine parity & real WebGL2 POM/flora/post verified');
   })(),
 );

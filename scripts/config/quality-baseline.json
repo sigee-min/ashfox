@@ -480,7 +480,7 @@
       "cognitive": 195
     },
     "packages/library/sdk/three/core/assets.ts::createTemplateCache": {
-      "cognitive": 45
+      "cognitive": 44
     },
     "packages/library/sdk/three/core/helpers.ts::matchHitZone": {
       "cognitive": 31
@@ -509,7 +509,7 @@
       "cognitive": 64
     },
     "packages/library/sdk/three/core/world.ts::createWorldHandle": {
-      "lines": 583,
+      "lines": 582,
       "cognitive": 193
     },
     "packages/library/sdk/three/core/world.ts::createWorldLoader": {

@@ -104,7 +104,7 @@ interface RendererSlotState {
 
 interface RendererContextTracker {
   readonly renderer: THREE.WebGLRenderer;
-  readonly slots: Set<TerrainArraySlotRecord>;
+  readonly slots: Set<TerrainArrayUploadRecord>;
   readonly onLost: () => void;
   readonly onRestored: () => void;
   dom: EventTarget | null;
@@ -115,7 +115,7 @@ interface RendererContextTracker {
   wrappedDispose: (() => void) | null;
 }
 
-interface TerrainArraySlotRecord {
+interface TerrainArrayUploadRecord {
   readonly key: string;
   readonly role: 'terrain_base' | 'terrain_ormh' | 'terrain_normal';
   readonly handle: ThreeArrayTextureHandle;
@@ -141,7 +141,7 @@ const rendererTrackers = new WeakMap<THREE.WebGLRenderer, RendererContextTracker
 const disposedRenderers = new WeakSet<THREE.WebGLRenderer>();
 
 const globalTerrainArrayCache = new WeakMap<object, Map<string, THREE.DataArrayTexture>>();
-const slotRecords = new WeakMap<THREE.DataArrayTexture, TerrainArraySlotRecord>();
+const slotRecords = new WeakMap<THREE.DataArrayTexture, TerrainArrayUploadRecord>();
 const materialBundles = new WeakMap<THREE.Material, AshfoxTerrainArrayBundle>();
 const leafArrayBundles = new WeakMap<THREE.Material, LeafArrayBinding>();
 const scatterArrayBundles = new WeakMap<THREE.Material, ScatterArrayBundle>();
@@ -224,7 +224,7 @@ function resolveArrCache(
 }
 
 function slotContractMatches(
-  rec: TerrainArraySlotRecord,
+  rec: TerrainArrayUploadRecord,
   meta: AshfoxTerrainArrayMeta,
   srgb: boolean,
   tex: THREE.Texture,
@@ -255,7 +255,7 @@ function textureVersionId(tex: THREE.Texture, img: AtlasImgLike | undefined): st
 }
 
 function buildUploadSpec(
-  slot: TerrainArraySlotRecord,
+  slot: TerrainArrayUploadRecord,
   source: TerrainAtlasImageSource,
 ): TerrainArrayUploadSpec | null {
   const img = source as AtlasImgLike;
@@ -317,7 +317,7 @@ function bindTrackerDom(tracker: RendererContextTracker, dom: EventTarget | null
 }
 
 function ensureRendererTracker(
-  slot: TerrainArraySlotRecord,
+  slot: TerrainArrayUploadRecord,
   renderer: THREE.WebGLRenderer,
   gl: WebGLRenderingContext | WebGL2RenderingContext,
 ): RendererContextTracker {
@@ -371,7 +371,7 @@ function ensureRendererTracker(
 }
 
 function getRendererSlotState(
-  slot: TerrainArraySlotRecord,
+  slot: TerrainArrayUploadRecord,
   renderer: THREE.WebGLRenderer,
 ): RendererSlotState {
   let state = slot.rendererStates.get(renderer);
@@ -382,7 +382,7 @@ function getRendererSlotState(
   return state;
 }
 
-function canReleaseSourceBitmap(slot: TerrainArraySlotRecord): boolean {
+function canReleaseSourceBitmap(slot: TerrainArrayUploadRecord): boolean {
   if (!slot.reloadDesc || !slot.sourceTex || slot.protectedByOther) return false;
   return true;
 }
@@ -395,7 +395,7 @@ function reportTerrainReloadError(error: unknown): void {
 }
 
 function isAttemptCurrent(
-  slot: TerrainArraySlotRecord,
+  slot: TerrainArrayUploadRecord,
   tracker: RendererContextTracker,
   startGen: number,
 ): boolean {
@@ -403,7 +403,7 @@ function isAttemptCurrent(
 }
 
 async function reloadAndUploadSlot(
-  slot: TerrainArraySlotRecord,
+  slot: TerrainArrayUploadRecord,
   renderer: THREE.WebGLRenderer,
   tracker: RendererContextTracker,
   state: RendererSlotState,
@@ -437,7 +437,7 @@ async function reloadAndUploadSlot(
   }
 }
 
-function uploadSlot(slot: TerrainArraySlotRecord, renderer: THREE.WebGLRenderer): void {
+function uploadSlot(slot: TerrainArrayUploadRecord, renderer: THREE.WebGLRenderer): void {
   if (
     slot.disposed ||
     disposedRenderers.has(renderer) ||
@@ -637,7 +637,7 @@ function resolveArrayCacheKey(
 }
 
 function bindSlotDispose(
-  record: TerrainArraySlotRecord,
+  record: TerrainArrayUploadRecord,
   cache: Map<string, THREE.DataArrayTexture>,
   tex: THREE.Texture,
 ): void {
@@ -844,7 +844,7 @@ function buildAshfoxArrayTex(
     meta.layerCount,
     srgb,
   );
-  const record: TerrainArraySlotRecord = {
+  const record: TerrainArrayUploadRecord = {
     key,
     role: slotTag,
     handle,
@@ -1103,7 +1103,7 @@ function findMatchingArraySlot(
   role: 'terrain_base' | 'terrain_ormh' | 'terrain_normal',
   tex: THREE.Texture | null | undefined,
   srgb: boolean,
-): TerrainArraySlotRecord | null {
+): TerrainArrayUploadRecord | null {
   if (!worldRoot || !tex?.isTexture) return null;
   const cache = (
     worldRoot.userData as { __ashfoxArrCache?: Map<string, THREE.DataArrayTexture> } | undefined
@@ -1223,8 +1223,8 @@ interface ResolvedConsumerArrays {
   readonly cols: number;
   readonly rows: number;
   readonly tilePx: number;
-  readonly baseRec: TerrainArraySlotRecord | null;
-  readonly ormhRec: TerrainArraySlotRecord | null;
+  readonly baseRec: TerrainArrayUploadRecord | null;
+  readonly ormhRec: TerrainArrayUploadRecord | null;
   readonly layerRemap?: Float32Array;
 }
 

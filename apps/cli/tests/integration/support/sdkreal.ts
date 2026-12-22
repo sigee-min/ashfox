@@ -49,10 +49,23 @@ export const findPackDir = (wsDir: string): string => {
 };
 
 export const loadThreeSdk = (sdkDir: string) => {
-  const source = fs.readFileSync(path.join(sdkDir, 'ashfox-three.ts'), 'utf8');
-  const js = ts.transpileModule(source, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
-  }).outputText;
+  const sdkFile = path.join(sdkDir, 'ashfox-three.ts');
+  const appFile = path.join(sdkDir, '__consumer.ts');
+  const source = fs.readFileSync(sdkFile, 'utf8');
+  const app =
+    "import type * as T from 'three';\nimport { createAshfoxRuntime, openWorldDelivery } from './ashfox-three';\nexport const go = async (s: T.Scene, r: T.WebGLRenderer, u: string) => createAshfoxRuntime({ scene: s, renderer: r }).loadWorld(u, { delivery: await openWorldDelivery(u), transcoder: { jsUrl: '/a.js', wasmUrl: '/a.wasm' } });";
+  fs.writeFileSync(appFile, app);
+  const opts = JSON.parse(
+    '{"noEmit":true,"strict":true,"target":9,"module":99,"moduleResolution":100,"skipLibCheck":true}',
+  );
+  try {
+    assert.deepEqual(ts.getPreEmitDiagnostics(ts.createProgram([sdkFile, appFile], opts)), []);
+  } finally {
+    fs.rmSync(appFile, { force: true });
+  }
+  const js = ts
+    .transpileModule(source, { compilerOptions: { target: 9, module: 1 } })
+    .outputText.replace(/typeof import\.meta[^;]+/, '""');
   const mod = { exports: {} as Record<string, unknown> };
   const sdkRequire = (id: string) => (id === 'three' ? THREE : repoRequire(id));
   new Function('exports', 'require', 'module', js)(mod.exports, sdkRequire, mod);

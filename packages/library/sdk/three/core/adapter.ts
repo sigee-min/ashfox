@@ -14,12 +14,22 @@ export const ASHFOX_SURFACE_CLASS_COUNT = 10;
 
 /** Cascaded shadow map controller of the bound revision. */
 export type ThreeCsm = CSM;
-/** glTF parser and loader plugin shapes of the bound revision. */
+/** glTF result, parser and loader plugin shapes of the bound revision. */
+export type ThreeGltf = GLTF;
 export type ThreeGltfParser = GLTFParser;
 export type ThreeGltfLoaderPlugin = GLTFLoaderPlugin;
 
+/** Per-load options passed explicitly to GLB loaders without overloading Three's `onProgress` slot. */
+export interface AshfoxGlbLoadOptions {
+  readonly signal?: AbortSignal;
+  readonly skipTextureUrls?: readonly string[];
+}
+
 export interface AshfoxGltfLoaderLike {
   loadAsync(url: string): Promise<GLTF>;
+  loadScopedAsync?(url: string, opts?: AshfoxGlbLoadOptions): Promise<GLTF>;
+  parseAsync?(data: ArrayBuffer | string, path: string): Promise<GLTF>;
+  manager?: THREE.LoadingManager;
   setMeshoptDecoder?(decoder: unknown): unknown;
   register?(plugin: (parser: GLTFParser) => GLTFLoaderPlugin): unknown;
 }
