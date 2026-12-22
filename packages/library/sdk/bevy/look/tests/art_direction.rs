@@ -64,23 +64,27 @@ fn art_direction_wire_parity_physics_and_rejections() {
         .iter()
         .zip([0.2436, 0.2436, 0.232])
         .for_each(|(g, w)| eq(*g, w));
-    let doc = serde_json::to_vec(&json!({ "artDirection": c })).unwrap();
-    let pl = plan_world_look_from_json(
+    let (doc, k) = (
+        serde_json::to_vec(&json!({ "artDirection": c })).unwrap(),
         AssetKey::new("w").unwrap(),
-        &doc,
-        Some(LookStage::Noon),
-        EnvironmentEnergySource::default(),
-    )
-    .unwrap();
-    assert!(
-        (pl.sun.illuminance_lux, pl.sun.linear_rgb, pl.fog.density)
-            == (10_000.0, [1.0, 0.96, 0.9], 0.0018)
     );
+    let plan = |b: &[u8]| {
+        plan_world_look_from_json(
+            k.clone(),
+            b,
+            Some(LookStage::Noon),
+            EnvironmentEnergySource::default(),
+        )
+        .unwrap()
+    };
+    let parsed = LookManifestSection::from_world_json(&doc).unwrap();
+    assert!(parsed.art_direction == Some(c) && plan(&doc) == plan(b"{}"));
     for r in BAD.split(';') {
         let (f, t) = r.split_once('|').unwrap();
-        assert!(
-            read_art_direction_contract(raw.replacen(f, t, 1).as_bytes()).is_err(),
-            "{f}"
-        );
+        let bad = raw.replacen(f, t, 1);
+        let bad_doc = format!(r#"{{"artDirection":{bad}}}"#);
+        let err = read_art_direction_contract(bad.as_bytes()).is_err();
+        let m_err = LookManifestSection::from_world_json(bad_doc.as_bytes()).is_err();
+        assert!(err && m_err, "{f}");
     }
 }

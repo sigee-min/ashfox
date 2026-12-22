@@ -532,16 +532,6 @@ const MOISTURE_WIRE = {
   wetCoatMax: wireRequired('nonneg'),
   shelterDryCutoff: wireRequired('nonneg'),
 } as const;
-const MIP_WIRE = {
-  baseColor: wireRequired('const', 'linear_box_decode_once'),
-  normal: wireRequired('const', 'unit_vector_renormalize_toksvig'),
-  roughness: wireRequired('const', 'toksvig_variance_convolved_perceptual'),
-  metallic: wireRequired('const', 'linear_box'),
-  emissive: wireRequired('const', 'linear_hdr_box'),
-  alpha: wireRequired('const', 'coverage_preserving_mips'),
-  maxLevelRule: wireRequired('const', 'floor_log2_max_dim'),
-  requiresCompleteChain: wireRequired('flag'),
-} as const;
 
 const PALETTE_BY_ID = new Map<string, ArtDirectionMaterialSpec>(
   ART_DIRECTION_PALETTE.map((entry) => [entry.id, entry]),
@@ -646,10 +636,8 @@ export const artDirectionAreaMaskAt = (x: number, y: number): ArtDirectionAreaCl
   return slot < AREA_PRIMARY_END ? 'primary' : slot < AREA_SECONDARY_END ? 'secondary' : 'accent';
 };
 
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
-
 const smoothstep01 = (t: number): number => {
-  const c = clamp01(t);
+  const c = t < 0 ? 0 : t > 1 ? 1 : t;
   return c * c * (3 - 2 * c);
 };
 
@@ -1042,9 +1030,11 @@ export const readArtDirectionContract = (value: unknown): ArtDirectionContract =
   );
   const bands = checkBands(doc.luminanceBands);
   checkExactTable(doc.areaMasks, { ...ART_DIRECTION_AREA_MASKS }, 'artDirection.areaMasks');
-  const mip = checkRecord(doc.mipSemantics, MIP_WIRE, 'artDirection.mipSemantics');
-  if (mip.requiresCompleteChain !== true)
-    fail('artDirection.mipSemantics.requiresCompleteChain must be true');
+  checkExactTable(
+    doc.mipSemantics,
+    { ...ART_DIRECTION_MIP_SEMANTICS },
+    'artDirection.mipSemantics',
+  );
   const rawPalette = doc.palette as readonly unknown[];
   if (rawPalette.length !== ART_DIRECTION_PALETTE.length)
     fail('artDirection.palette length mismatch');

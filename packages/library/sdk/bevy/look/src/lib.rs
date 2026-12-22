@@ -32,6 +32,7 @@ pub use art_direction::{
     read_art_direction_contract, serialize_art_direction_contract, srgb_to_linear,
     validate_art_direction_contract,
 };
+
 use ashfox_bevy_foundation::{AssetKey, WORLD_TIME_STAGES, configure_ashfox_sets};
 use bevy::app::{App, Plugin};
 use bevy::ecs::component::Component;
@@ -58,9 +59,19 @@ pub const EARTH_OUTER_RADIUS_M: f32 = 6_460_000.0;
 /// Default Earth ground albedo matching `bevy::light::Atmosphere::earth`.
 pub const EARTH_GROUND_ALBEDO: Vec3 = Vec3::splat(0.3);
 
+const REF_SUN_KEY_MAX: f64 = 1.04;
+const REF_SKY_BOUNCE_LUMA: f64 = 0.392;
+const NIGHT_FILL_RATIO: f64 = 0.72;
+const NIGHT_MOON_KEY_BOOST: f64 = 0.42;
+const TWILIGHT_KEY_BOOST: f64 = 0.62;
+const SUN_NIGHT_BASE: f64 = 0.48;
+const SUN_NIGHT_MIN: f64 = 0.32;
+const EMISSIVE_GOLDEN_HOUR_GAIN: f64 = 0.55;
+const EMISSIVE_DAWN_GAIN: f64 = 0.25;
+const WORLD_SCENE_ENV_BASE: f64 = 0.3;
+const CLEAR_DAY_SOLAR_SPECTRUM: [f64; 3] = [1.118, 0.985, 0.799];
 const MIN_EXPOSURE_EV: f64 = -126.0;
 const MAX_EXPOSURE_EV: f64 = 127.0;
-const MOON_ILLUMINANCE_RATIO: f64 = 0.012;
 
 /// Fail-closed validation error produced when parsing or planning world look parameters.
 #[derive(Debug, Error)]
@@ -343,6 +354,8 @@ pub struct LookManifestSection {
 struct RawWorldState {
     default_stage: Option<String>,
     #[serde(default)]
+    urban_stage_lighting: bool,
+    #[serde(default)]
     time_stages: Vec<LookTimeStageInput>,
 }
 
@@ -372,7 +385,7 @@ impl LookManifestSection {
                     .as_deref()
                     .map(LookStage::parse)
                     .transpose()?,
-                urban_stage_lighting: false,
+                urban_stage_lighting: ws.urban_stage_lighting,
                 time_stages: ws.time_stages,
             },
         };
@@ -846,7 +859,7 @@ pub fn plan_world_look(
         stage,
         inputs,
         stage_override,
-        section.art_direction.as_ref(),
+        section.world_state.urban_stage_lighting,
         env_source,
         diagnostics,
     )
@@ -857,18 +870,15 @@ fn build_plan(
     stage: LookStage,
     inputs: LookInputs<'_>,
     stage_override: Option<&LookTimeStageInput>,
-    art_direction: Option<&ArtDirectionContract>,
+    urban: bool,
     env_source: EnvironmentEnergySource,
     diagnostics: Vec<LookDiagnostic>,
 ) -> Result<AshfoxLookPlan, LookError> {
-    let script_stage = art_direction.and_then(|c| c.stages.get(&stage));
     let sun_az = stage_override
         .and_then(|s| s.sun_azimuth_deg)
-        .or_else(|| script_stage.map(|s| s.sun_azimuth_deg))
         .unwrap_or(inputs.sun_az);
     let sun_el = stage_override
         .and_then(|s| s.sun_elevation_deg)
-        .or_else(|| script_stage.map(|s| s.sun_elevation_deg))
         .unwrap_or(inputs.sun_el);
     let fog_hex = stage_override
         .and_then(|s| s.fog_color.as_deref())
@@ -889,106 +899,75 @@ fn build_plan(
         (-sun_el + 10.0).max(22.0)
     };
     let direction_to_sun = sun_direction_from_angles(sun_az, light_el);
+    let key_max = inputs.sun_key_rgb.into_iter().fold(0.0_f64, f64::max);
     let rain_haze = inputs.rain.clamp(0.0, 1.0);
-    // One unified weather extinction factor applied consistently to fog and transmittance.
-    let weather_scale = 1.0 + rain_haze;
-    let rain_transmittance = if is_night {
-        1.0
+    let sun_rain_scale = 1.0 + (0.52 - 1.0) * rain_haze * daylight;
+    let (linear_rgb, illuminance_lux) = if key_max <= 0.0 {
+        ([0.0, 0.0, 0.0], 0.0) // Preserve explicit zero key light verbatim.
     } else {
-        (-rain_haze * daylight).exp()
-    };
-
-    let (linear_rgb, illuminance_lux) = if let Some(spec) = script_stage {
-        let ratio = spec.direct_spectral_ratio;
-        if spec.sun_lux <= 0.0 || ratio.into_iter().fold(0.0_f64, f64::max) <= 0.0 {
-            ([0.0, 0.0, 0.0], 0.0)
-        } else {
-            (
-                ratio.map(|c| c as f32),
-                (spec.sun_lux * rain_transmittance) as f32,
-            )
-        }
-    } else {
-        let key_max = inputs.sun_key_rgb.into_iter().fold(0.0_f64, f64::max);
-        if key_max <= 0.0 {
-            ([0.0, 0.0, 0.0], 0.0)
-        } else {
-            let elev_scale = if is_night {
-                MOON_ILLUMINANCE_RATIO
+        let s_rgb = [0, 1, 2].map(|i| {
+            inputs.sun_key_rgb[i] * (1.0 + (CLEAR_DAY_SOLAR_SPECTRUM[i] - 1.0) * daylight)
+        });
+        let spec_max = s_rgb.into_iter().fold(0.0_f64, f64::max);
+        let night_i = (SUN_NIGHT_BASE * (key_max / REF_SUN_KEY_MAX)).max(SUN_NIGHT_MIN);
+        let day_i = f64::from(CLEAR_DAY_SUN_IRRADIANCE) * (key_max / REF_SUN_KEY_MAX);
+        let twilightness = if is_night { 0.0 } else { 1.0 - daylight };
+        let base_i = (night_i + (day_i - night_i) * daylight + TWILIGHT_KEY_BOOST * twilightness)
+            * if is_night {
+                NIGHT_FILL_RATIO * NIGHT_MOON_KEY_BOOST
             } else {
-                light_el.to_radians().sin().max(0.0)
+                1.0
             };
-            (
-                inputs.sun_key_rgb.map(|c| (c / key_max) as f32),
-                sun_intensity_to_lux(
-                    (f64::from(CLEAR_DAY_SUN_IRRADIANCE)
-                        * key_max
-                        * elev_scale
-                        * rain_transmittance) as f32,
-                ),
-            )
-        }
+        (
+            s_rgb.map(|c| (c / spec_max) as f32),
+            sun_intensity_to_lux((base_i * sun_rain_scale) as f32),
+        )
     };
 
-    let (fog_density, scattering_density_scale) = if let Some(contract) = art_direction {
-        let atmo = &contract.atmosphere;
-        let max_ext = atmo
-            .layers
-            .iter()
-            .map(|l| l.extinction_per_m)
-            .fold(0.0_f64, f64::max);
-        if atmo.media_kind == ArtDirectionMediaKind::Clear || max_ext <= 0.0 {
-            (0.0, 0.0)
-        } else {
-            ((max_ext * weather_scale) as f32, weather_scale as f32)
-        }
-    } else if fog_density_raw <= 0.0 {
-        (0.0, weather_scale as f32)
+    let fog_density = if fog_density_raw <= 0.0 {
+        0.0 // Preserve explicit zero fog density verbatim.
     } else {
-        (
-            (fog_density_raw * weather_scale) as f32,
-            weather_scale as f32,
-        )
+        let urban_scale = if !urban {
+            1.0
+        } else if is_night {
+            1.18
+        } else {
+            1.08
+        };
+        (fog_density_raw * urban_scale * (1.0 + rain_haze * 3.5)) as f32
     };
     let fog_linear = srgb_bytes_to_linear(parse_hex_srgb(fog_hex, "fogColor")?);
 
-    let sky_bounce_linear = script_stage
-        .map(|s| s.sky_irradiance.map(|c| c as f32))
-        .unwrap_or_else(|| inputs.sky_bounce_rgb.map(|c| c as f32));
-    let ground_bounce_linear = script_stage
-        .map(|s| s.ground_irradiance.map(|c| c as f32))
-        .unwrap_or_else(|| srgb_bytes_to_linear(inputs.ground_bounce_rgb));
+    let sky_bounce_linear = inputs.sky_bounce_rgb.map(|c| c as f32);
     let bounce_luma = f64::from(linear_rgb_to_luma(sky_bounce_linear));
-    let key_zero = illuminance_lux <= 0.0;
-    let env_intensity = if let EnvironmentEnergySource::EnvironmentMap {
+    let bounce_scale = (bounce_luma / REF_SKY_BOUNCE_LUMA).clamp(0.45, 1.6);
+    let env_intensity = if key_max <= 0.0 && bounce_luma <= 0.0 {
+        0.0
+    } else if let EnvironmentEnergySource::EnvironmentMap {
         intensity_cd_m2: Some(explicit),
     } = env_source
     {
         explicit
-    } else if key_zero && bounce_luma <= 0.0 {
-        0.0
-    } else if script_stage.is_some() {
-        (bounce_luma * rain_transmittance) as f32
     } else {
         let stage_scale = if is_night {
-            MOON_ILLUMINANCE_RATIO
+            NIGHT_FILL_RATIO * NIGHT_MOON_KEY_BOOST
         } else {
-            daylight
+            (0.25 + 0.75 * daylight) * sun_rain_scale
         };
-        (bounce_luma * stage_scale * rain_transmittance) as f32
+        (WORLD_SCENE_ENV_BASE
+            * (0.75 + 0.25 * bounce_scale)
+            * stage_scale
+            * (1.0 - 0.22 * inputs.rain)) as f32
     };
 
-    let base_ev100 = script_stage
-        .map(|s| s.exposure_ev100 as f32)
-        .unwrap_or(BASE_EXPOSURE_EV100);
-    let ev100 = exposure_ev_to_ev100(inputs.exposure_ev, base_ev100);
+    let ev100 = exposure_ev_to_ev100(inputs.exposure_ev, BASE_EXPOSURE_EV100);
     let stage_gain = if inputs.night_emissive_gain <= 0.0 {
         0.0
     } else {
         let gain_scale = match stage {
             LookStage::Night => 1.0,
-            LookStage::GoldenHour => 0.25,
-            LookStage::Dawn => 0.2,
+            LookStage::GoldenHour => EMISSIVE_GOLDEN_HOUR_GAIN,
+            LookStage::Dawn => EMISSIVE_DAWN_GAIN,
             LookStage::Noon => 0.0,
         };
         (gain_scale * inputs.night_emissive_gain) as f32
@@ -1010,7 +989,7 @@ fn build_plan(
             inner_radius_m: EARTH_INNER_RADIUS_M,
             outer_radius_m: EARTH_OUTER_RADIUS_M,
             ground_albedo: EARTH_GROUND_ALBEDO,
-            scattering_density_scale,
+            scattering_density_scale: (1.0 + rain_haze * 0.6) as f32,
         },
         fog: FogPlan {
             color_linear: fog_linear,
@@ -1023,10 +1002,10 @@ fn build_plan(
             source: env_source,
             intensity_cd_m2: env_intensity,
             sky_bounce_linear,
-            ground_bounce_linear,
+            ground_bounce_linear: srgb_bytes_to_linear(inputs.ground_bounce_rgb),
         },
         exposure: ExposurePlan {
-            base_ev100,
+            base_ev100: BASE_EXPOSURE_EV100,
             exposure_ev: inputs.exposure_ev,
             ev100,
             linear_scale: (-ev100).exp2() / 1.2,
@@ -1080,7 +1059,7 @@ fn record_unsupported_diagnostics(atmo: &LookAtmosphereInput, out: &mut Vec<Look
     }
 }
 
-fn check_finite(v: f64, field: &'static str) -> Result<(), LookError> {
+pub(crate) fn check_finite(v: f64, field: &'static str) -> Result<(), LookError> {
     if !v.is_finite() {
         return Err(LookError::NonFinite { field, value: v });
     }
@@ -1095,7 +1074,12 @@ fn check_nonneg(v: f64, field: &'static str) -> Result<(), LookError> {
     Ok(())
 }
 
-fn check_range(v: f64, min: f64, max: f64, field: &'static str) -> Result<(), LookError> {
+pub(crate) fn check_range(
+    v: f64,
+    min: f64,
+    max: f64,
+    field: &'static str,
+) -> Result<(), LookError> {
     check_finite(v, field)?;
     if v < min || v > max {
         return Err(LookError::OutOfRange {
@@ -1108,6 +1092,6 @@ fn check_range(v: f64, min: f64, max: f64, field: &'static str) -> Result<(), Lo
     Ok(())
 }
 
-fn check_vec3_nonneg(v: [f64; 3], field: &'static str) -> Result<(), LookError> {
+pub(crate) fn check_vec3_nonneg(v: [f64; 3], field: &'static str) -> Result<(), LookError> {
     v.into_iter().try_for_each(|c| check_nonneg(c, field))
 }
