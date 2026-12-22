@@ -100,7 +100,7 @@ impl MaterialExtension for AshfoxGlassExtension {
     }
 
     fn alpha_mode() -> Option<AlphaMode> {
-        Some(AlphaMode::Blend)
+        Some(AlphaMode::Premultiplied)
     }
 }
 
@@ -175,7 +175,8 @@ fn fragment(
     let glint = sun_irrad * ashfox_glass_ggx(n, v, l, max(glass.roughness, ASHFOX_GLASS_ROUGHNESS));
     let refl = (sky_refl + glint) * view.exposure;
     let em = max(glass.emissive_linear, vec3<f32>(0.0)) * view.exposure;
-    let interior = vec3<f32>(0.015, 0.018, 0.022) * max(glass.daylight, 0.0) * view.exposure;
+    // Real 3D interior geometry renders behind the premultiplied glass pane (`dst * (1 - alpha)`).
+    let interior = vec3<f32>(0.0);
     let resolved = ashfox_glass_resolve(
         interior,
         refl,

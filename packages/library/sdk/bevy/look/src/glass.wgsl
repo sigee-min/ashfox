@@ -30,6 +30,8 @@ fn ashfox_glass_transmittance(tint_linear: vec3<f32>, thickness_m: f32, cos_thet
 }
 
 // Combines transmitted interior depth, angle-dependent sky/lamp reflection, and scheduled authored emission.
+// Returns premultiplied RGBA matching Three.js normal-blended dielectric glass (`opacity = alpha`):
+// the real room behind the pane stays visible through `(1 - alpha)` instead of being covered by flat emission.
 fn ashfox_glass_resolve(
     interior_linear: vec3<f32>,
     reflection_linear: vec3<f32>,
@@ -40,7 +42,7 @@ fn ashfox_glass_resolve(
 ) -> vec4<f32> {
     let f = ashfox_glass_fresnel(cos_theta);
     let tr = ashfox_glass_transmittance(tint_linear, thickness_m, cos_theta);
-    let rgb = interior_linear * tr + reflection_linear * f + max(emissive_linear, vec3<f32>(0.0));
     let alpha = clamp(1.0 - (1.0 - ASHFOX_GLASS_NORMAL_ALPHA) * (1.0 - f), 0.0, 1.0);
+    let rgb = interior_linear * tr * alpha + reflection_linear * f + max(emissive_linear, vec3<f32>(0.0)) * alpha;
     return vec4<f32>(rgb, alpha);
 }

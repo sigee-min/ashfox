@@ -409,7 +409,7 @@ impl AshfoxMaterialCache {
         base.perceptual_roughness = GLASS_ROUGHNESS as f32;
         base.ior = GLASS_IOR as f32;
         base.reflectance = bevy_reflectance_from_ior(GLASS_IOR).unwrap_or(0.5);
-        base.alpha_mode = AlphaMode::Blend;
+        base.alpha_mode = AlphaMode::Premultiplied;
         base.emissive = scale_emissive(base_emissive, plan.emissive.stage_gain);
         let mut params = AshfoxGlassParams {
             tint_linear: Vec3::new(lin.red.max(0.01), lin.green.max(0.01), lin.blue.max(0.01)),
