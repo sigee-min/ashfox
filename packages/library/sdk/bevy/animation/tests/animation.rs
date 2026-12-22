@@ -262,6 +262,63 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
             }
         }
     }
+    let fs = |w: &App| w.world().get::<A>(a).unwrap().layer_state(Full);
+    // p:play, s:stop_layer, w:set_layer_weight, t:step, c:check(a,b,eff,px)
+    let ops = "p|full_a|0|1;t|0.01;p|full_b|0.4|1;s|0.1;c|1|0|0|;t|0.05;c|0.4375|0.0625|0.0625|0.5625;t|0.049;c|0.007525|0.002475|0.002475|0.012475;t|0.002;c|0|0|0|0;z|0;p|full_a|0|1;t|0.01;p|full_b|1|1;w|0|0;c|0|0|0|;o|full_a;w|1|0;c|1|0|0|;w|0|0.1;t|0.05;c|0.475|0.025|0.025|0.525;t|0.05;c|0|0|0|0;o|full_a;w|1|0;c|0.9|0.1|0.1|;s|0;c|0|0|0|;p|full_a|0|1;t|0.01;p|full_b|0.4|0.2;t|0.2;s|0.1;t|0.05;c|0.1875|0.0625|0.0625|0.3125;p|full_a|0.4|0.8;c|0|0.25|0|;t|0.4;c|0.8|0|0.8|0.8";
+    for op in ops.split(';') {
+        let f: Vec<&str> = op.split('|').collect();
+        let n = |i: usize| f[i].parse::<f32>().unwrap();
+        match f[0] {
+            "p" => pl(&mut app, f[1], Full, n(2), true, n(3)).unwrap(),
+            "t" => {
+                step(&mut app, n(1));
+            }
+            "z" => assert!(fs(&app).clip.is_none()),
+            "o" => assert_eq!(fs(&app).outgoing_clip.as_deref(), Some(f[1])),
+            "s" | "w" => {
+                let (st, wt, td) = (
+                    f[0] == "s",
+                    if f[0] == "s" { 0.0 } else { n(1) },
+                    n(if f[0] == "s" { 1 } else { 2 }),
+                );
+                app.world_mut()
+                    .run_system_once(move |mut q: AQ| {
+                        let (mut x, mut p) = q.get_mut(a).unwrap();
+                        (if st {
+                            x.stop_layer(Full, td, &mut p)
+                        } else {
+                            x.set_layer_weight(Full, wt, td, &mut p)
+                        })
+                        .unwrap();
+                    })
+                    .unwrap();
+            }
+            _ => {
+                let (ea, eb, ei) = (n(1), n(2), n(3));
+                assert!(
+                    (fw(&app, "full_a", Full) - ea).abs() < 1e-5
+                        && (fw(&app, "full_b", Full) - eb).abs() < 1e-5
+                );
+                assert!(
+                    (fw(&app, "walk", Base) - (1.0 - ea - eb)).abs() < 1e-5
+                        && (fs(&app).effective_weight - ei).abs() < 1e-5
+                );
+                if !f[4].is_empty() {
+                    assert!(
+                        (app.world().get::<Transform>(pelvis).unwrap().translation.x - n(4)).abs()
+                            < 1e-4
+                    );
+                }
+            }
+        }
+    }
+    pl(&mut app, "walk", Base, 0.0, false, 1.0).unwrap();
+    step(&mut app, 0.31);
+    pl(&mut app, "full_a", Full, 0.0, true, 1.0).unwrap();
+    step(&mut app, 0.01);
+    pl(&mut app, "full_b", Full, 0.4, true, 0.0).unwrap();
+    assert_eq!(step(&mut app, 0.1), "base:0:footstep_l@0.4");
+    assert!((fw(&app, "full_a", Full) - 0.75).abs() < 1e-5 && fw(&app, "full_b", Full) == 0.0);
     let keep = st(&app);
     for r in "nope|0|0|1;bad_upper|1|0|1;walk|0|-0.1|1;walk|0|NaN|1;walk|0|0|1.5".split(';') {
         let f: Vec<&str> = r.split('|').collect();

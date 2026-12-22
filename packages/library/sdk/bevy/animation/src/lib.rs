@@ -805,6 +805,8 @@ struct LayerSlot {
     in_weight: f32,
     out_weight: f32,
     out_start_weight: f32,
+    out_scale: f32,
+    out_scale_from: f32,
     stop_when_weight_zero: bool,
     last_dedup_at: HashMap<(CueKind, String, String), f32>,
 }
@@ -836,6 +838,8 @@ impl LayerSlot {
             in_weight: 0.0,
             out_weight: 0.0,
             out_start_weight: 0.0,
+            out_scale: 0.0,
+            out_scale_from: 0.0,
             stop_when_weight_zero: false,
             last_dedup_at: HashMap::new(),
         }
@@ -868,8 +872,23 @@ impl LayerSlot {
         self.in_weight = 0.0;
         self.out_weight = 0.0;
         self.out_start_weight = 0.0;
+        self.out_scale = 0.0;
+        self.out_scale_from = 0.0;
         self.stop_when_weight_zero = false;
         self.last_dedup_at.clear();
+    }
+
+    fn set_weight_target(&mut self, weight: f32, duration: f32, stop: bool) {
+        self.weight_from = self.weight;
+        self.out_scale_from = self.out_scale;
+        self.weight_to = weight;
+        self.weight_elapsed = 0.0;
+        self.weight_duration = duration;
+        self.stop_when_weight_zero = stop;
+        if duration == 0.0 {
+            self.weight = weight;
+            self.out_scale = weight;
+        }
     }
 
     fn advance_fade(&mut self, dt: f32, player: &mut AnimationPlayer) {
@@ -877,8 +896,10 @@ impl LayerSlot {
             self.weight_elapsed = (self.weight_elapsed + dt).min(self.weight_duration);
             let t = self.weight_elapsed / self.weight_duration;
             self.weight = self.weight_from + (self.weight_to - self.weight_from) * t;
+            self.out_scale = self.out_scale_from + (self.weight_to - self.out_scale_from) * t;
             if self.weight_elapsed >= self.weight_duration {
                 self.weight = self.weight_to;
+                self.out_scale = self.weight_to;
                 self.weight_duration = 0.0;
                 if self.stop_when_weight_zero && self.weight == 0.0 {
                     self.clear(player);
@@ -910,7 +931,7 @@ impl LayerSlot {
             0.0
         };
         let outgoing = if self.outgoing_node.is_some() {
-            self.out_weight
+            self.out_weight * self.out_scale
         } else {
             0.0
         };
@@ -1142,6 +1163,8 @@ impl AshfoxAnimationActor {
         slot.weight = opts.weight;
         slot.weight_from = opts.weight;
         slot.weight_to = opts.weight;
+        slot.out_scale = 1.0;
+        slot.out_scale_from = 1.0;
         slot.weight_elapsed = 0.0;
         slot.weight_duration = 0.0;
         slot.stop_when_weight_zero = false;
@@ -1169,15 +1192,8 @@ impl AshfoxAnimationActor {
                 layer,
             });
         }
-        let slot = self.slot_mut(layer);
-        slot.weight_from = slot.weight;
-        slot.weight_to = weight;
-        slot.weight_elapsed = 0.0;
-        slot.weight_duration = transition_duration;
-        slot.stop_when_weight_zero = false;
-        if transition_duration == 0.0 {
-            slot.weight = weight;
-        }
+        self.slot_mut(layer)
+            .set_weight_target(weight, transition_duration, false);
         self.sync_player_weights(player);
         Ok(())
     }
@@ -1199,11 +1215,7 @@ impl AshfoxAnimationActor {
         if transition_duration == 0.0 {
             slot.clear(player);
         } else {
-            slot.weight_from = slot.weight;
-            slot.weight_to = 0.0;
-            slot.weight_elapsed = 0.0;
-            slot.weight_duration = transition_duration;
-            slot.stop_when_weight_zero = true;
+            slot.set_weight_target(0.0, transition_duration, true);
         }
         self.sync_player_weights(player);
         Ok(())

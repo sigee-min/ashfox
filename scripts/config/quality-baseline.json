@@ -482,8 +482,8 @@
       "cognitive": 43
     },
     "packages/library/sdk/three/core/actor.ts::createActorInstance": {
-      "lines": 497,
-      "cognitive": 197
+      "lines": 484,
+      "cognitive": 195
     },
     "packages/library/sdk/three/core/assets.ts::createTemplateCache": {
       "cognitive": 45
