@@ -45,18 +45,13 @@ const runLockedPad = (order: readonly ('near' | 'far')[], farY = 4) => {
     surfaceIndex: ROAD_SURFACES.asphalt.id,
     seaLevel: 0,
     heights,
-    baseHeights: f32(4),
     roadMask,
     roadSurface,
-    roadDist: f32(Infinity),
-    roadSegIdx: new Int32Array(n).fill(-1),
-    roadCoreY: f32(),
+    cells: new Map<number, { baseH: number; dist: number; segIdx: number; coreY: number }>(),
     riverMask: f32(),
     waterLevel: f32(-1e6),
     lockedPads,
     blocked: () => false,
-    generation: 1,
-    tags: new Uint32Array(n),
     decksAt: indexGradeDecks([]),
     gridSize: 33,
     size: 16,
@@ -87,11 +82,12 @@ const runLockedPad = (order: readonly ('near' | 'far')[], farY = 4) => {
       surfaceIndex: surface,
     });
   }
+  const hit = ctx.cells.get(cell)!;
   return {
     surface: roadSurface[cell]!,
     tile: ctx.roadTiles[cell]?.tile,
-    dist: ctx.roadDist[cell]!,
-    seg: ctx.roadSegIdx[cell]!,
+    dist: hit.dist,
+    seg: hit.segIdx,
     height: heights[cell]!,
   };
 };

@@ -3,7 +3,8 @@ import type { GreedyMeshBuffers } from './worldBuffer';
 import type { PointExposureSampler } from './worldSkyExposure';
 import type { CascadeImpactSegment } from './worldWaterCasc';
 import {
-  cellSampleAt,
+  haloWetLevel,
+  isHaloStillLevel,
   resolveSharedCorner,
   type CornerTable,
   type SolvedCorner,
@@ -47,13 +48,7 @@ const isCellCoarseEligible = (
   x: number,
   z: number,
   constLevel: number,
-): boolean => {
-  if (cascadeHandled[z * grid.n + x] !== 0) return false;
-  const s = cellSampleAt(grid, x, z);
-  return (
-    s.wet && !s.isRiver && s.fx === 0 && s.fz === 0 && Math.abs(s.waterLevel - constLevel) <= 1e-5
-  );
-};
+): boolean => cascadeHandled[z * grid.n + x] === 0 && isHaloStillLevel(grid, x, z, constLevel);
 
 const checkBlockCells = (
   grid: WaterGrid,
@@ -61,7 +56,8 @@ const checkBlockCells = (
   x0: number,
   z0: number,
 ): number | null => {
-  const constLevel = cellSampleAt(grid, x0, z0).waterLevel;
+  const constLevel = haloWetLevel(grid, x0, z0);
+  if (constLevel === null || constLevel === undefined) return null;
   for (let dz = 0; dz < grid.blockSize; dz += 1) {
     for (let dx = 0; dx < grid.blockSize; dx += 1) {
       if (!isCellCoarseEligible(grid, cascadeHandled, x0 + dx, z0 + dz, constLevel)) return null;

@@ -41,7 +41,7 @@ const accumulateTriTangents = (
 };
 
 const writeOrthonormalTangent = (
-  out: number[],
+  out: Float64Array,
   v4: number,
   nx: number,
   ny: number,
@@ -101,7 +101,7 @@ export const computeOrthogonalTangents = (
   normals: ArrayLike<number>,
   uvs: ArrayLike<number>,
   indices: ArrayLike<number>,
-): number[] => {
+): Float64Array => {
   const count = Math.floor(positions.length / 3);
   const tAcc = new Float32Array(count * 3);
   const bAcc = new Float32Array(count * 3);
@@ -116,7 +116,7 @@ export const computeOrthogonalTangents = (
       bAcc,
     );
   }
-  const tangents = new Array<number>(count * 4);
+  const tangents = new Float64Array(count * 4);
   for (let v = 0; v < count; v += 1) {
     const v3 = v * 3;
     writeOrthonormalTangent(

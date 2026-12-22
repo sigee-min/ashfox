@@ -300,8 +300,8 @@ export const computeCanonicalWaterBounds = (
 export const normalizePositionsWithBounds = (
   positions: ArrayLike<number>,
   bounds: PositionBounds,
-): number[] => {
-  const result = new Array<number>(positions.length);
+): Float64Array => {
+  const result = new Float64Array(positions.length);
   const [cx, cy, cz] = bounds.center;
   const [hx, hy, hz] = bounds.halfExtent;
   for (let i = 0; i < positions.length; i += 3) {
@@ -333,8 +333,11 @@ export const computeUvTransform = (uvs: ArrayLike<number>): UvTransform => {
   return { offset: [b.min[0]!, b.min[1]!], scale: [he(0), he(1)] };
 };
 
-export const normalizeUvsWithTransform = (uvs: ArrayLike<number>, tr: UvTransform): number[] => {
-  const out = new Array<number>(uvs.length);
+export const normalizeUvsWithTransform = (
+  uvs: ArrayLike<number>,
+  tr: UvTransform,
+): Float64Array => {
+  const out = new Float64Array(uvs.length);
   for (let i = 0; i < uvs.length; i += 2) {
     out[i] = (uvs[i]! - tr.offset[0]) / tr.scale[0];
     out[i + 1] = (uvs[i + 1]! - tr.offset[1]) / tr.scale[1];

@@ -17,7 +17,7 @@ import {
   CLEARANCE_PAVED,
   markCorridorClearanceCell,
 } from './corridorClearance';
-import { evaluateCorridorWinner } from './corridorGrade';
+import { evaluateCorridorWinner, type RoadGradeCell } from './corridorGrade';
 import { deckCandidates, isPointOnBridgeDeck, type BridgeDeckFootprint } from './bridgeDeck';
 import { gridWorldCoord } from './noise';
 
@@ -42,19 +42,14 @@ export interface RoadStampContext {
   readonly surfaceIndex: number;
   readonly seaLevel: number;
   readonly heights: Float32Array;
-  readonly baseHeights: Float32Array;
   readonly roadMask: Float32Array;
   readonly roadSurface: Uint8Array;
-  readonly roadDist: Float32Array;
-  readonly roadSegIdx: Int32Array;
-  readonly roadCoreY: Float32Array;
+  readonly cells: Map<number, RoadGradeCell>;
   readonly riverMask: Float32Array;
   readonly waterLevel: Float32Array;
   readonly floodFloor?: Float32Array;
   readonly lockedPads: Uint8Array;
   readonly blocked: (index: number) => boolean;
-  readonly generation: number;
-  readonly tags: Uint32Array;
   readonly tunnelSkip?: (wx: number, wz: number) => boolean;
   readonly decksAt: ReturnType<typeof indexGradeDecks>;
   readonly gridSize: number;
@@ -116,15 +111,14 @@ const isSubmergedRiverOrWater = (
 
 const isSwitchbackSpilloverBlocked = (
   ctx: RoadStampContext,
-  nIdx: number,
+  cell: RoadGradeCell,
   segIdx: number,
   dist: number,
   targetY: number,
 ): boolean => {
-  const prevSeg = ctx.roadSegIdx[nIdx]!;
+  const prevSeg = cell.segIdx;
   if (prevSeg < 0 || Math.abs(segIdx - prevSeg) < 10) return false;
-  const prevY = ctx.roadCoreY[nIdx]!;
-  return Math.abs(prevY - targetY) >= 2.0 && dist > ctx.profile.coreHalfWidth + 0.4;
+  return Math.abs(cell.coreY - targetY) >= 2.0 && dist > ctx.profile.coreHalfWidth + 0.4;
 };
 
 const stampBandCell = (
@@ -158,14 +152,21 @@ const stampBandCell = (
   );
   if (!sample) return;
   // First touch sees the terrain left by previous roads, before any write by this road.
-  if (ctx.tags[nIdx] !== ctx.generation) {
-    ctx.tags[nIdx] = ctx.generation;
-    ctx.baseHeights[nIdx] = ctx.heights[nIdx]!;
-    ctx.roadDist[nIdx] = Infinity;
-    ctx.roadSegIdx[nIdx] = -1;
+  let cell = ctx.cells.get(nIdx);
+  if (!cell) {
+    cell = { baseH: ctx.heights[nIdx]!, dist: Infinity, segIdx: -1, coreY: 0 };
+    ctx.cells.set(nIdx, cell);
   }
-  if (isSwitchbackSpilloverBlocked(ctx, nIdx, segIdx, dist, sample.targetY)) return;
-  const decision = evaluateCorridorWinner(ctx, nIdx, dist, segIdx, sample.targetY, sample.mask);
+  if (isSwitchbackSpilloverBlocked(ctx, cell, segIdx, dist, sample.targetY)) return;
+  const decision = evaluateCorridorWinner(
+    ctx,
+    cell,
+    nIdx,
+    dist,
+    segIdx,
+    sample.targetY,
+    sample.mask,
+  );
   if (!decision.acceptMaterial && !decision.acceptTerrain) return;
   const inBridge = ctx.decksAt(wx, wz).some(({ value: b }) => isPointOnBridgeDeck(b, wx, wz));
   if (!inBridge && decision.acceptMaterial) {
@@ -179,9 +180,9 @@ const stampBandCell = (
       sample.tileOverride,
       sample.curbHeightM,
     );
-    ctx.roadDist[nIdx] = dist;
-    ctx.roadSegIdx[nIdx] = segIdx;
-    ctx.roadCoreY[nIdx] = py;
+    cell.dist = Math.fround(dist);
+    cell.segIdx = segIdx | 0;
+    cell.coreY = Math.fround(py);
     if (sample.hardClearance) {
       markCorridorClearanceCell(
         ctx.roadMask,
@@ -197,12 +198,11 @@ const stampBandCell = (
   const flood = ctx.floodFloor?.[nIdx] ?? -1e6;
   const localWl = ctx.waterLevel[nIdx]! > -1e5 ? ctx.waterLevel[nIdx]! + 1.0 : -1e6;
   const dryDatum = Math.max(flood, localWl, ctx.seaLevel + 1.0);
-  const rawGraded =
-    ctx.baseHeights[nIdx]! * (1 - sample.heightWeight) + sample.targetY * sample.heightWeight;
+  const rawGraded = cell.baseH * (1 - sample.heightWeight) + sample.targetY * sample.heightWeight;
   ctx.heights[nIdx] = Math.max(rawGraded, dryDatum);
-  ctx.roadDist[nIdx] = dist;
-  ctx.roadSegIdx[nIdx] = segIdx;
-  ctx.roadCoreY[nIdx] = py;
+  cell.dist = Math.fround(dist);
+  cell.segIdx = segIdx | 0;
+  cell.coreY = Math.fround(py);
   if (!inBridge && sample.hardClearance) {
     markCorridorClearanceCell(
       ctx.roadMask,

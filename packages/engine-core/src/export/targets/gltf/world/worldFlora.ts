@@ -333,7 +333,9 @@ export const buildFloraMaterial = (floraBaseTexIdx: number): GltfMaterial => ({
 /** Compiles one LOD0 ground flora mesh primitive with linear vertex colors, wind `TEXCOORD_1`, and baked `_LIGHT_ST`. */
 export const compileFloraPrimitive = (
   writer: GltfBinaryWriter,
-  buf: FloraMeshBuffer,
+  buf: Omit<FloraMeshBuffer, 'positions'> & {
+    readonly positions: ArrayLike<number>;
+  },
   material: number,
 ): GltfPrimitive =>
   compileGltfPrimitive(

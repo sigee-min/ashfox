@@ -13,12 +13,15 @@ import type { WorldCompiledRetainingWall } from './contractCivil';
 import { distPointToSeg } from './footprint';
 import { isCorridorHardProtected } from './corridorClearance';
 
+export interface RoadGradeCell {
+  baseH: number;
+  dist: number;
+  segIdx: number;
+  coreY: number;
+}
+
 interface CorridorWinnerState {
-  readonly roadDist: Float32Array;
-  readonly roadSegIdx: Int32Array;
-  readonly roadCoreY: Float32Array;
   readonly roadMask: Float32Array;
-  readonly roadSurface: Uint8Array;
   readonly lockedPads: Uint8Array;
   readonly heights: Float32Array;
 }
@@ -33,12 +36,13 @@ const LOCKED_SLOPE_CONFLICT_M = 0.6;
  * 1. Strictly nearer perpendicular distance wins (`dist < prevDist - eps`).
  * 2. Exact distance ties break deterministically on `segIdx < prevSeg` so visitation order
  *    `[A, B]` vs `[B, A]` always produces the identical winner.
- * 3. On a locked pad, recording a winning material sample records `roadDist`/`roadSegIdx`/
- *    `roadCoreY` WITHOUT unlocking terrain height grading, and rejects slope conflicts
+ * 3. On a locked pad, recording a winning material sample records cell winner state
+ *    WITHOUT unlocking terrain height grading, and rejects slope conflicts
  *    (`|heights[idx] - targetY| > 0.6m`).
  */
 export const evaluateCorridorWinner = (
   state: CorridorWinnerState,
+  prev: RoadGradeCell,
   idx: number,
   dist: number,
   segIdx: number,
@@ -49,12 +53,12 @@ export const evaluateCorridorWinner = (
   readonly acceptTerrain: boolean;
   readonly blockedPad: boolean;
 } => {
-  const prevDist = state.roadDist[idx]!;
+  const prevDist = prev.dist;
   if (dist > prevDist + WINNER_TIE_EPS) {
     return { acceptMaterial: false, acceptTerrain: false, blockedPad: false };
   }
   if (Math.abs(dist - prevDist) <= WINNER_TIE_EPS && prevDist < Infinity) {
-    if (segIdx >= state.roadSegIdx[idx]!) {
+    if (segIdx >= prev.segIdx) {
       return { acceptMaterial: false, acceptTerrain: false, blockedPad: false };
     }
   }

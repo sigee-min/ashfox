@@ -12,7 +12,11 @@ import {
   measurePostQuantizeSlope,
 } from './corridor';
 import { CLEARANCE_DECK, corridorLevelsAt, markCorridorClearanceCell } from './corridorClearance';
-import { applyCorridorCivilGrading, buildCorridorRetainingWalls } from './corridorGrade';
+import {
+  applyCorridorCivilGrading,
+  buildCorridorRetainingWalls,
+  type RoadGradeCell,
+} from './corridorGrade';
 import { sampleGridBilinear } from './noise';
 import { prepareRoadBridgesAndBanks, type ResolvedBridgePlan } from './bridgeSynth';
 import type { WorldCompiledRoad, WorldCompiledSettlement, WorldLake } from './contract';
@@ -188,17 +192,12 @@ const alignEntryBridgesAndSwitchbacks = (
   return { plans: finalPlans, alignedPts2d: deckReady };
 };
 
-const createRoadGradeScratch = (sampleCount: number, ctx: RoadCompileCtx) => ({
+const createRoadGradeScratch = (ctx: RoadCompileCtx) => ({
   charge: createRoadBudget(
     { size: ctx.source.terrain.size, gridSize: ctx.gridSize, cellSize: ctx.cellSize },
     ctx.file,
   ),
-  generation: 0,
-  tags: new Uint32Array(sampleCount),
-  baseHeights: new Float32Array(sampleCount),
-  roadDist: new Float32Array(sampleCount),
-  roadSegIdx: new Int32Array(sampleCount),
-  roadCoreY: new Float32Array(sampleCount),
+  cells: new Map<number, RoadGradeCell>(),
 });
 
 type RoadGradeScratch = ReturnType<typeof createRoadGradeScratch>;
@@ -210,13 +209,9 @@ const buildRoadStampContext = (
   decks: readonly BridgeDeckFootprint[],
   scratch: RoadGradeScratch,
 ): RoadStampContext => {
-  if (scratch.generation === 0xffffffff) {
-    scratch.tags.fill(0);
-    scratch.generation = 0;
-  }
-  scratch.generation++;
+  scratch.cells.clear();
   return {
-    ...scratch,
+    cells: scratch.cells,
     profile: roadProfile(entry, opts.cellSize),
     ...(entry.section ? { section: entry.section } : {}),
     roadBindings: ctx.profiles.roadBindings,
@@ -287,7 +282,7 @@ const gradeScratchByCompile = new WeakMap<RoadCompileCtx, RoadGradeScratch>();
 const getRoadGradeScratch = (ctx: RoadCompileCtx) => {
   const existing = gradeScratchByCompile.get(ctx);
   if (existing) return existing;
-  const scratch = createRoadGradeScratch(ctx.heights.length, ctx);
+  const scratch = createRoadGradeScratch(ctx);
   gradeScratchByCompile.set(ctx, scratch);
   return scratch;
 };

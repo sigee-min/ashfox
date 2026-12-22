@@ -125,12 +125,9 @@ export interface WorldHeightfield extends TerrainDimensions {
   readonly heightMax: number;
   readonly heights: Float32Array;
   readonly normals: Float32Array;
-  readonly temperature: Float32Array;
   readonly moisture: Float32Array;
   readonly climates: Uint8Array;
   readonly biomes: Uint8Array;
-  /** 4-channel normalized splatmap (R=rock cliff, G=snow, B=grass, A=sand). */
-  readonly splatmap: Uint8Array;
   readonly roadMask: Float32Array;
   readonly roadTiles?: Record<
     number,

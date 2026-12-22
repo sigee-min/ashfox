@@ -15,15 +15,25 @@ interface MarineField {
 
 const marineFieldCache = new WeakMap<WorldProduct, MarineField | null>();
 
+export const clearMarineField = (product: WorldProduct): void => {
+  marineFieldCache.delete(product);
+};
+
+interface EdtScratch {
+  readonly v: Int32Array;
+  readonly z: Float32Array;
+  readonly d: Float32Array;
+  readonly bestY: Float32Array;
+}
+
 const edtPass1D = (
   f: Float32Array,
   yVals: Float32Array,
   stride: number,
   start: number,
   count: number,
+  { v, z, d, bestY }: EdtScratch,
 ): void => {
-  const [v, z] = [new Int32Array(count), new Float32Array(count + 1)];
-  const [d, bestY] = [new Float32Array(count), new Float32Array(count)];
   let k = 0;
   z[0] = -Infinity;
   z[1] = Infinity;
@@ -90,8 +100,14 @@ const computeMarineField = (product: WorldProduct): MarineField | null => {
   const distM = new Float32Array(g * g).fill(1e12);
   const basinY = new Float32Array(g * g).fill(hf.seaLevel);
   if (seedMarineDist(hf, isOcean, largeLakes, distM, basinY) === 0) return null;
-  for (let iz = 0; iz < g; iz += 1) edtPass1D(distM, basinY, 1, iz * g, g);
-  for (let ix = 0; ix < g; ix += 1) edtPass1D(distM, basinY, g, ix, g);
+  const scratch: EdtScratch = {
+    v: new Int32Array(g),
+    z: new Float32Array(g + 1),
+    d: new Float32Array(g),
+    bestY: new Float32Array(g),
+  };
+  for (let iz = 0; iz < g; iz += 1) edtPass1D(distM, basinY, 1, iz * g, g, scratch);
+  for (let ix = 0; ix < g; ix += 1) edtPass1D(distM, basinY, g, ix, g, scratch);
   for (let i = 0; i < distM.length; i += 1) distM[i] = Math.sqrt(distM[i]!) * hf.cellSize;
   return { distM, basinY, gridSize: g, size: hf.size, cellSize: hf.cellSize };
 };

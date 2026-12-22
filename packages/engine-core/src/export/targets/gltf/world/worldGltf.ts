@@ -5,6 +5,7 @@ import {
 import { chunkLodSteps } from './worldBorder';
 import { collectChunkOverhangColliders, finePipeline } from './worldMesh';
 import { preparedRegion } from './worldRegionCache';
+import { clearMarineField } from './worldWaterHalo';
 import { extractChunkRayBricks } from './worldRayGrid';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { encodeChunkNavBin } from '../../../../compiler/world/navGraph';
@@ -387,6 +388,7 @@ export const assembleWorldGltfBundle = (
     }
   }
   const horizonGlbBytes = prebuiltHorizon ?? buildWorldHorizonGlb(resolvedProduct, settings);
+  clearMarineField(resolvedProduct);
   const canopyGlbBytes =
     prebuiltCanopy !== undefined ? prebuiltCanopy : buildDeclaredCanopyGlb(resolvedProduct);
   const registry = packWorldSurfaces(resolvedProduct, drafts, settings);

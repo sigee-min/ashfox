@@ -24,6 +24,7 @@ import {
   buildWaterGrid,
   cellSampleAt,
   createCornerTable,
+  haloWetLevel,
   isWetCell,
   resolveSharedCorner,
   type CornerTable,
@@ -128,6 +129,11 @@ const probeCascadeEdgeDrop = (
   z: number,
   d: RiserDir,
 ): CascadeEdgeDrop | null => {
+  const cWl = haloWetLevel(grid, x, z);
+  const nWl = haloWetLevel(grid, x + d.dx, z + d.dz);
+  if (cWl === null || nWl === null || (cWl !== undefined && nWl !== undefined && cWl === nWl)) {
+    return null;
+  }
   const cell = cellSampleAt(grid, x, z);
   const nb = cellSampleAt(grid, x + d.dx, z + d.dz);
   // Equal wet neighbours join before any sloped edge, so both endpoints are shared.
@@ -403,6 +409,11 @@ const emitWaterRiser = (
   z: number,
   d: RiserDir,
 ): void => {
+  const cWl = haloWetLevel(grid, x, z);
+  const nWl = haloWetLevel(grid, x + d.dx, z + d.dz);
+  if (cWl !== undefined && cWl !== null && nWl !== undefined && nWl !== null && cWl === nWl) {
+    return;
+  }
   const cell = cellSampleAt(grid, x, z);
   const nb = cellSampleAt(grid, x + d.dx, z + d.dz);
   if (nb.wet && cell.waterLevel === nb.waterLevel) return;

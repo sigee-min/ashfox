@@ -74,6 +74,7 @@ interface CornerSlot {
 export interface CornerTable {
   readonly stride: number;
   readonly slots: (CornerSlot | undefined)[];
+  readonly cells: (WaterCellSample | undefined)[];
 }
 
 const sampleOutsideColumn = (product: WorldProduct, x: number, z: number) =>
@@ -186,6 +187,35 @@ export const isWetCell = (grid: WaterGrid, x: number, z: number): boolean => {
   return isWetColumn(grid.heights[idx]!, grid.waterTops[idx]!);
 };
 
+/** Returns a cell's water level when inside the halo and wet, `null` if dry, or `undefined` outside halo. */
+export const haloWetLevel = (grid: WaterGrid, x: number, z: number): number | null | undefined => {
+  const [hx, hz] = [x + WATER_HALO_PAD, z + WATER_HALO_PAD];
+  if (hx < 0 || hz < 0 || hx >= grid.haloN || hz >= grid.haloN) return undefined;
+  const idx = hz * grid.haloN + hx;
+  const wl = grid.waterTops[idx]!;
+  return isWetColumn(grid.heights[idx]!, wl) ? wl : null;
+};
+
+/** True when a halo cell is calm standing water at `constLevel` with zero flow. */
+export const isHaloStillLevel = (
+  grid: WaterGrid,
+  x: number,
+  z: number,
+  constLevel: number,
+): boolean => {
+  const [hx, hz] = [x + WATER_HALO_PAD, z + WATER_HALO_PAD];
+  if (hx < 0 || hz < 0 || hx >= grid.haloN || hz >= grid.haloN) return false;
+  const idx = hz * grid.haloN + hx;
+  const wl = grid.waterTops[idx]!;
+  return (
+    isWetColumn(grid.heights[idx]!, wl) &&
+    grid.isRiver[idx] === 0 &&
+    grid.flowX[idx] === 0 &&
+    grid.flowZ[idx] === 0 &&
+    Math.abs(wl - constLevel) <= 1e-5
+  );
+};
+
 export const cellSampleAt = (grid: WaterGrid, x: number, z: number): WaterCellSample => {
   const { haloN, originX, originZ, stepM } = grid;
   const [hx, hz] = [x + WATER_HALO_PAD, z + WATER_HALO_PAD];
@@ -225,14 +255,45 @@ export const cellSampleAt = (grid: WaterGrid, x: number, z: number): WaterCellSa
 export const createCornerTable = (n: number): CornerTable => ({
   stride: n + 1,
   slots: new Array<CornerSlot | undefined>((n + 1) * (n + 1)),
+  cells: new Array<WaterCellSample | undefined>((n + 2) * (n + 2)),
 });
 
-const sampleCornerCells = (grid: WaterGrid, vx: number, vz: number): FourCells => [
-  cellSampleAt(grid, vx + CORNER_OFFSETS[0][0], vz + CORNER_OFFSETS[0][1]),
-  cellSampleAt(grid, vx + CORNER_OFFSETS[1][0], vz + CORNER_OFFSETS[1][1]),
-  cellSampleAt(grid, vx + CORNER_OFFSETS[2][0], vz + CORNER_OFFSETS[2][1]),
-  cellSampleAt(grid, vx + CORNER_OFFSETS[3][0], vz + CORNER_OFFSETS[3][1]),
-];
+const cachedCellSample = (
+  grid: WaterGrid,
+  table: CornerTable,
+  x: number,
+  z: number,
+): WaterCellSample => {
+  const [cx, cz] = [x + 1, z + 1];
+  const side = table.stride + 1;
+  if (cx >= 0 && cz >= 0 && cx < side && cz < side) {
+    const idx = cz * side + cx;
+    let s = table.cells[idx];
+    if (!s) {
+      s = cellSampleAt(grid, x, z);
+      table.cells[idx] = s;
+    }
+    return s;
+  }
+  return cellSampleAt(grid, x, z);
+};
+
+const sampleCornerCells = (
+  grid: WaterGrid,
+  vx: number,
+  vz: number,
+  table?: CornerTable,
+): FourCells => {
+  const read = table
+    ? (x: number, z: number) => cachedCellSample(grid, table, x, z)
+    : (x: number, z: number) => cellSampleAt(grid, x, z);
+  return [
+    read(vx + CORNER_OFFSETS[0][0], vz + CORNER_OFFSETS[0][1]),
+    read(vx + CORNER_OFFSETS[1][0], vz + CORNER_OFFSETS[1][1]),
+    read(vx + CORNER_OFFSETS[2][0], vz + CORNER_OFFSETS[2][1]),
+    read(vx + CORNER_OFFSETS[3][0], vz + CORNER_OFFSETS[3][1]),
+  ];
+};
 
 const getCornerSlot = (
   grid: WaterGrid,
@@ -244,14 +305,14 @@ const getCornerSlot = (
   const idx = vz * table.stride + vx;
   let slot = table.slots[idx];
   if (!slot) {
-    slot = { cells: sampleCornerCells(grid, vx, vz), bySeed: [null, null, null, null] };
+    slot = { cells: sampleCornerCells(grid, vx, vz, table), bySeed: [null, null, null, null] };
     table.slots[idx] = slot;
   }
   return slot;
 };
 
 const cornerCellsAt = (grid: WaterGrid, table: CornerTable, vx: number, vz: number): FourCells =>
-  getCornerSlot(grid, table, vx, vz)?.cells ?? sampleCornerCells(grid, vx, vz);
+  getCornerSlot(grid, table, vx, vz)?.cells ?? sampleCornerCells(grid, vx, vz, table);
 
 const cornerWaterDepth = (cells: FourCells, mask: number, surfaceY: number): number => {
   let [wetCount, hasRiver, maxBed] = [0, false, -Infinity];
@@ -460,7 +521,7 @@ export const resolveSharedCorner = (
     }
     return solved;
   }
-  const cells = sampleCornerCells(grid, vx, vz);
+  const cells = sampleCornerCells(grid, vx, vz, table);
   const mask = cornerReachMask(cells, seedIdx, grid.smoothRivers);
   return buildSolvedCorner(grid, table, vx, vz, cells, mask);
 };

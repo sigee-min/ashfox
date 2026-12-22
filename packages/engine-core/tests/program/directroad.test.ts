@@ -320,24 +320,22 @@ for (const [label, a, b, idA, idB, dflt, sw] of [
     surfaceIndex: ROAD_SURFACES.asphalt.id,
     seaLevel: 0,
     heights: f32(10),
-    baseHeights: f32(10),
     roadMask: f32(),
     roadSurface: new Uint8Array(bendN),
-    roadDist: f32(Infinity),
-    roadSegIdx: new Int32Array(bendN).fill(-1),
-    roadCoreY: f32(),
+    cells: new Map<number, { baseH: number; dist: number; segIdx: number; coreY: number }>(),
     riverMask: f32(),
     waterLevel: f32(-1e6),
     lockedPads: new Uint8Array(bendN),
     blocked: () => false,
-    generation: 1,
-    tags: new Uint32Array(bendN),
     decksAt: indexGradeDecks([]),
     gridSize: 33,
     size: 16,
     cellSize: 0.5,
   };
-  const snap = () => [c.roadSegIdx[572], c.roadDist[572], c.roadMask[572], c.roadTiles[572]?.tile];
+  const snap = () => {
+    const hit = c.cells.get(572);
+    return [hit?.segIdx ?? -1, hit?.dist ?? Infinity, c.roadMask[572], c.roadTiles[572]?.tile];
+  };
   stampRoadProfileSegment(a[0], a[1], idA, c);
   const prev = snap();
   stampRoadProfileSegment(b[0], b[1], idB, c);

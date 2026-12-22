@@ -22,7 +22,6 @@ interface BiomeSplatResult {
   readonly presentClimates: ReadonlySet<WorldClimate>;
   readonly normals: Float32Array;
   readonly biomes: Uint8Array;
-  readonly splatmap: Uint8Array;
   readonly heightMin: number;
   readonly heightMax: number;
 }
@@ -135,27 +134,7 @@ const classifyCellBiome = (
   return classifyLand(climate, ranges, temp, moist, sediment);
 };
 
-const writeSplatWeights = (
-  splatmap: Uint8Array,
-  sBase: number,
-  channel: TerrainProfiles['biomes'][number]['splat'],
-  soilDepth: number,
-): void => {
-  const rock = channel === 'rock' ? 1 : clamp01(1 - soilDepth / 0.3);
-  const snow = channel === 'frozen' ? clamp01(soilDepth / 0.22) : 0;
-  const sand = channel === 'sand' ? 1 - rock * 0.65 : 0;
-  const grass = channel === 'vegetated' ? 1 - rock * 0.65 : 0;
-  const total = rock + snow + grass + sand || 1;
-  const r = Math.floor((rock / total) * 255);
-  const g = Math.floor((snow / total) * 255);
-  const b = Math.floor((grass / total) * 255);
-  splatmap[sBase] = r;
-  splatmap[sBase + 1] = g;
-  splatmap[sBase + 2] = b;
-  splatmap[sBase + 3] = 255 - r - g - b;
-};
-
-/** Computes vertex normals, soil-depth rock exposure, Whittaker biomes, and 4-channel splatmap (R=rock, G=snow, B=grass, A=sand). */
+/** Computes vertex normals, soil-depth rock exposure, and Whittaker biomes. */
 export const compileBiomesAndSplatmap = (
   profiles: TerrainProfiles,
   heights: Float32Array,
@@ -172,7 +151,6 @@ export const compileBiomesAndSplatmap = (
   const count = gridSize * gridSize;
   const normals = computeHeightNormals(heights, gridSize, cellSize);
   const biomes = new Uint8Array(count);
-  const splatmap = new Uint8Array(count * 4);
   const seen = new Uint8Array(profiles.climates.length);
   let heightMin = Infinity;
   let heightMax = -Infinity;
@@ -188,7 +166,7 @@ export const compileBiomesAndSplatmap = (
     const soilDepth = computeSoilDepth(slope, erosionField[idx]!, sedVal, h - seaLevel);
     const index = climates[idx]!;
     seen[index] = 1;
-    const biomeIdx = classifyCellBiome(
+    biomes[idx] = classifyCellBiome(
       h,
       seaLevel,
       slope,
@@ -201,8 +179,6 @@ export const compileBiomesAndSplatmap = (
       profiles.ranges,
       riverMask[idx]!,
     );
-    biomes[idx] = biomeIdx;
-    writeSplatWeights(splatmap, idx * 4, profiles.biomes[biomeIdx]!.splat, soilDepth);
   }
 
   const presentClimates = new Set(profiles.labels.filter((_, i) => seen[i]));
@@ -210,7 +186,6 @@ export const compileBiomesAndSplatmap = (
     biomeProfiles: profiles.biomes,
     normals,
     biomes,
-    splatmap,
     heightMin,
     heightMax,
     presentClimates,

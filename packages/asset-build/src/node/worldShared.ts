@@ -20,11 +20,9 @@ interface BufferSliceSpec {
 const HEIGHTFIELD_SLICE_SPECS = [
   ['heights', 'f32'],
   ['normals', 'f32'],
-  ['temperature', 'f32'],
   ['moisture', 'f32'],
   ['climates', 'u8'],
   ['biomes', 'u8'],
-  ['splatmap', 'u8'],
   ['roadMask', 'f32'],
   ['roadSurface', 'u8'],
   ['riverMask', 'f32'],

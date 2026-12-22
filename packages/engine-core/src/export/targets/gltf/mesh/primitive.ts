@@ -70,7 +70,7 @@ const remapStreams = (
   remap: Uint32Array,
   indices: Uint32Array,
 ): PrimitiveStreams => {
-  const optional: Partial<Record<OptionalPrimitiveStreamKey, number[]>> = {};
+  const optional: Partial<Record<OptionalPrimitiveStreamKey, ArrayLike<number>>> = {};
   for (const key of OPTIONAL_STREAM_KEYS) {
     const values = streams[key];
     if (values !== undefined) {

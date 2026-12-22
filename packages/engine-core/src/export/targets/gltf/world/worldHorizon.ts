@@ -26,6 +26,8 @@ import { type GreedyMeshBuffers } from './worldBuffer';
 import { type HorizonMesh } from './worldLodRing';
 import { buildVoxelRegionMesh } from './worldMesh';
 import { appendOceanExtension } from './worldOceanMesh';
+import { createWaterMeshBuffers } from './worldSkyExposure';
+import { WATER_UV_METRES } from './waterUv';
 import { decodeDraftSurface } from './worldTerrainAo';
 import { buildTowerProxyMesh, compileTowerProxy, type TowerProxyGltf } from './worldTowerProxy';
 import {
@@ -110,16 +112,154 @@ const appendIndexed = (
   return base;
 };
 
-const appendHorizonWater = (
+const clearBuf = (b: GreedyMeshBuffers): void => {
+  for (const a of [b.positions, b.normals, b.uvs, b.uv1, b.depth, b.cascade, b.colors, b.indices]) {
+    if (a) a.length = 0;
+  }
+};
+
+interface WaterBucket {
+  readonly bodyIndex: number;
+  readonly isCascade: boolean;
+  readonly buf: GreedyMeshBuffers;
+  flatTable: Int32Array;
+  flatCount: number;
+}
+
+const mixHash = (h: number, v: number): number => Math.imul(h ^ ((v * 1024) | 0), 16777619);
+
+const hashWaterVert = (b: GreedyMeshBuffers, i: number): number => {
+  const [p, uv1, d, c, i3, i2] = [b.positions, b.uv1!, b.depth!, b.cascade!, i * 3, i * 2];
+  let h = mixHash(2166136261, p[i3]!);
+  h = mixHash(h, p[i3 + 1]!);
+  h = mixHash(h, p[i3 + 2]!);
+  h = mixHash(h, uv1[i2]!);
+  h = mixHash(h, uv1[i2 + 1]!);
+  h = mixHash(h, d[i]!);
+  h = mixHash(h, c[i3]!);
+  h = mixHash(h, c[i3 + 1]!);
+  return mixHash(h, c[i3 + 2]!) >>> 0;
+};
+
+const sameWaterVert = (
   dst: GreedyMeshBuffers,
-  src: GreedyMeshBuffers | null | undefined,
-): void => {
-  if (!src || src.indices.length === 0) return;
-  appendIndexed(dst.positions, dst.normals, dst.indices, src.positions, src.normals, src.indices);
-  for (const v of src.uvs ?? []) dst.uvs.push(v);
-  for (const v of src.uv1 ?? []) dst.uv1!.push(v);
-  for (const v of src.depth ?? []) dst.depth!.push(v);
-  for (const v of src.cascade!) dst.cascade!.push(v);
+  di: number,
+  src: GreedyMeshBuffers,
+  si: number,
+): boolean => {
+  const [d3, d2, s3, s2] = [di * 3, di * 2, si * 3, si * 2];
+  return (
+    dst.positions[d3] === src.positions[s3] &&
+    dst.positions[d3 + 1] === src.positions[s3 + 1] &&
+    dst.positions[d3 + 2] === src.positions[s3 + 2] &&
+    dst.uv1![d2] === src.uv1![s2] &&
+    dst.uv1![d2 + 1] === src.uv1![s2 + 1] &&
+    dst.depth![di] === src.depth![si] &&
+    dst.cascade![d3] === src.cascade![s3] &&
+    dst.cascade![d3 + 1] === src.cascade![s3 + 1] &&
+    dst.cascade![d3 + 2] === src.cascade![s3 + 2]
+  );
+};
+
+const growFlatTable = (bucket: WaterBucket): void => {
+  const next = new Int32Array(bucket.flatTable.length * 2).fill(-1);
+  const mask = next.length - 1;
+  for (const vi of bucket.flatTable) {
+    if (vi < 0) continue;
+    let slot = hashWaterVert(bucket.buf, vi) & mask;
+    while (next[slot] !== -1) slot = (slot + 1) & mask;
+    next[slot] = vi;
+  }
+  bucket.flatTable = next;
+};
+
+const flatFlags = (src: GreedyMeshBuffers, vc: number): Uint8Array => {
+  const { positions: p, normals: n, uvs: u, indices } = src;
+  const flags = new Uint8Array(vc);
+  const minArea = 1e-10 * WATER_UV_METRES * WATER_UV_METRES;
+  const okUv = (i: number): boolean =>
+    n[i * 3] === 0 &&
+    n[i * 3 + 1] === 1 &&
+    n[i * 3 + 2] === 0 &&
+    u[i * 2] === p[i * 3]! / WATER_UV_METRES &&
+    u[i * 2 + 1] === p[i * 3 + 2]! / WATER_UV_METRES;
+  for (let t = 0; t + 2 < indices.length; t += 3) {
+    const [a, b, e] = [indices[t]!, indices[t + 1]!, indices[t + 2]!];
+    const [ax, ay, az] = [p[a * 3]!, p[a * 3 + 1]!, p[a * 3 + 2]!];
+    const area = Math.abs(
+      (p[b * 3]! - ax) * (p[e * 3 + 2]! - az) - (p[e * 3]! - ax) * (p[b * 3 + 2]! - az),
+    );
+    const bit =
+      ay === p[b * 3 + 1] && ay === p[e * 3 + 1] && area > minArea && okUv(a) && okUv(b) && okUv(e)
+        ? 1
+        : 2;
+    flags[a] |= bit;
+    flags[b] |= bit;
+    flags[e] |= bit;
+  }
+  return flags;
+};
+
+const resolveWaterVert = (
+  bucket: WaterBucket,
+  src: GreedyMeshBuffers,
+  i: number,
+  isFlat: boolean,
+): number => {
+  const dst = bucket.buf;
+  let slot = -1;
+  if (isFlat) {
+    if (bucket.flatCount * 2 >= bucket.flatTable.length) growFlatTable(bucket);
+    const mask = bucket.flatTable.length - 1;
+    slot = hashWaterVert(src, i) & mask;
+    while (bucket.flatTable[slot] !== -1) {
+      const cand = bucket.flatTable[slot]!;
+      if (sameWaterVert(dst, cand, src, i)) return cand;
+      slot = (slot + 1) & mask;
+    }
+  }
+  const [i3, i2] = [i * 3, i * 2];
+  const out = dst.positions.length / 3;
+  dst.positions.push(src.positions[i3]!, src.positions[i3 + 1]!, src.positions[i3 + 2]!);
+  dst.normals.push(src.normals[i3]!, src.normals[i3 + 1]!, src.normals[i3 + 2]!);
+  dst.uvs.push(src.uvs[i2]!, src.uvs[i2 + 1]!);
+  dst.uv1!.push(src.uv1![i2]!, src.uv1![i2 + 1]!);
+  dst.depth!.push(src.depth![i]!);
+  dst.cascade!.push(src.cascade![i3]!, src.cascade![i3 + 1]!, src.cascade![i3 + 2]!);
+  if (slot >= 0) {
+    bucket.flatTable[slot] = out;
+    bucket.flatCount += 1;
+  }
+  return out;
+};
+
+const drainWater = (buckets: Map<number, WaterBucket>, p: WorldProduct, w: GreedyMeshBuffers) => {
+  for (const s of splitWaterBuffersByBody(w, p)) {
+    const key = s.bodyIndex * 2 + Number(s.isCascade);
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = {
+        bodyIndex: s.bodyIndex,
+        isCascade: s.isCascade,
+        buf: createWaterMeshBuffers(false),
+        flatTable: new Int32Array(256).fill(-1),
+        flatCount: 0,
+      };
+      buckets.set(key, bucket);
+    }
+    const { positions: pos, uvs: uv, uv1, depth: d, cascade: c, indices } = s.buf;
+    const vc = pos.length / 3;
+    const flags =
+      uv.length === vc * 2 && uv1?.length === vc * 2 && d?.length === vc && c?.length === vc * 3
+        ? flatFlags(s.buf, vc)
+        : null;
+    const map = new Int32Array(vc).fill(-1);
+    for (const i of indices) {
+      if (map[i] === -1) map[i] = resolveWaterVert(bucket, s.buf, i, flags?.[i] === 1);
+      bucket.buf.indices.push(map[i]!);
+    }
+  }
+  clearBuf(w);
 };
 
 const appendHorizonChunk = (
@@ -134,6 +274,7 @@ const appendHorizonChunk = (
     readonly baseStepM: number;
   },
   dst: HorizonMesh,
+  buckets: Map<number, WaterBucket>,
 ): void => {
   const reg = buildVoxelRegionMesh(product, ox, oz, chunkSize, stepM, {
     downsample,
@@ -151,7 +292,7 @@ const appendHorizonChunk = (
     dst.entries.push(layer);
     dst.vCoords!.push(0.5);
   }
-  appendHorizonWater(dst.water, reg.water);
+  if (reg.water && reg.water.indices.length > 0) drainWater(buckets, product, reg.water);
 };
 
 /**
@@ -209,10 +350,7 @@ const applyInnerHorizonTones = (
  * border, then appends continuous biome-colored outer terrain rings with analytic normals and a
  * sealed border skirt. Water stays separate on its own mesh with zero vertex colour (`skipColors`).
  */
-const buildHorizonMesh = (
-  product: WorldProduct,
-  palette: HorizonPalette,
-): { readonly mesh: HorizonMesh; readonly innerIndexCount: number } => {
+const buildHorizonMesh = (product: WorldProduct, palette: HorizonPalette) => {
   const hf = product.heightfield;
   const stepM = Math.min(hf.chunkSize, worldHorizonStep(hf.size));
   const half = -hf.size * 0.5;
@@ -227,18 +365,9 @@ const buildHorizonMesh = (
     entries: [],
     vCoords: [],
     indices: [],
-    water: {
-      positions: [],
-      normals: [],
-      uvs: [],
-      uv1: [],
-      depth: [],
-      cascade: [],
-      colors: [],
-      skipColors: true,
-      indices: [],
-    },
+    water: createWaterMeshBuffers(false),
   };
+  const buckets = new Map<number, WaterBucket>();
   for (let cz = 0; cz < hf.chunksPerAxis; cz += 1) {
     for (let cx = 0; cx < hf.chunksPerAxis; cx += 1) {
       appendHorizonChunk(
@@ -249,13 +378,22 @@ const buildHorizonMesh = (
         stepM,
         downsample,
         out,
+        buckets,
       );
     }
   }
   const innerIndexCount = out.indices.length;
   appendContinuousOuterHorizon(product, out, palette);
+  drainWater(buckets, product, out.water);
   appendOceanExtension(product, out.water);
-  return { mesh: out, innerIndexCount };
+  drainWater(buckets, product, out.water);
+  const waterSlices = [...buckets.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([, v]) => {
+      v.flatTable = new Int32Array(0);
+      return { product, bodyIndex: v.bodyIndex, isCascade: v.isCascade, buf: v.buf };
+    });
+  return { mesh: out, innerIndexCount, waterSlices };
 };
 
 const buildHorizonScene = (
@@ -267,11 +405,7 @@ const buildHorizonScene = (
   proxy: TowerProxyGltf | null,
 ): { readonly nodes: GltfNode[]; readonly meshes: GltfMesh[] } => {
   const meshes: GltfMesh[] = [
-    {
-      name,
-      primitives: [prim],
-      extras: { ashfoxRole: 'horizon', ashfoxCastShadow: false },
-    },
+    { name, primitives: [prim], extras: { ashfoxRole: 'horizon', ashfoxCastShadow: false } },
   ];
   const root: GltfNode = {
     name,
@@ -332,11 +466,10 @@ const buildHorizonScene = (
 
 const compileHorizonWater = (
   writer: GltfBinaryWriter,
-  mesh: HorizonMesh,
+  slices: ReturnType<typeof buildHorizonMesh>['waterSlices'],
   product: WorldProduct,
   waterOverride?: AshfoxSettingsOverride['water'],
 ) => {
-  const slices = splitWaterBuffersByBody(mesh.water, product);
   const water = slices.length
     ? buildWaterMaterialSlots(
         waterOverride?.flowSpeed,
@@ -359,9 +492,16 @@ const compileHorizonWater = (
   const waterBounds = slices.length
     ? computeCanonicalWaterBounds(slices.map((s) => s.buf.positions))
     : null;
-  const primitives = waterBounds
-    ? compileWaterBodyPrimitives(writer, slices, indices, waterBounds, materials, new Map())
-    : [];
+  const matCache = new Map<string, number>();
+  const primitives: GltfPrimitive[] = [];
+  if (waterBounds) {
+    for (const slice of slices) {
+      primitives.push(
+        ...compileWaterBodyPrimitives(writer, [slice], indices, waterBounds, materials, matCache),
+      );
+      clearBuf(slice.buf);
+    }
+  }
   return { water, waterBounds, materials, primitives };
 };
 
@@ -376,7 +516,7 @@ export const buildWorldHorizonGlb = (
 ): Uint8Array => {
   const resolvedProduct = resolveProductWater(product, settings);
   const palette = new HorizonPalette(resolvedProduct);
-  const { mesh, innerIndexCount } = buildHorizonMesh(resolvedProduct, palette);
+  const { mesh, innerIndexCount, waterSlices } = buildHorizonMesh(resolvedProduct, palette);
   applyInnerHorizonTones(resolvedProduct, mesh, innerIndexCount, palette);
   const vCoords = mesh.vCoords!;
   const uvs: number[] = [];
@@ -396,10 +536,12 @@ export const buildWorldHorizonGlb = (
     terrainBounds,
     () => 0,
   );
+  for (const a of [mesh.positions, mesh.normals, mesh.entries, mesh.vCoords!, mesh.indices, uvs])
+    a.length = 0;
   const imgBv = writer.addBufferView(palette.encodePng());
   const { waterBounds, materials, primitives } = compileHorizonWater(
     writer,
-    mesh,
+    waterSlices,
     resolvedProduct,
     settings?.water,
   );

@@ -167,8 +167,8 @@ export const remapVertexAttribute = (
   values: ArrayLike<number>,
   componentCount: number,
   remap: Uint32Array,
-): number[] => {
-  const out = new Array<number>(values.length);
+): Float64Array => {
+  const out = new Float64Array(values.length);
   for (let vertex = 0; vertex < remap.length; vertex += 1) {
     const source = vertex * componentCount;
     const target = remap[vertex]! * componentCount;
