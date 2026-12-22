@@ -68,8 +68,6 @@ export const POST_FILM_GRADE_LIMITS = Object.freeze({
 });
 
 export interface PostFilmGrade {
-  readonly warmRgb: readonly [number, number, number];
-  readonly coolRgb: readonly [number, number, number];
   readonly saturation: number;
   readonly shadowFade: number;
   readonly highlightFade: number;

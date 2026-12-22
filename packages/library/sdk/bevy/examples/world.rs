@@ -105,7 +105,7 @@ fn ensure_atmosphere(raw: &[u8]) -> Vec<u8> {
             "alpenglow": 0.08,
             "mieHalo": 0.35,
             "exposureEv": 0.2,
-            "grade": { "warmRgb": [255, 224, 188], "coolRgb": [168, 198, 232] },
+            "grade": {},
             "blockLightRgb": [255, 196, 128],
             "nightEmissiveGain": 1.5
         });

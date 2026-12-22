@@ -96,12 +96,11 @@ import { STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles'
   const [om, zr] = [ld(base), ld(ex.replace(/= (1|0\.65|0\.55);/g, '= 0;'))];
   const at = atmosphereFromLook(zr);
   lookWire.checkWorldAtmosphere(at);
-  const w = { warmRgb: [255, 255, 255], coolRgb: [255, 255, 255] };
-  const zG = { ...w, saturation: 0, shadowFade: 0, highlightFade: 0 };
-  const oG = { ...w, ...DEFAULT_POST_FILM_GRADE };
+  const zG = { saturation: 0, shadowFade: 0, highlightFade: 0 };
+  const oG = { ...DEFAULT_POST_FILM_GRADE };
   assert.deepEqual([om.grade, zr.grade, lookWire.readResolvedLook(zr).grade], [oG, zG, zG]);
-  assert.equal(lookWire.readResolvedLook({ ...om, grade: w }).grade.saturation, undefined);
-  for (const kv of 'grade_saturation=2.5,grade_shadow_fade=-0.1,grade_highlight_fade=1.2,wet_roughness_floor=0.12'.split(
+  assert.equal(lookWire.readResolvedLook({ ...om, grade: {} }).grade.saturation, undefined);
+  for (const kv of 'grade_saturation=2.5,grade_shadow_fade=-0.1,grade_highlight_fade=1.2,wet_roughness_floor=0.12,grade_warm=#ffffff,grade_cool=#ffffff'.split(
     ',',
   )) {
     const [k, v] = kv.split('=') as [string, string];
@@ -110,14 +109,18 @@ import { STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles'
       new RegExp(k),
     );
   }
-  assert.throws(
-    () => lookWire.readResolvedLook({ ...om, grade: { ...oG, saturation: 2.1 } }),
-    /saturation/,
-  );
-  assert.throws(
-    () => lookWire.checkWorldAtmosphere({ ...at, grade: { ...at.grade, wetRoughnessFloor: 0.12 } }),
-    /wetRoughnessFloor/,
-  );
+  const badG = (g: object, k: string) =>
+    [
+      [() => lookWire.readResolvedLook({ ...om, grade: { ...oG, ...g } }), k],
+      [() => lookWire.checkWorldAtmosphere({ ...at, grade: { ...at.grade, ...g } }), k],
+    ] as const;
+  for (const [fn, k] of [
+    badG({ saturation: 2.1 }, 'saturation')[0],
+    ...badG({ warmRgb: [255, 255, 255] }, 'warmRgb'),
+    ...badG({ coolRgb: [255, 255, 255] }, 'coolRgb'),
+    badG({ wetRoughnessFloor: 0.12 }, 'wetRoughnessFloor')[1],
+  ])
+    assert.throws(fn, new RegExp(k));
 }
 
 // 2. Real Chrome WebGL2 execution of wetness, shore-wetness & PBR ripple kernels + puddle targets.

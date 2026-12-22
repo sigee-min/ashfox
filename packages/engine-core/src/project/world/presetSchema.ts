@@ -59,8 +59,6 @@ export const presetSchemas = {
     cloud_altitude = 220;
     cloud_coverage = 0.32;
     exposure_ev = 0;
-    grade_warm = #ffffff;
-    grade_cool = #ffffff;
     grade_saturation = 1;
     grade_shadow_fade = 0;
     grade_highlight_fade = 0;
@@ -105,8 +103,6 @@ export const presetSchemas = {
         'Surface rain ripple frequency in Hz.',
       ),
       exposure_ev: rf('Exposure ev.'),
-      grade_warm: req(T_COLOR, 'Grade warm.'),
-      grade_cool: req(T_COLOR, 'Grade cool.'),
       grade_saturation: def(
         num(...POST_FILM_GRADE_LIMITS.saturation, 'ratio'),
         DEFAULT_POST_FILM_GRADE.saturation,

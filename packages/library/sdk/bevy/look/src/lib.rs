@@ -338,10 +338,6 @@ pub struct LookWeatherInput {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LookGradeInput {
-    /// Warm tint sRGB bytes (`0..=255`).
-    pub warm_rgb: [u8; 3],
-    /// Cool tint sRGB bytes (`0..=255`).
-    pub cool_rgb: [u8; 3],
     /// Optional saturation multiplier (`>= 0`).
     #[serde(default)]
     pub saturation: Option<f64>,
@@ -1650,11 +1646,6 @@ fn record_unsupported_diagnostics(atmo: &LookAtmosphereInput, out: &mut Vec<Look
             atmo.mie_halo != 0.0,
             "mieHalo",
             "Bevy 0.20.1 ScatteringMedium uses fixed Mie phase asymmetry",
-        ),
-        (
-            true,
-            "grade",
-            "split-tone warmRgb/coolRgb are not mapped to canonical AgX",
         ),
     ] {
         if present {
