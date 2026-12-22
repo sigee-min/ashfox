@@ -531,3 +531,44 @@ fn real_cli_export() {
     let ps = (t.p95_update_us(), t.p99_update_us(), t.worst_update_us());
     println!("REAL_STREAM n={} p={ps:?} {t:?}", wm.chunks.len());
 }
+#[test]
+fn terrain_multipart_and_damaged_slot_err() {
+    let (mut k, h, t) = ([0u8; 176], sha256_hex, WORLD_TERRAIN_ARRAYS_FILE);
+    k[..12].copy_from_slice(b"\xabKTX 20\xbb\r\n\x1a\n");
+    (k[20], k[24], k[32], k[36], k[40], k[44]) = (4, 4, 2, 1, 3, 2);
+    for i in 0..3 {
+        (k[80 + i * 24], k[88 + i * 24]) = (152 + i as u8 * 8, 8);
+    }
+    let j = r#"{"format":"ashfox-terrain-arrays","version":1,"encoder":"ktx2-encoder@0.6.0","generation":"","profile":{"codec":"uastc","uastcLevel":0,"rdoScalar":0,"zstdLevel":12},"sourceCols":2,"sourceRows":2,"tilePx":4,"layerCount":2,"mipLevels":3,"layerMap":[1,3],"slots":[{"id":"base","path":"c/b.ktx2","sourcePath":"c/b.png","sourceSha256":"H","srgb":true,"hasAlpha":true,"normalRenorm":false,"size":176,"sha256":"H"},{"id":"mr","path":"c/m.ktx2","sourcePath":"c/m.png","sourceSha256":"H","srgb":false,"hasAlpha":true,"normalRenorm":false,"size":176,"sha256":"H"},{"id":"normal","path":"c/n.ktx2","sourcePath":"c/n.png","sourceSha256":"H","srgb":false,"hasAlpha":true,"normalRenorm":true,"size":176,"sha256":"H"}]}"#.replace('H', &h(&k));
+    let mut d: TerrainArraysDescriptor = serde_json::from_str(&j).unwrap();
+    d.generation = compute_terrain_arrays_generation(&d).unwrap();
+    let db = serde_json::to_vec(&d).unwrap();
+    let (hk, ha, hb, hd, n) = (h(&k), h(&k[..88]), h(&k[88..]), h(&db), db.len());
+    let mj = format!(
+        r#"{{"format":"ashfox-world-delivery","version":1,"layout":"hosted","id":"w","generation":"","files":[{{"path":"c/b.ktx2","mediaType":"image/ktx2","size":176,"sha256":"{hk}","parts":[{{"index":0,"path":"c/b.ktx2.part-000.bin","offset":0,"size":88,"sha256":"{ha}"}},{{"index":1,"path":"c/b.ktx2.part-001.bin","offset":88,"size":88,"sha256":"{hb}"}}]}},{{"path":"terrain-arrays.json","mediaType":"application/json","size":{n},"sha256":"{hd}"}}]}}"#
+    );
+    let mut mf: WorldDeliveryManifest = serde_json::from_str(&mj).unwrap();
+    mf.generation = compute_world_delivery_generation("w", mf.layout, &mf.files).unwrap();
+    let mut dlv = WorldDeliveryReader::new(mf, WorldDeliveryLimits::default());
+    let mut rd = |r: &str| {
+        Ok(if r == t {
+            db.clone()
+        } else if r.ends_with("0.bin") {
+            k[..88].to_vec()
+        } else {
+            k[88..].to_vec()
+        })
+    };
+    let (b, s) = (TerrainArrayBudget::default(), TerrainArraySlotId::Base);
+    let mut m = TerrainArrayManager::open(&mut dlv, &mut rd, b, None, None).unwrap();
+    m.acquire_slot(&mut dlv, s, &mut rd, None).unwrap();
+    assert_eq!(m.leased_slot(s).unwrap().1, &k);
+    #[cfg(feature = "render")]
+    {
+        use bevy::image::CompressedImageFormats as C;
+        let f = |r: &str| Ok(if r == t { db.clone() } else { vec![0] });
+        assert!(
+            load_terrain_array_slots_via_delivery(f, C::ASTC_LDR, &mut Assets::default()).is_err()
+        );
+    }
+}

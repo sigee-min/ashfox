@@ -24,8 +24,12 @@ const { applyRenderedThumbnails } = require(
   path.join(repoRoot, 'scripts/landing/build/catalog.js'),
 );
 const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/thumbs.js'));
-const { assembleWorldZip, validateWorldDelivery } = require(
-  path.join(repoRoot, 'scripts/landing/worldDelivery.js'),
+require(path.join(repoRoot, 'scripts/tests/tsRegister.js'));
+const { validateWorldDelivery } = require(
+  path.join(repoRoot, 'packages/library/sdk/spec/worldDelivery.ts'),
+);
+const { assembleWorldZip } = require(
+  path.join(repoRoot, 'packages/library/sdk/three/core/worldDelivery.ts'),
 );
 const catalogDisk = (u) =>
   path.join(repoRoot, 'dist/landing', new URL(u, 'https://t.local').pathname.slice(15));
@@ -62,13 +66,17 @@ for (const entry of builtCatalog) {
   const file = catalogFilePath(entry);
   if (entry.domain === 'world') {
     assert.equal(entry.downloadHref, undefined);
-    const inv = validateWorldDelivery(
-      JSON.parse(readFileSync(catalogDisk(entry.deliveryHref), 'utf8')),
-      entry.id,
+    const inv = JSON.parse(readFileSync(catalogDisk(entry.deliveryHref), 'utf8'));
+    assert.equal(validateWorldDelivery(inv, { expectedId: entry.id }).id, entry.id);
+    const dir = path.posix.dirname(
+      new URL(entry.deliveryHref, 'https://t.local').pathname.slice(15),
     );
-    assert.equal(existsSync(path.join(repoRoot, 'dist/landing', `${inv.baseDir}.zip`)), false);
+    assert.equal(existsSync(path.join(repoRoot, 'dist/landing', `${dir}.zip`)), false);
     const fetchFn = async (u) => new Response(readFileSync(catalogDisk(u)));
-    const { blob } = await assembleWorldZip(`https://t.local${entry.deliveryHref}`, { fetchFn });
+    const { blob } = await assembleWorldZip(`https://t.local${entry.deliveryHref}`, {
+      fetchFn,
+      prefix: dir,
+    });
     const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
     assert.ok(!Object.keys(files).some((k) => k.includes('.part-')));
     assert.deepEqual(

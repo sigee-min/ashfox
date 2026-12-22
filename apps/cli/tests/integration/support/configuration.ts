@@ -51,12 +51,10 @@ export const createWaterFixture = (temp: string, extra = '') => {
         ...(settings ? { settings } : {}),
       }),
     );
-  const buildWater = async (extraArgs: string[], extraEnv: Record<string, string> = {}) => {
-    const res = await commandOutput(['build', waterCfgPath, '--json', '--no-cache', ...extraArgs], {
-      timeout: 120000,
-      executable: CLI_BIN,
-      env: { ...process.env, ...extraEnv },
-    });
+  const buildWater = async (args: string[], env: Record<string, string> = {}, cache = false) => {
+    const flags = cache ? [] : ['--no-cache'];
+    const opts = { timeout: 120000, executable: CLI_BIN, env: { ...process.env, ...env } };
+    const res = await commandOutput(['build', waterCfgPath, '--json', ...flags, ...args], opts);
     return { status: res.status, report: JSON.parse(String(res.stdout)) };
   };
   const readWaterOut = (report: { result: { bundlePath: string } }) => {
