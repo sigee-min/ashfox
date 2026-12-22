@@ -12,6 +12,7 @@ import {
 } from '../../../../packages/library/sdk/spec/pcgIndex.ts';
 import {
   encodePcgCanonicalJson,
+  pcgCanonicalChunkPath,
   pcgCanonicalHlodPath,
   pcgCellBounds,
   pcgCellToPage,
@@ -92,8 +93,68 @@ for (const vec of PCG_CONFORMANCE_VECTORS.invalid) {
   assert.throws(vec.run, vec.expected, `invalid vector '${vec.name}'`);
 }
 
+// 4b. Cross-cell ref footprint checks: extra, exact boundary, negative coords, valid order.
+const { pNeg, pPos } = PCG_CONFORMANCE_VECTORS.valid;
+const hall = pNeg.chunks[0]!.placements[0]!;
+const hRef = [{ id: 'hall_seam', ownerCell: [-1, 0] as const }];
+const withFp = (minX: number, maxX: number) => [
+  { ...hall, footprint: { ...hall.footprint, minX, maxX } },
+];
+const mkEdgeCh = (cx: number, placementRefs: typeof hRef) => ({
+  ...pPos.chunks[0]!,
+  cx,
+  boundsMin: [cx * 64, 0, 0] as const,
+  boundsMax: [(cx + 1) * 64, 64, 64] as const,
+  artifacts: pPos.chunks[0]!.artifacts.map((a) => ({
+    ...a,
+    path: pcgCanonicalChunkPath(cx, 0, a.kind),
+    boundsMin: [cx * 64, 0, 0] as const,
+    boundsMax: [(cx + 1) * 64, 64, 64] as const,
+  })),
+  placementRefs,
+});
+const refRows: readonly [string, typeof pNeg.chunks, typeof pPos.chunks, RegExp?][] = [
+  ['valid', pNeg.chunks, pPos.chunks],
+  ['extra', pNeg.chunks, [...pPos.chunks, mkEdgeCh(1, hRef)], /'hall_seam'.*\(1,0\).*overlap/],
+  ['edge_ok', [{ ...pNeg.chunks[0]!, placements: withFp(-4, 0) }], [mkEdgeCh(0, [])]],
+  [
+    'edge_bad',
+    [{ ...pNeg.chunks[0]!, placements: withFp(-4, 0) }],
+    pPos.chunks,
+    /'hall_seam'.*\(0,0\).*overlap/,
+  ],
+  [
+    'neg_miss',
+    [mkEdgeCh(-2, []), { ...pNeg.chunks[0]!, placements: withFp(-66, -60) }],
+    [mkEdgeCh(0, [])],
+    /'hall_seam'.*\(-1,0\).*missing.*\(-2,0\)/,
+  ],
+  [
+    'neg_ok',
+    [mkEdgeCh(-2, hRef), { ...pNeg.chunks[0]!, placements: withFp(-66, -60) }],
+    [mkEdgeCh(0, [])],
+  ],
+];
+for (const [name, nCh, pCh, err] of refRows) {
+  const e0 = encodePcgRegionPage({ ...pNeg, chunks: nCh });
+  const e1 = encodePcgRegionPage({ ...pPos, chunks: pCh });
+  const m = {
+    ...macroRt,
+    pages: [
+      { ...macroRt.pages[0]!, digest: e0.digest, byteLength: e0.byteLength },
+      { ...macroRt.pages[1]!, digest: e1.digest, byteLength: e1.byteLength },
+    ],
+  };
+  const pm = new Map([
+    [m.pages[0]!.path, e0.bytes],
+    [m.pages[1]!.path, e1.bytes],
+  ]);
+  if (err) assert.throws(() => validatePcgIndex(m, pm), err, name);
+  else
+    assert.equal(validatePcgIndex({ ...m, pages: [m.pages[1]!, m.pages[0]!] }, pm).length, 2, name);
+}
+
 // 5. Complete HLOD closure accepts L4->L3->L0 and cross-page negative L5->L0 with 1 lazy fetch.
-const { pPos } = PCG_CONFORMANCE_VECTORS.valid;
 const mkHlod = (
   level: number,
   tx: number,
