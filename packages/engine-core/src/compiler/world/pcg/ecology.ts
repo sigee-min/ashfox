@@ -327,6 +327,7 @@ const validateSpeciesRules = (
   tileSize: number,
 ): ResolvedSpeciesRule => {
   let maxRule = rules[0]!;
+  const seenBySpecies = new Map<string, Set<number>>();
   for (const sp of rules) {
     if (!(sp.spacing > 0) || !Number.isFinite(sp.spacing)) {
       throw new PcgConstraintError(
@@ -334,6 +335,14 @@ const validateSpeciesRules = (
         sp.speciesId,
         sp.source,
         'spacing must be > 0',
+      );
+    }
+    if (!Number.isFinite(sp.canopyRadius)) {
+      throw new PcgConstraintError(
+        'invalid_species',
+        sp.speciesId,
+        sp.source,
+        'canopyRadius must be finite',
       );
     }
     if (sp.spacing > tileSize) {
@@ -344,6 +353,20 @@ const validateSpeciesRules = (
         `species spacing ${sp.spacing}m exceeds tileSize ${tileSize}m`,
       );
     }
+    let layers = seenBySpecies.get(sp.speciesId);
+    if (!layers) {
+      layers = new Set<number>();
+      seenBySpecies.set(sp.speciesId, layers);
+    }
+    if (layers.has(sp.layer)) {
+      throw new PcgConstraintError(
+        'duplicate_id',
+        sp.speciesId,
+        sp.source,
+        `duplicate species rule for ${sp.speciesId} on layer ${sp.layer}`,
+      );
+    }
+    layers.add(sp.layer);
     if (sp.spacing > maxRule.spacing) maxRule = sp;
   }
   return maxRule;
