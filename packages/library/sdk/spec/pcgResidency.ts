@@ -222,6 +222,23 @@ const requireBudgetCount = (name: string, value: number): number => {
   return pcgNormZero(value);
 };
 
+const requireFiniteAtLeast = (name: string, value: number, min: number): number => {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min) {
+    failPcg(`${name} must be a finite number >= ${min}`);
+  }
+  return pcgNormZero(value);
+};
+
+const requireOptionalCount = (name: string, value: number | undefined, fallback: number): number =>
+  value === undefined ? fallback : requireBudgetCount(name, value);
+
+const requireOptionalFiniteAtLeast = (
+  name: string,
+  value: number | undefined,
+  fallback: number,
+  min: number,
+): number => (value === undefined ? fallback : requireFiniteAtLeast(name, value, min));
+
 const isAdmissibleByteLength = (
   byteLength: unknown,
   maxResidentBytes: number,
@@ -241,6 +258,32 @@ export const createPcgResidencyState = (
     budgets.maxEvictionsPerTick,
   );
   const maxResidentBytes = requireBudgetCount('maxResidentBytes', budgets.maxResidentBytes);
+  const baseRetryBackoffTicks = requireOptionalCount(
+    'baseRetryBackoffTicks',
+    budgets.baseRetryBackoffTicks,
+    1,
+  );
+  const maxRetryBackoffTicks = requireOptionalCount(
+    'maxRetryBackoffTicks',
+    budgets.maxRetryBackoffTicks,
+    16,
+  );
+  const evictAfterIdleTicks = requireOptionalCount(
+    'evictAfterIdleTicks',
+    budgets.evictAfterIdleTicks,
+    2,
+  );
+  const interiorUnloadScale = requireOptionalFiniteAtLeast(
+    'interiorUnloadScale',
+    budgets.interiorUnloadScale,
+    1.2,
+    1,
+  );
+  const rawMaxDist = source.placementMaxDistanceM;
+  const placementMaxDistanceM =
+    rawMaxDist === undefined
+      ? undefined
+      : requireFiniteAtLeast('placementMaxDistanceM', rawMaxDist, 0);
   return {
     budgets: {
       maxRequestsPerTick,
@@ -248,13 +291,19 @@ export const createPcgResidencyState = (
       maxSpawnsPerTick,
       maxEvictionsPerTick,
       maxResidentBytes,
-      baseRetryBackoffTicks: budgets.baseRetryBackoffTicks ?? 1,
-      maxRetryBackoffTicks: budgets.maxRetryBackoffTicks ?? 16,
-      evictAfterIdleTicks: budgets.evictAfterIdleTicks ?? 2,
-      interiorUnloadScale: budgets.interiorUnloadScale ?? 1.2,
+      baseRetryBackoffTicks,
+      maxRetryBackoffTicks,
+      evictAfterIdleTicks,
+      interiorUnloadScale,
     },
     policy,
-    source,
+    source: {
+      tileByteLength: source.tileByteLength,
+      ...(source.placementsForCell !== undefined
+        ? { placementsForCell: source.placementsForCell }
+        : {}),
+      ...(placementMaxDistanceM !== undefined ? { placementMaxDistanceM } : {}),
+    },
     tick: 0,
     commit: EMPTY_COMMIT,
     residentBytes: 0,

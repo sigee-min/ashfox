@@ -24,15 +24,20 @@ for (const s of scenarios) {
   );
 }
 
+const ds = traces.get('delayed_shuffled')!;
 const fc = traces.get('failed_cancelled')!;
 const rc = traces.get('reverse_crossings')!;
 const ma = traces.get('multi_anchor')!;
+assert.ok(ds.totalEvicted === 28 && ds.ticks.at(-1)!.residentBytes === 4_044_800);
 assert.ok(fc.staleIgnored > 0 && fc.totalCancelled > 0, 'stale/cancelled accounted');
 assert.ok(rc.totalEvicted > 0 && rc.ticks.at(-1)!.residentBytes < rc.peaks.maxResidentBytes);
 for (const t of ma.ticks) {
   assert.equal(new Set(t.activeCollisionIds).size, t.activeCollisionIds.length);
   assert.equal(new Set(t.activeInteriorKeys).size, t.activeInteriorKeys.length);
 }
+assert.ok(
+  ma.ticks.reduce((n, t) => n + t.activeInteriorKeys.length, 0) === 9 && ma.totalEvicted === 124,
+);
 assert.ok(ma.ticks.some((t) => t.activeCollisionIds.includes('seam_hall')));
 assert.ok(ma.ticks.some((t) => t.activeInteriorKeys.includes('seam_hall::hearth')));
 assert.ok(!ma.ticks.at(-1)!.activeInteriorKeys.includes('seam_hall::hearth'));
@@ -101,6 +106,9 @@ for (const [field, ev] of [
   ['maxUploadsPerTick', 'uploaded'],
   ['maxSpawnsPerTick', 'spawned'],
   ['maxEvictionsPerTick', 'evicted'],
+  ['baseRetryBackoffTicks', null],
+  ['maxRetryBackoffTicks', null],
+  ['evictAfterIdleTicks', null],
 ] as const) {
   for (const val of [-1, NaN, 0.5, 1.5, Infinity, -Infinity, Number.MAX_SAFE_INTEGER + 1]) {
     assert.throws(
@@ -119,7 +127,69 @@ for (const [field, ev] of [
     assert.equal(maxHits, lim, `${field}=${lim} actual ${ev}`);
   }
 }
+for (const v of [-1, 0, 0.5, 0.99, NaN, Infinity, -Infinity]) {
+  assert.throws(
+    () => R.createPcgResidencyState({ ...srB, interiorUnloadScale: v }, sr.policy, guardSrc),
+    /interiorUnloadScale must be a finite number >= 1/,
+  );
+}
+for (const v of [-1, NaN, Infinity, -Infinity]) {
+  assert.throws(
+    () => R.createPcgResidencyState(srB, sr.policy, { ...guardSrc, placementMaxDistanceM: v }),
+    /placementMaxDistanceM must be a finite number >= 0/,
+  );
+}
+const {
+  baseRetryBackoffTicks: _b,
+  maxRetryBackoffTicks: _m,
+  evictAfterIdleTicks: _e,
+  interiorUnloadScale: _i,
+  ...reqB
+} = srB;
+const optDef = R.createPcgResidencyState(reqB, sr.policy, {
+  tileByteLength: guardSrc.tileByteLength,
+});
+assert.deepEqual(
+  [
+    optDef.budgets.baseRetryBackoffTicks,
+    optDef.budgets.maxRetryBackoffTicks,
+    optDef.budgets.evictAfterIdleTicks,
+    optDef.budgets.interiorUnloadScale,
+    optDef.source.placementMaxDistanceM,
+  ],
+  [1, 16, 2, 1.2, undefined],
+);
+const optMin = R.createPcgResidencyState({ ...srB, interiorUnloadScale: 1 }, sr.policy, {
+  ...guardSrc,
+  placementMaxDistanceM: -0,
+});
+assert.ok(
+  optMin.budgets.interiorUnloadScale === 1 && Object.is(optMin.source.placementMaxDistanceM, 0),
+);
+assert.equal(
+  R.createPcgResidencyState(srB, sr.policy, { ...guardSrc, placementMaxDistanceM: 0.5 }).source
+    .placementMaxDistanceM,
+  0.5,
+);
 assert.equal(srcCalls, 0);
+const fcS = scenarios.find((s) => s.id === 'failed_cancelled')!;
+for (const [patch, expTick] of [
+  [{}, 3],
+  [{ baseRetryBackoffTicks: 0 }, 2],
+  [{ maxRetryBackoffTicks: 0 }, 2],
+  [{ baseRetryBackoffTicks: 4, maxRetryBackoffTicks: 2 }, 4],
+] as const) {
+  const tr = V.runPcgTrajectory({ ...fcS, budgets: { ...fcS.budgets, ...patch } }, 0);
+  const hit = tr.ticks
+    .flatMap((t) => t.transitions)
+    .find((x) => x.key === '0:-1,-1' && x.event === 'request_issued' && x.generation === 2);
+  assert.equal(hit?.tick, expTick);
+}
+const maD0 = V.runPcgTrajectory({ ...maS, source: { ...maS.source, placementMaxDistanceM: 0 } }, 0);
+assert.equal(
+  maD0.ticks.reduce((n, t) => n + t.activeCollisionIds.length, 0),
+  0,
+);
 for (const [b0, b1, ord, expBytes, expPending, expEv] of [
   [-4096, 8192, [0, 1], 0, 0, 'request_failed'],
   [-4096, 8192, [1, 0], 0, 0, 'request_failed'],
