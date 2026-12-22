@@ -1,4 +1,11 @@
 import { smoothstep } from '@ashfox/internal-contracts';
+import {
+  ART_DIRECTION_CONTACT,
+  ART_DIRECTION_MOISTURE,
+  evaluateSurfaceResponse,
+  type ArtDirectionMaterialSpec,
+  type ArtDirectionSurfaceState,
+} from '../../../../../../../library/sdk/spec/artDirection';
 
 export type PcgVec3 = readonly [number, number, number];
 
@@ -8,6 +15,7 @@ export type PcgTileLevel = (typeof PCG_HLOD_LEVELS)[number];
 /** Each HLOD ancestor spans two quadtree levels (4x4 = 16 children). */
 export const PCG_LEVEL_RATIO = 4;
 const PCG_MAX_MATERIAL_WEIGHTS = 4;
+const CONTACT_RANGE_M = ART_DIRECTION_CONTACT.referenceScaleM;
 
 /** Bounded point/cell sample from the shared PCG terrain, water and climate fields. */
 export interface PcgFieldSample {
@@ -28,6 +36,36 @@ export interface PcgFieldSample {
   readonly roughness: number;
   readonly hasOpening?: boolean;
   readonly isRoad?: boolean;
+  /** Optional local support geometry top elevation in metres (foundation, stair tread, floor). */
+  readonly supportHeight?: number;
+  /** Optional explicit distance to local support geometry in metres. */
+  readonly contactDistanceM?: number;
+  /** Optional horizontal distance in metres to the nearest valid local water surface. */
+  readonly waterDistanceM?: number;
+  /** Explicit local water presence; false disables water contact and immersion completely. */
+  readonly hasWater?: boolean;
+  /** Overhead shelter in [0, 1] (0 = open sky, 1 = fully covered eave or roof). */
+  readonly overheadShelter?: number;
+  /** Direct precipitation intensity in [0, 1]. */
+  readonly rain?: number;
+  /** Focused eave runoff drip-edge intensity in [0, 1]. */
+  readonly dripEdge?: number;
+  /** Surface drainage rate in [0, 1] (0 = undrained, 1 = free-draining). */
+  readonly drainage?: number;
+  /** Optional world-space surface normal used to distinguish tops, walls and undersides. */
+  readonly normal?: PcgVec3;
+  /** Optional normal Y component in [-1, 1] when full normal is unavailable. */
+  readonly upFacing?: number;
+  /** Material moisture receptivity (porosity/wettability) in [0, 1]; 0 = non-wettable. */
+  readonly receptivity?: number;
+  /** Material pooling/runoff affinity in [0, 1]; 0 = zero affinity. */
+  readonly affinity?: number;
+  /** Linear metallic factor in [0, 1]. */
+  readonly metallic?: number;
+  /** Base clearcoat factor in [0, 1]. */
+  readonly coat?: number;
+  /** Canonical surface state from the shared art-direction contract. */
+  readonly surfaceState?: ArtDirectionSurfaceState;
 }
 
 export type PcgFieldSampler = (wx: number, wz: number, spanM: number) => PcgFieldSample;
@@ -38,14 +76,19 @@ export interface PcgMaterialWeight {
 }
 
 interface PcgWeathering {
-  readonly moss: number;
+  readonly contactDistanceM: number;
+  readonly groundContact: number;
+  readonly waterContact: number;
   readonly wet: number;
-  readonly snow: number;
-  readonly sediment: number;
+  readonly rain: number;
+  readonly drip: number;
+  readonly shelter: number;
+  readonly drainage: number;
   readonly wear: number;
-  readonly rust: number;
-  readonly macroTint: PcgVec3;
-  readonly roughnessDelta: number;
+  readonly puddle: number;
+  readonly coat: number;
+  readonly underwater: boolean;
+  readonly underwaterDepthM: number;
 }
 
 interface PcgMacroColor {
@@ -60,17 +103,24 @@ const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
-const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
-
-const mix3 = (a: PcgVec3, b: PcgVec3, t: number): PcgVec3 => [
-  mix(a[0], b[0], t),
-  mix(a[1], b[1], t),
-  mix(a[2], b[2], t),
-];
-
 const assertFinite = (v: number, label: string): number => {
   if (!Number.isFinite(v)) throw new Error(`PCG sample ${label} must be finite, got ${v}`);
   return v;
+};
+
+const optUnit = (v: number | undefined, label: string): number | undefined =>
+  v === undefined ? undefined : clamp01(assertFinite(v, label));
+
+const optNonNeg = (v: number | undefined, label: string): number | undefined =>
+  v === undefined ? undefined : Math.max(0, assertFinite(v, label));
+
+const sanitizeNormal = (raw: PcgVec3 | undefined): PcgVec3 | undefined => {
+  if (raw === undefined) return undefined;
+  const x = assertFinite(raw[0], 'normal.x');
+  const y = assertFinite(raw[1], 'normal.y');
+  const z = assertFinite(raw[2], 'normal.z');
+  const len = Math.hypot(x, y, z);
+  return len > 1e-8 ? [x / len, y / len, z / len] : [0, 1, 0];
 };
 
 /** Validates and clamps one field sample so downstream reduction stays bounded and fail-closed. */
@@ -80,6 +130,21 @@ const sanitizeFieldSample = (raw: PcgFieldSample): PcgFieldSample => {
   const minHeight =
     raw.minHeight === undefined ? height : Math.min(height, assertFinite(raw.minHeight, 'minY'));
   const materialId = clamp(Math.trunc(assertFinite(raw.materialId, 'materialId')), 0, 0xffff);
+  const supportHeight =
+    raw.supportHeight === undefined ? undefined : assertFinite(raw.supportHeight, 'supportHeight');
+  const contactDistanceM = optNonNeg(raw.contactDistanceM, 'contactDistanceM');
+  const waterDistanceM = optNonNeg(raw.waterDistanceM, 'waterDistanceM');
+  const overheadShelter = optUnit(raw.overheadShelter, 'overheadShelter');
+  const rain = optUnit(raw.rain, 'rain');
+  const dripEdge = optUnit(raw.dripEdge, 'dripEdge');
+  const drainage = optUnit(raw.drainage, 'drainage');
+  const normal = sanitizeNormal(raw.normal);
+  const upFacing =
+    raw.upFacing === undefined ? undefined : clamp(assertFinite(raw.upFacing, 'upFacing'), -1, 1);
+  const receptivity = optUnit(raw.receptivity, 'receptivity');
+  const affinity = optUnit(raw.affinity, 'affinity');
+  const metallic = optUnit(raw.metallic, 'metallic');
+  const coat = optUnit(raw.coat, 'coat');
   return {
     height,
     minHeight,
@@ -99,6 +164,21 @@ const sanitizeFieldSample = (raw: PcgFieldSample): PcgFieldSample => {
     roughness: clamp01(assertFinite(raw.roughness, 'roughness')),
     ...(raw.hasOpening ? { hasOpening: true } : {}),
     ...(raw.isRoad ? { isRoad: true } : {}),
+    ...(supportHeight !== undefined ? { supportHeight } : {}),
+    ...(contactDistanceM !== undefined ? { contactDistanceM } : {}),
+    ...(waterDistanceM !== undefined ? { waterDistanceM } : {}),
+    ...(raw.hasWater !== undefined ? { hasWater: raw.hasWater } : {}),
+    ...(overheadShelter !== undefined ? { overheadShelter } : {}),
+    ...(rain !== undefined ? { rain } : {}),
+    ...(dripEdge !== undefined ? { dripEdge } : {}),
+    ...(drainage !== undefined ? { drainage } : {}),
+    ...(normal !== undefined ? { normal } : {}),
+    ...(upFacing !== undefined ? { upFacing } : {}),
+    ...(receptivity !== undefined ? { receptivity } : {}),
+    ...(affinity !== undefined ? { affinity } : {}),
+    ...(metallic !== undefined ? { metallic } : {}),
+    ...(coat !== undefined ? { coat } : {}),
+    ...(raw.surfaceState !== undefined ? { surfaceState: raw.surfaceState } : {}),
   };
 };
 
@@ -114,72 +194,154 @@ export const sampleBoundedField = (
   return sanitizeFieldSample(sampler(wx, wz, spanM));
 };
 
-const MOSS_TINT: PcgVec3 = [0.22, 0.34, 0.14];
-const SEDIMENT_TINT: PcgVec3 = [0.56, 0.49, 0.39];
-const SNOW_TINT: PcgVec3 = [0.84, 0.87, 0.91];
-const RUST_TINT: PcgVec3 = [0.46, 0.28, 0.18];
-const WET_TINT: PcgVec3 = [0.52, 0.54, 0.56];
-const WEAR_TINT: PcgVec3 = [0.76, 0.75, 0.73];
-
-/**
- * Pure weathering factors computed strictly from shared world fields so adjacent tiles and HLOD
- * levels agree continuously at borders and in motion.
- */
-const evaluateWeathering = (
-  sample: PcgFieldSample,
-  seaLevel: number,
-  snowLineM = seaLevel + 96,
-): PcgWeathering => {
-  const depth = sample.waterLevel - sample.height;
-  const wetFromWater = smoothstep(-1.5, 0.25, depth);
-  const wetFromSea = smoothstep(-2.0, 0.2, seaLevel - sample.height);
-  const wet = clamp01(Math.max(wetFromWater, wetFromSea, sample.flow * 0.55));
-  const flat = 1 - smoothstep(0.28, 0.82, sample.slope);
-  const hollow = smoothstep(-0.6, 0.05, -sample.curvature);
-  const crest = smoothstep(0.05, 0.65, sample.curvature);
-  const moss = clamp01(sample.moisture * flat * (1 - wet * 0.65) * (1 - sample.flow * 0.4));
-  const snowAlt = smoothstep(snowLineM - 10, snowLineM + 18, sample.height);
-  const snow = clamp01(snowAlt * flat * (0.65 + 0.35 * sample.exposure) * (1 - wet * 0.9));
-  const sediment = clamp01(sample.sediment * 0.65 + hollow * (0.25 + 0.35 * sample.flow));
-  const wear = clamp01(crest * 0.5 + sample.slope * 0.35 + sample.exposure * 0.25);
-  const rust = clamp01(wet * wear * sample.exposure * (1 - snow));
-  const base = mix3([1, 1, 1], WEAR_TINT, wear * 0.35);
-  const tinted = mix3(
-    mix3(
-      mix3(mix3(base, SEDIMENT_TINT, sediment * 0.45), MOSS_TINT, moss * 0.5),
-      RUST_TINT,
-      rust * 0.3,
-    ),
-    SNOW_TINT,
-    snow * 0.78,
-  );
-  const macroTint = mix3(tinted, WET_TINT, wet * 0.52);
-  const roughnessDelta = clamp(
-    -wet * 0.38 + moss * 0.14 + sediment * 0.12 + snow * 0.08 - wear * 0.06,
-    -0.5,
-    0.5,
-  );
-  return { moss, wet, snow, sediment, wear, rust, macroTint, roughnessDelta };
+/** C1-smooth contact response over [0, 1 m] with zero extra moisture at and beyond 1 m. */
+const contactFalloff = (distanceM: number): number => {
+  if (!(distanceM < CONTACT_RANGE_M)) return 0;
+  if (distanceM <= 0) return 1;
+  return 1 - smoothstep(0, CONTACT_RANGE_M, distanceM);
 };
 
-/** Derives continuous macro albedo, roughness, shoreline wetness and ridge mask from shared fields. */
-export const evaluateMacroColor = (
+const resolveUpFacing = (sample: PcgFieldSample): number => {
+  if (sample.normal !== undefined) {
+    const len = Math.hypot(sample.normal[0], sample.normal[1], sample.normal[2]);
+    return len > 1e-8 ? clamp(sample.normal[1] / len, -1, 1) : 1;
+  }
+  if (sample.upFacing !== undefined) return clamp(sample.upFacing, -1, 1);
+  return Math.sqrt(Math.max(0, 1 - sample.slope * sample.slope));
+};
+
+const resolveGroundContact = (
   sample: PcgFieldSample,
-  seaLevel: number,
-  snowLineM = seaLevel + 96,
-): PcgMacroColor => {
-  const weathering = evaluateWeathering(sample, seaLevel, snowLineM);
-  const albedo: PcgVec3 = [
-    clamp01(sample.albedo[0] * weathering.macroTint[0]),
-    clamp01(sample.albedo[1] * weathering.macroTint[1]),
-    clamp01(sample.albedo[2] * weathering.macroTint[2]),
-  ];
-  const roughness = clamp(sample.roughness + weathering.roughnessDelta, 0.04, 1);
+): { readonly distanceM: number; readonly contact: number } => {
+  const supportDistM =
+    sample.supportHeight !== undefined && sample.height >= sample.supportHeight
+      ? sample.height - sample.supportHeight
+      : Infinity;
+  const explicitDistM = sample.contactDistanceM ?? Infinity;
+  const distanceM = Math.min(supportDistM, explicitDistM);
+  return { distanceM, contact: contactFalloff(distanceM) };
+};
+
+const resolveWaterContact = (
+  sample: PcgFieldSample,
+): {
+  readonly underwater: boolean;
+  readonly underwaterDepthM: number;
+  readonly distanceM: number;
+  readonly contact: number;
+} => {
+  if (sample.hasWater === false) {
+    return { underwater: false, underwaterDepthM: 0, distanceM: Infinity, contact: 0 };
+  }
+  if (sample.waterLevel > sample.height) {
+    return {
+      underwater: true,
+      underwaterDepthM: sample.waterLevel - sample.height,
+      distanceM: 0,
+      contact: 1,
+    };
+  }
+  // water.ts writes waterLevel === height as the dry sentinel unless hasWater is explicitly true.
+  const hasSurface = sample.hasWater === true || sample.waterLevel < sample.height;
+  if (!hasSurface) {
+    return { underwater: false, underwaterDepthM: 0, distanceM: Infinity, contact: 0 };
+  }
+  const dy = Math.max(0, sample.height - sample.waterLevel);
+  const distanceM =
+    sample.waterDistanceM !== undefined ? Math.hypot(sample.waterDistanceM, dy) : dy;
+  return { underwater: false, underwaterDepthM: 0, distanceM, contact: contactFalloff(distanceM) };
+};
+
+/**
+ * Physical weathering factors derived from local support/water geometry and shared
+ * art-direction moisture contract so tiles and HLOD levels stay invariant across origin shifts.
+ */
+const evaluateWeathering = (sample: PcgFieldSample) => {
+  const shelter = sample.overheadShelter ?? 0;
+  const skyExposure = clamp01(sample.exposure * (1 - shelter));
+  const cutoff = ART_DIRECTION_MOISTURE.shelterDryCutoff;
+  const shelterFactor = skyExposure <= cutoff ? 0 : (skyExposure - cutoff) / (1 - cutoff);
+  const upFacing = resolveUpFacing(sample);
+  const upWeight = clamp01(upFacing);
+  const drainage = sample.drainage ?? sample.slope;
+  const retention = 1 - drainage;
+  const receptivity = sample.receptivity ?? 1;
+  const affinity = sample.affinity ?? 1;
+  const surfaceState = sample.surfaceState ?? 'dry';
+  const nonWettable = surfaceState === 'glass' || surfaceState === 'water' || receptivity === 0;
+
+  const ground = resolveGroundContact(sample);
+  const water = resolveWaterContact(sample);
+  const contactDistanceM = Math.min(ground.distanceM, water.distanceM);
+
+  // Undersides (upFacing < 0) reject sky-borne rain and downward drip accumulation.
+  const skyIncidence = upFacing < 0 ? 0 : 0.5 * (1 + upFacing);
+  const rainDrain = sample.drainage === undefined ? 1 : retention;
+  const rain = clamp01((sample.rain ?? 0) * shelterFactor * skyIncidence * rainDrain);
+  const drip = clamp01((sample.dripEdge ?? 0) * shelterFactor * skyIncidence);
+  const flowWet = upFacing < 0 ? 0 : clamp01(sample.flow * retention * affinity);
+  const groundWet = ground.contact * sample.moisture;
+  const rawWet = Math.max(groundWet, water.contact, flowWet, rain, drip);
+  const localMoisture = nonWettable ? 0 : clamp01(rawWet * receptivity);
+  const puddle =
+    nonWettable || upFacing <= 0
+      ? 0
+      : clamp01(Math.max(rain, flowWet) * upWeight * retention * affinity * receptivity);
+  const crest = smoothstep(0.05, 0.65, sample.curvature);
+  const wear = clamp01(Math.max(crest, sample.slope * sample.exposure));
+
+  const mat: ArtDirectionMaterialSpec = {
+    id: `pcg_${sample.materialId}`,
+    index: sample.materialId,
+    band: null,
+    areaClass: 'primary',
+    surfaceState,
+    albedoLinear: sample.albedo,
+    roughness: sample.roughness,
+    metallic: sample.metallic ?? 0,
+    coat: sample.coat ?? 0,
+    alpha: 1,
+    emissionLinear: [0, 0, 0],
+    ior: 1.5,
+    transmission: surfaceState === 'glass' || surfaceState === 'water' ? 1 : 0,
+  };
+  // Shelter attenuation is already applied once to sky-borne rain/drip; pass skyExposure = 1
+  // so capillary ground/water contact stays active under eaves without repeated rain attenuation.
+  const response = evaluateSurfaceResponse(ART_DIRECTION_MOISTURE, mat, localMoisture, 1);
+
+  const weathering: PcgWeathering = {
+    contactDistanceM,
+    groundContact: ground.contact,
+    waterContact: water.contact,
+    wet: nonWettable ? 0 : response.effectiveWetness,
+    rain,
+    drip,
+    shelter,
+    drainage,
+    wear,
+    puddle,
+    coat: response.coat,
+    underwater: water.underwater,
+    underwaterDepthM: water.underwaterDepthM,
+  };
+  return { weathering, response };
+};
+
+/** Derives continuous macro albedo, roughness, contact wetness and ridge mask from local fields. */
+export const evaluateMacroColor = (rawSample: PcgFieldSample): PcgMacroColor => {
+  const sample = sanitizeFieldSample(rawSample);
+  const { weathering, response } = evaluateWeathering(sample);
   const ridgeMask = clamp01(
     smoothstep(0.08, 0.6, sample.curvature) * 0.7 +
       smoothstep(0.25, 0.85, sample.slope) * 0.3 * sample.exposure,
   );
-  return { albedo, roughness, wetMask: weathering.wet, ridgeMask, weathering };
+  return {
+    albedo: response.albedoLinear,
+    roughness: response.roughness,
+    wetMask: weathering.wet,
+    ridgeMask,
+    weathering,
+  };
 };
 
 /** Order-independent top-K normalized material weight reduction. */

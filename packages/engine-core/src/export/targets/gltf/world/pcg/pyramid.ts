@@ -77,6 +77,9 @@ export interface PcgTileSummary {
   readonly waterLevels: Float32Array;
   readonly ridgeMasks: Float32Array;
   readonly wetMasks: Float32Array;
+  readonly shelterMasks: Float32Array;
+  readonly dripMasks: Float32Array;
+  readonly wearMasks: Float32Array;
   readonly slopes: Float32Array;
   readonly curvatures: Float32Array;
   readonly colors: Float32Array;
@@ -257,6 +260,9 @@ const extractAllEdges = (
   waterLevels: Float32Array,
   ridgeMasks: Float32Array,
   wetMasks: Float32Array,
+  shelterMasks: Float32Array,
+  dripMasks: Float32Array,
+  wearMasks: Float32Array,
   colors: Float32Array,
   roughness: Float32Array,
   materialIds: Uint16Array,
@@ -269,6 +275,9 @@ const extractAllEdges = (
     waterLevels,
     ridgeMasks,
     wetMasks,
+    shelterMasks,
+    dripMasks,
+    wearMasks,
     colors,
     roughness,
     materialIds,
@@ -281,6 +290,9 @@ const extractAllEdges = (
     waterLevels,
     ridgeMasks,
     wetMasks,
+    shelterMasks,
+    dripMasks,
+    wearMasks,
     colors,
     roughness,
     materialIds,
@@ -293,6 +305,9 @@ const extractAllEdges = (
     waterLevels,
     ridgeMasks,
     wetMasks,
+    shelterMasks,
+    dripMasks,
+    wearMasks,
     colors,
     roughness,
     materialIds,
@@ -305,6 +320,9 @@ const extractAllEdges = (
     waterLevels,
     ridgeMasks,
     wetMasks,
+    shelterMasks,
+    dripMasks,
+    wearMasks,
     colors,
     roughness,
     materialIds,
@@ -391,6 +409,9 @@ interface TilePayloadInput {
   readonly minHeights: Float32Array;
   readonly maxHeights: Float32Array;
   readonly waterLevels: Float32Array;
+  readonly shelterMasks: Float32Array;
+  readonly dripMasks: Float32Array;
+  readonly wearMasks: Float32Array;
   readonly slopes: Float32Array;
   readonly curvatures: Float32Array;
   readonly roughness: Float32Array;
@@ -515,6 +536,9 @@ const writeTileFields = (tile: TilePayloadInput, sink: TileBinarySink): void => 
   writeArray(sink, tile.minHeights);
   writeArray(sink, tile.maxHeights);
   writeArray(sink, tile.waterLevels);
+  writeArray(sink, tile.shelterMasks);
+  writeArray(sink, tile.dripMasks);
+  writeArray(sink, tile.wearMasks);
   writeArray(sink, tile.slopes);
   writeArray(sink, tile.curvatures);
   writeArray(sink, tile.roughness);
@@ -529,6 +553,9 @@ const writeTileFields = (tile: TilePayloadInput, sink: TileBinarySink): void => 
     writeArray(sink, e.waterLevels);
     writeArray(sink, e.ridgeMasks);
     writeArray(sink, e.wetMasks);
+    writeArray(sink, e.shelterMasks);
+    writeArray(sink, e.dripMasks);
+    writeArray(sink, e.wearMasks);
     writeArray(sink, e.colors);
     writeArray(sink, e.roughness);
     writeArray(sink, e.materialIds);
@@ -630,6 +657,9 @@ const allocGrids = (res: number) => {
     waterLevels: new Float32Array(count),
     ridgeMasks: new Float32Array(count),
     wetMasks: new Float32Array(count),
+    shelterMasks: new Float32Array(count),
+    dripMasks: new Float32Array(count),
+    wearMasks: new Float32Array(count),
     slopes: new Float32Array(count),
     curvatures: new Float32Array(count),
     colors: new Float32Array(count * 3),
@@ -674,8 +704,6 @@ const buildLeafTile = (
   }
   const baseRes = resolveGridRes(options);
   const res = Math.max(1, baseRes >> lod);
-  const seaLevel = options?.seaLevel ?? 0;
-  const snowLineM = options?.snowLineM ?? seaLevel + 96;
   const quality = options?.lodQuality ?? 'balanced';
   const g = allocGrids(res);
   const stride = res + 1;
@@ -685,7 +713,7 @@ const buildLeafTile = (
   for (let z = 0; z < stride; z += 1) {
     for (let x = 0; x < stride; x += 1) {
       const s = sampleBoundedField(sampler, x0 + x * step, z0 + z * step, step);
-      const mc = evaluateMacroColor(s, seaLevel, snowLineM);
+      const mc = evaluateMacroColor(s);
       const i = z * stride + x;
       g.heights[i] = s.height;
       g.minHeights[i] = s.minHeight ?? s.height;
@@ -693,6 +721,9 @@ const buildLeafTile = (
       g.waterLevels[i] = s.waterLevel;
       g.ridgeMasks[i] = mc.ridgeMask;
       g.wetMasks[i] = mc.wetMask;
+      g.shelterMasks[i] = mc.weathering.shelter;
+      g.dripMasks[i] = mc.weathering.drip;
+      g.wearMasks[i] = mc.weathering.wear;
       g.slopes[i] = s.slope;
       g.curvatures[i] = s.curvature;
       g.colors[i * 3] = mc.albedo[0];
@@ -712,6 +743,9 @@ const buildLeafTile = (
     g.waterLevels,
     g.ridgeMasks,
     g.wetMasks,
+    g.shelterMasks,
+    g.dripMasks,
+    g.wearMasks,
     g.colors,
     g.roughness,
     g.materialIds,
@@ -792,6 +826,9 @@ type ParentAcc = {
   water: number;
   ridge: number;
   wet: number;
+  shelter: number;
+  drip: number;
+  wear: number;
   slope: number;
   curv: number;
   r: number;
@@ -812,6 +849,9 @@ const createParentAcc = (): ParentAcc => ({
   water: 0,
   ridge: 0,
   wet: 0,
+  shelter: 0,
+  drip: 0,
+  wear: 0,
   slope: 0,
   curv: 0,
   r: 0,
@@ -842,6 +882,9 @@ const sampleParentGridCell = (
   weightOut.water += child.waterLevels[i]! * w;
   weightOut.ridge += ridge * w;
   weightOut.wet += child.wetMasks[i]! * w;
+  weightOut.shelter += child.shelterMasks[i]! * w;
+  weightOut.drip += child.dripMasks[i]! * w;
+  weightOut.wear += child.wearMasks[i]! * w;
   weightOut.slope += child.slopes[i]! * w;
   weightOut.curv += child.curvatures[i]! * w;
   weightOut.r += child.colors[i * 3]! * w;
@@ -876,6 +919,9 @@ const writeParentVertex = (
   grids.waterLevels[i] = acc.water / acc.sum;
   grids.ridgeMasks[i] = acc.ridge / acc.sum;
   grids.wetMasks[i] = acc.wet / acc.sum;
+  grids.shelterMasks[i] = acc.shelter / acc.sum;
+  grids.dripMasks[i] = acc.drip / acc.sum;
+  grids.wearMasks[i] = acc.wear / acc.sum;
   grids.slopes[i] = acc.slope / acc.sum;
   grids.curvatures[i] = acc.curv / acc.sum;
   grids.colors[i * 3] = acc.r / acc.sum;
@@ -965,6 +1011,9 @@ const copyGridVertex = (g: ReturnType<typeof allocGrids>, dst: number, src: numb
   g.waterLevels[dst] = g.waterLevels[src]!;
   g.ridgeMasks[dst] = g.ridgeMasks[src]!;
   g.wetMasks[dst] = g.wetMasks[src]!;
+  g.shelterMasks[dst] = g.shelterMasks[src]!;
+  g.dripMasks[dst] = g.dripMasks[src]!;
+  g.wearMasks[dst] = g.wearMasks[src]!;
   g.slopes[dst] = g.slopes[src]!;
   g.curvatures[dst] = g.curvatures[src]!;
   g.colors[dst * 3] = g.colors[src * 3]!;
@@ -1081,6 +1130,9 @@ const reduceParentTile = (
     grids.waterLevels,
     grids.ridgeMasks,
     grids.wetMasks,
+    grids.shelterMasks,
+    grids.dripMasks,
+    grids.wearMasks,
     grids.colors,
     grids.roughness,
     grids.materialIds,
@@ -1287,7 +1339,17 @@ export const stitchPyramidTile = (
     indices: tile.mesh.indices.slice(),
   };
   const waterLevels = tile.waterLevels.slice();
-  const stitch = stitchTileBoundary(tile.coord, tile.gridRes, mesh, neighbors, lookup, waterLevels);
+  const roughness = tile.roughness.slice();
+  const shelterMasks = tile.shelterMasks.slice();
+  const dripMasks = tile.dripMasks.slice();
+  const wearMasks = tile.wearMasks.slice();
+  const stitch = stitchTileBoundary(tile.coord, tile.gridRes, mesh, neighbors, lookup, {
+    waterLevels,
+    roughness,
+    shelterMasks,
+    dripMasks,
+    wearMasks,
+  });
   if (stitch.stitchedEdges === 0 && stitch.stitchedCorners === 0) return tile;
   const heights = tile.heights.slice();
   const colors = tile.colors.slice();
@@ -1314,8 +1376,11 @@ export const stitchPyramidTile = (
     waterLevels,
     ridgeMasks,
     wetMasks,
+    shelterMasks,
+    dripMasks,
+    wearMasks,
     colors,
-    tile.roughness,
+    roughness,
     tile.materialIds,
   );
   const { boundsMin, boundsMax } = computeBounds(
@@ -1348,9 +1413,12 @@ export const stitchPyramidTile = (
     minHeights,
     maxHeights,
     waterLevels,
+    shelterMasks,
+    dripMasks,
+    wearMasks,
     slopes: tile.slopes,
     curvatures: tile.curvatures,
-    roughness: tile.roughness,
+    roughness,
     materialIds: tile.materialIds,
     coveredMask: tile.coveredMask,
     mesh,
@@ -1364,8 +1432,12 @@ export const stitchPyramidTile = (
     maxHeights,
     waterLevels,
     colors,
+    roughness,
     wetMasks,
     ridgeMasks,
+    shelterMasks,
+    dripMasks,
+    wearMasks,
     edges,
     boundsMin,
     boundsMax,
