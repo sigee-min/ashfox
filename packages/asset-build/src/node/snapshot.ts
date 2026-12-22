@@ -7,6 +7,7 @@ import {
   assertSourceBudget,
   isDeliveryPath,
   isSourcePath,
+  joinPackagePath,
   canonicalSourceNewlines,
   isDirectorySource,
   isStdLibraryLogicalPath,
@@ -14,6 +15,7 @@ import {
   MAX_WORKSPACE_FILES,
   MAX_WORKSPACE_SOURCE_BYTES,
   readDirectoryWorkspace,
+  type DirectoryFile,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
 import { digest, json } from '../shared/digest';
@@ -30,6 +32,7 @@ import { readStandalone } from './standalone';
 import {
   LOCAL_STD_ROOT,
   collectLocalStdOverrides,
+  collectWorldFixtureFiles,
   loadBundledStdLibrary,
   resolveStdLibraryFiles,
   type LocalStdOverrides,
@@ -264,6 +267,26 @@ const visitWorkspaceDirectory = (state: WorkspaceScanState, relative: string): v
   for (const entry of entries) visitWorkspaceEntry(state, relative, entry);
 };
 
+const appendWorldFixtureFiles = (
+  config: Snapshot['config'],
+  rawFiles: readonly DirectoryFile[],
+  localOverrides: LocalStdOverrides,
+): readonly DirectoryFile[] => {
+  const files = resolveStdLibraryFiles(rawFiles, undefined, localOverrides);
+  const byPath = new Map(files.map((f) => [f.path, f]));
+  const worlds = config.packages
+    .flatMap((p) => p.manifest.entries.map((e) => joinPackagePath(p.root, e.path)))
+    .filter((p) => /\bworld\b/.test(byPath.get(p)?.source ?? ''));
+  if (!worlds.length) return files;
+  const added = new Map<string, DirectoryFile>();
+  for (const entry of worlds)
+    for (const f of collectWorldFixtureFiles(config, files, entry, localOverrides))
+      if (!byPath.has(f.path)) added.set(f.path, f);
+  return added.size
+    ? [...files, ...[...added.values()].sort((a, b) => compareText(a.path, b.path))]
+    : files;
+};
+
 export const readSnapshot = (input: string): Snapshot => {
   const requested = path.resolve(input);
   const selectedFile = path.join(
@@ -290,7 +313,7 @@ export const readSnapshot = (input: string): Snapshot => {
   };
   visitWorkspaceDirectory(state, '');
   const localOverrides = state.localOverrides ?? collectLocalStdOverrides(root);
-  const files = resolveStdLibraryFiles(state.files, undefined, localOverrides);
+  const files = appendWorldFixtureFiles(config, state.files, localOverrides);
   const bundledLibraries = loadBundledStdLibrary();
   try {
     assertSourceBudget(files, bundledLibraries);

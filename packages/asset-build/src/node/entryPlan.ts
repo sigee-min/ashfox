@@ -212,7 +212,13 @@ const resolvePlannedEntry = (
   caches: PlanningCaches,
   soundBudget: SoundBudgetState,
 ): PlannedEntry => {
-  const { kind, paths: closurePaths } = requireEntryClosure(item.path, config.packages, metaByPath);
+  const { kind, paths: closurePaths } = requireEntryClosure(
+    item.path,
+    config.packages,
+    metaByPath,
+    config,
+    filesByPath,
+  );
   const subConfigJson = buildSubConfigJson(config, item.entry, item.path, new Set(closurePaths));
   const files = closurePaths.map((p) => filesByPath.get(p)!);
   const fileHashes = closurePaths.map((p) => fileHashByPath.get(p)!);

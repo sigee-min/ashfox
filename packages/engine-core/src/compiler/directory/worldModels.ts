@@ -1,7 +1,8 @@
+import { compareText } from '@ashfox/internal-contracts';
 import { worldModelBindings } from '../../../../../packages/library/sdk/spec/lifeModels';
 import type { CompiledModel } from '../../model/compiled';
 import { entryBucketViolation } from '../../project/directory/canonicalLayout';
-import { joinPackagePath } from '../../project/directory/closure';
+import { joinPackagePath, workspaceEntryDeclarations } from '../../project/directory/closure';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import type { AssetDeclarations } from '../../project/directory/declarations';
 import type { NativeSourceMetadata } from '../../project/directory/source';
@@ -83,23 +84,27 @@ const buildEffectiveStdLibrary = (
   return merged ?? virtualLibraries;
 };
 
-const resolveModelClosure = (
-  path: string,
-  source: string | undefined,
+const createModelClosureReader = (
+  config: DirectoryWorkspace,
   filesByPath: FilesByPath,
-  packages: DirectoryWorkspace['packages'],
-  getStdLibrary: () => ReadonlyMap<string, string> | undefined,
-): ReadonlyMap<string, DirectoryFile> => {
-  if (filesByPath.has(path)) {
-    const closure = collectHookModuleClosure([path], filesByPath, packages);
-    return new Map([...closure].map((file) => [file, filesByPath.get(file)!]));
-  }
-  if (source === undefined) return new Map();
-  const resolved = mergeVirtualLibraryFiles([{ path, source }], getStdLibrary(), (p, s) => ({
-    path: p,
-    source: s,
-  }));
-  return new Map(resolved.map((file) => [file.path, file]));
+  virtualLibraries?: ReadonlyMap<string, string>,
+) => {
+  const packages = withStandardAssets(config.packages, filesByPath.keys());
+  let stdLib: ReadonlyMap<string, string> | undefined;
+  return (path: string): ReadonlyMap<string, DirectoryFile> => {
+    if (filesByPath.has(path)) {
+      const closure = collectHookModuleClosure([path], filesByPath, packages);
+      return new Map([...closure].map((file) => [file, filesByPath.get(file)!]));
+    }
+    const source = readStdSource(path, filesByPath, virtualLibraries);
+    if (source === undefined) return new Map();
+    stdLib ??= buildEffectiveStdLibrary(filesByPath, virtualLibraries);
+    const resolved = mergeVirtualLibraryFiles([{ path, source }], stdLib, (p, s) => ({
+      path: p,
+      source: s,
+    }));
+    return new Map(resolved.map((file) => [file.path, file]));
+  };
 };
 
 const readStdSource = (
@@ -142,29 +147,14 @@ const createPropLoader = (
 ) => {
   const compiled = new Map<string, ModelCompileProduct[]>();
   const recorded = new Set<string>();
-  let stdLibrary: ReadonlyMap<string, string> | undefined;
-  let stdLibraryBuilt = false;
-  const getStdLibrary = () => {
-    if (!stdLibraryBuilt) {
-      stdLibraryBuilt = true;
-      stdLibrary = buildEffectiveStdLibrary(filesByPath, resources.virtualLibraries);
-    }
-    return stdLibrary;
-  };
+  const readClosure = createModelClosureReader(config, filesByPath, resources.virtualLibraries);
   for (const product of products) {
     const list = compiled.get(product.sourcePath) ?? [];
     list.push(product);
     compiled.set(product.sourcePath, list);
   }
-  const basePackages = withStandardAssets(config.packages, filesByPath.keys());
   const recordClosure = (path: string): ReadonlyMap<string, DirectoryFile> => {
-    const sources = resolveModelClosure(
-      path,
-      readStdSource(path, filesByPath, resources.virtualLibraries),
-      filesByPath,
-      basePackages,
-      getStdLibrary,
-    );
+    const sources = readClosure(path);
     if (onDeps && !recorded.has(path)) {
       recorded.add(path);
       onDeps(sources);
@@ -342,6 +332,14 @@ const pickModelProvider = (
   return stdPaths?.values().next().value;
 };
 
+const requiredWorldPropAssets = (target: DirectoryWorldPlan): Set<string> => {
+  const required = new Set(target.propModelSources.keys());
+  for (const { asset } of [...target.unit.pois, ...target.unit.scatters]) {
+    if (Object.hasOwn(target.fixtures, asset)) required.add(asset);
+  }
+  return required;
+};
+
 const bindWorldPropModels = (
   target: DirectoryWorldPlan,
   sourcePath: string,
@@ -350,10 +348,7 @@ const bindWorldPropModels = (
   getStdProviders: () => ReadonlyMap<string, ReadonlySet<string>>,
   load: (path: string) => readonly ModelCompileProduct[],
 ): { readonly bindings: WorldModels; readonly hasStdDressing: boolean } => {
-  const required = new Set(target.propModelSources.keys());
-  for (const { asset } of [...target.unit.pois, ...target.unit.scatters]) {
-    if (Object.hasOwn(target.fixtures, asset)) required.add(asset);
-  }
+  const required = requiredWorldPropAssets(target);
   const models = new Map<string, CompiledModel>();
   const profiles = new Map<string, ModelCompileProduct['assetProfile']>();
   const implicitModels = new Map<string, () => CompiledModel | undefined>();
@@ -393,6 +388,52 @@ const bindWorldPropModels = (
     }
   }
   return { bindings: { models, implicitModels, profiles }, hasStdDressing };
+};
+
+const pickFixturePaths = (
+  asset: string,
+  isReq: boolean,
+  target: DirectoryWorldPlan,
+  sourcePath: string,
+  binder: ReturnType<typeof createWorldPropBinder>,
+): readonly string[] => {
+  if (target.propModelSources.has(asset) || (!isReq && binder.providers.has(asset))) return [];
+  try {
+    const hit = pickModelProvider(
+      asset,
+      undefined,
+      binder.providers,
+      binder.getStdProviders,
+      sourcePath,
+      target.unit.look.span,
+    );
+    return hit ? [hit] : [];
+  } catch (error) {
+    if (isReq || !(error instanceof SourceFailureError)) throw error;
+    return (binder.providers.get(asset)?.size ?? 0) > 1
+      ? []
+      : [...(binder.getStdProviders().get(asset) ?? [])];
+  }
+};
+
+export const collectPlanFixtureFiles = (
+  config: DirectoryWorkspace,
+  filesByPath: FilesByPath,
+  target: DirectoryWorldPlan,
+  sourcePath: string,
+  resources: DirectoryResources,
+): readonly DirectoryFile[] => {
+  const required = requiredWorldPropAssets(target);
+  if (!required.size && !target.dressingAssets.size) return [];
+  const entries = workspaceEntryDeclarations(config).filter((i) => filesByPath.has(i.path));
+  const binder = createWorldPropBinder(config, filesByPath, resources, entries);
+  const readClosure = createModelClosureReader(config, filesByPath, resources.virtualLibraries);
+  const selected = new Map<string, DirectoryFile>();
+  for (const asset of new Set([...required, ...target.dressingAssets]))
+    for (const p of pickFixturePaths(asset, required.has(asset), target, sourcePath, binder))
+      if (!selected.has(p))
+        for (const [k, f] of readClosure(p)) if (isStdLibraryLogicalPath(k)) selected.set(k, f);
+  return [...selected.values()].sort((a, b) => compareText(a.path, b.path));
 };
 
 export const compileDirectoryModelsWithWorlds = <TProduct extends EntryProductBase>(

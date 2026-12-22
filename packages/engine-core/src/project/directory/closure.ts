@@ -176,12 +176,19 @@ const worldRoots = (packages: Packages, metaByPath: Metadata): readonly ClosureS
   return roots;
 };
 
+const pushExtraRoots = (q: ClosureStack, m: Metadata, extra?: readonly string[]) =>
+  extra?.forEach((p) => {
+    const meta = m.get(p);
+    if (meta) q.push({ path: p, meta, allowPkg: meta.kind === 'model' });
+  });
+
 import { growthPath } from '../world/contract';
 
 export const collectEntryClosure = (
   entryPath: string,
   packages: Packages,
   metaByPath: Metadata,
+  extraRoots?: readonly string[],
 ): EntryClosure => {
   const entry = metaByPath.get(entryPath);
   if (!entry) {
@@ -208,6 +215,7 @@ export const collectEntryClosure = (
   queue.push({ path: entryPath, meta: entry, allowPkg: entry.kind === 'model' });
   if (entry.kind === 'world') {
     for (const root of worldRoots(packages, metaByPath)) queue.push(root);
+    pushExtraRoots(queue, metaByPath, extraRoots);
   }
   const growthSelectors = entry.growthQueries?.map(({ kind, query }) => ({
     kind,

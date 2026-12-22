@@ -1,4 +1,5 @@
-import { testDressingIds } from '../../../../../packages/engine-core/tests/support/fixtures';
+import { kitReferences } from '../../../../../packages/engine-core/src/compiler/world/dressing/kits';
+import { testKits } from '../../../../../packages/engine-core/tests/support/fixtures';
 import { treeSource, kitSource } from '../../../../../packages/engine-core/tests/support/stamps';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -6,7 +7,14 @@ import { resolveWorkspaceImport } from '../../../../../packages/engine-core/src/
 import { testModelWorkspace } from '../../../../../packages/engine-core/tests/support/propbundle';
 import { writeFiles } from './observecheck';
 
-const props = testModelWorkspace([...testDressingIds, 'chicken', 'flock_bird']);
+const townKits = [...testKits.keys()].filter((k) =>
+  k.startsWith('library/std/world/dressing/kits.ashfox#'),
+);
+const props = testModelWorkspace([
+  ...kitReferences(testKits, townKits).fixtures,
+  'chicken',
+  'flock_bird',
+]);
 const standalonePropPaths = new Map(
   props.files.map(({ path: sourcePath }) => [
     sourcePath,

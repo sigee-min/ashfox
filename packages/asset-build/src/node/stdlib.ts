@@ -9,9 +9,11 @@ import {
   MAX_STD_FILES,
   virtualLibrarySpecifierFromPath,
   type DirectoryFile,
+  type DirectoryWorkspace,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure } from '../bundle/contract';
+import { toBuildFailure } from '../bundle/failure';
 import { readRegularFileBounded, type BoundedFile } from './boundedRead';
 import { contained, noLinks } from './paths';
 
@@ -260,6 +262,21 @@ const mergeStdLibraries = (
   }
   const sorted = [...merged.entries()].sort((a, b) => compareText(a[0], b[0]));
   return new Map(sorted);
+};
+
+export const collectWorldFixtureFiles = (
+  config: DirectoryWorkspace,
+  files: readonly DirectoryFile[],
+  entryPath: string,
+  localOverrides?: LocalStdOverrides,
+): readonly DirectoryFile[] => {
+  try {
+    const std = localOverrides && mergeStdLibraries(undefined, [localOverrides]);
+    const mod: typeof import('@ashfox/engine-core/exports/world') = require('@ashfox/engine-core/exports/world');
+    return mod.collectWorldFixtureFiles(config, files, entryPath, std);
+  } catch (error) {
+    throw toBuildFailure(error);
+  }
 };
 
 /** Injects transitively referenced virtual `std/*` files deterministically; local overrides win. */

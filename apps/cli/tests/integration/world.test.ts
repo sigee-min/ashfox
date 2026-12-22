@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isPngBytes, writeGreenvaleWorkspace } from './support/greenvale';
-import { commandOutput, runJson, withTempDir } from './support/observecheck';
+import { commandOutput, REPO_ROOT, runJson, withTempDir, writeFiles } from './support/observecheck';
 import { assertWorldPng } from './support/worldframe';
 
 const runTests = (): Promise<void> =>
@@ -10,6 +10,40 @@ const runTests = (): Promise<void> =>
     const docsRes = await runJson('docs', 'world', '--json');
     assert.equal(docsRes.ok, true);
     assert.equal(docsRes.result.topic, 'world');
+
+    const fixDir = path.join(temp, 'implicit-fixtures');
+    const fixWs = path.join(fixDir, '.ashfoxworkspace');
+    const std = (rel: string) =>
+      fs.readFileSync(path.join(REPO_ROOT, 'packages/library/std', rel), 'utf8');
+    const cfg =
+      '{"format":"ashfox-workspace","version":1,"name":"fx","packages":[{"name":"w","root":"assets/worlds","manifest":{"format":"ashfox-package","version":1,"dependencies":[],"modules":[],"entries":[{"name":"p","path":"p.ashfox"}]}}],"include":["assets/**/*.ashfox"],"ignore":[],"build":{"directory":"dist"},"exports":[]}';
+    const worldSrc =
+      'ashfox 1\nworld p {\nterrain { size = 64u; chunk_size = 64u; seed = 7; hydrology { rivers = 0; lakes = false; } }\nregion flat { landform = continent; at = (0, 0); radius = 48; elevation = 12; climate = temperate; blend = 0; }\npoi l { asset = modern_streetlight; at = (0.5, 0.5); }\npoi b { asset = modern_bench; at = (4, 0.5); }\nscatter s { asset = modern_bollard; biome = any; density = 0.25; min_spacing = 3; avoid = []; }\n}\n';
+    writeFiles(fixDir, { '.ashfoxworkspace': cfg, 'assets/worlds/p.ashfox': worldSrc });
+    const buildFix = async (...flags: string[]) => runJson('build', fixWs, '--json', ...flags);
+    const coldFix = await buildFix();
+    assert.equal(coldFix.ok, true);
+    writeFiles(fixDir, {
+      'library/std/asset/furniture/oak_chair.ashfox': `${std('asset/furniture/oak_chair.ashfox')}\n// x`,
+    });
+    const unusedFix = await buildFix();
+    assert.deepEqual(
+      [unusedFix.result.requestKey, unusedFix.result.bundleHash],
+      [coldFix.result.requestKey, coldFix.result.bundleHash],
+    );
+    const bollardPath = path.join(fixDir, 'library/std/asset/street/modern_bollard.ashfox');
+    writeFiles(fixDir, {
+      'library/std/asset/street/modern_bollard.ashfox': 'ashfox 1\nmodel modern_bollard { bad',
+    });
+    const badOverride = await commandOutput(['build', fixWs, '--json', '--no-cache'], {
+      timeout: 300000,
+    });
+    assert.notEqual(badOverride.status, 0);
+    assert.match(badOverride.stdout + badOverride.stderr, /modern_bollard/);
+    const bollard = std('asset/street/modern_bollard.ashfox');
+    fs.writeFileSync(bollardPath, bollard.replace('height = 1.6u;', 'height = 9.6u;'));
+    const ovFix = await buildFix();
+    assert.notEqual(ovFix.result.bundleHash, coldFix.result.bundleHash);
 
     const worldPath = writeGreenvaleWorkspace(temp);
     const checkRes = await runJson('check', worldPath, '--json', '--no-cache');

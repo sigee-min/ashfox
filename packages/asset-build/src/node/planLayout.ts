@@ -34,7 +34,7 @@ import {
   type DiskCacheContext,
   type NodeBuildOptions,
 } from './diskCache';
-import { loadBundledStdLibrary } from './stdlib';
+import { collectWorldFixtureFiles, loadBundledStdLibrary } from './stdlib';
 
 export { joinPackagePath, type DeclaredAssetKind as AssetEntryKind, type NativeSourceMetadata };
 
@@ -253,8 +253,17 @@ export const requireEntryClosure = (
   entryPath: string,
   packages: DirectoryWorkspace['packages'],
   metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
+  config?: DirectoryWorkspace,
+  filesByPath?: ReadonlyMap<string, DirectoryFile>,
 ) => {
-  const closure = collectEntryClosure(entryPath, packages, metaByPath);
+  const roots =
+    config &&
+    filesByPath &&
+    metaByPath.get(entryPath)?.kind === 'world' &&
+    [...filesByPath.keys()].some((p) => p.startsWith('library/std/asset/'))
+      ? collectWorldFixtureFiles(config, [...filesByPath.values()], entryPath).map((f) => f.path)
+      : undefined;
+  const closure = collectEntryClosure(entryPath, packages, metaByPath, roots);
   if (!closure.ok) {
     const { code, file, message } = closure.failure;
     throw failureFromDiagnostics([{ code, file, message }]);
@@ -278,6 +287,7 @@ export const narrowSnapshotToEntries = (
       ? undefined
       : createDiskCache(snapshot.root, toolchain, resolveBuildOptions(snapshot));
   const metaByPath = loadSourceMetadata(snapshot.files, cache);
+  const filesByPath = new Map(snapshot.files.map((f) => [f.path, f]));
   const keepEntryPaths = new Set<string>();
   const usedPaths = new Set<string>();
   const declared = new Set(workspaceEntryDeclarations(snapshot.config).map((item) => item.path));
@@ -286,7 +296,13 @@ export const narrowSnapshotToEntries = (
       throw failureFromDiagnostics([
         { code: 'source.entry', file: rel, message: `Undeclared entry: ${rel}` },
       ]);
-    const closure = requireEntryClosure(rel, snapshot.config.packages, metaByPath);
+    const closure = requireEntryClosure(
+      rel,
+      snapshot.config.packages,
+      metaByPath,
+      snapshot.config,
+      filesByPath,
+    );
     keepEntryPaths.add(rel);
     for (const p of closure.paths) usedPaths.add(p);
   }

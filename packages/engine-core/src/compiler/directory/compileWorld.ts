@@ -12,6 +12,8 @@ import {
 } from './compile';
 import {
   compileFailure,
+  createCameraLookup,
+  createDirectoryWorkspaceCache,
   entryTopKind,
   prepareWorkspaceInputs,
   type DirectoryCompilationOf,
@@ -21,6 +23,7 @@ import {
 import { planDirectoryWorld, type WorldDirectoryProduct } from './world';
 import {
   attachSingleWorldPropModels,
+  collectPlanFixtureFiles,
   compileDirectoryModelsWithWorlds,
   type PendingWorld,
 } from './worldModels';
@@ -126,7 +129,7 @@ export const prepareWorldWorkspaceEntry = (
     const prep = prepareWorkspaceInputs(
       configuration,
       files,
-      undefined,
+      createDirectoryWorkspaceCache(),
       virtualLibraries,
       settings,
     );
@@ -157,4 +160,18 @@ export const prepareWorldWorkspaceEntry = (
   } catch (error) {
     return compileFailure(error);
   }
+};
+
+export const collectWorldFixtureFiles = (
+  config: DirectoryWorkspace,
+  files: readonly DirectoryFile[],
+  entryPath: string,
+  virtualLibraries?: ReadonlyMap<string, string>,
+): readonly DirectoryFile[] => {
+  const filesByPath = new Map(files.map((f) => [f.path, f]));
+  if (!filesByPath.has(entryPath) || entryTopKind(entryPath, filesByPath) !== 'world') return [];
+  const cache = createDirectoryWorkspaceCache();
+  const plan = planDirectoryWorld(filesByPath, entryPath, config.packages, undefined, cache);
+  const res = { cameraFor: createCameraLookup(), cache, virtualLibraries };
+  return collectPlanFixtureFiles(config, filesByPath, plan, entryPath, res);
 };
