@@ -92,7 +92,7 @@ interface RiverTraceCtx extends WaterRegion {
   readonly preCarveHeights: Float32Array;
   readonly flow: Float32Array;
   readonly downstream: Int32Array;
-  readonly claimed: Uint8Array;
+  readonly claimed: Set<number>;
   readonly lakes: LakeSeed[];
   readonly size: number;
   readonly seaLevel: number;
@@ -141,7 +141,7 @@ const planRiverPath = (
 const riverTerminus = (cur: number, length: number, ctx: RiverTraceCtx): RiverEnd | null => {
   if (ctx.lakeMask[cur]) return { kind: 'water', idx: cur, height: ctx.heights[cur]! };
   if (hasSeaTerminus(cur, ctx)) return { kind: 'water', idx: cur, height: ctx.seaLevel };
-  if (length > 4 && ctx.claimed[cur])
+  if (length > 4 && ctx.claimed.has(cur))
     return { kind: 'confluence', idx: cur, height: ctx.heights[cur]! };
   return null;
 };
@@ -150,7 +150,7 @@ const claimRiverBank = (idx: number, ctx: RiverTraceCtx) => {
   const { claimed, gridSize, lockedPads, waterLevel } = ctx;
   for (const offset of [0, -1, 1, -gridSize, gridSize]) {
     const bank = idx + offset;
-    if (!lockedPads[bank] && waterLevel[bank]! > DRY_WATER_LEVEL) claimed[bank] = 1;
+    if (!lockedPads[bank] && waterLevel[bank]! > DRY_WATER_LEVEL) claimed.add(bank);
   }
 };
 
@@ -271,7 +271,7 @@ const pickRiversPass = (
     const sx = startIdx % ctx.gridSize;
     const sz = (startIdx - sx) / ctx.gridSize;
     const busy =
-      ctx.claimed[startIdx] ||
+      ctx.claimed.has(startIdx) ||
       state.picked.some(([px, pz]) => Math.hypot(px - sx, pz - sz) < minSep);
     if (busy) continue;
     const end = planRiverPath(startIdx, ctx, channel);
@@ -364,7 +364,7 @@ export const compileHydrology = (
       ...computeFlowAccum(filled, moisture, lockedPads, gridSize),
       hasChannel: false,
       preCarveHeights,
-      claimed: new Uint8Array(count),
+      claimed: new Set<number>(),
       lakes: seeds,
       size,
       seaLevel,
