@@ -79,18 +79,59 @@ const bx = { minX: 0, maxX: T, minZ: 0, maxZ: T };
 const cl = (seed: number) =>
   W.measureEcologyClustering(W.solveTileEcology(pfA, fl, t0, { seed }), bx).clarkEvansR;
 for (const seed of [1, 7, 42]) assert.ok(cl(seed) < 1);
+let pr = 0;
+const pfP: W.ParcelField = { ...pfA, sample: (x, z) => ((pr += 1), pfA.sample(x, z)) };
+const fBig = { ...sp, speciesId: 'big', spacing: T, source: src(35) };
+const fThin = { ...sp, speciesId: 'thin', spacing: 1, source: src(36) };
+const sp2 = { ...sp, speciesId: 'oak', layer: 2, source: src(21) };
+assert.equal(J(W.solveTileEcology(pfA, fl, t0, { gridStep: 1.75 })), J(veg));
+const ordA = W.solveTileEcology(pfA, [fl[0]!, sp2], t0);
+assert.equal(J(ordA), J(W.solveTileEcology(pfA, [sp2, fl[0]!], t0)));
+const negVeg = own.flatMap((t) => W.solveTileEcology(pfA, fl, t));
+for (let i = 0; i < negVeg.length; i += 1)
+  for (let j = i + 1; j < negVeg.length; j += 1) {
+    const [a, b] = [negVeg[i]!.position, negVeg[j]!.position];
+    assert.ok(Math.hypot(a[0] - b[0], a[2] - b[2]) >= sp.spacing - 1e-9);
+  }
+for (const [rs, g] of [
+  [fl, 0.5],
+  [fl, 0.35],
+  [[fBig], 1.5],
+] as const)
+  assert.ok(W.solveTileEcology(pfA, rs, t0, { gridStep: g }).every(okV));
 const h0 = ps[0]!,
   bR = { ...r0, id: 'x', allowBridge: false, source: src(31) },
   bS = { ...sp, spacing: 65, source: src(34) };
 const bP = (p: number, q: W.Vec2, l: number) =>
   Object.assign({}, h0, { id: 'x', priority: p, position: q, source: src(l) });
+const ecoT = (rs: readonly W.SpeciesRule[], t: W.TileAddress, o?: W.EcologyOptions) => () =>
+  W.solveTileEcology(pfP, rs, t, o);
 const bad = [
   ['duplicate_id', () => W.solveRouteField(terr, [r0, r0], { tileSize: T }), 1],
   ['route_water_blocked', () => W.solveRouteField(terr, [bR], { tileSize: T }), 31],
   ['parcel_overlap', () => W.solveParcelField(rfA, [h0, bP(1, h0.position, 32)]), 32],
   ['flooded_parcel', () => W.solveParcelField(rfA, [bP(10, pt(0, 20), 33)]), 33],
-  ['support_radius_exceeded', () => W.solveTileEcology(pfA, [bS], t0), 34],
+  ['support_radius_exceeded', ecoT([bS], t0), 34],
+  ['invalid_ecology_step', ecoT(fl, t0, { gridStep: 0 }), 20],
+  ['invalid_ecology_step', ecoT(fl, t0, { gridStep: -1 }), 20],
+  ['invalid_ecology_step', ecoT(fl, t0, { gridStep: NaN }), 20],
+  ['invalid_ecology_step', ecoT(fl, t0, { gridStep: Infinity }), 20],
+  ['invalid_ecology_step', ecoT(fl, t0, { gridStep: 1e-308 }), 20],
+  ['invalid_ecology_tile', ecoT(fl, { tx: 0, tz: 0, tileSize: 0 }), 20],
+  ['invalid_ecology_tile', ecoT(fl, { tx: 0, tz: 0, tileSize: NaN }), 20],
+  ['invalid_ecology_bounds', ecoT(fl, { tx: 1e15, tz: 0, tileSize: T }), 20],
+  ['invalid_ecology_bounds', ecoT(fl, { tx: -1e15, tz: 0, tileSize: T }), 20],
+  ['ecology_grid_budget_exceeded', ecoT(fl, t0, { gridStep: 0.3 }), 20],
+  ['ecology_grid_budget_exceeded', ecoT(fl, t0, { gridStep: 0.25 }), 20],
+  ['ecology_grid_budget_exceeded', ecoT(fl, t0, { gridStep: 0.001 }), 20],
+  ['ecology_grid_budget_exceeded', ecoT([fBig], t0, { gridStep: 1 }), 35],
+  [
+    'ecology_grid_budget_exceeded',
+    ecoT([fThin], { tx: 0, tz: 0, tileSize: 256 }, { gridStep: 1 }),
+    36,
+  ],
 ] as const;
 const okE = (c: string, l: number) => (e: unknown) =>
   e instanceof W.PcgConstraintError && e.code === c && e.source.line === l;
 for (const [c, fn, l] of bad) assert.throws(fn, okE(c, l));
+assert.equal(pr, 0);
