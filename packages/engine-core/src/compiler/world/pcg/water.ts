@@ -63,7 +63,6 @@ interface WaterSurfaceSample {
   readonly isLake: boolean;
   readonly river: number;
   readonly shore: number;
-  readonly depth: number;
   readonly level: number;
   readonly speed: number;
   readonly dirX: number;
@@ -88,20 +87,18 @@ const computeSurfaceState = (
   seaLevel: number,
   spillLevel: number,
   river: number,
-): { readonly level: number; readonly depth: number; readonly shore: number } => {
+): { readonly level: number; readonly shore: number } => {
   if (bed <= seaLevel) {
-    const depth = seaLevel - bed;
-    return { level: seaLevel, depth, shore: clamp01(1 - depth / 2.2) };
+    return { level: seaLevel, shore: clamp01(1 - (seaLevel - bed) / 2.2) };
   }
   if (spillLevel > bed + 0.25) {
-    const depth = spillLevel - bed;
-    return { level: spillLevel, depth, shore: clamp01(1 - depth / 2.2) };
+    return { level: spillLevel, shore: clamp01(1 - (spillLevel - bed) / 2.2) };
   }
   const seaShore = bed <= seaLevel + 2.5 ? clamp01(1 - (bed - seaLevel) / 2.5) : 0;
-  if (river <= 0) return { level: bed, depth: 0, shore: seaShore };
-  const level = Math.max(bed, spillLevel);
-  const depth = Math.max(level - bed, Math.min(3.5, 0.25 + river * 0.8));
-  return { level, depth, shore: Math.max(seaShore, clamp01(1 - river * 0.8)) };
+  if (river <= 0) return { level: bed, shore: seaShore };
+  const riverFill = Math.min(3.5, 0.25 + river * 0.8);
+  const level = Math.max(spillLevel, bed + riverFill);
+  return { level, shore: Math.max(seaShore, clamp01(1 - river * 0.8)) };
 };
 
 const computeWaterCell = (
@@ -129,14 +126,13 @@ const computeWaterCell = (
     riverFluxThreshold,
     sqrtThresh,
   );
-  const { level, depth, shore } = computeSurfaceState(bed, seaLevel, sum.spillLevel, river);
+  const { level, shore } = computeSurfaceState(bed, seaLevel, sum.spillLevel, river);
   const speed = isLake || gLen <= 1e-6 ? 0 : Math.min(8, Math.sqrt(fluxVal) * (0.2 + gLen));
   return {
     isOcean,
     isLake,
     river,
     shore,
-    depth,
     level,
     speed,
     dirX,
@@ -174,8 +170,9 @@ export const evaluateWaterTile = (
     for (let cx = 0; cx < tileVerts; cx += 1) {
       const wx = (originX + halo + cx) * cfg.cellSize;
       const c = cz * tileVerts + cx;
+      const bed = erosion.heights[c]!;
       const cell = computeWaterCell(
-        erosion.heights[c]!,
+        bed,
         erosion.surfaceFlux[c]!,
         summary,
         wx,
@@ -184,12 +181,13 @@ export const evaluateWaterTile = (
         threshold,
         sqrtThresh,
       );
+      const isWet = cell.isOcean || cell.isLake || cell.river > 0;
       oceanMask[c] = cell.isOcean ? 1 : 0;
       lakeMask[c] = cell.isLake ? 1 : 0;
       riverMask[c] = cell.river;
       shoreMask[c] = cell.shore;
-      waterDepth[c] = quantize(cell.depth, PCG_QUANT.water);
       waterLevel[c] = quantize(cell.level, PCG_QUANT.water);
+      waterDepth[c] = isWet ? quantize(Math.max(0, waterLevel[c]! - bed), PCG_QUANT.water) : 0;
       flowX[c] = quantize(cell.dirX * cell.speed, PCG_QUANT.flow);
       flowZ[c] = quantize(cell.dirZ * cell.speed, PCG_QUANT.flow);
       flowMag[c] = quantize(cell.speed, PCG_QUANT.flow);
