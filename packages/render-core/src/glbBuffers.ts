@@ -420,7 +420,8 @@ const negotiateResponseSize = (req: InflightEntry, response: Response): number |
 
 const runInflight = async (req: InflightEntry): Promise<void> => {
   try {
-    const response = await req.fetchFn(req.key, { signal: req.controller.signal });
+    const { fetchFn } = req;
+    const response = await fetchFn(req.key, { signal: req.controller.signal });
     if (req.controller.signal.aborted || req.waiters.size === 0) {
       void response.body?.cancel().catch(() => {});
       throw abortError();
