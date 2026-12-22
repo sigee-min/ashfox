@@ -15,7 +15,7 @@ export type PcgTileLevel = (typeof PCG_HLOD_LEVELS)[number];
 /** Each HLOD ancestor spans two quadtree levels (4x4 = 16 children). */
 export const PCG_LEVEL_RATIO = 4;
 const PCG_MAX_MATERIAL_WEIGHTS = 4;
-const CONTACT_RANGE_M = ART_DIRECTION_CONTACT.referenceScaleM;
+export const PCG_CONTACT_RANGE_M = ART_DIRECTION_CONTACT.referenceScaleM;
 
 /** Bounded point/cell sample from the shared PCG terrain, water and climate fields. */
 export interface PcgFieldSample {
@@ -75,6 +75,15 @@ export interface PcgMaterialWeight {
   readonly weight: number;
 }
 
+interface PcgWaterState {
+  readonly hasSurface: boolean;
+  readonly waterLevel: number;
+  readonly underwater: boolean;
+  readonly underwaterDepthM: number;
+  readonly distanceM: number;
+  readonly contact: number;
+}
+
 interface PcgWeathering {
   readonly contactDistanceM: number;
   readonly groundContact: number;
@@ -126,7 +135,8 @@ const sanitizeNormal = (raw: PcgVec3 | undefined): PcgVec3 | undefined => {
 /** Validates and clamps one field sample so downstream reduction stays bounded and fail-closed. */
 const sanitizeFieldSample = (raw: PcgFieldSample): PcgFieldSample => {
   const height = assertFinite(raw.height, 'height');
-  const waterLevel = assertFinite(raw.waterLevel, 'waterLevel');
+  const rawWaterLevel = assertFinite(raw.waterLevel, 'waterLevel');
+  const waterLevel = raw.hasWater === false ? height : rawWaterLevel;
   const minHeight =
     raw.minHeight === undefined ? height : Math.min(height, assertFinite(raw.minHeight, 'minY'));
   const materialId = clamp(Math.trunc(assertFinite(raw.materialId, 'materialId')), 0, 0xffff);
@@ -196,9 +206,9 @@ export const sampleBoundedField = (
 
 /** C1-smooth contact response over [0, 1 m] with zero extra moisture at and beyond 1 m. */
 const contactFalloff = (distanceM: number): number => {
-  if (!(distanceM < CONTACT_RANGE_M)) return 0;
+  if (!(distanceM < PCG_CONTACT_RANGE_M)) return 0;
   if (distanceM <= 0) return 1;
-  return 1 - smoothstep(0, CONTACT_RANGE_M, distanceM);
+  return 1 - smoothstep(0, PCG_CONTACT_RANGE_M, distanceM);
 };
 
 const resolveUpFacing = (sample: PcgFieldSample): number => {
@@ -222,19 +232,34 @@ const resolveGroundContact = (
   return { distanceM, contact: contactFalloff(distanceM) };
 };
 
-const resolveWaterContact = (
-  sample: PcgFieldSample,
-): {
-  readonly underwater: boolean;
-  readonly underwaterDepthM: number;
-  readonly distanceM: number;
-  readonly contact: number;
-} => {
-  if (sample.hasWater === false) {
-    return { underwater: false, underwaterDepthM: 0, distanceM: Infinity, contact: 0 };
+const dryWaterState = (height: number): PcgWaterState => ({
+  hasSurface: false,
+  waterLevel: height,
+  underwater: false,
+  underwaterDepthM: 0,
+  distanceM: Infinity,
+  contact: 0,
+});
+
+/** Canonical bounded physical water decision shared by weathering, meshes, bounds and reduction. */
+export const resolveWaterState = (sample: PcgFieldSample): PcgWaterState => {
+  if (sample.hasWater === false) return dryWaterState(sample.height);
+  if (sample.waterDistanceM !== undefined && sample.waterDistanceM > 0) {
+    const dy = Math.max(0, sample.height - sample.waterLevel);
+    const distanceM = Math.hypot(sample.waterDistanceM, dy);
+    return {
+      hasSurface: false,
+      waterLevel: sample.height,
+      underwater: false,
+      underwaterDepthM: 0,
+      distanceM,
+      contact: contactFalloff(distanceM),
+    };
   }
   if (sample.waterLevel > sample.height) {
     return {
+      hasSurface: true,
+      waterLevel: sample.waterLevel,
       underwater: true,
       underwaterDepthM: sample.waterLevel - sample.height,
       distanceM: 0,
@@ -243,13 +268,16 @@ const resolveWaterContact = (
   }
   // water.ts writes waterLevel === height as the dry sentinel unless hasWater is explicitly true.
   const hasSurface = sample.hasWater === true || sample.waterLevel < sample.height;
-  if (!hasSurface) {
-    return { underwater: false, underwaterDepthM: 0, distanceM: Infinity, contact: 0 };
-  }
-  const dy = Math.max(0, sample.height - sample.waterLevel);
-  const distanceM =
-    sample.waterDistanceM !== undefined ? Math.hypot(sample.waterDistanceM, dy) : dy;
-  return { underwater: false, underwaterDepthM: 0, distanceM, contact: contactFalloff(distanceM) };
+  if (!hasSurface) return dryWaterState(sample.height);
+  const distanceM = Math.max(0, sample.height - sample.waterLevel);
+  return {
+    hasSurface: true,
+    waterLevel: sample.waterLevel,
+    underwater: false,
+    underwaterDepthM: 0,
+    distanceM,
+    contact: contactFalloff(distanceM),
+  };
 };
 
 /**
@@ -271,7 +299,7 @@ const evaluateWeathering = (sample: PcgFieldSample) => {
   const nonWettable = surfaceState === 'glass' || surfaceState === 'water' || receptivity === 0;
 
   const ground = resolveGroundContact(sample);
-  const water = resolveWaterContact(sample);
+  const water = resolveWaterState(sample);
   const contactDistanceM = Math.min(ground.distanceM, water.distanceM);
 
   // Undersides (upFacing < 0) reject sky-borne rain and downward drip accumulation.

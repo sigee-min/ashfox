@@ -31,6 +31,7 @@ export interface PcgEdgeProfile {
   readonly res: number;
   readonly heights: Float32Array;
   readonly waterLevels: Float32Array;
+  readonly waterMask: Uint8Array;
   readonly ridgeMasks: Float32Array;
   readonly wetMasks: Float32Array;
   readonly shelterMasks: Float32Array;
@@ -76,6 +77,7 @@ export interface PcgSeamAudit {
 interface PcgEdgeSample {
   readonly height: number;
   readonly waterLevel: number;
+  readonly waterMask: number;
   readonly ridgeMask: number;
   readonly wetMask: number;
   readonly shelterMask: number;
@@ -89,6 +91,7 @@ interface PcgEdgeSample {
 
 interface PcgStitchGrids {
   readonly waterLevels: Float32Array;
+  readonly waterMask: Uint8Array;
   readonly roughness: Float32Array;
   readonly shelterMasks: Float32Array;
   readonly dripMasks: Float32Array;
@@ -182,6 +185,7 @@ export const extractEdgeProfile = (
   side: PcgEdgeSide,
   heightsGrid: Float32Array,
   waterGrid: Float32Array,
+  waterMaskGrid: Uint8Array,
   ridgeGrid: Float32Array,
   wetGrid: Float32Array,
   shelterGrid: Float32Array,
@@ -194,6 +198,7 @@ export const extractEdgeProfile = (
   const stride = res + 1;
   const heights = new Float32Array(stride);
   const waterLevels = new Float32Array(stride);
+  const waterMask = new Uint8Array(stride);
   const ridgeMasks = new Float32Array(stride);
   const wetMasks = new Float32Array(stride);
   const shelterMasks = new Float32Array(stride);
@@ -208,6 +213,7 @@ export const extractEdgeProfile = (
     const i = gz * stride + gx;
     heights[u] = heightsGrid[i]!;
     waterLevels[u] = waterGrid[i]!;
+    waterMask[u] = waterMaskGrid[i]!;
     ridgeMasks[u] = ridgeGrid[i]!;
     wetMasks[u] = wetGrid[i]!;
     shelterMasks[u] = shelterGrid[i]!;
@@ -228,6 +234,7 @@ export const extractEdgeProfile = (
     res,
     heights,
     waterLevels,
+    waterMask,
     ridgeMasks,
     wetMasks,
     shelterMasks,
@@ -247,9 +254,17 @@ const sampleEdgeAt = (edge: PcgEdgeProfile, worldU: number): PcgEdgeSample => {
   const i1 = i0 + 1;
   const t = clamped - i0;
   const lerp = (arr: Float32Array, o0: number, o1: number) => arr[o0]! + (arr[o1]! - arr[o0]!) * t;
+  const height = lerp(edge.heights, i0, i1);
+  const w0 = edge.waterMask[i0]! * (1 - t);
+  const w1 = edge.waterMask[i1]! * t;
+  const wSum = w0 + w1;
+  const waterMask = wSum > 0.5 ? 1 : 0;
+  const waterLevel =
+    waterMask === 1 ? (edge.waterLevels[i0]! * w0 + edge.waterLevels[i1]! * w1) / wSum : height;
   return {
-    height: lerp(edge.heights, i0, i1),
-    waterLevel: lerp(edge.waterLevels, i0, i1),
+    height,
+    waterLevel,
+    waterMask,
     ridgeMask: lerp(edge.ridgeMasks, i0, i1),
     wetMask: lerp(edge.wetMasks, i0, i1),
     shelterMask: lerp(edge.shelterMasks, i0, i1),
@@ -410,6 +425,7 @@ export const stitchTileBoundary = (
     const dy = writeStitchedVertex(idx, sample, mesh.positions, mesh.colors, mesh.weatherAux);
     if (grids) {
       grids.waterLevels[idx] = sample.waterLevel;
+      grids.waterMask[idx] = sample.waterMask;
       grids.roughness[idx] = sample.roughness;
       grids.shelterMasks[idx] = sample.shelterMask;
       grids.dripMasks[idx] = sample.dripMask;
