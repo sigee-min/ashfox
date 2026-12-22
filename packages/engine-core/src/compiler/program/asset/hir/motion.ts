@@ -246,16 +246,59 @@ const readGaitFields = (
         : `Gait property "${key}" is inactive on preset "${kind}"; remove it or choose a compatible preset.`,
     );
   }
+  const speedProp = p.get('speed');
+  const strideProp = p.get('stride');
+  const conflict =
+    speedProp && strideProp && !inactive.has('speed') && !inactive.has('stride')
+      ? speedProp.span.start.offset > strideProp.span.start.offset
+        ? (['speed', 'stride', speedProp] as const)
+        : (['stride', 'speed', strideProp] as const)
+      : null;
+  if (conflict)
+    s.badProp(
+      conflict[2].span,
+      `Gait property "${conflict[0]}" conflicts with "${conflict[1]}"; specify only one of "speed" or "stride".`,
+    );
   const fields = readProps(
     s,
     p,
-    GAIT_SCALARS.filter(([key]) => !inactive.has(key)),
+    GAIT_SCALARS.filter(([key]) => !inactive.has(key) && key !== conflict?.[0]),
   );
   if (!inactive.has('direction')) {
     const direction = readGaitDirection(s, p);
     if (direction) fields.direction = direction;
   }
-  return fields;
+  return { fields, inactive };
+};
+
+const resolveGaitFeet = (
+  s: LowerScope,
+  p: ReadonlyMap<string, AssetPropertyDecl>,
+  rig: TypedRigContract,
+  gaitSpan: SourceSpan,
+): Record<GaitFootRole, string | null> => {
+  const feet = {} as Record<GaitFootRole, string | null>;
+  for (const role of GAIT_FOOT_ROLES) {
+    const id = resolveGaitId(s, p, role, rig, 'ik_limb', gaitSpan);
+    feet[role] = id;
+    if (id !== null) checkIkLimb(s, rig, id, p.get(role)?.span ?? gaitSpan);
+  }
+  if (feet.foot_l !== null && feet.foot_l === feet.foot_r) {
+    const leftProp = p.get('foot_l');
+    const rightProp = p.get('foot_r');
+    const offendingRole: GaitFootRole =
+      rightProp && (!leftProp || rightProp.span.start.offset > leftProp.span.start.offset)
+        ? 'foot_r'
+        : 'foot_l';
+    const otherRole: GaitFootRole = offendingRole === 'foot_r' ? 'foot_l' : 'foot_r';
+    s.issue(
+      p.get(offendingRole)?.span ?? gaitSpan,
+      'asset.duplicate-ik-limb',
+      `Gait role "${offendingRole}" aliases "${otherRole}" on ik_limb "${feet[offendingRole]}"; bind distinct limbs or set one role to none.`,
+    );
+    feet[offendingRole] = null;
+  }
+  return feet;
 };
 
 const buildGaitSpec = (
@@ -274,14 +317,10 @@ const buildGaitSpec = (
       if (role === 'pelvis') checkJointChannel(s, rig, id, 'position', span);
     }
   }
-  const feet = {} as Record<GaitFootRole, string | null>;
-  for (const role of GAIT_FOOT_ROLES) {
-    const id = resolveGaitId(s, p, role, rig, 'ik_limb', gait.span);
-    feet[role] = id;
-    if (id !== null) checkIkLimb(s, rig, id, p.get(role)?.span ?? gait.span);
-  }
-  const fields = readGaitFields(s, p, gait.kind);
+  const feet = resolveGaitFeet(s, p, rig, gait.span);
+  const { fields, inactive } = readGaitFields(s, p, gait.kind);
   for (const [propKey, outKey, side] of GAIT_STRINGS) {
+    if (inactive.has(propKey)) continue;
     const prop = p.get(propKey);
     let text: string | null | undefined;
     if (prop !== undefined)
@@ -294,7 +333,7 @@ const buildGaitSpec = (
             );
     if (text === null) continue;
     if (text !== undefined) fields[outKey] = text;
-    if (side !== null && (prop || gait.kind !== 'avian_glide')) {
+    if (side !== null) {
       const id = text ?? GAIT_DEFAULT_FOOT_ANCHORS[side];
       if (!hasAnchorOrJoint(rig, id))
         s.badProp(
