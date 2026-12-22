@@ -10,7 +10,14 @@ import type {
   WorkspaceCueModelTarget,
   WorkspaceEntrySelector,
 } from '@ashfox/engine-core/exports/nonWorld';
-import type { WorldImportOwner, WorldImportSources } from './worldImports';
+import type {
+  BuildWorldSidecarReply,
+  BuildWorldSidecarTaskInput,
+  WorldImportOwner,
+  WorldImportSources,
+  WorldSidecarTaskRunner,
+} from './worldImports';
+export type { WorldSidecarTaskRunner };
 import {
   BuildFailure,
   type Artifact,
@@ -20,7 +27,7 @@ import {
 import type { DeliveryTarget, ProductKind } from '../bundle/delivery/contract';
 import { assertSoundGate } from '../bundle/delivery/sound';
 import { failureMessage } from '../bundle/failure';
-import { collectOwnedTransfers } from './workerPool';
+import { collectOwnedTransfers, type WorkerEventEmitter } from './workerPool';
 
 export type TargetExportSpec = DeliveryTarget & Readonly<{ directory: string }>;
 
@@ -70,7 +77,8 @@ export interface BuildWorldTaskInput extends TargetTaskBase {
   readonly chunkWorkers?: number;
 }
 
-export type EntryWorkerTaskInput = NonWorldWorkerTaskInput | BuildWorldTaskInput;
+export type EntryWorkerTaskInput =
+  NonWorldWorkerTaskInput | BuildWorldTaskInput | BuildWorldSidecarTaskInput;
 
 type WorkerBuildKind = Exclude<ProductKind, 'sound' | 'world'>;
 
@@ -86,11 +94,14 @@ type BuildEntryReply = {
   };
 }[WorkerBuildKind];
 
-export interface BuildWorldReply {
-  readonly kind: 'build-world';
+export interface WorldImportsEvent {
   readonly models: readonly WorldModelBinding[];
   readonly structures: readonly string[];
   readonly entryImports: WorldImportOwner['source']['entryImports'];
+}
+
+export interface BuildWorldReply extends WorldImportsEvent {
+  readonly kind: 'build-world';
   readonly productKind: 'world';
   readonly metadata: MetadataByKind['world'];
   readonly targets: readonly { readonly targetName: string; readonly files: readonly Artifact[] }[];
@@ -112,10 +123,12 @@ export type NonWorldWorkerTaskResult =
     }
   | BuildEntryReply;
 
-export type EntryWorkerTaskResult = NonWorldWorkerTaskResult | BuildWorldReply;
+export type EntryWorkerTaskResult =
+  NonWorldWorkerTaskResult | BuildWorldReply | BuildWorldSidecarReply;
 
 export type WorldNpcCompilerFactory = (
   signal?: AbortSignal,
+  runSidecar?: WorldSidecarTaskRunner,
 ) => (
   world: WorldImportOwner,
   models: readonly WorldModelBinding[],
@@ -124,6 +137,7 @@ export type WorldNpcCompilerFactory = (
 
 export type WorldStructureCompilerFactory = (
   signal?: AbortSignal,
+  runSidecar?: WorldSidecarTaskRunner,
 ) => (
   world: WorldImportOwner,
   structureIds: readonly string[],
@@ -188,12 +202,15 @@ export function* replyNonWorldByteViews(
 }
 
 export const startEntryPoolWorker = <TTask, TResult>(
-  execute: (task: TTask) => Promise<TResult>,
+  execute: (task: TTask, emitEvent?: WorkerEventEmitter) => Promise<TResult>,
   byteViews: (value: TResult) => Iterable<Uint8Array>,
 ): void => {
   if (!parentPort) return;
   parentPort.on('message', (msg: { id: number; payload: TTask }) => {
-    void execute(msg.payload).then(
+    const emitEvent: WorkerEventEmitter = (event, value) => {
+      parentPort!.postMessage({ id: msg.id, event, value });
+    };
+    void execute(msg.payload, emitEvent).then(
       (value) => {
         parentPort!.postMessage(
           { id: msg.id, ok: true, value },
