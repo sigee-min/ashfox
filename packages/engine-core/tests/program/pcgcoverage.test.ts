@@ -88,12 +88,38 @@ assert.deepEqual(T.encodePcgCanonicalJson(covA), T.encodePcgCanonicalJson(covS))
 assert.equal(covB.nodesVisited, covA.nodesVisited);
 
 const sr = scenarios.find((s) => s.id === 'steady_rest')!;
+const maS = scenarios.find((s) => s.id === 'multi_anchor')!;
 const srB = { ...sr.budgets, maxResidentBytes: 4096 };
-for (const cap of [-1, NaN, 1.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
-  assert.throws(() =>
-    R.createPcgResidencyState({ ...srB, maxResidentBytes: cap }, sr.policy, sr.source),
-  );
+let srcCalls = 0;
+const guardSrc: R.PcgResidencySource = {
+  tileByteLength: (a) => ((srcCalls += 1), sr.source.tileByteLength(a)),
+  placementsForCell: (c) => ((srcCalls += 1), sr.source.placementsForCell!(c)),
+};
+for (const [field, ev] of [
+  ['maxResidentBytes', null],
+  ['maxRequestsPerTick', 'request_issued'],
+  ['maxUploadsPerTick', 'uploaded'],
+  ['maxSpawnsPerTick', 'spawned'],
+  ['maxEvictionsPerTick', 'evicted'],
+] as const) {
+  for (const val of [-1, NaN, 0.5, 1.5, Infinity, -Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(
+      () => R.createPcgResidencyState({ ...srB, [field]: val }, sr.policy, guardSrc),
+      /must be a finite nonnegative safe integer/,
+    );
+  }
+  const negZero = R.createPcgResidencyState({ ...maS.budgets, [field]: -0 }, maS.policy, guardSrc);
+  assert.ok(Object.is(negZero.budgets[field], 0), `${field}=-0 normalized`);
+  if (!ev) continue;
+  for (const lim of [0, 1]) {
+    const tr = V.runPcgTrajectory({ ...maS, budgets: { ...maS.budgets, [field]: lim } }, 0);
+    const maxHits: number = Math.max(
+      ...tr.ticks.map((t) => t.transitions.filter((x) => x.event === ev).length),
+    );
+    assert.equal(maxHits, lim, `${field}=${lim} actual ${ev}`);
+  }
 }
+assert.equal(srcCalls, 0);
 for (const [b0, b1, ord, expBytes, expPending, expEv] of [
   [-4096, 8192, [0, 1], 0, 0, 'request_failed'],
   [-4096, 8192, [1, 0], 0, 0, 'request_failed'],

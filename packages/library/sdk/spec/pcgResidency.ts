@@ -26,6 +26,7 @@ import {
   type PcgCoord2,
   type PcgTileAddress,
 } from './pcgTile.ts';
+import { isWireWhole } from './wire.ts';
 
 export type PcgResourceKind = 'tile' | 'placement' | 'interior';
 
@@ -212,32 +213,41 @@ const EMPTY_COMMIT: PcgCoverageCommit = Object.freeze({
   nodesVisited: 0,
 });
 
-const isValidByteCount = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const isValidCount = (value: unknown): value is number => isWireWhole(value, 0);
+
+const requireBudgetCount = (name: string, value: number): number => {
+  if (!isValidCount(value)) {
+    failPcg(`${name} must be a finite nonnegative safe integer`);
+  }
+  return pcgNormZero(value);
+};
 
 const isAdmissibleByteLength = (
   byteLength: unknown,
   maxResidentBytes: number,
 ): byteLength is number =>
-  isValidByteCount(maxResidentBytes) &&
-  isValidByteCount(byteLength) &&
-  byteLength <= maxResidentBytes;
+  isValidCount(maxResidentBytes) && isValidCount(byteLength) && byteLength <= maxResidentBytes;
 
 export const createPcgResidencyState = (
   budgets: PcgResidencyBudgets,
   policy: PcgCoveragePolicy,
   source: PcgResidencySource,
 ): PcgResidencyState => {
-  if (!isValidByteCount(budgets.maxResidentBytes)) {
-    failPcg('maxResidentBytes must be a finite nonnegative safe integer');
-  }
+  const maxRequestsPerTick = requireBudgetCount('maxRequestsPerTick', budgets.maxRequestsPerTick);
+  const maxUploadsPerTick = requireBudgetCount('maxUploadsPerTick', budgets.maxUploadsPerTick);
+  const maxSpawnsPerTick = requireBudgetCount('maxSpawnsPerTick', budgets.maxSpawnsPerTick);
+  const maxEvictionsPerTick = requireBudgetCount(
+    'maxEvictionsPerTick',
+    budgets.maxEvictionsPerTick,
+  );
+  const maxResidentBytes = requireBudgetCount('maxResidentBytes', budgets.maxResidentBytes);
   return {
     budgets: {
-      maxRequestsPerTick: budgets.maxRequestsPerTick,
-      maxUploadsPerTick: budgets.maxUploadsPerTick,
-      maxSpawnsPerTick: budgets.maxSpawnsPerTick,
-      maxEvictionsPerTick: budgets.maxEvictionsPerTick,
-      maxResidentBytes: pcgNormZero(budgets.maxResidentBytes),
+      maxRequestsPerTick,
+      maxUploadsPerTick,
+      maxSpawnsPerTick,
+      maxEvictionsPerTick,
+      maxResidentBytes,
       baseRetryBackoffTicks: budgets.baseRetryBackoffTicks ?? 1,
       maxRetryBackoffTicks: budgets.maxRetryBackoffTicks ?? 16,
       evictAfterIdleTicks: budgets.evictAfterIdleTicks ?? 2,
@@ -1054,7 +1064,7 @@ export function auditPcgResidency(state: PcgResidencyState): {
 } {
   const coverAudit = auditPcgCoverage(state.commit);
   const cap = state.budgets.maxResidentBytes;
-  const byteSum = isValidByteCount(cap) ? sumRetainedBytes(state, cap) : undefined;
+  const byteSum = isValidCount(cap) ? sumRetainedBytes(state, cap) : undefined;
   const byteAccountingOk =
     byteSum !== undefined &&
     isAdmissibleByteLength(state.residentBytes, cap) &&
