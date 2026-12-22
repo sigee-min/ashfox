@@ -71,24 +71,34 @@ export async function run() {
   const px = new Uint8Array(4), prevAuto = renderer.autoClear; renderer.autoClear = false;
   const gAt = (x: number, y: number) => { gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return px[1]!; };
   let scissorOk = true;
+  const v4 = new THREE.Vector4(), ctrl = new THREE.WebGLRenderer({ antialias: false }), cSc = mkRt(32, 32), cGl = ctrl.getContext() as WebGL2RenderingContext;
+  const snap = (r: THREE.WebGLRenderer, gg: WebGL2RenderingContext) => [r.getRenderTarget() ? 1 : 0, ...Array.from(gg.getParameter(gg.VIEWPORT) as Int32Array), ...r.getViewport(v4).toArray(), ...r.getCurrentViewport(v4).toArray(), ...Array.from(gg.getParameter(gg.SCISSOR_BOX) as Int32Array), ...r.getScissor(v4).toArray(), gg.isEnabled(gg.SCISSOR_TEST) ? 1 : 0, r.getScissorTest() ? 1 : 0].join(',');
   for (const dpr of [1, 1.5, 2]) {
-    renderer.setPixelRatio(dpr); renderer.setSize(32, 32);
     const rBox = [1, 3, 5, 7].map((v) => Math.round(v * dpr)), fBox = [1, 3, 5, 7].map((v) => Math.floor(v * dpr));
     for (const onTarget of [false, true]) for (const afterBind of [false, true]) {
       const exp = onTarget ? (afterBind ? rBox : [1, 3, 5, 7]) : (afterBind ? rBox : fBox);
+      const init = (r: THREE.WebGLRenderer, t: THREE.WebGLRenderTarget) => {
+        r.setPixelRatio(dpr); r.setSize(32, 32);
+        if (onTarget) { t.scissorTest = !afterBind; t.scissor.set(afterBind ? 0 : 1, afterBind ? 0 : 3, afterBind ? 32 : 5, afterBind ? 32 : 7); if (!afterBind) { r.setViewport(7, 8, 15, 17); r.setScissor(3, 4, 9, 11); r.setScissorTest(false); } r.setRenderTarget(t); }
+        else if (!afterBind) { r.setViewport(1, 2, 30, 40); r.setScissor(1, 3, 5, 7); r.setScissorTest(true); r.setRenderTarget(null); }
+        if (afterBind) { if (!onTarget) r.setRenderTarget(null); r.setViewport(1, 2, 30, 40); r.setScissor(1, 3, 5, 7); r.setScissorTest(true); }
+      };
       for (const boom of [false, true]) {
-        if (onTarget) { sc.scissorTest = !afterBind; sc.scissor.set(afterBind ? 0 : 1, afterBind ? 0 : 3, afterBind ? 32 : 5, afterBind ? 32 : 7); renderer.setRenderTarget(sc); }
-        else if (!afterBind) { renderer.setScissor(1, 3, 5, 7); renderer.setScissorTest(true); renderer.setRenderTarget(null); }
-        if (afterBind) { if (!onTarget) renderer.setRenderTarget(null); renderer.setScissor(1, 3, 5, 7); renderer.setScissorTest(true); }
-        try { withRenderPassState(renderer, () => withRenderPassState(renderer, () => { renderer.setRenderTarget(m0); renderer.setScissor(0, 0, 2, 2); renderer.setScissorTest(false); if (boom) throw new Error('t'); })); } catch {}
+        init(renderer, sc); init(ctrl, cSc);
+        const want = snap(ctrl, cGl);
+        try { withRenderPassState(renderer, () => withRenderPassState(renderer, () => { renderer.setRenderTarget(onTarget ? null : m0); renderer.setViewport(4, 5, 6, 7); renderer.setScissor(0, 0, 2, 2); renderer.setScissorTest(false); if (boom) throw new Error('t'); })); } catch {}
+        const s0 = snap(renderer, gl), s1 = (withRenderPassState(renderer, () => {}), snap(renderer, gl));
         const sb = oGet(gl.SCISSOR_BOX) as Int32Array;
         withRenderPassState(renderer, () => { renderer.setScissorTest(false); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); });
         renderer.render(qScene, qCam);
-        scissorOk = scissorOk && oEn(gl.SCISSOR_TEST) && exp.every((v, i) => sb[i] === v) && renderer.getRenderTarget() === (onTarget ? sc : null)
+        const pxOk = oEn(gl.SCISSOR_TEST) && exp.every((v, i) => sb[i] === v) && renderer.getRenderTarget() === (onTarget ? sc : null)
           && gAt(exp[0]!, exp[1]!) > 200 && gAt(exp[0]! - 1, exp[1]!) === 0 && gAt(exp[0]! + exp[2]! - 1, exp[1]! + exp[3]! - 1) > 200 && gAt(exp[0]! + exp[2]!, exp[1]!) === 0;
+        renderer.setRenderTarget(null); ctrl.setRenderTarget(null);
+        scissorOk = scissorOk && s0 === want && s1 === want && snap(renderer, gl) === snap(ctrl, cGl) && pxOk;
       }
     }
   }
+  cSc.depthTexture?.dispose(); cSc.dispose(); ctrl.dispose();
   const dst = mkRt(32, 32), fDst = (renderer.setRenderTarget(dst), (renderer.properties.get(dst) as { __webglFramebuffer: WebGLFramebuffer }).__webglFramebuffer);
   gl.clearBufferfv(gl.DEPTH, 0, [0.9]); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
   renderer.setRenderTarget(src); gl.clearBufferfv(gl.DEPTH, 0, [0.25]);
