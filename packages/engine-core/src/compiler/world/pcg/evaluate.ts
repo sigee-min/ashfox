@@ -30,7 +30,7 @@ import {
   digestCanonical,
 } from './plan';
 import { solveRouteField } from './routes';
-import { type PcgWaterTile, evaluateWaterTile } from './water';
+import { type PcgWaterTile, evaluateWaterTile, resolveRiverFluxThreshold } from './water';
 
 const UTF8 = new TextEncoder();
 
@@ -54,9 +54,6 @@ interface ResolvedPcgEvaluateOptions {
   readonly onRead?: (ev: PcgReadEvent) => void;
 }
 
-// Matches evaluateWaterTile's default parameter in water.ts.
-const DEFAULT_RIVER_FLUX_THRESHOLD = 4.5;
-
 /** Resolves and validates semantic evaluation inputs once for both cache checks and evaluation. */
 export const resolvePcgEvaluateOptions = (
   plan: PcgRegionPlan,
@@ -65,9 +62,7 @@ export const resolvePcgEvaluateOptions = (
 ): ResolvedPcgEvaluateOptions => {
   const supportRadius = assertSupportedRadius(options.supportRadius ?? plan.supportRadius, subject);
   assertSupportedRadius(plan.tileConfig.halo, `${plan.worldId}.tileConfig.halo`);
-  const riverFluxThreshold = pcgNormZero(
-    options.riverFluxThreshold ?? DEFAULT_RIVER_FLUX_THRESHOLD,
-  );
+  const riverFluxThreshold = resolveRiverFluxThreshold(options.riverFluxThreshold, subject);
   return {
     supportRadius,
     riverFluxThreshold,
@@ -395,6 +390,20 @@ const sampleSurfaceAt = (
   };
 };
 
+const digestIdEntries = (ids: readonly string[], digests: ReadonlyMap<string, string>): string =>
+  digestCanonical(ids.map((id) => [id, digests.get(id) ?? '']));
+
+/** Computes the one-ring support digests shared by tile evaluation and cache validation. */
+export const computeOneRingSupportDigests = (
+  plan: PcgRegionPlan,
+  ids: ReturnType<typeof collectOneRingIds>,
+): Pick<PcgSupportDigest, 'routes' | 'parcels' | 'caves' | 'archetypes'> => ({
+  routes: digestIdEntries(ids.routeIds, plan.inputDigests.routes),
+  parcels: digestIdEntries(ids.parcelIds, plan.inputDigests.parcels),
+  caves: digestIdEntries(ids.caveIds, plan.inputDigests.caves),
+  archetypes: archetypeSupportDigest(plan, ids.parcelIds.length),
+});
+
 const computeTileDigests = (
   plan: PcgRegionPlan,
   coord: PcgFieldTileCoord,
@@ -415,24 +424,15 @@ const computeTileDigests = (
   vegetation: readonly VegetationPlacement[],
   waterInputDigest: string,
 ): { readonly supportDigest: PcgSupportDigest; readonly outputDigest: string } => {
-  const routesHash = digestCanonical(
-    ids.routeIds.map((id) => [id, plan.inputDigests.routes.get(id) ?? '']),
-  );
-  const parcelsHash = digestCanonical(
-    ids.parcelIds.map((id) => [id, plan.inputDigests.parcels.get(id) ?? '']),
-  );
-  const cavesHash = digestCanonical(
-    ids.caveIds.map((id) => [id, plan.inputDigests.caves.get(id) ?? '']),
-  );
-  const archetypesHash = archetypeSupportDigest(plan, ids.parcelIds.length);
+  const oneRing = computeOneRingSupportDigests(plan, ids);
   const supportDigest: PcgSupportDigest = {
     macroPad: macroDigest,
     summary: plan.inputDigests.macroSummary,
-    routes: routesHash,
-    parcels: parcelsHash,
-    caves: cavesHash,
+    routes: oneRing.routes,
+    parcels: oneRing.parcels,
+    caves: oneRing.caves,
     ecology: plan.inputDigests.species,
-    archetypes: archetypesHash,
+    archetypes: oneRing.archetypes,
     water: waterInputDigest,
     combined: pcgSha256Hex(
       UTF8.encode(
@@ -442,11 +442,11 @@ const computeTileDigests = (
           plan.inputDigests.config,
           macroDigest,
           plan.inputDigests.macroSummary,
-          routesHash,
-          parcelsHash,
-          cavesHash,
+          oneRing.routes,
+          oneRing.parcels,
+          oneRing.caves,
           plan.inputDigests.species,
-          archetypesHash,
+          oneRing.archetypes,
           waterInputDigest,
         ].join('|'),
       ),
