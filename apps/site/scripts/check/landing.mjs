@@ -3,7 +3,7 @@ import path from 'node:path';
 import { escapeHtml } from '@ashfox/internal-contracts';
 import { siteMessages } from '../../src/messages.mjs';
 import { agentGuideUrl } from '../../src/templates/shell.mjs';
-import { attribute, exists, shortDigest } from './fs.mjs';
+import { attribute, exists, shortDigest, walk } from './fs.mjs';
 
 const REQUIRED_LANDING_MARKUP = [
   'class="landing-page"',
@@ -69,6 +69,18 @@ export const checkLandingAndStudioPages = async ({
     failures.push('Missing content-hashed viewer js');
   else if (!viewer.endsWith(`-${shortDigest(await readFile(path.join(outputRoot, viewer)))}.js`))
     failures.push('Stale viewer js fingerprint');
+  const scriptDir = path.join(outputRoot, 'static');
+  for (const file of (await walk(scriptDir)).filter((f) => f.endsWith('.js'))) {
+    const src = await readFile(file, 'utf8');
+    for (const [, rel] of src.matchAll(/new URL\(["'](\.\/[^"']+)["']/g)) {
+      const sibling = path.join(path.dirname(file), rel);
+      if (!(await exists(sibling))) {
+        failures.push(
+          `${path.relative(outputRoot, file)}: missing sibling asset ${path.relative(outputRoot, sibling)}`,
+        );
+      }
+    }
+  }
   for (const href of landingHtml.match(
     /\/media\/catalog\/worlds\/[^"?]+\/window\.world\.json\?v=[a-f0-9]{12}/g,
   ) ?? []) {
@@ -139,6 +151,14 @@ export const checkLandingCopyAndHeaders = async ({
     );
   }
   for (const [pattern, msg] of [
+    [
+      /\/static\/basis_transcoder\.js\r?\n\s+!\s*Cache-Control\r?\n\s+Content-Type:\s*text\/javascript;\s*charset=utf-8\r?\n\s+Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate/u,
+      'MIME and revalidation for /static/basis_transcoder.js',
+    ],
+    [
+      /\/static\/basis_transcoder\.wasm\r?\n\s+!\s*Cache-Control\r?\n\s+Content-Type:\s*application\/wasm\r?\n\s+Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate/u,
+      'MIME and revalidation for /static/basis_transcoder.wasm',
+    ],
     [
       /\/media\/catalog\/\*\r?\n\s+Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate/u,
       'Cache-Control for /media/catalog/*',

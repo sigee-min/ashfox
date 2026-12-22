@@ -119,6 +119,30 @@ export const buildLandingOutputs = async (repoRoot) => {
   if (stderr) process.stderr.write(stderr);
 };
 
+const EXCLUDED_CATALOG_FILES = new Set([
+  'viewer.js',
+  'studio.js',
+  'basis_transcoder.js',
+  'basis_transcoder.wasm',
+]);
+
+const copyBasisTranscoderBesideBundles = async (repoRoot, bundles) => {
+  const srcDir = path.join(repoRoot, 'node_modules/three/examples/jsm/libs/basis');
+  const seen = new Set();
+  const copies = [];
+  for (const { outPath, bytes } of bundles) {
+    for (const [, name] of bytes
+      .toString('utf8')
+      .matchAll(/new URL\(["']\.\/(basis_transcoder\.(?:js|wasm))["']/g)) {
+      const dest = path.join(path.dirname(outPath), name);
+      if (seen.has(dest)) continue;
+      seen.add(dest);
+      copies.push(cp(path.join(srcDir, name), dest));
+    }
+  }
+  await Promise.all(copies);
+};
+
 export const bundleLandingAndStudio = async ({
   repoRoot,
   outputRoot,
@@ -133,6 +157,8 @@ export const bundleLandingAndStudio = async ({
   ]);
   const viewerName = `viewer-${shortHash(viewerBytes)}.js`;
   const studioName = `studio-${shortHash(studioBytes)}.js`;
+  const viewerOutPath = path.join(outputRoot, 'static', viewerName);
+  const studioOutPath = path.join(outputRoot, 'static', studioName);
   assets.viewerJs = `/static/${viewerName}`;
   assets.studioJs = `/static/${studioName}`;
   const catalog = JSON.parse(catalogRaw);
@@ -140,11 +166,15 @@ export const bundleLandingAndStudio = async ({
   const tCopyStart = performance.now();
   await rm(path.join(outputRoot, 'media/catalog'), { recursive: true, force: true });
   await Promise.all([
-    writeFile(path.join(outputRoot, 'static', viewerName), viewerBytes),
-    writeFile(path.join(outputRoot, 'static', studioName), studioBytes),
+    writeFile(viewerOutPath, viewerBytes),
+    writeFile(studioOutPath, studioBytes),
+    copyBasisTranscoderBesideBundles(repoRoot, [
+      { outPath: viewerOutPath, bytes: viewerBytes },
+      { outPath: studioOutPath, bytes: studioBytes },
+    ]),
     cp(path.join(repoRoot, 'dist/landing'), path.join(outputRoot, 'media/catalog'), {
       recursive: true,
-      filter: (source) => !['viewer.js', 'studio.js'].includes(path.basename(source)),
+      filter: (source) => !EXCLUDED_CATALOG_FILES.has(path.basename(source)),
     }),
     cp(path.join(repoRoot, 'dist/docs-delivery'), path.join(outputRoot, 'downloads'), {
       recursive: true,
