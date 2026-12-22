@@ -240,9 +240,10 @@ pub mod render {
         WORLD_TERRAIN_ARRAYS_FILE, WorldDeliveryError, WorldDeliveryLimits, WorldDeliveryReader,
         parse_world_delivery,
     };
-    use ashfox_bevy_look::AshfoxLookRegistry;
-    use ashfox_bevy_look::materials::WET_SHADER_WGSL;
-    use ashfox_bevy_look::wet_material::{AshfoxWetParams, AshfoxWetnessState};
+    use ashfox_bevy_look::wet_material::{
+        AshfoxWetParams, AshfoxWetnessState, build_wet_kernel_wgsl,
+    };
+    use ashfox_bevy_look::{AshfoxLookRegistry, LookStage};
     use bevy::app::{App, Update};
     use bevy::asset::io::AssetSourceId;
     use bevy::asset::{Asset, AssetServer, Assets, Handle, RenderAssetUsages, uuid_handle};
@@ -514,9 +515,10 @@ fn fragment(
                 @if(VERTEX_COLORS) {
                     v_tint = max(in.color.rgb, vec3<f32>(0.0));
                 }
+                // Alpha = 0.0 keeps authored HDR lamp emissive independent of `view.exposure`.
                 pbr_input.material.emissive = vec4<f32>(
                     pbr_input.material.emissive.rgb * s.base.rgb * v_tint * terrain_params.emissive_gain,
-                    pbr_input.material.emissive.a,
+                    0.0,
                 );
             } else {
                 surf_height = s.height;
@@ -619,7 +621,8 @@ fn fragment(
 
     fn build_terrain_array_shader() -> Shader {
         let source = format!(
-            "{TERRAIN_ARRAY_HEADER}\n{TERRAIN_CREVICE_WGSL}\n{WET_SHADER_WGSL}\n{TERRAIN_ARRAY_BODY}"
+            "{TERRAIN_ARRAY_HEADER}\n{TERRAIN_CREVICE_WGSL}\n{}\n{TERRAIN_ARRAY_BODY}",
+            build_wet_kernel_wgsl()
         );
         Shader::from_wesl(source, "ashfox_terrain_array.wesl")
     }
@@ -972,17 +975,30 @@ fn fragment(
         }
     }
 
-    fn parse_emissive_gain(extras: Option<&GltfMaterialExtras>) -> f32 {
-        extras
-            .and_then(|e| serde_json::from_str::<Value>(&e.value).ok())
-            .and_then(|v| {
-                v.get("ashfoxLampGlow")
-                    .and_then(|g| g.get("noon"))
-                    .and_then(Value::as_f64)
-            })
-            .filter(|&s| s >= 0.0 && s.is_finite())
-            .map(|s| s as f32)
-            .unwrap_or(0.0)
+    fn parse_lamp_glow_gains(extras: Option<&GltfMaterialExtras>) -> Option<[f32; 4]> {
+        let v = serde_json::from_str::<Value>(extras?.value.as_str()).ok()?;
+        let g = v.get("ashfoxLampGlow")?;
+        let pick = |k: &str| {
+            g.get(k)
+                .and_then(Value::as_f64)
+                .filter(|&s| s >= 0.0 && s.is_finite())
+                .map(|s| s as f32)
+        };
+        Some([
+            pick("noon")?,
+            pick("dawn")?,
+            pick("golden_hour")?,
+            pick("night")?,
+        ])
+    }
+
+    fn lamp_glow_for_stage(gains: [f32; 4], stage: LookStage) -> f32 {
+        match stage {
+            LookStage::Noon => gains[0],
+            LookStage::Dawn => gains[1],
+            LookStage::GoldenHour => gains[2],
+            LookStage::Night => gains[3],
+        }
     }
 
     #[derive(Resource, Default)]
@@ -1000,6 +1016,7 @@ fn fragment(
         format_name: Option<String>,
         cached_mats: HashMap<MaterialCacheKey, Handle<AshfoxTerrainArrayMaterial>>,
         layer_meta: Option<[UVec4; 64]>,
+        emissive_gains: HashMap<Handle<AshfoxTerrainArrayMaterial>, [f32; 4]>,
     }
 
     fn read_asset_bytes(asset_server: &AssetServer, rel: &str) -> Result<Vec<u8>, String> {
@@ -1137,6 +1154,7 @@ fn fragment(
         shaders: Option<ResMut<Assets<Shader>>>,
         mut probe: ResMut<TerrainArrayProbe>,
         mut load_state: ResMut<TerrainArrayLoadState>,
+        registry: Option<Res<AshfoxLookRegistry>>,
         terrain_meshes: Query<(
             Entity,
             &GltfMaterialName,
@@ -1261,11 +1279,14 @@ fn fragment(
                     }
                 }
             }
-            let emissive_gain = if mode == MODE_SCATTER_EMISSIVE {
-                parse_emissive_gain(extras)
-            } else {
-                0.0
-            };
+            let stage_gains = (mode == MODE_SCATTER_EMISSIVE)
+                .then(|| parse_lamp_glow_gains(extras))
+                .flatten();
+            let active_stage = registry
+                .as_ref()
+                .and_then(|r| r.values().next())
+                .map_or(LookStage::Noon, |p| p.stage);
+            let emissive_gain = stage_gains.map_or(0.0, |g| lamp_glow_for_stage(g, active_stage));
             let mut base_mat =
                 std_mats
                     .get(&std_handle.0)
@@ -1317,6 +1338,9 @@ fn fragment(
                     },
                 });
                 probe.cached_mats.insert(cache_key, created.clone());
+                if let Some(gains) = stage_gains {
+                    probe.emissive_gains.insert(created.clone(), gains);
+                }
                 created
             };
             commands
@@ -1347,6 +1371,9 @@ fn fragment(
             if let Some(mut mat) = mats.get_mut(handle) {
                 if let Some(p) = plan {
                     mat.extension.wet.apply_state(p, wet, t);
+                    if let Some(&gains) = probe.emissive_gains.get(handle) {
+                        mat.extension.params.emissive_gain = lamp_glow_for_stage(gains, p.stage);
+                    }
                 } else {
                     mat.extension.wet.surface_wetness = wet.surface_wetness.clamp(0.0, 1.0);
                     mat.extension.wet.rain_intensity = wet.rain_intensity.clamp(0.0, 1.0);

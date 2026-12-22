@@ -122,13 +122,7 @@ fn ashfox_wet_storm_env_radiance(
     let desat = mix(base_sky, vec3<f32>(sky_lum), s * 0.85);
     let day_overcast = mix(desat, vec3<f32>(sky_lum * mix(0.88, 0.62, cov)), s * 0.45);
     let night_storm = s * (1.0 - day);
-    let h_glow = ashfox_wet_smoothstep(0.0, 0.45, h);
-    let storm_glow = vec3<f32>(
-        mix(0.0008, 0.0018, h_glow),
-        mix(0.0012, 0.0026, h_glow),
-        mix(0.0024, 0.0048, h_glow),
-    );
-    let live_sky = mix(day_overcast, max(day_overcast, storm_glow), night_storm * 0.9);
+    let live_sky = mix(day_overcast, max(day_overcast, ashfox_night_storm_glow(h)), night_storm * 0.9);
     let ground_dim = mix(0.28, 1.0, ashfox_wet_smoothstep(-0.15, 0.15, world_refl_dir.y));
     return max(live_sky, vec3<f32>(0.0)) * ground_dim;
 }

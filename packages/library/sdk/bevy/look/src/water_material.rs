@@ -4,10 +4,10 @@
 //! ripples (zero legacy normal-map texture), IOR-1.333 Fresnel (grazing limit 1.0), and
 //! Beer-Lambert optical absorption driven by [`AshfoxLookPlan`].
 
+use crate::atmosphere::eval_physical_sky;
 use crate::materials::WATER_SHADER_WGSL;
 use crate::{AshfoxLookPlan, LookStage};
 use bevy::asset::{Asset, Handle, uuid_handle};
-use bevy::color::ColorToComponents;
 use bevy::material::AlphaMode;
 use bevy::math::{Vec2, Vec3};
 use bevy::pbr::{ExtendedMaterial, MaterialExtension, StandardMaterial};
@@ -111,23 +111,12 @@ impl AshfoxWaterParams {
             LookStage::Dawn => 0.42,
             LookStage::Night => 0.0,
         };
-        let sky_base = if plan.fog.enabled {
-            let [fr, fg, fb] = plan.fog.color_linear;
-            Vec3::new(fr, fg, fb)
-        } else {
-            Vec3::from_array(
-                bevy::color::Color::srgb(0.76, 0.86, 0.95)
-                    .to_linear()
-                    .to_f32_array_no_alpha(),
-            )
-        };
-        let d = self.daylight;
-        // Store physical units (lux for sun, cd/m² for sky); fragment shader applies view.exposure.
-        let env_cd = plan.environment.intensity_cd_m2.max(0.0) * d;
+        // Sun color in physical lux (shader multiplies by view.exposure); sky colors in post-exposure
+        // linear units matching `aerial_agx.wgsl` directly.
         let sun_lux = plan.sun.illuminance_lux.max(0.0);
         self.sun_color = Vec3::new(sr, sg, sb) * sun_lux;
-        self.horizon_color = sky_base * (env_cd * 0.85);
-        self.sky_color = (Vec3::new(0.10, 0.28, 0.68) + sky_base * 0.14) * (env_cd * 0.85);
+        self.horizon_color = Vec3::from_array(eval_physical_sky([0.0, 0.08, -1.0], &plan.sky));
+        self.sky_color = Vec3::from_array(eval_physical_sky([0.0, 1.0, 0.0], &plan.sky));
         self.rain_intensity = rain_intensity.clamp(0.0, 1.0);
     }
 }
@@ -209,7 +198,7 @@ fn fragment(
     let refl_sky = mix(water.horizon_color, water.sky_color, pow(ry, 0.55));
     let l = normalize(water.sun_dir);
     let rain_overcast = clamp(water.rain_intensity * 0.55, 0.0, 0.65);
-    let sun_irrad = (water.sun_color * (1.0 / 3.14159265)) * (ashfox_water_smoothstep(-0.04, 0.25, l.y) * (1.0 - rain_overcast * 0.65));
+    let sun_irrad = (water.sun_color * (1.0 / 3.14159265)) * view.exposure * (ashfox_water_smoothstep(-0.04, 0.25, l.y) * (1.0 - rain_overcast * 0.65));
     let sky_irrad = mix(water.horizon_color, water.sky_color, 0.5) * (1.0 - rain_overcast * 0.35);
 
     var vert_depth_m = 6.0;
@@ -236,7 +225,8 @@ fn fragment(
     let optical_opacity = 1.0 - min(transmit.r, min(transmit.g, transmit.b));
     let body_opacity = max(optical_opacity, ashfox_water_smoothstep(1.2, 5.8, vert_depth_m));
     let alpha = clamp(body_opacity + fresnel * (1.0 - body_opacity), 0.0, 1.0);
-    let premul_col = (refl_sky * fresnel + body * (1.0 - fresnel) + sun_glint) * view.exposure;
+    // `refl_sky`, `body`, and `sun_glint` are already in post-exposure linear units.
+    let premul_col = refl_sky * fresnel + body * (1.0 - fresnel) + sun_glint;
     let col = premul_col / max(alpha, 0.001);
     var out: FragmentOutput;
     out.color = main_pass_post_lighting_processing(pbr_input, vec4<f32>(col, alpha));

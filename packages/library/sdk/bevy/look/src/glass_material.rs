@@ -3,6 +3,7 @@
 //! Uses `ExtendedMaterial<StandardMaterial, AshfoxGlassExtension>` wrapping the single
 //! canonical dielectric glass kernels (`glass.wgsl`, IOR 1.5, zero unlit amber defaults).
 
+use crate::atmosphere::eval_physical_sky;
 use crate::materials::{GLASS_ROUGHNESS, GLASS_SHADER_WGSL};
 use crate::{AshfoxLookPlan, LookStage};
 use bevy::asset::{Asset, Handle, uuid_handle};
@@ -77,11 +78,9 @@ impl AshfoxGlassParams {
             LookStage::Dawn => 0.42,
             LookStage::Night => 0.0,
         };
-        let env_cd = plan.environment.intensity_cd_m2.max(0.0) * self.daylight;
-        let [fr, fg, fb] = plan.fog.color_linear;
-        self.sky_horizon = Vec3::new(fr, fg, fb) * (env_cd * 0.85);
-        self.sky_zenith =
-            (Vec3::new(0.10, 0.28, 0.68) + Vec3::new(fr, fg, fb) * 0.14) * (env_cd * 0.85);
+        // Live physical sky radiance in the exact same linear scale as `aerial_agx.wgsl`.
+        self.sky_horizon = Vec3::from_array(eval_physical_sky([0.0, 0.08, -1.0], &plan.sky));
+        self.sky_zenith = Vec3::from_array(eval_physical_sky([0.0, 1.0, 0.0], &plan.sky));
         self.rain_intensity = rain_intensity.clamp(0.0, 1.0);
     }
 }
@@ -172,9 +171,10 @@ fn fragment(
     let sky_refl = mix(sky_base, vec3<f32>(sky_lum), clamp(glass.rain_intensity, 0.0, 1.0) * 0.8);
     let l = normalize(glass.sun_dir);
     let sun_irrad = glass.sun_color * (1.0 / 3.14159265);
-    let glint = sun_irrad * ashfox_glass_ggx(n, v, l, max(glass.roughness, ASHFOX_GLASS_ROUGHNESS));
-    let refl = (sky_refl + glint) * view.exposure;
-    let em = max(glass.emissive_linear, vec3<f32>(0.0)) * view.exposure;
+    let glint = sun_irrad * ashfox_glass_ggx(n, v, l, max(glass.roughness, ASHFOX_GLASS_ROUGHNESS)) * view.exposure;
+    // `sky_refl` is already in post-exposure linear units matching `aerial_agx.wgsl`; emissive is HDR-independent.
+    let refl = sky_refl + glint;
+    let em = max(glass.emissive_linear, vec3<f32>(0.0));
     // Real 3D interior geometry renders behind the premultiplied glass pane (`dst * (1 - alpha)`).
     let interior = vec3<f32>(0.0);
     let resolved = ashfox_glass_resolve(
