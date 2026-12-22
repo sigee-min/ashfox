@@ -4,8 +4,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { assertCheckRecords } from './ciWorkflow.mjs';
-import { assertWorkflowGuards, expandWorkSteps, cacheFamily, jobBlocks } from './ciWorkflow.mjs';
+import * as cw from './ciWorkflow.mjs';
+const { assertCheckRecords, assertWorkflowGuards, cacheFamily, expandWorkSteps, jobBlocks } = cw;
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const workflow = expandWorkSteps(readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8'));
@@ -16,12 +16,20 @@ assert.deepEqual(expanded, [
   'prepare',
   'static',
   'products',
+  'products-nocache',
   'tests (1)',
   'tests (2)',
   'tests (3)',
   'tests (4)',
   'quality',
 ]);
+const raw = readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+const needs = cw.jobNeedsGraph(raw);
+assert.equal(cw.peakConcurrency(workflow), 4);
+assert.ok(
+  !needs.get('products-nocache').includes('products') &&
+    !needs.get('products').includes('products-nocache'),
+);
 assert.throws(
   () => assertCheckRecords(workflow.replace('  tests2:', '  unexpected:')),
   /Unexpected check/,
@@ -30,25 +38,40 @@ assert.throws(
   () => assertCheckRecords(workflow.replace('SHARD: 1', 'SHARD: 2')),
   /Invalid test shard/,
 );
-assert.equal(workflow.match(/ref: \$\{\{ env\.ASHFOX_CI_HEAD_SHA \}\}/g)?.length, 4);
+assert.equal(workflow.match(/ref: \$\{\{ env\.ASHFOX_CI_HEAD_SHA \}\}/g)?.length, 5);
 const jobsById = new Map(jobBlocks(workflow).map((job) => [job.id, job.text]));
 assert.doesNotMatch(jobsById.get('prepare'), /runParallelChecks\.js static/);
 assert.equal(workflow.match(/node scripts\/quality\/ciInventory\.mjs/g).length, 2);
-for (const id of ['tests1', 'tests2', 'tests3', 'tests4', 'products', 'static'])
+for (const id of ['static', 'products', 'products-nocache'])
   assert.match(jobsById.get(id), /^    needs: prepare$/m);
+for (const id of ['tests1', 'tests2', 'tests3', 'tests4'])
+  assert.deepEqual(needs.get(id), ['prepare', 'static', 'products', 'products-nocache']);
 assert.doesNotMatch(jobsById.get('products'), /runParallelChecks\.js static/);
-for (const job of ['static', 'products']) {
+for (const job of ['static', 'products', 'products-nocache']) {
   assert.match(jobsById.get(job), /name: cli-dist/);
   assert.doesNotMatch(jobsById.get(job), /^    if:/m);
+  assert.match(jobsById.get(job), /timeout-minutes: 20/);
 }
 assert.match(jobsById.get('products'), /oracle_keys: .*steps.oracle-key-set.outputs.keys/);
+assert.match(jobsById.get('products'), /digest: .*steps.oracle-key-set.outputs.digest/);
+assert.match(jobsById.get('products'), /ASHFOX_ORACLE_ROLE: cached/);
+assert.match(jobsById.get('products-nocache'), /digest: .*steps.oracle-run.outputs.digest/);
+assert.match(jobsById.get('products-nocache'), /ASHFOX_ORACLE_ROLE: nocache/);
 assert.match(jobsById.get('quality'), /needs.products.outputs.oracle_keys/);
+assert.match(jobsById.get('quality'), /needs.products.outputs.digest/);
+assert.match(jobsById.get('quality'), /needs.products-nocache.outputs.digest/);
 assert.match(jobsById.get('static'), /runParallelChecks\.js static/);
 const terminal = jobsById.get('quality');
-assert.match(
-  terminal,
-  /needs:\n      - prepare\n      - static\n      - products\n      - tests1\n      - tests2\n      - tests3\n      - tests4\n/,
-);
+assert.deepEqual(needs.get('quality'), [
+  'prepare',
+  'static',
+  'products',
+  'products-nocache',
+  'tests1',
+  'tests2',
+  'tests3',
+  'tests4',
+]);
 assert.match(terminal, /if: \$\{\{ always\(\) \}\}/);
 const ORACLE_DOMAINS = Object.freeze([
   'models',
@@ -91,7 +114,15 @@ for (const job of ['quality']) {
     ),
     /privileged job cannot execute repo scripts/,
   );
+  rejects(inject('      - run: echo ${{ needs.products.outputs.digest }}\n'), /interpolate/);
 }
+const waveAnchor =
+  'needs: &test-needs\n      - prepare\n      - static\n      - products\n      - products-nocache';
+rejects(swap(raw, waveAnchor, 'needs: &test-needs\n      - prepare'), /peak concurrency 7/);
+rejects(
+  swap(raw, 'package-manager-cache: false', 'package-manager-cache: true'),
+  /isolated and uncached/,
+);
 rejects(
   swap(workflow, 'ci-prune.mjs?ref=$GITHUB_SHA', 'ci-prune.mjs?ref=main'),
   /Invalid main controller/,
@@ -282,20 +313,34 @@ assert.match(
   /group: ci-\$\{\{ github.event.pull_request.number \|\| github.ref \}\}\n  cancel-in-progress: true/,
 );
 withController(({ execute }) => {
-  const gate = 'Require static, products and all four shards';
-  const pass = Object.fromEntries(
-    ['prepare', 'static', 'products', 'tests1', 'tests2', 'tests3', 'tests4'].map((id) => [
-      id,
-      { result: 'success' },
-    ]),
-  );
-  const check = (needs, status) => execute(gate, { NEEDS: JSON.stringify(needs) }, status);
+  const gate = 'Require static, both product oracles and all four shards';
+  const h = (c) => c.repeat(64);
+  const bad = ['', h('a').slice(1), h('a') + 'a', h('g'), h('A'), h('a') + '\n', '\n' + h('a')];
+  const ids = [
+    'prepare',
+    'static',
+    'products',
+    'products-nocache',
+    'tests1',
+    'tests2',
+    'tests3',
+    'tests4',
+  ];
+  const pass = Object.fromEntries(ids.map((id) => [id, { result: 'success' }]));
+  const check = (n, s, a = h('a'), b = h('a')) =>
+    execute(
+      gate,
+      { NEEDS: JSON.stringify(n), ORACLE_DIGEST_CACHED: a, ORACLE_DIGEST_NOCACHE: b },
+      s,
+    );
   check(pass, 0);
-  for (const job of Object.keys(pass)) {
-    for (const result of ['skipped', 'failure', 'cancelled'])
-      check({ ...pass, [job]: { result } }, 1);
+  for (const job of ids) {
+    for (const r of ['skipped', 'failure', 'cancelled'])
+      check({ ...pass, [job]: { result: r } }, 1);
     check({ ...pass, [job]: undefined }, 1);
   }
+  for (const v of bad) (check(pass, 1, v, v), check(pass, 1, h('a'), v));
+  check(pass, 1, h('a'), h('b'));
 });
 const main = 'refs/heads/main';
 const branch = 'refs/heads/other';

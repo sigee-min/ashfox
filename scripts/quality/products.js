@@ -27,6 +27,44 @@ const KIND_TO_DOMAIN = Object.freeze(
 );
 const CATALOG_PATH = 'catalog.json';
 const CATALOG_DOMAIN = 'structures';
+const SHOWCASE_INPUT = 'docs/showcase/.ashfoxworkspace';
+const ORACLE_ROLES = new Set(['local', 'cached', 'nocache']);
+const REPORT_KEYS = ['format', 'version', 'domain', 'toolchain', 'inputs'];
+const SHOWCASE_INPUT_KEYS = ['input', 'ok', 'sourceHash', 'assets', 'files'];
+const CATALOG_INPUT_KEYS = ['input', 'ok', 'sourceHash', 'catalogHash', 'assets', 'files'];
+const STD_INPUT_KEYS = ['input', 'ok', 'sourceHash', 'modules'];
+const ASSET_KEYS = ['id', 'kind', 'metadata'];
+const FILE_KEYS = ['path', 'sha256'];
+const MODULE_KEYS = ['path', 'specifier', 'sha256', 'exports', 'imports', 'params'];
+
+const resolveRole = (value) => {
+  if (value === undefined || value === '') return 'local';
+  if (!ORACLE_ROLES.has(value)) throw new Error(`Invalid ASHFOX_ORACLE_ROLE "${value}"`);
+  return value;
+};
+
+const assertRecordKeys = (value, expected, label) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new Error(`Product oracle invalid record: ${label}`);
+  const keys = Object.keys(value);
+  const missing = expected.filter((k) => !Object.hasOwn(value, k));
+  const extra = keys.filter((k) => !expected.includes(k));
+  if (missing.length || extra.length)
+    throw new Error(
+      `Product oracle invalid keys for ${label}: missing=[${missing.join(',')}] extra=[${extra.join(',')}]`,
+    );
+};
+
+const assertText = (value, label) => {
+  if (typeof value !== 'string' || !value.length)
+    throw new Error(`Product oracle missing ${label}`);
+  return value;
+};
+
+const assertUnique = (set, value, label) => {
+  if (set.has(value)) throw new Error(`Product oracle duplicate ${label}: ${value}`);
+  set.add(value);
+};
 
 const domainForKind = (kind) => {
   const domain = KIND_TO_DOMAIN[kind];
@@ -123,7 +161,7 @@ const classifyReceiptFile = (filePath, domainMap) => {
 };
 
 const buildShowcaseDomainReports = async (build, { rawSnapshot, noCache = false } = {}) => {
-  const input = 'docs/showcase/.ashfoxworkspace';
+  const input = SHOWCASE_INPUT;
   const snapshot = rawSnapshot ?? build.readSnapshot(path.join(ROOT, input));
   const bundle = await build.compileNodeBundle(
     snapshot,
@@ -240,7 +278,7 @@ const compareReports = (expected, actual) => {
   return differences;
 };
 
-const runGlbGate = async (artifacts) => {
+const runGlbGate = async (artifacts, log = console.log) => {
   const rows = await validateGlbArtifacts(artifacts);
   if (rows.length) {
     console.error('ashfox product oracle failed: glTF validator gate.');
@@ -248,21 +286,19 @@ const runGlbGate = async (artifacts) => {
       console.error(`- ${row.path}: ${row.severity} ${row.code} x${row.count} (${row.sample})`);
     return false;
   }
-  console.log('ashfox glTF validator gate ok');
+  log('ashfox glTF validator gate ok');
   return true;
 };
 
 /** Runs `work` and logs its wall time, so CI logs show where oracle time goes. */
-const timed = async (label, work) => {
+const timed = async (label, work, log = console.log) => {
   const started = Date.now();
   const result = await work();
-  console.log(
-    `ashfox product oracle: ${label} took ${((Date.now() - started) / 1000).toFixed(1)} s`,
-  );
+  log(`ashfox product oracle: ${label} took ${((Date.now() - started) / 1000).toFixed(1)} s`);
   return result;
 };
 
-const runDeterminism = (pass1, pass2) => {
+const runDeterminism = (pass1, pass2, log = console.log) => {
   const allDiffs = [];
   for (const domain of DOMAINS) {
     for (const diff of compareReports(pass1.reports[domain], pass2.reports[domain])) {
@@ -274,7 +310,7 @@ const runDeterminism = (pass1, pass2) => {
     for (const difference of allDiffs) console.error(`- ${difference}`);
     return false;
   }
-  console.log(`ashfox product oracle ok: ${DOMAINS.length} domains deterministic`);
+  log(`ashfox product oracle ok: ${DOMAINS.length} domains deterministic`);
   return true;
 };
 
@@ -291,18 +327,177 @@ const writeDomainSummary = () => {
   }
 };
 
-const runOraclePasses = async (build, engine, rawSnapshot, stdDir) => {
-  const forceNoCache = process.env.ASHFOX_ORACLE_NOCACHE === '1';
+const normalizeShowcaseDomain = (domain, report, seen) => {
+  const item = report.inputs[0];
+  const expectedKeys = domain === CATALOG_DOMAIN ? CATALOG_INPUT_KEYS : SHOWCASE_INPUT_KEYS;
+  assertRecordKeys(item, expectedKeys, `${domain}.inputs[0]`);
+  if (item.input !== SHOWCASE_INPUT || item.ok !== true)
+    throw new Error(`Product oracle invalid input record for ${domain}: ${item.input}`);
+  assertText(item.sourceHash, `${domain}.sourceHash`);
+  if (domain === CATALOG_DOMAIN) assertText(item.catalogHash, `${domain}.catalogHash`);
+  if (!Array.isArray(item.assets) || !Array.isArray(item.files))
+    throw new Error(`Product oracle missing arrays for ${domain}`);
+  const assets = item.assets.map((asset, i) => {
+    assertRecordKeys(asset, ASSET_KEYS, `${domain}.assets[${i}]`);
+    assertUnique(seen.assets, assertText(asset.id, `${domain}.asset.id`), 'asset id');
+    assertText(asset.kind, `${domain}.asset.kind`);
+    if (asset.metadata === undefined)
+      throw new Error(`Product oracle missing metadata for ${asset.id}`);
+    return { id: asset.id, kind: asset.kind, metadata: canonical(asset.metadata) };
+  });
+  const files = item.files.map((file, i) => {
+    assertRecordKeys(file, FILE_KEYS, `${domain}.files[${i}]`);
+    assertUnique(seen.files, assertText(file.path, `${domain}.file.path`), 'file path');
+    return { path: file.path, sha256: assertText(file.sha256, `${domain}.file.sha256`) };
+  });
+  assets.sort((a, b) => compareText(a.id, b.id));
+  files.sort((a, b) => compareText(a.path, b.path));
+  const normalized = {
+    format: report.format,
+    version: report.version,
+    domain,
+    toolchain: report.toolchain,
+    inputs: [
+      {
+        input: item.input,
+        ok: true,
+        sourceHash: item.sourceHash,
+        ...(domain === CATALOG_DOMAIN ? { catalogHash: item.catalogHash } : {}),
+        assets,
+        files,
+      },
+    ],
+  };
+  const entries = [
+    ...assets.map((a) => ({ kind: 'asset', key: a.id, sha256: digestValue(a) })),
+    ...files.map((f) => ({ kind: 'file', key: f.path, sha256: f.sha256 })),
+  ];
+  return { normalized, summary: `assets=${assets.length} files=${files.length}`, entries };
+};
+
+const normalizeStdDomain = (report, seen) => {
+  const item = report.inputs[0];
+  assertRecordKeys(item, STD_INPUT_KEYS, 'std.inputs[0]');
+  if (item.input !== STD_ROOT || item.ok !== true)
+    throw new Error(`Product oracle invalid input record for std: ${item.input}`);
+  assertText(item.sourceHash, 'std.sourceHash');
+  if (!Array.isArray(item.modules)) throw new Error('Product oracle missing modules for std');
+  const modules = item.modules.map((mod, i) => {
+    assertRecordKeys(mod, MODULE_KEYS, `std.modules[${i}]`);
+    assertUnique(seen.modulePaths, assertText(mod.path, 'std.module.path'), 'std module path');
+    assertUnique(
+      seen.moduleSpecs,
+      assertText(mod.specifier, 'std.module.specifier'),
+      'std module specifier',
+    );
+    assertText(mod.sha256, 'std.module.sha256');
+    for (const field of ['exports', 'imports', 'params']) {
+      if (!Array.isArray(mod[field]))
+        throw new Error(`Product oracle invalid ${field} for ${mod.path}`);
+    }
+    return {
+      path: mod.path,
+      specifier: mod.specifier,
+      sha256: mod.sha256,
+      exports: [...mod.exports].sort(compareText),
+      imports: [...mod.imports].sort(compareText),
+      params: [...mod.params].sort(compareText),
+    };
+  });
+  modules.sort((a, b) => compareText(a.path, b.path));
+  const normalized = {
+    format: report.format,
+    version: report.version,
+    domain: 'std',
+    toolchain: report.toolchain,
+    inputs: [{ input: item.input, ok: true, sourceHash: item.sourceHash, modules }],
+  };
+  const entries = modules.map((m) => ({ kind: 'module', key: m.path, sha256: digestValue(m) }));
+  return { normalized, summary: `modules=${modules.length}`, entries };
+};
+
+const digestReports = (reports) => {
+  assertRecordKeys(reports, DOMAINS, 'reports');
+  const seen = {
+    assets: new Set(),
+    files: new Set(),
+    modulePaths: new Set(),
+    moduleSpecs: new Set(),
+  };
+  const normalizedList = [];
+  const domains = {};
+  for (const domain of DOMAINS) {
+    const report = reports[domain];
+    assertRecordKeys(report, REPORT_KEYS, domain);
+    if (
+      report.format !== 'ashfox-product-oracle' ||
+      report.version !== 1 ||
+      report.domain !== domain
+    )
+      throw new Error(`Product oracle invalid report header for ${domain}`);
+    assertText(report.toolchain, `${domain}.toolchain`);
+    if (!Array.isArray(report.inputs) || report.inputs.length !== 1)
+      throw new Error(`Product oracle expected exactly one input record for ${domain}`);
+    const out =
+      domain === 'std'
+        ? normalizeStdDomain(report, seen)
+        : normalizeShowcaseDomain(domain, report, seen);
+    normalizedList.push(out.normalized);
+    domains[domain] = {
+      sha256: digestValue(out.normalized),
+      summary: out.summary,
+      entries: out.entries,
+    };
+  }
+  return { digest: digestValue(normalizedList), domains };
+};
+
+const logDigest = (result, log = console.log) => {
+  log(`ashfox product oracle digest: ${result.digest}`);
+  for (const domain of DOMAINS) {
+    const info = result.domains[domain];
+    log(`ashfox product oracle domain ${domain} sha256=${info.sha256} ${info.summary}`);
+    for (const entry of info.entries)
+      log(
+        `ashfox product oracle entry ${domain} ${entry.kind} ${entry.key} sha256=${entry.sha256}`,
+      );
+  }
+};
+
+const logResources = (log = console.log) => {
+  const ru = process.resourceUsage();
+  log(
+    `ashfox product oracle resources: maxRSS=${ru.maxRSS} KiB user=${(ru.userCPUTime / 1e6).toFixed(1)} s sys=${(ru.systemCPUTime / 1e6).toFixed(1)} s`,
+  );
+};
+
+const runOraclePasses = async (build, engine, rawSnapshot, stdDir, options = {}) => {
+  const role = options.role;
+  if (!ORACLE_ROLES.has(role)) throw new Error(`Invalid ASHFOX_ORACLE_ROLE "${role}"`);
+  const log = options.quiet ? () => {} : console.log;
+  const forceNoCache = role === 'nocache' || process.env.ASHFOX_ORACLE_NOCACHE === '1';
+  if (role === 'nocache') {
+    const pass = await timed(
+      'pass 2 (no cache)',
+      () => collectAllDomains(build, engine, { rawSnapshot, noCache: true, stdDir }),
+      log,
+    );
+    if (!(await timed('glTF validator gate', () => runGlbGate(pass.artifacts, log), log)))
+      return false;
+    const result = digestReports(pass.reports);
+    logDigest(result, log);
+    if (options.outputPath) fs.appendFileSync(options.outputPath, `digest=${result.digest}\n`);
+    logResources(log);
+    return true;
+  }
   const restored = forceNoCache
     ? null
     : hydrateDomainCaches(DOMAIN_CACHE_DIR, SHOWCASE_CACHE_DIR, SHOWCASE_DOMAINS);
   const logDir = forceNoCache ? null : startTouchLog(build.DISK_CACHE_TOUCH_LOG_ENV);
-  const pass1 = await timed('pass 1', () =>
-    collectAllDomains(build, engine, {
-      rawSnapshot,
-      noCache: forceNoCache,
-      stdDir,
-    }),
+  const pass1 = await timed(
+    'pass 1',
+    () => collectAllDomains(build, engine, { rawSnapshot, noCache: forceNoCache, stdDir }),
+    log,
   );
   if (logDir) {
     const ok = finishOracleSeed({
@@ -315,31 +510,46 @@ const runOraclePasses = async (build, engine, rawSnapshot, stdDir) => {
     });
     if (!ok) return false;
   }
-  const glbOk = await timed('glTF validator gate', () => runGlbGate(pass1.artifacts));
-  if (!glbOk) return false;
-  const pass2 = await timed('pass 2 (no cache)', () =>
-    collectAllDomains(build, engine, {
-      rawSnapshot,
-      noCache: true,
-      stdDir,
-    }),
+  if (!(await timed('glTF validator gate', () => runGlbGate(pass1.artifacts, log), log)))
+    return false;
+  if (role === 'cached') {
+    const result = digestReports(pass1.reports);
+    logDigest(result, log);
+    if (options.outputPath) fs.appendFileSync(options.outputPath, `digest=${result.digest}\n`);
+    logResources(log);
+    return true;
+  }
+  const pass2 = await timed(
+    'pass 2 (no cache)',
+    () => collectAllDomains(build, engine, { rawSnapshot, noCache: true, stdDir }),
+    log,
   );
-  const ru = process.resourceUsage();
-  console.log(
-    `ashfox product oracle resources: maxRSS=${ru.maxRSS} KiB user=${(ru.userCPUTime / 1e6).toFixed(1)} s sys=${(ru.systemCPUTime / 1e6).toFixed(1)} s`,
-  );
-  return runDeterminism(pass1, pass2);
+  logResources(log);
+  if (!runDeterminism(pass1, pass2, log)) return false;
+  const d1 = digestReports(pass1.reports);
+  const d2 = digestReports(pass2.reports);
+  if (d1.digest !== d2.digest) {
+    console.error(`ashfox product oracle digest mismatch: ${d1.digest} != ${d2.digest}`);
+    return false;
+  }
+  log(`ashfox product oracle digest: ${d1.digest}`);
+  return true;
 };
 
 const main = async () => {
   if (process.argv.length > 2) throw new Error('Unexpected product oracle arguments');
+  const role = resolveRole(process.env.ASHFOX_ORACLE_ROLE);
   const rawSnapshot = readProductSnapshot();
   writeDomainSummary();
   const { waitForMeshoptEncoder } = require('@ashfox/engine-core/exports/nonWorld');
   await waitForMeshoptEncoder();
   const engine = require(resolveDomainBuildEntry('std'));
   const build = require(resolveDomainBuildEntry('world'));
-  if (!(await runOraclePasses(build, engine, rawSnapshot))) process.exitCode = 1;
+  const ok = await runOraclePasses(build, engine, rawSnapshot, undefined, {
+    role,
+    outputPath: process.env.GITHUB_OUTPUT,
+  });
+  if (!ok) process.exitCode = 1;
 };
 
 if (require.main === module) {
@@ -355,7 +565,9 @@ module.exports = Object.freeze({
   classifyReceiptFile,
   collectAllDomains,
   compareReports,
+  digestReports,
   productDigest,
+  resolveRole,
   runOraclePasses,
   showcaseInputs,
 });

@@ -77,13 +77,16 @@ jobs:
           path: apps/cli/dist
       - uses: ./.github/actions/ci-static
 
-  # Determinism and glTF validation share per-domain showcase caches; use the exact Node version.
+  # Determinism and glTF validation run as two independent jobs; this one owns the per-domain cache.
   products:
     needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
     outputs:
       oracle_keys: ${{ steps.oracle-key-set.outputs.keys }}
+      digest: ${{ steps.oracle-key-set.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -103,9 +106,48 @@ jobs:
         env:
           CI_NODE_VERSION: ${{ steps.workspace.outputs.node-version }}
 
+  # Independent uncached oracle: no setup-workspace, no ci-products, no cache restore or save.
+  products-nocache:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      digest: ${{ steps.oracle-run.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.ASHFOX_CI_HEAD_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Clean lockfile install
+        run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: cli-dist
+          path: apps/cli/dist
+      - run: |
+          node scripts/quality/ciCpuMeter.mjs start
+          node -p "'ASHFOX_JOBS=' + require('node:os').availableParallelism()" >> "$GITHUB_ENV"
+      - name: Build without cache and validate every GLB
+        id: oracle-run
+        env:
+          ASHFOX_ORACLE_ROLE: nocache
+        run: node scripts/quality/ciUnit.mjs products
+      - if: ${{ !cancelled() }}
+        run: node scripts/quality/ciCpuMeter.mjs report products-nocache
+
   tests1:
     name: tests (1)
-    needs: prepare
+    needs: &test-needs
+      - prepare
+      - static
+      - products
+      - products-nocache
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -144,7 +186,7 @@ jobs:
 
   tests2:
     name: tests (2)
-    needs: prepare
+    needs: *test-needs
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -154,7 +196,7 @@ jobs:
 
   tests3:
     name: tests (3)
-    needs: prepare
+    needs: *test-needs
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -164,7 +206,7 @@ jobs:
 
   tests4:
     name: tests (4)
-    needs: prepare
+    needs: *test-needs
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -179,6 +221,7 @@ jobs:
       - prepare
       - static
       - products
+      - products-nocache
       - tests1
       - tests2
       - tests3
@@ -189,11 +232,20 @@ jobs:
       actions: write
       contents: read
     steps:
-      - name: Require static, products and all four shards
+      - name: Require static, both product oracles and all four shards
         env:
           NEEDS: ${{ toJSON(needs) }}
+          ORACLE_DIGEST_CACHED: ${{ needs.products.outputs.digest }}
+          ORACLE_DIGEST_NOCACHE: ${{ needs.products-nocache.outputs.digest }}
         run: |
-          jq -e 'keys == ["prepare","products","static","tests1","tests2","tests3","tests4"] and all(.[]; .result == "success")' <<< "$NEEDS"
+          jq -en --argjson needs "$NEEDS" --arg a "$ORACLE_DIGEST_CACHED" --arg b "$ORACLE_DIGEST_NOCACHE" '
+            ($needs | type) == "object"
+            and ($needs | keys) == ["prepare","products","products-nocache","static","tests1","tests2","tests3","tests4"]
+            and ($needs | all(.[]; .result == "success"))
+            and ($a | test("\\A[0-9a-f]{64}\\z"))
+            and ($b | test("\\A[0-9a-f]{64}\\z"))
+            and $a == $b
+          ' > /dev/null
       - name: Check live main
         id: main
         if: env.CI_ON_MAIN_PUSH == 'true'

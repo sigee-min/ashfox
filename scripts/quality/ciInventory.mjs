@@ -91,6 +91,29 @@ const assertHeavy = (heavy, all) => {
     throw new Error('Invalid heavy engine units');
 };
 
+const assertWeights = (weights, all) => {
+  const ids = new Set(all.map((unit) => (unit.kind === 'capture' ? '#' + unit.id : unit.id)));
+  if (!weights || typeof weights !== 'object' || Array.isArray(weights))
+    throw new Error('Invalid shard weights');
+  for (const [id, value] of Object.entries(weights)) {
+    if (!ids.has(id) || typeof value !== 'number' || !Number.isFinite(value) || value <= 0)
+      throw new Error('Invalid shard weight: ' + id);
+  }
+};
+
+export const shardStratum = ({ kind, id }) =>
+  kind === 'capture'
+    ? 2
+    : kind === 'cli'
+      ? discovery.isPoolSubject(id)
+        ? 1
+        : 1.5
+      : discovery.isHeavyEngine(id)
+        ? 0
+        : 0.5;
+
+export const unitWeight = ({ kind, id }) => tiers.weights[kind === 'capture' ? '#' + id : id] ?? 1;
+
 export function shardUnits(spec, tier, enabled = true) {
   const shard = discovery.parseShardSpec(spec);
   const groups = readCaptureGroups();
@@ -100,6 +123,7 @@ export function shardUnits(spec, tier, enabled = true) {
       : { kind: id.startsWith(engine + '/') ? 'engine' : 'cli', id },
   );
   assertHeavy(tiers.heavy, all);
+  assertWeights(tiers.weights, all);
   const selected = tierInventory(all, tier === 'nightly');
   const job = { engine: [], cli: [], capture: [] };
   if (!enabled) return job;
@@ -108,12 +132,8 @@ export function shardUnits(spec, tier, enabled = true) {
     shard,
     ({ kind, id }) =>
       kind === 'capture' ? 'apps/cli/tests/integration/' + groups[id] + '#' + id : id,
-    ({ kind, id }) =>
-      kind === 'cli' && discovery.isPoolSubject(id)
-        ? 1
-        : kind === 'engine' && discovery.isHeavyEngine(id)
-          ? 2
-          : 0,
+    shardStratum,
+    unitWeight,
   );
   for (const { kind, id } of queue) job[kind].push(id);
   return job;

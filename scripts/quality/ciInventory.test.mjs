@@ -7,7 +7,9 @@ import {
   needsSuites,
   affected,
   discoveredIds,
+  shardStratum,
   shardUnits,
+  unitWeight,
   readCaptureGroups,
 } from './ciInventory.mjs';
 import { isStandard, requirements } from './ciTiers.mjs';
@@ -69,24 +71,19 @@ const checkRunner = (runner, files, tier) => {
 const groups = readCaptureGroups();
 const key = (id) =>
   id.startsWith('#') ? 'apps/cli/tests/integration/' + groups[id.slice(1)] + id : id;
-const stratum = (id) =>
-  !id.startsWith('#') && !id.startsWith(engine + '/') && discovery.isPoolSubject(id)
-    ? 1
-    : id.startsWith(engine + '/') && discovery.isHeavyEngine(id)
-      ? 2
-      : 0;
+const toUnit = (id) =>
+  id.startsWith('#')
+    ? { kind: 'capture', id: id.slice(1) }
+    : { kind: id.startsWith(engine + '/') ? 'engine' : 'cli', id };
+const unitKey = (u) => key(u.kind === 'capture' ? '#' + u.id : u.id);
 const verify = (tier, total) => {
   const expected = ids.filter((id) => tier === 'nightly' || isStandard(id));
   const actual = [];
+  const seen = new Set();
+  const isolatedAt = {};
   assert.deepEqual(
     [...list(engine, [], tier), ...list(cli, ['default'], tier)].sort(),
     expected.filter((id) => !id.startsWith('#')).sort(),
-  );
-  const strata = [0, 1, 2].map((group) =>
-    expected
-      .filter((id) => stratum(id) === group)
-      .map(key)
-      .sort(),
   );
   const maxHeavy = Math.ceil(tiers.heavy.length / total);
   for (let i = 1; i <= total; i++) {
@@ -95,15 +92,17 @@ const verify = (tier, total) => {
     checkRunner(engine, job.engine, tier);
     checkRunner(cli, job.cli, tier);
     const members = [...job.engine, ...job.cli, ...job.capture.map((id) => '#' + id)];
-    assert.deepEqual(
-      members.map(key).sort(),
-      strata.flatMap((files) => files.filter((_, idx) => idx % total === i - 1)).sort(),
-    );
+    assert.equal(new Set(members).size, members.length, `dup in ${tier} ${spec}`);
+    for (const id of members) {
+      assert.ok(!seen.has(id), `overlap in ${tier}: ${id}`);
+      seen.add(id);
+      if (/studiorig|worldshot/.test(id)) isolatedAt[path.basename(id)] = i;
+    }
     assert.ok(job.engine.filter((id) => discovery.isHeavyEngine(id)).length <= maxHeavy);
-    assert.deepEqual(
-      discovery.shardQueue([...expected].reverse(), { index: i, total }, key, stratum),
-      discovery.shardQueue(expected, { index: i, total }, key, stratum),
-    );
+    const q = (list) =>
+      discovery.shardQueue(list, { index: i, total }, unitKey, shardStratum, unitWeight);
+    const units = expected.map(toUnit);
+    assert.deepEqual(q([...units].reverse()), q(units));
     assert.deepEqual(shardUnits(spec, tier, false), { engine: [], cli: [], capture: [] });
     actual.push(...members);
     console.log(
@@ -112,12 +111,13 @@ const verify = (tier, total) => {
       job.engine.length,
       job.cli.length,
       job.capture.length,
-      members.filter((id) => stratum(id) === 1).length,
-      job.engine.filter((id) => discovery.isHeavyEngine(id)).length,
       requirements(job),
     );
   }
+  assert.equal(actual.length, expected.length);
   assert.deepEqual(actual.sort(), expected.sort());
+  assert.notEqual(isolatedAt['studiorig.test.ts'], isolatedAt['worldshot.test.ts']);
+  assert.ok(['studiorig.test.ts', 'worldshot.test.ts'].every((f) => discovery.isPoolSubject(f)));
 };
 try {
   verify('standard', 4);
