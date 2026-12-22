@@ -36,6 +36,10 @@ interface RenderPassState {
   scissorTest: boolean;
   readonly scissorPx: THREE.Vector4;
   readonly viewportPx: THREE.Vector4;
+  readonly currentViewport: THREE.Vector4;
+  readonly logicalViewport: THREE.Vector4;
+  readonly logicalScissor: THREE.Vector4;
+  logicalScissorTest: boolean;
   autoClear: boolean;
   toneMapping: THREE.ToneMapping;
   toneMappingExposure: number;
@@ -58,6 +62,8 @@ interface PassStateTracker {
   drawKnown: boolean;
   scissorTest: boolean;
   readonly scissorPx: THREE.Vector4;
+  readonly viewportPx: THREE.Vector4;
+  readonly tmpVec4: THREE.Vector4;
   seedPending: boolean;
   readonly onLost: () => void;
   readonly onRestored: () => void;
@@ -82,6 +88,10 @@ function createEmptyPassState(): RenderPassState {
     scissorTest: false,
     scissorPx: new THREE.Vector4(),
     viewportPx: new THREE.Vector4(),
+    currentViewport: new THREE.Vector4(),
+    logicalViewport: new THREE.Vector4(),
+    logicalScissor: new THREE.Vector4(),
+    logicalScissorTest: false,
     autoClear: true,
     toneMapping: THREE.NoToneMapping,
     toneMappingExposure: 1,
@@ -90,16 +100,36 @@ function createEmptyPassState(): RenderPassState {
   };
 }
 
+function matchesScaledRect(
+  actual: THREE.Vector4,
+  logical: THREE.Vector4,
+  dpr: number,
+  mode: 'round' | 'floor',
+): boolean {
+  const fn = mode === 'round' ? Math.round : Math.floor;
+  return (
+    actual.x === fn(logical.x * dpr) &&
+    actual.y === fn(logical.y * dpr) &&
+    actual.z === fn(logical.z * dpr) &&
+    actual.w === fn(logical.w * dpr)
+  );
+}
+
 function seedTrackerFromGl(tracker: PassStateTracker, gl: WebGL2RenderingContext | null): void {
   tracker.seedPending = false;
   if (!gl || gl.isContextLost?.()) {
     tracker.scissorTest = false;
     tracker.scissorPx.set(0, 0, 0, 0);
+    tracker.viewportPx.set(0, 0, 0, 0);
     tracker.readFbo = null;
     tracker.drawFbo = null;
     tracker.readKnown = false;
     tracker.drawKnown = false;
     return;
+  }
+  const vpBox = gl.getParameter(gl.VIEWPORT) as ArrayLike<number> | null;
+  if (vpBox && vpBox.length >= 4) {
+    tracker.viewportPx.set(vpBox[0]!, vpBox[1]!, vpBox[2]!, vpBox[3]!);
   }
   const box = gl.getParameter(gl.SCISSOR_BOX) as ArrayLike<number> | null;
   if (box && box.length >= 4) {
@@ -159,6 +189,7 @@ function syncStateBoundary(tracker: PassStateTracker, renderer: THREE.WebGLRende
   if (
     state &&
     typeof state.bindFramebuffer === 'function' &&
+    typeof state.viewport === 'function' &&
     typeof state.scissor === 'function' &&
     typeof state.setScissorTest === 'function' &&
     tracker.wrappedState !== state &&
@@ -167,6 +198,7 @@ function syncStateBoundary(tracker: PassStateTracker, renderer: THREE.WebGLRende
     const origEnable = state.enable.bind(state);
     const origDisable = state.disable.bind(state);
     const origBind: RawBindFramebuffer = state.bindFramebuffer.bind(state);
+    const origViewport = state.viewport.bind(state);
     const origScissor = state.scissor.bind(state);
     const origSetScissorTest = state.setScissorTest.bind(state);
     const origReset = state.reset.bind(state);
@@ -180,6 +212,10 @@ function syncStateBoundary(tracker: PassStateTracker, renderer: THREE.WebGLRende
     };
     state.bindFramebuffer = (target: number, framebuffer: WebGLFramebuffer | null): boolean =>
       applyBindFramebuffer(tracker, gl, origBind, target, framebuffer);
+    state.viewport = (viewport: THREE.Vector4): void => {
+      tracker.viewportPx.copy(viewport);
+      origViewport(viewport);
+    };
     state.scissor = (scissor: THREE.Vector4): void => {
       tracker.scissorPx.copy(scissor);
       origScissor(scissor);
@@ -191,8 +227,11 @@ function syncStateBoundary(tracker: PassStateTracker, renderer: THREE.WebGLRende
     };
     state.reset = (): void => {
       origReset();
+      const cw = gl?.canvas?.width ?? 0;
+      const ch = gl?.canvas?.height ?? 0;
       tracker.scissorTest = false;
-      tracker.scissorPx.set(0, 0, gl?.canvas?.width ?? 0, gl?.canvas?.height ?? 0);
+      tracker.scissorPx.set(0, 0, cw, ch);
+      tracker.viewportPx.set(0, 0, cw, ch);
       tracker.readFbo = null;
       tracker.drawFbo = null;
       tracker.readKnown = true;
@@ -226,6 +265,8 @@ function getPassTracker(renderer: THREE.WebGLRenderer): PassStateTracker {
       drawKnown: false,
       scissorTest: false,
       scissorPx: new THREE.Vector4(),
+      viewportPx: new THREE.Vector4(),
+      tmpVec4: new THREE.Vector4(),
       seedPending: true,
       onLost: () => {
         next.gen += 1;
@@ -315,7 +356,11 @@ function capturePassState(
   slot.mip = renderer.getActiveMipmapLevel();
   slot.readFbo = tracker.readFbo;
   slot.drawFbo = tracker.drawFbo;
-  renderer.getCurrentViewport(slot.viewportPx);
+  renderer.getCurrentViewport(slot.currentViewport);
+  renderer.getViewport(slot.logicalViewport);
+  renderer.getScissor(slot.logicalScissor);
+  slot.logicalScissorTest = renderer.getScissorTest();
+  slot.viewportPx.copy(tracker.viewportPx);
   slot.scissorTest = tracker.scissorTest;
   slot.scissorPx.copy(tracker.scissorPx);
   slot.autoClear = renderer.autoClear;
@@ -327,6 +372,7 @@ function capturePassState(
 
 function restorePassState(
   renderer: THREE.WebGLRenderer,
+  tracker: PassStateTracker,
   gl: WebGL2RenderingContext | null,
   slot: RenderPassState,
   scene?: THREE.Scene | null,
@@ -335,12 +381,35 @@ function restorePassState(
   renderer.autoClear = slot.autoClear;
   renderer.toneMapping = slot.toneMapping;
   renderer.toneMappingExposure = slot.toneMappingExposure;
+  const tmp = tracker.tmpVec4;
+  if (!renderer.getViewport(tmp).equals(slot.logicalViewport)) {
+    renderer.setViewport(slot.logicalViewport);
+  }
+  if (!renderer.getScissor(tmp).equals(slot.logicalScissor)) {
+    renderer.setScissor(slot.logicalScissor);
+  }
+  if (renderer.getScissorTest() !== slot.logicalScissorTest) {
+    renderer.setScissorTest(slot.logicalScissorTest);
+  }
   const targetChanged =
     renderer.getRenderTarget() !== slot.target ||
     renderer.getActiveCubeFace() !== slot.face ||
     renderer.getActiveMipmapLevel() !== slot.mip;
   if (targetChanged) {
     renderer.setRenderTarget(slot.target, slot.face, slot.mip);
+  }
+  if (!renderer.getCurrentViewport(tmp).equals(slot.currentViewport)) {
+    const dpr = renderer.getPixelRatio();
+    if (matchesScaledRect(slot.currentViewport, slot.logicalViewport, dpr, 'round')) {
+      renderer.setViewport(slot.logicalViewport);
+    } else if (
+      !slot.target &&
+      matchesScaledRect(slot.currentViewport, slot.logicalViewport, dpr, 'floor')
+    ) {
+      renderer.setRenderTarget(null);
+    } else if (slot.target) {
+      renderer.setRenderTarget(slot.target, slot.face, slot.mip);
+    }
   }
   renderer.state.viewport(slot.viewportPx);
   renderer.state.scissor(slot.scissorPx);
@@ -382,7 +451,7 @@ export function withRenderPassState<T>(
     if (valid) tracker.depth = idx;
     const gl = valid ? (renderer.getContext?.() as WebGL2RenderingContext | null) : null;
     if (valid && !gl?.isContextLost?.()) {
-      restorePassState(renderer, gl, slot, scene);
+      restorePassState(renderer, tracker, gl, slot, scene);
     } else {
       slot.target = null;
       slot.background = null;
