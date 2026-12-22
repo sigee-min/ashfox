@@ -662,28 +662,41 @@ impl ExpandCtx<'_> {
         let mut elem = [0.0f32; 4];
         let (src, dst) = self.bin.split_at_mut(bv_offset);
         let (dst_chunks, _) = dst.as_chunks_mut::<4>();
-        for (i, out) in dst_chunks.chunks_exact_mut(components).enumerate() {
-            let src_off = layout.offset + i * layout.stride;
-            if let Err(err) = convert(
-                &src[src_off..src_off + layout.elem_size],
-                &mut elem[..components],
-            ) {
-                self.bin.truncate(orig_len);
-                self.peak.sub(delta);
-                return Err(err);
-            }
-            for (c, slot) in out.iter_mut().enumerate() {
-                let v = elem[c];
-                *slot = v.to_le_bytes();
-                if track_bounds {
-                    if v < min[c] {
-                        min[c] = v;
+        let err = 'write: {
+            for (i, out) in dst_chunks.chunks_exact_mut(components).enumerate() {
+                let src_off = layout.offset + i * layout.stride;
+                if let Err(err) = convert(
+                    &src[src_off..src_off + layout.elem_size],
+                    &mut elem[..components],
+                ) {
+                    break 'write Some(err);
+                }
+                for (c, slot) in out.iter_mut().enumerate() {
+                    let v = elem[c];
+                    if !v.is_finite() {
+                        break 'write Some(ext_err(
+                            self.path,
+                            self.extension,
+                            format!("{ctx}: non-finite float output at element {i} component {c}"),
+                        ));
                     }
-                    if v > max[c] {
-                        max[c] = v;
+                    *slot = v.to_le_bytes();
+                    if track_bounds {
+                        if v < min[c] {
+                            min[c] = v;
+                        }
+                        if v > max[c] {
+                            max[c] = v;
+                        }
                     }
                 }
             }
+            None
+        };
+        if let Some(err) = err {
+            self.bin.truncate(orig_len);
+            self.peak.sub(delta);
+            return Err(err);
         }
 
         let bv = serde_json::json!({

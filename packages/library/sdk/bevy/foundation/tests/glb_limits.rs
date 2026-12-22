@@ -100,6 +100,22 @@ fn glb_reader_and_decode_budgets() {
     let ug_ok = glb(udoc, &ubin);
     ubin[36..40].copy_from_slice(&0x7fc0_0000u32.to_le_bytes());
     let ug_nan = glb(udoc, &ubin);
+    let mut ubin_sc = [vec![0u8; 60], vec![0u8; 60]];
+    ubin_sc[0][44..48].copy_from_slice(&1e38_f32.to_le_bytes());
+    ubin_sc[1][56..60].copy_from_slice(&1e38_f32.to_le_bytes());
+    let uv_case = |a: &str, b: &str, bin: &[u8]| glb(&udoc.replace(a, b), bin);
+    let ug_pos = uv_case("[0.5,0.25]", "[1e39,0.25]", &[0u8; 60]);
+    let ug_neg = uv_case("[0.5,0.25]", "[-1e39,0.25]", &[0u8; 60]);
+    let ug_near = uv_case("[0.5,0.25]", "[3.4e38,0.25]", &[0u8; 60]);
+    let ug_scu = uv_case(r#""offset":[0.5,0.25]"#, r#""scale":[10,1]"#, &ubin_sc[0]);
+    let ug_scv = uv_case(r#""offset":[0.5,0.25]"#, r#""scale":[1,-10]"#, &ubin_sc[1]);
+    let uvb = |u: f32| {
+        [u, 0.25]
+            .repeat(3)
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect::<Vec<_>>()
+    };
     let qbad = glb(
         r#"{"asset":{"version":"2.0"},"extensionsUsed":["KHR_mesh_quantization"],"extensionsRequired":["KHR_mesh_quantization"],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],"buffers":[{"byteLength":36}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36}],"accessors":[{"bufferView":0,"componentType":5125,"count":3,"type":"VEC3"}]}"#,
         &[0; 36],
@@ -131,6 +147,44 @@ fn glb_reader_and_decode_budgets() {
             "accessor count exceeds limit 2",
         ),
         ("uv-ok", &ug_ok, 36, 84, 3, 3, ""),
+        ("uv-near", &ug_near, 36, 84, 3, 3, ""),
+        ("uv-pos-tot", &ug_pos, 64, 83, 4, 4, "total BIN size 84"),
+        (
+            "uv-pos",
+            &ug_pos,
+            36,
+            84,
+            3,
+            3,
+            "non-finite float output at element 0 component 0",
+        ),
+        (
+            "uv-neg",
+            &ug_neg,
+            36,
+            84,
+            3,
+            3,
+            "non-finite float output at element 0 component 0",
+        ),
+        (
+            "uv-scale-u",
+            &ug_scu,
+            36,
+            84,
+            3,
+            3,
+            "non-finite float output at element 1 component 0",
+        ),
+        (
+            "uv-scale-v",
+            &ug_scv,
+            36,
+            84,
+            3,
+            3,
+            "non-finite float output at element 2 component 1",
+        ),
         (
             "q-bv1",
             &qbad,
@@ -157,10 +211,18 @@ fn glb_reader_and_decode_budgets() {
         (l.max_view_bytes, l.max_total_decoded_bytes) = (mv, mt);
         (l.max_buffer_views, l.max_accessors) = (mbv, macc);
         match normalize_glb(d, "p.glb", &l) {
-            Ok(s) => assert!(
-                w.is_empty() && s.modified && s.baked_uv_channels + s.dequantized_accessors == 1,
-                "{k}"
-            ),
+            Ok(s) => {
+                assert!(
+                    w.is_empty()
+                        && s.modified
+                        && s.baked_uv_channels + s.dequantized_accessors == 1,
+                    "{k}"
+                );
+                if k == "uv-ok" || k == "uv-near" {
+                    let exp = uvb(if k == "uv-ok" { 0.5 } else { 3.4e38 });
+                    assert_eq!(&s.bytes[s.bytes.len() - 24..], exp.as_slice(), "{k}");
+                }
+            }
             Err(e) => {
                 let s = e.to_string();
                 assert!(
