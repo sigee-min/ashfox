@@ -1,264 +1,98 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import zlib from 'node:zlib';
 import { unzipSync } from 'fflate';
 
-const require = createRequire(import.meta.url);
-require('../tests/tsRegister.js');
-const {
-  buildReachableLayerIndex,
-  validatePreviewAtlasDescriptor,
-} = require('./build/previewAtlas');
-const { encodeWorldPreviewAtlas } = require('./build/atlasTool.js');
-const { assembleWorldZip, openWorldDelivery, validateWorldDelivery } = require('./worldDelivery');
-const {
-  acquirePreviewAtlasSession,
-} = require('../../packages/library/sdk/three/adapters/v185/previewAtlas.ts');
-const sha = (b) => createHash('sha256').update(b).digest('hex');
-const png = (w, h, fn) => {
-  const raw = Buffer.alloc(h * (1 + w * 4));
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) raw.set(fn(x, y), y * (1 + w * 4) + 1 + x * 4);
-  const ck = (t, d) => {
-    const c = Buffer.alloc(4);
-    c.writeUInt32BE(d.length);
-    return Buffer.concat([c, Buffer.from(t), d, Buffer.alloc(4)]);
-  };
-  const ih = Buffer.alloc(13);
-  ih.writeUInt32BE(w, 0);
-  ih.writeUInt32BE(h, 4);
-  ih.set([8, 6, 0, 0, 0], 8);
-  return Buffer.concat([
-    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    ck('IHDR', ih),
-    ck('IDAT', zlib.deflateSync(raw)),
-    ck('IEND', Buffer.alloc(0)),
-  ]);
-};
-const makeGlb = () => {
-  const bin = Buffer.from(new Float32Array([0, 0]).buffer);
-  const meta = {
-    cols: 2,
-    rows: 2,
-    tilePx: 8,
-    layerCount: 4,
-    layers: [3, -1, -1, -1].map((b) => ({ borderLayer: b })),
-    emissiveLayers: [],
-  };
-  const j = Buffer.from(
-    JSON.stringify({
-      asset: { version: '2.0' },
-      scenes: [{ nodes: [0] }],
-      nodes: [{ mesh: 0 }],
-      meshes: [{ primitives: [{ attributes: { TEXCOORD_1: 0 }, material: 0 }] }],
-      materials: [{ name: 'world_voxel_terrain_pbr', extras: { ashfoxTerrainArray: meta } }],
-      accessors: [{ bufferView: 0, componentType: 5126, count: 1, type: 'VEC2' }],
-      buffers: [{ byteLength: bin.length }],
-      bufferViews: [{ buffer: 0, byteLength: bin.length }],
-    }),
-  );
-  const json = Buffer.concat([j, Buffer.alloc((4 - (j.length % 4)) % 4, 0x20)]);
-  const h = Buffer.alloc(20);
-  h.write('glTF', 0);
-  h.writeUInt32LE(2, 4);
-  h.writeUInt32LE(28 + json.length + bin.length, 8);
-  h.writeUInt32LE(json.length, 12);
-  h.writeUInt32LE(0x4e4f534a, 16);
-  const bh = Buffer.alloc(8);
-  bh.writeUInt32LE(bin.length, 0);
-  bh.writeUInt32LE(0x004e4942, 4);
-  return Buffer.concat([h, json, bh, bin]);
-};
-
-// Device capability probing runs before any KTX2 fetch.
-for (const ext of [
-  'WEBGL_compressed_texture_astc',
-  'EXT_texture_compression_bptc',
-  'WEBGL_compressed_texture_etc',
-  'WEBGL_compressed_texture_s3tc',
+const r = createRequire(import.meta.url);
+r('../tests/tsRegister.js');
+const pa = r('./build/previewAtlas');
+const { encodeWorldPreviewAtlas: enc } = r('./build/atlasTool.js');
+const wd = r('./worldDelivery');
+const pva = r('../../packages/library/sdk/three/adapters/v185/previewAtlas.ts');
+const [pre, root] = ['/media/catalog/', '/media/catalog/worlds/w/'];
+const ref = (p, d, b = root, sha256 = pa.sha256Hex(d)) =>
+  Object.assign({ path: p, size: d.length, sha256, url: `${b}${p}?v=${sha256.slice(0, 12)}` });
+const b64 = (s) => Buffer.from(s, 'base64');
+const g = b64(
+  'Z2xURgIAAAC0AQAAkAEAAEpTT057ImFzc2V0Ijp7InZlcnNpb24iOiIyLjAifSwibWVzaGVzIjpbeyJwcmltaXRpdmVzIjpbeyJhdHRyaWJ1dGVzIjp7IlRFWENPT1JEXzEiOjB9LCJtYXRlcmlhbCI6MH1dfV0sIm1hdGVyaWFscyI6W3siZXh0cmFzIjp7ImFzaGZveFRlcnJhaW5BcnJheSI6eyJjb2xzIjoyLCJyb3dzIjoyLCJ0aWxlUHgiOjgsImxheWVyQ291bnQiOjQsImxheWVycyI6W3siYm9yZGVyTGF5ZXIiOjN9LHsiYm9yZGVyTGF5ZXIiOi0xfSx7ImJvcmRlckxheWVyIjotMX0seyJib3JkZXJMYXllciI6LTF9XX19fV0sImFjY2Vzc29ycyI6W3siYnVmZmVyVmlldyI6MCwiY29tcG9uZW50VHlwZSI6NTEyNiwiY291bnQiOjEsInR5cGUiOiJWRUMyIn1dLCJidWZmZXJWaWV3cyI6W3siYnVmZmVyIjowLCJieXRlTGVuZ3RoIjo4fV19CAAAAEJJTgAAAAAAAAAAAA==',
+);
+const p = b64(
+  'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAAAAAAAAADIElEQVR4nA3MBWOIARSG0atNd+empqe7TTNsuobp7vaw6diY3tR0zHQ3s7Hp7u7u9vrODzhmhsVLgCVMgrmkxJKlQykzozQ5UHo3lKkAyloE5SiBcpdFeSqh/NVRQU9UpAGy4l5YSR+sTBusfEesUldUtSeq0Q/VHozqjkANxqLGE1HTKch7Jmo5B7VZgNqHOEGnFViXNVi3jVjPCKzPTtR/Hxp0GA09gUZEo9Fn0bhLaMJ1FHAHTXmIpj9Ds147QdAHLPgrtuAXtlhYaHy03AWFpUBr0qL1mdCm7GiLK9qWH+0sjPZ4oP1l0KGKTnC0GnaiNnaqPna6CRbrjc63Rpc6oKtd0I0e6HZfdG8QejgcPRmDnk9AryajtzOc4EMQ9nk+9m0J9nM59mc10gYUdwtKsAMl3ouSHkIpjqPUUShdLMp4EWW5hrLfdoJcDzC3p1i+V5j7e6zwF1TsJyrxD5WOh8olRhWToyppUPWMqFY2VCc3qp8PNSrkBF7FsealsRYVsNZVsXa1UMd6qHNj5Ncc9WiFerdH/Tqjgd3RkD5o+EA0ahgaO9oJAPOfhE2ejk0LxGbOQ4GL0dxlaP4qtGg9CglHy7ajlXvQ6oNo3TG08RQKj3GCrRewHVex3bewffexg0/QkZfo+DsU+RlF/0Axf9G5uOhiInQlGbqeGt3KgO5mdYIHubDHebFnBbGXxbA3pdD78uhTFfS1JvpRF/1uhP41Q3FaovjtUCJflKQbSt7bCVINwNIOxTKMwjKPx7IFoJzTkOtslDcYFViECi1FRcOQxzpUajMquw1V2I0qH3CCakexmpGY5xms3nms4RXU5CZqdg/5PEatXqC2b1GHT8j3O+r6B3WPg3olRH2TOsGAVNjg9NiwLNjInNiYPGi8O5pYFE0qiaaWQzMqo9k10Jw6aF5DtLApWtICLW3rBCs6Yav8sLW9sA39sc1DUMRItH0c2uWP9k5FB2ahw3PRsYXoZCiKWonOrEVnNznBha3Y5V3Ytf3YzSPYnZPo/mn06Bx6ehm9uIFe30XvHqGPz9GXN+j7R/TrG/r7G/0HLgU+XwAAAAAAAAAASUVORAAAAAA=',
+);
+const tx = pa.PREVIEW_SLOTS.map((s) => [s.pngRel, p]);
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-'));
+const idx = pa.buildReachableLayerIndex([['c.glb', g]]);
+assert.deepEqual([idx.sourceLayers, idx.remap, idx.isIdentity], [[0, 3], [0, -1, -1, 1], false]);
+for (const [k, v] of [['c.glb', g], ...tx])
+  (fs.mkdirSync(path.dirname(`${tmp}/s/${k}`), { recursive: true }),
+    fs.writeFileSync(`${tmp}/s/${k}`, v));
+const [a, b] = await Promise.all([1, 2].map((n) => enc(`${tmp}/s`, tmp + n)));
+const d = a.descriptor;
+const db = Buffer.from(JSON.stringify(d));
+assert.deepEqual([d.generation, d.arrays], [b.descriptor.generation, b.descriptor.arrays]);
+const files = [['c.glb', g], ...tx].sort().map(([k, v]) => ref(k, v));
+const [arrays, tr] = [{}, {}];
+for (const s of pa.PREVIEW_SLOTS)
+  arrays[s.id] = ref(s.ktxRel, fs.readFileSync(`${tmp}1/${s.ktxRel}`));
+for (const k of ['js', 'wasm']) tr[k] = ref(`basis/basis_transcoder.${k}`, Buffer.from(k), pre);
+const pv = { ...d, descriptor: ref('preview-atlas.json', db), arrays, transcoder: tr };
+const inv = { schemaVersion: 1, id: 'w', baseDir: 'worlds/w', files, preview: pv };
+wd.validateWorldDelivery(inv, 'w');
+for (const [k, v, re] of [
+  ['remap', [0, 0, -1, -1], /Duplicate/],
+  ['remap', [0, -1, -1, -1], /incomplete/],
+  ['basisFormat', 'ETC1S', /basisFormat/],
+  ['sha256', 'x', /sha256/],
+  ['path', '../x', /Unsafe/],
 ]) {
-  const probed = [];
-  const s = acquirePreviewAtlasSession({
-    generation: '0123456789abcdef',
-    tilePx: 8,
-    layerCount: 1,
-    mipLevels: 4,
-    sourceCols: 1,
-    sourceRows: 1,
-    sourceLayerCount: 1,
-    basisFormat: 'UASTC',
-    remap: [0],
-    isIdentity: true,
-    descriptor: { path: 'd', size: 1, sha256: '0'.repeat(64), url: '/d' },
-    arrays: {},
-    transcoder: {},
-    fetchVerifiedBytes: () => Promise.reject(new Error('stop')),
-    registerController: () => () => {},
-  });
-  await assert.rejects(
-    () =>
-      s.ensureUploaded({
-        getContext: () => ({
-          isContextLost: () => false,
-          getExtension: (n) => (probed.push(n), n === ext ? {} : null),
-          getParameter: () => 1,
-        }),
-      }),
-    /stop/,
-  );
-  assert.ok(probed.includes(ext));
-  s.dispose();
+  const bad = structuredClone(inv);
+  (k === 'sha256' || k === 'path' ? bad.preview.arrays.base : bad.preview)[k] = v;
+  assert.throws(() => wd.validateWorldDelivery(bad, 'w'), re);
 }
-
-// Reachable layer compaction, reproducible encode, rejection, zero-fetch PNG placeholder, ZIP identity, and disposal.
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-pv-test-'));
-try {
-  const glb = makeGlb(),
-    idx = buildReachableLayerIndex([['chunks/c_0_0.glb', glb]]);
-  assert.deepEqual([idx.sourceLayers, idx.remap, idx.isIdentity], [[0, 3], [0, -1, -1, 1], false]);
-  const put = (r, b) => (
-    fs.mkdirSync(path.dirname(path.join(tmp, 'src', r)), { recursive: true }),
-    fs.writeFileSync(path.join(tmp, 'src', r), b)
-  );
-  const pngs = {
-    'chunks/textures/terrain_base.png': png(16, 16, (x, y) => [
-      x * 16,
-      y * 16,
-      128,
-      x < 4 ? 0 : 255,
-    ]),
-    'chunks/textures/terrain_mr.png': png(16, 16, (x, y) => [200, 140, 0, (x * 13 + y * 7) & 255]),
-    'chunks/textures/terrain_normal.png': png(16, 16, () => [128, 128, 255, 180]),
-  };
-  put('chunks/c_0_0.glb', glb);
-  for (const [k, v] of Object.entries(pngs)) put(k, v);
-  const prof = {
-    codec: 'uastc',
-    basisFormat: 'UASTC',
-    uastcLevel: 0,
-    rdoScalar: 0,
-    zstdLevel: 3,
-    batchSize: 2,
-  };
-  const [a, b] = [
-    await encodeWorldPreviewAtlas(path.join(tmp, 'src'), path.join(tmp, 'o1'), prof),
-    await encodeWorldPreviewAtlas(path.join(tmp, 'src'), path.join(tmp, 'o2'), prof),
+assert.throws(() => pa.validatePreviewAtlasDescriptor(d, '0'.repeat(16)), /generation/);
+const map = new Map([
+  [`${root}delivery.json`, Buffer.from(JSON.stringify(inv))],
+  [`${root}c.glb`, g],
+  ...tx.map(([k, v]) => [root + k, v]),
+]);
+const u = `https://t.local${root}delivery.json`;
+const fetchFn = async (x) => new Response(map.get(new URL(x, u).pathname));
+const zb = await (await wd.assembleWorldZip(u, { fetchFn })).blob.arrayBuffer();
+const ks = Object.keys(unzipSync(new Uint8Array(zb)));
+assert.ok(ks.includes('worlds/w/chunks/textures/terrain_base.png') && !ks.join().includes('.ktx2'));
+const del = await wd.openWorldDelivery(u, { fetchFn });
+assert.match(del.resolveBlobUrl(`https://t.local${root}${tx[0][0]}`), /^data:image\/png;base64,/);
+let [disp, term, calls, msg] = [0, 0, 0, null];
+const [oW, oC, oR] = [globalThis.Worker, URL.createObjectURL, URL.revokeObjectURL];
+Object.assign(URL, { createObjectURL: () => 'blob:t', revokeObjectURL: () => {} });
+const post = () => queueMicrotask(() => msg?.({ data: { type: 'error', message: 'corrupt' } }));
+globalThis.Worker = function () {
+  const w = { addEventListener: (k, f) => k === 'message' && (msg = f), removeEventListener() {} };
+  return Object.assign(w, { postMessage: post, terminate: () => term++ });
+};
+const f = () => (calls++, Promise.resolve(db));
+const src = { ...del.previewAtlasSource, fetchVerifiedBytes: f };
+for (const e of ['astc', 'bptc', 'etc', 's3tc']) {
+  const [pr, s, ext] = [
+    [],
+    pva.acquirePreviewAtlasSession(src),
+    e === 'bptc' ? `EXT_texture_compression_${e}` : `WEBGL_compressed_texture_${e}`,
   ];
-  assert.deepEqual(
-    [
-      a.descriptor.generation,
-      a.descriptor.arrays.base.sha256,
-      a.descriptor.arrays.mr.sha256,
-      a.descriptor.arrays.normal.sha256,
-    ],
-    [
-      b.descriptor.generation,
-      b.descriptor.arrays.base.sha256,
-      b.descriptor.arrays.mr.sha256,
-      b.descriptor.arrays.normal.sha256,
-    ],
-  );
-  assert.throws(
-    () => validatePreviewAtlasDescriptor(a.descriptor, '0000000000000000'),
-    /generation mismatch/,
-  );
-  assert.throws(
-    () => validatePreviewAtlasDescriptor({ ...a.descriptor, remap: [0, 0, -1, -1] }),
-    /Duplicate/,
-  );
-  const base = 'https://t.local',
-    ref = (p, d, pre = '/media/catalog/worlds/w/') => ({
-      path: p,
-      size: d.length,
-      sha256: sha(d),
-      url: `${pre}${p}?v=${sha(d).slice(0, 12)}`,
-    });
-  const files = [['chunks/c_0_0.glb', glb], ...Object.entries(pngs)]
-    .sort(([x], [y]) => (x < y ? -1 : 1))
-    .map(([p, d]) => ref(p, d));
-  const inv = validateWorldDelivery(
-    {
-      schemaVersion: 1,
-      id: 'w',
-      baseDir: 'worlds/w',
-      files,
-      preview: {
-        schemaVersion: 1,
-        generation: a.descriptor.generation,
-        codec: 'uastc',
-        basisFormat: 'UASTC',
-        tilePx: 8,
-        layerCount: 2,
-        mipLevels: 4,
-        sourceCols: 2,
-        sourceRows: 2,
-        sourceLayerCount: 4,
-        remap: a.descriptor.remap,
-        isIdentity: false,
-        sourcePngs: a.descriptor.sourcePngs,
-        descriptor: ref('preview-atlas.json', Buffer.from(JSON.stringify(a.descriptor))),
-        arrays: Object.fromEntries(
-          Object.entries(a.descriptor.arrays).map(([k, v]) => [
-            k,
-            { ...v, url: `/media/catalog/worlds/w/${v.path}?v=${v.sha256.slice(0, 12)}` },
-          ]),
-        ),
-        transcoder: {
-          js: ref('basis/basis_transcoder.js', Buffer.from('//'), '/media/catalog/'),
-          wasm: ref('basis/basis_transcoder.wasm', Buffer.from('w'), '/media/catalog/'),
-        },
-      },
-    },
-    'w',
-  );
-  assert.throws(
-    () =>
-      validateWorldDelivery({
-        ...inv,
-        preview: {
-          ...inv.preview,
-          arrays: {
-            ...inv.preview.arrays,
-            base: { ...inv.preview.arrays.base, path: '../x.ktx2' },
-          },
-        },
-      }),
-    /Unsafe/,
-  );
-  const map = new Map([
-    ['/media/catalog/worlds/w/delivery.json', Buffer.from(JSON.stringify(inv))],
-    ['/media/catalog/worlds/w/chunks/c_0_0.glb', glb],
-    ...Object.entries(pngs).map(([k, v]) => [`/media/catalog/worlds/w/${k}`, v]),
-  ]);
-  const fetchFn = async (u) => new Response(map.get(new URL(u, base).pathname));
-  const zipKeys = Object.keys(
-    unzipSync(
-      new Uint8Array(
-        await (
-          await assembleWorldZip(`${base}/media/catalog/worlds/w/delivery.json`, { fetchFn })
-        ).blob.arrayBuffer(),
-      ),
-    ),
-  );
-  assert.ok(
-    zipKeys.includes('worlds/w/chunks/textures/terrain_base.png') &&
-      !zipKeys.some((k) => k.endsWith('.ktx2')),
-  );
-  const del = await openWorldDelivery(`${base}/media/catalog/worlds/w/delivery.json`, { fetchFn });
-  assert.ok(
-    del
-      .resolveBlobUrl(`${base}/media/catalog/worlds/w/chunks/textures/terrain_base.png`)
-      .startsWith('data:image/png;base64,'),
-  );
-  let disposed = 0;
-  del.previewAtlasSource.registerController({ dispose: () => (disposed += 1) });
-  del.dispose();
-  assert.equal(disposed, 1);
-  console.log('preview atlas contract ok');
-} finally {
-  fs.rmSync(tmp, { recursive: true, force: true });
+  const ctx = {
+    isContextLost: () => false,
+    getParameter: () => 1,
+    getExtension: (n) => (pr.push(n), n === ext ? {} : null),
+  };
+  const gl = { getContext: () => ctx };
+  await assert.rejects(() => s.ensureUploaded(gl), /corrupt/);
+  (s.invalidateRenderer(gl), await assert.rejects(() => s.ensureUploaded(gl), /corrupt/));
+  (assert.ok(pr.includes(ext) && term >= 2 && calls >= 2), s.dispose());
 }
+Object.assign(globalThis, { Worker: oW });
+Object.assign(URL, { createObjectURL: oC, revokeObjectURL: oR });
+del.previewAtlasSource.registerController({ dispose: () => disp++ });
+del.dispose();
+assert.equal(disp, 1);
+[tmp, tmp + 1, tmp + 2].forEach((x) => fs.rmSync(x, { recursive: true, force: true }));

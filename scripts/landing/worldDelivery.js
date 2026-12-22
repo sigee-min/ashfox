@@ -104,6 +104,30 @@ const validatePreviewAssetRef = (ref, label, expectedPrefix) => {
   }
 };
 
+const validatePreviewRemap = (remap, sourceLayerCount, layerCount) => {
+  if (
+    !Number.isSafeInteger(sourceLayerCount) ||
+    sourceLayerCount < layerCount ||
+    !Array.isArray(remap) ||
+    remap.length !== sourceLayerCount
+  ) {
+    throw new Error('Invalid preview remap table');
+  }
+  const seenTargets = new Set();
+  for (const mapped of remap) {
+    if (!Number.isInteger(mapped) || mapped < -1 || mapped >= layerCount) {
+      throw new Error(`Preview remap entry out of bounds: ${mapped}`);
+    }
+    if (mapped >= 0) {
+      if (seenTargets.has(mapped)) throw new Error(`Duplicate preview remap target: ${mapped}`);
+      seenTargets.add(mapped);
+    }
+  }
+  if (seenTargets.size !== layerCount) {
+    throw new Error('Preview remap table is incomplete');
+  }
+};
+
 const validatePreviewManifest = (preview, baseDir, filePaths) => {
   if (!preview || typeof preview !== 'object' || Array.isArray(preview)) {
     throw new Error('World delivery preview must be an object');
@@ -114,7 +138,7 @@ const validatePreviewManifest = (preview, baseDir, filePaths) => {
   if (typeof preview.generation !== 'string' || !PREVIEW_GEN_RE.test(preview.generation)) {
     throw new Error(`Invalid preview generation: ${preview.generation}`);
   }
-  if (preview.basisFormat !== 'UASTC' && preview.basisFormat !== 'ETC1S') {
+  if (preview.basisFormat !== 'UASTC') {
     throw new Error(`Unsupported preview basisFormat: ${preview.basisFormat}`);
   }
   if (
@@ -135,27 +159,7 @@ const validatePreviewManifest = (preview, baseDir, filePaths) => {
   if (preview.mipLevels !== expectedMips) {
     throw new Error(`Invalid preview mipLevels: ${preview.mipLevels}`);
   }
-  if (
-    !Number.isSafeInteger(preview.sourceLayerCount) ||
-    preview.sourceLayerCount < preview.layerCount ||
-    !Array.isArray(preview.remap) ||
-    preview.remap.length !== preview.sourceLayerCount
-  ) {
-    throw new Error('Invalid preview remap table');
-  }
-  const seenTargets = new Set();
-  for (const mapped of preview.remap) {
-    if (!Number.isInteger(mapped) || mapped < -1 || mapped >= preview.layerCount) {
-      throw new Error(`Preview remap entry out of bounds: ${mapped}`);
-    }
-    if (mapped >= 0) {
-      if (seenTargets.has(mapped)) throw new Error(`Duplicate preview remap target: ${mapped}`);
-      seenTargets.add(mapped);
-    }
-  }
-  if (seenTargets.size !== preview.layerCount) {
-    throw new Error('Preview remap table is incomplete');
-  }
+  validatePreviewRemap(preview.remap, preview.sourceLayerCount, preview.layerCount);
   const worldPrefix = `/media/catalog/${baseDir}/`;
   validatePreviewAssetRef(preview.descriptor, 'descriptor', worldPrefix);
   if (filePaths.has(preview.descriptor.path)) {
@@ -963,5 +967,6 @@ module.exports = {
   downloadWorldZip,
   isSafeRelativePath,
   openWorldDelivery,
+  validatePreviewRemap,
   validateWorldDelivery,
 };

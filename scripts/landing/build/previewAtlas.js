@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
+const { validatePreviewRemap } = require('../worldDelivery');
 
 const PREVIEW_ATLAS_FILE = 'preview-atlas.json';
 const PREVIEW_ATLAS_SCHEMA_VERSION = 1;
@@ -294,19 +295,12 @@ const buildReachableLayerIndex = (glbEntries, meshoptDecoder) => {
   };
 };
 
-const computePreviewGeneration = (sourceHashes, layerIndex, profile = CANONICAL_UASTC_PROFILE) =>
+const computePreviewGeneration = (sourceHashes, layerIndex) =>
   sha256Hex(
     JSON.stringify({
       schemaVersion: PREVIEW_ATLAS_SCHEMA_VERSION,
       encoder: PREVIEW_ENCODER_ID,
-      profile: {
-        codec: profile.codec,
-        uastcLevel: profile.uastcLevel ?? 0,
-        rdoScalar: profile.rdoScalar ?? 0,
-        zstdLevel: profile.zstdLevel ?? 0,
-        qualityLevel: profile.qualityLevel ?? 0,
-        compressionLevel: profile.compressionLevel ?? 0,
-      },
+      profile: CANONICAL_UASTC_PROFILE,
       sourceHashes,
       sourceCols: layerIndex.sourceCols,
       sourceRows: layerIndex.sourceRows,
@@ -315,26 +309,6 @@ const computePreviewGeneration = (sourceHashes, layerIndex, profile = CANONICAL_
       sourceLayers: layerIndex.sourceLayers,
     }),
   ).slice(0, 16);
-
-const validateRemap = (remap, sourceLayerCount, layerCount) => {
-  if (!Array.isArray(remap) || remap.length !== sourceLayerCount) {
-    throw new Error('Preview atlas remap length mismatch');
-  }
-  const seen = new Set();
-  for (let i = 0; i < remap.length; i += 1) {
-    const mapped = remap[i];
-    if (!Number.isInteger(mapped) || mapped < -1 || mapped >= layerCount) {
-      throw new Error(`Preview atlas remap entry out of bounds at ${i}: ${mapped}`);
-    }
-    if (mapped >= 0) {
-      if (seen.has(mapped)) throw new Error(`Duplicate preview atlas remap target: ${mapped}`);
-      seen.add(mapped);
-    }
-  }
-  if (seen.size !== layerCount) {
-    throw new Error(`Preview atlas remap is not surjective: ${seen.size} !== ${layerCount}`);
-  }
-};
 
 const validatePreviewAtlasDescriptor = (raw, expectedGeneration) => {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -368,8 +342,8 @@ const validatePreviewAtlasDescriptor = (raw, expectedGeneration) => {
   if (!Number.isSafeInteger(raw.sourceLayerCount) || raw.sourceLayerCount < raw.layerCount) {
     throw new Error(`Invalid preview atlas sourceLayerCount: ${raw.sourceLayerCount}`);
   }
-  validateRemap(raw.remap, raw.sourceLayerCount, raw.layerCount);
-  if (raw.basisFormat !== 'UASTC' && raw.basisFormat !== 'ETC1S') {
+  validatePreviewRemap(raw.remap, raw.sourceLayerCount, raw.layerCount);
+  if (raw.basisFormat !== 'UASTC') {
     throw new Error(`Unsupported preview atlas basisFormat: ${raw.basisFormat}`);
   }
   if (!raw.arrays || typeof raw.arrays !== 'object') {

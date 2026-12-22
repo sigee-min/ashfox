@@ -20,6 +20,7 @@ const {
   copyBasisTranscoderAssets,
   hasTerrainAtlasSheets,
 } = require('./previewAtlas');
+require('./atlasTool.js');
 const { formatGlbSpecs, formatPngSpecs, formatSoundSpecs } = require('./specs');
 
 const repoRoot = path.resolve(__dirname, '../../..');

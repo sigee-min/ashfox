@@ -76,19 +76,11 @@ const encodeBatch = (encMod, layers, tilePx, opts) => {
     if (opts.normalRenorm) enc.setMipRenormalize(true);
     enc.setForceAlpha(true);
     enc.setCheckForAlpha(false);
-    if (opts.codec === 'uastc') {
-      enc.setUASTC(true);
-      enc.setPackUASTCFlags(opts.uastcLevel);
-      enc.setKTX2UASTCSupercompression(false);
-      if (opts.rdoScalar > 0) {
-        enc.setRDOUASTC(true);
-        enc.setRDOUASTCQualityScalar(opts.rdoScalar);
-      }
-    } else {
-      enc.setUASTC(false);
-      enc.setQualityLevel(opts.qualityLevel);
-      enc.setETC1SCompressionLevel(opts.compressionLevel);
-    }
+    enc.setUASTC(true);
+    enc.setPackUASTCFlags(CANONICAL_UASTC_PROFILE.uastcLevel);
+    enc.setKTX2UASTCSupercompression(false);
+    enc.setRDOUASTC(true);
+    enc.setRDOUASTCQualityScalar(CANONICAL_UASTC_PROFILE.rdoScalar);
     for (let i = 0; i < layers.length; i += 1) {
       if (!enc.setSliceSourceImage(i, layers[i], tilePx, tilePx, 0)) {
         throw new Error(`BasisEncoder setSliceSourceImage failed for slice ${i}`);
@@ -115,11 +107,7 @@ const runWorkerBatch = async () => {
 };
 
 const encodeArrayParallel = async (layers, tilePx, opts) => {
-  if (opts.codec !== 'uastc') {
-    const encMod = await loadBasisEncoder();
-    return encodeBatch(encMod, layers, tilePx, opts);
-  }
-  const batchSize = opts.batchSize || 16;
+  const batchSize = CANONICAL_UASTC_PROFILE.batchSize;
   const batches = [];
   for (let start = 0; start < layers.length; start += batchSize) {
     batches.push(layers.slice(start, Math.min(layers.length, start + batchSize)));
@@ -158,17 +146,14 @@ const encodeArrayParallel = async (layers, tilePx, opts) => {
     }
   }
   merged.layerCount = layers.length;
-  merged.supercompressionScheme = opts.zstdLevel > 0 ? 2 : 0;
+  merged.supercompressionScheme = 2;
   for (let lv = 0; lv < rawLevels.length; lv += 1) {
     const concat = Buffer.concat(rawLevels[lv]);
-    const levelData =
-      opts.zstdLevel > 0
-        ? new Uint8Array(
-            zlib.zstdCompressSync(concat, {
-              params: { [zlib.constants.ZSTD_c_compressionLevel]: opts.zstdLevel },
-            }),
-          )
-        : new Uint8Array(concat);
+    const levelData = new Uint8Array(
+      zlib.zstdCompressSync(concat, {
+        params: { [zlib.constants.ZSTD_c_compressionLevel]: CANONICAL_UASTC_PROFILE.zstdLevel },
+      }),
+    );
     merged.levels[lv] = { levelData, uncompressedByteLength: concat.byteLength };
   }
   return write(merged, { keepWriter: true });
@@ -202,7 +187,7 @@ const verifyKtx2RoundTrip = (decMod, ktxBytes, expectedLayers, expectedTilePx, e
   }
 };
 
-const encodeWorldPreviewAtlas = async (worldDir, outDir, profile = CANONICAL_UASTC_PROFILE) => {
+const encodeWorldPreviewAtlas = async (worldDir, outDir) => {
   const meshopt = await loadMeshoptDecoder();
   const glbEntries = [];
   const walk = (dir, relBase = '') => {
@@ -227,13 +212,12 @@ const encodeWorldPreviewAtlas = async (worldDir, outDir, profile = CANONICAL_UAS
       extractLayerSlice(decoded, layerIndex.sourceCols, layerIndex.tilePx, srcIdx),
     );
   }
-  const generation = computePreviewGeneration(sourceHashes, layerIndex, profile);
+  const generation = computePreviewGeneration(sourceHashes, layerIndex);
   const decMod = await loadBasisTranscoder();
   const arrays = {};
 
   for (const slot of PREVIEW_SLOTS) {
     const ktxBytes = await encodeArrayParallel(slotDecoded[slot.id], layerIndex.tilePx, {
-      ...profile,
       srgb: slot.srgb,
       normalRenorm: slot.normalRenorm,
     });
@@ -263,8 +247,8 @@ const encodeWorldPreviewAtlas = async (worldDir, outDir, profile = CANONICAL_UAS
     schemaVersion: PREVIEW_ATLAS_SCHEMA_VERSION,
     encoder: PREVIEW_ENCODER_ID,
     generation,
-    codec: profile.codec,
-    basisFormat: profile.basisFormat,
+    codec: CANONICAL_UASTC_PROFILE.codec,
+    basisFormat: CANONICAL_UASTC_PROFILE.basisFormat,
     tilePx: layerIndex.tilePx,
     layerCount: layerIndex.layerCount,
     mipLevels: layerIndex.mipLevels,

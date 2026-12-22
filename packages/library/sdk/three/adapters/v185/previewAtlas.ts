@@ -16,7 +16,7 @@ interface PreviewAtlasDescriptor {
   readonly encoder: string;
   readonly generation: string;
   readonly codec: string;
-  readonly basisFormat: 'UASTC' | 'ETC1S';
+  readonly basisFormat: 'UASTC';
   readonly tilePx: number;
   readonly layerCount: number;
   readonly mipLevels: number;
@@ -38,7 +38,7 @@ export interface PreviewAtlasSource {
   readonly sourceCols: number;
   readonly sourceRows: number;
   readonly sourceLayerCount: number;
-  readonly basisFormat: 'UASTC' | 'ETC1S';
+  readonly basisFormat: 'UASTC';
   readonly remap: readonly number[];
   readonly isIdentity: boolean;
   readonly descriptor: PreviewAssetRef;
@@ -91,7 +91,7 @@ interface TranscodedArrayPayload {
 export interface PreviewAtlasStats {
   readonly generation: string;
   readonly selectedFormat: PreviewTargetName;
-  readonly basisFormat: 'UASTC' | 'ETC1S';
+  readonly basisFormat: 'UASTC';
   readonly tilePx: number;
   readonly layerCount: number;
   readonly mipLevels: number;
@@ -148,46 +148,54 @@ function detectPreviewAtlasSupport(renderer: THREE.WebGLRenderer): PreviewAtlasS
   };
 }
 
+const TRANSCODE_TARGETS: readonly {
+  readonly name: PreviewTargetName;
+  readonly transcoderFormat: number;
+  readonly linearGl: number;
+  readonly srgbGl: number;
+  readonly ok: (s: PreviewAtlasSupport, srgb: boolean) => boolean;
+}[] = [
+  {
+    name: 'ASTC_4x4_RGBA',
+    transcoderFormat: BASIS_TF_ASTC_4X4_RGBA,
+    linearGl: GL_COMPRESSED_RGBA_ASTC_4X4,
+    srgbGl: GL_COMPRESSED_SRGB8_ALPHA8_ASTC_4X4,
+    ok: (s) => s.astc,
+  },
+  {
+    name: 'BC7_RGBA',
+    transcoderFormat: BASIS_TF_BC7_RGBA,
+    linearGl: GL_COMPRESSED_RGBA_BPTC_UNORM,
+    srgbGl: GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM,
+    ok: (s) => s.bptc,
+  },
+  {
+    name: 'ETC2_RGBA',
+    transcoderFormat: BASIS_TF_ETC2_RGBA,
+    linearGl: GL_COMPRESSED_RGBA8_ETC2_EAC,
+    srgbGl: GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC,
+    ok: (s) => s.etc2,
+  },
+  {
+    name: 'BC3_RGBA',
+    transcoderFormat: BASIS_TF_BC3_RGBA,
+    linearGl: GL_COMPRESSED_RGBA_S3TC_DXT5,
+    srgbGl: GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5,
+    ok: (s, srgb) => s.s3tc && (!srgb || s.s3tcSrgb),
+  },
+];
+
 /** Chooses the highest-fidelity GPU-native format supported by the device, or RGBA32 fallback. */
 function resolvePreviewTranscodeTarget(
   support: PreviewAtlasSupport,
   srgb: boolean,
 ): PreviewTranscodeTarget {
-  if (support.astc) {
-    const glFmt = srgb ? GL_COMPRESSED_SRGB8_ALPHA8_ASTC_4X4 : GL_COMPRESSED_RGBA_ASTC_4X4;
+  const match = TRANSCODE_TARGETS.find((entry) => entry.ok(support, srgb));
+  if (match) {
+    const glFmt = srgb ? match.srgbGl : match.linearGl;
     return {
-      name: 'ASTC_4x4_RGBA',
-      transcoderFormat: BASIS_TF_ASTC_4X4_RGBA,
-      glInternalFormat: glFmt,
-      threeFormat: glFmt as THREE.CompressedPixelFormat,
-      compressed: true,
-    };
-  }
-  if (support.bptc) {
-    const glFmt = srgb ? GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM : GL_COMPRESSED_RGBA_BPTC_UNORM;
-    return {
-      name: 'BC7_RGBA',
-      transcoderFormat: BASIS_TF_BC7_RGBA,
-      glInternalFormat: glFmt,
-      threeFormat: glFmt as THREE.CompressedPixelFormat,
-      compressed: true,
-    };
-  }
-  if (support.etc2) {
-    const glFmt = srgb ? GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC : GL_COMPRESSED_RGBA8_ETC2_EAC;
-    return {
-      name: 'ETC2_RGBA',
-      transcoderFormat: BASIS_TF_ETC2_RGBA,
-      glInternalFormat: glFmt,
-      threeFormat: glFmt as THREE.CompressedPixelFormat,
-      compressed: true,
-    };
-  }
-  if (support.s3tc && (!srgb || support.s3tcSrgb)) {
-    const glFmt = srgb ? GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5 : GL_COMPRESSED_RGBA_S3TC_DXT5;
-    return {
-      name: 'BC3_RGBA',
-      transcoderFormat: BASIS_TF_BC3_RGBA,
+      name: match.name,
+      transcoderFormat: match.transcoderFormat,
       glInternalFormat: glFmt,
       threeFormat: glFmt as THREE.CompressedPixelFormat,
       compressed: true,
@@ -604,24 +612,22 @@ async function runPreviewAtlasLoad(
 
   const assets = await loadTranscoderAssets(source, controller.signal);
   const workerCount = Math.min(2, Math.max(1, (navigator.hardwareConcurrency || 2) >> 1));
-  for (let i = 0; i < workerCount; i += 1) {
-    workers.push(createTranscoderWorker(assets.jsCode, assets.wasmBytes));
-  }
-  await Promise.all(workers.map((w) => w.ready));
-
   const arrayBytes: Record<PreviewSlotId, number> = { base: 0, mr: 0, normal: 0 };
   let residentBytes = 0;
   let transcodeMs = 0;
   let uploadMs = 0;
-  let selectedFormat: PreviewTargetName = 'RGBA32';
+  const selectedFormat = resolvePreviewTranscodeTarget(support, true).name;
   let jobId = 0;
 
   try {
+    for (let i = 0; i < workerCount; i += 1) {
+      workers.push(createTranscoderWorker(assets.jsCode, assets.wasmBytes));
+    }
+    await Promise.all(workers.map((w) => w.ready));
     await Promise.all(
       SLOT_IDS.map(async (slotId, idx) => {
         const srgb = slotId === 'base';
         const target = resolvePreviewTranscodeTarget(support, srgb);
-        selectedFormat = target.name;
         const ktxBytes = await source.fetchVerifiedBytes(source.arrays[slotId], controller.signal);
         arrayBytes[slotId] = ktxBytes.byteLength;
         jobId += 1;
