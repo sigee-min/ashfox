@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { DEFAULT_WETNESS_STATE, WETNESS_TUNING, WetnessController } from '../../spec/wetness';
-import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
+import {
+  cloneAshfoxScene,
+  registerSkippedTextureUrls,
+  type AshfoxTemplate,
+  type AshfoxTemplateCache,
+} from './assets';
 import { applyWorldLens, setWorldCamera, readWorldQuality } from './worldIntent';
 import type { ResolvedCamera } from '../../spec/camera';
 import type { LookQualityTier } from '../../spec/look';
@@ -49,7 +54,17 @@ import type {
   AshfoxWorldStateMeta,
 } from './worldTypes';
 import { updateWorldPomQuality } from './worldPomTier';
-import { bindWorldRootPom } from './worldWaterPom';
+import {
+  WORLD_TERRAIN_ARRAYS_FILE,
+  validateTerrainArraysDescriptor,
+} from '../../spec/worldDelivery';
+import type { WorldDeliveryHandle } from './worldDelivery';
+import {
+  bindWorldRootPom,
+  getTerrainArraysLoader,
+  registerExternalTerrainArrays,
+  type LoadedTerrainArraysLike,
+} from './worldWaterPom';
 import { createWorldAmbience } from './worldAmbience';
 import type { AmbiencePool } from './soundPool';
 import {
@@ -1053,6 +1068,89 @@ const setWorldLodAutoUpdate = (
   });
 };
 
+const releaseTerrainResources = (
+  root: THREE.Group,
+  terrainArrays: LoadedTerrainArraysLike | undefined,
+  releaseSkipped: (() => void) | undefined,
+): void => {
+  const rootUd = root.userData as {
+    __ashfoxArrCache?: Map<string, THREE.Texture>;
+    __ashfoxSharedWorldMats?: Map<string, THREE.Material>;
+  };
+  disposeMap(rootUd.__ashfoxArrCache);
+  disposeMap(rootUd.__ashfoxSharedWorldMats);
+  terrainArrays?.dispose();
+  releaseSkipped?.();
+};
+
+const bindTerrainArrays = (
+  root: THREE.Group,
+  terrainArrays: LoadedTerrainArraysLike | undefined,
+): void => {
+  if (!terrainArrays) return;
+  registerExternalTerrainArrays(root, {
+    base: terrainArrays.textures.base,
+    mr: terrainArrays.textures.mr,
+    normal: terrainArrays.textures.normal,
+    cols: terrainArrays.descriptor.sourceCols,
+    rows: terrainArrays.descriptor.sourceRows,
+    layerCount: terrainArrays.descriptor.layerCount,
+    tilePx: terrainArrays.descriptor.tilePx,
+    layerMap: terrainArrays.descriptor.layerMap,
+  });
+};
+
+const prepareWorldTerrainArrays = async (
+  worldOpts:
+    | (AshfoxWorldLoadOptions & {
+        readonly delivery?: WorldDeliveryHandle;
+        readonly transcoder?: {
+          readonly jsUrl?: string;
+          readonly wasmUrl?: string;
+          readonly maxWorkers?: number;
+        };
+      })
+    | undefined,
+  fallbackRenderer: THREE.WebGLRenderer | undefined,
+  signal: AbortSignal | undefined,
+  rollback: (() => void)[],
+): Promise<{
+  readonly terrainArrays: LoadedTerrainArraysLike | undefined;
+  readonly releaseSkipped: (() => void) | undefined;
+}> => {
+  const delivery = worldOpts?.delivery;
+  if (!delivery?.inventory.files.some((f) => f.path === WORLD_TERRAIN_ARRAYS_FILE)) {
+    return { terrainArrays: undefined, releaseSkipped: undefined };
+  }
+  const rawDescBytes = await delivery.readEntryBytes(WORLD_TERRAIN_ARRAYS_FILE, { signal });
+  const desc = validateTerrainArraysDescriptor(JSON.parse(new TextDecoder().decode(rawDescBytes)));
+  const relPaths = desc.slots.map((s) => s.sourcePath);
+  const releaseDlvSkip = delivery.registerSkippedPaths(relPaths);
+  const releaseTexSkip = registerSkippedTextureUrls(
+    relPaths.map((rel) => new URL(rel, delivery.baseDirUrl).href),
+  );
+  const releaseSkipped = (): void => {
+    releaseDlvSkip();
+    releaseTexSkip();
+  };
+  rollback.push(releaseSkipped);
+  const renderer = worldOpts?.renderer ?? fallbackRenderer;
+  const transcoder = worldOpts?.transcoder;
+  if (!renderer) return { terrainArrays: undefined, releaseSkipped };
+  const loader = getTerrainArraysLoader();
+  if (!loader) throw new Error('Terrain arrays adapter loader is not registered');
+  const terrainArrays = await loader({
+    renderer,
+    delivery,
+    ...(transcoder?.jsUrl ? { transcoderJsUrl: transcoder.jsUrl } : {}),
+    ...(transcoder?.wasmUrl ? { transcoderWasmUrl: transcoder.wasmUrl } : {}),
+    ...(transcoder?.maxWorkers !== undefined ? { maxWorkers: transcoder.maxWorkers } : {}),
+    ...(signal ? { signal } : {}),
+  });
+  rollback.push(() => terrainArrays.dispose());
+  return { terrainArrays, releaseSkipped };
+};
+
 function createWorldHandle(
   ambience: Awaited<ReturnType<typeof createWorldAmbience>>,
   manifest: AshfoxWorldManifest,
@@ -1069,12 +1167,15 @@ function createWorldHandle(
   worldOpts: AshfoxWorldLoadOptions & { readonly quality: LookQualityTier },
   runtimeRenderer: THREE.WebGLRenderer | undefined,
   runtimeCamera: THREE.Camera | undefined,
+  terrainArrays: LoadedTerrainArraysLike | undefined,
+  releaseSkipped: (() => void) | undefined,
   rollback: (() => void)[],
   releaseTemplates: () => void,
   onDispose: () => void,
 ): AshfoxWorldHandle {
   const root = new THREE.Group();
   root.name = `world_${manifest.id}`;
+  bindTerrainArrays(root, terrainArrays);
   if (!(typeof manifest.size === 'number' && manifest.size > 0)) {
     throw new Error(`World manifest "${manifest.id}" missing positive size`);
   }
@@ -1593,12 +1694,7 @@ function createWorldHandle(
       producers?.dispose();
       producers = undefined;
       water.dispose(scene);
-      const rootUd = root.userData as {
-        __ashfoxArrCache?: Map<string, THREE.Texture>;
-        __ashfoxSharedWorldMats?: Map<string, THREE.Material>;
-      };
-      disposeMap(rootUd.__ashfoxArrCache);
-      disposeMap(rootUd.__ashfoxSharedWorldMats);
+      releaseTerrainResources(root, terrainArrays, releaseSkipped);
       for (const entity of dynamicEntities) ENTITY_WORLD_OWNERS.delete(entity);
       dynamicEntities.clear();
       atmosphere?.dispose();
@@ -1657,7 +1753,14 @@ export function createWorldLoader(
 ) {
   return async (
     idOrUrl: string,
-    worldOpts?: AshfoxWorldLoadOptions,
+    worldOpts?: AshfoxWorldLoadOptions & {
+      readonly delivery?: WorldDeliveryHandle;
+      readonly transcoder?: {
+        readonly jsUrl?: string;
+        readonly wasmUrl?: string;
+        readonly maxWorkers?: number;
+      };
+    },
   ): Promise<AshfoxWorldHandle> => {
     if (isDisposed()) throw new Error('Ashfox runtime disposed');
     const { quality: initial = 'balanced' } = opts;
@@ -1721,6 +1824,13 @@ export function createWorldLoader(
     let handle: AshfoxWorldHandle | undefined;
     const rollback: (() => void)[] = [];
     try {
+      const { terrainArrays, releaseSkipped } = await prepareWorldTerrainArrays(
+        worldOpts,
+        opts.renderer,
+        signal,
+        rollback,
+      );
+      checkAborted();
       const horizonTpl = await acquireTracked(worldManifest.horizonFile);
       const canopyTpl = await acquireTracked(worldManifest.canopyFile);
       const structureUrls = collectPlacedStructureUrls(
@@ -1759,6 +1869,8 @@ export function createWorldLoader(
         { ...worldOpts, quality },
         opts.renderer,
         opts.camera,
+        terrainArrays,
+        releaseSkipped,
         rollback,
         releaseTemplates,
         () => {

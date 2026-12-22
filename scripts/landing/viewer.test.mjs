@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -24,6 +23,7 @@ const THREE = require('three');
 const { createLodController } = require('../../packages/render-core/src/lodController.ts');
 const { readWorldManifest } = require('../../packages/library/sdk/spec/worldManifest.ts');
 const { WORLD_WIRE_FIXTURE } = require('../../packages/engine-core/tests/project/worldwirefix.ts');
+const { buildWorldDeliveryArtifacts, WORLD_DELIVERY_FILE } = require('@ashfox/asset-build');
 
 const makeGlb = (clips = []) => {
   const pos = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
@@ -311,7 +311,6 @@ try {
   ]);
   const plainGlb = makeGlb();
   const heightBin = new Uint8Array(WORLD_WIRE_FIXTURE.heightBin.samplesPerAxis ** 2 * 2);
-  const sha256 = (b) => createHash('sha256').update(b).digest('hex');
   const worldBytes = (id) =>
     Buffer.from(
       JSON.stringify(
@@ -325,21 +324,10 @@ try {
         }),
       ),
     );
-  const testDelivery = () => {
-    const w = worldBytes('test');
-    const mk = (p, b) => ({
-      path: p,
-      url: `/media/catalog/test-assets/${p}?v=000000000000`,
-      size: b.length,
-      sha256: sha256(b),
-    });
-    return JSON.stringify({
-      schemaVersion: 1,
-      id: 'test',
-      baseDir: 'test-assets',
-      files: [mk('test.world.json', w)],
-    });
-  };
+  const testDelivery = () =>
+    buildWorldDeliveryArtifacts('test', [{ path: 'test.world.json', bytes: worldBytes('test') }], {
+      layout: 'hosted',
+    }).files.find((f) => f.path === WORLD_DELIVERY_FILE).bytes;
   const held = new Map();
   let viewerMode = 'normal';
   let missingModel = false;

@@ -207,11 +207,15 @@ const stripQueryHash = (url: string, origin = baseOrigin()): string => {
   }
 };
 
+const VERSION_QUERY_RE = /^[a-f0-9]{12}$/u;
+
 const deliveryUrlFor = (manifestOrDeliveryUrl: string): string => {
   const parsed = new URL(manifestOrDeliveryUrl, baseOrigin());
   const delivery = parsed.pathname.endsWith(`/${WORLD_DELIVERY_FILE}`)
     ? parsed
     : new URL(WORLD_DELIVERY_FILE, parsed);
+  const version = parsed.searchParams.get('v');
+  delivery.search = version && VERSION_QUERY_RE.test(version) ? `?v=${version}` : '';
   delivery.hash = '';
   return delivery.href;
 };
@@ -296,6 +300,7 @@ export interface WorldDeliveryHandle {
     isTextureLive?: (uri: string, samplerKey: string) => boolean,
   ) => Promise<() => void>;
   readonly loadGlb: (url: string, opts?: Record<string, unknown>) => unknown;
+  readonly registerSkippedPaths: (relPaths: readonly string[]) => () => void;
   readonly fetchFn: typeof fetch;
   readonly stats: () => WorldDeliveryStats;
   readonly dispose: () => void;
@@ -389,6 +394,7 @@ interface SharedDelivery {
   readonly promise: Promise<LoadedInventory>;
   readonly blobs: Map<string, BlobRecord>;
   readonly inflightBlobs: Map<string, InflightBlob>;
+  readonly skippedPaths: Map<string, number>;
   scopedFetch?: typeof fetch;
   disposed: boolean;
 }
@@ -800,6 +806,7 @@ const acquireSharedDelivery = async (
       promise,
       blobs: new Map(),
       inflightBlobs: new Map(),
+      skippedPaths: new Map(),
       disposed: false,
     };
     promise.catch(() => {
@@ -889,13 +896,14 @@ const collectNeededTexturePaths = (
   baseDirUrl: string,
   origin: string,
   byCleanUrl: ReadonlyMap<string, WorldDeliveryFileRecord>,
+  skippedPaths: ReadonlyMap<string, number>,
   isTextureLive?: (uri: string, samplerKey: string) => boolean,
 ): Set<string> => {
   const needed = new Set<string>();
   for (const [uri, samplerKeys] of extractGlbTextureRefs(buffer)) {
     const resolved = stripQueryHash(new URL(uri, resourcePath || baseDirUrl).href, origin);
     const entry = byCleanUrl.get(resolved);
-    if (!entry) continue;
+    if (!entry || skippedPaths.has(entry.path)) continue;
     if (isTextureLive && [...samplerKeys].every((sk) => isTextureLive(uri, sk))) continue;
     needed.add(entry.path);
   }
@@ -1045,11 +1053,30 @@ const createScopedFetch =
  * holders and waiters separated. Object URLs revoke on final release while the
  * inventory and world-relative reload sources remain durable for subsequent opens.
  */
+const createSkippedPathsRegistrar =
+  (skippedPaths: Map<string, number>): WorldDeliveryHandle['registerSkippedPaths'] =>
+  (relPaths) => {
+    for (const rel of relPaths) {
+      skippedPaths.set(rel, (skippedPaths.get(rel) ?? 0) + 1);
+    }
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      for (const rel of relPaths) {
+        const next = (skippedPaths.get(rel) ?? 0) - 1;
+        if (next > 0) skippedPaths.set(rel, next);
+        else skippedPaths.delete(rel);
+      }
+    };
+  };
+
 export const openWorldDelivery = async (
   manifestOrDeliveryUrl: string,
   options: WorldDeliveryOptions = {},
 ): Promise<WorldDeliveryHandle> => {
   const policy = resolveDeliveryPolicy(options);
+  if (options.signal?.aborted) throw abortError();
   const deliveryUrl = deliveryUrlFor(manifestOrDeliveryUrl);
   const fetchFn = options.fetchFn ?? fetch;
   const parsedDelivery = new URL(deliveryUrl);
@@ -1115,10 +1142,12 @@ export const openWorldDelivery = async (
       baseDirUrl,
       shared.origin,
       byCleanUrl,
+      shared.skippedPaths,
       isTextureLive,
     );
     return acquireBufferLeases(needed, acquireBlobUrl, () => closed, prepSignal);
   };
+  const registerSkippedPaths = createSkippedPathsRegistrar(shared.skippedPaths);
   const scopedFetch = (shared.scopedFetch ??= createScopedFetch(shared, loaded, fetchFn));
   const loadGlb: WorldDeliveryHandle['loadGlb'] = (url, opts = {}) => {
     if (!options.loadGlbImpl) {
@@ -1147,8 +1176,163 @@ export const openWorldDelivery = async (
     resolveBlobUrl,
     prepareBuffer,
     loadGlb,
+    registerSkippedPaths,
     fetchFn: scopedFetch,
     stats: () => snapshotStats(shared),
     dispose,
   };
+};
+
+// --- Deterministic zero-dependency STORE ZIP assembler ---
+
+const CRC32_TABLE = new Uint32Array(256);
+for (let i = 0; i < 256; i += 1) {
+  let c = i;
+  for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  CRC32_TABLE[i] = c >>> 0;
+}
+
+const crc32Update = (crc: number, bytes: Uint8Array): number => {
+  let c = crc ^ 0xffffffff;
+  for (let i = 0; i < bytes.byteLength; i += 1) {
+    c = CRC32_TABLE[(c ^ bytes[i]!) & 0xff]! ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+};
+
+interface ZipFileMeta {
+  readonly nameBytes: Uint8Array;
+  readonly crc: number;
+  readonly size: number;
+  readonly localOffset: number;
+}
+
+const makeLocalZipHeader = (nameBytes: Uint8Array, crc: number, size: number): Uint8Array => {
+  const header = new Uint8Array(30 + nameBytes.byteLength);
+  const view = new DataView(header.buffer);
+  view.setUint32(0, 0x04034b50, true); // Local file header signature
+  view.setUint16(4, 20, true); // Version needed to extract
+  view.setUint16(6, 0x0800, true); // UTF-8 filename flag
+  view.setUint16(8, 0, true); // STORE (uncompressed)
+  view.setUint16(10, 0x0000, true); // DOS time 00:00:00
+  view.setUint16(12, 0x0021, true); // DOS date 1980-01-01
+  view.setUint32(14, crc, true);
+  view.setUint32(18, size, true);
+  view.setUint32(22, size, true);
+  view.setUint16(26, nameBytes.byteLength, true);
+  view.setUint16(28, 0, true);
+  header.set(nameBytes, 30);
+  return header;
+};
+
+const makeCentralDirRecord = (meta: ZipFileMeta): Uint8Array => {
+  const rec = new Uint8Array(46 + meta.nameBytes.byteLength);
+  const view = new DataView(rec.buffer);
+  view.setUint32(0, 0x02014b50, true);
+  view.setUint16(4, 20, true);
+  view.setUint16(6, 20, true);
+  view.setUint16(8, 0x0800, true); // UTF-8
+  view.setUint16(10, 0, true); // STORE
+  view.setUint16(12, 0x0000, true);
+  view.setUint16(14, 0x0021, true);
+  view.setUint32(16, meta.crc, true);
+  view.setUint32(20, meta.size, true);
+  view.setUint32(24, meta.size, true);
+  view.setUint16(28, meta.nameBytes.byteLength, true);
+  view.setUint32(42, meta.localOffset, true);
+  rec.set(meta.nameBytes, 46);
+  return rec;
+};
+
+const makeEndOfCentralDir = (count: number, cdSize: number, cdOffset: number): Uint8Array => {
+  const eocd = new Uint8Array(22);
+  const view = new DataView(eocd.buffer);
+  view.setUint32(0, 0x06054b50, true);
+  view.setUint16(8, count, true);
+  view.setUint16(10, count, true);
+  view.setUint32(12, cdSize, true);
+  view.setUint32(16, cdOffset, true);
+  return eocd;
+};
+
+export interface AssembleWorldZipOptions extends WorldDeliveryOptions {
+  readonly prefix?: string;
+  readonly onProgress?: (fraction: number) => void;
+}
+
+/**
+ * Streams a deterministic STORE ZIP archive from a verified `delivery.json` inventory
+ * with zero external dependencies and fixed UTC DOS timestamp (`1980-01-01 00:00:00`).
+ * Every file and multipart slice is SHA-256 verified before entering the archive.
+ */
+export const assembleWorldZip = async (
+  manifestOrDeliveryUrl: string,
+  options: AssembleWorldZipOptions = {},
+): Promise<{
+  readonly inventory: WorldDeliveryManifest;
+  readonly blob: Blob;
+  readonly chunks: readonly Uint8Array[];
+}> => {
+  const { onProgress, prefix, ...dlvOpts } = options;
+  const delivery = await openWorldDelivery(manifestOrDeliveryUrl, dlvOpts);
+  const textEnc = new TextEncoder();
+  const archivePrefix = prefix !== undefined ? prefix.replace(/\/+$/u, '') : delivery.inventory.id;
+  const totalBytes = delivery.inventory.files.reduce((sum, entry) => sum + entry.size, 0);
+  const chunks: Uint8Array[] = [];
+  const metas: ZipFileMeta[] = [];
+  let doneBytes = 0;
+  let offset = 0;
+  try {
+    for (const entry of delivery.inventory.files) {
+      if (options.signal?.aborted) throw abortError();
+      const bytes = await delivery.readEntryBytes(entry.path, { signal: options.signal });
+      if (options.signal?.aborted) throw abortError();
+      const archivePath = archivePrefix ? `${archivePrefix}/${entry.path}` : entry.path;
+      const nameBytes = textEnc.encode(archivePath);
+      const crc = crc32Update(0, bytes);
+      const header = makeLocalZipHeader(nameBytes, crc, bytes.byteLength);
+      metas.push({ nameBytes, crc, size: bytes.byteLength, localOffset: offset });
+      chunks.push(header, bytes);
+      offset += header.byteLength + bytes.byteLength;
+      doneBytes += bytes.byteLength;
+      if (onProgress && totalBytes > 0) onProgress(doneBytes / totalBytes);
+    }
+    const cdOffset = offset;
+    let cdSize = 0;
+    for (const meta of metas) {
+      const rec = makeCentralDirRecord(meta);
+      chunks.push(rec);
+      cdSize += rec.byteLength;
+    }
+    chunks.push(makeEndOfCentralDir(metas.length, cdSize, cdOffset));
+    if (options.signal?.aborted) throw abortError();
+    return {
+      inventory: delivery.inventory,
+      blob: new Blob(chunks as Uint8Array<ArrayBuffer>[], { type: 'application/zip' }),
+      chunks,
+    };
+  } catch (err) {
+    chunks.length = 0;
+    throw err;
+  } finally {
+    delivery.dispose();
+  }
+};
+
+/** Downloads a deterministic verified ZIP built from `delivery.json` in a browser context. */
+export const downloadWorldZip = async (
+  manifestOrDeliveryUrl: string,
+  options: AssembleWorldZipOptions & { readonly filename?: string } = {},
+): Promise<void> => {
+  const { filename, ...zipOpts } = options;
+  const { inventory, blob } = await assembleWorldZip(manifestOrDeliveryUrl, zipOpts);
+  if (options.signal?.aborted) throw abortError();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename || `${inventory.id.replaceAll('_', '-')}.zip`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 };

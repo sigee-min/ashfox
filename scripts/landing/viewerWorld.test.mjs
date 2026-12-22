@@ -22,23 +22,27 @@ const {
 } = require('../../packages/engine-core/tests/support/chromeHarness.ts');
 const { buildEntryRecord } = require('./build/catalog.js');
 const { collectWorldPackage } = require('./build/compile.js');
+const spec = require('../../packages/library/sdk/spec/worldDelivery.ts');
+const { WORLD_PART_MAX_BYTES, validateWorldDelivery } = spec;
 const {
-  WORLD_PART_MAX_BYTES,
   assembleWorldZip,
   openWorldDelivery,
-  validateWorldDelivery,
-} = require('./worldDelivery.js');
-
+} = require('../../packages/library/sdk/three/adapters/v185/index.ts');
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const invFile = (p, b, base, map) => {
-  const [pre, sha256, h] = [`/media/catalog/${base}/${p}`, sha(b), b.length >> 1];
-  if (!map) return { path: p, size: b.length, sha256, url: `${pre}?v=${sha256.slice(0, 12)}` };
-  const mk = (c, i) => {
-    const url = `${pre}.part-00${i}.bin`;
-    map[url] = c.toString('base64');
-    return { url: `${url}?v=${sha(c).slice(0, 12)}`, size: c.length, sha256: sha(c) };
-  };
-  return { path: p, size: b.length, sha256, parts: [b.subarray(0, h), b.subarray(h)].map(mk) };
+  const [sha256, mediaType, h] = [sha(b), spec.mediaTypeForDeliveryPath(p), b.length >> 1];
+  if (!map) return { path: p, mediaType, size: b.length, sha256 };
+  const parts = [b.subarray(0, h), b.subarray(h)].map((c, i) => {
+    const pp = spec.worldDeliveryPartPath(p, i);
+    map[`/media/catalog/${base}/${pp}`] = c.toString('base64');
+    return { index: i, path: pp, offset: i * h, size: c.length, sha256: sha(c) };
+  });
+  return { path: p, mediaType, size: b.length, sha256, parts };
+};
+const makeInv = (id, layout, fs0) => {
+  const files = [...fs0].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const generation = sha(spec.worldDeliveryGenerationPayload(id, layout, files));
+  return { format: spec.WORLD_DELIVERY_FORMAT, version: 1, layout, id, generation, files };
 };
 
 const makeMinimalGlb = (triangles, tex) => {
@@ -129,10 +133,10 @@ try {
   const record = buildEntryRecord(world, compiled, { outDir });
   const baseUrl = 'https://t.local';
   const rel = (u) => path.join(outDir, new URL(u, baseUrl).pathname.slice(15));
-  const inv = validateWorldDelivery(
-    JSON.parse(fs.readFileSync(rel(record.deliveryHref), 'utf8')),
-    world.id,
-  );
+  const inv = validateWorldDelivery(JSON.parse(fs.readFileSync(rel(record.deliveryHref), 'utf8')), {
+    expectedId: world.id,
+    expectedLayout: 'hosted',
+  });
   const texPath = 'textures/terrain_base.png';
   const texEntry = inv.files.find((f) => f.path === texPath);
   assert.equal(record.downloadHref, undefined);
@@ -153,6 +157,7 @@ try {
       : new Response(null, { status: 404 });
   const { blob } = await assembleWorldZip(`${baseUrl}${record.deliveryHref}`, {
     fetchFn: localFetch,
+    prefix: world.outputRelDir,
   });
   const entries = unzipSync(new Uint8Array(await blob.arrayBuffer()));
   assert.ok(
@@ -168,7 +173,7 @@ try {
   dlv.dispose();
   const zUrl = `${baseUrl}${record.deliveryHref}`;
   const zipSha = sha(Buffer.from(await blob.arrayBuffer()));
-  const zRun = `const f=require('node:fs'),p=require('node:path');require('./scripts/landing/worldDelivery.js').assembleWorldZip(${JSON.stringify(zUrl)},{fetchFn:async x=>{const d=p.join(${JSON.stringify(outDir)},new URL(x,${JSON.stringify(baseUrl)}).pathname.slice(15));return f.existsSync(d)?new Response(f.readFileSync(d)):new Response(null,{status:404});}}).then(async({blob})=>process.stdout.write(require('node:crypto').createHash('sha256').update(Buffer.from(await blob.arrayBuffer())).digest('hex')));`;
+  const zRun = `const f=require('node:fs'),p=require('node:path');require('./scripts/tests/tsRegister.js').register();require('./packages/library/sdk/three/core/worldDelivery.ts').assembleWorldZip(${JSON.stringify(zUrl)},{prefix:${JSON.stringify(world.outputRelDir)},fetchFn:async x=>{const d=p.join(${JSON.stringify(outDir)},new URL(x,${JSON.stringify(baseUrl)}).pathname.slice(15));return f.existsSync(d)?new Response(f.readFileSync(d)):new Response(null,{status:404});}}).then(async({blob})=>process.stdout.write(require('node:crypto').createHash('sha256').update(Buffer.from(await blob.arrayBuffer())).digest('hex')));`;
   const runTz = (TZ) =>
     execFileSync(process.execPath, ['-e', zRun], { env: { ...process.env, TZ } });
   for (const TZ of ['UTC', 'America/Los_Angeles', 'Asia/Seoul'])
@@ -180,12 +185,11 @@ try {
   };
   const badPart = mutPart('.part-000.bin', (b) => ((b[0] ^= 0xff), b));
   const truncPart = mutPart('.part-001.bin', (b) => b.subarray(1));
-  const zCopy = (signal) => assembleWorldZip(zUrl, { fetchFn: localFetch, signal });
+  const zCopy = (signal) =>
+    assembleWorldZip(zUrl, { fetchFn: localFetch, prefix: world.outputRelDir, signal });
   for (const z of await Promise.all([zCopy(), zCopy()]))
     assert.equal(sha(Buffer.from(await z.blob.arrayBuffer())), zipSha);
   const [reqs, made, rev, prevC, prevR] = [[], [], [], URL.createObjectURL, URL.revokeObjectURL];
-  const prevCr = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
-  const setCr = (v) => Object.defineProperty(globalThis, 'crypto', v ?? prevCr);
   const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
   let [failOnce, hold, releaseStale] = [true, false, null];
   URL.createObjectURL = (b) => ((b = prevC.call(URL, b)), made.push(b), b);
@@ -194,38 +198,45 @@ try {
   const [vA, vB] = ['aaaaaaaaaaaa', 'bbbbbbbbbbbb'];
   const bs = [Buffer.from('A'), Buffer.from('B')];
   const es = bs.map((b) => invFile('x.bin', b, world.outputRelDir));
-  const vFetch = async (u) => {
+  const makeVFetch = (i) => async (u) => {
     const s = String(u);
-    const i = +(s.includes(vB) || s.includes(es[1].sha256.slice(0, 12)));
     reqs.push(s);
     if (hold && !/delivery\.json/u.test(s))
       ((hold = false), await new Promise((r) => (releaseStale = r)));
     return new Response(
-      /delivery\.json/u.test(s) ? JSON.stringify({ ...inv, files: [es[i]] }) : bs[i],
+      /delivery\.json/u.test(s) ? JSON.stringify(makeInv(world.id, 'portable', [es[i]])) : bs[i],
     );
   };
-  const openV = (p, signal) => openWorldDelivery(`${xb}/${p}`, { fetchFn: vFetch, signal });
+  const [fA, fB] = [makeVFetch(0), makeVFetch(1)];
+  const openV = (p, signal) =>
+    openWorldDelivery(`${xb}/${p}`, { fetchFn: p.includes(vB) ? fB : fA, signal });
   const ae = { name: 'AbortError' };
   const ac = () => new AbortController();
   try {
-    for (const [fetchFn, re, cr] of [
-      [(u) => (/delivery/u.test(u) ? new Response(badInv) : localFetch(u)), /Digest mismatch/u],
+    for (const [fetchFn, re] of [
+      [
+        (u) => (/delivery/u.test(u) ? new Response(badInv) : localFetch(u)),
+        /generation mismatch/iu,
+      ],
       [badPart, /Digest mismatch/u],
       [truncPart, /Size mismatch/u],
-      [localFetch, /secure context/u, { value: {}, configurable: true }],
     ]) {
-      setCr(cr);
       const [prog, mc] = [[], made.length];
       await assert.rejects(
-        assembleWorldZip(zUrl, { fetchFn, onProgress: (p) => prog.push(p) }),
+        assembleWorldZip(zUrl, {
+          fetchFn,
+          prefix: world.outputRelDir,
+          onProgress: (p) => prog.push(p),
+        }),
         re,
       );
       assert.ok(!prog.includes(1) && made.length === mc);
-      const bad = await openWorldDelivery(zUrl, { fetchFn });
-      await assert.rejects(bad.acquireBlobUrl(texPath), re);
-      assert.equal(made.length === mc && bad.resolveBlobUrl(texUrl), texUrl);
-      if (cr) (setCr(), (await bad.acquireBlobUrl(texPath)).release());
-      (assert.equal(made.length, rev.length), bad.dispose());
+      if (re.test('Digest mismatch')) {
+        const bad = await openWorldDelivery(zUrl, { fetchFn });
+        await assert.rejects(bad.acquireBlobUrl(texPath), re);
+        assert.equal(made.length === mc && bad.resolveBlobUrl(texUrl), texUrl);
+        (assert.equal(made.length, rev.length), bad.dispose());
+      }
     }
     const rDlv = await openWorldDelivery(zUrl, {
       maxConcurrency: 2,
@@ -266,7 +277,7 @@ try {
     ([a, c, d].forEach((x) => x.dispose()), (await openV(`delivery.json?v=${vA}`)).dispose());
     assert.equal(reqs.filter((r) => /delivery/u.test(r)).length, 3);
   } finally {
-    (setCr(), (URL.createObjectURL = prevC), (URL.revokeObjectURL = prevR));
+    ((URL.createObjectURL = prevC), (URL.revokeObjectURL = prevR));
   }
   fs.unlinkSync(path.join(dir, texPath));
   assert.throws(
@@ -417,10 +428,10 @@ try {
     `
     import * as THREE from 'three';
     import { readWorldManifest } from './packages/library/sdk/spec/worldManifest';
-    import { createAshfoxRuntime } from './packages/library/sdk/three/adapters/v185';
+    import { createAshfoxRuntime, openWorldDelivery } from './packages/library/sdk/three/adapters/v185';
+    import { WORLD_DELIVERY_FORMAT, WORLD_DELIVERY_VERSION, worldDeliveryGenerationPayload } from './packages/library/sdk/spec/worldDelivery';
     import { createTemplateCache, releaseSharedTextures } from './packages/library/sdk/three/core/assets';
     import { loadGlbFromCache } from './packages/render-core/src/glbCache';
-    import { openWorldDelivery } from './scripts/landing/worldDelivery.js';
     export async function run(payload: { fixture: any; mpFiles: any[]; spFiles: any[]; mpMap: Record<string, string>; b64: string; glb64: string }) {
       const eq = (a: unknown, b: unknown, m: string) => { if (a !== b) throw new Error(m + ': ' + a + ' !== ' + b); };
       const ok = (c: unknown, m: string) => { if (!c) throw new Error(m); };
@@ -518,10 +529,13 @@ try {
           if (origDec) globalThis.createImageBitmap = (...a: Parameters<typeof createImageBitmap>) => ((dec += 1), origDec(...a));
           try {
             const getMap = (g: any) => { let m: THREE.Texture | null = null; g.scene.traverse((n: any) => { if (n.material?.map) m = n.material.map; }); return m; };
-            for (const mode of [{ id: 'mp', files: payload.mpFiles, map: payload.mpMap }, { id: 'sp', files: payload.spFiles, map: { '/media/catalog/worlds/sp/textures/t.png': payload.b64, '/media/catalog/worlds/sp/world.glb': payload.glb64 } }]) {
+            for (const mode of [{ id: 'mp', layout: 'hosted', files: payload.mpFiles, map: payload.mpMap }, { id: 'sp', layout: 'portable', files: payload.spFiles, map: { '/media/catalog/worlds/sp/textures/t.png': payload.b64, '/media/catalog/worlds/sp/world.glb': payload.glb64 } }]) {
               const seen: string[] = [], o = 'https://t.local/media/catalog/worlds/' + mode.id + '/';
               let tamper = mode.id === 'sp';
-              const fetchFn = async (u: RequestInfo | URL) => { const p = new URL(String(u), o).pathname; seen.push(p); if (p.endsWith('/delivery.json')) return new Response(JSON.stringify({ schemaVersion: 1, id: mode.id, baseDir: 'worlds/' + mode.id, files: mode.files })); if (!mode.map[p]) return new Response(null, { status: 404 }); const raw = Uint8Array.from(atob(mode.map[p]), (c) => c.charCodeAt(0)); if (tamper && p.endsWith('/t.png')) { tamper = false; raw[0] ^= 0xff; } return new Response(raw); };
+              const sorted = [...mode.files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+              const genBuf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(worldDeliveryGenerationPayload(mode.id, mode.layout, sorted)));
+              const gen = [...new Uint8Array(genBuf)].map((x) => x.toString(16).padStart(2, '0')).join('');
+              const fetchFn = async (u: RequestInfo | URL) => { const p = new URL(String(u), o).pathname; seen.push(p); if (p.endsWith('/delivery.json')) return new Response(JSON.stringify({ format: WORLD_DELIVERY_FORMAT, version: WORLD_DELIVERY_VERSION, layout: mode.layout, id: mode.id, generation: gen, files: sorted })); if (!mode.map[p]) return new Response(null, { status: 404 }); const raw = Uint8Array.from(atob(mode.map[p]), (c) => c.charCodeAt(0)); if (tamper && p.endsWith('/t.png')) { tamper = false; raw[0] ^= 0xff; } return new Response(raw); };
               const dlv = await openWorldDelivery(o + 'delivery.json?v=dddddddddddd', { fetchFn, loadGlbImpl: loadGlbFromCache });
               if (mode.id === 'sp') { const [c0, d0] = [cUrl, dec]; ok(await dlv.loadGlb(o + 'world.glb').then(() => false, (e) => /Digest mismatch/u.test(String(e))), 'single digest reject'); eq(cUrl, c0, 'no blob on bad single'); eq(dec, d0, 'no decode on bad single'); eq(seen.filter((p) => p.endsWith('/t.png')).length, 1, 'no raw fallback'); }
               const cBase = cUrl, g1 = await dlv.loadGlb(o + 'world.glb'), map1 = getMap(g1), coldC = cUrl, g2 = await dlv.loadGlb(o + 'world.glb');

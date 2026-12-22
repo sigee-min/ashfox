@@ -34,6 +34,7 @@ import type {
   WorldNpcCompilerFactory,
   WorldSidecarTaskRunner,
   WorldStructureCompilerFactory,
+  WorldTerrainArraysEncoder,
 } from './workerCore';
 
 export interface NodeCheckProduct {
@@ -215,21 +216,35 @@ const attachWorldSidecars = async (
     entry: PlannedEntry,
     imports: WorldImportsEvent,
   ) => Promise<readonly [readonly Artifact[], readonly Artifact[]]>,
+  encodeTerrainArrays: WorldTerrainArraysEncoder | undefined,
+  cache: DiskCacheContext,
+  signal?: AbortSignal,
 ): Promise<CompleteReply> => {
   if (reply.kind === 'build-world-sidecar') {
     throw new BuildFailure('build.worker', 'Unexpected world sidecar reply', 3);
   }
   if (reply.kind !== 'build-world') return reply;
-  const [npcs, structures] = await startSidecars(entry, {
+  const sidecarsPromise = startSidecars(entry, {
     models: reply.models,
     structures: reply.structures,
     entryImports: reply.entryImports,
   });
+  const encodedPromise = encodeTerrainArrays
+    ? Promise.all(reply.targets.map((t) => encodeTerrainArrays(t.files, cache, signal)))
+    : Promise.resolve(reply.targets.map(() => [] as readonly Artifact[]));
+  const [[npcs, structures], terrainArraysByTarget] = await Promise.all([
+    sidecarsPromise,
+    encodedPromise,
+  ]);
+  const targets = reply.targets.map((t, i) => ({
+    ...t,
+    files: [...t.files, ...npcs, ...structures, ...terrainArraysByTarget[i]!],
+  }));
   return {
     kind: 'build-entry',
     productKind: reply.productKind,
     metadata: reply.metadata,
-    targets: reply.targets.map((t) => ({ ...t, files: [...t.files, ...npcs, ...structures] })),
+    targets,
   };
 };
 
@@ -442,7 +457,14 @@ const scheduleBuildJobs = (
               if (event === 'world-imports') startSidecars(entry, value as WorldImportsEvent);
             })
             .then(async ([reply]) => {
-              const complete = await attachWorldSidecars(reply!, entry, startSidecars);
+              const complete = await attachWorldSidecars(
+                reply!,
+                entry,
+                startSidecars,
+                executor.encodeWorldTerrainArrays,
+                cache,
+                batchSignal,
+              );
               assertNotAborted(outerSignal);
               storeBuildReply(entry, complete, targets, cache, resolved);
             }),

@@ -63,6 +63,7 @@ interface AshfoxTerrainArrayBundle {
   readonly normalScale?: THREE.Vector2;
   readonly emissiveLayers: readonly AshfoxTerrainEmissiveLayer[];
   readonly surfaceLayers?: readonly THREE.Vector4[];
+  readonly layerRemap?: Float32Array;
 }
 
 export interface LeafArrayBinding {
@@ -76,6 +77,7 @@ export interface LeafArrayBinding {
   readonly hasMetal: boolean;
   readonly hasAo: boolean;
   readonly aoIntensity: number;
+  readonly layerRemap?: Float32Array;
 }
 
 interface ScatterGridSpec {
@@ -92,6 +94,7 @@ interface ScatterArrayBundle {
   readonly emissiveSampling?: EmissiveArraySampling;
   readonly normalScale: THREE.Vector2;
   readonly key: string;
+  readonly layerRemap?: Float32Array;
 }
 
 interface RendererSlotState {
@@ -659,6 +662,168 @@ function bindSlotDispose(
   record.handle.texture.addEventListener('dispose', onDispose);
 }
 
+export interface ExternalTerrainArraysBinding {
+  readonly base: THREE.DataArrayTexture;
+  readonly mr: THREE.DataArrayTexture;
+  readonly normal: THREE.DataArrayTexture;
+  readonly cols: number;
+  readonly rows: number;
+  readonly layerCount: number;
+  readonly tilePx: number;
+  readonly layerMap?: readonly number[];
+  readonly remapTable?: Float32Array;
+}
+
+export interface LoadedTerrainArraysLike {
+  readonly descriptor: {
+    readonly sourceCols: number;
+    readonly sourceRows: number;
+    readonly tilePx: number;
+    readonly layerCount: number;
+    readonly layerMap: readonly number[];
+    readonly slots: readonly { readonly sourcePath: string }[];
+  };
+  readonly textures: {
+    readonly base: THREE.DataArrayTexture;
+    readonly mr: THREE.DataArrayTexture;
+    readonly normal: THREE.DataArrayTexture;
+  };
+  readonly dispose: () => void;
+}
+
+export type TerrainArraysLoaderFn = (options: {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly delivery: unknown;
+  readonly transcoderJsUrl?: string;
+  readonly transcoderWasmUrl?: string;
+  readonly maxWorkers?: number;
+  readonly signal?: AbortSignal;
+}) => Promise<LoadedTerrainArraysLike>;
+
+let boundTerrainArraysLoader: TerrainArraysLoaderFn | null = null;
+
+/** Binds the Layer 3 compressed KTX2 terrain array loader for default world loading. */
+export function bindTerrainArraysLoader(loader: TerrainArraysLoaderFn): void {
+  boundTerrainArraysLoader = loader;
+}
+
+export function getTerrainArraysLoader(): TerrainArraysLoaderFn | null {
+  return boundTerrainArraysLoader;
+}
+
+const buildLayerRemapUniform = (
+  layerMap: readonly number[] | undefined,
+  cols: number,
+  rows: number,
+): Float32Array | undefined => {
+  if (!layerMap) return undefined;
+  const capacity = cols * rows;
+  if (layerMap.length === capacity && layerMap.every((src, i) => src === i)) return undefined;
+  const table = new Float32Array(Math.ceil(MAX_ASHFOX_SURFACE_LAYERS / 4) * 4);
+  for (let i = 0; i < layerMap.length; i += 1) {
+    const src = layerMap[i]!;
+    if (src >= 0 && src < table.length) table[src] = i;
+  }
+  return table;
+};
+
+const getExternalTerrainArrays = (
+  worldRoot: THREE.Object3D | null | undefined,
+): ExternalTerrainArraysBinding | undefined =>
+  (worldRoot?.userData as { __ashfoxExtTerrainArr?: ExternalTerrainArraysBinding } | undefined)
+    ?.__ashfoxExtTerrainArr;
+
+/** Attaches pre-uploaded compressed KTX2 terrain arrays to `worldRoot` before chunk binding. */
+export function registerExternalTerrainArrays(
+  worldRoot: THREE.Object3D,
+  binding: ExternalTerrainArraysBinding,
+): void {
+  const remapTable =
+    binding.remapTable ?? buildLayerRemapUniform(binding.layerMap, binding.cols, binding.rows);
+  const ud = worldRoot.userData as { __ashfoxExtTerrainArr?: ExternalTerrainArraysBinding };
+  ud.__ashfoxExtTerrainArr = remapTable ? { ...binding, remapTable } : binding;
+}
+
+export const REMAP_VEC4_LEN = Math.ceil(MAX_ASHFOX_SURFACE_LAYERS / 4);
+
+export const makeRemapGlslHelper = (uniformName: string, fnName: string): string =>
+  `uniform vec4 ${uniformName}[${REMAP_VEC4_LEN}];\n` +
+  `float ${fnName}(float srcLayer) {\n` +
+  `  int i = clamp(int(floor(srcLayer + 0.5)), 0, ${MAX_ASHFOX_SURFACE_LAYERS - 1});\n` +
+  `  return ${uniformName}[i / 4][i % 4];\n` +
+  `}\n`;
+
+const patchTerrainLayerRemap = (
+  shader: THREE.WebGLProgramParametersWithUniforms,
+  frag: string,
+  layerRemap: Float32Array,
+): string => {
+  shader.uniforms.uAshfoxLayerRemap = { value: layerRemap };
+  let out = frag
+    .replace(
+      'float(textureSize(uAshfoxTerrainBaseArr, 0).z - 1)',
+      'float(ASHFOX_SURFACE_LAYER_CAPACITY - 1)',
+    )
+    .replaceAll(
+      'textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxSampleUv, ashfoxArrLayer)',
+      'textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxSampleUv, ashfoxMapArrLayer(ashfoxArrLayer))',
+    )
+    .replaceAll(
+      'textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxTapUv0, ashfoxArrLayer)',
+      'textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxTapUv0, ashfoxMapArrLayer(ashfoxArrLayer))',
+    )
+    .replaceAll(
+      'textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxTapUv1, ashfoxArrLayer)',
+      'textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxTapUv1, ashfoxMapArrLayer(ashfoxArrLayer))',
+    )
+    .replaceAll(
+      'textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxTapUv2, ashfoxArrLayer)',
+      'textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxTapUv2, ashfoxMapArrLayer(ashfoxArrLayer))',
+    )
+    .replaceAll(
+      'textureGrad(uAshfoxTerrainOrmhArr, vec3(uv, layer)',
+      'textureGrad(uAshfoxTerrainOrmhArr, vec3(uv, ashfoxMapArrLayer(layer))',
+    )
+    .replaceAll(
+      'textureLod(uAshfoxTerrainOrmhArr, vec3(uv, float(layerIdx)), 0.0)',
+      'textureLod(uAshfoxTerrainOrmhArr, vec3(uv, ashfoxMapArrLayer(float(layerIdx))), 0.0)',
+    )
+    .replaceAll(
+      'textureLod(uAshfoxTerrainOrmhArr, vec3(uv, layer), 0.0).a',
+      'textureLod(uAshfoxTerrainOrmhArr, vec3(uv, ashfoxMapArrLayer(layer)), 0.0).a',
+    )
+    .replaceAll(
+      'texelFetch(uAshfoxTerrainOrmhArr, ivec3(coord, int(layer)), 0).a',
+      'texelFetch(uAshfoxTerrainOrmhArr, ivec3(coord, int(ashfoxMapArrLayer(layer))), 0).a',
+    )
+    .replaceAll(
+      'textureGrad(uAshfoxTerrainNormArr, vec3(uv, layer)',
+      'textureGrad(uAshfoxTerrainNormArr, vec3(uv, ashfoxMapArrLayer(layer))',
+    )
+    .replaceAll(
+      'textureGrad(uAshfoxTerrainNormArr, vec3(ashfoxSampleUv, ashfoxArrLayer)',
+      'textureGrad(uAshfoxTerrainNormArr, vec3(ashfoxSampleUv, ashfoxMapArrLayer(ashfoxArrLayer))',
+    )
+    .replaceAll(
+      'textureGrad(uAshfoxTerrainNormArr, vec3(ashfoxTapUv0, ashfoxArrLayer)',
+      'textureGrad(uAshfoxTerrainNormArr, vec3(ashfoxTapUv0, ashfoxMapArrLayer(ashfoxArrLayer))',
+    )
+    .replaceAll(
+      'textureGrad(uAshfoxTerrainNormArr, vec3(ashfoxTapUv1, ashfoxArrLayer)',
+      'textureGrad(uAshfoxTerrainNormArr, vec3(ashfoxTapUv1, ashfoxMapArrLayer(ashfoxArrLayer))',
+    )
+    .replaceAll(
+      'textureGrad(uAshfoxTerrainNormArr, vec3(ashfoxTapUv2, ashfoxArrLayer)',
+      'textureGrad(uAshfoxTerrainNormArr, vec3(ashfoxTapUv2, ashfoxMapArrLayer(ashfoxArrLayer))',
+    )
+    .replaceAll(
+      'textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxEmLocal, ashfoxEmLayer)',
+      'textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxEmLocal, ashfoxMapArrLayer(ashfoxEmLayer))',
+    );
+  out = makeRemapGlslHelper('uAshfoxLayerRemap', 'ashfoxMapArrLayer') + out;
+  return out;
+};
+
 function buildAshfoxArrayTex(
   image: ReturnType<typeof terrainImage> | undefined,
   meta: AshfoxTerrainArrayMeta,
@@ -820,6 +985,9 @@ function patchTerrainProgram(
     shader.uniforms.normalScale = { value: bundle.normalScale ?? new THREE.Vector2(1, 1) };
   }
   shader.vertexShader = vert;
+  if (bundle.layerRemap) {
+    frag = patchTerrainLayerRemap(shader, frag, bundle.layerRemap);
+  }
   shader.fragmentShader = settings.hasAerialWetness
     ? '#define ASHFOX_HAS_AERIAL_WETNESS\n' + frag
     : frag;
@@ -994,7 +1162,15 @@ export function patchLeafDepthShader(
     '#include <begin_vertex>',
     '#include <begin_vertex>\nvAshfoxLeafUv = uv;',
   );
-  shader.fragmentShader = `${LEAF_ARRAY_FOLIAGE_PARS}\n${shader.fragmentShader}`.replace(
+  const pars = leaf.layerRemap
+    ? makeRemapGlslHelper('uAshfoxLeafLayerRemap', 'ashfoxMapLeafLayer') +
+      LEAF_ARRAY_FOLIAGE_PARS.replace(
+        'textureLod(uAshfoxLeafBaseArr, vec3(localUv, layer), level)',
+        'textureLod(uAshfoxLeafBaseArr, vec3(localUv, ashfoxMapLeafLayer(layer)), level)',
+      )
+    : LEAF_ARRAY_FOLIAGE_PARS;
+  if (leaf.layerRemap) shader.uniforms.uAshfoxLeafLayerRemap = { value: leaf.layerRemap };
+  shader.fragmentShader = `${pars}\n${shader.fragmentShader}`.replace(
     '#include <map_fragment>',
     '#include <map_fragment>\ndiffuseColor *= ashfoxLeafFoliageSample(vAshfoxLeafUv);',
   );
@@ -1008,12 +1184,13 @@ function patchLeafArrayShader(
   if (!leaf.ormh) return;
   shader.uniforms.uAshfoxLeafOrmhArr = { value: leaf.ormh };
   shader.uniforms.uAshfoxLeafAoIntensity = { value: leaf.aoIntensity };
+  const layerExpr = leaf.layerRemap ? 'ashfoxMapLeafLayer(ashfoxLeafLayer)' : 'ashfoxLeafLayer';
   const sampleOrmh =
     'vec2 ashfoxLeafCell = clamp(floor(vAshfoxLeafUv * uAshfoxLeafGrid), vec2(0.0), uAshfoxLeafGrid - 1.0);\n' +
     'float ashfoxLeafLayer = ashfoxLeafCell.y * uAshfoxLeafGrid.x + ashfoxLeafCell.x;\n' +
     'vec2 ashfoxLeafLocal = vAshfoxLeafUv * uAshfoxLeafGrid - ashfoxLeafCell;\n' +
     'vec2 ashfoxLeafGridUv = vAshfoxLeafUv * uAshfoxLeafGrid;\n' +
-    'vec4 ashfoxLeafOrmh = textureGrad(uAshfoxLeafOrmhArr, vec3(ashfoxLeafLocal, ashfoxLeafLayer), dFdx(ashfoxLeafGridUv), dFdy(ashfoxLeafGridUv));\n';
+    `vec4 ashfoxLeafOrmh = textureGrad(uAshfoxLeafOrmhArr, vec3(ashfoxLeafLocal, ${layerExpr}), dFdx(ashfoxLeafGridUv), dFdy(ashfoxLeafGridUv));\n`;
   shader.fragmentShader =
     `uniform highp sampler2DArray uAshfoxLeafOrmhArr;\nuniform float uAshfoxLeafAoIntensity;\n${shader.fragmentShader}`
       .replace(
@@ -1036,42 +1213,120 @@ function patchLeafArrayShader(
   }
 }
 
+interface ResolvedConsumerArrays {
+  readonly baseTex: THREE.DataArrayTexture;
+  readonly ormhTex: THREE.DataArrayTexture | null;
+  readonly normTex: THREE.DataArrayTexture | null;
+  readonly baseKey: string;
+  readonly ormhKey: string;
+  readonly normKey: string;
+  readonly cols: number;
+  readonly rows: number;
+  readonly tilePx: number;
+  readonly baseRec: TerrainArraySlotRecord | null;
+  readonly ormhRec: TerrainArraySlotRecord | null;
+  readonly layerRemap?: Float32Array;
+}
+
+function fromExternalConsumerArrays(
+  ext: ExternalTerrainArraysBinding,
+  ormhSrc: THREE.Texture | null | undefined,
+  normSrc: THREE.Texture | null | undefined,
+  expectedGrid?: readonly [number, number],
+): ResolvedConsumerArrays | null {
+  if (expectedGrid && (ext.cols !== expectedGrid[0] || ext.rows !== expectedGrid[1])) {
+    return null;
+  }
+  return {
+    baseTex: ext.base,
+    ormhTex: ormhSrc ? ext.mr : null,
+    normTex: normSrc ? ext.normal : null,
+    baseKey: `ext:${ext.base.uuid}`,
+    ormhKey: ormhSrc ? `ext:${ext.mr.uuid}` : '',
+    normKey: normSrc ? `ext:${ext.normal.uuid}` : '',
+    cols: ext.cols,
+    rows: ext.rows,
+    tilePx: ext.tilePx,
+    baseRec: null,
+    ormhRec: null,
+    ...(ext.remapTable ? { layerRemap: ext.remapTable } : {}),
+  };
+}
+
+function resolveConsumerArrays(
+  std: THREE.MeshStandardMaterial,
+  worldRoot: THREE.Object3D | null,
+  ormhSrc: THREE.Texture | null | undefined,
+  normSrc: THREE.Texture | null | undefined,
+  expectedGrid?: readonly [number, number],
+): ResolvedConsumerArrays | null {
+  const ext = getExternalTerrainArrays(worldRoot);
+  if (ext) return fromExternalConsumerArrays(ext, ormhSrc, normSrc, expectedGrid);
+  const baseRec = findMatchingArraySlot(worldRoot, 'terrain_base', std.map, true);
+  if (!baseRec) return null;
+  if (
+    expectedGrid &&
+    (baseRec.meta.cols !== expectedGrid[0] || baseRec.meta.rows !== expectedGrid[1])
+  ) {
+    return null;
+  }
+  const ormhRec = ormhSrc ? findMatchingArraySlot(worldRoot, 'terrain_ormh', ormhSrc, false) : null;
+  if (
+    ormhSrc &&
+    (!ormhRec || ormhRec.meta.cols !== baseRec.meta.cols || ormhRec.meta.rows !== baseRec.meta.rows)
+  ) {
+    return null;
+  }
+  const normRec = normSrc
+    ? findMatchingArraySlot(worldRoot, 'terrain_normal', normSrc, false)
+    : null;
+  if (normSrc && !normRec) return null;
+  return {
+    baseTex: baseRec.handle.texture,
+    ormhTex: ormhRec?.handle.texture ?? null,
+    normTex: normRec?.handle.texture ?? null,
+    baseKey: baseRec.key,
+    ormhKey: ormhRec?.key ?? '',
+    normKey: normRec?.key ?? '',
+    cols: baseRec.meta.cols,
+    rows: baseRec.meta.rows,
+    tilePx: baseRec.meta.tilePx,
+    baseRec,
+    ormhRec,
+  };
+}
+
 function bindLeafBlockArray(
   std: THREE.MeshStandardMaterial,
   worldRoot: THREE.Object3D | null,
   protectedResources: ReadonlySet<unknown>,
 ): void {
   if (leafArrayBundles.has(std) || !std.map) return;
-  const baseRec = findMatchingArraySlot(worldRoot, 'terrain_base', std.map, true);
-  if (!baseRec) return;
   const ormhSrc = std.roughnessMap ?? std.metalnessMap ?? std.aoMap;
-  const ormhRec = ormhSrc ? findMatchingArraySlot(worldRoot, 'terrain_ormh', ormhSrc, false) : null;
-  if (
-    ormhSrc &&
-    (!ormhRec || ormhRec.meta.cols !== baseRec.meta.cols || ormhRec.meta.rows !== baseRec.meta.rows)
-  ) {
-    return;
-  }
-  const hasRough = Boolean(std.roughnessMap && ormhRec);
-  const hasMetal = Boolean(std.metalnessMap && ormhRec);
-  const hasAo = Boolean(std.aoMap && ormhRec);
+  const resolved = resolveConsumerArrays(std, worldRoot, ormhSrc, null);
+  if (!resolved) return;
+  const hasRough = Boolean(std.roughnessMap && resolved.ormhTex);
+  const hasMetal = Boolean(std.metalnessMap && resolved.ormhTex);
+  const hasAo = Boolean(std.aoMap && resolved.ormhTex);
   const leaf: LeafArrayBinding = {
-    base: baseRec.handle.texture,
-    ormh: ormhRec?.handle.texture ?? null,
-    cols: baseRec.meta.cols,
-    rows: baseRec.meta.rows,
-    tilePx: baseRec.meta.tilePx,
-    key: `${baseRec.key}|${ormhRec?.key ?? ''}|${hasRough ? 1 : 0}${hasMetal ? 1 : 0}${hasAo ? 1 : 0}`,
+    base: resolved.baseTex,
+    ormh: resolved.ormhTex,
+    cols: resolved.cols,
+    rows: resolved.rows,
+    tilePx: resolved.tilePx,
+    key: `${resolved.baseKey}|${resolved.ormhKey}|${hasRough ? 1 : 0}${hasMetal ? 1 : 0}${hasAo ? 1 : 0}`,
     hasRough,
     hasMetal,
     hasAo,
     aoIntensity: std.aoMapIntensity,
+    ...(resolved.layerRemap ? { layerRemap: resolved.layerRemap } : {}),
   };
   leafArrayBundles.set(std, leaf);
   (std.userData as { __ashfoxLeafArrKey?: string }).__ashfoxLeafArrKey = leaf.key;
   detachAndDisposeAtlasSlots(std, worldRoot, protectedResources, hasAo ? ['aoMap'] : []);
+  const { baseRec, ormhRec } = resolved;
   const uploadLeaf = (renderer: THREE.WebGLRenderer) => {
-    uploadSlot(baseRec, renderer);
+    if (baseRec) uploadSlot(baseRec, renderer);
     if (ormhRec) uploadSlot(ormhRec, renderer);
   };
   const prevBeforeRender = std.onBeforeRender;
@@ -1131,13 +1386,17 @@ function patchScatterArrayShader(
     'vAshfoxScT = normalize(transformedTangent);\n' +
     'vAshfoxScB = normalize(cross(transformedNormal, vAshfoxScT)) * tangent.w;\n' +
     '#endif\n';
+  const scLayerExpr = bundle.layerRemap ? 'ashfoxMapScLayer(ashfoxScLayer)' : 'ashfoxScLayer';
+  const emLayerExpr = bundle.layerRemap ? 'ashfoxMapScLayer(ashfoxEmLayer)' : 'ashfoxEmLayer';
   const fragPars =
     constants +
+    (bundle.layerRemap ? makeRemapGlslHelper('uAshfoxScLayerRemap', 'ashfoxMapScLayer') : '') +
     'uniform highp sampler2DArray uAshfoxScBaseArr;\n' +
     'uniform highp sampler2DArray uAshfoxScOrmhArr;\n' +
     'uniform highp sampler2DArray uAshfoxScNormArr;\n' +
     '#ifndef USE_NORMALMAP_TANGENTSPACE\nuniform vec2 normalScale;\n#endif\n' +
     'flat in vec2 vAshfoxScDelta;\nin vec2 vAshfoxScMapUv;\n#ifdef USE_TANGENT\nvarying vec3 vAshfoxScT;\nvarying vec3 vAshfoxScB;\n#endif\n';
+  if (bundle.layerRemap) shader.uniforms.uAshfoxScLayerRemap = { value: bundle.layerRemap };
   const mapBody =
     'vec2 ashfoxScUv = (vAshfoxScMapUv * ASHFOX_SC_SRC + vAshfoxScDelta) / ASHFOX_SC_PCK;\n' +
     'vec2 ashfoxScCell = clamp(floor(ashfoxScUv * ASHFOX_SC_PCK), vec2(0.0), ASHFOX_SC_PCK - 1.0);\n' +
@@ -1146,10 +1405,10 @@ function patchScatterArrayShader(
     'vec2 ashfoxScGradUv = vAshfoxScMapUv * ASHFOX_SC_SRC;\n' +
     'vec2 ashfoxScDx = dFdx(ashfoxScGradUv);\n' +
     'vec2 ashfoxScDy = dFdy(ashfoxScGradUv);\n' +
-    'vec4 ashfoxScBase = textureGrad(uAshfoxScBaseArr, vec3(ashfoxScLocal, ashfoxScLayer), ashfoxScDx, ashfoxScDy);\n' +
+    `vec4 ashfoxScBase = textureGrad(uAshfoxScBaseArr, vec3(ashfoxScLocal, ${scLayerExpr}), ashfoxScDx, ashfoxScDy);\n` +
     'diffuseColor *= ashfoxScBase;\n' +
     (bundle.ormh
-      ? 'vec4 ashfoxScOrmh = textureGrad(uAshfoxScOrmhArr, vec3(ashfoxScLocal, ashfoxScLayer), ashfoxScDx, ashfoxScDy);\n'
+      ? `vec4 ashfoxScOrmh = textureGrad(uAshfoxScOrmhArr, vec3(ashfoxScLocal, ${scLayerExpr}), ashfoxScDx, ashfoxScDy);\n`
       : '');
   shader.vertexShader = (vertPars + shader.vertexShader).replace('#include <uv_vertex>', vertBody);
   let frag = (fragPars + shader.fragmentShader).replace('#include <map_fragment>', mapBody);
@@ -1168,7 +1427,7 @@ function patchScatterArrayShader(
     frag = frag.replace(
       '#include <normal_fragment_maps>',
       '#ifdef USE_TANGENT\n' +
-        'vec3 ashfoxScMapN = textureGrad(uAshfoxScNormArr, vec3(ashfoxScLocal, ashfoxScLayer), ashfoxScDx, ashfoxScDy).xyz * 2.0 - 1.0;\n' +
+        `vec3 ashfoxScMapN = textureGrad(uAshfoxScNormArr, vec3(ashfoxScLocal, ${scLayerExpr}), ashfoxScDx, ashfoxScDy).xyz * 2.0 - 1.0;\n` +
         'ashfoxScMapN.xy *= normalScale;\n' +
         'normal = normalize(mat3(normalize(vAshfoxScT), normalize(vAshfoxScB), normal) * ashfoxScMapN);\n' +
         '#endif\n',
@@ -1183,7 +1442,7 @@ function patchScatterArrayShader(
       'uAshfoxScBaseArr',
       'ashfoxScBase.rgb',
       '(uAshfoxEmissiveUvTransform * vec3(ashfoxScUv, 1.0)).xy',
-    ).frag;
+    ).frag.replaceAll('vec3(ashfoxEmLocal, ashfoxEmLayer)', `vec3(ashfoxEmLocal, ${emLayerExpr})`);
   }
   shader.fragmentShader = frag;
 }
@@ -1199,25 +1458,19 @@ function bindScatterGridArray(
   };
   if (scatterArrayBundles.has(std) || !ud.ashfoxScatterGrid || !std.map) return;
   const grid = ud.ashfoxScatterGrid;
-  const baseRec = findMatchingArraySlot(worldRoot, 'terrain_base', std.map, true);
-  if (!baseRec || baseRec.meta.cols !== grid.packed[0] || baseRec.meta.rows !== grid.packed[1]) {
-    return;
-  }
   const ormhSrc = std.roughnessMap ?? std.metalnessMap;
-  const ormhRec = ormhSrc ? findMatchingArraySlot(worldRoot, 'terrain_ormh', ormhSrc, false) : null;
-  const normRec = std.normalMap
-    ? findMatchingArraySlot(worldRoot, 'terrain_normal', std.normalMap, false)
-    : null;
-  if ((ormhSrc && !ormhRec) || (std.normalMap && !normRec)) return;
+  const resolved = resolveConsumerArrays(std, worldRoot, ormhSrc, std.normalMap, grid.packed);
+  if (!resolved) return;
   const emissiveSampling = readEmissiveSampling(std, std.map, grid.packed);
   const bundle: ScatterArrayBundle = {
-    base: baseRec.handle.texture,
-    ormh: ormhRec?.handle.texture ?? null,
-    normal: normRec?.handle.texture ?? null,
+    base: resolved.baseTex,
+    ormh: resolved.ormhTex,
+    normal: resolved.normTex,
     grid,
     emissiveSampling,
     normalScale: std.normalScale.clone(),
-    key: `${baseRec.key}|${ormhRec?.key ?? ''}|${normRec?.key ?? ''}|${emissiveSamplingKey(emissiveSampling)}|${JSON.stringify(grid)}`,
+    key: `${resolved.baseKey}|${resolved.ormhKey}|${resolved.normKey}|${emissiveSamplingKey(emissiveSampling)}|${JSON.stringify(grid)}`,
+    ...(resolved.layerRemap ? { layerRemap: resolved.layerRemap } : {}),
   };
   scatterArrayBundles.set(std, bundle);
   delete ud.ashfoxScatterGrid;
@@ -1227,7 +1480,7 @@ function bindScatterGridArray(
       __ashfoxEmissiveArrSlot?: string;
       __ashfoxEmissiveArrGrid?: readonly [number, number];
     };
-    emUd.__ashfoxEmissiveArrSlot = baseRec.key;
+    emUd.__ashfoxEmissiveArrSlot = resolved.baseKey;
     emUd.__ashfoxEmissiveArrGrid = emissiveSampling.grid;
   }
   detachAndDisposeAtlasSlots(
@@ -1289,6 +1542,69 @@ function installTerrainBundleHooks(
   };
 }
 
+function resolveTerrainArrayTriple(
+  std: THREE.MeshStandardMaterial,
+  normalSrc: THREE.Texture | undefined,
+  meta: AshfoxTerrainArrayMeta,
+  worldRoot: THREE.Object3D | null,
+  protectedResources: ReadonlySet<unknown>,
+): {
+  base: THREE.DataArrayTexture;
+  ormhTex: THREE.DataArrayTexture | null;
+  normTex: THREE.DataArrayTexture | null;
+  layerRemap?: Float32Array;
+} | null {
+  const ext = getExternalTerrainArrays(worldRoot);
+  if (ext) {
+    if (ext.tilePx !== meta.tilePx || ext.cols !== meta.cols || ext.rows !== meta.rows) {
+      throw new Error(
+        `External terrain arrays mismatch: ${ext.cols}x${ext.rows}@${ext.tilePx} !== ${meta.cols}x${meta.rows}@${meta.tilePx}`,
+      );
+    }
+    if (ext.layerCount !== meta.layerCount && !ext.remapTable) {
+      throw new Error(
+        `External terrain arrays require layerMap when layerCount ${ext.layerCount} !== ${meta.layerCount}`,
+      );
+    }
+    return {
+      base: ext.base,
+      ormhTex: ext.mr,
+      normTex: ext.normal,
+      ...(ext.remapTable ? { layerRemap: ext.remapTable } : {}),
+    };
+  }
+  const base = buildAshfoxArrayTex(
+    terrainImage(std.map!, meta),
+    meta,
+    true,
+    worldRoot,
+    'terrain_base',
+    protectedResources,
+  );
+  if (!base) return null;
+  const ormhTex = std.roughnessMap
+    ? buildAshfoxArrayTex(
+        terrainImage(std.roughnessMap, meta),
+        meta,
+        false,
+        worldRoot,
+        'terrain_ormh',
+        protectedResources,
+      )
+    : null;
+  const normTex = normalSrc
+    ? buildAshfoxArrayTex(
+        terrainImage(normalSrc, meta),
+        meta,
+        false,
+        worldRoot,
+        'terrain_normal',
+        protectedResources,
+      )
+    : null;
+  return { base, ormhTex, normTex };
+}
+
 function bindWorldMaterialPom(
   mat: THREE.Material,
   worldRoot: THREE.Object3D | null,
@@ -1329,36 +1645,10 @@ function bindWorldMaterialPom(
   const normalSrc =
     std.normalMap ??
     (std.userData as { __ashfoxNormalTex?: THREE.Texture } | undefined)?.__ashfoxNormalTex;
-  const base = buildAshfoxArrayTex(
-    terrainImage(std.map, meta),
-    meta,
-    true,
-    worldRoot,
-    'terrain_base',
-    protectedResources,
-  );
-  if (!base) return mat;
+  const triple = resolveTerrainArrayTriple(std, normalSrc, meta, worldRoot, protectedResources);
+  if (!triple) return mat;
+  const { base, ormhTex, normTex, layerRemap } = triple;
   const emissiveSampling = readEmissiveSampling(std, std.map, [meta.cols, meta.rows]);
-  const ormhTex = std.roughnessMap
-    ? buildAshfoxArrayTex(
-        terrainImage(std.roughnessMap, meta),
-        meta,
-        false,
-        worldRoot,
-        'terrain_ormh',
-        protectedResources,
-      )
-    : null;
-  const normTex = normalSrc
-    ? buildAshfoxArrayTex(
-        terrainImage(normalSrc, meta),
-        meta,
-        false,
-        worldRoot,
-        'terrain_normal',
-        protectedResources,
-      )
-    : null;
   const bundleKey = `${base.uuid}|${ormhTex?.uuid ?? ''}|${normTex?.uuid ?? ''}|${emissiveSamplingKey(emissiveSampling)}|s:${meta.scatter ? `${meta.cols}x${meta.rows}` : ''}`;
   const bundle: AshfoxTerrainArrayBundle = {
     key: bundleKey,
@@ -1376,6 +1666,7 @@ function bindWorldMaterialPom(
       meta.hasBasinPotential === true || meta.atlasVersion === TERRAIN_ATLAS_VERSION,
       worldRoot,
     ),
+    ...(layerRemap ? { layerRemap } : {}),
   };
   const physical = terrainPhysicalMaterial(std);
   saveTerrainUvKey(std, physical);
@@ -1392,7 +1683,7 @@ function bindWorldMaterialPom(
       __ashfoxEmissiveArrGrid?: readonly [number, number];
     };
     emUd.__ashfoxEmissiveArrKey = bundleKey;
-    emUd.__ashfoxEmissiveArrSlot = slotRecords.get(bundle.base)?.key;
+    emUd.__ashfoxEmissiveArrSlot = slotRecords.get(bundle.base)?.key ?? `ext:${bundle.base.uuid}`;
     emUd.__ashfoxEmissiveArrGrid = emissiveSampling.grid;
     saveWorldBundle(worldEmissiveBundles, worldRoot, bundleKey, { bundle, options });
   }

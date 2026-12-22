@@ -20,6 +20,7 @@ default = []
 client = [
     "ashfox-bevy-foundation/client",
     "ashfox-bevy-look/render",
+    "ashfox-bevy-streaming/render",
     "bevy/bevy_render",
     "bevy/bevy_pbr",
     "bevy/bevy_gltf",
@@ -34,6 +35,9 @@ client = [
     "bevy/bevy_window",
     "bevy/bevy_log",
     "bevy/png",
+    "bevy/ktx2",
+    "bevy/basis-universal",
+    "bevy/zstd_rust",
     "bevy/reflect_auto_register",
 ]
 

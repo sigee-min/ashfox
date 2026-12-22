@@ -3,6 +3,7 @@
  */
 import * as THREE from 'three';
 import { DEPTH_SURFACE_TUNING } from '../../../spec/depthSurface';
+import { makeRemapGlslHelper } from '../worldWaterPom';
 
 export interface PomCsmLike {
   readonly shaders: Map<THREE.Material, THREE.WebGLProgramParametersWithUniforms | null>;
@@ -26,6 +27,7 @@ export interface PomDepthUserData {
 export interface CapturedPomUniforms {
   uAshfoxTerrainOrmhArr?: THREE.IUniform;
   uAshfoxHasOrmhArr?: THREE.IUniform;
+  uAshfoxLayerRemap?: THREE.IUniform;
   uAshfoxPomDepth?: THREE.IUniform;
   uAshfoxTerrainUvScale?: THREE.IUniform;
   uAshfoxPomFadeStart?: THREE.IUniform;
@@ -149,6 +151,7 @@ function buildCleanUserData(src: Record<string, unknown>): Record<string, unknow
 const POM_UNIFORM_KEYS = [
   'uAshfoxTerrainOrmhArr',
   'uAshfoxHasOrmhArr',
+  'uAshfoxLayerRemap',
   'uAshfoxPomDepth',
   'uAshfoxTerrainUvScale',
   'uAshfoxPomFadeStart',
@@ -191,9 +194,12 @@ export function buildDepthOnlyPomMaterial(pair: PomDepthPair): THREE.ShaderMater
   const maxSteps = cap.pomMaxSteps;
   const maxRefine = cap.pomMaxRefine;
   const stepScale = cap.pomStepScale.toFixed(2);
+  const hasRemap = Boolean(cap.uAshfoxLayerRemap);
+  const remapPars = hasRemap ? makeRemapGlslHelper('uLayerRemap', 'ashfoxMapPomLayer') : '';
   return new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
     uniforms: {
+      ...(hasRemap ? { uLayerRemap: cap.uAshfoxLayerRemap! } : {}),
       uOrmh: cap.uAshfoxTerrainOrmhArr,
       uHasOrmh: cap.uAshfoxHasOrmhArr ?? { value: 1 },
       uDepths: cap.uAshfoxPomDepth,
@@ -229,6 +235,7 @@ void main() {
 }`,
     fragmentShader: `
 precision highp float;
+${remapPars}
 uniform highp sampler2DArray uOrmh;
 uniform float uHasOrmh;
 uniform vec4 uDepths[64];
@@ -240,8 +247,9 @@ void main() {
   if (uHasOrmh > 0.5) {
     float dist = length(vTView);
     float maxLayer = float(max(textureSize(uOrmh, 0).z - 1, 0));
-    float layer = clamp(floor(vLayer + 0.5), 0.0, maxLayer);
-    int li = clamp(int(layer), 0, 255);
+    float srcLayer = clamp(floor(vLayer + 0.5), 0.0, 255.0);
+    int li = int(srcLayer);
+    float layer = ${hasRemap ? 'clamp(ashfoxMapPomLayer(srcLayer), 0.0, maxLayer)' : 'min(srcLayer, maxLayer)'};
     float depthM = uDepths[li / 4][li % 4];
     float distFade = 1.0 - smoothstep(uFadeStart, max(uFadeEnd, uFadeStart + 0.001), dist);
     float dispPx = uProjScale <= 0.0 ? 2.0 : (max(depthM, 0.0) * uProjScale / (uIsOrtho != 0 ? 1.0 : max(dist, 0.001)));

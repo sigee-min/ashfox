@@ -23,7 +23,7 @@ import {
 } from './workerNonWorld';
 import { registerPoolWorkerPath, type WorkerEventEmitter } from './workerPool';
 import { runBuildVfxTask } from './workerVfx';
-import { runBuildWorldTask } from './workerWorld';
+import { encodeWorldTerrainArrays, runBuildWorldTask } from './workerWorld';
 import {
   runBuildWorldChunkTask,
   type BuildWorldChunkInput,
@@ -108,9 +108,12 @@ export const startPoolWorker = (): void => startEntryPoolWorker(executeWorkerTas
 
 if (__filename !== '[worker eval]') registerPoolWorkerPath(__filename);
 
+export { encodeWorldTerrainArrays };
+
 registerFullBuildExecutor({
   workerModulePath: __filename,
   executeWorkerTask: (task) => executeWorkerTask(task) as Promise<EntryWorkerTaskResult>,
   createWorldNpcCompiler,
   createWorldStructureCompiler,
+  encodeWorldTerrainArrays,
 });

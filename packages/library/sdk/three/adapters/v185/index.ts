@@ -28,11 +28,26 @@ export {
   WORLD_DELIVERY_LAYOUTS,
   WORLD_HOSTED_MAX_FILE_BYTES,
   WORLD_PART_MAX_BYTES,
+  WORLD_TERRAIN_ARRAYS_ENCODER_ID,
+  WORLD_TERRAIN_ARRAYS_FILE,
+  WORLD_TERRAIN_ARRAYS_FORMAT,
+  WORLD_TERRAIN_ARRAYS_VERSION,
+  WORLD_TERRAIN_ARRAY_PROFILE,
+  WORLD_TERRAIN_ARRAY_SLOTS,
   isWorldDeliveryLayout,
+  validateKtx2Header,
+  validateTerrainArraysDescriptor,
   validateWorldDelivery,
   worldDeliveryPhysicalPaths,
+  type TerrainArraysDescriptor,
   type WorldDeliveryLayout,
 } from '../../../spec/worldDelivery';
+export * from './terrainArrays';
+import { bindTerrainArraysLoader } from '../../core/worldWaterPom';
+import { loadWorldTerrainArrays } from './terrainArrays';
+bindTerrainArraysLoader((opts) =>
+  loadWorldTerrainArrays(opts as Parameters<typeof loadWorldTerrainArrays>[0]),
+);
 export * from '../../core/worldDelivery';
 export * from '../../core/worldFlora';
 export * from '../../core/worldLife';

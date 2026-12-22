@@ -1,5 +1,7 @@
 import {
+  terrainArraysGenerationPayload,
   worldDeliveryGenerationPayload,
+  type TerrainArraysDescriptor,
   type WorldDeliveryFileRecord,
   type WorldDeliveryLayout,
 } from '../../../library/sdk/spec/worldDelivery';
@@ -28,6 +30,11 @@ export const worldDeliveryGenerationOf = (
   layout: WorldDeliveryLayout,
   files: readonly WorldDeliveryFileRecord[],
 ): string => digest(worldDeliveryGenerationPayload(id, layout, files));
+
+/** Generation digest binding a `terrain-arrays.json` descriptor without self-hashing. */
+export const terrainArraysGenerationOf = (
+  desc: Omit<TerrainArraysDescriptor, 'generation'>,
+): string => digest(terrainArraysGenerationPayload(desc));
 
 /** True when a parsed envelope carries exactly the expected `format` and `version`. */
 export const isBundleEnvelope = (

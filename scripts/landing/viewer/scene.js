@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { createAshfoxRuntime } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
+import {
+  createAshfoxRuntime,
+  openWorldDelivery,
+} from '../../../packages/library/sdk/three/adapters/v185/index.ts';
 import { loadGlbFromCache } from '../../../packages/render-core/src/glbCache.ts';
-import { openWorldDelivery } from '../worldDelivery.js';
 import { disposeGlbTree as disposeObjectResources } from '../../../packages/render-core/src/glbLoad.ts';
 import { computeAssetBounds } from '../../../packages/render-core/src/viewer/assetViewer.ts';
 import {
@@ -315,6 +317,7 @@ export const loadWorldRuntime = async ({
     const world = await runtime.loadWorld(src, {
       signal,
       structures,
+      delivery: session.delivery,
       enableAtmosphere: false,
       streamSidecars: true,
     });

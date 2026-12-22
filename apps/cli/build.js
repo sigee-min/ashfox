@@ -2,6 +2,7 @@
 
 const path = require('node:path');
 const fs = require('node:fs');
+const zlib = require('node:zlib');
 const esbuild = require('esbuild');
 const { DOCS_TOPICS } = require('@ashfox/internal-contracts');
 const { interpolateStableDocPlaceholders, readStable } = require('../../scripts/release/stable');
@@ -53,10 +54,60 @@ const observerBundle = () =>
     minify: true,
   }).outputFiles[0].text;
 
+const loadKtx2EncoderBundle = () => {
+  const pkgRoot = path.join(repoRoot, 'node_modules/ktx2-encoder');
+  const pkg = JSON.parse(fs.readFileSync(path.join(pkgRoot, 'package.json'), 'utf8'));
+  const encoderId = `${pkg.name}@${pkg.version}`;
+  const jsRaw = fs.readFileSync(path.join(pkgRoot, 'dist/basis/basis_encoder.js'), 'utf8');
+  const wasmRaw = fs.readFileSync(path.join(pkgRoot, 'dist/basis/basis_encoder.wasm'));
+  const jsB64 = zlib.deflateRawSync(Buffer.from(jsRaw, 'utf8'), { level: 9 }).toString('base64');
+  const wasmB64 = zlib.deflateRawSync(wasmRaw, { level: 9 }).toString('base64');
+  const notice = [
+    fs.readFileSync(path.join(pkgRoot, 'LICENSE'), 'utf8'),
+    fs.readFileSync(path.join(pkgRoot, 'THIRD_PARTY_NOTICES.md'), 'utf8'),
+  ].join('\n---\n');
+  const workerBundle = esbuild.buildSync({
+    entryPoints: [
+      path.resolve(__dirname, '../../packages/asset-build/src/node/terrainEncodeWorker.ts'),
+    ],
+    bundle: true,
+    platform: 'node',
+    target: 'node24',
+    format: 'cjs',
+    write: false,
+    minify: true,
+    define: {
+      ASHFOX_TERRAIN_ENCODE_WORKER_BUNDLE: 'undefined',
+      ASHFOX_LOAD_KTX2_ENCODER: 'undefined',
+    },
+  }).outputFiles[0].text;
+  // Function body stays lazily parsed by V8 so commands like `ashfox --help` pay zero inflate/WASM cost.
+  const lazyLoaderExpr =
+    `(() => { const z = require('node:zlib'); return { encoderId: ${JSON.stringify(encoderId)}, ` +
+    `jsText: z.inflateRawSync(Buffer.from(${JSON.stringify(jsB64)}, 'base64')).toString('utf8'), ` +
+    `wasmBinary: new Uint8Array(z.inflateRawSync(Buffer.from(${JSON.stringify(wasmB64)}, 'base64'))), ` +
+    `notice: ${JSON.stringify(notice)} }; })`;
+  const threeBasisRoot = path.join(repoRoot, 'node_modules/three/examples/jsm/libs/basis');
+  const tcJs = fs.readFileSync(path.join(threeBasisRoot, 'basis_transcoder.js'), 'utf8');
+  const tcWasmB64 = zlib
+    .deflateRawSync(fs.readFileSync(path.join(threeBasisRoot, 'basis_transcoder.wasm')), {
+      level: 9,
+    })
+    .toString('base64');
+  const tcNotice = fs.readFileSync(path.join(threeBasisRoot, 'README.md'), 'utf8');
+  const lazyTranscoderExpr =
+    `(() => { const z = require('node:zlib'); return [ ` +
+    `{ fileName: 'basis_transcoder.js', content: ${JSON.stringify(tcJs)} }, ` +
+    `{ fileName: 'basis_transcoder.wasm', content: new Uint8Array(z.inflateRawSync(Buffer.from(${JSON.stringify(tcWasmB64)}, 'base64'))) }, ` +
+    `{ fileName: 'THIRD_PARTY_NOTICES.basis-transcoder.md', content: ${JSON.stringify(tcNotice)} } ]; })`;
+  return { workerBundle, lazyLoaderExpr, lazyTranscoderExpr, notice };
+};
+
 const buildCli = () => {
   if (process.env.ASHFOX_CLI_PREBUILT === '1' && fs.existsSync(distOutPath)) {
     return;
   }
+  const ktx2 = loadKtx2EncoderBundle();
   const devViewer = esbuild.buildSync({
     stdin: {
       contents: "import { mountDevViewer } from '@ashfox/render-core'; mountDevViewer();",
@@ -89,8 +140,16 @@ const buildCli = () => {
       ASHFOX_OBSERVER_BUNDLE: JSON.stringify(observerBundle()),
       ASHFOX_DEV_VIEWER_BUNDLE: JSON.stringify(devViewer.outputFiles[0].text),
       ASHFOX_SDK_LIBRARY: JSON.stringify(loadEmbeddedLibraryBundle(repoRoot)),
+      ASHFOX_TERRAIN_ENCODE_WORKER_BUNDLE: JSON.stringify(ktx2.workerBundle),
+      ASHFOX_LOAD_KTX2_ENCODER: '__ashfoxLoadKtx2Encoder',
+      ASHFOX_LOAD_THREE_TRANSCODER: '__ashfoxLoadThreeTranscoder',
     },
-    banner: { js: '#!/usr/bin/env node' },
+    banner: {
+      js:
+        `#!/usr/bin/env node\n/*\n${ktx2.notice.replaceAll('*/', '* /')}\n*/\n` +
+        `const __ashfoxLoadKtx2Encoder = ${ktx2.lazyLoaderExpr};\n` +
+        `const __ashfoxLoadThreeTranscoder = ${ktx2.lazyTranscoderExpr};\n`,
+    },
   });
   fs.chmodSync(tempOutPath, 0o755);
   fs.renameSync(tempOutPath, distOutPath);

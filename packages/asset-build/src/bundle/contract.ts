@@ -127,7 +127,9 @@ export interface CompiledBundle {
   readonly catalog: Catalog;
   readonly artifacts: readonly Artifact[];
   readonly bundleHash: string;
-  readonly sdk?: readonly GeneratedSdkFile[];
+  readonly sdk?: readonly (Omit<GeneratedSdkFile, 'content'> & {
+    readonly content: string | Uint8Array;
+  })[];
   readonly warnings?: readonly FailureDiagnostic[];
 }
 export interface FailureDiagnostic extends DiagnosticDetails {

@@ -202,7 +202,7 @@ void (async () => {
     assert.equal(Buffer.compare(outA.horizon, outB.horizon), 0);
     assert.equal(Buffer.compare(outA.chunk, outB.chunk), 0);
 
-    const blocksRes = await buildWater(['--set', 'blocks.tilePx=64']);
+    const blocksRes = await buildWater(['--set', 'blocks.tilePx=64'], {}, true);
     assert.equal(blocksRes.status, 0, JSON.stringify(blocksRes.report));
     const blocksOut = readWaterOut(blocksRes.report);
     assert.deepEqual(blocksOut.manifest.water, outA.manifest.water);
@@ -210,7 +210,7 @@ void (async () => {
     assert.equal(Buffer.compare(blocksOut.horizon, outA.horizon), 0);
 
     const riverId = outA.manifest.water!.find((w) => w.kind === 'stream' || w.kind === 'river')!.id;
-    const eqDefault = await buildWater(['--set', 'water.clarity=0.7']);
+    const eqDefault = await buildWater(['--set', 'water.clarity=0.7'], {}, true);
     assert.equal(eqDefault.status, 0, JSON.stringify(eqDefault.report));
     const eqRiver = readWaterOut(eqDefault.report).manifest.water!.find((w) => w.id === riverId)!;
     assert.equal(eqRiver.clarity, 0.7);
@@ -231,6 +231,7 @@ void (async () => {
         ASHFOX_WATER_FOAM_STRENGTH: '1.5',
         ASHFOX_WATER_REFRACTION: '1.4',
       },
+      true,
     );
     assert.equal(precRes.status, 0, JSON.stringify(precRes.report));
     const precOut = readWaterOut(precRes.report);
@@ -280,7 +281,7 @@ void (async () => {
       [['--set', 'water.waveHeight=4'], {}],
       [[], { ASHFOX_WATER_CLARITY: '1.5' }],
     ] as const) {
-      const bad = await buildWater([...args], env);
+      const bad = await buildWater([...args], env, true);
       assert.equal(bad.status, 2);
       assert.equal(bad.report.diagnostics[0].code, 'cli.settings');
     }
