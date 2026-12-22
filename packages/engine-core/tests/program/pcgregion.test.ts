@@ -109,6 +109,11 @@ const run = async (): Promise<void> => {
   });
   assert.deepEqual([dHit.rebuiltKeys.length, dHit.reusedKeys.length, tReads.length], [0, 16, 0]);
   assert.ok(dHit.reusedKeys.every((key) => dHit.cache.get(key) === cache0.get(key)));
+  const dRev = W.updatePcgRegionCache(plan, plan, dHit.cache, cs, {
+    onRead: (ev) => tReads.push(ev),
+  });
+  assert.deepEqual([dRev.rebuiltKeys.length, dRev.reusedKeys.length, tReads.length], [0, 16, 0]);
+  assert.ok(dRev.reusedKeys.every((key) => dRev.cache.get(key) === dHit.cache.get(key)));
   const wCold = (t: number) => W.evaluatePcgRegion(plan, cs, { riverFluxThreshold: t });
   const [cLo, cHi] = [wCold(1), wCold(1000000)];
   let wCache: W.PcgRegionCache = new Map();
@@ -139,6 +144,43 @@ const run = async (): Promise<void> => {
   assert.ok(wm.reusedKeys.every((key) => wm.cache.get(key) === hiMap.get(key)));
   assert.ok(mReads.every((ev) => !wm.reusedKeys.includes(kOf(ev)) && ev.radius <= 1));
   eqTile(wm.tiles, cHi);
+  const c0 = { tx: 0, tz: 0 };
+  const e0 = W.evaluateErosionTile(
+    W.evaluateMacroTile(plan.macroSpec, c0, CFG, 1),
+    plan.macroSummary,
+    CFG,
+  );
+  const badC = [new Map<string, W.PcgRegionTile>(), cache0, mix];
+  for (const th of [NaN, Infinity, -Infinity]) {
+    let n = 0;
+    const o = { riverFluxThreshold: th, onRead: () => (n += 1) };
+    assert.throws(() => W.evaluatePcgTile(plan, c0, o), /riverFluxThreshold/);
+    for (const q of [cs, []])
+      assert.throws(() => W.evaluatePcgRegion(plan, q, o), /riverFluxThreshold/);
+    for (const c of badC) {
+      const snap = [...c.entries()];
+      for (const q of [cs, []])
+        assert.throws(() => W.updatePcgRegionCache(plan, plan, c, q, o), /riverFluxThreshold/);
+      assert.ok(c.size === snap.length && snap.every(([k, v]) => c.get(k) === v));
+    }
+    assert.throws(() => W.evaluateWaterTile(e0, plan.macroSummary, CFG, th), /riverFluxThreshold/);
+    assert.equal(n, 0);
+  }
+  const cold0 = byK.get('0,0')!;
+  for (const [why, specA] of [
+    ['route', { ...mk(-16), routes: [] }],
+    ['cave', { ...mk(-16), caves: [] }],
+  ] as const) {
+    const pA = W.createPcgRegionPlan(specA);
+    const cA = new Map([['0,0', W.evaluatePcgTile(pA, c0)]]);
+    for (const prev of [plan, pA]) {
+      const r = W.updatePcgRegionCache(prev, plan, cA, [c0]);
+      assert.deepEqual([r.rebuiltKeys, r.reusedKeys], [['0,0'], []]);
+      assert.ok(r.closure.reasons['0,0']?.includes(why));
+      assert.equal(r.tiles[0]!.outputDigest, cold0.outputDigest);
+      assert.equal(r.tiles[0]!.supportDigest.combined, cold0.supportDigest.combined);
+    }
+  }
   const hF = 'docs/showcase/assets/worlds/fantasy_harbor.ashfox';
   const h = W.planWorldRegion(parseWorldSource(readFileSync(resolve(hF), 'utf8'), hF));
   const hC = [0, -1].map((v) => ({ tx: v, tz: v }));

@@ -1,4 +1,5 @@
 import { clamp01, fnv1a32 } from '@ashfox/internal-contracts';
+import { pcgNormZero } from '../../../../../library/sdk/spec/pcgTile';
 import {
   PCG_QUANT,
   type PcgBufferLayout,
@@ -10,6 +11,23 @@ import {
 } from './graph';
 import type { PcgErosionTile } from './erosion';
 import { type PcgMacroSummary, sampleMacroSummaryBilinear } from './macro';
+import { PcgConstraintError } from './routes';
+
+const DEFAULT_RIVER_FLUX_THRESHOLD = 4.5;
+
+/** Resolves and validates the finite river flux threshold once with canonical zero normalization. */
+export const resolveRiverFluxThreshold = (value: number | undefined, subject = 'water'): number => {
+  const raw = value === undefined ? DEFAULT_RIVER_FLUX_THRESHOLD : value;
+  if (!Number.isFinite(raw)) {
+    throw new PcgConstraintError(
+      'invalid_river_flux_threshold',
+      subject,
+      { file: subject, line: 1, column: 1 },
+      `riverFluxThreshold must be finite; received ${String(raw)}`,
+    );
+  }
+  return pcgNormZero(raw);
+};
 
 export interface PcgWaterTile {
   readonly layout: PcgBufferLayout;
@@ -131,9 +149,13 @@ export const evaluateWaterTile = (
   erosion: PcgErosionTile,
   summary: PcgMacroSummary,
   cfg: PcgTileConfig,
-  riverFluxThreshold = 4.5,
+  riverFluxThreshold?: number,
 ): PcgWaterTile => {
   const { layout } = erosion;
+  const threshold = resolveRiverFluxThreshold(
+    riverFluxThreshold,
+    `water:${layout.tx},${layout.tz}`,
+  );
   const { tileVerts, coreCount, originX, originZ, halo } = layout;
   const waterLevel = new Float32Array(coreCount);
   const waterDepth = new Float32Array(coreCount);
@@ -145,7 +167,7 @@ export const evaluateWaterTile = (
   const shoreMask = new Float32Array(coreCount);
   const oceanMask = new Uint8Array(coreCount);
   const hasDownhillExit = new Uint8Array(coreCount);
-  const sqrtThresh = Math.sqrt(Math.max(0.25, riverFluxThreshold));
+  const sqrtThresh = Math.sqrt(Math.max(0.25, threshold));
 
   for (let cz = 0; cz < tileVerts; cz += 1) {
     const wz = (originZ + halo + cz) * cfg.cellSize;
@@ -159,7 +181,7 @@ export const evaluateWaterTile = (
         wx,
         wz,
         cfg.seaLevel,
-        riverFluxThreshold,
+        threshold,
         sqrtThresh,
       );
       oceanMask[c] = cell.isOcean ? 1 : 0;

@@ -1,10 +1,11 @@
 import { pcgNormZero } from '../../../../../library/sdk/spec/pcgTile';
 import { D8_DIST, D8_DX, D8_DZ, type PcgFieldTileCoord } from './graph';
 import { type PcgFeatureSpec, type PcgMacroSummary } from './macro';
-import { type PcgRegionPlan, archetypeSupportDigest, collectOneRingIds, tileKey } from './plan';
+import { type PcgRegionPlan, collectOneRingIds, tileKey } from './plan';
 import {
   type PcgEvaluateOptions,
   type PcgRegionTile,
+  computeOneRingSupportDigests,
   evaluatePcgTileResolved,
   resolvePcgEvaluateOptions,
 } from './evaluate';
@@ -402,8 +403,14 @@ const incompatibleReasons = (
   if (sup.water !== waterDigest) out.push('water');
   if (sup.summary !== plan.inputDigests.macroSummary) out.push('macro_upstream');
   if (sup.ecology !== plan.inputDigests.species) out.push('species');
-  const parcelCount = collectOneRingIds(plan.spatialPartition, coord).parcelIds.length;
-  if (sup.archetypes !== archetypeSupportDigest(plan, parcelCount)) out.push('archetype');
+  const oneRing = computeOneRingSupportDigests(
+    plan,
+    collectOneRingIds(plan.spatialPartition, coord),
+  );
+  if (sup.routes !== oneRing.routes) out.push('route');
+  if (sup.parcels !== oneRing.parcels) out.push('parcel');
+  if (sup.caves !== oneRing.caves) out.push('cave');
+  if (sup.archetypes !== oneRing.archetypes) out.push('archetype');
   return out.sort();
 };
 
