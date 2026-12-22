@@ -223,7 +223,104 @@ const run = async (): Promise<void> => {
     }`,
     { NOON, NIGHT, compiled, rows },
   );
+  const split = await runBrowserModule<{ readonly ok: number }>(
+    `import * as THREE from 'three';
+    import { bindWorldRootPom, createSha256, getSharedTextureKey, getTextureReloadDescriptor, openWorldDelivery, registerSharedTextures, releaseSharedTextures } from './packages/library/sdk/three/adapters/v185';
+    import { WORLD_DELIVERY_FORMAT, WORLD_DELIVERY_VERSION, worldDeliveryGenerationPayload, worldDeliveryPartPath } from './packages/library/sdk/spec/worldDelivery';
+    import { loadGlbFromCache } from './packages/render-core/src/glbCache';
+    ${THREE_TEST_PRELUDE}
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms)), sha = (b: Uint8Array) => { const h = createSha256(); return (h.update(b), h.digestHex()); };
+    const png = async (px: number[]) => { const c = new OffscreenCanvas(4, 2); c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(px), 4, 2), 0, 0); return new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer()); };
+    const mkGlb = () => {
+      const jb = new TextEncoder().encode(JSON.stringify({ asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 0, TEXCOORD_0: 1 }, material: 0 }] }], materials: [{ name: 'world_voxel_terrain_pbr', pbrMetallicRoughness: { baseColorTexture: { index: 0 } }, extras: { ashfoxTerrainArray: { cols: 2, rows: 1, tilePx: 2, layerCount: 2, pomDepthM: [0.03, 0.03], normalUri: 'textures/n.png' } } }], textures: [{ source: 0, sampler: 0 }], images: [{ uri: 'textures/b.png' }], samplers: [{ magFilter: 9728, minFilter: 9987, wrapS: 10497, wrapT: 10497 }], accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0,0,1], max: [1,1,1] }, { bufferView: 1, componentType: 5126, count: 3, type: 'VEC2', min: [0,0], max: [1,1] }], bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 36 }, { buffer: 0, byteOffset: 36, byteLength: 24 }], buffers: [{ byteLength: 60 }] }));
+      const jp = (4 - (jb.length % 4)) % 4, jl = jb.length + jp, out = new Uint8Array(12 + 8 + jl + 8 + 60), dv = new DataView(out.buffer);
+      dv.setUint32(0, 0x46546c67, true); dv.setUint32(4, 2, true); dv.setUint32(8, out.length, true); dv.setUint32(12, jl, true); dv.setUint32(16, 0x4e4f534a, true);
+      out.set(jb, 20); out.fill(0x20, 20 + jb.length, 20 + jl); dv.setUint32(20 + jl, 60, true); dv.setUint32(24 + jl, 0x004e4942, true); return (new Float32Array(out.buffer, 28 + jl, 9).set([0,0,1, 1,0,1, 0,1,1]), out);
+    };
+    const mkSplit = (id: string, entries: readonly (readonly [string, Uint8Array, string])[]) => {
+      const files: any[] = [], map = new Map<string, Uint8Array>();
+      for (const [p, b, mediaType] of [...entries].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+        const parts: any[] = []; for (let off = 0, i = 0; off < b.length; i++) { const ch = b.subarray(off, Math.min(b.length, off + Math.ceil(b.length / 2))), pp = worldDeliveryPartPath(p, i); map.set(pp, ch); parts.push({ index: i, path: pp, offset: off, size: ch.length, sha256: sha(ch) }); off += ch.length; }
+        files.push({ path: p, size: b.length, sha256: sha(b), mediaType, parts });
+      }
+      const gen = sha(new TextEncoder().encode(worldDeliveryGenerationPayload(id, 'hosted', files)));
+      return (map.set('delivery.json', new TextEncoder().encode(JSON.stringify({ format: WORLD_DELIVERY_FORMAT, version: WORLD_DELIVERY_VERSION, id, layout: 'hosted', generation: gen, files }))), { map, gen });
+    };
+    const ev = (el: EventTarget, t: string) => new Promise<void>((res) => el.addEventListener(t, (e) => { if (t === 'webglcontextlost') e.preventDefault(); res(); }, { once: true }));
+    const loseRestore = async (ren: THREE.WebGLRenderer) => { const g = ren.getContext() as WebGL2RenderingContext, l = ev(ren.domElement, 'webglcontextlost'), re = ev(ren.domElement, 'webglcontextrestored'), ex = g.getExtension('WEBGL_lose_context')!; ex.loseContext(); await l; await wait(5); ex.restoreContext(); await re; await wait(15); };
+    const snapArr = (ren: THREE.WebGLRenderer, arr: THREE.DataArrayTexture) => {
+      const g = ren.getContext() as WebGL2RenderingContext, t = (ren.properties.get(arr) as { __webglTexture: WebGLTexture }).__webglTexture, sh = (ty: number, s: string) => { const o = g.createShader(ty)!; return (g.shaderSource(o, s), g.compileShader(o), o); };
+      const pg = g.createProgram()!, fb = g.createFramebuffer()!, rb = g.createRenderbuffer()!, u = g.getUniformLocation.bind(g);
+      g.attachShader(pg, sh(g.VERTEX_SHADER, '#version 300 es\\nvoid main(){vec2 p=vec2((gl_VertexID&1)<<2,(gl_VertexID&2)<<1)-1.0;gl_Position=vec4(p,0,1);}'));
+      g.attachShader(pg, sh(g.FRAGMENT_SHADER, '#version 300 es\\nprecision highp float;precision highp sampler2DArray;uniform sampler2DArray A;uniform ivec4 C;out vec4 O;void main(){O=texelFetch(A,C.xyz,C.w);}'));
+      g.linkProgram(pg); g.bindRenderbuffer(g.RENDERBUFFER, rb); g.renderbufferStorage(g.RENDERBUFFER, g.RGBA8, 1, 1); g.bindFramebuffer(g.FRAMEBUFFER, fb); g.framebufferRenderbuffer(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.RENDERBUFFER, rb);
+      g.useProgram(pg); g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D_ARRAY, t); g.uniform1i(u(pg, 'A'), 0); g.viewport(0, 0, 1, 1);
+      const rd = (lv: number, ly: number, x = 0, y = 0) => { const p = new Uint8Array(4); g.uniform4i(u(pg, 'C'), x, y, ly, lv); g.drawArrays(g.TRIANGLES, 0, 3); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, p); return Array.from(p).join(','); };
+      const s = { l0: rd(0, 0), l1: rd(0, 1, 1, 1), m1: rd(1, 0), mag: g.getTexParameter(g.TEXTURE_2D_ARRAY, g.TEXTURE_MAG_FILTER), min: g.getTexParameter(g.TEXTURE_2D_ARRAY, g.TEXTURE_MIN_FILTER), ws: g.getTexParameter(g.TEXTURE_2D_ARRAY, g.TEXTURE_WRAP_S), wt: g.getTexParameter(g.TEXTURE_2D_ARRAY, g.TEXTURE_WRAP_T) };
+      return (g.bindFramebuffer(g.FRAMEBUFFER, null), g.bindRenderbuffer(g.RENDERBUFFER, null), g.deleteFramebuffer(fb), g.deleteRenderbuffer(rb), g.deleteProgram(pg), g.bindTexture(g.TEXTURE_2D_ARRAY, null), ren.resetState(), s);
+    };
+    export async function run() {
+      const prevCache = THREE.Cache.enabled, oCib = globalThis.createImageBitmap, oCu = URL.createObjectURL, oRu = URL.revokeObjectURL, oFetch = globalThis.fetch, liveBlobs = new Set<string>();
+      let bmpOpen = 0, bmpClosed = 0; THREE.Cache.enabled = false;
+      URL.createObjectURL = (b) => { const u = oCu.call(URL, b); return (liveBlobs.add(u), u); }; URL.revokeObjectURL = (u) => { liveBlobs.delete(u); oRu.call(URL, u); };
+      globalThis.createImageBitmap = (async (src: any, o?: any) => { const b = await oCib(src, o), cl = b.close.bind(b); return (bmpOpen++, (b.close = () => { bmpClosed++; cl(); }), b); }) as typeof createImageBitmap;
+      const base = 'https://cdn.example/w/', tc = new THREE.PerspectiveCamera(50, 1, 0.1, 10), gl = (r: THREE.WebGLRenderer) => r.getContext() as WebGL2RenderingContext; tc.position.z = 3;
+      const px1 = [255,0,0,255, 0,255,0,255, 10,20,30,255, 40,50,60,255, 0,0,255,255, 255,255,0,255, 90,175,240,255, 128,200,255,255];
+      const pxN = [128,128,255,255, 255,128,128,255, 128,255,128,255, 64,128,240,255, 128,128,255,255, 200,128,128,255, 128,200,128,255, 100,128,220,255];
+      const d1 = mkSplit('w1', [['textures/b.png', await png(px1), 'image/png'], ['textures/n.png', await png(pxN), 'image/png'], ['world.glb', mkGlb(), 'model/gltf-binary']]);
+      const d2 = mkSplit('w2', [['textures/b.png', await png(px1.map((v, i) => (i % 4 === 3 ? 255 : v ^ 0x7f))), 'image/png'], ['textures/n.png', await png(pxN), 'image/png'], ['world.glb', mkGlb(), 'model/gltf-binary']]);
+      const maps = new Map([['g1', d1.map], ['g2', d2.map]]); let gate: (() => void) | null = null, gateP: Promise<void> | null = null, tamper = false, rawHits = 0, partHits = 0, bAttempts = 0, ver = 'g1';
+      const fetchFn: typeof fetch = async (u) => {
+        const parsed = new URL(String(u), base), rel = parsed.pathname.slice(3), v = parsed.searchParams.get('v') ?? ver;
+        if (rel === 'textures/b.png' || rel === 'textures/n.png') rawHits++;
+        if (rel.startsWith('textures/b.png.part-')) { partHits++; if (rel.endsWith('0.bin')) bAttempts++; }
+        if (gateP && rel.startsWith('textures/')) await gateP;
+        const raw = (maps.get(v) ?? d1.map).get(rel); if (!raw) return new Response(null, { status: 404 });
+        const copy = new Uint8Array(raw); if (tamper && rel === 'textures/b.png.part-000.bin') copy[0]! ^= 0xff;
+        return new Response(copy, { status: 200 });
+      };
+      globalThis.fetch = async (u, init) => { if (!String(u).startsWith('blob:')) throw new Error('unexpected global fetch: ' + u); return oFetch(u, init); };
+      const r1 = new THREE.WebGLRenderer({ antialias: false }), r2 = new THREE.WebGLRenderer({ antialias: false }); r1.setSize(16, 16, false); r2.setSize(16, 16, false);
+      try {
+        const dlv1 = await openWorldDelivery(base + 'delivery.json?v=g1', { fetchFn, loadGlbImpl: loadGlbFromCache }), g1 = await dlv1.loadGlb(base + 'world.glb?v=g1') as { scene: THREE.Object3D };
+        eq(liveBlobs.size, 0, 'idle blobs'); eq(dlv1.stats().activeBlobs, 0, 'activeBlobs'); ok(dlv1.stats().revokedUrls >= 2, 'revokedUrls');
+        let mat1!: THREE.MeshStandardMaterial; g1.scene.traverse((o: any) => { if (o.isMesh) mat1 = o.material; });
+        const bt1 = mat1.map!, nt1 = mat1.userData.__ashfoxNormalTex as THREE.Texture;
+        eq(getTextureReloadDescriptor(bt1)!.url, base + 'textures/b.png?v=g1', 'base durable url'); eq(getTextureReloadDescriptor(nt1)!.url, base + 'textures/n.png?v=g1', 'norm durable url');
+        ok(getSharedTextureKey(bt1)!.includes('"magFilter":9728') && getSharedTextureKey(bt1)!.includes('?v=g1'), 'sampler+query');
+        const sc1 = new THREE.Scene().add(g1.scene); bindWorldRootPom(g1.scene, g1.scene, { quality: 'high' }); r1.render(sc1, tc); r2.render(sc1, tc);
+        const arrs1 = [...(g1.scene.userData.__ashfoxArrCache as Map<string, THREE.DataArrayTexture>).values()];
+        for (let i = 0; i < 50 && arrs1.some((a) => snapArr(r2, a).l0 === '0,0,0,0'); i++) await wait(10);
+        eq(bt1.image, null, 'base detached'); eq(nt1.image, null, 'norm detached'); eq(rawHits, 0, 'no direct raw');
+        const ref1 = arrs1.map((a) => snapArr(r2, a)); ok(ref1[0]!.l0 === '255,0,0,255', 'ref1 loaded'); eq(gl(r2).getError(), 0, 'pre c1 glErr');
+        partHits = 0; gateP = new Promise<void>((res) => { gate = res; }); const gl1 = gl(r1), gl2 = gl(r2), ex1 = gl1.getExtension('WEBGL_lose_context')!, ex2 = gl2.getExtension('WEBGL_lose_context')!;
+        let stale1 = 0; const oSub1 = gl1.texSubImage3D.bind(gl1); gl1.texSubImage3D = (...a: any[]) => (stale1++, oSub1(...a));
+        const [l1, re1, l2, re2] = [ev(r1.domElement, 'webglcontextlost'), ev(r1.domElement, 'webglcontextrestored'), ev(r2.domElement, 'webglcontextlost'), ev(r2.domElement, 'webglcontextrestored')];
+        ex1.loseContext(); ex2.loseContext(); await Promise.all([l1, l2]); await wait(5); ex1.restoreContext(); ex2.restoreContext(); await Promise.all([re1, re2]); await wait(10);
+        eq(partHits, 2, 'coalesced parts'); r1.dispose(); gate!(); gateP = null; await wait(30);
+        eq(stale1, 0, 'no stale upload'); eq(rawHits, 0, 'c1 no raw'); eq(liveBlobs.size, 0, 'c1 blobs'); eq(gl2.getError(), 0, 'c1 glErr');
+        arrs1.forEach((a, i) => eq(JSON.stringify(snapArr(r2, a)), JSON.stringify(ref1[i]), 'c1 arr ' + i));
+        await loseRestore(r2); await wait(20); eq(rawHits, 0, 'c2 no raw'); eq(liveBlobs.size, 0, 'c2 blobs'); eq(gl2.getError(), 0, 'c2 glErr');
+        arrs1.forEach((a, i) => eq(JSON.stringify(snapArr(r2, a)), JSON.stringify(ref1[i]), 'c2 arr ' + i));
+        let unhandled = 0, reported = 0; const onU = (e: PromiseRejectionEvent) => { e.preventDefault(); unhandled++; }, onE = (e: ErrorEvent) => { e.preventDefault(); reported++; };
+        globalThis.addEventListener('unhandledrejection', onU); globalThis.addEventListener('error', onE);
+        tamper = true; bAttempts = 0; await loseRestore(r2); for (let i = 0; i < 60; i++) { r2.render(sc1, tc); if ((i & 15) === 15) await wait(0); }
+        await wait(20); eq(bAttempts, 1, 'tamper retry'); eq(reported, 1, 'tamper report'); eq(unhandled, 0, 'tamper unhandled'); tamper = false;
+        globalThis.removeEventListener('unhandledrejection', onU); globalThis.removeEventListener('error', onE);
+        ver = 'g2'; const dlv2 = await openWorldDelivery(base + 'delivery.json?v=g2', { fetchFn, expectedGeneration: d2.gen, loadGlbImpl: loadGlbFromCache }), g2 = await dlv2.loadGlb(base + 'world.glb?v=g2') as { scene: THREE.Object3D };
+        const sc2 = new THREE.Scene().add(g2.scene); bindWorldRootPom(g2.scene, g2.scene, { quality: 'high' }); r2.render(sc2, tc);
+        const arrs2 = [...(g2.scene.userData.__ashfoxArrCache as Map<string, THREE.DataArrayTexture>).values()], ref2 = arrs2.map((a) => snapArr(r2, a)); ok(ref2[0]!.l0 !== ref1[0]!.l0, 'g2 distinct');
+        await loseRestore(r2); await wait(20); arrs2.forEach((a, i) => eq(JSON.stringify(snapArr(r2, a)), JSON.stringify(ref2[i]), 'g2 arr ' + i)); eq(liveBlobs.size, 0, 'g2 blobs'); eq(gl2.getError(), 0, 'g2 glErr');
+        const tb = await oCib(new Blob([await png(px1)], { type: 'image/png' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }), tUrl = URL.createObjectURL(new Blob([await png(px1)], { type: 'image/png' })), mgr = new THREE.LoadingManager(); mgr.setURLModifier(() => tUrl);
+        let tp: any; registerSharedTextures({ register: (fn: any) => { tp = fn({ options: { manager: mgr, path: base }, textureLoader: Object.assign(new THREE.ImageBitmapLoader(), { isImageBitmapLoader: true }), json: { textures: [{ source: 0 }], images: [{ uri: 'textures/t.png' }], samplers: [] }, parse: (d: any) => d({}), loadTextureImage: async () => new THREE.Texture(tb) }); }, loadAsync: async () => ({}) });
+        const tTex: THREE.Texture = await tp.loadTexture(0); eq(getTextureReloadDescriptor(tTex), undefined, 'transient no desc'); ok(tTex.image === tb, 'owned kept'); tTex.dispose(); URL.revokeObjectURL(tUrl);
+        for (const a of [...arrs1, ...arrs2]) a.dispose(); releaseSharedTextures(g1.scene); releaseSharedTextures(g2.scene); dlv1.dispose(); dlv2.dispose(); r2.dispose(); r2.forceContextLoss(); r1.forceContextLoss();
+        eq(bmpClosed, bmpOpen, 'balanced bitmaps'); eq(liveBlobs.size, 0, 'final blobs'); return { ok: 1 };
+      } finally { globalThis.fetch = oFetch; globalThis.createImageBitmap = oCib; URL.createObjectURL = oCu; URL.revokeObjectURL = oRu; THREE.Cache.enabled = prevCache; }
+    }`,
+  );
   assert.equal(res.ok, rows.length);
+  assert.equal(split.ok, 1);
   process.stdout.write(`worldtexturerestore: ${Date.now() - t0}ms\n`);
 };
 
