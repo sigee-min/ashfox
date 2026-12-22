@@ -3,8 +3,8 @@
  *
  * The exporter (`worldChunk.ts`), `render-core`, the site build and every engine
  * SDK read world manifests through this one schema: the Three.js SDK inlines
- * this module verbatim, and the Godot and Unity generators project the
- * `WORLD_*_WIRE` tables into their runtimes. Readers fail closed: a missing
+ * this module verbatim, and the Bevy SDK deserializes the same wire fields.
+ * Readers fail closed: a missing
  * or malformed required field, an unknown top-level or `heightBin` key, a
  * grid whose `chunkSize * chunksPerAxis` differs from `size`, or a duplicate
  * or out-of-grid chunk, a `worldState` stage outside `WORLD_TIME_STAGES`, or

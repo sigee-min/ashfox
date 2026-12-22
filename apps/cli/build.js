@@ -7,7 +7,7 @@ const esbuild = require('esbuild');
 const { DOCS_TOPICS } = require('@ashfox/internal-contracts');
 const { interpolateStableDocPlaceholders, readStable } = require('../../scripts/release/stable');
 const { collectDirectoryFiles } = require('../../scripts/shared');
-const { SDK_TEXT_LOADERS, loadEmbeddedLibraryBundle } = require('../../scripts/shared/sdkLibrary');
+const { SDK_TEXT_LOADERS, loadPublishedLibraryBundle } = require('../../scripts/shared/sdkLibrary');
 
 const repoRoot = path.resolve(__dirname, '../..');
 const distOutPath = path.join(__dirname, 'dist/ashfox.cjs');
@@ -139,7 +139,7 @@ const buildCli = () => {
       ),
       ASHFOX_OBSERVER_BUNDLE: JSON.stringify(observerBundle()),
       ASHFOX_DEV_VIEWER_BUNDLE: JSON.stringify(devViewer.outputFiles[0].text),
-      ASHFOX_SDK_LIBRARY: JSON.stringify(loadEmbeddedLibraryBundle(repoRoot)),
+      ASHFOX_SDK_LIBRARY: JSON.stringify(loadPublishedLibraryBundle(repoRoot)),
       ASHFOX_TERRAIN_ENCODE_WORKER_BUNDLE: JSON.stringify(ktx2.workerBundle),
       ASHFOX_LOAD_KTX2_ENCODER: '__ashfoxLoadKtx2Encoder',
       ASHFOX_LOAD_THREE_TRANSCODER: '__ashfoxLoadThreeTranscoder',
