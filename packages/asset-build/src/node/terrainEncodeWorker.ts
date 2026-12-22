@@ -1,5 +1,5 @@
 import * as fs from 'node:fs';
-import { findPackageJSON } from 'node:module';
+import { createRequire, findPackageJSON } from 'node:module';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
@@ -294,6 +294,27 @@ const startTerrainEncodeWorker = (): void => {
   });
 };
 
+let cachedSourceWorkerBundle: string | null = null;
+
+const compileSourceWorkerBundle = (): string => {
+  if (cachedSourceWorkerBundle === null) {
+    const esbuild = createRequire(__filename)('esbuild') as typeof import('esbuild');
+    cachedSourceWorkerBundle = esbuild.buildSync({
+      entryPoints: [__filename],
+      bundle: true,
+      platform: 'node',
+      target: 'node24',
+      format: 'cjs',
+      write: false,
+      define: {
+        ASHFOX_TERRAIN_ENCODE_WORKER_BUNDLE: 'undefined',
+        ASHFOX_LOAD_KTX2_ENCODER: 'undefined',
+      },
+    }).outputFiles[0]!.text;
+  }
+  return cachedSourceWorkerBundle;
+};
+
 const spawnEncodeWorker = (assets: Ktx2EncoderAssets): Worker => {
   const data: WorkerInitData = {
     ashfoxTerrainEncodeWorker: true,
@@ -305,25 +326,12 @@ const spawnEncodeWorker = (assets: Ktx2EncoderAssets): Worker => {
         : {}),
     ...(assets.basisDir ? { basisDir: assets.basisDir } : {}),
   };
-  if (
+  const source =
     typeof ASHFOX_TERRAIN_ENCODE_WORKER_BUNDLE === 'string' &&
     ASHFOX_TERRAIN_ENCODE_WORKER_BUNDLE.length > 0
-  ) {
-    return new Worker(ASHFOX_TERRAIN_ENCODE_WORKER_BUNDLE, {
-      eval: true,
-      workerData: data,
-      resourceLimits: { maxOldGenerationSizeMb: 512 },
-    });
-  }
-  const bootstrap = [
-    "require('ts-node').register({",
-    '  transpileOnly: true,',
-    '  skipProject: true,',
-    "  compilerOptions: { module: 'CommonJS', moduleResolution: 'Node', esModuleInterop: true, target: 'ES2022' },",
-    '});',
-    `require(${JSON.stringify(__filename)});`,
-  ].join('\n');
-  return new Worker(bootstrap, {
+      ? ASHFOX_TERRAIN_ENCODE_WORKER_BUNDLE
+      : compileSourceWorkerBundle();
+  return new Worker(source, {
     eval: true,
     workerData: data,
     resourceLimits: { maxOldGenerationSizeMb: 512 },
