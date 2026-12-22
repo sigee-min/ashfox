@@ -162,5 +162,30 @@ const run = async () => {
   } finally {
     (clearTimeout(tm), (globalThis.fetch = saved));
   }
+  // 7. Unbound fetch receiver (no request-record `this`), abort forwarding & scoped control.
+  const seen: string[] = [];
+  const [acR, rxB] = [new AbortController(), new Uint8Array([103, 108, 84, 70])];
+  let aborted = false;
+  const rxFn: typeof fetch = async function (this: unknown, u, init) {
+    if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation');
+    assert.ok(init?.signal instanceof AbortSignal);
+    seen.push(String(u));
+    if (String(u) !== 'https://t/rxa') return new Response(rxB);
+    return new Promise((_, r) => {
+      const done = () => ((aborted = true), r(new DOMException('', 'AbortError')));
+      init.signal!.addEventListener('abort', done, { once: true });
+    });
+  };
+  globalThis.fetch = rxFn;
+  try {
+    const [lD, lC] = await Promise.all([aq('rx'), sc('rx', rxFn)]);
+    const pA = aq('rxa', { signal: acR.signal });
+    (await tick(), acR.abort(), await assert.rejects(pA, AE));
+    const got = [new Uint8Array(lD.buffer), new Uint8Array(lC.buffer), seen, aborted];
+    assert.deepEqual(got, [rxB, rxB, ['https://t/rx', 'https://t/rx', 'https://t/rxa'], true]);
+    (assert.notEqual(lD.buffer, lC.buffer), lD.release(), lC.release());
+  } finally {
+    globalThis.fetch = pf;
+  }
 };
 void run().catch((e) => ((process.exitCode = 1), Promise.reject(e)));
