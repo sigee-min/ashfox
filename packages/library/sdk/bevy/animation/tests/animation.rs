@@ -1,7 +1,12 @@
 //! Bevy 0.20.1 masked layers, cue parity, sockets, and handle-sharing contract test.
 use ashfox_bevy_animation::{ActorLayer::*, JointRole::*, LimbKind::*, MotionPurpose::*, *};
 use ashfox_bevy_foundation::{AssetKey, SocketId};
-use bevy::animation::{AnimationClip, AnimationPlayer, graph::AnimationGraph};
+use bevy::animation::{
+    AnimatedBy, AnimationClip, AnimationPlayer, AnimationTargetId, animated_field,
+    animation_curves::{AnimatableCurve, AnimatableKeyframeCurve},
+    graph::AnimationGraph,
+};
+use bevy::math::Vec3;
 use bevy::transform::components::Transform;
 use bevy::{app::App, asset::*, ecs::prelude::*, ecs::system::RunSystemOnce, time::Time};
 use std::time::Duration;
@@ -27,6 +32,19 @@ fn clip(ca: &mut Assets<AnimationClip>, row: &str) -> ClipSpec {
     let p: Vec<&str> = row.split('|').collect();
     let (duration, mut raw) = (p[1].parse().unwrap(), AnimationClip::default());
     raw.set_duration(duration);
+    let x = if p[0] == "full_a" {
+        1.0
+    } else if p[0] == "full_b" {
+        2.0
+    } else {
+        0.0
+    };
+    let kf = AnimatableKeyframeCurve::new([(0.0, Vec3::X * x), (duration, Vec3::X * x)]).unwrap();
+    let tid = AnimationTargetId::from_iter(["pelvis"]);
+    raw.add_curve_to_target(
+        tid,
+        AnimatableCurve::new(animated_field!(Transform::translation), kf),
+    );
     let cues = p[5].split(',').filter(|s| !s.is_empty()).map(|c| {
         let (n, t) = c.split_once('@').unwrap();
         serde_json::from_str(&format!(r#"{{"kind":"event","time":{t},"name":"{n}"}}"#)).unwrap()
@@ -92,6 +110,13 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
             AnimationPlayer::default(),
             gh,
             map,
+        ))
+        .id();
+    let pelvis = w
+        .spawn((
+            Transform::IDENTITY,
+            AnimationTargetId::from_iter(["pelvis"]),
+            AnimatedBy(a),
         ))
         .id();
     let att = (a, socket, Transform::IDENTITY);
@@ -204,6 +229,39 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
             && pl(&mut app, "", Full, -9.5, true, 1.0).is_ok()
             && (ew(&app) - 3.0).abs() < 1e-6
     );
+    let fw = |w: &App, n: &str, l: ActorLayer| -> f32 {
+        let g = w.world().resource::<AshfoxGraphCache>().get(&k).unwrap();
+        let p = w.world().get::<AnimationPlayer>(a).unwrap();
+        (0..2)
+            .filter_map(|s| p.animation(g.node_index(l, n, s)?).map(|v| v.weight()))
+            .sum()
+    };
+    app.world_mut()
+        .run_system_once(move |mut q: AQ| {
+            let (mut x, mut p) = q.get_mut(a).unwrap();
+            x.stop(&mut p);
+        })
+        .unwrap();
+    pl(&mut app, "walk", Base, 0.0, true, 1.0).unwrap();
+    pl(&mut app, "full_a", Full, 0.0, true, 1.0).unwrap();
+    step(&mut app, 0.01);
+    for r in "full_b|0.2|1,0.6,0.2;full_a|1|0.2,0.6,1;full_a|1|1,1,1;full_b|0.2|1,0.6;full_a|0.8|0.6,0.7,0.8".split(';') {
+        let f: Vec<&str> = r.split('|').collect();
+        let pts: Vec<f32> = f[2].split(',').map(|s| s.parse().unwrap()).collect();
+        pl(&mut app, f[0], Full, 0.4, true, f[1].parse().unwrap()).unwrap();
+        for (i, &tot) in pts.iter().enumerate() {
+            if i > 0 { step(&mut app, 0.2); }
+            let ft = fw(&app, "full_a", Full) + fw(&app, "full_b", Full);
+            assert!((ft - tot).abs() < 1e-5 && (fw(&app, "walk", Base) - (1.0 - tot)).abs() < 1e-5);
+            if pts.len() == 3 && i == 2 {
+                assert_eq!(app.world().get::<AnimationPlayer>(a).unwrap().playing_animations().count(), 2);
+                assert!(app.world().get::<A>(a).unwrap().layer_state(Full).outgoing_clip.is_none());
+            }
+            if r.starts_with("full_b|0.2|1,0.6,0.2") && i == 1 {
+                assert!((app.world().get::<Transform>(pelvis).unwrap().translation.x - 0.7).abs() < 1e-4);
+            }
+        }
+    }
     let keep = st(&app);
     for r in "nope|0|0|1;bad_upper|1|0|1;walk|0|-0.1|1;walk|0|NaN|1;walk|0|0|1.5".split(';') {
         let f: Vec<&str> = r.split('|').collect();

@@ -407,6 +407,7 @@ const advanceLayerFade = (slot: LayerSlot, dt: number): void => {
       slot.fadeDuration = 0;
       slot.inWeight = 1;
       slot.outWeight = 0;
+      slot.outStartWeight = 0;
       slot.outgoingAction?.stop();
       slot.outgoingAction?.setEffectiveWeight(0);
       slot.outgoingAction = null;
@@ -415,16 +416,18 @@ const advanceLayerFade = (slot: LayerSlot, dt: number): void => {
   }
 };
 
+const slotIncoming = (slot: LayerSlot): number => (slot.action ? slot.weight * slot.inWeight : 0);
+
+const slotOutgoing = (slot: LayerSlot): number => (slot.outgoingAction ? slot.outWeight : 0);
+
 const applySlotWeights = (slot: LayerSlot, scale: number): void => {
-  slot.action?.setEffectiveWeight(slot.weight * slot.inWeight * scale);
-  slot.outgoingAction?.setEffectiveWeight(slot.weight * slot.outWeight * scale);
+  slot.action?.setEffectiveWeight(slotIncoming(slot) * scale);
+  slot.outgoingAction?.setEffectiveWeight(slotOutgoing(slot) * scale);
 };
 
 const fullBodyOverride = (eng: LayerEngine): number => {
   const full = eng.layers.full;
-  const incoming = full.action ? full.weight * full.inWeight : 0;
-  const outgoing = full.outgoingAction ? full.weight * full.outWeight : 0;
-  return Math.min(1, Math.max(0, incoming + outgoing));
+  return Math.min(1, Math.max(0, slotIncoming(full) + slotOutgoing(full)));
 };
 
 const syncAllLayerWeights = (eng: LayerEngine): void => {
@@ -664,14 +667,14 @@ const validatePlayInputs = (
 };
 
 const prepareSlotTransition = (slot: LayerSlot, transitionDuration: number): void => {
+  const captured = Math.min(1, Math.max(0, slotIncoming(slot) + slotOutgoing(slot)));
   slot.outgoingAction?.stop();
   slot.outgoingAction?.setEffectiveWeight(0);
   if (transitionDuration > 0 && slot.action !== null) {
     slot.outgoingAction = slot.action;
     slot.outgoingName = slot.clipName;
-    const combined = slot.inWeight + slot.outWeight;
-    slot.outStartWeight = combined > 0 ? Math.min(1, combined) : 1;
-    slot.outWeight = slot.outStartWeight;
+    slot.outStartWeight = captured;
+    slot.outWeight = captured;
     slot.inWeight = 0;
     slot.slotIndex = slot.slotIndex === 0 ? 1 : 0;
   } else {
@@ -753,7 +756,7 @@ const readEngineLayerState = (eng: LayerEngine, layer: AshfoxActorLayer): Ashfox
     loop: slot.loop,
     timeScale: slot.timeScale,
     weight: slot.weight,
-    effectiveWeight: slot.action ? slot.weight * slot.inWeight * scale : 0,
+    effectiveWeight: slotIncoming(slot) * scale,
     fadeElapsed: slot.fadeElapsed,
     fadeDuration: slot.fadeDuration,
     cueAuthority: 'incoming',

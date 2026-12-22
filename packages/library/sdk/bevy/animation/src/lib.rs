@@ -894,6 +894,7 @@ impl LayerSlot {
                 self.fade_duration = 0.0;
                 self.in_weight = 1.0;
                 self.out_weight = 0.0;
+                self.out_start_weight = 0.0;
                 if let Some(out) = self.outgoing_node.take() {
                     player.stop(out);
                 }
@@ -902,18 +903,33 @@ impl LayerSlot {
         }
     }
 
+    fn contributions(&self) -> (f32, f32) {
+        let incoming = if self.active_node.is_some() {
+            self.weight * self.in_weight
+        } else {
+            0.0
+        };
+        let outgoing = if self.outgoing_node.is_some() {
+            self.out_weight
+        } else {
+            0.0
+        };
+        (incoming, outgoing)
+    }
+
     fn apply_player_state(&self, player: &mut AnimationPlayer, scale: f32) {
+        let (incoming, outgoing) = self.contributions();
         if let Some(node) = self.active_node
             && let Some(anim) = player.animation_mut(node)
         {
-            anim.set_weight(self.weight * self.in_weight * scale);
+            anim.set_weight(incoming * scale);
             anim.seek_to(self.time);
             anim.pause();
         }
         if let Some(node) = self.outgoing_node
             && let Some(anim) = player.animation_mut(node)
         {
-            anim.set_weight(self.weight * self.out_weight * scale);
+            anim.set_weight(outgoing * scale);
             anim.pause();
         }
     }
@@ -972,16 +988,7 @@ impl AshfoxAnimationActor {
     }
 
     fn full_override(&self) -> f32 {
-        let incoming = if self.full.active_node.is_some() {
-            self.full.weight * self.full.in_weight
-        } else {
-            0.0
-        };
-        let outgoing = if self.full.outgoing_node.is_some() {
-            self.full.weight * self.full.out_weight
-        } else {
-            0.0
-        };
+        let (incoming, outgoing) = self.full.contributions();
         (incoming + outgoing).clamp(0.0, 1.0)
     }
 
@@ -1073,17 +1080,13 @@ impl AshfoxAnimationActor {
         };
 
         let next_slot_index = if opts.transition_duration > 0.0 && slot.active_node.is_some() {
+            let (incoming, outgoing) = slot.contributions();
             if let Some(old_out) = slot.outgoing_node.take() {
                 player.stop(old_out);
             }
             slot.outgoing_node = slot.active_node.take();
             slot.outgoing_name = slot.clip_name.take();
-            let combined = slot.in_weight + slot.out_weight;
-            slot.out_start_weight = if combined > 0.0 {
-                combined.min(1.0)
-            } else {
-                1.0
-            };
+            slot.out_start_weight = (incoming + outgoing).clamp(0.0, 1.0);
             slot.out_weight = slot.out_start_weight;
             slot.in_weight = 0.0;
             slot.fade_elapsed = 0.0;
@@ -1263,6 +1266,7 @@ impl AshfoxAnimationActor {
         } else {
             1.0 - override_w
         };
+        let (incoming, _) = slot.contributions();
         LayerState {
             layer,
             clip: slot.clip_name.clone(),
@@ -1273,11 +1277,7 @@ impl AshfoxAnimationActor {
             looping: slot.looping,
             time_scale: slot.time_scale,
             weight: slot.weight,
-            effective_weight: if slot.active_node.is_some() {
-                slot.weight * slot.in_weight * scale
-            } else {
-                0.0
-            },
+            effective_weight: incoming * scale,
             fade_elapsed: slot.fade_elapsed,
             fade_duration: slot.fade_duration,
             cue_authority: CueAuthority::Incoming,
