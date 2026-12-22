@@ -194,3 +194,96 @@ fn real_cli_export_glb() {
     let c = hs.len();
     println!("REAL_GLB_SUMMARY count={c} total_ms={ms:.2} max_peak_bytes={peak}");
 }
+#[test]
+fn uv_transform_independent_channels() {
+    use bevy::mesh::UvChannel;
+    let (lim, dir) = (GlbDecodeLimits::default(), Dir::default());
+    let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89\0\0\0\rIDATx\x9cc\xf8\xcf\xc0\xf0\x1f\0\x05\0\x01\xff\x89\x99=\x1d\0\0\0\0IEND\xaeB`\x82";
+    dir.insert_asset(Path::new("t0.png"), png.to_vec());
+    dir.insert_asset(Path::new("t1.png"), png.to_vec());
+    let b = b"\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x80?\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x80?\0\0\0\0\xcd\xcc\xcc=\xcd\xccL>\0\0\0?\0\0\x80>\xcd\xccL>333?\xcd\xccL>\x9a\x99\x99>\x9a\x99\x19>\x9a\x99Y?ff&?\xcd\xcc\xcc=\0\0\x01\0\x02\0";
+    let build = |mats: &str, mm: bool| {
+        let pr = if mm {
+            r#"{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1,"TEXCOORD_1":2},"indices":3,"material":0}]},{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1,"TEXCOORD_1":2},"indices":3,"material":1}]}"#
+        } else {
+            r#"{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1,"TEXCOORD_1":2},"indices":3,"material":0}]}"#
+        };
+        let (ns, rs) = if mm {
+            (r#"{"mesh":0},{"mesh":1}"#, "0,1")
+        } else {
+            (r#"{"mesh":0}"#, "0")
+        };
+        glb(
+            &format!(
+                r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[{rs}]}}],"nodes":[{ns}],"meshes":[{pr}],"materials":[{mats}],"textures":[{{"source":0}},{{"source":1}}],"images":[{{"uri":"t0.png"}},{{"uri":"t1.png"}}],"buffers":[{{"byteLength":90}}],"bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":36,"target":34962}},{{"buffer":0,"byteOffset":36,"byteLength":24,"target":34962}},{{"buffer":0,"byteOffset":60,"byteLength":24,"target":34962}},{{"buffer":0,"byteOffset":84,"byteLength":6,"target":34963}}],"accessors":[{{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}},{{"bufferView":1,"componentType":5126,"count":3,"type":"VEC2"}},{{"bufferView":2,"componentType":5126,"count":3,"type":"VEC2"}},{{"bufferView":3,"componentType":5123,"count":3,"type":"SCALAR"}}],"extensionsUsed":["KHR_texture_transform"],"extensionsRequired":["KHR_texture_transform"]}}"#
+            ),
+            b,
+        )
+    };
+    let m0 = r#"{"name":"ao","pbrMetallicRoughness":{"baseColorTexture":{"index":0,"extensions":{"KHR_texture_transform":{"scale":[2,2]}}}},"occlusionTexture":{"index":1,"texCoord":1}}"#;
+    let m1 = r#"{"name":"nrm","pbrMetallicRoughness":{"baseColorTexture":{"index":0,"extensions":{"KHR_texture_transform":{"offset":[0.1,0.3],"scale":[2,0.5],"rotation":1.5707963267948966}}}},"normalTexture":{"index":1}}"#;
+    let m2 = r#"{"name":"em","pbrMetallicRoughness":{"baseColorTexture":{"index":0,"extensions":{"KHR_texture_transform":{"offset":[0,0],"scale":[1,1],"rotation":0}}}},"emissiveTexture":{"index":1,"extensions":{"KHR_texture_transform":{"offset":[0.25,0.5],"scale":[2,3]}}}}"#;
+    let m3 = r#"{"name":"ov","pbrMetallicRoughness":{"baseColorTexture":{"index":0,"texCoord":0,"extensions":{"KHR_texture_transform":{"scale":[2,2],"texCoord":1}}}},"normalTexture":{"index":1,"texCoord":1,"extensions":{"KHR_texture_transform":{"scale":[2,2]}}}}"#;
+    let m4 = r#"{"name":"sh","pbrMetallicRoughness":{"baseColorTexture":{"index":0,"extensions":{"KHR_texture_transform":{"offset":[0.1,0.2],"scale":[2,3]}}}},"occlusionTexture":{"index":1,"texCoord":1,"extensions":{"KHR_texture_transform":{"offset":[0.1,0.2],"scale":[2,3]}}}}"#;
+    let m5 = r#"{"name":"id","pbrMetallicRoughness":{"baseColorTexture":{"index":0,"extensions":{"KHR_texture_transform":{"offset":[0,0],"scale":[1,1],"rotation":0}}}},"occlusionTexture":{"index":1,"texCoord":1}}"#;
+    let m6 = format!(
+        r#"{m0},{{"name":"raw","pbrMetallicRoughness":{{"baseColorTexture":{{"index":0}}}},"occlusionTexture":{{"index":1,"texCoord":1}}}}"#
+    );
+    let m7 = r#"{"name":"three","pbrMetallicRoughness":{"baseColorTexture":{"index":0,"extensions":{"KHR_texture_transform":{"scale":[2,2]}}}},"normalTexture":{"index":1,"extensions":{"KHR_texture_transform":{"scale":[3,3]}}},"occlusionTexture":{"index":1,"texCoord":1}}"#;
+    let e = normalize_glb(&build(m7, false), "bad3.glb", &lim).unwrap_err();
+    let e = e.to_string();
+    let ok = !normalize_glb(&build(m4, false), "sh.glb", &lim)
+        .unwrap()
+        .modified;
+    assert!(ok && e.contains("bad3.glb") && e.contains("materials[0]") && e.contains("three"));
+    let cases = [
+        ("ao.glb", m0, false, [0.2, 0.4, 0.2, 0.3], 0),
+        ("nrm.glb", m1, false, [0.2, 0.1, 0.1, 0.2], 2),
+        ("em.glb", m2, false, [0.1, 0.2, 0.45, 1.1], 2),
+        ("ov.glb", m3, false, [0.4, 0.6, 0.4, 0.6], 0),
+        ("sh.glb", m4, false, [0.3, 0.8, 0.5, 1.1], 3),
+        ("id.glb", m5, false, [0.1, 0.2, 0.2, 0.3], 2),
+        ("mix.glb", &m6, true, [0.2, 0.4, 0.2, 0.3], 0),
+    ];
+    let names = cases.iter().map(|c| c.0.into()).collect::<Vec<String>>();
+    for (n, m, mm, _, _) in &cases {
+        dir.insert_asset(Path::new(n), build(m, *mm));
+    }
+    let (a, hs) = load(Some(dir), None, &names);
+    let near = |p: Vec2, x: f32, y: f32| (p.x - x).abs() < 1e-4 && (p.y - y).abs() < 1e-4;
+    let (a0, a1) = (Mesh::ATTRIBUTE_UV_0, Mesh::ATTRIBUTE_UV_1);
+    let eff = |mt: &GltfMaterial, m: &Mesh, ch: &UvChannel| {
+        let u = col(m, if *ch == UvChannel::Uv1 { a1 } else { a0 }).1;
+        let uv = u.first().unwrap_or(&col(m, a0).1[0]);
+        mt.uv_transform.transform_point2(Vec2::new(uv[0], uv[1]))
+    };
+    for (&(name, _, mm, e, fl), h) in cases.iter().zip(&hs) {
+        let g = res::<Gltf>(&a).get(h).unwrap();
+        for (mi, &(ex, fl)) in [(e, fl), ([0.1, 0.2, 0.2, 0.3], 2)]
+            .iter()
+            .take(1 + usize::from(mm))
+            .enumerate()
+        {
+            let p = &res::<GltfMesh>(&a).get(&g.meshes[mi]).unwrap().primitives[0];
+            let (m, mt) = (
+                res::<Mesh>(&a).get(&p.mesh).unwrap(),
+                res::<GltfMaterial>(&a)
+                    .get(p.material.as_ref().unwrap())
+                    .unwrap(),
+            );
+            let sc = match name {
+                "nrm.glb" | "ov.glb" => &mt.normal_map_channel,
+                "em.glb" => &mt.emissive_channel,
+                _ => &mt.occlusion_channel,
+            };
+            let (gb, go) = (eff(mt, m, &mt.base_color_channel), eff(mt, m, sc));
+            assert!(
+                near(gb, ex[0], ex[1])
+                    && near(go, ex[2], ex[3])
+                    && (mt.uv_transform.matrix2.x_axis.x != 1.0) == (fl & 1 != 0)
+                    && (fl & 2 == 0 || near(col(m, Mesh::ATTRIBUTE_UV_0).1[0].into(), 0.1, 0.2)),
+                "{name}[{mi}]: {gb:?} {go:?}"
+            );
+        }
+    }
+}
