@@ -16,7 +16,7 @@ Ordinary game-pack assets (models, structures, sprites, tiles, and sounds) are s
 Author albedo in sRGB and preserve nearest-neighbor filtering on pixel-art albedo textures. Cubic geometry, PBR metallic-roughness/occlusion/emissive channels, alpha cutout/blend modes, skins, and animation clips are preserved in standard glTF 2.0 form. Host engines own tone mapping, display transfer (single sRGB output), and any optional post-processing:
 
 - **Three.js**: forward WebGL2 rendering with `NeutralToneMapping` and `SRGBColorSpace` output.
-- **Bevy 0.20.1**: native client (`--features client`) using `register_ashfox_glb_source` ahead of `AssetPlugin`, with `Tonemapping::AcesFitted`, `Exposure`, `DistanceFog`, and planetary `Atmosphere` bound by `AshfoxLookPlugin`.
+- **Bevy 0.20.1**: native client (`--features client`) using `register_ashfox_glb_source` ahead of `AssetPlugin`, with the shared AgX display transform, additive HDR bloom, 40 m clear-air aerial fog, physical sky/clouds, `Exposure`, and wet-surface/puddle/water/glass materials bound by `AshfoxLookPlugin`.
 - **Other engines**: load the standard glTF 2.0/GLB, PNG, and WAV/OGG files directly with an importer that supports the required extensions below.
 
 ### Required glTF extensions and host capability limits

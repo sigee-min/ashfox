@@ -13,6 +13,7 @@ use std::{fs::read, path::Path};
 const ATMO: &str = r##"{"atmosphere":{"preset":"clear_day","sunElevationDeg":52,"sunAzimuthDeg":210,"sunKeyRgb":[1.0,1.01,1.04],"skyBounceRgb":[0.36,0.4,0.46],"groundBounceRgb":[125,128,120],"fogColor":"#d8e2ec","fogDensity":0.0024,"fogHeightFalloff":0.01,"clouds":{"altitude":220,"coverage":0.32,"density":1,"contrast":1},"valleyMist":{"altitude":20,"density":0.2},"weather":{"rain":0,"wetness":0,"puddleLevel":0,"rippleRate":0},"alpenglow":0.04,"mieHalo":0.36,"exposureEv":0.5,"grade":{"saturation":1.05},"blockLightRgb":[255,194,122],"nightEmissiveGain":1.0},"worldState":{"defaultStage":"noon","timeStages":[{"stage":"dawn","sunElevationDeg":8,"fogDensity":0.004},{"stage":"noon","sunElevationDeg":52},{"stage":"golden_hour","sunElevationDeg":12},{"stage":"night","sunElevationDeg":-16,"fogDensity":0.005}]}}"##;
 const BAD: &str = r#""preset":"clear_day"|"preset":"clear_day","x":1;#d8e2ec|blue;"coverage":0.32|"coverage":1.5;0.0024|-0.01;"nightEmissiveGain":1.0|"nightEmissiveGain":-1;"rain":0|"rain":2;"defaultStage":"noon"|"defaultStage":"midnight";[125,128,120]|[300,0,0];"exposureEv":0.5|"exposureEv":200;"sunElevationDeg":52|"sunElevationDeg":"NaN";"saturation":1.05|"saturation":1.05,"warmRgb":[255,255,255];"saturation":1.05|"saturation":1.05,"coolRgb":[255,255,255]"#;
 const ZERO: &str = r#"[1.0,1.01,1.04]|[0,0,0];0.0024|0;"exposureEv":0.5|"exposureEv":0;"nightEmissiveGain":1.0|"nightEmissiveGain":0"#;
+const GR: &str = r#""saturation":1.05|"saturation":0.5,"shadowFade":0.65,"highlightFade":0.55"#;
 
 fn k(s: &str) -> AssetKey {
     AssetKey::new(s).unwrap()
@@ -47,25 +48,27 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
         (n.bloom.intensity + n.bloom.low_frequency_boost - 0.5616).abs() < 1e-4
             && n.bloom.low_frequency_boost_curvature == 0.0
     );
-    for (input, exp) in [
-        ([0.0_f32, 0.0, 0.0], [0.0_f32, 0.0, 0.0]),
-        ([0.03, 0.03, 0.03], [0.032322, 0.032328, 0.032328]),
-        ([0.18, 0.18, 0.18], [0.214467, 0.214533, 0.214537]),
-        ([1.0, 1.0, 1.0], [0.589977, 0.590207, 0.590221]),
-        ([4.0, 4.0, 4.0], [0.860622, 0.861003, 0.861027]),
-        ([16.0, 16.0, 16.0], [0.994749, 0.995202, 0.995231]),
-        ([4.0, 0.2, 0.05], [0.977988, 0.333237, 0.229956]),
-        ([0.05, 0.5, 4.0], [0.324758, 0.505417, 0.911632]),
+    let (dn, gp) = (
+        GradePlan::default(),
+        pr("w", sub(GR).as_bytes(), Some(Noon)).unwrap().grade,
+    );
+    for (input, exp, gr) in [
+        ([0.0_f32, 0.0, 0.0], [0.0_f32, 0.0, 0.0], dn),
+        ([0.03, 0.03, 0.03], [0.032322, 0.032328, 0.032328], dn),
+        ([0.18, 0.18, 0.18], [0.214467, 0.214533, 0.214537], dn),
+        ([1.0, 1.0, 1.0], [0.589977, 0.590207, 0.590221], dn),
+        ([4.0, 4.0, 4.0], [0.860622, 0.861003, 0.861027], dn),
+        ([16.0, 16.0, 16.0], [0.994749, 0.995202, 0.995231], dn),
+        ([4.0, 0.2, 0.05], [0.977988, 0.333237, 0.229956], dn),
+        ([0.05, 0.5, 4.0], [0.324758, 0.505417, 0.911632], dn),
+        ([0.05, 0.022, 0.006], [0.037848, 0.027857, 0.023628], gp),
+        ([0.45, 0.2, 0.05], [0.348323, 0.255310, 0.175944], gp),
+        ([4.5, 2.0, 0.5], [0.821000, 0.767359, 0.675422], gp),
     ] {
-        let got = agx_linear(input, 1.0);
-        for c in 0..3 {
-            assert!(
-                (got[c] - exp[c]).abs() < 2e-4,
-                "agx({input:?})[{c}]={}",
-                got[c]
-            );
-        }
+        let got = film_grade(agx_linear(input, 1.0), gr);
+        assert!((0..3).all(|c| (got[c] - exp[c]).abs() < 2e-4), "{got:?}");
     }
+    let rf = !cfg!(feature = "render");
     for (d, cy, wy, ea) in [
         (0.0_f32, 10.0, 10.0, 0.0_f32),
         (40.0, 10.0, 10.0, 0.0),
@@ -77,10 +80,13 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
         let s = eval_aerial_fog(d, cy, wy, 0.0, 0.0024, 0.01, 11.0, 0.00036);
         assert!((s.alpha - ea).abs() < 1e-4 && (s.transmittance - (1.0 - s.alpha)).abs() < 1e-6);
     }
-    for f in "clouds valleyMist weather alpenglow mieHalo".split(' ') {
-        let hit = |x: &LookDiagnostic| matches!(x, Unsup { field, .. } if *field == f);
-        assert!(n.diagnostics.iter().any(hit), "{f}");
-    }
+    let h = |f| {
+        n.diagnostics
+            .iter()
+            .any(|x| matches!(x, Unsup { field, .. } if *field == f))
+    };
+    let u = "clouds valleyMist alpenglow mieHalo";
+    assert!(u.split(' ').all(|f| h(f) == rf) && h("weather") && !h("grade"));
     let st = pr("w", sub("\"rain\":0,|\"rain\":1,").as_bytes(), Some(Noon)).unwrap();
     assert!((st.fog.density - n.fog.density).abs() < 1e-6 && st.sun.illuminance_lux < nl);
     assert!(pr("w", b"{}", None).unwrap().diagnostics.contains(&Missing));
@@ -127,8 +133,8 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     use bevy::{mesh::UvChannel as Uv, transform::components::Transform, world_serialization::*};
     let (mut a, hk) = (App::new(), k("harbor"));
     let p_all = (MinimalPlugins, AssetPlugin::default(), StatesPlugin);
-    a.add_plugins((p_all, WorldSerializationPlugin, AshfoxLookPlugin::new()));
-    a.init_state::<AshfoxWorldPhase>();
+    a.add_plugins((p_all, WorldSerializationPlugin, AshfoxLookPlugin::new()))
+        .init_state::<AshfoxWorldPhase>();
     a.world_mut().resource_mut::<NextState<_>>().set(Active);
     a.update();
     let set = |x: &mut App, s, e| {
@@ -327,6 +333,16 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     a.update();
     let w = a.world();
     assert!(w.get::<EMap>(cam).is_none() && w.get::<AEnv>(cam).is_none());
+    for (b, e) in [
+        (sub(GR), [0.5, 0.65, 0.55, 0.0]),
+        ("{}".into(), [1.0, 0.0, 0.0, 0.0]),
+    ] {
+        let p = pr("harbor", b.as_bytes(), Some(Noon)).unwrap();
+        a.world_mut().resource_mut::<AshfoxLookRegistry>().set(p);
+        a.update();
+        let g = a.world().get::<AshfoxAerialAgxSettings>(cam).unwrap();
+        assert!(g.grade_params.to_array() == e);
+    }
     use AshfoxSurfaceClass as Sc;
     let c = classify_surface_class;
     let ok = c("world_water", Am::Blend) == Sc::Water

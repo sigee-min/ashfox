@@ -605,6 +605,20 @@ impl LookManifestSection {
                     check_range(v, 0.0, 1.0, f)?;
                 }
             }
+            for (opt, min, max, f) in [
+                (a.grade.saturation, 0.0, 2.0, "atmosphere.grade.saturation"),
+                (a.grade.shadow_fade, 0.0, 1.0, "atmosphere.grade.shadowFade"),
+                (
+                    a.grade.highlight_fade,
+                    0.0,
+                    1.0,
+                    "atmosphere.grade.highlightFade",
+                ),
+            ] {
+                if let Some(x) = opt {
+                    check_range(x, min, max, f)?;
+                }
+            }
         }
         for s in &self.world_state.time_stages {
             LookStage::parse(&s.stage)?;
@@ -657,6 +671,46 @@ impl Default for EnvironmentEnergySource {
     fn default() -> Self {
         Self::AtmosphereIbl { size: 128 }
     }
+}
+
+/// Neutral display-linear film grade matching `spec/post.ts: DEFAULT_POST_FILM_GRADE`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GradePlan {
+    /// Display chroma multiplier in `[0, 2]` (`1.0` neutral).
+    pub saturation: f32,
+    /// Low-luminance chroma fade toward charcoal in `[0, 1]` (`0.0` neutral).
+    pub shadow_fade: f32,
+    /// Bright-shoulder chroma neutralization in `[0, 1]` (`0.0` neutral).
+    pub highlight_fade: f32,
+}
+
+impl Default for GradePlan {
+    fn default() -> Self {
+        Self {
+            saturation: 1.0,
+            shadow_fade: 0.0,
+            highlight_fade: 0.0,
+        }
+    }
+}
+
+/// Applies the canonical display-linear film grade matching `shader-core/filmGrade.core.glsl`.
+pub fn film_grade(color_linear: [f32; 3], grade: GradePlan) -> [f32; 3] {
+    let c = color_linear.map(|v| v.max(0.0));
+    let mut sat = grade.saturation.clamp(0.0, 2.0);
+    let sh = grade.shadow_fade.clamp(0.0, 1.0);
+    let hi = grade.highlight_fade.clamp(0.0, 1.0);
+    if sat == 1.0 && sh == 0.0 && hi == 0.0 {
+        return c;
+    }
+    let lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let sm = |e0: f32, e1: f32, x: f32| {
+        let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    sat *= 1.0 + ((1.0 - sh * 0.85) - 1.0) * (1.0 - sm(0.015, 0.20, lum));
+    sat *= 1.0 + ((1.0 - hi * 0.78) - 1.0) * sm(0.50, 0.94, lum);
+    c.map(|v| (lum + (v - lum) * sat).max(0.0).clamp(0.0, 1.0))
 }
 
 /// Native tonemapping mode bound onto Ashfox cameras.
@@ -911,6 +965,8 @@ pub struct AshfoxLookPlan {
     pub emissive: EmissivePlan,
     /// Shared HDR bloom parameters derived from `spec/post.ts`.
     pub bloom: BloomPlan,
+    /// Display-linear film grade parameters applied after AgX.
+    pub grade: GradePlan,
     /// Canonical physical sky parameters shared by background, aerial fog, and IBL cubemaps.
     pub sky: SkyParams,
     /// Resolved local point lights for the active stage schedule.
@@ -1087,6 +1143,7 @@ struct LookInputs<'a> {
     alpenglow: f64,
     mie_halo: f64,
     exposure_ev: f64,
+    grade: GradePlan,
     block_light_rgb: [u8; 3],
     night_emissive_gain: f64,
 }
@@ -1113,6 +1170,7 @@ impl Default for LookInputs<'static> {
             alpenglow: 0.04,
             mie_halo: 0.36,
             exposure_ev: 0.0,
+            grade: GradePlan::default(),
             block_light_rgb: [255, 194, 122],
             night_emissive_gain: 1.0,
         }
@@ -1144,6 +1202,11 @@ impl<'a> LookInputs<'a> {
             alpenglow: a.alpenglow,
             mie_halo: a.mie_halo,
             exposure_ev: a.exposure_ev,
+            grade: GradePlan {
+                saturation: a.grade.saturation.unwrap_or(1.0) as f32,
+                shadow_fade: a.grade.shadow_fade.unwrap_or(0.0) as f32,
+                highlight_fade: a.grade.highlight_fade.unwrap_or(0.0) as f32,
+            },
             block_light_rgb: a.block_light_rgb,
             night_emissive_gain: a.night_emissive_gain,
         }
@@ -1611,6 +1674,7 @@ fn build_plan(
             emission_level: emission_level as f32,
         },
         bloom: BloomPlan::default(),
+        grade: inputs.grade,
         sky,
         lights,
         max_point_lights: BALANCED_MAX_POINT_LIGHTS,
@@ -1621,36 +1685,38 @@ fn build_plan(
 }
 
 fn record_unsupported_diagnostics(atmo: &LookAtmosphereInput, out: &mut Vec<LookDiagnostic>) {
+    #[cfg(not(feature = "render"))]
     for (present, field, detail) in [
         (
             true,
             "clouds",
-            "Bevy 0.20.1 Atmosphere has no built-in volumetric cloud deck parameters",
+            "volumetric cloud rendering requires the render feature",
         ),
         (
             atmo.valley_mist.is_some(),
             "valleyMist",
-            "Bevy 0.20.1 DistanceFog has no height-bounded valley mist band",
-        ),
-        (
-            atmo.weather.is_some(),
-            "weather",
-            "wetness, puddleLevel, and rippleRate require surface/weather integration",
+            "height-bounded valley mist rendering requires the render feature",
         ),
         (
             atmo.alpenglow != 0.0,
             "alpenglow",
-            "Bevy 0.20.1 ScatteringMedium does not expose a separate alpenglow scalar",
+            "sky-dome alpenglow rendering requires the render feature",
         ),
         (
             atmo.mie_halo != 0.0,
             "mieHalo",
-            "Bevy 0.20.1 ScatteringMedium uses fixed Mie phase asymmetry",
+            "sky-dome Mie halo rendering requires the render feature (low-sun reddening still applies)",
         ),
     ] {
         if present {
             out.push(LookDiagnostic::UnsupportedField { field, detail });
         }
+    }
+    if atmo.weather.is_some() {
+        out.push(LookDiagnostic::UnsupportedField {
+            field: "weather",
+            detail: "manifest wetness, puddleLevel, and rippleRate are not copied into AshfoxLookPlan; with render enabled, set AshfoxWetnessState directly",
+        });
     }
 }
 

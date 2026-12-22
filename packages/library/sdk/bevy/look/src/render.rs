@@ -984,6 +984,12 @@ fn sync_look_cameras(
                     s.cloud_contrast,
                 ),
                 sky_extra: Vec4::new(s.cloud_altitude, 1.0, s.daylight, 0.0),
+                grade_params: Vec4::new(
+                    plan.grade.saturation,
+                    plan.grade.shadow_fade,
+                    plan.grade.highlight_fade,
+                    0.0,
+                ),
             };
             let bloom = Bloom {
                 intensity: plan.bloom.intensity,

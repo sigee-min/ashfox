@@ -67,8 +67,13 @@ Consumers reading posed bone `GlobalTransform`s or socket attachments should sch
   exclusive camera IBL (`AtmosphereIbl` or caller-owned `EnvironmentMap`).
 - **Diagnostics**: `AshfoxAssetTracker` reports structured `Pending/Ready/Failed/Cancelled`
   transitions; `AshfoxLookPlan::diagnostics` and `AshfoxLookDiagnostics` report missing atmosphere,
-  stage fallbacks, missing environment maps, and unsupported fields (`clouds`, `valleyMist`,
-  `weather` surface wetness/puddles/ripples, `alpenglow`, `mieHalo`, `grade`).
+  stage fallbacks, missing environment maps, and unsupported fields: without `render`, `clouds`,
+  `valleyMist`, `alpenglow`, and `mieHalo` (with `render`, `aerial_agx.wgsl` draws all four;
+  `mieHalo` also reddens the low-sun plan); in all profiles, `weather` (manifest
+  `wetness`/`puddleLevel`/`rippleRate` are not copied into `AshfoxLookPlan`; with `render` enabled,
+  set `AshfoxWetnessState` directly). `grade` (`saturation`, `shadowFade`, `highlightFade`; neutral
+  defaults `1`, `0`, `0`) is mapped right after AgX in `aerial_agx.wgsl` via shared
+  `filmGrade.core.glsl`.
 
 ## Commands
 

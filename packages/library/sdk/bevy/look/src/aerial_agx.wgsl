@@ -34,6 +34,8 @@ struct AshfoxAerialAgxSettings {
     sky_ground: vec4<f32>,
     // x = cloud_altitude (m), y = sky_enabled (1.0 or 0.0), z = daylight, w = reserved
     sky_extra: vec4<f32>,
+    // x = saturation, y = shadow_fade, z = highlight_fade, w = reserved
+    grade_params: vec4<f32>,
 }
 
 struct FullscreenVertexOutput {
@@ -195,5 +197,15 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     }
     // Bevy PBR already applies `view.exposure`; sky and fog scatter are already in the same linear scale.
     let out_lin = ashfox_agx_linear(lit, settings.view_params.z);
-    return vec4<f32>(out_lin, hdr.a);
+    let graded = clamp(
+        ashfoxFilmGrade(
+            out_lin,
+            settings.grade_params.x,
+            settings.grade_params.y,
+            settings.grade_params.z,
+        ),
+        vec3<f32>(0.0),
+        vec3<f32>(1.0),
+    );
+    return vec4<f32>(graded, hdr.a);
 }

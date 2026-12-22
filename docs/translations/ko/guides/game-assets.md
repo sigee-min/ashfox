@@ -11,7 +11,7 @@ Minecraft 팩은 여러 전달 대상 중 하나입니다. 일반 복셀·로우
 알베도는 sRGB로 작성하며 픽셀 아트 알베도 텍스처의 nearest 필터링을 유지합니다. 입방체 형상, PBR metallic-roughness/occlusion/emissive 채널, 알파 컷아웃/블렌드 모드, 스킨, 애니메이션 클립은 표준 glTF 2.0 형식으로 보존됩니다. 톤 매핑, 단일 sRGB 디스플레이 출력, 선택적 후처리는 호스트 엔진이 담당합니다.
 
 - **Three.js**: `NeutralToneMapping`과 `SRGBColorSpace` 출력의 포워드 WebGL2 렌더링.
-- **Bevy 0.20.1**: `AssetPlugin`보다 먼저 `register_ashfox_glb_source`를 등록하는 네이티브 클라이언트(`--features client`). `AshfoxLookPlugin`이 `Tonemapping::AcesFitted`, `Exposure`, `DistanceFog`, 행성 `Atmosphere`를 연결합니다.
+- **Bevy 0.20.1**: `AssetPlugin`보다 먼저 `register_ashfox_glb_source`를 등록하는 네이티브 클라이언트(`--features client`). `AshfoxLookPlugin`이 공유 AgX 디스플레이 변환, 가산 HDR 블룸, 40m 청정 대기 원근 안개, 물리 하늘/구름, `Exposure`, 젖음/물웅덩이/물/유리 재질을 연결합니다.
 - **다른 엔진**: 아래 필수 확장을 지원하는 임포터로 표준 glTF 2.0/GLB, PNG, WAV/OGG 파일을 직접 불러오세요.
 
 ### 필수 glTF 확장과 호스트 기능 제한

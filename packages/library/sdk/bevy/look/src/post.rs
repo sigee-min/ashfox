@@ -74,6 +74,8 @@ pub struct AshfoxAerialAgxSettings {
     pub sky_ground: Vec4,
     /// `x` = `cloud_altitude` (m), `y` = sky enabled (`1.0` or `0.0`), `z` = daylight, `w` = reserved.
     pub sky_extra: Vec4,
+    /// `x` = saturation (`1.0` neutral), `y` = shadow fade (`0.0` neutral), `z` = highlight fade (`0.0` neutral), `w` = reserved.
+    pub grade_params: Vec4,
 }
 
 impl Default for AshfoxAerialAgxSettings {
@@ -89,6 +91,7 @@ impl Default for AshfoxAerialAgxSettings {
             sky_haze: Vec4::ZERO,
             sky_ground: Vec4::ZERO,
             sky_extra: Vec4::ZERO,
+            grade_params: Vec4::new(1.0, 0.0, 0.0, 0.0),
         }
     }
 }
