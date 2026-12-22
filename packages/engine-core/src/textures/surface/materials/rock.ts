@@ -4,17 +4,18 @@ import { fract, periodicFbm2 } from '../../procedural/noise';
 import {
   DRY_ROUGHNESS_MAX,
   NONMETAL_ALBEDO_MAX,
-  ROUGHNESS_REF,
   c4Fbm2,
-  clampDryRoughness,
+  calibrateMicroRoughness,
   evalVoronoiGrid,
   finalizeRgb,
   getRampMeta,
   getVoronoiGrid,
+  microSignalHeightDelta,
   microWear,
   mineralAggregate,
   nyquistFreq,
-  paletteRoughness,
+  resolveBoundProfile,
+  sampleMicroRelief,
   sampleRamp,
   shiftRgbWarmth,
   signedHash,
@@ -36,6 +37,9 @@ export const sampleStratifiedRock = (
   ctx: MaterialContext,
 ): MaterialSample => {
   const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
+  const profile = resolveBoundProfile(ctx);
+  const microSignal = sampleMicroRelief(u, v, seed, size, profile, false, noiseScale);
+  const microH = microSignalHeightDelta(microSignal, profile, ctx.reliefDepthM);
   const strata = Math.max(4, Math.round(scale * 1.4));
   // Subtle irregular cliff drift breaks uniform stripes while staying toroidal.
   const warp =
@@ -63,18 +67,9 @@ export const sampleStratifiedRock = (
   const hasJoint = hash2d(jCol, band, seed + 193) > 0.58 ? 1 : 0;
   const jointMask = hasJoint * (1 - smoothstep(0.008, 0.032, jEdge + crackJitter));
 
-  const resScale = size >= 512 ? 2 : 1;
-  const lam = tileNoiseInt(
-    u,
-    v,
-    6 * resScale,
-    nyquistFreq(strata * 10 * resScale, size, 0.34),
-    seed + 227,
-  );
+  const lam = tileNoiseInt(u, v, 6, nyquistFreq(strata * 10, size, 0.34), seed + 227);
   const agg = mineralAggregate(u, v, seed + 257, size, 28) * noiseScale;
   const wear = microWear(u, v, seed + 347, size) * noiseScale;
-  const poreFreq = nyquistFreq(88 * resScale, size, 0.34);
-  const pores = tileNoiseInt(u, v, poreFreq, poreFreq, seed + 307) - 0.5;
   const blockTilt = signedHash(jCol, band, seed + 281) * 0.06 * (fract(jx) - 0.5);
 
   const ledgeH =
@@ -83,10 +78,10 @@ export const sampleStratifiedRock = (
     bandH +
     blockTilt +
     (lam - 0.5) * 0.12 +
-    agg * 0.068 +
-    wear * 0.035 +
-    pores * 0.03;
-  const height = clamp01(lerp(ledgeH, 0.16 + agg * 0.025, jointMask * 0.78));
+    agg * 0.03 +
+    wear * 0.02 +
+    microH;
+  const height = clamp01(lerp(ledgeH, 0.16 + microH * 0.4, jointMask * 0.78));
 
   const shadeT = clamp01(
     0.5 + bandH * 0.55 + (shelfMask - 0.5) * 0.16 + (lam - 0.5) * 0.12 + agg * 0.09 + wear * 0.05,
@@ -107,7 +102,7 @@ export const sampleStratifiedRock = (
     cg += (mt[1] - cg) * mossW;
     cb += (mt[2] - cb) * mossW;
   }
-  const mul = 1 + agg * 0.05 + pores * 0.04;
+  const mul = 1 + agg * 0.04 + microSignal * 0.015;
   const rgb = finalizeRgb(
     clamp01((bandRgb[0] + (cr - bandRgb[0]) * creviceAmt) * mul),
     clamp01((bandRgb[1] + (cg - bandRgb[1]) * creviceAmt) * mul),
@@ -116,7 +111,11 @@ export const sampleStratifiedRock = (
     quantizeSteps,
   );
 
-  const faceR = clampDryRoughness(0.89 - shelfMask * 0.05 + agg * 0.03 + (1 - lam) * 0.03);
+  const faceR = calibrateMicroRoughness(
+    profile,
+    microSignal,
+    (0.5 - shelfMask) * 0.04 + (0.5 - lam) * 0.025,
+  );
   const roughness = lerp(faceR, DRY_ROUGHNESS_MAX, creviceAmt);
   return { height, rgb, roughness };
 };
@@ -130,6 +129,9 @@ export const sampleFracturedRock = (
   ctx: MaterialContext,
 ): MaterialSample => {
   const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
+  const profile = resolveBoundProfile(ctx);
+  const microSignal = sampleMicroRelief(u, v, seed, size, profile, true, noiseScale);
+  const microH = microSignalHeightDelta(microSignal, profile, ctx.reliefDepthM);
   const cells = Math.max(3, Math.round(scale));
   const c2 = cells * 2;
   evalVoronoiGrid(u, v, getVoronoiGrid(cells, cells, 0.86, seed, true), rockVor1);
@@ -148,11 +150,8 @@ export const sampleFracturedRock = (
   const plateVar = primary.cellHash * 2 - 1;
   const plateWarm = primary.cellHash2 * 2 - 1;
   const facet = (Math.floor(primary.cellHash * 4) / 4 - 0.375) * 0.24;
-  const resScale = size >= 512 ? 2 : 1;
   const agg = mineralAggregate(u, v, seed + 229, size, 28, true) * noiseScale;
   const wear = microWear(u, v, seed + 353, size, true) * noiseScale;
-  const poreFreq = nyquistFreq(92 * resScale, size, 0.34);
-  const pits = tileNoiseInt(u, v, poreFreq, poreFreq, seed + 311, true) - 0.5;
 
   const rockH =
     0.36 +
@@ -160,9 +159,9 @@ export const sampleFracturedRock = (
     plateVar * 0.13 +
     facet +
     (meso - 0.5) * 0.12 +
-    agg * 0.072 +
-    wear * 0.034 +
-    pits * 0.034;
+    agg * 0.035 +
+    wear * 0.02 +
+    microH;
   const height = clamp01(rockH - seamWeight * 0.22 - subCrack * 0.12);
 
   const toneT = clamp01(
@@ -178,7 +177,7 @@ export const sampleFracturedRock = (
   const rockRgb = shiftRgbWarmth(
     base,
     plateWarm * 0.14,
-    1 + plateVar * 0.06 + agg * 0.05 + pits * 0.04,
+    1 + plateVar * 0.06 + agg * 0.04 + microSignal * 0.015,
   );
   const meta = getRampMeta(colors);
   const c0 = colors[0]!;
@@ -202,7 +201,11 @@ export const sampleFracturedRock = (
     quantizeSteps,
   );
 
-  const faceR = clampDryRoughness(0.88 - bevel * 0.05 + plateVar * 0.03 + agg * 0.03);
+  const faceR = calibrateMicroRoughness(
+    profile,
+    microSignal,
+    (0.5 - bevel) * 0.04 + plateVar * 0.025,
+  );
   const roughness = lerp(faceR, DRY_ROUGHNESS_MAX, clamp01(seamWeight * 0.65 + subCrack * 0.35));
   return { height, rgb, roughness };
 };
@@ -215,36 +218,30 @@ export const sampleMineralSurface = (
   ctx: MaterialContext,
 ): MaterialSample => {
   const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
-  const resScale = size >= 512 ? 2 : 1;
+  const profile = resolveBoundProfile(ctx);
+  const microSignal = sampleMicroRelief(u, v, seed, size, profile, true, noiseScale);
+  const microH = microSignalHeightDelta(microSignal, profile, ctx.reliefDepthM);
   const freq = Math.max(4, Math.round(scale));
   const meso = (tileNoiseInt(u, v, freq * 2, freq * 2, seed + 149, true) - 0.5) * noiseScale;
   const trowel = (c4Fbm2(u, v, freq, 3, seed + 53) - 0.5) * noiseScale;
-  const agg = mineralAggregate(u, v, seed + 211, size, 32, true) * noiseScale;
-  const poreFreq = nyquistFreq(96 * resScale, size, 0.35);
-  const pores = (tileNoiseInt(u, v, poreFreq, poreFreq, seed + 277, true) - 0.5) * noiseScale;
-  const microFreq = nyquistFreq(48 * resScale, size, 0.34);
-  const microGrain =
-    (tileNoiseInt(u, v, microFreq, microFreq, seed + 313, true) - 0.5) * noiseScale;
 
-  const height = clamp01(
-    0.5 + meso * 0.07 + trowel * 0.085 + agg * 0.058 + pores * 0.036 + microGrain * 0.032,
-  );
+  const height = clamp01(0.5 + meso * 0.035 + trowel * 0.045 + microH);
   const base = sampleRamp(
     colors,
-    clamp01(0.48 + meso * 0.22 + trowel * 0.26 + agg * 0.16 + microGrain * 0.1),
+    clamp01(0.48 + meso * 0.22 + trowel * 0.26 + microSignal * 0.04),
     quantizeSteps,
   );
   const warm = trowel * 0.22;
-  const value = 1 + agg * 0.08;
-  const poreMul = 1 + pores * 0.1;
+  const value = 1 + microSignal * 0.015;
   const rgb = finalizeRgb(
-    clamp01(clamp01(base[0] * value * (1 + warm * 0.16)) * poreMul),
-    clamp01(clamp01(base[1] * value * (1 + warm * 0.03)) * poreMul),
-    clamp01(clamp01(base[2] * value * (1 - warm * 0.14)) * poreMul),
+    clamp01(base[0] * value * (1 + warm * 0.16)),
+    clamp01(base[1] * value * (1 + warm * 0.03)),
+    clamp01(base[2] * value * (1 - warm * 0.14)),
     getRampMeta(colors).isNeutralMultiplier,
     quantizeSteps,
   );
-  const roughness = clampDryRoughness(ROUGHNESS_REF + meso * 0.035 + agg * 0.04 + trowel * 0.025);
+  // Consistent negative correlation: crests smoother, recessed pores rougher; unclipped for conductors.
+  const roughness = calibrateMicroRoughness(profile, microSignal, -trowel * 0.015);
   return { height, rgb, roughness };
 };
 
@@ -256,15 +253,17 @@ export const sampleIsotropicSoil = (
   ctx: MaterialContext,
 ): MaterialSample => {
   const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
-  const resScale = size >= 512 ? 2 : 1;
+  const profile = resolveBoundProfile(ctx);
+  const microSignal = sampleMicroRelief(u, v, seed, size, profile, true, noiseScale);
+  const microH = microSignalHeightDelta(microSignal, profile, ctx.reliefDepthM);
   const pebFreq = Math.max(12, Math.round(scale * 0.36));
   evalVoronoiGrid(u, v, getVoronoiGrid(pebFreq, pebFreq, 0.94, seed + 83, true), rockVor1, true);
   const vPeb = rockVor1;
   const crumb = tileNoiseInt(u, v, 12, 12, seed + 17, true);
-  const midFreq = nyquistFreq(34 * resScale, size, 0.28);
+  const midFreq = nyquistFreq(34, size, 0.28);
   const midCrumb = tileNoiseInt(u, v, midFreq, midFreq, seed + 59, true);
-  const gritF1 = nyquistFreq(52 * resScale, size, 0.32);
-  const gritF2 = nyquistFreq(104 * resScale, size, 0.44);
+  const gritF1 = nyquistFreq(52, size, 0.36);
+  const gritF2 = nyquistFreq(104, size, 0.42);
   const gn1 = tileNoiseInt(u, v, gritF1, gritF1, seed + 179, true);
   const grit =
     (gritF2 > gritF1
@@ -272,7 +271,7 @@ export const sampleIsotropicSoil = (
       : gn1 - 0.5) *
     2 *
     noiseScale;
-  const fineFreq = nyquistFreq(108 * resScale, size, 0.36);
+  const fineFreq = nyquistFreq(108, size, 0.42);
   const fine = tileNoiseInt(u, v, fineFreq, fineFreq, seed + 263, true) - 0.5;
   const isNeutral = getRampMeta(colors).isNeutralMultiplier;
 
@@ -280,7 +279,7 @@ export const sampleIsotropicSoil = (
   const isBrightMineral = 0.2126 * mid[0] + 0.7152 * mid[1] + 0.0722 * mid[2] > 0.42;
   if (isBrightMineral) {
     const drift = tileNoiseInt(u, v, 6, 6, seed + 17, true) * 0.52 + crumb * 0.28 + midCrumb * 0.2;
-    const height = clamp01(0.38 + drift * 0.36 + grit * 0.055 + fine * 0.038);
+    const height = clamp01(0.38 + drift * 0.36 + microH + fine * 0.02);
     const base = sampleRamp(colors, clamp01(0.4 + drift * 0.28 + grit * 0.05), quantizeSteps);
     const s = 0.98 + drift * 0.04 + fine * 0.03;
     const rgb = finalizeRgb(
@@ -291,7 +290,7 @@ export const sampleIsotropicSoil = (
       quantizeSteps,
       NONMETAL_ALBEDO_MAX,
     );
-    const roughness = clampDryRoughness(0.88 - drift * 0.05 + grit * 0.03);
+    const roughness = calibrateMicroRoughness(profile, microSignal, (0.5 - drift) * 0.03);
     return { height, rgb, roughness };
   }
 
@@ -299,7 +298,7 @@ export const sampleIsotropicSoil = (
   const pebMask = isPebble ? smoothstep(0.2, 0.08, vPeb.f1) : 0;
   const pebCrown = pebMask * (0.35 + 0.45 * vPeb.cellHash2);
   const height = clamp01(
-    0.26 + crumb * 0.24 + midCrumb * 0.2 + grit * 0.14 + fine * 0.1 + pebCrown * 0.14,
+    0.26 + crumb * 0.24 + midCrumb * 0.2 + grit * 0.06 + fine * 0.04 + microH + pebCrown * 0.14,
   );
   const earthT = clamp01(0.34 + crumb * 0.2 + midCrumb * 0.16 + grit * 0.1);
   const base = sampleRamp(colors, earthT, quantizeSteps);
@@ -319,8 +318,8 @@ export const sampleIsotropicSoil = (
   const s = 1 + grit * 0.05 + fine * 0.05;
   const rgb = finalizeRgb(clamp01(r * s), clamp01(g * s), clamp01(b * s), isNeutral, quantizeSteps);
   const roughness = lerp(
-    clampDryRoughness(paletteRoughness('terrain_soil') - midCrumb * 0.05 + grit * 0.03),
-    0.8,
+    calibrateMicroRoughness(profile, microSignal, (0.5 - midCrumb) * 0.04),
+    0.82,
     pebMask,
   );
   return { height, rgb, roughness };

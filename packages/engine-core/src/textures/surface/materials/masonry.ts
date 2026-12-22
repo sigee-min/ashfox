@@ -4,20 +4,21 @@ import { fract } from '../../procedural/noise';
 import {
   DRY_ROUGHNESS_MAX,
   c4CanonCell,
+  calibrateMicroRoughness,
   clampDryRoughness,
   evalVoronoiGrid,
   finalizeRgb,
   getRampMeta,
   getVoronoiGrid,
+  microSignalHeightDelta,
   microWear,
   mineralAggregate,
-  nyquistFreq,
-  paletteRoughness,
+  resolveBoundProfile,
   rgbLuma,
+  sampleMicroRelief,
   sampleRamp,
   shiftRgbWarmth,
   signedHash,
-  tileNoiseInt,
   wrapIdx,
   type MaterialContext,
   type MaterialSample,
@@ -51,15 +52,6 @@ const mortarColorFor = (colors: readonly LinearTriple[], isCobble: boolean): Lin
   return [dark[0], dark[1], dark[2]];
 };
 
-const fineClayGrain = (u: number, v: number, seed: number, size: number, c4: boolean): number => {
-  // 1-3 px isotropic clay/mineral grains at 512px with zero mid-scale cloudy blobs.
-  const f1 = nyquistFreq(Math.round(size * 0.22), size, 0.3);
-  const f2 = nyquistFreq(Math.round(size * 0.4), size, 0.44);
-  const n1 = tileNoiseInt(u, v, f1, f1, seed + 239, c4) - 0.5;
-  const n2 = tileNoiseInt(u, v, f2, f2, seed + 307, c4) - 0.5;
-  return (n1 * 0.58 + n2 * 0.42) * 2;
-};
-
 /** Exact C4-symmetric rounded interlocking cobblestones (ref1 wet contrast, zero streaks). */
 const sampleCobbleTile = (
   u: number,
@@ -68,6 +60,9 @@ const sampleCobbleTile = (
   ctx: MaterialContext,
 ): MaterialSample => {
   const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
+  const profile = resolveBoundProfile(ctx);
+  const microSignal = sampleMicroRelief(u, v, seed, size, profile, true, noiseScale);
+  const microH = microSignalHeightDelta(microSignal, profile, ctx.reliefDepthM);
   // Odd grid keeps one centered cobble at the C4 fixed point (0.5, 0.5) instead of a '+' cross.
   const cells = Math.max(5, Math.round(p.cols * 1.2)) | 1;
   evalVoronoiGrid(u, v, getVoronoiGrid(cells, cells, 0.72, seed, true), masonryVor1, true);
@@ -87,31 +82,27 @@ const sampleCobbleTile = (
 
   const agg = mineralAggregate(u, v, seed + 239, size, 32, true) * noiseScale;
   const wear = microWear(u, v, seed + 281, size, true) * noiseScale;
-  const grain = fineClayGrain(u, v, seed + 41, size, true) * noiseScale;
 
-  const mortarH = Math.max(
-    0.055,
-    clamp01(lerp(0.34, 0.055, clamp01(p.jointDepth)) + 0.038 * grain),
-  );
+  const mortarH = Math.max(0.055, clamp01(lerp(0.34, 0.055, clamp01(p.jointDepth)) + microH * 0.5));
   const stoneH = Math.min(
     0.945,
-    clamp01(0.34 + crown * 0.5 + cellVar * 0.075 + agg * 0.048 + wear * 0.034 + grain * 0.044),
+    clamp01(0.34 + crown * 0.5 + cellVar * 0.075 + agg * 0.058 + wear * 0.052 + microH),
   );
   const height = clamp01(lerp(mortarH, stoneH, stoneMask));
 
   const baseTone = sampleRamp(
     colors,
-    clamp01(0.5 + (crown - 0.5) * 0.24 + agg * 0.08 + wear * 0.05 + grain * 0.05),
+    clamp01(0.5 + (crown - 0.5) * 0.24 + agg * 0.08 + wear * 0.05 + microSignal * 0.035),
     quantizeSteps,
   );
   const stoneRgb = shiftRgbWarmth(baseTone, cellWarm * 0.14, 1 + cellVar * 0.06);
-  const pm = 1 + agg * 0.04 + grain * 0.05 + wear * 0.03;
+  const pm = 1 + agg * 0.04 + microSignal * 0.025 + wear * 0.03;
   const pr = clamp01(stoneRgb[0] * pm);
   const pg = clamp01(stoneRgb[1] * pm);
   const pb = clamp01(stoneRgb[2] * pm);
   const meta = getRampMeta(colors);
   const mortarBase = mortarColorFor(colors, true);
-  const mm = 0.94 + 0.08 * (grain * 0.5 + 0.5);
+  const mm = 0.94 + 0.05 * (microSignal * 0.25 + 1);
   const mr = clamp01(mortarBase[0] * mm);
   const mg = clamp01(mortarBase[1] * mm);
   const mb = clamp01(mortarBase[2] * mm);
@@ -123,9 +114,13 @@ const sampleCobbleTile = (
     quantizeSteps,
   );
 
-  // Dry cobble stays matte in [0.78, 0.95]; wet gloss is driven strictly by runtime wetness.
-  const mortarR = clampDryRoughness(DRY_ROUGHNESS_MAX - 0.02 + grain * 0.02);
-  const stoneR = clampDryRoughness(0.86 - crown * 0.06 + cellVar * 0.03 - agg * 0.02 - wear * 0.02);
+  // Micro-roughness driven from the same relief signal about the resolved canonical profile baseline.
+  const mortarR = clampDryRoughness(DRY_ROUGHNESS_MAX - 0.01 - microSignal * 0.008);
+  const stoneR = calibrateMicroRoughness(
+    profile,
+    microSignal,
+    (0.5 - crown) * 0.03 + cellVar * 0.02,
+  );
   const roughness = lerp(mortarR, stoneR, stoneMask);
   return { height, rgb, roughness };
 };
@@ -142,6 +137,9 @@ const sampleCoursedUnit = (
   ctx: MaterialContext,
 ): MaterialSample => {
   const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
+  const profile = resolveBoundProfile(ctx);
+  const microSignal = sampleMicroRelief(u, v, seed, size, profile, c4, noiseScale);
+  const microH = microSignalHeightDelta(microSignal, profile, ctx.reliefDepthM);
   const yShift = v * rows;
   const row = wrapIdx(Math.floor(yShift), rows);
   const xShift = u * cols + (c4 ? 0 : stagger * (row % 2));
@@ -172,30 +170,26 @@ const sampleCoursedUnit = (
   const [cx, cy] = c4 ? c4CanonCell(col, row, cols) : [col, row];
   const cellVar = signedHash(cx, cy, seed + 41);
   const cellWarm = signedHash(cx, cy, seed + 83);
-  const grain = fineClayGrain(u, v, seed, size, c4) * noiseScale;
 
-  const mortarH = Math.max(
-    0.055,
-    clamp01(lerp(0.36, 0.055, clamp01(p.jointDepth)) + grain * 0.022),
-  );
-  const brickH = Math.min(0.945, clamp01(0.46 + chamfer * 0.34 + cellVar * 0.045 + grain * 0.036));
+  const mortarH = Math.max(0.055, clamp01(lerp(0.36, 0.055, clamp01(p.jointDepth)) + microH * 0.5));
+  const brickH = Math.min(0.945, clamp01(0.46 + chamfer * 0.34 + cellVar * 0.045 + microH));
   const height = clamp01(lerp(mortarH, brickH, brickMask));
 
   const meta = getRampMeta(colors);
   const clay = meta.isWarmClay;
-  // Restrained per-unit mineral color with crisp 1-3 px clay/mineral micrograin at 512px.
+  // Restrained per-unit mineral color correlated with the same band-limited micro-relief signal.
   const baseTone = sampleRamp(
     colors,
-    clamp01(0.5 + (chamfer - 0.5) * 0.14 + cellVar * 0.08 + grain * 0.06),
+    clamp01(0.5 + (chamfer - 0.5) * 0.14 + cellVar * 0.08 + microSignal * 0.03),
     quantizeSteps,
   );
   const brickRgb = shiftRgbWarmth(baseTone, cellWarm * (clay ? 0.14 : 0.08), 1 + cellVar * 0.06);
-  const sm = 1 + grain * 0.05 + rimBand * 0.04;
+  const sm = 1 + microSignal * 0.022 + rimBand * 0.04;
   const sr = clamp01(brickRgb[0] * sm);
   const sg = clamp01(brickRgb[1] * sm);
   const sb = clamp01(brickRgb[2] * sm);
   const mortarBase = mortarColorFor(colors, false);
-  const mm = 0.95 + 0.08 * (grain * 0.5 + 0.5);
+  const mm = 0.95 + 0.04 * (microSignal * 0.25 + 1);
   const mr = clamp01(mortarBase[0] * mm);
   const mg = clamp01(mortarBase[1] * mm);
   const mb = clamp01(mortarBase[2] * mm);
@@ -207,10 +201,13 @@ const sampleCoursedUnit = (
     quantizeSteps,
   );
 
-  // Matte sandy mortar vs dressed stone/clay face within dry [0.78, 0.95].
-  const mortarR = clampDryRoughness(DRY_ROUGHNESS_MAX - 0.01 + grain * 0.02);
-  const baseBrickR = clay ? paletteRoughness('wall_brick') : paletteRoughness('wall_stone');
-  const brickR = clampDryRoughness(baseBrickR - rimBand * 0.05 - cellVar * 0.03 + grain * 0.03);
+  // Matte sandy mortar vs dressed stone/porous clay driven from the same micro-relief signal.
+  const mortarR = clampDryRoughness(DRY_ROUGHNESS_MAX - 0.01 - microSignal * 0.008);
+  const brickR = calibrateMicroRoughness(
+    profile,
+    microSignal,
+    (0.25 - rimBand) * 0.04 - cellVar * 0.02,
+  );
   const roughness = lerp(mortarR, brickR, brickMask);
   return { height, rgb, roughness };
 };

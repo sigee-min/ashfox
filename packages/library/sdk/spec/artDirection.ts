@@ -533,6 +533,90 @@ const MOISTURE_WIRE = {
   shelterDryCutoff: wireRequired('nonneg'),
 } as const;
 
+export type ArtDirectionMaterialId =
+  | 'roof_slate'
+  | 'roof_terracotta'
+  | 'roof_thatch'
+  | 'terrain_meadow'
+  | 'terrain_soil'
+  | 'terrain_rock'
+  | 'foliage_canopy'
+  | 'wood_bark'
+  | 'road_cobble'
+  | 'road_dirt'
+  | 'road_asphalt'
+  | 'wall_stone'
+  | 'wall_plaster'
+  | 'wall_brick'
+  | 'wall_timber'
+  | 'metal_iron'
+  | 'glass_clear'
+  | 'water_surface'
+  | 'wet_stone';
+
+export type ArtDirectionMicroReliefPolicy = 'detail' | 'none';
+
+/** Bake-only physical micro-relief specification (excluded from serialized wire contract and Rust ABI). */
+export interface ArtDirectionMicroReliefProfile {
+  /** Dominant spatial frequency along U in cycles per metre. */
+  readonly freqUCyclesPerM: number;
+  /** Dominant spatial frequency along V in cycles per metre. */
+  readonly freqVCyclesPerM: number;
+  /** Target RMS micro-height in metres after macro removal (e.g. 0.35 mm = 0.00035 m). */
+  readonly rmsHeightM: number;
+  /** Bounded perceptual roughness delta per unit RMS relief signal (crest smoother, valley rougher). */
+  readonly roughnessFromRelief: number;
+  /** Explicit policy: 'detail' applies calibrated micro-relief; 'none' leaves authored optics untouched. */
+  readonly policy: ArtDirectionMicroReliefPolicy;
+}
+
+const mkRelief = (
+  freqUCyclesPerM: number,
+  freqVCyclesPerM: number,
+  rmsHeightM: number,
+  roughnessFromRelief: number,
+  policy: ArtDirectionMicroReliefPolicy = 'detail',
+): ArtDirectionMicroReliefProfile =>
+  Object.freeze({
+    freqUCyclesPerM,
+    freqVCyclesPerM,
+    rmsHeightM,
+    roughnessFromRelief,
+    policy,
+  });
+
+/**
+ * Bake-only micro-relief profiles keyed by canonical `ART_DIRECTION_PALETTE` material IDs.
+ * Starting physical calibration values for a 1 m x 1 m voxel face; excluded from wire JSON.
+ */
+export const ART_DIRECTION_MICRO_RELIEF: Readonly<
+  Record<ArtDirectionMaterialId, ArtDirectionMicroReliefProfile>
+> = Object.freeze({
+  roof_slate: mkRelief(32, 32, 0.0004, 0.018),
+  roof_terracotta: mkRelief(40, 40, 0.00035, 0.02),
+  roof_thatch: mkRelief(48, 12, 0.00065, 0.022),
+  terrain_meadow: mkRelief(64, 64, 0.00045, 0.022),
+  terrain_soil: mkRelief(32, 32, 0.00055, 0.018),
+  terrain_rock: mkRelief(24, 24, 0.00075, 0.024),
+  foliage_canopy: mkRelief(0, 0, 0, 0, 'none'),
+  wood_bark: mkRelief(32, 8, 0.0006, 0.022),
+  road_cobble: mkRelief(24, 24, 0.00095, 0.022),
+  road_dirt: mkRelief(32, 32, 0.0005, 0.018),
+  road_asphalt: mkRelief(48, 48, 0.0004, 0.02),
+  wall_stone: mkRelief(24, 24, 0.00075, 0.022),
+  wall_plaster: mkRelief(40, 40, 0.00025, 0.015),
+  wall_brick: mkRelief(48, 48, 0.00055, 0.022),
+  wall_timber: mkRelief(8, 32, 0.00035, 0.02),
+  metal_iron: mkRelief(64, 64, 0.00004, 0.008),
+  glass_clear: mkRelief(0, 0, 0, 0, 'none'),
+  water_surface: mkRelief(0, 0, 0, 0, 'none'),
+  wet_stone: mkRelief(24, 24, 0.00075, 0.022),
+});
+
+const MICRO_RELIEF_BY_ID = new Map<string, ArtDirectionMicroReliefProfile>(
+  Object.entries(ART_DIRECTION_MICRO_RELIEF),
+);
+
 const PALETTE_BY_ID = new Map<string, ArtDirectionMaterialSpec>(
   ART_DIRECTION_PALETTE.map((entry) => [entry.id, entry]),
 );
@@ -540,6 +624,18 @@ const PALETTE_BY_ID = new Map<string, ArtDirectionMaterialSpec>(
 const fail = (message: string): never => {
   throw new Error(`ArtDirection: ${message}`);
 };
+
+/** True when `id` is one of the canonical `ART_DIRECTION_PALETTE` material IDs. */
+export const isArtDirectionMaterialId = (id: string): id is ArtDirectionMaterialId =>
+  PALETTE_BY_ID.has(id);
+
+/** Fail-closed canonical material spec lookup (zero fallback ID or literal). */
+export const getArtDirectionMaterial = (id: string): ArtDirectionMaterialSpec =>
+  PALETTE_BY_ID.get(id) ?? fail(`unknown material id '${id}'`);
+
+/** Fail-closed bake-only micro-relief profile lookup (zero fallback ID or literal). */
+export const getArtDirectionMicroRelief = (id: string): ArtDirectionMicroReliefProfile =>
+  MICRO_RELIEF_BY_ID.get(id) ?? fail(`unknown material id '${id}'`);
 
 const requireRecord = (value: unknown, label: string): Readonly<Record<string, unknown>> =>
   isWireRecord(value) ? value : fail(`${label} must be an object`);

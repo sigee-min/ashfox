@@ -10,7 +10,7 @@ module stone {
     sandstone_shadow: color = #6d583a;
     sandstone_base: color = #b09466;
     sandstone_light: color = #e2ca9c;
-    roughness: ratio = 0.72;
+    roughness: ratio = 0.85;
     wear: ratio = 0.34;
     normal_strength: ratio = 0.68;
     edge_wear: ratio = 0.32;

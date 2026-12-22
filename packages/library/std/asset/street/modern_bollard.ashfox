@@ -34,7 +34,7 @@ model modern_bollard {
         pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; }
         pattern border { paint = enamel; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart cap { layout = box; fill = paint; roughness = 0.72; metallic = 0.00; grain = soft;
+      chart cap { layout = box; fill = paint; roughness = 0.85; metallic = 0.00; grain = soft;
         pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; }
         pattern border { paint = aluminum; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }

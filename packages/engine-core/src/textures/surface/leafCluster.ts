@@ -91,10 +91,19 @@ const writeTexelRgb = (
   c.ao[idx] = ao < 0 ? 0 : ao > 1 ? 1 : ao;
   c.roughness[idx] = clampDryRough(rough);
   const o3 = idx * 3;
-  c.normals[o3] = nx / len;
-  c.normals[o3 + 1] = ny / len;
+  const nxx = nx / len;
+  const nyy = ny / len;
   const nzz = nz / len;
-  c.normals[o3 + 2] = nzz > 0.35 ? nzz : 0.35;
+  if (nzz >= 0.35) {
+    c.normals[o3] = nxx;
+    c.normals[o3 + 1] = nyy;
+    c.normals[o3 + 2] = nzz;
+  } else {
+    const renorm = Math.hypot(nxx, nyy, 0.35) || 1;
+    c.normals[o3] = nxx / renorm;
+    c.normals[o3 + 1] = nyy / renorm;
+    c.normals[o3 + 2] = 0.35 / renorm;
+  }
 };
 
 const writeTexel = (

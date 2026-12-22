@@ -1,11 +1,38 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import {
   ART_DIRECTION_BOUNDS,
-  ART_DIRECTION_PALETTE,
+  getArtDirectionMaterial,
+  getArtDirectionMicroRelief,
+  isArtDirectionMaterialId,
+  type ArtDirectionMaterialId,
+  type ArtDirectionMaterialSpec,
+  type ArtDirectionMicroReliefProfile,
 } from '../../../../../library/sdk/spec/artDirection';
+import { SURFACE_CLASSES } from '../../../../../library/sdk/spec/surface';
 import { hash2d } from '../../../math/noise';
 import type { LinearTriple } from '../../procedural/contract';
 import { fract, mixRgb } from '../../procedural/noise';
+
+/** Canonical physical repeat extent of one voxel face tile in metres. */
+const TILE_REPEAT_EXTENT_M = 1;
+
+/** Peak-frequency multiplier compensating the ~0.377x transfer ratio of the half-period Laplacian. */
+const LAPLACIAN_PEAK_MULTIPLIER = 2.65;
+
+/** Inverse empirical std of zero-mean half-period Laplacian band-pass periodic value noise. */
+const INV_BANDPASS_LAPLACIAN_STD = 1 / 0.222;
+
+const MICRO_RELIEF_SEED_OFFSET = 613;
+const MAX_MICRO_RELIEF_CACHE = 8;
+const MAX_MICRO_RELIEF_CELLS = 262144;
+
+/** Prebound canonical palette optics and bake-only micro-relief profile for one material ID. */
+export interface BoundMaterialProfile {
+  readonly id: ArtDirectionMaterialId;
+  readonly roughness: number;
+  readonly relief: ArtDirectionMicroReliefProfile;
+  readonly spec: ArtDirectionMaterialSpec;
+}
 
 /** Full correlated per-texel PBR sample emitted by structured material generators. */
 export interface MaterialSample {
@@ -22,6 +49,9 @@ export interface MaterialContext {
   readonly noiseScale: number;
   readonly surfaceMaterial?: string;
   readonly masonryCap?: boolean;
+  readonly reliefDepthM?: number;
+  readonly metallic?: number;
+  readonly profile?: BoundMaterialProfile;
 }
 
 type MaterialSymmetryPolicy = 'neutral' | 'masonry' | 'directional';
@@ -108,12 +138,12 @@ export const hasMasonryCapSurface = (record: {
   classifyMaterialSymmetry(record.recipe.value.layers, record.value.material) === 'masonry' &&
   record.recipe.value.layers.some((l) => l.amount > 0 && l.kernel === 'masonry_bevel');
 
-/** Maps periodic lattice vertex `(ix, iy)` to its canonical C4 orbit representative mod `p`. */
-const c4CanonVertex = (ix: number, iy: number, p: number): readonly [number, number] => {
-  const x = ix >= 0 && ix < p ? ix : wrapIdx(ix, p);
-  const y = iy >= 0 && iy < p ? iy : wrapIdx(iy, p);
-  const rx = x === 0 ? 0 : p - x;
-  const ry = y === 0 ? 0 : p - y;
+const vertexHash = (ix: number, iy: number, px: number, py: number, seed: number, c4: boolean) => {
+  if (!c4 || px !== py) return hash2d(ix, iy, seed);
+  const x = ix >= 0 && ix < px ? ix : wrapIdx(ix, px);
+  const y = iy >= 0 && iy < px ? iy : wrapIdx(iy, px);
+  const rx = x === 0 ? 0 : px - x;
+  const ry = y === 0 ? 0 : px - y;
   let bx = x;
   let by = y;
   if (ry < bx || (ry === bx && x < by)) {
@@ -128,13 +158,7 @@ const c4CanonVertex = (ix: number, iy: number, p: number): readonly [number, num
     bx = y;
     by = rx;
   }
-  return [bx, by];
-};
-
-const vertexHash = (ix: number, iy: number, px: number, py: number, seed: number, c4: boolean) => {
-  if (!c4 || px !== py) return hash2d(ix, iy, seed);
-  const [cx, cy] = c4CanonVertex(ix, iy, px);
-  return hash2d(cx, cy, seed);
+  return hash2d(bx, by, seed);
 };
 
 /** Exact C4-symmetric toroidal multi-octave value noise in `[0, 1]`. */
@@ -193,12 +217,295 @@ export const NONMETAL_ALBEDO_MIN = ART_DIRECTION_BOUNDS.nonmetalAlbedoMin;
 export const NONMETAL_ALBEDO_MAX = ART_DIRECTION_BOUNDS.nonmetalAlbedoMax;
 export const DRY_ROUGHNESS_MIN = ART_DIRECTION_BOUNDS.dryRoughnessMin;
 export const DRY_ROUGHNESS_MAX = ART_DIRECTION_BOUNDS.dryRoughnessMax;
-export const ROUGHNESS_REF = 0.88;
 
-const PALETTE_ROUGHNESS = new Map(ART_DIRECTION_PALETTE.map((m) => [m.id, m.roughness]));
+const PROFILE_CACHE = new Map<string, BoundMaterialProfile>();
 
-/** Canonical dry roughness anchor from `ART_DIRECTION_PALETTE`. */
-export const paletteRoughness = (id: string): number => PALETTE_ROUGHNESS.get(id) ?? ROUGHNESS_REF;
+/** Prebinds canonical palette optics and bake-only micro-relief profile (fails closed on unknown ID). */
+export const bindMaterialProfile = (id: string): BoundMaterialProfile => {
+  const hit = PROFILE_CACHE.get(id);
+  if (hit) return hit;
+  const spec = getArtDirectionMaterial(id);
+  const relief = getArtDirectionMicroRelief(id);
+  const bound: BoundMaterialProfile = Object.freeze({
+    id: spec.id as ArtDirectionMaterialId,
+    roughness: spec.roughness,
+    relief,
+    spec,
+  });
+  PROFILE_CACHE.set(id, bound);
+  return bound;
+};
+
+/** Closed semantic mapping from `SURFACE_CLASSES` IDs to canonical palette IDs. */
+const SURFACE_CLASS_TO_MATERIAL_ID: Readonly<Record<string, ArtDirectionMaterialId>> = {
+  stone: 'wall_stone',
+  brick: 'wall_brick',
+  cobble: 'road_cobble',
+  plaster: 'wall_plaster',
+  wood: 'wall_timber',
+  metal: 'metal_iron',
+  glass: 'glass_clear',
+  ceramic_tile: 'roof_terracotta',
+  soil: 'terrain_soil',
+  foliage: 'terrain_meadow',
+};
+
+const findPrimaryKernel = (layers: readonly PolicyLayerInput[]): string | undefined => {
+  let best: PolicyLayerInput | undefined;
+  for (let i = 0; i < layers.length; i += 1) {
+    const l = layers[i]!;
+    if (l.amount <= 0) continue;
+    if (l.kernel === 'masonry_bevel') return 'masonry_bevel';
+    if (l.kernel === 'plank_grain') return 'plank_grain';
+    if (l.kernel === 'bevel_frame') return 'bevel_frame';
+    if (!best || l.amount > best.amount) best = l;
+  }
+  return best?.kernel;
+};
+
+const KERNEL_TO_MATERIAL_ID: Readonly<Record<string, ArtDirectionMaterialId>> = {
+  turf: 'terrain_meadow',
+  bark: 'wood_bark',
+  plank_grain: 'wall_timber',
+  planks: 'wall_timber',
+  fibers: 'roof_thatch',
+  bevel_frame: 'wall_stone',
+  strata: 'terrain_rock',
+  voronoi: 'terrain_rock',
+  cracks: 'terrain_rock',
+  micro_fracture: 'terrain_rock',
+  ripples: 'road_dirt',
+  speckle: 'terrain_soil',
+  stripes: 'road_asphalt',
+};
+
+const resolveKernelMaterialId = (
+  layers: readonly PolicyLayerInput[],
+  kernel: string | undefined,
+  colors: readonly LinearTriple[],
+  surfaceMaterial?: string,
+): ArtDirectionMaterialId => {
+  if (kernel === 'masonry_bevel') {
+    const m = layers.find((l) => l.amount > 0 && l.kernel === 'masonry_bevel')!;
+    if ((m.bevel ?? 0.08) >= 0.11) return 'road_cobble';
+    return getRampMeta(colors).isWarmClay ? 'wall_brick' : 'wall_stone';
+  }
+  if (kernel === 'bricks') return getRampMeta(colors).isWarmClay ? 'wall_brick' : 'wall_stone';
+  if (kernel === 'tiles') {
+    if (classifyMaterialSymmetry(layers, surfaceMaterial) === 'neutral') return 'wall_stone';
+    return getRampMeta(colors).isWarmClay ? 'roof_terracotta' : 'roof_slate';
+  }
+  const direct = kernel !== undefined ? KERNEL_TO_MATERIAL_ID[kernel] : undefined;
+  if (direct !== undefined) return direct;
+  return getRampMeta(colors).isNaturalStone ? 'wall_stone' : 'wall_plaster';
+};
+
+/**
+ * Resolves the canonical palette material ID from an explicit `surfaceMaterial`
+ * or strictly from validated recipe optics/kernels (zero file-name heuristics).
+ * Fails closed on any unknown explicit ID.
+ */
+export const resolveCanonicalMaterialId = (
+  layers: readonly PolicyLayerInput[],
+  colors: readonly LinearTriple[],
+  metallic = 0,
+  surfaceMaterial?: string,
+): ArtDirectionMaterialId => {
+  if (surfaceMaterial !== undefined) {
+    if (isArtDirectionMaterialId(surfaceMaterial)) return surfaceMaterial;
+    if (!Object.hasOwn(SURFACE_CLASSES, surfaceMaterial)) {
+      throw new RangeError(`Unknown surface material id '${surfaceMaterial}'`);
+    }
+    const base = SURFACE_CLASS_TO_MATERIAL_ID[surfaceMaterial]!;
+    if (metallic >= 0.5 && base !== 'glass_clear') return 'metal_iron';
+    if (base === 'wall_timber' && layers.some((l) => l.amount > 0 && l.kernel === 'bark')) {
+      return 'wood_bark';
+    }
+    if (base === 'wall_stone') {
+      const k = findPrimaryKernel(layers);
+      if (k === 'tiles' || k === 'strata' || k === 'voronoi' || k === 'cracks') {
+        return resolveKernelMaterialId(layers, k, colors, surfaceMaterial);
+      }
+    }
+    return base;
+  }
+  if (metallic >= 0.5) return 'metal_iron';
+  return resolveKernelMaterialId(layers, findPrimaryKernel(layers), colors);
+};
+
+/** Returns the prebound profile on `ctx`, or resolves it from `ctx`'s semantic material ID. */
+export const resolveBoundProfile = (ctx: MaterialContext): BoundMaterialProfile => {
+  if (ctx.profile) return ctx.profile;
+  return bindMaterialProfile(
+    resolveCanonicalMaterialId([], ctx.colors, ctx.metallic ?? 0, ctx.surfaceMaterial),
+  );
+};
+
+/**
+ * Band-limits a physical spatial frequency (cycles/m) strictly below Nyquist per axis
+ * for a tile spanning `repeatExtentM` metres at `size` texels.
+ */
+export const physicalCyclesPerTile = (
+  freqCyclesPerM: number,
+  size: number,
+  repeatExtentM = TILE_REPEAT_EXTENT_M,
+  maxNyquistRatio = 0.42,
+): number => {
+  if (freqCyclesPerM <= 0 || size < 4) return 0;
+  const maxCycles = Math.max(1, Math.floor(size * maxNyquistRatio));
+  return Math.max(1, Math.min(maxCycles, Math.round(freqCyclesPerM * repeatExtentM)));
+};
+
+interface MicroReliefGrid {
+  readonly fx: number;
+  readonly fy: number;
+  readonly seed: number;
+  readonly c4: boolean;
+  readonly stride: number;
+  readonly data: Float64Array;
+}
+
+const microReliefCache: MicroReliefGrid[] = [];
+let lastMicroReliefGrid: MicroReliefGrid | undefined;
+let microReliefScratch = new Float64Array(0);
+
+const buildMicroReliefGrid = (
+  fx: number,
+  fy: number,
+  seed: number,
+  c4: boolean,
+): MicroReliefGrid => {
+  const count = fx * fy;
+  if (microReliefScratch.length < count) microReliefScratch = new Float64Array(count);
+  const raw = microReliefScratch;
+  for (let iy = 0; iy < fy; iy += 1) {
+    const row = iy * fx;
+    for (let ix = 0; ix < fx; ix += 1) {
+      raw[row + ix] = vertexHash(ix, iy, fx, fy, seed, c4);
+    }
+  }
+  const stride = fx + 1;
+  const data = new Float64Array(stride * (fy + 1));
+  for (let iy = 0; iy < fy; iy += 1) {
+    const row = iy * fx;
+    const rowUp = (iy === 0 ? fy - 1 : iy - 1) * fx;
+    const rowDn = (iy + 1 === fy ? 0 : iy + 1) * fx;
+    const dst = iy * stride;
+    for (let ix = 0; ix < fx; ix += 1) {
+      const xl = ix === 0 ? fx - 1 : ix - 1;
+      const xr = ix + 1 === fx ? 0 : ix + 1;
+      const nb = 0.25 * (raw[row + xr]! + raw[row + xl]! + raw[rowDn + ix]! + raw[rowUp + ix]!);
+      data[dst + ix] = (raw[row + ix]! - nb) * INV_BANDPASS_LAPLACIAN_STD;
+    }
+    data[dst + fx] = data[dst]!;
+  }
+  data.copyWithin(fy * stride, 0, stride);
+  return { fx, fy, seed, c4, stride, data };
+};
+
+const getMicroReliefGrid = (fx: number, fy: number, seed: number, c4: boolean): MicroReliefGrid => {
+  const last = lastMicroReliefGrid;
+  if (last && last.fx === fx && last.fy === fy && last.seed === seed && last.c4 === c4) {
+    return last;
+  }
+  for (let i = 0; i < microReliefCache.length; i += 1) {
+    const e = microReliefCache[i]!;
+    if (e.fx === fx && e.fy === fy && e.seed === seed && e.c4 === c4) {
+      lastMicroReliefGrid = e;
+      return e;
+    }
+  }
+  const grid = buildMicroReliefGrid(fx, fy, seed, c4);
+  if (fx * fy <= MAX_MICRO_RELIEF_CELLS) {
+    if (microReliefCache.length >= MAX_MICRO_RELIEF_CACHE) microReliefCache.shift();
+    microReliefCache.push(grid);
+  }
+  lastMicroReliefGrid = grid;
+  return grid;
+};
+
+const evalMicroReliefGrid = (grid: MicroReliefGrid, u: number, v: number): number => {
+  const { fx, fy, stride, data } = grid;
+  const fu = (u >= 0 && u < 1 ? u : u - Math.floor(u)) * fx;
+  const fv = (v >= 0 && v < 1 ? v : v - Math.floor(v)) * fy;
+  const x0 = fu | 0;
+  const y0 = fv | 0;
+  const tx = fu - x0;
+  const ty = fv - y0;
+  const sx = tx * tx * tx * (tx * (tx * 6 - 15) + 10);
+  const sy = ty * ty * ty * (ty * (ty * 6 - 15) + 10);
+  const ix = x0 >= fx ? 0 : x0;
+  const iy = y0 >= fy ? 0 : y0;
+  const row0 = iy * stride + ix;
+  const row1 = row0 + stride;
+  const a = data[row0]!;
+  const ab = a + (data[row0 + 1]! - a) * sx;
+  const c = data[row1]!;
+  const cd = c + (data[row1 + 1]! - c) * sx;
+  return ab + (cd - ab) * sy;
+};
+
+/**
+ * Samples the zero-mean unit-RMS periodic band-limited micro-relief signal scaled by
+ * `noiseScale` without per-texel allocation using the precomputed discrete Laplacian lattice.
+ * Exact zero mean, exact C4 symmetry when isotropic, and exact zero when `noiseScale === 0`
+ * or `profile.policy === 'none'`.
+ */
+export const sampleMicroRelief = (
+  u: number,
+  v: number,
+  seed: number,
+  size: number,
+  profile: BoundMaterialProfile,
+  c4 = false,
+  noiseScale = 1,
+  repeatExtentM = TILE_REPEAT_EXTENT_M,
+): number => {
+  if (noiseScale === 0) return 0;
+  const { relief } = profile;
+  if (relief.policy === 'none' || relief.rmsHeightM <= 0) return 0;
+  const fx = physicalCyclesPerTile(
+    relief.freqUCyclesPerM * LAPLACIAN_PEAK_MULTIPLIER,
+    size,
+    repeatExtentM,
+    0.44,
+  );
+  const fy = physicalCyclesPerTile(
+    relief.freqVCyclesPerM * LAPLACIAN_PEAK_MULTIPLIER,
+    size,
+    repeatExtentM,
+    0.44,
+  );
+  if (fx <= 0 || fy <= 0) return 0;
+  const raw = evalMicroReliefGrid(
+    getMicroReliefGrid(fx, fy, seed + MICRO_RELIEF_SEED_OFFSET, c4 && fx === fy),
+    u,
+    v,
+  );
+  return noiseScale === 1 ? raw : raw * noiseScale;
+};
+
+/** Converts a scaled unit-RMS relief signal to normalized `[0, 1]` tile height units. */
+export const microSignalHeightDelta = (
+  signal: number,
+  profile: BoundMaterialProfile,
+  reliefDepthM = 0.02,
+): number => (reliefDepthM > 0 ? (signal * profile.relief.rmsHeightM) / reliefDepthM : 0);
+
+/**
+ * Derives micro-roughness about the resolved material baseline from the same scaled relief
+ * signal that drives the normal (positive crests smoother, negative valleys/pores rougher).
+ */
+export const calibrateMicroRoughness = (
+  profile: BoundMaterialProfile,
+  signal: number,
+  extraOffset = 0,
+): number => {
+  const rSig = signal < -2.2 ? -2.2 : signal > 2.2 ? 2.2 : signal;
+  const raw = profile.roughness - rSig * profile.relief.roughnessFromRelief + extraOffset;
+  if (profile.spec.surfaceState === 'dry') return clampDryRoughness(raw);
+  return clampChannel(raw, ART_DIRECTION_BOUNDS.metalRoughnessMin, 1);
+};
 
 export const clampDryRoughness = (r: number): number =>
   r < DRY_ROUGHNESS_MIN ? DRY_ROUGHNESS_MIN : r > DRY_ROUGHNESS_MAX ? DRY_ROUGHNESS_MAX : r;
@@ -343,15 +650,14 @@ export const finalizeRgb = (
   return [clampChannel(qr, lo, hi), clampChannel(qg, lo, hi), clampChannel(qb, lo, hi)];
 };
 
-/** Clamps a noise frequency safely below the tile's Nyquist limit to prevent aliasing (scales natively to 512px). */
+/** Clamps a noise frequency safely below the tile's Nyquist limit to prevent aliasing. */
 export const nyquistFreq = (freq: number, size: number, maxRatio = 0.36): number =>
   Math.max(4, Math.min(Math.round(freq), Math.max(4, Math.floor(size * maxRatio))));
 
-/** High-frequency native-resolution wear and pitting signal in [-1, 1] scaled cleanly up to 512px. */
+/** High-frequency wear and pitting signal in [-1, 1] band-limited below Nyquist per axis. */
 export const microWear = (u: number, v: number, seed: number, size = 256, c4 = false): number => {
-  const baseScale = size >= 512 ? 2 : 1;
-  const fPit = nyquistFreq(68 * baseScale, size, 0.32);
-  const fFine = nyquistFreq(136 * baseScale, size, 0.36);
+  const fPit = nyquistFreq(68, size, 0.32);
+  const fFine = nyquistFreq(180, size, 0.42);
   const pit = sampleNoiseRow(wearPitRow, u, v, fPit, fPit, seed + 409, c4) - 0.5;
   const scratchY = c4 ? fFine : Math.max(4, Math.floor(fFine * 0.35));
   const scratch = sampleNoiseRow(wearFineRow, u, v, fFine, scratchY, seed + 467, c4) - 0.5;
@@ -367,10 +673,9 @@ export const mineralAggregate = (
   baseFreq = 28,
   c4 = false,
 ): number => {
-  const res = size >= 512 ? 2 : 1;
-  const f1 = nyquistFreq(baseFreq * res, size, 0.24);
-  const f2 = nyquistFreq(baseFreq * 2.1 * res, size, 0.32);
-  const f3 = nyquistFreq(baseFreq * 3.8 * res, size, 0.36);
+  const f1 = nyquistFreq(baseFreq, size, 0.24);
+  const f2 = nyquistFreq(baseFreq * 2.1, size, 0.32);
+  const f3 = nyquistFreq(baseFreq * 3.8, size, 0.42);
   const n1 = sampleNoiseRow(aggRow1, u, v, f1, f1, seed + 17, c4) - 0.5;
   const n2 = sampleNoiseRow(aggRow2, u, v, f2, f2, seed + 83, c4) - 0.5;
   const n3 = sampleNoiseRow(aggRow3, u, v, f3, f3, seed + 193, c4) - 0.5;
@@ -470,8 +775,6 @@ const wearFineRow = makeNoiseRowSlot(256);
 const aggRow1 = makeNoiseRowSlot(256);
 const aggRow2 = makeNoiseRowSlot(256);
 const aggRow3 = makeNoiseRowSlot(256);
-const gritRow1 = makeNoiseRowSlot(256);
-const gritRow2 = makeNoiseRowSlot(256);
 
 interface TileNoiseRowSlot {
   px: number;
@@ -564,23 +867,6 @@ export const tileNoiseInt = (
   const c = r1[ix0]!;
   const cd = c + (r1[ix0 + 1]! - c) * sx;
   return ab + (cd - ab) * slot.sy;
-};
-
-/** Nyquist-filtered high-frequency secondary mineral grit in [-1, 1] without cloud blobs. */
-export const microGrit = (
-  u: number,
-  v: number,
-  freq: number,
-  seed: number,
-  size = 256,
-  c4 = false,
-): number => {
-  const f1 = nyquistFreq(freq, size, 0.32);
-  const f2 = nyquistFreq(freq * 2, size, 0.44);
-  const n1 = sampleNoiseRow(gritRow1, u, v, f1, f1, seed, c4);
-  if (f2 <= f1) return (n1 - 0.5) * 2;
-  const n2 = sampleNoiseRow(gritRow2, u, v, f2, f2, seed + 73, c4);
-  return (n1 * 0.62 + n2 * 0.38 - 0.5) * 2;
 };
 
 /** Precomputed toroidal Voronoi cell grid (bounded cache) matching `periodicVoronoi2` bit-for-bit. */
