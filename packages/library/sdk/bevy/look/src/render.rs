@@ -359,7 +359,8 @@ pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) 
         )
         .add_observer(on_world_instance_ready)
         .add_observer(on_look_root_removed)
-        .add_observer(on_look_camera_removed);
+        .add_observer(on_look_camera_removed)
+        .add_observer(on_look_sun_removed);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -627,10 +628,21 @@ fn on_look_camera_removed(
     cameras: Query<(Entity, &AshfoxLookCamera)>,
     mut cache: ResMut<AshfoxMaterialCache>,
     mut stats: ResMut<AshfoxLookRenderStats>,
+    mut commands: Commands,
 ) {
+    // Applied binding state belongs to one continuous marker attachment.
+    commands
+        .entity(removed.entity)
+        .try_remove::<LastCameraBinding>();
     if let Some(key) = take_last_key(removed.entity, &cameras, |c| &c.key)
         && cache.mediums.remove(&key).is_some()
     {
         stats.mediums_removed += 1;
     }
+}
+
+fn on_look_sun_removed(removed: On<Remove<AshfoxLookSun>>, mut commands: Commands) {
+    commands
+        .entity(removed.entity)
+        .try_remove::<LastAppliedRevision>();
 }
