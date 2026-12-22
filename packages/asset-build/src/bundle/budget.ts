@@ -1,22 +1,23 @@
+import {
+  WORLD_DELIVERY_MAX_FILES,
+  WORLD_DELIVERY_MAX_FILE_BYTES,
+} from '../../../library/sdk/spec/worldDelivery';
 import { BuildFailure, type Artifact } from './contract';
 
-const MAX_BUNDLE_FILES = 8192;
-const MAX_BUNDLE_FILE_BYTES = 128 * 1024 * 1024;
-
 export const assertBundleFileCount = (count: number, owner: string): void => {
-  if (count > MAX_BUNDLE_FILES)
+  if (count > WORLD_DELIVERY_MAX_FILES)
     throw new BuildFailure(
       'output.budget',
-      `${owner}: bundle has ${count} files, maximum ${MAX_BUNDLE_FILES}`,
+      `${owner}: bundle has ${count} files, maximum ${WORLD_DELIVERY_MAX_FILES}`,
       3,
     );
 };
 
 export const assertBundleFileSize = (size: number, owner: string): void => {
-  if (size > MAX_BUNDLE_FILE_BYTES)
+  if (size > WORLD_DELIVERY_MAX_FILE_BYTES)
     throw new BuildFailure(
       'output.budget',
-      `${owner}: file has ${size} bytes, maximum ${MAX_BUNDLE_FILE_BYTES}`,
+      `${owner}: file has ${size} bytes, maximum ${WORLD_DELIVERY_MAX_FILE_BYTES}`,
       3,
     );
 };

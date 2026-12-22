@@ -7,7 +7,7 @@ import { digest, json } from '../shared/digest';
 import { acquireWriterLock, isWriterLockEntry } from './outputLock';
 import { contained, noLinks, listFiles } from './paths';
 import { assertSnapshot } from './snapshot';
-import { verifyBundle } from './verify';
+import { verifyBundle, type VerifyBundleOptions } from './verify';
 
 const outputMarker = (source?: string): string =>
   json({ ...BUNDLE_OUTPUT_OWNER, ...(source !== undefined ? { source } : {}) });
@@ -166,7 +166,11 @@ const publishSdkAndCurrent = (output: string, bundle: CompiledBundle): readonly 
 };
 
 /** Mirrors are immutable; only the build directory owns the publication pointer. */
-export const publishBundle = (snapshot: Snapshot, bundle: CompiledBundle) => {
+export const publishBundle = (
+  snapshot: Snapshot,
+  bundle: CompiledBundle,
+  options?: VerifyBundleOptions,
+) => {
   assertPublicationBudget(bundle.artifacts, snapshot.config.build.directory);
   const output = contained(snapshot.root, snapshot.config.build.directory);
   noLinks(path.join(output, 'bundles'));
@@ -176,8 +180,8 @@ export const publishBundle = (snapshot: Snapshot, bundle: CompiledBundle) => {
   try {
     for (const file of bundle.artifacts) write(temp, file.path, file.bytes);
     write(temp, 'receipt.json', json(bundle.receipt));
-    verifyBundle(temp, bundle.bundleHash);
-    if (fs.existsSync(destination)) verifyBundle(destination, bundle.bundleHash);
+    verifyBundle(temp, bundle.bundleHash, options);
+    if (fs.existsSync(destination)) verifyBundle(destination, bundle.bundleHash, options);
     else fs.renameSync(temp, destination);
     const exports = bundle.catalog.assets.map((asset) =>
       publishMirrorAsset(snapshot.root, destination, bundle.bundleHash, asset),

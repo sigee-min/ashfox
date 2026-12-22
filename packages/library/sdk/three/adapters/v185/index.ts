@@ -23,6 +23,17 @@ export * from '../../core/vfx';
 export * from '../../core/world';
 export * from '../../core/worldAtmo';
 export * from '../../core/worldAtmoMath';
+export {
+  WORLD_DELIVERY_FILE,
+  WORLD_DELIVERY_LAYOUTS,
+  WORLD_HOSTED_MAX_FILE_BYTES,
+  WORLD_PART_MAX_BYTES,
+  isWorldDeliveryLayout,
+  validateWorldDelivery,
+  worldDeliveryPhysicalPaths,
+  type WorldDeliveryLayout,
+} from '../../../spec/worldDelivery';
+export * from '../../core/worldDelivery';
 export * from '../../core/worldFlora';
 export * from '../../core/worldLife';
 export { worldLightFixtures } from '../../../spec/lightFixtures';
