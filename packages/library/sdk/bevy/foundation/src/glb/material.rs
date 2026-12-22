@@ -32,12 +32,19 @@ impl TextureTransform {
     }
 
     fn key(&self) -> [u64; 5] {
+        let nb = |x: f64| {
+            if x == 0.0 {
+                0.0_f64.to_bits()
+            } else {
+                x.to_bits()
+            }
+        };
         [
-            self.offset[0].to_bits(),
-            self.offset[1].to_bits(),
-            self.scale[0].to_bits(),
-            self.scale[1].to_bits(),
-            self.rotation.to_bits(),
+            nb(self.offset[0]),
+            nb(self.offset[1]),
+            nb(self.scale[0]),
+            nb(self.scale[1]),
+            nb(self.rotation),
         ]
     }
 
@@ -205,7 +212,10 @@ fn plan_material(
     mat_idx: usize,
     path: &str,
 ) -> Result<(Option<MaterialPlan>, bool), GlbNormalizeError> {
-    let ctx = format!("materials[{mat_idx}]");
+    let ctx = match mat.get("name").and_then(Value::as_str) {
+        Some(name) if !name.is_empty() => format!("materials[{mat_idx}] ('{name}')"),
+        _ => format!("materials[{mat_idx}]"),
+    };
     let mut slots: Vec<(SlotPath, u32, Option<TextureTransform>)> = Vec::new();
     let mut base_info: Option<(u32, Option<TextureTransform>)> = None;
     let mut any_tx = false;
@@ -226,21 +236,18 @@ fn plan_material(
         return Ok((None, false));
     }
 
-    // Preserve natively when baseColorTexture carries the shared transform and no sibling on the
-    // same texCoord diverges. Different-texCoord untransformed slots (e.g. terrain AO on tc=1)
-    // keep baseColor's transform intact so original TEXCOORD_0 stays unmodified for SDK shaders.
-    if let Some((base_tc, Some(base_tx))) = base_info {
-        let base_tc_ok = base_tx.tex_coord_override.is_none_or(|o| o == base_tc);
-        let siblings_ok = slots.iter().all(|(slot, tc, tx)| {
-            if matches!(slot, SlotPath::BaseColor) {
-                return true;
-            }
-            match tx {
-                Some(t) => t.same_affine(&base_tx) && t.tex_coord_override.is_none_or(|o| o == *tc),
-                None => *tc != base_tc || base_tx.is_identity_affine(),
-            }
+    // Preserve natively only when baseColorTexture carries the shared affine transform,
+    // every present slot is equivalent under that matrix, and no slot overrides texCoord
+    // or references a channel beyond Bevy's Uv0/Uv1 (bevy_gltf ignores transform.texCoord
+    // and pbr_fragment.wesl applies uv_transform to both Uv0 and Uv1).
+    if let Some((_, Some(base_tx))) = base_info {
+        let all_equiv = slots.iter().all(|(_, tc, tx_opt)| {
+            let eff_tx = tx_opt.unwrap_or_default();
+            *tc < 2
+                && eff_tx.same_affine(&base_tx)
+                && eff_tx.tex_coord_override.is_none_or(|o| o == *tc)
         });
-        if base_tc_ok && siblings_ok {
+        if all_equiv {
             return Ok((None, true));
         }
     }
@@ -272,8 +279,13 @@ fn plan_material(
         slot_channel.push((slot, ch));
     }
 
-    // Prefer keeping source tc=0 at output slot 0 when present and untransformed.
-    if channels.len() == 2 && channels[0].0 != 0 && channels[1].0 == 0 {
+    // Keep original untransformed TEXCOORD_0 at output slot 0 whenever present;
+    // otherwise prefer keeping source tc=0 at output slot 0.
+    let is_raw_uv0 = |(tc, tx): &(u32, TextureTransform)| *tc == 0 && tx.is_identity_affine();
+    if channels.len() == 2
+        && !is_raw_uv0(&channels[0])
+        && (is_raw_uv0(&channels[1]) || (channels[0].0 != 0 && channels[1].0 == 0))
+    {
         channels.swap(0, 1);
         for (_, ch) in &mut slot_channel {
             *ch = 1 - *ch;
