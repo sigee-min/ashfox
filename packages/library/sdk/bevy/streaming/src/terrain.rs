@@ -244,7 +244,7 @@ pub mod render {
     use ashfox_bevy_look::wet_material::{
         AshfoxWetParams, AshfoxWetnessState, build_wet_kernel_wgsl,
     };
-    use ashfox_bevy_look::{AshfoxLookRegistry, LookStage};
+    use ashfox_bevy_look::AshfoxLookRegistry;
     use bevy::app::{App, Update};
     use bevy::asset::io::AssetSourceId;
     use bevy::asset::{Asset, AssetServer, Assets, Handle, RenderAssetUsages, uuid_handle};
@@ -280,6 +280,8 @@ pub mod render {
 
     const TERRAIN_ARRAY_SHADER_HANDLE: Handle<Shader> =
         uuid_handle!("9c47f5d2-8e1a-4b63-91f2-3e7b5a14d801");
+    const TERRAIN_ARRAY_PREPASS_SHADER_HANDLE: Handle<Shader> =
+        uuid_handle!("9c47f5d2-8e1a-4b63-91f2-3e7b5a14d802");
     const TERRAIN_MATERIAL_NAME: &str = "world_voxel_terrain_pbr";
     const LEAF_MATERIAL_NAME: &str = "world_leaf_block";
     const SCATTER_MATERIAL_NAME: &str = "world_scatter";
@@ -301,7 +303,7 @@ import bevy_pbr::render::{
 };
 "#;
 
-    const TERRAIN_ARRAY_BODY: &str = r#"
+    const TERRAIN_ARRAY_COMMON_WGSL: &str = r#"
 struct TerrainArrayParams {
     layer_count: u32,
     mode: u32,
@@ -314,16 +316,6 @@ struct TerrainArrayParams {
     remap: array<vec4<u32>, 64>,
     // Packed per source layer: porosity u8 | (puddleAffinity u8 << 8) | (wet << 16) | (hasBasin << 17).
     layer_meta: array<vec4<u32>, 64>,
-};
-
-struct TerrainChannels {
-    base: vec4<f32>,
-    roughness: f32,
-    metallic: f32,
-    ao: f32,
-    height: f32,
-    basin: f32,
-    normal_t: vec3<f32>,
 };
 
 @group(3) @binding(100) var<uniform> terrain_params: TerrainArrayParams;
@@ -363,6 +355,97 @@ fn read_layer_meta(src: u32) -> u32 {
     }
     return packed;
 }
+
+fn sample_leaf_base(local_uv: vec2<f32>, layer: i32, scaled_uv: vec2<f32>) -> vec4<f32> {
+    let tile_sz = vec2<f32>(textureDimensions(terrain_base_arr, 0));
+    let px = scaled_uv * tile_sz;
+    let footprint = max(length(dpdx(px)), length(dpdy(px)));
+    let lod = min(log2(max(footprint, 1.0)), 4.0);
+    let lo = floor(lod);
+    let a = textureSampleLevel(terrain_base_arr, terrain_sampler, local_uv, layer, lo);
+    let b = textureSampleLevel(terrain_base_arr, terrain_sampler, local_uv, layer, ceil(lod));
+    let coverage = mix(a.a, b.a, lod - lo);
+    let rgb = mix(a.rgb * a.a, b.rgb * b.a, lod - lo);
+    return vec4<f32>(rgb / max(coverage, 0.00001), coverage);
+}
+"#;
+
+    const TERRAIN_ARRAY_PREPASS_HEADER: &str = r#"
+import bevy_pbr::{
+    prepass::io::VertexOutput,
+    render::{
+        mesh_bindings::mesh,
+        pbr_bindings,
+        pbr_prepass_functions::prepass_alpha_discard,
+    },
+};
+@if(PREPASS_FRAGMENT)
+import bevy_pbr::prepass::io::FragmentOutput;
+@if(BINDLESS)
+import bevy_pbr::render::pbr_bindings::material_indices;
+"#;
+
+    const TERRAIN_ARRAY_PREPASS_BODY: &str = r#"
+fn terrain_prepass_discard(in: VertexOutput) {
+    @if(MAY_DISCARD) {
+        @if(BINDLESS) {
+            let slot = mesh[in.instance_index].material_and_lightmap_bind_group_slot & 0xffffu;
+            let mat = pbr_bindings::material_array[material_indices[slot].material];
+            let base_color = mat.base_color;
+            let flags = mat.flags;
+            let alpha_cutoff = mat.alpha_cutoff;
+        } @else {
+            let base_color = pbr_bindings::material.base_color;
+            let flags = pbr_bindings::material.flags;
+            let alpha_cutoff = pbr_bindings::material.alpha_cutoff;
+        }
+        if terrain_params.mode == 1u {
+            let grid = vec2<f32>(
+                f32(max(terrain_params.grid_cols, 1u)),
+                f32(max(terrain_params.grid_rows, 1u)),
+            );
+            var atlas_uv = vec2<f32>(0.0);
+            @if(VERTEX_UVS_A) {
+                atlas_uv = in.uv;
+            }
+            let scaled = atlas_uv * grid;
+            let cell = clamp(floor(scaled), vec2<f32>(0.0), grid - vec2<f32>(1.0));
+            let local_uv = scaled - cell;
+            let layer = remap_layer(u32(dot(cell, vec2<f32>(1.0, grid.x)) + 0.5));
+            let leaf_base = sample_leaf_base(local_uv, layer, scaled);
+            prepass_alpha_discard(flags, alpha_cutoff, base_color * leaf_base);
+        }
+    }
+}
+
+@if(PREPASS_FRAGMENT)
+@fragment
+fn fragment(in: VertexOutput) -> FragmentOutput {
+    terrain_prepass_discard(in);
+    var out: FragmentOutput;
+    @if(UNCLIPPED_DEPTH_ORTHO_EMULATION)
+    out.frag_depth = in.unclipped_depth;
+    return out;
+}
+
+@if(!PREPASS_FRAGMENT)
+@fragment
+fn fragment(in: VertexOutput) {
+    terrain_prepass_discard(in);
+}
+"#;
+
+    const TERRAIN_ARRAY_BODY: &str = r#"
+struct TerrainChannels {
+    base: vec4<f32>,
+    roughness: f32,
+    metallic: f32,
+    ao: f32,
+    height: f32,
+    basin: f32,
+    normal_t: vec3<f32>,
+};
+
 // Single channel-unpacking entry point so changing array packing updates one function.
 fn sample_terrain_channels(
     uv: vec2<f32>,
@@ -382,19 +465,6 @@ fn sample_terrain_channels(
         clamp(norm.a, 0.0, 1.0),
         norm.xyz * 2.0 - vec3<f32>(1.0),
     );
-}
-
-fn sample_leaf_base(local_uv: vec2<f32>, layer: i32, scaled_uv: vec2<f32>) -> vec4<f32> {
-    let tile_sz = vec2<f32>(textureDimensions(terrain_base_arr, 0));
-    let px = scaled_uv * tile_sz;
-    let footprint = max(length(dpdx(px)), length(dpdy(px)));
-    let lod = min(log2(max(footprint, 1.0)), 4.0);
-    let lo = floor(lod);
-    let a = textureSampleLevel(terrain_base_arr, terrain_sampler, local_uv, layer, lo);
-    let b = textureSampleLevel(terrain_base_arr, terrain_sampler, local_uv, layer, ceil(lod));
-    let coverage = mix(a.a, b.a, lod - lo);
-    let rgb = mix(a.rgb * a.a, b.rgb * b.a, lod - lo);
-    return vec4<f32>(rgb / max(coverage, 0.00001), coverage);
 }
 
 @fragment
@@ -495,7 +565,13 @@ fn fragment(
                 0.04,
                 1.0,
             );
-            pbr_input.diffuse_occlusion = vec3<f32>(s.ao);
+            var leaf_occ = 0.85;
+            @if(VERTEX_COLORS) {
+                let raw_occ = max(dot(in.color.rgb, vec3<f32>(0.3333333)), 0.0);
+                leaf_occ = clamp(pow(max(raw_occ, 0.000001), 0.45454545), 0.0, 1.0);
+            }
+            pbr_input.diffuse_occlusion = vec3<f32>(s.ao * mix(0.24, 0.92, leaf_occ * leaf_occ));
+            pbr_input.specular_occlusion = mix(0.04, 0.16, leaf_occ);
         } else {
             pbr_input.material.base_color *= s.base;
             pbr_input.material.base_color = alpha_discard(
@@ -625,10 +701,18 @@ fn fragment(
 
     fn build_terrain_array_shader() -> Shader {
         let source = format!(
-            "{TERRAIN_ARRAY_HEADER}\n{TERRAIN_CREVICE_WGSL}\n{}\n{TERRAIN_ARRAY_BODY}",
+            "{TERRAIN_ARRAY_HEADER}\n{TERRAIN_CREVICE_WGSL}\n{}\n{TERRAIN_ARRAY_COMMON_WGSL}\n{TERRAIN_ARRAY_BODY}",
             build_wet_kernel_wgsl()
         );
         Shader::from_wesl(source, "ashfox_terrain_array.wesl")
+    }
+
+    fn build_terrain_array_prepass_shader() -> Shader {
+        let source = format!(
+            "{TERRAIN_ARRAY_PREPASS_HEADER}\n{}\n{TERRAIN_ARRAY_COMMON_WGSL}\n{TERRAIN_ARRAY_PREPASS_BODY}",
+            build_wet_kernel_wgsl()
+        );
+        Shader::from_wesl(source, "ashfox_terrain_array_prepass.wesl")
     }
 
     /// GPU uniform payload for [`AshfoxTerrainArrayExtension`].
@@ -768,6 +852,10 @@ fn fragment(
     impl MaterialExtension for AshfoxTerrainArrayExtension {
         fn fragment_shader() -> ShaderRef {
             TERRAIN_ARRAY_SHADER_HANDLE.clone().into()
+        }
+
+        fn prepass_fragment_shader() -> ShaderRef {
+            TERRAIN_ARRAY_PREPASS_SHADER_HANDLE.clone().into()
         }
     }
 
@@ -996,13 +1084,9 @@ fn fragment(
         ])
     }
 
-    fn lamp_glow_for_stage(gains: [f32; 4], stage: LookStage) -> f32 {
-        match stage {
-            LookStage::Noon => gains[0],
-            LookStage::Dawn => gains[1],
-            LookStage::GoldenHour => gains[2],
-            LookStage::Night => gains[3],
-        }
+    fn lamp_glow_for_plan(gains: [f32; 4], emission_level: f32) -> f32 {
+        // Match Three.js `worldLights.ts`: `lamp.night * schedule.emissionLevel`.
+        gains[3] * emission_level
     }
 
     #[derive(Resource, Default)]
@@ -1308,6 +1392,17 @@ fn fragment(
                 *load_state = TerrainArrayLoadState::Failed(msg);
                 return;
             }
+            if !shaders.contains(&TERRAIN_ARRAY_PREPASS_SHADER_HANDLE)
+                && let Err(err) = shaders.insert(
+                    &TERRAIN_ARRAY_PREPASS_SHADER_HANDLE,
+                    build_terrain_array_prepass_shader(),
+                )
+            {
+                let msg = format!("Failed registering terrain array prepass WESL shader: {err}");
+                error!("[ashfox-bevy] {msg}");
+                *load_state = TerrainArrayLoadState::Failed(msg);
+                return;
+            }
             let Some(world_dir) = find_terrain_arrays_world_dir(&asset_server) else {
                 *load_state = TerrainArrayLoadState::Absent;
                 return;
@@ -1404,11 +1499,12 @@ fn fragment(
             let stage_gains = (mode == MODE_SCATTER_EMISSIVE)
                 .then(|| parse_lamp_glow_gains(extras))
                 .flatten();
-            let active_stage = registry
+            let emission_level = registry
                 .as_ref()
                 .and_then(|r| r.values().next())
-                .map_or(LookStage::Noon, |p| p.stage);
-            let emissive_gain = stage_gains.map_or(0.0, |g| lamp_glow_for_stage(g, active_stage));
+                .map_or(0.0, |p| p.emissive.emission_level);
+            let emissive_gain =
+                stage_gains.map_or(0.0, |g| lamp_glow_for_plan(g, emission_level));
             let mut base_mat =
                 std_mats
                     .get(&std_handle.0)
@@ -1430,6 +1526,9 @@ fn fragment(
                 base_mat.perceptual_roughness = 1.0;
                 base_mat.clearcoat = 1.0;
                 base_mat.clearcoat_perceptual_roughness = 0.16;
+            } else if mode == MODE_SCATTER_EMISSIVE {
+                // Restore authored unit emissive factor in case `on_world_instance_ready` zeroed it at noon.
+                base_mat.emissive = bevy::color::LinearRgba::WHITE;
             }
             let (ak, ab) = alpha_mode_key(base_mat.alpha_mode);
             let cache_key = (mode, emissive_gain.to_bits(), base_mat.double_sided, ak, ab);
@@ -1494,7 +1593,8 @@ fn fragment(
                 if let Some(p) = plan {
                     mat.extension.wet.apply_state(p, wet, t);
                     if let Some(&gains) = probe.emissive_gains.get(handle) {
-                        mat.extension.params.emissive_gain = lamp_glow_for_stage(gains, p.stage);
+                        mat.extension.params.emissive_gain =
+                            lamp_glow_for_plan(gains, p.emissive.emission_level);
                     }
                 } else {
                     mat.extension.wet.surface_wetness = wet.surface_wetness.clamp(0.0, 1.0);
@@ -1528,12 +1628,21 @@ fn fragment(
 
     /// Registers `MaterialPlugin` and the embedded WESL shader once `RenderApp` exists.
     pub fn finish_terrain_array_render(app: &mut App) {
-        if let Some(mut shaders) = app.world_mut().get_resource_mut::<Assets<Shader>>()
-            && !shaders.contains(&TERRAIN_ARRAY_SHADER_HANDLE)
-            && let Err(err) =
-                shaders.insert(&TERRAIN_ARRAY_SHADER_HANDLE, build_terrain_array_shader())
-        {
-            error!("[ashfox-bevy] Failed registering terrain array WESL shader: {err}");
+        if let Some(mut shaders) = app.world_mut().get_resource_mut::<Assets<Shader>>() {
+            if !shaders.contains(&TERRAIN_ARRAY_SHADER_HANDLE)
+                && let Err(err) =
+                    shaders.insert(&TERRAIN_ARRAY_SHADER_HANDLE, build_terrain_array_shader())
+            {
+                error!("[ashfox-bevy] Failed registering terrain array WESL shader: {err}");
+            }
+            if !shaders.contains(&TERRAIN_ARRAY_PREPASS_SHADER_HANDLE)
+                && let Err(err) = shaders.insert(
+                    &TERRAIN_ARRAY_PREPASS_SHADER_HANDLE,
+                    build_terrain_array_prepass_shader(),
+                )
+            {
+                error!("[ashfox-bevy] Failed registering terrain array prepass WESL shader: {err}");
+            }
         }
         if app.get_sub_app(bevy::render::RenderApp).is_some()
             && !app.is_plugin_added::<MaterialPlugin<AshfoxTerrainArrayMaterial>>()

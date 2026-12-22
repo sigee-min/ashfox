@@ -843,6 +843,8 @@ pub struct EmissivePlan {
     pub night_emissive_gain: f32,
     /// Stage-weighted emissive gain (`0.0` at noon or when authored gain is `0.0`).
     pub stage_gain: f32,
+    /// Normalized emission schedule in `[0, 1]` matching `worldAtmoMath.ts: emissionLevel`.
+    pub emission_level: f32,
 }
 
 /// Shared scene HDR bloom configuration matching `packages/library/sdk/spec/post.ts`.
@@ -1594,6 +1596,7 @@ fn build_plan(
             block_light_linear: srgb_bytes_to_linear(inputs.block_light_rgb),
             night_emissive_gain: inputs.night_emissive_gain as f32,
             stage_gain,
+            emission_level: emission_level as f32,
         },
         bloom: BloomPlan::default(),
         sky,

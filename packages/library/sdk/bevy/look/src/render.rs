@@ -29,7 +29,7 @@ use crate::{
 use ashfox_bevy_foundation::{AshfoxSet, AssetKey};
 use bevy::app::{App, Plugin, Update};
 use bevy::asset::{AssetApp, AssetId, Assets, Handle};
-use bevy::camera::{Exposure, visibility::Visibility};
+use bevy::camera::{Camera, ClearColorConfig, Exposure, visibility::Visibility};
 use bevy::color::{Color, LinearRgba};
 use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::core_pipeline::tonemapping::Tonemapping;
@@ -195,7 +195,7 @@ fn clip_horizon_mesh_in_place(
     let new_indices = match mesh.indices() {
         Some(Indices::U32(idx)) => {
             let mut kept = Vec::with_capacity(idx.len());
-            for tri in idx.chunks_exact(3) {
+            for tri in idx.as_chunks::<3>().0 {
                 let (Some((x0, z0)), Some((x1, z1)), Some((x2, z2))) = (
                     world_xz(tri[0] as usize),
                     world_xz(tri[1] as usize),
@@ -213,7 +213,7 @@ fn clip_horizon_mesh_in_place(
         }
         Some(Indices::U16(idx)) => {
             let mut kept = Vec::with_capacity(idx.len());
-            for tri in idx.chunks_exact(3) {
+            for tri in idx.as_chunks::<3>().0 {
                 let (Some((x0, z0)), Some((x1, z1)), Some((x2, z2))) = (
                     world_xz(tri[0] as usize),
                     world_xz(tri[1] as usize),
@@ -723,12 +723,8 @@ fn parse_lamp_glow_extras(extras: Option<&GltfMaterialExtras>) -> Option<[f32; 4
 
 fn material_gain_for_plan(stage_gains: Option<[f32; 4]>, plan: &AshfoxLookPlan) -> f32 {
     match stage_gains {
-        Some(gains) => match plan.stage {
-            crate::LookStage::Noon => gains[0],
-            crate::LookStage::Dawn => gains[1],
-            crate::LookStage::GoldenHour => gains[2],
-            crate::LookStage::Night => gains[3],
-        },
+        // Match Three.js `worldLights.ts`: `lamp.night * schedule.emissionLevel`.
+        Some(gains) => gains[3] * plan.emissive.emission_level,
         None => plan.emissive.stage_gain,
     }
 }
@@ -888,7 +884,7 @@ pub(crate) fn finish_render_plugin(app: &mut App) {
     register_material_plugin::<AshfoxWetMaterial>(app);
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn sync_look_cameras(
     registry: Res<AshfoxLookRegistry>,
     config: Res<LookRenderConfig>,
@@ -896,16 +892,17 @@ fn sync_look_cameras(
     mut cache: ResMut<AshfoxMaterialCache>,
     mut diagnostics: ResMut<AshfoxLookDiagnostics>,
     mut stats: ResMut<AshfoxLookRenderStats>,
-    cameras: Query<(
+    mut cameras: Query<(
         Entity,
         &AshfoxLookCamera,
         Option<&LastCameraBinding>,
         Option<&AshfoxLookEnvironmentMaps>,
+        Option<&mut Camera>,
     )>,
     mut commands: Commands,
 ) {
     let mut managed_any = false;
-    for (entity, marker, last_binding, env_maps) in &cameras {
+    for (entity, marker, last_binding, env_maps, cam_opt) in &mut cameras {
         let Some(plan) = registry.get(&marker.key) else {
             continue;
         };
@@ -937,6 +934,9 @@ fn sync_look_cameras(
             last_binding.is_some_and(|b| b.key == binding.key && b.revision == binding.revision);
         let mut cmd = commands.entity(entity);
         if !plan_unchanged {
+            if let Some(mut cam) = cam_opt {
+                cam.clear_color = ClearColorConfig::Custom(Color::BLACK);
+            }
             let tonemapping = match plan.tonemapping {
                 TonemappingPlan::AgX => Tonemapping::None,
             };
