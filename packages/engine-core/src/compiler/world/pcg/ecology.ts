@@ -177,8 +177,156 @@ const beatsNeighbor = (a: CellCandidate, b: CellCandidate): boolean => {
   return b.gz < a.gz;
 };
 
-const validateSpeciesRules = (rules: readonly SpeciesRule[], tileSize: number): number => {
-  let maxSpacing = 0;
+/** Maximum padded candidate cells (`spanX * spanZ`) allocated for one tile + 1-ring solve. */
+const MAX_ECOLOGY_CANDIDATES = 65_536;
+/** Maximum worst-case neighbor checks (`coreCells * ((2 * halo + 1)^2 - 1)`) per tile solve. */
+const MAX_ECOLOGY_NEIGHBOR_CHECKS = 16_777_216;
+
+interface EcologyGridBounds {
+  readonly gridStep: number;
+  readonly haloCells: number;
+  readonly gMinX: number;
+  readonly gMaxX: number;
+  readonly gMinZ: number;
+  readonly gMaxZ: number;
+  readonly spanX: number;
+  readonly spanZ: number;
+  readonly candidateCells: number;
+}
+
+const isSafeNeighborEndpoint = (lo: number, hi: number, halo: number): boolean =>
+  Number.isSafeInteger(lo) &&
+  Number.isSafeInteger(hi) &&
+  hi >= lo &&
+  Number.isSafeInteger(lo - halo) &&
+  Number.isSafeInteger(hi + halo);
+
+const validateTileBounds = (tile: TileAddress, primary: ResolvedSpeciesRule): Bounds2 => {
+  const ringCoordsOk = [tile.tx, tile.tz, tile.tx - 1, tile.tx + 2, tile.tz - 1, tile.tz + 2].every(
+    Number.isSafeInteger,
+  );
+  if (!ringCoordsOk || !Number.isFinite(tile.tileSize) || !(tile.tileSize > 0)) {
+    throw new PcgConstraintError(
+      'invalid_ecology_tile',
+      primary.speciesId,
+      primary.source,
+      `invalid tile (${tile.tx}, ${tile.tz}) with tileSize=${tile.tileSize}`,
+    );
+  }
+  const minX = tile.tx * tile.tileSize;
+  const maxX = minX + tile.tileSize;
+  const minZ = tile.tz * tile.tileSize;
+  const maxZ = minZ + tile.tileSize;
+  const edges = [
+    minX,
+    maxX,
+    minZ,
+    maxZ,
+    (tile.tx - 1) * tile.tileSize,
+    (tile.tx + 2) * tile.tileSize,
+    (tile.tz - 1) * tile.tileSize,
+    (tile.tz + 2) * tile.tileSize,
+  ];
+  if (!edges.every(Number.isFinite) || !(maxX > minX) || !(maxZ > minZ)) {
+    throw new PcgConstraintError(
+      'invalid_ecology_tile',
+      primary.speciesId,
+      primary.source,
+      `non-finite or degenerate tile bounds for (${tile.tx}, ${tile.tz}) tileSize=${tile.tileSize}`,
+    );
+  }
+  return { minX, maxX, minZ, maxZ };
+};
+
+const checkEcologyBudgets = (
+  spanX: number,
+  spanZ: number,
+  coreSpanX: number,
+  coreSpanZ: number,
+  haloCells: number,
+  gridStep: number,
+  fail: (code: string, detail: string) => never,
+): number => {
+  if (spanX > MAX_ECOLOGY_CANDIDATES || spanZ > Math.floor(MAX_ECOLOGY_CANDIDATES / spanX)) {
+    fail(
+      'ecology_grid_budget_exceeded',
+      `padded grid ${spanX}x${spanZ} (${spanX * spanZ} cells, gridStep=${gridStep}, haloCells=${haloCells}) exceeds candidate budget ${MAX_ECOLOGY_CANDIDATES}`,
+    );
+  }
+  const coreCells = coreSpanX * coreSpanZ;
+  const neighborSpan = 2 * haloCells + 1;
+  const neighborsPerCell = neighborSpan * neighborSpan - 1;
+  if (coreCells > 0 && neighborsPerCell > Math.floor(MAX_ECOLOGY_NEIGHBOR_CHECKS / coreCells)) {
+    fail(
+      'ecology_grid_budget_exceeded',
+      `neighbor work ${coreCells * neighborsPerCell} (${coreSpanX}x${coreSpanZ} core cells, ${neighborSpan}x${neighborSpan} window, gridStep=${gridStep}, haloCells=${haloCells}) exceeds budget ${MAX_ECOLOGY_NEIGHBOR_CHECKS}`,
+    );
+  }
+  return spanX * spanZ;
+};
+
+const resolveEcologyGridBounds = (
+  tile: TileAddress,
+  tileBounds: Bounds2,
+  maxRule: ResolvedSpeciesRule,
+  rawStep: number | undefined,
+): EcologyGridBounds => {
+  const maxSpacing = maxRule.spacing;
+  const fail = (code: string, detail: string): never => {
+    throw new PcgConstraintError(code, maxRule.speciesId, maxRule.source, detail);
+  };
+  const gridStep = rawStep ?? Math.max(1.5, maxSpacing * 0.5);
+  if (!Number.isFinite(gridStep) || !(gridStep > 0)) {
+    fail(
+      'invalid_ecology_step',
+      `gridStep=${gridStep} must be finite and > 0 (tileSize=${tile.tileSize}, maxSpacing=${maxSpacing})`,
+    );
+  }
+  const haloCells = Math.ceil(maxSpacing / gridStep);
+  if (!Number.isSafeInteger(haloCells) || haloCells <= 0) {
+    fail(
+      'invalid_ecology_step',
+      `gridStep=${gridStep} yields invalid haloCells=${haloCells} (tileSize=${tile.tileSize}, maxSpacing=${maxSpacing})`,
+    );
+  }
+  const coreMinX = Math.floor(tileBounds.minX / gridStep) || 0;
+  const coreMaxX = Math.ceil(tileBounds.maxX / gridStep) || 0;
+  const coreMinZ = Math.floor(tileBounds.minZ / gridStep) || 0;
+  const coreMaxZ = Math.ceil(tileBounds.maxZ / gridStep) || 0;
+  const [gMinX, gMaxX] = [coreMinX - haloCells, coreMaxX + haloCells];
+  const [gMinZ, gMaxZ] = [coreMinZ - haloCells, coreMaxZ + haloCells];
+  const [coreSpanX, coreSpanZ] = [coreMaxX - coreMinX + 1, coreMaxZ - coreMinZ + 1];
+  const [spanX, spanZ] = [gMaxX - gMinX + 1, gMaxZ - gMinZ + 1];
+  const spansOk = [coreSpanX, coreSpanZ, spanX, spanZ].every(
+    (s) => Number.isSafeInteger(s) && s > 0,
+  );
+  if (
+    !isSafeNeighborEndpoint(gMinX, gMaxX, haloCells) ||
+    !isSafeNeighborEndpoint(gMinZ, gMaxZ, haloCells) ||
+    !spansOk
+  ) {
+    fail(
+      'invalid_ecology_bounds',
+      `lattice [${gMinX}..${gMaxX}]x[${gMinZ}..${gMaxZ}] (haloCells=${haloCells}, gridStep=${gridStep}) exceeds safe integer bounds`,
+    );
+  }
+  const candidateCells = checkEcologyBudgets(
+    spanX,
+    spanZ,
+    coreSpanX,
+    coreSpanZ,
+    haloCells,
+    gridStep,
+    fail,
+  );
+  return { gridStep, haloCells, gMinX, gMaxX, gMinZ, gMaxZ, spanX, spanZ, candidateCells };
+};
+
+const validateSpeciesRules = (
+  rules: readonly ResolvedSpeciesRule[],
+  tileSize: number,
+): ResolvedSpeciesRule => {
+  let maxRule = rules[0]!;
   for (const sp of rules) {
     if (!(sp.spacing > 0) || !Number.isFinite(sp.spacing)) {
       throw new PcgConstraintError(
@@ -196,21 +344,17 @@ const validateSpeciesRules = (rules: readonly SpeciesRule[], tileSize: number): 
         `species spacing ${sp.spacing}m exceeds tileSize ${tileSize}m`,
       );
     }
-    if (sp.spacing > maxSpacing) maxSpacing = sp.spacing;
+    if (sp.spacing > maxRule.spacing) maxRule = sp;
   }
-  return maxSpacing;
+  return maxRule;
 };
 
 const isCandidateSuppressed = (
   grid: readonly (CellCandidate | null)[],
   cand: CellCandidate,
-  gMinX: number,
-  gMaxX: number,
-  gMinZ: number,
-  gMaxZ: number,
-  spanX: number,
-  haloCells: number,
+  bounds: EcologyGridBounds,
 ): boolean => {
+  const { gMinX, gMaxX, gMinZ, gMaxZ, spanX, haloCells } = bounds;
   for (let dz = -haloCells; dz <= haloCells; dz += 1) {
     const nz = cand.gz + dz;
     if (nz < gMinZ || nz > gMaxZ) continue;
@@ -245,23 +389,12 @@ export const solveTileEcology = (
 ): readonly VegetationPlacement[] => {
   if (rawRules.length === 0) return [];
   const rules: ResolvedSpeciesRule[] = rawRules.map((r) => ({ ...SPECIES_DEFAULTS, ...r }));
-  const maxSpacing = validateSpeciesRules(rules, tile.tileSize);
+  const tileBounds = validateTileBounds(tile, rules[0]!);
+  const maxRule = validateSpeciesRules(rules, tile.tileSize);
+  const bounds = resolveEcologyGridBounds(tile, tileBounds, maxRule, options.gridStep);
+  const { gridStep, gMinX, gMaxX, gMinZ, gMaxZ, spanX, candidateCells } = bounds;
   const seed = options.seed ?? field.routes.base.seed;
-  const gridStep = options.gridStep ?? Math.max(1.5, maxSpacing * 0.5);
-  const minX = tile.tx * tile.tileSize;
-  const maxX = minX + tile.tileSize;
-  const minZ = tile.tz * tile.tileSize;
-  const maxZ = minZ + tile.tileSize;
-  const haloCells = Math.ceil(maxSpacing / gridStep);
-
-  const gMinX = Math.floor(minX / gridStep) - haloCells;
-  const gMaxX = Math.ceil(maxX / gridStep) + haloCells;
-  const gMinZ = Math.floor(minZ / gridStep) - haloCells;
-  const gMaxZ = Math.ceil(maxZ / gridStep) + haloCells;
-
-  const spanX = gMaxX - gMinX + 1;
-  const spanZ = gMaxZ - gMinZ + 1;
-  const grid: (CellCandidate | null)[] = new Array(spanX * spanZ).fill(null);
+  const grid: (CellCandidate | null)[] = new Array(candidateCells).fill(null);
 
   for (let gz = gMinZ; gz <= gMaxZ; gz += 1) {
     const row = (gz - gMinZ) * spanX;
@@ -276,7 +409,7 @@ export const solveTileEcology = (
     for (let gx = gMinX; gx <= gMaxX; gx += 1) {
       const cand = grid[row + (gx - gMinX)];
       if (!cand || !tileContains(tile, cand.wx, cand.wz)) continue;
-      if (isCandidateSuppressed(grid, cand, gMinX, gMaxX, gMinZ, gMaxZ, spanX, haloCells)) continue;
+      if (isCandidateSuppressed(grid, cand, bounds)) continue;
       out.push({
         id: `${cand.species.speciesId}:${cand.gx}:${cand.gz}`,
         speciesId: cand.species.speciesId,
