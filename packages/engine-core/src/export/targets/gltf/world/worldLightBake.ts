@@ -8,9 +8,6 @@ import {
   type VoxelFrame,
   type VoxelSampler,
 } from '../../../../lighting/voxelBounce';
-import { parseHexRgbBytes } from '../../../../textures/color';
-import { SRGB_BYTE_TO_LINEAR } from '../../../../textures/colorSpace';
-import { isActiveSeedLight } from './worldEmission';
 import {
   VOXEL_GI_BRICK_CORE,
   VOXEL_GI_BRICK_HALO,
@@ -20,6 +17,7 @@ import {
   voxelGiCellIndex,
   type VoxelGiBrick,
 } from '../../../../../../library/sdk/spec/voxelGi';
+import { SRGB_BYTE_TO_LINEAR } from '../../../../textures/colorSpace';
 import { sourceTable } from './surfaceRegistry';
 import { registerActiveChunkVolume } from './worldTerrainAo';
 import {
@@ -197,20 +195,6 @@ export const sampleQuadLightBake = (
   }
 };
 
-const sampleLayerEmission = (
-  table: ReturnType<typeof sourceTable>,
-): Map<number, readonly [number, number, number]> => {
-  const map = new Map<number, readonly [number, number, number]>();
-  for (const em of table.emissiveLayers) {
-    map.set(em.layer, [
-      em.rgb[0] * em.intensity,
-      em.rgb[1] * em.intensity,
-      em.rgb[2] * em.intensity,
-    ]);
-  }
-  return map;
-};
-
 const leafTransmittanceAt = (
   table: ReturnType<typeof sourceTable>,
   leaves: RegionLeaves,
@@ -230,7 +214,6 @@ const populateSubVoxelGi = (
   brick: VoxelGiBrick,
   vol: ChunkVoxelVolume,
   lut: Float32Array,
-  emMap: ReadonlyMap<number, readonly [number, number, number]>,
   brickMinY: number,
   cellScaleM: number,
 ): void => {
@@ -268,12 +251,6 @@ const populateSubVoxelGi = (
         brick.albedo[idx * 3 + 2] = lut[o + 2]!;
       }
     }
-    const em = emMap.get(sv.layer);
-    if (em) {
-      brick.emissive[idx * 3] = Math.max(brick.emissive[idx * 3]!, em[0]);
-      brick.emissive[idx * 3 + 1] = Math.max(brick.emissive[idx * 3 + 1]!, em[1]);
-      brick.emissive[idx * 3 + 2] = Math.max(brick.emissive[idx * 3 + 2]!, em[2]);
-    }
   }
 };
 
@@ -301,9 +278,6 @@ interface BrickCellAccum {
   albG: number;
   albB: number;
   albCount: number;
-  emR: number;
-  emG: number;
-  emB: number;
 }
 
 const accumulateCellVoxel = (
@@ -311,7 +285,6 @@ const accumulateCellVoxel = (
   vol: ChunkVoxelVolume,
   table: ReturnType<typeof sourceTable>,
   lut: Float32Array,
-  emMap: ReadonlyMap<number, readonly [number, number, number]>,
   leaves: RegionLeaves,
   vx: number,
   vy: number,
@@ -335,12 +308,6 @@ const accumulateCellVoxel = (
   acc.albG += lut[layer * 3 + 1]!;
   acc.albB += lut[layer * 3 + 2]!;
   acc.albCount += 1;
-  const em = emMap.get(layer);
-  if (em) {
-    acc.emR = Math.max(acc.emR, em[0]);
-    acc.emG = Math.max(acc.emG, em[1]);
-    acc.emB = Math.max(acc.emB, em[2]);
-  }
 };
 
 const fillBrickCell = (
@@ -348,7 +315,6 @@ const fillBrickCell = (
   vol: ChunkVoxelVolume,
   table: ReturnType<typeof sourceTable>,
   lut: Float32Array,
-  emMap: ReadonlyMap<number, readonly [number, number, number]>,
   leaves: RegionLeaves,
   px: number,
   py: number,
@@ -383,16 +349,13 @@ const fillBrickCell = (
     albG: 0,
     albB: 0,
     albCount: 0,
-    emR: 0,
-    emG: 0,
-    emB: 0,
   };
   const cVy0 = Math.max(0, vy0);
   const cVy1 = Math.min(vol.height, vy1);
   for (let vz = vz0; vz < vz1; vz += 1) {
     for (let vx = vx0; vx < vx1; vx += 1) {
       for (let vy = cVy0; vy < cVy1; vy += 1) {
-        accumulateCellVoxel(acc, vol, table, lut, emMap, leaves, vx, vy, vz);
+        accumulateCellVoxel(acc, vol, table, lut, leaves, vx, vy, vz);
       }
     }
   }
@@ -405,11 +368,6 @@ const fillBrickCell = (
     brick.albedo[bIdx * 3] = acc.albR * invAlb;
     brick.albedo[bIdx * 3 + 1] = acc.albG * invAlb;
     brick.albedo[bIdx * 3 + 2] = acc.albB * invAlb;
-  }
-  if (acc.emR > 0 || acc.emG > 0 || acc.emB > 0) {
-    brick.emissive[bIdx * 3] = acc.emR;
-    brick.emissive[bIdx * 3 + 1] = acc.emG;
-    brick.emissive[bIdx * 3 + 2] = acc.emB;
   }
 };
 
@@ -432,90 +390,12 @@ const worldLookSun = (
   };
 };
 
-const seedBrickWorldLights = (
-  brick: VoxelGiBrick,
-  product: WorldProduct,
-  brickMinY: number,
-  cellScaleM: number,
-): void => {
-  const state = product.worldState;
-  const lists = [state.nightLights, state.interiorLights ?? [], state.subterraneanLights ?? []];
-  const [minX, minZ] = [brick.boundsMin[0], brick.boundsMin[2]];
-  const [maxX, maxZ] = [brick.boundsMax[0], brick.boundsMax[2]];
-  const maxY = brickMinY + VOXEL_GI_BRICK_CORE * cellScaleM;
-  for (const list of lists) {
-    for (const light of list) {
-      if (!isActiveSeedLight(light)) continue;
-      const [lx, ly, lz] = light.position;
-      if (lx < minX || lx >= maxX || lz < minZ || lz >= maxZ || ly < brickMinY || ly >= maxY) {
-        continue;
-      }
-      const px =
-        VOXEL_GI_BRICK_HALO +
-        Math.min(VOXEL_GI_BRICK_CORE - 1, Math.floor((lx - minX) / cellScaleM));
-      const py =
-        VOXEL_GI_BRICK_HALO +
-        Math.min(VOXEL_GI_BRICK_CORE - 1, Math.floor((ly - brickMinY) / cellScaleM));
-      const pz =
-        VOXEL_GI_BRICK_HALO +
-        Math.min(VOXEL_GI_BRICK_CORE - 1, Math.floor((lz - minZ) / cellScaleM));
-      const off = voxelGiCellIndex(px, py, pz) * 3;
-      const rgb = parseHexRgbBytes(light.color);
-      if (!rgb) continue;
-      // Weight point-light bounce energy by cell coverage so coarse bricks do not wash out shadows.
-      const cellFill = Math.min(1, Math.max(0.18, (light.radius / Math.max(1, cellScaleM)) * 0.25));
-      const gain = Math.min(12, Math.max(0, light.intensity) * cellFill);
-      brick.emissive[off] = Math.max(brick.emissive[off]!, SRGB_BYTE_TO_LINEAR[rgb[0]]! * gain);
-      brick.emissive[off + 1] = Math.max(
-        brick.emissive[off + 1]!,
-        SRGB_BYTE_TO_LINEAR[rgb[1]]! * gain,
-      );
-      brick.emissive[off + 2] = Math.max(
-        brick.emissive[off + 2]!,
-        SRGB_BYTE_TO_LINEAR[rgb[2]]! * gain,
-      );
-    }
-  }
-};
-
-const seedBrickStampedEmitters = (
-  brick: VoxelGiBrick,
-  vol: ChunkVoxelVolume,
-  product: WorldProduct,
-  emMap: ReadonlyMap<number, readonly [number, number, number]>,
-  brickMinY: number,
-  cellScaleM: number,
-): void => {
-  if (vol.lightEmitters.size === 0) return;
-  const fallback = product.look.blockLightRgb;
-  const maxY = brickMinY + VOXEL_GI_BRICK_CORE * cellScaleM;
-  for (const idx of vol.lightEmitters) {
-    const ly = idx % vol.height;
-    const col = (idx - ly) / vol.height;
-    const pxV = col % vol.stride;
-    const pzV = (col - pxV) / vol.stride;
-    const wy = vol.minY + (ly + 0.5) * vol.stepY;
-    if (wy < brickMinY || wy >= maxY) continue;
-    const cx = Math.max(0, Math.min(vol.n - 1, pxV - 1));
-    const cz = Math.max(0, Math.min(vol.n - 1, pzV - 1));
-    const px = VOXEL_GI_BRICK_HALO + Math.floor((cx / Math.max(1, vol.n)) * VOXEL_GI_BRICK_CORE);
-    const py =
-      VOXEL_GI_BRICK_HALO +
-      Math.min(VOXEL_GI_BRICK_CORE - 1, Math.floor((wy - brickMinY) / cellScaleM));
-    const pz = VOXEL_GI_BRICK_HALO + Math.floor((cz / Math.max(1, vol.n)) * VOXEL_GI_BRICK_CORE);
-    const layer = vol.layers[idx]! - 1;
-    const em = emMap.get(layer) ?? fallback;
-    const off = voxelGiCellIndex(px, py, pz) * 3;
-    brick.emissive[off] = Math.max(brick.emissive[off]!, em[0]);
-    brick.emissive[off + 1] = Math.max(brick.emissive[off + 1]!, em[1]);
-    brick.emissive[off + 2] = Math.max(brick.emissive[off + 2]!, em[2]);
-  }
-};
-
 /**
  * Derives deterministic haloed `VoxelGiBrick` slices aligned to the canonical brick grid
  * (`brickSpan = VOXEL_GI_BRICK_CORE * cellScaleM`) from occupied voxels, subvoxel coverage,
- * foliage transmittance, linear albedo, real world sun, and real emissive/light sources.
+ * foliage transmittance, linear albedo, and real world sun. Direct lamp and window light is
+ * NOT baked into static coarse bricks (it comes once from dynamic runtime PointLights and
+ * scheduled emissive materials).
  */
 const bakeChunkGiBricks = (
   vol: ChunkVoxelVolume,
@@ -530,7 +410,6 @@ const bakeChunkGiBricks = (
   const cyMax = Math.floor((volTopY - 1e-6) / Math.max(1e-6, spanM));
   const table = sourceTable(product);
   const lut = layerAlbedo(product);
-  const emMap = sampleLayerEmission(table);
   const sun = worldLookSun(product);
   const stride = VOXEL_GI_BRICK_STRIDE;
   const xRanges = Array.from({ length: stride }, (_, px) => brickAxisSpan(px, vol.n, vol.stride));
@@ -559,26 +438,11 @@ const bakeChunkGiBricks = (
       for (let px = 0; px < stride; px += 1) {
         const vxRange = xRanges[px]!;
         for (let py = 0; py < stride; py += 1) {
-          fillBrickCell(
-            brick,
-            vol,
-            table,
-            lut,
-            emMap,
-            leaves,
-            px,
-            py,
-            pz,
-            vxRange,
-            yRanges[py]!,
-            vzRange,
-          );
+          fillBrickCell(brick, vol, table, lut, leaves, px, py, pz, vxRange, yRanges[py]!, vzRange);
         }
       }
     }
-    populateSubVoxelGi(brick, vol, lut, emMap, brickMinY, cellScaleM);
-    seedBrickStampedEmitters(brick, vol, product, emMap, brickMinY, cellScaleM);
-    seedBrickWorldLights(brick, product, brickMinY, cellScaleM);
+    populateSubVoxelGi(brick, vol, lut, brickMinY, cellScaleM);
     solveVoxelGiBrick(brick, 'high', sun.dir, sun.rgb, 1);
     bricks.push(brick);
   }
