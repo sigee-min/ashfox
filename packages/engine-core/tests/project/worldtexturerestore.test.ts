@@ -225,6 +225,7 @@ const run = async (): Promise<void> => {
   );
   const split = await runBrowserModule<{ readonly ok: number }>(
     `import * as THREE from 'three';
+    import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
     import { bindWorldRootPom, createSha256, getSharedTextureKey, getTextureReloadDescriptor, openWorldDelivery, registerSharedTextures, releaseSharedTextures } from './packages/library/sdk/three/adapters/v185';
     import { WORLD_DELIVERY_FORMAT, WORLD_DELIVERY_VERSION, worldDeliveryGenerationPayload, worldDeliveryPartPath } from './packages/library/sdk/spec/worldDelivery';
     import { loadGlbFromCache } from './packages/render-core/src/glbCache';
@@ -431,6 +432,64 @@ const run = async (): Promise<void> => {
         bParts = 0; ok(await hs0.readEntryBytes('s.bin').then(() => false, (e) => /staging cap/i.test(String(e))), 'stage0 cap'); eq(bParts, 0, 'stage0 no part fetch'); hs0.dispose();
         const hs1 = await openWorldDelivery(base + 'delivery.json', { fetchFn: sFetch, maxStagingBytes: 1, maxConcurrency: 2 });
         bParts = 0; eq(Array.from(await hs1.readEntryBytes('s.bin')).join(','), '1,2', 'stage1 bytes'); ok(bParts === 2 && hs1.stats().peakStagingBytes <= 1, 'stage1 cap ' + hs1.stats().peakStagingBytes); hs1.dispose();
+        // #3687: Preserve per-slot UV transforms, zero scale, equivalence, and lifetimes across shared loads/releases.
+        const qC = new OffscreenCanvas(4, 4), qX = qC.getContext('2d')!;
+        [['rgb(255,0,0)', 0, 0], ['rgb(0,255,0)', 2, 0], ['rgb(0,0,255)', 0, 2], ['rgb(255,255,0)', 2, 2]].forEach(([f, x, y]) => { qX.fillStyle = String(f); qX.fillRect(+x, +y, 2, 2); });
+        const qPng = new Uint8Array(await (await qC.convertToBlob({ type: 'image/png' })).arrayBuffer());
+        const mkTxGlb = (materials: any[], uri: string) => {
+          const jb = new TextEncoder().encode(JSON.stringify({ asset: { version: '2.0' }, extensionsUsed: ['KHR_texture_transform'], scene: 0, scenes: [{ nodes: materials.map((_, i) => i) }], nodes: materials.map((_, i) => ({ mesh: i })), meshes: materials.map((_, i) => ({ primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 1, TEXCOORD_1: 1 }, material: i }] })), materials, textures: [{ source: 0, sampler: 0 }], images: [{ uri }], samplers: [{ magFilter: 9728, minFilter: 9728, wrapS: 10497, wrapT: 10497 }], accessors: [{ bufferView: 0, componentType: 5126, count: 4, type: 'VEC3', min: [-1,-1,0], max: [1,1,0] }, { bufferView: 1, componentType: 5126, count: 4, type: 'VEC2', min: [0,0], max: [1,1] }, { bufferView: 2, componentType: 5123, count: 6, type: 'SCALAR' }], bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 48 }, { buffer: 0, byteOffset: 48, byteLength: 32 }, { buffer: 0, byteOffset: 80, byteLength: 12 }], buffers: [{ byteLength: 92 }] }));
+          const jl = jb.length + ((4 - (jb.length % 4)) % 4), out = new Uint8Array(12 + 8 + jl + 8 + 92), dv = new DataView(out.buffer);
+          dv.setUint32(0, 0x46546c67, true); dv.setUint32(4, 2, true); dv.setUint32(8, out.length, true); dv.setUint32(12, jl, true); dv.setUint32(16, 0x4e4f534a, true);
+          out.set(jb, 20); out.fill(0x20, 20 + jb.length, 20 + jl); dv.setUint32(20 + jl, 92, true); dv.setUint32(24 + jl, 0x004e4942, true);
+          new Float32Array(out.buffer, 28 + jl, 12).set([-1,-1,0, 1,-1,0, 1,1,0, -1,1,0]); new Float32Array(out.buffer, 28 + jl + 48, 8).set([0,0, 1,0, 1,1, 0,1]); new Uint16Array(out.buffer, 28 + jl + 80, 6).set([0,1,2, 0,2,3]); return out.buffer;
+        };
+        const mTx = { pbrMetallicRoughness: { baseColorTexture: { index: 0, extensions: { KHR_texture_transform: { offset: [0.0625, 0.0556], scale: [0, 0] } } } } };
+        const mAlt = { pbrMetallicRoughness: { baseColorTexture: { index: 0, extensions: { KHR_texture_transform: { offset: [0.55, 0.05], scale: [0, 0] } } } } };
+        const mCh1 = { pbrMetallicRoughness: { baseColorTexture: { index: 0, texCoord: 1 } } };
+        const mIdE = { pbrMetallicRoughness: { baseColorFactor: [0, 0, 0, 1] }, emissiveFactor: [1, 1, 1], emissiveTexture: { index: 0 } };
+        const mIdM = { pbrMetallicRoughness: { metallicRoughnessTexture: { index: 0 } } };
+        const mIdB = { pbrMetallicRoughness: { baseColorTexture: { index: 0 } } };
+        const uvR = new THREE.WebGLRenderer({ antialias: false }), uvC = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 10), uvG = gl(uvR), uvS = new THREE.Scene(), uvGeo = new THREE.PlaneGeometry(2, 2); uvR.setSize(4, 4, false); uvC.position.z = 1;
+        const samplePx = (t: THREE.Texture) => { const bm = new THREE.MeshBasicMaterial({ map: t }), mm = new THREE.Mesh(uvGeo, bm), p = new Uint8Array(4), rd = (x: number, y: number) => (uvG.readPixels(x, y, 1, 1, uvG.RGBA, uvG.UNSIGNED_BYTE, p), Array.from(p).slice(0, 3).join(',')); uvS.add(mm); uvR.render(uvS, uvC); uvS.remove(mm); bm.dispose(); return [rd(0, 0), rd(3, 0), rd(0, 3), rd(3, 3)].join('|'); };
+        const uvPrev = globalThis.fetch;
+        try {
+          const matOf = (s: THREE.Object3D, i = 0) => (s.children[i] as THREE.Mesh).material as THREE.MeshStandardMaterial;
+          const idPx = '255,0,0|0,255,0|0,0,255|255,255,0', txPx = '255,0,0|255,0,0|255,0,0|255,0,0', altPx = '0,255,0|0,255,0|0,255,0|0,255,0';
+          for (const [mode, relTxFirst] of [['tx_first', true], ['id_first', false], ['concurrent', true], ['same_root', false]] as const) {
+            const uri = 'https://ashfox.invalid/uv3687/' + mode + '.png'; let qHits = 0;
+            globalThis.fetch = async (u, init) => String(u) === uri ? (qHits++, new Response(qPng, { status: 200, headers: { 'content-type': 'image/png' } })) : uvPrev(u, init);
+            const ld = registerSharedTextures(new GLTFLoader()), m0 = uvR.info.memory.textures;
+            let sA!: THREE.Object3D, sB!: THREE.Object3D, m1!: THREE.MeshStandardMaterial, m2!: THREE.MeshStandardMaterial;
+            if (mode === 'tx_first') { sA = (await ld.parseAsync(mkTxGlb([mTx], uri), '')).scene; sB = (await ld.parseAsync(mkTxGlb([mIdE], uri), '')).scene; m1 = matOf(sA); m2 = matOf(sB); }
+            else if (mode === 'id_first') { sB = (await ld.parseAsync(mkTxGlb([mIdE], uri), '')).scene; sA = (await ld.parseAsync(mkTxGlb([mTx], uri), '')).scene; m1 = matOf(sA); m2 = matOf(sB); }
+            else if (mode === 'concurrent') { const [ga, gb] = await Promise.all([ld.parseAsync(mkTxGlb([mTx], uri), ''), ld.parseAsync(mkTxGlb([mIdE], uri), '')]); sA = ga.scene; sB = gb.scene; m1 = matOf(sA); m2 = matOf(sB); }
+            else { sA = (await ld.parseAsync(mkTxGlb([mTx, mIdE], uri), '')).scene; sB = sA; m1 = matOf(sA, 0); m2 = matOf(sA, 1); }
+            eq(qHits, 1, mode + ' single fetch'); ok(m1.map!.source === m2.emissiveMap!.source && m1.map !== m2.emissiveMap, mode + ' source shared distinct view');
+            eq([m1.map!.offset.x.toFixed(4), m1.map!.offset.y.toFixed(4), m1.map!.repeat.x, m1.map!.repeat.y].join(','), '0.0625,0.0556,0,0', mode + ' tx uv');
+            eq([m2.emissiveMap!.offset.x, m2.emissiveMap!.offset.y, m2.emissiveMap!.repeat.x, m2.emissiveMap!.repeat.y].join(','), '0,0,1,1', mode + ' id uv');
+            eq(samplePx(m1.map!), txPx, mode + ' tx px'); eq(samplePx(m2.emissiveMap!), idPx, mode + ' id px'); eq(uvR.info.memory.textures - m0, 1, mode + ' single GPU upload');
+            if (mode === 'tx_first') {
+              const sX = (await ld.parseAsync(mkTxGlb([mAlt, mCh1, mIdB], uri), '')).scene, sM = (await ld.parseAsync(mkTxGlb([mIdM], uri), '')).scene;
+              const mA = matOf(sX, 0), mC = matOf(sX, 1), mB = matOf(sX, 2), mM = matOf(sM);
+              eq(qHits, 1, 'extra no fetch'); ok(mB.map === m2.emissiveMap, 'equal srgb id views shared'); ok(mM.roughnessMap !== mB.map && mM.roughnessMap!.colorSpace === '', 'colorSpace isolated');
+              ok(mC.map !== mB.map && mC.map!.channel === 1, 'channel isolated'); ok(mA.map !== m1.map && samplePx(mA.map!) === altPx, 'alt tx isolated');
+              samplePx(mM.roughnessMap!); eq(uvR.info.memory.textures - m0, 2, 'only colorSpace adds GPU upload'); releaseSharedTextures(sX); releaseSharedTextures(sM);
+            }
+            if (mode !== 'same_root') {
+              releaseSharedTextures(relTxFirst ? sA : sB); releaseSharedTextures(relTxFirst ? sA : sB);
+              eq(samplePx(relTxFirst ? m2.emissiveMap! : m1.map!), relTxFirst ? idPx : txPx, mode + ' survivor px');
+              if (mode === 'tx_first') { await loseRestore(uvR); eq(samplePx(m2.emissiveMap!), idPx, 'ctx restore px'); eq(uvG.getError(), 0, 'ctx restore glErr'); }
+              releaseSharedTextures(relTxFirst ? sB : sA); releaseSharedTextures(relTxFirst ? sB : sA);
+            } else { releaseSharedTextures(sA); releaseSharedTextures(sA); }
+            const sR = (await ld.parseAsync(mkTxGlb([mIdE], uri), '')).scene; eq(qHits, 2, mode + ' reload fetches once'); eq(samplePx(matOf(sR).emissiveMap!), idPx, mode + ' reload px'); releaseSharedTextures(sR);
+          }
+          const eUri = 'https://ashfox.invalid/uv3687/mat.png'; globalThis.fetch = async (u, init) => String(u) === eUri ? new Response(qPng, { status: 200, headers: { 'content-type': 'image/png' } }) : uvPrev(u, init);
+          const mLd = new GLTFLoader();
+          mLd.register(() => ({ name: 'manual_mat', afterRoot: (res: any) => { const em = matOf(res.scene).emissiveMap!; em.matrixAutoUpdate = false; em.matrix.makeTranslation(0.55, 0.05); } }));
+          registerSharedTextures(mLd);
+          const gM = (await mLd.parseAsync(mkTxGlb([mIdE], eUri), '')).scene, gN = (await registerSharedTextures(new GLTFLoader()).parseAsync(mkTxGlb([mIdE], eUri), '')).scene;
+          ok(matOf(gM).emissiveMap !== matOf(gN).emissiveMap && matOf(gM).emissiveMap!.matrixAutoUpdate === false, 'matrixAutoUpdate isolated'); releaseSharedTextures(gM); releaseSharedTextures(gN);
+        } finally { globalThis.fetch = uvPrev; uvGeo.dispose(); uvR.dispose(); uvR.forceContextLoss(); }
         eq(bmpClosed, bmpOpen, 'balanced bitmaps'); eq(liveBlobs.size, 0, 'final blobs'); return { ok: 1 };
       } finally { globalThis.fetch = oFetch; globalThis.createImageBitmap = oCib; URL.createObjectURL = oCu; URL.revokeObjectURL = oRu; THREE.Cache.enabled = prevCache; }
     }`,

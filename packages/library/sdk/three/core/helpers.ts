@@ -473,77 +473,9 @@ export function computeWorldFrustumPlanes(root?: THREE.Object3D | null): {
   return { near: 0.25, far: Math.max(size * 6, horizonRadius * 1.25), size };
 }
 
-export interface SharedTexSourceMap {
-  readonly keyOf: WeakMap<THREE.Texture, string>;
-  readonly bySource: WeakMap<THREE.Source<unknown>, Map<string, THREE.Texture>>;
-  readonly txSig: WeakMap<THREE.Texture, string>;
-}
-
-const SHARED_TEX_SLOTS = [
-  'map',
-  'metalnessMap',
-  'roughnessMap',
-  'normalMap',
-  'emissiveMap',
-  'aoMap',
-] as const;
-
-export const texTransformSig = (t: THREE.Texture): string =>
-  `${t.repeat.x},${t.repeat.y},${t.offset.x},${t.offset.y},${t.center.x},${t.center.y},${t.rotation},${t.channel},${t.colorSpace}`;
-
 export const texSamplerSig = (t: THREE.Texture): string =>
   `${t.magFilter},${t.minFilter},${t.wrapS},${t.wrapT},${t.flipY ? 1 : 0}`;
 
-const reconcileSlotTex = (
-  mat: THREE.MeshStandardMaterial,
-  slot: (typeof SHARED_TEX_SLOTS)[number],
-  st: SharedTexSourceMap,
-): void => {
-  const val = mat[slot];
-  if (!val?.isTexture || st.keyOf.has(val) || !val.source) return;
-  const orig = st.bySource.get(val.source)?.get(texSamplerSig(val));
-  if (!orig) return;
-  const sig = texTransformSig(val);
-  const prev = st.txSig.get(orig);
-  if (prev !== undefined && prev !== sig) return;
-  if (prev === undefined) {
-    orig.repeat.copy(val.repeat);
-    orig.offset.copy(val.offset);
-    orig.center.copy(val.center);
-    orig.rotation = val.rotation;
-    orig.channel = val.channel;
-    orig.colorSpace = val.colorSpace;
-    orig.matrixAutoUpdate = val.matrixAutoUpdate;
-    st.txSig.set(orig, sig);
-  }
-  mat[slot] = orig;
-  val.dispose();
-};
-
-export function reconcileSharedTexClones(
-  scene: THREE.Object3D | undefined,
-  st: SharedTexSourceMap,
-): void {
-  if (!scene) return;
-  const mats: THREE.MeshStandardMaterial[] = [];
-  scene.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-      mats.push(mat as THREE.MeshStandardMaterial);
-    }
-  });
-  // Pass 1: lock transforms of textures used directly so KHR_texture_transform clones cannot overwrite them.
-  for (const mat of mats) {
-    for (const slot of SHARED_TEX_SLOTS) {
-      const val = mat[slot];
-      if (val?.isTexture && st.keyOf.has(val) && !st.txSig.has(val)) {
-        st.txSig.set(val, texTransformSig(val));
-      }
-    }
-  }
-  // Pass 2: deduplicate cloned texture wrappers only when source, sampler and UV transform match.
-  for (const mat of mats) {
-    for (const slot of SHARED_TEX_SLOTS) reconcileSlotTex(mat, slot, st);
-  }
-}
+/** Canonical view equivalence key: sampler, UV channel, transform, matrix behavior and color space. */
+export const texViewSig = (t: THREE.Texture): string =>
+  `${t.magFilter},${t.minFilter},${t.wrapS},${t.wrapT},${t.flipY ? 1 : 0},${t.anisotropy},${t.generateMipmaps ? 1 : 0},${t.premultiplyAlpha ? 1 : 0},${t.unpackAlignment}|${t.channel}|${t.repeat.x},${t.repeat.y},${t.offset.x},${t.offset.y},${t.center.x},${t.center.y},${t.rotation}|${t.matrixAutoUpdate ? '1' : `0:${t.matrix.elements.join(',')}`}|${t.colorSpace}`;
