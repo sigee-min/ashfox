@@ -32,6 +32,7 @@ const seam = (a: ReturnType<typeof ev>, b: ReturnType<typeof ev>, dx: number) =>
     const [i, j] = dx ? [k * 9 + 8, k * 9] : [72 + k, k];
     assert.ok(eq(a.e.heights[i]!, b.e.heights[j]!, Q.height));
     assert.ok(eq(a.w.waterLevel[i]!, b.w.waterLevel[j]!, Q.water));
+    assert.ok(eq(a.w.waterDepth[i]!, b.w.waterDepth[j]!, Q.water));
     assert.ok(eq(a.w.flowX[i]!, b.w.flowX[j]!, Q.flow) && eq(a.w.flowZ[i]!, b.w.flowZ[j]!, Q.flow));
     for (let u = 0; u < 3; u++)
       assert.ok(eq(a.e.normals[i * 3 + u]!, b.e.normals[j * 3 + u]!, Q.normal));
@@ -56,7 +57,10 @@ const run = async (): Promise<void> => {
     for (const z of [-1, 0])
       (seam(fwd.get(`${x},${z}`)!, fwd.get(`${x + 1},${z}`)!, 1),
         seam(fwd.get(`${x},${z}`)!, fwd.get(`${x},${z + 1}`)!, 0));
-  const st = { lo: 1, hi: 0, ret: 0, dep: 0, lk: 0, rv: 0, dp: 0, wE: 0, sE: 0, sk: 0, up: 0 };
+  const st = {
+    ...{ lo: 1, hi: 0, ret: 0, dep: 0, lk: 0, rv: 0 },
+    ...{ rn: 0, dp: 0, wE: 0, sE: 0, sk: 0, up: 0 },
+  };
   for (const [x, z] of cs) {
     const { e, w, c } = fwd.get(`${x},${z}`)!;
     assert.ok(e.stats.maxReadRadius <= 1 && !w.stats.maxReadRadius && !c.stats.maxReadRadius);
@@ -69,6 +73,11 @@ const run = async (): Promise<void> => {
       st.dep = Math.max(st.dep, e.deltaDeposit[i]!);
       st.lk = Math.max(st.lk, w.lakeMask[i]!);
       st.rv = Math.max(st.rv, w.riverMask[i]!);
+      st.rn += w.riverMask[i]! > 0 ? 1 : 0;
+      if (w.oceanMask[i] || w.lakeMask[i] || w.riverMask[i]! > 0)
+        assert.ok(
+          w.waterDepth[i]! >= 0 && eq(w.waterLevel[i]! - e.heights[i]!, w.waterDepth[i]!, Q.water),
+        );
       st.dp = Math.max(st.dp, 1 - e.normals[i * 3 + 1]!);
       st.sk += w.hasDownhillExit[i] ? 0 : 1;
       const ws = c.biomeWeights.subarray(i * 6, i * 6 + 6).reduce((p, q) => p + q, 0);
@@ -83,8 +92,30 @@ const run = async (): Promise<void> => {
     }
   }
   assert.ok(fAt(28, 44) > fAt(28, 28) && st.lo < 0.45 && st.hi > 0.85 && st.ret > 0);
-  assert.ok(st.dep > 0 && st.lk === 1 && st.rv > 0.5 && st.dp > 0.15);
+  assert.ok(st.dep > 0 && st.lk === 1 && st.rv > 0.5 && st.rn > 0 && st.dp > 0.15);
   assert.ok(st.wE <= 1e-9 && st.sE <= 1e-9 && !st.sk && !st.up);
+  const [f4, baseE] = [(v: number) => new Float32Array(4).fill(v), fwd.get('0,0')!.e];
+  const lay = { ...baseE.layout, halo: 0, tileVerts: 2, padSize: 2, padCount: 4, coreCount: 4 };
+  const sCfg = { seed: 1, cellSize: 2, tileCells: 1, halo: 0, seaLevel: 0 };
+  const rows = [
+    [10, 10, 16, 0, 0, 0, 0.5, 10.65, 0.65],
+    [10, 10.2, 16, 0, 0, 0, 0.5, 10.65, 0.65],
+    [10, 10.2, 0, 0, 0, 0, 0, 10, 0],
+    [10, 10, 3.9, 0, 0, 0, 0, 10, 0],
+    [10, 10, 16, 1, 0, 0, 0, 10, 0],
+    [-2, 10, 16, 0, 1, 0, 0, 0, 2],
+    [10, 11, 16, 0, 0, 1, 0, 11, 1],
+  ] as const;
+  for (const [bed, spill, flux, div, oc, lk, rv, lv, dp] of rows) {
+    const sR = { ...sum, minX: 0, minZ: 0, step: 8, width: 2, height: 2, sampleCount: 4 };
+    const divM = new Uint8Array(4).fill(div);
+    const sumR = { ...sR, spillLevel: f4(spill), flux: f4(flux), divideMask: divM };
+    const eR = { ...baseE, layout: lay, heights: f4(bed), surfaceFlux: f4(flux) };
+    const wR = W.evaluateWaterTile(eR, sumR, sCfg, 4);
+    assert.deepEqual([wR.oceanMask[0], wR.lakeMask[0], wR.riverMask[0]], [oc, lk, rv]);
+    assert.ok(eq(wR.waterLevel[0]!, lv, Q.water) && eq(wR.waterDepth[0]!, dp, Q.water));
+    assert.ok(wR.waterDepth[0]! >= 0 && eq(wR.waterLevel[0]! - bed, wR.waterDepth[0]!, Q.water));
+  }
   const [b, r] = [ev(spBig, sumBig, 0, 0), fwd.get('0,0')!];
   const stat = (t: ReturnType<typeof ev>) => `${t.m.stats.sampleCount}|${t.e.stats.scratchBytes}`;
   assert.equal(stat(b), stat(r));
