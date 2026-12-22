@@ -194,6 +194,65 @@ const run = async (): Promise<void> => {
   const iF = W.updatePcgRegionCache(s4, sF, new Map([['-10,12', t4]]), [q4]);
   assert.ok(s4.macroSummary.digest === sF.macroSummary.digest && s4.digest !== sF.digest);
   assert.deepEqual(dOf(iF.tiles), dOf(W.evaluatePcgRegion(sF, [q4])));
+  const cA = new Map([['0,0', cold0]]);
+  const pEq = (t: W.PcgRegionTile, c: W.PcgRegionTile) =>
+    assert.deepEqual(
+      [t.tileVerts, t.heightField.heights, t.seams, t.supportDigest, t.outputDigest],
+      [c.tileVerts, c.heightField.heights, c.seams, c.supportDigest, c.outputDigest],
+    );
+  const pBas = W.createPcgRegionPlan(
+    mk(-16, [{ kind: 'basin', cx: 4, cz: 4, radius: 2, relief: 5 }]),
+  );
+  const pRes = W.createPcgRegionPlan({
+    ...mk(-16),
+    tileConfig: { ...CFG, tileCells: 16, cellSize: 1 },
+  });
+  const pSeed = W.createPcgRegionPlan({ ...mk(-16), tileConfig: { ...CFG, seed: 999 } });
+  assert.equal(plan.macroSummary.digest, pBas.macroSummary.digest);
+  for (const [p, why] of [
+    [pRes, 'config'],
+    [pSeed, 'config'],
+    [pBas, 'macro_upstream'],
+  ] as const) {
+    const r = W.updatePcgRegionCache(p, p, cA, [c0]);
+    assert.deepEqual([r.rebuiltKeys, r.reusedKeys, r.closure.reasons['0,0']], [['0,0'], [], [why]]);
+    pEq(r.tiles[0]!, W.evaluatePcgTile(p, c0));
+  }
+  const [c1, bReads] = [{ tx: 1, tz: 1 }, [] as W.PcgReadEvent[]];
+  const bas1 = W.evaluatePcgTile(pBas, c1);
+  const mixB = new Map([
+    ['0,0', cold0],
+    ['1,1', bas1],
+  ]);
+  const mx = W.updatePcgRegionCache(pBas, pBas, mixB, [c1, c0], { onRead: (e) => bReads.push(e) });
+  assert.deepEqual(
+    [mx.rebuiltKeys, mx.reusedKeys, mx.closure.reasons['0,0']],
+    [['0,0'], ['1,1'], ['macro_upstream']],
+  );
+  assert.ok(mx.cache.get('1,1') === bas1 && bReads.every((e) => kOf(e) === '0,0' && e.radius <= 1));
+  const [ab, coldBas] = [
+    W.updatePcgRegionCache(plan, pBas, cache0, [...cs].reverse()),
+    W.evaluatePcgRegion(pBas, cs),
+  ];
+  assert.deepEqual([ab.rebuiltKeys, ab.reusedKeys.length], [['-1,-1', '0,-1', '-1,0', '0,0'], 12]);
+  assert.ok(ab.reusedKeys.every((key) => ab.cache.get(key) === cache0.get(key)));
+  assert.ok(ab.rebuiltKeys.every((key) => ab.closure.reasons[key]?.includes('macro_upstream')));
+  ab.tiles.forEach((t, i) => pEq(t, coldBas[i]!));
+  for (const [f, why] of [
+    ['config', 'config'],
+    ['macroInputs', 'macro_upstream'],
+    ['macroPad', 'macro_upstream'],
+    ['combined', 'config'],
+  ] as const) {
+    const r = W.updatePcgRegionCache(
+      plan,
+      plan,
+      new Map([['0,0', { ...cold0, supportDigest: { ...cold0.supportDigest, [f]: '' } }]]),
+      [c0],
+    );
+    assert.deepEqual([r.rebuiltKeys, r.reusedKeys, r.closure.reasons['0,0']], [['0,0'], [], [why]]);
+    pEq(r.tiles[0]!, cold0);
+  }
   console.log('pcg region tests ok');
 };
 registerTest(run());

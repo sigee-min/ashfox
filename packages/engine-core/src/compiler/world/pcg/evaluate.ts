@@ -28,6 +28,7 @@ import {
   assertSupportedRadius,
   collectOneRingIds,
   digestCanonical,
+  macroFeatureSupportDigest,
 } from './plan';
 import { solveRouteField } from './routes';
 import { type PcgWaterTile, evaluateWaterTile, resolveRiverFluxThreshold } from './water';
@@ -72,7 +73,9 @@ export const resolvePcgEvaluateOptions = (
 };
 
 export interface PcgSupportDigest {
+  readonly config: string;
   readonly macroPad: string;
+  readonly macroInputs: string;
   readonly summary: string;
   readonly routes: string;
   readonly parcels: string;
@@ -404,6 +407,34 @@ export const computeOneRingSupportDigests = (
   archetypes: archetypeSupportDigest(plan, ids.parcelIds.length),
 });
 
+/** Combines individual support digests into the canonical per-tile combined provenance hash. */
+export const combineSupportDigest = (
+  coord: PcgFieldTileCoord,
+  config: string,
+  macroPad: string,
+  summary: string,
+  oneRing: Pick<PcgSupportDigest, 'routes' | 'parcels' | 'caves' | 'archetypes'>,
+  ecology: string,
+  water: string,
+): string =>
+  pcgSha256Hex(
+    UTF8.encode(
+      [
+        coord.tx,
+        coord.tz,
+        config,
+        macroPad,
+        summary,
+        oneRing.routes,
+        oneRing.parcels,
+        oneRing.caves,
+        ecology,
+        oneRing.archetypes,
+        water,
+      ].join('|'),
+    ),
+  );
+
 const computeTileDigests = (
   plan: PcgRegionPlan,
   coord: PcgFieldTileCoord,
@@ -426,7 +457,9 @@ const computeTileDigests = (
 ): { readonly supportDigest: PcgSupportDigest; readonly outputDigest: string } => {
   const oneRing = computeOneRingSupportDigests(plan, ids);
   const supportDigest: PcgSupportDigest = {
+    config: plan.inputDigests.config,
     macroPad: macroDigest,
+    macroInputs: macroFeatureSupportDigest(plan, coord),
     summary: plan.inputDigests.macroSummary,
     routes: oneRing.routes,
     parcels: oneRing.parcels,
@@ -434,22 +467,14 @@ const computeTileDigests = (
     ecology: plan.inputDigests.species,
     archetypes: oneRing.archetypes,
     water: waterInputDigest,
-    combined: pcgSha256Hex(
-      UTF8.encode(
-        [
-          coord.tx,
-          coord.tz,
-          plan.inputDigests.config,
-          macroDigest,
-          plan.inputDigests.macroSummary,
-          oneRing.routes,
-          oneRing.parcels,
-          oneRing.caves,
-          plan.inputDigests.species,
-          oneRing.archetypes,
-          waterInputDigest,
-        ].join('|'),
-      ),
+    combined: combineSupportDigest(
+      coord,
+      plan.inputDigests.config,
+      macroDigest,
+      plan.inputDigests.macroSummary,
+      oneRing,
+      plan.inputDigests.species,
+      waterInputDigest,
     ),
   };
   const outputDigest = pcgSha256Hex(
