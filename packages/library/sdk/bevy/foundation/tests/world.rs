@@ -132,25 +132,68 @@ fn async_manifests_malformed_reload_cancel_and_cleanup() {
         .clone();
     let w0 = a.world().resource::<Assets<Wm>>().get(&wh).unwrap();
     assert!(w0.default_stage.is_none() && w0.camera_spawn.is_none());
-    put("ok.world.json", &ws);
-    let kw = k("w");
+    // Verdicts verified via Node running readWorldManifest (spec/worldManifest.ts).
+    let ts = |s: &str| format!(r#""timeStages":[{s}]"#);
+    let col = |k, v| ts(&format!(r#"{{"stage":"dawn","{k}":{v}}}"#));
+    let sb = [
+        (
+            r#""urbanStageLighting":"false""#.into(),
+            "urbanstagelighting",
+        ),
+        (r#""timeStages":{}"#.into(), "timestages must be a list"),
+        (ts(r#"{"stage":"bogus"}"#), "timestages[0].stage"),
+        (ts(r#"{"stage":"noon"},{}"#), "timestages[1].stage"),
+        (ts("null"), "timestages[0].stage"),
+        (ts(r#""noon""#), "timestages[0].stage"),
+        (col("skyColor", r##""#fff""##), "[0].skycolor"),
+        (col("horizonColor", r#""123456""#), "[0].horizoncolor"),
+        (col("fogColor", r##""#12345g""##), "[0].fogcolor"),
+        (col("skyColor", r##""#12345678""##), "[0].skycolor"),
+        (col("fogColor", "null"), "[0].fogcolor"),
+    ];
+    let ex = r##","urbanStageLighting":true,"extra":"ok","timeStages":[{"stage":"dawn","skyColor":"#1a2B3c","horizonColor":"#000000","fogColor":"#FFFFFF"}]"##;
+    let (kw, kw2) = (k("w"), k("w2"));
+    put(
+        "ok.world.json",
+        &ws.replace(r#""noon"}"#, &format!(r#""noon"{ex}}}"#)),
+    );
+    put(
+        "ok2.world.json",
+        &W.replace(
+            ",\"chunks\"",
+            &format!(r#","worldState":{{"extra":"ok"{ex}}},"chunks""#),
+        ),
+    );
     let okh = rq::<Wm>(&mut a, &kw, "ok.world.json").handle;
-    wt(&mut a, |x| dn(x, &kw));
-    let wok = a.world().resource::<Assets<Wm>>().get(&okh).unwrap();
+    let ok2h = rq::<Wm>(&mut a, &kw2, "ok2.world.json").handle;
+    wt(&mut a, |x| dn(x, &kw) && dn(x, &kw2));
+    let wms = a.world().resource::<Assets<Wm>>();
+    let (wok, wok2) = (wms.get(&okh).unwrap(), wms.get(&ok2h).unwrap());
     let sp = wok.camera_spawn.as_ref().unwrap();
     assert!(
         wok.default_stage == Some("noon")
+            && wok2.default_stage.is_none()
             && sp.fov_deg == 60.0
             && sp.camera.fov == 60.0
             && sp.camera.view_kind == "world_spawn"
     );
-    for (i, &(p, kd, f, t, err)) in bad.iter().enumerate() {
-        put(p, &[M, W, C, M2, &ws][kd].replace(f, t));
+    let ds = [r#""defaultStage":"noon","#, ""];
+    let sb_it = ds.iter().enumerate().flat_map(|(di, pre)| {
+        sb.iter().enumerate().map(move |(si, (b, e))| {
+            let t = format!(r#","worldState":{{{pre}{b}}},"chunks""#);
+            (format!("s{di}_{si}.world.json"), 1, ",\"chunks\"", t, *e)
+        })
+    });
+    let base_it = bad
+        .iter()
+        .map(|&(p, kd, f, t, e)| (p.into(), kd, f, t.into(), e));
+    for (i, (p, kd, f, t, err)) in base_it.chain(sb_it).enumerate() {
+        put(&p, &[M, W, C, M2, &ws][kd].replace(f, &t));
         let bk = k(&format!("b{i}"));
         match kd {
-            1 | 4 => drop(rq::<Wm>(&mut a, &bk, p)),
-            2 => drop(rq::<Cm>(&mut a, &bk, p)),
-            _ => drop(rq::<Gm>(&mut a, &bk, p)),
+            1 | 4 => drop(rq::<Wm>(&mut a, &bk, &p)),
+            2 => drop(rq::<Cm>(&mut a, &bk, &p)),
+            _ => drop(rq::<Gm>(&mut a, &bk, &p)),
         }
         wt(&mut a, |x| dn(x, &bk));
         let msg = format!("{:?}", st(&a, &bk)).to_lowercase();
