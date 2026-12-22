@@ -453,6 +453,7 @@ function uploadPreviewArrayTexture(
   if (!gl || gl.isContextLost()) return 0;
   const t0 = performance.now();
   const prevTex = gl.getParameter(gl.TEXTURE_BINDING_2D_ARRAY) as WebGLTexture | null;
+  let restoreTex: WebGLTexture | null = prevTex;
   const prevAlign = gl.getParameter(gl.UNPACK_ALIGNMENT) as number;
   const prevRowLen = gl.getParameter(gl.UNPACK_ROW_LENGTH) as number;
   const prevSkipPx = gl.getParameter(gl.UNPACK_SKIP_PIXELS) as number;
@@ -461,6 +462,10 @@ function uploadPreviewArrayTexture(
   const prevSkipImg = gl.getParameter(gl.UNPACK_SKIP_IMAGES) as number;
   const glTex = gl.createTexture();
   if (!glTex) throw new Error('Failed to allocate WebGL2 TEXTURE_2D_ARRAY');
+  const deleteTrackedTexture = (tex: WebGLTexture): void => {
+    if (restoreTex === tex) restoreTex = null;
+    gl.deleteTexture(tex);
+  };
   try {
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, glTex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -514,14 +519,14 @@ function uploadPreviewArrayTexture(
       __version?: number;
     };
     if (props.__webglTexture && props.__webglTexture !== glTex) {
-      gl.deleteTexture(props.__webglTexture);
+      deleteTrackedTexture(props.__webglTexture);
     }
     props.__webglTexture = glTex;
     props.__webglInit = true;
     props.__version = texture.version;
     return performance.now() - t0;
   } catch (err) {
-    gl.deleteTexture(glTex);
+    deleteTrackedTexture(glTex);
     throw err;
   } finally {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, prevAlign);
@@ -530,7 +535,7 @@ function uploadPreviewArrayTexture(
     gl.pixelStorei(gl.UNPACK_SKIP_ROWS, prevSkipRows);
     gl.pixelStorei(gl.UNPACK_IMAGE_HEIGHT, prevImgH);
     gl.pixelStorei(gl.UNPACK_SKIP_IMAGES, prevSkipImg);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, prevTex);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, restoreTex);
   }
 }
 
