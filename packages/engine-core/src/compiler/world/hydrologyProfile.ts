@@ -104,24 +104,90 @@ const minDryBankCap = (idx: number, ctx: WaterRegion): number => {
   return cap;
 };
 
+const CAP_TILE_SHIFT = 4;
+const CAP_TILE_SIZE = 1 << CAP_TILE_SHIFT;
+const CAP_TILE_MASK = CAP_TILE_SIZE - 1;
+const CAP_TILE_LEN = CAP_TILE_SIZE * CAP_TILE_SIZE;
+
+interface SparseCaps {
+  readonly gridSize: number;
+  readonly tilesPerAxis: number;
+  readonly tiles: (Float32Array | undefined)[];
+  readonly rowUsed: Uint8Array;
+  hasAny: boolean;
+}
+
+const createSparseCaps = (gridSize: number): SparseCaps => {
+  const tilesPerAxis = (gridSize + CAP_TILE_MASK) >> CAP_TILE_SHIFT;
+  return {
+    gridSize,
+    tilesPerAxis,
+    tiles: new Array<Float32Array | undefined>(tilesPerAxis * tilesPerAxis),
+    rowUsed: new Uint8Array(gridSize),
+    hasAny: false,
+  };
+};
+
+const setSparseCap = (caps: SparseCaps, x: number, z: number, value: number): void => {
+  const tileIdx = (z >> CAP_TILE_SHIFT) * caps.tilesPerAxis + (x >> CAP_TILE_SHIFT);
+  let tile = caps.tiles[tileIdx];
+  if (!tile) {
+    tile = new Float32Array(CAP_TILE_LEN).fill(Infinity);
+    caps.tiles[tileIdx] = tile;
+    caps.hasAny = true;
+  }
+  tile[((z & CAP_TILE_MASK) << CAP_TILE_SHIFT) | (x & CAP_TILE_MASK)] = value;
+  caps.rowUsed[z] = 1;
+};
+
+const getSparseCap = (caps: SparseCaps, x: number, z: number): number => {
+  const tile = caps.tiles[(z >> CAP_TILE_SHIFT) * caps.tilesPerAxis + (x >> CAP_TILE_SHIFT)];
+  return tile ? tile[((z & CAP_TILE_MASK) << CAP_TILE_SHIFT) | (x & CAP_TILE_MASK)]! : Infinity;
+};
+
+const forEachSparseCap = (
+  caps: SparseCaps,
+  visit: (idx: number, x: number, z: number, tile: Float32Array, off: number) => void,
+): void => {
+  const { gridSize, tilesPerAxis, tiles, rowUsed } = caps;
+  for (let z = 0; z < gridSize; z += 1) {
+    if (!rowUsed[z]) continue;
+    const tzBase = (z >> CAP_TILE_SHIFT) * tilesPerAxis;
+    const rowBase = z * gridSize;
+    const rzOff = (z & CAP_TILE_MASK) << CAP_TILE_SHIFT;
+    for (let tx = 0; tx < tilesPerAxis; tx += 1) {
+      const tile = tiles[tzBase + tx];
+      if (!tile) continue;
+      const x0 = tx << CAP_TILE_SHIFT;
+      const xEnd = Math.min(CAP_TILE_SIZE, gridSize - x0);
+      for (let lx = 0; lx < xEnd; lx += 1) visit(rowBase + x0 + lx, x0 + lx, z, tile, rzOff | lx);
+    }
+  }
+};
+
 const relaxCellCap = (
-  caps: Map<number, number>,
+  caps: SparseCaps,
   i: number,
-  gridSize: number,
+  x: number,
+  z: number,
+  tile: Float32Array,
+  off: number,
+  inRegion: (i: number) => boolean,
   canShare: (a: number, b: number) => boolean,
 ): void => {
-  const x = i % gridSize;
-  const z = (i - x) / gridSize;
-  let cur = caps.get(i)!;
-  const pull = (ni: number) => {
-    const nb = caps.get(ni);
-    if (nb !== undefined && canShare(i, ni) && nb < cur) cur = nb;
+  const { gridSize } = caps;
+  let cur = tile[off]!;
+  const pull = (ni: number, nx: number, nz: number) => {
+    if (inRegion(ni) && canShare(i, ni)) {
+      const nb = getSparseCap(caps, nx, nz);
+      if (nb < cur) cur = nb;
+    }
   };
-  if (x > 0) pull(i - 1);
-  if (x + 1 < gridSize) pull(i + 1);
-  if (z > 0) pull(i - gridSize);
-  if (z + 1 < gridSize) pull(i + gridSize);
-  caps.set(i, cur);
+  if (x > 0) pull(i - 1, x - 1, z);
+  if (x + 1 < gridSize) pull(i + 1, x + 1, z);
+  if (z > 0) pull(i - gridSize, x, z - 1);
+  if (z + 1 < gridSize) pull(i + gridSize, x, z + 1);
+  tile[off] = cur;
 };
 
 const lowerBed = (ctx: WaterRegion, i: number): void => {
@@ -132,21 +198,29 @@ const lowerBed = (ctx: WaterRegion, i: number): void => {
 };
 
 export const containRivers = (ctx: WaterRegion): void => {
-  const { heights, waterLevel, lockedPads, gridSize, riverMask, lakeMask, oceanMask } = ctx;
+  const { waterLevel, lockedPads, gridSize, riverMask, lakeMask, oceanMask } = ctx;
   const inRegion = (i: number) => riverMask[i]! >= 0.22 && !lakeMask[i] && !oceanMask[i];
   const samePool = (a: number, b: number) => Math.abs(waterLevel[a]! - waterLevel[b]!) < 0.08;
-  const caps = new Map<number, number>();
-  for (let i = 0; i < heights.length; i++) {
-    if (inRegion(i) && !lockedPads[i]) caps.set(i, Math.fround(minDryBankCap(i, ctx)));
+  const caps = createSparseCaps(gridSize);
+  for (let z = 0; z < gridSize; z += 1) {
+    const rowBase = z * gridSize;
+    for (let x = 0; x < gridSize; x += 1) {
+      const i = rowBase + x;
+      if (inRegion(i)) setSparseCap(caps, x, z, lockedPads[i] ? Infinity : minDryBankCap(i, ctx));
+    }
   }
-  if (caps.size === 0) return;
+  if (!caps.hasAny) return;
   for (let pass = 0; pass < 4; pass += 1) {
-    for (const i of caps.keys()) relaxCellCap(caps, i, gridSize, samePool);
+    forEachSparseCap(caps, (i, x, z, tile, off) => {
+      if (inRegion(i)) relaxCellCap(caps, i, x, z, tile, off, inRegion, samePool);
+    });
   }
-  for (const [i, cap] of caps) {
+  forEachSparseCap(caps, (i, _x, _z, tile, off) => {
+    if (!inRegion(i) || lockedPads[i]) return;
+    const cap = tile[off]!;
     if (waterLevel[i]! > cap) waterLevel[i] = snapFlushPool(cap);
     lowerBed(ctx, i);
-  }
+  });
 };
 
 export const containLakes = (ctx: WaterRegion, work: LakeWorkspace): void => {

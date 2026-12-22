@@ -49,23 +49,23 @@ const discSpan = (
 };
 
 const addSpan = (
-  rows: Map<number, Int32Array>,
+  rows: (Int32Array | undefined)[],
   row: number,
   size: number,
   left: number,
   right: number,
 ): void => {
-  let events = rows.get(row);
+  let events = rows[row];
   if (!events) {
     events = new Int32Array(size);
-    rows.set(row, events);
+    rows[row] = events;
   }
   events[left]! += 1;
   events[right]! -= 1;
 };
 
 const addDisc = (
-  rows: Map<number, Int32Array>,
+  rows: (Int32Array | undefined)[],
   grid: CellGrid,
   settlement: SettlementProtection,
 ): void => {
@@ -92,7 +92,7 @@ const addDisc = (
 };
 
 const addBox = (
-  rows: Map<number, Int32Array>,
+  rows: (Int32Array | undefined)[],
   { end, size, worldAt }: CellGrid,
   zone: ZoneProtection,
 ): void => {
@@ -117,18 +117,21 @@ export const buildCragProtection = (
   const halfWorld = end * cellSize * 0.5;
   const grid: CellGrid = { size, end, worldAt: (cell) => cell * cellSize - halfWorld };
   // Record two events per covered row span on only the rows touched by settlements or zones.
-  const rows = new Map<number, Int32Array>();
+  const rows = new Array<Int32Array | undefined>(size);
   for (const settlement of settlements) addDisc(rows, grid, settlement);
   for (const zone of zones) addBox(rows, grid, zone);
-  const masks = new Map<number, Uint8Array>();
-  for (const [z, events] of rows) {
+  const masks = new Array<Uint8Array | undefined>(size);
+  for (let z = 1; z < end; z += 1) {
+    const events = rows[z];
+    if (!events) continue;
+    rows[z] = undefined;
     const rowMask = new Uint8Array(size);
     let coverage = 0;
     for (let x = 1; x < end; x += 1) {
       coverage += events[x]!;
       rowMask[x] = coverage > 0 ? 1 : 0;
     }
-    masks.set(z, rowMask);
+    masks[z] = rowMask;
   }
-  return (x, z) => masks.get(z)?.[x] === 1;
+  return (x, z) => masks[z]?.[x] === 1;
 };

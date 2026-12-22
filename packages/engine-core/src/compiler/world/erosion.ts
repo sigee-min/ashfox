@@ -139,23 +139,27 @@ const strataTalusAt = (baseTalus: number, h: number): number => {
 const steepestThermalTarget = (
   heights: Float32Array,
   gridSize: number,
-  idx: number,
+  x: number,
+  z: number,
   h: number,
   diagonal: boolean,
-): { readonly targetIdx: number; readonly maxDiff: number } => {
+): { readonly tx: number; readonly tz: number; readonly maxDiff: number } => {
   let maxDiff = 0;
-  let targetIdx = -1;
+  let tx = -1;
+  let tz = -1;
   for (let d = 0; d < 8; d += 1) {
     if (!diagonal && HBAO_DIAG[d]) continue;
-    const nIdx = idx + HBAO_DZ[d]! * gridSize + HBAO_DX[d]!;
+    const nx = x + HBAO_DX[d]!;
+    const nz = z + HBAO_DZ[d]!;
     const dist = HBAO_DIAG[d] ? Math.SQRT2 : 1;
-    const diff = (h - heights[nIdx]!) / dist;
+    const diff = (h - heights[nz * gridSize + nx]!) / dist;
     if (diff > maxDiff) {
       maxDiff = diff;
-      targetIdx = nIdx;
+      tx = nx;
+      tz = nz;
     }
   }
-  return { targetIdx, maxDiff };
+  return { tx, tz, maxDiff };
 };
 
 const commitThermalRow = (
@@ -189,15 +193,13 @@ const runThermalPass = (
   for (let z = 1; z < gridSize - 1; z += 1) {
     const rowBase = z * gridSize;
     for (let x = 1; x < gridSize - 1; x += 1) {
-      const idx = rowBase + x;
-      const h = heights[idx]!;
+      const h = heights[rowBase + x]!;
       const localTalus = strataTalusAt(talus, h);
-      const { targetIdx, maxDiff } = steepestThermalTarget(heights, gridSize, idx, h, diagonal);
-      if (targetIdx >= 0 && maxDiff > localTalus) {
+      const { tx, tz, maxDiff } = steepestThermalTarget(heights, gridSize, x, z, h, diagonal);
+      if (tx >= 0 && maxDiff > localTalus) {
         const move = (maxDiff - localTalus) * 0.35 * rate;
         ring[z & 3]![x]! -= move;
-        const tz = Math.floor(targetIdx / gridSize);
-        ring[tz & 3]![targetIdx - tz * gridSize]! += move;
+        ring[tz & 3]![tx]! += move;
       }
     }
     if (z >= 2) commitThermalRow(heights, sedimentAcc, ring[(z - 2) & 3]!, z - 2, gridSize);
