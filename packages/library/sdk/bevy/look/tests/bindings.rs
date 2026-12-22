@@ -343,6 +343,47 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         let g = a.world().get::<AshfoxAerialAgxSettings>(cam).unwrap();
         assert!(g.grade_params.to_array() == e);
     }
+    let mut p0 = AshfoxWetParams::default();
+    let (mut bad, d) = (Vec::new(), AshfoxWetnessState::default());
+    let f = |w: &AshfoxWetParams| {
+        [
+            w.surface_wetness,
+            w.rain_intensity,
+            w.puddle_coverage,
+            w.storm,
+            w.ripple_time,
+        ]
+    };
+    for rain in [0.0_f32, 0.35, 1.0] {
+        let mut prev = None;
+        for fog in [0.002_f32, 0.008, 0.009] {
+            let j = sub(&format!(r#""rain":0,|"rain":{rain},;0.0024|{fog}"#));
+            let p = pr("harbor", j.as_bytes(), Some(Noon)).unwrap();
+            let g = AshfoxWetnessState::from_plan(&p);
+            let want = AshfoxWetnessState {
+                rain_intensity: rain,
+                ..d
+            };
+            p0.apply_state(&p, g, 2.0);
+            if g != want || prev.is_some_and(|x| x != g) || f(&p0) != [0.0, rain, 0.0, rain, 2.0] {
+                bad.push((rain, fog, g, f(&p0)));
+            }
+            prev = Some(g);
+        }
+    }
+    assert!(bad.is_empty(), "wetness mismatch: {bad:?}");
+    let no_w = sub(r#""weather":{"rain":0,"wetness":0,"puddleLevel":0,"rippleRate":0},|"#);
+    for b in [no_w.as_bytes(), b"{}".as_slice()] {
+        assert!(AshfoxWetnessState::from_plan(&pr("harbor", b, Some(Noon)).unwrap()) == d);
+    }
+    let ov = AshfoxWetnessState {
+        surface_wetness: 0.6,
+        rain_intensity: 0.2,
+        puddle_coverage: 0.4,
+        ripple_rate: 3.0,
+    };
+    p0.apply_state(&pr("harbor", no_w.as_bytes(), Some(Noon)).unwrap(), ov, 2.0);
+    assert!(f(&p0) == [0.6, 0.2, 0.4, 0.2, 6.0]);
     use AshfoxSurfaceClass as Sc;
     let c = classify_surface_class;
     let ok = c("world_water", Am::Blend) == Sc::Water
