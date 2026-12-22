@@ -42,13 +42,43 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
     let [dg, gg, tg] = [&d, &g, &t].map(|p| p.emissive.stage_gain);
     assert!((n.sun.light_forward + n.sun.direction_to_sun).length() < 1e-12);
     assert!(nl > gl && gl > tl && tg > gg && gg > dg);
-    assert!(n.emissive.stage_gain == 0.0 && n.tonemapping == TonemappingPlan::AcesFitted);
+    assert!(n.emissive.stage_gain == 0.0 && n.tonemapping == TonemappingPlan::AgX);
+    for (input, exp) in [
+        ([0.0_f32, 0.0, 0.0], [0.0_f32, 0.0, 0.0]),
+        ([0.03, 0.03, 0.03], [0.032322, 0.032328, 0.032328]),
+        ([0.18, 0.18, 0.18], [0.214467, 0.214533, 0.214537]),
+        ([1.0, 1.0, 1.0], [0.589977, 0.590207, 0.590221]),
+        ([4.0, 4.0, 4.0], [0.860622, 0.861003, 0.861027]),
+        ([16.0, 16.0, 16.0], [0.994749, 0.995202, 0.995231]),
+        ([4.0, 0.2, 0.05], [0.977988, 0.333237, 0.229956]),
+        ([0.05, 0.5, 4.0], [0.324758, 0.505417, 0.911632]),
+    ] {
+        let got = agx_linear(input, 1.0);
+        for c in 0..3 {
+            assert!(
+                (got[c] - exp[c]).abs() < 2e-4,
+                "agx({input:?})[{c}]={}",
+                got[c]
+            );
+        }
+    }
+    for (d, cy, wy, ea) in [
+        (0.0_f32, 10.0, 10.0, 0.0_f32),
+        (40.0, 10.0, 10.0, 0.0),
+        (40.01, 10.0, 10.0, 0.000025),
+        (100.0, 10.0, 10.0, 0.140923),
+        (256.0, 2.0, 50.0, 0.348470),
+        (1000.0, 60.0, 2.0, 0.853217),
+    ] {
+        let s = eval_aerial_fog(d, cy, wy, 0.0, 0.0024, 0.01, 11.0, 0.00036);
+        assert!((s.alpha - ea).abs() < 1e-4 && (s.transmittance - (1.0 - s.alpha)).abs() < 1e-6);
+    }
     for f in "clouds valleyMist weather alpenglow mieHalo grade".split(' ') {
         let hit = |x: &LookDiagnostic| matches!(x, Unsup { field, .. } if *field == f);
         assert!(n.diagnostics.iter().any(hit), "{f}");
     }
     let st = pr("w", sub("\"rain\":0,|\"rain\":1,").as_bytes(), Some(Noon)).unwrap();
-    assert!(st.fog.density > n.fog.density && st.sun.illuminance_lux < nl);
+    assert!((st.fog.density - n.fog.density).abs() < 1e-6 && st.sun.illuminance_lux < nl);
     assert!(pr("w", b"{}", None).unwrap().diagnostics.contains(&Missing));
     let zp = pr("w", sub(ZERO).as_bytes(), Some(Noon)).unwrap();
     assert!(zp.sun.illuminance_lux == 0.0 && zp.fog.density == 0.0 && !zp.fog.enabled);
@@ -79,12 +109,13 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     use AshfoxWorldPhase::{Active, Idle};
     use LookDiagnostic::MissingEnvironmentMap as Miss;
     use ashfox_bevy_foundation::AshfoxWorldPhase;
+    use ashfox_bevy_look::post::AshfoxAerialAgxSettings;
     use ashfox_bevy_look::render::*;
+    use bevy::core_pipeline::prepass::DepthPrepass;
     use bevy::core_pipeline::tonemapping::Tonemapping as Tm;
-    use bevy::light::atmosphere::ScatteringMedium as Med;
     use bevy::light::{Atmosphere as Atmo, AtmosphereEnvironmentMapLight as AEnv};
     use bevy::light::{DirectionalLight as Dir, EnvironmentMapLight as EMap, GlobalAmbientLight};
-    use bevy::pbr::{DistanceFog, FogFalloff::Exponential, MaterialExtension as _};
+    use bevy::pbr::{DistanceFog, MaterialExtension as _};
     use bevy::pbr::{MeshMaterial3d as Mm, StandardMaterial as Sm};
     use bevy::state::{app::*, state::NextState, state_scoped::DespawnOnExit};
     use bevy::{MinimalPlugins, app::*, asset::*, camera::Exposure, color::*, ecs::*};
@@ -143,10 +174,13 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     let m3 = w.spawn((Mm(hm.clone()), kid())).id();
     a.update();
     let w = a.world();
-    assert!(w.get::<Atmo>(cam).is_some() && w.get::<DistanceFog>(cam).is_some());
-    assert!(w.get::<AEnv>(cam).is_some() && w.get::<EMap>(cam).is_none());
-    assert!(w.get::<AEnv>(cam2).is_some() && w.get::<EMap>(cam2).is_none());
-    assert!(w.get::<Tm>(cam) == Some(&Tm::AcesFitted));
+    assert!(w.get::<Atmo>(cam).is_none() && w.get::<DistanceFog>(cam).is_none());
+    assert!(
+        w.get::<DepthPrepass>(cam).is_some() && w.get::<AshfoxAerialAgxSettings>(cam).is_some()
+    );
+    assert!(w.get::<EMap>(cam).is_some() && w.get::<AEnv>(cam).is_none());
+    assert!(w.get::<EMap>(cam2).is_some() && w.get::<AEnv>(cam2).is_none());
+    assert!(w.get::<Tm>(cam) == Some(&Tm::None));
     assert!(w.resource::<GlobalAmbientLight>().brightness == 0.0);
     assert!(w.get::<Exposure>(hcam).unwrap().ev100 == Exposure::INDOOR.ev100);
     assert!(w.get::<Dir>(hsun).unwrap().illuminance == 42.0);
@@ -157,12 +191,6 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     assert!(st.camera_syncs == sc0 && st.skipped_unchanged >= 2);
     let use_plan = a.world().resource::<AshfoxLookRegistry>().get(&hk).unwrap();
     let (pl, pf) = (use_plan.sun, use_plan.fog);
-    let med0 = a
-        .world()
-        .resource::<AshfoxMaterialCache>()
-        .medium_handle(&hk)
-        .unwrap()
-        .id();
     for _ in 0..2 {
         let s0 = a.world().resource::<AshfoxLookRenderStats>().clone();
         let w = a.world_mut();
@@ -170,14 +198,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         w.entity_mut(sun).remove::<AshfoxLookSun>();
         a.update();
         let w = a.world_mut();
-        assert!(
-            w.resource::<AshfoxMaterialCache>()
-                .medium_handle(&hk)
-                .unwrap()
-                .id()
-                == med0
-        );
-        w.entity_mut(cam).remove::<DistanceFog>();
+        w.entity_mut(cam).remove::<AshfoxAerialAgxSettings>();
         w.entity_mut(sun).get_mut::<Dir>().unwrap().illuminance = 17.0;
         *w.entity_mut(sun).get_mut::<Transform>().unwrap() = Transform::IDENTITY;
         w.entity_mut(cam)
@@ -185,17 +206,16 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         w.entity_mut(sun).insert(AshfoxLookSun { key: hk.clone() });
         a.update();
         let (w, s1) = (a.world(), a.world().resource::<AshfoxLookRenderStats>());
-        let fog = w.get::<DistanceFog>(cam).expect("fog restored");
+        let fog = w
+            .get::<AshfoxAerialAgxSettings>(cam)
+            .expect("aerial agx restored");
         let [r, g, b] = pf.color_linear;
-        let ok_d =
-            matches!(fog.falloff, Exponential { density } if (density - pf.density).abs() < 1e-6);
-        assert!(fog.color == Color::linear_rgb(r, g, b) && ok_d);
+        assert!(fog.fog_color.to_array() == [r, g, b, 1.0] && w.get::<DistanceFog>(cam).is_none());
+        assert!((fog.fog_params.x - pf.density).abs() < 1e-6);
+        assert!((fog.view_params.y - AERIAL_CLEAR_AIR_M).abs() < 1e-6);
         let (ld, tr) = (w.get::<Dir>(sun).unwrap(), w.get::<Transform>(sun).unwrap());
         assert!((ld.illuminance - pl.illuminance_lux).abs() < 1e-3);
         assert!((tr.forward().as_vec3() - pl.light_forward.as_vec3()).length() < 1e-4);
-        let c = w.resource::<AshfoxMaterialCache>();
-        assert!(c.medium_count() == 1 && c.medium_handle(&hk).unwrap().id() == med0);
-        assert!(s1.mediums_created == s0.mediums_created && s1.mediums_removed == 0);
         assert!(s1.camera_syncs == s0.camera_syncs + 1 && s1.sun_syncs == s0.sun_syncs + 1);
         let (cs, ss, sk) = (s1.camera_syncs, s1.sun_syncs, s1.skipped_unchanged);
         a.update();
@@ -238,7 +258,6 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
             d,
             s.camera_syncs,
             s.skipped_unchanged,
-            s.mediums_created + s.mediums_updated,
             s.materials_created + s.materials_updated,
         ]
     };
@@ -258,7 +277,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     assert!(w.get::<EMap>(cam).is_none() && w.get::<AEnv>(cam).is_none());
     let mats = w.resource::<Assets<Sm>>();
     let e1 = mats.get(&w.get::<Mm<Sm>>(m1).unwrap().0).unwrap().emissive;
-    assert!(e1 == LinearRgba::rgb(1.0, 2.0, 0.0) && mats.get(&hm).unwrap().emissive == em0);
+    assert!(e1 == LinearRgba::new(1.0, 2.0, 0.0, 0.0) && mats.get(&hm).unwrap().emissive == em0);
     let (ti, ni, mi) = (tex.id(), norm.id(), mr.id());
     let (t, n, m) = (Some(tex.clone()), Some(norm.clone()), Some(mr.clone()));
     let rows = [
@@ -279,7 +298,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         let (s1, w) = (snap(&a), a.world());
         assert!(ids(&a, cam) == want && ids(&a, cam2) == Some((ni, mi, ei)));
         assert!(w.get::<AEnv>(cam).is_none() && w.get::<AEnv>(cam2).is_none());
-        assert!([s1[1] - s0[1], s1[3] - s0[3], s1[4] - s0[4]] == [1, 0, 0] && s1[2] > s0[2]);
+        assert!([s1[1] - s0[1], s1[3] - s0[3]] == [1, 0] && s1[2] > s0[2]);
         let last = w.resource::<AshfoxLookDiagnostics>().entries.last();
         assert!(match miss {
             Some((d, s)) => s1[0] == s0[0] + 1 && last == Some(&miss_e(d, s)),
@@ -287,7 +306,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         });
         a.update();
         let s2 = snap(&a);
-        assert!([s2[0], s2[1], s2[3], s2[4]] == [s1[0], s1[1], s1[3], s1[4]]);
+        assert!([s2[0], s2[1], s2[3]] == [s1[0], s1[1], s1[3]]);
     }
     a.world_mut()
         .entity_mut(cam)
@@ -314,14 +333,11 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     let (s, d) = (0.8 * f + 1.2 * al, 0.3 * (1.0 - al));
     let m = (AshfoxGlassExtension::alpha_mode() == Some(Am::Premultiplied)) as u8 as f32;
     assert!(ok && (s * (m + (1.0 - m) * al) + d - (s + d)).abs() < 1e-6);
-    let cache = w.resource::<AshfoxMaterialCache>();
-    let med = cache.medium_handle(&hk).unwrap().id();
     a.world_mut().resource_mut::<NextState<_>>().set(Idle);
     a.update();
     a.update();
     let c = a.world().resource::<AshfoxMaterialCache>();
-    assert!(c.material_count() == 0 && c.medium_count() == 0);
-    assert!(a.world().resource::<Assets<Med>>().get(med).is_none());
+    assert!(c.material_count() == 0);
 }
 
 #[test]

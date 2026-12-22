@@ -565,8 +565,6 @@ fn main() {
             "materialsCreated": stats.materials_created,
             "materialsReused": stats.materials_reused,
             "materialsUpdated": stats.materials_updated,
-            "mediumsCreated": stats.mediums_created,
-            "mediumsUpdated": stats.mediums_updated,
             "cameraSyncs": stats.camera_syncs,
             "sunSyncs": stats.sun_syncs,
             "readinessEvents": stats.readiness_events,

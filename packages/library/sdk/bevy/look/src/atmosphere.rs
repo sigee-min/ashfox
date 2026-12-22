@@ -1,0 +1,637 @@
+//! Canonical Ashfox physical sky radiance model and cubemap IBL generator.
+//!
+//! Matches `packages/library/sdk/three/adapters/v185/shaders/worldSky.frag.glsl` and
+//! `packages/library/sdk/three/core/worldAtmoMath.ts` so background sky, directional
+//! aerial fog in-scatter, specular reflections, and diffuse sky irradiance all derive
+//! from one single radiance authority.
+
+use std::f32::consts::PI;
+
+#[cfg(feature = "render")]
+use bevy::asset::RenderAssetUsages;
+#[cfg(feature = "render")]
+use bevy::image::{Image, ImageSampler};
+#[cfg(feature = "render")]
+use bevy::render::render_resource::{
+    Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
+};
+
+/// WGSL counterpart of [`eval_physical_sky`] and [`eval_sun_disc`].
+pub const ASHFOX_ATMOSPHERE_WGSL: &str = include_str!("atmosphere.wgsl");
+
+const ATMO_PLANET_R_KM: f32 = 6360.0;
+const ATMO_TOP_R_KM: f32 = 6420.0;
+const SUN_ANGULAR_RADIUS_RAD: f32 = 0.004_654_211;
+const HORIZON_REFRAC_RAD: f32 = 0.009_948_377;
+const BETA_R: [f32; 3] = [0.005802, 0.013558, 0.0331];
+const BETA_O: [f32; 3] = [0.00065, 0.001881, 0.000085];
+const NIGHT_SKY_BASE_HORIZON: [f32; 3] = [0.0025, 0.0045, 0.0120];
+const NIGHT_SKY_BASE_ZENITH: [f32; 3] = [0.0008, 0.0016, 0.0055];
+/// Moonless stormy night sky glow matching `post.core.glsl` and `worldSky.frag.glsl`.
+pub const NIGHT_STORM_GLOW_HORIZON: [f32; 3] = [0.0008, 0.0012, 0.0024];
+/// Moonless stormy night sky glow zenith tint matching `post.core.glsl` and `worldSky.frag.glsl`.
+pub const NIGHT_STORM_GLOW_ZENITH: [f32; 3] = [0.0018, 0.0026, 0.0048];
+const SKY_SUN_SCALE_NIGHT: f32 = 0.0;
+const SKY_ZENITH_SCALE: f32 = 0.94;
+const SKY_GROUND_SCALE: f32 = 0.42;
+
+/// Single canonical sky radiance parameters derived once from an Ashfox look plan.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SkyParams {
+    /// Unit vector pointing toward the sun (`+Y` up, sky elevation).
+    pub sun_dir: [f32; 3],
+    /// Linear solar radiance tint scaled by stage daylight (zero at night).
+    pub sun_color: [f32; 3],
+    /// Linear zenith tint (used for subtle night gradient and sky reference).
+    pub zenith_linear: [f32; 3],
+    /// Linear horizon tint.
+    pub horizon_linear: [f32; 3],
+    /// Linear fog/haze color.
+    pub haze_linear: [f32; 3],
+    /// Linear lower-hemisphere ground bounce radiance.
+    pub ground_linear: [f32; 3],
+    /// Cool sky bounce fill normalized chromaticity.
+    pub sky_bounce_linear: [f32; 3],
+    /// Mie forward-scattering halo scalar (`>= 0`).
+    pub mie_halo: f32,
+    /// Low-sun alpenglow strength (`>= 0`).
+    pub alpenglow: f32,
+    /// Rain overcast haze factor in `[0, 1]`.
+    pub rain_haze: f32,
+    /// Cloud deck coverage in `[0, 1]`.
+    pub cloud_coverage: f32,
+    /// Cloud deck optical density (`>= 0`).
+    pub cloud_density: f32,
+    /// Cloud contrast (`>= 0`).
+    pub cloud_contrast: f32,
+    /// Cloud deck base altitude in meters.
+    pub cloud_altitude: f32,
+    /// Normalized daylight factor in `[0, 1]`.
+    pub daylight: f32,
+    /// Linear upper-hemisphere sky tint matching `worldAtmo.ts: hemi.color` (luma-normalized in day).
+    pub hemi_sky_linear: [f32; 3],
+    /// Linear lower-hemisphere ground bounce tint matching `worldAtmo.ts: hemi.groundColor`.
+    pub hemi_ground_linear: [f32; 3],
+    /// Effective Three.js `HemisphereLight` intensity (`worldAtmoMath.ts: hemiIntensity`).
+    pub hemi_intensity: f32,
+    /// Effective specular sky reflection scale (matching Three.js `environmentIntensity`).
+    pub specular_scale: f32,
+}
+
+impl Default for SkyParams {
+    fn default() -> Self {
+        Self {
+            sun_dir: [0.0, 0.788, -0.616],
+            sun_color: [1.0, 0.99, 0.95],
+            zenith_linear: [
+                0.036 * SKY_ZENITH_SCALE,
+                0.117 * SKY_ZENITH_SCALE,
+                0.366 * SKY_ZENITH_SCALE,
+            ],
+            horizon_linear: [0.687, 0.761, 0.839],
+            haze_linear: [0.687, 0.761, 0.839],
+            ground_linear: [0.20, 0.21, 0.19],
+            sky_bounce_linear: [0.36, 0.40, 0.46],
+            mie_halo: 0.36,
+            alpenglow: 0.04,
+            rain_haze: 0.0,
+            cloud_coverage: 0.32,
+            cloud_density: 1.0,
+            cloud_contrast: 1.0,
+            cloud_altitude: 220.0,
+            daylight: 1.0,
+            hemi_sky_linear: [0.7333, 1.0104, 1.6819],
+            hemi_ground_linear: [0.20, 0.21, 0.19],
+            hemi_intensity: 0.65,
+            specular_scale: 0.3,
+        }
+    }
+}
+
+/// Scales the ground haze tint matching `worldAtmo.ts: SKY_GROUND_SCALE`.
+pub const fn sky_ground_scale() -> f32 {
+    SKY_GROUND_SCALE
+}
+
+/// Scales the sky zenith tint matching `worldAtmo.ts: SKY_ZENITH_SCALE`.
+pub const fn sky_zenith_scale() -> f32 {
+    SKY_ZENITH_SCALE
+}
+
+/// Night sun-color scale in the sky dome matching `worldAtmo.ts`.
+pub const fn sky_night_sun_scale() -> f32 {
+    SKY_SUN_SCALE_NIGHT
+}
+
+fn clamp01(v: f32) -> f32 {
+    v.clamp(0.0, 1.0)
+}
+
+fn smooth01(a: f32, b: f32, x: f32) -> f32 {
+    let t = clamp01((x - a) / (b - a));
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn len3(v: [f32; 3]) -> f32 {
+    dot3(v, v).sqrt()
+}
+
+fn norm3(v: [f32; 3]) -> [f32; 3] {
+    let l = len3(v);
+    if l > 1e-6 {
+        [v[0] / l, v[1] / l, v[2] / l]
+    } else {
+        [0.0, 1.0, 0.0]
+    }
+}
+
+fn luma3(c: [f32; 3]) -> f32 {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+}
+
+fn ray_dist(r: f32, mu: f32, target_r: f32) -> f32 {
+    let disc = r * r * (mu * mu - 1.0) + target_r * target_r;
+    (-r * mu + disc.max(0.0).sqrt()).max(0.0)
+}
+
+fn horizon_dip_rad(height_km: f32) -> f32 {
+    let h = height_km.max(0.0);
+    let r = ATMO_PLANET_R_KM + h;
+    ((h * (2.0 * ATMO_PLANET_R_KM + h)).max(0.0).sqrt() / r)
+        .clamp(0.0, 1.0)
+        .asin()
+}
+
+fn solar_disk_vis_from_dip(dip: f32, sun_el: f32) -> f32 {
+    let x = (sun_el + dip + HORIZON_REFRAC_RAD) / SUN_ANGULAR_RADIUS_RAD;
+    if x >= 1.0 {
+        1.0
+    } else if x <= -1.0 {
+        0.0
+    } else {
+        clamp01(0.5 + (x * (1.0 - x * x).max(0.0).sqrt() + x.asin()) / PI)
+    }
+}
+
+fn solar_disk_vis(height_m: f32, sun_dir_y: f32) -> f32 {
+    let dip = horizon_dip_rad(height_m.max(0.0) * 0.001);
+    let sun_el = sun_dir_y.clamp(-1.0, 1.0).asin();
+    solar_disk_vis_from_dip(dip, sun_el)
+}
+
+fn sun_optical_depth(r: f32, mu_sun: f32) -> [f32; 3] {
+    let t_sun = ray_dist(r, mu_sun, ATMO_TOP_R_KM);
+    let mut od = [0.0_f32; 3];
+    for j in 0..3 {
+        let u = (j as f32 + 0.5) / 3.0;
+        let t = t_sun * u * u;
+        let ds = t_sun * (2.0 * u / 3.0);
+        let r_s = (r * r + 2.0 * r * t * mu_sun + t * t)
+            .max(ATMO_PLANET_R_KM * ATMO_PLANET_R_KM)
+            .sqrt();
+        let alt = (r_s - ATMO_PLANET_R_KM).max(0.0);
+        od[0] += (-alt / 8.0).exp() * ds;
+        od[1] += (-alt / 1.2).exp() * ds;
+        od[2] += (1.0 - (alt - 25.0).abs() / 15.0).max(0.0) * ds;
+    }
+    od
+}
+
+/// Slant atmospheric optical transmittance matching `worldAtmoMath.ts: sunOdTransAt`.
+pub fn sun_od_trans_at(height_m: f32, sun_el_rad: f32, mie_halo: f32) -> [f32; 3] {
+    let h_km = height_m.max(0.0) * 0.001;
+    let r = ATMO_PLANET_R_KM + h_km;
+    let refrac_el = HORIZON_REFRAC_RAD * (1.0 - smooth01(0.0, 0.25, sun_el_rad));
+    let dip = horizon_dip_rad(h_km);
+    let mu = (sun_el_rad + refrac_el).max(-dip).sin();
+    let od = sun_optical_depth(r, mu);
+    let beta_m_ext = 0.0044 * (0.65 + mie_halo.clamp(0.0, 2.0) * 1.45);
+    [0, 1, 2]
+        .map(|k| (-(BETA_R[k] * od[0] + beta_m_ext * od[1] + BETA_O[k] * od[2]).min(40.0)).exp())
+}
+
+fn rayleigh_phase(cos_theta: f32) -> f32 {
+    0.059_683_1 * (1.0 + cos_theta * cos_theta)
+}
+
+fn mie_phase(cos_theta: f32, g: f32) -> f32 {
+    let g2 = g * g;
+    0.119_366_2 * (1.0 - g2) * (1.0 + cos_theta * cos_theta)
+        / ((2.0 + g2) * (1.0 + g2 - 2.0 * g * cos_theta).max(0.001).powf(1.5))
+}
+
+/// Evaluates canonical physical sky scattering (Rayleigh + Mie + ozone + 2nd-order MS + night base).
+///
+/// Exact CPU counterpart of `ashfoxEvalPhysicalSky` in `worldSky.frag.glsl` and `atmosphere.wgsl`.
+pub fn eval_physical_sky(dir: [f32; 3], params: &SkyParams) -> [f32; 3] {
+    let d = norm3(dir);
+    let sun_dir = norm3(params.sun_dir);
+    let mu = d[1].clamp(0.001, 1.0);
+    let night_scale = 1.0 - smooth01(-0.18, 0.06, sun_dir[1]);
+    let night_floor = if night_scale > 0.0 {
+        let nb_t = 1.0 - (-mu * 2.8).exp();
+        let ng_t = 1.0 - (-mu * 3.4).exp();
+        [0, 1, 2].map(|k| {
+            let nb = lerp(NIGHT_SKY_BASE_HORIZON[k], NIGHT_SKY_BASE_ZENITH[k], nb_t);
+            let ng = lerp(params.horizon_linear[k], params.zenith_linear[k], ng_t);
+            (nb + ng * 0.006) * night_scale
+        })
+    } else {
+        [0.0; 3]
+    };
+    if solar_disk_vis(60_000.0, sun_dir[1]) <= 0.0001 {
+        return night_floor.map(|v| v.max(0.0));
+    }
+
+    let r0 = ATMO_PLANET_R_KM + 0.2;
+    let t_max = ray_dist(r0, mu, ATMO_TOP_R_KM);
+    let cos_theta = dot3(d, sun_dir).clamp(-1.0, 1.0);
+    let phase_r = rayleigh_phase(cos_theta);
+    let mie_scale = 0.65 + params.mie_halo.clamp(0.0, 2.0) * 1.45;
+    let beta_m_scat = 0.003_996 * mie_scale;
+    let beta_m_ext = 0.0044 * mie_scale;
+
+    let sun_el = sun_dir[1].clamp(-1.0, 1.0).asin();
+    let refrac_el = HORIZON_REFRAC_RAD * (1.0 - smooth01(0.0, 0.25, sun_el));
+    let sun_refrac_el = sun_el + refrac_el;
+    let sin_sun_refrac = sun_refrac_el.sin();
+    let sun_always_vis = sun_el + HORIZON_REFRAC_RAD >= SUN_ANGULAR_RADIUS_RAD;
+
+    let mut sum_r = [0.0_f32; 3];
+    let mut sum_m = [0.0_f32; 3];
+    let mut od_view = [0.0_f32; 3];
+    for i in 0..8 {
+        let s0 = i as f32 / 8.0;
+        let s1 = (i + 1) as f32 / 8.0;
+        let t0 = t_max * s0 * s0;
+        let t1 = t_max * s1 * s1;
+        let t_mid = 0.5 * (t0 + t1);
+        let ds = t1 - t0;
+        let r = (r0 * r0 + 2.0 * r0 * t_mid * mu + t_mid * t_mid)
+            .max(ATMO_PLANET_R_KM * ATMO_PLANET_R_KM)
+            .sqrt();
+        let alt = (r - ATMO_PLANET_R_KM).max(0.0);
+        let d_r = (-alt / 8.0).exp() * ds;
+        let d_m = (-alt / 1.2).exp() * ds;
+        let d_o = (1.0 - (alt - 25.0).abs() / 15.0).max(0.0) * ds;
+        od_view[0] += d_r;
+        od_view[1] += d_m;
+        od_view[2] += d_o;
+
+        let mut sun_vis = 1.0;
+        let mut mu_sc = sin_sun_refrac;
+        if !sun_always_vis {
+            let sin_dip =
+                ((alt * (2.0 * ATMO_PLANET_R_KM + alt)).max(0.0).sqrt() / r).clamp(0.0, 1.0);
+            let dip = sin_dip.asin();
+            sun_vis = solar_disk_vis_from_dip(dip, sun_el);
+            if sun_refrac_el < -dip {
+                mu_sc = -sin_dip;
+            }
+        }
+        if sun_vis > 0.0001 {
+            let od_sun = sun_optical_depth(r, mu_sc);
+            let ox = od_view[0] + od_sun[0];
+            let oy = od_view[1] + od_sun[1];
+            let oz = od_view[2] + od_sun[2];
+            for k in 0..3 {
+                let tau = (BETA_R[k] * ox + beta_m_ext * oy + BETA_O[k] * oz).min(40.0);
+                let trans = (-tau).exp() * sun_vis;
+                sum_r[k] += trans * d_r;
+                sum_m[k] += trans * d_m;
+            }
+        }
+    }
+
+    let sun_luma = luma3(params.sun_color).max(0.0001);
+    let r_term = [0, 1, 2].map(|k| sum_r[k] * BETA_R[k] * 18.0 * sun_luma);
+    let m_term = [0, 1, 2].map(|k| sum_m[k] * (beta_m_scat * 18.0 * params.sun_color[k]));
+    let od_z = sun_optical_depth(r0, sin_sun_refrac.max(0.25));
+    let ms_gate = smooth01(-0.08, 0.12, sun_dir[1]);
+    let ms_scale = sun_luma * (18.0 * 0.059_683_1 * 0.9 * 0.65) * ms_gate;
+    let ms_term = [0, 1, 2].map(|k| {
+        let tr_z = (-(BETA_R[k] * od_z[0] * 0.3 + beta_m_ext * od_z[1] * 0.3).min(40.0)).exp();
+        (1.0 - (-(BETA_R[k] * od_view[0]).min(40.0)).exp()) * (BETA_R[k] / 0.0331) * tr_z * ms_scale
+    });
+    let r_len = len3(r_term);
+    let m_len = len3(m_term);
+    let mie_ratio = m_len / (r_len + m_len).max(0.0001);
+    let mie_g = (0.76 + 0.06 * smooth01(0.18, 0.45, mie_ratio)).clamp(0.72, 0.86);
+    let phase_m = mie_phase(cos_theta, mie_g);
+    let low_horizon = (-mu * 5.5).exp()
+        * smooth01(-0.08, 0.04, sun_dir[1])
+        * smooth01(0.38, 0.10, sun_dir[1])
+        * params.alpenglow.clamp(0.0, 1.5);
+    let c_pos = cos_theta.max(0.0);
+    let glow = low_horizon * c_pos * c_pos;
+    let glow_tint = [0.24, 0.11, 0.03];
+    [0, 1, 2].map(|k| {
+        (r_term[k] * phase_r
+            + m_term[k] * phase_m
+            + ms_term[k]
+            + params.sun_color[k] * glow_tint[k] * glow
+            + night_floor[k])
+            .max(0.0)
+    })
+}
+
+/// Evaluates full sky-sphere radiance including lower hemisphere, rain mist, and optional sun disc.
+pub fn eval_sky_sphere(dir: [f32; 3], params: &SkyParams, include_sun_disc: bool) -> [f32; 3] {
+    let d = norm3(dir);
+    let h = d[1];
+    let storm = clamp01(params.rain_haze);
+    let day_haze = smooth01(-0.12, 0.06, params.sun_dir[1]);
+    let mut scatter = eval_physical_sky(d, params);
+    let night_storm = storm * (1.0 - day_haze);
+    if night_storm > 0.001 {
+        let t = smooth01(0.0, 0.45, h.max(0.0));
+        let glow =
+            [0, 1, 2].map(|k| lerp(NIGHT_STORM_GLOW_HORIZON[k], NIGHT_STORM_GLOW_ZENITH[k], t));
+        for k in 0..3 {
+            scatter[k] = lerp(scatter[k], scatter[k].max(glow[k]), night_storm * 0.9);
+        }
+    }
+    let night_hor = lerp(0.0006, 0.0018, storm);
+    let ground_mix = 1.0 - smooth01(-0.04, 0.0, h);
+    let mut col = [0, 1, 2].map(|k| {
+        let hor = params.haze_linear[k] * lerp(night_hor, 1.0, day_haze);
+        let below = lerp(hor, params.ground_linear[k], 0.45);
+        lerp(scatter[k], below, ground_mix)
+    });
+    if include_sun_disc {
+        let sun_d = eval_sun_disc(d, params);
+        for k in 0..3 {
+            col[k] += sun_d[k];
+        }
+    }
+    if storm > 0.001 {
+        let haze_luma = luma3(params.haze_linear);
+        let scale = lerp(night_hor, lerp(0.68, 0.36, storm), day_haze);
+        let mut mist =
+            [0, 1, 2].map(|k| lerp(params.haze_linear[k], haze_luma, 0.78 + 0.22 * storm) * scale);
+        if night_storm > 0.001 {
+            let n_col = [0.0012, 0.0016, 0.003];
+            for k in 0..3 {
+                mist[k] = lerp(mist[k], n_col[k], night_storm * 0.9);
+            }
+        }
+        let band = (-h.max(0.0) * lerp(5.6, 3.8, storm)).exp();
+        let w = (storm * 0.62 * band).clamp(0.0, 0.72);
+        for k in 0..3 {
+            col[k] = lerp(col[k], mist[k], w);
+        }
+    }
+    col
+}
+
+/// Evaluates the energy-bounded solar disc and forward Mie excess matching `worldSky.frag.glsl`.
+pub fn eval_sun_disc(dir: [f32; 3], params: &SkyParams) -> [f32; 3] {
+    let d = norm3(dir);
+    let sun_dir = norm3(params.sun_dir);
+    let vis = solar_disk_vis(0.0, sun_dir[1]) * smooth01(-0.004, 0.02, d[1]);
+    if vis <= 0.0001 {
+        return [0.0; 3];
+    }
+    let cos_theta = dot3(d, sun_dir).clamp(-1.0, 1.0);
+    let mu_sun = sun_dir[1].clamp(0.0, 1.0);
+    let od_sun = sun_optical_depth(ATMO_PLANET_R_KM + 0.2, mu_sun);
+    let mie_scale = 0.65 + params.mie_halo.clamp(0.0, 2.0) * 1.45;
+    let beta_m_ext = 0.0044 * mie_scale;
+    let disc = smooth01(0.99935, 0.99982, cos_theta);
+    let mie_excess = (mie_phase(cos_theta, 0.94) - mie_phase(cos_theta, 0.78)).max(0.0);
+    let tau_m = 0.003_996 * mie_scale * od_sun[1];
+    [0, 1, 2].map(|k| {
+        let tau =
+            (BETA_R[k] * od_sun[0] + beta_m_ext * od_sun[1] + BETA_O[k] * od_sun[2]).min(40.0);
+        let trans = lerp(1.0, (-tau).exp(), 0.55);
+        params.sun_color[k] * trans * (disc * 24.0 + mie_excess * tau_m * 18.0) * vis
+    })
+}
+
+/// Converts IEEE 754 `f32` to `f16` bits for `Rgba16Float` cubemap baking (no extra crate).
+pub fn f32_to_f16_bits(value: f32) -> u16 {
+    let bits = value.to_bits();
+    let sign = ((bits >> 16) & 0x8000) as u16;
+    let exp = ((bits >> 23) & 0xff) as i32;
+    let mant = bits & 0x007f_ffff;
+    if exp == 0xff {
+        return sign | 0x7c00 | if mant != 0 { 0x0200 } else { 0 };
+    }
+    let new_exp = exp - 127 + 15;
+    if new_exp >= 31 {
+        return sign | 0x7c00;
+    }
+    if new_exp <= 0 {
+        if new_exp < -10 {
+            return sign;
+        }
+        let m = (mant | 0x0080_0000) >> (1 - new_exp + 13);
+        return sign | m as u16;
+    }
+    sign | ((new_exp as u16) << 10) | ((mant >> 13) as u16)
+}
+
+/// Matches Bevy `bevy_pbr::render::utils::sample_cube_dir` with `dir.z = -dir.z` convention.
+#[cfg(feature = "render")]
+fn cube_face_world_dir(face: usize, u: f32, v: f32) -> [f32; 3] {
+    let x = 2.0 * u - 1.0;
+    let y = 2.0 * v - 1.0;
+    let mut d = match face {
+        0 => [1.0, -y, -x],  // +X
+        1 => [-1.0, -y, x],  // -X
+        2 => [x, 1.0, y],    // +Y
+        3 => [x, -1.0, -y],  // -Y
+        4 => [x, -y, 1.0],   // +Z
+        _ => [-x, -y, -1.0], // -Z
+    };
+    // Invert Z to match `environment_map.wesl` left-handed cubemap lookup.
+    d[2] = -d[2];
+    norm3(d)
+}
+
+#[cfg(feature = "render")]
+fn pack_rgba16f(dst: &mut Vec<u8>, rgb: [f32; 3]) {
+    for c in [
+        rgb[0].clamp(0.0, 65504.0),
+        rgb[1].clamp(0.0, 65504.0),
+        rgb[2].clamp(0.0, 65504.0),
+        1.0,
+    ] {
+        dst.extend_from_slice(&f32_to_f16_bits(c).to_le_bytes());
+    }
+}
+
+/// Builds matching Bevy `EnvironmentMapLight` diffuse and specular `Rgba16Float` cubemaps
+/// directly from [`eval_sky_sphere`].
+///
+/// The diffuse map stores cosine-weighted average radiance `(1/pi) * integral(L * max(n.w, 0) dw)`
+/// matching Bevy's `environment_map.wesl` (`out.diffuse = (FmsEms + kD) * radiances.irradiance`).
+#[cfg(feature = "render")]
+pub fn build_sky_cubemap_images(
+    params: &SkyParams,
+    spec_size: u32,
+    diff_size: u32,
+) -> (Image, Image) {
+    let spec_s = spec_size.max(4).next_power_of_two();
+    let diff_s = diff_size.max(4).next_power_of_two();
+    let mip_levels = (spec_s.trailing_zeros() + 1).clamp(1, 5);
+    // Keep weather haze clear during PMREM baking, matching `worldAtmo.ts: withDrySkyBakeUniforms`.
+    let dry_params = SkyParams {
+        rain_haze: 0.0,
+        ..*params
+    };
+
+    // Bake mip 0 specular cubemap from the canonical sky sphere (includes sun disc softly capped).
+    let mut mips: Vec<(u32, Vec<[f32; 3]>)> = Vec::with_capacity(mip_levels as usize);
+    let mut base = Vec::with_capacity(6 * (spec_s * spec_s) as usize);
+    for face in 0..6 {
+        for py in 0..spec_s {
+            let v = (py as f32 + 0.5) / spec_s as f32;
+            for px in 0..spec_s {
+                let u = (px as f32 + 0.5) / spec_s as f32;
+                let dir = cube_face_world_dir(face, u, v);
+                let mut col = eval_sky_sphere(dir, &dry_params, true);
+                for c in &mut col {
+                    *c = (*c * params.specular_scale).min(32.0);
+                }
+                base.push(col);
+            }
+        }
+    }
+    mips.push((spec_s, base));
+    // Box-filter downsampled specular mip chain matching rough-to-smooth prefiltering.
+    for lvl in 1..mip_levels {
+        let (prev_s, ref prev) = mips[(lvl - 1) as usize];
+        let cur_s = (prev_s / 2).max(1);
+        let mut cur = Vec::with_capacity(6 * (cur_s * cur_s) as usize);
+        for face in 0..6 {
+            let f_off = face * (prev_s * prev_s) as usize;
+            for py in 0..cur_s {
+                for px in 0..cur_s {
+                    let mut sum = [0.0_f32; 3];
+                    for dy in 0..2 {
+                        for dx in 0..2 {
+                            let sx = (px * 2 + dx).min(prev_s - 1);
+                            let sy = (py * 2 + dy).min(prev_s - 1);
+                            let p = prev[f_off + (sy * prev_s + sx) as usize];
+                            for k in 0..3 {
+                                sum[k] += p[k];
+                            }
+                        }
+                    }
+                    cur.push(sum.map(|c| c * 0.25));
+                }
+            }
+        }
+        mips.push((cur_s, cur));
+    }
+
+    // Bevy expects mip-contiguous per face or standard cubemap layout:
+    // wgpu `TextureDataOrder::LayerMajor` (default in Image::new) expects face 0 [mip0..mipN], face 1 [mip0..mipN], ...
+    let mut spec_bytes = Vec::new();
+    for face in 0..6 {
+        for (sz, buf) in &mips {
+            let f_off = face * (sz * sz) as usize;
+            for p in &buf[f_off..f_off + (sz * sz) as usize] {
+                pack_rgba16f(&mut spec_bytes, *p);
+            }
+        }
+    }
+    let mut spec_img = Image::new(
+        Extent3d {
+            width: spec_s,
+            height: spec_s,
+            depth_or_array_layers: 6,
+        },
+        TextureDimension::D2,
+        vec![0u8; 6 * (spec_s * spec_s) as usize * 8],
+        TextureFormat::Rgba16Float,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    spec_img.texture_descriptor.mip_level_count = mip_levels;
+    spec_img.data = Some(spec_bytes);
+    spec_img.texture_view_descriptor = Some(TextureViewDescriptor {
+        dimension: Some(TextureViewDimension::Cube),
+        ..Default::default()
+    });
+    spec_img.sampler = ImageSampler::linear();
+
+    // Pre-sample sky directions once over a low-discrepancy Fibonacci sphere for fast cosine convolution.
+    const SAMPLES: usize = 128;
+    let golden = PI * (3.0 - 5.0_f32.sqrt());
+    let mut sample_dirs = [[0.0_f32; 3]; SAMPLES];
+    let mut sample_rads = [[0.0_f32; 3]; SAMPLES];
+    for i in 0..SAMPLES {
+        let y = 1.0 - ((i as f32 + 0.5) / SAMPLES as f32) * 2.0;
+        let rad = (1.0 - y * y).max(0.0).sqrt();
+        let phi = golden * i as f32;
+        let dir = [phi.cos() * rad, y, phi.sin() * rad];
+        sample_dirs[i] = dir;
+        let col = eval_sky_sphere(dir, &dry_params, false);
+        sample_rads[i] = col;
+    }
+    let hemi_scale = params.hemi_intensity / PI;
+    let mut diff_bytes = Vec::with_capacity(6 * (diff_s * diff_s) as usize * 8);
+    for face in 0..6 {
+        for py in 0..diff_s {
+            let v = (py as f32 + 0.5) / diff_s as f32;
+            for px in 0..diff_s {
+                let u = (px as f32 + 0.5) / diff_s as f32;
+                let n = cube_face_world_dir(face, u, v);
+                let mut acc = [0.0_f32; 3];
+                let mut wsum = 0.0_f32;
+                for i in 0..SAMPLES {
+                    let w = dot3(n, sample_dirs[i]).max(0.0);
+                    if w > 0.0 {
+                        for k in 0..3 {
+                            acc[k] += sample_rads[i][k] * w;
+                        }
+                        wsum += w;
+                    }
+                }
+                let pmrem_inv = if wsum > 1e-6 {
+                    params.specular_scale / wsum
+                } else {
+                    0.0
+                };
+                // Exact Three.js parity: PMREM diffuse + HemisphereLight (mix(ground, sky, 0.5*n.y+0.5) * hemi/PI).
+                let hemi_w = 0.5 * n[1] + 0.5;
+                let out = [0, 1, 2].map(|k| {
+                    let pmrem = acc[k] * pmrem_inv;
+                    let hemi = lerp(
+                        params.hemi_ground_linear[k],
+                        params.hemi_sky_linear[k],
+                        hemi_w,
+                    ) * hemi_scale;
+                    pmrem + hemi
+                });
+                pack_rgba16f(&mut diff_bytes, out);
+            }
+        }
+    }
+    let mut diff_img = Image::new(
+        Extent3d {
+            width: diff_s,
+            height: diff_s,
+            depth_or_array_layers: 6,
+        },
+        TextureDimension::D2,
+        diff_bytes,
+        TextureFormat::Rgba16Float,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    diff_img.texture_view_descriptor = Some(TextureViewDescriptor {
+        dimension: Some(TextureViewDimension::Cube),
+        ..Default::default()
+    });
+    diff_img.sampler = ImageSampler::linear();
+    (diff_img, spec_img)
+}
