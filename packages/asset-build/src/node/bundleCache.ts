@@ -22,6 +22,7 @@ import { SPRITE_ARTIFACT_SUFFIXES, type SpriteArtifactSuffix } from '../bundle/d
 import { structureArtifactPaths } from '../bundle/delivery/structure';
 import { hasVfxArtifacts } from '../bundle/delivery/vfx';
 import { hasWorldArtifacts } from '../bundle/delivery/worldArtifacts';
+import { buildWorldDeliveryArtifacts } from '../bundle/delivery/worldDelivery';
 import type { WorldAmbienceAdapter } from '../packs/game/contract';
 import { assertJavaSoundNoLoop } from '../packs/minecraft/compile';
 import { digest, json } from '../shared/digest';
@@ -351,7 +352,7 @@ const assembleCatalogAndArtifacts = (
     if (item?.state !== 'built' || !out) {
       throw new BuildFailure('build.worker', `Missing build output for "${target.name}".`, 3);
     }
-    const files: TargetFileWithHash[] = [...out.files];
+    let files: TargetFileWithHash[] = [...out.files];
     if (out.lineageTemplate && (item.productKind === 'model' || item.productKind === 'structure')) {
       files.push({
         path: 'ashfox-lineage.json',
@@ -362,6 +363,9 @@ const assembleCatalogAndArtifacts = (
           modelWorkspaceHash,
         ),
       });
+    }
+    if (item.productKind === 'world') {
+      files = [...buildWorldDeliveryArtifacts(target.name, files).files];
     }
     assertAssetFileCount(artifacts.length + files.length, target.name);
     const records = recordAssetFiles(target.name, files, artifacts, hashesByPath, true);

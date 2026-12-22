@@ -1,9 +1,17 @@
 import { isDeliveryPath } from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
+import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
+import {
+  WORLD_DELIVERY_FILE,
+  validateWorldDelivery,
+  worldDeliveryPhysicalPaths,
+  type WorldDeliveryFileRecord,
+} from '../../../library/sdk/spec/worldDelivery';
 import { assertBundleFileSize, assertReceiptFileCount } from '../bundle/budget';
 import { measureVerifiedPcm, verifyPcm } from '../bundle/audio';
 import type { MetadataByKind, CatalogAsset, FileRecord } from '../bundle/contract';
+import { worldDeliveryGenerationOf } from '../bundle/receipt';
 import { readGameAssetManifest } from '../packs/game/read';
 import { digest } from '../shared/digest';
 import { contained, listFiles, noLinks } from './paths';
@@ -165,6 +173,62 @@ const verifyPackCoverage = (
     verifyGameManifestAssets(directory, root, details.manifest, assetFiles, cache);
 };
 
+const verifyWorldMultipart = (
+  directory: string,
+  prefix: string,
+  entry: WorldDeliveryFileRecord,
+  byRelPath: ReadonlyMap<string, FileRecord>,
+): void => {
+  const hash = crypto.createHash('sha256');
+  let totalBytes = 0;
+  for (const part of entry.parts!) {
+    const rec = byRelPath.get(part.path);
+    if (!rec || rec.byteLength !== part.size || rec.sha256 !== part.sha256) {
+      fail(`World delivery part mismatch: ${entry.path}[${part.index}]`);
+    }
+    const bytes = fs.readFileSync(contained(directory, prefix + part.path));
+    totalBytes += bytes.byteLength;
+    hash.update(bytes);
+  }
+  if (totalBytes !== entry.size || hash.digest('hex') !== entry.sha256) {
+    fail(`World delivery reassembly mismatch: ${entry.path}`);
+  }
+};
+
+const verifyWorldDeliveryCoverage = (
+  directory: string,
+  assetId: string,
+  assetFiles: readonly FileRecord[],
+  cache: Map<string, Buffer>,
+): void => {
+  const prefix = `assets/${assetId}/`;
+  const byRelPath = new Map(assetFiles.map((file) => [file.path.slice(prefix.length), file]));
+  if (!byRelPath.has(WORLD_DELIVERY_FILE)) fail('Missing world delivery manifest');
+  const raw = readJson(contained(directory, prefix + WORLD_DELIVERY_FILE), cache);
+  let manifest;
+  try {
+    manifest = validateWorldDelivery(raw, { expectedId: assetId });
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : 'Invalid world delivery manifest');
+  }
+  if (worldDeliveryGenerationOf(manifest.id, manifest.files) !== manifest.generation) {
+    fail('World delivery generation mismatch');
+  }
+  const expected = [...worldDeliveryPhysicalPaths(manifest), WORLD_DELIVERY_FILE].sort(compareText);
+  const actual = [...byRelPath.keys()].sort(compareText);
+  if (!sameTextList(expected, actual)) fail('World delivery coverage mismatch');
+  for (const entry of manifest.files) {
+    if (entry.parts) {
+      verifyWorldMultipart(directory, prefix, entry, byRelPath);
+      continue;
+    }
+    const rec = byRelPath.get(entry.path);
+    if (!rec || rec.byteLength !== entry.size || rec.sha256 !== entry.sha256) {
+      fail(`World delivery file mismatch: ${entry.path}`);
+    }
+  }
+};
+
 /** Validate one catalog asset entry, its file lineage, and domain-specific coverage. */
 export const verifyCatalogAsset = (
   directory: string,
@@ -200,6 +264,8 @@ export const verifyCatalogAsset = (
   }
   const details = verifyAssetMetadata(asset.kind, asset.metadata);
   if (details.kind === 'sound') verifySoundCoverage(directory, details.metadata, assetFiles, cache);
+  if (details.kind === 'world')
+    verifyWorldDeliveryCoverage(directory, asset.id as string, assetFiles, cache);
   if (details.kind === 'pack')
     verifyPackCoverage(directory, asset.id as string, details.metadata, assetFiles, cache);
   return {

@@ -14,9 +14,17 @@ export {
 } from './shared/exclusions';
 export { loadWorkspaceConfig, readSnapshot } from './node/snapshot';
 export { checkSnapshot, prepareWorldSnapshot } from './bundle/compile';
-export { verifyCurrent } from './node/verify';
+export { verifyBundle, verifyCurrent } from './node/verify';
 export { verifyWorkspaceCueLinks } from './node/verifyMeta';
 export { publishBundle, withOutputLocks } from './node/publish';
+export { buildWorldDeliveryArtifacts } from './bundle/delivery/worldDelivery';
+export { worldDeliveryGenerationOf } from './bundle/receipt';
+export {
+  WORLD_DELIVERY_FILE,
+  WORLD_PART_MAX_BYTES,
+  validateWorldDelivery,
+  type WorldDeliveryManifest,
+} from '../../library/sdk/spec/worldDelivery';
 export type { Snapshot, CompiledBundle, FailureDiagnostic } from './bundle/contract';
 
 export { checkNodeSnapshot } from './node/compile';
