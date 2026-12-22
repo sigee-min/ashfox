@@ -35,8 +35,9 @@ fs.set('assets/worlds/s.ashfox', {
     'ashfox 1\nworld s { import "./m.ashfox" as m; terrain { size = 128u; chunk_size = 64u; streaming = true; seed = 5; hydrology { rivers = 0; lakes = false; } } region flat { landform = continent; at = (0, 0); radius = 120; elevation = 12; climate = temperate; blend = 0; } road main { from = (-32, 0); to = (32, 0); surface = m.Curb22; } road diag { from = (-28, -28); to = (28, 28); width = 4; surface = cobble; } }',
 });
 const w = prepareDirectoryWorld(fs, 'assets/worlds/s.ashfox', []).world;
-const [lg, sm]: [ss.StreetSectionMap, ss.StreetSectionMap] = [{}, {}];
-const r = (o: ss.StreetSectionMap, x: number, z: number, s: number) =>
+type OW = Record<number, readonly string[]>;
+const [lg, sm, lo, so]: [ss.StreetSectionMap, ss.StreetSectionMap, OW, OW] = [{}, {}, {}, {}];
+const r = (o: ss.StreetSectionMap, ow: OW, x: number, z: number, s: number) =>
   ss.resolveWorldStreetBorders(
     w.heightfield,
     w.roads,
@@ -44,11 +45,11 @@ const r = (o: ss.StreetSectionMap, x: number, z: number, s: number) =>
     w.heightfield.roadBindings,
     5,
     o,
-    { minX: x, minZ: z, maxX: x + s, maxZ: z + s },
+    { window: { minX: x, minZ: z, maxX: x + s, maxZ: z + s }, owners: ow },
   );
-r(lg, -32, -32, 64);
-for (const z of [-32, -16, 0, 16]) for (const x of [-32, -16, 0, 16]) r(sm, x, z, 16);
-assert.deepEqual(sm, lg);
+r(lg, lo, -32, -32, 64);
+for (const z of [16, -32, 0, -16]) for (const x of [0, -16, 16, -32]) r(sm, so, x, z, 16);
+assert.deepEqual([sm, so], [lg, lo]);
 const ep = packWorldBuffer({ ...w, curbProfile: { ...w.curbProfile, sections: {} } }, false);
 assert.deepEqual(unpackWorldFromBuffer('e', ep.buffer, ep.layout).curbProfile.sections, {});
 const { buffer: mb, layout: ml } = packWorldBuffer(w, false);
@@ -77,8 +78,8 @@ let dup = 0;
 for (let i = 0; i < ix.length; i += 3) {
   const [a, b, d] = [ix[i]!, ix[i + 1]!, ix[i + 2]!];
   if (a === b || b === d || a === d || n[a * 3 + 1]! < 0.5) continue;
-  const avg = (o: number) => (p[a * 3 + o]! + p[b * 3 + o]! + p[d * 3 + o]!) / 3;
-  const [cx, cy, cz] = [avg(0), p[a * 3 + 1]!, avg(2)];
+  const g = (o: number) => (p[a * 3 + o]! + p[b * 3 + o]! + p[d * 3 + o]!) / 3;
+  const [cx, cy, cz] = [g(0), p[a * 3 + 1]!, g(2)];
   const tk = `${cx.toFixed(3)}:${cy.toFixed(3)}:${cz.toFixed(3)}`;
   dup += seen.has(tk) ? 1 : 0;
   seen.add(tk);
