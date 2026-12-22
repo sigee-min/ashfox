@@ -1,6 +1,7 @@
 import {
   worldDeliveryGenerationPayload,
   type WorldDeliveryFileRecord,
+  type WorldDeliveryLayout,
 } from '../../../library/sdk/spec/worldDelivery';
 import { digest, json } from '../shared/digest';
 
@@ -21,11 +22,12 @@ const BUNDLE_DIGEST_DOMAIN = 'ashfox-bundle:1\n';
 export const bundleHashOf = (receipt: unknown): string =>
   digest(BUNDLE_DIGEST_DOMAIN + json(receipt));
 
-/** Generation digest binding a world `delivery.json` to its logical entries without self-hashing. */
+/** Generation digest binding a world `delivery.json` to its layout and entries without self-hashing. */
 export const worldDeliveryGenerationOf = (
   id: string,
+  layout: WorldDeliveryLayout,
   files: readonly WorldDeliveryFileRecord[],
-): string => digest(worldDeliveryGenerationPayload(id, files));
+): string => digest(worldDeliveryGenerationPayload(id, layout, files));
 
 /** True when a parsed envelope carries exactly the expected `format` and `version`. */
 export const isBundleEnvelope = (

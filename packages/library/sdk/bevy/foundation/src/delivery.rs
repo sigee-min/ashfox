@@ -24,8 +24,10 @@ pub const WORLD_DELIVERY_FORMAT: &str = "ashfox-world-delivery";
 pub const WORLD_DELIVERY_VERSION: u32 = 1;
 /// Domain prefix separating world delivery generation digests from all other hashes.
 pub const WORLD_DELIVERY_GENERATION_DOMAIN: &str = "ashfox-world-delivery:1\n";
-/// Maximum byte length of a single unsplit file or multipart slice (16 MiB).
+/// Maximum byte length of a single unsplit file or multipart slice in hosted output (16 MiB).
 pub const WORLD_PART_MAX_BYTES: u64 = 16 * 1024 * 1024;
+/// Maximum byte length of any physical file in hosted output including `delivery.json` (25 MiB Pages limit).
+pub const WORLD_HOSTED_MAX_FILE_BYTES: u64 = 25 * 1024 * 1024;
 /// Default out-of-order multipart staging window cap (32 MiB).
 pub const WORLD_OOO_MAX_BYTES: u64 = 2 * WORLD_PART_MAX_BYTES;
 /// Maximum physical file count in one world delivery directory including `delivery.json`.
@@ -34,6 +36,16 @@ pub const WORLD_DELIVERY_MAX_FILES: usize = 8192;
 pub const WORLD_DELIVERY_MAX_PARTS: usize = 1024;
 /// Maximum logical file byte length (128 MiB).
 pub const WORLD_DELIVERY_MAX_FILE_BYTES: u64 = 128 * 1024 * 1024;
+
+/// Physical representation layout declared by `delivery.json`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WorldDeliveryLayout {
+    /// Portable CLI/game bundle layout: original logical files only, no parts.
+    Portable,
+    /// Hosted layout: oversized files as ordered parts only, small files as originals only.
+    Hosted,
+}
 
 const SHA256_K: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -266,9 +278,11 @@ pub struct WorldDeliveryManifest {
     pub format: String,
     /// Envelope schema version (`1`).
     pub version: u32,
+    /// Physical representation layout (`"portable"` or `"hosted"`).
+    pub layout: WorldDeliveryLayout,
     /// World export identifier.
     pub id: String,
-    /// Generation digest derived from logical entries without self-hashing.
+    /// Generation digest derived from layout and entries without self-hashing.
     pub generation: String,
     /// Strictly sorted world-relative file records.
     pub files: Vec<WorldDeliveryFileRecord>,
@@ -298,6 +312,7 @@ struct CanonicalFile<'a> {
 struct CanonicalGeneration<'a> {
     files: Vec<CanonicalFile<'a>>,
     id: &'a str,
+    layout: WorldDeliveryLayout,
 }
 
 fn is_sha256_hex(s: &str) -> bool {
@@ -356,6 +371,7 @@ pub fn world_delivery_part_path(logical_path: &str, index: u32) -> String {
 /// Computes the generation digest matching `worldDeliveryGenerationOf` in TypeScript.
 pub fn compute_world_delivery_generation(
     id: &str,
+    layout: WorldDeliveryLayout,
     files: &[WorldDeliveryFileRecord],
 ) -> Result<String, WorldDeliveryError> {
     let payload = CanonicalGeneration {
@@ -380,6 +396,7 @@ pub fn compute_world_delivery_generation(
             })
             .collect(),
         id,
+        layout,
     };
     let mut hasher = Sha256Hasher::new();
     hasher.update(WORLD_DELIVERY_GENERATION_DOMAIN.as_bytes());
@@ -445,10 +462,15 @@ fn validate_parts(
                 entry.path, part.index, part.offset
             )));
         }
-        if part.size == 0 || part.size > limits.max_part_bytes {
+        if part.size == 0
+            || part.size > limits.max_part_bytes
+            || part.size > WORLD_HOSTED_MAX_FILE_BYTES
+        {
             return Err(WorldDeliveryError::BudgetExceeded(format!(
                 "{} part {i} size {} exceeds cap {}",
-                entry.path, part.size, limits.max_part_bytes
+                entry.path,
+                part.size,
+                limits.max_part_bytes.min(WORLD_HOSTED_MAX_FILE_BYTES)
             )));
         }
         if !is_sha256_hex(&part.sha256) {
@@ -474,6 +496,7 @@ fn validate_parts(
 pub fn parse_world_delivery(
     bytes: &[u8],
     expected_id: Option<&str>,
+    expected_layout: Option<WorldDeliveryLayout>,
     expected_generation: Option<&str>,
     limits: &WorldDeliveryLimits,
 ) -> Result<WorldDeliveryManifest, WorldDeliveryError> {
@@ -483,6 +506,23 @@ pub fn parse_world_delivery(
         return Err(WorldDeliveryError::Validation(format!(
             "unsupported envelope {}:{}",
             manifest.format, manifest.version
+        )));
+    }
+    if let Some(layout) = expected_layout
+        && manifest.layout != layout
+    {
+        return Err(WorldDeliveryError::Validation(format!(
+            "unexpected delivery layout {:?}, expected {layout:?}",
+            manifest.layout
+        )));
+    }
+    if manifest.layout == WorldDeliveryLayout::Hosted
+        && bytes.len() as u64 > WORLD_HOSTED_MAX_FILE_BYTES
+    {
+        return Err(WorldDeliveryError::BudgetExceeded(format!(
+            "hosted delivery.json size {} exceeds Pages cap {}",
+            bytes.len(),
+            WORLD_HOSTED_MAX_FILE_BYTES
         )));
     }
     if manifest.id.is_empty() {
@@ -550,21 +590,35 @@ pub fn parse_world_delivery(
                 entry.path, entry.size, limits.max_file_bytes
             )));
         }
-        if !seen_physical.insert(lower) {
-            return Err(WorldDeliveryError::Validation(format!(
-                "duplicate physical path '{}'",
-                entry.path
-            )));
-        }
         if let Some(parts) = entry.parts.as_deref() {
-            validate_parts(entry, parts, limits, &mut seen_physical)?;
-            physical_count += 1 + parts.len();
-        } else {
-            if entry.size > limits.max_part_bytes {
-                return Err(WorldDeliveryError::BudgetExceeded(format!(
-                    "unsplit {} size {} exceeds cap {}",
-                    entry.path, entry.size, limits.max_part_bytes
+            if manifest.layout == WorldDeliveryLayout::Portable {
+                return Err(WorldDeliveryError::Validation(format!(
+                    "portable delivery cannot contain parts at '{}'",
+                    entry.path
                 )));
+            }
+            validate_parts(entry, parts, limits, &mut seen_physical)?;
+            physical_count += parts.len();
+        } else {
+            if !seen_physical.insert(lower) {
+                return Err(WorldDeliveryError::Validation(format!(
+                    "duplicate physical path '{}'",
+                    entry.path
+                )));
+            }
+            if manifest.layout == WorldDeliveryLayout::Hosted {
+                if entry.size > limits.max_part_bytes {
+                    return Err(WorldDeliveryError::BudgetExceeded(format!(
+                        "unsplit hosted {} size {} exceeds cap {}",
+                        entry.path, entry.size, limits.max_part_bytes
+                    )));
+                }
+                if entry.size > WORLD_HOSTED_MAX_FILE_BYTES {
+                    return Err(WorldDeliveryError::BudgetExceeded(format!(
+                        "hosted {} size {} exceeds Pages cap {}",
+                        entry.path, entry.size, WORLD_HOSTED_MAX_FILE_BYTES
+                    )));
+                }
             }
             physical_count += 1;
         }
@@ -575,7 +629,8 @@ pub fn parse_world_delivery(
             )));
         }
     }
-    let computed = compute_world_delivery_generation(&manifest.id, &manifest.files)?;
+    let computed =
+        compute_world_delivery_generation(&manifest.id, manifest.layout, &manifest.files)?;
     if computed != manifest.generation {
         return Err(WorldDeliveryError::StaleGeneration {
             expected: computed,
@@ -589,11 +644,12 @@ pub fn parse_world_delivery(
 pub fn world_delivery_physical_paths(manifest: &WorldDeliveryManifest) -> Vec<String> {
     let mut paths = Vec::new();
     for entry in &manifest.files {
-        paths.push(entry.path.clone());
         if let Some(parts) = &entry.parts {
             for part in parts {
                 paths.push(part.path.clone());
             }
+        } else {
+            paths.push(entry.path.clone());
         }
     }
     paths.sort();
@@ -643,6 +699,7 @@ fn collect_relative_files(
 pub fn verify_world_delivery_dir(
     root: &Path,
     expected_id: Option<&str>,
+    expected_layout: Option<WorldDeliveryLayout>,
     expected_generation: Option<&str>,
     limits: &WorldDeliveryLimits,
 ) -> Result<WorldDeliveryManifest, WorldDeliveryError> {
@@ -656,7 +713,13 @@ pub fn verify_world_delivery_dir(
         ));
     }
     let manifest_bytes = fs::read(&manifest_path)?;
-    let manifest = parse_world_delivery(&manifest_bytes, expected_id, expected_generation, limits)?;
+    let manifest = parse_world_delivery(
+        &manifest_bytes,
+        expected_id,
+        expected_layout,
+        expected_generation,
+        limits,
+    )?;
     let mut actual = Vec::new();
     collect_relative_files(root, root, &mut actual)?;
     actual.sort();
@@ -669,15 +732,6 @@ pub fn verify_world_delivery_dir(
         ));
     }
     for entry in &manifest.files {
-        if entry.parts.is_some() {
-            let bytes = fs::read(root.join(&entry.path))?;
-            if bytes.len() as u64 != entry.size || sha256_hex(&bytes) != entry.sha256 {
-                return Err(WorldDeliveryError::Integrity(format!(
-                    "unsplit file mismatch for '{}'",
-                    entry.path
-                )));
-            }
-        }
         let mut reader = |rel: &str| Ok(fs::read(root.join(rel))?);
         let _ = read_verified_entry_bytes(entry, &mut reader, limits, None)?;
     }
@@ -993,7 +1047,7 @@ impl AssetLoader for AshfoxWorldDeliveryLoader {
         }
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes).await?;
-        parse_world_delivery(&bytes, None, None, settings)
+        parse_world_delivery(&bytes, None, None, None, settings)
     }
 
     fn extensions(&self) -> &[&str] {

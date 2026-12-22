@@ -1,5 +1,12 @@
-import { worldAmbience } from './entries/worldAmbience';
+import { worldAmbience, compileNodeBundle as compileBundle } from './entries/worldAmbience';
 import { compileGamePack as compilePack } from './packs/game/compile';
+import { projectHostedBundle } from './bundle/delivery/worldDelivery';
+import {
+  isWorldDeliveryLayout,
+  type WorldDeliveryLayout,
+  type WorldDeliveryLimits,
+} from '../../library/sdk/spec/worldDelivery';
+import { BuildFailure, type Snapshot } from './bundle/contract';
 
 export { BuildFailure } from './bundle/contract';
 export { failureMessage, toBuildFailure } from './bundle/failure';
@@ -14,21 +21,55 @@ export {
 } from './shared/exclusions';
 export { loadWorkspaceConfig, readSnapshot } from './node/snapshot';
 export { checkSnapshot, prepareWorldSnapshot } from './bundle/compile';
-export { verifyBundle, verifyCurrent } from './node/verify';
+export { verifyBundle, verifyCurrent, type VerifyBundleOptions } from './node/verify';
 export { verifyWorkspaceCueLinks } from './node/verifyMeta';
 export { publishBundle, withOutputLocks } from './node/publish';
-export { buildWorldDeliveryArtifacts } from './bundle/delivery/worldDelivery';
+export {
+  buildWorldDeliveryArtifacts,
+  projectHostedBundle,
+  type WorldDeliveryBuildOptions,
+} from './bundle/delivery/worldDelivery';
 export { worldDeliveryGenerationOf } from './bundle/receipt';
 export {
   WORLD_DELIVERY_FILE,
+  WORLD_DELIVERY_LAYOUTS,
+  WORLD_HOSTED_MAX_FILE_BYTES,
   WORLD_PART_MAX_BYTES,
+  isWorldDeliveryLayout,
   validateWorldDelivery,
+  type WorldDeliveryLayout,
   type WorldDeliveryManifest,
 } from '../../library/sdk/spec/worldDelivery';
 export type { Snapshot, CompiledBundle, FailureDiagnostic } from './bundle/contract';
 
 export { checkNodeSnapshot } from './node/compile';
-export { compileNodeBundle } from './entries/worldAmbience';
+/** Compiles a bundle in `'portable'` (default) or explicit `'hosted'` delivery layout with separate cache keys. */
+export const compileNodeBundle = async (
+  snapshot: Snapshot,
+  toolchain: string,
+  signal?: AbortSignal,
+  options?: Parameters<typeof compileBundle>[3] & {
+    readonly deliveryLayout?: WorldDeliveryLayout;
+    readonly deliveryLimits?: WorldDeliveryLimits;
+  },
+) => {
+  const { deliveryLayout = 'portable', deliveryLimits, ...rest } = options ?? {};
+  if (!isWorldDeliveryLayout(deliveryLayout)) {
+    throw new BuildFailure(
+      'output.layout',
+      `Invalid world delivery layout: ${String(deliveryLayout)}`,
+      3,
+    );
+  }
+  const baseInvalidator = rest.compilerInvalidator ?? process.env.ASHFOX_CACHE_INVALIDATOR ?? '';
+  const bundle = await compileBundle(snapshot, toolchain, signal, {
+    ...rest,
+    ...(deliveryLayout === 'portable'
+      ? {}
+      : { compilerInvalidator: `${baseInvalidator}|delivery=${deliveryLayout}` }),
+  });
+  return deliveryLayout === 'hosted' ? projectHostedBundle(bundle, deliveryLimits) : bundle;
+};
 export {
   DOMAIN_BUILD_ENTRIES,
   DOMAIN_NAME_TO_KIND,

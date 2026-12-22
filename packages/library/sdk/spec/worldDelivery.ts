@@ -23,11 +23,19 @@ export const WORLD_DELIVERY_VERSION = 1;
 export const WORLD_DELIVERY_GENERATION_DOMAIN = 'ashfox-world-delivery:1\n';
 
 export const WORLD_PART_MAX_BYTES = 16 * 1024 * 1024;
+export const WORLD_HOSTED_MAX_FILE_BYTES = 25 * 1024 * 1024;
 export const WORLD_OOO_MAX_BYTES = 2 * WORLD_PART_MAX_BYTES;
 export const WORLD_DELIVERY_MAX_FILES = 8192;
 export const WORLD_DELIVERY_MAX_PARTS = 1024;
 export const WORLD_DELIVERY_MAX_FILE_BYTES = 128 * 1024 * 1024;
 export const WORLD_DELIVERY_CONCURRENCY = 4;
+
+export const WORLD_DELIVERY_LAYOUTS = ['portable', 'hosted'] as const;
+export type WorldDeliveryLayout = (typeof WORLD_DELIVERY_LAYOUTS)[number];
+
+/** True when `value` is a recognized physical world delivery layout. */
+export const isWorldDeliveryLayout = (value: unknown): value is WorldDeliveryLayout =>
+  value === 'portable' || value === 'hosted';
 
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/u;
 const MEDIA_TYPE_RE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/u;
@@ -67,6 +75,7 @@ export const WORLD_DELIVERY_FILE_WIRE = {
 export const WORLD_DELIVERY_WIRE = {
   format: wireRequired('const', WORLD_DELIVERY_FORMAT),
   version: wireRequired('const', WORLD_DELIVERY_VERSION),
+  layout: wireRequired('text'),
   id: wireRequired('text'),
   generation: wireRequired('text'),
   files: wireRequired('list'),
@@ -91,6 +100,7 @@ export interface WorldDeliveryFileRecord {
 export interface WorldDeliveryManifest {
   readonly format: typeof WORLD_DELIVERY_FORMAT;
   readonly version: typeof WORLD_DELIVERY_VERSION;
+  readonly layout: WorldDeliveryLayout;
   readonly id: string;
   readonly generation: string;
   readonly files: readonly WorldDeliveryFileRecord[];
@@ -105,6 +115,7 @@ export interface WorldDeliveryLimits {
 
 export interface WorldDeliveryValidateOptions extends WorldDeliveryLimits {
   readonly expectedId?: string;
+  readonly expectedLayout?: WorldDeliveryLayout;
   readonly expectedGeneration?: string;
 }
 
@@ -160,6 +171,7 @@ export const mediaTypeForDeliveryPath = (rel: string): string => {
 /** Canonical JSON payload (without trailing newline) hashed for `generation` (no self-hashing). */
 export const worldDeliveryGenerationPayload = (
   id: string,
+  layout: WorldDeliveryLayout,
   files: readonly WorldDeliveryFileRecord[],
 ): string => {
   const encodedFiles = files.map((file) => {
@@ -173,7 +185,7 @@ export const worldDeliveryGenerationPayload = (
       : '';
     return `{"mediaType":${JSON.stringify(file.mediaType)},${parts}"path":${JSON.stringify(file.path)},"sha256":${JSON.stringify(file.sha256)},"size":${file.size}}`;
   });
-  return `${WORLD_DELIVERY_GENERATION_DOMAIN}{"files":[${encodedFiles.join(',')}],"id":${JSON.stringify(id)}}\n`;
+  return `${WORLD_DELIVERY_GENERATION_DOMAIN}{"files":[${encodedFiles.join(',')}],"id":${JSON.stringify(id)},"layout":${JSON.stringify(layout)}}\n`;
 };
 
 const validateParts = (
@@ -224,9 +236,9 @@ const validateParts = (
         `World delivery ${entryPath} part ${i} offset ${partOffset} !== expected ${offset}`,
       );
     }
-    if (partSize > limits.maxPartBytes) {
+    if (partSize > limits.maxPartBytes || partSize > WORLD_HOSTED_MAX_FILE_BYTES) {
       throw new Error(
-        `World delivery ${entryPath} part ${i} size ${partSize} exceeds cap ${limits.maxPartBytes}`,
+        `World delivery ${entryPath} part ${i} size ${partSize} exceeds cap ${Math.min(limits.maxPartBytes, WORLD_HOSTED_MAX_FILE_BYTES)}`,
       );
     }
     if (!SHA256_HEX_RE.test(partSha)) {
@@ -251,6 +263,7 @@ const validateParts = (
 const validateFileEntry = (
   raw: unknown,
   prevPath: string | null,
+  layout: WorldDeliveryLayout,
   limits: ResolvedLimits,
   seenLogical: Set<string>,
   seenPhysical: Set<string>,
@@ -285,17 +298,25 @@ const validateFileEntry = (
   if (!SHA256_HEX_RE.test(sha256)) {
     throw new Error(`Invalid world delivery sha256 for ${entryPath}`);
   }
-  if (seenPhysical.has(lower)) {
-    throw new Error(`Duplicate world delivery physical path: ${entryPath}`);
-  }
-  seenPhysical.add(lower);
   if (entry.parts !== undefined) {
+    if (layout === 'portable') {
+      throw new Error(`Portable world delivery cannot contain parts: ${entryPath}`);
+    }
     const parts = validateParts(entry.parts as unknown[], entryPath, size, limits, seenPhysical);
     return { path: entryPath, mediaType, size, sha256, parts };
   }
-  if (size > limits.maxPartBytes) {
-    throw new Error(`Unsplit world delivery entry exceeds part cap: ${entryPath}`);
+  if (seenPhysical.has(lower)) {
+    throw new Error(`Duplicate world delivery physical path: ${entryPath}`);
   }
+  if (layout === 'hosted') {
+    if (size > limits.maxPartBytes) {
+      throw new Error(`Unsplit hosted world delivery entry exceeds part cap: ${entryPath}`);
+    }
+    if (size > WORLD_HOSTED_MAX_FILE_BYTES) {
+      throw new Error(`Hosted world delivery file exceeds Pages cap: ${entryPath}`);
+    }
+  }
+  seenPhysical.add(lower);
   return { path: entryPath, mediaType, size, sha256 };
 };
 
@@ -308,6 +329,13 @@ export const validateWorldDelivery = (
   const topErr = wireRecordError(raw, WORLD_DELIVERY_WIRE, 'delivery', true);
   if (topErr) throw new Error(`World delivery ${topErr}`);
   const doc = raw as Readonly<Record<string, unknown>>;
+  const layout = doc.layout;
+  if (!isWorldDeliveryLayout(layout)) {
+    throw new Error(`Invalid world delivery layout: ${String(layout)}`);
+  }
+  if (options?.expectedLayout !== undefined && layout !== options.expectedLayout) {
+    throw new Error(`Unexpected world delivery layout: ${layout} !== ${options.expectedLayout}`);
+  }
   const id = doc.id as string;
   const generation = doc.generation as string;
   const rawFiles = doc.files as unknown[];
@@ -331,9 +359,9 @@ export const validateWorldDelivery = (
   let prevPath: string | null = null;
   let physicalCount = 0;
   for (const rawEntry of rawFiles) {
-    const entry = validateFileEntry(rawEntry, prevPath, limits, seenLogical, seenPhysical);
+    const entry = validateFileEntry(rawEntry, prevPath, layout, limits, seenLogical, seenPhysical);
     prevPath = entry.path;
-    physicalCount += entry.parts ? 1 + entry.parts.length : 1;
+    physicalCount += entry.parts ? entry.parts.length : 1;
     if (physicalCount + 1 > limits.maxFiles) {
       throw new Error(`World delivery exceeds max file count ${limits.maxFiles}`);
     }
@@ -342,6 +370,7 @@ export const validateWorldDelivery = (
   return {
     format: WORLD_DELIVERY_FORMAT,
     version: WORLD_DELIVERY_VERSION,
+    layout,
     id,
     generation,
     files,
@@ -352,9 +381,10 @@ export const validateWorldDelivery = (
 export const worldDeliveryPhysicalPaths = (manifest: WorldDeliveryManifest): string[] => {
   const paths: string[] = [];
   for (const file of manifest.files) {
-    paths.push(file.path);
     if (file.parts) {
       for (const part of file.parts) paths.push(part.path);
+    } else {
+      paths.push(file.path);
     }
   }
   return paths.sort(compareText);

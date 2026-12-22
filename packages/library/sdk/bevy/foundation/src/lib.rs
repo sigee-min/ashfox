@@ -32,12 +32,12 @@ pub use assets::{
 pub use delivery::{
     AshfoxWorldDeliveryLoader, Sha256Hasher, WORLD_DELIVERY_FILE, WORLD_DELIVERY_FORMAT,
     WORLD_DELIVERY_GENERATION_DOMAIN, WORLD_DELIVERY_MAX_FILE_BYTES, WORLD_DELIVERY_MAX_FILES,
-    WORLD_DELIVERY_MAX_PARTS, WORLD_DELIVERY_VERSION, WORLD_OOO_MAX_BYTES, WORLD_PART_MAX_BYTES,
-    WorldDeliveryError, WorldDeliveryFileRecord, WorldDeliveryLimits, WorldDeliveryManifest,
-    WorldDeliveryPartRecord, WorldDeliveryReader, WorldDeliveryStats,
-    compute_world_delivery_generation, is_safe_world_delivery_path, is_world_delivery_part_path,
-    parse_world_delivery, sha256_hex, verify_world_delivery_dir, world_delivery_part_path,
-    world_delivery_physical_paths,
+    WORLD_DELIVERY_MAX_PARTS, WORLD_DELIVERY_VERSION, WORLD_HOSTED_MAX_FILE_BYTES,
+    WORLD_OOO_MAX_BYTES, WORLD_PART_MAX_BYTES, WorldDeliveryError, WorldDeliveryFileRecord,
+    WorldDeliveryLayout, WorldDeliveryLimits, WorldDeliveryManifest, WorldDeliveryPartRecord,
+    WorldDeliveryReader, WorldDeliveryStats, compute_world_delivery_generation,
+    is_safe_world_delivery_path, is_world_delivery_part_path, parse_world_delivery, sha256_hex,
+    verify_world_delivery_dir, world_delivery_part_path, world_delivery_physical_paths,
 };
 #[cfg(feature = "client")]
 pub use glb::{

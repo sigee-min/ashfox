@@ -12,10 +12,12 @@ import {
   WORLD_DELIVERY_CONCURRENCY,
   WORLD_DELIVERY_FILE,
   WORLD_DELIVERY_MAX_FILE_BYTES,
+  WORLD_HOSTED_MAX_FILE_BYTES,
   WORLD_OOO_MAX_BYTES,
   validateWorldDelivery,
   worldDeliveryGenerationPayload,
   type WorldDeliveryFileRecord,
+  type WorldDeliveryLayout,
   type WorldDeliveryLimits,
   type WorldDeliveryManifest,
 } from '../../spec/worldDelivery';
@@ -266,6 +268,7 @@ export interface WorldDeliveryOptions extends WorldDeliveryLimits {
   readonly signal?: AbortSignal;
   readonly fetchFn?: typeof fetch;
   readonly expectedId?: string;
+  readonly expectedLayout?: WorldDeliveryLayout;
   readonly expectedGeneration?: string;
   readonly maxConcurrency?: number;
   readonly maxStagingBytes?: number;
@@ -631,8 +634,14 @@ export const loadWorldDelivery = async (
   if (counters) counters.fetchCalls += 1;
   const res = await fetchFn(deliveryUrl, { signal: options.signal });
   if (!res.ok) throw new Error(`Failed to fetch world delivery (${res.status}): ${deliveryUrl}`);
-  const manifest = validateWorldDelivery(await res.json(), options);
-  const computed = sha256TextHex(worldDeliveryGenerationPayload(manifest.id, manifest.files));
+  const rawBytes = new Uint8Array(await res.arrayBuffer());
+  const manifest = validateWorldDelivery(JSON.parse(new TextDecoder().decode(rawBytes)), options);
+  if (manifest.layout === 'hosted' && rawBytes.byteLength > WORLD_HOSTED_MAX_FILE_BYTES) {
+    throw new Error(`Hosted world delivery manifest exceeds Pages cap: ${rawBytes.byteLength}`);
+  }
+  const computed = sha256TextHex(
+    worldDeliveryGenerationPayload(manifest.id, manifest.layout, manifest.files),
+  );
   if (computed !== manifest.generation) {
     throw new Error(`World delivery generation mismatch: ${manifest.generation} !== ${computed}`);
   }
@@ -974,7 +983,7 @@ export const openWorldDelivery = async (
 ): Promise<WorldDeliveryHandle> => {
   const deliveryUrl = deliveryUrlFor(manifestOrDeliveryUrl);
   const fetchFn = options.fetchFn ?? fetch;
-  const cacheKey = `${stripQueryHash(deliveryUrl)}::${options.expectedGeneration ?? ''}`;
+  const cacheKey = `${stripQueryHash(deliveryUrl)}::${options.expectedGeneration ?? ''}::${options.expectedLayout ?? ''}`;
   const { shared, loaded } = await acquireSharedDelivery(cacheKey, deliveryUrl, options);
   const { inventory, baseDirUrl, byPath, byCleanUrl } = loaded;
   let closed = false;

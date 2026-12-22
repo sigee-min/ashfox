@@ -4,9 +4,11 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import {
   WORLD_DELIVERY_FILE,
+  WORLD_HOSTED_MAX_FILE_BYTES,
   validateWorldDelivery,
   worldDeliveryPhysicalPaths,
   type WorldDeliveryFileRecord,
+  type WorldDeliveryLayout,
 } from '../../../library/sdk/spec/worldDelivery';
 import { assertBundleFileSize, assertReceiptFileCount } from '../bundle/budget';
 import { measureVerifiedPcm, verifyPcm } from '../bundle/audio';
@@ -200,18 +202,25 @@ const verifyWorldDeliveryCoverage = (
   assetId: string,
   assetFiles: readonly FileRecord[],
   cache: Map<string, Buffer>,
+  expectedLayout: WorldDeliveryLayout = 'portable',
 ): void => {
   const prefix = `assets/${assetId}/`;
   const byRelPath = new Map(assetFiles.map((file) => [file.path.slice(prefix.length), file]));
-  if (!byRelPath.has(WORLD_DELIVERY_FILE)) fail('Missing world delivery manifest');
+  const manifestRec = byRelPath.get(WORLD_DELIVERY_FILE);
+  if (!manifestRec) fail('Missing world delivery manifest');
   const raw = readJson(contained(directory, prefix + WORLD_DELIVERY_FILE), cache);
   let manifest;
   try {
-    manifest = validateWorldDelivery(raw, { expectedId: assetId });
+    manifest = validateWorldDelivery(raw, { expectedId: assetId, expectedLayout });
   } catch (error) {
     return fail(error instanceof Error ? error.message : 'Invalid world delivery manifest');
   }
-  if (worldDeliveryGenerationOf(manifest.id, manifest.files) !== manifest.generation) {
+  if (manifest.layout === 'hosted' && manifestRec!.byteLength > WORLD_HOSTED_MAX_FILE_BYTES) {
+    fail(`Hosted world delivery manifest exceeds Pages cap: ${manifestRec!.byteLength}`);
+  }
+  if (
+    worldDeliveryGenerationOf(manifest.id, manifest.layout, manifest.files) !== manifest.generation
+  ) {
     fail('World delivery generation mismatch');
   }
   const expected = [...worldDeliveryPhysicalPaths(manifest), WORLD_DELIVERY_FILE].sort(compareText);
@@ -220,6 +229,7 @@ const verifyWorldDeliveryCoverage = (
   for (const entry of manifest.files) {
     if (entry.parts) {
       verifyWorldMultipart(directory, prefix, entry, byRelPath);
+      continue;
     }
     const rec = byRelPath.get(entry.path);
     if (!rec || rec.byteLength !== entry.size || rec.sha256 !== entry.sha256) {
@@ -236,6 +246,7 @@ export const verifyCatalogAsset = (
   ids: Set<string>,
   referenced: string[],
   cache: Map<string, Buffer>,
+  expectedWorldDeliveryLayout: WorldDeliveryLayout = 'portable',
 ): CatalogAsset => {
   const asset = record(rawAsset, ['id', 'kind', 'directory', 'files', 'metadata']);
   if (
@@ -264,7 +275,13 @@ export const verifyCatalogAsset = (
   const details = verifyAssetMetadata(asset.kind, asset.metadata);
   if (details.kind === 'sound') verifySoundCoverage(directory, details.metadata, assetFiles, cache);
   if (details.kind === 'world')
-    verifyWorldDeliveryCoverage(directory, asset.id as string, assetFiles, cache);
+    verifyWorldDeliveryCoverage(
+      directory,
+      asset.id as string,
+      assetFiles,
+      cache,
+      expectedWorldDeliveryLayout,
+    );
   if (details.kind === 'pack')
     verifyPackCoverage(directory, asset.id as string, details.metadata, assetFiles, cache);
   return {

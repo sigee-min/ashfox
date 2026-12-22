@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import os from 'node:os';
 import * as a from '@ashfox/asset-build';
 import * as dlv from '../../../library/sdk/three/adapters/v185';
@@ -7,43 +6,45 @@ import { MULTI_CHUNK_WORLD } from '../../../../packages/engine-core/tests/suppor
 import { livestockEntries } from '../../../../packages/engine-core/tests/support/livestock';
 import { assertBundleParity } from './support/bundleparity';
 
-const VECTOR_GEN = '349b1b8c9cd351a4957a11f12782f7df575f7d4ac820976671aa07cd2b79169a';
+const GP = '40b303eba8c8b7884c4bb368238cfe7a4eb0fb13bf92ba1f6a8e2ed16993f53f';
+const GH = '633196f2d08ec7181da268f1f12240e91f036208c1642b884993caf12ccdcc7b';
 const run = async () => {
   const names = livestockEntries.map(({ name }) => name);
   const arts = await assertBundleParity('parallel_vale', MULTI_CHUNK_WORLD, names);
-  const [pfx, z] = ['assets/parallel_vale/', '0'.repeat(64)];
-  const dlvPath = `${pfx}${a.WORLD_DELIVERY_FILE}`;
-  const paths = arts.map((x) => x.path);
-  assert.equal(paths.filter((p) => /c_\d+_\d+\.glb$/.test(p)).length, 16);
-  const parse = (s: string) => dlv.validateWorldDelivery(JSON.parse(s));
+  const [pfx, z, d] = ['assets/parallel_vale/', '0'.repeat(64), Buffer.alloc(40, 0x2a)];
+  const [dlvPath, paths] = [`${pfx}${a.WORLD_DELIVERY_FILE}`, arts.map((x) => x.path)];
+  const parse = (s: string, o?: object) => dlv.validateWorldDelivery(JSON.parse(s), o);
   const m = parse(Buffer.from(arts.find((x) => x.path === dlvPath)!.bytes).toString());
-  const phys = paths.filter((p) => p.startsWith(pfx) && p !== dlvPath);
-  assert.deepEqual(dlv.worldDeliveryPhysicalPaths(m), phys.map((p) => p.slice(pfx.length)).sort());
-  assert.ok(m.files.some((f) => (f.parts?.length ?? 0) >= 2));
-
-  const d = Buffer.alloc(40, 0x2a);
-  const b = a.buildWorldDeliveryArtifacts('w', [{ path: 'a.bin', bytes: d }], { maxPartBytes: 16 });
-  assert.equal(b.manifest.generation, VECTOR_GEN);
-  const files = new Map(b.files.map((f) => [f.path, f.bytes]));
-  const base = 'https://cdn.example/w/';
+  const rawRel = paths.filter((p) => p.startsWith(pfx) && p !== dlvPath);
+  const phys = rawRel.map((p) => p.slice(pfx.length)).sort();
+  assert.equal(paths.filter((p) => /c_\d+_\d+\.glb$/.test(p)).length, 16);
+  assert.ok(m.layout === 'portable' && !phys.some((p) => p.includes('.part-')));
+  assert.deepEqual(dlv.worldDeliveryPhysicalPaths(m), phys);
+  const mk = (layout: a.WorldDeliveryLayout) =>
+    a.buildWorldDeliveryArtifacts('w', [{ path: 'a.bin', bytes: d }], { layout, maxPartBytes: 16 });
+  const [bP, bH] = [mk('portable'), mk('hosted')];
+  assert.ok(bP.manifest.generation === GP && bH.manifest.generation === GH);
+  assert.ok(bP.manifest.files[0]!.sha256 === bH.manifest.files[0]!.sha256);
+  assert.ok(bP.files.length === 2 && bH.files.length === 4);
+  const [files, base] = [new Map(bH.files.map((f) => [f.path, f.bytes])), 'https://cdn.example/w/'];
   let [calls, open] = [0, () => {}];
   const gate = new Promise<void>((r) => (open = r));
   const fetchFn: typeof fetch = async (input) => {
     calls += 1;
-    const rel = new URL(String(input), base).pathname.slice(3);
-    if (rel === 'a.bin.part-000.bin') await gate;
-    const bytes = files.get(rel);
+    const k = new URL(String(input), base).pathname.slice(3);
+    if (k === 'a.bin.part-000.bin') await gate;
+    const bytes = files.get(k);
     return bytes ? new Response(new Uint8Array(bytes)) : new Response(null, { status: 404 });
   };
   const op = (o: object) => dlv.openWorldDelivery(base + a.WORLD_DELIVERY_FILE, { fetchFn, ...o });
   const [h1, h2, hp] = await Promise.all([50, 50, 10].map((n) => op({ maxRetainedBytes: n })));
   const ac = new AbortController();
-  const pAbort = h1!.acquireBlobUrl('a.bin', { signal: ac.signal });
-  const pKeep = h2!.acquireBlobUrl('a.bin');
+  const pA = h1!.acquireBlobUrl('a.bin', { signal: ac.signal });
+  const pK = h2!.acquireBlobUrl('a.bin');
   ac.abort();
-  await assert.rejects(pAbort, { name: 'AbortError' });
+  await assert.rejects(pA, { name: 'AbortError' });
   open();
-  const lease = await pKeep;
+  const lease = await pK;
   assert.equal(Buffer.from(await h2!.readEntryBytes('a.bin')).compare(d), 0);
   await assert.rejects(hp!.acquireBlobUrl('a.bin'), /budget/i);
   lease.release();
@@ -52,17 +53,14 @@ const run = async () => {
   (await h2!.acquireBlobUrl('a.bin')).release();
   [h1!, h2!, hp!].forEach((h) => h.dispose());
   await assert.rejects(op({ expectedGeneration: z }));
-  const raw = JSON.stringify(b.manifest);
-  const s0 = b.manifest.files[0]!.parts![0]!.sha256;
+  await assert.rejects(op({ expectedLayout: 'portable' }));
+  const [raw, rawP] = [JSON.stringify(bH.manifest), JSON.stringify(bP.manifest)];
+  const s0 = bH.manifest.files[0]!.parts![0]!.sha256;
   await assert.rejects(op({ fetchFn: async () => new Response(raw.replace(s0, z)) }));
-  const bad = ['a.bin"|../x.bin"', 'set":16|set":12', 'set":16|set":20'];
+  const bad = ['a.bin"|../x.bin"', 'set":16|set":12', 'set":16|set":20', 'hosted"|portable"'];
   for (const [f, t] of bad.map((s) => s.split('|')))
     assert.throws(() => parse(raw.replace(f!, t!)));
-  const tmp = fs.mkdtempSync(`${os.tmpdir()}/ashfox-dlv-`);
-  try {
-    assert.throws(() => a.verifyBundle(tmp, z));
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
+  assert.throws(() => parse(rawP.replace('portable"', 'hosted"'), { maxPartBytes: 16 }));
+  assert.throws(() => a.verifyBundle(os.tmpdir(), z));
 };
 run().catch((e) => (console.error(e), (process.exitCode = 1)));
