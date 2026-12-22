@@ -64,7 +64,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     let q = schema("root:0,tail:2,fl:3,spine:4,head:6,ear_l:7");
     assert!(q.role_mask(Base).is_disjoint(q.role_mask(Upper)));
     // Shared rows (mirrored in packages/engine-core/tests/project/actorLayers.test.ts).
-    let rows = "walk|1|1|stride|pelvis,left_leg|footstep_l@0.4,footstep_r@0.9;run|0.8|1|stride|pelvis,left_leg|footstep_l@0.32,footstep_r@0.72;slash|0.7|0|action|chest,right_arm,weapon|hitstop@0.42,melee_slash@0.42;death|0.6|0|action|pelvis,chest|collapse_end@0.5;bad_upper|0.5|0|action|left_leg|;dup_seam|1|1|stride|pelvis|footstep_l@0,footstep_l@1";
+    let rows = "walk|1|1|stride|pelvis,left_leg|footstep_l@0.4,footstep_r@0.9;run|0.8|1|stride|pelvis,left_leg|footstep_l@0.32,footstep_r@0.72;slash|0.7|0|action|chest,right_arm,weapon|hitstop@0.42,melee_slash@0.42;death|0.6|0|action|pelvis,chest|collapse_end@0.5;bad_upper|0.5|0|action|left_leg|;dup_seam|1|1|stride|pelvis|footstep_l@0,footstep_l@1;rep|0.7|0|action|chest|echo@0.42,echo@0.42;full_a|1|1|action|pelvis,chest|;full_b|1|1|action|pelvis,chest|";
     let sp = rows
         .split(';')
         .map(|r| clip(&mut app.world_mut().resource_mut(), r))
@@ -103,9 +103,11 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         })
         .id();
     let st = |w: &App| w.world().get::<A>(a).unwrap().layer_state(Base);
-    let pl = |w: &mut App, n, l, td, pm, wt| {
+    let pl = |w: &mut App, n: &str, l, td, pm, wt| {
+        let (nm, lp) = (n.trim_end_matches('+').to_owned(), n.ends_with('+'));
         let o = PlayOptions {
             layer: l,
+            looping: lp.then_some(true),
             transition_duration: td,
             phase_match: pm,
             weight: wt,
@@ -113,7 +115,17 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         };
         let sys = move |mut q: AQ, c: Res<AshfoxGraphCache>| {
             let (mut x, mut p) = q.get_mut(a).unwrap();
-            x.play(n, o.clone(), &c, &mut p)
+            if td < -9.0 {
+                return x.stop_layer(l, 0.0, &mut p);
+            }
+            if nm.is_empty() {
+                assert!(x.advance(a, td, &mut p).is_empty());
+                return Ok(());
+            }
+            if !pm {
+                x.stop(&mut p);
+            }
+            x.play(&nm, o.clone(), &c, &mut p)
         };
         w.world_mut().run_system_once(sys).unwrap()
     };
@@ -144,6 +156,54 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         "base:0:footstep_l@0,base:0:footstep_l@1"
     );
     assert!(step(&mut app, 0.5).is_empty());
+    let pf = f32::from_bits(0.42_f32.to_bits() - 1);
+    for row in "slash|0|h;slash|1|h;slash+|1|h;rep|1|e;dup_seam+|2|d".split(';') {
+        let f: Vec<&str> = row.split('|').collect();
+        let l = if f[0].starts_with("dup") { Base } else { Upper };
+        pl(&mut app, f[0], l, 0.0, false, 1.0).unwrap();
+        let (d1, d2) = [(0.43, 0.0), (pf, 0.43 - pf), (0.4, 0.6)][f[1].parse::<usize>().unwrap()];
+        let exp = match f[2] {
+            "e" => "upper:0:echo@0.42,upper:0:echo@0.42",
+            "d" => "base:0:footstep_l@0base:0:footstep_l@1",
+            _ => "upper:0:hitstop@0.42,upper:0:melee_slash@0.42",
+        };
+        assert_eq!(step(&mut app, d1) + &step(&mut app, d2), exp);
+    }
+    let keep = st(&app);
+    for dt in [0.0, -0.1, f32::NAN, f32::INFINITY, f32::MAX] {
+        pl(&mut app, "", Upper, dt, true, 1.0).unwrap();
+        assert_eq!(st(&app), keep);
+    }
+    let ew = |w: &App| {
+        let wd = w.world();
+        let g = wd.resource::<AshfoxGraphCache>().get(&k).unwrap();
+        let (x, p) = (
+            wd.get::<A>(a).unwrap(),
+            wd.get::<AnimationPlayer>(a).unwrap(),
+        );
+        let b = |s| {
+            p.animation(g.node_index(Base, "walk", s).unwrap())
+                .map_or(0.0, |v| v.weight())
+        };
+        x.layer_state(Base).effective_weight + x.layer_state(Upper).effective_weight + b(0) + b(1)
+    };
+    pl(&mut app, "walk", Base, 0.0, true, 1.0).unwrap();
+    pl(&mut app, "slash", Upper, 0.0, true, 1.0).unwrap();
+    pl(&mut app, "full_a", Full, 0.0, true, 0.4).unwrap();
+    assert!((ew(&app) - 1.8).abs() < 1e-6);
+    pl(&mut app, "full_a", Full, 0.0, true, 1.0).unwrap();
+    let bt0 = st(&app).time;
+    for n in ["full_b", "full_a", ""] {
+        if !n.is_empty() {
+            pl(&mut app, n, Full, 0.4, true, 1.0).unwrap();
+        }
+        assert!(ew(&app) == 0.0 && (step(&mut app, 0.2), ew(&app) == 0.0).1);
+    }
+    assert!(
+        st(&app).time > bt0
+            && pl(&mut app, "", Full, -9.5, true, 1.0).is_ok()
+            && (ew(&app) - 3.0).abs() < 1e-6
+    );
     let keep = st(&app);
     for r in "nope|0|0|1;bad_upper|1|0|1;walk|0|-0.1|1;walk|0|NaN|1;walk|0|0|1.5".split(';') {
         let f: Vec<&str> = r.split('|').collect();

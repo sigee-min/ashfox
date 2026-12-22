@@ -85,6 +85,7 @@ const BASE_PREFIXES = [
 const UPPER_PREFIXES = ['ear_', 'wing_', 'arm_', 'hand_'];
 const CUE_DEDUP_EPS = 1e-5;
 const BOUNDARY_EPS = 1e-9;
+const MAX_LOOP_WRAPS = 1_000_000;
 
 export type AshfoxActorLayerErrorCode =
   | 'layer.missing-clip'
@@ -419,13 +420,18 @@ const applySlotWeights = (slot: LayerSlot, scale: number): void => {
   slot.outgoingAction?.setEffectiveWeight(slot.weight * slot.outWeight * scale);
 };
 
+const fullBodyOverride = (eng: LayerEngine): number => {
+  const full = eng.layers.full;
+  const incoming = full.action ? full.weight * full.inWeight : 0;
+  const outgoing = full.outgoingAction ? full.weight * full.outWeight : 0;
+  return Math.min(1, Math.max(0, incoming + outgoing));
+};
+
 const syncAllLayerWeights = (eng: LayerEngine): void => {
-  const fullOverride = eng.layers.full.action
-    ? eng.layers.full.weight * eng.layers.full.inWeight
-    : 0;
+  const override = fullBodyOverride(eng);
   applySlotWeights(eng.layers.full, 1);
-  applySlotWeights(eng.layers.base, 1 - fullOverride);
-  applySlotWeights(eng.layers.upper, 1 - fullOverride);
+  applySlotWeights(eng.layers.base, 1 - override);
+  applySlotWeights(eng.layers.upper, 1 - override);
 };
 
 const getCachedClip = (
@@ -497,6 +503,40 @@ const emitCueIfNotDedup = (
   emitEngineCue(eng, cue, slot.layer, cycle);
 };
 
+const computeLoopAdvance = (
+  prev: number,
+  delta: number,
+  dur: number,
+  cycle: number,
+): { readonly wraps: number; readonly nextLocal: number } | null => {
+  const total = prev + delta;
+  if (!Number.isFinite(total) || total < prev) return null;
+  const q = total / dur;
+  if (!Number.isFinite(q) || q < 0) return null;
+  let wraps = Math.floor(q);
+  if (!Number.isSafeInteger(wraps) || wraps < 0 || wraps > MAX_LOOP_WRAPS) return null;
+  let nextLocal = total - wraps * dur;
+  if (nextLocal >= dur) {
+    wraps += 1;
+    nextLocal -= dur;
+  } else if (nextLocal < 0) {
+    wraps = Math.max(0, wraps - 1);
+    nextLocal = total - wraps * dur;
+  }
+  if (!Number.isFinite(nextLocal) || nextLocal < 0 || nextLocal >= dur) nextLocal = 0;
+  if (wraps > MAX_LOOP_WRAPS || !Number.isSafeInteger(cycle + wraps)) return null;
+  return { wraps, nextLocal };
+};
+
+const canAdvanceSlot = (slot: LayerSlot, dt: number): boolean => {
+  if (!slot.sourceClip) return true;
+  const dur = Math.max(slot.duration, 0);
+  const delta = dt * slot.timeScale;
+  if (!Number.isFinite(dur) || !Number.isFinite(delta) || delta <= 0) return false;
+  if (!Number.isFinite(slot.time + delta) || slot.time + delta < slot.time) return false;
+  return !(slot.loop && dur > 0) || computeLoopAdvance(slot.time, delta, dur, slot.cycle) !== null;
+};
+
 const emitLoopCycleCues = (
   eng: LayerEngine,
   slot: LayerSlot,
@@ -512,15 +552,10 @@ const emitLoopCycleCues = (
   for (let i = 0; i < slot.cues.length; i += 1) {
     const cue = slot.cues[i]!;
     if (cue.time < -BOUNDARY_EPS || cue.time > dur + BOUNDARY_EPS) continue;
-    if (k === 0 && skipPrev(cue.time)) continue;
-    if (k === wraps && cue.time > nextLocal + BOUNDARY_EPS) continue;
-    emitCueIfNotDedup(
-      eng,
-      slot,
-      cue,
-      cycle,
-      tickStart + (k * dur + cue.time - prev) / slot.timeScale,
-    );
+    const t = Math.min(dur, Math.max(0, cue.time));
+    if (k === 0 && skipPrev(t)) continue;
+    if (k === wraps && t > nextLocal) continue;
+    emitCueIfNotDedup(eng, slot, cue, cycle, tickStart + (k * dur + t - prev) / slot.timeScale);
   }
 };
 
@@ -532,9 +567,9 @@ const fireLoopCues = (
   dur: number,
 ): void => {
   const prev = slot.time;
-  const total = prev + dt * slot.timeScale;
-  const wraps = Math.floor(total / dur);
-  const nextLocal = total - wraps * dur;
+  const adv = computeLoopAdvance(prev, dt * slot.timeScale, dur, slot.cycle);
+  if (!adv) return;
+  const { wraps, nextLocal } = adv;
   const tickStart = eng.actorTime - dt;
   if (allowEmit && slot.cues.length > 0) {
     for (let k = 0; k <= wraps; k += 1) {
@@ -545,35 +580,53 @@ const fireLoopCues = (
   slot.cycle += wraps;
 };
 
+const canUpdateActor = (
+  eng: LayerEngine,
+  lifecycle: AshfoxActorLifecycleState,
+  deathTimer: number,
+  pendingAnimDt: number,
+  dt: number,
+): boolean => {
+  if (!Number.isFinite(dt) || dt <= 0) return false;
+  if (lifecycle === 'dead' || lifecycle === 'despawning') return Number.isFinite(deathTimer + dt);
+  return (
+    Number.isFinite(eng.actorTime + dt) &&
+    Number.isFinite(pendingAnimDt + dt) &&
+    canAdvanceSlot(eng.layers.full, dt) &&
+    canAdvanceSlot(eng.layers.base, dt) &&
+    canAdvanceSlot(eng.layers.upper, dt)
+  );
+};
+
+const fireOneShotCues = (
+  eng: LayerEngine,
+  slot: LayerSlot,
+  dt: number,
+  allowEmit: boolean,
+  dur: number,
+): void => {
+  const prev = slot.time;
+  const rawNext = prev + dt * slot.timeScale;
+  const clamped = dur > 0 ? Math.min(rawNext, dur) : rawNext;
+  const tickStart = eng.actorTime - dt;
+  if (allowEmit && slot.cues.length > 0) {
+    for (let i = 0; i < slot.cues.length; i += 1) {
+      const cue = slot.cues[i]!;
+      if (cue.time < -BOUNDARY_EPS || (dur > 0 && cue.time > dur + BOUNDARY_EPS)) continue;
+      const t = dur > 0 ? Math.min(dur, Math.max(0, cue.time)) : cue.time;
+      if ((slot.firstTick ? t >= prev : t > prev) && t <= clamped) {
+        emitCueIfNotDedup(eng, slot, cue, slot.cycle, tickStart + (t - prev) / slot.timeScale);
+      }
+    }
+  }
+  slot.time = clamped;
+};
+
 const fireSlotCues = (eng: LayerEngine, slot: LayerSlot, dt: number, allowEmit: boolean): void => {
   if (!slot.sourceClip) return;
   const dur = Math.max(slot.duration, 0);
-  if (slot.loop && dur > 0) {
-    fireLoopCues(eng, slot, dt, allowEmit, dur);
-  } else {
-    const prev = slot.time;
-    const clamped =
-      dur > 0 ? Math.min(prev + dt * slot.timeScale, dur) : prev + dt * slot.timeScale;
-    const tickStart = eng.actorTime - dt;
-    if (allowEmit && slot.cues.length > 0) {
-      for (let i = 0; i < slot.cues.length; i += 1) {
-        const cue = slot.cues[i]!;
-        if (
-          (slot.firstTick ? cue.time >= prev : cue.time > prev) &&
-          cue.time <= clamped + BOUNDARY_EPS
-        ) {
-          emitCueIfNotDedup(
-            eng,
-            slot,
-            cue,
-            slot.cycle,
-            tickStart + (cue.time - prev) / slot.timeScale,
-          );
-        }
-      }
-    }
-    slot.time = clamped;
-  }
+  if (slot.loop && dur > 0) fireLoopCues(eng, slot, dt, allowEmit, dur);
+  else fireOneShotCues(eng, slot, dt, allowEmit, dur);
   slot.firstTick = false;
 };
 
@@ -616,7 +669,8 @@ const prepareSlotTransition = (slot: LayerSlot, transitionDuration: number): voi
   if (transitionDuration > 0 && slot.action !== null) {
     slot.outgoingAction = slot.action;
     slot.outgoingName = slot.clipName;
-    slot.outStartWeight = slot.inWeight > 0 ? slot.inWeight : 1;
+    const combined = slot.inWeight + slot.outWeight;
+    slot.outStartWeight = combined > 0 ? Math.min(1, combined) : 1;
     slot.outWeight = slot.outStartWeight;
     slot.inWeight = 0;
     slot.slotIndex = slot.slotIndex === 0 ? 1 : 0;
@@ -688,10 +742,7 @@ const startEngineClip = (
 
 const readEngineLayerState = (eng: LayerEngine, layer: AshfoxActorLayer): AshfoxActorLayerState => {
   const slot = eng.layers[layer];
-  const fullOverride = eng.layers.full.action
-    ? eng.layers.full.weight * eng.layers.full.inWeight
-    : 0;
-  const scale = layer === 'full' ? 1 : 1 - fullOverride;
+  const scale = layer === 'full' ? 1 : 1 - fullBodyOverride(eng);
   return {
     layer,
     clip: slot.clipName,
@@ -1132,7 +1183,7 @@ export function createActorInstance(
       bumpMotionEpoch(root);
     },
     update(dt, cameraOrPos) {
-      if (actorDisposed || dt < 0) return;
+      if (actorDisposed || !canUpdateActor(eng, lifecycle, deathTimer, pendingAnimDt, dt)) return;
       if (lifecycle === 'dead') {
         deathTimer += dt;
         if (deathOpts?.holdSeconds !== undefined && deathTimer >= deathOpts.holdSeconds) {

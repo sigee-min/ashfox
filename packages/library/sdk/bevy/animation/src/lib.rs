@@ -48,6 +48,7 @@ pub const MASK_EXCLUDE_UPPER: u64 = 1 << MASK_GROUP_UPPER;
 
 const CUE_DEDUP_EPS: f32 = 1e-5;
 const BOUNDARY_EPS: f32 = 1e-6;
+const MAX_LOOP_WRAPS: u64 = 1_000_000;
 const DEATH_CLIP_TOKENS: [&str; 7] = [
     "death",
     "die",
@@ -971,11 +972,17 @@ impl AshfoxAnimationActor {
     }
 
     fn full_override(&self) -> f32 {
-        if self.full.active_node.is_some() {
+        let incoming = if self.full.active_node.is_some() {
             self.full.weight * self.full.in_weight
         } else {
             0.0
-        }
+        };
+        let outgoing = if self.full.outgoing_node.is_some() {
+            self.full.weight * self.full.out_weight
+        } else {
+            0.0
+        };
+        (incoming + outgoing).clamp(0.0, 1.0)
     }
 
     fn sync_player_weights(&self, player: &mut AnimationPlayer) {
@@ -1071,8 +1078,9 @@ impl AshfoxAnimationActor {
             }
             slot.outgoing_node = slot.active_node.take();
             slot.outgoing_name = slot.clip_name.take();
-            slot.out_start_weight = if slot.in_weight > 0.0 {
-                slot.in_weight
+            let combined = slot.in_weight + slot.out_weight;
+            slot.out_start_weight = if combined > 0.0 {
+                combined.min(1.0)
             } else {
                 1.0
             };
@@ -1152,7 +1160,7 @@ impl AshfoxAnimationActor {
                 layer,
             });
         }
-        if !weight.is_finite() || weight < 0.0 || weight > 1.0 {
+        if !(0.0..=1.0).contains(&weight) {
             return Err(AnimationError::InvalidWeight {
                 value: weight,
                 layer,
@@ -1283,11 +1291,16 @@ impl AshfoxAnimationActor {
         dt: f32,
         player: &mut AnimationPlayer,
     ) -> Vec<AshfoxAnimationCue> {
-        if dt < 0.0
+        if !dt.is_finite()
+            || dt <= 0.0
             || matches!(
                 self.lifecycle,
                 ActorLifecycleState::Dead | ActorLifecycleState::Disposed
             )
+            || !(self.actor_time + dt).is_finite()
+            || !can_advance_slot(&self.full, dt)
+            || !can_advance_slot(&self.base, dt)
+            || !can_advance_slot(&self.upper, dt)
         {
             return Vec::new();
         }
@@ -1334,6 +1347,54 @@ impl AshfoxAnimationActor {
     }
 }
 
+fn compute_loop_advance(prev: f32, delta: f32, dur: f32, cycle: u64) -> Option<(u64, f32)> {
+    let total = prev + delta;
+    if !total.is_finite() || total < prev {
+        return None;
+    }
+    let q = total / dur;
+    if !q.is_finite() || q < 0.0 {
+        return None;
+    }
+    let wraps_f = q.floor();
+    if !wraps_f.is_finite() || wraps_f < 0.0 || wraps_f > MAX_LOOP_WRAPS as f32 {
+        return None;
+    }
+    let mut wraps = wraps_f as u64;
+    let mut next_local = total - (wraps as f32) * dur;
+    if next_local >= dur {
+        wraps = wraps.checked_add(1)?;
+        next_local -= dur;
+    } else if next_local < 0.0 {
+        wraps = wraps.saturating_sub(1);
+        next_local = total - (wraps as f32) * dur;
+    }
+    if !next_local.is_finite() || next_local < 0.0 || next_local >= dur {
+        next_local = 0.0;
+    }
+    if wraps > MAX_LOOP_WRAPS || cycle.checked_add(wraps).is_none() {
+        return None;
+    }
+    Some((wraps, next_local))
+}
+
+fn can_advance_slot(slot: &LayerSlot, dt: f32) -> bool {
+    if slot.active_node.is_none() {
+        return true;
+    }
+    let dur = slot.duration.max(0.0);
+    let delta = dt * slot.time_scale;
+    if !dur.is_finite() || !delta.is_finite() || delta <= 0.0 {
+        return false;
+    }
+    let total = slot.time + delta;
+    if !total.is_finite() || total < slot.time {
+        return false;
+    }
+    !(slot.looping && dur > 0.0)
+        || compute_loop_advance(slot.time, delta, dur, slot.cycle).is_some()
+}
+
 fn collect_slot_cues(
     slot: &mut LayerSlot,
     entity: Entity,
@@ -1351,9 +1412,9 @@ fn collect_slot_cues(
     let tick_start = actor_time - dt;
 
     if slot.looping && dur > 0.0 {
-        let total = prev + delta;
-        let wraps = (total / dur).floor() as u64;
-        let next_local = total - (wraps as f32) * dur;
+        let Some((wraps, next_local)) = compute_loop_advance(prev, delta, dur, slot.cycle) else {
+            return;
+        };
         if allow_emit && !slot.cues.is_empty() {
             for k in 0..=wraps {
                 let cycle = slot.cycle + k;
@@ -1361,19 +1422,14 @@ fn collect_slot_cues(
                     if cue.time < -BOUNDARY_EPS || cue.time > dur + BOUNDARY_EPS {
                         continue;
                     }
-                    if k == 0
-                        && if slot.first_tick {
-                            cue.time < prev
-                        } else {
-                            cue.time <= prev
-                        }
-                    {
+                    let t = cue.time.clamp(0.0, dur);
+                    if k == 0 && if slot.first_tick { t < prev } else { t <= prev } {
                         continue;
                     }
-                    if k == wraps && cue.time > next_local + BOUNDARY_EPS {
+                    if k == wraps && t > next_local {
                         continue;
                     }
-                    let rel = (k as f32) * dur + cue.time - prev;
+                    let rel = (k as f32) * dur + t - prev;
                     let ev_time = tick_start + rel / slot.time_scale;
                     push_if_not_dedup(
                         &mut slot.last_dedup_at,
@@ -1397,13 +1453,17 @@ fn collect_slot_cues(
         };
         if allow_emit && !slot.cues.is_empty() {
             for cue in &slot.cues {
-                let in_window = if slot.first_tick {
-                    cue.time >= prev
+                if cue.time < -BOUNDARY_EPS || (dur > 0.0 && cue.time > dur + BOUNDARY_EPS) {
+                    continue;
+                }
+                let t = if dur > 0.0 {
+                    cue.time.clamp(0.0, dur)
                 } else {
-                    cue.time > prev
+                    cue.time
                 };
-                if in_window && cue.time <= clamped + BOUNDARY_EPS {
-                    let ev_time = tick_start + (cue.time - prev) / slot.time_scale;
+                let in_window = if slot.first_tick { t >= prev } else { t > prev };
+                if in_window && t <= clamped {
+                    let ev_time = tick_start + (t - prev) / slot.time_scale;
                     push_if_not_dedup(
                         &mut slot.last_dedup_at,
                         slot.layer,
