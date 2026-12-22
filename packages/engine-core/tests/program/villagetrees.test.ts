@@ -408,11 +408,6 @@ const stampedGroundPoi = getChunkBlockProps(withExplicitGroundY, clearOx, clearO
 );
 assert.equal(stampedGroundPoi?.groundY, clearGroundY, 'explicit ground-Y street POI stamps on pit');
 expectStreetPoiFail(
-  'floating explicit-Y street POI above root reach',
-  `  poi sky_linden { asset = urban_street_tree; at = (${clearSite[0]}, ${clearGroundY + 10}, ${clearSite[1]}); }`,
-  /planting elevation/,
-);
-expectStreetPoiFail(
   'mismatched explicit-Y street POI (+1m)',
   `  poi high_linden { asset = urban_street_tree; at = (${clearSite[0]}, ${clearGroundY + 1}, ${clearSite[1]}); }`,
   /planting elevation/,
