@@ -34,6 +34,16 @@ ${locales.map((locale) => `${locale.prefix}/assets/*\n  Cache-Control: public, m
 /static/*
   Cache-Control: public, max-age=31536000, immutable
 
+/static/basis_transcoder.js
+  ! Cache-Control
+  Content-Type: text/javascript; charset=utf-8
+  Cache-Control: public, max-age=0, must-revalidate
+
+/static/basis_transcoder.wasm
+  ! Cache-Control
+  Content-Type: application/wasm
+  Cache-Control: public, max-age=0, must-revalidate
+
 /brand/*
   Cache-Control: public, max-age=3600, must-revalidate
 
