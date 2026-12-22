@@ -132,6 +132,72 @@ fn trajectories_budgets_hysteresis_starvation_and_cleanup() {
     let (s, ci) = (rs::<Ss>(&a), rs::<ChunkCollisionIndex>(&a).len());
     let sum = s.in_flight_count() + s.queue_depth() + s.cached_handle_count();
     assert_eq!(sum + n + ci, 0);
+    // Interrupted budgeted eviction: cx=0 only, expected_children=5, max_child_ops=2.
+    let (d2, mut g2) = (Dir::default(), WorldGrid::default());
+    let gb = b"glTF\x02\0\0\0\x30\0\0\0\x1c\0\0\0JSON{\"nodes\":[{\"name\":\"LOD0\"}]} ";
+    for p in ["r0", "r1"] {
+        d2.insert_asset(Path::new(p), gb.to_vec());
+    }
+    g2.register_chunk(desc(0, Some("r0"), [64, 256, 256], 5));
+    let mut c2_ = mk_cfg();
+    (c2_.max_spawns_per_frame, c2_.max_despawns_per_frame) = (1, 1);
+    c2_.max_child_ops_per_frame = 2;
+    let mut b = mk(Some(d2), AssetPlugin::default(), c2_);
+    b.insert_resource(g2);
+    b.world_mut().resource_mut::<NextState<_>>().set(Ph::Active);
+    let ba = b.world_mut().spawn((Fo, Sa::default())).id();
+    let bp = b.world_mut().spawn(Sa::default()).id();
+    let c1 = ChunkCoord::new(1, 0);
+    let sn = |a: &mut App, c| {
+        let w = a.world_mut();
+        let mut rq = w.query::<(Entity, &AshfoxChunkResidency)>();
+        let r: Vec<_> = rq.iter(w).filter(|x| x.1.coord == c).collect();
+        let rs_: Vec<_> = r.into_iter().map(|(e, r)| (e, r.generation)).collect();
+        let mut kq = w.query::<(Entity, &AshfoxChunkChild, &bevy::ecs::hierarchy::ChildOf)>();
+        let mut k: Vec<_> = kq.iter(w).filter(|x| x.1.coord == c).collect();
+        k.sort_unstable_by_key(|x| x.1.slot);
+        let ks: Vec<_> = k.into_iter().map(|(e, k, p)| (k.slot, e, p.0)).collect();
+        (rs_, ks)
+    };
+    let ck = |a: &mut App, c, n: u32| {
+        let (r, k) = sn(a, c);
+        assert!(r.len() == 1 && k.iter().all(|x| x.2 == r[0].0));
+        let sl = k.iter().map(|x| x.0).collect::<Vec<_>>();
+        assert_eq!(sl, (0..n).collect::<Vec<_>>());
+        (r[0], k.into_iter().map(|x| x.1).collect::<Vec<_>>())
+    };
+    let evs = |a: &App| (rs::<Mt>(a).loaded_events, rs::<Mt>(a).unloaded_events);
+    let step = |a: &mut App, x, n| (mv(a, &[ba, bp], x), tick(a, n));
+    step(&mut b, 32., 24);
+    let ((_, g0), _) = ck(&mut b, c0, 5);
+    step(&mut b, 500., 1);
+    assert!(rs::<Ss>(&b).resident_tier(c0) == Full && sn(&mut b, c0).1.len() == 3);
+    step(&mut b, 32., 21);
+    let ((_, g1), _) = ck(&mut b, c0, 5);
+    assert!(g1 > g0 && evs(&b) == (2, 1));
+    step(&mut b, 500., 2);
+    assert_eq!(sn(&mut b, c0).1.len(), 1);
+    step(&mut b, 32., 20);
+    let ((_, g2_), _) = ck(&mut b, c0, 5);
+    assert!(g2_ > g1 && evs(&b) == (3, 2));
+    let reg = |a: &mut App, d| a.world_mut().resource_mut::<WorldGrid>().register_chunk(d);
+    reg(&mut b, desc(1, Some("r1"), [64, 256, 256], 5));
+    tick(&mut b, 20);
+    let ((r1, k1), e0) = (ck(&mut b, c1, 5), evs(&b));
+    step(&mut b, 500., 1);
+    reg(&mut b, desc(0, Some("r1"), [64, 256, 256], 3));
+    step(&mut b, 32., 20);
+    let ((_, g3), _) = ck(&mut b, c0, 3);
+    assert!(g3 > g2_ && ck(&mut b, c1, 5) == (r1, k1) && evs(&b) == (e0.0 + 1, e0.1 + 1));
+    step(&mut b, 500., 20);
+    assert!(rs::<Ss>(&b).resident_tier(c0) == Unloaded && sn(&mut b, c0).0.is_empty());
+    b.world_mut().resource_mut::<NextState<_>>().set(Ph::Idle);
+    tick(&mut b, 4);
+    let live = sn(&mut b, c0).0.len() + sn(&mut b, c1).0.len();
+    let (s, m) = (rs::<Ss>(&b), rs::<Mt>(&b));
+    let n = s.in_flight_count() + s.queue_depth() + s.cached_handle_count() + live;
+    assert!(s.in_flight_bytes() + n as u64 == 0 && m.max_child_ops_per_frame <= 2);
+    assert!(m.max_spawns_per_frame <= 1 && m.max_despawns_per_frame <= 1);
 }
 #[test]
 fn admission_cap_overflow_proxy_and_shared_glb() {
@@ -218,6 +284,36 @@ fn admission_cap_overflow_proxy_and_shared_glb() {
     let s = rs::<Ss>(&a);
     let sum = s.in_flight_count() + s.queue_depth() + s.cached_handle_count();
     assert_eq!(s.in_flight_bytes() + sum as u64, 0);
+    // Derived Horizon -> pending Full -> same Horizon preserves proxy; replacement updates it.
+    let hd = Dir::default();
+    hd.insert_asset(Path::new("chunks/s.glb"), glb);
+    let ps = Some("chunks/s.glb");
+    let (mut ha, hc) = run(Some(hd), &[(0, ps, [64, 256, 256])], 220.);
+    let p0 = rs::<Ss>(&ha).horizon_proxy(c[0]).cloned().unwrap();
+    let ev = |x: &App| (rs::<Mt>(x).loaded_events, rs::<Mt>(x).unloaded_events);
+    let step = |a: &mut App, x, n| {
+        mv(a, &[hc], x);
+        tick(a, n);
+    };
+    let (g0, ev0) = (rs::<Ss>(&ha).active_generation(c[0]), ev(&ha));
+    step(&mut ha, 32., 1);
+    assert_eq!(rt(&ha, 0), Horizon);
+    step(&mut ha, 220., 12);
+    let s0 = rs::<Ss>(&ha);
+    assert!((rt(&ha, 0), s0.active_generation(c[0]), ev(&ha)) == (Horizon, g0, ev0));
+    assert_eq!(s0.horizon_proxy(c[0]), Some(&p0));
+    let mut d2 = desc(0, ps, [64, 256, 256], 1);
+    d2.bounds_max.y = 32.;
+    let hp = |x: &App| rs::<Ss>(x).horizon_proxy(c[0]).map(|p| p.mean_elevation_m);
+    let reg = |x: &mut App, d| {
+        x.world_mut().resource_mut::<WorldGrid>().register_chunk(d);
+        tick(x, 12);
+    };
+    reg(&mut ha, d2.clone());
+    assert_eq!(hp(&ha), Some(16.));
+    d2.level_paths[0] = ps.map(|p| p.to_owned().into());
+    reg(&mut ha, d2);
+    assert_eq!(hp(&ha), None);
 }
 #[test]
 fn standalone_collision_sidecars_queries_and_dedup() {
