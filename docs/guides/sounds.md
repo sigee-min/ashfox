@@ -101,7 +101,7 @@ Declare `loop { at = 0.4s..4.4s; xfade = 80ms; }` in a source whose raw `duratio
 
 WAV contains only PCM, with no embedded loop instruction. Standalone consumers must enable full-buffer looping. Build receipts and `game_assets` manifests carry `{ kind = "loop", startFrame: 0, endFrame: frames }`; one-shots carry `{ kind = "oneshot" }`. When `game_assets` packs use `audio: "ogg"`, loops embed `LOOPSTART` and `LOOPLENGTH` Vorbis comments and emit `loopStartSample`, `loopEndSample`, and `sampleRate` in `manifest.json` for gapless playback. Minecraft pack loop targets remain rejected.
 
-Asset Studio’s Godot sound example enables full-stream forward looping for loop entries. It duplicates the imported `AudioStreamWAV` before setting `loop_mode`, `loop_begin`, and `loop_end`, and derives the end frame from the stream’s length and mix rate, not the rounded catalog duration. One-shot examples keep the imported playback settings. With default WAV loop detection, these WAV files play once unless looping is enabled; manually configured Godot loop import settings can also enable it.
+Asset Studio’s Three.js sound example sets `src.loop = true` on the `AudioBufferSourceNode` for loop entries and omits it for one-shots. The Bevy 0.20.1 snippet loads the WAV file with `asset_server.load(...)` as a `Handle<AudioSource>`. Because WAV carries no embedded loop marker, enable looping in your player or use the `game_assets` OGG loop metadata (`loopStartSample`, `loopEndSample`, `sampleRate`).
 
 ## Listen and inspect
 

@@ -33,20 +33,21 @@
 
 ## 임포트 결과가 이상한 경우
 
-- **GLB 로드 실패:** Godot의 기본 에디터 임포터는 `KHR_mesh_quantization`과 `EXT_meshopt_compression`을 요구하는 표준 월드 청크를 거부합니다. 청크 GLB를 에디터 `.glb` 씬으로 임포트하지 말고, 변경되지 않은 원본 청크 GLB를 생성된 Godot SDK 임포터를 통해 런타임에 로드하세요(스크립트와 셰이더는 계속 임포트되도록 원본 청크 GLB는 `.gdignore` 파일이 있는 디렉터리 아래에 배치합니다). [Godot 4에서 양자화된 Meshopt 월드 청크 로드하기](#load-quantized-meshopt-world-chunks-in-godot-4)를 참고하세요.
+- **GLB 로드 실패:** Ashfox GLB는 `KHR_mesh_quantization`과 `EXT_meshopt_compression`을 요구합니다. Three.js에서는 `GLTFLoader`에 `MeshoptDecoder`를 연결하세요(생성된 SDK가 자동으로 처리합니다). Bevy 0.20.1에서는 `AssetPlugin`을 추가하기 전에 `register_ashfox_glb_source`를 호출해 `bevy_gltf`가 읽기 전에 원본 GLB를 정규화하세요. 다른 엔진에서는 두 확장을 모두 지원하는 glTF 2.0 임포터를 사용해야 합니다. [Bevy 0.20.1에서 양자화된 Meshopt GLB 로드하기](#load-quantized-meshopt-glbs-in-bevy-0-20-1)를 참고하세요.
 - **모델 크기 오류:** 원본 치수와 임포터 단위 변환을 확인하세요. `unitsPerMeter`는 추가 크기가 이미 적용된 결과가 아닌 힌트이며 한 번 적용합니다.
 - **흐린 스프라이트:** 엔진에서 필터와 단위당 픽셀 설정을 적용하세요.
 - **Minecraft 이미지 누락:** namespace·아이템 ID·아이템 정의 형태·팩 포맷 메타데이터를 확인하세요. 메타데이터만으로 새 아이템을 등록하지 않습니다.
 - **소리 누락:** 실제 OGG·WAV 경로와 변형·이벤트 매핑을 확인하세요. 생성 정의가 게임 동작에 자동 연결되지는 않습니다.
 
-## Godot 4에서 양자화된 Meshopt 월드 청크 로드하기
+## Bevy 0.20.1에서 양자화된 Meshopt GLB 로드하기
 
-Ashfox는 `KHR_mesh_quantization`, `EXT_meshopt_compression`(`filter: "NONE"`인 `ATTRIBUTES` v0 및 `TRIANGLES` v1), `KHR_texture_transform`을 사용하는 표준 월드 청크를 출력합니다. 청크 `.glb` 파일을 스캔되는 리소스 디렉터리에 두면 Godot 4의 기본 에디터 임포터가 이러한 필수 확장을 거부합니다.
+Ashfox는 `KHR_mesh_quantization`, `EXT_meshopt_compression`, `KHR_texture_transform`을 사용하는 GLB를 출력합니다. 기본 `bevy_gltf`는 Meshopt와 양자화를 자체적으로 디코딩하지 않습니다.
 
-1. **원본 청크 GLB를 Godot 에디터 임포터에서 제외:** 스트리밍되는 청크 `.glb` 파일은 빈 `.gdignore` 파일이 있는 디렉터리에 저장하세요(생성된 `.gd` 및 `.gdshader` 파일은 계속 정상적으로 임포트합니다).
-2. **생성된 SDK를 통해 런타임에 임포트:** `AshfoxRuntime.AshfoxWorldChunkImport.import_glb(bytes, base_dir)` 또는 `AshfoxRuntime.AshfoxWorldChunkImport.import_glb_file(path, base_dir)`를 호출하고 `result["ok"]`를 확인한 뒤, `result["node"]`와 변경되지 않은 `bytes`를 `world.register_chunk(cx, cz, node, nav_bin, height_bin, sub_bin, bytes, gi_bin)`에 전달하세요.
-3. **지원 모드와 바인딩:** 부호 있는/부호 없는 양자화 속성 `5120`/`5121`/`5122`/`5123` 및 부동소수점 `5126` 속성, `EXT_meshopt_compression` v0 `ATTRIBUTES` 및 v1 `TRIANGLES` 스트림(`filter: "NONE"`), `SCALAR` `5121`/`5123`/`5125` 인덱스를 사용하는 `TRIANGLES` 프리미티브, 정규화된 법선·접선, `TEXCOORD_0` 및 `TEXCOORD_1`(wet/wind UV2 포함), 정점 색상, 노드 TRS/행렬 변환, `extras` 메타데이터, 내장 또는 안전한 상대 경로 텍스처를 가진 PBR 머티리얼 이름을 디코딩합니다. 기존 `AshfoxWorldBatch` 사이드카 리더는 원본 바이트를 변경 없이 계속 읽습니다. 지형 머티리얼은 SDK의 `uv_scale` 셰이더 유니폼을 위해 원본 `TEXCOORD_0` 값을 유지합니다.
-4. **실패 동작:** 손상된 컨테이너, 잘리거나 손상된 Meshopt 스트림, 유효하지 않거나 범위를 벗어나거나 삼각형이 아닌 인덱스, 순환 노드 그래프, 누락된 `POSITION`, 유한하지 않은 변환·속성, 지원되지 않는 `extensionsRequired`·Meshopt 모드·필터가 발견되면 씬을 게시하기 전에 부분적으로 생성된 노드를 해제하고 `{"ok": false, "node": null, "error": "<reason>"}`을 반환하여 fail-closed 방식으로 실패합니다.
+1. **`AssetPlugin` 전에 정규화 소스를 등록하세요:** `App`에서 `register_ashfox_glb_source`를 호출하면 `bevy_gltf`가 읽기 전에 원본 CLI GLB를 비동기로 정규화합니다.
+2. **`AshfoxPlugins` 순서를 지키세요:** `ashfox-bevy-look`의 `init_asset::<Image>()`가 `TonemappingLuts` 자리표시자를 초기화하지 않도록 `AshfoxPlugins`는 `AssetPlugin` 다음, `CorePipelinePlugin` / `PbrPlugin` 전에 추가하세요.
+3. **실패 동작:** 손상된 컨테이너, 지원하지 않는 `extensionsRequired` 항목, `GlbDecodeLimits`를 넘는 입력은 `GlbNormalizeError`(`InvalidContainer`, `UnsupportedRequiredExtension`, 한도 초과 오류)로 fail-closed 처리됩니다.
+
+{{source-code:0}}
 
 ## 중단된 쓰기 작업 복구
 

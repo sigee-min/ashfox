@@ -16,15 +16,15 @@ Ordinary game-pack assets (models, structures, sprites, tiles, and sounds) are s
 Author albedo in sRGB and preserve nearest-neighbor filtering on pixel-art albedo textures. Cubic geometry, PBR metallic-roughness/occlusion/emissive channels, alpha cutout/blend modes, skins, and animation clips are preserved in standard glTF 2.0 form. Host engines own tone mapping, display transfer (single sRGB output), and any optional post-processing:
 
 - **Three.js**: forward WebGL2 rendering with `NeutralToneMapping` and `SRGBColorSpace` output.
-- **Unity 6**: linear color space, HDR, additional lights per pixel, and generated world shaders in the player build. Supply GLB bytes when registering chunks and structures; preserve vertex order and Unity UV channel 5 (`TEXCOORD5`) for raw `_LIGHT_ST` bytes. Call `runtime.Update(delta, camera)` once per frame for wetness, ambient particles, weather, and point-shadow updates.
-- **Godot 4.3+**: Forward+ renderer with generated world shaders. Pass a `WorldEnvironment` to `configure_world_atmosphere` for sun, sky, and lighting bindings.
+- **Bevy 0.20.1**: native client (`--features client`) using `register_ashfox_glb_source` ahead of `AssetPlugin`, with `Tonemapping::AcesFitted`, `Exposure`, `DistanceFog`, and planetary `Atmosphere` bound by `AshfoxLookPlugin`.
+- **Other engines**: load the standard glTF 2.0/GLB, PNG, and WAV/OGG files directly with an importer that supports the required extensions below.
 
 ### Required glTF extensions and host capability limits
 
 Every model, structure, VFX, and world-chunk GLB declares its required extensions in `extensionsRequired` and in the `manifest.json` `requiredExtensions` array:
 
-- `KHR_mesh_quantization`: vertex positions, normals, and UVs are quantized to compact integer types (`SHORT`/`UNSIGNED_SHORT`/`BYTE`). Hosts must support quantized accessors (standard in Three.js `GLTFLoader`, Godot 4, and glTFast/Unity).
-- `EXT_meshopt_compression`: geometry buffers are Meshopt-compressed. Hosts must enable a Meshopt decoder (e.g. `MeshoptDecoder` in Three.js, built-in in Godot 4, or `meshoptimizer` in glTFast).
+- `KHR_mesh_quantization`: vertex positions, normals, and UVs are quantized to compact integer types (`SHORT`/`UNSIGNED_SHORT`/`BYTE`). Hosts must support quantized accessors (supported by Three.js `GLTFLoader`, the Bevy 0.20.1 SDK via `register_ashfox_glb_source`, and other glTF 2.0 importers that implement `KHR_mesh_quantization`).
+- `EXT_meshopt_compression`: geometry buffers are Meshopt-compressed. Hosts must enable a Meshopt decoder (e.g. `MeshoptDecoder` in Three.js, `register_ashfox_glb_source` in the Bevy 0.20.1 SDK, or a `meshoptimizer` decoder in other glTF 2.0 importers).
 
 Hosts without `KHR_mesh_quantization` or `EXT_meshopt_compression` support cannot decode Ashfox GLBs. Lit painterly surfaces vary the albedo of unprotected ramps; occlusion stays in ORM; explicit PBR settings take precedence over whole chart tokens such as `steel`.
 
@@ -152,7 +152,7 @@ atlas; each sprite record still carries its own image and `nineSlice`.
 pixel `frame` (`x`, `y`, `w`, `h`), a `uv` rectangle `[u0, v0, u1, v1]`, and
 `nineSlice` when the sprite declares one. Both `frame` and `uv` are measured from
 the top-left texel with V growing downward. Engines with a bottom-left texture
-origin (three.js with `flipY`, Unity) use `1 - v`; the generated SDKs do this
+origin (such as Three.js with `flipY`) use `1 - v`; the generated SDK handles this
 conversion. Every frame is surrounded by `padding` texels copied from its edge, and
 fully transparent texels carry the nearest visible colour, so linear filtering
 does not darken sprite edges.
