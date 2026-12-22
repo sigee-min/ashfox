@@ -75,6 +75,12 @@ const hasTravelDir = (base: GaitPreset): boolean =>
 
 const BIPED_UPPER_BODY_PROPS = ['arm_swing', 'counter_twist'] as const;
 const TRAVEL_PROPS = ['speed', 'direction'] as const;
+const CUE_FIELDS = [
+  ['footstep_sound', 'footstepSound'],
+  ['left_foot_anchor', 'leftFootAnchor'],
+  ['right_foot_anchor', 'rightFootAnchor'],
+] as const;
+const CUE_PROPS = CUE_FIELDS.map(([prop]) => prop);
 const IN_PLACE_PROPS = ['stride', 'lift', 'hip_sway', 'phase_offset', ...TRAVEL_PROPS] as const;
 const FLIGHT_COMMON_PROPS = [
   'stride',
@@ -92,7 +98,7 @@ const isBipedTrajectory = (kind: GaitKind): boolean => {
 /** Return authoring property names ignored by the preset's actual trajectory synthesizer. */
 export const inactiveGaitProperties = (kind: GaitKind): readonly string[] => {
   const p: GaitPreset = GAIT_PRESETS[kind];
-  if (!isBipedTrajectory(kind)) return TRAVEL_PROPS;
+  if (!isBipedTrajectory(kind)) return p.avian ? [...TRAVEL_PROPS, ...CUE_PROPS] : TRAVEL_PROPS;
   const mode = p.flightMode ?? 'none';
   if (mode !== 'none') {
     const modeUnused = mode === 'dodge' ? ['bounce'] : mode === 'land' ? [] : ['lift'];
@@ -272,6 +278,39 @@ const computeStrideAndVelocity = (
 
 export const gaitFootLimbId = (spec: GaitSpec, side: GaitFootRole) => spec.feet[side];
 
+const assertGaitInputs = (spec: GaitSpec, left: string | null, right: string | null): void => {
+  if (spec.speed !== undefined && spec.stride !== undefined) {
+    throw new IkConstraintError(
+      'asset.invalid-property',
+      spec.kind,
+      -1,
+      0,
+      `Gait preset "${spec.kind}" cannot specify both "speed" and "stride".`,
+    );
+  }
+  const inactive = inactiveGaitProperties(spec.kind);
+  for (const [prop, field] of CUE_FIELDS) {
+    if (inactive.includes(prop) && spec[field] !== undefined) {
+      throw new IkConstraintError(
+        'asset.invalid-property',
+        spec.kind,
+        -1,
+        0,
+        `Gait property "${prop}" is inactive on preset "${spec.kind}"; remove it or choose a compatible preset.`,
+      );
+    }
+  }
+  if (left !== null && right !== null && left === right) {
+    throw new IkConstraintError(
+      'asset.duplicate-ik-limb',
+      left,
+      -1,
+      0,
+      `Gait preset "${spec.kind}" aliases "foot_l" and "foot_r" to ik_limb "${left}"; bind distinct limbs or set one role to none.`,
+    );
+  }
+};
+
 /** Validate support requirement and build the single contact schedule shared by solver, gate, and cues. */
 export const resolveGaitContactSchedule = (
   spec: GaitSpec,
@@ -285,6 +324,7 @@ export const resolveGaitContactSchedule = (
   const dir = resolveTravelDir(spec, base);
   const left = gaitFootLimbId(spec, 'foot_l');
   const right = gaitFootLimbId(spec, 'foot_r');
+  assertGaitInputs(spec, left, right);
   const { left: leftW, right: rightW } = resolveFootWindows(spec, base, duty, loop);
   const windows: Record<string, readonly FootLockWindow[]> = {};
   if (left !== null) windows[left] = leftW;

@@ -951,7 +951,7 @@ const compileGaitDsl = (preset: string, extra: string, loop = 'loop') => {
     ),
   };
 };
-for (const [bad, code, preset = 'biped_walk'] of [
+for (const [bad, code, preset = 'biped_walk', target = bad, msgRe] of [
   ['stance_duty = 0;', 'asset.invalid-gait-contact'],
   ['foot_l = none; foot_r = none;', 'asset.invalid-gait-contact'],
   ['arm_swing = 25deg;', 'asset.invalid-property'],
@@ -967,26 +967,71 @@ for (const [bad, code, preset = 'biped_walk'] of [
   ['phase_offset = 0.2;', 'asset.invalid-property', 'biped_jump'],
   ['lift = 5u;', 'asset.invalid-property', 'biped_fall'],
   ['bounce = 5u;', 'asset.invalid-property', 'biped_dodge_recovery'],
-] as readonly (readonly [string, string, string?])[]) {
+  ['speed = 0.4; stride = 2u;', 'asset.invalid-property', 'biped_walk', 'stride = 2u;', /speed/],
+  ['stride = 2u; speed = 0.4;', 'asset.invalid-property', 'biped_walk', 'speed = 0.4;', /stride/],
+  ['footstep_sound = test;', 'asset.invalid-property', 'avian_glide', undefined, /footstep_sound/],
+  ['left_foot_anchor = pelvis;', 'asset.invalid-property', 'avian_glide', undefined, /left_foot/],
+  ['right_foot_anchor = pelvis;', 'asset.invalid-property', 'avian_glide', undefined, /right_foot/],
+  ['foot_r = leg_l;', 'asset.duplicate-ik-limb', 'biped_walk', undefined, /foot_r.*foot_l/],
+  ['foot_l = leg_r;', 'asset.duplicate-ik-limb', 'biped_walk', undefined, /foot_l.*foot_r/],
+  ['foot_l = leg_l; foot_r = leg_l;', 'asset.duplicate-ik-limb', , 'foot_r = leg_l;', /foot_r/],
+] as readonly (readonly [string, string, string?, string?, RegExp?])[]) {
   const { src, res } = compileGaitDsl(
     preset,
     `torso = none; arm_l = none; arm_r = none; thigh_l = none; shin_l = none; thigh_r = none; shin_r = none; ${bad}`,
   );
-  assert.ok(!res.ok, `${preset}:${bad}`);
+  assert.ok(!res.ok && !('products' in res), `${preset}:${bad}`);
   const diag = res.diagnostics.find((d) => d.code === code);
   assert.ok(diag, `${preset}:${bad}`);
-  if (code === 'asset.invalid-property') {
-    const start = src.indexOf(bad);
+  if (code !== 'asset.invalid-gait-contact') {
+    const start = src.indexOf(target);
     const span = diag.location?.span;
-    const msgOk = preset === 'biped_walk' ? /layer/i : new RegExp(preset);
+    const msgOk = msgRe ?? (preset === 'biped_walk' ? /layer/i : new RegExp(preset));
     assert.ok(
       span?.start.offset === start &&
-        span.end.offset === start + bad.length - 1 &&
+        span.end.offset === start + target.length - 1 &&
         msgOk.test(diag.message),
       `${preset}:${bad}`,
     );
   }
 }
+const animJson = (p: string) => {
+  const { res } = compileGaitDsl('biped_walk', p);
+  assert.ok(res.ok && res.products[0]?.kind === 'model', p);
+  return JSON.stringify(res.products[0].model.animations);
+};
+assert.notEqual(animJson('speed = 0.4;'), animJson('speed = 1.2;'));
+assert.notEqual(animJson('stride = 2u;'), animJson('stride = 4u;'));
+const fLR = { foot_l: 'leg_l', foot_r: 'leg_r' };
+const zJ = {
+  pelvis: 'pelvis',
+  torso: null,
+  thigh_l: null,
+  shin_l: null,
+  thigh_r: null,
+  shin_r: null,
+  arm_l: null,
+  arm_r: null,
+};
+const dG = (
+  kind: 'biped_walk' | 'avian_glide',
+  ex: object = {},
+  feet: { foot_l: string | null; foot_r: string | null } = fLR,
+) => compileGait({ kind, joints: zJ, feet, ...ex }, 1, 24, true);
+assert.throws(() => dG('biped_walk', { speed: 0.4, stride: 2 }), /speed.*stride/);
+assert.throws(() => dG('avian_glide', { footstepSound: 'test' }), /footstep_sound/);
+assert.throws(() => dG('biped_walk', {}, { foot_l: 'leg_l', foot_r: 'leg_l' }), /foot_l.*foot_r/);
+const gw = dG('biped_walk', {}, { foot_l: 'leg_l', foot_r: null });
+assert.ok(
+  gw.footTargets.leg_l!.some((s) => s.grounded) && gw.footTargets.leg_l!.some((s) => !s.grounded),
+);
+for (const [i, s] of gw.footTargets.leg_l!.entries())
+  assert.ok(
+    s.offset.every(
+      (v, j) => Math.abs(v - gw.evaluateFootOffset!('leg_l', i === 24 ? 0 : i / 24)![j]!) < 1e-12,
+    ),
+    `${i}`,
+  );
 const jumpApex = ['4.2u', '10u'].map((b) => {
   const { res } = compileGaitDsl('biped_jump', `bounce = ${b};`, 'once');
   assert.equal(res.ok, true, b);
