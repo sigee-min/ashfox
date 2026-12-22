@@ -17,6 +17,14 @@ const { renderBuildTimeThumbs } = require('./build/thumbs');
 
 const root = path.resolve(__dirname, '../..');
 const out = path.join(root, 'dist/landing');
+const basisTranscoderFiles = ['basis_transcoder.js', 'basis_transcoder.wasm'];
+
+const copyBasisTranscoder = () => {
+  const srcDir = path.join(root, 'node_modules/three/examples/jsm/libs/basis');
+  for (const name of basisTranscoderFiles) {
+    fs.copyFileSync(path.join(srcDir, name), path.join(out, name));
+  }
+};
 
 const bundleScript = async (entryFile, outfile) => {
   if (!fs.existsSync(entryFile)) return false;
@@ -40,6 +48,7 @@ const main = async () => {
     fs.existsSync(path.join(out, 'catalog.json'));
   if (prebuilt) {
     fs.mkdirSync(out, { recursive: true });
+    copyBasisTranscoder();
     await Promise.all([
       bundleScript(path.join(root, 'scripts/landing/viewer.js'), path.join(out, 'viewer.js')),
       bundleScript(path.join(root, 'apps/site/src/studio/index.js'), path.join(out, 'studio.js')),
@@ -68,6 +77,7 @@ const main = async () => {
   fs.writeFileSync(path.join(out, 'catalog.json'), JSON.stringify(catalog, null, 2));
   const tThumbs = performance.now();
 
+  copyBasisTranscoder();
   await Promise.all([
     bundleScript(path.join(root, 'scripts/landing/viewer.js'), path.join(out, 'viewer.js')),
     bundleScript(path.join(root, 'apps/site/src/studio/index.js'), path.join(out, 'studio.js')),

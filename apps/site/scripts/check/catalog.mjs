@@ -9,8 +9,10 @@ import workspaces from '../../../../scripts/landing/workspaces.js';
 const require = createRequire(import.meta.url);
 const {
   WORLD_PART_MAX_BYTES,
+  WORLD_TERRAIN_ARRAYS_FILE,
+  validateTerrainArraysDescriptor,
   validateWorldDelivery,
-} = require('../../../../scripts/landing/worldDelivery.js');
+} = require('../../../../packages/library/sdk/spec/worldDelivery.ts');
 const { captions } = landingCatalog;
 const { listShowcaseWorkspaces } = workspaces;
 const PACKAGE_DOMAINS = {
@@ -56,14 +58,18 @@ const checkWorldDelivery = async (entry, outputRoot, failures) => {
   if (!(await exists(deliveryPath))) return;
   let inventory;
   try {
-    inventory = validateWorldDelivery(JSON.parse(await readFile(deliveryPath, 'utf8')), entry.id);
+    inventory = validateWorldDelivery(JSON.parse(await readFile(deliveryPath, 'utf8')), {
+      expectedId: entry.id,
+    });
   } catch (err) {
     failures.push(`Invalid world delivery for ${entry.id}: ${err.message}`);
     return;
   }
-  const worldDir = path.join(outputRoot, 'media/catalog', inventory.baseDir);
+  const deliveryRel = entry.deliveryHref.split('?')[0];
+  const worldDirRel = path.posix.dirname(deliveryRel);
+  const worldDir = path.join(outputRoot, worldDirRel);
   if (await exists(`${worldDir}.zip`)) {
-    failures.push(`Forbidden monolithic world ZIP present: ${inventory.baseDir}.zip`);
+    failures.push(`Forbidden monolithic world ZIP present: ${worldDirRel}.zip`);
   }
   for (const file of await walk(worldDir)) {
     const info = await stat(file);
@@ -71,9 +77,10 @@ const checkWorldDelivery = async (entry, outputRoot, failures) => {
       failures.push(`Unsplit world file exceeds 16 MiB part cap (${info.size} B): ${file}`);
     }
   }
-  const checkTarget = async (href, expectedSize, label) => {
-    await verifyCatalogHref(outputRoot, failures, href, label);
-    const target = path.join(outputRoot, href.split('?')[0]);
+  const checkTarget = async (relPath, expectedSize, label) => {
+    const href = path.posix.join(worldDirRel, relPath);
+    await verifyCatalogHref(outputRoot, failures, href, label, false);
+    const target = path.join(outputRoot, href);
     if (!(await exists(target))) return;
     const actual = (await stat(target)).size;
     if (actual !== expectedSize) {
@@ -83,10 +90,33 @@ const checkWorldDelivery = async (entry, outputRoot, failures) => {
   await Promise.all(
     inventory.files.flatMap((file) =>
       file.parts
-        ? file.parts.map((p, i) => checkTarget(p.url, p.size, `${file.path}[${i}]`))
-        : [checkTarget(file.url, file.size, file.path)],
+        ? file.parts.map((p, i) => checkTarget(p.path, p.size, `${file.path}[${i}]`))
+        : [checkTarget(file.path, file.size, file.path)],
     ),
   );
+  const terrainPath = path.join(worldDir, WORLD_TERRAIN_ARRAYS_FILE);
+  if (await exists(terrainPath)) {
+    try {
+      const desc = validateTerrainArraysDescriptor(JSON.parse(await readFile(terrainPath, 'utf8')));
+      const byPath = new Map(inventory.files.map((file) => [file.path, file]));
+      for (const slot of desc.slots) {
+        const rec = byPath.get(slot.path);
+        if (!rec) {
+          failures.push(`Terrain array slot missing from delivery.json: ${slot.path}`);
+        } else if (rec.size !== slot.size || rec.sha256 !== slot.sha256) {
+          failures.push(`Terrain array slot mismatch in delivery.json: ${slot.path}`);
+        }
+        const srcRec = byPath.get(slot.sourcePath);
+        if (!srcRec) {
+          failures.push(`Terrain array source missing from delivery.json: ${slot.sourcePath}`);
+        } else if (srcRec.sha256 !== slot.sourceSha256) {
+          failures.push(`Terrain array source mismatch in delivery.json: ${slot.sourcePath}`);
+        }
+      }
+    } catch (err) {
+      failures.push(`Invalid terrain arrays descriptor for ${entry.id}: ${err.message}`);
+    }
+  }
 };
 
 const checkCatalogEntry = async (entry, outputRoot, actualDomainCounts, failures) => {

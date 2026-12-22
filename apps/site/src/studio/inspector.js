@@ -1,6 +1,6 @@
 import { createCameraPanel } from './camera.js';
 import { formatByteSize } from '../../../../scripts/landing/build/specs.js';
-import { downloadWorldZip } from '../../../../scripts/landing/worldDelivery.js';
+import { downloadWorldZip } from '../../../../packages/library/sdk/three/core/worldDelivery.ts';
 import { highlightAshfox } from './highlight.js';
 import { buildAgentPrompt, buildUseSnippets } from './snippets.js';
 import { copyAndFlash, is2dDomain, is3dDomain, resetCopyButton } from './state.js';

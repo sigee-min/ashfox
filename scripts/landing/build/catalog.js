@@ -3,19 +3,17 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { galleryDomain, is3dDomain } = require('../domains');
+require('../../../scripts/tests/tsRegister.js').register();
 const {
   WORLD_DELIVERY_FILE,
-  WORLD_PART_MAX_BYTES,
-  isSafeRelativePath,
-  validateWorldDelivery,
-} = require('../worldDelivery');
+  buildWorldDeliveryArtifacts,
+} = require('../../../packages/asset-build/src/index.ts');
+const { galleryDomain, is3dDomain } = require('../domains');
 const { catalogFileStem } = require('./compile');
 const { inspectGlbMeta, parsePngDimensions, parseWavInfo, writeWaveSvg } = require('./inspect');
 const { formatGlbSpecs, formatPngSpecs, formatSoundSpecs } = require('./specs');
 
-const sha256Full = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
-const hashDigest = (bytes) => sha256Full(bytes).slice(0, 12);
+const hashDigest = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 12);
 const withVersion = (href, bytes) => `${href}?v=${hashDigest(bytes)}`;
 const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -25,51 +23,20 @@ const writeFileBytes = (outDir, relPath, bytes) => {
   fs.writeFileSync(dest, bytes);
 };
 
-const writeWorldDelivery = (id, folder, files, outDir) => {
+const publishHostedWorld = (id, folder, files, outDir) => {
   fs.rmSync(path.join(outDir, folder), { recursive: true, force: true });
-  const normalized = files
-    .map(([file, bytes]) => {
-      const rel = path.posix.relative(folder, file);
-      if (!isSafeRelativePath(rel)) throw new Error(`Unsafe world file path: ${file}`);
-      return [rel, Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes)];
-    })
-    .sort((a, b) => compareText(a[0], b[0]));
-  const entries = [];
-  for (const [rel, bytes] of normalized) {
-    const sha256 = sha256Full(bytes);
-    if (bytes.byteLength <= WORLD_PART_MAX_BYTES) {
-      writeFileBytes(outDir, path.posix.join(folder, rel), bytes);
-      entries.push({
-        path: rel,
-        size: bytes.byteLength,
-        sha256,
-        url: `/media/catalog/${folder}/${rel}?v=${sha256.slice(0, 12)}`,
-      });
-      continue;
-    }
-    const parts = [];
-    for (let offset = 0, i = 0; offset < bytes.byteLength; offset += WORLD_PART_MAX_BYTES, i += 1) {
-      const slice = bytes.subarray(
-        offset,
-        Math.min(offset + WORLD_PART_MAX_BYTES, bytes.byteLength),
-      );
-      const partRel = `${rel}.part-${String(i).padStart(3, '0')}.bin`;
-      const partSha = sha256Full(slice);
-      writeFileBytes(outDir, path.posix.join(folder, partRel), slice);
-      parts.push({
-        url: `/media/catalog/${folder}/${partRel}?v=${partSha.slice(0, 12)}`,
-        size: slice.byteLength,
-        sha256: partSha,
-      });
-    }
-    entries.push({ path: rel, size: bytes.byteLength, sha256, parts });
+  const sourceFiles = files
+    .filter(([file]) => path.posix.relative(folder, file) !== WORLD_DELIVERY_FILE)
+    .map(([file, bytes]) => ({
+      path: path.posix.relative(folder, file),
+      bytes: bytes instanceof Uint8Array ? bytes : Buffer.from(bytes),
+    }));
+  const projected = buildWorldDeliveryArtifacts(id, sourceFiles, { layout: 'hosted' });
+  let deliveryBytes;
+  for (const file of projected.files) {
+    writeFileBytes(outDir, path.posix.join(folder, file.path), file.bytes);
+    if (file.path === WORLD_DELIVERY_FILE) deliveryBytes = file.bytes;
   }
-  const inventory = validateWorldDelivery(
-    { schemaVersion: 1, id, baseDir: folder, files: entries },
-    id,
-  );
-  const deliveryBytes = Buffer.from(JSON.stringify(inventory));
-  writeFileBytes(outDir, path.posix.join(folder, WORLD_DELIVERY_FILE), deliveryBytes);
   const version = hashDigest(deliveryBytes);
   return {
     version,
@@ -79,8 +46,7 @@ const writeWorldDelivery = (id, folder, files, outDir) => {
 
 const buildSoundMetadata = (asset, outDir) => {
   const wav = parseWavInfo(asset.bytes);
-  const peaks = wav.peaks;
-  const waveBytes = writeWaveSvg(outDir, peaks, asset.waveFile, '#e69a43');
+  const waveBytes = writeWaveSvg(outDir, wav.peaks, asset.waveFile, '#e69a43');
   const thumbHref = withVersion(`/media/catalog/${asset.waveFile}`, waveBytes);
   const hasAlternate = Boolean(asset.alternateFile && asset.altBytes);
   let alternatePeaks;
@@ -105,7 +71,7 @@ const buildSoundMetadata = (asset, outDir) => {
   return {
     meta,
     specs: formatSoundSpecs(meta),
-    peaks,
+    peaks: wav.peaks,
     alternatePeaks,
     thumbHref,
     alternateHref,
@@ -170,7 +136,7 @@ const buildEntryRecord = (entry, compiled, paths) => {
   let deliveryHref = null;
   if (isWorld) {
     const folder = path.posix.dirname(asset.outputFile);
-    const delivery = writeWorldDelivery(entry.id, folder, files, paths.outDir);
+    const delivery = publishHostedWorld(entry.id, folder, files, paths.outDir);
     for (const interior of asset.interiorFiles || []) {
       writeFileBytes(paths.outDir, interior.outPath, interior.bytes);
     }
@@ -206,10 +172,6 @@ const buildEntryRecord = (entry, compiled, paths) => {
   };
 };
 
-/**
- * Links each world's preview-only `interior_props` sidecar GLBs separately from standalone
- * structure assets and complete world downloads (worlds with no interior props omit the field).
- */
 const attachWorldStructures = (catalog, compiled) => {
   for (const record of catalog) {
     if (record.domain !== 'world') continue;
