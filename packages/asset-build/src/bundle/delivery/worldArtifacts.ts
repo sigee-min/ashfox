@@ -41,6 +41,34 @@ const npcArtifactPaths = (manifest: WorldManifestWire): string[] => {
   );
 };
 
+const settlementStructureIds = (manifest: WorldManifestWire): string[] => {
+  const settlements = 'settlements' in manifest ? manifest.settlements : undefined;
+  if (!Array.isArray(settlements)) return [];
+  const ids = new Set<string>();
+  for (const s of settlements) {
+    if (!isClosedContractRecord(s) || !Array.isArray(s.placements)) continue;
+    for (const p of s.placements) {
+      if (isClosedContractRecord(p) && typeof p.structure === 'string' && p.structure) {
+        ids.add(p.structure);
+      }
+    }
+  }
+  return [...ids].sort();
+};
+
+const structureArtifactPaths = (
+  manifest: WorldManifestWire,
+  files: ReadonlyMap<string, Uint8Array>,
+): string[] => {
+  const paths: string[] = [];
+  for (const id of settlementStructureIds(manifest)) {
+    paths.push(`structures/${id}.glb`);
+    const interior = `interiors/${id}.glb`;
+    if (files.has(interior)) paths.push(interior);
+  }
+  return paths;
+};
+
 /** The delivered world manifest owns the shared texture and declared sidecar inventory. */
 export const hasWorldArtifacts = (
   metadata: MetadataByKind['world'],
@@ -67,6 +95,7 @@ export const hasWorldArtifacts = (
     ...(manifest.canopyFile ? [manifest.canopyFile] : []),
     ...manifest.chunks.flatMap(chunkArtifactPaths),
     ...npcArtifactPaths(manifest),
+    ...structureArtifactPaths(manifest, files),
   ];
   return (
     required.length === files.size &&

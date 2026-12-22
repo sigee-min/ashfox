@@ -9,7 +9,6 @@ const {
   listShowcaseWorkspaces,
 } = require('../workspaces.js');
 const { inspectGlbMeta } = require('./inspect');
-const { extractInteriorPropsGlb } = require('./interiorProps');
 const { galleryDomain } = require('../domains');
 const catalogFileStem = (id) => id.replaceAll('_', '-');
 
@@ -20,6 +19,8 @@ const collectWorldPackage = ({ directory, files }, outputRelDir) => {
   const manifestBytes = fs.readFileSync(path.join(directory, manifestRel));
   const manifest = JSON.parse(manifestBytes.toString('utf8'));
   const extraFiles = [];
+  const interiorFiles = [];
+  const structureInteriors = {};
   const lodSet = new Set();
   let triangles = 0;
   let vertices = 0;
@@ -27,7 +28,14 @@ const collectWorldPackage = ({ directory, files }, outputRelDir) => {
   for (const file of files) {
     if (file === manifestRel) continue;
     const bytes = fs.readFileSync(path.join(directory, file));
-    extraFiles.push({ outPath: path.posix.join(outputRelDir, file), bytes });
+    const outPath = path.posix.join(outputRelDir, file);
+    if (file.startsWith('interiors/') && file.endsWith('.glb')) {
+      const id = path.posix.basename(file, '.glb');
+      interiorFiles.push({ outPath, bytes });
+      structureInteriors[id] = { outPath, bytes };
+      continue;
+    }
+    extraFiles.push({ outPath, bytes });
     byteLength += bytes.byteLength;
     if (!file.endsWith('.glb')) continue;
     const meta = inspectGlbMeta(bytes);
@@ -36,16 +44,11 @@ const collectWorldPackage = ({ directory, files }, outputRelDir) => {
     for (const lod of meta.lods) lodSet.add(lod);
   }
   const lods = ['LOD0', 'LOD1', 'LOD2'].filter((tier) => lodSet.has(tier));
-  const structureIds = [
-    ...new Set(
-      (manifest.settlements || []).flatMap((s) => (s.placements || []).map((p) => p.structure)),
-    ),
-  ].sort();
   return {
     outputFile: path.posix.join(outputRelDir, manifestRel),
     bytes: manifestBytes,
     extraFiles,
-    structureIds,
+    ...(interiorFiles.length > 0 ? { interiorFiles, structureInteriors } : {}),
     worldMeta: {
       triangles,
       vertices,
@@ -121,100 +124,6 @@ const buildCompiledRecord = (entry, built) => {
   };
 };
 
-const collectWorldPlacedStructureIds = (ws, wsDirRel, temp) => {
-  const placed = new Set();
-  const worldsPkg = (ws.packages || []).find((pkg) => pkg.name === 'worlds');
-  if (!worldsPkg) return placed;
-  for (const entry of worldsPkg.manifest?.entries || []) {
-    const worldAbs = path.join(temp, wsDirRel, worldsPkg.root, entry.path);
-    const src = fs.readFileSync(worldAbs, 'utf8');
-    const aliases = new Map();
-    for (const match of src.matchAll(/\bimport\s+"([^"]+\.ashfox)"\s+as\s+([A-Za-z_]\w*)\s*;/gu)) {
-      const target = path.posix.join(path.posix.dirname(entry.path), match[1]);
-      aliases.set(match[2], path.posix.basename(target, '.ashfox'));
-    }
-    for (const block of src.matchAll(/\bbuildings\s*\{([\s\S]*?)\n\s*\}/gu)) {
-      for (const useMatch of block[1].matchAll(/\buse\s+[A-Za-z_]\w*\s*:\s*([A-Za-z_]\w*)/gu)) {
-        const id = aliases.get(useMatch[1]) ?? useMatch[1];
-        placed.add(id);
-      }
-    }
-  }
-  return placed;
-};
-
-const promotePrivateStructures = (ws, rel, temp) => {
-  const structPkg = (ws.packages || []).find((pkg) => pkg.name === 'structures');
-  if (!structPkg?.manifest?.modules?.length) return ws;
-  const needed = collectWorldPlacedStructureIds(ws, path.posix.dirname(rel), temp);
-  if (needed.size === 0) return ws;
-  const existing = new Set((structPkg.manifest.entries || []).map((item) => item.name));
-  const promoted = structPkg.manifest.modules
-    .map((mod) => ({ mod, name: path.posix.basename(mod.path, '.ashfox') }))
-    .filter(({ name }) => needed.has(name) && !existing.has(name));
-  if (promoted.length === 0) return ws;
-  const promotedNames = new Set(promoted.map((item) => item.name));
-  const entries = promoted.map(({ mod, name }) => ({ name, path: mod.path }));
-  return {
-    ...ws,
-    packages: ws.packages.map((pkg) =>
-      pkg.name !== 'structures'
-        ? pkg
-        : {
-            ...pkg,
-            manifest: {
-              ...pkg.manifest,
-              entries: [...(pkg.manifest.entries || []), ...entries],
-              modules: (pkg.manifest.modules || []).filter(
-                (mod) => !promotedNames.has(path.posix.basename(mod.path, '.ashfox')),
-              ),
-            },
-          },
-    ),
-    exports: [
-      ...(ws.exports || []),
-      ...entries.map((entry) => ({
-        name: entry.name,
-        entry: { packageName: 'structures', entryName: entry.name },
-        format: 'glb',
-        directory: `dist/structures/${entry.name}`,
-      })),
-    ],
-  };
-};
-
-const packageWorldPrivateStructures = (byId, stem, missingIds) => {
-  const extraFiles = [];
-  const privateStructures = {};
-  for (const id of missingIds) {
-    const built = byId.get(id);
-    if (!built || built.kind !== 'structure') {
-      throw new Error(`Missing private structure module(s) for ${stem}: ${id}`);
-    }
-    const outPath = path.posix.join(`worlds/${stem}/structures`, `${id}.glb`);
-    const bytes = fs.readFileSync(path.join(built.directory, `${id}.glb`));
-    extraFiles.push({ outPath, bytes });
-    privateStructures[id] = { outPath, bytes };
-  }
-  return { extraFiles, privateStructures };
-};
-
-const packageWorldInteriorSidecars = (byId, stem, structureIds) => {
-  const interiorFiles = [];
-  const structureInteriors = {};
-  for (const id of structureIds) {
-    const built = byId.get(id);
-    if (!built || built.kind !== 'structure') continue;
-    const srcBytes = fs.readFileSync(path.join(built.directory, `${id}.glb`));
-    const interiorBytes = extractInteriorPropsGlb(srcBytes);
-    if (!interiorBytes) continue;
-    const outPath = path.posix.join(`worlds/${stem}/interiors`, `${id}.glb`);
-    interiorFiles.push({ outPath, bytes: interiorBytes });
-    structureInteriors[id] = { outPath, bytes: interiorBytes };
-  }
-  return { interiorFiles, structureInteriors };
-};
-
 const compileAllAssets = async (root, temp) => {
   ensureCliBuilt(root);
   const showcaseRoot = path.join(root, 'docs/showcase');
@@ -226,36 +135,13 @@ const compileAllAssets = async (root, temp) => {
     },
   });
   const workspaces = listShowcaseWorkspaces(root);
-  const byId = await collectExportDirectories(workspaces, temp, {
-    prepareWorkspace: promotePrivateStructures,
-  });
+  const byId = await collectExportDirectories(workspaces, temp);
   syncWorkspaceCaches(root, temp, workspaces);
-  const catalogIds = new Set(ASSET_CATALOG.map((e) => e.id));
-  const catalogStructureIds = new Set(
-    ASSET_CATALOG.filter(
-      (e) => e.category === 'structure' || byId.get(e.id)?.kind === 'structure',
-    ).map((e) => e.id),
-  );
   const compiled = new Map();
   for (const entry of ASSET_CATALOG) {
     const built = byId.get(entry.id);
     if (!built) throw new Error(`Missing showcase export ${entry.id}`);
-    const record = buildCompiledRecord(entry, built);
-    if (record.domain === 'world' && record.structureIds.length > 0) {
-      const stem = catalogFileStem(entry.id);
-      const missing = record.structureIds.filter(
-        (id) => !catalogStructureIds.has(id) && !catalogIds.has(id),
-      );
-      if (missing.length > 0) {
-        const extra = packageWorldPrivateStructures(byId, stem, missing);
-        record.extraFiles.push(...extra.extraFiles);
-        record.privateStructures = extra.privateStructures;
-      }
-      const interiors = packageWorldInteriorSidecars(byId, stem, record.structureIds);
-      record.interiorFiles = interiors.interiorFiles;
-      record.structureInteriors = interiors.structureInteriors;
-    }
-    compiled.set(entry.id, record);
+    compiled.set(entry.id, buildCompiledRecord(entry, built));
   }
   return compiled;
 };

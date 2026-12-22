@@ -5,6 +5,7 @@ import {
   type DirectoryFile,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { evaluateWorldAudit, prepareWorldWorkspaceEntry } from '@ashfox/engine-core/exports/world';
+import { compareText } from '@ashfox/internal-contracts';
 import { failureFromDiagnostics } from '../bundle/failure';
 import {
   PRODUCT_DELIVERY_REGISTRY,
@@ -70,6 +71,9 @@ export const runBuildWorldTask = async (task: BuildWorldTaskInput): Promise<Buil
   return {
     kind: 'build-world',
     models: worldModelBindings(product.world.worldState.life),
+    structures: [
+      ...new Set(product.world.settlements.flatMap((s) => s.placements.map((p) => p.structure))),
+    ].sort(compareText),
     entryImports: product.world.source.entryImports.map(({ kind, path }) => ({ kind, path })),
     productKind: 'world',
     metadata: PRODUCT_DELIVERY_REGISTRY.world.buildMetadata(product),

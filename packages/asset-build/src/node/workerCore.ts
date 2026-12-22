@@ -89,6 +89,7 @@ type BuildEntryReply = {
 export interface BuildWorldReply {
   readonly kind: 'build-world';
   readonly models: readonly WorldModelBinding[];
+  readonly structures: readonly string[];
   readonly entryImports: WorldImportOwner['source']['entryImports'];
   readonly productKind: 'world';
   readonly metadata: MetadataByKind['world'];
@@ -121,10 +122,19 @@ export type WorldNpcCompilerFactory = (
   sources: WorldImportSources,
 ) => Promise<readonly Artifact[]>;
 
+export type WorldStructureCompilerFactory = (
+  signal?: AbortSignal,
+) => (
+  world: WorldImportOwner,
+  structureIds: readonly string[],
+  sources: WorldImportSources,
+) => Promise<readonly Artifact[]>;
+
 export interface DomainBuildExecutor {
   readonly workerModulePath: string;
   readonly executeWorkerTask: (task: EntryWorkerTaskInput) => Promise<EntryWorkerTaskResult>;
   readonly createWorldNpcCompiler?: WorldNpcCompilerFactory;
+  readonly createWorldStructureCompiler?: WorldStructureCompilerFactory;
 }
 
 const fullExecutorBox: { current: DomainBuildExecutor | null } = { current: null };
