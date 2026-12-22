@@ -63,7 +63,6 @@ export const LOOK_BOUNCE_WIRE = {
 export const LOOK_FOG_WIRE = {
   color: wireRequired('text'),
   density: wireRequired('nonneg'),
-  warmMix: wireRequired('finite'),
   heightFalloff: wireRequired('nonneg'),
 } as const satisfies WireTable;
 

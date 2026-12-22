@@ -254,7 +254,6 @@ export interface ResolvedLook {
   readonly fog: {
     readonly color: string;
     readonly density: number;
-    readonly warmMix: number;
     readonly heightFalloff: number;
   };
   readonly clouds: {

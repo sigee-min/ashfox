@@ -306,7 +306,6 @@ const buildResolvedLook = (
   fog: {
     color: spec.fogColor ?? design.hex('fog_color'),
     density: spec.fogDensity ?? design.num('fog_density'),
-    warmMix: design.num('fog_warm_mix'),
     heightFalloff: spec.fogHeightFalloff ?? design.num('fog_height_falloff'),
   },
   clouds: (() => {

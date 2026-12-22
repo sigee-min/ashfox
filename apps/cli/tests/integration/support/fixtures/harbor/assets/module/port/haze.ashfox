@@ -7,7 +7,7 @@ module haze {
     sun_elevation = 24deg; sun_azimuth = 140deg;
     sky_bounce_r = 0.32; sky_bounce_g = 0.38; sky_bounce_b = 0.54;
     ground_bounce = #4f636e; ambient_r = 0.80; ambient_g = 0.86; ambient_b = 1.02;
-    fog_color = #b2cbd9; fog_density = 0.002; fog_warm_mix = 0.08; fog_height_falloff = 0.018;
+    fog_color = #b2cbd9; fog_density = 0.002; fog_height_falloff = 0.018;
     cloud_altitude = 135; cloud_coverage = 0.28; exposure_ev = 0.05;
     block_light = #ffb86c;
     night_emissive_gain = 1.25; anchor_stage = noon;

@@ -722,7 +722,6 @@ Look
 | `ambient_b` | `{"kind":"number","unit":"ratio"}` | false | — | Ambient b. |
 | `fog_color` | `{"kind":"color"}` | false | — | Fog color. |
 | `fog_density` | `{"kind":"number","unit":"ratio","min":0}` | false | — | Fog density. |
-| `fog_warm_mix` | `{"kind":"number","unit":"ratio"}` | false | — | Fog warm mix. |
 | `fog_height_falloff` | `{"kind":"number","unit":"ratio","min":0}` | false | — | Fog height falloff. |
 | `cloud_altitude` | `{"kind":"number","unit":"none","integer":true,"min":0}` | false | — | Cloud altitude. |
 | `cloud_coverage` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | false | — | Cloud coverage. |
