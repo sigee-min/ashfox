@@ -324,6 +324,10 @@ const runOraclePasses = async (build, engine, rawSnapshot, stdDir) => {
       stdDir,
     }),
   );
+  const ru = process.resourceUsage();
+  console.log(
+    `ashfox product oracle resources: maxRSS=${ru.maxRSS} KiB user=${(ru.userCPUTime / 1e6).toFixed(1)} s sys=${(ru.systemCPUTime / 1e6).toFixed(1)} s`,
+  );
   return runDeterminism(pass1, pass2);
 };
 

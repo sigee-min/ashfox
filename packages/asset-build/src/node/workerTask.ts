@@ -21,7 +21,7 @@ import {
   soundBuild,
   bindVfxBuild,
 } from './workerNonWorld';
-import { registerPoolWorkerPath } from './workerPool';
+import { registerPoolWorkerPath, type WorkerEventEmitter } from './workerPool';
 import { runBuildVfxTask } from './workerVfx';
 import { runBuildWorldTask } from './workerWorld';
 import {
@@ -29,7 +29,12 @@ import {
   type BuildWorldChunkInput,
   type BuildWorldChunkOutput,
 } from './worldChunkTask';
-import { createWorldNpcCompiler, createWorldStructureCompiler } from './worldImports';
+import {
+  createWorldNpcCompiler,
+  createWorldStructureCompiler,
+  runBuildWorldNpcSidecarTask,
+  runBuildWorldStructureSidecarTask,
+} from './worldImports';
 
 if (!isMainThread) {
   void waitForMeshoptEncoder();
@@ -55,11 +60,17 @@ const TASK_HANDLERS: Record<
   [vfxBuild.kind]: vfxBuild.run,
   'build-world': runBuildWorldTask,
   'build-world-chunk': runBuildWorldChunkTask,
+  'build-world-structure-sidecar': runBuildWorldStructureSidecarTask,
+  'build-world-npc-sidecar': runBuildWorldNpcSidecarTask,
   [modelBuild.kind]: modelBuild.run,
 };
 
-export const executeWorkerTask = async (task: WorkerTaskInput): Promise<WorkerTaskResult> => {
+export const executeWorkerTask = async (
+  task: WorkerTaskInput,
+  emitEvent?: WorkerEventEmitter,
+): Promise<WorkerTaskResult> => {
   await waitForMeshoptEncoder();
+  if (task.kind === 'build-world') return runBuildWorldTask(task, emitEvent);
   return TASK_HANDLERS[task.kind](task as never);
 };
 
@@ -69,6 +80,9 @@ function* replyByteViews(value: WorkerTaskResult): IterableIterator<Uint8Array> 
       for (const target of value.targets) {
         for (const file of target.files) yield file.bytes;
       }
+      return;
+    case 'build-world-sidecar':
+      for (const file of value.files) yield file.bytes;
       return;
     case 'build-world-chunk':
       for (const chunk of value.chunks) {

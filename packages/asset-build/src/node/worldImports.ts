@@ -31,6 +31,38 @@ import { digest, json } from '../shared/digest';
 import { loadBundledStdLibrary } from './stdlib';
 import { assertNotAborted } from './workerPool';
 
+export interface BuildWorldStructureSidecarTaskInput {
+  readonly kind: 'build-world-structure-sidecar';
+  readonly configuration: string;
+  readonly files: readonly DirectoryFile[];
+  readonly entryPath: string;
+  readonly names: readonly string[];
+  readonly settings?: AshfoxSettingsOverride;
+}
+
+export interface BuildWorldNpcSidecarTaskInput {
+  readonly kind: 'build-world-npc-sidecar';
+  readonly configuration: string;
+  readonly files: readonly DirectoryFile[];
+  readonly buildKey: string;
+  readonly entryPath: string;
+  readonly models: readonly WorldModelBinding[];
+  readonly settings?: AshfoxSettingsOverride;
+}
+
+export type BuildWorldSidecarTaskInput =
+  BuildWorldStructureSidecarTaskInput | BuildWorldNpcSidecarTaskInput;
+
+export interface BuildWorldSidecarReply {
+  readonly kind: 'build-world-sidecar';
+  readonly files: readonly Artifact[];
+}
+
+export type WorldSidecarTaskRunner = (
+  task: BuildWorldSidecarTaskInput,
+  signal?: AbortSignal,
+) => Promise<readonly Artifact[]>;
+
 type WorldImportKind = 'structure' | 'model';
 export type WorldImportOwner = {
   readonly source: {
@@ -355,9 +387,24 @@ const importGroupCacheKey = (
     ]),
   );
 
+export const runBuildWorldStructureSidecarTask = async (
+  task: BuildWorldStructureSidecarTaskInput,
+): Promise<BuildWorldSidecarReply> => {
+  const deliver = await compileStructureSource(task.configuration, task.files, task.settings);
+  const groups = await Promise.all(task.names.map((name) => deliver(name, task.entryPath)));
+  return {
+    kind: 'build-world-sidecar',
+    files: groups.flat().sort((a, b) => compareText(a.path, b.path)),
+  };
+};
+
 /** Build-scoped promise cache: concurrent worlds join the same effective structure compilation. */
-export const createWorldStructureCompiler = (signal?: AbortSignal) => {
+export const createWorldStructureCompiler = (
+  signal?: AbortSignal,
+  runSidecar?: WorldSidecarTaskRunner,
+) => {
   const pending = new Map<string, ReturnType<typeof compileStructureSource>>();
+  const pendingSidecars = new Map<string, Promise<readonly Artifact[]>>();
   return async (
     world: WorldImportOwner,
     structureIds: readonly string[],
@@ -381,6 +428,26 @@ export const createWorldStructureCompiler = (signal?: AbortSignal) => {
         const resolved = resolveImportClosure([entry], sources, filesByPath);
         const config = buildWorldImportWorkspace(resolved, sources.workspace);
         const key = importGroupCacheKey(config, resolved.files, effectiveSettings);
+        if (runSidecar) {
+          const names = [...entry.names].sort(compareText);
+          const taskKey = digest(json([key, names]));
+          let sidecar = pendingSidecars.get(taskKey);
+          if (!sidecar) {
+            sidecar = runSidecar(
+              {
+                kind: 'build-world-structure-sidecar',
+                configuration: config,
+                files: resolved.files,
+                entryPath: entry.path,
+                names,
+                ...(effectiveSettings ? { settings: effectiveSettings } : {}),
+              },
+              signal,
+            );
+            pendingSidecars.set(taskKey, sidecar);
+          }
+          return [await sidecar];
+        }
         let source = pending.get(key);
         if (!source) {
           source = compileStructureSource(config, resolved.files, effectiveSettings, signal);
@@ -452,9 +519,30 @@ const compileNpcSource = async (
   };
 };
 
+export const runBuildWorldNpcSidecarTask = async (
+  task: BuildWorldNpcSidecarTaskInput,
+): Promise<BuildWorldSidecarReply> => {
+  const deliver = await compileNpcSource(
+    task.configuration,
+    task.files,
+    task.buildKey,
+    task.settings,
+  );
+  const groups = await Promise.all(
+    [...task.models]
+      .sort((a, b) => compareText(a.id, b.id))
+      .map((model) => deliver(model, task.entryPath)),
+  );
+  return { kind: 'build-world-sidecar', files: groups.flat() };
+};
+
 /** Build-scoped promise cache: concurrent worlds join the same effective model compilation. */
-export const createWorldNpcCompiler = (signal?: AbortSignal) => {
+export const createWorldNpcCompiler = (
+  signal?: AbortSignal,
+  runSidecar?: WorldSidecarTaskRunner,
+) => {
   const pending = new Map<string, ReturnType<typeof compileNpcSource>>();
+  const pendingSidecars = new Map<string, Promise<readonly Artifact[]>>();
   return async (
     world: WorldImportOwner,
     models: readonly WorldModelBinding[],
@@ -479,6 +567,36 @@ export const createWorldNpcCompiler = (signal?: AbortSignal) => {
         const resolved = resolveImportClosure([entry], sources, filesByPath);
         const config = buildWorldImportWorkspace(resolved, sources.workspace);
         const key = importGroupCacheKey(config, resolved.files, effectiveSettings);
+        if (runSidecar) {
+          return Promise.all(
+            entry.names.map(async (name) => {
+              const model = byId.get(name)!;
+              const modelKey = json([
+                key,
+                name,
+                canonicalClips(model.clips),
+                worldModelFiles(model),
+              ]);
+              let sidecar = pendingSidecars.get(modelKey);
+              if (!sidecar) {
+                sidecar = runSidecar(
+                  {
+                    kind: 'build-world-npc-sidecar',
+                    configuration: config,
+                    files: resolved.files,
+                    buildKey: key,
+                    entryPath: entry.path,
+                    models: [model],
+                    ...(effectiveSettings ? { settings: effectiveSettings } : {}),
+                  },
+                  signal,
+                );
+                pendingSidecars.set(modelKey, sidecar);
+              }
+              return { name, files: await sidecar };
+            }),
+          );
+        }
         let source = pending.get(key);
         if (!source) {
           source = compileNpcSource(config, resolved.files, key, effectiveSettings, signal);

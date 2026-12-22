@@ -173,6 +173,8 @@ const main = async () => {
     const changed = structuredClone(bundle);
     changed.receipt.files[0].sha256 = 'bad';
     assert.equal(await runPair(bundle, changed), false);
+    const badGlb = { ...bundle, artifacts: [{ path: 'assets/m/m.glb', bytes: new Uint8Array(1) }] };
+    await assert.rejects(() => runPair(badGlb, badGlb), /glTF/);
   } finally {
     fs.rmSync(stdDir, { recursive: true, force: true });
     if (saved === undefined) delete process.env.ASHFOX_ORACLE_NOCACHE;
@@ -197,6 +199,103 @@ const main = async () => {
   ]);
   assert.ok(typeof reachableFiles === 'function');
   require('./oracleCacheSeed.test').checkCacheIdentity(closures, unprovable, root);
+
+  // Global worker budget (nested chunks), ASHFOX_JOBS=1 progress, and sidecar failure cancellation.
+  const wp = require('../../packages/asset-build/src/node/workerPool');
+  const { executeWorkerTask } = require('../../packages/asset-build/src/node/workerTask');
+  const {
+    createWorldStructureCompiler,
+  } = require('../../packages/asset-build/src/node/worldImports');
+  const {
+    compileWorldBundleParallel,
+  } = require('../../packages/asset-build/src/node/worldChunkPool');
+  const { planWorkspaceExecution } = require('../../packages/asset-build/src/node/entryPlan');
+  const { prepareWorldWorkspaceEntry } = require('@ashfox/engine-core/exports/world');
+  const savedJobs = process.env.ASHFOX_JOBS;
+  try {
+    const plan = planWorkspaceExecution(fullSnap, {
+      enabled: false,
+      directory: '',
+      fingerprint: 't',
+    });
+    const vfx = plan.entries.find((e) => e.kind === 'vfx');
+    const vfxTask = { kind: 'check-entry', configuration: vfx.subConfigJson, files: vfx.files };
+    const wEntry = plan.entries.find((e) => e.kind === 'world');
+    const world = prepareWorldWorkspaceEntry(wEntry.subConfigJson, wEntry.files);
+    assert.ok(world.ok);
+    for (const jobs of ['2', '1']) {
+      process.env.ASHFOX_JOBS = jobs;
+      const pool = wp.createWorkerPool(wp.getPoolWorkerPath(), 4, undefined, Number(jobs));
+      pool.resetPeakWorkers();
+      try {
+        await Promise.all([
+          pool.run([vfxTask, vfxTask], executeWorkerTask),
+          compileWorldBundleParallel(world.world, { maxWorkers: 4 }),
+        ]);
+      } finally {
+        await pool.close();
+      }
+      assert.ok(pool.readPeakWorkers() <= Number(jobs), `peak exceeded ASHFOX_JOBS=${jobs}`);
+    }
+    const failPool = wp.createWorkerPool(wp.getPoolWorkerPath(), 2, undefined, 2);
+    try {
+      const sidecar = createWorldStructureCompiler(
+        undefined,
+        async (t) => (await failPool.run([t], executeWorkerTask))[0].files,
+      );
+      const badSrc = {
+        sourcePath: 'assets/worlds/w.ashfox',
+        files: [{ path: 'assets/structures/bad.ashfox', source: 'ashfox 1\nstructure bad {' }],
+        workspace: {
+          ...JSON.parse(vfx.subConfigJson),
+          packages: [
+            {
+              name: 'structures',
+              root: 'assets/structures',
+              manifest: {
+                format: 'ashfox-package',
+                version: 1,
+                entries: [],
+                modules: [{ subpath: './bad', path: 'bad.ashfox' }],
+                dependencies: [],
+              },
+            },
+            {
+              name: 'worlds',
+              root: 'assets/worlds',
+              manifest: {
+                format: 'ashfox-package',
+                version: 1,
+                entries: [],
+                modules: [],
+                dependencies: [],
+              },
+            },
+          ],
+        },
+      };
+      await assert.rejects(() =>
+        Promise.all([
+          sidecar(
+            {
+              source: {
+                id: 'w',
+                entryImports: [{ kind: 'structure', path: '../structures/bad.ashfox' }],
+              },
+            },
+            ['bad'],
+            badSrc,
+          ),
+          failPool.run([vfxTask], executeWorkerTask),
+        ]),
+      );
+    } finally {
+      await failPool.close();
+    }
+  } finally {
+    if (savedJobs === undefined) delete process.env.ASHFOX_JOBS;
+    else process.env.ASHFOX_JOBS = savedJobs;
+  }
   console.log('ashfox product oracle tests ok');
 };
 
