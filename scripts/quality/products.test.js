@@ -179,16 +179,19 @@ const main = async () => {
     mutate((r) => r.models.inputs[0].files.push({ ...r.sounds.inputs[0].files[0] }));
     mutate((r) => delete r.structures.inputs[0].catalogHash);
     mutate((r) => (r.models.unexpected = true));
+    assert.equal(resolveRole('local'), 'local');
     assert.throws(() => resolveRole('unknown'), /Invalid ASHFOX_ORACLE_ROLE/);
-    const runPair = (a, b) => {
+    const runPair = (a, b, opts = { role: 'local', quiet: true }) => {
       const passes = [a, b];
       return runOraclePasses(
         { compileNodeBundle: async () => passes.shift() },
         engine,
         fixture,
         stdDir,
+        opts,
       );
     };
+    await assert.rejects(() => runPair(bundle, bundle, {}), /Invalid ASHFOX_ORACLE_ROLE/);
     assert.equal(await runPair(bundle, bundle), true);
     const changed = structuredClone(bundle);
     changed.receipt.files[0].sha256 = 'bad';
@@ -202,12 +205,13 @@ const main = async () => {
         DISK_CACHE_TOUCH_LOG_ENV: 'ASHFOX_TOUCH_UNUSED',
         compileNodeBundle: async (_s, _t, _c, o) => (seen.push(Boolean(o?.noCache)), bundle),
       };
-      const opts = { role, outputPath: out };
+      const opts = { role, outputPath: out, quiet: true };
       assert.equal(await runOraclePasses(mock, engine, fixture, stdDir, opts), true);
       assert.deepEqual(seen, [true]);
       assert.equal(fs.readFileSync(out, 'utf8'), `digest=${validDigest.digest}\n`);
       const bad = { ...mock, compileNodeBundle: async () => badGlb };
-      await assert.rejects(() => runOraclePasses(bad, engine, fixture, stdDir, { role }), /glTF/);
+      const badOpts = { role, quiet: true };
+      await assert.rejects(() => runOraclePasses(bad, engine, fixture, stdDir, badOpts), /glTF/);
     }
   } finally {
     fs.rmSync(stdDir, { recursive: true, force: true });

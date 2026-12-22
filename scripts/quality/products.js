@@ -28,7 +28,7 @@ const KIND_TO_DOMAIN = Object.freeze(
 const CATALOG_PATH = 'catalog.json';
 const CATALOG_DOMAIN = 'structures';
 const SHOWCASE_INPUT = 'docs/showcase/.ashfoxworkspace';
-const ORACLE_ROLES = new Set(['cached', 'nocache']);
+const ORACLE_ROLES = new Set(['local', 'cached', 'nocache']);
 const REPORT_KEYS = ['format', 'version', 'domain', 'toolchain', 'inputs'];
 const SHOWCASE_INPUT_KEYS = ['input', 'ok', 'sourceHash', 'assets', 'files'];
 const CATALOG_INPUT_KEYS = ['input', 'ok', 'sourceHash', 'catalogHash', 'assets', 'files'];
@@ -37,8 +37,8 @@ const ASSET_KEYS = ['id', 'kind', 'metadata'];
 const FILE_KEYS = ['path', 'sha256'];
 const MODULE_KEYS = ['path', 'specifier', 'sha256', 'exports', 'imports', 'params'];
 
-const resolveRole = (value = process.env.ASHFOX_ORACLE_ROLE) => {
-  if (!value) return 'local';
+const resolveRole = (value) => {
+  if (value === undefined || value === '') return 'local';
   if (!ORACLE_ROLES.has(value)) throw new Error(`Invalid ASHFOX_ORACLE_ROLE "${value}"`);
   return value;
 };
@@ -278,7 +278,7 @@ const compareReports = (expected, actual) => {
   return differences;
 };
 
-const runGlbGate = async (artifacts) => {
+const runGlbGate = async (artifacts, log = console.log) => {
   const rows = await validateGlbArtifacts(artifacts);
   if (rows.length) {
     console.error('ashfox product oracle failed: glTF validator gate.');
@@ -286,21 +286,19 @@ const runGlbGate = async (artifacts) => {
       console.error(`- ${row.path}: ${row.severity} ${row.code} x${row.count} (${row.sample})`);
     return false;
   }
-  console.log('ashfox glTF validator gate ok');
+  log('ashfox glTF validator gate ok');
   return true;
 };
 
 /** Runs `work` and logs its wall time, so CI logs show where oracle time goes. */
-const timed = async (label, work) => {
+const timed = async (label, work, log = console.log) => {
   const started = Date.now();
   const result = await work();
-  console.log(
-    `ashfox product oracle: ${label} took ${((Date.now() - started) / 1000).toFixed(1)} s`,
-  );
+  log(`ashfox product oracle: ${label} took ${((Date.now() - started) / 1000).toFixed(1)} s`);
   return result;
 };
 
-const runDeterminism = (pass1, pass2) => {
+const runDeterminism = (pass1, pass2, log = console.log) => {
   const allDiffs = [];
   for (const domain of DOMAINS) {
     for (const diff of compareReports(pass1.reports[domain], pass2.reports[domain])) {
@@ -312,7 +310,7 @@ const runDeterminism = (pass1, pass2) => {
     for (const difference of allDiffs) console.error(`- ${difference}`);
     return false;
   }
-  console.log(`ashfox product oracle ok: ${DOMAINS.length} domains deterministic`);
+  log(`ashfox product oracle ok: ${DOMAINS.length} domains deterministic`);
   return true;
 };
 
@@ -454,45 +452,52 @@ const digestReports = (reports) => {
   return { digest: digestValue(normalizedList), domains };
 };
 
-const logDigest = (result) => {
-  console.log(`ashfox product oracle digest: ${result.digest}`);
+const logDigest = (result, log = console.log) => {
+  log(`ashfox product oracle digest: ${result.digest}`);
   for (const domain of DOMAINS) {
     const info = result.domains[domain];
-    console.log(`ashfox product oracle domain ${domain} sha256=${info.sha256} ${info.summary}`);
+    log(`ashfox product oracle domain ${domain} sha256=${info.sha256} ${info.summary}`);
     for (const entry of info.entries)
-      console.log(
+      log(
         `ashfox product oracle entry ${domain} ${entry.kind} ${entry.key} sha256=${entry.sha256}`,
       );
   }
 };
 
-const logResources = () => {
+const logResources = (log = console.log) => {
   const ru = process.resourceUsage();
-  console.log(
+  log(
     `ashfox product oracle resources: maxRSS=${ru.maxRSS} KiB user=${(ru.userCPUTime / 1e6).toFixed(1)} s sys=${(ru.systemCPUTime / 1e6).toFixed(1)} s`,
   );
 };
 
 const runOraclePasses = async (build, engine, rawSnapshot, stdDir, options = {}) => {
-  const role = resolveRole(options.role);
+  const role = options.role;
+  if (!ORACLE_ROLES.has(role)) throw new Error(`Invalid ASHFOX_ORACLE_ROLE "${role}"`);
+  const log = options.quiet ? () => {} : console.log;
   const forceNoCache = role === 'nocache' || process.env.ASHFOX_ORACLE_NOCACHE === '1';
   if (role === 'nocache') {
-    const pass = await timed('pass 2 (no cache)', () =>
-      collectAllDomains(build, engine, { rawSnapshot, noCache: true, stdDir }),
+    const pass = await timed(
+      'pass 2 (no cache)',
+      () => collectAllDomains(build, engine, { rawSnapshot, noCache: true, stdDir }),
+      log,
     );
-    if (!(await timed('glTF validator gate', () => runGlbGate(pass.artifacts)))) return false;
+    if (!(await timed('glTF validator gate', () => runGlbGate(pass.artifacts, log), log)))
+      return false;
     const result = digestReports(pass.reports);
-    logDigest(result);
+    logDigest(result, log);
     if (options.outputPath) fs.appendFileSync(options.outputPath, `digest=${result.digest}\n`);
-    logResources();
+    logResources(log);
     return true;
   }
   const restored = forceNoCache
     ? null
     : hydrateDomainCaches(DOMAIN_CACHE_DIR, SHOWCASE_CACHE_DIR, SHOWCASE_DOMAINS);
   const logDir = forceNoCache ? null : startTouchLog(build.DISK_CACHE_TOUCH_LOG_ENV);
-  const pass1 = await timed('pass 1', () =>
-    collectAllDomains(build, engine, { rawSnapshot, noCache: forceNoCache, stdDir }),
+  const pass1 = await timed(
+    'pass 1',
+    () => collectAllDomains(build, engine, { rawSnapshot, noCache: forceNoCache, stdDir }),
+    log,
   );
   if (logDir) {
     const ok = finishOracleSeed({
@@ -505,31 +510,35 @@ const runOraclePasses = async (build, engine, rawSnapshot, stdDir, options = {})
     });
     if (!ok) return false;
   }
-  if (!(await timed('glTF validator gate', () => runGlbGate(pass1.artifacts)))) return false;
+  if (!(await timed('glTF validator gate', () => runGlbGate(pass1.artifacts, log), log)))
+    return false;
   if (role === 'cached') {
     const result = digestReports(pass1.reports);
-    logDigest(result);
+    logDigest(result, log);
     if (options.outputPath) fs.appendFileSync(options.outputPath, `digest=${result.digest}\n`);
-    logResources();
+    logResources(log);
     return true;
   }
-  const pass2 = await timed('pass 2 (no cache)', () =>
-    collectAllDomains(build, engine, { rawSnapshot, noCache: true, stdDir }),
+  const pass2 = await timed(
+    'pass 2 (no cache)',
+    () => collectAllDomains(build, engine, { rawSnapshot, noCache: true, stdDir }),
+    log,
   );
-  logResources();
-  if (!runDeterminism(pass1, pass2)) return false;
+  logResources(log);
+  if (!runDeterminism(pass1, pass2, log)) return false;
   const d1 = digestReports(pass1.reports);
   const d2 = digestReports(pass2.reports);
   if (d1.digest !== d2.digest) {
     console.error(`ashfox product oracle digest mismatch: ${d1.digest} != ${d2.digest}`);
     return false;
   }
-  console.log(`ashfox product oracle digest: ${d1.digest}`);
+  log(`ashfox product oracle digest: ${d1.digest}`);
   return true;
 };
 
 const main = async () => {
   if (process.argv.length > 2) throw new Error('Unexpected product oracle arguments');
+  const role = resolveRole(process.env.ASHFOX_ORACLE_ROLE);
   const rawSnapshot = readProductSnapshot();
   writeDomainSummary();
   const { waitForMeshoptEncoder } = require('@ashfox/engine-core/exports/nonWorld');
@@ -537,6 +546,7 @@ const main = async () => {
   const engine = require(resolveDomainBuildEntry('std'));
   const build = require(resolveDomainBuildEntry('world'));
   const ok = await runOraclePasses(build, engine, rawSnapshot, undefined, {
+    role,
     outputPath: process.env.GITHUB_OUTPUT,
   });
   if (!ok) process.exitCode = 1;
