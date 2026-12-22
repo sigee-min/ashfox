@@ -26,7 +26,7 @@ import type { WorldLightEnclosure } from './contractWorldEnv';
 import {
   buildingLightEffects,
   buildPropGlowLight,
-  buildUrbanNightLight,
+  buildUrbanNightLights,
   resolveUrbanNightLightProfile,
 } from './fixtureLights';
 import { canonicalizeWorldLights, clusterWorldLights } from './emission';
@@ -56,7 +56,8 @@ const appendSettlementLights = (
     if (!prop.emitsLight) continue;
     const id = `light_${s.name}_${prop.id}`;
     const urban = resolveUrbanNightLightProfile(fixtures, prop.asset, prop.position, prop.id);
-    lights.push(urban ? buildUrbanNightLight(id, prop, urban) : buildPropGlowLight(id, prop));
+    if (urban) lights.push(...buildUrbanNightLights(id, prop, urban));
+    else lights.push(buildPropGlowLight(id, prop));
   }
 };
 
@@ -100,7 +101,7 @@ const appendLandmarkAndPoiLights = (
     if (modelLightCount > 0 || !fixtureSpecOf(fixtures, poi.asset)?.emitsLight) continue;
     const urban = resolveUrbanNightLightProfile(fixtures, poi.asset, poi.position, poi.name);
     if (urban) {
-      lights.push(buildUrbanNightLight(`light_poi_${poi.name}`, poi, urban));
+      lights.push(...buildUrbanNightLights(`light_poi_${poi.name}`, poi, urban));
       continue;
     }
     lights.push({

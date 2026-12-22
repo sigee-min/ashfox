@@ -6,6 +6,7 @@ import { resolveSpeciesTrees } from './leafSelection';
 import type { WorldCompiledSettlement } from './contract';
 import type { AssetProfile } from '../assets/contract';
 import { projectCardinalBasis } from '../../model/identity';
+import { SourceFailureError } from '../../project/source/failure';
 import { fixtureVector, modelFrame } from './modelFrame';
 import { measureFixture } from './placementShape';
 import type { WorldSourceUnit } from '../../project/world/contract';
@@ -99,16 +100,31 @@ export interface WorldCompileInputs extends WorldViewContext {
   readonly ambience: ResolvedWorldAmbience;
 }
 
-const modelFixture = (spec: PropSpec, model: CompiledModel): PropSpec => {
-  const { geometry, bounds } = modelFrame(model, spec.mountHeightM?.[1]);
-  if (!spec.hangs) return { ...spec, geometry };
+const modelFixture = (spec: PropSpec, model: CompiledModel, asset: string): PropSpec => {
+  const { geometry, bounds, lightSockets } = modelFrame(model, spec.mountHeightM?.[1]);
+  const derived =
+    spec.light && spec.light.height === undefined
+      ? lightSockets.length > 0
+        ? lightSockets
+        : (() => {
+            throw new SourceFailureError([
+              {
+                file: spec.fixture?.file ?? '',
+                code: 'world.fixture',
+                message: `Fixture "${spec.fixture?.id ?? asset}" (${asset}) declares light without height and has no luminous geometry.`,
+              },
+            ]);
+          })()
+      : undefined;
+  const withSockets = derived ? { ...spec, lightSockets: derived } : spec;
+  if (!withSockets.hangs) return { ...withSockets, geometry };
   const {
     footprint: [w, d],
     center: pivot,
     height,
   } = bounds;
   return {
-    ...spec,
+    ...withSockets,
     geometry: { footprint: [w, d], pivot, height },
     half: [w / 2, d / 2],
     mountHeightM: [pivot[1], pivot[1] + height],
@@ -144,7 +160,7 @@ const modelFixtures = (fixtures: FixtureCatalog, models?: ReadonlyMap<string, Co
   const project = new Map<string, PropSpec>();
   for (const [name, model] of models ?? []) {
     const spec = fixtureSpecOf(fixtures, name);
-    if (spec) project.set(name, modelFixture(spec, model));
+    if (spec) project.set(name, modelFixture(spec, model, name));
   }
   return project;
 };
@@ -209,7 +225,7 @@ export const placementFixtures = (
       get() {
         if (spec) return spec;
         const model = load();
-        spec = model ? modelFixture(base[asset]!, model) : base[asset]!;
+        spec = model ? modelFixture(base[asset]!, model, asset) : base[asset]!;
         resolved[asset] = spec;
         return spec;
       },

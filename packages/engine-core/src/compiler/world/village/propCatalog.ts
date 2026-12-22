@@ -1,6 +1,7 @@
 import type { PlacementGeometry } from '../placementShape';
 import { type ResidentPursuit } from './lifeTypes';
 import { TREE_SCALE_TIERS } from '../treeCatalog';
+import type { Vec3 } from '../../../model/identity';
 import type { RecordRegistry, RecordEntry } from '../../../project/stdlib/records';
 import { SourceFailureError } from '../../../project/source/failure';
 
@@ -8,6 +9,10 @@ export interface PropSpec {
   readonly pole?: RecordEntry<'world_fixture'>['value']['pole'];
   readonly paints?: readonly string[];
   readonly light?: RecordEntry<'fixture_light'>['value'];
+  /** Local-frame emitter socket centres derived from a bound model's luminous geometry. */
+  readonly lightSockets?: readonly Vec3[];
+  /** Declaring fixture identity and source file for diagnostics when light binding fails. */
+  readonly fixture?: { readonly id: string; readonly file: string };
   readonly lights?: readonly {
     readonly id: string;
     readonly position: readonly [number, number, number];
@@ -64,6 +69,14 @@ const readFixture = ({ id, file, value }: RecordEntry<'world_fixture'>): PropSpe
         message: 'Invalid dimensions, palette or approach sides for ' + id,
       },
     ]);
+  if (light && light.height === undefined && light.reach !== undefined)
+    throw new SourceFailureError([
+      {
+        file,
+        code: 'world.fixture',
+        message: `Fixture "${id}" (${value.asset}) sets light.reach without light.height.`,
+      },
+    ]);
   return {
     kind: role,
     pole: value.pole,
@@ -76,6 +89,7 @@ const readFixture = ({ id, file, value }: RecordEntry<'world_fixture'>): PropSpe
     ...(value.underfoot && { underfoot: true }),
     ...(value.crown && { blocksCrown: true }),
     ...((value.glow || light) && { emitsLight: true }),
+    ...(light && { fixture: { id, file } }),
     light,
     ...(stop && { pursuit: pursuitOf(stop) }),
   };

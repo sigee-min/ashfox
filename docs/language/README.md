@@ -585,8 +585,8 @@ Lamp origin in metres and output
 | `colors` | `{"kind":"list","of":{"kind":"color"},"maxItems":16}` | false | — | Palette per placement. |
 | `radius` | `{"kind":"number","unit":"none","min":5e-324}` | false | — | Falloff radius. |
 | `intensity` | `{"kind":"number","unit":"none","min":5e-324}` | false | — | Light output. |
-| `height` | `{"kind":"number","unit":"none","min":5e-324}` | false | — | Height above the base. |
-| `reach` | `{"kind":"number","unit":"none"}` | true | `0` | Reach along the forward axis. |
+| `height` | `{"kind":"number","unit":"none","min":5e-324}` | true | — | Height above the base. |
+| `reach` | `{"kind":"number","unit":"none"}` | true | — | Reach along the forward axis. |
 | `fixture` | `{"kind":"tag"}` | false | — | Registered light fixture. |
 | `shadow` | `{"kind":"bool"}` | true | `false` | Cast shadows. |
 

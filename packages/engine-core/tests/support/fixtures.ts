@@ -12,6 +12,7 @@ const sources = new Map(
   [
     spec,
     kitSpec,
+    'std/world/dressing/boulevard',
     'std/world/flora/plants',
     'std/world/tree/species',
     'std/world/natural/families',

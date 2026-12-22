@@ -1,5 +1,7 @@
 import { fixtureSpecOf, type FixtureCatalog } from './village/propCatalog';
 
+import type { Vec3 } from '../../model/identity';
+import { SourceFailureError } from '../../project/source/failure';
 import { placementWorldPoint } from './footprint';
 import type { SettlementTheme, WorldNightLight, WorldVillageProp } from './contract';
 import {
@@ -21,15 +23,13 @@ export const buildingLightEffects = (
   return { shadow: true };
 };
 
-/** A lit fixture's light, anchored at its lamp head in the prop's own (unscaled) frame. */
+/** A lit fixture's light, anchored at its lamp head sockets in the prop's unscaled local frame. */
 interface UrbanLightProfile {
   readonly color: string;
   readonly radius: number;
   readonly intensity: number;
-  /** Lamp-head height above the prop's base. */
-  readonly yOffset: number;
-  /** Lamp-head reach along the prop's facing (its local `+Z`), for cantilevered heads. */
-  readonly reachM: number;
+  /** Local-frame emitter sockets (metres, world/south basis, unscaled). */
+  readonly offsets: readonly Vec3[];
   readonly fixture: WorldLightFixture;
   readonly flicker: number;
   readonly shadow: boolean;
@@ -53,15 +53,29 @@ export const resolveUrbanNightLightProfile = (
   pos: readonly [number, number, number],
   id: string,
 ): UrbanLightProfile | null => {
-  const spec = fixtureSpecOf(fixtures, asset)?.light;
+  const entry = fixtureSpecOf(fixtures, asset);
+  const spec = entry?.light;
   if (!spec) return null;
   const { colors, height, reach, fixture, radius, intensity, shadow } = spec;
+  const offsets: readonly Vec3[] =
+    height !== undefined
+      ? [[0, height, reach ?? 0]]
+      : reach === undefined && entry.lightSockets?.length
+        ? entry.lightSockets
+        : (() => {
+            throw new SourceFailureError([
+              {
+                file: entry.fixture?.file ?? '',
+                code: 'world.fixture',
+                message: `Fixture "${entry.fixture?.id ?? asset}" (${asset}) has no resolvable light socket.`,
+              },
+            ]);
+          })();
   const color =
     colors.length === 1 ? colors[0]! : colors[hashUrbanLightKey(id, pos) % colors.length]!;
   return {
     color,
-    yOffset: height,
-    reachM: reach,
+    offsets,
     fixture: worldLightFixtures.require(fixture).id,
     radius,
     intensity,
@@ -76,22 +90,24 @@ interface FixturePose {
   readonly scale: number;
 }
 
-export const buildUrbanNightLight = (
+export const buildUrbanNightLights = (
   id: string,
   pose: FixturePose,
   urban: UrbanLightProfile,
-): WorldNightLight => {
-  return {
-    id,
-    sourceKind: 'poi',
-    fixture: worldLightFixtures.require(urban.fixture, `World light "${id}"`).id,
-    position: placementWorldPoint(pose, [0, urban.yOffset * pose.scale, urban.reachM * pose.scale]),
+): readonly WorldNightLight[] => {
+  const fixture = worldLightFixtures.require(urban.fixture, `World light "${id}"`).id;
+  const single = urban.offsets.length === 1;
+  return urban.offsets.map(([ox, oy, oz], index) => ({
+    id: single ? id : `${id}_${index}`,
+    sourceKind: 'poi' as const,
+    fixture,
+    position: placementWorldPoint(pose, [ox * pose.scale, oy * pose.scale, oz * pose.scale]),
     color: urban.color,
     radius: urban.radius,
     intensity: urban.intensity,
     shadow: urban.shadow,
     flicker: urban.flicker,
-  };
+  }));
 };
 
 /**

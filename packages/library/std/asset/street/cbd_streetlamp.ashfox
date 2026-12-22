@@ -38,13 +38,13 @@ model cbd_streetlamp {
     bind bone root to frame.root;
     geometry {
       bone root {
-        cube shoe { at = (-5u, 0u, -5u); size = (10u, 5u, 10u); surface = skin.shoe; }
-        cube base { at = (-3u, 5u, -3u); size = (6u, 14u, 6u); surface = skin.base; }
-        cube mast { at = (-1.5u, 19u, -1.5u); size = (3u, 73u, 3u); surface = skin.mast; }
-        cube collar { at = (-3u, 92u, -3u); size = (6u, 6u, 6u); surface = skin.collar; }
-        cube beam { at = (-8u, 98u, -1u); size = (16u, 2u, 2u); surface = skin.beam; }
-        cube hood { at = (-20u, 98u, -4u); size = (12u, 3u, 8u); mirror_x = hood_right; surface = skin.hood; }
-        cube lens { at = (-19u, 97u, -3u); size = (10u, 1u, 6u); mirror_x = lens_right; surface = glow.led; }
+        cube shoe { at = (-4.5u, 0u, -4.5u); size = (9u, 4u, 9u); surface = skin.shoe; }
+        cube base { at = (-2.5u, 4u, -2.5u); size = (5u, 11u, 5u); surface = skin.base; }
+        cube mast { at = (-1.5u, 15u, -1.5u); size = (3u, 65u, 3u); surface = skin.mast; }
+        cube collar { at = (-2.5u, 80u, -2.5u); size = (5u, 5u, 5u); surface = skin.collar; }
+        cube beam { at = (-8u, 85u, -1u); size = (16u, 2u, 2u); surface = skin.beam; }
+        cube hood { at = (-20u, 85u, -4u); size = (12u, 3u, 8u); mirror_x = hood_right; surface = skin.hood; }
+        cube lens { at = (-19u, 84u, -3u); size = (10u, 1u, 6u); mirror_x = lens_right; surface = glow.led; }
       }
     }
   }
