@@ -128,8 +128,23 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
   private lastTintB = NaN;
   private prewarmPromise: Promise<void> | null = null;
   private prewarmGen = 0;
+  private prewarmKey = '';
+  private prewarmCtxGen = 0;
+  private prewarmCtxLost = false;
+  private prewarmLastGl: unknown;
+  private prewarmCanvas?: EventTarget;
   private prewarmedRenderer: THREE.WebGLRenderer | null = null;
   private disposed = false;
+  private readonly onPrewarmLost = (): void => {
+    this.prewarmCtxLost = true;
+    this.prewarmCtxGen += 1;
+    this.clearPrewarm();
+  };
+  private readonly onPrewarmRestored = (): void => {
+    this.prewarmCtxLost = false;
+    this.prewarmCtxGen += 1;
+    this.clearPrewarm();
+  };
 
   constructor(parent: THREE.Object3D, options: AshfoxWorldWeatherOptions) {
     this.budget =
@@ -320,6 +335,51 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     };
   }
 
+  private clearPrewarm(): void {
+    this.prewarmGen += 1;
+    this.prewarmPromise = null;
+    this.prewarmKey = '';
+    this.prewarmedRenderer = null;
+  }
+
+  private detachPrewarmContext(): void {
+    this.prewarmCanvas?.removeEventListener('webglcontextlost', this.onPrewarmLost);
+    this.prewarmCanvas?.removeEventListener('webglcontextrestored', this.onPrewarmRestored);
+    this.prewarmCanvas = undefined;
+  }
+
+  private syncPrewarmContext(renderer: THREE.WebGLRenderer): boolean {
+    const dom = (renderer as { domElement?: unknown }).domElement;
+    const canvas =
+      dom && typeof (dom as EventTarget).addEventListener === 'function'
+        ? (dom as EventTarget)
+        : undefined;
+    if (canvas !== this.prewarmCanvas) {
+      this.detachPrewarmContext();
+      this.prewarmCanvas = canvas;
+      canvas?.addEventListener('webglcontextlost', this.onPrewarmLost);
+      canvas?.addEventListener('webglcontextrestored', this.onPrewarmRestored);
+    }
+    const gl = typeof renderer.getContext === 'function' ? renderer.getContext() : null;
+    const glLost = Boolean(gl?.isContextLost?.());
+    if (glLost) {
+      if (!this.prewarmCtxLost || (this.prewarmLastGl !== undefined && gl !== this.prewarmLastGl)) {
+        this.prewarmCtxGen += 1;
+        this.clearPrewarm();
+      }
+      this.prewarmCtxLost = true;
+      this.prewarmLastGl = gl;
+      return true;
+    }
+    if (this.prewarmCtxLost || (this.prewarmLastGl !== undefined && gl !== this.prewarmLastGl)) {
+      this.prewarmCtxLost = false;
+      this.prewarmCtxGen += 1;
+      this.clearPrewarm();
+    }
+    this.prewarmLastGl = gl;
+    return false;
+  }
+
   private drawWarmLayers(
     renderer: THREE.WebGLRenderer,
     warmScene: THREE.Scene,
@@ -334,10 +394,15 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     ) {
       return false;
     }
-    const precip = this.precipLayer!;
-    const splash = this.splashLayer!;
+    const precip = this.precipLayer;
+    const splash = this.splashLayer;
+    if (!precip || !splash) return false;
     const prevPrecipCount = precip.geometry.instanceCount;
     const prevSplashCount = splash.geometry.instanceCount;
+    const prevPrecipColorWrite = precip.material.colorWrite;
+    const prevPrecipDepthWrite = precip.material.depthWrite;
+    const prevSplashColorWrite = splash.material.colorWrite;
+    const prevSplashDepthWrite = splash.material.depthWrite;
     withRenderPassState(renderer, () => {
       const prevShadowAuto = renderer.shadowMap.autoUpdate;
       const prevShadowNeeds = renderer.shadowMap.needsUpdate;
@@ -352,16 +417,20 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
         renderer.toneMapping = warmToneMapping;
         renderer.toneMappingExposure = warmExposure;
         renderer.setRenderTarget(warmRenderTarget);
-        renderer.state.buffers.color.setMask(false);
-        renderer.state.buffers.depth.setMask(false);
+        precip.material.colorWrite = false;
+        precip.material.depthWrite = false;
+        splash.material.colorWrite = false;
+        splash.material.depthWrite = false;
         precip.geometry.instanceCount = 1;
         splash.geometry.instanceCount = 1;
         renderer.render(warmScene, warmCam);
       } finally {
+        precip.material.colorWrite = prevPrecipColorWrite;
+        precip.material.depthWrite = prevPrecipDepthWrite;
+        splash.material.colorWrite = prevSplashColorWrite;
+        splash.material.depthWrite = prevSplashDepthWrite;
         precip.geometry.instanceCount = prevPrecipCount;
         splash.geometry.instanceCount = prevSplashCount;
-        renderer.state.buffers.color.setMask(true);
-        renderer.state.buffers.depth.setMask(true);
         renderer.shadowMap.autoUpdate = prevShadowAuto;
         renderer.shadowMap.needsUpdate = prevShadowNeeds;
         renderer.shadowMap.type = prevShadowType;
@@ -370,57 +439,113 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     return true;
   }
 
+  private weatherWarmKey(
+    renderer: THREE.WebGLRenderer,
+    sceneRoot: THREE.Scene | undefined,
+    warmTarget: ReturnType<THREE.WebGLRenderer['getRenderTarget']>,
+    warmTm: THREE.ToneMapping,
+  ): string {
+    const fogVariant = sceneRoot?.fog ? (sceneRoot.fog instanceof THREE.FogExp2 ? 2 : 1) : 0;
+    const normShadowType =
+      renderer.shadowMap.type === THREE.PCFSoftShadowMap
+        ? THREE.PCFShadowMap
+        : renderer.shadowMap.type;
+    const shadowVariant = renderer.shadowMap.enabled ? normShadowType : -1;
+    const revDepth = renderer.capabilities?.reversedDepthBuffer ? 1 : 0;
+    const tmVariant = warmTarget ? 0 : warmTm;
+    return `${this.prewarmCtxGen}|${fogVariant}|${warmTarget ? 1 : 0}|${tmVariant}|${shadowVariant}|${revDepth}`;
+  }
+
+  private settleWeatherPrewarm(
+    renderer: THREE.WebGLRenderer,
+    warmScene: THREE.Scene,
+    warmCam: THREE.Camera,
+    warmTarget: ReturnType<THREE.WebGLRenderer['getRenderTarget']>,
+    warmTm: THREE.ToneMapping,
+    warmExp: number,
+    gen: number,
+    ctxGen: number,
+  ): void {
+    try {
+      const stale =
+        this.disposed ||
+        this.prewarmGen !== gen ||
+        this.prewarmCtxGen !== ctxGen ||
+        this.syncPrewarmContext(renderer);
+      if (stale) return;
+      if (
+        !this.drawWarmLayers(renderer, warmScene, warmCam, warmTarget, warmTm, warmExp) &&
+        this.prewarmGen === gen
+      ) {
+        this.clearPrewarm();
+      }
+    } catch (err) {
+      if (this.prewarmGen === gen) this.clearPrewarm();
+      throw err;
+    } finally {
+      warmScene.children.length = 0;
+    }
+  }
+
   prewarm(
     renderer: THREE.WebGLRenderer,
     camera?: THREE.Camera,
     targetScene?: THREE.Scene,
   ): Promise<void> {
-    if (this.disposed) return Promise.resolve();
-    const gl = typeof renderer.getContext === 'function' ? renderer.getContext() : null;
-    if (gl?.isContextLost?.() || typeof renderer.compileAsync !== 'function') {
+    if (
+      this.disposed ||
+      this.syncPrewarmContext(renderer) ||
+      typeof renderer.compileAsync !== 'function'
+    ) {
       return Promise.resolve();
     }
-    if (this.prewarmPromise && this.prewarmedRenderer === renderer) return this.prewarmPromise;
+    let root: THREE.Object3D | null = targetScene ?? this.group.parent;
+    while (root?.parent) root = root.parent;
+    const sceneRoot = root && 'isScene' in root ? (root as THREE.Scene) : undefined;
+    const warmTarget = renderer.getRenderTarget();
+    const warmTm = renderer.toneMapping;
+    const warmExp = renderer.toneMappingExposure;
+    const key = this.weatherWarmKey(renderer, sceneRoot, warmTarget, warmTm);
+    if (this.prewarmPromise && this.prewarmedRenderer === renderer && this.prewarmKey === key) {
+      return this.prewarmPromise;
+    }
     const gen = (this.prewarmGen += 1);
+    const ctxGen = this.prewarmCtxGen;
     this.prewarmedRenderer = renderer;
+    this.prewarmKey = key;
     this.createLayers();
     const warmScene = new THREE.Scene();
     const precipClone = new THREE.Mesh(this.precipLayer!.geometry, this.precipLayer!.material);
     const splashClone = new THREE.Mesh(this.splashLayer!.geometry, this.splashLayer!.material);
-    precipClone.frustumCulled = false;
-    splashClone.frustumCulled = false;
+    precipClone.frustumCulled = splashClone.frustumCulled = false;
     warmScene.add(precipClone, splashClone);
-    let root: THREE.Object3D | null = targetScene ?? this.group.parent;
-    while (root?.parent) root = root.parent;
-    const sceneRoot = root && 'isScene' in root ? (root as THREE.Scene) : undefined;
     if (sceneRoot) warmScene.fog = sceneRoot.fog;
     const warmCam = camera ?? new THREE.PerspectiveCamera();
-    const warmTarget = renderer.getRenderTarget();
-    const warmTm = renderer.toneMapping;
-    const warmExp = renderer.toneMappingExposure;
     const prevShadowType = renderer.shadowMap.type;
-    if (prevShadowType === THREE.PCFSoftShadowMap) {
-      renderer.shadowMap.type = THREE.PCFShadowMap;
-    }
+    if (prevShadowType === THREE.PCFSoftShadowMap) renderer.shadowMap.type = THREE.PCFShadowMap;
     let task: Promise<void>;
     try {
       task = renderer.compileAsync(warmScene, warmCam, sceneRoot).then(
-        () => {
-          if (this.disposed || this.prewarmGen !== gen || gl?.isContextLost?.()) return;
-          if (
-            !this.drawWarmLayers(renderer, warmScene, warmCam, warmTarget, warmTm, warmExp) &&
-            this.prewarmGen === gen
-          ) {
-            this.prewarmPromise = null;
-            this.prewarmedRenderer = null;
-          }
-        },
+        () =>
+          this.settleWeatherPrewarm(
+            renderer,
+            warmScene,
+            warmCam,
+            warmTarget,
+            warmTm,
+            warmExp,
+            gen,
+            ctxGen,
+          ),
         (err: unknown) => {
-          if (this.prewarmGen === gen) {
-            this.prewarmPromise = null;
-            this.prewarmedRenderer = null;
-          }
-          if (!this.disposed && this.prewarmGen === gen && !gl?.isContextLost?.()) throw err;
+          warmScene.children.length = 0;
+          if (this.prewarmGen === gen) this.clearPrewarm();
+          const active =
+            !this.disposed &&
+            this.prewarmGen === gen &&
+            this.prewarmCtxGen === ctxGen &&
+            !this.syncPrewarmContext(renderer);
+          if (active) throw err;
         },
       );
     } finally {
@@ -433,9 +558,9 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.prewarmGen += 1;
-    this.prewarmPromise = null;
-    this.prewarmedRenderer = null;
+    this.detachPrewarmContext();
+    this.prewarmLastGl = undefined;
+    this.clearPrewarm();
     delete (this.group.userData as { __ashfoxWeatherPrewarm?: unknown }).__ashfoxWeatherPrewarm;
     this.unsubscribeBudget();
     this.budget.reserveWeather(0);
