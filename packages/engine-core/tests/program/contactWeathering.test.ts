@@ -4,6 +4,7 @@ import * as W from '../../src/exports/world';
 import { regionTileToFieldSampler as toS } from '../../src/export/targets/gltf/world/pcg/reduce';
 import {
   evaluateMacroColor as em,
+  resolveWaterState as rw,
   type PcgFieldSample as S,
 } from '../../src/export/targets/gltf/world/pcg/weathering';
 
@@ -95,3 +96,98 @@ const [pA, pB] = [10, 210].map((y) =>
   W.buildHlodPyramid([k0], sup(y), { gridRes: 8 }).tiles.get('4096:0:0')!,
 );
 assert.deepEqual(pA!.wetMasks, pB!.wetMasks);
+// Inactive water levels (-100, 0.2, 99) stay identical through level 4096; bank distance is metric.
+const dryS =
+  (wl: number, hasWater = false): W.PcgFieldSampler =>
+  () => ({ ...b, height: 0.2, waterLevel: wl, hasWater });
+const lvs = ['64:0:0', '256:0:0', '1024:0:0', '4096:0:0'] as const;
+const dP = [-100, 0.2, 99].map((wl) => W.buildHlodPyramid([k0], dryS(wl), { gridRes: 8 }));
+for (const [i, wl] of [-100, 0.2, 99].entries()) {
+  assert.ok(W.buildLeafLodChain(k0, dryS(wl), { gridRes: 8 }).every((t) => !t.waterMesh));
+  for (const lv of lvs) {
+    const [a, c] = [dP[0]!.tiles.get(lv)!, dP[i]!.tiles.get(lv)!];
+    assert.ok(!c.waterMesh && c.hash === a.hash && c.boundsMax[1] === a.boundsMax[1]);
+    assert.deepEqual(
+      [c.boundsMin, c.mesh.positions, c.mesh.weatherAux],
+      [a.boundsMin, a.mesh.positions, a.mesh.weatherAux],
+    );
+  }
+}
+const wc = W.buildHlodPyramid([k0], dryS(99, true), { gridRes: 8 }).tiles.get('4096:0:0')!;
+assert.ok(wc.waterMesh && wc.boundsMax[1] === 99 && Math.min(...wc.wetMasks) === 1);
+const k1: W.PcgTileCoord = { level: 64, tx: 1, tz: 0 };
+const mx =
+  (wl: number): W.PcgFieldSampler =>
+  (wx) => ({ ...b, height: wx >= 32 ? 8 : 10, waterLevel: wx >= 32 ? 10 : wl, hasWater: wx >= 32 });
+const mP = [-100, 10, 99].map((wl) => W.buildHlodPyramid([k0, k1], mx(wl), { gridRes: 8 }));
+const mI = W.updateHlodLeaf(mP[0]!.summaries, k0, mx(99), { gridRes: 8 });
+for (const lv of lvs) {
+  const [a, c, t] = [mP[0]!.tiles.get(lv)!, mP[2]!.tiles.get(lv)!, mI.tiles.get(lv)!];
+  assert.ok(c.hash === a.hash && t.hash === a.hash && c.boundsMax[1] === 10 && !!c.waterMesh);
+  assert.ok(c.waterMesh!.positions.filter((_, j) => j % 3 === 1).every((y) => y === 10));
+}
+assert.ok(
+  W.auditTileSeam(mP[2]!.tiles.get('64:0:0')!.edges.px, mP[2]!.tiles.get('64:1:0')!.edges.nx).ok,
+);
+const fTile = (cells: number, rv = false) => {
+  const r =
+    cells === 8
+      ? d0
+      : W.evaluatePcgTile(
+          W.createPcgRegionPlan({
+            worldId: 'b16',
+            ...nil,
+            tileConfig: { ...cfg, cellSize: 4, tileCells: 16, halo: 1 },
+            macroSpec: { ...cfg, ...box, cellSize: 4, baseElevation: 10 },
+          }),
+          { tx: 0, tz: 0 },
+          { riverFluxThreshold: 1e6 },
+        );
+  const [n, idx] = [r.water.oceanMask.length, (cells >> 1) * (cells + 1) + (5 * cells) / 8];
+  const [z, h, om, rm, wl] = [
+    new Float32Array(n),
+    new Float32Array(n).fill(10),
+    new Uint8Array(n),
+    new Float32Array(n),
+    new Float32Array(n).fill(10),
+  ];
+  if (rv) [rm[idx], wl[idx]] = [0.8, 11.2];
+  else om[idx] = 1;
+  return toS({
+    ...r,
+    treeShade: z,
+    parcelField: { ...r.parcelField, heights: h },
+    heightField: { ...r.heightField, heights: h },
+    climate: { ...r.climate, moisture: z, sunExposure: new Float32Array(n).fill(1) },
+    water: {
+      ...r.water,
+      oceanMask: om,
+      lakeMask: new Uint8Array(n),
+      riverMask: rm,
+      waterDepth: z,
+      flowMag: z,
+      waterLevel: wl,
+    },
+  });
+};
+const [f8, f16, fR] = [fTile(8), fTile(16), fTile(8, true)];
+for (const sp of [f8, f16]) {
+  const [far, edge, n1, n2, n3, hit] = [32, 39, 39.01, 39.5, 39.75, 40].map((x) => sp(x, 32, 8));
+  assert.ok(
+    !far!.hasWater && far!.waterDistanceM === (sp === f8 ? 8 : undefined) && !em(far!).wetMask,
+  );
+  assert.ok(!edge!.hasWater && edge!.waterDistanceM === 1 && !em(edge!).wetMask);
+  assert.ok(
+    em(hit!).wetMask === 1 &&
+      em(n3!).wetMask > em(n2!).wetMask &&
+      em(n2!).wetMask > em(n1!).wetMask &&
+      em(n1!).wetMask > 0,
+  );
+}
+const rv = fR(39.5, 32, 8);
+assert.ok(
+  rv.waterDistanceM === 0.5 &&
+    !rw(rv).hasSurface &&
+    !em(rv).weathering.underwater &&
+    em(rv).wetMask > 0,
+);

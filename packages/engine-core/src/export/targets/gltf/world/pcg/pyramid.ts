@@ -26,6 +26,7 @@ import {
   aggregateMaterialWeights,
   evaluateMacroColor,
   mergeMaterialWeights,
+  resolveWaterState,
   sampleBoundedField,
   type PcgFieldSampler,
   type PcgMaterialWeight,
@@ -75,6 +76,7 @@ export interface PcgTileSummary {
   readonly minHeights: Float32Array;
   readonly maxHeights: Float32Array;
   readonly waterLevels: Float32Array;
+  readonly waterMask: Uint8Array;
   readonly ridgeMasks: Float32Array;
   readonly wetMasks: Float32Array;
   readonly shelterMasks: Float32Array;
@@ -191,11 +193,47 @@ const buildMeshFromGrids = (
   };
 };
 
+const isInundatedVertex = (
+  heights: Float32Array,
+  waterLevels: Float32Array,
+  waterMask: Uint8Array,
+  i: number,
+): boolean => waterMask[i] === 1 && waterLevels[i]! > heights[i]! + 0.02;
+
+const resolveVertexWaterY = (
+  res: number,
+  stride: number,
+  x: number,
+  z: number,
+  heights: Float32Array,
+  waterLevels: Float32Array,
+  waterMask: Uint8Array,
+): number => {
+  const i = z * stride + x;
+  if (waterMask[i] === 1) return waterLevels[i]!;
+  let sum = 0;
+  let count = 0;
+  const x0n = Math.max(0, x - 1);
+  const x1n = Math.min(res, x + 1);
+  const z0n = Math.max(0, z - 1);
+  const z1n = Math.min(res, z + 1);
+  for (let nz = z0n; nz <= z1n; nz += 1) {
+    for (let nx = x0n; nx <= x1n; nx += 1) {
+      const j = nz * stride + nx;
+      if (!isInundatedVertex(heights, waterLevels, waterMask, j)) continue;
+      sum += waterLevels[j]!;
+      count += 1;
+    }
+  }
+  return count > 0 ? sum / count : heights[i]!;
+};
+
 const buildWaterMesh = (
   coord: PcgTileCoord,
   res: number,
   heights: Float32Array,
   waterLevels: Float32Array,
+  waterMask: Uint8Array,
   wetMasks: Float32Array,
 ): PcgTileMesh | null => {
   const stride = res + 1;
@@ -214,7 +252,8 @@ const buildWaterMesh = (
     const out = pos.length / 3;
     const wx = x0 + x * step;
     const wz = z0 + z * step;
-    pos.push(wx, waterLevels[i]!, wz);
+    const wy = resolveVertexWaterY(res, stride, x, z, heights, waterLevels, waterMask);
+    pos.push(wx, wy, wz);
     uv.push(wx / PCG_HLOD_LEVELS[0], wz / PCG_HLOD_LEVELS[0]);
     col.push(0.12, 0.28, 0.38);
     aux.push(Math.max(0.5, wetMasks[i]!), 0);
@@ -229,8 +268,7 @@ const buildWaterMesh = (
         (z + 1) * stride + x,
         (z + 1) * stride + x + 1,
       ];
-      const wet = c.some((i) => waterLevels[i]! > heights[i]! + 0.02);
-      if (!wet) continue;
+      if (!c.some((i) => isInundatedVertex(heights, waterLevels, waterMask, i))) continue;
       const [i00, i10, i01, i11] = [
         addVert(x, z),
         addVert(x + 1, z),
@@ -258,6 +296,7 @@ const extractAllEdges = (
   res: number,
   heights: Float32Array,
   waterLevels: Float32Array,
+  waterMask: Uint8Array,
   ridgeMasks: Float32Array,
   wetMasks: Float32Array,
   shelterMasks: Float32Array,
@@ -273,6 +312,7 @@ const extractAllEdges = (
     'nx',
     heights,
     waterLevels,
+    waterMask,
     ridgeMasks,
     wetMasks,
     shelterMasks,
@@ -288,6 +328,7 @@ const extractAllEdges = (
     'px',
     heights,
     waterLevels,
+    waterMask,
     ridgeMasks,
     wetMasks,
     shelterMasks,
@@ -303,6 +344,7 @@ const extractAllEdges = (
     'nz',
     heights,
     waterLevels,
+    waterMask,
     ridgeMasks,
     wetMasks,
     shelterMasks,
@@ -318,6 +360,7 @@ const extractAllEdges = (
     'pz',
     heights,
     waterLevels,
+    waterMask,
     ridgeMasks,
     wetMasks,
     shelterMasks,
@@ -366,7 +409,6 @@ const computeBounds = (
   coord: PcgTileCoord,
   minHeights: Float32Array,
   maxHeights: Float32Array,
-  waterLevels: Float32Array,
   waterMesh: PcgTileMesh | null,
   landmarks: readonly PcgLandmarkProxy[],
   extraMin?: PcgVec3,
@@ -377,7 +419,13 @@ const computeBounds = (
   for (let i = 0; i < minHeights.length; i += 1) {
     if (minHeights[i]! < minY) minY = minHeights[i]!;
     if (maxHeights[i]! > maxY) maxY = maxHeights[i]!;
-    if (waterMesh && waterLevels[i]! > maxY) maxY = waterLevels[i]!;
+  }
+  if (waterMesh) {
+    for (let k = 1; k < waterMesh.positions.length; k += 3) {
+      const wy = waterMesh.positions[k]!;
+      if (wy < minY) minY = wy;
+      if (wy > maxY) maxY = wy;
+    }
   }
   for (const lm of landmarks) {
     if (lm.boundsMin[1] < minY) minY = lm.boundsMin[1];
@@ -409,6 +457,7 @@ interface TilePayloadInput {
   readonly minHeights: Float32Array;
   readonly maxHeights: Float32Array;
   readonly waterLevels: Float32Array;
+  readonly waterMask: Uint8Array;
   readonly shelterMasks: Float32Array;
   readonly dripMasks: Float32Array;
   readonly wearMasks: Float32Array;
@@ -536,6 +585,7 @@ const writeTileFields = (tile: TilePayloadInput, sink: TileBinarySink): void => 
   writeArray(sink, tile.minHeights);
   writeArray(sink, tile.maxHeights);
   writeArray(sink, tile.waterLevels);
+  writeArray(sink, tile.waterMask);
   writeArray(sink, tile.shelterMasks);
   writeArray(sink, tile.dripMasks);
   writeArray(sink, tile.wearMasks);
@@ -551,6 +601,7 @@ const writeTileFields = (tile: TilePayloadInput, sink: TileBinarySink): void => 
     const e = tile.edges[side];
     writeArray(sink, e.heights);
     writeArray(sink, e.waterLevels);
+    writeArray(sink, e.waterMask);
     writeArray(sink, e.ridgeMasks);
     writeArray(sink, e.wetMasks);
     writeArray(sink, e.shelterMasks);
@@ -655,6 +706,7 @@ const allocGrids = (res: number) => {
     minHeights: new Float32Array(count),
     maxHeights: new Float32Array(count),
     waterLevels: new Float32Array(count),
+    waterMask: new Uint8Array(count),
     ridgeMasks: new Float32Array(count),
     wetMasks: new Float32Array(count),
     shelterMasks: new Float32Array(count),
@@ -713,12 +765,14 @@ const buildLeafTile = (
   for (let z = 0; z < stride; z += 1) {
     for (let x = 0; x < stride; x += 1) {
       const s = sampleBoundedField(sampler, x0 + x * step, z0 + z * step, step);
+      const water = resolveWaterState(s);
       const mc = evaluateMacroColor(s);
       const i = z * stride + x;
       g.heights[i] = s.height;
       g.minHeights[i] = s.minHeight ?? s.height;
       g.maxHeights[i] = s.height;
-      g.waterLevels[i] = s.waterLevel;
+      g.waterLevels[i] = water.hasSurface ? water.waterLevel : s.height;
+      g.waterMask[i] = water.hasSurface ? 1 : 0;
       g.ridgeMasks[i] = mc.ridgeMask;
       g.wetMasks[i] = mc.wetMask;
       g.shelterMasks[i] = mc.weathering.shelter;
@@ -735,12 +789,13 @@ const buildLeafTile = (
     }
   }
   const mesh = buildMeshFromGrids(coord, res, g.heights, g.colors, g.wetMasks, g.ridgeMasks);
-  const waterMesh = buildWaterMesh(coord, res, g.heights, g.waterLevels, g.wetMasks);
+  const waterMesh = buildWaterMesh(coord, res, g.heights, g.waterLevels, g.waterMask, g.wetMasks);
   const edges = extractAllEdges(
     coord,
     res,
     g.heights,
     g.waterLevels,
+    g.waterMask,
     g.ridgeMasks,
     g.wetMasks,
     g.shelterMasks,
@@ -755,7 +810,6 @@ const buildLeafTile = (
     coord,
     g.minHeights,
     g.maxHeights,
-    g.waterLevels,
     waterMesh,
     landmarkProxies,
   );
@@ -824,6 +878,7 @@ type ParentAcc = {
   minH: number;
   maxH: number;
   water: number;
+  waterSum: number;
   ridge: number;
   wet: number;
   shelter: number;
@@ -847,6 +902,7 @@ const createParentAcc = (): ParentAcc => ({
   minH: Infinity,
   maxH: -Infinity,
   water: 0,
+  waterSum: 0,
   ridge: 0,
   wet: 0,
   shelter: 0,
@@ -879,7 +935,10 @@ const sampleParentGridCell = (
   weightOut.h += child.heights[i]! * w;
   if (child.minHeights[i]! < weightOut.minH) weightOut.minH = child.minHeights[i]!;
   if (child.maxHeights[i]! > weightOut.maxH) weightOut.maxH = child.maxHeights[i]!;
-  weightOut.water += child.waterLevels[i]! * w;
+  if (child.waterMask[i] === 1) {
+    weightOut.water += child.waterLevels[i]! * w;
+    weightOut.waterSum += w;
+  }
   weightOut.ridge += ridge * w;
   weightOut.wet += child.wetMasks[i]! * w;
   weightOut.shelter += child.shelterMasks[i]! * w;
@@ -916,7 +975,9 @@ const writeParentVertex = (
   grids.heights[i] = avgH * (1 - ridgeWeight) + acc.peakH * ridgeWeight;
   grids.minHeights[i] = acc.minH;
   grids.maxHeights[i] = Math.max(acc.maxH, grids.heights[i]!);
-  grids.waterLevels[i] = acc.water / acc.sum;
+  const hasWater = acc.waterSum > 0;
+  grids.waterMask[i] = hasWater ? 1 : 0;
+  grids.waterLevels[i] = hasWater ? acc.water / acc.waterSum : grids.heights[i]!;
   grids.ridgeMasks[i] = acc.ridge / acc.sum;
   grids.wetMasks[i] = acc.wet / acc.sum;
   grids.shelterMasks[i] = acc.shelter / acc.sum;
@@ -1009,6 +1070,7 @@ const copyGridVertex = (g: ReturnType<typeof allocGrids>, dst: number, src: numb
   g.minHeights[dst] = g.minHeights[src]!;
   g.maxHeights[dst] = g.maxHeights[src]!;
   g.waterLevels[dst] = g.waterLevels[src]!;
+  g.waterMask[dst] = g.waterMask[src]!;
   g.ridgeMasks[dst] = g.ridgeMasks[src]!;
   g.wetMasks[dst] = g.wetMasks[src]!;
   g.shelterMasks[dst] = g.shelterMasks[src]!;
@@ -1121,6 +1183,7 @@ const reduceParentTile = (
     res,
     grids.heights,
     grids.waterLevels,
+    grids.waterMask,
     grids.wetMasks,
   );
   const edges = extractAllEdges(
@@ -1128,6 +1191,7 @@ const reduceParentTile = (
     res,
     grids.heights,
     grids.waterLevels,
+    grids.waterMask,
     grids.ridgeMasks,
     grids.wetMasks,
     grids.shelterMasks,
@@ -1144,7 +1208,6 @@ const reduceParentTile = (
     parentCoord,
     grids.minHeights,
     grids.maxHeights,
-    grids.waterLevels,
     waterMesh,
     landmarkProxies,
     [parentCoord.tx * parentCoord.level, childMinY, parentCoord.tz * parentCoord.level],
@@ -1339,12 +1402,14 @@ export const stitchPyramidTile = (
     indices: tile.mesh.indices.slice(),
   };
   const waterLevels = tile.waterLevels.slice();
+  const waterMask = tile.waterMask.slice();
   const roughness = tile.roughness.slice();
   const shelterMasks = tile.shelterMasks.slice();
   const dripMasks = tile.dripMasks.slice();
   const wearMasks = tile.wearMasks.slice();
   const stitch = stitchTileBoundary(tile.coord, tile.gridRes, mesh, neighbors, lookup, {
     waterLevels,
+    waterMask,
     roughness,
     shelterMasks,
     dripMasks,
@@ -1368,12 +1433,20 @@ export const stitchPyramidTile = (
     wetMasks[i] = mesh.weatherAux[i * 2]!;
     ridgeMasks[i] = mesh.weatherAux[i * 2 + 1]!;
   }
-  const waterMesh = buildWaterMesh(tile.coord, tile.gridRes, heights, waterLevels, wetMasks);
+  const waterMesh = buildWaterMesh(
+    tile.coord,
+    tile.gridRes,
+    heights,
+    waterLevels,
+    waterMask,
+    wetMasks,
+  );
   const edges = extractAllEdges(
     tile.coord,
     tile.gridRes,
     heights,
     waterLevels,
+    waterMask,
     ridgeMasks,
     wetMasks,
     shelterMasks,
@@ -1387,7 +1460,6 @@ export const stitchPyramidTile = (
     tile.coord,
     minHeights,
     maxHeights,
-    waterLevels,
     waterMesh,
     tile.landmarkProxies,
     tile.boundsMin,
@@ -1413,6 +1485,7 @@ export const stitchPyramidTile = (
     minHeights,
     maxHeights,
     waterLevels,
+    waterMask,
     shelterMasks,
     dripMasks,
     wearMasks,
@@ -1431,6 +1504,7 @@ export const stitchPyramidTile = (
     minHeights,
     maxHeights,
     waterLevels,
+    waterMask,
     colors,
     roughness,
     wetMasks,

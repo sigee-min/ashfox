@@ -23,7 +23,7 @@ import {
   type PcgTileSummary,
 } from './pyramid';
 import { pcgChildCoords, pcgParentCoord, pcgTileKey, type PcgTileCoord } from './seams';
-import type { PcgFieldSample, PcgFieldSampler } from './weathering';
+import { PCG_CONTACT_RANGE_M, type PcgFieldSample, type PcgFieldSampler } from './weathering';
 
 const HLOD_LEAF_SPAN_M = 64;
 
@@ -136,37 +136,110 @@ const isWetWaterCell = (water: PcgRegionTile['water'], idx: number): boolean =>
   water.riverMask[idx]! > 0 ||
   water.waterDepth[idx]! > 0;
 
+const hasAnyWetCell = (water: PcgRegionTile['water'], count: number): boolean => {
+  for (let i = 0; i < count; i += 1) {
+    if (isWetWaterCell(water, i)) return true;
+  }
+  return false;
+};
+
+const sampleWetBilinear = (
+  water: PcgRegionTile['water'],
+  res: number,
+  u: number,
+  v: number,
+): { readonly allWet: boolean; readonly level: number } => {
+  const cx = Math.max(0, Math.min(res, u));
+  const cz = Math.max(0, Math.min(res, v));
+  const x0 = Math.min(Math.max(0, res - 1), Math.floor(cx));
+  const z0 = Math.min(Math.max(0, res - 1), Math.floor(cz));
+  const x1 = Math.min(res, x0 + 1);
+  const z1 = Math.min(res, z0 + 1);
+  const tx = cx - x0;
+  const tz = cz - z0;
+  const w = res + 1;
+  const corners = [
+    [z0 * w + x0, (1 - tx) * (1 - tz)],
+    [z0 * w + x1, tx * (1 - tz)],
+    [z1 * w + x0, (1 - tx) * tz],
+    [z1 * w + x1, tx * tz],
+  ] as const;
+  let validW = 0;
+  let validSum = 0;
+  let allWet = true;
+  for (const [idx, weight] of corners) {
+    if (!isWetWaterCell(water, idx)) {
+      allWet = false;
+      continue;
+    }
+    validW += weight;
+    validSum += water.waterLevel[idx]! * weight;
+  }
+  return { allWet: allWet && validW > 0, level: validW > 0 ? validSum / validW : 0 };
+};
+
+const findNearestWetCell = (
+  water: PcgRegionTile['water'],
+  res: number,
+  u: number,
+  v: number,
+  stepM: number,
+): { readonly distM: number; readonly waterLevel: number } | null => {
+  const rCells = PCG_CONTACT_RANGE_M / stepM;
+  const x0 = Math.max(0, Math.floor(u - rCells));
+  const x1 = Math.min(res, Math.ceil(u + rCells));
+  const z0 = Math.max(0, Math.floor(v - rCells));
+  const z1 = Math.min(res, Math.ceil(v + rCells));
+  const stride = res + 1;
+  let bestDistSq = Infinity;
+  let bestLevel = -Infinity;
+  for (let nz = z0; nz <= z1; nz += 1) {
+    const dz = (nz - v) * stepM;
+    for (let nx = x0; nx <= x1; nx += 1) {
+      const nIdx = nz * stride + nx;
+      if (!isWetWaterCell(water, nIdx)) continue;
+      const dx = (nx - u) * stepM;
+      const dSq = dx * dx + dz * dz;
+      const wl = water.waterLevel[nIdx]!;
+      if (dSq < bestDistSq || (dSq === bestDistSq && wl > bestLevel)) {
+        bestDistSq = dSq;
+        bestLevel = wl;
+      }
+    }
+  }
+  return Number.isFinite(bestDistSq)
+    ? { distM: Math.sqrt(bestDistSq), waterLevel: bestLevel }
+    : null;
+};
+
 const resolveTileWater = (
   tile: PcgRegionTile,
+  hasAnyWater: boolean,
   res: number,
   ix: number,
   iz: number,
   u: number,
   v: number,
-): { readonly hasWater: boolean; readonly waterLevel: number } => {
+  height: number,
+): {
+  readonly hasWater: boolean;
+  readonly waterLevel: number;
+  readonly waterDistanceM?: number;
+} => {
+  if (!hasAnyWater) return { hasWater: false, waterLevel: height };
   const stride = res + 1;
+  const stepM = HLOD_LEAF_SPAN_M / res;
   const idx = iz * stride + ix;
-  if (isWetWaterCell(tile.water, idx)) {
-    return { hasWater: true, waterLevel: sampleGridBilinear(tile.water.waterLevel, res, u, v) };
+  if (isWetWaterCell(tile.water, idx) && Math.hypot((u - ix) * stepM, (v - iz) * stepM) <= 1e-6) {
+    return { hasWater: true, waterLevel: tile.water.waterLevel[idx]!, waterDistanceM: 0 };
   }
-  const nbs: readonly (readonly [number, number])[] = [
-    [ix - 1, iz],
-    [ix + 1, iz],
-    [ix, iz - 1],
-    [ix, iz + 1],
-  ];
-  let bestLevel = -Infinity;
-  for (const [nx, nz] of nbs) {
-    if (nx < 0 || nz < 0 || nx > res || nz > res) continue;
-    const nIdx = nz * stride + nx;
-    if (isWetWaterCell(tile.water, nIdx)) {
-      const wl = tile.water.waterLevel[nIdx]!;
-      if (wl > bestLevel) bestLevel = wl;
-    }
-  }
-  return Number.isFinite(bestLevel)
-    ? { hasWater: true, waterLevel: bestLevel }
-    : { hasWater: false, waterLevel: sampleGridBilinear(tile.water.waterLevel, res, u, v) };
+  const bil = sampleWetBilinear(tile.water, res, u, v);
+  if (bil.allWet) return { hasWater: true, waterLevel: bil.level, waterDistanceM: 0 };
+  const nearest = findNearestWetCell(tile.water, res, u, v, stepM);
+  if (!nearest) return { hasWater: false, waterLevel: height };
+  return nearest.distM < PCG_CONTACT_RANGE_M
+    ? { hasWater: true, waterLevel: nearest.waterLevel, waterDistanceM: nearest.distM }
+    : { hasWater: false, waterLevel: height, waterDistanceM: nearest.distM };
 };
 
 const dominantBiomeId = (biomeWeights: Float32Array, idx: number): number => {
@@ -188,6 +261,7 @@ const dominantBiomeId = (biomeWeights: Float32Array, idx: number): number => {
  */
 export const regionTileToFieldSampler = (tile: PcgRegionTile): PcgFieldSampler => {
   const res = Math.max(1, tile.tileVerts - 1);
+  const hasAnyWater = hasAnyWetCell(tile.water, (res + 1) * (res + 1));
   const x0 = tile.coord.tx * HLOD_LEAF_SPAN_M;
   const z0 = tile.coord.tz * HLOD_LEAF_SPAN_M;
   return (wx: number, wz: number): PcgFieldSample => {
@@ -199,7 +273,7 @@ export const regionTileToFieldSampler = (tile: PcgRegionTile): PcgFieldSampler =
     const ix = Math.max(0, Math.min(res, Math.round(u)));
     const iz = Math.max(0, Math.min(res, Math.round(v)));
     const idx = iz * (res + 1) + ix;
-    const water = resolveTileWater(tile, res, ix, iz, u, v);
+    const water = resolveTileWater(tile, hasAnyWater, res, ix, iz, u, v, height);
     const nx = sampleGridBilinear(tile.heightField.normals, res, u, v, 3, 0);
     const ny = sampleGridBilinear(tile.heightField.normals, res, u, v, 3, 1);
     const nz = sampleGridBilinear(tile.heightField.normals, res, u, v, 3, 2);
@@ -221,6 +295,7 @@ export const regionTileToFieldSampler = (tile: PcgRegionTile): PcgFieldSampler =
       minHeight,
       waterLevel: water.waterLevel,
       hasWater: water.hasWater,
+      ...(water.waterDistanceM !== undefined ? { waterDistanceM: water.waterDistanceM } : {}),
       ...(height > support + 1e-4 ? { supportHeight: support } : {}),
       slope,
       curvature: 0,
