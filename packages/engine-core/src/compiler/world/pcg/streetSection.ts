@@ -174,9 +174,8 @@ interface BuildingObstacle {
 }
 
 interface PendingCell {
-  readonly painted: PaintedPolygon[];
+  readonly flatTile: string;
   readonly rawTile: string;
-  readonly activeCorridors: Corridor[];
   readonly pieces: StreetSectionPiece[];
   readonly owners: string[];
 }
@@ -200,7 +199,13 @@ const ARC_SEGMENTS = 6;
 const CELL_KEY_BIAS = 1 << 23;
 const CELL_KEY_STRIDE = 1 << 24;
 const CLIP_EPS = 1e-7;
-const MIN_POLYGON_AREA2 = 0.5 / (STREET_SUB * STREET_SUB);
+const MIN_PARTITION_AREA2 = 1e-10;
+const CELL_SIDES: readonly (readonly [number, number])[] = [
+  [-1, 0],
+  [1, 0],
+  [0, 1],
+  [0, -1],
+];
 
 // --- Shared coordinate & lattice helpers ---
 
@@ -215,10 +220,93 @@ const decodeCellKey = (key: number): [number, number] => {
   return [cellX, cellZ];
 };
 
-const snapToSubcell = (value: number): number => Math.round(value * STREET_SUB) / STREET_SUB;
-
 const clampWorldToCell = (worldCoord: number, minCell: number, maxCell: number): number =>
   Math.max(minCell, Math.min(maxCell, worldToCell(worldCoord)));
+
+/** Iterates every directed lattice edge `(a -> b, index)` around `piece`. */
+export const forEachPieceEdge = (
+  piece: StreetSectionPiece,
+  visit: (ax: number, az: number, bx: number, bz: number, edgeIndex: number) => void,
+): void => {
+  const pts = piece.pts;
+  const count = pts.length / 2;
+  for (let i = 0; i < count; i += 1) {
+    const next = (i + 1) % count;
+    visit(pts[i * 2]!, pts[i * 2 + 1]!, pts[next * 2]!, pts[next * 2 + 1]!, i);
+  }
+};
+
+/** Returns `[-X, +X, +Z, -Z]` side index matching `WORLD_FACE_EDGE`, or `-1` for inner edges. */
+export const sideOfCellEdge = (ax: number, az: number, bx: number, bz: number): number => {
+  if (ax === 0 && bx === 0) return 0;
+  if (ax === STREET_SUB && bx === STREET_SUB) return 1;
+  if (az === STREET_SUB && bz === STREET_SUB) return 2;
+  if (az === 0 && bz === 0) return 3;
+  return -1;
+};
+
+const intKey = (x: number, z: number): number => x * 32 + z;
+const fromIntKey = (key: number): Point2d => [key >> 5, key & 31];
+const dirKey = (fromKey: number, toKey: number): number => fromKey * 1024 + toKey;
+const edgeKey = (aKey: number, bKey: number): number =>
+  aKey < bKey ? aKey * 1024 + bKey : bKey * 1024 + aKey;
+const intCross = (ax: number, az: number, bx: number, bz: number, cx: number, cz: number): number =>
+  (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+
+/** Ear-clips an upward-wound lattice ring (`signedArea2 < 0`) into non-degenerate index triples. */
+export const triangulateLatticePts = (pts: readonly number[]): number[] => {
+  const count = pts.length / 2;
+  if (count < 3) return [];
+  const ring = Array.from({ length: count }, (_, i) => i);
+  const cross = (a: number, b: number, c: number): number =>
+    intCross(
+      pts[a * 2]!,
+      pts[a * 2 + 1]!,
+      pts[b * 2]!,
+      pts[b * 2 + 1]!,
+      pts[c * 2]!,
+      pts[c * 2 + 1]!,
+    );
+  const inside = (p: number, a: number, b: number, c: number): boolean =>
+    cross(a, b, p) <= 0 && cross(b, c, p) <= 0 && cross(c, a, p) <= 0;
+  let stripped = true;
+  while (stripped && ring.length >= 3) {
+    stripped = false;
+    for (let i = 0; i < ring.length; i += 1) {
+      const prev = ring[(i + ring.length - 1) % ring.length]!;
+      const curr = ring[i]!;
+      const next = ring[(i + 1) % ring.length]!;
+      if (cross(prev, curr, next) === 0) {
+        ring.splice(i, 1);
+        stripped = true;
+        break;
+      }
+    }
+  }
+  const tris: number[] = [];
+  let guard = ring.length * ring.length + 4;
+  while (ring.length > 3 && guard-- > 0) {
+    let clipped = false;
+    for (let i = 0; i < ring.length; i += 1) {
+      const prev = ring[(i + ring.length - 1) % ring.length]!;
+      const curr = ring[i]!;
+      const next = ring[(i + 1) % ring.length]!;
+      if (cross(prev, curr, next) >= 0) continue;
+      if (ring.some((p) => p !== prev && p !== curr && p !== next && inside(p, prev, curr, next))) {
+        continue;
+      }
+      tris.push(prev, curr, next);
+      ring.splice(i, 1);
+      clipped = true;
+      break;
+    }
+    if (!clipped) break;
+  }
+  if (ring.length === 3 && cross(ring[0]!, ring[1]!, ring[2]!) < 0) {
+    tris.push(ring[0]!, ring[1]!, ring[2]!);
+  }
+  return tris;
+};
 
 /** Converts one lattice vertex inside `piece` into world `(x, z)` metres. */
 export const pieceWorldPoint = (
@@ -387,7 +475,25 @@ const orientUpwardRing = (poly: readonly Point2d[]): Point2d[] =>
   signedArea2(poly) > 0 ? [...poly].reverse() : [...poly];
 
 const keepValidPolygon = (poly: Point2d[]): Point2d[] =>
-  poly.length >= 3 && Math.abs(signedArea2(poly)) > MIN_POLYGON_AREA2 ? poly : [];
+  poly.length >= 3 && Math.abs(signedArea2(poly)) > MIN_PARTITION_AREA2 ? poly : [];
+
+const pushUniquePoint = (ring: Point2d[], pt: Point2d): void => {
+  const prev = ring.at(-1);
+  if (!prev || Math.abs(prev[0] - pt[0]) > 1e-10 || Math.abs(prev[1] - pt[1]) > 1e-10) {
+    ring.push(pt);
+  }
+};
+
+const closeUniqueRing = (ring: Point2d[]): Point2d[] => {
+  if (
+    ring.length > 1 &&
+    Math.abs(ring[0]![0] - ring.at(-1)![0]) <= 1e-10 &&
+    Math.abs(ring[0]![1] - ring.at(-1)![1]) <= 1e-10
+  ) {
+    ring.pop();
+  }
+  return keepValidPolygon(ring);
+};
 
 const splitPolygonByHalfPlane = (
   poly: readonly Point2d[],
@@ -403,16 +509,16 @@ const splitPolygonByHalfPlane = (
     const b = poly[(i + 1) % poly.length]!;
     const distA = a[0] * nx + a[1] * nz - limit;
     const distB = b[0] * nx + b[1] * nz - limit;
-    if (distA <= CLIP_EPS) inside.push(a);
-    if (distA >= -CLIP_EPS) outside.push(a);
+    if (distA <= CLIP_EPS) pushUniquePoint(inside, a);
+    if (distA >= -CLIP_EPS) pushUniquePoint(outside, a);
     if ((distA < -CLIP_EPS && distB > CLIP_EPS) || (distA > CLIP_EPS && distB < -CLIP_EPS)) {
       const t = distA / (distA - distB);
       const cut: Point2d = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-      inside.push(cut);
-      outside.push(cut);
+      pushUniquePoint(inside, cut);
+      pushUniquePoint(outside, cut);
     }
   }
-  return [keepValidPolygon(inside), keepValidPolygon(outside)];
+  return [closeUniqueRing(inside), closeUniqueRing(outside)];
 };
 
 const clipPolygonByHalfPlane = (
@@ -449,61 +555,397 @@ const subtractConvexPolygon = (
   return { inside: current, remainder };
 };
 
-const pointInConvexPolygon = (wx: number, wz: number, poly: readonly Point2d[]): boolean => {
-  const ring = orientUpwardRing(poly);
-  for (let i = 0; i < ring.length; i += 1) {
-    const a = ring[i]!;
-    const b = ring[(i + 1) % ring.length]!;
-    const dx = b[0] - a[0];
-    const dz = b[1] - a[1];
-    if (-(wx - a[0]) * dz + (wz - a[1]) * dx > 1e-5 * Math.hypot(dx, dz)) return false;
-  }
-  return true;
+const snapWorldToLattice = (wx: number, wz: number, cellX: number, cellZ: number): number => {
+  const lx = Math.max(0, Math.min(STREET_SUB, Math.round(wx * STREET_SUB) - cellX * STREET_SUB));
+  const lz = Math.max(0, Math.min(STREET_SUB, Math.round(wz * STREET_SUB) - cellZ * STREET_SUB));
+  return intKey(lx, lz);
 };
 
-const encodeSectionPiece = (
-  poly: readonly Point2d[],
-  cellOriginX: number,
-  cellOriginZ: number,
-  tile: string,
-  curbH: number,
-  edge: BorderEdgeClass,
-  shouldEmitRiser?: (midX: number, midZ: number, outNx: number, outNz: number) => boolean,
-): StreetSectionPiece | null => {
-  const lattice: Point2d[] = [];
-  for (const [wx, wz] of orientUpwardRing(poly)) {
-    const snapped: Point2d = [
-      Math.max(0, Math.min(STREET_SUB, Math.round((wx - cellOriginX) * STREET_SUB))),
-      Math.max(0, Math.min(STREET_SUB, Math.round((wz - cellOriginZ) * STREET_SUB))),
-    ];
-    const prev = lattice.at(-1);
-    if (!prev || prev[0] !== snapped[0] || prev[1] !== snapped[1]) lattice.push(snapped);
+const segmentCrossLocal = (a: Point2d, b: Point2d, c: Point2d, d: Point2d): Point2d | null => {
+  const dx1 = b[0] - a[0];
+  const dz1 = b[1] - a[1];
+  const dx2 = d[0] - c[0];
+  const dz2 = d[1] - c[1];
+  const denom = dx1 * dz2 - dz1 * dx2;
+  if (Math.abs(denom) < 1e-10) return null;
+  const rx = c[0] - a[0];
+  const rz = c[1] - a[1];
+  const t = (rx * dz2 - rz * dx2) / denom;
+  const u = (rx * dz1 - rz * dx1) / denom;
+  if (t <= 1e-9 || t >= 1 - 1e-9 || u <= 1e-9 || u >= 1 - 1e-9) return null;
+  return [a[0] + dx1 * t, a[1] + dz1 * t];
+};
+
+const segmentHitHotPixelT = (
+  ax: number,
+  az: number,
+  dx: number,
+  dz: number,
+  hx: number,
+  hz: number,
+): number | null => {
+  let t0 = 0;
+  let t1 = 1;
+  const clip = (p: number, q: number): boolean => {
+    if (Math.abs(p) < 1e-12) return q >= -1e-9;
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1 + 1e-9) return false;
+      t0 = Math.max(t0, r);
+    } else {
+      if (r < t0 - 1e-9) return false;
+      t1 = Math.min(t1, r);
+    }
+    return true;
+  };
+  const ok =
+    clip(-dx, ax - hx + 0.5) &&
+    clip(dx, hx + 0.5 - ax) &&
+    clip(-dz, az - hz + 0.5) &&
+    clip(dz, hz + 0.5 - az);
+  return ok ? ((hx - ax) * dx + (hz - az) * dz) / (dx * dx + dz * dz) : null;
+};
+
+const splitLatticeEdge = (aKey: number, bKey: number, verts: ReadonlySet<number>): number[] => {
+  const [ax, az] = fromIntKey(aKey);
+  const [bx, bz] = fromIntKey(bKey);
+  const dx = bx - ax;
+  const dz = bz - az;
+  const len2 = dx * dx + dz * dz;
+  const mids: { key: number; t: number }[] = [];
+  for (const vKey of verts) {
+    if (vKey === aKey || vKey === bKey) continue;
+    const [vx, vz] = fromIntKey(vKey);
+    if (intCross(ax, az, bx, bz, vx, vz) !== 0) continue;
+    const dot = (vx - ax) * dx + (vz - az) * dz;
+    if (dot > 0 && dot < len2) mids.push({ key: vKey, t: dot });
   }
-  if (
-    lattice.length > 1 &&
-    lattice[0]![0] === lattice.at(-1)![0] &&
-    lattice[0]![1] === lattice.at(-1)![1]
-  ) {
-    lattice.pop();
+  mids.sort((m0, m1) => m0.t - m1.t);
+  return [aKey, ...mids.map((m) => m.key), bKey];
+};
+
+const properIntCross = (aKey: number, bKey: number, cKey: number, dKey: number): number | null => {
+  if (aKey === cKey || aKey === dKey || bKey === cKey || bKey === dKey) return null;
+  const [ax, az] = fromIntKey(aKey);
+  const [bx, bz] = fromIntKey(bKey);
+  const [cx, cz] = fromIntKey(cKey);
+  const [dx, dz] = fromIntKey(dKey);
+  const o1 = intCross(ax, az, bx, bz, cx, cz);
+  const o2 = intCross(ax, az, bx, bz, dx, dz);
+  const o3 = intCross(cx, cz, dx, dz, ax, az);
+  const o4 = intCross(cx, cz, dx, dz, bx, bz);
+  if ((o1 > 0 && o2 < 0) || (o1 < 0 && o2 > 0)) {
+    if ((o3 > 0 && o4 < 0) || (o3 < 0 && o4 > 0)) {
+      const denom = (bx - ax) * (dz - cz) - (bz - az) * (dx - cx);
+      const t = ((cx - ax) * (dz - cz) - (cz - az) * (dx - cx)) / denom;
+      const ix = Math.max(0, Math.min(STREET_SUB, Math.round(ax + (bx - ax) * t)));
+      const iz = Math.max(0, Math.min(STREET_SUB, Math.round(az + (bz - az) * t)));
+      return intKey(ix, iz);
+    }
   }
-  if (lattice.length < 3 || Math.abs(signedArea2(lattice)) < 0.5) return null;
-  let riserMask = 0;
-  if (curbH > 0 && shouldEmitRiser) {
-    for (let i = 0; i < lattice.length; i += 1) {
-      const a = lattice[i]!;
-      const b = lattice[(i + 1) % lattice.length]!;
-      const dx = b[0] - a[0];
-      const dz = b[1] - a[1];
-      const edgeLen = Math.hypot(dx, dz);
-      const midX = cellOriginX + (a[0] + b[0]) / (2 * STREET_SUB);
-      const midZ = cellOriginZ + (a[1] + b[1]) / (2 * STREET_SUB);
-      if (edgeLen >= 1e-4 && shouldEmitRiser(midX, midZ, -dz / edgeLen, dx / edgeLen)) {
-        riserMask |= 1 << i;
+  return null;
+};
+
+const splitCrossedEdges = (verts: Set<number>, edges: Set<number>): boolean => {
+  const list = [...edges].sort((a, b) => a - b);
+  for (let i = 0; i < list.length; i += 1) {
+    const a = Math.floor(list[i]! / 1024);
+    const b = list[i]! % 1024;
+    for (let j = i + 1; j < list.length; j += 1) {
+      const c = Math.floor(list[j]! / 1024);
+      const d = list[j]! % 1024;
+      const hit = properIntCross(a, b, c, d);
+      if (hit === null) continue;
+      verts.add(hit);
+      edges.delete(list[i]!);
+      edges.delete(list[j]!);
+      for (const [u, v] of [
+        [a, hit],
+        [hit, b],
+        [c, hit],
+        [hit, d],
+      ] as const) {
+        if (u !== v) edges.add(edgeKey(u, v));
+      }
+      return true;
+    }
+  }
+  return false;
+};
+
+const pruneDegreeOne = (edges: Set<number>): void => {
+  let pruned = true;
+  while (pruned) {
+    pruned = false;
+    const deg = new Map<number, number>();
+    for (const ek of edges) {
+      const a = Math.floor(ek / 1024);
+      const b = ek % 1024;
+      deg.set(a, (deg.get(a) ?? 0) + 1);
+      deg.set(b, (deg.get(b) ?? 0) + 1);
+    }
+    for (const ek of [...edges]) {
+      if ((deg.get(Math.floor(ek / 1024)) ?? 0) <= 1 || (deg.get(ek % 1024) ?? 0) <= 1) {
+        edges.delete(ek);
+        pruned = true;
       }
     }
   }
-  const pts = lattice.flatMap(([x, z]) => [x, z]);
-  return riserMask > 0 ? { pts, tile, curbH, edge, riserMask } : { pts, tile, curbH, edge };
+};
+
+const normalizePlanarEdges = (verts: Set<number>, rawEdges: Set<number>): Set<number> => {
+  let edges = rawEdges;
+  for (let pass = 0; pass < 16; pass += 1) {
+    const split = new Set<number>();
+    for (const ek of edges) {
+      const chain = splitLatticeEdge(Math.floor(ek / 1024), ek % 1024, verts);
+      for (let i = 0; i < chain.length - 1; i += 1) split.add(edgeKey(chain[i]!, chain[i + 1]!));
+    }
+    edges = split;
+    if (!splitCrossedEdges(verts, edges)) break;
+  }
+  pruneDegreeOne(edges);
+  return edges;
+};
+
+const splitPinchedCycle = (loop: readonly number[]): number[][] => {
+  const out: number[][] = [];
+  const stack: number[] = [];
+  const pos = new Map<number, number>();
+  for (const v of loop) {
+    const prev = pos.get(v);
+    if (prev !== undefined) {
+      const sub = stack.splice(prev + 1);
+      for (const s of sub) pos.delete(s);
+      out.push([v, ...sub]);
+    } else {
+      pos.set(v, stack.length);
+      stack.push(v);
+    }
+  }
+  if (stack.length >= 3) out.push(stack);
+  return out;
+};
+
+const cycleSignedArea2 = (cycle: readonly number[]): number => {
+  let area = 0;
+  for (let i = 0; i < cycle.length; i += 1) {
+    const [ax, az] = fromIntKey(cycle[i]!);
+    const [bx, bz] = fromIntKey(cycle[(i + 1) % cycle.length]!);
+    area += ax * bz - bx * az;
+  }
+  return area;
+};
+
+const traceFaceLoop = (
+  start: number,
+  adj: ReadonlyMap<number, number[]>,
+  visited: Set<number>,
+): number[] => {
+  const loop: number[] = [];
+  let curr = Math.floor(start / 1024);
+  let next = start % 1024;
+  for (let steps = 0; steps < 512 && !visited.has(dirKey(curr, next)); steps += 1) {
+    visited.add(dirKey(curr, next));
+    loop.push(curr);
+    const list = adj.get(next);
+    const backIdx = list ? list.indexOf(curr) : -1;
+    if (!list || backIdx < 0) break;
+    curr = next;
+    next = list[(backIdx + 1) % list.length]!;
+  }
+  return loop;
+};
+
+const extractArrangementFaces = (edges: ReadonlySet<number>): number[][] => {
+  const adj = new Map<number, number[]>();
+  const addAdj = (u: number, v: number): void => {
+    const list = adj.get(u);
+    if (list) list.push(v);
+    else adj.set(u, [v]);
+  };
+  const halfEdges: number[] = [];
+  for (const ek of edges) {
+    const a = Math.floor(ek / 1024);
+    const b = ek % 1024;
+    addAdj(a, b);
+    addAdj(b, a);
+    halfEdges.push(dirKey(a, b), dirKey(b, a));
+  }
+  for (const [v, list] of adj) {
+    const [vx, vz] = fromIntKey(v);
+    list.sort((a, b) => {
+      const [ax, az] = fromIntKey(a);
+      const [bx, bz] = fromIntKey(b);
+      return Math.atan2(az - vz, ax - vx) - Math.atan2(bz - vz, bx - vx);
+    });
+  }
+  const visited = new Set<number>();
+  const faces: number[][] = [];
+  halfEdges.sort((a, b) => a - b);
+  for (const start of halfEdges) {
+    if (visited.has(start)) continue;
+    for (const sub of splitPinchedCycle(traceFaceLoop(start, adj, visited))) {
+      if (sub.length < 3 || cycleSignedArea2(sub) >= 0) continue;
+      let minIdx = 0;
+      for (let i = 1; i < sub.length; i += 1) {
+        if (sub[i]! < sub[minIdx]!) minIdx = i;
+      }
+      faces.push(minIdx === 0 ? sub : [...sub.slice(minIdx), ...sub.slice(0, minIdx)]);
+    }
+  }
+  faces.sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]! || a.length - b.length);
+  return faces;
+};
+
+const pointEdgeDistSq = (px: number, pz: number, a: Point2d, b: Point2d): number => {
+  const dx = b[0] - a[0];
+  const dz = b[1] - a[1];
+  const len2 = dx * dx + dz * dz;
+  const t =
+    len2 > 1e-12 ? Math.max(0, Math.min(1, ((px - a[0]) * dx + (pz - a[1]) * dz) / len2)) : 0;
+  return (px - a[0] - dx * t) ** 2 + (pz - a[1] - dz * t) ** 2;
+};
+
+const pointInRingWithMargin = (px: number, pz: number, ring: readonly Point2d[]): number => {
+  let inside = false;
+  let minD2 = Infinity;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+    const a = ring[i]!;
+    const b = ring[j]!;
+    const d2 = pointEdgeDistSq(px, pz, a, b);
+    if (d2 < minD2) minD2 = d2;
+    if (a[1] > pz !== b[1] > pz && px < ((b[0] - a[0]) * (pz - a[1])) / (b[1] - a[1]) + a[0]) {
+      inside = !inside;
+    }
+  }
+  return inside ? Math.sqrt(minD2) : -Math.sqrt(minD2);
+};
+
+const faceInteriorPoint = (pts: readonly number[]): Point2d => {
+  const tris = triangulateLatticePts(pts);
+  let bestArea = -1;
+  let best: Point2d = [pts[0]!, pts[1]!];
+  for (let i = 0; i < tris.length; i += 3) {
+    const ia = tris[i]!;
+    const ib = tris[i + 1]!;
+    const ic = tris[i + 2]!;
+    const ax = pts[ia * 2]!;
+    const az = pts[ia * 2 + 1]!;
+    const bx = pts[ib * 2]!;
+    const bz = pts[ib * 2 + 1]!;
+    const cx = pts[ic * 2]!;
+    const cz = pts[ic * 2 + 1]!;
+    const area = -intCross(ax, az, bx, bz, cx, cz);
+    if (area > bestArea) {
+      bestArea = area;
+      best = [(ax + bx + cx) / 3, (az + bz + cz) / 3];
+    }
+  }
+  return best;
+};
+
+const routeSegmentsToEdges = (
+  segs: readonly { a: Point2d; b: Point2d }[],
+  verts: ReadonlySet<number>,
+): Set<number> => {
+  const hotList = [...verts].map((k) => ({ key: k, pt: fromIntKey(k) }));
+  const rawEdges = new Set<number>([
+    edgeKey(intKey(0, 0), intKey(STREET_SUB, 0)),
+    edgeKey(intKey(STREET_SUB, 0), intKey(STREET_SUB, STREET_SUB)),
+    edgeKey(intKey(STREET_SUB, STREET_SUB), intKey(0, STREET_SUB)),
+    edgeKey(intKey(0, STREET_SUB), intKey(0, 0)),
+  ]);
+  for (const seg of segs) {
+    const dx = seg.b[0] - seg.a[0];
+    const dz = seg.b[1] - seg.a[1];
+    if (dx * dx + dz * dz < 1e-12) continue;
+    const hits: { key: number; t: number }[] = [];
+    for (const hot of hotList) {
+      const t = segmentHitHotPixelT(seg.a[0], seg.a[1], dx, dz, hot.pt[0], hot.pt[1]);
+      if (t !== null) hits.push({ key: hot.key, t });
+    }
+    hits.sort((a, b) => a.t - b.t || a.key - b.key);
+    for (let i = 0; i < hits.length - 1; i += 1) {
+      if (hits[i]!.key !== hits[i + 1]!.key) rawEdges.add(edgeKey(hits[i]!.key, hits[i + 1]!.key));
+    }
+  }
+  return rawEdges;
+};
+
+const pickFaceOwner = (
+  pts: readonly number[],
+  localPolys: readonly { entry: PaintedPolygon; ring: Point2d[] }[],
+): PaintedPolygon => {
+  const [ix, iz] = faceInteriorPoint(pts);
+  let bestMargin = -Infinity;
+  let bestEntry = localPolys[0]!.entry;
+  for (const item of localPolys) {
+    const margin = pointInRingWithMargin(ix, iz, item.ring);
+    if (margin > bestMargin) {
+      bestMargin = margin;
+      bestEntry = item.entry;
+    }
+  }
+  return bestEntry;
+};
+
+const snapRoundCell = (
+  painted: readonly PaintedPolygon[],
+  cellX: number,
+  cellZ: number,
+): { pieces: StreetSectionPiece[]; owners: string[] } => {
+  const localPolys = painted.map((entry) => {
+    const oriented = orientUpwardRing(entry.poly);
+    return {
+      entry,
+      ring: oriented.map(([wx, wz]): Point2d => [
+        (wx - cellX) * STREET_SUB,
+        (wz - cellZ) * STREET_SUB,
+      ]),
+      snapped: oriented.map(([wx, wz]) => snapWorldToLattice(wx, wz, cellX, cellZ)),
+    };
+  });
+  const verts = new Set<number>([
+    intKey(0, 0),
+    intKey(STREET_SUB, 0),
+    intKey(STREET_SUB, STREET_SUB),
+    intKey(0, STREET_SUB),
+  ]);
+  const segs: { a: Point2d; b: Point2d }[] = [];
+  for (const item of localPolys) {
+    for (const sk of item.snapped) verts.add(sk);
+    for (let i = 0; i < item.ring.length; i += 1) {
+      segs.push({ a: item.ring[i]!, b: item.ring[(i + 1) % item.ring.length]! });
+    }
+  }
+  for (let i = 0; i < segs.length; i += 1) {
+    for (let j = i + 1; j < segs.length; j += 1) {
+      const hit = segmentCrossLocal(segs[i]!.a, segs[i]!.b, segs[j]!.a, segs[j]!.b);
+      if (hit) {
+        verts.add(
+          snapWorldToLattice(
+            cellX + hit[0] / STREET_SUB,
+            cellZ + hit[1] / STREET_SUB,
+            cellX,
+            cellZ,
+          ),
+        );
+      }
+    }
+  }
+  const faces = extractArrangementFaces(
+    normalizePlanarEdges(verts, routeSegmentsToEdges(segs, verts)),
+  );
+  const pieces: StreetSectionPiece[] = [];
+  const owners: string[] = [];
+  for (const face of faces) {
+    const pts = face.flatMap((k) => fromIntKey(k));
+    const entry = pickFaceOwner(pts, localPolys);
+    pieces.push({ pts, tile: entry.tile, curbH: entry.curbH, edge: entry.edge });
+    owners.push(entry.owner);
+  }
+  return { pieces, owners };
 };
 
 // --- Stage: Obstacles, cell info, corridors & lane bands ---
@@ -673,12 +1115,23 @@ const buildCorridorSegments = (
 const buildLaneBands = (
   halfWidth: number,
   totalWidth: number,
-  lanes: readonly { readonly width: number; readonly offset: number; readonly surface: string }[],
+  lanes: readonly {
+    readonly width: number;
+    readonly offset: number;
+    readonly surface: string;
+  }[],
   fallbackTile: string,
 ): CrossSectionBand[] => {
   if (lanes.length === 0) {
     return [
-      { lo: -halfWidth, hi: halfWidth, tile: fallbackTile, curbH: 0, edge: 'none', outer: false },
+      {
+        lo: -halfWidth,
+        hi: halfWidth,
+        tile: fallbackTile,
+        curbH: 0,
+        edge: 'none',
+        outer: false,
+      },
     ];
   }
   let minEdge = Infinity;
@@ -707,10 +1160,18 @@ const buildLaneBands = (
 const buildCorridorBands = (
   halfWidth: number,
   totalWidth: number,
-  lanes: readonly { readonly width: number; readonly offset: number; readonly surface: string }[],
+  lanes: readonly {
+    readonly width: number;
+    readonly offset: number;
+    readonly surface: string;
+  }[],
   edge: StreetSectionEdge,
   fallbackTile: string,
-): { bands: CrossSectionBand[]; outerBand: CrossSectionBand | null; edgeTile: string } => {
+): {
+  bands: CrossSectionBand[];
+  outerBand: CrossSectionBand | null;
+  edgeTile: string;
+} => {
   const bands = buildLaneBands(halfWidth, totalWidth, lanes, fallbackTile);
   const edgeTile = bands.at(-1)?.tile ?? fallbackTile;
   const isCurbOrGutter = edge.kind === 'curb' || edge.kind === 'gutter';
@@ -749,7 +1210,11 @@ const buildCorridor = (
   returnRadius: number,
   points: readonly (readonly [number, number, number])[],
   width: number,
-  lanes: readonly { readonly width: number; readonly offset: number; readonly surface: string }[],
+  lanes: readonly {
+    readonly width: number;
+    readonly offset: number;
+    readonly surface: string;
+  }[],
   edge: StreetSectionEdge,
   surfaceCode: number,
   bindings: RoadBindings | undefined,
@@ -836,7 +1301,10 @@ const addSettlementCorridors = (
     if (lane.points.length < 2 || lane.isStepped) continue;
     const section = streetSection(village.theme, lane);
     const edge: StreetSectionEdge = lane.targetAlias
-      ? { kind: village.theme.features.sidewalks ? 'shoulder' : 'none', height: 0 }
+      ? {
+          kind: village.theme.features.sidewalks ? 'shoulder' : 'none',
+          height: 0,
+        }
       : section.edge;
     const priority = lane.targetAlias ? 120 : lane.rank === 'avenue' ? 200 : 150;
     const returnRadius = lane.targetAlias
@@ -984,14 +1452,10 @@ const buildCornerFillet = (
   const sideB = quadrantMask & 2 ? 1 : -1;
   const dirA = quadrantMask & 4 ? 1 : -1;
   const dirB = quadrantMask & 8 ? 1 : -1;
-  const uAx = segA.tx * dirA;
-  const uAz = segA.tz * dirA;
-  const uBx = segB.tx * dirB;
-  const uBz = segB.tz * dirB;
-  const nAx = segA.nx * sideA;
-  const nAz = segA.nz * sideA;
-  const nBx = segB.nx * sideB;
-  const nBz = segB.nz * sideB;
+  const [uAx, uAz] = [segA.tx * dirA, segA.tz * dirA];
+  const [uBx, uBz] = [segB.tx * dirB, segB.tz * dirB];
+  const [nAx, nAz] = [segA.nx * sideA, segA.nz * sideA];
+  const [nBx, nBz] = [segB.nx * sideB, segB.nz * sideB];
   const det = uAx * uBz - uAz * uBx;
   if (uAx * nBx + uAz * nBz <= 0.1 || uBx * nAx + uBz * nAz <= 0.1 || Math.abs(det) < 0.15) {
     return null;
@@ -1003,23 +1467,27 @@ const buildCornerFillet = (
   const tStart = ((pBx - pAx) * uBz - (pBz - pAz) * uBx) / det;
   const cornerX = pAx + tStart * uAx;
   const cornerZ = pAz + tStart * uAz;
-  const endAx = dirA === 1 ? segA.bx : segA.ax;
-  const endAz = dirA === 1 ? segA.bz : segA.az;
-  const endBx = dirB === 1 ? segB.bx : segB.ax;
-  const endBz = dirB === 1 ? segB.bz : segB.az;
-  const availA =
-    Math.max(0, (endAx - cornerX) * uAx + (endAz - cornerZ) * uAz) +
-    Math.max(0, straightRunLength(corridorA.segments, indexA, dirA) - segA.len);
-  const availB =
-    Math.max(0, (endBx - cornerX) * uBx + (endBz - cornerZ) * uBz) +
-    Math.max(0, straightRunLength(corridorB.segments, indexB, dirB) - segB.len);
+  const avail = (seg: CorridorSegment, idx: number, ux: number, uz: number, dir: 1 | -1) => {
+    const endX = dir === 1 ? seg.bx : seg.ax;
+    const endZ = dir === 1 ? seg.bz : seg.az;
+    const straight = Math.max(
+      0,
+      straightRunLength(idx === indexA ? corridorA.segments : corridorB.segments, idx, dir) -
+        seg.len,
+    );
+    return Math.max(0, (endX - cornerX) * ux + (endZ - cornerZ) * uz) + straight;
+  };
   const halfAngle = Math.acos(Math.max(-0.99, Math.min(0.99, uAx * uBx + uAz * uBz))) * 0.5;
   const tanHalf = Math.tan(halfAngle);
+  const availA = avail(segA, indexA, uAx, uAz, dirA);
+  const availB = avail(segB, indexB, uBx, uBz, dirB);
   const maxByRun =
     Math.min(Math.min(corridorA.returnRadius, corridorB.returnRadius) / tanHalf, availA, availB) *
     tanHalf;
-  const maxByObs = Math.max(0, minObstacleClearance(obstacles, cornerX, cornerZ) - 0.1);
-  const radius = Math.min(maxByRun, maxByObs);
+  const radius = Math.min(
+    maxByRun,
+    Math.max(0, minObstacleClearance(obstacles, cornerX, cornerZ) - 0.1),
+  );
   const bisectorLen = Math.hypot(uAx + uBx, uAz + uBz);
   if (radius < STREET_SECTION_METRICS.cornerReturnMinM || bisectorLen < 1e-4) return null;
   const tangentLen = radius / tanHalf;
@@ -1039,36 +1507,22 @@ const buildCornerFillet = (
   const outerRadius = outerBand
     ? Math.max(0.05, radius - (outerBand.hi - Math.max(corridorA.halfWidth, corridorB.halfWidth)))
     : 0;
+  const bounds = createEmptyBounds2d();
+  const arcPt = (angle: number, r: number): Point2d => {
+    const pt: Point2d = [centerX + Math.cos(angle) * r, centerZ + Math.sin(angle) * r];
+    expandBounds2d(bounds, pt[0], pt[1]);
+    return pt;
+  };
+  expandBounds2d(bounds, cornerX, cornerZ);
   const innerPolys: Point2d[][] = [];
   const outerPolys: Point2d[][] = [];
-  const bounds = createEmptyBounds2d();
   for (let i = 0; i < ARC_SEGMENTS; i += 1) {
-    const angle0 = startAngle + (sweepAngle * i) / ARC_SEGMENTS;
-    const angle1 = startAngle + (sweepAngle * (i + 1)) / ARC_SEGMENTS;
-    const innerP0: Point2d = [
-      centerX + Math.cos(angle0) * radius,
-      centerZ + Math.sin(angle0) * radius,
-    ];
-    const innerP1: Point2d = [
-      centerX + Math.cos(angle1) * radius,
-      centerZ + Math.sin(angle1) * radius,
-    ];
-    innerPolys.push([[cornerX, cornerZ], innerP0, innerP1]);
-    expandBounds2d(bounds, cornerX, cornerZ);
-    expandBounds2d(bounds, innerP0[0], innerP0[1]);
-    expandBounds2d(bounds, innerP1[0], innerP1[1]);
+    const a0 = startAngle + (sweepAngle * i) / ARC_SEGMENTS;
+    const a1 = startAngle + (sweepAngle * (i + 1)) / ARC_SEGMENTS;
+    const [in0, in1] = [arcPt(a0, radius), arcPt(a1, radius)];
+    innerPolys.push([[cornerX, cornerZ], in0, in1]);
     if (outerRadius > 0 && outerBand) {
-      const outerP0: Point2d = [
-        centerX + Math.cos(angle0) * outerRadius,
-        centerZ + Math.sin(angle0) * outerRadius,
-      ];
-      const outerP1: Point2d = [
-        centerX + Math.cos(angle1) * outerRadius,
-        centerZ + Math.sin(angle1) * outerRadius,
-      ];
-      outerPolys.push([innerP0, outerP0, outerP1, innerP1]);
-      expandBounds2d(bounds, outerP0[0], outerP0[1]);
-      expandBounds2d(bounds, outerP1[0], outerP1[1]);
+      outerPolys.push([in0, arcPt(a0, outerRadius), arcPt(a1, outerRadius), in1]);
     }
   }
   return {
@@ -1264,15 +1718,14 @@ const paintSegment = (
   const endLimit = -(seg.bx * seg.miterEnd[0] + seg.bz * seg.miterEnd[1]);
   let clipped = clipPolygonByHalfPlane(cellBox, -seg.miterStart[0], -seg.miterStart[1], startLimit);
   clipped = clipPolygonByHalfPlane(clipped, -seg.miterEnd[0], -seg.miterEnd[1], endLimit);
-  const startCaps = segmentIndex === 0 ? corridor.endCaps[0] : [];
-  const endCaps = segmentIndex === corridor.segments.length - 1 ? corridor.endCaps[1] : [];
-  for (const cap of startCaps) {
-    for (const chord of cap)
+  const caps = [
+    ...(segmentIndex === 0 ? corridor.endCaps[0] : []),
+    ...(segmentIndex === corridor.segments.length - 1 ? corridor.endCaps[1] : []),
+  ];
+  for (const cap of caps) {
+    for (const chord of cap) {
       clipped = clipPolygonByHalfPlane(clipped, chord.nx, chord.nz, chord.lim);
-  }
-  for (const cap of endCaps) {
-    for (const chord of cap)
-      clipped = clipPolygonByHalfPlane(clipped, chord.nx, chord.nz, chord.lim);
+    }
   }
   let current = remaining;
   if (clipped.length > 0) {
@@ -1347,10 +1800,7 @@ const clipAgainstPlaza = (
       else outPart.push(a);
       if (distA <= 0 !== distB <= 0) {
         const t = distA / (distA - distB);
-        const cut: Point2d = [
-          snapToSubcell(a[0] + (b[0] - a[0]) * t),
-          snapToSubcell(a[1] + (b[1] - a[1]) * t),
-        ];
+        const cut: Point2d = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
         inPart.push(cut);
         outPart.push(cut);
       }
@@ -1363,59 +1813,6 @@ const clipAgainstPlaza = (
     }
   }
   return { inside, outside };
-};
-
-const segmentCurbStateAt = (
-  corridor: Corridor,
-  seg: CorridorSegment,
-  wx: number,
-  wz: number,
-  curbH: number,
-): number => {
-  const along = (wx - seg.ax) * seg.tx + (wz - seg.az) * seg.tz;
-  const lateral = (wx - seg.ax) * seg.nx + (wz - seg.az) * seg.nz;
-  if (along < -1e-4 || along > seg.len + 1e-4 || Math.abs(lateral) > corridor.outerWidth + 1e-4) {
-    return 0;
-  }
-  const band = corridor.bands.find(
-    (candidate) => lateral >= candidate.lo - 1e-4 && lateral <= candidate.hi + 1e-4,
-  );
-  if (!band) return 0;
-  if (!band.outer) return -1;
-  const inDrain = corridor.drainStations.some(
-    (d) => Math.abs(seg.along0 + along - d) <= STREET_SECTION_METRICS.drainInletHalfLenM,
-  );
-  return band.curbH >= curbH - 1e-4 && !inDrain ? 1 : 0;
-};
-
-const hasMatchingCurbOutside = (
-  wx: number,
-  wz: number,
-  curbH: number,
-  painted: readonly PaintedPolygon[],
-  cellOriginX: number,
-  cellOriginZ: number,
-  activeCorridors: readonly Corridor[],
-): boolean => {
-  const insideCell =
-    wx >= cellOriginX + 1e-4 &&
-    wx <= cellOriginX + 1 - 1e-4 &&
-    wz >= cellOriginZ + 1e-4 &&
-    wz <= cellOriginZ + 1 - 1e-4;
-  if (insideCell) {
-    return painted.some(
-      (poly) => poly.curbH >= curbH - 1e-4 && pointInConvexPolygon(wx, wz, poly.poly),
-    );
-  }
-  let foundCurb = false;
-  for (const corridor of activeCorridors) {
-    for (const seg of corridor.segments) {
-      const state = segmentCurbStateAt(corridor, seg, wx, wz, curbH);
-      if (state < 0) return false;
-      if (state > 0) foundCurb = true;
-    }
-  }
-  return foundCurb;
 };
 
 const cutRemainingByPlazas = (
@@ -1496,36 +1893,14 @@ const resolveCell = (
   ) {
     return null;
   }
-  const pieces: StreetSectionPiece[] = [];
-  const owners: string[] = [];
-  for (const poly of painted) {
-    const encoded = encodeSectionPiece(
-      poly.poly,
-      cellX,
-      cellZ,
-      poly.tile,
-      poly.curbH,
-      poly.edge,
-      (midX, midZ, outNx, outNz) =>
-        !hasMatchingCurbOutside(
-          midX + outNx * 0.04,
-          midZ + outNz * 0.04,
-          poly.curbH,
-          painted,
-          cellX,
-          cellZ,
-          activeCorridors,
-        ),
-    );
-    if (encoded) {
-      pieces.push(encoded);
-      owners.push(poly.owner);
-    }
-  }
+  const { pieces, owners } = snapRoundCell(painted, cellX, cellZ);
   if (pieces.length === 0 || pieces.every((piece) => piece.curbH === 0 && piece.tile === rawTile)) {
     return null;
   }
-  return { painted, rawTile, activeCorridors, pieces, owners };
+  const flatTile =
+    painted.find((poly) => poly.curbH === 0 && poly.tile)?.tile ??
+    ROAD_MARKINGS.sidewalkPaver.coreTile;
+  return { flatTile, rawTile, pieces, owners };
 };
 
 // --- Stage: Connected short & isolated curb sliver pruning ---
@@ -1536,9 +1911,6 @@ const collectCurbComponents = (
   const nodes: CurbComponentNode[] = [];
   for (const [key, entry] of pending) {
     const [cellX, cellZ] = decodeCellKey(key);
-    const flatTile =
-      entry.painted.find((poly) => poly.curbH === 0 && poly.tile)?.tile ??
-      ROAD_MARKINGS.sidewalkPaver.coreTile;
     for (let pieceIndex = 0; pieceIndex < entry.pieces.length; pieceIndex += 1) {
       const piece = entry.pieces[pieceIndex]!;
       if (piece.curbH <= 0) continue;
@@ -1549,7 +1921,7 @@ const collectCurbComponents = (
           cellZ * STREET_SUB + piece.pts[2 * v + 1]!,
         ]);
       }
-      nodes.push({ key, pieceIndex, latticeVerts, flatTile });
+      nodes.push({ key, pieceIndex, latticeVerts, flatTile: entry.flatTile });
     }
   }
   const parents = nodes.map((_, i) => i);
@@ -1619,48 +1991,26 @@ const pruneShortCurbs = (pending: Map<number, PendingCell>): void => {
 
 // --- Stage: Corner chamfering for unowned 1- or 3-paved voxel corners ---
 
-const CHAMFER_CORNERS: readonly { nx: number; nz: number; lim: number; tri: Point2d[] }[] = [
-  {
-    nx: -1,
-    nz: -1,
-    lim: -CHAMFER_SIZE_M,
-    tri: [
-      [0, 0],
-      [CHAMFER_SIZE_M, 0],
-      [0, CHAMFER_SIZE_M],
-    ],
-  },
-  {
-    nx: 1,
-    nz: -1,
-    lim: 1 - CHAMFER_SIZE_M,
-    tri: [
-      [1 - CHAMFER_SIZE_M, 0],
-      [1, 0],
-      [1, CHAMFER_SIZE_M],
-    ],
-  },
-  {
-    nx: 1,
-    nz: 1,
-    lim: 2 - CHAMFER_SIZE_M,
-    tri: [
-      [1, 1 - CHAMFER_SIZE_M],
-      [1, 1],
-      [1 - CHAMFER_SIZE_M, 1],
-    ],
-  },
-  {
-    nx: -1,
-    nz: 1,
-    lim: 1 - CHAMFER_SIZE_M,
-    tri: [
-      [0, 1 - CHAMFER_SIZE_M],
-      [CHAMFER_SIZE_M, 1],
-      [0, 1],
-    ],
-  },
-];
+const CHAMFER_CORNERS: readonly {
+  nx: number;
+  nz: number;
+  lim: number;
+  tri: Point2d[];
+}[] = [
+  [0, 0, -1, -1, -CHAMFER_SIZE_M],
+  [1, 0, 1, -1, 1 - CHAMFER_SIZE_M],
+  [1, 1, 1, 1, 2 - CHAMFER_SIZE_M],
+  [0, 1, -1, 1, 1 - CHAMFER_SIZE_M],
+].map(([cx, cz, nx, nz, lim]) => ({
+  nx: nx!,
+  nz: nz!,
+  lim: lim!,
+  tri: [
+    [cx!, cz!],
+    [cx === 0 ? CHAMFER_SIZE_M : 1 - CHAMFER_SIZE_M, cz!],
+    [cx!, cz === 0 ? CHAMFER_SIZE_M : 1 - CHAMFER_SIZE_M],
+  ],
+}));
 
 const evaluateChamferVertex = (
   vertexX: number,
@@ -1700,25 +2050,31 @@ const emitChamferCell = (
     [1, 1],
     [0, 1],
   ];
-  const pieces: StreetSectionPiece[] = [];
+  const painted: PaintedPolygon[] = [];
   for (const [cornerIndex, fillTile] of corners) {
     const def = CHAMFER_CORNERS[cornerIndex]!;
     poly = clipPolygonByHalfPlane(poly, def.nx, def.nz, def.lim);
-    const triPiece = encodeSectionPiece(def.tri, 0, 0, fillTile, 0, 'worn');
-    if (triPiece) pieces.push(triPiece);
+    painted.push({
+      poly: def.tri,
+      tile: fillTile,
+      curbH: 0,
+      edge: 'worn',
+      owner: 'chamfer',
+    });
   }
-  const mainPiece = poly.length >= 3 ? encodeSectionPiece(poly, 0, 0, tile, 0, 'worn') : null;
-  if (mainPiece) pieces.unshift(mainPiece);
+  if (poly.length >= 3) {
+    painted.unshift({ poly, tile, curbH: 0, edge: 'worn', owner: 'chamfer' });
+  }
+  const { pieces } = snapRoundCell(painted, 0, 0);
   return pieces.length >= 2 ? pieces : null;
 };
 
 const resolveChamfers = (
-  windowBounds: Bounds2d,
+  syncBounds: Bounds2d,
   worldBounds: Bounds2d,
   infoOf: (cellX: number, cellZ: number) => CellInfo,
   ownedCells: ReadonlySet<number>,
-  sections: StreetSectionMap,
-  owners?: Record<number, readonly string[]>,
+  pending: Map<number, PendingCell>,
 ): void => {
   const chamfersByCell = new Map<number, [number, string][]>();
   const seenVertices = new Set<number>();
@@ -1729,10 +2085,10 @@ const resolveChamfers = (
     [1, 1],
   ];
   forEachCellInBox(
-    Math.max(worldBounds[0] + 1, windowBounds[0] - 1),
-    Math.min(worldBounds[1] - 1, windowBounds[1] + 1),
-    Math.max(worldBounds[2] + 1, windowBounds[2] - 1),
-    Math.min(worldBounds[3] - 1, windowBounds[3] + 1),
+    Math.max(worldBounds[0] + 1, syncBounds[0] - 1),
+    Math.min(worldBounds[1] - 1, syncBounds[1] + 1),
+    Math.max(worldBounds[2] + 1, syncBounds[2] - 1),
+    Math.min(worldBounds[3] - 1, syncBounds[3] + 1),
     worldBounds,
     (cellX, cellZ) => {
       if (!infoOf(cellX, cellZ).paved) return;
@@ -1755,16 +2111,21 @@ const resolveChamfers = (
   );
   for (const [key, corners] of chamfersByCell) {
     const [cellX, cellZ] = decodeCellKey(key);
-    const outsideWindow =
-      cellX < windowBounds[0] ||
-      cellX > windowBounds[1] ||
-      cellZ < windowBounds[2] ||
-      cellZ > windowBounds[3];
-    if (outsideWindow || ownedCells.has(key)) continue;
-    const pieces = emitChamferCell(infoOf(cellX, cellZ).tile, corners);
+    const outsideBounds =
+      cellX < syncBounds[0] ||
+      cellX > syncBounds[1] ||
+      cellZ < syncBounds[2] ||
+      cellZ > syncBounds[3];
+    if (outsideBounds || ownedCells.has(key) || pending.has(key)) continue;
+    const rawTile = infoOf(cellX, cellZ).tile;
+    const pieces = emitChamferCell(rawTile, corners);
     if (!pieces) continue;
-    sections[key] = { pieces };
-    if (owners) owners[key] = pieces.map(() => 'chamfer');
+    pending.set(key, {
+      flatTile: rawTile,
+      rawTile,
+      pieces,
+      owners: pieces.map(() => 'chamfer'),
+    });
   }
 };
 
@@ -1857,175 +2218,135 @@ const collectPlazas = (
   return plazas;
 };
 
-const isValidUpwardFan = (ring: readonly Point2d[]): boolean => {
-  if (ring.length < 3) return false;
-  const origin = ring[0]!;
-  for (let i = 1; i < ring.length - 1; i += 1) {
-    const a = ring[i]!;
-    const b = ring[i + 1]!;
-    const cross = (a[0] - origin[0]) * (b[1] - origin[1]) - (a[1] - origin[1]) * (b[0] - origin[0]);
-    if (cross > 1e-6) return false;
-  }
-  return true;
-};
-
-const rotateToValidFan = (
-  ring: readonly Point2d[],
-  riserMask: number,
-): { readonly ring: Point2d[]; readonly riserMask: number } | null => {
-  const n = ring.length;
-  for (let shift = 0; shift < n; shift += 1) {
-    const rotated = shift === 0 ? [...ring] : [...ring.slice(shift), ...ring.slice(0, shift)];
-    if (!isValidUpwardFan(rotated)) continue;
-    const rotatedMask =
-      shift === 0 || riserMask === 0
-        ? riserMask
-        : ((riserMask >>> shift) | (riserMask << (n - shift))) & ((1 << n) - 1);
-    return { ring: rotated, riserMask: rotatedMask };
-  }
-  return null;
-};
-
-const latticeVertexKey = (x: number, z: number): number => x * 32 + z;
-const directedEdgeKey = (ax: number, az: number, bx: number, bz: number): number =>
-  latticeVertexKey(ax, az) * 1024 + latticeVertexKey(bx, bz);
-
-const buildEdgeOwners = (
-  pieces: readonly StreetSectionPiece[],
-  indices: readonly number[],
-): Map<number, number> => {
-  const owners = new Map<number, number>();
-  for (const pieceIndex of indices) {
-    const pts = pieces[pieceIndex]!.pts;
-    const count = pts.length / 2;
-    for (let i = 0; i < count; i += 1) {
-      const next = (i + 1) % count;
-      owners.set(
-        directedEdgeKey(pts[i * 2]!, pts[i * 2 + 1]!, pts[next * 2]!, pts[next * 2 + 1]!),
-        pieceIndex,
-      );
-    }
-  }
-  return owners;
-};
-
-const findTJunctionVertex = (
-  a: Point2d,
-  b: Point2d,
-  pieceIndex: number,
-  vertices: readonly Point2d[],
-  ownKeys: ReadonlySet<number>,
-  edgeOwners: ReadonlyMap<number, number>,
-): Point2d | null => {
-  const dx = b[0] - a[0];
-  const dz = b[1] - a[1];
-  const len2 = dx * dx + dz * dz;
-  if (len2 < 1e-4) return null;
-  const len = Math.sqrt(len2);
-  // Only split `a -> b` when two distinct neighboring pieces meet at `v` (`b -> v`, `v -> a`),
-  // strictly outside the edge in upward orientation (`dx * vz - dz * vx > 0`), filling a hole.
-  for (const v of vertices) {
-    if (ownKeys.has(latticeVertexKey(v[0], v[1]))) continue;
-    const startOwner = edgeOwners.get(directedEdgeKey(b[0], b[1], v[0], v[1]));
-    const endOwner = edgeOwners.get(directedEdgeKey(v[0], v[1], a[0], a[1]));
-    if (
-      startOwner === undefined ||
-      endOwner === undefined ||
-      startOwner === endOwner ||
-      startOwner === pieceIndex ||
-      endOwner === pieceIndex
-    ) {
-      continue;
-    }
-    const t = ((v[0] - a[0]) * dx + (v[1] - a[1]) * dz) / len2;
-    const cross = dx * (v[1] - a[1]) - dz * (v[0] - a[0]);
-    if (t > 1e-4 && t < 1 - 1e-4 && cross > 0 && cross / len <= 0.75) return v;
-  }
-  return null;
-};
-
-const insertEdgeTJunctions = (
+const splitPieceSideEdges = (
   piece: StreetSectionPiece,
-  pieceIndex: number,
-  vertices: readonly Point2d[],
-  edgeOwners: ReadonlyMap<number, number>,
+  sideSplits: readonly (readonly number[])[],
 ): StreetSectionPiece => {
-  const count = piece.pts.length / 2;
-  const ring: Point2d[] = [];
-  const ownKeys = new Set<number>();
-  for (let i = 0; i < count; i += 1) {
-    const x = piece.pts[i * 2]!;
-    const z = piece.pts[i * 2 + 1]!;
-    ring.push([x, z]);
-    ownKeys.add(latticeVertexKey(x, z));
-  }
-  const nextRing: Point2d[] = [];
-  let nextRiser = 0;
+  const nextPts: number[] = [];
   let changed = false;
-  const riserMask = piece.riserMask ?? 0;
-  for (let i = 0; i < count; i += 1) {
-    const a = ring[i]!;
-    const hasRiser = (riserMask & (1 << i)) !== 0;
-    if (hasRiser) nextRiser |= 1 << nextRing.length;
-    nextRing.push(a);
-    const split = findTJunctionVertex(
-      a,
-      ring[(i + 1) % count]!,
-      pieceIndex,
-      vertices,
-      ownKeys,
-      edgeOwners,
-    );
-    if (!split) continue;
-    if (hasRiser) nextRiser |= 1 << nextRing.length;
-    nextRing.push(split);
-    ownKeys.add(latticeVertexKey(split[0], split[1]));
+  forEachPieceEdge(piece, (ax, az, bx, bz) => {
+    nextPts.push(ax, az);
+    const side = sideOfCellEdge(ax, az, bx, bz);
+    if (side < 0 || !sideSplits[side]!.length) return;
+    const isVert = side <= 1;
+    const [t0, t1] = isVert ? [az, bz] : [ax, bx];
+    const [lo, hi] = t0 < t1 ? [t0, t1] : [t1, t0];
+    const mids = sideSplits[side]!.filter((t) => t > lo && t < hi);
+    if (!mids.length) return;
+    if (t1 < t0) mids.reverse();
+    for (const t of mids) nextPts.push(isVert ? ax : t, isVert ? t : az);
     changed = true;
-  }
-  if (!changed) return piece;
-  const fanned = rotateToValidFan(nextRing, nextRiser);
-  if (!fanned) return piece;
-  const pts = fanned.ring.flatMap(([x, z]) => [x, z]);
-  return riserMask > 0
-    ? { pts, tile: piece.tile, curbH: piece.curbH, edge: piece.edge, riserMask: fanned.riserMask }
-    : { pts, tile: piece.tile, curbH: piece.curbH, edge: piece.edge };
+  });
+  return changed ? { ...piece, pts: nextPts } : piece;
 };
 
-/**
- * Inserts rounded lattice vertices from neighboring coplanar pieces onto any chord they drifted
- * off during 1/16m snapping, closing T-junction sliver cracks without altering curb heights.
- */
-const healCellTJunctions = (pieces: readonly StreetSectionPiece[]): StreetSectionPiece[] => {
-  if (pieces.length < 3) return [...pieces];
-  const byHeight = new Map<number, { readonly indices: number[]; readonly verts: Point2d[] }>();
-  for (let i = 0; i < pieces.length; i += 1) {
-    const piece = pieces[i]!;
-    const heightKey = Math.round(piece.curbH * 1000);
-    let group = byHeight.get(heightKey);
-    if (!group) {
-      group = { indices: [], verts: [] };
-      byHeight.set(heightKey, group);
-    }
-    group.indices.push(i);
-    const count = piece.pts.length / 2;
-    for (let v = 0; v < count; v += 1) {
-      const x = piece.pts[v * 2]!;
-      const z = piece.pts[v * 2 + 1]!;
-      if (!group.verts.some((pt) => pt[0] === x && pt[1] === z)) group.verts.push([x, z]);
+const collectSideCoords = (
+  pieces: readonly StreetSectionPiece[],
+  side: number,
+  out: Set<number>,
+) => {
+  const isVert = side <= 1;
+  for (const piece of pieces) {
+    forEachPieceEdge(piece, (ax, az, bx, bz) => {
+      if (sideOfCellEdge(ax, az, bx, bz) !== side) return;
+      out.add(isVert ? az : ax);
+      out.add(isVert ? bz : bx);
+    });
+  }
+};
+
+const syncCellBorders = (pending: ReadonlyMap<number, PendingCell>): void => {
+  const splitsByCell = new Map<number, number[][]>();
+  for (const [key, entry] of pending) {
+    const [cellX, cellZ] = decodeCellKey(key);
+    const cellSplits = CELL_SIDES.map(([dx, dz], side) => {
+      const neighbor = pending.get(cellKey(cellX + dx, cellZ + dz));
+      if (!neighbor) return [];
+      const coords = new Set<number>();
+      collectSideCoords(entry.pieces, side, coords);
+      collectSideCoords(neighbor.pieces, side ^ 1, coords);
+      return [...coords].sort((a, b) => a - b);
+    });
+    if (cellSplits.some((s) => s.length > 2)) splitsByCell.set(key, cellSplits);
+  }
+  for (const [key, splits] of splitsByCell) {
+    const entry = pending.get(key)!;
+    for (let i = 0; i < entry.pieces.length; i += 1) {
+      entry.pieces[i] = splitPieceSideEdges(entry.pieces[i]!, splits);
     }
   }
-  const result = [...pieces];
-  for (const group of byHeight.values()) {
-    if (group.indices.length < 3) continue;
-    const edgeOwners = buildEdgeOwners(pieces, group.indices);
-    for (const pieceIndex of group.indices) {
-      const piece = pieces[pieceIndex]!;
-      if (group.verts.length > piece.pts.length / 2) {
-        result[pieceIndex] = insertEdgeTJunctions(piece, pieceIndex, group.verts, edgeOwners);
+};
+
+const spanKey = (side: number, t0: number, t1: number): number =>
+  side * 1024 + (t0 < t1 ? t0 * 32 + t1 : t1 * 32 + t0);
+
+const buildBorderCurbMap = (
+  pending: ReadonlyMap<number, PendingCell>,
+): Map<number, Map<number, number>> => {
+  const borderCurbH = new Map<number, Map<number, number>>();
+  for (const [key, entry] of pending) {
+    const map = new Map<number, number>();
+    for (const piece of entry.pieces) {
+      if (piece.curbH <= 0) continue;
+      forEachPieceEdge(piece, (ax, az, bx, bz) => {
+        const side = sideOfCellEdge(ax, az, bx, bz);
+        if (side >= 0)
+          map.set(spanKey(side, side <= 1 ? az : ax, side <= 1 ? bz : bx), piece.curbH);
+      });
+    }
+    if (map.size > 0) borderCurbH.set(key, map);
+  }
+  return borderCurbH;
+};
+
+const collectInnerCurbMap = (pieces: readonly StreetSectionPiece[]): Map<number, number> => {
+  const innerCurbH = new Map<number, number>();
+  for (const piece of pieces) {
+    if (piece.curbH <= 0) continue;
+    forEachPieceEdge(piece, (ax, az, bx, bz) => {
+      if (sideOfCellEdge(ax, az, bx, bz) < 0) {
+        innerCurbH.set(dirKey(intKey(ax, az), intKey(bx, bz)), piece.curbH);
       }
-    }
+    });
   }
-  return result;
+  return innerCurbH;
+};
+
+const applyCellRisers = (
+  cellX: number,
+  cellZ: number,
+  pieces: StreetSectionPiece[],
+  borderCurbH: ReadonlyMap<number, ReadonlyMap<number, number>>,
+): void => {
+  const innerCurbH = collectInnerCurbMap(pieces);
+  for (let pi = 0; pi < pieces.length; pi += 1) {
+    const piece = pieces[pi]!;
+    if (piece.curbH <= 0) continue;
+    let riserMask = 0;
+    forEachPieceEdge(piece, (ax, az, bx, bz, edgeIndex) => {
+      const side = sideOfCellEdge(ax, az, bx, bz);
+      const nbH =
+        side >= 0
+          ? (borderCurbH
+              .get(cellKey(cellX + CELL_SIDES[side]![0], cellZ + CELL_SIDES[side]![1]))
+              ?.get(spanKey(side ^ 1, side <= 1 ? az : ax, side <= 1 ? bz : bx)) ?? 0)
+          : (innerCurbH.get(dirKey(intKey(bx, bz), intKey(ax, az))) ?? 0);
+      if (piece.curbH > nbH + 1e-4) riserMask |= 1 << edgeIndex;
+    });
+    pieces[pi] =
+      riserMask > 0
+        ? { ...piece, riserMask }
+        : { pts: piece.pts, tile: piece.tile, curbH: piece.curbH, edge: piece.edge };
+  }
+};
+
+const assignCellRisers = (pending: ReadonlyMap<number, PendingCell>): void => {
+  const borderCurbH = buildBorderCurbMap(pending);
+  for (const [key, entry] of pending) {
+    if (!entry.pieces.some((p) => p.curbH > 0)) continue;
+    const [cellX, cellZ] = decodeCellKey(key);
+    applyCellRisers(cellX, cellZ, entry.pieces, borderCurbH);
+  }
 };
 
 const flushPendingCells = (
@@ -2043,7 +2364,7 @@ const flushPendingCells = (
       cellZ > windowBounds[3];
     if (outsideWindow) continue;
     if (entry.pieces.every((piece) => piece.curbH === 0 && piece.tile === entry.rawTile)) continue;
-    sections[key] = { pieces: healCellTJunctions(entry.pieces) };
+    sections[key] = { pieces: entry.pieces };
     if (owners) owners[key] = entry.owners;
   }
 };
@@ -2144,6 +2465,14 @@ export const resolveWorldStreetBorders = (
     }
   }
   pruneShortCurbs(pending);
+  const syncBounds: Bounds2d = [
+    Math.max(worldBounds[0], windowBounds[0] - 1),
+    Math.min(worldBounds[1], windowBounds[1] + 1),
+    Math.max(worldBounds[2], windowBounds[2] - 1),
+    Math.min(worldBounds[3], windowBounds[3] + 1),
+  ];
+  resolveChamfers(syncBounds, worldBounds, infoOf, ownedCells, pending);
+  syncCellBorders(pending);
+  assignCellRisers(pending);
   flushPendingCells(pending, windowBounds, sections, owners);
-  resolveChamfers(windowBounds, worldBounds, infoOf, ownedCells, sections, owners);
 };

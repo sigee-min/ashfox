@@ -16,7 +16,10 @@ import {
   cellKey,
   createEmptyBounds2d,
   expandBounds2d,
+  forEachPieceEdge,
   pieceWorldPoint,
+  sideOfCellEdge,
+  triangulateLatticePts,
   worldToCell,
 } from '../../../../compiler/world/pcg/streetSection';
 import type { TerrainMeshBuffers } from './worldBuffer';
@@ -73,7 +76,6 @@ const isColumnWet = (vol: ChunkVoxelVolume, cx: number, cz: number): boolean =>
 const columnTopY = (vol: ChunkVoxelVolume, cx: number, cz: number): number =>
   vol.colTops[(cz + 1) * vol.stride + (cx + 1)]!;
 
-const STREET_LATTICE_MAX = 16;
 const TOP_EDGE_OFFSETS: readonly (readonly [number, number])[] = [
   [-1, 0],
   [1, 0],
@@ -89,41 +91,17 @@ const resolveCellTerrainLayer = (
   topY: number,
 ): number => {
   const heightfield = product.heightfield;
-  const seed = product.source?.terrain.seed ?? 0;
-  const worldX = vol.originX + cx + 0.5;
-  const worldZ = vol.originZ + cz + 0.5;
+  const wx = vol.originX + cx + 0.5;
+  const wz = vol.originZ + cz + 0.5;
   const tile = resolveColumnTerrainTile(
     heightfield,
-    columnGridIndex(heightfield, worldX, worldZ),
-    worldX,
-    worldZ,
+    columnGridIndex(heightfield, wx, wz),
+    wx,
+    wz,
     topY - 1,
-    seed,
+    product.source?.terrain.seed ?? 0,
   );
   return vol.surface.index(tile);
-};
-
-const dominantSideSample = (
-  spans: readonly (readonly [StreetSideSample, number])[],
-  fallback: StreetSideSample,
-): StreetSideSample => {
-  if (spans.length === 0) return fallback;
-  const totals = new Map<string, { readonly sample: StreetSideSample; len: number }>();
-  for (const [sample, len] of spans) {
-    const key = `${sample.layer}:${sample.curbH}`;
-    const entry = totals.get(key);
-    if (entry) entry.len += len;
-    else totals.set(key, { sample, len });
-  }
-  let best = fallback;
-  let bestLen = -1;
-  for (const entry of totals.values()) {
-    if (entry.len > bestLen) {
-      bestLen = entry.len;
-      best = entry.sample;
-    }
-  }
-  return best;
 };
 
 const buildCellSideBorder = (
@@ -137,37 +115,24 @@ const buildCellSideBorder = (
 ): StreetCellBorder => {
   const terrainLayer = resolveCellTerrainLayer(vol, product, cx, cz, topY);
   const fallback: StreetSideSample = { layer: faceSource(vol, terrainLayer, 0), curbH: 0 };
-  const sideSpans: [StreetSideSample, number][][] = [[], [], [], []];
+  const lengths: Map<number, number>[] = [new Map(), new Map(), new Map(), new Map()];
+  const best: StreetSideSample[] = [fallback, fallback, fallback, fallback];
+  const bestLen = [-1, -1, -1, -1];
   for (const piece of record.pieces) {
-    const tileLayer = piece.tile ? vol.surface.index(piece.tile) : terrainLayer;
-    const sample: StreetSideSample = {
-      layer: faceSource(vol, tileLayer, 0),
-      curbH: piece.curbH,
-    };
-    const count = piece.pts.length / 2;
-    for (let i = 0; i < count; i += 1) {
-      const next = (i + 1) % count;
-      const ax = piece.pts[i * 2]!;
-      const az = piece.pts[i * 2 + 1]!;
-      const bx = piece.pts[next * 2]!;
-      const bz = piece.pts[next * 2 + 1]!;
-      if (ax === 0 && bx === 0 && az !== bz) sideSpans[0]!.push([sample, Math.abs(bz - az)]);
-      else if (ax === STREET_LATTICE_MAX && bx === STREET_LATTICE_MAX && az !== bz)
-        sideSpans[1]!.push([sample, Math.abs(bz - az)]);
-      else if (az === STREET_LATTICE_MAX && bz === STREET_LATTICE_MAX && ax !== bx)
-        sideSpans[2]!.push([sample, Math.abs(bx - ax)]);
-      else if (az === 0 && bz === 0 && ax !== bx) sideSpans[3]!.push([sample, Math.abs(bx - ax)]);
-    }
+    const layer = faceSource(vol, piece.tile ? vol.surface.index(piece.tile) : terrainLayer, 0);
+    const key = layer * 1024 + Math.round(piece.curbH * 100);
+    forEachPieceEdge(piece, (ax, az, bx, bz) => {
+      const side = sideOfCellEdge(ax, az, bx, bz);
+      if (side < 0) return;
+      const len = (lengths[side]!.get(key) ?? 0) + Math.abs(side <= 1 ? bz - az : bx - ax);
+      lengths[side]!.set(key, len);
+      if (len > bestLen[side]!) {
+        bestLen[side] = len;
+        best[side] = { layer, curbH: piece.curbH };
+      }
+    });
   }
-  return {
-    topLy,
-    sides: [
-      dominantSideSample(sideSpans[0]!, fallback),
-      dominantSideSample(sideSpans[1]!, fallback),
-      dominantSideSample(sideSpans[2]!, fallback),
-      dominantSideSample(sideSpans[3]!, fallback),
-    ],
-  };
+  return { topLy, sides: [best[0]!, best[1]!, best[2]!, best[3]!] };
 };
 
 const classifyVisibleSideEdge = (
@@ -179,16 +144,12 @@ const classifyVisibleSideEdge = (
     if (Math.abs(self.curbH - neighbor.curbH) < 1e-4) return WORLD_FACE_EDGE.kindContinue;
     return self.curbH < neighbor.curbH ? WORLD_FACE_EDGE.kindConcave : WORLD_FACE_EDGE.kindConvex;
   }
-  const selfNatural = vol.surfaceFlags[self.layer]?.natural;
-  return !selfNatural && vol.surfaceFlags[neighbor.layer]?.natural
+  return !vol.surfaceFlags[self.layer]?.natural && vol.surfaceFlags[neighbor.layer]?.natural
     ? WORLD_FACE_EDGE.kindGroundContact
     : WORLD_FACE_EDGE.kindMaterialChange;
 };
 
-/**
- * Reclassifies same-height dry top-face contacts using the visible tile placed on the shared
- * boundary by `streetSections`, leaving height steps, water contacts, and side faces untouched.
- */
+/** Reclassifies same-height dry top-face contacts using visible `streetSections` boundary tiles. */
 export const resolveTopFaceEdgeWord = (
   vol: ChunkVoxelVolume,
   streetEdge: StreetEdgePlan | undefined,
@@ -199,7 +160,7 @@ export const resolveTopFaceEdgeWord = (
   rawEdgeWord: number,
 ): number => {
   const borders = streetEdge?.sideBorders;
-  if (!borders || borders.size === 0) return rawEdgeWord;
+  if (!borders?.size) return rawEdgeWord;
   const selfKey = (cz + 1) * vol.stride + (cx + 1);
   const selfBorder = borders.get(selfKey);
   const selfActive = selfBorder?.topLy === ly;
@@ -211,26 +172,18 @@ export const resolveTopFaceEdgeWord = (
     if (!selfActive && !nbActive) continue;
     const shift = side * WORLD_FACE_EDGE.bitsPerEdge;
     const kind = (rawEdgeWord >>> shift) & 7;
-    if (
-      kind !== WORLD_FACE_EDGE.kindContinue &&
-      kind !== WORLD_FACE_EDGE.kindMaterialChange &&
-      kind !== WORLD_FACE_EDGE.kindGroundContact
-    ) {
+    if (kind !== 0 && kind !== 3 && kind !== 4) continue;
+    const beside = getLayerLocal(vol, cx + dx, ly, cz + dz);
+    if (beside < 0 || (ly + 1 < vol.height && getLayerLocal(vol, cx + dx, ly + 1, cz + dz) >= 0)) {
       continue;
     }
-    const nx = cx + dx;
-    const nz = cz + dz;
-    const beside = getLayerLocal(vol, nx, ly, nz);
-    const front = ly + 1 < vol.height ? getLayerLocal(vol, nx, ly + 1, nz) : -1;
-    if (front >= 0 || beside < 0) continue;
-    const selfSample: StreetSideSample = selfActive
+    const selfSample = selfActive
       ? selfBorder!.sides[side]!
       : { layer: faceSource(vol, rawLayer, 0), curbH: 0 };
-    const nbSample: StreetSideSample = nbActive
+    const nbSample = nbActive
       ? nbBorder!.sides[side ^ 1]!
       : { layer: faceSource(vol, beside, 0), curbH: 0 };
-    const nextKind = classifyVisibleSideEdge(vol, selfSample, nbSample);
-    word = (word & ~(7 << shift)) | (nextKind << shift);
+    word = (word & ~(7 << shift)) | (classifyVisibleSideEdge(vol, selfSample, nbSample) << shift);
   }
   return word;
 };
@@ -305,46 +258,52 @@ const makeCurbAoSampler =
     return finalizeContactVisibility(occlusion);
   };
 
-const overwriteQuadSlot = (
+const appendVertex = (
   buffers: TerrainMeshBuffers,
-  slot: number,
-  corners: readonly number[],
+  _idx: number,
+  px: number,
+  py: number,
+  pz: number,
   normal: readonly [number, number, number],
-  uvs: readonly number[],
-  uv1: readonly number[],
-  skyAccess: readonly number[] | undefined,
+  u: number,
+  v: number,
+  u1: number,
+  v1: number,
+  sky: number,
   exposure: number,
 ): void => {
-  const baseVertex = slot * 4;
-  for (let i = 0; i < 12; i += 1) buffers.positions[baseVertex * 3 + i] = corners[i]!;
-  for (let v = 0; v < 4; v += 1) {
-    buffers.normals.splice((baseVertex + v) * 3, 3, ...normal);
-    if (buffers.skyAccess) buffers.skyAccess[baseVertex + v] = skyAccess ? skyAccess[v]! : 1;
-    if (buffers.skyExposure) buffers.skyExposure[baseVertex + v] = exposure;
-  }
-  for (let i = 0; i < 8; i += 1) {
-    buffers.uvs[baseVertex * 2 + i] = uvs[i]!;
-    if (buffers.uv1) buffers.uv1[baseVertex * 2 + i] = uv1[i]!;
-  }
-  buffers.faceEdge?.fill(0, baseVertex * 2, baseVertex * 2 + 8);
-  buffers.faceSt?.fill(0, baseVertex * 2, baseVertex * 2 + 8);
-  if (buffers.lightBake && buffers.lightSampler) {
-    const sampleValues: number[] = [];
-    buffers.lightSampler(corners, normal, sampleValues);
-    for (let i = 0; i < sampleValues.length; i += 1) {
-      buffers.lightBake[baseVertex * 4 + i] = sampleValues[i]!;
-    }
-  }
-  buffers.indices.splice(
-    slot * 6,
-    6,
-    baseVertex,
-    baseVertex + 1,
-    baseVertex + 2,
-    baseVertex,
-    baseVertex + 2,
-    baseVertex + 3,
-  );
+  buffers.positions.push(px, py, pz);
+  buffers.normals.push(...normal);
+  buffers.uvs.push(u, v);
+  buffers.uv1?.push(u1, v1);
+  buffers.skyAccess?.push(sky);
+  buffers.skyExposure?.push(exposure);
+  buffers.faceEdge?.push(0, 0);
+  buffers.faceSt?.push(0, 0);
+};
+
+const writeVertexAt = (
+  buffers: TerrainMeshBuffers,
+  idx: number,
+  px: number,
+  py: number,
+  pz: number,
+  normal: readonly [number, number, number],
+  u: number,
+  v: number,
+  u1: number,
+  v1: number,
+  sky: number,
+  exposure: number,
+): void => {
+  buffers.positions.splice(idx * 3, 3, px, py, pz);
+  buffers.normals.splice(idx * 3, 3, ...normal);
+  buffers.uvs.splice(idx * 2, 2, u, v);
+  buffers.uv1?.splice(idx * 2, 2, u1, v1);
+  if (buffers.skyAccess) buffers.skyAccess[idx] = sky;
+  if (buffers.skyExposure) buffers.skyExposure[idx] = exposure;
+  buffers.faceEdge?.splice(idx * 2, 2, 0, 0);
+  buffers.faceSt?.splice(idx * 2, 2, 0, 0);
 };
 
 const emitQuad = (
@@ -357,30 +316,40 @@ const emitQuad = (
   skyAccess: readonly number[] | undefined,
   exposure: number,
 ): void => {
-  if (slot !== undefined) {
-    overwriteQuadSlot(buffers, slot, corners, normal, uvs, uv1, skyAccess, exposure);
-    return;
+  const baseVertex = slot !== undefined ? slot * 4 : buffers.positions.length / 3;
+  const write = slot !== undefined ? writeVertexAt : appendVertex;
+  for (let v = 0; v < 4; v += 1) {
+    write(
+      buffers,
+      baseVertex + v,
+      corners[v * 3]!,
+      corners[v * 3 + 1]!,
+      corners[v * 3 + 2]!,
+      normal,
+      uvs[v * 2]!,
+      uvs[v * 2 + 1]!,
+      uv1[v * 2]!,
+      uv1[v * 2 + 1]!,
+      skyAccess?.[v] ?? 1,
+      exposure,
+    );
   }
-  const baseVertex = buffers.positions.length / 3;
-  buffers.positions.push(...corners);
-  for (let v = 0; v < 4; v += 1) buffers.normals.push(...normal);
-  buffers.uvs.push(...uvs);
-  buffers.uv1?.push(...uv1);
-  buffers.skyAccess?.push(...(skyAccess ?? [1, 1, 1, 1]));
-  buffers.skyExposure?.push(exposure, exposure, exposure, exposure);
   if (buffers.lightBake && buffers.lightSampler) {
-    buffers.lightSampler(corners, normal, buffers.lightBake);
+    const sample: number[] = [];
+    buffers.lightSampler(corners, normal, sample);
+    if (slot !== undefined) buffers.lightBake.splice(baseVertex * 4, sample.length, ...sample);
+    else buffers.lightBake.push(...sample);
   }
-  buffers.faceEdge?.push(0, 0, 0, 0, 0, 0, 0, 0);
-  buffers.faceSt?.push(0, 0, 0, 0, 0, 0, 0, 0);
-  buffers.indices.push(
+  const indices = [
     baseVertex,
     baseVertex + 1,
     baseVertex + 2,
     baseVertex,
     baseVertex + 2,
     baseVertex + 3,
-  );
+  ];
+  if (slot !== undefined) buffers.indices.splice(slot * 6, 6, ...indices);
+  else buffers.indices.push(...indices);
 };
 
 const pushTriangle = (
@@ -394,20 +363,28 @@ const pushTriangle = (
   exposure: number,
 ): void => {
   const baseVertex = buffers.positions.length / 3;
-  buffers.positions.push(...p0, ...p1, ...p2);
-  for (let v = 0; v < 3; v += 1) buffers.normals.push(...UP_NORMAL);
-  buffers.uvs.push(...uvs);
-  buffers.uv1?.push(uv1[0]!, uv1[1]!, uv1[2]!, uv1[3]!, uv1[4]!, uv1[5]!);
-  buffers.skyAccess?.push(
-    ...(skyAccess ? [skyAccess[0]!, skyAccess[1]!, skyAccess[2]!] : [1, 1, 1]),
-  );
-  buffers.skyExposure?.push(exposure, exposure, exposure);
+  const pts = [p0, p1, p2];
+  for (let v = 0; v < 3; v += 1) {
+    const pt = pts[v]!;
+    appendVertex(
+      buffers,
+      baseVertex + v,
+      pt[0],
+      pt[1],
+      pt[2],
+      UP_NORMAL,
+      uvs[v * 2]!,
+      uvs[v * 2 + 1]!,
+      uv1[v * 2]!,
+      uv1[v * 2 + 1]!,
+      skyAccess?.[v] ?? 1,
+      exposure,
+    );
+  }
   if (buffers.lightBake && buffers.lightSampler) {
     buffers.lightSampler([...p0, ...p1, ...p2, ...p2], UP_NORMAL, buffers.lightBake);
     buffers.lightBake.length -= 4;
   }
-  buffers.faceEdge?.push(0, 0, 0, 0, 0, 0);
-  buffers.faceSt?.push(0, 0, 0, 0, 0, 0);
   buffers.indices.push(baseVertex, baseVertex + 1, baseVertex + 2);
 };
 
@@ -426,35 +403,45 @@ const emitTopPolygon = (
   sampleAo: CornerAoSampler,
   takeSlot: () => number | undefined,
 ): void => {
+  const tris = triangulateLatticePts(topPoly.piece.pts);
+  if (tris.length < 3) return;
   const vertexCount = topPoly.piece.pts.length / 2;
-  if (vertexCount < 3) return;
   const vertices: (readonly [number, number, number])[] = [];
   for (let i = 0; i < vertexCount; i += 1) {
     const [wx, wz] = pieceWorldPoint(topPoly.piece, i, topPoly.originX, topPoly.originZ);
     vertices.push([wx, topPoly.topY, wz]);
   }
-  let fanStart = 1;
-  if (vertexCount >= 4) {
+  let startTri = 0;
+  if (tris.length === 6) {
     const slot = takeSlot();
     if (slot !== undefined) {
-      const quad = [vertices[0]!, vertices[1]!, vertices[2]!, vertices[3]!];
-      const corners = quad.flat();
-      const { uv1 } = sampleContactQuadUv1(corners, UP_NORMAL, topPoly.topLayer, sampleAo);
-      emitQuad(
-        buffers,
-        slot,
-        corners,
-        UP_NORMAL,
-        topSurfaceUvs(vol, quad),
-        uv1,
-        computeCaveQuadSkyAccess(product, corners),
-        topPoly.exposure,
-      );
-      fanStart = 3;
+      const tri0 = [tris[0]!, tris[1]!, tris[2]!];
+      const tri1 = [tris[3]!, tris[4]!, tris[5]!];
+      const shared = tri0.filter((v) => tri1.includes(v));
+      if (shared.length === 2) {
+        const opp0 = tri0.find((v) => !shared.includes(v))!;
+        const opp1 = tri1.find((v) => !shared.includes(v))!;
+        const sIdx = tri0.indexOf(opp0);
+        const quadIdx = [opp0, tri0[(sIdx + 1) % 3]!, opp1, tri0[(sIdx + 2) % 3]!];
+        const quad = quadIdx.map((idx) => vertices[idx]!);
+        const corners = quad.flat();
+        const { uv1 } = sampleContactQuadUv1(corners, UP_NORMAL, topPoly.topLayer, sampleAo);
+        emitQuad(
+          buffers,
+          slot,
+          corners,
+          UP_NORMAL,
+          topSurfaceUvs(vol, quad),
+          uv1,
+          computeCaveQuadSkyAccess(product, corners),
+          topPoly.exposure,
+        );
+        startTri = 6;
+      }
     }
   }
-  for (let i = fanStart; i < vertexCount - 1; i += 1) {
-    const tri = [vertices[0]!, vertices[i]!, vertices[i + 1]!];
+  for (let i = startTri; i < tris.length; i += 3) {
+    const tri = [vertices[tris[i]!]!, vertices[tris[i + 1]!]!, vertices[tris[i + 2]!]!];
     const quadCorners = [...tri[0]!, ...tri[1]!, ...tri[2]!, ...tri[2]!];
     const { uv1 } = sampleContactQuadUv1(quadCorners, UP_NORMAL, topPoly.topLayer, sampleAo);
     pushTriangle(
@@ -556,13 +543,12 @@ const collectCellPieces = (
     const riserMask = piece.riserMask ?? 0;
     if (riserMask === 0) continue;
     const sideLayer = faceSource(vol, tileLayer, 2);
-    for (let i = 0; i < vertexCount; i += 1) {
-      if ((riserMask & (1 << i)) === 0) continue;
-      const nextIndex = (i + 1) % vertexCount;
+    forEachPieceEdge(piece, (_ax, _az, _bx, _bz, i) => {
+      if ((riserMask & (1 << i)) === 0) return;
       const [ax, az] = pieceWorldPoint(piece, i, originX, originZ);
-      const [bx, bz] = pieceWorldPoint(piece, nextIndex, originX, originZ);
+      const [bx, bz] = pieceWorldPoint(piece, (i + 1) % vertexCount, originX, originZ);
       const edgeLen = Math.hypot(bx - ax, bz - az);
-      if (edgeLen < 1e-4) continue;
+      if (edgeLen < 1e-4) return;
       risers.push({
         x0: ax,
         z0: az,
@@ -576,7 +562,7 @@ const collectCellPieces = (
         sideLayer,
         exposure,
       });
-    }
+    });
   }
 };
 
