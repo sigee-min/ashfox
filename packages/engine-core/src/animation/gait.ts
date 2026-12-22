@@ -73,22 +73,52 @@ const wrap01 = (v: number): number => ((v % 1) + 1) % 1;
 const hasTravelDir = (base: GaitPreset): boolean =>
   base.travelDir !== undefined && Math.hypot(base.travelDir[0], base.travelDir[1]) > EPS;
 
-const BIPED_UPPER_BODY_PROPS = ['arm_swing', 'counter_twist'] as const;
-const TRAVEL_PROPS = ['speed', 'direction'] as const;
-const CUE_FIELDS = [
-  ['footstep_sound', 'footstepSound'],
-  ['left_foot_anchor', 'leftFootAnchor'],
-  ['right_foot_anchor', 'rightFootAnchor'],
-] as const;
-const CUE_PROPS = CUE_FIELDS.map(([prop]) => prop);
-const IN_PLACE_PROPS = ['stride', 'lift', 'hip_sway', 'phase_offset', ...TRAVEL_PROPS] as const;
+type GaitOptionalField = Exclude<keyof GaitSpec, 'kind' | 'joints' | 'feet'>;
+
+/** Canonical mapping from authored gait property names to optional GaitSpec inputs. */
+export const GAIT_INPUT_FIELDS = {
+  stride: 'stride',
+  lift: 'lift',
+  bounce: 'bounce',
+  hip_sway: 'hipSway',
+  counter_twist: 'counterTwist',
+  lean: 'lean',
+  arm_swing: 'armSwing',
+  stance_duty: 'stanceDuty',
+  phase_offset: 'phaseOffset',
+  speed: 'speed',
+  direction: 'direction',
+  footstep_sound: 'footstepSound',
+  left_foot_anchor: 'leftFootAnchor',
+  right_foot_anchor: 'rightFootAnchor',
+} as const satisfies Readonly<Record<string, GaitOptionalField>>;
+
+type GaitInputProperty = keyof typeof GAIT_INPUT_FIELDS;
+
+const BIPED_UPPER_BODY_PROPS = [
+  'arm_swing',
+  'counter_twist',
+] as const satisfies readonly GaitInputProperty[];
+const TRAVEL_PROPS = ['speed', 'direction'] as const satisfies readonly GaitInputProperty[];
+const CUE_PROPS = [
+  'footstep_sound',
+  'left_foot_anchor',
+  'right_foot_anchor',
+] as const satisfies readonly GaitInputProperty[];
+const IN_PLACE_PROPS = [
+  'stride',
+  'lift',
+  'hip_sway',
+  'phase_offset',
+  ...TRAVEL_PROPS,
+] as const satisfies readonly GaitInputProperty[];
 const FLIGHT_COMMON_PROPS = [
   'stride',
   'hip_sway',
   'stance_duty',
   'phase_offset',
   ...TRAVEL_PROPS,
-] as const;
+] as const satisfies readonly GaitInputProperty[];
 
 const isBipedTrajectory = (kind: GaitKind): boolean => {
   const p = GAIT_PRESETS[kind];
@@ -96,17 +126,24 @@ const isBipedTrajectory = (kind: GaitKind): boolean => {
 };
 
 /** Return authoring property names ignored by the preset's actual trajectory synthesizer. */
-export const inactiveGaitProperties = (kind: GaitKind): readonly string[] => {
+export const inactiveGaitProperties = (kind: GaitKind): readonly GaitInputProperty[] => {
   const p: GaitPreset = GAIT_PRESETS[kind];
   if (!isBipedTrajectory(kind)) return p.avian ? [...TRAVEL_PROPS, ...CUE_PROPS] : TRAVEL_PROPS;
   const mode = p.flightMode ?? 'none';
   if (mode !== 'none') {
-    const modeUnused = mode === 'dodge' ? ['bounce'] : mode === 'land' ? [] : ['lift'];
+    const modeUnused: readonly GaitInputProperty[] =
+      mode === 'dodge' ? ['bounce'] : mode === 'land' ? [] : ['lift'];
     return [...BIPED_UPPER_BODY_PROPS, ...FLIGHT_COMMON_PROPS, ...modeUnused];
   }
   const canTravel = hasTravelDir(p) && p.stanceDuty > 0 && p.stanceDuty < 1 - WINDOW_EPS;
   return canTravel ? BIPED_UPPER_BODY_PROPS : [...BIPED_UPPER_BODY_PROPS, ...IN_PLACE_PROPS];
 };
+
+/** Format the canonical invalid-property diagnostic for an inactive gait input. */
+export const inactiveGaitPropertyMessage = (kind: GaitKind, prop: GaitInputProperty): string =>
+  prop === 'arm_swing' || prop === 'counter_twist'
+    ? `Gait property "${prop}" is inactive on lower-body biped preset "${kind}"; compose upper-body motion in a separate layer.`
+    : `Gait property "${prop}" is inactive on preset "${kind}"; remove it or choose a compatible preset.`;
 
 const resolveFootOffsets = (
   spec: GaitSpec,
@@ -279,6 +316,17 @@ const computeStrideAndVelocity = (
 export const gaitFootLimbId = (spec: GaitSpec, side: GaitFootRole) => spec.feet[side];
 
 const assertGaitInputs = (spec: GaitSpec, left: string | null, right: string | null): void => {
+  for (const prop of inactiveGaitProperties(spec.kind)) {
+    if (spec[GAIT_INPUT_FIELDS[prop]] !== undefined) {
+      throw new IkConstraintError(
+        'asset.invalid-property',
+        spec.kind,
+        -1,
+        0,
+        inactiveGaitPropertyMessage(spec.kind, prop),
+      );
+    }
+  }
   if (spec.speed !== undefined && spec.stride !== undefined) {
     throw new IkConstraintError(
       'asset.invalid-property',
@@ -287,18 +335,6 @@ const assertGaitInputs = (spec: GaitSpec, left: string | null, right: string | n
       0,
       `Gait preset "${spec.kind}" cannot specify both "speed" and "stride".`,
     );
-  }
-  const inactive = inactiveGaitProperties(spec.kind);
-  for (const [prop, field] of CUE_FIELDS) {
-    if (inactive.includes(prop) && spec[field] !== undefined) {
-      throw new IkConstraintError(
-        'asset.invalid-property',
-        spec.kind,
-        -1,
-        0,
-        `Gait property "${prop}" is inactive on preset "${spec.kind}"; remove it or choose a compatible preset.`,
-      );
-    }
   }
   if (left !== null && right !== null && left === right) {
     throw new IkConstraintError(
@@ -320,11 +356,11 @@ export const resolveGaitContactSchedule = (
 ): GaitContactSchedule => {
   const base: GaitPreset = GAIT_PRESETS[spec.kind];
   const safeDur = Math.max(0.1, duration);
-  const duty = Math.max(0, Math.min(1, spec.stanceDuty ?? base.stanceDuty));
-  const dir = resolveTravelDir(spec, base);
   const left = gaitFootLimbId(spec, 'foot_l');
   const right = gaitFootLimbId(spec, 'foot_r');
   assertGaitInputs(spec, left, right);
+  const duty = Math.max(0, Math.min(1, spec.stanceDuty ?? base.stanceDuty));
+  const dir = resolveTravelDir(spec, base);
   const { left: leftW, right: rightW } = resolveFootWindows(spec, base, duty, loop);
   const windows: Record<string, readonly FootLockWindow[]> = {};
   if (left !== null) windows[left] = leftW;
