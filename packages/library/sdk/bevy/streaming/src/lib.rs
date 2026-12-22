@@ -12,6 +12,14 @@
 
 pub mod collision;
 pub mod grid;
+pub mod terrain;
+
+#[cfg(feature = "render")]
+pub use terrain::render::{
+    TerrainArrayHandles, TerrainArrayLoadState, TerrainArrayMipData, build_terrain_array_image,
+    create_terrain_array_handles, load_terrain_array_slots_via_delivery,
+};
+pub use terrain::{TerrainArrayBudget, TerrainArrayManager, TerrainArrayStats};
 
 pub use collision::{
     AshfoxCollisionPlugin, BoxColliderKind, ChunkBoxCollider, ChunkCollisionIndex,
@@ -1446,5 +1454,12 @@ impl Plugin for AshfoxStreamingPlugin {
                 .run_if(in_state(AshfoxWorldPhase::Active)),
         )
         .add_systems(OnExit(AshfoxWorldPhase::Active), cleanup_streaming_on_exit);
+        #[cfg(feature = "render")]
+        terrain::render::register_terrain_array_render(app);
+    }
+
+    #[cfg(feature = "render")]
+    fn finish(&self, app: &mut App) {
+        terrain::render::finish_terrain_array_render(app);
     }
 }

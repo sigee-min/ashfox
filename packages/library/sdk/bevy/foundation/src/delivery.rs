@@ -90,8 +90,8 @@ impl Sha256Hasher {
 
     fn compress(&mut self) {
         let mut w = [0u32; 64];
-        for (i, chunk) in self.block.chunks_exact(4).enumerate() {
-            w[i] = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        for (slot, chunk) in w.iter_mut().zip(self.block.as_chunks::<4>().0) {
+            *slot = u32::from_be_bytes(*chunk);
         }
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
@@ -735,7 +735,480 @@ pub fn verify_world_delivery_dir(
         let mut reader = |rel: &str| Ok(fs::read(root.join(rel))?);
         let _ = read_verified_entry_bytes(entry, &mut reader, limits, None)?;
     }
+    let terrain_path = root.join(WORLD_TERRAIN_ARRAYS_FILE);
+    if terrain_path.exists() {
+        let raw = fs::read(&terrain_path)?;
+        let desc = parse_terrain_arrays_descriptor(&raw, None)?;
+        let by_path: HashMap<&str, &WorldDeliveryFileRecord> = manifest
+            .files
+            .iter()
+            .map(|f| (f.path.as_str(), f))
+            .collect();
+        for slot in &desc.slots {
+            let rec = by_path.get(slot.path.as_str()).ok_or_else(|| {
+                WorldDeliveryError::Validation(format!(
+                    "terrain array slot missing from delivery.json: {}",
+                    slot.path
+                ))
+            })?;
+            if rec.size != slot.size || rec.sha256 != slot.sha256 {
+                return Err(WorldDeliveryError::Integrity(format!(
+                    "terrain array slot mismatch: {}",
+                    slot.path
+                )));
+            }
+            let src_rec = by_path.get(slot.source_path.as_str()).ok_or_else(|| {
+                WorldDeliveryError::Validation(format!(
+                    "terrain array source missing from delivery.json: {}",
+                    slot.source_path
+                ))
+            })?;
+            if src_rec.sha256 != slot.source_sha256 {
+                return Err(WorldDeliveryError::Integrity(format!(
+                    "terrain array source mismatch: {}",
+                    slot.source_path
+                )));
+            }
+            let mut reader = |rel: &str| Ok(fs::read(root.join(rel))?);
+            let (ktx, _) = read_verified_entry_bytes(rec, &mut reader, limits, None)?;
+            validate_ktx2_header(&ktx, desc.tile_px, desc.layer_count, desc.mip_levels)?;
+        }
+    }
     Ok(manifest)
+}
+
+// --- Versioned KTX2 terrain array descriptor (`terrain-arrays.json`) ---
+
+/// Canonical terrain arrays descriptor filename inside a world directory.
+pub const WORLD_TERRAIN_ARRAYS_FILE: &str = "terrain-arrays.json";
+/// Canonical `terrain-arrays.json` format discriminator.
+pub const WORLD_TERRAIN_ARRAYS_FORMAT: &str = "ashfox-terrain-arrays";
+/// Canonical `terrain-arrays.json` schema version.
+pub const WORLD_TERRAIN_ARRAYS_VERSION: u32 = 1;
+/// Pinned encoder version matching `package.json`.
+pub const WORLD_TERRAIN_ARRAYS_ENCODER_ID: &str = "ktx2-encoder@0.6.0";
+/// Domain prefix separating terrain array generation digests from other hashes.
+pub const WORLD_TERRAIN_ARRAYS_GENERATION_DOMAIN: &str = "ashfox-terrain-arrays:1\n";
+/// Canonical ordered terrain array slot identifiers.
+pub const WORLD_TERRAIN_ARRAY_SLOTS: [&str; 3] = ["base", "mr", "normal"];
+
+const KTX2_MAGIC: [u8; 12] = [
+    0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a,
+];
+
+/// Terrain array channel slot identifier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TerrainArraySlotId {
+    /// sRGB albedo + alpha cutout array.
+    Base,
+    /// Linear AO / Roughness / Metallic / Height array.
+    Mr,
+    /// Linear tangent-space normal + basin potential array.
+    Normal,
+}
+
+impl TerrainArraySlotId {
+    /// Returns the canonical lowercase slot id string.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Base => "base",
+            Self::Mr => "mr",
+            Self::Normal => "normal",
+        }
+    }
+
+    const fn expected_semantics(self) -> (bool, bool) {
+        match self {
+            Self::Base => (true, false),
+            Self::Mr => (false, false),
+            Self::Normal => (false, true),
+        }
+    }
+}
+
+/// Reproducible encoder profile stored in `terrain-arrays.json`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TerrainArrayProfile {
+    /// Codec identifier (`"uastc"`).
+    pub codec: String,
+    /// UASTC pack effort level (`0..=4`).
+    pub uastc_level: u32,
+    /// UASTC RDO quality scalar (`>= 0`).
+    pub rdo_scalar: f64,
+    /// Zstd supercompression level (`1..=22`).
+    pub zstd_level: u32,
+}
+
+/// Single KTX2 array slot entry inside `terrain-arrays.json`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TerrainArraySlotRecord {
+    /// Canonical slot identifier.
+    pub id: TerrainArraySlotId,
+    /// World-relative KTX2 path.
+    pub path: String,
+    /// World-relative original PNG path (explicit downloads / verification only).
+    pub source_path: String,
+    /// SHA-256 of the source PNG bytes.
+    pub source_sha256: String,
+    /// Whether RGB channels use the sRGB transfer function.
+    pub srgb: bool,
+    /// Whether alpha channel carries data.
+    pub has_alpha: bool,
+    /// Whether mip generation renormalizes tangent-space normal vectors.
+    pub normal_renorm: bool,
+    /// Logical KTX2 byte length (`<= WORLD_DELIVERY_MAX_FILE_BYTES`).
+    pub size: u64,
+    /// Lowercase hex SHA-256 of the KTX2 bytes.
+    pub sha256: String,
+}
+
+/// Validated `terrain-arrays.json` (`ashfox-terrain-arrays` v1) descriptor.
+#[derive(Asset, TypePath, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TerrainArraysDescriptor {
+    /// Format discriminator (`"ashfox-terrain-arrays"`).
+    pub format: String,
+    /// Schema version (`1`).
+    pub version: u32,
+    /// Exact pinned encoder id (`"ktx2-encoder@0.6.0"`).
+    pub encoder: String,
+    /// Encoder settings profile.
+    pub profile: TerrainArrayProfile,
+    /// Domain-separated generation digest (no self-hash).
+    pub generation: String,
+    /// Source atlas column count.
+    pub source_cols: u32,
+    /// Source atlas row count.
+    pub source_rows: u32,
+    /// Square tile edge length in pixels.
+    pub tile_px: u32,
+    /// Compact reachable layer count.
+    pub layer_count: u32,
+    /// Full mip pyramid level count.
+    pub mip_levels: u32,
+    /// Strictly sorted source slot index per compact array layer.
+    pub layer_map: Vec<u32>,
+    /// Strictly ordered `[base, mr, normal]` slot records.
+    pub slots: Vec<TerrainArraySlotRecord>,
+}
+
+/// Validated KTX2 v2.0 header metadata.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ktx2HeaderInfo {
+    /// Square width in pixels.
+    pub width: u32,
+    /// Square height in pixels.
+    pub height: u32,
+    /// Array layer count.
+    pub layer_count: u32,
+    /// Mip level count.
+    pub level_count: u32,
+    /// Supercompression scheme (`0` none, `2` Zstd).
+    pub supercompression: u32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CanonicalTerrainProfile<'a> {
+    codec: &'a str,
+    rdo_scalar: f64,
+    uastc_level: u32,
+    zstd_level: u32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CanonicalTerrainSlot<'a> {
+    has_alpha: bool,
+    id: TerrainArraySlotId,
+    normal_renorm: bool,
+    path: &'a str,
+    sha256: &'a str,
+    size: u64,
+    source_path: &'a str,
+    source_sha256: &'a str,
+    srgb: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CanonicalTerrainGeneration<'a> {
+    encoder: &'a str,
+    layer_count: u32,
+    layer_map: &'a [u32],
+    mip_levels: u32,
+    profile: CanonicalTerrainProfile<'a>,
+    slots: Vec<CanonicalTerrainSlot<'a>>,
+    source_cols: u32,
+    source_rows: u32,
+    tile_px: u32,
+}
+
+/// Computes the generation digest matching `terrainArraysGenerationPayload` in TypeScript.
+pub fn compute_terrain_arrays_generation(
+    desc: &TerrainArraysDescriptor,
+) -> Result<String, WorldDeliveryError> {
+    let payload = CanonicalTerrainGeneration {
+        encoder: &desc.encoder,
+        layer_count: desc.layer_count,
+        layer_map: &desc.layer_map,
+        mip_levels: desc.mip_levels,
+        profile: CanonicalTerrainProfile {
+            codec: &desc.profile.codec,
+            rdo_scalar: desc.profile.rdo_scalar,
+            uastc_level: desc.profile.uastc_level,
+            zstd_level: desc.profile.zstd_level,
+        },
+        slots: desc
+            .slots
+            .iter()
+            .map(|s| CanonicalTerrainSlot {
+                has_alpha: s.has_alpha,
+                id: s.id,
+                normal_renorm: s.normal_renorm,
+                path: &s.path,
+                sha256: &s.sha256,
+                size: s.size,
+                source_path: &s.source_path,
+                source_sha256: &s.source_sha256,
+                srgb: s.srgb,
+            })
+            .collect(),
+        source_cols: desc.source_cols,
+        source_rows: desc.source_rows,
+        tile_px: desc.tile_px,
+    };
+    let mut hasher = Sha256Hasher::new();
+    hasher.update(WORLD_TERRAIN_ARRAYS_GENERATION_DOMAIN.as_bytes());
+    let mut json = serde_json::to_string(&payload)?;
+    // Match JavaScript `Number` formatting for integer-valued `rdoScalar` (e.g., `0` not `0.0`).
+    if desc.profile.rdo_scalar.fract() == 0.0 {
+        let with_dot = format!("\"rdoScalar\":{:.1}", desc.profile.rdo_scalar);
+        let without_dot = format!("\"rdoScalar\":{}", desc.profile.rdo_scalar as i64);
+        json = json.replace(&with_dot, &without_dot);
+    }
+    hasher.update(json.as_bytes());
+    hasher.update(b"\n");
+    Ok(hasher.finalize_hex())
+}
+
+/// Parses and validates `terrain-arrays.json` bytes fail-closed.
+pub fn parse_terrain_arrays_descriptor(
+    bytes: &[u8],
+    expected_generation: Option<&str>,
+) -> Result<TerrainArraysDescriptor, WorldDeliveryError> {
+    let desc: TerrainArraysDescriptor = serde_json::from_slice(bytes)?;
+    if desc.format != WORLD_TERRAIN_ARRAYS_FORMAT
+        || desc.version != WORLD_TERRAIN_ARRAYS_VERSION
+        || desc.encoder != WORLD_TERRAIN_ARRAYS_ENCODER_ID
+    {
+        return Err(WorldDeliveryError::Validation(format!(
+            "unsupported terrain arrays descriptor {}:{} ({})",
+            desc.format, desc.version, desc.encoder
+        )));
+    }
+    if desc.profile.codec != "uastc"
+        || desc.profile.uastc_level > 4
+        || !desc.profile.rdo_scalar.is_finite()
+        || desc.profile.rdo_scalar < 0.0
+        || desc.profile.zstd_level == 0
+        || desc.profile.zstd_level > 22
+    {
+        return Err(WorldDeliveryError::Validation(
+            "invalid terrain array encoder profile".into(),
+        ));
+    }
+    if !is_sha256_hex(&desc.generation) {
+        return Err(WorldDeliveryError::Validation(
+            "invalid terrain array generation digest".into(),
+        ));
+    }
+    if let Some(expected) = expected_generation
+        && desc.generation != expected
+    {
+        return Err(WorldDeliveryError::StaleGeneration {
+            expected: expected.to_owned(),
+            actual: desc.generation,
+        });
+    }
+    let capacity = desc
+        .source_cols
+        .checked_mul(desc.source_rows)
+        .filter(|&c| c > 0)
+        .ok_or_else(|| WorldDeliveryError::Validation("invalid source atlas grid".into()))?;
+    if desc.tile_px == 0 || desc.layer_count == 0 || desc.layer_count > capacity {
+        return Err(WorldDeliveryError::Validation(
+            "terrain array tile/layer bounds invalid".into(),
+        ));
+    }
+    let expected_mips = desc.tile_px.ilog2() + 1;
+    if desc.mip_levels != expected_mips {
+        return Err(WorldDeliveryError::Validation(format!(
+            "terrain array mipLevels {} !== expected {expected_mips}",
+            desc.mip_levels
+        )));
+    }
+    if desc.layer_map.len() != desc.layer_count as usize {
+        return Err(WorldDeliveryError::Validation(
+            "terrain array layerMap length mismatch".into(),
+        ));
+    }
+    for (i, &slot) in desc.layer_map.iter().enumerate() {
+        if slot >= capacity || (i > 0 && slot <= desc.layer_map[i - 1]) {
+            return Err(WorldDeliveryError::Validation(format!(
+                "invalid or unsorted terrain array layerMap[{i}] = {slot}"
+            )));
+        }
+    }
+    let expected_ids = [
+        TerrainArraySlotId::Base,
+        TerrainArraySlotId::Mr,
+        TerrainArraySlotId::Normal,
+    ];
+    if desc.slots.len() != expected_ids.len() {
+        return Err(WorldDeliveryError::Validation(
+            "terrain array descriptor must contain base, mr, and normal slots".into(),
+        ));
+    }
+    let mut seen_paths = HashSet::new();
+    for (slot, expected_id) in desc.slots.iter().zip(expected_ids) {
+        if slot.id != expected_id {
+            return Err(WorldDeliveryError::Validation(format!(
+                "terrain array slot order mismatch: got {}, expected {}",
+                slot.id.as_str(),
+                expected_id.as_str()
+            )));
+        }
+        if !is_safe_world_delivery_path(&slot.path)
+            || !slot.path.to_ascii_lowercase().ends_with(".ktx2")
+            || !is_safe_world_delivery_path(&slot.source_path)
+            || !slot.source_path.to_ascii_lowercase().ends_with(".png")
+        {
+            return Err(WorldDeliveryError::Validation(format!(
+                "unsafe terrain array path: {}",
+                slot.path
+            )));
+        }
+        if !seen_paths.insert(slot.path.to_ascii_lowercase()) {
+            return Err(WorldDeliveryError::Validation(format!(
+                "duplicate terrain array path: {}",
+                slot.path
+            )));
+        }
+        if slot.size == 0 || slot.size > WORLD_DELIVERY_MAX_FILE_BYTES {
+            return Err(WorldDeliveryError::BudgetExceeded(format!(
+                "terrain array {} size {} exceeds {} byte cap",
+                slot.path, slot.size, WORLD_DELIVERY_MAX_FILE_BYTES
+            )));
+        }
+        if !is_sha256_hex(&slot.sha256) || !is_sha256_hex(&slot.source_sha256) {
+            return Err(WorldDeliveryError::Validation(format!(
+                "invalid sha256 on terrain array slot {}",
+                slot.id.as_str()
+            )));
+        }
+        let (exp_srgb, exp_renorm) = expected_id.expected_semantics();
+        if slot.srgb != exp_srgb || slot.normal_renorm != exp_renorm {
+            return Err(WorldDeliveryError::Validation(format!(
+                "invalid channel semantics on terrain array slot {}",
+                slot.id.as_str()
+            )));
+        }
+    }
+    let computed = compute_terrain_arrays_generation(&desc)?;
+    if computed != desc.generation {
+        return Err(WorldDeliveryError::StaleGeneration {
+            expected: computed,
+            actual: desc.generation,
+        });
+    }
+    Ok(desc)
+}
+
+/// Validates a KTX2 v2.0 header and level byte ranges against descriptor dimensions.
+pub fn validate_ktx2_header(
+    bytes: &[u8],
+    expected_tile_px: u32,
+    expected_layer_count: u32,
+    expected_mip_levels: u32,
+) -> Result<Ktx2HeaderInfo, WorldDeliveryError> {
+    if bytes.len() < 80 {
+        return Err(WorldDeliveryError::Validation(
+            "truncated KTX2 header".into(),
+        ));
+    }
+    if bytes[..12] != KTX2_MAGIC {
+        return Err(WorldDeliveryError::Validation("invalid KTX2 magic".into()));
+    }
+    let read_u32 = |off: usize| {
+        u32::from_le_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]])
+    };
+    let read_u64 = |off: usize| {
+        u64::from_le_bytes([
+            bytes[off],
+            bytes[off + 1],
+            bytes[off + 2],
+            bytes[off + 3],
+            bytes[off + 4],
+            bytes[off + 5],
+            bytes[off + 6],
+            bytes[off + 7],
+        ])
+    };
+    let width = read_u32(20);
+    let height = read_u32(24);
+    let depth = read_u32(28);
+    let layer_count = read_u32(32);
+    let face_count = read_u32(36);
+    let level_count = read_u32(40);
+    let supercompression = read_u32(44);
+    if width != expected_tile_px
+        || height != expected_tile_px
+        || depth != 0
+        || layer_count != expected_layer_count
+        || face_count != 1
+        || level_count != expected_mip_levels
+    {
+        return Err(WorldDeliveryError::Validation(format!(
+            "KTX2 header mismatch: {width}x{height}x{layer_count} faces={face_count} levels={level_count}"
+        )));
+    }
+    if supercompression != 0 && supercompression != 2 {
+        return Err(WorldDeliveryError::Validation(format!(
+            "unsupported KTX2 supercompression scheme: {supercompression}"
+        )));
+    }
+    let index_end = 80usize
+        .checked_add((level_count as usize).saturating_mul(24))
+        .ok_or_else(|| WorldDeliveryError::Validation("KTX2 level index overflow".into()))?;
+    if index_end > bytes.len() {
+        return Err(WorldDeliveryError::Validation(
+            "truncated KTX2 level index".into(),
+        ));
+    }
+    for lv in 0..level_count as usize {
+        let off = 80 + lv * 24;
+        let byte_offset = read_u64(off);
+        let byte_length = read_u64(off + 8);
+        let end = byte_offset
+            .checked_add(byte_length)
+            .ok_or_else(|| WorldDeliveryError::Validation("KTX2 level range overflow".into()))?;
+        if byte_length == 0 || end > bytes.len() as u64 {
+            return Err(WorldDeliveryError::Validation(format!(
+                "invalid KTX2 level[{lv}] range"
+            )));
+        }
+    }
+    Ok(Ktx2HeaderInfo {
+        width,
+        height,
+        layer_count,
+        level_count,
+        supercompression,
+    })
 }
 
 fn read_verified_entry_bytes(

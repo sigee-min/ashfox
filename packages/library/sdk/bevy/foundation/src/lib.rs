@@ -30,19 +30,26 @@ pub use assets::{
     WorldHeightBinFormat, resolve_manifest_relative,
 };
 pub use delivery::{
-    AshfoxWorldDeliveryLoader, Sha256Hasher, WORLD_DELIVERY_FILE, WORLD_DELIVERY_FORMAT,
-    WORLD_DELIVERY_GENERATION_DOMAIN, WORLD_DELIVERY_MAX_FILE_BYTES, WORLD_DELIVERY_MAX_FILES,
-    WORLD_DELIVERY_MAX_PARTS, WORLD_DELIVERY_VERSION, WORLD_HOSTED_MAX_FILE_BYTES,
-    WORLD_OOO_MAX_BYTES, WORLD_PART_MAX_BYTES, WorldDeliveryError, WorldDeliveryFileRecord,
-    WorldDeliveryLayout, WorldDeliveryLimits, WorldDeliveryManifest, WorldDeliveryPartRecord,
-    WorldDeliveryReader, WorldDeliveryStats, compute_world_delivery_generation,
-    is_safe_world_delivery_path, is_world_delivery_part_path, parse_world_delivery, sha256_hex,
-    verify_world_delivery_dir, world_delivery_part_path, world_delivery_physical_paths,
+    AshfoxWorldDeliveryLoader, Ktx2HeaderInfo, Sha256Hasher, TerrainArrayProfile,
+    TerrainArraySlotId, TerrainArraySlotRecord, TerrainArraysDescriptor, WORLD_DELIVERY_FILE,
+    WORLD_DELIVERY_FORMAT, WORLD_DELIVERY_GENERATION_DOMAIN, WORLD_DELIVERY_MAX_FILE_BYTES,
+    WORLD_DELIVERY_MAX_FILES, WORLD_DELIVERY_MAX_PARTS, WORLD_DELIVERY_VERSION,
+    WORLD_HOSTED_MAX_FILE_BYTES, WORLD_OOO_MAX_BYTES, WORLD_PART_MAX_BYTES,
+    WORLD_TERRAIN_ARRAY_SLOTS, WORLD_TERRAIN_ARRAYS_ENCODER_ID, WORLD_TERRAIN_ARRAYS_FILE,
+    WORLD_TERRAIN_ARRAYS_FORMAT, WORLD_TERRAIN_ARRAYS_GENERATION_DOMAIN,
+    WORLD_TERRAIN_ARRAYS_VERSION, WorldDeliveryError, WorldDeliveryFileRecord, WorldDeliveryLayout,
+    WorldDeliveryLimits, WorldDeliveryManifest, WorldDeliveryPartRecord, WorldDeliveryReader,
+    WorldDeliveryStats, compute_terrain_arrays_generation, compute_world_delivery_generation,
+    is_safe_world_delivery_path, is_world_delivery_part_path, parse_terrain_arrays_descriptor,
+    parse_world_delivery, sha256_hex, validate_ktx2_header, verify_world_delivery_dir,
+    world_delivery_part_path, world_delivery_physical_paths,
 };
 #[cfg(feature = "client")]
 pub use glb::{
-    AshfoxGlbAssetReader, GlbDecodeLimits, GlbNormalizeError, GlbNormalizeStats, ashfox_glb_source,
-    normalize_glb, register_ashfox_glb_source,
+    AshfoxGlbAssetReader, GlbDecodeLimits, GlbNormalizeError, GlbNormalizeStats,
+    TerrainArrayGlbContext, ashfox_glb_source, ashfox_glb_source_with_terrain, normalize_glb,
+    normalize_glb_with_terrain, register_ashfox_glb_source,
+    register_ashfox_glb_source_with_terrain,
 };
 pub use origin::{
     AshfoxOriginConfig, AshfoxOriginPlugin, CellLocalOffset, DEFAULT_CELL_SIZE_M,

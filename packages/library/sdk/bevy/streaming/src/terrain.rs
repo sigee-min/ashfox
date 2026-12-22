@@ -1,0 +1,1142 @@
+//! Verified terrain texture-array leases, remapping, budgets, and optional native Bevy GPU binding.
+//!
+//! By default this module is renderer-free (matching `ashfox-bevy-streaming`). Enable the
+//! `render` feature to construct native Bevy 0.20.1 `Image` (`TextureViewDimension::D2Array`)
+//! assets and `StandardMaterial` handles directly from validated terrain array slots.
+
+use ashfox_bevy_foundation::{
+    Ktx2HeaderInfo, TerrainArraySlotId, TerrainArraysDescriptor, WORLD_DELIVERY_MAX_FILE_BYTES,
+    WORLD_TERRAIN_ARRAYS_FILE, WorldDeliveryError, WorldDeliveryReader,
+    parse_terrain_arrays_descriptor, validate_ktx2_header,
+};
+use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
+
+/// Bounded byte budget governing terrain array staging and retained residency.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TerrainArrayBudget {
+    /// Maximum aggregate bytes retained across all leased KTX2 array slots.
+    pub max_retained_bytes: u64,
+    /// Maximum bytes allowed for any single slot payload.
+    pub max_slot_bytes: u64,
+}
+
+impl Default for TerrainArrayBudget {
+    fn default() -> Self {
+        Self {
+            max_retained_bytes: WORLD_DELIVERY_MAX_FILE_BYTES,
+            max_slot_bytes: WORLD_DELIVERY_MAX_FILE_BYTES,
+        }
+    }
+}
+
+/// Snapshot telemetry for [`TerrainArrayManager`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TerrainArrayStats {
+    /// Validated descriptor generation digest.
+    pub generation: String,
+    /// Active lease holders across all slots.
+    pub active_leases: usize,
+    /// Number of currently retained slots.
+    pub active_slots: usize,
+    /// Currently retained bytes.
+    pub retained_bytes: u64,
+    /// Peak retained bytes observed.
+    pub peak_retained_bytes: u64,
+    /// Total slot buffers revoked on release or dispose.
+    pub revoked_slots: u64,
+}
+
+struct ResidentSlot {
+    header: Ktx2HeaderInfo,
+    bytes: Vec<u8>,
+    holders: usize,
+}
+
+/// Durable, generation-bound manager for terrain KTX2 array slots and layer remapping.
+///
+/// Reuses `WorldDeliveryReader` verification and evicts slot byte buffers immediately
+/// when their last lease releases while retaining the validated descriptor for reload.
+pub struct TerrainArrayManager {
+    descriptor: TerrainArraysDescriptor,
+    layer_lookup: HashMap<u32, u32>,
+    budget: TerrainArrayBudget,
+    slots: HashMap<TerrainArraySlotId, ResidentSlot>,
+    retained_bytes: u64,
+    peak_retained_bytes: u64,
+    active_leases: usize,
+    revoked_slots: u64,
+}
+
+impl TerrainArrayManager {
+    /// Loads and validates `terrain-arrays.json` through `delivery` and constructs a manager.
+    pub fn open(
+        delivery: &mut WorldDeliveryReader,
+        read_bytes: impl FnMut(&str) -> Result<Vec<u8>, WorldDeliveryError>,
+        budget: TerrainArrayBudget,
+        expected_generation: Option<&str>,
+        cancelled: Option<&AtomicBool>,
+    ) -> Result<Self, WorldDeliveryError> {
+        delivery.acquire_lease(WORLD_TERRAIN_ARRAYS_FILE, read_bytes, cancelled)?;
+        let parsed = {
+            let bytes = delivery
+                .leased_bytes(WORLD_TERRAIN_ARRAYS_FILE)
+                .ok_or(WorldDeliveryError::Cancelled)?;
+            parse_terrain_arrays_descriptor(bytes, expected_generation)
+        };
+        delivery.release_lease(WORLD_TERRAIN_ARRAYS_FILE);
+        Ok(Self::from_descriptor(parsed?, budget))
+    }
+
+    /// Constructs a manager from an already validated [`TerrainArraysDescriptor`].
+    pub fn from_descriptor(
+        descriptor: TerrainArraysDescriptor,
+        budget: TerrainArrayBudget,
+    ) -> Self {
+        let layer_lookup = descriptor
+            .layer_map
+            .iter()
+            .enumerate()
+            .map(|(packed, &src)| (src, packed as u32))
+            .collect();
+        Self {
+            descriptor,
+            layer_lookup,
+            budget,
+            slots: HashMap::new(),
+            retained_bytes: 0,
+            peak_retained_bytes: 0,
+            active_leases: 0,
+            revoked_slots: 0,
+        }
+    }
+
+    /// Returns the validated descriptor (durable reload source).
+    pub fn descriptor(&self) -> &TerrainArraysDescriptor {
+        &self.descriptor
+    }
+
+    /// Maps a logical source atlas slot index to its compact array layer index.
+    pub fn remap_layer(&self, source_slot: u32) -> Option<u32> {
+        self.layer_lookup.get(&source_slot).copied()
+    }
+
+    /// Returns a snapshot of residency and lease metrics.
+    pub fn stats(&self) -> TerrainArrayStats {
+        TerrainArrayStats {
+            generation: self.descriptor.generation.clone(),
+            active_leases: self.active_leases,
+            active_slots: self.slots.len(),
+            retained_bytes: self.retained_bytes,
+            peak_retained_bytes: self.peak_retained_bytes,
+            revoked_slots: self.revoked_slots,
+        }
+    }
+
+    /// Acquires a verified lease for `slot_id`, validating its KTX2 header and byte budget.
+    pub fn acquire_slot(
+        &mut self,
+        delivery: &mut WorldDeliveryReader,
+        slot_id: TerrainArraySlotId,
+        read_bytes: impl FnMut(&str) -> Result<Vec<u8>, WorldDeliveryError>,
+        cancelled: Option<&AtomicBool>,
+    ) -> Result<usize, WorldDeliveryError> {
+        if let Some(slot) = self.slots.get_mut(&slot_id) {
+            slot.holders += 1;
+            self.active_leases += 1;
+            return Ok(slot.holders);
+        }
+        let rec = self
+            .descriptor
+            .slots
+            .iter()
+            .find(|s| s.id == slot_id)
+            .cloned()
+            .ok_or_else(|| WorldDeliveryError::NotFound(slot_id.as_str().to_owned()))?;
+        if rec.size > self.budget.max_slot_bytes
+            || self.retained_bytes.saturating_add(rec.size) > self.budget.max_retained_bytes
+        {
+            return Err(WorldDeliveryError::BudgetExceeded(format!(
+                "terrain array slot {} exceeds budget",
+                slot_id.as_str()
+            )));
+        }
+        delivery.acquire_lease(&rec.path, read_bytes, cancelled)?;
+        let validated = {
+            let raw = delivery
+                .leased_bytes(&rec.path)
+                .ok_or(WorldDeliveryError::Cancelled)?;
+            validate_ktx2_header(
+                raw,
+                self.descriptor.tile_px,
+                self.descriptor.layer_count,
+                self.descriptor.mip_levels,
+            )
+            .map(|header| (header, raw.to_vec()))
+        };
+        delivery.release_lease(&rec.path);
+        let (header, bytes) = validated?;
+        let len = bytes.len() as u64;
+        self.retained_bytes = self.retained_bytes.saturating_add(len);
+        self.peak_retained_bytes = self.peak_retained_bytes.max(self.retained_bytes);
+        self.active_leases += 1;
+        self.slots.insert(
+            slot_id,
+            ResidentSlot {
+                header,
+                bytes,
+                holders: 1,
+            },
+        );
+        Ok(1)
+    }
+
+    /// Borrows verified KTX2 bytes and header metadata for an actively leased slot.
+    pub fn leased_slot(&self, slot_id: TerrainArraySlotId) -> Option<(Ktx2HeaderInfo, &[u8])> {
+        self.slots
+            .get(&slot_id)
+            .filter(|s| s.holders > 0)
+            .map(|s| (s.header, s.bytes.as_slice()))
+    }
+
+    /// Releases one lease holder for `slot_id`; frees bytes when holders hit zero.
+    pub fn release_slot(&mut self, slot_id: TerrainArraySlotId) {
+        let mut evict = false;
+        if let Some(slot) = self.slots.get_mut(&slot_id)
+            && slot.holders > 0
+        {
+            slot.holders -= 1;
+            self.active_leases -= 1;
+            evict = slot.holders == 0;
+        }
+        if evict && let Some(removed) = self.slots.remove(&slot_id) {
+            self.retained_bytes = self
+                .retained_bytes
+                .saturating_sub(removed.bytes.len() as u64);
+            self.revoked_slots += 1;
+        }
+    }
+
+    /// Releases and revokes all retained slot buffers while keeping the descriptor durable.
+    pub fn dispose(&mut self) {
+        for (_, removed) in self.slots.drain() {
+            self.retained_bytes = self
+                .retained_bytes
+                .saturating_sub(removed.bytes.len() as u64);
+            self.revoked_slots += 1;
+        }
+        self.active_leases = 0;
+    }
+}
+
+#[cfg(feature = "render")]
+pub mod render {
+    //! Native Bevy 0.20.1 `Image` (`D2Array`), KTX2 decoding (`ktx2` + `basis-universal` +
+    //! `zstd_rust`), and `MaterialExtension` bindings for terrain arrays.
+
+    use super::{TerrainArrayBudget, TerrainArrayManager};
+    use ashfox_bevy_foundation::{
+        TerrainArraySlotId, TerrainArraysDescriptor, WORLD_DELIVERY_FILE,
+        WORLD_TERRAIN_ARRAYS_FILE, WorldDeliveryError, WorldDeliveryLimits, WorldDeliveryReader,
+        parse_world_delivery,
+    };
+    use bevy::app::{App, Update};
+    use bevy::asset::io::AssetSourceId;
+    use bevy::asset::{Asset, AssetServer, Assets, Handle, RenderAssetUsages, uuid_handle};
+    use bevy::color::Color;
+    use bevy::ecs::entity::Entity;
+    use bevy::ecs::resource::Resource;
+    use bevy::ecs::system::{Commands, Query, Res, ResMut};
+    use bevy::gltf::{GltfMaterialExtras, GltfMaterialName};
+    use bevy::image::{
+        CompressedImageFormats, Image, ImageAddressMode, ImageFilterMode, ImageSampler,
+        ImageSamplerDescriptor, ktx2_buffer_to_image,
+    };
+    use bevy::log::{error, info};
+    use bevy::math::UVec4;
+    use bevy::pbr::{
+        ExtendedMaterial, MaterialExtension, MaterialPlugin, MeshMaterial3d, StandardMaterial,
+    };
+    use bevy::reflect::TypePath;
+    use bevy::render::render_resource::{
+        AsBindGroup, Extent3d, ShaderType, TextureDimension, TextureFormat, TextureViewDescriptor,
+        TextureViewDimension,
+    };
+    use bevy::render::renderer::RenderDevice;
+    use bevy::shader::{Shader, ShaderRef};
+    use bevy::tasks::block_on;
+    use serde_json::Value;
+    use std::collections::HashMap;
+    use std::path::Path;
+
+    const TERRAIN_ARRAY_SHADER_HANDLE: Handle<Shader> =
+        uuid_handle!("9c47f5d2-8e1a-4b63-91f2-3e7b5a14d801");
+    const TERRAIN_MATERIAL_NAME: &str = "world_voxel_terrain_pbr";
+    const LEAF_MATERIAL_NAME: &str = "world_leaf_block";
+    const SCATTER_MATERIAL_NAME: &str = "world_scatter";
+    const SCATTER_EMISSIVE_MATERIAL_NAME: &str = "world_scatter_emissive";
+    const MODE_TERRAIN: u32 = 0;
+    const MODE_LEAF: u32 = 1;
+    const MODE_SCATTER: u32 = 2;
+    const MODE_SCATTER_EMISSIVE: u32 = 3;
+
+    const TERRAIN_ARRAY_WESL: &str = r#"
+import bevy_pbr::render::{
+    forward_io::{VertexOutput, FragmentOutput},
+    pbr_fragment::pbr_input_from_standard_material,
+    pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
+    pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT,
+};
+
+struct TerrainArrayParams {
+    layer_count: u32,
+    mode: u32,
+    grid_cols: u32,
+    grid_rows: u32,
+    emissive_gain: f32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
+    remap: array<vec4<u32>, 64>,
+};
+
+struct TerrainChannels {
+    base: vec4<f32>,
+    roughness: f32,
+    metallic: f32,
+    ao: f32,
+    normal_t: vec3<f32>,
+};
+
+@group(3) @binding(100) var<uniform> terrain_params: TerrainArrayParams;
+@group(3) @binding(101) var terrain_base_arr: texture_2d_array<f32>;
+@group(3) @binding(102) var terrain_sampler: sampler;
+@group(3) @binding(103) var terrain_mr_arr: texture_2d_array<f32>;
+@group(3) @binding(104) var terrain_normal_arr: texture_2d_array<f32>;
+
+fn remap_layer(src: u32) -> i32 {
+    let clamped = min(src, 255u);
+    let vec_val = terrain_params.remap[clamped / 4u];
+    let lane = clamped % 4u;
+    var packed = vec_val.x;
+    if lane == 1u {
+        packed = vec_val.y;
+    } else if lane == 2u {
+        packed = vec_val.z;
+    } else if lane == 3u {
+        packed = vec_val.w;
+    }
+    return i32(min(packed, max(terrain_params.layer_count, 1u) - 1u));
+}
+
+// Single channel-unpacking entry point so changing array packing updates one function.
+fn sample_terrain_channels(
+    uv: vec2<f32>,
+    layer: i32,
+    ddx_uv: vec2<f32>,
+    ddy_uv: vec2<f32>,
+) -> TerrainChannels {
+    let base = textureSampleGrad(terrain_base_arr, terrain_sampler, uv, layer, ddx_uv, ddy_uv);
+    let mr = textureSampleGrad(terrain_mr_arr, terrain_sampler, uv, layer, ddx_uv, ddy_uv);
+    let norm = textureSampleGrad(terrain_normal_arr, terrain_sampler, uv, layer, ddx_uv, ddy_uv);
+    return TerrainChannels(
+        base,
+        clamp(mr.g, 0.04, 1.0),
+        mr.b,
+        clamp(mr.r, 0.0, 1.0),
+        norm.xyz * 2.0 - vec3<f32>(1.0),
+    );
+}
+
+fn sample_leaf_base(local_uv: vec2<f32>, layer: i32, scaled_uv: vec2<f32>) -> vec4<f32> {
+    let tile_sz = vec2<f32>(textureDimensions(terrain_base_arr, 0));
+    let px = scaled_uv * tile_sz;
+    let footprint = max(length(dpdx(px)), length(dpdy(px)));
+    let lod = min(log2(max(footprint, 1.0)), 4.0);
+    let lo = floor(lod);
+    let a = textureSampleLevel(terrain_base_arr, terrain_sampler, local_uv, layer, lo);
+    let b = textureSampleLevel(terrain_base_arr, terrain_sampler, local_uv, layer, ceil(lod));
+    let coverage = mix(a.a, b.a, lod - lo);
+    let rgb = mix(a.rgb * a.a, b.rgb * b.a, lod - lo);
+    return vec4<f32>(rgb / max(coverage, 0.00001), coverage);
+}
+
+@fragment
+fn fragment(
+    in: VertexOutput,
+    @builtin(front_facing) is_front: bool,
+) -> FragmentOutput {
+    var pbr_input = pbr_input_from_standard_material(in, is_front);
+    let wn = normalize(in.world_normal);
+
+    if terrain_params.mode == 0u {
+        let an = abs(wn);
+        var t_vec: vec3<f32>;
+        var b_vec: vec3<f32>;
+        if an.y >= an.x && an.y >= an.z {
+            t_vec = vec3<f32>(1.0, 0.0, 0.0);
+            b_vec = vec3<f32>(0.0, 0.0, 1.0);
+        } else if an.x >= an.z {
+            let sx = select(1.0, -1.0, wn.x >= 0.0);
+            t_vec = vec3<f32>(0.0, 0.0, sx);
+            b_vec = vec3<f32>(0.0, -1.0, 0.0);
+        } else {
+            let sz = select(-1.0, 1.0, wn.z >= 0.0);
+            t_vec = vec3<f32>(sz, 0.0, 0.0);
+            b_vec = vec3<f32>(0.0, -1.0, 0.0);
+        }
+        let uv = vec2<f32>(dot(in.world_position.xyz, t_vec), dot(in.world_position.xyz, b_vec));
+        var src_layer = 0u;
+        var vert_ao = 1.0;
+        @if(VERTEX_UVS_B) {
+            src_layer = u32(floor(in.uv_b.y * 255.0 + 0.5));
+            vert_ao = clamp(in.uv_b.x, 0.0, 1.0);
+        }
+        let s = sample_terrain_channels(uv, remap_layer(src_layer), dpdx(uv), dpdy(uv));
+        pbr_input.material.base_color = s.base;
+        pbr_input.material.base_color = alpha_discard(
+            pbr_input.material.flags,
+            pbr_input.material.alpha_cutoff,
+            pbr_input.material.base_color,
+        );
+        pbr_input.material.perceptual_roughness = s.roughness;
+        pbr_input.material.metallic = s.metallic;
+        pbr_input.diffuse_occlusion = vec3<f32>(vert_ao * s.ao);
+        pbr_input.N = normalize(t_vec * s.normal_t.x + b_vec * s.normal_t.y + wn * max(s.normal_t.z, 0.001));
+    } else {
+        let grid = vec2<f32>(
+            f32(max(terrain_params.grid_cols, 1u)),
+            f32(max(terrain_params.grid_rows, 1u)),
+        );
+        var atlas_uv = vec2<f32>(0.0);
+        @if(VERTEX_UVS_A) {
+            atlas_uv = in.uv;
+        }
+        let scaled = atlas_uv * grid;
+        let cell = clamp(floor(scaled), vec2<f32>(0.0), grid - vec2<f32>(1.0));
+        let local_uv = scaled - cell;
+        let src_layer = u32(dot(cell, vec2<f32>(1.0, grid.x)) + 0.5);
+        let layer = remap_layer(src_layer);
+        let s = sample_terrain_channels(local_uv, layer, dpdx(scaled), dpdy(scaled));
+        if terrain_params.mode == 1u {
+            let leaf_base = sample_leaf_base(local_uv, layer, scaled);
+            pbr_input.material.base_color *= leaf_base;
+            pbr_input.material.base_color = alpha_discard(
+                pbr_input.material.flags,
+                pbr_input.material.alpha_cutoff,
+                pbr_input.material.base_color,
+            );
+            pbr_input.material.perceptual_roughness = clamp(
+                pbr_input.material.perceptual_roughness * s.roughness,
+                0.04,
+                1.0,
+            );
+            pbr_input.diffuse_occlusion = vec3<f32>(s.ao);
+        } else {
+            pbr_input.material.base_color *= s.base;
+            pbr_input.material.base_color = alpha_discard(
+                pbr_input.material.flags,
+                pbr_input.material.alpha_cutoff,
+                pbr_input.material.base_color,
+            );
+            pbr_input.material.perceptual_roughness = clamp(
+                pbr_input.material.perceptual_roughness * s.roughness,
+                0.04,
+                1.0,
+            );
+            pbr_input.material.metallic *= s.metallic;
+            @if(VERTEX_TANGENTS) {
+                let t_vec = normalize(in.world_tangent.xyz);
+                let b_vec = normalize(cross(wn, t_vec)) * in.world_tangent.w;
+                pbr_input.N = normalize(t_vec * s.normal_t.x + b_vec * s.normal_t.y + wn * max(s.normal_t.z, 0.001));
+            }
+            if terrain_params.mode == 3u {
+                var v_tint = vec3<f32>(1.0);
+                @if(VERTEX_COLORS) {
+                    v_tint = max(in.color.rgb, vec3<f32>(0.0));
+                }
+                pbr_input.material.emissive = vec4<f32>(
+                    pbr_input.material.emissive.rgb * s.base.rgb * v_tint * terrain_params.emissive_gain,
+                    pbr_input.material.emissive.a,
+                );
+            }
+        }
+    }
+
+    var out: FragmentOutput;
+    if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
+        out.color = apply_pbr_lighting(pbr_input);
+    } else {
+        out.color = pbr_input.material.base_color;
+    }
+    out.color = main_pass_post_lighting_processing(pbr_input, out.color);
+    return out;
+}
+"#;
+
+    /// GPU uniform payload for [`AshfoxTerrainArrayExtension`].
+    #[derive(Clone, Debug, ShaderType)]
+    pub struct TerrainArrayParams {
+        /// Number of packed layers in every terrain `D2Array` texture.
+        pub layer_count: u32,
+        /// Material sampling mode (`0` terrain, `1` leaf block, `2` scatter, `3` scatter emissive).
+        pub mode: u32,
+        /// Packed atlas column count.
+        pub grid_cols: u32,
+        /// Packed atlas row count.
+        pub grid_rows: u32,
+        /// Emissive multiplier for `world_scatter_emissive`.
+        pub emissive_gain: f32,
+        /// Struct padding.
+        pub _pad0: u32,
+        /// Struct padding.
+        pub _pad1: u32,
+        /// Struct padding keeping `remap` 16-byte aligned.
+        pub _pad2: u32,
+        /// Compact lookup table mapping logical source atlas slots `0..255` to packed array layers.
+        pub remap: [UVec4; 64],
+    }
+
+    impl TerrainArrayParams {
+        /// Packs a descriptor `layer_map` into GPU uniform vectors.
+        pub fn from_layer_map(layer_map: &[u32], layer_count: u32) -> Self {
+            Self::with_mode(layer_map, layer_count, MODE_TERRAIN, 1, 1, 0.0)
+        }
+
+        /// Packs a descriptor `layer_map` and material sampling mode into GPU uniform vectors.
+        pub fn with_mode(
+            layer_map: &[u32],
+            layer_count: u32,
+            mode: u32,
+            grid_cols: u32,
+            grid_rows: u32,
+            emissive_gain: f32,
+        ) -> Self {
+            let mut flat = [0u32; 256];
+            for (packed, &src) in layer_map.iter().enumerate() {
+                if (src as usize) < flat.len() {
+                    flat[src as usize] = packed as u32;
+                }
+            }
+            let mut remap = [UVec4::ZERO; 64];
+            for i in 0..64 {
+                remap[i] = UVec4::new(
+                    flat[i * 4],
+                    flat[i * 4 + 1],
+                    flat[i * 4 + 2],
+                    flat[i * 4 + 3],
+                );
+            }
+            Self {
+                layer_count,
+                mode,
+                grid_cols,
+                grid_rows,
+                emissive_gain,
+                _pad0: 0,
+                _pad1: 0,
+                _pad2: 0,
+                remap,
+            }
+        }
+    }
+
+    /// Bevy 0.20.1 `MaterialExtension` binding all three KTX2 `D2Array` terrain channels.
+    #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
+    pub struct AshfoxTerrainArrayExtension {
+        /// Layer count, mode, and source-to-packed layer remap table.
+        #[uniform(100)]
+        pub params: TerrainArrayParams,
+        /// sRGB base color + cutout alpha `D2Array` image.
+        #[texture(101, dimension = "2d_array")]
+        #[sampler(102)]
+        pub base: Handle<Image>,
+        /// Linear AO / roughness / metallic / height `D2Array` image.
+        #[texture(103, dimension = "2d_array")]
+        pub mr: Handle<Image>,
+        /// Linear tangent-space normal + basin potential `D2Array` image.
+        #[texture(104, dimension = "2d_array")]
+        pub normal: Handle<Image>,
+    }
+
+    impl MaterialExtension for AshfoxTerrainArrayExtension {
+        fn fragment_shader() -> ShaderRef {
+            TERRAIN_ARRAY_SHADER_HANDLE.clone().into()
+        }
+    }
+
+    /// Extended PBR material used by default whenever `terrain-arrays.json` is present.
+    pub type AshfoxTerrainArrayMaterial =
+        ExtendedMaterial<StandardMaterial, AshfoxTerrainArrayExtension>;
+
+    /// Native Bevy GPU handles for the three bound terrain array slots.
+    #[derive(Resource, Clone, Debug)]
+    pub struct TerrainArrayHandles {
+        /// sRGB base color + alpha cutout `D2Array` image handle.
+        pub base: Handle<Image>,
+        /// Linear AO / Roughness / Metallic / Height `D2Array` image handle.
+        pub mr: Handle<Image>,
+        /// Linear tangent-space normal + basin potential `D2Array` image handle.
+        pub normal: Handle<Image>,
+        /// Native material handle referencing the bound terrain arrays.
+        pub material: Handle<StandardMaterial>,
+        /// Extended array material handle replacing `world_voxel_terrain_pbr`.
+        pub array_material: Option<Handle<AshfoxTerrainArrayMaterial>>,
+        /// Selected compressed GPU texture format (`ASTC_4x4` or `BC7`).
+        pub format_name: String,
+        /// Array layer count stored in every slot image.
+        pub layer_count: u32,
+        /// Full mip level count stored in every slot image.
+        pub mip_level_count: u32,
+    }
+
+    /// Selects the required compressed target on Metal/desktop (`ASTC 4x4` preferred, else `BC7`).
+    pub fn select_terrain_compressed_format(
+        supported: CompressedImageFormats,
+    ) -> Result<(CompressedImageFormats, &'static str), String> {
+        if supported.contains(CompressedImageFormats::ASTC_LDR) {
+            return Ok((CompressedImageFormats::ASTC_LDR, "ASTC_4x4"));
+        }
+        if supported.contains(CompressedImageFormats::BC) {
+            return Ok((CompressedImageFormats::BC, "BC7"));
+        }
+        Err(format!(
+            "Terrain arrays require ASTC_LDR or BC7 GPU support, got {supported:?}"
+        ))
+    }
+
+    /// Decodes a Zstd-supercompressed UASTC KTX2 2D-array using Bevy 0.20.1's own loader.
+    pub fn decode_terrain_ktx2_image(
+        bytes: &[u8],
+        supported: CompressedImageFormats,
+        is_srgb: bool,
+    ) -> Result<(Image, &'static str), String> {
+        let (target_flag, format_name) = select_terrain_compressed_format(supported)?;
+        let mut image = ktx2_buffer_to_image(bytes, target_flag, is_srgb)
+            .map_err(|err| format!("Failed decoding terrain KTX2 array ({format_name}): {err}"))?;
+        let is_d2_array = image
+            .texture_view_descriptor
+            .as_ref()
+            .and_then(|v| v.dimension)
+            == Some(TextureViewDimension::D2Array);
+        if !is_d2_array {
+            return Err("Decoded terrain KTX2 image is not a D2Array".to_owned());
+        }
+        image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+            address_mode_u: ImageAddressMode::Repeat,
+            address_mode_v: ImageAddressMode::Repeat,
+            mag_filter: ImageFilterMode::Linear,
+            min_filter: ImageFilterMode::Linear,
+            mipmap_filter: ImageFilterMode::Linear,
+            anisotropy_clamp: 8,
+            ..Default::default()
+        });
+        image.asset_usage = RenderAssetUsages::RENDER_WORLD;
+        Ok((image, format_name))
+    }
+
+    /// Builds a native Bevy 0.20.1 `TextureViewDimension::D2Array` image from aligned mip bytes.
+    pub fn build_terrain_array_image(
+        tile_px: u32,
+        layer_count: u32,
+        mip_level_count: u32,
+        format: TextureFormat,
+        data: Vec<u8>,
+    ) -> Image {
+        let mut image = Image::new(
+            Extent3d {
+                width: tile_px,
+                height: tile_px,
+                depth_or_array_layers: layer_count,
+            },
+            TextureDimension::D2,
+            data,
+            format,
+            RenderAssetUsages::RENDER_WORLD,
+        );
+        image.texture_descriptor.mip_level_count = mip_level_count;
+        image.texture_view_descriptor = Some(TextureViewDescriptor {
+            dimension: Some(TextureViewDimension::D2Array),
+            array_layer_count: Some(layer_count),
+            mip_level_count: Some(mip_level_count),
+            ..Default::default()
+        });
+        image
+    }
+
+    /// Aligned RGBA mip-chain buffers for all three terrain array slots.
+    #[derive(Clone, Debug)]
+    pub struct TerrainArrayMipData {
+        /// sRGB base color + alpha cutout mip bytes.
+        pub base: Vec<u8>,
+        /// Linear AO / Roughness / Metallic / Height mip bytes.
+        pub mr: Vec<u8>,
+        /// Linear tangent-space normal + basin potential mip bytes.
+        pub normal: Vec<u8>,
+    }
+
+    /// Registers native `D2Array` images and a `StandardMaterial` bound to them.
+    pub fn create_terrain_array_handles(
+        images: &mut Assets<Image>,
+        materials: &mut Assets<StandardMaterial>,
+        tile_px: u32,
+        layer_count: u32,
+        mip_level_count: u32,
+        mips: TerrainArrayMipData,
+    ) -> TerrainArrayHandles {
+        let base = images.add(build_terrain_array_image(
+            tile_px,
+            layer_count,
+            mip_level_count,
+            TextureFormat::Rgba8UnormSrgb,
+            mips.base,
+        ));
+        let mr = images.add(build_terrain_array_image(
+            tile_px,
+            layer_count,
+            mip_level_count,
+            TextureFormat::Rgba8Unorm,
+            mips.mr,
+        ));
+        let normal = images.add(build_terrain_array_image(
+            tile_px,
+            layer_count,
+            mip_level_count,
+            TextureFormat::Rgba8Unorm,
+            mips.normal,
+        ));
+        let material = materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            base_color_texture: Some(base.clone()),
+            metallic_roughness_texture: Some(mr.clone()),
+            normal_map_texture: Some(normal.clone()),
+            metallic: 1.0,
+            perceptual_roughness: 1.0,
+            ..Default::default()
+        });
+        TerrainArrayHandles {
+            base,
+            mr,
+            normal,
+            material,
+            array_material: None,
+            format_name: "RGBA8".to_owned(),
+            layer_count,
+            mip_level_count,
+        }
+    }
+
+    use bevy::material::AlphaMode;
+
+    /// Readable load state of the auto-bound terrain arrays (never panics or falls back to PNG).
+    #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+    pub enum TerrainArrayLoadState {
+        /// Waiting for `RenderDevice` and asset inspection.
+        #[default]
+        Pending,
+        /// No `terrain-arrays.json` descriptor is declared for this world.
+        Absent,
+        /// All three KTX2 `D2Array` slots loaded, verified, and bound.
+        Ready {
+            /// Selected GPU texture format (`ASTC_4x4` or `BC7`).
+            format_name: String,
+            /// Layer count stored in each array.
+            layer_count: u32,
+            /// Mip level count stored in each array.
+            mip_level_count: u32,
+        },
+        /// Descriptor or KTX2 slot verification/decoding failed; app stays alive without PNG fallback.
+        Failed(String),
+    }
+
+    type MaterialCacheKey = (u32, u32, bool, u8, u32);
+
+    fn alpha_mode_key(mode: AlphaMode) -> (u8, u32) {
+        match mode {
+            AlphaMode::Opaque => (0, 0),
+            AlphaMode::Mask(c) => (1, c.to_bits()),
+            AlphaMode::Blend => (2, 0),
+            AlphaMode::Premultiplied => (3, 0),
+            AlphaMode::Add => (4, 0),
+            AlphaMode::Multiply => (5, 0),
+            AlphaMode::AlphaToCoverage => (6, 0),
+        }
+    }
+
+    fn material_mode_for_name(name: &str) -> Option<u32> {
+        match name {
+            TERRAIN_MATERIAL_NAME => Some(MODE_TERRAIN),
+            LEAF_MATERIAL_NAME => Some(MODE_LEAF),
+            SCATTER_MATERIAL_NAME => Some(MODE_SCATTER),
+            SCATTER_EMISSIVE_MATERIAL_NAME => Some(MODE_SCATTER_EMISSIVE),
+            _ => None,
+        }
+    }
+
+    fn parse_emissive_gain(extras: Option<&GltfMaterialExtras>) -> f32 {
+        extras
+            .and_then(|e| serde_json::from_str::<Value>(&e.value).ok())
+            .and_then(|v| {
+                v.get("ashfoxLampGlow")
+                    .and_then(|g| g.get("noon"))
+                    .and_then(Value::as_f64)
+            })
+            .filter(|&s| s >= 0.0 && s.is_finite())
+            .map(|s| s as f32)
+            .unwrap_or(0.0)
+    }
+
+    #[derive(Resource, Default)]
+    struct TerrainArrayProbe {
+        initialized: bool,
+        bound_meshes: usize,
+        array_material: Option<Handle<AshfoxTerrainArrayMaterial>>,
+        base: Option<Handle<Image>>,
+        mr: Option<Handle<Image>>,
+        normal: Option<Handle<Image>>,
+        layer_map: Vec<u32>,
+        layer_count: u32,
+        source_cols: u32,
+        source_rows: u32,
+        format_name: Option<String>,
+        cached_mats: HashMap<MaterialCacheKey, Handle<AshfoxTerrainArrayMaterial>>,
+    }
+
+    fn read_asset_bytes(asset_server: &AssetServer, rel: &str) -> Result<Vec<u8>, String> {
+        let source = asset_server
+            .get_source(AssetSourceId::Default)
+            .map_err(|err| format!("Missing default asset source: {err}"))?;
+        let reader = source.reader();
+        block_on(async {
+            let mut r = reader
+                .read(Path::new(rel))
+                .await
+                .map_err(|err| format!("Failed reading '{rel}': {err:?}"))?;
+            let mut out = Vec::new();
+            r.read_to_end(&mut out)
+                .await
+                .map_err(|err| format!("Failed draining '{rel}': {err}"))?;
+            Ok(out)
+        })
+    }
+
+    fn join_world_rel(world_dir: &str, rel: &str) -> String {
+        if world_dir.is_empty() {
+            rel.to_owned()
+        } else {
+            format!("{world_dir}/{rel}")
+        }
+    }
+
+    fn delivery_references_terrain_arrays(bytes: &[u8]) -> bool {
+        let Ok(val) = serde_json::from_slice::<Value>(bytes) else {
+            return false;
+        };
+        val.get("files")
+            .and_then(Value::as_array)
+            .is_some_and(|files| {
+                files.iter().any(|f| {
+                    f.get("path").and_then(Value::as_str) == Some(WORLD_TERRAIN_ARRAYS_FILE)
+                })
+            })
+    }
+
+    fn find_terrain_arrays_world_dir(asset_server: &AssetServer) -> Option<String> {
+        let has_in_dir = |dir: &str| {
+            let desc_rel = join_world_rel(dir, WORLD_TERRAIN_ARRAYS_FILE);
+            if read_asset_bytes(asset_server, &desc_rel).is_ok() {
+                return true;
+            }
+            let dlv_rel = join_world_rel(dir, WORLD_DELIVERY_FILE);
+            read_asset_bytes(asset_server, &dlv_rel)
+                .ok()
+                .is_some_and(|b| delivery_references_terrain_arrays(&b))
+        };
+        if has_in_dir("") {
+            return Some(String::new());
+        }
+        let manifest_bytes = read_asset_bytes(asset_server, "manifest.json").ok()?;
+        let manifest: Value = serde_json::from_slice(&manifest_bytes).ok()?;
+        let assets = manifest.get("assets")?.as_array()?;
+        let world = assets
+            .iter()
+            .find(|a| a.get("kind").and_then(Value::as_str) == Some("world"))?;
+        let meta = world.get("meta")?.as_str()?;
+        let dir = Path::new(meta)
+            .parent()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        has_in_dir(&dir).then_some(dir)
+    }
+
+    /// Decoded terrain array descriptor and `[base, mr, normal]` image handles with format tags.
+    pub type LoadedTerrainArraySlots =
+        (TerrainArraysDescriptor, [(Handle<Image>, &'static str); 3]);
+
+    /// Loads, verifies (including hosted multipart `.part-NNN.bin`), and decodes all three terrain
+    /// array slots through [`WorldDeliveryReader`] and [`TerrainArrayManager`].
+    pub fn load_terrain_array_slots_via_delivery(
+        mut read_rel: impl FnMut(&str) -> Result<Vec<u8>, String>,
+        supported: CompressedImageFormats,
+        images: &mut Assets<Image>,
+    ) -> Result<LoadedTerrainArraySlots, String> {
+        let mut read_world =
+            |rel: &str| read_rel(rel).map_err(|e| WorldDeliveryError::Io(std::io::Error::other(e)));
+        let limits = WorldDeliveryLimits::default();
+        let dlv_bytes = read_world(WORLD_DELIVERY_FILE)
+            .map_err(|e| format!("Failed reading {WORLD_DELIVERY_FILE}: {e}"))?;
+        let manifest = parse_world_delivery(&dlv_bytes, None, None, None, &limits)
+            .map_err(|e| format!("Invalid {WORLD_DELIVERY_FILE}: {e}"))?;
+        let mut delivery = WorldDeliveryReader::new(manifest, limits);
+        let mut manager = TerrainArrayManager::open(
+            &mut delivery,
+            &mut read_world,
+            TerrainArrayBudget::default(),
+            None,
+            None,
+        )
+        .map_err(|e| format!("Invalid {WORLD_TERRAIN_ARRAYS_FILE}: {e}"))?;
+        let desc = manager.descriptor().clone();
+        let slot_ids = [
+            TerrainArraySlotId::Base,
+            TerrainArraySlotId::Mr,
+            TerrainArraySlotId::Normal,
+        ];
+        let mut decoded = Vec::with_capacity(3);
+        for slot_id in slot_ids {
+            let slot =
+                desc.slots.iter().find(|s| s.id == slot_id).ok_or_else(|| {
+                    format!("terrain-arrays.json missing slot {}", slot_id.as_str())
+                })?;
+            manager
+                .acquire_slot(&mut delivery, slot_id, &mut read_world, None)
+                .map_err(|e| format!("Failed loading terrain slot {}: {e}", slot.path))?;
+            let result = manager
+                .leased_slot(slot_id)
+                .ok_or_else(|| format!("Missing leased bytes for {}", slot.path))
+                .and_then(|(_, bytes)| decode_terrain_ktx2_image(bytes, supported, slot.srgb));
+            manager.release_slot(slot_id);
+            let (img, fmt) =
+                result.map_err(|e| format!("Failed decoding terrain slot {}: {e}", slot.path))?;
+            decoded.push((images.add(img), fmt));
+        }
+        let slots: [(Handle<Image>, &'static str); 3] = decoded
+            .try_into()
+            .map_err(|_| "Unexpected terrain slot count".to_owned())?;
+        Ok((desc, slots))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn auto_bind_terrain_arrays_system(
+        mut commands: Commands,
+        asset_server: Option<Res<AssetServer>>,
+        render_device: Option<Res<RenderDevice>>,
+        images: Option<ResMut<Assets<Image>>>,
+        std_mats: Option<ResMut<Assets<StandardMaterial>>>,
+        array_mats: Option<ResMut<Assets<AshfoxTerrainArrayMaterial>>>,
+        shaders: Option<ResMut<Assets<Shader>>>,
+        mut probe: ResMut<TerrainArrayProbe>,
+        mut load_state: ResMut<TerrainArrayLoadState>,
+        terrain_meshes: Query<(
+            Entity,
+            &GltfMaterialName,
+            Option<&GltfMaterialExtras>,
+            &MeshMaterial3d<StandardMaterial>,
+        )>,
+    ) {
+        let (
+            Some(asset_server),
+            Some(mut images),
+            Some(mut std_mats),
+            Some(mut array_mats),
+            Some(mut shaders),
+        ) = (asset_server, images, std_mats, array_mats, shaders)
+        else {
+            return;
+        };
+        if !probe.initialized {
+            let Some(render_device) = render_device else {
+                return;
+            };
+            probe.initialized = true;
+            if !shaders.contains(&TERRAIN_ARRAY_SHADER_HANDLE)
+                && let Err(err) = shaders.insert(
+                    &TERRAIN_ARRAY_SHADER_HANDLE,
+                    Shader::from_wesl(TERRAIN_ARRAY_WESL, "ashfox_terrain_array.wesl"),
+                )
+            {
+                let msg = format!("Failed registering terrain array WESL shader: {err}");
+                error!("[ashfox-bevy] {msg}");
+                *load_state = TerrainArrayLoadState::Failed(msg);
+                return;
+            }
+            let Some(world_dir) = find_terrain_arrays_world_dir(&asset_server) else {
+                *load_state = TerrainArrayLoadState::Absent;
+                return;
+            };
+            let supported = CompressedImageFormats::from_features(render_device.features());
+            let loaded = load_terrain_array_slots_via_delivery(
+                |rel| read_asset_bytes(&asset_server, &join_world_rel(&world_dir, rel)),
+                supported,
+                &mut images,
+            );
+            let (desc, [(base, fmt_b), (mr, fmt_m), (normal, fmt_n)]) = match loaded {
+                Ok(ok) => ok,
+                Err(msg) => {
+                    error!("[ashfox-bevy] terrain arrays load failed: {msg}");
+                    *load_state = TerrainArrayLoadState::Failed(msg);
+                    return;
+                }
+            };
+            let default_std = StandardMaterial {
+                base_color: Color::WHITE,
+                metallic: 1.0,
+                perceptual_roughness: 1.0,
+                ..Default::default()
+            };
+            let array_mat = array_mats.add(ExtendedMaterial {
+                base: default_std.clone(),
+                extension: AshfoxTerrainArrayExtension {
+                    params: TerrainArrayParams::from_layer_map(&desc.layer_map, desc.layer_count),
+                    base: base.clone(),
+                    mr: mr.clone(),
+                    normal: normal.clone(),
+                },
+            });
+            let fallback_std = std_mats.add(default_std);
+            info!(
+                "[ashfox-bevy] terrain arrays loaded: format={fmt_b}/{fmt_m}/{fmt_n} layers={} mips={} tile_px={}",
+                desc.layer_count, desc.mip_levels, desc.tile_px
+            );
+            commands.insert_resource(TerrainArrayHandles {
+                base: base.clone(),
+                mr: mr.clone(),
+                normal: normal.clone(),
+                material: fallback_std,
+                array_material: Some(array_mat.clone()),
+                format_name: fmt_b.to_owned(),
+                layer_count: desc.layer_count,
+                mip_level_count: desc.mip_levels,
+            });
+            *load_state = TerrainArrayLoadState::Ready {
+                format_name: fmt_b.to_owned(),
+                layer_count: desc.layer_count,
+                mip_level_count: desc.mip_levels,
+            };
+            probe.array_material = Some(array_mat.clone());
+            probe.base = Some(base);
+            probe.mr = Some(mr);
+            probe.normal = Some(normal);
+            probe.layer_map = desc.layer_map;
+            probe.layer_count = desc.layer_count;
+            probe.source_cols = desc.source_cols;
+            probe.source_rows = desc.source_rows;
+            probe.format_name = Some(fmt_b.to_owned());
+            probe
+                .cached_mats
+                .insert((MODE_TERRAIN, 0.0f32.to_bits(), false, 0, 0), array_mat);
+        }
+
+        let (Some(base), Some(mr), Some(normal)) =
+            (probe.base.clone(), probe.mr.clone(), probe.normal.clone())
+        else {
+            return;
+        };
+        for (entity, mat_name, extras, std_handle) in &terrain_meshes {
+            let Some(mode) = material_mode_for_name(&mat_name.0) else {
+                continue;
+            };
+            let emissive_gain = if mode == MODE_SCATTER_EMISSIVE {
+                parse_emissive_gain(extras)
+            } else {
+                0.0
+            };
+            let mut base_mat =
+                std_mats
+                    .get(&std_handle.0)
+                    .cloned()
+                    .unwrap_or_else(|| StandardMaterial {
+                        base_color: Color::WHITE,
+                        metallic: 1.0,
+                        perceptual_roughness: 1.0,
+                        ..Default::default()
+                    });
+            base_mat.base_color_texture = None;
+            base_mat.metallic_roughness_texture = None;
+            base_mat.normal_map_texture = None;
+            base_mat.occlusion_texture = None;
+            base_mat.emissive_texture = None;
+            if mode == MODE_TERRAIN {
+                base_mat.base_color = Color::WHITE;
+                base_mat.metallic = 1.0;
+                base_mat.perceptual_roughness = 1.0;
+            }
+            let (ak, ab) = alpha_mode_key(base_mat.alpha_mode);
+            let cache_key = (mode, emissive_gain.to_bits(), base_mat.double_sided, ak, ab);
+            let mat = if let Some(cached) = probe.cached_mats.get(&cache_key) {
+                cached.clone()
+            } else {
+                let created = array_mats.add(ExtendedMaterial {
+                    base: base_mat,
+                    extension: AshfoxTerrainArrayExtension {
+                        params: TerrainArrayParams::with_mode(
+                            &probe.layer_map,
+                            probe.layer_count,
+                            mode,
+                            probe.source_cols,
+                            probe.source_rows,
+                            emissive_gain,
+                        ),
+                        base: base.clone(),
+                        mr: mr.clone(),
+                        normal: normal.clone(),
+                    },
+                });
+                probe.cached_mats.insert(cache_key, created.clone());
+                created
+            };
+            commands
+                .entity(entity)
+                .remove::<MeshMaterial3d<StandardMaterial>>()
+                .insert(MeshMaterial3d(mat));
+            probe.bound_meshes += 1;
+        }
+    }
+
+    /// Registers the terrain array resource and auto-binder during plugin `build`.
+    ///
+    /// `MaterialPlugin` is wired in [`finish_terrain_array_render`] so it works even when
+    /// `AshfoxPlugins` is added before `RenderPlugin` and `PbrPlugin`.
+    pub fn register_terrain_array_render(app: &mut App) {
+        app.init_resource::<TerrainArrayProbe>()
+            .init_resource::<TerrainArrayLoadState>()
+            .add_systems(Update, auto_bind_terrain_arrays_system);
+    }
+
+    /// Registers `MaterialPlugin` and the embedded WESL shader once `RenderApp` exists.
+    pub fn finish_terrain_array_render(app: &mut App) {
+        if let Some(mut shaders) = app.world_mut().get_resource_mut::<Assets<Shader>>()
+            && !shaders.contains(&TERRAIN_ARRAY_SHADER_HANDLE)
+            && let Err(err) = shaders.insert(
+                &TERRAIN_ARRAY_SHADER_HANDLE,
+                Shader::from_wesl(TERRAIN_ARRAY_WESL, "ashfox_terrain_array.wesl"),
+            )
+        {
+            error!("[ashfox-bevy] Failed registering terrain array WESL shader: {err}");
+        }
+        if app.get_sub_app(bevy::render::RenderApp).is_some()
+            && !app.is_plugin_added::<MaterialPlugin<AshfoxTerrainArrayMaterial>>()
+        {
+            bevy::app::Plugin::build(
+                &MaterialPlugin::<AshfoxTerrainArrayMaterial>::default(),
+                app,
+            );
+            bevy::app::Plugin::finish(
+                &bevy::render::erased_render_asset::ErasedRenderAssetPlugin::<
+                    MeshMaterial3d<AshfoxTerrainArrayMaterial>,
+                >::default(),
+                app,
+            );
+        }
+    }
+}
