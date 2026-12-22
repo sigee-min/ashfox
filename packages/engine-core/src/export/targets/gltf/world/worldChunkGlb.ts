@@ -55,7 +55,11 @@ const pushLodNode = (nodes: GltfNode[], name: string, lod: ChunkLodMeshes): Gltf
       lod.leaves,
       'leaves',
       lod.leafBounds,
-      { ashfoxTier: lod.tier, ashfoxRole: 'leaf_block', ashfoxCastShadow: cast },
+      {
+        ashfoxTier: lod.tier,
+        ashfoxRole: 'leaf_block',
+        ashfoxCastShadow: cast,
+      },
     ],
   ];
   const kids = specs
@@ -74,7 +78,11 @@ const pushLodNode = (nodes: GltfNode[], name: string, lod: ChunkLodMeshes): Gltf
     mesh: lod.terrain,
     translation: [...lod.bounds.center],
     scale: [...lod.bounds.halfExtent],
-    extras: { ashfoxTier: lod.tier, ashfoxRole: 'terrain', ashfoxCastShadow: cast },
+    extras: {
+      ashfoxTier: lod.tier,
+      ashfoxRole: 'terrain',
+      ashfoxCastShadow: cast,
+    },
     ...(kids.length > 0 ? { children: kids } : {}),
   };
 };
@@ -163,11 +171,11 @@ const allocateChunkWindowMaterials = (
   night: number,
 ) => ({
   nearWindows: lods[0].windows.indices.length
-    ? materials.push(buildWorldWindowMaterial(true, night)) - 1
+    ? materials.push(buildWorldWindowMaterial(true, night, 'amber')) - 1
     : -1,
   farWindows:
     lods[1].windows.indices.length || lods[2].windows.indices.length
-      ? materials.push(buildWorldWindowMaterial(false, night)) - 1
+      ? materials.push(buildWorldWindowMaterial(false, night, 'amber')) - 1
       : -1,
   nearToneMats: allocateToneMaterials(materials, [lods[0]], true, night),
   farToneMats: allocateToneMaterials(materials, [lods[1], lods[2]], false, night),
@@ -315,7 +323,6 @@ const encodeChunkGlbBytes = (
   const waterPlans = collectWaterBodyMaterialPlans(waterSlicesByLod);
   const slots = buildChunkMaterials(
     product,
-    writer,
     waterPlans,
     waterOverride,
     aoStrength,
@@ -344,7 +351,7 @@ const encodeChunkGlbBytes = (
     product.models,
     scatterExposure,
   );
-  const { images, samplers, textures } = buildChunkMediaArrays(slots.water, includeNormal);
+  const { images, samplers, textures } = buildChunkMediaArrays(includeNormal);
   return {
     draft: writer.assembleDocument({
       name,

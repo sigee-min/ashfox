@@ -32,7 +32,7 @@ interface WorldBoxTrim {
   readonly faces: readonly CubeFaceDirection[];
   readonly layer: number;
   readonly glass: boolean;
-  readonly tone: WindowTone;
+  readonly tone?: WindowTone;
 }
 
 type WorldTrim = WorldBoxTrim | OrientedTrim;
@@ -87,7 +87,7 @@ const indexWorldTrims = (product: WorldProduct): WorldSpatialBins<WorldTrim> => 
             glass,
             tone: glass
               ? windowToneForBox(settlement.windowStyle, low, high, placement.padElevation)
-              : 'amber',
+              : undefined,
           },
         );
       }
@@ -457,7 +457,7 @@ export const emitChunkArchTrims = (
       );
       continue;
     }
-    const target = trim.glass ? (resolveGlassTarget?.(trim.tone) ?? windows) : terrain;
+    const target = trim.glass ? (resolveGlassTarget?.(trim.tone ?? 'unlit') ?? windows) : terrain;
     const wet = trim.glass ? undefined : exposure;
     for (const dir of trim.faces) {
       count += Number(

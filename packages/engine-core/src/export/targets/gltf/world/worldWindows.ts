@@ -63,7 +63,7 @@ const emitPane = (
   };
   const front = alongX ? 'south' : 'east';
   const back = alongX ? 'north' : 'west';
-  const tone = pane.windowTone ?? 'amber';
+  const tone = pane.windowTone ?? 'unlit';
   const glassTarget =
     tone !== 'amber' && windowTones ? getWindowToneBuffer(windowTones, tone) : windows;
   setBox(0, 0, 0.5, 1, 1, 0.5);

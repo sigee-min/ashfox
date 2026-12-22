@@ -814,7 +814,7 @@ const emitDeclaredBoxes = (
   for (let i = 0; i < rotated.length; i += 1) {
     const { box, layer, bx0, by0, bz0, bx1, by1, bz1 } = rotated[i]!;
     if (box.layer === 'cutout' && windows && vol.surface.traits[layer]?.paneLod !== undefined) {
-      const tone = sv.windowTone ?? 'amber';
+      const tone = sv.windowTone ?? 'unlit';
       const target =
         tone !== 'amber' && windowTones ? getWindowToneBuffer(windowTones, tone) : windows;
       emitCenteredGlassQuad(target, bx0, by0, bz0, bx1, by1, bz1, layer, sky);

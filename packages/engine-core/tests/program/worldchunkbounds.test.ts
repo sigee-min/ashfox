@@ -214,7 +214,7 @@ world odd_extent {
   };
   assert.deepEqual(tones(style, [4, 5]), { n: 12, seen: ['amber', 'cool'] });
   assert.deepEqual(tones(style, [1, 4]), { n: 12, seen: ['amber', 'amber'] });
-  assert.deepEqual(tones(undefined, [4, 5]), { n: 12, seen: ['amber', 'amber'] });
+  assert.deepEqual(tones(undefined, [4, 5]), { n: 12, seen: ['unlit', 'unlit'] });
   assert.deepEqual(
     [4, 5].map((y) => windowToneForBox(style, [2, 10 + y, 2], [3, 11 + y, 3], 10)),
     ['amber', 'cool'],
@@ -227,8 +227,8 @@ world odd_extent {
     [36, 36],
   );
   assert.deepEqual(
-    [plain!.windows.indices.length, plain!.windowTones?.cool?.indices.length ?? 0],
-    [72, 0],
+    [plain!.windows.indices.length, plain!.windowTones?.unlit?.indices.length],
+    [0, 72],
   );
   const pos = (bs: readonly { readonly positions: ArrayLike<number> }[]) =>
     bs
@@ -239,7 +239,21 @@ world odd_extent {
         ),
       )
       .sort();
-  assert.deepEqual(pos([mixed!.windows, mixed!.windowTones!.cool!]), pos([plain!.windows]));
+  assert.deepEqual(
+    pos([mixed!.windows, mixed!.windowTones!.cool!]),
+    pos([plain!.windowTones!.unlit!]),
+  );
+  const winMats = (ws?: WindowStyle) =>
+    (parseGlbJson(buildWorldChunkArtifact(trimWorld(ws, [4, 5]), 0, 0).glbBytes).materials ?? [])
+      .filter((m) => m.name?.startsWith('world_window_'))
+      .map((m) => `${m.name}:${Boolean(m.extras?.ashfoxWindowGlow)}`);
+  assert.deepEqual(
+    [winMats(style), winMats()],
+    [
+      ['world_window_glass:true', 'world_window_glass_cool:true'],
+      ['world_window_glass_unlit:false'],
+    ],
+  );
 
   // Voxel GI meta, AGIB round-trip, malformed rejection, decoder contract & slot accounting.
   const span96World = basin('span_96', 96);
