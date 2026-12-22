@@ -17,8 +17,21 @@
 //! - Exponential fog visibility at contrast `c` is `-ln(c) / density` (`None` at `density == 0`).
 //! - Exactly one environment energy source is selected per camera via [`EnvironmentEnergySource`].
 
+pub mod art_direction;
 #[cfg(feature = "render")]
 pub mod render;
+
+pub use art_direction::{
+    ART_DIRECTION_CLEAR_AIR_MIN_M, ART_DIRECTION_SCHEMA_VERSION, ArtDirectionAreaClass,
+    ArtDirectionAreaMasks, ArtDirectionAtmosphere, ArtDirectionAtmosphereLayer,
+    ArtDirectionAtmosphereSample, ArtDirectionBand, ArtDirectionBandId, ArtDirectionColorSpace,
+    ArtDirectionContact, ArtDirectionContract, ArtDirectionMaterialSpec, ArtDirectionMediaKind,
+    ArtDirectionMipSemantics, ArtDirectionMoisture, ArtDirectionStageSpec,
+    ArtDirectionSurfaceSample, ArtDirectionSurfaceState, area_mask_at, evaluate_atmosphere_segment,
+    evaluate_contact_visibility, evaluate_surface_response, linear_luminance,
+    read_art_direction_contract, serialize_art_direction_contract, srgb_to_linear,
+    validate_art_direction_contract,
+};
 
 use ashfox_bevy_foundation::{AssetKey, WORLD_TIME_STAGES, configure_ashfox_sets};
 use bevy::app::{App, Plugin};
@@ -146,7 +159,9 @@ pub enum LookDiagnostic {
 }
 
 /// Canonical diurnal stages matching `ashfox_bevy_foundation::WORLD_TIME_STAGES`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum LookStage {
     /// Dawn transition.
@@ -328,6 +343,8 @@ pub struct LookWorldStateInput {
 pub struct LookManifestSection {
     /// Optional closed `atmosphere` record.
     pub atmosphere: Option<LookAtmosphereInput>,
+    /// Optional canonical Color Script (`artDirection`) contract.
+    pub art_direction: Option<ArtDirectionContract>,
     /// Optional `worldState` look overrides.
     pub world_state: LookWorldStateInput,
 }
@@ -347,18 +364,21 @@ struct RawWorldState {
 struct RawWorldLook {
     atmosphere: Option<LookAtmosphereInput>,
     #[serde(default)]
+    art_direction: Option<ArtDirectionContract>,
+    #[serde(default)]
     world_state: RawWorldState,
 }
 
 impl LookManifestSection {
-    /// Parses and validates `atmosphere` and `worldState` from `.world.json` bytes.
+    /// Parses and validates `atmosphere`, `artDirection`, and `worldState` from `.world.json` bytes.
     ///
-    /// Non-look top-level keys are ignored; `atmosphere` and `timeStages` use closed schemas.
+    /// Non-look top-level keys are ignored; `atmosphere`, `artDirection`, and `timeStages` use closed schemas.
     pub fn from_world_json(bytes: &[u8]) -> Result<Self, LookError> {
         let raw: RawWorldLook = serde_json::from_slice(bytes)?;
         let ws = raw.world_state;
         let section = Self {
             atmosphere: raw.atmosphere,
+            art_direction: raw.art_direction,
             world_state: LookWorldStateInput {
                 default_stage: ws
                     .default_stage
@@ -373,8 +393,11 @@ impl LookManifestSection {
         Ok(section)
     }
 
-    /// Runs strict semantic validation across `atmosphere` and `world_state`.
+    /// Runs strict semantic validation across `atmosphere`, `art_direction`, and `world_state`.
     pub fn validate(&self) -> Result<(), LookError> {
+        if let Some(ref contract) = self.art_direction {
+            validate_art_direction_contract(contract)?;
+        }
         if let Some(ref a) = self.atmosphere {
             if a.preset.trim().is_empty() {
                 return Err(LookError::InvalidType {
@@ -1036,7 +1059,7 @@ fn record_unsupported_diagnostics(atmo: &LookAtmosphereInput, out: &mut Vec<Look
     }
 }
 
-fn check_finite(v: f64, field: &'static str) -> Result<(), LookError> {
+pub(crate) fn check_finite(v: f64, field: &'static str) -> Result<(), LookError> {
     if !v.is_finite() {
         return Err(LookError::NonFinite { field, value: v });
     }
@@ -1051,7 +1074,12 @@ fn check_nonneg(v: f64, field: &'static str) -> Result<(), LookError> {
     Ok(())
 }
 
-fn check_range(v: f64, min: f64, max: f64, field: &'static str) -> Result<(), LookError> {
+pub(crate) fn check_range(
+    v: f64,
+    min: f64,
+    max: f64,
+    field: &'static str,
+) -> Result<(), LookError> {
     check_finite(v, field)?;
     if v < min || v > max {
         return Err(LookError::OutOfRange {
@@ -1064,6 +1092,6 @@ fn check_range(v: f64, min: f64, max: f64, field: &'static str) -> Result<(), Lo
     Ok(())
 }
 
-fn check_vec3_nonneg(v: [f64; 3], field: &'static str) -> Result<(), LookError> {
+pub(crate) fn check_vec3_nonneg(v: [f64; 3], field: &'static str) -> Result<(), LookError> {
     v.into_iter().try_for_each(|c| check_nonneg(c, field))
 }

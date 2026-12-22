@@ -2,8 +2,9 @@
  * Portable linear Color Script and physical look contract (Layer 1 spec SSOT).
  *
  * Sole authority for the muted palette, stable material IDs, ordered linear
- * luminance bands, 70/20/10 area masks, mip semantics, stage lighting and
- * continuous 35 m clear-air atmosphere shared by TypeScript and Rust SDKs.
+ * luminance bands, 70/20/10 area masks, mip semantics, stage lighting,
+ * continuous 40 m clear-air atmosphere, contact visibility and moisture
+ * response shared by TypeScript and Rust SDKs.
  */
 import { WORLD_TIME_STAGES, type WorldTimeStage } from './timeStages.ts';
 import { isWireRecord, wireRecordError, wireRequired, type WireTable } from './wire.ts';
@@ -12,6 +13,7 @@ export type ArtDirectionRgb = readonly [number, number, number];
 export type ArtDirectionBandId = 'roofs' | 'terrain' | 'roads' | 'walls';
 export type ArtDirectionAreaClass = 'primary' | 'secondary' | 'accent';
 export type ArtDirectionSurfaceState = 'dry' | 'wet' | 'water' | 'metal' | 'glass';
+export type ArtDirectionMediaKind = 'authored' | 'clear';
 
 export const ART_DIRECTION_SCHEMA_VERSION = 1 as const;
 export const ART_DIRECTION_BAND_ORDER = Object.freeze([
@@ -35,6 +37,10 @@ export const ART_DIRECTION_AREA_CLASSES = Object.freeze([
   'secondary',
   'accent',
 ] as const satisfies readonly ArtDirectionAreaClass[]);
+export const ART_DIRECTION_MEDIA_KINDS = Object.freeze([
+  'authored',
+  'clear',
+] as const satisfies readonly ArtDirectionMediaKind[]);
 
 export const ART_DIRECTION_COLOR_SPACE = Object.freeze({
   primaries: 'rec709_linear_rgb',
@@ -45,6 +51,7 @@ export const ART_DIRECTION_COLOR_SPACE = Object.freeze({
 export const ART_DIRECTION_UNITS = Object.freeze({
   rgb: 'linear_rec709_0_1',
   radiance: 'linear_rec709_radiance',
+  emission: 'cd_per_m2',
   roughness: 'perceptual_roughness_0_1',
   metallic: 'metallic_0_1',
   coat: 'clearcoat_0_1',
@@ -57,10 +64,16 @@ export const ART_DIRECTION_UNITS = Object.freeze({
   exposureEv100: 'ev100',
   sunLux: 'lux',
   angleDeg: 'degrees',
+  distanceM: 'metres',
   heightM: 'metres',
   rangeM: 'metres',
   clearAirM: 'metres',
   extinctionPerM: 'per_metre',
+  scatterAlbedo: 'fraction_0_1',
+  phaseG: 'hg_asymmetry_unitless',
+  contactVisibility: 'fraction_0_1',
+  moisture: 'fraction_0_1',
+  shelter: 'fraction_0_1',
 } as const);
 
 export const ART_DIRECTION_PRECEDENCE = Object.freeze([
@@ -70,11 +83,22 @@ export const ART_DIRECTION_PRECEDENCE = Object.freeze([
   'artDirection.palette',
 ] as const);
 
+export const ART_DIRECTION_COMBINATION_ORDER = Object.freeze([
+  'dry_base_material',
+  'shelter_attenuated_moisture',
+  'contact_visibility',
+  'direct_and_sky_lighting',
+  'atmosphere_extinction_inscatter',
+  'emission_linear_hdr',
+  'exposure_ev100',
+] as const);
+
 export const ART_DIRECTION_WIRE_NAMES = Object.freeze({
   schemaVersion: 'schemaVersion',
   colorSpace: 'colorSpace',
   units: 'units',
   precedence: 'precedence',
+  combinationOrder: 'combinationOrder',
   luminanceTolerance: 'luminanceTolerance',
   luminanceBands: 'luminanceBands',
   areaMasks: 'areaMasks',
@@ -82,6 +106,8 @@ export const ART_DIRECTION_WIRE_NAMES = Object.freeze({
   palette: 'palette',
   stages: 'stages',
   atmosphere: 'atmosphere',
+  contact: 'contact',
+  moisture: 'moisture',
 } as const);
 
 export const ART_DIRECTION_BOUNDS = Object.freeze({
@@ -90,10 +116,16 @@ export const ART_DIRECTION_BOUNDS = Object.freeze({
   dryRoughnessMin: 0.78,
   dryRoughnessMax: 0.95,
   dryCoatMax: 0,
+  wetRoughnessMin: 0.04,
+  wetRoughnessFloor: 0.12,
+  metalRoughnessMin: 0.04,
+  glassRoughnessMax: 0.25,
+  waterRoughnessMax: 0.3,
+  phaseGAbsMax: 0.99,
   luminanceToleranceMin: 0.08,
   luminanceToleranceMax: 0.12,
   defaultLuminanceTolerance: 0.1,
-  clearAirMinM: 35,
+  clearAirMinM: 40,
   exposureEv100Min: -8,
   exposureEv100Max: 18,
 } as const);
@@ -142,6 +174,8 @@ export interface ArtDirectionStageSpec {
   readonly skyHorizonRadiance: ArtDirectionRgb;
   readonly skyIrradiance: ArtDirectionRgb;
   readonly groundIrradiance: ArtDirectionRgb;
+  readonly directSpectralRatio: ArtDirectionRgb;
+  readonly skySpectralRatio: ArtDirectionRgb;
   readonly exposureEv100: number;
   readonly sunLux: number;
   readonly sunElevationDeg: number;
@@ -154,11 +188,42 @@ export interface ArtDirectionAtmosphereLayer {
   readonly topHeightM: number;
   readonly rangeM: number;
   readonly extinctionPerM: number;
+  readonly scatterAlbedo: number;
+  readonly phaseG: number;
 }
 
 export interface ArtDirectionAtmosphere {
   readonly clearAirM: number;
+  readonly mediaKind: ArtDirectionMediaKind;
   readonly layers: readonly ArtDirectionAtmosphereLayer[];
+}
+
+export interface ArtDirectionAtmosphereSample {
+  readonly opticalDepth: number;
+  readonly transmittance: number;
+  readonly inScatterWeight: number;
+}
+
+export interface ArtDirectionContact {
+  readonly minVisibility: number;
+  readonly maxDistanceM: number;
+  readonly minScaleM: number;
+  readonly referenceScaleM: number;
+}
+
+export interface ArtDirectionMoisture {
+  readonly albedoDarkening: number;
+  readonly roughnessDrop: number;
+  readonly wetRoughnessFloor: number;
+  readonly wetCoatMax: number;
+  readonly shelterDryCutoff: number;
+}
+
+export interface ArtDirectionSurfaceSample {
+  readonly effectiveWetness: number;
+  readonly albedoLinear: ArtDirectionRgb;
+  readonly roughness: number;
+  readonly coat: number;
 }
 
 export interface ArtDirectionContract {
@@ -166,6 +231,7 @@ export interface ArtDirectionContract {
   readonly colorSpace: typeof ART_DIRECTION_COLOR_SPACE;
   readonly units: typeof ART_DIRECTION_UNITS;
   readonly precedence: typeof ART_DIRECTION_PRECEDENCE;
+  readonly combinationOrder: typeof ART_DIRECTION_COMBINATION_ORDER;
   readonly luminanceTolerance: number;
   readonly luminanceBands: Readonly<Record<ArtDirectionBandId, ArtDirectionBand>>;
   readonly areaMasks: ArtDirectionAreaMasks;
@@ -173,6 +239,8 @@ export interface ArtDirectionContract {
   readonly palette: readonly ArtDirectionMaterialSpec[];
   readonly stages: Readonly<Record<WorldTimeStage, ArtDirectionStageSpec>>;
   readonly atmosphere: ArtDirectionAtmosphere;
+  readonly contact: ArtDirectionContact;
+  readonly moisture: ArtDirectionMoisture;
 }
 
 const ZERO_RGB: ArtDirectionRgb = Object.freeze([0, 0, 0] as const);
@@ -270,6 +338,19 @@ export const ART_DIRECTION_MIP_SEMANTICS: ArtDirectionMipSemantics = Object.free
   requiresCompleteChain: true,
 });
 
+const round12 = (value: number): number => Math.round(value * 1e12) / 1e12;
+
+const normalizeRatio = (rgb: ArtDirectionRgb): ArtDirectionRgb => {
+  const maxC = Math.max(rgb[0], rgb[1], rgb[2]);
+  return maxC === 0
+    ? ZERO_RGB
+    : Object.freeze([
+        round12(rgb[0] / maxC),
+        round12(rgb[1] / maxC),
+        round12(rgb[2] / maxC),
+      ] as const);
+};
+
 export const ART_DIRECTION_STAGES: Readonly<Record<WorldTimeStage, ArtDirectionStageSpec>> =
   Object.freeze({
     dawn: Object.freeze({
@@ -277,6 +358,8 @@ export const ART_DIRECTION_STAGES: Readonly<Record<WorldTimeStage, ArtDirectionS
       skyHorizonRadiance: Object.freeze([0.62, 0.44, 0.34] as const),
       skyIrradiance: Object.freeze([0.24, 0.28, 0.42] as const),
       groundIrradiance: Object.freeze([0.22, 0.17, 0.12] as const),
+      directSpectralRatio: Object.freeze([1, 0.72, 0.46] as const),
+      skySpectralRatio: normalizeRatio([0.24, 0.28, 0.42]),
       exposureEv100: 8.2,
       sunLux: 1800,
       sunElevationDeg: 8,
@@ -287,6 +370,8 @@ export const ART_DIRECTION_STAGES: Readonly<Record<WorldTimeStage, ArtDirectionS
       skyHorizonRadiance: Object.freeze([0.62, 0.7, 0.78] as const),
       skyIrradiance: Object.freeze([0.36, 0.42, 0.52] as const),
       groundIrradiance: Object.freeze([0.32, 0.27, 0.21] as const),
+      directSpectralRatio: Object.freeze([1, 0.96, 0.9] as const),
+      skySpectralRatio: normalizeRatio([0.36, 0.42, 0.52]),
       exposureEv100: 9.7,
       sunLux: 10000,
       sunElevationDeg: 52,
@@ -297,6 +382,8 @@ export const ART_DIRECTION_STAGES: Readonly<Record<WorldTimeStage, ArtDirectionS
       skyHorizonRadiance: Object.freeze([0.78, 0.52, 0.3] as const),
       skyIrradiance: Object.freeze([0.26, 0.34, 0.52] as const),
       groundIrradiance: Object.freeze([0.34, 0.24, 0.15] as const),
+      directSpectralRatio: Object.freeze([1, 0.64, 0.34] as const),
+      skySpectralRatio: normalizeRatio([0.26, 0.34, 0.52]),
       exposureEv100: 8.8,
       sunLux: 4200,
       sunElevationDeg: 18,
@@ -307,6 +394,8 @@ export const ART_DIRECTION_STAGES: Readonly<Record<WorldTimeStage, ArtDirectionS
       skyHorizonRadiance: Object.freeze([0.032, 0.048, 0.088] as const),
       skyIrradiance: Object.freeze([0.04, 0.06, 0.11] as const),
       groundIrradiance: Object.freeze([0.028, 0.024, 0.02] as const),
+      directSpectralRatio: Object.freeze([0.76, 0.84, 1] as const),
+      skySpectralRatio: normalizeRatio([0.04, 0.06, 0.11]),
       exposureEv100: 4.0,
       sunLux: 120,
       sunElevationDeg: 24,
@@ -315,7 +404,8 @@ export const ART_DIRECTION_STAGES: Readonly<Record<WorldTimeStage, ArtDirectionS
   });
 
 export const ART_DIRECTION_ATMOSPHERE: ArtDirectionAtmosphere = Object.freeze({
-  clearAirM: 35,
+  clearAirM: 40,
+  mediaKind: 'authored',
   layers: Object.freeze([
     Object.freeze({
       id: 'valley_haze',
@@ -323,6 +413,8 @@ export const ART_DIRECTION_ATMOSPHERE: ArtDirectionAtmosphere = Object.freeze({
       topHeightM: 80,
       rangeM: 600,
       extinctionPerM: 0.0018,
+      scatterAlbedo: 0.85,
+      phaseG: 0.62,
     }),
     Object.freeze({
       id: 'boundary_air',
@@ -330,8 +422,25 @@ export const ART_DIRECTION_ATMOSPHERE: ArtDirectionAtmosphere = Object.freeze({
       topHeightM: 400,
       rangeM: 1800,
       extinctionPerM: 0.0007,
+      scatterAlbedo: 0.9,
+      phaseG: 0.25,
     }),
   ]),
+});
+
+export const ART_DIRECTION_CONTACT: ArtDirectionContact = Object.freeze({
+  minVisibility: 0.35,
+  maxDistanceM: 80,
+  minScaleM: 0.1,
+  referenceScaleM: 1,
+});
+
+export const ART_DIRECTION_MOISTURE: ArtDirectionMoisture = Object.freeze({
+  albedoDarkening: 0.42,
+  roughnessDrop: 0.65,
+  wetRoughnessFloor: ART_DIRECTION_BOUNDS.wetRoughnessFloor,
+  wetCoatMax: 0.7,
+  shelterDryCutoff: 0.02,
 });
 
 export const DEFAULT_ART_DIRECTION_CONTRACT: ArtDirectionContract = Object.freeze({
@@ -339,6 +448,7 @@ export const DEFAULT_ART_DIRECTION_CONTRACT: ArtDirectionContract = Object.freez
   colorSpace: ART_DIRECTION_COLOR_SPACE,
   units: ART_DIRECTION_UNITS,
   precedence: ART_DIRECTION_PRECEDENCE,
+  combinationOrder: ART_DIRECTION_COMBINATION_ORDER,
   luminanceTolerance: ART_DIRECTION_BOUNDS.defaultLuminanceTolerance,
   luminanceBands: ART_DIRECTION_LUMINANCE_BANDS,
   areaMasks: ART_DIRECTION_AREA_MASKS,
@@ -346,6 +456,8 @@ export const DEFAULT_ART_DIRECTION_CONTRACT: ArtDirectionContract = Object.freez
   palette: ART_DIRECTION_PALETTE,
   stages: ART_DIRECTION_STAGES,
   atmosphere: ART_DIRECTION_ATMOSPHERE,
+  contact: ART_DIRECTION_CONTACT,
+  moisture: ART_DIRECTION_MOISTURE,
 });
 
 const CONTRACT_WIRE = {
@@ -353,6 +465,7 @@ const CONTRACT_WIRE = {
   colorSpace: wireRequired('record'),
   units: wireRequired('record'),
   precedence: wireRequired('texts'),
+  combinationOrder: wireRequired('texts'),
   luminanceTolerance: wireRequired('positive'),
   luminanceBands: wireRequired('record'),
   areaMasks: wireRequired('record'),
@@ -360,15 +473,11 @@ const CONTRACT_WIRE = {
   palette: wireRequired('list'),
   stages: wireRequired('record'),
   atmosphere: wireRequired('record'),
+  contact: wireRequired('record'),
+  moisture: wireRequired('record'),
 } as const satisfies WireTable;
 
 const BAND_WIRE = { min: wireRequired('nonneg'), max: wireRequired('positive') } as const;
-const AREA_WIRE = {
-  primary: wireRequired('positive'),
-  secondary: wireRequired('positive'),
-  accent: wireRequired('positive'),
-  tileSpan: wireRequired('const', 10),
-} as const;
 const MATERIAL_WIRE = {
   id: wireRequired('text'),
   index: wireRequired('index'),
@@ -389,6 +498,8 @@ const STAGE_WIRE = {
   skyHorizonRadiance: wireRequired('vec3'),
   skyIrradiance: wireRequired('vec3'),
   groundIrradiance: wireRequired('vec3'),
+  directSpectralRatio: wireRequired('vec3'),
+  skySpectralRatio: wireRequired('vec3'),
   exposureEv100: wireRequired('finite'),
   sunLux: wireRequired('nonneg'),
   sunElevationDeg: wireRequired('finite'),
@@ -400,20 +511,26 @@ const LAYER_WIRE = {
   topHeightM: wireRequired('positive'),
   rangeM: wireRequired('positive'),
   extinctionPerM: wireRequired('nonneg'),
+  scatterAlbedo: wireRequired('nonneg'),
+  phaseG: wireRequired('finite'),
 } as const;
 const ATMOSPHERE_WIRE = {
   clearAirM: wireRequired('nonneg'),
+  mediaKind: wireRequired('enum', [...ART_DIRECTION_MEDIA_KINDS]),
   layers: wireRequired('list'),
 } as const;
-const MIP_WIRE = {
-  baseColor: wireRequired('const', 'linear_box_decode_once'),
-  normal: wireRequired('const', 'unit_vector_renormalize_toksvig'),
-  roughness: wireRequired('const', 'toksvig_variance_convolved_perceptual'),
-  metallic: wireRequired('const', 'linear_box'),
-  emissive: wireRequired('const', 'linear_hdr_box'),
-  alpha: wireRequired('const', 'coverage_preserving_mips'),
-  maxLevelRule: wireRequired('const', 'floor_log2_max_dim'),
-  requiresCompleteChain: wireRequired('flag'),
+const CONTACT_WIRE = {
+  minVisibility: wireRequired('nonneg'),
+  maxDistanceM: wireRequired('positive'),
+  minScaleM: wireRequired('positive'),
+  referenceScaleM: wireRequired('positive'),
+} as const;
+const MOISTURE_WIRE = {
+  albedoDarkening: wireRequired('nonneg'),
+  roughnessDrop: wireRequired('nonneg'),
+  wetRoughnessFloor: wireRequired('nonneg'),
+  wetCoatMax: wireRequired('nonneg'),
+  shelterDryCutoff: wireRequired('nonneg'),
 } as const;
 
 const PALETTE_BY_ID = new Map<string, ArtDirectionMaterialSpec>(
@@ -464,19 +581,24 @@ const checkOptics = (
   const b = ART_DIRECTION_BOUNDS;
   if (state === 'glass' || state === 'water') {
     checkVec3Range(albedo, 0, 1, `${id}.albedoLinear`);
-    checkRange(roughness, 0, state === 'glass' ? 0.25 : 0.3, `${id}.roughness`);
+    checkRange(
+      roughness,
+      0,
+      state === 'glass' ? b.glassRoughnessMax : b.waterRoughnessMax,
+      `${id}.roughness`,
+    );
     if (transmission <= 0) fail(`${id}.transmission must be > 0`);
     return;
   }
   if (metallic === 0) {
     checkVec3Range(albedo, b.nonmetalAlbedoMin, b.nonmetalAlbedoMax, `${id}.albedoLinear`);
-    const minR = state === 'dry' ? b.dryRoughnessMin : 0.04;
+    const minR = state === 'dry' ? b.dryRoughnessMin : b.wetRoughnessMin;
     checkRange(roughness, minR, b.dryRoughnessMax, `${id}.roughness`);
     if (state === 'dry' && coat > b.dryCoatMax) fail(`${id}.coat must be 0 on dry nonmetal`);
     return;
   }
   checkVec3Range(albedo, b.nonmetalAlbedoMin, 1, `${id}.albedoLinear`);
-  checkRange(roughness, 0.04, 1, `${id}.roughness`);
+  checkRange(roughness, b.metalRoughnessMin, 1, `${id}.roughness`);
   if (metallic < 1) {
     checkVec3Range(
       albedo.map((c) => c * (1 - metallic)),
@@ -501,30 +623,143 @@ export const linearLuminance = (rgb: ArtDirectionRgb): number => {
   return wr * rgb[0] + wg * rgb[1] + wb * rgb[2];
 };
 
-/** Deterministic 70/20/10 mask class over a 10x10 repeating tile (zero seed/RNG). */
+const AREA_SLOTS = ART_DIRECTION_AREA_MASKS.tileSpan ** 2;
+const AREA_PRIMARY_END = Math.round(ART_DIRECTION_AREA_MASKS.primary * AREA_SLOTS);
+const AREA_SECONDARY_END =
+  AREA_PRIMARY_END + Math.round(ART_DIRECTION_AREA_MASKS.secondary * AREA_SLOTS);
+
+/** Deterministic 70/20/10 mask class derived from `ART_DIRECTION_AREA_MASKS` (zero seed/RNG). */
 export const artDirectionAreaMaskAt = (x: number, y: number): ArtDirectionAreaClass => {
   if (!Number.isInteger(x) || !Number.isInteger(y)) fail('area mask coordinates must be integers');
-  const slot = (((y * 10 + x) % 100) + 100) % 100;
-  return slot < 70 ? 'primary' : slot < 90 ? 'secondary' : 'accent';
+  const span = ART_DIRECTION_AREA_MASKS.tileSpan;
+  const slot = (((y * span + x) % AREA_SLOTS) + AREA_SLOTS) % AREA_SLOTS;
+  return slot < AREA_PRIMARY_END ? 'primary' : slot < AREA_SECONDARY_END ? 'secondary' : 'accent';
 };
 
-/** Optical depth through continuous atmospheric layers with 35 m clear near air. */
-export const atmosphereOpticalDepth = (
+const smoothstep01 = (t: number): number => {
+  const c = t < 0 ? 0 : t > 1 ? 1 : t;
+  return c * c * (3 - 2 * c);
+};
+
+const hgPhase = (cosTheta: number, g: number): number => {
+  const g2 = g * g;
+  return (1 - g2) / (4 * Math.PI * (1 + g2 - 2 * g * cosTheta) ** 1.5);
+};
+
+const layerPathLengthM = (
+  layer: ArtDirectionAtmosphereLayer,
+  clearAirM: number,
+  distanceM: number,
+  startHeightM: number,
+  endHeightM: number,
+): number => {
+  const dh = endHeightM - startHeightM;
+  if (dh === 0) {
+    return startHeightM >= layer.baseHeightM && startHeightM <= layer.topHeightM
+      ? Math.min(distanceM - clearAirM, layer.rangeM)
+      : 0;
+  }
+  const t0 = (layer.baseHeightM - startHeightM) / dh;
+  const t1 = (layer.topHeightM - startHeightM) / dh;
+  const lo = Math.max(clearAirM, Math.min(t0, t1) * distanceM);
+  const hi = Math.min(distanceM, Math.max(t0, t1) * distanceM);
+  return hi > lo ? Math.min(hi - lo, layer.rangeM) : 0;
+};
+
+/** Exact piecewise integrated extinction and Henyey-Greenstein in-scatter with clear near air. */
+export const evaluateAtmosphereSegment = (
   atmo: ArtDirectionAtmosphere,
   distanceM: number,
-  heightM: number,
-): number => {
+  startHeightM: number,
+  endHeightM: number = startHeightM,
+  cosTheta: number = 1,
+): ArtDirectionAtmosphereSample => {
   checkRange(distanceM, 0, Number.MAX_VALUE, 'distanceM');
-  if (!Number.isFinite(heightM)) fail('heightM must be finite');
-  if (distanceM <= atmo.clearAirM) return 0;
-  const effectiveM = distanceM - atmo.clearAirM;
-  let depth = 0;
+  if (!Number.isFinite(startHeightM) || !Number.isFinite(endHeightM)) {
+    fail('heights must be finite');
+  }
+  checkRange(cosTheta, -1, 1, 'cosTheta');
+  if (atmo.mediaKind === 'clear' || distanceM <= atmo.clearAirM) {
+    return { opticalDepth: 0, transmittance: 1, inScatterWeight: 0 };
+  }
+  let opticalDepth = 0;
+  let scatterSum = 0;
   for (const layer of atmo.layers) {
-    if (heightM >= layer.baseHeightM && heightM <= layer.topHeightM) {
-      depth += Math.min(effectiveM, layer.rangeM) * layer.extinctionPerM;
+    const segM = layerPathLengthM(layer, atmo.clearAirM, distanceM, startHeightM, endHeightM);
+    const tau = segM * layer.extinctionPerM;
+    if (tau > 0) {
+      opticalDepth += tau;
+      scatterSum += tau * layer.scatterAlbedo * hgPhase(cosTheta, layer.phaseG);
     }
   }
-  return depth;
+  if (opticalDepth === 0) return { opticalDepth: 0, transmittance: 1, inScatterWeight: 0 };
+  const transmittance = Math.exp(-opticalDepth);
+  return {
+    opticalDepth,
+    transmittance,
+    inScatterWeight: (scatterSum / opticalDepth) * (1 - transmittance),
+  };
+};
+
+/** Smooth contact visibility attenuation vs distance and resolved feature scale. */
+export const evaluateContactVisibility = (
+  contact: ArtDirectionContact,
+  distanceM: number,
+  scaleM: number,
+): number => {
+  checkRange(distanceM, 0, Number.MAX_VALUE, 'distanceM');
+  if (!Number.isFinite(scaleM) || scaleM <= 0) fail('scaleM must be finite and > 0');
+  const distFade = 1 - smoothstep01(distanceM / contact.maxDistanceM);
+  const scaleSpan = contact.referenceScaleM - contact.minScaleM;
+  const scaleWeight = smoothstep01((scaleM - contact.minScaleM) / scaleSpan);
+  return 1 - (1 - contact.minVisibility) * distFade * scaleWeight;
+};
+
+/** Applies shelter-attenuated moisture response on a material following combinationOrder. */
+export const evaluateSurfaceResponse = (
+  moisture: ArtDirectionMoisture,
+  mat: ArtDirectionMaterialSpec,
+  localMoisture: number,
+  skyExposure: number,
+): ArtDirectionSurfaceSample => {
+  checkRange(localMoisture, 0, 1, 'localMoisture');
+  checkRange(skyExposure, 0, 1, 'skyExposure');
+  if (skyExposure <= moisture.shelterDryCutoff || localMoisture === 0) {
+    return {
+      effectiveWetness: 0,
+      albedoLinear: [mat.albedoLinear[0], mat.albedoLinear[1], mat.albedoLinear[2]],
+      roughness: mat.roughness,
+      coat: mat.coat,
+    };
+  }
+  const shelterFactor = (skyExposure - moisture.shelterDryCutoff) / (1 - moisture.shelterDryCutoff);
+  const effectiveWetness = localMoisture * shelterFactor;
+  if (mat.surfaceState === 'glass' || mat.surfaceState === 'water') {
+    return {
+      effectiveWetness,
+      albedoLinear: [mat.albedoLinear[0], mat.albedoLinear[1], mat.albedoLinear[2]],
+      roughness: mat.roughness,
+      coat: mat.coat,
+    };
+  }
+  const darken = 1 - effectiveWetness * moisture.albedoDarkening * (1 - mat.metallic);
+  const wetRough = Math.max(
+    moisture.wetRoughnessFloor,
+    mat.roughness * (1 - moisture.roughnessDrop),
+  );
+  const roughness = mat.roughness + (wetRough - mat.roughness) * effectiveWetness;
+  const coatTarget = Math.max(mat.coat, moisture.wetCoatMax * (1 - mat.metallic));
+  const coat = mat.coat + (coatTarget - mat.coat) * effectiveWetness;
+  return {
+    effectiveWetness,
+    albedoLinear: [
+      mat.albedoLinear[0] * darken,
+      mat.albedoLinear[1] * darken,
+      mat.albedoLinear[2] * darken,
+    ],
+    roughness,
+    coat,
+  };
 };
 
 const checkExactTable = (
@@ -626,6 +861,34 @@ export const validateArtDirectionMaterial = (
   };
 };
 
+const checkExactStringList = (got: unknown, expected: readonly string[], label: string): void => {
+  const list = got as readonly unknown[];
+  if (list.length !== expected.length || expected.some((item, i) => list[i] !== item)) {
+    fail(`${label} mismatch`);
+  }
+};
+
+const checkSpectralRatio = (
+  vec: ArtDirectionRgb,
+  source: ArtDirectionRgb | null,
+  label: string,
+): void => {
+  checkVec3Range(vec, 0, 1, label);
+  const maxC = Math.max(vec[0], vec[1], vec[2]);
+  if (source === null) {
+    if (maxC !== 0 && Math.abs(maxC - 1) > 1e-6) fail(`${label} must normalize max channel to 1`);
+    return;
+  }
+  const srcMax = Math.max(source[0], source[1], source[2]);
+  if (srcMax === 0) {
+    if (maxC !== 0) fail(`${label} must be [0, 0, 0] when source is zero`);
+    return;
+  }
+  for (let i = 0; i < 3; i += 1) {
+    if (Math.abs(vec[i] - source[i] / srcMax) > 1e-6) fail(`${label} mismatch with irradiance`);
+  }
+};
+
 const readStage = (raw: unknown, stage: WorldTimeStage): ArtDirectionStageSpec => {
   const s = checkRecord(raw, STAGE_WIRE, `stages.${stage}`);
   const readRad = (key: string): ArtDirectionRgb => {
@@ -633,6 +896,11 @@ const readStage = (raw: unknown, stage: WorldTimeStage): ArtDirectionStageSpec =
     checkVec3Range(vec, 0, Number.MAX_VALUE, `stages.${stage}.${key}`);
     return vec;
   };
+  const skyIrradiance = readRad('skyIrradiance');
+  const directSpectralRatio = asVec3(s.directSpectralRatio, `stages.${stage}.directSpectralRatio`);
+  const skySpectralRatio = asVec3(s.skySpectralRatio, `stages.${stage}.skySpectralRatio`);
+  checkSpectralRatio(directSpectralRatio, null, `stages.${stage}.directSpectralRatio`);
+  checkSpectralRatio(skySpectralRatio, skyIrradiance, `stages.${stage}.skySpectralRatio`);
   const exposureEv100 = Number(s.exposureEv100);
   const sunElevationDeg = Number(s.sunElevationDeg);
   const sunAzimuthDeg = Number(s.sunAzimuthDeg);
@@ -647,8 +915,10 @@ const readStage = (raw: unknown, stage: WorldTimeStage): ArtDirectionStageSpec =
   return {
     skyZenithRadiance: readRad('skyZenithRadiance'),
     skyHorizonRadiance: readRad('skyHorizonRadiance'),
-    skyIrradiance: readRad('skyIrradiance'),
+    skyIrradiance,
     groundIrradiance: readRad('groundIrradiance'),
+    directSpectralRatio,
+    skySpectralRatio,
     exposureEv100,
     sunLux: Number(s.sunLux),
     sunElevationDeg,
@@ -676,26 +946,68 @@ const readAtmosphere = (value: unknown): ArtDirectionAtmosphere => {
   if (clearAirM < ART_DIRECTION_BOUNDS.clearAirMinM) {
     fail(`atmosphere.clearAirM must be >= ${ART_DIRECTION_BOUNDS.clearAirMinM}`);
   }
+  const mediaKind = String(a.mediaKind) as ArtDirectionMediaKind;
   const rawLayers = a.layers as readonly unknown[];
-  if (rawLayers.length === 0) fail('atmosphere.layers must be non-empty');
+  if (mediaKind === 'clear') {
+    if (rawLayers.length !== 0) fail('atmosphere.layers must be empty when mediaKind is clear');
+    return { clearAirM, mediaKind, layers: [] };
+  }
+  if (rawLayers.length === 0)
+    fail('atmosphere.layers must be non-empty when mediaKind is authored');
   let prevTop = 0;
   const layers = rawLayers.map((raw, i) => {
     const l = checkRecord(raw, LAYER_WIRE, `atmosphere.layers[${i}]`);
     const baseHeightM = Number(l.baseHeightM);
     const topHeightM = Number(l.topHeightM);
+    const scatterAlbedo = Number(l.scatterAlbedo);
+    const phaseG = Number(l.phaseG);
     if (topHeightM <= baseHeightM)
       fail(`atmosphere.layers[${i}] topHeightM must exceed baseHeightM`);
     if (i > 0 && baseHeightM > prevTop) fail(`atmosphere.layers[${i}] leaves a vertical gap`);
-    prevTop = topHeightM;
+    checkRange(scatterAlbedo, 0, 1, `atmosphere.layers[${i}].scatterAlbedo`);
+    checkRange(
+      phaseG,
+      -ART_DIRECTION_BOUNDS.phaseGAbsMax,
+      ART_DIRECTION_BOUNDS.phaseGAbsMax,
+      `atmosphere.layers[${i}].phaseG`,
+    );
+    prevTop = Math.max(prevTop, topHeightM);
     return {
       id: String(l.id),
       baseHeightM,
       topHeightM,
       rangeM: Number(l.rangeM),
       extinctionPerM: Number(l.extinctionPerM),
+      scatterAlbedo,
+      phaseG,
     };
   });
-  return { clearAirM, layers };
+  return { clearAirM, mediaKind, layers };
+};
+
+const readContact = (value: unknown): ArtDirectionContact => {
+  const c = checkRecord(value, CONTACT_WIRE, 'contact');
+  const minVisibility = Number(c.minVisibility);
+  const minScaleM = Number(c.minScaleM);
+  const referenceScaleM = Number(c.referenceScaleM);
+  checkRange(minVisibility, 0, 1, 'contact.minVisibility');
+  if (referenceScaleM <= minScaleM) fail('contact.referenceScaleM must exceed minScaleM');
+  return { minVisibility, maxDistanceM: Number(c.maxDistanceM), minScaleM, referenceScaleM };
+};
+
+const readMoisture = (value: unknown): ArtDirectionMoisture => {
+  const m = checkRecord(value, MOISTURE_WIRE, 'moisture');
+  const albedoDarkening = Number(m.albedoDarkening);
+  const roughnessDrop = Number(m.roughnessDrop);
+  const wetRoughnessFloor = Number(m.wetRoughnessFloor);
+  const wetCoatMax = Number(m.wetCoatMax);
+  const shelterDryCutoff = Number(m.shelterDryCutoff);
+  checkRange(albedoDarkening, 0, 1, 'moisture.albedoDarkening');
+  checkRange(roughnessDrop, 0, 1, 'moisture.roughnessDrop');
+  checkRange(wetRoughnessFloor, 0, 1, 'moisture.wetRoughnessFloor');
+  checkRange(wetCoatMax, 0, 1, 'moisture.wetCoatMax');
+  if (shelterDryCutoff >= 1) fail('moisture.shelterDryCutoff must be < 1');
+  return { albedoDarkening, roughnessDrop, wetRoughnessFloor, wetCoatMax, shelterDryCutoff };
 };
 
 /** Fail-closed parser for the canonical `artDirection` manifest section. */
@@ -703,13 +1015,12 @@ export const readArtDirectionContract = (value: unknown): ArtDirectionContract =
   const doc = checkRecord(value, CONTRACT_WIRE, 'artDirection');
   checkExactTable(doc.colorSpace, ART_DIRECTION_COLOR_SPACE, 'artDirection.colorSpace');
   checkExactTable(doc.units, ART_DIRECTION_UNITS, 'artDirection.units');
-  const prec = doc.precedence as readonly unknown[];
-  if (
-    prec.length !== ART_DIRECTION_PRECEDENCE.length ||
-    ART_DIRECTION_PRECEDENCE.some((p, i) => prec[i] !== p)
-  ) {
-    fail('artDirection.precedence mismatch');
-  }
+  checkExactStringList(doc.precedence, ART_DIRECTION_PRECEDENCE, 'artDirection.precedence');
+  checkExactStringList(
+    doc.combinationOrder,
+    ART_DIRECTION_COMBINATION_ORDER,
+    'artDirection.combinationOrder',
+  );
   const tol = Number(doc.luminanceTolerance);
   checkRange(
     tol,
@@ -718,15 +1029,12 @@ export const readArtDirectionContract = (value: unknown): ArtDirectionContract =
     'artDirection.luminanceTolerance',
   );
   const bands = checkBands(doc.luminanceBands);
-  const masks = checkRecord(doc.areaMasks, AREA_WIRE, 'artDirection.areaMasks');
-  const primary = Number(masks.primary);
-  const secondary = Number(masks.secondary);
-  const accent = Number(masks.accent);
-  if (Math.abs(primary + secondary + accent - 1) > 1e-6)
-    fail('artDirection.areaMasks must sum to 1');
-  const mip = checkRecord(doc.mipSemantics, MIP_WIRE, 'artDirection.mipSemantics');
-  if (mip.requiresCompleteChain !== true)
-    fail('artDirection.mipSemantics.requiresCompleteChain must be true');
+  checkExactTable(doc.areaMasks, { ...ART_DIRECTION_AREA_MASKS }, 'artDirection.areaMasks');
+  checkExactTable(
+    doc.mipSemantics,
+    { ...ART_DIRECTION_MIP_SEMANTICS },
+    'artDirection.mipSemantics',
+  );
   const rawPalette = doc.palette as readonly unknown[];
   if (rawPalette.length !== ART_DIRECTION_PALETTE.length)
     fail('artDirection.palette length mismatch');
@@ -742,13 +1050,16 @@ export const readArtDirectionContract = (value: unknown): ArtDirectionContract =
     colorSpace: ART_DIRECTION_COLOR_SPACE,
     units: ART_DIRECTION_UNITS,
     precedence: ART_DIRECTION_PRECEDENCE,
+    combinationOrder: ART_DIRECTION_COMBINATION_ORDER,
     luminanceTolerance: tol,
     luminanceBands: bands,
-    areaMasks: { primary, secondary, accent, tileSpan: 10 },
+    areaMasks: ART_DIRECTION_AREA_MASKS,
     mipSemantics: ART_DIRECTION_MIP_SEMANTICS,
     palette,
     stages: readStages(doc.stages),
     atmosphere: readAtmosphere(doc.atmosphere),
+    contact: readContact(doc.contact),
+    moisture: readMoisture(doc.moisture),
   };
 };
 
@@ -785,10 +1096,18 @@ export const ART_DIRECTION_VECTORS = Object.freeze({
   expectedWire: Object.freeze({
     srgb128Linear: 0.21586050011389926,
     maskCounts100: Object.freeze({ primary: 70, secondary: 20, accent: 10 }),
-    opticalDepth35m: 0,
-    opticalDepth135mAt10m: 0.18,
+    opticalDepth40m: 0,
+    opticalDepth40_01mAt10m: 0.000018,
+    opticalDepth140mAt10m: 0.18,
+    opticalDepth140mAt70m: 0.25,
+    opticalDepth140mAt200m: 0.07,
+    opticalDepthSlant0To160At200m: 0.1955,
+    contactMid: 0.675,
+    wetWallStoneAlbedo: Object.freeze([0.2436, 0.2436, 0.232] as const),
+    wetWallStoneRoughness: 0.2975,
     noonExposureEv100: 9.7,
     noonSunLux: 10000,
-    clearAirM: 35,
+    clearAirM: 40,
+    tolerances: Object.freeze({ float: 1e-12, ratio: 1e-6 }),
   }),
 });
