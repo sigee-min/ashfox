@@ -8,15 +8,15 @@ import type { LinearTriple } from '../procedural/contract';
 import { fract, mixRgb, periodicFbm2, periodicVoronoi2 } from '../procedural/noise';
 import { compileStructuredMaterial, sampleDenseGrass, type MaterialContext } from './materials';
 import {
-  DRY_ROUGHNESS_MAX,
-  DRY_ROUGHNESS_MIN,
   ROUGHNESS_REF,
   c4Fbm2,
+  clampDryReflectance,
   clampDryRoughness,
   classifyMaterialSymmetry,
   evalVoronoiGrid,
-  finalizeRgb,
+  getRampMeta,
   getVoronoiGrid,
+  isDryNonmetal,
   quantizeRgb,
   scaleRgb,
   type MaterialSample,
@@ -659,7 +659,8 @@ interface SurfaceControls {
   readonly rgbMid: LinearTriple | undefined;
   readonly contrastScale: number;
   readonly quantizeSteps: number;
-  readonly clampDryNonmetal?: boolean;
+  readonly clampDryRoughness?: boolean;
+  readonly clampDryRgb?: boolean;
 }
 
 const scaleRgbContrast = (
@@ -682,11 +683,11 @@ const applySurfaceControls = (sample: MaterialSample, c: SurfaceControls): Mater
   const rawRgb = c.rgbMid
     ? scaleRgbContrast(sample.rgb, c.rgbMid, c.contrastScale, c.quantizeSteps)
     : sample.rgb;
-  const rgb = c.clampDryNonmetal ? finalizeRgb(rawRgb[0], rawRgb[1], rawRgb[2], false, 0) : rawRgb;
+  const rgb = c.clampDryRgb ? clampDryReflectance(rawRgb) : rawRgb;
   const scaledR = clamp01(
     (c.roughBase + height * c.roughFromHeight) * (sample.roughness / ROUGHNESS_REF),
   );
-  const roughness = c.clampDryNonmetal ? clampDryRoughness(scaledR) : scaledR;
+  const roughness = c.clampDryRoughness ? clampDryRoughness(scaledR) : scaledR;
   return { height, rgb, roughness };
 };
 
@@ -730,6 +731,45 @@ const compileStructuredWithControls = (
   };
 };
 
+interface OverhangOutputPolicy {
+  readonly metallic: number;
+  readonly contrastScale: number;
+  readonly quantizeSteps: number;
+  readonly turfMidRgb: LinearTriple | undefined;
+  readonly underMidRgb: LinearTriple | undefined;
+  readonly turfDryRgb: boolean;
+  readonly soilDryRgb: boolean;
+  readonly mixNonNeutral: boolean;
+}
+
+const resolveOverhangOutput = (
+  height: number,
+  rgb: LinearTriple,
+  roughness: number,
+  mask: number,
+  policy: OverhangOutputPolicy,
+): MaterialSample => {
+  let outH = height;
+  let outRgb = rgb;
+  if (policy.contrastScale !== 1) {
+    outH = clamp01(0.5 + (height - 0.5) * policy.contrastScale);
+    const midRgb =
+      mask >= 1
+        ? policy.turfMidRgb!
+        : mask <= 0
+          ? policy.underMidRgb!
+          : mixRgb(policy.underMidRgb!, policy.turfMidRgb!, mask);
+    outRgb = scaleRgbContrast(rgb, midRgb, policy.contrastScale, policy.quantizeSteps);
+  }
+  const clampRgb =
+    mask >= 1
+      ? policy.turfDryRgb
+      : mask <= 0
+        ? policy.soilDryRgb
+        : policy.mixNonNeutral && isDryNonmetal(policy.metallic, roughness);
+  return { height: outH, rgb: clampRgb ? clampDryReflectance(outRgb) : outRgb, roughness };
+};
+
 const buildOverhangSampler = (
   layers: readonly Layer[],
   overhangIdx: number,
@@ -740,6 +780,8 @@ const buildOverhangSampler = (
   const { colors, quantizeSteps } = baseCtx;
   const overhangLayer = layers[overhangIdx]!;
   const overhangSeed = recipe.seed + overhangIdx * 103;
+  const isNeutral = getRampMeta(colors).isNeutralMultiplier;
+  const turfDryRough = isDryNonmetal(recipe.metallic, recipe.roughness.base);
   const turfControls: SurfaceControls = {
     contrast: recipe.contrast,
     roughBase: recipe.roughness.base,
@@ -747,29 +789,31 @@ const buildOverhangSampler = (
     rgbMid: undefined,
     contrastScale: 1,
     quantizeSteps,
-    clampDryNonmetal:
-      recipe.metallic === 0 &&
-      recipe.roughness.base >= DRY_ROUGHNESS_MIN &&
-      recipe.roughness.base <= DRY_ROUGHNESS_MAX,
+    clampDryRoughness: turfDryRough,
   };
   const turfLayer = layers.find((l) => l.kernel === 'turf');
-  const turfSample =
-    turfLayer !== undefined
-      ? (u: number, v: number) =>
-          applySurfaceControls(
-            sampleDenseGrass(u, v, turfLayer.scale, turfLayer.phase, baseCtx),
-            turfControls,
-          )
-      : undefined;
+  const turfScale = turfLayer?.scale ?? Math.max(10, overhangLayer.scale);
+  const turfPhase = turfLayer?.phase ?? 0;
+  const sampleTurf = (u: number, v: number): MaterialSample =>
+    applySurfaceControls(sampleDenseGrass(u, v, turfScale, turfPhase, baseCtx), turfControls);
   const underRamp = overhangLayer.under_ramp!.map((c) => toLinear(srgbFromHex(c)));
   const underRough = overhangLayer.under_roughness!;
-  const underSeed = overhangLayer.under_seed ?? recipe.seed + 307;
-  const turfMidRgb = contrastScale !== 1 ? sampleRamp(colors, 0.5, quantizeSteps) : undefined;
-  const underMidRgb = contrastScale !== 1 ? sampleRamp(underRamp, 0.5, quantizeSteps) : undefined;
+  const underNeutral = getRampMeta(underRamp).isNeutralMultiplier;
+  const soilDryRough = isDryNonmetal(recipe.metallic, underRough.base);
+  const outPolicy: OverhangOutputPolicy = {
+    metallic: recipe.metallic,
+    contrastScale,
+    quantizeSteps,
+    turfMidRgb: contrastScale !== 1 ? sampleRamp(colors, 0.5, quantizeSteps) : undefined,
+    underMidRgb: contrastScale !== 1 ? sampleRamp(underRamp, 0.5, quantizeSteps) : undefined,
+    turfDryRgb: turfDryRough && !isNeutral,
+    soilDryRgb: soilDryRough && !underNeutral,
+    mixNonNeutral: !isNeutral && !underNeutral,
+  };
   const underCtx: MaterialContext = {
     ...baseCtx,
     colors: underRamp,
-    seed: underSeed,
+    seed: overhangLayer.under_seed ?? recipe.seed + 307,
   };
   const soilSample = compileStructuredWithControls(SUBSTRATE_LAYERS, underCtx, 1, {
     contrast: overhangLayer.under_contrast,
@@ -778,32 +822,9 @@ const buildOverhangSampler = (
     rgbMid: undefined,
     contrastScale: 1,
     quantizeSteps,
-    clampDryNonmetal:
-      recipe.metallic === 0 &&
-      underRough.base >= DRY_ROUGHNESS_MIN &&
-      underRough.base <= DRY_ROUGHNESS_MAX,
+    clampDryRoughness: soilDryRough,
   })!;
   const lipCache = new Map<number, number>();
-  const sampleTurf = (u: number, v: number): MaterialSample =>
-    turfSample
-      ? turfSample(u, v)
-      : applySurfaceControls(
-          sampleDenseGrass(u, v, Math.max(10, overhangLayer.scale), 0, baseCtx),
-          turfControls,
-        );
-  const applyContrastOut = (out: MaterialSample, mask: number): MaterialSample =>
-    contrastScale === 1
-      ? out
-      : {
-          height: clamp01(0.5 + (out.height - 0.5) * contrastScale),
-          rgb: scaleRgbContrast(
-            out.rgb,
-            mixRgb(underMidRgb!, turfMidRgb!, mask),
-            contrastScale,
-            quantizeSteps,
-          ),
-          roughness: out.roughness,
-        };
   return (u: number, v: number, size: number = recipe.size) => {
     const fu = fract(u);
     let lipY = lipCache.get(fu);
@@ -817,30 +838,27 @@ const buildOverhangSampler = (
       const turfPbr = sampleTurf(u, v);
       const lipCurl = 0.08 * smoothstep(Math.max(0, lipY - 0.05), lipY, v);
       const turfOutH = Math.min(0.96, 0.44 + 0.48 * clamp01(turfPbr.height + lipCurl));
-      return applyContrastOut(
-        { height: turfOutH, rgb: turfPbr.rgb, roughness: turfPbr.roughness },
-        mask,
-      );
+      return resolveOverhangOutput(turfOutH, turfPbr.rgb, turfPbr.roughness, mask, outPolicy);
     }
     const soil = soilSample(u, v);
     const distBelow = v - lipY;
     const lipShadow = distBelow > 0 ? Math.max(0, 1 - distBelow / 0.06) : 0;
     const dirtOutH = Math.max(0.02, soil.height * 0.46 - 0.08 * lipShadow);
     const shade = 1 - 0.08 * lipShadow;
-    const dirtRgb: LinearTriple = [soil.rgb[0] * shade, soil.rgb[1] * shade, soil.rgb[2] * shade];
+    const dirtRgb: LinearTriple =
+      shade === 1 ? soil.rgb : [soil.rgb[0] * shade, soil.rgb[1] * shade, soil.rgb[2] * shade];
     if (mask <= 0) {
-      return applyContrastOut({ height: dirtOutH, rgb: dirtRgb, roughness: soil.roughness }, mask);
+      return resolveOverhangOutput(dirtOutH, dirtRgb, soil.roughness, mask, outPolicy);
     }
     const turfPbr = sampleTurf(u, v);
     const lipCurl = 0.08 * smoothstep(Math.max(0, lipY - 0.05), lipY, v);
     const turfOutH = Math.min(0.96, 0.44 + 0.48 * clamp01(turfPbr.height + lipCurl));
-    return applyContrastOut(
-      {
-        height: clamp01(lerp(dirtOutH, turfOutH, mask)),
-        rgb: mixRgb(dirtRgb, turfPbr.rgb, mask),
-        roughness: clamp01(lerp(soil.roughness, turfPbr.roughness, mask)),
-      },
+    return resolveOverhangOutput(
+      clamp01(lerp(dirtOutH, turfOutH, mask)),
+      mixRgb(dirtRgb, turfPbr.rgb, mask),
+      clamp01(lerp(soil.roughness, turfPbr.roughness, mask)),
       mask,
+      outPolicy,
     );
   };
 };
@@ -889,8 +907,8 @@ export const surfaceSampler = (
     return buildOverhangSampler(layers, overhangIdx, recipe, baseCtx, contrastScale);
   }
 
-  const isDryNonmetal =
-    recipe.metallic === 0 && base >= DRY_ROUGHNESS_MIN && base <= DRY_ROUGHNESS_MAX;
+  const dryRough = isDryNonmetal(recipe.metallic, base);
+  const dryRgb = dryRough && !getRampMeta(colors).isNeutralMultiplier;
   const contrast = recipe.contrast * contrastScale;
   const structured = compileStructuredWithControls(layers, baseCtx, totalWeight, {
     contrast,
@@ -899,7 +917,8 @@ export const surfaceSampler = (
     rgbMid: contrastScale === 1 ? undefined : sampleRamp(colors, 0.5, quantizeSteps),
     contrastScale,
     quantizeSteps,
-    clampDryNonmetal: isDryNonmetal,
+    clampDryRoughness: dryRough,
+    clampDryRgb: dryRgb,
   });
   if (structured) return structured;
 
@@ -918,8 +937,8 @@ export const surfaceSampler = (
     const rawR = clamp01(base + height * from_height);
     return {
       height,
-      rgb: isDryNonmetal ? finalizeRgb(rawRgb[0], rawRgb[1], rawRgb[2], false, 0) : rawRgb,
-      roughness: isDryNonmetal ? clampDryRoughness(rawR) : rawR,
+      rgb: dryRgb ? clampDryReflectance(rawRgb) : rawRgb,
+      roughness: dryRough ? clampDryRoughness(rawR) : rawR,
     };
   };
 };

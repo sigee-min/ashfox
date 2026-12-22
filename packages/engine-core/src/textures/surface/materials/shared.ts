@@ -61,10 +61,21 @@ export const classifyMaterialSymmetry = (
   layers: readonly PolicyLayerInput[],
   surfaceMaterial?: string,
 ): MaterialSymmetryPolicy => {
-  const active = layers.filter((l) => l.amount > 0);
-  if (active.length === 0) return 'directional';
-  if (active.some((l) => DIRECTIONAL_KERNELS.has(l.kernel))) return 'directional';
-  const masonry = active.find((l) => l.kernel === 'masonry_bevel');
+  let hasActive = false;
+  let masonry: PolicyLayerInput | undefined;
+  let hasBricks = false;
+  let hasTiles = false;
+  for (let i = 0; i < layers.length; i += 1) {
+    const l = layers[i]!;
+    if (l.amount <= 0) continue;
+    hasActive = true;
+    const k = l.kernel;
+    if (DIRECTIONAL_KERNELS.has(k)) return 'directional';
+    if (masonry === undefined && k === 'masonry_bevel') masonry = l;
+    else if (k === 'bricks') hasBricks = true;
+    else if (k === 'tiles') hasTiles = true;
+  }
+  if (!hasActive) return 'directional';
   if (masonry) {
     const cols = Math.max(1, Math.round(masonry.scale));
     const rows = Math.max(1, Math.round(masonry.rows ?? 2 * masonry.scale));
@@ -72,8 +83,8 @@ export const classifyMaterialSymmetry = (
     const stagger = masonry.stagger ?? 0.5;
     return bevel >= 0.11 || (cols === rows && stagger === 0) ? 'neutral' : 'masonry';
   }
-  if (active.some((l) => l.kernel === 'bricks')) return 'masonry';
-  if (active.some((l) => l.kernel === 'tiles')) {
+  if (hasBricks) return 'masonry';
+  if (hasTiles) {
     return surfaceMaterial === 'ceramic_tile' || surfaceMaterial === undefined
       ? 'directional'
       : 'neutral';
@@ -194,6 +205,22 @@ export const clampDryRoughness = (r: number): number =>
 
 const clampChannel = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
+export const isDryNonmetal = (metallic: number, roughness: number): boolean =>
+  metallic === 0 && roughness >= DRY_ROUGHNESS_MIN && roughness <= DRY_ROUGHNESS_MAX;
+
+export const clampDryReflectance = (
+  rgb: LinearTriple,
+  minLuma = NONMETAL_ALBEDO_MIN,
+  maxLuma = NONMETAL_ALBEDO_MAX,
+): LinearTriple => {
+  const lo = Math.max(NONMETAL_ALBEDO_MIN, minLuma);
+  const hi = Math.min(NONMETAL_ALBEDO_MAX, maxLuma);
+  const r = clampChannel(rgb[0], lo, hi);
+  const g = clampChannel(rgb[1], lo, hi);
+  const b = clampChannel(rgb[2], lo, hi);
+  return r === rgb[0] && g === rgb[1] && b === rgb[2] ? rgb : [r, g, b];
+};
+
 /** Precomputed tile-invariant properties of a linear color ramp. */
 interface RampMeta {
   readonly isNeutralMultiplier: boolean;
@@ -252,8 +279,12 @@ const isNeutralMultiplierRamp = (colors: readonly LinearTriple[]): boolean => {
   return lumaSum / Math.max(1, colors.length) > 0.45;
 };
 
+let lastRampColors: readonly LinearTriple[] | undefined;
+let lastRampMeta: RampMeta | undefined;
+
 /** Returns cached tile-invariant metadata for a linear color ramp. */
 export const getRampMeta = (colors: readonly LinearTriple[]): RampMeta => {
+  if (colors === lastRampColors) return lastRampMeta!;
   let meta = rampMetaCache.get(colors);
   if (!meta) {
     const isNeutralMultiplier = isNeutralMultiplierRamp(colors);
@@ -269,6 +300,8 @@ export const getRampMeta = (colors: readonly LinearTriple[]): RampMeta => {
     meta = { isNeutralMultiplier, isNaturalStone, isWarmClay, mossTint };
     rampMetaCache.set(colors, meta);
   }
+  lastRampColors = colors;
+  lastRampMeta = meta;
   return meta;
 };
 
@@ -283,9 +316,7 @@ export const calibrateDiffuse = (
   minLuma = NONMETAL_ALBEDO_MIN,
 ): LinearTriple => {
   if (getRampMeta(colors).isNeutralMultiplier) return rgb;
-  const lo = Math.max(NONMETAL_ALBEDO_MIN, minLuma);
-  const hi = Math.min(NONMETAL_ALBEDO_MAX, maxLuma);
-  return [clampChannel(rgb[0], lo, hi), clampChannel(rgb[1], lo, hi), clampChannel(rgb[2], lo, hi)];
+  return clampDryReflectance(rgb, minLuma, maxLuma);
 };
 
 /** Scalar quantize + canonical nonmetal diffuse clamp emitting a single allocated LinearTriple. */
