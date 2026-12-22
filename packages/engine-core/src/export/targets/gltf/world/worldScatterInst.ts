@@ -171,6 +171,7 @@ export const emitGpuInstancedGroup = (
   tierChildren: readonly [number[], number[], number[]],
   tierParents: readonly [PositionBounds, PositionBounds, PositionBounds],
   mats: ScatterMaterialSlots,
+  castsShadow = true,
 ): number => {
   const bounds = computeOriginPositionsBounds([solid.positions]);
   const rotations = group.map((inst) =>
@@ -200,7 +201,7 @@ export const emitGpuInstancedGroup = (
         primitive,
         meshes,
         nodes,
-        tier < 2,
+        castsShadow && tier < 2,
         {
           extensions: {
             EXT_mesh_gpu_instancing: {

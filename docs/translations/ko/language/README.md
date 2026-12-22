@@ -722,11 +722,9 @@ Look
 | `weather_puddle_level` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0` | Initial standing puddle level. |
 | `weather_ripple_rate` | `{"kind":"number","unit":"ratio","min":0}` | true | `0` | Surface rain ripple frequency in Hz. |
 | `exposure_ev` | `{"kind":"number","unit":"ratio"}` | false | — | Exposure ev. |
-| `grade_warm` | `{"kind":"color"}` | false | — | Grade warm. |
-| `grade_cool` | `{"kind":"color"}` | false | — | Grade cool. |
 | `grade_saturation` | `{"kind":"number","unit":"ratio","min":0,"max":2}` | true | `1` | Display chroma multiplier in [0, 2]. |
-| `grade_shadow_fade` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0.65` | Low-luminance chroma fade toward charcoal in [0, 1]. |
-| `grade_highlight_fade` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0.55` | Bright-shoulder chroma neutralization in [0, 1]. |
+| `grade_shadow_fade` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0` | Low-luminance chroma fade toward charcoal in [0, 1]. |
+| `grade_highlight_fade` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0` | Bright-shoulder chroma neutralization in [0, 1]. |
 | `block_light` | `{"kind":"color"}` | false | — | Block light. |
 | `night_emissive_gain` | `{"kind":"number","unit":"ratio","min":0}` | false | — | Night emissive gain. |
 | `anchor_stage` | `{"kind":"enum","values":["dawn","noon","golden_hour","night"]}` | false | — | Anchor stage. |

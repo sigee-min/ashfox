@@ -4,6 +4,7 @@
 //! (`StandardMaterial`) dependencies. Never mutates shared host materials, cameras,
 //! or lights outside an explicitly marked Ashfox instance.
 
+use crate::atmosphere::build_sky_cubemap_images;
 use crate::glass_material::{
     AshfoxGlassExtension, AshfoxGlassMaterial, AshfoxGlassParams, GLASS_EXT_SHADER_HANDLE,
     build_glass_extension_shader,
@@ -12,6 +13,7 @@ use crate::materials::{
     GLASS_IOR, GLASS_PANE_ALPHA, GLASS_ROUGHNESS, WATER_IOR, bevy_reflectance_from_ior,
     calibrate_named_material,
 };
+use crate::post::{AshfoxAerialAgxSettings, install_post_plugin};
 use crate::water_material::{
     AshfoxWaterExtension, AshfoxWaterMaterial, AshfoxWaterParams, WATER_EXT_SHADER_HANDLE,
     build_water_extension_shader,
@@ -21,12 +23,13 @@ use crate::wet_material::{
     WET_EXT_SHADER_HANDLE, build_wet_extension_shader,
 };
 use crate::{
-    AshfoxLookPlan, AshfoxLookRegistry, EnvironmentEnergySource, LookDiagnostic, TonemappingPlan,
+    AERIAL_CLEAR_AIR_M, AshfoxLookPlan, AshfoxLookRegistry, EnvironmentEnergySource,
+    LookDiagnostic, TonemappingPlan,
 };
 use ashfox_bevy_foundation::{AshfoxSet, AssetKey};
 use bevy::app::{App, Plugin, Update};
 use bevy::asset::{AssetApp, AssetId, Assets, Handle};
-use bevy::camera::{Exposure, visibility::Visibility};
+use bevy::camera::{Camera, ClearColorConfig, Exposure, visibility::Visibility};
 use bevy::color::{Color, LinearRgba};
 use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::core_pipeline::tonemapping::Tonemapping;
@@ -35,32 +38,39 @@ use bevy::ecs::{
     entity::Entity,
     hierarchy::Children,
     lifecycle::Remove,
+    name::Name,
     observer::On,
     query::With,
     resource::Resource,
     schedule::IntoScheduleConfigs,
     system::{Commands, Query, Res, ResMut},
 };
-use bevy::gltf::{Gltf, GltfMaterial, GltfMaterialName};
+use bevy::gltf::{Gltf, GltfExtras, GltfMaterial, GltfMaterialExtras, GltfMaterialName};
 use bevy::image::Image;
-use bevy::light::atmosphere::ScatteringMedium;
 use bevy::light::{
     Atmosphere, AtmosphereEnvironmentMapLight, DirectionalLight, EnvironmentMapLight,
-    GlobalAmbientLight,
+    GlobalAmbientLight, NotShadowCaster, PointLight,
 };
 use bevy::material::AlphaMode;
-use bevy::math::{Quat, UVec2, Vec3};
+use bevy::math::{Mat4, Quat, Vec3, Vec4};
+use bevy::mesh::{Indices, Mesh, Mesh3d, VertexAttributeValues};
 use bevy::pbr::gltf::standard_material_from_gltf_material;
-use bevy::pbr::{
-    DistanceFog, FogFalloff, Material, MaterialPlugin, MeshMaterial3d, StandardMaterial,
-};
+use bevy::pbr::{DistanceFog, Material, MaterialPlugin, MeshMaterial3d, StandardMaterial};
 use bevy::platform::collections::{HashMap, HashSet};
+use bevy::post_process::bloom::{Bloom, BloomCompositeMode, BloomPrefilter};
 use bevy::render::RenderApp;
 use bevy::render::erased_render_asset::ErasedRenderAssetPlugin;
 use bevy::render::render_resource::Face;
 use bevy::time::Time;
 use bevy::transform::components::Transform;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
+
+/// Marks a local point light managed by [`AshfoxLookPlugin`].
+#[derive(Component, Debug, Clone)]
+pub struct AshfoxLookPointLight {
+    /// Typed world asset identity owning this light.
+    pub key: AssetKey,
+}
 
 /// Marks a camera owned by an Ashfox world instance.
 #[derive(Component, Debug, Clone)]
@@ -135,6 +145,100 @@ pub enum AshfoxSurfaceClass {
     Standard,
 }
 
+/// Optional playable-region XZ cutout applied to `world_horizon` and horizon water meshes
+/// (matching Three.js `bindHorizonTiles` so coarse horizon proxy boxes never overlap loaded chunks).
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct AshfoxHorizonClipBounds {
+    /// Minimum playable world X (m).
+    pub min_x: f32,
+    /// Maximum playable world X (m).
+    pub max_x: f32,
+    /// Minimum playable world Z (m).
+    pub min_z: f32,
+    /// Maximum playable world Z (m).
+    pub max_z: f32,
+}
+
+impl AshfoxHorizonClipBounds {
+    /// Builds symmetric playable bounds from world edge size in meters (`[-size/2, +size/2]`).
+    pub fn from_world_size(size_m: f32) -> Self {
+        let h = size_m.max(0.0) * 0.5;
+        Self {
+            min_x: -h,
+            max_x: h,
+            min_z: -h,
+            max_z: h,
+        }
+    }
+
+    fn contains_xz(&self, x: f32, z: f32) -> bool {
+        x > self.min_x && x < self.max_x && z > self.min_z && z < self.max_z
+    }
+}
+
+fn clip_horizon_mesh_in_place(
+    mesh: &mut Mesh,
+    world_xf: Mat4,
+    bounds: AshfoxHorizonClipBounds,
+) -> usize {
+    let Some(VertexAttributeValues::Float32x3(positions)) =
+        mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+    else {
+        return 0;
+    };
+    let world_xz = |idx: usize| -> Option<(f32, f32)> {
+        let p = positions.get(idx)?;
+        let wp = world_xf.transform_point3(Vec3::from_array(*p));
+        Some((wp.x, wp.z))
+    };
+    let mut removed = 0usize;
+    let new_indices = match mesh.indices() {
+        Some(Indices::U32(idx)) => {
+            let mut kept = Vec::with_capacity(idx.len());
+            for tri in idx.as_chunks::<3>().0 {
+                let (Some((x0, z0)), Some((x1, z1)), Some((x2, z2))) = (
+                    world_xz(tri[0] as usize),
+                    world_xz(tri[1] as usize),
+                    world_xz(tri[2] as usize),
+                ) else {
+                    continue;
+                };
+                if bounds.contains_xz((x0 + x1 + x2) / 3.0, (z0 + z1 + z2) / 3.0) {
+                    removed += 1;
+                } else {
+                    kept.extend_from_slice(tri);
+                }
+            }
+            Some(Indices::U32(kept))
+        }
+        Some(Indices::U16(idx)) => {
+            let mut kept = Vec::with_capacity(idx.len());
+            for tri in idx.as_chunks::<3>().0 {
+                let (Some((x0, z0)), Some((x1, z1)), Some((x2, z2))) = (
+                    world_xz(tri[0] as usize),
+                    world_xz(tri[1] as usize),
+                    world_xz(tri[2] as usize),
+                ) else {
+                    continue;
+                };
+                if bounds.contains_xz((x0 + x1 + x2) / 3.0, (z0 + z1 + z2) / 3.0) {
+                    removed += 1;
+                } else {
+                    kept.extend_from_slice(tri);
+                }
+            }
+            Some(Indices::U16(kept))
+        }
+        None => None,
+    };
+    if removed > 0
+        && let Some(idx) = new_indices
+    {
+        mesh.insert_indices(idx);
+    }
+    removed
+}
+
 /// Classifies a glTF material name and alpha mode into its canonical Bevy material extension class.
 pub fn classify_surface_class(name: &str, alpha_mode: AlphaMode) -> AshfoxSurfaceClass {
     if name == "world_water" || name == "world_water_cascade" {
@@ -147,6 +251,7 @@ pub fn classify_surface_class(name: &str, alpha_mode: AlphaMode) -> AshfoxSurfac
         && alpha_mode == AlphaMode::Opaque
         && name != "world_voxel_terrain_pbr"
         && name != "world_leaf_block"
+        && name != "world_horizon"
         && !name.starts_with("world_scatter")
     {
         return AshfoxSurfaceClass::WetSolid;
@@ -187,6 +292,56 @@ pub struct AshfoxLookDiagnostics {
     pub entries: Vec<LookDiagnostic>,
 }
 
+const NO_SHADOW_ROLES: &[&str] = &[
+    "water",
+    "flora_ground",
+    "horizon",
+    "sky",
+    "vfx",
+    "canopy_mist",
+];
+const NO_SHADOW_MATERIALS: &[&str] = &[
+    "world_water",
+    "world_water_cascade",
+    "world_flora_mask",
+    "world_sky",
+    "world_canopy",
+    "world_horizon",
+];
+
+fn parse_node_extras_flags(
+    extras: Option<&GltfExtras>,
+) -> (Option<u64>, Option<bool>, Option<String>) {
+    let Some(raw) = extras.map(|e| e.value.as_str()) else {
+        return (None, None, None);
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return (None, None, None);
+    };
+    let tier = v.get("ashfoxTier").and_then(serde_json::Value::as_u64);
+    let cast = v
+        .get("ashfoxCastShadow")
+        .and_then(serde_json::Value::as_bool);
+    let role = v
+        .get("ashfoxRole")
+        .and_then(serde_json::Value::as_str)
+        .map(ToOwned::to_owned);
+    (tier, cast, role)
+}
+
+fn name_is_coarse_lod(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    for tag in ["_lod1", "_lod2"] {
+        if lower.ends_with(tag)
+            || lower.contains(&format!("{tag}_"))
+            || lower.contains(&format!("{tag}."))
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// Measurable counters proving handle reuse, change-only updates, and cleanup.
 #[derive(Resource, Debug, Default, Clone, PartialEq, Eq)]
 pub struct AshfoxLookRenderStats {
@@ -198,12 +353,6 @@ pub struct AshfoxLookRenderStats {
     pub materials_updated: usize,
     /// Cached `StandardMaterial` handles removed during instance cleanup.
     pub materials_removed: usize,
-    /// New `ScatteringMedium` assets created.
-    pub mediums_created: usize,
-    /// Existing `ScatteringMedium` assets mutated after a plan change.
-    pub mediums_updated: usize,
-    /// Cached `ScatteringMedium` handles removed during cleanup.
-    pub mediums_removed: usize,
     /// Camera component sync writes executed.
     pub camera_syncs: usize,
     /// Sun light sync writes executed.
@@ -217,6 +366,7 @@ pub struct AshfoxLookRenderStats {
 struct CachedMaterial {
     handle: Handle<StandardMaterial>,
     base_emissive: LinearRgba,
+    stage_gains: Option<[f32; 4]>,
     last_gain: f32,
 }
 
@@ -241,7 +391,7 @@ struct CachedGlass {
 }
 
 /// Instance-scoped cache of owned `StandardMaterial`, `AshfoxWaterMaterial`,
-/// `AshfoxGlassMaterial`, `AshfoxWetMaterial`, and `ScatteringMedium` handles.
+/// `AshfoxGlassMaterial`, `AshfoxWetMaterial`, and sky cubemap handles.
 #[derive(Resource, Default)]
 pub struct AshfoxMaterialCache {
     materials: HashMap<MaterialCacheKey, CachedMaterial>,
@@ -249,7 +399,8 @@ pub struct AshfoxMaterialCache {
     glass_materials: HashMap<MaterialCacheKey, CachedGlass>,
     wet_materials: HashMap<MaterialCacheKey, Handle<AshfoxWetMaterial>>,
     owned_std_ids: HashSet<AssetId<StandardMaterial>>,
-    mediums: HashMap<AssetKey, (Handle<ScatteringMedium>, u64)>,
+    sky_cubemaps: HashMap<AssetKey, (Handle<Image>, Handle<Image>, u64)>,
+    light_revs: HashMap<AssetKey, (u64, Vec3, Vec<Entity>)>,
 }
 
 impl AshfoxMaterialCache {
@@ -271,16 +422,6 @@ impl AshfoxMaterialCache {
     /// Returns the number of cached `AshfoxWetMaterial` entries.
     pub fn wet_material_count(&self) -> usize {
         self.wet_materials.len()
-    }
-
-    /// Returns the number of cached `ScatteringMedium` entries.
-    pub fn medium_count(&self) -> usize {
-        self.mediums.len()
-    }
-
-    /// Returns the cached `ScatteringMedium` handle for `key`, if any.
-    pub fn medium_handle(&self, key: &AssetKey) -> Option<&Handle<ScatteringMedium>> {
-        self.mediums.get(key).map(|(h, _)| h)
     }
 
     fn get_or_insert_material(
@@ -308,6 +449,7 @@ impl AshfoxMaterialCache {
             CachedMaterial {
                 handle: handle.clone(),
                 base_emissive,
+                stage_gains: None,
                 last_gain: gain,
             },
         );
@@ -530,30 +672,60 @@ impl AshfoxMaterialCache {
         stats.materials_removed += removed;
     }
 
-    fn ensure_medium(
+    fn ensure_sky_cubemaps(
         &mut self,
         key: &AssetKey,
         plan: &AshfoxLookPlan,
-        mediums: &mut Assets<ScatteringMedium>,
-        stats: &mut AshfoxLookRenderStats,
-    ) -> Handle<ScatteringMedium> {
-        let make = || {
-            ScatteringMedium::earth(256, 256)
-                .with_density_multiplier(plan.atmosphere.scattering_density_scale)
-        };
-        if let Some((handle, rev)) = self.mediums.get_mut(key) {
+        images: &mut Assets<Image>,
+    ) -> (Handle<Image>, Handle<Image>) {
+        if let Some((diff, spec, rev)) = self.sky_cubemaps.get_mut(key) {
             if *rev != plan.revision {
-                let _ = mediums.insert(handle.id(), make());
+                let (d_img, s_img) = build_sky_cubemap_images(&plan.sky, 64, 16);
+                let _ = images.insert(diff.id(), d_img);
+                let _ = images.insert(spec.id(), s_img);
                 *rev = plan.revision;
-                stats.mediums_updated += 1;
             }
-            return handle.clone();
+            return (diff.clone(), spec.clone());
         }
-        let handle = mediums.add(make());
-        self.mediums
-            .insert(key.clone(), (handle.clone(), plan.revision));
-        stats.mediums_created += 1;
-        handle
+        let (d_img, s_img) = build_sky_cubemap_images(&plan.sky, 64, 16);
+        let diff = images.add(d_img);
+        let spec = images.add(s_img);
+        self.sky_cubemaps
+            .insert(key.clone(), (diff.clone(), spec.clone(), plan.revision));
+        (diff, spec)
+    }
+}
+
+fn parse_window_glow_extras(extras: Option<&GltfMaterialExtras>) -> Option<LinearRgba> {
+    let raw = extras?.value.as_str();
+    let v: serde_json::Value = serde_json::from_str(raw).ok()?;
+    let arr = v.get("ashfoxWindowGlow")?.as_array()?;
+    if arr.len() != 3 {
+        return None;
+    }
+    let r = arr[0].as_f64()? as f32;
+    let g = arr[1].as_f64()? as f32;
+    let b = arr[2].as_f64()? as f32;
+    // Alpha = 0.0 keeps authored emissive radiance independent of `view.exposure` (see pbr_functions.wesl:832).
+    Some(LinearRgba::new(r, g, b, 0.0))
+}
+
+fn parse_lamp_glow_extras(extras: Option<&GltfMaterialExtras>) -> Option<[f32; 4]> {
+    let v: serde_json::Value = serde_json::from_str(extras?.value.as_str()).ok()?;
+    let g = v.get("ashfoxLampGlow")?;
+    Some([
+        g.get("noon")?.as_f64()? as f32,
+        g.get("dawn")?.as_f64()? as f32,
+        g.get("golden_hour")?.as_f64()? as f32,
+        g.get("night")?.as_f64()? as f32,
+    ])
+}
+
+fn material_gain_for_plan(stage_gains: Option<[f32; 4]>, plan: &AshfoxLookPlan) -> f32 {
+    match stage_gains {
+        // Match Three.js `worldLights.ts`: `lamp.night * schedule.emissionLevel`.
+        Some(gains) => gains[3] * plan.emissive.emission_level,
+        None => plan.emissive.stage_gain,
     }
 }
 
@@ -561,7 +733,8 @@ fn scale_emissive(base: LinearRgba, gain: f32) -> LinearRgba {
     if gain <= 0.0 || (base.red == 0.0 && base.green == 0.0 && base.blue == 0.0) {
         LinearRgba::BLACK
     } else {
-        LinearRgba::rgb(base.red * gain, base.green * gain, base.blue * gain)
+        // Alpha = 0.0 so Bevy's `mix(1.0, view.exposure, emissive.a)` preserves authored HDR emissive luminance.
+        LinearRgba::new(base.red * gain, base.green * gain, base.blue * gain, 0.0)
     }
 }
 
@@ -608,6 +781,7 @@ pub fn resolve_gltf_materials(
 }
 
 pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) {
+    install_post_plugin(app);
     if !app.world().contains_resource::<Assets<StandardMaterial>>() {
         app.init_asset::<StandardMaterial>();
     }
@@ -625,9 +799,6 @@ pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) 
     }
     if !app.world().contains_resource::<Assets<AshfoxWetMaterial>>() {
         app.init_asset::<AshfoxWetMaterial>();
-    }
-    if !app.world().contains_resource::<Assets<ScatteringMedium>>() {
-        app.init_asset::<ScatteringMedium>();
     }
     if !app.world().contains_resource::<Assets<Image>>() {
         app.init_asset::<Image>();
@@ -660,6 +831,7 @@ pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) 
             (
                 sync_look_cameras,
                 sync_look_suns,
+                sync_look_point_lights,
                 sync_material_emissive,
                 sync_water_materials,
                 sync_glass_materials,
@@ -712,24 +884,25 @@ pub(crate) fn finish_render_plugin(app: &mut App) {
     register_material_plugin::<AshfoxWetMaterial>(app);
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn sync_look_cameras(
     registry: Res<AshfoxLookRegistry>,
     config: Res<LookRenderConfig>,
-    mut mediums: ResMut<Assets<ScatteringMedium>>,
+    mut images: ResMut<Assets<Image>>,
     mut cache: ResMut<AshfoxMaterialCache>,
     mut diagnostics: ResMut<AshfoxLookDiagnostics>,
     mut stats: ResMut<AshfoxLookRenderStats>,
-    cameras: Query<(
+    mut cameras: Query<(
         Entity,
         &AshfoxLookCamera,
         Option<&LastCameraBinding>,
         Option<&AshfoxLookEnvironmentMaps>,
+        Option<&mut Camera>,
     )>,
     mut commands: Commands,
 ) {
     let mut managed_any = false;
-    for (entity, marker, last_binding, env_maps) in &cameras {
+    for (entity, marker, last_binding, env_maps, cam_opt) in &mut cameras {
         let Some(plan) = registry.get(&marker.key) else {
             continue;
         };
@@ -761,47 +934,106 @@ fn sync_look_cameras(
             last_binding.is_some_and(|b| b.key == binding.key && b.revision == binding.revision);
         let mut cmd = commands.entity(entity);
         if !plan_unchanged {
-            let medium = cache.ensure_medium(&marker.key, plan, &mut mediums, &mut stats);
-            let atmo = Atmosphere {
-                inner_radius: plan.atmosphere.inner_radius_m,
-                outer_radius: plan.atmosphere.outer_radius_m,
-                ground_albedo: plan.atmosphere.ground_albedo,
-                medium,
-            };
-            let tonemapping = match plan.tonemapping {
-                TonemappingPlan::AcesFitted => Tonemapping::AcesFitted,
-            };
-            cmd.insert((
-                atmo,
-                DepthPrepass,
-                Exposure {
-                    ev100: plan.exposure.ev100,
-                },
-                tonemapping,
-            ));
-            if plan.fog.enabled {
-                let [r, g, b] = plan.fog.color_linear;
-                cmd.insert(DistanceFog {
-                    color: Color::linear_rgb(r, g, b),
-                    directional_light_color: Color::NONE,
-                    directional_light_exponent: 8.0,
-                    falloff: FogFalloff::Exponential {
-                        density: plan.fog.density,
-                    },
-                });
-            } else {
-                cmd.remove::<DistanceFog>();
+            if let Some(mut cam) = cam_opt {
+                cam.clear_color = ClearColorConfig::Custom(Color::BLACK);
             }
+            let tonemapping = match plan.tonemapping {
+                TonemappingPlan::AgX => Tonemapping::None,
+            };
+            let [r, g, b] = plan.fog.color_linear;
+            let s = &plan.sky;
+            let fog_settings = AshfoxAerialAgxSettings {
+                fog_color: Vec4::new(r, g, b, if plan.fog.enabled { 1.0 } else { 0.0 }),
+                fog_params: Vec4::new(
+                    plan.fog.density,
+                    plan.fog.height_falloff,
+                    plan.fog.mist_altitude,
+                    plan.fog.mist_density,
+                ),
+                // `view.exposure` is already applied by Bevy PBR; sky/fog share the same linear units.
+                view_params: Vec4::new(0.0, AERIAL_CLEAR_AIR_M, 1.0, 1.0),
+                sky_sun_dir: Vec4::new(s.sun_dir[0], s.sun_dir[1], s.sun_dir[2], s.mie_halo),
+                sky_sun_color: Vec4::new(
+                    s.sun_color[0],
+                    s.sun_color[1],
+                    s.sun_color[2],
+                    s.alpenglow,
+                ),
+                sky_zenith: Vec4::new(
+                    s.zenith_linear[0],
+                    s.zenith_linear[1],
+                    s.zenith_linear[2],
+                    s.rain_haze,
+                ),
+                sky_horizon: Vec4::new(
+                    s.horizon_linear[0],
+                    s.horizon_linear[1],
+                    s.horizon_linear[2],
+                    s.cloud_coverage,
+                ),
+                sky_haze: Vec4::new(
+                    s.haze_linear[0],
+                    s.haze_linear[1],
+                    s.haze_linear[2],
+                    s.cloud_density,
+                ),
+                sky_ground: Vec4::new(
+                    s.ground_linear[0],
+                    s.ground_linear[1],
+                    s.ground_linear[2],
+                    s.cloud_contrast,
+                ),
+                sky_extra: Vec4::new(s.cloud_altitude, 1.0, s.daylight, 0.0),
+                grade_params: Vec4::new(
+                    plan.grade.saturation,
+                    plan.grade.shadow_fade,
+                    plan.grade.highlight_fade,
+                    0.0,
+                ),
+            };
+            let bloom = Bloom {
+                intensity: plan.bloom.intensity,
+                low_frequency_boost: plan.bloom.low_frequency_boost,
+                low_frequency_boost_curvature: plan.bloom.low_frequency_boost_curvature,
+                high_pass_frequency: plan.bloom.high_pass_frequency,
+                prefilter: BloomPrefilter {
+                    threshold: plan.bloom.threshold,
+                    threshold_softness: (plan.bloom.knee / plan.bloom.threshold.max(1e-4))
+                        .clamp(0.0, 1.0),
+                },
+                composite_mode: BloomCompositeMode::Additive,
+                ..Default::default()
+            };
+            cmd.remove::<(DistanceFog, Atmosphere, AtmosphereEnvironmentMapLight)>()
+                .insert((
+                    Exposure {
+                        ev100: plan.exposure.ev100,
+                    },
+                    tonemapping,
+                    DepthPrepass,
+                    fog_settings,
+                    bloom,
+                ));
         }
         cmd.insert(binding);
         // Single exclusive source of diffuse/specular environment energy.
         match plan.environment.source {
-            EnvironmentEnergySource::AtmosphereIbl { size } => {
-                cmd.remove::<EnvironmentMapLight>()
-                    .insert(AtmosphereEnvironmentMapLight {
-                        intensity: plan.environment.intensity_cd_m2,
+            EnvironmentEnergySource::AtmosphereIbl { .. } => {
+                let (diffuse_map, specular_map) =
+                    cache.ensure_sky_cubemaps(&marker.key, plan, &mut images);
+                // Cancel Bevy's `view.exposure` multiply so cubemap radiance lands 1:1 with Three.js.
+                let inv_exp = if plan.exposure.linear_scale > 1e-6 {
+                    1.0 / plan.exposure.linear_scale
+                } else {
+                    1.0
+                };
+                cmd.remove::<AtmosphereEnvironmentMapLight>()
+                    .insert(EnvironmentMapLight {
+                        diffuse_map,
+                        specular_map,
+                        intensity: inv_exp,
+                        rotation: Quat::IDENTITY,
                         affects_lightmapped_mesh_diffuse: false,
-                        size: UVec2::splat(size),
                     });
             }
             EnvironmentEnergySource::EnvironmentMap { .. } => {
@@ -837,6 +1069,79 @@ fn sync_look_cameras(
     if managed_any && config.manage_global_ambient {
         // Avoid double-counting diffuse ambient energy alongside the exclusive IBL source.
         commands.insert_resource(GlobalAmbientLight::NONE);
+    }
+}
+
+fn sync_look_point_lights(
+    registry: Res<AshfoxLookRegistry>,
+    cameras: Query<(&AshfoxLookCamera, Option<&Transform>)>,
+    mut cache: ResMut<AshfoxMaterialCache>,
+    mut commands: Commands,
+) {
+    let mut active_keys: HashMap<AssetKey, Vec3> = HashMap::new();
+    for (cam, tf) in &cameras {
+        active_keys
+            .entry(cam.key.clone())
+            .or_insert_with(|| tf.map_or(Vec3::ZERO, |t| t.translation));
+    }
+    for (key, cam_pos) in active_keys {
+        let Some(plan) = registry.get(&key) else {
+            continue;
+        };
+        let needs_sync = cache.light_revs.get(&key).is_none_or(|(rev, prev_pos, _)| {
+            *rev != plan.revision || cam_pos.distance_squared(*prev_pos) > 16.0
+        });
+        if !needs_sync {
+            continue;
+        }
+        if let Some((_, _, prev)) = cache.light_revs.remove(&key) {
+            for e in prev {
+                commands.entity(e).despawn();
+            }
+        }
+        if plan.lights.is_empty() {
+            cache
+                .light_revs
+                .insert(key, (plan.revision, cam_pos, Vec::new()));
+            continue;
+        }
+        let mut ranked: Vec<_> = plan
+            .lights
+            .iter()
+            .filter(|l| l.intensity_lumens > 0.0)
+            .map(|l| {
+                let d2 = Vec3::from_array(l.position).distance_squared(cam_pos);
+                (!l.outdoor, d2, l)
+            })
+            .collect();
+        ranked.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
+        let mut spawned = Vec::new();
+        let mut shadows_used = 0usize;
+        for (_, _, l) in ranked.into_iter().take(plan.max_point_lights) {
+            let shadow = l.shadows_enabled && shadows_used < plan.shadowed_point_lights;
+            if shadow {
+                shadows_used += 1;
+            }
+            let [r, g, b] = l.color_linear;
+            let ent = commands
+                .spawn((
+                    PointLight {
+                        color: Color::linear_rgb(r, g, b),
+                        intensity: l.intensity_lumens,
+                        range: l.range_m,
+                        radius: 0.0,
+                        shadow_maps_enabled: shadow,
+                        ..Default::default()
+                    },
+                    Transform::from_translation(Vec3::from_array(l.position)),
+                    AshfoxLookPointLight { key: key.clone() },
+                ))
+                .id();
+            spawned.push(ent);
+        }
+        cache
+            .light_revs
+            .insert(key, (plan.revision, cam_pos, spawned));
     }
 }
 
@@ -886,12 +1191,8 @@ fn sync_material_emissive(
 ) {
     for (ck, entry) in &mut cache.materials {
         if let Some(plan) = registry.get(ck.key()) {
-            apply_gain_if_changed(
-                entry,
-                plan.emissive.stage_gain,
-                &mut std_materials,
-                &mut stats,
-            );
+            let gain = material_gain_for_plan(entry.stage_gains, plan);
+            apply_gain_if_changed(entry, gain, &mut std_materials, &mut stats);
         }
     }
 }
@@ -958,16 +1259,25 @@ fn sync_wet_materials(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn on_world_instance_ready(
     ready: On<WorldInstanceReady>,
     registry: Res<AshfoxLookRegistry>,
     wetness: Option<Res<AshfoxWetnessState>>,
+    horizon_clip: Option<Res<AshfoxHorizonClipBounds>>,
     roots: Query<&AshfoxLookSceneRoot, With<WorldAssetRoot>>,
-    children_q: Query<&Children>,
-    gltf_sources: Query<&AshfoxGltfMaterialSource>,
-    mat_names: Query<&GltfMaterialName>,
-    std_meshes: Query<&MeshMaterial3d<StandardMaterial>>,
+    nodes: Query<(
+        Option<&Children>,
+        Option<&Name>,
+        Option<&GltfExtras>,
+        Option<&AshfoxGltfMaterialSource>,
+        Option<&GltfMaterialName>,
+        Option<&MeshMaterial3d<StandardMaterial>>,
+        Option<&GltfMaterialExtras>,
+        Option<&Mesh3d>,
+        Option<&Transform>,
+    )>,
+    mut meshes: Option<ResMut<Assets<Mesh>>>,
     gltf_materials: Res<Assets<GltfMaterial>>,
     mut std_materials: ResMut<Assets<StandardMaterial>>,
     mut water_materials: ResMut<Assets<AshfoxWaterMaterial>>,
@@ -986,13 +1296,82 @@ fn on_world_instance_ready(
     stats.readiness_events += 1;
     let gain = plan.emissive.stage_gain;
     let wet = wetness.map_or_else(AshfoxWetnessState::default, |w| *w);
-    let mut stack = vec![ready.entity];
-    while let Some(entity) = stack.pop() {
-        let mat_name = mat_names.get(entity).map(|n| n.0.as_str()).unwrap_or("");
-        if let Ok(src) = gltf_sources.get(entity) {
-            let alpha = gltf_materials
+    // Stack carries (entity, inherited_cast_shadow, inherited_tier, inherited_no_shadow_role, inherited_is_horizon, parent_world_mat).
+    let mut stack: Vec<(Entity, Option<bool>, Option<u64>, bool, bool, Mat4)> =
+        vec![(ready.entity, None, None, false, false, Mat4::IDENTITY)];
+    while let Some((entity, parent_cast, parent_tier, parent_no_role, parent_horizon, parent_mat)) =
+        stack.pop()
+    {
+        let Ok((
+            children,
+            name_opt,
+            node_extra_opt,
+            gltf_src_opt,
+            mat_name_opt,
+            mat_comp_opt,
+            mat_extra_opt,
+            mesh_opt,
+            xf_opt,
+        )) = nodes.get(entity)
+        else {
+            continue;
+        };
+        let world_mat = parent_mat * xf_opt.map_or(Mat4::IDENTITY, Transform::to_matrix);
+        let name = name_opt.map(|n| n.as_str()).unwrap_or("");
+        let (own_tier, own_cast, own_role) = parse_node_extras_flags(node_extra_opt);
+        let eff_tier = own_tier.or(parent_tier);
+        let eff_cast = own_cast.or(parent_cast);
+        let is_horizon =
+            parent_horizon || own_role.as_deref() == Some("horizon") || name.contains("_horizon");
+        let eff_no_role = parent_no_role
+            || own_role
+                .as_deref()
+                .is_some_and(|r| NO_SHADOW_ROLES.contains(&r));
+        let is_coarse_lod = eff_tier.is_some_and(|t| t >= 1) || name_is_coarse_lod(name);
+        if is_coarse_lod {
+            commands
+                .entity(entity)
+                .insert((Visibility::Hidden, NotShadowCaster));
+            // Skip material binding and descendants for hidden coarse LOD tiers.
+            continue;
+        }
+        let mat_name = mat_name_opt.map(|n| n.0.as_str()).unwrap_or("");
+        if (is_horizon || mat_name == "world_horizon")
+            && let Some(bounds) = horizon_clip.as_deref()
+            && let Some(mesh3d) = mesh_opt
+            && let Some(ref mut mesh_assets) = meshes
+            && let Some(src_mesh) = mesh_assets.get(&mesh3d.0)
+        {
+            let mut cloned = src_mesh.clone();
+            if clip_horizon_mesh_in_place(&mut cloned, world_mat, *bounds) > 0 {
+                let new_handle = mesh_assets.add(cloned);
+                commands.entity(entity).insert(Mesh3d(new_handle));
+            }
+        }
+        let alpha_for_shadow = if let Some(src) = gltf_src_opt {
+            gltf_materials
                 .get(&src.0)
-                .map_or(AlphaMode::Opaque, |g| g.alpha_mode);
+                .map_or(AlphaMode::Opaque, |g| g.alpha_mode)
+        } else if let Some(mc) = mat_comp_opt {
+            std_materials
+                .get(&mc.0)
+                .map_or(AlphaMode::Opaque, |m| m.alpha_mode)
+        } else {
+            AlphaMode::Opaque
+        };
+        let suppress_shadow = eff_cast == Some(false)
+            || eff_no_role
+            || eff_tier == Some(2)
+            || NO_SHADOW_MATERIALS.contains(&mat_name)
+            || matches!(
+                alpha_for_shadow,
+                AlphaMode::Blend | AlphaMode::Premultiplied
+            );
+        if suppress_shadow {
+            commands.entity(entity).insert(NotShadowCaster);
+        }
+        if let Some(src) = gltf_src_opt {
+            let alpha = alpha_for_shadow;
             let cls = classify_surface_class(mat_name, alpha);
             let ck = MaterialCacheKey::Gltf(root.key.clone(), src.0.id());
             let build = || {
@@ -1018,6 +1397,7 @@ fn on_world_instance_ready(
                                 AshfoxBoundWaterMaterial {
                                     key: root.key.clone(),
                                 },
+                                NotShadowCaster,
                             ));
                     }
                 }
@@ -1039,6 +1419,7 @@ fn on_world_instance_ready(
                                 AshfoxBoundGlassMaterial {
                                     key: root.key.clone(),
                                 },
+                                NotShadowCaster,
                             ));
                     }
                 }
@@ -1079,13 +1460,13 @@ fn on_world_instance_ready(
                     }
                 }
             }
-        } else if let Ok(mat_comp) = std_meshes.get(entity) {
-            let alpha = std_materials
-                .get(&mat_comp.0)
-                .map_or(AlphaMode::Opaque, |m| m.alpha_mode);
+        } else if let Some(mat_comp) = mat_comp_opt {
+            let alpha = alpha_for_shadow;
             let cls = classify_surface_class(mat_name, alpha);
             let ck = MaterialCacheKey::Standard(root.key.clone(), mat_comp.0.id());
             let build = || std_materials.get(&mat_comp.0).cloned();
+            let window_glow = parse_window_glow_extras(mat_extra_opt);
+            let lamp_glow = parse_lamp_glow_extras(mat_extra_opt);
             match cls {
                 AshfoxSurfaceClass::Water => {
                     if let Some(h) = cache.get_or_insert_water(
@@ -1104,12 +1485,13 @@ fn on_world_instance_ready(
                                 AshfoxBoundWaterMaterial {
                                     key: root.key.clone(),
                                 },
+                                NotShadowCaster,
                             ));
                     }
                 }
                 AshfoxSurfaceClass::Glass => {
                     if let Some(h) = cache.get_or_insert_glass(
-                        ck,
+                        ck.clone(),
                         &mut glass_materials,
                         plan,
                         mat_name,
@@ -1117,6 +1499,17 @@ fn on_world_instance_ready(
                         &mut stats,
                         build,
                     ) {
+                        if let Some(glow) = window_glow
+                            && let Some(entry) = cache.glass_materials.get_mut(&ck)
+                            && !entry.unlit
+                            && let Some(mut mat) = glass_materials.get_mut(&entry.handle)
+                        {
+                            entry.base_emissive = glow;
+                            let em = scale_emissive(glow, gain);
+                            mat.base.emissive = em;
+                            mat.extension.params.emissive_linear =
+                                Vec3::new(em.red, em.green, em.blue);
+                        }
                         commands
                             .entity(entity)
                             .remove::<MeshMaterial3d<StandardMaterial>>()
@@ -1125,6 +1518,7 @@ fn on_world_instance_ready(
                                 AshfoxBoundGlassMaterial {
                                     key: root.key.clone(),
                                 },
+                                NotShadowCaster,
                             ));
                     }
                 }
@@ -1156,17 +1550,43 @@ fn on_world_instance_ready(
                         &mut std_materials,
                         gain,
                         &mut stats,
-                    ) && h.id() != mat_comp.0.id()
-                    {
-                        commands
-                            .entity(entity)
-                            .insert((MeshMaterial3d(h), AshfoxBoundMaterial));
+                    ) {
+                        if (window_glow.is_some() || lamp_glow.is_some())
+                            && let Some(entry) = cache
+                                .materials
+                                .values_mut()
+                                .find(|e| e.handle.id() == h.id())
+                        {
+                            if let Some(glow) = window_glow {
+                                entry.base_emissive = glow;
+                            }
+                            if lamp_glow.is_some() {
+                                entry.stage_gains = lamp_glow;
+                            }
+                            entry.last_gain = f32::NAN;
+                            let mat_gain = material_gain_for_plan(entry.stage_gains, plan);
+                            apply_gain_if_changed(entry, mat_gain, &mut std_materials, &mut stats);
+                        }
+                        if h.id() != mat_comp.0.id() {
+                            commands
+                                .entity(entity)
+                                .insert((MeshMaterial3d(h), AshfoxBoundMaterial));
+                        }
                     }
                 }
             }
         }
-        if let Ok(children) = children_q.get(entity) {
-            stack.extend(children.iter().copied());
+        if let Some(children) = children {
+            for &child in children.iter() {
+                stack.push((
+                    child,
+                    eff_cast,
+                    eff_tier,
+                    eff_no_role,
+                    is_horizon,
+                    world_mat,
+                ));
+            }
         }
     }
 }
@@ -1195,17 +1615,19 @@ fn on_look_camera_removed(
     removed: On<Remove<AshfoxLookCamera>>,
     cameras: Query<(Entity, &AshfoxLookCamera)>,
     mut cache: ResMut<AshfoxMaterialCache>,
-    mut stats: ResMut<AshfoxLookRenderStats>,
     mut commands: Commands,
 ) {
     // Applied binding state belongs to one continuous marker attachment.
     commands
         .entity(removed.entity)
         .try_remove::<LastCameraBinding>();
-    if let Some(key) = take_last_key(removed.entity, &cameras, |c| &c.key)
-        && cache.mediums.remove(&key).is_some()
-    {
-        stats.mediums_removed += 1;
+    if let Some(key) = take_last_key(removed.entity, &cameras, |c| &c.key) {
+        cache.sky_cubemaps.remove(&key);
+        if let Some((_, _, ents)) = cache.light_revs.remove(&key) {
+            for e in ents {
+                commands.entity(e).despawn();
+            }
+        }
     }
 }
 

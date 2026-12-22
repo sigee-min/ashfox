@@ -101,9 +101,10 @@ vec4 traceCone(vec3 originVoxel, vec3 dir, float aperture) {
       accum += geomT * rad * a;
       geomT *= (1.0 - a);
     } else if (rad.r + rad.g + rad.b > 0.0001) {
-      // Air-stored bounce/emitter radiance contributes without occluding distant emitters.
+      // Air-stored bounce/emitter radiance decays with distance so coarse cells never flood the scene.
       float emA = clamp(0.45 * min(diam, 2.0), 0.12, 0.65);
-      accum += geomT * airT * rad * emA;
+      float distAtten = 1.0 / (1.0 + 0.25 * t * t);
+      accum += geomT * airT * rad * emA * distAtten;
       airT *= (1.0 - emA);
     }
     t += max(0.75, 0.55 * diam);
@@ -183,7 +184,8 @@ void main() {
   for (int i = 0; i < 6; i++) {
     vec3 cd = cDirs[i];
     if (fetchGeom(p + ivec3(cd)).a >= 0.99) continue;
-    float hemi = max(0.35, dot(cd, surfN) * 0.65 + 0.5);
+    float hemi = max(0.0, dot(cd, surfN));
+    if (hemi <= 0.0001) continue;
     irr += traceCone(origin, cd, 0.65).rgb * hemi;
     wSum += hemi;
   }
@@ -203,12 +205,10 @@ uniform sampler3D uMip4;
 uniform sampler2D uSlotMapTex;
 uniform ivec3 uVolSize;
 uniform ivec3 uOriginBrick;
-uniform vec2 uAtlasSize;
 uniform float uBrickCore;
 uniform float uBrickHalo;
 uniform float uBrickStride;
 uniform float uAtlasCols;
-uniform float uMaxBricks;
 uniform int uConeSteps;
 uniform float uMaxRadiance;
 uniform float uRadianceEncode;
@@ -253,7 +253,8 @@ vec3 gatherCone(vec3 originVoxel, vec3 dir, float aperture) {
       geomT *= (1.0 - a);
     } else if (rad.r + rad.g + rad.b > 0.0001) {
       float emA = clamp(0.45 * min(diam, 2.0), 0.12, 0.65);
-      accum += geomT * airT * rad * emA;
+      float distAtten = 1.0 / (1.0 + 0.25 * t * t);
+      accum += geomT * airT * rad * emA * distAtten;
       airT *= (1.0 - emA);
     }
     t += max(0.75, 0.55 * diam);

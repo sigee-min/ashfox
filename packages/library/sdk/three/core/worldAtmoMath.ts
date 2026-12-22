@@ -38,10 +38,10 @@ const NON_ANCHOR_STAGE_LOOK: Readonly<
 };
 const NIGHT_MOON_KEY_BOOST = 0.42;
 const NIGHT_HEMI_CONTRAST_SCALE = 0.09;
-const NIGHT_SKY_BASE_HORIZON: Vec3 = [0.007, 0.011, 0.022];
-const NIGHT_SKY_BASE_ZENITH: Vec3 = [0.0022, 0.004, 0.01];
-const NIGHT_GRAD_SCALE = 0.012;
-const NIGHT_STORM_HORIZON_LUMA = 0.085;
+const NIGHT_SKY_BASE_HORIZON: Vec3 = [0.0006, 0.001, 0.0026];
+const NIGHT_SKY_BASE_ZENITH: Vec3 = [0.0002, 0.0004, 0.0012];
+const NIGHT_GRAD_SCALE = 0.0;
+const NIGHT_STORM_HORIZON_LUMA = 0.0015;
 
 type Vec3Mut = { x: number; y: number; z: number };
 
@@ -121,16 +121,11 @@ export function blendRainMistInto(
   target: Vec3Mut,
   mistMix: number,
   minLuma: number,
-  tinted: boolean,
-  horizonDaylight = 1,
+  _tinted: boolean,
+  _horizonDaylight = 1,
 ): void {
-  // Keep overcast rain mist neutral storm gray: silver-slate at night, non-milky slate by day.
-  const raw = rgbLuma(target.x, target.y, target.z);
-  const nightTarget = Math.max(minLuma, raw);
-  const dayTarget = Math.min(Math.max(0.28, raw), 0.34);
-  const targetLuma = tinted
-    ? lerpNum(nightTarget, dayTarget, clamp01(horizonDaylight))
-    : Math.max(minLuma, raw);
+  // Desaturate overcast rain mist toward its actual physical sky luminance (zero bright veil floor).
+  const targetLuma = Math.max(minLuma, rgbLuma(target.x, target.y, target.z));
   target.x = lerpNum(target.x, targetLuma, mistMix);
   target.y = lerpNum(target.y, targetLuma, mistMix);
   target.z = lerpNum(target.z, targetLuma, mistMix);
@@ -139,7 +134,7 @@ export function blendRainMistInto(
 /** Shared storm-night horizon mist target matching worldSky.frag.glsl cloud-deck scatter. */
 export function nightStormHorizonLuma(rainHaze: number, horizonDaylight: number): number {
   const night = 1 - clamp01(horizonDaylight);
-  return 0.006 + (NIGHT_STORM_HORIZON_LUMA - 0.006) * clamp01(rainHaze) * night;
+  return NIGHT_STORM_HORIZON_LUMA * clamp01(rainHaze) * night;
 }
 
 function lerpNum(a: number, b: number, t: number): number {
@@ -297,8 +292,11 @@ export function computeWorldSunParams(
   const warmth = 1 - clamp01((lightEl - 4) / 28);
   const [kr, kg, kb] = stage.sunKeyRgb ?? tuning.defaultSunKeyRgb;
   const keyMax = Math.max(kr, kg, kb, 1e-4);
-  // Preserve D54 noon calibration for noon only; apply physical optical-depth ratio below 48 deg.
-  const noonWeight = stage.stage === 'noon' ? daylight : 0;
+  // Apply D54 noon calibration only near high noon; avoid double-warming low noon sun.
+  const noonWeight =
+    stage.stage === 'noon'
+      ? daylight * smooth01(24, CLEAR_DAY_REF_ELEVATION_DEG, stage.sunElevationDeg)
+      : 0;
   let sr = kr * lerpNum(1, CLEAR_DAY_SOLAR_SPECTRUM[0], noonWeight);
   let sg = kg * lerpNum(1, CLEAR_DAY_SOLAR_SPECTRUM[1], noonWeight);
   let sb = kb * lerpNum(1, CLEAR_DAY_SOLAR_SPECTRUM[2], noonWeight);
@@ -323,7 +321,7 @@ export function computeWorldSunParams(
   const ambLuma = clamp01(rgbLuma(ax, ay, az));
   const [bR, bG, bB] = stage.skyBounceRgb ?? tuning.defaultSkyBounceRgb;
   const bounceLuma = rgbLuma(bR, bG, bB);
-  const bounceScale = Math.min(1.6, Math.max(0.45, bounceLuma / tuning.refSkyBounceLuma));
+  const bounceScale = Math.max(0, bounceLuma / tuning.refSkyBounceLuma);
   const nightIntensity = Math.max(
     tuning.sunNightMin,
     tuning.sunNightBase * (keyMax / tuning.refSunKeyMax),
@@ -340,14 +338,10 @@ export function computeWorldSunParams(
     lightDir: dirFromAngles(stage.sunAzimuthDeg, lightEl),
     sunHex,
     sunIntensity,
-    stageLightScale: clamp01(sunIntensity / Math.max(dayIntensity, nightIntensity)),
+    stageLightScale: clamp01(sunIntensity / Math.max(dayIntensity, nightIntensity, 1e-6)),
     hemiIntensity: isNight
-      ? tuning.hemiNightBase * (0.72 + 0.32 * ambLuma) * (0.75 + 0.25 * bounceScale)
-      : lerpNum(
-          tuning.hemiNightBase * (0.72 + 0.32 * ambLuma),
-          CLEAR_DAY_HEMI_IRRADIANCE * (0.85 + 0.15 * bounceScale),
-          daylight,
-        ),
+      ? tuning.hemiNightBase * ambLuma * bounceScale
+      : lerpNum(tuning.hemiNightBase * ambLuma, CLEAR_DAY_HEMI_IRRADIANCE * bounceScale, daylight),
     bounceScale,
   };
 }
@@ -396,10 +390,7 @@ export function computeWorldStageParams(
     nightness,
     horizonDaylight,
     rainHaze,
-    fogDensity:
-      computeWorldFogDensity(0, resolved.fogDensity, weatherMult) *
-      fogDensityScale *
-      (1 + rainHaze * 3.5),
+    fogDensity: computeWorldFogDensity(0, resolved.fogDensity, weatherMult) * fogDensityScale,
     hemiIntensity:
       sun.hemiIntensity *
       (isNight
@@ -409,10 +400,7 @@ export function computeWorldStageParams(
         : lerpNum(NIGHT_HEMI_CONTRAST_SCALE, 1, sun.daylight) *
           lerpNum(1, 1.15, rainHaze * sun.daylight)),
     environmentIntensity:
-      WORLD_SCENE_ENV_BASE *
-      (0.75 + 0.25 * sun.bounceScale) *
-      sun.stageLightScale *
-      lerpNum(1, 0.78, rainHaze),
+      WORLD_SCENE_ENV_BASE * sun.bounceScale * sun.stageLightScale * lerpNum(1, 0.78, rainHaze),
     skySunScale: tuning.skyNightSunScale + (1 - tuning.skyNightSunScale) * sun.daylight,
     groundBounceMix: 0.35 * (0.25 + 0.75 * sun.daylight),
     gradeHorizonMix: horizonDaylight * 0.58 * (1 - rainHaze * 0.65),
@@ -530,10 +518,14 @@ export function evalCloudSolarSlab(
   };
 }
 
-function evalSkySlice(mu: number, sunY: number, s: Vec3, mie: number): [Vec3, Vec3] {
+function evalSkySlice(mu: number, sunY: number, s: Vec3, mie: number): [Vec3, Vec3, Vec3] {
   const tMax = rayDist(6360.2, mu);
   const mSc = 0.65 + Math.min(2, Math.max(0, mie)) * 1.45;
+  const betaMExt = 0.0044 * mSc;
   const muS = Math.min(1, Math.max(-1, sunY));
+  const sunEl = Math.asin(muS);
+  const refracEl = HORIZON_REFRAC_RAD * (1 - smooth01(0, 0.25, sunEl));
+  const sinSunRefrac = Math.sin(sunEl + refracEl);
   const sumR = [0, 0, 0];
   const sumM = [0, 0, 0];
   const odV = [0, 0, 0];
@@ -557,12 +549,21 @@ function evalSkySlice(mu: number, sunY: number, s: Vec3, mie: number): [Vec3, Ve
     const sM = odV[1]! + od[1];
     const sO = odV[2]! + od[2];
     for (let k = 0; k < 3; k += 1) {
-      const tau = BETA_R[k]! * sR + 0.0044 * mSc * sM + BETA_O[k]! * sO;
+      const tau = BETA_R[k]! * sR + betaMExt * sM + BETA_O[k]! * sO;
       const tr = Math.exp(-Math.min(tau, 40)) * vis;
       sumR[k]! += tr * dR;
       sumM[k]! += tr * dM;
     }
   }
+  const odZ = sunOpticalDepth(6360.2, Math.max(sinSunRefrac, 0.25));
+  const msGate = smooth01(-0.08, 0.12, muS);
+  const sunLuma = Math.max(rgbLuma(s[0], s[1], s[2]), 0.0001);
+  const msScale = sunLuma * (18 * 0.0596831 * 0.9 * 0.65) * msGate;
+  const msCh = (k: 0 | 1 | 2): number => {
+    const trZ = Math.exp(-Math.min(BETA_R[k] * odZ[0] * 0.3 + betaMExt * odZ[1] * 0.3, 40));
+    return (1 - Math.exp(-Math.min(BETA_R[k] * odV[0], 40))) * (BETA_R[k] / 0.0331) * trZ * msScale;
+  };
+  const ms: Vec3 = [msCh(0), msCh(1), msCh(2)];
   const sc = 18;
   const r: Vec3 = [
     sumR[0]! * BETA_R[0]! * sc * s[0]!,
@@ -574,7 +575,7 @@ function evalSkySlice(mu: number, sunY: number, s: Vec3, mie: number): [Vec3, Ve
     sumM[1]! * 0.003996 * mSc * sc * s[1]!,
     sumM[2]! * 0.003996 * mSc * sc * s[2]!,
   ];
-  return [r, m];
+  return [r, m, ms];
 }
 
 const rayleighPhase = (cosTheta: number): number => 0.0596831 * (1 + cosTheta * cosTheta);
@@ -613,7 +614,7 @@ const evalPhysicalSkyDir = (
     Math.max(-1, dir[0] * sunDir[0] + dir[1] * sunDir[1] + dir[2] * sunDir[2]),
   );
   const phaseR = rayleighPhase(cosTheta);
-  const [rTerm] = evalSkySlice(mu, sunDir[1], rayleighSun, mieHalo);
+  const [rTerm, , msTerm] = evalSkySlice(mu, sunDir[1], rayleighSun, mieHalo);
   const [, mTerm] = evalSkySlice(mu, sunDir[1], sunCol, mieHalo);
   const rLen = Math.hypot(rTerm[0], rTerm[1], rTerm[2]);
   const mLen = Math.hypot(mTerm[0], mTerm[1], mTerm[2]);
@@ -623,11 +624,17 @@ const evalPhysicalSkyDir = (
   );
   const phaseM = miePhase(cosTheta, mieG);
   const lowHorizon =
-    Math.exp(-mu * 5.5) * smooth01(-0.08, 0.04, sunDir[1]) * Math.min(1.5, Math.max(0, alpenglow));
-  const sunAlign = 0.2 + 0.8 * Math.max(cosTheta, 0) ** 2;
-  const glow = lowHorizon * sunAlign;
+    Math.exp(-mu * 5.5) *
+    smooth01(-0.08, 0.04, sunDir[1]) *
+    smooth01(0.38, 0.1, sunDir[1]) *
+    Math.min(1.5, Math.max(0, alpenglow));
+  const cPos = Math.max(cosTheta, 0);
+  const glow = lowHorizon * cPos * cPos;
   const ch = (k: 0 | 1 | 2, gl: number): number =>
-    Math.max(rTerm[k] * phaseR + mTerm[k] * phaseM + sunCol[k] * gl * glow + nightFloor[k], 0);
+    Math.max(
+      rTerm[k] * phaseR + mTerm[k] * phaseM + msTerm[k] + sunCol[k] * gl * glow + nightFloor[k],
+      0,
+    );
   return [ch(0, 0.24), ch(1, 0.11), ch(2, 0.03)];
 };
 
@@ -641,13 +648,9 @@ export function evalPhysicalSkyDiffuse(
   alpenglow: number,
 ): Vec3 {
   const hasSun = solarHorizonVisibility(60000, sunDir[1]) > 0.0001;
+  // Top-of-atmosphere solar irradiance (odSun already computes atmospheric reddening once).
   const sunLuma = Math.max(rgbLuma(sunCol[0], sunCol[1], sunCol[2]), 0.0001);
-  const neutralMix = 0.85 * smooth01(-0.02, 0.24, sunDir[1]);
-  const rayleighSun: Vec3 = [
-    lerpNum(sunCol[0], sunLuma, neutralMix),
-    lerpNum(sunCol[1], sunLuma, neutralMix),
-    lerpNum(sunCol[2], sunLuma, neutralMix),
-  ];
+  const rayleighSun: Vec3 = [sunLuma, sunLuma, sunLuma];
   const hLen = Math.hypot(sunDir[0], sunDir[2]);
   const shx = hLen > 0.001 ? sunDir[0] / hLen : 1;
   const shz = hLen > 0.001 ? sunDir[2] / hLen : 0;
@@ -701,7 +704,12 @@ export function evalPhysicalSkyHorizonBasis(
   mieHalo: number,
   alpenglow: number,
 ): PhysicalSkyHorizonBasis {
-  const lowH = 0.34 * smooth01(-0.08, 0.04, sunY) * Math.min(1.5, Math.max(0, alpenglow));
+  const lowH =
+    0.25 *
+    Math.exp(-0.001 * 5.5) *
+    smooth01(-0.08, 0.04, sunY) *
+    smooth01(0.38, 0.1, sunY) *
+    Math.min(1.5, Math.max(0, alpenglow));
   const nb: Vec3 = NIGHT_SKY_BASE_HORIZON;
   const ng: Vec3 = NIGHT_SKY_BASE_ZENITH;
   const gl: Vec3 = [0.24, 0.11, 0.03];
@@ -712,18 +720,17 @@ export function evalPhysicalSkyHorizonBasis(
     sunCol[k] * gl[k] * lowH;
   const base: Vec3 = [baseChannel(0), baseChannel(1), baseChannel(2)];
   if (solarHorizonVisibility(60000, sunY) <= 0.0001) return [base, [0, 0, 0], [0, 0, 0], [0, 0, 0]];
-  // High-altitude Rayleigh scatter uses neutral solar luminance so low-sun horizons stay warm
-  // while the upper sky remains cobalt blue.
+  // Top-of-atmosphere solar irradiance (odSun already computes atmospheric reddening once).
   const sunLuma = Math.max(rgbLuma(sunCol[0], sunCol[1], sunCol[2]), 0.0001);
-  const neutralMix = 0.85 * smooth01(-0.02, 0.24, sunY);
-  const rayleighSun: Vec3 = [
-    lerpNum(sunCol[0], sunLuma, neutralMix),
-    lerpNum(sunCol[1], sunLuma, neutralMix),
-    lerpNum(sunCol[2], sunLuma, neutralMix),
-  ];
-  const [hR] = evalSkySlice(0.001, sunY, rayleighSun, mieHalo);
+  const rayleighSun: Vec3 = [sunLuma, sunLuma, sunLuma];
+  const [hR, , hMs] = evalSkySlice(0.001, sunY, rayleighSun, mieHalo);
   const [, hM] = evalSkySlice(0.001, sunY, sunCol, mieHalo);
-  return [base, hR, hM, evalSkySlice(0.14, sunY, rayleighSun, mieHalo)[0]];
+  return [
+    [base[0] + hMs[0], base[1] + hMs[1], base[2] + hMs[2]],
+    hR,
+    hM,
+    evalSkySlice(0.14, sunY, rayleighSun, mieHalo)[0],
+  ];
 }
 
 /** Computes 1..4 cascade split fractions (2-cascade keeps 32 m hero; 3/4 scale geometrically). */

@@ -717,7 +717,10 @@ registerTest(
         p7![2] === 1,
     );
     assert.ok(p1![0] === 0 && p1![1]! > 1 && p1![2] === 1 && Math.abs(p1![3]! - 0.1) < 1e-5);
-    assert.ok(p2!.every((v, i) => v > 0.1 && v <= 1 && (i === 0 || v > p2![i - 1]!)));
+    assert.ok(
+      p2!.every((v, i) => Math.abs(v - [0.214467, 0.589977, 0.860622, 0.994749][i]!) < 2e-4),
+      `canonical AgX ramp=${p2}`,
+    );
     assert.ok(p3![0]! <= 0.301 && p3![0]! >= 0.099);
     assert.ok(Math.abs(p4![0]! - post.adaptExposureEv(2, -2, 0.5)) < 1e-4);
     assert.ok(Math.abs(p4![1]! - post.adaptExposureEv(-2, 2, 0.5)) < 1e-4);
@@ -1029,8 +1032,8 @@ registerTest(
       [fgE2, fgE2, fgUn, fgE2, fgE0, fgUn, fgE8, true, 0],
     );
     assert.ok(
-      fgDir !== fgUn && fgUpd !== fgDir && fgOvr !== fgDir,
-      'AgX grade controls must differ',
+      fgDir !== fgUn && fgUpd !== fgDir && fgOvr !== fgDir && fgRem === fgUn,
+      'film grade applies and resets to neutral',
     );
     assert.equal(compiled.glErr, 0);
     assert.equal(compiled.threwBadDepth, true);

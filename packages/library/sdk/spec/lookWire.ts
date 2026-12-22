@@ -12,8 +12,6 @@ import {
 
 /** Closed key set of `grade` shared by `ResolvedLook` and world manifest `atmosphere`. */
 export const LOOK_GRADE_WIRE = {
-  warmRgb: wireRequired('vec3'),
-  coolRgb: wireRequired('vec3'),
   saturation: wireOptional('nonneg'),
   shadowFade: wireOptional('nonneg'),
   highlightFade: wireOptional('nonneg'),
@@ -128,8 +126,6 @@ const checkLookGrade = (
   label: string,
   fail: (message: string) => never = failLookWire,
 ): void => {
-  checkLookRgb8(grade.warmRgb, `${label}.warmRgb`, fail);
-  checkLookRgb8(grade.coolRgb, `${label}.coolRgb`, fail);
   for (const key of ['saturation', 'shadowFade', 'highlightFade'] as const) {
     if (grade[key] === undefined) continue;
     const [lo, hi] = POST_FILM_GRADE_LIMITS[key];

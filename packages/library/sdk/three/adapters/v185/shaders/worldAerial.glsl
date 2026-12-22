@@ -499,10 +499,18 @@ float ashfoxHeightFogOpticalDepth(float dist, float camY, float worldY, float re
   return rho * d * (below + (1.0 - below) * exp(-k * h0) * hTerm);
 }
 
-// Exponential height fog + optional valley mist combined with sky Rayleigh/Mie in-scatter.
+// Canonical clear near-air distance (m) matching ART_DIRECTION_BOUNDS.clearAirMinM.
+const float ASHFOX_AERIAL_CLEAR_AIR_M = 40.0;
+
+// Exponential height fog + optional valley mist starting at ASHFOX_AERIAL_CLEAR_AIR_M along the ray.
+// Returns vec4(inscatter, fogAlpha) with exact (0, 0, 0, 0) (T=1, scatter=0) up to 40 m.
 vec4 ashfoxEvalAerialFog(float dist, float camY, float worldY, float refY, float density, float heightFalloff, float mistAltitude, float mistDensity, vec3 skyScatter, float skyAccess, float cameraSubterranean) {
-  float od = ashfoxHeightFogOpticalDepth(dist, camY, worldY, refY, density, heightFalloff);
-  od += ashfoxHeightFogOpticalDepth(dist, camY, worldY, mistAltitude, mistDensity, max(heightFalloff * 3.0, 0.04));
+  if (dist <= ASHFOX_AERIAL_CLEAR_AIR_M) { return vec4(0.0, 0.0, 0.0, 0.0); }
+  float y0 = mix(camY, worldY, ASHFOX_AERIAL_CLEAR_AIR_M / dist);
+  float segDist = dist - ASHFOX_AERIAL_CLEAR_AIR_M;
+  float od = ashfoxHeightFogOpticalDepth(segDist, y0, worldY, refY, density, heightFalloff);
+  od += ashfoxHeightFogOpticalDepth(segDist, y0, worldY, mistAltitude, mistDensity, max(heightFalloff * 3.0, 0.04));
+  if (od <= 0.0) { return vec4(0.0, 0.0, 0.0, 0.0); }
   float fogAlpha = clamp(1.0 - exp(-od), 0.0, 1.0);
   float subMix = ashfoxAerialSubMix(skyAccess, cameraSubterranean);
   vec3 inscatter = ashfoxAerialSubShadow(skyScatter, subMix);
@@ -531,14 +539,7 @@ vec4 ashfoxEvalNativeAerial(vec3 camPos, vec3 worldPos, float refY, float densit
 }
 // @ashfox:generated-end aerial
 vec4 worldFog(vec3 worldPos, float access) {
-  float distM = length(worldPos - cameraPosition);
-  float storm = smoothstep(0.0035, 0.01, uAerialFogDensity);
-  // Keep nearby clear air strictly neutral while wrapping distant silhouettes cleanly in storm mist.
-  float nearFade = smoothstep(mix(24.0, 8.0, storm), mix(78.0, 32.0, storm), distM);
-  float airTau = 1.0 - exp(-distM * max(uAerialFogDensity, 0.0) * 0.45);
-  float mieFade = mix(airTau * 0.65, smoothstep(8.0, 56.0, distM), storm);
-  vec4 f = ashfoxEvalNativeAerial(cameraPosition, worldPos, uAerialRefY, uAerialFogDensity, uAerialHeightFalloff, vec2(uAerialMistAltitude, uAerialMistDensity), uAerialHorizonBase, uAerialHorizonRayleigh, uAerialHorizonMie * mieFade, uAerialUpperRayleigh, uAerialSunDir, access, uCameraSubterraneanFactor);
-  return vec4(f.rgb, f.a * nearFade);
+  return ashfoxEvalNativeAerial(cameraPosition, worldPos, uAerialRefY, uAerialFogDensity, uAerialHeightFalloff, vec2(uAerialMistAltitude, uAerialMistDensity), uAerialHorizonBase, uAerialHorizonRayleigh, uAerialHorizonMie, uAerialUpperRayleigh, uAerialSunDir, access, uCameraSubterraneanFactor);
 }
 
 // @section vert_body

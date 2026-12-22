@@ -274,8 +274,6 @@ export interface ResolvedLook {
   };
   readonly exposureEv: number;
   readonly grade: {
-    readonly warmRgb: LookRgb8;
-    readonly coolRgb: LookRgb8;
     readonly saturation?: number;
     readonly shadowFade?: number;
     readonly highlightFade?: number;

@@ -70,7 +70,7 @@ export const baseAtmosphere = (
   alpenglow: 0.25,
   mieHalo: 0.34,
   exposureEv: 0,
-  grade: { warmRgb: [255, 226, 184], coolRgb: [168, 196, 236] },
+  grade: {},
   blockLightRgb: [255, 194, 122],
   nightEmissiveGain: 1,
   ...overrides,

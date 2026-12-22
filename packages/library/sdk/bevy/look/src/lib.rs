@@ -18,9 +18,12 @@
 //! - Exactly one environment energy source is selected per camera via [`EnvironmentEnergySource`].
 
 pub mod art_direction;
+pub mod atmosphere;
 #[cfg(feature = "render")]
 pub mod glass_material;
 pub mod materials;
+#[cfg(feature = "render")]
+pub mod post;
 #[cfg(feature = "render")]
 pub mod render;
 #[cfg(feature = "render")]
@@ -38,6 +41,10 @@ pub use art_direction::{
     evaluate_contact_visibility, evaluate_surface_response, linear_luminance,
     read_art_direction_contract, serialize_art_direction_contract, srgb_to_linear,
     validate_art_direction_contract,
+};
+pub use atmosphere::{
+    ASHFOX_ATMOSPHERE_WGSL, SkyParams, eval_physical_sky, eval_sky_sphere, eval_sun_disc,
+    sun_od_trans_at,
 };
 #[cfg(feature = "render")]
 pub use glass_material::{
@@ -71,12 +78,16 @@ use thiserror::Error;
 
 /// Default Ashfox clear-day sun irradiance (`worldAtmoMath.ts: CLEAR_DAY_SUN_IRRADIANCE`).
 pub const CLEAR_DAY_SUN_IRRADIANCE: f32 = 5.4;
-/// Bevy lux matching `light_consts::lux::AMBIENT_DAYLIGHT` at clear-day irradiance.
-pub const CLEAR_DAY_LUX: f32 = 10_000.0;
-/// Conversion factor from Ashfox irradiance units to Bevy directional-light lux.
-pub const SUN_LUX_PER_IRRADIANCE_UNIT: f32 = CLEAR_DAY_LUX / CLEAR_DAY_SUN_IRRADIANCE;
 /// Baseline EV100 matching Bevy's `Exposure::EV100_BLENDER`.
 pub const BASE_EXPOSURE_EV100: f32 = 9.7;
+/// Linear exposure scale at [`BASE_EXPOSURE_EV100`] (`exp2(-9.7) / 1.2`).
+pub const BASE_EXPOSURE_LINEAR_SCALE: f32 = 1.0 / 996.762_94;
+/// Bevy lux producing exact Three.js `5.4` linear irradiance at [`BASE_EXPOSURE_EV100`].
+///
+/// Exact physical parity: `CLEAR_DAY_LUX * (exp2(-BASE_EXPOSURE_EV100) / 1.2) == CLEAR_DAY_SUN_IRRADIANCE`.
+pub const CLEAR_DAY_LUX: f32 = CLEAR_DAY_SUN_IRRADIANCE / BASE_EXPOSURE_LINEAR_SCALE;
+/// Conversion factor from Ashfox irradiance units to Bevy directional-light lux.
+pub const SUN_LUX_PER_IRRADIANCE_UNIT: f32 = CLEAR_DAY_LUX / CLEAR_DAY_SUN_IRRADIANCE;
 /// Reference contrast threshold (5% transmittance) for exponential fog visibility distance.
 pub const FOG_VISIBILITY_CONTRAST: f32 = 0.05;
 /// Earth inner planet radius in meters matching `bevy::light::Atmosphere::earth`.
@@ -88,14 +99,78 @@ pub const EARTH_GROUND_ALBEDO: Vec3 = Vec3::splat(0.3);
 
 const REF_SUN_KEY_MAX: f64 = 1.04;
 const REF_SKY_BOUNCE_LUMA: f64 = 0.392;
-const NIGHT_FILL_RATIO: f64 = 0.72;
+const NIGHT_FILL_RATIO: f64 = 0.0;
 const NIGHT_MOON_KEY_BOOST: f64 = 0.42;
-const TWILIGHT_KEY_BOOST: f64 = 0.62;
-const SUN_NIGHT_BASE: f64 = 0.48;
-const SUN_NIGHT_MIN: f64 = 0.32;
-const EMISSIVE_GOLDEN_HOUR_GAIN: f64 = 0.55;
-const EMISSIVE_DAWN_GAIN: f64 = 0.25;
+const TWILIGHT_KEY_BOOST: f64 = 0.0;
+const SUN_NIGHT_BASE: f64 = 0.0;
+const SUN_NIGHT_MIN: f64 = 0.0;
+const EMISSIVE_GOLDEN_HOUR_GAIN: f64 = 0.25;
+const EMISSIVE_DAWN_GAIN: f64 = 0.2;
+const OUTDOOR_NIGHT_LEVEL: f64 = 0.45;
+const OUTDOOR_URBAN_NIGHT_LEVEL: f64 = 1.0;
 const WORLD_SCENE_ENV_BASE: f64 = 0.3;
+const CLEAR_DAY_HEMI_IRRADIANCE: f64 = 0.65;
+const NIGHT_HEMI_CONTRAST_SCALE: f64 = 0.09;
+const HEMI_SKY_BOUNCE_MIX: f32 = 0.45;
+const HEMI_GROUND_FOG_MIX: f32 = 0.45;
+const HEMI_GROUND_WARM_HEX: &str = "#52504c";
+const HEMI_GROUND_WARM_WHITE_MIX: f32 = 0.35;
+const HEMI_GROUND_DAY_MIX: f32 = 0.25;
+const NIGHT_HEMI_SKY_MIX: f32 = 0.72;
+const NIGHT_HEMI_BOUNCE_MIX: f32 = 0.78;
+const DAY_AMBIENT_CHROMATICITY_MIX: f32 = 0.55;
+const RAYLEIGH_SKY_CHROMATICITY: [f32; 3] = [0.7333, 1.0104, 1.6819];
+const FALLBACK_AMBIENT_RGB: [f64; 3] = [0.88, 0.91, 0.96];
+const SUN_WARM_HEX: &str = "#ffba73";
+const SUN_WARM_MIX: f64 = 0.08;
+const SUN_NIGHT_HEX: &str = "#bcc4d0";
+const SKY_NIGHT_SUN_SCALE: f64 = 0.2;
+const FOG_HORIZON_MIX: f64 = 0.32;
+const FALLBACK_SKY_HEX: &str = "#3560a3";
+const FALLBACK_HORIZON_HEX: &str = "#d8e2ec";
+
+/// Non-anchor stage look defaults matching `worldAtmoMath.ts: NON_ANCHOR_STAGE_LOOK`.
+fn non_anchor_stage_look(stage: LookStage) -> Option<([f64; 3], [f64; 3], [u8; 3])> {
+    match stage {
+        LookStage::Dawn => Some(([1.04, 0.78, 0.62], [0.3, 0.34, 0.5], [110, 102, 108])),
+        LookStage::GoldenHour => Some((
+            [1.08, 0.837_019_607_843_137_2, 0.448_941_176_470_588_23],
+            [0.26, 0.35, 0.56],
+            [138, 111, 79],
+        )),
+        _ => None,
+    }
+}
+
+/// Canonical shared AgX WGSL source matching `packages/library/sdk/shader-core/post.core.glsl`.
+pub const ASHFOX_AGX_WGSL: &str = include_str!("agx.wgsl");
+
+/// Canonical Ashfox AgX display transform in linear Rec.709 / sRGB.
+///
+/// Matches `ashfoxPostAgxLinear` in `shader-core/post.core.glsl` and `ashfox_agx_linear` in
+/// `agx.wgsl`: inset, `[-12.47393, 4.026069]` EV log2 encoding (middle gray `0.18` -> `0.606061`),
+/// 6th-order default contrast polynomial, outset, and `pow(max(c, 0.0), 2.2)` display-linear output.
+pub fn agx_linear(color_linear: [f32; 3], exposure_mul: f32) -> [f32; 3] {
+    let c = color_linear.map(|v| (v * exposure_mul).max(0.0));
+    let inset = [
+        0.842_479_06_f32 * c[0] + 0.078_433_6 * c[1] + 0.079_223_75 * c[2],
+        0.042_328_24 * c[0] + 0.878_468_6 * c[1] + 0.079_166_13 * c[2],
+        0.042_375_655 * c[0] + 0.078_433_6 * c[1] + 0.879_143 * c[2],
+    ];
+    let log_c = inset.map(|v| ((v.max(1e-10).log2() + 12.473_93) / 16.5).clamp(0.0, 1.0));
+    let s = log_c.map(|x| {
+        let x2 = x * x;
+        let x4 = x2 * x2;
+        15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x
+            - 0.00232
+    });
+    let outset = [
+        1.196_879 * s[0] - 0.098_020_88 * s[1] - 0.099_029_74 * s[2],
+        -0.052_896_85 * s[0] + 1.151_903_1 * s[1] - 0.098_961_18 * s[2],
+        -0.052_971_635 * s[0] - 0.098_043_45 * s[1] + 1.151_073_7 * s[2],
+    ];
+    outset.map(|v| v.max(0.0).powf(2.2).clamp(0.0, 1.0))
+}
 const CLEAR_DAY_SOLAR_SPECTRUM: [f64; 3] = [1.118, 0.985, 0.799];
 const MIN_EXPOSURE_EV: f64 = -126.0;
 const MAX_EXPOSURE_EV: f64 = 127.0;
@@ -263,10 +338,6 @@ pub struct LookWeatherInput {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LookGradeInput {
-    /// Warm tint sRGB bytes (`0..=255`).
-    pub warm_rgb: [u8; 3],
-    /// Cool tint sRGB bytes (`0..=255`).
-    pub cool_rgb: [u8; 3],
     /// Optional saturation multiplier (`>= 0`).
     #[serde(default)]
     pub saturation: Option<f64>,
@@ -351,6 +422,56 @@ pub struct LookTimeStageInput {
     pub sun_elevation_deg: Option<f64>,
 }
 
+/// Authored local point light entry inside `worldState.nightLights` / `interiorLights`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LookLightInput {
+    /// Stable light identifier.
+    pub id: String,
+    /// World-space light position `[x, y, z]` in meters.
+    pub position: [f64; 3],
+    /// `#RRGGBB` sRGB color.
+    pub color: String,
+    /// Three.js candela intensity (`>= 0`).
+    pub intensity: f64,
+    /// Light cutoff radius in meters (`> 0`).
+    pub radius: f64,
+    /// Fixture category (e.g. `street_lamp`, `interior`).
+    #[serde(default)]
+    pub fixture: Option<String>,
+    /// Optional shadow-casting flag.
+    #[serde(default)]
+    pub shadow: Option<bool>,
+    /// Optional flicker amplitude.
+    #[serde(default)]
+    pub flicker: Option<f64>,
+    /// Optional enclosure bounds for interior lights.
+    #[serde(default)]
+    pub enclosure: Option<serde_json::Value>,
+    /// Optional source category (`poi`, `building`, etc.).
+    #[serde(default)]
+    pub source_kind: Option<String>,
+}
+
+/// Resolved local point light ready for native Bevy `PointLight` binding.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LookLightPlan {
+    /// Stable light identifier.
+    pub id: String,
+    /// World-space position in meters.
+    pub position: [f32; 3],
+    /// Linear RGB color decoded from `#RRGGBB`.
+    pub color_linear: [f32; 3],
+    /// Luminous power in Bevy lumens (`4 * PI * candela * level / BASE_EXPOSURE_LINEAR_SCALE`).
+    pub intensity_lumens: f32,
+    /// Cutoff range in meters.
+    pub range_m: f32,
+    /// Whether shadow casting is authored on this light.
+    pub shadows_enabled: bool,
+    /// Whether this light follows the outdoor schedule (street lamps, lanterns).
+    pub outdoor: bool,
+}
+
 /// Look-relevant subset of `.world.json`'s `worldState`.
 #[derive(Debug, Clone, Default)]
 pub struct LookWorldStateInput {
@@ -360,6 +481,10 @@ pub struct LookWorldStateInput {
     pub urban_stage_lighting: bool,
     /// Authored stage overrides.
     pub time_stages: Vec<LookTimeStageInput>,
+    /// Authored outdoor night lights (`street_lamp`, `door_lantern`, etc.).
+    pub night_lights: Vec<LookLightInput>,
+    /// Authored interior point lights.
+    pub interior_lights: Vec<LookLightInput>,
 }
 
 /// Parsed look-relevant sections extracted from a `.world.json` manifest.
@@ -381,6 +506,10 @@ struct RawWorldState {
     urban_stage_lighting: bool,
     #[serde(default)]
     time_stages: Vec<LookTimeStageInput>,
+    #[serde(default)]
+    night_lights: Vec<LookLightInput>,
+    #[serde(default)]
+    interior_lights: Vec<LookLightInput>,
 }
 
 #[derive(Deserialize)]
@@ -411,6 +540,8 @@ impl LookManifestSection {
                     .transpose()?,
                 urban_stage_lighting: ws.urban_stage_lighting,
                 time_stages: ws.time_stages,
+                night_lights: ws.night_lights,
+                interior_lights: ws.interior_lights,
             },
         };
         section.validate()?;
@@ -474,6 +605,20 @@ impl LookManifestSection {
                     check_range(v, 0.0, 1.0, f)?;
                 }
             }
+            for (opt, min, max, f) in [
+                (a.grade.saturation, 0.0, 2.0, "atmosphere.grade.saturation"),
+                (a.grade.shadow_fade, 0.0, 1.0, "atmosphere.grade.shadowFade"),
+                (
+                    a.grade.highlight_fade,
+                    0.0,
+                    1.0,
+                    "atmosphere.grade.highlightFade",
+                ),
+            ] {
+                if let Some(x) = opt {
+                    check_range(x, min, max, f)?;
+                }
+            }
         }
         for s in &self.world_state.time_stages {
             LookStage::parse(&s.stage)?;
@@ -528,11 +673,51 @@ impl Default for EnvironmentEnergySource {
     }
 }
 
+/// Neutral display-linear film grade matching `spec/post.ts: DEFAULT_POST_FILM_GRADE`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GradePlan {
+    /// Display chroma multiplier in `[0, 2]` (`1.0` neutral).
+    pub saturation: f32,
+    /// Low-luminance chroma fade toward charcoal in `[0, 1]` (`0.0` neutral).
+    pub shadow_fade: f32,
+    /// Bright-shoulder chroma neutralization in `[0, 1]` (`0.0` neutral).
+    pub highlight_fade: f32,
+}
+
+impl Default for GradePlan {
+    fn default() -> Self {
+        Self {
+            saturation: 1.0,
+            shadow_fade: 0.0,
+            highlight_fade: 0.0,
+        }
+    }
+}
+
+/// Applies the canonical display-linear film grade matching `shader-core/filmGrade.core.glsl`.
+pub fn film_grade(color_linear: [f32; 3], grade: GradePlan) -> [f32; 3] {
+    let c = color_linear.map(|v| v.max(0.0));
+    let mut sat = grade.saturation.clamp(0.0, 2.0);
+    let sh = grade.shadow_fade.clamp(0.0, 1.0);
+    let hi = grade.highlight_fade.clamp(0.0, 1.0);
+    if sat == 1.0 && sh == 0.0 && hi == 0.0 {
+        return c;
+    }
+    let lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let sm = |e0: f32, e1: f32, x: f32| {
+        let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    sat *= 1.0 + ((1.0 - sh * 0.85) - 1.0) * (1.0 - sm(0.015, 0.20, lum));
+    sat *= 1.0 + ((1.0 - hi * 0.78) - 1.0) * sm(0.50, 0.94, lum);
+    c.map(|v| (lum + (v - lum) * sat).max(0.0).clamp(0.0, 1.0))
+}
+
 /// Native tonemapping mode bound onto Ashfox cameras.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TonemappingPlan {
-    /// `bevy::core_pipeline::tonemapping::Tonemapping::AcesFitted`.
-    AcesFitted,
+    /// Canonical Ashfox AgX display transform (`agx.wgsl`, matching `post.core.glsl`).
+    AgX,
 }
 
 /// Validated directional sun/moon lighting parameters.
@@ -563,7 +748,98 @@ pub struct AtmospherePlan {
     pub scattering_density_scale: f32,
 }
 
-/// Validated distance fog parameters for Bevy `DistanceFog`.
+/// Canonical clear near-air start distance (m), matching `aerial.core.glsl` and `lookAtmosphere.ts`.
+pub const AERIAL_CLEAR_AIR_M: f32 = 40.0;
+const VALLEY_MIST_EXTINCTION_SCALE: f64 = 0.0005;
+const CLEAR_DAY_REF_ELEVATION_DEG: f64 = 48.0;
+
+/// Result of evaluating the shared 40 m height-dependent aerial fog function.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AerialFogSample {
+    /// Integrated optical depth starting at [`AERIAL_CLEAR_AIR_M`].
+    pub optical_depth: f32,
+    /// Remaining transmittance (`1.0 - alpha`).
+    pub transmittance: f32,
+    /// Clamped fog blend factor in `[0.0, 0.96]`.
+    pub alpha: f32,
+}
+
+/// Closed-form exponential height-fog optical depth matching `aerial.core.glsl` and `lookAtmosphere.ts`.
+pub fn height_fog_optical_depth(
+    dist: f32,
+    cam_y: f32,
+    world_y: f32,
+    ref_y: f32,
+    density: f32,
+    height_falloff: f32,
+) -> f32 {
+    let (d, rho) = (dist.max(0.0), density.max(0.0));
+    if d <= 0.0 || rho <= 0.0 {
+        return 0.0;
+    }
+    let lo = cam_y.min(world_y) - ref_y;
+    let hi = cam_y.max(world_y) - ref_y;
+    if hi <= 0.0 {
+        return rho * d;
+    }
+    let k = height_falloff.max(0.0);
+    let below = if lo < 0.0 { -lo / (hi - lo) } else { 0.0 };
+    let h0 = lo.max(0.0);
+    let x = k * (hi - h0);
+    let h_term = if x > 0.001 {
+        (1.0 - (-x).exp()) / x
+    } else {
+        1.0 - 0.5 * x + x * x * 0.1666667
+    };
+    rho * d * (below + (1.0 - below) * (-k * h0).exp() * h_term)
+}
+
+/// Evaluates height-dependent aerial fog starting at [`AERIAL_CLEAR_AIR_M`], matching `aerial.core.glsl`.
+#[allow(clippy::too_many_arguments)]
+pub fn eval_aerial_fog(
+    dist: f32,
+    cam_y: f32,
+    world_y: f32,
+    ref_y: f32,
+    density: f32,
+    height_falloff: f32,
+    mist_altitude: f32,
+    mist_density: f32,
+) -> AerialFogSample {
+    if dist <= AERIAL_CLEAR_AIR_M {
+        return AerialFogSample {
+            optical_depth: 0.0,
+            transmittance: 1.0,
+            alpha: 0.0,
+        };
+    }
+    let y0 = cam_y + (world_y - cam_y) * (AERIAL_CLEAR_AIR_M / dist);
+    let seg_dist = dist - AERIAL_CLEAR_AIR_M;
+    let od = height_fog_optical_depth(seg_dist, y0, world_y, ref_y, density, height_falloff)
+        + height_fog_optical_depth(
+            seg_dist,
+            y0,
+            world_y,
+            mist_altitude,
+            mist_density,
+            (height_falloff * 3.0).max(0.04),
+        );
+    if od <= 0.0 {
+        return AerialFogSample {
+            optical_depth: 0.0,
+            transmittance: 1.0,
+            alpha: 0.0,
+        };
+    }
+    let alpha = (1.0 - (-od).exp()).clamp(0.0, 0.96);
+    AerialFogSample {
+        optical_depth: od,
+        transmittance: 1.0 - alpha,
+        alpha,
+    }
+}
+
+/// Validated distance and height-dependent aerial fog parameters.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FogPlan {
     /// Linear RGB fog color.
@@ -572,9 +848,13 @@ pub struct FogPlan {
     pub density: f32,
     /// Vertical height falloff in `m⁻¹` (preserves explicit `0.0`).
     pub height_falloff: f32,
+    /// Valley mist base altitude in meters.
+    pub mist_altitude: f32,
+    /// Valley mist extinction density in `m⁻¹`.
+    pub mist_density: f32,
     /// Distance in meters at 5% transmittance (`None` when `density == 0.0`).
     pub visibility_m_5pct: Option<f32>,
-    /// Whether fog is active (`density > 0.0`).
+    /// Whether fog is active (`density > 0.0 || mist_density > 0.0`).
     pub enabled: bool,
 }
 
@@ -613,7 +893,52 @@ pub struct EmissivePlan {
     pub night_emissive_gain: f32,
     /// Stage-weighted emissive gain (`0.0` at noon or when authored gain is `0.0`).
     pub stage_gain: f32,
+    /// Normalized emission schedule in `[0, 1]` matching `worldAtmoMath.ts: emissionLevel`.
+    pub emission_level: f32,
 }
+
+/// Shared scene HDR bloom configuration matching `packages/library/sdk/spec/post.ts`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BloomPlan {
+    /// Scene HDR extraction threshold (`POST_SCENE_BLOOM_THRESHOLD = 1.25`).
+    pub threshold: f32,
+    /// Soft knee width (`POST_SCENE_BLOOM_KNEE = 0.25`).
+    pub knee: f32,
+    /// Additive composite intensity (`POST_QUALITY_TIERS.balanced.bloomIntensity * 0.65`).
+    pub intensity: f32,
+    /// Low-frequency mip boost (`0.0` so additive upsampling never amplifies mips above `intensity`).
+    pub low_frequency_boost: f32,
+    /// Curvature for [`Self::low_frequency_boost`].
+    pub low_frequency_boost_curvature: f32,
+    /// High-pass frequency limit (`1.0` keeps the full mip pyramid active at [`Self::intensity`]).
+    pub high_pass_frequency: f32,
+}
+
+impl Default for BloomPlan {
+    fn default() -> Self {
+        // Matches `spec/post.ts`: `POST_QUALITY_TIERS.balanced.bloomIntensity` (0.72) * `POST_SCENE_BLOOM_GAIN` (0.65).
+        let intensity = 0.72 * 0.65;
+        // Matches `spec/post.ts` Dual-Kawase coarsest upsample factor:
+        // `(POST_BLOOM_UP_BASE_WEIGHT + POST_BLOOM_UP_COARSE_DELTA) * POST_BLOOM_UP_ENERGY_SCALE`.
+        let coarse_weight = (0.58 + 0.14) * 0.78;
+        Self {
+            threshold: 1.25,
+            knee: 0.25,
+            intensity,
+            // In Additive mode, `Bloom::NATURAL`'s default `low_frequency_boost = 0.7` (curvature 0.95)
+            // pushes mip blend weights to `1.168` (`6.68x` uniform gain). Linearly ramp from `intensity`
+            // (`0.468`) to `coarse_weight` (`0.5616`) matching Three.js's Dual-Kawase pyramid (`0.92x`).
+            low_frequency_boost: (coarse_weight - intensity).max(0.0),
+            low_frequency_boost_curvature: 0.0,
+            high_pass_frequency: 1.0,
+        }
+    }
+}
+
+/// Default active point-light budget matching `LOOK_QUALITY_TIERS.balanced.maxPointLights`.
+pub const BALANCED_MAX_POINT_LIGHTS: usize = 16;
+/// Default shadow-casting point-light budget matching `LOOK_QUALITY_TIERS.balanced.shadowedPointLights`.
+pub const BALANCED_SHADOWED_POINT_LIGHTS: usize = 1;
 
 /// Complete validated, renderer-free parameter plan produced from an Ashfox world manifest.
 #[derive(Debug, Clone, PartialEq)]
@@ -638,6 +963,18 @@ pub struct AshfoxLookPlan {
     pub exposure: ExposurePlan,
     /// Emissive scaling parameters.
     pub emissive: EmissivePlan,
+    /// Shared HDR bloom parameters derived from `spec/post.ts`.
+    pub bloom: BloomPlan,
+    /// Display-linear film grade parameters applied after AgX.
+    pub grade: GradePlan,
+    /// Canonical physical sky parameters shared by background, aerial fog, and IBL cubemaps.
+    pub sky: SkyParams,
+    /// Resolved local point lights for the active stage schedule.
+    pub lights: Vec<LookLightPlan>,
+    /// Active point-light budget from `LOOK_QUALITY_TIERS` (`spec/look.ts`).
+    pub max_point_lights: usize,
+    /// Shadow-casting point-light budget from `LOOK_QUALITY_TIERS` (`spec/look.ts`).
+    pub shadowed_point_lights: usize,
     /// Camera tonemapping mode.
     pub tonemapping: TonemappingPlan,
     /// Non-fatal diagnostics recorded during planning.
@@ -711,9 +1048,13 @@ impl Plugin for AshfoxLookPlugin {
         render::install_render_plugin(app, self.manage_global_ambient);
     }
 
-    #[cfg(feature = "render")]
     fn finish(&self, app: &mut App) {
-        render::finish_render_plugin(app);
+        #[cfg(feature = "render")]
+        {
+            render::finish_render_plugin(app);
+            post::finish_post_plugin(app);
+        }
+        let _ = app;
     }
 }
 
@@ -792,8 +1133,17 @@ struct LookInputs<'a> {
     fog_color: &'a str,
     fog_density: f64,
     fog_height_falloff: f64,
+    valley_mist_altitude: f64,
+    valley_mist_density: f64,
     rain: f64,
+    cloud_coverage: f64,
+    cloud_altitude: f64,
+    cloud_density: f64,
+    cloud_contrast: f64,
+    alpenglow: f64,
+    mie_halo: f64,
     exposure_ev: f64,
+    grade: GradePlan,
     block_light_rgb: [u8; 3],
     night_emissive_gain: f64,
 }
@@ -808,10 +1158,19 @@ impl Default for LookInputs<'static> {
             sky_bounce_rgb: [0.36, 0.4, 0.46],
             ground_bounce_rgb: [125, 128, 120],
             fog_color: "#d8e2ec",
-            fog_density: 0.0024,
+            fog_density: 0.00013,
             fog_height_falloff: 0.01,
+            valley_mist_altitude: 0.0,
+            valley_mist_density: 0.0,
             rain: 0.0,
+            cloud_coverage: 0.32,
+            cloud_altitude: 220.0,
+            cloud_density: 1.0,
+            cloud_contrast: 1.0,
+            alpenglow: 0.04,
+            mie_halo: 0.36,
             exposure_ev: 0.0,
+            grade: GradePlan::default(),
             block_light_rgb: [255, 194, 122],
             night_emissive_gain: 1.0,
         }
@@ -830,8 +1189,24 @@ impl<'a> LookInputs<'a> {
             fog_color: &a.fog_color,
             fog_density: a.fog_density,
             fog_height_falloff: a.fog_height_falloff,
+            valley_mist_altitude: a.valley_mist.as_ref().map_or(0.0, |m| m.altitude),
+            valley_mist_density: a
+                .valley_mist
+                .as_ref()
+                .map_or(0.0, |m| m.density.max(0.0) * VALLEY_MIST_EXTINCTION_SCALE),
             rain: a.weather.as_ref().map_or(0.0, |w| w.rain),
+            cloud_coverage: a.clouds.coverage,
+            cloud_altitude: a.clouds.altitude,
+            cloud_density: a.clouds.density.unwrap_or(1.0),
+            cloud_contrast: a.clouds.contrast.unwrap_or(1.0),
+            alpenglow: a.alpenglow,
+            mie_halo: a.mie_halo,
             exposure_ev: a.exposure_ev,
+            grade: GradePlan {
+                saturation: a.grade.saturation.unwrap_or(1.0) as f32,
+                shadow_fade: a.grade.shadow_fade.unwrap_or(0.0) as f32,
+                highlight_fade: a.grade.highlight_fade.unwrap_or(0.0) as f32,
+            },
             block_light_rgb: a.block_light_rgb,
             night_emissive_gain: a.night_emissive_gain,
         }
@@ -893,10 +1268,50 @@ pub fn plan_world_look(
         stage,
         inputs,
         stage_override,
-        section.world_state.urban_stage_lighting,
+        &section.world_state,
         env_source,
         diagnostics,
     )
+}
+
+fn mix_linear_rgb(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    let k = t.clamp(0.0, 1.0);
+    [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * k)
+}
+
+fn normalize_by_luma(c: [f32; 3], weight: f32) -> [f32; 3] {
+    if weight <= 0.0 {
+        return c;
+    }
+    let l = linear_rgb_to_luma(c);
+    if l > 1e-4 {
+        let s = 1.0 + (1.0 / l - 1.0) * weight;
+        c.map(|v| v * s)
+    } else {
+        c
+    }
+}
+
+fn apply_ambient_chromaticity(
+    target: [f32; 3],
+    ambient_rgb: [f64; 3],
+    default_rgb: [f64; 3],
+    weight: f32,
+) -> [f32; 3] {
+    if weight <= 0.0 {
+        return target;
+    }
+    let amb_l = 0.2126 * ambient_rgb[0] + 0.7152 * ambient_rgb[1] + 0.0722 * ambient_rgb[2];
+    let def_l = 0.2126 * default_rgb[0] + 0.7152 * default_rgb[1] + 0.0722 * default_rgb[2];
+    if !amb_l.is_finite() || !def_l.is_finite() || amb_l <= 1e-4 || def_l <= 1e-4 {
+        return target;
+    }
+    let w = f64::from(weight);
+    [0, 1, 2].map(|i| {
+        let scale = 1.0
+            + ((ambient_rgb[i] / amb_l).max(0.0) / (default_rgb[i] / def_l).max(1e-4) - 1.0) * w;
+        target[i] * scale as f32
+    })
 }
 
 fn build_plan(
@@ -904,16 +1319,23 @@ fn build_plan(
     stage: LookStage,
     inputs: LookInputs<'_>,
     stage_override: Option<&LookTimeStageInput>,
-    urban: bool,
+    world_state: &LookWorldStateInput,
     env_source: EnvironmentEnergySource,
     diagnostics: Vec<LookDiagnostic>,
 ) -> Result<AshfoxLookPlan, LookError> {
+    let urban = world_state.urban_stage_lighting;
     let sun_az = stage_override
         .and_then(|s| s.sun_azimuth_deg)
         .unwrap_or(inputs.sun_az);
     let sun_el = stage_override
         .and_then(|s| s.sun_elevation_deg)
         .unwrap_or(inputs.sun_el);
+    let horizon_hex = stage_override
+        .and_then(|s| s.horizon_color.as_deref())
+        .unwrap_or(FALLBACK_HORIZON_HEX);
+    let sky_hex = stage_override
+        .and_then(|s| s.sky_color.as_deref())
+        .unwrap_or(FALLBACK_SKY_HEX);
     let fog_hex = stage_override
         .and_then(|s| s.fog_color.as_deref())
         .unwrap_or(inputs.fog_color);
@@ -927,22 +1349,64 @@ fn build_plan(
     } else {
         ((sun_el + 6.0) / 24.0).clamp(0.0, 1.0)
     };
+    let sky_el = if is_night { sun_el.min(-16.0) } else { sun_el };
     let light_el = if sun_el >= 0.0 {
         if is_night { sun_el.max(20.0) } else { sun_el }
     } else {
         (-sun_el + 10.0).max(22.0)
     };
+    let sky_sun_dir = sun_direction_from_angles(sun_az, sky_el);
     let direction_to_sun = sun_direction_from_angles(sun_az, light_el);
-    let key_max = inputs.sun_key_rgb.into_iter().fold(0.0_f64, f64::max);
+    let warmth = 1.0 - ((light_el - 4.0) / 28.0).clamp(0.0, 1.0);
+    let anchor_look = world_state.default_stage.is_none_or(|d| d == stage);
+    let non_anchor = (!anchor_look)
+        .then(|| non_anchor_stage_look(stage))
+        .flatten();
+    let sun_key_rgb = non_anchor.map_or(inputs.sun_key_rgb, |l| l.0);
+    let sky_bounce_rgb = non_anchor.map_or(inputs.sky_bounce_rgb, |l| l.1);
+    let ground_bounce_rgb = non_anchor.map_or(inputs.ground_bounce_rgb, |l| l.2);
+    let key_max = sun_key_rgb.into_iter().fold(0.0_f64, f64::max);
     let rain_haze = inputs.rain.clamp(0.0, 1.0);
     let sun_rain_scale = 1.0 + (0.52 - 1.0) * rain_haze * daylight;
     let (linear_rgb, illuminance_lux) = if key_max <= 0.0 {
         ([0.0, 0.0, 0.0], 0.0) // Preserve explicit zero key light verbatim.
     } else {
-        let s_rgb = [0, 1, 2].map(|i| {
-            inputs.sun_key_rgb[i] * (1.0 + (CLEAR_DAY_SOLAR_SPECTRUM[i] - 1.0) * daylight)
-        });
-        let spec_max = s_rgb.into_iter().fold(0.0_f64, f64::max);
+        let noon_weight = if stage == LookStage::Noon {
+            let t = ((sun_el - 24.0) / (CLEAR_DAY_REF_ELEVATION_DEG - 24.0)).clamp(0.0, 1.0);
+            daylight * t * t * (3.0 - 2.0 * t)
+        } else {
+            0.0
+        };
+        let mut s_rgb = [0, 1, 2]
+            .map(|i| sun_key_rgb[i] * (1.0 + (CLEAR_DAY_SOLAR_SPECTRUM[i] - 1.0) * noon_weight));
+        // Apply physical atmospheric reddening once for low sun angles (matching `worldAtmoMath.ts`).
+        if !is_night && sun_el < CLEAR_DAY_REF_ELEVATION_DEG && daylight > 0.0 {
+            let el_rad = (sun_el.max(4.0) as f32).to_radians();
+            let ref_rad = (CLEAR_DAY_REF_ELEVATION_DEG as f32).to_radians();
+            let t_el = sun_od_trans_at(0.0, el_rad, inputs.mie_halo as f32);
+            let t_ref = sun_od_trans_at(0.0, ref_rad, inputs.mie_halo as f32);
+            for i in 0..3 {
+                let ratio = f64::from(t_el[i] / t_ref[i].max(1e-4));
+                s_rgb[i] *= 1.0 + (ratio - 1.0) * daylight;
+            }
+        }
+        let spec_max = s_rgb.into_iter().fold(1e-4_f64, f64::max);
+        let warm_lin = srgb_bytes_to_linear(parse_hex_srgb(SUN_WARM_HEX, "sunWarmHex")?);
+        let night_hex_lin = srgb_bytes_to_linear(parse_hex_srgb(SUN_NIGHT_HEX, "sunNightHex")?);
+        let mut col_lin = mix_linear_rgb(
+            s_rgb.map(|c| (c / spec_max) as f32),
+            warm_lin,
+            (warmth * SUN_WARM_MIX) as f32,
+        );
+        if daylight < 1.0 {
+            col_lin = mix_linear_rgb(night_hex_lin, col_lin, daylight as f32);
+        }
+        let nightness = 1.0 - daylight;
+        if nightness > 0.01 {
+            col_lin = mix_linear_rgb(col_lin, [0.0, 0.0, 0.0], (nightness * 0.25) as f32);
+        }
+        // Match `worldAtmo.ts: normalizeByLuma(sunColor, daylight)` so illuminance matches Three.js.
+        col_lin = normalize_by_luma(col_lin, daylight as f32);
         let night_i = (SUN_NIGHT_BASE * (key_max / REF_SUN_KEY_MAX)).max(SUN_NIGHT_MIN);
         let day_i = f64::from(CLEAR_DAY_SUN_IRRADIANCE) * (key_max / REF_SUN_KEY_MAX);
         let twilightness = if is_night { 0.0 } else { 1.0 - daylight };
@@ -953,7 +1417,7 @@ fn build_plan(
                 1.0
             };
         (
-            s_rgb.map(|c| (c / spec_max) as f32),
+            col_lin,
             sun_intensity_to_lux((base_i * sun_rain_scale) as f32),
         )
     };
@@ -968,13 +1432,23 @@ fn build_plan(
         } else {
             1.08
         };
-        (fog_density_raw * urban_scale * (1.0 + rain_haze * 3.5)) as f32
+        (fog_density_raw * urban_scale) as f32
     };
-    let fog_linear = srgb_bytes_to_linear(parse_hex_srgb(fog_hex, "fogColor")?);
+    let horizon_linear = srgb_bytes_to_linear(parse_hex_srgb(horizon_hex, "horizonColor")?);
+    let zenith_linear = srgb_bytes_to_linear(parse_hex_srgb(sky_hex, "skyColor")?)
+        .map(|c| c * atmosphere::sky_zenith_scale());
+    let raw_fog_linear = srgb_bytes_to_linear(parse_hex_srgb(fog_hex, "fogColor")?);
+    let fog_linear = mix_linear_rgb(raw_fog_linear, horizon_linear, FOG_HORIZON_MIX as f32);
 
-    let sky_bounce_linear = inputs.sky_bounce_rgb.map(|c| c as f32);
+    let sky_bounce_linear = sky_bounce_rgb.map(|c| c as f32);
+    let ground_bounce_linear = srgb_bytes_to_linear(ground_bounce_rgb);
     let bounce_luma = f64::from(linear_rgb_to_luma(sky_bounce_linear));
-    let bounce_scale = (bounce_luma / REF_SKY_BOUNCE_LUMA).clamp(0.45, 1.6);
+    let bounce_scale = (bounce_luma / REF_SKY_BOUNCE_LUMA).max(0.0);
+    let stage_light_scale = if is_night {
+        NIGHT_FILL_RATIO * NIGHT_MOON_KEY_BOOST
+    } else {
+        daylight * sun_rain_scale
+    };
     let env_intensity = if key_max <= 0.0 && bounce_luma <= 0.0 {
         0.0
     } else if let EnvironmentEnergySource::EnvironmentMap {
@@ -983,18 +1457,29 @@ fn build_plan(
     {
         explicit
     } else {
-        let stage_scale = if is_night {
-            NIGHT_FILL_RATIO * NIGHT_MOON_KEY_BOOST
-        } else {
-            (0.25 + 0.75 * daylight) * sun_rain_scale
-        };
-        (WORLD_SCENE_ENV_BASE
-            * (0.75 + 0.25 * bounce_scale)
-            * stage_scale
-            * (1.0 - 0.22 * inputs.rain)) as f32
+        (WORLD_SCENE_ENV_BASE * bounce_scale * stage_light_scale * (1.0 - 0.22 * rain_haze)) as f32
     };
 
     let ev100 = exposure_ev_to_ev100(inputs.exposure_ev, BASE_EXPOSURE_EV100);
+    let emission_level = if is_night {
+        1.0
+    } else if stage == LookStage::Noon && daylight >= 1.0 {
+        0.0
+    } else {
+        (1.0 - daylight).clamp(0.0, 1.0)
+    };
+    let outdoor_level = match stage {
+        LookStage::Night => {
+            if urban {
+                OUTDOOR_URBAN_NIGHT_LEVEL
+            } else {
+                OUTDOOR_NIGHT_LEVEL
+            }
+        }
+        LookStage::GoldenHour => EMISSIVE_GOLDEN_HOUR_GAIN,
+        LookStage::Dawn => EMISSIVE_DAWN_GAIN,
+        LookStage::Noon => 0.0,
+    };
     let stage_gain = if inputs.night_emissive_gain <= 0.0 {
         0.0
     } else {
@@ -1006,6 +1491,138 @@ fn build_plan(
         };
         (gain_scale * inputs.night_emissive_gain) as f32
     };
+
+    let sky_sun_scale = (SKY_NIGHT_SUN_SCALE + (1.0 - SKY_NIGHT_SUN_SCALE) * daylight) as f32;
+    let sky_ground_mix = (0.35 * (0.25 + 0.75 * daylight)) as f32;
+    let sky_ground = mix_linear_rgb(
+        fog_linear.map(|c| c * atmosphere::sky_ground_scale()),
+        ground_bounce_linear,
+        sky_ground_mix,
+    );
+    // Match `worldAtmo.ts: updateStageHemiAndSun` sky/ground colors and `worldAtmoMath.ts: hemiIntensity`.
+    let nightness = (1.0 - daylight) as f32;
+    let ambient_rgb = stage_override
+        .and_then(|s| s.ambient_rgb)
+        .unwrap_or(FALLBACK_AMBIENT_RGB);
+    let ambient_f32 = ambient_rgb.map(|c| c as f32);
+    let sb_max = sky_bounce_linear.into_iter().fold(1e-4_f32, f32::max);
+    let sky_bounce_norm = sky_bounce_linear.map(|c| c / sb_max);
+    let rain_f32 = rain_haze as f32;
+    let day_f32 = daylight as f32;
+    let mut hemi_sky_linear = mix_linear_rgb(zenith_linear, sky_bounce_norm, HEMI_SKY_BOUNCE_MIX);
+    hemi_sky_linear = mix_linear_rgb(
+        hemi_sky_linear,
+        RAYLEIGH_SKY_CHROMATICITY,
+        day_f32 * (1.0 - rain_f32 * 0.85) * 0.72,
+    );
+    if stage == LookStage::Noon {
+        hemi_sky_linear = apply_ambient_chromaticity(
+            hemi_sky_linear,
+            ambient_rgb,
+            FALLBACK_AMBIENT_RGB,
+            day_f32 * (1.0 - rain_f32) * DAY_AMBIENT_CHROMATICITY_MIX,
+        );
+    }
+    hemi_sky_linear = mix_linear_rgb(
+        hemi_sky_linear,
+        ambient_f32,
+        day_f32 * rain_f32 * DAY_AMBIENT_CHROMATICITY_MIX,
+    );
+    hemi_sky_linear = mix_linear_rgb(
+        hemi_sky_linear,
+        [0.0, 0.0, 0.0],
+        nightness * NIGHT_HEMI_SKY_MIX,
+    );
+    hemi_sky_linear = normalize_by_luma(hemi_sky_linear, day_f32);
+
+    let warm_ground_lin = mix_linear_rgb(
+        srgb_bytes_to_linear(parse_hex_srgb(HEMI_GROUND_WARM_HEX, "hemiGroundWarmHex")?),
+        [1.0, 1.0, 1.0],
+        HEMI_GROUND_WARM_WHITE_MIX,
+    );
+    let mut hemi_ground_linear = mix_linear_rgb(
+        ground_bounce_linear,
+        fog_linear.map(|c| c * atmosphere::sky_ground_scale()),
+        HEMI_GROUND_FOG_MIX * (1.0 - day_f32 * (1.0 - rain_f32)),
+    );
+    hemi_ground_linear = mix_linear_rgb(
+        hemi_ground_linear,
+        warm_ground_lin,
+        day_f32 * HEMI_GROUND_DAY_MIX,
+    );
+    hemi_ground_linear = mix_linear_rgb(
+        hemi_ground_linear,
+        [0.0, 0.0, 0.0],
+        nightness * NIGHT_HEMI_BOUNCE_MIX,
+    );
+
+    let hemi_intensity = if (key_max <= 0.0 && bounce_luma <= 0.0) || is_night {
+        0.0
+    } else {
+        let base = CLEAR_DAY_HEMI_IRRADIANCE * bounce_scale * daylight;
+        let contrast = NIGHT_HEMI_CONTRAST_SCALE + (1.0 - NIGHT_HEMI_CONTRAST_SCALE) * daylight;
+        let rain_boost = 1.0 + 0.15 * rain_haze * daylight;
+        (base * contrast * rain_boost).max(0.0) as f32
+    };
+    let sky = SkyParams {
+        sun_dir: sky_sun_dir.as_vec3().to_array(),
+        sun_color: linear_rgb.map(|c| c * sky_sun_scale),
+        zenith_linear,
+        horizon_linear,
+        haze_linear: fog_linear,
+        ground_linear: sky_ground,
+        sky_bounce_linear,
+        mie_halo: inputs.mie_halo as f32,
+        alpenglow: inputs.alpenglow as f32,
+        rain_haze: rain_f32,
+        cloud_coverage: inputs.cloud_coverage as f32,
+        cloud_density: inputs.cloud_density as f32,
+        cloud_contrast: inputs.cloud_contrast as f32,
+        cloud_altitude: inputs.cloud_altitude as f32,
+        daylight: day_f32,
+        hemi_sky_linear,
+        hemi_ground_linear,
+        hemi_intensity,
+        specular_scale: env_intensity,
+    };
+
+    // Convert Three.js candela point lights to Bevy lumens at BASE_EXPOSURE_EV100.
+    let lumens_per_cd = (4.0 * std::f64::consts::PI) / f64::from(BASE_EXPOSURE_LINEAR_SCALE);
+    let mut lights = Vec::new();
+    for (outdoor, src) in [
+        (true, &world_state.night_lights),
+        (false, &world_state.interior_lights),
+    ] {
+        let level = if outdoor {
+            outdoor_level
+        } else {
+            emission_level
+        };
+        if level <= 0.0 {
+            continue;
+        }
+        for l in src {
+            if l.intensity <= 0.0 || l.radius <= 0.0 {
+                continue;
+            }
+            let Ok(bytes) = parse_hex_srgb(&l.color, "light.color") else {
+                continue;
+            };
+            lights.push(LookLightPlan {
+                id: l.id.clone(),
+                position: [
+                    l.position[0] as f32,
+                    l.position[1] as f32,
+                    l.position[2] as f32,
+                ],
+                color_linear: srgb_bytes_to_linear(bytes),
+                intensity_lumens: (l.intensity * level * lumens_per_cd) as f32,
+                range_m: l.radius as f32,
+                shadows_enabled: l.shadow.unwrap_or(true),
+                outdoor,
+            });
+        }
+    }
 
     Ok(AshfoxLookPlan {
         source_key,
@@ -1029,6 +1646,12 @@ fn build_plan(
             color_linear: fog_linear,
             density: fog_density,
             height_falloff: inputs.fog_height_falloff as f32,
+            mist_altitude: inputs.valley_mist_altitude as f32,
+            mist_density: if fog_density > 0.0 {
+                inputs.valley_mist_density as f32
+            } else {
+                0.0
+            },
             visibility_m_5pct: fog_visibility_distance_m(fog_density, FOG_VISIBILITY_CONTRAST),
             enabled: fog_density > 0.0,
         },
@@ -1036,7 +1659,7 @@ fn build_plan(
             source: env_source,
             intensity_cd_m2: env_intensity,
             sky_bounce_linear,
-            ground_bounce_linear: srgb_bytes_to_linear(inputs.ground_bounce_rgb),
+            ground_bounce_linear,
         },
         exposure: ExposurePlan {
             base_ev100: BASE_EXPOSURE_EV100,
@@ -1048,48 +1671,52 @@ fn build_plan(
             block_light_linear: srgb_bytes_to_linear(inputs.block_light_rgb),
             night_emissive_gain: inputs.night_emissive_gain as f32,
             stage_gain,
+            emission_level: emission_level as f32,
         },
-        tonemapping: TonemappingPlan::AcesFitted,
+        bloom: BloomPlan::default(),
+        grade: inputs.grade,
+        sky,
+        lights,
+        max_point_lights: BALANCED_MAX_POINT_LIGHTS,
+        shadowed_point_lights: BALANCED_SHADOWED_POINT_LIGHTS,
+        tonemapping: TonemappingPlan::AgX,
         diagnostics,
     })
 }
 
 fn record_unsupported_diagnostics(atmo: &LookAtmosphereInput, out: &mut Vec<LookDiagnostic>) {
+    #[cfg(not(feature = "render"))]
     for (present, field, detail) in [
         (
             true,
             "clouds",
-            "Bevy 0.20.1 Atmosphere has no built-in volumetric cloud deck parameters",
+            "volumetric cloud rendering requires the render feature",
         ),
         (
             atmo.valley_mist.is_some(),
             "valleyMist",
-            "Bevy 0.20.1 DistanceFog has no height-bounded valley mist band",
-        ),
-        (
-            atmo.weather.is_some(),
-            "weather",
-            "wetness, puddleLevel, and rippleRate require surface/weather integration",
+            "height-bounded valley mist rendering requires the render feature",
         ),
         (
             atmo.alpenglow != 0.0,
             "alpenglow",
-            "Bevy 0.20.1 ScatteringMedium does not expose a separate alpenglow scalar",
+            "sky-dome alpenglow rendering requires the render feature",
         ),
         (
             atmo.mie_halo != 0.0,
             "mieHalo",
-            "Bevy 0.20.1 ScatteringMedium uses fixed Mie phase asymmetry",
-        ),
-        (
-            true,
-            "grade",
-            "split-tone warmRgb/coolRgb are not mapped to AcesFitted",
+            "sky-dome Mie halo rendering requires the render feature (low-sun reddening still applies)",
         ),
     ] {
         if present {
             out.push(LookDiagnostic::UnsupportedField { field, detail });
         }
+    }
+    if atmo.weather.is_some() {
+        out.push(LookDiagnostic::UnsupportedField {
+            field: "weather",
+            detail: "manifest wetness, puddleLevel, and rippleRate are not copied into AshfoxLookPlan; with render enabled, set AshfoxWetnessState directly",
+        });
     }
 }
 

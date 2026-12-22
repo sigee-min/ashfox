@@ -4,6 +4,7 @@
 //! Shares [`WET_SHADER_WGSL`] so PR #3672's reserved `AshfoxTerrainArrayExtension` can call
 //! `ashfox_eval_wet_surface(...)` directly before `apply_pbr_lighting(pbr_input)`.
 
+use crate::atmosphere::{NIGHT_STORM_GLOW_HORIZON, NIGHT_STORM_GLOW_ZENITH, eval_physical_sky};
 use crate::materials::WET_SHADER_WGSL;
 use crate::{AshfoxLookPlan, LookStage};
 use bevy::asset::{Asset, Handle, uuid_handle};
@@ -116,17 +117,22 @@ impl AshfoxWetParams {
             LookStage::Dawn => 0.42,
             LookStage::Night => 0.0,
         };
-        let env_cd = plan.environment.intensity_cd_m2.max(0.0) * self.daylight;
-        let [fr, fg, fb] = plan.fog.color_linear;
-        self.env_horizon = Vec3::new(fr, fg, fb) * (env_cd * 0.85);
-        self.env_zenith =
-            (Vec3::new(0.10, 0.28, 0.68) + Vec3::new(fr, fg, fb) * 0.14) * (env_cd * 0.85);
+        // Convert post-exposure physical sky radiance to pre-exposure cd/m² so shaders that
+        // multiply `sky_miss * view.exposure` (wet extension & terrain array) match `aerial_agx.wgsl`.
+        let inv_exp = if plan.exposure.linear_scale > 1e-6 {
+            1.0 / plan.exposure.linear_scale
+        } else {
+            1.0
+        };
+        self.env_horizon =
+            Vec3::from_array(eval_physical_sky([0.0, 0.08, -1.0], &plan.sky)) * inv_exp;
+        self.env_zenith = Vec3::from_array(eval_physical_sky([0.0, 1.0, 0.0], &plan.sky)) * inv_exp;
         self.storm = self.rain_intensity;
-        self.cloud_cover = if self.rain_intensity > 0.05 {
+        self.cloud_cover = plan.sky.cloud_coverage.max(if self.rain_intensity > 0.05 {
             0.85
         } else {
             0.0
-        };
+        });
     }
 }
 
@@ -190,6 +196,15 @@ fn fragment(
     pbr_input.material.perceptual_roughness = wet_res.perceptual_roughness;
     pbr_input.material.clearcoat = wet_res.clearcoat;
     pbr_input.material.clearcoat_perceptual_roughness = wet_res.clearcoat_roughness;
+    if (wet_res.film_cov > 0.001) {
+        let f0 = mix(0.04, ASHFOX_WET_F0, wet_res.film_cov);
+        let f0_blend = select(wet_res.film_cov * 0.5, wet_res.pool_mask, wet_res.pool_mask > 0.001);
+        pbr_input.material.reflectance = mix(
+            pbr_input.material.reflectance,
+            vec3<f32>(sqrt(f0 / 0.16)),
+            f0_blend,
+        );
+    }
     pbr_input.N = wet_res.normal;
 
     var out: FragmentOutput;
@@ -218,9 +233,24 @@ fn fragment(
 }
 "#;
 
+/// Returns the canonical WGSL wet kernel plus the single-source `ashfox_night_storm_glow` helper.
+pub fn build_wet_kernel_wgsl() -> String {
+    let [hr, hg, hb] = NIGHT_STORM_GLOW_HORIZON;
+    let [zr, zg, zb] = NIGHT_STORM_GLOW_ZENITH;
+    format!(
+        "fn ashfox_night_storm_glow(h: f32) -> vec3<f32> {{\n\
+            let t = smoothstep(0.0, 0.45, max(h, 0.0));\n\
+            return mix(vec3<f32>({hr}, {hg}, {hb}), vec3<f32>({zr}, {zg}, {zb}), t);\n\
+        }}\n{WET_SHADER_WGSL}"
+    )
+}
+
 /// Builds the Bevy 0.20.1 WESL shader asset wrapping `wet.wgsl` as the single kernel source.
 pub fn build_wet_extension_shader() -> Shader {
-    let source = format!("{WET_EXT_HEADER}\n{WET_SHADER_WGSL}\n{WET_EXT_ENTRY}");
+    let source = format!(
+        "{WET_EXT_HEADER}\n{}\n{WET_EXT_ENTRY}",
+        build_wet_kernel_wgsl()
+    );
     Shader::from_wesl(source, "ashfox://look/wet.wgsl")
 }
 

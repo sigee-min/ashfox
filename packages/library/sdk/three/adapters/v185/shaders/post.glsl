@@ -239,13 +239,7 @@ vec3 ashfoxPostAgxLinear(vec3 colorLinear, float exposureMul) {
   c = ashfoxPostAgxContrast(c);
   c = ashfoxPostAgxOutset(c);
   c = max(c, vec3(0.0));
-  // Filmic AgX Punchy display look: anchored deep blacks, crisp midtones, smooth highlight roll-off.
-  vec3 lin = clamp(pow(c, vec3(2.2)), vec3(0.0), vec3(1.0));
-  lin = max(lin - vec3(0.002), vec3(0.0)) * 1.06;
-  lin = pow(clamp(lin, vec3(0.0), vec3(1.0)), vec3(1.26));
-  float luma = ashfoxPostLuma(lin);
-  lin = max(mix(vec3(luma), lin, 1.18), vec3(0.0));
-  return clamp(lin, vec3(0.0), vec3(1.0));
+  return clamp(pow(c, vec3(2.2)), vec3(0.0), vec3(1.0));
 }
 
 vec3 ashfoxPostLinearToSrgb(vec3 c) {
@@ -420,6 +414,26 @@ vec3 ashfoxPostTaaResolve(
   return max(mix(clampedRgb, max(currLinear, vec3(0.0)), clamp(alpha, 0.0, 1.0)), vec3(0.0));
 }
 // @ashfox:generated-end post
+
+// @ashfox:generated-start filmGrade
+// Generated from packages/library/sdk/shader-core/filmGrade.core.glsl (glsl); do not edit.
+// Luminance-dependent display-linear film grade (saturation, shadow fade, highlight fade).
+vec3 ashfoxFilmGrade(vec3 colorLinear, float saturation, float shadowFade, float highlightFade) {
+  vec3 c = max(colorLinear, vec3(0.0));
+  float sat = clamp(saturation, 0.0, 2.0);
+  float shFade = clamp(shadowFade, 0.0, 1.0);
+  float hiFade = clamp(highlightFade, 0.0, 1.0);
+  if (sat == 1.0 && shFade == 0.0 && hiFade == 0.0) {
+    return c;
+  }
+  float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float shadowMask = 1.0 - smoothstep(0.015, 0.20, lum);
+  float hiMask = smoothstep(0.50, 0.94, lum);
+  sat *= mix(1.0, 1.0 - shFade * 0.85, shadowMask);
+  sat *= mix(1.0, 1.0 - hiFade * 0.78, hiMask);
+  return max(mix(vec3(lum), c, sat), vec3(0.0));
+}
+// @ashfox:generated-end filmGrade
 
 vec3 ashfoxSampleHalfResShafts(
   sampler2D shaftTex,
@@ -1035,8 +1049,8 @@ void main() {
     }
     contactSum += cMax;
   }
-  float macroAo = 1.0 - clamp((occSum / dirs) * 1.15, 0.0, 0.92);
-  float contactAo = 1.0 - clamp((contactSum / dirs) * 1.35, 0.0, 0.78);
+  float macroAo = 1.0 - clamp((occSum / dirs) * 1.15, 0.0, 1.0);
+  float contactAo = 1.0 - clamp((contactSum / dirs) * 1.35, 0.0, 1.0);
   // Combine macro GTAO and metric contact shadow once via min (no double-darkening multiplication).
   // Static AO (mat.a) is already applied in the forward material pass.
   float ao = min(macroAo, contactAo);
@@ -1774,23 +1788,8 @@ void main() {
   lit += max(bloom, vec3(0.0)) * max(uBloomIntensity, 0.0);
   vec3 lin;
   if (uUseAgx != 0) {
-    vec3 exposed = max(lit * expMul, vec3(0.0));
-    vec3 c = log2(max(ashfoxPostAgxInset(exposed), vec3(1e-10)));
-    c = clamp((c - vec3(-12.47393)) / (4.026069 - (-12.47393)), vec3(0.0), vec3(1.0));
-    c = ashfoxPostAgxOutset(ashfoxPostAgxContrast(c));
-    c = clamp(pow(max(c, vec3(0.0)), vec3(2.2)), vec3(0.0), vec3(1.0));
-    // Single luminance-dependent grade: fade scene chroma toward charcoal in shadows and
-    // gently neutralize bright shoulders without an extra split-tone tint multiplier.
-    float lum = ashfoxPostLuma(c);
-    float shadowMask = 1.0 - smoothstep(0.015, 0.20, lum);
-    float hiMask = smoothstep(0.50, 0.94, lum);
-    float hiFade = clamp(uGradeHighlightFade, 0.0, 1.0);
-    float shFade = clamp(uGradeShadowFade, 0.0, 1.0);
-    float baseSat = clamp(uGradeSaturation, 0.0, 2.0);
-    float sat = baseSat;
-    sat *= mix(1.0, 1.0 - shFade * 0.85, shadowMask);
-    sat *= mix(1.0, 1.0 - hiFade * 0.78, hiMask);
-    c = max(mix(vec3(lum), c, sat), vec3(0.0));
+    vec3 c = ashfoxPostAgxLinear(lit, expMul);
+    c = ashfoxFilmGrade(c, uGradeSaturation, uGradeShadowFade, uGradeHighlightFade);
     float vigR2 = dot(vUv * 2.0 - 1.0, vUv * 2.0 - 1.0);
     float vig = 1.0 - clamp(uVignetteStrength, 0.0, 0.5) * smoothstep(0.48, 1.6, vigR2);
     lin = clamp(c * vig, vec3(0.0), vec3(1.0));

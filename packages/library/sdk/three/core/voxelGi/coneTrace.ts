@@ -24,7 +24,6 @@ import { parseGlslSections } from '../glslSections';
 import type { VoxelGiFormatSupport } from './radianceVolume';
 import type { VoxelGiVolumeResidency } from './volumeUpload';
 
-const CONE_TRACE_MAX_BRICKS = VOXEL_GI_ATLAS_COLS * VOXEL_GI_ATLAS_COLS;
 const SHADERS = parseGlslSections(coneTraceGlsl);
 
 const make3DTarget = (
@@ -167,12 +166,10 @@ export class VoxelGiConeTracePass {
         value: new THREE.Vector3(VOXEL_GI_VOL_WIDTH, VOXEL_GI_VOL_HEIGHT, VOXEL_GI_VOL_DEPTH),
       },
       uOriginBrick: { value: new THREE.Vector3(0, 0, 0) },
-      uAtlasSize: { value: new THREE.Vector2(VOXEL_GI_ATLAS_WIDTH, VOXEL_GI_ATLAS_HEIGHT) },
       uBrickCore: { value: VOXEL_GI_BRICK_CORE },
       uBrickHalo: { value: VOXEL_GI_BRICK_HALO },
       uBrickStride: { value: VOXEL_GI_BRICK_STRIDE },
       uAtlasCols: { value: VOXEL_GI_ATLAS_COLS },
-      uMaxBricks: { value: CONE_TRACE_MAX_BRICKS },
       uConeSteps: { value: 12 },
       uMaxRadiance: { value: VOXEL_GI_MAX_RADIANCE },
       uRadianceEncode: { value: radianceEncodeScale },

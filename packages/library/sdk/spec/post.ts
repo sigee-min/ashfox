@@ -45,14 +45,20 @@ export {
 /** Canonical default filmic grade response parameters (Layer 1 spec SSOT). */
 export const DEFAULT_POST_FILM_GRADE = Object.freeze({
   saturation: 1.0,
-  shadowFade: 0.65,
-  highlightFade: 0.55,
+  shadowFade: 0.0,
+  highlightFade: 0.0,
 });
 
 /** Exposed-linear diffuse white anchor for scene HDR bloom (onset = threshold - knee = 1.0). */
 export const POST_SCENE_BLOOM_WHITE = 1.0 as const;
 export const POST_SCENE_BLOOM_KNEE = 0.25 as const;
 export const POST_SCENE_BLOOM_THRESHOLD = POST_SCENE_BLOOM_WHITE + POST_SCENE_BLOOM_KNEE;
+/** Scene HDR bloom gain applied before the Dual-Kawase pyramid (separate from emissive bloom). */
+export const POST_SCENE_BLOOM_GAIN = 0.65 as const;
+/** Dual-Kawase tent upsample blend weight law shared between Three.js and Bevy `BloomPlan`. */
+export const POST_BLOOM_UP_BASE_WEIGHT = 0.58 as const;
+export const POST_BLOOM_UP_COARSE_DELTA = 0.14 as const;
+export const POST_BLOOM_UP_ENERGY_SCALE = 0.78 as const;
 
 /** Closed numeric bounds for look_preset film grade controls. */
 export const POST_FILM_GRADE_LIMITS = Object.freeze({
@@ -62,8 +68,6 @@ export const POST_FILM_GRADE_LIMITS = Object.freeze({
 });
 
 export interface PostFilmGrade {
-  readonly warmRgb: readonly [number, number, number];
-  readonly coolRgb: readonly [number, number, number];
   readonly saturation: number;
   readonly shadowFade: number;
   readonly highlightFade: number;

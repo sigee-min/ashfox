@@ -236,21 +236,24 @@ pub mod render {
 
     use super::{TerrainArrayBudget, TerrainArrayManager};
     use ashfox_bevy_foundation::{
-        TerrainArraySlotId, TerrainArraysDescriptor, WORLD_DELIVERY_FILE,
+        AshfoxWorldPhase, TerrainArraySlotId, TerrainArraysDescriptor, WORLD_DELIVERY_FILE,
         WORLD_TERRAIN_ARRAYS_FILE, WorldDeliveryError, WorldDeliveryLimits, WorldDeliveryReader,
         parse_world_delivery,
     };
     use ashfox_bevy_look::AshfoxLookRegistry;
-    use ashfox_bevy_look::materials::WET_SHADER_WGSL;
-    use ashfox_bevy_look::wet_material::{AshfoxWetParams, AshfoxWetnessState};
+    use ashfox_bevy_look::render::{AshfoxHorizonClipBounds, AshfoxLookSceneRoot};
+    use ashfox_bevy_look::wet_material::{
+        AshfoxWetParams, AshfoxWetnessState, build_wet_kernel_wgsl,
+    };
     use bevy::app::{App, Update};
     use bevy::asset::io::AssetSourceId;
     use bevy::asset::{Asset, AssetServer, Assets, Handle, RenderAssetUsages, uuid_handle};
     use bevy::color::Color;
     use bevy::ecs::entity::Entity;
+    use bevy::ecs::hierarchy::Children;
     use bevy::ecs::resource::Resource;
     use bevy::ecs::system::{Commands, Query, Res, ResMut};
-    use bevy::gltf::{GltfMaterialExtras, GltfMaterialName};
+    use bevy::gltf::{GltfAssetLabel, GltfMaterialExtras, GltfMaterialName};
     use bevy::image::{
         CompressedImageFormats, Image, ImageAddressMode, ImageFilterMode, ImageSampler,
         ImageSamplerDescriptor, ktx2_buffer_to_image,
@@ -267,14 +270,18 @@ pub mod render {
     };
     use bevy::render::renderer::RenderDevice;
     use bevy::shader::{Shader, ShaderRef};
+    use bevy::state::state_scoped::DespawnOnExit;
     use bevy::tasks::block_on;
     use bevy::time::Time;
+    use bevy::world_serialization::{WorldAsset, WorldAssetRoot};
     use serde_json::Value;
     use std::collections::HashMap;
     use std::path::Path;
 
     const TERRAIN_ARRAY_SHADER_HANDLE: Handle<Shader> =
         uuid_handle!("9c47f5d2-8e1a-4b63-91f2-3e7b5a14d801");
+    const TERRAIN_ARRAY_PREPASS_SHADER_HANDLE: Handle<Shader> =
+        uuid_handle!("9c47f5d2-8e1a-4b63-91f2-3e7b5a14d802");
     const TERRAIN_MATERIAL_NAME: &str = "world_voxel_terrain_pbr";
     const LEAF_MATERIAL_NAME: &str = "world_leaf_block";
     const SCATTER_MATERIAL_NAME: &str = "world_scatter";
@@ -296,7 +303,7 @@ import bevy_pbr::render::{
 };
 "#;
 
-    const TERRAIN_ARRAY_BODY: &str = r#"
+    const TERRAIN_ARRAY_COMMON_WGSL: &str = r#"
 struct TerrainArrayParams {
     layer_count: u32,
     mode: u32,
@@ -309,16 +316,6 @@ struct TerrainArrayParams {
     remap: array<vec4<u32>, 64>,
     // Packed per source layer: porosity u8 | (puddleAffinity u8 << 8) | (wet << 16) | (hasBasin << 17).
     layer_meta: array<vec4<u32>, 64>,
-};
-
-struct TerrainChannels {
-    base: vec4<f32>,
-    roughness: f32,
-    metallic: f32,
-    ao: f32,
-    height: f32,
-    basin: f32,
-    normal_t: vec3<f32>,
 };
 
 @group(3) @binding(100) var<uniform> terrain_params: TerrainArrayParams;
@@ -358,6 +355,97 @@ fn read_layer_meta(src: u32) -> u32 {
     }
     return packed;
 }
+
+fn sample_leaf_base(local_uv: vec2<f32>, layer: i32, scaled_uv: vec2<f32>) -> vec4<f32> {
+    let tile_sz = vec2<f32>(textureDimensions(terrain_base_arr, 0));
+    let px = scaled_uv * tile_sz;
+    let footprint = max(length(dpdx(px)), length(dpdy(px)));
+    let lod = min(log2(max(footprint, 1.0)), 4.0);
+    let lo = floor(lod);
+    let a = textureSampleLevel(terrain_base_arr, terrain_sampler, local_uv, layer, lo);
+    let b = textureSampleLevel(terrain_base_arr, terrain_sampler, local_uv, layer, ceil(lod));
+    let coverage = mix(a.a, b.a, lod - lo);
+    let rgb = mix(a.rgb * a.a, b.rgb * b.a, lod - lo);
+    return vec4<f32>(rgb / max(coverage, 0.00001), coverage);
+}
+"#;
+
+    const TERRAIN_ARRAY_PREPASS_HEADER: &str = r#"
+import bevy_pbr::{
+    prepass::io::VertexOutput,
+    render::{
+        mesh_bindings::mesh,
+        pbr_bindings,
+        pbr_prepass_functions::prepass_alpha_discard,
+    },
+};
+@if(PREPASS_FRAGMENT)
+import bevy_pbr::prepass::io::FragmentOutput;
+@if(BINDLESS)
+import bevy_pbr::render::pbr_bindings::material_indices;
+"#;
+
+    const TERRAIN_ARRAY_PREPASS_BODY: &str = r#"
+fn terrain_prepass_discard(in: VertexOutput) {
+    @if(MAY_DISCARD) {
+        @if(BINDLESS) {
+            let slot = mesh[in.instance_index].material_and_lightmap_bind_group_slot & 0xffffu;
+            let mat = pbr_bindings::material_array[material_indices[slot].material];
+            let base_color = mat.base_color;
+            let flags = mat.flags;
+            let alpha_cutoff = mat.alpha_cutoff;
+        } @else {
+            let base_color = pbr_bindings::material.base_color;
+            let flags = pbr_bindings::material.flags;
+            let alpha_cutoff = pbr_bindings::material.alpha_cutoff;
+        }
+        if terrain_params.mode == 1u {
+            let grid = vec2<f32>(
+                f32(max(terrain_params.grid_cols, 1u)),
+                f32(max(terrain_params.grid_rows, 1u)),
+            );
+            var atlas_uv = vec2<f32>(0.0);
+            @if(VERTEX_UVS_A) {
+                atlas_uv = in.uv;
+            }
+            let scaled = atlas_uv * grid;
+            let cell = clamp(floor(scaled), vec2<f32>(0.0), grid - vec2<f32>(1.0));
+            let local_uv = scaled - cell;
+            let layer = remap_layer(u32(dot(cell, vec2<f32>(1.0, grid.x)) + 0.5));
+            let leaf_base = sample_leaf_base(local_uv, layer, scaled);
+            prepass_alpha_discard(flags, alpha_cutoff, base_color * leaf_base);
+        }
+    }
+}
+
+@if(PREPASS_FRAGMENT)
+@fragment
+fn fragment(in: VertexOutput) -> FragmentOutput {
+    terrain_prepass_discard(in);
+    var out: FragmentOutput;
+    @if(UNCLIPPED_DEPTH_ORTHO_EMULATION)
+    out.frag_depth = in.unclipped_depth;
+    return out;
+}
+
+@if(!PREPASS_FRAGMENT)
+@fragment
+fn fragment(in: VertexOutput) {
+    terrain_prepass_discard(in);
+}
+"#;
+
+    const TERRAIN_ARRAY_BODY: &str = r#"
+struct TerrainChannels {
+    base: vec4<f32>,
+    roughness: f32,
+    metallic: f32,
+    ao: f32,
+    height: f32,
+    basin: f32,
+    normal_t: vec3<f32>,
+};
+
 // Single channel-unpacking entry point so changing array packing updates one function.
 fn sample_terrain_channels(
     uv: vec2<f32>,
@@ -377,19 +465,6 @@ fn sample_terrain_channels(
         clamp(norm.a, 0.0, 1.0),
         norm.xyz * 2.0 - vec3<f32>(1.0),
     );
-}
-
-fn sample_leaf_base(local_uv: vec2<f32>, layer: i32, scaled_uv: vec2<f32>) -> vec4<f32> {
-    let tile_sz = vec2<f32>(textureDimensions(terrain_base_arr, 0));
-    let px = scaled_uv * tile_sz;
-    let footprint = max(length(dpdx(px)), length(dpdy(px)));
-    let lod = min(log2(max(footprint, 1.0)), 4.0);
-    let lo = floor(lod);
-    let a = textureSampleLevel(terrain_base_arr, terrain_sampler, local_uv, layer, lo);
-    let b = textureSampleLevel(terrain_base_arr, terrain_sampler, local_uv, layer, ceil(lod));
-    let coverage = mix(a.a, b.a, lod - lo);
-    let rgb = mix(a.rgb * a.a, b.rgb * b.a, lod - lo);
-    return vec4<f32>(rgb / max(coverage, 0.00001), coverage);
 }
 
 @fragment
@@ -490,7 +565,13 @@ fn fragment(
                 0.04,
                 1.0,
             );
-            pbr_input.diffuse_occlusion = vec3<f32>(s.ao);
+            var leaf_occ = 0.85;
+            @if(VERTEX_COLORS) {
+                let raw_occ = max(dot(in.color.rgb, vec3<f32>(0.3333333)), 0.0);
+                leaf_occ = clamp(pow(max(raw_occ, 0.000001), 0.45454545), 0.0, 1.0);
+            }
+            pbr_input.diffuse_occlusion = vec3<f32>(s.ao * mix(0.24, 0.92, leaf_occ * leaf_occ));
+            pbr_input.specular_occlusion = mix(0.04, 0.16, leaf_occ);
         } else {
             pbr_input.material.base_color *= s.base;
             pbr_input.material.base_color = alpha_discard(
@@ -514,9 +595,10 @@ fn fragment(
                 @if(VERTEX_COLORS) {
                     v_tint = max(in.color.rgb, vec3<f32>(0.0));
                 }
+                // Alpha = 0.0 keeps authored HDR lamp emissive independent of `view.exposure`.
                 pbr_input.material.emissive = vec4<f32>(
                     pbr_input.material.emissive.rgb * s.base.rgb * v_tint * terrain_params.emissive_gain,
-                    pbr_input.material.emissive.a,
+                    0.0,
                 );
             } else {
                 surf_height = s.height;
@@ -568,12 +650,16 @@ fn fragment(
             wet_res.perceptual_roughness,
             mix(wet_res.perceptual_roughness, ASHFOX_WET_POOL_ROUGHNESS, joint_pool),
         );
-        pbr_input.material.clearcoat = max(wet_res.clearcoat, joint_pool);
-        pbr_input.material.clearcoat_perceptual_roughness = mix(
-            wet_res.clearcoat_roughness,
-            ASHFOX_WET_POOL_ROUGHNESS,
-            joint_pool,
-        );
+        let film_cov = max(wet_res.film_cov, joint_pool);
+        if film_cov > 0.001 {
+            let f0 = mix(0.04, ASHFOX_WET_F0, film_cov);
+            let f0_blend = select(film_cov * 0.5, wet_pool, wet_pool > 0.001);
+            pbr_input.material.reflectance = mix(
+                pbr_input.material.reflectance,
+                vec3<f32>(sqrt(f0 / 0.16)),
+                f0_blend,
+            );
+        }
         var wet_n = wet_res.normal;
         if joint_pool > wet_res.pool_mask {
             let pn = ashfox_wet_pool_normal(
@@ -584,9 +670,6 @@ fn fragment(
             wet_n = normalize(mix(wet_n, pn, joint_pool));
         }
         pbr_input.N = wet_n;
-        @if(STANDARD_MATERIAL_CLEARCOAT) {
-            pbr_input.clearcoat_N = wet_n;
-        }
     }
 
     if terrain_params.mode == 0u {
@@ -619,9 +702,18 @@ fn fragment(
 
     fn build_terrain_array_shader() -> Shader {
         let source = format!(
-            "{TERRAIN_ARRAY_HEADER}\n{TERRAIN_CREVICE_WGSL}\n{WET_SHADER_WGSL}\n{TERRAIN_ARRAY_BODY}"
+            "{TERRAIN_ARRAY_HEADER}\n{TERRAIN_CREVICE_WGSL}\n{}\n{TERRAIN_ARRAY_COMMON_WGSL}\n{TERRAIN_ARRAY_BODY}",
+            build_wet_kernel_wgsl()
         );
         Shader::from_wesl(source, "ashfox_terrain_array.wesl")
+    }
+
+    fn build_terrain_array_prepass_shader() -> Shader {
+        let source = format!(
+            "{TERRAIN_ARRAY_PREPASS_HEADER}\n{}\n{TERRAIN_ARRAY_COMMON_WGSL}\n{TERRAIN_ARRAY_PREPASS_BODY}",
+            build_wet_kernel_wgsl()
+        );
+        Shader::from_wesl(source, "ashfox_terrain_array_prepass.wesl")
     }
 
     /// GPU uniform payload for [`AshfoxTerrainArrayExtension`].
@@ -761,6 +853,10 @@ fn fragment(
     impl MaterialExtension for AshfoxTerrainArrayExtension {
         fn fragment_shader() -> ShaderRef {
             TERRAIN_ARRAY_SHADER_HANDLE.clone().into()
+        }
+
+        fn prepass_fragment_shader() -> ShaderRef {
+            TERRAIN_ARRAY_PREPASS_SHADER_HANDLE.clone().into()
         }
     }
 
@@ -972,17 +1068,26 @@ fn fragment(
         }
     }
 
-    fn parse_emissive_gain(extras: Option<&GltfMaterialExtras>) -> f32 {
-        extras
-            .and_then(|e| serde_json::from_str::<Value>(&e.value).ok())
-            .and_then(|v| {
-                v.get("ashfoxLampGlow")
-                    .and_then(|g| g.get("noon"))
-                    .and_then(Value::as_f64)
-            })
-            .filter(|&s| s >= 0.0 && s.is_finite())
-            .map(|s| s as f32)
-            .unwrap_or(0.0)
+    fn parse_lamp_glow_gains(extras: Option<&GltfMaterialExtras>) -> Option<[f32; 4]> {
+        let v = serde_json::from_str::<Value>(extras?.value.as_str()).ok()?;
+        let g = v.get("ashfoxLampGlow")?;
+        let pick = |k: &str| {
+            g.get(k)
+                .and_then(Value::as_f64)
+                .filter(|&s| s >= 0.0 && s.is_finite())
+                .map(|s| s as f32)
+        };
+        Some([
+            pick("noon")?,
+            pick("dawn")?,
+            pick("golden_hour")?,
+            pick("night")?,
+        ])
+    }
+
+    fn lamp_glow_for_plan(gains: [f32; 4], emission_level: f32) -> f32 {
+        // Match Three.js `worldLights.ts`: `lamp.night * schedule.emissionLevel`.
+        gains[3] * emission_level
     }
 
     #[derive(Resource, Default)]
@@ -1000,6 +1105,7 @@ fn fragment(
         format_name: Option<String>,
         cached_mats: HashMap<MaterialCacheKey, Handle<AshfoxTerrainArrayMaterial>>,
         layer_meta: Option<[UVec4; 64]>,
+        emissive_gains: HashMap<Handle<AshfoxTerrainArrayMaterial>, [f32; 4]>,
     }
 
     fn read_asset_bytes(asset_server: &AssetServer, rel: &str) -> Result<Vec<u8>, String> {
@@ -1041,6 +1147,76 @@ fn fragment(
             })
     }
 
+    /// Readable load state of the auto-bound `world_horizon.glb` ring and far water.
+    #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+    pub enum HorizonLoadState {
+        /// Waiting for `AshfoxLookRegistry` and `AssetServer` to inspect `.world.json`.
+        #[default]
+        Pending,
+        /// No `horizonFile` is declared in this world manifest.
+        Absent,
+        /// `world_horizon.glb` has been spawned, clipped to playable bounds, and bound.
+        Ready {
+            /// Relative asset path of the loaded horizon GLB.
+            path: String,
+        },
+    }
+
+    #[derive(Resource, Default)]
+    struct HorizonProbe {
+        spawned: bool,
+        entity: Option<Entity>,
+        path: Option<String>,
+    }
+
+    fn find_world_meta_json(asset_server: &AssetServer) -> Option<(String, Value)> {
+        let manifest_bytes = read_asset_bytes(asset_server, "manifest.json").ok()?;
+        let manifest: Value = serde_json::from_slice(&manifest_bytes).ok()?;
+        let assets = manifest.get("assets")?.as_array()?;
+        let world = assets
+            .iter()
+            .find(|a| a.get("kind").and_then(Value::as_str) == Some("world"))?;
+        let meta = world.get("meta")?.as_str()?;
+        let dir = Path::new(meta)
+            .parent()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let meta_bytes = read_asset_bytes(asset_server, meta).ok()?;
+        let meta_json: Value = serde_json::from_slice(&meta_bytes).ok()?;
+        Some((dir, meta_json))
+    }
+
+    fn horizon_clip_bounds_from_world(meta: &Value) -> Option<AshfoxHorizonClipBounds> {
+        if let Some(pb) = meta.get("playableBounds")
+            && let (Some(min), Some(max)) = (
+                pb.get("min").and_then(Value::as_array),
+                pb.get("max").and_then(Value::as_array),
+            )
+            && let (Some(min_x), Some(min_z), Some(max_x), Some(max_z)) = (
+                min.first().and_then(Value::as_f64),
+                min.get(2).and_then(Value::as_f64),
+                max.first().and_then(Value::as_f64),
+                max.get(2).and_then(Value::as_f64),
+            )
+            && min_x.is_finite()
+            && min_z.is_finite()
+            && max_x.is_finite()
+            && max_z.is_finite()
+            && max_x > min_x
+            && max_z > min_z
+        {
+            return Some(AshfoxHorizonClipBounds {
+                min_x: min_x as f32,
+                max_x: max_x as f32,
+                min_z: min_z as f32,
+                max_z: max_z as f32,
+            });
+        }
+        let size = meta.get("size").and_then(Value::as_f64)?;
+        (size.is_finite() && size > 0.0)
+            .then(|| AshfoxHorizonClipBounds::from_world_size(size as f32))
+    }
+
     fn find_terrain_arrays_world_dir(asset_server: &AssetServer) -> Option<String> {
         let has_in_dir = |dir: &str| {
             let desc_rel = join_world_rel(dir, WORLD_TERRAIN_ARRAYS_FILE);
@@ -1055,18 +1231,66 @@ fn fragment(
         if has_in_dir("") {
             return Some(String::new());
         }
-        let manifest_bytes = read_asset_bytes(asset_server, "manifest.json").ok()?;
-        let manifest: Value = serde_json::from_slice(&manifest_bytes).ok()?;
-        let assets = manifest.get("assets")?.as_array()?;
-        let world = assets
-            .iter()
-            .find(|a| a.get("kind").and_then(Value::as_str) == Some("world"))?;
-        let meta = world.get("meta")?.as_str()?;
-        let dir = Path::new(meta)
-            .parent()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let (dir, _) = find_world_meta_json(asset_server)?;
         has_in_dir(&dir).then_some(dir)
+    }
+
+    fn auto_bind_world_horizon_system(
+        mut commands: Commands,
+        asset_server: Option<Res<AssetServer>>,
+        registry: Option<Res<AshfoxLookRegistry>>,
+        children: Query<&Children>,
+        mut probe: ResMut<HorizonProbe>,
+        mut load_state: ResMut<HorizonLoadState>,
+    ) {
+        if let Some(ent) = probe.entity {
+            if matches!(*load_state, HorizonLoadState::Pending)
+                && children.get(ent).is_ok_and(|c| !c.is_empty())
+                && let Some(path) = probe.path.clone()
+            {
+                *load_state = HorizonLoadState::Ready { path };
+            }
+            return;
+        }
+        if probe.spawned {
+            return;
+        }
+        let (Some(asset_server), Some(registry)) = (asset_server, registry) else {
+            return;
+        };
+        let Some(plan) = registry.values().next() else {
+            return;
+        };
+        let key = &plan.source_key;
+        probe.spawned = true;
+        let Some((world_dir, meta)) = find_world_meta_json(&asset_server) else {
+            *load_state = HorizonLoadState::Absent;
+            return;
+        };
+        let Some(horizon_file) = meta.get("horizonFile").and_then(Value::as_str) else {
+            *load_state = HorizonLoadState::Absent;
+            return;
+        };
+        if horizon_file.is_empty() {
+            *load_state = HorizonLoadState::Absent;
+            return;
+        }
+        if let Some(bounds) = horizon_clip_bounds_from_world(&meta) {
+            commands.insert_resource(bounds);
+        }
+        let rel = join_world_rel(&world_dir, horizon_file);
+        let handle: Handle<WorldAsset> =
+            asset_server.load(GltfAssetLabel::Scene(0).from_asset(rel.clone()));
+        let ent = commands
+            .spawn((
+                WorldAssetRoot(handle),
+                AshfoxLookSceneRoot { key: key.clone() },
+                DespawnOnExit(AshfoxWorldPhase::Active),
+            ))
+            .id();
+        info!("[ashfox-bevy] spawned world horizon '{rel}'");
+        probe.entity = Some(ent);
+        probe.path = Some(rel);
     }
 
     /// Decoded terrain array descriptor and `[base, mr, normal]` image handles with format tags.
@@ -1137,6 +1361,7 @@ fn fragment(
         shaders: Option<ResMut<Assets<Shader>>>,
         mut probe: ResMut<TerrainArrayProbe>,
         mut load_state: ResMut<TerrainArrayLoadState>,
+        registry: Option<Res<AshfoxLookRegistry>>,
         terrain_meshes: Query<(
             Entity,
             &GltfMaterialName,
@@ -1168,6 +1393,17 @@ fn fragment(
                 *load_state = TerrainArrayLoadState::Failed(msg);
                 return;
             }
+            if !shaders.contains(&TERRAIN_ARRAY_PREPASS_SHADER_HANDLE)
+                && let Err(err) = shaders.insert(
+                    &TERRAIN_ARRAY_PREPASS_SHADER_HANDLE,
+                    build_terrain_array_prepass_shader(),
+                )
+            {
+                let msg = format!("Failed registering terrain array prepass WESL shader: {err}");
+                error!("[ashfox-bevy] {msg}");
+                *load_state = TerrainArrayLoadState::Failed(msg);
+                return;
+            }
             let Some(world_dir) = find_terrain_arrays_world_dir(&asset_server) else {
                 *load_state = TerrainArrayLoadState::Absent;
                 return;
@@ -1190,9 +1426,6 @@ fn fragment(
                 base_color: Color::WHITE,
                 metallic: 1.0,
                 perceptual_roughness: 1.0,
-                // Enable `STANDARD_MATERIAL_CLEARCOAT` shader def; fragment zeroes it on dry/low-affinity layers.
-                clearcoat: 1.0,
-                clearcoat_perceptual_roughness: 0.16,
                 ..Default::default()
             };
             let array_mat = array_mats.add(ExtendedMaterial {
@@ -1261,11 +1494,14 @@ fn fragment(
                     }
                 }
             }
-            let emissive_gain = if mode == MODE_SCATTER_EMISSIVE {
-                parse_emissive_gain(extras)
-            } else {
-                0.0
-            };
+            let stage_gains = (mode == MODE_SCATTER_EMISSIVE)
+                .then(|| parse_lamp_glow_gains(extras))
+                .flatten();
+            let emission_level = registry
+                .as_ref()
+                .and_then(|r| r.values().next())
+                .map_or(0.0, |p| p.emissive.emission_level);
+            let emissive_gain = stage_gains.map_or(0.0, |g| lamp_glow_for_plan(g, emission_level));
             let mut base_mat =
                 std_mats
                     .get(&std_handle.0)
@@ -1285,8 +1521,9 @@ fn fragment(
                 base_mat.base_color = Color::WHITE;
                 base_mat.metallic = 1.0;
                 base_mat.perceptual_roughness = 1.0;
-                base_mat.clearcoat = 1.0;
-                base_mat.clearcoat_perceptual_roughness = 0.16;
+            } else if mode == MODE_SCATTER_EMISSIVE {
+                // Restore authored unit emissive factor in case `on_world_instance_ready` zeroed it at noon.
+                base_mat.emissive = bevy::color::LinearRgba::WHITE;
             }
             let (ak, ab) = alpha_mode_key(base_mat.alpha_mode);
             let cache_key = (mode, emissive_gain.to_bits(), base_mat.double_sided, ak, ab);
@@ -1317,6 +1554,9 @@ fn fragment(
                     },
                 });
                 probe.cached_mats.insert(cache_key, created.clone());
+                if let Some(gains) = stage_gains {
+                    probe.emissive_gains.insert(created.clone(), gains);
+                }
                 created
             };
             commands
@@ -1347,6 +1587,10 @@ fn fragment(
             if let Some(mut mat) = mats.get_mut(handle) {
                 if let Some(p) = plan {
                     mat.extension.wet.apply_state(p, wet, t);
+                    if let Some(&gains) = probe.emissive_gains.get(handle) {
+                        mat.extension.params.emissive_gain =
+                            lamp_glow_for_plan(gains, p.emissive.emission_level);
+                    }
                 } else {
                     mat.extension.wet.surface_wetness = wet.surface_wetness.clamp(0.0, 1.0);
                     mat.extension.wet.rain_intensity = wet.rain_intensity.clamp(0.0, 1.0);
@@ -1365,10 +1609,13 @@ fn fragment(
     pub fn register_terrain_array_render(app: &mut App) {
         app.init_resource::<TerrainArrayProbe>()
             .init_resource::<TerrainArrayLoadState>()
+            .init_resource::<HorizonProbe>()
+            .init_resource::<HorizonLoadState>()
             .add_systems(
                 Update,
                 (
                     auto_bind_terrain_arrays_system,
+                    auto_bind_world_horizon_system,
                     sync_terrain_array_wetness_system,
                 ),
             );
@@ -1376,12 +1623,21 @@ fn fragment(
 
     /// Registers `MaterialPlugin` and the embedded WESL shader once `RenderApp` exists.
     pub fn finish_terrain_array_render(app: &mut App) {
-        if let Some(mut shaders) = app.world_mut().get_resource_mut::<Assets<Shader>>()
-            && !shaders.contains(&TERRAIN_ARRAY_SHADER_HANDLE)
-            && let Err(err) =
-                shaders.insert(&TERRAIN_ARRAY_SHADER_HANDLE, build_terrain_array_shader())
-        {
-            error!("[ashfox-bevy] Failed registering terrain array WESL shader: {err}");
+        if let Some(mut shaders) = app.world_mut().get_resource_mut::<Assets<Shader>>() {
+            if !shaders.contains(&TERRAIN_ARRAY_SHADER_HANDLE)
+                && let Err(err) =
+                    shaders.insert(&TERRAIN_ARRAY_SHADER_HANDLE, build_terrain_array_shader())
+            {
+                error!("[ashfox-bevy] Failed registering terrain array WESL shader: {err}");
+            }
+            if !shaders.contains(&TERRAIN_ARRAY_PREPASS_SHADER_HANDLE)
+                && let Err(err) = shaders.insert(
+                    &TERRAIN_ARRAY_PREPASS_SHADER_HANDLE,
+                    build_terrain_array_prepass_shader(),
+                )
+            {
+                error!("[ashfox-bevy] Failed registering terrain array prepass WESL shader: {err}");
+            }
         }
         if app.get_sub_app(bevy::render::RenderApp).is_some()
             && !app.is_plugin_added::<MaterialPlugin<AshfoxTerrainArrayMaterial>>()

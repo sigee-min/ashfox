@@ -18,6 +18,7 @@ render = [
     "bevy/bevy_gltf",
     "bevy/bevy_shader",
     "bevy/bevy_log",
+    "bevy/bevy_world_serialization",
     "bevy/ktx2",
     "bevy/basis-universal",
     "bevy/zstd_rust",

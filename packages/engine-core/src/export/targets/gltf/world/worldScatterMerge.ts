@@ -235,6 +235,7 @@ const emitMergedTier = (
   parentBounds: PositionBounds,
   meshes: GltfMesh[],
   nodes: GltfNode[],
+  solidCastsShadow: boolean,
 ): readonly number[] => {
   const out: number[] = [];
   const base = `${chunkName}_LOD${tier}_scatter`;
@@ -247,7 +248,7 @@ const emitMergedTier = (
         merged.solid.primitive,
         meshes,
         nodes,
-        tier < 2,
+        solidCastsShadow && tier < 2,
         relativeBoundsTransform(merged.solid.bounds, parentBounds),
         tier,
       ),
@@ -303,6 +304,7 @@ export const appendCoalescedChunkScatter = (
   const tierInstChildren: [number[], number[], number[]] = [[], [], []];
   let lod0Draws = 0;
   for (const group of instancedGroups) {
+    const castsShadow = !hasScatterGlow(group[1][0]!, compiledModels);
     lod0Draws += emitGpuInstancedGroup(
       group,
       writer,
@@ -311,8 +313,10 @@ export const appendCoalescedChunkScatter = (
       tierInstChildren,
       tierParents,
       mats,
+      castsShadow,
     );
   }
+  const coalescedCastsShadow = !coalesced.some((inst) => hasScatterGlow(inst, compiledModels));
   // Each tier draws the same prop geometry. Keep tier-specific nodes and shadow flags.
   const merged = compileMergedScatter(
     coalesced,
@@ -326,7 +330,15 @@ export const appendCoalescedChunkScatter = (
   for (const tier of [0, 1, 2] as const) {
     const added = [
       ...tierInstChildren[tier],
-      ...emitMergedTier(merged, chunkName, tier, tierParents[tier], meshes, nodes),
+      ...emitMergedTier(
+        merged,
+        chunkName,
+        tier,
+        tierParents[tier],
+        meshes,
+        nodes,
+        coalescedCastsShadow,
+      ),
     ];
     if (added.length === 0) continue;
     const parent = nodes[tierNodes[tier]]!;

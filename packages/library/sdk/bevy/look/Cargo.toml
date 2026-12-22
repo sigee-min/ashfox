@@ -11,6 +11,7 @@ render = [
     "bevy/bevy_pbr",
     "bevy/bevy_gltf",
     "bevy/bevy_core_pipeline",
+    "bevy/bevy_post_process",
     "bevy/bevy_light",
     "bevy/bevy_camera",
     "bevy/bevy_world_serialization",

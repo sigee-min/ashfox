@@ -663,7 +663,7 @@ export async function run() {
     return [4, 12, 20, 28].map((x) => mRead(x, 4));
   };
   const gA = new AshfoxPostGraph(renderer, 'high'), gB = new AshfoxPostGraph(renderer, 'high');
-  const filmRes = Object.fromEntries(([['def', graph], ['sat0', graph, { saturation: 0 }], ['noSh', graph, { shadowFade: 0 }], ['noHi', graph, { highlightFade: 0 }], ['isoA', gA, { saturation: 0 }], ['isoB', gB, { saturation: 1.5 }], ['isoA2', gA, { saturation: 0 }]] as const).map(([k, g, fg]) => [k, fmRead(g, fg)]));
+  const filmRes = Object.fromEntries(([['def', graph], ['auth', graph, { saturation: 0.5, shadowFade: 0.65, highlightFade: 0.55 }], ['rst', graph], ['isoA', gA, { saturation: 0 }], ['isoB', gB, { saturation: 1.5 }], ['isoA2', gA, { saturation: 0 }]] as const).map(([k, g, fg]) => [k, fmRead(g, fg)]));
   gA.dispose(); gB.dispose(); fmMats.forEach((m) => m.dispose()); fmGeo.dispose(); renderer.setSize(32, 24);
   const wetFloors = [0, 0.12, 0.35].map((floor) => {
     const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, normalMap: bNorm, roughnessMap: bOrm, userData: { ashfoxTerrainArray: bMeta } }), mesh = new THREE.Mesh(bGeo(0, 1), m);
@@ -905,7 +905,7 @@ const runSkyWebgl = async (): Promise<void> => {
       ownedReleased: number;
       rmRes: { ref3: number[]; ref1: number[]; sparseA: number[] };
     };
-    filmRes: Record<'def' | 'sat0' | 'noSh' | 'noHi' | 'isoA' | 'isoB' | 'isoA2', number[][]>;
+    filmRes: Record<'def' | 'auth' | 'rst' | 'isoA' | 'isoB' | 'isoA2', number[][]>;
     wetFloors: [number, number][];
     v1Samplers: {
       max: number;
@@ -1277,17 +1277,21 @@ const runSkyWebgl = async (): Promise<void> => {
   const e1 = sum(b.tmpR);
   assert.ok(e1 < e0 && b.tmpR[src * 4]! > b.tmpB[src * 4]!, `gi bound/color e0=${e0} e1=${e1}`);
   assert.equal(b.tmpR[voxelGiCellIndex(6, 4, 4) * 4], 0, 'opaque wall blocks GI leak');
-  // N3: binned chroma vs luminance, explicit zero, two-world isolation & wet floor spread.
-  const ch = (p: number[]) => Math.max(p[0]!, p[1]!, p[2]!) - Math.min(p[0]!, p[1]!, p[2]!);
-  const { def, sat0, noSh, noHi, isoA, isoB, isoA2 } = r.filmRes;
+  // Canonical AgX + optional display-linear film grade (neutral defaults 1, 0, 0) and reset.
+  const { def, auth, rst, isoA, isoB, isoA2 } = r.filmRes;
   const [w0, w12, w35] = r.wetFloors;
   assert.deepEqual(def[0]!.slice(0, 3), [0, 0, 0], 'zero black floor preserved');
+  const gNear = (a: number[], b: number[]) =>
+    a.slice(0, 3).every((v, i) => Math.abs(v - b[i]!) <= 2);
   for (const [k, ok] of Object.entries({
-    sat0: ch(sat0[2]!) <= 1,
-    sh: ch(def[1]!) < ch(noSh[1]!),
-    hi: ch(def[3]!) < ch(noHi[3]!),
-    mid: ch(def[2]!) > ch(def[1]!),
-    iso: ch(isoA[2]!) <= 1 && ch(isoB[2]!) > ch(def[2]!) && `${isoA}` === `${isoA2}`,
+    gradeParity:
+      `${def}` === `${rst}` &&
+      `${isoA}` === `${isoA2}` &&
+      `${isoA}` !== `${isoB}` &&
+      gNear(auth[1]!, [55, 46, 42]) &&
+      gNear(auth[2]!, [159, 138, 116]) &&
+      gNear(auth[3]!, [234, 227, 214]),
+    mid: def[2]![0]! > def[1]![0]! && def[3]![0]! > def[2]![0]!,
     wf:
       [0, 0.12, 0.35].every(
         (f, i) => Math.abs([w0, w12, w35][i]![0]! - Math.round(f * 255)) <= 1,

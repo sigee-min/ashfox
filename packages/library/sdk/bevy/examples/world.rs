@@ -105,7 +105,7 @@ fn ensure_atmosphere(raw: &[u8]) -> Vec<u8> {
             "alpenglow": 0.08,
             "mieHalo": 0.35,
             "exposureEv": 0.2,
-            "grade": { "warmRgb": [255, 224, 188], "coolRgb": [168, 198, 232] },
+            "grade": {},
             "blockLightRgb": [255, 196, 128],
             "nightEmissiveGain": 1.5
         });
@@ -565,8 +565,6 @@ fn main() {
             "materialsCreated": stats.materials_created,
             "materialsReused": stats.materials_reused,
             "materialsUpdated": stats.materials_updated,
-            "mediumsCreated": stats.mediums_created,
-            "mediumsUpdated": stats.mediums_updated,
             "cameraSyncs": stats.camera_syncs,
             "sunSyncs": stats.sun_syncs,
             "readinessEvents": stats.readiness_events,

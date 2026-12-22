@@ -6,8 +6,8 @@ import { splitAerialMaterialState, type AshfoxAerialMaterialState } from './help
 import type { AshfoxWetnessUniforms } from './worldTypes';
 import type { AshfoxEntityWetExposureRef } from './worldWetExposure';
 
-const ENV_MAP_TERRAIN = 0.55;
-const ENV_MAP_DEFAULT = 0.78;
+const ENV_MAP_TERRAIN = 0.85;
+const ENV_MAP_DEFAULT = 0.85;
 const LIGHT_BAKE_ATTR = WORLD_LIGHT_ST_ATTRIBUTE.toLowerCase();
 const SKY_EDGE_ATTR = WORLD_SKY_EDGE_ATTRIBUTE.toLowerCase();
 const SHADOW_CAST_ROLES = new Set([

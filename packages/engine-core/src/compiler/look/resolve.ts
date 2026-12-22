@@ -341,8 +341,6 @@ const buildResolvedLook = (
   })(),
   exposureEv: design.num('exposure_ev'),
   grade: {
-    warmRgb: design.rgb8('grade_warm'),
-    coolRgb: design.rgb8('grade_cool'),
     saturation: design.num('grade_saturation'),
     shadowFade: design.num('grade_shadow_fade'),
     highlightFade: design.num('grade_highlight_fade'),
