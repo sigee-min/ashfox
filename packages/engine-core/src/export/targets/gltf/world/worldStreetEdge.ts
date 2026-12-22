@@ -79,7 +79,6 @@ export const prepareStreetEdgePlan = (
   if (vol.stepM !== 1) return null;
   const sections = product.curbProfile.sections;
   if (Object.keys(sections).length === 0) return null;
-  const size = product.heightfield.size;
   const replaced = new Map<number, number>();
   const cells: MixedCell[] = [];
   for (let cz = 0; cz < vol.n; cz += 1) {
@@ -90,13 +89,7 @@ export const prepareStreetEdgePlan = (
       if (topLy < 0 || topLy >= vol.height || getLayerLocal(vol, cx, topLy, cz) < 0) continue;
       if (topLy + 1 < vol.height && getLayerLocal(vol, cx, topLy + 1, cz) >= 0) continue;
       const rec =
-        sections[
-          cellKey(
-            size,
-            worldToCell(size, vol.originX + cx + 0.5),
-            worldToCell(size, vol.originZ + cz + 0.5),
-          )
-        ];
+        sections[cellKey(worldToCell(vol.originX + cx + 0.5), worldToCell(vol.originZ + cz + 0.5))];
       if (!rec?.pieces.length) continue;
       replaced.set(cz * vol.n + cx, topLy);
       cells.push({ cx, cz, topLy, topY, rec });
@@ -280,10 +273,12 @@ const mergeRisers = (raw: RawRiser[]): RawRiser[] => {
           Math.abs(r.topY - cur.topY) > 1e-4 ||
           r.sideLayer !== cur.sideLayer ||
           Math.abs(r.exposure - cur.exposure) > 1e-3 ||
-          Math.hypot(cur.x1 - r.x0, cur.z1 - r.z0) >= 1e-4
+          (Math.hypot(cur.x1 - r.x0, cur.z1 - r.z0) >= 1e-4 &&
+            Math.hypot(r.x1 - cur.x0, r.z1 - cur.z0) >= 1e-4)
         )
           continue;
-        cur = { ...cur, x1: r.x1, z1: r.z1 };
+        if (Math.hypot(cur.x1 - r.x0, cur.z1 - r.z0) < 1e-4) cur = { ...cur, x1: r.x1, z1: r.z1 };
+        else cur = { ...cur, x0: r.x0, z0: r.z0 };
         used[j] = 1;
         grew = true;
       }
@@ -320,7 +315,14 @@ const collectCellPieces = (
   for (const piece of cell.rec.pieces) {
     const tileLayer = piece.tile ? vol.surface.index(piece.tile) : terrainLayer;
     const y = cell.topY + piece.curbH;
-    tops.push({ piece, x0, z0, y, topLayer: faceSource(vol, tileLayer, 0), exposure });
+    tops.push({
+      piece,
+      x0,
+      z0,
+      y,
+      topLayer: faceSource(vol, tileLayer, 0),
+      exposure,
+    });
     if (piece.curbH <= 0) continue;
     const n = piece.pts.length / 2;
     let [bx0, bz0, bx1, bz1] = [Infinity, Infinity, -Infinity, -Infinity];

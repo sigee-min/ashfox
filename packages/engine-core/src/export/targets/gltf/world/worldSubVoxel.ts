@@ -840,15 +840,6 @@ const emitSimpleSubVoxel = (
     pushBoxMeters(vol, buf, x0, ty, z0, x0 + 1, ty + 0.1875, z0 + 1, sv.layer, sampleAo, sky);
     return;
   }
-  if (sv.kind === 'curb') {
-    const h = sv.curbHeightM!;
-    pushBoxMeters(vol, buf, x0, y0, z0, x0 + 1, y0 + h, z0 + 1, sv.layer, sampleAo, sky);
-    return;
-  }
-  if (sv.kind === 'drain') {
-    pushBoxMeters(vol, buf, x0, y0, z0, x0 + 1, y0 + 0.94, z0 + 1, sv.layer, sampleAo, sky);
-    return;
-  }
   if (sv.kind === 'carpet')
     pushBoxMeters(vol, buf, x0, y0, z0, x0 + 1, y0 + 0.0625, z0 + 1, sv.layer, sampleAo, sky);
   else
