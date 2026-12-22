@@ -142,6 +142,157 @@ fn glb_normalize_contract_matrix() {
     assert!((uv[1][0] - 7.).abs() < 1e-4 && (uv[2][1] - 6.).abs() < 1e-4);
     let mut qe = a.world_mut().query::<&GltfExtras>();
     assert!(qe.iter(a.world()).any(|e| e.value.contains("ok")));
+    let q = std::f32::consts::FRAC_1_SQRT_2;
+    let d: [f32; 29] = [
+        0., 0., 0., 1., 0., 0., 0., 1., 0., 1., 2., 3., -2., 0.5, 4., 0., 0., 0., 1., 0., q, 0., q,
+        1., 2., 1., 0.5, 1., 3.,
+    ];
+    let b = d.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
+    let i0 = [0u16, 1, 2].map(u16::to_le_bytes).concat();
+    let mk = |n: usize, ex: &str, at: &str, en: &str, m: bool| {
+        let ib = [
+            &b[36..36 + n * 12],
+            &b[60..60 + n * 16],
+            &b[92..92 + n * 12],
+        ]
+        .concat();
+        let (il, c, mut e) = (ib.len(), n * 10, vec![0u8; ib.len() + 64]);
+        let el = mo::encode_vertex_buffer(&mut e, il + 64, &ib, c, 4).unwrap();
+        let bb = [
+            &b[..36],
+            i0.as_slice(),
+            &[0; 2],
+            if m { &e[..el] } else { &ib },
+        ]
+        .concat();
+        let (bl, o1, o2) = (bb.len(), n * 12, n * 28);
+        let mo_ = format!(
+            r#"{{"buffer":0,"byteOffset":44,"byteLength":{el},"byteStride":4,"count":{c},"mode":"ATTRIBUTES"}}"#
+        );
+        let bv = if m {
+            format!(
+                r#"{{"buffer":1,"byteOffset":0,"byteLength":{il},"extensions":{{"EXT_meshopt_compression":{mo_}}}}}"#
+            )
+        } else {
+            format!(r#"{{"buffer":0,"byteOffset":44,"byteLength":{il}}}"#)
+        };
+        let bs = if m {
+            format!(r#"[{{"byteLength":{bl}}},{{"byteLength":{il}}}]"#)
+        } else {
+            format!(r#"[{{"byteLength":{bl}}}]"#)
+        };
+        glb(
+            &format!(
+                r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"translation":[10,2,-4],"rotation":[0,{q},0,{q}],"scale":[2,3,4],"children":[1]}},{{"name":"crates",{en},"children":[2],"extensions":{{"EXT_mesh_gpu_instancing":{{"attributes":{{{at}}}}}}}}},{{"name":"marker","translation":[0,5,0]}}],"meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"indices":1}}]}}],"buffers":{bs},"bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":36}},{{"buffer":0,"byteOffset":36,"byteLength":6}},{bv}],"accessors":[{{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}},{{"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}},{{"bufferView":2,"byteOffset":0,"componentType":5126,"count":{n},"type":"VEC3"}},{{"bufferView":2,"byteOffset":{o1},"componentType":5126,"count":{n},"type":"VEC4"}},{{"bufferView":2,"byteOffset":{o2},"componentType":5126,"count":{n},"type":"VEC3"}}],{ex}}}"#
+            ),
+            &bb,
+        )
+    };
+    let eu = r#""extensionsUsed":["EXT_mesh_gpu_instancing"]"#;
+    let er = r#""extensionsUsed":["EXT_mesh_gpu_instancing"],"extensionsRequired":["EXT_mesh_gpu_instancing"]"#;
+    let em = r#""extensionsUsed":["EXT_mesh_gpu_instancing","EXT_meshopt_compression"],"extensionsRequired":["EXT_mesh_gpu_instancing","EXT_meshopt_compression"]"#;
+    let (ba, id, nm) = (
+        r#""TRANSLATION":2,"ROTATION":3,"SCALE":4"#,
+        Dir::default(),
+        ["o.glb", "r.glb", "m.glb", "1.glb"],
+    );
+    let ic = [(2, eu, 0), (2, er, 0), (2, em, 1), (1, eu, 0)]
+        .map(|(n, e, m)| mk(n, e, ba, r#""mesh":0"#, m == 1));
+    for (n, g) in nm.iter().zip(&ic) {
+        let o = normalize_glb(g, n, &lim).unwrap();
+        assert!(
+            o.modified && !String::from_utf8_lossy(&o.bytes).contains("EXT_mesh_gpu_instancing")
+        );
+        id.insert_asset(Path::new(n), g.clone());
+    }
+    let (mut ia, _) = load(Some(id), None, &nm.map(Into::into));
+    ia.update();
+    let tf = |x, y, z, r, u| {
+        Transform::from_xyz(x, y, z)
+            .with_rotation(r)
+            .with_scale(u)
+            .compute_affine()
+    };
+    let rq = Quat::from_xyzw(0., q, 0., q);
+    let ptf = tf(10., 2., -4., rq, Vec3::new(2., 3., 4.));
+    let ea = [
+        ptf * tf(1., 2., 3., Quat::IDENTITY, Vec3::new(1., 2., 1.)),
+        ptf * tf(-2., 0.5, 4., rq, Vec3::new(0.5, 1., 3.)),
+    ];
+    let mut mq = ia
+        .world_mut()
+        .query::<(&GlobalTransform, &Mesh3d, &bevy::camera::primitives::Aabb)>();
+    let am = mq
+        .iter(ia.world())
+        .map(|(g, m, a)| (g.affine(), m.0.id(), a.half_extents))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        (
+            am.len(),
+            am.iter()
+                .map(|x| x.1)
+                .collect::<std::collections::HashSet<_>>()
+                .len()
+        ),
+        (7, 4)
+    );
+    for (i, e) in ea.iter().enumerate() {
+        let c = am
+            .iter()
+            .filter(|(g, _, h)| {
+                g.translation.distance(e.translation) < 1e-3
+                    && (g.matrix3 - e.matrix3).abs_diff_eq(bevy::math::Mat3A::ZERO, 1e-3)
+                    && h.length() > 0.1
+            })
+            .count();
+        assert_eq!(c, 4 - i);
+    }
+    let mut nq = ia.world_mut().query::<(&Name, &GlobalTransform)>();
+    let mp = ptf.transform_point3(Vec3::Y * 5.);
+    assert_eq!(
+        nq.iter(ia.world())
+            .filter(|(n, g)| n.as_str() == "marker" && g.translation().distance(mp) < 1e-3)
+            .count(),
+        4
+    );
+    let pj = |g: &[u8], f: &str, t: &str| {
+        let l = u32::from_le_bytes(g[12..16].try_into().unwrap()) as usize;
+        glb(
+            &std::str::from_utf8(&g[20..20 + l]).unwrap().replace(f, t),
+            &g[28 + l..],
+        )
+    };
+    let (mut zq, mut nf) = (ic[0].clone(), ic[0].clone());
+    if let Some(p) = zq.windows(16).rposition(|w| w == &b[60..76]) {
+        zq[p..p + 16].fill(0);
+    }
+    if let Some(p) = nf.windows(12).rposition(|w| w == &b[36..48]) {
+        nf[p..p + 4].copy_from_slice(&f32::NAN.to_le_bytes());
+    }
+    let (m0, c0) = (
+        r#""byteOffset":56,"componentType":5126,"count":"#,
+        r#""byteOffset":0,"componentType":512"#,
+    );
+    for (i, g) in [
+        mk(1, eu, r#""_C":2"#, r#""mesh":0"#, false),
+        mk(1, eu, ba, r#""camera":0"#, false),
+        mk(1, eu, ba, r#""mesh":0,"skin":0"#, false),
+        zq,
+        nf,
+        pj(&ic[0], &format!("{m0}2"), &format!("{m0}1")),
+        pj(&ic[3], &format!("{c0}6"), &format!("{c0}3")),
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert!(
+            normalize_glb(g, "x", &lim)
+                .unwrap_err()
+                .to_string()
+                .contains("EXT_mesh_gpu_instancing"),
+            "{i}"
+        );
+    }
 }
 #[test]
 #[ignore = "requires ASHFOX_REAL_EXPORT_DIR"]
