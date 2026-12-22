@@ -236,10 +236,11 @@ pub mod render {
 
     use super::{TerrainArrayBudget, TerrainArrayManager};
     use ashfox_bevy_foundation::{
-        TerrainArraySlotId, TerrainArraysDescriptor, WORLD_DELIVERY_FILE,
+        AshfoxWorldPhase, TerrainArraySlotId, TerrainArraysDescriptor, WORLD_DELIVERY_FILE,
         WORLD_TERRAIN_ARRAYS_FILE, WorldDeliveryError, WorldDeliveryLimits, WorldDeliveryReader,
         parse_world_delivery,
     };
+    use ashfox_bevy_look::render::{AshfoxHorizonClipBounds, AshfoxLookSceneRoot};
     use ashfox_bevy_look::wet_material::{
         AshfoxWetParams, AshfoxWetnessState, build_wet_kernel_wgsl,
     };
@@ -249,9 +250,10 @@ pub mod render {
     use bevy::asset::{Asset, AssetServer, Assets, Handle, RenderAssetUsages, uuid_handle};
     use bevy::color::Color;
     use bevy::ecs::entity::Entity;
+    use bevy::ecs::hierarchy::Children;
     use bevy::ecs::resource::Resource;
     use bevy::ecs::system::{Commands, Query, Res, ResMut};
-    use bevy::gltf::{GltfMaterialExtras, GltfMaterialName};
+    use bevy::gltf::{GltfAssetLabel, GltfMaterialExtras, GltfMaterialName};
     use bevy::image::{
         CompressedImageFormats, Image, ImageAddressMode, ImageFilterMode, ImageSampler,
         ImageSamplerDescriptor, ktx2_buffer_to_image,
@@ -268,8 +270,10 @@ pub mod render {
     };
     use bevy::render::renderer::RenderDevice;
     use bevy::shader::{Shader, ShaderRef};
+    use bevy::state::state_scoped::DespawnOnExit;
     use bevy::tasks::block_on;
     use bevy::time::Time;
+    use bevy::world_serialization::{WorldAsset, WorldAssetRoot};
     use serde_json::Value;
     use std::collections::HashMap;
     use std::path::Path;
@@ -1058,6 +1062,76 @@ fn fragment(
             })
     }
 
+    /// Readable load state of the auto-bound `world_horizon.glb` ring and far water.
+    #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+    pub enum HorizonLoadState {
+        /// Waiting for `AshfoxLookRegistry` and `AssetServer` to inspect `.world.json`.
+        #[default]
+        Pending,
+        /// No `horizonFile` is declared in this world manifest.
+        Absent,
+        /// `world_horizon.glb` has been spawned, clipped to playable bounds, and bound.
+        Ready {
+            /// Relative asset path of the loaded horizon GLB.
+            path: String,
+        },
+    }
+
+    #[derive(Resource, Default)]
+    struct HorizonProbe {
+        spawned: bool,
+        entity: Option<Entity>,
+        path: Option<String>,
+    }
+
+    fn find_world_meta_json(asset_server: &AssetServer) -> Option<(String, Value)> {
+        let manifest_bytes = read_asset_bytes(asset_server, "manifest.json").ok()?;
+        let manifest: Value = serde_json::from_slice(&manifest_bytes).ok()?;
+        let assets = manifest.get("assets")?.as_array()?;
+        let world = assets
+            .iter()
+            .find(|a| a.get("kind").and_then(Value::as_str) == Some("world"))?;
+        let meta = world.get("meta")?.as_str()?;
+        let dir = Path::new(meta)
+            .parent()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let meta_bytes = read_asset_bytes(asset_server, meta).ok()?;
+        let meta_json: Value = serde_json::from_slice(&meta_bytes).ok()?;
+        Some((dir, meta_json))
+    }
+
+    fn horizon_clip_bounds_from_world(meta: &Value) -> Option<AshfoxHorizonClipBounds> {
+        if let Some(pb) = meta.get("playableBounds")
+            && let (Some(min), Some(max)) = (
+                pb.get("min").and_then(Value::as_array),
+                pb.get("max").and_then(Value::as_array),
+            )
+            && let (Some(min_x), Some(min_z), Some(max_x), Some(max_z)) = (
+                min.first().and_then(Value::as_f64),
+                min.get(2).and_then(Value::as_f64),
+                max.first().and_then(Value::as_f64),
+                max.get(2).and_then(Value::as_f64),
+            )
+            && min_x.is_finite()
+            && min_z.is_finite()
+            && max_x.is_finite()
+            && max_z.is_finite()
+            && max_x > min_x
+            && max_z > min_z
+        {
+            return Some(AshfoxHorizonClipBounds {
+                min_x: min_x as f32,
+                max_x: max_x as f32,
+                min_z: min_z as f32,
+                max_z: max_z as f32,
+            });
+        }
+        let size = meta.get("size").and_then(Value::as_f64)?;
+        (size.is_finite() && size > 0.0)
+            .then(|| AshfoxHorizonClipBounds::from_world_size(size as f32))
+    }
+
     fn find_terrain_arrays_world_dir(asset_server: &AssetServer) -> Option<String> {
         let has_in_dir = |dir: &str| {
             let desc_rel = join_world_rel(dir, WORLD_TERRAIN_ARRAYS_FILE);
@@ -1072,18 +1146,66 @@ fn fragment(
         if has_in_dir("") {
             return Some(String::new());
         }
-        let manifest_bytes = read_asset_bytes(asset_server, "manifest.json").ok()?;
-        let manifest: Value = serde_json::from_slice(&manifest_bytes).ok()?;
-        let assets = manifest.get("assets")?.as_array()?;
-        let world = assets
-            .iter()
-            .find(|a| a.get("kind").and_then(Value::as_str) == Some("world"))?;
-        let meta = world.get("meta")?.as_str()?;
-        let dir = Path::new(meta)
-            .parent()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let (dir, _) = find_world_meta_json(asset_server)?;
         has_in_dir(&dir).then_some(dir)
+    }
+
+    fn auto_bind_world_horizon_system(
+        mut commands: Commands,
+        asset_server: Option<Res<AssetServer>>,
+        registry: Option<Res<AshfoxLookRegistry>>,
+        children: Query<&Children>,
+        mut probe: ResMut<HorizonProbe>,
+        mut load_state: ResMut<HorizonLoadState>,
+    ) {
+        if let Some(ent) = probe.entity {
+            if matches!(*load_state, HorizonLoadState::Pending)
+                && children.get(ent).is_ok_and(|c| !c.is_empty())
+                && let Some(path) = probe.path.clone()
+            {
+                *load_state = HorizonLoadState::Ready { path };
+            }
+            return;
+        }
+        if probe.spawned {
+            return;
+        }
+        let (Some(asset_server), Some(registry)) = (asset_server, registry) else {
+            return;
+        };
+        let Some(plan) = registry.values().next() else {
+            return;
+        };
+        let key = &plan.source_key;
+        probe.spawned = true;
+        let Some((world_dir, meta)) = find_world_meta_json(&asset_server) else {
+            *load_state = HorizonLoadState::Absent;
+            return;
+        };
+        let Some(horizon_file) = meta.get("horizonFile").and_then(Value::as_str) else {
+            *load_state = HorizonLoadState::Absent;
+            return;
+        };
+        if horizon_file.is_empty() {
+            *load_state = HorizonLoadState::Absent;
+            return;
+        }
+        if let Some(bounds) = horizon_clip_bounds_from_world(&meta) {
+            commands.insert_resource(bounds);
+        }
+        let rel = join_world_rel(&world_dir, horizon_file);
+        let handle: Handle<WorldAsset> =
+            asset_server.load(GltfAssetLabel::Scene(0).from_asset(rel.clone()));
+        let ent = commands
+            .spawn((
+                WorldAssetRoot(handle),
+                AshfoxLookSceneRoot { key: key.clone() },
+                DespawnOnExit(AshfoxWorldPhase::Active),
+            ))
+            .id();
+        info!("[ashfox-bevy] spawned world horizon '{rel}'");
+        probe.entity = Some(ent);
+        probe.path = Some(rel);
     }
 
     /// Decoded terrain array descriptor and `[base, mr, normal]` image handles with format tags.
@@ -1392,10 +1514,13 @@ fn fragment(
     pub fn register_terrain_array_render(app: &mut App) {
         app.init_resource::<TerrainArrayProbe>()
             .init_resource::<TerrainArrayLoadState>()
+            .init_resource::<HorizonProbe>()
+            .init_resource::<HorizonLoadState>()
             .add_systems(
                 Update,
                 (
                     auto_bind_terrain_arrays_system,
+                    auto_bind_world_horizon_system,
                     sync_terrain_array_wetness_system,
                 ),
             );

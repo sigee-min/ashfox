@@ -231,6 +231,35 @@ const lowerWgslBodyLine = (line: string, depth: number): string => {
   return `${indent}${lowerWgslExpr(c)}${tail}`;
 };
 
+const updateBraceDepth = (line: string, depth: number): number => {
+  const codeOnly = line.replace(/\/\/[^\n]*$/, '');
+  let next = depth;
+  for (const ch of codeOnly) {
+    if (ch === '{') next += 1;
+    else if (ch === '}') next -= 1;
+  }
+  return next;
+};
+
+const finishFnSig = (
+  sig: { ret: string; name: string; params: string[]; indent: string },
+  line: string,
+): string | null => {
+  const trimmed = line.trim();
+  if (!trimmed.endsWith(') {')) {
+    sig.params.push(trimmed);
+    return null;
+  }
+  const tail = trimmed.slice(0, -3).trim();
+  if (tail) sig.params.push(tail);
+  const params = sig.params
+    .map((p) => p.replace(/,\s*$/, '').trim())
+    .filter(Boolean)
+    .map(lowerWgslParams)
+    .join(', ');
+  return `${sig.indent}fn ${sig.name}(${params}) -> ${mapWgslType(sig.ret)} {`;
+};
+
 const translateWgsl = (source: string): string => {
   const expanded = replaceCalls(
     replaceCalls(
@@ -251,20 +280,11 @@ const translateWgsl = (source: string): string => {
   let inFnSig: { ret: string; name: string; params: string[]; indent: string } | null = null;
   for (const line of lines) {
     if (inFnSig) {
-      const trimmed = line.trim();
-      if (trimmed.endsWith(') {')) {
-        const tail = trimmed.slice(0, -3).trim();
-        if (tail) inFnSig.params.push(tail);
-        const params = inFnSig.params
-          .map((p) => p.replace(/,\s*$/, '').trim())
-          .filter(Boolean)
-          .map(lowerWgslParams)
-          .join(', ');
-        out.push(`${inFnSig.indent}fn ${inFnSig.name}(${params}) -> ${mapWgslType(inFnSig.ret)} {`);
+      const header = finishFnSig(inFnSig, line);
+      if (header !== null) {
+        out.push(header);
         inFnSig = null;
         depth += 1;
-      } else {
-        inFnSig.params.push(trimmed);
       }
       continue;
     }
@@ -289,11 +309,7 @@ const translateWgsl = (source: string): string => {
     }
     const lowered = lowerWgslBodyLine(line, depth);
     out.push(lowered);
-    const codeOnly = lowered.replace(/\/\/[^\n]*$/, '');
-    for (const ch of codeOnly) {
-      if (ch === '{') depth += 1;
-      else if (ch === '}') depth -= 1;
-    }
+    depth = updateBraceDepth(lowered, depth);
   }
   return out.join('\n');
 };

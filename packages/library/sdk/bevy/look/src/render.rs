@@ -330,10 +330,16 @@ fn parse_node_extras_flags(
 }
 
 fn name_is_coarse_lod(name: &str) -> bool {
-    name.ends_with("_LOD1")
-        || name.ends_with("_LOD2")
-        || name.contains("_LOD1_")
-        || name.contains("_LOD2_")
+    let lower = name.to_ascii_lowercase();
+    for tag in ["_lod1", "_lod2"] {
+        if lower.ends_with(tag)
+            || lower.contains(&format!("{tag}_"))
+            || lower.contains(&format!("{tag}."))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Measurable counters proving handle reuse, change-only updates, and cleanup.
@@ -394,7 +400,7 @@ pub struct AshfoxMaterialCache {
     wet_materials: HashMap<MaterialCacheKey, Handle<AshfoxWetMaterial>>,
     owned_std_ids: HashSet<AssetId<StandardMaterial>>,
     sky_cubemaps: HashMap<AssetKey, (Handle<Image>, Handle<Image>, u64)>,
-    light_revs: HashMap<AssetKey, (u64, Vec<Entity>)>,
+    light_revs: HashMap<AssetKey, (u64, Vec3, Vec<Entity>)>,
 }
 
 impl AshfoxMaterialCache {
@@ -1073,20 +1079,21 @@ fn sync_look_point_lights(
         let Some(plan) = registry.get(&key) else {
             continue;
         };
-        let needs_sync = cache
-            .light_revs
-            .get(&key)
-            .is_none_or(|(rev, _)| *rev != plan.revision);
+        let needs_sync = cache.light_revs.get(&key).is_none_or(|(rev, prev_pos, _)| {
+            *rev != plan.revision || cam_pos.distance_squared(*prev_pos) > 16.0
+        });
         if !needs_sync {
             continue;
         }
-        if let Some((_, prev)) = cache.light_revs.remove(&key) {
+        if let Some((_, _, prev)) = cache.light_revs.remove(&key) {
             for e in prev {
                 commands.entity(e).despawn();
             }
         }
         if plan.lights.is_empty() {
-            cache.light_revs.insert(key, (plan.revision, Vec::new()));
+            cache
+                .light_revs
+                .insert(key, (plan.revision, cam_pos, Vec::new()));
             continue;
         }
         let mut ranked: Vec<_> = plan
@@ -1123,7 +1130,9 @@ fn sync_look_point_lights(
                 .id();
             spawned.push(ent);
         }
-        cache.light_revs.insert(key, (plan.revision, spawned));
+        cache
+            .light_revs
+            .insert(key, (plan.revision, cam_pos, spawned));
     }
 }
 
@@ -1605,7 +1614,7 @@ fn on_look_camera_removed(
         .try_remove::<LastCameraBinding>();
     if let Some(key) = take_last_key(removed.entity, &cameras, |c| &c.key) {
         cache.sky_cubemaps.remove(&key);
-        if let Some((_, ents)) = cache.light_revs.remove(&key) {
+        if let Some((_, _, ents)) = cache.light_revs.remove(&key) {
             for e in ents {
                 commands.entity(e).despawn();
             }

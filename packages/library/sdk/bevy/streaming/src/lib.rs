@@ -16,8 +16,8 @@ pub mod terrain;
 
 #[cfg(feature = "render")]
 pub use terrain::render::{
-    TerrainArrayHandles, TerrainArrayLoadState, TerrainArrayMipData, build_terrain_array_image,
-    create_terrain_array_handles, load_terrain_array_slots_via_delivery,
+    HorizonLoadState, TerrainArrayHandles, TerrainArrayLoadState, TerrainArrayMipData,
+    build_terrain_array_image, create_terrain_array_handles, load_terrain_array_slots_via_delivery,
 };
 pub use terrain::{TerrainArrayBudget, TerrainArrayManager, TerrainArrayStats};
 

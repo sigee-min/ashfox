@@ -559,12 +559,11 @@ function evalSkySlice(mu: number, sunY: number, s: Vec3, mie: number): [Vec3, Ve
   const msGate = smooth01(-0.08, 0.12, muS);
   const sunLuma = Math.max(rgbLuma(s[0], s[1], s[2]), 0.0001);
   const msScale = sunLuma * (18 * 0.0596831 * 0.9 * 0.65) * msGate;
-  const ms: Vec3 = [0, 1, 2].map((k) => {
-    const trZ = Math.exp(-Math.min(BETA_R[k]! * odZ[0] * 0.3 + betaMExt * odZ[1] * 0.3, 40));
-    return (
-      (1 - Math.exp(-Math.min(BETA_R[k]! * odV[0]!, 40))) * (BETA_R[k]! / 0.0331) * trZ * msScale
-    );
-  }) as unknown as Vec3;
+  const msCh = (k: 0 | 1 | 2): number => {
+    const trZ = Math.exp(-Math.min(BETA_R[k] * odZ[0] * 0.3 + betaMExt * odZ[1] * 0.3, 40));
+    return (1 - Math.exp(-Math.min(BETA_R[k] * odV[0], 40))) * (BETA_R[k] / 0.0331) * trZ * msScale;
+  };
+  const ms: Vec3 = [msCh(0), msCh(1), msCh(2)];
   const sc = 18;
   const r: Vec3 = [
     sumR[0]! * BETA_R[0]! * sc * s[0]!,
