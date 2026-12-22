@@ -181,14 +181,14 @@ export const CLI_USAGE: Readonly<Record<CliVerb, VerbUsage>> = Object.freeze({
   },
   build: {
     synopsis:
-      'build <input> [--json] [--no-cache] [--strict] [--sdk three|unity|godot] [--set <key=value>]',
+      'build <input> [--json] [--no-cache] [--strict] [--sdk three|bevy] [--set <key=value>]',
     summary: 'Build source/workspace outputs declared in source or config',
     options: [
       JSON_OPTION,
       NO_CACHE,
       { flag: '--strict', description: 'Turn build warnings into quality-gate errors' },
       {
-        flag: '--sdk three|unity|godot',
+        flag: '--sdk three|bevy',
         description: 'Generate runtime SDK adapters and typed hook schemas',
       },
       {

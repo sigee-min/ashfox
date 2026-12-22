@@ -5,12 +5,20 @@ import { WEATHERING_CLASSES } from '../../../../library/sdk/spec/surface';
 import { MAX_DECODED_VIEW_BYTES } from '../../export/targets/gltf/mesh/meshoptSpec';
 import { ambientRuntime, ambientTypes } from './ambient';
 import { foliageSampler } from '../../../../library/sdk/spec/foliage';
-import {
-  resolveSdkMajor,
-  type GeneratedSdkFile,
-  type SdkGenerationOptions,
-  type SdkMajor,
-} from '../contract';
+import type { SdkGenerationOptions } from '../contract';
+
+interface LegacyGodotFile {
+  readonly target: 'godot';
+  readonly fileName: string;
+  readonly content: string;
+}
+
+const resolveGodotMajor = (major?: string): 'v4' => {
+  if (major === undefined || major === 'v4') return 'v4';
+  throw new Error(
+    `Unsupported major version "${major}" for SDK target "godot"; supported majors: v4.`,
+  );
+};
 import { readSdkAdapterFile, readSdkCoreFile } from '../library';
 import {
   discoverLookPhase2Inventory,
@@ -63,7 +71,7 @@ const replaceOnce = (
   return source.replace(pattern, replacement);
 };
 
-const buildGodotShaderConsts = (major: SdkMajor<'godot'>): string => {
+const buildGodotShaderConsts = (major: 'v4'): string => {
   const bake =
     buildBakeDefines() +
     '\n' +
@@ -139,7 +147,7 @@ const composeCore = (
     template,
   );
 
-const composeWorldRuntime = (major: SdkMajor<'godot'>): string =>
+const composeWorldRuntime = (major: 'v4'): string =>
   composeCore('manifest_and_stream.gd', [
     'ambience_math',
     'ambience',
@@ -191,7 +199,7 @@ const composeWorldRuntime = (major: SdkMajor<'godot'>): string =>
         readSdkCoreFile('godot', 'world_chunk_import.gd').trimEnd(),
     );
 
-const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): string => {
+const composeGodotRuntime = (major: 'v4', adapterSrc: string): string => {
   const waterAtmoSrc = composeCore('water_and_atmo_math.gd', ['weather']);
   return injectRequiredMarkers(composeWorldRuntime(major), 'manifest_and_stream.gd', [
     [
@@ -214,7 +222,7 @@ const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): stri
   ]);
 };
 
-const composeGodotActor = (major: SdkMajor<'godot'>, adapterSrc: string): string =>
+const composeGodotActor = (major: 'v4', adapterSrc: string): string =>
   injectRequiredMarkers(composeCore('actor_core.gd', ['actor_collision']), 'actor_core.gd', [
     ['# @ashfox:offhand-ik', buildGodotOffhandIkConsts()],
     [
@@ -223,8 +231,8 @@ const composeGodotActor = (major: SdkMajor<'godot'>, adapterSrc: string): string
     ],
   ]);
 
-export const emitGodotSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile[] => {
-  const major = resolveSdkMajor('godot', options?.major);
+export const emitGodotSdk = (options?: SdkGenerationOptions): readonly LegacyGodotFile[] => {
+  const major = resolveGodotMajor(options?.major);
   const manifestComment = options?.assetIds
     ? `# Manifest assets (${options.assetIds.length}): ${options.assetIds.join(', ')}\n`
     : '';

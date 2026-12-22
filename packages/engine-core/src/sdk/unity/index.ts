@@ -14,12 +14,20 @@ import { environment } from '../../../../library/sdk/spec/ambient';
 import { WORLD_POINT_LIGHT, worldLightFixtures } from '../../../../library/sdk/spec/lightFixtures';
 import { ambienceModels, ambientModels } from './ambient';
 import { foliageSampler } from '../../../../library/sdk/spec/foliage';
-import {
-  resolveSdkMajor,
-  type GeneratedSdkFile,
-  type SdkGenerationOptions,
-  type SdkMajor,
-} from '../contract';
+import type { SdkGenerationOptions } from '../contract';
+
+interface LegacyUnityFile {
+  readonly target: 'unity';
+  readonly fileName: string;
+  readonly content: string;
+}
+
+const resolveUnityMajor = (major?: string): 'v6' => {
+  if (major === undefined || major === 'v6') return 'v6';
+  throw new Error(
+    `Unsupported major version "${major}" for SDK target "unity"; supported majors: v6.`,
+  );
+};
 import { readSdkAdapterFile, readSdkCoreFile } from '../library';
 import {
   discoverLookPhase2Inventory,
@@ -31,7 +39,7 @@ import { WORLD_WATER_TUNING, formatShaderFloat } from '../../settings';
 import { MAX_SHADOW_LIGHTS, buildUnityRuntimeTuningBlock } from '../nativeTuning';
 import { buildUnityWire, extractMarkedSection, injectRequiredMarkers } from '../worldWire';
 
-const unityFile = (fileName: string, content: string): GeneratedSdkFile =>
+const unityFile = (fileName: string, content: string): LegacyUnityFile =>
   Object.freeze({ target: 'unity', fileName, content });
 
 const unitySection = (source: string, tag: string, label: string): string =>
@@ -45,15 +53,10 @@ const applyNamespaceAndBanner = (source: string, ns: string, banner: string): st
   return banner + renamed;
 };
 
-const adapterFileName = (major: SdkMajor<'unity'>): string =>
+const adapterFileName = (major: 'v6'): string =>
   `Adapter${major[0]!.toUpperCase()}${major.slice(1)}.cs`;
 
-const actorShader = (
-  major: SdkMajor<'unity'>,
-  defines: string,
-  lighting: string,
-  kernel: string,
-): string => {
+const actorShader = (major: 'v6', defines: string, lighting: string, kernel: string): string => {
   const source = readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldLeafBlock.shader').replace(
     '// @ashfox:foliage',
     foliageSampler('unity'),
@@ -87,7 +90,7 @@ const unityPomDefines = (): string =>
     ...wetnessBindings,
   ]);
 
-const unityLighting = (major: SdkMajor<'unity'>) =>
+const unityLighting = (major: 'v6') =>
   [
     '#define _CLEARCOAT 1',
     '#define _SPECULAR_SETUP 1',
@@ -96,7 +99,7 @@ const unityLighting = (major: SdkMajor<'unity'>) =>
     readSdkAdapterFile('unity', major, 'shaders/PointLight.hlsl'),
   ].join('\n');
 
-const emitUnityShaders = (major: SdkMajor<'unity'>) => {
+const emitUnityShaders = (major: 'v6') => {
   const wetDefines = wetnessDefines('unity');
   const lighting = unityLighting(major);
   const crowdShader = readSdkAdapterFile(
@@ -138,7 +141,7 @@ const emitUnityShaders = (major: SdkMajor<'unity'>) => {
   };
 };
 
-const composeWorldAdapter = (major: SdkMajor<'unity'>, source: string): string =>
+const composeWorldAdapter = (major: 'v6', source: string): string =>
   [
     unitySection(source, 'adapter-world', `adapter world in ${adapterFileName(major)}`),
     readSdkAdapterFile('unity', major, 'PointPool.cs'),
@@ -186,7 +189,7 @@ const composeWorldAdapter = (major: SdkMajor<'unity'>, source: string): string =
   ].join('\n');
 
 const composeUnityRuntime = (
-  major: SdkMajor<'unity'>,
+  major: 'v6',
   crowdShader: string,
   terrainArrayShader: string,
   actorCoreSrc: string,
@@ -252,8 +255,8 @@ const composeUnityRuntime = (
   ]);
 };
 
-export const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile[] => {
-  const major: SdkMajor<'unity'> = resolveSdkMajor('unity', options?.major);
+export const emitUnitySdk = (options?: SdkGenerationOptions): readonly LegacyUnityFile[] => {
+  const major = resolveUnityMajor(options?.major);
   const ns = options?.namespace ?? 'Ashfox.Runtime';
   const manifestNote = options?.assetIds
     ? `// Manifest assets (${options.assetIds.length}): ${options.assetIds.join(', ')}\n`

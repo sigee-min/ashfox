@@ -30,7 +30,7 @@ export {
   parseSdkTargetSpec,
   type GeneratedSdkFile,
   type SdkTarget,
-} from '../sdk';
+} from '../sdk/public';
 export {
   GAME_ASSETS_FORMAT,
   GAME_ASSETS_VERSION,

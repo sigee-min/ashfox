@@ -8,6 +8,8 @@ import type {
 import { SourceInputError } from '../project/source/failure';
 import type { SdkTarget } from './contract';
 
+type HookSchemaTarget = SdkTarget | 'unity' | 'godot';
+
 export interface HookSchemaEmitOptions {
   readonly namespace?: string;
   readonly classPrefix?: string;
@@ -265,13 +267,73 @@ const validateTargetSchema = (
   }
 };
 
+const RUST_KEYWORDS = new Set(
+  (
+    'as async await break const continue crate dyn else enum extern false fn for if impl in ' +
+    'let loop match mod move mut pub ref return self Self static struct super trait true type ' +
+    'unsafe use where while abstract become box do final macro override priv try typeof unsized ' +
+    'virtual yield'
+  ).split(' '),
+);
+
+const toSnakeCase = (raw: string): string => {
+  const words = splitWords(raw);
+  if (words.length === 0) return 'value';
+  const joined = words.map((w) => w.toLowerCase()).join('_');
+  return /^[0-9]/.test(joined) ? `v_${joined}` : joined;
+};
+
+export const safeRustField = (name: string): string => {
+  const snake = toSnakeCase(name);
+  return RUST_KEYWORDS.has(snake) ? `r#${snake}` : snake;
+};
+
+const validateBevySchema = (
+  schema: HookSchemaDecl,
+  typeName: string,
+  fields: readonly HookSchemaField[],
+  namespaceTypes: Map<string, string>,
+): void => {
+  const fieldIds = new Map<string, string>();
+  for (const field of fields) {
+    const id = safeRustField(field.name);
+    const prev = fieldIds.get(id);
+    if (prev !== undefined) {
+      collisionError(
+        field.span,
+        `${schema.id}.${field.name}`,
+        `a unique generated Rust field identifier within schema "${schema.id}"`,
+        `"${id}" which collides with field "${prev}"`,
+        'Rename one of the fields so their snake_case Rust identifiers differ.',
+      );
+    }
+    fieldIds.set(id, field.name);
+  }
+  for (const field of fields) {
+    if (field.type.kind !== 'union') continue;
+    const enumName = `${typeName}${toPascalCase(field.name)}`;
+    const prevEnum = namespaceTypes.get(enumName);
+    if (prevEnum !== undefined) {
+      collisionError(
+        field.span,
+        `${schema.id}.${field.name}`,
+        'a unique generated Rust hook enum type name',
+        `"${enumName}" which collides with ${prevEnum}`,
+        'Rename the schema or union field so their generated PascalCase Rust type names differ.',
+      );
+    }
+    namespaceTypes.set(enumName, `union field "${schema.id}.${field.name}"`);
+    validateEnumMembers(schema.id, field, toEnumMemberPascal);
+  }
+};
+
 /**
- * Canonical SSOT validator and planner for hook schema SDK generation across Three.js, Unity,
- * and Godot. Validates only the identifiers actually emitted by `target` and rejects collisions
- * with a source-owned diagnostic before any code is emitted.
+ * Canonical SSOT validator and planner for hook schema SDK generation. Validates only the
+ * identifiers actually emitted by `target` and rejects collisions with a source-owned diagnostic
+ * before any code is emitted.
  */
 export const prepareHookSchemas = (
-  target: SdkTarget,
+  target: HookSchemaTarget,
   schemas: readonly HookSchemaDecl[],
   options?: HookSchemaEmitOptions,
   reservedTypes?: ReadonlySet<string>,
@@ -318,7 +380,9 @@ export const prepareHookSchemas = (
   return resolved.map(({ schema, typeName }) => {
     const fields = sortedFields(schema.fields);
     validateCommonFieldNames(schema, fields);
-    if (target !== 'three') validateTargetSchema(target, schema, typeName, fields, namespaceTypes);
+    if (target === 'bevy') validateBevySchema(schema, typeName, fields, namespaceTypes);
+    else if (target !== 'three')
+      validateTargetSchema(target, schema, typeName, fields, namespaceTypes);
     return { schema, typeName, fields };
   });
 };

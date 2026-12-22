@@ -8,7 +8,6 @@ import {
 } from '../../../../../packages/library/sdk/spec/ambient';
 import { particleAtlas, SPRITE_SIZE } from '../../../../library/sdk/spec/vfx';
 import { injectRequiredMarker } from '../worldWire';
-import type { SdkMajor } from '../contract';
 import { readSdkAdapterFile, readSdkCoreFile } from '../library';
 
 // Remove inactive passes before Godot sees the shader, including sampler declarations.
@@ -26,7 +25,7 @@ function particleSource(template: string, bake: string, mode: 'unlit' | 'lit' | 
     .replace(/\/\/ @lit-start\n([\s\S]*?)\/\/ @lit-end\n/g, lit ? '$1' : '');
 }
 
-export const ambientTypes = (major: SdkMajor<'godot'>, bake: string): string => {
+export const ambientTypes = (major: 'v4', bake: string): string => {
   const shader = (name: string) => readSdkAdapterFile('godot', major, 'shaders/' + name);
   const {
     windCouplingScale,
@@ -64,7 +63,7 @@ export const ambientTypes = (major: SdkMajor<'godot'>, bake: string): string => 
     .join('\n');
 };
 
-export const ambientRuntime = (major: SdkMajor<'godot'>): string =>
+export const ambientRuntime = (major: 'v4'): string =>
   [
     readSdkAdapterFile('godot', major, 'particles.gd'),
     readSdkCoreFile('godot', 'ambient.gd'),

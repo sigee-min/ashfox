@@ -1,4 +1,9 @@
-import type { SdkMajor, SdkTarget } from '../contract';
+type DiscoveryTarget = 'three' | 'godot' | 'unity';
+type DiscoveryMajor<T extends DiscoveryTarget> = T extends 'three'
+  ? 'v185'
+  : T extends 'godot'
+    ? 'v4'
+    : 'v6';
 
 /** Canonical Phase 2 producer descriptors in frame execution order (A, B, C). */
 const PRODUCER_DESCRIPTORS = Object.freeze([
@@ -31,13 +36,13 @@ const PRODUCER_DESCRIPTORS = Object.freeze([
 type ProducerDescriptor = (typeof PRODUCER_DESCRIPTORS)[number];
 type LookPhase2ProducerModule = ProducerDescriptor['id'];
 
-const CORE_EXTENSIONS: Readonly<Record<SdkTarget, readonly string[]>> = Object.freeze({
+const CORE_EXTENSIONS: Readonly<Record<DiscoveryTarget, readonly string[]>> = Object.freeze({
   three: Object.freeze(['.ts']),
   godot: Object.freeze(['.gd']),
   unity: Object.freeze(['.cs']),
 });
 
-const SHADER_EXTENSIONS: Readonly<Record<SdkTarget, readonly string[]>> = Object.freeze({
+const SHADER_EXTENSIONS: Readonly<Record<DiscoveryTarget, readonly string[]>> = Object.freeze({
   three: Object.freeze(['.glsl']),
   godot: Object.freeze(['.gdshader', '.gdshaderinc', '.glsl']),
   unity: Object.freeze(['.shader', '.hlsl']),
@@ -58,9 +63,9 @@ interface DiscoveredProducer {
   readonly shaders: readonly DiscoveredModuleFile[];
 }
 
-interface LookPhase2Inventory<T extends SdkTarget = SdkTarget> {
+interface LookPhase2Inventory<T extends DiscoveryTarget = DiscoveryTarget> {
   readonly target: T;
-  readonly major: SdkMajor<T>;
+  readonly major: DiscoveryMajor<T>;
   readonly ids: readonly LookPhase2ProducerModule[];
   readonly producers: readonly DiscoveredProducer[];
 }
@@ -170,7 +175,7 @@ const collectUnderPrefix = (
 };
 
 const validateProducer = (
-  target: SdkTarget,
+  target: DiscoveryTarget,
   descriptor: ProducerDescriptor,
   core: readonly DiscoveredModuleFile[],
   shaders: readonly DiscoveredModuleFile[],
@@ -209,9 +214,9 @@ const validateProducer = (
 };
 
 /** Discovers and validates all present Phase 2 producer tracks from one canonical inventory. */
-export const discoverLookPhase2Inventory = <T extends SdkTarget>(
+export const discoverLookPhase2Inventory = <T extends DiscoveryTarget>(
   target: T,
-  major: SdkMajor<T>,
+  major: DiscoveryMajor<T>,
   library?: Readonly<Record<string, string | undefined>>,
 ): LookPhase2Inventory<T> => {
   const map = readLibraryMap(library);
