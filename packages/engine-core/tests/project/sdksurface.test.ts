@@ -155,7 +155,7 @@ float testSample(float u, float v, bool blend) {
       },
       {
         label: 'sdksurface-3033-pool',
-        glsl: emitGlslCore('noise', 'surface', 'terrainPom'),
+        glsl: emitGlslCore('noise', 'surface', 'terrainCrevice', 'terrainPom'),
         main: probeSwitch(poolProbes),
         count: 4,
       },

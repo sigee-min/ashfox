@@ -65,7 +65,7 @@ const EXPECTED_UNITS: [(&str, &str); 25] = [
     ("tolerance", "relative_fraction_0_1"),
     ("transmission", "transmission_0_1"),
 ];
-const EXPECTED_MATERIALS: [(&str, Option<ArtDirectionBandId>); 19] = {
+const EXPECTED_MATERIALS: [(&str, Option<ArtDirectionBandId>); 20] = {
     use ArtDirectionBandId::{Roads, Roofs, Terrain, Walls};
     [
         ("roof_slate", Some(Roofs)),
@@ -87,6 +87,7 @@ const EXPECTED_MATERIALS: [(&str, Option<ArtDirectionBandId>); 19] = {
         ("glass_clear", None),
         ("water_surface", None),
         ("wet_stone", None),
+        ("terrain_snow", Some(Terrain)),
     ]
 };
 
@@ -323,7 +324,7 @@ fn validate_palette(
     if palette.len() != EXPECTED_MATERIALS.len() {
         return Err(invalid(
             "artDirection.palette",
-            "19 canonical material entries",
+            "20 canonical material entries",
         ));
     }
     let mut seen = HashSet::new();

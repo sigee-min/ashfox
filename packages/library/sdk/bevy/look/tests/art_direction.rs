@@ -79,6 +79,7 @@ fn art_direction_wire_parity_physics_and_rejections() {
     };
     let parsed = LookManifestSection::from_world_json(&doc).unwrap();
     assert!(parsed.art_direction == Some(c) && plan(&doc) == plan(b"{}"));
+    assert!(parsed.art_direction.as_ref().unwrap().palette[19].id == "terrain_snow");
     for r in BAD.split(';') {
         let (f, t) = r.split_once('|').unwrap();
         let bad = raw.replacen(f, t, 1);

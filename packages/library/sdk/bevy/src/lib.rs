@@ -35,9 +35,10 @@ pub use ashfox_bevy_foundation::{
     configure_ashfox_sets,
 };
 pub use ashfox_bevy_look::{
-    AshfoxLookBinding, AshfoxLookPlan, AshfoxLookPlugin, AshfoxLookRegistry,
-    EnvironmentEnergySource, LookDiagnostic, LookError, LookStage, plan_world_look,
-    plan_world_look_from_json,
+    AshfoxLookBinding, AshfoxLookPlan, AshfoxLookPlugin, AshfoxLookRegistry, BrdfSample,
+    EnvironmentEnergySource, LookDiagnostic, LookError, LookStage, ResolvedPhysicalMaterial,
+    bevy_reflectance_from_ior, dielectric_f0_from_ior, evaluate_brdf_angles, plan_world_look,
+    plan_world_look_from_json, resolve_physical_material, schlick_fresnel,
 };
 pub use ashfox_bevy_streaming::{
     AshfoxChunkChild, AshfoxChunkLoaded, AshfoxChunkResidency, AshfoxChunkUnloaded,
@@ -52,6 +53,10 @@ pub use ashfox_bevy_streaming::{
 pub use ashfox_bevy_foundation::{
     AshfoxGlbAssetReader, GlbDecodeLimits, GlbNormalizeError, GlbNormalizeStats, ashfox_glb_source,
     normalize_glb, register_ashfox_glb_source,
+};
+#[cfg(feature = "client")]
+pub use ashfox_bevy_look::materials::{
+    apply_physical_material_to_standard, calibrate_standard_material,
 };
 #[cfg(feature = "client")]
 pub use ashfox_bevy_look::render::{

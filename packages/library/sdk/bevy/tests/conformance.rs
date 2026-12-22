@@ -198,3 +198,64 @@ fn client_gltf_label_helper_and_exit_cleanup() {
     }
     println!("REAL_CLIENT_READY count={}", rels.len());
 }
+#[test]
+fn physical_material_response_angles_and_iod_parity() {
+    let p = env!("CARGO_MANIFEST_DIR");
+    let js = format!(
+        "import{{DEFAULT_ART_DIRECTION_CONTRACT as D,serializeArtDirectionContract as S}}from'file://{p}/../spec/artDirection.ts';process.stdout.write(S(D));"
+    );
+    let o = std::process::Command::new("node")
+        .args(["--experimental-strip-types", "-e", &js])
+        .output()
+        .unwrap();
+    assert!(o.status.success());
+    let c = look::read_art_direction_contract(&o.stdout).unwrap();
+    let eq = |a: f64, b: f64| assert!((a - b).abs() < 1e-6, "{a} != {b}");
+    let [c0, c60, c85] = [1.0_f64, 0.5, 85.0_f64.to_radians().cos()];
+    let [glass, water, iron, stone] = ["glass_clear", "water_surface", "metal_iron", "wall_stone"]
+        .map(|id| c.palette.iter().find(|m| m.id == id).unwrap());
+    let [g0, w0] = [glass.ior, water.ior].map(|n| look::dielectric_f0_from_ior(n).unwrap());
+    eq(g0, 0.04);
+    eq(w0, 0.02037318779);
+    for (n, e) in [(1.5, 0.5), (1.333, 0.35683668)] {
+        eq(f64::from(look::bevy_reflectance_from_ior(n).unwrap()), e);
+    }
+    eq(look::schlick_fresnel(c60, g0, 1.0), 0.07);
+    let rg = look::resolve_physical_material(&c.moisture, glass, 0.0, 1.0, 0.35).unwrap();
+    let rw = look::resolve_physical_material(&c.moisture, stone, 1.0, 1.0, 0.35).unwrap();
+    let rd = look::resolve_physical_material(&c.moisture, stone, 1.0, 0.02, 1.0).unwrap();
+    let rm = look::resolve_physical_material(&c.moisture, iron, 0.0, 1.0, 1.0).unwrap();
+    let rwt = look::resolve_physical_material(&c.moisture, water, 0.0, 1.0, 1.0).unwrap();
+    assert!(rw.roughness < rd.roughness && rw.albedo_linear[0] < rd.albedo_linear[0]);
+    let [bm0, bm60, bm85] =
+        [c0, c60, c85].map(|cs| look::evaluate_brdf_angles(&rm, cs, cs, 1.0, cs));
+    assert!(bm0.diffuse_rgb == [0.0; 3] && bm60.fresnel_rgb[0] > bm0.fresnel_rgb[0]);
+    assert!(bm85.fresnel_rgb[0] > bm60.fresnel_rgb[0] && bm0.fresnel_rgb == iron.albedo_linear);
+    let b_lo = look::evaluate_brdf_angles(&rg, c60, c60, 1.0, c60);
+    let rg_hi = look::ResolvedPhysicalMaterial {
+        contact_visibility: 1.0,
+        ..rg
+    };
+    assert_eq!(
+        b_lo.total_rgb,
+        look::evaluate_brdf_angles(&rg_hi, c60, c60, 1.0, c60).total_rgb
+    );
+    let bw85 = look::evaluate_brdf_angles(&rwt, c85, c85, 1.0, c85);
+    assert!(bw85.fresnel_rgb[0] > 0.63 && bw85.fresnel_rgb[0] < 0.65);
+    eq(look::micro_shadow(0.5, 1.0), 1.0);
+    eq(look::micro_shadow(0.5, 0.7), 0.48);
+    eq(look::specular_occlusion(0.5, 1.0, 0.5), 1.0);
+    assert!(look::specular_occlusion(0.2, 0.5, 0.2) < look::specular_occlusion(0.8, 0.5, 0.2));
+    let (dm, dr) = look::crevice_dirt(look::crevice_factor(0.65, 0.2));
+    assert!(dm < 1.0 && dr > 0.0 && look::crevice_water(0.0, 0.5, 0.2) == 0.0);
+    assert!(look::crevice_water(0.5, 0.65, 0.2) > look::crevice_water(0.5, 1.0, 0.9));
+    #[cfg(feature = "client")]
+    {
+        let mut sm = bevy::pbr::StandardMaterial {
+            ior: 1.333,
+            ..Default::default()
+        };
+        calibrate_standard_material(&mut sm);
+        eq(f64::from(sm.reflectance), 0.35683668);
+    }
+}

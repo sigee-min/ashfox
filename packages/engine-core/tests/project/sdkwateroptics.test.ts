@@ -51,7 +51,7 @@ registerTest(
       `vec4(ashfoxWaterTransmittance(${gv(clearExt)}, 0.0, 0.0), 1.0)`,
       `vec4(ashfoxWaterTransmittance(${gv(oceanExt)}, 8.0, 9.0), 1.0)`,
       `vec4(ashfoxBeerLambertBody(vec3(0.9, 0.85, 0.7), ashfoxWaterSingleScatter(${gv(oceanScatter)}, vec3(1.0, 0.96, 0.88), vec3(0.45, 0.62, 0.82)), ashfoxWaterTransmittance(${gv(oceanExt)}, 8.0, 9.0)), 1.0)`,
-      `vec4(ashfoxSchlickFresnel(1.0, 0.02, 0.96), ashfoxSchlickFresnel(0.0, 0.02, 0.96), ashfoxWaterSurfaceAlpha(vec3(1.0), 0.0, 0.06), softShoulderCap(vec3(1.78), 1.78).r)`,
+      `vec4(ashfoxSchlickFresnel(1.0, 0.0203732), ashfoxSchlickFresnel(0.0, 0.0203732), ashfoxWaterSurfaceAlpha(vec3(1.0), 0.0, 0.06), softShoulderCap(vec3(1.78), 1.78).r)`,
     );
 
     const sunA = norm([0.7, 0.7, 0]);
@@ -109,7 +109,8 @@ vec4 ashfoxTestWaveSurface() {
     near(r1![t0]![0], 1, 1e-5);
     assert.ok(r1![t0 + 1]![2] > r1![t0 + 1]![0]);
     assert.ok(r1![t0 + 2]![2] > r1![t0 + 2]![0] * 4);
-    near(r1![t0 + 3]![0], 0.02, 1e-5);
+    near(r1![t0 + 3]![0], 0.0203732, 1e-5);
+    near(r1![t0 + 3]![1], 1.0, 1e-5);
     near(r1![t0 + 3]![3], 1.28, 1e-4);
 
     assert.deepEqual([r2![0]![0], r2![0]![1]], [0, 0]);

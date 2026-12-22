@@ -346,8 +346,8 @@ const emitLodVolumeMesh = (
 
 const makeTrimGlassResolver =
   (windows: TerrainMeshBuffers, windowTones: WindowToneBufferMap) =>
-  (tone: WorldWindowTone): TerrainMeshBuffers =>
-    tone === 'amber' ? windows : getWindowToneBuffer(windowTones, tone);
+  (tone?: WorldWindowTone): TerrainMeshBuffers =>
+    tone === 'amber' ? windows : getWindowToneBuffer(windowTones, tone ?? 'unlit');
 
 /** Builds and stamps one LOD0 volume: terrain, details, architecture, curbs, and trees. */
 const stampFineVolume = (

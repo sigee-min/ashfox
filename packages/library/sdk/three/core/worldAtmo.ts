@@ -818,12 +818,7 @@ const createSkyFrame = (
   aerial,
 });
 
-const applySkyFrameUniforms = (
-  f: SkyFrameState,
-  rain: number,
-  daylight: number,
-  horizon: THREE.Color,
-): void => {
+const applySkyFrameUniforms = (f: SkyFrameState, rain: number, daylight: number): void => {
   const skyParent = f.sky.parent;
   if (skyParent) {
     refreshWorldTransform(skyParent);
@@ -839,7 +834,6 @@ const applySkyFrameUniforms = (
     f.aerial.uAerialMistDensity.value,
     rain,
     daylight,
-    horizon,
   );
 };
 
@@ -1036,7 +1030,6 @@ const syncAerialMeta = (
   cloudVol: ReturnType<typeof createCloudVolumeUniforms>,
   rain: number,
   daylight: number,
-  horizon: THREE.Color,
   tier: LookQualityTier,
 ): void => {
   aerial.uAerialFogDensity.value = fogDensity;
@@ -1044,7 +1037,7 @@ const syncAerialMeta = (
   aerial.uAerialRefY.value = typeof seaLevel === 'number' ? seaLevel : 0;
   aerial.uAerialMistAltitude.value = mistAlt;
   aerial.uAerialMistDensity.value = mistDensity;
-  syncLampHazeUniforms(lampHaze, fogDensity, mistDensity, rain, daylight, horizon);
+  syncLampHazeUniforms(lampHaze, fogDensity, mistDensity, rain, daylight);
   syncCloudVolumeUniforms(cloudVol, null, rain, tier);
 };
 
@@ -1288,11 +1281,7 @@ export function createAshfoxWorldAtmosphere(
     uAshfoxBlockLightGain: uVal(0),
     uAshfoxStageLightScale: uVal(1),
   };
-  const materials = createWorldMaterialStore(
-    { ...worldMaterialAerial, uRainHaze: skyU.uRainHaze },
-    wetnessUniforms,
-    lightBake,
-  );
+  const materials = createWorldMaterialStore(worldMaterialAerial, wetnessUniforms, lightBake);
   const readMeta = (): WorldAtmoMeta | undefined =>
     (worldRoot?.userData as { worldMeta?: WorldAtmoMeta } | undefined)?.worldMeta;
   const sceneUd = scene.userData as {
@@ -1592,7 +1581,6 @@ export function createAshfoxWorldAtmosphere(
       cloudVolumeUniforms,
       wetness.getState().rainIntensity,
       p.horizonDaylight,
-      skyU.uHorizon.value,
       tier,
     );
     sceneUd.__ashfoxStage = resolved.stage;
@@ -1749,12 +1737,7 @@ export function createAshfoxWorldAtmosphere(
       if (worldRoot) getWorldLighting(worldRoot)?.update(camera, delta);
       if (!camera) return;
       resolveCameraWorldPosition(camera, skyFrame.cam);
-      applySkyFrameUniforms(
-        skyFrame,
-        wetness.getState().rainIntensity,
-        stageDaylight,
-        skyU.uHorizon.value,
-      );
+      applySkyFrameUniforms(skyFrame, wetness.getState().rainIntensity, stageDaylight);
       ensureCsm(camera);
       if (csm) {
         cascades.update(csm, camera);

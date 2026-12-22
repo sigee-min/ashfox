@@ -221,6 +221,60 @@ vec3 ashfoxDetailSurface(vec3 worldPos, float classAmp, float detailScale) {
   return vec3(gradient * clamp(classAmp, 0.0, 0.12), (value * 2.0 - 1.0) * classAmp);
 }
 // @ashfox:generated-end surface
+// @ashfox:generated-start terrainCrevice
+// Generated from packages/library/sdk/shader-core/terrainCrevice.core.glsl (glsl); do not edit.
+// Gentle angle-aware direct crevice attenuation: exposed faces (ao=1) stay 1.0,
+// grazing light deepens cavities slightly more than overhead light.
+float ashfoxPomDirectCrevice(float ao, float nDotL) {
+  if (nDotL <= 0.0) return 1.0;
+  float cavity = 1.0 - clamp(ao, 0.0, 1.0);
+  float strength = mix(0.45, 0.18, clamp(nDotL, 0.0, 1.0));
+  return clamp(1.0 - cavity * strength, 0.55, 1.0);
+}
+
+// Darkens ambient bounce inside recessed mortar/bevel cavities while preserving raised faces.
+float ashfoxPomCavityAmbient(float ao, float heightNorm, float sunTransmission) {
+  float crevice = 1.0 - clamp(ao, 0.0, 1.0);
+  float low = 1.0 - smoothstep(0.14, 0.56, clamp(heightNorm, 0.0, 1.0));
+  float occ = clamp(1.0 - sunTransmission, 0.0, 1.0);
+  return clamp(1.0 - max(crevice * (0.45 + 0.55 * low), occ * low * 0.55), 0.22, 1.0);
+}
+
+// Chan 2018 micro-shadowing aperture: attenuates direct light (sun, moon, lamps) in recessed
+// material crevices using authored per-texel AO (ao = 1 stays strictly 1.0).
+float ashfoxMicroShadow(float nDotL, float ao) {
+  float a = clamp(ao, 0.0, 1.0);
+  return clamp(clamp(nDotL, 0.0, 1.0) + 2.0 * a * a - 1.0, 0.0, 1.0);
+}
+
+// Lagarde & de Rousiers (Frostbite 2014) specular occlusion from view angle, AO and roughness.
+float ashfoxSpecularOcclusion(float nDotV, float ao, float roughness) {
+  float nv = clamp(nDotV, 0.0, 1.0);
+  float a = clamp(ao, 0.0, 1.0);
+  float r = clamp(roughness, 0.0, 1.0);
+  return clamp(pow(max(nv + a, 0.0001), exp2(-16.0 * r - 1.0)) - 1.0 + a, 0.0, 1.0);
+}
+
+// Joint crevice factor from authored per-texel AO and height (0 on raised open faces).
+float ashfoxCreviceFactor(float ao, float heightNorm) {
+  float occ = 1.0 - clamp(ao, 0.0, 1.0);
+  float low = 1.0 - smoothstep(0.16, 0.72, clamp(heightNorm, 0.0, 1.0));
+  return clamp(occ * 0.62 + low * 0.38, 0.0, 1.0);
+}
+
+// Dry crevice dirt response (x = albedo multiplier, y = positive roughness delta).
+vec2 ashfoxCreviceDirt(float dirtAmount) {
+  float d = clamp(dirtAmount, 0.0, 1.0);
+  return vec2(1.0 - d * 0.42, d * 0.22);
+}
+
+// Capillary water retained in recessed joints when wet (strictly 0 when dry, monotonic in wetness).
+float ashfoxCreviceWater(float wetness, float ao, float heightNorm) {
+  float w = clamp(wetness, 0.0, 1.0);
+  if (w <= 0.001) return 0.0;
+  return clamp(w + (1.0 - w) * ashfoxCreviceFactor(ao, heightNorm) * w, 0.0, 1.0);
+}
+// @ashfox:generated-end terrainCrevice
 // @ashfox:generated-start terrainPom
 // Generated from packages/library/sdk/shader-core/terrainPom.core.glsl (glsl); do not edit.
 // Vertex-hoisted terrain macro signal; the surface kernel owns the noise and mixing.
@@ -245,14 +299,6 @@ float ashfoxPomDepth(float depthM, float nDotV) {
   return depthM * smoothstep(0.10, 0.35, nDotV);
 }
 
-// Preserve the complete outer texel, then ease into relief across the next.
-float ashfoxPomEdgeFade(vec3 cell, vec3 faceNormal, float tileSize) {
-  vec3 localPos = fract(cell);
-  vec3 edge = min(localPos, 1.0 - localPos);
-  edge = mix(edge, vec3(0.5, 0.5, 0.5), step(vec3(0.9999, 0.9999, 0.9999), abs(faceNormal)));
-  return smoothstep(1.0, 2.0, min(edge.x, min(edge.y, edge.z)) * tileSize);
-}
-
 vec2 ashfoxPomClamp(vec2 origin, vec2 offsetUv, float depth, vec4 bounds) {
   vec2 limitUv = vec2(depth, depth);
   return clamp(origin + offsetUv, max(origin - limitUv, bounds.xy), min(origin + limitUv, bounds.zw));
@@ -260,15 +306,6 @@ vec2 ashfoxPomClamp(vec2 origin, vec2 offsetUv, float depth, vec4 bounds) {
 
 float ashfoxPomAo(float ao) {
   return mix(1.0, clamp(ao, 0.0, 1.0), 0.85);
-}
-
-// Gentle angle-aware direct crevice attenuation: exposed faces (ao=1) stay 1.0,
-// grazing light deepens cavities slightly more than overhead light.
-float ashfoxPomDirectCrevice(float ao, float nDotL) {
-  if (nDotL <= 0.0) return 1.0;
-  float cavity = 1.0 - clamp(ao, 0.0, 1.0);
-  float strength = mix(0.45, 0.18, clamp(nDotL, 0.0, 1.0));
-  return clamp(1.0 - cavity * strength, 0.55, 1.0);
 }
 
 // Smooth grazing transition for bounded deep POM self-shadowing across oblique view/sun angles.
@@ -289,14 +326,6 @@ float ashfoxPomDeepShadow(float baseTransmission, float hitDepth, float nDotL, f
   float occluded = smoothstep(0.0, 0.55, clamp(1.0 - baseTransmission, 0.0, 1.0));
   float deepened = mix(baseTransmission, 0.18, reliefMask * angleWeight * occluded);
   return mix(1.0, max(deepened, 0.18), fade);
-}
-
-// Darkens ambient bounce inside recessed mortar/bevel cavities while preserving raised faces.
-float ashfoxPomCavityAmbient(float ao, float heightNorm, float sunTransmission) {
-  float crevice = 1.0 - clamp(ao, 0.0, 1.0);
-  float low = 1.0 - smoothstep(0.14, 0.56, clamp(heightNorm, 0.0, 1.0));
-  float occ = clamp(1.0 - sunTransmission, 0.0, 1.0);
-  return clamp(1.0 - max(crevice * (0.45 + 0.55 * low), occ * low * 0.55), 0.22, 1.0);
 }
 
 // Physical backlit edge rim highlight derived strictly from surface normal, height, and cavity AO.
@@ -550,13 +579,11 @@ varying float vAshfoxSkyExposure;
 varying vec3 vAshfoxWetPos;
 varying vec3 vAshfoxWetNorm;
 uniform float uAshfoxRainIntensity;
-uniform float uRainHaze;
 uniform float uAshfoxSurfaceWetness;
 uniform float uAshfoxSnowIntensity;
 uniform float uAshfoxPuddleCoverage;
 uniform float uAshfoxRippleTime;
 uniform vec4 uAshfoxLampHazeParams;
-uniform vec3 uAshfoxLampHazeCoolTint;
 uniform sampler2D uAshfoxShoreMap;
 uniform vec4 uAshfoxShoreBounds;
 uniform vec4 uAshfoxShoreRange;
@@ -598,6 +625,8 @@ float ashfoxFbm2(vec2 p, float gain) {
 }
 // @ashfox:generated-end noise
 #endif
+#ifndef ASHFOX_SHARED_WETNESS
+#define ASHFOX_SHARED_WETNESS
 // @ashfox:generated-start wetness
 // Generated from packages/library/sdk/shader-core/wetness.core.glsl (glsl); do not edit.
 // Global rain wetness PBR; requires noise.
@@ -711,15 +740,16 @@ void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 
   normal = normalize(mix(normal, vec3(0.0, 1.0, 0.0), vec3(clamp(darkenDropMinFlatten.w * puddleMask, 0.0, 1.0))));
 }
 // @ashfox:generated-end wetness
+#endif
 
 // @section wetness_body
 #ifdef ASHFOX_TERRAIN_FLAGS
 if ((ashfoxSurfaceFlags & 16u) == 0u && uAshfoxSnowIntensity > 0.0) {
   float snowCover = ashfoxWetSkyMask(vAshfoxSkyExposure, uAshfoxSnowIntensity, uAshfoxWetRipple.w)
     * max(normalize(vAshfoxWetNorm).y, 0.0);
-  material.diffuseColor = mix(material.diffuseColor, vec3(0.9), snowCover);
+  material.diffuseColor = mix(material.diffuseColor, ASHFOX_SNOW_ALBEDO, snowCover);
   material.diffuseContribution = material.diffuseColor * (1.0 - material.metalness);
-  material.roughness = mix(material.roughness, 0.9, snowCover);
+  material.roughness = mix(material.roughness, ASHFOX_SNOW_ROUGHNESS, snowCover);
 }
 if ((ashfoxSurfaceFlags & 8u) == 0u)
 #endif
@@ -742,7 +772,7 @@ if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
   ashfoxSurfHeight = ashfoxOrmh.a;
 #endif
   // Precipitation strictly respects shelter (_SKY_EXPOSURE); bank capillary rise does not.
-  float ashfoxRainWet = ashfoxSurfaceRainMask(ashfoxSkyExp, uAshfoxSurfaceWetness, uAshfoxWetRipple.w);
+  float ashfoxRainWet = ashfoxWetSkyMask(ashfoxSkyExp, uAshfoxSurfaceWetness, uAshfoxWetRipple.w);
   float ashfoxShoreWet = 0.0;
   if (uAshfoxShoreRange.z > 0.5) {
     vec2 ashfoxShoreUv = (vAshfoxWetPos.xz - uAshfoxShoreBounds.xy) * uAshfoxShoreBounds.zw;
@@ -755,10 +785,13 @@ if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
   // Separate absorbed moisture from eligible pooled water-film coverage (shared with G-buffer).
   float ashfoxRainAbsorb = ashfoxRainAbsorption(ashfoxRainWet, ashfoxUpFacing);
   float ashfoxAbsorbWet = max(ashfoxRainAbsorb, ashfoxShoreWet);
+#ifdef ASHFOX_TERRAIN_FLAGS
+  ashfoxAbsorbWet = ashfoxCreviceWater(ashfoxAbsorbWet, ashfoxOrmh.r, ashfoxSurfHeight);
+#endif
   float ashfoxPoolMask = 0.0;
 #ifdef ASHFOX_TERRAIN_FLAGS
   if (ashfoxRainWet > 0.0 && uAshfoxPuddleCoverage > 0.0 && ashfoxHasBasin > 0.5) {
-    ashfoxPoolMask = ashfoxSurfacePoolFilm(
+    float ashfoxJointPool = ashfoxSurfacePoolFilm(
       ashfoxHasBasin,
       ashfoxBasinPot,
       ashfoxSurfAffinity,
@@ -769,19 +802,24 @@ if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
       ashfoxSurfHeight,
       ashfoxWeatherField.poolWeight
     );
+    float ashfoxMacroPool = ashfoxMacroPoolMask(
+      vAshfoxWetPos.xz,
+      ashfoxHasBasin,
+      ashfoxSurfAffinity,
+      ashfoxPorosity,
+      ashfoxRainWet,
+      uAshfoxPuddleCoverage,
+      ashfoxUpFacing,
+      ashfoxSurfHeight
+    );
+    ashfoxPoolMask = max(ashfoxJointPool, ashfoxMacroPool);
   }
 #endif
   if (ashfoxAbsorbWet > 0.001 || ashfoxPoolMask > 0.001) {
     float ashfoxWetAmt = clamp(max(ashfoxAbsorbWet, ashfoxPoolMask), 0.0, 1.0);
-    float ashfoxDarkenGain = mix(clamp(uAshfoxWetTuning.x * 1.9, 0.0, 0.82), 0.88, clamp(ashfoxShoreWet, 0.0, 1.0));
-    if (ashfoxPoolMask > 0.001 && ashfoxShoreWet < ashfoxPoolMask) {
-      ashfoxDarkenGain = min(0.88, ashfoxDarkenGain + 0.10 * ashfoxPoolMask);
-    }
-    vec3 ashfoxWetAlbedo = ashfoxPorousWetAlbedo(material.diffuseColor, ashfoxWetAmt, ashfoxPorosity, ashfoxDarkenGain);
-    // Keep capillary shoreline band visibly darker than rain-damp vertical stone/brick even during heavy rain.
-    if (ashfoxShoreWet > 0.05 && ashfoxRainAbsorb > 0.001) {
-      ashfoxWetAlbedo *= 1.0 - 0.30 * ashfoxShoreWet * ashfoxPorosity;
-    }
+    vec3 ashfoxWetAlbedo = material.metalness < 0.5
+      ? ashfoxLeknerDorfWetAlbedo(material.diffuseColor, ashfoxWetAmt, max(ashfoxPorosity, ashfoxPoolMask))
+      : material.diffuseColor;
     float ashfoxFinalRough = ashfoxWetSurfaceRoughness(
       material.roughness,
       ashfoxAbsorbWet,
@@ -790,25 +828,40 @@ if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
       ashfoxPorosity,
       ashfoxSurfHeight,
       uAshfoxWetTuning.y,
-      0.02
+      ASHFOX_WET_FLOOR
     );
+    // Surface water film coats eligible nonmetals (low-affinity turf/foliage stays matte),
+    // flattening micro-relief normals so lamps draw coherent stretched streaks instead of 1-px glitter.
+    float ashfoxLocalFilmCov = 0.0;
+    if (material.metalness < 0.5) {
+      ashfoxLocalFilmCov = ashfoxWetFilmCoverage(ashfoxAbsorbWet, ashfoxPoolMask, ashfoxSurfAffinity, ashfoxHasBasin);
+      float ashfoxFilmRough = mix(0.16, ASHFOX_WET_FLOOR, ashfoxPoolMask);
+      ashfoxFinalRough = min(ashfoxFinalRough, mix(material.roughness, ashfoxFilmRough, ashfoxLocalFilmCov));
+      float ashfoxFilmF0 = mix(0.04, 0.0203732, ashfoxLocalFilmCov);
+      material.specularColor = mix(material.specularColor, vec3(ashfoxFilmF0), ashfoxPoolMask > 0.001 ? ashfoxPoolMask : ashfoxLocalFilmCov * 0.5);
+      material.specularColorBlended = mix(material.specularColor, ashfoxWetAlbedo, material.metalness);
+    }
+#ifdef ASHFOX_TERRAIN_FLAGS
+    ashfoxFilmCov = ashfoxLocalFilmCov;
+#endif
+    material.diffuseColor = ashfoxWetAlbedo;
+    material.diffuseContribution = ashfoxWetAlbedo * (1.0 - material.metalness);
+    material.roughness = ashfoxFinalRough;
+    float ashfoxFilmFlat = ashfoxLocalFilmCov * 0.78 * smoothstep(0.6, 0.92, ashfoxUpFacing);
+    if (ashfoxFilmFlat > 0.001) {
+      vec3 ashfoxFaceViewN = normalize(mat3(viewMatrix) * ashfoxWetN);
+      normal = normalize(mix(normal, ashfoxFaceViewN, ashfoxFilmFlat));
+    }
     if (ashfoxPoolMask > 0.001) {
       float ashfoxWetFoot = max(length(dFdx(vAshfoxWetPos.xz)), length(dFdy(vAshfoxWetPos.xz)));
-      ashfoxWetN = ashfoxWetPoolNormal(
+      vec3 ashfoxPoolWorldN = ashfoxWetPoolNormal(
         vAshfoxWetPos.xz,
         uAshfoxRippleTime,
         uAshfoxRainIntensity,
         uAshfoxWetRipple.xy,
         ashfoxWetFoot
       );
-    }
-    material.diffuseColor = ashfoxWetAlbedo;
-    material.diffuseContribution = ashfoxWetAlbedo * (1.0 - material.metalness);
-    material.roughness = ashfoxFinalRough;
-    if (ashfoxPoolMask > 0.001) {
-      material.specularColor = mix(material.specularColor, vec3(0.0203732), ashfoxPoolMask);
-      material.specularColorBlended = mix(material.specularColor, material.diffuseColor, material.metalness);
-      vec3 ashfoxWetViewN = normalize(mat3(viewMatrix) * ashfoxWetN);
+      vec3 ashfoxWetViewN = normalize(mat3(viewMatrix) * ashfoxPoolWorldN);
       normal = normalize(mix(normal, ashfoxWetViewN, ashfoxPoolMask));
     }
   }
@@ -819,20 +872,6 @@ if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
 float ashfoxSkyAtten = clamp(vAshfoxSkyAccess, 0.03, 1.0);
 reflectedLight.indirectDiffuse *= ashfoxSkyAtten;
 reflectedLight.indirectSpecular *= ashfoxSkyAtten;
-float ashfoxIblDesat = clamp(uRainHaze, 0.0, 1.0) * 0.72;
-if (ashfoxIblDesat > 0.001) {
-  vec3 ashfoxIblLuma = vec3(0.2126, 0.7152, 0.0722);
-  reflectedLight.indirectDiffuse = mix(
-    reflectedLight.indirectDiffuse,
-    vec3(dot(reflectedLight.indirectDiffuse, ashfoxIblLuma)),
-    ashfoxIblDesat
-  );
-  reflectedLight.indirectSpecular = mix(
-    reflectedLight.indirectSpecular,
-    vec3(dot(reflectedLight.indirectSpecular, ashfoxIblLuma)),
-    ashfoxIblDesat
-  );
-}
 
 // @section frag_body
 #ifdef USE_FOG

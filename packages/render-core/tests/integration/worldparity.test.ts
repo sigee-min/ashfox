@@ -122,8 +122,6 @@ const PARITY_MANIFEST = {
       extinctionPerMeter: [0.5, 0.1, 0.05] as const,
       shoreExtinctionPerMeter: [0.6, 0.25, 0.2] as const,
       scatterAlbedo: [0.06, 0.052, 0.03] as const,
-      fresnelF0: 0.02,
-      fresnelMax: 0.96,
       minSurfaceAlpha: 0.06,
       ggxRoughness: 0.06,
       toksvigDistMeters: 38,

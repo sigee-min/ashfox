@@ -4,6 +4,7 @@
  * from `pyramid.ts` with shared exterior proxies (no building meshes in terrain).
  */
 
+import { getArtDirectionMaterial } from '../../../../../../../library/sdk/spec/artDirection';
 import {
   encodePcgCanonicalJson,
   pcgSha256Hex,
@@ -124,13 +125,26 @@ const sampleGridBilinear = (
   return (v00 + (v10 - v00) * tx) * (1 - tz) + (v01 + (v11 - v01) * tx) * tz;
 };
 
+const ROCK_MAT = getArtDirectionMaterial('terrain_rock');
+const SNOW_MAT = getArtDirectionMaterial('terrain_snow');
+const FOREST_MAT = getArtDirectionMaterial('foliage_canopy');
+const MEADOW_MAT = getArtDirectionMaterial('terrain_meadow');
+const SOIL_MAT = getArtDirectionMaterial('terrain_soil');
 const BIOME_ALBEDO: readonly PcgVec3[] = [
-  [0.44, 0.43, 0.41], // rock
-  [0.82, 0.85, 0.89], // snow
-  [0.19, 0.31, 0.14], // forest
-  [0.32, 0.42, 0.18], // grass
-  [0.64, 0.56, 0.41], // sand
-  [0.24, 0.32, 0.22], // wetland
+  ROCK_MAT.albedoLinear, // rock
+  SNOW_MAT.albedoLinear, // snow
+  FOREST_MAT.albedoLinear, // forest
+  MEADOW_MAT.albedoLinear, // grass
+  SOIL_MAT.albedoLinear, // sand
+  SOIL_MAT.albedoLinear, // wetland
+];
+const BIOME_ROUGHNESS: readonly number[] = [
+  ROCK_MAT.roughness,
+  SNOW_MAT.roughness,
+  FOREST_MAT.roughness,
+  MEADOW_MAT.roughness,
+  SOIL_MAT.roughness,
+  SOIL_MAT.roughness,
 ];
 
 const isWetWaterCell = (water: PcgRegionTile['water'], idx: number): boolean =>
@@ -311,7 +325,7 @@ export const regionTileToFieldSampler = (tile: PcgRegionTile): PcgFieldSampler =
       materialId,
       albedo,
       normal: [nx, ny, nz],
-      roughness: materialId === 1 ? 0.55 : materialId === 0 ? 0.88 : 0.78,
+      roughness: BIOME_ROUGHNESS[materialId] ?? MEADOW_MAT.roughness,
       ...(hasOpening ? { hasOpening: true } : {}),
       ...(isRoad ? { isRoad: true } : {}),
     };

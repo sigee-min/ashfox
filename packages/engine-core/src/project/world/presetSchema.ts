@@ -3,7 +3,6 @@ import { WATER_FOAM_STYLES } from '../../../../library/sdk/spec/water';
 import { LOOK_ANCHOR_STAGES } from '../../../../library/sdk/spec/look';
 import { CAMERA_FOCUS_MODES } from '../../../../library/sdk/spec/camera';
 import { DEFAULT_POST_FILM_GRADE, POST_FILM_GRADE_LIMITS } from '../../../../library/sdk/spec/post';
-import { WETNESS_TUNING } from '../../../../library/sdk/spec/wetness';
 import { T_COLOR, T_TAG, def, enm, flag, lst, num, opt, req } from '../program/syntax/schemaDsl';
 
 const ratio = num(undefined, undefined, 'ratio');
@@ -65,7 +64,6 @@ export const presetSchemas = {
     grade_saturation = 1;
     grade_shadow_fade = 0.65;
     grade_highlight_fade = 0.55;
-    wet_roughness_floor = 0.12;
     block_light = #ffc27a;
     night_emissive_gain = 0.8;
     anchor_stage = noon;
@@ -124,11 +122,6 @@ export const presetSchemas = {
         DEFAULT_POST_FILM_GRADE.highlightFade,
         'Bright-shoulder chroma neutralization in [0, 1].',
       ),
-      wet_roughness_floor: def(
-        num(...POST_FILM_GRADE_LIMITS.wetRoughnessFloor, 'ratio'),
-        WETNESS_TUNING.wetRoughnessFloor,
-        'Minimum wet mineral/stone film roughness in [0, 1].',
-      ),
       block_light: req(T_COLOR, 'Block light.'),
       night_emissive_gain: req(num(0, undefined, 'ratio'), 'Night emissive gain.'),
       anchor_stage: req(enm(LOOK_ANCHOR_STAGES), 'Anchor stage.'),
@@ -146,8 +139,6 @@ export const presetSchemas = {
     scatter_r = 0.02;
     scatter_g = 0.032;
     scatter_b = 0.03;
-    fresnel_f0 = 0.02;
-    fresnel_max = 0.96;
     min_surface_alpha = 0.06;
     ggx_roughness = 0.04;
     toksvig_dist_m = 38;
@@ -175,8 +166,6 @@ export const presetSchemas = {
       scatter_r: rf('Scatter r.'),
       scatter_g: rf('Scatter g.'),
       scatter_b: rf('Scatter b.'),
-      fresnel_f0: rf('Fresnel f0.'),
-      fresnel_max: rf('Fresnel max.'),
       min_surface_alpha: rf('Min surface alpha.'),
       ggx_roughness: rf('Ggx roughness.'),
       toksvig_dist_m: rf('Toksvig dist m.'),

@@ -1,4 +1,5 @@
 import { windowNightLevel } from '../../../../../../library/sdk/spec/timeStages';
+import { getArtDirectionMaterial } from '../../../../../../../packages/library/sdk/spec/artDirection';
 import { windowToneForBox } from '../../../../compiler/world/windowStyle';
 import type {
   WindowStyle,
@@ -53,11 +54,17 @@ export const scheduledWindowGlow = (
   extras: { ashfoxWindowGlow: [...glow] },
 });
 
-/** Window response is independently scheduled by the Three world lighting controller. */
+const GLASS_SPEC = getArtDirectionMaterial('glass_clear');
+const GLASS_R0 = (GLASS_SPEC.ior - 1) / (GLASS_SPEC.ior + 1);
+const GLASS_F0 = GLASS_R0 * GLASS_R0;
+/** Two air-glass Fresnel interfaces at normal incidence (IOR 1.5 -> ~7.84% reflectance). */
+const GLASS_PANE_ALPHA = Number((1 - (1 - GLASS_F0) * (1 - GLASS_F0)).toFixed(4));
+
+/** One nonmetal dielectric pane law at all distances; lit emission follows the night schedule only. */
 export const buildWorldWindowMaterial = (
   near: boolean,
   night: number,
-  tone: WorldWindowTone = 'amber',
+  tone: WorldWindowTone = 'unlit',
 ): GltfMaterial => {
   const emissive = WINDOW_TONE_EMISSIVE[tone];
   const baseName = near ? 'world_window_glass' : 'world_window_distant';
@@ -65,21 +72,18 @@ export const buildWorldWindowMaterial = (
   return {
     name: tone === 'amber' ? baseName : `${baseName}_${tone}`,
     pbrMetallicRoughness: {
-      baseColorFactor: near
-        ? isUnlit
-          ? [0.16, 0.2, 0.24, 0.42]
-          : [0.59, 0.76, 0.79, 0.29]
-        : isUnlit
-          ? [0.08, 0.1, 0.13, 0.38]
-          : [0.14, 0.19, 0.22, 0.34],
-      metallicFactor: near ? 0.03 : isUnlit ? 0.18 : 0.12,
-      roughnessFactor: near ? 0.22 : isUnlit ? 0.26 : 0.24,
+      baseColorFactor: [
+        GLASS_SPEC.albedoLinear[0],
+        GLASS_SPEC.albedoLinear[1],
+        GLASS_SPEC.albedoLinear[2],
+        GLASS_PANE_ALPHA,
+      ],
+      metallicFactor: 0,
+      roughnessFactor: GLASS_SPEC.roughness,
     },
     alphaMode: 'BLEND',
     doubleSided: true,
-    ...(isUnlit
-      ? { emissiveFactor: [0, 0, 0] }
-      : scheduledWindowGlow([emissive[0] * 0.85, emissive[1] * 0.85, emissive[2] * 0.85], night)),
+    ...(isUnlit ? { emissiveFactor: [0, 0, 0] } : scheduledWindowGlow(emissive, night)),
   };
 };
 

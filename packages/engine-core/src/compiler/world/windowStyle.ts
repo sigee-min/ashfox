@@ -34,7 +34,7 @@ export const windowToneForBox = (
   b: Vec3,
   padElevation: number,
 ): WindowTone => {
-  if (!style) return 'amber';
+  if (!style) return 'unlit';
   const cx = Math.floor(((a[0] + b[0]) * 0.5) / 3);
   const cy = Math.floor(((a[1] + b[1]) * 0.5) / 3);
   const cz = Math.floor(((a[2] + b[2]) * 0.5) / 3);

@@ -4,14 +4,31 @@
 //! (`StandardMaterial`) dependencies. Never mutates shared host materials, cameras,
 //! or lights outside an explicitly marked Ashfox instance.
 
+use crate::glass_material::{
+    AshfoxGlassExtension, AshfoxGlassMaterial, AshfoxGlassParams, GLASS_EXT_SHADER_HANDLE,
+    build_glass_extension_shader,
+};
+use crate::materials::{
+    GLASS_IOR, GLASS_PANE_ALPHA, GLASS_ROUGHNESS, WATER_IOR, bevy_reflectance_from_ior,
+    calibrate_named_material,
+};
+use crate::water_material::{
+    AshfoxWaterExtension, AshfoxWaterMaterial, AshfoxWaterParams, WATER_EXT_SHADER_HANDLE,
+    build_water_extension_shader,
+};
+use crate::wet_material::{
+    AshfoxWetExtension, AshfoxWetMaterial, AshfoxWetParams, AshfoxWetnessState,
+    WET_EXT_SHADER_HANDLE, build_wet_extension_shader,
+};
 use crate::{
     AshfoxLookPlan, AshfoxLookRegistry, EnvironmentEnergySource, LookDiagnostic, TonemappingPlan,
 };
 use ashfox_bevy_foundation::{AshfoxSet, AssetKey};
-use bevy::app::{App, Update};
+use bevy::app::{App, Plugin, Update};
 use bevy::asset::{AssetApp, AssetId, Assets, Handle};
 use bevy::camera::{Exposure, visibility::Visibility};
 use bevy::color::{Color, LinearRgba};
+use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::ecs::{
     component::Component,
@@ -24,17 +41,24 @@ use bevy::ecs::{
     schedule::IntoScheduleConfigs,
     system::{Commands, Query, Res, ResMut},
 };
-use bevy::gltf::{Gltf, GltfMaterial};
+use bevy::gltf::{Gltf, GltfMaterial, GltfMaterialName};
 use bevy::image::Image;
 use bevy::light::atmosphere::ScatteringMedium;
 use bevy::light::{
     Atmosphere, AtmosphereEnvironmentMapLight, DirectionalLight, EnvironmentMapLight,
     GlobalAmbientLight,
 };
+use bevy::material::AlphaMode;
 use bevy::math::{Quat, UVec2, Vec3};
 use bevy::pbr::gltf::standard_material_from_gltf_material;
-use bevy::pbr::{DistanceFog, FogFalloff, MeshMaterial3d, StandardMaterial};
+use bevy::pbr::{
+    DistanceFog, FogFalloff, Material, MaterialPlugin, MeshMaterial3d, StandardMaterial,
+};
 use bevy::platform::collections::{HashMap, HashSet};
+use bevy::render::RenderApp;
+use bevy::render::erased_render_asset::ErasedRenderAssetPlugin;
+use bevy::render::render_resource::Face;
+use bevy::time::Time;
 use bevy::transform::components::Transform;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
 
@@ -77,6 +101,59 @@ pub struct AshfoxGltfMaterialSource(pub Handle<GltfMaterial>);
 #[derive(Component, Debug, Clone, Copy)]
 pub struct AshfoxBoundMaterial;
 
+/// Marker applied to water mesh entities bound to [`AshfoxWaterMaterial`].
+#[derive(Component, Debug, Clone)]
+pub struct AshfoxBoundWaterMaterial {
+    /// Typed world asset identity matching [`AshfoxLookRegistry`].
+    pub key: AssetKey,
+}
+
+/// Marker applied to window glass mesh entities bound to [`AshfoxGlassMaterial`].
+#[derive(Component, Debug, Clone)]
+pub struct AshfoxBoundGlassMaterial {
+    /// Typed world asset identity matching [`AshfoxLookRegistry`].
+    pub key: AssetKey,
+}
+
+/// Marker applied to solid opaque mesh entities bound to [`AshfoxWetMaterial`].
+#[derive(Component, Debug, Clone)]
+pub struct AshfoxBoundWetMaterial {
+    /// Typed world asset identity matching [`AshfoxLookRegistry`].
+    pub key: AssetKey,
+}
+
+/// Surface material class routed to one dedicated `MaterialExtension`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AshfoxSurfaceClass {
+    /// Liquid water and cascades (`water.wgsl`).
+    Water,
+    /// Single dielectric glass pane (`glass.wgsl`).
+    Glass,
+    /// Solid wettable opaque material (`wet.wgsl`).
+    WetSolid,
+    /// Standard PBR fallback (cutout foliage, unnamed host materials, transparent non-glass).
+    Standard,
+}
+
+/// Classifies a glTF material name and alpha mode into its canonical Bevy material extension class.
+pub fn classify_surface_class(name: &str, alpha_mode: AlphaMode) -> AshfoxSurfaceClass {
+    if name == "world_water" || name == "world_water_cascade" {
+        return AshfoxSurfaceClass::Water;
+    }
+    if name.starts_with("world_window_glass") || name.starts_with("world_window_distant") {
+        return AshfoxSurfaceClass::Glass;
+    }
+    if !name.is_empty()
+        && alpha_mode == AlphaMode::Opaque
+        && name != "world_voxel_terrain_pbr"
+        && name != "world_leaf_block"
+        && !name.starts_with("world_scatter")
+    {
+        return AshfoxSurfaceClass::WetSolid;
+    }
+    AshfoxSurfaceClass::Standard
+}
+
 #[derive(Component, Debug, Clone, Copy)]
 struct LastAppliedRevision(u64);
 
@@ -90,6 +167,17 @@ struct LastCameraBinding {
 #[derive(Resource, Default)]
 struct LookRenderConfig {
     manage_global_ambient: bool,
+}
+
+/// Handles to the canonical Ashfox water, glass, and wet-surface shader assets.
+#[derive(Resource, Debug, Clone)]
+pub struct AshfoxLookShaders {
+    /// Handle to `water.wgsl` extension shader.
+    pub water: Handle<bevy::shader::Shader>,
+    /// Handle to `glass.wgsl` extension shader.
+    pub glass: Handle<bevy::shader::Shader>,
+    /// Handle to `wet.wgsl` extension shader.
+    pub wet: Handle<bevy::shader::Shader>,
 }
 
 /// Diagnostics emitted during runtime binding (such as missing environment maps).
@@ -146,10 +234,20 @@ impl MaterialCacheKey {
     }
 }
 
-/// Instance-scoped cache of owned `StandardMaterial` and `ScatteringMedium` handles.
+struct CachedGlass {
+    handle: Handle<AshfoxGlassMaterial>,
+    base_emissive: LinearRgba,
+    unlit: bool,
+}
+
+/// Instance-scoped cache of owned `StandardMaterial`, `AshfoxWaterMaterial`,
+/// `AshfoxGlassMaterial`, `AshfoxWetMaterial`, and `ScatteringMedium` handles.
 #[derive(Resource, Default)]
 pub struct AshfoxMaterialCache {
     materials: HashMap<MaterialCacheKey, CachedMaterial>,
+    water_materials: HashMap<MaterialCacheKey, Handle<AshfoxWaterMaterial>>,
+    glass_materials: HashMap<MaterialCacheKey, CachedGlass>,
+    wet_materials: HashMap<MaterialCacheKey, Handle<AshfoxWetMaterial>>,
     owned_std_ids: HashSet<AssetId<StandardMaterial>>,
     mediums: HashMap<AssetKey, (Handle<ScatteringMedium>, u64)>,
 }
@@ -158,6 +256,21 @@ impl AshfoxMaterialCache {
     /// Returns the number of cached `StandardMaterial` entries.
     pub fn material_count(&self) -> usize {
         self.materials.len()
+    }
+
+    /// Returns the number of cached `AshfoxWaterMaterial` entries.
+    pub fn water_material_count(&self) -> usize {
+        self.water_materials.len()
+    }
+
+    /// Returns the number of cached `AshfoxGlassMaterial` entries.
+    pub fn glass_material_count(&self) -> usize {
+        self.glass_materials.len()
+    }
+
+    /// Returns the number of cached `AshfoxWetMaterial` entries.
+    pub fn wet_material_count(&self) -> usize {
+        self.wet_materials.len()
     }
 
     /// Returns the number of cached `ScatteringMedium` entries.
@@ -177,6 +290,7 @@ impl AshfoxMaterialCache {
         std_materials: &mut Assets<StandardMaterial>,
         stats: &mut AshfoxLookRenderStats,
         build: impl FnOnce(&Assets<StandardMaterial>) -> Option<StandardMaterial>,
+        name: &str,
     ) -> Option<Handle<StandardMaterial>> {
         if let Some(entry) = self.materials.get_mut(&cache_key) {
             stats.materials_reused += 1;
@@ -184,6 +298,7 @@ impl AshfoxMaterialCache {
             return Some(entry.handle.clone());
         }
         let mut std_mat = build(std_materials)?;
+        calibrate_named_material(&mut std_mat, name);
         let base_emissive = std_mat.emissive;
         std_mat.emissive = scale_emissive(base_emissive, gain);
         let handle = std_materials.add(std_mat);
@@ -200,7 +315,8 @@ impl AshfoxMaterialCache {
         Some(handle)
     }
 
-    fn get_or_insert_gltf(
+    #[allow(clippy::too_many_arguments)]
+    fn get_or_insert_gltf_named(
         &mut self,
         key: &AssetKey,
         src_handle: &Handle<GltfMaterial>,
@@ -208,6 +324,7 @@ impl AshfoxMaterialCache {
         std_materials: &mut Assets<StandardMaterial>,
         gain: f32,
         stats: &mut AshfoxLookRenderStats,
+        name: &str,
     ) -> Option<Handle<StandardMaterial>> {
         self.get_or_insert_material(
             MaterialCacheKey::Gltf(key.clone(), src_handle.id()),
@@ -219,7 +336,130 @@ impl AshfoxMaterialCache {
                     .get(src_handle)
                     .map(standard_material_from_gltf_material)
             },
+            name,
         )
+    }
+
+    fn get_or_insert_water(
+        &mut self,
+        cache_key: MaterialCacheKey,
+        water_materials: &mut Assets<AshfoxWaterMaterial>,
+        plan: &AshfoxLookPlan,
+        name: &str,
+        stats: &mut AshfoxLookRenderStats,
+        build: impl FnOnce() -> Option<StandardMaterial>,
+    ) -> Option<Handle<AshfoxWaterMaterial>> {
+        if let Some(handle) = self.water_materials.get(&cache_key) {
+            stats.materials_reused += 1;
+            return Some(handle.clone());
+        }
+        let mut base = build()?;
+        base.normal_map_texture = None;
+        base.metallic = 0.0;
+        base.ior = WATER_IOR as f32;
+        base.perceptual_roughness = base.perceptual_roughness.min(0.06);
+        base.alpha_mode = AlphaMode::Blend;
+        base.double_sided = name == "world_water";
+        base.cull_mode = if name == "world_water" {
+            None
+        } else {
+            Some(Face::Back)
+        };
+        let mut params = AshfoxWaterParams::default();
+        params.apply_plan(plan, 0.0, 0.0);
+        let handle = water_materials.add(AshfoxWaterMaterial {
+            base,
+            extension: AshfoxWaterExtension { params },
+        });
+        self.water_materials.insert(cache_key, handle.clone());
+        stats.materials_created += 1;
+        Some(handle)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn get_or_insert_glass(
+        &mut self,
+        cache_key: MaterialCacheKey,
+        glass_materials: &mut Assets<AshfoxGlassMaterial>,
+        plan: &AshfoxLookPlan,
+        name: &str,
+        rain: f32,
+        stats: &mut AshfoxLookRenderStats,
+        build: impl FnOnce() -> Option<StandardMaterial>,
+    ) -> Option<Handle<AshfoxGlassMaterial>> {
+        if let Some(entry) = self.glass_materials.get(&cache_key) {
+            stats.materials_reused += 1;
+            return Some(entry.handle.clone());
+        }
+        let mut base = build()?;
+        let unlit = name.ends_with("_unlit");
+        let base_emissive = if unlit {
+            LinearRgba::BLACK
+        } else {
+            base.emissive
+        };
+        let lin = base.base_color.to_linear();
+        base.base_color = Color::LinearRgba(LinearRgba::new(
+            lin.red,
+            lin.green,
+            lin.blue,
+            GLASS_PANE_ALPHA as f32,
+        ));
+        base.metallic = 0.0;
+        base.perceptual_roughness = GLASS_ROUGHNESS as f32;
+        base.ior = GLASS_IOR as f32;
+        base.reflectance = bevy_reflectance_from_ior(GLASS_IOR).unwrap_or(0.5);
+        base.alpha_mode = AlphaMode::Premultiplied;
+        base.emissive = scale_emissive(base_emissive, plan.emissive.stage_gain);
+        let mut params = AshfoxGlassParams {
+            tint_linear: Vec3::new(lin.red.max(0.01), lin.green.max(0.01), lin.blue.max(0.01)),
+            emissive_linear: Vec3::new(base.emissive.red, base.emissive.green, base.emissive.blue),
+            roughness: GLASS_ROUGHNESS as f32,
+            ..Default::default()
+        };
+        params.apply_plan(plan, rain);
+        let handle = glass_materials.add(AshfoxGlassMaterial {
+            base,
+            extension: AshfoxGlassExtension { params },
+        });
+        self.glass_materials.insert(
+            cache_key,
+            CachedGlass {
+                handle: handle.clone(),
+                base_emissive,
+                unlit,
+            },
+        );
+        stats.materials_created += 1;
+        Some(handle)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn get_or_insert_wet(
+        &mut self,
+        cache_key: MaterialCacheKey,
+        wet_materials: &mut Assets<AshfoxWetMaterial>,
+        plan: &AshfoxLookPlan,
+        wet: AshfoxWetnessState,
+        name: &str,
+        stats: &mut AshfoxLookRenderStats,
+        build: impl FnOnce() -> Option<StandardMaterial>,
+    ) -> Option<Handle<AshfoxWetMaterial>> {
+        if let Some(handle) = self.wet_materials.get(&cache_key) {
+            stats.materials_reused += 1;
+            return Some(handle.clone());
+        }
+        let mut base = build()?;
+        calibrate_named_material(&mut base, name);
+        let mut params = AshfoxWetParams::default();
+        params.apply_state(plan, wet, 0.0);
+        let handle = wet_materials.add(AshfoxWetMaterial {
+            base,
+            extension: AshfoxWetExtension { params },
+        });
+        self.wet_materials.insert(cache_key, handle.clone());
+        stats.materials_created += 1;
+        Some(handle)
     }
 
     fn get_or_clone_standard(
@@ -248,6 +488,7 @@ impl AshfoxMaterialCache {
             std_materials,
             stats,
             |mats| mats.get(src_handle).cloned(),
+            "",
         )
     }
 
@@ -256,6 +497,30 @@ impl AshfoxMaterialCache {
         self.materials.retain(|ck, entry| {
             if ck.key() == key {
                 self.owned_std_ids.remove(&entry.handle.id());
+                removed += 1;
+                false
+            } else {
+                true
+            }
+        });
+        self.water_materials.retain(|wk, _| {
+            if wk.key() == key {
+                removed += 1;
+                false
+            } else {
+                true
+            }
+        });
+        self.glass_materials.retain(|gk, _| {
+            if gk.key() == key {
+                removed += 1;
+                false
+            } else {
+                true
+            }
+        });
+        self.wet_materials.retain(|sk, _| {
+            if sk.key() == key {
                 removed += 1;
                 false
             } else {
@@ -329,38 +594,122 @@ pub fn resolve_gltf_materials(
     gltf.materials
         .iter()
         .filter_map(|h| {
-            cache.get_or_insert_gltf(
+            cache.get_or_insert_gltf_named(
                 key,
                 h,
                 gltf_materials,
                 std_materials,
                 plan.emissive.stage_gain,
                 stats,
+                "",
             )
         })
         .collect()
 }
 
 pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) {
-    app.init_asset::<StandardMaterial>()
-        .init_asset::<ScatteringMedium>()
-        .init_asset::<Image>()
-        .init_asset::<GltfMaterial>()
-        .init_asset::<Gltf>()
+    if !app.world().contains_resource::<Assets<StandardMaterial>>() {
+        app.init_asset::<StandardMaterial>();
+    }
+    if !app
+        .world()
+        .contains_resource::<Assets<AshfoxWaterMaterial>>()
+    {
+        app.init_asset::<AshfoxWaterMaterial>();
+    }
+    if !app
+        .world()
+        .contains_resource::<Assets<AshfoxGlassMaterial>>()
+    {
+        app.init_asset::<AshfoxGlassMaterial>();
+    }
+    if !app.world().contains_resource::<Assets<AshfoxWetMaterial>>() {
+        app.init_asset::<AshfoxWetMaterial>();
+    }
+    if !app.world().contains_resource::<Assets<ScatteringMedium>>() {
+        app.init_asset::<ScatteringMedium>();
+    }
+    if !app.world().contains_resource::<Assets<Image>>() {
+        app.init_asset::<Image>();
+    }
+    if !app.world().contains_resource::<Assets<GltfMaterial>>() {
+        app.init_asset::<GltfMaterial>();
+    }
+    if !app.world().contains_resource::<Assets<Gltf>>() {
+        app.init_asset::<Gltf>();
+    }
+    if !app
+        .world()
+        .contains_resource::<Assets<bevy::shader::Shader>>()
+    {
+        app.init_asset::<bevy::shader::Shader>();
+    }
+    let water = WATER_EXT_SHADER_HANDLE.clone();
+    let glass = GLASS_EXT_SHADER_HANDLE.clone();
+    let wet = WET_EXT_SHADER_HANDLE.clone();
+    app.insert_resource(AshfoxLookShaders { water, glass, wet })
         .insert_resource(LookRenderConfig {
             manage_global_ambient,
         })
+        .init_resource::<AshfoxWetnessState>()
         .init_resource::<AshfoxMaterialCache>()
         .init_resource::<AshfoxLookDiagnostics>()
         .init_resource::<AshfoxLookRenderStats>()
         .add_systems(
             Update,
-            (sync_look_cameras, sync_look_suns, sync_material_emissive).in_set(AshfoxSet::LookBind),
+            (
+                sync_look_cameras,
+                sync_look_suns,
+                sync_material_emissive,
+                sync_water_materials,
+                sync_glass_materials,
+                sync_wet_materials,
+            )
+                .in_set(AshfoxSet::LookBind),
         )
         .add_observer(on_world_instance_ready)
         .add_observer(on_look_root_removed)
         .add_observer(on_look_camera_removed)
         .add_observer(on_look_sun_removed);
+}
+
+fn register_material_plugin<M: Material>(app: &mut App)
+where
+    M::Data: PartialEq + Eq + std::hash::Hash + Clone,
+{
+    if !app.is_plugin_added::<MaterialPlugin<M>>() {
+        Plugin::build(&MaterialPlugin::<M>::default(), app);
+        Plugin::finish(
+            &ErasedRenderAssetPlugin::<MeshMaterial3d<M>>::default(),
+            app,
+        );
+    }
+}
+
+pub(crate) fn finish_render_plugin(app: &mut App) {
+    if let Some(mut shaders) = app
+        .world_mut()
+        .get_resource_mut::<Assets<bevy::shader::Shader>>()
+    {
+        for (h, build) in [
+            (
+                &WATER_EXT_SHADER_HANDLE,
+                build_water_extension_shader as fn() -> _,
+            ),
+            (&GLASS_EXT_SHADER_HANDLE, build_glass_extension_shader),
+            (&WET_EXT_SHADER_HANDLE, build_wet_extension_shader),
+        ] {
+            if !shaders.contains(h) {
+                let _ = shaders.insert(h.id(), build());
+            }
+        }
+    }
+    if app.get_sub_app(RenderApp).is_none() {
+        return;
+    }
+    register_material_plugin::<AshfoxWaterMaterial>(app);
+    register_material_plugin::<AshfoxGlassMaterial>(app);
+    register_material_plugin::<AshfoxWetMaterial>(app);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -424,6 +773,7 @@ fn sync_look_cameras(
             };
             cmd.insert((
                 atmo,
+                DepthPrepass,
                 Exposure {
                     ev100: plan.exposure.ev100,
                 },
@@ -546,16 +896,83 @@ fn sync_material_emissive(
     }
 }
 
+fn sync_water_materials(
+    registry: Res<AshfoxLookRegistry>,
+    time: Option<Res<Time>>,
+    wetness: Option<Res<AshfoxWetnessState>>,
+    mut water_materials: ResMut<Assets<AshfoxWaterMaterial>>,
+    cache: Res<AshfoxMaterialCache>,
+) {
+    let t = time.map_or(0.0, |t| t.elapsed_secs());
+    let rain = wetness.map_or(0.0, |w| w.rain_intensity);
+    for (ck, handle) in &cache.water_materials {
+        let Some(plan) = registry.get(ck.key()) else {
+            continue;
+        };
+        if let Some(mut mat) = water_materials.get_mut(handle) {
+            mat.extension.params.apply_plan(plan, t, rain);
+        }
+    }
+}
+
+fn sync_glass_materials(
+    registry: Res<AshfoxLookRegistry>,
+    wetness: Option<Res<AshfoxWetnessState>>,
+    mut glass_materials: ResMut<Assets<AshfoxGlassMaterial>>,
+    cache: Res<AshfoxMaterialCache>,
+) {
+    let rain = wetness.map_or(0.0, |w| w.rain_intensity);
+    for (ck, entry) in &cache.glass_materials {
+        let Some(plan) = registry.get(ck.key()) else {
+            continue;
+        };
+        if let Some(mut mat) = glass_materials.get_mut(&entry.handle) {
+            let em = if entry.unlit {
+                LinearRgba::BLACK
+            } else {
+                scale_emissive(entry.base_emissive, plan.emissive.stage_gain)
+            };
+            mat.base.emissive = em;
+            mat.extension.params.emissive_linear = Vec3::new(em.red, em.green, em.blue);
+            mat.extension.params.apply_plan(plan, rain);
+        }
+    }
+}
+
+fn sync_wet_materials(
+    registry: Res<AshfoxLookRegistry>,
+    time: Option<Res<Time>>,
+    wetness: Option<Res<AshfoxWetnessState>>,
+    mut wet_materials: ResMut<Assets<AshfoxWetMaterial>>,
+    cache: Res<AshfoxMaterialCache>,
+) {
+    let t = time.map_or(0.0, |t| t.elapsed_secs());
+    let wet = wetness.map_or_else(AshfoxWetnessState::default, |w| *w);
+    for (ck, handle) in &cache.wet_materials {
+        let Some(plan) = registry.get(ck.key()) else {
+            continue;
+        };
+        if let Some(mut mat) = wet_materials.get_mut(handle) {
+            mat.extension.params.apply_state(plan, wet, t);
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn on_world_instance_ready(
     ready: On<WorldInstanceReady>,
     registry: Res<AshfoxLookRegistry>,
+    wetness: Option<Res<AshfoxWetnessState>>,
     roots: Query<&AshfoxLookSceneRoot, With<WorldAssetRoot>>,
     children_q: Query<&Children>,
     gltf_sources: Query<&AshfoxGltfMaterialSource>,
+    mat_names: Query<&GltfMaterialName>,
     std_meshes: Query<&MeshMaterial3d<StandardMaterial>>,
     gltf_materials: Res<Assets<GltfMaterial>>,
     mut std_materials: ResMut<Assets<StandardMaterial>>,
+    mut water_materials: ResMut<Assets<AshfoxWaterMaterial>>,
+    mut glass_materials: ResMut<Assets<AshfoxGlassMaterial>>,
+    mut wet_materials: ResMut<Assets<AshfoxWetMaterial>>,
     mut cache: ResMut<AshfoxMaterialCache>,
     mut stats: ResMut<AshfoxLookRenderStats>,
     mut commands: Commands,
@@ -568,34 +985,185 @@ fn on_world_instance_ready(
     };
     stats.readiness_events += 1;
     let gain = plan.emissive.stage_gain;
+    let wet = wetness.map_or_else(AshfoxWetnessState::default, |w| *w);
     let mut stack = vec![ready.entity];
     while let Some(entity) = stack.pop() {
+        let mat_name = mat_names.get(entity).map(|n| n.0.as_str()).unwrap_or("");
         if let Ok(src) = gltf_sources.get(entity) {
-            if let Some(handle) = cache.get_or_insert_gltf(
-                &root.key,
-                &src.0,
-                &gltf_materials,
-                &mut std_materials,
-                gain,
-                &mut stats,
-            ) {
-                commands
-                    .entity(entity)
-                    .insert((MeshMaterial3d(handle), AshfoxBoundMaterial));
+            let alpha = gltf_materials
+                .get(&src.0)
+                .map_or(AlphaMode::Opaque, |g| g.alpha_mode);
+            let cls = classify_surface_class(mat_name, alpha);
+            let ck = MaterialCacheKey::Gltf(root.key.clone(), src.0.id());
+            let build = || {
+                gltf_materials
+                    .get(&src.0)
+                    .map(standard_material_from_gltf_material)
+            };
+            match cls {
+                AshfoxSurfaceClass::Water => {
+                    if let Some(h) = cache.get_or_insert_water(
+                        ck,
+                        &mut water_materials,
+                        plan,
+                        mat_name,
+                        &mut stats,
+                        build,
+                    ) {
+                        commands
+                            .entity(entity)
+                            .remove::<MeshMaterial3d<StandardMaterial>>()
+                            .insert((
+                                MeshMaterial3d(h),
+                                AshfoxBoundWaterMaterial {
+                                    key: root.key.clone(),
+                                },
+                            ));
+                    }
+                }
+                AshfoxSurfaceClass::Glass => {
+                    if let Some(h) = cache.get_or_insert_glass(
+                        ck,
+                        &mut glass_materials,
+                        plan,
+                        mat_name,
+                        wet.rain_intensity,
+                        &mut stats,
+                        build,
+                    ) {
+                        commands
+                            .entity(entity)
+                            .remove::<MeshMaterial3d<StandardMaterial>>()
+                            .insert((
+                                MeshMaterial3d(h),
+                                AshfoxBoundGlassMaterial {
+                                    key: root.key.clone(),
+                                },
+                            ));
+                    }
+                }
+                AshfoxSurfaceClass::WetSolid => {
+                    if let Some(h) = cache.get_or_insert_wet(
+                        ck,
+                        &mut wet_materials,
+                        plan,
+                        wet,
+                        mat_name,
+                        &mut stats,
+                        build,
+                    ) {
+                        commands
+                            .entity(entity)
+                            .remove::<MeshMaterial3d<StandardMaterial>>()
+                            .insert((
+                                MeshMaterial3d(h),
+                                AshfoxBoundWetMaterial {
+                                    key: root.key.clone(),
+                                },
+                            ));
+                    }
+                }
+                AshfoxSurfaceClass::Standard => {
+                    if let Some(h) = cache.get_or_insert_gltf_named(
+                        &root.key,
+                        &src.0,
+                        &gltf_materials,
+                        &mut std_materials,
+                        gain,
+                        &mut stats,
+                        mat_name,
+                    ) {
+                        commands
+                            .entity(entity)
+                            .insert((MeshMaterial3d(h), AshfoxBoundMaterial));
+                    }
+                }
             }
-        } else if let Ok(mat_comp) = std_meshes.get(entity)
-            && let Some(handle) = cache.get_or_clone_standard(
-                &root.key,
-                &mat_comp.0,
-                &mut std_materials,
-                gain,
-                &mut stats,
-            )
-            && handle.id() != mat_comp.0.id()
-        {
-            commands
-                .entity(entity)
-                .insert((MeshMaterial3d(handle), AshfoxBoundMaterial));
+        } else if let Ok(mat_comp) = std_meshes.get(entity) {
+            let alpha = std_materials
+                .get(&mat_comp.0)
+                .map_or(AlphaMode::Opaque, |m| m.alpha_mode);
+            let cls = classify_surface_class(mat_name, alpha);
+            let ck = MaterialCacheKey::Standard(root.key.clone(), mat_comp.0.id());
+            let build = || std_materials.get(&mat_comp.0).cloned();
+            match cls {
+                AshfoxSurfaceClass::Water => {
+                    if let Some(h) = cache.get_or_insert_water(
+                        ck,
+                        &mut water_materials,
+                        plan,
+                        mat_name,
+                        &mut stats,
+                        build,
+                    ) {
+                        commands
+                            .entity(entity)
+                            .remove::<MeshMaterial3d<StandardMaterial>>()
+                            .insert((
+                                MeshMaterial3d(h),
+                                AshfoxBoundWaterMaterial {
+                                    key: root.key.clone(),
+                                },
+                            ));
+                    }
+                }
+                AshfoxSurfaceClass::Glass => {
+                    if let Some(h) = cache.get_or_insert_glass(
+                        ck,
+                        &mut glass_materials,
+                        plan,
+                        mat_name,
+                        wet.rain_intensity,
+                        &mut stats,
+                        build,
+                    ) {
+                        commands
+                            .entity(entity)
+                            .remove::<MeshMaterial3d<StandardMaterial>>()
+                            .insert((
+                                MeshMaterial3d(h),
+                                AshfoxBoundGlassMaterial {
+                                    key: root.key.clone(),
+                                },
+                            ));
+                    }
+                }
+                AshfoxSurfaceClass::WetSolid => {
+                    if let Some(h) = cache.get_or_insert_wet(
+                        ck,
+                        &mut wet_materials,
+                        plan,
+                        wet,
+                        mat_name,
+                        &mut stats,
+                        build,
+                    ) {
+                        commands
+                            .entity(entity)
+                            .remove::<MeshMaterial3d<StandardMaterial>>()
+                            .insert((
+                                MeshMaterial3d(h),
+                                AshfoxBoundWetMaterial {
+                                    key: root.key.clone(),
+                                },
+                            ));
+                    }
+                }
+                AshfoxSurfaceClass::Standard => {
+                    if let Some(h) = cache.get_or_clone_standard(
+                        &root.key,
+                        &mat_comp.0,
+                        &mut std_materials,
+                        gain,
+                        &mut stats,
+                    ) && h.id() != mat_comp.0.id()
+                    {
+                        commands
+                            .entity(entity)
+                            .insert((MeshMaterial3d(h), AshfoxBoundMaterial));
+                    }
+                }
+            }
         }
         if let Ok(children) = children_q.get(entity) {
             stack.extend(children.iter().copied());

@@ -12,8 +12,6 @@ uniform float uWaterCausticOctaves;
 uniform float uCausticsStrength;
 uniform float uGodRayStrength;
 uniform float uUnderwaterClarity;
-uniform float uHasRippleMap;
-uniform sampler2D uRippleMap;
 uniform float uHasEnvMap;
 uniform sampler2D uEnvMap;
 uniform float uEnvMapValidity;
@@ -115,10 +113,10 @@ vec3 ashfoxWaterSingleScatter(vec3 scatterAlbedo, vec3 sunIrradiance, vec3 skyIr
   return max(scatterAlbedo, vec3(0.0)) * (max(skyIrradiance, vec3(0.0)) + max(sunIrradiance, vec3(0.0)));
 }
 
-float ashfoxSchlickFresnel(float cosTheta, float f0, float fresnelMax) {
+float ashfoxSchlickFresnel(float cosTheta, float f0) {
   float m = 1.0 - clamp(cosTheta, 0.0, 1.0);
   float m2 = m * m;
-  return min(f0 + (1.0 - f0) * m2 * m2 * m, fresnelMax);
+  return f0 + (1.0 - f0) * m2 * m2 * m;
 }
 
 float ashfoxGgxToksvigSpec(vec3 n, vec3 v, vec3 l, float roughness, float viewDistMeters, vec2 toksvigDistGain) {
@@ -165,13 +163,11 @@ vec3 waterBedCausticLight(vec3 caustics, vec3 sunIrrad, vec3 extinction, float v
 
 vec3 ashfoxWaterSkyFallback(vec3 dir, vec3 sunDir, vec3 horizonColor, vec3 skyColor, vec3 sunColor) {
   float h = clamp(dir.y, 0.0, 1.0);
-  vec3 skyCol = mix(horizonColor, skyColor, pow(h, 0.55));
-  float sunDot = max(dot(normalize(dir), sunDir), 0.0);
-  return skyCol + sunColor * (pow(sunDot, 16.0) * 0.16);
+  return mix(horizonColor, skyColor, pow(h, 0.55));
 }
 
 float ashfoxWaterReflectionAccess(float skyAccess) {
-  return smoothstep(0.25, 0.35, skyAccess);
+  return clamp(skyAccess, 0.0, 1.0);
 }
 
 // Solar irradiance reaching the water: fades through civil twilight and is exactly zero at night.
@@ -206,7 +202,7 @@ vec3 ashfoxWaterSss(vec3 v, vec3 l, vec3 sunIrradiance, vec3 tint, float weight)
 
 float ashfoxWaterSurfaceAlpha(vec3 transmit, float reflectance, float minAlpha) {
   float opacity = 1.0 - dot(transmit, vec3(0.2126, 0.7152, 0.0722));
-  return clamp(opacity + clamp(reflectance, 0.0, 1.0) * (1.0 - opacity), minAlpha, 0.98);
+  return clamp(opacity + clamp(reflectance, 0.0, 1.0) * (1.0 - opacity), minAlpha, 1.0);
 }
 
 // Final straight-alpha water colour. With a refracted scene colour (hasSceneColor = 1) the body
@@ -497,17 +493,50 @@ vec2 smoothRippleGrad(vec2 p) {
   return du * vec2(mix(b - a, d - c, u.y), mix(c - a, d - b, u.x));
 }
 
-vec3 sampleRipple(vec2 uv, float gain) {
-  if (uHasRippleMap > 0.5) {
-    vec3 m = texture2D(uRippleMap, uv).xyz * 2.0 - 1.0;
-    return normalize(vec3(m.x * gain, 1.0, m.y * gain));
+// Isotropic decorrelated multi-scale world-space ripple normal (derivative-filtered, zero stripes).
+// Replaces baked striped normal maps and flow-aligned periodic double-phase blending.
+vec3 evalWorldRippleNormal(vec2 worldP, vec2 flow, float t, float slopeAmp, float footprint, out float outVar) {
+  outVar = 0.0;
+  if (slopeAmp <= 0.0001) return vec3(0.0, 1.0, 0.0);
+  vec2 adv = flow * (t * 0.45);
+  vec2 grad = vec2(0.0);
+  // Four incommensurate scales rotated at irrational angles (18, 81, 153, 223 deg) with independent drift.
+  const float freqs[4] = float[4](0.42, 0.89, 1.79, 3.67);
+  const float weights[4] = float[4](0.22, 0.30, 0.28, 0.20);
+  const vec2 cs[4] = vec2[4](
+    vec2(0.9523, 0.3051),
+    vec2(0.1502, 0.9886),
+    vec2(-0.8906, 0.4547),
+    vec2(-0.7330, -0.6803)
+  );
+  const vec2 drifts[4] = vec2[4](
+    vec2(0.38, 0.14),
+    vec2(-0.29, 0.44),
+    vec2(0.52, -0.37),
+    vec2(-0.61, -0.49)
+  );
+  const vec2 offsets[4] = vec2[4](
+    vec2(0.0, 0.0),
+    vec2(13.7, 7.3),
+    vec2(-21.4, 19.1),
+    vec2(31.2, -14.8)
+  );
+  for (int i = 0; i < 4; i++) {
+    float f = freqs[i];
+    float w = weights[i];
+    float fade = 1.0 - smoothstep(0.18, 0.72, footprint * f);
+    vec2 d = cs[i];
+    mat2 rot = mat2(d.x, d.y, -d.y, d.x);
+    vec2 q = rot * (worldP - adv) * f + drifts[i] * (t * (0.28 + 0.14 * f)) + offsets[i];
+    if (fade > 0.001) {
+      vec2 g = smoothRippleGrad(q) * rot;
+      grad += g * (w * fade);
+    }
+    float unresolved = 1.0 - fade;
+    outVar += unresolved * (w * slopeAmp) * (w * slopeAmp) * 0.12;
   }
-  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-  vec2 g0 = smoothRippleGrad(uv * 5.0);
-  vec2 g1 = smoothRippleGrad(rot * uv * 9.3 + vec2(13.7, 7.3)) * rot;
-  vec2 grad = g0 * 0.65 + g1 * 0.35;
-  float k = -gain * 0.36;
-  return normalize(vec3(grad.x * k, 1.0, grad.y * k));
+  vec2 s = -grad * slopeAmp;
+  return normalize(vec3(s.x, 1.0, s.y));
 }
 
 // Shared overcast hemisphere blend factor from cloudDensity.glsl (indirect sky miss / env validity).
@@ -544,10 +573,9 @@ vec3 evalWeatherSkyMiss(vec3 reflDir) {
   vec3 wState = evalWaterWeatherState();
   float overcast = wState.x;
   float haze = wState.y;
-  float clearSkyLum = max(dot(mix(uHorizonColor, uSkyColor, pow(h, 0.55)), vec3(0.2126, 0.7152, 0.0722)), 0.0001);
   vec3 clearSky = mix(uHorizonColor, uSkyColor, pow(h, 0.55));
-  float cloudTintLum = mix(clearSkyLum * 0.85, clearSkyLum * 0.62, haze);
-  vec3 overcastClearFallback = mix(clearSky, vec3(cloudTintLum), overcast * 0.82);
+  float clearSkyLum = max(dot(clearSky, vec3(0.2126, 0.7152, 0.0722)), 0.0001);
+  vec3 overcastClearFallback = mix(clearSky, vec3(clearSkyLum * mix(1.0, 0.72, wState.z)), overcast * 0.82);
   float hasAerial = step(0.0001, max(uAerialFogDensity, 0.0) + max(uAerialMistDensity, 0.0) + dot(uAerialHorizonBase, vec3(1.0)));
   if (hasAerial < 0.5) return overcastClearFallback;
 
@@ -616,31 +644,6 @@ bool waterRawDepthValid(float rawDepth) {
   #else
     return rawDepth >= 0.0 && rawDepth < 0.999999;
   #endif
-}
-
-// Organic domain-warped multi-scale directional wave slope (no corduroy stripes, no chunk resets).
-vec2 evalDirectionalWaveSlope(vec2 worldXZ, float t, float amp, float footprint, out float outVar) {
-  float fBroad = 1.0 - smoothstep(1.6, 7.0, footprint);
-  float fMid = 1.0 - smoothstep(0.45, 2.4, footprint);
-  vec2 warpUv = worldXZ * 0.14 + vec2(t * 0.07, -t * 0.05);
-  float nA = ashfoxValueNoise(warpUv);
-  float nB = ashfoxValueNoise(warpUv * 1.73 + vec2(11.3, 7.9) - vec2(t * 0.06, t * 0.09));
-  vec2 p = worldXZ + vec2(nA - 0.5, nB - 0.5) * 3.8;
-  vec2 d0 = vec2(0.939, 0.342);
-  vec2 d1 = vec2(-0.423, 0.906);
-  vec2 d2 = vec2(-0.788, -0.616);
-  vec2 broad = d0 * (cos(dot(p, d0 * 0.42) - t * 0.95 + nA * 2.2) * 0.44);
-  broad += d1 * (cos(dot(p, d1 * 0.67) - t * 1.28 + nB * 2.4 + 1.7) * 0.36);
-  broad += d2 * (cos(dot(p, d2 * 0.91) - t * 1.54 + (nA - nB) * 1.9 + 3.1) * 0.24);
-  vec2 d3 = vec2(0.574, -0.819);
-  vec2 d4 = vec2(-0.966, 0.259);
-  vec2 d5 = vec2(0.242, 0.970);
-  vec2 mid = d3 * (cos(dot(p, d3 * 1.08) - t * 1.85 + nB * 2.1 + 0.8) * 0.26);
-  mid += d4 * (cos(dot(p, d4 * 1.49) - t * 2.25 + nA * 1.9 + 2.5) * 0.20);
-  mid += d5 * (cos(dot(p, d5 * 1.93) - t * 2.65 + (nA + nB) * 1.5 + 4.3) * 0.14);
-  float scale = amp * 0.022;
-  outVar = (1.0 - fBroad) * 0.010 * amp * amp + (1.0 - fMid) * 0.018 * amp * amp;
-  return (broad * fBroad + mid * fMid * 0.82) * scale;
 }
 
 vec4 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec2 screenUv) {
@@ -776,48 +779,23 @@ void main() {
   // Non-post fallback (no scene depth texture): use vertex depth or the documented 2.5 m constant.
   float fallbackDepthM = uHasDepth > 0.5 ? max(vDepth, 0.0) : 2.5;
   float t = uTime * max(uFlowSpeed, 0.0);
-  float phaseRate = ASHFOX_FLOW_PHASE_RATE;
-  float p0 = fract(t * phaseRate);
-  float p1 = fract(p0 + 0.5);
-  float pBlend = abs(p0 * 2.0 - 1.0);
-
   float distNormFade = 1.0 - smoothstep(ASHFOX_TOKSVIG_DIST_M, ASHFOX_TOKSVIG_FAR_M, dist);
   vec2 worldXZ = vWorldPos.xz;
   float fallUvY = vUv.y * ASHFOX_WATER_UV_METRES;
   float gravStretch = sqrt(max(1.0 + 19.6 * max(fallUvY, 0.0), 1.0));
-  vec2 fallFlowUv = vec2(vUv.x, (fallUvY / (0.85 + 0.22 * gravStretch)) / ASHFOX_WATER_UV_METRES);
-  vec2 baseUv = mix(worldXZ / ASHFOX_WATER_UV_METRES, fallFlowUv, step(0.35, isVert));
-  vec2 flowOffset0 = vFlow * (p0 * 0.55);
-  vec2 flowOffset1 = vFlow * (p1 * 0.55);
-  float waveAmp = max(uWaveHeight, 0.0) * (1.0 - fallMask * 0.35);
-  float chopGain = clamp(uChoppiness / 0.35, 0.35, 2.5);
-  float flowBlend = smoothstep(0.02, 0.14, flowSpd);
-  float footprint = max(length(dFdx(worldXZ)), length(dFdy(worldXZ)));
+  vec2 fallFlowUv = vec2(vUv.x * ASHFOX_WATER_UV_METRES, fallUvY / (0.85 + 0.22 * gravStretch));
+  float fallBlend = smoothstep(0.25, 0.65, isVert);
+  vec2 samplePosM = mix(worldXZ, fallFlowUv, fallBlend);
+  float footprint = max(length(dFdx(samplePosM)), length(dFdy(samplePosM)));
   float fineFade = 1.0 - smoothstep(0.05, 0.34, footprint);
-  float gain = distNormFade * waveAmp * chopGain * 0.20 * fineFade;
-  mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
-  vec2 uvA = mix(baseUv * turn, baseUv, flowBlend);
-  vec2 advA = flowOffset0 * flowBlend;
-  vec2 advB = flowOffset1 * flowBlend;
-  vec3 nA = sampleRipple(uvA * 1.45 - advA + vec2(t * 0.015, -t * 0.011), gain);
-  vec2 uvB = mix(turn * baseUv * 2.37, baseUv * 1.85, flowBlend) - advB;
-  float detailWeight = (1.0 - smoothstep(ASHFOX_TOKSVIG_DIST_M * 0.35, ASHFOX_TOKSVIG_DIST_M * 1.25, dist)) * fineFade;
-  vec3 nB = detailWeight > 0.002
-    ? sampleRipple(uvB + vec2(-t * 0.013, t * 0.018) + vec2(0.37, 0.61), gain)
-    : vec3(0.0, 1.0, 0.0);
-  nA.xz = mix(turn * nA.xz, nA.xz, flowBlend);
-  nB.xz = mix(nB.xz * turn, nB.xz, flowBlend);
-  vec3 tangN = normalize(mix(nA, nB, mix(0.38, pBlend, flowBlend) * detailWeight));
-  float waveVar = (1.0 - fineFade) * 0.032 * waveAmp * waveAmp;
-  if (isVert < 0.35) {
-    float dirVar = 0.0;
-    vec2 dirSlope = evalDirectionalWaveSlope(worldXZ, t, waveAmp * clamp(chopGain * 0.85, 0.55, 1.65), footprint, dirVar);
-    tangN = normalize(vec3(tangN.x + dirSlope.x, tangN.y, tangN.z + dirSlope.y));
-    waveVar += dirVar;
-  }
+  float waveAmp = max(uWaveHeight, 0.0) * (1.0 - fallMask * 0.35);
+  float chopScale = max(uChoppiness, 0.0) / 0.35;
+  float slopeAmp = waveAmp * chopScale * 0.065;
+  float waveVar = 0.0;
+  vec3 tangN = evalWorldRippleNormal(samplePosM, vFlow, t, slopeAmp, footprint, waveVar);
 
   vec3 N = surfN;
-  if (isVert < 0.35) {
+  if (fallBlend < 0.5) {
     vec3 upRef = abs(surfN.z) < 0.95 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
     vec3 Tvec = normalize(cross(upRef, surfN));
     vec3 Bvec = cross(surfN, Tvec);
@@ -832,7 +810,7 @@ void main() {
   if (rainMask > 0.001) {
     float ripT = uAshfoxRippleTime > 0.0 ? uAshfoxRippleTime : uTime;
     vec3 rainRipN = ashfoxWetRippleNormal(worldXZ, ripT, uRainIntensity, vec2(ASHFOX_WET_RIPPLE_FREQ, ASHFOX_WET_RIPPLE_SPEED));
-    N = normalize(mix(N, rainRipN, clamp(rainMask * 0.20, 0.0, 0.20)));
+    N = normalize(mix(N, rainRipN, rainMask));
   }
 
   float contactDepthM = uHasSceneDepth > 0.5 ? (centerDepthOk > 0.5 ? max(centerSceneZ - vViewZ, 0.0) : 0.0) : fallbackDepthM;
@@ -899,7 +877,7 @@ void main() {
   );
   vec3 sunIrrad = ashfoxSunIrradiance(uSunColor, L.y) * skyAccess * waterCloudTrans;
   float rainOvercast = clamp(uRainIntensity * 0.55 + uWetness * 0.15, 0.0, 0.65);
-  float daylightScale = mix(0.35, 1.0, clamp(uDaylight, 0.0, 1.0));
+  float daylightScale = clamp(uDaylight, 0.0, 1.0);
   vec3 skyIrradBase = length(uSkyIrradiance) > 0.001 ? uSkyIrradiance : mix(uHorizonColor, uSkyColor, 0.5);
   // Keep indirect hemisphere skylight strictly separate from direct cloud-shadow transmittance.
   vec3 ambientIrrad = skyIrradBase * skyAccess * daylightScale * (1.0 - rainOvercast * 0.35);
@@ -920,7 +898,7 @@ void main() {
   }
 
   float reflAccess = ashfoxWaterReflectionAccess(skyAccess);
-  float fresnel = ashfoxSchlickFresnel(max(dot(N, V), 0.0), ASHFOX_FRESNEL_F0, ASHFOX_FRESNEL_MAX);
+  float fresnel = ashfoxSchlickFresnel(max(dot(N, V), 0.0), ASHFOX_WATER_F0);
   vec3 R = reflect(-V, N);
   R.y = max(R.y, 0.0);
   vec3 ssrRgb = vec3(0.0);
@@ -941,10 +919,10 @@ void main() {
   }
   vec3 envMiss = vec3(0.0);
   if (ssrConf < 0.999) {
-    envMiss = ashfoxWaterReflectionMiss(vWorldPos, R, sampleEnvReflection(R));
+    envMiss = ashfoxWaterReflectionMiss(vWorldPos, R, sampleEnvReflection(R)) * reflAccess;
   }
   vec3 refl = mix(envMiss, ssrRgb, ssrConf);
-  float reflWeight = clamp(fresnel * reflAccess, 0.0, 0.98);
+  float reflWeight = clamp(fresnel, 0.0, 1.0);
 
   vec3 wState = evalWaterWeatherState();
   float clearSkyGate = waterCloudTrans * (1.0 - rainOvercast * 0.85) * (1.0 - wState.y * 0.92);
@@ -971,16 +949,17 @@ void main() {
   float surfaceAlpha;
   vec3 col;
   if (uHasSceneDepth > 0.5) {
-    surfaceAlpha = ashfoxWaterSurfaceAlpha(transmit, reflWeight, ASHFOX_WATER_MIN_ALPHA);
+    surfaceAlpha = ashfoxWaterSurfaceAlpha(transmit, reflWeight, 0.0);
     col = ashfoxWaterComposite(body, refl, transmit, reflWeight, surfaceAlpha, 1.0);
   } else {
     float bodyOpacity = 1.0 - min(transmit.r, min(transmit.g, transmit.b));
     float f = clamp(reflWeight, 0.0, 1.0);
-    surfaceAlpha = clamp(bodyOpacity + f * (1.0 - bodyOpacity), ASHFOX_WATER_MIN_ALPHA, 0.98);
+    surfaceAlpha = clamp(bodyOpacity + f * (1.0 - bodyOpacity), 0.0, 1.0);
     col = (refl * f + body * (1.0 - f)) / max(surfaceAlpha, 0.001);
   }
 
-  float effRough = clamp(sqrt(ASHFOX_WATER_ROUGHNESS * ASHFOX_WATER_ROUGHNESS + waveVar), ASHFOX_WATER_ROUGHNESS, 0.42);
+  float waterR2 = ASHFOX_WATER_ROUGHNESS * ASHFOX_WATER_ROUGHNESS;
+  float effRough = clamp(sqrt(sqrt(waterR2 * waterR2 + waveVar)), ASHFOX_WATER_ROUGHNESS, 0.42);
   float spec = ashfoxGgxToksvigSpec(N, V, L, effRough, dist, vec2(ASHFOX_TOKSVIG_DIST_M, ASHFOX_TOKSVIG_ROUGHNESS_GAIN));
   // Single Fresnel-weighted microfacet solar glint gated to exact zero when occluded or overcast.
   float sunGlintGate = clamp(clearSkyGate * (1.0 - wState.y), 0.0, 1.0);

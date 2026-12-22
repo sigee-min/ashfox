@@ -84,9 +84,8 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     use bevy::light::atmosphere::ScatteringMedium as Med;
     use bevy::light::{Atmosphere as Atmo, AtmosphereEnvironmentMapLight as AEnv};
     use bevy::light::{DirectionalLight as Dir, EnvironmentMapLight as EMap, GlobalAmbientLight};
-    use bevy::pbr::{
-        DistanceFog, FogFalloff::Exponential, MeshMaterial3d as Mm, StandardMaterial as Sm,
-    };
+    use bevy::pbr::{DistanceFog, FogFalloff::Exponential, MaterialExtension as _};
+    use bevy::pbr::{MeshMaterial3d as Mm, StandardMaterial as Sm};
     use bevy::state::{app::*, state::NextState, state_scoped::DespawnOnExit};
     use bevy::{MinimalPlugins, app::*, asset::*, camera::Exposure, color::*, ecs::*};
     use bevy::{gltf::GltfMaterial as Gm, image::Image, material::AlphaMode as Am};
@@ -305,6 +304,16 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     a.update();
     let w = a.world();
     assert!(w.get::<EMap>(cam).is_none() && w.get::<AEnv>(cam).is_none());
+    use AshfoxSurfaceClass as Sc;
+    let c = classify_surface_class;
+    let ok = c("world_water", Am::Blend) == Sc::Water
+        && c("world_window_glass_unlit", Am::Blend) == Sc::Glass
+        && c("world_voxel_terrain_pbr", Am::Opaque) == Sc::Standard
+        && c("world_leaf_block", Am::Mask(0.5)) == Sc::Standard;
+    let (al, f) = (1.0 - (1.0 - GLASS_PANE_ALPHA as f32) * 0.96, 0.04_f32);
+    let (s, d) = (0.8 * f + 1.2 * al, 0.3 * (1.0 - al));
+    let m = (AshfoxGlassExtension::alpha_mode() == Some(Am::Premultiplied)) as u8 as f32;
+    assert!(ok && (s * (m + (1.0 - m) * al) + d - (s + d)).abs() < 1e-6);
     let cache = w.resource::<AshfoxMaterialCache>();
     let med = cache.medium_handle(&hk).unwrap().id();
     a.world_mut().resource_mut::<NextState<_>>().set(Idle);

@@ -9,7 +9,6 @@ import {
   applyWaterEnvMap,
   applyWaterUniformConfig,
   createAshfoxWaterMaterial,
-  extractWaterRippleMap,
   waterMaterialForGeometry,
 } from './worldWater';
 import { createAshfoxUnderwaterController, type WaterGridBounds } from './worldUnderwater';
@@ -661,7 +660,6 @@ function createWaterRegistryInternal(opts: {
       if (shader.isShaderMaterial && shader.uniforms?.uIsUnderwater) activeMats.add(shader);
     } else if (hasMeshes) {
       const groups = groupMeshesByBody(meshes, exportedCfg);
-      const sharedRipple = extractWaterRippleMap(meshes);
       for (const [bodyIndex, group] of groups) {
         const cfg = group.cfg ?? { bodyIndex };
         const resolved = resolveWaterBody(opts.waterBodies, cfg);
@@ -687,13 +685,6 @@ function createWaterRegistryInternal(opts: {
         const { surface, variants } = entry;
         applyWaterUniformConfig(surface.uniforms, cfg, resolved, opts.worldFlowSpeed);
         surface.uniforms.uTime!.value = time.value;
-        if (!surface.uniforms.uRippleMap!.value) {
-          const tex = extractWaterRippleMap(group.meshes) ?? sharedRipple;
-          if (tex) {
-            surface.uniforms.uRippleMap!.value = tex;
-            surface.uniforms.uHasRippleMap!.value = 1;
-          }
-        }
         for (const mesh of group.meshes) {
           const isCascade = Boolean(
             (mesh.userData as { ashfoxIsCascadeWater?: boolean }).ashfoxIsCascadeWater,

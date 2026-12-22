@@ -589,7 +589,7 @@ registerTest(
       `vec4(ashfoxPostWaterFresnel(1.0), ashfoxPostWaterFresnel(0.2), ashfoxPostWaterFresnel(0.0), ashfoxPostStormEnvRadiance(vec3(0.0, 1.0, 0.0), vec3(2.0), vec3(2.0), 0.0, 0.0, 1.0, 0.02).r)`,
       `vec4(ashfoxPostStormEnvRadiance(vec3(0.0, 0.5, 0.866), vec3(0.001), vec3(0.0004), 0.78, 0.36, 0.0, 0.02).b, ashfoxPostStormEnvRadiance(vec3(0.0, -0.5, 0.866), vec3(2.0), vec3(2.0), 0.0, 0.0, 1.0, 0.02).r, ashfoxPostComposite(vec3(1.0), vec3(0.0), 1.0, vec3(3.0), 1.0, vec3(0.0), 1.0, 0.0, 0.0, 0).r, 1.0)`,
     ];
-    const pomGlsl = emitGlslCore('noise', 'surface', 'terrainPom');
+    const pomGlsl = emitGlslCore('noise', 'surface', 'terrainCrevice', 'terrainPom');
     const deformFn = readRepo('packages/library/sdk/three/adapters/v185/shaders/post.glsl').match(
       /vec3 ashfoxDeformOffset[\s\S]*?\n\}/,
     )![0];
@@ -711,7 +711,8 @@ registerTest(
         p6![1]! > p6![0]! &&
         Math.abs(p6![2]! - 1) < 1e-5 &&
         Math.abs(p6![3]! - 2) < 1e-4 &&
-        p7![0]! > 0.08 &&
+        p7![0]! > 0.001 &&
+        p7![0]! < 0.01 &&
         Math.abs(p7![1]! - 0.56) < 1e-3 &&
         p7![2] === 1,
     );

@@ -247,7 +247,6 @@ fn main() {
             ..Default::default()
         },
         bevy::world_serialization::WorldSerializationPlugin,
-        AshfoxPlugins,
         RenderPlugin {
             synchronous_pipeline_compilation: true,
             ..Default::default()
@@ -259,6 +258,7 @@ fn main() {
         CorePipelinePlugin,
         GltfPlugin::default(),
         PbrPlugin::default(),
+        AshfoxPlugins,
     ));
     app.finish();
     app.cleanup();

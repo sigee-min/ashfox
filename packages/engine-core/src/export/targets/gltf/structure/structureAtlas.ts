@@ -1,3 +1,4 @@
+import { getArtDirectionMaterial } from '../../../../../../../packages/library/sdk/spec/artDirection';
 import {
   appendQuadBounds,
   appendPackedBounds,
@@ -67,6 +68,7 @@ interface LayerDrawSource {
 type PackableSource = LayerDrawSource & { readonly slice: StructureSlice };
 
 const STRUCT_ATLAS_PAD = 1;
+const DEFAULT_DIELECTRIC_ROUGHNESS = getArtDirectionMaterial('roof_slate').roughness;
 
 // Cap subdivision per layer before allocating streams. Each expanded quad
 // needs 44 doubles and six indices in the builder, another 50 numbers on
@@ -102,7 +104,7 @@ const extractSlice = (
         base,
         mr,
         normal: tex.pbr?.normal,
-        roughness: tex.pbr?.roughness ?? 0.88,
+        roughness: tex.pbr?.roughness ?? DEFAULT_DIELECTRIC_ROUGHNESS,
         metallic: tex.pbr?.metallic ?? 0,
         pomDepthM: mr ? (tex.pbr?.pomDepthM ?? 0) : 0,
         tiles: tex.surfaceTiles,

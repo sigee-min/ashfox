@@ -203,6 +203,7 @@ name = "ashfox-bevy-streaming"
 version = "0.1.0"
 dependencies = [
  "ashfox-bevy-foundation",
+ "ashfox-bevy-look",
  "bevy",
  "serde",
  "serde_json",

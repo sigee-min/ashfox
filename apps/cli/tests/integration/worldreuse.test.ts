@@ -105,16 +105,16 @@ const checkWaterScope = async ({ assets, browser, shot }: Capture): Promise<void
   const result = (await browser.evaluate(
     `WorldTextureTest.verifyWaterScopeTextureDisposal(${args.map((arg) => JSON.stringify(arg)).join(', ')})`,
   )) as WaterResult;
-  assert.equal(result.hasRipple, true, 'water world must borrow an exported ripple normalMap');
+  assert.equal(result.hasRipple, false, 'analytic water must not bind a baked ripple normalMap');
   assert.equal(
     result.disposedDuringReuse,
     0,
-    'ordinary multi-view capture must not dispose the borrowed ripple texture',
+    'ordinary multi-view capture must not dispose owned water resources',
   );
   assert.equal(
     result.disposedAfterScopeChange,
     1,
-    'replacing a water-containing scope must dispose the borrowed ripple texture',
+    'replacing a water-containing scope must dispose owned water resources',
   );
   checkWaterPngParity(result);
 };

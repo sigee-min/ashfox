@@ -38,10 +38,8 @@ const WATER_TUNING_DATA = {
   defaultCausticsStrength: 0.45,
   defaultGodRayStrength: 0.35,
   defaultUnderwaterClarity: 0.75,
-  ior: 1.33,
+  ior: 1.333,
   uvMetres: 8,
-  ripplePx: 128,
-  normalScale: 0.45,
   roughness: 0.06,
   baseColor: rgb(0.033, 0.171, 0.262),
   baseAlphaFallback: 0.78,
@@ -74,8 +72,6 @@ const WATER_TUNING_DATA = {
   flowAcrossFreq: 1.85,
   streakAlongFreq: 0.22,
   streakAcrossFreq: 2.4,
-  fresnelF0: 0.02, // Schlick normal-incidence reflectance of air/water (IOR 1.33)
-  fresnelMax: 0.96, // Grazing Schlick reflectance ceiling (no artificial 0.72 cap)
   minSurfaceAlpha: 0.06, // Alpha floor keeping clear shallows transparent over the bed
   extinctionPerMeter: rgb(0.62, 0.28, 0.24),
   marineExtinctionPerMeter: rgb(0.48, 0.072, 0.032),
@@ -132,8 +128,7 @@ export function waterShaderValues(t: WaterTuningSpec = WORLD_WATER_TUNING) {
     FALL_VERT_MAX: t.fallVertMax,
     DEFAULT_CAUSTICS_STRENGTH: t.defaultCausticsStrength,
     DEFAULT_GOD_RAY_STRENGTH: t.defaultGodRayStrength,
-    FRESNEL_F0: t.fresnelF0,
-    FRESNEL_MAX: t.fresnelMax,
+    WATER_F0: ((t.ior - 1) / (t.ior + 1)) ** 2,
     WATER_MIN_ALPHA: t.minSurfaceAlpha,
     WATER_ROUGHNESS: t.roughness,
     WATER_EXTINCTION_RGB: t.extinctionPerMeter,

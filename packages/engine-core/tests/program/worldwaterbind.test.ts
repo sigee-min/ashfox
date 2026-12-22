@@ -648,7 +648,7 @@ registerTest(
       { label: 'water-bind', glsl, main: probeSwitch(probes), count: probes.length },
       {
         label: 'depth',
-        glsl: emitGlslCore('noise', 'surface', 'terrainPom'),
+        glsl: emitGlslCore('noise', 'surface', 'terrainCrevice', 'terrainPom'),
         main: probeSwitch(dsProbes),
         count: 4,
       },
@@ -674,7 +674,9 @@ registerTest(
           readShd('worldPom.glsl').split('// @section arr_physical_frag')[0]!,
         ) &&
         !readShd('worldWater.frag.glsl').includes('chromaBed') &&
-        !readShd('post.glsl').split('// @section gtaoFrag')[0]!.includes('uWetTuning.z'),
+        !readShd('post.glsl')
+          .split('// @section gtaoFrag')[0]!
+          .match(/ashfoxWetSurfaceRoughness\([\s\S]*?0\.02\s*\)/),
       'legacy wet floor override, double shadow/flatten, and cyan bed gain deleted',
     );
     assert.ok(Math.abs(rows![0]![2] - rows![1]![2]) > 0.5);

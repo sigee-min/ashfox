@@ -98,6 +98,9 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
         } else if (mode) {
           probeScene.remove(sphere); probeScene.add(opaque); atmo.prepareRoot(probeScene);
           const reflScene = new THREE.Scene(); reflScene.add(sphere); atmo.prepareRoot(reflScene);
+          const farCam = new THREE.PerspectiveCamera(40, 1, 0.1, 200), farO = new THREE.Scene(), farR = new THREE.Scene();
+          const fGeo = new THREE.PlaneGeometry(80, 80), fOM = new THREE.Mesh(fGeo, opaque.material), fRM = new THREE.Mesh(fGeo, sphere.material);
+          fOM.position.z = fRM.position.z = -50; farO.add(fOM); farR.add(fRM); farO.fog = farR.fog = scene.fog; atmo.prepareRoot(farO); atmo.prepareRoot(farR);
           cam.position.set(0, 4, 0);
           const sky = (tx: number, ty: number, tz: number) => { cam.lookAt(tx, ty, tz); cam.updateMatrixWorld(true); atmo.updateStill(cam); const r = readCenter(scene, cam); return [Math.max(...r) - Math.min(...r), Math.max(...r)] as const; };
           const env0 = scene.environment, id = mode === 'noon' ? 0 : 1;
@@ -106,12 +109,15 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
             atmo.setStage(stage, { weatherMultiplier: w, bake: true });
             if (scene.environment !== env0) rainEnvReused = false;
             atmo.setWetness({ rainIntensity: rain, surfaceWetness: 0 });
-            probeScene.environment = reflScene.environment = scene.environment;
+            probeScene.environment = reflScene.environment = farO.environment = farR.environment = scene.environment;
+            farO.fog = farR.fog = scene.fog; atmo.updateStill(farCam);
             const oRgb = readCenter(probeScene, probeCam), rRgb = readCenter(reflScene, probeCam);
+            const fORgb = readCenter(farO, farCam), fRRgb = readCenter(farR, farCam);
             atmo.setWetness({ rainIntensity: rain, surfaceWetness: rain });
             const sd = atmo.getSunDirection();
-            rainCycle.push([id, w, (scene.fog as THREE.FogExp2).density, atmo.getWaterEnv().aerial?.uAerialFogDensity.value ?? -1, sky(0, 40, -60)[0], sky(0, 6, -60)[0], sky(sd.x * 60, Math.max(10, sd.y * 60), sd.z * 60)[1], ...oRgb, ...rRgb]);
+            rainCycle.push([id, w, (scene.fog as THREE.FogExp2).density, atmo.getWaterEnv().aerial?.uAerialFogDensity.value ?? -1, sky(0, 40, -60)[0], sky(0, 6, -60)[0], sky(sd.x * 60, Math.max(10, sd.y * 60), sd.z * 60)[1], ...oRgb, ...rRgb, ...fORgb, ...fRRgb]);
           }
+          fGeo.dispose();
           if (mode === 'noon') {
             atmo.setStage(stage, { weatherMultiplier: 1.8, bake: true });
             atmo.setWetness({ rainIntensity: 1, surfaceWetness: 0 });
@@ -240,12 +246,17 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
       `${label} contrast=${c}`,
     );
     if (id === 0) {
-      const [dryO, hvyO, recO] = [dry!.slice(7, 10), heavy!.slice(7, 10), rec!.slice(7, 10)];
-      const [dryR, hvyR, recR] = [dry!.slice(10, 13), heavy!.slice(10, 13), rec!.slice(10, 13)];
+      const [sO, sR, sFO, sFR] = [7, 10, 13, 16].map((i) =>
+        [dry!, heavy!, rec!].map((r) => r.slice(i, i + 3)),
+      );
       assert.ok(heavy![6]! <= dry![6]!, 'heavy rain bounds solar clipping');
-      assert.ok(chroma(hvyO) < chroma(dryO) && near(recO, dryO), `opaque ${hvyO}/${dryO}/${recO}`);
-      assert.ok(chroma(hvyR) < chroma(dryR) && near(recR, dryR), `refl ${hvyR}/${dryR}/${recR}`);
-      assert.ok(near(result.rainRestore.opaqueRgb, hvyO), `restore rain ${hvyO}`);
+      assert.ok(
+        near(sO![1]!, sO![0]!) && near(sO![2]!, sO![0]!) && near(sR![1]!, sR![0]!),
+        `near ${sO}/${sR}`,
+      );
+      assert.ok(chroma(sFO![1]!) < chroma(sFO![0]!) && near(sFO![2]!, sFO![0]!), `farO ${sFO}`);
+      assert.ok(chroma(sFR![1]!) < chroma(sFR![0]!) && near(sFR![2]!, sFR![0]!), `farR ${sFR}`);
+      assert.ok(near(result.rainRestore.opaqueRgb, sO![1]!), `restore rain ${sO![1]}`);
     }
   }
   for (const [patch, fog, sky] of [

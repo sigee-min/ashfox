@@ -54,12 +54,11 @@ export const POST_SCENE_BLOOM_WHITE = 1.0 as const;
 export const POST_SCENE_BLOOM_KNEE = 0.25 as const;
 export const POST_SCENE_BLOOM_THRESHOLD = POST_SCENE_BLOOM_WHITE + POST_SCENE_BLOOM_KNEE;
 
-/** Closed numeric bounds for look_preset film grade and wet mineral roughness controls. */
+/** Closed numeric bounds for look_preset film grade controls. */
 export const POST_FILM_GRADE_LIMITS = Object.freeze({
   saturation: Object.freeze([0, 2] as const),
   shadowFade: Object.freeze([0, 1] as const),
   highlightFade: Object.freeze([0, 1] as const),
-  wetRoughnessFloor: Object.freeze([0, 1] as const),
 });
 
 export interface PostFilmGrade {
@@ -68,7 +67,6 @@ export interface PostFilmGrade {
   readonly saturation: number;
   readonly shadowFade: number;
   readonly highlightFade: number;
-  readonly wetRoughnessFloor: number;
 }
 
 export const POST_CONTRACT_VERSION = 1 as const;

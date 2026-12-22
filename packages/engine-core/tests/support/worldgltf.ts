@@ -55,13 +55,12 @@ export const validateChunk = async (bundle: Bundle, chunk: Bundle['chunks'][numb
     expectedUris.map((uri) => [uri, undefined]),
   );
   const extra = doc.images.slice(n);
-  assert.ok(extra.every((i) => i.name === 'water_ripple_normal' && i.bufferView !== undefined));
+  assert.equal(extra.length, 0, 'analytic water must not embed a baked ripple normal map');
   assert.deepEqual(doc.samplers, [
     { magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 },
     { magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 },
     { magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 },
     { magFilter: 9728, minFilter: 9986, wrapS: 33071, wrapT: 33071 },
-    ...(extra.length > 0 ? [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }] : []),
   ]);
   const codes = rep.issues.messages.map((m) => m.code);
   assert.ok(!codes.includes('IO_ERROR') && !codes.includes('IMAGE_NPOT_DIMENSIONS'), `${codes}`);

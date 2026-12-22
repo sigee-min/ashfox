@@ -240,6 +240,9 @@ pub mod render {
         WORLD_TERRAIN_ARRAYS_FILE, WorldDeliveryError, WorldDeliveryLimits, WorldDeliveryReader,
         parse_world_delivery,
     };
+    use ashfox_bevy_look::AshfoxLookRegistry;
+    use ashfox_bevy_look::materials::WET_SHADER_WGSL;
+    use ashfox_bevy_look::wet_material::{AshfoxWetParams, AshfoxWetnessState};
     use bevy::app::{App, Update};
     use bevy::asset::io::AssetSourceId;
     use bevy::asset::{Asset, AssetServer, Assets, Handle, RenderAssetUsages, uuid_handle};
@@ -265,6 +268,7 @@ pub mod render {
     use bevy::render::renderer::RenderDevice;
     use bevy::shader::{Shader, ShaderRef};
     use bevy::tasks::block_on;
+    use bevy::time::Time;
     use serde_json::Value;
     use std::collections::HashMap;
     use std::path::Path;
@@ -280,14 +284,19 @@ pub mod render {
     const MODE_SCATTER: u32 = 2;
     const MODE_SCATTER_EMISSIVE: u32 = 3;
 
-    const TERRAIN_ARRAY_WESL: &str = r#"
+    const TERRAIN_CREVICE_WGSL: &str = include_str!("terrain_crevice.wgsl");
+
+    const TERRAIN_ARRAY_HEADER: &str = r#"
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
+    mesh_view_bindings::{view, lights},
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
     pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT,
 };
+"#;
 
+    const TERRAIN_ARRAY_BODY: &str = r#"
 struct TerrainArrayParams {
     layer_count: u32,
     mode: u32,
@@ -298,6 +307,8 @@ struct TerrainArrayParams {
     _pad1: u32,
     _pad2: u32,
     remap: array<vec4<u32>, 64>,
+    // Packed per source layer: porosity u8 | (puddleAffinity u8 << 8) | (wet << 16) | (hasBasin << 17).
+    layer_meta: array<vec4<u32>, 64>,
 };
 
 struct TerrainChannels {
@@ -305,6 +316,8 @@ struct TerrainChannels {
     roughness: f32,
     metallic: f32,
     ao: f32,
+    height: f32,
+    basin: f32,
     normal_t: vec3<f32>,
 };
 
@@ -313,7 +326,9 @@ struct TerrainChannels {
 @group(3) @binding(102) var terrain_sampler: sampler;
 @group(3) @binding(103) var terrain_mr_arr: texture_2d_array<f32>;
 @group(3) @binding(104) var terrain_normal_arr: texture_2d_array<f32>;
+@group(3) @binding(105) var<uniform> wet_params: AshfoxWetParams;
 
+// Direct uniform indexing avoids passing 1 KiB `array<vec4<u32>, 64>` by value (breaks Metal alpha discard).
 fn remap_layer(src: u32) -> i32 {
     let clamped = min(src, 255u);
     let vec_val = terrain_params.remap[clamped / 4u];
@@ -329,6 +344,20 @@ fn remap_layer(src: u32) -> i32 {
     return i32(min(packed, max(terrain_params.layer_count, 1u) - 1u));
 }
 
+fn read_layer_meta(src: u32) -> u32 {
+    let clamped = min(src, 255u);
+    let vec_val = terrain_params.layer_meta[clamped / 4u];
+    let lane = clamped % 4u;
+    var packed = vec_val.x;
+    if lane == 1u {
+        packed = vec_val.y;
+    } else if lane == 2u {
+        packed = vec_val.z;
+    } else if lane == 3u {
+        packed = vec_val.w;
+    }
+    return packed;
+}
 // Single channel-unpacking entry point so changing array packing updates one function.
 fn sample_terrain_channels(
     uv: vec2<f32>,
@@ -344,6 +373,8 @@ fn sample_terrain_channels(
         clamp(mr.g, 0.04, 1.0),
         mr.b,
         clamp(mr.r, 0.0, 1.0),
+        clamp(mr.a, 0.0, 1.0),
+        clamp(norm.a, 0.0, 1.0),
         norm.xyz * 2.0 - vec3<f32>(1.0),
     );
 }
@@ -368,6 +399,17 @@ fn fragment(
 ) -> FragmentOutput {
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     let wn = normalize(in.world_normal);
+    var surf_height = 0.5;
+    var surf_basin = 0.0;
+    var surf_ao = 1.0;
+    var vert_ao = 1.0;
+    var sky_access = 1.0;
+    var sky_exposure = 1.0;
+    var layer_porosity = wet_params.porosity;
+    var layer_affinity = 0.0;
+    var layer_has_basin = 0.0;
+    var layer_is_wet = 1.0;
+    var wet_eligible = false;
 
     if terrain_params.mode == 0u {
         let an = abs(wn);
@@ -387,22 +429,39 @@ fn fragment(
         }
         let uv = vec2<f32>(dot(in.world_position.xyz, t_vec), dot(in.world_position.xyz, b_vec));
         var src_layer = 0u;
-        var vert_ao = 1.0;
         @if(VERTEX_UVS_B) {
             src_layer = u32(floor(in.uv_b.y * 255.0 + 0.5));
             vert_ao = clamp(in.uv_b.x, 0.0, 1.0);
         }
+        @if(VERTEX_COLORS) {
+            // `foundation/src/glb.rs` aliases `_SKY_EDGE` (VEC4 U8 norm) as `COLOR_0` on terrain.
+            sky_access = clamp(in.color.x, 0.03, 1.0);
+            sky_exposure = clamp(in.color.y, 0.0, 1.0);
+        }
+        let lmeta = read_layer_meta(src_layer);
+        layer_porosity = f32(lmeta & 255u) / 255.0;
+        layer_affinity = f32((lmeta >> 8u) & 255u) / 255.0;
+        layer_is_wet = select(0.0, 1.0, (lmeta & 65536u) != 0u);
+        layer_has_basin = select(0.0, 1.0, (lmeta & 131072u) != 0u);
         let s = sample_terrain_channels(uv, remap_layer(src_layer), dpdx(uv), dpdy(uv));
-        pbr_input.material.base_color = s.base;
+        let crevice = ashfoxCreviceFactor(s.ao, s.height);
+        let joint_dirt = ashfoxCreviceDirt(crevice);
+        pbr_input.material.base_color = vec4<f32>(s.base.rgb * joint_dirt.x, s.base.a);
         pbr_input.material.base_color = alpha_discard(
             pbr_input.material.flags,
             pbr_input.material.alpha_cutoff,
             pbr_input.material.base_color,
         );
-        pbr_input.material.perceptual_roughness = s.roughness;
+        pbr_input.material.perceptual_roughness = clamp(s.roughness + joint_dirt.y, 0.04, 0.98);
         pbr_input.material.metallic = s.metallic;
+        pbr_input.material.clearcoat = 0.0;
         pbr_input.diffuse_occlusion = vec3<f32>(vert_ao * s.ao);
-        pbr_input.N = normalize(t_vec * s.normal_t.x + b_vec * s.normal_t.y + wn * max(s.normal_t.z, 0.001));
+        // `normalMap.ts` encodes OpenGL tangent space (+Y = image up = -v); `b_vec` follows +v.
+        pbr_input.N = normalize(t_vec * s.normal_t.x - b_vec * s.normal_t.y + wn * max(s.normal_t.z, 0.001));
+        surf_height = s.height;
+        surf_basin = s.basin;
+        surf_ao = s.ao;
+        wet_eligible = layer_is_wet > 0.5;
     } else {
         let grid = vec2<f32>(
             f32(max(terrain_params.grid_cols, 1u)),
@@ -459,8 +518,91 @@ fn fragment(
                     pbr_input.material.emissive.rgb * s.base.rgb * v_tint * terrain_params.emissive_gain,
                     pbr_input.material.emissive.a,
                 );
+            } else {
+                surf_height = s.height;
+                surf_basin = s.basin;
+                wet_eligible = true;
             }
         }
+    }
+
+    var wet_pool = 0.0;
+    let view_dir = normalize(view.world_position - in.world_position.xyz);
+    if wet_eligible {
+        var layer_wp = wet_params;
+        if terrain_params.mode == 0u {
+            // Gate rain strictly by `_SKY_EDGE.y` shelter (cutoff 0.02 matching `WETNESS_TUNING.skyExposureDryCutoff`).
+            let rain_mask = select(
+                0.0,
+                clamp(wet_params.surface_wetness, 0.0, 1.0) * ashfox_wet_smoothstep(0.02, 1.0, sky_exposure),
+                wet_params.surface_wetness > 0.0 && sky_exposure > 0.02,
+            );
+            layer_wp.surface_wetness = rain_mask;
+            layer_wp.porosity = layer_porosity;
+            layer_wp.surf_affinity = layer_affinity;
+            layer_wp.has_basin = layer_has_basin;
+        }
+        let wet_res = ashfox_eval_wet_surface(
+            pbr_input.material.base_color.rgb,
+            pbr_input.material.perceptual_roughness,
+            pbr_input.material.metallic,
+            0.0,
+            pbr_input.material.clearcoat_perceptual_roughness,
+            pbr_input.N,
+            wn,
+            in.world_position.xyz,
+            surf_height,
+            layer_wp,
+        );
+        let aff_gate = select(1.0, ashfox_wet_smoothstep(0.35, 0.65, clamp(layer_affinity, 0.0, 1.0)), terrain_params.mode == 0u);
+        let basin_gate = select(1.0, layer_has_basin, terrain_params.mode == 0u);
+        let joint_pool = basin_gate
+            * aff_gate
+            * ashfox_wet_smoothstep(0.15, 0.85, surf_basin)
+            * ashfoxCreviceWater(layer_wp.surface_wetness, surf_ao, surf_height)
+            * clamp(layer_wp.puddle_coverage, 0.0, 1.0)
+            * ashfox_wet_smoothstep(0.84, 0.96, max(wn.y, 0.0));
+        wet_pool = max(wet_res.pool_mask, joint_pool);
+        pbr_input.material.base_color = vec4<f32>(wet_res.base_color, pbr_input.material.base_color.a);
+        pbr_input.material.perceptual_roughness = min(
+            wet_res.perceptual_roughness,
+            mix(wet_res.perceptual_roughness, ASHFOX_WET_POOL_ROUGHNESS, joint_pool),
+        );
+        pbr_input.material.clearcoat = max(wet_res.clearcoat, joint_pool);
+        pbr_input.material.clearcoat_perceptual_roughness = mix(
+            wet_res.clearcoat_roughness,
+            ASHFOX_WET_POOL_ROUGHNESS,
+            joint_pool,
+        );
+        var wet_n = wet_res.normal;
+        if joint_pool > wet_res.pool_mask {
+            let pn = ashfox_wet_pool_normal(
+                in.world_position.xz,
+                layer_wp.ripple_time,
+                layer_wp.rain_intensity,
+            );
+            wet_n = normalize(mix(wet_n, pn, joint_pool));
+        }
+        pbr_input.N = wet_n;
+        @if(STANDARD_MATERIAL_CLEARCOAT) {
+            pbr_input.clearcoat_N = wet_n;
+        }
+    }
+
+    if terrain_params.mode == 0u {
+        // Keep raw per-texel AO for micro-shadow, cavity diffuse, and specular occlusion so wet joints stay dark.
+        var sun_nl = 1.0;
+        if lights.n_directional_lights > 0u {
+            sun_nl = max(dot(pbr_input.N, lights.directional_lights[0].direction_to_light), 0.0);
+        }
+        let micro_vis = ashfoxMicroShadow(sun_nl, surf_ao);
+        let joint_ao = ashfoxPomCavityAmbient(surf_ao, surf_height, micro_vis);
+        pbr_input.diffuse_occlusion = vec3<f32>(vert_ao * joint_ao * sky_access);
+        pbr_input.specular_occlusion = ashfoxSpecularOcclusion(
+            max(dot(pbr_input.N, view_dir), 0.0),
+            surf_ao,
+            pbr_input.material.perceptual_roughness,
+        ) * sky_access;
     }
 
     var out: FragmentOutput;
@@ -469,10 +611,18 @@ fn fragment(
     } else {
         out.color = pbr_input.material.base_color;
     }
+    let _unused_wet_pool = wet_pool;
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);
     return out;
 }
 "#;
+
+    fn build_terrain_array_shader() -> Shader {
+        let source = format!(
+            "{TERRAIN_ARRAY_HEADER}\n{TERRAIN_CREVICE_WGSL}\n{WET_SHADER_WGSL}\n{TERRAIN_ARRAY_BODY}"
+        );
+        Shader::from_wesl(source, "ashfox_terrain_array.wesl")
+    }
 
     /// GPU uniform payload for [`AshfoxTerrainArrayExtension`].
     #[derive(Clone, Debug, ShaderType)]
@@ -495,6 +645,51 @@ fn fragment(
         pub _pad2: u32,
         /// Compact lookup table mapping logical source atlas slots `0..255` to packed array layers.
         pub remap: [UVec4; 64],
+        /// Packed per-layer wetness metadata (`porosity | affinity<<8 | wet<<16 | has_basin<<17`).
+        pub layer_meta: [UVec4; 64],
+    }
+
+    fn default_layer_meta() -> [UVec4; 64] {
+        // Default: porosity = 0.0, affinity = 0.0, wet = 1, has_basin = 0 (strictly matte until extras arrive).
+        [UVec4::splat(1u32 << 16); 64]
+    }
+
+    fn pack_layer_meta(extras: Option<&GltfMaterialExtras>) -> Option<[UVec4; 64]> {
+        let v = serde_json::from_str::<Value>(extras?.value.as_str()).ok()?;
+        let ta = v.get("ashfoxTerrainArray")?;
+        let has_basin = ta
+            .get("hasBasinPotential")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let layers = ta.get("layers")?.as_array()?;
+        let mut flat = [1u32 << 16; 256];
+        for (i, l) in layers.iter().take(256).enumerate() {
+            let por = l
+                .get("porosity")
+                .and_then(Value::as_f64)
+                .map_or(0.0, |x| x.clamp(0.0, 1.0));
+            let aff = l
+                .get("puddleAffinity")
+                .and_then(Value::as_f64)
+                .map_or(0.0, |x| x.clamp(0.0, 1.0));
+            let wet = l.get("wet").and_then(Value::as_bool).unwrap_or(true);
+            let por_u8 = (por * 255.0).round() as u32;
+            let aff_u8 = (aff * 255.0).round() as u32;
+            flat[i] = por_u8
+                | (aff_u8 << 8)
+                | if wet { 1u32 << 16 } else { 0u32 }
+                | if has_basin { 1u32 << 17 } else { 0u32 };
+        }
+        let mut out = [UVec4::ZERO; 64];
+        for i in 0..64 {
+            out[i] = UVec4::new(
+                flat[i * 4],
+                flat[i * 4 + 1],
+                flat[i * 4 + 2],
+                flat[i * 4 + 3],
+            );
+        }
+        Some(out)
     }
 
     impl TerrainArrayParams {
@@ -537,6 +732,7 @@ fn fragment(
                 _pad1: 0,
                 _pad2: 0,
                 remap,
+                layer_meta: default_layer_meta(),
             }
         }
     }
@@ -557,6 +753,9 @@ fn fragment(
         /// Linear tangent-space normal + basin potential `D2Array` image.
         #[texture(104, dimension = "2d_array")]
         pub normal: Handle<Image>,
+        /// Live wetness, Lekner-Dorf darkening, and macro puddle parameters from `wet.wgsl`.
+        #[uniform(105)]
+        pub wet: AshfoxWetParams,
     }
 
     impl MaterialExtension for AshfoxTerrainArrayExtension {
@@ -800,6 +999,7 @@ fn fragment(
         source_rows: u32,
         format_name: Option<String>,
         cached_mats: HashMap<MaterialCacheKey, Handle<AshfoxTerrainArrayMaterial>>,
+        layer_meta: Option<[UVec4; 64]>,
     }
 
     fn read_asset_bytes(asset_server: &AssetServer, rel: &str) -> Result<Vec<u8>, String> {
@@ -960,10 +1160,8 @@ fn fragment(
             };
             probe.initialized = true;
             if !shaders.contains(&TERRAIN_ARRAY_SHADER_HANDLE)
-                && let Err(err) = shaders.insert(
-                    &TERRAIN_ARRAY_SHADER_HANDLE,
-                    Shader::from_wesl(TERRAIN_ARRAY_WESL, "ashfox_terrain_array.wesl"),
-                )
+                && let Err(err) =
+                    shaders.insert(&TERRAIN_ARRAY_SHADER_HANDLE, build_terrain_array_shader())
             {
                 let msg = format!("Failed registering terrain array WESL shader: {err}");
                 error!("[ashfox-bevy] {msg}");
@@ -992,6 +1190,9 @@ fn fragment(
                 base_color: Color::WHITE,
                 metallic: 1.0,
                 perceptual_roughness: 1.0,
+                // Enable `STANDARD_MATERIAL_CLEARCOAT` shader def; fragment zeroes it on dry/low-affinity layers.
+                clearcoat: 1.0,
+                clearcoat_perceptual_roughness: 0.16,
                 ..Default::default()
             };
             let array_mat = array_mats.add(ExtendedMaterial {
@@ -1001,6 +1202,7 @@ fn fragment(
                     base: base.clone(),
                     mr: mr.clone(),
                     normal: normal.clone(),
+                    wet: AshfoxWetParams::default(),
                 },
             });
             let fallback_std = std_mats.add(default_std);
@@ -1046,6 +1248,19 @@ fn fragment(
             let Some(mode) = material_mode_for_name(&mat_name.0) else {
                 continue;
             };
+            if mode == MODE_TERRAIN
+                && probe.layer_meta.is_none()
+                && let Some(meta) = pack_layer_meta(extras)
+            {
+                probe.layer_meta = Some(meta);
+                for h in probe.cached_mats.values() {
+                    if let Some(mut m) = array_mats.get_mut(h)
+                        && m.extension.params.mode == MODE_TERRAIN
+                    {
+                        m.extension.params.layer_meta = meta;
+                    }
+                }
+            }
             let emissive_gain = if mode == MODE_SCATTER_EMISSIVE {
                 parse_emissive_gain(extras)
             } else {
@@ -1070,26 +1285,35 @@ fn fragment(
                 base_mat.base_color = Color::WHITE;
                 base_mat.metallic = 1.0;
                 base_mat.perceptual_roughness = 1.0;
+                base_mat.clearcoat = 1.0;
+                base_mat.clearcoat_perceptual_roughness = 0.16;
             }
             let (ak, ab) = alpha_mode_key(base_mat.alpha_mode);
             let cache_key = (mode, emissive_gain.to_bits(), base_mat.double_sided, ak, ab);
             let mat = if let Some(cached) = probe.cached_mats.get(&cache_key) {
                 cached.clone()
             } else {
+                let mut params = TerrainArrayParams::with_mode(
+                    &probe.layer_map,
+                    probe.layer_count,
+                    mode,
+                    probe.source_cols,
+                    probe.source_rows,
+                    emissive_gain,
+                );
+                if mode == MODE_TERRAIN
+                    && let Some(meta) = probe.layer_meta
+                {
+                    params.layer_meta = meta;
+                }
                 let created = array_mats.add(ExtendedMaterial {
                     base: base_mat,
                     extension: AshfoxTerrainArrayExtension {
-                        params: TerrainArrayParams::with_mode(
-                            &probe.layer_map,
-                            probe.layer_count,
-                            mode,
-                            probe.source_cols,
-                            probe.source_rows,
-                            emissive_gain,
-                        ),
+                        params,
                         base: base.clone(),
                         mr: mr.clone(),
                         normal: normal.clone(),
+                        wet: AshfoxWetParams::default(),
                     },
                 });
                 probe.cached_mats.insert(cache_key, created.clone());
@@ -1103,6 +1327,37 @@ fn fragment(
         }
     }
 
+    fn sync_terrain_array_wetness_system(
+        probe: Res<TerrainArrayProbe>,
+        wetness: Option<Res<AshfoxWetnessState>>,
+        registry: Option<Res<AshfoxLookRegistry>>,
+        time: Option<Res<Time>>,
+        mut array_mats: Option<ResMut<Assets<AshfoxTerrainArrayMaterial>>>,
+    ) {
+        let Some(ref mut mats) = array_mats else {
+            return;
+        };
+        if probe.cached_mats.is_empty() {
+            return;
+        }
+        let t = time.map_or(0.0, |t| t.elapsed_secs());
+        let wet = wetness.map_or_else(AshfoxWetnessState::default, |w| *w);
+        let plan = registry.as_ref().and_then(|r| r.values().next());
+        for handle in probe.cached_mats.values() {
+            if let Some(mut mat) = mats.get_mut(handle) {
+                if let Some(p) = plan {
+                    mat.extension.wet.apply_state(p, wet, t);
+                } else {
+                    mat.extension.wet.surface_wetness = wet.surface_wetness.clamp(0.0, 1.0);
+                    mat.extension.wet.rain_intensity = wet.rain_intensity.clamp(0.0, 1.0);
+                    mat.extension.wet.puddle_coverage = wet.puddle_coverage.clamp(0.0, 1.0);
+                    mat.extension.wet.ripple_time = t * wet.ripple_rate.max(0.0);
+                    mat.extension.wet.storm = mat.extension.wet.rain_intensity;
+                }
+            }
+        }
+    }
+
     /// Registers the terrain array resource and auto-binder during plugin `build`.
     ///
     /// `MaterialPlugin` is wired in [`finish_terrain_array_render`] so it works even when
@@ -1110,17 +1365,21 @@ fn fragment(
     pub fn register_terrain_array_render(app: &mut App) {
         app.init_resource::<TerrainArrayProbe>()
             .init_resource::<TerrainArrayLoadState>()
-            .add_systems(Update, auto_bind_terrain_arrays_system);
+            .add_systems(
+                Update,
+                (
+                    auto_bind_terrain_arrays_system,
+                    sync_terrain_array_wetness_system,
+                ),
+            );
     }
 
     /// Registers `MaterialPlugin` and the embedded WESL shader once `RenderApp` exists.
     pub fn finish_terrain_array_render(app: &mut App) {
         if let Some(mut shaders) = app.world_mut().get_resource_mut::<Assets<Shader>>()
             && !shaders.contains(&TERRAIN_ARRAY_SHADER_HANDLE)
-            && let Err(err) = shaders.insert(
-                &TERRAIN_ARRAY_SHADER_HANDLE,
-                Shader::from_wesl(TERRAIN_ARRAY_WESL, "ashfox_terrain_array.wesl"),
-            )
+            && let Err(err) =
+                shaders.insert(&TERRAIN_ARRAY_SHADER_HANDLE, build_terrain_array_shader())
         {
             error!("[ashfox-bevy] Failed registering terrain array WESL shader: {err}");
         }

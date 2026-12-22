@@ -19,8 +19,8 @@ export const DEFAULT_WETNESS_STATE: AshfoxWetnessState = Object.freeze({
 export const WETNESS_TUNING = Object.freeze({
   porosityDarkening: 0.42,
   roughnessDrop: 0.65,
-  minWetRoughness: 0.08,
-  wetRoughnessFloor: 0.12,
+  minWetRoughness: 0.04,
+  wetRoughnessFloor: 0.04,
   normalFlatten: 0.7,
   wetSaturationRain: 0.4,
   puddleThreshold: 0.55,

@@ -522,7 +522,7 @@
       "cognitive": 29
     },
     "packages/library/sdk/three/core/worldAtmo.ts::createAshfoxWorldAtmosphere": {
-      "lines": 659,
+      "lines": 649,
       "cognitive": 173
     },
     "packages/library/sdk/three/core/worldAtmoMaterials.ts::bindAerialWorldMaterial": {
@@ -580,7 +580,7 @@
       "cognitive": 103
     },
     "packages/library/sdk/three/core/worldWaterMount.ts::createWaterRegistryInternal": {
-      "cognitive": 77
+      "cognitive": 67
     },
     "packages/library/sdk/three/core/worldWaterMount.ts::mountAshfoxWorldWater": {
       "cognitive": 37

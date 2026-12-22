@@ -11,7 +11,6 @@ import {
   type TerrainTilePx,
 } from '../../../../settings';
 import type { GltfMaterial } from '../contract';
-import type { GltfBinaryWriter } from '../mesh/binary';
 import { compileWorkspaceSprite } from '../../../../compiler/directory/sprite';
 import { packSurfaceAtlas, type TerrainPbrAtlas, type WorldAtlasPng } from './worldAtlasCustom';
 import type { WorldBoxCollider } from '../../../../compiler/world/contract';
@@ -283,7 +282,10 @@ export const buildWorldManifestJson = (
     water: resolvedProduct.water,
     waterFlowSpeed,
     crossings: product.crossings,
-    bridges: product.bridges.map(({ profile, ...bridge }) => ({ ...bridge, style: profile.kit })),
+    bridges: product.bridges.map(({ profile, ...bridge }) => ({
+      ...bridge,
+      style: profile.kit,
+    })),
     pois: product.pois,
     landmarks: product.landmarks,
     zones: product.zones,
@@ -349,7 +351,6 @@ export const chunkTextureSlotLayout = (includeNormal: boolean) => {
  */
 export const buildChunkMaterials = (
   world: WorldProduct,
-  writer: GltfBinaryWriter,
   waterBodies: readonly WaterBodyMaterialPlan[],
   waterOverride: AshfoxSettingsOverride['water'] | undefined,
   aoStrength: number = DEFAULT_ASHFOX_SETTINGS.world.aoStrength,
@@ -360,22 +361,14 @@ export const buildChunkMaterials = (
   surface: ReturnType<typeof sourceTable>;
   terrainTilePx: TerrainTilePx;
   waterBodyMats: ReturnType<typeof appendWaterMaterialIndices>;
-  water: ReturnType<typeof buildWaterMaterialSlots> | null;
 } => {
   const slots = chunkTextureSlotLayout(includeNormal);
   const materials: GltfMaterial[] = [
     buildTerrainPbrMaterial(world, aoStrength, true, undefined, slots.aoLut, terrainTilePx),
   ];
-  // Water owns image/texture directly after shared terrain/flora maps, and sampler index 4.
-  const waterIdx = slots.mediaCount;
-  const waterSamplerIdx = 4;
   const water =
     waterBodies.length > 0
       ? buildWaterMaterialSlots(
-          writer,
-          waterIdx,
-          waterSamplerIdx,
-          waterIdx - 1,
           waterOverride?.flowSpeed ?? DEFAULT_ASHFOX_SETTINGS.water.flowSpeed,
           waterOverride?.clarity !== undefined,
           world.water,
@@ -383,7 +376,12 @@ export const buildChunkMaterials = (
         )
       : null;
   const waterBodyMats = appendWaterMaterialIndices(materials, water);
-  return { materials, waterBodyMats, water, terrainTilePx, surface: sourceTable(world) };
+  return {
+    materials,
+    waterBodyMats,
+    terrainTilePx,
+    surface: sourceTable(world),
+  };
 };
 
 export { buildWorldWindowMaterial, type WorldWindowTone } from './worldWindowLod';

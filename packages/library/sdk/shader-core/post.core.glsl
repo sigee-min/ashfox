@@ -90,13 +90,13 @@ float ashfoxPostSsrWeight(
   float r = clamp(roughness, 0.0, 1.0);
   float p = clamp(puddleCoverage, 0.0, 1.0);
   float m = clamp(reflectMask, 0.0, 1.0);
-  float gloss = smoothstep(0.58, 0.08, r);
-  gloss *= gloss;
+  // Linear roughness attenuation reaching zero at the dry diffuse bound (0.78) without squaring.
+  float gloss = 1.0 - saturate(r / 0.78);
   float nfF0 = mix(0.04, 0.0203732, m);
   float nfOneMinus = saturate(1.0 - cosTheta);
-  float nfF = nfF0 + (1.0 - nfF0) * pow(nfOneMinus, 5.0);
-  float nfBase = max(gloss * 0.55 * (1.0 - step(0.58, r)), m * 0.9);
-  float nonFilmW = saturate(nfBase * (0.22 + 0.78 * saturate(nfF * 3.5)));
+  float nfOneMinus2 = nfOneMinus * nfOneMinus;
+  float nfF = nfF0 + (1.0 - nfF0) * nfOneMinus2 * nfOneMinus2 * nfOneMinus;
+  float nonFilmW = saturate(max(gloss, m) * nfF);
   if (p <= 0.0) {
     return nonFilmW;
   }
@@ -152,10 +152,10 @@ vec3 ashfoxPostStormEnvRadiance(
   vec3 desat = mix(baseSky, ashfoxVec3(skyLum), s * 0.85);
   vec3 dayOvercast = mix(desat, ashfoxVec3(skyLum * mix(0.88, 0.62, cov)), s * 0.45);
   float nightStorm = s * (1.0 - day);
-  vec3 stormGlow = mix(
-    vec3(0.085, 0.088, 0.095),
-    vec3(0.16, 0.165, 0.178),
-    smoothstep(0.0, 0.45, h)
+  vec3 stormGlow = vec3(
+    mix(0.0008, 0.0018, smoothstep(0.0, 0.45, h)),
+    mix(0.0012, 0.0026, smoothstep(0.0, 0.45, h)),
+    mix(0.0024, 0.0048, smoothstep(0.0, 0.45, h))
   );
   vec3 liveSky = mix(dayOvercast, max(dayOvercast, stormGlow), nightStorm * 0.9);
   float groundDim = mix(0.28, 1.0, smoothstep(-0.15, 0.15, worldReflDir.y));

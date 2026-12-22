@@ -267,7 +267,11 @@ const buildHorizonScene = (
   proxy: TowerProxyGltf | null,
 ): { readonly nodes: GltfNode[]; readonly meshes: GltfMesh[] } => {
   const meshes: GltfMesh[] = [
-    { name, primitives: [prim], extras: { ashfoxRole: 'horizon', ashfoxCastShadow: false } },
+    {
+      name,
+      primitives: [prim],
+      extras: { ashfoxRole: 'horizon', ashfoxCastShadow: false },
+    },
   ];
   const root: GltfNode = {
     name,
@@ -335,10 +339,6 @@ const compileHorizonWater = (
   const slices = splitWaterBuffersByBody(mesh.water, product);
   const water = slices.length
     ? buildWaterMaterialSlots(
-        writer,
-        1,
-        1,
-        1,
         waterOverride?.flowSpeed,
         waterOverride?.clarity !== undefined,
         product.water,
@@ -397,14 +397,14 @@ export const buildWorldHorizonGlb = (
     () => 0,
   );
   const imgBv = writer.addBufferView(palette.encodePng());
-  const { water, waterBounds, materials, primitives } = compileHorizonWater(
+  const { waterBounds, materials, primitives } = compileHorizonWater(
     writer,
     mesh,
     resolvedProduct,
     settings?.water,
   );
   const proxyMesh = buildTowerProxyMesh(product);
-  const proxyTex = water ? 2 : 1;
+  const proxyTex = 1;
   const proxy = proxyMesh
     ? compileTowerProxy(writer, proxyMesh, proxyTex, materials.length, worldWindowNight(product))
     : null;
@@ -424,7 +424,6 @@ export const buildWorldHorizonGlb = (
       meshes,
       images: [
         { bufferView: imgBv, mimeType: 'image/png', name: 'horizon_albedo' },
-        ...(water ? [water.image] : []),
         ...(proxy
           ? [
               {
@@ -435,13 +434,9 @@ export const buildWorldHorizonGlb = (
             ]
           : []),
       ],
-      samplers: [
-        { magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 },
-        ...(water ? [water.sampler] : []),
-      ],
+      samplers: [{ magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 }],
       textures: [
         { sampler: 0, source: 0, name: 'horizon_albedo' },
-        ...(water ? [water.texture] : []),
         ...(proxy ? [{ sampler: 0, source: proxyTex, name: 'tower_proxy_bands' }] : []),
       ],
       materials: [...materials, ...(proxy ? [proxy.material] : [])],
