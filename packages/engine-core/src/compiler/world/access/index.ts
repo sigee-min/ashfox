@@ -1,0 +1,51 @@
+/**
+ * Exterior port access and clearance owner (#3718).
+ * Guarantees that every connected port starts at its rotated threshold with a level,
+ * unobstructed stoop and swing volume, joins a legal public walk cell along the minimum
+ * (distance, risers, bends, stable target ID, packed cell/direction) voxel path with
+ * grounded support and clear headroom, reserves the union of shared walks, or returns
+ * a typed infeasibility record.
+ *
+ * Step shape rule (#3720 and both SDKs must match), computed once on the union of all
+ * walks, stoops and public cells (never per walk, never during search):
+ * - threshold, stoop and public cells are level: 'block' on an even tick, 'slab' on an
+ *   odd tick, facing null;
+ * - every other cell on an odd tick is 'slab', facing null;
+ * - every other cell on an even tick is 'stair' when exactly one of its four cardinal
+ *   neighbours in the union is one tick lower (y - 1), level or not, with facing pointing
+ *   away from that lower neighbour (direction of ascent); otherwise 'block', facing null.
+ * Two doors may share a cell whenever their tick y is equal.
+ */
+
+export { resolveAccessBatch } from './solver';
+export {
+  CARDINAL_DIRS,
+  columnKey,
+  transformExteriorPort,
+  type AccessBatchResult,
+  type AccessBlocker,
+  type AccessCost,
+  type AccessFailure,
+  type AccessFailureReason,
+  type AccessOptions,
+  type AccessRequest,
+  type AccessReservation,
+  type AccessResult,
+  type AccessSuccess,
+  type AccessTerrain,
+  type AccessTerrainCell,
+  type AccessVolume,
+  type CardinalDir,
+  type CellBounds,
+  type ExteriorPortSpec,
+  type PlacementTransform,
+  type PublicWalkCell,
+  type QuarterTurn,
+  type TransformedPort,
+  type VoxelBox,
+  type WalkCell,
+  type WalkStep,
+  type WalkStepRole,
+  type WalkSurface,
+  type WalkSurfaceKind,
+} from './types';
