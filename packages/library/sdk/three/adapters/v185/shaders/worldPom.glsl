@@ -386,7 +386,12 @@ float ashfoxPomFade = ashfoxPomBaseFade * smoothstep(1.0,2.0,min(ashfoxEdge.x,as
 float ashfoxTileSize = float(textureSize(uAshfoxTerrainBaseArr, 0).x);
 float ashfoxLayerDepth = uAshfoxPomDepth[ashfoxLayerIdx / 4][ashfoxLayerIdx % 4];
 float ashfoxPomBaseFade = ashfoxPomDistanceFade(ashfoxDist, uAshfoxPomFadeStart, uAshfoxPomFadeEnd) * ashfoxPomDispFade(ashfoxDist, ashfoxLayerDepth, uAshfoxPomProjScale, isOrthographic ? 1 : 0);
-float ashfoxPomFade = ashfoxPomBaseFade * ashfoxPomEdgeFade(vAshfoxWorldPos, ashfoxWorldNormal, ashfoxTileSize);
+#if ASHFOX_FACE_DATA
+float ashfoxSilEdge = min(ashfoxNearest(edgeDist, edgeKinds, ASHFOX_OPEN), ashfoxNearest(edgeDist, edgeKinds, ASHFOX_CONVEX));
+float ashfoxPomFade = ashfoxPomBaseFade * (hasFace ? smoothstep(1.0, 2.0, ashfoxSilEdge * ashfoxTileSize) : 1.0);
+#else
+float ashfoxPomFade = ashfoxPomBaseFade;
+#endif
 #endif
 ashfoxPomActiveFade = ashfoxPomFade;
 ashfoxPomDepthM = ashfoxLayerDepth;

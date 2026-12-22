@@ -299,14 +299,6 @@ float ashfoxPomDepth(float depthM, float nDotV) {
   return depthM * smoothstep(0.10, 0.35, nDotV);
 }
 
-// Preserve the complete outer texel, then ease into relief across the next.
-float ashfoxPomEdgeFade(vec3 cell, vec3 faceNormal, float tileSize) {
-  vec3 localPos = fract(cell);
-  vec3 edge = min(localPos, 1.0 - localPos);
-  edge = mix(edge, vec3(0.5, 0.5, 0.5), step(vec3(0.9999, 0.9999, 0.9999), abs(faceNormal)));
-  return smoothstep(1.0, 2.0, min(edge.x, min(edge.y, edge.z)) * tileSize);
-}
-
 vec2 ashfoxPomClamp(vec2 origin, vec2 offsetUv, float depth, vec4 bounds) {
   vec2 limitUv = vec2(depth, depth);
   return clamp(origin + offsetUv, max(origin - limitUv, bounds.xy), min(origin + limitUv, bounds.zw));
