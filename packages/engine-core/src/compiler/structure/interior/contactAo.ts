@@ -10,29 +10,34 @@ import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type SubVoxelBoxIR,
 } from '../contract';
-import { FACE_BASIS, FACE_CORNER_TABLE, sampleSkyVisibilitySmooth } from '../mesh/lighting';
+import {
+  boxContactOcclusion,
+  CONTACT_VISIBILITY_REACH_M,
+  FACE_BASIS,
+  FACE_CORNER_TABLE,
+  finalizeContactVisibility,
+  sampleSkyVisibilitySmooth,
+  type OrientedOccluderBox,
+} from '../mesh/lighting';
 import { cavityLightScale, DIRS6 } from '../spatial';
 import { type StructureCatalog } from '../tiles';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
+const INV_U = 1 / U;
 
-/** Reach of the unified ambient/contact occlusion field in 1/16 sub-voxel units (0.875 m). */
-const OCCLUSION_RADIUS_16 = 14;
+/** Reach of the physical contact occlusion field in 1/16 sub-voxel units (`referenceScaleM`). */
+const OCCLUSION_RADIUS_16 = CONTACT_VISIBILITY_REACH_M * U;
 
-const OCCLUSION_RADIUS_SQ = OCCLUSION_RADIUS_16 * OCCLUSION_RADIUS_16;
-
-const CONTACT_RADIUS_SQ = 20;
-
-/** Mood-calibrated contact AO strength, used when `lighting { contact_ao_strength }` is absent. */
+/** Default contact AO strength when `lighting { contact_ao_strength }` is absent. */
 export const resolveContactAoStrength = (
-  catalog: StructureCatalog,
-  mood: StyleDnaMood,
+  _catalog: StructureCatalog,
+  _mood: StyleDnaMood,
   override?: number,
-): number => override ?? catalog.mood(mood, mood).contact_ao;
+): number => override ?? 1;
 
 interface CasterEntry {
   readonly box: SubVoxelBoxIR;
-  readonly weight: number;
+  readonly occBox: OrientedOccluderBox;
   readonly cos: number;
   readonly negSin: number;
   readonly minX: number;
@@ -46,9 +51,24 @@ interface CasterEntry {
 const buildCasterEntry = (box: SubVoxelBoxIR): CasterEntry => {
   const [cos, sin] = boxYawCosSin(box.rotation_y_deg);
   const [minX, minZ, maxX, maxZ] = rotatedBoxBounds16(box);
+  const occBox: OrientedOccluderBox = {
+    from: [box.from_16[0] * INV_U, box.from_16[1] * INV_U, box.from_16[2] * INV_U],
+    to: [box.to_16[0] * INV_U, box.to_16[1] * INV_U, box.to_16[2] * INV_U],
+    ...(box.pivot_16
+      ? {
+          pivot: [
+            box.pivot_16[0] * INV_U,
+            box.pivot_16[1] * INV_U,
+            box.pivot_16[2] * INV_U,
+          ] as const,
+        }
+      : {}),
+    cos,
+    negSin: -sin,
+  };
   return {
     box,
-    weight: box.contact_ao ?? 0.55,
+    occBox,
     cos,
     negSin: -sin,
     minX: minX - OCCLUSION_RADIUS_16,
@@ -140,67 +160,49 @@ const casterDistSq16 = (c: CasterEntry, x16: number, y16: number, z16: number): 
   return dx * dx + dy * dy + dz * dz;
 };
 
-const sampleOcclusionAtPoint = (
-  grid: ReadonlyMap<number, readonly CasterEntry[]>,
-  x: number,
-  y: number,
-  z: number,
-  skipId: string,
-): number => {
-  const casters = grid.get(
-    casterCellKey(
-      Math.floor(x / CASTER_CELL_SIZE),
-      Math.floor(y / CASTER_CELL_SIZE),
-      Math.floor(z / CASTER_CELL_SIZE),
-    ),
-  );
-  if (!casters) return 0;
-  let nearOccl = 0;
-  let midOccl = 0;
-  for (let i = 0; i < casters.length; i += 1) {
-    const c = casters[i]!;
-    if (c.box.id === skipId) continue;
-    const d2 = casterDistSq16(c, x, y, z);
-    if (d2 >= OCCLUSION_RADIUS_SQ) continue;
-    if (d2 <= CONTACT_RADIUS_SQ) {
-      nearOccl = Math.min(1, nearOccl + c.weight * (1 - d2 / (CONTACT_RADIUS_SQ + 1)));
-    } else {
-      const falloff = 1 - Math.sqrt(d2) / OCCLUSION_RADIUS_16;
-      midOccl = Math.min(0.65, midOccl + c.weight * 0.42 * falloff);
-    }
-  }
-  return Math.min(1, nearOccl * 0.78 + midOccl * 0.52);
-};
-
 /**
- * Multi-sample 0.5–1.0 m ambient + contact occlusion combined with unified directional
- * sky visibility (matching the voxel shell's StructureLightingField).
+ * Single oriented hemispherical contact-visibility evaluation per receiver corner in physical
+ * metres, bounded by `ART_DIRECTION_CONTACT.referenceScaleM` and floored at `minVisibility`.
  */
-const sampleUnifiedOcclusion = (
+const sampleContactVisibility = (
   grid: ReadonlyMap<number, readonly CasterEntry[]>,
   aoStrength: number,
   pt: Vec3,
   nrm: Vec3,
   skipId: string,
-  lighting?: StructureLightingField,
 ): number => {
   const [px, py, pz] = pt;
-  const [nx, ny, nz] = nrm;
-  const o0 = sampleOcclusionAtPoint(grid, px + nx * 0.6, py + ny * 0.6, pz + nz * 0.6, skipId);
-  const o1 = sampleOcclusionAtPoint(grid, px + nx * 5.0, py + ny * 5.0, pz + nz * 5.0, skipId);
-  const o2 = sampleOcclusionAtPoint(grid, px + nx * 10.0, py + ny * 10.0, pz + nz * 10.0, skipId);
-  const occl = clamp01(o0 * 0.55 + o1 * 0.3 + o2 * 0.15);
-  const aoFactor = clamp01(1 - occl * aoStrength);
-  if (!lighting) return aoFactor;
-  const sky = sampleSkyVisibilitySmooth(
-    lighting,
-    (px + nx * 4.0) / U,
-    (py + ny * 4.0) / U,
-    (pz + nz * 4.0) / U,
+  const casters = grid.get(
+    casterCellKey(
+      Math.floor(px / CASTER_CELL_SIZE),
+      Math.floor(py / CASTER_CELL_SIZE),
+      Math.floor(pz / CASTER_CELL_SIZE),
+    ),
   );
-  // Subtle directional sky-visibility blend (0.65..1.0) so interior furniture matches shell shading.
-  const skyFactor = 0.65 + 0.35 * sky;
-  return clamp01(aoFactor * skyFactor);
+  if (!casters) return 1;
+  const mx = px * INV_U;
+  const my = py * INV_U;
+  const mz = pz * INV_U;
+  const [nx, ny, nz] = nrm;
+  let occ = 0;
+  for (let i = 0; i < casters.length; i += 1) {
+    const c = casters[i]!;
+    if (c.box.id === skipId) continue;
+    occ += boxContactOcclusion(c.occBox, mx, my, mz, nx, ny, nz);
+    if (occ >= 1) return finalizeContactVisibility(1, aoStrength);
+  }
+  return finalizeContactVisibility(occ, aoStrength);
+};
+
+/** Separate directional sky-visibility sample for one receiver corner. */
+const sampleCornerSky = (pt: Vec3, nrm: Vec3, lighting?: StructureLightingField): number => {
+  if (!lighting) return 1;
+  return sampleSkyVisibilitySmooth(
+    lighting,
+    (pt[0] + nrm[0] * 0.5) * INV_U,
+    (pt[1] + nrm[1] * 0.5) * INV_U,
+    (pt[2] + nrm[2] * 0.5) * INV_U,
+  );
 };
 
 const bakeBoxCorners = (
@@ -530,7 +532,13 @@ const bakeBoxLightRgbCorners = (
 const buildRoomCasterGrid = (ir: InteriorSubVoxelIR): ReadonlyMap<number, readonly CasterEntry[]> =>
   buildCasterGrid(
     ir.boxes
-      .filter((box) => box.contactShade && !box.lightSource && box.layer !== 'translucent')
+      .filter(
+        (box) =>
+          box.contactShade &&
+          !box.lightSource &&
+          box.layer !== 'translucent' &&
+          box.layer !== 'cutout',
+      )
       .map(buildCasterEntry),
   );
 
@@ -553,7 +561,10 @@ const bakeWarmLightWithGrid = (
   return result;
 };
 
-/** Bakes contact AO (24 floats/box) and occluded mount+box light bounce (72 floats/box) with one grid. */
+/**
+ * Bakes separate contact visibility (24 floats/box), directional sky visibility (24 floats/box),
+ * and occluded mount+box warm light bounce (72 floats/box) using one shared spatial grid.
+ */
 export const bakeRoomSurfaceLighting = (
   ir: InteriorSubVoxelIR,
   aoStrength: number,
@@ -563,20 +574,27 @@ export const bakeRoomSurfaceLighting = (
   boundsTo?: readonly [number, number, number],
 ): {
   readonly contactAo: ReadonlyMap<string, Float32Array>;
+  readonly skyVisibility: ReadonlyMap<string, Float32Array>;
   readonly warmLight: ReadonlyMap<string, Float32Array>;
 } => {
   const grid = buildRoomCasterGrid(ir);
   const contactAo = new Map<string, Float32Array>();
+  const skyVisibility = new Map<string, Float32Array>();
   for (const box of ir.boxes) {
     contactAo.set(
       box.id,
       bakeBoxCorners(box, 1, (pt, nrm) =>
-        sampleUnifiedOcclusion(grid, aoStrength, pt, nrm, box.id, lighting),
+        sampleContactVisibility(grid, aoStrength, pt, nrm, box.id),
       ),
+    );
+    skyVisibility.set(
+      box.id,
+      bakeBoxCorners(box, 1, (pt, nrm) => sampleCornerSky(pt, nrm, lighting)),
     );
   }
   return {
     contactAo,
+    skyVisibility,
     warmLight: bakeWarmLightWithGrid(ir, grid, anchors, boundsFrom, boundsTo),
   };
 };

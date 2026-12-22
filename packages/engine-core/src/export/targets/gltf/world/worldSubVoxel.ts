@@ -1,17 +1,41 @@
 import { hangingEmissions } from '../../../../../../library/sdk/language/interior';
+import {
+  aabbContactOcclusion,
+  CONTACT_VISIBILITY_REACH_M,
+  finalizeContactVisibility,
+} from '../../../../compiler/structure/mesh/lighting';
 import { CUBE_FACE_FRAMES, type CubeFaceDirection } from '../../../../model/scene';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import type { CardinalFacing } from '../../../../project/structure/contract';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
-import { getLayerLocal, type ChunkVoxelVolume, type SubVoxelEntry } from './worldChunkVolume';
+import {
+  getLayerLocal,
+  type ChunkVoxelVolume,
+  type SubVoxelEntry,
+  type SubVoxelKind,
+} from './worldChunkVolume';
 import { faceSource } from './worldGreedyFace';
 import { airCellSkyExposure, SKY_EXPOSURE_MAX, type SkyExposureField } from './worldSkyExposure';
 import { computePointSkyAccess } from './worldSkyLight';
-import { aoQuadUv1 } from './worldTerrainAo';
+import {
+  aoQuadUv1,
+  isSolidAoVoxel,
+  sampleContactQuadUv1,
+  solidSubAt,
+  type CornerAoSampler,
+} from './worldTerrainAo';
 
 interface SubVoxelSkyContext {
   readonly product: WorldProduct;
   readonly field: SkyExposureField;
+  readonly subGrid: ReadonlyMap<number, SubVoxelEntry>;
+  readonly sampleAo: (
+    px: number,
+    py: number,
+    pz: number,
+    normal: readonly [number, number, number],
+    skipOwnStair?: boolean,
+  ) => number;
 }
 
 interface SubVoxelExposure {
@@ -43,12 +67,7 @@ const subVoxelExposure = (
 const sameExposure = (a: SubVoxelExposure, b: SubVoxelExposure): boolean =>
   a.up === b.up && a.down === b.down;
 
-const subSkyAndAo = (
-  vol: ChunkVoxelVolume,
-  ctx: SubVoxelSkyContext,
-  sv: SubVoxelEntry,
-): readonly [number, SubVoxelSky] => {
-  const v = vol.skyLight[((sv.z + 1) * vol.stride + (sv.x + 1)) * vol.height + sv.y] ?? 255;
+const subSky = (vol: ChunkVoxelVolume, ctx: SubVoxelSkyContext, sv: SubVoxelEntry): SubVoxelSky => {
   const sky =
     ctx.product.caves.length > 0
       ? computePointSkyAccess(
@@ -58,8 +77,180 @@ const subSkyAndAo = (
           vol.originZ + (sv.z + 0.5) * vol.stepM,
         )
       : 1;
-  return [0.65 + (v / 255) * 0.35, { access: sky, exposure: subVoxelExposure(vol, ctx, sv) }];
+  return { access: sky, exposure: subVoxelExposure(vol, ctx, sv) };
 };
+
+const subBoxOcclusion = (
+  vol: ChunkVoxelVolume,
+  sub: SubVoxelEntry | SubVoxelKind,
+  cx: number,
+  cy: number,
+  cz: number,
+  px: number,
+  py: number,
+  pz: number,
+  nx: number,
+  ny: number,
+  nz: number,
+): number => {
+  const kind = typeof sub === 'string' ? sub : sub.kind;
+  const x0 = vol.originX + cx * vol.stepM;
+  const y0 = vol.minY + cy * vol.stepY;
+  const z0 = vol.originZ + cz * vol.stepM;
+  if (kind === 'slab') {
+    const sy = typeof sub !== 'string' && sub.half === 'top' ? y0 + vol.stepY * 0.5 : y0;
+    return aabbContactOcclusion(
+      x0,
+      sy,
+      z0,
+      x0 + vol.stepM,
+      sy + vol.stepY * 0.5,
+      z0 + vol.stepM,
+      px,
+      py,
+      pz,
+      nx,
+      ny,
+      nz,
+    );
+  }
+  if (kind === 'wall') {
+    return aabbContactOcclusion(
+      x0 + vol.stepM * 0.25,
+      y0,
+      z0 + vol.stepM * 0.25,
+      x0 + vol.stepM * 0.75,
+      y0 + vol.stepY,
+      z0 + vol.stepM * 0.75,
+      px,
+      py,
+      pz,
+      nx,
+      ny,
+      nz,
+    );
+  }
+  if (kind === 'curb') {
+    const h = typeof sub !== 'string' && sub.curbHeightM !== undefined ? sub.curbHeightM : 0.25;
+    return aabbContactOcclusion(
+      x0,
+      y0,
+      z0,
+      x0 + vol.stepM,
+      y0 + h,
+      z0 + vol.stepM,
+      px,
+      py,
+      pz,
+      nx,
+      ny,
+      nz,
+    );
+  }
+  if (kind === 'drain') {
+    return aabbContactOcclusion(
+      x0,
+      y0,
+      z0,
+      x0 + vol.stepM,
+      y0 + 0.94,
+      z0 + vol.stepM,
+      px,
+      py,
+      pz,
+      nx,
+      ny,
+      nz,
+    );
+  }
+  return kind === 'stair'
+    ? aabbContactOcclusion(
+        x0,
+        y0,
+        z0,
+        x0 + vol.stepM,
+        y0 + vol.stepY,
+        z0 + vol.stepM,
+        px,
+        py,
+        pz,
+        nx,
+        ny,
+        nz,
+      )
+    : 0;
+};
+
+const sampleCellOcc = (
+  vol: ChunkVoxelVolume,
+  subGrid: ReadonlyMap<number, SubVoxelEntry>,
+  cx: number,
+  cy: number,
+  cz: number,
+  px: number,
+  py: number,
+  pz: number,
+  nx: number,
+  ny: number,
+  nz: number,
+  skipOwnStair: boolean,
+): number => {
+  if (isSolidAoVoxel(vol, cx, cy, cz)) {
+    const bx0 = vol.originX + cx * vol.stepM;
+    const by0 = vol.minY + cy * vol.stepY;
+    const bz0 = vol.originZ + cz * vol.stepM;
+    return aabbContactOcclusion(
+      bx0,
+      by0,
+      bz0,
+      bx0 + vol.stepM,
+      by0 + vol.stepY,
+      bz0 + vol.stepM,
+      px,
+      py,
+      pz,
+      nx,
+      ny,
+      nz,
+    );
+  }
+  const sub = solidSubAt(vol, cx, cy, cz, subGrid);
+  if (!sub) return 0;
+  if (skipOwnStair && (typeof sub === 'string' ? sub : sub.kind) === 'stair') return 0;
+  return subBoxOcclusion(vol, sub, cx, cy, cz, px, py, pz, nx, ny, nz);
+};
+
+const createVolumeCornerSampler = (
+  vol: ChunkVoxelVolume,
+  subGrid: ReadonlyMap<number, SubVoxelEntry>,
+): SubVoxelSkyContext['sampleAo'] => {
+  const cache = new Map<string, number>();
+  const r = CONTACT_VISIBILITY_REACH_M - 1e-6;
+  return (px, py, pz, normal, skipOwnStair = false) => {
+    const [nx, ny, nz] = normal;
+    const key = `${px},${py},${pz},${nx},${ny},${nz},${skipOwnStair ? 1 : 0}`;
+    const hit = cache.get(key);
+    if (hit !== undefined) return hit;
+    const cx0 = Math.floor((px - r - vol.originX) / vol.stepM);
+    const cx1 = Math.floor((px + r - vol.originX) / vol.stepM);
+    const cy0 = Math.max(0, Math.floor((py - r - vol.minY) / vol.stepY));
+    const cy1 = Math.min(vol.height - 1, Math.floor((py + r - vol.minY) / vol.stepY));
+    const cz0 = Math.floor((pz - r - vol.originZ) / vol.stepM);
+    const cz1 = Math.floor((pz + r - vol.originZ) / vol.stepM);
+    let occ = 0;
+    for (let cz = cz0; cz <= cz1 && occ < 1; cz += 1) {
+      for (let cy = cy0; cy <= cy1 && occ < 1; cy += 1) {
+        for (let cx = cx0; cx <= cx1 && occ < 1; cx += 1) {
+          occ += sampleCellOcc(vol, subGrid, cx, cy, cz, px, py, pz, nx, ny, nz, skipOwnStair);
+        }
+      }
+    }
+    const vis = finalizeContactVisibility(occ);
+    cache.set(key, vis);
+    return vis;
+  };
+};
+
 const pushBoxMeters = (
   vol: ChunkVoxelVolume,
   buf: TerrainMeshBuffers,
@@ -70,7 +261,7 @@ const pushBoxMeters = (
   y1: number,
   z1: number,
   layer: number,
-  ao: number,
+  sampleAo: CornerAoSampler,
   sky: SubVoxelSky,
   skipMask = 0,
   fitTile = false,
@@ -102,16 +293,8 @@ const pushBoxMeters = (
     const flipV = directional && (traits?.flipV ?? false);
     const [wm, hm] = fitTile || traits?.local ? [1, 1] : [uSpan, vSpan];
     const uv = flipV ? [0, hm, wm, hm, wm, 0, 0, 0] : [0, 0, wm, 0, wm, hm, 0, hm];
-    pushTerrainQuad(
-      buf,
-      c,
-      n,
-      uv,
-      aoQuadUv1(ao, ao, ao, ao, faceLayer),
-      false,
-      sa,
-      n[1] < 0 ? down : up,
-    );
+    const { uv1, flipDiag } = sampleContactQuadUv1(c, n, faceLayer, fitTile ? undefined : sampleAo);
+    pushTerrainQuad(buf, c, n, uv, uv1, flipDiag, sa, n[1] < 0 ? down : up);
   }
 };
 const slabSolidMask = (vol: ChunkVoxelVolume, sv: SubVoxelEntry): number =>
@@ -119,10 +302,19 @@ const slabSolidMask = (vol: ChunkVoxelVolume, sv: SubVoxelEntry): number =>
   (sv.x === 0 && getLayerLocal(vol, -1, sv.y, sv.z) >= 0 ? 2 : 0) |
   (sv.z === vol.n - 1 && getLayerLocal(vol, sv.x, sv.y, vol.n) >= 0 ? 4 : 0) |
   (sv.z === 0 && getLayerLocal(vol, sv.x, sv.y, -1) >= 0 ? 8 : 0);
-/** Slab skip-face bits `0..3` plus top `4..6` and underside `7..9` exposure, so dry and wet never merge. */
+/** 6-bit solid contact mask around a sub-voxel so occluded slabs/stairs never merge with open runs. */
+const subContactMask = (vol: ChunkVoxelVolume, sv: SubVoxelEntry): number =>
+  (isSolidAoVoxel(vol, sv.x + 1, sv.y, sv.z) ? 1 : 0) |
+  (isSolidAoVoxel(vol, sv.x - 1, sv.y, sv.z) ? 2 : 0) |
+  (isSolidAoVoxel(vol, sv.x, sv.y, sv.z + 1) ? 4 : 0) |
+  (isSolidAoVoxel(vol, sv.x, sv.y, sv.z - 1) ? 8 : 0) |
+  (isSolidAoVoxel(vol, sv.x, sv.y + 1, sv.z) ? 16 : 0) |
+  (isSolidAoVoxel(vol, sv.x, sv.y - 1, sv.z) ? 32 : 0);
+
+/** Slab skip-face bits `0..3`, exposure `4..9`, and solid contact mask `10..15`. */
 const slabMergeMask = (vol: ChunkVoxelVolume, ctx: SubVoxelSkyContext, sv: SubVoxelEntry) => {
   const { up, down } = subVoxelExposure(vol, ctx, sv);
-  return slabSolidMask(vol, sv) | (up << 4) | (down << 7);
+  return slabSolidMask(vol, sv) | (up << 4) | (down << 7) | (subContactMask(vol, sv) << 10);
 };
 const slabRowMatches = (
   vol: ChunkVoxelVolume,
@@ -175,7 +367,7 @@ const emitSlabRect = (
   const x0 = vol.originX + sv.x * vol.stepM;
   const z0 = vol.originZ + sv.z * vol.stepM;
   const y0 = vol.minY + sv.y * vol.stepY + (sv.half === 'top' ? 0.5 : 0);
-  const [ao, sky] = subSkyAndAo(vol, ctx, sv);
+  const sky = subSky(vol, ctx, sv);
   pushBoxMeters(
     vol,
     buf,
@@ -186,7 +378,7 @@ const emitSlabRect = (
     y0 + 0.5,
     z0 + d * vol.stepM,
     sv.layer,
-    ao,
+    ctx.sampleAo,
     sky,
     mask & 15,
   );
@@ -229,42 +421,66 @@ const emitMergedStairRun = (
   const y0 = vol.minY + sv.y * vol.stepY;
   const spanX = (alongX ? len : 1) * vol.stepM;
   const spanZ = (alongX ? 1 : len) * vol.stepM;
-  const [ao, sky] = subSkyAndAo(vol, ctx, sv);
+  const sky = subSky(vol, ctx, sv);
   const baseY0 = sv.half === 'top' ? y0 + 0.5 : y0;
   const stepY0 = sv.half === 'top' ? y0 : y0 + 0.5;
-  pushBoxMeters(vol, buf, x0, baseY0, z0, x0 + spanX, baseY0 + 0.5, z0 + spanZ, sv.layer, ao, sky);
-  if (sv.facing === 0)
-    pushBoxMeters(vol, buf, x0, stepY0, z0, x0 + spanX, stepY0 + 0.5, z0 + 0.5, sv.layer, ao, sky);
-  else if (sv.facing === 180)
-    pushBoxMeters(
-      vol,
-      buf,
-      x0,
-      stepY0,
-      z0 + spanZ - 0.5,
-      x0 + spanX,
-      stepY0 + 0.5,
-      z0 + spanZ,
-      sv.layer,
-      ao,
-      sky,
-    );
-  else if (sv.facing === 90)
-    pushBoxMeters(
-      vol,
-      buf,
-      x0 + spanX - 0.5,
-      stepY0,
-      z0,
-      x0 + spanX,
-      stepY0 + 0.5,
-      z0 + spanZ,
-      sv.layer,
-      ao,
-      sky,
-    );
-  else
-    pushBoxMeters(vol, buf, x0, stepY0, z0, x0 + 0.5, stepY0 + 0.5, z0 + spanZ, sv.layer, ao, sky);
+  const [sx0, sy0, sz0, sx1, sy1, sz1] =
+    sv.facing === 0
+      ? [x0, stepY0, z0, x0 + spanX, stepY0 + 0.5, z0 + 0.5]
+      : sv.facing === 180
+        ? [x0, stepY0, z0 + spanZ - 0.5, x0 + spanX, stepY0 + 0.5, z0 + spanZ]
+        : sv.facing === 90
+          ? [x0 + spanX - 0.5, stepY0, z0, x0 + spanX, stepY0 + 0.5, z0 + spanZ]
+          : [x0, stepY0, z0, x0 + 0.5, stepY0 + 0.5, z0 + spanZ];
+  pushBoxMeters(
+    vol,
+    buf,
+    x0,
+    baseY0,
+    z0,
+    x0 + spanX,
+    baseY0 + 0.5,
+    z0 + spanZ,
+    sv.layer,
+    (px, py, pz, n) =>
+      finalizeContactVisibility(
+        1 -
+          ctx.sampleAo(px, py, pz, n, true) +
+          aabbContactOcclusion(sx0, sy0, sz0, sx1, sy1, sz1, px, py, pz, n[0], n[1], n[2]),
+      ),
+    sky,
+  );
+  pushBoxMeters(
+    vol,
+    buf,
+    sx0,
+    sy0,
+    sz0,
+    sx1,
+    sy1,
+    sz1,
+    sv.layer,
+    (px, py, pz, n) =>
+      finalizeContactVisibility(
+        1 -
+          ctx.sampleAo(px, py, pz, n, true) +
+          aabbContactOcclusion(
+            x0,
+            baseY0,
+            z0,
+            x0 + spanX,
+            baseY0 + 0.5,
+            z0 + spanZ,
+            px,
+            py,
+            pz,
+            n[0],
+            n[1],
+            n[2],
+          ),
+      ),
+    sky,
+  );
 };
 const stairMergeLen = (
   vol: ChunkVoxelVolume,
@@ -275,6 +491,7 @@ const stairMergeLen = (
   visited: Set<number>,
 ): number => {
   const exposure = subVoxelExposure(vol, ctx, s);
+  const contact = subContactMask(vol, s);
   let len = 1;
   while (len < 64) {
     const nx = alongX ? s.x + len : s.x;
@@ -288,6 +505,7 @@ const stairMergeLen = (
       nb.layer !== s.layer ||
       nb.facing !== s.facing ||
       nb.half !== s.half ||
+      subContactMask(vol, nb) !== contact ||
       !sameExposure(subVoxelExposure(vol, ctx, nb), exposure)
     )
       break;
@@ -349,14 +567,14 @@ const emitPostArms = (
   c: readonly [boolean, boolean, boolean, boolean],
   arms: readonly [number, number, number, number][],
   layer: number,
-  ao: number,
+  sampleAo: CornerAoSampler,
   sky: SubVoxelSky,
   buf: TerrainMeshBuffers,
 ): void => {
   for (let i = 0; i < 4; i += 1) {
     if (!c[i]) continue;
     const [dx0, dz0, dx1, dz1] = arms[i]!;
-    pushBoxMeters(vol, buf, x0 + dx0, y0, z0 + dz0, x0 + dx1, y1, z0 + dz1, layer, ao, sky);
+    pushBoxMeters(vol, buf, x0 + dx0, y0, z0 + dz0, x0 + dx1, y1, z0 + dz1, layer, sampleAo, sky);
   }
 };
 
@@ -370,7 +588,8 @@ const emitConnectingMicroBlock = (
   const x0 = vol.originX + sv.x * vol.stepM;
   const y0 = vol.minY + sv.y * vol.stepY;
   const z0 = vol.originZ + sv.z * vol.stepM;
-  const [ao, sky] = subSkyAndAo(vol, ctx, sv);
+  const sky = subSky(vol, ctx, sv);
+  const sampleAo = ctx.sampleAo;
   const c: readonly [boolean, boolean, boolean, boolean] = [
     hasSubNeighbor(vol, subLookup, sv.x + 1, sv.y, sv.z),
     hasSubNeighbor(vol, subLookup, sv.x - 1, sv.y, sv.z),
@@ -388,10 +607,10 @@ const emitConnectingMicroBlock = (
       y0 + 1,
       z0 + 0.75,
       sv.layer,
-      ao,
+      sampleAo,
       sky,
     );
-    return emitPostArms(vol, x0, y0, y0 + 0.875, z0, c, WALL_ARMS, sv.layer, ao, sky, buf);
+    return emitPostArms(vol, x0, y0, y0 + 0.875, z0, c, WALL_ARMS, sv.layer, sampleAo, sky, buf);
   }
   if (sv.kind === 'fence') {
     pushBoxMeters(
@@ -404,17 +623,53 @@ const emitConnectingMicroBlock = (
       y0 + 1,
       z0 + 0.625,
       sv.layer,
-      ao,
+      sampleAo,
       sky,
     );
-    emitPostArms(vol, x0, y0 + 0.375, y0 + 0.5, z0, c, FENCE_ARMS, sv.layer, ao, sky, buf);
-    return emitPostArms(vol, x0, y0 + 0.75, y0 + 0.875, z0, c, FENCE_ARMS, sv.layer, ao, sky, buf);
+    emitPostArms(vol, x0, y0 + 0.375, y0 + 0.5, z0, c, FENCE_ARMS, sv.layer, sampleAo, sky, buf);
+    return emitPostArms(
+      vol,
+      x0,
+      y0 + 0.75,
+      y0 + 0.875,
+      z0,
+      c,
+      FENCE_ARMS,
+      sv.layer,
+      sampleAo,
+      sky,
+      buf,
+    );
   }
   const ax = sv.facing === 90 || sv.facing === 270;
   if (c[0] || c[1] || (!c[2] && !c[3] && !ax)) {
-    pushBoxMeters(vol, buf, x0, y0, z0 + 0.4375, x0 + 1, y0 + 1, z0 + 0.5625, sv.layer, ao, sky);
+    pushBoxMeters(
+      vol,
+      buf,
+      x0,
+      y0,
+      z0 + 0.4375,
+      x0 + 1,
+      y0 + 1,
+      z0 + 0.5625,
+      sv.layer,
+      sampleAo,
+      sky,
+    );
   } else {
-    pushBoxMeters(vol, buf, x0 + 0.4375, y0, z0, x0 + 0.5625, y0 + 1, z0 + 1, sv.layer, ao, sky);
+    pushBoxMeters(
+      vol,
+      buf,
+      x0 + 0.4375,
+      y0,
+      z0,
+      x0 + 0.5625,
+      y0 + 1,
+      z0 + 1,
+      sv.layer,
+      sampleAo,
+      sky,
+    );
   }
 };
 
@@ -454,7 +709,6 @@ const emitCenteredGlassQuad = (
   y1: number,
   z1: number,
   layer: number,
-  ao: number,
   sky: SubVoxelSky,
 ): void => {
   const dx = x1 - x0;
@@ -468,7 +722,7 @@ const emitCenteredGlassQuad = (
       [x0, y0, zMid, x1, y0, zMid, x1, y1, zMid, x0, y1, zMid],
       [0, 0, 1],
       [0, 0, dx, 0, dx, y1 - y0, 0, y1 - y0],
-      aoQuadUv1(ao, ao, ao, ao, layer),
+      aoQuadUv1(1, 1, 1, 1, layer),
       false,
       sa,
       up,
@@ -481,11 +735,52 @@ const emitCenteredGlassQuad = (
     [xMid, y0, z1, xMid, y0, z0, xMid, y1, z0, xMid, y1, z1],
     [1, 0, 0],
     [0, 0, dz, 0, dz, y1 - y0, 0, y1 - y0],
-    aoQuadUv1(ao, ao, ao, ao, layer),
+    aoQuadUv1(1, 1, 1, 1, layer),
     false,
     sa,
     up,
   );
+};
+
+interface RotatedDeclaredBox {
+  readonly isCaster: boolean;
+  readonly bx0: number;
+  readonly by0: number;
+  readonly bz0: number;
+  readonly bx1: number;
+  readonly by1: number;
+  readonly bz1: number;
+}
+
+const makeDeclaredBoxSampler = (
+  ctx: SubVoxelSkyContext,
+  rotated: readonly RotatedDeclaredBox[],
+  selfIdx: number,
+  emissive: boolean,
+): CornerAoSampler => {
+  if (emissive) return () => 1;
+  return (px, py, pz, n) => {
+    let occ = 1 - ctx.sampleAo(px, py, pz, n);
+    for (let j = 0; j < rotated.length && occ < 1; j += 1) {
+      if (j === selfIdx || !rotated[j]!.isCaster) continue;
+      const r = rotated[j]!;
+      occ += aabbContactOcclusion(
+        r.bx0,
+        r.by0,
+        r.bz0,
+        r.bx1,
+        r.by1,
+        r.bz1,
+        px,
+        py,
+        pz,
+        n[0],
+        n[1],
+        n[2],
+      );
+    }
+    return finalizeContactVisibility(occ);
+  };
 };
 
 const emitDeclaredBoxes = (
@@ -499,41 +794,44 @@ const emitDeclaredBoxes = (
   const x = vol.originX + sv.x * vol.stepM,
     y = vol.minY + sv.y * vol.stepY,
     z = vol.originZ + sv.z * vol.stepM;
-  const [ao, sky] = subSkyAndAo(vol, ctx, sv);
+  const sky = subSky(vol, ctx, sv);
   const rotSteps = sv.facing / 90;
   const dir = CW_FACES[rotSteps]!;
-  for (const box of sv.boxes ?? []) {
+  const rotated = (sv.boxes ?? []).map((box) => {
     const { from: a, to: b } = rotateBox(box, dir);
     const layer = box.surface ? vol.surface.index(box.surface) : sv.layer;
+    const isCaster =
+      box.layer !== 'emissive' &&
+      !(box.layer === 'cutout' && vol.surface.traits[layer]?.paneLod !== undefined);
+    const bx0 = x + a[0] / 16;
+    const by0 = y + a[1] / 16;
+    const bz0 = z + a[2] / 16;
+    const bx1 = x + b[0] / 16;
+    const by1 = y + b[1] / 16;
+    const bz1 = z + b[2] / 16;
+    return { box, layer, isCaster, bx0, by0, bz0, bx1, by1, bz1 };
+  });
+  for (let i = 0; i < rotated.length; i += 1) {
+    const { box, layer, bx0, by0, bz0, bx1, by1, bz1 } = rotated[i]!;
     if (box.layer === 'cutout' && windows && vol.surface.traits[layer]?.paneLod !== undefined) {
       const tone = sv.windowTone ?? 'amber';
       const target =
         tone !== 'amber' && windowTones ? getWindowToneBuffer(windowTones, tone) : windows;
-      emitCenteredGlassQuad(
-        target,
-        x + a[0] / 16,
-        y + a[1] / 16,
-        z + a[2] / 16,
-        x + b[0] / 16,
-        y + b[1] / 16,
-        z + b[2] / 16,
-        layer,
-        ao,
-        sky,
-      );
+      emitCenteredGlassQuad(target, bx0, by0, bz0, bx1, by1, bz1, layer, sky);
       continue;
     }
+    const sampleAo = makeDeclaredBoxSampler(ctx, rotated, i, box.layer === 'emissive');
     pushBoxMeters(
       vol,
       buf,
-      x + a[0] / 16,
-      y + a[1] / 16,
-      z + a[2] / 16,
-      x + b[0] / 16,
-      y + b[1] / 16,
-      z + b[2] / 16,
+      bx0,
+      by0,
+      bz0,
+      bx1,
+      by1,
+      bz1,
       layer,
-      ao,
+      sampleAo,
       sky,
       rotateSkipMask(box.skip_mask, rotSteps),
       box.layer === 'emissive',
@@ -551,26 +849,40 @@ const emitSimpleSubVoxel = (
   const x0 = vol.originX + sv.x * vol.stepM;
   const y0 = vol.minY + sv.y * vol.stepY;
   const z0 = vol.originZ + sv.z * vol.stepM;
-  const [ao, sky] = subSkyAndAo(vol, ctx, sv);
   if (sv.kind === 'boxes' || sv.kind === hangingEmissions.lantern)
     return emitDeclaredBoxes(vol, ctx, sv, buf, windows, windowTones);
+  const sky = subSky(vol, ctx, sv);
+  const sampleAo = ctx.sampleAo;
   if (sv.kind === 'trapdoor') {
     const ty = sv.half === 'top' ? y0 + 0.8125 : y0;
-    pushBoxMeters(vol, buf, x0, ty, z0, x0 + 1, ty + 0.1875, z0 + 1, sv.layer, ao, sky);
+    pushBoxMeters(vol, buf, x0, ty, z0, x0 + 1, ty + 0.1875, z0 + 1, sv.layer, sampleAo, sky);
     return;
   }
   if (sv.kind === 'curb') {
     const h = sv.curbHeightM!;
-    pushBoxMeters(vol, buf, x0, y0, z0, x0 + 1, y0 + h, z0 + 1, sv.layer, ao, sky);
+    pushBoxMeters(vol, buf, x0, y0, z0, x0 + 1, y0 + h, z0 + 1, sv.layer, sampleAo, sky);
     return;
   }
   if (sv.kind === 'drain') {
-    pushBoxMeters(vol, buf, x0, y0, z0, x0 + 1, y0 + 0.94, z0 + 1, sv.layer, ao, sky);
+    pushBoxMeters(vol, buf, x0, y0, z0, x0 + 1, y0 + 0.94, z0 + 1, sv.layer, sampleAo, sky);
     return;
   }
   if (sv.kind === 'carpet')
-    pushBoxMeters(vol, buf, x0, y0, z0, x0 + 1, y0 + 0.0625, z0 + 1, sv.layer, ao, sky);
-  else pushBoxMeters(vol, buf, x0, y0, z0 + 0.4375, x0 + 1, y0 + 1, z0 + 0.5625, sv.layer, ao, sky);
+    pushBoxMeters(vol, buf, x0, y0, z0, x0 + 1, y0 + 0.0625, z0 + 1, sv.layer, sampleAo, sky);
+  else
+    pushBoxMeters(
+      vol,
+      buf,
+      x0,
+      y0,
+      z0 + 0.4375,
+      x0 + 1,
+      y0 + 1,
+      z0 + 0.5625,
+      sv.layer,
+      sampleAo,
+      sky,
+    );
 };
 
 /** Emits greedy-merged slabs, collinear stairs, fences/walls/panes, box assemblies, and lanterns into `buf`. */
@@ -583,17 +895,24 @@ export const emitChunkSubVoxels = (
   windowTones?: WindowToneBufferMap,
 ): void => {
   if (vol.subVoxels.length === 0) return;
-  const ctx: SubVoxelSkyContext = { product, field };
+  const subGrid = new Map<number, SubVoxelEntry>();
   const slabs: SubVoxelEntry[] = [];
   const stairs: SubVoxelEntry[] = [];
   const microLookup = new Map<number, SubVoxelEntry>();
   for (const s of vol.subVoxels) {
+    subGrid.set((s.z * vol.n + s.x) * vol.height + s.y, s);
     if (s.kind === 'slab') slabs.push(s);
     else if (s.kind === 'stair') stairs.push(s);
     else if (s.kind === 'wall' || s.kind === 'fence' || s.kind === 'pane') {
       microLookup.set((s.z * vol.n + s.x) * vol.height + s.y, s);
     }
   }
+  const ctx: SubVoxelSkyContext = {
+    product,
+    field,
+    subGrid,
+    sampleAo: createVolumeCornerSampler(vol, subGrid),
+  };
   emitGreedySlabs(vol, ctx, slabs, buf);
   emitGreedyStairs(vol, ctx, stairs, buf);
   for (const s of vol.subVoxels) {

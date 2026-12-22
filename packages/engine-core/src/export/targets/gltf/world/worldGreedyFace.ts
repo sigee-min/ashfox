@@ -3,39 +3,33 @@ import { worldBlockHash } from '../../../../math/blockHash';
  * Greedy-mesh faces of a chunk voxel volume: the six face axes, the per-face merge key (layer,
  * corner AO, sky exposure) and the emission of one merged quad.
  */
-import { VOXEL_AO_CURVE, voxelAoLevel } from '../../../../math/voxelAo';
+import {
+  CONTACT_VISIBILITY_FLOOR,
+  discreteContactVisibility,
+} from '../../../../compiler/structure/mesh/lighting';
+import { voxelAoLevel } from '../../../../math/voxelAo';
 
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
-import { voxelIndex, getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
-import { computePointSkyAccess } from './worldSkyLight';
+import { getLayerLocal, voxelIndex, type ChunkVoxelVolume } from './worldChunkVolume';
 import { airCellSkyExposure, SKY_EXPOSURE_MAX, type SkyExposureField } from './worldSkyExposure';
+import { computePointSkyAccess } from './worldSkyLight';
 import { cornerPacking } from '../../../../lighting/voxelBounce';
 import type { LightBakeField } from './worldLightBake';
-import { aoQuadUv1 } from './worldTerrainAo';
+import { aoQuadUv1, hasSolidSubAt, isSolidAoVoxel } from './worldTerrainAo';
 import { FACE_SPECS, remapFaceEdgeToUv } from './worldFaceEdge';
 
 export { FACE_SPECS };
 
-const cellSkyMod = (vol: ChunkVoxelVolume, ax: number, ay: number, az: number): number => {
-  const px = Math.max(0, Math.min(vol.stride - 1, ax + 1));
-  const pz = Math.max(0, Math.min(vol.stride - 1, az + 1));
-  const ly = Math.max(0, Math.min(vol.height - 1, ay));
-  const sky = vol.skyLight[(pz * vol.stride + px) * vol.height + ly]! / 255;
-  const wet = vol.wetCol[pz * vol.stride + px]! === 1 ? 0.8 : 1.0;
-  return sky * wet;
+/** True when cell `(x, y, z)` carries opaque, non-emissive, non-transmissive AO geometry (including solid sub-voxels). */
+const isAoOccluder = (vol: ChunkVoxelVolume, x: number, y: number, z: number): 0 | 1 => {
+  if (isSolidAoVoxel(vol, x, y, z)) return 1;
+  if (getLayerLocal(vol, x, y, z) >= 0) return 0;
+  return hasSolidSubAt(vol, x, y, z) ? 1 : 0;
 };
 
-// Negative means occluded. Zero is open air with no sky light and still counts in the mean.
-const skyAt = (vol: ChunkVoxelVolume, x: number, y: number, z: number): number =>
-  getLayerLocal(vol, x, y, z) < 0 ? cellSkyMod(vol, x, y, z) : -1;
-
-const shade = (center: number, u: number, v: number, diagonal: number): number => {
-  const level = voxelAoLevel(u < 0 ? 1 : 0, v < 0 ? 1 : 0, diagonal < 0 ? 1 : 0);
-  const count = 1 + Number(u >= 0) + Number(v >= 0) + Number(diagonal >= 0);
-  const sum = center + Math.max(0, u) + Math.max(0, v) + Math.max(0, diagonal);
-  return VOXEL_AO_CURVE[level] * (sum / count);
-};
+const cornerVisibility = (s1: 0 | 1, s2: 0 | 1, diag: 0 | 1): number =>
+  discreteContactVisibility(voxelAoLevel(s1, s2, diag));
 
 const FACE_LIGHT_BASE: readonly (readonly [number, number, number])[] = [
   [1, 1, 2],
@@ -118,8 +112,10 @@ export const faceAoRun = (key: number): FaceAoRun | null => {
   };
 };
 
-const quantAoStep = (ao: number, steps: number): number =>
-  Math.max(0, Math.min(steps - 1, Math.round(ao * (steps - 1))));
+const quantAoStep = (ao: number, steps: number): number => {
+  const minStep = Math.ceil(CONTACT_VISIBILITY_FLOOR * (steps - 1));
+  return Math.max(minStep, Math.min(steps - 1, Math.round(ao * (steps - 1))));
+};
 
 export const packFaceMergeKey = (
   vol: ChunkVoxelVolume,
@@ -137,15 +133,22 @@ export const packFaceMergeKey = (
   const z = cz + spec.normal[2];
   const [ux, uy, uz] = spec.uAxis;
   const [vx, vy, vz] = spec.vAxis;
-  const center = cellSkyMod(vol, x, y, z);
-  const left = skyAt(vol, x - ux, y - uy, z - uz);
-  const right = skyAt(vol, x + ux, y + uy, z + uz);
-  const bottom = skyAt(vol, x - vx, y - vy, z - vz);
-  const top = skyAt(vol, x + vx, y + vy, z + vz);
-  const c0 = shade(center, left, bottom, skyAt(vol, x - ux - vx, y - uy - vy, z - uz - vz));
-  const c1 = shade(center, right, bottom, skyAt(vol, x + ux - vx, y + uy - vy, z + uz - vz));
-  const c2 = shade(center, right, top, skyAt(vol, x + ux + vx, y + uy + vy, z + uz + vz));
-  const c3 = shade(center, left, top, skyAt(vol, x - ux + vx, y - uy + vy, z - uz + vz));
+  const left = isAoOccluder(vol, x - ux, y - uy, z - uz);
+  const right = isAoOccluder(vol, x + ux, y + uy, z + uz);
+  const bottom = isAoOccluder(vol, x - vx, y - vy, z - vz);
+  const top = isAoOccluder(vol, x + vx, y + vy, z + vz);
+  const c0 = cornerVisibility(
+    left,
+    bottom,
+    isAoOccluder(vol, x - ux - vx, y - uy - vy, z - uz - vz),
+  );
+  const c1 = cornerVisibility(
+    right,
+    bottom,
+    isAoOccluder(vol, x + ux - vx, y + uy - vy, z + uz - vz),
+  );
+  const c2 = cornerVisibility(right, top, isAoOccluder(vol, x + ux + vx, y + uy + vy, z + uz + vz));
+  const c3 = cornerVisibility(left, top, isAoOccluder(vol, x - ux + vx, y - uy + vy, z - uz + vz));
   const q0 = quantAoStep(c0, aoSteps);
   const q1 = quantAoStep(c1, aoSteps);
   const q2 = quantAoStep(c2, aoSteps);
