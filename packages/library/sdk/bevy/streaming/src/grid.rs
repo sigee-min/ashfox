@@ -269,6 +269,17 @@ pub struct WorldChunkDescriptor {
     pub expected_children: usize,
 }
 
+/// Canonical content snapshot for one active tier used to detect descriptor replacement.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TierDescriptor {
+    pub(crate) world_id: AssetKey,
+    pub(crate) bounds_min_bits: [u64; 3],
+    pub(crate) bounds_max_bits: [u64; 3],
+    pub(crate) path: Option<AssetPath<'static>>,
+    pub(crate) bytes: u64,
+    pub(crate) expected_children: usize,
+}
+
 impl WorldChunkDescriptor {
     /// Returns the world-meter center of the chunk bounds.
     pub fn center(&self) -> DVec3 {
@@ -283,6 +294,28 @@ impl WorldChunkDescriptor {
     /// Returns the reserved byte estimate for an active tier.
     pub fn bytes_for(&self, tier: ChunkTier) -> u64 {
         tier.active_index().map_or(0, |idx| self.level_bytes[idx])
+    }
+
+    /// Returns the effective descriptor snapshot for an active tier.
+    pub(crate) fn tier_descriptor(&self, tier: ChunkTier) -> Option<TierDescriptor> {
+        let idx = tier.active_index()?;
+        let norm_bits = |v: DVec3| {
+            v.to_array().map(|x| {
+                if x == 0.0 {
+                    0.0f64.to_bits()
+                } else {
+                    x.to_bits()
+                }
+            })
+        };
+        Some(TierDescriptor {
+            world_id: self.world_id.clone(),
+            bounds_min_bits: norm_bits(self.bounds_min),
+            bounds_max_bits: norm_bits(self.bounds_max),
+            path: self.level_paths[idx].clone(),
+            bytes: self.level_bytes[idx],
+            expected_children: self.expected_children,
+        })
     }
 }
 

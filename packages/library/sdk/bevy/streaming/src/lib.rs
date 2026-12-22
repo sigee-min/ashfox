@@ -20,6 +20,7 @@ pub use collision::{
     query_box_colliders_at, query_height_at, query_subterranean_factor, query_walkable_at,
     sample_vertical_span, unbind_chunk_collision,
 };
+use grid::TierDescriptor;
 pub use grid::{
     AdmissionDecision, AdmissionRejection, AdmissionWait, AnchorSnapshot, AshfoxStreamingAnchor,
     AshfoxStreamingConfig, ChunkTier, StreamingConfigError, TierRadii, WorkPriority,
@@ -393,6 +394,7 @@ enum ActiveJob {
 struct InFlightJob {
     tier: ChunkTier,
     generation: u64,
+    descriptor: TierDescriptor,
     reserved_bytes: u64,
     kind: ActiveJob,
 }
@@ -401,6 +403,7 @@ struct ReadyLoad {
     coord: ChunkCoord,
     tier: ChunkTier,
     generation: u64,
+    descriptor: TierDescriptor,
     path: Option<String>,
     reused_handle: bool,
     io_bytes: u64,
@@ -415,6 +418,7 @@ struct QueuedRequest {
     coord: ChunkCoord,
     tier: ChunkTier,
     generation: u64,
+    descriptor: TierDescriptor,
     score: f64,
     distance_m: f64,
     enqueued_frame: u64,
@@ -442,7 +446,7 @@ impl QueuedRequest {
 
 struct PendingDespawn {
     coord: ChunkCoord,
-    entity: Entity,
+    entity: Option<Entity>,
     children_remaining: Vec<Entity>,
     reason: UnloadReason,
 }
@@ -451,8 +455,10 @@ struct ChunkSlot {
     desired_tier: ChunkTier,
     resident_tier: ChunkTier,
     resident_gen: u64,
+    resident_desc: Option<TierDescriptor>,
     resident_path: Option<String>,
     active_gen: u64,
+    active_desc: Option<TierDescriptor>,
     entity: Option<Entity>,
     child_entities: Vec<Entity>,
     retry_attempts: u32,
@@ -467,8 +473,10 @@ impl ChunkSlot {
             desired_tier: ChunkTier::Unloaded,
             resident_tier: ChunkTier::Unloaded,
             resident_gen: 0,
+            resident_desc: None,
             resident_path: None,
             active_gen: 0,
+            active_desc: None,
             entity: None,
             child_entities: Vec::new(),
             retry_attempts: 0,
@@ -500,10 +508,18 @@ impl AshfoxStreamingState {
         self.next_gen
     }
 
-    fn is_current(&self, coord: ChunkCoord, generation: u64, tier: ChunkTier) -> bool {
-        self.slots
-            .get(&coord)
-            .is_some_and(|s| s.active_gen == generation && s.desired_tier == tier)
+    fn is_current(
+        &self,
+        coord: ChunkCoord,
+        generation: u64,
+        tier: ChunkTier,
+        descriptor: &TierDescriptor,
+    ) -> bool {
+        self.slots.get(&coord).is_some_and(|s| {
+            s.active_gen == generation
+                && s.desired_tier == tier
+                && s.active_desc.as_ref() == Some(descriptor)
+        })
     }
 
     /// Returns currently resident tier for `coord`.
@@ -573,6 +589,7 @@ impl AshfoxStreamingState {
             return false;
         };
         slot.active_gen = new_gen;
+        slot.active_desc = None;
         let slot_entity = slot.entity;
         let had_queue = self.queue.iter().any(|q| q.coord == coord);
         self.queue.retain(|q| q.coord != coord);
@@ -582,12 +599,11 @@ impl AshfoxStreamingState {
             if r.coord == coord {
                 had_ready = true;
                 release_opt_handle(&mut self.handle_cache, r.path.as_deref());
-                if let Some(ent) = r.root_entity
-                    && Some(ent) != slot_entity
-                {
+                let despawn_root = r.root_entity.filter(|&ent| Some(ent) != slot_entity);
+                if despawn_root.is_some() || !r.pending_children.is_empty() {
                     self.pending_despawns.push_back(PendingDespawn {
                         coord,
-                        entity: ent,
+                        entity: despawn_root,
                         children_remaining: r.pending_children,
                         reason: UnloadReason::Cancelled,
                     });
@@ -676,6 +692,51 @@ type AnchorChangedQuery<'w, 's> = Query<
     ),
 >;
 
+fn matches_grid(
+    grid: &WorldGrid,
+    coord: ChunkCoord,
+    tier: ChunkTier,
+    descriptor: &TierDescriptor,
+) -> bool {
+    grid.get(coord)
+        .and_then(|d| d.tier_descriptor(tier))
+        .as_ref()
+        == Some(descriptor)
+}
+
+fn request_unload(
+    state: &mut AshfoxStreamingState,
+    metrics: &mut AshfoxStreamingMetrics,
+    coord: ChunkCoord,
+) {
+    if let Some(slot) = state.slots.get_mut(&coord) {
+        slot.desired_tier = ChunkTier::Unloaded;
+        slot.active_desc = None;
+        slot.rejected = None;
+        slot.retry_attempts = 0;
+        slot.retry_after_tick = 0;
+    }
+    let _ = state.cancel_chunk(coord, metrics);
+    let slot_entity = state.slots.get(&coord).and_then(|s| s.entity);
+    let already_queued = state
+        .pending_despawns
+        .iter()
+        .any(|p| p.coord == coord && p.entity.is_some() && p.entity == slot_entity);
+    if let Some(slot) = state.slots.get_mut(&coord)
+        && slot.resident_tier != ChunkTier::Unloaded
+        && let Some(entity) = slot.entity
+        && !already_queued
+    {
+        let children = std::mem::take(&mut slot.child_entities);
+        state.pending_despawns.push_back(PendingDespawn {
+            coord,
+            entity: Some(entity),
+            children_remaining: children,
+            reason: UnloadReason::Evicted,
+        });
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn stream_diff_system(
     grid: Res<WorldGrid>,
@@ -691,8 +752,9 @@ fn stream_diff_system(
     state.current_tick = state.current_tick.wrapping_add(1);
     let tick = state.current_tick;
     let has_retry_due = state.slots.values().any(|s| {
-        s.desired_tier != s.resident_tier
-            && s.desired_tier != ChunkTier::Unloaded
+        s.desired_tier != ChunkTier::Unloaded
+            && s.active_desc.is_some()
+            && (s.desired_tier != s.resident_tier || s.resident_desc != s.active_desc)
             && s.retry_after_tick <= tick
             && s.retry_after_tick > 0
     });
@@ -710,8 +772,7 @@ fn stream_diff_system(
     if config.validate().is_err() {
         return;
     }
-    let reset_rejected = grid.is_changed() || config.is_changed();
-    if reset_rejected {
+    if config.is_changed() {
         for slot in state.slots.values_mut() {
             slot.rejected = None;
         }
@@ -724,6 +785,29 @@ fn stream_diff_system(
     let cell_size = origin_config.cell_size_m;
 
     let state = &mut *state;
+    if grid.is_changed() {
+        let retired: Vec<ChunkCoord> = state
+            .slots
+            .keys()
+            .copied()
+            .filter(|c| grid.get(*c).is_none())
+            .collect();
+        for coord in retired {
+            request_unload(state, &mut metrics, coord);
+            let has_pending = state
+                .pending_despawns
+                .iter()
+                .any(|p| p.coord == coord && p.entity.is_some());
+            if !has_pending
+                && state
+                    .slots
+                    .get(&coord)
+                    .is_some_and(|s| s.resident_tier == ChunkTier::Unloaded && s.entity.is_none())
+            {
+                state.slots.remove(&coord);
+            }
+        }
+    }
     let coords: Vec<ChunkCoord> = grid.iter().map(|(&c, _)| c).collect();
     for coord in coords {
         let Some(desc) = grid.get(coord) else {
@@ -737,42 +821,21 @@ fn stream_diff_system(
             grid.evaluate_chunk(desc, prev_desired, &snaps, &config, cell_size);
         let slot = state.slots.entry(coord).or_insert_with(ChunkSlot::new);
         let desired_changed = next_desired != slot.desired_tier;
-        slot.desired_tier = next_desired;
 
         if next_desired == ChunkTier::Unloaded {
-            slot.rejected = None;
             if desired_changed {
-                slot.retry_attempts = 0;
-                slot.retry_after_tick = 0;
-                let _ = state.cancel_chunk(coord, &mut metrics);
-                let slot_entity = state.slots.get(&coord).and_then(|s| s.entity);
-                let already_queued = state
-                    .pending_despawns
-                    .iter()
-                    .any(|p| p.coord == coord && slot_entity == Some(p.entity));
-                if let Some(slot) = state.slots.get_mut(&coord)
-                    && slot.resident_tier != ChunkTier::Unloaded
-                    && let Some(entity) = slot.entity
-                    && !already_queued
-                {
-                    let children = std::mem::take(&mut slot.child_entities);
-                    state.pending_despawns.push_back(PendingDespawn {
-                        coord,
-                        entity,
-                        children_remaining: children,
-                        reason: UnloadReason::Evicted,
-                    });
-                }
+                request_unload(state, &mut metrics, coord);
             }
             continue;
         }
 
+        let eff_desc = desc.tier_descriptor(next_desired).expect("active tier");
         // Remove from pending despawns if the chunk re-entered before eviction completed.
         let slot_entity = state.slots.get(&coord).and_then(|s| s.entity);
         if let Some(pos) = state
             .pending_despawns
             .iter()
-            .position(|p| p.coord == coord && slot_entity == Some(p.entity))
+            .position(|p| p.coord == coord && p.entity.is_some() && p.entity == slot_entity)
             && let Some(restored) = state.pending_despawns.remove(pos)
             && let Some(slot) = state.slots.get_mut(&coord)
         {
@@ -780,26 +843,37 @@ fn stream_diff_system(
         }
 
         let slot = state.slots.get_mut(&coord).expect("slot present");
-        if slot.resident_tier == next_desired && slot.child_entities.len() >= desc.expected_children
-        {
+        let target_changed = desired_changed || slot.active_desc.as_ref() != Some(&eff_desc);
+        slot.desired_tier = next_desired;
+        if target_changed {
             slot.rejected = None;
-            if desired_changed {
+            slot.retry_attempts = 0;
+            slot.retry_after_tick = 0;
+            if next_desired == ChunkTier::Horizon {
+                slot.horizon_proxy = None;
+            }
+        }
+        if slot.resident_tier == next_desired && slot.resident_desc.as_ref() == Some(&eff_desc) {
+            if target_changed {
                 let _ = state.cancel_chunk(coord, &mut metrics);
+                if let Some(slot) = state.slots.get_mut(&coord) {
+                    slot.active_gen = slot.resident_gen;
+                    slot.active_desc = Some(eff_desc);
+                }
             }
             continue;
         }
         if slot.rejected.is_some_and(|(tier, _)| tier == next_desired) {
             continue;
         }
-        slot.rejected = None;
         if slot.retry_after_tick > tick {
             continue;
         }
-        // Refresh priority on existing queued request instead of duplicating it.
+        // Refresh priority on existing identical queued request instead of duplicating it.
         if let Some(q) = state
             .queue
             .iter_mut()
-            .find(|q| q.coord == coord && q.tier == next_desired)
+            .find(|q| q.coord == coord && q.tier == next_desired && q.descriptor == eff_desc)
         {
             q.score = score;
             q.distance_m = dist_m;
@@ -808,25 +882,27 @@ fn stream_diff_system(
         if state
             .in_flight
             .get(&coord)
-            .is_some_and(|j| j.tier == next_desired)
+            .is_some_and(|j| j.tier == next_desired && j.descriptor == eff_desc)
             || state
                 .ready
                 .iter()
-                .any(|r| r.coord == coord && r.tier == next_desired)
+                .any(|r| r.coord == coord && r.tier == next_desired && r.descriptor == eff_desc)
         {
             continue;
         }
-        // Supersede older tier target with a new generation token.
+        // Supersede older tier or descriptor target with a new generation token.
         let _ = state.cancel_chunk(coord, &mut metrics);
         let generation = state.alloc_gen();
         if let Some(slot) = state.slots.get_mut(&coord) {
             slot.active_gen = generation;
+            slot.active_desc = Some(eff_desc.clone());
             slot.retry_after_tick = 0;
         }
         state.queue.push(QueuedRequest {
             coord,
             tier: next_desired,
             generation,
+            descriptor: eff_desc,
             score,
             distance_m: dist_m,
             enqueued_frame: tick,
@@ -880,7 +956,9 @@ fn dispatch_and_budget_system(
             continue;
         };
         state.release_reservation(job.reserved_bytes);
-        if !state.is_current(coord, job.generation, job.tier) {
+        if !state.is_current(coord, job.generation, job.tier, &job.descriptor)
+            || !matches_grid(&grid, coord, job.tier, &job.descriptor)
+        {
             if let ActiveJob::Asset { ref path, .. } = job.kind {
                 if result.is_err() {
                     release_failed_handle(&mut state.handle_cache, path);
@@ -909,7 +987,7 @@ fn dispatch_and_budget_system(
                     metrics.handle_reuses += 1;
                 }
                 metrics.total_io_bytes += io_bytes;
-                let expected_children = grid.get(coord).map_or(0, |d| d.expected_children);
+                let expected_children = job.descriptor.expected_children;
                 if let Some(slot) = state.slots.get_mut(&coord) {
                     slot.retry_attempts = 0;
                     slot.retry_after_tick = 0;
@@ -921,6 +999,7 @@ fn dispatch_and_budget_system(
                     coord,
                     tier: job.tier,
                     generation: job.generation,
+                    descriptor: job.descriptor,
                     path: path_opt,
                     reused_handle,
                     io_bytes,
@@ -957,7 +1036,9 @@ fn dispatch_and_budget_system(
         let mut kept = Vec::new();
         let mut byte_starved_pending = false;
         for req in std::mem::take(&mut state.queue) {
-            if !state.is_current(req.coord, req.generation, req.tier) {
+            if !state.is_current(req.coord, req.generation, req.tier, &req.descriptor)
+                || !matches_grid(&grid, req.coord, req.tier, &req.descriptor)
+            {
                 metrics.stale_completions_dropped += 1;
                 continue;
             }
@@ -965,7 +1046,7 @@ fn dispatch_and_budget_system(
                 continue;
             };
             let prio = req.priority(tick, max_wait);
-            let reserve = desc.bytes_for(req.tier);
+            let reserve = req.descriptor.bytes;
             let next_in_flight_bytes = match check_admission(
                 state.in_flight.len(),
                 state.in_flight_bytes,
@@ -1048,6 +1129,7 @@ fn dispatch_and_budget_system(
                 InFlightJob {
                     tier: req.tier,
                     generation: req.generation,
+                    descriptor: req.descriptor,
                     reserved_bytes: reserve,
                     kind: job_kind,
                 },
@@ -1078,10 +1160,13 @@ fn dispatch_and_budget_system(
             state.pending_despawns.push_front(pd);
             break;
         }
-        commands.entity(pd.entity).despawn();
+        let Some(pd_entity) = pd.entity else {
+            continue;
+        };
+        commands.entity(pd_entity).despawn();
         despawns_done += 1;
         if let Some(slot) = state.slots.get_mut(&pd.coord)
-            && slot.entity == Some(pd.entity)
+            && slot.entity == Some(pd_entity)
         {
             if let Some(prev_path) = slot.resident_path.take() {
                 release_cached_handle(&mut state.handle_cache, &prev_path);
@@ -1091,6 +1176,7 @@ fn dispatch_and_budget_system(
                 let prev_gen = slot.resident_gen;
                 slot.resident_tier = ChunkTier::Unloaded;
                 slot.resident_gen = 0;
+                slot.resident_desc = None;
                 slot.entity = None;
                 metrics.unloaded_events += 1;
                 commands.trigger(AshfoxChunkUnloaded {
@@ -1100,6 +1186,9 @@ fn dispatch_and_budget_system(
                     reason: pd.reason,
                 });
             }
+            if grid.get(pd.coord).is_none() {
+                state.slots.remove(&pd.coord);
+            }
         }
     }
 
@@ -1107,7 +1196,9 @@ fn dispatch_and_budget_system(
     let mut spawns_done = 0usize;
     let mut deferred_ready = VecDeque::new();
     while let Some(mut item) = state.ready.pop_front() {
-        if !state.is_current(item.coord, item.generation, item.tier) {
+        if !state.is_current(item.coord, item.generation, item.tier, &item.descriptor)
+            || !matches_grid(&grid, item.coord, item.tier, &item.descriptor)
+        {
             release_opt_handle(&mut state.handle_cache, item.path.as_deref());
             let slot_ent = state.slots.get(&item.coord).and_then(|s| s.entity);
             if let Some(ent) = item.root_entity
@@ -1189,20 +1280,35 @@ fn dispatch_and_budget_system(
 
         // Commit residency swap atomically once root and split children are ready.
         commands.entity(root).insert((residency, cell, local));
-        let prev_tier = if let Some(slot) = state.slots.get_mut(&item.coord) {
-            let prev = slot.resident_tier;
+        let mut excess_children = Vec::new();
+        let (prev_tier, prev_gen) = if let Some(slot) = state.slots.get_mut(&item.coord) {
+            let prev = (slot.resident_tier, slot.resident_gen);
             if let Some(old_path) = std::mem::replace(&mut slot.resident_path, item.path.clone()) {
                 release_cached_handle(&mut state.handle_cache, &old_path);
             }
             slot.child_entities.extend(item.pending_children);
+            if slot.child_entities.len() > item.descriptor.expected_children {
+                excess_children = slot
+                    .child_entities
+                    .split_off(item.descriptor.expected_children);
+            }
             slot.resident_tier = item.tier;
             slot.resident_gen = item.generation;
+            slot.resident_desc = Some(item.descriptor);
             slot.entity = Some(root);
             prev
         } else {
-            ChunkTier::Unloaded
+            (ChunkTier::Unloaded, 0)
         };
-        if prev_tier != item.tier {
+        if !excess_children.is_empty() {
+            state.pending_despawns.push_back(PendingDespawn {
+                coord: item.coord,
+                entity: None,
+                children_remaining: excess_children,
+                reason: UnloadReason::Cancelled,
+            });
+        }
+        if prev_tier != item.tier || prev_gen != item.generation {
             if metrics.first_usable_tier.is_none() {
                 metrics.first_usable_tier = Some((tick, item.tier));
             }
@@ -1259,7 +1365,12 @@ fn cleanup_streaming_on_exit(
         });
     }
     for pd in state.pending_despawns.drain(..) {
-        despawn_once(&mut commands, pd.entity);
+        if let Some(ent) = pd.entity {
+            despawn_once(&mut commands, ent);
+        }
+        for ch in pd.children_remaining {
+            despawn_once(&mut commands, ch);
+        }
     }
     for r in state.ready.drain(..) {
         if let Some(ent) = r.root_entity {
