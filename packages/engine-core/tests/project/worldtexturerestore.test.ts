@@ -400,6 +400,37 @@ const run = async (): Promise<void> => {
           ha.dispose(); hb.dispose();
         }
         pInv = 0; const pRel = await openWorldDelivery(pUrl, { fetchFn: pFetch }); eq(pInv, 1, 'reload after dispose'); (await pRel.acquireBlobUrl('a.png')).release(); eq(pRel.stats().activeBlobs, 0, 'reload clean'); pRel.dispose();
+        // #3656: Validate runtime budgets before key derivation, fetch, or holder attachment.
+        const bUrl = 'https://cdn.example/b/delivery.json'; let bInv = 0, bParts = 0, sIn = 0, sPeak = 0, sGates: Array<() => void> | null = null;
+        const bFetch: typeof fetch = async (u) => String(u).endsWith('delivery.json') ? (bInv++, new Response(pBody, { status: 200 })) : new Response(pOne, { status: 200 });
+        const bBad: readonly (readonly [string, number])[] = [['maxConcurrency', 0], ['maxConcurrency', -1], ['maxConcurrency', 1.5], ['maxConcurrency', NaN], ['maxConcurrency', Infinity], ['maxConcurrency', -Infinity], ['maxConcurrency', Number.MAX_SAFE_INTEGER + 1], ['maxStagingBytes', -1], ['maxStagingBytes', 1.5], ['maxStagingBytes', NaN], ['maxStagingBytes', Infinity], ['maxStagingBytes', -Infinity], ['maxStagingBytes', Number.MAX_SAFE_INTEGER + 1], ['maxRetainedBytes', -1], ['maxRetainedBytes', 1.5], ['maxRetainedBytes', NaN], ['maxRetainedBytes', Infinity], ['maxRetainedBytes', -Infinity], ['maxRetainedBytes', Number.MAX_SAFE_INTEGER + 1]];
+        const bRej = async (o: object, f: string) => { const msg = await openWorldDelivery(bUrl, { fetchFn: bFetch, ...o }).then((h) => (h.dispose(), ''), (e) => String(e)); ok(msg.includes(f), 'bad msg ' + f + ': ' + msg); };
+        for (const [f, v] of bBad) { bInv = 0; await bRej({ [f]: v }, f); eq(bInv, 0, 'cold no fetch ' + f + '=' + v); }
+        const bWarm = await openWorldDelivery(bUrl, { fetchFn: bFetch }), bLease = await bWarm.acquireBlobUrl('a.png');
+        for (const [f, v] of bBad) { bInv = 0; await bRej({ [f]: v }, f); eq(bInv, 0, 'warm no fetch ' + f + '=' + v); }
+        eq(JSON.stringify([bWarm.stats().activeHolders, bWarm.stats().activeWaiters, bWarm.stats().activeLeases, bWarm.stats().activeBlobs]), '[1,0,1,1]', 'warm untouched');
+        bLease.release(); bWarm.dispose();
+        for (const invFirst of [true, false]) for (const [f, v] of [['maxConcurrency', 0], ['maxStagingBytes', NaN], ['maxRetainedBytes', Infinity]] as const) {
+          bInv = 0; const [s0, s1] = await Promise.allSettled(invFirst ? [openWorldDelivery(bUrl, { fetchFn: bFetch, [f]: v }), openWorldDelivery(bUrl, { fetchFn: bFetch })] : [openWorldDelivery(bUrl, { fetchFn: bFetch }), openWorldDelivery(bUrl, { fetchFn: bFetch, [f]: v })]);
+          const [badR, okR] = invFirst ? [s0, s1] : [s1, s0]; eq(bInv, 1, 'conc inv fetch ' + f); eq(badR.status, 'rejected', 'conc inv rej ' + f); ok(String((badR as PromiseRejectedResult).reason).includes(f), 'conc inv msg ' + f);
+          ok(okR.status === 'fulfilled', 'conc ok'); const st = okR.value.stats(); eq(JSON.stringify([st.activeHolders, st.activeWaiters, st.activeBlobs]), '[1,0,0]', 'conc clean'); okR.value.dispose();
+        }
+        for (const [cap, want] of [[0, 0], [1, 1], [2, 2]] as const) {
+          const hc = await openWorldDelivery(bUrl, { fetchFn: bFetch, maxRetainedBytes: cap }), held: Array<{ release: () => void }> = [];
+          for (const n of ['a.png', 'b.png']) { try { held.push(await hc.acquireBlobUrl(n)); } catch (e) { ok(/budget/i.test(String(e)), 'ret err ' + cap); } }
+          eq(held.length, want, 'ret boundary ' + cap); for (const l of held) l.release(); hc.dispose();
+        }
+        const sD = mkSplit('sp', [['s.bin', new Uint8Array([1, 2]), 'application/octet-stream']]);
+        const sFetch: typeof fetch = async (u) => { const r = new URL(String(u), base).pathname.slice(3), isP = r.includes('.part-'); if (isP) { bParts++; sIn++; sPeak = Math.max(sPeak, sIn); if (sGates) await new Promise<void>((res) => sGates!.push(res)); sIn--; } const raw = sD.map.get(r); return new Response(raw ? new Uint8Array(raw) : null, { status: raw ? 200 : 404 }); };
+        for (const mc of [1, 2] as const) {
+          sIn = 0; sPeak = 0; sGates = []; const hm = await openWorldDelivery(base + 'delivery.json', { fetchFn: sFetch, maxConcurrency: mc, maxStagingBytes: 2 });
+          const job = hm.readEntryBytes('s.bin'); await wait(10); const p1 = sPeak; const g = sGates; sGates = null; for (const fn of g) fn(); eq(Array.from(await job).join(','), '1,2', 'conc bytes ' + mc);
+          eq(p1, mc, 'conc ceiling ' + mc); hm.dispose();
+        }
+        const hs0 = await openWorldDelivery(base + 'delivery.json', { fetchFn: sFetch, maxStagingBytes: 0, maxConcurrency: 2 });
+        bParts = 0; ok(await hs0.readEntryBytes('s.bin').then(() => false, (e) => /staging cap/i.test(String(e))), 'stage0 cap'); eq(bParts, 0, 'stage0 no part fetch'); hs0.dispose();
+        const hs1 = await openWorldDelivery(base + 'delivery.json', { fetchFn: sFetch, maxStagingBytes: 1, maxConcurrency: 2 });
+        bParts = 0; eq(Array.from(await hs1.readEntryBytes('s.bin')).join(','), '1,2', 'stage1 bytes'); ok(bParts === 2 && hs1.stats().peakStagingBytes <= 1, 'stage1 cap ' + hs1.stats().peakStagingBytes); hs1.dispose();
         eq(bmpClosed, bmpOpen, 'balanced bitmaps'); eq(liveBlobs.size, 0, 'final blobs'); return { ok: 1 };
       } finally { globalThis.fetch = oFetch; globalThis.createImageBitmap = oCib; URL.createObjectURL = oCu; URL.revokeObjectURL = oRu; THREE.Cache.enabled = prevCache; }
     }`,
