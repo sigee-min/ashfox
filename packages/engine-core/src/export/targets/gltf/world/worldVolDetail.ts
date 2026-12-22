@@ -122,10 +122,3 @@ export const stampVolumeTerrainDetails = (
     );
   }
 };
-
-/** Replaced by clipped 1/16m street-border geometry in `worldStreetEdge.ts`. */
-export const stampUrbanCurbProfile = (
-  _vol: ChunkVoxelVolume,
-  _scratch: ChunkColumnScratch,
-  _product: WorldProduct,
-): void => {};

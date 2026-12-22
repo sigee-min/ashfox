@@ -1,9 +1,5 @@
 import { createRoadBudget, roadTraits, type RoadPath } from './roadRaster';
-import {
-  assertResolvedRoadSurface,
-  type RoadCurbProfile,
-  type RoadTileOverride,
-} from './roadProfile';
+import { assertResolvedRoadSurface, type RoadTileOverride } from './roadProfile';
 import type { WorldSourceUnit, WorldWaypointRef } from '../../project/world/contract';
 import { failWorldBounds, failWorldLayout } from '../../project/world/parseSpec';
 import { isInsideWorldSquare } from '../../project/world/validate';
@@ -225,7 +221,6 @@ export const compileRoadNetwork = (
   profiles: RoadCompileCtx['profiles'],
   caves: readonly WorldCompiledCave[] = [],
   roadTiles?: Record<number, RoadTileOverride>,
-  curbProfile?: RoadCurbProfile,
 ): {
   readonly roads: readonly WorldCompiledRoad[];
   readonly bridgePlans: readonly ResolvedBridgePlan[];
@@ -246,7 +241,6 @@ export const compileRoadNetwork = (
     roadMask,
     roadSurface,
     ...(roadTiles ? { roadTiles } : {}),
-    ...(curbProfile ? { curbProfile } : {}),
     water,
     lockedPads,
     gridSize,

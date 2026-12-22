@@ -51,7 +51,7 @@ import {
 } from './worldSkyExposure';
 import { stampHorizonTreeSilhouettes, stampWorldTrees } from './worldTreeStamp';
 import type { RegionLeaves } from './worldLeafVolume';
-import { stampUrbanCurbProfile, stampVolumeTerrainDetails } from './worldVolDetail';
+import { stampVolumeTerrainDetails } from './worldVolDetail';
 import { downsampleChunkVolume, propagateVolumeSkyLight } from './worldVolPyramid';
 import {
   preparedRegion,
@@ -349,7 +349,7 @@ const makeTrimGlassResolver =
   (tone: WorldWindowTone): TerrainMeshBuffers =>
     tone === 'amber' ? windows : getWindowToneBuffer(windowTones, tone);
 
-/** Builds and stamps one LOD0 volume: terrain, details, architecture, curbs, and trees. */
+/** Builds and stamps one LOD0 volume: terrain, details, architecture, and trees. */
 const stampFineVolume = (
   product: WorldProduct,
   scratch: ChunkColumnScratch,
@@ -362,7 +362,6 @@ const stampFineVolume = (
   const vol = buildChunkVoxelVolume(product, scratch, originX, originZ, n, step, 1, forcedRange, 1);
   stampVolumeTerrainDetails(vol, product, scratch);
   stampWorldArchBlocks(vol, product);
-  stampUrbanCurbProfile(vol, scratch, product);
   const leafVol = stampWorldTrees(vol, product, scratch);
   return { vol, leafVol };
 };

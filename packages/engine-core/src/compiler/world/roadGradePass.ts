@@ -17,7 +17,7 @@ import { sampleGridBilinear } from './noise';
 import { prepareRoadBridgesAndBanks, type ResolvedBridgePlan } from './bridgeSynth';
 import type { WorldCompiledRoad, WorldCompiledSettlement, WorldLake } from './contract';
 import { indexGradeDecks, stampRoadProfileSegment, type RoadStampContext } from './roadGrade';
-import type { RoadCurbProfile, RoadTileOverride } from './roadProfile';
+import type { RoadTileOverride } from './roadProfile';
 import { ensureGentleSpans } from './roadSwitchback';
 import type { Xz } from './roadWaypoints';
 import { isInsideTunnelOverburden, type TunnelShortcutEdge } from './tunnelRoute';
@@ -48,7 +48,6 @@ export interface RoadCompileCtx {
   readonly roadMask: Float32Array;
   readonly roadSurface: Uint8Array;
   readonly roadTiles?: Record<number, RoadTileOverride>;
-  readonly curbProfile?: RoadCurbProfile;
   readonly water: RoadWater;
   readonly lockedPads: Uint8Array;
   readonly gridSize: number;
@@ -221,7 +220,6 @@ const buildRoadStampContext = (
     ...(entry.section ? { section: entry.section } : {}),
     roadBindings: ctx.profiles.roadBindings,
     ...(ctx.roadTiles ? { roadTiles: ctx.roadTiles } : {}),
-    ...(ctx.curbProfile ? { curbProfile: ctx.curbProfile } : {}),
     ...(entry.item.clearanceMask?.length ? { clearanceTags: entry.item.clearanceMask } : {}),
     gradeTerrain: opts.gradeTerrain,
     surfaceIndex: opts.surfaceIndex,

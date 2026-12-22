@@ -9,12 +9,8 @@ import { failWorld } from '../../project/world/parseSpec';
 import { SourceFailureError, sourceLocation } from '../../project/source/failure';
 import { surfaceTile, type RoadBindings } from './biomeProfiles';
 import type { WorldRoadEdge, WorldRoadLane, WorldRoadLaneUse, WorldRoadProfile } from './contract';
-import { ROAD_SURFACES, URBAN_ROAD_SURFACE_CODES } from './roadSurface';
-import {
-  sampleStreetEdge,
-  type StreetDrainOptions,
-  type StreetSectionRecord,
-} from './pcg/streetSection';
+import { ROAD_SURFACES } from './roadSurface';
+import { sampleStreetEdge, type StreetDrainOptions } from './pcg/streetSection';
 
 type RoadLaneUse = WorldRoadLaneUse;
 type ResolvedRoadLane = WorldRoadLane;
@@ -25,12 +21,6 @@ export interface RoadTileOverride {
   code: number;
   tile: string;
   verge?: 'curb' | 'drain' | 'none';
-}
-
-export interface RoadCurbProfile {
-  readonly height: number;
-  readonly cells: Record<number, number>;
-  readonly sections: Record<number, StreetSectionRecord>;
 }
 
 /**
@@ -203,30 +193,4 @@ export const resolveRoadEdgeCell = (
   );
   if (!sample) return null;
   return { code: sample.code, verge: sample.verge, tile: sample.tile };
-};
-
-/** Writes per-cell `roadTiles` and `curbProfile` overrides, clearing stale values when absent. */
-export const writeRoadCellOverrides = (
-  roadTiles: Record<number, RoadTileOverride> | undefined,
-  curbProfile: RoadCurbProfile | undefined,
-  idx: number,
-  surface: number,
-  tileOverride?: RoadTileOverride,
-  curbHeightM?: number,
-): void => {
-  if (roadTiles) {
-    if (tileOverride) roadTiles[idx] = tileOverride;
-    else if (roadTiles[idx]) delete roadTiles[idx];
-  }
-  if (!curbProfile) return;
-  if (
-    curbHeightM !== undefined &&
-    curbHeightM !== curbProfile.height &&
-    (surface === URBAN_ROAD_SURFACE_CODES.curbStone ||
-      surface === URBAN_ROAD_SURFACE_CODES.sidewalkPaver)
-  ) {
-    curbProfile.cells[idx] = curbHeightM;
-  } else if (curbProfile.cells[idx] !== undefined) {
-    delete curbProfile.cells[idx];
-  }
 };

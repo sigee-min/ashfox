@@ -95,9 +95,7 @@ const isRepaveTarget = (
 ): boolean =>
   !buildingsMask[idx] &&
   env.roadMask[idx]! >= 0.9 &&
-  (env.roadSurface[idx] !== surface ||
-    Boolean(env.roadTiles?.[idx]) ||
-    env.curbProfile?.cells[idx] !== undefined);
+  (env.roadSurface[idx] !== surface || Boolean(env.roadTiles?.[idx]));
 
 const recordRepaveSample = (
   cells: Map<number, (readonly [number, number])[]>,
@@ -263,7 +261,6 @@ const settlementPavingBounds = (
 
 const captureRoadwayCells = (env: VillageTerrainEnv, bounds: WorldXzBounds) => {
   const tiles: NonNullable<VillageTerrainEnv['roadTiles']> = {};
-  const curbs: Record<number, number> = {};
   const indices: number[] = [];
   const masks: number[] = [];
   const surfaces: number[] = [];
@@ -274,13 +271,12 @@ const captureRoadwayCells = (env: VillageTerrainEnv, bounds: WorldXzBounds) => {
       const maskVal = env.roadMask[idx]!;
       if (maskVal < ROADWAY_MASK) continue;
       copyOverride(env.roadTiles, tiles, idx);
-      copyOverride(env.curbProfile?.cells, curbs, idx);
       indices.push(idx);
       masks.push(maskVal);
       surfaces.push(env.roadSurface[idx]!);
     }
   }
-  return { indices, masks, surfaces, tiles, curbs };
+  return { indices, masks, surfaces, tiles };
 };
 
 const restoreRoadwayCells = (
@@ -294,7 +290,6 @@ const restoreRoadwayCells = (
     if (lock && !lock[idx]) continue;
     env.roadSurface[idx] = surfaces[i]!;
     copyOverride(snapshot.tiles, env.roadTiles, idx);
-    copyOverride(snapshot.curbs, env.curbProfile?.cells, idx);
     if (lock) env.roadMask[idx] = masks[i]!;
   }
 };

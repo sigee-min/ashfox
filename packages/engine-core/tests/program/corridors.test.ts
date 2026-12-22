@@ -40,7 +40,6 @@ const runLockedPad = (order: readonly ('near' | 'far')[], farY = 4) => {
       number,
       { code: number; tile: string; verge?: 'curb' | 'drain' | 'none' }
     >,
-    curbProfile: { height: 0.18, cells: {} as Record<number, number>, sections: {} },
     gradeTerrain: true,
     surfaceIndex: ROAD_SURFACES.asphalt.id,
     seaLevel: 0,

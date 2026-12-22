@@ -79,7 +79,6 @@ interface CorridorBandSample {
   readonly targetY: number;
   readonly signedLateral: number;
   readonly tileOverride?: RoadTileOverride;
-  readonly curbHeightM?: number;
   readonly hardClearance: boolean;
 }
 
@@ -150,7 +149,7 @@ const evaluateSectionCurbTile = (
   section: CorridorSection,
   along: number,
   totalLen: number,
-): Pick<CorridorBandSample, 'surface' | 'tileOverride' | 'curbHeightM'> => {
+): Pick<CorridorBandSample, 'surface' | 'tileOverride'> => {
   if (!profile) return { surface: section.curbSurfaceIndex };
   const edge = profile.edge;
   if (edge.kind === 'shoulder') {
@@ -169,7 +168,6 @@ const evaluateSectionCurbTile = (
     ...(needsOverride
       ? { tileOverride: { code: edgeCell.code, tile: edgeCell.tile, verge: edgeCell.verge } }
       : {}),
-    ...(edgeCell.verge === 'curb' ? { curbHeightM: edge.height } : {}),
   };
 };
 
@@ -215,7 +213,6 @@ export const evaluateCorridorCrossSection = (
       signedLateral: lateral,
       hardClearance: true,
       ...(curb.tileOverride ? { tileOverride: curb.tileOverride } : {}),
-      ...(curb.curbHeightM !== undefined ? { curbHeightM: curb.curbHeightM } : {}),
     };
   }
   const vergeEnd = coreW + Math.max(section.curbWidth, section.vergeWidth) + diagPad;

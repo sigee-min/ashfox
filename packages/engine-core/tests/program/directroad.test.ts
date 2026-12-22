@@ -117,7 +117,6 @@ const tileAt = (wx: number, wz: number, f = hf) =>
 const vals = Object.values(hf.roadTiles ?? {});
 assert.ok(vals.some((t) => t.tile === 'slate_edge' && t.verge === 'curb'));
 assert.ok(vals.some((t) => t.tile === 'slate_edge' && t.verge === 'none'));
-assert.ok(Object.values(demo.curbProfile.cells).includes(0.22));
 for (const [r, want] of [
   [amber!, 'amber_lane'],
   [teal!, 'teal_lane'],
@@ -175,18 +174,23 @@ for (const [cx, cz, want] of [
 ] as const) {
   const art = buildWorldChunkArtifact(demo, cx, cz);
   const { doc, bin } = parseGlb<
-    GlbDoc & { meshes: { primitives: { attributes: Record<string, number> }[] }[] }
+    GlbDoc & {
+      nodes: { mesh?: number; scale?: number[]; translation?: number[] }[];
+      meshes: { primitives: { attributes: Record<string, number> }[] }[];
+    }
   >(art.glbBytes);
-  const attr = doc.meshes[0]!.primitives[0]!.attributes;
-  const [pos, uv1] = [
-    readAccessor(doc, bin, attr.POSITION!),
-    readAccessor(doc, bin, attr.TEXCOORD_1!),
-  ];
+  const nd = doc.nodes.find((n) => n.mesh === 0)!;
+  const { POSITION: pI, TEXCOORD_1: uI } = doc.meshes[0]!.primitives[0]!.attributes;
+  const [pos, uv1] = [readAccessor(doc, bin, pI!), readAccessor(doc, bin, uI!)];
   const layers = new Set<string>();
-  for (let i = 0; i < uv1.length / 2; i += 1)
-    if (Math.abs(pos[i * 3 + 1]! - Math.round(pos[i * 3 + 1]!)) > 0.1)
-      layers.add(art.surfaceIds[Math.round(uv1[i * 2 + 1]! * 255)] ?? '');
-  assert.ok(layers.has(want), `GLB (${cx},${cz}) missing ${want}`);
+  let curb = false;
+  for (let i = 0; i < uv1.length / 2; i += 1) {
+    const [y, tile] = [pos[i * 3 + 1]!, art.surfaceIds[Math.round(uv1[i * 2 + 1]! * 255)] ?? ''];
+    if (Math.abs(y - Math.round(y)) > 0.1) layers.add(tile);
+    const wy = y * (nd.scale?.[1] ?? 1) + (nd.translation?.[1] ?? 0);
+    if (tile === 'slate_edge' && Math.abs((((wy % 1) + 1) % 1) - 0.22) < 0.005) curb = true;
+  }
+  assert.ok(layers.has(want) && curb, `GLB (${cx},${cz}) missing ${want}/0.22m curb`);
 }
 
 // 4. Stale-code mismatch control falls back to class-based resolveRoadColumnTile.
@@ -316,7 +320,6 @@ for (const [label, a, b, idA, idB, dflt, sw] of [
     section: sec,
     ...(dflt ? { roadBindings: hf.roadBindings } : {}),
     roadTiles: {} as NonNullable<typeof hf.roadTiles>,
-    curbProfile: { height: 0.22, cells: {}, sections: {} },
     gradeTerrain: true,
     surfaceIndex: ROAD_SURFACES.asphalt.id,
     seaLevel: 0,

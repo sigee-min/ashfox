@@ -24,7 +24,7 @@ import {
   solidSubAt,
   type CornerAoSampler,
 } from './worldTerrainAo';
-import { emitStreetEdgePlan, type StreetEdgePlan } from './worldStreetEdge';
+import { emitStreetEdgePlan } from './worldStreetEdge';
 
 interface SubVoxelSkyContext {
   readonly product: WorldProduct;
@@ -867,8 +867,9 @@ export const emitChunkSubVoxels = (
   windows?: TerrainMeshBuffers,
   windowTones?: WindowToneBufferMap,
 ): void => {
+  const subGrid = vol.subVoxels.length > 0 ? buildSubVoxelGrid(vol) : null;
   if (vol.streetEdge) {
-    const plan = vol.streetEdge as StreetEdgePlan;
+    const plan = vol.streetEdge;
     vol.streetEdge = undefined;
     emitStreetEdgePlan(
       plan,
@@ -876,16 +877,14 @@ export const emitChunkSubVoxels = (
       product,
       buf,
       field,
-      createVolumeOcclusionSampler(vol, buildSubVoxelGrid(vol)),
+      createVolumeOcclusionSampler(vol, subGrid ?? new Map()),
     );
   }
-  if (vol.subVoxels.length === 0) return;
-  const subGrid = new Map<number, SubVoxelEntry>();
+  if (!subGrid) return;
   const slabs: SubVoxelEntry[] = [];
   const stairs: SubVoxelEntry[] = [];
   const microLookup = new Map<number, SubVoxelEntry>();
   for (const s of vol.subVoxels) {
-    subGrid.set((s.z * vol.n + s.x) * vol.height + s.y, s);
     if (s.kind === 'slab') slabs.push(s);
     else if (s.kind === 'stair') stairs.push(s);
     else if (s.kind === 'wall' || s.kind === 'fence' || s.kind === 'pane') {

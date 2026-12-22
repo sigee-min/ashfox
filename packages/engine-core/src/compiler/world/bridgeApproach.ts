@@ -2,12 +2,7 @@ import { clampPolylineSlopes } from './roadSlope';
 import { round2 } from '@ashfox/internal-contracts';
 import type { WorldCompiledBridge, WorldCompiledRoad } from './contract';
 import { roadSurfaceAt, surfaceIndexOf } from './roadSurface';
-import {
-  selectRoadLane,
-  writeRoadCellOverrides,
-  type ResolvedRoadProfile,
-  type RoadTileOverride,
-} from './roadProfile';
+import { selectRoadLane, type ResolvedRoadProfile, type RoadTileOverride } from './roadProfile';
 import type { RoadBindings } from './biomeProfiles';
 import type { ApproachConstraints } from './roadGradePass';
 import { projectRoadDecks, findBridgeDeckAt, isInnerBridgeDeck } from './bridgeDeck';
@@ -76,7 +71,10 @@ const stampCellIfDry = (
       : undefined;
     const override =
       core && core !== defaultCore ? { code: env.surfaceIndex, tile: core } : undefined;
-    writeRoadCellOverrides(env.roadTiles, undefined, idx, env.surfaceIndex, override);
+    if (env.roadTiles) {
+      if (override) env.roadTiles[idx] = override;
+      else if (env.roadTiles[idx]) delete env.roadTiles[idx];
+    }
   }
 };
 

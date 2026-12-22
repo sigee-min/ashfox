@@ -1,11 +1,6 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import { roadSurfaceAt, surfaceIndexOf } from './roadSurface';
-import {
-  writeRoadCellOverrides,
-  type ResolvedRoadProfile,
-  type RoadCurbProfile,
-  type RoadTileOverride,
-} from './roadProfile';
+import type { ResolvedRoadProfile, RoadTileOverride } from './roadProfile';
 import type { RoadBindings } from './biomeProfiles';
 import {
   evaluateCorridorCrossSection,
@@ -36,7 +31,6 @@ export interface RoadStampContext {
   readonly section?: ResolvedRoadProfile;
   readonly roadBindings?: RoadBindings;
   readonly roadTiles?: Record<number, RoadTileOverride>;
-  readonly curbProfile?: RoadCurbProfile;
   readonly clearanceTags?: readonly string[];
   readonly gradeTerrain: boolean;
   readonly surfaceIndex: number;
@@ -127,6 +121,16 @@ const isSwitchbackSpilloverBlocked = (
   return Math.abs(prevY - targetY) >= 2.0 && dist > ctx.profile.coreHalfWidth + 0.4;
 };
 
+const applyRoadTileOverride = (
+  roadTiles: Record<number, RoadTileOverride> | undefined,
+  idx: number,
+  override: RoadTileOverride | undefined,
+): void => {
+  if (!roadTiles) return;
+  if (override) roadTiles[idx] = override;
+  else if (roadTiles[idx]) delete roadTiles[idx];
+};
+
 const stampBandCell = (
   nIdx: number,
   wx: number,
@@ -171,14 +175,7 @@ const stampBandCell = (
   if (!inBridge && decision.acceptMaterial) {
     ctx.roadMask[nIdx] = sample.mask;
     ctx.roadSurface[nIdx] = sample.surface;
-    writeRoadCellOverrides(
-      ctx.roadTiles,
-      ctx.curbProfile,
-      nIdx,
-      sample.surface,
-      sample.tileOverride,
-      sample.curbHeightM,
-    );
+    applyRoadTileOverride(ctx.roadTiles, nIdx, sample.tileOverride);
     ctx.roadDist[nIdx] = dist;
     ctx.roadSegIdx[nIdx] = segIdx;
     ctx.roadCoreY[nIdx] = py;

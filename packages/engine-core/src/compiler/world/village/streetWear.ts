@@ -243,7 +243,6 @@ const lay = (env: VillageTerrainEnv, idx: number, surface: number, mask: number)
   }
   if (isCorridorHardProtected(env.roadMask, idx)) return;
   if (env.roadTiles?.[idx]) delete env.roadTiles[idx];
-  if (env.curbProfile?.cells[idx] !== undefined) delete env.curbProfile.cells[idx];
 };
 
 interface SquareCell {

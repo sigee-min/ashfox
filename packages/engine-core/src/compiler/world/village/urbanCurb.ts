@@ -4,7 +4,7 @@ import type { WorldCompiledLane } from '../contract';
 import { gridWorldCoord } from '../noise';
 import { isWetCell, type VillageTerrainEnv } from './contract';
 import { roadSurfaceAt, URBAN_ROAD_SURFACE_CODES } from '../roadSurface';
-import { resolveRoadEdgeCell, writeRoadCellOverrides } from '../roadProfile';
+import { resolveRoadEdgeCell } from '../roadProfile';
 import { resolveDrainStationsFromPoints } from '../pcg/streetSection';
 import {
   CLEARANCE_HARD_CORE,
@@ -15,7 +15,7 @@ import {
 // Store only deviations from the main road profile, at the cell that won the paving pass.
 export const paintPaving = (env: VillageTerrainEnv, idx: number, surface: number) => {
   env.roadSurface[idx] = surface;
-  writeRoadCellOverrides(env.roadTiles, env.curbProfile, idx, surface, undefined, env.curbHeightM);
+  if (env.roadTiles?.[idx]) delete env.roadTiles[idx];
 };
 export const applyRoadLayer = (
   env: VillageTerrainEnv,

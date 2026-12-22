@@ -459,12 +459,22 @@ export interface WorldScatterInstance {
   readonly biome: WorldBiomeId;
 }
 
+export type BorderEdgeClass = 'hard' | 'worn' | 'curb' | 'none';
+
+export interface StreetSectionPiece {
+  readonly pts: readonly number[];
+  readonly tile: string;
+  readonly curbH: number;
+  readonly edge: BorderEdgeClass;
+  readonly riserMask?: number;
+}
+
+export interface StreetSectionRecord {
+  readonly pieces: readonly StreetSectionPiece[];
+}
+
 export interface WorldProduct extends WorldFloraProduct {
-  readonly curbProfile: {
-    readonly height: number;
-    readonly cells: Readonly<Record<number, number>>;
-    readonly sections: Readonly<Record<number, import('./pcg/streetSection').StreetSectionRecord>>;
-  };
+  readonly streetSections: Readonly<Record<number, StreetSectionRecord>>;
   readonly growth: import('./growth').Growth;
   readonly stampKits: import('./stampKits').StampKits;
   readonly fixtures: FixtureCatalog;

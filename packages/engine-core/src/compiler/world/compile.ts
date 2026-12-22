@@ -16,7 +16,8 @@ import { compileSubterraneanCaves } from './subterranean';
 import { effectiveRoadMask } from './corridorClearance';
 import { columnGridIndex } from './columnTop';
 import { resolveRoadColumnTile, roadSurfaceAt } from './roadSurface';
-import { resolveWorldStreetBorders, type StreetSectionRecord } from './pcg/streetSection';
+import { resolveWorldStreetBorders } from './pcg/streetSection';
+import type { StreetSectionRecord } from './contract';
 import { compileWorldCivilBlocks } from './civilBlocks';
 import { compileWorldFeatures } from './compileFeatures';
 import type { WorldProduct } from './contract';
@@ -68,11 +69,6 @@ const compileSettlementAndRoadPass = (
     kits: inputs.ambient.kits,
     roadBindings: inputs.civilProfiles.roadBindings,
     roadTiles: {} as Record<number, { code: number; tile: string }>,
-    curbProfile: {
-      height: inputs.civilProfiles.themes.boulevard.curb,
-      cells: {} as Record<number, number>,
-      sections: {} as Record<number, StreetSectionRecord>,
-    },
     propDensity: resolveSettings(inputs.settings).world.village.prop_density,
     heights,
     baseHeights:
@@ -115,7 +111,6 @@ const compileSettlementAndRoadPass = (
     inputs.civilProfiles,
     cavePass.caves,
     env.roadTiles,
-    env.curbProfile,
   );
   prepareVillageSurfaces(villages.settlements, villages.planned, env, roadNet.roads);
   const gradedCorridors = [...source.roads, ...source.routes].flatMap((spec) => {
@@ -285,6 +280,7 @@ const compileLayoutFeatures = (
     resolver,
   );
   // Single post-producer border pass after all writes and rollback, before chunk clipping.
+  const streetSections: Record<number, StreetSectionRecord> = {};
   resolveWorldStreetBorders(
     {
       size,
@@ -301,8 +297,7 @@ const compileLayoutFeatures = (
     layout.roads,
     dressed,
     pass.env.roadBindings,
-    source.terrain.seed,
-    pass.env.curbProfile.sections,
+    streetSections,
   );
   // Settlement dressing (wearStreets) finalizes roadMask/roadSurface/roadTiles after civil block
   // placement, so sync slope and stair tread tiles to the exact column tile owner before export.
@@ -368,7 +363,7 @@ const compileLayoutFeatures = (
     feat.resolver,
     pass.roadMask,
   );
-  return { feat, civil: syncedCivil, catalogs, bio, landUse, scatters };
+  return { feat, civil: syncedCivil, catalogs, bio, landUse, scatters, streetSections };
 };
 
 const assertSiteContactsAndAnchors = (
@@ -486,7 +481,7 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
     : {};
   const lockedPads = new Uint8Array(gridSize * gridSize);
   const pass = compileSettlementAndRoadPass(source, macro, hydro, protection, lockedPads, inputs);
-  const { feat, civil, catalogs, bio, landUse, scatters } = compileLayoutFeatures(
+  const { feat, civil, catalogs, bio, landUse, scatters, streetSections } = compileLayoutFeatures(
     source,
     macro,
     sediment,
@@ -573,7 +568,7 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
   );
   const product: WorldProduct = {
     kind: 'world',
-    curbProfile: pass.env.curbProfile,
+    streetSections,
     stampKits: inputs.stampKits,
     fixtures: pass.resolved,
     id: source.id,

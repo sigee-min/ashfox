@@ -116,9 +116,9 @@ const badCases: readonly (readonly [string, string, RegExp | typeof SyntaxError]
     /Invalid world buffer metadata/u,
   ],
   [
-    'wrong nested curbProfile value',
+    'wrong nested streetSections value',
     mutateMeta(baseMeta, (m) => {
-      (m.curbProfile as { cells: Record<string, unknown> }).cells['0'] = 'bad';
+      (m.streetSections as Record<string, unknown>)['0'] = 'bad';
     }),
     /Invalid world buffer metadata/u,
   ],

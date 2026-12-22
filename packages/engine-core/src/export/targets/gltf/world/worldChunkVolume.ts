@@ -43,6 +43,20 @@ export interface SubVoxelEntry {
   readonly windowTone?: WorldWindowTone;
 }
 
+export interface MixedBorderCell {
+  readonly cx: number;
+  readonly cz: number;
+  readonly topLy: number;
+  readonly topY: number;
+  readonly record: import('../../../../compiler/world/contract').StreetSectionRecord;
+}
+
+export interface StreetEdgePlan {
+  readonly replaced: Map<number, number>;
+  readonly quadSlots: number[];
+  readonly cells: readonly MixedBorderCell[];
+}
+
 export interface ChunkVoxelVolume {
   readonly surface: ReturnType<typeof sourceTable>;
   readonly surfaceFlags: ReturnType<typeof sourceTable>['flags'];
@@ -75,11 +89,7 @@ export interface ChunkVoxelVolume {
   /** `layers` indices of block-light emitters, from stamped descriptors (layers are shared). */
   readonly lightEmitters: Set<number>;
   /** Transient LOD0 mixed street-border replacement plan consumed by `emitChunkSubVoxels`. */
-  streetEdge?: {
-    readonly replaced: Map<number, number>;
-    readonly quadSlots: number[];
-    readonly cells: readonly unknown[];
-  };
+  streetEdge?: StreetEdgePlan;
 }
 
 export interface VolumeYRange {
