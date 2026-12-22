@@ -44,14 +44,12 @@ impl Default for AshfoxWetnessState {
 }
 
 impl AshfoxWetnessState {
-    /// Derives default wetness state from an active [`AshfoxLookPlan`].
+    /// Initializes wetness state from an [`AshfoxLookPlan`], copying validated rain intensity
+    /// from `plan.sky.rain_haze` and keeping all other fields at [`Self::default`].
     pub fn from_plan(plan: &AshfoxLookPlan) -> Self {
-        let rainy = plan.fog.density > 0.008;
         Self {
-            surface_wetness: if rainy { 0.9 } else { 0.0 },
-            rain_intensity: if rainy { 0.78 } else { 0.0 },
-            puddle_coverage: if rainy { 0.85 } else { 0.0 },
-            ripple_rate: 1.0,
+            rain_intensity: plan.sky.rain_haze,
+            ..Self::default()
         }
     }
 }
