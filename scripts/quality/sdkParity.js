@@ -4,16 +4,13 @@
  * SDK conformance and generated-block parity gate.
  *
  * 1. Re-emits every still-shipped `// @ashfox:generated-start <module>` block
- *    under `packages/library/sdk/{three,godot,unity}/` from
- *    `packages/library/sdk/shader-core/` and fails on any byte drift (`--write`
- *    regenerates the blocks in place). Engines need not implement optional
- *    effects; only shipped blocks are checked.
+ *    under `packages/library/sdk/three/` from `packages/library/sdk/shader-core/`
+ *    and fails on any byte drift (`--write` regenerates the blocks in place).
  * 2. Re-projects the generated `environment` block in
  *    `packages/library/sdk/spec/ambient.ts` from live `std` imports.
  * 3. Verifies that every required portable manifest binding owned by
  *    `packages/library/sdk/spec/worldManifest.ts` and every retained public
- *    actor binding method is emitted by each engine SDK, with no adoption
- *    ledger or silent exemptions.
+ *    interface binding is emitted by the supported SDKs (`three`, `bevy`).
  */
 
 const fs = require('node:fs');
@@ -57,6 +54,7 @@ const checkGeneratedBlocks = ({ ctx, write, emitter }) => {
   const written = [];
   let blockFiles = 0;
   for (const [engine, { dialect }] of Object.entries(ENGINES)) {
+    if (!dialect) continue;
     const emit = createKernelEmitter(ctx, emitter, dialect);
     const files = ctx.listFiles(`packages/library/sdk/${engine}`, {
       extensions: ENGINE_FILE_EXTENSIONS,
@@ -89,7 +87,8 @@ const checkGeneratedBlocks = ({ ctx, write, emitter }) => {
 
 const checkSpecContract = ({ ctx, contract, read, output }) => {
   const errors = [...output.errors];
-  for (const engine of Object.keys(ENGINES)) {
+  for (const [engine, { dialect }] of Object.entries(ENGINES)) {
+    if (!dialect) continue;
     const sources = engineSources(ctx, engine, read);
     for (const [group, entry] of Object.entries(contract)) {
       const keys = boundTuningKeys(sources, entry);

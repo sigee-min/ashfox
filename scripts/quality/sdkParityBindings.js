@@ -15,25 +15,13 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const THREE_PRODUCER_REGISTRY_REL = 'packages/library/sdk/three/core/temporalCamera/producers.ts';
 const ENGINES = Object.freeze({
   three: { dialect: 'glsl', generators: 'packages/engine-core/src/sdk/three' },
-  godot: { dialect: 'gdshader', generators: 'packages/engine-core/src/sdk/godot' },
-  unity: { dialect: 'hlsl', generators: 'packages/engine-core/src/sdk/unity' },
+  bevy: { dialect: null, generators: 'packages/engine-core/src/sdk/bevy' },
 });
-const ENGINE_FILE_EXTENSIONS = Object.freeze([
-  '.ts',
-  '.glsl',
-  '.gd',
-  '.gdshader',
-  '.gdshaderinc',
-  '.cs',
-  '.shader',
-  '.hlsl',
-  '.cginc',
-]);
-const HOST_FILE_EXTENSIONS = Object.freeze(['.ts', '.gd', '.cs']);
+const ENGINE_FILE_EXTENSIONS = Object.freeze(['.ts', '.glsl', '.rs']);
+const HOST_FILE_EXTENSIONS = Object.freeze(['.ts', '.rs']);
 const HOST_EXT_SET = new Set(HOST_FILE_EXTENSIONS);
-const GENERATOR_ENTRYPOINT = 'packages/engine-core/src/sdk/index.ts';
+const GENERATOR_ENTRYPOINT = 'packages/engine-core/src/sdk/public.ts';
 const SHARED_SPEC_PROJECTION = 'packages/library/sdk/spec/water.ts';
-const SHARED_NATIVE_BINDINGS = 'packages/engine-core/src/sdk/shaderDefines.ts';
 const IDENT = '[A-Za-z_$][A-Za-z0-9_$]*';
 
 const requireViaTsRegister = (absPath) => {
@@ -66,8 +54,8 @@ const blankPreservingNewlines = (text) => text.replace(/[^\n]/g, ' ');
 /**
  * Blanks comments and string/template/regex literal bodies while preserving
  * newlines and offsets so binding expressions are matched only in executable
- * code. TypeScript files use the cached TS AST; Godot and Unity keep simple
- * non-TypeScript host scanning.
+ * code. TypeScript files use the cached TS AST; Rust keeps simple literal/comment
+ * stripping.
  */
 const stripComments = (text, ext, fileName = `source${ext}`) => {
   if (ext === '.ts') {
@@ -95,13 +83,10 @@ const stripComments = (text, ext, fileName = `source${ext}`) => {
       code: chars.join('').replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, blankPreservingNewlines),
     };
   }
-  const pattern =
-    ext === '.gd'
-      ? /#[^\n]*|"((?:\\.|[^"\\\n])*)"|'((?:\\.|[^'\\\n])*)'/g
-      : /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"((?:\\.|[^"\\\n])*)"|'((?:\\.|[^'\\\n])*)'/g;
+  const pattern = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"((?:\\.|[^"\\\n])*)"/g;
   return {
-    code: text.replace(pattern, (match, dq, sq) =>
-      dq !== undefined || sq !== undefined
+    code: text.replace(pattern, (match, dq) =>
+      dq !== undefined
         ? match[0] + blankPreservingNewlines(match.slice(1))
         : blankPreservingNewlines(match),
     ),
@@ -306,27 +291,7 @@ const loadSharedProjections = (ctx, { source, specType }) => {
       if (keys.size > 0) specProjections.set(name, keys);
     }
   }
-  const nativeInfo = readTsAst(ctx, SHARED_NATIVE_BINDINGS);
-  const nativeBindings = new Map();
-  if (nativeInfo) {
-    const specImports = specInfo
-      ? collectImportedNames(nativeInfo.sf, nativeInfo.abs, specInfo.abs)
-      : new Map();
-    for (const { name, body } of exportedFunctions(nativeInfo.sf)) {
-      const aliases = collectAstAliases(body, source);
-      const keys = new Set();
-      collectAstMemberAccesses(body, aliases, keys);
-      collectProjectionCalls(
-        body,
-        specImports,
-        specProjections,
-        (arg) => arg && ts.isIdentifier(arg) && aliases.has(arg.text),
-        keys,
-      );
-      if (keys.size > 0) nativeBindings.set(name, keys);
-    }
-  }
-  return { specInfo, specProjections, nativeInfo, nativeBindings };
+  return { specInfo, specProjections };
 };
 
 const boundTuningKeys = (sources, entry) => {
@@ -338,11 +303,8 @@ const boundTuningKeys = (sources, entry) => {
     addAliasKeyAccesses(code, sourceAliases(code, source, specType), bound);
   }
   if (!sources.ctx) return bound;
-  const { specInfo, specProjections, nativeInfo, nativeBindings } = loadSharedProjections(
-    sources.ctx,
-    entry,
-  );
-  const scanTsFiles = (tsFiles, allowSpecType, allowNative) => {
+  const { specInfo, specProjections } = loadSharedProjections(sources.ctx, entry);
+  const scanTsFiles = (tsFiles, allowSpecType) => {
     for (const { abs, text } of tsFiles ?? []) {
       const sf = getSourceAst(abs, text, ts.ScriptKind.TS);
       if (specInfo && specProjections.size > 0) {
@@ -356,20 +318,10 @@ const boundTuningKeys = (sources, entry) => {
           bound,
         );
       }
-      if (allowNative && nativeInfo && nativeBindings.size > 0) {
-        const nativeImports = collectImportedNames(sf, abs, nativeInfo.abs);
-        collectProjectionCalls(
-          sf,
-          nativeImports,
-          nativeBindings,
-          (arg) => arg && ts.isStringLiteral(arg) && arg.text === sources.engine,
-          bound,
-        );
-      }
     }
   };
-  scanTsFiles(sources.generators.tsFiles, false, true);
-  scanTsFiles(sources.library.tsFiles, true, false);
+  scanTsFiles(sources.generators.tsFiles, false);
+  scanTsFiles(sources.library.tsFiles, true);
   return bound;
 };
 

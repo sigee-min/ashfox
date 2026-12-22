@@ -1,5 +1,5 @@
 // Shared harness for the runtime SDK real-product tests: a CLI build of showcase sources into a
-// game pack, the generated three.js SDK with the real GLTFLoader, and the Unity C# field reader.
+// game pack and the generated Three.js SDK with the real GLTFLoader.
 import { commandOutput, REPO_ROOT, withTempDir } from './observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -33,7 +33,7 @@ const writeWorkspace = (wsPath: string, assets: readonly PackAsset[]): string =>
         assets: assets.map(({ kind: _kind, ...asset }) => asset),
       },
     ],
-    sdk: ['three', 'unity', 'godot'],
+    sdk: ['three', 'bevy'],
   };
   fs.writeFileSync(wsPath, JSON.stringify(config));
   return wsPath;
@@ -88,26 +88,6 @@ export const fileFetch = async (url: string) => {
       return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
     },
   };
-};
-
-/** `[Serializable]` C# field names of one class in the generated Unity runtime. */
-export const unityFields = (cs: string, className: string): string[] => {
-  const start = cs.indexOf(`public sealed class ${className}`);
-  assert.ok(start >= 0, className);
-  const body = cs.slice(cs.indexOf('{', start) + 1, cs.indexOf('}', start));
-  return [...body.matchAll(/public [\w<>[\]]+ (\w+)(?: =[^;]*)?;/g)].map((m) => m[1]!);
-};
-
-/** Every string key of a real manifest entry has a Unity `AshfoxAssetEntry` field. */
-export const assertUnityEntryKeys = (
-  entryFields: readonly string[],
-  kind: string,
-  entry: Record<string, unknown>,
-): void => {
-  for (const key of Object.keys(entry).filter((k) => typeof entry[k] === 'string')) {
-    if (key !== 'coordinateSystem')
-      assert.ok(entryFields.includes(key), `Unity AshfoxAssetEntry drops ${kind}.${key}`);
-  }
 };
 
 const expectedPackAssetKeys = (

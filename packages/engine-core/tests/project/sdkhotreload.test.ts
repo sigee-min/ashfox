@@ -273,17 +273,7 @@ const buildClientBundle = (sdkSource: string): string =>
   }).outputFiles[0]!.text;
 
 const run = async (): Promise<void> => {
-  // 1. Pure data: Unity & Godot generated SDKs destroy pooled audio/VFX returned after Dispose()/dispose().
-  const csRuntime =
-    generateRuntimeSdk('unity').find((f) => f.fileName === 'AshfoxRuntime.cs')?.content ?? '';
-  assert.match(csRuntime, /if \(_disposed\) \{ Destroy\(source\.gameObject\); return; \}/);
-  assert.match(csRuntime, /if \(_disposed\) \{ Destroy\(instance\); return; \}/);
-  const gdRuntime =
-    generateRuntimeSdk('godot').find((f) => f.fileName === 'ashfox_runtime.gd')?.content ?? '';
-  assert.match(gdRuntime, /func dispose\(\)[\s\S]*_disposed = true/);
-  assert.match(gdRuntime, /func recycle_vfx[\s\S]*if _disposed:\n\t\tinstance\.queue_free\(\)/);
-
-  // 2. Real Chrome WebGL2 + native EventSource + OfflineAudioContext + compiled GLB & WAV over HTTP.
+  // Real Chrome WebGL2 + native EventSource + OfflineAudioContext + compiled GLB & WAV over HTTP.
   const sdkSource = generateRuntimeSdk(
     'three',
     MANIFEST.assets.map((asset) => asset.id),

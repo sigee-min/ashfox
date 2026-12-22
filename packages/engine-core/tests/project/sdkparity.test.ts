@@ -35,25 +35,12 @@ import { checkLayerDecoder } from '../support/layerdecoder';
 import { registerTest } from '../support/pending';
 import { readRepo } from './harness';
 
-// 1. Cross-engine terrain POM shader contract & texture validation.
-const csTerrainArr = generateRuntimeSdk('unity', ['m']).find(
-  (f) => f.fileName === 'AshfoxWorldTerrainArray.shader',
-)!.content;
-const gdTerrainArr =
-  readRepo('packages/library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader') +
-  '\n' +
-  readRepo('packages/library/sdk/godot/adapters/v4/shaders/direct_light.glsl');
-const gdScatter =
-  readRepo('packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_scatter.gdshader') +
-  '\n' +
-  readRepo('packages/library/sdk/godot/adapters/v4/shaders/direct_light.glsl');
-assert.ok(!gdScatter.includes('#define ASHFOX_HAS_DIRECT_CREVICE'));
-assert.ok(gdTerrainArr.includes('#define ASHFOX_HAS_DIRECT_CREVICE'));
+// 1. Terrain POM shader contract & texture validation.
 const { fragmentShader: threePom } = patchThreeTerrainArrayShaderSource(
   THREE.ShaderLib.standard.vertexShader,
   THREE.ShaderLib.standard.fragmentShader,
 );
-[csTerrainArr, gdTerrainArr, threePom].forEach(checkLayerDecoder);
+checkLayerDecoder(threePom);
 
 const pomFunctions = [
   ...readRepo('packages/library/sdk/shader-core/terrainPom.core.glsl').matchAll(
@@ -61,12 +48,6 @@ const pomFunctions = [
   ),
 ];
 assert.ok(pomFunctions.length >= 7);
-for (const shader of [csTerrainArr, gdTerrainArr]) {
-  const outside = shader.split('@ashfox:generated-end terrainPom')[1]!;
-  for (const [, name] of pomFunctions) {
-    if (name !== 'ashfoxPomTransmissionFloor') assert.ok(outside.includes(name!), name);
-  }
-}
 for (const pomDepthM of [0.05, 0.0501]) {
   const errors: string[] = [];
   validateTextures(
@@ -185,38 +166,17 @@ const producerSubsets: [string, string][] = [];
       post.validateAutoExposureConfig({ ...post.DEFAULT_AUTO_EXPOSURE, maxEv: -8 }).length > 0 &&
       post.jitterOffsetPx(3, 16).every((v) => v >= -0.5 && v <= 0.5),
   );
-  const gd = generateRuntimeSdk('godot', ['m']).find((x) => x.fileName === 'ashfox_post.gdshader')!;
-  const cs = generateRuntimeSdk('unity', ['m']).find(
-    (x) => x.fileName === 'AshfoxPostProcess.shader',
-  )!;
   const three = readRepo('packages/library/sdk/three/adapters/v185/shaders/post.glsl');
   const syms =
     'AgxLinear BloomThreshold SsrWeight SsrHitValid ClipAabb BilateralWeight GtaoSliceOccl LinearToSrgb LogLum TargetEv AdaptEv MotionUv ReliefMotionUv RgbToYCoCg TaaAlpha TaaResolve'.split(
       ' ',
     );
-  for (const s of [three, gd.content, cs.content]) {
-    assert.ok(syms.every((k) => s.includes(`ashfoxPost${k}`)) && !s.includes('ashfoxMulMat4Vec4'));
-  }
-  const gdAll = generateRuntimeSdk('godot', ['m']);
-  const csAll = generateRuntimeSdk('unity', ['m']);
   assert.ok(
-    gdAll
-      .find((x) => x.fileName === 'ashfox_runtime.gd')!
-      .content.includes('const ASHFOX_P2_PRODUCERS := ["voxelGi","depthSurface"]') &&
-      !gdAll.some((x) =>
-        /sunVisibility|voxel_gi_propagate|voxel_gi_sample|canopy_foliage/u.test(x.fileName),
-      ),
-    'godot bundle omits deleted sunVisibility and unused voxelGi shaders',
+    syms.every((k) => three.includes(`ashfoxPost${k}`)) && !three.includes('ashfoxMulMat4Vec4'),
   );
-  assert.ok(
-    csAll
-      .find((x) => x.fileName === 'AshfoxRuntime.cs')!
-      .content.includes('Phase2ProducerIds = new string[] { "voxelGi", "depthSurface" }') &&
-      !csAll.some((x) =>
-        /sunVisibility|VoxelGiPropagate|VoxelGiCore|CanopyFoliage/u.test(x.fileName),
-      ),
-    'unity bundle omits deleted sunVisibility and unused voxelGi shaders',
-  );
+  const bevyAll = generateRuntimeSdk('bevy', ['m']);
+  assert.ok(bevyAll.some((f) => f.fileName === 'bevy/Cargo.toml'));
+  assert.ok(bevyAll.some((f) => f.fileName === 'bevy/src/hooks.rs'));
   // 1c. Phase 2 producer inventory, nested shader aliases, execution, removal & fail-closed errors.
   const host = globalThis as { ASHFOX_SDK_LIBRARY?: Readonly<Record<string, string | undefined>> };
   const baseLib = host.ASHFOX_SDK_LIBRARY!;

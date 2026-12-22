@@ -1,26 +1,14 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import * as THREE from 'three';
 import { generateRuntimeSdk } from '../../src';
-import { buildGodotWire, buildUnityWire } from '../../src/sdk/worldWire';
 import { readGameAssetsManifest, readSpriteAtlas } from '../../src/sdk/gameManifest';
 import { readGameAssetManifest } from '../../../asset-build/src/packs/game/read';
 import { createAshfoxRuntime } from '../../../../packages/library/sdk/three/adapters/v185';
 import { VALID, manifestCases, type ManifestCase } from '../support/gamecases';
 import { compiledManifests } from '../support/compiledwire';
 import { registerTest } from '../support/pending';
-import {
-  nativeTools,
-  checkNativeWire,
-  checkNativeWetBinding,
-  worldDataFixture,
-  type SoundDurationVectors,
-} from '../support/nativewire/native';
+import { nativeTools, checkNativeWetBinding, worldDataFixture } from '../support/nativewire/native';
 import { wetFixture } from '../support/nativewire/wetfixture';
-import { ambienceManifestCases } from '../support/worldcases';
 import { GAME_WIRE_LIMITS } from '../../../../packages/library/sdk/spec/gameManifest';
 import {
   queryChunkOccluderTop,
@@ -94,8 +82,10 @@ const BAD_ATLASES: readonly (readonly [string, Doc, RegExp])[] = [
   ],
 ];
 
-// 1. Manifest + sprite atlas roundtrip & fail-closed rejection.
+// 1. Public target contract rejects retired engines before emitting files.
 {
+  assert.throws(() => generateRuntimeSdk('unity'), /Unsupported SDK target "unity"/);
+  assert.throws(() => generateRuntimeSdk('godot'), /Unsupported SDK target "godot"/);
   const wire = JSON.parse(JSON.stringify(VALID)) as unknown;
   const manifest = readGameAssetsManifest(wire);
   assert.equal(manifest, wire);
@@ -207,7 +197,7 @@ const durationManifest = (samples: readonly (readonly [number, number])[]) => {
   };
 };
 
-const testSoundDuration = async (): Promise<SoundDurationVectors> => {
+const testSoundDuration = async (): Promise<void> => {
   const valid: (readonly [number, number])[] = [
     ...[1, 2399, 24001, 288000, GAME_WIRE_LIMITS.soundMaxFrames].map((f) => [f, f / RATE] as const),
     ...[1, 2399, 24001].map((f) => [f, Number((f / RATE).toPrecision(14))] as const),
@@ -238,14 +228,12 @@ const testSoundDuration = async (): Promise<SoundDurationVectors> => {
     runtime.dispose();
   }
 
-  // Pack-only WAV integrity rejects mismatched byteLength without mutating input.
   const mismatch = durationManifest([[24000, 23999.5 / RATE]]);
   mismatch.assets[0]!.files[0]!.byteLength += 2;
   const mismatchJson = JSON.stringify(mismatch);
   assert.throws(() => readGameAssetManifest(mismatch), /WAV frame count mismatch/);
   assert.equal(JSON.stringify(mismatch), mismatchJson);
 
-  const rejectedJsons: string[] = [];
   for (const [f, seconds] of [
     [24000, 0.75],
     [1, 0.499999 / RATE],
@@ -260,12 +248,10 @@ const testSoundDuration = async (): Promise<SoundDurationVectors> => {
       [f, seconds],
     ]);
     const badJson = JSON.stringify(bad);
-    rejectedJsons.push(badJson);
     assert.throws(() => readGameAssetsManifest(bad), /durationSeconds must equal frames \/ 48000$/);
     assert.throws(() => readGameAssetManifest(bad), /durationSeconds must equal frames \/ 48000$/);
     assert.equal(JSON.stringify(bad), badJson);
   }
-  return { acceptedJson: json, expectedJson: JSON.stringify(expected), rejectedJsons };
 };
 
 const makeAsub = (
@@ -292,7 +278,7 @@ const makeAsub = (
   return buf;
 };
 
-const testAsubConformance = async (tools: ReturnType<typeof nativeTools>): Promise<void> => {
+const testAsubConformance = async (): Promise<void> => {
   const records: readonly (readonly [number, number, number, number, number])[] = [
     [0, 3, 64, 1.3, 5.7],
     [0, 5, 191, -8.25, -3.1],
@@ -445,156 +431,13 @@ const testAsubConformance = async (tools: ReturnType<typeof nativeTools>): Promi
     assert.equal(w.getLoadedChunks().length, mode === 'ok' ? 1 : 0, mode);
     w.dispose();
   }
-
-  if (!tools.command && !tools.framework) return;
-  const payload = JSON.stringify({
-    valid: Buffer.from(valid).toString('base64'),
-    empty: Buffer.from(empty).toString('base64'),
-    invalid: invalid.map(([label, bytes]) => ({
-      label,
-      b64: Buffer.from(bytes).toString('base64'),
-    })),
-    f0: f32(1.3),
-    c0: f32(5.7),
-    f1: f32(-8.25),
-    c1: f32(-3.1),
-    f2: f32(2.5),
-    c2: f32(6.2),
-  });
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-native-asub-'));
-  const runChecked = (cmd: string, args: string[]) => {
-    const res = spawnSync(cmd, args, { cwd: dir, encoding: 'utf8', timeout: 120000 });
-    assert.ifError(res.error);
-    assert.equal(res.status, 0, `${cmd}: ${res.stdout}\n${res.stderr}`);
-  };
-  try {
-    fs.writeFileSync(path.join(dir, 'asub.json'), payload);
-    if (tools.command) {
-      fs.writeFileSync(
-        path.join(dir, 'project.godot'),
-        'config_version=5\n[application]\nconfig/name="Ashfox ASUB"\n',
-      );
-      for (const file of generateRuntimeSdk('godot')) {
-        fs.writeFileSync(path.join(dir, file.fileName), file.content);
-      }
-      fs.writeFileSync(
-        path.join(dir, 'asub_check.gd'),
-        `extends SceneTree
-func _initialize() -> void:
-\tvar doc = JSON.parse_string(FileAccess.get_file_as_string("res://asub.json"))
-\tvar got: Dictionary = AshfoxRuntime.AshfoxWorldHandle._decode_sub_spans(Marshalls.base64_to_raw(doc["valid"]))
-\tvar ok: bool = int(got.get("subRes", -1)) == 2 and got.get("byCell", {}).has(0) and got.get("byCell", {}).has(3)
-\tif ok:
-\t\tvar c0: Array = got["byCell"][0]
-\t\tvar c3: Array = got["byCell"][3]
-\t\tok = c0.size() == 2 and c3.size() == 1
-\t\tok = ok and c0[0]["walkable"] == true and c0[0]["portal"] == true and c0[0]["road"] == false
-\t\tok = ok and c0[1]["walkable"] == true and c0[1]["portal"] == false and c0[1]["road"] == true
-\t\tok = ok and c3[0]["walkable"] == false and c3[0]["portal"] == false and c3[0]["road"] == false
-\t\tok = ok and absf(float(c0[0]["skyAccess"]) - 64.0 / 255.0) < 1e-6 and absf(float(c0[1]["skyAccess"]) - 191.0 / 255.0) < 1e-6 and float(c3[0]["skyAccess"]) == 1.0
-\t\tok = ok and absf(float(c0[0]["floorY"]) - float(doc["f0"])) < 1e-5 and absf(float(c0[0]["ceilingY"]) - float(doc["c0"])) < 1e-5
-\t\tok = ok and absf(float(c0[1]["floorY"]) - float(doc["f1"])) < 1e-5 and absf(float(c0[1]["ceilingY"]) - float(doc["c1"])) < 1e-5
-\t\tok = ok and absf(float(c3[0]["floorY"]) - float(doc["f2"])) < 1e-5 and absf(float(c3[0]["ceilingY"]) - float(doc["c2"])) < 1e-5
-\tvar emp: Dictionary = AshfoxRuntime.AshfoxWorldHandle._decode_sub_spans(Marshalls.base64_to_raw(doc["empty"]))
-\tok = ok and int(emp.get("subRes", -1)) == 2 and emp.get("byCell", {}).is_empty()
-\tfor item in doc["invalid"]:
-\t\tvar raw := PackedByteArray() if String(item["b64"]).is_empty() else Marshalls.base64_to_raw(item["b64"])
-\t\tok = ok and AshfoxRuntime.AshfoxWorldHandle._decode_sub_spans(raw).is_empty()
-\tquit(0 if ok else 1)
-`,
-      );
-      runChecked(tools.command, ['--headless', '--editor', '--path', dir, '--import', '--quit']);
-      runChecked(tools.command, [
-        '--headless',
-        '--path',
-        dir,
-        '--script',
-        'asub_check.gd',
-        '--quit-after',
-        '200',
-      ]);
-    }
-    if (tools.framework) {
-      const fixtureDir = path.join(__dirname, 'fixtures/gamewire');
-      fs.writeFileSync(
-        path.join(dir, 'NuGet.Config'),
-        '<configuration><packageSources><clear /></packageSources></configuration>',
-      );
-      fs.writeFileSync(
-        path.join(dir, 'Asub.csproj'),
-        `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>${tools.framework}</TargetFramework><RestoreSources></RestoreSources><NuGetAudit>false</NuGetAudit></PropertyGroup></Project>`,
-      );
-      fs.writeFileSync(
-        path.join(dir, 'UnityStubs.cs'),
-        fs.readFileSync(path.join(fixtureDir, 'UnityStubs.cs')),
-      );
-      for (const file of generateRuntimeSdk('unity')) {
-        if (file.fileName.endsWith('.cs')) {
-          fs.writeFileSync(path.join(dir, file.fileName), file.content);
-        }
-      }
-      fs.writeFileSync(
-        path.join(dir, 'Program.cs'),
-        `using System;
-using System.IO;
-using System.Reflection;
-using System.Text.Json;
-using Ashfox.Runtime;
-using var doc = JsonDocument.Parse(File.ReadAllText("asub.json"));
-var r = doc.RootElement;
-var m = typeof(AshfoxWorldHandle).GetMethod("DecodeSubSpans", BindingFlags.NonPublic | BindingFlags.Static);
-if (m == null) throw new Exception("missing DecodeSubSpans");
-AshfoxSubChunkData Dec(string b64) => (AshfoxSubChunkData)m.Invoke(null, new object[] { Convert.FromBase64String(b64) });
-void Eq(bool ok, string msg) { if (!ok) throw new Exception(msg); }
-var got = Dec(r.GetProperty("valid").GetString());
-Eq(got != null && got.subRes == 2 && got.byCell[0].Count == 2 && got.byCell[3].Count == 1, "valid shape");
-var a = got.byCell[0][0]; var b = got.byCell[0][1]; var c = got.byCell[3][0];
-Eq(a.walkable && a.portal && !a.road && b.walkable && !b.portal && b.road && !c.walkable && !c.portal && !c.road, "flags");
-Eq(a.skyAccess == 64 / 255f && b.skyAccess == 191 / 255f && c.skyAccess == 1f, "sky");
-Eq(a.floorY == (float)r.GetProperty("f0").GetDouble() && a.ceilingY == (float)r.GetProperty("c0").GetDouble(), "span0");
-Eq(b.floorY == (float)r.GetProperty("f1").GetDouble() && b.ceilingY == (float)r.GetProperty("c1").GetDouble(), "span1");
-Eq(c.floorY == (float)r.GetProperty("f2").GetDouble() && c.ceilingY == (float)r.GetProperty("c2").GetDouble(), "span2");
-var emp = Dec(r.GetProperty("empty").GetString());
-Eq(emp != null && emp.subRes == 2 && emp.byCell.Count == 0, "empty");
-Eq(m.Invoke(null, new object[] { null }) == null, "null");
-foreach (var item in r.GetProperty("invalid").EnumerateArray())
-  Eq(Dec(item.GetProperty("b64").GetString()) == null, item.GetProperty("label").GetString());
-`,
-      );
-      runChecked('dotnet', ['run', '--project', 'Asub.csproj']);
-    }
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
 };
 
 const testManifestParity = async (): Promise<void> => {
-  const gd = buildGodotWire();
-  const cs = buildUnityWire();
-  const sound = await testSoundDuration();
-  const godot = generateRuntimeSdk('godot').find(
-    (f) => f.fileName === 'ashfox_runtime.gd',
-  )!.content;
-  const unity = generateRuntimeSdk('unity').find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
-  assert.ok(
-    godot.includes(gd) &&
-      godot.includes('class AshfoxWorldChunkImport:') &&
-      godot.includes('decode_meshopt_triangles_v1') &&
-      godot.includes('_read_index_accessor') &&
-      godot.includes('comp_type == 5120') &&
-      godot.includes('comp_type == 5122'),
-  );
-  assert.ok(unity.includes(cs));
+  await testSoundDuration();
   const cases = [...manifestCases(), ...(await compiledManifests())];
   for (const entry of cases) await checkManifestCase(entry);
-
-  const unsafe = cases.find((c) => c.label === 'structure unsafe dimension')!;
-  const gdMutant = gd.replace(' and float(v) <= float(9007199254740991)', '');
-  const csMutant = cs.replace(' && d <= 9007199254740991d', '');
-  assert.notEqual(gdMutant, gd);
-  assert.notEqual(csMutant, cs);
-  const tools = nativeTools();
-  await testAsubConformance(tools);
+  await testAsubConformance();
   {
     const base = worldDataFixture(wetFixture().manifest, {
       residentModels: ['miner'],
@@ -617,13 +460,7 @@ const testManifestParity = async (): Promise<void> => {
       [true, false, false],
     );
   }
-  checkNativeWire(tools, gd, cs, cases, ambienceManifestCases, {
-    gdMutant,
-    csMutant,
-    unsafe,
-    sound,
-  });
-  await checkNativeWetBinding(tools);
+  await checkNativeWetBinding(nativeTools());
 };
 
 registerTest(Promise.all([testThreeRejectsBeforeLoading(), testManifestParity()]));

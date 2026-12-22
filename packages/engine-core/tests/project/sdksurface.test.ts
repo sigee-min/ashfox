@@ -7,7 +7,6 @@ import {
   terrainSurfaceClassIndex,
   terrainVariationToMask,
 } from '../../../../packages/library/sdk/three/adapters/v185';
-import { generateRuntimeSdk } from '../../src/index';
 import { bakeSurfaceTexture } from '../../src/index';
 import { nativeSurface, surfaceIds, surfaceVariation } from '../../src/sdk/nativeSurface';
 import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
@@ -831,105 +830,6 @@ for (const rows of [8, 12, 5]) {
     layers: [{ ...base.layers[0]!, kernel: 'stripes' as const, width: 0, joint_depth: 0 }],
   };
   assert.ok(bakeSurfaceTexture(flat, 64).basinPotential.every((v) => v === 0));
-}
-
-// #3082: native near/mid/far POM terrain variants bound & selected from live draws.
-{
-  const gdFiles = generateRuntimeSdk('godot', ['m']);
-  const gdRt = gdFiles.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
-  const gdDs = gdFiles.find((f) => f.fileName === 'ashfox_depthSurface_depth_surface.gd')!.content;
-  assert.ok(
-    !gdFiles.some((f) => /ashfox_terrain_arr_(mid|far)\.gdshader$/u.test(f.fileName)),
-    'no raw un-substituted Godot terrain variant files',
-  );
-  const extractGd = (name: string): string => {
-    const m = gdRt.match(new RegExp(`^const ${name} := ("(?:\\\\.|[^"\\\\])*")$`, 'mu'));
-    assert.ok(m, `missing ${name}`);
-    return JSON.parse(m[1]!) as string;
-  };
-  const [gdNear, gdMid, gdFar] = [
-    extractGd('ASHFOX_TERRAIN_ARRAY_SHADER'),
-    extractGd('ASHFOX_TERRAIN_ARRAY_MID_SHADER'),
-    extractGd('ASHFOX_TERRAIN_ARRAY_FAR_SHADER'),
-  ];
-  for (const s of [gdNear, gdMid, gdFar]) {
-    assert.ok(
-      !/\/\/ @ashfox:(?!generated-)/u.test(s) && s.includes('ASHFOX_HAS_DIRECT_CREVICE'),
-      'derived Godot variant fully composed',
-    );
-  }
-  assert.ok(gdNear.includes('DEPTH = out_frag_depth;') && gdNear.includes('ashfoxTerrainPomUv('));
-  assert.ok(!gdMid.includes('DEPTH =') && gdMid.includes('ashfoxTerrainPomUv('));
-  assert.ok(
-    !gdFar.includes('DEPTH =') && !/if \(pom_steps > 0 && dist < pom_fade_end\)/u.test(gdFar),
-  );
-  assert.ok(
-    [
-      '_ensure_terrain_variants()',
-      '_track_terrain_surface(',
-      '_update_terrain_variants(cam_pos, active_cam)',
-      'AshfoxDepthSurface.select_terrain_variant(',
-      'pom_enabled',
-      '_terrain_mid_material = null',
-      '_terrain_far_material = null',
-      '_terrain_arr_mats, _terrain_surfaces]',
-    ].every((t) => gdRt.includes(t)) &&
-      !gdRt.includes('_terrain_surfaces.clear()') &&
-      !gdRt.includes('select_terrain_material') &&
-      !gdDs.includes('select_terrain_material') &&
-      !gdDs.includes('material_override') &&
-      [
-        '0.5',
-        '5.0',
-        '10.0',
-        'return 12',
-        'return 20',
-        'return 32',
-        'set_surface_override_material(',
-      ].every((t) => gdDs.includes(t)),
-  );
-  const csFiles = generateRuntimeSdk('unity', ['m']);
-  const csRt = csFiles.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
-  const csDs = csFiles.find((f) => f.fileName === 'Ashfox_depthSurface_DepthSurface.cs')!.content;
-  const csSh = csFiles.find((f) => f.fileName === 'AshfoxWorldTerrainArray.shader')!.content;
-  assert.ok(
-    csSh.includes('#pragma multi_compile_fragment _ ASHFOX_POM_MID ASHFOX_POM_DEPTH_WRITE'),
-  );
-  assert.ok(
-    [
-      '_pom_near',
-      '_pom_mid',
-      '_pom_far',
-      'UpdateTerrainVariants(camera);',
-      'RecomputeTerrainReliefDepths();',
-      'if (_lastTerrainCam != null) UpdateTerrainVariants(_lastTerrainCam);',
-      'Ashfox.Sdk.DepthSurface.AshfoxDepthSurface.SelectTerrainVariant(',
-      '_terrainSurfaces.Clear();',
-      '_terrainVariantSets.Clear();',
-      '_uv2Scratch.Clear();',
-      '_terrainDepthsBuf = null;',
-      '_lastTerrainCam = null;',
-    ].every((t) => csRt.includes(t)) &&
-      !csRt.includes('Destroy(_lastTerrainCam)') &&
-      !csRt.includes('SelectTerrainMaterial') &&
-      !csDs.includes('SelectTerrainMaterial') &&
-      [
-        '0.5f',
-        '5.0f',
-        '10.0f',
-        'return 12',
-        'return 20',
-        'return 32',
-        'renderer.sharedMaterials = slotBuffer;',
-        'UnityEngine.Renderer',
-      ].every((t) => csDs.includes(t)),
-  );
-  const gdGi = gdFiles.find((f) => f.fileName === 'ashfox_voxelGi_voxel_gi.gd')!.content;
-  const csGi = csFiles.find((f) => f.fileName === 'Ashfox_voxelGi_VoxelGi.cs')!.content;
-  assert.ok(gdRt.includes('_dispose_voxel_gi()\n\t\t_release_world_materials()'));
-  assert.ok(csRt.includes('DisposeVoxelGi();\n            DisposeAmbience();'));
-  assert.ok(gdGi.includes('decode_payload_checked(') && csGi.includes('DecodePayload('));
-  assert.ok(gdRt.includes('uAshfoxGiPacked') && csRt.includes('_AshfoxGiPacked'));
 }
 
 // #3245: default natural albedo & vivid custom recipe survival at 256/512 px with non-color invariance.

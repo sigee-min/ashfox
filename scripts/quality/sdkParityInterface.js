@@ -2,9 +2,9 @@
 
 /**
  * Public instance interface verification for emitted SDKs. Three follows the
- * exported runtime factory's loadWorld/spawn return chains to the actual
- * handle constructions. Godot and Unity require instance methods on the
- * exact script/class/namespace owners of those handles.
+ * exported runtime factory's spawn return chains to the actual handle
+ * constructions. Bevy requires its exported plugin group and generated hooks
+ * constants in the emitted workspace.
  */
 
 const ts = require('typescript');
@@ -15,13 +15,10 @@ const REQUIRED_INTERFACE_METHODS = Object.freeze({
     Object.freeze({ owner: 'AshfoxActor', method: 'equip' }),
     Object.freeze({ owner: 'AshfoxActor', method: 'setDamageState' }),
   ]),
-  godot: Object.freeze([
-    Object.freeze({ owner: 'AshfoxActor', method: 'equip' }),
-    Object.freeze({ owner: 'AshfoxActor', method: 'set_damage_state' }),
-  ]),
-  unity: Object.freeze([
-    Object.freeze({ owner: 'AshfoxAssetActor', method: 'Equip' }),
-    Object.freeze({ owner: 'AshfoxAssetActor', method: 'SetDamageState' }),
+  bevy: Object.freeze([
+    Object.freeze({ owner: 'ashfox_bevy', method: 'AshfoxPlugins' }),
+    Object.freeze({ owner: 'hooks', method: 'ASHFOX_ASSET_IDS' }),
+    Object.freeze({ owner: 'hooks', method: 'ASHFOX_HOOK_SCHEMA_IDS' }),
   ]),
 });
 
@@ -270,172 +267,11 @@ const createThreeMethodCheck = (files) => {
   return runtime.length === 1 ? createThreeFileCheck(runtime[0]) : () => false;
 };
 
-const GODOT_OWNER_PATHS = Object.freeze({
-  AshfoxActor: 'AshfoxActor',
-});
-
-const godotHasPublicMethod = (files, owner, method) => {
-  const ownerPath = GODOT_OWNER_PATHS[owner];
-  if (!ownerPath || method.startsWith('_')) return false;
-  for (const file of files) {
-    if (!file.fileName.endsWith('.gd')) continue;
-    const lines = file.code.split('\n');
-    let topClass = null;
-    for (const line of lines) {
-      if (/^[ \t]/.test(line)) continue;
-      const match = /^class_name\s+([A-Za-z_][A-Za-z0-9_]*)\b/.exec(line);
-      if (match) {
-        topClass = match[1];
-        break;
-      }
-    }
-    const stack = [];
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      const indent = line.length - line.trimStart().length;
-      while (stack.length > 0 && indent <= stack[stack.length - 1].headerIndent) stack.pop();
-      if (stack.length > 0 && stack[stack.length - 1].memberIndent === null) {
-        stack[stack.length - 1].memberIndent = indent;
-      }
-      const classMatch = /^class\s+([A-Za-z_][A-Za-z0-9_]*)\b.*:\s*$/.exec(trimmed);
-      if (classMatch) {
-        if (stack.length === 0 && indent !== 0) continue;
-        stack.push({
-          name: classMatch[1],
-          headerIndent: indent,
-          memberIndent: null,
-        });
-        continue;
-      }
-      const funcMatch = /^func\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/.exec(trimmed);
-      if (!funcMatch || funcMatch[1] !== method) continue;
-      const path = [topClass, ...stack.map((frame) => frame.name)].join('.');
-      const memberIndent = stack.length ? stack[stack.length - 1].memberIndent : 0;
-      if (path === ownerPath && indent === memberIndent) return true;
-    }
-  }
-  return false;
-};
-
-const stripCSharpAttributes = (text) => {
-  let s = text.trimStart();
-  while (s.startsWith('[')) {
-    let depth = 0;
-    let i = 0;
-    for (; i < s.length; i += 1) {
-      if (s[i] === '[') depth += 1;
-      else if (s[i] === ']') {
-        depth -= 1;
-        if (depth === 0) {
-          i += 1;
-          break;
-        }
-      }
-    }
-    if (depth !== 0) break;
-    s = s.slice(i).trimStart();
-  }
-  return s;
-};
-
-const CSHARP_TYPE_DECL =
-  /^((?:(?:public|internal|private|protected|file|static|sealed|abstract|partial|readonly|unsafe|new|ref)\s+)*)(class|struct|interface|record)\s+([A-Za-z_][A-Za-z0-9_]*)\b/;
-
-const CSHARP_PUBLIC_METHOD_HEAD =
-  /^((?:(?:public|static|virtual|override|async|sealed|new|unsafe|extern|partial)\s+)+)([A-Za-z_][A-Za-z0-9_.<>,\s[\]?]*)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>{};=()]+>)?\s*\(/;
-
-const csharpHeaderMatchesPublicMethod = (rawHeader, method, requireArrow) => {
-  const header = stripCSharpAttributes(rawHeader);
-  const parenIdx = header.indexOf('(');
-  if (parenIdx < 0) return false;
-  const beforeParen = header.slice(0, parenIdx + 1);
-  if (beforeParen.includes('=')) return false;
-  const match = CSHARP_PUBLIC_METHOD_HEAD.exec(beforeParen);
-  if (!match) return false;
-  const modifiers = match[1].trim().split(/\s+/);
-  if (!modifiers.includes('public') || modifiers.includes('static')) return false;
-  if (match[3] !== method) return false;
-  if (requireArrow) {
-    const afterParen = header.slice(parenIdx);
-    return afterParen.includes('=>');
-  }
-  return true;
-};
-
-const CSHARP_NAMESPACE_DECL = /^namespace\s+([A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)*)\s*$/;
-
-const unityHasPublicMethod = (files, owner, method) => {
-  const ownerPath = `Ashfox.Runtime.${owner}`;
-  for (const file of files) {
-    if (!file.fileName.endsWith('.cs')) continue;
-    const code = file.code;
-    const stack = [];
-    let fileNamespace = '';
-    let segmentStart = 0;
-    for (let i = 0; i < code.length; i += 1) {
-      const c = code[i];
-      if (c === '{') {
-        const rawHeader = code.slice(segmentStart, i);
-        const header = stripCSharpAttributes(rawHeader);
-        const current = stack.length > 0 ? stack[stack.length - 1] : null;
-        const namespace = CSHARP_NAMESPACE_DECL.exec(header);
-        if (namespace) {
-          stack.push({ kind: 'namespace', name: namespace[1].replace(/\s/g, '') });
-        } else {
-          const typeMatch = CSHARP_TYPE_DECL.exec(header);
-          if (typeMatch) {
-            const modifiers = typeMatch[1].trim() ? typeMatch[1].trim().split(/\s+/) : [];
-            const path = [fileNamespace, ...stack.map((frame) => frame.name), typeMatch[3]]
-              .filter(Boolean)
-              .join('.');
-            const isOwner =
-              stack.every((frame) => frame.kind === 'namespace') &&
-              path === ownerPath &&
-              typeMatch[2] === 'class' &&
-              modifiers.includes('public') &&
-              !['private', 'internal', 'protected', 'file', 'static'].some((modifier) =>
-                modifiers.includes(modifier),
-              );
-            stack.push({ kind: 'type', isOwner });
-          } else {
-            if (
-              current?.kind === 'type' &&
-              current.isOwner &&
-              csharpHeaderMatchesPublicMethod(rawHeader, method, false)
-            ) {
-              return true;
-            }
-            stack.push({ kind: 'block' });
-          }
-        }
-        segmentStart = i + 1;
-      } else if (c === ';') {
-        const current = stack.length > 0 ? stack[stack.length - 1] : null;
-        const header = code.slice(segmentStart, i).trim();
-        const namespace = CSHARP_NAMESPACE_DECL.exec(header);
-        if (stack.length === 0 && namespace) fileNamespace = namespace[1].replace(/\s/g, '');
-        if (
-          current?.kind === 'type' &&
-          current.isOwner &&
-          csharpHeaderMatchesPublicMethod(header, method, true)
-        ) {
-          return true;
-        }
-        segmentStart = i + 1;
-      } else if (c === '}') {
-        if (stack.length > 0) stack.pop();
-        segmentStart = i + 1;
-      }
-    }
-  }
-  return false;
-};
-
-const emittedOwnerHasPublicMethod = (engine, files, owner, method) => {
-  if (engine === 'godot') return godotHasPublicMethod(files, owner, method);
-  if (engine === 'unity') return unityHasPublicMethod(files, owner, method);
-  return false;
+const bevyHasPublicSymbol = (files, owner, symbol) => {
+  const targetFile = owner === 'hooks' ? 'bevy/src/hooks.rs' : 'bevy/src/lib.rs';
+  const file = files.find((entry) => entry.fileName === targetFile);
+  if (!file) return false;
+  return new RegExp(`\\bpub\\s+(?:struct|enum|const|fn|mod)\\s+${symbol}\\b`).test(file.code);
 };
 
 const checkInterfaceMethods = ({ emittedFiles, requiredInterface }) => {
@@ -445,7 +281,7 @@ const checkInterfaceMethods = ({ emittedFiles, requiredInterface }) => {
     const hasMethod =
       engine === 'three'
         ? createThreeMethodCheck(files)
-        : (owner, method) => emittedOwnerHasPublicMethod(engine, files, owner, method);
+        : (owner, method) => bevyHasPublicSymbol(files, owner, method);
     for (const { owner, method } of entries) {
       if (!hasMethod(owner, method)) {
         errors.push(

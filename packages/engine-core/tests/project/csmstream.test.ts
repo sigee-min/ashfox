@@ -391,8 +391,6 @@ registerTest(
     );
     for (const [d, rel] of [
       ['glsl', 'three/adapters/v185/shaders/sunVisibility/sunVisibility.glsl'],
-      ['gdshader', 'godot/adapters/v4/shaders/sunVisibility/sun_visibility.glsl'],
-      ['hlsl', 'unity/adapters/v6/shaders/sunVisibility/SunVisibility.hlsl'],
     ] as const)
       assert.equal(
         fs.readFileSync(path.join(sdk, rel), 'utf8'),

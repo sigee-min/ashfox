@@ -38,39 +38,30 @@ const makeFixture = () => {
   );
   writeFile(
     root,
-    'packages/engine-core/src/sdk/index.ts',
+    'packages/engine-core/src/sdk/public.ts',
     'export const generateRuntimeSdk = (_target: string) => [];\n',
   );
-  for (const engine of ['three', 'godot', 'unity']) {
-    writeFile(
-      root,
-      `packages/engine-core/src/sdk/${engine}/${engine === 'three' ? 'index.ts' : 'tuning.ts'}`,
-      LIGHT_GENERATOR,
-    );
-  }
+  writeFile(root, 'packages/engine-core/src/sdk/three/index.ts', LIGHT_GENERATOR);
   return root;
 };
 const shaderFiles = {
   three: 'packages/library/sdk/three/v1/world.glsl',
-  godot: 'packages/library/sdk/godot/v1/world.gdshader',
-  unity: 'packages/library/sdk/unity/v1/World.hlsl',
 };
 const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
 
-// 1. Stale blocks fail, --write regenerates per dialect, and modified bytes are caught.
+// 1. Stale blocks fail, --write regenerates, and modified bytes are caught.
 {
   const root = makeFixture();
   assert.deepEqual(run(root).errors, []);
   const stale =
     'void main() {}\n  // @ashfox:generated-start noise\n  stale\n  // @ashfox:generated-end noise\n';
-  for (const rel of Object.values(shaderFiles)) writeFile(root, rel, stale);
-  assert.equal(run(root).errors.length, 3);
+  writeFile(root, shaderFiles.three, stale);
+  assert.equal(run(root).errors.length, 1);
   assert.deepEqual(run(root, { write: true }).errors, []);
   assert.deepEqual(run(root).errors, []);
-  const hlsl = fs.readFileSync(path.join(root, shaderFiles.unity), 'utf8');
-  assert.ok(hlsl.includes('lerp(') && !/\bvec[234]\b/.test(hlsl));
-  writeFile(root, shaderFiles.unity, hlsl.replace('0.1031', '0.1032'));
-  assert.match(run(root).errors[0], /World\.hlsl: generated shader-core block drifted/);
+  const glsl = fs.readFileSync(path.join(root, shaderFiles.three), 'utf8');
+  writeFile(root, shaderFiles.three, glsl.replace('0.1031', '0.1032'));
+  assert.match(run(root).errors[0], /world\.glsl: generated shader-core block drifted/);
 }
 
 // 2. Malformed markers & missing spec bindings fail closed.
@@ -81,10 +72,7 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
     shaderFiles.three,
     '// @ashfox:generated-start wetness\n// @ashfox:generated-end wetness\n',
   );
-  writeFile(root, shaderFiles.godot, '// @ashfox:generated-start noise\n');
-  const errors = run(root).errors.join('\n');
-  assert.match(errors, /requires an earlier 'noise' block/);
-  assert.match(errors, /missing its end marker/);
+  assert.match(run(root).errors.join('\n'), /requires an earlier 'noise' block/);
 
   const root2 = makeFixture();
   for (const source of [
@@ -92,9 +80,9 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
     'const B = WORLD_LIGHT_BAKE;\nB.tintLevels; // B.tintStep\n',
     'const label = "WORLD_LIGHT_BAKE.tintStep"; WORLD_LIGHT_BAKE.tintLevels;\n',
   ]) {
-    writeFile(root2, 'packages/engine-core/src/sdk/godot/tuning.ts', source);
+    writeFile(root2, 'packages/engine-core/src/sdk/three/index.ts', source);
     assert.deepEqual(run(root2).errors, [
-      "godot: spec lightBake key 'tintStep' is not bound by the SDK",
+      "three: spec lightBake key 'tintStep' is not bound by the SDK",
     ]);
   }
 }

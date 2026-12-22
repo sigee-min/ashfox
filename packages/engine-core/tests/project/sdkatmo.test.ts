@@ -31,8 +31,7 @@ import { registerTest } from '../support/pending';
 const run = async (): Promise<void> => {
   const sdks = generateAllRuntimeSdks(['world.alpine']);
   const threeTs = sdks.three[0]!.content;
-  const godotGd = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
-  const unityCs = sdks.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
+  assert.ok(sdks.bevy.some((f) => f.fileName === 'bevy/Cargo.toml'));
 
   // Real Chrome WebGL2: compiled world GLB via GLTFLoader, atmosphere lifecycle, rendered
   // frames, real GPU PMREM bake invalidation, fog mix, canopy visibility & rigged camera pose.
@@ -428,31 +427,6 @@ const run = async (): Promise<void> => {
   chk({ ...z, rain: 0, puddleLevel: 0, rippleRate: 0 });
   for (const k of ['extra', 'rippleRate', 'puddleLevel'] as const)
     assert.throws(() => chk({ ...z, [k]: k === 'puddleLevel' ? 1.5 : k === 'extra' ? 1 : -1 }));
-  const ln = (s: string, q: string) => s.split('\n').find((l) => l.includes(q))!;
-  assert.ok(!godotGd.includes('r.size() != 3') && !unityCs.includes('r.Count != 3'));
-  for (const [gn, un, t] of [
-    ['WEATHER_RESPONSE_FIELDS', 'WeatherResponseFields', WORLD_WEATHER_RESPONSE_WIRE],
-    ['LOOK_WEATHER', 'Weather', LOOK_WEATHER_WIRE],
-    ['LOOK_CLOUDS', 'Clouds', LOOK_CLOUDS_WIRE],
-  ] as const) {
-    const [gl, ul] = [ln(godotGd, `const ${gn} :=`), ln(unityCs, `[] ${un} =`)];
-    for (const [k, r] of Object.entries(t)) {
-      const ok = gl.includes(`"${k}":["${r.kind}",${r.required}]`);
-      assert.ok(ok && ul.includes(`("${k}", "${r.kind}", ${r.required},`), `${gn}.${k}`);
-    }
-  }
-  const gDef = JSON.parse(ln(godotGd, 'const WEATHER_DEFAULTS :=').split(':= ')[1]!);
-  for (const p of Object.values(environment.profiles)) {
-    assert.deepEqual(gDef[p.preset], p, p.preset);
-    const w = `wetness = ${p.wetness}f, cloud = ${p.cloud}f, rain = ${p.precipKind === 'rain' ? p.precipIntensity : 0}f, puddleLevel = ${p.puddleLevel}f, rippleRate = ${p.rippleRate}f, hasRain = true, hasPuddleLevel = true, hasRippleRate = true, impact = ${JSON.stringify(p.impact)}`;
-    assert.ok(ln(unityCs, `["${p.preset}"] = new WeatherResponse`).includes(w), p.preset);
-  }
-  const gdOk =
-    'uCloudDensity|uCloudContrast|fog_height_falloff|uAshfoxRippleRate|_wet_ripple_rate > 0.0|sections.weather = LOOK_WEATHER|if not WEATHER_RESPONSE_FIELDS.has(key) and key != "impact":';
-  const csOk =
-    '_CloudDensity|_CloudContrast|_AshfoxFogHeightFalloff|_AshfoxRippleRate|_wetRippleRate > 0f|Nested("weather", Weather)|BindWeatherAndClouds|hasRain|hasPuddleLevel|hasRippleRate|hasDensity|hasContrast';
-  for (const s of gdOk.split('|')) assert.ok(godotGd.includes(s), s);
-  for (const s of csOk.split('|')) assert.ok(unityCs.includes(s), s);
   // Real WebGL2 shader invariants: zero density, finite grazing paths, monotonic extinction & bounded steps.
   const cloudGlsl = WORLD_SKY_FRAGMENT_GLSL.slice(
     WORLD_SKY_FRAGMENT_GLSL.indexOf('// @ashfox:generated-start noise'),

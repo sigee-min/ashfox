@@ -18,7 +18,6 @@ import {
 } from '../../../../packages/library/sdk/three/adapters/v185';
 import { resolveLook } from '../../src/compiler/look/resolve';
 import { presetSchemas } from '../../src/project/world/presetSchema';
-import { buildGodotWire, buildUnityWire } from '../../src/sdk/worldWire';
 import { environment } from '../../src/compiler/world/weather';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { sampleSandRipples } from '../../src/textures/surface/materials/architectural';
@@ -120,9 +119,6 @@ import { STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles'
     () => lookWire.checkWorldAtmosphere({ ...at, grade: { ...at.grade, wetRoughnessFloor: 1.5 } }),
     /wetRoughnessFloor/,
   );
-  const [gd, cs] = [buildGodotWire(), buildUnityWire()];
-  for (const k of ['saturation', 'shadowFade', 'highlightFade', 'wetRoughnessFloor'])
-    assert.ok(gd.includes(`"${k}"`) && cs.includes(`"${k}"`), k);
 }
 
 // 2. Real Chrome WebGL2 execution of wetness, shore-wetness & PBR ripple kernels + puddle targets.
