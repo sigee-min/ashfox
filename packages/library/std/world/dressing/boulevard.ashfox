@@ -34,7 +34,7 @@ module boulevard {
 
   export design DualLamp : world_fixture {
     asset = cbd_streetlamp; pole = emitter; role = lantern; half = (1.25, 0.32); modern = true; crown = true;
-    light = { colors = [#eef4ff]; radius = 16; intensity = 48; height = 6.1; reach = 0; fixture = street_lamp; shadow = true; };
+    light = { colors = [#eef4ff]; radius = 16; intensity = 48; fixture = street_lamp; shadow = true; };
   }
   export design Entrance : world_fixture {
     asset = subway_exit; role = subway_exit; half = (2.5, 0.75); modern = true; solid = 3; crown = true;

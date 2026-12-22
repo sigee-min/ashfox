@@ -16,7 +16,10 @@ import { testStructureCatalog } from '../support/look';
 import { resolveGridState } from '../../src/compiler/structure/tiles';
 import { SourceFailureError } from '../../src/project/source/failure';
 import { canonicalizeWorldLights, clusterWorldLights } from '../../src/compiler/world/emission';
-import { buildingLightEffects, buildUrbanNightLight } from '../../src/compiler/world/fixtureLights';
+import {
+  buildingLightEffects,
+  buildUrbanNightLights,
+} from '../../src/compiler/world/fixtureLights';
 import {
   isLatticeFixtureRole,
   WORLD_LATTICE_FIXTURE,
@@ -286,20 +289,19 @@ assert.deepEqual(buildingLightEffects('hearth', { features: { steady_lights: tru
   shadow: true,
 });
 assert.equal(
-  buildUrbanNightLight(
+  buildUrbanNightLights(
     'optout',
     { position: [0, 0, 0], facingDeg: 0, scale: 1 },
     {
       color: '#ffe6be',
       radius: 7,
       intensity: 18,
-      yOffset: 1,
-      reachM: 0,
+      offsets: [[0, 1, 0]],
       fixture: 'accent',
       flicker: 0,
       shadow: false,
     },
-  ).shadow,
+  )[0]!.shadow,
   false,
 );
 const elBin = binWorldLights({

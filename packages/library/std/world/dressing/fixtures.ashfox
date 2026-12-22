@@ -13,8 +13,8 @@ module fixtures {
     stop = { groups = [shopping]; activity = browse; dwell = 15; sides = [front, left, right]; }; }
   export design NoticeBoardFixture : world_fixture { asset = notice_board; role = notice_board; half = (0.9, 0.3); solid = 1.8;
     stop = { groups = [notices]; activity = read_notices; dwell = 10; sides = [front]; }; }
-  export design VillageLanternFixture : world_fixture { asset = village_lantern; pole = emitter; role = lantern; half = (0.33, 0.33);
-    light = { colors = [#ffd28a]; radius = 15; intensity = 52; height = 3.03125; reach = 0; fixture = street_lamp; shadow = true; }; }
+  export design VillageLanternFixture : world_fixture { asset = village_lantern; pole = emitter; role = lantern; half = (0.32, 0.32);
+    light = { colors = [#ffd28a]; radius = 15; intensity = 52; fixture = street_lamp; shadow = true; }; }
   export design LanternFixture : world_fixture { asset = lantern; role = accent; half = (0.25, 0.25); glow = true; }
   export design BrazierFixture : world_fixture { asset = brazier; role = accent; half = (0.5, 0.5); glow = true; }
   export design SiegeBrazierFixture : world_fixture { asset = siege_brazier; role = accent; half = (0.75, 0.75); glow = true; }
@@ -66,7 +66,7 @@ module fixtures {
   export design CropGrainFixture : world_fixture { asset = crop_grain; role = crop; half = (1, 1); }
   export design CropGreensFixture : world_fixture { asset = crop_greens; role = crop; half = (1, 1); }
   export design ModernStreetlightFixture : world_fixture { asset = modern_streetlight; pole = emitter; role = lantern; half = (0.32, 0.68); modern = true; crown = true;
-    light = { colors = [#eef4ff, #ffe6be]; radius = 14; intensity = 44; height = 4.8; reach = 0.42; fixture = street_lamp; shadow = true; }; }
+    light = { colors = [#eef4ff, #ffe6be]; radius = 14; intensity = 44; fixture = street_lamp; shadow = true; }; }
   export design ModernBenchFixture : world_fixture { asset = modern_bench; role = bench; half = (0.7, 0.35); modern = true;
     stop = { groups = [rest, midday]; activity = sit; dwell = 30; sides = [front]; outward = true; }; }
   export design ModernPlanterFixture : world_fixture { asset = modern_planter; role = planter; half = (0.6, 0.6); modern = true; }
