@@ -165,6 +165,7 @@
     "cli": [
       "apps/cli/tests/integration/build.test.ts",
       "apps/cli/tests/integration/configuration.test.ts",
+      "apps/cli/tests/integration/configurationWater.test.ts",
       "apps/cli/tests/integration/configurationobserve.test.ts",
       "apps/cli/tests/integration/devloop.test.ts",
       "apps/cli/tests/integration/hotreload.test.ts",

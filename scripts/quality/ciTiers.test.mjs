@@ -31,6 +31,7 @@ for (const [source, contracts] of Object.entries(tiers.nightly)) {
 }
 const needsCli = (cli, capture) => requirements({ engine: [], cli, capture }).cli;
 assert.ok(needsCli(['apps/cli/tests/integration/schema.test.ts'], []));
+assert.ok(needsCli(['apps/cli/tests/integration/configurationWater.test.ts'], []));
 assert.ok(needsCli([], ['cli']));
 assert.equal(needsCli(['apps/cli/tests/integration/docs.test.ts'], ['optics-metrics']), false);
 const root = mkdtempSync(path.join(tmpdir(), 'inventory-'));
