@@ -51,6 +51,7 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'waterWire.ts',
   'lifeModels.ts',
   'worldManifest.ts',
+  'worldDelivery.ts',
   'gameNested.ts',
   'gameManifest.ts',
   'spriteAtlas.ts',
@@ -82,6 +83,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'glbPrepare.ts',
   'armIk.ts',
   'assets.ts',
+  'worldDelivery.ts',
   'soundPool.ts',
   'worldAmbienceMix.ts',
   'worldAmbience.ts',
@@ -378,6 +380,21 @@ export const emitThreeSdk = (options?: SdkGenerationOptions): readonly Generated
     ...THREE_CORE_MODULES.map((file) =>
       strip(readSdkCoreFile('three', file), `three/core/${file}`),
     ),
+    strip(
+      readSdkAdapterFile('three', major, 'terrainTranscodeWorker.ts'),
+      `three/adapters/${major}/terrainTranscodeWorker.ts`,
+    ),
+    strip(
+      readSdkAdapterFile('three', major, 'terrainArrays.ts'),
+      `three/adapters/${major}/terrainArrays.ts`,
+    ),
+    [
+      `const ASHFOX_SDK_MODULE_URL = typeof import.meta !== 'undefined' ? (import.meta.url ?? '') : '';`,
+      'setTerrainTranscoderBaseUrl(ASHFOX_SDK_MODULE_URL);',
+      'bindTerrainArraysLoader((opts) =>',
+      '  loadWorldTerrainArrays(opts as Parameters<typeof loadWorldTerrainArrays>[0]),',
+      ');',
+    ].join('\n'),
   ];
   const bodyModules = [
     `const WORLD_LIGHT_SEED = ${JSON.stringify(fixtureSeed)} as const;`,

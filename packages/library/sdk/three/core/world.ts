@@ -1,8 +1,14 @@
 import * as THREE from 'three';
 import { DEFAULT_WETNESS_STATE, WetnessController } from '../../spec/wetness';
 import {
+  threeAdapter,
+  type AshfoxGlbLoadOptions,
+  type AshfoxGltfLoaderLike,
+  type ThreeGltf,
+} from './adapter';
+import {
   cloneAshfoxScene,
-  registerSkippedTextureUrls,
+  registerSharedTextures,
   type AshfoxTemplate,
   type AshfoxTemplateCache,
 } from './assets';
@@ -54,11 +60,7 @@ import type {
   AshfoxWorldStateMeta,
 } from './worldTypes';
 import { updateWorldPomQuality } from './worldPomTier';
-import {
-  WORLD_TERRAIN_ARRAYS_FILE,
-  validateTerrainArraysDescriptor,
-} from '../../spec/worldDelivery';
-import type { WorldDeliveryHandle } from './worldDelivery';
+import { WORLD_TERRAIN_ARRAYS_FILE } from '../../spec/worldDelivery';
 import {
   bindWorldRootPom,
   getTerrainArraysLoader,
@@ -1048,10 +1050,84 @@ const setWorldLodAutoUpdate = (
   });
 };
 
+const stripUrlQueryHash = (url: string): string => url.split(/[?#]/u)[0] ?? url;
+
+const resourceDirOf = (url: string): string => {
+  const clean = stripUrlQueryHash(url);
+  return clean.slice(0, clean.lastIndexOf('/') + 1);
+};
+
+const loadFromDeliveryBytes = async (
+  delivery: NonNullable<AshfoxWorldLoadOptions['delivery']>,
+  relPath: string,
+  url: string,
+  scope: AshfoxGlbLoadOptions,
+) => {
+  const bytes = await delivery.readEntryBytes(relPath, { signal: scope.signal });
+  const buf = bytes.buffer.slice(
+    bytes.byteOffset,
+    bytes.byteOffset + bytes.byteLength,
+  ) as ArrayBuffer;
+  const resourcePath = resourceDirOf(url);
+  const loaderBridge = threeAdapter().loader;
+  const loader = loaderBridge.createGltfLoader();
+  loaderBridge.attachMeshopt(loader);
+  registerSharedTextures(loader, {
+    fetchFn: delivery.fetchFn,
+    skipTextureUrls: scope.skipTextureUrls,
+  });
+  loader.manager?.setURLModifier?.((u) => delivery.resolveBlobUrl(u));
+  const releasePrepared = await delivery.prepareBuffer(
+    buf,
+    resourcePath,
+    scope.signal,
+    undefined,
+    scope.skipTextureUrls,
+  );
+  try {
+    if (scope.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (!loader.parseAsync) throw new Error('Default GLTFLoader missing parseAsync');
+    return await loader.parseAsync(buf, resourcePath);
+  } finally {
+    releasePrepared();
+  }
+};
+
+const createWorldTemplateScope = (
+  templates: AshfoxTemplateCache,
+  delivery: AshfoxWorldLoadOptions['delivery'],
+  scope: AshfoxGlbLoadOptions,
+  hasCustomLoader: boolean,
+): AshfoxTemplateCache => {
+  if (!delivery) return templates;
+  let load: ((url: string, sig?: AbortSignal) => Promise<ThreeGltf>) | undefined;
+  if (delivery.canLoadGlb) {
+    load = (url, sig) => delivery.loadGlb(url, { ...scope, signal: sig }) as Promise<ThreeGltf>;
+  } else if (!hasCustomLoader) {
+    const byUrl = new Map(
+      delivery.inventory.files.map((f) => [
+        stripUrlQueryHash(new URL(f.path, delivery.baseDirUrl).href),
+        f.path,
+      ]),
+    );
+    load = (url, sig) => {
+      const relPath = byUrl.get(stripUrlQueryHash(new URL(url, delivery.baseDirUrl).href));
+      if (!relPath) throw new Error(`GLB missing from delivery.json: ${url}`);
+      return loadFromDeliveryBytes(delivery, relPath, url, { ...scope, signal: sig });
+    };
+  }
+  const acquireOpts = load ? { ...scope, load } : scope;
+  return {
+    ...templates,
+    acquire: (url) => templates.acquire(url, acquireOpts),
+    instantiate: (url) => templates.instantiate(url, acquireOpts),
+    invalidate: (url) => templates.invalidate(url, scope.skipTextureUrls),
+  };
+};
+
 const releaseTerrainResources = (
   root: THREE.Group,
   terrainArrays: LoadedTerrainArraysLike | undefined,
-  releaseSkipped: (() => void) | undefined,
 ): void => {
   const rootUd = root.userData as {
     __ashfoxArrCache?: Map<string, THREE.Texture>;
@@ -1060,7 +1136,6 @@ const releaseTerrainResources = (
   disposeMap(rootUd.__ashfoxArrCache);
   disposeMap(rootUd.__ashfoxSharedWorldMats);
   terrainArrays?.dispose();
-  releaseSkipped?.();
 };
 
 const bindTerrainArrays = (
@@ -1081,44 +1156,19 @@ const bindTerrainArrays = (
 };
 
 const prepareWorldTerrainArrays = async (
-  worldOpts:
-    | (AshfoxWorldLoadOptions & {
-        readonly delivery?: WorldDeliveryHandle;
-        readonly transcoder?: {
-          readonly jsUrl?: string;
-          readonly wasmUrl?: string;
-          readonly maxWorkers?: number;
-        };
-      })
-    | undefined,
+  worldOpts: AshfoxWorldLoadOptions | undefined,
   fallbackRenderer: THREE.WebGLRenderer | undefined,
   signal: AbortSignal | undefined,
   rollback: (() => void)[],
-): Promise<{
-  readonly terrainArrays: LoadedTerrainArraysLike | undefined;
-  readonly releaseSkipped: (() => void) | undefined;
-}> => {
-  const delivery = worldOpts?.delivery;
-  if (!delivery?.inventory.files.some((f) => f.path === WORLD_TERRAIN_ARRAYS_FILE)) {
-    return { terrainArrays: undefined, releaseSkipped: undefined };
-  }
-  const rawDescBytes = await delivery.readEntryBytes(WORLD_TERRAIN_ARRAYS_FILE, { signal });
-  const desc = validateTerrainArraysDescriptor(JSON.parse(new TextDecoder().decode(rawDescBytes)));
-  const relPaths = desc.slots.map((s) => s.sourcePath);
-  const releaseDlvSkip = delivery.registerSkippedPaths(relPaths);
-  const releaseTexSkip = registerSkippedTextureUrls(
-    relPaths.map((rel) => new URL(rel, delivery.baseDirUrl).href),
-  );
-  const releaseSkipped = (): void => {
-    releaseDlvSkip();
-    releaseTexSkip();
-  };
-  rollback.push(releaseSkipped);
+): Promise<LoadedTerrainArraysLike | undefined> => {
   const renderer = worldOpts?.renderer ?? fallbackRenderer;
-  const transcoder = worldOpts?.transcoder;
-  if (!renderer) return { terrainArrays: undefined, releaseSkipped };
+  const delivery = worldOpts?.delivery;
+  if (!renderer || !delivery?.inventory.files.some((f) => f.path === WORLD_TERRAIN_ARRAYS_FILE)) {
+    return undefined;
+  }
   const loader = getTerrainArraysLoader();
   if (!loader) throw new Error('Terrain arrays adapter loader is not registered');
+  const transcoder = worldOpts?.transcoder;
   const terrainArrays = await loader({
     renderer,
     delivery,
@@ -1128,7 +1178,7 @@ const prepareWorldTerrainArrays = async (
     ...(signal ? { signal } : {}),
   });
   rollback.push(() => terrainArrays.dispose());
-  return { terrainArrays, releaseSkipped };
+  return terrainArrays;
 };
 
 function createWorldHandle(
@@ -1148,7 +1198,6 @@ function createWorldHandle(
   runtimeRenderer: THREE.WebGLRenderer | undefined,
   runtimeCamera: THREE.Camera | undefined,
   terrainArrays: LoadedTerrainArraysLike | undefined,
-  releaseSkipped: (() => void) | undefined,
   rollback: (() => void)[],
   releaseTemplates: () => void,
   onDispose: () => void,
@@ -1674,7 +1723,7 @@ function createWorldHandle(
       producers?.dispose();
       producers = undefined;
       water.dispose(scene);
-      releaseTerrainResources(root, terrainArrays, releaseSkipped);
+      releaseTerrainResources(root, terrainArrays);
       for (const entity of dynamicEntities) ENTITY_WORLD_OWNERS.delete(entity);
       dynamicEntities.clear();
       atmosphere?.dispose();
@@ -1715,6 +1764,14 @@ function createWorldHandle(
   }
 }
 
+const skipUrlsOf = (
+  delivery: AshfoxWorldLoadOptions['delivery'],
+  terrainArrays: LoadedTerrainArraysLike | undefined,
+): readonly string[] | undefined =>
+  delivery && terrainArrays
+    ? terrainArrays.descriptor.slots.map((s) => new URL(s.sourcePath, delivery.baseDirUrl).href)
+    : undefined;
+
 export function createWorldLoader(
   pool: AmbiencePool | undefined,
   opts: {
@@ -1724,6 +1781,7 @@ export function createWorldLoader(
     readonly renderer?: THREE.WebGLRenderer;
     readonly camera?: THREE.Camera;
     readonly quality?: LookQualityTier;
+    readonly loader?: AshfoxGltfLoaderLike;
   },
   getManifest: () => Promise<AshfoxManifest>,
   templates: AshfoxTemplateCache,
@@ -1733,14 +1791,7 @@ export function createWorldLoader(
 ) {
   return async (
     idOrUrl: string,
-    worldOpts?: AshfoxWorldLoadOptions & {
-      readonly delivery?: WorldDeliveryHandle;
-      readonly transcoder?: {
-        readonly jsUrl?: string;
-        readonly wasmUrl?: string;
-        readonly maxWorkers?: number;
-      };
-    },
+    worldOpts?: AshfoxWorldLoadOptions,
   ): Promise<AshfoxWorldHandle> => {
     if (isDisposed()) throw new Error('Ashfox runtime disposed');
     const { quality: initial = 'balanced' } = opts;
@@ -1778,9 +1829,10 @@ export function createWorldLoader(
     let npcs: AshfoxWorldNpcKit | undefined;
     const acquired: [string, AshfoxTemplate][] = [];
     let released = false;
+    let worldTemplates = templates;
     const releaseTemplate = (url: string, tpl: AshfoxTemplate): void => {
-      templates.release(tpl);
-      templates.invalidate(url);
+      worldTemplates.release(tpl);
+      worldTemplates.invalidate(url);
     };
     const releaseTemplates = (): void => {
       if (released) return;
@@ -1792,7 +1844,7 @@ export function createWorldLoader(
     const acquireTracked = async (rel: string | undefined): Promise<AshfoxTemplate | undefined> => {
       if (!rel) return undefined;
       const url = resolveRelUrl(rel, worldUrl);
-      const tpl = await templates.acquire(url);
+      const tpl = await worldTemplates.acquire(url);
       if (released) {
         releaseTemplate(url, tpl);
         return undefined;
@@ -1804,13 +1856,19 @@ export function createWorldLoader(
     let handle: AshfoxWorldHandle | undefined;
     const rollback: (() => void)[] = [];
     try {
-      const { terrainArrays, releaseSkipped } = await prepareWorldTerrainArrays(
+      const terrainArrays = await prepareWorldTerrainArrays(
         worldOpts,
         opts.renderer,
         signal,
         rollback,
       );
       checkAborted();
+      worldTemplates = createWorldTemplateScope(
+        templates,
+        worldOpts?.delivery,
+        { signal, skipTextureUrls: skipUrlsOf(worldOpts?.delivery, terrainArrays) },
+        Boolean(opts.loader),
+      );
       const horizonTpl = await acquireTracked(worldManifest.horizonFile);
       const canopyTpl = await acquireTracked(worldManifest.canopyFile);
       const structureUrls = collectPlacedStructureUrls(
@@ -1824,7 +1882,7 @@ export function createWorldLoader(
         npcs = await loadWorldNpcKit(npcIds, {
           resolve: (path) => resolveRelUrl(path, worldUrl),
           fetchFn: scopedFetch,
-          acquire: (url) => templates.acquire(url),
+          acquire: (url) => worldTemplates.acquire(url),
           release: (template, url) => releaseTemplate(url, template),
         });
       }
@@ -1837,7 +1895,7 @@ export function createWorldLoader(
         ambience,
         worldManifest,
         worldUrl,
-        templates,
+        worldTemplates,
         scopedFetch,
         opts.scene,
         worldOpts?.parent ?? opts.scene,
@@ -1850,7 +1908,6 @@ export function createWorldLoader(
         opts.renderer,
         opts.camera,
         terrainArrays,
-        releaseSkipped,
         rollback,
         releaseTemplates,
         () => {

@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import type { AshfoxGltfLoaderLike, ThreeGltfLoaderPlugin, ThreeGltfParser } from './adapter';
+import type {
+  AshfoxGlbLoadOptions,
+  AshfoxGltfLoaderLike,
+  ThreeGltf,
+  ThreeGltfLoaderPlugin,
+  ThreeGltfParser,
+} from './adapter';
 import { prepareAshfoxTemplate } from './glbPrepare';
 import { texSamplerSig, texViewSig } from './helpers';
 import type { AshfoxHooksDoc, AshfoxInstancedGroup } from './types';
@@ -83,10 +89,15 @@ function isImageBitmapLike(value: unknown): value is ImageBitmap {
   return typeof ImageBitmap !== 'undefined' && value instanceof ImageBitmap;
 }
 
-const skippedTextureUrls = new Map<string, number>();
 let skippedPlaceholderTex: THREE.DataTexture | null = null;
 
 const stripTexUrlQuery = (url: string): string => url.split(/[?#]/u)[0] ?? url;
+
+const normalizeSkipUrls = (urls: readonly string[] | undefined): ReadonlySet<string> | undefined =>
+  urls?.length ? new Set(urls.map(stripTexUrlQuery)) : undefined;
+
+const skipScopeKey = (urls: readonly string[] | undefined): string =>
+  urls?.length ? `\0skip:${[...new Set(urls.map(stripTexUrlQuery))].sort().join('\0')}` : '';
 
 /** Returns a shared 1x1 placeholder texture for skipped terrain atlas PNG URIs (zero fetch/upload). */
 function getSkippedPlaceholderTexture(): THREE.DataTexture {
@@ -98,29 +109,11 @@ function getSkippedPlaceholderTexture(): THREE.DataTexture {
   return tex;
 }
 
-/** Ref-counts absolute URLs whose glTF texture fetches must be skipped (e.g. superseded by KTX2 arrays). */
-export function registerSkippedTextureUrls(urls: readonly string[]): () => void {
-  const keys = urls.map(stripTexUrlQuery);
-  for (const key of keys) {
-    skippedTextureUrls.set(key, (skippedTextureUrls.get(key) ?? 0) + 1);
-  }
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    for (const key of keys) {
-      const next = (skippedTextureUrls.get(key) ?? 0) - 1;
-      if (next > 0) skippedTextureUrls.set(key, next);
-      else skippedTextureUrls.delete(key);
-    }
-  };
-}
-
-function isSkippedTextureUrl(rawUrl: string, identityUrl: string): boolean {
-  if (skippedTextureUrls.size === 0) return false;
+function isSkippedTextureUrl(store: SharedTexStore, rawUrl: string, identityUrl: string): boolean {
+  if (!store.skipUrls?.size) return false;
   return (
-    skippedTextureUrls.has(stripTexUrlQuery(rawUrl)) ||
-    skippedTextureUrls.has(stripTexUrlQuery(identityUrl))
+    store.skipUrls.has(stripTexUrlQuery(rawUrl)) ||
+    store.skipUrls.has(stripTexUrlQuery(identityUrl))
   );
 }
 function registerOwnedBitmap(bitmap: ImageBitmap): OwnedBitmapState {
@@ -421,6 +414,7 @@ interface SharedTexStore {
   readonly pathQueries: Map<string, string>;
   readonly fetchFn?: typeof fetch;
   readonly query?: string;
+  readonly skipUrls?: ReadonlySet<string>;
 }
 
 function retainRef(owned: Set<SharedRef>, ref: SharedRef): void {
@@ -543,7 +537,7 @@ function resolveSharedTexUrl(store: SharedTexStore, parser: ThreeGltfParser, uri
 
 function loadSharedExtraUri(store: SharedTexStore, parser: ThreeGltfParser, uri: string) {
   const { effUri, rawUrl, resolvedUrl, identityUrl } = resolveSharedTexUrl(store, parser, uri);
-  if (isSkippedTextureUrl(rawUrl, identityUrl)) {
+  if (isSkippedTextureUrl(store, rawUrl, identityUrl)) {
     return Promise.resolve(getSkippedPlaceholderTexture());
   }
   const key = sharedTextureKey(identityUrl, DEFAULT_ATLAS_SAMPLER_KEY, store.fetchFn);
@@ -574,7 +568,7 @@ async function attachTerrainNormals(
       const uri = ud?.ashfoxTerrainArray?.normalUri;
       if (!uri || (mat as THREE.MeshStandardMaterial).normalMap || ud.__ashfoxNormalTex) continue;
       const { rawUrl, identityUrl } = resolveSharedTexUrl(store, parser, uri);
-      if (isSkippedTextureUrl(rawUrl, identityUrl)) continue;
+      if (isSkippedTextureUrl(store, rawUrl, identityUrl)) continue;
       jobs.push(
         loadSharedExtraUri(store, parser, uri).then((tex) => {
           if (!isFailed()) ud.__ashfoxNormalTex = tex;
@@ -612,7 +606,7 @@ function loadSharedTexture(store: SharedTexStore, parser: ThreeGltfParser, index
     return null;
   }
   const { effUri, rawUrl, resolvedUrl, identityUrl } = resolveSharedTexUrl(store, parser, uri);
-  if (isSkippedTextureUrl(rawUrl, identityUrl)) {
+  if (isSkippedTextureUrl(store, rawUrl, identityUrl)) {
     const placeholder = getSkippedPlaceholderTexture();
     store.keyOf.set(placeholder, '__ashfox_skipped_terrain__');
     return Promise.resolve(placeholder);
@@ -751,7 +745,7 @@ function createSharedTextures() {
     pathQueries.set(base, url.slice(q).split('#', 1)[0]!);
   };
   const createPlugin =
-    (options?: { readonly fetchFn?: typeof fetch; readonly query?: string }) =>
+    (options?: SharedTexturePluginOptions) =>
     (parser: ThreeGltfParser): ThreeGltfLoaderPlugin => {
       const store: SharedTexStore = {
         byKey,
@@ -763,6 +757,7 @@ function createSharedTextures() {
         owned: new Set(),
         fetchFn: options?.fetchFn,
         query: options?.query,
+        skipUrls: normalizeSkipUrls(options?.skipTextureUrls),
       };
       // Geometry and other dependencies can fail before afterRoot runs.
       const parse = parser.parse.bind(parser);
@@ -814,9 +809,15 @@ export const hasSharedTextureSource = (tex: THREE.Texture): boolean =>
   ashfoxSharedTextures.hasSharedSource(tex);
 export const releaseSharedTextures = (root: THREE.Object3D): void =>
   ashfoxSharedTextures.release(root);
+interface SharedTexturePluginOptions {
+  readonly fetchFn?: typeof fetch;
+  readonly query?: string;
+  readonly skipTextureUrls?: readonly string[];
+}
+
 export const registerSharedTextures = <T extends AshfoxGltfLoaderLike>(
   loader: T,
-  options?: { readonly fetchFn?: typeof fetch; readonly query?: string },
+  options?: SharedTexturePluginOptions,
 ): T => {
   loader.register?.(
     options ? ashfoxSharedTextures.createPlugin(options) : ashfoxSharedTextures.plugin,
@@ -976,6 +977,63 @@ function unchargeResources(
 
 const DISPOSED_ERROR = () => new Error('Ashfox runtime disposed');
 
+interface TemplateWaiterState {
+  count: number;
+  ac?: AbortController;
+}
+
+const ABORT_ERROR = () => new DOMException('Aborted', 'AbortError');
+
+const settleTemplateWaiter = (
+  s: TemplateCacheState,
+  key: string,
+  pending: Promise<AshfoxTemplate>,
+  abort: boolean,
+): void => {
+  const waiter = s.waiters.get(pending);
+  if (!waiter) return;
+  waiter.count -= 1;
+  if (waiter.count > 0) return;
+  s.waiters.delete(pending);
+  if (abort && waiter.ac) {
+    if (s.entries.get(key) === pending) s.entries.delete(key);
+    waiter.ac.abort();
+  }
+};
+
+const attachTemplateWaiter = (
+  s: TemplateCacheState,
+  key: string,
+  pending: Promise<AshfoxTemplate>,
+  signal?: AbortSignal,
+): Promise<AshfoxTemplate> => {
+  const waiter = s.waiters.get(pending);
+  if (waiter) waiter.count += 1;
+  else s.waiters.set(pending, { count: 1 });
+  return new Promise<AshfoxTemplate>((resolve, reject) => {
+    let done = false;
+    const finish = (abort: boolean): boolean => {
+      if (done) return false;
+      done = true;
+      signal?.removeEventListener('abort', onAbort);
+      settleTemplateWaiter(s, key, pending, abort);
+      return true;
+    };
+    const onAbort = () => finish(true) && reject(ABORT_ERROR());
+    if (signal?.aborted) return void onAbort();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    pending.then(
+      (tpl) => {
+        if (!finish(false)) return;
+        if (s.disposed) return reject(DISPOSED_ERROR());
+        s.refs.set(tpl, (s.refs.get(tpl) ?? 0) + 1);
+        resolve(tpl);
+      },
+      (err) => finish(false) && reject(err),
+    );
+  });
+};
+
 interface TemplateCacheState {
   readonly maxBytes: number;
   readonly maxEntries: number;
@@ -983,7 +1041,7 @@ interface TemplateCacheState {
   readonly ready: Set<AshfoxTemplate>;
   readonly active: Set<AshfoxTemplate>;
   readonly refs: Map<AshfoxTemplate, number>;
-  readonly waiters: Map<Promise<AshfoxTemplate>, number>;
+  readonly waiters: Map<Promise<AshfoxTemplate>, TemplateWaiterState>;
   readonly pendingOf: Map<AshfoxTemplate, Promise<AshfoxTemplate>>;
   readonly resolved: Map<Promise<AshfoxTemplate>, AshfoxTemplate>;
   readonly templateCharges: Map<AshfoxTemplate, ResourceCharge[]>;
@@ -1188,6 +1246,25 @@ function disposeCacheState(s: TemplateCacheState): void {
   s.inflightLoads = 0;
 }
 
+export interface AshfoxTemplateAcquireOptions extends AshfoxGlbLoadOptions {
+  readonly load?: (url: string, signal?: AbortSignal) => Promise<ThreeGltf>;
+}
+
+const templateCacheKey = (url: string, skipUrls?: readonly string[]): string =>
+  `${url}${skipScopeKey(skipUrls)}`;
+
+const invokeTemplateLoad = (
+  loader: AshfoxGltfLoaderLike,
+  url: string,
+  opts?: AshfoxTemplateAcquireOptions,
+  signal?: AbortSignal,
+) =>
+  opts?.load
+    ? opts.load(url, signal)
+    : loader.loadScopedAsync
+      ? loader.loadScopedAsync(url, opts ? { ...opts, signal } : undefined)
+      : loader.loadAsync(url);
+
 export function createTemplateCache(
   loader: AshfoxGltfLoaderLike,
   options: AshfoxTemplateCacheOptions = {},
@@ -1207,56 +1284,63 @@ export function createTemplateCache(
     s.refs.delete(tpl);
     maybeReclaim(tpl);
   };
-  const load = (url: string): Promise<AshfoxTemplate> => {
+  const load = (url: string, opts?: AshfoxTemplateAcquireOptions): Promise<AshfoxTemplate> => {
     if (s.disposed) return Promise.reject(DISPOSED_ERROR());
-    const hit = s.entries.get(url);
-    if (hit) return (touchCacheEntry(s.entries, url, hit), hit);
+    const key = templateCacheKey(url, opts?.skipTextureUrls);
+    const hit = s.entries.get(key);
+    if (hit) return (touchCacheEntry(s.entries, key, hit), hit);
     ashfoxSharedTextures.trackUrlQuery(url);
     s.inflightLoads += 1;
     let settled = false;
-    const pending: Promise<AshfoxTemplate> = loader.loadAsync(url).then(
-      (gltf) => ((settled = true), admitLoadedTemplate(s, url, pending, gltf)),
+    const ac = new AbortController();
+    const clearAc = () => {
+      const waiter = s.waiters.get(pending);
+      if (waiter) waiter.ac = undefined;
+    };
+    const pending: Promise<AshfoxTemplate> = invokeTemplateLoad(loader, url, opts, ac.signal).then(
+      (gltf) => (clearAc(), (settled = true), admitLoadedTemplate(s, key, pending, gltf)),
       (err) => {
+        clearAc();
         if (!settled) ((settled = true), (s.inflightLoads = Math.max(0, s.inflightLoads - 1)));
-        if (s.entries.get(url) === pending) s.entries.delete(url);
+        if (s.entries.get(key) === pending) s.entries.delete(key);
         notifyTemplatePressure(s);
         throw err;
       },
     );
-    s.entries.set(url, pending);
+    s.waiters.set(pending, { count: 0, ac });
+    s.entries.set(key, pending);
     return pending;
   };
-  const dropWaiter = (pending: Promise<AshfoxTemplate>): void => {
-    const left = (s.waiters.get(pending) ?? 1) - 1;
-    if (left > 0) s.waiters.set(pending, left);
-    else s.waiters.delete(pending);
-  };
-  const attachWaiter = (pending: Promise<AshfoxTemplate>): Promise<AshfoxTemplate> => {
-    s.waiters.set(pending, (s.waiters.get(pending) ?? 0) + 1);
-    return pending.then(
-      (tpl) => {
-        dropWaiter(pending);
-        if (s.disposed) throw DISPOSED_ERROR();
-        return (retain(tpl), tpl);
-      },
-      (err) => {
-        dropWaiter(pending);
-        throw err;
-      },
-    );
-  };
-  const acquire = async (url: string): Promise<AshfoxTemplate> => {
+  const acquire = async (
+    url: string,
+    opts?: AshfoxTemplateAcquireOptions,
+  ): Promise<AshfoxTemplate> => {
+    if (opts?.signal?.aborted) throw ABORT_ERROR();
     if (s.disposed) throw DISPOSED_ERROR();
-    let hit = s.entries.get(url);
-    if (hit) return (touchCacheEntry(s.entries, url, hit), attachWaiter(hit));
+    const key = templateCacheKey(url, opts?.skipTextureUrls);
+    let hit = s.entries.get(key);
+    if (hit)
+      return (
+        touchCacheEntry(s.entries, key, hit),
+        attachTemplateWaiter(s, key, hit, opts?.signal)
+      );
     evictUnpinnedTemplates(s, 1, 1);
     if (!hasCacheCapacity(s, 1, 1) && hasAnyPinnedOrInflight(s)) await waitForTemplateCapacity(s);
+    if (opts?.signal?.aborted) throw ABORT_ERROR();
     if (s.disposed) throw DISPOSED_ERROR();
-    hit = s.entries.get(url);
-    return attachWaiter(hit ? (touchCacheEntry(s.entries, url, hit), hit) : load(url));
+    hit = s.entries.get(key);
+    return attachTemplateWaiter(
+      s,
+      key,
+      hit ? (touchCacheEntry(s.entries, key, hit), hit) : load(url, opts),
+      opts?.signal,
+    );
   };
-  const instantiate = async (url: string): Promise<AshfoxInstance> => {
-    const template = await acquire(url);
+  const instantiate = async (
+    url: string,
+    opts?: AshfoxTemplateAcquireOptions,
+  ): Promise<AshfoxInstance> => {
+    const template = await acquire(url, opts);
     return { template, root: cloneAshfoxScene(template.scene) };
   };
   const retireEntry = (pending: Promise<AshfoxTemplate> | undefined): void => {
@@ -1268,10 +1352,11 @@ export function createTemplateCache(
       () => {},
     );
   };
-  const invalidate = (url?: string): void => {
+  const invalidate = (url?: string, skipUrls?: readonly string[]): void => {
     if (url !== undefined) {
-      const prev = s.entries.get(url);
-      s.entries.delete(url);
+      const key = templateCacheKey(url, skipUrls);
+      const prev = s.entries.get(key);
+      s.entries.delete(key);
       retireEntry(prev);
       return notifyTemplatePressure(s);
     }

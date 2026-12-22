@@ -12,7 +12,52 @@ import type {
 } from '../../spec/worldManifest';
 import type { LookQualityTier } from '../../spec/look';
 import type { AshfoxWetnessState, WorldPrecipKind } from '../../spec/wetness';
+import type { WorldDeliveryManifest } from '../../spec/worldDelivery';
 import type { Phase2ProducerBundle } from './temporalCamera/frame/contracts';
+
+export interface WorldDeliveryStats {
+  readonly fetchCalls: number;
+  readonly activeHolders: number;
+  readonly activeWaiters: number;
+  readonly activeLeases: number;
+  readonly activeBlobs: number;
+  readonly stagingBytes: number;
+  readonly peakStagingBytes: number;
+  readonly peakRetainedBytes: number;
+  readonly revokedUrls: number;
+}
+
+export interface WorldDeliveryLease {
+  readonly url: string;
+  readonly release: () => void;
+}
+
+export interface WorldDeliveryHandle {
+  readonly deliveryUrl: string;
+  readonly baseDirUrl: string;
+  readonly inventory: WorldDeliveryManifest;
+  readonly acquireBlobUrl: (
+    relPath: string,
+    opts?: { readonly signal?: AbortSignal },
+  ) => Promise<WorldDeliveryLease>;
+  readonly readEntryBytes: (
+    relPath: string,
+    opts?: { readonly signal?: AbortSignal },
+  ) => Promise<Uint8Array>;
+  readonly resolveBlobUrl: (url: string) => string;
+  readonly canLoadGlb: boolean;
+  readonly prepareBuffer: (
+    buffer: ArrayBufferLike | Uint8Array,
+    resourcePath: string,
+    signal?: AbortSignal,
+    isTextureLive?: (uri: string, samplerKey: string) => boolean,
+    skipTextureUrls?: readonly string[],
+  ) => Promise<() => void>;
+  readonly loadGlb: (url: string, opts?: Record<string, unknown>) => unknown;
+  readonly fetchFn: typeof fetch;
+  readonly stats: () => WorldDeliveryStats;
+  readonly dispose: () => void;
+}
 
 export type AshfoxCameraTarget = THREE.Object3D | THREE.Vector3 | readonly [number, number, number];
 
@@ -421,6 +466,12 @@ export interface AshfoxWorldLoadOptions {
   readonly streamSidecars?: boolean;
   readonly renderer?: THREE.WebGLRenderer;
   readonly camera?: THREE.Camera;
+  readonly delivery?: WorldDeliveryHandle;
+  readonly transcoder?: {
+    readonly jsUrl?: string;
+    readonly wasmUrl?: string;
+    readonly maxWorkers?: number;
+  };
   readonly enableAtmosphere?: boolean;
   readonly quality?: LookQualityTier;
   readonly lighting?: {

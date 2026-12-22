@@ -50,9 +50,14 @@ export const findPackDir = (wsDir: string): string => {
 
 export const loadThreeSdk = (sdkDir: string) => {
   const source = fs.readFileSync(path.join(sdkDir, 'ashfox-three.ts'), 'utf8');
-  const js = ts.transpileModule(source, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
-  }).outputText;
+  const js = ts
+    .transpileModule(source, {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+    })
+    .outputText.replace(
+      /typeof import\.meta !== ["']undefined["'] \? \(import\.meta\.url \?\? ["']["']\) : ["']["']/g,
+      '""',
+    );
   const mod = { exports: {} as Record<string, unknown> };
   const sdkRequire = (id: string) => (id === 'three' ? THREE : repoRequire(id));
   new Function('exports', 'require', 'module', js)(mod.exports, sdkRequire, mod);

@@ -68,15 +68,20 @@ const createScopedLoader = (
   search: string,
   resolveUrl?: (url: string) => string,
   fetchFn?: typeof fetch,
+  skipTextureUrls?: readonly string[],
 ): GLTFLoader => {
-  if (!search && !resolveUrl && !fetchFn) return sharedLoader;
+  if (!search && !resolveUrl && !fetchFn && !skipTextureUrls?.length) return sharedLoader;
   const manager = new LoadingManager();
   manager.setURLModifier((url) => {
     const mapped = resolveUrl ? resolveUrl(url) : url;
     if (mapped !== url) return mapped;
     return /^(blob:|data:)/i.test(url) || url.includes('?') ? url : `${url}${search}`;
   });
-  return registerSharedTextures(new GLTFLoader(manager), { fetchFn, query: search });
+  return registerSharedTextures(new GLTFLoader(manager), {
+    fetchFn,
+    query: search,
+    skipTextureUrls,
+  });
 };
 
 /** Parses a cached GLB zero-copy with shared textures, Meshopt workers, and scene prep. */
@@ -88,16 +93,19 @@ export const loadGlbFromCache = async (
     fetchFn,
     resolveUrl,
     prepareBuffer,
+    skipTextureUrls,
   }: {
     readonly onProgress?: (p: number) => void;
     readonly signal?: AbortSignal;
     readonly fetchFn?: typeof fetch;
     readonly resolveUrl?: (url: string) => string;
+    readonly skipTextureUrls?: readonly string[];
     readonly prepareBuffer?: (
       buffer: ArrayBuffer,
       resourcePath: string,
       signal?: AbortSignal,
       isTextureLive?: (uri: string, samplerKey: string) => boolean,
+      skipTextureUrls?: readonly string[],
     ) => Promise<(() => void) | void>;
   } = {},
 ): Promise<GLTF> => {
@@ -121,10 +129,18 @@ export const loadGlbFromCache = async (
           return false;
         }
       };
-      const cleanup = await prepareBuffer(buffer, resourcePath, signal, isTextureLive);
+      const cleanup = await prepareBuffer(
+        buffer,
+        resourcePath,
+        signal,
+        isTextureLive,
+        skipTextureUrls,
+      );
       if (typeof cleanup === 'function') releasePrepared = cleanup;
     }
-    const loader = await attachMeshoptDecoder(createScopedLoader(search, resolveUrl, fetchFn));
+    const loader = await attachMeshoptDecoder(
+      createScopedLoader(search, resolveUrl, fetchFn, skipTextureUrls),
+    );
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     const gltf = await loader.parseAsync(buffer, resourcePath);
     trackLiveSharedTextures(gltf.scene);

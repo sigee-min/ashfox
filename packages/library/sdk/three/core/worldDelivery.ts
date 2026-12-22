@@ -25,6 +25,8 @@ import {
   type WorldDeliveryManifest,
 } from '../../spec/worldDelivery';
 import { DEFAULT_ATLAS_SAMPLER_KEY, canonicalSamplerKey, fetchScopeToken } from './assets';
+import type { WorldDeliveryHandle, WorldDeliveryLease, WorldDeliveryStats } from './worldTypes';
+export type { WorldDeliveryHandle, WorldDeliveryLease, WorldDeliveryStats } from './worldTypes';
 
 const SHA256_K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -251,23 +253,6 @@ const createLimiter = (max: number): Limiter => {
   return run;
 };
 
-export interface WorldDeliveryStats {
-  readonly fetchCalls: number;
-  readonly activeHolders: number;
-  readonly activeWaiters: number;
-  readonly activeLeases: number;
-  readonly activeBlobs: number;
-  readonly stagingBytes: number;
-  readonly peakStagingBytes: number;
-  readonly peakRetainedBytes: number;
-  readonly revokedUrls: number;
-}
-
-export interface WorldDeliveryLease {
-  readonly url: string;
-  readonly release: () => void;
-}
-
 export interface WorldDeliveryOptions extends WorldDeliveryLimits {
   readonly signal?: AbortSignal;
   readonly fetchFn?: typeof fetch;
@@ -278,32 +263,6 @@ export interface WorldDeliveryOptions extends WorldDeliveryLimits {
   readonly maxStagingBytes?: number;
   readonly maxRetainedBytes?: number;
   readonly loadGlbImpl?: (url: string, opts: Record<string, unknown>) => unknown;
-}
-
-export interface WorldDeliveryHandle {
-  readonly deliveryUrl: string;
-  readonly baseDirUrl: string;
-  readonly inventory: WorldDeliveryManifest;
-  readonly acquireBlobUrl: (
-    relPath: string,
-    opts?: { readonly signal?: AbortSignal },
-  ) => Promise<WorldDeliveryLease>;
-  readonly readEntryBytes: (
-    relPath: string,
-    opts?: { readonly signal?: AbortSignal },
-  ) => Promise<Uint8Array>;
-  readonly resolveBlobUrl: (url: string) => string;
-  readonly prepareBuffer: (
-    buffer: ArrayBufferLike | Uint8Array,
-    resourcePath: string,
-    signal?: AbortSignal,
-    isTextureLive?: (uri: string, samplerKey: string) => boolean,
-  ) => Promise<() => void>;
-  readonly loadGlb: (url: string, opts?: Record<string, unknown>) => unknown;
-  readonly registerSkippedPaths: (relPaths: readonly string[]) => () => void;
-  readonly fetchFn: typeof fetch;
-  readonly stats: () => WorldDeliveryStats;
-  readonly dispose: () => void;
 }
 
 interface Waitable<T> {
@@ -394,7 +353,6 @@ interface SharedDelivery {
   readonly promise: Promise<LoadedInventory>;
   readonly blobs: Map<string, BlobRecord>;
   readonly inflightBlobs: Map<string, InflightBlob>;
-  readonly skippedPaths: Map<string, number>;
   scopedFetch?: typeof fetch;
   disposed: boolean;
 }
@@ -806,7 +764,6 @@ const acquireSharedDelivery = async (
       promise,
       blobs: new Map(),
       inflightBlobs: new Map(),
-      skippedPaths: new Map(),
       disposed: false,
     };
     promise.catch(() => {
@@ -893,18 +850,21 @@ const startInflightBlob = (
 const collectNeededTexturePaths = (
   buffer: ArrayBufferLike | Uint8Array,
   resourcePath: string,
-  baseDirUrl: string,
+  loaded: LoadedInventory,
   origin: string,
-  byCleanUrl: ReadonlyMap<string, WorldDeliveryFileRecord>,
-  skippedPaths: ReadonlyMap<string, number>,
-  isTextureLive?: (uri: string, samplerKey: string) => boolean,
+  opts?: {
+    readonly isTextureLive?: (uri: string, samplerKey: string) => boolean;
+    readonly skipUrls?: ReadonlySet<string>;
+  },
 ): Set<string> => {
   const needed = new Set<string>();
   for (const [uri, samplerKeys] of extractGlbTextureRefs(buffer)) {
-    const resolved = stripQueryHash(new URL(uri, resourcePath || baseDirUrl).href, origin);
-    const entry = byCleanUrl.get(resolved);
-    if (!entry || skippedPaths.has(entry.path)) continue;
-    if (isTextureLive && [...samplerKeys].every((sk) => isTextureLive(uri, sk))) continue;
+    const resolved = stripQueryHash(new URL(uri, resourcePath || loaded.baseDirUrl).href, origin);
+    const entry = loaded.byCleanUrl.get(resolved);
+    if (!entry || opts?.skipUrls?.has(resolved)) continue;
+    if (opts?.isTextureLive && [...samplerKeys].every((sk) => opts.isTextureLive!(uri, sk))) {
+      continue;
+    }
     needed.add(entry.path);
   }
   return needed;
@@ -1053,22 +1013,21 @@ const createScopedFetch =
  * holders and waiters separated. Object URLs revoke on final release while the
  * inventory and world-relative reload sources remain durable for subsequent opens.
  */
-const createSkippedPathsRegistrar =
-  (skippedPaths: Map<string, number>): WorldDeliveryHandle['registerSkippedPaths'] =>
-  (relPaths) => {
-    for (const rel of relPaths) {
-      skippedPaths.set(rel, (skippedPaths.get(rel) ?? 0) + 1);
-    }
-    let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      for (const rel of relPaths) {
-        const next = (skippedPaths.get(rel) ?? 0) - 1;
-        if (next > 0) skippedPaths.set(rel, next);
-        else skippedPaths.delete(rel);
-      }
-    };
+const makeDeliveryLoadGlb =
+  (
+    impl: WorldDeliveryOptions['loadGlbImpl'],
+    fetchFn: typeof fetch,
+    resolveUrl: (url: string) => string,
+    prepare: WorldDeliveryHandle['prepareBuffer'],
+  ): WorldDeliveryHandle['loadGlb'] =>
+  (url, opts = {}) => {
+    if (!impl) throw new Error('openWorldDelivery.loadGlb requires options.loadGlbImpl');
+    const skipUrls = Array.isArray(opts.skipTextureUrls)
+      ? (opts.skipTextureUrls as readonly string[])
+      : undefined;
+    const prepareBuffer: WorldDeliveryHandle['prepareBuffer'] = (b, r, s, live, extra) =>
+      prepare(b, r, s, live, extra ?? skipUrls);
+    return impl(url, { ...opts, fetchFn, resolveUrl, prepareBuffer });
   };
 
 export const openWorldDelivery = async (
@@ -1129,37 +1088,30 @@ export const openWorldDelivery = async (
     const live = entry ? shared.blobs.get(entry.path) : undefined;
     return live && !live.evicted ? live.url : url;
   };
+  const scopedFetch = (shared.scopedFetch ??= createScopedFetch(shared, loaded, fetchFn));
   const prepareBuffer: WorldDeliveryHandle['prepareBuffer'] = async (
     buffer,
     resourcePath,
     prepSignal,
     isTextureLive,
+    skipTextureUrls,
   ) => {
     if (prepSignal?.aborted || closed) throw abortError();
-    const needed = collectNeededTexturePaths(
-      buffer,
-      resourcePath,
-      baseDirUrl,
-      shared.origin,
-      byCleanUrl,
-      shared.skippedPaths,
+    const skipUrls = skipTextureUrls?.length
+      ? new Set(skipTextureUrls.map((u) => stripQueryHash(u, shared.origin)))
+      : undefined;
+    const needed = collectNeededTexturePaths(buffer, resourcePath, loaded, shared.origin, {
       isTextureLive,
-    );
+      skipUrls,
+    });
     return acquireBufferLeases(needed, acquireBlobUrl, () => closed, prepSignal);
   };
-  const registerSkippedPaths = createSkippedPathsRegistrar(shared.skippedPaths);
-  const scopedFetch = (shared.scopedFetch ??= createScopedFetch(shared, loaded, fetchFn));
-  const loadGlb: WorldDeliveryHandle['loadGlb'] = (url, opts = {}) => {
-    if (!options.loadGlbImpl) {
-      throw new Error('openWorldDelivery.loadGlb requires options.loadGlbImpl');
-    }
-    return options.loadGlbImpl(url, {
-      ...opts,
-      fetchFn: scopedFetch,
-      resolveUrl: resolveBlobUrl,
-      prepareBuffer,
-    });
-  };
+  const loadGlb = makeDeliveryLoadGlb(
+    options.loadGlbImpl,
+    scopedFetch,
+    resolveBlobUrl,
+    prepareBuffer,
+  );
   const dispose = (): void => {
     if (closed) return;
     closed = true;
@@ -1174,9 +1126,9 @@ export const openWorldDelivery = async (
     acquireBlobUrl,
     readEntryBytes,
     resolveBlobUrl,
+    canLoadGlb: Boolean(options.loadGlbImpl),
     prepareBuffer,
     loadGlb,
-    registerSkippedPaths,
     fetchFn: scopedFetch,
     stats: () => snapshotStats(shared),
     dispose,

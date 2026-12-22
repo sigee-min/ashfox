@@ -94,7 +94,7 @@ const GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC = 0x9279;
 const GL_COMPRESSED_RGBA_S3TC_DXT5_EXT = 0x83f3;
 const GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT = 0x8c4f;
 
-const abortError = (): DOMException => new DOMException('Aborted', 'AbortError');
+const terrainAbortError = (): DOMException => new DOMException('Aborted', 'AbortError');
 
 const sha256Text = (text: string): string => {
   const hasher = createSha256();
@@ -161,6 +161,26 @@ export const selectTerrainArrayTarget = (
   });
 };
 
+const verifyDescriptorAgainstInventory = (
+  descriptor: TerrainArraysDescriptor,
+  delivery: WorldDeliveryHandle,
+): void => {
+  const byPath = new Map(delivery.inventory.files.map((f) => [f.path, f]));
+  for (const slot of descriptor.slots) {
+    const rec = byPath.get(slot.path);
+    if (!rec) throw new Error(`Terrain array slot missing from delivery.json: ${slot.path}`);
+    if (rec.size !== slot.size || rec.sha256 !== slot.sha256) {
+      throw new Error(`Terrain array slot mismatch: ${slot.path}`);
+    }
+    const src = byPath.get(slot.sourcePath);
+    if (!src)
+      throw new Error(`Terrain array source missing from delivery.json: ${slot.sourcePath}`);
+    if (src.sha256 !== slot.sourceSha256) {
+      throw new Error(`Terrain array source mismatch: ${slot.sourcePath}`);
+    }
+  }
+};
+
 export const loadVerifiedTerrainArraysDescriptor = async (
   delivery: WorldDeliveryHandle,
   signal?: AbortSignal,
@@ -188,6 +208,7 @@ export const loadVerifiedTerrainArraysDescriptor = async (
       `Terrain array generation mismatch: ${descriptor.generation} !== ${expectedGen}`,
     );
   }
+  verifyDescriptorAgainstInventory(descriptor, delivery);
   return { descriptor, byteLength: rawBytes.byteLength };
 };
 
@@ -207,7 +228,7 @@ const fetchTranscoderAssets = async (
   if (!jsRes.ok) throw new Error(`Failed to fetch Basis transcoder JS (${jsRes.status})`);
   if (!wasmRes.ok) throw new Error(`Failed to fetch Basis transcoder WASM (${wasmRes.status})`);
   const [jsText, wasmBytes] = await Promise.all([jsRes.text(), wasmRes.arrayBuffer()]);
-  if (signal?.aborted) throw abortError();
+  if (signal?.aborted) throw terrainAbortError();
   return {
     jsText,
     wasmBytes,
@@ -227,7 +248,7 @@ const transcodeInWorker = (
 ): Promise<TerrainTranscodedLevel[]> =>
   new Promise((resolve, reject) => {
     if (signal?.aborted) {
-      reject(abortError());
+      reject(terrainAbortError());
       return;
     }
     const copy = ktxBytes.slice();
@@ -239,7 +260,7 @@ const transcodeInWorker = (
     const onAbort = (): void => {
       cleanup();
       worker.terminate();
-      reject(abortError());
+      reject(terrainAbortError());
     };
     const onMsg = (
       ev: MessageEvent<{
@@ -392,41 +413,34 @@ const createPlaceholderArrayTexture = (
   return tex;
 };
 
-const SCRIPT_BASE_URL =
+let sdkModuleBaseUrl =
   typeof document !== 'undefined' && (document.currentScript as HTMLScriptElement | null)?.src
     ? (document.currentScript as HTMLScriptElement).src
     : '';
+
+/** Sets the SDK module base URL used when deriving sibling `basis_transcoder.{js,wasm}` URLs. */
+export const setTerrainTranscoderBaseUrl = (url: string): void => {
+  if (url) sdkModuleBaseUrl = url;
+};
 
 /**
  * Loads, verifies, transcodes in bounded Web Workers, and uploads standard KTX2 terrain
  * arrays for a world through its verified `WorldDeliveryHandle` lease.
  */
-const readModuleUrl = (): string => {
-  try {
-    // Indirect eval avoids esbuild's empty-import-meta warning in IIFE browser bundles.
-    const url = (0, eval)('typeof import.meta !== "undefined" ? import.meta.url : ""') as unknown;
-    if (typeof url === 'string' && url) return url;
-  } catch {
-    // Fall back to top-level document.currentScript below.
-  }
-  return SCRIPT_BASE_URL;
-};
-
 const resolveTranscoderUrls = (
   options: LoadTerrainArraysOptions,
 ): { readonly jsUrl: string; readonly wasmUrl: string } => {
   if (options.transcoderJsUrl && options.transcoderWasmUrl) {
     return { jsUrl: options.transcoderJsUrl, wasmUrl: options.transcoderWasmUrl };
   }
-  const base = readModuleUrl();
-  if (!base) {
+  if (!sdkModuleBaseUrl) {
     throw new Error(
       'Terrain arrays transcoder URLs must be provided when module URL is unavailable',
     );
   }
   return {
-    jsUrl: options.transcoderJsUrl ?? new URL('./basis_transcoder.js', base).href,
-    wasmUrl: options.transcoderWasmUrl ?? new URL('./basis_transcoder.wasm', base).href,
+    jsUrl: options.transcoderJsUrl ?? new URL('./basis_transcoder.js', sdkModuleBaseUrl).href,
+    wasmUrl: options.transcoderWasmUrl ?? new URL('./basis_transcoder.wasm', sdkModuleBaseUrl).href,
   };
 };
 
@@ -510,7 +524,7 @@ export const loadWorldTerrainArrays = async (
         }),
       ),
     ]);
-    if (disposed || myGen !== activeGeneration || runSignal?.aborted) throw abortError();
+    if (disposed || myGen !== activeGeneration || runSignal?.aborted) throw terrainAbortError();
     requestedBytes =
       descBytes + transcoder.bytes + ktxBuffers.reduce((s, x) => s + x.bytes.byteLength, 0);
     onProgress?.(0.45);
@@ -549,7 +563,7 @@ export const loadWorldTerrainArrays = async (
       };
       await Promise.all(workers.map(runSlot));
       transcodeMs = performance.now() - t0;
-      if (disposed || myGen !== activeGeneration || runSignal?.aborted) throw abortError();
+      if (disposed || myGen !== activeGeneration || runSignal?.aborted) throw terrainAbortError();
       onProgress?.(0.85);
       const u0 = performance.now();
       let totalResident = 0;
