@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { Script } from 'node:vm';
 import { WINDOWED_WORLDS } from '../../src/templates/landingData.mjs';
@@ -39,11 +40,31 @@ const hashedAsset = async (sourceRoot, outputRoot, sourceName, transform) => {
   await writeFile(path.join(outputRoot, 'static', outputName), bytes);
   return `/static/${outputName}`;
 };
+const fontRoot = fileURLToPath(new URL('../../assets/fonts', import.meta.url));
+
+/** Publishes each font under a content hash; returns `{ fileName: href }`. */
+const writeFonts = async (outputRoot) => {
+  const files = (await readdir(fontRoot)).filter((file) => file.endsWith('.woff2'));
+  return Object.fromEntries(
+    await Promise.all(
+      files.map(async (file) => [file, await hashedAsset(fontRoot, outputRoot, file)]),
+    ),
+  );
+};
 
 export const buildBaseStaticAssets = async ({ sourceRoot, outputRoot }) => {
-  const cssBundle = (
-    await Promise.all(CSS_FILES.map((file) => readFile(path.join(sourceRoot, file), 'utf8')))
-  ).join('\n');
+  const fonts = await writeFonts(outputRoot);
+  const fontFaces = (await readFile(path.join(fontRoot, 'fonts.css'), 'utf8')).replace(
+    /[a-z0-9-]+\.woff2/gu,
+    (file) => {
+      if (!fonts[file]) throw new Error(`fonts.css names a missing font: ${file}`);
+      return fonts[file];
+    },
+  );
+  const cssBundle = [
+    fontFaces,
+    ...(await Promise.all(CSS_FILES.map((file) => readFile(path.join(sourceRoot, file), 'utf8')))),
+  ].join('\n');
   const jsTail = (
     await Promise.all(JS_TAIL_FILES.map((file) => readFile(path.join(sourceRoot, file), 'utf8')))
   ).join('\n');
@@ -57,6 +78,7 @@ export const buildBaseStaticAssets = async ({ sourceRoot, outputRoot }) => {
   }
   return {
     social,
+    fonts,
     docsSearch: {},
     css: await hashedAsset(sourceRoot, outputRoot, 'tokens.css', () => cssBundle),
     js: await hashedAsset(
