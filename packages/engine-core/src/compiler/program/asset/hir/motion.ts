@@ -20,7 +20,7 @@ import {
   type WaveKind,
   type WaveSpec,
 } from '../../../../animation/contract';
-import { isBipedTrajectory, resolveGaitContactSchedule } from '../../../../animation/gait';
+import { inactiveGaitProperties, resolveGaitContactSchedule } from '../../../../animation/gait';
 import { IkConstraintError } from '../../../../animation/footLock';
 import { resolveRootPositionJointId } from '../../../../animation/layerSample';
 import { flapComLiftAmp } from '../../../../animation/wave';
@@ -229,30 +229,32 @@ const readGaitDirection = (s: LowerScope, p: ReadonlyMap<string, AssetPropertyDe
     : undefined;
 };
 
-const BIPED_INACTIVE_GAIT_PROPS: readonly string[] = ['arm_swing', 'counter_twist'];
-
 const readGaitFields = (
   s: LowerScope,
   p: ReadonlyMap<string, AssetPropertyDecl>,
   kind: NonNullable<AssetMotionLayerDecl['gait']>['kind'],
 ) => {
-  const biped = isBipedTrajectory(kind);
-  if (biped) {
-    for (const key of BIPED_INACTIVE_GAIT_PROPS) {
-      const prop = p.get(key);
-      if (prop)
-        s.badProp(
-          prop.span,
-          `Gait property "${key}" is inactive on lower-body biped preset "${kind}"; compose upper-body motion in a separate layer.`,
-        );
-    }
+  const inactive = new Set(inactiveGaitProperties(kind));
+  for (const key of inactive) {
+    const prop = p.get(key);
+    if (!prop) continue;
+    const isUpper = key === 'arm_swing' || key === 'counter_twist';
+    s.badProp(
+      prop.span,
+      isUpper
+        ? `Gait property "${key}" is inactive on lower-body biped preset "${kind}"; compose upper-body motion in a separate layer.`
+        : `Gait property "${key}" is inactive on preset "${kind}"; remove it or choose a compatible preset.`,
+    );
   }
-  const scalars = biped
-    ? GAIT_SCALARS.filter(([key]) => !BIPED_INACTIVE_GAIT_PROPS.includes(key))
-    : GAIT_SCALARS;
-  const fields = readProps(s, p, scalars);
-  const direction = readGaitDirection(s, p);
-  if (direction) fields.direction = direction;
+  const fields = readProps(
+    s,
+    p,
+    GAIT_SCALARS.filter(([key]) => !inactive.has(key)),
+  );
+  if (!inactive.has('direction')) {
+    const direction = readGaitDirection(s, p);
+    if (direction) fields.direction = direction;
+  }
   return fields;
 };
 

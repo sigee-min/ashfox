@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { evaluateWave } from '../../../src/animation/wave';
+import { compileGait } from '../../../src/animation/gait';
 import { evaluateFootLockGates } from '../../../src/audit/model/motionGates';
 import { loopClipTransformChannelsClose } from '../../../src/animation/loopClosure';
 import { bipedSource, compileActors } from '../../support/actors';
@@ -929,53 +930,117 @@ for (const skel of 'Biped,GoblinBiped,DwarfBiped,WarlordBiped,TrollBiped'
     assert.ok(cues.length === Number(n) && cues.every((c, i) => !i || c.time >= cues[i - 1]!.time));
   }
 }
-for (const [bad, code] of [
+const gaitCfg = makeDirectoryConfig({
+  name: 'gm',
+  packageName: 'p',
+  root: 'assets/models',
+  entries: [{ name: 'gm', path: 'gm.ashfox' }],
+});
+const compileGaitDsl = (preset: string, extra: string, loop = 'loop') => {
+  const src = bipedSource(
+    'BipedSkeleton',
+    'gm',
+    `motion m : biped.BipedRig { duration = 1s; fps = 24; loop = ${loop}; layer l : ${preset} { ${extra} } } motions = [m];`,
+  );
+  return {
+    src,
+    res: compileDirectoryWorkspace(
+      gaitCfg,
+      [{ path: 'assets/models/gm.ashfox', source: src }],
+      loadStdLibsCached(),
+    ),
+  };
+};
+for (const [bad, code, preset = 'biped_walk'] of [
   ['stance_duty = 0;', 'asset.invalid-gait-contact'],
   ['foot_l = none; foot_r = none;', 'asset.invalid-gait-contact'],
   ['arm_swing = 25deg;', 'asset.invalid-property'],
   ['counter_twist = 15deg;', 'asset.invalid-property'],
   ['arm_swing = 0deg;', 'asset.invalid-property'],
-] as const) {
-  const entries = [{ name: 'gm', path: 'gm.ashfox' }];
-  const cfg = makeDirectoryConfig({
-    name: 'gm',
-    packageName: 'p',
-    root: 'assets/models',
-    entries,
-  });
-  const body = `motion m : biped.BipedRig { duration = 1s; fps = 24; loop = loop; layer l : biped_walk { torso = none; arm_l = none; arm_r = none; thigh_l = none; shin_l = none; thigh_r = none; shin_r = none; ${bad} } } motions = [m];`;
-  const src = bipedSource('BipedSkeleton', 'gm', body);
-  const res = compileDirectoryWorkspace(
-    cfg,
-    [{ path: 'assets/models/gm.ashfox', source: src }],
-    loadStdLibsCached(),
+  ['speed = 0.4;', 'asset.invalid-property', 'quadruped_trot'],
+  ['direction = (1, 0, 0);', 'asset.invalid-property', 'quadruped_trot'],
+  ['speed = 1;', 'asset.invalid-property', 'biped_stand'],
+  ['direction = (1, 0, 0);', 'asset.invalid-property', 'biped_stand'],
+  ['stride = 4u;', 'asset.invalid-property', 'biped_stand'],
+  ['lift = 5u;', 'asset.invalid-property', 'biped_jump'],
+  ['stance_duty = 0.5;', 'asset.invalid-property', 'biped_jump'],
+  ['phase_offset = 0.2;', 'asset.invalid-property', 'biped_jump'],
+  ['lift = 5u;', 'asset.invalid-property', 'biped_fall'],
+  ['bounce = 5u;', 'asset.invalid-property', 'biped_dodge_recovery'],
+] as readonly (readonly [string, string, string?])[]) {
+  const { src, res } = compileGaitDsl(
+    preset,
+    `torso = none; arm_l = none; arm_r = none; thigh_l = none; shin_l = none; thigh_r = none; shin_r = none; ${bad}`,
   );
-  assert.ok(!res.ok, bad);
+  assert.ok(!res.ok, `${preset}:${bad}`);
   const diag = res.diagnostics.find((d) => d.code === code);
-  assert.ok(diag, bad);
+  assert.ok(diag, `${preset}:${bad}`);
   if (code === 'asset.invalid-property') {
     const start = src.indexOf(bad);
     const span = diag.location?.span;
-    assert.ok(span && span.start.offset === start && /layer/i.test(diag.message), bad);
+    const msgOk = preset === 'biped_walk' ? /layer/i : new RegExp(preset);
+    assert.ok(
+      span?.start.offset === start &&
+        span.end.offset === start + bad.length - 1 &&
+        msgOk.test(diag.message),
+      `${preset}:${bad}`,
+    );
+  }
+}
+const jumpApex = ['4.2u', '10u'].map((b) => {
+  const { res } = compileGaitDsl('biped_jump', `bounce = ${b};`, 'once');
+  assert.equal(res.ok, true, b);
+  const p = res.products[0];
+  assert.ok(p?.kind === 'model', b);
+  const anim = Object.values(p.model.animations)[0]!;
+  const ch = Object.values(anim.channels).find(
+    (c) => c.targetNodeId === 'pelvis' && c.property === 'position',
+  )!;
+  return Math.max(...ch.keys.map((k) => Number(k.value[1])));
+});
+assert.ok(Math.abs(jumpApex[1]! - jumpApex[0]! - 5.8) < 0.05, `${jumpApex}`);
+const j9 = {
+  pelvis: 'pelvis',
+  torso: 'torso',
+  thigh_l: 'thigh_l',
+  shin_l: 'shin_l',
+  thigh_r: 'thigh_r',
+  shin_r: 'shin_r',
+  arm_l: 'arm_l',
+  arm_r: 'arm_r',
+};
+for (const ph of [0.1, 0.7]) {
+  const g = compileGait(
+    {
+      kind: 'quadruped_trot',
+      phaseOffset: ph,
+      joints: j9,
+      feet: { foot_l: 'leg_l', foot_r: 'leg_r' },
+    },
+    1,
+    24,
+    true,
+  );
+  assert.equal(g.cues.length, 2, `ph=${ph}`);
+  for (const [limb, anchor, thigh] of [
+    ['leg_l', 'foot_l', 'thigh_l'],
+    ['leg_r', 'foot_r', 'thigh_r'],
+  ] as const) {
+    const cue = g.cues.find((c) => c.anchor === anchor)!.time;
+    const ft = g.footTargets[limb]!;
+    const th = g.tracks.find((t) => t.jointId === thigh)!.keys;
+    const ei = ft.findIndex((s, i) => i > 0 && !ft[i - 1]!.grounded && s.grounded);
+    const zi = th.findIndex((k, i) => i > 0 && th[i - 1]!.value[0] < 0 && k.value[0] >= 0);
+    assert.ok(ei > 0 && ft[ei - 1]!.time <= cue && cue <= ft[ei]!.time, `${ph}:${anchor}:ft`);
+    assert.ok(zi > 0 && th[zi - 1]!.time <= cue && cue <= th[zi]!.time, `${ph}:${anchor}:th`);
   }
 }
 for (const [prop, val, joint] of [
   ['arm_swing', '25deg', 'left_arm'],
   ['counter_twist', '15deg', 'chest'],
 ] as const) {
-  const cfg = makeDirectoryConfig({
-    name: 'gm',
-    packageName: 'p',
-    root: 'assets/models',
-    entries: [{ name: 'gm', path: 'gm.ashfox' }],
-  });
   const chs = ['0deg', val].map((v) => {
-    const body = `motion m : biped.BipedRig { duration = 1s; fps = 24; loop = loop; layer l : quadruped_trot { ${prop} = ${v}; } } motions = [m];`;
-    const res = compileDirectoryWorkspace(
-      cfg,
-      [{ path: 'assets/models/gm.ashfox', source: bipedSource('BipedSkeleton', 'gm', body) }],
-      loadStdLibsCached(),
-    );
+    const { res } = compileGaitDsl('quadruped_trot', `${prop} = ${v};`);
     assert.equal(res.ok, true, `${prop}=${v}`);
     const prod = res.products[0];
     assert.ok(prod?.kind === 'model', `${prop}=${v}`);

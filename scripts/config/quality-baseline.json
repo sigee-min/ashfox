@@ -62,7 +62,7 @@
       "cognitive": 31
     },
     "packages/engine-core/src/animation/gait.ts::compileGait": {
-      "cognitive": 32
+      "cognitive": 29
     },
     "packages/engine-core/src/animation/layerSample.ts::prepareJointTrackSamplers": {
       "cognitive": 31
