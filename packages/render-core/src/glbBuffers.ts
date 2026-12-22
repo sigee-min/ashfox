@@ -31,6 +31,7 @@ interface QueueEntry {
   readonly fetchFn: typeof fetch;
   readonly waiters: Set<Waiter>;
   requiredBytes: number;
+  sizeKnown: boolean;
 }
 
 interface InflightEntry {
@@ -60,6 +61,12 @@ let unknownInflightCount = 0;
 let pumping = false;
 let pumpPending = false;
 
+class CapacityDeferredError extends Error {
+  constructor() {
+    super('GLB buffer capacity deferred');
+  }
+}
+
 const abortError = (): DOMException => new DOMException('Aborted', 'AbortError');
 const accountedBytes = (): number => totalCacheBytes + transientBytes + stagingBytes;
 const accountedEntries = (): number => bufferCache.size + transientCount + inflightCount;
@@ -67,6 +74,14 @@ const accountedEntries = (): number => bufferCache.size + transientCount + infli
 const hasCapacity = (neededBytes: number, neededSlots: number): boolean =>
   accountedBytes() + neededBytes <= MAX_GLB_CACHE_BYTES &&
   accountedEntries() + neededSlots <= MAX_GLB_CACHE_ENTRIES;
+
+const canFit = (
+  neededBytes: number,
+  neededSlots: number,
+  totalBytes: number,
+  otherHeld: boolean,
+): boolean =>
+  totalBytes > MAX_GLB_CACHE_BYTES ? !otherHeld : hasCapacity(neededBytes, neededSlots);
 
 const hasPinnedEntry = (): boolean => {
   for (const entry of bufferCache.values()) {
@@ -107,10 +122,23 @@ const parseContentLength = (response: Response): number => {
 const setReservation = (req: InflightEntry, nextBytes: number, sizeKnown: boolean): void => {
   stagingBytes += nextBytes - req.reservedBytes;
   req.reservedBytes = nextBytes;
-  if (sizeKnown && !req.sizeKnown) {
-    req.sizeKnown = true;
-    unknownInflightCount -= 1;
+  if (sizeKnown !== req.sizeKnown) {
+    unknownInflightCount += req.sizeKnown ? 1 : -1;
+    req.sizeKnown = sizeKnown;
   }
+};
+
+const tryReserveInflight = (
+  req: InflightEntry,
+  neededBytes: number,
+  sizeKnown: boolean,
+): boolean => {
+  const targetBytes = Math.max(req.reservedBytes, neededBytes);
+  const delta = targetBytes - req.reservedBytes;
+  if (delta > 0) evictUnpinned(delta, 0);
+  if (!canFit(delta, 0, targetBytes, hasOtherPinnedOrInflight())) return false;
+  setReservation(req, targetBytes, sizeKnown);
+  return true;
 };
 
 const releaseReservation = (req: InflightEntry): void => {
@@ -231,23 +259,32 @@ const claimEntry = (entry: CacheEntry): GlbBufferLease => {
 const readWithProgress = async (
   response: Response,
   declaredTotal: number,
+  signal: AbortSignal,
   onProgress?: (p: number) => void,
-  onChunk?: (loaded: number) => void,
+  onChunk?: (loaded: number, exact: boolean) => void,
 ): Promise<ArrayBuffer> => {
   if (!response.body) {
     onProgress?.(0.5);
-    return response.arrayBuffer();
+    const buffer = await response.arrayBuffer();
+    if (signal.aborted) throw abortError();
+    onChunk?.(buffer.byteLength, true);
+    return buffer;
   }
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let loaded = 0;
+  let doneReading = false;
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
+      if (done) {
+        doneReading = true;
+        break;
+      }
+      if (signal.aborted) throw abortError();
       loaded += value.byteLength;
-      onChunk?.(loaded);
+      onChunk?.(loaded, false);
+      chunks.push(value);
       onProgress?.(declaredTotal > 0 ? Math.min(0.95, loaded / declaredTotal) : 0.5);
     }
     if (chunks.length === 1) {
@@ -271,6 +308,7 @@ const readWithProgress = async (
     return merged.buffer;
   } finally {
     chunks.length = 0;
+    if (!doneReading) void reader.cancel().catch(() => {});
   }
 };
 
@@ -294,7 +332,7 @@ const notifyProgressComplete = (waiters: Set<Waiter>): void => {
   }
 };
 
-const requeueRequest = (req: InflightEntry, declaredBytes: number): void => {
+const requeueRequest = (req: InflightEntry, neededBytes: number, sizeKnown: boolean): void => {
   removeSharedInflight(req);
   releaseReservation(req);
   const live = drainLiveWaiters(req.waiters);
@@ -307,9 +345,15 @@ const requeueRequest = (req: InflightEntry, declaredBytes: number): void => {
     shared: req.shared,
     fetchFn: req.fetchFn,
     waiters: new Set<Waiter>(),
-    requiredBytes: declaredBytes,
+    requiredBytes: neededBytes,
+    sizeKnown,
   };
-  if (declaredBytes > qe.requiredBytes) qe.requiredBytes = declaredBytes;
+  if (neededBytes > qe.requiredBytes) {
+    qe.requiredBytes = neededBytes;
+    qe.sizeKnown = sizeKnown;
+  } else if (neededBytes === qe.requiredBytes && !sizeKnown) {
+    qe.sizeKnown = false;
+  }
   for (const w of live) {
     w.owner = qe;
     qe.waiters.add(w);
@@ -320,6 +364,13 @@ const requeueRequest = (req: InflightEntry, declaredBytes: number): void => {
 };
 
 const finalizeSuccess = (req: InflightEntry, buffer: ArrayBuffer): void => {
+  const existing = req.shared ? bufferCache.get(req.key) : undefined;
+  if (!existing || existing.holders === 0) {
+    if (!tryReserveInflight(req, buffer.byteLength, true)) {
+      requeueRequest(req, buffer.byteLength, true);
+      return;
+    }
+  }
   req.finalizing = true;
   removeSharedInflight(req);
   notifyProgressComplete(req.waiters);
@@ -344,15 +395,8 @@ const finalizeFailure = (req: InflightEntry, err: unknown): void => {
 
 const negotiateResponseSize = (req: InflightEntry, response: Response): number | null => {
   const declared = parseContentLength(response);
-  if (declared <= 0) return 0;
-  const delta = declared - req.reservedBytes;
-  if (delta > 0) evictUnpinned(delta, 0);
-  const fits =
-    declared > MAX_GLB_CACHE_BYTES
-      ? !hasOtherPinnedOrInflight()
-      : accountedBytes() + delta <= MAX_GLB_CACHE_BYTES;
-  if (!fits) return null;
-  setReservation(req, declared, true);
+  if (declared <= 0 || declared <= req.reservedBytes) return declared;
+  if (!tryReserveInflight(req, declared, true)) return null;
   pumpQueue();
   return declared;
 };
@@ -368,7 +412,7 @@ const runInflight = async (req: InflightEntry): Promise<void> => {
     const declared = negotiateResponseSize(req, response);
     if (declared === null) {
       void response.body?.cancel().catch(() => {});
-      requeueRequest(req, parseContentLength(response));
+      requeueRequest(req, parseContentLength(response), true);
       return;
     }
     const progress = (p: number): void => {
@@ -376,15 +420,24 @@ const runInflight = async (req: InflightEntry): Promise<void> => {
         if (!w.settled && !w.signal?.aborted) w.onProgress?.(p);
       }
     };
-    const onChunk = (loaded: number): void => {
+    const onChunk = (loaded: number, exact: boolean): void => {
       if (loaded <= req.reservedBytes) return;
-      evictUnpinned(loaded - req.reservedBytes, 0);
-      setReservation(req, loaded, req.sizeKnown);
+      if (!tryReserveInflight(req, loaded, exact || req.sizeKnown)) {
+        requeueRequest(req, loaded, exact);
+        throw new CapacityDeferredError();
+      }
     };
-    const buffer = await readWithProgress(response, declared, progress, onChunk);
+    const buffer = await readWithProgress(
+      response,
+      declared,
+      req.controller.signal,
+      progress,
+      onChunk,
+    );
     if (req.controller.signal.aborted || req.waiters.size === 0) throw abortError();
     finalizeSuccess(req, buffer);
   } catch (err) {
+    if (err instanceof CapacityDeferredError) return;
     if (!req.released) finalizeFailure(req, err);
   } finally {
     removeSharedInflight(req);
@@ -397,12 +450,12 @@ const canAdmitEntry = (qe: QueueEntry): boolean => {
   if (unknownInflightCount > 0) return false;
   const required = qe.requiredBytes > 0 ? qe.requiredBytes : 1;
   evictUnpinned(required, 1);
-  return qe.requiredBytes > MAX_GLB_CACHE_BYTES ? !hasPinnedOrInflight() : hasCapacity(required, 1);
+  return canFit(required, 1, qe.requiredBytes, hasPinnedOrInflight());
 };
 
 const startQueuedEntry = (qe: QueueEntry): void => {
   const initialBytes = qe.requiredBytes > 0 ? qe.requiredBytes : 1;
-  const initialKnown = qe.requiredBytes > 0;
+  const initialKnown = qe.sizeKnown;
   stagingBytes += initialBytes;
   inflightCount += 1;
   if (!initialKnown) unknownInflightCount += 1;
@@ -506,6 +559,7 @@ export const acquireGlbBuffer = (
       fetchFn: fetchFn ?? globalThis.fetch,
       waiters: new Set<Waiter>(),
       requiredBytes: 0,
+      sizeKnown: false,
     };
     attachWaiter(qe, resolve, reject, onProgress, signal);
     if (shared) queuedShared.set(src, qe);
