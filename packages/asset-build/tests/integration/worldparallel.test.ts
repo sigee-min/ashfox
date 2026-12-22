@@ -18,8 +18,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { compileWorldBundleParallel, createWorldNpcCompiler } from '@ashfox/asset-build';
+import {
+  compileWorldSettlementStructureParts,
+  createWorldStructureCompiler,
+} from '@ashfox/asset-build/entries/world';
 import { compileWorld, parseWorldSource } from '@ashfox/engine-core';
 import { evaluateWorldAudit } from '@ashfox/engine-core/exports/world';
+import { parseGlb } from '../../../../packages/engine-core/tests/support/glb';
 import { NPC_CLIPS } from '../../../library/sdk/spec/lifeModels';
 import {
   testModelWorkspace,
@@ -315,6 +320,132 @@ const runTests = async (): Promise<void> => {
   assert.deepEqual(
     misc.filter((f) => f.path.includes('parked_sedan')).map((f) => f.path),
     ['npcs/parked_sedan.glb'],
+  );
+
+  // Typed structure exterior + optional interior: nested private, repeated, no-props, harbor.
+  const chk = (bytes: Uint8Array) => {
+    const d = parseGlb(bytes).doc;
+    const okR = (i: number, n = 0) => assert.ok(i >= 0 && i < n);
+    d.nodes.forEach((n) => {
+      if (n.mesh !== undefined) okR(n.mesh, d.meshes?.length);
+      if ('skin' in n && typeof n.skin === 'number') okR(n.skin, d.skins?.length);
+      (n.children ?? []).forEach((c) => okR(c, d.nodes.length));
+      [...(n.translation ?? []), ...(n.scale ?? [])].forEach((v) => assert.ok(Number.isFinite(v)));
+    });
+    for (const s of (d.skins ?? []) as { joints: number[] }[])
+      s.joints.forEach((j) => okR(j, d.nodes.length));
+    const seen = new Set<number>();
+    const dfs = (i: number) => seen.has(i) || (seen.add(i), d.nodes[i]?.children?.forEach(dfs));
+    d.scenes?.[0]?.nodes?.forEach(dfs);
+    assert.equal(seen.size, d.nodes.length);
+    return d;
+  };
+  const role = (d: ReturnType<typeof chk>, r: string) =>
+    d.nodes.some((n) => n.extras?.ashfoxRole === r);
+  const rd = (b: string, f: string) => fs.readFileSync(path.join(b, f), 'utf8');
+  const iDir = path.resolve(__dirname, '../../../../packages/engine-core/tests/support/interior');
+  const scR = path.resolve(__dirname, '../../../../docs/showcase');
+  const bare =
+    'ashfox 1\nstructure bare_shed { size=(5b,4b,5b); palette{s=stone_bricks;} box{from=(0b,0b,0b);to=(4b,0b,4b);block=s;} }';
+  const sWs = JSON.parse(
+    '{"format":"ashfox-workspace","version":1,"name":"st","include":["assets/**/*.ashfox"],"ignore":[],"build":{"directory":"dist"},"exports":[],"packages":[{"name":"models","root":"assets/models","manifest":{"format":"ashfox-package","version":1,"entries":[],"modules":[{"subpath":"./test_plinth","path":"test_plinth.ashfox"}],"dependencies":[]}},{"name":"structures","root":"assets/structures","manifest":{"format":"ashfox-package","version":1,"entries":[],"modules":[{"subpath":"./nested/trim_room","path":"nested/trim_room.ashfox"},{"subpath":"./nested/bare_shed","path":"nested/bare_shed.ashfox"}],"dependencies":[]}},{"name":"worlds","root":"assets/worlds","manifest":{"format":"ashfox-package","version":1,"entries":[{"name":"w","path":"w.ashfox"}],"modules":[],"dependencies":[]}}]}',
+  );
+  const tSrc = rd(iDir, 'assets/structures/trim_room.ashfox').replace(
+    '../models/',
+    '../../models/',
+  );
+  const pSrc = rd(iDir, 'assets/models/test_plinth.ashfox');
+  const f1 = { path: 'assets/models/test_plinth.ashfox', source: pSrc };
+  const f2 = { path: 'assets/structures/nested/trim_room.ashfox', source: tSrc };
+  const f3 = { path: 'assets/structures/nested/bare_shed.ashfox', source: bare };
+  const sSrc = { sourcePath: 'assets/worlds/w.ashfox', workspace: sWs, files: [f1, f2, f3] };
+  const imps = ['trim_room', 'bare_shed'].map((n) => ({
+    kind: 'structure' as const,
+    path: `../structures/nested/${n}.ashfox`,
+  }));
+  const sOwn = { source: { id: 'w', entryImports: imps } };
+  const p0 = (s: string) => ({
+    settlement: 't',
+    structure: s,
+    alias: s,
+    footprint: [1, 1] as const,
+    position: [0, 0, 0] as const,
+    facingDeg: 0 as const,
+    padElevation: 0,
+    maxClearanceDelta: 0,
+  });
+  const sWld = {
+    ...sOwn,
+    settlements: [
+      {
+        name: 't',
+        at: [0, 0] as const,
+        radius: 1,
+        safeZone: 1,
+        padElevation: 0,
+        placements: ['trim_room', 'trim_room', 'bare_shed'].map(p0),
+      },
+    ],
+  };
+  const sComp = createWorldStructureCompiler();
+  const cOut = await sComp(sOwn, ['bare_shed', 'trim_room'], sSrc);
+  const cRep = await sComp(sOwn, ['bare_shed', 'trim_room'], sSrc);
+  const oParts = await compileWorldSettlementStructureParts(sWld, sSrc);
+  const [iT, eB, eT] = [cOut[0]!.bytes, cOut[1]!.bytes, cOut[2]!.bytes];
+  assert.deepEqual(
+    cOut.map((f) => f.path),
+    ['interiors/trim_room.glb', 'structures/bare_shed.glb', 'structures/trim_room.glb'],
+  );
+  assert.deepEqual(cOut, cRep);
+  assert.deepEqual(Buffer.from(oParts.exterior.get('trim_room')!), Buffer.from(eT));
+  assert.deepEqual(Buffer.from(oParts.interior.get('trim_room')!), Buffer.from(iT));
+  assert.equal(oParts.interior.has('bare_shed'), false);
+  const [trE, trI, bsE] = [chk(eT), chk(iT), chk(eB)];
+  const iEx = trI.nodes.find((n) => n.extras?.ashfoxRole === 'interior_props')!.extras!;
+  assert.equal(role(trE, 'structure_shell') && !role(trE, 'interior_props'), true);
+  assert.equal(role(trI, 'interior_props') && !role(trI, 'structure_shell'), true);
+  assert.equal(
+    !role(bsE, 'interior_props') &&
+      !iEx.ashfoxCastShadow &&
+      iEx.cullDistanceM === 64 &&
+      !iEx.castShadowInWorld,
+    true,
+  );
+  const sd = new Map(none.files);
+  const sm = {
+    ...none.m,
+    settlements: [{ placements: [{ structure: 'trim_room' }, { structure: 'bare_shed' }] }],
+  };
+  sd.set(`${id}.world.json`, Buffer.from(JSON.stringify(sm)));
+  assert.equal(hasWorldArtifacts(none.meta, id, sd), false);
+  sd.set('structures/trim_room.glb', eT).set('structures/bare_shed.glb', eB);
+  assert.equal(hasWorldArtifacts(none.meta, id, sd), true);
+  sd.set('interiors/trim_room.glb', iT);
+  assert.equal(hasWorldArtifacts(none.meta, id, sd), true);
+  sd.set('interiors/stray.glb', iT);
+  assert.equal(hasWorldArtifacts(none.meta, id, sd), false);
+  const hOwn = {
+    source: {
+      id: 'fantasy_harbor',
+      entryImports: [
+        { kind: 'structure' as const, path: '../structures/harbor/harbor_inn.ashfox' },
+      ],
+    },
+  };
+  const hFs = [
+    'assets/structures/harbor/harbor_inn.ashfox',
+    'assets/module/harbor/theme.ashfox',
+  ].map((f) => ({ path: f, source: rd(scR, f) }));
+  const hOut = await sComp(hOwn, ['harbor_inn'], {
+    sourcePath: 'assets/worlds/fantasy_harbor.ashfox',
+    workspace: JSON.parse(rd(scR, '.ashfoxworkspace')),
+    files: hFs,
+  });
+  assert.equal(
+    hOut.length === 2 &&
+      role(chk(hOut[1]!.bytes), 'structure_shell') &&
+      role(chk(hOut[0]!.bytes), 'interior_props'),
+    true,
   );
 };
 

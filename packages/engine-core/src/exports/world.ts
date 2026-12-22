@@ -16,6 +16,11 @@ export {
 export { buildDeclaredCanopyGlb } from '../export/targets/gltf/world/worldCanopy';
 export { buildWorldHorizonGlb } from '../export/targets/gltf/world/worldHorizon';
 export {
+  buildStructureGlbParts,
+  exportStructureGlbParts,
+  type StructureGlbParts,
+} from '../export/targets/gltf/structure/structureGltf';
+export {
   readWorldManifest,
   worldChunkFile,
   worldNpcFile,

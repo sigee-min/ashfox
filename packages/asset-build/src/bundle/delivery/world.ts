@@ -6,7 +6,7 @@ import { worldManifestPath } from './worldArtifacts';
 
 type WorldCompiledProduct = Extract<DirectoryProduct, { readonly kind: 'world' }>;
 
-// Terrain worker output: the coordinator joins required NPC sidecars before caching or publishing.
+// Terrain worker output: the coordinator joins required NPC, structure, and interior sidecars before caching or publishing.
 const compileWorldArtifacts = (
   target: DeliveryTarget<'world'>,
   product: WorldCompiledProduct,

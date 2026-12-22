@@ -52,15 +52,13 @@ const resolveExportSourcePath = (wsDirRel, ws, exp, temp) => {
   throw new Error(`Unable to resolve sourcePath for export ${exp.name}`);
 };
 
-const collectExportDirectories = async (workspaces, temp, { prepareWorkspace } = {}) => {
+const collectExportDirectories = async (workspaces, temp) => {
   ensureCliBuilt();
   const configs = [];
   for (const rel of workspaces) {
     const abs = path.join(temp, rel);
-    const originalWs = JSON.parse(fs.readFileSync(abs, 'utf8'));
-    const buildWs = prepareWorkspace ? prepareWorkspace(originalWs, rel, temp) : originalWs;
-    if (buildWs !== originalWs) fs.writeFileSync(abs, JSON.stringify(buildWs));
-    configs.push({ rel, originalWs, buildWs });
+    const ws = JSON.parse(fs.readFileSync(abs, 'utf8'));
+    configs.push({ rel, ws });
   }
   const results = [];
   for (const cfg of configs) {
@@ -68,10 +66,10 @@ const collectExportDirectories = async (workspaces, temp, { prepareWorkspace } =
   }
   const byId = new Map();
   const owner = new Map();
-  configs.forEach(({ rel, originalWs: ws, buildWs }, index) => {
+  configs.forEach(({ rel, ws }, index) => {
     const res = results[index];
     const wsDirRel = path.posix.dirname(rel);
-    const wsExportsById = new Map((buildWs.exports || []).map((item) => [item.name, item]));
+    const wsExportsById = new Map((ws.exports || []).map((item) => [item.name, item]));
     const catalog = JSON.parse(fs.readFileSync(res.catalogPath, 'utf8'));
     const catalogById = new Map((catalog.assets || []).map((item) => [item.id, item]));
     for (const exp of res.exports) {
@@ -92,7 +90,7 @@ const collectExportDirectories = async (workspaces, temp, { prepareWorkspace } =
               pack.format === 'game_assets' && pack.assets.some((asset) => asset.source === exp.id),
           )?.spriteFilter ?? 'linear',
         metadata: catalogAsset.metadata,
-        sourcePath: resolveExportSourcePath(wsDirRel, buildWs, wsExp, temp),
+        sourcePath: resolveExportSourcePath(wsDirRel, ws, wsExp, temp),
       });
       owner.set(exp.id, rel);
     }

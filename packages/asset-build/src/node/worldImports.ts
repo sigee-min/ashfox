@@ -19,7 +19,11 @@ import {
   type DirectoryWorkspace,
   type WorldNpcFileKind,
 } from '@ashfox/engine-core/exports/nonWorld';
-import { compileDirectoryWorkspace, type WorldProduct } from '@ashfox/engine-core/exports/world';
+import {
+  compileDirectoryWorkspace,
+  exportStructureGlbParts,
+  type WorldProduct,
+} from '@ashfox/engine-core/exports/world';
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type Artifact } from '../bundle/contract';
 import { deliverProductTarget, type CompiledProduct } from '../bundle/delivery/registry';
@@ -66,13 +70,14 @@ const collectWorldImportEntries = (
   needed: ReadonlySet<string>,
   ownerPath: string,
   filesByPath: ReadonlyMap<string, DirectoryFile>,
+  packages: DirectoryWorkspace['packages'],
 ): ImportEntry[] => {
   const entries: ImportEntry[] = [];
   const remaining = new Set(needed);
   const seenPaths = new Set<string>();
   for (const imp of world.source.entryImports) {
     if (imp.kind !== kind) continue;
-    const resolved = resolveWorkspaceImport([], ownerPath, imp.path, false);
+    const resolved = resolveWorkspaceImport(packages, ownerPath, imp.path, true);
     if (!resolved || seenPaths.has(resolved)) continue;
     seenPaths.add(resolved);
     const file = filesByPath.get(resolved);
@@ -170,7 +175,14 @@ const resolveWorldImportEntries = (
   sources: WorldImportSources,
 ): WorldImportEntries => {
   const filesByPath = effectiveImportFiles(sources);
-  const entries = collectWorldImportEntries(world, kind, needed, sources.sourcePath, filesByPath);
+  const entries = collectWorldImportEntries(
+    world,
+    kind,
+    needed,
+    sources.sourcePath,
+    filesByPath,
+    sources.workspace.packages,
+  );
   return resolveImportClosure(entries, sources, filesByPath);
 };
 
@@ -235,6 +247,16 @@ const compileWorldImportEntries = (
   return compiled.products;
 };
 
+const settlementNeededIds = (
+  world: Pick<WorldProduct, 'settlements'>,
+  allowedStructures?: ReadonlySet<string>,
+): Set<string> =>
+  new Set(
+    world.settlements
+      .flatMap((s) => s.placements.map((p) => p.structure))
+      .filter((id) => !allowedStructures || allowedStructures.has(id)),
+  );
+
 /** Compiles settlement structure GLBs referenced by a world product from source files. */
 export const compileWorldSettlementStructures = (
   world: WorldImportOwner & Pick<WorldProduct, 'settlements'>,
@@ -243,11 +265,7 @@ export const compileWorldSettlementStructures = (
 ): ReadonlyMap<string, Uint8Array> => {
   const glbs = new Map<string, Uint8Array>();
   if (!sources?.files.length) return glbs;
-  const needed = new Set(
-    world.settlements
-      .flatMap((s) => s.placements.map((p) => p.structure))
-      .filter((id) => !allowedStructures || allowedStructures.has(id)),
-  );
+  const needed = settlementNeededIds(world, allowedStructures);
   if (needed.size === 0) return glbs;
   const resolved = resolveWorldImportEntries(world, 'structure', needed, sources);
   for (const product of compileWorldImportEntries(resolved, sources.workspace, sources.settings)) {
@@ -259,6 +277,122 @@ export const compileWorldSettlementStructures = (
     }
   }
   return glbs;
+};
+
+/** Compiles keyed exterior and optional interior GLBs for settlement structures referenced by a world. */
+export const compileWorldSettlementStructureParts = async (
+  world: WorldImportOwner & Pick<WorldProduct, 'settlements'>,
+  sources?: WorldImportSources,
+  allowedStructures?: ReadonlySet<string>,
+): Promise<{
+  readonly exterior: ReadonlyMap<string, Uint8Array>;
+  readonly interior: ReadonlyMap<string, Uint8Array>;
+}> => {
+  const exterior = new Map<string, Uint8Array>();
+  const interior = new Map<string, Uint8Array>();
+  if (!sources?.files.length) return { exterior, interior };
+  const needed = settlementNeededIds(world, allowedStructures);
+  if (needed.size === 0) return { exterior, interior };
+  const resolved = resolveWorldImportEntries(world, 'structure', needed, sources);
+  for (const product of compileWorldImportEntries(resolved, sources.workspace, sources.settings)) {
+    if (product.kind !== 'structure') continue;
+    const parts = await exportStructureGlbParts(product.structure, { includeLods: false });
+    exterior.set(product.structure.id, parts.exterior);
+    if (parts.interior) interior.set(product.structure.id, parts.interior);
+  }
+  return { exterior, interior };
+};
+
+const compileStructureSource = async (
+  config: string,
+  files: readonly DirectoryFile[],
+  settings?: AshfoxSettingsOverride,
+  signal?: AbortSignal,
+) => {
+  if (signal) await yieldToEventLoop();
+  assertNotAborted(signal);
+  const compiled = compileDirectoryWorkspace(config, files, loadBundledStdLibrary(), settings);
+  if (!compiled.ok) throw new Error(compiled.diagnostics.map((d) => d.message).join('; '));
+  const products = new Map(
+    compiled.products.flatMap((product) =>
+      product.kind === 'structure' ? [[product.structure.id, product] as const] : [],
+    ),
+  );
+  const deliveries = new Map<string, Promise<readonly Artifact[]>>();
+  return (id: string, path: string): Promise<readonly Artifact[]> => {
+    const cached = deliveries.get(id);
+    if (cached) return cached;
+    const product = products.get(id);
+    if (!product) throw new BuildFailure('export.world-structure', path);
+    const result = exportStructureGlbParts(product.structure, { includeLods: false }).then(
+      (parts): readonly Artifact[] => [
+        { path: `structures/${id}.glb`, bytes: parts.exterior },
+        ...(parts.interior ? [{ path: `interiors/${id}.glb`, bytes: parts.interior }] : []),
+      ],
+    );
+    deliveries.set(id, result);
+    return result;
+  };
+};
+
+const normalizeEffectiveSettings = (
+  settings?: AshfoxSettingsOverride,
+): AshfoxSettingsOverride | undefined => {
+  const validated = settings ? validateSettingsLayer(settings, 'settings') : undefined;
+  return hasSettingsOverride(validated) ? validated : undefined;
+};
+
+const importGroupCacheKey = (
+  config: string,
+  files: readonly DirectoryFile[],
+  effectiveSettings?: AshfoxSettingsOverride,
+): string =>
+  digest(
+    json([
+      config,
+      files.map((f) => [f.path, digest(f.source)]),
+      ...(effectiveSettings ? [effectiveSettings] : []),
+    ]),
+  );
+
+/** Build-scoped promise cache: concurrent worlds join the same effective structure compilation. */
+export const createWorldStructureCompiler = (signal?: AbortSignal) => {
+  const pending = new Map<string, ReturnType<typeof compileStructureSource>>();
+  return async (
+    world: WorldImportOwner,
+    structureIds: readonly string[],
+    sources: WorldImportSources,
+  ): Promise<readonly Artifact[]> => {
+    assertNotAborted(signal);
+    const needed = new Set(structureIds);
+    if (needed.size === 0) return [];
+    const filesByPath = effectiveImportFiles(sources);
+    const entries = collectWorldImportEntries(
+      world,
+      'structure',
+      needed,
+      sources.sourcePath,
+      filesByPath,
+      sources.workspace.packages,
+    );
+    const effectiveSettings = normalizeEffectiveSettings(sources.settings);
+    const grouped = await Promise.all(
+      entries.map(async (entry) => {
+        const resolved = resolveImportClosure([entry], sources, filesByPath);
+        const config = buildWorldImportWorkspace(resolved, sources.workspace);
+        const key = importGroupCacheKey(config, resolved.files, effectiveSettings);
+        let source = pending.get(key);
+        if (!source) {
+          source = compileStructureSource(config, resolved.files, effectiveSettings, signal);
+          pending.set(key, source);
+        }
+        const deliver = await source;
+        return Promise.all(entry.names.map((name) => deliver(name, entry.path)));
+      }),
+    );
+    assertNotAborted(signal);
+    return grouped.flat(2).sort((a, b) => compareText(a.path, b.path));
+  };
 };
 
 const NPC_FILE_SUFFIXES: Readonly<Record<WorldNpcFileKind, string>> = {
@@ -337,22 +471,14 @@ export const createWorldNpcCompiler = (signal?: AbortSignal) => {
       needed,
       sources.sourcePath,
       filesByPath,
+      sources.workspace.packages,
     );
-    const validated = sources.settings
-      ? validateSettingsLayer(sources.settings, 'settings')
-      : undefined;
-    const effectiveSettings = hasSettingsOverride(validated) ? validated : undefined;
+    const effectiveSettings = normalizeEffectiveSettings(sources.settings);
     const grouped = await Promise.all(
       entries.map(async (entry) => {
         const resolved = resolveImportClosure([entry], sources, filesByPath);
         const config = buildWorldImportWorkspace(resolved, sources.workspace);
-        const key = digest(
-          json([
-            config,
-            resolved.files.map((f) => [f.path, digest(f.source)]),
-            ...(effectiveSettings ? [effectiveSettings] : []),
-          ]),
-        );
+        const key = importGroupCacheKey(config, resolved.files, effectiveSettings);
         let source = pending.get(key);
         if (!source) {
           source = compileNpcSource(config, resolved.files, key, effectiveSettings, signal);

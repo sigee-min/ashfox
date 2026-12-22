@@ -29,7 +29,7 @@ import {
   type BuildWorldChunkInput,
   type BuildWorldChunkOutput,
 } from './worldChunkTask';
-import { createWorldNpcCompiler } from './worldImports';
+import { createWorldNpcCompiler, createWorldStructureCompiler } from './worldImports';
 
 if (!isMainThread) {
   void waitForMeshoptEncoder();
@@ -98,4 +98,5 @@ registerFullBuildExecutor({
   workerModulePath: __filename,
   executeWorkerTask: (task) => executeWorkerTask(task) as Promise<EntryWorkerTaskResult>,
   createWorldNpcCompiler,
+  createWorldStructureCompiler,
 });

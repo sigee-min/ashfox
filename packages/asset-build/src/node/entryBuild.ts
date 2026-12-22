@@ -30,6 +30,7 @@ import type {
   EntryWorkerTaskResult,
   TargetExportSpec,
   WorldNpcCompilerFactory,
+  WorldStructureCompilerFactory,
 } from './workerCore';
 
 export interface NodeCheckProduct {
@@ -167,7 +168,10 @@ const buildEntryTask = (
 type BuildReply = EntryWorkerTaskResult;
 type CompleteEntryReply =
   | Extract<BuildReply, { kind: 'build-entry' }>
-  | (Omit<Extract<BuildReply, { kind: 'build-world' }>, 'kind' | 'models' | 'entryImports'> & {
+  | (Omit<
+      Extract<BuildReply, { kind: 'build-world' }>,
+      'kind' | 'models' | 'structures' | 'entryImports'
+    > & {
       readonly kind: 'build-entry';
       readonly cueSummary?: never;
       readonly warnings?: never;
@@ -176,32 +180,37 @@ type CompleteEntryReply =
 type CompleteReply =
   Exclude<BuildReply, { kind: 'build-entry' | 'build-world' }> | CompleteEntryReply;
 
-/** Terrain workers return the required models; the build coordinator owns all sidecar baking. */
-const attachWorldNpcArtifacts = async (
+/** Terrain workers return required models and structures; the coordinator owns all sidecar baking. */
+const attachWorldSidecars = async (
   reply: BuildReply,
   entry: PlannedEntry,
   compileNpcs: ReturnType<WorldNpcCompilerFactory> | undefined,
+  compileStructures: ReturnType<WorldStructureCompilerFactory> | undefined,
   settings?: AshfoxSettingsOverride,
 ): Promise<CompleteReply> => {
   if (reply.kind !== 'build-world') return reply;
   if (!compileNpcs) {
     throw new BuildFailure('build.worker', 'World build entry missing NPC compiler', 3);
   }
-  const npcs = await compileNpcs(
-    { source: { id: entry.entry.entryName, entryImports: reply.entryImports } },
-    reply.models,
-    {
-      sourcePath: entry.sourcePath,
-      files: entry.files,
-      workspace: readDirectoryWorkspace(entry.subConfigJson),
-      ...(settings ? { settings } : {}),
-    },
-  );
+  const owner = { source: { id: entry.entry.entryName, entryImports: reply.entryImports } };
+  const sources = {
+    sourcePath: entry.sourcePath,
+    files: entry.files,
+    workspace: readDirectoryWorkspace(entry.subConfigJson),
+    ...(settings ? { settings } : {}),
+  };
+  if (reply.structures.length > 0 && !compileStructures) {
+    throw new BuildFailure('build.worker', 'World build entry missing structure compiler', 3);
+  }
+  const [npcs, structures] = await Promise.all([
+    compileNpcs(owner, reply.models, sources),
+    compileStructures ? compileStructures(owner, reply.structures, sources) : Promise.resolve([]),
+  ]);
   return {
     kind: 'build-entry',
     productKind: reply.productKind,
     metadata: reply.metadata,
-    targets: reply.targets.map((t) => ({ ...t, files: [...t.files, ...npcs] })),
+    targets: reply.targets.map((t) => ({ ...t, files: [...t.files, ...npcs, ...structures] })),
   };
 };
 
@@ -267,9 +276,10 @@ const resolveUncachedOtherBuilds = async (
   );
   const replies = await pool.run(tasks, executor.executeWorkerTask, signal);
   const compileNpcs = executor.createWorldNpcCompiler?.(signal);
+  const compileStructures = executor.createWorldStructureCompiler?.(signal);
   const complete = await Promise.all(
     replies.map((reply, idx) =>
-      attachWorldNpcArtifacts(reply, uncachedOther[idx]!, compileNpcs, settings),
+      attachWorldSidecars(reply, uncachedOther[idx]!, compileNpcs, compileStructures, settings),
     ),
   );
   assertNotAborted(signal);
