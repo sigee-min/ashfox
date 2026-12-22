@@ -248,6 +248,104 @@ fn standalone_collision_sidecars_queries_and_dedup() {
     assert!(query_subterranean_factor(w, c, 16., -2., 16.) > 0.4);
 }
 #[test]
+fn descriptor_replacement_invalidates_stale_generations() {
+    #[derive(Resource, Default)]
+    struct Ev(Vec<(u64, u64)>, Vec<u64>);
+    let g1 = b"glTF\x02\0\0\0\x30\0\0\0\x1c\0\0\0JSON{\"nodes\":[{\"name\":\"LOD0\"}]} ";
+    let g2 = b"glTF\x02\0\0\0\x40\0\0\0\x2c\0\0\0JSON{\"nodes\":[{\"name\":\"LOD0\"},{\"name\":\"LOD1\"}]} ";
+    let (dir, mut cfg) = (Dir::default(), mk_cfg());
+    let (c0, c1) = (ChunkCoord::new(0, 0), ChunkCoord::new(1, 0));
+    [
+        ("a", &g1[..]),
+        ("b", &g2[..]),
+        ("c", &g1[..]),
+        ("n", &g1[..]),
+    ]
+    .into_iter()
+    .for_each(|(p, b)| dir.insert_asset(Path::new(p), b.to_vec()));
+    cfg.max_child_ops_per_frame = 2;
+    let mut a = mk(Some(dir), AssetPlugin::default(), cfg);
+    a.init_resource::<Ev>();
+    a.add_observer(|e: On<AshfoxChunkLoaded>, mut v: ResMut<Ev>| {
+        if e.coord == ChunkCoord::new(0, 0) {
+            v.0.push((e.generation, e.io_bytes));
+        }
+    });
+    a.add_observer(|e: On<AshfoxChunkRejected>, mut v: ResMut<Ev>| v.1.push(e.reserved_bytes));
+    let mut gr = WorldGrid::default();
+    gr.register_chunk(desc(0, Some("a"), [64, 256, 256], 1));
+    gr.register_chunk(desc(1, Some("n"), [64, 256, 256], 1));
+    a.insert_resource(gr);
+    a.world_mut().resource_mut::<NextState<_>>().set(Ph::Active);
+    let cam = a.world_mut().spawn((Fo, Sa::default())).id();
+    mv(&mut a, &[cam], 32.);
+    tick(&mut a, 16);
+    let res = |a: &mut App, c| {
+        let mut q = a.world_mut().query::<&AshfoxChunkResidency>();
+        let r = q.iter(a.world()).find(|r| r.coord == c).unwrap();
+        (r.tier, r.generation, r.lod_group_count)
+    };
+    let kids = |a: &mut App, c| {
+        let mut q = a.world_mut().query::<&AshfoxChunkChild>();
+        q.iter(a.world()).filter(|k| k.coord == c).count()
+    };
+    let set = |a: &mut App, p, b, ch| {
+        let d = desc(0, Some(p), [64, 256, b], ch);
+        a.world_mut().resource_mut::<WorldGrid>().register_chunk(d);
+    };
+    let (r0, n0, e0) = (res(&mut a, c0).1, res(&mut a, c1).1, rs::<Ev>(&a).0.len());
+    set(&mut a, "a", 256, 1);
+    tick(&mut a, 6);
+    assert!((res(&mut a, c0), rs::<Ev>(&a).0.len()) == ((Full, r0, 1), e0));
+    let (mut prev, mut lod) = (r0, 1);
+    for (p, b, ch, wl, io) in [
+        ("b", 256, 2, 2, 64),
+        ("b", 513, 2, 2, 0),
+        ("c", 256, 1, 1, 48),
+    ] {
+        set(&mut a, p, b, ch);
+        tick(&mut a, 12);
+        let cur = res(&mut a, c0);
+        if b > 512 {
+            assert!(rs::<Ss>(&a).rejected_reason(c0) == Some(AdmissionRejection::ExceedsCap));
+            assert!(cur == (Full, prev, lod) && rs::<Ev>(&a).1.contains(&513));
+        } else {
+            assert!(rs::<Ss>(&a).rejected_reason(c0).is_none() && cur.1 > prev);
+            assert!((cur.2, kids(&mut a, c0), res(&mut a, c1).1) == (wl, ch, n0));
+            assert!(rs::<Ev>(&a).0.contains(&(cur.1, io)));
+            (prev, lod) = (cur.1, wl);
+        }
+    }
+    for (prep_ch, new_ch) in [(1, 3), (5, 2)] {
+        let mut g = WorldGrid::default();
+        g.register_chunk(desc(1, Some("n"), [64, 256, 256], 1));
+        a.insert_resource(g);
+        tick(&mut a, 8);
+        let s = rs::<Ss>(&a);
+        assert!(s.resident_tier(c0) == Unloaded && s.active_generation(c0).is_none());
+        set(&mut a, "a", 256, prep_ch);
+        let caught = (0..12).any(|_| {
+            tick(&mut a, 1);
+            let k = kids(&mut a, c0);
+            let s = rs::<Ss>(&a);
+            (prep_ch == 1 && s.in_flight_count() == 1)
+                || (prep_ch == 5 && k > 0 && s.resident_tier(c0) == Unloaded)
+        });
+        let gp = rs::<Ss>(&a).active_generation(c0).unwrap();
+        set(&mut a, "b", 256, new_ch);
+        tick(&mut a, 16);
+        let rn = res(&mut a, c0);
+        assert!(caught && rn.1 > gp && !rs::<Ev>(&a).0.iter().any(|&(g, _)| g == gp));
+        assert_eq!((rn.2, kids(&mut a, c0), res(&mut a, c1).1), (2, new_ch, n0));
+    }
+    let m = rs::<Mt>(&a);
+    assert!(m.peak_reserved_bytes <= 512 && m.max_spawns_per_frame <= 2);
+    assert!(m.max_despawns_per_frame <= 4);
+    a.world_mut().resource_mut::<NextState<_>>().set(Ph::Idle);
+    tick(&mut a, 4);
+    assert!(rs::<Ss>(&a).in_flight_count() + rs::<Ss>(&a).cached_handle_count() == 0);
+}
+#[test]
 #[ignore = "requires ASHFOX_REAL_EXPORT_DIR pointing at a CLI-exported game-assets pack"]
 fn real_cli_export() {
     let env = std::env::var("ASHFOX_REAL_EXPORT_DIR").expect("ASHFOX_REAL_EXPORT_DIR unset");
