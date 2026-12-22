@@ -10,8 +10,11 @@ import {
   type PcgBounds3,
   type PcgVec3,
 } from '../../../../../../../library/sdk/spec/pcgTile';
-import type { PcgRegionTile } from '../../../../../compiler/world/pcg/evaluate';
-import { PCG_OCCUPANCY_FLAGS, type PcgSeamSide } from '../../../../../compiler/world/pcg/ownership';
+import {
+  PCG_OCCUPANCY_FLAGS,
+  type PcgRegionTile,
+  type PcgSeamSide,
+} from '../../../../../compiler/world/pcg/ownership';
 import {
   buildHlodPyramid,
   updateHlodLeaf,

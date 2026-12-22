@@ -1,15 +1,39 @@
 import { pcgNormZero } from '../../../../../library/sdk/spec/pcgTile';
-import { D8_DIST, D8_DX, D8_DZ, type PcgFieldTileCoord } from './graph';
-import { type PcgMacroSummary } from './macro';
-import { type PcgRegionPlan, collectOneRingIds, macroFeatureSupportDigest, tileKey } from './plan';
+import { D8_DIST, D8_DX, D8_DZ, PcgConstraintError, type PcgFieldTileCoord } from './graph';
 import {
-  type PcgEvaluateOptions,
+  type PcgMacroSummary,
+  type PcgRegionPlan,
+  assertSupportedRadius,
+  collectOneRingIds,
+  digestCanonical,
+  macroFeatureSupportDigest,
+  tileKey,
+} from './plan';
+import {
   type PcgRegionTile,
   combineSupportDigest,
   computeOneRingSupportDigests,
-  evaluatePcgTileResolved,
-  resolvePcgEvaluateOptions,
-} from './evaluate';
+} from './ownership';
+
+const DEFAULT_RIVER_FLUX_THRESHOLD = 4.5;
+
+export interface PcgCacheOptions {
+  readonly supportRadius?: number;
+  readonly riverFluxThreshold?: number;
+}
+
+const resolveWaterDigest = (value: number | undefined, subject: string): string => {
+  const raw = value === undefined ? DEFAULT_RIVER_FLUX_THRESHOLD : value;
+  if (!Number.isFinite(raw)) {
+    throw new PcgConstraintError(
+      'invalid_river_flux_threshold',
+      subject,
+      { file: subject, line: 1, column: 1 },
+      `riverFluxThreshold must be finite; received ${String(raw)}`,
+    );
+  }
+  return digestCanonical({ riverFluxThreshold: String(pcgNormZero(raw)) });
+};
 
 export type PcgDirtyReason =
   | 'config'
@@ -95,7 +119,7 @@ const diffCoarseWatersheds = (
   const downstream = new Set<number>();
   const a = prevPlan.macroSummary;
   const b = nextPlan.macroSummary;
-  if (a.digest === b.digest || !sameSummaryGrid(a, b)) return { direct, downstream };
+  if (!a || !b || a.digest === b.digest || !sameSummaryGrid(a, b)) return { direct, downstream };
   const count = a.width * a.height;
   for (let i = 0; i < count; i += 1) {
     if (
@@ -216,8 +240,8 @@ const diffParcels = (
       markTilesOverlappingBox(
         p.position[0] - pad,
         p.position[0] + pad,
-        p.position[2] - pad,
-        p.position[2] + pad,
+        p.position[1] - pad,
+        p.position[1] + pad,
         plan.tileSize,
         coordMap,
         reasons,
@@ -274,30 +298,34 @@ export const computePcgDirtyClosure = (
 ): PcgDirtyClosure => {
   const coordMap = canonicalCoords(coords);
   const reasons = new Map<string, Set<PcgDirtyReason>>();
-  if (
-    prevPlan.inputDigests.config !== nextPlan.inputDigests.config ||
-    !sameSummaryGrid(prevPlan.macroSummary, nextPlan.macroSummary)
-  ) {
+  const sameGrid =
+    (!prevPlan.macroSummary && !nextPlan.macroSummary) ||
+    (prevPlan.macroSummary !== undefined &&
+      nextPlan.macroSummary !== undefined &&
+      sameSummaryGrid(prevPlan.macroSummary, nextPlan.macroSummary));
+  if (prevPlan.inputDigests.config !== nextPlan.inputDigests.config || !sameGrid) {
     for (const key of coordMap.keys()) addReason(reasons, key, 'config');
     return finalizeClosure(coordMap, reasons, 0, 0);
   }
   const { direct, downstream } = diffCoarseWatersheds(prevPlan, nextPlan);
-  markCoarseCells(
-    direct,
-    nextPlan.macroSummary,
-    nextPlan.tileSize,
-    coordMap,
-    reasons,
-    'macro_upstream',
-  );
-  markCoarseCells(
-    downstream,
-    nextPlan.macroSummary,
-    nextPlan.tileSize,
-    coordMap,
-    reasons,
-    'watershed_downstream',
-  );
+  if (nextPlan.macroSummary) {
+    markCoarseCells(
+      direct,
+      nextPlan.macroSummary,
+      nextPlan.tileSize,
+      coordMap,
+      reasons,
+      'macro_upstream',
+    );
+    markCoarseCells(
+      downstream,
+      nextPlan.macroSummary,
+      nextPlan.tileSize,
+      coordMap,
+      reasons,
+      'watershed_downstream',
+    );
+  }
   for (const [key, c] of coordMap) {
     if (macroFeatureSupportDigest(prevPlan, c) !== macroFeatureSupportDigest(nextPlan, c)) {
       addReason(reasons, key, 'macro_upstream');
@@ -412,9 +440,12 @@ export const updatePcgRegionCache = (
   nextPlan: PcgRegionPlan,
   cache: PcgRegionCache,
   coords: readonly PcgFieldTileCoord[],
-  options: PcgEvaluateOptions = {},
+  evaluateTile: (plan: PcgRegionPlan, coord: PcgFieldTileCoord) => PcgRegionTile,
+  options: PcgCacheOptions = {},
 ): PcgIncrementalResult => {
-  const resolved = resolvePcgEvaluateOptions(nextPlan, options, nextPlan.worldId);
+  assertSupportedRadius(options.supportRadius ?? nextPlan.supportRadius, nextPlan.worldId);
+  assertSupportedRadius(nextPlan.tileConfig.halo, `${nextPlan.worldId}.tileConfig.halo`);
+  const waterDigest = resolveWaterDigest(options.riverFluxThreshold, nextPlan.worldId);
   const coordMap = canonicalCoords(coords);
   const closure = computePcgDirtyClosure(prevPlan, nextPlan, [...coordMap.values()]);
   const dirtySet = new Set(closure.dirtyKeys);
@@ -425,7 +456,7 @@ export const updatePcgRegionCache = (
   const reusedKeys: string[] = [];
   for (const [key, c] of coordMap) {
     const cached = cache.get(key);
-    const mismatch = cached ? incompatibleReasons(nextPlan, c, cached, resolved.waterDigest) : [];
+    const mismatch = cached ? incompatibleReasons(nextPlan, c, cached, waterDigest) : [];
     const isDirty = dirtySet.has(key);
     if (cached && !isDirty && mismatch.length === 0) {
       nextCache.set(key, cached);
@@ -437,7 +468,7 @@ export const updatePcgRegionCache = (
       else if (cached && mismatch.length > 0) {
         reasons[key] = [...new Set([...(reasons[key] ?? []), ...mismatch])].sort();
       }
-      const tile = evaluatePcgTileResolved(nextPlan, c, resolved);
+      const tile = evaluateTile(nextPlan, c);
       nextCache.set(key, tile);
       tiles.push(tile);
       rebuiltKeys.push(key);

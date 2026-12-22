@@ -17,10 +17,7 @@ import {
   type PcgQuat,
   type PcgVec3,
 } from '../../../../../../../library/sdk/spec/pcgTile';
-import type {
-  ArchetypeCandidate,
-  SkirtDescriptor,
-} from '../../../../../compiler/world/pcg/foundations';
+import type { ArchetypeCandidate, SkirtDescriptor } from '../../../../../compiler/world/pcg/plan';
 import type { PcgLandmarkInput } from './pyramid';
 import {
   digestAddressedPath,

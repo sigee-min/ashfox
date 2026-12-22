@@ -61,120 +61,69 @@ export {
   type PcgVec3,
 } from '../export/targets/gltf/world/pcg/weathering';
 export {
-  PCG_QUANT,
-  buildPcgGraph,
-  createPcgDag,
-  fieldDigestHex,
-  type PcgBufferLayout,
+  PcgConstraintError,
+  ownerCell,
+  tileContains,
+  type Bounds2,
   type PcgFieldTileCoord,
   type PcgGraph,
-  type PcgNodeSpec,
-  type PcgStageStats,
+  type PcgSourceSpan,
   type PcgTileConfig,
+  type TileAddress,
 } from '../compiler/world/pcg/graph';
+export { type Vec2 } from '../model/identity';
 export {
-  buildMacroSummary,
-  evaluateMacroTile,
-  sampleMacroSummaryBilinear,
+  collectOneRingIds,
+  createPcgRegionPlan,
+  type AccessMode,
+  type ArchetypeCandidate,
+  type ArchetypeRule,
+  type BridgeSpan,
+  type CornerSupport,
+  type ElevationPolicy,
+  type FoundationPlan,
+  type ParcelIntent,
+  type PcgCaveRegion,
   type PcgFeatureSpec,
+  type PcgInputDigests,
   type PcgLandformKind,
   type PcgMacroSpec,
   type PcgMacroSummary,
-  type PcgMacroTile,
-} from '../compiler/world/pcg/macro';
-export {
-  evaluateErosionTile,
-  type PcgErosionTile,
-  type PcgMassBalance,
-} from '../compiler/world/pcg/erosion';
-export { evaluateWaterTile, type PcgWaterTile } from '../compiler/world/pcg/water';
-export {
-  BIOME_WEIGHT_CHANNELS,
-  evaluateClimateTile,
-  type PcgClimateTile,
-} from '../compiler/world/pcg/climate';
-export { type Vec2 } from '../model/identity';
-export {
-  PcgConstraintError,
-  solveRouteField,
-  type Bounds2,
-  type BridgeSpan,
-  type CompiledCorridor,
-  type GradedSample,
-  type RouteField,
-  type RouteIntent,
-  type RouteSolveOptions,
-  type RouteStation,
-  type PcgSourceSpan,
-  type StationQuery,
-  type TerrainField,
-  type TerrainSample,
-  type TileAddress,
-} from '../compiler/world/pcg/routes';
-export {
-  solveParcelField,
-  tileOwnedPlacements,
-  type AccessMode,
-  type ElevationPolicy,
-  type ParcelField,
-  type ParcelIntent,
-  type ParcelSample,
-  type ResolvedParcel,
-} from '../compiler/world/pcg/parcels';
-export {
-  solveFoundations,
-  type ArchetypeCandidate,
-  type ArchetypeRule,
-  type CornerSupport,
-  type FoundationOptions,
-  type FoundationPlan,
-  type SkirtDescriptor,
-  type SkirtKind,
-} from '../compiler/world/pcg/foundations';
-export {
-  measureEcologyClustering,
-  solveTileEcology,
-  type EcologyOptions,
-  type EcologyStats,
-  type SpeciesRule,
-  type VegetationPlacement,
-} from '../compiler/world/pcg/ecology';
-export {
-  createPcgRegionPlan,
-  lowerWorldToRegionSpec,
-  planWorldRegion,
-  type PcgCaveRegion,
-  type PcgInputDigests,
+  type PcgParcelExtent,
   type PcgRegionPlan,
-  type PcgRegionPlanOptions,
   type PcgRegionSpec,
+  type PcgRouteExtent,
   type PcgSpatialPartition,
   type PcgTileBucket,
+  type ResolvedParcel,
+  type RouteIntent,
+  type SkirtDescriptor,
+  type SkirtKind,
+  type SpeciesRule,
 } from '../compiler/world/pcg/plan';
 export {
   PCG_OCCUPANCY_FLAGS,
+  buildNavPortalsAndSeams,
+  combineSupportDigest,
+  computeOneRingSupportDigests,
+  emitTileOwnership,
   type PcgCaveEmission,
+  type PcgClimateTile,
   type PcgCollisionSeam,
   type PcgHabitatSummary,
-  type PcgNavPortal,
-  type PcgSeamSide,
-} from '../compiler/world/pcg/ownership';
-export {
-  evaluatePcgRegion,
-  evaluatePcgTile,
-  type PcgEvaluateOptions,
-  type PcgGradeField,
   type PcgHeightField,
+  type PcgNavPortal,
   type PcgOccupancyField,
   type PcgParcelField,
-  type PcgReadEvent,
-  type PcgRegionStats,
   type PcgRegionTile,
+  type PcgSeamSide,
   type PcgSupportDigest,
-} from '../compiler/world/pcg/evaluate';
+  type PcgWaterTile,
+} from '../compiler/world/pcg/ownership';
 export {
   computePcgDirtyClosure,
   updatePcgRegionCache,
+  type PcgCacheOptions,
   type PcgDirtyClosure,
   type PcgDirtyReason,
   type PcgIncrementalResult,
@@ -188,6 +137,7 @@ export {
   type PcgSinkStats,
 } from '../export/targets/gltf/world/pcg/artifacts';
 export {
+  bindPlacementsToArchetypes,
   compilePcgArchetypeRegistry,
   resolvePlacementSocketWorld,
   type PcgArchetypeArtifact,
@@ -205,6 +155,7 @@ export {
 } from '../export/targets/gltf/world/pcg/sidecars';
 export {
   compareHlodSummaries,
+  regionTileToFieldSampler,
   summarizeRegionTile,
   type PcgRegionSummary,
 } from '../export/targets/gltf/world/pcg/reduce';
@@ -214,6 +165,7 @@ export {
   type PcgPublishResult,
   type PcgPublishStats,
   type PcgPublishedState,
+  type PcgTileBakeOutput,
   type PcgTileBakeTask,
   type PcgTileBakeWorker,
 } from '../export/targets/gltf/world/pcg/publish';

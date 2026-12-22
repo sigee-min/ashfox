@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
 import * as I from '../../../../packages/library/sdk/spec/pcgIndex';
-import { pcgSha256Hex, type PcgArtifactKind } from '../../../../packages/library/sdk/spec/pcgTile';
+import {
+  PCG_ARTIFACT_LAYOUTS,
+  pcgCellBounds,
+  pcgCellKey,
+  pcgSha256Hex,
+  type PcgArtifactKind,
+  type PcgArtifactRef,
+  type PcgBounds3,
+} from '../../../../packages/library/sdk/spec/pcgTile';
 import * as G from '../../../../packages/library/sdk/spec/voxelGi';
 import * as M from '../../../../packages/library/sdk/spec/worldManifest';
-import { readAsubSubData } from '../../../../packages/library/sdk/spec/worldWire';
+import { ASUB_WIRE, readAsubSubData } from '../../../../packages/library/sdk/spec/worldWire';
 import * as W from '../../src/exports/world';
 import { registerTest } from '../support/pending';
 const ok: (v: unknown) => asserts v = assert.ok;
@@ -36,6 +44,209 @@ const mkP = (km: number, dx = 0) => {
   const parcels = [lot('a', -4 + dx, 12, 90), lot('b', 8, 12), lot('f', 272, 272)];
   return W.createPcgRegionPlan({ ...cfg, ...base, parcels });
 };
+const NIL_HAB = {
+  ...{ dominantBiome: 3, meanTemp: 0, meanMoisture: 0, meanSoil: 0, meanSun: 1 },
+  ...{ meanTreeShade: 0, vegetationCount: 0, speciesCounts: {}, clusteringR: 1 },
+};
+const mkLiteralTile = (plan: W.PcgRegionPlan, tx: number, tz: number): W.PcgRegionTile => {
+  const [tv, span] = [plan.tileConfig.tileCells + 1, plan.tileSize];
+  const n = tv * tv;
+  const [h, norms, z, zu, sun, bio] = [
+    new Float32Array(n).fill(plan.macroSpec.baseElevation),
+    new Float32Array(n * 3),
+    new Float32Array(n),
+    new Uint8Array(n),
+    new Float32Array(n).fill(1),
+    new Float32Array(n * 6),
+  ];
+  for (let i = 0; i < n; i++) [norms[i * 3 + 1], bio[i * 6 + 3]] = [1, 1];
+  const ids = W.collectOneRingIds(plan.spatialPartition, { tx, tz });
+  const oneRing = W.computeOneRingSupportDigests(plan, ids);
+  const owned = ids.parcelIds
+    .map((id) => plan.parcelIntents.find((q) => q.id === id)!)
+    .filter(
+      (q) =>
+        q &&
+        W.ownerCell(q.position[0], q.position[1], span)[0] === tx &&
+        W.ownerCell(q.position[0], q.position[1], span)[1] === tz,
+    );
+  const placements = owned.map((q) => {
+    const [px, pz, half] = [q.position[0], q.position[1], (q.facingDeg * Math.PI) / 360];
+    return {
+      ...{ id: q.id, ownerCell: p2(tx, tz), archetypeHash: '0'.repeat(64), seed: 1, variantId: 0 },
+      localTransform: {
+        position: [px - tx * span, 6, pz - tz * span] as const,
+        scale: [1, 1, 1] as const,
+      },
+      rotation: [0, Math.sin(half), 0, Math.cos(half)] as const,
+      footprint: { minX: px - 3, minZ: pz - 3, maxX: px + 3, maxZ: pz + 3 },
+      ...{ skirt: 0.5, interiorPropsRefs: [] },
+      collision: {
+        mode: 'aabb' as const,
+        boundsMin: [-3, -0.5, -3] as const,
+        boundsMax: [3, 4, 3] as const,
+      },
+    };
+  });
+  const skirts: W.SkirtDescriptor[] = owned.map((q) => ({
+    ...{ id: q.id, ownerCell: p2(tx, tz), kind: 'plinth', baseY: 6, skirtBottomY: 5.5 },
+    ...{ embedDepth: 0.5, maxDrop: 0, maxCut: 0, perimeterDepths: [], supportsWater: false },
+  }));
+  const candidates: W.ArchetypeCandidate[] = owned.map((q) => ({
+    ...{ parcelId: q.id, ownerCell: p2(tx, tz), archetypeId: q.archetypeHint, role: q.role },
+    ...{
+      variantSeed: 0,
+      footprint: q.footprint,
+      position: [q.position[0], 6, q.position[1]] as const,
+    },
+    ...{ facingDeg: q.facingDeg, score: 1, skirtKind: 'plinth' },
+  }));
+  const { portals, seams } = W.buildNavPortalsAndSeams({ tx, tz }, plan.tileConfig, h, z, zu, []);
+  const [cfgD, sumD, ecoD] = [
+    plan.inputDigests.config,
+    plan.inputDigests.macroSummary,
+    plan.inputDigests.species,
+  ];
+  const combined = W.combineSupportDigest({ tx, tz }, cfgD, 'pad', sumD, oneRing, ecoD, 'w');
+  const supportDigest: W.PcgSupportDigest = {
+    ...{ config: cfgD, macroPad: 'pad', macroInputs: 'mi', summary: sumD, ...oneRing },
+    ...{ ecology: ecoD, water: 'w', combined },
+  };
+  return {
+    ...{ coord: { tx, tz }, tileSize: span, tileVerts: tv, supportDigest, habitat: NIL_HAB },
+    ...{ boundsMin: [tx * span, 6, tz * span], boundsMax: [(tx + 1) * span, 10, (tz + 1) * span] },
+    ...{
+      heightField: { heights: h, normals: norms, sedimentDelta: z },
+      parcelField: { heights: h },
+    },
+    ...{ occupancyField: { flags: zu, cavePortalMask: zu, ownerX: tx, ownerZ: tz }, treeShade: z },
+    ...{
+      water: {
+        waterLevel: z,
+        waterDepth: z,
+        flowMag: z,
+        riverMask: z,
+        lakeMask: zu,
+        oceanMask: zu,
+      },
+    },
+    ...{ climate: { moisture: z, sunExposure: sun, biomeWeights: bio } },
+    ...{ placements, placementRefs: [], skirts, candidates, caves: [], portals, seams },
+    outputDigest: pcgSha256Hex(new TextEncoder().encode(`${tx},${tz}:${combined}`)),
+  };
+};
+const mkSubBytes = (subRes: number): Uint8Array => {
+  const [w, out] = [ASUB_WIRE, new Uint8Array(ASUB_WIRE.headerBytes + ASUB_WIRE.recordBytes)];
+  const dv = new DataView(out.buffer);
+  out.set(w.magic, 0);
+  dv.setUint16(w.versionOff, w.version, true);
+  dv.setUint16(w.subResOff, subRes, true);
+  dv.setUint32(w.countOff, 1, true);
+  dv.setUint8(w.headerBytes + w.flagsOff, w.walkable | w.portal);
+  dv.setUint8(w.headerBytes + w.skyOff, w.skyScale);
+  dv.setFloat32(w.headerBytes + w.floorOff, 4, true);
+  dv.setFloat32(w.headerBytes + w.ceilingOff, 8, true);
+  return out;
+};
+const mkGiRay = (tx: number, tz: number, bounds: PcgBounds3) => {
+  const n = G.VOXEL_GI_CELL_COUNT;
+  const f = (v = 0, k = 1) => new Float32Array(n * k).fill(v);
+  const brick: G.VoxelGiPayloadBrick = {
+    ...{ cx: tx, cy: 0, cz: tz, cellScaleM: 64 / G.VOXEL_GI_BRICK_CORE },
+    ...{ boundsMin: bounds.min, boundsMax: bounds.max, valid: true, staticBounceExcluded: true },
+    ...{ opacity: f(), transmittance: f(1), skyVisibility: f(1), albedo: f(0, 3) },
+    ...{ shR: f(0, 4), shG: f(0, 4), shB: f(0, 4) },
+  };
+  return {
+    gi: G.encodeVoxelGiPayload(tx, tz, [brick]),
+    ray: G.encodeVoxelRayPayload(tx, tz, 0, 0, [G.createVoxelRayBrick(tx, 0, tz)]),
+  };
+};
+const literalWorker: W.PcgTileBakeWorker = (task) => {
+  const [cx, cz] = task.coord;
+  const [tile, xz] = [mkLiteralTile(task.plan, cx, cz), pcgCellBounds(cx, cz, 64)];
+  const bounds: PcgBounds3 = { min: [xz.minX, 6, xz.minZ], max: [xz.maxX, 10, xz.maxZ] };
+  const bound = W.bindPlacementsToArchetypes(
+    tile.placements,
+    tile.candidates,
+    tile.skirts,
+    task.archetypeRegistry,
+    64,
+  );
+  const sampler = W.regionTileToFieldSampler(tile);
+  const [lod0] = W.buildLeafLodChain({ level: 64, tx: cx, tz: cz }, sampler, {
+    gridRes: task.gridRes,
+    seaLevel: task.plan.tileConfig.seaLevel,
+    landmarks: bound.landmarks,
+  });
+  const meshBytes = W.encodePcgTileMeshGlb(`c_${cx}_${cz}`, lod0.mesh, 0, lod0.hash);
+  const heightEnc = W.encodePcgHeightSidecar(tile.parcelField.heights, tile.tileVerts, 8, 6, 10);
+  const navEnc = W.encodePcgNavSidecar(tile.occupancyField.flags, tile.tileVerts);
+  const artifacts: PcgArtifactRef[] = [];
+  const blobs: { path: string; bytes: Uint8Array; digest: string }[] = [];
+  const push = (kind: PcgArtifactRef['kind'], bytes: Uint8Array, ext: string) => {
+    const digest = pcgSha256Hex(bytes);
+    const path = `chunks/${kind}/${digest.slice(0, 2)}/${digest}.${ext}`;
+    const ref = {
+      kind,
+      path,
+      layout: PCG_ARTIFACT_LAYOUTS[kind],
+      codec: 'raw' as const,
+      byteLength: bytes.byteLength,
+      digest,
+      boundsMin: bounds.min,
+      boundsMax: bounds.max,
+    };
+    (artifacts.push(ref), blobs.push({ path, bytes, digest }));
+  };
+  push('mesh', meshBytes, 'glb');
+  push('height', heightEnc.bytes, 'height.bin');
+  push('nav', navEnc.bytes, 'nav.bin');
+  if (cx === 0 && cz === 0) push('sub', mkSubBytes(tile.tileVerts), 'sub.bin');
+  if (task.includeGiRay) {
+    const pair = mkGiRay(cx, cz, bounds);
+    (push('gi', pair.gi, 'gi.bin'), push('ray', pair.ray, 'ray.bin'));
+  }
+  artifacts.sort((a, b) => (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0));
+  W.validatePcgArtifactSet(new Set(artifacts.map((a) => a.kind)), true, pcgCellKey(cx, cz));
+  const { mesh: _m, waterMesh: _w, ...leafSummary } = lod0;
+  const ids = W.collectOneRingIds(task.plan.spatialPartition, { tx: cx, tz: cz });
+  const placementRefs = ids.parcelIds
+    .map((id) => task.plan.parcelIntents.find((q) => q.id === id)!)
+    .filter((q) => {
+      if (!q) return false;
+      const [ox, oz] = W.ownerCell(q.position[0], q.position[1], 64);
+      const [hw, hd] = [q.footprint[0] * 0.5, q.footprint[1] * 0.5];
+      return (
+        (ox !== cx || oz !== cz) &&
+        q.position[0] + hw > cx * 64 &&
+        q.position[0] - hw < (cx + 1) * 64 &&
+        q.position[1] + hd > cz * 64 &&
+        q.position[1] - hd < (cz + 1) * 64
+      );
+    })
+    .map((q) => ({ id: q.id, ownerCell: W.ownerCell(q.position[0], q.position[1], 64) }));
+  return {
+    coord: [cx, cz],
+    chunkRecord: {
+      cx,
+      cz,
+      boundsMin: bounds.min,
+      boundsMax: bounds.max,
+      artifacts,
+      placements: bound.placements,
+      placementRefs,
+    },
+    regionSummary: W.summarizeRegionTile(tile, lod0.landmarkProxies),
+    leafSummary,
+    landmarks: bound.landmarks,
+    maxArtifactBytes: Math.max(...blobs.map((b) => b.bytes.byteLength)),
+    totalBytes: blobs.reduce((acc, b) => acc + b.bytes.byteLength, 0),
+    peakScratchBytes: lod0.scratchBytes,
+    blobs,
+    sampler,
+  };
+};
 const mem = (ms = 0, fail = -1) => {
   const blobs = new Map<string, Uint8Array>();
   const hits = new Map<string, number>();
@@ -56,7 +267,7 @@ const run = async (): Promise<void> => {
   const cs = [p2(-1, 0), p2(0, 0), p2(1, 0), p2(0, 1), p2(4, 4)];
   const [p, s1, sN, kits] = [mkP(4), mem(), mem(1), [kit, { ...kit, archetypeId: 'dup' }]];
   const pub = (o: Partial<W.PcgPublishOptions> & { sink: W.PcgArtifactSink }) =>
-    W.publishPcgRegion({ plan: p, coords: cs, archetypes: kits, ...o });
+    W.publishPcgRegion({ plan: p, coords: cs, archetypes: kits, worker: literalWorker, ...o });
   const r1 = await pub({ maxWorkers: 1, sink: s1.sink });
   const rN = await pub({ coords: [...cs].reverse(), maxWorkers: 4, sink: sN.sink });
   ok(!Buffer.compare(r1.macroBytes, rN.macroBytes) && r1.stats.uniqueArchetypes === 1);

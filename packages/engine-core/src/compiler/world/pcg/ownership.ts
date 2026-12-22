@@ -12,11 +12,20 @@ import {
   pcgNormZero,
   pcgSha256Hex,
 } from '../../../../../library/sdk/spec/pcgTile';
-import { type PcgFieldTileCoord, type PcgTileConfig } from './graph';
-import { type ArchetypeCandidate, type FoundationPlan, type SkirtDescriptor } from './foundations';
-import { type ResolvedParcel, tileOwnedPlacements } from './parcels';
-import { type BridgeSpan, tileContains } from './routes';
-import { type PcgCaveRegion, digestCanonical, digestText } from './plan';
+import { type PcgFieldTileCoord, type PcgTileConfig, tileContains } from './graph';
+import {
+  type ArchetypeCandidate,
+  type BridgeSpan,
+  type FoundationPlan,
+  type PcgCaveRegion,
+  type PcgRegionPlan,
+  type ResolvedParcel,
+  type SkirtDescriptor,
+  archetypeSupportDigest,
+  collectOneRingIds,
+  digestCanonical,
+  digestText,
+} from './plan';
 
 export const PCG_OCCUPANCY_FLAGS = Object.freeze({
   WATER: 1,
@@ -77,6 +86,120 @@ export interface PcgHabitatSummary {
   readonly speciesCounts: Readonly<Record<string, number>>;
   readonly clusteringR: number;
 }
+
+export interface PcgSupportDigest {
+  readonly config: string;
+  readonly macroPad: string;
+  readonly macroInputs: string;
+  readonly summary: string;
+  readonly routes: string;
+  readonly parcels: string;
+  readonly caves: string;
+  readonly ecology: string;
+  readonly archetypes: string;
+  readonly water: string;
+  readonly combined: string;
+}
+
+export interface PcgHeightField {
+  readonly heights: Float32Array;
+  readonly normals: Float32Array;
+  readonly sedimentDelta: Float32Array;
+}
+
+export interface PcgParcelField {
+  readonly heights: Float32Array;
+}
+
+export interface PcgOccupancyField {
+  readonly flags: Uint8Array;
+  readonly cavePortalMask: Uint8Array;
+  readonly ownerX: number;
+  readonly ownerZ: number;
+}
+
+export interface PcgWaterTile {
+  readonly waterLevel: Float32Array;
+  readonly waterDepth: Float32Array;
+  readonly flowMag: Float32Array;
+  readonly riverMask: Float32Array;
+  readonly lakeMask: Uint8Array;
+  readonly oceanMask: Uint8Array;
+}
+
+export interface PcgClimateTile {
+  readonly moisture: Float32Array;
+  readonly sunExposure: Float32Array;
+  readonly biomeWeights: Float32Array;
+}
+
+export interface PcgRegionTile {
+  readonly coord: PcgFieldTileCoord;
+  readonly tileSize: number;
+  readonly tileVerts: number;
+  readonly boundsMin: readonly [number, number, number];
+  readonly boundsMax: readonly [number, number, number];
+  readonly heightField: PcgHeightField;
+  readonly parcelField: PcgParcelField;
+  readonly occupancyField: PcgOccupancyField;
+  readonly water: PcgWaterTile;
+  readonly climate: PcgClimateTile;
+  readonly treeShade: Float32Array;
+  readonly placements: readonly PcgPlacement[];
+  readonly placementRefs: readonly PcgPlacementRef[];
+  readonly skirts: readonly SkirtDescriptor[];
+  readonly candidates: readonly ArchetypeCandidate[];
+  readonly caves: readonly PcgCaveEmission[];
+  readonly portals: readonly PcgNavPortal[];
+  readonly seams: Readonly<Record<PcgSeamSide, PcgCollisionSeam>>;
+  readonly habitat: PcgHabitatSummary;
+  readonly supportDigest: PcgSupportDigest;
+  readonly outputDigest: string;
+}
+
+const UTF8_DIGEST = new TextEncoder();
+
+const digestIdEntries = (ids: readonly string[], digests: ReadonlyMap<string, string>): string =>
+  digestCanonical(ids.map((id) => [id, digests.get(id) ?? '']));
+
+/** Computes the one-ring support digests shared by tile evaluation and cache validation. */
+export const computeOneRingSupportDigests = (
+  plan: PcgRegionPlan,
+  ids: ReturnType<typeof collectOneRingIds>,
+): Pick<PcgSupportDigest, 'routes' | 'parcels' | 'caves' | 'archetypes'> => ({
+  routes: digestIdEntries(ids.routeIds, plan.inputDigests.routes),
+  parcels: digestIdEntries(ids.parcelIds, plan.inputDigests.parcels),
+  caves: digestIdEntries(ids.caveIds, plan.inputDigests.caves),
+  archetypes: archetypeSupportDigest(plan, ids.parcelIds.length),
+});
+
+/** Combines individual support digests into the canonical per-tile combined provenance hash. */
+export const combineSupportDigest = (
+  coord: PcgFieldTileCoord,
+  config: string,
+  macroPad: string,
+  summary: string,
+  oneRing: Pick<PcgSupportDigest, 'routes' | 'parcels' | 'caves' | 'archetypes'>,
+  ecology: string,
+  water: string,
+): string =>
+  pcgSha256Hex(
+    UTF8_DIGEST.encode(
+      [
+        coord.tx,
+        coord.tz,
+        config,
+        macroPad,
+        summary,
+        oneRing.routes,
+        oneRing.parcels,
+        oneRing.caves,
+        ecology,
+        oneRing.archetypes,
+        water,
+      ].join('|'),
+    ),
+  );
 
 interface PcgTileOwnershipResult {
   readonly placements: readonly PcgPlacement[];
@@ -238,7 +361,10 @@ export const emitTileOwnership = (
   foundations: FoundationPlan,
 ): PcgTileOwnershipResult => {
   const addr = { tx: coord.tx, tz: coord.tz, tileSize };
-  const owned = tileOwnedPlacements(addr, nearParcels, nearBridges);
+  const owned = {
+    parcels: nearParcels.filter((p) => tileContains(addr, p.position[0], p.position[2])),
+    bridges: nearBridges.filter((b) => tileContains(addr, b.mid[0], b.mid[2])),
+  };
   const skirtById = new Map(
     [...foundations.skirts, ...foundations.bridgeSkirts].map((s) => [s.id, s]),
   );
