@@ -607,44 +607,60 @@ const createInteriorTemplateLoader = (
   isDisposed: () => boolean,
 ) => {
   let activeFetches = 0;
+  const releaseAcquired = (
+    url: string,
+    entry: InteriorTemplateEntry,
+    tpl: AshfoxTemplate,
+  ): void => {
+    const live = templatePool.get(url);
+    const keepLive = !isDisposed() && live !== undefined && live !== entry && !live.disposed;
+    if (!keepLive || (live.template !== undefined && live.template !== tpl)) {
+      releaseEvictedTemplate(tpl.scene, root);
+    }
+    templates.release(tpl);
+    if (!keepLive) templates.invalidate(url);
+  };
   const ensure = (url: string): InteriorTemplateEntry => {
-    let entry = templatePool.get(url);
+    const entry = templatePool.get(url);
     if (entry && !entry.disposed) {
       entry.lastUsed = nextUse();
       return entry;
     }
-    entry = { url, byteEstimate: 0, refs: 0, waiters: 0, lastUsed: nextUse(), disposed: false };
-    templatePool.set(url, entry);
+    const next: InteriorTemplateEntry = {
+      url,
+      byteEstimate: 0,
+      refs: 0,
+      waiters: 0,
+      lastUsed: nextUse(),
+      disposed: false,
+    };
+    templatePool.set(url, next);
     activeFetches += 1;
-    entry.promise = templates
-      .acquire(url)
-      .then((tpl) => {
-        activeFetches = Math.max(0, activeFetches - 1);
-        if (isDisposed() || entry!.disposed) {
-          const live = templatePool.get(url);
-          const keepLive = !isDisposed() && live !== undefined && live !== entry && !live.disposed;
-          if (!keepLive || (live.template !== undefined && live.template !== tpl)) {
-            releaseEvictedTemplate(tpl.scene, root);
-          }
-          templates.release(tpl);
-          if (!keepLive) templates.invalidate(url);
-          return undefined;
-        }
+    next.promise = (async () => {
+      let tpl: AshfoxTemplate | undefined;
+      let committed = false;
+      try {
+        tpl = await templates.acquire(url);
+        if (isDisposed() || next.disposed) return undefined;
         const tplMeshes = collectRootMeshes(tpl.scene);
         bindWorldRootPom(tpl.scene, root, { quality: getQuality(), sunElevation }, tplMeshes);
         deduplicateWorldMaterials(tpl.scene, root, tplMeshes);
         initPartTextures(tpl.scene, getRenderer(), root, tplMeshes);
-        entry!.template = tpl;
-        entry!.byteEstimate = estimateObjectBytes(tpl.scene, root);
+        const byteEstimate = estimateObjectBytes(tpl.scene, root);
+        next.template = tpl;
+        next.byteEstimate = byteEstimate;
+        committed = true;
         return tpl;
-      })
-      .catch(() => {
-        activeFetches = Math.max(0, activeFetches - 1);
-        if (templatePool.get(url) === entry) templatePool.delete(url);
-        entry!.disposed = true;
+      } catch {
+        if (templatePool.get(url) === next) templatePool.delete(url);
+        next.disposed = true;
         return undefined;
-      });
-    return entry;
+      } finally {
+        activeFetches = Math.max(0, activeFetches - 1);
+        if (tpl && !committed) releaseAcquired(url, next, tpl);
+      }
+    })();
+    return next;
   };
   return { ensure, activeFetches: () => activeFetches };
 };
