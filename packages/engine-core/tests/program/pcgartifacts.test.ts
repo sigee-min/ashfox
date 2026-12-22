@@ -38,14 +38,16 @@ const mkP = (km: number, dx = 0) => {
 };
 const mem = (ms = 0, fail = -1) => {
   const blobs = new Map<string, Uint8Array>();
+  const hits = new Map<string, number>();
   let [root, n] = [undefined as Uint8Array | undefined, 0];
   const write = async (p: string, b: Uint8Array) => {
     if (n++ === fail) throw new Error('disk_fail');
     if (ms) await new Promise((r) => setTimeout(r, ms));
     blobs.set(p, b.slice());
+    hits.set(p, (hits.get(p) ?? 0) + 1);
   };
   const commitRoot = async (p: string, b: Uint8Array) => void blobs.set(p, (root = b.slice()));
-  return { sink: { write, commitRoot }, blobs, root: () => root };
+  return { sink: { write, commitRoot }, blobs, hits, root: () => root };
 };
 const u32 = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset).getUint32(12, true);
 const role = (b: Uint8Array) =>
@@ -93,5 +95,82 @@ const run = async (): Promise<void> => {
   const p16 = await pub({ plan: mkP(16), coords: [p2(-1, 0), p2(4, 4)], sink: mem().sink });
   ok(I.validatePcgIndex(inc.macro, inc.state.pagesByPath).length === 2);
   ok(p16.stats.maxArtifactBytes <= 2_097_152 && p16.macro.pages.length === 2);
+  const px = (id: string, c: readonly [number, number, number], m: number) => ({
+    ...kit,
+    archetypeId: id,
+    proxyColor: c,
+    proxyMaterialId: m,
+  });
+  const [red, grn, blu] = [
+    px('hut', [1, 0, 0], 2),
+    px('dup', [0, 1, 0], 3),
+    px('hut', [0, 0, 1], 4),
+  ];
+  const [sA, sB, sE] = [mem(), mem(), mem()];
+  const [rA, rB] = await Promise.all([
+    pub({ archetypes: [red, grn], sink: sA.sink }),
+    pub({ archetypes: [grn, red], sink: sB.sink }),
+  ]);
+  for (const r of [rA, rB]) {
+    const [ht, dp] = ['hut#0', 'dup#0'].map((k) => r.archetypeRegistry.byVariantKey.get(k)!);
+    ok(ht!.proxyMaterialId === 2 && ht!.proxyColor[0] === 1);
+    ok(dp!.proxyMaterialId === 3 && dp!.proxyColor[1] === 1);
+  }
+  const hA = rA.archetypeRegistry.byVariantKey.get('hut#0')!;
+  const [eP, iP] = [hA.exteriorPath, hA.interiorProps[0]!.path];
+  ok(!Buffer.compare(rA.macroBytes, rB.macroBytes) && rA.stats.uniqueArchetypes === 1);
+  ok(rA.stats.uniqueInteriorProps === 1 && sA.hits.get(eP) === 1 && sA.hits.get(iP) === 1);
+  const [baseK, giK] = ['height,mesh,nav,sub', 'gi,height,mesh,nav,ray,sub'];
+  const dA = kits.map((k) => ({
+    ...k,
+    proxyColor: [0.68, 0.65, 0.6] as const,
+    proxyMaterialId: 1,
+  }));
+  const expDef = { gridRes: 16, includeGiRay: true, cellsPerPageAxis: 16, archetypes: dA };
+  const [store, cNo44] = [new Map(s1.blobs), cs.slice(0, 4)];
+  let prev = r1;
+  const rows: readonly [Partial<W.PcgPublishOptions>, number, string, boolean?][] = [
+    [{}, 5, giK],
+    [expDef, 5, giK],
+    [{ includeGiRay: false }, 0, baseK],
+    [{ includeGiRay: true }, 0, giK],
+    [{ coords: cNo44 }, 4, giK],
+    [{ coords: cs }, 4, giK],
+    [{ gridRes: 8 }, 0, giK],
+    [{ archetypes: [blu, grn] }, 2, giK, true],
+  ];
+  for (const [opts, expR, expK, isPx] of rows) {
+    const [curS, clnS] = [isPx ? sE : mem(), mem()];
+    const [src, srcS] = isPx ? [rA, sA.blobs] : [prev, store];
+    const [inc2, cln] = await Promise.all([
+      pub({ ...opts, previous: src.state, previousPlan: p, sink: curS.sink }),
+      pub({ ...opts, sink: clnS.sink }),
+    ]);
+    const pgs = I.validatePcgIndex(inc2.macro, inc2.state.pagesByPath);
+    const [mP, cP] = [inc2.state.pagesByPath, cln.state.pagesByPath];
+    const eqP = (i: number) =>
+      !Buffer.compare(mP.get(inc2.macro.pages[i]!.path)!, cP.get(cln.macro.pages[i]!.path)!);
+    const keys = pgs
+      .flatMap((pg) => pg.chunks.map((c) => `${c.cx},${c.cz}`))
+      .sort()
+      .join('|');
+    const want = (opts.coords ?? cs)
+      .map(([x, z]) => `${x},${z}`)
+      .sort()
+      .join('|');
+    const gotK = I.readPcgTile(inc2.macro, (k) => mP.get(k), 0, 0)!.artifacts.map((a) => a.kind);
+    ok(inc2.stats.chunksReused === expR && !Buffer.compare(inc2.macroBytes, cln.macroBytes));
+    ok(pgs.length === cln.macro.pages.length && pgs.every((_, i) => eqP(i)) && keys === want);
+    ok(gotK.join(',') === expK);
+    for (const pg of pgs)
+      for (const r of [...pg.chunks, ...pg.hlod])
+        for (const a of r.artifacts)
+          ok(pcgSha256Hex((curS.blobs.get(a.path) ?? srcS.get(a.path))!) === a.digest);
+    if (isPx) ok(!sE.hits.has(eP) && !sE.hits.has(iP));
+    else {
+      prev = inc2;
+      for (const [k, v] of curS.blobs) store.set(k, v);
+    }
+  }
 };
 registerTest(run());

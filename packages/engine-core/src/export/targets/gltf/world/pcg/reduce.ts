@@ -22,7 +22,7 @@ import {
   type PcgLandmarkProxy,
   type PcgTileSummary,
 } from './pyramid';
-import { pcgTileKey, type PcgTileCoord } from './seams';
+import { pcgChildCoords, pcgParentCoord, pcgTileKey, type PcgTileCoord } from './seams';
 import type { PcgFieldSample, PcgFieldSampler } from './weathering';
 
 const HLOD_LEAF_SPAN_M = 64;
@@ -251,6 +251,99 @@ const runPyramidReduction = (
   return { summaries, finalTiles, peakScratchBytes, maxPayloadBytes };
 };
 
+const markAncestors = (leaf: PcgTileCoord, out: Set<string>): void => {
+  let parent = pcgParentCoord(leaf);
+  while (parent) {
+    out.add(pcgTileKey(parent));
+    parent = pcgParentCoord(parent);
+  }
+};
+
+const hasAncestorKey = (leaf: PcgTileCoord, targetKey: string): boolean => {
+  let parent = pcgParentCoord(leaf);
+  while (parent) {
+    if (pcgTileKey(parent) === targetKey) return true;
+    parent = pcgParentCoord(parent);
+  }
+  return false;
+};
+
+const compareTileKey = (a: string, b: string): number => {
+  const [al, ax, az] = a.split(':').map(Number);
+  const [bl, bx, bz] = b.split(':').map(Number);
+  return al! - bl! || az! - bz! || ax! - bx!;
+};
+
+const pickPruneSeeds = (
+  allLeafCoords: readonly PcgTileCoord[],
+  rebuiltLeafCoords: readonly PcgTileCoord[],
+  survivingAncestors: ReadonlySet<string>,
+): readonly PcgTileCoord[] => {
+  const covered = new Set<string>();
+  for (const leaf of rebuiltLeafCoords) markAncestors(leaf, covered);
+  const orderedAll = [...allLeafCoords].sort((a, b) => a.tz - b.tz || a.tx - b.tx);
+  const seedKeys = new Set<string>();
+  const seedLeaves: PcgTileCoord[] = [];
+  for (const targetKey of [...survivingAncestors].sort(compareTileKey)) {
+    if (covered.has(targetKey)) continue;
+    const hit = orderedAll.find((leaf) => hasAncestorKey(leaf, targetKey));
+    if (!hit) continue;
+    const hk = pcgTileKey(hit);
+    if (!seedKeys.has(hk)) {
+      seedKeys.add(hk);
+      seedLeaves.push(hit);
+    }
+    markAncestors(hit, covered);
+  }
+  return seedLeaves;
+};
+
+/**
+ * Deletes departed leaf summaries and ancestors left with zero children, and
+ * returns the minimal surviving leaves needed to re-reduce affected ancestors.
+ */
+export const planHlodPrune = (
+  previousSummaries: ReadonlyMap<string, PcgTileSummary>,
+  allLeafCoords: readonly PcgTileCoord[],
+  rebuiltLeafCoords: readonly PcgTileCoord[],
+): {
+  readonly prunedSummaries: Map<string, PcgTileSummary>;
+  readonly seedLeaves: readonly PcgTileCoord[];
+} => {
+  const allLeafKeys = new Set(allLeafCoords.map(pcgTileKey));
+  const prunedSummaries = new Map<string, PcgTileSummary>(previousSummaries);
+  let curPending = new Set<string>();
+  let removed = false;
+  for (const [key, summary] of previousSummaries) {
+    if (summary.coord.level !== HLOD_LEAF_SPAN_M || allLeafKeys.has(key)) continue;
+    prunedSummaries.delete(key);
+    removed = true;
+    const parent = pcgParentCoord(summary.coord);
+    if (parent) curPending.add(pcgTileKey(parent));
+  }
+  if (!removed) return { prunedSummaries, seedLeaves: [] };
+  const survivingAncestors = new Set<string>();
+  while (curPending.size > 0) {
+    const nextPending = new Set<string>();
+    for (const key of [...curPending].sort(compareTileKey)) {
+      const [lv, tx, tz] = key.split(':').map(Number);
+      const coord: PcgTileCoord = { level: lv as PcgTileCoord['level'], tx: tx!, tz: tz! };
+      if (pcgChildCoords(coord).some((c) => prunedSummaries.has(pcgTileKey(c)))) {
+        survivingAncestors.add(key);
+      } else {
+        prunedSummaries.delete(key);
+      }
+      const parent = pcgParentCoord(coord);
+      if (parent) nextPending.add(pcgTileKey(parent));
+    }
+    curPending = nextPending;
+  }
+  return {
+    prunedSummaries,
+    seedLeaves: pickPruneSeeds(allLeafCoords, rebuiltLeafCoords, survivingAncestors),
+  };
+};
+
 /**
  * Incrementally reduces HLOD ancestors from compact leaf summaries, emitting only
  * tiles whose complete #3483 hash changed relative to `previousSummaries`.
@@ -269,6 +362,15 @@ export const reduceHlodPyramid = (
   readonly peakScratchBytes: number;
   readonly maxPayloadBytes: number;
 } => {
+  if (allLeafCoords.length === 0) {
+    return {
+      summaries: new Map(),
+      changedTiles: [],
+      reusedKeys: [],
+      peakScratchBytes: 0,
+      maxPayloadBytes: 0,
+    };
+  }
   if (rebuiltLeafCoords.length === 0 && previousSummaries.size > 0) {
     return {
       summaries: previousSummaries,
