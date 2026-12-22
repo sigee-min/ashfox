@@ -1,10 +1,11 @@
 import { pcgNormZero } from '../../../../../library/sdk/spec/pcgTile';
 import { D8_DIST, D8_DX, D8_DZ, type PcgFieldTileCoord } from './graph';
-import { type PcgFeatureSpec, type PcgMacroSummary } from './macro';
-import { type PcgRegionPlan, collectOneRingIds, tileKey } from './plan';
+import { type PcgMacroSummary } from './macro';
+import { type PcgRegionPlan, collectOneRingIds, macroFeatureSupportDigest, tileKey } from './plan';
 import {
   type PcgEvaluateOptions,
   type PcgRegionTile,
+  combineSupportDigest,
   computeOneRingSupportDigests,
   evaluatePcgTileResolved,
   resolvePcgEvaluateOptions,
@@ -166,48 +167,6 @@ const markCoarseCells = (
   }
 };
 
-const sameFeature = (a: PcgFeatureSpec, b: PcgFeatureSpec): boolean =>
-  a.kind === b.kind &&
-  a.cx === b.cx &&
-  a.cz === b.cz &&
-  a.radius === b.radius &&
-  a.relief === b.relief &&
-  a.azimuth === b.azimuth &&
-  a.strataStep === b.strataStep;
-
-const diffFeatures = (
-  prevPlan: PcgRegionPlan,
-  nextPlan: PcgRegionPlan,
-  coordMap: ReadonlyMap<string, PcgFieldTileCoord>,
-  reasons: Map<string, Set<PcgDirtyReason>>,
-): void => {
-  const prev = prevPlan.macroSpec.features;
-  const next = nextPlan.macroSpec.features;
-  const len = Math.max(prev.length, next.length);
-  for (let i = 0; i < len; i += 1) {
-    const a = prev[i];
-    const b = next[i];
-    if (a && b && sameFeature(a, b)) continue;
-    for (const [plan, feat] of [
-      [prevPlan, a],
-      [nextPlan, b],
-    ] as const) {
-      if (!feat) continue;
-      const r = Math.abs(feat.radius) * 1.5;
-      markTilesOverlappingBox(
-        feat.cx - r,
-        feat.cx + r,
-        feat.cz - r,
-        feat.cz + r,
-        plan.tileSize,
-        coordMap,
-        reasons,
-        'macro_upstream',
-      );
-    }
-  }
-};
-
 const diffRoutes = (
   prevPlan: PcgRegionPlan,
   nextPlan: PcgRegionPlan,
@@ -339,7 +298,11 @@ export const computePcgDirtyClosure = (
     reasons,
     'watershed_downstream',
   );
-  diffFeatures(prevPlan, nextPlan, coordMap, reasons);
+  for (const [key, c] of coordMap) {
+    if (macroFeatureSupportDigest(prevPlan, c) !== macroFeatureSupportDigest(nextPlan, c)) {
+      addReason(reasons, key, 'macro_upstream');
+    }
+  }
   diffRoutes(prevPlan, nextPlan, coordMap, reasons);
   diffParcels(prevPlan, nextPlan, coordMap, reasons);
   diffCaves(prevPlan, nextPlan, coordMap, reasons);
@@ -391,17 +354,28 @@ const incompatibleReasons = (
   waterDigest: string,
 ): readonly PcgDirtyReason[] => {
   const sup = cached.supportDigest;
+  const tileVerts = plan.tileConfig.tileCells + 1;
   if (
     !sup ||
+    !sup.config ||
     cached.coord.tx !== pcgNormZero(coord.tx) ||
     cached.coord.tz !== pcgNormZero(coord.tz) ||
-    cached.tileSize !== plan.tileSize
+    cached.tileSize !== plan.tileSize ||
+    cached.tileVerts !== tileVerts ||
+    cached.heightField?.heights.length !== tileVerts * tileVerts ||
+    sup.config !== plan.inputDigests.config
   ) {
     return ['config'];
   }
   const out: PcgDirtyReason[] = [];
   if (sup.water !== waterDigest) out.push('water');
-  if (sup.summary !== plan.inputDigests.macroSummary) out.push('macro_upstream');
+  if (
+    !sup.macroPad ||
+    sup.summary !== plan.inputDigests.macroSummary ||
+    sup.macroInputs !== macroFeatureSupportDigest(plan, coord)
+  ) {
+    out.push('macro_upstream');
+  }
   if (sup.ecology !== plan.inputDigests.species) out.push('species');
   const oneRing = computeOneRingSupportDigests(
     plan,
@@ -411,6 +385,21 @@ const incompatibleReasons = (
   if (sup.parcels !== oneRing.parcels) out.push('parcel');
   if (sup.caves !== oneRing.caves) out.push('cave');
   if (sup.archetypes !== oneRing.archetypes) out.push('archetype');
+  if (
+    out.length === 0 &&
+    sup.combined !==
+      combineSupportDigest(
+        cached.coord,
+        sup.config,
+        sup.macroPad,
+        sup.summary,
+        oneRing,
+        sup.ecology,
+        sup.water,
+      )
+  ) {
+    out.push('config');
+  }
   return out.sort();
 };
 

@@ -9,7 +9,13 @@ import type {
 import { pcgNormZero, pcgSha256Hex } from '../../../../../library/sdk/spec/pcgTile';
 import { type ArchetypeRule } from './foundations';
 import { type SpeciesRule } from './ecology';
-import { type PcgFieldTileCoord, type PcgGraph, type PcgTileConfig, createPcgDag } from './graph';
+import {
+  type PcgFieldTileCoord,
+  type PcgGraph,
+  type PcgTileConfig,
+  createBufferLayout,
+  createPcgDag,
+} from './graph';
 import {
   type PcgFeatureSpec,
   type PcgLandformKind,
@@ -83,6 +89,7 @@ export interface PcgTileBucket {
 export interface PcgSpatialPartition {
   readonly tileSize: number;
   readonly buckets: ReadonlyMap<string, PcgTileBucket>;
+  readonly macroFeatureBuckets: ReadonlyMap<string, readonly number[]>;
   readonly macroRouteIds: readonly string[];
   readonly macroParcelIds: readonly string[];
 }
@@ -90,6 +97,7 @@ export interface PcgSpatialPartition {
 export interface PcgInputDigests {
   readonly config: string;
   readonly macroSummary: string;
+  readonly features: readonly string[];
   readonly routes: ReadonlyMap<string, string>;
   readonly parcels: ReadonlyMap<string, string>;
   readonly caves: ReadonlyMap<string, string>;
@@ -144,6 +152,16 @@ const EMPTY_SUPPORT_DIGEST = digestCanonical([]);
 /** Computes the archetypes provenance digest scoped to tiles with one-ring parcel dependencies. */
 export const archetypeSupportDigest = (plan: PcgRegionPlan, parcelCount: number): string =>
   parcelCount > 0 ? plan.inputDigests.archetypes : EMPTY_SUPPORT_DIGEST;
+
+/** Computes the ordered local macro-feature input digest overlapping a tile's padded bounds. */
+export const macroFeatureSupportDigest = (
+  plan: PcgRegionPlan,
+  coord: PcgFieldTileCoord,
+): string => {
+  const indices = plan.spatialPartition.macroFeatureBuckets.get(tileKey(coord.tx, coord.tz));
+  if (!indices || indices.length === 0) return EMPTY_SUPPORT_DIGEST;
+  return digestCanonical(indices.map((i) => plan.inputDigests.features[i] ?? ''));
+};
 
 export const digestText = (text: string): string => pcgSha256Hex(UTF8_ENCODER.encode(text));
 
@@ -591,8 +609,57 @@ const addToBucketSet = (
   }
 };
 
+const macroTilePadBounds = (coord: PcgFieldTileCoord, cfg: PcgTileConfig) => {
+  const { originX, originZ, padSize } = createBufferLayout(coord, cfg, cfg.halo);
+  const last = padSize - 1;
+  return {
+    minX: originX * cfg.cellSize,
+    maxX: (originX + last) * cfg.cellSize,
+    minZ: originZ * cfg.cellSize,
+    maxZ: (originZ + last) * cfg.cellSize,
+  };
+};
+
+const featureOverlapsBounds = (
+  feat: PcgFeatureSpec,
+  b: { readonly minX: number; readonly maxX: number; readonly minZ: number; readonly maxZ: number },
+): boolean => {
+  const dx = feat.cx < b.minX ? b.minX - feat.cx : feat.cx > b.maxX ? feat.cx - b.maxX : 0;
+  const dz = feat.cz < b.minZ ? b.minZ - feat.cz : feat.cz > b.maxZ ? feat.cz - b.maxZ : 0;
+  return dx * dx + dz * dz <= feat.radius * feat.radius * 2.25;
+};
+
+const indexMacroFeatures = (
+  features: readonly PcgFeatureSpec[],
+  cfg: PcgTileConfig,
+  tileSize: number,
+): ReadonlyMap<string, readonly number[]> => {
+  const pad = cfg.halo * cfg.cellSize;
+  const map = new Map<string, number[]>();
+  for (let i = 0; i < features.length; i += 1) {
+    const feat = features[i]!;
+    const r = Math.abs(feat.radius) * 1.5;
+    const tx0 = Math.floor((feat.cx - r - pad) / tileSize) - 1;
+    const tx1 = Math.floor((feat.cx + r + pad) / tileSize) + 1;
+    const tz0 = Math.floor((feat.cz - r - pad) / tileSize) - 1;
+    const tz1 = Math.floor((feat.cz + r + pad) / tileSize) + 1;
+    for (let tz = tz0; tz <= tz1; tz += 1) {
+      for (let tx = tx0; tx <= tx1; tx += 1) {
+        if (!featureOverlapsBounds(feat, macroTilePadBounds({ tx, tz }, cfg))) continue;
+        const key = tileKey(tx, tz);
+        const list = map.get(key);
+        if (list) list.push(i);
+        else map.set(key, [i]);
+      }
+    }
+  }
+  return map;
+};
+
 const buildSpatialPartition = (
   tileSize: number,
+  tileConfig: PcgTileConfig,
+  macroFeatures: readonly PcgFeatureSpec[],
   routeField: RouteField,
   parcelField: ParcelField,
   caves: readonly PcgCaveRegion[],
@@ -655,6 +722,7 @@ const buildSpatialPartition = (
   return {
     tileSize,
     buckets,
+    macroFeatureBuckets: indexMacroFeatures(macroFeatures, tileConfig, tileSize),
     macroRouteIds: routeField.macroCorridors.map((c) => c.id).sort(),
     macroParcelIds: parcelField.macroParcels.map((p) => p.id).sort(),
   };
@@ -705,11 +773,20 @@ const compilePcgRegionPlan = (
   const summaryField = createSummaryTerrainField(spec.macroSpec, macroSummary);
   const routeField = solveRouteField(summaryField, spec.routes, { tileSize });
   const parcelField = solveParcelField(routeField, spec.parcels);
-  const spatialPartition = buildSpatialPartition(tileSize, routeField, parcelField, spec.caves);
+  const spatialPartition = buildSpatialPartition(
+    tileSize,
+    spec.tileConfig,
+    spec.macroSpec.features,
+    routeField,
+    parcelField,
+    spec.caves,
+  );
   const routesById = new Map(routeField.corridors.map((c) => [c.id, c]));
   const parcelsById = new Map(parcelField.parcels.map((p) => [p.id, p]));
   const bridgesById = new Map(routeField.bridges.map((b) => [b.id, b]));
   const cavesById = new Map(spec.caves.map((c) => [c.id, c]));
+
+  const featureDigests = spec.macroSpec.features.map((f) => digestCanonical(f));
 
   const routeDigests = new Map(spec.routes.map((r) => [r.id, digestCanonical(r)]));
   const parcelDigests = new Map(spec.parcels.map((p) => [p.id, digestCanonical(p)]));
@@ -755,6 +832,7 @@ const compilePcgRegionPlan = (
     inputDigests: {
       config: configDigest,
       macroSummary: macroSummary.digest,
+      features: featureDigests,
       routes: routeDigests,
       parcels: parcelDigests,
       caves: caveDigests,
