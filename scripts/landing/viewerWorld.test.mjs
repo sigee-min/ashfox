@@ -313,6 +313,72 @@ try {
     for (let i = 0; i <= 64; i += 1) await fb(`t${i}`);
     const before = fetches;
     (await fb('t0'), assert.equal(fetches, before + 1));
+    // Schedules 1 (32 MiB) & 2 (64 entries), scoped A/A/B, coalescing, error, abort & oversized.
+    const tick = () => new Promise((r) => setTimeout(r, 10));
+    const [s1, h1, h64, q8, scS] = [[], [], [], [], []];
+    const [scC, hcC] = [new AbortController(), new AbortController()];
+    let f1 = 0;
+    const okR = (b, h) => ({ ok: true, headers: new Headers(h), arrayBuffer: async () => b });
+    const setF = (fn) => (globalThis.fetch = async (u) => ((f1 += 1), okR(fn(u))));
+    setF(() => new ArrayBuffer(half));
+    const [la, lb] = await Promise.all(['s1a', 's1b'].map((k) => acquireGlbBuffer(ct + k)));
+    const pxyz = ['x', 'y', 'z'].map((k) =>
+      acquireGlbBuffer(`${ct}s1${k}`).then((l) => (s1.push(k), h1.push(l), l)),
+    );
+    (await tick(), assert.deepEqual([f1, s1], [2, []]));
+    (lb.release(), await tick());
+    assert.deepEqual([f1, s1, new Set([la, ...h1].map((l) => l.buffer)).size], [3, ['x'], 2]);
+    (la.release(), await tick(), assert.deepEqual([f1, s1], [4, ['x', 'y']]));
+    (h1[0].release(), await tick(), assert.deepEqual([f1, s1], [5, ['x', 'y', 'z']]));
+    ((await Promise.all(pxyz)).forEach((l) => l.release()), h1[0].release());
+    (setF(() => new ArrayBuffer(1)), (f1 = 0));
+    for (let i = 0; i < 64; i += 1) h64.push(await acquireGlbBuffer(`${ct}n${i}`));
+    const pq8 = Array.from({ length: 8 }, (_, i) =>
+      acquireGlbBuffer(`${ct}q${i}`).then((l) => (q8.push(l), l)),
+    );
+    (await tick(), assert.deepEqual([f1, q8.length], [64, 0]));
+    for (let i = 0; i < 8; i += 1) {
+      (h64[i].release(), h64[i].release(), await tick());
+      assert.deepEqual([f1, q8.length, 64 - (i + 1) + q8.length], [65 + i, i + 1, 64]);
+    }
+    [...h64.slice(8), ...(await Promise.all(pq8))].forEach((l) => l.release());
+    const mkSc = (v) => async () => {
+      const b = new ArrayBuffer(half);
+      return ((new Uint8Array(b)[0] = v), okR(b, { 'content-length': String(half) }));
+    };
+    const [scA, scB] = [mkSc(1), mkSc(2)];
+    const pSc = [
+      acquireGlbBuffer(`${ct}sh`, { fetchFn: scA }).then((l) => (scS.push(l), l)),
+      acquireGlbBuffer(`${ct}sh`, { fetchFn: scA }).then((l) => (scS.push(l), l)),
+      acquireGlbBuffer(`${ct}sh`, { fetchFn: scB }).then((l) => (scS.push(l), l)),
+      acquireGlbBuffer(`${ct}sh`, { fetchFn: scB, signal: scC.signal }),
+    ];
+    (scC.abort(), await assert.rejects(pSc[3], ae), await tick(), assert.equal(scS.length, 2));
+    (scS[0].release(), await tick(), assert.equal(scS.length, 3));
+    const [lA1, lA2, lB] = await Promise.all(pSc.slice(0, 3));
+    assert.ok(lA2.buffer !== lB.buffer && new Uint8Array(lA1.buffer)[0] === 1);
+    (assert.equal(new Uint8Array(lB.buffer)[0], 2), lA2.release(), lB.release());
+    let [fc, fail] = [0, true];
+    globalThis.fetch = async (u) => {
+      fc += 1;
+      if (u.endsWith('err') && fail) return ((fail = false), { ok: false, status: 500 });
+      return okR(new ArrayBuffer(u.endsWith('ov') ? 65 << 20 : 4));
+    };
+    await assert.rejects(acquireGlbBuffer(`${ct}err`), /500/u);
+    const [eOk, c1, c2] = await Promise.allSettled([
+      acquireGlbBuffer(`${ct}err`),
+      acquireGlbBuffer(`${ct}co`, {
+        onProgress: (p) => p === 1 && hcC.abort(),
+        signal: hcC.signal,
+      }),
+      acquireGlbBuffer(`${ct}co`),
+    ]);
+    assert.ok(eOk.status === 'fulfilled' && c1.reason?.name === 'AbortError');
+    (assert.ok(c2.status === 'fulfilled' && fc === 3), eOk.value.release(), c2.value.release());
+    const pHold = await acquireGlbBuffer(`${ct}pin`);
+    const pOv = acquireGlbBuffer(`${ct}ov`).then((l) => (l.release(), l.buffer.byteLength));
+    (await tick(), pHold.release(), assert.equal(await pOv, 65 << 20));
+    (await acquireGlbBuffer(`${ct}after`)).release();
   } finally {
     globalThis.fetch = prevF;
   }
