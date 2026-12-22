@@ -33,9 +33,6 @@ interface RenderPassState {
   mip: number;
   readFbo: WebGLFramebuffer | null;
   drawFbo: WebGLFramebuffer | null;
-  hasExplicitRead: boolean;
-  hasExplicitDraw: boolean;
-  fboMutated: boolean;
   scissorTest: boolean;
   readonly scissorPx: THREE.Vector4;
   readonly viewportPx: THREE.Vector4;
@@ -46,12 +43,24 @@ interface RenderPassState {
   hasScene: boolean;
 }
 
+type PassStateBoundary = THREE.WebGLState;
+type RawBindFramebuffer = (target: number, framebuffer: WebGLFramebuffer | null) => boolean | void;
+
 interface PassStateTracker {
   readonly stack: RenderPassState[];
   depth: number;
   gen: number;
   canvas: EventTarget | null;
-  readonly onReset: () => void;
+  wrappedState: PassStateBoundary | null;
+  readFbo: WebGLFramebuffer | null;
+  drawFbo: WebGLFramebuffer | null;
+  readKnown: boolean;
+  drawKnown: boolean;
+  scissorTest: boolean;
+  readonly scissorPx: THREE.Vector4;
+  seedPending: boolean;
+  readonly onLost: () => void;
+  readonly onRestored: () => void;
 }
 
 interface TargetFboProps {
@@ -61,6 +70,7 @@ interface TargetFboProps {
 }
 
 const PASS_TRACKERS = new WeakMap<THREE.WebGLRenderer, PassStateTracker>();
+const WRAPPED_STATES = new WeakSet<object>();
 
 function createEmptyPassState(): RenderPassState {
   return {
@@ -69,9 +79,6 @@ function createEmptyPassState(): RenderPassState {
     mip: 0,
     readFbo: null,
     drawFbo: null,
-    hasExplicitRead: false,
-    hasExplicitDraw: false,
-    fboMutated: false,
     scissorTest: false,
     scissorPx: new THREE.Vector4(),
     viewportPx: new THREE.Vector4(),
@@ -81,6 +88,122 @@ function createEmptyPassState(): RenderPassState {
     background: null,
     hasScene: false,
   };
+}
+
+function seedTrackerFromGl(tracker: PassStateTracker, gl: WebGL2RenderingContext | null): void {
+  tracker.seedPending = false;
+  if (!gl || gl.isContextLost?.()) {
+    tracker.scissorTest = false;
+    tracker.scissorPx.set(0, 0, 0, 0);
+    tracker.readFbo = null;
+    tracker.drawFbo = null;
+    tracker.readKnown = false;
+    tracker.drawKnown = false;
+    return;
+  }
+  const box = gl.getParameter(gl.SCISSOR_BOX) as ArrayLike<number> | null;
+  if (box && box.length >= 4) {
+    tracker.scissorPx.set(box[0]!, box[1]!, box[2]!, box[3]!);
+  }
+  tracker.scissorTest = Boolean(gl.isEnabled(gl.SCISSOR_TEST));
+  if (typeof gl.READ_FRAMEBUFFER === 'number') {
+    tracker.readFbo =
+      (gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null) ?? null;
+    tracker.drawFbo =
+      (gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null) ?? null;
+    tracker.readKnown = true;
+    tracker.drawKnown = true;
+  }
+}
+
+function applyBindFramebuffer(
+  tracker: PassStateTracker,
+  gl: WebGL2RenderingContext | null,
+  origBind: RawBindFramebuffer,
+  target: number,
+  framebuffer: WebGLFramebuffer | null,
+): boolean {
+  if (!gl || typeof gl.READ_FRAMEBUFFER !== 'number') return Boolean(origBind(target, framebuffer));
+  if (target === gl.READ_FRAMEBUFFER) {
+    if (tracker.readKnown && tracker.readFbo === framebuffer) return false;
+    if (!origBind(target, framebuffer)) gl.bindFramebuffer(target, framebuffer);
+    tracker.readFbo = framebuffer;
+    tracker.readKnown = true;
+    return true;
+  }
+  if (target === gl.DRAW_FRAMEBUFFER) {
+    if (tracker.drawKnown && tracker.drawFbo === framebuffer) return false;
+    if (!origBind(target, framebuffer)) gl.bindFramebuffer(target, framebuffer);
+    tracker.drawFbo = framebuffer;
+    tracker.drawKnown = true;
+    return true;
+  }
+  if (target === gl.FRAMEBUFFER) {
+    const drawDiff = !tracker.drawKnown || tracker.drawFbo !== framebuffer;
+    const readDiff = !tracker.readKnown || tracker.readFbo !== framebuffer;
+    const bound = Boolean(origBind(target, framebuffer));
+    if (!bound && drawDiff) gl.bindFramebuffer(target, framebuffer);
+    else if (!bound && readDiff) gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
+    tracker.readFbo = framebuffer;
+    tracker.drawFbo = framebuffer;
+    tracker.readKnown = true;
+    tracker.drawKnown = true;
+    return bound || drawDiff;
+  }
+  return Boolean(origBind(target, framebuffer));
+}
+
+function syncStateBoundary(tracker: PassStateTracker, renderer: THREE.WebGLRenderer): void {
+  const gl = renderer.getContext?.() as WebGL2RenderingContext | null;
+  const state = renderer.state;
+  if (
+    state &&
+    typeof state.bindFramebuffer === 'function' &&
+    typeof state.scissor === 'function' &&
+    typeof state.setScissorTest === 'function' &&
+    tracker.wrappedState !== state &&
+    !WRAPPED_STATES.has(state)
+  ) {
+    const origEnable = state.enable.bind(state);
+    const origDisable = state.disable.bind(state);
+    const origBind: RawBindFramebuffer = state.bindFramebuffer.bind(state);
+    const origScissor = state.scissor.bind(state);
+    const origSetScissorTest = state.setScissorTest.bind(state);
+    const origReset = state.reset.bind(state);
+    state.enable = (capability: number): void => {
+      if (gl && capability === gl.SCISSOR_TEST) tracker.scissorTest = true;
+      origEnable(capability);
+    };
+    state.disable = (capability: number): void => {
+      if (gl && capability === gl.SCISSOR_TEST) tracker.scissorTest = false;
+      origDisable(capability);
+    };
+    state.bindFramebuffer = (target: number, framebuffer: WebGLFramebuffer | null): boolean =>
+      applyBindFramebuffer(tracker, gl, origBind, target, framebuffer);
+    state.scissor = (scissor: THREE.Vector4): void => {
+      tracker.scissorPx.copy(scissor);
+      origScissor(scissor);
+    };
+    state.setScissorTest = (enabled: boolean): void => {
+      const on = Boolean(enabled);
+      tracker.scissorTest = on;
+      origSetScissorTest(on);
+    };
+    state.reset = (): void => {
+      origReset();
+      tracker.scissorTest = false;
+      tracker.scissorPx.set(0, 0, gl?.canvas?.width ?? 0, gl?.canvas?.height ?? 0);
+      tracker.readFbo = null;
+      tracker.drawFbo = null;
+      tracker.readKnown = true;
+      tracker.drawKnown = true;
+      tracker.seedPending = false;
+    };
+    WRAPPED_STATES.add(state);
+    tracker.wrappedState = state;
+    tracker.seedPending = true;
+  }
+  if (tracker.seedPending) seedTrackerFromGl(tracker, gl);
 }
 
 function getPassTracker(renderer: THREE.WebGLRenderer): PassStateTracker {
@@ -96,21 +219,41 @@ function getPassTracker(renderer: THREE.WebGLRenderer): PassStateTracker {
       depth: 0,
       gen: 0,
       canvas: null,
-      onReset: () => {
+      wrappedState: null,
+      readFbo: null,
+      drawFbo: null,
+      readKnown: false,
+      drawKnown: false,
+      scissorTest: false,
+      scissorPx: new THREE.Vector4(),
+      seedPending: true,
+      onLost: () => {
         next.gen += 1;
         next.depth = 0;
+        next.readKnown = false;
+        next.drawKnown = false;
+        next.seedPending = true;
+      },
+      onRestored: () => {
+        next.gen += 1;
+        next.depth = 0;
+        next.readKnown = false;
+        next.drawKnown = false;
+        next.seedPending = true;
+        syncStateBoundary(next, renderer);
       },
     };
     PASS_TRACKERS.set(renderer, next);
     tracker = next;
   }
   if (tracker.canvas !== canvas) {
-    tracker.canvas?.removeEventListener('webglcontextlost', tracker.onReset);
-    tracker.canvas?.removeEventListener('webglcontextrestored', tracker.onReset);
+    tracker.canvas?.removeEventListener('webglcontextlost', tracker.onLost);
+    tracker.canvas?.removeEventListener('webglcontextrestored', tracker.onRestored);
     tracker.canvas = canvas;
-    canvas?.addEventListener('webglcontextlost', tracker.onReset);
-    canvas?.addEventListener('webglcontextrestored', tracker.onReset);
+    canvas?.addEventListener('webglcontextlost', tracker.onLost);
+    canvas?.addEventListener('webglcontextrestored', tracker.onRestored);
   }
+  syncStateBoundary(tracker, renderer);
   return tracker;
 }
 
@@ -167,46 +310,14 @@ function capturePassState(
   slot: RenderPassState,
   scene?: THREE.Scene | null,
 ): void {
-  const target = renderer.getRenderTarget();
-  const face = renderer.getActiveCubeFace();
-  const mip = renderer.getActiveMipmapLevel();
-  const parent = tracker.depth > 0 ? tracker.stack[tracker.depth - 1] : undefined;
-  slot.target = target;
-  slot.face = face;
-  slot.mip = mip;
-  const sameParentTarget =
-    parent !== undefined && parent.target === target && parent.face === face && parent.mip === mip;
-  slot.fboMutated = false;
-  if (sameParentTarget && parent.hasExplicitDraw) {
-    slot.drawFbo = parent.drawFbo;
-    slot.hasExplicitDraw = true;
-  } else if (target !== null && mip !== 0) {
-    // Three routes mip > 0 renders through an internal _scratchFramebuffer; restore via setRenderTarget.
-    slot.drawFbo = null;
-    slot.hasExplicitDraw = false;
-  } else {
-    slot.drawFbo = resolveTargetFramebuffer(renderer, target, face, mip);
-    slot.hasExplicitDraw = target === null || slot.drawFbo !== null;
-  }
-  if (sameParentTarget && parent.hasExplicitRead) {
-    slot.readFbo = parent.readFbo;
-    slot.hasExplicitRead = true;
-  } else if (target !== null && mip !== 0) {
-    slot.readFbo = null;
-    slot.hasExplicitRead = false;
-  } else {
-    // In WebGL2, Three's setRenderTarget binds gl.FRAMEBUFFER, setting both DRAW and READ to the same FBO.
-    slot.readFbo = slot.drawFbo;
-    slot.hasExplicitRead = slot.hasExplicitDraw;
-  }
+  slot.target = renderer.getRenderTarget();
+  slot.face = renderer.getActiveCubeFace();
+  slot.mip = renderer.getActiveMipmapLevel();
+  slot.readFbo = tracker.readFbo;
+  slot.drawFbo = tracker.drawFbo;
   renderer.getCurrentViewport(slot.viewportPx);
-  if (target) {
-    slot.scissorTest = target.scissorTest;
-    slot.scissorPx.copy(target.scissor);
-  } else {
-    slot.scissorTest = renderer.getScissorTest();
-    renderer.getScissor(slot.scissorPx).multiplyScalar(renderer.getPixelRatio()).floor();
-  }
+  slot.scissorTest = tracker.scissorTest;
+  slot.scissorPx.copy(tracker.scissorPx);
   slot.autoClear = renderer.autoClear;
   slot.toneMapping = renderer.toneMapping;
   slot.toneMappingExposure = renderer.toneMappingExposure;
@@ -224,34 +335,19 @@ function restorePassState(
   renderer.autoClear = slot.autoClear;
   renderer.toneMapping = slot.toneMapping;
   renderer.toneMappingExposure = slot.toneMappingExposure;
-  let reboundFramebuffer = false;
   const targetChanged =
     renderer.getRenderTarget() !== slot.target ||
     renderer.getActiveCubeFace() !== slot.face ||
     renderer.getActiveMipmapLevel() !== slot.mip;
-  if (targetChanged || (slot.fboMutated && slot.target !== null && !slot.hasExplicitDraw)) {
-    if (gl && typeof gl.READ_FRAMEBUFFER === 'number' && !slot.hasExplicitRead) {
-      // Clear Three's stale READ cache before setRenderTarget binds gl.FRAMEBUFFER to _scratchFramebuffer.
-      renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
-    }
+  if (targetChanged) {
     renderer.setRenderTarget(slot.target, slot.face, slot.mip);
-    reboundFramebuffer = true;
   }
   renderer.state.viewport(slot.viewportPx);
   renderer.state.scissor(slot.scissorPx);
   renderer.state.setScissorTest(slot.scissorTest);
   if (gl && typeof gl.READ_FRAMEBUFFER === 'number') {
-    if (slot.hasExplicitDraw) {
-      renderer.state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, slot.drawFbo);
-    }
-    if (slot.hasExplicitRead) {
-      // Three's state cache does not track gl.FRAMEBUFFER clobbering READ_FRAMEBUFFER in WebGL2.
-      if (reboundFramebuffer && slot.readFbo !== slot.drawFbo) {
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, slot.readFbo);
-      } else {
-        renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, slot.readFbo);
-      }
-    }
+    renderer.state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, slot.drawFbo);
+    renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, slot.readFbo);
   }
   slot.target = null;
   slot.background = null;
@@ -261,8 +357,8 @@ function restorePassState(
 
 /**
  * Threads exact render-pass state (target, face, mip, viewport, device-pixel scissor,
- * READ/DRAW bindings, toneMapping, exposure, autoClear, background) using Three cached
- * state with zero synchronous GL queries and guaranteed `finally` restoration.
+ * READ/DRAW bindings, toneMapping, exposure, autoClear, background) through the
+ * renderer-scoped state boundary with zero per-frame GL queries and guaranteed `finally` restore.
  */
 export function withRenderPassState<T>(
   renderer: THREE.WebGLRenderer,
@@ -296,7 +392,7 @@ export function withRenderPassState<T>(
   }
 }
 
-/** Runs an unscissored WebGL2 READ/DRAW framebuffer blit while keeping Three's state cache coherent. */
+/** Runs an unscissored WebGL2 READ/DRAW framebuffer blit via the shared state boundary. */
 export function withDepthBlitState<T>(
   renderer: THREE.WebGLRenderer,
   gl: WebGL2RenderingContext,
@@ -305,28 +401,10 @@ export function withDepthBlitState<T>(
   fn: () => T,
 ): T {
   return withRenderPassState(renderer, () => {
-    const tracker = getPassTracker(renderer);
-    const active = tracker.stack[tracker.depth - 1]!;
-    const savedRead = active.readFbo;
-    const savedDraw = active.drawFbo;
-    const savedHasRead = active.hasExplicitRead;
-    const savedHasDraw = active.hasExplicitDraw;
-    active.readFbo = readFbo;
-    active.drawFbo = drawFbo;
-    active.hasExplicitRead = true;
-    active.hasExplicitDraw = true;
-    active.fboMutated = true;
     renderer.state.setScissorTest(false);
     renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, readFbo);
     renderer.state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, drawFbo);
-    try {
-      return fn();
-    } finally {
-      active.readFbo = savedRead;
-      active.drawFbo = savedDraw;
-      active.hasExplicitRead = savedHasRead;
-      active.hasExplicitDraw = savedHasDraw;
-    }
+    return fn();
   });
 }
 
