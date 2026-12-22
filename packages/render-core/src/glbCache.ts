@@ -7,7 +7,6 @@ import {
   isSharedTexture,
   prepareAshfoxTemplate,
   registerSharedTextures,
-  trackSharedTextureUrlQuery,
 } from '../../../packages/library/sdk/three/adapters/v185';
 
 const sharedLoader = registerSharedTextures(new GLTFLoader());
@@ -64,15 +63,19 @@ const resolveResourcePath = (src: string): string => {
   }
 };
 
-const createScopedLoader = (search: string, resolveUrl?: (url: string) => string): GLTFLoader => {
-  if (!search && !resolveUrl) return sharedLoader;
+const createScopedLoader = (
+  search: string,
+  resolveUrl?: (url: string) => string,
+  fetchFn?: typeof fetch,
+): GLTFLoader => {
+  if (!search && !resolveUrl && !fetchFn) return sharedLoader;
   const manager = new LoadingManager();
   manager.setURLModifier((url) => {
     const mapped = resolveUrl ? resolveUrl(url) : url;
     if (mapped !== url) return mapped;
     return /^(blob:|data:)/i.test(url) || url.includes('?') ? url : `${url}${search}`;
   });
-  return registerSharedTextures(new GLTFLoader(manager));
+  return registerSharedTextures(new GLTFLoader(manager), { fetchFn, query: search });
 };
 
 /** Parses a cached GLB zero-copy with shared textures, Meshopt workers, and scene prep. */
@@ -99,7 +102,6 @@ export const loadGlbFromCache = async (
 ): Promise<GLTF> => {
   const search = searchOf(src);
   const resourcePath = resolveResourcePath(src);
-  trackSharedTextureUrlQuery(`${resourcePath}${search}`);
   const { buffer, release: releaseBuffer } = await acquireGlbBuffer(src, {
     onProgress,
     signal,
@@ -119,7 +121,7 @@ export const loadGlbFromCache = async (
       const cleanup = await prepareBuffer(buffer, resourcePath, signal, isTextureLive);
       if (typeof cleanup === 'function') releasePrepared = cleanup;
     }
-    const loader = await attachMeshoptDecoder(createScopedLoader(search, resolveUrl));
+    const loader = await attachMeshoptDecoder(createScopedLoader(search, resolveUrl, fetchFn));
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     const gltf = await loader.parseAsync(buffer, resourcePath);
     trackLiveSharedTextures(gltf.scene);
