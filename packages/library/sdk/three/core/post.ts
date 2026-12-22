@@ -36,6 +36,48 @@ import {
 
 export type { PostFrameStats, PostRenderOptions } from './post/config';
 
+const prewarmObjectIds = new WeakMap<object, number>();
+let nextPrewarmObjectId = 1;
+const prewarmId = (value: object | undefined): number => {
+  if (!value) return 0;
+  let id = prewarmObjectIds.get(value);
+  if (id === undefined) {
+    id = nextPrewarmObjectId++;
+    prewarmObjectIds.set(value, id);
+  }
+  return id;
+};
+
+const isDescendantOf = (ancestor: THREE.Object3D, node: THREE.Object3D | undefined): boolean => {
+  let cur: THREE.Object3D | null = node ?? null;
+  while (cur) {
+    if (cur === ancestor) return true;
+    cur = cur.parent;
+  }
+  return false;
+};
+
+const rendererCanvasOf = (renderer: THREE.WebGLRenderer): EventTarget | undefined => {
+  const dom = (renderer as { domElement?: unknown }).domElement;
+  return dom && typeof (dom as EventTarget).addEventListener === 'function'
+    ? (dom as EventTarget)
+    : undefined;
+};
+
+interface PrewarmSlot {
+  key: string;
+  gen: number;
+  promise: Promise<void> | null;
+}
+
+const makePrewarmSlot = (): PrewarmSlot => ({ key: '', gen: 0, promise: null });
+const resetPrewarmSlot = (slot: PrewarmSlot): void => {
+  if (!slot.promise && !slot.key) return;
+  slot.gen += 1;
+  slot.key = '';
+  slot.promise = null;
+};
+
 /** Reusable zero-alloc-per-frame Look C post graph for Three.js WebGL2. */
 export class AshfoxPostGraph {
   private readonly pipe: PostPipeline;
@@ -69,9 +111,22 @@ export class AshfoxPostGraph {
   private lastValidEv = Number.NaN;
   private lastSurfaceWetness = 0;
   private lastPuddleCoverage = 0;
-  private prewarmPromise: Promise<void> | null = null;
-  private prewarmKey = '';
-  private prewarmGen = 0;
+  private readonly prewarmSun = makePrewarmSlot();
+  private readonly prewarmWeather = makePrewarmSlot();
+  private readonly prewarmPoint = makePrewarmSlot();
+  private prewarmCtxGen = 0;
+  private prewarmCtxLost = false;
+  private prewarmLastGl: unknown;
+  private prewarmCanvas?: EventTarget;
+  private prewarmWeatherGroup?: THREE.Object3D;
+  private readonly onPrewarmLost = (): void => {
+    this.prewarmCtxLost = true;
+    this.invalidatePrewarm(true);
+  };
+  private readonly onPrewarmRestored = (): void => {
+    this.prewarmCtxLost = false;
+    this.invalidatePrewarm(true);
+  };
   private stats: PostFrameStats;
 
   constructor(
@@ -101,6 +156,7 @@ export class AshfoxPostGraph {
   setTier(tier: LookQualityTier): void {
     if (this.tier === tier) return;
     this.tier = tier;
+    this.invalidatePrewarm(false);
     this.pipe.targets.release();
     uniformsOf(this.pipe.mats.composite).uEmissiveTex!.value = this.pipe.emptyEmissiveTex;
     this.resetHistory();
@@ -451,7 +507,7 @@ export class AshfoxPostGraph {
         options,
       ),
     );
-    void this.prewarm(scene, camera, options);
+    void this.prewarm(scene, camera, options).catch(() => undefined);
   }
 
   private renderWithState(
@@ -580,15 +636,88 @@ export class AshfoxPostGraph {
     }
   }
 
+  private invalidatePrewarm(bumpCtx: boolean): void {
+    resetPrewarmSlot(this.prewarmSun);
+    resetPrewarmSlot(this.prewarmWeather);
+    resetPrewarmSlot(this.prewarmPoint);
+    if (bumpCtx) this.prewarmCtxGen += 1;
+  }
+
+  private runPrewarmSlot(
+    slot: PrewarmSlot,
+    key: string,
+    ctxGen: number,
+    start: () => Promise<void>,
+  ): Promise<void> {
+    if (slot.promise && slot.key === key) return slot.promise;
+    const gen = (slot.gen += 1);
+    slot.key = key;
+    slot.promise = null;
+    const pending = start().then(
+      () => undefined,
+      (err: unknown) => {
+        if (slot.gen === gen && slot.key === key) {
+          slot.promise = null;
+          slot.key = '';
+        }
+        if (
+          !this.disposed &&
+          slot.gen === gen &&
+          this.prewarmCtxGen === ctxGen &&
+          !this.syncPrewarmContext()
+        ) {
+          throw err;
+        }
+      },
+    );
+    slot.promise = pending;
+    return pending;
+  }
+
+  private syncPrewarmContext(): boolean {
+    const canvas = rendererCanvasOf(this.renderer);
+    if (canvas !== this.prewarmCanvas) {
+      this.prewarmCanvas?.removeEventListener('webglcontextlost', this.onPrewarmLost);
+      this.prewarmCanvas?.removeEventListener('webglcontextrestored', this.onPrewarmRestored);
+      this.prewarmCanvas = canvas;
+      canvas?.addEventListener('webglcontextlost', this.onPrewarmLost);
+      canvas?.addEventListener('webglcontextrestored', this.onPrewarmRestored);
+    }
+    const gl = typeof this.renderer.getContext === 'function' ? this.renderer.getContext() : null;
+    const glLost = Boolean(gl?.isContextLost?.());
+    if (glLost) {
+      if (!this.prewarmCtxLost || (this.prewarmLastGl !== undefined && gl !== this.prewarmLastGl)) {
+        this.invalidatePrewarm(true);
+      }
+      this.prewarmCtxLost = true;
+      this.prewarmLastGl = gl;
+      return true;
+    }
+    if (this.prewarmCtxLost || (this.prewarmLastGl !== undefined && gl !== this.prewarmLastGl)) {
+      this.prewarmCtxLost = false;
+      this.invalidatePrewarm(true);
+    }
+    this.prewarmLastGl = gl;
+    return false;
+  }
+
+  private findWeatherGroup(scene: THREE.Scene): THREE.Object3D | undefined {
+    const cached = this.prewarmWeatherGroup;
+    const group =
+      cached && cached.name === 'ashfoxWorldWeather' && isDescendantOf(scene, cached)
+        ? cached
+        : scene.getObjectByName('ashfoxWorldWeather');
+    this.prewarmWeatherGroup = group;
+    return group;
+  }
+
   /** Deduplicated async prewarm of sun visibility, weather, and point-shadow shader variants. */
   prewarm(
     scene: THREE.Scene,
     camera: THREE.PerspectiveCamera,
     options?: PostRenderOptions,
   ): Promise<void> {
-    if (this.disposed) return Promise.resolve();
-    const gl = typeof this.renderer.getContext === 'function' ? this.renderer.getContext() : null;
-    if (gl?.isContextLost?.()) return Promise.resolve();
+    if (this.disposed || this.syncPrewarmContext()) return Promise.resolve();
     const size = this.renderer.getDrawingBufferSize(this.pipe.texelTmp);
     const w = Math.max(1, Math.floor(size.x));
     const h = Math.max(1, Math.floor(size.y));
@@ -596,22 +725,12 @@ export class AshfoxPostGraph {
       options?.producers ??
       (scene.userData as { __ashfoxPhase2Producers?: Phase2ProducerBundle })
         .__ashfoxPhase2Producers;
-    const key = `${scene.uuid}|${this.tier}|${w}x${h}|${scene.fog ? 1 : 0}|${this.renderer.shadowMap.enabled ? 1 : 0}`;
-    if (this.prewarmPromise && this.prewarmKey === key) return this.prewarmPromise;
-    const gen = (this.prewarmGen += 1);
-    const tasks: Promise<void>[] = [];
-    const sun =
-      producers && !producers.isDisposed()
-        ? (producers.sunVisibility as
-            | {
-                prewarm?: (r: THREE.WebGLRenderer, width: number, height: number) => Promise<void>;
-              }
-            | undefined)
-        : undefined;
-    if (sun?.prewarm) tasks.push(sun.prewarm(this.renderer, w, h));
-    const weatherGroup = scene.getObjectByName('ashfoxWorldWeather');
+    const liveProducers = producers && !producers.isDisposed() ? producers : undefined;
+    const sun = liveProducers?.sunVisibility as
+      | { prewarm?: (r: THREE.WebGLRenderer, width: number, height: number) => Promise<void> }
+      | undefined;
     const weatherHook = (
-      weatherGroup?.userData as
+      this.findWeatherGroup(scene)?.userData as
         | {
             __ashfoxWeatherPrewarm?: (
               r: THREE.WebGLRenderer,
@@ -621,18 +740,6 @@ export class AshfoxPostGraph {
           }
         | undefined
     )?.__ashfoxWeatherPrewarm;
-    if (weatherHook) {
-      this.ensureTargets(w, h);
-      const sceneTarget = this.pipe.targets.scene;
-      tasks.push(
-        withRenderPassState(this.renderer, () => {
-          this.renderer.toneMapping = THREE.NoToneMapping;
-          this.renderer.toneMappingExposure = 1;
-          if (sceneTarget) this.renderer.setRenderTarget(sceneTarget);
-          return weatherHook(this.renderer, camera, scene);
-        }),
-      );
-    }
     const pointShadowHook = (
       scene.userData as
         | {
@@ -640,17 +747,51 @@ export class AshfoxPostGraph {
           }
         | undefined
     )?.__ashfoxPointShadowPrewarm;
-    if (pointShadowHook) tasks.push(pointShadowHook(this.renderer, camera));
+    const fogVariant = scene.fog ? (scene.fog instanceof THREE.FogExp2 ? 2 : 1) : 0;
+    const shadowVariant = this.renderer.shadowMap.enabled ? this.renderer.shadowMap.type : -1;
+    const revDepth = this.renderer.capabilities?.reversedDepthBuffer ? 1 : 0;
+    const ctxGen = this.prewarmCtxGen;
+    const baseKey = `${ctxGen}|${scene.uuid}|${this.tier}|${w}x${h}|${fogVariant}|${shadowVariant}|${revDepth}`;
+    const tasks: Promise<void>[] = [];
+    if (sun?.prewarm) {
+      const sunKey = `${baseKey}|${prewarmId(liveProducers)}|${prewarmId(sun)}|${prewarmId(sun.prewarm)}`;
+      tasks.push(
+        this.runPrewarmSlot(this.prewarmSun, sunKey, ctxGen, () =>
+          sun.prewarm!(this.renderer, w, h),
+        ),
+      );
+    } else {
+      resetPrewarmSlot(this.prewarmSun);
+    }
+    if (weatherHook) {
+      const weatherKey = `${baseKey}|${prewarmId(weatherHook)}`;
+      tasks.push(
+        this.runPrewarmSlot(this.prewarmWeather, weatherKey, ctxGen, () => {
+          this.ensureTargets(w, h);
+          const sceneTarget = this.pipe.targets.scene;
+          return withRenderPassState(this.renderer, () => {
+            this.renderer.toneMapping = THREE.NoToneMapping;
+            this.renderer.toneMappingExposure = 1;
+            if (sceneTarget) this.renderer.setRenderTarget(sceneTarget);
+            return weatherHook(this.renderer, camera, scene);
+          });
+        }),
+      );
+    } else {
+      resetPrewarmSlot(this.prewarmWeather);
+    }
+    if (pointShadowHook) {
+      const pointKey = `${baseKey}|${prewarmId(pointShadowHook)}`;
+      tasks.push(
+        this.runPrewarmSlot(this.prewarmPoint, pointKey, ctxGen, () =>
+          pointShadowHook(this.renderer, camera),
+        ),
+      );
+    } else {
+      resetPrewarmSlot(this.prewarmPoint);
+    }
     if (tasks.length === 0) return Promise.resolve();
-    this.prewarmKey = key;
-    const pending = Promise.all(tasks).then(
-      () => undefined,
-      () => {
-        if (this.prewarmGen === gen && this.prewarmKey === key) this.prewarmPromise = null;
-      },
-    );
-    this.prewarmPromise = pending;
-    return pending;
+    return tasks.length === 1 ? tasks[0]! : Promise.all(tasks).then(() => undefined);
   }
 
   private bindSoftParticleDepth(
@@ -696,9 +837,11 @@ export class AshfoxPostGraph {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.prewarmGen += 1;
-    this.prewarmPromise = null;
-    this.prewarmKey = '';
+    this.prewarmCanvas?.removeEventListener('webglcontextlost', this.onPrewarmLost);
+    this.prewarmCanvas?.removeEventListener('webglcontextrestored', this.onPrewarmRestored);
+    this.prewarmCanvas = undefined;
+    this.prewarmWeatherGroup = undefined;
+    this.invalidatePrewarm(true);
     this.continuationDepth.dispose();
     this.pipe.dispose();
   }

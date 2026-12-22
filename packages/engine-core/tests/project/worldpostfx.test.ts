@@ -33,7 +33,9 @@ import { registerTest } from '../support/pending';
 const BROWSER_SKY = `
 import * as THREE from 'three';
 import { renderSky, skyModes } from './skypixels';
-import { AshfoxPostGraph, createWorldLighting, withRenderState } from '../../../library/sdk/three/adapters/v185';
+import { AshfoxPostGraph, createWorldLighting, createWorldWeatherController, withRenderState } from '../../../library/sdk/three/adapters/v185';
+import { createWorldPointShadows } from '../../../library/sdk/three/core/worldPointShadows';
+import { WetnessController } from '../../../library/sdk/spec/wetness';
 import { PostGbufferPass } from '../../../library/sdk/three/core/postGbuffer';
 import {
   createPhase2FrameController,
@@ -685,6 +687,90 @@ export async function run() {
   };
   const a1Probe = { ramp: [a1Read(0.18, 0, 'final'), a1Read(1, 0, 'final'), a1Read(16, 0, 'final')], bl: [a1Read(0.95, 0, 'bloom'), a1Read(0.48, 1, 'bloom'), a1Read(2, 0, 'bloom')], aoStaticOff: !postGlsl.includes('ao * mat.a'), slOnce: !((graph as any).pipe.screenLighting.applyMat.fragmentShader as string).includes('contactVis / max(macroAo'), bloomSamplers: progSamplers((graph as any).pipe.mats.bloomExtract) };
   a1Geo.dispose(); a1M.dispose();
+  // #3512: prewarm write masks, retired cube ownership, producer/hook generation, loss/restore & budgets.
+  const pwRes = await (async () => {
+    const oComp = renderer.compileAsync.bind(renderer), oRen = renderer.render.bind(renderer), oSetRt = renderer.setRenderTarget.bind(renderer), oFbo = gl.createFramebuffer.bind(gl), oTex = gl.texImage2D.bind(gl);
+    const [oGet, oEn, oChk] = [gl.getParameter.bind(gl), gl.isEnabled.bind(gl), gl.checkFramebufferStatus.bind(gl)], prevSm = [renderer.shadowMap.enabled, renderer.shadowMap.type] as const;
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.BasicShadowMap;
+    const mkP = (budget: number) => {
+      const sc = new THREE.Scene(), pl = new THREE.PointLight(0xffffff, 80, 20), geo = new THREE.BoxGeometry(1, 2, 2), mat = new THREE.MeshStandardMaterial(); pl.shadow.mapSize.set(32, 32);
+      const a = new THREE.Mesh(geo, mat), b = new THREE.Mesh(geo, mat); a.castShadow = b.castShadow = true; a.position.set(1.2, 0, 0); b.position.set(2.4, 0, 0); sc.add(pl, a, b);
+      const ctrl = createWorldPointShadows(budget); ctrl.attach(sc); ctrl.select(pl, true); ctrl.advance(); ctrl.renderShadows(renderer, sc, cam);
+      return { sc, pl, a, geo, mat, ctrl, cube: pl.shadow.map as THREE.WebGLCubeRenderTarget, hook: sc.userData.__ashfoxPointShadowPrewarm as (r: THREE.WebGLRenderer, c: THREE.Camera) => Promise<void> };
+    };
+    const [p1, p2, p3] = [mkP(1), mkP(6), mkP(1)];
+    const pRt = new THREE.WebGLRenderTarget(1, 1), pBuf = new Uint8Array(4), pR = new THREE.ShaderMaterial({ uniforms: { uC: { value: p1.cube.depthTexture } }, vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: 'uniform samplerCube uC; void main(){float d=textureCube(uC,vec3(1.,0.,0.)).r;gl_FragColor=vec4(d,d,d,1.);}' });
+    const pRS = new THREE.Scene().add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), pR)), pRC = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const readF0 = (c: THREE.WebGLCubeRenderTarget) => (pR.uniforms.uC!.value = c.depthTexture, oSetRt(pRt), oRen(pRS, pRC), renderer.readRenderTargetPixels(pRt, 0, 0, 1, 1, pBuf), oSetRt(null), pBuf[0]!);
+    oSetRt(p1.cube, 0); gl.clearBufferfv(gl.DEPTH, 0, [0.99]); const f0Before = readF0(p1.cube); await p1.hook(renderer, cam); const f0AfterWarm = readF0(p1.cube);
+    renderer.compileAsync = async () => {}; renderer.render = () => { throw new Error('warm-p'); };
+    let pThrew = false; try { await p2.hook(renderer, cam); } catch { pThrew = true; }
+    renderer.render = oRen; renderer.compileAsync = oComp; p2.a.position.set(1.25, 0, 0); p2.ctrl.advance(); oSetRt(p2.cube, 0); gl.clearBufferfv(gl.DEPTH, 0, [0.99]); p2.ctrl.renderShadows(renderer, p2.sc, cam); const f0AfterNorm = readF0(p2.cube);
+    let resComp: (() => void) | undefined; renderer.compileAsync = () => new Promise<void>((res) => { resComp = res; });
+    const lp = p3.hook(renderer, cam); p3.ctrl.replaceSource(p3.pl);
+    let deadBinds = 0, deadAllocs = 0, deadDraws = 0;
+    renderer.setRenderTarget = ((t: unknown, f?: number, m?: number) => (t === p3.cube && (deadBinds += 1), oSetRt(t as THREE.WebGLRenderTarget | null, f, m))) as never;
+    gl.createFramebuffer = () => (deadAllocs += 1, oFbo()); gl.texImage2D = ((...a: unknown[]) => (deadAllocs += 1, (oTex as (...x: unknown[]) => unknown)(...a))) as never;
+    renderer.render = ((sc: THREE.Scene, cm: THREE.Camera) => (renderer.getRenderTarget() === p3.cube && (deadDraws += 1), oRen(sc, cm))) as never;
+    resComp?.(); await lp; const deadHas = renderer.properties.has(p3.cube);
+    renderer.setRenderTarget = oSetRt; gl.createFramebuffer = oFbo; gl.texImage2D = oTex; renderer.render = oRen; renderer.compileAsync = oComp;
+    for (const p of [p1, p2, p3]) { p.ctrl.dispose(); p.pl.dispose(); p.geo.dispose(); p.mat.dispose(); } pR.dispose(); pRt.dispose();
+    const wSc = new THREE.Scene(), wRoot = new THREE.Group(), wet = new WetnessController({ rainIntensity: 1, surfaceWetness: 1, puddleCoverage: 1 }), wCam = new THREE.PerspectiveCamera(60, 1, 0.1, 50);
+    wSc.add(wRoot); wCam.position.set(0, 0, 1); wCam.lookAt(0, 0, -10); wCam.updateMatrixWorld(true);
+    const wCtrl = createWorldWeatherController(wRoot, { wetness: wet, quality: 'high' }); wCtrl.update(0.1, 'night', { x: 0, z: 0 }, wCam, new THREE.Color(1, 1, 1), 'rain');
+    const wMat = (wCtrl.group.getObjectByName('ashfoxWorldWeather_precip') as THREE.Mesh).material as THREE.ShaderMaterial, wRt = new THREE.WebGLRenderTarget(16, 16), wPx = new Uint8Array(1024);
+    (wMat.uniforms.uVolumeOrigin!.value as THREE.Vector3).set(-5, -5, -15); (wMat.uniforms.uVolumeSize!.value as THREE.Vector3).set(10, 10, 10); (wMat.uniforms.uSize!.value as THREE.Vector2).set(40, 40); wMat.uniforms.uMode!.value = wMat.uniforms.uAlpha!.value = wMat.uniforms.uIntensity!.value = 1;
+    const wClear = () => (oSetRt(wRt), renderer.setClearColor(new THREE.Color(0.5, 0.125, 0.25), 1), renderer.clear(true, true, false));
+    const wDiff = (ref: number[]) => { oSetRt(wRt); renderer.readRenderTargetPixels(wRt, 0, 0, 16, 16, wPx); let n = 0; for (let i = 0; i < wPx.length; i += 4) if (wPx[i] !== ref[0] || wPx[i + 1] !== ref[1] || wPx[i + 2] !== ref[2]) n += 1; return n; };
+    wClear(); renderer.readRenderTargetPixels(wRt, 0, 0, 16, 16, wPx); const wRef = [wPx[0]!, wPx[1]!, wPx[2]!];
+    renderer.autoClear = false; oSetRt(wRt); oRen(wSc, wCam); renderer.autoClear = true; const wNormChanged = wDiff(wRef);
+    wClear(); oSetRt(wRt); await wCtrl.prewarm(renderer, wCam, wSc); const wWarmChanged = wDiff(wRef);
+    const wCtrl2 = createWorldWeatherController(new THREE.Group(), { wetness: wet, quality: 'high' }); wCtrl2.update(0.1, 'night', { x: 0, z: 0 }, wCam, new THREE.Color(1, 1, 1), 'rain');
+    renderer.compileAsync = async () => {}; renderer.render = () => { throw new Error('warm-w'); };
+    let wThrew = false; try { oSetRt(wRt); await wCtrl2.prewarm(renderer, wCam, wSc); } catch { wThrew = true; }
+    renderer.render = oRen; renderer.compileAsync = oComp;
+    let wc = 0, rejW: ((e: Error) => void) | undefined, wCompErr = '';
+    renderer.compileAsync = () => (++wc === 1 ? Promise.reject(new Error('comp-w')) : wc === 2 ? new Promise<void>((_, r) => { rejW = r; }) : Promise.resolve());
+    try { await wCtrl2.prewarm(renderer, wCam, wSc); } catch (e) { wCompErr = (e as Error).message; }
+    const wStaleP = wCtrl2.prewarm(renderer, wCam, wSc);
+    renderer.shadowMap.type = THREE.PCFShadowMap; await wCtrl2.prewarm(renderer, wCam, wSc);
+    rejW?.(new Error('stale-w')); await wStaleP; await wCtrl2.prewarm(renderer, wCam, wSc);
+    renderer.shadowMap.type = THREE.BasicShadowMap; renderer.compileAsync = oComp; oSetRt(null);
+    const wMat2 = (wCtrl2.group.getObjectByName('ashfoxWorldWeather_precip') as THREE.Mesh).material as THREE.ShaderMaterial;
+    const wMaskOk = wMat.colorWrite && !wMat.depthWrite, wThrowOk = wThrew && wMat2.colorWrite && !wMat2.depthWrite && wCompErr === 'comp-w' && wc === 3;
+    wCtrl2.dispose(); wCtrl.dispose(); wRt.dispose();
+    // 3. Post prewarm identity (A->B, C->D pending, dedup, late hooks, reject retry, simulated loss, real restore & hot GL=0).
+    const pg = new AshfoxPostGraph(renderer, 'high'), pgSc = new THREE.Scene().add(new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color: 0x444444 })));
+    const mkProd = (fn: () => Promise<void>) => ({ ids: ['sunVisibility'], giUniforms: { uAshfoxGiReady: { value: 0 }, uAshfoxGiPacked: { value: null } }, isDisposed: () => false, setTier() {}, onInvalidate() {}, updateAtmosphere() {}, syncGi() {}, syncSun() {}, trackWaterMaterials() {}, consumeSsrHandoff: () => ({ texture: null, weight: 0 }), setSsrHandoff() {}, dispose() {}, sunVisibility: { prewarm: fn, uniforms: { uAshfoxSunVisReady: { value: 0 }, uAshfoxSunVisDir: { value: new THREE.Vector4() }, uAshfoxShaftParams: { value: new THREE.Vector4() } } } });
+    const hits: string[] = []; let resC: (() => void) | undefined, resD: (() => void) | undefined, failOnce = true;
+    const [pA, pB, pC, pD, pE] = [mkProd(async () => { hits.push('A'); }), mkProd(async () => { hits.push('B'); }), mkProd(() => new Promise<void>((res) => { hits.push('C'); resC = res; })), mkProd(() => new Promise<void>((res) => { hits.push('D'); resD = res; })), mkProd(async () => { hits.push('E'); if (failOnce) { failOnce = false; throw new Error('boom-E'); } })];
+    await pg.prewarm(pgSc, cam, { producers: pA as never }); await pg.prewarm(pgSc, cam, { producers: pA as never });
+    await pg.prewarm(pgSc, cam, { producers: pB as never }); await pg.prewarm(pgSc, cam, { producers: pB as never });
+    const prC = pg.prewarm(pgSc, cam, { producers: pC as never }), prD = pg.prewarm(pgSc, cam, { producers: pD as never }); resC?.(); await prC; resD?.(); await prD;
+    const lateW = new THREE.Group(); lateW.name = 'ashfoxWorldWeather'; lateW.userData.__ashfoxWeatherPrewarm = async () => { hits.push('W'); };
+    pgSc.add(lateW); pgSc.userData.__ashfoxPointShadowPrewarm = async () => { hits.push('P'); };
+    await pg.prewarm(pgSc, cam, { producers: pD as never }); await pg.prewarm(pgSc, cam, { producers: pD as never });
+    let eErr = ''; try { await pg.prewarm(pgSc, cam, { producers: pE as never }); } catch (e) { eErr = (e as Error).message; }
+    await pg.prewarm(pgSc, cam, { producers: pE as never });
+    const oLost = gl.isContextLost.bind(gl); gl.isContextLost = () => true; await pg.prewarm(pgSc, cam, { producers: pE as never }); gl.isContextLost = oLost;
+    await pg.prewarm(pgSc, cam, { producers: pE as never });
+    let warmComp = 0, hotGets = 0, hotEn = 0, hotChk = 0; renderer.compileAsync = async () => { warmComp += 1; };
+    gl.getParameter = ((p: number) => (hotGets += 1, oGet(p))) as never; gl.isEnabled = ((c: number) => (hotEn += 1, oEn(c))) as never; gl.checkFramebufferStatus = ((t: number) => (hotChk += 1, oChk(t))) as never;
+    pg.render(pgSc, cam, { producers: pE as never, cameraCut: true }); await pg.prewarm(pgSc, cam, { producers: pE as never });
+    gl.getParameter = oGet; gl.isEnabled = oEn; gl.checkFramebufferStatus = oChk; renderer.compileAsync = oComp; pg.dispose();
+    const r2 = new THREE.WebGLRenderer({ antialias: false }); r2.setSize(16, 16);
+    const ext = r2.getContext().getExtension('WEBGL_lose_context'), pg2 = new AshfoxPostGraph(r2, 'high'), pgSc2 = new THREE.Scene();
+    let realHits = 0; const pRe = mkProd(async () => { realHits += 1; }); await pg2.prewarm(pgSc2, cam, { producers: pRe as never });
+    let realOk = realHits === 1;
+    if (ext) {
+      const lostP = new Promise<void>((res) => r2.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); res(); }, { once: true }));
+      const restP = new Promise<void>((res) => r2.domElement.addEventListener('webglcontextrestored', () => res(), { once: true }));
+      ext.loseContext(); await lostP; setTimeout(() => ext.restoreContext(), 10); await restP;
+      await pg2.prewarm(pgSc2, cam, { producers: pRe as never }); realOk = realHits === 2;
+    }
+    pg2.dispose(); r2.dispose(); renderer.shadowMap.enabled = prevSm[0]; renderer.shadowMap.type = prevSm[1]; oSetRt(null);
+    return [f0AfterWarm === f0Before && f0AfterNorm < f0Before && pThrew, [deadBinds, deadAllocs, deadDraws, deadHas], [wWarmChanged, wNormChanged > 0 && wMaskOk && wThrowOk], hits.join(''), eErr, [warmComp, hotGets, hotEn, hotChk], realOk];
+  })();
   const glErr = gl.getError();
   graph.dispose(); renderer.dispose();
   const dsState = [
@@ -695,7 +781,7 @@ export async function run() {
     dsBindCalls,
     dsUnbindCalls,
   ];
-  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, projCheck, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, vigCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes, lRes, aeBnd, aeLive, aeMan, wgRough, aoRes, hbRes, basinRes, filmRes, wetFloors, v1Samplers, a1Probe };
+  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, projCheck, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, vigCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes, lRes, aeBnd, aeLive, aeMan, wgRough, aoRes, hbRes, basinRes, filmRes, wetFloors, v1Samplers, a1Probe, pwRes };
 }
 `;
 
@@ -817,6 +903,7 @@ const runSkyWebgl = async (): Promise<void> => {
       slOnce: boolean;
       bloomSamplers: number;
     };
+    pwRes: unknown[];
   }>(BROWSER_SKY, undefined, path.resolve(__dirname, '../support'));
   assert.equal(r.glErr, 0, 'zero WebGL2 errors during direct sky + post camera optics');
   for (const [mode, px] of Object.entries(r.skyPixels)) {
@@ -1209,6 +1296,16 @@ const runSkyWebgl = async (): Promise<void> => {
       a1.bloomSamplers <= 16,
     `a1Probe=${JSON.stringify(a1)}`,
   );
+  // #3512: prewarm masks, retired cube ownership, producer/hook identity, loss/restore & budgets.
+  assert.deepEqual(r.pwRes, [
+    true,
+    [0, 0, 0, false],
+    [0, true],
+    'ABCDWPEEEWP',
+    'boom-E',
+    [0, 0, 0, 0],
+    true,
+  ]);
   console.log('worldpostfx: quality specs + direct WebGL2 sky + auto-exposure/TAA verified');
 };
 
