@@ -17,7 +17,7 @@ import { layKerbs } from '../dressing/kerbs';
 import { hangStreetLines } from '../dressing/overhead';
 import { buildVillageFootprintMask } from './padSeal';
 
-import type { DressingCtx } from './propSite';
+import { commitPoleCandidates, type DressingCtx } from './propSite';
 import type { VillageTreeScope } from './treeUse';
 import {
   dressGates,
@@ -97,6 +97,7 @@ const createDressingContext = (
     ),
     masks,
     tally: new Map(),
+    poleCandidates: [],
     trees,
   };
 };
@@ -154,6 +155,9 @@ export const compileVillageDressing = (
   lightJunctions(ctx);
   if (!village.theme.features.street_furniture) {
     lightStreets(ctx);
+  }
+  commitPoleCandidates(ctx);
+  if (!village.theme.features.street_furniture) {
     finishStreets(ctx, yards);
   }
   return {

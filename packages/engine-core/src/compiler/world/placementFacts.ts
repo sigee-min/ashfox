@@ -14,6 +14,7 @@ import type {
 } from './contract';
 import { PlacementResolver } from './placement';
 import type { PlacementGeometry } from './placementShape';
+import { formatPoleConflict, poleClassOf } from './streetOccupancy';
 import { fixtureSpecOf, type FixtureCatalog } from './village/propCatalog';
 
 /** Ground envelope in world metres, expressed relative to the local mount. */
@@ -256,6 +257,43 @@ export const reserveScatter = (
   );
 };
 
+const checkPoleViolations = (
+  world: WorldProduct,
+  resolver: PlacementResolver,
+  issues: string[],
+) => {
+  const pushPole = (
+    id: string,
+    asset: string,
+    position: readonly [number, number, number],
+    origin: 'explicit' | 'generated',
+  ) => {
+    const poleClass = poleClassOf(world.fixtures, asset);
+    if (!poleClass) return;
+    const conflict = resolver.streetOccupancy.reserve({
+      id,
+      asset,
+      poleClass,
+      origin,
+      zoneKind: origin === 'explicit' ? 'explicit' : 'route',
+      x: position[0],
+      z: position[2],
+      routeDistanceM: 0,
+      source: { file: world.id, label: id },
+    });
+    if (conflict) issues.push(formatPoleConflict(conflict));
+  };
+  for (const poi of world.pois) pushPole(poi.name, poi.asset, poi.position, 'explicit');
+  for (const settlement of world.settlements) {
+    for (const p of settlement.village?.props ?? []) {
+      pushPole(`${settlement.name}/${p.id}`, p.asset, p.position, 'generated');
+    }
+  }
+  for (const [i, p] of world.scatters.entries()) {
+    pushPole(`scatter:${p.scatterName}#${i}`, p.asset, p.position, 'generated');
+  }
+};
+
 export const placementViolations = (world: WorldProduct): string[] => {
   const resolver = new PlacementResolver(world.heightfield, world);
   const issues = addStructures(resolver, world.settlements, world.structures ?? {}, world.bridges);
@@ -272,5 +310,6 @@ export const placementViolations = (world: WorldProduct): string[] => {
     }
   }
   for (const p of world.scatters) check(reserveScatter(resolver, world.fixtures, p));
+  checkPoleViolations(world, resolver, issues);
   return issues;
 };

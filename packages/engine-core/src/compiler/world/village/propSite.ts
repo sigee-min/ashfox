@@ -30,7 +30,7 @@ import {
 } from './clearance';
 import { isUrbanRoadwayCell, markStreetTreeGrateCell } from './streetTreeSite';
 import { distToSegment2d, type PlannedVillage, type VillageTerrainEnv, type Xz } from './contract';
-import { crowdsFixture } from './fixtureSpacing';
+import { poleClassOf, type PoleCandidate, type PoleZoneKind } from '../streetOccupancy';
 import { blocksStreetCrown } from './propCatalog';
 import { isUnbuiltGround } from './shell';
 import { assertVillageTree, type VillageTreeScope } from './treeUse';
@@ -61,6 +61,15 @@ interface TreeRequest extends Pick<PropRequest, 'id' | 'zone' | 'optional' | 'fa
   readonly asset: StreetOrCourtyardSpeciesId;
 }
 
+export interface PoleCandidateEntry extends PoleCandidate {
+  readonly req: PropRequest;
+  readonly box: PlacementBox;
+  readonly contact: PlacementBox;
+  readonly zone: PropZone;
+  readonly levelY: number;
+  readonly gapM: number;
+}
+
 export interface DressingCtx {
   readonly resolver: PlacementResolver;
   readonly village: PlannedVillage;
@@ -72,6 +81,7 @@ export interface DressingCtx {
   readonly props: readonly WorldVillageProp[];
   readonly masks: WorldVillageExclusionMask[];
   readonly tally: Map<string, { requested: number; placed: number }>;
+  readonly poleCandidates: PoleCandidateEntry[];
   readonly trees: VillageTreeScope;
 }
 
@@ -285,7 +295,102 @@ const propOwnership = ({ ownerAlias, farmDressing }: PropRequest) => ({
   ...(farmDressing ? { farmDressing } : {}),
 });
 
-/** Stands a requested prop on the first clear pose and records whether it found one. */
+interface PoleSubmitMeta {
+  readonly zoneKind: Exclude<PoleZoneKind, 'explicit'>;
+  readonly routeDistanceM?: number;
+  readonly zoneId?: string;
+  readonly zoneCenter?: Xz;
+  readonly zoneRadiusM?: number;
+  readonly slotId?: string;
+  readonly minSpacingM?: number;
+}
+
+/** Submits snapped candidate poses for world-owned street-pole arbitration. */
+export const submitPoleCandidates = (
+  ctx: DressingCtx,
+  req: PropRequest,
+  poses: Iterable<PropPose>,
+  meta: PoleSubmitMeta,
+): void => {
+  const spec = ctx.clearance.fixtures[req.asset];
+  if (!spec || spec.hangs) return;
+  const geometry = groundGeometry(ctx.clearance.fixtures, req.asset, req.scale ?? 1);
+  const slotId = meta.slotId ?? `${ctx.village.name}:${req.id}`;
+  const zone = req.zone ?? 'ground';
+  const gapM = req.joins ? JOINT_GAP_M : PROP_GAP_M;
+  let seq = 0;
+  for (const pose of poses) {
+    const facingDeg = ((pose.facingDeg % 360) + 360) % 360;
+    const box = ctx.resolver.ground(pose.at, facingDeg, geometry);
+    const contact = contactBox(box, geometry);
+    const levelY = req.levelY ?? contact.position[1];
+    ctx.poleCandidates.push({
+      id: `${ctx.village.name}/${req.id}#${seq++}`,
+      asset: req.asset,
+      poleClass: 'emitter',
+      origin: 'generated',
+      zoneKind: meta.zoneKind,
+      x: box.position[0],
+      z: box.position[2],
+      routeDistanceM: meta.routeDistanceM ?? 0,
+      slotId,
+      ...(meta.zoneId ? { zoneId: meta.zoneId } : {}),
+      ...(meta.zoneCenter ? { zoneCenter: meta.zoneCenter } : {}),
+      ...(meta.zoneRadiusM !== undefined ? { zoneRadiusM: meta.zoneRadiusM } : {}),
+      ...(meta.minSpacingM !== undefined ? { minSpacingM: meta.minSpacingM } : {}),
+      source: { file: ctx.village.name, label: req.id },
+      req,
+      box,
+      contact,
+      zone,
+      levelY,
+      gapM,
+    });
+  }
+};
+
+/** Arbitrates all deferred settlement emitter poles through the world-owned spatial index. */
+export const commitPoleCandidates = (ctx: DressingCtx): void => {
+  if (!ctx.poleCandidates.length) return;
+  const slots = new Map<string, { kind: string; optional: boolean; placed: boolean }>();
+  for (const c of ctx.poleCandidates) {
+    const key = c.slotId ?? c.id;
+    if (!slots.has(key)) {
+      const kind = ctx.clearance.fixtures[c.asset]!.kind;
+      slots.set(key, { kind, optional: Boolean(c.req.optional), placed: false });
+    }
+  }
+  const result = ctx.resolver.streetOccupancy.arbitrate(ctx.poleCandidates, (cand) => {
+    if (!isSiteClear(ctx, cand.contact, cand.zone, cand.levelY, cand.gapM, cand.req.flush)) {
+      return false;
+    }
+    if (crowdsTree(ctx, cand.asset, cand.contact)) return false;
+    const { kind, emitsLight } = ctx.clearance.fixtures[cand.asset]!;
+    return pushProp(
+      ctx,
+      {
+        id: cand.req.id,
+        kind,
+        asset: cand.asset,
+        facingDeg: cand.box.facingDeg,
+        ...propOwnership(cand.req),
+        ...(emitsLight ? { emitsLight } : {}),
+      },
+      cand.box,
+      cand.req.scale,
+    );
+  });
+  for (const winner of result.accepted) {
+    const slot = slots.get(winner.slotId ?? winner.id);
+    if (slot) slot.placed = true;
+  }
+  for (const slot of slots.values()) {
+    if (slot.placed || !slot.optional) count(ctx, slot.kind, slot.placed);
+  }
+  ctx.poleCandidates.length = 0;
+};
+
+/** Stands a requested prop on the first clear pose, deferring emitter poles to arbitration. */
 export const placeProp = (
   ctx: DressingCtx,
   req: PropRequest,
@@ -293,6 +398,14 @@ export const placeProp = (
 ): PropPose | null => {
   const { kind, emitsLight } = ctx.clearance.fixtures[req.asset]!;
   if (ctx.clearance.fixtures[req.asset]!.hangs) return null;
+  const poleClass = poleClassOf(ctx.clearance.fixtures, req.asset);
+  if (poleClass === 'emitter') {
+    submitPoleCandidates(ctx, req, poses, {
+      zoneKind: 'route',
+      slotId: `${ctx.village.name}:${req.id}`,
+    });
+    return null;
+  }
   const geometry = groundGeometry(ctx.clearance.fixtures, req.asset, req.scale ?? 1);
   const extras = {
     ...propOwnership(req),
@@ -305,7 +418,22 @@ export const placeProp = (
     const levelY = req.levelY ?? contact.position[1];
     const gapM = req.joins ? JOINT_GAP_M : PROP_GAP_M;
     if (!isSiteClear(ctx, contact, req.zone ?? 'ground', levelY, gapM, req.flush)) continue;
-    if (crowdsDressing(ctx, req.asset, contact)) continue;
+    if (crowdsTree(ctx, req.asset, contact)) continue;
+    const signalOccupant =
+      poleClass === 'signal'
+        ? {
+            id: `${ctx.village.name}/${req.id}`,
+            asset: req.asset,
+            poleClass: 'signal' as const,
+            origin: 'generated' as const,
+            zoneKind: 'route' as const,
+            x: box.position[0],
+            z: box.position[2],
+            routeDistanceM: 0,
+            source: { file: ctx.village.name, label: req.id },
+          }
+        : undefined;
+    if (signalOccupant && ctx.resolver.streetOccupancy.check(signalOccupant)) continue;
     if (
       !pushProp(
         ctx,
@@ -321,6 +449,7 @@ export const placeProp = (
       )
     )
       continue;
+    if (signalOccupant) ctx.resolver.streetOccupancy.reserve(signalOccupant);
     count(ctx, kind, true);
     return { at: [contact.position[0], contact.position[2]], facingDeg };
   }
@@ -395,10 +524,9 @@ export const placePlant = (
   return null;
 };
 
-const crowdsDressing = (ctx: DressingCtx, asset: string, box: PlacementBox): boolean =>
-  crowdsFixture(ctx.clearance, asset, [box.position[0], box.position[2]]) ||
-  (blocksStreetCrown(ctx.clearance.fixtures[asset]!, 1) &&
-    lampCrowdsTree(ctx.clearance, box, PROP_GAP_M));
+const crowdsTree = (ctx: DressingCtx, asset: string, box: PlacementBox): boolean =>
+  blocksStreetCrown(ctx.clearance.fixtures[asset]!, 1) &&
+  lampCrowdsTree(ctx.clearance, box, PROP_GAP_M);
 
 export const placeTree = (ctx: DressingCtx, req: TreeRequest, spots: Iterable<Xz>): Xz | null => {
   assertVillageTree(ctx.village, ctx.trees, req.asset);

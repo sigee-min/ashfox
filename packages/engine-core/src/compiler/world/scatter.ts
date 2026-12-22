@@ -26,6 +26,7 @@ import { checkScatterFieldConstraints } from './spatialFields';
 import { worldLod0ColumnGrid } from './columnGrid';
 import { PlacementResolver } from './placement';
 import { groundGeometry, reserveScatter } from './placementFacts';
+import { isEmitterPole, type PoleCandidate } from './streetOccupancy';
 import { radiusBounds, WorldSpatialBins } from './spatialBins';
 import { classifyTreeAsset, pickTreePaletteSpecies, type TreeSpeciesId } from './treeCatalog';
 import {
@@ -418,6 +419,191 @@ const tryPlaceCandidate = (
   return inst;
 };
 
+interface ScatterPoleCandidate extends PoleCandidate {
+  readonly inst: WorldScatterInstance;
+  readonly candRadius: number;
+}
+
+const commitAcceptedScatter = (
+  ctx: ScatterCtx,
+  inst: WorldScatterInstance,
+  candRadius: number,
+  bins: WorldSpatialBins<PlacedFootprint>,
+  radiusState: { max: number },
+): boolean => {
+  const [sx, , sz] = inst.position;
+  if (
+    ctx.streetObstacles.hits({
+      asset: inst.asset,
+      position: [sx, 0, sz],
+      scale: ctx.policy.maxScale,
+    })
+  ) {
+    return false;
+  }
+  if (reserveScatter(ctx.resolver, ctx.fixtures, inst)) return false;
+  bins.addPoint(sx, sz, { x: sx, z: sz, radius: candRadius });
+  if (candRadius > radiusState.max) radiusState.max = candRadius;
+  ctx.streetObstacles.add(scatterStreetObstacle(inst));
+  return true;
+};
+
+const evaluateScatterCandidate = (
+  ctx: ScatterCtx,
+  wx: number,
+  wz: number,
+  scale: number,
+  rotationY: number,
+  metrics: ScatterMetrics,
+): { readonly inst: WorldScatterInstance; readonly candRadius: number } | null => {
+  const geometry = groundGeometry(ctx.fixtures, ctx.rule.asset, scale);
+  const box = ctx.resolver.ground([wx, wz], (rotationY * 180) / Math.PI, geometry);
+  const [sx, sy, sz] = box.position;
+  const hIdx = worldGridIndex(ctx.heightfield, sx, sz);
+  const biome = ctx.profiles.biomes[ctx.biomes[hIdx]!]!.id;
+  const climate = ctx.profiles.labels[ctx.climates[hIdx]!]!;
+  if (!matchesBiomeOrClimate(ctx.rule, biome, climate)) {
+    bumpReason(
+      metrics.rejections,
+      ctx.rule.biomes.includes('any') || ctx.rule.biomes.includes(biome) ? 'climate' : 'biome',
+    );
+    return null;
+  }
+  const asset = resolvePlacedAsset(ctx, sx, sz, biome);
+  if (asset === null) {
+    bumpReason(metrics.rejections, 'empty_asset');
+    return null;
+  }
+  const excluded = ctx.policy.exclusionAt(sx, sz, asset, sy);
+  if (excluded !== null) {
+    bumpReason(metrics.rejections, excluded);
+    return null;
+  }
+  metrics.collisionChecks += 1;
+  if (ctx.streetObstacles.hits({ asset, position: [sx, 0, sz], scale: ctx.policy.maxScale })) {
+    bumpReason(metrics.rejections, 'street crown clearance');
+    return null;
+  }
+  return {
+    candRadius: scaledFootprintRadius(ctx.fixtures, ctx.rule.asset, scale),
+    inst: { scatterName: ctx.rule.name, asset, position: box.position, rotationY, scale, biome },
+  };
+};
+
+const arbitrateScatterPoles = (
+  ctx: ScatterCtx,
+  candidates: readonly ScatterPoleCandidate[],
+  bins: WorldSpatialBins<PlacedFootprint>,
+  metrics: ScatterMetrics,
+  radiusState: { max: number },
+  limit = Infinity,
+): WorldScatterInstance[] => {
+  const placed: WorldScatterInstance[] = [];
+  const res = ctx.resolver.streetOccupancy.arbitrate(candidates, (cand) => {
+    if (placed.length >= limit) return false;
+    if (!commitAcceptedScatter(ctx, cand.inst, cand.candRadius, bins, radiusState)) return false;
+    placed.push(cand.inst);
+    return true;
+  });
+  for (const r of res.rejected) bumpReason(metrics.rejections, r.reason);
+  metrics.collisionChecks += res.stats.comparisons;
+  return placed;
+};
+
+const pushPoleCandidate = (
+  ctx: ScatterCtx,
+  candidates: ScatterPoleCandidate[],
+  id: string,
+  wx: number,
+  wz: number,
+  scale: number,
+  rotationY: number,
+  routeDistanceM: number,
+  effectiveSpacing: number,
+  metrics: ScatterMetrics,
+): void => {
+  const evaluated = evaluateScatterCandidate(ctx, wx, wz, scale, rotationY, metrics);
+  if (!evaluated) return;
+  candidates.push({
+    id,
+    asset: evaluated.inst.asset,
+    poleClass: 'emitter',
+    origin: 'generated',
+    zoneKind: 'route',
+    x: evaluated.inst.position[0],
+    z: evaluated.inst.position[2],
+    routeDistanceM,
+    ...(effectiveSpacing > 0 ? { minSpacingM: effectiveSpacing } : {}),
+    source: { file: ctx.rule.name, label: id },
+    inst: evaluated.inst,
+    candRadius: evaluated.candRadius,
+  });
+};
+
+const handleRoadSample = (
+  ctx: ScatterCtx,
+  sample: ReturnType<typeof sampleEdgeCadence>[number],
+  poleRule: boolean,
+  poleCandidates: ScatterPoleCandidate[],
+  results: WorldScatterInstance[],
+  bins: WorldSpatialBins<PlacedFootprint>,
+  metrics: ScatterMetrics,
+  radiusState: { max: number },
+  scale: number,
+  rotationY: number,
+  effectiveSpacing: number,
+): void => {
+  const [x, z] = sample.at;
+  if (poleRule) {
+    pushPoleCandidate(
+      ctx,
+      poleCandidates,
+      sample.id,
+      x,
+      z,
+      scale,
+      rotationY,
+      sample.dist,
+      effectiveSpacing,
+      metrics,
+    );
+    return;
+  }
+  const inst = tryPlaceCandidate(
+    ctx,
+    x,
+    z,
+    scale,
+    rotationY,
+    bins,
+    metrics,
+    radiusState,
+    undefined,
+    false,
+  );
+  if (inst) results.push(inst);
+};
+
+const roadCadenceOpts = (
+  ctx: ScatterCtx,
+  road: WorldCompiledRoad,
+  stepM: number,
+  radius: number,
+  budget: number,
+) => {
+  const alongEdge = ctx.rule.alongEdge;
+  return {
+    stepM,
+    offsetM: alongEdge ? alongEdge[0] : road.width / 2 + 2 + radius,
+    phaseM: alongEdge ? 0 : stepM * 0.5,
+    insetM: ctx.rule.inset ?? 0,
+    minFraction: alongEdge ? 0 : 0.6,
+    canonicalize: true,
+    maxSamples: budget,
+    ownerId: `${ctx.rule.name}:${road.name}`,
+  };
+};
+
 const scatterRoadRule = (
   ctx: ScatterCtx,
   bins: WorldSpatialBins<PlacedFootprint>,
@@ -429,57 +615,55 @@ const scatterRoadRule = (
   readonly bounded: boolean;
 } => {
   const results: WorldScatterInstance[] = [];
+  const poleRule = isEmitterPole(ctx.fixtures, ctx.rule.asset);
+  const poleCandidates: ScatterPoleCandidate[] = [];
+  const effectiveSpacing = ctx.rule.poissonSpacing ?? ctx.rule.minSpacing;
   const radius =
     Math.hypot(...(ctx.fixtures[ctx.rule.asset]?.half ?? [0, 0])) * ctx.policy.maxScale;
   const bound = ctx.source.terrain.size / 2 - radius;
   const rng = createMulberry32(ctx.source.terrain.seed + ctx.rule.seedOffset * 4099, true);
   const [minScale, maxScale] = ctx.rule.scaleRange;
-  const alongEdge = ctx.rule.alongEdge;
-  const stepM = alongEdge ? alongEdge[1] : ctx.rule.minSpacing;
-  const insetM = ctx.rule.inset ?? 0;
+  const stepM = ctx.rule.alongEdge ? ctx.rule.alongEdge[1] : ctx.rule.minSpacing;
   let eligibleAreaM2 = 0;
   let budget = MAX_ATTEMPTS_CAP;
   let bounded = false;
-  for (const road of [...ctx.roads]
+  const roads = [...ctx.roads]
     .filter((r) => r.kind === 'road' && r.routeKind !== 'ferry')
-    .sort((a, b) => compareText(a.name, b.name))) {
-    const offsetM = alongEdge ? alongEdge[0] : road.width / 2 + 2 + radius;
-    const samples = sampleEdgeCadence(road.points, {
-      stepM,
-      offsetM,
-      phaseM: alongEdge ? 0 : stepM * 0.5,
-      insetM,
-      minFraction: alongEdge ? 0 : 0.6,
-      canonicalize: true,
-      maxSamples: budget,
-      ownerId: `${ctx.rule.name}:${road.name}`,
-    });
+    .sort((a, b) => compareText(a.name, b.name));
+  for (const road of roads) {
+    const samples = sampleEdgeCadence(
+      road.points,
+      roadCadenceOpts(ctx, road, stepM, radius, budget),
+    );
     for (const sample of samples) {
       if (budget-- <= 0) {
         bounded = true;
-        return { instances: results, eligibleAreaM2, bounded };
+        break;
       }
-      const [x, z] = sample.at;
-      if (Math.max(Math.abs(x), Math.abs(z)) > bound) continue;
+      if (Math.max(Math.abs(sample.at[0]), Math.abs(sample.at[1])) > bound) continue;
       eligibleAreaM2 += stepM * Math.max(1, radius * 2);
       const scale = ctx.policy.blockStamped ? 1 : minScale + rng() * (maxScale - minScale);
       const rotationY = (Math.floor(rng() * 4) & 3) * (Math.PI * 0.5);
-      const inst = tryPlaceCandidate(
+      handleRoadSample(
         ctx,
-        x,
-        z,
-        scale,
-        rotationY,
+        sample,
+        poleRule,
+        poleCandidates,
+        results,
         bins,
         metrics,
         radiusState,
-        undefined,
-        false,
+        scale,
+        rotationY,
+        effectiveSpacing,
       );
-      if (inst) results.push(inst);
     }
+    if (bounded) break;
   }
-  return { instances: results, eligibleAreaM2, bounded };
+  const instances = poleRule
+    ? arbitrateScatterPoles(ctx, poleCandidates, bins, metrics, radiusState)
+    : results;
+  return { instances, eligibleAreaM2, bounded };
 };
 
 const makeReport = (
@@ -510,6 +694,67 @@ const footprintRadiusOf = (ctx: ScatterCtx): number => {
   const half = ctx.fixtures[ctx.rule.asset]?.half;
   if (!half) return 0;
   return Math.hypot(half[0], half[1]) * ctx.policy.maxScale;
+};
+
+const scatterAreaCandidates = (
+  ctx: ScatterCtx,
+  candidates: readonly RawPoseCandidate[],
+  targetCount: number,
+  effectiveSpacing: number,
+  bins: WorldSpatialBins<PlacedFootprint>,
+  metrics: ScatterMetrics,
+  radiusState: { max: number },
+): WorldScatterInstance[] => {
+  if (isEmitterPole(ctx.fixtures, ctx.rule.asset)) {
+    const poleCandidates: ScatterPoleCandidate[] = [];
+    for (const c of candidates) {
+      pushPoleCandidate(
+        ctx,
+        poleCandidates,
+        c.id,
+        c.wx,
+        c.wz,
+        c.scale,
+        c.rotationY,
+        c.priority,
+        effectiveSpacing,
+        metrics,
+      );
+    }
+    return arbitrateScatterPoles(ctx, poleCandidates, bins, metrics, radiusState, targetCount);
+  }
+  const rng = createMulberry32(ctx.source.terrain.seed + ctx.rule.seedOffset * 4099, true);
+  const results: WorldScatterInstance[] = [];
+  for (let i = 0; i < candidates.length && results.length < targetCount; i += 1) {
+    const c = candidates[i]!;
+    const inst = tryPlaceCandidate(
+      ctx,
+      c.wx,
+      c.wz,
+      c.scale,
+      c.rotationY,
+      bins,
+      metrics,
+      radiusState,
+    );
+    if (!inst) continue;
+    results.push(inst);
+    if (ctx.rule.cluster) {
+      results.push(
+        ...expandClusterGrove(
+          ctx,
+          inst,
+          bins,
+          metrics,
+          targetCount - results.length,
+          candidates.length - i - 1,
+          rng,
+          radiusState,
+        ),
+      );
+    }
+  }
+  return results;
 };
 
 const scatterSingleRule = (
@@ -570,37 +815,15 @@ const scatterSingleRule = (
     };
   }
   const candidates = buildChunkCandidates(ctx, chunks, targetCount);
-  const rng = createMulberry32(ctx.source.terrain.seed + ctx.rule.seedOffset * 4099, true);
-  const results: WorldScatterInstance[] = [];
-  for (let i = 0; i < candidates.length && results.length < targetCount; i += 1) {
-    const c = candidates[i]!;
-    const inst = tryPlaceCandidate(
-      ctx,
-      c.wx,
-      c.wz,
-      c.scale,
-      c.rotationY,
-      bins,
-      metrics,
-      radiusState,
-    );
-    if (!inst) continue;
-    results.push(inst);
-    if (ctx.rule.cluster) {
-      results.push(
-        ...expandClusterGrove(
-          ctx,
-          inst,
-          bins,
-          metrics,
-          targetCount - results.length,
-          candidates.length - i - 1,
-          rng,
-          radiusState,
-        ),
-      );
-    }
-  }
+  const results = scatterAreaCandidates(
+    ctx,
+    candidates,
+    targetCount,
+    effectiveSpacing,
+    bins,
+    metrics,
+    radiusState,
+  );
   results.sort(
     (a, b) =>
       a.position[0] - b.position[0] ||

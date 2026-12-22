@@ -4,13 +4,11 @@ import type { Request } from './kits';
 
 import { streetZone } from '../../../../../library/sdk/language/world';
 import { ground, zoneItems, street } from './selection';
-import { groundGeometry } from '../placementFacts';
 import { TREE_SCALE_TIERS } from '../treeCatalog';
-import { hash2d } from '../../../math/noise';
+import { nominalRoutePitchM } from '../streetOccupancy';
 import { snapCardinalDeg, type StreetEdge, type Xz } from '../village/contract';
-import { isLampCovered } from '../village/fixtureSpacing';
 import { plazaRing } from '../village/plazaRing';
-import { type DressingCtx, type PropPose } from '../village/propSite';
+import { submitPoleCandidates, type DressingCtx, type PropPose } from '../village/propSite';
 import { stampVillageTrees, type VillageTreeSite } from '../village/villageTrees';
 
 export { dressModernUrban } from './modernDress';
@@ -120,43 +118,60 @@ function* beside(at: Xz, [dx, dz]: Xz, half: number, side: number, gateFacing?: 
 }
 export const dressGates = (ctx: DressingCtx) => {
   const { streetGraph, dressing, plazaCenter } = ctx.village;
-  streetGraph.gates.forEach(({ pos, dir, roadWidth }, i) => {
+  streetGraph.gates.forEach((gate, i) => {
+    const { pos, dir, roadWidth } = gate;
     const cells = (side: number) =>
       beside(pos, dir, roadWidth / 2, side, towardDeg(plazaCenter, pos));
-    const gate = street(ctx, 'gate');
-    if (gate) ground(ctx, gate)('signpost_' + (i + 1), cells(1));
+    const gateItem = street(ctx, 'gate');
+    if (gateItem) ground(ctx, gateItem)('signpost_' + (i + 1), cells(1));
     const lamp = street(ctx, 'pole');
-    if (dressing === 'high' && lamp) ground(ctx, lamp)('lantern_gate_' + (i + 1), cells(-1));
+    if (dressing === 'high' && lamp) {
+      submitPoleCandidates(ctx, { id: 'lantern_gate_' + (i + 1), asset: lamp.asset }, cells(-1), {
+        zoneKind: 'landing',
+        zoneId: `landing:${ctx.village.name}:${gate.id}`,
+        zoneCenter: pos,
+        zoneRadiusM: roadWidth * 0.5 + 3,
+        routeDistanceM: i,
+      });
+    }
   });
 };
 /** Ring poses around a street end, each looking back at the corner it lights. */
-const junctionLampPoses = (edge: StreetEdge, at: Xz): readonly PropPose[] => {
-  const turn = hash2d(at[0], at[1], 571, 'decimeter') * Math.PI;
-  return [edge.width * 0.5 + 0.8, edge.width * 0.5 + 1.8, edge.width + 2, edge.width + 3].flatMap(
-    (r) =>
-      Array.from({ length: 12 }, (_, i): PropPose => {
-        const ang = turn + (i / 12) * Math.PI * 2;
-        const spot: Xz = [at[0] + Math.sin(ang) * r, at[1] + Math.cos(ang) * r];
-        return { at: spot, facingDeg: towardDeg(spot, at) };
-      }),
+const junctionLampPoses = (edge: StreetEdge, at: Xz): readonly PropPose[] =>
+  [edge.width * 0.5 + 0.8, edge.width * 0.5 + 1.8, edge.width + 2, edge.width + 3].flatMap((r) =>
+    Array.from({ length: 12 }, (_, i): PropPose => {
+      const ang = (i / 12) * Math.PI * 2;
+      const spot: Xz = [at[0] + Math.sin(ang) * r, at[1] + Math.cos(ang) * r];
+      return { at: spot, facingDeg: towardDeg(spot, at) };
+    }),
   );
-};
 
 export const lightJunctions = (ctx: DressingCtx): void => {
   const { dressing, streetGraph } = ctx.village;
   if (dressing === 'low') return;
   const lamp = street(ctx, 'pole');
   if (!lamp) return;
-  const place = ground(ctx, lamp);
   let seq = 0;
-  const geometry = groundGeometry(ctx.clearance.fixtures, lamp.asset, 1);
   for (const edge of streetGraph.edges) {
-    for (const at of [edge.points[0]!, edge.points.at(-1)!]) {
-      const poses = junctionLampPoses(edge, at).filter((pose) => {
-        const [x, , z] = ctx.resolver.ground(pose.at, pose.facingDeg, geometry).position;
-        return !isLampCovered(ctx.clearance, [x, z]);
-      });
-      if (poses.length) place('lantern_street_' + ++seq, poses);
+    const ends = [
+      { id: edge.fromId, at: edge.points[0]! },
+      { id: edge.toId, at: edge.points.at(-1)! },
+    ] as const;
+    for (const end of ends) {
+      const zoneId = `junction:${ctx.village.name}:${end.id}`;
+      submitPoleCandidates(
+        ctx,
+        { id: 'lantern_street_' + ++seq, asset: lamp.asset },
+        junctionLampPoses(edge, end.at),
+        {
+          zoneKind: 'junction',
+          zoneId,
+          zoneCenter: end.at,
+          zoneRadiusM: edge.width * 0.5 + 3,
+          slotId: zoneId,
+          routeDistanceM: 0,
+        },
+      );
     }
   }
 };
@@ -164,10 +179,9 @@ export const lightJunctions = (ctx: DressingCtx): void => {
 export const lightStreets = (ctx: DressingCtx): void => {
   const lamp = street(ctx, 'pole');
   if (!lamp) return;
-  const place = ground(ctx, lamp, { optional: true });
   let seq = 0;
   for (const edge of ctx.village.streetGraph.edges) {
-    const pitch = 10 + hash2d(...edge.points[0]!, 587, 'decimeter') * 2;
+    const pitch = nominalRoutePitchM(edge.rank);
     const points = edge.points.map(([x, z]) => [x, 0, z] as const);
     sampleEdgeCadence(points, {
       stepM: pitch,
@@ -175,9 +189,16 @@ export const lightStreets = (ctx: DressingCtx): void => {
       minFraction: 0.5,
       canonicalize: false,
       ownerId: edge.id,
-    }).forEach(({ at, dir }, i) => {
-      if (isLampCovered(ctx.clearance, at)) return;
-      place('lantern_span_' + ++seq, beside(at, dir, edge.width / 2, i % 2 ? -1 : 1));
+    }).forEach(({ at, dir, dist }) => {
+      submitPoleCandidates(
+        ctx,
+        { id: 'lantern_span_' + ++seq, asset: lamp.asset, optional: true },
+        beside(at, dir, edge.width / 2, 1),
+        {
+          zoneKind: 'route',
+          routeDistanceM: dist,
+        },
+      );
     });
   }
 };
