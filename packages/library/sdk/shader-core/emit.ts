@@ -33,7 +33,8 @@ export type ShaderCoreModule =
   | 'particleMask'
   | 'weather'
   | 'weatherMask'
-  | 'post';
+  | 'post'
+  | 'filmGrade';
 
 const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[]>> = {
   noise: [],
@@ -55,6 +56,7 @@ const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[
   weather: ['noise'],
   weatherMask: [],
   post: [],
+  filmGrade: [],
 };
 
 export const SHADER_CORE_MODULES = Object.freeze(

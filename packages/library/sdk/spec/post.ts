@@ -45,8 +45,8 @@ export {
 /** Canonical default filmic grade response parameters (Layer 1 spec SSOT). */
 export const DEFAULT_POST_FILM_GRADE = Object.freeze({
   saturation: 1.0,
-  shadowFade: 0.65,
-  highlightFade: 0.55,
+  shadowFade: 0.0,
+  highlightFade: 0.0,
 });
 
 /** Exposed-linear diffuse white anchor for scene HDR bloom (onset = threshold - knee = 1.0). */
