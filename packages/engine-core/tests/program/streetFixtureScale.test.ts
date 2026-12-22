@@ -8,7 +8,6 @@ import { registerTest } from '../support/pending';
 import { loadStdLibsCached } from '../support/stdlibs';
 
 const std = loadStdLibsCached();
-const stdFix = std.get('std/world/dressing/fixtures')!;
 const darkMdl =
   'ashfox 1\nmodel village_lantern { resource R : rig_contract { joint root { parent = none; role = root; channels = (rotation, scale); } } skeleton S : R { bind root { parent_origin = (0,0,0); } } surface s { material = opaque; texture a { density = 1; background = b; background_alpha = 255; palette { b = (#444444,#666666,#888888); } chart c { layout = box; fill = b; } } } component C { requires rig f : R; requires surface m : s; bind bone root to f.root; geometry { bone root { cube b { at = (-2u,0,-2u); size = (4u,32u,4u); surface = m.c; } } } } settings { density = 16; forward = south; profile = prop; } skeleton = S; use u : C { f = R; m = s; } }';
 const compile = (dark = false, libs = std) => {
@@ -77,12 +76,10 @@ registerTest(
       sl.map((l) => l.id + ':' + l.intensity),
       ['light_t_0:48', 'light_t_1:48'],
     );
+    const fix = std.get('std/world/dressing/fixtures')!;
     const rLibs = new Map([
       ...std,
-      [
-        'std/world/dressing/fixtures',
-        stdFix.replace('height = 1.875; reach = 0.0625;', 'reach = 0;'),
-      ],
+      ['std/world/dressing/fixtures', fix.replace('height = 1.875; reach = 0.0625;', 'reach = 0;')],
     ]);
     assert.ok(
       /fixtures\.ashfox.*WallLanternFixture.*wall_lantern/.test(
