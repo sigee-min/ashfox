@@ -158,16 +158,34 @@ const steepestThermalTarget = (
   return { targetIdx, maxDiff };
 };
 
+const commitThermalRow = (
+  heights: Float32Array,
+  sedimentAcc: Float32Array,
+  deltaRow: Float32Array,
+  row: number,
+  gridSize: number,
+): void => {
+  const rowBase = row * gridSize;
+  for (let x = 0; x < gridSize; x += 1) {
+    const d = deltaRow[x]!;
+    if (d !== 0) {
+      heights[rowBase + x]! += d;
+      sedimentAcc[rowBase + x]! += d;
+    }
+  }
+  deltaRow.fill(0);
+};
+
 const runThermalPass = (
   heights: Float32Array,
   sedimentAcc: Float32Array,
-  delta: Float32Array,
+  ring: readonly Float32Array[],
   gridSize: number,
   talus: number,
   rate: number,
   diagonal = true,
 ): void => {
-  delta.fill(0);
+  for (const row of ring) row.fill(0);
   for (let z = 1; z < gridSize - 1; z += 1) {
     const rowBase = z * gridSize;
     for (let x = 1; x < gridSize - 1; x += 1) {
@@ -177,14 +195,15 @@ const runThermalPass = (
       const { targetIdx, maxDiff } = steepestThermalTarget(heights, gridSize, idx, h, diagonal);
       if (targetIdx >= 0 && maxDiff > localTalus) {
         const move = (maxDiff - localTalus) * 0.35 * rate;
-        delta[idx]! -= move;
-        delta[targetIdx]! += move;
+        ring[z & 3]![x]! -= move;
+        const tz = Math.floor(targetIdx / gridSize);
+        ring[tz & 3]![targetIdx - tz * gridSize]! += move;
       }
     }
+    if (z >= 2) commitThermalRow(heights, sedimentAcc, ring[(z - 2) & 3]!, z - 2, gridSize);
   }
-  for (let i = 0; i < heights.length; i += 1) {
-    heights[i]! += delta[i]!;
-    sedimentAcc[i]! += delta[i]!;
+  for (let z = Math.max(0, gridSize - 3); z < gridSize; z += 1) {
+    commitThermalRow(heights, sedimentAcc, ring[z & 3]!, z, gridSize);
   }
 };
 
@@ -347,9 +366,14 @@ const runThermalStage = (
   );
   const talus = cellSize * (highRelief ? 0.68 : 0.72);
   const rate = Math.min(1, thermal);
-  const delta = new Float32Array(heights.length);
+  const ring = [
+    new Float32Array(gridSize),
+    new Float32Array(gridSize),
+    new Float32Array(gridSize),
+    new Float32Array(gridSize),
+  ];
   for (let p = 0; p < passes; p += 1) {
-    runThermalPass(heights, sedimentAcc, delta, gridSize, talus, rate, diagonal);
+    runThermalPass(heights, sedimentAcc, ring, gridSize, talus, rate, diagonal);
   }
 };
 
