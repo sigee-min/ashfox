@@ -5,12 +5,12 @@ import {
   checkWorldWeather,
   WORLD_WEATHER_RESPONSE_WIRE,
 } from '../../../library/sdk/spec/ambientWire';
-import { LOOK_CLOUDS_WIRE, LOOK_WEATHER_WIRE } from '../../../library/sdk/spec/lookWire';
+import { readResolvedLook } from '../../../library/sdk/spec/lookWire';
 import { atmosphereFromLook } from '../../../library/sdk/spec/lookAtmosphere';
 import { compileSunVisibilityIr } from '../../../library/sdk/spec/sunVisibility/index';
 import { WetnessController } from '../../../library/sdk/spec/wetness';
 import { parseWorldSource } from '../../src/project/world';
-import { compileWithStdLook } from '../support/look';
+import { compileWithStdLook, testWorldLook } from '../support/look';
 import {
   ATMO_PROBE_WORLD_SOURCE,
   GOLDEN,
@@ -427,6 +427,28 @@ const run = async (): Promise<void> => {
   chk({ ...z, rain: 0, puddleLevel: 0, rippleRate: 0 });
   for (const k of ['extra', 'rippleRate', 'puddleLevel'] as const)
     assert.throws(() => chk({ ...z, [k]: k === 'puddleLevel' ? 1.5 : k === 'extra' ? 1 : -1 }));
+  // Retired fog_warm_mix / fog.warmMix rejected at authoring and wire boundaries, including 0.
+  const cw = parseWorldSource(
+    'ashfox 1\nworld cw { import "./m.ashfox" as lm; terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 0; lakes = false; } } look { preset = lm.C; } region core { landform = continent; at = (0, 0); radius = 28; elevation = 4; climate = temperate; blend = 2; } }',
+    'cw.ashfox',
+  );
+  const cSrc = (x: string) =>
+    `ashfox 1\nmodule m { export design C : look_preset { zenith = #1f3358; horizon = #9ec4de; sun_halo = #fff1c8; horizon_glow = 0.24; alpenglow = 0.35; mie_halo = 0.28; sun_key_r = 1.15; sun_key_g = 0.96; sun_key_b = 0.78; sun_elevation = 24deg; sun_azimuth = 140deg; sky_bounce_r = 0.32; sky_bounce_g = 0.38; sky_bounce_b = 0.54; ground_bounce = #4f636e; ambient_r = 0.8; ambient_g = 0.86; ambient_b = 1.02; fog_color = #b2cbd9; fog_density = 0; fog_height_falloff = 0.018;${x} cloud_altitude = 135; cloud_coverage = 0.28; exposure_ev = 0.05; block_light = #ffb86c; night_emissive_gain = 1.25; anchor_stage = noon; } }`;
+  const cRes = (x: string) => testWorldLook(cw, 'cw.ashfox', new Map([['m.ashfox', cSrc(x)]]));
+  const okLook = readResolvedLook(cRes(''));
+  assert.deepEqual(okLook.fog, { color: '#b2cbd9', density: 0, heightFalloff: 0.018 });
+  assert.equal(atmosphereFromLook(okLook).fogDensity, 0);
+  for (const v of ['0', '0.08']) {
+    assert.throws(
+      () => cRes(` fog_warm_mix = ${v};`),
+      /expected look_preset field; got fog_warm_mix/,
+    );
+    assert.throws(
+      () => readResolvedLook({ ...okLook, fog: { ...okLook.fog, warmMix: Number(v) } }),
+      /look\.fog has unknown field 'warmMix'/,
+    );
+  }
+  assert.throws(() => cRes(' fog_density = -0.1;'));
   // Real WebGL2 shader invariants: zero density, finite grazing paths, monotonic extinction & bounded steps.
   const cloudGlsl = WORLD_SKY_FRAGMENT_GLSL.slice(
     WORLD_SKY_FRAGMENT_GLSL.indexOf('// @ashfox:generated-start noise'),

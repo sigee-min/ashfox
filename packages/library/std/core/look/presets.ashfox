@@ -39,7 +39,6 @@ module presets {
     ambient_b = 0.96;
     fog_color = #d8e2ec;
     fog_density = 0.00013;
-    fog_warm_mix = 0;
     fog_height_falloff = 0.01;
     cloud_altitude = 220;
     cloud_coverage = 0.44;
@@ -73,7 +72,6 @@ module presets {
     ambient_b = 0.62;
     fog_color = #e8c49e;
     fog_density = 0.00015;
-    fog_warm_mix = 0.16;
     fog_height_falloff = 0.012;
     cloud_altitude = 220;
     cloud_coverage = 0.48;
@@ -107,7 +105,6 @@ module presets {
     ambient_b = 0.96;
     fog_color = #c6d8ea;
     fog_density = 0.0001;
-    fog_warm_mix = 0;
     fog_height_falloff = 0.008;
     cloud_altitude = 220;
     cloud_coverage = 0.38;
@@ -141,7 +138,6 @@ module presets {
     ambient_b = 0.46;
     fog_color = #1d2642;
     fog_density = 0.00018;
-    fog_warm_mix = 0;
     fog_height_falloff = 0.014;
     cloud_altitude = 230;
     cloud_coverage = 0.42;
@@ -175,7 +171,6 @@ module presets {
     ambient_b = 0.84;
     fog_color = #b9c4cf;
     fog_density = 0.00045;
-    fog_warm_mix = 0;
     fog_height_falloff = 0.018;
     cloud_altitude = 180;
     cloud_coverage = 0.84;

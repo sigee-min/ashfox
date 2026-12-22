@@ -54,7 +54,6 @@ export const presetSchemas = {
     ambient_b = 0.98;
     fog_color = #cfe4f7;
     fog_density = 0.0012;
-    fog_warm_mix = 0.02;
     fog_height_falloff = 0.01;
     cloud_altitude = 220;
     cloud_coverage = 0.32;
@@ -88,7 +87,6 @@ export const presetSchemas = {
       ambient_b: rf('Ambient b.'),
       fog_color: req(T_COLOR, 'Fog color.'),
       fog_density: req(num(0, undefined, 'ratio'), 'Fog density.'),
-      fog_warm_mix: rf('Fog warm mix.'),
       fog_height_falloff: req(num(0, undefined, 'ratio'), 'Fog height falloff.'),
       cloud_altitude: req(num(0, undefined, 'none', true), 'Cloud altitude.'),
       cloud_coverage: req(num(0, 1, 'ratio'), 'Cloud coverage.'),
