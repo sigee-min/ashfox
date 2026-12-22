@@ -13,6 +13,7 @@ import {
 import postGlsl from '../../adapters/v185/shaders/post.glsl';
 import ddaGlsl from '../../adapters/v185/shaders/voxelDda.glsl';
 import { parseGlslSections } from '../glslSections';
+import type { PostUniformValue } from '../postGbuffer';
 import { PostGbufferPass } from '../postGbuffer';
 import { PostTargetPool } from '../postTargets';
 import {
@@ -52,6 +53,33 @@ const TAA_SHARED_KEYS = [
   'uCameraFar',
   'uUseShafts',
 ] as const;
+
+const syncLiveEnvUniforms = (
+  u: Record<string, PostUniformValue>,
+  scene: THREE.Scene | undefined,
+  options: PostRenderOptions | undefined,
+): void => {
+  const skyObj = scene?.getObjectByName('ashfoxWorldSky');
+  const skyMat = skyObj instanceof THREE.Mesh ? skyObj.material : undefined;
+  const su = skyMat instanceof THREE.ShaderMaterial ? skyMat.uniforms : undefined;
+  const sunY = (su?.uSunDir?.value as THREE.Vector3 | undefined)?.y;
+  const rawT = sunY === undefined ? undefined : Math.min(1, Math.max(0, (sunY + 0.12) / 0.18));
+  const skyDay = rawT === undefined ? 1 : rawT * rawT * (3 - 2 * rawT);
+  const daylight = options?.envDaylight ?? skyDay;
+  const hor = u.uEnvHorizon!.value as THREE.Color;
+  const zen = u.uEnvZenith!.value as THREE.Color;
+  if (options?.envHorizon) hor.copy(options.envHorizon);
+  else if (su?.uHorizon?.value instanceof THREE.Color)
+    hor.copy(su.uHorizon.value).multiplyScalar(skyDay);
+  else hor.copy(DEFAULT_ENV_HORIZON);
+  if (options?.envZenith) zen.copy(options.envZenith);
+  else if (su?.uZenith?.value instanceof THREE.Color)
+    zen.copy(su.uZenith.value).multiplyScalar(skyDay);
+  else zen.copy(DEFAULT_ENV_ZENITH);
+  u.uEnvStorm!.value = options?.envStorm ?? Number(su?.uRainHaze?.value ?? 0);
+  u.uEnvCloudCover!.value = options?.envCloudCover ?? Number(su?.uCloudCover?.value ?? 0);
+  u.uEnvDaylight!.value = daylight;
+};
 
 export const resolveUiObjects = (
   scene: THREE.Scene,
@@ -461,6 +489,7 @@ export class PostPipeline {
   }
 
   private runSsr(
+    scene: THREE.Scene,
     proj: THREE.Matrix4,
     spec: (typeof POST_QUALITY_TIERS)[LookQualityTier],
     ssrReset: boolean,
@@ -491,11 +520,7 @@ export class PostPipeline {
     su.uHistoryValid!.value = ssrReset ? 0 : 1;
     su.uHistoryAlpha!.value = spec.historyAlpha;
     su.uUseHistory!.value = useHistory ? 1 : 0;
-    (su.uEnvHorizon!.value as THREE.Color).copy(options?.envHorizon ?? DEFAULT_ENV_HORIZON);
-    (su.uEnvZenith!.value as THREE.Color).copy(options?.envZenith ?? DEFAULT_ENV_ZENITH);
-    su.uEnvStorm!.value = options?.envStorm ?? 0;
-    su.uEnvCloudCover!.value = options?.envCloudCover ?? 0;
-    su.uEnvDaylight!.value = options?.envDaylight ?? 1;
+    syncLiveEnvUniforms(su, scene, options);
     if (camera) this.invViewTmp.copy(camera.matrixWorld);
     const sun = producers && !producers.isDisposed() ? producers.sunVisibility : undefined;
     if (sun?.active && sun.uniforms.uAshfoxSunVisDir.value.w > 0.001) {
@@ -603,6 +628,7 @@ export class PostPipeline {
       options,
     );
     this.runSsr(
+      scene,
       proj,
       spec,
       ssrReset,
@@ -750,11 +776,7 @@ export class PostPipeline {
     cu.uUseAgx!.value = useAgx ? 1 : 0;
     cu.uUseAutoExposure!.value = useAutoExp ? 1 : 0;
     this.invViewTmp.copy(camera.matrixWorld);
-    (cu.uEnvHorizon!.value as THREE.Color).copy(options?.envHorizon ?? DEFAULT_ENV_HORIZON);
-    (cu.uEnvZenith!.value as THREE.Color).copy(options?.envZenith ?? DEFAULT_ENV_ZENITH);
-    cu.uEnvStorm!.value = options?.envStorm ?? 0;
-    cu.uEnvCloudCover!.value = options?.envCloudCover ?? 0;
-    cu.uEnvDaylight!.value = options?.envDaylight ?? 1;
+    syncLiveEnvUniforms(cu, scene, options);
     cu.uEnvIntensity!.value = scene.environment ? Math.max(0, scene.environmentIntensity) : 0;
     cu.uDebugView!.value = DEBUG_VIEW_INDEX[options?.debugView ?? 'final'];
     this.drawQuad(this.mats.composite, null);
@@ -867,6 +889,7 @@ export class PostPipeline {
         passes += 1;
       } else {
         passes += this.runSsr(
+          scene,
           proj,
           spec,
           ssrReset,

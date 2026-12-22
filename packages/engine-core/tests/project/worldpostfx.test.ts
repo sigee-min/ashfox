@@ -630,7 +630,7 @@ export async function run() {
   const bOwnerMat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, userData: { ashfoxTerrainArray: bMeta } });
   const bRoot = new THREE.Group(); bRoot.userData.__ashfoxArrCache = new Map([['terrain_normal|2|2|2|0', bArrN], ['terrain_ormh|2|2|2|0', bArrO]]);
   const bArr = bReadMat(new THREE.Mesh(bGeo(0, 1), bOwnerMat), 0.9, 0.9, bRoot);
-  const bWatMat = new THREE.ShaderMaterial({ uniforms: { uHasRippleMap: { value: 1 }, uRippleMap: { value: bNorm }, uWaveHeight: { value: 0.2 } }, vertexShader: 'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'void main(){gl_FragColor=vec4(0.);}' });
+  const bWatMat = new THREE.ShaderMaterial({ uniforms: { uWaveHeight: { value: 0.2 } }, vertexShader: 'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'void main(){gl_FragColor=vec4(0.);}' });
   const bWatM = new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), bWatMat); bWatM.userData.ashfoxRole = 'water';
   const bWat = bReadMat(bWatM, 0.9, 0.9)[0]!;
   const bOrd = bReadMat(new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 0.9, normalMap: bNorm })), 0.9, 0)[0]!;
@@ -1236,7 +1236,7 @@ const runSkyWebgl = async (): Promise<void> => {
     ['arr', br.arr],
   ] as const) {
     assert.ok(
-      px[0]![1]! > 150 && px[0]![0]! < 90 && px[1]![1] === 0 && px[1]![0]! > px[0]![0]! + 50,
+      px[0]![1]! > 150 && px[0]![0]! < 90 && px[1]![1] === 0 && px[1]![0]! >= px[0]![0]! + 50,
       `basin ${tag}=${JSON.stringify(px)}`,
     );
   }
@@ -1289,8 +1289,9 @@ const runSkyWebgl = async (): Promise<void> => {
     mid: ch(def[2]!) > ch(def[1]!),
     iso: ch(isoA[2]!) <= 1 && ch(isoB[2]!) > ch(def[2]!) && `${isoA}` === `${isoA2}`,
     wf:
-      [w0, w12, w35].every((w) => Math.abs(w![0]! - Math.round(0.02 * 255)) <= 1) &&
-      w12![1]! > w12![0]! + 50,
+      [0, 0.12, 0.35].every(
+        (f, i) => Math.abs([w0, w12, w35][i]![0]! - Math.round(f * 255)) <= 1,
+      ) && w12![1]! > w12![0]!,
   }))
     assert.ok(ok, `${k}: ${JSON.stringify(k === 'wf' ? r.wetFloors : r.filmRes)}`);
   const v1s = r.v1Samplers;

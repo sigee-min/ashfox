@@ -31,12 +31,19 @@ const configureSurfaceTexture = (
 
 const buildOrmhBytes = (surface: ReturnType<typeof bakeSurfaceTexture>): Uint8Array => {
   const count = surface.size * surface.size;
+  if (surface.roughness.length !== count) {
+    throw new Error('Diorama surface roughness length mismatch');
+  }
   const ormh = new Uint8Array(count * 4);
   const metalByte = toByte(surface.metallic);
   const invRelief = surface.reliefDepthM > 0 ? 1 / surface.reliefDepthM : 0;
   for (let i = 0; i < count; i += 1) {
+    const rough = surface.roughness[i];
+    if (rough === undefined || !Number.isFinite(rough)) {
+      throw new Error(`Diorama surface roughness missing at texel ${i}`);
+    }
     ormh[i * 4] = toByte(surface.ao[i] ?? 1);
-    ormh[i * 4 + 1] = toByte(surface.roughness[i] ?? 0.88);
+    ormh[i * 4 + 1] = toByte(rough);
     ormh[i * 4 + 2] = metalByte;
     ormh[i * 4 + 3] = toByte(invRelief > 0 ? (surface.height[i] ?? 0) * invRelief : 0.5);
   }

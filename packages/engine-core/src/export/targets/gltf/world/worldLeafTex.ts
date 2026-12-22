@@ -16,14 +16,8 @@ const samplerForChunkTex = (name: string): number => {
   return 0;
 };
 
-interface WaterMediaSlot {
-  readonly image: GltfImage;
-  readonly texture: GltfTexture;
-  readonly sampler: GltfSampler;
-}
-
 /** Builds glTF `images`, `textures`, and `samplers` arrays for a terrain/foliage chunk GLB. */
-export const buildChunkMediaArrays = (water: WaterMediaSlot | null, includeNormal = true) => {
+export const buildChunkMediaArrays = (includeNormal = true) => {
   const entries = includeNormal
     ? TERRAIN_TEXTURE_URIS
     : TERRAIN_TEXTURE_URIS.filter(([name]) => name !== 'terrain_normal');
@@ -48,10 +42,5 @@ export const buildChunkMediaArrays = (water: WaterMediaSlot | null, includeNorma
     { magFilter: 9728, minFilter: 9986, wrapS: 33071, wrapT: 33071 },
   ];
   textures.push({ source: 0, sampler: 3, name: 'terrain_cutout' });
-  if (water) {
-    images.push(water.image);
-    textures.push(water.texture);
-    samplers.push(water.sampler);
-  }
   return { images, textures, samplers };
 };

@@ -727,7 +727,6 @@ Look
 | `grade_saturation` | `{"kind":"number","unit":"ratio","min":0,"max":2}` | true | `1` | Display chroma multiplier in [0, 2]. |
 | `grade_shadow_fade` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0.65` | Low-luminance chroma fade toward charcoal in [0, 1]. |
 | `grade_highlight_fade` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0.55` | Bright-shoulder chroma neutralization in [0, 1]. |
-| `wet_roughness_floor` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0.12` | Minimum wet mineral/stone film roughness in [0, 1]. |
 | `block_light` | `{"kind":"color"}` | false | — | Block light. |
 | `night_emissive_gain` | `{"kind":"number","unit":"ratio","min":0}` | false | — | Night emissive gain. |
 | `anchor_stage` | `{"kind":"enum","values":["dawn","noon","golden_hour","night"]}` | false | — | Anchor stage. |
@@ -1498,8 +1497,6 @@ Water
 | `scatter_r` | `{"kind":"number","unit":"ratio"}` | false | — | Scatter r. |
 | `scatter_g` | `{"kind":"number","unit":"ratio"}` | false | — | Scatter g. |
 | `scatter_b` | `{"kind":"number","unit":"ratio"}` | false | — | Scatter b. |
-| `fresnel_f0` | `{"kind":"number","unit":"ratio"}` | false | — | Fresnel f0. |
-| `fresnel_max` | `{"kind":"number","unit":"ratio"}` | false | — | Fresnel max. |
 | `min_surface_alpha` | `{"kind":"number","unit":"ratio"}` | false | — | Min surface alpha. |
 | `ggx_roughness` | `{"kind":"number","unit":"ratio"}` | false | — | Ggx roughness. |
 | `toksvig_dist_m` | `{"kind":"number","unit":"ratio"}` | false | — | Toksvig dist m. |

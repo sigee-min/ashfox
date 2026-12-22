@@ -279,7 +279,6 @@ export interface ResolvedLook {
     readonly saturation?: number;
     readonly shadowFade?: number;
     readonly highlightFade?: number;
-    readonly wetRoughnessFloor?: number;
   };
   readonly blockLightRgb: LookRgb8;
   readonly nightEmissiveGain: number;

@@ -8,12 +8,14 @@ import { registerTest } from '../support/pending';
 const read = (p: string) => fs.readFileSync(path.resolve(__dirname, '../../../..', p), 'utf8');
 const postGlsl = read('packages/library/sdk/three/adapters/v185/shaders/post.glsl');
 const pomGlsl = read('packages/library/sdk/three/adapters/v185/shaders/worldPom.glsl');
-const moody = read('packages/library/std/core/look/presets.ashfox').split('OvercastMoody')[1]!;
 
-// Hard-cut invariants: deleted tone-curve/bloom hacks, wet GGX AA helper, and tier bloom specs.
+// Hard-cut invariants: deleted tone-curve/bloom hacks, duplicate shader variance boost, and tier bloom specs.
 assert.ok(!postGlsl.includes('toeLift') && !postGlsl.includes('shadowToe'), 'old film hacks');
 assert.ok(!postGlsl.includes('clamp(uBlendWeight, 0.0, 1.0)) * 1.18'), '1.18 bloom inflation');
-assert.ok(pomGlsl.includes('ashfoxSpecularAaRoughness') && !pomGlsl.includes('wetFilm'), 'wet GGX');
+assert.ok(
+  !pomGlsl.includes('ashfoxSpecularAaRoughness') && !pomGlsl.includes('wetFilm'),
+  'wet GGX',
+);
 for (const t of ['ultra', 'high', 'balanced', 'mobile'] as const) {
   const s = POST_QUALITY_TIERS[t];
   const ok =
@@ -23,12 +25,11 @@ for (const t of ['ultra', 'high', 'balanced', 'mobile'] as const) {
   assert.ok(ok, `${t}: ${JSON.stringify(s)}`);
 }
 
-// Real Chrome WebGL2 table-driven probe: AgX shoulder, split tone, determinism, bloom, specular AA.
+// Real Chrome WebGL2 table-driven probe: neutral AgX shoulder, determinism, and bloom separation.
 const BROWSER_PROBE = `
 import * as THREE from 'three';
-import { bindFilmGradeUniforms } from '../../../library/sdk/three/core/post/config';
 ${THREE_TEST_PRELUDE}
-export async function run(p: { postGlsl: string; pomGlsl: string; moody: string }) {
+export async function run(p: { postGlsl: string }) {
   const r = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
   r.setSize(4, 1); failOnShaderError(r);
   const gl = r.getContext(), buf = new Float32Array(4), trash: THREE.Texture[] = [];
@@ -60,10 +61,8 @@ export async function run(p: { postGlsl: string; pomGlsl: string; moody: string 
     uExposureMul: { value: 1 }, uBloomIntensity: { value: 0.82 }, uIndirectShare: { value: 0.9 }, uVignetteStrength: { value: 0 },
     uUseGtao: { value: 1 }, uUseSsr: { value: 0 }, uUseBloom: { value: 1 }, uUseAgx: { value: 1 }, uUseTaa: { value: 0 },
     uUseAutoExposure: { value: 0 }, uUseShafts: { value: 0 }, uDebugView: { value: 0 },
-    uGradeWarm: { value: new THREE.Vector3() }, uGradeCool: { value: new THREE.Vector3() }, uGradeSaturation: { value: 0 }, uGradeShadowFade: { value: 0 }, uGradeHighlightFade: { value: 0 },
+    uGradeSaturation: { value: 0 }, uGradeShadowFade: { value: 0 }, uGradeHighlightFade: { value: 0 },
   });
-  const [warmRgb, coolRgb] = ['warm', 'cool'].map((k) => p.moody.match(new RegExp(\`grade_\${k} = #([0-9a-f]{6})\`))![1]!.match(/../g)!.map((h) => parseInt(h, 16)) as [number, number, number]);
-  bindFilmGradeUniforms(cMat.uniforms, { warmRgb, coolRgb });
   const compCases: [number | number[], number[], number, number][] = [[0,[0,0,0],1,1],[0.03,[0,0,0],1,1],[0.18,[0,0,0],1,1],[2,[0,0,0],1,1],[4,[0,0,0],1,1],[16,[0,0,0],1,1],[[0.4,0.2,0.05],[0.2,0.1,0.02],1.1,1],[[0.4,0.2,0.05],[0.2,0.1,0.02],1.1,1],[0.2,[0,0,0],1,0],[0.2,[0,0,0],2,0]];
   const comp = compCases.map(([rgb, bl, ev, agx]) => {
     cMat.uniforms.uSceneColorTex!.value = cMat.uniforms.uTaaTex!.value = tex(v4(rgb));
@@ -73,31 +72,30 @@ export async function run(p: { postGlsl: string; pomGlsl: string; moody: string 
   const bMat = mk(core + '\\n' + sec(p.postGlsl, 'bloomExtractFrag'), { uEmissiveTex: { value: zero4 }, uSceneColorTex: { value: zero4 }, uThreshold: { value: 0.38 }, uKnee: { value: 0.38 }, uSceneThreshold: { value: 1.25 }, uSceneKnee: { value: 0.45 } });
   const bloomCases: [number[], number | number[]][] = [[[3.5,1.8,0.4,1],0.05],[[0,0,0,0],0.75],[[0,0,0,0],[4,3.6,2.8]]];
   const bloom = bloomCases.map(([em, rgb]) => { bMat.uniforms.uEmissiveTex!.value = tex(em); bMat.uniforms.uSceneColorTex!.value = tex(v4(rgb)); return render(bMat); });
-  const aaFn = p.pomGlsl.match(/float ashfoxSpecularAaRoughness[\\s\\S]*?\\n\\}/)![0];
-  const aaMat = mk('precision highp float; in vec2 vUv; out vec4 o; ' + aaFn + ' void main(){ vec3 n = normalize(vec3(sin(vUv.x * 20.0), cos(vUv.y * 20.0), 1.0)); o = vec4(ashfoxSpecularAaRoughness(0.08, normalize(vec3(0.0,0.0,1.0))), ashfoxSpecularAaRoughness(0.08, n), 0.0, 1.0); }', {});
-  const aa = render(aaMat);
-  [cMat, bMat, aaMat].forEach((m) => m.dispose()); trash.forEach((t) => t.dispose()); rt.dispose(); geo.dispose();
+  [cMat, bMat].forEach((m) => m.dispose()); trash.forEach((t) => t.dispose()); rt.dispose(); geo.dispose();
   const glErr = gl.getError(); r.dispose();
-  return { comp, bloom, aa, glErr };
+  return { comp, bloom, glErr };
 }`;
 
 registerTest(
-  runBrowserModule<{ comp: number[][]; bloom: number[][]; aa: number[]; glErr: number }>(
+  runBrowserModule<{ comp: number[][]; bloom: number[][]; glErr: number }>(
     BROWSER_PROBE,
-    { postGlsl, pomGlsl, moody },
+    { postGlsl },
     path.resolve(__dirname, '../support'),
-  ).then(({ comp, bloom: [bL, bW, bS], aa, glErr }) => {
-    const [z, sh, , hi, , , detA, detB, lin1, lin2] = comp;
+  ).then(({ comp, bloom: [bL, bW, bS], glErr }) => {
+    const [z, , mid, , , , detA, detB, lin1, lin2] = comp;
     assert.equal(glErr, 0, 'WebGL2 film response probe error');
     assert.deepEqual(z, [0, 0, 0], 'black floor must stay anchored at 0');
     const ramp = comp.slice(0, 6).map((c) => c[0]!);
     assert.ok(ramp.every((v, i) => !i || v > ramp[i - 1]!) && ramp[5]! <= 1, `shoulder ${ramp}`);
-    assert.ok(sh![2]! > sh![0]! && hi![0]! > hi![2]!, `split tone sh=${sh} hi=${hi}`);
+    assert.ok(
+      Math.abs(mid![0]! - 0.5005) < 1e-3 && Math.abs(mid![0]! - mid![2]!) < 1e-3,
+      `neutral AgX mid=${mid}`,
+    );
     assert.deepEqual(detA, detB, 'equal-input film replay must be deterministic');
     assert.ok(lin2![0]! > lin1![0]!, 'bypass linear exposure must scale monotonically');
     assert.ok(bL![0]! > bL![1]! && bL![1]! > bL![2]! && bL![0]! > 1, `lamp bloom ${bL}`);
     assert.ok(bW![0]! < 0.001 && bS![0]! > 0.5 && bS![0]! > bS![2]!, `wall/sun ${bW} ${bS}`);
-    assert.ok(aa[0]! >= 0.04 && aa[1]! >= aa[0]! && aa[1]! <= 0.98, `specular AA ${aa}`);
-    console.log('filmResponse: single AgX film, bloom separation, and wet GGX AA verified');
+    console.log('filmResponse: single neutral AgX film and bloom separation verified');
   }),
 );

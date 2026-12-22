@@ -117,7 +117,7 @@ export const ART_DIRECTION_BOUNDS = Object.freeze({
   dryRoughnessMax: 0.95,
   dryCoatMax: 0,
   wetRoughnessMin: 0.04,
-  wetRoughnessFloor: 0.12,
+  wetRoughnessFloor: 0.04,
   metalRoughnessMin: 0.04,
   glassRoughnessMax: 0.25,
   waterRoughnessMax: 0.3,
@@ -306,6 +306,7 @@ export const ART_DIRECTION_PALETTE: readonly ArtDirectionMaterialSpec[] = Object
     transmission: 0.85,
   }),
   mkMat('wet_stone', 18, null, 'secondary', 'wet', [0.22, 0.22, 0.21], 0.28, { coat: 0.65 }),
+  mkMat('terrain_snow', 19, 'terrain', 'primary', 'dry', [0.24, 0.25, 0.27], 0.78),
 ]);
 
 export const ART_DIRECTION_MATERIAL_IDS = Object.freeze(
@@ -552,7 +553,8 @@ export type ArtDirectionMaterialId =
   | 'metal_iron'
   | 'glass_clear'
   | 'water_surface'
-  | 'wet_stone';
+  | 'wet_stone'
+  | 'terrain_snow';
 
 export type ArtDirectionMicroReliefPolicy = 'detail' | 'none';
 
@@ -611,6 +613,7 @@ export const ART_DIRECTION_MICRO_RELIEF: Readonly<
   glass_clear: mkRelief(0, 0, 0, 0, 'none'),
   water_surface: mkRelief(0, 0, 0, 0, 'none'),
   wet_stone: mkRelief(24, 24, 0.00075, 0.022),
+  terrain_snow: mkRelief(48, 48, 0.0003, 0.015),
 });
 
 const MICRO_RELIEF_BY_ID = new Map<string, ArtDirectionMicroReliefProfile>(

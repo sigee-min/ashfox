@@ -1,3 +1,4 @@
+import { getArtDirectionMaterial } from '../../../../../../../packages/library/sdk/spec/artDirection';
 import { decodePngBytesRgba } from '../../../../audit/raster/pngDecode';
 import type { AssetId, ProjectDocument, TextureAsset } from '../../../../model';
 import { resolveMaterialPolicy } from '../../../../model/materialPolicy';
@@ -27,6 +28,7 @@ export interface NodeTextureUsage {
 }
 
 const ATLAS_PAD_PX = 2;
+const DEFAULT_DIELECTRIC_ROUGHNESS = getArtDirectionMaterial('roof_slate').roughness;
 
 const faceUvOutOfRange = (
   uv: readonly [number, number, number, number] | undefined,
@@ -205,7 +207,7 @@ export const packModelMegaAtlases = (
           base: e.base,
           mr: e.tex.pbr?.metallicRoughness,
           normal: e.tex.pbr?.normal,
-          roughness: e.tex.pbr?.roughness ?? 0.88,
+          roughness: e.tex.pbr?.roughness ?? DEFAULT_DIELECTRIC_ROUGHNESS,
           metallic: e.tex.pbr?.metallic ?? 0,
           forceOpaqueAlpha: hasMasked && !e.masked,
         })),

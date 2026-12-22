@@ -85,7 +85,7 @@ import { STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles'
 
   // N3: omission, explicit zero, bounds/wire diagnostics, round-trip & native emitters.
   const ex = presetSchemas.look_preset.example;
-  const base = ex.replace(/^\s*(grade_(sat|shadow|highlight)\w*|wet_\w+) = .*;\n/gm, '');
+  const base = ex.replace(/^\s*grade_(sat|shadow|highlight)\w* = .*;\n/gm, '');
   const p = { offset: 0, line: 1, column: 1 };
   const ref = {
     preset: { kind: 'design' as const, alias: 'ex', path: './ex.ashfox', design: 'Example' },
@@ -93,16 +93,15 @@ import { STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles'
   };
   const ld = (s: string) =>
     resolveLook(ref, 'w', (f) => (f.endsWith('ex.ashfox') ? s : undefined)).look;
-  const [om, zr] = [ld(base), ld(ex.replace(/= (1|0\.65|0\.55|0\.12);/g, '= 0;'))];
+  const [om, zr] = [ld(base), ld(ex.replace(/= (1|0\.65|0\.55);/g, '= 0;'))];
   const at = atmosphereFromLook(zr);
   lookWire.checkWorldAtmosphere(at);
   const w = { warmRgb: [255, 255, 255], coolRgb: [255, 255, 255] };
-  const { wetRoughnessFloor } = WETNESS_TUNING;
-  const zG = { ...w, saturation: 0, shadowFade: 0, highlightFade: 0, wetRoughnessFloor: 0 };
-  const oG = { ...w, ...DEFAULT_POST_FILM_GRADE, wetRoughnessFloor };
+  const zG = { ...w, saturation: 0, shadowFade: 0, highlightFade: 0 };
+  const oG = { ...w, ...DEFAULT_POST_FILM_GRADE };
   assert.deepEqual([om.grade, zr.grade, lookWire.readResolvedLook(zr).grade], [oG, zG, zG]);
   assert.equal(lookWire.readResolvedLook({ ...om, grade: w }).grade.saturation, undefined);
-  for (const kv of 'grade_saturation=2.5,grade_shadow_fade=-0.1,grade_highlight_fade=1.2,wet_roughness_floor=-0.05'.split(
+  for (const kv of 'grade_saturation=2.5,grade_shadow_fade=-0.1,grade_highlight_fade=1.2,wet_roughness_floor=0.12'.split(
     ',',
   )) {
     const [k, v] = kv.split('=') as [string, string];
@@ -116,7 +115,7 @@ import { STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles'
     /saturation/,
   );
   assert.throws(
-    () => lookWire.checkWorldAtmosphere({ ...at, grade: { ...at.grade, wetRoughnessFloor: 1.5 } }),
+    () => lookWire.checkWorldAtmosphere({ ...at, grade: { ...at.grade, wetRoughnessFloor: 0.12 } }),
     /wetRoughnessFloor/,
   );
 }

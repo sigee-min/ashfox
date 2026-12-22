@@ -1,3 +1,4 @@
+import { getArtDirectionMaterial } from '../../../spec/artDirection';
 import type { AmbientTuningSpec } from '../../../spec/ambient';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../../spec/look';
 import {
@@ -239,10 +240,18 @@ const SHADOW_BAKE_SECTIONS = parseGlslSections(worldShadowBakeGlsl);
 const fog = AERIAL_SECTIONS.fog! + '\n';
 const SHARED_NOISE = AERIAL_SECTIONS.noise!;
 const SHARED_SURFACE = AERIAL_SECTIONS.surface_pars!;
-const SHARED_SURFACE_FILM = `${SHARED_NOISE}\n${SHARED_SURFACE}\n${surfaceFilmGlsl}`;
+const SHARED_WETNESS =
+  AERIAL_SECTIONS.frag_pars!.match(/#ifndef ASHFOX_SHARED_WETNESS[\s\S]*?#endif/)?.[0] ?? '';
+const SHARED_SURFACE_FILM = `${SHARED_NOISE}\n${SHARED_SURFACE}\n${SHARED_WETNESS}\n${surfaceFilmGlsl}`;
 export const WORLD_AERIAL_VERT_PARS = AERIAL_SECTIONS.vert_pars!;
 export const WORLD_AERIAL_VERT_BODY = AERIAL_SECTIONS.vert_body!;
-export const WORLD_AERIAL_FRAG_PARS = `${fog}${SHARED_SURFACE_FILM}\n${AERIAL_SECTIONS.frag_pars!}`;
+const SNOW_MAT = getArtDirectionMaterial('terrain_snow');
+const SNOW_DEFINES = [
+  `#define ASHFOX_SNOW_ALBEDO vec3(${SNOW_MAT.albedoLinear.join(', ')})`,
+  `#define ASHFOX_SNOW_ROUGHNESS ${SNOW_MAT.roughness.toFixed(4)}`,
+  `#define ASHFOX_WET_FLOOR ${fmtFloat(WETNESS_TUNING.wetRoughnessFloor)}`,
+].join('\n');
+export const WORLD_AERIAL_FRAG_PARS = `${fog}${SHARED_SURFACE_FILM}\n${SNOW_DEFINES}\n${AERIAL_SECTIONS.frag_pars!}`;
 export const WORLD_AERIAL_WETNESS_BODY = AERIAL_SECTIONS.wetness_body!;
 export const WORLD_AERIAL_LIGHTS_BODY = AERIAL_SECTIONS.lights_body!;
 export const WORLD_AERIAL_FRAG_BODY = AERIAL_SECTIONS.frag_body!;
@@ -270,7 +279,7 @@ export function patchThreeTerrainArrayShaderSource(
   const atlas = layers ? ATLAS_SECTIONS.atlas_surface! : '';
   const vertPars = edges + POM_SECTIONS.arr_vert_pars!;
   const header = edges + buildPomTuningHeader(waterTuning, quality);
-  const fragPars = `${SHARED_SURFACE_FILM}\n${atlas}\n${POM_SECTIONS.arr_frag_pars!}\n${ATLAS_SECTIONS.pom_shared!}\n${POM_SECTIONS.terrain_surface!}\n${worldEdgesGlsl}`;
+  const fragPars = `${atlas}\n${POM_SECTIONS.arr_frag_pars!}\n${ATLAS_SECTIONS.pom_shared!}\n${POM_SECTIONS.terrain_surface!}\n${worldEdgesGlsl}`;
   const fragSetup =
     quality.pomSteps > 0
       ? POM_SECTIONS.arr_frag_setup!
@@ -287,7 +296,7 @@ export function patchThreeTerrainArrayShaderSource(
         layers ? '#include <roughnessmap_pars_fragment>' : '#include <common>',
         (include) => include + '\n' + fragPars,
       )
-      .replace('#include <common>', (include) => include + '\n' + header)
+      .replace('#include <common>', (include) => `${include}\n${header}\n${SHARED_SURFACE_FILM}`)
       .replace('#include <logdepthbuf_fragment>', fragSetup)
       .replace('#include <map_fragment>', POM_SECTIONS.arr_map_frag!)
       .replace('#include <roughnessmap_fragment>', POM_SECTIONS.arr_rough_frag!)
@@ -312,10 +321,12 @@ function patchAtlasPom(
   if (layers)
     return patchThreeTerrainArrayShaderSource(vertexShader, fragmentShader, water, quality, layers);
   const attribute = POM_BOUNDS_ATTRIBUTE.toLowerCase();
-  const header = [
+  const surfacePars = [
     buildPomTuningHeader(water, quality),
     SHARED_NOISE,
     AERIAL_SECTIONS.surface_pars,
+  ].join('\n');
+  const header = [
     '#define ASHFOX_ATLAS_POM',
     ATLAS_SECTIONS.atlas_pars,
     ATLAS_SECTIONS.pom_shared,
@@ -328,7 +339,10 @@ function patchAtlasPom(
       )
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvAshfoxBounds = ' + attribute + ';'),
     fragmentShader: fragmentShader
-      .replace('#include <lights_physical_pars_fragment>', POM_SECTIONS.arr_direct_pars!)
+      .replace(
+        '#include <lights_physical_pars_fragment>',
+        surfacePars + '\n' + POM_SECTIONS.arr_direct_pars!,
+      )
       .replace(
         '#include <roughnessmap_pars_fragment>',
         '#include <roughnessmap_pars_fragment>\n' + header,

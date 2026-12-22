@@ -41,7 +41,7 @@ const scharrAt = (
  * `du`/`dv` are height gradients along image columns and rows (rows grow
  * downward), so the image-up gradient is `-dv` and the normal's Y is `+dv`.
  */
-export const tangentNormalFromHeightGradient = (
+const tangentNormalFromHeightGradient = (
   du: number,
   dv: number,
   scale: number,
