@@ -1072,6 +1072,49 @@ fn is_superseded_tex(
         .is_some_and(|uri| ctx.supersedes_uri(glb_path, uri))
 }
 
+fn forward_terrain_sky_edge_to_color(doc: &mut Value) -> bool {
+    let is_terrain_mat: Vec<bool> = doc
+        .get("materials")
+        .and_then(Value::as_array)
+        .map(|mats| {
+            mats.iter()
+                .map(|m| m.get("name").and_then(Value::as_str) == Some("world_voxel_terrain_pbr"))
+                .collect()
+        })
+        .unwrap_or_default();
+    if !is_terrain_mat.iter().any(|&b| b) {
+        return false;
+    }
+    let mut changed = false;
+    if let Some(meshes) = doc.get_mut("meshes").and_then(Value::as_array_mut) {
+        for mesh in meshes {
+            if let Some(prims) = mesh.get_mut("primitives").and_then(Value::as_array_mut) {
+                for prim in prims {
+                    let is_terrain = prim
+                        .get("material")
+                        .and_then(Value::as_u64)
+                        .and_then(|i| usize::try_from(i).ok())
+                        .and_then(|i| is_terrain_mat.get(i))
+                        .copied()
+                        .unwrap_or(false);
+                    if !is_terrain {
+                        continue;
+                    }
+                    if let Some(attrs) = prim.get_mut("attributes").and_then(Value::as_object_mut)
+                        && !attrs.contains_key("COLOR_0")
+                        && let Some(sky_edge) = attrs.get("_SKY_EDGE").cloned()
+                    {
+                        // Reuse `_SKY_EDGE` (VEC4 U8 norm) as `COLOR_0` with zero buffer copies.
+                        attrs.insert("COLOR_0".to_owned(), sky_edge);
+                        changed = true;
+                    }
+                }
+            }
+        }
+    }
+    changed
+}
+
 fn strip_superseded_terrain_slots(
     doc: &mut Value,
     glb_path: &Path,
@@ -1284,6 +1327,7 @@ pub fn normalize_glb_with_terrain(
     let has_instancing = instances::has_gpu_instancing(&doc);
     let stripped_terrain = terrain_ctx
         .is_some_and(|ctx| strip_superseded_terrain_slots(&mut doc, Path::new(path), ctx));
+    let forwarded_sky_edge = forward_terrain_sky_edge_to_color(&mut doc);
     let strip_meshopt_decl = extensions_used.iter().any(|e| e == EXT_MESHOPT)
         || extensions_required.iter().any(|e| e == EXT_MESHOPT);
     let strip_quant_decl = extensions_used.iter().any(|e| e == EXT_QUANTIZATION)
@@ -1300,6 +1344,7 @@ pub fn normalize_glb_with_terrain(
         && !needs_uv_bake
         && !has_instancing
         && !stripped_terrain
+        && !forwarded_sky_edge
         && !strip_meshopt_decl
         && !strip_quant_decl
         && !strip_inst_decl
