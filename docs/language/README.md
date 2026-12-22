@@ -39,7 +39,7 @@ Keep this number and branch order unchanged when renaming the species. Standard 
 | [Sprite syntax](sprites.md)             | Native sprite records, reusable shapes, materials, layers and validation                       |
 | [Sound syntax](sounds.md)               | Literal records, source variants, field ranges and synthesis behavior                          |
 | [VFX syntax](vfx.md)                    | Geometric VFX primitives, procedural textures, dissolve strips and particle emitters           |
-| [Structure syntax](structures.md)       | Minecraft `.nbt` & Unity GLB buildings, palettes, prefabs, roofs and cutaway views             |
+| [Structure syntax](structures.md)       | Minecraft `.nbt` & glTF 2.0 GLB buildings, palettes, prefabs, roofs and cutaway views          |
 | [World syntax](worlds.md)               | Chunked voxel terrain, regions, settlements, roads, scatter rules and biome ids                |
 | [Hooks and schemas](hooks.md)           | Modular `schema`, `anchor`, `volume`, `cue`, `meta`, `zone`, `.hooks.json` and engine bindings |
 

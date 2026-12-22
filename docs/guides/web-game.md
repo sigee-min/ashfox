@@ -56,6 +56,8 @@ screen size; `pixelsPerUnit` matters when placing sprites in world space.
 Consume the whole `game-assets` folder so relative texture/audio paths remain
 valid. Map each runtime ID to the importer or resource handle used by your game.
 Apply the manifest's scale, filtering and sound-variant metadata deliberately.
-GLB importer and animation support vary by engine; verify them before selecting
-optimized encoding. The sample does not claim Unity, Godot or Unreal certification.
+Other engines can consume the glTF 2.0 files directly. GLB importer and
+animation support vary by engine; verify them before selecting optimized
+encoding. The sample covers Three.js only and does not claim certification for
+other engines.
 See [game bundle metadata](game-assets.md) and [import troubleshooting](troubleshooting.md).

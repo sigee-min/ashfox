@@ -36,7 +36,7 @@ VFX의 시간 구간은 `time`, 프레임의 기저 방향은 `x_axis`, `y_axis`
 | [스프라이트 문법](sprites.md)    | 네이티브 레코드, 재사용 형상, 재질, 레이어, 검증                                         |
 | [사운드 문법](sounds.md)         | 리터럴 레코드, 소스 변형, 필드 범위, 합성 동작                                           |
 | [VFX 문법](vfx.md)               | 기하 VFX 프리미티브, 절차적 텍스처, 디졸브 스트립, 파티클 이미터                         |
-| [구조물 문법](structures.md)     | Minecraft `.nbt`·Unity GLB 건축물, 팔레트, 프리팹, 지붕, 단면 보기                       |
+| [구조물 문법](structures.md)     | Minecraft `.nbt`·glTF 2.0 GLB 건축물, 팔레트, 프리팹, 지붕, 단면 보기                    |
 | [월드 문법](worlds.md)           | 청크 복셀 지형, 지역, 정착지, 도로, 배치 규칙, 바이옴 id                                 |
 | [훅과 스키마](hooks.md)          | 모듈화된 `schema`, `anchor`, `volume`, `cue`, `meta`, `zone`, `.hooks.json`, 엔진 바인딩 |
 

@@ -22,7 +22,7 @@
 
 WAV에는 루프 지시가 들어 있지 않으므로 소비자가 전체 버퍼 반복을 켜야 합니다. 빌드 영수증과 `game_assets` 매니페스트는 `{ kind = "loop", startFrame: 0, endFrame: frames }` 또는 `{ kind = "oneshot" }`을 전달합니다. `audio: "ogg"`를 쓰는 `game_assets` 팩은 `LOOPSTART`·`LOOPLENGTH` Vorbis 태그와 `manifest.json`의 `loopStartSample`·`loopEndSample`·`sampleRate`를 기록해 갭 없는 루프 재생을 지원합니다. Minecraft 팩은 루프를 거부합니다.
 
-Asset Studio의 Godot 사운드 예제는 루프 항목에 전체 스트림 정방향 반복을 설정합니다. 가져온 `AudioStreamWAV`를 복제한 뒤 `loop_mode`, `loop_begin`, `loop_end`를 설정하며, 끝 프레임은 반올림된 카탈로그 길이가 아닌 스트림 길이와 믹스 샘플레이트에서 구합니다. 원샷 예제는 가져온 재생 설정을 유지합니다. 기본 WAV 루프 감지 설정에서는 반복을 활성화하지 않은 WAV가 한 번 재생되며, Godot 가져오기 설정에서 직접 반복을 활성화할 수도 있습니다.
+Asset Studio의 Three.js 사운드 예제는 루프 항목에서 `AudioBufferSourceNode`의 `src.loop = true`를 설정하고, 원샷 항목에서는 생략합니다. Bevy 0.20.1 예제는 `asset_server.load(...)`로 WAV 파일을 `Handle<AudioSource>`로 불러옵니다. WAV에는 루프 지시가 들어 있지 않으므로, 재생기에서 직접 반복을 켜거나 `game_assets`의 OGG 루프 메타데이터(`loopStartSample`, `loopEndSample`, `sampleRate`)를 사용하세요.
 
 ## 듣고 확인하기
 

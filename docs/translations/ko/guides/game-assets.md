@@ -11,15 +11,15 @@ Minecraft 팩은 여러 전달 대상 중 하나입니다. 일반 복셀·로우
 알베도는 sRGB로 작성하며 픽셀 아트 알베도 텍스처의 nearest 필터링을 유지합니다. 입방체 형상, PBR metallic-roughness/occlusion/emissive 채널, 알파 컷아웃/블렌드 모드, 스킨, 애니메이션 클립은 표준 glTF 2.0 형식으로 보존됩니다. 톤 매핑, 단일 sRGB 디스플레이 출력, 선택적 후처리는 호스트 엔진이 담당합니다.
 
 - **Three.js**: `NeutralToneMapping`과 `SRGBColorSpace` 출력의 포워드 WebGL2 렌더링.
-- **Unity 6**: 선형 색 공간, HDR, 픽셀 단위 추가 광원, 플레이어 빌드에 포함된 생성 월드 셰이더. 청크와 구조물을 등록할 때 GLB 바이트를 전달하고 정점 순서와 Unity UV 채널 5(`TEXCOORD5`)의 `_LIGHT_ST` 원본 바이트를 유지합니다. 매 프레임 `runtime.Update(delta, camera)`를 한 번 호출해 젖음, 주변 파티클, 날씨, 점광원 그림자를 갱신합니다.
-- **Godot 4.3+**: 생성된 월드 셰이더를 사용하는 Forward+ 렌더러. 태양·하늘·조명 바인딩을 위해 `configure_world_atmosphere`에 `WorldEnvironment`를 전달합니다.
+- **Bevy 0.20.1**: `AssetPlugin`보다 먼저 `register_ashfox_glb_source`를 등록하는 네이티브 클라이언트(`--features client`). `AshfoxLookPlugin`이 `Tonemapping::AcesFitted`, `Exposure`, `DistanceFog`, 행성 `Atmosphere`를 연결합니다.
+- **다른 엔진**: 아래 필수 확장을 지원하는 임포터로 표준 glTF 2.0/GLB, PNG, WAV/OGG 파일을 직접 불러오세요.
 
 ### 필수 glTF 확장과 호스트 기능 제한
 
 모든 모델·구조물·VFX·월드 청크 GLB는 `extensionsRequired`와 `manifest.json`의 `requiredExtensions` 배열에 필수 확장을 기록합니다.
 
-- `KHR_mesh_quantization`: 정점 위치·법선·UV를 압축 정수형(`SHORT`/`UNSIGNED_SHORT`/`BYTE`)으로 정량화합니다. 호스트는 정량화된 접근자를 지원해야 합니다(Three.js `GLTFLoader`, Godot 4, Unity glTFast 기본 지원).
-- `EXT_meshopt_compression`: 지오메트리 버퍼가 Meshopt로 압축됩니다. 호스트는 Meshopt 디코더를 활성화해야 합니다(Three.js `MeshoptDecoder`, Godot 4 내장, glTFast `meshoptimizer`).
+- `KHR_mesh_quantization`: 정점 위치·법선·UV를 압축 정수형(`SHORT`/`UNSIGNED_SHORT`/`BYTE`)으로 정량화합니다. 호스트는 정량화된 접근자를 지원해야 합니다(Three.js `GLTFLoader`, Bevy 0.20.1 SDK의 `register_ashfox_glb_source`, 그 외 `KHR_mesh_quantization`을 구현한 glTF 2.0 임포터에서 지원).
+- `EXT_meshopt_compression`: 지오메트리 버퍼가 Meshopt로 압축됩니다. 호스트는 Meshopt 디코더를 활성화해야 합니다(Three.js `MeshoptDecoder`, Bevy 0.20.1 SDK의 `register_ashfox_glb_source`, 또는 다른 glTF 2.0 임포터의 `meshoptimizer` 디코더).
 
 `KHR_mesh_quantization` 또는 `EXT_meshopt_compression`을 지원하지 않는 호스트는 Ashfox GLB를 디코딩할 수 없습니다. 조명을 받는 `painterly` 표면에서는 보호되지 않은 색상 램프의 알베도에 변화를 주며, 오클루전은 ORM에 유지되고 명시한 PBR 설정이 `steel` 같은 차트 토큰보다 우선합니다.
 
@@ -66,7 +66,7 @@ GLB는 기존 glTF exporter와 같이 원본 `u` 하나를 1/16미터로 인코�
 
 ### 스프라이트 아틀라스
 
-팩에 스프라이트가 두 개 이상이고 `packAtlases`가 `false`가 아니면 `sprites/atlas.png`와 `sprites/atlas.json`도 생성하고 `manifest.json`의 `spriteAtlas`에 기록합니다. 읽을 수 없는 스프라이트 PNG나 맞지 않는 9-슬라이스 여백은 빌드를 실패시킵니다. 스프라이트가 2048 x 2048 아틀라스 하나에 들어가지 않으면 아틀라스를 만들지 않으며, 각 스프라이트 레코드는 여전히 자체 이미지와 `nineSlice`를 가집니다. `atlas.json`은 `format: ashfox-sprite-atlas`, `version: 1`, `uvOrigin: top-left`, `image`, `width`, `height`, `padding`, ID별 `sprites`를 가집니다. 각 스프라이트에는 픽셀 `frame`(`x`, `y`, `w`, `h`), `uv` 사각형 `[u0, v0, u1, v1]`, 선언한 경우 `nineSlice`가 있습니다. `frame`과 `uv`는 모두 왼쪽 위 텍셀 기준이며 V는 아래로 커집니다. 텍스처 원점이 왼쪽 아래인 엔진(`flipY`를 쓰는 three.js, Unity)은 `1 - v`를 사용하며 생성된 SDK가 이 변환을 처리합니다. 각 프레임은 가장자리에서 복사한 `padding` 텍셀로 둘러싸이고 완전히 투명한 텍셀은 가장 가까운 보이는 색을 가지므로 선형 필터링에서도 스프라이트 가장자리가 어두워지지 않습니다.
+팩에 스프라이트가 두 개 이상이고 `packAtlases`가 `false`가 아니면 `sprites/atlas.png`와 `sprites/atlas.json`도 생성하고 `manifest.json`의 `spriteAtlas`에 기록합니다. 읽을 수 없는 스프라이트 PNG나 맞지 않는 9-슬라이스 여백은 빌드를 실패시킵니다. 스프라이트가 2048 x 2048 아틀라스 하나에 들어가지 않으면 아틀라스를 만들지 않으며, 각 스프라이트 레코드는 여전히 자체 이미지와 `nineSlice`를 가집니다. `atlas.json`은 `format: ashfox-sprite-atlas`, `version: 1`, `uvOrigin: top-left`, `image`, `width`, `height`, `padding`, ID별 `sprites`를 가집니다. 각 스프라이트에는 픽셀 `frame`(`x`, `y`, `w`, `h`), `uv` 사각형 `[u0, v0, u1, v1]`, 선언한 경우 `nineSlice`가 있습니다. `frame`과 `uv`는 모두 왼쪽 위 텍셀 기준이며 V는 아래로 커집니다. 텍스처 원점이 왼쪽 아래인 엔진(`flipY`를 쓰는 Three.js 등)은 `1 - v`를 사용하며 생성된 SDK가 이 변환을 처리합니다. 각 프레임은 가장자리에서 복사한 `padding` 텍셀로 둘러싸이고 완전히 투명한 텍셀은 가장 가까운 보이는 색을 가지므로 선형 필터링에서도 스프라이트 가장자리가 어두워지지 않습니다.
 
 구조물 `.structure.json`의 `colliders`가 그 구조물의 충돌체입니다. 블록 단위 로컬 축 정렬 상자(x·z는 바닥 면적 중심, y는 패드에서 위로)이며 블록 모양별로 만들어집니다. 계단은 한 칸 높이가 `0.5` 블록 이하인 디딤판, 반 블록은 반 높이, 울타리와 담은 `1.5` 블록 높이이고, 문·사다리·카펫·횃불·랜턴·화분·덩굴은 충돌체가 없습니다. 런타임은 배치 변환(패드로 이동한 뒤 배치 방향만큼 Y축 회전)을 적용해 배치하고, 입구 칸과 층 높이는 `navigation`에서 읽습니다. 바닥 면적 상자 하나로 대체하지 마세요. 문과 실내가 막힙니다.
 

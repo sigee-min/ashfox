@@ -47,7 +47,7 @@ unsupported features will be removed automatically. [Choose output](choose-a-for
 
 ## Import looks or sounds wrong
 
-- **GLB won't load:** Godot's stock editor importer rejects canonical world chunks that require `KHR_mesh_quantization` and `EXT_meshopt_compression`. Load unchanged chunk GLBs at runtime through the generated Godot SDK importer instead of importing them as editor `.glb` scenes (place raw chunk GLBs under a directory containing `.gdignore` so the editor skips them while keeping scripts and shaders imported). See [Load quantized Meshopt world chunks in Godot 4](#load-quantized-meshopt-world-chunks-in-godot-4).
+- **GLB won't load:** Ashfox GLBs require `KHR_mesh_quantization` and `EXT_meshopt_compression`. In Three.js, attach `MeshoptDecoder` to `GLTFLoader` (the generated SDK does this). In Bevy 0.20.1, call `register_ashfox_glb_source` before adding `AssetPlugin` so original GLBs normalize before `bevy_gltf` parses them. Other engines need a glTF 2.0 importer with both extensions enabled. See [Load quantized Meshopt GLBs in Bevy 0.20.1](#load-quantized-meshopt-glbs-in-bevy-0-20-1).
 - **Wrong model size:** check source dimensions and the importer's unit conversion.
   Apply `unitsPerMeter` once; it is a hint, not an already-baked extra scale.
 - **Blurry sprite:** apply its filter and pixels-per-unit settings in the engine.
@@ -56,14 +56,22 @@ unsupported features will be removed automatically. [Choose output](choose-a-for
 - **Missing sound:** confirm the actual OGG/WAV path and variant/event mapping.
   Generated sound definitions do not attach themselves to game actions.
 
-## Load quantized Meshopt world chunks in Godot 4
+## Load quantized Meshopt GLBs in Bevy 0.20.1
 
-Ashfox emits canonical world chunks with `KHR_mesh_quantization`, `EXT_meshopt_compression` (`ATTRIBUTES` v0 and `TRIANGLES` v1 with `filter: "NONE"`), and `KHR_texture_transform`. Godot 4's stock editor importer rejects those required extensions if a chunk `.glb` is placed in a scanned resource directory.
+Ashfox emits GLBs with `KHR_mesh_quantization`, `EXT_meshopt_compression`, and `KHR_texture_transform`. Stock `bevy_gltf` does not decode Meshopt or quantization on its own.
 
-1. **Keep raw chunk GLBs out of Godot's editor importer:** store streamed chunk `.glb` files in a directory containing an empty `.gdignore` file (while keeping generated `.gd` and `.gdshader` files imported normally).
-2. **Import at runtime through the generated SDK:** call `AshfoxRuntime.AshfoxWorldChunkImport.import_glb(bytes, base_dir)` or `AshfoxRuntime.AshfoxWorldChunkImport.import_glb_file(path, base_dir)`, check `result["ok"]`, and pass `result["node"]` along with the unchanged `bytes` to `world.register_chunk(cx, cz, node, nav_bin, height_bin, sub_bin, bytes, gi_bin)`.
-3. **Supported modes and bindings:** decodes signed/unsigned quantized `5120`/`5121`/`5122`/`5123` and float `5126` attributes, `EXT_meshopt_compression` v0 `ATTRIBUTES` and v1 `TRIANGLES` streams (`filter: "NONE"`), `TRIANGLES` primitives with `SCALAR` `5121`/`5123`/`5125` indices, normalized normals and tangents, `TEXCOORD_0` and `TEXCOORD_1` (including wet/wind UV2), vertex colors, node TRS/matrix transforms, `extras` metadata, and PBR material names with embedded or safe relative textures. Existing `AshfoxWorldBatch` sidecar readers continue to read raw bytes unchanged. Terrain materials retain raw `TEXCOORD_0` values for the SDK `uv_scale` shader uniform.
-4. **Failure behavior:** malformed containers, truncated or corrupt Meshopt streams, invalid/out-of-range/non-triangle indices, cyclic node graphs, missing `POSITION`, non-finite transforms or attributes, and unsupported `extensionsRequired`, Meshopt modes, or filters fail closed by freeing any partially constructed nodes and returning `{"ok": false, "node": null, "error": "<reason>"}` before publishing a scene.
+1. **Register the normalizing source before `AssetPlugin`:** call `register_ashfox_glb_source` on your `App` so original CLI GLBs normalize asynchronously before `bevy_gltf` reads them.
+2. **Add `AshfoxPlugins` in order:** register `AshfoxPlugins` after `AssetPlugin` and before `CorePipelinePlugin` / `PbrPlugin` so `ashfox-bevy-look`'s `init_asset::<Image>()` does not reset `TonemappingLuts` placeholders.
+3. **Failure behavior:** malformed containers, unsupported `extensionsRequired` entries, and inputs exceeding `GlbDecodeLimits` fail closed with `GlbNormalizeError` (`InvalidContainer`, `UnsupportedRequiredExtension`, and limit errors).
+
+```rust
+register_ashfox_glb_source(
+    &mut app,
+    AssetSourceId::Default,
+    &export_dir,
+    GlbDecodeLimits::default(),
+);
+```
 
 ## Recover after a crashed writer
 
