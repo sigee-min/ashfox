@@ -1,6 +1,6 @@
 /**
  * Canonical engine-agnostic Voxel GI & connected-canopy specification (Track A, #3047).
- * Shared across engine-core, Three.js, Godot 4 and Unity 6 with zero special-case branches.
+ * Shared across engine-core, Three.js and Bevy 0.20.1 with zero special-case branches.
  */
 import {
   VOXEL_GI_ATLAS_COLS,
@@ -121,7 +121,7 @@ export const validateVoxelGiChunkMeta = (meta: VoxelGiChunkMeta): string | null 
   );
 };
 
-/** Canonical `AGIB` v1 binary chunk payload constants (shared across Three, Godot, Unity). */
+/** Canonical `AGIB` v1 binary chunk payload constants. */
 export const VOXEL_GI_PAYLOAD_MAGIC = Object.freeze([65, 71, 73, 66] as const);
 export const VOXEL_GI_PAYLOAD_VERSION = 1;
 export const VOXEL_GI_PAYLOAD_HEADER_BYTES = 28;

@@ -35,7 +35,7 @@ vec4 ashfoxEvalAerialFog(float dist, float camY, float worldY, float refY, float
   return vec4(inscatter, min(fogAlpha, 0.96));
 }
 
-// Shared zero-loop physical-sky aerial perspective, height fog, and valley mist (Three, Unity 6, Godot 4).
+// Shared zero-loop physical-sky aerial perspective, height fog, and valley mist (Three.js).
 vec4 ashfoxEvalNativeAerial(vec3 camPos, vec3 worldPos, float refY, float density, float heightFalloff, vec2 valleyMist, vec3 horizonBase, vec3 horizonRayleigh, vec3 horizonMie, vec3 upperRayleigh, vec3 sunDir, float skyAccess, float cameraSubterranean) {
   vec3 ray = worldPos - camPos;
   float dist = length(ray);

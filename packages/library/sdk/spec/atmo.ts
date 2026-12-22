@@ -1,6 +1,6 @@
 /**
  * Single cross-engine tuning authority for sky dome, multi-layered cumulus clouds,
- * Rayleigh/Mie aerial perspective, and CSM sunlight + cool GI bounce across Three.js, Unity, and Godot runtime SDKs.
+ * Rayleigh/Mie aerial perspective, and CSM sunlight + cool GI bounce for Ashfox runtime SDKs.
  */
 const ATMO_TUNING_DATA = {
   skyRadius: 2200,

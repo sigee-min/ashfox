@@ -2,8 +2,7 @@
  * Shared fail-closed wire rule engine for every host-neutral manifest schema
  * (Layer 1 spec SSOT): `worldManifest.ts`, `gameManifest.ts` and
  * `spriteAtlas.ts` declare their closed key tables with these rules, the
- * Three.js SDK inlines this module verbatim, and the Godot and Unity
- * generators project the same rule rows into one host checker per engine.
+ * Three.js SDK inlines this module verbatim as the shared wire contract.
  *
  * Module has zero imports so Node, the SDK generators and the Three.js bundle
  * load it as-is.

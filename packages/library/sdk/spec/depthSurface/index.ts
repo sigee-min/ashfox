@@ -2,7 +2,7 @@
  * Canonical Look P2-C contract (Layer 1 spec SSOT):
  * depth-writing parallax occlusion mapping, exposed-edge micro-bevel,
  * and screen-space water refraction with per-channel Beer-Lambert absorption
- * and single-composite SSR handoff across Three.js, Godot 4, and Unity 6.
+ * and single-composite SSR handoff for Ashfox runtime SDKs.
  */
 
 import type { LookQualityTier } from '../look.ts';
@@ -256,7 +256,7 @@ export function evalPomProjectedDepth(
 
 /**
  * Canonical per-draw selection rule for depth-writing POM vs early-Z far variant.
- * Matches Three.js, Godot 4, and Unity 6: true iff nearest distance < fadeEndM and
+ * Matches Three.js WebGL2: true iff nearest distance < fadeEndM and
  * worst-case on-screen displacement exceeds 0.5 px.
  */
 export function shouldUseDepthWritePom(
@@ -308,7 +308,7 @@ export function evalEffectivePomReliefM(
 }
 
 /**
- * Canonical 3-variant per-tile selection rule shared by Three.js, Godot 4, and Unity 6:
+ * Canonical 3-variant per-tile selection rule:
  * - 'near': POM + self-shadow + depth write (effective relief projects > 0.5 px)
  * - 'mid':  POM + self-shadow, zero depth write (early-Z/HSR enabled)
  * - 'far':  no POM, no self-shadow, zero depth write (beyond fadeEndM)
@@ -523,7 +523,7 @@ export function evalWaterCompositeOnce(
   ];
 }
 
-/** Canonical cross-engine parity vectors shared by CPU, Three WebGL2, Godot, and Unity checks. */
+/** Canonical parity vectors shared by CPU and Three WebGL2 checks. */
 export const DEPTH_SURFACE_GOLDEN_VECTORS = Object.freeze({
   pomSteps: Object.freeze([
     { base: 0, expected: 0 },

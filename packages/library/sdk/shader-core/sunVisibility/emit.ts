@@ -1,6 +1,6 @@
 /**
  * Deterministic dialect emitter for `sunVisibility.core.glsl` across Three.js (GLSL),
- * Godot 4 (GDShader), and Unity 6 (HLSL) without modifying the shared `shader-core/emit.ts`.
+ * Three.js WebGL2 (GLSL) without modifying the shared `shader-core/emit.ts`.
  */
 import { translateHlsl, type ShaderCoreDialect } from '../emit.ts';
 

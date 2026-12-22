@@ -1,4 +1,4 @@
-// Pure math post-processing kernels shared across Three, Godot, and Unity.
+// Pure math post-processing kernels for Three.js WebGL2.
 // Frame contract v1: positive view-space depth (m; <=0 means sky/miss), normalized view normal.
 
 float ashfoxPostLuma(vec3 c) {

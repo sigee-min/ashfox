@@ -163,10 +163,9 @@ const plainKeys = [
   'tabSpecs',
   'tabUse',
   'useAgentPrompt',
+  'useBevy',
   'useCliBuild',
-  'useGodot',
   'useThreeJs',
-  'useUnity',
   'viewerUnavailable',
   'waveAlt',
 ];

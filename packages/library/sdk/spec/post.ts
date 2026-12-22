@@ -3,7 +3,7 @@
  *
  * Defines buffer packing, precision, neutral clear values, projection
  * conventions, tier budgets (matching epic #3032), history invalidation, and
- * fail-closed validation across Three WebGL2, Godot 4, and Unity 6 URP.
+ * fail-closed validation across Three WebGL2 and Bevy 0.20.1.
  */
 import type { LookQualityTier } from './look.ts';
 import {

@@ -1,6 +1,5 @@
 import { buildCliSnippet, catalogFilePath } from './artifactPaths.js';
 import { galleryDomain } from '../../../../scripts/landing/domains.js';
-import { readNineSliceInsets } from './stage2d.js';
 
 const THREE_PKG = 'three';
 
@@ -68,80 +67,23 @@ tex.minFilter = THREE.${entry.meta?.spriteFilter === 'nearest' ? 'Nearest' : 'Li
 tex.colorSpace = THREE.SRGBColorSpace;`;
 };
 
-const buildUnitySnippet = (entry, format) => {
+const buildBevySnippet = (entry, format) => {
   const file = catalogFilePath(entry);
   if (format === 'world') {
-    return `// Ashfox Unity SDK (ashfox build --sdk unity); extract the ZIP into StreamingAssets
-// runtime is the scene's AshfoxRuntime component
-var world = runtime.LoadWorldFromStreamingAssets("${file}");
-var chunks = world.ChunksInRadius(transform.position);`;
+    return `// Ashfox Bevy 0.20.1 SDK (ashfox build --sdk bevy)
+// Extract the world pack into assets/ and load its manifest.json.
+let handle = asset_server.load::<AshfoxWorldManifest>("${file}");`;
   }
   if (format === 'glb') {
-    return `// Using glTFast (com.unity.cloud.gltfast); copy the .glb into StreamingAssets
-var gltf = new GLTFast.GltfImport();
-await gltf.Load(System.IO.Path.Combine(Application.streamingAssetsPath, "${file}"));
-await gltf.InstantiateMainSceneAsync(transform);`;
+    return `// Load the exported glTF 2.0 scene via Ashfox's Bevy 0.20.1 SDK.
+spawn_gltf_instance(&mut commands, &asset_server, &mut instances, AssetKey::new("${fileStem(file)}")?, "${file}", 0);`;
   }
   if (format === 'wav') {
-    const loopLine = entry.meta?.loop ? '\nsource.loop = true;' : '';
-    return `AudioSource source = gameObject.AddComponent<AudioSource>();
-source.clip = Resources.Load<AudioClip>("${fileStem(file)}");${loopLine}
-source.Play();`;
+    return `// Place "${file}" in assets/ and load it with Bevy's AudioSource asset loader.
+let audio: Handle<AudioSource> = asset_server.load("${file}");`;
   }
-  return `Texture2D tex = Resources.Load<Texture2D>("${fileStem(file)}");
-tex.filterMode = FilterMode.${entry.meta?.spriteFilter === 'nearest' ? 'Point' : 'Bilinear'};
-var sprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 16f);`;
-};
-
-const buildGodotSnippet = (entry, format) => {
-  const file = catalogFilePath(entry);
-  if (format === 'world') {
-    return `# Ashfox Godot SDK (ashfox build --sdk godot); AshfoxRuntime node added as $AshfoxRuntime
-# Extract the ZIP into res://assets/
-func _ready() -> void:
-\tvar world = $AshfoxRuntime.load_world("res://assets/${file}")
-\tvar chunks = world.chunks_in_radius(Vector3.ZERO)`;
-  }
-  if (format === 'glb') {
-    const clip = entry.meta?.clips?.[0];
-    const animLine = clip
-      ? `
-\tvar player := instance.find_child("AnimationPlayer", true, false) as AnimationPlayer
-\tif player != null and player.has_animation(${JSON.stringify(clip)}):
-\t\tplayer.play(${JSON.stringify(clip)})`
-      : '';
-    return `var scene := preload("res://assets/${file}")
-func _ready() -> void:
-\tvar instance := scene.instantiate()
-\tadd_child(instance)${animLine}`;
-  }
-  if (format === 'wav') {
-    const streamSetup = entry.meta?.loop
-      ? `var stream := preload("res://assets/${file}").duplicate() as AudioStreamWAV
-\tstream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-\tstream.loop_begin = 0
-\tstream.loop_end = roundi(stream.get_length() * stream.mix_rate)
-\tsfx.stream = stream`
-      : `sfx.stream = preload("res://assets/${file}")`;
-    return `@onready var sfx := AudioStreamPlayer.new()
-func _ready() -> void:
-\tadd_child(sfx)
-\t${streamSetup}
-\tsfx.play()`;
-  }
-  const ns = readNineSliceInsets(entry);
-  if (ns) {
-    return `var panel := NinePatchRect.new()
-panel.texture = preload("res://assets/${file}")
-panel.texture_filter = CanvasItem.TEXTURE_FILTER_${entry.meta?.spriteFilter === 'nearest' ? 'NEAREST' : 'LINEAR'}
-panel.patch_margin_left = ${ns.left}
-panel.patch_margin_top = ${ns.top}
-panel.patch_margin_right = ${ns.right}
-panel.patch_margin_bottom = ${ns.bottom}`;
-  }
-  return `var sprite := Sprite2D.new()
-sprite.texture = preload("res://assets/${file}")
-sprite.texture_filter = CanvasItem.TEXTURE_FILTER_${entry.meta?.spriteFilter === 'nearest' ? 'NEAREST' : 'LINEAR'}`;
+  return `// Place "${file}" in assets/ and load it with Bevy's Image asset loader.
+let texture: Handle<Image> = asset_server.load("${file}");`;
 };
 
 export const buildUseSnippets = (entry, lang, copy, agentGuideUrl) => {
@@ -163,14 +105,9 @@ export const buildUseSnippets = (entry, lang, copy, agentGuideUrl) => {
       code: buildThreeSnippet(entry, format),
     },
     {
-      id: 'unity',
-      label: copy.useUnity || 'Unity C#',
-      code: buildUnitySnippet(entry, format),
-    },
-    {
-      id: 'godot',
-      label: copy.useGodot || 'Godot GDScript',
-      code: buildGodotSnippet(entry, format),
+      id: 'bevy',
+      label: copy.useBevy || 'Bevy 0.20.1',
+      code: buildBevySnippet(entry, format),
     },
   ];
 };
