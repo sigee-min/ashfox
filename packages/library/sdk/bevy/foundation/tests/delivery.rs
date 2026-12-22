@@ -1,115 +1,50 @@
-//! Headless contract tests for `ashfox-bevy-foundation` world delivery reader.
-use ashfox_bevy_foundation::*;
-use std::{collections::HashMap, sync::atomic::AtomicBool};
+//! Delivery contract tests.
+use ashfox_bevy_foundation::{WorldDeliveryReader as R, *};
+use std::{fs, sync::atomic::AtomicBool};
 
 #[test]
 fn delivery_wire_leases_pressure_cancel_and_malformed() {
-    let data = vec![0x2au8; 40];
-    let slices = [&data[..16], &data[16..32], &data[32..]];
-    let parts: Vec<_> = slices
-        .iter()
-        .enumerate()
-        .map(|(i, b)| WorldDeliveryPartRecord {
-            index: i as u32,
-            path: world_delivery_part_path("a.bin", i as u32),
-            offset: (i * 16) as u64,
-            size: b.len() as u64,
-            sha256: sha256_hex(b),
-        })
-        .collect();
-    let files = vec![WorldDeliveryFileRecord {
-        path: "a.bin".into(),
-        media_type: "application/octet-stream".into(),
-        size: 40,
-        sha256: sha256_hex(&data),
-        parts: Some(parts.clone()),
-    }];
-    let generation = compute_world_delivery_generation("w", &files).unwrap();
-    assert_eq!(
-        generation,
-        "349b1b8c9cd351a4957a11f12782f7df575f7d4ac820976671aa07cd2b79169a"
+    let (d, mut l) = ([0x2au8; 40], WorldDeliveryLimits::default());
+    let g = "349b1b8c9cd351a4957a11f12782f7df575f7d4ac820976671aa07cd2b79169a";
+    let (h16, h8, h40) = (sha256_hex(&d[..16]), sha256_hex(&d[32..]), sha256_hex(&d));
+    let raw = format!(
+        r#"{{"format":"{WORLD_DELIVERY_FORMAT}","version":1,"id":"w","generation":"{g}","files":[{{"path":"a.bin","mediaType":"application/octet-stream","size":40,"sha256":"{h40}","parts":[{{"index":0,"path":"a.bin.part-000.bin","offset":0,"size":16,"sha256":"{h16}"}},{{"index":1,"path":"a.bin.part-001.bin","offset":16,"size":16,"sha256":"{h16}"}},{{"index":2,"path":"a.bin.part-002.bin","offset":32,"size":8,"sha256":"{h8}"}}]}}]}}"#
     );
-    let doc = WorldDeliveryManifest {
-        format: WORLD_DELIVERY_FORMAT.into(),
-        version: 1,
-        id: "w".into(),
-        generation: generation.clone(),
-        files,
-    };
-    let (json, lim) = (
-        serde_json::to_vec(&doc).unwrap(),
-        WorldDeliveryLimits::default(),
-    );
-    let parsed = parse_world_delivery(&json, Some("w"), Some(&generation), &lim).unwrap();
-    let src: HashMap<_, _> = parts
-        .iter()
-        .zip(slices)
-        .map(|(p, b)| (p.path.clone(), b.to_vec()))
-        .collect();
-    let mut r = WorldDeliveryReader::new(
-        parsed.clone(),
-        WorldDeliveryLimits {
-            max_retained_bytes: 50,
-            ..lim.clone()
-        },
-    );
-    let (w1, w2) = (
-        r.begin_wait("a.bin").unwrap(),
-        r.begin_wait("a.bin").unwrap(),
-    );
-    r.cancel_wait(&w1);
-    assert_eq!(r.stats().active_waiters, 1);
-    assert_eq!(
-        r.acquire_lease("a.bin", |k| Ok(src[k].clone()), None)
-            .unwrap(),
-        1
-    );
-    assert_eq!(r.leased_bytes("a.bin").unwrap(), data.as_slice());
-    r.cancel_wait(&w2);
+    l.max_retained_bytes = 50;
+    let get = |k: &str| Ok(d[..if k.ends_with("2.bin") { 8 } else { 16 }].to_vec());
+    let json = raw.as_bytes();
+    let parsed = parse_world_delivery(json, Some("w"), Some(g), &l).unwrap();
+    let mut r = R::new(parsed.clone(), l.clone());
+    let (w1, w2) = (r.begin_wait("a.bin"), r.begin_wait("a.bin"));
+    r.cancel_wait(&w1.unwrap());
+    assert!(r.stats().active_waiters == 1 && r.acquire_lease("a.bin", get, None).unwrap() == 1);
+    assert_eq!(r.leased_bytes("a.bin"), Some(d.as_slice()));
+    r.cancel_wait(&w2.unwrap());
     r.release_lease("a.bin");
-    let st = r.stats();
-    assert_eq!(
-        (st.active_leases, st.active_entries, st.revoked_entries),
-        (0, 0, 1)
-    );
-    assert!(
-        r.acquire_lease("a.bin", |k| Ok(src[k].clone()), None)
-            .is_ok()
-    ); // Durable reload.
+    let s = r.stats();
+    assert!(s.active_leases == 0 && s.active_entries == 0 && s.revoked_entries == 1);
+    assert!(r.acquire_lease("a.bin", get, None).is_ok());
     r.dispose();
-    let flag = AtomicBool::new(true);
-    assert!(
-        r.acquire_lease("a.bin", |k| Ok(src[k].clone()), Some(&flag))
-            .is_err()
-    );
-    let tight_lim = WorldDeliveryLimits {
-        max_retained_bytes: 10,
-        ..lim.clone()
-    };
-    let mut tight = WorldDeliveryReader::new(parsed, tight_lim);
-    assert!(
-        tight
-            .acquire_lease("a.bin", |k| Ok(src[k].clone()), None)
-            .is_err()
-    );
+    assert!(r.leased_bytes("a.bin").is_none() && r.stats().active_holders == 0);
+    let c = AtomicBool::new(true);
+    assert!(r.acquire_lease("a.bin", get, Some(&c)).is_err());
+    l.max_retained_bytes = 10;
+    let mut t = R::new(parsed, l.clone());
+    assert!(t.acquire_lease("a.bin", get, None).is_err());
     let dir = std::env::temp_dir().join("ashfox-dlv-rs-test");
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    for (k, v) in &src {
-        std::fs::write(dir.join(k), v).unwrap();
-    }
-    std::fs::write(dir.join(WORLD_DELIVERY_FILE), &json).unwrap();
-    assert!(verify_world_delivery_dir(&dir, Some("w"), Some(&generation), &lim).is_ok());
-    std::fs::write(dir.join("a.bin.part-000.bin"), [0xffu8; 16]).unwrap();
-    assert!(verify_world_delivery_dir(&dir, Some("w"), Some(&generation), &lim).is_err());
-    let _ = std::fs::remove_dir_all(&dir);
-    assert!(parse_world_delivery(&json, Some("w"), Some(&"0".repeat(64)), &lim).is_err());
-    let raw = String::from_utf8(json).unwrap();
-    for (f, t) in [
-        ("\"a.bin\"", "\"../x.bin\""),
-        ("\"offset\":16", "\"offset\":12"),
-        ("\"offset\":16", "\"offset\":20"),
-    ] {
-        assert!(parse_world_delivery(raw.replace(f, t).as_bytes(), None, None, &lim).is_err());
-    }
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let wr = |k: &str, v: &[u8]| fs::write(dir.join(k), v).unwrap();
+    let wp = |i, n| wr(&format!("a.bin.part-00{i}.bin"), &d[..n]);
+    let _ = [(0, 16), (1, 16), (2, 8)].map(|(i, n)| wp(i, n));
+    wr("a.bin", &d);
+    wr(WORLD_DELIVERY_FILE, json);
+    assert!(verify_world_delivery_dir(&dir, Some("w"), Some(g), &l).is_ok());
+    wr("a.bin.part-000.bin", &[0xffu8; 16]);
+    assert!(verify_world_delivery_dir(&dir, Some("w"), Some(g), &l).is_err());
+    let _ = fs::remove_dir_all(&dir);
+    let p = |b: &[u8], e: Option<&str>| parse_world_delivery(b, None, e, &l);
+    assert!(p(json, Some(&"0".repeat(64))).is_err());
+    let f = |x: &str, y: &str| p(raw.replace(x, y).as_bytes(), None).is_err();
+    assert!(f("a.bin\"", "../x.bin\"") && f("set\":16", "set\":12") && f("set\":16", "set\":20"));
 }

@@ -85,9 +85,10 @@ const splitFileIntoParts = (
 };
 
 /**
- * Emits a deterministic, generation-bound world `delivery.json` inventory and
- * splits any file larger than `maxPartBytes` into ordered, bounded `.part-NNN.bin`
- * slices. Validates the manifest against the canonical spec contract before returning.
+ * Emits a deterministic, generation-bound world `delivery.json` inventory, keeping
+ * every logical file intact for direct URI references while also emitting ordered,
+ * bounded `.part-NNN.bin` slices for files larger than `maxPartBytes`. Validates the
+ * manifest against the canonical spec contract before returning.
  */
 export const buildWorldDeliveryArtifacts = (
   id: string,
@@ -109,8 +110,8 @@ export const buildWorldDeliveryArtifacts = (
     }
     const sha256 = file.sha256 ?? digest(file.bytes);
     const mediaType = mediaTypeForDeliveryPath(file.path);
+    emitted.push({ path: file.path, bytes: file.bytes, sha256 });
     if (size <= resolved.maxPartBytes) {
-      emitted.push({ path: file.path, bytes: file.bytes, sha256 });
       records.push({ path: file.path, mediaType, size, sha256 });
     } else {
       const parts = splitFileIntoParts(file, resolved.maxPartBytes, resolved.maxParts, emitted);

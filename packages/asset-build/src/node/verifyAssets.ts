@@ -220,7 +220,6 @@ const verifyWorldDeliveryCoverage = (
   for (const entry of manifest.files) {
     if (entry.parts) {
       verifyWorldMultipart(directory, prefix, entry, byRelPath);
-      continue;
     }
     const rec = byRelPath.get(entry.path);
     if (!rec || rec.byteLength !== entry.size || rec.sha256 !== entry.sha256) {

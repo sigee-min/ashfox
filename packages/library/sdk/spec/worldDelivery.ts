@@ -285,17 +285,17 @@ const validateFileEntry = (
   if (!SHA256_HEX_RE.test(sha256)) {
     throw new Error(`Invalid world delivery sha256 for ${entryPath}`);
   }
+  if (seenPhysical.has(lower)) {
+    throw new Error(`Duplicate world delivery physical path: ${entryPath}`);
+  }
+  seenPhysical.add(lower);
   if (entry.parts !== undefined) {
     const parts = validateParts(entry.parts as unknown[], entryPath, size, limits, seenPhysical);
     return { path: entryPath, mediaType, size, sha256, parts };
   }
-  if (seenPhysical.has(lower)) {
-    throw new Error(`Duplicate world delivery physical path: ${entryPath}`);
-  }
   if (size > limits.maxPartBytes) {
     throw new Error(`Unsplit world delivery entry exceeds part cap: ${entryPath}`);
   }
-  seenPhysical.add(lower);
   return { path: entryPath, mediaType, size, sha256 };
 };
 
@@ -333,7 +333,7 @@ export const validateWorldDelivery = (
   for (const rawEntry of rawFiles) {
     const entry = validateFileEntry(rawEntry, prevPath, limits, seenLogical, seenPhysical);
     prevPath = entry.path;
-    physicalCount += entry.parts ? entry.parts.length : 1;
+    physicalCount += entry.parts ? 1 + entry.parts.length : 1;
     if (physicalCount + 1 > limits.maxFiles) {
       throw new Error(`World delivery exceeds max file count ${limits.maxFiles}`);
     }
@@ -352,10 +352,9 @@ export const validateWorldDelivery = (
 export const worldDeliveryPhysicalPaths = (manifest: WorldDeliveryManifest): string[] => {
   const paths: string[] = [];
   for (const file of manifest.files) {
+    paths.push(file.path);
     if (file.parts) {
       for (const part of file.parts) paths.push(part.path);
-    } else {
-      paths.push(file.path);
     }
   }
   return paths.sort(compareText);

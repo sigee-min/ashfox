@@ -550,16 +550,16 @@ pub fn parse_world_delivery(
                 entry.path, entry.size, limits.max_file_bytes
             )));
         }
+        if !seen_physical.insert(lower) {
+            return Err(WorldDeliveryError::Validation(format!(
+                "duplicate physical path '{}'",
+                entry.path
+            )));
+        }
         if let Some(parts) = entry.parts.as_deref() {
             validate_parts(entry, parts, limits, &mut seen_physical)?;
-            physical_count += parts.len();
+            physical_count += 1 + parts.len();
         } else {
-            if !seen_physical.insert(lower) {
-                return Err(WorldDeliveryError::Validation(format!(
-                    "duplicate physical path '{}'",
-                    entry.path
-                )));
-            }
             if entry.size > limits.max_part_bytes {
                 return Err(WorldDeliveryError::BudgetExceeded(format!(
                     "unsplit {} size {} exceeds cap {}",
@@ -589,12 +589,11 @@ pub fn parse_world_delivery(
 pub fn world_delivery_physical_paths(manifest: &WorldDeliveryManifest) -> Vec<String> {
     let mut paths = Vec::new();
     for entry in &manifest.files {
+        paths.push(entry.path.clone());
         if let Some(parts) = &entry.parts {
             for part in parts {
                 paths.push(part.path.clone());
             }
-        } else {
-            paths.push(entry.path.clone());
         }
     }
     paths.sort();
@@ -670,6 +669,15 @@ pub fn verify_world_delivery_dir(
         ));
     }
     for entry in &manifest.files {
+        if entry.parts.is_some() {
+            let bytes = fs::read(root.join(&entry.path))?;
+            if bytes.len() as u64 != entry.size || sha256_hex(&bytes) != entry.sha256 {
+                return Err(WorldDeliveryError::Integrity(format!(
+                    "unsplit file mismatch for '{}'",
+                    entry.path
+                )));
+            }
+        }
         let mut reader = |rel: &str| Ok(fs::read(root.join(rel))?);
         let _ = read_verified_entry_bytes(entry, &mut reader, limits, None)?;
     }
