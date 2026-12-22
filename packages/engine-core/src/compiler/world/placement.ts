@@ -2,6 +2,7 @@ import type { WorldCompiledPlacement, WorldStructureRef, WorldZ3VoxelBlock } fro
 import { stampGeometry } from './stampShape';
 import { resolveBlockStamp, type StampCatalog } from './worldTreePlan';
 import { groundLayer } from './village/shell';
+import { StreetOccupancy } from './streetOccupancy';
 import { sliceInterval, civilBox, PlacementSolids, type SupportColumn } from './placementSolids';
 import type { PlacementGeometry } from './placementShape';
 import {
@@ -102,6 +103,7 @@ const civilInterval = (b: WorldZ3VoxelBlock) =>
   ] as const;
 export class PlacementResolver {
   readonly solids = new PlacementSolids();
+  readonly streetOccupancy = new StreetOccupancy();
   private readonly occupied = new Map<number, Occupant[]>();
   private readonly step: number;
   private readonly width: number;

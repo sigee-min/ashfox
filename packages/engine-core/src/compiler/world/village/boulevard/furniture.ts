@@ -11,7 +11,8 @@ import { worldPoint, type AxisFrame } from './frame';
 import { BOULEVARD_FURNITURE_KINDS } from './contract';
 import { blockCentre } from '../../columnGrid';
 import { columnLevel, type PlacementResolver } from '../../placement';
-import { groundGeometry } from '../../placementFacts';
+import { groundGeometry, reservePoi } from '../../placementFacts';
+import { nominalRoutePitchM, type PoleCandidate } from '../../streetOccupancy';
 import { TREE_SCALE_TIERS } from '../../treeCatalog';
 import type { FixtureCatalog } from '../propCatalog';
 import { reserveMeasuredSite } from '../../dressing/solveSite';
@@ -215,6 +216,81 @@ const placeMedian = (ctx: SlotContext) => {
   const pitch = row.spacing;
   for (let s = pitch / 2; s < ctx.frame.length; s += pitch) tryPlaceSlot(ctx, kind, 'median', s);
 };
+const placeBoulevardLamps = (ctx: SlotContext, treePitch: number): void => {
+  const pitch = Math.max(nominalRoutePitchM('boulevard'), treePitch);
+  const { axis } = ctx.frame;
+  interface LampCandidate extends PoleCandidate {
+    readonly side: Side;
+    readonly station: number;
+    readonly offset: number;
+    readonly position: BoulevardTreePit['position'];
+    readonly facingDeg: number;
+    readonly halfLength: number;
+    readonly halfWidth: number;
+    readonly prop: BoulevardFurnitureSlot['prop'];
+  }
+  const candidates: LampCandidate[] = [];
+  let seq = 0;
+  for (const side of ['left', 'right'] as const) {
+    const facingDeg =
+      (Math.atan2(-axis[1], axis[0]) * 180) / Math.PI + (side === 'right' ? 180 : 0);
+    const offset = side === 'right' ? ctx.furnOffset : -ctx.furnOffset;
+    let bay = 0;
+    for (let s = pitch / 2; s <= ctx.frame.length - pitch / 2; s += pitch) {
+      const request = requestFor(ctx, 'lamp', bay++);
+      const { asset } = request;
+      const [halfLength, halfWidth] = ctx.fixtures[asset]!.half;
+      const geometry = groundGeometry(ctx.fixtures, asset, 1);
+      const id = `lamp_${side}_${seq++}`;
+      for (const [shiftIdx, shift] of [0, 1, -1, 2, -2].entries()) {
+        const at = worldPoint(ctx.frame, s + shift, offset);
+        const { position } = ctx.resolver.ground(at, facingDeg, geometry);
+        const site = measure(ctx.frame, position);
+        if (!clear(ctx, side, site, halfLength, halfWidth)) continue;
+        const prop = { asset, name: ctx.name + '/' + id, position, facingDeg, scale: 1 };
+        candidates.push({
+          id: `${ctx.name}/${id}#${shiftIdx}`,
+          slotId: `${ctx.name}/${id}`,
+          asset,
+          poleClass: 'emitter',
+          origin: 'generated',
+          zoneKind: 'route',
+          x: position[0],
+          z: position[2],
+          routeDistanceM: s,
+          ...(request.spacing ? { minSpacingM: request.spacing } : {}),
+          source: { file: ctx.file, label: prop.name, span: ctx.span },
+          side,
+          station: site.station,
+          offset: site.offset,
+          position,
+          facingDeg,
+          halfLength,
+          halfWidth,
+          prop,
+        });
+      }
+    }
+  }
+  ctx.resolver.streetOccupancy.arbitrate(candidates, (cand) => {
+    if (!clear(ctx, cand.side, cand, cand.halfLength, cand.halfWidth)) return false;
+    if (reservePoi(ctx.resolver, ctx.fixtures, cand.prop)) return false;
+    occupy(ctx, cand.side, cand.station, cand.halfLength);
+    ctx.slots.push({
+      station: cand.station,
+      offset: cand.offset,
+      position: cand.position,
+      prop: cand.prop,
+      id: cand.slotId!.split('/').at(-1)!,
+      kind: 'lamp',
+      side: cand.side,
+      halfLength: cand.halfLength,
+      halfWidth: cand.halfWidth,
+    });
+    return true;
+  });
+};
+
 const placeTreePitsAndBayFurniture = (
   ctx: SlotContext,
   treePitch: number,
@@ -231,12 +307,11 @@ const placeTreePitsAndBayFurniture = (
         occupy(ctx, side, site.station, half);
         pits.push({ ...site, id: 'tree_' + side + '_' + pits.length, side, size: TREE_PIT_SIZE });
       }
-      const mid = s + treePitch / 2;
-      if (bay % 2 === 0) tryPlaceSlot(ctx, 'lamp', side, mid, bay / 2);
-      else if (bay % 4 === 1) tryPlaceSlot(ctx, 'bench', side, mid);
+      if (bay % 4 === 1) tryPlaceSlot(ctx, 'bench', side, s + treePitch / 2);
       bay++;
     }
   }
+  placeBoulevardLamps(ctx, treePitch);
   return pits;
 };
 

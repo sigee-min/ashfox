@@ -1,6 +1,7 @@
 import type { WorldCompiledPoi } from '../contract';
 import type { PlacementResolver } from '../placement';
 import { reservePoi } from '../placementFacts';
+import { formatPoleConflict, poleClassOf } from '../streetOccupancy';
 import { radiusBounds, WorldSpatialBins } from '../spatialBins';
 import type { FixtureCatalog } from '../village/propCatalog';
 import type { Xz } from '../village/contract';
@@ -68,6 +69,25 @@ export const reserveMeasuredSite = (
   fixtures: FixtureCatalog,
 ) => {
   const [x, , z] = prop.position;
+  const poleClass = poleClassOf(fixtures, prop.asset);
+  if (poleClass) {
+    const occ = {
+      id: prop.name,
+      asset: prop.asset,
+      poleClass,
+      origin: 'generated' as const,
+      zoneKind: 'route' as const,
+      x,
+      z,
+      routeDistanceM: 0,
+      ...(item.spacing ? { minSpacingM: item.spacing } : {}),
+    };
+    const conflict = resolver.streetOccupancy.check(occ);
+    if (conflict) return formatPoleConflict(conflict);
+    const reason = reservePoi(resolver, fixtures, prop);
+    if (!reason) resolver.streetOccupancy.reserve(occ);
+    return reason;
+  }
   const solve = solveSite(item, used);
   let reason: string | null = 'site spacing';
   solve([{ at: [x, z], facingDeg: prop.facingDeg }], (cells) => {

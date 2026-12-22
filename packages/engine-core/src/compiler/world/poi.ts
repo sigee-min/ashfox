@@ -1,5 +1,6 @@
 import { failWorldLayout } from '../../project/world/parseSpec';
 import { groundGeometry, reservePoi } from './placementFacts';
+import { formatPoleConflict, poleClassOf } from './streetOccupancy';
 import type { PlacementResolver } from './placement';
 import type { FixtureCatalog } from './village/propCatalog';
 import type { WorldSourceUnit } from '../../project/world/contract';
@@ -288,6 +289,36 @@ export const reserveExplicitPois = (
   fixtures: FixtureCatalog,
   file: string,
 ): void => {
+  const specsByName = new Map(pois.map((poi, i) => [poi.name, source.pois[i]!]));
+  const explicitPoles = pois.flatMap((poi, i) => {
+    const poleClass = poleClassOf(fixtures, poi.asset);
+    if (!poleClass) return [];
+    const spec = source.pois[i]!;
+    return [
+      {
+        id: poi.name,
+        asset: poi.asset,
+        poleClass,
+        origin: 'explicit' as const,
+        zoneKind: 'explicit' as const,
+        x: poi.position[0],
+        z: poi.position[2],
+        routeDistanceM: 0,
+        source: { file, label: poi.name, span: spec.span },
+      },
+    ];
+  });
+  const conflicts = resolver.streetOccupancy.reserveExplicitBatch(explicitPoles);
+  if (conflicts.length > 0) {
+    const first = conflicts[0]!;
+    const spec = specsByName.get(first.id) ?? source.pois[0]!;
+    failWorldLayout(
+      file,
+      spec.span,
+      'non-conflicting authored pole spacing (>= 7m)',
+      formatPoleConflict(first),
+    );
+  }
   for (const [i, poi] of pois.entries()) {
     const spec = source.pois[i]!;
     if (spec.foundationRule === 'slope' && !Number.isFinite(poi.position[1])) {

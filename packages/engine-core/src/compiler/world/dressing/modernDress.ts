@@ -6,7 +6,8 @@ import { hash2d } from '../../../math/noise';
 import type { Xz } from '../village/contract';
 import { frontFaces } from '../village/facade';
 import { urbanJunctions, JUNCTION_PAD as pad, type UrbanJunctions } from '../village/junctions';
-import type { DressingCtx, PropPose } from '../village/propSite';
+import { submitPoleCandidates, type DressingCtx, type PropPose } from '../village/propSite';
+import { nominalRoutePitchM } from '../streetOccupancy';
 import { anchorPoses, yardPoint, type BuildingYard, type YardAnchor } from '../village/yardAnchors';
 import { worldLod0ColumnGrid } from '../columnGrid';
 import { sampleEdgeCadence } from '../edgeCadence';
@@ -84,10 +85,11 @@ function* samples(city: City, lane: WorldCompiledLane, pitch: number, pad: Margi
 }
 const lampCells = (junctions: UrbanJunctions, pad: Margin, depth: number, step: number) => {
   const offsets = [0, step, -step, 2 * step, -2 * step];
-  return (s: LaneSample, width: number, i: number) =>
+  return (s: LaneSample, width: number) =>
     offsets.flatMap((d) => {
       const p = shifted(s, d);
-      return junctions.near(...p.at, pad) ? [] : road.curbPoses(p, width, depth, i % 2 ? -1 : 1);
+      if (junctions.near(...p.at, pad)) return [];
+      return sides.flatMap((side) => road.curbPoses(p, width, depth, side));
     });
 };
 const lamps = (city: City, item: Request, main: boolean) => {
@@ -97,15 +99,19 @@ const lamps = (city: City, item: Request, main: boolean) => {
   const depth = ctx.clearance.fixtures[item.asset]!.half[1];
   const margin = main ? pad.arterial : pad.secondary;
   const prefix = (main ? 'arterial_' : 'side_') + item.asset + '_';
-  const pitch = main ? 4.8 : 13;
   const candidates = lampCells(junctions, margin, depth, step);
   let seq = 0;
   for (const lane of ctx.lanes.filter(main ? road.isArterialLane : road.isSecondaryOrAlley)) {
-    const place = ground(ctx, item, optional);
-    for (const { i, s } of samples(city, lane, pitch, margin)) {
+    const pitch = nominalRoutePitchM(lane.rank ?? 'avenue');
+    for (const { s } of samples(city, lane, pitch, margin)) {
       if (main && nearMiddle(s, 3.5)) continue;
-      const poses = candidates(s, lane.width, i);
-      if (place(prefix + (seq + 1), poses)) seq++;
+      const poses = candidates(s, lane.width);
+      if (!poses.length) continue;
+      seq += 1;
+      submitPoleCandidates(ctx, { id: prefix + seq, asset: item.asset, optional: true }, poses, {
+        zoneKind: 'route',
+        routeDistanceM: s.dist,
+      });
     }
   }
 };
