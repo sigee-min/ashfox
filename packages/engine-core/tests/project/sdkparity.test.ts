@@ -287,6 +287,12 @@ const producerSubsets: [string, string][] = [];
     assert.ok(declAt >= 0 && useAt > declAt, `${name} must be declared before use`);
   }
   const sdkPath = path.resolve(pDir, '__emitted_ashfox_three.ts');
+  const appPath = path.resolve(pDir, '__consumer.ts');
+  const sdkFiles: Record<string, string> = {
+    [sdkPath]: full3,
+    [appPath]:
+      "import type * as T from 'three';\nimport { createAshfoxRuntime, openWorldDelivery } from './__emitted_ashfox_three';\nexport const go = async (s: T.Scene, r: T.WebGLRenderer, u: string) => createAshfoxRuntime({ scene: s, renderer: r }).loadWorld(u, { delivery: await openWorldDelivery(u), transcoder: { jsUrl: '/a.js', wasmUrl: '/a.wasm' } });",
+  };
   const sdkOpts = {
     ...tcOpts,
     noUnusedLocals: false,
@@ -296,11 +302,13 @@ const producerSubsets: [string, string][] = [];
   };
   const sdkHost: ts.CompilerHost = {
     ...baseHost,
-    fileExists: (f) => path.resolve(f) === sdkPath || baseHost.fileExists(f),
-    getSourceFile: (f, lang) =>
-      path.resolve(f) === sdkPath
-        ? ts.createSourceFile(f, full3, lang)
-        : baseHost.getSourceFile(f, lang),
+    fileExists: (f) => path.resolve(f) in sdkFiles || baseHost.fileExists(f),
+    getSourceFile: (f, lang) => {
+      const text = sdkFiles[path.resolve(f)];
+      return text !== undefined
+        ? ts.createSourceFile(f, text, lang)
+        : baseHost.getSourceFile(f, lang);
+    },
     resolveModuleNames: (names, file) =>
       names.map(
         (n) =>
@@ -308,15 +316,17 @@ const producerSubsets: [string, string][] = [];
             n,
             path.resolve(file) === sdkPath ? path.join(pDir, '../adapters/v185/index.ts') : file,
             sdkOpts,
-            baseHost,
+            sdkHost,
           ).resolvedModule,
       ),
   };
-  const sdkLeafErrs = ts
-    .getPreEmitDiagnostics(ts.createProgram([sdkPath], sdkOpts, sdkHost))
-    .map((d) => `TS${d.code}: ${ts.flattenDiagnosticMessageText(d.messageText, ' ')}`)
-    .filter((m) => /LEAF_BLOCK_/.test(m));
-  assert.deepEqual(sdkLeafErrs, [], 'emitted ashfox-three.ts has unresolved leaf constants');
+  const sdkErrs = ts
+    .getPreEmitDiagnostics(ts.createProgram([sdkPath, appPath], sdkOpts, sdkHost))
+    .map((d) => {
+      const file = d.file ? path.basename(d.file.fileName) : '';
+      return `TS${d.code} ${file}: ${ts.flattenDiagnosticMessageText(d.messageText, ' ')}`;
+    });
+  assert.deepEqual(sdkErrs, [], 'emitted ashfox-three.ts and consumer failed strict typecheck');
   for (const [label, extra] of [
     ['empty', {}],
     ['voxelGi', fxGi],
