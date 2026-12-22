@@ -159,3 +159,27 @@ assert.throws(() =>
     landmarkProxies: [{ ...leaf0.landmarkProxies[0]!, id: 'x'.repeat(3_000_000) }],
   }),
 );
+const sup =
+  (sy: number, baseSy = sy): W.PcgFieldSampler =>
+  (x, z, sp) => ({
+    ...f()(x, z, sp),
+    height: sy + 0.25,
+    supportHeight: baseSy,
+    hasWater: false,
+    moisture: 0.8,
+    flow: 0,
+    overheadShelter: x > 32 ? 1 : 0,
+    rain: 0.6,
+    dripEdge: z > 32 ? 0.5 : 0,
+    curvature: 0.4,
+  });
+const [pA, pB] = [
+  W.buildHlodPyramid([flv[0]!], sup(10), opts),
+  W.buildHlodPyramid([flv[0]!], sup(210), opts),
+];
+assert.deepEqual(pA.tiles.get('64:0:0')!.wetMasks, pB.tiles.get('64:0:0')!.wetMasks);
+assert.deepEqual(pA.tiles.get('4096:0:0')!.shelterMasks, pB.tiles.get('4096:0:0')!.shelterMasks);
+assert.notEqual(
+  pA.tiles.get('64:0:0')!.hash,
+  W.updateHlodLeaf(pA.summaries, flv[0]!, sup(10, 8), opts).tiles.get('64:0:0')!.hash,
+);

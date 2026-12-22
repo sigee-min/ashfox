@@ -33,6 +33,9 @@ export interface PcgEdgeProfile {
   readonly waterLevels: Float32Array;
   readonly ridgeMasks: Float32Array;
   readonly wetMasks: Float32Array;
+  readonly shelterMasks: Float32Array;
+  readonly dripMasks: Float32Array;
+  readonly wearMasks: Float32Array;
   readonly colors: Float32Array;
   readonly roughness: Float32Array;
   readonly materialIds: Uint16Array;
@@ -61,6 +64,10 @@ export interface PcgSeamAudit {
   readonly maxHeightGapM: number;
   readonly maxWaterGapM: number;
   readonly maxWetGap: number;
+  readonly maxShelterGap: number;
+  readonly maxDripGap: number;
+  readonly maxWearGap: number;
+  readonly maxRoughnessGap: number;
   readonly maxCornerGapM: number;
   readonly doubleSurfaceCount: number;
   readonly lightLeakCount: number;
@@ -71,10 +78,21 @@ interface PcgEdgeSample {
   readonly waterLevel: number;
   readonly ridgeMask: number;
   readonly wetMask: number;
+  readonly shelterMask: number;
+  readonly dripMask: number;
+  readonly wearMask: number;
   readonly r: number;
   readonly g: number;
   readonly b: number;
   readonly roughness: number;
+}
+
+interface PcgStitchGrids {
+  readonly waterLevels: Float32Array;
+  readonly roughness: Float32Array;
+  readonly shelterMasks: Float32Array;
+  readonly dripMasks: Float32Array;
+  readonly wearMasks: Float32Array;
 }
 
 export const pcgTileKey = (coord: PcgTileCoord): string => `${coord.level}:${coord.tx}:${coord.tz}`;
@@ -166,6 +184,9 @@ export const extractEdgeProfile = (
   waterGrid: Float32Array,
   ridgeGrid: Float32Array,
   wetGrid: Float32Array,
+  shelterGrid: Float32Array,
+  dripGrid: Float32Array,
+  wearGrid: Float32Array,
   colorsGrid: Float32Array,
   roughnessGrid: Float32Array,
   materialGrid: Uint16Array,
@@ -175,6 +196,9 @@ export const extractEdgeProfile = (
   const waterLevels = new Float32Array(stride);
   const ridgeMasks = new Float32Array(stride);
   const wetMasks = new Float32Array(stride);
+  const shelterMasks = new Float32Array(stride);
+  const dripMasks = new Float32Array(stride);
+  const wearMasks = new Float32Array(stride);
   const colors = new Float32Array(stride * 3);
   const roughness = new Float32Array(stride);
   const materialIds = new Uint16Array(stride);
@@ -186,6 +210,9 @@ export const extractEdgeProfile = (
     waterLevels[u] = waterGrid[i]!;
     ridgeMasks[u] = ridgeGrid[i]!;
     wetMasks[u] = wetGrid[i]!;
+    shelterMasks[u] = shelterGrid[i]!;
+    dripMasks[u] = dripGrid[i]!;
+    wearMasks[u] = wearGrid[i]!;
     roughness[u] = roughnessGrid[i]!;
     materialIds[u] = materialGrid[i]!;
     colors[u * 3] = colorsGrid[i * 3]!;
@@ -203,6 +230,9 @@ export const extractEdgeProfile = (
     waterLevels,
     ridgeMasks,
     wetMasks,
+    shelterMasks,
+    dripMasks,
+    wearMasks,
     colors,
     roughness,
     materialIds,
@@ -222,6 +252,9 @@ const sampleEdgeAt = (edge: PcgEdgeProfile, worldU: number): PcgEdgeSample => {
     waterLevel: lerp(edge.waterLevels, i0, i1),
     ridgeMask: lerp(edge.ridgeMasks, i0, i1),
     wetMask: lerp(edge.wetMasks, i0, i1),
+    shelterMask: lerp(edge.shelterMasks, i0, i1),
+    dripMask: lerp(edge.dripMasks, i0, i1),
+    wearMask: lerp(edge.wearMasks, i0, i1),
     r: lerp(edge.colors, i0 * 3, i1 * 3),
     g: lerp(edge.colors, i0 * 3 + 1, i1 * 3 + 1),
     b: lerp(edge.colors, i0 * 3 + 2, i1 * 3 + 2),
@@ -367,7 +400,7 @@ export const stitchTileBoundary = (
   mesh: PcgTileMesh,
   neighbors: PcgNeighborLevels,
   lookup: PcgEdgeLookup,
-  waterLevels?: Float32Array,
+  grids?: PcgStitchGrids,
 ): PcgStitchResult => {
   const step = coord.level / res;
   let maxAdjustmentM = 0;
@@ -375,7 +408,13 @@ export const stitchTileBoundary = (
   let stitchedCorners = 0;
   const applyVertex = (idx: number, sample: PcgEdgeSample) => {
     const dy = writeStitchedVertex(idx, sample, mesh.positions, mesh.colors, mesh.weatherAux);
-    if (waterLevels) waterLevels[idx] = sample.waterLevel;
+    if (grids) {
+      grids.waterLevels[idx] = sample.waterLevel;
+      grids.roughness[idx] = sample.roughness;
+      grids.shelterMasks[idx] = sample.shelterMask;
+      grids.dripMasks[idx] = sample.dripMask;
+      grids.wearMasks[idx] = sample.wearMask;
+    }
     if (dy > maxAdjustmentM) maxAdjustmentM = dy;
   };
   for (const side of PCG_EDGE_SIDES) {
@@ -474,6 +513,25 @@ export const auditTileMesh = (
 const intervalsOverlap = (a0: number, a1: number, b0: number, b1: number): boolean =>
   Math.min(a1, b1) - Math.max(a0, b0) > 1e-4;
 
+const seamGap = (a: number, b: number, prev: number): number => {
+  const d = Math.abs(a - b);
+  return d > prev ? d : prev;
+};
+
+const emptySeamAudit = (ok: boolean, fill: number, lightLeakCount: number): PcgSeamAudit => ({
+  ok,
+  maxHeightGapM: fill,
+  maxWaterGapM: fill,
+  maxWetGap: fill,
+  maxShelterGap: fill,
+  maxDripGap: fill,
+  maxWearGap: fill,
+  maxRoughnessGap: fill,
+  maxCornerGapM: fill,
+  doubleSurfaceCount: 0,
+  lightLeakCount,
+});
+
 /** Audits seam continuity, shoreline continuity, corner agreement and double surfaces across an edge. */
 export const auditTileSeam = (
   edgeA: PcgEdgeProfile,
@@ -484,15 +542,7 @@ export const auditTileSeam = (
   const fine = edgeA.level <= edgeB.level ? edgeA : edgeB;
   const coarse = edgeA.level <= edgeB.level ? edgeB : edgeA;
   if (Math.abs(fine.fixedCoord - coarse.fixedCoord) > tolerance) {
-    return {
-      ok: false,
-      maxHeightGapM: Infinity,
-      maxWaterGapM: Infinity,
-      maxWetGap: Infinity,
-      maxCornerGapM: Infinity,
-      doubleSurfaceCount: 0,
-      lightLeakCount: 1,
-    };
+    return emptySeamAudit(false, Infinity, 1);
   }
   const uLo = Math.max(fine.originU, coarse.originU);
   const uHi = Math.min(fine.originU + fine.spanM, coarse.originU + coarse.spanM);
@@ -504,45 +554,35 @@ export const auditTileSeam = (
       coarse.originU + coarse.spanM,
     )
   ) {
-    return {
-      ok: true,
-      maxHeightGapM: 0,
-      maxWaterGapM: 0,
-      maxWetGap: 0,
-      maxCornerGapM: 0,
-      doubleSurfaceCount: 0,
-      lightLeakCount: 0,
-    };
+    return emptySeamAudit(true, 0, 0);
   }
   const step = fine.spanM / fine.res;
-  let [maxHeightGapM, maxWaterGapM, maxWetGap, maxCornerGapM, lightLeakCount] = [0, 0, 0, 0, 0];
+  const out = { ...emptySeamAudit(true, 0, 0) };
   for (let u = 0; u <= fine.res; u += 1) {
     const worldU = fine.originU + u * step;
     if (worldU < uLo - 1e-5 || worldU > uHi + 1e-5) continue;
     const cs = sampleEdgeAt(coarse, worldU);
     const dh = Math.abs(fine.heights[u]! - cs.height);
-    const dw = Math.abs(fine.waterLevels[u]! - cs.waterLevel);
-    const dWet = Math.abs(fine.wetMasks[u]! - cs.wetMask);
-    if (dh > maxHeightGapM) maxHeightGapM = dh;
-    if (dw > maxWaterGapM) maxWaterGapM = dw;
-    if (dWet > maxWetGap) maxWetGap = dWet;
-    if (u === 0 || u === fine.res) {
-      if (dh > maxCornerGapM) maxCornerGapM = dh;
-    }
-    if (dh > tolerance) lightLeakCount += 1;
+    out.maxHeightGapM = Math.max(out.maxHeightGapM, dh);
+    out.maxWaterGapM = seamGap(fine.waterLevels[u]!, cs.waterLevel, out.maxWaterGapM);
+    out.maxWetGap = seamGap(fine.wetMasks[u]!, cs.wetMask, out.maxWetGap);
+    out.maxShelterGap = seamGap(fine.shelterMasks[u]!, cs.shelterMask, out.maxShelterGap);
+    out.maxDripGap = seamGap(fine.dripMasks[u]!, cs.dripMask, out.maxDripGap);
+    out.maxWearGap = seamGap(fine.wearMasks[u]!, cs.wearMask, out.maxWearGap);
+    out.maxRoughnessGap = seamGap(fine.roughness[u]!, cs.roughness, out.maxRoughnessGap);
+    if (u === 0 || u === fine.res) out.maxCornerGapM = Math.max(out.maxCornerGapM, dh);
+    if (dh > tolerance) out.lightLeakCount += 1;
   }
-  const ok =
-    maxHeightGapM <= tolerance &&
-    maxWaterGapM <= waterTolerance &&
-    maxWetGap <= 0.1 &&
-    lightLeakCount === 0;
-  return {
-    ok,
-    maxHeightGapM,
-    maxWaterGapM,
-    maxWetGap,
-    maxCornerGapM,
-    doubleSurfaceCount: 0,
-    lightLeakCount,
-  };
+  out.ok =
+    out.maxHeightGapM <= tolerance &&
+    out.maxWaterGapM <= waterTolerance &&
+    Math.max(
+      out.maxWetGap,
+      out.maxShelterGap,
+      out.maxDripGap,
+      out.maxWearGap,
+      out.maxRoughnessGap,
+    ) <= 0.1 &&
+    out.lightLeakCount === 0;
+  return out;
 };
