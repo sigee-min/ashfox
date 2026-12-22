@@ -1,4 +1,4 @@
-const checkSetupLayout = ({ d, q, check }) => {
+const checkSetupLayout = ({ w, d, q, check }) => {
   const setups = [...d.querySelectorAll('[data-copy-agent-instruction]')];
   check(setups.length === 2, 'Expected hero and finale agent setup prompts');
   check(setups[0].closest('.hero-inner'), 'Setup must be available in the hero');
@@ -20,11 +20,29 @@ const checkSetupLayout = ({ d, q, check }) => {
     !q('a[href="/skills/ashfox/files/SKILL.md"]'),
     'Skill link must not appear as a separate page link on landing',
   );
-  const headerSetup = q('.header-setup');
+  const prefix = d.documentElement.lang === 'ko' ? '/ko' : '';
+  const footerSetup = q(`.site-footer a[href="${prefix}/#start"]`);
   check(
-    headerSetup && d.querySelector(new URL(headerSetup.href).hash) === q('#start'),
-    'Header setup link must return to the hero prompt',
+    footerSetup && d.querySelector(new URL(footerSetup.href).hash) === q('#start'),
+    'Footer setup link must return to the hero prompt',
   );
+  const header = [...d.querySelectorAll('.site-header a, .site-header summary')].filter(
+    (el) => !el.closest('[data-language-menu] nav'),
+  );
+  check(
+    header.map((el) => el.getAttribute('href') ?? el.tagName).join() ===
+      `${prefix}/,${prefix}/assets/,${prefix}/docs/,https://github.com/sigee-min/ashfox,SUMMARY`,
+    'Header must hold brand, Assets, Docs, GitHub and language in this order',
+  );
+  for (const [index, el] of header.entries()) {
+    const rect = el.getBoundingClientRect();
+    check(
+      rect.left >= (header[index - 1]?.getBoundingClientRect().right ?? 0) - 1 &&
+        rect.right <= w.innerWidth,
+      `Header item ${index} overlaps its neighbour or leaves the viewport`,
+    );
+    check(index === 0 || rect.height >= 44, `Header item ${index} is too small for touch`);
+  }
 };
 
 const checkClipboardCopy = async ({ w, q, until, check, mockClipboard }) => {
@@ -69,11 +87,27 @@ const checkHeroViewportLayout = async ({ w, d, q, until, check }) => {
     'Hero typography and prompt bar must settle to opacity 1',
   );
   const heroRect = q('.hero').getBoundingClientRect();
-  check(heroRect.top <= 1, 'Hero must bleed to the top of the page');
+  const headerRect = q('.site-header').getBoundingClientRect();
+  check(
+    headerRect.top === 0 && Math.abs(heroRect.top - headerRect.bottom) <= 1,
+    'Hero must start directly below the header',
+  );
   if (w.innerWidth >= 1024) {
     check(
       q('.hero-inner').getBoundingClientRect().bottom <= w.innerHeight,
       'Hero headline, lede, and prompt bar must fit in the first viewport',
+    );
+    const copy = d.createRange();
+    for (const el of d.querySelectorAll('.hero h1, .hero-lede')) {
+      copy.selectNodeContents(el);
+      check(
+        copy.getBoundingClientRect().right <= w.innerWidth * 0.46,
+        `Hero copy must end before the lighthouse: ${el.tagName}`,
+      );
+    }
+    check(
+      w.getComputedStyle(q('.hero')).colorScheme === 'dark',
+      'Hero must keep night colors over the evening scene in both looks',
     );
   }
   check(
@@ -89,11 +123,11 @@ const checkHeroViewportLayout = async ({ w, d, q, until, check }) => {
 };
 
 const checkResponsiveTypography = ({ w, d, q, check }) => {
+  check(
+    /^rgb\(/u.test(w.getComputedStyle(q('.site-header')).backgroundColor),
+    'Header must be opaque so that its text never sits on the moving world',
+  );
   if (w.innerWidth >= 1024) {
-    check(
-      !q('.site-header').classList.contains('is-scrolled'),
-      'Landing header must be borderless at scroll top',
-    );
     const selectors = '.site-header a, .site-header summary, .hero-lede, .hero h1, .prompt-text';
     for (const el of d.querySelectorAll(selectors)) {
       const style = w.getComputedStyle(el);
@@ -140,10 +174,6 @@ const checkLanguageMenu = async ({ w, d, q, until, check }) => {
   w.history.replaceState(null, '', w.location.pathname + w.location.search);
   w.scrollTo({ top: 0, behavior: 'instant' });
   if (d.documentElement.lang === 'ko') {
-    check(
-      q('.header-setup').getAttribute('href') === '/ko/#start',
-      'Korean install link lost locale',
-    );
     check(
       q('.hero-lede').textContent.startsWith('코딩 에이전트에게 게임 에셋을 요청하세요.'),
       'Korean landing copy missing',

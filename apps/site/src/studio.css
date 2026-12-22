@@ -1,8 +1,7 @@
-/* Asset studio: shared variables, shell layout, and consolidated interactive states. */
+/* Assets: shared variables, shell layout, and consolidated interactive states. */
 .studio {
-  --studio-glass: rgba(14, 14, 16, 0.78);
   --studio-panel-width: 400px;
-  --studio-inline: max(var(--gutter), calc((100% - var(--max-width)) / 2));
+  --studio-inline: max(var(--gutter), calc((100% - var(--page-width)) / 2 + var(--gutter)));
   display: block;
   min-height: calc(100svh - var(--header-height));
 }
@@ -41,30 +40,41 @@
 .motion-clips button:hover,
 .inspector-tabs button:hover,
 .inspector-tabs button[aria-selected='true'] {
-  color: var(--text-1);
+  color: var(--ink);
 }
 
 .studio-chip[aria-pressed='true'],
-.motion-clips button[aria-pressed='true'] {
-  background: var(--bg-l3);
-  color: var(--text-1);
+.hud-pill button[aria-pressed='true'],
+.motion-clips button[aria-pressed='true'],
+.pager-pages button[aria-current='page'],
+.panel-source-actions button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
 }
 
 .pager-pages button:hover:not(:disabled),
 .detail-back:hover,
 .panel-source-actions button:hover,
 .panel-source-actions a:hover {
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text-1);
+  background: var(--sunk);
+  color: var(--ink);
 }
 
-.studio-chip[aria-pressed='true'] .tab-count,
-.panel-source-actions button[aria-pressed='true'] {
-  color: var(--copper);
-}
-
-.audio-controls .button[aria-pressed='true'].button-ghost,
 .tag-chip:hover {
-  border-color: var(--copper-line);
-  color: var(--copper);
+  background: var(--sunk);
+  color: var(--ink);
+}
+
+/* Playing is not the one main action of the page: these are plain ink. */
+.motion-play,
+.audio-controls .button-primary {
+  border: 0;
+  background: var(--ink);
+  box-shadow: none;
+  color: var(--paper);
+}
+
+.motion-play:hover,
+.audio-controls .button-primary:hover {
+  background: var(--ink2);
 }

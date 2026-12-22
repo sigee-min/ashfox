@@ -1,6 +1,6 @@
 /* Landing: live world hero, request/source/output stage, how it works, engines, finale. */
 .landing {
-  --landing-width: min(100%, calc(var(--max-width) + var(--gutter) * 2));
+  --landing-width: min(100%, var(--page-width));
 }
 
 .hero {
@@ -10,9 +10,7 @@
   min-height: clamp(520px, 86svh, 780px);
   overflow: hidden;
   isolation: isolate;
-  background:
-    radial-gradient(120% 80% at 80% 30%, rgba(230, 154, 67, 0.14), transparent 60%),
-    linear-gradient(180deg, #15171c 0%, var(--bg-canvas) 100%);
+  background: linear-gradient(180deg, var(--sunk), var(--paper));
 }
 
 .hero-world {
@@ -20,7 +18,7 @@
   inset: 0;
   z-index: -2;
   opacity: 0;
-  transition: opacity 1.2s var(--ease-out);
+  transition: opacity var(--dur-enter) var(--ease-out);
 }
 
 .hero-world[data-ready='true'] {
@@ -37,103 +35,115 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  background:
-    linear-gradient(90deg, rgba(11, 11, 12, 0.88) 0%, rgba(11, 11, 12, 0.55) 42%, transparent 72%),
-    linear-gradient(
-      180deg,
-      rgba(11, 11, 12, 0.5) 0%,
-      transparent 22%,
-      transparent 70%,
-      var(--bg-canvas) 100%
-    );
   pointer-events: none;
 }
 
 .hero-inner {
   width: var(--landing-width);
   margin: 0 auto;
-  padding: calc(var(--header-height) + 48px) var(--gutter) 72px;
+  padding: 48px var(--gutter) 72px;
 }
 
 .hero h1 {
   max-width: 12ch;
-  margin: 0 0 18px;
-  font-size: var(--text-display);
-  font-weight: 650;
+  margin: 0 0 16px;
+  font-size: var(--type-hero);
+  font-weight: 760;
   letter-spacing: -0.035em;
-  line-height: 1.02;
+  line-height: 1;
   animation: rise var(--dur-enter) var(--ease-out) both;
 }
 
 .hero-lede {
   max-width: 34rem;
   margin: 0 0 28px;
-  font-size: 1.0625rem;
+  font-size: 18px;
   line-height: 1.55;
-  color: var(--text-2);
-  animation: rise var(--dur-enter) 80ms var(--ease-out) both;
+  animation: rise var(--dur-enter) var(--ease-out) both;
 }
 
 .prompt {
   max-width: 36rem;
-  animation: rise var(--dur-enter) 160ms var(--ease-out) both;
+  animation: rise var(--dur-enter) var(--ease-out) both;
 }
 
 .prompt-bar {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 6px 6px 6px 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-card);
-  /* Opaque rather than blurred: a backdrop blur over the live world canvas re-runs every frame. */
-  background: rgba(17, 17, 19, 0.92);
+  padding: 12px 12px 16px 16px;
+  border: 1px solid var(--line);
+  background: var(--raised);
 }
 
 .prompt-text {
   flex: 1;
   min-width: 0;
-  font-size: var(--text-sm);
-  line-height: 1.5;
-  color: var(--text-1);
+  font-size: 14px;
+  line-height: 1.6;
 }
 
 .prompt-copy {
   flex: none;
-  min-width: 72px;
+  min-width: 88px;
 }
 
 .prompt-hint {
   margin: 8px 0 0;
-  font-size: var(--text-xs);
-  color: var(--text-3);
+  font-size: var(--type-note);
+  line-height: 1.5;
+  color: var(--ink2);
+}
+
+.prompt-hint[data-state='success']::before,
+.prompt-hint[data-state='error']::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  background: currentColor;
+}
+
+.prompt-hint[data-state='success']::before {
+  background: var(--grass);
+}
+
+.prompt-hint[data-state='error'] {
+  color: var(--red);
 }
 
 .hero-browse {
   display: inline-flex;
-  gap: 6px;
-  margin-top: 20px;
-  font-size: var(--text-sm);
-  font-weight: 540;
-  color: var(--text-2);
-  transition: color var(--dur-fast) var(--ease-out);
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 10px;
+  font-size: var(--type-ui);
+  font-weight: 640;
+  color: var(--sea);
 }
 
-.hero-browse:hover {
-  color: var(--copper);
+.hero-browse:hover,
+.scene-bar a:hover,
+.scene-caption a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 .hero-caption {
   position: absolute;
   right: var(--gutter);
-  bottom: 20px;
-  font-size: var(--text-xs);
-  color: var(--text-3);
-  transition: color var(--dur-fast) var(--ease-out);
+  bottom: 24px;
+  padding: 8px 12px;
+  background: var(--raised);
+  font: 400 var(--type-pixel) / 16px var(--font-pixel);
+  -webkit-font-smoothing: none;
 }
 
 .hero-caption:hover {
-  color: var(--text-1);
+  background: var(--ink);
+  color: var(--paper);
 }
 
 .section {
@@ -150,15 +160,14 @@
 .section-head h2,
 .finale h2 {
   margin: 0;
-  font-size: var(--text-heading);
-  font-weight: 620;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
+  font-size: var(--type-h2);
+  font-weight: 720;
+  line-height: 1.12;
 }
 
 .section-head p {
-  margin: 8px 0 0;
-  color: var(--text-3);
+  margin: 12px 0 0;
+  color: var(--ink2);
 }
 
 .scenes {
@@ -188,26 +197,22 @@
 }
 
 .scene-kicker {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--copper);
+  font-size: var(--type-ui);
+  font-weight: 640;
+  color: var(--ink2);
 }
 
 .scene-request {
   margin: 0;
   font-size: clamp(1.375rem, 2.3vw, 1.875rem);
-  font-weight: 560;
+  font-weight: 640;
   letter-spacing: -0.02em;
-  line-height: 1.3;
-  color: var(--text-1);
+  line-height: 1.35;
   text-wrap: pretty;
 }
 
 .scene-caret {
-  color: var(--copper);
-  font-weight: 500;
+  color: var(--ink3);
 }
 
 .scene-ghost {
@@ -219,8 +224,7 @@
   width: 0.08em;
   height: 1em;
   margin: 0 1px -0.12em;
-  background: var(--copper);
-  animation: blink 900ms steps(1) infinite;
+  background: var(--sea);
 }
 
 .scene-sr {
@@ -233,9 +237,7 @@
 }
 
 .scene-source {
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-card);
-  background: var(--bg-l1);
+  border: 1px solid var(--line);
   overflow: hidden;
 }
 
@@ -248,12 +250,7 @@
 }
 
 .scene-bar {
-  border-bottom: 1px solid var(--line-soft);
-}
-
-.scene-bar a:hover,
-.scene-caption a:hover {
-  color: var(--copper);
+  border-bottom: 1px solid var(--line);
 }
 
 .scene-code {
@@ -261,9 +258,9 @@
   margin: 0;
   padding: 12px 14px;
   overflow: auto;
-  font-size: 0.75rem;
-  line-height: 1.6;
-  color: var(--text-2);
+  font-size: var(--type-note);
+  line-height: 1.7;
+  color: var(--ink2);
   tab-size: 2;
   mask-image: linear-gradient(180deg, #000 70%, transparent);
 }
@@ -277,23 +274,9 @@
   position: relative;
   margin: 0;
   min-width: 0;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-stage);
-  background: radial-gradient(80% 70% at 50% 45%, var(--bg-l2), var(--bg-l1));
+  border: 1px solid var(--line);
+  background: var(--raised);
   overflow: hidden;
-}
-
-.scene-output::before {
-  content: '';
-  position: absolute;
-  inset: 0 auto auto 0;
-  z-index: 2;
-  width: 100%;
-  height: 2px;
-  background: linear-gradient(90deg, transparent, var(--copper), transparent);
-  transform: scaleX(0);
-  transform-origin: left;
-  opacity: 0;
 }
 
 .scene-view {
@@ -304,12 +287,12 @@
 }
 
 .scene-caption {
-  border-top: 1px solid var(--line-soft);
+  border-top: 1px solid var(--line);
 }
 
 .scene-caption strong {
   font-weight: 600;
-  color: var(--text-1);
+  color: var(--ink);
 }
 
 /* Scene choreography, opted into by landing.js: type the request, settle the source, land the output. */
@@ -317,8 +300,8 @@
 .landing.has-scenes .scene-source,
 .landing.has-scenes .scene-output {
   transition:
-    opacity 560ms var(--ease-out),
-    transform 560ms var(--ease-out);
+    opacity var(--dur-enter) var(--ease-out),
+    transform var(--dur-enter) var(--ease-out);
 }
 
 .landing.has-scenes .scene:not(.is-in) .scene-kicker {
@@ -333,11 +316,7 @@
 
 .landing.has-scenes .scene:not(.is-built) .scene-output {
   opacity: 0;
-  transform: translateY(20px) scale(0.98);
-}
-
-.landing.has-scenes .scene.is-built .scene-output::before {
-  animation: sweep 900ms var(--ease-out);
+  transform: translateY(20px);
 }
 
 .stage-3d {
@@ -371,7 +350,6 @@
 }
 
 .stage-sprites li {
-  border-radius: var(--radius-inner);
   transition: transform var(--dur-enter) var(--ease-out);
 }
 
@@ -385,8 +363,8 @@
   height: auto;
 }
 
-/* Live view loading: landing.js opts in with .has-live. Until the scene is ready the view shows a
-   moving skeleton with a spinner, a progress bar and the current phase instead of a static card. */
+/* Live view loading: landing.js opts in with .has-live. Until the scene is ready the view shows
+   the loading blocks, a progress bar and the current phase. */
 .scene-loading {
   position: absolute;
   inset: 0;
@@ -406,20 +384,6 @@
   opacity: 0;
 }
 
-.landing.has-live .stage-3d:not([data-phase='ready'], [data-phase='failed'])::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    105deg,
-    transparent 30%,
-    rgba(230, 154, 67, 0.11) 50%,
-    transparent 70%
-  );
-  background-size: 250% 100%;
-  animation: shimmer 1.6s linear infinite;
-}
-
 .stage-3d[data-phase='failed'] canvas {
   visibility: hidden;
 }
@@ -435,24 +399,14 @@
 }
 
 .stage-3d canvas {
-  animation: appear 700ms var(--ease-out);
-}
-
-.scene-spinner {
-  width: 36px;
-  height: 36px;
-  border: 2px solid var(--line-soft);
-  border-top-color: var(--copper);
-  border-radius: 50%;
-  animation: spin 800ms linear infinite;
+  animation: appear var(--dur-enter) var(--ease-out);
 }
 
 .scene-progress {
   position: relative;
   width: 200px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--line-soft);
+  height: 4px;
+  background: var(--line);
   overflow: hidden;
 }
 
@@ -460,19 +414,10 @@
   content: '';
   position: absolute;
   inset: 0;
-  background: var(--copper);
+  background: var(--sea);
   transform: scaleX(var(--progress, 0));
   transform-origin: left;
-  transition: transform 240ms var(--ease-out);
-}
-
-.scene-loading .mono-label {
-  font-size: var(--text-sm);
-  color: var(--text-2);
-}
-
-.stage-3d[data-phase='building'] .scene-progress::after {
-  animation: pulse-bar 1s ease-in-out infinite;
+  transition: transform var(--dur-enter) var(--ease-out);
 }
 
 .scene-toggle {
@@ -481,11 +426,8 @@
   left: 50%;
   z-index: 3;
   display: inline-flex;
-  gap: 2px;
-  padding: 4px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: rgba(17, 17, 19, 0.92);
+  border: 1px solid var(--ink3);
+  background: var(--raised);
   transform: translateX(-50%);
 }
 
@@ -493,11 +435,10 @@
   min-width: 76px;
   padding: 7px 16px;
   border: 0;
-  border-radius: 999px;
   background: transparent;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--text-2);
+  font-size: var(--type-ui);
+  font-weight: 640;
+  color: var(--ink2);
   cursor: pointer;
   transition:
     color var(--dur-fast) var(--ease-out),
@@ -505,12 +446,12 @@
 }
 
 .scene-toggle button:hover {
-  color: var(--text-1);
+  color: var(--ink);
 }
 
 .scene-toggle button[aria-pressed='true'] {
-  background: var(--copper);
-  color: #17110a;
+  background: var(--ink);
+  color: var(--paper);
 }
 
 .stage-sound {
@@ -538,38 +479,33 @@
   display: flex;
   flex-direction: column;
   padding: 18px;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-card);
-  background: var(--bg-l1);
+  border: 1px solid var(--line);
+  background: var(--raised);
 }
 
 .how-step h3 {
   margin: 0 0 6px;
-  font-size: 1rem;
-  font-weight: 600;
+  font-size: var(--type-h3);
+  font-weight: 680;
   letter-spacing: -0.01em;
+  line-height: 1.35;
 }
 
 .how-step p {
   flex: 1;
   margin: 0 0 16px;
-  font-size: var(--text-sm);
-  color: var(--text-3);
+  color: var(--ink2);
 }
 
 .how-command {
   display: block;
-  padding: 8px 10px;
-  border-radius: var(--radius-inner);
-  background: var(--bg-canvas);
-  font-size: var(--text-xs);
-  color: var(--text-2);
-  white-space: nowrap;
-  overflow-x: auto;
+  padding: 12px;
+  font-size: var(--type-note);
+  overflow-wrap: anywhere;
 }
 
 .how-command span {
-  color: var(--text-4);
+  color: var(--ink3);
 }
 
 .engine-row {
@@ -577,14 +513,13 @@
   grid-template-columns: repeat(5, minmax(0, 1fr));
   margin: 0;
   padding: 0;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-card);
+  border: 1px solid var(--line);
   list-style: none;
   overflow: hidden;
 }
 
 .engine-row li + li {
-  border-left: 1px solid var(--line-soft);
+  border-left: 1px solid var(--line);
 }
 
 .engine-row a {
@@ -595,17 +530,17 @@
 }
 
 .engine-row a:hover {
-  background: var(--bg-l1);
+  background: var(--sunk);
 }
 
 .engine-row strong {
-  font-size: var(--text-body);
-  font-weight: 600;
+  font-size: var(--type-h3);
+  font-weight: 680;
 }
 
 .engine-row code {
-  font-size: var(--text-xs);
-  color: var(--text-3);
+  font-size: var(--type-note);
+  color: var(--ink2);
 }
 
 .finale {
@@ -632,18 +567,10 @@
   transform: translateY(16px);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .landing.has-live .stage-3d::before,
-  .scene-spinner,
-  .stage-3d canvas {
-    animation: none;
-  }
-}
-
 .landing.has-reveal .section {
   transition:
-    opacity 600ms var(--ease-out),
-    transform 600ms var(--ease-out);
+    opacity var(--dur-enter) var(--ease-out),
+    transform var(--dur-enter) var(--ease-out);
 }
 
 @keyframes rise {
@@ -653,51 +580,38 @@
   }
 }
 
-@keyframes shimmer {
-  from {
-    background-position: 150% 0;
-  }
-  to {
-    background-position: -100% 0;
-  }
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes pulse-bar {
-  50% {
-    opacity: 0.4;
-  }
-}
-
 @keyframes appear {
   from {
     opacity: 0;
   }
 }
 
-@keyframes blink {
-  50% {
-    opacity: 0;
+/* The live world is an evening scene, so the hero is night in both looks. The lighthouse stands from
+   46% of the width: the copy ends before it and the shade is gone at the middle. */
+@media (min-width: 721px) {
+  .hero {
+    color-scheme: dark;
+    color: var(--ink);
   }
-}
 
-@keyframes sweep {
-  0% {
-    opacity: 1;
-    transform: scaleX(0);
+  .hero-shade {
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--paper) 80%, transparent) calc(50% - 400px),
+      transparent 50%
+    );
   }
-  70% {
-    opacity: 1;
-    transform: scaleX(1);
+
+  .hero h1 {
+    max-width: 6em;
   }
-  100% {
-    opacity: 0;
-    transform: scaleX(1);
+
+  .hero-lede {
+    max-width: min(496px, 46vw - 72px);
+  }
+
+  .hero .prompt {
+    max-width: 496px;
   }
 }
 
@@ -722,22 +636,19 @@
     border-left: 0;
   }
   .engine-row li {
-    border-top: 1px solid var(--line-soft);
+    border-top: 1px solid var(--line);
   }
   .engine-row li:nth-child(-n + 2) {
     border-top: 0;
   }
   .engine-row li:nth-child(even) {
-    border-left: 1px solid var(--line-soft);
+    border-left: 1px solid var(--line);
   }
 }
 
 @media (max-width: 720px) {
   .hero {
     min-height: 0;
-  }
-  .hero-shade {
-    background: linear-gradient(180deg, rgba(11, 11, 12, 0.6), var(--bg-canvas));
   }
   .prompt-bar {
     flex-direction: column;
@@ -749,6 +660,6 @@
   }
 }
 
-.stage-sprites img[data-filter="nearest"] {
+.stage-sprites img[data-filter='nearest'] {
   image-rendering: pixelated;
 }

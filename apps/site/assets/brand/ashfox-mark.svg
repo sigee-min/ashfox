@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" shape-rendering="crispEdges" role="img" aria-labelledby="title">
   <title id="title">ashfox</title>
-  <path fill="#E69A43" d="M3 4 12 8 16 12 20 8 29 4 26 22 16 29 6 22Z"/>
-  <path fill="#F3D2A1" d="m7 18 9 4 9-4-4 7-5 4-5-4Z"/>
-  <path fill="#24282C" d="m12 21 4 2 4-2-1 4-3 2-3-2Z"/>
+  <path fill="#F58B3C" d="M0 0h2v1h1v1h2V1h1V0h2v4H7v2H6v1H5v1H3V7H2V6H1V4H0Z"/>
+  <path fill="#FFFFFF" d="M1 4h2v2h2V4h2v1H6v1H5v1H3V6H2V5H1Z"/>
+  <path fill="#12202D" d="M2 3h1v1H2ZM5 3h1v1H5ZM3 6h2v1H3Z"/>
 </svg>

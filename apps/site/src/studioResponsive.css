@@ -23,7 +23,7 @@
   }
 
   .studio-panel {
-    border-top: 1px solid var(--line-soft);
+    border-top: 1px solid var(--line);
     border-left: 0;
   }
 
@@ -56,6 +56,7 @@
   .studio-search {
     flex: 1 1 auto;
     width: auto;
+    min-width: 0;
   }
 
   .studio-search kbd,
@@ -87,25 +88,9 @@
   }
 }
 
-@keyframes studio-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 @keyframes studio-fade {
   from {
     opacity: 0;
-  }
-}
-
-@keyframes studio-shimmer {
-  from {
-    background-position: 120% 0;
-  }
-
-  to {
-    background-position: -120% 0;
   }
 }
 
