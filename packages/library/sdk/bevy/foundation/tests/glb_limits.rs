@@ -232,4 +232,20 @@ fn glb_reader_and_decode_budgets() {
             }
         }
     }
+    let inst = |n: usize| {
+        let mut b = (0..n).flat_map(|i| [i as f32, 0., 0.]).collect::<Vec<_>>();
+        b.extend(std::iter::repeat_n([0., 0., 0., 1.], n).flatten());
+        b.extend(std::iter::repeat_n([1.; 3], n).flatten());
+        let b: Vec<u8> = b.into_iter().flat_map(f32::to_le_bytes).collect();
+        let (bl, o1, o2) = (b.len(), n * 12, n * 28);
+        let j = format!(
+            r#"{{"asset":{{"version":"2.0"}},"nodes":[{{"mesh":0,"extensions":{{"EXT_mesh_gpu_instancing":{{"attributes":{{"TRANSLATION":0,"ROTATION":1,"SCALE":2}}}}}}}}],"meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}}}}]}}],"buffers":[{{"byteLength":{bl}}}],"bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":{bl}}}],"accessors":[{{"bufferView":0,"byteOffset":0,"componentType":5126,"count":{n},"type":"VEC3"}},{{"bufferView":0,"byteOffset":{o1},"componentType":5126,"count":{n},"type":"VEC4"}},{{"bufferView":0,"byteOffset":{o2},"componentType":5126,"count":{n},"type":"VEC3"}}],"extensionsUsed":["EXT_mesh_gpu_instancing"],"extensionsRequired":["EXT_mesh_gpu_instancing"]}}"#
+        );
+        glb(&j, &b)
+    };
+    let mut jl = GlbDecodeLimits::default();
+    let pk = [1, 64, 1024].map(|n| normalize_glb(&inst(n), "i", &jl).unwrap().peak_bytes);
+    jl.max_json_bytes = 1024;
+    let e = normalize_glb(&inst(64), "i", &jl).unwrap_err().to_string();
+    assert!(pk[0] < pk[1] && pk[1] < pk[2] && e.contains("JSON") && e.contains("limit"));
 }

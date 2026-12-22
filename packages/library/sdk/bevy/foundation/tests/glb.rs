@@ -142,6 +142,85 @@ fn glb_normalize_contract_matrix() {
     assert!((uv[1][0] - 7.).abs() < 1e-4 && (uv[2][1] - 6.).abs() < 1e-4);
     let mut qe = a.world_mut().query::<&GltfExtras>();
     assert!(qe.iter(a.world()).any(|e| e.value.contains("ok")));
+    let (ext, mopt) = ("EXT_mesh_gpu_instancing", "EXT_meshopt_compression");
+    let q = std::f32::consts::FRAC_1_SQRT_2;
+    let raw: Vec<u8> = [
+        0., 0., 0., 1., 0., 0., 0., 1., 0., 1., 2., 3., -2., 0.5, 4., 0., 0., 0., 1., 0., q, 0., q,
+        1., 2., 1., 0.5, 1., 3.,
+    ]
+    .map(f32::to_le_bytes)
+    .concat();
+    let mk = |n: usize, u: &[&str], r: &[&str], m: bool| {
+        let a = n * 12;
+        let ib = [&raw[36..36 + a], &raw[60..60 + n * 16], &raw[92..92 + a]].concat();
+        let (il, c, mut e) = (ib.len(), n * 10, vec![0u8; ib.len() + 64]);
+        let el = mo::encode_vertex_buffer(&mut e, il + 64, &ib, c, 4).unwrap();
+        let mut bb = [&raw[..36], &[0, 0, 1, 0, 2, 0, 0, 0]].concat();
+        bb.extend_from_slice(if m { &e[..el] } else { &ib });
+        let (bl, o2, j) = (bb.len(), n * 28, json!([u, r]));
+        let js = format!(
+            r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"translation":[10,2,-4],"rotation":[0,{q},0,{q}],"scale":[2,3,4],"children":[1]}},{{"name":"crates","mesh":0,"children":[2],"extensions":{{"{ext}":{{"attributes":{{"TRANSLATION":2,"ROTATION":3,"SCALE":4}}}}}}}},{{"name":"marker","translation":[0,5,0]}}],"meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"indices":1}}]}}],"buffers":[{{"byteLength":{bl}}}],"bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":36}},{{"buffer":0,"byteOffset":36,"byteLength":6}},{{"buffer":0,"byteOffset":44,"byteLength":{il}}}],"accessors":[{{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}},{{"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}},{{"bufferView":2,"byteOffset":0,"componentType":5126,"count":{n},"type":"VEC3"}},{{"bufferView":2,"byteOffset":{a},"componentType":5126,"count":{n},"type":"VEC4"}},{{"bufferView":2,"byteOffset":{o2},"componentType":5126,"count":{n},"type":"VEC3"}}],"extensionsUsed":{},"extensionsRequired":{}}}"#,
+            j[0], j[1]
+        );
+        let mut d: Value = serde_json::from_str(&js).unwrap();
+        if m {
+            d["buffers"] = json!([{"byteLength": bl}, {"byteLength": il}]);
+            d["bufferViews"][2] = json!({"buffer":1,"byteOffset":0,"byteLength":il,"extensions":{mopt:{"buffer":0,"byteOffset":44,"byteLength":el,"byteStride":4,"count":c,"mode":"ATTRIBUTES"}}});
+        }
+        (d, bb)
+    };
+    let valid = [
+        ("o.glb", 2, 1, 0),
+        ("r.glb", 2, 1, 1),
+        ("m.glb", 2, 2, 2),
+        ("1.glb", 1, 1, 0),
+    ];
+    let (id, exts) = (Dir::default(), [ext, mopt]);
+    for (n, c, u, r) in valid {
+        let (d, b) = mk(c, &exts[..u], &exts[..r], u == 2);
+        let g = glb(&d.to_string(), &b);
+        let o = normalize_glb(&g, n, &lim).unwrap();
+        assert!(o.modified && !String::from_utf8_lossy(&o.bytes).contains(ext));
+        id.insert_asset(Path::new(n), g);
+    }
+    let (mut ia, _) = load(Some(id), None, &valid.map(|c| c.0.into()));
+    ia.update();
+    let tf = |t, r, s| bevy::math::Affine3A::from_scale_rotation_translation(s, r, t);
+    let rq = Quat::from_xyzw(0., q, 0., q);
+    let ptf = tf(Vec3::new(10., 2., -4.), rq, Vec3::new(2., 3., 4.));
+    let ea = [
+        ptf * tf(Vec3::new(1., 2., 3.), Quat::IDENTITY, Vec3::new(1., 2., 1.)),
+        ptf * tf(Vec3::new(-2., 0.5, 4.), rq, Vec3::new(0.5, 1., 3.)),
+    ];
+    let (mut hs, mut tot, mut mc) = ([std::collections::HashSet::new(), Default::default()], 0, 0);
+    for en in ia.world().iter_entities() {
+        if let (Some(g), Some(m)) = (en.get::<GlobalTransform>(), en.get::<Mesh3d>()) {
+            let i = usize::from(!ea[0].abs_diff_eq(g.affine(), 1e-3));
+            assert!(ea[i].abs_diff_eq(g.affine(), 1e-3));
+            hs[i].insert(m.0.id());
+            tot += 1;
+        } else if en.get::<Name>().is_some_and(|n| n.as_str() == "marker") {
+            let t = en.get::<GlobalTransform>().unwrap().translation();
+            assert!(t.distance(ptf.transform_point3(Vec3::Y * 5.)) < 1e-3);
+            mc += 1;
+        }
+    }
+    assert!(tot == 7 && mc == 4 && hs[0].len() == 4 && hs[1].len() == 3 && hs[1].is_subset(&hs[0]));
+    for k in ["attr", "cam", "skin", "quat", "nan", "cnt", "ty"] {
+        let (mut d, mut b) = mk(2, &[ext], &[], false);
+        let n = &mut d["nodes"][1];
+        match k {
+            "attr" => n["extensions"][ext]["attributes"] = json!({"_C": 2}),
+            "cam" => n["mesh"] = Value::Null,
+            "skin" => n["skin"] = 0.into(),
+            "quat" => b[68..84].fill(0),
+            "nan" => b[44..48].copy_from_slice(&f32::NAN.to_le_bytes()),
+            "cnt" => d["accessors"][4]["count"] = 1.into(),
+            _ => d["accessors"][2]["componentType"] = 5123.into(),
+        }
+        let e = normalize_glb(&glb(&d.to_string(), &b), "x", &lim).unwrap_err();
+        assert!(e.to_string().contains(ext), "{k}: {e}");
+    }
 }
 #[test]
 #[ignore = "requires ASHFOX_REAL_EXPORT_DIR"]

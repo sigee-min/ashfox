@@ -1,11 +1,12 @@
 //! Opt-in client asset source normalizing Ashfox CLI GLBs ahead of stock `bevy_gltf`.
 //!
-//! Normalizes `EXT_meshopt_compression`, `KHR_mesh_quantization`, and per-slot
-//! `KHR_texture_transform` asynchronously inside an [`ErasedAssetReader`] wrapper
+//! Normalizes `EXT_meshopt_compression`, `KHR_mesh_quantization`, `EXT_mesh_gpu_instancing`,
+//! and per-slot `KHR_texture_transform` asynchronously inside an [`ErasedAssetReader`] wrapper
 //! before Bevy 0.20.1's `GltfLoader` parses the document. Preserves labels,
 //! relative asset resolution, dependency tracking, source identity, extras,
 //! animations, skins, and all material channels.
 
+mod instances;
 mod material;
 mod mesh;
 
@@ -32,6 +33,7 @@ const READ_CHUNK_BYTES: usize = 64 * 1024;
 pub(crate) const EXT_MESHOPT: &str = "EXT_meshopt_compression";
 pub(crate) const EXT_QUANTIZATION: &str = "KHR_mesh_quantization";
 pub(crate) const EXT_TEX_TRANSFORM: &str = "KHR_texture_transform";
+pub(crate) const EXT_GPU_INSTANCING: &str = "EXT_mesh_gpu_instancing";
 
 /// Required glTF extensions supported natively by Bevy 0.20.1 (`bevy_gltf` enabled features).
 const BEVY_SUPPORTED_REQUIRED_EXTS: &[&str] = &[
@@ -99,7 +101,7 @@ pub enum GlbNormalizeError {
     Extension {
         /// Asset path for diagnostics.
         path: String,
-        /// Extension name (`EXT_meshopt_compression`, `KHR_mesh_quantization`, `KHR_texture_transform`).
+        /// Extension name (`EXT_meshopt_compression`, `KHR_mesh_quantization`, `KHR_texture_transform`, `EXT_mesh_gpu_instancing`).
         extension: &'static str,
         /// Specific validation or decode failure reason.
         reason: String,
@@ -889,11 +891,27 @@ fn update_ext_list(doc: &mut Value, key: &str, remove: &[&str]) {
     }
 }
 
-fn build_glb(doc: &Value, bin: &[u8], path: &str) -> Result<Vec<u8>, GlbNormalizeError> {
+fn build_glb(
+    doc: &Value,
+    bin: &[u8],
+    path: &str,
+    limits: &GlbDecodeLimits,
+) -> Result<Vec<u8>, GlbNormalizeError> {
     let mut json_bytes = serde_json::to_vec(doc)
         .map_err(|e| invalid_container(path, format!("JSON serialize failed: {e}")))?;
     while !json_bytes.len().is_multiple_of(4) {
         json_bytes.push(b' ');
+    }
+    if json_bytes.len() > limits.max_json_bytes {
+        return Err(limit_err(
+            path,
+            "GLB",
+            format!(
+                "JSON chunk length {} exceeds limit {}",
+                json_bytes.len(),
+                limits.max_json_bytes
+            ),
+        ));
     }
     let bin_pad = (4 - (bin.len() % 4)) % 4;
     let bin_chunk_len = bin
@@ -981,6 +999,7 @@ pub fn normalize_glb(
     for ext in &extensions_required {
         if ext != EXT_MESHOPT
             && ext != EXT_QUANTIZATION
+            && ext != EXT_GPU_INSTANCING
             && !BEVY_SUPPORTED_REQUIRED_EXTS.contains(&ext.as_str())
         {
             return Err(GlbNormalizeError::UnsupportedRequiredExtension {
@@ -993,16 +1012,25 @@ pub fn normalize_glb(
     let has_meshopt = mesh::has_meshopt_views(&doc);
     let needs_dequant = mesh::needs_vertex_dequantization(&doc);
     let needs_uv_bake = material::needs_uv_bake(&doc, path)?;
+    let has_instancing = instances::has_gpu_instancing(&doc);
     let strip_meshopt_decl = extensions_used.iter().any(|e| e == EXT_MESHOPT)
         || extensions_required.iter().any(|e| e == EXT_MESHOPT);
     let strip_quant_decl = extensions_used.iter().any(|e| e == EXT_QUANTIZATION)
         || extensions_required.iter().any(|e| e == EXT_QUANTIZATION);
+    let strip_inst_decl = extensions_used.iter().any(|e| e == EXT_GPU_INSTANCING)
+        || extensions_required.iter().any(|e| e == EXT_GPU_INSTANCING);
 
     if !has_meshopt {
         check_embedded_bin_limits(&doc, orig_bin, path, limits)?;
     }
 
-    if !has_meshopt && !needs_dequant && !needs_uv_bake && !strip_meshopt_decl && !strip_quant_decl
+    if !has_meshopt
+        && !needs_dequant
+        && !needs_uv_bake
+        && !has_instancing
+        && !strip_meshopt_decl
+        && !strip_quant_decl
+        && !strip_inst_decl
     {
         mesh::validate_primitive_indices(&doc, orig_bin, path)?;
         return Ok(GlbNormalizeStats {
@@ -1030,10 +1058,16 @@ pub fn normalize_glb(
     mesh::validate_primitive_indices(&doc, &bin, path)?;
     let (baked_uv_channels, any_remaining_tx) =
         material::normalize_material_uv_transforms(&mut doc, &mut bin, path, limits, &mut peak)?;
+    if has_instancing {
+        instances::expand_gpu_instancing(&mut doc, &bin, path, limits, &mut peak)?;
+    }
 
     let mut remove_exts: Vec<&str> = vec![EXT_MESHOPT, EXT_QUANTIZATION];
     if !any_remaining_tx {
         remove_exts.push(EXT_TEX_TRANSFORM);
+    }
+    if !instances::has_gpu_instancing(&doc) {
+        remove_exts.push(EXT_GPU_INSTANCING);
     }
     update_ext_list(&mut doc, "extensionsUsed", &remove_exts);
     update_ext_list(&mut doc, "extensionsRequired", &remove_exts);
@@ -1046,7 +1080,7 @@ pub fn normalize_glb(
         b0["byteLength"] = Value::from(padded_len);
     }
 
-    let out_bytes = build_glb(&doc, &bin, path)?;
+    let out_bytes = build_glb(&doc, &bin, path, limits)?;
     peak.add(out_bytes.len());
     let peak_bytes = peak.peak();
     Ok(GlbNormalizeStats {
