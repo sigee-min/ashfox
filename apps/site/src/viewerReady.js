@@ -1,49 +1,63 @@
-// One terminal handshake per page; cancellation belongs to each waiting selection.
+// Starts the 3D viewer on the first request for it, once per page; cancellation belongs to each
+// waiting request. The page names the script in an inert data-viewer-src attribute.
 (() => {
-  const script = document.querySelector('script[src^="/static/viewer-"][src$=".js"]');
+  const TIMEOUT_MS = 15000;
   const unavailable = Object.freeze({ status: 'unavailable' });
   const cancelled = Object.freeze({ status: 'cancelled' });
-  const waiters = new Set();
-  let terminal = null;
-  let timer;
+  const shipped = document.querySelector('script[src^="/static/viewer-"][src$=".js"]');
+  let script = shipped;
+  let ready = null;
+  let loading = null;
 
-  const finish = (result) => {
-    if (terminal) return;
-    terminal = Object.freeze(result);
-    window.clearTimeout(timer);
-    window.removeEventListener('ashfox:viewer-ready', onScriptSettled);
-    document.removeEventListener('DOMContentLoaded', onScriptSettled);
-    script?.removeEventListener('load', onScriptSettled);
-    script?.removeEventListener('error', onScriptSettled);
-    for (const resolve of waiters) resolve(terminal);
-    waiters.clear();
+  const settled = () => {
+    if (window.ashfoxViewer)
+      ready ??= Object.freeze({ status: 'ready', viewer: window.ashfoxViewer });
+    return ready;
   };
-  const onScriptSettled = () =>
-    finish(window.ashfoxViewer ? { status: 'ready', viewer: window.ashfoxViewer } : unavailable);
-
-  window.ashfoxWhenViewer = (signal) => {
-    if (signal?.aborted) return Promise.resolve(cancelled);
-    if (terminal) return Promise.resolve(terminal);
+  const load = () => {
+    // Once the document is complete, a script that came with it has run or failed.
+    if (script === shipped && document.readyState === 'complete') script = null;
+    if (!script) {
+      const src = document.querySelector('[data-viewer-src]')?.dataset.viewerSrc;
+      if (!src) return Promise.resolve(unavailable);
+      script = Object.assign(document.createElement('script'), { src });
+      document.head.append(script);
+    }
     return new Promise((resolve) => {
-      const settle = (result) => {
-        waiters.delete(settle);
-        signal?.removeEventListener('abort', onAbort);
-        resolve(result);
+      const listeners = new AbortController();
+      const finish = () => {
+        window.clearTimeout(timer);
+        listeners.abort();
+        resolve(settled() ?? unavailable);
       };
-      const onAbort = () => settle(cancelled);
-      waiters.add(settle);
-      signal?.addEventListener('abort', onAbort, { once: true });
+      // A failed script is dropped so that the next request starts a new one. A stalled one stays:
+      // the next request waits for it again, and the viewer never runs twice.
+      const onEnd = () => {
+        if (!settled()) {
+          script.remove();
+          script = null;
+        }
+        finish();
+      };
+      const timer = window.setTimeout(finish, TIMEOUT_MS);
+      const options = { signal: listeners.signal };
+      script.addEventListener('load', onEnd, options);
+      script.addEventListener('error', onEnd, options);
+      window.addEventListener('load', onEnd, options);
     });
   };
 
-  if (window.ashfoxViewer || !script || document.readyState === 'complete') {
-    onScriptSettled();
-    return;
-  }
-  window.addEventListener('ashfox:viewer-ready', onScriptSettled);
-  script.addEventListener('load', onScriptSettled);
-  script.addEventListener('error', onScriptSettled);
-  document.addEventListener('DOMContentLoaded', onScriptSettled, { once: true });
-  // A stalled request must not hold the landing queue or a Studio selection forever.
-  timer = window.setTimeout(onScriptSettled, 15000);
+  window.ashfoxWhenViewer = (signal) => {
+    if (signal?.aborted) return Promise.resolve(cancelled);
+    if (settled()) return Promise.resolve(ready);
+    loading ??= load().finally(() => (loading = null));
+    return new Promise((resolve) => {
+      const onAbort = () => resolve(cancelled);
+      signal?.addEventListener('abort', onAbort, { once: true });
+      void loading.then((result) => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve(result);
+      });
+    });
+  };
 })();
