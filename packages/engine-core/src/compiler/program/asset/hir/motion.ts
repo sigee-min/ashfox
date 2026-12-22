@@ -99,6 +99,7 @@ interface MotionScope {
   readonly s: LowerScope;
   readonly rig: TypedRigContract;
   readonly duration: AssetNumberValue;
+  readonly loop: boolean;
 }
 
 const withinDuration = (start: Fraction, end: Fraction, duration: Fraction): boolean =>
@@ -267,7 +268,7 @@ const readGaitFields = (
     const direction = readGaitDirection(s, p);
     if (direction) fields[GAIT_INPUT_FIELDS.direction] = direction;
   }
-  return { fields, inactive };
+  return fields;
 };
 
 const resolveGaitFeet = (
@@ -300,11 +301,66 @@ const resolveGaitFeet = (
   return feet;
 };
 
+const resolveActiveGaitCues = (m: MotionScope, baseSpec: GaitSpec) => {
+  try {
+    const schedule = resolveGaitContactSchedule(baseSpec, toFloat(m.duration), m.loop);
+    const hasLeft = schedule.cues.some((c) => c.anchor === GAIT_DEFAULT_FOOT_ANCHORS.left);
+    const hasRight = schedule.cues.some((c) => c.anchor === GAIT_DEFAULT_FOOT_ANCHORS.right);
+    return {
+      footstep_sound: hasLeft || hasRight,
+      left_foot_anchor: hasLeft,
+      right_foot_anchor: hasRight,
+    } as const;
+  } catch (error) {
+    if (error instanceof IkConstraintError && error.code === 'asset.invalid-gait-contact') {
+      return null;
+    }
+    throw error;
+  }
+};
+
+const readGaitCueText = (s: LowerScope, prop: AssetPropertyDecl): string | null =>
+  prop.value.kind === 'string' || (prop.value.kind === 'name' && prop.value.value !== 'none')
+    ? prop.value.value
+    : s.badProp(
+        prop.span,
+        `Gait ${prop.name} requires a name or string. Only joint and limb roles support none.`,
+      );
+
+const readGaitCueFields = (
+  m: MotionScope,
+  p: ReadonlyMap<string, AssetPropertyDecl>,
+  gait: NonNullable<AssetMotionLayerDecl['gait']>,
+  baseSpec: GaitSpec,
+): Record<string, string> => {
+  const active = resolveActiveGaitCues(m, baseSpec);
+  if (!active) return {};
+  const out: Record<string, string> = {};
+  for (const [propKey, side] of GAIT_STRINGS) {
+    const prop = p.get(propKey);
+    if (!active[propKey]) {
+      if (prop) m.s.badProp(prop.span, inactiveGaitPropertyMessage(gait.kind, propKey));
+      continue;
+    }
+    const text = prop !== undefined ? readGaitCueText(m.s, prop) : undefined;
+    if (text === null) continue;
+    if (text !== undefined) out[GAIT_INPUT_FIELDS[propKey]] = text;
+    if (side === null) continue;
+    const id = text ?? GAIT_DEFAULT_FOOT_ANCHORS[side];
+    if (!hasAnchorOrJoint(m.rig, id))
+      m.s.badProp(
+        prop?.span ?? gait.span,
+        `Gait ${side}_foot_anchor "${id}" is not a rig anchor or joint.`,
+      );
+  }
+  return out;
+};
+
 const buildGaitSpec = (
-  s: LowerScope,
-  rig: TypedRigContract,
+  m: MotionScope,
   gait: NonNullable<AssetMotionLayerDecl['gait']>,
 ): GaitSpec => {
+  const { s, rig } = m;
   const p = propMap(gait.properties);
   const joints = {} as Record<GaitJointRole, string | null>;
   for (const role of GAIT_JOINT_ROLES) {
@@ -317,31 +373,9 @@ const buildGaitSpec = (
     }
   }
   const feet = resolveGaitFeet(s, p, rig, gait.span);
-  const { fields, inactive } = readGaitFields(s, p, gait.kind);
-  for (const [propKey, side] of GAIT_STRINGS) {
-    if (inactive.has(propKey)) continue;
-    const prop = p.get(propKey);
-    let text: string | null | undefined;
-    if (prop !== undefined)
-      text =
-        prop.value.kind === 'string' || (prop.value.kind === 'name' && prop.value.value !== 'none')
-          ? prop.value.value
-          : s.badProp(
-              prop.span,
-              `Gait ${prop.name} requires a name or string. Only joint and limb roles support none.`,
-            );
-    if (text === null) continue;
-    if (text !== undefined) fields[GAIT_INPUT_FIELDS[propKey]] = text;
-    if (side !== null) {
-      const id = text ?? GAIT_DEFAULT_FOOT_ANCHORS[side];
-      if (!hasAnchorOrJoint(rig, id))
-        s.badProp(
-          prop?.span ?? gait.span,
-          `Gait ${side}_foot_anchor "${id}" is not a rig anchor or joint.`,
-        );
-    }
-  }
-  return { kind: gait.kind, ...fields, joints, feet } as GaitSpec;
+  const fields = readGaitFields(s, p, gait.kind);
+  const baseSpec = { kind: gait.kind, ...fields, joints, feet } as GaitSpec;
+  return { ...baseSpec, ...readGaitCueFields(m, p, gait, baseSpec) } as GaitSpec;
 };
 
 const COMBAT_FIELDS: Readonly<Record<AssetCombatOpDecl['kind'], readonly PropFieldSpec[]>> = {
@@ -781,7 +815,7 @@ const buildLayers = (
       weight,
       mask: maskProp ? readLayerMask(s, rig, maskProp) : null,
       mirrorMode,
-      gait: layer.gait ? buildGaitSpec(s, rig, layer.gait) : null,
+      gait: layer.gait ? buildGaitSpec(m, layer.gait) : null,
       tracks: collectMotionTracks(m, layer.tracks),
       waves: buildWaves(s, rig, layer.waves),
       poseKeys: buildPoseKeys(m, poseIds, layer.poseKeys),
@@ -946,7 +980,7 @@ export const buildMotion = (s: LowerScope, entry: AssemblyEntry): TypedMotion | 
   const rig = resolved.value;
   const header = validateMotionHeader(s, decl);
   if (!header) return null;
-  const m: MotionScope = { s, rig, duration: header.duration };
+  const m: MotionScope = { s, rig, duration: header.duration, loop: header.loop === 'loop' };
   const poses: TypedPose[] = [];
   const seenPoses = new Set<string>();
   for (const pose of decl.poses) {
