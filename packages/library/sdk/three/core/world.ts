@@ -176,6 +176,13 @@ interface InteriorTemplateEntry {
   disposed: boolean;
 }
 
+interface InteriorDemand {
+  readonly entry: InteriorTemplateEntry;
+  readonly promise: Promise<void>;
+  readonly gen: number;
+  camera: boolean;
+}
+
 interface InteriorPlacementEntry {
   readonly placement: AshfoxWorldSettlementPlacement;
   readonly url: string;
@@ -183,7 +190,7 @@ interface InteriorPlacementEntry {
   holder?: THREE.Group;
   propRefs: WorldInteriorPropRef[];
   mounted: boolean;
-  demandEntry?: InteriorTemplateEntry;
+  demand?: InteriorDemand;
   gen: number;
   lastUsed: number;
   pinned: boolean;
@@ -435,11 +442,13 @@ const classifyInteriorPlacements = (
   prefetchRadius: number,
   dropRadius: number,
   ready: InteriorPlacementEntry[],
+  joinable: InteriorPlacementEntry[],
   needed: InteriorPlacementEntry[],
   nextUse: () => number,
   cancelDemand: (p: InteriorPlacementEntry) => void,
 ): void => {
   ready.length = 0;
+  joinable.length = 0;
   needed.length = 0;
   for (let i = 0; i < placements.length; i += 1) {
     const p = placements[i]!;
@@ -453,15 +462,20 @@ const classifyInteriorPlacements = (
     } else if (p.dist <= prefetchRadius || windowVisible) {
       const entry = templatePool.get(p.url);
       if (entry?.template && !entry.disposed) ready.push(p);
-      else if (!p.demandEntry) needed.push(p);
-    } else if (p.demandEntry && !p.pinnedByChunk) {
-      cancelDemand(p);
+      else if (p.demand) {
+        p.demand.camera = true;
+        joinable.push(p);
+      } else needed.push(p);
+    } else if (p.demand) {
+      p.demand.camera = false;
+      if (!p.pinnedByChunk) cancelDemand(p);
     }
   }
 };
 
 interface InteriorScratch {
   readonly ready: InteriorPlacementEntry[];
+  readonly joinable: InteriorPlacementEntry[];
   readonly needed: InteriorPlacementEntry[];
   readonly inactive: InteriorPlacementEntry[];
   readonly activeUrls: Map<string, number>;
@@ -484,7 +498,7 @@ const evaluateInteriorStep = (ctx: {
   readonly cancelDemand: (p: InteriorPlacementEntry) => void;
   readonly unmount: (p: InteriorPlacementEntry) => void;
   readonly mount: (p: InteriorPlacementEntry, entry: InteriorTemplateEntry) => void;
-  readonly startDemand: (p: InteriorPlacementEntry) => Promise<void>;
+  readonly startDemand: (p: InteriorPlacementEntry, camera: boolean) => InteriorDemand;
 }): Promise<void>[] => {
   let activeFrustum: THREE.Frustum | null = null;
   if (ctx.camera) {
@@ -493,7 +507,7 @@ const evaluateInteriorStep = (ctx: {
     ctx.frustum.setFromProjectionMatrix(ctx.projScreen);
     activeFrustum = ctx.frustum;
   }
-  const { ready, needed, inactive, activeUrls, launched } = ctx.scratch;
+  const { ready, joinable, needed, inactive, activeUrls, launched } = ctx.scratch;
   launched.length = 0;
   classifyInteriorPlacements(
     ctx.placements,
@@ -503,6 +517,7 @@ const evaluateInteriorStep = (ctx: {
     ctx.prefetchRadius,
     ctx.dropRadius,
     ready,
+    joinable,
     needed,
     ctx.nextUse,
     ctx.cancelDemand,
@@ -527,10 +542,14 @@ const evaluateInteriorStep = (ctx: {
         syncPropVisibility(p, ctx.camPos) || p.dist <= INTERIOR_NEAR_RING_M || windowVisible;
     }
   }
+  for (let i = 0; i < joinable.length; i += 1) {
+    const demand = joinable[i]!.demand;
+    if (demand) launched.push(demand.promise);
+  }
   if (needed.length > 1) needed.sort(byInteriorCoverage);
   for (let i = 0; i < needed.length; i += 1) {
     if (!ctx.flushAll && ctx.activeFetches() >= INTERIOR_MAX_CONCURRENT) break;
-    launched.push(ctx.startDemand(needed[i]!));
+    launched.push(ctx.startDemand(needed[i]!, true).promise);
   }
   return launched;
 };
@@ -602,9 +621,13 @@ const createInteriorTemplateLoader = (
       .then((tpl) => {
         activeFetches = Math.max(0, activeFetches - 1);
         if (isDisposed() || entry!.disposed) {
-          releaseEvictedTemplate(tpl.scene, root);
+          const live = templatePool.get(url);
+          const keepLive = !isDisposed() && live !== undefined && live !== entry && !live.disposed;
+          if (!keepLive || (live.template !== undefined && live.template !== tpl)) {
+            releaseEvictedTemplate(tpl.scene, root);
+          }
           templates.release(tpl);
-          templates.invalidate(url);
+          if (!keepLive) templates.invalidate(url);
           return undefined;
         }
         const tplMeshes = collectRootMeshes(tpl.scene);
@@ -704,10 +727,11 @@ const cancelInteriorDemand = (
   templates: AshfoxTemplateCache,
   root: THREE.Group,
 ): void => {
-  const entry = p.demandEntry;
-  if (!entry) return;
-  p.demandEntry = undefined;
+  const demand = p.demand;
+  if (!demand) return;
+  p.demand = undefined;
   p.gen += 1;
+  const { entry } = demand;
   entry.waiters = Math.max(0, entry.waiters - 1);
   if (!entry.template) disposeInteriorTemplate(entry, templatePool, templates, root);
   else evictInactiveTemplatesLru(templatePool, templates, root);
@@ -724,8 +748,8 @@ const mountInteriorEntry = (
   nextUse: () => number,
 ): void => {
   if (p.mounted || !entry.template) return;
-  if (p.demandEntry === entry) {
-    p.demandEntry = undefined;
+  if (p.demand?.entry === entry) {
+    p.demand = undefined;
     entry.waiters = Math.max(0, entry.waiters - 1);
   }
   const built = mountSingleInteriorHolder(p.placement, entry.template, group, atmosphere, p.bounds);
@@ -745,7 +769,7 @@ const ensureInteriorsForChunk = async (
   chunkBox: THREE.Box3,
   templatePool: ReadonlyMap<string, InteriorTemplateEntry>,
   isDisposed: () => boolean,
-  startDemand: (p: InteriorPlacementEntry) => Promise<void>,
+  startDemand: (p: InteriorPlacementEntry, camera: boolean) => InteriorDemand,
   mount: (p: InteriorPlacementEntry, entry: InteriorTemplateEntry) => void,
 ): Promise<void> => {
   if (placements.length === 0 || isDisposed()) return;
@@ -754,17 +778,29 @@ const ensureInteriorsForChunk = async (
   const key = `${chunk.cx}_${chunk.cz}`;
   const hits = placements.filter((p) => p.bounds.intersectsBox(chunkBox));
   if (hits.length === 0) return;
-  const pending: Promise<void>[] = [];
+  const waiters: { p: InteriorPlacementEntry; demand: InteriorDemand }[] = [];
   for (const p of hits) {
     (p.manualChunks ??= new Set()).add(key);
     p.pinnedByChunk = true;
-    if (!p.mounted && !p.demandEntry) pending.push(startDemand(p));
+    if (p.mounted) continue;
+    waiters.push({ p, demand: p.demand ?? startDemand(p, false) });
   }
-  if (pending.length > 0) await Promise.all(pending);
+  if (waiters.length === 0) return;
+  await Promise.all(waiters.map((w) => w.demand.promise));
   if (isDisposed()) return;
-  for (const p of hits) {
-    const entry = templatePool.get(p.url);
-    if (!p.mounted && entry?.template && !entry.disposed) mount(p, entry);
+  for (const { p, demand } of waiters) {
+    if (
+      p.mounted ||
+      !p.manualChunks?.has(key) ||
+      p.gen !== demand.gen ||
+      p.demand !== demand ||
+      demand.entry.disposed ||
+      !demand.entry.template ||
+      templatePool.get(p.url) !== demand.entry
+    ) {
+      continue;
+    }
+    mount(p, demand.entry);
   }
 };
 
@@ -772,10 +808,13 @@ const releaseChunkInteriorPin = (
   placements: readonly InteriorPlacementEntry[],
   cx: number,
   cz: number,
+  cancelDemand: (p: InteriorPlacementEntry) => void,
 ): void => {
   const key = `${cx}_${cz}`;
   for (const p of placements) {
-    if (p.manualChunks?.delete(key)) p.pinnedByChunk = p.manualChunks.size > 0;
+    if (!p.manualChunks?.delete(key)) continue;
+    p.pinnedByChunk = p.manualChunks.size > 0;
+    if (!p.pinnedByChunk && p.demand && !p.demand.camera) cancelDemand(p);
   }
 };
 
@@ -868,23 +907,22 @@ function createInteriorResidencyController(deps: {
       );
     }
   };
-  const startDemand = (p: InteriorPlacementEntry): Promise<void> => {
+  const startDemand = (p: InteriorPlacementEntry, camera: boolean): InteriorDemand => {
     const gen = ++p.gen;
     const entry = loader.ensure(p.url);
-    p.demandEntry = entry;
     entry.waiters += 1;
-    return (entry.promise ?? Promise.resolve(entry.template)).then((tpl) => {
-      if (
-        p.gen === gen &&
-        p.demandEntry === entry &&
-        !deps.isDisposed() &&
-        (!tpl || entry.disposed)
-      )
+    const promise = (entry.promise ?? Promise.resolve(entry.template)).then((tpl) => {
+      if (p.gen === gen && p.demand === demand && !deps.isDisposed() && (!tpl || entry.disposed)) {
         cancelDemand(p);
+      }
     });
+    const demand: InteriorDemand = { entry, promise, gen, camera };
+    p.demand = demand;
+    return demand;
   };
   const scratch: InteriorScratch = {
     ready: [],
+    joinable: [],
     needed: [],
     inactive: [],
     activeUrls: new Map(),
@@ -924,7 +962,8 @@ function createInteriorResidencyController(deps: {
       startDemand,
       mount,
     );
-  const releaseChunkPin = (cx: number, cz: number) => releaseChunkInteriorPin(placements, cx, cz);
+  const releaseChunkPin = (cx: number, cz: number) =>
+    releaseChunkInteriorPin(placements, cx, cz, cancelDemand);
   const streamAt = (target: THREE.Object3D | THREE.Vector3 | readonly [number, number, number]) =>
     runInteriorStream(placements, deps.isDisposed, camPosScratch, runEval, target);
   const update = (camera: THREE.Camera | undefined, flushAll: boolean): void => {
