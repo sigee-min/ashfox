@@ -25,10 +25,18 @@ float ashfoxHeightFogOpticalDepth(float dist, float camY, float worldY, float re
   return rho * d * (below + (1.0 - below) * exp(-k * h0) * hTerm);
 }
 
-// Exponential height fog + optional valley mist combined with sky Rayleigh/Mie in-scatter.
+// Canonical clear near-air distance (m) matching ART_DIRECTION_BOUNDS.clearAirMinM.
+const float ASHFOX_AERIAL_CLEAR_AIR_M = 40.0;
+
+// Exponential height fog + optional valley mist starting at ASHFOX_AERIAL_CLEAR_AIR_M along the ray.
+// Returns vec4(inscatter, fogAlpha) with exact (0, 0, 0, 0) (T=1, scatter=0) up to 40 m.
 vec4 ashfoxEvalAerialFog(float dist, float camY, float worldY, float refY, float density, float heightFalloff, float mistAltitude, float mistDensity, vec3 skyScatter, float skyAccess, float cameraSubterranean) {
-  float od = ashfoxHeightFogOpticalDepth(dist, camY, worldY, refY, density, heightFalloff);
-  od += ashfoxHeightFogOpticalDepth(dist, camY, worldY, mistAltitude, mistDensity, max(heightFalloff * 3.0, 0.04));
+  if (dist <= ASHFOX_AERIAL_CLEAR_AIR_M) { return vec4(0.0, 0.0, 0.0, 0.0); }
+  float y0 = mix(camY, worldY, ASHFOX_AERIAL_CLEAR_AIR_M / dist);
+  float segDist = dist - ASHFOX_AERIAL_CLEAR_AIR_M;
+  float od = ashfoxHeightFogOpticalDepth(segDist, y0, worldY, refY, density, heightFalloff);
+  od += ashfoxHeightFogOpticalDepth(segDist, y0, worldY, mistAltitude, mistDensity, max(heightFalloff * 3.0, 0.04));
+  if (od <= 0.0) { return vec4(0.0, 0.0, 0.0, 0.0); }
   float fogAlpha = saturate(1.0 - exp(-od));
   float subMix = ashfoxAerialSubMix(skyAccess, cameraSubterranean);
   vec3 inscatter = ashfoxAerialSubShadow(skyScatter, subMix);

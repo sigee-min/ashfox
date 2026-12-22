@@ -241,7 +241,7 @@ varying vec4 vAshfoxLightBake;
   );
   float ashfoxBakeBlock = clamp( vAshfoxLightBake.a * ASHFOX_LIGHT_BAKE_BLOCK_SCALE, 0.0, 1.0 );
   material.diffuseColor *= mix( vec3( 1.0 ), ashfoxBakeTint, uAshfoxStageLightScale );
-  float ashfoxPool = ashfoxBakeBlock * (0.65 + 0.35 * ashfoxBakeBlock);
+  float ashfoxPool = ashfoxBakeBlock * ashfoxBakeBlock;
   reflectedLight.indirectDiffuse += diffuseColor.rgb * ashfoxPool * uAshfoxBlockLightColor * uAshfoxBlockLightGain;
 }
 #endif

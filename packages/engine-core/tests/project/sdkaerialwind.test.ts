@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { WEATHER_TUNING } from '../../../../packages/library/sdk/spec/ambient';
+import { evalAerialFog } from '../../../../packages/library/sdk/spec/lookAtmosphere';
 import {
   blendRainMistInto,
   evalPhysicalSkyHorizonBasis,
@@ -110,6 +111,20 @@ registerTest(
       `ashfoxEvalAerialFog(120.0, 2.0, 2.0, 0.0, 0.002, 0.015, 0.0, 0.0, vec3(0.45,0.58,0.75), 1.0, 0.0)`,
       `ashfoxEvalAerialFog(120.0, 2.0, 2.0, 0.0, 0.002, 0.015, 0.0, 0.0, vec3(0.45,0.58,0.75), 0.0, 1.0)`,
     ];
+    const clearDists = [0, 39.99, 40, 40.01, 100, 256, 1000] as const;
+    const oracleRays = [
+      [2, 2],
+      [2, 50],
+      [60, 2],
+    ] as const;
+    const oracleBase = skyExprs.length;
+    for (const [cy, wy] of oracleRays) {
+      for (const d of clearDists) {
+        skyExprs.push(
+          `ashfoxEvalAerialFog(${gf(d)}, ${gf(cy)}, ${gf(wy)}, 0.0, 0.0024, 0.01, 11.0, 0.00036, vec3(0.4,0.5,0.7), 1.0, 0.0)`,
+        );
+      }
+    }
 
     const skyAerialGlsl = `${WORLD_SKY_FRAGMENT_GLSL.slice(WORLD_SKY_FRAGMENT_GLSL.indexOf('// @ashfox:generated-start noise'), WORLD_SKY_FRAGMENT_GLSL.indexOf('\nvoid main()'))}\n${emitGlslCore('aerial')}`;
     const [aerialRows, floraRows, skyRows, rip] = await runWebgl2Probes([
@@ -153,12 +168,15 @@ registerTest(
       const fog = aerialRows![fogIdx]!;
       const sky = aerialRows![skyIdx]!;
       assert.ok(fog[3] >= 0 && fog[3] <= 0.9601, name);
-      // Remove directional sunAlign alpenglow vs isotropic basis mean (0.34) before parity check.
+      // Remove directional sunAlign alpenglow vs isotropic basis mean (0.25) before parity check.
       const sl = Math.hypot(...s.sunDir);
-      const t = Math.max(0, Math.min(1, (s.sunDir[1] / sl + 0.08) / 0.12));
-      const alpEnv = t * t * (3 - 2 * t) * Math.min(1.5, Math.max(0, s.alp));
+      const sy = s.sunDir[1] / sl;
+      const t = Math.max(0, Math.min(1, (sy + 0.08) / 0.12));
+      const tHi = Math.max(0, Math.min(1, (0.38 - sy) / 0.28));
+      const alpEnv =
+        t * t * (3 - 2 * t) * tHi * tHi * (3 - 2 * tHi) * Math.min(1.5, Math.max(0, s.alp));
       const cosT = Math.max(0, s.sunDir[0] / sl);
-      const alpDelta = Math.exp(-0.001 * 5.5) * (0.2 + 0.8 * cosT * cosT) - 0.34;
+      const alpDelta = Math.exp(-0.001 * 5.5) * (cosT * cosT - 0.25);
       const alpGl = [0.24, 0.11, 0.03] as const;
       for (let c = 0; c < 3; c++) {
         const res = fog[c]! - (sky[c]! - s.sunCol[c]! * alpGl[c]! * alpEnv * alpDelta);
@@ -176,6 +194,17 @@ registerTest(
     assert.deepEqual([...cZero!], [0, 0, 0, 0]);
     assert.ok(c3![3]! > 0);
     assert.ok(lum(caveAir!) < lum(dryAir!) * 0.2);
+    oracleRays.forEach(([cy, wy], ri) => {
+      clearDists.forEach((d, di) => {
+        const g = skyRows![oracleBase + ri * clearDists.length + di]!;
+        const ref = evalAerialFog(d, cy, wy, 0, 0.0024, 0.01, 11, 0.00036, [0.4, 0.5, 0.7], 1, 0);
+        const ok =
+          Math.abs(g[3]! - ref.alpha) <= 1e-4 &&
+          ref.inScatter.every((v, c) => Math.abs(g[c]! - v) <= 1e-4);
+        assert.ok(ok, `d=${d} y=${cy}->${wy} g=${g} ref=${ref.alpha}`);
+        if (d <= 40) assert.deepEqual([...g], [0, 0, 0, 0], `clear near air d=${d}`);
+      });
+    });
 
     assert.deepEqual([floraRows![0]![0], floraRows![1]![0], floraRows![2]![0]], [1, 0.5, 0]);
     assert.deepEqual(floraRows![3]!.slice(0, 3), [0, 0, 0]);
@@ -227,8 +256,8 @@ registerTest(
       for (const [ml, rgb, want, tinted, day] of [
         [off, [0.001, 0.001, 0.001], off, true, 0],
         [off, bright, 0.6, true, 0],
-        [off + 0.56, dim, 0.28, true, 1],
-        [off + 0.56, bright, 0.34, true, 1],
+        [off + 0.56, dim, off + 0.56, true, 1],
+        [off + 0.56, bright, 0.6, true, 1],
         [0, dim, 0.04, false, 0],
         [off + 0.56, dim, off + 0.56, false, 1],
       ] as const) {

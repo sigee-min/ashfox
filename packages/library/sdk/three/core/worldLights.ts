@@ -56,7 +56,7 @@ interface LampGlow {
 }
 
 const LIGHT_FADE_START_M = 62;
-const POINT_LIGHT_DECAY = 1.62;
+const POINT_LIGHT_DECAY = 2.0;
 /** Challengers must beat an incumbent score by ~20% to reclaim its active or shadow slot. */
 const SLOT_HYSTERESIS = 0.8;
 const NOOP_RELEASE = (): void => {};
