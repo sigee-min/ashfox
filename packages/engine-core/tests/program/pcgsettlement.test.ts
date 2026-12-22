@@ -87,6 +87,11 @@ const sp2 = { ...sp, speciesId: 'oak', layer: 2, source: src(21) };
 assert.equal(J(W.solveTileEcology(pfA, fl, t0, { gridStep: 1.75 })), J(veg));
 const ordA = W.solveTileEcology(pfA, [fl[0]!, sp2], t0);
 assert.equal(J(ordA), J(W.solveTileEcology(pfA, [sp2, fl[0]!], t0)));
+assert.ok(ordA.length > 0 && ordA.every((v) => Number.isFinite(v.canopyRadius)));
+const spL2 = { ...sp, layer: 2, canopyRadius: 2.2, source: src(22) };
+const lOrd = W.solveTileEcology(pfA, [fl[0]!, spL2], t0);
+assert.equal(J(lOrd), J(W.solveTileEcology(pfA, [spL2, fl[0]!], t0)));
+assert.ok(lOrd.every((v) => Number.isFinite(v.canopyRadius)));
 const negVeg = own.flatMap((t) => W.solveTileEcology(pfA, fl, t));
 for (let i = 0; i < negVeg.length; i += 1)
   for (let j = i + 1; j < negVeg.length; j += 1) {
@@ -106,12 +111,19 @@ const bP = (p: number, q: W.Vec2, l: number) =>
   Object.assign({}, h0, { id: 'x', priority: p, position: q, source: src(l) });
 const ecoT = (rs: readonly W.SpeciesRule[], t: W.TileAddress, o?: W.EcologyOptions) => () =>
   W.solveTileEcology(pfP, rs, t, o);
+const dR = { ...sp, canopyRadius: 2, source: src(37) };
+const nR = (canopyRadius: number, l: number) => ({ ...sp, canopyRadius, source: src(l) });
 const bad = [
   ['duplicate_id', () => W.solveRouteField(terr, [r0, r0], { tileSize: T }), 1],
   ['route_water_blocked', () => W.solveRouteField(terr, [bR], { tileSize: T }), 31],
   ['parcel_overlap', () => W.solveParcelField(rfA, [h0, bP(1, h0.position, 32)]), 32],
   ['flooded_parcel', () => W.solveParcelField(rfA, [bP(10, pt(0, 20), 33)]), 33],
   ['support_radius_exceeded', ecoT([bS], t0), 34],
+  ['duplicate_id', ecoT([fl[0]!, dR], t0), 37],
+  ['duplicate_id', ecoT([dR, fl[0]!], t0), 20],
+  ['invalid_species', ecoT([nR(NaN, 38)], t0), 38],
+  ['invalid_species', ecoT([nR(Infinity, 39)], t0), 39],
+  ['invalid_species', ecoT([nR(-Infinity, 40)], t0), 40],
   ['invalid_ecology_step', ecoT(fl, t0, { gridStep: 0 }), 20],
   ['invalid_ecology_step', ecoT(fl, t0, { gridStep: -1 }), 20],
   ['invalid_ecology_step', ecoT(fl, t0, { gridStep: NaN }), 20],
