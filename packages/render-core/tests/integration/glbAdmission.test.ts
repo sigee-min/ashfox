@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import { acquireGlbBuffer } from '../../src/glbBuffers';
+
+const [MIB, AE] = [1024 * 1024, { name: 'AbortError' }];
+const tick = () => new Promise<void>((r) => setTimeout(r, 20));
+const gate = () => {
+  let open!: () => void;
+  return { wait: new Promise<void>((r) => (open = r)), open };
+};
+const sr = (c: number[], g: Promise<void>[] = [], h: HeadersInit = {}, oc?: () => void) => {
+  let i = 0;
+  return new Response(
+    new ReadableStream({
+      async pull(ctl) {
+        if (i >= c.length) return ctl.close();
+        if (i < g.length) await g[i];
+        ctl.enqueue(new Uint8Array(c[i++]!));
+      },
+      cancel: () => oc?.(),
+    }),
+    { headers: h },
+  );
+};
+const nr = (n: number) => async () => new Response(new Uint8Array(n));
+const cl = (n: number) => ({ 'content-length': String(n) });
+const sc = (k: string, fetchFn: typeof fetch, o = {}) =>
+  acquireGlbBuffer(`https://t/${k}`, { fetchFn, ...o });
+const bodyless = () =>
+  ({
+    ok: true,
+    headers: new Headers(),
+    arrayBuffer: async () => new ArrayBuffer(40 * MIB),
+  }) as Response;
+const run = async () => {
+  const [g0, g1, s0, s1, b40] = [gate(), gate(), gate(), gate(), new Uint8Array(40 * MIB)];
+  const [dl, ac, ord, pf] = [[0, 0], new AbortController(), [] as string[], globalThis.fetch];
+  let [ev, cx, bf, af, bd, bp, sf, c65] = [0, 0, 0, 0, false, false, 0, false];
+  // 1. Exact Evidence case: two 40 MiB scoped fetches, no Content-Length.
+  const pEv = [g0, g1].map((g, i) =>
+    sc(`e${i}`, async () => sr([40 * MIB], [g.wait])).then((l) => (ev++, l)),
+  );
+  (g0.open(), await tick(), g1.open(), await tick(), assert.equal(ev, 1));
+  ((await pEv[0]!).release(), await tick(), assert.equal(ev, 2), (await pEv[1]!).release());
+  // 2. Deadlock freedom: two understated 10 MiB readers hold 25 MiB each, grow to 40 MiB.
+  const pDl = [s0, s1].map((s, i) =>
+    sc(`d${i}`, async () => {
+      const g = ++dl[i] === 1 ? [Promise.resolve(), s.wait] : [];
+      return sr([25 * MIB, 15 * MIB], g, cl(10 * MIB), () => cx++);
+    }),
+  );
+  await tick();
+  const pBlk = sc('b', nr(MIB), { signal: ac.signal });
+  (s0.open(), s1.open());
+  const w = await Promise.race(pDl.map((p, i) => p.then((l) => ({ i, l }))));
+  (assert.equal(cx, 1), ac.abort(), await assert.rejects(pBlk, AE));
+  (w.l.release(), (await pDl[1 - w.i]!).release(), assert.deepEqual([...dl].sort(), [1, 2]));
+  // 3. Bodyless response, accurate Content-Length (no spin on equal headers) & shared/scoped.
+  const h1 = await sc('h', async () => new Response(b40));
+  const pB = sc('y', async () => (bf++, bodyless()), {
+    onProgress: (p: number) => p === 1 && (bp = true),
+  }).then((l) => ((bd = true), l));
+  (await tick(), assert.deepEqual([bd, bp], [false, false]), h1.release());
+  ((await pB).release(), assert.equal(bf, 2));
+  const h2 = await sc('h2', async () => new Response(b40));
+  const pA = sc('a', async () => (af++, sr([40 * MIB], [], cl(40 * MIB))));
+  (await tick(), assert.equal(af, 1), h2.release(), (await pA).release(), assert.equal(af, 2));
+  globalThis.fetch = async () => (sf++, new Response(new Uint8Array(4)));
+  try {
+    const [a, b, c] = await Promise.all([
+      acquireGlbBuffer('https://t/s'),
+      acquireGlbBuffer('https://t/s'),
+      sc('s', nr(8)),
+    ]);
+    assert.deepEqual([sf, a.buffer === b.buffer, a.buffer !== c.buffer], [1, true, true]);
+    [a, b, c].forEach((l) => l.release());
+  } finally {
+    globalThis.fetch = pf;
+  }
+  // 4. Lone oversized head (no starvation) & 64-entry count pressure.
+  const pin = await sc('p', nr(MIB));
+  const pO = sc('o', async () => sr([65 * MIB], [], cl(65 * MIB))).then(
+    (l) => (ord.push('o'), l.release(), l.buffer.byteLength),
+  );
+  const pS = sc('q', nr(MIB)).then((l) => (ord.push('s'), l.release()));
+  (await tick(), assert.deepEqual(ord, []), pin.release());
+  (assert.equal(await pO, 65 * MIB), await pS, assert.deepEqual(ord, ['o', 's']));
+  const h64 = await Promise.all(Array.from({ length: 64 }, (_, i) => sc(`c${i}`, nr(1))));
+  const p65 = sc('c65', nr(1)).then((l) => ((c65 = true), l));
+  (await tick(), assert.equal(c65, false), h64[0]!.release(), (await p65).release());
+  h64.slice(1).forEach((l) => l.release());
+};
+void run().catch((e) => ((process.exitCode = 1), Promise.reject(e)));
