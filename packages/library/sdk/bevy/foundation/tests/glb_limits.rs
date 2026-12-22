@@ -95,4 +95,79 @@ fn glb_reader_and_decode_budgets() {
             Err(e) => assert!(!w.is_empty() && e.contains(w), "{k}: {e}"),
         }
     }
+    let mut ubin = vec![0u8; 60];
+    let udoc = r#"{"asset":{"version":"2.0"},"meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1},"material":0},{"attributes":{"POSITION":0,"TEXCOORD_0":1},"material":0}]}],"materials":[{"normalTexture":{"index":0,"extensions":{"KHR_texture_transform":{"offset":[0.5,0.25]}}}}],"textures":[{"source":0}],"images":[{"uri":"t.png"}],"buffers":[{"byteLength":60}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":24}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":1,"componentType":5126,"count":3,"type":"VEC2"}]}"#;
+    let ug_ok = glb(udoc, &ubin);
+    ubin[36..40].copy_from_slice(&0x7fc0_0000u32.to_le_bytes());
+    let ug_nan = glb(udoc, &ubin);
+    let qbad = glb(
+        r#"{"asset":{"version":"2.0"},"extensionsUsed":["KHR_mesh_quantization"],"extensionsRequired":["KHR_mesh_quantization"],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],"buffers":[{"byteLength":36}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36}],"accessors":[{"bufferView":0,"componentType":5125,"count":3,"type":"VEC3"}]}"#,
+        &[0; 36],
+    );
+    let qdoc = format!(
+        r#"{{"asset":{{"version":"2.0"}},"extensionsUsed":["EXT_meshopt_compression","KHR_mesh_quantization"],"extensionsRequired":["EXT_meshopt_compression","KHR_mesh_quantization"],"meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"indices":1}},{{"attributes":{{"POSITION":0}},"indices":1}}]}}],"buffers":[{{"byteLength":{}}},{{"byteLength":26}}],"bufferViews":[{{"buffer":1,"byteOffset":0,"byteLength":6,"extensions":{{"EXT_meshopt_compression":{{"buffer":0,"byteOffset":0,"byteLength":{el},"byteStride":2,"count":3,"mode":"INDICES"}}}}}},{{"buffer":0,"byteOffset":{bo},"byteLength":18}}],"accessors":[{{"bufferView":1,"componentType":5122,"normalized":true,"count":3,"type":"VEC3"}},{{"bufferView":0,"componentType":5123,"count":3,"type":"SCALAR"}}]}}"#,
+        bo + 20
+    );
+    let qal = glb(&qdoc, &[&enc[..el], &vec![0; bo - el + 20]].concat());
+    for (k, d, mv, mt, mbv, macc, w) in [
+        ("uv-tot60", &ug_nan, 64, 60, 4, 4, "total BIN size 84"),
+        ("uv-tot83", &ug_nan, 64, 83, 4, 4, "total BIN size 84"),
+        (
+            "uv-bv2",
+            &ug_nan,
+            64,
+            128,
+            2,
+            4,
+            "bufferView count exceeds limit 2",
+        ),
+        (
+            "uv-acc2",
+            &ug_nan,
+            64,
+            128,
+            4,
+            2,
+            "accessor count exceeds limit 2",
+        ),
+        ("uv-ok", &ug_ok, 36, 84, 3, 3, ""),
+        (
+            "q-bv1",
+            &qbad,
+            64,
+            128,
+            1,
+            4,
+            "bufferView count exceeds limit 1",
+        ),
+        (
+            "q-acc1",
+            &qbad,
+            64,
+            128,
+            4,
+            1,
+            "accessor count exceeds limit 1",
+        ),
+        ("q-view35", &qal, 35, 64, 3, 3, "view limit 35"),
+        ("q-align-short", &qal, 36, 63, 3, 3, "total BIN size 64"),
+        ("q-align-ok", &qal, 36, 64, 3, 3, ""),
+    ] {
+        let mut l = GlbDecodeLimits::default();
+        (l.max_view_bytes, l.max_total_decoded_bytes) = (mv, mt);
+        (l.max_buffer_views, l.max_accessors) = (mbv, macc);
+        match normalize_glb(d, "p.glb", &l) {
+            Ok(s) => assert!(
+                w.is_empty() && s.modified && s.baked_uv_channels + s.dequantized_accessors == 1,
+                "{k}"
+            ),
+            Err(e) => {
+                let s = e.to_string();
+                assert!(
+                    !w.is_empty() && s.contains("p.glb") && s.contains(w),
+                    "{k}: {s}"
+                );
+            }
+        }
+    }
 }

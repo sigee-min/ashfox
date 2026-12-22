@@ -1,10 +1,9 @@
 //! `EXT_meshopt_compression` decoding, `KHR_mesh_quantization` resolution, and index checks.
 
 use super::{
-    EXT_MESHOPT, EXT_QUANTIZATION, GlbDecodeLimits, GlbNormalizeError, PeakTracker,
+    EXT_MESHOPT, EXT_QUANTIZATION, ExpandCtx, GlbDecodeLimits, GlbNormalizeError, PeakTracker,
     accessor_layout, append_aligned, check_view_len, checked_aligned_len, checked_slice, ext_err,
-    invalid_container, json_opt_usize, json_usize, limit_err, push_f32_accessor,
-    read_component_f64,
+    invalid_container, json_opt_usize, json_usize, limit_err, read_component_f64,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -372,16 +371,19 @@ pub(crate) fn decompress_views(
 }
 
 fn dequantize_single_accessor(
-    doc: &mut Value,
-    bin: &mut Vec<u8>,
+    expand: &mut ExpandCtx<'_>,
     acc_idx: usize,
     semantic: &str,
-    path: &str,
-    limits: &GlbDecodeLimits,
-    peak: &mut PeakTracker,
 ) -> Result<usize, GlbNormalizeError> {
     let ctx = format!("{semantic} accessor[{acc_idx}]");
-    let layout = accessor_layout(doc, bin, acc_idx, path, EXT_QUANTIZATION, &ctx)?;
+    let layout = accessor_layout(
+        expand.doc,
+        expand.bin,
+        acc_idx,
+        expand.path,
+        EXT_QUANTIZATION,
+        &ctx,
+    )?;
     let (type_name, expected_comps, include_bounds) = match semantic {
         "POSITION" => ("VEC3", 3, true),
         "NORMAL" => ("VEC3", 3, false),
@@ -392,7 +394,7 @@ fn dequantize_single_accessor(
         s if s.starts_with("TEXCOORD_") => ("VEC2", 2, false),
         _ => {
             return Err(ext_err(
-                path,
+                expand.path,
                 EXT_QUANTIZATION,
                 format!("{ctx}: unsupported attribute semantic"),
             ));
@@ -400,7 +402,7 @@ fn dequantize_single_accessor(
     };
     if layout.components != expected_comps {
         return Err(ext_err(
-            path,
+            expand.path,
             EXT_QUANTIZATION,
             format!(
                 "{ctx}: expected {expected_comps} components, got {}",
@@ -408,58 +410,24 @@ fn dequantize_single_accessor(
             ),
         ));
     }
+    let has_bounds = include_bounds
+        || expand.doc["accessors"][acc_idx].get("min").is_some()
+        || expand.doc["accessors"][acc_idx].get("max").is_some();
     let comp_size = layout.elem_size / layout.components;
-    let total_vals = layout.count.checked_mul(layout.components).ok_or_else(|| {
-        limit_err(
-            path,
-            EXT_QUANTIZATION,
-            format!("{ctx}: value count overflow"),
-        )
-    })?;
-    let vec_bytes = total_vals.checked_mul(4).ok_or_else(|| {
-        limit_err(
-            path,
-            EXT_QUANTIZATION,
-            format!("{ctx}: buffer size overflow"),
-        )
-    })?;
-    check_view_len(vec_bytes, limits, path, EXT_QUANTIZATION, &ctx)?;
-    checked_aligned_len(bin.len(), vec_bytes, limits, path, EXT_QUANTIZATION)?;
-    let mut values = Vec::with_capacity(total_vals);
-    peak.add(vec_bytes);
-    for i in 0..layout.count {
-        let base = layout.offset + i * layout.stride;
-        for c in 0..layout.components {
-            let off = base + c * comp_size;
-            let val = read_component_f64(
-                &bin[off..off + comp_size],
+    let path = expand.path;
+    expand.emit_f32_accessor(&layout, type_name, has_bounds, &ctx, |src, dst| {
+        for (c, slot) in dst.iter_mut().enumerate() {
+            let off = c * comp_size;
+            *slot = read_component_f64(
+                &src[off..off + comp_size],
                 layout.component_type,
                 layout.normalized,
                 path,
                 EXT_QUANTIZATION,
-            )?;
-            values.push(val as f32);
+            )? as f32;
         }
-    }
-    let has_bounds = include_bounds
-        || doc["accessors"][acc_idx].get("min").is_some()
-        || doc["accessors"][acc_idx].get("max").is_some();
-    let new_idx = push_f32_accessor(
-        doc,
-        bin,
-        &values,
-        layout.components,
-        type_name,
-        layout.count,
-        has_bounds,
-        Some(34962),
-        limits,
-        peak,
-        path,
-        EXT_QUANTIZATION,
-    )?;
-    peak.sub(vec_bytes);
-    Ok(new_idx)
+        Ok(())
+    })
 }
 
 /// Dequantizes Bevy-incompatible quantized vertex and morph-target attributes to `f32`.
@@ -531,8 +499,15 @@ pub(crate) fn dequantize_vertex_attributes(
                 let new_idx = if let Some(&hit) = cache.get(&key) {
                     hit
                 } else {
-                    let idx =
-                        dequantize_single_accessor(doc, bin, acc_idx, &sem, path, limits, peak)?;
+                    let mut expand = ExpandCtx {
+                        doc,
+                        bin,
+                        limits,
+                        peak,
+                        path,
+                        extension: EXT_QUANTIZATION,
+                    };
+                    let idx = dequantize_single_accessor(&mut expand, acc_idx, &sem)?;
                     cache.insert(key, idx);
                     unique_count += 1;
                     idx
@@ -563,9 +538,15 @@ pub(crate) fn dequantize_vertex_attributes(
                     let new_idx = if let Some(&hit) = cache.get(&key) {
                         hit
                     } else {
-                        let idx = dequantize_single_accessor(
-                            doc, bin, acc_idx, &sem, path, limits, peak,
-                        )?;
+                        let mut expand = ExpandCtx {
+                            doc,
+                            bin,
+                            limits,
+                            peak,
+                            path,
+                            extension: EXT_QUANTIZATION,
+                        };
+                        let idx = dequantize_single_accessor(&mut expand, acc_idx, &sem)?;
                         cache.insert(key, idx);
                         unique_count += 1;
                         idx
