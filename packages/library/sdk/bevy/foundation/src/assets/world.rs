@@ -451,26 +451,59 @@ fn parse_camera_spawn(value: &Value) -> Result<WorldCameraSpawn, AshfoxManifestE
     })
 }
 
+fn parse_time_stage(value: &Value) -> Option<&'static str> {
+    let stage = value.as_str()?;
+    WORLD_TIME_STAGES.iter().copied().find(|&s| s == stage)
+}
+
+fn is_look_hex(value: &Value) -> bool {
+    value.as_str().is_some_and(|s| {
+        let bytes = s.as_bytes();
+        bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(u8::is_ascii_hexdigit)
+    })
+}
+
 fn parse_world_state(value: &Value) -> Result<Option<&'static str>, AshfoxManifestError> {
     let obj = value
         .as_object()
         .ok_or_else(|| invalid("worldState must be an object"))?;
-    let Some(raw) = obj.get("defaultStage") else {
-        return Ok(None);
+    if let Some(raw) = obj.get("urbanStageLighting")
+        && !raw.is_boolean()
+    {
+        return Err(invalid("worldState.urbanStageLighting must be a boolean"));
+    }
+    let default_stage = match obj.get("defaultStage") {
+        Some(raw) => Some(
+            parse_time_stage(raw)
+                .ok_or_else(|| invalid("worldState.defaultStage is not a time stage"))?,
+        ),
+        None => None,
     };
-    let stage = raw
-        .as_str()
-        .ok_or_else(|| invalid("worldState.defaultStage must be a string"))?;
-    WORLD_TIME_STAGES
-        .iter()
-        .copied()
-        .find(|&s| s == stage)
-        .map(Some)
-        .ok_or_else(|| {
-            invalid(format!(
-                "worldState.defaultStage '{stage}' is not a valid stage"
-            ))
-        })
+    if let Some(raw) = obj.get("timeStages") {
+        let stages = raw
+            .as_array()
+            .ok_or_else(|| invalid("worldState.timeStages must be a list"))?;
+        for (i, entry) in stages.iter().enumerate() {
+            let record = entry
+                .as_object()
+                .filter(|o| o.get("stage").and_then(parse_time_stage).is_some())
+                .ok_or_else(|| {
+                    invalid(format!(
+                        "worldState.timeStages[{i}].stage is not a time stage"
+                    ))
+                })?;
+            for key in ["skyColor", "horizonColor", "fogColor"] {
+                if let Some(color) = record.get(key)
+                    && !is_look_hex(color)
+                {
+                    return Err(invalid(format!(
+                        "worldState.timeStages[{i}].{key} must be a #RRGGBB color"
+                    )));
+                }
+            }
+        }
+    }
+    Ok(default_stage)
 }
 
 fn parse_world_manifest(
