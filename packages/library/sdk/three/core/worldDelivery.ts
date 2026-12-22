@@ -254,6 +254,7 @@ export interface WorldDeliveryStats {
   readonly activeWaiters: number;
   readonly activeLeases: number;
   readonly activeBlobs: number;
+  readonly stagingBytes: number;
   readonly peakStagingBytes: number;
   readonly peakRetainedBytes: number;
   readonly revokedUrls: number;
@@ -458,12 +459,21 @@ interface SplitState {
   failed: unknown;
 }
 
+const adjustStaging = (state: SplitState, delta: number): void => {
+  state.reservedBytes += delta;
+  trackStaging(state.ctx.counters, delta);
+};
+
+const releaseReady = (state: SplitState, index: number): Uint8Array => {
+  const bytes = state.ready.get(index)!;
+  state.ready.delete(index);
+  adjustStaging(state, -bytes.byteLength);
+  return bytes;
+};
+
 const drainReadyChunks = (state: SplitState): void => {
   while (state.ready.has(state.nextCommit)) {
-    const bytes = state.ready.get(state.nextCommit)!;
-    state.ready.delete(state.nextCommit);
-    state.reservedBytes -= bytes.byteLength;
-    trackStaging(state.ctx.counters, -bytes.byteLength);
+    const bytes = releaseReady(state, state.nextCommit);
     state.totalBytes += bytes.byteLength;
     state.verifier.update(bytes);
     state.onChunk(bytes, state.nextCommit);
@@ -479,8 +489,7 @@ const startSplitPart = (state: SplitState, index: number): void => {
     return;
   }
   state.inflight += 1;
-  state.reservedBytes += part.size;
-  trackStaging(state.ctx.counters, part.size);
+  adjustStaging(state, part.size);
   let inserted = false;
   void state.ctx
     .limit(async () => {
@@ -505,10 +514,7 @@ const startSplitPart = (state: SplitState, index: number): void => {
       }
     })
     .finally(() => {
-      if (!inserted) {
-        state.reservedBytes -= part.size;
-        trackStaging(state.ctx.counters, -part.size);
-      }
+      if (!inserted) adjustStaging(state, -part.size);
       state.inflight -= 1;
       state.wake();
     });
@@ -578,7 +584,7 @@ const readSplitFileChunks = async (
   } finally {
     ctx.signal?.removeEventListener('abort', onParentAbort);
     localAbort.abort();
-    state.ready.clear();
+    for (const index of [...state.ready.keys()]) releaseReady(state, index);
   }
 };
 
@@ -684,6 +690,7 @@ const snapshotStats = (shared: SharedDelivery): WorldDeliveryStats => ({
   activeWaiters: shared.waiters,
   activeLeases: shared.counters.activeLeases,
   activeBlobs: shared.blobs.size,
+  stagingBytes: shared.counters.stagingBytes,
   peakStagingBytes: shared.counters.peakStagingBytes,
   peakRetainedBytes: shared.counters.peakRetainedBytes,
   revokedUrls: shared.counters.revokedUrls,
