@@ -94,5 +94,73 @@ const run = async () => {
   await tick();
   const pC2 = sc('gz2', async () => sr([1], [], cl(1))).then((l) => ((c2 = true), l));
   (await tick(), assert.equal(c2, true), cg.open(), (await pC1).release(), (await pC2).release());
+  // 6. Waiter progress failures, cache hit, final-waiter cancel, abort & re-entrancy.
+  const [boom, isBoom, gJ, gS, gF] = [
+    new Error('boom'),
+    (e: unknown) => e === boom,
+    gate(),
+    gate(),
+    gate(),
+  ];
+  const [fc, cc]: [Record<string, number>, Record<string, number>] = [{}, {}];
+  const [acW, acQ, saved, re] = [
+    new AbortController(),
+    new AbortController(),
+    globalThis.fetch,
+    [] as Promise<{ release: () => void }>[],
+  ];
+  const aq = (k: string, o = {}) => acquireGlbBuffer(`https://t/${k}`, o);
+  const on = (at: number, fn?: () => void) => (p: number) => {
+    if (p !== at) return;
+    fn?.();
+    throw boom;
+  };
+  globalThis.fetch = async (u, init) => {
+    const k = String(u).slice(10);
+    fc[k] = (fc[k] ?? 0) + 1;
+    const onC = () => (cc[k] = (cc[k] ?? 0) + 1);
+    if (k === 'j') return (await gJ.wait, sr([64 * MIB], [], cl(64 * MIB), onC));
+    if (k === 'e') return sr([64 * MIB], [], cl(64 * MIB), onC);
+    if (k === 's') return sr([1, 1], [gS.wait, gS.wait], cl(2), onC);
+    if (k === 'f') {
+      init?.signal?.addEventListener('abort', onC, { once: true });
+      return sr([1, 1], [Promise.resolve(), gF.wait], cl(2), onC);
+    }
+    return sr([1], [], cl(1), onC);
+  };
+  const tm = setTimeout(() => acQ.abort(), 150);
+  try {
+    const pJ1 = aq('j');
+    await assert.rejects(aq('j', { onProgress: on(0.25) }), isBoom);
+    const pQ1 = aq('q', { signal: acQ.signal });
+    await assert.rejects(aq('q', { onProgress: on(0.25) }), isBoom);
+    gJ.open();
+    const lJ = await pJ1;
+    (lJ.release(), (await pQ1).release(), clearTimeout(tm));
+    const lB = await aq('b');
+    assert.deepEqual([lJ.buffer.byteLength, fc.j, fc.q, fc.b], [64 * MIB, 1, 1, 1]);
+    await assert.rejects(
+      aq('q', { onProgress: on(1, () => (lB.release(), (re[0] = aq('r')))) }),
+      isBoom,
+    );
+    ((await re[0]!).release(), assert.deepEqual([fc.q, fc.r], [1, 1]));
+    const pS0 = aq('s');
+    const cS = Promise.all([
+      assert.rejects(aq('s', { onProgress: on(0.5) }), isBoom),
+      assert.rejects(aq('s', { onProgress: on(1) }), isBoom),
+      assert.rejects(
+        aq('s', { signal: acW.signal, onProgress: (p: number) => p === 0.5 && acW.abort() }),
+        AE,
+      ),
+    ]);
+    const lS0 = (gS.open(), await cS, await pS0);
+    (assert.deepEqual([lS0.buffer.byteLength, fc.s, cc.s ?? 0], [2, 1, 0]), lS0.release());
+    await assert.rejects(aq('f', { onProgress: on(0.5) }), isBoom);
+    assert.ok(fc.f === 1 && (cc.f ?? 0) >= 1);
+    await assert.rejects(aq('e', { onProgress: on(1, () => (re[1] = aq('e2'))) }), isBoom);
+    ((await re[1]!).release(), assert.deepEqual([fc.e, fc.e2], [1, 1]));
+  } finally {
+    (clearTimeout(tm), (globalThis.fetch = saved));
+  }
 };
 void run().catch((e) => ((process.exitCode = 1), Promise.reject(e)));

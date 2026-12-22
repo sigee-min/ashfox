@@ -189,30 +189,52 @@ const removeQueueEntry = (qe: QueueEntry): void => {
   if (qe.shared && queuedShared.get(qe.key) === qe) queuedShared.delete(qe.key);
 };
 
+const rejectWaiter = (waiter: Waiter, err: unknown): void => {
+  if (waiter.settled) return;
+  const current = waiter.owner;
+  current.waiters.delete(waiter);
+  settleReject(waiter, err);
+  if (current.kind === 'queue') {
+    if (current.waiters.size === 0) {
+      removeQueueEntry(current);
+      pumpQueue();
+    }
+    return;
+  }
+  abortIfIdle(current);
+};
+
+const notifyWaiter = (waiter: Waiter, progress: number): void => {
+  if (waiter.settled || !waiter.owner.waiters.has(waiter)) return;
+  if (waiter.signal?.aborted) {
+    rejectWaiter(waiter, abortError());
+    return;
+  }
+  if (!waiter.onProgress) return;
+  try {
+    waiter.onProgress(progress);
+  } catch (err) {
+    rejectWaiter(waiter, err);
+  }
+};
+
+const notifyWaiters = (owner: QueueEntry | InflightEntry, progress: number): void => {
+  for (const waiter of [...owner.waiters]) notifyWaiter(waiter, progress);
+};
+
 const attachWaiter = (
   owner: QueueEntry | InflightEntry,
   resolve: (lease: GlbBufferLease) => void,
   reject: (err: unknown) => void,
   onProgress?: (p: number) => void,
   signal?: AbortSignal,
-): void => {
+): Waiter => {
   const waiter: Waiter = { onProgress, signal, resolve, reject, owner, settled: false };
-  const onAbort = (): void => {
-    const current = waiter.owner;
-    current.waiters.delete(waiter);
-    settleReject(waiter, abortError());
-    if (current.kind === 'queue') {
-      if (current.waiters.size === 0) {
-        removeQueueEntry(current);
-        pumpQueue();
-      }
-      return;
-    }
-    abortIfIdle(current);
-  };
+  const onAbort = (): void => rejectWaiter(waiter, abortError());
   waiter.onAbort = onAbort;
   signal?.addEventListener('abort', onAbort, { once: true });
   owner.waiters.add(waiter);
+  return waiter;
 };
 
 const storeEntry = (key: string, buffer: ArrayBuffer): CacheEntry => {
@@ -265,6 +287,7 @@ const readWithProgress = async (
 ): Promise<ArrayBuffer> => {
   if (!response.body) {
     onProgress?.(0.5);
+    if (signal.aborted) throw abortError();
     const buffer = await response.arrayBuffer();
     if (signal.aborted) throw abortError();
     onChunk?.(buffer.byteLength, true);
@@ -286,6 +309,7 @@ const readWithProgress = async (
       onChunk?.(loaded, false);
       chunks.push(value);
       onProgress?.(declaredTotal > 0 ? Math.min(0.95, loaded / declaredTotal) : 0.5);
+      if (signal.aborted) throw abortError();
     }
     if (chunks.length === 1) {
       const only = chunks[0]!;
@@ -323,13 +347,6 @@ const drainLiveWaiters = (waiters: Set<Waiter>): Waiter[] => {
     settleReject(w, abortError());
   }
   return live;
-};
-
-const notifyProgressComplete = (waiters: Set<Waiter>): void => {
-  for (const w of [...waiters]) {
-    if (w.settled || w.signal?.aborted) continue;
-    w.onProgress?.(1);
-  }
 };
 
 const requeueRequest = (req: InflightEntry, neededBytes: number, sizeKnown: boolean): void => {
@@ -373,7 +390,7 @@ const finalizeSuccess = (req: InflightEntry, buffer: ArrayBuffer): void => {
   }
   req.finalizing = true;
   removeSharedInflight(req);
-  notifyProgressComplete(req.waiters);
+  notifyWaiters(req, 1);
   releaseReservation(req);
   const live = drainLiveWaiters(req.waiters);
   req.waiters.clear();
@@ -415,11 +432,7 @@ const runInflight = async (req: InflightEntry): Promise<void> => {
       requeueRequest(req, parseContentLength(response), true);
       return;
     }
-    const progress = (p: number): void => {
-      for (const w of [...req.waiters]) {
-        if (!w.settled && !w.signal?.aborted) w.onProgress?.(p);
-      }
-    };
+    const progress = (p: number): void => notifyWaiters(req, p);
     const onChunk = (loaded: number, exact: boolean): void => {
       if (loaded <= req.reservedBytes) return;
       if (!tryReserveInflight(req, loaded, exact || req.sizeKnown)) {
@@ -477,7 +490,7 @@ const startQueuedEntry = (qe: QueueEntry): void => {
 };
 
 const resolveQueueHit = (qe: QueueEntry, hit: CacheEntry): void => {
-  notifyProgressComplete(qe.waiters);
+  notifyWaiters(qe, 1);
   const live = drainLiveWaiters(qe.waiters);
   qe.waiters.clear();
   for (const w of live) settleResolve(w, claimEntry(hit));
@@ -538,17 +551,27 @@ export const acquireGlbBuffer = (
   if (shared) {
     const cached = bufferCache.get(src);
     if (cached) {
-      onProgress?.(1);
-      if (signal?.aborted) return Promise.reject(abortError());
-      return Promise.resolve(claimEntry(cached));
+      if (!onProgress) return Promise.resolve(claimEntry(cached));
+      const lease = claimEntry(cached);
+      try {
+        onProgress(1);
+        if (signal?.aborted) {
+          lease.release();
+          return Promise.reject(abortError());
+        }
+        return Promise.resolve(lease);
+      } catch (err) {
+        lease.release();
+        return Promise.reject(err);
+      }
     }
   }
   return new Promise<GlbBufferLease>((resolve, reject) => {
     if (shared) {
       const target = inflightFetches.get(src) ?? queuedShared.get(src);
       if (target) {
-        attachWaiter(target, resolve, reject, onProgress, signal);
-        onProgress?.(0.25);
+        const waiter = attachWaiter(target, resolve, reject, onProgress, signal);
+        notifyWaiter(waiter, 0.25);
         return;
       }
     }
