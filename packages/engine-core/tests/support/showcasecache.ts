@@ -4,8 +4,13 @@ import type { FixtureCodec } from './fixturecache';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { DirectoryFile } from '../../src/project/directory/contract';
+import { joinPackagePath, resolveWorkspaceImport } from '../../src/project/directory/closure';
+import type { DirectoryFile, DirectoryWorkspace } from '../../src/project/directory/contract';
+import { readDirectoryWorkspace } from '../../src/project/directory/read';
+import { sliceWorkspace } from '../../src/project/directory/slice';
 import { extractSourceImports } from '../../src/project/stdlib';
+import type { WorkspacePackage } from '../../src/project/workspace';
+import type { AssetEntry } from '../../src/project/workspace/contract';
 import { compileDirectoryWorkspace } from './camera';
 import { loadStdLibsCached } from './stdlibs';
 import type { VfxRecipe } from '../../src/vfx/contract';
@@ -196,55 +201,19 @@ export const compileDirectoryDiskCached = (
   return frozen;
 };
 
-interface RawShowcasePackage {
-  readonly name: string;
-  readonly root: string;
-  readonly manifest: {
-    readonly format: string;
-    readonly version: number;
-    readonly dependencies?: readonly { readonly name: string }[];
-    readonly entries: readonly {
-      readonly name: string;
-      readonly path: string;
-    }[];
-    readonly modules?: readonly {
-      readonly subpath: string;
-      readonly path: string;
-    }[];
-  };
-}
-
-interface RawShowcaseConfig {
-  readonly packages: readonly RawShowcasePackage[];
-  readonly exports?: readonly {
-    readonly name: string;
-    readonly entry: {
-      readonly packageName: string;
-      readonly entryName: string;
-    };
-    readonly [k: string]: unknown;
-  }[];
-  readonly [k: string]: unknown;
-}
-
 export const showcaseEntryNames = (name: string): string[] => {
-  const workspace = JSON.parse(loadShowcaseWorkspaceCached().cfg) as RawShowcaseConfig;
+  const workspace = readDirectoryWorkspace(loadShowcaseWorkspaceCached().cfg);
   const pkg = workspace.packages.find((p) => p.name === name);
   assert.ok(pkg, name);
   return pkg.manifest.entries.map((entry) => entry.name);
 };
 
-const joinPkgPath = (root: string, rel: string): string => {
-  const clean = rel.replace(/^\.\//, '');
-  return root ? `${root}/${clean}` : clean;
-};
-
 const entryProductSelectors = (
-  pkg: RawShowcasePackage,
-  entry: { readonly name: string; readonly path: string },
+  pkg: WorkspacePackage,
+  entry: AssetEntry,
   fileByPath: ReadonlyMap<string, DirectoryFile>,
 ): readonly string[] => {
-  const source = fileByPath.get(joinPkgPath(pkg.root, entry.path))?.source ?? '';
+  const source = fileByPath.get(joinPackagePath(pkg.root, entry.path))?.source ?? '';
   if (!/\bvariant\b/.test(source)) return [`${pkg.name}:${entry.name}`];
   const variants = elaborateModelVariants(source, entry.path);
   return variants.length > 0
@@ -254,7 +223,7 @@ const entryProductSelectors = (
 
 /** Manifest entry owning a compiled model name, including `variant` matrix products. */
 const findShowcaseEntry = (
-  pkg: RawShowcasePackage,
+  pkg: WorkspacePackage,
   entryName: string,
   fileByPath: ReadonlyMap<string, DirectoryFile>,
 ) =>
@@ -264,13 +233,13 @@ const findShowcaseEntry = (
   );
 
 const traceShowcaseReachable = (
-  parsed: RawShowcaseConfig,
+  config: DirectoryWorkspace,
   fileByPath: ReadonlyMap<string, DirectoryFile>,
   targetsByPackage: Readonly<Record<string, readonly string[]>>,
 ) => {
-  const pkgByName = new Map(parsed.packages.map((p) => [p.name, p]));
-  const keptEntries = new Set<string>();
-  const keptModules = new Set<string>();
+  const pkgByName = new Map(config.packages.map((p) => [p.name, p]));
+  const rootEntries: { readonly pkg: WorkspacePackage; readonly entry: AssetEntry }[] = [];
+  const keepEntryPaths = new Set<string>();
   const visitedFiles = new Set<string>();
   const queue: string[] = [];
   const enqueue = (filePath: string): void => {
@@ -285,42 +254,23 @@ const traceShowcaseReachable = (
     for (const entryName of entryNames) {
       const entry = findShowcaseEntry(pkg, entryName, fileByPath);
       if (!entry) throw new Error(`Unknown showcase entry ${pkgName}:${entryName}`);
-      keptEntries.add(`${pkg.name}:${entry.name}`);
-      enqueue(joinPkgPath(pkg.root, entry.path));
+      const entryPath = joinPackagePath(pkg.root, entry.path);
+      if (!keepEntryPaths.has(entryPath)) {
+        keepEntryPaths.add(entryPath);
+        rootEntries.push({ pkg, entry });
+      }
+      enqueue(entryPath);
     }
   }
   while (queue.length > 0) {
     const current = queue.pop()!;
     const source = fileByPath.get(current)?.source ?? '';
     for (const spec of extractSourceImports(source)) {
-      if (spec.startsWith('std/')) continue;
-      if (spec.startsWith('./') || spec.startsWith('../')) {
-        const targetPath = path.posix.normalize(path.posix.join(path.posix.dirname(current), spec));
-        const owner = parsed.packages.find((p) => targetPath.startsWith(`${p.root}/`));
-        if (!owner) continue;
-        const mod = (owner.manifest.modules ?? []).find(
-          (m) => joinPkgPath(owner.root, m.path) === targetPath,
-        );
-        if (mod) keptModules.add(`${owner.name}:${mod.subpath}`);
-        const ent = owner.manifest.entries.find(
-          (e) => joinPkgPath(owner.root, e.path) === targetPath,
-        );
-        if (ent) keptEntries.add(`${owner.name}:${ent.name}`);
-        enqueue(targetPath);
-        continue;
-      }
-      const slash = spec.indexOf('/');
-      if (slash <= 0) continue;
-      const targetPkg = pkgByName.get(spec.slice(0, slash));
-      const sub = `./${spec.slice(slash + 1)}`;
-      const mod = (targetPkg?.manifest.modules ?? []).find((m) => m.subpath === sub);
-      if (targetPkg && mod) {
-        keptModules.add(`${targetPkg.name}:${sub}`);
-        enqueue(joinPkgPath(targetPkg.root, mod.path));
-      }
+      const target = resolveWorkspaceImport(config.packages, current, spec, true);
+      if (target) enqueue(target);
     }
   }
-  return { keptEntries, keptModules, visitedFiles };
+  return { rootEntries, keepEntryPaths, visitedFiles };
 };
 
 export const loadSlicedShowcaseWorkspace = (
@@ -328,45 +278,31 @@ export const loadSlicedShowcaseWorkspace = (
   options: { readonly keepExports?: boolean } = {},
   { cfg, files } = loadShowcaseWorkspaceCached(),
 ): { readonly cfg: string; readonly files: readonly DirectoryFile[] } => {
-  const parsed = JSON.parse(cfg) as RawShowcaseConfig;
+  const config = readDirectoryWorkspace(cfg);
   const fileByPath = new Map(files.map((f) => [f.path, f]));
-  const { keptEntries, keptModules, visitedFiles } = traceShowcaseReachable(
-    parsed,
+  const { rootEntries, keepEntryPaths, visitedFiles } = traceShowcaseReachable(
+    config,
     fileByPath,
     targetsByPackage,
   );
-  const rawPkgs = parsed.packages
-    .map((pkg) => {
-      const entries = pkg.manifest.entries.filter((e) => keptEntries.has(`${pkg.name}:${e.name}`));
-      const modules = (pkg.manifest.modules ?? []).filter((m) =>
-        keptModules.has(`${pkg.name}:${m.subpath}`),
-      );
-      if (entries.length === 0 && modules.length === 0) return null;
-      return { ...pkg, manifest: { ...pkg.manifest, entries, modules } };
-    })
-    .filter((p): p is NonNullable<typeof p> => p !== null);
-  const keptNames = new Set(rawPkgs.map((p) => p.name));
-  const packages = rawPkgs.map((pkg) => ({
-    ...pkg,
-    manifest: {
-      ...pkg.manifest,
-      dependencies: (pkg.manifest.dependencies ?? []).filter((d) => keptNames.has(d.name)),
-    },
-  }));
   const keptProducts = options.keepExports
     ? new Set(
-        packages.flatMap((pkg) =>
-          pkg.manifest.entries.flatMap((e) => entryProductSelectors(pkg, e, fileByPath)),
-        ),
+        rootEntries.flatMap(({ pkg, entry }) => entryProductSelectors(pkg, entry, fileByPath)),
       )
     : undefined;
   const exports = keptProducts
-    ? (parsed.exports ?? []).filter((e) =>
-        keptProducts.has(`${e.entry.packageName}:${e.entry.entryName}`),
-      )
+    ? config.exports.filter((e) => keptProducts.has(`${e.entry.packageName}:${e.entry.entryName}`))
     : [];
+  const { configJson } = sliceWorkspace({
+    config,
+    keepEntryPaths,
+    keepModulePaths: visitedFiles,
+    dropEmptyPackages: true,
+    includeUndeclaredDeps: true,
+    exports,
+  });
   return {
-    cfg: JSON.stringify({ ...parsed, packages, exports, packs: [] }),
+    cfg: configJson,
     files: files.filter((f) => visitedFiles.has(f.path)),
   };
 };
