@@ -1,6 +1,6 @@
 # Art-Direction Look Adjustment Audit
 
-Authoritative A2 inventory for epic `#3502` / issues `#3596` and `#3607`, measured against base commit `8651fe0d123c` (original `#3596` measurement was against `9a350fdfc9d3e660514e32733d9e875170d95bed`; baseline reproduced from `#3503` at `23827d2af`: 1,293 files, 362 findings, 324 unexplained, 12 unresolved owner findings, 1/7 test failure, `.wgsl` omitted).
+Authoritative A2 inventory for epic `#3502` / issues `#3596`, `#3607` and `#3618`, measured against base commit `e2b93a3469c5` (original `#3596` measurement was against `9a350fdfc9d3e660514e32733d9e875170d95bed`; baseline reproduced from `#3503` at `23827d2af`: 1,293 files, 362 findings, 324 unexplained, 12 unresolved owner findings, 1/7 test failure, `.wgsl` omitted).
 
 ## Purpose and Contract
 
@@ -17,7 +17,7 @@ Each finding records:
 - `owner` (`A2`, `B2`, `D2`, `E`, `F`, `G`, `H`, `client_readonly`, `none`, or `unresolved`) and `ownerIssue`
 - `evidence` (evaluation, reachability, indirection, or drift basis)
 
-No path or filename exemption exists. Parenthesis-safe evaluation runs exclusively through exported `foldExpr`: flat product folding, parenthesis stripping, skipping unknown operands, and numeric cast erasure (`as f32`/`f64`/`u32`/`i32`) were physically removed. Expressions such as `2.0 / (0.5 * 4.0)` evaluate to `1` and `(1.9 as u32) * 2` evaluates to `2`; `f32` rounds via `Math.fround`, `u32`/`i32` truncate within range, and ambiguous, out-of-range, or unsupported casts (e.g. `(-1 as u32)`, `1.9 as u8`, `1e20 as u32`), unknown symbols, and zero denominators return `null` with an explicit reason.
+No path or filename exemption exists. Parenthesis-safe typed evaluation runs exclusively through exported `foldExpr`: flat product folding, parenthesis stripping, skipping unknown operands, numeric cast erasure, and untyped arithmetic after typed casts were physically removed. Known numeric types (`f64`, `f32`, `u32`, `i32`) propagate through casts, symbol references and intermediate operations via `applyBinary`; integer division truncates toward zero, `f32` rounds via `Math.fround` at each operation, and untyped JavaScript expressions retain standard `f64` arithmetic. Expressions such as `2.0 / (0.5 * 4.0)` evaluate to `1`, `(3.9 as u32) / (2.0 as u32)` evaluates to `1` (`u32`), `((16777216.0 as f32) + (1.0 as f32)) - (16777216.0 as f32)` evaluates to `0` (`f32`), and `(-7.9 as i32) / (2.0 as i32)` evaluates to `-3` (`i32`). When a numeric cast or typed operation cannot be proved under target semantics (`cast_overflow`, `integer_overflow`, `unsupported_cast`, `type_mismatch`, `invalid_unary_op`, `zero_denominator`, `non_finite`, `cycle`), `foldExpr` returns `{ value: null, type: null, refs, hops, reason }` without peeling around it or applying identity suppression, and `scanSourceLines` retains explicit unresolved evidence with path, line, reason and any reference chain. General dynamic expressions (`unknown_symbol`, `syntax`) are never classified as constants.
 
 Generated shader blocks delimited by `// @ashfox:generated-start <module>` / `// @ashfox:generated-end <module>` are verified via `emitShaderCore` from [emit.ts](../../packages/library/sdk/shader-core/emit.ts). Emitted `sunVisibility` shaders are verified via `emitSunVisibilityShader` from [emit.ts](../../packages/library/sdk/shader-core/sunVisibility/emit.ts). Manual projections (`voxelGi/canopyFoliage.glsl` and `voxelGi/voxelGi.glsl`) are noted separately because they do not carry generator markers yet.
 
@@ -44,27 +44,28 @@ node scripts/art-direction/audit.mjs --fail-on-unexplained
 node --test scripts/art-direction/audit.test.mjs
 ```
 
-## Measured Inventory (`8651fe0d123c` -> `#3607`)
+## Measured Inventory (`e2b93a3469c5` -> `#3618`)
 
-| Metric | Base (`8651fe0d123c`) | Head (`#3607`) |
+| Metric | Base (`e2b93a3469c5`) | Head (`#3618`) |
 | --- | ---: | ---: |
-| Scanned files | 1,341 | 1,341 |
-| Total findings | 358 | 371 |
-| Unexplained / open findings | 321 | 334 |
+| Scanned files | 1,345 | 1,345 |
+| Total findings | 366 | 366 |
+| Unexplained / open findings | 329 | 329 |
+| Unresolved expression findings (`foldedValue: null`) | 24 | 24 |
 | Generated shader mismatches | 0 | 0 |
-| Dead shader bindings (total) | 4 | 17 |
-| Unconsumed wire fields | 4 | 4 |
-| Verify reachability (subset of dead bindings) | 0 | 12 |
+| Dead shader bindings (total) | 17 | 17 |
+| Unconsumed wire fields | 0 | 0 |
+| Verify reachability (subset of dead bindings) | 12 | 12 |
 | Standard math / transfer constants (`keep_standard`) | 33 | 33 |
 | Non-look homonyms (`keep_standard`) | 4 | 4 |
 | Unresolved owner paths | 0 | 0 |
 | Uncovered render paths | 0 | 0 |
 | Strict CLI exit (`--fail-on-unexplained`) | 1 | 1 (strict nonzero until removals land) |
-| Scan time (two clean runs) | 475.6 ms / 457.5 ms | 454.1 ms / 443.3 ms |
-| Peak RSS (two clean runs) | 124.5 MiB / 123.1 MiB | 130.8 MiB / 129.3 MiB |
+| Scan time (two clean runs) | 628.5 ms / 532.9 ms | 689.1 ms / 483.5 ms |
+| Peak RSS (two clean runs) | 132.5 MiB / 117.8 MiB | 148.7 MiB / 133.4 MiB |
 | Two-run JSON equality | Byte-identical | Byte-identical |
 
-The increase from 358 to 371 findings reflects **0 removed findings** and **13 newly surfaced Godot shader bindings** (1 `remove_dead`, 12 `verify_reachability`) exposed after replacing the narrow GLSL/WGSL patterns and the engine-wide identifier shortcut. All 40 precision-qualified `uniform highp sampler*` declarations in tracked Three.js GLSL are now parsed and verified live.
+The only JSON diff across all 1,345 tracked files and 366 findings is `packages/library/sdk/bevy/look/src/lib.rs` `base_i`, which now preserves `aliasChain: ["night_i"]` and `evidence: "unresolved syntax expression via alias chain [night_i]"` instead of clearing `refs` on failure. Prior `#3607` (`8651fe0d123c` -> `#3607`) increased findings from 358 to 371 by surfacing 13 Godot shader bindings (1 `remove_dead`, 12 `verify_reachability`).
 
 ### Coverage by Domain
 
@@ -171,7 +172,7 @@ All 4 keys in `ART_DIRECTION_WIRE_NAMES` have 0 references outside `artDirection
 
 ## Verification & Negative Controls
 
-Verified via [audit.test.mjs](../../scripts/art-direction/audit.test.mjs) (all 19 cases pass):
+Verified via [audit.test.mjs](../../scripts/art-direction/audit.test.mjs) (all 22 cases pass):
 
 | Case | Expected | Exit |
 | --- | --- | ---: |
@@ -190,8 +191,11 @@ Verified via [audit.test.mjs](../../scripts/art-direction/audit.test.mjs) (all 1
 | Omitted domain path (`spec/orphan.glsl`) | Listed in `uncoveredPaths` | 1 |
 | Standard transfer control (`c * 0.2126`) | `math_standard`, `keep_standard`, `owner: 'none'` | 0 |
 | Non-look homonym control (`smoothstep(...radius...)`) | `non_look_homonym`, `keep_standard`, `owner: 'none'` | 0 |
-| Parenthesis, zero/unknown denominator & cast safety (`foldExpr`) | `(1.9 as u32) * 2 === 2`, `(-1.9 as i32) === -1`, `f64::from((1.0 + 2.0) * 0.5) === 1.5`; `(-1 as u32)`, `1.9 as u8`, `1e20 as u32` return `null` | — |
-| Repo determinism & workstream coverage | Byte-identical JSON, 0 drift, 0 unresolved, 0 uncovered, 4 non-look homonyms, all 6 active workstreams populated, `unexplainedCount > 0` | — |
+| All six workstreams fixture | Exact counts in `atmosphere`, `contact`, `contract`, `material`, `transport`, `weathering` and owners `B2`/`D2`/`E`/`F`/`G`/`H` | 1 |
+| Clean fixture | `totalFindings: 0`, empty `byWorkstream` | 0 |
+| Rust typed identity & overflow evidence | `(3.9 as u32) / (2.0 as u32)` suppressed after folding to `1`; `(1.5 as f32) - (((16777216.0 as f32) + (1.0 as f32)) - (16777216.0 as f32))` retained at `1.5`; `(1e20 as u32) * 0.5` retained as `unresolved cast_overflow` | 1 |
+| Parenthesis, typed arithmetic, `rustc` parity & cast safety (`foldExpr`) | Matches `rustc` output `[1, 0]` for `(3.9 as u32) / (2.0 as u32)` and `((16777216.0 as f32) + (1.0 as f32)) - (16777216.0 as f32)`; signed division toward zero (`-3`, `0`); referenced casts preserve `type` and `refs`; `type_mismatch`, `integer_overflow`, `cast_overflow`, `unsupported_cast` return explicit `reason` | — |
+| Repo determinism & bucket consistency | Byte-identical JSON, 0 drift, 0 unresolved owners, 0 uncovered paths, 4 non-look homonyms, `scannedFileCount >= 1000`, `byWorkstream` and `unexplainedCount` match `findings` (no positive lower bounds blocking cleanup to zero) | — |
 
 ## Integration Gate for `#3508` (F)
 

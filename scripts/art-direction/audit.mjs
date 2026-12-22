@@ -479,46 +479,111 @@ const tokenizeExpr = (expr) => {
     re.lastIndex = cursor;
     const m = re.exec(expr);
     if (!m || m.index !== cursor) return null;
-    if (m[1] !== undefined) tokens.push({ type: 'num', value: Number(m[1]) });
-    else if (m[2] !== undefined) tokens.push({ type: 'id', value: m[2] });
-    else tokens.push({ type: 'op', value: m[3] });
+    if (m[1] !== undefined) {
+      tokens.push({ type: 'num', value: Number(m[1]), isFloat: /[.eE]/.test(m[1]) });
+    } else if (m[2] !== undefined) {
+      tokens.push({ type: 'id', value: m[2] });
+    } else {
+      tokens.push({ type: 'op', value: m[3] });
+    }
     cursor = re.lastIndex;
   }
   return tokens;
 };
 
+const UNRESOLVED_SEMANTIC_REASONS = new Set([
+  'zero_denominator',
+  'non_finite',
+  'unsupported_cast',
+  'cast_overflow',
+  'integer_overflow',
+  'type_mismatch',
+  'invalid_unary_op',
+  'cycle',
+]);
+
+const isFloatType = (type) => type === 'f32' || type === 'f64';
+
 const applyCast = (value, target) => {
-  if (!Number.isFinite(value)) return { value: null, reason: 'non_finite' };
-  if (target === 'f64') return { value };
+  if (!Number.isFinite(value)) return { value: null, type: null, reason: 'non_finite' };
+  if (target === 'f64') return { value: value || 0, type: 'f64', isFloat: true };
   if (target === 'f32') {
     const rounded = Math.fround(value);
-    return Number.isFinite(rounded) ? { value: rounded } : { value: null, reason: 'cast_overflow' };
+    return Number.isFinite(rounded)
+      ? { value: rounded || 0, type: 'f32', isFloat: true }
+      : { value: null, type: null, reason: 'cast_overflow' };
   }
   if (target === 'u32') {
-    if (value < 0 || value > 0xffffffff) return { value: null, reason: 'unsupported_cast' };
-    return { value: Math.trunc(value) || 0 };
+    if (value < 0 || value > 0xffffffff) {
+      return { value: null, type: null, reason: 'cast_overflow' };
+    }
+    return { value: Math.trunc(value) || 0, type: 'u32', isFloat: false };
   }
   if (target === 'i32') {
     if (value < -0x80000000 || value > 0x7fffffff) {
-      return { value: null, reason: 'unsupported_cast' };
+      return { value: null, type: null, reason: 'cast_overflow' };
     }
-    return { value: Math.trunc(value) || 0 };
+    return { value: Math.trunc(value) || 0, type: 'i32', isFloat: false };
   }
-  return { value: null, reason: 'unsupported_cast' };
+  return { value: null, type: null, reason: 'unsupported_cast' };
 };
 
-/**
- * Canonical parenthesis-safe arithmetic evaluator.
- * Never strips parentheses, erases numeric casts, skips unknown operands, or
- * fabricates values on zero denominators.
- */
-export const foldExpr = (expr, env = new Map(), visiting = new Set()) => {
-  const cleaned = expr
-    .trim()
-    .replace(/\bMath\.PI\b|\bstd::f64::consts::PI\b|\bPI\b/g, String(Math.PI));
+const coerceOperand = (operand, target, fail) => {
+  if (operand.type === target) return operand;
+  if (operand.type !== null) return fail('type_mismatch');
+  if (isFloatType(target) !== operand.isFloat) return fail('type_mismatch');
+  if (!isFloatType(target) && !Number.isInteger(operand.value)) return fail('type_mismatch');
+  const cast = applyCast(operand.value, target);
+  if (cast.value === null) return fail(cast.reason ?? 'unsupported_cast');
+  return cast;
+};
+
+const applyBinary = (op, rawLeft, rawRight, fail) => {
+  const target = rawLeft.type ?? rawRight.type;
+  if (target === null) {
+    if (op === '/' && rawRight.value === 0) return fail('zero_denominator');
+    const lv = rawLeft.value;
+    const rv = rawRight.value;
+    const res = op === '+' ? lv + rv : op === '-' ? lv - rv : op === '*' ? lv * rv : lv / rv;
+    if (!Number.isFinite(res)) return fail('non_finite');
+    return {
+      value: res || 0,
+      type: null,
+      isFloat: rawLeft.isFloat || rawRight.isFloat || (op === '/' && !Number.isInteger(res)),
+    };
+  }
+  const left = coerceOperand(rawLeft, target, fail);
+  if (left === null) return null;
+  const right = coerceOperand(rawRight, target, fail);
+  if (right === null) return null;
+  const lv = left.value;
+  const rv = right.value;
+  if (op === '/' && rv === 0) return fail('zero_denominator');
+  if (target === 'i32' && op === '/' && lv === -0x80000000 && rv === -1) {
+    return fail('integer_overflow');
+  }
+  const raw = op === '+' ? lv + rv : op === '-' ? lv - rv : op === '*' ? lv * rv : lv / rv;
+  if (target === 'f32') {
+    const res = Math.fround(raw);
+    if (!Number.isFinite(res)) return fail('cast_overflow');
+    return { value: res || 0, type: 'f32', isFloat: true };
+  }
+  if (target === 'f64') {
+    if (!Number.isFinite(raw)) return fail('non_finite');
+    return { value: raw || 0, type: 'f64', isFloat: true };
+  }
+  const res = op === '/' ? Math.trunc(raw) : raw;
+  const min = target === 'u32' ? 0 : -0x80000000;
+  const max = target === 'u32' ? 0xffffffff : 0x7fffffff;
+  if (!Number.isFinite(res) || res < min || res > max) return fail('integer_overflow');
+  return { value: res || 0, type: target, isFloat: false };
+};
+
+const evalTypedExpr = (expr, env = new Map(), visiting = new Set()) => {
+  const cleaned = expr.trim().replace(/\bMath\.PI\b|\bPI\b/g, String(Math.PI));
   const tokens = tokenizeExpr(cleaned);
   if (!tokens || tokens.length === 0) {
-    return { value: null, refs: [], hops: 0, reason: 'syntax' };
+    return { value: null, type: null, isFloat: false, refs: [], hops: 0, reason: 'syntax' };
   }
   let idx = 0;
   const refs = [];
@@ -537,7 +602,7 @@ export const foldExpr = (expr, env = new Map(), visiting = new Set()) => {
     if (!tok) return fail('syntax');
     if (tok.type === 'num') {
       eat();
-      return tok.value;
+      return { value: tok.value, type: null, isFloat: tok.isFloat };
     }
     if (tok.type === 'op' && tok.value === '(') {
       eat();
@@ -549,22 +614,27 @@ export const foldExpr = (expr, env = new Map(), visiting = new Set()) => {
     if (tok.type === 'id') {
       eat();
       const name = tok.value;
+      if (name === 'std::f64::consts::PI') {
+        return { value: Math.PI, type: 'f64', isFloat: true };
+      }
       if (name === 'f64::from' && peek()?.value === '(') {
         eat();
         const inner = parseAdd();
         if (peek()?.value !== ')') return fail('syntax');
         eat();
-        return inner;
+        if (inner === null) return null;
+        const cast = applyCast(inner.value, 'f64');
+        return cast.value === null ? fail(cast.reason ?? 'non_finite') : cast;
       }
       if (visiting.has(name)) return fail('cycle');
       if (!env.has(name)) return fail('unknown_symbol');
       visiting.add(name);
-      const sub = foldExpr(env.get(name).expr, env, visiting);
+      const sub = evalTypedExpr(env.get(name).expr, env, visiting);
       visiting.delete(name);
-      if (sub.value === null) return fail(sub.reason ?? 'unknown_symbol');
       refs.push(name, ...sub.refs);
       maxHops = Math.max(maxHops, sub.hops + 1);
-      return sub.value;
+      if (sub.value === null) return fail(sub.reason ?? 'unknown_symbol');
+      return { value: sub.value, type: sub.type, isFloat: sub.isFloat };
     }
     return fail('syntax');
   };
@@ -574,7 +644,11 @@ export const foldExpr = (expr, env = new Map(), visiting = new Set()) => {
     if (tok?.type === 'op' && (tok.value === '-' || tok.value === '+')) {
       eat();
       const v = parseUnary();
-      return v === null ? null : tok.value === '-' ? -v : v;
+      if (v === null) return null;
+      if (tok.value === '+') return v;
+      if (v.type === 'u32') return fail('invalid_unary_op');
+      if (v.type === 'i32' && v.value === -0x80000000) return fail('integer_overflow');
+      return { value: -v.value || 0, type: v.type, isFloat: v.isFloat };
     }
     return parsePrimary();
   };
@@ -587,9 +661,9 @@ export const foldExpr = (expr, env = new Map(), visiting = new Set()) => {
       const target = peek();
       if (!target || target.type !== 'id') return fail('syntax');
       eat();
-      const cast = applyCast(val, target.value);
+      const cast = applyCast(val.value, target.value);
       if (cast.value === null) return fail(cast.reason ?? 'unsupported_cast');
-      val = cast.value;
+      val = cast;
     }
     return val;
   };
@@ -601,8 +675,8 @@ export const foldExpr = (expr, env = new Map(), visiting = new Set()) => {
       const op = eat().value;
       const right = parseCast();
       if (right === null) return null;
-      if (op === '/' && right === 0) return fail('zero_denominator');
-      left = op === '*' ? left * right : left / right;
+      left = applyBinary(op, left, right, fail);
+      if (left === null) return null;
     }
     return left;
   };
@@ -614,25 +688,40 @@ export const foldExpr = (expr, env = new Map(), visiting = new Set()) => {
       const op = eat().value;
       const right = parseMul();
       if (right === null) return null;
-      left = op === '+' ? left + right : left - right;
+      left = applyBinary(op, left, right, fail);
+      if (left === null) return null;
     }
     return left;
   };
 
-  const value = parseAdd();
-  if (value === null || idx !== tokens.length || !Number.isFinite(value)) {
+  const result = parseAdd();
+  if (result === null || idx !== tokens.length || !Number.isFinite(result.value)) {
     return {
       value: null,
-      refs: [],
-      hops: 0,
-      reason: failReason ?? (Number.isFinite(value) ? 'syntax' : 'non_finite'),
+      type: null,
+      isFloat: false,
+      refs: [...new Set(refs)],
+      hops: maxHops,
+      reason: failReason ?? (result && !Number.isFinite(result.value) ? 'non_finite' : 'syntax'),
     };
   }
   return {
-    value: Math.round(value * 1e7) / 1e7,
+    value: result.type === null ? Math.round(result.value * 1e7) / 1e7 || 0 : result.value || 0,
+    type: result.type,
+    isFloat: result.isFloat,
     refs: [...new Set(refs)],
     hops: maxHops,
   };
+};
+
+/**
+ * Canonical parenthesis-safe typed arithmetic evaluator.
+ * Never strips parentheses, erases numeric casts, drops intermediate types,
+ * skips unknown operands, or fabricates values on zero denominators.
+ */
+export const foldExpr = (expr, env = new Map(), visiting = new Set()) => {
+  const { value, type, refs, hops, reason } = evalTypedExpr(expr, env, visiting);
+  return reason === undefined ? { value, type, refs, hops } : { value, type, refs, hops, reason };
 };
 
 const BINDING_PATTERNS = [
@@ -747,7 +836,9 @@ const findNestedMulFactor = (expr, env) => {
         : (/^[A-Za-z0-9_.$]+/.exec(masked.slice(after))?.[0] ?? null);
     if (rhs) {
       const f = foldExpr(rhs, env);
-      if (f.value !== null) return { folded: f, usedExpr: rhs.trim() };
+      if (f.value !== null || UNRESOLVED_SEMANTIC_REASONS.has(f.reason)) {
+        return { folded: f, usedExpr: rhs.trim() };
+      }
     }
   }
   return null;
@@ -762,8 +853,7 @@ const findNestedMulFactor = (expr, env) => {
  */
 const evaluateLookExpr = (expr, env) => {
   const direct = foldExpr(expr, env);
-  if (direct.value !== null) return { folded: direct, usedExpr: expr };
-  if (direct.reason === 'zero_denominator' || direct.reason === 'non_finite') {
+  if (direct.value !== null || UNRESOLVED_SEMANTIC_REASONS.has(direct.reason)) {
     return { folded: direct, usedExpr: expr };
   }
   const hasDiv = /\//.test(expr);
@@ -795,7 +885,9 @@ const evaluateLookExpr = (expr, env) => {
         .map((t, idx) => (idx === 0 ? t.text : `${terms[i + idx - 1].op} ${t.text}`))
         .join(' ');
       const folded = foldExpr(suffix, env);
-      if (folded.value !== null) return { folded, usedExpr: suffix };
+      if (folded.value !== null || UNRESOLVED_SEMANTIC_REASONS.has(folded.reason)) {
+        return { folded, usedExpr: suffix };
+      }
     }
   }
   if (!hasDiv) {
@@ -906,8 +998,15 @@ const scanSourceLines = (rel, domain, text) => {
     const factor = extractFactorExpr(codeLine);
     if (!factor) continue;
     const { folded, usedExpr } = evaluateLookExpr(factor.expr, env);
+    const unresolvedSemantic =
+      folded.value === null && UNRESOLVED_SEMANTIC_REASONS.has(folded.reason);
 
-    if (folded.value === null && !STAGE_RE.test(codeLine) && !STANDARD_HELPER_RE.test(codeLine)) {
+    if (
+      folded.value === null &&
+      !unresolvedSemantic &&
+      !STAGE_RE.test(codeLine) &&
+      !STANDARD_HELPER_RE.test(codeLine)
+    ) {
       continue;
     }
     if (
@@ -934,11 +1033,11 @@ const scanSourceLines = (rel, domain, text) => {
     const evidence =
       homonymLabel ??
       standardLabel ??
-      (folded.refs.length > 0
-        ? `folded via alias chain [${folded.refs.join(' -> ')}]`
-        : folded.value !== null
-          ? `literal/folded expression ${usedExpr} = ${folded.value}`
-          : `unresolved ${folded.reason ?? 'symbolic'} expression`);
+      (folded.value === null
+        ? `unresolved ${folded.reason ?? 'symbolic'} expression${folded.refs.length > 0 ? ` via alias chain [${folded.refs.join(' -> ')}]` : ''}`
+        : folded.refs.length > 0
+          ? `folded via alias chain [${folded.refs.join(' -> ')}]`
+          : `literal/folded expression ${usedExpr} = ${folded.value}`);
 
     findings.push(
       makeFinding({

@@ -186,6 +186,47 @@ const CASES = [
       ),
     0,
   ],
+  [
+    'all six workstreams fixture',
+    {
+      'packages/library/sdk/bevy/look/src/lib.rs': 'let fog_density = 0.25;\n',
+      'packages/engine-core/src/export/targets/gltf/world/worldSubVoxel.ts':
+        'const exposure = 0.35;\n',
+      'packages/library/sdk/spec/artDirection.ts': 'const roughness = 0.3;\n',
+      [`${MAT}a.ts`]: 'const albedo = c * 0.3;\n',
+      'packages/render-core/src/diorama.ts': 'const exposure = 0.88;\n',
+      'packages/engine-core/src/export/targets/gltf/world/pcg/weathering.ts':
+        'const exposure = 0.9;\n',
+    },
+    (r) =>
+      r.summary.totalFindings === 6 &&
+      r.summary.unexplainedCount === 6 &&
+      JSON.stringify(r.summary.byWorkstream) ===
+        '{"atmosphere":1,"contact":1,"contract":1,"material":1,"transport":1,"weathering":1}' &&
+      JSON.stringify(r.summary.byOwner) === '{"B2":1,"D2":1,"E":1,"F":1,"G":1,"H":1}',
+    1,
+  ],
+  [
+    'clean fixture',
+    { [`${MAT}clean.ts`]: 'const albedo = c * 1.0;\n' },
+    (r) => r.summary.totalFindings === 0 && JSON.stringify(r.summary.byWorkstream) === '{}',
+    0,
+  ],
+  [
+    'Rust typed identity and overflow evidence',
+    {
+      'packages/library/sdk/bevy/look/src/lib.rs':
+        'let fog_density = (3.9 as u32) / (2.0 as u32);\n' +
+        'let fog_density = (1.5 as f32) - (((16777216.0 as f32) + (1.0 as f32)) - (16777216.0 as f32));\n' +
+        'let fog_density = (1e20 as u32) * 0.5;\n',
+    },
+    (r) =>
+      r.findings.length === 2 &&
+      r.findings[0].foldedValue === 1.5 &&
+      r.findings[1].foldedValue === null &&
+      /unresolved cast_overflow/.test(r.findings[1].evidence),
+    1,
+  ],
 ];
 
 for (const [name, files, match, expectedExit] of CASES) {
@@ -209,29 +250,67 @@ for (const [name, files, match, expectedExit] of CASES) {
   });
 }
 
-test('foldExpr respects parentheses and refuses unknown or zero denominators', () => {
+test('foldExpr respects parentheses, Rust typed arithmetic and refuses unknown or zero denominators', () => {
   assert.equal(foldExpr('2.0 / (0.5 * 4.0)').value, 1);
   assert.equal(foldExpr('2.0 / (unknown * 4.0)').value, null);
   assert.equal(foldExpr('2.0 / (0.5 - 0.5)').value, null);
   assert.equal(foldExpr('2.0 / 0').value, null);
   assert.equal(foldExpr('(1.9 as u32) * 2').value, 2);
   assert.equal(foldExpr('(-1.9 as i32)').value, -1);
-  assert.equal(foldExpr('(-1 as u32)').value, null);
-  assert.equal(foldExpr('1.9 as u8').value, null);
-  assert.equal(foldExpr('1e20 as u32').value, null);
+  assert.equal(foldExpr('(-1 as u32)').reason, 'cast_overflow');
+  assert.equal(foldExpr('1.9 as u8').reason, 'unsupported_cast');
+  assert.equal(foldExpr('1e20 as u32').reason, 'cast_overflow');
   assert.equal(foldExpr('f64::from((1.0 + 2.0) * 0.5)').value, 1.5);
+  assert.equal(foldExpr('(-7.9 as i32) / (2.0 as i32)').value, -3);
+  assert.equal(foldExpr('(-1.9 as i32) / (2.0 as i32)').value, 0);
+  const env = new Map([
+    ['a', { expr: '3.9 as u32' }],
+    ['b', { expr: '2.0 as u32' }],
+    ['big', { expr: '16777216.0 as f32' }],
+    ['one', { expr: '1.0 as f32' }],
+  ]);
+  assert.deepEqual(foldExpr('a / b', env), { value: 1, type: 'u32', refs: ['a', 'b'], hops: 1 });
+  assert.equal(foldExpr('(big + one) - big', env).value, 0);
+  assert.equal(foldExpr('(1.0 as f32) + (1.0 as f64)').reason, 'type_mismatch');
+  assert.equal(foldExpr('(2147483647 as i32) + (1 as i32)').reason, 'integer_overflow');
+  const exprs = [
+    '(3.9 as u32) / (2.0 as u32)',
+    '((16777216.0 as f32) + (1.0 as f32)) - (16777216.0 as f32)',
+  ];
+  const rustBin =
+    spawnSync('rustc', ['--version']).status === 0
+      ? ['rustc']
+      : ['mise', 'x', 'rust', '--', 'rustc'];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-rustc-'));
+  try {
+    const [src, out] = [path.join(dir, 'c.rs'), path.join(dir, 'c')];
+    fs.writeFileSync(src, `fn main(){println!("{} {}",${exprs[0]},${exprs[1]});}\n`);
+    assert.equal(spawnSync(rustBin[0], [...rustBin.slice(1), src, '-o', out]).status, 0);
+    const rustOut = spawnSync(out, [], { encoding: 'utf8' }).stdout.trim().split(' ').map(Number);
+    assert.deepEqual(
+      exprs.map((e) => foldExpr(e).value),
+      rustOut,
+    );
+    assert.deepEqual(rustOut, [1, 0]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
-test('repo audit is deterministic, covers workstreams and fails strictly until clean', () => {
+test('repo audit is deterministic and keeps workstream buckets consistent', () => {
   const first = auditArtDirection();
   assert.equal(JSON.stringify(first), JSON.stringify(auditArtDirection()));
   assert.equal(first.summary.generatedMismatchCount, 0);
   assert.equal(first.unresolvedPaths.length, 0);
   assert.equal(first.uncoveredPaths.length, 0);
   assert.equal(first.summary.nonLookCount, 4);
-  assert.ok(first.scannedFileCount >= 1000 && first.summary.unexplainedCount > 0);
-  for (const ws of ['atmosphere', 'contact', 'contract', 'material', 'transport', 'weathering']) {
-    assert.ok(first.summary.byWorkstream[ws] > 0, `missing workstream ${ws}`);
-  }
+  assert.ok(first.scannedFileCount >= 1000);
+  const byWs = {};
+  for (const f of first.findings) byWs[f.workstream] = (byWs[f.workstream] ?? 0) + 1;
+  assert.deepEqual(first.summary.byWorkstream, byWs);
+  assert.equal(
+    first.summary.unexplainedCount,
+    first.findings.filter((f) => f.disposition !== 'keep_standard').length,
+  );
   assert.match(formatMarkdownReport(first), /# Art-Direction Audit Summary/);
 });
