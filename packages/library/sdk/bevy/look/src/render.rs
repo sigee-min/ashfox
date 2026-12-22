@@ -987,12 +987,15 @@ fn sync_look_cameras(
             };
             let bloom = Bloom {
                 intensity: plan.bloom.intensity,
+                low_frequency_boost: plan.bloom.low_frequency_boost,
+                low_frequency_boost_curvature: plan.bloom.low_frequency_boost_curvature,
+                high_pass_frequency: plan.bloom.high_pass_frequency,
                 prefilter: BloomPrefilter {
                     threshold: plan.bloom.threshold,
                     threshold_softness: (plan.bloom.knee / plan.bloom.threshold.max(1e-4))
                         .clamp(0.0, 1.0),
                 },
-                composite_mode: BloomCompositeMode::EnergyConserving,
+                composite_mode: BloomCompositeMode::Additive,
                 ..Default::default()
             };
             cmd.remove::<(DistanceFog, Atmosphere, AtmosphereEnvironmentMapLight)>()

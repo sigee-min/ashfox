@@ -198,8 +198,9 @@ fn ashfox_eval_wet_surface(
     res.base_color = ashfox_lekner_dorf_wet_albedo(base_color, wet_amt, max(wet.porosity, pool_mask));
     let film_r = mix(ASHFOX_WET_FILM_ROUGHNESS, ASHFOX_WET_POOL_ROUGHNESS, pool_mask);
     res.perceptual_roughness = clamp(min(dry_roughness, mix(dry_roughness, film_r, film_cov)), 0.0, 1.0);
-    res.clearcoat = max(clearcoat, film_cov);
-    res.clearcoat_roughness = mix(clearcoat_roughness, film_r, film_cov);
+    // Keep a single specular lobe matching Three.js `worldAerial.glsl` (no duplicate clearcoat lobe).
+    res.clearcoat = clearcoat;
+    res.clearcoat_roughness = clearcoat_roughness;
     let flat_amt = film_cov * 0.78 * ashfox_wet_smoothstep(0.6, 0.92, up_facing);
     var n = normalize(mix(shading_normal, normalize(geom_normal), flat_amt));
     if (pool_mask > 0.001) {

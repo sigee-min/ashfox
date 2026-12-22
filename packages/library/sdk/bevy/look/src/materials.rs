@@ -414,8 +414,8 @@ pub fn apply_physical_material_to_standard(
     }
 }
 
-/// Applies the canonical Lekner-Dorf wet darkening, smooth water-film roughness, and clearcoat
-/// lobe onto a native Bevy [`StandardMaterial`] matching `worldAerial.glsl` and `post.glsl`.
+/// Applies the canonical Lekner-Dorf wet darkening, smooth water-film roughness, and water `F0`
+/// onto a native Bevy [`StandardMaterial`] matching `worldAerial.glsl` and `post.glsl`.
 #[cfg(feature = "render")]
 pub fn apply_wet_film_to_standard(
     mat: &mut StandardMaterial,
@@ -444,9 +444,6 @@ pub fn apply_wet_film_to_standard(
     let pool = pool_mask.clamp(0.0, 1.0);
     mat.perceptual_roughness =
         wet_film_roughness(f64::from(mat.perceptual_roughness), film_cov, pool) as f32;
-    mat.clearcoat = mat.clearcoat.max(film_cov as f32);
-    mat.clearcoat_perceptual_roughness =
-        (WET_FILM_ROUGHNESS + (WET_POOL_ROUGHNESS - WET_FILM_ROUGHNESS) * pool) as f32;
     let f0 = 0.04 + (0.020_373_2 - 0.04) * film_cov;
     let blend = if pool > 0.001 { pool } else { film_cov * 0.5 };
     let target_r = (f0 / 0.16).sqrt() as f32;

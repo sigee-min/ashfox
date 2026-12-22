@@ -53,6 +53,12 @@ export const DEFAULT_POST_FILM_GRADE = Object.freeze({
 export const POST_SCENE_BLOOM_WHITE = 1.0 as const;
 export const POST_SCENE_BLOOM_KNEE = 0.25 as const;
 export const POST_SCENE_BLOOM_THRESHOLD = POST_SCENE_BLOOM_WHITE + POST_SCENE_BLOOM_KNEE;
+/** Scene HDR bloom gain applied before the Dual-Kawase pyramid (separate from emissive bloom). */
+export const POST_SCENE_BLOOM_GAIN = 0.65 as const;
+/** Dual-Kawase tent upsample blend weight law shared between Three.js and Bevy `BloomPlan`. */
+export const POST_BLOOM_UP_BASE_WEIGHT = 0.58 as const;
+export const POST_BLOOM_UP_COARSE_DELTA = 0.14 as const;
+export const POST_BLOOM_UP_ENERGY_SCALE = 0.78 as const;
 
 /** Closed numeric bounds for look_preset film grade controls. */
 export const POST_FILM_GRADE_LIMITS = Object.freeze({

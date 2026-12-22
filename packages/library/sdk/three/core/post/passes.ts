@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import type { LookQualityTier } from '../../../spec/look';
 import {
+  POST_BLOOM_UP_BASE_WEIGHT,
+  POST_BLOOM_UP_COARSE_DELTA,
   POST_QUALITY_TIERS,
   POST_SCENE_BLOOM_KNEE,
   POST_SCENE_BLOOM_THRESHOLD,
@@ -453,7 +455,8 @@ export class PostPipeline {
       uu.uSourceTex!.value = tex;
       uu.uBaseTex!.value = bloomDown[i]!.texture;
       // Energy-normalized tent blend keeps wide bloom smooth and consistent across resolutions.
-      uu.uBlendWeight!.value = 0.58 + 0.14 * (1 - i * invLevels);
+      uu.uBlendWeight!.value =
+        POST_BLOOM_UP_BASE_WEIGHT + POST_BLOOM_UP_COARSE_DELTA * (1 - i * invLevels);
       this.texelTmp.set(1 / low.width, 1 / low.height);
       this.drawQuad(this.mats.bloomUp, bloomUp[i]!);
       tex = bloomUp[i]!.texture;

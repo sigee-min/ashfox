@@ -856,15 +856,31 @@ pub struct BloomPlan {
     pub knee: f32,
     /// Additive composite intensity (`POST_QUALITY_TIERS.balanced.bloomIntensity * 0.65`).
     pub intensity: f32,
+    /// Low-frequency mip boost (`0.0` so additive upsampling never amplifies mips above `intensity`).
+    pub low_frequency_boost: f32,
+    /// Curvature for [`Self::low_frequency_boost`].
+    pub low_frequency_boost_curvature: f32,
+    /// High-pass frequency limit (`1.0` keeps the full mip pyramid active at [`Self::intensity`]).
+    pub high_pass_frequency: f32,
 }
 
 impl Default for BloomPlan {
     fn default() -> Self {
+        // Matches `spec/post.ts`: `POST_QUALITY_TIERS.balanced.bloomIntensity` (0.72) * `POST_SCENE_BLOOM_GAIN` (0.65).
+        let intensity = 0.72 * 0.65;
+        // Matches `spec/post.ts` Dual-Kawase coarsest upsample factor:
+        // `(POST_BLOOM_UP_BASE_WEIGHT + POST_BLOOM_UP_COARSE_DELTA) * POST_BLOOM_UP_ENERGY_SCALE`.
+        let coarse_weight = (0.58 + 0.14) * 0.78;
         Self {
             threshold: 1.25,
             knee: 0.25,
-            // Matches `post.ts` `POST_QUALITY_TIERS.balanced.bloomIntensity` (0.72) * `post.glsl` scene factor (0.65).
-            intensity: 0.72 * 0.65,
+            intensity,
+            // In Additive mode, `Bloom::NATURAL`'s default `low_frequency_boost = 0.7` (curvature 0.95)
+            // pushes mip blend weights to `1.168` (`6.68x` uniform gain). Linearly ramp from `intensity`
+            // (`0.468`) to `coarse_weight` (`0.5616`) matching Three.js's Dual-Kawase pyramid (`0.92x`).
+            low_frequency_boost: (coarse_weight - intensity).max(0.0),
+            low_frequency_boost_curvature: 0.0,
+            high_pass_frequency: 1.0,
         }
     }
 }

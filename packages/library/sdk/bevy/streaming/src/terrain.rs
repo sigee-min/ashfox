@@ -650,12 +650,16 @@ fn fragment(
             wet_res.perceptual_roughness,
             mix(wet_res.perceptual_roughness, ASHFOX_WET_POOL_ROUGHNESS, joint_pool),
         );
-        pbr_input.material.clearcoat = max(wet_res.clearcoat, joint_pool);
-        pbr_input.material.clearcoat_perceptual_roughness = mix(
-            wet_res.clearcoat_roughness,
-            ASHFOX_WET_POOL_ROUGHNESS,
-            joint_pool,
-        );
+        let film_cov = max(wet_res.film_cov, joint_pool);
+        if film_cov > 0.001 {
+            let f0 = mix(0.04, ASHFOX_WET_F0, film_cov);
+            let f0_blend = select(film_cov * 0.5, wet_pool, wet_pool > 0.001);
+            pbr_input.material.reflectance = mix(
+                pbr_input.material.reflectance,
+                vec3<f32>(sqrt(f0 / 0.16)),
+                f0_blend,
+            );
+        }
         var wet_n = wet_res.normal;
         if joint_pool > wet_res.pool_mask {
             let pn = ashfox_wet_pool_normal(
@@ -666,9 +670,6 @@ fn fragment(
             wet_n = normalize(mix(wet_n, pn, joint_pool));
         }
         pbr_input.N = wet_n;
-        @if(STANDARD_MATERIAL_CLEARCOAT) {
-            pbr_input.clearcoat_N = wet_n;
-        }
     }
 
     if terrain_params.mode == 0u {
@@ -1425,9 +1426,6 @@ fn fragment(
                 base_color: Color::WHITE,
                 metallic: 1.0,
                 perceptual_roughness: 1.0,
-                // Enable `STANDARD_MATERIAL_CLEARCOAT` shader def; fragment zeroes it on dry/low-affinity layers.
-                clearcoat: 1.0,
-                clearcoat_perceptual_roughness: 0.16,
                 ..Default::default()
             };
             let array_mat = array_mats.add(ExtendedMaterial {
@@ -1524,8 +1522,6 @@ fn fragment(
                 base_mat.base_color = Color::WHITE;
                 base_mat.metallic = 1.0;
                 base_mat.perceptual_roughness = 1.0;
-                base_mat.clearcoat = 1.0;
-                base_mat.clearcoat_perceptual_roughness = 0.16;
             } else if mode == MODE_SCATTER_EMISSIVE {
                 // Restore authored unit emissive factor in case `on_world_instance_ready` zeroed it at noon.
                 base_mat.emissive = bevy::color::LinearRgba::WHITE;

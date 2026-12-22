@@ -196,6 +196,15 @@ fn fragment(
     pbr_input.material.perceptual_roughness = wet_res.perceptual_roughness;
     pbr_input.material.clearcoat = wet_res.clearcoat;
     pbr_input.material.clearcoat_perceptual_roughness = wet_res.clearcoat_roughness;
+    if (wet_res.film_cov > 0.001) {
+        let f0 = mix(0.04, ASHFOX_WET_F0, wet_res.film_cov);
+        let f0_blend = select(wet_res.film_cov * 0.5, wet_res.pool_mask, wet_res.pool_mask > 0.001);
+        pbr_input.material.reflectance = mix(
+            pbr_input.material.reflectance,
+            vec3<f32>(sqrt(f0 / 0.16)),
+            f0_blend,
+        );
+    }
     pbr_input.N = wet_res.normal;
 
     var out: FragmentOutput;

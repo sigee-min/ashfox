@@ -43,6 +43,10 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
     assert!((n.sun.light_forward + n.sun.direction_to_sun).length() < 1e-12);
     assert!(nl > gl && gl > tl && tg > gg && gg > dg);
     assert!(n.emissive.stage_gain == 0.0 && n.tonemapping == TonemappingPlan::AgX);
+    assert!(
+        (n.bloom.intensity + n.bloom.low_frequency_boost - 0.5616).abs() < 1e-4
+            && n.bloom.low_frequency_boost_curvature == 0.0
+    );
     for (input, exp) in [
         ([0.0_f32, 0.0, 0.0], [0.0_f32, 0.0, 0.0]),
         ([0.03, 0.03, 0.03], [0.032322, 0.032328, 0.032328]),
