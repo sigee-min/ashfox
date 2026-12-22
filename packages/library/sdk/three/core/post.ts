@@ -652,6 +652,7 @@ export class AshfoxPostGraph {
     if (slot.promise && slot.key === key) return slot.promise;
     const gen = (slot.gen += 1);
     slot.key = key;
+    slot.promise = null;
     const pending = start().then(
       () => undefined,
       (err: unknown) => {

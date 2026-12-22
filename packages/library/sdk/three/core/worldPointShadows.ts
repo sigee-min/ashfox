@@ -405,6 +405,7 @@ function createPointShadowPrewarm(
       () => (geo ??= new THREE.BoxGeometry(1, 1, 1)),
     );
     const curGen = (gen += 1);
+    promise = null;
     owner = renderer;
     activeKey = key;
     activeLight = light;

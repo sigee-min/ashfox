@@ -728,9 +728,16 @@ export async function run() {
     const wCtrl2 = createWorldWeatherController(new THREE.Group(), { wetness: wet, quality: 'high' }); wCtrl2.update(0.1, 'night', { x: 0, z: 0 }, wCam, new THREE.Color(1, 1, 1), 'rain');
     renderer.compileAsync = async () => {}; renderer.render = () => { throw new Error('warm-w'); };
     let wThrew = false; try { oSetRt(wRt); await wCtrl2.prewarm(renderer, wCam, wSc); } catch { wThrew = true; }
-    renderer.render = oRen; renderer.compileAsync = oComp; oSetRt(null);
+    renderer.render = oRen; renderer.compileAsync = oComp;
+    let wc = 0, rejW: ((e: Error) => void) | undefined, wCompErr = '';
+    renderer.compileAsync = () => (++wc === 1 ? Promise.reject(new Error('comp-w')) : wc === 2 ? new Promise<void>((_, r) => { rejW = r; }) : Promise.resolve());
+    try { await wCtrl2.prewarm(renderer, wCam, wSc); } catch (e) { wCompErr = (e as Error).message; }
+    const wStaleP = wCtrl2.prewarm(renderer, wCam, wSc);
+    renderer.shadowMap.type = THREE.PCFShadowMap; await wCtrl2.prewarm(renderer, wCam, wSc);
+    rejW?.(new Error('stale-w')); await wStaleP; await wCtrl2.prewarm(renderer, wCam, wSc);
+    renderer.shadowMap.type = THREE.BasicShadowMap; renderer.compileAsync = oComp; oSetRt(null);
     const wMat2 = (wCtrl2.group.getObjectByName('ashfoxWorldWeather_precip') as THREE.Mesh).material as THREE.ShaderMaterial;
-    const wMaskOk = wMat.colorWrite && !wMat.depthWrite, wThrowOk = wThrew && wMat2.colorWrite && !wMat2.depthWrite;
+    const wMaskOk = wMat.colorWrite && !wMat.depthWrite, wThrowOk = wThrew && wMat2.colorWrite && !wMat2.depthWrite && wCompErr === 'comp-w' && wc === 3;
     wCtrl2.dispose(); wCtrl.dispose(); wRt.dispose();
     // 3. Post prewarm identity (A->B, C->D pending, dedup, late hooks, reject retry, simulated loss, real restore & hot GL=0).
     const pg = new AshfoxPostGraph(renderer, 'high'), pgSc = new THREE.Scene().add(new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color: 0x444444 })));
