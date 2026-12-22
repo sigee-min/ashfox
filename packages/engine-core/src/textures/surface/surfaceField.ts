@@ -699,14 +699,8 @@ const compileStructuredWithControls = (
 ): ((u: number, v: number) => MaterialSample) | undefined => {
   const compiled = compileStructuredMaterial(layers, ctx);
   if (!compiled) return undefined;
-  // Structured PBR generators already author calibrated [0, 1] relief profiles; bound extreme
-  // contrast multipliers so high-contrast block recipes stay sculptural instead of clipping flat.
-  const bounded: SurfaceControls = {
-    ...controls,
-    contrast: Math.min(controls.contrast, 1.3),
-  };
   if (compiled.residualIndices.length === 0) {
-    return (u, v) => applySurfaceControls(compiled.sample(u, v), bounded);
+    return (u, v) => applySurfaceControls(compiled.sample(u, v), controls);
   }
   const residualWeight = compiled.residualIndices.reduce((sum, i) => sum + layers[i]!.amount, 0);
   const blend = residualWeight / totalWeight;
@@ -727,7 +721,7 @@ const compileStructuredWithControls = (
       rgb: quantizeRgb(scaleRgb(raw.rgb, 1 + delta * 0.3), ctx.quantizeSteps),
       roughness: raw.roughness,
     };
-    return applySurfaceControls(blended, bounded);
+    return applySurfaceControls(blended, controls);
   };
 };
 

@@ -4,13 +4,13 @@ import { fract } from '../../procedural/noise';
 import {
   DRY_ROUGHNESS_MAX,
   NONMETAL_ALBEDO_MAX,
+  ROUGHNESS_REF,
   clampDryRoughness,
   evalVoronoiGrid,
   finalizeRgb,
   getRampMeta,
   getVoronoiGrid,
   nyquistFreq,
-  paletteRoughness,
   sampleRamp,
   tileNoiseInt,
   type MaterialContext,
@@ -236,7 +236,11 @@ export const sampleDenseGrass = (
     quantizeSteps,
   );
 
-  const roughness = lerp(DRY_ROUGHNESS_MAX, clampDryRoughness(0.88 - bTip * 0.05), cov);
+  const roughness = lerp(
+    DRY_ROUGHNESS_MAX,
+    clampDryRoughness(ROUGHNESS_REF + (0.5 - bTip) * 0.05),
+    cov,
+  );
   return { height, rgb, roughness };
 };
 
@@ -323,8 +327,8 @@ export const sampleStructuredSoil = (
   const s = 1 + grit * 0.05 + fine * 0.05;
   const rgb = finalizeRgb(clamp01(r * s), clamp01(g * s), clamp01(b * s), isNeutral, quantizeSteps);
   const roughness = lerp(
-    clampDryRoughness(paletteRoughness('terrain_soil') - midCrumb * 0.05 + grit * 0.03),
-    0.8,
+    clampDryRoughness(ROUGHNESS_REF + (0.5 - midCrumb) * 0.05 + grit * 0.03),
+    0.82,
     pebMask,
   );
   return { height, rgb, roughness };

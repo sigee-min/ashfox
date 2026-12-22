@@ -3,6 +3,7 @@ import type { LinearTriple } from '../../procedural/contract';
 import { fract } from '../../procedural/noise';
 import {
   DRY_ROUGHNESS_MAX,
+  ROUGHNESS_REF,
   c4CanonCell,
   clampDryRoughness,
   evalVoronoiGrid,
@@ -12,7 +13,6 @@ import {
   microWear,
   mineralAggregate,
   nyquistFreq,
-  paletteRoughness,
   rgbLuma,
   sampleRamp,
   shiftRgbWarmth,
@@ -123,9 +123,11 @@ const sampleCobbleTile = (
     quantizeSteps,
   );
 
-  // Dry cobble stays matte in [0.78, 0.95]; wet gloss is driven strictly by runtime wetness.
-  const mortarR = clampDryRoughness(DRY_ROUGHNESS_MAX - 0.02 + grain * 0.02);
-  const stoneR = clampDryRoughness(0.86 - crown * 0.06 + cellVar * 0.03 - agg * 0.02 - wear * 0.02);
+  // Micro-roughness centered on ROUGHNESS_REF so recipe roughBase sets the palette band without double-biasing.
+  const mortarR = clampDryRoughness(DRY_ROUGHNESS_MAX - 0.01 + grain * 0.02);
+  const stoneR = clampDryRoughness(
+    ROUGHNESS_REF + (0.5 - crown) * 0.05 + cellVar * 0.025 + agg * 0.02 + wear * 0.015,
+  );
   const roughness = lerp(mortarR, stoneR, stoneMask);
   return { height, rgb, roughness };
 };
@@ -207,10 +209,12 @@ const sampleCoursedUnit = (
     quantizeSteps,
   );
 
-  // Matte sandy mortar vs dressed stone/clay face within dry [0.78, 0.95].
+  // Matte sandy mortar vs dressed stone/porous clay micro-roughness centered on ROUGHNESS_REF.
   const mortarR = clampDryRoughness(DRY_ROUGHNESS_MAX - 0.01 + grain * 0.02);
-  const baseBrickR = clay ? paletteRoughness('wall_brick') : paletteRoughness('wall_stone');
-  const brickR = clampDryRoughness(baseBrickR - rimBand * 0.05 - cellVar * 0.03 + grain * 0.03);
+  const grainAmp = clay ? 0.035 : 0.025;
+  const brickR = clampDryRoughness(
+    ROUGHNESS_REF + (0.25 - rimBand) * 0.05 - cellVar * 0.025 + grain * grainAmp,
+  );
   const roughness = lerp(mortarR, brickR, brickMask);
   return { height, rgb, roughness };
 };

@@ -39,7 +39,7 @@ model modern_streetlight {
         pattern gradient { to = steel; axis = y; space = model; soft = 0.35; }
         pattern border { paint = steel; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart head { layout = box; fill = paint; roughness = 0.72; metallic = 0.00; grain = soft;
+      chart head { layout = box; fill = paint; roughness = 0.85; metallic = 0.00; grain = soft;
         pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; }
         pattern border { paint = aluminum; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }

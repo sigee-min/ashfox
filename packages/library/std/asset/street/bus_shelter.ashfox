@@ -39,7 +39,7 @@ model bus_shelter {
         pattern gradient { to = steel; axis = y; space = model; soft = 0.35; }
         pattern border { paint = steel; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart roof { layout = box; fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; surface_role = prop_stone_cut;
+      chart roof { layout = box; fill = paint; roughness = 0.85; metallic = 0.00; grain = soft; surface_role = prop_stone_cut;
         pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; }
         pattern border { paint = aluminum; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }

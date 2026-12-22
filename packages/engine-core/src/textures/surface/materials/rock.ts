@@ -14,7 +14,6 @@ import {
   microWear,
   mineralAggregate,
   nyquistFreq,
-  paletteRoughness,
   sampleRamp,
   shiftRgbWarmth,
   signedHash,
@@ -116,7 +115,9 @@ export const sampleStratifiedRock = (
     quantizeSteps,
   );
 
-  const faceR = clampDryRoughness(0.89 - shelfMask * 0.05 + agg * 0.03 + (1 - lam) * 0.03);
+  const faceR = clampDryRoughness(
+    ROUGHNESS_REF + (0.5 - shelfMask) * 0.05 + agg * 0.03 + (0.5 - lam) * 0.03,
+  );
   const roughness = lerp(faceR, DRY_ROUGHNESS_MAX, creviceAmt);
   return { height, rgb, roughness };
 };
@@ -202,7 +203,9 @@ export const sampleFracturedRock = (
     quantizeSteps,
   );
 
-  const faceR = clampDryRoughness(0.88 - bevel * 0.05 + plateVar * 0.03 + agg * 0.03);
+  const faceR = clampDryRoughness(
+    ROUGHNESS_REF + (0.5 - bevel) * 0.05 + plateVar * 0.03 + agg * 0.03,
+  );
   const roughness = lerp(faceR, DRY_ROUGHNESS_MAX, clamp01(seamWeight * 0.65 + subCrack * 0.35));
   return { height, rgb, roughness };
 };
@@ -319,8 +322,8 @@ export const sampleIsotropicSoil = (
   const s = 1 + grit * 0.05 + fine * 0.05;
   const rgb = finalizeRgb(clamp01(r * s), clamp01(g * s), clamp01(b * s), isNeutral, quantizeSteps);
   const roughness = lerp(
-    clampDryRoughness(paletteRoughness('terrain_soil') - midCrumb * 0.05 + grit * 0.03),
-    0.8,
+    clampDryRoughness(ROUGHNESS_REF + (0.5 - midCrumb) * 0.05 + grit * 0.03),
+    0.82,
     pebMask,
   );
   return { height, rgb, roughness };

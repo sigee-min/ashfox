@@ -4,6 +4,7 @@ import { fract, periodicFbm2 } from '../../procedural/noise';
 import {
   DRY_ROUGHNESS_MAX,
   NONMETAL_ALBEDO_MAX,
+  ROUGHNESS_REF,
   c4CanonCell,
   c4Fbm2,
   calibrateDiffuse,
@@ -17,7 +18,6 @@ import {
   microWear,
   mineralAggregate,
   nyquistFreq,
-  paletteRoughness,
   sampleRamp,
   shiftRgbWarmth,
   signedHash,
@@ -107,10 +107,10 @@ export const sampleRoofTiles = (
     meta.isNeutralMultiplier,
     quantizeSteps,
   );
-  const baseR = isClay ? 0.86 : 0.88;
+  const clayMod = isClay ? (0.15 - Math.max(0, barrel)) * 0.05 : 0;
   const roughness = lerp(
     DRY_ROUGHNESS_MAX,
-    clampDryRoughness(baseR - bevelX * 0.04 - Math.max(0, barrel) * 0.05 + agg * 0.03),
+    clampDryRoughness(ROUGHNESS_REF + (0.5 - bevelX) * 0.04 + clayMod + agg * 0.03),
     mask,
   );
   return { height, rgb, roughness };
@@ -166,8 +166,8 @@ export const sampleSquarePanelTile = (
     quantizeSteps,
   );
   const roughness = lerp(
-    0.92,
-    clampDryRoughness(0.86 - bevel * 0.04 + mottle * 0.03 + agg * 0.03),
+    DRY_ROUGHNESS_MAX,
+    clampDryRoughness(ROUGHNESS_REF + (0.5 - bevel) * 0.04 + mottle * 0.03 + agg * 0.03),
     mask,
   );
   return { height, rgb, roughness };
@@ -228,7 +228,7 @@ export const sampleSandRipples = (
           quantizeSteps,
           NONMETAL_ALBEDO_MAX,
         );
-  const roughness = clampDryRoughness(0.9 - macroMix * 0.04 + grit * 0.03);
+  const roughness = clampDryRoughness(ROUGHNESS_REF + (0.5 - macroMix) * 0.04 + grit * 0.03);
   return { height, rgb, roughness };
 };
 
@@ -309,7 +309,7 @@ export const sampleBarkPlates = (
   );
   const roughness = lerp(
     DRY_ROUGHNESS_MAX,
-    clampDryRoughness(0.91 - fiber * 0.05 + agg * 0.03),
+    clampDryRoughness(ROUGHNESS_REF + (0.5 - fiber) * 0.05 + agg * 0.03),
     ridgeMask,
   );
   return { height, rgb, roughness };
@@ -345,9 +345,7 @@ export const sampleFiberBundles = (
     getRampMeta(colors).isNeutralMultiplier,
     quantizeSteps,
   );
-  const roughness = clampDryRoughness(
-    paletteRoughness('roof_thatch') - groove * 0.06 + grit * 0.03,
-  );
+  const roughness = clampDryRoughness(ROUGHNESS_REF + (0.5 - groove) * 0.06 + grit * 0.03);
   return { height, rgb, roughness };
 };
 
@@ -408,7 +406,7 @@ export const sampleBevelFramePbr = (
     quantizeSteps,
   );
   const roughness = lerp(
-    clampDryRoughness(0.86 - bevelEdge * 0.05 + grit * 0.03),
+    clampDryRoughness(ROUGHNESS_REF + (0.5 - bevelEdge) * 0.05 + grit * 0.03),
     DRY_ROUGHNESS_MAX,
     grooveMask,
   );

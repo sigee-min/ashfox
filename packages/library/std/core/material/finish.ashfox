@@ -3,10 +3,10 @@ module finish {
   export style metal_finish { roughness = 0.26; metallic = 0.88; roughness_variation = 0.1; normal_strength = 0.26; surface_role = prop_metal; }
   export style gem_finish { roughness = 0.18; metallic = 0.08; roughness_variation = 0.02; surface_role = prop_glass_glow; }
   export style leather_finish { roughness = 0.56; metallic = 0.04; roughness_variation = 0.1; normal_strength = 0.24; surface_role = prop_cloth; }
-  export style skin_finish { roughness = 0.72; metallic = 0; roughness_variation = 0.04; normal_strength = 0.05; surface_role = prop_cloth; }
+  export style skin_finish { roughness = 0.82; metallic = 0; roughness_variation = 0.04; normal_strength = 0.05; surface_role = prop_cloth; }
   export style fur_finish { roughness = 0.88; metallic = 0; roughness_variation = 0.08; normal_strength = 0.24; surface_role = prop_cloth; }
   export style cloth_finish { roughness = 0.84; metallic = 0; roughness_variation = 0.07; normal_strength = 0.22; surface_role = prop_cloth; }
-  export style wood_finish { roughness = 0.64; metallic = 0; roughness_variation = 0.16; normal_strength = 0.48; surface_role = prop_wood_plank; }
+  export style wood_finish { roughness = 0.83; metallic = 0; roughness_variation = 0.16; normal_strength = 0.48; surface_role = prop_wood_plank; }
   export style shaded_cloth : cloth_finish {
     grain = soft;
     pattern ao { strength = 0.36; radius = 0.7u; }

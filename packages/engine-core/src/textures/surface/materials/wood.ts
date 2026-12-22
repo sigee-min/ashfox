@@ -6,6 +6,7 @@ import {
   DRY_ROUGHNESS_MIN,
   NONMETAL_ALBEDO_MAX,
   NONMETAL_ALBEDO_MIN,
+  ROUGHNESS_REF,
   clampDryRoughness,
   edgeDist,
   finalizeRgb,
@@ -278,14 +279,14 @@ export const sampleWoodPlanks = (
     NONMETAL_ALBEDO_MIN,
   );
 
-  // Dry matte timber within [0.78, 0.95]; keep metallic nail heads distinct.
+  // Micro-roughness centered on ROUGHNESS_REF so recipe roughBase sets wall_timber without double-biasing.
   const woodR = clampDryRoughness(
-    0.87 -
-      latewood * 0.05 -
+    ROUGHNESS_REF +
+      (0.5 - latewood) * 0.05 -
       (fineFiber - 0.5) * 0.04 +
       splitCheck * 0.06 +
       knot.mask * 0.04 +
-      (1 - chamfer) * 0.04 +
+      (0.5 - chamfer) * 0.04 +
       grit * 0.02 +
       wear * 0.02,
   );

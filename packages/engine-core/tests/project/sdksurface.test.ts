@@ -1143,3 +1143,52 @@ for (const rows of [8, 12, 5]) {
   for (const id of ['prop_moss_rock', 'prop_leaf_broad'] as const)
     assert.equal(tbl.traits[tbl.index(id)]!.side, undefined, id);
 }
+
+// #3600: contrast=1, dry nonmetal roughness bounds, unclipped micro-roughness, unit leaf normals.
+{
+  const readStd = (rel: string) => fs.readFileSync(`packages/library/std/${rel}.ashfox`, 'utf8');
+  const { dryRoughnessMin: rMin, dryRoughnessMax: rMax } = ART_DIRECTION_BOUNDS;
+  for (const rel of ['structure/surface/fixtures', 'structure/orbital/crust'] as const) {
+    for (const [id, e] of readRecordModule(rel, readStd(rel)).typedDesigns) {
+      if (e.schema !== 'surface_texture') continue;
+      assert.equal(e.value.contrast, 1, `${id}.contrast`);
+      if (e.value.metallic === 0 && !/(glass|glowstone)/u.test(id)) {
+        const b = bakePbrSurfaceTile(e.value, 64);
+        assert.ok(
+          b.roughness.every((v) => v >= rMin - 1e-4 && v <= rMax + 1e-4),
+          `${id}.roughness`,
+        );
+      }
+    }
+  }
+  assert.ok(
+    !/roughness\s*:\s*ratio\s*=\s*0\.(62|72)\b/u.test(
+      readStd('core/material/wood') + readStd('core/material/stone'),
+    ) &&
+      !/(skin_finish|wood_finish)\s*\{[^}]*roughness\s*=\s*0\.(64|72)\b/u.test(
+        readStd('core/material/finish'),
+      ) &&
+      !/fill\s*=\s*paint;\s*roughness\s*=\s*0\.72\b/u.test(
+        ['bus_shelter', 'modern_bench', 'modern_bollard', 'modern_streetlight', 'traffic_signal']
+          .map((n) => readStd(`asset/street/${n}`))
+          .join('\n'),
+      ),
+  );
+  for (const [id, edge, cap] of [
+    ['cobble_road_texture', rMin, 0.35],
+    ['arch_roof_clay_texture', rMin, 0.1],
+    ['dirt_texture', rMax, 0.1],
+  ] as const) {
+    const r = bakePbrSurfaceTile((worldRecipes.get(id) ?? structRecipes.get(id))!, 128).roughness;
+    const clipped = r.reduce((n, v) => n + (Math.abs(v - edge) <= 1e-4 ? 1 : 0), 0) / r.length;
+    assert.ok(clipped < cap, `${id} clipped=${clipped.toFixed(3)}`);
+  }
+  const oak = readRecordModule('canopy', readStd('world/leaf/canopy')).typedDesigns.get(
+    'crown_oak',
+  )!;
+  assert.equal(oak.schema, 'leaf_cluster');
+  const ln = bakePbrSurfaceTile(oak.value, 64).normals!;
+  for (let i = 0; i < 64 * 64; i += 1) {
+    assert.ok(Math.abs(Math.hypot(ln[i * 3]!, ln[i * 3 + 1]!, ln[i * 3 + 2]!) - 1) < 1e-4);
+  }
+}
