@@ -191,3 +191,80 @@ assert.ok(
     !em(rv).weathering.underwater &&
     em(rv).wetMask > 0,
 );
+// Shared water edges agree across orientations, mirrors, differing levels and HLOD updates.
+const eTile = (c: W.PcgTileCoord, pts: readonly (readonly [number, number, number])[]) => {
+  const n = d0.water.oceanMask.length;
+  const [h, om, wd, z] = [
+    new Float32Array(n).fill(10),
+    new Uint8Array(n),
+    new Float32Array(n),
+    new Float32Array(n),
+  ];
+  const wl = h.slice();
+  for (const [x, gz, lv] of pts) [om[gz * 9 + x], wd[gz * 9 + x], wl[gz * 9 + x]] = [1, 1, lv];
+  const w = {
+    ...d0.water,
+    oceanMask: om,
+    lakeMask: new Uint8Array(n),
+    riverMask: z,
+    waterDepth: wd,
+    flowMag: z,
+    waterLevel: wl,
+  };
+  return toS({
+    ...d0,
+    coord: { tx: c.tx, tz: c.tz },
+    treeShade: z,
+    parcelField: { ...d0.parcelField, heights: h },
+    heightField: { ...d0.heightField, heights: h },
+    climate: { ...d0.climate, moisture: z, sunExposure: new Float32Array(n).fill(1) },
+    water: w,
+  });
+};
+type Pt = readonly [number, number, number];
+const ep = (ns: boolean, e: readonly number[], s: number, l0: number, l1 = l0): Pt[] =>
+  e.map((g, i) => (ns ? [g, s, i ? l1 : l0] : [s, g, i ? l1 : l0]));
+for (const [ns, swap, eA, l0, l1, expM, expL] of [
+  [false, false, [4, 5], 11, 11, 1, 11],
+  [false, true, [4, 5], 11, 11, 1, 11],
+  [false, false, [4, 5], 11, 13, 1, 12],
+  [true, false, [4, 5], 11, 11, 1, 11],
+  [true, true, [4, 5], 11, 13, 1, 12],
+  [false, false, [], 11, 11, 0, 10],
+  [false, false, [4], 11, 11, 0, 10],
+] as const) {
+  const kB: W.PcgTileCoord = ns ? { level: 64, tx: 0, tz: 1 } : { level: 64, tx: 1, tz: 0 };
+  const [pA, pB] = [ep(ns, eA, 8, l0, l1), ep(ns, eA, 0, l0, l1)];
+  const [iA, iB] = [ep(ns, [4, 5], 7, 20), ep(ns, [4, 5], 1, 20)];
+  const [sA, sB] = [eTile(k0, swap ? pA : [...pA, ...iA]), eTile(kB, swap ? [...pB, ...iB] : pB)];
+  const [[tA], [tB]] = [sA, sB].map((s, i) => W.buildLeafLodChain(i ? kB : k0, s, { gridRes: 16 }));
+  const [ea, eb] = ns ? [tA!.edges.pz, tB!.edges.nz] : [tA!.edges.px, tB!.edges.nx];
+  const au = W.auditTileSeam(ea, eb);
+  assert.deepEqual(
+    [ea.waterMask[9], ea.waterLevels[9], eb.waterMask[9], eb.waterLevels[9]],
+    [expM, expL, expM, expL],
+  );
+  assert.ok(au.ok && !au.maxWaterGapM && !au.maxWetGap && !au.maxRoughnessGap);
+  if (expM) {
+    const wy = (t: W.PcgHlodTile, v: number) => {
+      const p = t.waterMesh!.positions;
+      for (let i = 0; i < p.length; i += 3)
+        if (p[i + (ns ? 2 : 0)] === 64 && p[i + (ns ? 0 : 2)] === v) return p[i + 1];
+      return undefined;
+    };
+    for (const t of [tA!, tB!])
+      assert.deepEqual(
+        [32, 36, 40].map((v) => wy(t, v)),
+        [l0, expL, l1],
+      );
+  }
+  if (!ns && !swap && l0 === l1 && expM) {
+    const rt: W.PcgFieldSampler = (wx, wz, sp) => (wx >= 64 ? sB : sA)(wx, wz, sp);
+    const cold = W.buildHlodPyramid([k0, kB], rt, { gridRes: 16 });
+    const s0 = W.buildHlodPyramid([k0, kB], eTile(k0, []), { gridRes: 16 }).summaries;
+    const inc = W.updateHlodLeaf(W.updateHlodLeaf(s0, k0, rt, { gridRes: 16 }).summaries, kB, rt, {
+      gridRes: 16,
+    });
+    assert.equal(inc.tiles.get('4096:0:0')!.hash, cold.tiles.get('4096:0:0')!.hash);
+  }
+}

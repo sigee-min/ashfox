@@ -168,6 +168,7 @@ const sampleWetBilinear = (
   let validSum = 0;
   let allWet = true;
   for (const [idx, weight] of corners) {
+    if (weight === 0) continue;
     if (!isWetWaterCell(water, idx)) {
       allWet = false;
       continue;
