@@ -47,18 +47,101 @@ const CASES = [
     1,
   ],
   [
+    'GLSL plain dead binding',
+    {
+      'packages/library/sdk/three/adapters/v185/shaders/effect.vert.glsl':
+        'uniform sampler2D uKeys;\n',
+    },
+    (r) => r.summary.deadBindingCount === 1 && r.findings.some((f) => f.symbol === 'uKeys'),
+    1,
+  ],
+  [
+    'GLSL highp dead binding',
+    {
+      'packages/library/sdk/three/adapters/v185/shaders/effect.vert.glsl':
+        '/* c */\nuniform highp sampler2D uKeys;\n',
+    },
+    (r) =>
+      r.summary.deadBindingCount === 1 &&
+      r.findings.some((f) => f.symbol === 'uKeys' && f.line === 2),
+    1,
+  ],
+  [
     'WGSL dead binding',
     {
       'packages/library/sdk/bevy/look/src/a.wgsl':
         '@group(0) @binding(0) var<uniform> unusedGain: f32;\n',
     },
     (r) =>
+      r.summary.deadBindingCount === 1 &&
+      r.findings.some((f) => f.symbol === 'unusedGain' && f.disposition === 'remove_dead'),
+    1,
+  ],
+  [
+    'WGSL reordered dead binding',
+    {
+      'packages/library/sdk/bevy/look/src/a.wgsl':
+        '/* c\n*/\n@binding( 0 )\n/* x */ @group( 0 ) var<uniform> unusedGain : f32;\n',
+    },
+    (r) =>
+      r.summary.deadBindingCount === 1 &&
       r.findings.some(
-        (f) =>
-          f.provenance === 'dead_binding' &&
-          f.symbol === 'unusedGain' &&
-          f.disposition === 'remove_dead',
+        (f) => f.symbol === 'unusedGain' && f.line === 4 && f.disposition === 'remove_dead',
       ),
+    1,
+  ],
+  [
+    'live shader read',
+    {
+      'packages/library/sdk/three/adapters/v185/shaders/a.glsl':
+        'uniform highp sampler2D uKeys;\nvoid main(){texelFetch(uKeys,ivec2(0),0);}\n',
+    },
+    (r) => r.summary.deadBindingCount === 0,
+    0,
+  ],
+  [
+    'separate same-name shaders',
+    {
+      'packages/library/sdk/bevy/look/src/a.wgsl':
+        '@group(0) @binding(0) var<uniform> uGain: f32;\n',
+      'packages/library/sdk/bevy/look/src/b.wgsl':
+        '@group(0) @binding(0) var<uniform> uGain: f32;\nfn f()->f32{return uGain;}\n',
+    },
+    (r) =>
+      r.summary.deadBindingCount === 1 &&
+      r.findings.some((f) => f.path.endsWith('/a.wgsl') && f.disposition === 'remove_dead'),
+    1,
+  ],
+  [
+    'linked shader consumer',
+    {
+      'packages/library/sdk/three/adapters/v185/shaders/a.glsl': 'uniform float uShared;\n',
+      'packages/library/sdk/three/adapters/v185/shaders/b.glsl':
+        '#include "a.glsl"\nvoid main(){gl_FragColor=vec4(uShared);}\n',
+    },
+    (r) => r.summary.deadBindingCount === 0,
+    0,
+  ],
+  [
+    'commented declarations',
+    {
+      'packages/library/sdk/three/adapters/v185/shaders/a.glsl':
+        '// uniform highp sampler2D uOld;\n',
+      'packages/library/sdk/bevy/look/src/a.wgsl':
+        '/* /* nested */ @binding(0) @group(0) var<uniform> uOld: f32; */\n',
+    },
+    (r) => r.summary.deadBindingCount === 0,
+    0,
+  ],
+  [
+    'ambiguous shader reachability',
+    {
+      'packages/library/sdk/three/adapters/v185/shaders/a.glsl':
+        '// @ashfox:foliage\nuniform sampler2D uMap;\n',
+    },
+    (r) =>
+      r.summary.deadBindingCount === 1 &&
+      r.findings.some((f) => f.symbol === 'uMap' && f.disposition === 'verify_reachability'),
     1,
   ],
   [
@@ -131,6 +214,12 @@ test('foldExpr respects parentheses and refuses unknown or zero denominators', (
   assert.equal(foldExpr('2.0 / (unknown * 4.0)').value, null);
   assert.equal(foldExpr('2.0 / (0.5 - 0.5)').value, null);
   assert.equal(foldExpr('2.0 / 0').value, null);
+  assert.equal(foldExpr('(1.9 as u32) * 2').value, 2);
+  assert.equal(foldExpr('(-1.9 as i32)').value, -1);
+  assert.equal(foldExpr('(-1 as u32)').value, null);
+  assert.equal(foldExpr('1.9 as u8').value, null);
+  assert.equal(foldExpr('1e20 as u32').value, null);
+  assert.equal(foldExpr('f64::from((1.0 + 2.0) * 0.5)').value, 1.5);
 });
 
 test('repo audit is deterministic, covers workstreams and fails strictly until clean', () => {

@@ -1,6 +1,6 @@
 # Art-Direction Look Adjustment Audit
 
-Authoritative A2 inventory for epic `#3502` / issue `#3596`, measured against base commit `9a350fdfc9d3e660514e32733d9e875170d95bed` (baseline reproduced from `#3503` at `23827d2af`: 1,293 files, 362 findings, 324 unexplained, 12 unresolved owner findings in `bevy/examples/world.rs` and `spec/artDirection.ts`, 1/7 test failure at `audit.test.mjs:87`, `.wgsl` omitted).
+Authoritative A2 inventory for epic `#3502` / issues `#3596` and `#3607`, measured against base commit `8651fe0d123c` (original `#3596` measurement was against `9a350fdfc9d3e660514e32733d9e875170d95bed`; baseline reproduced from `#3503` at `23827d2af`: 1,293 files, 362 findings, 324 unexplained, 12 unresolved owner findings, 1/7 test failure, `.wgsl` omitted).
 
 ## Purpose and Contract
 
@@ -17,11 +17,11 @@ Each finding records:
 - `owner` (`A2`, `B2`, `D2`, `E`, `F`, `G`, `H`, `client_readonly`, `none`, or `unresolved`) and `ownerIssue`
 - `evidence` (evaluation, reachability, indirection, or drift basis)
 
-No path or filename exemption exists. Parenthesis-safe evaluation runs exclusively through exported `foldExpr`: flat product folding, parenthesis stripping, and skipping unknown operands were physically removed. Expressions such as `2.0 / (0.5 * 4.0)` evaluate to `1`; unknown symbols and zero denominators return `null` without fabricating values.
+No path or filename exemption exists. Parenthesis-safe evaluation runs exclusively through exported `foldExpr`: flat product folding, parenthesis stripping, skipping unknown operands, and numeric cast erasure (`as f32`/`f64`/`u32`/`i32`) were physically removed. Expressions such as `2.0 / (0.5 * 4.0)` evaluate to `1` and `(1.9 as u32) * 2` evaluates to `2`; `f32` rounds via `Math.fround`, `u32`/`i32` truncate within range, and ambiguous, out-of-range, or unsupported casts (e.g. `(-1 as u32)`, `1.9 as u8`, `1e20 as u32`), unknown symbols, and zero denominators return `null` with an explicit reason.
 
 Generated shader blocks delimited by `// @ashfox:generated-start <module>` / `// @ashfox:generated-end <module>` are verified via `emitShaderCore` from [emit.ts](../../packages/library/sdk/shader-core/emit.ts). Emitted `sunVisibility` shaders are verified via `emitSunVisibilityShader` from [emit.ts](../../packages/library/sdk/shader-core/sunVisibility/emit.ts). Manual projections (`voxelGi/canopyFoliage.glsl` and `voxelGi/voxelGi.glsl`) are noted separately because they do not carry generator markers yet.
 
-Cross-file binding reachability scans GLSL, GDShader, HLSL and WGSL declarations against all shaders in the same SDK engine directory plus host code. Numeric matching alone is never treated as dead-code proof; findings distinguish `remove_dead` (0 shader reads, no dynamic/reflection marker) from `verify_reachability` (dynamic/reflection indirection present).
+Cross-file binding reachability builds one declaration index (`buildShaderIndex`) used for both scanning and accounting, with line- and offset-preserving comment stripping (including nested WGSL block comments). It recognizes precision- and memory-qualified GLSL uniforms (plus `layout(...)`, `instance uniform`, Godot `: hints` / `= default`, and multi-declarators), WGSL `@group(...)` / `@binding(...)` in either order with arbitrary whitespace/comments, and fails strict mode via `uncoveredPaths` on missed declaration coverage. Liveness checks only the declaring file and its direct linked shader consumers (local `#include` edges and explicit host shader compositions); unlinked same-name shaders in the same engine never prove liveness. Findings distinguish `remove_dead` (0 self/linked reads and no uncertainty) from `verify_reachability` (dynamic/reflection markers, unexpanded host injection markers such as `// @ashfox:foliage` or `// @face-samples`, or unresolved local `#include`).
 
 PR `#3501` (`feat(interior): build multi-level trusses and lit mounts for harbor rooms`) is already merged (`2026-12-21`), and `interior/mesh.ts` no longer contains inline `0.72` / `0.44` / `0.14` warm weights. The obsolete `BLOCKING_PR_RULES` table was physically deleted.
 
@@ -44,45 +44,45 @@ node scripts/art-direction/audit.mjs --fail-on-unexplained
 node --test scripts/art-direction/audit.test.mjs
 ```
 
-## Measured Inventory (`9a350fdfc9d3e660514e32733d9e875170d95bed`)
+## Measured Inventory (`8651fe0d123c` -> `#3607`)
 
-| Metric | Baseline (`#3503`) | A2 (`#3596`) |
+| Metric | Base (`8651fe0d123c`) | Head (`#3607`) |
 | --- | ---: | ---: |
-| Scanned files | 1,293 | 1,336 |
-| Total findings | 362 | 358 |
-| Unexplained / open findings | 324 | 321 |
+| Scanned files | 1,341 | 1,341 |
+| Total findings | 358 | 371 |
+| Unexplained / open findings | 321 | 334 |
 | Generated shader mismatches | 0 | 0 |
-| Dead shader bindings | — | 4 |
-| Unconsumed wire fields | — | 4 |
-| Verify reachability | — | 0 |
-| Standard math / transfer constants (`keep_standard`) | 34 | 33 |
+| Dead shader bindings (total) | 4 | 17 |
+| Unconsumed wire fields | 4 | 4 |
+| Verify reachability (subset of dead bindings) | 0 | 12 |
+| Standard math / transfer constants (`keep_standard`) | 33 | 33 |
 | Non-look homonyms (`keep_standard`) | 4 | 4 |
-| Unresolved owner paths | 2 (12 findings) | 0 |
-| Uncovered render paths | — | 0 |
+| Unresolved owner paths | 0 | 0 |
+| Uncovered render paths | 0 | 0 |
 | Strict CLI exit (`--fail-on-unexplained`) | 1 | 1 (strict nonzero until removals land) |
-| Scan time (two clean runs) | — | 442.8 ms / 445.0 ms |
-| Peak RSS (two clean runs) | — | 107.4 MiB / 120.7 MiB |
-| Two-run JSON equality | — | Byte-identical |
+| Scan time (two clean runs) | 475.6 ms / 457.5 ms | 454.1 ms / 443.3 ms |
+| Peak RSS (two clean runs) | 124.5 MiB / 123.1 MiB | 130.8 MiB / 129.3 MiB |
+| Two-run JSON equality | Byte-identical | Byte-identical |
 
-The drop from 362 to 358 reflects removing 5 false-positive array-index expressions (`[i * 3 + 2] => 3 + 2 = 5`) and cross-parenthesis flattenings (`255 * 0.35 = 89.25`, `0.25 * 1 = 0.25`) while adding 4 real dead GLSL uniforms and 4 real unconsumed `artDirection.ts` wire keys.
+The increase from 358 to 371 findings reflects **0 removed findings** and **13 newly surfaced Godot shader bindings** (1 `remove_dead`, 12 `verify_reachability`) exposed after replacing the narrow GLSL/WGSL patterns and the engine-wide identifier shortcut. All 40 precision-qualified `uniform highp sampler*` declarations in tracked Three.js GLSL are now parsed and verified live.
 
 ### Coverage by Domain
 
 | Domain | Files |
 | --- | ---: |
-| `asset_build` | 29 |
-| `bevy_sdk` | 27 |
+| `asset_build` | 30 |
+| `bevy_sdk` | 29 |
 | `client_readonly` | 42 |
 | `compiler` | 359 |
 | `dsl` | 382 |
 | `exporter` | 161 |
 | `generated_shader` | 63 |
-| `manifest` | 63 |
+| `manifest` | 64 |
 | `preview` | 9 |
 | `shader_core` | 24 |
 | `std_recipe` | 8 |
 | `texture_baker` | 41 |
-| `three_sdk` | 128 |
+| `three_sdk` | 129 |
 
 ### Findings by `#3502` Workstream and Deletion Owner
 
@@ -91,7 +91,7 @@ The drop from 362 to 358 reflects removing 5 false-positive array-index expressi
 | `contract` | `B2` | `#3597` | 10 | [artDirection.ts](../../packages/library/sdk/spec/artDirection.ts) (4 unconsumed wire keys + 6 inline defaults/coat/roughness literals) |
 | `material` | `D2` | `#3600` | 126 | Surface recipes, procedural/PBR bakers, `std/material/*`, `std/asset/street/*`, read-only `docs/showcase/*` (2 findings), plus 9 acoustic roughness homonyms in `std/sound/*` |
 | `transport` | `E` | `#3507` | 4 | `megaAtlas.ts:208`, `structureAtlas.ts:105`, `pcg/reduce.ts:181`, `render-core/src/diorama.ts:39` |
-| `atmosphere` | `F` | `#3508` | 179 | `presets.ashfox` (50), `bevy/look/src/lib.rs` (20), `bevy/examples/world.rs` (6), `bevy/look/tests/bindings.rs` (2), `atmoLook.ts` (6), `worldAtmoMath.ts` (6), `pcg/sidecars.ts` (1), `shader-core/*` (9), `three` shaders/core (22), `godot`/`unity` shaders (46, deletion boundary with `#3445`), `voxelGi/*` (4), `rasterMaterial.ts` (2), `worldCanopy.ts` (1), `worldWindowLod.ts` (1), `spec/water.ts` (1) |
+| `atmosphere` | `F` | `#3508` | 192 | Same scope as `#3596` (179) plus 13 newly surfaced Godot shader bindings listed below (deletion boundary with `#3445`) |
 | `contact` | `G` | `#3598` | 1 | `worldSubVoxel.ts:61` (`exposure` factor `0.35`) |
 | `weathering` | `H` | `#3599` | 1 | `pcg/weathering.ts:142` (`exposure` factor `0.9`) |
 | `client_readonly` | `client_readonly` | `#3572` | 0 | `apps/site/src/`, `scripts/landing/viewer/`, `scripts/docs/web-game/` audited read-only |
@@ -113,7 +113,25 @@ All 4 uniforms have 0 reads across all 31 Three.js shader files and no dynamic/r
 | [worldAerial.glsl](../../packages/library/sdk/three/adapters/v185/shaders/worldAerial.glsl#L559) | `uAshfoxLampHazeCoolTint` | [lampHaze.ts](../../packages/library/sdk/three/core/lampHaze.ts) |
 | [worldSky.frag.glsl](../../packages/library/sdk/three/adapters/v185/shaders/worldSky.frag.glsl#L12) | `uCloudLayers` | [worldAtmo.ts](../../packages/library/sdk/three/core/worldAtmo.ts) |
 
-Note: `uAshfoxSunElevation` is declared in `worldPom.glsl:112` and read in `atlasPom.glsl:170` (cross-file shader read).
+Note: `uAshfoxSunElevation` is declared in `worldPom.glsl:112` and read in linked consumer `atlasPom.glsl:170`. `uAshfoxRayMaxReach` is declared in `voxelDda.glsl:13` and read in linked consumers `post.glsl` and `screenLighting.glsl`.
+
+### Newly Surfaced Godot Bindings in `#3607` (Owner `F` / `#3508`, Boundary with `#3445`; Not Removed Here)
+
+| Shader Declaration | Uniform | Disposition | Basis |
+| --- | --- | --- | --- |
+| [terrain_inputs.glsl](../../packages/library/sdk/godot/adapters/v4/shaders/terrain_inputs.glsl#L16) | `macro_scales` | `remove_dead` | 0 reads in self or 5 linked shaders; 0 host refs; no injection marker |
+| [ashfox_crowd_skin.gdshader](../../packages/library/sdk/godot/adapters/v4/shaders/ashfox_crowd_skin.gdshader#L9) | `u_alpha_cutoff` | `verify_reachability` | Unexpanded host injection marker (`runtime_nodes.gd` appends read at runtime) |
+| [ashfox_crowd_skin.gdshader](../../packages/library/sdk/godot/adapters/v4/shaders/ashfox_crowd_skin.gdshader#L13) | `uAshfoxRainIntensity` | `verify_reachability` | Unexpanded host injection marker; unlinked same-name refs do not prove liveness |
+| [ashfox_crowd_skin.gdshader](../../packages/library/sdk/godot/adapters/v4/shaders/ashfox_crowd_skin.gdshader#L15) | `uAshfoxPuddleCoverage` | `verify_reachability` | Unexpanded host injection marker; unlinked same-name refs do not prove liveness |
+| [ashfox_crowd_skin.gdshader](../../packages/library/sdk/godot/adapters/v4/shaders/ashfox_crowd_skin.gdshader#L16) | `uAshfoxRippleTime` | `verify_reachability` | Unexpanded host injection marker; unlinked same-name refs do not prove liveness |
+| [ashfox_world_foliage.gdshader](../../packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_foliage.gdshader#L4) | `albedo_tex` | `verify_reachability` | Unexpanded `// @ashfox:foliage` marker (`spec/foliage.ts` injects read) |
+| [ashfox_world_foliage.gdshader](../../packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_foliage.gdshader#L42) | `uAshfoxRainIntensity` | `verify_reachability` | Unexpanded host injection marker; unlinked same-name refs do not prove liveness |
+| [ashfox_world_foliage.gdshader](../../packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_foliage.gdshader#L44) | `uAshfoxPuddleCoverage` | `verify_reachability` | Unexpanded host injection marker; unlinked same-name refs do not prove liveness |
+| [ashfox_world_foliage.gdshader](../../packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_foliage.gdshader#L45) | `uAshfoxRippleTime` | `verify_reachability` | Unexpanded host injection marker; unlinked same-name refs do not prove liveness |
+| [ashfox_world_scatter.gdshader](../../packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_scatter.gdshader#L32) | `actor_alpha_cutoff` | `verify_reachability` | Unexpanded host injection marker (`adapter_v4.gd` patches read at runtime) |
+| [ashfox_world_scatter.gdshader](../../packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_scatter.gdshader#L33) | `actor_alpha_hash_scale` | `verify_reachability` | Unexpanded host injection marker (`adapter_v4.gd` patches read at runtime) |
+| [ashfox_world_water.gdshader](../../packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader#L36) | `uAshfoxPuddleCoverage` | `verify_reachability` | 0 reads in self or linked `water_fragment.glsl`; unexpanded host injection marker |
+| [light_bake.glsl](../../packages/library/sdk/godot/adapters/v4/shaders/light_bake.glsl#L18) | `point_faces` | `verify_reachability` | Unexpanded `// @face-samples` marker (`nativeTuning.ts` emits reads) |
 
 ### Unconsumed Wire Fields (`provenance: "unconsumed_wire"`, `disposition: "remove_dead"`, owner `B2` / `#3597`)
 
@@ -153,7 +171,7 @@ All 4 keys in `ART_DIRECTION_WIRE_NAMES` have 0 references outside `artDirection
 
 ## Verification & Negative Controls
 
-Verified via [audit.test.mjs](../../scripts/art-direction/audit.test.mjs) (all 11 cases pass; stale production-literal and merged-PR `#3501` assertions deleted):
+Verified via [audit.test.mjs](../../scripts/art-direction/audit.test.mjs) (all 19 cases pass):
 
 | Case | Expected | Exit |
 | --- | --- | ---: |
@@ -161,12 +179,18 @@ Verified via [audit.test.mjs](../../scripts/art-direction/audit.test.mjs) (all 1
 | Renamed alias gain (`dim = 0.3; c * dim`) | `artistic_alias`, `0.3`, `aliasChain: ['dim']` | 1 |
 | Multiplied composed gain (`a * b`) | `artistic_composed`, `0.3` | 1 |
 | Generated shader mismatch (`aerial.core.glsl` drift) | `generated_shader`, `fix_drift` | 1 |
-| WGSL dead binding (`@group(0) @binding(0) var<uniform> unusedGain`) | `dead_binding`, `remove_dead` | 1 |
+| GLSL plain & `highp` dead bindings (`effect.vert.glsl`) | 1 `dead_binding` (`uKeys`), exact line after comment | 1 |
+| WGSL `@group @binding` & reversed `@binding @group` dead bindings | 1 `dead_binding` (`unusedGain`), `remove_dead`, exact line | 1 |
+| Live shader read (`texelFetch(uKeys, ...)`) | 0 dead bindings | 0 |
+| Separate same-name shaders (`a.wgsl` dead, `b.wgsl` live) | 1 `dead_binding` on `a.wgsl`, `remove_dead` | 1 |
+| Linked shader consumer (`#include "a.glsl"`) | 0 dead bindings | 0 |
+| Commented declarations (GLSL `//` & WGSL nested `/* /* */ */`) | 0 dead bindings | 0 |
+| Ambiguous shader reachability (`// @ashfox:foliage`) | 1 `dead_binding`, `verify_reachability` | 1 |
 | Unconsumed wire field (`LOOK_WIRE_NAMES.orphanGain`) | `unconsumed_wire`, `remove_dead` | 1 |
 | Omitted domain path (`spec/orphan.glsl`) | Listed in `uncoveredPaths` | 1 |
 | Standard transfer control (`c * 0.2126`) | `math_standard`, `keep_standard`, `owner: 'none'` | 0 |
 | Non-look homonym control (`smoothstep(...radius...)`) | `non_look_homonym`, `keep_standard`, `owner: 'none'` | 0 |
-| Parenthesis & zero/unknown denominator checks (`foldExpr`) | `2.0 / (0.5 * 4.0) === 1`; unknown and zero denominators return `null` | — |
+| Parenthesis, zero/unknown denominator & cast safety (`foldExpr`) | `(1.9 as u32) * 2 === 2`, `(-1.9 as i32) === -1`, `f64::from((1.0 + 2.0) * 0.5) === 1.5`; `(-1 as u32)`, `1.9 as u8`, `1e20 as u32` return `null` | — |
 | Repo determinism & workstream coverage | Byte-identical JSON, 0 drift, 0 unresolved, 0 uncovered, 4 non-look homonyms, all 6 active workstreams populated, `unexplainedCount > 0` | — |
 
 ## Integration Gate for `#3508` (F)
