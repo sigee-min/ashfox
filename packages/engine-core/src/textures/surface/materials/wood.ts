@@ -6,14 +6,15 @@ import {
   DRY_ROUGHNESS_MIN,
   NONMETAL_ALBEDO_MAX,
   NONMETAL_ALBEDO_MIN,
-  ROUGHNESS_REF,
-  clampDryRoughness,
+  calibrateMicroRoughness,
   edgeDist,
   finalizeRgb,
   getRampMeta,
-  microGrit,
+  microHeightDelta,
   microWear,
-  nyquistFreq,
+  physicalCyclesPerTile,
+  resolveBoundProfile,
+  sampleMicroRelief,
   sampleRamp,
   shiftRgbWarmth,
   signedHash,
@@ -100,7 +101,6 @@ interface WoodRowTable {
   readonly checkPy: number;
   readonly wLong: number;
   readonly wButt: number;
-  readonly resScale: number;
 }
 
 let cachedWoodTable: WoodRowTable | undefined;
@@ -118,7 +118,6 @@ const getWoodRowTable = (p: WoodParams, seed: number, size: number): WoodRowTabl
     return c;
   }
   const rows = Math.max(1, Math.round(p.rows));
-  const resScale = size >= 512 ? 2 : 1;
   const plankSeed = new Int32Array(rows);
   const buttOffset = new Float64Array(rows);
   const plankVar = new Float64Array(rows);
@@ -158,12 +157,11 @@ const getWoodRowTable = (p: WoodParams, seed: number, size: number): WoodRowTabl
     kRx,
     kRy,
     ringFreq,
-    fiberPy: nyquistFreq(rows * 32 * resScale, size, 0.34),
-    streakPy: nyquistFreq(rows * 52 * resScale, size, 0.36),
-    checkPy: nyquistFreq(rows * 28 * resScale, size, 0.32),
+    fiberPy: physicalCyclesPerTile(32, size),
+    streakPy: physicalCyclesPerTile(64, size),
+    checkPy: physicalCyclesPerTile(28, size),
     wLong: Math.max(0.016, (p.widthPx * rows) / size),
     wButt: Math.max(0.004, p.widthPx / size),
-    resScale,
   };
   return cachedWoodTable;
 };
@@ -175,8 +173,9 @@ export const sampleWoodPlanks = (
   ctx: MaterialContext,
 ): MaterialSample => {
   const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
+  const profile = resolveBoundProfile(ctx);
   const tab = getWoodRowTable(p, seed, size);
-  const { rows, resScale, wLong, wButt } = tab;
+  const { rows, wLong, wButt } = tab;
   const y = v * rows;
   const row = wrapIdx(Math.floor(y), rows);
   const x = u + tab.buttOffset[row]!;
@@ -184,6 +183,8 @@ export const sampleWoodPlanks = (
   const vy = fract(y);
   // Period-1 horizontal wrap guarantees zero vertical brightness seam at u = 0 / 1.
   const plankSeed = tab.plankSeed[row]!;
+  const micro = sampleMicroRelief(u, v, plankSeed, size, profile, false);
+  const microH = microHeightDelta(micro, ctx.reliefDepthM) * noiseScale;
 
   // Deep crisp plank seams & staggered butt joints (ref1).
   const distLong = edgeDist(y);
@@ -214,24 +215,33 @@ export const sampleWoodPlanks = (
   const fineFiber = tileNoiseInt(
     u,
     v + knot.warp * 0.12,
-    6 * resScale,
+    physicalCyclesPerTile(8, size),
     tab.fiberPy,
     plankSeed + 71,
   );
-  const streak = tileNoiseInt(u, v + knot.warp * 0.06, 3 * resScale, tab.streakPy, plankSeed + 89);
+  const streak = tileNoiseInt(
+    u,
+    v + knot.warp * 0.06,
+    physicalCyclesPerTile(4, size),
+    tab.streakPy,
+    plankSeed + 89,
+  );
   const splitCheck =
-    smoothstep(0.83, 0.95, tileNoiseInt(u, v, 3 * resScale, tab.checkPy, plankSeed + 157)) *
-    noiseScale;
-  const grit = microGrit(u, v, 32 * resScale, plankSeed + 131, size) * noiseScale;
+    smoothstep(
+      0.83,
+      0.95,
+      tileNoiseInt(u, v, physicalCyclesPerTile(3, size), tab.checkPy, plankSeed + 157),
+    ) * noiseScale;
   const wear = microWear(u, v, plankSeed + 173, size) * noiseScale;
 
   // Strong height contrast: recessed dark seams, raised latewood fibers, split checks, iron nails.
   const grainRelief =
-    (latewood - 0.5) * 0.1 +
-    (fineFiber - 0.5) * 0.14 +
-    (streak - 0.5) * 0.09 +
-    wear * 0.025 -
-    splitCheck * 0.18;
+    (latewood - 0.5) * 0.08 +
+    (fineFiber - 0.5) * 0.06 +
+    (streak - 0.5) * 0.04 +
+    wear * 0.015 +
+    microH -
+    splitCheck * 0.16;
   const knotRelief = knot.mask * (-0.12 + knot.rings * 0.065);
   let woodH = 0.44 + chamfer * 0.27 + cup * 0.05 + plankVar * 0.08 + grainRelief + knotRelief;
 
@@ -240,7 +250,7 @@ export const sampleWoodPlanks = (
       ? sampleFasteners(ux, vy, rows)
       : { mask: 0, recess: 0, head: 0, glint: 0 };
   woodH = woodH - fasteners.recess * 0.18 + fasteners.head * 0.18;
-  const seamFloor = clamp01(lerp(clamp01(woodH), 0.02, clamp01(p.jointDepth)) + grit * 0.02);
+  const seamFloor = clamp01(lerp(clamp01(woodH), 0.02, clamp01(p.jointDepth)) + microH * 0.35);
   const height = clamp01(lerp(seamFloor, clamp01(woodH), seamMask));
 
   // Restrained 70/20/10 value grouping; seam and fastener relief live in height/normal/AO.
@@ -279,16 +289,12 @@ export const sampleWoodPlanks = (
     NONMETAL_ALBEDO_MIN,
   );
 
-  // Micro-roughness centered on ROUGHNESS_REF so recipe roughBase sets wall_timber without double-biasing.
-  const woodR = clampDryRoughness(
-    ROUGHNESS_REF +
-      (0.5 - latewood) * 0.05 -
-      (fineFiber - 0.5) * 0.04 +
-      splitCheck * 0.06 +
-      knot.mask * 0.04 +
-      (0.5 - chamfer) * 0.04 +
-      grit * 0.02 +
-      wear * 0.02,
+  // Micro-roughness driven from the same relief signal about the resolved canonical profile baseline.
+  const woodR = calibrateMicroRoughness(
+    profile,
+    micro.signal,
+    (0.5 - latewood) * 0.04 + splitCheck * 0.05 + knot.mask * 0.03 + (0.5 - chamfer) * 0.03,
+    noiseScale,
   );
   const rawR = lerp(DRY_ROUGHNESS_MAX, woodR, seamMask);
   const roughness = fasteners.mask > 0 ? lerp(rawR, DRY_ROUGHNESS_MIN, fasteners.mask) : rawR;

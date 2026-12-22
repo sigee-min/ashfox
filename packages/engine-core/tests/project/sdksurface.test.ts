@@ -17,7 +17,11 @@ import { terrainAtlasSpec } from '../../src/export/targets/gltf/world/worldAtlas
 import { surfaceSampler } from '../../src/textures/surface/surfaceField';
 import { bakePbrSurfaceTile } from '../../src/textures/surface/pbrPack';
 import { tileSurfaceNormals } from '../../src/textures/surface/normals';
-import { classifyMaterialSymmetry } from '../../src/textures/surface/materials/shared';
+import {
+  bindMaterialProfile,
+  classifyMaterialSymmetry,
+  sampleMicroRelief,
+} from '../../src/textures/surface/materials/shared';
 import { srgbChannelToLinear, srgbFromHex, toLinear } from '../../src/textures/colorSpace';
 import { writeSobelNormal } from '../../src/textures/procedural/noise';
 import { testLayer } from '../support/atlas';
@@ -1144,7 +1148,7 @@ for (const rows of [8, 12, 5]) {
     assert.equal(tbl.traits[tbl.index(id)]!.side, undefined, id);
 }
 
-// #3600: contrast=1, dry nonmetal roughness bounds, unclipped micro-roughness, unit leaf normals.
+// #3600: contrast=1, dry roughness bounds, unclipped micro-roughness, profiles & unit normals.
 {
   const readStd = (rel: string) => fs.readFileSync(`packages/library/std/${rel}.ashfox`, 'utf8');
   const { dryRoughnessMin: rMin, dryRoughnessMax: rMax } = ART_DIRECTION_BOUNDS;
@@ -1152,13 +1156,13 @@ for (const rows of [8, 12, 5]) {
     for (const [id, e] of readRecordModule(rel, readStd(rel)).typedDesigns) {
       if (e.schema !== 'surface_texture') continue;
       assert.equal(e.value.contrast, 1, `${id}.contrast`);
-      if (e.value.metallic === 0 && !/(glass|glowstone)/u.test(id)) {
-        const b = bakePbrSurfaceTile(e.value, 64);
+      if (e.value.metallic === 0 && !/(glass|glowstone)/u.test(id))
         assert.ok(
-          b.roughness.every((v) => v >= rMin - 1e-4 && v <= rMax + 1e-4),
-          `${id}.roughness`,
+          bakePbrSurfaceTile(e.value, 64).roughness.every(
+            (v) => v >= rMin - 1e-4 && v <= rMax + 1e-4,
+          ),
+          id,
         );
-      }
     }
   }
   assert.ok(
@@ -1180,15 +1184,47 @@ for (const rows of [8, 12, 5]) {
     ['dirt_texture', rMax, 0.1],
   ] as const) {
     const r = bakePbrSurfaceTile((worldRecipes.get(id) ?? structRecipes.get(id))!, 128).roughness;
-    const clipped = r.reduce((n, v) => n + (Math.abs(v - edge) <= 1e-4 ? 1 : 0), 0) / r.length;
-    assert.ok(clipped < cap, `${id} clipped=${clipped.toFixed(3)}`);
+    assert.ok(r.reduce((n, v) => n + (Math.abs(v - edge) <= 1e-4 ? 1 : 0), 0) / r.length < cap, id);
   }
   const oak = readRecordModule('canopy', readStd('world/leaf/canopy')).typedDesigns.get(
     'crown_oak',
   )!;
   assert.equal(oak.schema, 'leaf_cluster');
   const ln = bakePbrSurfaceTile(oak.value, 64).normals!;
-  for (let i = 0; i < 64 * 64; i += 1) {
+  for (let i = 0; i < 4096; i++)
     assert.ok(Math.abs(Math.hypot(ln[i * 3]!, ln[i * 3 + 1]!, ln[i * 3 + 2]!) - 1) < 1e-4);
+  assert.throws(() => surfaceSampler(worldRecipes.get('dirt_texture')!, undefined, 64, 'bad_id'));
+  const specs =
+    'wall_timber,0.00035,5e-5;wall_brick,0.00055,5e-5;road_cobble,0.00095,5e-5;terrain_meadow,0.00045,5e-5;metal_iron,0.00004,1e-5;glass_clear,0,1e-9';
+  for (const row of specs.split(';')) {
+    const [id, want, tol] = row.split(',');
+    const pr = bindMaterialProfile(id!);
+    const iso = pr.relief.freqUCyclesPerM === pr.relief.freqVCyclesPerM;
+    let [s2, uD, vD] = [0, 0, 0];
+    for (let i = 0; i < 16384; i++) {
+      const [u, v] = [((i & 127) + 0.5) / 128, ((i >> 7) + 0.5) / 128];
+      const a = sampleMicroRelief(u, v, 7, 128, pr, iso).heightM;
+      s2 += a * a;
+      uD += Math.abs(sampleMicroRelief(u + 1 / 128, v, 7, 128, pr, iso).heightM - a);
+      vD += Math.abs(sampleMicroRelief(u, v + 1 / 128, 7, 128, pr, iso).heightM - a);
+    }
+    assert.ok(Math.abs(Math.sqrt(s2 / 16384) - +want!) <= +tol!, id);
+    if (id === 'wall_timber') assert.ok(vD > uD * 2, 'timber aniso');
   }
+  const pl = bakePbrSurfaceTile(structRecipes.get('arch_plaster_clean_texture')!, 128);
+  const [mH, mR] = [pl.height.reduce((a, b) => a + b), pl.roughness.reduce((a, b) => a + b)];
+  let [cov, vh, vr] = [0, 0, 0];
+  for (let i = 0; i < 16384; i++) {
+    const [dh, dr] = [pl.height[i]! - mH / 16384, pl.roughness[i]! - mR / 16384];
+    [cov, vh, vr] = [cov + dh * dr, vh + dh * dh, vr + dr * dr];
+  }
+  assert.ok(cov / Math.sqrt(vh * vr) < -0.2, 'plaster corr');
+  const nArr = new Float32Array(768);
+  for (let i = 0; i < 768; i += 3) nArr.set([0.5, 0, Math.sqrt(0.75)], i);
+  const nS = tileSurfaceNormals(
+    'o',
+    new Map([['o', { ...bakePbrSurfaceTile(oak.value, 16), normals: nArr }]]),
+    2,
+  );
+  assert.ok(Math.abs(Math.hypot(nS[0]!, nS[1]!, nS[2]!) - 1) < 1e-5 && nS[0]! > 0.7);
 }

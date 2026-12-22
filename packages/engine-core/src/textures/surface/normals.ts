@@ -25,7 +25,21 @@ export const tileSurfaceNormals = (
   strength = 1,
 ): Float32Array => {
   const surface = surfaces.get(tile)!;
-  if (surface.normals) return surface.normals;
+  if (surface.normals) {
+    if (strength === 1) return surface.normals;
+    const src = surface.normals;
+    const out = new Float32Array(src.length);
+    for (let i = 0; i < src.length; i += 3) {
+      const nx = src[i]! * strength;
+      const ny = src[i + 1]! * strength;
+      const nz = Math.max(0, src[i + 2]!);
+      const len = Math.hypot(nx, ny, nz) || 1;
+      out[i] = nx / len;
+      out[i + 1] = ny / len;
+      out[i + 2] = nz / len;
+    }
+    return out;
+  }
   const n = surface.size;
   const h = surface.height;
   const scale = strength * n;

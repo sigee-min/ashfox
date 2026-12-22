@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import {
   ART_DIRECTION_AREA_MASKS,
+  ART_DIRECTION_MATERIAL_IDS,
+  ART_DIRECTION_MICRO_RELIEF,
   ART_DIRECTION_VECTORS,
   DEFAULT_ART_DIRECTION_CONTRACT,
   artDirectionAreaMaskAt,
   evaluateAtmosphereSegment,
   evaluateContactVisibility,
   evaluateSurfaceResponse,
+  getArtDirectionMaterial,
+  getArtDirectionMicroRelief,
   linearLuminance,
   readArtDirectionContract,
   serializeArtDirectionContract,
@@ -103,4 +107,13 @@ assert.throws(
   /coat must be 0/,
 );
 assert.throws(() => srgbToLinear(Number.POSITIVE_INFINITY), /srgb/);
+// Bake-only micro-relief profiles cover every canonical ID without altering wire bytes.
+const mr = ART_DIRECTION_MICRO_RELIEF;
+assert.deepEqual(Object.keys(mr).sort(), [...ART_DIRECTION_MATERIAL_IDS].sort());
+assert.ok(!('microRelief' in p) && !wire.includes('microRelief') && !wire.includes('rmsHeightM'));
+for (const id of ['glass_clear', 'water_surface', 'foliage_canopy'] as const)
+  assert.deepEqual(Object.values(getArtDirectionMicroRelief(id)), [0, 0, 0, 0, 'none']);
+assert.ok(mr.wall_timber.freqVCyclesPerM > mr.wall_timber.freqUCyclesPerM);
+assert.throws(() => getArtDirectionMaterial('unknown_mat'), /unknown material id/);
+assert.throws(() => getArtDirectionMicroRelief('unknown_mat'), /unknown material id/);
 console.log(`artdirection: contract, wire vectors and ${bad.length + 2} negative cases ok`);

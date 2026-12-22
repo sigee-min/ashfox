@@ -5,7 +5,7 @@ import { PBR_PROPERTY, type ProgramProperty } from '../../../project/program/syn
 import { publishReadonly } from '../../../readonlyBuffer';
 import { applyCurvaturePbr, type ChartCurvatureMask } from '../../../textures/curvature';
 import { synthesizeNormalMapRgba, type NormalRegionBounds } from '../../../textures/normalMap';
-import { ROUGHNESS_REF } from '../../../textures/surface/materials/shared';
+import { getArtDirectionMaterial } from '../../../../../library/sdk/spec/artDirection';
 import { modelSurfaceField, modelSurfaceRoughness } from '../../../textures/surface/surfaceField';
 import { fillRgbaRect, forEachRect, hasRectMargin, writeRgba } from '../../rasterKernel';
 import { readBoundedRatio, type TextureExpressionContext } from './textureBinding';
@@ -20,7 +20,7 @@ export interface ChartPbrSettings {
 }
 
 export const DEFAULT_CHART_PBR: ChartPbrSettings = {
-  roughness: ROUGHNESS_REF,
+  roughness: getArtDirectionMaterial('wall_plaster').roughness,
   metallic: 0.0,
   roughnessVariation: 0.0,
   edgeWear: 0.0,
