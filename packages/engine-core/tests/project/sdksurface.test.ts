@@ -7,8 +7,8 @@ import {
   terrainSurfaceClassIndex,
   terrainVariationToMask,
 } from '../../../../packages/library/sdk/three/adapters/v185';
+import { SURFACE_CLASS_IDS, SURFACE_VARIATION_MASK } from '../../../library/sdk/spec/surface';
 import { bakeSurfaceTexture } from '../../src/index';
-import { nativeSurface, surfaceIds, surfaceVariation } from '../../src/sdk/nativeSurface';
 import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { readRecordModule, type RecordEntry } from '../../src/project/stdlib/records';
 import { DEFAULT_ASHFOX_SETTINGS, resolveSettings } from '../../src/settings';
@@ -56,28 +56,22 @@ const expectedClasses = [
   ['soil', 8, [0.02, 0.12, 0, 1], 2],
   ['foliage', 9, [0.04, 0.04, 0, 0.5], 4],
 ] as const;
-const f = (n: number) => (Number.isInteger(n) ? `${n}.0` : String(n));
-const gd = nativeSurface('gdshader');
-const hlsl = nativeSurface('hlsl');
 assert.deepEqual(
-  surfaceIds,
+  SURFACE_CLASS_IDS,
   expectedClasses.map(([id]) => id),
 );
 assert.equal(ASHFOX_SURFACE_CLASS_UNIFORMS.length, expectedClasses.length);
-for (const [id, index, vec, climate] of expectedClasses) {
+for (const [id, index, vec] of expectedClasses) {
   assert.equal(terrainSurfaceClassIndex(id), index);
   const u = ASHFOX_SURFACE_CLASS_UNIFORMS[index]!;
   assert.deepEqual([u.x, u.y, u.z, u.w], [...vec]);
-  const line = `if (id == ${index}) { climate = ${climate}; return vec4(${vec.map(f).join(', ')}); }`;
-  assert.ok(gd.includes(line), `gdshader ${id}`);
-  assert.ok(hlsl.includes(line.replace('vec4(', 'float4(')), `hlsl ${id}`);
 }
 for (const bad of [undefined, 'bogus', 'toString'] as const) {
   assert.equal(terrainSurfaceClassIndex(bad as never), 0);
   assert.equal(terrainVariationToMask(bad as never), 0);
 }
 const expectedMasks = { none: 0, rot4: 1, mirror: 2, offset: 4 } as const;
-assert.deepEqual(surfaceVariation, expectedMasks);
+assert.deepEqual(SURFACE_VARIATION_MASK, expectedMasks);
 for (const [variation, mask] of Object.entries(expectedMasks) as [
   keyof typeof expectedMasks,
   number,

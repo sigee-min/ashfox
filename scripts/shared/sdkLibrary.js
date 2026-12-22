@@ -13,16 +13,6 @@ const SDK_BUNDLE_EXTENSIONS = Object.freeze(['.ts', ...SDK_TEXT_EXTENSIONS]);
 const SDK_TEXT_LOADERS = Object.freeze({ '.glsl': 'text' });
 const PUBLIC_SDK_DIRS = Object.freeze(['content', 'language', 'shader-core', 'spec', 'three']);
 
-const LEGACY_TEXT_EXTENSIONS = Object.freeze([
-  '.hlsl',
-  '.shader',
-  '.gdshader',
-  '.gdshaderinc',
-  '.cs',
-  '.gd',
-]);
-const LEGACY_SDK_DIRS = Object.freeze(['godot', 'unity']);
-
 const readText = (filename) => fs.readFileSync(filename, 'utf8').replace(/\r\n/g, '\n');
 
 const readBevyAllowlist = (repoRoot) => {
@@ -85,24 +75,6 @@ const loadPublishedLibraryBundle = (repoRoot) => {
   return entries;
 };
 
-// Test-host bundle only (loaded by scripts/tests/tsRegister.js for protected hooksguard.test.ts).
-// Production builds call loadPublishedLibraryBundle and exclude retired trees completely (#3650).
-const loadEmbeddedLibraryBundle = (repoRoot) => {
-  const entries = loadPublishedLibraryBundle(repoRoot);
-  const sdkRoot = path.join(repoRoot, 'packages/library/sdk');
-  const legacyExts = [...SDK_TEXT_EXTENSIONS, ...LEGACY_TEXT_EXTENSIONS];
-  for (const dirName of LEGACY_SDK_DIRS) {
-    const dir = path.join(sdkRoot, dirName);
-    if (!fs.existsSync(dir)) continue;
-    for (const { relative, fullPath } of collectDirectoryFiles(dir, {
-      extensions: legacyExts,
-    })) {
-      entries[`${dirName}/${relative.replace(/\\/g, '/')}`] = readText(fullPath);
-    }
-  }
-  return entries;
-};
-
 const registerSdkTextExtensions = (repoRoot) => {
   const extensions = require.extensions;
   for (const ext of SDK_TEXT_EXTENSIONS) {
@@ -122,6 +94,5 @@ module.exports = Object.freeze({
   SDK_TEXT_LOADERS,
   loadSdkLibraryBundle,
   loadPublishedLibraryBundle,
-  loadEmbeddedLibraryBundle,
   registerSdkTextExtensions,
 });

@@ -65,10 +65,7 @@ const namesUnder = (root) =>
     .sort();
 const sdk = namesUnder('packages/library/sdk').filter(
   (file) =>
-    !file.startsWith('unity/') &&
-    !file.startsWith('godot/') &&
-    !file.startsWith('bevy/') &&
-    ['.ts', ...SDK_TEXT_EXTENSIONS].includes(path.extname(file)),
+    !file.startsWith('bevy/') && ['.ts', ...SDK_TEXT_EXTENSIONS].includes(path.extname(file)),
 );
 assert.deepEqual(Object.keys(loadSdkLibraryBundle(repoRoot)).sort(), sdk);
 assert.deepEqual(namesUnder('docs/skills/ashfox'), [...releaseFiles].sort());

@@ -316,7 +316,7 @@ const verifyWorldScatter = (
   };
 };
 
-/** Same real exporter output serves TS, GDScript and .NET golden vectors. */
+/** Same real exporter output serves Three.js and Bevy golden vectors. */
 export const wetFixture = () => {
   const product = roofProduct();
   const bundle = buildWorldGltfBundle(product, settings);

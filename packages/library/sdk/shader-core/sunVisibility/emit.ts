@@ -2,7 +2,7 @@
  * Deterministic dialect emitter for `sunVisibility.core.glsl` across Three.js (GLSL),
  * Three.js WebGL2 (GLSL) without modifying the shared `shader-core/emit.ts`.
  */
-import { translateHlsl, type ShaderCoreDialect } from '../emit.ts';
+import { type ShaderCoreDialect } from '../emit.ts';
 
 const IMPURE_PATTERNS: readonly RegExp[] = [
   /\buniform\b/,
@@ -30,6 +30,6 @@ export function emitSunVisibilityShader(source: string, dialect: ShaderCoreDiale
     throw new Error(`sunVisibility kernel violates pure subset (${impure.source})`);
   }
   const header = `// Emitted from packages/library/sdk/shader-core/sunVisibility/sunVisibility.core.glsl (${dialect}); do not edit.`;
-  const body = dialect === 'hlsl' ? translateHlsl(normalize(source)) : normalize(source);
+  const body = normalize(source);
   return `${header}\n${body}\n`;
 }

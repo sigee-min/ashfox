@@ -12,7 +12,7 @@
 import { AMBIENT_EMITTER_SHAPES, AMBIENT_SPRITE_SHAPES } from '../spec/ambient.ts';
 import { SURFACE_TUNING } from '../spec/surface.ts';
 
-export type ShaderCoreDialect = 'glsl' | 'gdshader' | 'hlsl';
+export type ShaderCoreDialect = 'glsl';
 
 export type ShaderCoreModule =
   | 'noise'
@@ -72,17 +72,6 @@ const IMPURE_KERNEL_PATTERNS: readonly RegExp[] = [
   /[`$]/,
 ];
 
-const HLSL_TOKENS: readonly (readonly [RegExp, string])[] = [
-  [/\buvec([234])\b/g, 'uint$1'],
-  [/\bivec([234])\b/g, 'int$1'],
-  [/\bvec([234])\b/g, 'float$1'],
-  [/\bmat([234])\b/g, 'float$1x$1'],
-  [/\bmix\s*\(/g, 'lerp('],
-  [/\bfract\s*\(/g, 'frac('],
-  [/\binversesqrt\s*\(/g, 'rsqrt('],
-  [/\bmod\s*\(/g, 'fmod('],
-];
-
 const isShaderCoreModule = (value: string): value is ShaderCoreModule =>
   Object.prototype.hasOwnProperty.call(DEPENDENCIES, value);
 
@@ -124,20 +113,8 @@ const translateGlsl = (source: string): string =>
     },
   );
 
-export const translateHlsl = (source: string): string =>
-  HLSL_TOKENS.reduce(
-    (text, [pattern, replacement]) => text.replace(pattern, replacement),
-    replaceCalls(
-      replaceCalls(source, 'ashfoxVec3', (args) => `((vec3)(${args}))`),
-      'ashfoxMulMat4Vec4',
-      (args) => `mul(${args})`,
-    ),
-  );
-
 const TRANSLATORS: Readonly<Record<ShaderCoreDialect, (source: string) => string>> = {
   glsl: translateGlsl,
-  gdshader: translateGlsl,
-  hlsl: translateHlsl,
 };
 
 const normalizeLines = (source: string): string[] => {
@@ -158,9 +135,9 @@ const projectSurfaceTuning = (source: string): string =>
     return Number.isInteger(value) ? `${value}.0` : String(value);
   });
 
-const declarations = (module: ShaderCoreModule, dialect: ShaderCoreDialect): string[] => {
+const declarations = (module: ShaderCoreModule, _dialect: ShaderCoreDialect): string[] => {
   if (module !== 'particleIds') return [];
-  const prefix = dialect === 'hlsl' ? 'static const int' : 'const int';
+  const prefix = 'const int';
   const ids = (kind: string, names: readonly string[]) =>
     names.map((name, i) => `${prefix} ASHFOX_${kind}_${name.toUpperCase()} = ${i};`);
   return [...ids('EMITTER', AMBIENT_EMITTER_SHAPES), ...ids('SPRITE', AMBIENT_SPRITE_SHAPES), ''];

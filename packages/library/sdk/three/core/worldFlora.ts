@@ -29,7 +29,7 @@ const patchFoliageMap = (shader: THREE.WebGLProgramParametersWithUniforms): void
   shader.fragmentShader = shader.fragmentShader
     .replace(
       '#include <map_pars_fragment>',
-      `#include <map_pars_fragment>\n#ifdef USE_MAP\n${foliageSampler('three')}\n#endif`,
+      `#include <map_pars_fragment>\n#ifdef USE_MAP\n${foliageSampler()}\n#endif`,
     )
     .replace(
       '#include <map_fragment>',

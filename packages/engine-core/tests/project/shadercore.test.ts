@@ -19,7 +19,7 @@ const source = (module: ShaderCoreModule): string =>
 // 1. Dialect lowering determinism & impure/splice fail-closed guards.
 for (const module of SHADER_CORE_MODULES) {
   const kernel = source(module);
-  for (const dialect of ['glsl', 'gdshader', 'hlsl'] as readonly ShaderCoreDialect[]) {
+  for (const dialect of ['glsl'] as readonly ShaderCoreDialect[]) {
     const out = emitShaderCore(module, kernel, dialect);
     assert.equal(emitShaderCore(module, kernel.replace(/\n/g, '\r\n'), dialect), out);
     assert.ok(!/ashfoxVec3|[ \t]+$/m.test(out));

@@ -193,10 +193,6 @@ const tryCompileTsWorkerBundle = (workerModulePath: string): string | null => {
       write: false,
       loader: {
         '.glsl': 'text',
-        '.shader': 'text',
-        '.gdshader': 'text',
-        '.cs': 'text',
-        '.gd': 'text',
       },
       ...(sdkLib ? { define: { ASHFOX_SDK_LIBRARY: JSON.stringify(sdkLib) } } : {}),
     });
@@ -228,7 +224,7 @@ const createPoolWorker = (workerModulePath: string): Worker => {
   }
   const bootstrap = [
     "const nodeFs = require('node:fs');",
-    "for (const ext of ['.glsl', '.shader', '.gdshader', '.cs', '.gd']) {",
+    "for (const ext of ['.glsl']) {",
     "  if (!require.extensions[ext]) require.extensions[ext] = (m, f) => { m.exports = nodeFs.readFileSync(f, 'utf8').replace(/\\r\\n/g, '\\n'); };",
     '}',
     "require('ts-node').register({",
