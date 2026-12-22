@@ -18,7 +18,14 @@ import {
   type PcgCoveragePolicy,
 } from './pcgCoverage.ts';
 import type { PcgInteriorPropRef, PcgPlacement, PcgPlacementRef } from './pcgPlacement.ts';
-import { pcgCellKey, pcgCompareCoord, type PcgCoord2, type PcgTileAddress } from './pcgTile.ts';
+import {
+  failPcg,
+  pcgCellKey,
+  pcgCompareCoord,
+  pcgNormZero,
+  type PcgCoord2,
+  type PcgTileAddress,
+} from './pcgTile.ts';
 
 export type PcgResourceKind = 'tile' | 'placement' | 'interior';
 
@@ -205,48 +212,64 @@ const EMPTY_COMMIT: PcgCoverageCommit = Object.freeze({
   nodesVisited: 0,
 });
 
+const isValidByteCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+const isAdmissibleByteLength = (
+  byteLength: unknown,
+  maxResidentBytes: number,
+): byteLength is number =>
+  isValidByteCount(maxResidentBytes) &&
+  isValidByteCount(byteLength) &&
+  byteLength <= maxResidentBytes;
+
 export const createPcgResidencyState = (
   budgets: PcgResidencyBudgets,
   policy: PcgCoveragePolicy,
   source: PcgResidencySource,
-): PcgResidencyState => ({
-  budgets: {
-    maxRequestsPerTick: budgets.maxRequestsPerTick,
-    maxUploadsPerTick: budgets.maxUploadsPerTick,
-    maxSpawnsPerTick: budgets.maxSpawnsPerTick,
-    maxEvictionsPerTick: budgets.maxEvictionsPerTick,
-    maxResidentBytes: budgets.maxResidentBytes,
-    baseRetryBackoffTicks: budgets.baseRetryBackoffTicks ?? 1,
-    maxRetryBackoffTicks: budgets.maxRetryBackoffTicks ?? 16,
-    evictAfterIdleTicks: budgets.evictAfterIdleTicks ?? 2,
-    interiorUnloadScale: budgets.interiorUnloadScale ?? 1.2,
-  },
-  policy,
-  source,
-  tick: 0,
-  commit: EMPTY_COMMIT,
-  residentBytes: 0,
-  staleIgnored: 0,
-  totalCancelled: 0,
-  totalEvicted: 0,
-  generations: new Map(),
-  inFlight: new Map(),
-  pendingUploads: new Map(),
-  pendingSpawns: new Map(),
-  residentTiles: new Map(),
-  activePlacements: new Map(),
-  activeInteriors: new Map(),
-  retries: new Map(),
-  peaks: {
-    maxResidentBytes: 0,
-    maxRequests: 0,
-    maxUploads: 0,
-    maxSpawns: 0,
-    maxEvictions: 0,
-    maxNodesVisited: 0,
-    maxRetainedHandles: 0,
-  },
-});
+): PcgResidencyState => {
+  if (!isValidByteCount(budgets.maxResidentBytes)) {
+    failPcg('maxResidentBytes must be a finite nonnegative safe integer');
+  }
+  return {
+    budgets: {
+      maxRequestsPerTick: budgets.maxRequestsPerTick,
+      maxUploadsPerTick: budgets.maxUploadsPerTick,
+      maxSpawnsPerTick: budgets.maxSpawnsPerTick,
+      maxEvictionsPerTick: budgets.maxEvictionsPerTick,
+      maxResidentBytes: pcgNormZero(budgets.maxResidentBytes),
+      baseRetryBackoffTicks: budgets.baseRetryBackoffTicks ?? 1,
+      maxRetryBackoffTicks: budgets.maxRetryBackoffTicks ?? 16,
+      evictAfterIdleTicks: budgets.evictAfterIdleTicks ?? 2,
+      interiorUnloadScale: budgets.interiorUnloadScale ?? 1.2,
+    },
+    policy,
+    source,
+    tick: 0,
+    commit: EMPTY_COMMIT,
+    residentBytes: 0,
+    staleIgnored: 0,
+    totalCancelled: 0,
+    totalEvicted: 0,
+    generations: new Map(),
+    inFlight: new Map(),
+    pendingUploads: new Map(),
+    pendingSpawns: new Map(),
+    residentTiles: new Map(),
+    activePlacements: new Map(),
+    activeInteriors: new Map(),
+    retries: new Map(),
+    peaks: {
+      maxResidentBytes: 0,
+      maxRequests: 0,
+      maxUploads: 0,
+      maxSpawns: 0,
+      maxEvictions: 0,
+      maxNodesVisited: 0,
+      maxRetainedHandles: 0,
+    },
+  };
+};
 
 const nextGeneration = (state: PcgResidencyState, fkey: string): number => {
   const next = (state.generations.get(fkey) ?? 0) + 1;
@@ -414,6 +437,32 @@ const gatherDesiredCellResources = (
   return { placements, placementRefs, interiors, keepInteriors };
 };
 
+const recordRequestFailure = (
+  state: PcgResidencyState,
+  entry: { readonly kind: PcgResourceKind; readonly key: string; readonly generation: number },
+  transitions: PcgTransitionEvent[],
+  permanent: boolean,
+): void => {
+  const fkey = fullResourceKey(entry.kind, entry.key);
+  const prev = state.retries.get(fkey) ?? { attempts: 0, nextRetryTick: 0 };
+  const attempts = prev.attempts + 1;
+  const delay = Math.min(
+    state.budgets.maxRetryBackoffTicks,
+    state.budgets.baseRetryBackoffTicks * 2 ** Math.min(attempts - 1, 30),
+  );
+  state.retries.set(fkey, {
+    attempts,
+    nextRetryTick: permanent ? Infinity : state.tick + delay,
+  });
+  transitions.push({
+    tick: state.tick,
+    event: 'request_failed',
+    kind: entry.kind,
+    key: entry.key,
+    generation: entry.generation,
+  });
+};
+
 const processArrivals = (
   state: PcgResidencyState,
   arrivals: readonly PcgResidencyArrival[],
@@ -449,20 +498,11 @@ const processArrivals = (
       continue;
     }
     if (arr.outcome.status === 'error') {
-      const prev = state.retries.get(fkey) ?? { attempts: 0, nextRetryTick: 0 };
-      const attempts = prev.attempts + 1;
-      const delay = Math.min(
-        state.budgets.maxRetryBackoffTicks,
-        state.budgets.baseRetryBackoffTicks * 2 ** (attempts - 1),
-      );
-      state.retries.set(fkey, { attempts, nextRetryTick: state.tick + delay });
-      transitions.push({
-        tick: state.tick,
-        event: 'request_failed',
-        kind: arr.kind,
-        key: arr.key,
-        generation: arr.generation,
-      });
+      recordRequestFailure(state, arr, transitions, false);
+      continue;
+    }
+    if (!isAdmissibleByteLength(arr.outcome.byteLength, state.budgets.maxResidentBytes)) {
+      recordRequestFailure(state, arr, transitions, true);
       continue;
     }
     state.retries.delete(fkey);
@@ -470,7 +510,7 @@ const processArrivals = (
       kind: arr.kind,
       key: arr.key,
       generation: arr.generation,
-      byteLength: arr.outcome.byteLength,
+      byteLength: pcgNormZero(arr.outcome.byteLength),
       priorityDistSq: inflight.priorityDistSq,
     });
   }
@@ -529,6 +569,9 @@ const cancelObsoletePending = (
       key: entry.key,
       generation: entry.generation,
     });
+  }
+  for (const [fkey, retry] of [...state.retries.entries()]) {
+    if (!needed.has(fkey) && retry.nextRetryTick === Infinity) state.retries.delete(fkey);
   }
 };
 
@@ -652,7 +695,12 @@ const processUploads = (
     if (uploads >= state.budgets.maxUploadsPerTick) break;
     const fkey = fullResourceKey(entry.kind, entry.key);
     if (!needed.has(fkey)) continue;
-    if (state.residentBytes + entry.byteLength > state.budgets.maxResidentBytes) continue;
+    if (!isAdmissibleByteLength(entry.byteLength, state.budgets.maxResidentBytes)) {
+      state.pendingUploads.delete(fkey);
+      recordRequestFailure(state, entry, transitions, true);
+      continue;
+    }
+    if (entry.byteLength > state.budgets.maxResidentBytes - state.residentBytes) continue;
     state.pendingUploads.delete(fkey);
     if (entry.kind === 'tile') {
       state.residentTiles.set(entry.key, {
@@ -975,6 +1023,27 @@ export function stepPcgResidency(
   };
 }
 
+const sumRetainedBytes = (state: PcgResidencyState, cap: number): number | undefined => {
+  for (const u of state.pendingUploads.values()) {
+    if (!isAdmissibleByteLength(u.byteLength, cap)) return undefined;
+  }
+  let byteSum = 0;
+  for (const group of [
+    state.residentTiles.values(),
+    state.activePlacements.values(),
+    state.activeInteriors.values(),
+    state.pendingSpawns.values(),
+  ]) {
+    for (const entry of group) {
+      if (!isAdmissibleByteLength(entry.byteLength, cap) || entry.byteLength > cap - byteSum) {
+        return undefined;
+      }
+      byteSum += entry.byteLength;
+    }
+  }
+  return byteSum;
+};
+
 /** Verifies residency invariants: valid cover+stitch, single owner, bounded bytes and handles. */
 export function auditPcgResidency(state: PcgResidencyState): {
   readonly ok: boolean;
@@ -984,15 +1053,12 @@ export function auditPcgResidency(state: PcgResidencyState): {
   readonly duplicateCollisions: number;
 } {
   const coverAudit = auditPcgCoverage(state.commit);
-  let byteSum = 0;
-  for (const t of state.residentTiles.values()) byteSum += t.byteLength;
-  for (const p of state.activePlacements.values()) byteSum += p.byteLength;
-  for (const i of state.activeInteriors.values()) byteSum += i.byteLength;
-  for (const s of state.pendingSpawns.values()) byteSum += s.byteLength;
+  const cap = state.budgets.maxResidentBytes;
+  const byteSum = isValidByteCount(cap) ? sumRetainedBytes(state, cap) : undefined;
   const byteAccountingOk =
-    byteSum === state.residentBytes &&
-    state.residentBytes >= 0 &&
-    state.residentBytes <= state.budgets.maxResidentBytes;
+    byteSum !== undefined &&
+    isAdmissibleByteLength(state.residentBytes, cap) &&
+    byteSum === state.residentBytes;
   const expectedHandles = countRetainedHandles(state);
   const handleAccountingOk = expectedHandles >= 0;
   let duplicateCollisions = 0;

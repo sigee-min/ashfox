@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import * as C from '../../../../packages/library/sdk/spec/pcgCoverage.ts';
+import * as R from '../../../../packages/library/sdk/spec/pcgResidency.ts';
 import * as T from '../../../../packages/library/sdk/spec/pcgTile.ts';
 import * as V from '../../../../packages/library/sdk/spec/pcgTrajectories.ts';
 
@@ -85,4 +86,86 @@ const [covA, covS, covB] = [
 ];
 assert.deepEqual(T.encodePcgCanonicalJson(covA), T.encodePcgCanonicalJson(covS));
 assert.equal(covB.nodesVisited, covA.nodesVisited);
+
+const sr = scenarios.find((s) => s.id === 'steady_rest')!;
+const srB = { ...sr.budgets, maxResidentBytes: 4096 };
+for (const cap of [-1, NaN, 1.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+  assert.throws(() =>
+    R.createPcgResidencyState({ ...srB, maxResidentBytes: cap }, sr.policy, sr.source),
+  );
+}
+for (const [b0, b1, ord, expBytes, expPending, expEv] of [
+  [-4096, 8192, [0, 1], 0, 0, 'request_failed'],
+  [-4096, 8192, [1, 0], 0, 0, 'request_failed'],
+  [NaN, 1.5, [0, 1], 0, 0, 'request_failed'],
+  [Infinity, 4097, [0, 1], 0, 0, 'request_failed'],
+  [4096, 4096, [0, 1], 4096, 1, 'uploaded'],
+] as const) {
+  const st = R.createPcgResidencyState(srB, sr.policy, sr.source);
+  const q = R.stepPcgResidency(st, sr.steps[0]!.anchors).issuedRequests;
+  const arr = ord.map((i) => ({
+    ...q[i]!,
+    outcome: { status: 'ok' as const, byteLength: i ? b1 : b0 },
+  }));
+  const r2 = R.stepPcgResidency(st, sr.steps[0]!.anchors, [
+    { ...arr[0]!, generation: 99, outcome: { status: 'ok', byteLength: NaN } },
+    ...arr,
+  ]);
+  assert.equal(r2.staleIgnoredThisTick, 1);
+  assert.equal(r2.residentBytes, expBytes);
+  assert.equal(st.pendingUploads.size, expPending);
+  assert.ok(r2.transitions.some((t) => t.event === expEv && t.key === q[0]!.key));
+  assert.ok(R.auditPcgResidency(st).ok && r2.residentBytes <= 4096);
+  const r3 = R.stepPcgResidency(st, sr.steps[0]!.anchors);
+  if (expBytes === 0) {
+    assert.ok(!r2.transitions.some((t) => t.event === 'uploaded' || t.event === 'spawned'));
+    assert.ok(!r3.issuedRequests.some((x) => x.key === q[0]!.key || x.key === q[1]!.key));
+  }
+}
+const stMix = R.createPcgResidencyState(srB, sr.policy, sr.source);
+const qMix = R.stepPcgResidency(stMix, sr.steps[0]!.anchors).issuedRequests;
+const rMix = R.stepPcgResidency(stMix, sr.steps[0]!.anchors, [
+  { ...qMix[0]!, outcome: { status: 'ok', byteLength: -4096 } },
+  { ...qMix[1]!, outcome: { status: 'ok', byteLength: 2048 } },
+  { ...qMix[2]!, outcome: { status: 'ok', byteLength: 3072 } },
+]);
+assert.ok(
+  rMix.residentBytes === 2048 && stMix.pendingUploads.size === 1 && R.auditPcgResidency(stMix).ok,
+);
+R.stepPcgResidency(stMix, [
+  { id: 'away', position: C.pcgWorldToCellLocal([8192, 12, 8192]), originCell: [0, 0] },
+]);
+const qRec = R.stepPcgResidency(stMix, sr.steps[0]!.anchors).issuedRequests.find(
+  (x) => x.key === qMix[0]!.key,
+);
+assert.ok(qRec, 'rejected key recovers after leaving needed set');
+const rRec = R.stepPcgResidency(stMix, sr.steps[0]!.anchors, [
+  { ...qRec, outcome: { status: 'ok', byteLength: 1024 } },
+]);
+assert.ok(rRec.transitions.some((t) => t.event === 'uploaded' && t.key === qMix[0]!.key));
+assert.ok(R.auditPcgResidency(stMix).ok && rRec.residentBytes <= 4096);
+for (const [key, byteLength] of [
+  [qMix[0]!.key, -4096],
+  [qMix[1]!.key, 8192],
+] as const) {
+  stMix.residentTiles.set(key, {
+    key,
+    addr: C.parsePcgTileKey(key),
+    byteLength,
+    generation: 1,
+    lastUsedTick: 2,
+  });
+}
+stMix.residentBytes = 4096;
+assert.ok(!R.auditPcgResidency(stMix).ok && !R.auditPcgResidency(stMix).byteAccountingOk);
+stMix.residentTiles.clear();
+stMix.residentBytes = 0;
+stMix.pendingUploads.set('tile:0:0,0', {
+  kind: 'tile',
+  key: '0:0,0',
+  generation: 1,
+  byteLength: -1,
+  priorityDistSq: 0,
+});
+assert.ok(!R.auditPcgResidency(stMix).ok);
 console.log('pcgcoverage: ok');
