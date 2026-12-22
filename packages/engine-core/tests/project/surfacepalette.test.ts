@@ -103,11 +103,16 @@ const ovBright = {
 };
 const defB = DEFAULT_ASHFOX_SETTINGS.blocks;
 const hiB = { ...defB, groundContrastMax: defB.groundContrastMax * 2, maxColors: 6 };
+const hiQ = { ...hiB, maxColors: 5 };
+const neut = ['#d8d8d8', '#e8e8e8', '#f5f5f5'];
+const allNeut = { ...ovRepro, ramp: neut, layers: [{ ...ovRepro.layers[0]!, under_ramp: neut }] };
 const ovChecks = [
   [128, defB, [0, 30, 32], ovRepro, true],
   [512, defB, [0, 122, 128], ovRepro, true],
   [128, hiB, [0, 30, 32], ovRepro, true],
   [512, hiB, [0, 122, 128], ovRepro, true],
+  [128, hiQ, [0, 30, 32], ovRepro, true],
+  [512, hiQ, [0, 122, 128], ovRepro, true],
   [128, defB, [0, 30, 32], ovDark, true],
   [512, defB, [0, 122, 128], ovDark, true],
   [128, hiB, [0, 30, 32], ovDark, true],
@@ -121,7 +126,9 @@ const ovChecks = [
   [128, hiB, [0, 30, 64], baseOv.value, true],
   [512, hiB, [0, 122, 256], baseOv.value, true],
   [128, defB, [32], { ...ovRepro, metallic: 0.9 }, false],
-  [128, defB, [0], { ...ovRepro, ramp: ['#d8d8d8', '#e8e8e8', '#f5f5f5'] }, false],
+  [128, defB, [0], { ...ovRepro, ramp: neut }, false],
+  [128, defB, [0, 32], allNeut, false],
+  [512, defB, [0, 128], allNeut, false],
 ] as const;
 const decLin = (v: number) => {
   const c = v / 255;
@@ -131,8 +138,12 @@ for (const [px, blocks, rows, rec, clamped] of ovChecks) {
   const b = bakePbrSurfaceTile(rec, px, blocks);
   assert.deepEqual(b.rgba, bakePbrSurfaceTile(rec, px, blocks).rgba, `${px}:${clamped}`);
   if (!clamped) {
-    const l = decLin(b.rgba[rows[0]! * px * 4]!);
-    assert.ok(rec.metallic > 0 ? l < B.nonmetalAlbedoMin - 0.002 : l > B.nonmetalAlbedoMax + 0.002);
+    for (const row of rows) {
+      const l = decLin(b.rgba[row * px * 4]!);
+      assert.ok(
+        rec.metallic > 0 ? l < B.nonmetalAlbedoMin - 0.002 : l > B.nonmetalAlbedoMax + 0.002,
+      );
+    }
     continue;
   }
   if (rec !== baseOv.value) {
@@ -152,4 +163,38 @@ for (const [px, blocks, rows, rec, clamped] of ovChecks) {
     assert.ok(b.ao[i]! >= 0.34);
   }
   for (const row of rows) assert.equal(b.rgba[row * px * 4 + 3], 255);
+}
+for (const [px, blocks, lip, turf, soil, nearR, midR, neutR, ceil] of [
+  [128, defB, 0.2365, neut, ovRepro.layers[0]!.under_ramp, 31, 30, 0, true],
+  [128, hiQ, 0.2365, neut, ovRepro.layers[0]!.under_ramp, 31, 30, 0, true],
+  [512, defB, 0.23685, neut, ovRepro.layers[0]!.under_ramp, 122, 121, 0, true],
+  [512, hiQ, 0.23685, neut, ovRepro.layers[0]!.under_ramp, 122, 121, 0, true],
+  [128, defB, 0.24, ovDark.ramp, neut, 29, 30, 32, true],
+  [128, hiQ, 0.24, ovDark.ramp, neut, 29, 30, 32, false],
+  [512, defB, 0.23775, ovDark.ramp, neut, 120, 121, 128, true],
+  [512, hiQ, 0.23775, ovDark.ramp, neut, 120, 121, 128, false],
+] as const) {
+  const rec = {
+    ...ovRepro,
+    ramp: turf,
+    layers: [{ ...ovRepro.layers[0]!, lip, under_ramp: soil }],
+  };
+  const b = bakePbrSurfaceTile(rec, px, blocks);
+  assert.deepEqual(b.rgba, bakePbrSurfaceTile(rec, px, blocks).rgba, `mix:${px}:${lip}`);
+  for (let c = 0; c < 3; c++) {
+    const lNear = decLin(b.rgba[nearR * px * 4 + c]!);
+    const lMid = decLin(b.rgba[midR * px * 4 + c]!);
+    const lNeut = decLin(b.rgba[neutR * px * 4 + c]!);
+    assert.ok(lNear >= B.nonmetalAlbedoMin - 0.002 && lNear <= B.nonmetalAlbedoMax + 0.002);
+    assert.ok(lMid > lNear && lMid < lNeut);
+    if (ceil) assert.ok(lNeut > B.nonmetalAlbedoMax + 0.002);
+  }
+  for (const r of [nearR, midR, neutR]) {
+    assert.equal(b.rgba[r * px * 4 + 3], 255);
+    assert.ok(
+      b.roughness[r * px]! >= B.dryRoughnessMin - 1e-4 &&
+        b.roughness[r * px]! <= B.dryRoughnessMax + 1e-4,
+    );
+    assert.ok(b.ao[r * px]! >= 0.34);
+  }
 }
