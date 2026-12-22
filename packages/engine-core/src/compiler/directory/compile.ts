@@ -98,6 +98,7 @@ interface EntryLoopOutput<TW extends EntryProductBase & { readonly kind: 'world'
   readonly nonModelPaths: Set<string>;
   readonly structureCustomPaths: Set<string>;
   readonly modelEntries: DirectoryEntry[];
+  readonly extraFiles: Map<string, DirectoryFile>;
 }
 
 const validateEntryDeclarations = (
@@ -321,6 +322,7 @@ const runNonModelEntries = <TW extends EntryProductBase & { readonly kind: 'worl
     nonModelPaths: new Set(),
     structureCustomPaths: new Set(),
     modelEntries: [],
+    extraFiles: new Map(),
   };
   const preparedSounds = new Map<string, PreparedSound>();
   const soundTotal = { outputFrames: 0, eventFrames: 0, weightedFrames: 0 };
@@ -404,9 +406,13 @@ export const compileDirectoryPipeline = <
   const products = sortDirectoryProducts(output.products);
   const cueCheck = evaluateCueLinks(config, products);
   if (!cueCheck.ok) return cueCheck;
+  const identityFiles =
+    output.extraFiles.size > 0
+      ? [...effectiveFiles, ...output.extraFiles.values()]
+      : effectiveFiles;
   const { sourceHash, buildKey } = computeDirectoryBuildIdentity(
     config,
-    effectiveFiles,
+    identityFiles,
     effectiveSettings,
     products.some((p) => p.kind === 'world'),
     products.some((p) => p.kind === 'structure'),

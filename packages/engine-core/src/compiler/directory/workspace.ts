@@ -142,6 +142,7 @@ export interface DirectoryWorkspaceCache extends NativeSourceCache, SpriteWorksp
 export interface DirectoryResources {
   readonly cameraFor: (files: FilesByPath, records?: RecordRegistry) => CameraResolver;
   readonly cache?: DirectoryWorkspaceCache;
+  readonly virtualLibraries?: ReadonlyMap<string, string>;
 }
 
 // --- Workspace source-verified parse caches & edge index ---
@@ -649,5 +650,6 @@ export const prepareWorkspaceInputs = (
     entries,
     cache,
     cameraFor: createCameraLookup(),
+    virtualLibraries,
   };
 };
