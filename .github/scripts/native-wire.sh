@@ -11,22 +11,27 @@ if ! command -v rustup >/dev/null 2>&1; then
   exit 1
 fi
 
-rustup toolchain install "$rust_version" --profile minimal --component clippy --no-self-update
+rustup toolchain install "$rust_version" --profile minimal --no-self-update
 export RUSTUP_TOOLCHAIN="$rust_version"
 target_dir="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/ashfox-bevy-target"
 mkdir -p "$target_dir"
 export CARGO_TARGET_DIR="$target_dir"
+# Share debug=0 across setup and the real-export test so Cargo reuses proc-macros
+# and skips DWARF debuginfo emission/linking on Bevy's dev/test graphs.
+export CARGO_PROFILE_DEV_DEBUG=0
 
 [[ "$(rustc --version)" == "rustc $rust_version "* ]]
 
 cargo check --manifest-path "$bevy_manifest" --workspace --all-targets --all-features --locked
 cargo check --manifest-path "$bevy_manifest" --no-default-features --locked
+cargo build --manifest-path "$bevy_manifest" --no-default-features --example headless --locked
 cargo test --manifest-path "$bevy_manifest" --workspace --locked
 
 if [[ -n "${GITHUB_ENV:-}" ]]; then
   printf "%s\n" \
     "RUSTUP_TOOLCHAIN=$RUSTUP_TOOLCHAIN" \
     "CARGO_TARGET_DIR=$CARGO_TARGET_DIR" \
+    "CARGO_PROFILE_DEV_DEBUG=$CARGO_PROFILE_DEV_DEBUG" \
     "ASHFOX_REQUIRE_NATIVE=1" >> "$GITHUB_ENV"
 fi
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
