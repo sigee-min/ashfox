@@ -62,7 +62,12 @@ export const collectDistFiles = (
   const catalogBytes = artifactMap.get('catalog.json');
   if (catalogBytes) files.set('catalog.json', catalogBytes);
   for (const sdkFile of bundle.sdk ?? []) {
-    files.set(`sdk/${sdkFile.fileName}`, Buffer.from(sdkFile.content, 'utf8'));
+    files.set(
+      `sdk/${sdkFile.fileName}`,
+      typeof sdkFile.content === 'string'
+        ? Buffer.from(sdkFile.content, 'utf8')
+        : Buffer.from(sdkFile.content),
+    );
   }
   return { files, urls };
 };

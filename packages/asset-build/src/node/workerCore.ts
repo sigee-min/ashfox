@@ -144,11 +144,18 @@ export type WorldStructureCompilerFactory = (
   sources: WorldImportSources,
 ) => Promise<readonly Artifact[]>;
 
+export type WorldTerrainArraysEncoder = (
+  files: readonly Artifact[],
+  cache: { readonly enabled: boolean; readonly directory: string; readonly fingerprint: string },
+  signal?: AbortSignal,
+) => Promise<readonly Artifact[]>;
+
 export interface DomainBuildExecutor {
   readonly workerModulePath: string;
   readonly executeWorkerTask: (task: EntryWorkerTaskInput) => Promise<EntryWorkerTaskResult>;
   readonly createWorldNpcCompiler?: WorldNpcCompilerFactory;
   readonly createWorldStructureCompiler?: WorldStructureCompilerFactory;
+  readonly encodeWorldTerrainArrays?: WorldTerrainArraysEncoder;
 }
 
 const fullExecutorBox: { current: DomainBuildExecutor | null } = { current: null };

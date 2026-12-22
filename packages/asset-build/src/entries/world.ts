@@ -7,4 +7,4 @@ export {
   createWorldNpcCompiler,
   createWorldStructureCompiler,
 } from '../node/worldImports';
-export { executeWorkerTask, startPoolWorker } from '../node/workerTask';
+export { encodeWorldTerrainArrays, executeWorkerTask, startPoolWorker } from '../node/workerTask';

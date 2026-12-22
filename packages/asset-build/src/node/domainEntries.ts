@@ -35,6 +35,7 @@ export const loadDomainBuildExecutor = (kind: PlannedEntry['kind']): DomainBuild
       executeWorkerTask: loaded.executeWorkerTask,
       createWorldNpcCompiler: loaded.createWorldNpcCompiler,
       createWorldStructureCompiler: loaded.createWorldStructureCompiler,
+      encodeWorldTerrainArrays: loaded.encodeWorldTerrainArrays,
     };
   }
   throw new BuildFailure(

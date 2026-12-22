@@ -4,7 +4,11 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import {
   WORLD_DELIVERY_FILE,
+  WORLD_DELIVERY_MAX_FILE_BYTES,
   WORLD_HOSTED_MAX_FILE_BYTES,
+  WORLD_TERRAIN_ARRAYS_FILE,
+  validateKtx2Header,
+  validateTerrainArraysDescriptor,
   validateWorldDelivery,
   worldDeliveryPhysicalPaths,
   type WorldDeliveryFileRecord,
@@ -13,7 +17,7 @@ import {
 import { assertBundleFileSize, assertReceiptFileCount } from '../bundle/budget';
 import { measureVerifiedPcm, verifyPcm } from '../bundle/audio';
 import type { MetadataByKind, CatalogAsset, FileRecord } from '../bundle/contract';
-import { worldDeliveryGenerationOf } from '../bundle/receipt';
+import { terrainArraysGenerationOf, worldDeliveryGenerationOf } from '../bundle/receipt';
 import { readGameAssetManifest } from '../packs/game/read';
 import { digest } from '../shared/digest';
 import { contained, listFiles, noLinks } from './paths';
@@ -234,6 +238,62 @@ const verifyWorldDeliveryCoverage = (
     const rec = byRelPath.get(entry.path);
     if (!rec || rec.byteLength !== entry.size || rec.sha256 !== entry.sha256) {
       fail(`World delivery file mismatch: ${entry.path}`);
+    }
+  }
+  const terrainRec = byRelPath.get(WORLD_TERRAIN_ARRAYS_FILE);
+  if (terrainRec) {
+    verifyTerrainArraysDescriptor(directory, prefix, byRelPath, cache);
+  }
+};
+
+const verifyTerrainArraysDescriptor = (
+  directory: string,
+  prefix: string,
+  byRelPath: ReadonlyMap<string, FileRecord>,
+  cache: Map<string, Buffer>,
+): void => {
+  const raw = readJson(contained(directory, prefix + WORLD_TERRAIN_ARRAYS_FILE), cache);
+  let desc;
+  try {
+    desc = validateTerrainArraysDescriptor(raw);
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : 'Invalid terrain arrays descriptor');
+  }
+  const expectedGen = terrainArraysGenerationOf({
+    format: desc.format,
+    version: desc.version,
+    encoder: desc.encoder,
+    profile: desc.profile,
+    sourceCols: desc.sourceCols,
+    sourceRows: desc.sourceRows,
+    tilePx: desc.tilePx,
+    layerCount: desc.layerCount,
+    mipLevels: desc.mipLevels,
+    layerMap: desc.layerMap,
+    slots: desc.slots,
+  });
+  if (desc.generation !== expectedGen) fail('Terrain arrays generation mismatch');
+  for (const slot of desc.slots) {
+    const rec = byRelPath.get(slot.path);
+    if (!rec || rec.byteLength !== slot.size || rec.sha256 !== slot.sha256) {
+      return fail(`Terrain array slot mismatch: ${slot.path}`);
+    }
+    const srcRec = byRelPath.get(slot.sourcePath);
+    if (!srcRec || srcRec.sha256 !== slot.sourceSha256) {
+      return fail(`Terrain array source mismatch: ${slot.sourcePath}`);
+    }
+    if (rec.byteLength > WORLD_DELIVERY_MAX_FILE_BYTES) {
+      return fail(`Terrain array exceeds ${WORLD_DELIVERY_MAX_FILE_BYTES} byte cap: ${slot.path}`);
+    }
+    const bytes = readCachedBytes(contained(directory, prefix + slot.path), cache);
+    try {
+      validateKtx2Header(bytes, {
+        tilePx: desc.tilePx,
+        layerCount: desc.layerCount,
+        mipLevels: desc.mipLevels,
+      });
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : `Invalid KTX2: ${slot.path}`);
     }
   }
 };

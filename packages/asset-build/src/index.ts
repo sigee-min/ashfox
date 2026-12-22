@@ -33,13 +33,32 @@ export { worldDeliveryGenerationOf } from './bundle/receipt';
 export {
   WORLD_DELIVERY_FILE,
   WORLD_DELIVERY_LAYOUTS,
+  WORLD_DELIVERY_MAX_FILE_BYTES,
   WORLD_HOSTED_MAX_FILE_BYTES,
   WORLD_PART_MAX_BYTES,
+  WORLD_TERRAIN_ARRAYS_ENCODER_ID,
+  WORLD_TERRAIN_ARRAYS_FILE,
+  WORLD_TERRAIN_ARRAYS_FORMAT,
+  WORLD_TERRAIN_ARRAYS_VERSION,
+  WORLD_TERRAIN_ARRAY_PROFILE,
+  WORLD_TERRAIN_ARRAY_SLOTS,
   isWorldDeliveryLayout,
+  validateKtx2Header,
+  validateTerrainArraysDescriptor,
   validateWorldDelivery,
+  type TerrainArraysDescriptor,
   type WorldDeliveryLayout,
   type WorldDeliveryManifest,
 } from '../../library/sdk/spec/worldDelivery';
+export {
+  TERRAIN_ARRAY_SLOT_SPECS,
+  decodeTerrainPngRgba,
+  finalizeTerrainArrayArtifacts,
+  mergeKtx2ArrayBatches,
+  planWorldTerrainArrayEncoding,
+  sliceSlotLayers,
+  terrainArraysCoveragePaths,
+} from './bundle/delivery/terrainArrays';
 export type { Snapshot, CompiledBundle, FailureDiagnostic } from './bundle/contract';
 
 export { checkNodeSnapshot } from './node/compile';
