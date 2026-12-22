@@ -409,9 +409,6 @@
     "packages/engine-core/src/project/directory/previewDecl.ts::validateSinglePreview": {
       "cognitive": 26
     },
-    "packages/engine-core/src/sdk/hookSchemaBase.ts::validateTargetSchema": {
-      "cognitive": 26
-    },
     "packages/engine-core/src/sdk/three/index.ts::stripImportsAndCollectShaders": {
       "cognitive": 27
     },

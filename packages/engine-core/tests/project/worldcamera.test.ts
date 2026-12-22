@@ -1,27 +1,12 @@
 import assert from 'node:assert/strict';
-import { WORLD_AMBIENCE_TUNING } from '../../../../packages/library/sdk/spec/ambience';
 import {
   readCameraOverrides,
   readResolvedCamera,
 } from '../../../../packages/library/sdk/spec/camera';
-import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
-import { generateRuntimeSdk } from '../../src';
 import { testCamera } from '../support/worldatmo';
 
-// 1. Pure data: camera schema precision/rejection bounds, tier DoF/meter budgets, ambience/stops parity.
+// 1. Pure data: camera schema precision/rejection bounds and tier DoF/meter budgets.
 {
-  const runtime = generateRuntimeSdk('godot', []).find(
-    (f) => f.fileName === 'ashfox_runtime.gd',
-  )!.content;
-  assert.deepEqual(
-    JSON.parse(runtime.match(/^const WORLD_AMBIENCE_TUNING := (.*)$/m)![1]!),
-    WORLD_AMBIENCE_TUNING,
-  );
-  assert.deepEqual(
-    JSON.parse(runtime.match(/^const LOOK_QUALITY_TIERS := (.*)$/m)![1]!),
-    LOOK_QUALITY_TIERS,
-  );
-
   const { camera } = testCamera(0, { focus: 'distance' });
   const max = new Float32Array(new Uint32Array([0x7f7fffff]).buffer)[0]!;
   for (const distance of [2 ** -149, 4, max / 2, max]) {

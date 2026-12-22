@@ -1,0 +1,245 @@
+import { compareText } from '@ashfox/internal-contracts';
+import type { HookAstValue, HookSchemaDecl, HookSchemaField } from '../../hooks/contract';
+import { resolveSdkMajor, type GeneratedSdkFile, type SdkGenerationOptions } from '../contract';
+import {
+  escapeDouble,
+  prepareHookSchemas,
+  safeRustField,
+  sortedTargets,
+  toEnumMemberPascal,
+  toPascalCase,
+  type PreparedHookSchema,
+} from '../hookSchemaBase';
+import { readEmbeddedSource } from '../library';
+
+/** Explicit allowlist of Bevy `=0.20.1` workspace files shipped in SDK and game bundles. */
+export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
+  'Cargo.lock',
+  'Cargo.toml',
+  'animation/Cargo.toml',
+  'animation/src/lib.rs',
+  'examples/headless.rs',
+  'examples/world.rs',
+  'foundation/Cargo.toml',
+  'foundation/src/assets.rs',
+  'foundation/src/assets/chunk.rs',
+  'foundation/src/assets/game.rs',
+  'foundation/src/assets/tracker.rs',
+  'foundation/src/assets/world.rs',
+  'foundation/src/delivery.rs',
+  'foundation/src/glb.rs',
+  'foundation/src/glb/instances.rs',
+  'foundation/src/glb/material.rs',
+  'foundation/src/glb/mesh.rs',
+  'foundation/src/lib.rs',
+  'foundation/src/origin.rs',
+  'look/Cargo.toml',
+  'look/src/art_direction.rs',
+  'look/src/art_direction/evaluation.rs',
+  'look/src/art_direction/validation.rs',
+  'look/src/lib.rs',
+  'look/src/render.rs',
+  'src/lib.rs',
+  'streaming/Cargo.toml',
+  'streaming/src/collision.rs',
+  'streaming/src/grid.rs',
+  'streaming/src/lib.rs',
+  'streaming/src/terrain.rs',
+]);
+
+const RESERVED_RUST_TYPES = new Set([
+  'AshfoxPlugins',
+  'AshfoxRuntimePlugin',
+  'AshfoxInstance',
+  'AshfoxInstanceMap',
+  'AshfoxChangeQueue',
+  'AshfoxPostSet',
+]);
+
+const rustFloat = (n: number): string => {
+  const s = String(n);
+  return s.includes('.') || /[eE]/.test(s) ? `${s}_f32` : `${s}.0_f32`;
+};
+
+const rustFieldType = (field: HookSchemaField, enumType: string): string => {
+  const base =
+    field.type.kind === 'union'
+      ? enumType
+      : field.type.kind === 'string' || field.type.kind === 'asset'
+        ? 'String'
+        : field.type.kind === 'int'
+          ? 'i32'
+          : field.type.kind === 'float'
+            ? 'f32'
+            : field.type.kind === 'bool'
+              ? 'bool'
+              : field.type.kind === 'vec2'
+                ? '[f32; 2]'
+                : '[f32; 3]';
+  return field.optional && field.defaultValue === undefined ? `Option<${base}>` : base;
+};
+
+const rustDefaultValue = (
+  value: HookAstValue,
+  field: HookSchemaField,
+  enumType: string,
+): string => {
+  if (value.kind === 'string' || value.kind === 'ref') {
+    return field.type.kind === 'union'
+      ? `${enumType}::${toEnumMemberPascal(value.value)}`
+      : `String::from("${escapeDouble(value.value)}")`;
+  }
+  if (value.kind === 'number') {
+    return field.type.kind === 'int' ? `${Math.trunc(value.value)}_i32` : rustFloat(value.value);
+  }
+  if (value.kind === 'bool') return String(value.value);
+  if (value.kind === 'vec2') return `[${rustFloat(value.value[0])}, ${rustFloat(value.value[1])}]`;
+  return `[${rustFloat(value.value[0])}, ${rustFloat(value.value[1])}, ${rustFloat(value.value[2])}]`;
+};
+
+const rustImplicitDefault = (field: HookSchemaField, enumType: string): string => {
+  if (field.optional) return 'None';
+  if (field.type.kind === 'union') {
+    const first = field.type.values[0];
+    return first !== undefined ? `${enumType}::${toEnumMemberPascal(first)}` : `${enumType}`;
+  }
+  if (field.type.kind === 'string' || field.type.kind === 'asset') return 'String::new()';
+  if (field.type.kind === 'int') return '0_i32';
+  if (field.type.kind === 'float') return '0.0_f32';
+  if (field.type.kind === 'bool') return 'false';
+  if (field.type.kind === 'vec2') return '[0.0_f32, 0.0_f32]';
+  return '[0.0_f32, 0.0_f32, 0.0_f32]';
+};
+
+const emitRustSchema = ({ schema, typeName, fields }: PreparedHookSchema): readonly string[] => {
+  const lines: string[] = [];
+  for (const field of fields) {
+    if (field.type.kind !== 'union') continue;
+    const enumType = `${typeName}${toPascalCase(field.name)}`;
+    lines.push(
+      `/// Generated enum for \`${schema.id}.${field.name}\`.`,
+      '#[derive(Debug, Clone, Copy, PartialEq, Eq)]',
+      `pub enum ${enumType} {`,
+      ...field.type.values
+        .map((v) => `    /// Literal value \`${v}\`.`)
+        .flatMap((doc, i) => [
+          doc,
+          `    ${toEnumMemberPascal(field.type.kind === 'union' ? field.type.values[i]! : '')},`,
+        ]),
+      '}',
+      '',
+    );
+  }
+  const targets = sortedTargets(schema.targets)
+    .map((t) => `"${escapeDouble(t)}"`)
+    .join(', ');
+  lines.push(
+    `/// Generated hook schema for \`${schema.id}\`.`,
+    '#[derive(Debug, Clone, PartialEq)]',
+    `pub struct ${typeName} {`,
+    ...fields.flatMap((field) => {
+      const enumType = `${typeName}${toPascalCase(field.name)}`;
+      return [
+        `    /// Authored field \`${field.name}\`.`,
+        `    pub ${safeRustField(field.name)}: ${rustFieldType(field, enumType)},`,
+      ];
+    }),
+    '}',
+    '',
+    `impl ${typeName} {`,
+    `    /// Stable authored hook schema identifier.`,
+    `    pub const SCHEMA_ID: &'static str = "${escapeDouble(schema.id)}";`,
+    `    /// Allowed hook target kinds.`,
+    `    pub const TARGETS: &'static [&'static str] = &[${targets}];`,
+    '}',
+    '',
+    `impl Default for ${typeName} {`,
+    '    fn default() -> Self {',
+    '        Self {',
+    ...fields.map((field) => {
+      const enumType = `${typeName}${toPascalCase(field.name)}`;
+      const def =
+        field.defaultValue !== undefined
+          ? rustDefaultValue(field.defaultValue, field, enumType)
+          : rustImplicitDefault(field, enumType);
+      return `            ${safeRustField(field.name)}: ${def},`;
+    }),
+    '        }',
+    '    }',
+    '}',
+  );
+  return lines;
+};
+
+const normalizeAssetIds = (assetIds?: readonly string[]): readonly string[] => {
+  if (!assetIds) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of assetIds) {
+    const id = raw.trim();
+    if (!id) throw new Error('Bevy SDK asset ID must be non-empty.');
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out.sort(compareText);
+};
+
+const emitBevyHookSchemas = (
+  schemas: readonly HookSchemaDecl[],
+  options?: { readonly classPrefix?: string; readonly includeNamespaceInType?: boolean },
+): string => {
+  const prepared = prepareHookSchemas('bevy', schemas, options, RESERVED_RUST_TYPES);
+  return prepared
+    .flatMap((entry, idx) => (idx === 0 ? emitRustSchema(entry) : ['', ...emitRustSchema(entry)]))
+    .join('\n');
+};
+
+const renderHooksModule = (
+  assetIds: readonly string[],
+  hookSchemas: readonly HookSchemaDecl[],
+  options?: { readonly classPrefix?: string },
+): string => {
+  const idsList =
+    assetIds.length === 0
+      ? '&[]'
+      : `&[\n${assetIds.map((id) => `    "${escapeDouble(id)}",`).join('\n')}\n]`;
+  const schemaIds = [...new Set(hookSchemas.map((s) => s.id))].sort(compareText);
+  const schemaIdsList =
+    schemaIds.length === 0
+      ? '&[]'
+      : `&[\n${schemaIds.map((id) => `    "${escapeDouble(id)}",`).join('\n')}\n]`;
+  const body = emitBevyHookSchemas(hookSchemas, options);
+  return [
+    '//! Generated Ashfox asset IDs and typed hook schemas for Bevy 0.20.1.',
+    '',
+    '/// Sorted list of asset IDs declared in the emitted bundle manifest.',
+    `pub const ASHFOX_ASSET_IDS: &[&str] = ${idsList};`,
+    '',
+    '/// Sorted list of hook schema IDs declared in the emitted workspace.',
+    `pub const ASHFOX_HOOK_SCHEMA_IDS: &[&str] = ${schemaIdsList};`,
+    ...(body ? ['', body] : []),
+    '',
+  ].join('\n');
+};
+
+/** Emit the validated Bevy `=0.20.1` workspace with allowlisted relative paths and generated hooks. */
+export const emitBevySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile[] => {
+  resolveSdkMajor('bevy', options?.major);
+  const assetIds = normalizeAssetIds(options?.assetIds);
+  const hookSchemas = options?.hookSchemas ?? [];
+  const hooksRs = renderHooksModule(
+    assetIds,
+    hookSchemas,
+    options?.classPrefix ? { classPrefix: options.classPrefix } : undefined,
+  );
+  const files: GeneratedSdkFile[] = BEVY_WORKSPACE_FILES.map((rel) => {
+    const raw = readEmbeddedSource(`bevy/${rel}`);
+    const content = rel === 'src/lib.rs' ? `${raw}\npub mod hooks;\n` : raw;
+    return Object.freeze({ target: 'bevy' as const, fileName: `bevy/${rel}`, content });
+  });
+  files.push(
+    Object.freeze({ target: 'bevy' as const, fileName: 'bevy/src/hooks.rs', content: hooksRs }),
+  );
+  return Object.freeze(files.sort((a, b) => compareText(a.fileName, b.fileName)));
+};

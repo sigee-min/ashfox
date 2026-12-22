@@ -1,4 +1,5 @@
-import type { SdkMajor, SdkTarget } from '../contract';
+type DiscoveryTarget = 'three';
+type DiscoveryMajor<T extends DiscoveryTarget> = T extends 'three' ? 'v185' : never;
 
 /** Canonical Phase 2 producer descriptors in frame execution order (A, B, C). */
 const PRODUCER_DESCRIPTORS = Object.freeze([
@@ -7,40 +8,30 @@ const PRODUCER_DESCRIPTORS = Object.freeze([
     threeEntry: 'index.ts',
     threeImports: Object.freeze(['createThreeVoxelGiPass']),
     threeExportOnly: Object.freeze([]),
-    godotClass: 'AshfoxVoxelGi',
-    unityClass: 'AshfoxVoxelGi',
   }),
   Object.freeze({
     id: 'sunVisibility',
     threeEntry: 'index.ts',
     threeImports: Object.freeze(['SunVisibilityPass', 'registerWorldSunVisibilityPass']),
     threeExportOnly: Object.freeze(['getWorldSunVisibilityPass']),
-    godotClass: null,
-    unityClass: null,
   }),
   Object.freeze({
     id: 'depthSurface',
     threeEntry: 'index.ts',
     threeImports: Object.freeze(['ThreeWaterSnapshotPool']),
     threeExportOnly: Object.freeze([]),
-    godotClass: 'AshfoxDepthSurface',
-    unityClass: 'AshfoxDepthSurface',
   }),
 ] as const);
 
 type ProducerDescriptor = (typeof PRODUCER_DESCRIPTORS)[number];
 type LookPhase2ProducerModule = ProducerDescriptor['id'];
 
-const CORE_EXTENSIONS: Readonly<Record<SdkTarget, readonly string[]>> = Object.freeze({
+const CORE_EXTENSIONS: Readonly<Record<DiscoveryTarget, readonly string[]>> = Object.freeze({
   three: Object.freeze(['.ts']),
-  godot: Object.freeze(['.gd']),
-  unity: Object.freeze(['.cs']),
 });
 
-const SHADER_EXTENSIONS: Readonly<Record<SdkTarget, readonly string[]>> = Object.freeze({
+const SHADER_EXTENSIONS: Readonly<Record<DiscoveryTarget, readonly string[]>> = Object.freeze({
   three: Object.freeze(['.glsl']),
-  godot: Object.freeze(['.gdshader', '.gdshaderinc', '.glsl']),
-  unity: Object.freeze(['.shader', '.hlsl']),
 });
 
 interface DiscoveredModuleFile {
@@ -58,9 +49,9 @@ interface DiscoveredProducer {
   readonly shaders: readonly DiscoveredModuleFile[];
 }
 
-interface LookPhase2Inventory<T extends SdkTarget = SdkTarget> {
+interface LookPhase2Inventory<T extends DiscoveryTarget = DiscoveryTarget> {
   readonly target: T;
-  readonly major: SdkMajor<T>;
+  readonly major: DiscoveryMajor<T>;
   readonly ids: readonly LookPhase2ProducerModule[];
   readonly producers: readonly DiscoveredProducer[];
 }
@@ -98,15 +89,14 @@ const normalizeSymbol = (module: LookPhase2ProducerModule, relativePath: string)
   return `${module}_${stem}`;
 };
 
-const stripCodeCommentsAndStrings = (source: string, isGd: boolean): string => {
-  const re = isGd
-    ? /#[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/gu
-    : /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`/gu;
+const stripCodeCommentsAndStrings = (source: string): string => {
+  const re =
+    /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`/gu;
   return source.replace(re, (match) => match.replace(/[^\n]/gu, ' '));
 };
 
 const hasThreeExport = (source: string, symbol: string): boolean => {
-  const code = stripCodeCommentsAndStrings(source, false);
+  const code = stripCodeCommentsAndStrings(source);
   const direct = new RegExp(
     `\\bexport\\s+(?:declare\\s+)?(?:const|let|var|async\\s+function|function|abstract\\s+class|class)\\s+${symbol}\\b`,
     'u',
@@ -121,16 +111,6 @@ const hasThreeExport = (source: string, symbol: string): boolean => {
     }
   }
   return false;
-};
-
-const hasGodotClass = (source: string, className: string): boolean => {
-  const code = stripCodeCommentsAndStrings(source, true);
-  return new RegExp(`^\\s*class_name\\s+${className}\\b`, 'mu').test(code);
-};
-
-const hasUnityClass = (source: string, className: string): boolean => {
-  const code = stripCodeCommentsAndStrings(source, false);
-  return new RegExp(`\\b(?:class|struct)\\s+${className}\\b`, 'u').test(code);
 };
 
 const collectUnderPrefix = (
@@ -170,7 +150,7 @@ const collectUnderPrefix = (
 };
 
 const validateProducer = (
-  target: SdkTarget,
+  target: DiscoveryTarget,
   descriptor: ProducerDescriptor,
   core: readonly DiscoveredModuleFile[],
   shaders: readonly DiscoveredModuleFile[],
@@ -182,36 +162,23 @@ const validateProducer = (
     );
   }
   if (core.length === 0) return;
-  if (target === 'three') {
-    const entry = core.find((file) => file.relativePath === descriptor.threeEntry);
-    if (!entry) {
-      throw new Error(
-        `Partial Phase 2 producer "${id}": missing required entry three/core/${id}/${descriptor.threeEntry}`,
-      );
-    }
-    for (const sym of [...descriptor.threeImports, ...descriptor.threeExportOnly]) {
-      if (!hasThreeExport(entry.content, sym)) {
-        throw new Error(`Missing required Phase 2 producer binding "${sym}" in "${entry.key}"`);
-      }
-    }
-    return;
-  }
-  const [checkClass, className] =
-    target === 'godot'
-      ? [hasGodotClass, descriptor.godotClass]
-      : [hasUnityClass, descriptor.unityClass];
-  if (className === null) return;
-  if (!core.some((file) => checkClass(file.content, className))) {
+  const entry = core.find((file) => file.relativePath === descriptor.threeEntry);
+  if (!entry) {
     throw new Error(
-      `Missing required Phase 2 producer class "${className}" in ${target}/core/${id}/`,
+      `Partial Phase 2 producer "${id}": missing required entry three/core/${id}/${descriptor.threeEntry}`,
     );
+  }
+  for (const sym of [...descriptor.threeImports, ...descriptor.threeExportOnly]) {
+    if (!hasThreeExport(entry.content, sym)) {
+      throw new Error(`Missing required Phase 2 producer binding "${sym}" in "${entry.key}"`);
+    }
   }
 };
 
 /** Discovers and validates all present Phase 2 producer tracks from one canonical inventory. */
-export const discoverLookPhase2Inventory = <T extends SdkTarget>(
+export const discoverLookPhase2Inventory = <T extends DiscoveryTarget>(
   target: T,
-  major: SdkMajor<T>,
+  major: DiscoveryMajor<T>,
   library?: Readonly<Record<string, string | undefined>>,
 ): LookPhase2Inventory<T> => {
   const map = readLibraryMap(library);
@@ -219,12 +186,6 @@ export const discoverLookPhase2Inventory = <T extends SdkTarget>(
   const ids: LookPhase2ProducerModule[] = [];
   const producers: DiscoveredProducer[] = [];
   for (const descriptor of PRODUCER_DESCRIPTORS) {
-    if (
-      (target === 'godot' && descriptor.godotClass === null) ||
-      (target === 'unity' && descriptor.unityClass === null)
-    ) {
-      continue;
-    }
     const { id } = descriptor;
     const specs = collectUnderPrefix(map, keys, id, `spec/${id}/`, ['.ts'], true);
     const core = collectUnderPrefix(
@@ -233,7 +194,7 @@ export const discoverLookPhase2Inventory = <T extends SdkTarget>(
       id,
       `${target}/core/${id}/`,
       CORE_EXTENSIONS[target],
-      target === 'three',
+      true,
     );
     const shaders = collectUnderPrefix(
       map,
@@ -382,24 +343,3 @@ export const renderThreeProducerRegistry = (
   ].join('\n');
   return header + body;
 };
-
-/** Renders Godot 4 producer registration constants from the canonical inventory. */
-export const renderGodotProducerRegistry = (inventory: LookPhase2Inventory<'godot'>): string => {
-  const voxelGi = inventory.producers.find((p) => p.descriptor.id === 'voxelGi')?.descriptor;
-  const createLines = voxelGi?.godotClass
-    ? [`\tif tier != "mobile":`, `\t\tout["${voxelGi.id}"] = ${voxelGi.godotClass}.new(tier)`]
-    : [];
-  return [
-    `const ASHFOX_P2_PRODUCERS := ${JSON.stringify(inventory.ids)}`,
-    `static func ashfox_create_phase2_producers(tier: String) -> Dictionary:`,
-    `\tvar out: Dictionary = {}`,
-    ...createLines,
-    `\treturn out`,
-  ].join('\n');
-};
-
-/** Renders Unity 6 producer registration metadata from the canonical inventory. */
-export const renderUnityProducerRegistry = (inventory: LookPhase2Inventory<'unity'>): string =>
-  inventory.ids.length === 0
-    ? 'Array.Empty<string>()'
-    : `new string[] { ${inventory.ids.map((id) => JSON.stringify(id)).join(', ')} }`;

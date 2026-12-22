@@ -1,12 +1,11 @@
+import { emitBevySdk } from './bevy';
 import {
   parseSdkTargetSpec,
   type GeneratedSdkFile,
   type SdkGenerationOptions,
   type SdkTarget,
 } from './contract';
-import { emitGodotSdk } from './godot';
 import { emitThreeSdk } from './three';
-import { emitUnitySdk } from './unity';
 
 export {
   LATEST_SDK_MAJOR,
@@ -24,11 +23,10 @@ export const SDK_GENERATORS: Readonly<
   Record<SdkTarget, (options?: SdkGenerationOptions) => readonly GeneratedSdkFile[]>
 > = Object.freeze({
   three: emitThreeSdk,
-  unity: emitUnitySdk,
-  godot: emitGodotSdk,
+  bevy: emitBevySdk,
 });
 
-/** Generate zero-dependency runtime SDK source files for a single target or `target@v<major>` spec. */
+/** Generate runtime SDK files for a single supported target (`three` or `bevy`) or `target@<version>` spec. */
 export const generateRuntimeSdk = (
   targetOrSpec: string,
   assetIds?: readonly string[],
@@ -47,13 +45,12 @@ export const generateRuntimeSdk = (
   });
 };
 
-/** Generate runtime SDK source files across all supported engine targets. */
+/** Generate runtime SDK files across all supported targets (`three` and `bevy`). */
 export const generateAllRuntimeSdks = (
   assetIds?: readonly string[],
   options?: Omit<SdkGenerationOptions, 'assetIds'>,
 ): Readonly<Record<SdkTarget, readonly GeneratedSdkFile[]>> =>
   Object.freeze({
     three: generateRuntimeSdk('three', assetIds, options),
-    unity: generateRuntimeSdk('unity', assetIds, options),
-    godot: generateRuntimeSdk('godot', assetIds, options),
+    bevy: generateRuntimeSdk('bevy', assetIds, options),
   });

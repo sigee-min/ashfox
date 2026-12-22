@@ -85,9 +85,9 @@ const DOCS_TOPICS = Object.freeze(
     },
     {
       topic: 'sdk',
-      title: 'Runtime SDKs (Three.js, Unity, Godot)',
+      title: 'Runtime SDKs (Three.js, Bevy)',
       description:
-        'Zero-dependency runtime SDK codegen (--sdk three|unity|godot), anchors, cues, LODs, and audio loops',
+        'Zero-dependency runtime SDK codegen (--sdk three|bevy), anchors, cues, LODs, and audio loops',
       source: 'guides/sdk.md',
     },
   ].map((entry) => Object.freeze(entry)),

@@ -6,7 +6,6 @@ import { environment } from '../../../library/sdk/spec/ambient';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { WetnessController } from '../../../../packages/library/sdk/spec/wetness';
 import { createWorldWeatherController } from '../../../../packages/library/sdk/three/adapters/v185';
-import { generateRuntimeSdk } from '../../src';
 import { projectSdkEnvironment } from '../../src/compiler/world/ambientDesign';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../../../packages/library/sdk/spec/worldManifest';
@@ -323,31 +322,7 @@ const runAudioChecks = async (): Promise<void> => {
     false,
   );
   assert.deepEqual(environment, projectSdkEnvironment(repoSource()));
-
-  const gdRuntime = generateRuntimeSdk('godot', []).find(
-    (f) => f.fileName === 'ashfox_runtime.gd',
-  )!.content;
-  const shader = JSON.parse(
-    gdRuntime.split('const PARTICLE_SOURCE := ')[1]!.split('\n')[0]!,
-  ) as string;
-  const fadeFn = shader.match(/float ambientFade\([^)]*\)\s*\{[^}]+\}/)![0];
-  const expectedFade = [1, 0.84375, 0.5, 0.15625, 0];
-  const fadeProbes = expectedFade.map(
-    (_, i) =>
-      `vec4(ambientFade(vec3(${51 + 12 * i}.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(2.0, 2.0, 1.0), vec2(48.0, 96.0)), 0.0, 0.0, 1.0)`,
-  );
-  const [fadeRows] = await runWebgl2Probes([
-    {
-      label: 'ambient-fade',
-      glsl: fadeFn,
-      main: probeSwitch(fadeProbes),
-      count: fadeProbes.length,
-    },
-  ]);
-  expectedFade.forEach((exp, i) => assert.ok(Math.abs(fadeRows![i]![0] - exp) < 1e-5));
-  console.log(
-    'sdkambience: pure mixer, weather rules, WebGL2 ambientFade + 48kHz OfflineAudioContext verified',
-  );
+  console.log('sdkambience: pure mixer, weather rules + 48kHz OfflineAudioContext verified');
 };
 
 registerTest(runAudioChecks());

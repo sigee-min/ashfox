@@ -138,53 +138,6 @@ assert.equal(crowd.drawCalls, 0);
 crowd.dispose();
 assert.equal(crowd.root.parent, null);
 
-// Native SDKs share all five BAT limits from generated GameLimits without parallel substitutions.
-const batLimits = {
-  crowdBatVersion: GAME_WIRE_LIMITS.crowdBatVersion,
-  crowdBatTexelsPerBone: TEXELS_PER_BONE,
-  crowdBatBytesPerTexel: BYTES_PER_RGBA16F,
-  crowdBatMaxAxis: GAME_WIRE_LIMITS.crowdBatMaxAxis,
-  crowdBatMaxBytes: GAME_WIRE_LIMITS.crowdBatMaxBytes,
-};
-const godotRuntime = generateRuntimeSdk('godot').find(
-  (f) => f.fileName === 'ashfox_runtime.gd',
-)!.content;
-const unityRuntime = generateRuntimeSdk('unity').find(
-  (f) => f.fileName === 'AshfoxRuntime.cs',
-)!.content;
-for (const token of [
-  '# @ashfox:bat-limits',
-  '@BAT_VERSION@',
-  'const BAT_MAX_AXIS',
-  'const BAT_MAX_BYTES',
-  'const BAT_TEXELS_PER_BONE',
-  'const BAT_BYTES_PER_TEXEL',
-]) {
-  assert.ok(!godotRuntime.includes(token), `dangling Godot token: ${token}`);
-  assert.ok(!unityRuntime.includes(token), `dangling Unity token: ${token}`);
-}
-const godotLimits = JSON.parse(
-  /\tconst GAME_LIMITS := (\{[^}]+\})/.exec(godotRuntime)![1]!,
-) as Record<string, number>;
-const unityLimitsMatch =
-  /private static readonly Dictionary<string, double> GameLimits = new Dictionary<string, double> \{ ([^}]+) \};/.exec(
-    unityRuntime,
-  )![1]!;
-const unityLimits = Object.fromEntries(
-  [...unityLimitsMatch.matchAll(/\["([^"]+)"\] = (\d+)d/g)].map(([, k, v]) => [k!, Number(v)]),
-);
-for (const [key, expected] of Object.entries(batLimits)) {
-  assert.equal(godotLimits[key], expected, `Godot GAME_LIMITS.${key}`);
-  assert.equal(unityLimits[key], expected, `Unity GameLimits.${key}`);
-  assert.ok(
-    godotRuntime.includes(`limits["${key}"]`) || godotRuntime.includes(`GAME_LIMITS["${key}"]`),
-    `Godot reads ${key}`,
-  );
-  assert.ok(unityRuntime.includes(`AshfoxGameWire.Limit("${key}")`), `Unity reads ${key}`);
-}
-assert.match(unityRuntime, /internal static double Limit\(string key\) => GameLimits\[key\];/);
-assert.match(unityRuntime, /!Equals\(version, AshfoxGameWire\.Limit\("crowdBatVersion"\)\)/);
-
 // Emission IR composition, normalization, invalid/contradictory rejection, and light determinism.
 for (const [k, field] of Object.entries(surface.fields))
   if (k !== 'emissive')
@@ -325,13 +278,6 @@ assert.equal(
     nightLights: [lA, { ...lA, id: 'opt', shadow: false }],
   }).eligibleShadowLights(),
   1,
-);
-assert.ok(
-  godotRuntime.includes('seen_ids.has(light_id)') && godotRuntime.includes('return aid < bid'),
-);
-assert.ok(
-  unityRuntime.includes('_seenLightIds.Add(fixture.id)') &&
-    unityRuntime.includes('string.CompareOrdinal(x.fixture.id ?? "", y.fixture.id ?? "")'),
 );
 const emCases = [
   [{ intensity: 1, color: [0, 0, 0] as const, radius: 4 }, false, false],

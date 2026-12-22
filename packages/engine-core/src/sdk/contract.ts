@@ -1,19 +1,17 @@
 import type { HookSchemaDecl } from '../hooks/contract';
 
-export const SDK_TARGETS = ['three', 'unity', 'godot'] as const;
+export const SDK_TARGETS = ['three', 'bevy'] as const;
 
 export type SdkTarget = (typeof SDK_TARGETS)[number];
 
 export const SUPPORTED_SDK_MAJORS = Object.freeze({
   three: Object.freeze(['v185'] as const),
-  unity: Object.freeze(['v6'] as const),
-  godot: Object.freeze(['v4'] as const),
+  bevy: Object.freeze(['v0.20.1'] as const),
 });
 
 export const LATEST_SDK_MAJOR = Object.freeze({
   three: 'v185',
-  unity: 'v6',
-  godot: 'v4',
+  bevy: 'v0.20.1',
 } as const);
 
 export type SdkMajor<T extends SdkTarget = SdkTarget> = (typeof SUPPORTED_SDK_MAJORS)[T][number];

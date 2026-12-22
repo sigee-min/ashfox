@@ -63,8 +63,9 @@ const namesUnder = (root) =>
     .filter((file) => file.startsWith(root + '/'))
     .map((file) => file.slice(root.length + 1))
     .sort();
-const sdk = namesUnder('packages/library/sdk').filter((file) =>
-  ['.ts', ...SDK_TEXT_EXTENSIONS].includes(path.extname(file)),
+const sdk = namesUnder('packages/library/sdk').filter(
+  (file) =>
+    !file.startsWith('bevy/') && ['.ts', ...SDK_TEXT_EXTENSIONS].includes(path.extname(file)),
 );
 assert.deepEqual(Object.keys(loadSdkLibraryBundle(repoRoot)).sort(), sdk);
 assert.deepEqual(namesUnder('docs/skills/ashfox'), [...releaseFiles].sort());

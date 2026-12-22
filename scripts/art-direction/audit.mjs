@@ -27,10 +27,6 @@ const TEXT_EXTS = new Set([
   '.cjs',
   '.glsl',
   '.wgsl',
-  '.gdshader',
-  '.shader',
-  '.hlsl',
-  '.cginc',
   '.rs',
   '.json',
 ]);
@@ -39,10 +35,7 @@ const SKIP_DIRS = new Set(['node_modules', '.git', '.cache', 'dist', 'target', '
 
 const DOMAIN_RULES = [
   ['shader_core', /^packages\/library\/sdk\/shader-core\/.+\.(glsl|ts)$/],
-  [
-    'generated_shader',
-    /^packages\/library\/sdk\/(three|godot|unity|bevy)\/.+\.(glsl|wgsl|gdshader|shader|hlsl|cginc)$/,
-  ],
+  ['generated_shader', /^packages\/library\/sdk\/(three|bevy)\/.+\.(glsl|wgsl)$/],
   ['bevy_sdk', /^packages\/library\/sdk\/bevy\/.+\.(rs|wgsl)$/],
   ['three_sdk', /^(packages\/library\/sdk\/three|packages\/render-core\/src)\/.+\.(ts|js)$/],
   ['manifest', /^(packages\/library\/sdk\/spec|packages\/engine-core\/src\/sdk)\/.+\.(ts|js)$/],
@@ -63,7 +56,7 @@ const DOMAIN_RULES = [
 ];
 
 const EXPECTED_RENDER_ROOTS = [
-  /^packages\/library\/sdk\/(three|bevy|shader-core|spec)\/.+\.(glsl|wgsl|gdshader|shader|hlsl|cginc|rs|ts|js)$/,
+  /^packages\/library\/sdk\/(three|bevy|shader-core|spec)\/.+\.(glsl|wgsl|rs|ts|js)$/,
   /^packages\/engine-core\/src\/textures\/.+\.(ts|js)$/,
   /^packages\/render-core\/src\/.+\.(ts|js)$/,
 ];
@@ -86,8 +79,6 @@ const DOMAIN_STAGE = {
 
 const ENGINE_DIALECTS = {
   three: 'glsl',
-  godot: 'gdshader',
-  unity: 'hlsl',
 };
 
 // Ordered #3502 workstream and deletion ownership (most specific rules first).
@@ -174,7 +165,7 @@ const WORKSTREAM_RULES = [
       /^packages\/library\/sdk\/spec\/(look|lookWire|lookAtmosphere|atmo|timeStages|post|wetness|water|waterWire|ambient|ambience|ambienceWire|ambientWire)\.ts$/,
       /^packages\/library\/sdk\/spec\/voxelGi\//,
       /^packages\/library\/sdk\/shader-core\//,
-      /^packages\/library\/sdk\/(three|godot|unity|bevy)\/.+\.(glsl|wgsl|gdshader|shader|hlsl|cginc)$/,
+      /^packages\/library\/sdk\/(three|bevy)\/.+\.(glsl|wgsl)$/,
       /^packages\/library\/sdk\/three\/core\/(worldAtmo|worldAtmoMath|worldAtmoMaterials|worldLights|post|postGbuffer|worldWaterMount|worldWater|worldWeather|worldPointShadows|worldVehicles|cloudVolume|world|lampHaze|depthSurface|sunVisibility|voxelGi|atlasPom)/,
       /^packages\/library\/sdk\/three\/core\/(post|voxelGi)\//,
       /^packages\/render-core\/src\/(lookPost|viewportEnvironment|worldRender)\.ts$/,
@@ -343,7 +334,7 @@ const DEFAULT_RE = /\bDEFAULT_[A-Z0-9_]+\b|\?\?\s*[-+]?\d/;
 const GENERATED_START_RE = /^\s*\/\/\s*@ashfox:generated-start\s+(\S+)\s*$/;
 const GENERATED_END_RE = /^\s*\/\/\s*@ashfox:generated-end\s+(\S+)\s*$/;
 const SUN_VIS_EMITTED_RE =
-  /^\s*\/\/\s*Emitted from packages\/library\/sdk\/shader-core\/sunVisibility\/sunVisibility\.core\.glsl \((glsl|gdshader|hlsl)\);/;
+  /^\s*\/\/\s*Emitted from packages\/library\/sdk\/shader-core\/sunVisibility\/sunVisibility\.core\.glsl \(glsl\);/;
 
 const DYNAMIC_BINDING_RE = /\bgetUniformLocation\b|uniforms\s*\[|##|\breflect\b/;
 const WIRE_SPEC_RE =
@@ -1070,7 +1061,7 @@ const normalizeShaderText = (text) =>
     .trim();
 
 const scanGeneratedShaderBlocks = (root, rel, text) => {
-  const mEngine = /^packages\/library\/sdk\/(three|godot|unity)\//.exec(rel);
+  const mEngine = /^packages\/library\/sdk\/(three)\//.exec(rel);
   if (!mEngine) return [];
   const dialect = ENGINE_DIALECTS[mEngine[1]];
   const findings = [];
@@ -1164,7 +1155,7 @@ const WGSL_BINDING_RE =
   /((?:@[A-Za-z_][A-Za-z0-9_]*\s*\([^)]*\)\s*)+)(\bvar(?:\s*<[^>]+>)?\s+)([A-Za-z_][A-Za-z0-9_]*)\s*:/g;
 const INJECTION_MARKER_RE =
   /^\s*\/\/\s*@(?:ashfox:)?(?!(?:generated|frag-depth)-(?:start|end)\b|hook\b|section\b|[a-z0-9-]+-end\b)[a-z0-9-]+\s*$/m;
-const SHADER_EXTS = new Set(['.glsl', '.wgsl', '.gdshader', '.shader', '.hlsl', '.cginc']);
+const SHADER_EXTS = new Set(['.glsl', '.wgsl']);
 
 const lineAtOffset = (text, offset) => {
   let line = 1;
@@ -1225,7 +1216,6 @@ const extractShaderBindings = (rel, stripped) => {
     const kwOffset = m.index + m[0].search(/\buniform\b/);
     const body = m[1];
     const bodyOffset = m.index + m[0].indexOf(body);
-    // Stop before top-level ':' (Godot shader uniform hints).
     const declPart = splitTopLevel(body, ':')[0].text;
     const segments = splitTopLevel(declPart, ',');
     let parsedAny = false;
@@ -1269,7 +1259,7 @@ const countIdent = (text, name) => (text.match(new RegExp(`\\b${name}\\b`, 'g'))
 
 const resolveShaderRef = (fromRel, spec, shaderSet) => {
   const base = path.posix.normalize(path.posix.join(path.posix.dirname(fromRel), spec));
-  for (const cand of [base, `${base}.glsl`, `${base}.wgsl`, `${base}.hlsl`, `${base}.cginc`]) {
+  for (const cand of [base, `${base}.glsl`, `${base}.wgsl`]) {
     if (shaderSet.has(cand)) return cand;
   }
   return null;
@@ -1360,10 +1350,7 @@ const buildShaderLinks = (fileTexts, shaderFiles, entries) => {
 
   for (const [rel, raw] of fileTexts) {
     if (shaderSet.has(rel) || TEST_FILE_RE.test(rel) || !/\.(ts|js|mjs|cjs)$/.test(rel)) continue;
-    if (
-      !raw.includes('readSdkAdapterFile') &&
-      !/\.(glsl|wgsl|gdshader|shader|hlsl|cginc)['"]/.test(raw)
-    ) {
+    if (!raw.includes('readSdkAdapterFile') && !/\.(glsl|wgsl)['"]/.test(raw)) {
       continue;
     }
     const text = stripComments(raw, { strings: true });
@@ -1672,7 +1659,7 @@ export const auditArtDirection = (root = DEFAULT_ROOT) => {
     scannedFiles.push(rel);
     coverageByDomain[domain] = (coverageByDomain[domain] ?? 0) + 1;
     const text = fileTexts.get(rel);
-    if (/\.(glsl|wgsl|gdshader|shader|hlsl|cginc)$/.test(rel)) shaderFiles.push(rel);
+    if (/\.(glsl|wgsl)$/.test(rel)) shaderFiles.push(rel);
     findings.push(...scanSourceLines(rel, domain, text));
     if (domain === 'generated_shader') {
       findings.push(...scanGeneratedShaderBlocks(absRoot, rel, text));

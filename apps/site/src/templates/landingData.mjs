@@ -38,7 +38,6 @@ export const HOW_STEPS = [
 
 export const ENGINE_TARGETS = [
   { label: 'Three.js', flag: '--sdk three', docPath: '/docs/guides/sdk/' },
-  { label: 'Unity', flag: '--sdk unity', docPath: '/docs/guides/sdk/' },
-  { label: 'Godot 4', flag: '--sdk godot', docPath: '/docs/guides/sdk/' },
+  { label: 'Bevy 0.20.1', flag: '--sdk bevy', docPath: '/docs/guides/sdk/' },
   { label: 'glTF 2.0', flag: '*.glb', docPath: '/docs/guides/game-assets/' },
 ];

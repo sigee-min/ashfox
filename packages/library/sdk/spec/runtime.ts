@@ -3,7 +3,7 @@ import type { ResolvedWater } from './worldManifest.ts';
 import type { AshfoxWetnessState } from './wetness.ts';
 
 /** Shader dialects the shader-core emitter can target. */
-export type AshfoxShaderDialect = 'glsl' | 'gdshader' | 'hlsl';
+export type AshfoxShaderDialect = 'glsl';
 
 /** Uniform payload accepted by every engine adapter. */
 export type AshfoxUniformValue = number | readonly number[];
@@ -81,7 +81,7 @@ export const OFFHAND_IK_GRIP_ANCHOR = 'offhand_grip';
 /** Canonical equipment alignment anchor order: `anchor_mount` first, falling back to `anchor_grip`. */
 export const EQUIP_ALIGNMENT_ANCHORS: readonly [string, string] = Object.freeze(['mount', 'grip']);
 
-/** Canonical offhand IK chains Three.js, Godot and Unity actors solve, in evaluation order. */
+/** Canonical offhand IK chains solved in evaluation order. */
 export const OFFHAND_IK_CHAINS: readonly AshfoxOffhandIkChain[] = Object.freeze([
   Object.freeze({
     weaponSocket: 'main_hand',

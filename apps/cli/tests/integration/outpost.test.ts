@@ -3,15 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Mesh, Object3D, InstancedMesh } from 'three';
-import {
-  assertUnityEntryKeys,
-  createFileLoader,
-  fileFetch,
-  loadThreeSdk,
-  THREE,
-  unityFields,
-  withRealPack,
-} from './support/sdkreal';
+import { createFileLoader, fileFetch, loadThreeSdk, THREE, withRealPack } from './support/sdkreal';
 import { writeFiles } from './support/observecheck';
 
 const root = path.resolve(__dirname, './support/fixtures/harbor');
@@ -248,10 +240,10 @@ const verify = async (replace: Identity, reverse: Identity) => {
     }
     for (const entry of entries)
       for (const file of entry.files) assert.ok(files.includes(file.path), file.path);
-    const cs = fs.readFileSync(path.join(sdk, 'AshfoxRuntime.cs'), 'utf8');
-    const gd = fs.readFileSync(path.join(sdk, 'ashfox_runtime.gd'), 'utf8');
-    const fields = unityFields(cs, 'AshfoxAssetEntry');
-    for (const entry of entries) assertUnityEntryKeys(fields, entry.kind, { ...entry });
+    assert.ok(fs.existsSync(path.join(sdk, 'bevy/Cargo.toml')), 'bevy/Cargo.toml');
+    assert.ok(fs.existsSync(path.join(sdk, 'bevy/src/hooks.rs')), 'bevy/src/hooks.rs');
+    assert.ok(!fs.existsSync(path.join(sdk, 'AshfoxRuntime.cs')), 'no Unity SDK emitted');
+    assert.ok(!fs.existsSync(path.join(sdk, 'ashfox_runtime.gd')), 'no Godot SDK emitted');
     const meta = (kind: string) =>
       JSON.parse(
         fs.readFileSync(path.join(dir, entries.find((e) => e.kind === kind)!.meta), 'utf8'),
@@ -280,19 +272,6 @@ const verify = async (replace: Identity, reverse: Identity) => {
     ]) {
       assert.ok(files.includes(worldDir + replace(name) + '.glb'), name);
     }
-    const manifestFields = unityFields(cs, 'AshfoxWorldManifest');
-    const wire = JSON.parse(gd.match(/const MANIFEST := (\{.*\})/)![1]!);
-    for (const [key, rule] of Object.entries(wire)) {
-      if (!Array.isArray(rule) || !rule[1]) continue;
-      assert.ok(key in world, key);
-      assert.ok(cs.includes('("' + key + '", "' + rule[0] + '", true,'), key);
-    }
-    for (const key of manifestFields) {
-      if (key === 'canopyFile' && wire[key][1] === false) continue;
-      assert.ok(key in world, key);
-    }
-    for (const [, key] of gd.matchAll(/manifest\.get\("(\w+)"/g)) assert.ok(key! in world, key);
-    assert.match(gd, /AshfoxGameWire\.manifest_error\(parsed\)/);
     const flocks = world.worldState.life.flocks;
     assertFlock(flocks, replace);
     assert.throws(

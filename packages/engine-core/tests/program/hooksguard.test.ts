@@ -4,9 +4,7 @@ import { checkWorkspaceModularity } from '../../src/hooks/modularityGuard';
 import { summarizeSourceModularity } from '../../src/hooks/modularityScan';
 import { parseHooksSource } from '../../src/hooks/parse';
 import { SourceInputError } from '../../src/project/source/failure';
-import { emitGodotHookSchemas, emitUnityHookSchemas } from '../../src/sdk/nativeHookSchemas';
-import type { HookSchemaEmitOptions } from '../../src/sdk/hookSchemaBase';
-import { generateAllRuntimeSdks, generateRuntimeSdk, type SdkTarget } from '../../src/sdk/index';
+import { generateAllRuntimeSdks, generateRuntimeSdk, type SdkTarget } from '../../src/sdk/public';
 import { emitThreeHookSchemas } from '../../src/sdk/three/hookSchemas';
 
 const span = (file: string, line = 1): HookSourceSpan => ({
@@ -100,12 +98,11 @@ const BR_SCHEMAS: readonly HookSchemaDecl[] = [
   },
 ];
 
-// 1. Multi-engine SDK hook schema codegen (TS / C# / GDScript) + determinism.
+// 1. Multi-engine SDK hook schema codegen (TypeScript / Rust) + determinism.
 {
   const all = generateAllRuntimeSdks(undefined, { hookSchemas: BR_SCHEMAS });
   const ts = all.three[0]!.content;
-  const cs = all.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
-  const gd = all.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
+  const rs = all.bevy.find((f) => f.fileName === 'bevy/src/hooks.rs')!.content;
   for (const rx of [
     /export interface GameWorldLootSpawn/,
     /readonly tier: 'common' \| 'rare' \| 'epic';/,
@@ -116,28 +113,17 @@ const BR_SCHEMAS: readonly HookSchemaDecl[] = [
   ])
     assert.match(ts, rx);
   for (const rx of [
-    /namespace Ashfox\.Hooks/,
-    /public enum GameWorldLootSpawnTier/,
-    /Common = 0,\s+Rare = 1,\s+Epic = 2/,
-    /\[global::UnityEngine\.Range\(0\.0f, 1\.0f\)\]/,
-    /public float chance = 0\.65f;/,
-    /public string prefab = null;/,
-    /\[global::UnityEngine\.Range\(1, 10\)\]/,
-    /public global::UnityEngine\.Vector3\? offset = null;/,
-    /public bool @event = true;/,
+    /pub enum GameWorldLootSpawnTier/,
+    /Common,\s+\/\/\/ Literal value `rare`\.\s+Rare,\s+\/\/\/ Literal value `epic`\.\s+Epic,/,
+    /pub struct GameWorldLootSpawn/,
+    /pub chance: f32,/,
+    /pub prefab: Option<String>,/,
+    /pub const SCHEMA_ID: &'static str = "game_world\.LootSpawn";/,
+    /pub priority: i32,/,
+    /pub offset: Option<\[f32; 3\]>,/,
+    /pub event: bool,/,
   ])
-    assert.match(cs, rx);
-  for (const rx of [
-    /class AshfoxHooks:/,
-    /class GameWorldLootSpawn:/,
-    /enum Tier \{ COMMON, RARE, EPIC \}/,
-    /@export_range\(0, 1\)\n\s+var chance: float = 0\.65/,
-    /var prefab: Variant = null/,
-    /@export_range\(1, 10, 1\)\n\s+var priority: int = 5/,
-    /@export var event: bool = true/,
-  ])
-    assert.match(gd, rx);
-  assert.doesNotMatch(gd, /@export_range\([^)]*\)\n\s*@export\b/);
+    assert.match(rs, rx);
 
   const rev = generateAllRuntimeSdks(undefined, {
     hookSchemas: [
@@ -146,15 +132,7 @@ const BR_SCHEMAS: readonly HookSchemaDecl[] = [
     ],
   });
   assert.equal(rev.three[0]!.content, ts);
-  assert.equal(rev.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content, cs);
-  assert.equal(rev.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content, gd);
-  assert.match(
-    generateRuntimeSdk('unity', undefined, {
-      hookSchemas: BR_SCHEMAS,
-      hookNamespace: 'Game.Hooks',
-    }).find((f) => f.fileName === 'AshfoxRuntime.cs')!.content,
-    /namespace Game\.Hooks/,
-  );
+  assert.equal(rev.bevy.find((f) => f.fileName === 'bevy/src/hooks.rs')!.content, rs);
 }
 
 // 2. Inline schema rejection across all domains, duplicate boilerplate, hygiene, order independence & summary.
@@ -292,7 +270,7 @@ const BR_SCHEMAS: readonly HookSchemaDecl[] = [
   );
 }
 
-// 3. SDK identifier collision detection across Three, Unity, Godot & prototype-key safety.
+// 3. SDK identifier collision detection across Three and Bevy & prototype-key safety.
 {
   const sSpan = span('hooks/items.ashfox', 2);
   const parseMod = (body: string) => {
@@ -326,11 +304,6 @@ const BR_SCHEMAS: readonly HookSchemaDecl[] = [
     optional: false,
     span: { ...sSpan, file: 'hooks/synthetic.ashfox' },
   });
-  const EMITTERS = {
-    three: emitThreeHookSchemas,
-    unity: emitUnityHookSchemas,
-    godot: emitGodotHookSchemas,
-  } as const;
 
   const checkCollision = (label: string, fn: () => unknown, rx: RegExp): string => {
     let msg = '';
@@ -358,18 +331,15 @@ const BR_SCHEMAS: readonly HookSchemaDecl[] = [
     label: string,
     schemas: readonly HookSchemaDecl[],
     rx: RegExp,
-    opts?: HookSchemaEmitOptions,
-  ) => checkCollision(`${label} (${t})`, () => EMITTERS[t](schemas, opts), rx);
-  const rejectAll = (
-    label: string,
-    schemas: readonly HookSchemaDecl[],
-    rx: RegExp,
-    opts?: HookSchemaEmitOptions,
-  ) => {
-    const msgs = (['three', 'unity', 'godot'] as const).map((t) =>
-      rejectTarget(t, label, schemas, rx, opts),
+  ) =>
+    checkCollision(
+      `${label} (${t})`,
+      () => generateRuntimeSdk(t, undefined, { hookSchemas: schemas }),
+      rx,
     );
-    assert.ok(msgs[0] === msgs[1] && msgs[1] === msgs[2], label);
+  const rejectAll = (label: string, schemas: readonly HookSchemaDecl[], rx: RegExp) => {
+    const msgs = (['three', 'bevy'] as const).map((t) => rejectTarget(t, label, schemas, rx));
+    assert.equal(msgs[0], msgs[1], label);
     return msgs[0]!;
   };
 
@@ -400,11 +370,14 @@ const BR_SCHEMAS: readonly HookSchemaDecl[] = [
     [mkSchema('foo_bar', 'baz', [mkStr('a')]), mkSchema('foo', 'bar_baz', [mkStr('b')])],
     /FooBarBaz/,
   );
-  rejectAll(
-    'stripped ns',
-    [mkSchema('alpha', 'door', [mkStr('a')]), mkSchema('beta', 'door', [mkStr('b')])],
+  checkCollision(
+    'stripped ns (three)',
+    () =>
+      emitThreeHookSchemas(
+        [mkSchema('alpha', 'door', [mkStr('a')]), mkSchema('beta', 'door', [mkStr('b')])],
+        { includeNamespaceInType: false },
+      ),
     /"Door"/,
-    { includeNamespaceInType: false },
   );
   rejectTarget(
     'three',
@@ -419,144 +392,84 @@ const BR_SCHEMAS: readonly HookSchemaDecl[] = [
     () => generateRuntimeSdk('three', undefined, { hookSchemas: threeCol }),
     /AshfoxCollider.*built-in SDK type/,
   );
-  assert.ok(
-    generateRuntimeSdk('unity', undefined, { hookSchemas: threeCol }).some((f) =>
-      f.content.includes('public sealed class AshfoxCollider'),
-    ),
+  assert.match(
+    generateRuntimeSdk('bevy', undefined, { hookSchemas: threeCol }).find(
+      (f) => f.fileName === 'bevy/src/hooks.rs',
+    )!.content,
+    /pub struct AshfoxCollider/,
+  );
+  checkCollision(
+    'Bevy reserved runtime type',
+    () =>
+      generateRuntimeSdk('bevy', undefined, {
+        hookSchemas: [mkSchema('ashfox', 'runtime_plugin', [mkStr('tag')])],
+      }),
+    /AshfoxRuntimePlugin.*built-in SDK type/,
   );
 
   const sameEnums = parseMod(
     'export schema loot : anchor { field item_kind : enum(alpha, beta); field itemKind : enum(gamma, delta); }',
   );
-  rejectTarget('unity', 'same-schema enum', sameEnums, /ItemsLootItemKind/);
-  rejectTarget('godot', 'same-schema enum', sameEnums, /"ItemKind"/);
+  rejectTarget('bevy', 'same-schema field/enum', sameEnums, /item_kind/);
   assert.match(emitThreeHookSchemas(sameEnums), /export interface ItemsLoot/);
 
   const enumVsSchema = parseMod(
     'export schema door : anchor { field state : enum(open, closed); }\nexport schema door_state : anchor { field locked : bool; }',
   );
   rejectTarget(
-    'unity',
+    'bevy',
     'enum vs schema',
     enumVsSchema,
-    /ItemsDoorState.*collides with schema "items\.door_state"/,
-  );
-  checkCollision(
-    'unity sdk enum vs schema',
-    () => generateRuntimeSdk('unity', undefined, { hookSchemas: enumVsSchema }),
     /ItemsDoorState.*collides with schema "items\.door_state"/,
   );
   const threeOnly = generateRuntimeSdk('three', undefined, { hookSchemas: enumVsSchema })[0]!
     .content;
   assert.match(threeOnly, /export interface ItemsDoor \{\n\s+readonly state: 'open' \| 'closed';/);
   assert.match(threeOnly, /export interface ItemsDoorState \{\n\s+readonly locked: boolean;/);
-  assert.ok(emitGodotHookSchemas(enumVsSchema).join('\n').includes('class ItemsDoorState:'));
 
   const enumVsEnum = parseMod(
     'export schema door : anchor { field open_state : enum(a, b); }\nexport schema door_open : anchor { field state : enum(c, d); }',
   );
   rejectTarget(
-    'unity',
+    'bevy',
     'enum vs enum',
     enumVsEnum,
     /ItemsDoorOpenState.*collides with union field "items\.door\.open_state"/,
   );
   assert.match(emitThreeHookSchemas(enumVsEnum), /export interface ItemsDoorOpen/);
-  rejectTarget(
-    'godot',
-    'enum vs field',
-    parseMod(
-      'export schema gadget : anchor { field Kind : string; field kind : enum(alpha, beta); }',
-    ),
-    /"Kind"/,
-  );
 
-  for (const [label, schemas, unityRx, godotRx] of [
+  for (const [label, schemas, rx] of [
     [
       'camelSnake',
       parseMod('export schema item : anchor { field mode : enum(foo_bar, fooBar); }'),
       /"FooBar"/,
-      /"FOO_BAR"/,
     ],
     [
       'caseOnly',
       parseMod('export schema item : anchor { field mode : enum(open, OPEN); }'),
       /"Open"/,
-      /"OPEN"/,
     ],
-    [
-      'duplicateRaw',
-      [mkSchema('ns', 'item', [mkUnion('tier', ['alpha', 'alpha'])])],
-      /"Alpha"/,
-      /"ALPHA"/,
-    ],
-    [
-      'symbolFallback',
-      [mkSchema('ns', 'item', [mkUnion('tier', ['___', '---'])])],
-      /"Hook"/,
-      /"VALUE"/,
-    ],
+    ['duplicateRaw', [mkSchema('ns', 'item', [mkUnion('tier', ['alpha', 'alpha'])])], /"Alpha"/],
+    ['symbolFallback', [mkSchema('ns', 'item', [mkUnion('tier', ['___', '---'])])], /"Hook"/],
     [
       'protoEnum',
       [mkSchema('ns', 'item', [mkUnion('kind', ['to_string', 'toString'])])],
       /"ToString"/,
-      /"TO_STRING"/,
+    ],
+    [
+      'Rust numeric prefix',
+      [mkSchema('ns', 'item', [mkUnion('tier', ['1', 'value_1'])])],
+      /"Value1"/,
     ],
   ] as const) {
-    rejectTarget('unity', label, schemas, unityRx);
-    rejectTarget('godot', label, schemas, godotRx);
+    rejectTarget('bevy', label, schemas, rx);
   }
   rejectTarget(
-    'unity',
-    'C# numeric prefix',
-    [mkSchema('ns', 'item', [mkUnion('tier', ['1', 'value_1'])])],
-    /"Value1"/,
-  );
-  rejectTarget(
-    'godot',
-    'GD numeric prefix',
-    [mkSchema('ns', 'item', [mkUnion('tier', ['1', 'v_1'])])],
-    /"V_1"/,
-  );
-  rejectTarget(
-    'godot',
-    'GD keyword clash',
+    'bevy',
+    'Rust keyword clash',
     parseMod('export schema rule : anchor { field match : string; field match_ : string; }'),
-    /"match_"/,
+    /"r#match"/,
   );
-  rejectTarget(
-    'unity',
-    'C# SchemaId',
-    parseMod('export schema meta : anchor { field SchemaId : string; }'),
-    /"SchemaId"/,
-  );
-  rejectTarget(
-    'godot',
-    'GD SCHEMA_ID',
-    parseMod('export schema meta : anchor { field SCHEMA_ID : string; }'),
-    /"SCHEMA_ID"/,
-  );
-  const csField = parseMod('export schema door : anchor { field ItemsDoor : string; }');
-  rejectTarget('unity', 'CS0542 field', csField, /ItemsDoor.*CS0542/);
-  assert.match(emitThreeHookSchemas(csField), /readonly ItemsDoor: string;/);
-  const csClass = [mkSchema('schema', 'id', [mkStr('label')])];
-  rejectTarget('unity', 'CS0542 class', csClass, /SchemaId.*CS0542/);
-  assert.match(emitThreeHookSchemas(csClass), /export interface SchemaId/);
-
-  const parsedVec2 = parseHooksSource(
-    'ashfox 1\nmodule vector { export schema _2 : anchor { field axes : vec2 = (1, 2); } }\n',
-    'hooks/vector.ashfox',
-  );
-  const unityVec2 = generateRuntimeSdk('unity', undefined, {
-    hookSchemas: parsedVec2.unit.schemas,
-  }).find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
-  assert.match(unityVec2, /\[global::System\.Serializable\]\n\s+public sealed class Vector2/);
-  assert.match(
-    unityVec2,
-    /public global::UnityEngine\.Vector2 axes = new global::UnityEngine\.Vector2\(1\.0f, 2\.0f\);/,
-  );
-  assert.doesNotMatch(unityVec2, /public Vector2 axes/);
-  assert.doesNotMatch(unityVec2, /new Vector2\(1\.0f, 2\.0f\)/);
 
   const protoSafe = [
     mkSchema('ns', 'constructor', [mkUnion('toString', ['constructor', 'valueOf', '__proto__'])]),
@@ -565,6 +478,9 @@ const BR_SCHEMAS: readonly HookSchemaDecl[] = [
   const sdks = generateAllRuntimeSdks(undefined, { hookSchemas: protoSafe });
   assert.match(sdks.three[0]!.content, /export interface NsConstructor/);
   assert.match(sdks.three[0]!.content, /export interface NsToString/);
+  const bevyProto = sdks.bevy.find((f) => f.fileName === 'bevy/src/hooks.rs')!.content;
+  assert.match(bevyProto, /pub struct NsConstructor/);
+  assert.match(bevyProto, /pub struct NsToString/);
   rejectAll(
     'proto schema',
     [mkSchema('ns', 'to_string', [mkStr('a')]), mkSchema('ns', 'toString', [mkStr('b')])],

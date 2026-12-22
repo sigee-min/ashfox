@@ -5,7 +5,6 @@ import {
   buildChunkLodGroup,
   updateChunkLodByBounds,
 } from '../../../../packages/library/sdk/three/adapters/v185';
-import { generateRuntimeSdk } from '../../src';
 import { readRecordModule } from '../../src/project/stdlib/records';
 import { surfaceSampler } from '../../src/textures/surface/surfaceField';
 import {
@@ -56,7 +55,7 @@ for (const [z, l0, l1, fl] of [
   assert.deepEqual([lod0.visible, lod1.visible, flora.visible], [l0, l1, fl]);
 }
 
-// #3023: Shared world-space hex lattice contract across Three, Godot, Unity and surface recipes.
+// #3023: Shared world-space hex lattice contract for Three.js and surface recipes.
 const terrainSrc = readRepo('packages/library/std/world/surface/terrain.ashfox');
 for (const id of [
   'GrassTopSurface',
@@ -87,31 +86,17 @@ for (const [id, expected] of [
 }
 
 const threePom = readRepo('packages/library/sdk/three/adapters/v185/shaders/worldPom.glsl');
-const gdTerrain = readRepo(
-  'packages/library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader',
-);
-const csTerrain = generateRuntimeSdk('unity', ['m']).find(
-  (f) => f.fileName === 'AshfoxWorldTerrainArray.shader',
-)!.content;
-for (const [engine, src] of [
-  ['three', threePom],
-  ['godot', gdTerrain],
-  ['unity', csTerrain],
-] as const) {
-  assert.ok(!src.includes('ashfoxBlockBlend'), `${engine} must delete ashfoxBlockBlend`);
-  for (const sym of [
-    'ashfoxHexPlaneUv',
-    'ashfoxHexPlaneId',
-    'ashfoxHexLattice',
-    'ashfoxHexTap',
-    'ashfoxLinMul',
-    'ashfoxLinMulT',
-  ]) {
-    assert.ok(src.includes(sym), `${engine} terrain shader must use ${sym}`);
-  }
+assert.ok(!threePom.includes('ashfoxBlockBlend'), 'three must delete ashfoxBlockBlend');
+for (const sym of [
+  'ashfoxHexPlaneUv',
+  'ashfoxHexPlaneId',
+  'ashfoxHexLattice',
+  'ashfoxHexTap',
+  'ashfoxLinMul',
+  'ashfoxLinMulT',
+]) {
+  assert.ok(threePom.includes(sym), `three terrain shader must use ${sym}`);
 }
-assert.ok(gdTerrain.includes('textureGrad('), 'godot terrain uses explicit textureGrad');
-assert.ok(csTerrain.includes('SampleGrad('), 'unity terrain uses explicit SampleGrad');
 
 // Structured mineral surface replaces raw cloud fBM while preserving determinism & toroidal seams.
 {

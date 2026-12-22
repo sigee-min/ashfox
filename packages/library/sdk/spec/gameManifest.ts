@@ -3,8 +3,7 @@
  * nested semantic contract (Layer 1 spec SSOT).
  *
  * Shared by `packages/asset-build` and every engine SDK (Three.js inlines this
- * module verbatim after `wire.ts` and `playback.ts`; Godot and Unity project
- * `GAME_*_WIRE` and `GAME_WIRE_LIMITS`). Fails closed on top-level, per-kind,
+ * module verbatim after `wire.ts` and `playback.ts`). Fails closed on top-level, per-kind,
  * and nested payloads before any file is fetched.
  */
 

@@ -4,32 +4,21 @@ export const FOLIAGE_MAX_LOD = 4;
 export const FOLIAGE_CUTOFF = 0.5;
 
 /** Padded bilinear mip sampling blended in premultiplied alpha space, returning straight albedo. */
-export function foliageSampler(target: 'three' | 'godot' | 'unity'): string {
-  const unity = target === 'unity';
-  const vec = unity ? 'float' : 'vec';
-  const dx = unity ? 'ddx' : 'dFdx',
-    dy = unity ? 'ddy' : 'dFdy';
-  const blend = unity ? 'lerp' : 'mix';
-  const tex = target === 'three' ? 'map' : target === 'godot' ? 'albedo_tex' : '_MainTex';
-  const size = unity ? '_MainTex_TexelSize.zw' : `vec2(textureSize(${tex}, 0))`;
-  const fetch = unity
-    ? 'tex2Dlod(_MainTex, float4(levelUv, 0.0, level))'
-    : `textureLod(${tex}, levelUv, level)`;
+export function foliageSampler(): string {
   return `
-${unity ? 'float4 _MainTex_TexelSize;' : ''}
-${vec}4 ashfoxFoliageLevel(${vec}2 pixels, float level) {
-  ${vec}2 levelUv = pixels / ${size};
-  return ${fetch};
+vec4 ashfoxFoliageLevel(vec2 pixels, float level) {
+  vec2 levelUv = pixels / vec2(textureSize(map, 0));
+  return textureLod(map, levelUv, level);
 }
-${vec}4 ashfoxFoliageSample(${vec}2 atlasUv) {
-  ${vec}2 pixels = atlasUv * ${size};
-  float footprint = max(length(${dx}(pixels)), length(${dy}(pixels)));
+vec4 ashfoxFoliageSample(vec2 atlasUv) {
+  vec2 pixels = atlasUv * vec2(textureSize(map, 0));
+  float footprint = max(length(dFdx(pixels)), length(dFdy(pixels)));
   float lod = min(log2(max(footprint, 1.0)), ${FOLIAGE_MAX_LOD}.0);
   float lo = floor(lod);
-  ${vec}4 a = ashfoxFoliageLevel(pixels, lo);
-  ${vec}4 b = ashfoxFoliageLevel(pixels, ceil(lod));
-  float coverage = ${blend}(a.a, b.a, lod - lo);
-  ${vec}3 rgb = ${blend}(a.rgb * a.a, b.rgb * b.a, lod - lo);
-  return ${vec}4(rgb / max(coverage, 0.00001), coverage);
+  vec4 a = ashfoxFoliageLevel(pixels, lo);
+  vec4 b = ashfoxFoliageLevel(pixels, ceil(lod));
+  float coverage = mix(a.a, b.a, lod - lo);
+  vec3 rgb = mix(a.rgb * a.a, b.rgb * b.a, lod - lo);
+  return vec4(rgb / max(coverage, 0.00001), coverage);
 }`;
 }

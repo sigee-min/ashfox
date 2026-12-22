@@ -20,56 +20,15 @@ export interface PreparedHookSchema {
   readonly fields: readonly HookSchemaField[];
 }
 
-export const PRIM_TYPES: Readonly<
-  Record<
-    string,
-    {
-      readonly ts: string;
-      readonly cs: string;
-      readonly gd: string;
-      readonly gdDef: string;
-    }
-  >
-> = {
-  string: { ts: 'string', cs: 'string', gd: 'String', gdDef: '""' },
-  asset: { ts: 'AshfoxAssetRef', cs: 'string', gd: 'String', gdDef: '""' },
-  int: { ts: 'number', cs: 'int', gd: 'int', gdDef: '0' },
-  float: { ts: 'number', cs: 'float', gd: 'float', gdDef: '0.0' },
-  bool: { ts: 'boolean', cs: 'bool', gd: 'bool', gdDef: 'false' },
-  vec2: {
-    ts: 'AshfoxVec2',
-    cs: 'global::UnityEngine.Vector2',
-    gd: 'Vector2',
-    gdDef: 'Vector2.ZERO',
-  },
-  vec3: {
-    ts: 'AshfoxVec3',
-    cs: 'global::UnityEngine.Vector3',
-    gd: 'Vector3',
-    gdDef: 'Vector3.ZERO',
-  },
+export const PRIM_TYPES: Readonly<Record<string, { readonly ts: string }>> = {
+  string: { ts: 'string' },
+  asset: { ts: 'AshfoxAssetRef' },
+  int: { ts: 'number' },
+  float: { ts: 'number' },
+  bool: { ts: 'boolean' },
+  vec2: { ts: 'AshfoxVec2' },
+  vec3: { ts: 'AshfoxVec3' },
 };
-
-const CS_KEYWORDS = new Set(
-  (
-    'abstract as base bool break byte case catch char checked class const continue decimal ' +
-    'default delegate do double else enum event explicit extern false finally fixed float for ' +
-    'foreach goto if implicit in int interface internal is lock long namespace new null object ' +
-    'operator out override params private protected public readonly ref return sbyte sealed ' +
-    'short sizeof stackalloc static string struct switch this throw true try typeof uint ulong ' +
-    'unchecked unsafe ushort using virtual void volatile while'
-  ).split(' '),
-);
-
-const GD_KEYWORDS = new Set(
-  (
-    'and as assert await break breakpoint class class_name const continue elif else enum extends ' +
-    'false for func if in is match not null or pass preload return self signal static super ' +
-    'true var while yield'
-  ).split(' '),
-);
-
-const GD_RESERVED_MEMBERS = new Set(['SCHEMA_ID', 'TARGETS']);
 
 const splitWords = (raw: string): readonly string[] =>
   raw
@@ -85,21 +44,10 @@ export const toPascalCase = (raw: string): string => {
     : words.map((w) => w[0]!.toUpperCase() + w.slice(1).toLowerCase()).join('');
 };
 
-export const toScreamingSnake = (raw: string): string => {
-  const words = splitWords(raw);
-  if (words.length === 0) return 'VALUE';
-  const joined = words.map((w) => w.toUpperCase()).join('_');
-  return /^[0-9]/.test(joined) ? `V_${joined}` : joined;
-};
-
 export const toEnumMemberPascal = (raw: string): string => {
   const ident = toPascalCase(raw);
   return /^[0-9]/.test(ident) ? `Value${ident}` : ident;
 };
-
-export const safeCsField = (name: string): string => (CS_KEYWORDS.has(name) ? `@${name}` : name);
-
-export const safeGdField = (name: string): string => (GD_KEYWORDS.has(name) ? `${name}_` : name);
 
 export const escapeSingle = (value: string): string =>
   value.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
@@ -188,87 +136,70 @@ const validateCommonFieldNames = (
   }
 };
 
-const validateTargetSchema = (
-  target: 'unity' | 'godot',
+const RUST_KEYWORDS = new Set(
+  (
+    'as async await break const continue crate dyn else enum extern false fn for if impl in ' +
+    'let loop match mod move mut pub ref return self Self static struct super trait true type ' +
+    'unsafe use where while abstract become box do final macro override priv try typeof unsized ' +
+    'virtual yield'
+  ).split(' '),
+);
+
+const toSnakeCase = (raw: string): string => {
+  const words = splitWords(raw);
+  if (words.length === 0) return 'value';
+  const joined = words.map((w) => w.toLowerCase()).join('_');
+  return /^[0-9]/.test(joined) ? `v_${joined}` : joined;
+};
+
+export const safeRustField = (name: string): string => {
+  const snake = toSnakeCase(name);
+  return RUST_KEYWORDS.has(snake) ? `r#${snake}` : snake;
+};
+
+const validateBevySchema = (
   schema: HookSchemaDecl,
   typeName: string,
   fields: readonly HookSchemaField[],
   namespaceTypes: Map<string, string>,
 ): void => {
-  const isUnity = target === 'unity';
-  const reserved = isUnity ? new Set(['SchemaId']) : GD_RESERVED_MEMBERS;
   const fieldIds = new Map<string, string>();
   for (const field of fields) {
-    const pointer = `${schema.id}.${field.name}`;
-    const id = isUnity ? field.name : safeGdField(field.name);
-    if (reserved.has(id)) {
-      collisionError(
-        field.span,
-        pointer,
-        'a field name not reserved by generated schema classes',
-        `"${id}" which collides with generated constant "${id}"`,
-        'Rename the field so it does not collide with generated schema metadata.',
-      );
-    }
-    if (isUnity && id === typeName) {
-      collisionError(
-        field.span,
-        pointer,
-        `a field name distinct from enclosing Unity class "${typeName}"`,
-        `"${id}" which collides with enclosing class "${typeName}" (CS0542)`,
-        'Rename the field or schema so the field name does not match its enclosing class.',
-      );
-    }
+    const id = safeRustField(field.name);
     const prev = fieldIds.get(id);
-    if (!isUnity && prev !== undefined) {
+    if (prev !== undefined) {
       collisionError(
         field.span,
-        pointer,
-        `a unique generated field identifier within schema "${schema.id}"`,
+        `${schema.id}.${field.name}`,
+        `a unique generated Rust field identifier within schema "${schema.id}"`,
         `"${id}" which collides with field "${prev}"`,
-        'Rename one of the fields so their escaped target identifiers differ.',
+        'Rename one of the fields so their snake_case Rust identifiers differ.',
       );
     }
     fieldIds.set(id, field.name);
   }
-  const enumScope = isUnity ? namespaceTypes : new Map<string, string>();
-  const formatMember = isUnity ? toEnumMemberPascal : toScreamingSnake;
   for (const field of fields) {
     if (field.type.kind !== 'union') continue;
-    const pointer = `${schema.id}.${field.name}`;
-    const enumName = isUnity ? `${typeName}${toPascalCase(field.name)}` : toPascalCase(field.name);
-    const prevEnum = enumScope.get(enumName);
+    const enumName = `${typeName}${toPascalCase(field.name)}`;
+    const prevEnum = namespaceTypes.get(enumName);
     if (prevEnum !== undefined) {
-      const scopeHint = isUnity
-        ? 'a unique generated hook enum type name'
-        : `a unique generated union enum type name within schema "${schema.id}"`;
       collisionError(
         field.span,
-        pointer,
-        scopeHint,
+        `${schema.id}.${field.name}`,
+        'a unique generated Rust hook enum type name',
         `"${enumName}" which collides with ${prevEnum}`,
-        'Rename the schema or union field so their generated PascalCase type names differ.',
+        'Rename the schema or union field so their generated PascalCase Rust type names differ.',
       );
     }
-    const collidingField = fieldIds.get(enumName);
-    if (collidingField !== undefined) {
-      collisionError(
-        field.span,
-        pointer,
-        `a generated union enum type name distinct from schema fields in "${schema.id}"`,
-        `"${enumName}" which collides with field "${collidingField}"`,
-        'Rename the union field or colliding field so their generated identifiers differ.',
-      );
-    }
-    enumScope.set(enumName, `union field "${schema.id}.${field.name}"`);
-    validateEnumMembers(schema.id, field, formatMember);
+    namespaceTypes.set(enumName, `union field "${schema.id}.${field.name}"`);
+    validateEnumMembers(schema.id, field, toEnumMemberPascal);
   }
 };
 
 /**
- * Canonical SSOT validator and planner for hook schema SDK generation across Three.js, Unity,
- * and Godot. Validates only the identifiers actually emitted by `target` and rejects collisions
- * with a source-owned diagnostic before any code is emitted.
+ * Canonical SSOT validator and planner for hook schema SDK generation. Validates only the
+ * identifiers actually emitted by `target` and rejects collisions with a source-owned diagnostic
+ * before any code is emitted.
  */
 export const prepareHookSchemas = (
   target: SdkTarget,
@@ -293,15 +224,6 @@ export const prepareHookSchemas = (
         'Rename the schema so its PascalCase type name does not match a built-in SDK type.',
       );
     }
-    if (target === 'unity' && typeName === 'SchemaId') {
-      collisionError(
-        schema.span,
-        schema.id,
-        'a generated Unity schema class name distinct from generated constant "SchemaId"',
-        `"${typeName}" which collides with generated constant "SchemaId" (CS0542)`,
-        'Rename the schema or namespace so its PascalCase class name is not "SchemaId".',
-      );
-    }
     const prevOwner = namespaceTypes.get(typeName);
     if (prevOwner !== undefined) {
       collisionError(
@@ -318,7 +240,7 @@ export const prepareHookSchemas = (
   return resolved.map(({ schema, typeName }) => {
     const fields = sortedFields(schema.fields);
     validateCommonFieldNames(schema, fields);
-    if (target !== 'three') validateTargetSchema(target, schema, typeName, fields, namespaceTypes);
+    if (target === 'bevy') validateBevySchema(schema, typeName, fields, namespaceTypes);
     return { schema, typeName, fields };
   });
 };

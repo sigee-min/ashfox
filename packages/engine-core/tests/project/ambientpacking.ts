@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { generateRuntimeSdk } from '../../src';
 import { WORLD_AMBIENT_TUNING as tuning } from '../../../library/sdk/spec/ambient';
 import {
   readWorldManifest,
@@ -9,22 +8,6 @@ import {
 import { createWorldParticlesController } from '../../../library/sdk/three/adapters/v185';
 import { ALL_STD_PRESETS } from '../support/worldparticles';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
-
-const runtime = generateRuntimeSdk('godot').find(
-  (f) => f.fileName === 'ashfox_runtime.gd',
-)!.content;
-const unity = generateRuntimeSdk('unity@v6')
-  .map((f) => f.content)
-  .join('\n');
-assert.ok(unity.includes(JSON.stringify(JSON.stringify(tuning))));
-assert.match(unity, /Mathf.Sqrt\(area \/ tuning.volumeAreaM2\)/);
-assert.match(unity, /Mathf.FloorToInt\(Mathf.Clamp\(demand, 1f, cap\) \+ 0.5f\)/);
-assert.match(unity, /RecordError\(list\[i\], WeatherPreset,/);
-assert.match(runtime, /err = _weather_error\(state\)/);
-assert.match(
-  runtime,
-  /func _dispose_ambient\(\)[\s\S]*?_vfx_presets = \{\}\s+_weather_effects.clear\(\)/,
-);
 
 const rain = { preset: 'rain', precipPreset: 'rain' };
 for (const row of [rain, { ...rain, precipKind: null }, { ...rain, precipKind: 'hail' }]) {
@@ -70,9 +53,3 @@ for (const shape of ['box', 'surface'] as const) {
   check({ ...box, max: [256, 1, 256] }, 5 * tuning.volumeScaleMax);
   check({ ...box, max: [256, 1, 256], rateScale: 1000 }, tuning.volumeParticleCap);
 }
-const hot = runtime.slice(
-  runtime.indexOf('func _ambient_streams('),
-  runtime.indexOf('func ambient_stats('),
-);
-assert.ok(hot.includes('func update_ambient('));
-assert.doesNotMatch(hot, /\.keys\(\)|\.values\(\)|\{\}|\[\]|_vfx_stats =/);

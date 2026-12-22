@@ -27,7 +27,7 @@ export const ASHFOX_WATER_COMPOSITE_LAYER = 2;
 
 /**
  * Single cross-engine tuning authority for water look, flow, and restrained foam
- * across Three.js GLSL, Unity HLSL, Godot GDShader, glTF water look, and landing viewer.
+ * across Three.js GLSL, glTF water look, and landing viewer.
  */
 const WATER_TUNING_DATA = {
   defaultFlowSpeed: 1.0,
@@ -170,7 +170,7 @@ export function waterShaderValues(t: WaterTuningSpec = WORLD_WATER_TUNING) {
 
 export type WaterShaderKey = keyof ReturnType<typeof waterShaderValues>;
 
-/** Shared tint and block-light range derivations for Three, Godot and Unity light-bake shaders. */
+/** Shared tint and block-light range derivations for light-bake shaders. */
 export function deriveLightBakeRanges(bake: WorldLightBakeSpec) {
   const tintTop = Math.max(0, bake.tintLevels - 1);
   const blockRange = Math.max(1, bake.blockLightLevels * bake.blockLightSubdivisions);

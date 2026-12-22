@@ -6,41 +6,51 @@ const { collectDirectoryFiles } = require('./index');
 
 const STANDARD_FLORA_CATALOG = 'library/std/sprite/flora/catalog.ashfox';
 const STD_IMPORT_RE = /\bimport\s+"(std\/[a-z][a-z0-9_]*(?:\/[a-z][a-z0-9_]*){1,3})"/gu;
+const BEVY_EMITTER_PATH = 'packages/engine-core/src/sdk/bevy/index.ts';
 
-const SDK_TEXT_EXTENSIONS = Object.freeze([
-  '.glsl',
-  '.hlsl',
-  '.shader',
-  '.gdshader',
-  '.gdshaderinc',
-  '.cs',
-  '.gd',
-]);
+const SDK_TEXT_EXTENSIONS = Object.freeze(['.glsl']);
 const SDK_BUNDLE_EXTENSIONS = Object.freeze(['.ts', ...SDK_TEXT_EXTENSIONS]);
-const SDK_TEXT_LOADERS = Object.freeze({
-  '.glsl': 'text',
-  '.hlsl': 'text',
-  '.shader': 'text',
-  '.gdshader': 'text',
-  '.gdshaderinc': 'text',
-  '.cs': 'text',
-  '.gd': 'text',
-});
+const SDK_TEXT_LOADERS = Object.freeze({ '.glsl': 'text' });
+const PUBLIC_SDK_DIRS = Object.freeze(['content', 'language', 'shader-core', 'spec', 'three']);
 
 const readText = (filename) => fs.readFileSync(filename, 'utf8').replace(/\r\n/g, '\n');
 
-/** Collects raw source files under `<repoRoot>/packages/library/sdk/<target>/v<major>/**` as normalized text. */
+const readBevyAllowlist = (repoRoot) => {
+  const source = readText(path.join(repoRoot, BEVY_EMITTER_PATH));
+  const match = /BEVY_WORKSPACE_FILES[^=]*=\s*Object\.freeze\(\[([\s\S]*?)\]\);/u.exec(source);
+  if (!match) {
+    throw new Error(`Missing BEVY_WORKSPACE_FILES allowlist in ${BEVY_EMITTER_PATH}`);
+  }
+  return [...match[1].matchAll(/'([^']+)'/gu)].map((m) => m[1]);
+};
+
+/** Collects raw source files under the public SDK trees (`content`, `language`, `shader-core`, `spec`, `three`). */
 const loadSdkLibraryBundle = (repoRoot) => {
   const sdkRoot = path.join(repoRoot, 'packages/library/sdk');
   const entries = {};
   if (!fs.existsSync(sdkRoot)) return entries;
-  for (const { relative, fullPath } of collectDirectoryFiles(sdkRoot, {
-    extensions: SDK_BUNDLE_EXTENSIONS,
-  })) {
-    const key = relative.replace(/\\/g, '/');
-    entries[key] = readText(fullPath);
+  for (const dirName of PUBLIC_SDK_DIRS) {
+    const dir = path.join(sdkRoot, dirName);
+    if (!fs.existsSync(dir)) continue;
+    for (const { relative, fullPath } of collectDirectoryFiles(dir, {
+      extensions: SDK_BUNDLE_EXTENSIONS,
+    })) {
+      entries[`${dirName}/${relative.replace(/\\/g, '/')}`] = readText(fullPath);
+    }
   }
   return entries;
+};
+
+const addBevyAllowlist = (repoRoot, entries) => {
+  const bevyRoot = path.join(repoRoot, 'packages/library/sdk/bevy');
+  if (!fs.existsSync(bevyRoot)) return;
+  for (const rel of readBevyAllowlist(repoRoot)) {
+    const fullPath = path.join(bevyRoot, rel);
+    if (!fs.existsSync(fullPath)) {
+      throw new Error(`Missing allowlisted Bevy SDK file: packages/library/sdk/bevy/${rel}`);
+    }
+    entries[`bevy/${rel}`] = readText(fullPath);
+  }
 };
 
 const addStdClosure = (repoRoot, entries, initialKey) => {
@@ -57,10 +67,10 @@ const addStdClosure = (repoRoot, entries, initialKey) => {
   }
 };
 
-// Keep SDK discovery scoped to the SDK tree. The engine also needs the canonical
-// std flora catalog (22 tiles) and its imported std material module.
-const loadEmbeddedLibraryBundle = (repoRoot) => {
+/** Distribution bundle for CLI and runtime packages: public SDKs, allowlisted Bevy workspace, and std flora. */
+const loadPublishedLibraryBundle = (repoRoot) => {
   const entries = loadSdkLibraryBundle(repoRoot);
+  addBevyAllowlist(repoRoot, entries);
   addStdClosure(repoRoot, entries, STANDARD_FLORA_CATALOG);
   return entries;
 };
@@ -75,7 +85,7 @@ const registerSdkTextExtensions = (repoRoot) => {
     }
   }
   if (!globalThis.ASHFOX_SDK_LIBRARY && repoRoot) {
-    globalThis.ASHFOX_SDK_LIBRARY = loadEmbeddedLibraryBundle(repoRoot);
+    globalThis.ASHFOX_SDK_LIBRARY = loadPublishedLibraryBundle(repoRoot);
   }
 };
 
@@ -83,6 +93,6 @@ module.exports = Object.freeze({
   SDK_TEXT_EXTENSIONS,
   SDK_TEXT_LOADERS,
   loadSdkLibraryBundle,
-  loadEmbeddedLibraryBundle,
+  loadPublishedLibraryBundle,
   registerSdkTextExtensions,
 });

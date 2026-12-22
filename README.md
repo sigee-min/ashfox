@@ -15,11 +15,11 @@ Author models, buildings, sprites, VFX, and stereo sound effects in unified `ash
 
 | Domain | Authored in `.ashfox` | Compiled Outputs |
 | --- | --- | --- |
-| **Model** | Articulated skeletons, PBR surfaces, `taper`/`wedge`/`cylinder` geometry, procedural motions, `.hooks.json` anchors & colliders | `GLB` (`MSFT_lod` LOD0–2), `Three.js / Unity / Godot SDK`, `Minecraft` (`java_block`, `geckolib5`, `bedrock`) |
-| **Structure** | Parametric block-grid buildings, modular interiors, roofs, cutaway views, zone & light metadata | `GLB` (`MSFT_lod` + `.structure.json`), `Three.js / Unity / Godot SDK`, `Minecraft` (`.nbt`) |
-| **Sprite & Tile** | Pixel items, 9-slice UI panels, seamless terrain tiles, OKLCH hue-shifted ramps & normal maps | `PNG` (1× & tiled inspect sheets), `Three.js / Unity / Godot SDK`, `Minecraft` (`minecraft_java` resource pack) |
-| **VFX** | Geometric primitives, voxel burst emitters, additive blend strips, dissolve flipbooks | `GLB` (`KHR_materials_unlit` + frame cues), `Three.js / Unity / Godot SDK`, `Minecraft` |
-| **Sound** | Multi-voice true-stereo DSP synthesis, foley/impact/creature/UI/ambient presets, gapless loops | `WAV/OGG` (built-in Vorbis encoder), `Three.js / Unity / Godot SDK`, `Minecraft` (sound events) |
+| **Model** | Articulated skeletons, PBR surfaces, `taper`/`wedge`/`cylinder` geometry, procedural motions, `.hooks.json` anchors & colliders | `GLB` (`MSFT_lod` LOD0–2), `Three.js / Bevy 0.20.1 SDK`, `Minecraft` (`java_block`, `geckolib5`, `bedrock`) |
+| **Structure** | Parametric block-grid buildings, modular interiors, roofs, cutaway views, zone & light metadata | `GLB` (`MSFT_lod` + `.structure.json`), `Three.js / Bevy 0.20.1 SDK`, `Minecraft` (`.nbt`) |
+| **Sprite & Tile** | Pixel items, 9-slice UI panels, seamless terrain tiles, OKLCH hue-shifted ramps & normal maps | `PNG` (1× & tiled inspect sheets), `Three.js / Bevy 0.20.1 SDK`, `Minecraft` (`minecraft_java` resource pack) |
+| **VFX** | Geometric primitives, voxel burst emitters, additive blend strips, dissolve flipbooks | `GLB` (`KHR_materials_unlit` + frame cues), `Three.js / Bevy 0.20.1 SDK`, `Minecraft` |
+| **Sound** | Multi-voice true-stereo DSP synthesis, foley/impact/creature/UI/ambient presets, gapless loops | `WAV/OGG` (built-in Vorbis encoder), `Three.js / Bevy 0.20.1 SDK`, `Minecraft` (sound events) |
 
 ## 60-Second Quick Start
 
@@ -39,7 +39,7 @@ npx --no-install ashfox check assets/.ashfoxworkspace.mjs
 npx --no-install ashfox build assets/.ashfoxworkspace.mjs --sdk three --json
 ```
 
-See the [CLI Reference](https://ashfox.io/docs/guides/cli/), [Runtime SDKs guide](docs/guides/sdk.md), [Install guide](docs/guides/install.md), and [Agent workflow](docs/guides/agent-workflow.md) for live watch mode (`ashfox dev`), headless previews (`ashfox render`), and Unity/Godot/Minecraft delivery.
+See the [CLI Reference](https://ashfox.io/docs/guides/cli/), [Runtime SDKs guide](docs/guides/sdk.md), [Install guide](docs/guides/install.md), and [Agent workflow](docs/guides/agent-workflow.md) for live watch mode (`ashfox dev`), headless previews (`ashfox render`), and Bevy 0.20.1 / Minecraft delivery.
 
 ## Why Ashfox
 

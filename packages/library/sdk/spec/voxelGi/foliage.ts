@@ -1,6 +1,6 @@
 /**
  * Canonical connected-canopy volume shading, wind deformation and backlit transmission rules
- * shared by worldLeafBlocks.ts, foliageBatch.ts, Three.js, Godot 4 and Unity 6.
+ * shared by worldLeafBlocks.ts, foliageBatch.ts, Three.js and Bevy 0.20.1.
  */
 import { VOXEL_GI_DIRS6 } from './constants';
 
@@ -100,7 +100,7 @@ export const blendVolumeNormal = (
     : normVec3(bx, by, bz);
 };
 
-/** Thickness-attenuated warm backlit transmission shared across Three, Godot and Unity. */
+/** Thickness-attenuated warm backlit transmission. */
 export const evalCanopyTransmission = (
   normal: readonly [number, number, number],
   viewDir: readonly [number, number, number],

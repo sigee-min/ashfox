@@ -116,23 +116,9 @@ All 4 uniforms have 0 reads across all 31 Three.js shader files and no dynamic/r
 
 Note: `uAshfoxSunElevation` is declared in `worldPom.glsl:112` and read in linked consumer `atlasPom.glsl:170`. `uAshfoxRayMaxReach` is declared in `voxelDda.glsl:13` and read in linked consumers `post.glsl` and `screenLighting.glsl`.
 
-### Newly Surfaced Godot Bindings in `#3607` (Owner `F` / `#3508`, Boundary with `#3445`; Not Removed Here)
+### Retired Native Shader Bindings
 
-| Shader Declaration | Uniform | Disposition | Basis |
-| --- | --- | --- | --- |
-| [terrain_inputs.glsl](../../packages/library/sdk/godot/adapters/v4/shaders/terrain_inputs.glsl#L16) | `macro_scales` | `remove_dead` | 0 reads in self or 5 linked shaders; 0 host refs; no injection marker |
-| [ashfox_crowd_skin.gdshader](../../packages/library/sdk/godot/adapters/v4/shaders/ashfox_crowd_skin.gdshader#L9) | `u_alpha_cutoff` | `verify_reachability` | Unexpanded host injection marker (`runtime_nodes.gd` appends read at runtime) |
-| [ashfox_crowd_skin.gdshader](../../packages/library/sdk/godot/adapters/v4/shaders/ashfox_crowd_skin.gdshader#L13) | `uAshfoxRainIntensity` | `verify_reachability` | Unexpanded host injection marker; unlinked same-name refs do not prove liveness |
-| [ashfox_crowd_skin.gdshader](../../packages/library/sdk/godot/adapters/v4/shaders/ashfox_crowd_skin.gdshader#L15) | `uAshfoxPuddleCoverage` | `verify_reachability` | Unexpanded host injection marker; unlinked same-name refs do not prove liveness |
-| [ashfox_crowd_skin.gdshader](../../packages/library/sdk/godot/adapters/v4/shaders/ashfox_crowd_skin.gdshader#L16) | `uAshfoxRippleTime` | `verify_reachability` | Unexpanded host injection marker; unlinked same-name refs do not prove liveness |
-| [ashfox_world_foliage.gdshader](../../packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_foliage.gdshader#L4) | `albedo_tex` | `verify_reachability` | Unexpanded `// @ashfox:foliage` marker (`spec/foliage.ts` injects read) |
-| [ashfox_world_foliage.gdshader](../../packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_foliage.gdshader#L42) | `uAshfoxRainIntensity` | `verify_reachability` | Unexpanded host injection marker; unlinked same-name refs do not prove liveness |
-| [ashfox_world_foliage.gdshader](../../packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_foliage.gdshader#L44) | `uAshfoxPuddleCoverage` | `verify_reachability` | Unexpanded host injection marker; unlinked same-name refs do not prove liveness |
-| [ashfox_world_foliage.gdshader](../../packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_foliage.gdshader#L45) | `uAshfoxRippleTime` | `verify_reachability` | Unexpanded host injection marker; unlinked same-name refs do not prove liveness |
-| [ashfox_world_scatter.gdshader](../../packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_scatter.gdshader#L32) | `actor_alpha_cutoff` | `verify_reachability` | Unexpanded host injection marker (`adapter_v4.gd` patches read at runtime) |
-| [ashfox_world_scatter.gdshader](../../packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_scatter.gdshader#L33) | `actor_alpha_hash_scale` | `verify_reachability` | Unexpanded host injection marker (`adapter_v4.gd` patches read at runtime) |
-| [ashfox_world_water.gdshader](../../packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader#L36) | `uAshfoxPuddleCoverage` | `verify_reachability` | 0 reads in self or linked `water_fragment.glsl`; unexpanded host injection marker |
-| [light_bake.glsl](../../packages/library/sdk/godot/adapters/v4/shaders/light_bake.glsl#L18) | `point_faces` | `verify_reachability` | Unexpanded `// @face-samples` marker (`nativeTuning.ts` emits reads) |
+The 13 legacy shader bindings previously surfaced in `#3607` were removed along with their retired SDK trees in `#3445`.
 
 ### Unconsumed Wire Fields (`provenance: "unconsumed_wire"`, `disposition: "remove_dead"`, owner `B2` / `#3597`)
 

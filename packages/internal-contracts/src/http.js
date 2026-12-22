@@ -11,9 +11,7 @@ const escapeHtml = (value) =>
 const MIME_BY_EXT = Object.freeze({
   '.ashfox': 'text/plain; charset=utf-8',
   '.bin': 'application/octet-stream',
-  '.cs': 'text/plain; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
-  '.gd': 'text/plain; charset=utf-8',
   '.gif': 'image/gif',
   '.glb': 'model/gltf-binary',
   '.gltf': 'model/gltf+json; charset=utf-8',

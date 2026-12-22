@@ -180,7 +180,7 @@ vec3 ashfoxTerrainTangentNormal(vec2 uv, float layer, vec2 gradX, vec2 gradY, ve
   #define ASHFOX_POM_MAX_REFINE 3
 #endif
 
-// Fast local mip-0 height fetch using hardware textureLod cache (matches Godot/Unity).
+// Fast local mip-0 height fetch using hardware textureLod cache.
 float ashfoxFastPomFetch(vec2 uv, int layerIdx, ivec2 texSize) {
 #if defined(ASHFOX_ATLAS_COUNT) || defined(ASHFOX_ATLAS_POM)
   return ashfoxPomFetch(uv, float(layerIdx));

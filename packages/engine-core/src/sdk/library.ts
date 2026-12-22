@@ -1,5 +1,3 @@
-import type { SdkMajor, SdkTarget } from './contract';
-
 declare global {
   // SDK sources and native flora files injected by the build or test host.
   var ASHFOX_SDK_LIBRARY: Readonly<Record<string, string>> | undefined;
@@ -27,15 +25,12 @@ export const readEmbeddedSource = (key: string): string => {
 const normalizeRelative = (relativePath: string): string => relativePath.replace(/^\/+/, '');
 
 /** Reads a version-agnostic Layer 2 runtime module under `packages/library/sdk/<target>/core/`. */
-export const readSdkCoreFile = (target: SdkTarget, relativePath: string): string =>
+export const readSdkCoreFile = (target: string, relativePath: string): string =>
   readEmbeddedSource(`${target}/core/${normalizeRelative(relativePath)}`);
 
 /** Reads a Layer 3 engine-version adapter file under `packages/library/sdk/<target>/adapters/<major>/`. */
-export const readSdkAdapterFile = <T extends SdkTarget>(
-  target: T,
-  major: SdkMajor<T>,
-  relativePath: string,
-): string => readEmbeddedSource(`${target}/adapters/${major}/${normalizeRelative(relativePath)}`);
+export const readSdkAdapterFile = (target: string, major: string, relativePath: string): string =>
+  readEmbeddedSource(`${target}/adapters/${major}/${normalizeRelative(relativePath)}`);
 
 /** Reads a host-neutral `packages/library/sdk/spec/` module that generators project into every engine SDK. */
 export const readSdkSpecFile = (relativePath: string): string =>

@@ -83,7 +83,7 @@ local files + package manifest + virtual stdlib + selected package entry
   -> rig/skeleton/socket/surface binding and deterministic motion bake
   -> concrete scene, PBR textures, colliders, expressions, and baked clips
   -> independent canonical and target validation
-  -> unified export formatting (glTF/GLB, Minecraft, Godot, hook bindings)
+  -> unified export formatting (glTF/GLB, Minecraft, Three.js, Bevy 0.20.1, hook bindings)
   -> CLI capture, review evidence, and game delivery artifacts
 ```
 
