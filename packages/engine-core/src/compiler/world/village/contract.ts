@@ -56,7 +56,6 @@ export type StreetObstacleShape =
     };
 
 export interface VillageTerrainEnv {
-  readonly curbHeightM?: number;
   readonly hasSidewalks?: boolean;
   readonly roadEdge?: SettlementTheme['road']['edge'];
   readonly chunkSize: number;

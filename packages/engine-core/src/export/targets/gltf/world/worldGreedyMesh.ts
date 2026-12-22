@@ -12,7 +12,7 @@ import {
 } from './worldGreedyFace';
 import { blockLightReaches } from './worldBlockLight';
 import type { LightBakeField } from './worldLightBake';
-import { prepareStreetEdgePlan } from './worldStreetEdge';
+import { prepareStreetEdgePlan, resolveTopFaceEdgeWord } from './worldStreetEdge';
 
 export const terrainMaxRun = (vol: ChunkVoxelVolume): number =>
   Math.max(1, Math.floor(255 / vol.stepM));
@@ -128,6 +128,7 @@ const writeFaceMaskSlot = (
   cx: number,
   ly: number,
   cz: number,
+  streetEdge?: NonNullable<ChunkVoxelVolume['streetEdge']>,
 ): void => {
   const layer = getLayerLocal(ctx.vol, cx, ly, cz);
   ctx.mask[slot] = packFaceMergeKey(
@@ -140,7 +141,11 @@ const writeFaceMaskSlot = (
     ctx.aoSteps,
     ctx.field,
   );
-  ctx.edgeMask[slot] = ctx.classify(cx, ly, cz, layer);
+  const rawEdge = ctx.classify(cx, ly, cz, layer);
+  ctx.edgeMask[slot] =
+    ctx.faceIdx === 0
+      ? resolveTopFaceEdgeWord(ctx.vol, streetEdge, cx, ly, cz, layer, rawEdge)
+      : rawEdge;
   if (ctx.light && ctx.lightMask) {
     ctx.lightMask[slot] = packFaceLightMergeKey(ctx.light, cx, ly, cz, ctx.faceIdx, slot);
   }
@@ -159,7 +164,7 @@ const fillVerticalSliceMask = (
   wy: number,
   bit: number,
   upFace: boolean,
-  replaced?: ReadonlyMap<number, number>,
+  streetEdge?: NonNullable<ChunkVoxelVolume['streetEdge']>,
   deferred?: DeferredTopCell[],
 ): boolean => {
   const { vol, mask } = ctx;
@@ -177,19 +182,27 @@ const fillVerticalSliceMask = (
       ) {
         continue;
       }
-      if (upFace && deferred && replaced?.get(cz * n + cx) === ly) {
+      if (upFace && deferred && streetEdge?.replaced.get(cz * n + cx) === ly) {
         const layer = getLayerLocal(vol, cx, ly, cz);
         deferred.push({
           cx,
           cz,
           key: packFaceMergeKey(vol, cx, ly, cz, 0, layer, ctx.aoSteps, ctx.field),
-          edgeWord: ctx.classify(cx, ly, cz, layer),
+          edgeWord: resolveTopFaceEdgeWord(
+            vol,
+            streetEdge,
+            cx,
+            ly,
+            cz,
+            layer,
+            ctx.classify(cx, ly, cz, layer),
+          ),
         });
         any = true;
         continue;
       }
       const slot = (upFace ? n - 1 - cz : cz) * n + cx;
-      writeFaceMaskSlot(ctx, slot, cx, ly, cz);
+      writeFaceMaskSlot(ctx, slot, cx, ly, cz, upFace ? streetEdge : undefined);
       any = true;
     }
   }
@@ -214,8 +227,7 @@ const emitVerticalBitboardFaces = (
   const ctx = createSliceMaskContext(vol, n * n, faceIdx, aoSteps, hasWater, field, light);
   const deferred: DeferredTopCell[] | undefined = upFace && streetEdge ? [] : undefined;
   for (let ly = 0; ly < vol.height; ly += 1) {
-    if (!fillVerticalSliceMask(ctx, ly, ly >>> 5, ly & 31, upFace, streetEdge?.replaced, deferred))
-      continue;
+    if (!fillVerticalSliceMask(ctx, ly, ly >>> 5, ly & 31, upFace, streetEdge, deferred)) continue;
     greedyMergeSlice2D(
       ctx.mask,
       ctx.edgeMask,

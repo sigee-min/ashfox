@@ -1857,6 +1857,177 @@ const collectPlazas = (
   return plazas;
 };
 
+const isValidUpwardFan = (ring: readonly Point2d[]): boolean => {
+  if (ring.length < 3) return false;
+  const origin = ring[0]!;
+  for (let i = 1; i < ring.length - 1; i += 1) {
+    const a = ring[i]!;
+    const b = ring[i + 1]!;
+    const cross = (a[0] - origin[0]) * (b[1] - origin[1]) - (a[1] - origin[1]) * (b[0] - origin[0]);
+    if (cross > 1e-6) return false;
+  }
+  return true;
+};
+
+const rotateToValidFan = (
+  ring: readonly Point2d[],
+  riserMask: number,
+): { readonly ring: Point2d[]; readonly riserMask: number } | null => {
+  const n = ring.length;
+  for (let shift = 0; shift < n; shift += 1) {
+    const rotated = shift === 0 ? [...ring] : [...ring.slice(shift), ...ring.slice(0, shift)];
+    if (!isValidUpwardFan(rotated)) continue;
+    const rotatedMask =
+      shift === 0 || riserMask === 0
+        ? riserMask
+        : ((riserMask >>> shift) | (riserMask << (n - shift))) & ((1 << n) - 1);
+    return { ring: rotated, riserMask: rotatedMask };
+  }
+  return null;
+};
+
+const latticeVertexKey = (x: number, z: number): number => x * 32 + z;
+const directedEdgeKey = (ax: number, az: number, bx: number, bz: number): number =>
+  latticeVertexKey(ax, az) * 1024 + latticeVertexKey(bx, bz);
+
+const buildEdgeOwners = (
+  pieces: readonly StreetSectionPiece[],
+  indices: readonly number[],
+): Map<number, number> => {
+  const owners = new Map<number, number>();
+  for (const pieceIndex of indices) {
+    const pts = pieces[pieceIndex]!.pts;
+    const count = pts.length / 2;
+    for (let i = 0; i < count; i += 1) {
+      const next = (i + 1) % count;
+      owners.set(
+        directedEdgeKey(pts[i * 2]!, pts[i * 2 + 1]!, pts[next * 2]!, pts[next * 2 + 1]!),
+        pieceIndex,
+      );
+    }
+  }
+  return owners;
+};
+
+const findTJunctionVertex = (
+  a: Point2d,
+  b: Point2d,
+  pieceIndex: number,
+  vertices: readonly Point2d[],
+  ownKeys: ReadonlySet<number>,
+  edgeOwners: ReadonlyMap<number, number>,
+): Point2d | null => {
+  const dx = b[0] - a[0];
+  const dz = b[1] - a[1];
+  const len2 = dx * dx + dz * dz;
+  if (len2 < 1e-4) return null;
+  const len = Math.sqrt(len2);
+  // Only split `a -> b` when two distinct neighboring pieces meet at `v` (`b -> v`, `v -> a`),
+  // strictly outside the edge in upward orientation (`dx * vz - dz * vx > 0`), filling a hole.
+  for (const v of vertices) {
+    if (ownKeys.has(latticeVertexKey(v[0], v[1]))) continue;
+    const startOwner = edgeOwners.get(directedEdgeKey(b[0], b[1], v[0], v[1]));
+    const endOwner = edgeOwners.get(directedEdgeKey(v[0], v[1], a[0], a[1]));
+    if (
+      startOwner === undefined ||
+      endOwner === undefined ||
+      startOwner === endOwner ||
+      startOwner === pieceIndex ||
+      endOwner === pieceIndex
+    ) {
+      continue;
+    }
+    const t = ((v[0] - a[0]) * dx + (v[1] - a[1]) * dz) / len2;
+    const cross = dx * (v[1] - a[1]) - dz * (v[0] - a[0]);
+    if (t > 1e-4 && t < 1 - 1e-4 && cross > 0 && cross / len <= 0.75) return v;
+  }
+  return null;
+};
+
+const insertEdgeTJunctions = (
+  piece: StreetSectionPiece,
+  pieceIndex: number,
+  vertices: readonly Point2d[],
+  edgeOwners: ReadonlyMap<number, number>,
+): StreetSectionPiece => {
+  const count = piece.pts.length / 2;
+  const ring: Point2d[] = [];
+  const ownKeys = new Set<number>();
+  for (let i = 0; i < count; i += 1) {
+    const x = piece.pts[i * 2]!;
+    const z = piece.pts[i * 2 + 1]!;
+    ring.push([x, z]);
+    ownKeys.add(latticeVertexKey(x, z));
+  }
+  const nextRing: Point2d[] = [];
+  let nextRiser = 0;
+  let changed = false;
+  const riserMask = piece.riserMask ?? 0;
+  for (let i = 0; i < count; i += 1) {
+    const a = ring[i]!;
+    const hasRiser = (riserMask & (1 << i)) !== 0;
+    if (hasRiser) nextRiser |= 1 << nextRing.length;
+    nextRing.push(a);
+    const split = findTJunctionVertex(
+      a,
+      ring[(i + 1) % count]!,
+      pieceIndex,
+      vertices,
+      ownKeys,
+      edgeOwners,
+    );
+    if (!split) continue;
+    if (hasRiser) nextRiser |= 1 << nextRing.length;
+    nextRing.push(split);
+    ownKeys.add(latticeVertexKey(split[0], split[1]));
+    changed = true;
+  }
+  if (!changed) return piece;
+  const fanned = rotateToValidFan(nextRing, nextRiser);
+  if (!fanned) return piece;
+  const pts = fanned.ring.flatMap(([x, z]) => [x, z]);
+  return riserMask > 0
+    ? { pts, tile: piece.tile, curbH: piece.curbH, edge: piece.edge, riserMask: fanned.riserMask }
+    : { pts, tile: piece.tile, curbH: piece.curbH, edge: piece.edge };
+};
+
+/**
+ * Inserts rounded lattice vertices from neighboring coplanar pieces onto any chord they drifted
+ * off during 1/16m snapping, closing T-junction sliver cracks without altering curb heights.
+ */
+const healCellTJunctions = (pieces: readonly StreetSectionPiece[]): StreetSectionPiece[] => {
+  if (pieces.length < 3) return [...pieces];
+  const byHeight = new Map<number, { readonly indices: number[]; readonly verts: Point2d[] }>();
+  for (let i = 0; i < pieces.length; i += 1) {
+    const piece = pieces[i]!;
+    const heightKey = Math.round(piece.curbH * 1000);
+    let group = byHeight.get(heightKey);
+    if (!group) {
+      group = { indices: [], verts: [] };
+      byHeight.set(heightKey, group);
+    }
+    group.indices.push(i);
+    const count = piece.pts.length / 2;
+    for (let v = 0; v < count; v += 1) {
+      const x = piece.pts[v * 2]!;
+      const z = piece.pts[v * 2 + 1]!;
+      if (!group.verts.some((pt) => pt[0] === x && pt[1] === z)) group.verts.push([x, z]);
+    }
+  }
+  const result = [...pieces];
+  for (const group of byHeight.values()) {
+    if (group.indices.length < 3) continue;
+    const edgeOwners = buildEdgeOwners(pieces, group.indices);
+    for (const pieceIndex of group.indices) {
+      const piece = pieces[pieceIndex]!;
+      if (group.verts.length > piece.pts.length / 2) {
+        result[pieceIndex] = insertEdgeTJunctions(piece, pieceIndex, group.verts, edgeOwners);
+      }
+    }
+  }
+  return result;
+};
+
 const flushPendingCells = (
   pending: ReadonlyMap<number, PendingCell>,
   windowBounds: Bounds2d,
@@ -1872,7 +2043,7 @@ const flushPendingCells = (
       cellZ > windowBounds[3];
     if (outsideWindow) continue;
     if (entry.pieces.every((piece) => piece.curbH === 0 && piece.tile === entry.rawTile)) continue;
-    sections[key] = { pieces: entry.pieces };
+    sections[key] = { pieces: healCellTJunctions(entry.pieces) };
     if (owners) owners[key] = entry.owners;
   }
 };

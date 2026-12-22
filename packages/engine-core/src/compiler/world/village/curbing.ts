@@ -387,7 +387,6 @@ export const bakeLaneCurbBorders = (
           ...env,
           roadEdge: edge,
           hasSidewalks: theme.features.sidewalks,
-          curbHeightM: edge.height,
         },
         (idx) => Boolean(buildingsMask[idx]),
       );

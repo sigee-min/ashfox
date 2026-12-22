@@ -6,7 +6,12 @@ import {
   aabbContactOcclusion,
   finalizeContactVisibility,
 } from '../../../../compiler/structure/mesh/lighting';
-import type { StreetSectionPiece, WorldProduct } from '../../../../compiler/world/contract';
+import { WORLD_FACE_EDGE } from '../../../../../../../packages/library/sdk/spec/worldManifest';
+import type {
+  StreetSectionPiece,
+  StreetSectionRecord,
+  WorldProduct,
+} from '../../../../compiler/world/contract';
 import {
   cellKey,
   createEmptyBounds2d,
@@ -19,7 +24,9 @@ import {
   getLayerLocal,
   type ChunkVoxelVolume,
   type MixedBorderCell,
+  type StreetCellBorder,
   type StreetEdgePlan,
+  type StreetSideSample,
 } from './worldChunkVolume';
 import { columnGridIndex, resolveColumnTerrainTile } from './worldColumns';
 import { computeCaveQuadSkyAccess, faceSource } from './worldGreedyFace';
@@ -66,7 +73,169 @@ const isColumnWet = (vol: ChunkVoxelVolume, cx: number, cz: number): boolean =>
 const columnTopY = (vol: ChunkVoxelVolume, cx: number, cz: number): number =>
   vol.colTops[(cz + 1) * vol.stride + (cx + 1)]!;
 
-/** Collects mixed LOD0 cells whose greedy top quad will be replaced in place by clipped pieces. */
+const STREET_LATTICE_MAX = 16;
+const TOP_EDGE_OFFSETS: readonly (readonly [number, number])[] = [
+  [-1, 0],
+  [1, 0],
+  [0, 1],
+  [0, -1],
+];
+
+const resolveCellTerrainLayer = (
+  vol: ChunkVoxelVolume,
+  product: WorldProduct,
+  cx: number,
+  cz: number,
+  topY: number,
+): number => {
+  const heightfield = product.heightfield;
+  const seed = product.source?.terrain.seed ?? 0;
+  const worldX = vol.originX + cx + 0.5;
+  const worldZ = vol.originZ + cz + 0.5;
+  const tile = resolveColumnTerrainTile(
+    heightfield,
+    columnGridIndex(heightfield, worldX, worldZ),
+    worldX,
+    worldZ,
+    topY - 1,
+    seed,
+  );
+  return vol.surface.index(tile);
+};
+
+const dominantSideSample = (
+  spans: readonly (readonly [StreetSideSample, number])[],
+  fallback: StreetSideSample,
+): StreetSideSample => {
+  if (spans.length === 0) return fallback;
+  const totals = new Map<string, { readonly sample: StreetSideSample; len: number }>();
+  for (const [sample, len] of spans) {
+    const key = `${sample.layer}:${sample.curbH}`;
+    const entry = totals.get(key);
+    if (entry) entry.len += len;
+    else totals.set(key, { sample, len });
+  }
+  let best = fallback;
+  let bestLen = -1;
+  for (const entry of totals.values()) {
+    if (entry.len > bestLen) {
+      bestLen = entry.len;
+      best = entry.sample;
+    }
+  }
+  return best;
+};
+
+const buildCellSideBorder = (
+  vol: ChunkVoxelVolume,
+  product: WorldProduct,
+  cx: number,
+  cz: number,
+  topLy: number,
+  topY: number,
+  record: StreetSectionRecord,
+): StreetCellBorder => {
+  const terrainLayer = resolveCellTerrainLayer(vol, product, cx, cz, topY);
+  const fallback: StreetSideSample = { layer: faceSource(vol, terrainLayer, 0), curbH: 0 };
+  const sideSpans: [StreetSideSample, number][][] = [[], [], [], []];
+  for (const piece of record.pieces) {
+    const tileLayer = piece.tile ? vol.surface.index(piece.tile) : terrainLayer;
+    const sample: StreetSideSample = {
+      layer: faceSource(vol, tileLayer, 0),
+      curbH: piece.curbH,
+    };
+    const count = piece.pts.length / 2;
+    for (let i = 0; i < count; i += 1) {
+      const next = (i + 1) % count;
+      const ax = piece.pts[i * 2]!;
+      const az = piece.pts[i * 2 + 1]!;
+      const bx = piece.pts[next * 2]!;
+      const bz = piece.pts[next * 2 + 1]!;
+      if (ax === 0 && bx === 0 && az !== bz) sideSpans[0]!.push([sample, Math.abs(bz - az)]);
+      else if (ax === STREET_LATTICE_MAX && bx === STREET_LATTICE_MAX && az !== bz)
+        sideSpans[1]!.push([sample, Math.abs(bz - az)]);
+      else if (az === STREET_LATTICE_MAX && bz === STREET_LATTICE_MAX && ax !== bx)
+        sideSpans[2]!.push([sample, Math.abs(bx - ax)]);
+      else if (az === 0 && bz === 0 && ax !== bx) sideSpans[3]!.push([sample, Math.abs(bx - ax)]);
+    }
+  }
+  return {
+    topLy,
+    sides: [
+      dominantSideSample(sideSpans[0]!, fallback),
+      dominantSideSample(sideSpans[1]!, fallback),
+      dominantSideSample(sideSpans[2]!, fallback),
+      dominantSideSample(sideSpans[3]!, fallback),
+    ],
+  };
+};
+
+const classifyVisibleSideEdge = (
+  vol: ChunkVoxelVolume,
+  self: StreetSideSample,
+  neighbor: StreetSideSample,
+): number => {
+  if (self.layer === neighbor.layer) {
+    if (Math.abs(self.curbH - neighbor.curbH) < 1e-4) return WORLD_FACE_EDGE.kindContinue;
+    return self.curbH < neighbor.curbH ? WORLD_FACE_EDGE.kindConcave : WORLD_FACE_EDGE.kindConvex;
+  }
+  const selfNatural = vol.surfaceFlags[self.layer]?.natural;
+  return !selfNatural && vol.surfaceFlags[neighbor.layer]?.natural
+    ? WORLD_FACE_EDGE.kindGroundContact
+    : WORLD_FACE_EDGE.kindMaterialChange;
+};
+
+/**
+ * Reclassifies same-height dry top-face contacts using the visible tile placed on the shared
+ * boundary by `streetSections`, leaving height steps, water contacts, and side faces untouched.
+ */
+export const resolveTopFaceEdgeWord = (
+  vol: ChunkVoxelVolume,
+  streetEdge: StreetEdgePlan | undefined,
+  cx: number,
+  ly: number,
+  cz: number,
+  rawLayer: number,
+  rawEdgeWord: number,
+): number => {
+  const borders = streetEdge?.sideBorders;
+  if (!borders || borders.size === 0) return rawEdgeWord;
+  const selfKey = (cz + 1) * vol.stride + (cx + 1);
+  const selfBorder = borders.get(selfKey);
+  const selfActive = selfBorder?.topLy === ly;
+  let word = rawEdgeWord;
+  for (let side = 0; side < 4; side += 1) {
+    const [dx, dz] = TOP_EDGE_OFFSETS[side]!;
+    const nbBorder = borders.get(selfKey + dx + dz * vol.stride);
+    const nbActive = nbBorder?.topLy === ly;
+    if (!selfActive && !nbActive) continue;
+    const shift = side * WORLD_FACE_EDGE.bitsPerEdge;
+    const kind = (rawEdgeWord >>> shift) & 7;
+    if (
+      kind !== WORLD_FACE_EDGE.kindContinue &&
+      kind !== WORLD_FACE_EDGE.kindMaterialChange &&
+      kind !== WORLD_FACE_EDGE.kindGroundContact
+    ) {
+      continue;
+    }
+    const nx = cx + dx;
+    const nz = cz + dz;
+    const beside = getLayerLocal(vol, nx, ly, nz);
+    const front = ly + 1 < vol.height ? getLayerLocal(vol, nx, ly + 1, nz) : -1;
+    if (front >= 0 || beside < 0) continue;
+    const selfSample: StreetSideSample = selfActive
+      ? selfBorder!.sides[side]!
+      : { layer: faceSource(vol, rawLayer, 0), curbH: 0 };
+    const nbSample: StreetSideSample = nbActive
+      ? nbBorder!.sides[side ^ 1]!
+      : { layer: faceSource(vol, beside, 0), curbH: 0 };
+    const nextKind = classifyVisibleSideEdge(vol, selfSample, nbSample);
+    word = (word & ~(7 << shift)) | (nextKind << shift);
+  }
+  return word;
+};
+
+/** Collects mixed LOD0 cells (plus halo neighbor side borders) for top-face replacement and seams. */
 export const prepareStreetEdgePlan = (
   vol: ChunkVoxelVolume,
   product: WorldProduct,
@@ -75,9 +244,10 @@ export const prepareStreetEdgePlan = (
   const sections = product.streetSections;
   if (Object.keys(sections).length === 0) return null;
   const replaced = new Map<number, number>();
+  const sideBorders = new Map<number, StreetCellBorder>();
   const cells: MixedBorderCell[] = [];
-  for (let cz = 0; cz < vol.n; cz += 1) {
-    for (let cx = 0; cx < vol.n; cx += 1) {
+  for (let cz = -1; cz <= vol.n; cz += 1) {
+    for (let cx = -1; cx <= vol.n; cx += 1) {
       if (isColumnWet(vol, cx, cz)) continue;
       const topY = columnTopY(vol, cx, cz);
       const topLy = topY - 1 - vol.minY;
@@ -86,11 +256,18 @@ export const prepareStreetEdgePlan = (
       const key = cellKey(worldToCell(vol.originX + cx + 0.5), worldToCell(vol.originZ + cz + 0.5));
       const record = sections[key];
       if (!record?.pieces.length) continue;
+      sideBorders.set(
+        (cz + 1) * vol.stride + (cx + 1),
+        buildCellSideBorder(vol, product, cx, cz, topLy, topY, record),
+      );
+      if (cx < 0 || cx >= vol.n || cz < 0 || cz >= vol.n) continue;
       replaced.set(cz * vol.n + cx, topLy);
       cells.push({ cx, cz, topLy, topY, record });
     }
   }
-  return cells.length === 0 ? null : { replaced, quadSlots: [], cells };
+  return cells.length === 0 && sideBorders.size === 0
+    ? null
+    : { replaced, sideBorders, quadSlots: [], cells };
 };
 
 // --- Stage: Contact occlusion & buffer writes ---
@@ -345,19 +522,9 @@ const collectCellPieces = (
   curbBoxes: CurbOcclusionBox[],
   risers: CurbRiserSegment[],
 ): void => {
-  const heightfield = product.heightfield;
-  const seed = product.source?.terrain.seed ?? 0;
   const originX = vol.originX + cell.cx;
   const originZ = vol.originZ + cell.cz;
-  const terrainTile = resolveColumnTerrainTile(
-    heightfield,
-    columnGridIndex(heightfield, originX + 0.5, originZ + 0.5),
-    originX + 0.5,
-    originZ + 0.5,
-    cell.topY - 1,
-    seed,
-  );
-  const terrainLayer = vol.surface.index(terrainTile);
+  const terrainLayer = resolveCellTerrainLayer(vol, product, cell.cx, cell.cz, cell.topY);
   const exposure =
     airCellSkyExposure(vol, field, cell.cx, cell.topLy + 1, cell.cz) / SKY_EXPOSURE_MAX;
   for (const piece of cell.record.pieces) {

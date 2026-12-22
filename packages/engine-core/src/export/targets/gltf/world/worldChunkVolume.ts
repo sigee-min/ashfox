@@ -51,8 +51,21 @@ export interface MixedBorderCell {
   readonly record: import('../../../../compiler/world/contract').StreetSectionRecord;
 }
 
+export interface StreetSideSample {
+  readonly layer: number;
+  readonly curbH: number;
+}
+
+export interface StreetCellBorder {
+  readonly topLy: number;
+  /** Visible dominant surface on `[-X, +X, +Z, -Z]` matching `WORLD_FACE_EDGE` bit order. */
+  readonly sides: readonly [StreetSideSample, StreetSideSample, StreetSideSample, StreetSideSample];
+}
+
 export interface StreetEdgePlan {
   readonly replaced: Map<number, number>;
+  /** Keyed by padded column `(cz + 1) * vol.stride + (cx + 1)` across `[-1..n]`. */
+  readonly sideBorders: ReadonlyMap<number, StreetCellBorder>;
   readonly quadSlots: number[];
   readonly cells: readonly MixedBorderCell[];
 }

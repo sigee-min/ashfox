@@ -407,7 +407,6 @@ export const reassertVillagePlazaSurface = (
   env: VillageTerrainEnv,
   roadCoreLock: RoadCoreLock,
 ): void => {
-  env = { ...env, curbHeightM: village.theme.curb };
   const mask = buildVillageFootprintMask(village, env);
   const authoredRoadway = village.theme.features.sidewalks
     ? undefined
@@ -447,7 +446,6 @@ export const compileVillageLanes = (
   readonly lanes: readonly WorldCompiledLane[];
   readonly masks: readonly WorldVillageExclusionMask[];
 } => {
-  env = { ...env, curbHeightM: village.theme.curb };
   const edges = village.streetGraph.edges.map((edge) => {
     const points = lanePoints(edge.points, edge.id, village, file);
     return points === edge.points ? edge : { ...edge, points };
