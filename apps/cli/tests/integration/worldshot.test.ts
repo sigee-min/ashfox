@@ -5,22 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { runInThisContext } from 'node:vm';
 import * as THREE from 'three';
-import {
-  checkSnapshot,
-  compileNodeBundle,
-  narrowSnapshotToEntries,
-  prepareWorldSnapshot,
-  readSnapshot,
-} from '@ashfox/asset-build';
+import { checkSnapshot, compileNodeBundle, prepareWorldSnapshot } from '@ashfox/asset-build';
 import { decodePngBytesRgba, readWorldManifest } from '@ashfox/engine-core';
-import {
-  worldModelBindings,
-  worldModelFiles,
-  worldNpcFile,
-  type AshfoxSettingsOverride,
-} from '@ashfox/engine-core/exports/nonWorld';
+import type { AshfoxSettingsOverride } from '@ashfox/engine-core/exports/nonWorld';
 import { buildWorldGltfBundle } from '@ashfox/engine-core/exports/world';
-import { decodeUtf8, isClosedContractRecord } from '@ashfox/internal-contracts';
 import { readRenderControls } from '@ashfox/render-core/observation/contract';
 import { buildWorldManifestJson } from '../../../../packages/engine-core/src/export/targets/gltf/world/worldChunk';
 import { WORLD_WIRE_FIXTURE } from '../../../../packages/engine-core/tests/project/worldwirefix';
@@ -35,6 +23,14 @@ import {
 import { buildPreviewView } from '../../src/observe/worldView';
 import { writeWorldPreview } from './support/cameraPanel';
 import { bundleWorldRender } from './support/worldcapture';
+import {
+  copyFixture,
+  inspectWorldNpcs,
+  readWorldOnlySnapshot,
+  replaceText,
+  shrinkBeaconTerrain,
+  trimToVehicle,
+} from './support/worldshot';
 
 // 1. Browser bundle uses canonical SDK runtime with unified weather and life groups.
 const verifyBundledLifeUpdate = async (): Promise<void> => {
@@ -168,48 +164,6 @@ for (const viewKind of ['model', 'structure'] as const) {
 }
 
 // 4. Resolved std asset life model sidecars, effective overrides, cache, and controls.
-const fixtureRoot = path.resolve(__dirname, './support/fixtures/harbor');
-
-const copyFixture = (dst: string, mutate?: (dir: string) => void): string => {
-  fs.cpSync(fixtureRoot, dst, { recursive: true });
-  mutate?.(dst);
-  const cfgPath = path.join(dst, '.ashfoxworkspace');
-  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
-    exports: { entry: { packageName: string } }[];
-    settings?: AshfoxSettingsOverride;
-  };
-  cfg.exports = cfg.exports.filter((e) => e.entry.packageName === 'worlds');
-  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
-  return cfgPath;
-};
-
-const replaceText = (file: string, from: string, to: string): void => {
-  const text = fs.readFileSync(file, 'utf8');
-  assert.ok(text.includes(from), `expected ${from} in ${file}`);
-  fs.writeFileSync(file, text.replace(from, to));
-};
-
-const inspectWorldNpcs = (bundle: Awaited<ReturnType<typeof compileNodeBundle>>) => {
-  const manifestBytes = bundle.artifacts.find((a) => a.path.endsWith('.world.json'))!.bytes;
-  const manifest = readWorldManifest(JSON.parse(decodeUtf8(manifestBytes)));
-  const state = 'worldState' in manifest ? manifest.worldState : undefined;
-  const bindings =
-    isClosedContractRecord(state) && isClosedContractRecord(state.life)
-      ? worldModelBindings(state.life)
-      : [];
-  const expected = bindings
-    .flatMap((m) =>
-      worldModelFiles(m).map((kind) => `assets/beacon_cove/${worldNpcFile(m.id, kind)}`),
-    )
-    .sort();
-  const actual = bundle.artifacts
-    .filter((a) => a.path.includes('/npcs/'))
-    .map((a) => a.path)
-    .sort();
-  assert.deepEqual(actual, expected);
-  return { bindings, actual };
-};
-
 const observeNpcCompilerCalls = async <T>(run: () => Promise<T>) => {
   const worldEntry = require(require.resolve('@ashfox/asset-build/entries/world')) as {
     createWorldNpcCompiler: typeof import('../../../../packages/asset-build/src/node/worldImports').createWorldNpcCompiler;
@@ -242,70 +196,11 @@ const observeNpcCompilerCalls = async <T>(run: () => Promise<T>) => {
   }
 };
 
-const shrinkBeaconTerrain = (root: string, dropSettlement = false): void => {
-  const file = path.join(root, 'assets/worlds/beacon_cove.ashfox');
-  replaceText(file, '  trees { query = { all = [tree, halophyte]; }; }\n', '');
-  replaceText(
-    file,
-    'seed = 71; size = 128u; chunk_size = 64u;',
-    'seed = 71; size = 64u; chunk_size = 64u; chunk_quads = 4;',
-  );
-  replaceText(
-    file,
-    'scatter needles { asset = wild_tree; biome = any; density = 0.14; min_spacing = 10; avoid = [settlements, roads]; }',
-    '',
-  );
-  if (!dropSettlement) {
-    replaceText(
-      file,
-      'buildings { beacon_hall as alpha; beacon_hall as gamma; }',
-      'buildings { beacon_hall as alpha; }',
-    );
-    return;
-  }
-  const text = fs.readFileSync(file, 'utf8');
-  fs.writeFileSync(
-    file,
-    text
-      .replace(/  settlement station \{[\s\S]*?  \}\n/, '')
-      .replace(/  import "\.\.\/structures\/beacon_hall\.ashfox" as beacon_hall;\n/, '')
-      .replace(/  import "\.\.\/models\/[^\n]*\n/g, '')
-      .replace(
-        'import "../module/port/colony.ashfox" as colony;',
-        'import "../module/port/basin.ashfox" as basin;',
-      ),
-  );
-};
-
-const readWorldOnlySnapshot = (cfgPath: string) => {
-  const full = readSnapshot(cfgPath);
-  const narrowed = narrowSnapshotToEntries(full, ['assets/worlds/beacon_cove.ashfox']);
-  const exports = full.config.exports.filter((e) => e.entry.packageName === 'worlds');
-  const configuration = JSON.stringify({ ...narrowed.config, exports });
-  return { ...narrowed, configuration, config: { ...narrowed.config, exports } };
-};
-
 const verifyStdAssetWorldNpcs = async (): Promise<void> => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-npc-')));
   try {
     const stdDir = path.join(dir, 'std');
     const cacheDir = path.join(dir, 'cache');
-    const trimToVehicle = (root: string): void => {
-      shrinkBeaconTerrain(root);
-      replaceText(path.join(root, 'assets/module/port/colony.ashfox'), 'flock = gull_drone;\n', '');
-      replaceText(
-        path.join(root, 'assets/module/port/colony.ashfox'),
-        'population = [deck_pilot, deck_medic]; vehicles = [skiff_cart];',
-        'vehicles = [skiff_cart];',
-      );
-      for (const imp of ['harbor_pilot', 'harbor_medic', 'gull_drone']) {
-        replaceText(
-          path.join(root, 'assets/worlds/beacon_cove.ashfox'),
-          `import "../models/${imp}.ashfox" as ${imp};\n`,
-          '',
-        );
-      }
-    };
     const useStdBarrel = (root: string): void => {
       trimToVehicle(root);
       replaceText(
@@ -370,52 +265,6 @@ const verifyStdAssetWorldNpcs = async (): Promise<void> => {
     assert.deepEqual(overrideCalls[0]!.settings, { blocks: { tilePx: 64 } });
     assert.notEqual(overridden.receipt.requestKey, cold.receipt.requestKey);
     assert.notEqual(overridden.bundleHash, cold.bundleHash);
-
-    const localCfg = copyFixture(path.join(dir, 'local'), trimToVehicle);
-    const localInfo = inspectWorldNpcs(
-      await compileNodeBundle(readWorldOnlySnapshot(localCfg), 'worldshot-npc', undefined, {
-        noCache: true,
-      }),
-    );
-    assert.ok(localInfo.bindings.some((b) => b.id === 'dock_skiff'));
-    assert.ok(!localInfo.bindings.some((b) => b.id === 'barrel'));
-
-    const noNpcCfg = copyFixture(path.join(dir, 'none'), (root) => {
-      trimToVehicle(root);
-      replaceText(
-        path.join(root, 'assets/module/port/colony.ashfox'),
-        'vehicles = [skiff_cart];',
-        '',
-      );
-      replaceText(
-        path.join(root, 'assets/worlds/beacon_cove.ashfox'),
-        'import "../models/dock_skiff.ashfox" as dock_skiff;\n',
-        '',
-      );
-    });
-    const noNpcInfo = inspectWorldNpcs(
-      await compileNodeBundle(readWorldOnlySnapshot(noNpcCfg), 'worldshot-npc', undefined, {
-        noCache: true,
-      }),
-    );
-    assert.deepEqual(noNpcInfo.actual, []);
-    assert.deepEqual(noNpcInfo.bindings, []);
-
-    const missingCfg = copyFixture(path.join(dir, 'missing'), (root) => {
-      trimToVehicle(root);
-      replaceText(
-        path.join(root, 'assets/worlds/beacon_cove.ashfox'),
-        'import "../models/dock_skiff.ashfox" as dock_skiff;\n',
-        '',
-      );
-    });
-    await assert.rejects(
-      () =>
-        compileNodeBundle(readWorldOnlySnapshot(missingCfg), 'worldshot-npc', undefined, {
-          noCache: true,
-        }),
-      /missing dock_skiff/,
-    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
