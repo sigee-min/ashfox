@@ -113,6 +113,43 @@ for (const n of ['full_b', 'full_a', ''] as const) {
 assert.ok(!actor.getLayerState('full').outgoingClip && st().time > bt0);
 actor.stopLayer('full');
 assert.ok(wS() === 2 && Number.isFinite(pelvis.quaternion.y));
+actor.stop();
+const eq = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+const aW = actor.play('walk', { layer: 'base', phaseMatch: false })!;
+tick(0.5);
+const fA = (n: string, w: number, td = 0) =>
+  actor.play(n, { layer: 'full', weight: w, transitionDuration: td, phaseMatch: false })!;
+let cur = fA('full_a', 1);
+tick(0.01);
+const cases = [
+  'full_b|0.2|1,0.6,0.2',
+  'full_a|1|0.2,0.6,1',
+  'full_a|1|1,1,1',
+  'full_b|0.2|1,0.6',
+  'full_a|0.8|0.6,0.7,0.8',
+];
+for (const row of cases) {
+  const [n, wS, tS] = row.split('|');
+  const prev = cur;
+  const pts = tS!.split(',').map(Number);
+  cur = fA(n!, Number(wS), 0.4);
+  for (let i = 0; i < pts.length; i += 1) {
+    if (i > 0) tick(0.2);
+    const [tot, bw] = [pts[i]!, 1 - pts[i]!];
+    const [ft, fw] = [
+      prev.getEffectiveWeight() + cur.getEffectiveWeight(),
+      cur.getEffectiveWeight(),
+    ];
+    assert.ok(eq(ft, tot) && eq(aW.getEffectiveWeight(), bw) && eq(st().effectiveWeight, bw));
+    assert.ok(eq(actor.getLayerState('full').effectiveWeight, fw));
+    assert.ok(
+      pts.length === 3 && i === 2
+        ? !prev.isRunning() && !actor.getLayerState('full').outgoingClip
+        : cur.isRunning(),
+    );
+    if (row === cases[0] && i === 1) assert.ok(Math.abs(pelvis.quaternion.y - 0.2145) < 0.02);
+  }
+}
 const badKeep = JSON.stringify(st());
 const bad = [
   ['nope', 'base', 0, 1],
