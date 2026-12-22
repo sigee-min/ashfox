@@ -90,6 +90,11 @@ export interface PcgArchetypeRegistry {
   readonly uniqueInteriorPropCount: number;
 }
 
+const DEFAULT_PROXY_COLOR: PcgVec3 = [0.68, 0.65, 0.6];
+const DEFAULT_PROXY_MATERIAL_ID = 1;
+
+const normVec3 = (v: PcgVec3): PcgVec3 => [pcgNormZero(v[0]), pcgNormZero(v[1]), pcgNormZero(v[2])];
+
 const variantKey = (archetypeId: string, variantId: number): string =>
   `${archetypeId}#${variantId}`;
 
@@ -101,41 +106,21 @@ const sortSockets = (
     .map((s) => ({
       id: s.id,
       kind: s.kind,
-      position: [
-        pcgNormZero(s.position[0]),
-        pcgNormZero(s.position[1]),
-        pcgNormZero(s.position[2]),
-      ],
-      normal: [pcgNormZero(s.normal[0]), pcgNormZero(s.normal[1]), pcgNormZero(s.normal[2])],
+      position: normVec3(s.position),
+      normal: normVec3(s.normal),
     }));
 
 const normalizeCollision = (src: PcgArchetypeSource): PcgCollisionSpec =>
   src.collision
     ? {
         mode: src.collision.mode,
-        boundsMin: [
-          pcgNormZero(src.collision.boundsMin[0]),
-          pcgNormZero(src.collision.boundsMin[1]),
-          pcgNormZero(src.collision.boundsMin[2]),
-        ],
-        boundsMax: [
-          pcgNormZero(src.collision.boundsMax[0]),
-          pcgNormZero(src.collision.boundsMax[1]),
-          pcgNormZero(src.collision.boundsMax[2]),
-        ],
+        boundsMin: normVec3(src.collision.boundsMin),
+        boundsMax: normVec3(src.collision.boundsMax),
       }
     : {
         mode: 'aabb',
-        boundsMin: [
-          pcgNormZero(src.boundsMin[0]),
-          pcgNormZero(src.boundsMin[1]),
-          pcgNormZero(src.boundsMin[2]),
-        ],
-        boundsMax: [
-          pcgNormZero(src.boundsMax[0]),
-          pcgNormZero(src.boundsMax[1]),
-          pcgNormZero(src.boundsMax[2]),
-        ],
+        boundsMin: normVec3(src.boundsMin),
+        boundsMax: normVec3(src.boundsMax),
       };
 
 const compileInteriorProps = (
@@ -199,12 +184,17 @@ export const compilePcgArchetypeRegistry = (
   );
   const byHash = new Map<string, PcgArchetypeArtifact>();
   const byVariantKey = new Map<string, PcgArchetypeArtifact>();
+  const uniqueExteriors = new Set<string>();
   const uniqueProps = new Map<string, PcgInteriorPropArtifact>();
   for (const src of ordered) {
     const key = variantKey(src.archetypeId, src.variantId);
     if (byVariantKey.has(key)) {
       throw new Error(`PCG duplicate archetype variant '${key}'`);
     }
+    const boundsMin = normVec3(src.boundsMin);
+    const boundsMax = normVec3(src.boundsMax);
+    const proxyColor = normVec3(src.proxyColor ?? DEFAULT_PROXY_COLOR);
+    const proxyMaterialId = pcgNormZero(src.proxyMaterialId ?? DEFAULT_PROXY_MATERIAL_ID);
     const sockets = sortSockets(src.sockets);
     const collision = normalizeCollision(src);
     const interiorProps = compileInteriorProps(src.archetypeId, src.interiorProps, uniqueProps);
@@ -215,14 +205,17 @@ export const compilePcgArchetypeRegistry = (
       ashfoxInteriorPropCount: interiorProps.length,
     });
     const exteriorDigest = pcgSha256Hex(exteriorGlb);
+    uniqueExteriors.add(exteriorDigest);
     const exteriorPath = digestAddressedPath('archetypes', exteriorDigest, 'glb');
     const archetypeHash = pcgSha256Hex(
       encodePcgCanonicalJson({
         exteriorDigest,
         sockets,
         collision,
-        boundsMin: src.boundsMin,
-        boundsMax: src.boundsMax,
+        boundsMin,
+        boundsMax,
+        proxyColor,
+        proxyMaterialId,
         interior: interiorProps.map((p) => [p.id, p.digest, p.maxDistanceM]),
       }),
     );
@@ -240,18 +233,10 @@ export const compilePcgArchetypeRegistry = (
       exteriorDigest,
       sockets,
       collision,
-      boundsMin: [
-        pcgNormZero(src.boundsMin[0]),
-        pcgNormZero(src.boundsMin[1]),
-        pcgNormZero(src.boundsMin[2]),
-      ],
-      boundsMax: [
-        pcgNormZero(src.boundsMax[0]),
-        pcgNormZero(src.boundsMax[1]),
-        pcgNormZero(src.boundsMax[2]),
-      ],
-      proxyColor: src.proxyColor ?? [0.68, 0.65, 0.6],
-      proxyMaterialId: src.proxyMaterialId ?? 1,
+      boundsMin,
+      boundsMax,
+      proxyColor,
+      proxyMaterialId,
       interiorProps,
     };
     byHash.set(archetypeHash, artifact);
@@ -260,7 +245,7 @@ export const compilePcgArchetypeRegistry = (
   return {
     byHash,
     byVariantKey,
-    uniqueExteriorCount: byHash.size,
+    uniqueExteriorCount: uniqueExteriors.size,
     uniqueInteriorPropCount: uniqueProps.size,
   };
 };
@@ -273,21 +258,21 @@ export const emitArchetypeBlobs = async (
   signal?: AbortSignal,
 ): Promise<{ readonly emittedHashes: ReadonlySet<string>; readonly emittedBytes: number }> => {
   const next = new Set(alreadyEmitted);
-  const emittedProps = new Set<string>();
   let emittedBytes = 0;
   const hashes = [...registry.byHash.keys()].sort();
   for (const hash of hashes) {
-    if (next.has(hash)) continue;
     const art = registry.byHash.get(hash)!;
-    await sink.write(art.exteriorPath, art.exteriorGlb, art.exteriorDigest, signal);
-    emittedBytes += art.exteriorGlb.byteLength;
+    if (!next.has(art.exteriorDigest)) {
+      await sink.write(art.exteriorPath, art.exteriorGlb, art.exteriorDigest, signal);
+      next.add(art.exteriorDigest);
+      emittedBytes += art.exteriorGlb.byteLength;
+    }
     for (const prop of art.interiorProps) {
-      if (emittedProps.has(prop.digest)) continue;
+      if (next.has(prop.digest)) continue;
       await sink.write(prop.path, prop.glb, prop.digest, signal);
-      emittedProps.add(prop.digest);
+      next.add(prop.digest);
       emittedBytes += prop.glb.byteLength;
     }
-    next.add(hash);
   }
   return { emittedHashes: next, emittedBytes };
 };

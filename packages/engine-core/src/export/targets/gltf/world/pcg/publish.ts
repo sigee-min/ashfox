@@ -54,6 +54,7 @@ import { buildLeafLodChain, type PcgLandmarkInput, type PcgTileSummary } from '.
 import {
   compareHlodSummaries,
   hlodSpanToIndexLevel,
+  planHlodPrune,
   reduceHlodPyramid,
   regionTileToFieldSampler,
   summarizeRegionTile,
@@ -104,9 +105,18 @@ export type PcgTileBakeWorker = (
   task: PcgTileBakeTask,
 ) => Promise<PcgTileBakeOutput> | PcgTileBakeOutput;
 
+export interface PcgPublishBakeInputs {
+  readonly gridRes: number;
+  readonly includeGiRay: boolean;
+  readonly cellsPerPageAxis: number;
+  readonly archetypeVariantHashes: ReadonlyMap<string, string>;
+}
+
 export interface PcgPublishedState {
   readonly macro: PcgMacroIndex;
   readonly macroDigest: string;
+  readonly planDigest: string;
+  readonly bakeInputs: PcgPublishBakeInputs;
   readonly chunkRecords: ReadonlyMap<string, PcgChunkRecord>;
   readonly regionSummaries: ReadonlyMap<string, PcgRegionSummary>;
   readonly leafSummaries: ReadonlyMap<string, PcgTileSummary>;
@@ -281,14 +291,75 @@ const runBoundedWorkers = async (
   return workerCount;
 };
 
-const buildDirtyKeySet = (
+const buildArchetypeVariantHashes = (
+  registry: PcgArchetypeRegistry,
+): ReadonlyMap<string, string> => {
+  const out = new Map<string, string>();
+  for (const key of [...registry.byVariantKey.keys()].sort()) {
+    out.set(key, registry.byVariantKey.get(key)!.archetypeHash);
+  }
+  return out;
+};
+
+const markArchetypeDirtyCells = (
+  dirty: Set<string>,
+  coords: readonly PcgCoord2[],
+  prev: PcgPublishedState,
+  nextVariantHashes: ReadonlyMap<string, string>,
+  archetypeRegistry: PcgArchetypeRegistry,
+): void => {
+  const prevVariants = prev.bakeInputs.archetypeVariantHashes;
+  let variantAdded = false;
+  for (const key of nextVariantHashes.keys()) {
+    if (!prevVariants.has(key)) {
+      variantAdded = true;
+      break;
+    }
+  }
+  const changedOldHashes = new Set<string>();
+  for (const [key, oldHash] of prevVariants) {
+    if (nextVariantHashes.get(key) !== oldHash) changedOldHashes.add(oldHash);
+  }
+  if (!variantAdded && changedOldHashes.size === 0) return;
+  for (const [cx, cz] of coords) {
+    const key = pcgCellKey(cx, cz);
+    if (dirty.has(key)) continue;
+    const prevChunk = prev.chunkRecords.get(key);
+    if (!prevChunk || prevChunk.placements.length === 0) continue;
+    if (
+      variantAdded ||
+      prevChunk.placements.some(
+        (p) =>
+          changedOldHashes.has(p.archetypeHash) || !archetypeRegistry.byHash.has(p.archetypeHash),
+      )
+    ) {
+      dirty.add(key);
+    }
+  }
+};
+
+const resolveDirtyKeys = (
   opts: PcgPublishOptions,
   coords: readonly PcgCoord2[],
+  bakeInputs: PcgPublishBakeInputs,
+  archetypeRegistry: PcgArchetypeRegistry,
 ): ReadonlySet<string> | null => {
-  if (!opts.previous || !opts.previousPlan) return null;
+  const prev = opts.previous;
+  if (!prev || !opts.previousPlan) return null;
+  if (prev.planDigest !== opts.previousPlan.digest) return null;
+  if (prev.bakeInputs.gridRes !== bakeInputs.gridRes) return null;
+  if (prev.bakeInputs.includeGiRay !== bakeInputs.includeGiRay) return null;
   const fieldCoords = coords.map(([tx, tz]) => ({ tx, tz }));
   const closure = computePcgDirtyClosure(opts.previousPlan, opts.plan, fieldCoords);
-  return new Set(closure.dirtyKeys);
+  const dirty = new Set(closure.dirtyKeys);
+  markArchetypeDirtyCells(
+    dirty,
+    coords,
+    prev,
+    bakeInputs.archetypeVariantHashes,
+    archetypeRegistry,
+  );
+  return dirty;
 };
 
 const toHlodRecord = (
@@ -487,6 +558,10 @@ const assemblePages = (
   return { pages, locators, pageLocatorsMap, pagesByPath, toWrite, pagesReused };
 };
 
+const sameTileChildren = (a: readonly PcgTileAddress[], b: readonly PcgTileAddress[]): boolean =>
+  a.length === b.length &&
+  a.every((c, i) => c.level === b[i]!.level && c.tx === b[i]!.tx && c.tz === b[i]!.tz);
+
 const emitHlodAncestors = async (
   changedTiles: ReturnType<typeof reduceHlodPyramid>['changedTiles'],
   reusedKeys: readonly string[],
@@ -509,8 +584,13 @@ const emitHlodAncestors = async (
     if (tile.coord.level === HLOD_LEAF_SPAN_M) continue;
     const idxLevel = hlodSpanToIndexLevel(tile.coord.level) as 3 | 4 | 5;
     const cKey = `${idxLevel}:${tile.coord.tx},${tile.coord.tz}`;
+    const children = collectPresentChildren(tile.coord, presentChunkKeys, presentHlodKeys);
     const prevRec = prev?.hlodRecords.get(cKey);
-    if (prevRec && compareHlodSummaries(prev?.hlodSummaries.get(tile.key), tile)) {
+    if (
+      prevRec &&
+      sameTileChildren(prevRec.children, children) &&
+      compareHlodSummaries(prev?.hlodSummaries.get(tile.key), tile)
+    ) {
       hlodRecords.set(cKey, prevRec);
       hlodReused += 1;
       continue;
@@ -527,7 +607,6 @@ const emitHlodAncestors = async (
     validatePcgArtifactSet(new Set([ref.kind]), false, cKey);
     await sink.write(path, glb, digest, signal);
     if (glb.byteLength > maxArtifactBytes) maxArtifactBytes = glb.byteLength;
-    const children = collectPresentChildren(tile.coord, presentChunkKeys, presentHlodKeys);
     hlodRecords.set(
       cKey,
       toHlodRecord(
@@ -607,6 +686,33 @@ const collectPresentHlodKeys = (summaries: ReadonlyMap<string, PcgTileSummary>):
   return out;
 };
 
+const populatePruneSeedSamplers = async (
+  seedLeaves: readonly PcgTileCoord[],
+  options: PcgPublishOptions,
+  gridRes: number,
+  includeGiRay: boolean,
+  archetypeRegistry: PcgArchetypeRegistry,
+  samplerByLeafKey: Map<string, PcgFieldSampler>,
+): Promise<void> => {
+  for (const seedLeaf of seedLeaves) {
+    const lk = pcgTileKey(seedLeaf);
+    if (samplerByLeafKey.has(lk)) continue;
+    if (options.worker) {
+      const out = await options.worker({
+        plan: options.plan,
+        coord: [seedLeaf.tx, seedLeaf.tz],
+        gridRes,
+        includeGiRay,
+        archetypeRegistry,
+      });
+      samplerByLeafKey.set(lk, out.sampler);
+    } else {
+      const tile = evaluatePcgTile(options.plan, { tx: seedLeaf.tx, tz: seedLeaf.tz });
+      samplerByLeafKey.set(lk, regionTileToFieldSampler(tile));
+    }
+  }
+};
+
 /**
  * Publishes regional PCG chunks, sidecars, deduplicated archetypes, `interior_props`
  * and incremental HLOD tiles with bounded worker concurrency and credit-bounded sink
@@ -625,15 +731,27 @@ export const publishPcgRegion = async (options: PcgPublishOptions): Promise<PcgP
   );
   const coords = normalizeCoords(options.coords);
   const archetypeRegistry = compilePcgArchetypeRegistry(options.archetypes ?? []);
+  const bakeInputs: PcgPublishBakeInputs = {
+    gridRes,
+    includeGiRay,
+    cellsPerPageAxis,
+    archetypeVariantHashes: buildArchetypeVariantHashes(archetypeRegistry),
+  };
   const prev = options.previous;
+  const dirtyKeys = resolveDirtyKeys(options, coords, bakeInputs, archetypeRegistry);
   const work = partitionChunkWork(
     coords,
     options,
-    buildDirtyKeySet(options, coords),
+    dirtyKeys,
     gridRes,
     includeGiRay,
     archetypeRegistry,
   );
+  const canReuseHlod =
+    prev !== undefined &&
+    options.previousPlan !== undefined &&
+    prev.planDigest === options.previousPlan.digest &&
+    prev.bakeInputs.gridRes === gridRes;
   const samplerByLeafKey = new Map<string, PcgFieldSampler>();
   let [maxChunkPayloadBytes, maxArtifactBytes, peakResidentBytes] = [0, 0, 0];
 
@@ -667,10 +785,33 @@ export const publishPcgRegion = async (options: PcgPublishOptions): Promise<PcgP
         peakResidentBytes = Math.max(peakResidentBytes, out.peakScratchBytes);
       },
     );
+    const allLeafCoords: readonly PcgTileCoord[] = coords.map(([tx, tz]) => ({
+      level: HLOD_LEAF_SPAN_M,
+      tx,
+      tz,
+    }));
+    const rebuiltLeafCoords: readonly PcgTileCoord[] = work.tasks.map((t) => ({
+      level: HLOD_LEAF_SPAN_M,
+      tx: t.coord[0],
+      tz: t.coord[1],
+    }));
+    const pruned = canReuseHlod
+      ? planHlodPrune(prev.hlodSummaries, allLeafCoords, rebuiltLeafCoords)
+      : { prunedSummaries: new Map<string, PcgTileSummary>(), seedLeaves: [] };
+    if (canReuseHlod && rebuiltLeafCoords.length < allLeafCoords.length) {
+      await populatePruneSeedSamplers(
+        pruned.seedLeaves,
+        options,
+        gridRes,
+        includeGiRay,
+        archetypeRegistry,
+        samplerByLeafKey,
+      );
+    }
     const hlodReduced = reduceHlodPyramid(
-      prev?.hlodSummaries ?? new Map(),
-      coords.map(([tx, tz]) => ({ level: HLOD_LEAF_SPAN_M, tx, tz })),
-      work.tasks.map((t) => ({ level: HLOD_LEAF_SPAN_M, tx: t.coord[0], tz: t.coord[1] })),
+      pruned.prunedSummaries,
+      allLeafCoords,
+      [...rebuiltLeafCoords, ...pruned.seedLeaves],
       samplerByLeafKey,
       [...work.landmarksByCell.values()].flat(),
       { gridRes, seaLevel: options.plan.tileConfig.seaLevel },
@@ -680,7 +821,7 @@ export const publishPcgRegion = async (options: PcgPublishOptions): Promise<PcgP
       hlodReduced.reusedKeys,
       new Set(work.chunkRecords.keys()),
       collectPresentHlodKeys(hlodReduced.summaries),
-      prev,
+      canReuseHlod ? prev : undefined,
       boundedSink,
       options.signal,
     );
@@ -724,6 +865,8 @@ export const publishPcgRegion = async (options: PcgPublishOptions): Promise<PcgP
       state: {
         macro,
         macroDigest,
+        planDigest: options.plan.digest,
+        bakeInputs,
         chunkRecords: work.chunkRecords,
         regionSummaries: work.regionSummaries,
         leafSummaries: work.leafSummaries,
