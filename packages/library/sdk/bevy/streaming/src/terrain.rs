@@ -240,11 +240,11 @@ pub mod render {
         WORLD_TERRAIN_ARRAYS_FILE, WorldDeliveryError, WorldDeliveryLimits, WorldDeliveryReader,
         parse_world_delivery,
     };
+    use ashfox_bevy_look::AshfoxLookRegistry;
     use ashfox_bevy_look::render::{AshfoxHorizonClipBounds, AshfoxLookSceneRoot};
     use ashfox_bevy_look::wet_material::{
         AshfoxWetParams, AshfoxWetnessState, build_wet_kernel_wgsl,
     };
-    use ashfox_bevy_look::AshfoxLookRegistry;
     use bevy::app::{App, Update};
     use bevy::asset::io::AssetSourceId;
     use bevy::asset::{Asset, AssetServer, Assets, Handle, RenderAssetUsages, uuid_handle};
@@ -1501,8 +1501,7 @@ fn fragment(
                 .as_ref()
                 .and_then(|r| r.values().next())
                 .map_or(0.0, |p| p.emissive.emission_level);
-            let emissive_gain =
-                stage_gains.map_or(0.0, |g| lamp_glow_for_plan(g, emission_level));
+            let emissive_gain = stage_gains.map_or(0.0, |g| lamp_glow_for_plan(g, emission_level));
             let mut base_mat =
                 std_mats
                     .get(&std_handle.0)
