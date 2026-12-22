@@ -11,6 +11,9 @@ const ROWS = [
   'death|0.6|0|action|pelvis,chest|collapse_end@0.5',
   'bad_upper|0.5|0|action|left_leg|',
   'dup_seam|1|1|stride|pelvis|footstep_l@0,footstep_l@1',
+  'rep|0.7|0|action|chest|echo@0.42,echo@0.42',
+  'full_a|1|1|action|pelvis,chest|',
+  'full_b|1|1|action|pelvis,chest|',
 ] as const;
 const mk = (p: THREE.Object3D, name: string, y: number) => {
   const g = new THREE.Group();
@@ -79,7 +82,38 @@ assert.deepEqual(tick(2.5), l7);
 actor.play('dup_seam', { layer: 'base', phaseMatch: false });
 assert.deepEqual(tick(1), ['base:0:footstep_l@0', 'base:0:footstep_l@1']);
 assert.deepEqual(tick(0.5), []);
+const hit = ['upper:0:hitstop@0.42', 'upper:0:melee_slash@0.42'];
+const sp = 0.4199999995;
+for (const [n, l, lp, sc, dts, exp] of [
+  ['slash', 'upper', false, 1, [0.43], hit],
+  ['slash', 'upper', false, 1, [sp, 0.43 - sp], hit],
+  ['slash', 'upper', true, 1, [sp, 0.43 - sp], hit],
+  ['slash', 'upper', true, 2, [sp / 2, (0.43 - sp) / 2], hit],
+  ['rep', 'upper', false, 1, [sp, 0.43 - sp], ['upper:0:echo@0.42', 'upper:0:echo@0.42']],
+  ['dup_seam', 'base', true, 1, [0.4, 0.6], ['base:0:footstep_l@0', 'base:0:footstep_l@1']],
+] as const) {
+  actor.stop();
+  actor.play(n, { layer: l, loop: lp, timeScale: sc, phaseMatch: false });
+  assert.deepEqual(dts.flatMap(tick), [...exp]);
+}
 const keep = JSON.stringify(st());
+for (const dt of [0, -0.1, NaN, Infinity, -Infinity, 1e20])
+  assert.ok(!tick(dt).length && JSON.stringify(st()) === keep);
+const wS = () => st().effectiveWeight + actor.getLayerState('upper').effectiveWeight;
+actor.play('walk', { layer: 'base' });
+actor.play('slash', { layer: 'upper', loop: true });
+actor.play('full_a', { layer: 'full', weight: 0.4 });
+assert.ok(Math.abs(wS() - 1.2) < 1e-9);
+actor.play('full_a', { layer: 'full', weight: 1 });
+const bt0 = st().time;
+for (const n of ['full_b', 'full_a', ''] as const) {
+  if (n) actor.play(n, { layer: 'full', weight: 1, transitionDuration: 0.4 });
+  assert.ok(wS() === 0 && (tick(0.2), wS() === 0));
+}
+assert.ok(!actor.getLayerState('full').outgoingClip && st().time > bt0);
+actor.stopLayer('full');
+assert.ok(wS() === 2 && Number.isFinite(pelvis.quaternion.y));
+const badKeep = JSON.stringify(st());
 const bad = [
   ['nope', 'base', 0, 1],
   ['bad_upper', 'upper', 0, 1],
@@ -89,7 +123,7 @@ const bad = [
 ] as const;
 for (const [n, layer, td, weight] of bad)
   assert.throws(() => actor.play(n, { layer, transitionDuration: td, weight }));
-assert.ok(JSON.stringify(st()) === keep && hand.getWorldPosition(new THREE.Vector3()).y > 0);
+assert.ok(JSON.stringify(st()) === badKeep && hand.getWorldPosition(new THREE.Vector3()).y > 0);
 actor.die('death');
 assert.deepEqual(tick(0.6), ['full:0:collapse_end@0.5']);
 assert.equal(actor.lifecycleState, 'dead');
