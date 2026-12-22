@@ -97,6 +97,18 @@ const checkHeroViewportLayout = async ({ w, d, q, until, check }) => {
       q('.hero-inner').getBoundingClientRect().bottom <= w.innerHeight,
       'Hero headline, lede, and prompt bar must fit in the first viewport',
     );
+    const copy = d.createRange();
+    for (const el of d.querySelectorAll('.hero h1, .hero-lede')) {
+      copy.selectNodeContents(el);
+      check(
+        copy.getBoundingClientRect().right <= w.innerWidth * 0.46,
+        `Hero copy must end before the lighthouse: ${el.tagName}`,
+      );
+    }
+    check(
+      w.getComputedStyle(q('.hero')).colorScheme === 'dark',
+      'Hero must keep night colors over the evening scene in both looks',
+    );
   }
   check(
     q('#stage').getBoundingClientRect().top >= heroRect.bottom - 1,

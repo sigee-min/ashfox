@@ -35,12 +35,6 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--paper) 94%, transparent) 30%,
-    color-mix(in srgb, var(--paper) 76%, transparent) 54%,
-    transparent 86%
-  );
   pointer-events: none;
 }
 
@@ -592,6 +586,35 @@
   }
 }
 
+/* The live world is an evening scene, so the hero is night in both looks. The lighthouse stands from
+   46% of the width: the copy ends before it and the shade is gone at the middle. */
+@media (min-width: 721px) {
+  .hero {
+    color-scheme: dark;
+    color: var(--ink);
+  }
+
+  .hero-shade {
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--paper) 80%, transparent) calc(50% - 400px),
+      transparent 50%
+    );
+  }
+
+  .hero h1 {
+    max-width: 6em;
+  }
+
+  .hero-lede {
+    max-width: min(496px, 46vw - 72px);
+  }
+
+  .hero .prompt {
+    max-width: 496px;
+  }
+}
+
 @media (max-width: 960px) {
   .scene,
   .scene:nth-child(even) {
@@ -626,9 +649,6 @@
 @media (max-width: 720px) {
   .hero {
     min-height: 0;
-  }
-  .hero-shade {
-    display: none;
   }
   .prompt-bar {
     flex-direction: column;
