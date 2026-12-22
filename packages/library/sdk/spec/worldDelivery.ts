@@ -48,6 +48,7 @@ const MIME_BY_EXT: Readonly<Record<string, string>> = Object.freeze({
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.ktx2': 'image/ktx2',
   '.glb': 'model/gltf-binary',
   '.json': 'application/json',
   '.bin': 'application/octet-stream',
@@ -388,4 +389,318 @@ export const worldDeliveryPhysicalPaths = (manifest: WorldDeliveryManifest): str
     }
   }
   return paths.sort(compareText);
+};
+
+// --- Versioned KTX2 terrain array descriptor (`terrain-arrays.json`) ---
+
+export const WORLD_TERRAIN_ARRAYS_FILE = 'terrain-arrays.json';
+export const WORLD_TERRAIN_ARRAYS_FORMAT = 'ashfox-terrain-arrays';
+export const WORLD_TERRAIN_ARRAYS_VERSION = 1;
+export const WORLD_TERRAIN_ARRAYS_ENCODER_ID = 'ktx2-encoder@0.6.0';
+export const WORLD_TERRAIN_ARRAYS_GENERATION_DOMAIN = 'ashfox-terrain-arrays:1\n';
+export const WORLD_TERRAIN_ARRAY_SLOTS = ['base', 'mr', 'normal'] as const;
+export type TerrainArraySlotId = (typeof WORLD_TERRAIN_ARRAY_SLOTS)[number];
+
+export interface TerrainArrayProfile {
+  readonly codec: 'uastc';
+  readonly uastcLevel: number;
+  readonly rdoScalar: number;
+  readonly zstdLevel: number;
+}
+
+export const WORLD_TERRAIN_ARRAY_PROFILE: TerrainArrayProfile = Object.freeze({
+  codec: 'uastc',
+  uastcLevel: 0,
+  rdoScalar: 0,
+  zstdLevel: 12,
+});
+
+export interface TerrainArraySlotRecord {
+  readonly id: TerrainArraySlotId;
+  readonly path: string;
+  readonly sourcePath: string;
+  readonly sourceSha256: string;
+  readonly srgb: boolean;
+  readonly hasAlpha: boolean;
+  readonly normalRenorm: boolean;
+  readonly size: number;
+  readonly sha256: string;
+}
+
+export interface TerrainArraysDescriptor {
+  readonly format: typeof WORLD_TERRAIN_ARRAYS_FORMAT;
+  readonly version: typeof WORLD_TERRAIN_ARRAYS_VERSION;
+  readonly encoder: typeof WORLD_TERRAIN_ARRAYS_ENCODER_ID;
+  readonly profile: TerrainArrayProfile;
+  readonly generation: string;
+  readonly sourceCols: number;
+  readonly sourceRows: number;
+  readonly tilePx: number;
+  readonly layerCount: number;
+  readonly mipLevels: number;
+  readonly layerMap: readonly number[];
+  readonly slots: readonly TerrainArraySlotRecord[];
+}
+
+export const TERRAIN_ARRAYS_PROFILE_WIRE = {
+  codec: wireRequired('const', 'uastc'),
+  uastcLevel: wireRequired('index'),
+  rdoScalar: wireRequired('nonneg'),
+  zstdLevel: wireRequired('count'),
+} as const satisfies WireTable;
+
+export const TERRAIN_ARRAYS_SLOT_WIRE = {
+  id: wireRequired('text'),
+  path: wireRequired('text'),
+  sourcePath: wireRequired('text'),
+  sourceSha256: wireRequired('text'),
+  srgb: wireRequired('flag'),
+  hasAlpha: wireRequired('flag'),
+  normalRenorm: wireRequired('flag'),
+  size: wireRequired('count'),
+  sha256: wireRequired('text'),
+} as const satisfies WireTable;
+
+export const TERRAIN_ARRAYS_WIRE = {
+  format: wireRequired('const', WORLD_TERRAIN_ARRAYS_FORMAT),
+  version: wireRequired('const', WORLD_TERRAIN_ARRAYS_VERSION),
+  encoder: wireRequired('const', WORLD_TERRAIN_ARRAYS_ENCODER_ID),
+  profile: wireRequired('record'),
+  generation: wireRequired('text'),
+  sourceCols: wireRequired('count'),
+  sourceRows: wireRequired('count'),
+  tilePx: wireRequired('count'),
+  layerCount: wireRequired('count'),
+  mipLevels: wireRequired('count'),
+  layerMap: wireRequired('list'),
+  slots: wireRequired('list'),
+} as const satisfies WireTable;
+
+const SLOT_SEMANTICS: Readonly<
+  Record<TerrainArraySlotId, { readonly srgb: boolean; readonly normalRenorm: boolean }>
+> = Object.freeze({
+  base: Object.freeze({ srgb: true, normalRenorm: false }),
+  mr: Object.freeze({ srgb: false, normalRenorm: false }),
+  normal: Object.freeze({ srgb: false, normalRenorm: true }),
+});
+
+const KTX2_MAGIC = [
+  0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a,
+] as const;
+
+/** Canonical JSON payload (domain-prefixed, no self-hashing) for `terrain-arrays.json` generation. */
+export const terrainArraysGenerationPayload = (
+  input: Omit<TerrainArraysDescriptor, 'generation'>,
+): string => {
+  const p = input.profile;
+  const profileJson = `{"codec":${JSON.stringify(p.codec)},"rdoScalar":${p.rdoScalar},"uastcLevel":${p.uastcLevel},"zstdLevel":${p.zstdLevel}}`;
+  const slotsJson = input.slots
+    .map(
+      (s) =>
+        `{"hasAlpha":${s.hasAlpha},"id":${JSON.stringify(s.id)},"normalRenorm":${s.normalRenorm},"path":${JSON.stringify(s.path)},"sha256":${JSON.stringify(s.sha256)},"size":${s.size},"sourcePath":${JSON.stringify(s.sourcePath)},"sourceSha256":${JSON.stringify(s.sourceSha256)},"srgb":${s.srgb}}`,
+    )
+    .join(',');
+  return (
+    `${WORLD_TERRAIN_ARRAYS_GENERATION_DOMAIN}` +
+    `{"encoder":${JSON.stringify(input.encoder)},` +
+    `"layerCount":${input.layerCount},` +
+    `"layerMap":[${input.layerMap.join(',')}],` +
+    `"mipLevels":${input.mipLevels},` +
+    `"profile":${profileJson},` +
+    `"slots":[${slotsJson}],` +
+    `"sourceCols":${input.sourceCols},` +
+    `"sourceRows":${input.sourceRows},` +
+    `"tilePx":${input.tilePx}}\n`
+  );
+};
+
+const validateSlotRecord = (
+  raw: unknown,
+  expectedId: TerrainArraySlotId,
+  seenPaths: Set<string>,
+): TerrainArraySlotRecord => {
+  const err = wireRecordError(raw, TERRAIN_ARRAYS_SLOT_WIRE, `slot.${expectedId}`, true);
+  if (err) throw new Error(`Terrain arrays ${err}`);
+  const rec = raw as Readonly<Record<string, unknown>>;
+  if (rec.id !== expectedId) {
+    throw new Error(
+      `Terrain arrays slot order mismatch: got ${String(rec.id)}, expected ${expectedId}`,
+    );
+  }
+  const slotPath = rec.path as string;
+  const sourcePath = rec.sourcePath as string;
+  const size = rec.size as number;
+  const sha = rec.sha256 as string;
+  const sourceSha = rec.sourceSha256 as string;
+  const srgb = rec.srgb as boolean;
+  const hasAlpha = rec.hasAlpha as boolean;
+  const normalRenorm = rec.normalRenorm as boolean;
+  if (!isSafeWorldDeliveryPath(slotPath) || !slotPath.toLowerCase().endsWith('.ktx2')) {
+    throw new Error(`Unsafe terrain array KTX2 path: ${slotPath}`);
+  }
+  if (!isSafeWorldDeliveryPath(sourcePath) || !sourcePath.toLowerCase().endsWith('.png')) {
+    throw new Error(`Unsafe terrain array source PNG path: ${sourcePath}`);
+  }
+  const lower = slotPath.toLowerCase();
+  if (seenPaths.has(lower)) {
+    throw new Error(`Duplicate terrain array path: ${slotPath}`);
+  }
+  seenPaths.add(lower);
+  if (size > WORLD_DELIVERY_MAX_FILE_BYTES) {
+    throw new Error(
+      `Terrain array ${slotPath} exceeds ${WORLD_DELIVERY_MAX_FILE_BYTES} byte cap: ${size}`,
+    );
+  }
+  if (!SHA256_HEX_RE.test(sha) || !SHA256_HEX_RE.test(sourceSha)) {
+    throw new Error(`Invalid terrain array sha256 for ${expectedId}`);
+  }
+  const sem = SLOT_SEMANTICS[expectedId];
+  if (srgb !== sem.srgb || normalRenorm !== sem.normalRenorm) {
+    throw new Error(`Invalid channel semantics for terrain array slot ${expectedId}`);
+  }
+  return {
+    id: expectedId,
+    path: slotPath,
+    sourcePath,
+    sourceSha256: sourceSha,
+    srgb,
+    hasAlpha,
+    normalRenorm,
+    size,
+    sha256: sha,
+  };
+};
+
+/** Validates a raw `terrain-arrays.json` descriptor, failing closed on any schema or bound error. */
+export const validateTerrainArraysDescriptor = (
+  raw: unknown,
+  options?: { readonly expectedGeneration?: string },
+): TerrainArraysDescriptor => {
+  const err = wireRecordError(raw, TERRAIN_ARRAYS_WIRE, 'terrainArrays', true);
+  if (err) throw new Error(`Terrain arrays ${err}`);
+  const doc = raw as Readonly<Record<string, unknown>>;
+  const pErr = wireRecordError(
+    doc.profile,
+    TERRAIN_ARRAYS_PROFILE_WIRE,
+    'terrainArrays.profile',
+    true,
+  );
+  if (pErr) throw new Error(`Terrain arrays ${pErr}`);
+  const rawProf = doc.profile as Readonly<Record<string, unknown>>;
+  const uastcLevel = rawProf.uastcLevel as number;
+  const rdoScalar = rawProf.rdoScalar as number;
+  const zstdLevel = rawProf.zstdLevel as number;
+  if (uastcLevel > 4 || zstdLevel > 22) {
+    throw new Error(`Invalid terrain array encoder profile bounds`);
+  }
+  const generation = doc.generation as string;
+  if (!SHA256_HEX_RE.test(generation)) {
+    throw new Error(`Invalid terrain array generation: ${generation}`);
+  }
+  if (options?.expectedGeneration !== undefined && generation !== options.expectedGeneration) {
+    throw new Error(
+      `Stale terrain array generation: ${generation} !== ${options.expectedGeneration}`,
+    );
+  }
+  const sourceCols = doc.sourceCols as number;
+  const sourceRows = doc.sourceRows as number;
+  const tilePx = doc.tilePx as number;
+  const layerCount = doc.layerCount as number;
+  const mipLevels = doc.mipLevels as number;
+  const capacity = sourceCols * sourceRows;
+  if (layerCount > capacity) {
+    throw new Error(`Terrain array layerCount ${layerCount} exceeds grid capacity ${capacity}`);
+  }
+  if (mipLevels !== Math.floor(Math.log2(tilePx)) + 1) {
+    throw new Error(`Terrain array mipLevels ${mipLevels} does not match tilePx ${tilePx}`);
+  }
+  const rawMap = doc.layerMap as unknown[];
+  if (rawMap.length !== layerCount) {
+    throw new Error(`Terrain array layerMap length ${rawMap.length} !== ${layerCount}`);
+  }
+  const layerMap: number[] = [];
+  for (let i = 0; i < rawMap.length; i += 1) {
+    const idx = rawMap[i];
+    if (!isWireWhole(idx, 0) || (idx as number) >= capacity) {
+      throw new Error(`Invalid terrain array layerMap[${i}]: ${String(idx)}`);
+    }
+    const slot = idx as number;
+    if (i > 0 && slot <= layerMap[i - 1]!) {
+      throw new Error(`Terrain array layerMap not strictly sorted at index ${i}`);
+    }
+    layerMap.push(slot);
+  }
+  const rawSlots = doc.slots as unknown[];
+  if (rawSlots.length !== WORLD_TERRAIN_ARRAY_SLOTS.length) {
+    throw new Error(
+      `Terrain array slots count ${rawSlots.length} !== ${WORLD_TERRAIN_ARRAY_SLOTS.length}`,
+    );
+  }
+  const seenPaths = new Set<string>();
+  const slots = WORLD_TERRAIN_ARRAY_SLOTS.map((id, i) =>
+    validateSlotRecord(rawSlots[i], id, seenPaths),
+  );
+  return {
+    format: WORLD_TERRAIN_ARRAYS_FORMAT,
+    version: WORLD_TERRAIN_ARRAYS_VERSION,
+    encoder: WORLD_TERRAIN_ARRAYS_ENCODER_ID,
+    profile: { codec: 'uastc', uastcLevel, rdoScalar, zstdLevel },
+    generation,
+    sourceCols,
+    sourceRows,
+    tilePx,
+    layerCount,
+    mipLevels,
+    layerMap,
+    slots,
+  };
+};
+
+/** Validates KTX2 v2.0 header fields and level byte ranges against descriptor expectations. */
+export const validateKtx2Header = (
+  bytes: Uint8Array,
+  expected: { readonly tilePx: number; readonly layerCount: number; readonly mipLevels: number },
+): void => {
+  if (bytes.byteLength < 80) throw new Error('Truncated KTX2 header');
+  for (let i = 0; i < KTX2_MAGIC.length; i += 1) {
+    if (bytes[i] !== KTX2_MAGIC[i]) throw new Error('Invalid KTX2 magic identifier');
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const pixelWidth = view.getUint32(20, true);
+  const pixelHeight = view.getUint32(24, true);
+  const pixelDepth = view.getUint32(28, true);
+  const layerCount = view.getUint32(32, true);
+  const faceCount = view.getUint32(36, true);
+  const levelCount = view.getUint32(40, true);
+  const supercompression = view.getUint32(44, true);
+  if (
+    pixelWidth !== expected.tilePx ||
+    pixelHeight !== expected.tilePx ||
+    pixelDepth !== 0 ||
+    layerCount !== expected.layerCount ||
+    faceCount !== 1 ||
+    levelCount !== expected.mipLevels
+  ) {
+    throw new Error(
+      `KTX2 header mismatch: ${pixelWidth}x${pixelHeight}x${layerCount} faces=${faceCount} levels=${levelCount}`,
+    );
+  }
+  if (supercompression !== 0 && supercompression !== 2) {
+    throw new Error(`Unsupported KTX2 supercompression scheme: ${supercompression}`);
+  }
+  const indexEnd = 80 + levelCount * 24;
+  if (indexEnd > bytes.byteLength) throw new Error('Truncated KTX2 level index');
+  for (let lv = 0; lv < levelCount; lv += 1) {
+    const off = 80 + lv * 24;
+    const byteOffset = Number(view.getBigUint64(off, true));
+    const byteLength = Number(view.getBigUint64(off + 8, true));
+    if (
+      !Number.isSafeInteger(byteOffset) ||
+      !Number.isSafeInteger(byteLength) ||
+      byteLength === 0 ||
+      byteOffset + byteLength > bytes.byteLength
+    ) {
+      throw new Error(`Invalid KTX2 level[${lv}] range`);
+    }
+  }
 };
