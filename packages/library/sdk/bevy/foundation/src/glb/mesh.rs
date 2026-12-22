@@ -80,14 +80,18 @@ pub(crate) fn needs_vertex_dequantization(doc: &Value) -> bool {
     false
 }
 
+struct ViewBudget<'a> {
+    current_bin_len: usize,
+    limits: &'a GlbDecodeLimits,
+    peak: &'a mut PeakTracker,
+}
+
 fn decode_meshopt_view(
     mo: &Value,
     expected_byte_len: usize,
     orig_bin: &[u8],
-    current_bin_len: usize,
     path: &str,
-    limits: &GlbDecodeLimits,
-    peak: &mut PeakTracker,
+    budget: &mut ViewBudget<'_>,
     ctx: &str,
 ) -> Result<Vec<u8>, GlbNormalizeError> {
     let src_buf = json_usize(mo, "buffer", path, EXT_MESHOPT, ctx)?;
@@ -167,7 +171,7 @@ fn decode_meshopt_view(
     let decoded_len = count
         .checked_mul(byte_stride)
         .ok_or_else(|| limit_err(path, EXT_MESHOPT, format!("{ctx}: decoded size overflow")))?;
-    check_view_len(decoded_len, limits, path, EXT_MESHOPT, ctx)?;
+    check_view_len(decoded_len, budget.limits, path, EXT_MESHOPT, ctx)?;
     if expected_byte_len != decoded_len {
         return Err(ext_err(
             path,
@@ -177,11 +181,17 @@ fn decode_meshopt_view(
             ),
         ));
     }
-    checked_aligned_len(current_bin_len, decoded_len, limits, path, EXT_MESHOPT)?;
+    checked_aligned_len(
+        budget.current_bin_len,
+        decoded_len,
+        budget.limits,
+        path,
+        EXT_MESHOPT,
+    )?;
 
     let src = checked_slice(orig_bin, byte_offset, byte_length, path, EXT_MESHOPT, ctx)?;
     let mut out = vec![0u8; decoded_len];
-    peak.add(decoded_len);
+    budget.peak.add(decoded_len);
     match mode {
         "ATTRIBUTES" => {
             meshoptimizer::decode_vertex_buffer(&mut out, count, byte_stride, src, src.len())
@@ -224,15 +234,15 @@ fn decode_meshopt_view(
         "TRIANGLES" | "INDICES" => {
             if byte_stride == 2 {
                 let mut indices = vec![0u16; count];
-                peak.add(decoded_len);
+                budget.peak.add(decoded_len);
                 let res = if mode == "TRIANGLES" {
                     meshoptimizer::decode_index_buffer(&mut indices, count, src, src.len())
                 } else {
                     meshoptimizer::decode_index_sequence(&mut indices, count, src, src.len())
                 };
                 if let Err(e) = res {
-                    peak.sub(decoded_len);
-                    peak.sub(decoded_len);
+                    budget.peak.sub(decoded_len);
+                    budget.peak.sub(decoded_len);
                     return Err(ext_err(
                         path,
                         EXT_MESHOPT,
@@ -242,18 +252,18 @@ fn decode_meshopt_view(
                 for (dst, idx) in out.as_chunks_mut::<2>().0.iter_mut().zip(indices) {
                     *dst = idx.to_le_bytes();
                 }
-                peak.sub(decoded_len);
+                budget.peak.sub(decoded_len);
             } else {
                 let mut indices = vec![0u32; count];
-                peak.add(decoded_len);
+                budget.peak.add(decoded_len);
                 let res = if mode == "TRIANGLES" {
                     meshoptimizer::decode_index_buffer(&mut indices, count, src, src.len())
                 } else {
                     meshoptimizer::decode_index_sequence(&mut indices, count, src, src.len())
                 };
                 if let Err(e) = res {
-                    peak.sub(decoded_len);
-                    peak.sub(decoded_len);
+                    budget.peak.sub(decoded_len);
+                    budget.peak.sub(decoded_len);
                     return Err(ext_err(
                         path,
                         EXT_MESHOPT,
@@ -263,7 +273,7 @@ fn decode_meshopt_view(
                 for (dst, idx) in out.as_chunks_mut::<4>().0.iter_mut().zip(indices) {
                     *dst = idx.to_le_bytes();
                 }
-                peak.sub(decoded_len);
+                budget.peak.sub(decoded_len);
             }
         }
         _ => unreachable!(),
@@ -316,16 +326,12 @@ pub(crate) fn decompress_views(
             (mo, buf_idx, off, len)
         };
         if let Some(mo) = mo_opt {
-            let decoded = decode_meshopt_view(
-                &mo,
-                byte_length,
-                orig_bin,
-                new_bin.len(),
-                path,
+            let mut budget = ViewBudget {
+                current_bin_len: new_bin.len(),
                 limits,
                 peak,
-                &ctx,
-            )?;
+            };
+            let decoded = decode_meshopt_view(&mo, byte_length, orig_bin, path, &mut budget, &ctx)?;
             let new_off = append_aligned(&mut new_bin, &decoded, limits, peak, path, EXT_MESHOPT)?;
             peak.sub(decoded.len());
             decompressed += 1;
