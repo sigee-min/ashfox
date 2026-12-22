@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Deterministic art-direction look adjustment audit (epic #3502, issue #3596).
+ * Deterministic art-direction look adjustment audit (epic #3502, issues #3596, #3607).
  *
  * Inventories tracked DSL recipes, std modules, compiler, texture/PBR bakers,
  * glTF exporters, asset-build game/preview paths, manifest defaults, shader-core
@@ -352,7 +352,63 @@ const TEST_FILE_RE = /(?:^|\/)tests\/|\.test\.(ts|js|mjs)$/;
 
 const toPosix = (p) => p.split(path.sep).join('/');
 
-const stripComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+const stripComments = (text, { nested = false, strings = false } = {}) => {
+  if (!nested && !strings) {
+    return text
+      .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
+      .replace(/\/\/[^\n]*/g, (m) => ' '.repeat(m.length));
+  }
+  const parts = [];
+  let i = 0;
+  let blockDepth = 0;
+  let quote = null;
+  while (i < text.length) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (blockDepth > 0) {
+      if (nested && ch === '/' && next === '*') {
+        blockDepth += 1;
+        parts.push('  ');
+        i += 2;
+      } else if (ch === '*' && next === '/') {
+        blockDepth -= 1;
+        parts.push('  ');
+        i += 2;
+      } else {
+        parts.push(ch === '\n' ? '\n' : ' ');
+        i += 1;
+      }
+    } else if (quote !== null) {
+      if (ch === '\\' && i + 1 < text.length) {
+        parts.push(ch, next);
+        i += 2;
+      } else {
+        parts.push(ch);
+        if (ch === quote) quote = null;
+        i += 1;
+      }
+    } else if (strings && (ch === "'" || ch === '"' || ch === '`')) {
+      quote = ch;
+      parts.push(ch);
+      i += 1;
+    } else if (ch === '/' && next === '/') {
+      const start = i;
+      while (i < text.length && text[i] !== '\n') i += 1;
+      parts.push(' '.repeat(i - start));
+    } else if (ch === '/' && next === '*') {
+      blockDepth = 1;
+      parts.push('  ');
+      i += 2;
+    } else {
+      parts.push(ch);
+      i += 1;
+    }
+  }
+  return parts.join('');
+};
+
+const maskPreprocessor = (text) =>
+  text.replace(/^[ \t]*#(?:[^\n\\]|\\[\s\S])*$/gm, (m) => m.replace(/[^\n]/g, ' '));
 
 const classifyDomain = (rel) => {
   for (const [domain, re] of DOMAIN_RULES) {
@@ -431,16 +487,35 @@ const tokenizeExpr = (expr) => {
   return tokens;
 };
 
+const applyCast = (value, target) => {
+  if (!Number.isFinite(value)) return { value: null, reason: 'non_finite' };
+  if (target === 'f64') return { value };
+  if (target === 'f32') {
+    const rounded = Math.fround(value);
+    return Number.isFinite(rounded) ? { value: rounded } : { value: null, reason: 'cast_overflow' };
+  }
+  if (target === 'u32') {
+    if (value < 0 || value > 0xffffffff) return { value: null, reason: 'unsupported_cast' };
+    return { value: Math.trunc(value) || 0 };
+  }
+  if (target === 'i32') {
+    if (value < -0x80000000 || value > 0x7fffffff) {
+      return { value: null, reason: 'unsupported_cast' };
+    }
+    return { value: Math.trunc(value) || 0 };
+  }
+  return { value: null, reason: 'unsupported_cast' };
+};
+
 /**
  * Canonical parenthesis-safe arithmetic evaluator.
- * Never strips parentheses, skips unknown operands, or fabricates values on zero denominators.
+ * Never strips parentheses, erases numeric casts, skips unknown operands, or
+ * fabricates values on zero denominators.
  */
 export const foldExpr = (expr, env = new Map(), visiting = new Set()) => {
   const cleaned = expr
     .trim()
-    .replace(/\bMath\.PI\b|\bstd::f64::consts::PI\b|\bPI\b/g, String(Math.PI))
-    .replace(/\bf64::from\(([^)]+)\)/g, '($1)')
-    .replace(/\bas\s+(f32|f64|u32|i32)\b/g, '');
+    .replace(/\bMath\.PI\b|\bstd::f64::consts::PI\b|\bPI\b/g, String(Math.PI));
   const tokens = tokenizeExpr(cleaned);
   if (!tokens || tokens.length === 0) {
     return { value: null, refs: [], hops: 0, reason: 'syntax' };
@@ -474,6 +549,13 @@ export const foldExpr = (expr, env = new Map(), visiting = new Set()) => {
     if (tok.type === 'id') {
       eat();
       const name = tok.value;
+      if (name === 'f64::from' && peek()?.value === '(') {
+        eat();
+        const inner = parseAdd();
+        if (peek()?.value !== ')') return fail('syntax');
+        eat();
+        return inner;
+      }
       if (visiting.has(name)) return fail('cycle');
       if (!env.has(name)) return fail('unknown_symbol');
       visiting.add(name);
@@ -497,12 +579,27 @@ export const foldExpr = (expr, env = new Map(), visiting = new Set()) => {
     return parsePrimary();
   };
 
+  const parseCast = () => {
+    let val = parseUnary();
+    if (val === null) return null;
+    while (peek()?.type === 'id' && peek().value === 'as') {
+      eat();
+      const target = peek();
+      if (!target || target.type !== 'id') return fail('syntax');
+      eat();
+      const cast = applyCast(val, target.value);
+      if (cast.value === null) return fail(cast.reason ?? 'unsupported_cast');
+      val = cast.value;
+    }
+    return val;
+  };
+
   const parseMul = () => {
-    let left = parseUnary();
+    let left = parseCast();
     if (left === null) return null;
     while (peek()?.type === 'op' && (peek().value === '*' || peek().value === '/')) {
       const op = eat().value;
-      const right = parseUnary();
+      const right = parseCast();
       if (right === null) return null;
       if (op === '/' && right === 0) return fail('zero_denominator');
       left = op === '*' ? left * right : left / right;
@@ -960,62 +1057,387 @@ const scanGeneratedShaderBlocks = (root, rel, text) => {
   return findings;
 };
 
-const extractShaderBindings = (rel, strippedText) => {
-  const bindings = [];
-  const ext = path.posix.extname(rel);
-  const re =
-    ext === '.wgsl'
-      ? /@group\s*\(\s*\d+\s*\)\s*@binding\s*\(\s*\d+\s*\)\s*var(?:<[^>]+>)?\s+([A-Za-z_][A-Za-z0-9_]*)\s*:/g
-      : /^\s*uniform\s+[A-Za-z0-9_]+\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:\[[^\]]*\])?\s*;/gm;
-  for (const m of strippedText.matchAll(re)) {
-    const line = strippedText.slice(0, m.index).split('\n').length;
-    bindings.push({ name: m[1], line, kind: ext === '.wgsl' ? 'wgsl_binding' : 'uniform' });
+const GLSL_QUALIFIER_RE =
+  /^(?:lowp|mediump|highp|coherent|volatile|restrict|readonly|writeonly|invariant|flat|smooth|noperspective|centroid|sample|precise)$/;
+const GLSL_UNIFORM_RE =
+  /(?:^|[\n;{}])\s*(?:layout\s*\([^)]*\)\s*)*(?:instance\s+)?\buniform\b\s+([^;{}]+?)\s*;/g;
+const WGSL_BINDING_RE =
+  /((?:@[A-Za-z_][A-Za-z0-9_]*\s*\([^)]*\)\s*)+)(\bvar(?:\s*<[^>]+>)?\s+)([A-Za-z_][A-Za-z0-9_]*)\s*:/g;
+const INJECTION_MARKER_RE =
+  /^\s*\/\/\s*@(?:ashfox:)?(?!(?:generated|frag-depth)-(?:start|end)\b|hook\b|section\b|[a-z0-9-]+-end\b)[a-z0-9-]+\s*$/m;
+const SHADER_EXTS = new Set(['.glsl', '.wgsl', '.gdshader', '.shader', '.hlsl', '.cginc']);
+
+const lineAtOffset = (text, offset) => {
+  let line = 1;
+  for (let i = 0; i < offset; i += 1) {
+    if (text.charCodeAt(i) === 10) line += 1;
   }
-  return bindings;
+  return line;
+};
+
+const splitTopLevel = (text, delim) => {
+  const parts = [];
+  let paren = 0;
+  let bracket = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '(') paren += 1;
+    else if (ch === ')') paren -= 1;
+    else if (ch === '[') bracket += 1;
+    else if (ch === ']') bracket -= 1;
+    else if (paren === 0 && bracket === 0 && ch === delim) {
+      parts.push({ text: text.slice(start, i), offset: start });
+      start = i + 1;
+    }
+  }
+  parts.push({ text: text.slice(start), offset: start });
+  return parts;
+};
+
+const extractShaderBindings = (rel, stripped) => {
+  const bindings = [];
+  const coveredOffsets = new Set();
+  const ext = path.posix.extname(rel);
+  if (ext === '.wgsl') {
+    for (const m of stripped.matchAll(WGSL_BINDING_RE)) {
+      const attrs = m[1];
+      if (!/@group\s*\([^)]*\)/.test(attrs) || !/@binding\s*\([^)]*\)/.test(attrs)) continue;
+      const nameOffset = m.index + m[1].length + m[2].length;
+      coveredOffsets.add(m.index);
+      bindings.push({
+        path: rel,
+        name: m[3],
+        line: lineAtOffset(stripped, nameOffset),
+        kind: 'wgsl_binding',
+      });
+    }
+    const missed = [];
+    for (const m of stripped.matchAll(/@(?:group|binding)\s*\([^)]*\)[^;{}]*?\bvar\b/g)) {
+      if (!coveredOffsets.has(m.index)) {
+        missed.push(lineAtOffset(stripped, m.index));
+      }
+    }
+    return { bindings, missed };
+  }
+
+  const code = maskPreprocessor(stripped);
+  for (const m of code.matchAll(GLSL_UNIFORM_RE)) {
+    const kwOffset = m.index + m[0].search(/\buniform\b/);
+    const body = m[1];
+    const bodyOffset = m.index + m[0].indexOf(body);
+    // Stop before top-level ':' (Godot shader uniform hints).
+    const declPart = splitTopLevel(body, ':')[0].text;
+    const segments = splitTopLevel(declPart, ',');
+    let parsedAny = false;
+    for (let si = 0; si < segments.length; si += 1) {
+      const beforeInit = splitTopLevel(segments[si].text, '=')[0].text;
+      const tokens = [...beforeInit.matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)];
+      let nameTok = null;
+      if (si === 0) {
+        let ti = 0;
+        while (ti < tokens.length && GLSL_QUALIFIER_RE.test(tokens[ti][0])) ti += 1;
+        ti += 1; // type
+        while (ti < tokens.length && GLSL_QUALIFIER_RE.test(tokens[ti][0])) ti += 1;
+        nameTok = tokens[ti];
+      } else {
+        nameTok = tokens[0];
+      }
+      if (!nameTok) continue;
+      parsedAny = true;
+      const absOffset = bodyOffset + segments[si].offset + nameTok.index;
+      bindings.push({
+        path: rel,
+        name: nameTok[0],
+        line: lineAtOffset(code, absOffset),
+        kind: 'uniform',
+      });
+    }
+    if (parsedAny) coveredOffsets.add(kwOffset);
+  }
+  const missed = [];
+  for (const m of code.matchAll(/\buniform\b/g)) {
+    if (coveredOffsets.has(m.index)) continue;
+    // Uniform blocks (`uniform Block { ... }`) are not scalar/sampler bindings.
+    const after = code.slice(m.index + m[0].length);
+    if (/^\s+[A-Za-z_][A-Za-z0-9_]*\s*\{/.test(after)) continue;
+    missed.push(lineAtOffset(code, m.index));
+  }
+  return { bindings, missed };
 };
 
 const countIdent = (text, name) => (text.match(new RegExp(`\\b${name}\\b`, 'g')) ?? []).length;
 
-const scanDeadBindings = (fileTexts, shaderFiles) => {
-  const findings = [];
-  const declCounts = new Map();
-  const engineGroups = new Map();
+const resolveShaderRef = (fromRel, spec, shaderSet) => {
+  const base = path.posix.normalize(path.posix.join(path.posix.dirname(fromRel), spec));
+  for (const cand of [base, `${base}.glsl`, `${base}.wgsl`, `${base}.hlsl`, `${base}.cginc`]) {
+    if (shaderSet.has(cand)) return cand;
+  }
+  return null;
+};
 
+const addLinkEdge = (links, a, b) => {
+  if (a === b) return;
+  if (!links.has(a)) links.set(a, new Set());
+  if (!links.has(b)) links.set(b, new Set());
+  links.get(a).add(b);
+  links.get(b).add(a);
+};
+
+const collectAdapterShaders = (shaderSet) => {
+  const byEngineSub = new Map();
+  for (const rel of shaderSet) {
+    const m = /^packages\/library\/sdk\/([^/]+)\/adapters\/[^/]+\/(.+)$/.exec(rel);
+    if (!m) continue;
+    const key = `${m[1]}:${m[2]}`;
+    if (!byEngineSub.has(key)) byEngineSub.set(key, []);
+    byEngineSub.get(key).push(rel);
+  }
+  return byEngineSub;
+};
+
+const isFunctionArrowBody = (body) =>
+  /^\s*(?:\([^)]*\)|[A-Za-z_$][A-Za-z0-9_$]*)(?:\s*:\s*[^=]+)?\s*=>\s*\{/.test(body);
+
+const extractConstBindings = (text) => {
+  const bindings = [];
+  const declRe = /\b(?:const|let)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*(?::[^=]+)?=\s*/g;
+  for (const m of text.matchAll(declRe)) {
+    const start = m.index + m[0].length;
+    if (text.startsWith('Object.freeze(', start)) continue;
+    let paren = 0;
+    let brace = 0;
+    let bracket = 0;
+    let end = start;
+    for (; end < text.length; end += 1) {
+      const ch = text[end];
+      if (ch === '(') paren += 1;
+      else if (ch === ')') paren -= 1;
+      else if (ch === '{') brace += 1;
+      else if (ch === '}') brace -= 1;
+      else if (ch === '[') bracket += 1;
+      else if (ch === ']') bracket -= 1;
+      else if (paren === 0 && brace === 0 && bracket === 0 && ch === ';') break;
+    }
+    const body = text.slice(start, end);
+    if (isFunctionArrowBody(body)) continue;
+    bindings.push({ name: m[1], body });
+  }
+  return bindings;
+};
+
+const extractBalancedBlocks = (text) => {
+  const chunks = extractConstBindings(text).map((b) => b.body);
+  const propRe = /\b[A-Za-z_$][A-Za-z0-9_$]*\s*:\s*([^,{};]+(?:\+[^,{};]+)+|`[^`]*`)/g;
+  for (const m of text.matchAll(propRe)) chunks.push(m[1]);
+  return chunks;
+};
+
+const buildShaderLinks = (fileTexts, shaderFiles, entries) => {
+  const shaderSet = new Set(shaderFiles);
+  const links = new Map();
+  const unresolvedIncludes = new Map();
+  const adapterShaders = collectAdapterShaders(shaderSet);
+
+  for (const rel of shaderFiles) {
+    const stripped = entries.get(rel).stripped;
+    for (const m of stripped.matchAll(/^[ \t]*#[ \t]*include[ \t]*([<"])([^>"]+)[>"]/gm)) {
+      const delim = m[1];
+      const spec = m[2].trim();
+      const target = resolveShaderRef(rel, spec, shaderSet);
+      if (target) {
+        addLinkEdge(links, rel, target);
+      } else if (delim === '"') {
+        if (!unresolvedIncludes.has(rel)) unresolvedIncludes.set(rel, []);
+        unresolvedIncludes.get(rel).push(spec);
+      }
+    }
+  }
+
+  const hostImportRe = /\bimport\s+([A-Za-z_$][A-Za-z0-9_$]*)\s+from\s+['"]([^'"]+)['"]/g;
+  const parseSecRe = /\bconst\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*parseGlslSections\(([^)]+)\)/g;
+  const adapterReadRe =
+    /\breadSdkAdapterFile\s*\(\s*['"]([^'"]+)['"]\s*,\s*[^,]+,\s*['"]([^'"]+)['"]\s*\)/g;
+
+  for (const [rel, raw] of fileTexts) {
+    if (shaderSet.has(rel) || TEST_FILE_RE.test(rel) || !/\.(ts|js|mjs|cjs)$/.test(rel)) continue;
+    if (
+      !raw.includes('readSdkAdapterFile') &&
+      !/\.(glsl|wgsl|gdshader|shader|hlsl|cginc)['"]/.test(raw)
+    ) {
+      continue;
+    }
+    const text = stripComments(raw, { strings: true });
+    const varToShaders = new Map();
+    const bindVar = (id, target) => {
+      if (!varToShaders.has(id)) varToShaders.set(id, new Set());
+      varToShaders.get(id).add(target);
+    };
+
+    for (const m of text.matchAll(hostImportRe)) {
+      if (!m[2].startsWith('.')) continue;
+      const ext = path.posix.extname(m[2]);
+      if (!SHADER_EXTS.has(ext)) continue;
+      const target = resolveShaderRef(rel, m[2], shaderSet);
+      if (target) bindVar(m[1], target);
+    }
+    for (const m of text.matchAll(parseSecRe)) {
+      const src = m[2].trim();
+      for (const target of varToShaders.get(src) ?? []) bindVar(m[1], target);
+    }
+    const constBindings = extractConstBindings(text);
+    for (const { name, body } of constBindings) {
+      for (const m of body.matchAll(adapterReadRe)) {
+        for (const target of adapterShaders.get(`${m[1]}:${m[2]}`) ?? []) bindVar(name, target);
+      }
+    }
+    if (varToShaders.size === 0) continue;
+
+    // Propagate simple shader-chunk aliases (e.g. `const fog = AERIAL_SECTIONS.fog!`).
+    for (let pass = 0; pass < 2; pass += 1) {
+      for (const { name, body } of constBindings) {
+        for (const [id, targets] of [...varToShaders]) {
+          if (id !== name && new RegExp(`\\b${id}\\b`).test(body)) {
+            for (const target of targets) bindVar(name, target);
+          }
+        }
+      }
+    }
+
+    for (const chunk of extractBalancedBlocks(text)) {
+      const touched = new Set();
+      for (const [id, targets] of varToShaders) {
+        if (new RegExp(`\\b${id}\\b`).test(chunk)) {
+          for (const target of targets) touched.add(target);
+        }
+      }
+      for (const m of chunk.matchAll(adapterReadRe)) {
+        for (const target of adapterShaders.get(`${m[1]}:${m[2]}`) ?? []) touched.add(target);
+      }
+      if (touched.size < 2) continue;
+      const list = [...touched];
+      for (let i = 0; i < list.length; i += 1) {
+        for (let j = i + 1; j < list.length; j += 1) {
+          addLinkEdge(links, list[i], list[j]);
+        }
+      }
+    }
+  }
+  return { links, unresolvedIncludes };
+};
+
+const buildShaderIndex = (fileTexts, shaderFiles) => {
+  const entries = new Map();
+  const missedCoverage = [];
+  for (const rel of shaderFiles) {
+    const raw = fileTexts.get(rel);
+    const ext = path.posix.extname(rel);
+    const stripped = stripComments(raw, { nested: ext === '.wgsl' });
+    const { bindings, missed } = extractShaderBindings(rel, stripped);
+    const declCounts = new Map();
+    for (const b of bindings) {
+      declCounts.set(b.name, (declCounts.get(b.name) ?? 0) + 1);
+    }
+    if (missed.length > 0) {
+      missedCoverage.push(`${rel}:${missed.join(',')}`);
+    }
+    entries.set(rel, {
+      stripped,
+      bindings,
+      declCounts,
+      hasInjectionMarker: INJECTION_MARKER_RE.test(raw),
+    });
+  }
+  const { links, unresolvedIncludes } = buildShaderLinks(fileTexts, shaderFiles, entries);
+  return { entries, links, unresolvedIncludes, missedCoverage };
+};
+
+const scanDeadBindings = (shaderIndex, fileTexts, shaderFiles) => {
+  const findings = [];
+  const shaderSet = new Set(shaderFiles);
+  const engineGroups = new Map();
   for (const rel of shaderFiles) {
     const engine = /^packages\/library\/sdk\/([^/]+)\//.exec(rel)?.[1] ?? 'other';
     if (!engineGroups.has(engine)) engineGroups.set(engine, []);
     engineGroups.get(engine).push(rel);
-    const stripped = stripComments(fileTexts.get(rel));
-    for (const b of extractShaderBindings(rel, stripped)) {
-      const key = `${engine}:${b.name}`;
-      declCounts.set(key, (declCounts.get(key) ?? 0) + 1);
-    }
   }
+  const hostFiles = [];
+  for (const f of fileTexts.keys()) {
+    if (shaderSet.has(f) || TEST_FILE_RE.test(f)) continue;
+    hostFiles.push(f);
+  }
+  const strippedHostCache = new Map();
+  const getStrippedHost = (f) => {
+    if (!strippedHostCache.has(f)) {
+      strippedHostCache.set(f, stripComments(fileTexts.get(f), { strings: true }));
+    }
+    return strippedHostCache.get(f);
+  };
 
   for (const rel of shaderFiles) {
     const domain = classifyDomain(rel);
     if (!domain) continue;
+    const entry = shaderIndex.entries.get(rel);
+    if (entry.bindings.length === 0) continue;
     const engine = /^packages\/library\/sdk\/([^/]+)\//.exec(rel)?.[1] ?? 'other';
-    const stripped = stripComments(fileTexts.get(rel));
-    const bindings = extractShaderBindings(rel, stripped);
-    if (bindings.length === 0) continue;
-    const peers = engineGroups.get(engine) ?? [];
-    const peerTexts = peers.map((p) => stripComments(fileTexts.get(p)));
-    const hasDynamic = DYNAMIC_BINDING_RE.test(fileTexts.get(rel));
+    const linkedPeers = [...(shaderIndex.links.get(rel) ?? [])].sort();
+    const raw = fileTexts.get(rel);
+    const hasDynamic = DYNAMIC_BINDING_RE.test(raw);
+    const unresolved = shaderIndex.unresolvedIncludes.get(rel) ?? [];
+    const seen = new Set();
 
-    for (const b of bindings) {
-      let totalShaderRefs = 0;
-      for (const pt of peerTexts) totalShaderRefs += countIdent(pt, b.name);
-      const reads = totalShaderRefs - (declCounts.get(`${engine}:${b.name}`) ?? 0);
-      if (reads > 0) continue;
+    for (const b of entry.bindings) {
+      const key = `${b.line}:${b.name}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
 
-      const hostRefs = [];
-      for (const [f, t] of fileTexts) {
-        if (shaderFiles.includes(f) || TEST_FILE_RE.test(f)) continue;
-        if (new RegExp(`\\b${b.name}\\b`).test(t)) hostRefs.push(f);
+      const selfReads = countIdent(entry.stripped, b.name) - (entry.declCounts.get(b.name) ?? 0);
+      if (selfReads > 0) continue;
+
+      let linkedReads = 0;
+      for (const peer of linkedPeers) {
+        const peerEntry = shaderIndex.entries.get(peer);
+        if (!peerEntry) continue;
+        linkedReads +=
+          countIdent(peerEntry.stripped, b.name) - (peerEntry.declCounts.get(b.name) ?? 0);
+        if (linkedReads > 0) break;
       }
-      const uncertain =
-        hasDynamic || hostRefs.some((f) => DYNAMIC_BINDING_RE.test(fileTexts.get(f)));
+      if (linkedReads > 0) continue;
+
+      const identRe = new RegExp(`\\b${b.name}\\b`);
+      const hostRefs = [];
+      let hostDynamic = false;
+      for (const f of hostFiles) {
+        if (!identRe.test(fileTexts.get(f))) continue;
+        const strippedHost = getStrippedHost(f);
+        if (!identRe.test(strippedHost)) continue;
+        hostRefs.push(f);
+        if (DYNAMIC_BINDING_RE.test(strippedHost)) hostDynamic = true;
+      }
+
+      const reasons = [];
+      if (hasDynamic || hostDynamic) reasons.push('dynamic/reflection pattern');
+      if (entry.hasInjectionMarker) reasons.push('unexpanded host injection marker');
+      if (unresolved.length > 0) reasons.push(`unresolved #include (${unresolved.join(', ')})`);
+      const uncertain = reasons.length > 0;
+
+      const unlinkedRefs = [];
+      for (const peer of engineGroups.get(engine) ?? []) {
+        if (peer === rel || linkedPeers.includes(peer)) continue;
+        const peerEntry = shaderIndex.entries.get(peer);
+        const peerReads =
+          countIdent(peerEntry.stripped, b.name) - (peerEntry.declCounts.get(b.name) ?? 0);
+        if (peerReads > 0) unlinkedRefs.push(peer);
+      }
+      const unlinkedNote =
+        unlinkedRefs.length > 0
+          ? `; unlinked same-name ref(s) in ${unlinkedRefs.slice(0, 3).join(', ')} do not prove liveness`
+          : '';
+      const linkDesc =
+        linkedPeers.length > 0
+          ? `${linkedPeers.length} linked shader consumer(s)`
+          : '0 linked shader consumers';
+
       findings.push(
         makeFinding({
           rel,
@@ -1031,8 +1453,8 @@ const scanDeadBindings = (fileTexts, shaderFiles) => {
           consumers: hostRefs.sort().slice(0, 8),
           disposition: uncertain ? 'verify_reachability' : 'remove_dead',
           evidence: uncertain
-            ? `0 static shader reads across ${engine} shaders (host refs: ${hostRefs.length}); dynamic/reflection pattern detected`
-            : `0 shader reads across ${peers.length} ${engine} shader files (host refs: ${hostRefs.length}); no dynamic/reflection indirection`,
+            ? `0 self reads and 0 reads in ${linkDesc} (host refs: ${hostRefs.length}); ${reasons.join('; ')}${unlinkedNote}`
+            : `0 self reads and 0 reads in ${linkDesc} (host refs: ${hostRefs.length}); no dynamic/reflection indirection${unlinkedNote}`,
         }),
       );
     }
@@ -1158,7 +1580,9 @@ export const auditArtDirection = (root = DEFAULT_ROOT) => {
     }
   }
 
-  findings.push(...scanDeadBindings(fileTexts, shaderFiles));
+  const shaderIndex = buildShaderIndex(fileTexts, shaderFiles);
+  uncoveredPaths.push(...shaderIndex.missedCoverage);
+  findings.push(...scanDeadBindings(shaderIndex, fileTexts, shaderFiles));
   findings.push(...scanUnconsumedWire(fileTexts, allFiles));
 
   const consumerIndex = buildConsumerIndex(fileTexts, allFiles);
