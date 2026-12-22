@@ -951,7 +951,7 @@ const compileGaitDsl = (preset: string, extra: string, loop = 'loop') => {
     ),
   };
 };
-for (const [bad, code, preset = 'biped_walk', target = bad, msgRe] of [
+for (const [bad, code, preset = 'biped_walk', target = bad, msgRe, loop = 'loop'] of [
   ['stance_duty = 0;', 'asset.invalid-gait-contact'],
   ['foot_l = none; foot_r = none;', 'asset.invalid-gait-contact'],
   ['arm_swing = 25deg;', 'asset.invalid-property'],
@@ -975,10 +975,26 @@ for (const [bad, code, preset = 'biped_walk', target = bad, msgRe] of [
   ['foot_r = leg_l;', 'asset.duplicate-ik-limb', 'biped_walk', undefined, /foot_r.*foot_l/],
   ['foot_l = leg_r;', 'asset.duplicate-ik-limb', 'biped_walk', undefined, /foot_l.*foot_r/],
   ['foot_l = leg_l; foot_r = leg_l;', 'asset.duplicate-ik-limb', , 'foot_r = leg_l;', /foot_r/],
-] as readonly (readonly [string, string, string?, string?, RegExp?])[]) {
+  [
+    'foot_l = none; left_foot_anchor = pelvis;',
+    'asset.invalid-property',
+    'biped_walk',
+    'left_foot_anchor = pelvis;',
+    /left_foot_anchor/,
+  ],
+  [
+    'left_foot_anchor = pelvis;',
+    'asset.invalid-property',
+    'biped_jump',
+    undefined,
+    /left_foot_anchor/,
+    'once',
+  ],
+] as readonly (readonly [string, string, string?, string?, RegExp?, string?])[]) {
   const { src, res } = compileGaitDsl(
     preset,
     `torso = none; arm_l = none; arm_r = none; thigh_l = none; shin_l = none; thigh_r = none; shin_r = none; ${bad}`,
+    loop,
   );
   assert.ok(!res.ok && !('products' in res), `${preset}:${bad}`);
   const diag = res.diagnostics.find((d) => d.code === code);
@@ -1014,16 +1030,18 @@ const zJ = {
   arm_r: null,
 };
 const dG = (
-  kind: 'biped_walk' | 'biped_jump' | 'quadruped_trot' | 'avian_glide',
+  kind:
+    'biped_stand' | 'biped_walk' | 'biped_jump' | 'biped_fall' | 'quadruped_trot' | 'avian_glide',
   ex: object = {},
   feet: { foot_l: string | null; foot_r: string | null } = fLR,
   joints: Record<keyof typeof zJ, string | null> = zJ,
-) => compileGait({ kind, joints, feet, ...ex }, 1, 24, true);
+  loop = true,
+) => compileGait({ kind, joints, feet, ...ex }, 1, 24, loop);
 assert.throws(() => dG('biped_walk', { speed: 0.4, stride: 2 }), /speed.*stride/);
 assert.throws(() => dG('avian_glide', { footstepSound: 'test' }), /footstep_sound/);
 assert.throws(() => dG('biped_walk', {}, { foot_l: 'leg_l', foot_r: 'leg_l' }), /foot_l.*foot_r/);
 const zJA = { ...zJ, arm_l: 'arm_l', arm_r: 'arm_r' };
-for (const [kind, ex, dsl, msg] of [
+for (const [kind, ex, dsl, msg, loop = true, feet = fLR] of [
   ['biped_walk', { armSwing: 12 }, 'arm_swing = 12deg;', /arm_swing.*layer/i],
   ['biped_walk', { armSwing: 0 }, 'arm_swing = 0deg;', /arm_swing.*layer/i],
   ['biped_walk', { counterTwist: 15 }, 'counter_twist = 15deg;', /counter_twist.*layer/i],
@@ -1037,8 +1055,25 @@ for (const [kind, ex, dsl, msg] of [
     'direction = (0, 0, 0);',
     /direction.*quadruped_trot/,
   ],
+  ['biped_stand', { footstepSound: 'x' }, 'footstep_sound = x;', /footstep_sound.*biped_stand/],
+  ['biped_fall', { footstepSound: 'x' }, 'footstep_sound = x;', /footstep_sound.*biped_fall/],
+  [
+    'biped_jump',
+    { leftFootAnchor: 'pelvis' },
+    'left_foot_anchor = pelvis;',
+    /left_foot_anchor.*biped_jump/,
+    false,
+  ],
+  [
+    'biped_walk',
+    { leftFootAnchor: 'pelvis' },
+    'foot_l = none; left_foot_anchor = pelvis;',
+    /left_foot_anchor.*biped_walk/,
+    true,
+    { foot_l: null, foot_r: 'leg_r' },
+  ],
 ] as const) {
-  const { res } = compileGaitDsl(kind, dsl);
+  const { res } = compileGaitDsl(kind, dsl, loop ? 'loop' : 'once');
   const diag = !res.ok
     ? res.diagnostics.find((d) => d.code === 'asset.invalid-property')
     : undefined;
@@ -1048,13 +1083,48 @@ for (const [kind, ex, dsl, msg] of [
     'code' in e &&
     e.code === 'asset.invalid-property' &&
     e.message === diag.message;
-  assert.throws(() => dG(kind, ex, fLR, zJA), same, `${kind}:${dsl}:compile`);
+  assert.throws(() => dG(kind, ex, feet, zJA, loop), same, `${kind}:${dsl}:compile`);
   assert.throws(
-    () => resolveGaitContactSchedule({ kind, joints: zJA, feet: fLR, ...ex }, 1, true),
+    () => resolveGaitContactSchedule({ kind, joints: zJA, feet, ...ex }, 1, loop),
     same,
     `${kind}:${dsl}:schedule`,
   );
 }
+assert.deepEqual(
+  dG('biped_walk', { footstepSound: 'x' }).cues.map((c) => [c.name, c.anchor, c.time]),
+  [
+    ['x', 'foot_l', 0.02],
+    ['x', 'foot_r', 0.52],
+  ],
+);
+assert.equal(compileGaitDsl('biped_jump', 'left_foot_anchor = pelvis;', 'loop').res.ok, true);
+const oneFoot = compile(
+  'one_foot_no_left',
+  flapAsset(
+    'one_foot_no_left',
+    [
+      ['pelvis', null, 'hips', 'position, rotation', 4],
+      ['thigh_r', 'pelvis', 'upper_limb', 'rotation', 0],
+      ['shin_r', 'thigh_r', 'lower_limb', 'rotation', -2],
+      ['foot_r', 'shin_r', 'end_limb', 'rotation', -2],
+    ],
+    'layer l : biped_walk { torso = none; arm_l = none; arm_r = none; thigh_l = none; shin_l = none; foot_l = none; foot_r = leg_r; }',
+  )
+    .replaceAll(/role = (upper|lower|end)_limb;/g, 'role = $1_limb; limb = leg; side = right;')
+    .replace(
+      '  }\n  export skeleton S : R {',
+      '  ik_limb leg_r { chain = (thigh_r, shin_r); end_effector = foot_r; pole = (0, 0, -1); }\n  }\n  export skeleton S : R {',
+    ),
+);
+assert.equal(oneFoot.ok, true, JSON.stringify(oneFoot.ok ? [] : oneFoot.diagnostics));
+assert.deepEqual(
+  (Object.values(oneFoot.products[0]!.model.animations)[0]!.cues ?? []).map((c) => [
+    c.name,
+    c.anchor,
+    c.time,
+  ]),
+  [['footstep_default', 'foot_r', 0.52]],
+);
 const gw = dG('biped_walk', {}, { foot_l: 'leg_l', foot_r: null });
 assert.ok(
   gw.footTargets.leg_l!.some((s) => s.grounded) && gw.footTargets.leg_l!.some((s) => !s.grounded),

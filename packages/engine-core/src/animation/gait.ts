@@ -100,11 +100,6 @@ const BIPED_UPPER_BODY_PROPS = [
   'counter_twist',
 ] as const satisfies readonly GaitInputProperty[];
 const TRAVEL_PROPS = ['speed', 'direction'] as const satisfies readonly GaitInputProperty[];
-const CUE_PROPS = [
-  'footstep_sound',
-  'left_foot_anchor',
-  'right_foot_anchor',
-] as const satisfies readonly GaitInputProperty[];
 const IN_PLACE_PROPS = [
   'stride',
   'lift',
@@ -128,7 +123,7 @@ const isBipedTrajectory = (kind: GaitKind): boolean => {
 /** Return authoring property names ignored by the preset's actual trajectory synthesizer. */
 export const inactiveGaitProperties = (kind: GaitKind): readonly GaitInputProperty[] => {
   const p: GaitPreset = GAIT_PRESETS[kind];
-  if (!isBipedTrajectory(kind)) return p.avian ? [...TRAVEL_PROPS, ...CUE_PROPS] : TRAVEL_PROPS;
+  if (!isBipedTrajectory(kind)) return TRAVEL_PROPS;
   const mode = p.flightMode ?? 'none';
   if (mode !== 'none') {
     const modeUnused: readonly GaitInputProperty[] =
@@ -140,10 +135,15 @@ export const inactiveGaitProperties = (kind: GaitKind): readonly GaitInputProper
 };
 
 /** Format the canonical invalid-property diagnostic for an inactive gait input. */
-export const inactiveGaitPropertyMessage = (kind: GaitKind, prop: GaitInputProperty): string =>
-  prop === 'arm_swing' || prop === 'counter_twist'
-    ? `Gait property "${prop}" is inactive on lower-body biped preset "${kind}"; compose upper-body motion in a separate layer.`
-    : `Gait property "${prop}" is inactive on preset "${kind}"; remove it or choose a compatible preset.`;
+export const inactiveGaitPropertyMessage = (kind: GaitKind, prop: GaitInputProperty): string => {
+  if (prop === 'arm_swing' || prop === 'counter_twist')
+    return `Gait property "${prop}" is inactive on lower-body biped preset "${kind}"; compose upper-body motion in a separate layer.`;
+  if (prop === 'footstep_sound')
+    return `Gait property "${prop}" is inactive on preset "${kind}" because no bound foot emits a contact edge; remove it or choose a contacting clip.`;
+  if (prop === 'left_foot_anchor' || prop === 'right_foot_anchor')
+    return `Gait property "${prop}" is inactive on preset "${kind}" because the ${prop === 'left_foot_anchor' ? 'left' : 'right'} foot emits no contact edge; remove it or bind a contacting foot.`;
+  return `Gait property "${prop}" is inactive on preset "${kind}"; remove it or choose a compatible preset.`;
+};
 
 const resolveFootOffsets = (
   spec: GaitSpec,
@@ -347,6 +347,24 @@ const assertGaitInputs = (spec: GaitSpec, left: string | null, right: string | n
   }
 };
 
+const assertGaitCueInputs = (spec: GaitSpec, hasLeft: boolean, hasRight: boolean): void => {
+  for (const [prop, active] of [
+    ['footstep_sound', hasLeft || hasRight],
+    ['left_foot_anchor', hasLeft],
+    ['right_foot_anchor', hasRight],
+  ] as const) {
+    if (!active && spec[GAIT_INPUT_FIELDS[prop]] !== undefined) {
+      throw new IkConstraintError(
+        'asset.invalid-property',
+        spec.kind,
+        -1,
+        0,
+        inactiveGaitPropertyMessage(spec.kind, prop),
+      );
+    }
+  }
+};
+
 /** Validate support requirement and build the single contact schedule shared by solver, gate, and cues. */
 export const resolveGaitContactSchedule = (
   spec: GaitSpec,
@@ -389,32 +407,28 @@ export const resolveGaitContactSchedule = (
 
   const kin = computeStrideAndVelocity(spec, base, duty, dir, safeDur, rig);
   const sound = spec.footstepSound ?? 'footstep_default';
-  const cues: CueEvent[] = [];
-  if (!base.avian) {
-    if (left !== null) {
-      cues.push(
-        ...extractContactEdgeCues(
+  const leftCues =
+    !base.avian && left !== null
+      ? extractContactEdgeCues(
           leftW,
           safeDur,
           loop,
           sound,
           spec.leftFootAnchor ?? GAIT_DEFAULT_FOOT_ANCHORS.left,
-        ),
-      );
-    }
-    if (right !== null) {
-      cues.push(
-        ...extractContactEdgeCues(
+        )
+      : [];
+  const rightCues =
+    !base.avian && right !== null
+      ? extractContactEdgeCues(
           rightW,
           safeDur,
           loop,
           sound,
           spec.rightFootAnchor ?? GAIT_DEFAULT_FOOT_ANCHORS.right,
-        ),
-      );
-    }
-    cues.sort((a, b) => a.time - b.time);
-  }
+        )
+      : [];
+  assertGaitCueInputs(spec, leftCues.length > 0, rightCues.length > 0);
+  const cues: CueEvent[] = [...leftCues, ...rightCues].sort((a, b) => a.time - b.time);
 
   return {
     windows,
