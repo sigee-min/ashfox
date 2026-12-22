@@ -61,8 +61,8 @@ const sampleCobbleTile = (
 ): MaterialSample => {
   const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
   const profile = resolveBoundProfile(ctx);
-  const microSignal = sampleMicroRelief(u, v, seed, size, profile, true);
-  const microH = microSignalHeightDelta(microSignal, profile, ctx.reliefDepthM) * noiseScale;
+  const microSignal = sampleMicroRelief(u, v, seed, size, profile, true, noiseScale);
+  const microH = microSignalHeightDelta(microSignal, profile, ctx.reliefDepthM);
   // Odd grid keeps one centered cobble at the C4 fixed point (0.5, 0.5) instead of a '+' cross.
   const cells = Math.max(5, Math.round(p.cols * 1.2)) | 1;
   evalVoronoiGrid(u, v, getVoronoiGrid(cells, cells, 0.72, seed, true), masonryVor1, true);
@@ -120,7 +120,6 @@ const sampleCobbleTile = (
     profile,
     microSignal,
     (0.5 - crown) * 0.03 + cellVar * 0.02,
-    noiseScale,
   );
   const roughness = lerp(mortarR, stoneR, stoneMask);
   return { height, rgb, roughness };
@@ -139,8 +138,8 @@ const sampleCoursedUnit = (
 ): MaterialSample => {
   const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
   const profile = resolveBoundProfile(ctx);
-  const microSignal = sampleMicroRelief(u, v, seed, size, profile, c4);
-  const microH = microSignalHeightDelta(microSignal, profile, ctx.reliefDepthM) * noiseScale;
+  const microSignal = sampleMicroRelief(u, v, seed, size, profile, c4, noiseScale);
+  const microH = microSignalHeightDelta(microSignal, profile, ctx.reliefDepthM);
   const yShift = v * rows;
   const row = wrapIdx(Math.floor(yShift), rows);
   const xShift = u * cols + (c4 ? 0 : stagger * (row % 2));
@@ -208,7 +207,6 @@ const sampleCoursedUnit = (
     profile,
     microSignal,
     (0.25 - rimBand) * 0.04 - cellVar * 0.02,
-    noiseScale,
   );
   const roughness = lerp(mortarR, brickR, brickMask);
   return { height, rgb, roughness };

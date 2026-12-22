@@ -446,9 +446,10 @@ const evalMicroReliefGrid = (grid: MicroReliefGrid, u: number, v: number): numbe
 };
 
 /**
- * Samples the zero-mean unit-RMS periodic band-limited micro-relief signal without
- * per-texel allocation using the precomputed discrete Laplacian lattice. Exact zero
- * mean, exact C4 symmetry when isotropic, and exact zero when `profile.policy === 'none'`.
+ * Samples the zero-mean unit-RMS periodic band-limited micro-relief signal scaled by
+ * `noiseScale` without per-texel allocation using the precomputed discrete Laplacian lattice.
+ * Exact zero mean, exact C4 symmetry when isotropic, and exact zero when `noiseScale === 0`
+ * or `profile.policy === 'none'`.
  */
 export const sampleMicroRelief = (
   u: number,
@@ -457,8 +458,10 @@ export const sampleMicroRelief = (
   size: number,
   profile: BoundMaterialProfile,
   c4 = false,
+  noiseScale = 1,
   repeatExtentM = TILE_REPEAT_EXTENT_M,
 ): number => {
+  if (noiseScale === 0) return 0;
   const { relief } = profile;
   if (relief.policy === 'none' || relief.rmsHeightM <= 0) return 0;
   const fx = physicalCyclesPerTile(
@@ -474,14 +477,15 @@ export const sampleMicroRelief = (
     0.44,
   );
   if (fx <= 0 || fy <= 0) return 0;
-  return evalMicroReliefGrid(
+  const raw = evalMicroReliefGrid(
     getMicroReliefGrid(fx, fy, seed + MICRO_RELIEF_SEED_OFFSET, c4 && fx === fy),
     u,
     v,
   );
+  return noiseScale === 1 ? raw : raw * noiseScale;
 };
 
-/** Converts a unit-RMS relief signal to normalized `[0, 1]` tile height units. */
+/** Converts a scaled unit-RMS relief signal to normalized `[0, 1]` tile height units. */
 export const microSignalHeightDelta = (
   signal: number,
   profile: BoundMaterialProfile,
@@ -489,18 +493,16 @@ export const microSignalHeightDelta = (
 ): number => (reliefDepthM > 0 ? (signal * profile.relief.rmsHeightM) / reliefDepthM : 0);
 
 /**
- * Derives micro-roughness about the resolved material baseline from the same relief signal
- * that drives the normal (positive crests smoother, negative valleys/pores rougher).
+ * Derives micro-roughness about the resolved material baseline from the same scaled relief
+ * signal that drives the normal (positive crests smoother, negative valleys/pores rougher).
  */
 export const calibrateMicroRoughness = (
   profile: BoundMaterialProfile,
   signal: number,
   extraOffset = 0,
-  noiseScale = 1,
 ): number => {
   const rSig = signal < -2.2 ? -2.2 : signal > 2.2 ? 2.2 : signal;
-  const raw =
-    profile.roughness - rSig * profile.relief.roughnessFromRelief * noiseScale + extraOffset;
+  const raw = profile.roughness - rSig * profile.relief.roughnessFromRelief + extraOffset;
   if (profile.spec.surfaceState === 'dry') return clampDryRoughness(raw);
   return clampChannel(raw, ART_DIRECTION_BOUNDS.metalRoughnessMin, 1);
 };

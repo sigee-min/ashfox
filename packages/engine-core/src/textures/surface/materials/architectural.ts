@@ -41,7 +41,7 @@ export const sampleRoofTiles = (
 ): MaterialSample => {
   const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
   const profile = resolveBoundProfile(ctx);
-  const micro = sampleMicroRelief(u, v, seed, size, profile, false);
+  const micro = sampleMicroRelief(u, v, seed, size, profile, false, noiseScale);
   const cols = Math.max(2, Math.round(scale * 2));
   const rows = Math.max(2, Math.round(scale * 2));
   const y = v * rows;
@@ -79,7 +79,7 @@ export const sampleRoofTiles = (
     tileTilt +
     agg * 0.03 +
     cleavage * 0.6 +
-    microSignalHeightDelta(micro, profile, ctx.reliefDepthM) * noiseScale;
+    microSignalHeightDelta(micro, profile, ctx.reliefDepthM);
   const height = clamp01(lerp(0.06, tileH, mask));
 
   const base = sampleRamp(
@@ -111,7 +111,7 @@ export const sampleRoofTiles = (
   const clayMod = isClay ? (0.15 - Math.max(0, barrel)) * 0.05 : 0;
   const roughness = lerp(
     DRY_ROUGHNESS_MAX,
-    calibrateMicroRoughness(profile, micro, (0.5 - bevelX) * 0.04 + clayMod, noiseScale),
+    calibrateMicroRoughness(profile, micro, (0.5 - bevelX) * 0.04 + clayMod),
     mask,
   );
   return { height, rgb, roughness };
@@ -127,8 +127,8 @@ export const sampleSquarePanelTile = (
 ): MaterialSample => {
   const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
   const profile = resolveBoundProfile(ctx);
-  const micro = sampleMicroRelief(u, v, seed, size, profile, true);
-  const microH = microSignalHeightDelta(micro, profile, ctx.reliefDepthM) * noiseScale;
+  const micro = sampleMicroRelief(u, v, seed, size, profile, true, noiseScale);
+  const microH = microSignalHeightDelta(micro, profile, ctx.reliefDepthM);
   const n = Math.max(1, Math.round(scale));
   const fx = u * n;
   const fy = v * n;
@@ -171,7 +171,7 @@ export const sampleSquarePanelTile = (
   );
   const roughness = lerp(
     DRY_ROUGHNESS_MAX,
-    calibrateMicroRoughness(profile, micro, (0.5 - bevel) * 0.04, noiseScale),
+    calibrateMicroRoughness(profile, micro, (0.5 - bevel) * 0.04),
     mask,
   );
   return { height, rgb, roughness };
@@ -186,7 +186,7 @@ export const sampleSandRipples = (
 ): MaterialSample => {
   const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
   const profile = resolveBoundProfile(ctx);
-  const micro = sampleMicroRelief(u, v, seed, size, profile, true);
+  const micro = sampleMicroRelief(u, v, seed, size, profile, true, noiseScale);
   const baseFreq = Math.max(2, Math.round(scale * 0.75));
   const hollow = tileNoiseInt(u, v, baseFreq, baseFreq, seed + 19, true);
   const meso = tileNoiseInt(u, v, baseFreq * 2 + 1, baseFreq * 2 + 1, seed + 53, true);
@@ -218,7 +218,7 @@ export const sampleSandRipples = (
     0.32 +
       macroMix * 0.34 +
       grainBump * 0.08 +
-      microSignalHeightDelta(micro, profile, ctx.reliefDepthM) * noiseScale,
+      microSignalHeightDelta(micro, profile, ctx.reliefDepthM),
   );
   const base = sampleRamp(
     colors,
@@ -238,7 +238,7 @@ export const sampleSandRipples = (
           quantizeSteps,
           NONMETAL_ALBEDO_MAX,
         );
-  const roughness = calibrateMicroRoughness(profile, micro, (0.5 - macroMix) * 0.03, noiseScale);
+  const roughness = calibrateMicroRoughness(profile, micro, (0.5 - macroMix) * 0.03);
   return { height, rgb, roughness };
 };
 
@@ -251,8 +251,8 @@ export const sampleBarkPlates = (
 ): MaterialSample => {
   const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
   const profile = resolveBoundProfile(ctx);
-  const micro = sampleMicroRelief(u, v, seed, size, profile, false);
-  const microH = microSignalHeightDelta(micro, profile, ctx.reliefDepthM) * noiseScale;
+  const micro = sampleMicroRelief(u, v, seed, size, profile, false, noiseScale);
+  const microH = microSignalHeightDelta(micro, profile, ctx.reliefDepthM);
   const fCol = Math.max(10, Math.round(scale * 3.2));
   const fRow = Math.max(2, Math.round(scale * 0.55));
   const warp =
@@ -321,7 +321,7 @@ export const sampleBarkPlates = (
   );
   const roughness = lerp(
     DRY_ROUGHNESS_MAX,
-    calibrateMicroRoughness(profile, micro, (0.5 - fiber) * 0.04, noiseScale),
+    calibrateMicroRoughness(profile, micro, (0.5 - fiber) * 0.04),
     ridgeMask,
   );
   return { height, rgb, roughness };
@@ -336,7 +336,7 @@ export const sampleFiberBundles = (
 ): MaterialSample => {
   const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
   const profile = resolveBoundProfile(ctx);
-  const micro = sampleMicroRelief(u, v, seed, size, profile, false);
+  const micro = sampleMicroRelief(u, v, seed, size, profile, false, noiseScale);
   const f = nyquistFreq(Math.max(6, Math.round(scale * 6)), size, 0.36);
   const strand = tileNoiseInt(u, v, f, Math.max(2, Math.round(scale)), seed);
   const fine = tileNoiseInt(
@@ -351,7 +351,7 @@ export const sampleFiberBundles = (
     0.2 +
       groove * 0.48 +
       (fine - 0.5) * 0.14 +
-      microSignalHeightDelta(micro, profile, ctx.reliefDepthM) * noiseScale,
+      microSignalHeightDelta(micro, profile, ctx.reliefDepthM),
   );
   const base = sampleRamp(colors, clamp01(0.4 + groove * 0.26 + (fine - 0.5) * 0.1), quantizeSteps);
   const bm = 0.94 + groove * 0.1;
@@ -362,7 +362,7 @@ export const sampleFiberBundles = (
     getRampMeta(colors).isNeutralMultiplier,
     quantizeSteps,
   );
-  const roughness = calibrateMicroRoughness(profile, micro, (0.5 - groove) * 0.04, noiseScale);
+  const roughness = calibrateMicroRoughness(profile, micro, (0.5 - groove) * 0.04);
   return { height, rgb, roughness };
 };
 
@@ -401,10 +401,10 @@ export const sampleBevelFramePbr = (
     if (d > innerD) h -= 0.06 * smoothstep(innerD, innerD + gw * 1.5, d);
   }
   const profile = resolveBoundProfile(ctx);
-  const micro = sampleMicroRelief(u, v, seed, size, profile, true);
+  const micro = sampleMicroRelief(u, v, seed, size, profile, true, noiseScale);
   const wear = microWear(u, v, seed + 269, size, true) * noiseScale;
   const height = clamp01(
-    h + microSignalHeightDelta(micro, profile, ctx.reliefDepthM) * noiseScale + wear * 0.015,
+    h + microSignalHeightDelta(micro, profile, ctx.reliefDepthM) + wear * 0.015,
   );
   const bevelEdge = clamp01(
     1 - Math.abs(outerRise - 0.5) * 2.5 + 1 - Math.abs(innerDrop - 0.5) * 2.5,
@@ -425,7 +425,7 @@ export const sampleBevelFramePbr = (
     quantizeSteps,
   );
   const roughness = lerp(
-    calibrateMicroRoughness(profile, micro, (0.5 - bevelEdge) * 0.04, noiseScale),
+    calibrateMicroRoughness(profile, micro, (0.5 - bevelEdge) * 0.04),
     DRY_ROUGHNESS_MAX,
     grooveMask,
   );

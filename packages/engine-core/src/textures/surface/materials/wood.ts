@@ -183,8 +183,8 @@ export const sampleWoodPlanks = (
   const vy = fract(y);
   // Period-1 horizontal wrap guarantees zero vertical brightness seam at u = 0 / 1.
   const plankSeed = tab.plankSeed[row]!;
-  const microSignal = sampleMicroRelief(u, v, plankSeed, size, profile, false);
-  const microH = microSignalHeightDelta(microSignal, profile, ctx.reliefDepthM) * noiseScale;
+  const microSignal = sampleMicroRelief(u, v, plankSeed, size, profile, false, noiseScale);
+  const microH = microSignalHeightDelta(microSignal, profile, ctx.reliefDepthM);
 
   // Deep crisp plank seams & staggered butt joints (ref1).
   const distLong = edgeDist(y);
@@ -294,7 +294,6 @@ export const sampleWoodPlanks = (
     profile,
     microSignal,
     (0.5 - latewood) * 0.04 + splitCheck * 0.05 + knot.mask * 0.03 + (0.5 - chamfer) * 0.03,
-    noiseScale,
   );
   const rawR = lerp(DRY_ROUGHNESS_MAX, woodR, seamMask);
   const roughness = fasteners.mask > 0 ? lerp(rawR, DRY_ROUGHNESS_MIN, fasteners.mask) : rawR;
