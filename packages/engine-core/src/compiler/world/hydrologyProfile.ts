@@ -105,35 +105,23 @@ const minDryBankCap = (idx: number, ctx: WaterRegion): number => {
 };
 
 const relaxCellCap = (
-  caps: Float32Array,
+  caps: Map<number, number>,
   i: number,
   gridSize: number,
-  inRegion: (i: number) => boolean,
   canShare: (a: number, b: number) => boolean,
 ): void => {
   const x = i % gridSize;
   const z = (i - x) / gridSize;
+  let cur = caps.get(i)!;
   const pull = (ni: number) => {
-    if (inRegion(ni) && canShare(i, ni)) caps[i] = Math.min(caps[i]!, caps[ni]!);
+    const nb = caps.get(ni);
+    if (nb !== undefined && canShare(i, ni) && nb < cur) cur = nb;
   };
   if (x > 0) pull(i - 1);
   if (x + 1 < gridSize) pull(i + 1);
   if (z > 0) pull(i - gridSize);
   if (z + 1 < gridSize) pull(i + gridSize);
-};
-
-const relaxRegionCaps = (
-  caps: Float32Array,
-  gridSize: number,
-  passes: number,
-  inRegion: (i: number) => boolean,
-  canShare: (a: number, b: number) => boolean,
-): void => {
-  for (let pass = 0; pass < passes; pass += 1) {
-    for (let i = 0; i < caps.length; i += 1) {
-      if (inRegion(i)) relaxCellCap(caps, i, gridSize, inRegion, canShare);
-    }
-  }
+  caps.set(i, cur);
 };
 
 const lowerBed = (ctx: WaterRegion, i: number): void => {
@@ -147,14 +135,16 @@ export const containRivers = (ctx: WaterRegion): void => {
   const { heights, waterLevel, lockedPads, gridSize, riverMask, lakeMask, oceanMask } = ctx;
   const inRegion = (i: number) => riverMask[i]! >= 0.22 && !lakeMask[i] && !oceanMask[i];
   const samePool = (a: number, b: number) => Math.abs(waterLevel[a]! - waterLevel[b]!) < 0.08;
-  const caps = new Float32Array(heights.length).fill(Infinity);
-  for (let i = 0; i < caps.length; i++) {
-    if (inRegion(i) && !lockedPads[i]) caps[i] = minDryBankCap(i, ctx);
+  const caps = new Map<number, number>();
+  for (let i = 0; i < heights.length; i++) {
+    if (inRegion(i) && !lockedPads[i]) caps.set(i, Math.fround(minDryBankCap(i, ctx)));
   }
-  relaxRegionCaps(caps, gridSize, 4, inRegion, samePool);
-  for (let i = 0; i < caps.length; i++) {
-    if (!inRegion(i) || lockedPads[i]) continue;
-    if (waterLevel[i]! > caps[i]!) waterLevel[i] = snapFlushPool(caps[i]!);
+  if (caps.size === 0) return;
+  for (let pass = 0; pass < 4; pass += 1) {
+    for (const i of caps.keys()) relaxCellCap(caps, i, gridSize, samePool);
+  }
+  for (const [i, cap] of caps) {
+    if (waterLevel[i]! > cap) waterLevel[i] = snapFlushPool(cap);
     lowerBed(ctx, i);
   }
 };
