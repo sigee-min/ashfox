@@ -706,10 +706,39 @@ interface DeliveryPolicy {
   readonly limits: Required<WorldDeliveryLimits>;
 }
 
+const resolveRuntimeLimit = (
+  name: string,
+  value: number | undefined,
+  fallback: number,
+  min: number,
+): number => {
+  const resolved = value === undefined ? fallback : value;
+  if (typeof resolved !== 'number' || !Number.isSafeInteger(resolved) || resolved < min) {
+    const kind = min === 1 ? 'a positive safe integer' : 'a non-negative safe integer';
+    throw new Error(`Invalid world delivery ${name}: expected ${kind}, got ${String(resolved)}`);
+  }
+  return resolved;
+};
+
 const resolveDeliveryPolicy = (options: WorldDeliveryOptions): DeliveryPolicy => ({
-  maxConcurrency: Math.max(1, options.maxConcurrency ?? WORLD_DELIVERY_CONCURRENCY),
-  maxStagingBytes: options.maxStagingBytes ?? WORLD_OOO_MAX_BYTES,
-  maxRetainedBytes: options.maxRetainedBytes ?? WORLD_DELIVERY_MAX_FILE_BYTES,
+  maxConcurrency: resolveRuntimeLimit(
+    'maxConcurrency',
+    options.maxConcurrency,
+    WORLD_DELIVERY_CONCURRENCY,
+    1,
+  ),
+  maxStagingBytes: resolveRuntimeLimit(
+    'maxStagingBytes',
+    options.maxStagingBytes,
+    WORLD_OOO_MAX_BYTES,
+    0,
+  ),
+  maxRetainedBytes: resolveRuntimeLimit(
+    'maxRetainedBytes',
+    options.maxRetainedBytes,
+    WORLD_DELIVERY_MAX_FILE_BYTES,
+    0,
+  ),
   limits: {
     maxPartBytes: limitCeiling(options.maxPartBytes, WORLD_PART_MAX_BYTES),
     maxFileBytes: limitCeiling(options.maxFileBytes, WORLD_DELIVERY_MAX_FILE_BYTES),
@@ -1020,10 +1049,10 @@ export const openWorldDelivery = async (
   manifestOrDeliveryUrl: string,
   options: WorldDeliveryOptions = {},
 ): Promise<WorldDeliveryHandle> => {
+  const policy = resolveDeliveryPolicy(options);
   const deliveryUrl = deliveryUrlFor(manifestOrDeliveryUrl);
   const fetchFn = options.fetchFn ?? fetch;
   const parsedDelivery = new URL(deliveryUrl);
-  const policy = resolveDeliveryPolicy(options);
   const cacheKey = JSON.stringify([
     parsedDelivery.origin,
     parsedDelivery.pathname,
