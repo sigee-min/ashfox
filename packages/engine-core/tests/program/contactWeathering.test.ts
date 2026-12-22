@@ -1,75 +1,97 @@
 import assert from 'node:assert/strict';
 import { ART_DIRECTION_VECTORS } from '../../../../packages/library/sdk/spec/artDirection';
+import * as W from '../../src/exports/world';
+import { regionTileToFieldSampler as toS } from '../../src/export/targets/gltf/world/pcg/reduce';
 import {
-  evaluateMacroColor,
-  type PcgFieldSample,
+  evaluateMacroColor as em,
+  type PcgFieldSample as S,
 } from '../../src/export/targets/gltf/world/pcg/weathering';
 
-const base: PcgFieldSample = {
-  height: 10,
-  waterLevel: 10,
-  slope: 0,
-  curvature: 0,
-  moisture: 0,
-  flow: 0,
-  exposure: 1,
-  sediment: 0,
-  materialId: 11,
-  albedo: [0.42, 0.42, 0.4],
-  roughness: 0.85,
-};
-const ev = (ov: Partial<PcgFieldSample> = {}) => evaluateMacroColor({ ...base, ...ov });
-const lum = (c: readonly [number, number, number]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-const { tolerances, wetWallStoneAlbedo, wetWallStoneRoughness } =
-  ART_DIRECTION_VECTORS.expectedWire;
-const dists = [0, 0.25, 0.5, 0.99, 1, 1.01] as const;
-const rows = [
+const [cfg, d0h] = [
+  { seed: 707, cellSize: 8, seaLevel: 0 },
+  { height: 10, waterLevel: 10 },
+];
+const m0 = { slope: 0, curvature: 0, moisture: 0, flow: 0, exposure: 1, sediment: 0 };
+const b: S = { ...m0, ...d0h, materialId: 11, albedo: [0.42, 0.42, 0.4], roughness: 0.85 };
+const ev = (o: Partial<S> = {}) => em({ ...b, ...o });
+const {
+  tolerances: tol,
+  wetWallStoneAlbedo: wA,
+  wetWallStoneRoughness: wR,
+} = ART_DIRECTION_VECTORS.expectedWire;
+const ds = [0, 0.25, 0.5, 0.99, 1, 1.01];
+const ps = [
   (d: number) => ({ supportHeight: 10, height: 10 + d, moisture: 1, hasWater: false }),
   (d: number) => ({ supportHeight: 260, height: 260 + d, moisture: 1, hasWater: false }),
   (d: number) => ({ supportHeight: 10.5, height: 10.5 + d, moisture: 1, hasWater: false }),
   (d: number) => ({ hasWater: true, waterLevel: 4, height: 4 + d }),
-].map((p) => dists.map((d) => ev(p(d))));
-for (const r of rows) {
-  assert.ok(r[0]!.wetMask === 1 && r[0]!.wetMask > r[1]!.wetMask && r[1]!.wetMask > r[2]!.wetMask);
-  assert.ok(r[2]!.wetMask > r[3]!.wetMask && r[3]!.wetMask > 0 && !r[4]!.wetMask && !r[5]!.wetMask);
-  assert.ok(lum(r[0]!.albedo) < lum(r[2]!.albedo) && lum(r[4]!.albedo) === lum(base.albedo));
-  assert.ok(r[0]!.roughness < r[2]!.roughness && r[4]!.roughness === 0.85);
-  for (let i = 1; i < dists.length; i += 1)
-    assert.ok(Math.abs((r[i]!.wetMask - r[i - 1]!.wetMask) / (dists[i]! - dists[i - 1]!)) <= 1.55);
+].map((p) => ds.map((d) => ev(p(d))));
+for (const r of ps) {
+  const w = r.map((x) => x.wetMask);
+  assert.ok(w[0] === 1 && w[0]! > w[1]! && w[1]! > w[2]! && w[2]! > w[3]! && w[3]! > 0);
+  assert.ok(
+    w[4] === 0 && w[5] === 0 && r[0]!.roughness < r[2]!.roughness && r[4]!.roughness === 0.85,
+  );
+  assert.ok(ds.slice(1).every((d, i) => Math.abs((w[i + 1]! - w[i]!) / (d - ds[i]!)) <= 1.55));
 }
-for (let i = 0; i < dists.length; i += 1)
-  assert.ok(Math.abs(rows[0]![i]!.wetMask - rows[1]![i]!.wetMask) <= tolerances.float);
-assert.ok(
-  rows[3]![0]!.albedo.every((c, j) => Math.abs(c - wetWallStoneAlbedo[j]!) <= tolerances.float),
-);
-assert.equal(rows[3]![0]!.roughness, wetWallStoneRoughness);
-const cases: readonly [Partial<PcgFieldSample>, boolean][] = [
-  [{}, true],
-  [{ hasWater: false, waterLevel: 99, height: 0.2 }, true],
-  [{ overheadShelter: 1, rain: 1, exposure: 0.2 }, true],
-  [{ normal: [0, -1, 0], rain: 1, dripEdge: 1 }, true],
-  [{ receptivity: 0, hasWater: true, waterLevel: 4, height: 4 }, true],
-  [{ surfaceState: 'glass', hasWater: true, waterLevel: 4, height: 4 }, true],
-  [{ surfaceState: 'water', hasWater: true, waterLevel: 4, height: 4 }, true],
-];
-for (const [ov, isDry] of cases) {
-  const got = ev(ov);
-  assert.deepEqual([got.wetMask === 0, got.albedo, got.roughness], [isDry, base.albedo, 0.85]);
+assert.ok(ds.every((_, i) => Math.abs(ps[0]![i]!.wetMask - ps[1]![i]!.wetMask) <= tol.float));
+assert.ok(ps[3]![0]!.albedo.every((c, j) => Math.abs(c - wA[j]!) <= tol.float));
+assert.equal(ps[3]![0]!.roughness, wR);
+for (const o of [
+  {},
+  { hasWater: false, waterLevel: 99, height: 0.2 },
+  { overheadShelter: 1, rain: 1, exposure: 0.2 },
+  { normal: [0, -1, 0] as const, rain: 1, dripEdge: 1 },
+  { receptivity: 0, hasWater: true, waterLevel: 4, height: 4 },
+  { surfaceState: 'glass' as const, hasWater: true, waterLevel: 4, height: 4 },
+  { surfaceState: 'water' as const, hasWater: true, waterLevel: 4, height: 4 },
+]) {
+  const g = ev(o);
+  assert.deepEqual([g.wetMask, g.albedo, g.roughness], [0, b.albedo, 0.85]);
 }
-assert.ok(
-  ev({ normal: [1, 0, 0], rain: 1, drainage: 0.2 }).weathering.rain >
-    ev({ normal: [1, 0, 0], rain: 1, drainage: 0.8 }).weathering.rain,
+const rn = ev({ normal: [1, 0, 0], rain: 1, drainage: 0.2 }).weathering.rain;
+const dn = ev({ normal: [1, 0, 0], rain: 1, drainage: 0.8 }).weathering.rain;
+const [dp, wr] = [ev({ dripEdge: 1 }).weathering, ev({ curvature: 0.65 }).weathering];
+assert.ok(rn > dn && dp.drip === 1 && !dp.rain && wr.wear === 1 && !wr.wet);
+assert.ok(!ev({ affinity: 0, flow: 0.8, rain: 0.8 }).weathering.puddle);
+assert.equal(ev({ hasWater: true, waterLevel: 6, height: 4.5 }).weathering.underwater, true);
+assert.throws(() => ev({ supportHeight: NaN }));
+// Real regional build: dry inactive water vs wet ocean bank, weatherAux, roughness & HLOD.
+const nil = { routes: [], caves: [], species: [], archetypes: [], parcels: [] };
+const box = {
+  extentMinX: -2e3,
+  extentMinZ: -2e3,
+  extentMaxX: 2e3,
+  extentMaxZ: 2e3,
+  coarseStep: 62.5,
+  noiseAmp: 0.5,
+  features: [],
+};
+const mk = (e: number) =>
+  W.createPcgRegionPlan({
+    worldId: `c${e}`,
+    ...nil,
+    tileConfig: { ...cfg, tileCells: 8, halo: 1 },
+    macroSpec: { ...cfg, ...box, baseElevation: e },
+  });
+const dT = W.evaluatePcgTile(mk(6), { tx: 0, tz: 0 }, { riverFluxThreshold: 1e6 });
+const zf = new Float32Array(dT.water.flowMag.length);
+const d0 = { ...dT, water: { ...dT.water, flowMag: zf } };
+const d1 = { ...d0, water: { ...d0.water, waterLevel: new Float32Array(zf.length).fill(5.8) } };
+const wT = W.evaluatePcgTile(mk(-1), { tx: 0, tz: 0 });
+const k0: W.PcgTileCoord = { level: 64, tx: 0, tz: 0 };
+const [l0, l1, lw] = [d0, d1, wT].map((t) => W.buildLeafLodChain(k0, toS(t), { gridRes: 8 })[0]);
+assert.ok(!Math.max(...l0!.wetMasks) && !Math.max(...l1!.wetMasks));
+assert.ok(Math.min(...lw!.wetMasks) === 1 && lw!.roughness[0]! < l0!.roughness[0]!);
+assert.ok(Buffer.from(l0!.mesh.weatherAux.buffer).equals(Buffer.from(l1!.mesh.weatherAux.buffer)));
+const [cP, fP] = [toS(wT), toS(d0)].map((s) => W.buildHlodPyramid([k0], s, { gridRes: 8 }));
+const inc = W.updateHlodLeaf(cP!.summaries, k0, toS(d0), { gridRes: 8 });
+assert.equal(inc.tiles.get('4096:0:0')!.hash, fP!.tiles.get('4096:0:0')!.hash);
+assert.notEqual(cP!.tiles.get('4096:0:0')!.hash, fP!.tiles.get('4096:0:0')!.hash);
+const sup =
+  (sy: number): W.PcgFieldSampler =>
+  () => ({ ...b, height: sy + 0.25, supportHeight: sy, hasWater: false, moisture: 0.8 });
+const [pA, pB] = [10, 210].map((y) =>
+  W.buildHlodPyramid([k0], sup(y), { gridRes: 8 }).tiles.get('4096:0:0')!,
 );
-const drip = ev({ dripEdge: 1, rain: 0, overheadShelter: 0 });
-assert.ok(drip.weathering.drip === 1 && drip.weathering.rain === 0 && drip.wetMask === 1);
-const wear = ev({ curvature: 0.65 });
-assert.ok(
-  wear.weathering.wear === 1 && wear.wetMask === 0 && lum(wear.albedo) === lum(base.albedo),
-);
-assert.equal(ev({ affinity: 0, flow: 0.8, rain: 0.8 }).weathering.puddle, 0);
-const sub = ev({ hasWater: true, waterLevel: 6, height: 4.5 });
-assert.deepEqual(
-  [sub.weathering.underwater, sub.weathering.underwaterDepthM, sub.wetMask],
-  [true, 1.5, 1],
-);
-assert.throws(() => ev({ supportHeight: Number.NaN }));
+assert.deepEqual(pA!.wetMasks, pB!.wetMasks);

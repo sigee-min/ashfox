@@ -130,6 +130,58 @@ const BIOME_ALBEDO: readonly PcgVec3[] = [
   [0.24, 0.32, 0.22], // wetland
 ];
 
+const isWetWaterCell = (water: PcgRegionTile['water'], idx: number): boolean =>
+  water.oceanMask[idx]! > 0 ||
+  water.lakeMask[idx]! > 0 ||
+  water.riverMask[idx]! > 0 ||
+  water.waterDepth[idx]! > 0;
+
+const resolveTileWater = (
+  tile: PcgRegionTile,
+  res: number,
+  ix: number,
+  iz: number,
+  u: number,
+  v: number,
+): { readonly hasWater: boolean; readonly waterLevel: number } => {
+  const stride = res + 1;
+  const idx = iz * stride + ix;
+  if (isWetWaterCell(tile.water, idx)) {
+    return { hasWater: true, waterLevel: sampleGridBilinear(tile.water.waterLevel, res, u, v) };
+  }
+  const nbs: readonly (readonly [number, number])[] = [
+    [ix - 1, iz],
+    [ix + 1, iz],
+    [ix, iz - 1],
+    [ix, iz + 1],
+  ];
+  let bestLevel = -Infinity;
+  for (const [nx, nz] of nbs) {
+    if (nx < 0 || nz < 0 || nx > res || nz > res) continue;
+    const nIdx = nz * stride + nx;
+    if (isWetWaterCell(tile.water, nIdx)) {
+      const wl = tile.water.waterLevel[nIdx]!;
+      if (wl > bestLevel) bestLevel = wl;
+    }
+  }
+  return Number.isFinite(bestLevel)
+    ? { hasWater: true, waterLevel: bestLevel }
+    : { hasWater: false, waterLevel: sampleGridBilinear(tile.water.waterLevel, res, u, v) };
+};
+
+const dominantBiomeId = (biomeWeights: Float32Array, idx: number): number => {
+  let materialId = 3;
+  let bestW = -1;
+  for (let c = 0; c < 6; c += 1) {
+    const w = biomeWeights[idx * 6 + c]!;
+    if (w > bestW) {
+      bestW = w;
+      materialId = c;
+    }
+  }
+  return materialId;
+};
+
 /**
  * Adapts one evaluated E `PcgRegionTile` into D's bounded `PcgFieldSampler`
  * in 64 m canonical leaf space so tile meshes stay watertight across borders.
@@ -142,43 +194,46 @@ export const regionTileToFieldSampler = (tile: PcgRegionTile): PcgFieldSampler =
     const u = ((wx - x0) / HLOD_LEAF_SPAN_M) * res;
     const v = ((wz - z0) / HLOD_LEAF_SPAN_M) * res;
     const height = sampleGridBilinear(tile.parcelField.heights, res, u, v);
-    const minHeight = Math.min(height, sampleGridBilinear(tile.heightField.heights, res, u, v));
-    const waterLevel = sampleGridBilinear(tile.water.waterLevel, res, u, v);
-    const ny = Math.max(0.05, sampleGridBilinear(tile.heightField.normals, res, u, v, 3, 1));
-    const slope = clamp01(Math.sqrt(Math.max(0, 1 - ny * ny)));
-    const moisture = clamp01(sampleGridBilinear(tile.climate.moisture, res, u, v));
-    const flow = clamp01(sampleGridBilinear(tile.water.flowMag, res, u, v) * 0.25);
-    const exposure = clamp01(sampleGridBilinear(tile.climate.sunExposure, res, u, v));
-    const sediment = clamp01(
-      0.5 + sampleGridBilinear(tile.heightField.sedimentDelta, res, u, v) * 0.25,
-    );
+    const support = sampleGridBilinear(tile.heightField.heights, res, u, v);
+    const minHeight = Math.min(height, support);
     const ix = Math.max(0, Math.min(res, Math.round(u)));
     const iz = Math.max(0, Math.min(res, Math.round(v)));
     const idx = iz * (res + 1) + ix;
-    let materialId = 3;
-    let bestW = -1;
-    for (let c = 0; c < 6; c += 1) {
-      const w = tile.climate.biomeWeights[idx * 6 + c]!;
-      if (w > bestW) {
-        bestW = w;
-        materialId = c;
-      }
-    }
+    const water = resolveTileWater(tile, res, ix, iz, u, v);
+    const nx = sampleGridBilinear(tile.heightField.normals, res, u, v, 3, 0);
+    const ny = sampleGridBilinear(tile.heightField.normals, res, u, v, 3, 1);
+    const nz = sampleGridBilinear(tile.heightField.normals, res, u, v, 3, 2);
+    const nyClamped = Math.max(0.05, ny);
+    const slope = clamp01(Math.sqrt(Math.max(0, 1 - nyClamped * nyClamped)));
+    const moisture = clamp01(sampleGridBilinear(tile.climate.moisture, res, u, v));
+    const flow = clamp01(sampleGridBilinear(tile.water.flowMag, res, u, v) * 0.25);
+    const exposure = clamp01(sampleGridBilinear(tile.climate.sunExposure, res, u, v));
+    const overheadShelter = clamp01(sampleGridBilinear(tile.treeShade, res, u, v));
+    const sediment = clamp01(
+      0.5 + sampleGridBilinear(tile.heightField.sedimentDelta, res, u, v) * 0.25,
+    );
+    const materialId = dominantBiomeId(tile.climate.biomeWeights, idx);
     const isRoad = (tile.occupancyField.flags[idx]! & PCG_OCCUPANCY_FLAGS.ROAD) !== 0;
+    const hasOpening = (tile.occupancyField.cavePortalMask[idx]! & 1) !== 0;
     const albedo = BIOME_ALBEDO[materialId] ?? BIOME_ALBEDO[3]!;
     return {
       height,
       minHeight,
-      waterLevel,
+      waterLevel: water.waterLevel,
+      hasWater: water.hasWater,
+      ...(height > support + 1e-4 ? { supportHeight: support } : {}),
       slope,
       curvature: 0,
       moisture,
       flow,
       exposure,
+      overheadShelter,
       sediment,
       materialId,
       albedo,
+      normal: [nx, ny, nz],
       roughness: materialId === 1 ? 0.55 : materialId === 0 ? 0.88 : 0.78,
+      ...(hasOpening ? { hasOpening: true } : {}),
       ...(isRoad ? { isRoad: true } : {}),
     };
   };
