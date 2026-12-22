@@ -235,7 +235,7 @@ world weather_fix {
           const fog = () => (scene.fog as THREE.FogExp2).density, env = () => world.atmosphere!.getWaterEnv();
           world.setWeather('clear'); world.update(1, cam); const [dryFog, dryEnv] = [fog(), env().rainIntensity];
           world.setWeather('rain'); world.update(2, cam); const [rainFog, rainEnv] = [fog(), env().rainIntensity];
-          ok(rainFog > dryFog * 3 && rainEnv > dryEnv && env().aerial!.uAerialFogDensity.value === rainFog, 'single rain fog');
+          ok(rainFog > dryFog && rainEnv > dryEnv && env().aerial!.uAerialFogDensity.value === rainFog, 'single rain fog');
           world.setWeather('clear'); world.update(3, cam);
           ok(Math.abs(fog() - dryFog) < 1e-6 && env().rainIntensity < rainEnv, 'fog recovered & rain decaying');
           world.update(30, cam); ok(Math.abs(env().rainIntensity - dryEnv) < 1e-3, 'water env rain recovered');

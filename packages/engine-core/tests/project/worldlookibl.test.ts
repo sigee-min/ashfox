@@ -98,9 +98,9 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
         } else if (mode) {
           probeScene.remove(sphere); probeScene.add(opaque); atmo.prepareRoot(probeScene);
           const reflScene = new THREE.Scene(); reflScene.add(sphere); atmo.prepareRoot(reflScene);
-          const farCam = new THREE.PerspectiveCamera(40, 1, 0.1, 200), farO = new THREE.Scene(), farR = new THREE.Scene();
-          const fGeo = new THREE.PlaneGeometry(80, 80), fOM = new THREE.Mesh(fGeo, opaque.material), fRM = new THREE.Mesh(fGeo, sphere.material);
-          fOM.position.z = fRM.position.z = -50; farO.add(fOM); farR.add(fRM); farO.fog = farR.fog = scene.fog; atmo.prepareRoot(farO); atmo.prepareRoot(farR);
+          const farCam = new THREE.PerspectiveCamera(40, 1, 0.1, 400), farO = new THREE.Scene(), farR = new THREE.Scene();
+          const fGeo = new THREE.PlaneGeometry(160, 160), fOM = new THREE.Mesh(fGeo, opaque.material), fRM = new THREE.Mesh(fGeo, sphere.material);
+          fOM.position.z = fRM.position.z = -150; farO.add(fOM); farR.add(fRM); farO.fog = farR.fog = scene.fog; atmo.prepareRoot(farO); atmo.prepareRoot(farR);
           cam.position.set(0, 4, 0);
           const sky = (tx: number, ty: number, tz: number) => { cam.lookAt(tx, ty, tz); cam.updateMatrixWorld(true); atmo.updateStill(cam); const r = readCenter(scene, cam); return [Math.max(...r) - Math.min(...r), Math.max(...r)] as const; };
           const env0 = scene.environment, id = mode === 'noon' ? 0 : 1;
@@ -250,7 +250,7 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
         [dry!, heavy!, rec!].map((r) => r.slice(i, i + 3)),
       );
       assert.ok(heavy![6]! <= dry![6]!, 'heavy rain bounds solar clipping');
-      // Near probes (3.5 m) sit inside ASHFOX_AERIAL_CLEAR_AIR_M (40 m); far probes (50 m) show fog chroma reduction.
+      // Near probes (3.5 m) sit inside ASHFOX_AERIAL_CLEAR_AIR_M (40 m); far probes (150 m) show fog chroma reduction.
       assert.ok(
         near(sO![1]!, sO![0]!) && near(sO![2]!, sO![0]!) && near(sR![1]!, sR![0]!),
         `near ${sO}/${sR}`,
