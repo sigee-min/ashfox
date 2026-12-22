@@ -4,6 +4,9 @@ outputs:
   keys:
     description: Exact oracle cache keys
     value: ${{ steps.oracle-key-set.outputs.keys }}
+  digest:
+    description: Canonical SHA-256 product oracle digest
+    value: ${{ steps.oracle-run.outputs.digest }}
 runs:
   using: composite
   steps:
@@ -77,8 +80,10 @@ runs:
       run: |
         node scripts/quality/ciCpuMeter.mjs start
         node -p "'ASHFOX_JOBS=' + require('node:os').availableParallelism()" >> "$GITHUB_ENV"
-    - name: Test product oracle, check determinism, then validate every GLB
+    - name: Test product oracle, build with cache, and validate every GLB
+      id: oracle-run
       env:
+        ASHFOX_ORACLE_ROLE: cached
         ASHFOX_ORACLE_SEED_CACHE: ${{ env.CI_ON_MAIN_PUSH == 'true' && '1' || '' }}
       shell: bash
       run: node scripts/quality/ciUnit.mjs oracle && node scripts/quality/ciUnit.mjs products

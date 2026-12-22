@@ -10,7 +10,9 @@ const {
   classifyReceiptFile,
   collectAllDomains,
   compareReports,
+  digestReports,
   productDigest,
+  resolveRole,
   runOraclePasses,
   showcaseInputs,
 } = require('./products');
@@ -139,11 +141,15 @@ const main = async () => {
 
   // Determinism & coverage gates.
   const assets = [
-    { id: sound, kind: 'sound' },
-    { id: 'audio', kind: 'pack' },
+    { id: sound, kind: 'sound', metadata: {} },
+    { id: 'audio', kind: 'pack', metadata: {} },
   ];
   const files = assets.map(({ id }) => ({ path: `assets/${id}/file.bin`, sha256: 'good' }));
-  const bundle = { catalog: { assets }, receipt: { files }, artifacts: [] };
+  const bundle = {
+    catalog: { assets },
+    receipt: { files, sourceHash: 's'.repeat(64), catalogHash: 'c'.repeat(64) },
+    artifacts: [],
+  };
   assertBundleCoverage(fixture, bundle);
   assert.throws(
     () => assertBundleCoverage(fixture, { ...bundle, catalog: { assets: assets.slice(1) } }),
@@ -160,6 +166,20 @@ const main = async () => {
       stdDir,
     });
     assert.deepEqual(Object.keys(reports), DOMAINS);
+    const validDigest = digestReports(reports);
+    assert.match(validDigest.digest, /^[0-9a-f]{64}$/);
+    const mutate = (fn) => {
+      const copy = structuredClone(reports);
+      fn(copy);
+      assert.throws(() => digestReports(copy));
+    };
+    mutate((r) => delete r.models);
+    mutate((r) => (r.extra = r.models));
+    mutate((r) => r.sounds.inputs[0].files.push({ ...r.sounds.inputs[0].files[0] }));
+    mutate((r) => r.models.inputs[0].files.push({ ...r.sounds.inputs[0].files[0] }));
+    mutate((r) => delete r.structures.inputs[0].catalogHash);
+    mutate((r) => (r.models.unexpected = true));
+    assert.throws(() => resolveRole('unknown'), /Invalid ASHFOX_ORACLE_ROLE/);
     const runPair = (a, b) => {
       const passes = [a, b];
       return runOraclePasses(
@@ -175,6 +195,20 @@ const main = async () => {
     assert.equal(await runPair(bundle, changed), false);
     const badGlb = { ...bundle, artifacts: [{ path: 'assets/m/m.glb', bytes: new Uint8Array(1) }] };
     await assert.rejects(() => runPair(badGlb, badGlb), /glTF/);
+    for (const role of ['cached', 'nocache']) {
+      const out = path.join(stdDir, `${role}.out`);
+      const seen = [];
+      const mock = {
+        DISK_CACHE_TOUCH_LOG_ENV: 'ASHFOX_TOUCH_UNUSED',
+        compileNodeBundle: async (_s, _t, _c, o) => (seen.push(Boolean(o?.noCache)), bundle),
+      };
+      const opts = { role, outputPath: out };
+      assert.equal(await runOraclePasses(mock, engine, fixture, stdDir, opts), true);
+      assert.deepEqual(seen, [true]);
+      assert.equal(fs.readFileSync(out, 'utf8'), `digest=${validDigest.digest}\n`);
+      const bad = { ...mock, compileNodeBundle: async () => badGlb };
+      await assert.rejects(() => runOraclePasses(bad, engine, fixture, stdDir, { role }), /glTF/);
+    }
   } finally {
     fs.rmSync(stdDir, { recursive: true, force: true });
     if (saved === undefined) delete process.env.ASHFOX_ORACLE_NOCACHE;

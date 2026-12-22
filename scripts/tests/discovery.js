@@ -58,6 +58,8 @@ const POOL_SUBJECT_TESTS = new Set([
   'worldbundle.test.ts',
   'showcasecache.test.ts',
   'worldsedanparity.test.ts',
+  'studiorig.test.ts',
+  'worldshot.test.ts',
 ]);
 
 const isPoolSubject = (file) => POOL_SUBJECT_TESTS.has(path.basename(file));
@@ -68,19 +70,45 @@ const isHeavyEngine = (file, repoRoot) => {
   return heavy.includes(key);
 };
 
-// Stable repository order within each stratum. A file can only occupy one slot.
-const shardQueue = (files, { index, total }, id = (file) => file, stratum = () => 0) => {
+// Stable repository order within each stratum. When `weight` is provided, assign each
+// stratum heaviest-first to the least-loaded shard in its `Math.floor(stratum)` bucket.
+const shardQueue = (files, { index, total }, id = (file) => file, stratum = () => 0, weight) => {
   const unique = new Map(files.map((file) => [canonicalPath(id(file)), file]));
-  const counts = new Map();
-  const queue = [];
-  for (const key of [...unique.keys()].sort(compareText)) {
+  const keys = [...unique.keys()].sort(compareText);
+  if (!weight) {
+    const counts = new Map();
+    const queue = [];
+    for (const key of keys) {
+      const file = unique.get(key);
+      const group = stratum(file);
+      const count = counts.get(group) ?? 0;
+      counts.set(group, count + 1);
+      if (count % total === index - 1) queue.push(file);
+    }
+    return queue;
+  }
+  const byGroup = new Map();
+  for (const key of keys) {
     const file = unique.get(key);
     const group = stratum(file);
-    const count = counts.get(group) ?? 0;
-    counts.set(group, count + 1);
-    if (count % total === index - 1) queue.push(file);
+    if (!byGroup.has(group)) byGroup.set(group, []);
+    byGroup.get(group).push([key, file, weight(file)]);
   }
-  return queue;
+  const loads = new Map();
+  const queue = [];
+  for (const group of [...byGroup.keys()].sort((a, b) => a - b)) {
+    const loadKey = Math.floor(group);
+    if (!loads.has(loadKey)) loads.set(loadKey, new Array(total).fill(0));
+    const bucket = loads.get(loadKey);
+    const items = byGroup.get(group).sort((a, b) => b[2] - a[2] || compareText(a[0], b[0]));
+    for (const [key, file, cost] of items) {
+      let target = 0;
+      for (let i = 1; i < total; i++) if (bucket[i] < bucket[target]) target = i;
+      bucket[target] += cost;
+      if (target === index - 1) queue.push([key, file]);
+    }
+  }
+  return queue.sort((a, b) => compareText(a[0], b[0])).map(([, file]) => file);
 };
 
 /**

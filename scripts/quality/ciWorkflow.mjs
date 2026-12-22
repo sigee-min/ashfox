@@ -85,6 +85,8 @@ const assertControlSteps = ({ id, text }) => {
       throw new Error(`${WORKFLOW_PATH}: ${id} privileged job cannot use ${action}`);
     }
     const run = step.split(/^\s+(?:- )?run: ?/m)[1]?.trim() ?? '';
+    if (run.includes('${{'))
+      throw new Error(`${WORKFLOW_PATH}: ${id} privileged job cannot interpolate expressions`);
     if (isMainController(step, run)) continue;
     if (
       /\b(?:scripts\/|apps\/|packages\/|npm\b|pnpm\b|yarn\b|git\s+(?:checkout|clone)|source\b)/.test(
@@ -114,9 +116,28 @@ const assertPermissions = (workflow, jobs) => {
     }
     if (WRITE_JOBS.includes(id)) assertControlSteps(job);
   }
-  const prepare = jobs.find((job) => job.id === 'prepare');
-  if (!prepare || !/^ {4}permissions:\n {6}contents: read\n {4}\S/m.test(prepare.text)) {
-    throw new Error(`${WORKFLOW_PATH}: prepare must declare contents: read only`);
+  for (const reqId of ['prepare', 'products', 'products-nocache']) {
+    const job = jobs.find((candidate) => candidate.id === reqId);
+    if (!job || !/^ {4}permissions:\n {6}contents: read\n {4}\S/m.test(job.text)) {
+      throw new Error(`${WORKFLOW_PATH}: ${reqId} must declare contents: read only`);
+    }
+  }
+  const nocache = jobs.find((job) => job.id === 'products-nocache');
+  if (
+    !nocache ||
+    /actions\/cache|setup-workspace|ci-products|live-main/.test(nocache.text) ||
+    !/package-manager-cache: false/.test(nocache.text) ||
+    !/ASHFOX_ORACLE_ROLE: nocache/.test(nocache.text) ||
+    !/\bnpm ci\b/.test(nocache.text)
+  ) {
+    throw new Error(`${WORKFLOW_PATH}: products-nocache must be isolated and uncached`);
+  }
+  for (const job of jobs) {
+    for (const step of stepBlocks(job.text, 6)) {
+      if (/uses: actions\/checkout@/.test(step) && !/persist-credentials: false/.test(step)) {
+        throw new Error(`${WORKFLOW_PATH}: ${job.id} checkout must set persist-credentials: false`);
+      }
+    }
   }
 };
 
@@ -219,12 +240,72 @@ const assertNodeModulesKey = (workflow, action) => {
   }
 };
 
-/** The ci.yml guard (#641): isolated write jobs and one main-only saver per family. */
+/** Parsed `needs` graph of a workflow, resolving YAML anchors (e.g. `&test-needs` / `*test-needs`). */
+export const jobNeedsGraph = (workflow) => {
+  const anchors = new Map();
+  const graph = new Map();
+  for (const { id, text } of jobBlocks(workflow)) {
+    const inline = /^ {4}needs: ([A-Za-z0-9_-]+)$/m.exec(text);
+    const alias = /^ {4}needs: \*([A-Za-z0-9_-]+)$/m.exec(text);
+    const list = /^ {4}needs:(?: &([A-Za-z0-9_-]+))?\n((?: {6}- [A-Za-z0-9_-]+\n?)+)/m.exec(text);
+    let deps = [];
+    if (inline) deps = [inline[1]];
+    else if (alias) deps = anchors.get(alias[1]) ?? [];
+    else if (list) {
+      deps = [...list[2].matchAll(/- ([A-Za-z0-9_-]+)/g)].map((m) => m[1]);
+      if (list[1]) anchors.set(list[1], deps);
+    }
+    graph.set(id, deps);
+  }
+  return graph;
+};
+
+/** Exact maximum antichain size (peak concurrent runners) over the transitive `needs` DAG. */
+export const peakConcurrency = (workflow) => {
+  const graph = jobNeedsGraph(workflow);
+  const ids = [...graph.keys()];
+  const ancestors = new Map();
+  const visit = (id, stack = new Set()) => {
+    if (ancestors.has(id)) return ancestors.get(id);
+    if (stack.has(id)) throw new Error(`${WORKFLOW_PATH}: cyclic needs at ${id}`);
+    stack.add(id);
+    const set = new Set();
+    for (const dep of graph.get(id) ?? []) {
+      if (!graph.has(dep)) throw new Error(`${WORKFLOW_PATH}: ${id} needs unknown job ${dep}`);
+      set.add(dep);
+      for (const anc of visit(dep, stack)) set.add(anc);
+    }
+    stack.delete(id);
+    ancestors.set(id, set);
+    return set;
+  };
+  for (const id of ids) visit(id);
+  let best = 0;
+  const search = (start, chosen) => {
+    if (chosen.length > best) best = chosen.length;
+    if (chosen.length + (ids.length - start) <= best) return;
+    for (let i = start; i < ids.length; i++) {
+      const id = ids[i];
+      if (chosen.every((other) => !ancestors.get(id).has(other) && !ancestors.get(other).has(id))) {
+        chosen.push(id);
+        search(i + 1, chosen);
+        chosen.pop();
+      }
+    }
+  };
+  search(0, []);
+  return best;
+};
+
+/** The ci.yml guard (#641): isolated write jobs, bounded waves, and one main-only saver per family. */
 export const assertWorkflowGuards = (workflow, action = readAction()) => {
   const jobs = jobBlocks(workflow);
   assertPermissions(workflow, jobs);
   assertNodeModulesKey(workflow, action);
-  return liveCacheFamilies(expandWorkSteps(workflow), action);
+  const expanded = expandWorkSteps(workflow);
+  const peak = peakConcurrency(workflow);
+  if (peak > 4) throw new Error(`${WORKFLOW_PATH}: peak concurrency ${peak} exceeds 4`);
+  return liveCacheFamilies(expanded, action);
 };
 
 export const assertCheckRecords = (workflow) => {
@@ -247,6 +328,7 @@ export const assertCheckRecords = (workflow) => {
     'prepare',
     'static',
     'products',
+    'products-nocache',
     'tests (1)',
     'tests (2)',
     'tests (3)',
