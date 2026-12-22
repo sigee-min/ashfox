@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { evaluateWave } from '../../../src/animation/wave';
-import { compileGait } from '../../../src/animation/gait';
+import { compileGait, resolveGaitContactSchedule } from '../../../src/animation/gait';
 import { evaluateFootLockGates } from '../../../src/audit/model/motionGates';
 import { loopClipTransformChannelsClose } from '../../../src/animation/loopClosure';
 import { bipedSource, compileActors } from '../../support/actors';
@@ -1014,13 +1014,47 @@ const zJ = {
   arm_r: null,
 };
 const dG = (
-  kind: 'biped_walk' | 'avian_glide',
+  kind: 'biped_walk' | 'biped_jump' | 'quadruped_trot' | 'avian_glide',
   ex: object = {},
   feet: { foot_l: string | null; foot_r: string | null } = fLR,
-) => compileGait({ kind, joints: zJ, feet, ...ex }, 1, 24, true);
+  joints: Record<keyof typeof zJ, string | null> = zJ,
+) => compileGait({ kind, joints, feet, ...ex }, 1, 24, true);
 assert.throws(() => dG('biped_walk', { speed: 0.4, stride: 2 }), /speed.*stride/);
 assert.throws(() => dG('avian_glide', { footstepSound: 'test' }), /footstep_sound/);
 assert.throws(() => dG('biped_walk', {}, { foot_l: 'leg_l', foot_r: 'leg_l' }), /foot_l.*foot_r/);
+const zJA = { ...zJ, arm_l: 'arm_l', arm_r: 'arm_r' };
+for (const [kind, ex, dsl, msg] of [
+  ['biped_walk', { armSwing: 12 }, 'arm_swing = 12deg;', /arm_swing.*layer/i],
+  ['biped_walk', { armSwing: 0 }, 'arm_swing = 0deg;', /arm_swing.*layer/i],
+  ['biped_walk', { counterTwist: 15 }, 'counter_twist = 15deg;', /counter_twist.*layer/i],
+  ['biped_walk', { counterTwist: 0 }, 'counter_twist = 0deg;', /counter_twist.*layer/i],
+  ['biped_jump', { lift: 5 }, 'lift = 5u;', /lift.*biped_jump/],
+  ['biped_jump', { lift: 0 }, 'lift = 0u;', /lift.*biped_jump/],
+  ['quadruped_trot', { speed: 0.4 }, 'speed = 0.4;', /speed.*quadruped_trot/],
+  [
+    'quadruped_trot',
+    { direction: [0, 0, 0] },
+    'direction = (0, 0, 0);',
+    /direction.*quadruped_trot/,
+  ],
+] as const) {
+  const { res } = compileGaitDsl(kind, dsl);
+  const diag = !res.ok
+    ? res.diagnostics.find((d) => d.code === 'asset.invalid-property')
+    : undefined;
+  assert.ok(diag && msg.test(diag.message), `${kind}:${dsl}:dsl`);
+  const same = (e: unknown) =>
+    e instanceof Error &&
+    'code' in e &&
+    e.code === 'asset.invalid-property' &&
+    e.message === diag.message;
+  assert.throws(() => dG(kind, ex, fLR, zJA), same, `${kind}:${dsl}:compile`);
+  assert.throws(
+    () => resolveGaitContactSchedule({ kind, joints: zJA, feet: fLR, ...ex }, 1, true),
+    same,
+    `${kind}:${dsl}:schedule`,
+  );
+}
 const gw = dG('biped_walk', {}, { foot_l: 'leg_l', foot_r: null });
 assert.ok(
   gw.footTargets.leg_l!.some((s) => s.grounded) && gw.footTargets.leg_l!.some((s) => !s.grounded),

@@ -20,7 +20,12 @@ import {
   type WaveKind,
   type WaveSpec,
 } from '../../../../animation/contract';
-import { inactiveGaitProperties, resolveGaitContactSchedule } from '../../../../animation/gait';
+import {
+  GAIT_INPUT_FIELDS,
+  inactiveGaitProperties,
+  inactiveGaitPropertyMessage,
+  resolveGaitContactSchedule,
+} from '../../../../animation/gait';
 import { IkConstraintError } from '../../../../animation/footLock';
 import { resolveRootPositionJointId } from '../../../../animation/layerSample';
 import { flapComLiftAmp } from '../../../../animation/wave';
@@ -153,21 +158,21 @@ const checkIkLimb = (
 // ── Gait, combat ops & cues ──────────────────────────────────────────────────────────────────
 
 const GAIT_SCALARS: readonly PropFieldSpec[] = [
-  ['stride', 'stride', 'scalar', ['unit', 'ratio']],
-  ['lift', 'lift', 'scalar', ['unit', 'ratio']],
-  ['bounce', 'bounce', 'scalar', ['unit', 'ratio']],
-  ['hip_sway', 'hipSway', 'scalar', ['unit', 'ratio']],
-  ['counter_twist', 'counterTwist', 'scalar', ['degree', 'ratio']],
-  ['lean', 'lean', 'scalar', ['degree', 'ratio']],
-  ['arm_swing', 'armSwing', 'scalar', ['degree', 'ratio']],
-  ['stance_duty', 'stanceDuty', 'scalar', ['ratio']],
-  ['phase_offset', 'phaseOffset', 'scalar', ['ratio']],
-  ['speed', 'speed', 'scalar', ['unit', 'ratio']],
+  ['stride', GAIT_INPUT_FIELDS.stride, 'scalar', ['unit', 'ratio']],
+  ['lift', GAIT_INPUT_FIELDS.lift, 'scalar', ['unit', 'ratio']],
+  ['bounce', GAIT_INPUT_FIELDS.bounce, 'scalar', ['unit', 'ratio']],
+  ['hip_sway', GAIT_INPUT_FIELDS.hip_sway, 'scalar', ['unit', 'ratio']],
+  ['counter_twist', GAIT_INPUT_FIELDS.counter_twist, 'scalar', ['degree', 'ratio']],
+  ['lean', GAIT_INPUT_FIELDS.lean, 'scalar', ['degree', 'ratio']],
+  ['arm_swing', GAIT_INPUT_FIELDS.arm_swing, 'scalar', ['degree', 'ratio']],
+  ['stance_duty', GAIT_INPUT_FIELDS.stance_duty, 'scalar', ['ratio']],
+  ['phase_offset', GAIT_INPUT_FIELDS.phase_offset, 'scalar', ['ratio']],
+  ['speed', GAIT_INPUT_FIELDS.speed, 'scalar', ['unit', 'ratio']],
 ];
 const GAIT_STRINGS = [
-  ['footstep_sound', 'footstepSound', null],
-  ['left_foot_anchor', 'leftFootAnchor', 'left'],
-  ['right_foot_anchor', 'rightFootAnchor', 'right'],
+  ['footstep_sound', null],
+  ['left_foot_anchor', 'left'],
+  ['right_foot_anchor', 'right'],
 ] as const;
 
 const gaitBinding = (rig: TypedRigContract, slot: GaitJointRole | GaitFootRole): string | null => {
@@ -234,17 +239,11 @@ const readGaitFields = (
   p: ReadonlyMap<string, AssetPropertyDecl>,
   kind: NonNullable<AssetMotionLayerDecl['gait']>['kind'],
 ) => {
-  const inactive = new Set(inactiveGaitProperties(kind));
-  for (const key of inactive) {
+  const inactiveProps = inactiveGaitProperties(kind);
+  const inactive = new Set<string>(inactiveProps);
+  for (const key of inactiveProps) {
     const prop = p.get(key);
-    if (!prop) continue;
-    const isUpper = key === 'arm_swing' || key === 'counter_twist';
-    s.badProp(
-      prop.span,
-      isUpper
-        ? `Gait property "${key}" is inactive on lower-body biped preset "${kind}"; compose upper-body motion in a separate layer.`
-        : `Gait property "${key}" is inactive on preset "${kind}"; remove it or choose a compatible preset.`,
-    );
+    if (prop) s.badProp(prop.span, inactiveGaitPropertyMessage(kind, key));
   }
   const speedProp = p.get('speed');
   const strideProp = p.get('stride');
@@ -266,7 +265,7 @@ const readGaitFields = (
   );
   if (!inactive.has('direction')) {
     const direction = readGaitDirection(s, p);
-    if (direction) fields.direction = direction;
+    if (direction) fields[GAIT_INPUT_FIELDS.direction] = direction;
   }
   return { fields, inactive };
 };
@@ -319,7 +318,7 @@ const buildGaitSpec = (
   }
   const feet = resolveGaitFeet(s, p, rig, gait.span);
   const { fields, inactive } = readGaitFields(s, p, gait.kind);
-  for (const [propKey, outKey, side] of GAIT_STRINGS) {
+  for (const [propKey, side] of GAIT_STRINGS) {
     if (inactive.has(propKey)) continue;
     const prop = p.get(propKey);
     let text: string | null | undefined;
@@ -332,7 +331,7 @@ const buildGaitSpec = (
               `Gait ${prop.name} requires a name or string. Only joint and limb roles support none.`,
             );
     if (text === null) continue;
-    if (text !== undefined) fields[outKey] = text;
+    if (text !== undefined) fields[GAIT_INPUT_FIELDS[propKey]] = text;
     if (side !== null) {
       const id = text ?? GAIT_DEFAULT_FOOT_ANCHORS[side];
       if (!hasAnchorOrJoint(rig, id))
