@@ -98,7 +98,7 @@ interface EntryLoopOutput<TW extends EntryProductBase & { readonly kind: 'world'
   readonly nonModelPaths: Set<string>;
   readonly structureCustomPaths: Set<string>;
   readonly modelEntries: DirectoryEntry[];
-  readonly extraFiles?: Map<string, DirectoryFile>;
+  readonly extraFiles: Map<string, DirectoryFile>;
 }
 
 const validateEntryDeclarations = (
@@ -407,7 +407,7 @@ export const compileDirectoryPipeline = <
   const cueCheck = evaluateCueLinks(config, products);
   if (!cueCheck.ok) return cueCheck;
   const identityFiles =
-    output.extraFiles && output.extraFiles.size > 0
+    output.extraFiles.size > 0
       ? [...effectiveFiles, ...output.extraFiles.values()]
       : effectiveFiles;
   const { sourceHash, buildKey } = computeDirectoryBuildIdentity(

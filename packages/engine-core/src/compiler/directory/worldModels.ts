@@ -73,12 +73,14 @@ const buildEffectiveStdLibrary = (
   virtualLibraries?: ReadonlyMap<string, string>,
 ): ReadonlyMap<string, string> | undefined => {
   if (!virtualLibraries?.size) return undefined;
-  const merged = new Map(virtualLibraries);
+  let merged: Map<string, string> | undefined;
   for (const [path, file] of filesByPath) {
     const spec = virtualLibrarySpecifierFromPath(path);
-    if (spec) merged.set(spec, file.source);
+    if (!spec || virtualLibraries.get(spec) === file.source) continue;
+    merged ??= new Map(virtualLibraries);
+    merged.set(spec, file.source);
   }
-  return merged;
+  return merged ?? virtualLibraries;
 };
 
 const resolveModelClosure = (
@@ -100,6 +102,36 @@ const resolveModelClosure = (
   return new Map(resolved.map((file) => [file.path, file]));
 };
 
+const readStdSource = (
+  path: string,
+  filesByPath: FilesByPath,
+  virtualLibraries?: ReadonlyMap<string, string>,
+): string | undefined => {
+  const local = filesByPath.get(path);
+  if (local) return local.source;
+  const spec = virtualLibrarySpecifierFromPath(path);
+  return spec ? virtualLibraries?.get(spec) : undefined;
+};
+
+const promotePropModule = (
+  path: string,
+  mod: PropModule | undefined,
+  filesByPath: FilesByPath,
+  resources: DirectoryResources,
+): PropModule | undefined => {
+  if (mod || !isStdAssetPath(path)) return mod;
+  const stdSource = readStdSource(path, filesByPath, resources.virtualLibraries);
+  if (stdSource === undefined) return undefined;
+  return {
+    entry: {
+      packageName: 'std',
+      entryName: inspectCachedSource(stdSource, path, resources.cache).id,
+    },
+    path,
+    relativePath: path.slice('library/std/'.length),
+  };
+};
+
 const createPropLoader = (
   config: DirectoryWorkspace,
   filesByPath: FilesByPath,
@@ -109,7 +141,7 @@ const createPropLoader = (
   onDeps?: (deps: ReadonlyMap<string, DirectoryFile>) => void,
 ) => {
   const compiled = new Map<string, ModelCompileProduct[]>();
-  const closures = new Map<string, ReadonlyMap<string, DirectoryFile>>();
+  const recorded = new Set<string>();
   let stdLibrary: ReadonlyMap<string, string> | undefined;
   let stdLibraryBuilt = false;
   const getStdLibrary = () => {
@@ -119,12 +151,6 @@ const createPropLoader = (
     }
     return stdLibrary;
   };
-  const readStdSource = (path: string): string | undefined => {
-    const local = filesByPath.get(path);
-    if (local) return local.source;
-    const spec = virtualLibrarySpecifierFromPath(path);
-    return spec ? resources.virtualLibraries?.get(spec) : undefined;
-  };
   for (const product of products) {
     const list = compiled.get(product.sourcePath) ?? [];
     list.push(product);
@@ -132,36 +158,26 @@ const createPropLoader = (
   }
   const basePackages = withStandardAssets(config.packages, filesByPath.keys());
   const recordClosure = (path: string): ReadonlyMap<string, DirectoryFile> => {
-    let sources = closures.get(path);
-    if (!sources) {
-      sources = resolveModelClosure(
-        path,
-        readStdSource(path),
-        filesByPath,
-        basePackages,
-        getStdLibrary,
-      );
-      closures.set(path, sources);
+    const sources = resolveModelClosure(
+      path,
+      readStdSource(path, filesByPath, resources.virtualLibraries),
+      filesByPath,
+      basePackages,
+      getStdLibrary,
+    );
+    if (onDeps && !recorded.has(path)) {
+      recorded.add(path);
+      onDeps(sources);
     }
-    onDeps?.(sources);
     return sources;
   };
   return (path: string): readonly ModelCompileProduct[] => {
     const hit = compiled.get(path);
     if (hit) {
-      recordClosure(path);
+      if (onDeps && !recorded.has(path)) recordClosure(path);
       return hit;
     }
-    let mod = modules.get(path);
-    const stdSource = !mod && isStdAssetPath(path) ? readStdSource(path) : undefined;
-    if (!mod && stdSource !== undefined) {
-      const entryName = inspectCachedSource(stdSource, path, resources.cache).id;
-      mod = {
-        entry: { packageName: 'std', entryName },
-        path,
-        relativePath: path.slice('library/std/'.length),
-      };
-    }
+    const mod = promotePropModule(path, modules.get(path), filesByPath, resources);
     if (!mod) return [];
     const privateProducts: ModelCompileProduct[] = [];
     const sources = recordClosure(path);
@@ -169,13 +185,13 @@ const createPropLoader = (
     const promoted: DirectoryWorkspace = {
       ...config,
       packages: selectedPackages.map((pkg) =>
-        pkg.name === mod!.entry.packageName
+        pkg.name === mod.entry.packageName
           ? {
               ...pkg,
               manifest: {
                 ...pkg.manifest,
-                entries: [{ name: mod!.entry.entryName, path: mod!.relativePath }],
-                modules: pkg.manifest.modules.filter((m) => m.path !== mod!.relativePath),
+                entries: [{ name: mod.entry.entryName, path: mod.relativePath }],
+                modules: pkg.manifest.modules.filter((m) => m.path !== mod.relativePath),
               },
             }
           : pkg,
@@ -234,6 +250,22 @@ const collectStdProviders = (
   return stdProviders;
 };
 
+const hasStdAssetSources = (
+  filesByPath: FilesByPath,
+  virtualLibraries: ReadonlyMap<string, string> | undefined,
+): boolean => {
+  for (const path of filesByPath.keys()) {
+    if (isStdAssetPath(path)) return true;
+  }
+  if (!virtualLibraries) return false;
+  for (const spec of virtualLibraries.keys()) {
+    if (isVirtualLibrarySpecifier(spec) && isStdAssetPath(virtualLibraryLogicalPath(spec))) {
+      return true;
+    }
+  }
+  return false;
+};
+
 const createWorldPropBinder = (
   config: DirectoryWorkspace,
   filesByPath: FilesByPath,
@@ -269,6 +301,7 @@ const createWorldPropBinder = (
     ));
   return {
     providers,
+    hasStdAssets: hasStdAssetSources(filesByPath, resources.virtualLibraries),
     getStdProviders,
     modulePaths: [...modules.keys()],
     openLoader: (
@@ -313,6 +346,7 @@ const bindWorldPropModels = (
   target: DirectoryWorldPlan,
   sourcePath: string,
   providers: ReadonlyMap<string, ReadonlySet<string>>,
+  hasStdAssets: boolean,
   getStdProviders: () => ReadonlyMap<string, ReadonlySet<string>>,
   load: (path: string) => readonly ModelCompileProduct[],
 ): { readonly bindings: WorldModels; readonly hasStdDressing: boolean } => {
@@ -353,7 +387,7 @@ const bindWorldPropModels = (
     if (required.has(asset)) continue;
     if (providers.has(asset)) {
       implicitModels.set(asset, () => resolve(asset));
-    } else if (getStdProviders().has(asset)) {
+    } else if (hasStdAssets) {
       hasStdDressing = true;
       implicitModels.set(asset, () => resolve(asset));
     }
@@ -370,7 +404,7 @@ export const compileDirectoryModelsWithWorlds = <TProduct extends EntryProductBa
     readonly nonModelPaths: Set<string>;
     readonly structureCustomPaths: Set<string>;
     readonly modelEntries: DirectoryEntry[];
-    readonly extraFiles?: Map<string, DirectoryFile>;
+    readonly extraFiles: Map<string, DirectoryFile>;
   },
   resources: DirectoryResources,
 ): ModelCompileFailure | null => {
@@ -396,7 +430,7 @@ export const compileDirectoryModelsWithWorlds = <TProduct extends EntryProductBa
       for (const [depPath, depFile] of deps) {
         output.nonModelPaths.add(depPath);
         if (!filesByPath.has(depPath) && isStdLibraryLogicalPath(depPath)) {
-          output.extraFiles?.set(depPath, depFile);
+          output.extraFiles.set(depPath, depFile);
         }
       }
     },
@@ -406,15 +440,18 @@ export const compileDirectoryModelsWithWorlds = <TProduct extends EntryProductBa
       product.plan,
       product.sourcePath,
       binder.providers,
+      binder.hasStdAssets,
       binder.getStdProviders,
       load,
     );
-    const plan = hasStdDressing
-      ? (() => {
-          const built = product.plan.build(bindings);
-          return { ...product.plan, build: () => built };
-        })()
-      : product.plan;
+    let plan = product.plan;
+    if (hasStdDressing) {
+      const built = plan.build(bindings);
+      plan = {
+        ...plan,
+        build: (models) => (models === bindings ? built : product.plan.build(models)),
+      };
+    }
     output.products[index] = { ...product, bindings, plan };
   }
   return null;
@@ -432,6 +469,7 @@ export const attachSingleWorldPropModels = (
     target,
     sourcePath,
     binder.providers,
+    binder.hasStdAssets,
     binder.getStdProviders,
     binder.openLoader(),
   );
