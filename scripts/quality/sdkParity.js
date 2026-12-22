@@ -87,8 +87,8 @@ const checkGeneratedBlocks = ({ ctx, write, emitter }) => {
 
 const checkSpecContract = ({ ctx, contract, read, output }) => {
   const errors = [...output.errors];
-  for (const [engine, { dialect }] of Object.entries(ENGINES)) {
-    if (!dialect) continue;
+  for (const [engine, { checkSpec }] of Object.entries(ENGINES)) {
+    if (!checkSpec) continue;
     const sources = engineSources(ctx, engine, read);
     for (const [group, entry] of Object.entries(contract)) {
       const keys = boundTuningKeys(sources, entry);

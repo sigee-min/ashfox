@@ -12,7 +12,7 @@
 import { AMBIENT_EMITTER_SHAPES, AMBIENT_SPRITE_SHAPES } from '../spec/ambient.ts';
 import { SURFACE_TUNING } from '../spec/surface.ts';
 
-export type ShaderCoreDialect = 'glsl';
+export type ShaderCoreDialect = 'glsl' | 'wgsl';
 
 export type ShaderCoreModule =
   | 'noise'
@@ -34,7 +34,10 @@ export type ShaderCoreModule =
   | 'weather'
   | 'weatherMask'
   | 'post'
-  | 'filmGrade';
+  | 'filmGrade'
+  | 'cloudDensity'
+  | 'skyPhysical'
+  | 'skyClouds';
 
 const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[]>> = {
   noise: [],
@@ -57,6 +60,9 @@ const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[
   weatherMask: [],
   post: [],
   filmGrade: [],
+  cloudDensity: [],
+  skyPhysical: [],
+  skyClouds: ['skyPhysical'],
 };
 
 export const SHADER_CORE_MODULES = Object.freeze(
@@ -103,12 +109,37 @@ const replaceCalls = (source: string, name: string, render: (args: string) => st
   return out + source.slice(cursor);
 };
 
+const splitTopLevelArgs = (args: string): string[] => {
+  const out: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < args.length; i += 1) {
+    const ch = args[i];
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth -= 1;
+    else if (ch === ',' && depth === 0) {
+      out.push(args.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  out.push(args.slice(start).trim());
+  return out;
+};
+
 const translateGlsl = (source: string): string =>
   replaceCalls(
     replaceCalls(
-      replaceCalls(source, 'ashfoxVec3', (args) => `vec3(${args})`),
-      'saturate',
-      (args) => `clamp(${args}, 0.0, 1.0)`,
+      replaceCalls(
+        replaceCalls(source, 'ashfoxVec3', (args) => `vec3(${args})`),
+        'saturate',
+        (args) => `clamp(${args}, 0.0, 1.0)`,
+      ),
+      'ashfoxSelect',
+      (args) => {
+        const parts = splitTopLevelArgs(args);
+        if (parts.length !== 3) throw new Error('shader-core: ashfoxSelect expects 3 arguments');
+        return `((${parts[0]}) ? (${parts[1]}) : (${parts[2]}))`;
+      },
     ),
     'ashfoxMulMat4Vec4',
     (args) => {
@@ -117,8 +148,159 @@ const translateGlsl = (source: string): string =>
     },
   );
 
+const WGSL_TYPES: Readonly<Record<string, string>> = {
+  float: 'f32',
+  int: 'i32',
+  uint: 'u32',
+  bool: 'bool',
+  vec2: 'vec2<f32>',
+  vec3: 'vec3<f32>',
+  vec4: 'vec4<f32>',
+  mat3: 'mat3x3<f32>',
+  mat4: 'mat4x4<f32>',
+};
+
+const mapWgslType = (t: string): string => WGSL_TYPES[t] ?? t;
+
+const lowerWgslExpr = (code: string): string =>
+  code
+    .replace(/\bmat3\b/g, 'mat3x3<f32>')
+    .replace(/\bmat4\b/g, 'mat4x4<f32>')
+    .replace(/\bvec2\b/g, 'vec2<f32>')
+    .replace(/\bvec3\b/g, 'vec3<f32>')
+    .replace(/\bvec4\b/g, 'vec4<f32>')
+    .replace(/\bfloat\s*\(/g, 'f32(')
+    .replace(/\bint\s*\(/g, 'i32(')
+    .replace(/\buint\s*\(/g, 'u32(');
+
+const lowerWgslParams = (raw: string): string => {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  return trimmed
+    .split(',')
+    .map((part) => {
+      const m = part.trim().match(/^(\w+)\s+(\w+)$/);
+      if (!m) throw new Error(`shader-core: unsupported parameter '${part.trim()}' for wgsl`);
+      return `${m[2]}: ${mapWgslType(m[1]!)}`;
+    })
+    .join(', ');
+};
+
+const lowerWgslBodyLine = (line: string, depth: number): string => {
+  const indent = /^\s*/.exec(line)?.[0] ?? '';
+  const body = line.slice(indent.length);
+  if (body === '' || body.startsWith('//')) return line;
+  const commentIdx = body.indexOf('//');
+  const code = commentIdx >= 0 ? body.slice(0, commentIdx) : body;
+  const comment = commentIdx >= 0 ? body.slice(commentIdx) : '';
+  const c = code.trimEnd();
+  const tail = code.slice(c.length) + comment;
+
+  // for (int i = 0; i < N; i++) {
+  const forM = c.match(
+    /^for\s*\(\s*(?:int|uint)\s+(\w+)\s*=\s*([^;]+);\s*([^;]+);\s*(\w+)\+\+\s*\)\s*(\{?)$/,
+  );
+  if (forM) {
+    const [, name, init, cond, inc, brace] = forM;
+    return `${indent}for (var ${name}: i32 = ${lowerWgslExpr(init!)}; ${lowerWgslExpr(cond!)}; ${inc} += 1) ${brace}${tail}`;
+  }
+  // const declaration at global or function scope
+  const constM = c.match(
+    /^const\s+(float|int|uint|bool|vec2|vec3|vec4|mat3|mat4)\s+(\w+)\s*=\s*(.+)$/,
+  );
+  if (constM) {
+    const [, ty, name, rest] = constM;
+    const kw = depth === 0 ? 'const' : 'let';
+    return `${indent}${kw} ${name}: ${mapWgslType(ty!)} = ${lowerWgslExpr(rest!)}${tail}`;
+  }
+  // local variable declaration
+  const varM = c.match(/^(float|int|uint|bool|vec2|vec3|vec4|mat3|mat4)\s+(\w+)\s*=\s*(.+)$/);
+  if (varM) {
+    const [, ty, name, rest] = varM;
+    return `${indent}var ${name}: ${mapWgslType(ty!)} = ${lowerWgslExpr(rest!)}${tail}`;
+  }
+  // single-line braceless if (...) stmt;
+  if (c.startsWith('if (')) {
+    const open = c.indexOf('(');
+    const close = closingParen(c, open);
+    const after = c.slice(close + 1).trim();
+    if (after !== '' && !after.startsWith('{')) {
+      return `${indent}if ${lowerWgslExpr(c.slice(open, close + 1))} { ${lowerWgslExpr(after)} }${tail}`;
+    }
+  }
+  return `${indent}${lowerWgslExpr(c)}${tail}`;
+};
+
+const translateWgsl = (source: string): string => {
+  const expanded = replaceCalls(
+    replaceCalls(
+      replaceCalls(source, 'ashfoxVec3', (args) => `vec3(${args})`),
+      'saturate',
+      (args) => `clamp(${args}, 0.0, 1.0)`,
+    ),
+    'ashfoxSelect',
+    (args) => {
+      const parts = splitTopLevelArgs(args);
+      if (parts.length !== 3) throw new Error('shader-core: ashfoxSelect expects 3 arguments');
+      return `select(${parts[2]}, ${parts[1]}, ${parts[0]})`;
+    },
+  );
+  const lines = expanded.replace(/\r\n?/g, '\n').split('\n');
+  const out: string[] = [];
+  let depth = 0;
+  let inFnSig: { ret: string; name: string; params: string[]; indent: string } | null = null;
+  for (const line of lines) {
+    if (inFnSig) {
+      const trimmed = line.trim();
+      if (trimmed.endsWith(') {')) {
+        const tail = trimmed.slice(0, -3).trim();
+        if (tail) inFnSig.params.push(tail);
+        const params = inFnSig.params
+          .map((p) => p.replace(/,\s*$/, '').trim())
+          .filter(Boolean)
+          .map(lowerWgslParams)
+          .join(', ');
+        out.push(`${inFnSig.indent}fn ${inFnSig.name}(${params}) -> ${mapWgslType(inFnSig.ret)} {`);
+        inFnSig = null;
+        depth += 1;
+      } else {
+        inFnSig.params.push(trimmed);
+      }
+      continue;
+    }
+    if (depth === 0) {
+      const fnSingle = line.match(
+        /^(\s*)(float|int|uint|bool|vec2|vec3|vec4|mat3|mat4)\s+(\w+)\s*\((.*)\)\s*\{\s*$/,
+      );
+      if (fnSingle) {
+        const [, indent, ret, name, params] = fnSingle;
+        out.push(`${indent}fn ${name}(${lowerWgslParams(params!)}) -> ${mapWgslType(ret!)} {`);
+        depth += 1;
+        continue;
+      }
+      const fnOpen = line.match(
+        /^(\s*)(float|int|uint|bool|vec2|vec3|vec4|mat3|mat4)\s+(\w+)\s*\(\s*$/,
+      );
+      if (fnOpen) {
+        const [, indent, ret, name] = fnOpen;
+        inFnSig = { indent: indent!, ret: ret!, name: name!, params: [] };
+        continue;
+      }
+    }
+    const lowered = lowerWgslBodyLine(line, depth);
+    out.push(lowered);
+    const codeOnly = lowered.replace(/\/\/[^\n]*$/, '');
+    for (const ch of codeOnly) {
+      if (ch === '{') depth += 1;
+      else if (ch === '}') depth -= 1;
+    }
+  }
+  return out.join('\n');
+};
+
 const TRANSLATORS: Readonly<Record<ShaderCoreDialect, (source: string) => string>> = {
   glsl: translateGlsl,
+  wgsl: translateWgsl,
 };
 
 const normalizeLines = (source: string): string[] => {

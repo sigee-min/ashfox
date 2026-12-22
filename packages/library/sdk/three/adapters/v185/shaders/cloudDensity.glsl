@@ -1,12 +1,14 @@
 // Canonical world-space 3D cloud density, wind advection, shell geometry, and optical depth
 // transport shared across sky dome, terrain CSM shadows, water direct lighting, and light shafts.
-// Pure functions only (no uniforms or preprocessor directives) so every program shares one path.
+// Pure kernels are generated from packages/library/sdk/shader-core/cloudDensity.core.glsl.
 
+// @ashfox:generated-start cloudDensity
+// Generated from packages/library/sdk/shader-core/cloudDensity.core.glsl (glsl); do not edit.
 // Deterministic 3D hash-without-sine for cross-GPU identical gradient Perlin and Worley fields.
 vec3 ashfoxHash33(vec3 p) {
-  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
-  p += dot(p, p.yxz + 33.33);
-  return fract((p.xxy + p.yxx) * p.zyx);
+  vec3 q = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  q += dot(q, q.yxz + 33.33);
+  return fract((q.xxy + q.yxx) * q.zyx);
 }
 
 float ashfoxCloudRemap(float val, float lo, float hi, float newLo, float newHi) {
@@ -37,7 +39,7 @@ float ashfoxPerlin3(vec3 p) {
   float sum = 0.0;
   for (int z = 0; z < 2; z++) {
     float fz = float(z);
-    float wz = z == 0 ? (1.0 - u.z) : u.z;
+    float wz = ((z == 0) ? (1.0 - u.z) : (u.z));
     vec3 c0 = vec3(0.0, 0.0, fz);
     vec3 c1 = vec3(1.0, 0.0, fz);
     vec3 c2 = vec3(0.0, 1.0, fz);
@@ -68,10 +70,12 @@ float ashfoxPerlinFbm3(vec3 p, float sNeed) {
   float s = 0.0;
   vec3 q = p;
   for (int o = 0; o < 3; o++) {
-    float w = o == 0 ? 0.54 : (o == 1 ? 0.30 : 0.16);
+    float w = ((o == 0) ? (0.54) : (((o == 1) ? (0.30) : (0.16))));
     s += w * ashfoxPerlin3(q);
-    if (o < 2 && s + (o == 0 ? 0.575 : 0.20) <= sNeed) return -1.0;
-    if (o < 2) q = rot * q * 2.08 + (o == 0 ? vec3(11.3, 5.7, 17.1) : vec3(7.1, 13.4, 3.9));
+    if (o < 2 && s + ((o == 0) ? (0.575) : (0.20)) <= sNeed) return -1.0;
+    if (o < 2) {
+      q = rot * q * 2.08 + ((o == 0) ? (vec3(11.3, 5.7, 17.1)) : (vec3(7.1, 13.4, 3.9)));
+    }
   }
   return clamp((s - 0.28) / 0.44, 0.0, 1.0);
 }
@@ -91,17 +95,17 @@ float ashfoxWorley3(vec3 p) {
   vec3 df2 = dFar * dFar;
   float minD2 = 1.0;
   for (int az = 0; az < 3; az++) {
-    float dz = az == 0 ? 0.0 : (az == 1 ? dn2.z : df2.z);
+    float dz = ((az == 0) ? (0.0) : (((az == 1) ? (dn2.z) : (df2.z))));
     if (dz >= minD2) break;
-    float oz = (az == 2 ? -1.0 : float(az)) * s.z;
+    float oz = ((az == 2) ? (-1.0) : (float(az))) * s.z;
     for (int ay = 0; ay < 3; ay++) {
-      float dyz = dz + (ay == 0 ? 0.0 : (ay == 1 ? dn2.y : df2.y));
+      float dyz = dz + ((ay == 0) ? (0.0) : (((ay == 1) ? (dn2.y) : (df2.y))));
       if (dyz >= minD2) break;
-      float oy = (ay == 2 ? -1.0 : float(ay)) * s.y;
+      float oy = ((ay == 2) ? (-1.0) : (float(ay))) * s.y;
       for (int ax = 0; ax < 3; ax++) {
-        float dxyz = dyz + (ax == 0 ? 0.0 : (ax == 1 ? dn2.x : df2.x));
+        float dxyz = dyz + ((ax == 0) ? (0.0) : (((ax == 1) ? (dn2.x) : (df2.x))));
         if (dxyz >= minD2) break;
-        vec3 off = vec3((ax == 2 ? -1.0 : float(ax)) * s.x, oy, oz);
+        vec3 off = vec3(((ax == 2) ? (-1.0) : (float(ax))) * s.x, oy, oz);
         vec3 pt = off + ashfoxHash33(cell + off) * 0.85 + base;
         minD2 = min(minD2, dot(pt, pt));
       }
@@ -154,9 +158,10 @@ float ashfoxSampleCloudDensity(
     float wFine = ashfoxWorley3(ep);
     // Gate higher-frequency wisps strictly by remaining detail budget to satisfy raymarch Nyquist.
     float fineMix = 0.36 * smoothstep(0.28, 0.88, detailWeight);
-    float pFine = fineMix > 0.005
-      ? ashfoxPerlin3(ps * 5.1 + vec3(-2.7, 5.1, -6.3) + (warp - 0.5) * 0.42)
-      : 0.5;
+    float pFine = 0.5;
+    if (fineMix > 0.005) {
+      pFine = ashfoxPerlin3(ps * 5.1 + vec3(-2.7, 5.1, -6.3) + (warp - 0.5) * 0.42);
+    }
     float erodeField = clamp(mix(wFine, pFine, fineMix), 0.0, 1.0);
     float heightErode = mix(0.64, 1.0, smoothstep(0.0, 0.34, h01));
     // Zero-mean symmetric carving preserves macro coverage across view, light, shadow, and horizon detailWeight.
@@ -209,7 +214,10 @@ float ashfoxCloudInvScale(float slabThick) {
 // Shared world-anchored wind advection offset used identically by sky, terrain, water, and shafts.
 vec3 ashfoxCloudWindOffset(float time, vec2 windDir, float windSpeed, float slabThick) {
   float invScale = ashfoxCloudInvScale(slabThick);
-  vec2 wDir = length(windDir) > 0.001 ? normalize(windDir) : vec2(0.9207, 0.3902);
+  vec2 wDir = vec2(0.9207, 0.3902);
+  if (length(windDir) > 0.001) {
+    wDir = normalize(windDir);
+  }
   return vec3(wDir.x, 0.06, wDir.y) * (time * max(windSpeed, 0.0) * invScale);
 }
 
@@ -251,10 +259,10 @@ float ashfoxCloudOpticalDepth(
   float sy = max(sunDir.y, 0.08);
   vec3 rayDir = vec3(sunDir.x, sy, sunDir.z);
   float dirLen = length(rayDir);
-  rayDir = dirLen > 0.0001 ? rayDir / dirLen : vec3(0.0, 1.0, 0.0);
+  rayDir = ((dirLen > 0.0001) ? (rayDir / max(dirLen, 0.0001)) : (vec3(0.0, 1.0, 0.0)));
   float tEnter = max(0.0, (baseAlt - worldPos.y) / max(rayDir.y, 0.08));
   float marchLen = min(slabThick / max(rayDir.y, 0.16), 900.0);
-  int steps = lightSteps > 6 ? 6 : lightSteps;
+  int steps = ((lightSteps > 6) ? (6) : (lightSteps));
   float stepLen = marchLen / float(steps);
   float invScale = ashfoxCloudInvScale(slabThick);
   vec3 windOffset = ashfoxCloudWindOffset(time, windDir, windSpeed, slabThick);
@@ -310,6 +318,7 @@ float ashfoxCloudTransmittance(
   );
   return ashfoxCloudTransmittanceFromDepth(od, layer.z, sunDir.y);
 }
+// @ashfox:generated-end cloudDensity
 
 // Samples the bounded, texel-snapped world-space cloud transmittance field along sunDir.
 // Falls back to the exact same 3D volume march when no cached field texture is bound.
