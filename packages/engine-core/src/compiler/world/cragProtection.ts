@@ -48,12 +48,27 @@ const discSpan = (
   ];
 };
 
-const addSpan = (events: Int32Array, row: number, left: number, right: number): void => {
-  events[row + left]! += 1;
-  events[row + right]! -= 1;
+const addSpan = (
+  rows: (Int32Array | undefined)[],
+  row: number,
+  size: number,
+  left: number,
+  right: number,
+): void => {
+  let events = rows[row];
+  if (!events) {
+    events = new Int32Array(size);
+    rows[row] = events;
+  }
+  events[left]! += 1;
+  events[right]! -= 1;
 };
 
-const addDisc = (events: Int32Array, grid: CellGrid, settlement: SettlementProtection): void => {
+const addDisc = (
+  rows: (Int32Array | undefined)[],
+  grid: CellGrid,
+  settlement: SettlementProtection,
+): void => {
   const { end, size, worldAt } = grid;
   const [cx, cz] = settlement.at;
   const radius = Math.max(settlement.radius, settlement.safeZone) + 4;
@@ -72,12 +87,12 @@ const addDisc = (events: Int32Array, grid: CellGrid, settlement: SettlementProte
       const dx = worldAt(x) - cx;
       return dx * dx + dz * dz <= rSq;
     });
-    if (xSpan) addSpan(events, z * size, xSpan[0], xSpan[1]);
+    if (xSpan) addSpan(rows, z, size, xSpan[0], xSpan[1]);
   }
 };
 
 const addBox = (
-  events: Int32Array,
+  rows: (Int32Array | undefined)[],
   { end, size, worldAt }: CellGrid,
   zone: ZoneProtection,
 ): void => {
@@ -87,7 +102,7 @@ const addBox = (
   if (left === right) return;
   const top = firstMatching(1, end, (z) => worldAt(z) >= minZ - 2);
   const bottom = firstMatching(top, end, (z) => worldAt(z) > maxZ + 2);
-  for (let z = top; z < bottom; z += 1) addSpan(events, z * size, left, right);
+  for (let z = top; z < bottom; z += 1) addSpan(rows, z, size, left, right);
 };
 
 export const buildCragProtection = (
@@ -95,25 +110,28 @@ export const buildCragProtection = (
   cellSize: number,
   settlements: readonly SettlementProtection[],
   zones: readonly ZoneProtection[],
-): Uint8Array => {
-  const mask = new Uint8Array(size * size);
-  if (settlements.length === 0 && zones.length === 0) return mask;
+): ((x: number, z: number) => boolean) => {
+  if (settlements.length === 0 && zones.length === 0) return () => false;
 
   const end = size - 1;
   const halfWorld = end * cellSize * 0.5;
   const grid: CellGrid = { size, end, worldAt: (cell) => cell * cellSize - halfWorld };
-  // Record two events per covered row span. Overlap costs the same as disjoint spans.
-  const events = new Int32Array(mask.length);
-  for (const settlement of settlements) addDisc(events, grid, settlement);
-  for (const zone of zones) addBox(events, grid, zone);
+  // Record two events per covered row span on only the rows touched by settlements or zones.
+  const rows = new Array<Int32Array | undefined>(size);
+  for (const settlement of settlements) addDisc(rows, grid, settlement);
+  for (const zone of zones) addBox(rows, grid, zone);
+  const masks = new Array<Uint8Array | undefined>(size);
   for (let z = 1; z < end; z += 1) {
-    const row = z * size;
+    const events = rows[z];
+    if (!events) continue;
+    rows[z] = undefined;
+    const rowMask = new Uint8Array(size);
     let coverage = 0;
     for (let x = 1; x < end; x += 1) {
-      const index = row + x;
-      coverage += events[index]!;
-      mask[index] = coverage > 0 ? 1 : 0;
+      coverage += events[x]!;
+      rowMask[x] = coverage > 0 ? 1 : 0;
     }
+    masks[z] = rowMask;
   }
-  return mask;
+  return (x, z) => masks[z]?.[x] === 1;
 };

@@ -11,7 +11,7 @@ interface CragProtectMask {
   readonly roadMask: Float32Array;
   readonly waterLevel: Float32Array;
   readonly seaLevel: number;
-  readonly protectedAreas: Uint8Array;
+  readonly protectedAt: (x: number, z: number) => boolean;
 }
 
 const sampleSnapBilinear = (
@@ -59,7 +59,7 @@ const isProtectedCragCell = (
   snapH: number,
   mask: CragProtectMask,
 ): boolean =>
-  mask.protectedAreas[idx] === 1 ||
+  mask.protectedAt(x, z) ||
   Boolean(mask.lockedPads[idx]) ||
   (mask.riverMask[idx] ?? 0) > 0.05 ||
   (mask.roadMask[idx] ?? 0) > 0.05 ||
@@ -89,7 +89,7 @@ export const applyProtectedCragFracture = (
     roadMask: layout.roadMask,
     waterLevel: hydro.waterLevel,
     seaLevel,
-    protectedAreas: buildCragProtection(gridSize, cellSize, layout.settlements, zones),
+    protectedAt: buildCragProtection(gridSize, cellSize, layout.settlements, zones),
   });
 };
 

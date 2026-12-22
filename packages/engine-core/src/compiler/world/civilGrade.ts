@@ -273,26 +273,67 @@ const isCellAllowedForRequest = (
   return true;
 };
 
+interface RequestGridBounds {
+  readonly minGx: number;
+  readonly maxGx: number;
+  readonly minGz: number;
+  readonly maxGz: number;
+}
+
+interface WinnerWindow {
+  readonly minGx: number;
+  readonly minGz: number;
+  readonly width: number;
+  readonly idx: Int32Array;
+  readonly weight: Float32Array;
+}
+
+const createWinnerWindow = (bounds: readonly RequestGridBounds[]): WinnerWindow | null => {
+  let minGx = Infinity;
+  let maxGx = -Infinity;
+  let minGz = Infinity;
+  let maxGz = -Infinity;
+  for (const b of bounds) {
+    if (b.minGx > b.maxGx || b.minGz > b.maxGz) continue;
+    if (b.minGx < minGx) minGx = b.minGx;
+    if (b.maxGx > maxGx) maxGx = b.maxGx;
+    if (b.minGz < minGz) minGz = b.minGz;
+    if (b.maxGz > maxGz) maxGz = b.maxGz;
+  }
+  if (minGx > maxGx || minGz > maxGz) return null;
+  const width = maxGx - minGx + 1;
+  const size = width * (maxGz - minGz + 1);
+  return {
+    minGx,
+    minGz,
+    width,
+    idx: new Int32Array(size).fill(-1),
+    weight: new Float32Array(size),
+  };
+};
+
 const markRequestWinners = (
   req: CivilGradeRequest,
   rank: number,
   grid: CivilGradeGrid,
+  bounds: RequestGridBounds,
   options: CivilGradeOptions,
-  winnerIdx: Int32Array,
-  winnerWeight: Float32Array,
+  win: WinnerWindow,
 ): void => {
   const half = grid.size * 0.5;
-  const { minGx, maxGx, minGz, maxGz } = requestGridBounds(req, grid, options.chunkBounds);
+  const { minGx, maxGx, minGz, maxGz } = bounds;
   for (let gz = minGz; gz <= maxGz; gz += 1) {
     const wz = gz * grid.cellSize - half;
     const row = gz * grid.gridSize;
+    const wRow = (gz - win.minGz) * win.width - win.minGx;
     for (let gx = minGx; gx <= maxGx; gx += 1) {
       const idx = row + gx;
-      if (winnerIdx[idx] !== -1 || !isCellAllowedForRequest(req, idx, options)) continue;
+      const wIdx = wRow + gx;
+      if (win.idx[wIdx] !== -1 || !isCellAllowedForRequest(req, idx, options)) continue;
       const w = sampleWeight(req, req.signedDistance(gx * grid.cellSize - half, wz));
       if (w <= 0) continue;
-      winnerIdx[idx] = rank;
-      winnerWeight[idx] = w;
+      win.idx[wIdx] = rank;
+      win.weight[wIdx] = w;
     }
   }
 };
@@ -340,26 +381,26 @@ const evaluateRequestCells = (
   rank: number,
   preGrade: Float32Array,
   grid: CivilGradeGrid,
+  bounds: RequestGridBounds,
   options: CivilGradeOptions,
-  winnerIdx: Int32Array,
-  winnerWeight: Float32Array,
+  win: WinnerWindow,
   out: Float32Array,
   touched: Uint8Array,
   retainingEdges: RetainingEdgeCell[],
 ): void => {
-  const { minGx, maxGx, minGz, maxGz } = requestGridBounds(req, grid, options.chunkBounds);
+  const { minGx, maxGx, minGz, maxGz } = bounds;
   for (let gz = minGz; gz <= maxGz; gz += 1) {
-    const row = gz * grid.gridSize;
+    const wRow = (gz - win.minGz) * win.width - win.minGx;
     for (let gx = minGx; gx <= maxGx; gx += 1) {
-      const idx = row + gx;
-      if (winnerIdx[idx] !== rank) continue;
+      const wIdx = wRow + gx;
+      if (win.idx[wIdx] !== rank) continue;
       applyWinningCell(
         req,
         preGrade,
         grid,
         gx,
         gz,
-        winnerWeight[idx]!,
+        win.weight[wIdx]!,
         options,
         out,
         touched,
@@ -395,10 +436,11 @@ export const applyCivilGrading = (
     });
     return req.noiseDamp > 0 || req.targetElevation !== undefined;
   });
-  const winnerIdx = new Int32Array(len).fill(-1);
-  const winnerWeight = new Float32Array(len);
+  const reqBounds = ordered.map((req) => requestGridBounds(req, grid, options.chunkBounds));
+  const win = createWinnerWindow(reqBounds);
+  if (!win) return { heights: out, touched, retainingEdges };
   ordered.forEach((req, rank) =>
-    markRequestWinners(req, rank, grid, options, winnerIdx, winnerWeight),
+    markRequestWinners(req, rank, grid, reqBounds[rank]!, options, win),
   );
   ordered.forEach((req, rank) =>
     evaluateRequestCells(
@@ -406,9 +448,9 @@ export const applyCivilGrading = (
       rank,
       preGrade,
       grid,
+      reqBounds[rank]!,
       options,
-      winnerIdx,
-      winnerWeight,
+      win,
       out,
       touched,
       retainingEdges,

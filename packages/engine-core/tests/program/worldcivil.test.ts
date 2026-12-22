@@ -11,6 +11,7 @@ import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldA
 import { compileStructureUnits, parseStructureSource } from '../../src';
 import { testStructureCatalog } from '../support/look';
 import { VOXEL_GI_DIRS6 } from '../../../library/sdk/spec/voxelGi/constants';
+import { containRivers } from '../../src/compiler/world/hydrologyProfile';
 import {
   getLayerLocal,
   getLayerWorld,
@@ -667,6 +668,29 @@ const assertCoherentWind = (
   assert.deepEqual(
     buildCorridorRetainingWalls(applyCorridorCivilGrading(base, g, mask, [...pair].reverse()), g),
     buildCorridorRetainingWalls(applyCorridorCivilGrading(base, g, mask, pair), g),
+  );
+  // Locked pad inside riverMask still relays bank cap relaxation without altering the pad itself.
+  const [rh, rw, rm, rlp] = [
+    new Float32Array(25).fill(10),
+    new Float32Array(25).fill(-100),
+    new Float32Array(25),
+    new Uint8Array(25),
+  ];
+  for (const x of [1, 2, 3]) ((rm[10 + x] = 0.8), (rw[10 + x] = 9));
+  ((rlp[12] = 1), (rh[10] = 5));
+  containRivers({
+    heights: rh,
+    waterLevel: rw,
+    riverMask: rm,
+    lakeMask: new Uint8Array(25),
+    oceanMask: new Uint8Array(25),
+    lockedPads: rlp,
+    gridSize: 5,
+    cellSize: 1,
+  });
+  assert.deepEqual(
+    [Math.round(rw[11]! * 100), rw[12], Math.round(rw[13]! * 100), rh[13]],
+    [488, 9, 488, 4],
   );
 }
 
