@@ -17,9 +17,21 @@
 //! - Exponential fog visibility at contrast `c` is `-ln(c) / density` (`None` at `density == 0`).
 //! - Exactly one environment energy source is selected per camera via [`EnvironmentEnergySource`].
 
+pub mod art_direction;
 #[cfg(feature = "render")]
 pub mod render;
 
+pub use art_direction::{
+    ART_DIRECTION_CLEAR_AIR_MIN_M, ART_DIRECTION_SCHEMA_VERSION, ArtDirectionAreaClass,
+    ArtDirectionAreaMasks, ArtDirectionAtmosphere, ArtDirectionAtmosphereLayer,
+    ArtDirectionAtmosphereSample, ArtDirectionBand, ArtDirectionBandId, ArtDirectionColorSpace,
+    ArtDirectionContact, ArtDirectionContract, ArtDirectionMaterialSpec, ArtDirectionMediaKind,
+    ArtDirectionMipSemantics, ArtDirectionMoisture, ArtDirectionStageSpec,
+    ArtDirectionSurfaceSample, ArtDirectionSurfaceState, area_mask_at, evaluate_atmosphere_segment,
+    evaluate_contact_visibility, evaluate_surface_response, linear_luminance,
+    read_art_direction_contract, serialize_art_direction_contract, srgb_to_linear,
+    validate_art_direction_contract,
+};
 use ashfox_bevy_foundation::{AssetKey, WORLD_TIME_STAGES, configure_ashfox_sets};
 use bevy::app::{App, Plugin};
 use bevy::ecs::component::Component;
@@ -46,19 +58,9 @@ pub const EARTH_OUTER_RADIUS_M: f32 = 6_460_000.0;
 /// Default Earth ground albedo matching `bevy::light::Atmosphere::earth`.
 pub const EARTH_GROUND_ALBEDO: Vec3 = Vec3::splat(0.3);
 
-const REF_SUN_KEY_MAX: f64 = 1.04;
-const REF_SKY_BOUNCE_LUMA: f64 = 0.392;
-const NIGHT_FILL_RATIO: f64 = 0.72;
-const NIGHT_MOON_KEY_BOOST: f64 = 0.42;
-const TWILIGHT_KEY_BOOST: f64 = 0.62;
-const SUN_NIGHT_BASE: f64 = 0.48;
-const SUN_NIGHT_MIN: f64 = 0.32;
-const EMISSIVE_GOLDEN_HOUR_GAIN: f64 = 0.55;
-const EMISSIVE_DAWN_GAIN: f64 = 0.25;
-const WORLD_SCENE_ENV_BASE: f64 = 0.3;
-const CLEAR_DAY_SOLAR_SPECTRUM: [f64; 3] = [1.118, 0.985, 0.799];
 const MIN_EXPOSURE_EV: f64 = -126.0;
 const MAX_EXPOSURE_EV: f64 = 127.0;
+const MOON_ILLUMINANCE_RATIO: f64 = 0.012;
 
 /// Fail-closed validation error produced when parsing or planning world look parameters.
 #[derive(Debug, Error)]
@@ -146,7 +148,9 @@ pub enum LookDiagnostic {
 }
 
 /// Canonical diurnal stages matching `ashfox_bevy_foundation::WORLD_TIME_STAGES`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum LookStage {
     /// Dawn transition.
@@ -328,6 +332,8 @@ pub struct LookWorldStateInput {
 pub struct LookManifestSection {
     /// Optional closed `atmosphere` record.
     pub atmosphere: Option<LookAtmosphereInput>,
+    /// Optional canonical Color Script (`artDirection`) contract.
+    pub art_direction: Option<ArtDirectionContract>,
     /// Optional `worldState` look overrides.
     pub world_state: LookWorldStateInput,
 }
@@ -337,8 +343,6 @@ pub struct LookManifestSection {
 struct RawWorldState {
     default_stage: Option<String>,
     #[serde(default)]
-    urban_stage_lighting: bool,
-    #[serde(default)]
     time_stages: Vec<LookTimeStageInput>,
 }
 
@@ -347,25 +351,28 @@ struct RawWorldState {
 struct RawWorldLook {
     atmosphere: Option<LookAtmosphereInput>,
     #[serde(default)]
+    art_direction: Option<ArtDirectionContract>,
+    #[serde(default)]
     world_state: RawWorldState,
 }
 
 impl LookManifestSection {
-    /// Parses and validates `atmosphere` and `worldState` from `.world.json` bytes.
+    /// Parses and validates `atmosphere`, `artDirection`, and `worldState` from `.world.json` bytes.
     ///
-    /// Non-look top-level keys are ignored; `atmosphere` and `timeStages` use closed schemas.
+    /// Non-look top-level keys are ignored; `atmosphere`, `artDirection`, and `timeStages` use closed schemas.
     pub fn from_world_json(bytes: &[u8]) -> Result<Self, LookError> {
         let raw: RawWorldLook = serde_json::from_slice(bytes)?;
         let ws = raw.world_state;
         let section = Self {
             atmosphere: raw.atmosphere,
+            art_direction: raw.art_direction,
             world_state: LookWorldStateInput {
                 default_stage: ws
                     .default_stage
                     .as_deref()
                     .map(LookStage::parse)
                     .transpose()?,
-                urban_stage_lighting: ws.urban_stage_lighting,
+                urban_stage_lighting: false,
                 time_stages: ws.time_stages,
             },
         };
@@ -373,8 +380,11 @@ impl LookManifestSection {
         Ok(section)
     }
 
-    /// Runs strict semantic validation across `atmosphere` and `world_state`.
+    /// Runs strict semantic validation across `atmosphere`, `art_direction`, and `world_state`.
     pub fn validate(&self) -> Result<(), LookError> {
+        if let Some(ref contract) = self.art_direction {
+            validate_art_direction_contract(contract)?;
+        }
         if let Some(ref a) = self.atmosphere {
             if a.preset.trim().is_empty() {
                 return Err(LookError::InvalidType {
@@ -836,7 +846,7 @@ pub fn plan_world_look(
         stage,
         inputs,
         stage_override,
-        section.world_state.urban_stage_lighting,
+        section.art_direction.as_ref(),
         env_source,
         diagnostics,
     )
@@ -847,15 +857,18 @@ fn build_plan(
     stage: LookStage,
     inputs: LookInputs<'_>,
     stage_override: Option<&LookTimeStageInput>,
-    urban: bool,
+    art_direction: Option<&ArtDirectionContract>,
     env_source: EnvironmentEnergySource,
     diagnostics: Vec<LookDiagnostic>,
 ) -> Result<AshfoxLookPlan, LookError> {
+    let script_stage = art_direction.and_then(|c| c.stages.get(&stage));
     let sun_az = stage_override
         .and_then(|s| s.sun_azimuth_deg)
+        .or_else(|| script_stage.map(|s| s.sun_azimuth_deg))
         .unwrap_or(inputs.sun_az);
     let sun_el = stage_override
         .and_then(|s| s.sun_elevation_deg)
+        .or_else(|| script_stage.map(|s| s.sun_elevation_deg))
         .unwrap_or(inputs.sun_el);
     let fog_hex = stage_override
         .and_then(|s| s.fog_color.as_deref())
@@ -876,75 +889,106 @@ fn build_plan(
         (-sun_el + 10.0).max(22.0)
     };
     let direction_to_sun = sun_direction_from_angles(sun_az, light_el);
-    let key_max = inputs.sun_key_rgb.into_iter().fold(0.0_f64, f64::max);
     let rain_haze = inputs.rain.clamp(0.0, 1.0);
-    let sun_rain_scale = 1.0 + (0.52 - 1.0) * rain_haze * daylight;
-    let (linear_rgb, illuminance_lux) = if key_max <= 0.0 {
-        ([0.0, 0.0, 0.0], 0.0) // Preserve explicit zero key light verbatim.
+    // One unified weather extinction factor applied consistently to fog and transmittance.
+    let weather_scale = 1.0 + rain_haze;
+    let rain_transmittance = if is_night {
+        1.0
     } else {
-        let s_rgb = [0, 1, 2].map(|i| {
-            inputs.sun_key_rgb[i] * (1.0 + (CLEAR_DAY_SOLAR_SPECTRUM[i] - 1.0) * daylight)
-        });
-        let spec_max = s_rgb.into_iter().fold(0.0_f64, f64::max);
-        let night_i = (SUN_NIGHT_BASE * (key_max / REF_SUN_KEY_MAX)).max(SUN_NIGHT_MIN);
-        let day_i = f64::from(CLEAR_DAY_SUN_IRRADIANCE) * (key_max / REF_SUN_KEY_MAX);
-        let twilightness = if is_night { 0.0 } else { 1.0 - daylight };
-        let base_i = (night_i + (day_i - night_i) * daylight + TWILIGHT_KEY_BOOST * twilightness)
-            * if is_night {
-                NIGHT_FILL_RATIO * NIGHT_MOON_KEY_BOOST
-            } else {
-                1.0
-            };
-        (
-            s_rgb.map(|c| (c / spec_max) as f32),
-            sun_intensity_to_lux((base_i * sun_rain_scale) as f32),
-        )
+        (-rain_haze * daylight).exp()
     };
 
-    let fog_density = if fog_density_raw <= 0.0 {
-        0.0 // Preserve explicit zero fog density verbatim.
-    } else {
-        let urban_scale = if !urban {
-            1.0
-        } else if is_night {
-            1.18
+    let (linear_rgb, illuminance_lux) = if let Some(spec) = script_stage {
+        let ratio = spec.direct_spectral_ratio;
+        if spec.sun_lux <= 0.0 || ratio.into_iter().fold(0.0_f64, f64::max) <= 0.0 {
+            ([0.0, 0.0, 0.0], 0.0)
         } else {
-            1.08
-        };
-        (fog_density_raw * urban_scale * (1.0 + rain_haze * 3.5)) as f32
+            (
+                ratio.map(|c| c as f32),
+                (spec.sun_lux * rain_transmittance) as f32,
+            )
+        }
+    } else {
+        let key_max = inputs.sun_key_rgb.into_iter().fold(0.0_f64, f64::max);
+        if key_max <= 0.0 {
+            ([0.0, 0.0, 0.0], 0.0)
+        } else {
+            let elev_scale = if is_night {
+                MOON_ILLUMINANCE_RATIO
+            } else {
+                light_el.to_radians().sin().max(0.0)
+            };
+            (
+                inputs.sun_key_rgb.map(|c| (c / key_max) as f32),
+                sun_intensity_to_lux(
+                    (f64::from(CLEAR_DAY_SUN_IRRADIANCE)
+                        * key_max
+                        * elev_scale
+                        * rain_transmittance) as f32,
+                ),
+            )
+        }
+    };
+
+    let (fog_density, scattering_density_scale) = if let Some(contract) = art_direction {
+        let atmo = &contract.atmosphere;
+        let max_ext = atmo
+            .layers
+            .iter()
+            .map(|l| l.extinction_per_m)
+            .fold(0.0_f64, f64::max);
+        if atmo.media_kind == ArtDirectionMediaKind::Clear || max_ext <= 0.0 {
+            (0.0, 0.0)
+        } else {
+            ((max_ext * weather_scale) as f32, weather_scale as f32)
+        }
+    } else if fog_density_raw <= 0.0 {
+        (0.0, weather_scale as f32)
+    } else {
+        (
+            (fog_density_raw * weather_scale) as f32,
+            weather_scale as f32,
+        )
     };
     let fog_linear = srgb_bytes_to_linear(parse_hex_srgb(fog_hex, "fogColor")?);
 
-    let sky_bounce_linear = inputs.sky_bounce_rgb.map(|c| c as f32);
+    let sky_bounce_linear = script_stage
+        .map(|s| s.sky_irradiance.map(|c| c as f32))
+        .unwrap_or_else(|| inputs.sky_bounce_rgb.map(|c| c as f32));
+    let ground_bounce_linear = script_stage
+        .map(|s| s.ground_irradiance.map(|c| c as f32))
+        .unwrap_or_else(|| srgb_bytes_to_linear(inputs.ground_bounce_rgb));
     let bounce_luma = f64::from(linear_rgb_to_luma(sky_bounce_linear));
-    let bounce_scale = (bounce_luma / REF_SKY_BOUNCE_LUMA).clamp(0.45, 1.6);
-    let env_intensity = if key_max <= 0.0 && bounce_luma <= 0.0 {
-        0.0
-    } else if let EnvironmentEnergySource::EnvironmentMap {
+    let key_zero = illuminance_lux <= 0.0;
+    let env_intensity = if let EnvironmentEnergySource::EnvironmentMap {
         intensity_cd_m2: Some(explicit),
     } = env_source
     {
         explicit
+    } else if key_zero && bounce_luma <= 0.0 {
+        0.0
+    } else if script_stage.is_some() {
+        (bounce_luma * rain_transmittance) as f32
     } else {
         let stage_scale = if is_night {
-            NIGHT_FILL_RATIO * NIGHT_MOON_KEY_BOOST
+            MOON_ILLUMINANCE_RATIO
         } else {
-            (0.25 + 0.75 * daylight) * sun_rain_scale
+            daylight
         };
-        (WORLD_SCENE_ENV_BASE
-            * (0.75 + 0.25 * bounce_scale)
-            * stage_scale
-            * (1.0 - 0.22 * inputs.rain)) as f32
+        (bounce_luma * stage_scale * rain_transmittance) as f32
     };
 
-    let ev100 = exposure_ev_to_ev100(inputs.exposure_ev, BASE_EXPOSURE_EV100);
+    let base_ev100 = script_stage
+        .map(|s| s.exposure_ev100 as f32)
+        .unwrap_or(BASE_EXPOSURE_EV100);
+    let ev100 = exposure_ev_to_ev100(inputs.exposure_ev, base_ev100);
     let stage_gain = if inputs.night_emissive_gain <= 0.0 {
         0.0
     } else {
         let gain_scale = match stage {
             LookStage::Night => 1.0,
-            LookStage::GoldenHour => EMISSIVE_GOLDEN_HOUR_GAIN,
-            LookStage::Dawn => EMISSIVE_DAWN_GAIN,
+            LookStage::GoldenHour => 0.25,
+            LookStage::Dawn => 0.2,
             LookStage::Noon => 0.0,
         };
         (gain_scale * inputs.night_emissive_gain) as f32
@@ -966,7 +1010,7 @@ fn build_plan(
             inner_radius_m: EARTH_INNER_RADIUS_M,
             outer_radius_m: EARTH_OUTER_RADIUS_M,
             ground_albedo: EARTH_GROUND_ALBEDO,
-            scattering_density_scale: (1.0 + rain_haze * 0.6) as f32,
+            scattering_density_scale,
         },
         fog: FogPlan {
             color_linear: fog_linear,
@@ -979,10 +1023,10 @@ fn build_plan(
             source: env_source,
             intensity_cd_m2: env_intensity,
             sky_bounce_linear,
-            ground_bounce_linear: srgb_bytes_to_linear(inputs.ground_bounce_rgb),
+            ground_bounce_linear,
         },
         exposure: ExposurePlan {
-            base_ev100: BASE_EXPOSURE_EV100,
+            base_ev100,
             exposure_ev: inputs.exposure_ev,
             ev100,
             linear_scale: (-ev100).exp2() / 1.2,
