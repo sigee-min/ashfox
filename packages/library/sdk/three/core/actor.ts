@@ -134,6 +134,8 @@ interface LayerSlot {
   inWeight: number;
   outWeight: number;
   outStartWeight: number;
+  outScale: number;
+  outScaleFrom: number;
   stopWhenWeightZero: boolean;
   readonly lastDedupAt: Map<string, number>;
 }
@@ -185,6 +187,8 @@ const createLayerSlot = (layer: AshfoxActorLayer): LayerSlot => ({
   inWeight: 0,
   outWeight: 0,
   outStartWeight: 0,
+  outScale: 0,
+  outScaleFrom: 0,
   stopWhenWeightZero: false,
   lastDedupAt: new Map(),
 });
@@ -217,6 +221,8 @@ const clearLayerSlot = (slot: LayerSlot): void => {
   slot.inWeight = 0;
   slot.outWeight = 0;
   slot.outStartWeight = 0;
+  slot.outScale = 0;
+  slot.outScaleFrom = 0;
   slot.stopWhenWeightZero = false;
   slot.lastDedupAt.clear();
 };
@@ -386,14 +392,33 @@ const assertLayerName = (layer: string): AshfoxActorLayer => {
   );
 };
 
+const setWeightTarget = (
+  slot: LayerSlot,
+  weight: number,
+  duration: number,
+  stop: boolean,
+): void => {
+  slot.weightFrom = slot.weight;
+  slot.outScaleFrom = slot.outScale;
+  slot.weightTo = weight;
+  slot.weightElapsed = 0;
+  slot.weightDuration = duration;
+  slot.stopWhenWeightZero = stop;
+  if (duration === 0) {
+    slot.weight = weight;
+    slot.outScale = weight;
+  }
+};
+
 const advanceLayerFade = (slot: LayerSlot, dt: number): void => {
   if (slot.weightDuration > 0 && slot.weightElapsed < slot.weightDuration) {
     slot.weightElapsed = Math.min(slot.weightDuration, slot.weightElapsed + dt);
-    slot.weight =
-      slot.weightFrom +
-      (slot.weightTo - slot.weightFrom) * (slot.weightElapsed / slot.weightDuration);
+    const t = slot.weightElapsed / slot.weightDuration;
+    slot.weight = slot.weightFrom + (slot.weightTo - slot.weightFrom) * t;
+    slot.outScale = slot.outScaleFrom + (slot.weightTo - slot.outScaleFrom) * t;
     if (slot.weightElapsed >= slot.weightDuration) {
       slot.weight = slot.weightTo;
+      slot.outScale = slot.weightTo;
       slot.weightDuration = 0;
       if (slot.stopWhenWeightZero && slot.weight === 0) clearLayerSlot(slot);
     }
@@ -418,7 +443,8 @@ const advanceLayerFade = (slot: LayerSlot, dt: number): void => {
 
 const slotIncoming = (slot: LayerSlot): number => (slot.action ? slot.weight * slot.inWeight : 0);
 
-const slotOutgoing = (slot: LayerSlot): number => (slot.outgoingAction ? slot.outWeight : 0);
+const slotOutgoing = (slot: LayerSlot): number =>
+  slot.outgoingAction ? slot.outWeight * slot.outScale : 0;
 
 const applySlotWeights = (slot: LayerSlot, scale: number): void => {
   slot.action?.setEffectiveWeight(slotIncoming(slot) * scale);
@@ -735,6 +761,8 @@ const startEngineClip = (
   slot.weight = weight;
   slot.weightFrom = weight;
   slot.weightTo = weight;
+  slot.outScale = 1;
+  slot.outScaleFrom = 1;
   slot.weightElapsed = 0;
   slot.weightDuration = 0;
   slot.stopWhenWeightZero = false;
@@ -1123,13 +1151,7 @@ export function createActorInstance(
         validLayer,
       );
       assertValidWeight(weight, validLayer);
-      const slot = eng.layers[validLayer];
-      slot.weightFrom = slot.weight;
-      slot.weightTo = weight;
-      slot.weightElapsed = 0;
-      slot.weightDuration = transitionDuration;
-      slot.stopWhenWeightZero = false;
-      if (transitionDuration === 0) slot.weight = weight;
+      setWeightTarget(eng.layers[validLayer], weight, transitionDuration, false);
       syncAllLayerWeights(eng);
     },
     stopLayer(layer, transitionDuration = 0) {
@@ -1141,15 +1163,8 @@ export function createActorInstance(
         validLayer,
       );
       const slot = eng.layers[validLayer];
-      if (transitionDuration === 0) {
-        clearLayerSlot(slot);
-      } else {
-        slot.weightFrom = slot.weight;
-        slot.weightTo = 0;
-        slot.weightElapsed = 0;
-        slot.weightDuration = transitionDuration;
-        slot.stopWhenWeightZero = true;
-      }
+      if (transitionDuration === 0) clearLayerSlot(slot);
+      else setWeightTarget(slot, 0, transitionDuration, true);
       syncAllLayerWeights(eng);
       holdLodForLayers();
       bumpMotionEpoch(root);

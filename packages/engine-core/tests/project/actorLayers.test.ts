@@ -150,6 +150,41 @@ for (const row of cases) {
     if (row === cases[0] && i === 1) assert.ok(Math.abs(pelvis.quaternion.y - 0.2145) < 0.02);
   }
 }
+const sl = (w: number, d = 0) => actor.setLayerWeight('full', w, d);
+const chk = (a: THREE.AnimationAction, b: THREE.AnimationAction, eO: number, eI: number) => {
+  const bw = 1 - (eO + eI);
+  assert.ok(eq(a.getEffectiveWeight(), eO) && eq(b.getEffectiveWeight(), eI));
+  assert.ok(eq(aW.getEffectiveWeight(), bw) && eq(st().effectiveWeight, bw));
+  assert.ok(eq(actor.getLayerState('full').effectiveWeight, eI));
+};
+const fs = () => actor.getLayerState('full');
+const o1 = (tick(0.01), fA('full_a', 1));
+const i1 = (tick(0.01), fA('full_b', 1, 0.4));
+actor.stopLayer('full', 0.1);
+for (const [dt, eO, eI] of [
+  [0, 1, 0],
+  [0.05, 0.4375, 0.0625],
+  [0.049, 0.007525, 0.002475],
+  [0.002, 0, 0],
+] as const) {
+  if (dt) tick(dt);
+  chk(o1, i1, eO, eI);
+}
+assert.ok(!o1.isRunning() && !i1.isRunning() && !fs().clip && pelvis.quaternion.y > 0.2);
+const [o2, i2] = [fA('full_a', 1), (tick(0.01), fA('full_b', 1, 1))];
+assert.ok((sl(0, 0), chk(o2, i2, 0, 0), fs().outgoingClip === 'full_a' && !fs().time));
+assert.ok((sl(1, 0), chk(o2, i2, 1, 0), sl(0, 0.1), tick(0.05), chk(o2, i2, 0.475, 0.025), 1));
+assert.ok((tick(0.05), chk(o2, i2, 0, 0), fs().outgoingClip === 'full_a' && eq(fs().time, 0.1)));
+assert.ok((sl(1, 0), chk(o2, i2, 0.9, 0.1), actor.stopLayer('full', 0), chk(o2, i2, 0, 0), 1));
+assert.ok(!o2.isRunning() && !i2.isRunning() && !fs().clip);
+const [o3, i3] = [fA('full_a', 1), (tick(0.01), fA('full_b', 0.2, 0.4))];
+assert.ok((tick(0.2), actor.stopLayer('full', 0.1), tick(0.05), chk(o3, i3, 0.1875, 0.0625), 1));
+const i4 = fA('full_a', 0.8, 0.4);
+assert.ok((chk(i3, i4, 0.25, 0), tick(0.4), chk(i3, i4, 0, 0.8), !i3.isRunning()));
+actor.stop();
+actor.play('walk', { layer: 'base', phaseMatch: false });
+const [o5, i5] = [(tick(0.31), fA('full_a', 1)), (tick(0.01), fA('full_b', 0, 0.4))];
+assert.ok((assert.deepEqual(tick(0.1), ['base:0:footstep_l@0.4']), chk(o5, i5, 0.75, 0), 1));
 const badKeep = JSON.stringify(st());
 const bad = [
   ['nope', 'base', 0, 1],
