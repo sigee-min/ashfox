@@ -48,10 +48,9 @@ const run = async () => {
       return sr([25 * MIB, 15 * MIB], g, cl(10 * MIB), () => cx++);
     }),
   );
-  await tick();
-  const pBlk = sc('b', nr(MIB), { signal: ac.signal });
-  (s0.open(), s1.open());
+  (await tick(), s0.open(), s1.open());
   const w = await Promise.race(pDl.map((p, i) => p.then((l) => ({ i, l }))));
+  const pBlk = sc('b', nr(MIB), { signal: ac.signal });
   (assert.equal(cx, 1), ac.abort(), await assert.rejects(pBlk, AE));
   (w.l.release(), (await pDl[1 - w.i]!).release(), assert.deepEqual([...dl].sort(), [1, 2]));
   // 3. Bodyless response, accurate Content-Length (no spin on equal headers) & shared/scoped.
@@ -88,5 +87,12 @@ const run = async () => {
   const p65 = sc('c65', nr(1)).then((l) => ((c65 = true), l));
   (await tick(), assert.equal(c65, false), h64[0]!.release(), (await p65).release());
   h64.slice(1).forEach((l) => l.release());
+  // 5. Decoded overrun under capacity keeps concurrent known-size admission open.
+  const cg = gate();
+  let c2 = false;
+  const pC1 = sc('gz1', async () => sr([200, 200], [Promise.resolve(), cg.wait], cl(100)));
+  await tick();
+  const pC2 = sc('gz2', async () => sr([1], [], cl(1))).then((l) => ((c2 = true), l));
+  (await tick(), assert.equal(c2, true), cg.open(), (await pC1).release(), (await pC2).release());
 };
 void run().catch((e) => ((process.exitCode = 1), Promise.reject(e)));

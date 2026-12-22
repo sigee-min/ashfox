@@ -261,7 +261,7 @@ const readWithProgress = async (
   declaredTotal: number,
   signal: AbortSignal,
   onProgress?: (p: number) => void,
-  onChunk?: (loaded: number, sizeKnown: boolean) => void,
+  onChunk?: (loaded: number, exact: boolean) => void,
 ): Promise<ArrayBuffer> => {
   if (!response.body) {
     onProgress?.(0.5);
@@ -420,10 +420,10 @@ const runInflight = async (req: InflightEntry): Promise<void> => {
         if (!w.settled && !w.signal?.aborted) w.onProgress?.(p);
       }
     };
-    const onChunk = (loaded: number, sizeKnown: boolean): void => {
+    const onChunk = (loaded: number, exact: boolean): void => {
       if (loaded <= req.reservedBytes) return;
-      if (!tryReserveInflight(req, loaded, sizeKnown)) {
-        requeueRequest(req, loaded, sizeKnown);
+      if (!tryReserveInflight(req, loaded, exact || req.sizeKnown)) {
+        requeueRequest(req, loaded, exact);
         throw new CapacityDeferredError();
       }
     };
