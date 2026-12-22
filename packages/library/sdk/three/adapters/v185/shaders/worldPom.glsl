@@ -229,7 +229,11 @@ vec3 ashfoxRefinedTerrainPomUv(vec2 baseUv, vec2 gradX, vec2 gradY, vec3 tView, 
   for (int i = 1; i <= (ASHFOX_POM_MAX_STEPS + 1) / 2; ++i) {
     if (i > coarseMax) break;
     hi = min(1.0, float(i) * coarseStride);
+#if defined(ASHFOX_ATLAS_COUNT) || defined(ASHFOX_ATLAS_POM)
     vec2 uv = clamp(local + advance * float(i), loB, hiB);
+#else
+    vec2 uv = fract(local + clamp(advance * float(i), -vec2(depth), vec2(depth)));
+#endif
     float h = ashfoxFastPomFetch(uv, iLayer, texSize);
     below = hi - (1.0 - h);
     if (below >= 0.0) {
@@ -243,7 +247,11 @@ vec3 ashfoxRefinedTerrainPomUv(vec2 baseUv, vec2 gradX, vec2 gradY, vec3 tView, 
   for (int b = 0; b < ASHFOX_POM_MAX_REFINE + 1; ++b) {
     if (b >= refineSteps) break;
     float mid = 0.5 * (lo + hi);
+#if defined(ASHFOX_ATLAS_COUNT) || defined(ASHFOX_ATLAS_POM)
     vec2 midUv = clamp(local + travel * mid, loB, hiB);
+#else
+    vec2 midUv = fract(local + clamp(travel * mid, -vec2(depth), vec2(depth)));
+#endif
     float midDiff = mid - (1.0 - ashfoxFastPomFetch(midUv, iLayer, texSize));
     if (midDiff >= 0.0) {
       hi = mid;
@@ -254,7 +262,11 @@ vec3 ashfoxRefinedTerrainPomUv(vec2 baseUv, vec2 gradX, vec2 gradY, vec3 tView, 
     }
   }
   float hit = clamp(mix(lo, hi, above / max(above + below, 0.00001)), 0.0, 1.0);
+#if defined(ASHFOX_ATLAS_COUNT) || defined(ASHFOX_ATLAS_POM)
   return vec3(ashfoxPomClamp(baseUv, travel * hit, depth, bounds), hit);
+#else
+  return vec3(baseUv + clamp(travel * hit, -vec2(depth), vec2(depth)), hit);
+#endif
 }
 #endif
 
@@ -609,14 +621,21 @@ if (!ashfoxFarTier && uAshfoxHasOrmhArr > 0.5 && ashfoxPomRayOffsetM > 0.0005 &&
   if (max(length(ashfoxUvDx), length(ashfoxUvDy)) * max(ashfoxTileSz.x, ashfoxTileSz.y) < 0.75) {
     vec2 ashfoxTexelUv = vec2(1.0) / max(ashfoxTileSz, vec2(1.0));
     vec2 ashfoxLocalHit = fract(ashfoxSampleUv);
-    vec2 ashfoxMinUv = ashfoxTexelUv * 0.5;
-    vec2 ashfoxMaxUv = vec2(1.0) - ashfoxMinUv;
     ivec2 ashfoxHSize = ivec2(max(ashfoxTileSz, vec2(1.0)));
     int ashfoxHLayer = int(ashfoxArrLayer);
+#if defined(ASHFOX_ATLAS_COUNT) || defined(ASHFOX_ATLAS_POM)
+    vec2 ashfoxMinUv = ashfoxTexelUv * 0.5;
+    vec2 ashfoxMaxUv = vec2(1.0) - ashfoxMinUv;
     float ashfoxHL = ashfoxFastPomFetch(clamp(ashfoxLocalHit - vec2(ashfoxTexelUv.x, 0.0), ashfoxMinUv, ashfoxMaxUv), ashfoxHLayer, ashfoxHSize);
     float ashfoxHR = ashfoxFastPomFetch(clamp(ashfoxLocalHit + vec2(ashfoxTexelUv.x, 0.0), ashfoxMinUv, ashfoxMaxUv), ashfoxHLayer, ashfoxHSize);
     float ashfoxHD = ashfoxFastPomFetch(clamp(ashfoxLocalHit - vec2(0.0, ashfoxTexelUv.y), ashfoxMinUv, ashfoxMaxUv), ashfoxHLayer, ashfoxHSize);
     float ashfoxHU = ashfoxFastPomFetch(clamp(ashfoxLocalHit + vec2(0.0, ashfoxTexelUv.y), ashfoxMinUv, ashfoxMaxUv), ashfoxHLayer, ashfoxHSize);
+#else
+    float ashfoxHL = ashfoxFastPomFetch(fract(ashfoxLocalHit - vec2(ashfoxTexelUv.x, 0.0)), ashfoxHLayer, ashfoxHSize);
+    float ashfoxHR = ashfoxFastPomFetch(fract(ashfoxLocalHit + vec2(ashfoxTexelUv.x, 0.0)), ashfoxHLayer, ashfoxHSize);
+    float ashfoxHD = ashfoxFastPomFetch(fract(ashfoxLocalHit - vec2(0.0, ashfoxTexelUv.y)), ashfoxHLayer, ashfoxHSize);
+    float ashfoxHU = ashfoxFastPomFetch(fract(ashfoxLocalHit + vec2(0.0, ashfoxTexelUv.y)), ashfoxHLayer, ashfoxHSize);
+#endif
     vec2 ashfoxHGrad = ashfoxPomHeightGradient(ashfoxHL, ashfoxHR, ashfoxHD, ashfoxHU, max(ashfoxTexelUv.x, ashfoxTexelUv.y), ashfoxPomDepthM, ashfoxPomActiveFade);
     if (ashfoxVaries) ashfoxHGrad = ashfoxLinMulT(ashfoxDomLin, ashfoxHGrad);
     normal = normalize(normal + normalize(vAshfoxViewT) * (ashfoxHGrad.x * 0.45) + normalize(vAshfoxViewB) * (ashfoxHGrad.y * 0.45));

@@ -23,6 +23,7 @@ export type ShaderCoreModule =
   | 'waterSurface'
   | 'wetness'
   | 'surface'
+  | 'terrainCrevice'
   | 'terrainPom'
   | 'particles'
   | 'particleIds'
@@ -43,7 +44,8 @@ const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[
   waterSurface: ['noise', 'waterOptics'],
   wetness: ['noise'],
   surface: ['noise'],
-  terrainPom: ['surface'],
+  terrainCrevice: [],
+  terrainPom: ['surface', 'terrainCrevice'],
   particles: ['noise'],
   particleIds: [],
   particleQuad: ['particleIds'],

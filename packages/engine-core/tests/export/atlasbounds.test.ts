@@ -580,7 +580,7 @@ registerTest(
     const pomGlsl = [
       '#define ASHFOX_POM_SHADOW_STEPS 4',
       'const float uAshfoxSunElevation = 1.0;',
-      emitGlslCore('noise', 'surface', 'terrainPom'),
+      emitGlslCore('noise', 'surface', 'terrainCrevice', 'terrainPom'),
       extractFn('ashfoxAtlasBounds'),
       extractFn('ashfoxAtlasEdgeFade'),
       'float ashfoxPomFetch(vec2 uv, float layer) { return uv.x > 0.5 ? 1.0 : 0.0; }',

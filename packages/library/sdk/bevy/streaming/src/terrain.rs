@@ -284,10 +284,12 @@ pub mod render {
     const MODE_SCATTER: u32 = 2;
     const MODE_SCATTER_EMISSIVE: u32 = 3;
 
+    const TERRAIN_CREVICE_WGSL: &str = include_str!("terrain_crevice.wgsl");
+
     const TERRAIN_ARRAY_HEADER: &str = r#"
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
-    mesh_view_bindings::view,
+    mesh_view_bindings::{view, lights},
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
     pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT,
@@ -402,24 +404,27 @@ fn fragment(
         }
         let uv = vec2<f32>(dot(in.world_position.xyz, t_vec), dot(in.world_position.xyz, b_vec));
         var src_layer = 0u;
-        var vert_ao = 1.0;
         @if(VERTEX_UVS_B) {
             src_layer = u32(floor(in.uv_b.y * 255.0 + 0.5));
             vert_ao = clamp(in.uv_b.x, 0.0, 1.0);
         }
         let s = sample_terrain_channels(uv, remap_layer(src_layer), dpdx(uv), dpdy(uv));
-        pbr_input.material.base_color = s.base;
+        let crevice = ashfoxCreviceFactor(s.ao, s.height);
+        let joint_dirt = ashfoxCreviceDirt(crevice);
+        pbr_input.material.base_color = vec4<f32>(s.base.rgb * joint_dirt.x, s.base.a);
         pbr_input.material.base_color = alpha_discard(
             pbr_input.material.flags,
             pbr_input.material.alpha_cutoff,
             pbr_input.material.base_color,
         );
-        pbr_input.material.perceptual_roughness = s.roughness;
+        pbr_input.material.perceptual_roughness = clamp(s.roughness + joint_dirt.y, 0.04, 0.98);
         pbr_input.material.metallic = s.metallic;
         pbr_input.diffuse_occlusion = vec3<f32>(vert_ao * s.ao);
-        pbr_input.N = normalize(t_vec * s.normal_t.x + b_vec * s.normal_t.y + wn * max(s.normal_t.z, 0.001));
+        // `normalMap.ts` encodes OpenGL tangent space (+Y = image up = -v); `b_vec` follows +v.
+        pbr_input.N = normalize(t_vec * s.normal_t.x - b_vec * s.normal_t.y + wn * max(s.normal_t.z, 0.001));
         surf_height = s.height;
         surf_basin = s.basin;
+        surf_ao = s.ao;
         wet_eligible = true;
     } else {
         let grid = vec2<f32>(
@@ -527,6 +532,22 @@ fn fragment(
         pbr_input.N = wet_n;
     }
 
+    if terrain_params.mode == 0u {
+        let eff_ao = mix(surf_ao, 1.0, wet_film_cov);
+        var sun_nl = 1.0;
+        if lights.n_directional_lights > 0u {
+            sun_nl = max(dot(pbr_input.N, lights.directional_lights[0].direction_to_light), 0.0);
+        }
+        let micro_vis = ashfoxMicroShadow(sun_nl, eff_ao);
+        let joint_ao = ashfoxPomCavityAmbient(eff_ao, surf_height, micro_vis);
+        pbr_input.diffuse_occlusion = vec3<f32>(vert_ao * joint_ao);
+        pbr_input.specular_occlusion = ashfoxSpecularOcclusion(
+            max(dot(pbr_input.N, view_dir), 0.0),
+            eff_ao,
+            pbr_input.material.perceptual_roughness,
+        );
+    }
+
     var out: FragmentOutput;
     if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
         out.color = apply_pbr_lighting(pbr_input);
@@ -554,7 +575,9 @@ fn fragment(
 "#;
 
     fn build_terrain_array_shader() -> Shader {
-        let source = format!("{TERRAIN_ARRAY_HEADER}\n{WET_SHADER_WGSL}\n{TERRAIN_ARRAY_BODY}");
+        let source = format!(
+            "{TERRAIN_ARRAY_HEADER}\n{TERRAIN_CREVICE_WGSL}\n{WET_SHADER_WGSL}\n{TERRAIN_ARRAY_BODY}"
+        );
         Shader::from_wesl(source, "ashfox_terrain_array.wesl")
     }
 

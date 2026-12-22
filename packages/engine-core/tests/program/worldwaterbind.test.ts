@@ -648,7 +648,7 @@ registerTest(
       { label: 'water-bind', glsl, main: probeSwitch(probes), count: probes.length },
       {
         label: 'depth',
-        glsl: emitGlslCore('noise', 'surface', 'terrainPom'),
+        glsl: emitGlslCore('noise', 'surface', 'terrainCrevice', 'terrainPom'),
         main: probeSwitch(dsProbes),
         count: 4,
       },

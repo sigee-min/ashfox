@@ -589,7 +589,7 @@ registerTest(
       `vec4(ashfoxPostWaterFresnel(1.0), ashfoxPostWaterFresnel(0.2), ashfoxPostWaterFresnel(0.0), ashfoxPostStormEnvRadiance(vec3(0.0, 1.0, 0.0), vec3(2.0), vec3(2.0), 0.0, 0.0, 1.0, 0.02).r)`,
       `vec4(ashfoxPostStormEnvRadiance(vec3(0.0, 0.5, 0.866), vec3(0.001), vec3(0.0004), 0.78, 0.36, 0.0, 0.02).b, ashfoxPostStormEnvRadiance(vec3(0.0, -0.5, 0.866), vec3(2.0), vec3(2.0), 0.0, 0.0, 1.0, 0.02).r, ashfoxPostComposite(vec3(1.0), vec3(0.0), 1.0, vec3(3.0), 1.0, vec3(0.0), 1.0, 0.0, 0.0, 0).r, 1.0)`,
     ];
-    const pomGlsl = emitGlslCore('noise', 'surface', 'terrainPom');
+    const pomGlsl = emitGlslCore('noise', 'surface', 'terrainCrevice', 'terrainPom');
     const deformFn = readRepo('packages/library/sdk/three/adapters/v185/shaders/post.glsl').match(
       /vec3 ashfoxDeformOffset[\s\S]*?\n\}/,
     )![0];

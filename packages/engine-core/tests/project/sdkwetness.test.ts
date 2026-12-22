@@ -254,7 +254,7 @@ vec4 evalPbrSurface(float skyExp, float wetLevel, float puddleCov, float rainInt
     const [bindRows] = await runWebgl2Probes([
       {
         label: 'wet-bind',
-        glsl: `${emitGlslCore('noise', 'surface', 'terrainPom', 'wetness')}\n${filmGlsl}\n${pomStub}\n${dirVisFn}\n${helper}`,
+        glsl: `${emitGlslCore('noise', 'surface', 'terrainCrevice', 'terrainPom', 'wetness')}\n${filmGlsl}\n${pomStub}\n${dirVisFn}\n${helper}`,
         main: probeSwitch(bindProbes),
         count: bindProbes.length,
       },

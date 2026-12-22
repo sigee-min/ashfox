@@ -221,47 +221,8 @@ vec3 ashfoxDetailSurface(vec3 worldPos, float classAmp, float detailScale) {
   return vec3(gradient * clamp(classAmp, 0.0, 0.12), (value * 2.0 - 1.0) * classAmp);
 }
 // @ashfox:generated-end surface
-// @ashfox:generated-start terrainPom
-// Generated from packages/library/sdk/shader-core/terrainPom.core.glsl (glsl); do not edit.
-// Vertex-hoisted terrain macro signal; the surface kernel owns the noise and mixing.
-float ashfoxMacroValue(vec3 worldPos, vec2 macroScales) {
-  return ashfoxSurfaceMacroSignal(worldPos, macroScales);
-}
-
-float ashfoxPomShadowStep(float sampleHeight, float rayHeight, float t) {
-  return (sampleHeight - rayHeight) * 3.0 / max(t, 0.05);
-}
-
-float ashfoxPomTransmissionFloor() {
-  return 0.4;
-}
-
-float ashfoxPomTransmission(float obstruction, float fade, float nDotL) {
-  if (nDotL <= 0.0) return 1.0;
-  return mix(1.0, clamp(1.0 - obstruction, ashfoxPomTransmissionFloor(), 1.0), fade);
-}
-
-float ashfoxPomDepth(float depthM, float nDotV) {
-  return depthM * smoothstep(0.10, 0.35, nDotV);
-}
-
-// Preserve the complete outer texel, then ease into relief across the next.
-float ashfoxPomEdgeFade(vec3 cell, vec3 faceNormal, float tileSize) {
-  vec3 localPos = fract(cell);
-  vec3 edge = min(localPos, 1.0 - localPos);
-  edge = mix(edge, vec3(0.5, 0.5, 0.5), step(vec3(0.9999, 0.9999, 0.9999), abs(faceNormal)));
-  return smoothstep(1.0, 2.0, min(edge.x, min(edge.y, edge.z)) * tileSize);
-}
-
-vec2 ashfoxPomClamp(vec2 origin, vec2 offsetUv, float depth, vec4 bounds) {
-  vec2 limitUv = vec2(depth, depth);
-  return clamp(origin + offsetUv, max(origin - limitUv, bounds.xy), min(origin + limitUv, bounds.zw));
-}
-
-float ashfoxPomAo(float ao) {
-  return mix(1.0, clamp(ao, 0.0, 1.0), 0.85);
-}
-
+// @ashfox:generated-start terrainCrevice
+// Generated from packages/library/sdk/shader-core/terrainCrevice.core.glsl (glsl); do not edit.
 // Gentle angle-aware direct crevice attenuation: exposed faces (ao=1) stay 1.0,
 // grazing light deepens cavities slightly more than overhead light.
 float ashfoxPomDirectCrevice(float ao, float nDotL) {
@@ -269,26 +230,6 @@ float ashfoxPomDirectCrevice(float ao, float nDotL) {
   float cavity = 1.0 - clamp(ao, 0.0, 1.0);
   float strength = mix(0.45, 0.18, clamp(nDotL, 0.0, 1.0));
   return clamp(1.0 - cavity * strength, 0.55, 1.0);
-}
-
-// Smooth grazing transition for bounded deep POM self-shadowing across oblique view/sun angles.
-float ashfoxPomGrazingShadowFade(float nDotV, float nDotL) {
-  return smoothstep(0.05, 0.14, nDotV) * smoothstep(0.01, 0.08, nDotL);
-}
-
-// Canonical distant POM fade shared across terrain adapters.
-float ashfoxPomDistanceFade(float dist, float fadeStart, float fadeEnd) {
-  return 1.0 - smoothstep(fadeStart, max(fadeEnd, fadeStart + 0.001), dist);
-}
-
-// Bounded deep POM self-shadowing factor for recessed masonry/wood relief under low-angle light.
-float ashfoxPomDeepShadow(float baseTransmission, float hitDepth, float nDotL, float fade) {
-  if (nDotL <= 0.0 || fade <= 0.0) return 1.0;
-  float reliefMask = smoothstep(0.03, 0.34, hitDepth);
-  float angleWeight = mix(1.0, 0.45, clamp(nDotL, 0.0, 1.0));
-  float occluded = smoothstep(0.0, 0.55, clamp(1.0 - baseTransmission, 0.0, 1.0));
-  float deepened = mix(baseTransmission, 0.18, reliefMask * angleWeight * occluded);
-  return mix(1.0, max(deepened, 0.18), fade);
 }
 
 // Darkens ambient bounce inside recessed mortar/bevel cavities while preserving raised faces.
@@ -332,6 +273,67 @@ float ashfoxCreviceWater(float wetness, float ao, float heightNorm) {
   float w = clamp(wetness, 0.0, 1.0);
   if (w <= 0.001) return 0.0;
   return clamp(w + (1.0 - w) * ashfoxCreviceFactor(ao, heightNorm) * w, 0.0, 1.0);
+}
+// @ashfox:generated-end terrainCrevice
+// @ashfox:generated-start terrainPom
+// Generated from packages/library/sdk/shader-core/terrainPom.core.glsl (glsl); do not edit.
+// Vertex-hoisted terrain macro signal; the surface kernel owns the noise and mixing.
+float ashfoxMacroValue(vec3 worldPos, vec2 macroScales) {
+  return ashfoxSurfaceMacroSignal(worldPos, macroScales);
+}
+
+float ashfoxPomShadowStep(float sampleHeight, float rayHeight, float t) {
+  return (sampleHeight - rayHeight) * 3.0 / max(t, 0.05);
+}
+
+float ashfoxPomTransmissionFloor() {
+  return 0.4;
+}
+
+float ashfoxPomTransmission(float obstruction, float fade, float nDotL) {
+  if (nDotL <= 0.0) return 1.0;
+  return mix(1.0, clamp(1.0 - obstruction, ashfoxPomTransmissionFloor(), 1.0), fade);
+}
+
+float ashfoxPomDepth(float depthM, float nDotV) {
+  return depthM * smoothstep(0.10, 0.35, nDotV);
+}
+
+// Preserve the complete outer texel, then ease into relief across the next.
+float ashfoxPomEdgeFade(vec3 cell, vec3 faceNormal, float tileSize) {
+  vec3 localPos = fract(cell);
+  vec3 edge = min(localPos, 1.0 - localPos);
+  edge = mix(edge, vec3(0.5, 0.5, 0.5), step(vec3(0.9999, 0.9999, 0.9999), abs(faceNormal)));
+  return smoothstep(1.0, 2.0, min(edge.x, min(edge.y, edge.z)) * tileSize);
+}
+
+vec2 ashfoxPomClamp(vec2 origin, vec2 offsetUv, float depth, vec4 bounds) {
+  vec2 limitUv = vec2(depth, depth);
+  return clamp(origin + offsetUv, max(origin - limitUv, bounds.xy), min(origin + limitUv, bounds.zw));
+}
+
+float ashfoxPomAo(float ao) {
+  return mix(1.0, clamp(ao, 0.0, 1.0), 0.85);
+}
+
+// Smooth grazing transition for bounded deep POM self-shadowing across oblique view/sun angles.
+float ashfoxPomGrazingShadowFade(float nDotV, float nDotL) {
+  return smoothstep(0.05, 0.14, nDotV) * smoothstep(0.01, 0.08, nDotL);
+}
+
+// Canonical distant POM fade shared across terrain adapters.
+float ashfoxPomDistanceFade(float dist, float fadeStart, float fadeEnd) {
+  return 1.0 - smoothstep(fadeStart, max(fadeEnd, fadeStart + 0.001), dist);
+}
+
+// Bounded deep POM self-shadowing factor for recessed masonry/wood relief under low-angle light.
+float ashfoxPomDeepShadow(float baseTransmission, float hitDepth, float nDotL, float fade) {
+  if (nDotL <= 0.0 || fade <= 0.0) return 1.0;
+  float reliefMask = smoothstep(0.03, 0.34, hitDepth);
+  float angleWeight = mix(1.0, 0.45, clamp(nDotL, 0.0, 1.0));
+  float occluded = smoothstep(0.0, 0.55, clamp(1.0 - baseTransmission, 0.0, 1.0));
+  float deepened = mix(baseTransmission, 0.18, reliefMask * angleWeight * occluded);
+  return mix(1.0, max(deepened, 0.18), fade);
 }
 
 // Physical backlit edge rim highlight derived strictly from surface normal, height, and cavity AO.

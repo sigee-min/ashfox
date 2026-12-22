@@ -52,6 +52,7 @@ export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   'streaming/src/grid.rs',
   'streaming/src/lib.rs',
   'streaming/src/terrain.rs',
+  'streaming/src/terrain_crevice.wgsl',
 ]);
 
 const RESERVED_RUST_TYPES = new Set([
