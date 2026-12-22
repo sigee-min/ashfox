@@ -9,7 +9,7 @@ import {
   type WaterTuningSpec,
 } from '../../spec/water';
 import type { ResolvedWater } from '../../spec/worldManifest';
-import { DEPTH_SURFACE_NEUTRAL_DEFAULTS, DEPTH_SURFACE_TUNING } from '../../spec/depthSurface';
+import { DEPTH_SURFACE_NEUTRAL_DEFAULTS } from '../../spec/depthSurface';
 import { threeAdapter } from './adapter';
 import { CLOUD_VOLUME_CONFIG } from './cloudVolume';
 import ddaGlsl from '../adapters/v185/shaders/voxelDda.glsl';
@@ -56,17 +56,6 @@ function buildWaterCloudUniforms(atmo: AtmoTuningSpec) {
     uCloudFieldReady: { value: 0 },
   };
 }
-const RENDERER_ANISOTROPY_CACHE = new WeakMap<THREE.WebGLRenderer, number>();
-
-function cachedWaterAnisotropy(renderer: THREE.WebGLRenderer): number {
-  let limit = RENDERER_ANISOTROPY_CACHE.get(renderer);
-  if (limit === undefined) {
-    limit = Math.max(1, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
-    RENDERER_ANISOTROPY_CACHE.set(renderer, limit);
-  }
-  return limit;
-}
-
 type WaterRgb = readonly [number, number, number];
 
 interface WaterShaderOptions {
@@ -90,8 +79,6 @@ function resolveWaterTuning(opts?: WaterShaderOptions): WaterTuningSpec {
   if (!resolved) return base;
   return {
     ...base,
-    fresnelF0: resolved.fresnelF0 ?? DEPTH_SURFACE_TUNING.waterFresnelF0,
-    fresnelMax: resolved.fresnelMax ?? DEPTH_SURFACE_TUNING.waterFresnelMax,
     minSurfaceAlpha: resolved.minSurfaceAlpha,
     roughness: resolved.ggxRoughness,
     toksvigDistMeters: resolved.toksvigDistMeters,
@@ -114,22 +101,16 @@ function buildWaterOpticsUniforms(opts?: WaterShaderOptions): Record<string, THR
   };
 }
 
-function extractWaterMap(
-  meshes: Set<THREE.Mesh>,
-  slot: 'normalMap' | 'envMap',
-): THREE.Texture | null {
+function extractWaterEnvMap(meshes: Set<THREE.Mesh>): THREE.Texture | null {
   for (const mesh of meshes) {
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const m of mats) {
-      const tex = (m as THREE.MeshStandardMaterial)?.[slot];
+      const tex = (m as THREE.MeshStandardMaterial)?.envMap;
       if (tex) return tex;
     }
   }
   return null;
 }
-
-export const extractWaterRippleMap = (meshes: Set<THREE.Mesh>): THREE.Texture | null =>
-  extractWaterMap(meshes, 'normalMap');
 
 export function applyWaterEnvMap(
   uniforms: Record<string, THREE.IUniform>,
@@ -245,7 +226,6 @@ export function createAshfoxWaterMaterial(
   cfg?: AshfoxExportedWaterConfig,
   opts?: WaterShaderOptions,
 ): THREE.ShaderMaterial {
-  const ripple = extractWaterRippleMap(meshes);
   const hasDepth =
     opts?.hasDepth ?? [...meshes].every((m) => Boolean(m.geometry?.getAttribute('_water_depth')));
   const hasSkyEdge = [...meshes].every((m) => Boolean(m.geometry?.getAttribute('_sky_edge')));
@@ -289,16 +269,18 @@ export function createAshfoxWaterMaterial(
       uCausticsStrength: { value: d.causticsStrength },
       uGodRayStrength: { value: d.godRayStrength },
       uUnderwaterClarity: { value: d.underwaterClarity },
-      uHasRippleMap: { value: ripple ? 1 : 0 },
-      uRippleMap: { value: ripple },
       uHasEnvMap: { value: 0 },
       uEnvMap: { value: null },
       uEnvMapValidity: { value: 1 },
       uReflTemporalValid: { value: 1 },
-      uHasSceneDepth: { value: DEPTH_SURFACE_NEUTRAL_DEFAULTS.hasSceneDepth ? 1 : 0 },
+      uHasSceneDepth: {
+        value: DEPTH_SURFACE_NEUTRAL_DEFAULTS.hasSceneDepth ? 1 : 0,
+      },
       uSceneColorMap: { value: null },
       uSceneDepthMap: { value: null },
-      uHasExternalSsr: { value: DEPTH_SURFACE_NEUTRAL_DEFAULTS.hasExternalSsr ? 1 : 0 },
+      uHasExternalSsr: {
+        value: DEPTH_SURFACE_NEUTRAL_DEFAULTS.hasExternalSsr ? 1 : 0,
+      },
       uSsrColorMap: { value: null },
       uSsrWeight: { value: DEPTH_SURFACE_NEUTRAL_DEFAULTS.ssrWeight },
       uSceneProjection: { value: new THREE.Matrix4() },
@@ -315,9 +297,15 @@ export function createAshfoxWaterMaterial(
       uHorizonColor: { value: new THREE.Color('#c6dff4') },
       uSkyIrradiance: { value: new THREE.Color('#91b9e4') },
       uDaylight: { value: 1 },
-      uCloudCoverage: { value: (opts?.atmoTuning ?? WORLD_ATMO_TUNING).defaultCloudCoverage },
-      uCloudDensity: { value: (opts?.atmoTuning ?? WORLD_ATMO_TUNING).defaultCloudDensity },
-      uCloudContrast: { value: (opts?.atmoTuning ?? WORLD_ATMO_TUNING).defaultCloudContrast },
+      uCloudCoverage: {
+        value: (opts?.atmoTuning ?? WORLD_ATMO_TUNING).defaultCloudCoverage,
+      },
+      uCloudDensity: {
+        value: (opts?.atmoTuning ?? WORLD_ATMO_TUNING).defaultCloudDensity,
+      },
+      uCloudContrast: {
+        value: (opts?.atmoTuning ?? WORLD_ATMO_TUNING).defaultCloudContrast,
+      },
       ...buildWaterCloudUniforms(opts?.atmoTuning ?? WORLD_ATMO_TUNING),
       uRainIntensity: { value: 0 },
       uWetness: { value: 0 },
@@ -334,29 +322,7 @@ export function createAshfoxWaterMaterial(
   };
   mat.addEventListener('dispose', disposeFallback);
   applyWaterUniformConfig(mat.uniforms, cfg, opts?.resolved, opts?.worldFlowSpeed);
-  applyWaterEnvMap(mat.uniforms, extractWaterMap(meshes, 'envMap'));
-  let lastRenderer: THREE.WebGLRenderer | null = null;
-  let lastRippleMap: THREE.Texture | null = null;
-  mat.onBeforeRender = function (renderer, scene, camera, geometry, object, group) {
-    THREE.Material.prototype.onBeforeRender.call(
-      this,
-      renderer,
-      scene,
-      camera,
-      geometry,
-      object,
-      group,
-    );
-    const map = mat.uniforms.uRippleMap!.value as THREE.Texture | null;
-    if (!map || (renderer === lastRenderer && map === lastRippleMap)) return;
-    lastRenderer = renderer;
-    lastRippleMap = map;
-    const limit = cachedWaterAnisotropy(renderer);
-    if (map.anisotropy !== limit) {
-      map.anisotropy = limit;
-      map.needsUpdate = true;
-    }
-  };
+  applyWaterEnvMap(mat.uniforms, extractWaterEnvMap(meshes));
   mat.name = 'world_water';
   return mat;
 }

@@ -14,10 +14,10 @@ vec3 ashfoxWaterSingleScatter(vec3 scatterAlbedo, vec3 sunIrradiance, vec3 skyIr
   return max(scatterAlbedo, ashfoxVec3(0.0)) * (max(skyIrradiance, ashfoxVec3(0.0)) + max(sunIrradiance, ashfoxVec3(0.0)));
 }
 
-float ashfoxSchlickFresnel(float cosTheta, float f0, float fresnelMax) {
+float ashfoxSchlickFresnel(float cosTheta, float f0) {
   float m = 1.0 - saturate(cosTheta);
   float m2 = m * m;
-  return min(f0 + (1.0 - f0) * m2 * m2 * m, fresnelMax);
+  return f0 + (1.0 - f0) * m2 * m2 * m;
 }
 
 float ashfoxGgxToksvigSpec(vec3 n, vec3 v, vec3 l, float roughness, float viewDistMeters, vec2 toksvigDistGain) {
@@ -64,13 +64,11 @@ vec3 waterBedCausticLight(vec3 caustics, vec3 sunIrrad, vec3 extinction, float v
 
 vec3 ashfoxWaterSkyFallback(vec3 dir, vec3 sunDir, vec3 horizonColor, vec3 skyColor, vec3 sunColor) {
   float h = clamp(dir.y, 0.0, 1.0);
-  vec3 skyCol = mix(horizonColor, skyColor, pow(h, 0.55));
-  float sunDot = max(dot(normalize(dir), sunDir), 0.0);
-  return skyCol + sunColor * (pow(sunDot, 16.0) * 0.16);
+  return mix(horizonColor, skyColor, pow(h, 0.55));
 }
 
 float ashfoxWaterReflectionAccess(float skyAccess) {
-  return smoothstep(0.25, 0.35, skyAccess);
+  return clamp(skyAccess, 0.0, 1.0);
 }
 
 // Solar irradiance reaching the water: fades through civil twilight and is exactly zero at night.
@@ -105,7 +103,7 @@ vec3 ashfoxWaterSss(vec3 v, vec3 l, vec3 sunIrradiance, vec3 tint, float weight)
 
 float ashfoxWaterSurfaceAlpha(vec3 transmit, float reflectance, float minAlpha) {
   float opacity = 1.0 - dot(transmit, vec3(0.2126, 0.7152, 0.0722));
-  return clamp(opacity + saturate(reflectance) * (1.0 - opacity), minAlpha, 0.98);
+  return clamp(opacity + saturate(reflectance) * (1.0 - opacity), minAlpha, 1.0);
 }
 
 // Final straight-alpha water colour. With a refracted scene colour (hasSceneColor = 1) the body

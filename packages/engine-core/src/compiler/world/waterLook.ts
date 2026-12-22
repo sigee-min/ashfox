@@ -40,8 +40,6 @@ interface WaterPresetFields {
   readonly extinctionPerMeter: readonly [number, number, number];
   readonly shoreExtinctionPerMeter: readonly [number, number, number];
   readonly scatterAlbedo: readonly [number, number, number];
-  readonly fresnelF0: number;
-  readonly fresnelMax: number;
   readonly minSurfaceAlpha: number;
   readonly ggxRoughness: number;
   readonly toksvigDistMeters: number;
@@ -96,8 +94,6 @@ const projectWater = ({ id: design, value: v }: RecordEntry<'water_preset'>): Wa
     extinctionPerMeter,
     shoreExtinctionPerMeter,
     scatterAlbedo: Object.freeze([v.scatter_r, v.scatter_g, v.scatter_b] as const),
-    fresnelF0: v.fresnel_f0,
-    fresnelMax: v.fresnel_max,
     minSurfaceAlpha: v.min_surface_alpha,
     ggxRoughness: v.ggx_roughness,
     toksvigDistMeters: v.toksvig_dist_m,

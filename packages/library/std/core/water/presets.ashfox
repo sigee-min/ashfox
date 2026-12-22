@@ -12,8 +12,6 @@ module presets {
     scatter_r = 0.02;
     scatter_g = 0.032;
     scatter_b = 0.03;
-    fresnel_f0 = 0.02;
-    fresnel_max = 0.96;
     min_surface_alpha = 0.06;
     ggx_roughness = 0.04;
     toksvig_dist_m = 38;
@@ -39,8 +37,6 @@ module presets {
     scatter_r = 0.06;
     scatter_g = 0.052;
     scatter_b = 0.03;
-    fresnel_f0 = 0.02;
-    fresnel_max = 0.96;
     min_surface_alpha = 0.06;
     ggx_roughness = 0.06;
     toksvig_dist_m = 38;
@@ -66,8 +62,6 @@ module presets {
     scatter_r = 0.028;
     scatter_g = 0.045;
     scatter_b = 0.042;
-    fresnel_f0 = 0.02;
-    fresnel_max = 0.96;
     min_surface_alpha = 0.06;
     ggx_roughness = 0.04;
     toksvig_dist_m = 38;
@@ -93,8 +87,6 @@ module presets {
     scatter_r = 0.075;
     scatter_g = 0.068;
     scatter_b = 0.032;
-    fresnel_f0 = 0.02;
-    fresnel_max = 0.96;
     min_surface_alpha = 0.1;
     ggx_roughness = 0.07;
     toksvig_dist_m = 38;
@@ -120,8 +112,6 @@ module presets {
     scatter_r = 0.025;
     scatter_g = 0.075;
     scatter_b = 0.068;
-    fresnel_f0 = 0.02;
-    fresnel_max = 0.96;
     min_surface_alpha = 0.05;
     ggx_roughness = 0.045;
     toksvig_dist_m = 38;
@@ -147,8 +137,6 @@ module presets {
     scatter_r = 0.03;
     scatter_g = 0.05;
     scatter_b = 0.038;
-    fresnel_f0 = 0.02;
-    fresnel_max = 0.96;
     min_surface_alpha = 0.06;
     ggx_roughness = 0.05;
     toksvig_dist_m = 38;
@@ -173,8 +161,6 @@ module presets {
     scatter_r = 0.004;
     scatter_g = 0.012;
     scatter_b = 0.03;
-    fresnel_f0 = 0.02;
-    fresnel_max = 0.96;
     min_surface_alpha = 0.06;
     ggx_roughness = 0.08;
     toksvig_dist_m = 38;
@@ -203,8 +189,6 @@ module presets {
     scatter_r = 0.06;
     scatter_g = 0.052;
     scatter_b = 0.03;
-    fresnel_f0 = 0.02;
-    fresnel_max = 0.96;
     min_surface_alpha = 0.06;
     ggx_roughness = 0.06;
     toksvig_dist_m = 38;
@@ -230,8 +214,6 @@ module presets {
     scatter_r = 0.055;
     scatter_g = 0.062;
     scatter_b = 0.024;
-    fresnel_f0 = 0.02;
-    fresnel_max = 0.96;
     min_surface_alpha = 0.14;
     ggx_roughness = 0.09;
     toksvig_dist_m = 38;
@@ -257,8 +239,6 @@ module presets {
     scatter_r = 0.035;
     scatter_g = 0.058;
     scatter_b = 0.062;
-    fresnel_f0 = 0.02;
-    fresnel_max = 0.96;
     min_surface_alpha = 0.06;
     ggx_roughness = 0.045;
     toksvig_dist_m = 38;

@@ -16,8 +16,6 @@ export const WORLD_WATER_WIRE = {
   extinctionPerMeter: wireRequired('vec3'),
   shoreExtinctionPerMeter: wireRequired('vec3'),
   scatterAlbedo: wireRequired('vec3'),
-  fresnelF0: wireRequired('nonneg'),
-  fresnelMax: wireRequired('nonneg'),
   minSurfaceAlpha: wireRequired('nonneg'),
   ggxRoughness: wireRequired('nonneg'),
   toksvigDistMeters: wireRequired('positive'),
@@ -44,8 +42,6 @@ export interface ResolvedWater {
   readonly extinctionPerMeter: readonly [number, number, number];
   readonly shoreExtinctionPerMeter: readonly [number, number, number];
   readonly scatterAlbedo: readonly [number, number, number];
-  readonly fresnelF0: number;
-  readonly fresnelMax: number;
   readonly minSurfaceAlpha: number;
   readonly ggxRoughness: number;
   readonly toksvigDistMeters: number;

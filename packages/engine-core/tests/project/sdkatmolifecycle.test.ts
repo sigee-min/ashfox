@@ -110,8 +110,8 @@ const run = async (): Promise<void> => {
               if (!m.isMesh || !(m.material instanceof THREE.ShaderMaterial) || !m.material.uniforms?.uWaterCausticOctaves) return;
               waterMeshes += 1;
               const u = m.material.uniforms;
-              ok(u.uRippleMap?.value instanceof THREE.Texture, 'compiled water rippleMap');
-              eq(u.uHasRippleMap?.value, 1, 'hasRipple');
+              eq(u.uRippleMap, undefined, 'no baked rippleMap');
+              eq(u.uHasRippleMap, undefined, 'no baked hasRipple');
               eq(u.uWaterCausticOctaves?.value, LOOK_QUALITY_TIERS[tier].waterCausticOctaves, 'caustics');
             });
             ok(waterMeshes > 0, 'compiled world water bound');

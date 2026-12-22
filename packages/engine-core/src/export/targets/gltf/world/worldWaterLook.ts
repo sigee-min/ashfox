@@ -1,12 +1,8 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { createLazyValue } from '../../../../lazy';
 import type { ResolvedWater } from '../../../../../../../packages/library/sdk/spec/worldManifest';
 import { DEFAULT_ASHFOX_SETTINGS, WORLD_WATER_TUNING } from '../../../../settings';
-import { tangentNormalFromHeightGradient } from '../../../../textures/normalMap';
-import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
-import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
-import type { GltfImage, GltfMaterial, GltfPrimitive, GltfSampler, GltfTexture } from '../contract';
+import type { GltfMaterial, GltfPrimitive } from '../contract';
 import {
   applyUvTransformMaterial,
   encodeQuantizedUvs,
@@ -24,7 +20,6 @@ import {
 } from './worldWaterBody';
 import { waterPlanarUvs } from './waterUv';
 
-const RIPPLE_PX = WORLD_WATER_TUNING.ripplePx;
 /**
  * Linear base colour and coverage. Water carries no vertex colour or baked shade: engines derive
  * depth tint from their own depth buffer, and this factor is only the neutral fallback.
@@ -33,46 +28,6 @@ const WATER_BASE_COLOR: readonly [number, number, number, number] = [
   ...WORLD_WATER_TUNING.baseColor,
   WORLD_WATER_TUNING.baseAlphaFallback,
 ];
-
-// Integer cycles per tile keep the multi-octave ripple field 100% seamless under REPEAT wrapping.
-const RIPPLE_OCTAVES: readonly (readonly [number, number, number, number])[] = [
-  [1, 2, 0.4, 0.34],
-  [3, -1, 1.3, 0.26],
-  [5, 4, 2.1, 0.19],
-  [-7, 6, 0.8, 0.14],
-  [11, 9, 2.7, 0.1],
-  [-15, 13, 1.9, 0.065],
-  [21, -17, 3.4, 0.04],
-];
-
-const rippleHeight = (x: number, y: number): number => {
-  const t = (2 * Math.PI) / RIPPLE_PX;
-  const warpX = Math.sin(t * (2 * y + x) + 0.5) * 0.35;
-  const warpY = Math.cos(t * (x - 3 * y) + 1.1) * 0.35;
-  let h = 0;
-  for (const [kx, ky, phase, amp] of RIPPLE_OCTAVES) {
-    h += Math.sin(t * (kx * x + ky * y) + phase + warpX * 0.5 + warpY * 0.5) * amp;
-  }
-  return h;
-};
-
-/** Seamless 128px glTF tangent-space (+Y up) multi-octave ripple normal map shared by every water material. */
-const waterRippleNormalPng = createLazyValue<Uint8Array>(() => {
-  const rgba = new Uint8Array(RIPPLE_PX * RIPPLE_PX * 4);
-  for (let y = 0; y < RIPPLE_PX; y += 1) {
-    for (let x = 0; x < RIPPLE_PX; x += 1) {
-      const du = rippleHeight(x + 1, y) - rippleHeight(x - 1, y);
-      const dv = rippleHeight(x, y + 1) - rippleHeight(x, y - 1);
-      const [nx, ny, nz] = tangentNormalFromHeightGradient(du, dv, 0.75);
-      const o = (y * RIPPLE_PX + x) * 4;
-      rgba[o] = Math.round((nx * 0.5 + 0.5) * 255);
-      rgba[o + 1] = Math.round((ny * 0.5 + 0.5) * 255);
-      rgba[o + 2] = Math.round((nz * 0.5 + 0.5) * 255);
-      rgba[o + 3] = 255;
-    }
-  }
-  return encodeCanonicalPng(createCanonicalTextureRaster(RIPPLE_PX, RIPPLE_PX, rgba));
-});
 
 const emptyWaterSlice = (
   hasCascade: boolean,
@@ -337,9 +292,8 @@ export const compileWaterBodyPrimitives = (
   return prims;
 };
 
-/** The water material: dielectric (metallic 0, IOR 1.33), blended, ripple-normal mapped. */
+/** The water material: dielectric (metallic 0, IOR 1.333), blended; ripples are analytic in shaders. */
 const buildWaterMaterial = (
-  normalTexture: number,
   body: ResolvedWater | undefined,
   flowSpeed: number | undefined,
   useBodyClarityAlpha: boolean,
@@ -361,10 +315,6 @@ const buildWaterMaterial = (
       metallicFactor: 0,
       roughnessFactor: WORLD_WATER_TUNING.roughness,
     },
-    normalTexture: {
-      index: normalTexture,
-      scale: WORLD_WATER_TUNING.normalScale,
-    },
     alphaMode: 'BLEND',
     doubleSided,
     extras: {
@@ -383,17 +333,10 @@ interface WaterMaterialSlots {
     readonly surface?: GltfMaterial;
     readonly cascade?: GltfMaterial;
   }[];
-  readonly image: GltfImage;
-  readonly texture: GltfTexture;
-  readonly sampler: GltfSampler;
 }
 
-/** Writes the shared ripple map into `writer` and returns per-body water material slots. */
+/** Returns per-body analytic water material slots without any baked ripple texture. */
 export const buildWaterMaterialSlots = (
-  writer: GltfBinaryWriter,
-  textureIndex: number,
-  samplerIndex: number,
-  imageIndex: number,
   flowSpeed: number | undefined,
   useBodyClarityAlpha: boolean,
   resolvedBodies: readonly ResolvedWater[],
@@ -406,7 +349,6 @@ export const buildWaterMaterialSlots = (
       ...(b.hasSurface
         ? {
             surface: buildWaterMaterial(
-              textureIndex,
               body,
               flowSpeed,
               useBodyClarityAlpha,
@@ -419,7 +361,6 @@ export const buildWaterMaterialSlots = (
       ...(b.hasCascade
         ? {
             cascade: buildWaterMaterial(
-              textureIndex,
               body,
               flowSpeed,
               useBodyClarityAlpha,
@@ -431,19 +372,6 @@ export const buildWaterMaterialSlots = (
         : {}),
     };
   }),
-  image: {
-    bufferView: writer.addBufferView(waterRippleNormalPng()),
-    mimeType: 'image/png',
-    name: 'water_ripple_normal',
-  },
-  texture: {
-    sampler: samplerIndex,
-    source: imageIndex,
-    name: 'water_ripple_normal',
-  },
-  // The ripple tiles every 8 m, so distant water minifies it heavily: trilinear mipmaps
-  // (LINEAR_MIPMAP_LINEAR) keep the normal map from aliasing into shimmer.
-  sampler: { magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 },
 });
 
 /** Appends the shared water slots to a document and records its primitive material indices. */

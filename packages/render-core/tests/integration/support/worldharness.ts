@@ -307,18 +307,20 @@ export const verifyWaterScopeTextureDisposal = async (
   readonly freshPng: string;
 }> => {
   const obs = new WorldObservationRenderer(width, height);
-  let ripple: THREE.Texture | null = null;
+  let hasRipple = false;
+  let trackedTex: THREE.Texture | null = null;
   let disposedCount = 0;
   try {
     const opaque = await obs.capture(opaquePayload, width, height, {
       onPrepared: ({ worldRoot }) => {
         worldRoot.traverse((obj) => {
-          if (ripple || !isWorldWaterMesh(obj)) return;
+          if (!isWorldWaterMesh(obj)) return;
           const mat = (Array.isArray(obj.material) ? obj.material[0] : obj.material) as
             THREE.ShaderMaterial | undefined;
-          const tex = mat?.uniforms?.uRippleMap?.value as THREE.Texture | null | undefined;
-          if (tex) {
-            ripple = tex;
+          if (mat?.uniforms?.uRippleMap || mat?.uniforms?.uHasRippleMap) hasRipple = true;
+          const tex = mat?.uniforms?.uAshfoxRayIndirection3D?.value as THREE.Texture | undefined;
+          if (!trackedTex && tex) {
+            trackedTex = tex;
             tex.addEventListener('dispose', () => {
               disposedCount += 1;
             });
@@ -334,7 +336,7 @@ export const verifyWaterScopeTextureDisposal = async (
     replacement.searchParams.set('scope', 'replacement');
     await obs.capture({ ...transparentPayload, manifestUrl: replacement.href }, width, height);
     return {
-      hasRipple: Boolean(ripple),
+      hasRipple,
       disposedDuringReuse,
       disposedAfterScopeChange: disposedCount,
       opaquePng: opaque.data,
