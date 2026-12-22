@@ -1,6 +1,7 @@
 import {
   GAIT_PRESETS,
   GAIT_REFERENCE_LEG_LENGTH,
+  type GaitKind,
   type GaitPreset,
 } from '../../../library/sdk/language/gait';
 import {
@@ -69,7 +70,11 @@ const DEFAULT_RIG_METRICS: GaitRigMetrics = {
 
 const wrap01 = (v: number): number => ((v % 1) + 1) % 1;
 
-const isBipedTrajectory = (p: GaitPreset): boolean => !p.quadruped && !p.hop && !p.avian;
+/** Return whether a gait preset uses the lower-body biped trajectory synthesizer. */
+export const isBipedTrajectory = (kind: GaitKind): boolean => {
+  const p = GAIT_PRESETS[kind];
+  return !p.quadruped && !p.hop && !p.avian;
+};
 
 const resolveTravelDir = (spec: GaitSpec, base: GaitPreset): readonly [number, number] => {
   if (spec.direction) {
@@ -159,7 +164,7 @@ const resolveFootWindows = (
   loop: boolean,
 ): { readonly left: readonly FootLockWindow[]; readonly right: readonly FootLockWindow[] } => {
   const mode = base.flightMode ?? 'none';
-  if (isBipedTrajectory(base) && mode !== 'none') {
+  if (isBipedTrajectory(spec.kind) && mode !== 'none') {
     const w = flightModeWindows(mode);
     return { left: w, right: w };
   }
@@ -189,7 +194,7 @@ const computeStrideAndVelocity = (
   readonly groundVelocity: Vec3;
   readonly crouchDrop: number;
 } => {
-  const biped = isBipedTrajectory(base);
+  const biped = isBipedTrajectory(spec.kind);
   const legScale = biped ? rig.legLength / GAIT_REFERENCE_LEG_LENGTH : 1;
   const mode = base.flightMode ?? 'none';
   const dirLen = Math.hypot(dir[0], dir[1]);
@@ -686,7 +691,7 @@ export const compileGait = (
   const safeDur = Math.max(0.1, duration);
   const steps = Math.max(12, Math.round(safeDur * Math.max(12, fps)));
   const schedule = resolveGaitContactSchedule(spec, safeDur, loop, rig);
-  if (isBipedTrajectory(base)) {
+  if (isBipedTrajectory(spec.kind)) {
     return compileBipedGait(spec, base, schedule, safeDur, steps, loop, rig);
   }
   const p = {

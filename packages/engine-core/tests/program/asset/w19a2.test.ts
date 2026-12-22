@@ -929,7 +929,13 @@ for (const skel of 'Biped,GoblinBiped,DwarfBiped,WarlordBiped,TrollBiped'
     assert.ok(cues.length === Number(n) && cues.every((c, i) => !i || c.time >= cues[i - 1]!.time));
   }
 }
-for (const bad of ['stance_duty = 0;', 'foot_l = none; foot_r = none;']) {
+for (const [bad, code] of [
+  ['stance_duty = 0;', 'asset.invalid-gait-contact'],
+  ['foot_l = none; foot_r = none;', 'asset.invalid-gait-contact'],
+  ['arm_swing = 25deg;', 'asset.invalid-property'],
+  ['counter_twist = 15deg;', 'asset.invalid-property'],
+  ['arm_swing = 0deg;', 'asset.invalid-property'],
+] as const) {
   const entries = [{ name: 'gm', path: 'gm.ashfox' }];
   const cfg = makeDirectoryConfig({
     name: 'gm',
@@ -938,12 +944,49 @@ for (const bad of ['stance_duty = 0;', 'foot_l = none; foot_r = none;']) {
     entries,
   });
   const body = `motion m : biped.BipedRig { duration = 1s; fps = 24; loop = loop; layer l : biped_walk { torso = none; arm_l = none; arm_r = none; thigh_l = none; shin_l = none; thigh_r = none; shin_r = none; ${bad} } } motions = [m];`;
+  const src = bipedSource('BipedSkeleton', 'gm', body);
   const res = compileDirectoryWorkspace(
     cfg,
-    [{ path: 'assets/models/gm.ashfox', source: bipedSource('BipedSkeleton', 'gm', body) }],
+    [{ path: 'assets/models/gm.ashfox', source: src }],
     loadStdLibsCached(),
   );
-  assert.ok(!res.ok && res.diagnostics.some((d) => d.code === 'asset.invalid-gait-contact'), bad);
+  assert.ok(!res.ok, bad);
+  const diag = res.diagnostics.find((d) => d.code === code);
+  assert.ok(diag, bad);
+  if (code === 'asset.invalid-property') {
+    const start = src.indexOf(bad);
+    const span = diag.location?.span;
+    assert.ok(span && span.start.offset === start && /layer/i.test(diag.message), bad);
+  }
+}
+for (const [prop, val, joint] of [
+  ['arm_swing', '25deg', 'left_arm'],
+  ['counter_twist', '15deg', 'chest'],
+] as const) {
+  const cfg = makeDirectoryConfig({
+    name: 'gm',
+    packageName: 'p',
+    root: 'assets/models',
+    entries: [{ name: 'gm', path: 'gm.ashfox' }],
+  });
+  const chs = ['0deg', val].map((v) => {
+    const body = `motion m : biped.BipedRig { duration = 1s; fps = 24; loop = loop; layer l : quadruped_trot { ${prop} = ${v}; } } motions = [m];`;
+    const res = compileDirectoryWorkspace(
+      cfg,
+      [{ path: 'assets/models/gm.ashfox', source: bipedSource('BipedSkeleton', 'gm', body) }],
+      loadStdLibsCached(),
+    );
+    assert.equal(res.ok, true, `${prop}=${v}`);
+    const prod = res.products[0];
+    assert.ok(prod?.kind === 'model', `${prop}=${v}`);
+    const anim = Object.values(prod.model.animations)[0]!;
+    return JSON.stringify(
+      Object.values(anim.channels).find(
+        (c) => c.targetNodeId === joint && c.property === 'rotation',
+      ),
+    );
+  });
+  assert.notEqual(chs[0], chs[1], prop);
 }
 const keys = [0, 0.5, 1].map((time, i) => ({
   time,
