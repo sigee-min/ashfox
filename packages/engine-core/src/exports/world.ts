@@ -14,6 +14,19 @@ export {
   type WorldGltfBundle,
 } from '../export/targets/gltf/world/worldGltf';
 export { buildDeclaredCanopyGlb } from '../export/targets/gltf/world/worldCanopy';
+export {
+  buildTerrainLayerIndex,
+  buildTerrainMipChain,
+  extractReachableWorldLayerIndex,
+  extractTerrainLayerSlice,
+  proveLayerRemapTotality,
+  terrainMipLevelCount,
+  type MeshoptDecodeFn,
+  type TerrainChannelMode,
+  type TerrainLayerIndex,
+  type TerrainLayerRemapProof,
+  type TerrainMipLevel,
+} from '../export/targets/gltf/world/terrainLayers';
 export { buildWorldHorizonGlb } from '../export/targets/gltf/world/worldHorizon';
 export {
   buildStructureGlbParts,
