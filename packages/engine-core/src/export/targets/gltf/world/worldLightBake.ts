@@ -21,6 +21,7 @@ import {
   type VoxelGiBrick,
 } from '../../../../../../library/sdk/spec/voxelGi';
 import { sourceTable } from './surfaceRegistry';
+import { registerActiveChunkVolume } from './worldTerrainAo';
 import {
   chunkSubVoxelCoverage,
   extractChunkGiMeta,
@@ -157,6 +158,7 @@ export const bakeLightField = (
     field,
     gen: scratch.gen,
   });
+  registerActiveChunkVolume(product, vol);
   return field;
 };
 

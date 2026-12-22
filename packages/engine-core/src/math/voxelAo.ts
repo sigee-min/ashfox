@@ -5,9 +5,6 @@
  */
 type VoxelAoLevel = 0 | 1 | 2 | 3;
 
-/** Linear brightness per occlusion level. */
-export const VOXEL_AO_CURVE: readonly [number, number, number, number] = [1.0, 0.78, 0.58, 0.4];
-
 export const voxelAoLevel = (side1: 0 | 1, side2: 0 | 1, corner: 0 | 1): VoxelAoLevel =>
   side1 === 1 && side2 === 1 ? 3 : ((side1 + side2 + corner) as VoxelAoLevel);
 

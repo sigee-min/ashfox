@@ -313,6 +313,7 @@ const buildFaceBuffers = (
   dir: CubeFaceDirection,
   f: number,
   ao24: Float32Array,
+  sky24: Float32Array,
   warm24: Float32Array | undefined,
   tint: readonly [number, number, number] | null,
   cos: number,
@@ -335,14 +336,14 @@ const buildFaceBuffers = (
     pos12[k] = rx / SUBVOXEL_UNITS_PER_BLOCK - hw;
     pos12[k + 1] = ry / SUBVOXEL_UNITS_PER_BLOCK;
     pos12[k + 2] = rz / SUBVOXEL_UNITS_PER_BLOCK - hd;
-    const ao = ao24[f * 4 + c]!;
+    const baseVis = box.lightSource ? 1 : ao24[f * 4 + c]! * sky24[f * 4 + c]!;
     const wo = (f * 4 + c) * 3;
     const wr = warm24 ? warm24[wo]! : 0;
     const wg = warm24 ? warm24[wo + 1]! : 0;
     const wb = warm24 ? warm24[wo + 2]! : 0;
-    col12[k] = clamp01((ao + wr) * tr);
-    col12[k + 1] = clamp01((ao + wg) * tg);
-    col12[k + 2] = clamp01((ao + wb) * tb);
+    col12[k] = clamp01((baseVis + wr) * tr);
+    col12[k + 1] = clamp01((baseVis + wg) * tg);
+    col12[k + 2] = clamp01((baseVis + wb) * tb);
   }
   return { pos12, col12, rnx, rny, rnz };
 };
@@ -398,6 +399,7 @@ const emitFaceQuad = (
   box: SubVoxelBoxIR,
   f: number,
   ao24: Float32Array,
+  sky24: Float32Array,
   warm24: Float32Array | undefined,
   tint: readonly [number, number, number] | null,
   cos: number,
@@ -422,6 +424,7 @@ const emitFaceQuad = (
           dir,
           f,
           ao24,
+          sky24,
           warm24,
           tint,
           cos,
@@ -450,6 +453,7 @@ const emitBoxQuads = (
   batch: BatchDraft,
   box: SubVoxelBoxIR,
   ao24: Float32Array,
+  sky24: Float32Array,
   warm24: Float32Array | undefined,
   ctx: RoomMeshCtx,
 ): void => {
@@ -464,7 +468,20 @@ const emitBoxQuads = (
     const { bit, index } = CUBE_FACE_FRAMES[dir];
     if ((skipMask & bit) !== 0) continue;
     if (dir === 'down' && isRotated && isRotatedDownOccluded(ctx, box)) continue;
-    emitFaceQuad(batch, box, index, ao24, warm24, tint, cos, sin, clampedToY, isRotated, ctx);
+    emitFaceQuad(
+      batch,
+      box,
+      index,
+      ao24,
+      sky24,
+      warm24,
+      tint,
+      cos,
+      sin,
+      clampedToY,
+      isRotated,
+      ctx,
+    );
   }
 };
 
@@ -509,7 +526,7 @@ export const emitInteriorBakedMeshes = (
   const [hw, hd] = [grid.size[0] / 2, grid.size[2] / 2];
   const extraInstances: StructurePropInstance[] = [];
   for (const room of interiors) {
-    const { contactAo, warmLight } = bakeRoomSurfaceLighting(
+    const { contactAo, skyVisibility, warmLight } = bakeRoomSurfaceLighting(
       room.ir,
       room.contact_ao_strength,
       lighting,
@@ -527,9 +544,10 @@ export const emitInteriorBakedMeshes = (
     };
     for (const box of room.ir.boxes) {
       const ao = contactAo.get(box.id);
-      if (!ao) continue;
+      const sky = skyVisibility.get(box.id);
+      if (!ao || !sky) continue;
       const layer = box.layer as StructureBakedBatch['layer'];
-      emitBoxQuads(batches.get(layer, box.tile_id), box, ao, warmLight.get(box.id), roomCtx);
+      emitBoxQuads(batches.get(layer, box.tile_id), box, ao, sky, warmLight.get(box.id), roomCtx);
     }
     emitRoomMounts(room, customModels, hw, hd, maxY, extraInstances);
   }
