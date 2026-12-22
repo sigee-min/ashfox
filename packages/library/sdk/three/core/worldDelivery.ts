@@ -21,6 +21,7 @@ import {
   type WorldDeliveryLimits,
   type WorldDeliveryManifest,
 } from '../../spec/worldDelivery';
+import { DEFAULT_ATLAS_SAMPLER_KEY, canonicalSamplerKey, fetchScopeToken } from './assets';
 
 const SHA256_K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -151,16 +152,6 @@ const sha256BytesHex = async (bytes: Uint8Array): Promise<string> => {
   return hasher.digestHex();
 };
 
-const DEFAULT_ATLAS_SAMPLER_KEY = '{"magFilter":9729,"minFilter":9987,"wrapS":10497,"wrapT":10497}';
-
-const canonicalSamplerKey = (sampler: Record<string, unknown> | null): string =>
-  JSON.stringify({
-    magFilter: sampler?.magFilter ?? 9729,
-    minFilter: sampler?.minFilter ?? 9987,
-    wrapS: sampler?.wrapS ?? 10497,
-    wrapT: sampler?.wrapT ?? 10497,
-  });
-
 const extractGlbTextureRefs = (buffer: ArrayBufferLike | Uint8Array): Map<string, Set<string>> => {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   const refs = new Map<string, Set<string>>();
@@ -172,7 +163,12 @@ const extractGlbTextureRefs = (buffer: ArrayBufferLike | Uint8Array): Map<string
   const doc = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLen))) as {
     textures?: Array<{ source?: number; sampler?: number }>;
     images?: Array<{ uri?: string }>;
-    samplers?: Array<Record<string, unknown>>;
+    samplers?: Array<{
+      magFilter?: number;
+      minFilter?: number;
+      wrapS?: number;
+      wrapT?: number;
+    }>;
     materials?: Array<{ extras?: { ashfoxTerrainArray?: { normalUri?: string } } }>;
   };
   const add = (uri: unknown, key: string): void => {
@@ -390,6 +386,7 @@ interface SharedDelivery {
   readonly promise: Promise<LoadedInventory>;
   readonly blobs: Map<string, BlobRecord>;
   readonly inflightBlobs: Map<string, InflightBlob>;
+  scopedFetch?: typeof fetch;
   disposed: boolean;
 }
 
@@ -965,13 +962,20 @@ const acquireBlobFromShared = (
 };
 
 const createScopedFetch =
-  (ctx: HandleCtx): typeof fetch =>
+  (shared: SharedDelivery, loaded: LoadedInventory, fetchFn: typeof fetch): typeof fetch =>
   async (input, init = {}) => {
     const rawUrl =
       typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    const entry = ctx.loaded.byCleanUrl.get(stripQueryHash(rawUrl, ctx.shared.origin));
-    if (!entry) return ctx.fetchFn(input, init);
-    const blob = await readEntryBlob(entry, ctx.makeReadCtx(init.signal ?? ctx.options.signal));
+    const entry = loaded.byCleanUrl.get(stripQueryHash(rawUrl, shared.origin));
+    if (!entry) return fetchFn(input, init);
+    const blob = await readEntryBlob(entry, {
+      baseDirUrl: loaded.baseDirUrl,
+      fetchFn,
+      limit: shared.limit,
+      counters: shared.counters,
+      maxStagingBytes: shared.maxStagingBytes,
+      signal: init.signal ?? shared.controller.signal,
+    });
     return new Response(blob, {
       status: 200,
       headers: { 'Content-Type': entry.mediaType, 'Content-Length': String(entry.size) },
@@ -990,7 +994,8 @@ export const openWorldDelivery = async (
 ): Promise<WorldDeliveryHandle> => {
   const deliveryUrl = deliveryUrlFor(manifestOrDeliveryUrl);
   const fetchFn = options.fetchFn ?? fetch;
-  const cacheKey = `${stripQueryHash(deliveryUrl)}::${options.expectedGeneration ?? ''}::${options.expectedLayout ?? ''}`;
+  const parsedDelivery = new URL(deliveryUrl);
+  const cacheKey = `${parsedDelivery.origin}${parsedDelivery.pathname}${parsedDelivery.search}${fetchScopeToken(options.fetchFn)}::${options.expectedGeneration ?? ''}::${options.expectedLayout ?? ''}`;
   const { shared, loaded } = await acquireSharedDelivery(cacheKey, deliveryUrl, options);
   const { inventory, baseDirUrl, byPath, byCleanUrl } = loaded;
   let closed = false;
@@ -1042,7 +1047,7 @@ export const openWorldDelivery = async (
     );
     return acquireBufferLeases(needed, acquireBlobUrl, () => closed, prepSignal);
   };
-  const scopedFetch = createScopedFetch(ctx);
+  const scopedFetch = (shared.scopedFetch ??= createScopedFetch(shared, loaded, fetchFn));
   const loadGlb: WorldDeliveryHandle['loadGlb'] = (url, opts = {}) => {
     if (!options.loadGlbImpl) {
       throw new Error('openWorldDelivery.loadGlb requires options.loadGlbImpl');
