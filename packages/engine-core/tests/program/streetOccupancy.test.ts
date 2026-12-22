@@ -58,8 +58,8 @@ const run = async (): Promise<void> => {
     mk('blk', 40, 0, { slotId: 's' }),
     mk('fb', 42, 0, { slotId: 's', routeDistanceM: 1 }),
   ];
-  const arb = (l: SO.PoleCandidate[]) =>
-    new SO.StreetOccupancy().arbitrate(l, (c) => c.id !== 'blk').accepted.map((c) => c.id);
+  const arb = (l: SO.PoleCandidate[], block = 'blk') =>
+    new SO.StreetOccupancy().arbitrate(l, (c) => c.id !== block).accepted.map((c) => c.id);
   assert.deepEqual(
     [arb(cs), arb([...cs].reverse())],
     [
@@ -67,15 +67,67 @@ const run = async (): Promise<void> => {
       ['jb', 'fb'],
     ],
   );
+  const jSpec = {
+    zoneKind: 'junction' as const,
+    zoneId: 'j',
+    zoneCenter: [0, 0] as const,
+    zoneRadiusM: 6,
+  };
+  const jPair = [
+    mk('j', -5, 0, jSpec),
+    mk('rin', 5, 0),
+    mk('rb', 6, 0),
+    mk('rout', 6.001, 0),
+    mk('rok', -15, 0),
+    mk('sig', 0, 0, { asset: 'traffic_signal', poleClass: 'signal' }),
+  ];
+  const exp = ['j', 'rok', 'rout', 'sig'];
+  assert.deepEqual([arb(jPair), arb([...jPair].reverse())], [exp, exp]);
+  assert.deepEqual(arb([jPair[0]!, jPair[1]!], 'j'), ['rin']);
+  const sep = (first: SO.PoleCandidate, second: SO.PoleCandidate, reserve = false) => {
+    const idx = new SO.StreetOccupancy();
+    if (reserve) assert.equal(idx.reserve(first), null);
+    else assert.equal(idx.arbitrate([first]).accepted[0]?.id, first.id);
+    return idx.arbitrate([second]).rejected[0]?.reason;
+  };
+  assert.deepEqual(
+    [
+      sep(jPair[0]!, jPair[1]!),
+      sep(jPair[1]!, jPair[0]!),
+      sep(
+        mk('ex', -5, 0, { origin: 'explicit', zoneKind: 'explicit' }),
+        mk('jc', 5, 0, jSpec),
+        true,
+      ),
+      sep(
+        mk('exz', -5, 0, { ...jSpec, origin: 'explicit', zoneKind: 'explicit' }),
+        jPair[1]!,
+        true,
+      ),
+    ],
+    ['zone_occupied', 'zone_occupied', 'zone_occupied', 'zone_occupied'],
+  );
   for (const n of [1000, 10000]) {
     const idx = new SO.StreetOccupancy();
     const res = idx.arbitrate(
-      Array.from({ length: n }, (_, i) => mk(`p${i}`, i * 6, (i & 3) * 2, { routeDistanceM: i })),
+      Array.from({ length: n }, (_, i) => {
+        const j =
+          i % 4 === 0
+            ? {
+                zoneKind: 'junction' as const,
+                zoneId: `j${i}`,
+                zoneCenter: [i * 6 + 1, 0] as const,
+                zoneRadiusM: 6,
+              }
+            : {};
+        return mk(`p${i}`, i * 6, j.zoneId ? 0 : (i & 3) * 2, { ...j, routeDistanceM: i });
+      }),
     );
     assert.ok(
       res.accepted.length >= n / 4 &&
         verify(idx.occupants().map((p): Pt => [p.id, p.x, p.z, p.origin])) >= 10 &&
-        res.stats.comparisons < n * 16,
+        res.stats.comparisons < n * 16 &&
+        res.stats.rejections.zone_occupied === n / 4,
     );
   }
   const { cfg, files } = loadSlicedShowcaseWorkspace({ worlds: ['fantasy_harbor'] });
