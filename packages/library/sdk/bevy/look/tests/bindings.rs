@@ -84,7 +84,9 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     use bevy::light::atmosphere::ScatteringMedium as Med;
     use bevy::light::{Atmosphere as Atmo, AtmosphereEnvironmentMapLight as AEnv};
     use bevy::light::{DirectionalLight as Dir, EnvironmentMapLight as EMap, GlobalAmbientLight};
-    use bevy::pbr::{DistanceFog, MeshMaterial3d as Mm, StandardMaterial as Sm};
+    use bevy::pbr::{
+        DistanceFog, FogFalloff::Exponential, MeshMaterial3d as Mm, StandardMaterial as Sm,
+    };
     use bevy::state::{app::*, state::NextState, state_scoped::DespawnOnExit};
     use bevy::{MinimalPlugins, app::*, asset::*, camera::Exposure, color::*, ecs::*};
     use bevy::{gltf::GltfMaterial as Gm, image::Image, material::AlphaMode as Am};
@@ -154,6 +156,53 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     a.update();
     let st = a.world().resource::<AshfoxLookRenderStats>();
     assert!(st.camera_syncs == sc0 && st.skipped_unchanged >= 2);
+    let use_plan = a.world().resource::<AshfoxLookRegistry>().get(&hk).unwrap();
+    let (pl, pf) = (use_plan.sun, use_plan.fog);
+    let med0 = a
+        .world()
+        .resource::<AshfoxMaterialCache>()
+        .medium_handle(&hk)
+        .unwrap()
+        .id();
+    for _ in 0..2 {
+        let s0 = a.world().resource::<AshfoxLookRenderStats>().clone();
+        let w = a.world_mut();
+        w.entity_mut(cam).remove::<AshfoxLookCamera>();
+        w.entity_mut(sun).remove::<AshfoxLookSun>();
+        a.update();
+        let w = a.world_mut();
+        assert!(
+            w.resource::<AshfoxMaterialCache>()
+                .medium_handle(&hk)
+                .unwrap()
+                .id()
+                == med0
+        );
+        w.entity_mut(cam).remove::<DistanceFog>();
+        w.entity_mut(sun).get_mut::<Dir>().unwrap().illuminance = 17.0;
+        *w.entity_mut(sun).get_mut::<Transform>().unwrap() = Transform::IDENTITY;
+        w.entity_mut(cam)
+            .insert(AshfoxLookCamera { key: hk.clone() });
+        w.entity_mut(sun).insert(AshfoxLookSun { key: hk.clone() });
+        a.update();
+        let (w, s1) = (a.world(), a.world().resource::<AshfoxLookRenderStats>());
+        let fog = w.get::<DistanceFog>(cam).expect("fog restored");
+        let [r, g, b] = pf.color_linear;
+        let ok_d =
+            matches!(fog.falloff, Exponential { density } if (density - pf.density).abs() < 1e-6);
+        assert!(fog.color == Color::linear_rgb(r, g, b) && ok_d);
+        let (ld, tr) = (w.get::<Dir>(sun).unwrap(), w.get::<Transform>(sun).unwrap());
+        assert!((ld.illuminance - pl.illuminance_lux).abs() < 1e-3);
+        assert!((tr.forward().as_vec3() - pl.light_forward.as_vec3()).length() < 1e-4);
+        let c = w.resource::<AshfoxMaterialCache>();
+        assert!(c.medium_count() == 1 && c.medium_handle(&hk).unwrap().id() == med0);
+        assert!(s1.mediums_created == s0.mediums_created && s1.mediums_removed == 0);
+        assert!(s1.camera_syncs == s0.camera_syncs + 1 && s1.sun_syncs == s0.sun_syncs + 1);
+        let (cs, ss, sk) = (s1.camera_syncs, s1.sun_syncs, s1.skipped_unchanged);
+        a.update();
+        let s2 = a.world().resource::<AshfoxLookRenderStats>();
+        assert!(s2.camera_syncs == cs && s2.sun_syncs == ss && s2.skipped_unchanged >= sk + 3);
+    }
     a.world_mut().run_schedule(SpawnScene);
     a.update();
     let mut sp = a.world_mut().resource_mut::<WorldInstanceSpawner>();
