@@ -1,8 +1,8 @@
 //! `KHR_texture_transform` preservation and exact per-slot UV baking for Bevy 0.20.1.
 
 use super::{
-    EXT_TEX_TRANSFORM, GlbDecodeLimits, GlbNormalizeError, PeakTracker, accessor_layout, ext_err,
-    limit_err, push_f32_accessor, read_component_f64,
+    EXT_TEX_TRANSFORM, ExpandCtx, GlbDecodeLimits, GlbNormalizeError, PeakTracker, accessor_layout,
+    ext_err, read_component_f64,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -316,83 +316,46 @@ pub(crate) fn needs_uv_bake(doc: &Value, path: &str) -> Result<bool, GlbNormaliz
 }
 
 fn bake_uv_accessor(
-    doc: &mut Value,
-    bin: &mut Vec<u8>,
+    expand: &mut ExpandCtx<'_>,
     src_acc: usize,
     tx: TextureTransform,
-    path: &str,
-    limits: &GlbDecodeLimits,
-    peak: &mut PeakTracker,
 ) -> Result<usize, GlbNormalizeError> {
     let ctx = format!("UV accessor[{src_acc}]");
-    let layout = accessor_layout(doc, bin, src_acc, path, EXT_TEX_TRANSFORM, &ctx)?;
+    let layout = accessor_layout(
+        expand.doc,
+        expand.bin,
+        src_acc,
+        expand.path,
+        EXT_TEX_TRANSFORM,
+        &ctx,
+    )?;
     if layout.components != 2 {
         return Err(ext_err(
-            path,
+            expand.path,
             EXT_TEX_TRANSFORM,
             format!("{ctx}: expected VEC2, got {} components", layout.components),
         ));
     }
     let comp_size = layout.elem_size / 2;
-    let total_vals = layout
-        .count
-        .checked_mul(2)
-        .ok_or_else(|| limit_err(path, EXT_TEX_TRANSFORM, format!("{ctx}: count overflow")))?;
-    let vec_bytes = total_vals.checked_mul(4).ok_or_else(|| {
-        limit_err(
-            path,
-            EXT_TEX_TRANSFORM,
-            format!("{ctx}: byte size overflow"),
-        )
-    })?;
-    if vec_bytes > limits.max_view_bytes {
-        return Err(limit_err(
-            path,
-            EXT_TEX_TRANSFORM,
-            format!(
-                "{ctx}: baked UV size {vec_bytes} exceeds limit {}",
-                limits.max_view_bytes
-            ),
-        ));
-    }
-    let mut values = Vec::with_capacity(total_vals);
-    peak.add(vec_bytes);
-    for i in 0..layout.count {
-        let base = layout.offset + i * layout.stride;
+    let path = expand.path;
+    expand.emit_f32_accessor(&layout, "VEC2", false, &ctx, |src, dst| {
         let u = read_component_f64(
-            &bin[base..base + comp_size],
+            &src[..comp_size],
             layout.component_type,
             layout.normalized,
             path,
             EXT_TEX_TRANSFORM,
         )?;
         let v = read_component_f64(
-            &bin[base + comp_size..base + 2 * comp_size],
+            &src[comp_size..2 * comp_size],
             layout.component_type,
             layout.normalized,
             path,
             EXT_TEX_TRANSFORM,
         )?;
-        let [tu, tv] = tx.apply(u, v);
-        values.push(tu);
-        values.push(tv);
-    }
-    let new_idx = push_f32_accessor(
-        doc,
-        bin,
-        &values,
-        2,
-        "VEC2",
-        layout.count,
-        false,
-        Some(34962),
-        limits,
-        peak,
-        path,
-        EXT_TEX_TRANSFORM,
-    )?;
-    peak.sub(vec_bytes);
-    Ok(new_idx)
+        dst.copy_from_slice(&tx.apply(u, v));
+        Ok(())
+    })
 }
 
 /// Preserves native `baseColorTexture` UV transforms and bakes unmapped/differing slots into
@@ -471,7 +434,15 @@ pub(crate) fn normalize_material_uv_transforms(
                     if let Some(&hit) = baked_cache.get(&key) {
                         hit
                     } else {
-                        let idx = bake_uv_accessor(doc, bin, src_acc, tx, path, limits, peak)?;
+                        let mut expand = ExpandCtx {
+                            doc,
+                            bin,
+                            limits,
+                            peak,
+                            path,
+                            extension: EXT_TEX_TRANSFORM,
+                        };
+                        let idx = bake_uv_accessor(&mut expand, src_acc, tx)?;
                         baked_cache.insert(key, idx);
                         baked_count += 1;
                         idx

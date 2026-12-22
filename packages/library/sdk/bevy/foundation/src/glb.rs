@@ -567,131 +567,156 @@ pub(crate) fn append_aligned(
     Ok(offset)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn push_f32_accessor(
-    doc: &mut Value,
-    bin: &mut Vec<u8>,
-    values: &[f32],
-    components: usize,
-    type_name: &str,
-    count: usize,
-    include_bounds: bool,
-    target: Option<u64>,
-    limits: &GlbDecodeLimits,
-    peak: &mut PeakTracker,
-    path: &str,
-    extension: &'static str,
-) -> Result<usize, GlbNormalizeError> {
-    let expected = count
-        .checked_mul(components)
-        .ok_or_else(|| limit_err(path, extension, "accessor element count overflow"))?;
-    if values.len() != expected {
-        return Err(ext_err(path, extension, "accessor value count mismatch"));
-    }
-    let byte_len = expected
-        .checked_mul(4)
-        .ok_or_else(|| limit_err(path, extension, "accessor byte length overflow"))?;
-    check_view_len(byte_len, limits, path, extension, "expanded accessor")?;
-    checked_aligned_len(bin.len(), byte_len, limits, path, extension)?;
-    let bv_count = doc
-        .get("bufferViews")
-        .and_then(Value::as_array)
-        .ok_or_else(|| invalid_container(path, "missing bufferViews array"))?
-        .len();
-    if bv_count >= limits.max_buffer_views {
-        return Err(limit_err(
-            path,
-            extension,
-            format!("bufferView count exceeds limit {}", limits.max_buffer_views),
-        ));
-    }
-    let acc_count = doc
-        .get("accessors")
-        .and_then(Value::as_array)
-        .ok_or_else(|| invalid_container(path, "missing accessors array"))?
-        .len();
-    if acc_count >= limits.max_accessors {
-        return Err(limit_err(
-            path,
-            extension,
-            format!("accessor count exceeds limit {}", limits.max_accessors),
-        ));
-    }
-    let mut raw = Vec::with_capacity(byte_len);
-    peak.add(byte_len);
-    let mut min = if include_bounds && count > 0 {
-        Some(vec![f32::INFINITY; components])
-    } else {
-        None
-    };
-    let mut max = if include_bounds && count > 0 {
-        Some(vec![f32::NEG_INFINITY; components])
-    } else {
-        None
-    };
-    for chunk in values.chunks_exact(components) {
-        for (c, &v) in chunk.iter().enumerate() {
-            raw.extend_from_slice(&v.to_le_bytes());
-            if let (Some(mn), Some(mx)) = (&mut min, &mut max) {
-                if v < mn[c] {
-                    mn[c] = v;
-                }
-                if v > mx[c] {
-                    mx[c] = v;
+pub(crate) struct ExpandCtx<'a> {
+    pub(crate) doc: &'a mut Value,
+    pub(crate) bin: &'a mut Vec<u8>,
+    pub(crate) limits: &'a GlbDecodeLimits,
+    pub(crate) peak: &'a mut PeakTracker,
+    pub(crate) path: &'a str,
+    pub(crate) extension: &'static str,
+}
+
+impl ExpandCtx<'_> {
+    /// Checks slot, view-length, alignment, and total-BIN budgets before reserving storage
+    /// or invoking `convert` on any source element.
+    pub(crate) fn emit_f32_accessor(
+        &mut self,
+        layout: &AccessorLayout,
+        type_name: &'static str,
+        include_bounds: bool,
+        ctx: &str,
+        mut convert: impl FnMut(&[u8], &mut [f32]) -> Result<(), GlbNormalizeError>,
+    ) -> Result<usize, GlbNormalizeError> {
+        let components = layout.components;
+        if !(1..=4).contains(&components) {
+            return Err(ext_err(
+                self.path,
+                self.extension,
+                format!("{ctx}: unsupported float component count {components}"),
+            ));
+        }
+        let expected = layout.count.checked_mul(components).ok_or_else(|| {
+            limit_err(
+                self.path,
+                self.extension,
+                format!("{ctx}: accessor element count overflow"),
+            )
+        })?;
+        let byte_len = expected.checked_mul(4).ok_or_else(|| {
+            limit_err(
+                self.path,
+                self.extension,
+                format!("{ctx}: accessor byte length overflow"),
+            )
+        })?;
+        check_view_len(byte_len, self.limits, self.path, self.extension, ctx)?;
+        let (bv_offset, new_len) = checked_aligned_len(
+            self.bin.len(),
+            byte_len,
+            self.limits,
+            self.path,
+            self.extension,
+        )?;
+        let bv_idx = self
+            .doc
+            .get("bufferViews")
+            .and_then(Value::as_array)
+            .ok_or_else(|| invalid_container(self.path, "missing bufferViews array"))?
+            .len();
+        if bv_idx >= self.limits.max_buffer_views {
+            return Err(limit_err(
+                self.path,
+                self.extension,
+                format!(
+                    "{ctx}: bufferView count exceeds limit {}",
+                    self.limits.max_buffer_views
+                ),
+            ));
+        }
+        let acc_idx = self
+            .doc
+            .get("accessors")
+            .and_then(Value::as_array)
+            .ok_or_else(|| invalid_container(self.path, "missing accessors array"))?
+            .len();
+        if acc_idx >= self.limits.max_accessors {
+            return Err(limit_err(
+                self.path,
+                self.extension,
+                format!(
+                    "{ctx}: accessor count exceeds limit {}",
+                    self.limits.max_accessors
+                ),
+            ));
+        }
+
+        let orig_len = self.bin.len();
+        let delta = new_len - orig_len;
+        reserve_capped(self.bin, new_len, self.limits.max_total_decoded_bytes);
+        self.bin.resize(new_len, 0);
+        self.peak.add(delta);
+
+        let track_bounds = include_bounds && layout.count > 0;
+        let mut min = [f32::INFINITY; 4];
+        let mut max = [f32::NEG_INFINITY; 4];
+        let mut elem = [0.0f32; 4];
+        let (src, dst) = self.bin.split_at_mut(bv_offset);
+        let (dst_chunks, _) = dst.as_chunks_mut::<4>();
+        for (i, out) in dst_chunks.chunks_exact_mut(components).enumerate() {
+            let src_off = layout.offset + i * layout.stride;
+            if let Err(err) = convert(
+                &src[src_off..src_off + layout.elem_size],
+                &mut elem[..components],
+            ) {
+                self.bin.truncate(orig_len);
+                self.peak.sub(delta);
+                return Err(err);
+            }
+            for (c, slot) in out.iter_mut().enumerate() {
+                let v = elem[c];
+                *slot = v.to_le_bytes();
+                if track_bounds {
+                    if v < min[c] {
+                        min[c] = v;
+                    }
+                    if v > max[c] {
+                        max[c] = v;
+                    }
                 }
             }
         }
-    }
-    let bv_offset = append_aligned(bin, &raw, limits, peak, path, extension)?;
-    peak.sub(byte_len);
-    drop(raw);
 
-    let bvs = doc
-        .get_mut("bufferViews")
-        .and_then(Value::as_array_mut)
-        .ok_or_else(|| invalid_container(path, "missing bufferViews array"))?;
-    if bvs.len() >= limits.max_buffer_views {
-        return Err(limit_err(
-            path,
-            extension,
-            format!("bufferView count exceeds limit {}", limits.max_buffer_views),
-        ));
-    }
-    let mut bv = serde_json::json!({
-        "buffer": 0,
-        "byteOffset": bv_offset,
-        "byteLength": byte_len,
-    });
-    if let Some(t) = target {
-        bv["target"] = Value::from(t);
-    }
-    let bv_idx = bvs.len();
-    bvs.push(bv);
+        let bv = serde_json::json!({
+            "buffer": 0,
+            "byteOffset": bv_offset,
+            "byteLength": byte_len,
+            "target": 34962,
+        });
+        let bvs = self
+            .doc
+            .get_mut("bufferViews")
+            .and_then(Value::as_array_mut)
+            .ok_or_else(|| invalid_container(self.path, "missing bufferViews array"))?;
+        bvs.push(bv);
 
-    let accs = doc
-        .get_mut("accessors")
-        .and_then(Value::as_array_mut)
-        .ok_or_else(|| invalid_container(path, "missing accessors array"))?;
-    if accs.len() >= limits.max_accessors {
-        return Err(limit_err(
-            path,
-            extension,
-            format!("accessor count exceeds limit {}", limits.max_accessors),
-        ));
+        let mut acc = serde_json::json!({
+            "bufferView": bv_idx,
+            "componentType": 5126,
+            "count": layout.count,
+            "type": type_name,
+        });
+        if track_bounds {
+            acc["min"] = min[..components].iter().copied().map(Value::from).collect();
+            acc["max"] = max[..components].iter().copied().map(Value::from).collect();
+        }
+        let accs = self
+            .doc
+            .get_mut("accessors")
+            .and_then(Value::as_array_mut)
+            .ok_or_else(|| invalid_container(self.path, "missing accessors array"))?;
+        accs.push(acc);
+        Ok(acc_idx)
     }
-    let mut acc = serde_json::json!({
-        "bufferView": bv_idx,
-        "componentType": 5126,
-        "count": count,
-        "type": type_name,
-    });
-    if let (Some(mn), Some(mx)) = (min, max) {
-        acc["min"] = Value::from(mn.into_iter().map(Value::from).collect::<Vec<_>>());
-        acc["max"] = Value::from(mx.into_iter().map(Value::from).collect::<Vec<_>>());
-    }
-    let acc_idx = accs.len();
-    accs.push(acc);
-    Ok(acc_idx)
 }
 
 fn read_u32_le(bytes: &[u8], off: usize, path: &str) -> Result<u32, GlbNormalizeError> {
