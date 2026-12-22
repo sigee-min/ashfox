@@ -7,6 +7,7 @@ import {
   isSharedTexture,
   prepareAshfoxTemplate,
   registerSharedTextures,
+  sharedTextureKey,
 } from '../../../packages/library/sdk/three/adapters/v185';
 
 const sharedLoader = registerSharedTextures(new GLTFLoader());
@@ -113,7 +114,9 @@ export const loadGlbFromCache = async (
       const isTextureLive = (uri: string, samplerKey: string): boolean => {
         const effUri = search && !uri.includes('?') ? `${uri}${search}` : uri;
         try {
-          return liveSharedTexKeys.has(`${new URL(effUri, resourcePath).href}#${samplerKey}`);
+          return liveSharedTexKeys.has(
+            sharedTextureKey(new URL(effUri, resourcePath).href, samplerKey, fetchFn),
+          );
         } catch {
           return false;
         }

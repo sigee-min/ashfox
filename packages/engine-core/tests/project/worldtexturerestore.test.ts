@@ -268,7 +268,7 @@ const run = async (): Promise<void> => {
       const px1 = [255,0,0,255, 0,255,0,255, 10,20,30,255, 40,50,60,255, 0,0,255,255, 255,255,0,255, 90,175,240,255, 128,200,255,255];
       const pxN = [128,128,255,255, 255,128,128,255, 128,255,128,255, 64,128,240,255, 128,128,255,255, 200,128,128,255, 128,200,128,255, 100,128,220,255];
       const d1 = mkSplit('w1', [['textures/b.png', await png(px1), 'image/png'], ['textures/n.png', await png(pxN), 'image/png'], ['world.glb', mkGlb(), 'model/gltf-binary']]);
-      const d2 = mkSplit('w2', [['textures/b.png', await png(px1.map((v, i) => (i % 4 === 3 ? 255 : v ^ 0x7f))), 'image/png'], ['textures/n.png', await png(pxN), 'image/png'], ['world.glb', mkGlb(), 'model/gltf-binary']]);
+      const d2 = mkSplit('w2', [['textures/b.png', await png(px1.map((v, i) => (i % 4 === 3 ? 255 : v ^ 0x7f))), 'image/png'], ['textures/n.png', await png(pxN.map((v, i) => (i % 4 === 3 ? 255 : v ^ 0x3f))), 'image/png'], ['world.glb', mkGlb(), 'model/gltf-binary']]);
       const maps = new Map([['g1', d1.map], ['g2', d2.map]]); let gate: (() => void) | null = null, gateP: Promise<void> | null = null, tamper = false, rawHits = 0, partHits = 0, bAttempts = 0, ver = 'g1';
       const fetchFn: typeof fetch = async (u) => {
         const parsed = new URL(String(u), base), rel = parsed.pathname.slice(3), v = parsed.searchParams.get('v') ?? ver;
@@ -315,6 +315,65 @@ const run = async (): Promise<void> => {
         let tp: any; registerSharedTextures({ register: (fn: any) => { tp = fn({ options: { manager: mgr, path: base }, textureLoader: Object.assign(new THREE.ImageBitmapLoader(), { isImageBitmapLoader: true }), json: { textures: [{ source: 0 }], images: [{ uri: 'textures/t.png' }], samplers: [] }, parse: (d: any) => d({}), loadTextureImage: async () => new THREE.Texture(tb) }); }, loadAsync: async () => ({}) });
         const tTex: THREE.Texture = await tp.loadTexture(0); eq(getTextureReloadDescriptor(tTex), undefined, 'transient no desc'); ok(tTex.image === tb, 'owned kept'); tTex.dispose(); URL.revokeObjectURL(tUrl);
         for (const a of [...arrs1, ...arrs2]) a.dispose(); releaseSharedTextures(g1.scene); releaseSharedTextures(g2.scene); dlv1.dispose(); dlv2.dispose(); r2.dispose(); r2.forceContextLoss(); r1.forceContextLoss();
+        // #3617: Scope live shared texture reuse, delivery admission, aux atlases, and reload to delivery identity.
+        const abUrl = base + 'delivery.json?v=1', abGlb = base + 'world.glb?v=1', abMat = (g: any) => { let m!: THREE.MeshStandardMaterial; g.scene.traverse((o: any) => { if (o.isMesh) m = o.material; }); return m; };
+        const abHits = { a: 0, b: 0, aNorm: 0, bNorm: 0, c: 0 }, mkAb = (k: 'a' | 'b', m: Map<string, Uint8Array>, gateFn?: () => Promise<void> | null): typeof fetch => async (u) => {
+          const rel = new URL(String(u), base).pathname.slice(3);
+          if (rel.startsWith('textures/b.png.part-')) abHits[k]++;
+          if (rel.startsWith('textures/n.png.part-')) abHits[k === 'a' ? 'aNorm' : 'bNorm']++;
+          if (gateFn && rel.startsWith('textures/')) await gateFn();
+          const b = m.get(rel); return new Response(b ? new Uint8Array(b) : null, { status: b ? 200 : 404 });
+        };
+        let abGate: (() => void) | null = null, abGateP: Promise<void> | null = null;
+        const fA = mkAb('a', d1.map, () => abGateP), fB = mkAb('b', d2.map, () => abGateP), fBad: typeof fetch = async (u) => {
+          const rel = new URL(String(u), base).pathname.slice(3);
+          if (rel.startsWith('textures/b.png.part-')) abHits.c++;
+          const b = d2.map.get(rel); if (!b) return new Response(null, { status: 404 });
+          const cp = new Uint8Array(b); if (rel === 'textures/b.png.part-000.bin') cp[0]! ^= 0xff; return new Response(cp, { status: 200 });
+        };
+        const ra = new THREE.WebGLRenderer({ antialias: false }), rb = new THREE.WebGLRenderer({ antialias: false }); ra.setSize(16, 16, false); rb.setSize(16, 16, false);
+        try {
+          const [dA, dB, dA2] = await Promise.all([openWorldDelivery(abUrl, { fetchFn: fA, loadGlbImpl: loadGlbFromCache }), openWorldDelivery(abUrl, { fetchFn: fB, loadGlbImpl: loadGlbFromCache }), openWorldDelivery(abUrl, { fetchFn: fA, loadGlbImpl: loadGlbFromCache })]);
+          const [gA, gB] = await Promise.all([dA.loadGlb(abGlb), dB.loadGlb(abGlb)]) as [{ scene: THREE.Object3D }, { scene: THREE.Object3D }];
+          const mA = abMat(gA), mB = abMat(gB), btA = mA.map!, btB = mB.map!, ntA = mA.userData.__ashfoxNormalTex as THREE.Texture, ntB = mB.userData.__ashfoxNormalTex as THREE.Texture;
+          ok(btA !== btB && ntA !== ntB, 'concurrent A/B distinct');
+          ok(getSharedTextureKey(btA) !== getSharedTextureKey(btB) && getSharedTextureKey(ntA) !== getSharedTextureKey(ntB), 'A/B keys distinct');
+          eq(getTextureReloadDescriptor(btB)!.url, base + 'textures/b.png?v=1', 'B base url'); eq(getTextureReloadDescriptor(ntB)!.url, base + 'textures/n.png?v=1', 'B norm url');
+          const dec0 = bmpOpen, hA0 = abHits.a, nA0 = abHits.aNorm, gA2 = await dA2.loadGlb(abGlb) as { scene: THREE.Object3D }, mA2 = abMat(gA2);
+          ok(mA2.map === btA && mA2.userData.__ashfoxNormalTex === ntA, 'same-scope shares');
+          eq(bmpOpen, dec0, 'same-scope single decode'); eq(abHits.a, hA0, 'no warm dup base read'); eq(abHits.aNorm, nA0, 'no warm dup norm read'); eq(liveBlobs.size, 0, 'warm idle blobs');
+          const dV2 = await openWorldDelivery(base + 'delivery.json?v=2', { fetchFn: fA, loadGlbImpl: loadGlbFromCache }), gV2 = await dV2.loadGlb(base + 'world.glb?v=2') as { scene: THREE.Object3D };
+          ok(abMat(gV2).map !== btA && getSharedTextureKey(abMat(gV2).map!)!.includes('?v=2'), 'distinct query version');
+          const dBad = await openWorldDelivery(abUrl, { fetchFn: fBad, loadGlbImpl: loadGlbFromCache }), decBad = bmpOpen;
+          ok(await (dBad.loadGlb(abGlb) as Promise<unknown>).then(() => false, (e) => /Digest mismatch/u.test(String(e))), 'corrupt B rejected while A live');
+          eq(bmpOpen, decBad, 'no decode on corrupt B'); ok(abHits.c > 0 && liveBlobs.size === 0, 'corrupt B read & cleaned');
+          const scA = new THREE.Scene().add(gA.scene), scB = new THREE.Scene().add(gB.scene);
+          bindWorldRootPom(gA.scene, gA.scene, { quality: 'high' }); bindWorldRootPom(gB.scene, gB.scene, { quality: 'high' });
+          ra.render(scA, tc); rb.render(scA, tc); ra.render(scB, tc); rb.render(scB, tc);
+          const arrA = [...(gA.scene.userData.__ashfoxArrCache as Map<string, THREE.DataArrayTexture>).values()], arrB = [...(gB.scene.userData.__ashfoxArrCache as Map<string, THREE.DataArrayTexture>).values()];
+          for (let i = 0; i < 50 && [...arrA, ...arrB].some((a) => snapArr(rb, a).l0 === '0,0,0,0'); i++) await wait(10);
+          const refA = arrA.map((a) => snapArr(rb, a)), refB = arrB.map((a) => snapArr(rb, a));
+          ok(refA[0]!.l0 !== '0,0,0,0' && refB[0]!.l0 !== '0,0,0,0' && refA[0]!.l0 !== refB[0]!.l0 && refA[1]!.l0 !== refB[1]!.l0, 'A/B pixels distinct ' + JSON.stringify({ refA, refB })); eq(btA.image, null, 'btA detached'); eq(btB.image, null, 'btB detached');
+          const glRa = gl(ra), glRb = gl(rb); let staleA = 0; const oSubA = glRa.texSubImage3D.bind(glRa); glRa.texSubImage3D = (...x: any[]) => (staleA++, oSubA(...x));
+          abHits.a = abHits.b = abHits.aNorm = abHits.bNorm = 0; abGateP = new Promise<void>((res) => { abGate = res; });
+          const [la, rea, lb, reb] = [ev(ra.domElement, 'webglcontextlost'), ev(ra.domElement, 'webglcontextrestored'), ev(rb.domElement, 'webglcontextlost'), ev(rb.domElement, 'webglcontextrestored')];
+          const exRa = glRa.getExtension('WEBGL_lose_context')!, exRb = glRb.getExtension('WEBGL_lose_context')!;
+          exRa.loseContext(); exRb.loseContext(); await Promise.all([la, lb]); await wait(5);
+          exRa.restoreContext(); exRb.restoreContext(); await Promise.all([rea, reb]); await wait(10);
+          ra.dispose(); abGate!(); abGateP = null; await wait(40);
+          eq(staleA, 0, 'no stale upload to disposed ra'); ok(abHits.a === 2 && abHits.b === 2 && abHits.aNorm === 2 && abHits.bNorm === 2, 'scoped reload counts ' + JSON.stringify(abHits));
+          arrA.forEach((a, i) => eq(JSON.stringify(snapArr(rb, a)), JSON.stringify(refA[i]), 'A restored ' + i));
+          arrB.forEach((a, i) => eq(JSON.stringify(snapArr(rb, a)), JSON.stringify(refB[i]), 'B restored ' + i));
+          for (const a of arrA) a.dispose(); releaseSharedTextures(gA.scene); releaseSharedTextures(gA2.scene); dA.dispose(); dA2.dispose();
+          const bReload = await getTextureReloadDescriptor(btB)!.reload(); ok(Boolean(bReload), 'B reloads after A disposed'); bReload?.close();
+          const dBseq = await openWorldDelivery(abUrl, { fetchFn: mkAb('b', d2.map), loadGlbImpl: loadGlbFromCache }), gBseq = await dBseq.loadGlb(abGlb) as { scene: THREE.Object3D };
+          const sPng = await png(px1), s1 = { magFilter: 9728, minFilter: 9987, wrapS: 10497, wrapT: 10497 }, s2 = { magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 };
+          const mkS = (smp: typeof s1, url: string) => { let p: any; const m = new THREE.LoadingManager(); m.setURLModifier(() => url); registerSharedTextures({ register: (fn: any) => { p = fn({ options: { manager: m, path: base }, textureLoader: Object.assign(new THREE.ImageBitmapLoader(), { isImageBitmapLoader: true }), json: { textures: [{ source: 0, sampler: 0 }], images: [{ uri: 'textures/b.png' }], samplers: [smp] }, parse: (d: any) => d({}), loadTextureImage: async () => new THREE.Texture(await oCib(new Blob([sPng], { type: 'image/png' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })) }); }, loadAsync: async () => ({}) }, { fetchFn: fB, query: '?v=1' }); return p.loadTexture(0) as Promise<THREE.Texture>; };
+          const [ts1, ts2] = await Promise.all([mkS(s1, 'blob:s1'), mkS(s2, 'blob:s2')]); ok(ts1 !== ts2 && getSharedTextureKey(ts1) !== getSharedTextureKey(ts2), 'sampler separation');
+          ok(abMat(gBseq).map !== btA && abMat(gBseq).map !== btB, 'seq B independent');
+          ts1.dispose(); ts2.dispose(); for (const a of arrB) a.dispose(); releaseSharedTextures(gB.scene); releaseSharedTextures(gBseq.scene); releaseSharedTextures(gV2.scene);
+          dB.dispose(); dBseq.dispose(); dV2.dispose(); dBad.dispose();
+        } finally { rb.dispose(); rb.forceContextLoss(); ra.dispose(); ra.forceContextLoss(); }
         eq(bmpClosed, bmpOpen, 'balanced bitmaps'); eq(liveBlobs.size, 0, 'final blobs'); return { ok: 1 };
       } finally { globalThis.fetch = oFetch; globalThis.createImageBitmap = oCib; URL.createObjectURL = oCu; URL.revokeObjectURL = oRu; THREE.Cache.enabled = prevCache; }
     }`,

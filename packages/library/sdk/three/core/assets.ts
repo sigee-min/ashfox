@@ -49,7 +49,8 @@ function forEachSceneTexture(root: THREE.Object3D, visit: (tex: THREE.Texture) =
   });
 }
 
-const DEFAULT_ATLAS_SAMPLER_KEY = '{"magFilter":9729,"minFilter":9987,"wrapS":10497,"wrapT":10497}';
+export const DEFAULT_ATLAS_SAMPLER_KEY =
+  '{"magFilter":9729,"minFilter":9987,"wrapS":10497,"wrapT":10497}';
 
 interface OwnedBitmapState {
   readonly bitmap: ImageBitmap;
@@ -236,15 +237,23 @@ function isEphemeralUrl(url: string): boolean {
   return /^(blob:|data:)/i.test(url);
 }
 
-function reloadVersionFor(key: string, fetchFn?: typeof fetch): string {
-  if (!fetchFn) return key;
+export function fetchScopeToken(fetchFn?: typeof fetch): string {
+  if (!fetchFn) return '';
   let id = fetchScopeIds.get(fetchFn);
   if (id === undefined) {
     nextFetchScopeId += 1;
     id = nextFetchScopeId;
     fetchScopeIds.set(fetchFn, id);
   }
-  return `${key}\0s${id}`;
+  return `\0s${id}`;
+}
+
+export function sharedTextureKey(
+  identityUrl: string,
+  samplerKey: string,
+  fetchFn?: typeof fetch,
+): string {
+  return `${identityUrl}${fetchScopeToken(fetchFn)}#${samplerKey}`;
 }
 
 function createBitmapReloadDescriptor(
@@ -258,12 +267,12 @@ function createBitmapReloadDescriptor(
   return {
     key,
     url: identityUrl,
-    version: reloadVersionFor(key, fetchFn),
+    version: key,
     reload: () => fetchReloadBitmap(identityUrl, fetchFn),
   };
 }
 
-function canonicalSamplerKey(
+export function canonicalSamplerKey(
   sampler:
     { magFilter?: number; minFilter?: number; wrapS?: number; wrapT?: number } | null | undefined,
 ): string {
@@ -441,7 +450,7 @@ function cacheSharedTexture(
 
 function resolveSharedTexUrl(store: SharedTexStore, parser: ThreeGltfParser, uri: string) {
   const baseDir = parser.options.path ?? '';
-  const q = store.query ?? store.pathQueries.get(baseDir);
+  const q = store.query ?? (store.fetchFn ? undefined : store.pathQueries.get(baseDir));
   const effUri = q && !uri.includes('?') ? `${uri}${q}` : uri;
   const raw = THREE.LoaderUtils.resolveURL(effUri, baseDir);
   const rawUrl = /^https?:/i.test(raw) ? new URL(raw).href : raw;
@@ -453,7 +462,7 @@ function resolveSharedTexUrl(store: SharedTexStore, parser: ThreeGltfParser, uri
 
 function loadSharedExtraUri(store: SharedTexStore, parser: ThreeGltfParser, uri: string) {
   const { effUri, resolvedUrl, identityUrl } = resolveSharedTexUrl(store, parser, uri);
-  const key = `${identityUrl}#${DEFAULT_ATLAS_SAMPLER_KEY}`;
+  const key = sharedTextureKey(identityUrl, DEFAULT_ATLAS_SAMPLER_KEY, store.fetchFn);
   return claimTexture(store, key, async () => {
     const tex = await loadTextureUrl(parser, effUri, resolvedUrl, key, identityUrl, store.fetchFn);
     tex.flipY = false;
@@ -518,7 +527,7 @@ function loadSharedTexture(store: SharedTexStore, parser: ThreeGltfParser, index
   }
   const { effUri, rawUrl, resolvedUrl, identityUrl } = resolveSharedTexUrl(store, parser, uri);
   const sampler = def?.sampler === undefined ? null : (json.samplers?.[def.sampler] ?? null);
-  const key = `${identityUrl}#${canonicalSamplerKey(sampler)}`;
+  const key = sharedTextureKey(identityUrl, canonicalSamplerKey(sampler), store.fetchFn);
   const handler = parser.options.manager.getHandler(effUri);
   const texLoader = handler ?? parser.textureLoader;
   const ownsBitmap =
