@@ -874,9 +874,6 @@ fn stream_diff_system(
             slot.rejected = None;
             slot.retry_attempts = 0;
             slot.retry_after_tick = 0;
-            if next_desired == ChunkTier::Horizon && !resident_complete {
-                slot.horizon_proxy = None;
-            }
         }
         if resident_complete {
             if target_changed {

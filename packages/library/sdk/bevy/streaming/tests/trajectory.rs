@@ -302,18 +302,61 @@ fn admission_cap_overflow_proxy_and_shared_glb() {
     let s0 = rs::<Ss>(&ha);
     assert!((rt(&ha, 0), s0.active_generation(c[0]), ev(&ha)) == (Horizon, g0, ev0));
     assert_eq!(s0.horizon_proxy(c[0]), Some(&p0));
-    let mut d2 = desc(0, ps, [64, 256, 256], 1);
+    let d1 = desc(0, ps, [64, 256, 256], 1);
+    let mut d2 = d1.clone();
     d2.bounds_max.y = 32.;
     let hp = |x: &App| rs::<Ss>(x).horizon_proxy(c[0]).map(|p| p.mean_elevation_m);
-    let reg = |x: &mut App, d| {
-        x.world_mut().resource_mut::<WorldGrid>().register_chunk(d);
-        tick(x, 12);
+    let pend = |x: &App| rs::<Ss>(x).in_flight_count() + rs::<Ss>(x).queue_depth();
+    let rc = |a: &mut App| {
+        let w = a.world_mut();
+        let r = w
+            .query::<(Entity, &AshfoxChunkResidency)>()
+            .iter(w)
+            .find(|x| x.1.coord == c[0])
+            .map(|(e, r)| (e, r.generation, r.tier));
+        let mut ks: Vec<_> = w
+            .query::<(Entity, &AshfoxChunkChild, &bevy::ecs::hierarchy::ChildOf)>()
+            .iter(w)
+            .filter(|x| x.1.coord == c[0])
+            .map(|(e, k, p)| (k.slot, e, p.0))
+            .collect();
+        ks.sort_unstable();
+        (r, ks)
     };
-    reg(&mut ha, d2.clone());
+    let (s0_rc, reg) = (rc(&mut ha), |x: &mut App, d, n| {
+        x.world_mut().resource_mut::<WorldGrid>().register_chunk(d);
+        tick(x, n);
+    });
+    let ck_keep = |a: &mut App, chk_gen: bool| {
+        let s = rs::<Ss>(a);
+        assert_eq!(s.horizon_proxy(c[0]), Some(&p0));
+        assert!(!chk_gen || s.active_generation(c[0]) == g0);
+        assert!(rc(a) == s0_rc && ev(a) == ev0);
+    };
+    let mut d_rej = d2.clone();
+    d_rej.level_bytes[0] = 513;
+    reg(&mut ha, d_rej, 12);
+    assert_eq!(rr(&ha, 0), Some(ExceedsCap));
+    ck_keep(&mut ha, false);
+    reg(&mut ha, d1.clone(), 12);
+    assert_eq!(rr(&ha, 0), None);
+    ck_keep(&mut ha, true);
+    reg(&mut ha, d2.clone(), 1);
+    assert_eq!(pend(&ha), 1);
+    ck_keep(&mut ha, false);
+    reg(&mut ha, d1, 12);
+    assert_eq!(pend(&ha), 0);
+    ck_keep(&mut ha, true);
+    reg(&mut ha, d2.clone(), 12);
     assert_eq!(hp(&ha), Some(16.));
+    let ev1 = ev(&ha);
+    step(&mut ha, 500., 12);
+    assert!(rt(&ha, 0) == Unloaded && hp(&ha).is_none() && ev(&ha) == (ev1.0, ev1.1 + 1));
+    step(&mut ha, 220., 12);
+    assert!(rt(&ha, 0) == Horizon && hp(&ha) == Some(16.) && ev(&ha) == (ev1.0 + 1, ev1.1 + 1));
     d2.level_paths[0] = ps.map(|p| p.to_owned().into());
-    reg(&mut ha, d2);
-    assert_eq!(hp(&ha), None);
+    reg(&mut ha, d2, 12);
+    assert!(rt(&ha, 0) == Horizon && hp(&ha).is_none() && ev(&ha) == (ev1.0 + 2, ev1.1 + 1));
 }
 #[test]
 fn standalone_collision_sidecars_queries_and_dedup() {
