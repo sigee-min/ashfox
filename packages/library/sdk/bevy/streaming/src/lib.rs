@@ -408,6 +408,7 @@ struct ReadyLoad {
     reused_handle: bool,
     io_bytes: u64,
     lod_group_count: u8,
+    horizon_proxy: Option<HorizonProxy>,
     expected_children: usize,
     spawned_children: usize,
     root_entity: Option<Entity>,
@@ -484,6 +485,13 @@ impl ChunkSlot {
             horizon_proxy: None,
             rejected: None,
         }
+    }
+
+    fn matches_complete_resident(&self, tier: ChunkTier, desc: &TierDescriptor) -> bool {
+        self.resident_tier == tier
+            && self.resident_desc.as_ref() == Some(desc)
+            && self.entity.is_some()
+            && self.child_entities.len() == desc.expected_children
     }
 }
 
@@ -753,8 +761,9 @@ fn stream_diff_system(
     let tick = state.current_tick;
     let has_retry_due = state.slots.values().any(|s| {
         s.desired_tier != ChunkTier::Unloaded
-            && s.active_desc.is_some()
-            && (s.desired_tier != s.resident_tier || s.resident_desc != s.active_desc)
+            && s.active_desc
+                .as_ref()
+                .is_some_and(|d| !s.matches_complete_resident(s.desired_tier, d))
             && s.retry_after_tick <= tick
             && s.retry_after_tick > 0
     });
@@ -830,30 +839,46 @@ fn stream_diff_system(
         }
 
         let eff_desc = desc.tier_descriptor(next_desired).expect("active tier");
-        // Remove from pending despawns if the chunk re-entered before eviction completed.
+        // Restore a pending eviction only while every original child is still intact.
         let slot_entity = state.slots.get(&coord).and_then(|s| s.entity);
+        let mut eviction_pending = false;
         if let Some(pos) = state
             .pending_despawns
             .iter()
             .position(|p| p.coord == coord && p.entity.is_some() && p.entity == slot_entity)
-            && let Some(restored) = state.pending_despawns.remove(pos)
-            && let Some(slot) = state.slots.get_mut(&coord)
         {
-            slot.child_entities = restored.children_remaining;
+            let remaining = state.pending_despawns[pos].children_remaining.len();
+            let intact = state.slots.get(&coord).is_some_and(|s| {
+                s.resident_tier != ChunkTier::Unloaded
+                    && s.resident_desc
+                        .as_ref()
+                        .is_some_and(|d| d.expected_children == remaining)
+            });
+            if intact {
+                if let Some(restored) = state.pending_despawns.remove(pos)
+                    && let Some(slot) = state.slots.get_mut(&coord)
+                {
+                    slot.child_entities = restored.children_remaining;
+                }
+            } else {
+                eviction_pending = true;
+            }
         }
 
         let slot = state.slots.get_mut(&coord).expect("slot present");
         let target_changed = desired_changed || slot.active_desc.as_ref() != Some(&eff_desc);
+        let resident_complete =
+            !eviction_pending && slot.matches_complete_resident(next_desired, &eff_desc);
         slot.desired_tier = next_desired;
         if target_changed {
             slot.rejected = None;
             slot.retry_attempts = 0;
             slot.retry_after_tick = 0;
-            if next_desired == ChunkTier::Horizon {
+            if next_desired == ChunkTier::Horizon && !resident_complete {
                 slot.horizon_proxy = None;
             }
         }
-        if slot.resident_tier == next_desired && slot.resident_desc.as_ref() == Some(&eff_desc) {
+        if resident_complete {
             if target_changed {
                 let _ = state.cancel_chunk(coord, &mut metrics);
                 if let Some(slot) = state.slots.get_mut(&coord) {
@@ -991,9 +1016,6 @@ fn dispatch_and_budget_system(
                 if let Some(slot) = state.slots.get_mut(&coord) {
                     slot.retry_attempts = 0;
                     slot.retry_after_tick = 0;
-                    if let Some(proxy) = proxy_opt {
-                        slot.horizon_proxy = Some(proxy);
-                    }
                 }
                 state.ready.push_back(ReadyLoad {
                     coord,
@@ -1004,6 +1026,7 @@ fn dispatch_and_budget_system(
                     reused_handle,
                     io_bytes,
                     lod_group_count: lod_groups,
+                    horizon_proxy: proxy_opt,
                     expected_children,
                     spawned_children: 0,
                     root_entity: None,
@@ -1178,6 +1201,7 @@ fn dispatch_and_budget_system(
                 slot.resident_gen = 0;
                 slot.resident_desc = None;
                 slot.entity = None;
+                slot.horizon_proxy = None;
                 metrics.unloaded_events += 1;
                 commands.trigger(AshfoxChunkUnloaded {
                     coord: pd.coord,
@@ -1216,6 +1240,15 @@ fn dispatch_and_budget_system(
         if !has_budget() {
             deferred_ready.push_back(item);
             break;
+        }
+        // Finish any in-progress root teardown before reconstructing this coordinate.
+        if state
+            .pending_despawns
+            .iter()
+            .any(|p| p.coord == item.coord && p.entity.is_some())
+        {
+            deferred_ready.push_back(item);
+            continue;
         }
         let Some(desc) = grid.get(item.coord) else {
             continue;
@@ -1296,6 +1329,7 @@ fn dispatch_and_budget_system(
             slot.resident_gen = item.generation;
             slot.resident_desc = Some(item.descriptor);
             slot.entity = Some(root);
+            slot.horizon_proxy = item.horizon_proxy;
             prev
         } else {
             (ChunkTier::Unloaded, 0)
