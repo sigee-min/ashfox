@@ -334,7 +334,12 @@ export interface RegionalTileRecord {
   readonly neighbours: number;
   readonly minTick: number;
   readonly maxTick: number;
-  /** Ticks the tile may stand off the finest tiles under it. */
+  /**
+   * How far the tile is estimated to stand off the finest tiles under it, in ticks: the floor of
+   * its cell size or the drift its reductions accumulated before dithering, whichever is larger.
+   * It steers refinement and is no bound, nor a maximum over any set of columns; what needs a true
+   * bound, culling for one, takes it from the emitted geometry.
+   */
   readonly errorTicks: number;
   /** Water levels in the tile, ascending. */
   readonly water: readonly number[];
@@ -585,7 +590,7 @@ const gap = (
 
 /**
  * The tiles to show from `eye`, in whole blocks: a tile gives way to its children while it stands
- * closer than `reach` blocks for each tick it may be off. All in whole numbers, so that every
+ * closer than `reach` blocks for each tick of its error estimate. All in whole numbers, so that every
  * host picks the same tiles.
  */
 export const selectRegionalTiles = (
