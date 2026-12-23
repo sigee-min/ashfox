@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
+import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
+import vectors from '../../../library/sdk/spec/regionalVectors.json';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import * as regional from '../../src/compiler/world/regional';
@@ -139,9 +141,17 @@ const poolOf = (jobs: number) => (context: delivery.RegionalContext) => {
 
 const run = async (): Promise<void> => {
   await Promise.all([waitForMeshoptEncoder(), glbDecoderReady]);
-  const { index, cases } = spec.REGIONAL_SELECTION_VECTORS;
-  for (const { eye, reach, shown } of cases) {
-    assert.deepEqual(spec.selectRegionalTiles(index, eye, reach), shown, `${eye}`);
+  const { header, tiles, cases } = vectors.selection;
+  const index = {
+    header: header as unknown as spec.RegionalHeader,
+    tiles: new Map(tiles.map((tile) => [tile.key, tile])),
+  };
+  for (const { eye, reach, shown, name } of cases) {
+    assert.deepEqual(spec.selectRegionalTiles(index, [eye[0]!, eye[1]!], reach), shown, name);
+  }
+  const { actor, ways, poses } = vectors.movement;
+  for (const step of [...ways, ...poses]) {
+    assert.deepEqual(answerRegionalCase(actor, step), step.expect, step.name);
   }
   const input = inputOf();
   const planned = regional.planRegionalWorld(input);

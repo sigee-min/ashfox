@@ -292,29 +292,3 @@ export const selectRegionalTiles = (
   for (const [x, z] of header.roots) visit(header.rootLevel, x, z);
   return shown;
 };
-
-const vectorTile = (key: string, children: number, errorTicks: number) =>
-  [key, { children, errorTicks }] as const;
-
-/**
- * Cases every host selects alike: one root over four tiles of 64 blocks, one of them missing
- * beyond the world, each parent 4 ticks off.
- */
-export const REGIONAL_SELECTION_VECTORS = {
-  index: {
-    header: { tileBlocks: 64, rootLevel: 1, roots: [[0, 0]] },
-    tiles: new Map([
-      vectorTile('1/0/0', 0b0111, 4),
-      vectorTile('0/0/0', 0, 0),
-      vectorTile('0/1/0', 0, 0),
-      vectorTile('0/0/1', 0, 0),
-    ]),
-  },
-  cases: [
-    { eye: [32, 32], reach: 8, shown: ['0/0/0', '0/1/0', '0/0/1'] },
-    { eye: [-31, 0], reach: 8, shown: ['0/0/0', '0/1/0', '0/0/1'] },
-    { eye: [-32, 0], reach: 8, shown: ['1/0/0'] },
-    { eye: [0, 160], reach: 8, shown: ['1/0/0'] },
-    { eye: [32, 32], reach: 0, shown: ['1/0/0'] },
-  ],
-} as const;
