@@ -368,82 +368,58 @@ const buildGates = (
   return gates;
 };
 
+/** Credit comes only from what the evaluated geometry proves, never from a number of objects. */
 const buildSubmetrics = (
   m: InteriorAuditMetrics,
-  hookDiv: number,
-  windowOpenings: number,
+  circulation: CirculationSnapshot,
+  boxCount: number,
 ): readonly AuditSubmetricShape[] => {
-  const actRatio = m.activity_completeness_ratio ?? 1;
-  const clutterRatio = m.clutter_match_ratio ?? 1;
+  const blocked =
+    circulation.blocked_seat_count +
+    circulation.blocked_stair_count +
+    circulation.blocked_door_count;
   return [
     auditSubmetric(
-      'interior.craft',
-      'Room Activity & Surface Craft',
-      0.65 * actRatio + 0.35 * clutterRatio,
-      20,
-      actRatio,
-      1,
-      `${Math.round(actRatio * 100)}% room activities, ${Math.round(clutterRatio * 100)}% surface clutter match`,
-    ),
-    auditSubmetric(
-      'interior.lighting',
-      'Runtime Light Fixtures & Daylight Openings',
-      0.7 * ramp(m.light_fixture_count, 0, 2) + 0.3 * ramp(windowOpenings, 0, 2),
-      15,
-      m.light_fixture_count,
-      2,
-      `${m.light_fixture_count} runtime light fixture(s), ${windowOpenings} window opening(s)`,
-    ),
-    auditSubmetric(
-      'interior.volume',
-      'Spatial Volume & Architectural Shell',
-      0.5 * ramp(m.volume_feature_count, 0, 2) + 0.5 * ramp(m.shell_layer_count, 1, 4),
-      15,
-      m.volume_feature_count,
-      2,
-      `${m.volume_feature_count} volume feature(s), ${m.shell_layer_count}/5 shell layers`,
-    ),
-    auditSubmetric(
-      'interior.organic',
-      'Style DNA Organic Calibration',
-      clamp01(1 - ramp(m.organic_calibration_delta, 0.1, 0.55)),
-      10,
-      m.organic_calibration_delta,
-      0,
-      `delta ${m.organic_calibration_delta.toFixed(2)} from style_dna target`,
-    ),
-    auditSubmetric(
-      'interior.circulation',
-      'BFS Clear Path & Headroom',
+      'interior.floor',
+      'Usable Connected Floor',
       0.65 * ramp(m.clear_path_ratio, 0.25, 0.65) +
         0.35 * ramp(m.comfortable_headroom_ratio, 0.6, 0.95),
-      20,
+      35,
       m.clear_path_ratio,
       0.6,
       `${Math.round(m.clear_path_ratio * 100)}% BFS clear_path, ${m.min_headroom_b.toFixed(1)}b min headroom, ${Math.round(m.comfortable_headroom_ratio * 100)}% with >= 3b headroom`,
     ),
     auditSubmetric(
-      'interior.playable',
-      'Playable & Spatial Audio Hooks',
-      0.5 * ramp(m.playable_hook_count, 2, 5) + 0.5 * hookDiv,
-      10,
-      m.playable_hook_count,
-      5,
-      `${m.playable_hook_count} hook(s), ${Math.round(hookDiv * 100)}% kind diversity`,
+      'interior.obstruction',
+      'Unobstructed Openings',
+      m.blocked_opening_count === 0 ? 1 : 0,
+      20,
+      m.blocked_opening_count,
+      0,
+      `${m.blocked_opening_count} blocked opening(s)`,
     ),
     auditSubmetric(
-      'interior.integrity',
-      'Canonical Structural Integrity',
-      (m.floating_block_count === 0 ? 0.5 : 0) + (m.blocked_opening_count === 0 ? 0.5 : 0),
-      10,
-      m.floating_block_count + m.blocked_opening_count,
+      'interior.reachability',
+      'Reachable Doors, Seats, Stations & Stairs',
+      blocked === 0 ? 1 : 0,
+      25,
+      blocked,
       0,
-      `${m.floating_block_count} floating, ${m.blocked_opening_count} blocked opening(s)`,
+      `${blocked} unreachable access target(s)`,
+    ),
+    auditSubmetric(
+      'interior.support',
+      'Supported Contact',
+      1 - ramp(m.floating_block_count / Math.max(1, boxCount), 0, 0.05),
+      20,
+      m.floating_block_count,
+      0,
+      `${m.floating_block_count} floating box(es)`,
     ),
   ];
 };
 
-/** Evaluates interior quality audit across room activities, finishes, lighting, circulation, and hooks. */
+/** Scores floor, obstruction, reachability and support, then applies the hard gates. */
 export const evaluateInteriorAudit = (
   catalog: StructureCatalog,
   input: InteriorAuditInput,
@@ -463,9 +439,6 @@ export const evaluateInteriorAudit = (
       ? 'Conflicting program finishes: ' + finishReasons.join(', ')
       : 'No conflicting program finishes.',
   };
-  const windowOpenings = room.openings.filter(
-    (o) => o.kind === 'window' || o.kind === 'bay_window' || o.kind === 'arcade',
-  ).length;
   const w = Math.max(1, room.bounds_to[0] - room.bounds_from[0] + 1);
   const d = Math.max(1, room.bounds_to[2] - room.bounds_from[2] + 1);
   const requiredSlots = room.program?.slots.filter((slot) => slot.required) ?? [];
@@ -525,10 +498,7 @@ export const evaluateInteriorAudit = (
     finish_appropriate: finishCheck.passed,
   };
   const hard_gates = buildGates(metrics, input, finishCheck);
-  const hookDiv = clamp01(
-    new Set(playableMeta.hooks.map((h) => (h.kind === 'slide' ? 'hinge' : h.kind))).size / 4,
-  );
-  const submetrics = buildSubmetrics(metrics, hookDiv, windowOpenings);
+  const submetrics = buildSubmetrics(metrics, circulation, ir.boxes.length);
   const allGatesPass = hard_gates.every((g) => g.passed);
   const rawScore = Math.round(submetrics.reduce((sum, s) => sum + s.score, 0));
   const score = Math.max(0, Math.min(allGatesPass ? 100 : 45, rawScore));

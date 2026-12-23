@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { buildStructureGlbBytes } from '../../src';
 import { assertValidGlb, parseGlbJson, type GlbDoc } from './glb';
-import { sliceShowcaseWorkspaceCached } from './showcasecache';
+import {
+  compileDirectoryDiskCached,
+  loadShowcaseWorkspaceCached,
+  loadSlicedShowcaseWorkspace,
+} from './showcasecache';
+
+const BATCH = 4;
 
 export const meshVertCount = (doc: GlbDoc, meshIdx: number | undefined): number => {
   if (meshIdx === undefined) return 0;
@@ -11,8 +19,12 @@ export const meshVertCount = (doc: GlbDoc, meshIdx: number | undefined): number 
   );
 };
 
-export const testShowcaseInteriorsInGlb = async (structures: string[]): Promise<void> => {
-  const compiled = sliceShowcaseWorkspaceCached({ structures });
+export const testShowcaseInteriorsInGlb = async (
+  structures: string[],
+  input?: ReturnType<typeof loadShowcaseWorkspaceCached>,
+): Promise<void> => {
+  const slice = loadSlicedShowcaseWorkspace({ structures }, {}, input);
+  const compiled = compileDirectoryDiskCached(slice.cfg, slice.files);
   for (const name of structures) {
     const entry = compiled.products.find(
       (p) => p.kind === 'structure' && p.entry.entryName === name,
@@ -32,4 +44,35 @@ export const testShowcaseInteriorsInGlb = async (structures: string[]): Promise<
     );
     await assertValidGlb(glb, name, { allowWarnings: false });
   }
+};
+
+/**
+ * Every structure that furnishes a room: the showcase and `trim_room`, which is authored outside std
+ * and the showcase. `BATCH` sources per compile bound the time and memory of each step.
+ */
+export const testInteriorLayoutsInGlb = async (): Promise<number> => {
+  const { cfg, files: showcase } = loadShowcaseWorkspaceCached();
+  const authored = ['models/test_plinth', 'structures/trim_room'].map((name) => ({
+    path: `assets/${name}.ashfox`,
+    source: fs.readFileSync(path.join(__dirname, `interior/assets/${name}.ashfox`), 'utf8'),
+  }));
+  const files = [...showcase, ...authored];
+  const config = JSON.parse(cfg);
+  const [models, structures] = ['models', 'structures'].map((name) =>
+    config.packages.find((p: { name: string }) => p.name === name),
+  );
+  models.manifest.modules.push({ subpath: './test_plinth', path: 'test_plinth.ashfox' });
+  const furnished = files
+    .filter((f) => f.path.startsWith(`${structures.root}/`) && /^\s*interior \{/m.test(f.source))
+    .map((f) => f.path.slice(structures.root.length + 1));
+  const names = furnished.map((file) => path.basename(file, '.ashfox'));
+  structures.manifest.entries = furnished.map((file, i) => ({ name: names[i]!, path: file }));
+  structures.manifest.modules = structures.manifest.modules.filter(
+    (m: { path: string }) => !furnished.includes(m.path),
+  );
+  const input = { cfg: JSON.stringify(config), files };
+  for (let i = 0; i < names.length; i += BATCH) {
+    await testShowcaseInteriorsInGlb(names.slice(i, i + BATCH), input);
+  }
+  return names.length;
 };

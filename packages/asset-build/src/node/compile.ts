@@ -124,7 +124,6 @@ const audit = record({
     walkableReachRatio: number,
     avgInteriorHeadroom: number,
     skyLeakRate: number,
-    litInteriorRatio: number,
     facadeReliefRatio: number,
     openingRatio: number,
     accessibleDoorways: count,

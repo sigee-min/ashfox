@@ -26,34 +26,20 @@ import {
   type EnclosureResult,
 } from './enclosure';
 import { analyzeFacade, evaluateArchitecture, evaluateFacade } from './facadeScore';
-import {
-  buildInteriorSemanticGates,
-  computeLitInteriorRatio,
-  evaluateInteriorPillar,
-} from './interiorScore';
+import { buildInteriorSemanticGates, evaluateInteriorPillar } from './interiorScore';
 import { buildPaletteMeta, type PaletteStateMeta } from './paletteMeta';
 import { evaluateTreeStructureQuality } from './tree';
 import { analyzeRoofWatertightness, type WatertightResult } from './watertight';
 
 interface MaterialCounts {
   readonly furnitureCount: number;
-  readonly furnitureKinds: number;
   readonly distinctMaterials: number;
   readonly shapeKinds: number;
   readonly customAssetCount: number;
 }
 
-const countInteriorFurniture = (grid: StructureGrid, furnitureTypes: Set<string>): number => {
-  let props = 0;
-  for (const interior of grid.interiors ?? []) {
-    for (const p of interior.input.props ?? []) {
-      props += 1;
-      const type = p.profile?.id;
-      if (type) furnitureTypes.add(type);
-    }
-  }
-  return props;
-};
+const countInteriorFurniture = (grid: StructureGrid): number =>
+  (grid.interiors ?? []).reduce((sum, i) => sum + (i.input.props?.length ?? 0), 0);
 
 const collectMaterialCounts = (
   grid: StructureGrid,
@@ -63,7 +49,6 @@ const collectMaterialCounts = (
   const materials = new Set<string>();
   const shapes = new Set<string>();
   const customAliases = new Set<string>();
-  const furnitureTypes = new Set<string>();
 
   for (let i = 0; i < grid.voxels.length; i += 1) {
     const v = grid.voxels[i]!;
@@ -71,20 +56,15 @@ const collectMaterialCounts = (
     const meta = paletteMeta[v]!;
     materials.add(meta.baseId);
     shapes.add(meta.descriptor.shape);
-    if (meta.descriptor.furniture) {
-      furnitureCount += 1;
-      furnitureTypes.add(meta.descriptor.shape);
-    }
+    if (meta.descriptor.furniture) furnitureCount += 1;
     const tag = grid.customTags[i];
     if (tag) {
       customAliases.add(tag);
       furnitureCount += 1;
     }
   }
-  const extra = countInteriorFurniture(grid, furnitureTypes);
   return {
-    furnitureCount: furnitureCount + extra,
-    furnitureKinds: furnitureTypes.size,
+    furnitureCount: furnitureCount + countInteriorFurniture(grid),
     distinctMaterials: materials.size,
     shapeKinds: shapes.size,
     customAssetCount: customAliases.size,
@@ -277,7 +257,6 @@ const buildMetrics = (
   circ: CirculationResult,
   facade: ReturnType<typeof analyzeFacade>,
   counts: MaterialCounts,
-  litInteriorRatio: number,
   lightSources: number,
   prefabUses: number,
   ratios: {
@@ -291,7 +270,6 @@ const buildMetrics = (
   walkableReachRatio: circ.walkableReachRatio,
   avgInteriorHeadroom: circ.avgInteriorHeadroom,
   skyLeakRate: enc.skyLeakRate,
-  litInteriorRatio,
   facadeReliefRatio: facade.facadeReliefRatio,
   openingRatio: facade.openingRatio,
   accessibleDoorways: circ.accessibleDoorways,
@@ -327,32 +305,24 @@ const evaluatePillars = (
   enc: EnclosureResult,
   circ: CirculationResult,
   facade: ReturnType<typeof analyzeFacade>,
-  counts: MaterialCounts,
   metrics: StructureAuditMetrics,
   mesh: StructureBakedMesh,
 ) => {
   const arch = evaluateArchitecture(
     grid,
     conn.blockCount,
-    counts.shapeKinds,
+    metrics.shapeKinds,
     enc.interiorCells,
     circ.accessibleDoorways,
     facade,
   );
   const fac = evaluateFacade(grid, circ.accessibleDoorways, facade, mesh.trimCount ?? 0);
-  const intr = evaluateInteriorPillar(
-    grid,
-    circ,
-    metrics.litInteriorRatio,
-    metrics.lightSources,
-    counts.furnitureCount,
-    counts.furnitureKinds,
-  );
+  const intr = evaluateInteriorPillar(grid, circ);
   const craft = evaluateCraftPillar(grid, metrics, mesh);
   const pillars: readonly StructureAuditPillar[] = [
     toPillar('architecture', 'Architecture & Silhouette', 30, arch),
     toPillar('facade', 'Facade Relief & Rhythm', 25, fac),
-    toPillar('interior', 'Interior Circulation & Lighting', 25, intr),
+    toPillar('interior', 'Interior Circulation & Support', 25, intr),
     toPillar('craft', 'Modularity & Craft', 20, craft),
   ];
   const raw = Math.round(arch.score + fac.score + intr.score + craft.score);
@@ -394,7 +364,6 @@ const buildAuditReport = (
 export const evaluateStructureQuality: StructureAuditEvaluator = (
   grid,
   prefabUses,
-  lighting,
   mesh,
   lights,
 ) => {
@@ -406,25 +375,17 @@ export const evaluateStructureQuality: StructureAuditEvaluator = (
   const water = analyzeRoofWatertightness(grid, paletteMeta, enc.interiorMask, enc.topCoverY);
   const facade = analyzeFacade(grid, paletteMeta, enc, mesh.trimCount ?? 0, mesh.articulatedGables);
   const counts = collectMaterialCounts(grid, paletteMeta);
-  const litInteriorRatio = computeLitInteriorRatio(
-    grid,
-    paletteMeta,
-    enc.interiorMask,
-    lighting,
-    lights,
-  );
   const metrics = buildMetrics(
     conn,
     enc,
     circ,
     facade,
     counts,
-    litInteriorRatio,
     lights.length,
     prefabUses,
     computeMeshAndSemanticRatios(grid, mesh),
   );
   const gates = buildGates(grid, conn, enc, circ, water, facade);
-  const pillarRes = evaluatePillars(grid, conn, enc, circ, facade, counts, metrics, mesh);
+  const pillarRes = evaluatePillars(grid, conn, enc, circ, facade, metrics, mesh);
   return buildAuditReport(gates, pillarRes, metrics);
 };
