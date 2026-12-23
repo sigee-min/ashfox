@@ -21,6 +21,8 @@ pub mod art_direction;
 pub mod atmosphere;
 #[cfg(feature = "render")]
 pub mod glass_material;
+#[cfg(feature = "render")]
+pub mod layers;
 pub mod materials;
 #[cfg(feature = "render")]
 pub mod post;
