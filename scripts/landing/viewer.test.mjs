@@ -471,6 +471,7 @@ try {
       await page.navigate(`${baseUrl}/?fastLayout=1`);
       const m0 = await page.evaluate(`(async () => {
         const { viewer } = await window.ashfoxWhenViewer();
+        for (const panel of document.querySelectorAll('[role="tabpanel"]')) panel.hidden = false;
         const hosts = [...document.querySelectorAll('[data-scene] [data-stage-model]')];
         window.__m = await viewer.mountScene(hosts[0], '/test-assets/motion-model.glb', { domain: 'model', autoRotate: true, previewClip: 'fish' });
         return window.__m.getState();

@@ -160,7 +160,8 @@
       "packages/engine-core/tests/project/worldpostfx.test.ts",
       "packages/engine-core/tests/project/worldtexturerestore.test.ts",
       "packages/engine-core/tests/project/worldweatherfix.test.ts",
-      "packages/engine-core/tests/project/worldweatherr3.test.ts"
+      "packages/engine-core/tests/project/worldweatherr3.test.ts",
+      "packages/render-core/tests/integration/interiorvisual.test.ts"
     ],
     "cli": [
       "apps/cli/tests/integration/build.test.ts",

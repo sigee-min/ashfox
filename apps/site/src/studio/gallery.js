@@ -11,64 +11,90 @@ const pagerBtn = (label, page, { current, disabled, aria } = {}) => {
   return btn;
 };
 
+const isPlainClick = (e) => !(e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
+
 export const initGallery = (root, { copy, onOpenAsset, onResetFilters, onPage }) => {
-  const section = root.querySelector('[data-studio-gallery]');
-  const cards = [...root.querySelectorAll('[data-gallery-card]')];
+  const cards = new Map(
+    [...root.querySelectorAll('[data-gallery-card]')].map((card) => [
+      card.dataset.galleryCard,
+      card,
+    ]),
+  );
+  const listEl = root.querySelector('[data-studio-gallery-grid]');
   const emptyEl = root.querySelector('[data-gallery-empty]');
   const pagerEl = root.querySelector('[data-gallery-pager]');
 
-  for (const card of cards)
-    card.addEventListener('click', () => onOpenAsset(card.dataset.galleryCard));
-  root.querySelector('[data-gallery-reset]')?.addEventListener('click', onResetFilters);
-  pagerEl?.addEventListener('click', (e) => {
+  // Each row is a real link, so a new tab or a shared address works; a plain click stays here.
+  listEl.addEventListener('click', (e) => {
+    const card = e.target.closest('[data-gallery-card]');
+    if (!card || !isPlainClick(e)) return;
+    e.preventDefault();
+    onOpenAsset(card.dataset.galleryCard);
+  });
+  root.querySelector('[data-gallery-reset]').addEventListener('click', onResetFilters);
+  pagerEl.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-gallery-page]');
-    if (!btn || btn.disabled || btn.hasAttribute('aria-current')) return;
+    if (!btn || btn.hasAttribute('aria-current')) return;
     onPage(Number(btn.dataset.galleryPage));
-    window.scrollTo({ top: 0 });
+    listEl.scrollTop = 0;
+    pagerEl.querySelector('[aria-current]').focus({ preventScroll: true });
+    listEl.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   });
 
-  const update = (entries, page, isActiveMode) => {
-    if (section) section.hidden = !isActiveMode;
-    const total = entries.length;
-    const pageIds = new Set(
-      entries.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((e) => e.id),
+  const renderPager = (total, page) => {
+    const pages = pageCount(total);
+    pagerEl.hidden = pages < 2;
+    const range = document.createElement('span');
+    range.className = 'pager-range';
+    range.textContent = copy.studioPageRange
+      .replace('{from}', String((page - 1) * PAGE_SIZE + 1))
+      .replace('{to}', String(Math.min(total, page * PAGE_SIZE)))
+      .replace('{total}', String(total));
+    const list = document.createElement('div');
+    list.className = 'pager-pages';
+    list.append(
+      pagerBtn('‹', page - 1, {
+        disabled: page <= 1,
+        aria: copy.studioPrevPage,
+      }),
+      ...pageWindow(page, pages).map((n) =>
+        n
+          ? pagerBtn(String(n), n, { current: n === page })
+          : Object.assign(document.createElement('span'), {
+              className: 'pager-gap',
+              textContent: '…',
+            }),
+      ),
+      pagerBtn('›', page + 1, {
+        disabled: page >= pages,
+        aria: copy.studioNextPage,
+      }),
     );
-    for (const card of cards) {
-      card.hidden = !pageIds.has(card.dataset.galleryCard);
-      const img = isActiveMode && !card.hidden && card.querySelector('img[data-thumb-png]');
-      if (img) {
-        img.src = img.dataset.thumbPng;
-        delete img.dataset.thumbPng;
-        img.hidden = false;
-      }
-    }
-    if (emptyEl) emptyEl.hidden = total > 0;
-    if (pagerEl) {
-      pagerEl.hidden = total === 0;
-      const pages = pageCount(total);
-      const range = document.createElement('span');
-      range.className = 'pager-range';
-      range.textContent = String(copy.studioPageRange || '{from}–{to} of {total}')
-        .replaceAll('{from}', String(total ? (page - 1) * PAGE_SIZE + 1 : 0))
-        .replaceAll('{to}', String(Math.min(total, page * PAGE_SIZE)))
-        .replaceAll('{total}', String(total));
-      const list = document.createElement('div');
-      list.className = 'pager-pages';
-      list.append(
-        pagerBtn('‹', page - 1, { disabled: page <= 1, aria: copy.studioPrevPage || 'Previous' }),
-        ...pageWindow(page, pages).map((n) => {
-          if (n) return pagerBtn(String(n), n, { current: n === page });
-          return Object.assign(document.createElement('span'), {
-            className: 'pager-gap',
-            textContent: '…',
-          });
-        }),
-        pagerBtn('›', page + 1, { disabled: page >= pages, aria: copy.studioNextPage || 'Next' }),
-      );
-      pagerEl.replaceChildren(range, list);
-    }
-    if (isActiveMode && section) window.ashfoxViewer?.observeThumbnails?.(section);
+    pagerEl.replaceChildren(range, list);
   };
 
-  return { update };
+  return {
+    /** Shows one page of the results and marks the asset on the stage. */
+    update: (entries, page, currentId) => {
+      const pageIds = new Set(
+        entries.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((e) => e.id),
+      );
+      for (const [id, card] of cards) {
+        card.hidden = card.parentElement.hidden = !pageIds.has(id);
+        if (id === currentId) card.setAttribute('aria-current', 'true');
+        else card.removeAttribute('aria-current');
+      }
+      emptyEl.hidden = entries.length > 0;
+      renderPager(entries.length, page);
+    },
+    reveal: (id) => cards.get(id)?.scrollIntoView({ block: 'nearest', behavior: 'instant' }),
+    /** Returns the keyboard to a row, or to the search field when the filters hide that row. */
+    focus: (id) => {
+      const card = cards.get(id);
+      const target = card && !card.hidden ? card : root.querySelector('[data-studio-search]');
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    },
+    hasFocus: () => listEl.contains(document.activeElement),
+  };
 };

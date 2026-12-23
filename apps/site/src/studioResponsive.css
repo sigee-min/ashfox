@@ -1,117 +1,161 @@
-/* ---------- Responsive ---------- */
-@media (max-width: 1079px) {
-  .studio-bar {
-    grid-template-columns: auto minmax(0, 1fr);
-    grid-template-areas:
-      'title tools'
-      'chips chips';
+/* ---------- Between a phone and a desk: the asset's facts move below the stage ---------- */
+@media (max-width: 1199px) {
+  .studio {
+    grid-template-columns: 248px minmax(0, 1fr);
+    align-items: start;
+    height: auto;
+    min-height: calc(100svh - var(--header-height));
   }
 
-  .studio-tools {
-    justify-content: flex-end;
+  .library {
+    position: sticky;
+    top: var(--header-height);
+    height: calc(100svh - var(--header-height));
   }
 
   .studio-detail {
     grid-template-columns: minmax(0, 1fr);
-    height: auto;
-    min-height: 0;
   }
 
   .detail-stage {
-    height: min(68svh, 620px);
-    min-height: 380px;
+    height: clamp(440px, 64svh, 760px);
+  }
+
+  /* A picture alone keeps its own shape. */
+  .studio[data-studio-mode='gallery'] .detail-stage {
+    width: 100%;
+    height: auto;
+    max-height: 64svh;
+    aspect-ratio: 4 / 3;
   }
 
   .studio-panel {
-    border-top: 1px solid var(--line-soft);
+    border-top: 1px solid var(--line);
     border-left: 0;
   }
 
-  .panel-body {
-    overflow: visible;
-  }
-
   .panel-code {
-    max-height: 560px;
+    max-height: 640px;
   }
 }
 
+/* ---------- Phone: the list, or the open asset ---------- */
 @media (max-width: 720px) {
-  .studio-head {
-    position: static;
+  .studio {
+    display: block;
   }
 
-  .studio-bar {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      'title'
-      'tools'
-      'chips';
-  }
-
-  .studio-tools {
-    width: 100%;
-  }
-
-  .studio-search {
-    flex: 1 1 auto;
-    width: auto;
-  }
-
-  .studio-search kbd,
-  .asset-card-kicker,
-  .motion-bar .segmented-strip,
-  .spectator-keys {
+  .studio[data-studio-mode='stage'] .library,
+  .studio[data-studio-mode='gallery'] .studio-detail {
     display: none;
   }
 
-  .asset-grid {
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-    gap: 10px;
+  .library {
+    position: static;
+    display: block;
+    height: auto;
+    border-right: 0;
   }
 
-  .studio-gallery {
-    padding-top: 14px;
+  .library-head,
+  .panel-head {
+    padding-inline: var(--gutter);
   }
 
-  .hud-pill button {
-    padding: 0 8px;
+  .studio-search {
+    height: 44px;
   }
 
-  .motion-bar {
-    flex-wrap: wrap;
+  .studio-search kbd {
+    display: none;
   }
 
-  .motion-clips {
-    max-width: 100%;
-  }
-}
-
-@keyframes studio-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes studio-fade {
-  from {
-    opacity: 0;
-  }
-}
-
-@keyframes studio-shimmer {
-  from {
-    background-position: 120% 0;
+  .kinds {
+    grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
   }
 
-  to {
-    background-position: -120% 0;
+  .kind,
+  .tool,
+  .inspector-tabs button,
+  .pager-pages button,
+  .stage-bar .segmented-strip button {
+    min-height: 44px;
   }
-}
 
-@keyframes studio-pop {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
+  .pager-pages button {
+    min-width: 40px;
+  }
+
+  .field select,
+  .field input:not([type='range']) {
+    height: 44px;
+  }
+
+  .stage-bar .field:has(input[type='range']),
+  .bar-line > input[type='range'],
+  .panel-guide,
+  .camera-edit summary {
+    min-height: 44px;
+  }
+
+  /* The time stays beside its slider, on a line of their own. */
+  .bar-line > input[type='range'] {
+    flex-basis: calc(100% - 112px);
+  }
+
+  .panel-guide,
+  .camera-edit summary {
+    display: flex;
+    align-items: center;
+  }
+
+  .asset-row {
+    min-height: 66px;
+    padding-inline: calc(var(--gutter) - 4px) var(--gutter);
+  }
+
+  .studio-pager {
+    padding-inline: var(--gutter) 12px;
+  }
+
+  .detail-nav {
+    position: sticky;
+    z-index: 2;
+    top: var(--header-height);
+    height: 48px;
+    background: var(--raised);
+  }
+
+  .detail-nav .tool {
+    min-width: 44px;
+  }
+
+  .detail-stage {
+    display: block;
+    height: auto;
+  }
+
+  .stage-frame {
+    aspect-ratio: 1 / 1;
+    max-height: 60svh;
+    width: 100%;
+  }
+
+  .panel-source-bar,
+  .panel-pane:not([data-panel-source]),
+  .inspector-tabs {
+    padding-inline: var(--gutter);
+  }
+
+  .panel-code {
+    max-height: 70svh;
+  }
+
+  .nineslice-handle {
+    right: -22px;
+    bottom: -22px;
+    width: 44px;
+    height: 44px;
+    border-width: 14px;
   }
 }

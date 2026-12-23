@@ -1,14 +1,5 @@
 const siteCopy = JSON.parse(document.body.dataset.siteCopy);
 
-const siteHeader = document.querySelector('.site-header');
-if (siteHeader && document.body.classList.contains('landing-page')) {
-  const syncHeaderSurface = () => {
-    siteHeader.classList.toggle('is-scrolled', window.scrollY > 12);
-  };
-  syncHeaderSurface();
-  window.addEventListener('scroll', syncHeaderSurface, { passive: true });
-}
-
 const currentYear = String(new Date().getFullYear());
 for (const target of document.querySelectorAll('[data-current-year]')) {
   target.textContent = currentYear;
@@ -149,24 +140,6 @@ for (const block of document.querySelectorAll('.doc-article pre')) {
     resetTimer = window.setTimeout(reset, 1_200);
   });
   block.append(langPill, button, status);
-}
-
-const tocLinks = [...document.querySelectorAll('.page-toc a')];
-if (tocLinks.length > 0 && 'IntersectionObserver' in window) {
-  const linksById = new Map(tocLinks.map((link) => [link.getAttribute('href')?.slice(1), link]));
-  const observer = new IntersectionObserver(
-    (entries) => {
-      const visible = entries.find((entry) => entry.isIntersecting);
-      if (!visible) return;
-      for (const link of tocLinks) link.removeAttribute('aria-current');
-      linksById.get(visible.target.id)?.setAttribute('aria-current', 'true');
-    },
-    { rootMargin: '-15% 0px -70% 0px' },
-  );
-  for (const id of linksById.keys()) {
-    const heading = document.getElementById(id);
-    if (heading) observer.observe(heading);
-  }
 }
 
 for (const menu of document.querySelectorAll('[data-language-menu]')) {

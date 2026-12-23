@@ -1,66 +1,59 @@
+// A phone shows either the list or the open asset; wider screens keep the list in place.
 const openCard = (q, id) => {
-  if (q('[data-studio-app]').dataset.studioMode === 'stage') q('[data-studio-back]').click();
+  if (!q('[data-studio-gallery]').checkVisibility()) q('[data-studio-back]').click();
   q(`[data-gallery-card="${id}"]`).click();
 };
 
-const checkVisiblePrebuiltThumbs = async ({ until, check }, prebuilt) => {
-  const visible = prebuilt.filter(({ card }) => !card.hidden);
-  for (const { card, img, href } of visible) {
-    check(
-      !img.hidden && img.getAttribute('src') === href && !img.hasAttribute('data-thumb-png'),
-      `Prebuilt thumbnail not activated: ${card.dataset.galleryCard}`,
+const checkVisiblePictures = async ({ until, check }, pictures) => {
+  const visible = pictures.filter(({ card }) => !card.hidden);
+  for (const { card, img } of visible) {
+    check(card.checkVisibility(), `Row is not shown: ${card.dataset.galleryCard}`);
+    img.scrollIntoView({ behavior: 'instant', block: 'nearest' });
+    await until(
+      () => img.complete && img.naturalWidth > 0,
+      `List picture did not load: ${card.dataset.galleryCard}`,
     );
   }
-  await until(
-    () => visible.every(({ img }) => img.complete && img.naturalWidth > 0),
-    'Visible prebuilt thumbnails did not load',
+};
+
+const checkInitialPictures = async (ctx) => {
+  const pictures = ctx
+    .qa('[data-gallery-card]')
+    .map((card) => ({ card, img: card.querySelector('img') }));
+  const deferred = pictures.filter(({ card }) => card.hidden);
+  ctx.check(deferred.length > 0, 'Expected rows on later pages');
+  await checkVisiblePictures(ctx, pictures);
+  const shown = new Set(pictures.filter(({ card }) => !card.hidden).map(({ img }) => img.src));
+  const fetched = ctx.w.performance.getEntriesByType('resource').map(({ name }) => name);
+  for (const { img } of deferred)
+    ctx.check(
+      shown.has(img.src) || !fetched.includes(img.src),
+      `Picture of a later page fetched early: ${img.src}`,
+    );
+  ctx.check(
+    !fetched.some((url) => /\/viewer-|\.(?:glb|ktx2|wasm|world\.json)(?:\?|$)/u.test(url)),
+    'The list must not request the viewer or 3D files',
   );
+  return pictures;
 };
 
-const checkInitialPrebuiltThumbs = async (ctx, catalog) => {
-  const hrefs = new Map(catalog.map((e) => [e.id, e.thumbHref]));
-  const prebuilt = ctx.qa('[data-gallery-card]').flatMap((card) => {
-    const img = card.querySelector('img[data-thumb-src]');
-    const href = hrefs.get(card.dataset.galleryCard);
-    return img && href ? [{ card, img, href }] : [];
-  });
-  if (!prebuilt.length) return prebuilt;
-  const deferred = prebuilt.filter(({ card }) => card.hidden);
-  ctx.check(deferred.length > 0, 'Expected off-page prebuilt thumbnails');
-  await checkVisiblePrebuiltThumbs(ctx, prebuilt);
-  for (const { card, img, href } of deferred) {
-    const url = new ctx.w.URL(href, ctx.w.location.href).href;
-    ctx.check(
-      img.hidden && !img.hasAttribute('src') && img.dataset.thumbPng === href,
-      `Off-page thumbnail attached early: ${card.dataset.galleryCard}`,
-    );
-    ctx.check(
-      ctx.w.performance.getEntriesByName(url, 'resource').length === 0,
-      `Off-page thumbnail fetched early: ${url}`,
-    );
-  }
-  return prebuilt;
-};
-
-const checkPager = async (ctx, { total, pageSize, visibleCards, prebuilt }) => {
+const checkPager = async (ctx, { total, pageSize, visibleCards, pictures }) => {
   const { w, q, qa, check } = ctx;
   const pages = Math.ceil(total / pageSize);
   const current = () => q('[data-gallery-page][aria-current="page"]')?.dataset.galleryPage;
   check(!q('[data-gallery-pager]').hidden && current() === '1', 'Pager must start on page 1');
-  if (prebuilt.length) {
-    q('[data-gallery-page="2"]').click();
-    check(current() === '2' && visibleCards() === pageSize, 'Pager did not open page 2');
-    await checkVisiblePrebuiltThumbs(ctx, prebuilt);
-    const linked = new w.URL(w.location.href);
-    linked.searchParams.set('page', '3');
-    w.history.pushState(null, '', linked);
-    w.dispatchEvent(new w.PopStateEvent('popstate'));
-    check(
-      current() === '3' && visibleCards() === Math.min(pageSize, total - 2 * pageSize),
-      'Linked gallery page not restored',
-    );
-    await checkVisiblePrebuiltThumbs(ctx, prebuilt);
-  }
+  q('[data-gallery-page="2"]').click();
+  check(current() === '2' && visibleCards() === pageSize, 'Pager did not open page 2');
+  await checkVisiblePictures(ctx, pictures);
+  const linked = new w.URL(w.location.href);
+  linked.searchParams.set('page', '3');
+  w.history.pushState(null, '', linked);
+  w.dispatchEvent(new w.PopStateEvent('popstate'));
+  check(
+    current() === '3' && visibleCards() === Math.min(pageSize, total - 2 * pageSize),
+    'Linked gallery page not restored',
+  );
+  await checkVisiblePictures(ctx, pictures);
   q(`[data-gallery-page="${pages}"]`).click();
   check(
     current() === String(pages) &&
@@ -68,7 +61,7 @@ const checkPager = async (ctx, { total, pageSize, visibleCards, prebuilt }) => {
       w.location.search.includes(`page=${pages}`),
     'Pager did not open last page',
   );
-  await checkVisiblePrebuiltThumbs(ctx, prebuilt);
+  await checkVisiblePictures(ctx, pictures);
   q('[data-domain-tab="all"]').click();
   const search = q('[data-studio-search]');
   search.value = 'a';
@@ -107,13 +100,13 @@ const checkGalleryAndFilters = async (ctx) => {
     qa('[data-gallery-card]').filter((c) => !c.hidden && w.getComputedStyle(c).display !== 'none')
       .length;
   check(visibleCards() === onPage(total), 'Initial visible card count mismatch');
-  const prebuilt = await checkInitialPrebuiltThumbs(ctx, catalogData);
+  const pictures = await checkInitialPictures(ctx);
   for (const [domain, expected] of [...domainCounts, ['all', total]]) {
     q(`[data-domain-tab="${domain}"]`).click();
     check(visibleCards() === onPage(expected), `Card count mismatch for ${domain}`);
-    await checkVisiblePrebuiltThumbs(ctx, prebuilt);
+    await checkVisiblePictures(ctx, pictures);
   }
-  await checkPager(ctx, { total, pageSize, visibleCards, prebuilt });
+  await checkPager(ctx, { total, pageSize, visibleCards, pictures });
   const search = q('[data-studio-search]');
   search.value = 'zzzz_missing_asset';
   search.dispatchEvent(new w.Event('input', { bubbles: true }));
@@ -137,39 +130,39 @@ const checkGalleryAndFilters = async (ctx) => {
         loaded &&
         frame.contentWindow.location.pathname === '/test/studio-thumbnails' &&
         frame.contentDocument.readyState === 'complete',
-      'Prebuilt Studio fixture failed to load',
+      'Studio fixture failed to load',
     );
     const fixture = createContext(frame.contentWindow, frame.contentDocument);
     const catalog = JSON.parse(fixture.q('#asset-catalog-data').textContent);
-    const prebuiltFix = await checkInitialPrebuiltThumbs(fixture, catalog);
-    check(prebuiltFix.length === catalog.length, 'Fixture must use only prebuilt PNG thumbnails');
-    return { fixture, prebuilt: prebuiltFix, total: catalog.length };
+    const fixturePictures = await checkInitialPictures(fixture);
+    check(fixturePictures.length === catalog.length, 'Every fixture row needs a picture');
+    return { fixture, pictures: fixturePictures, total: catalog.length };
   };
   try {
     const initial = loadFixture('');
     document.body.append(frame);
     const fx = await initial;
-    const countVisible = () => fx.prebuilt.filter(({ card }) => !card.hidden).length;
+    const countVisible = () => fx.pictures.filter(({ card }) => !card.hidden).length;
     check(countVisible() === pageSize, 'Fixture must start on page 1');
     await checkPager(fx.fixture, {
       total: fx.total,
       pageSize,
       visibleCards: countVisible,
-      prebuilt: fx.prebuilt,
+      pictures: fx.pictures,
     });
     fx.fixture.q('[data-domain-tab="structure"]').click();
     check(countVisible() === pageSize, 'Filtered fixture must fill the first page');
-    await checkVisiblePrebuiltThumbs(fx.fixture, fx.prebuilt);
+    await checkVisiblePictures(fx.fixture, fx.pictures);
     const linked = await loadFixture('?page=2');
     check(
       linked.fixture.q('[data-gallery-page][aria-current="page"]').dataset.galleryPage === '2',
       'Direct page link did not initialize selected page',
     );
-    const linkedCards = linked.prebuilt.filter(({ card }) => !card.hidden);
+    const linkedCards = linked.pictures.filter(({ card }) => !card.hidden);
     check(
       linkedCards.length === pageSize &&
         linkedCards.every(({ card }, i) => card.dataset.galleryCard === `fixture-${pageSize + i}`),
-      'Direct page link activated wrong thumbnails',
+      'Direct page link shows the wrong rows',
     );
   } finally {
     frame.remove();
@@ -177,43 +170,28 @@ const checkGalleryAndFilters = async (ctx) => {
   return total;
 };
 
-const checkGalleryThumbnails = async ({ w, q, qa, until, check }) => {
-  for (const [domain, limit, requireThumbSrc] of [
-    ['all', 5, true],
-    ['structure', 3, true],
-    ['vfx', 3, true],
-    ['world', 3, true],
-    ['sprite', 2, false],
-    ['tile', 2, false],
-    ['sound', 2, false],
+const checkGalleryThumbnails = async ({ q, qa, until, check }) => {
+  const still = /^\/assets-previews\/[a-z-]+-thumb\.webp$/u;
+  for (const [domain, source] of [
+    ['model', still],
+    ['structure', still],
+    ['vfx', still],
+    ['world', still],
+    ['sprite', /^\/media\/catalog\/[a-z-]+\.png/u],
+    ['tile', /^\/media\/catalog\/[a-z-]+\.png/u],
+    ['sound', /^\/media\/catalog\/[a-z-]+\.svg/u],
   ]) {
-    if (domain !== 'all') q(`[data-domain-tab="${domain}"]`).click();
-    const cards = qa('[data-gallery-card]')
-      .filter((c) => !c.hidden && w.getComputedStyle(c).display !== 'none')
-      .slice(0, limit);
+    q(`[data-domain-tab="${domain}"]`).click();
+    const cards = qa('[data-gallery-card]').filter((card) => card.checkVisibility());
     check(cards.length > 0, `No visible gallery cards for ${domain}`);
     for (const card of cards) {
       card.scrollIntoView({ behavior: 'instant', block: 'center' });
       const img = card.querySelector('img');
-      check(img, `Card ${card.dataset.galleryCard} missing <img>`);
-      if (requireThumbSrc) {
-        check(
-          (img.dataset.thumbSrc || '').startsWith('/media/catalog/'),
-          `3D card ${card.dataset.galleryCard} missing data-thumb-src`,
-        );
-      }
+      check(source.test(img.getAttribute('src')), `Invalid img src: ${img.getAttribute('src')}`);
       await until(
-        () => Boolean(img.getAttribute('src')) && img.complete && img.naturalWidth > 0,
-        `Card ${card.dataset.galleryCard} thumbnail failed to load`,
+        () => img.complete && img.naturalWidth > 0,
+        `Card ${card.dataset.galleryCard} picture failed to load`,
         150,
-      );
-      const src = img.getAttribute('src') || '';
-      check(
-        requireThumbSrc
-          ? /^(?:\/media\/catalog\/|blob:|data:image\/png)/u.test(src) &&
-              !/\.svg(?:\?|$)/iu.test(src)
-          : src.startsWith('/media/catalog/'),
-        `Invalid img src on ${card.dataset.galleryCard}: ${src}`,
       );
     }
   }
@@ -231,11 +209,11 @@ const check2dStages = async ({ w, q, until, check }) => {
   nsSlider.dispatchEvent(new w.Event('input', { bubbles: true }));
   check(q('[data-nineslice-box]').style.width === '300px', '9-slice width slider failed');
   openCard(q, 'reed_mat');
-  await until(() => !q('[data-inspector-tile]').hidden, 'Reed mat 3x3 tile failed');
+  await until(() => !q('[data-inspector-tile]').hidden, 'Reed mat must start repeated');
   q('[data-2d-tile-toggle]').click();
   check(
     q('[data-inspector-tile]').hidden && !q('[data-inspector-sprite]').hidden,
-    'Tile 1x/3x3 toggle failed',
+    'Tile repeat toggle failed',
   );
 };
 
@@ -317,8 +295,8 @@ const checkAudioAndInspectorTabs = async (ctx) => {
 export const studioStageHelpers = {
   checkMenuSpace,
   openCard,
-  checkVisiblePrebuiltThumbs,
-  checkInitialPrebuiltThumbs,
+  checkVisiblePictures,
+  checkInitialPictures,
   checkPager,
   checkGalleryAndFilters,
   checkGalleryThumbnails,

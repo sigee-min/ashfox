@@ -1,11 +1,16 @@
-/* Obsidian 3-Column Documentation Portal (/docs/ & /ko/docs/) */
+/* Docs: navigation, article, and the sections of the page. */
+/* Long pages jump: while a page glides, the browser drops a click on another section. */
+html:has(.docs-shell) {
+  scroll-behavior: auto;
+}
+
 .docs-shell {
-  max-width: var(--max-width);
+  max-width: var(--page-width);
   margin: 0 auto;
-  padding: 36px clamp(20px, 3vw, 48px) 96px;
+  padding: 36px var(--gutter) 96px;
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr) 216px;
-  gap: 48px;
+  grid-template-columns: 232px minmax(0, 1fr) 208px;
+  gap: 40px;
   align-items: start;
 }
 
@@ -15,90 +20,106 @@
   top: calc(var(--header-height) + 28px);
   max-height: calc(100vh - var(--header-height) - 56px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+  scrollbar-color: var(--ink3) transparent;
 }
 
 .docs-search-trigger {
   width: 100%;
-  height: 36px;
-  padding: 0 13px;
-  margin-bottom: 22px;
-  border: 1px solid var(--line-strong);
-  border-radius: 9999px;
-  background: var(--bg-l1);
-  color: var(--text-3);
-  font-size: var(--text-sm);
+  height: 44px;
+  padding: 0 12px;
+  margin-bottom: 24px;
+  border: 1px solid var(--ink3);
+  background: var(--raised);
+  color: var(--ink2);
+  font-size: var(--type-ui);
   display: flex;
   align-items: center;
   justify-content: space-between;
   cursor: pointer;
-  transition:
-    color 160ms var(--ease-out),
-    border-color 160ms var(--ease-out),
-    background-color 160ms var(--ease-out);
+  transition: background-color var(--dur-fast) var(--ease-out);
 }
 
 .docs-search-trigger:hover {
-  color: var(--text-1);
-  border-color: rgba(255, 255, 255, 0.22);
-  background: var(--bg-l2);
+  background: var(--sunk);
+  color: var(--ink);
 }
 
 .docs-search-trigger kbd {
-  font-size: 11px;
-  color: var(--text-4);
+  font-size: var(--type-note);
 }
 
 .docs-nav section {
   margin-bottom: 24px;
 }
 
-.docs-nav h2 {
+.docs-nav p {
   margin: 0 0 8px 12px;
-  font-size: 0.72rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-4);
+  font-size: var(--type-ui);
+  font-weight: 700;
+  letter-spacing: 0;
 }
 
 .docs-nav a {
   display: block;
-  padding: 6px 12px;
-  border-radius: 8px;
-  font-size: var(--text-sm);
-  color: var(--text-3);
-  transition:
-    color 140ms var(--ease-out),
-    background-color 140ms var(--ease-out);
+  padding: 5px 12px;
+  font-size: 14px;
+  color: var(--ink2);
+  transition: background-color var(--dur-fast) var(--ease-out);
 }
 
 .docs-nav a:hover {
-  color: var(--text-1);
-  background: rgba(255, 255, 255, 0.04);
+  color: var(--ink);
+  background: var(--sunk);
 }
 
 .docs-nav a[aria-current='page'] {
-  color: var(--text-1);
-  background: var(--copper-soft);
-  box-shadow: inset 2px 0 0 var(--copper);
-  font-weight: 540;
+  color: var(--ink);
+  background: var(--sunk);
+  box-shadow: inset 4px 0 0 var(--sea);
+  font-weight: 640;
 }
 
 .docs-mobile-nav,
 .doc-mobile-toc {
   display: none;
-  margin-bottom: 18px;
-  border: 1px solid var(--line-strong);
-  border-radius: 14px;
-  background: var(--bg-l1);
-  padding: 10px 14px;
+  border: 1px solid var(--ink3);
+  background: var(--raised);
+}
+
+.docs-mobile-nav summary,
+.doc-mobile-toc summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: var(--type-ui);
+  font-weight: 640;
+  cursor: pointer;
+}
+
+.docs-mobile-nav summary::-webkit-details-marker,
+.doc-mobile-toc summary::-webkit-details-marker {
+  display: none;
+}
+
+.docs-mobile-nav summary::after,
+.doc-mobile-toc summary::after {
+  content: '';
+  border: 5px solid transparent;
+  border-top-color: currentColor;
+  border-bottom: 0;
+}
+
+.docs-mobile-nav[open] summary::after,
+.doc-mobile-toc[open] summary::after {
+  transform: rotate(180deg);
 }
 
 .doc-article {
   min-width: 0;
-  max-width: 740px;
 }
 
 .doc-breadcrumb {
@@ -107,133 +128,181 @@
   align-items: center;
   gap: 8px;
   margin-bottom: 18px;
-  font-size: var(--text-sm);
-  color: var(--text-4);
+  font-size: var(--type-ui);
+  color: var(--ink2);
+}
+
+.doc-breadcrumb a {
+  color: var(--sea);
 }
 
 .doc-breadcrumb a:hover {
-  color: var(--text-1);
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
-.translation-notice,
 .doc-article blockquote {
   margin: 22px 0;
   padding: 14px 18px;
-  border-left: 2px solid var(--copper);
-  border-radius: 0 var(--radius-inner) var(--radius-inner) 0;
-  background: var(--bg-l1);
-  font-size: var(--text-sm);
-  color: var(--text-2);
+  border-left: 4px solid var(--sea);
+  background: var(--raised);
+  color: var(--ink2);
 }
 
 .doc-article blockquote p {
   margin: 0;
-  font-size: var(--text-sm);
-}
-
-.doc-article h1,
-.doc-article h2,
-.doc-article h3 {
-  word-break: keep-all;
 }
 
 .doc-article h1 {
   margin: 0 0 22px;
-  font-size: clamp(2rem, 3.4vw, 2.75rem);
+  font-size: var(--type-h2);
+  font-weight: 720;
+  line-height: 1.12;
+}
+
+/* A finished asset, right under the title. The whole block opens it. */
+.doc-asset {
+  position: relative;
+  display: grid;
+  grid-template-columns: 264px minmax(0, 1fr);
+  margin: 28px 0;
+  border: 1px solid var(--line);
+  background: var(--raised);
+}
+
+.doc-asset:has(.doc-asset-open:hover) {
+  border-color: var(--ink3);
+}
+
+.doc-asset img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--navy);
+}
+
+.doc-asset img[data-preview='pixel'] {
+  padding: var(--space-3);
+  object-fit: contain;
+}
+
+.doc-asset > div {
+  align-self: center;
+  padding: var(--space-3) var(--space-4);
+}
+
+.doc-asset strong {
+  font-size: var(--type-h3);
+  font-weight: 680;
+}
+
+.doc-article .doc-asset p {
+  margin: var(--space-1) 0 12px;
+  line-height: 1.5;
+}
+
+.doc-article .doc-asset a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  margin-right: var(--space-4);
   font-weight: 640;
-  line-height: 1.05;
-  letter-spacing: -0.03em;
-  color: var(--text-1);
+}
+
+.doc-asset-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.doc-asset .section-link {
+  position: relative;
 }
 
 .doc-article h2 {
   margin: 48px 0 14px;
   padding-top: 24px;
-  border-top: 1px solid var(--line-soft);
-  font-size: 1.3rem;
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -0.025em;
-  color: var(--text-1);
+  border-top: 1px solid var(--line);
+  font-size: 24px;
+  font-weight: 720;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
 }
 
 .doc-article h3 {
   margin: 30px 0 10px;
-  font-size: 1.0625rem;
-  font-weight: 590;
-  letter-spacing: -0.015em;
-  color: var(--text-1);
+  font-size: var(--type-h3);
+  font-weight: 680;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
 }
 
 .doc-article p,
 .doc-article li {
-  font-size: 1.0625rem;
-  color: var(--text-2);
-  line-height: 1.65;
+  color: var(--ink2);
+  line-height: 1.7;
 }
 
 .doc-article code:not(pre code) {
-  padding: 2px 6px;
-  border-radius: 6px;
-  border: 1px solid var(--line-soft);
-  background: var(--bg-l2);
-  color: var(--text-1);
-  font-size: 0.875em;
+  padding: 2px 5px;
+  background: var(--sunk);
+  color: var(--ink);
+  font-size: max(0.875em, 13px);
   overflow-wrap: anywhere;
 }
 
-.doc-article a:not(.copy-code) {
-  color: var(--copper);
+.doc-article a:not([data-toc] a) {
+  color: var(--sea);
   text-decoration: underline;
-  text-decoration-color: rgba(230, 154, 67, 0.38);
+  text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
 
-.doc-article a:not(.copy-code):hover {
-  text-decoration-color: var(--copper);
+.doc-article a:not([data-toc] a):hover {
+  text-decoration-thickness: 2px;
 }
 
+/* The code scrolls under its bar, so the name and Copy stay in place. */
 .doc-article pre {
   position: relative;
   margin: 22px 0;
-  padding: 46px 18px 16px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-inner);
-  background: var(--bg-l1);
-  overflow-x: auto;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
-  font-size: var(--text-sm);
-  line-height: 1.62;
+  padding-top: 38px;
+  border: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 1.7;
   font-variant-numeric: tabular-nums;
 }
 
-.doc-article pre::before {
-  content: '';
-  position: absolute;
-  top: 38px;
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: var(--line-soft);
-  pointer-events: none;
+.doc-article pre code {
+  display: block;
+  padding: 12px 18px 16px;
+  overflow-x: auto;
+  border-top: 1px solid var(--line);
+  scrollbar-width: thin;
+  scrollbar-color: var(--ink3) transparent;
+}
+
+.doc-article pre code:focus-visible {
+  outline-offset: -3px;
+}
+
+/* A command or a prompt is read as one line of text, so it wraps. */
+.doc-article pre code:is(.language-sh, .language-text) {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .code-lang {
   position: absolute;
-  top: 9px;
-  left: 14px;
-  padding: 2px 9px;
-  border-radius: 9999px;
-  border: 1px solid var(--line-soft);
-  background: var(--bg-l2);
-  color: var(--text-3);
-  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
-  font-size: 11px;
+  top: 0;
+  left: 18px;
+  color: var(--ink2);
+  font-family: var(--font-sans);
+  font-size: var(--type-note);
   font-weight: 560;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  line-height: 1.35;
+  line-height: 38px;
   pointer-events: none;
 }
 
@@ -247,26 +316,23 @@
 
 .copy-code {
   position: absolute;
-  top: 8px;
-  right: 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: 9999px;
-  padding: 3px 11px;
-  background: var(--bg-l2);
-  color: var(--text-2);
-  font-size: 11.5px;
-  font-weight: 510;
+  top: 0;
+  right: 0;
+  height: 38px;
+  padding: 0 18px;
+  border: 0;
+  background: transparent;
+  color: var(--ink2);
+  font-family: var(--font-sans);
+  font-size: var(--type-note);
+  font-weight: 600;
   cursor: pointer;
-  transition:
-    color 160ms var(--ease-out),
-    border-color 160ms var(--ease-out),
-    background-color 160ms var(--ease-out);
+  transition: background-color var(--dur-fast) var(--ease-out);
 }
 
 .copy-code:hover {
-  color: var(--text-1);
-  border-color: var(--copper-line);
-  background: var(--bg-l3);
+  background: var(--raised);
+  color: var(--ink);
 }
 
 .doc-table-scroll {
@@ -277,7 +343,7 @@
 .doc-article table {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--text-sm);
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -285,19 +351,33 @@
 .doc-article td {
   text-align: left;
   padding: 11px 14px;
-  border-bottom: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line);
 }
 
 .doc-article th {
-  color: var(--text-1);
-  font-weight: 590;
-  border-bottom-color: var(--line-strong);
+  font-weight: 680;
+  border-bottom: 2px solid var(--ink);
+}
+
+/* Names stay whole. Every other column may break its values, but keeps a readable width; when
+   the columns no longer fit, the table scrolls in its own frame. */
+.doc-article :is(th, td) {
+  min-width: 88px;
+  vertical-align: top;
+}
+
+.doc-article :is(td:nth-child(n + 2):has(code), td:last-child) {
+  min-width: 152px;
+}
+
+.doc-article td:first-child code {
+  overflow-wrap: normal;
 }
 
 .doc-pagination {
   margin-top: 52px;
   padding-top: 28px;
-  border-top: 1px solid var(--line-soft);
+  border-top: 1px solid var(--line);
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 16px;
@@ -306,108 +386,151 @@
 .doc-pagination a {
   display: block;
   padding: 16px 18px;
-  border: 1px solid var(--line-strong);
-  border-radius: 16px;
-  background: var(--bg-l1);
-  transition:
-    border-color 160ms var(--ease-out),
-    transform 180ms var(--ease-out);
+  border: 1px solid var(--line);
+  background: var(--raised);
+  transition: background-color var(--dur-fast) var(--ease-out);
 }
 
 .doc-pagination a:hover {
-  border-color: var(--copper-line);
-  transform: translateY(-1px);
+  background: var(--sunk);
 }
 
 .doc-pagination span {
   display: block;
-  font-size: var(--text-sm);
-  color: var(--text-4);
+  font-size: var(--type-ui);
+  color: var(--ink2);
 }
 
 .doc-pagination strong {
   display: block;
   margin-top: 4px;
-  font-size: var(--text-body);
-  font-weight: 560;
-  color: var(--text-1);
+  font-weight: 640;
+  color: var(--sea);
 }
 
 .doc-end {
   margin-top: 24px;
   padding: 16px 0 0;
-  border-top: 1px solid var(--line-soft);
+  border-top: 1px solid var(--line);
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 12px;
-  font-size: var(--text-sm);
-  color: var(--text-3);
+  font-size: var(--type-ui);
+  color: var(--ink2);
 }
 
 .doc-end a {
-  color: var(--copper);
+  font-weight: 640;
+  color: var(--sea);
 }
 
 .page-toc p {
   margin: 0 0 12px;
-  font-size: 0.72rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-4);
+  font-size: var(--type-ui);
+  font-weight: 700;
 }
 
-.page-toc a {
+[data-toc] a {
   display: block;
   padding: 5px 0 5px 12px;
-  border-left: 2px solid transparent;
-  font-size: var(--text-sm);
-  color: var(--text-3);
-  transition:
-    color 140ms var(--ease-out),
-    border-color 140ms var(--ease-out);
+  border-left: 4px solid transparent;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--ink2);
 }
 
-.page-toc a.toc-level-3 {
-  padding-left: 22px;
+[data-toc] a.toc-level-3 {
+  padding-left: 24px;
 }
 
-.page-toc a:hover,
-.page-toc a[aria-current='true'] {
-  color: var(--text-1);
-  border-left-color: var(--copper);
+[data-toc] a.toc-level-4 {
+  padding-left: 36px;
+}
+
+[data-toc] a:hover {
+  background: var(--sunk);
+  color: var(--ink);
+}
+
+[data-toc] a[aria-current='true'] {
+  border-left-color: var(--sea);
+  font-weight: 640;
+  color: var(--ink);
+}
+
+.toc-find {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  padding-bottom: 12px;
+  background: var(--paper);
+}
+
+.toc-find input {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--ink3);
+  border-radius: 0;
+  background: var(--raised);
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.toc-find input:focus-visible {
+  outline-offset: -3px;
+}
+
+.toc-find input::placeholder {
+  color: var(--ink3);
+  opacity: 1;
+}
+
+.toc-find span {
+  display: block;
+  color: var(--ink2);
+  font-size: var(--type-note);
+}
+
+::highlight(docs-find) {
+  background: var(--fox);
+  color: var(--fox-ink);
 }
 
 .docs-search-dialog {
   width: min(560px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
   padding: 0;
-  border: 1px solid var(--line-strong);
-  border-radius: 20px;
-  background: rgba(17, 17, 20, 0.92);
-  backdrop-filter: saturate(180%) blur(24px);
-  -webkit-backdrop-filter: saturate(180%) blur(24px);
-  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.78);
-  color: var(--text-1);
+  border: 1px solid var(--ink3);
+  background: var(--raised);
+  color: var(--ink);
   overflow-x: hidden;
   overflow-y: auto;
 }
 
 .docs-search-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.76);
-  backdrop-filter: blur(6px);
+  background: color-mix(in srgb, var(--navy) 72%, transparent);
 }
 
 .docs-search-dialog input {
   width: 100%;
   padding: 16px 20px;
   border: 0;
-  border-bottom: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line);
   background: transparent;
-  color: var(--text-1);
-  font-size: var(--text-body);
-  outline: none;
+  color: var(--ink);
+  font-size: 18px;
+}
+
+.docs-search-dialog input:focus-visible {
+  outline-offset: -3px;
+}
+
+.docs-search-dialog input::placeholder {
+  color: var(--ink3);
+  opacity: 1;
 }
 
 .docs-search-results {
@@ -419,22 +542,36 @@
 .docs-search-results a {
   display: block;
   padding: 10px 14px;
-  border-radius: 10px;
 }
 
+.docs-search-results button {
+  display: block;
+  height: 44px;
+  margin-top: 8px;
+  padding: 0 20px;
+  border: 1px solid var(--ink3);
+  background: var(--raised);
+  color: var(--ink);
+}
+
+.docs-search-results button:hover,
 .docs-search-results a:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--sunk);
 }
 
 .docs-search-results strong {
   display: block;
-  font-size: var(--text-sm);
-  color: var(--text-1);
+  font-weight: 640;
+  color: var(--sea);
 }
 
 .docs-search-results span {
-  font-size: var(--text-sm);
-  color: var(--text-4);
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 14px;
+  color: var(--ink2);
 }
 
 @media (max-width: 1060px) {
@@ -442,36 +579,140 @@
     grid-template-columns: 232px minmax(0, 1fr);
     gap: 32px;
   }
+
   .page-toc {
     display: none;
   }
+
+  /* The sections stay at hand on a long page, over the article when they are open. */
   .doc-mobile-toc {
+    position: sticky;
+    z-index: 2;
+    top: calc(var(--header-height) + var(--space-2));
     display: block;
+    margin-bottom: 24px;
+    box-shadow: 0 calc(-1 * var(--space-2)) 0 var(--paper);
+  }
+
+  /* Both menus open over the article, so opening one never moves the text. */
+  .doc-mobile-toc nav,
+  .docs-mobile-nav .docs-nav {
+    position: absolute;
+    top: 100%;
+    right: -1px;
+    left: -1px;
+    max-height: calc(100svh - var(--header-height) - 160px);
+    padding: 12px 12px var(--space-2);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--ink3);
+    background: var(--raised);
+  }
+
+  .doc-mobile-toc .toc-find {
+    top: -12px;
+    margin-top: -12px;
+    padding-top: 12px;
+    background: var(--raised);
+  }
+
+  .doc-article [id] {
+    scroll-margin-top: 44px;
   }
 }
 
 @media (max-width: 780px) {
   .docs-shell {
-    grid-template-columns: 1fr;
-    padding: 24px 16px 64px;
-    gap: 0;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 20px var(--gutter) 64px;
+    gap: 20px;
   }
-  .docs-sidebar {
+
+  .docs-sidebar,
+  .docs-search-trigger kbd {
     display: none;
   }
+
   .docs-navigation {
-    position: static;
+    position: relative;
+    z-index: 3;
+    top: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
     max-height: none;
     overflow: visible;
   }
+
   .docs-search-trigger {
-    min-height: 44px;
-    margin-bottom: 12px;
+    flex: 1 1 128px;
+    width: auto;
+    margin: 0;
   }
+
   .docs-mobile-nav {
     display: block;
+    flex: 1 1 auto;
   }
+
+  .docs-mobile-nav .docs-nav {
+    top: calc(100% - 1px);
+    right: 0;
+    left: 0;
+    padding: 12px 0;
+  }
+
+  .doc-article :is(td:nth-child(n + 2):has(code), td:last-child) {
+    min-width: 184px;
+  }
+
+  .docs-nav a,
+  [data-toc] a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .toc-find input,
+  .copy-code {
+    height: 44px;
+  }
+
+  .doc-article pre {
+    padding-top: 44px;
+  }
+
+  .code-lang {
+    line-height: 44px;
+  }
+
+  .doc-article .doc-asset a,
+  .doc-breadcrumb a,
+  .doc-end a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .doc-breadcrumb {
+    margin-bottom: 8px;
+  }
+
   .doc-pagination {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .doc-asset {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .doc-asset img[data-preview='pixel'] {
+    height: 200px;
+  }
+
+  .doc-asset img[data-preview='wave'] {
+    height: 140px;
   }
 }

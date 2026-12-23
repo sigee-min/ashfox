@@ -17,6 +17,7 @@ const { buildCliSnippet, catalogFilePath } = await importRepo(
 );
 const { is3dDomain } = await importRepo('apps/site/src/studio/state.js');
 const { highlightAshfox } = await importRepo('apps/site/src/studio/highlight.js');
+const { ARTICLE_ASSETS, GUIDE_ROUTES } = await importRepo('apps/site/src/studio/guides.js');
 const { ASHFOX_LANGUAGE_KEYWORDS, renderWaveformSvg } = require('@ashfox/internal-contracts');
 const { ASSET_CATALOG } = require(path.join(repoRoot, 'scripts/landing/catalog.js'));
 const { DOMAIN_IDS } = require(path.join(repoRoot, 'scripts/landing/domains.js'));
@@ -117,5 +118,11 @@ for (const kw of ['world', 'terrain', 'settlement', 'hooks', 'skeleton']) {
       highlightAshfox(kw).includes(`<span class="tok-kw">${kw}</span>`),
   );
 }
+
+// 3. Every kind leads to a published guide, and every guide with a picture to an asset.
+const guide = (route) => existsSync(path.join(siteRoot, 'dist/docs', route, 'index.html'));
+for (const domain of domains) assert.ok(guide(GUIDE_ROUTES[domain]), domain);
+for (const [route, id] of Object.entries(ARTICLE_ASSETS))
+  assert.ok(guide(route) && builtCatalog.some((entry) => entry.id === id), `${route} ${id}`);
 
 console.log('studio tests passed');

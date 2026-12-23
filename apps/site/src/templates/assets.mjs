@@ -1,337 +1,280 @@
 import { escapeHtml } from '@ashfox/internal-contracts';
-import { formatThumbAttrs } from '../../../../scripts/landing/viewer/thumbSpec.js';
 import { defaultLocale, localeRegistry } from '../locales.mjs';
 import { siteMessages } from '../messages.mjs';
+import { entryFacts, entryName } from '../studio/facts.js';
 import { PAGE_SIZE } from '../studio/pagination.js';
-import { NINE_SLICE_PREVIEW_BOUNDS } from '../studio/spriteLayout.js';
+import { previewHref, PREVIEW_SIZES } from '../studio/previews.js';
+import { NINE_SLICE_PREVIEW_BOUNDS, ZOOM_STEPS } from '../studio/spriteLayout.js';
 import { pageShell } from './shell.mjs';
 import { galleryDomain } from '../../../../scripts/landing/domains.js';
 import { DOMAINS } from '../studio/state.js';
 
-const domainLabel = (t, id) => t(id === 'all' ? 'studioAll' : galleryDomain(id).label);
+const WAVE_SIZE = [480, 160];
 
-const entryText = (entry, field, lang) =>
-  escapeHtml(entry[field]?.[lang] || entry[field]?.en || '');
-
-const renderThumbImg = (entry, lang) => {
+/** Every list picture is a file that already exists: a still, the sprite itself, or the waveform. */
+const listPicture = (entry) => {
   const { preview } = galleryDomain(entry.domain);
-  const is3d = preview === '3d';
-  const src = entry.thumbHref || (is3d ? '' : entry.outputHref);
-  if (!src && !is3d) return `<span class="thumb-fallback">${escapeHtml(entry.domain)}</span>`;
-  const alt = entryText(entry, 'name', lang) || escapeHtml(entry.id);
-  const srcAttr = !src
-    ? ' data-thumb-pending="true"'
-    : is3d
-      ? ` data-thumb-png="${escapeHtml(src)}" hidden`
-      : ` src="${escapeHtml(src)}" loading="lazy"`;
-  const filter = entry.meta?.spriteFilter === 'nearest' ? ' data-filter="nearest"' : '';
-  const attrs3d = is3d ? formatThumbAttrs(entry, escapeHtml) : '';
-  return `<img class="thumb-${preview}"${filter}${srcAttr} alt="${alt}"${attrs3d}>`;
+  if (preview === '3d')
+    return {
+      preview,
+      src: previewHref(entry, 'thumb'),
+      size: PREVIEW_SIZES.thumb,
+    };
+  if (preview === 'wave') return { preview, src: entry.thumbHref, size: WAVE_SIZE };
+  return {
+    preview,
+    src: entry.outputHref,
+    size: [entry.meta.width, entry.meta.height],
+  };
 };
 
-const projectGallery = (catalog, t, lang) => {
-  const counts = new Map([['all', catalog.length]]);
-  const cards = catalog.map((entry, index) => {
-    counts.set(entry.domain, (counts.get(entry.domain) || 0) + 1);
-    const title = entryText(entry, 'name', lang) || escapeHtml(entry.id);
-    const specs = entryText(entry, 'specs', lang);
-    const hidden = index >= PAGE_SIZE ? ' hidden' : '';
-    return `<button type="button" class="asset-card" data-gallery-card="${escapeHtml(entry.id)}" data-domain="${escapeHtml(entry.domain)}" title="${specs}"${hidden}><span class="asset-card-media">${renderThumbImg(entry, lang)}</span><span class="asset-card-body"><strong>${title}</strong><span class="asset-card-kicker">${domainLabel(t, entry.domain)}</span></span></button>`;
-  });
-  const tabs = DOMAINS.map(
-    (id, index) =>
-      `<button type="button" class="studio-chip" data-domain-tab="${id}" aria-pressed="${String(index === 0)}">${domainLabel(t, id)} <span class="tab-count">${counts.get(id) || 0}</span></button>`,
-  ).join('');
-  return { tabs, cards: cards.join('') };
+const renderCard = (entry, index, messages, locale) => {
+  const { preview, src, size } = listPicture(entry);
+  const hidden = index >= PAGE_SIZE ? ' hidden' : '';
+  return `<li${hidden}><a class="asset-row" data-gallery-card="${escapeHtml(entry.id)}" href="${locale.prefix}/assets/?asset=${encodeURIComponent(entry.id)}"${hidden}>
+          <span class="asset-row-picture" data-preview="${preview}"><img src="${escapeHtml(src)}" width="${size[0]}" height="${size[1]}" alt="" loading="lazy" decoding="async"></span>
+          <span class="asset-row-text"><strong>${escapeHtml(entryName(entry, locale.code))}</strong><span>${escapeHtml(entryFacts(entry, messages)[0])}</span></span>
+        </a></li>`;
 };
 
-const segmented = (label, attr, options, active, groupAttrs = '') =>
-  `<div class="segmented-strip" role="group" aria-label="${label}"${groupAttrs}>${options
-    .map(
-      ([value, text]) =>
-        `<button type="button" ${attr}="${value}"${active === undefined ? '' : ` aria-pressed="${String(value === active)}"`}>${text}</button>`,
-    )
-    .join('')}</div>`;
+const renderKinds = (catalog, t) =>
+  DOMAINS.map((id, index) => {
+    const count = id === 'all' ? catalog.length : catalog.filter((e) => e.domain === id).length;
+    const label = t(id === 'all' ? 'studioAll' : galleryDomain(id).label);
+    return `<button type="button" class="kind" data-domain-tab="${id}" aria-pressed="${String(index === 0)}">${label} <span>${count}</span></button>`;
+  }).join('');
 
-const render3dStage = (t) => `
-      <div class="studio-3d" data-stage-3d hidden>
-        <div class="studio-3d-host" data-inspector-3d></div>
-        <div class="studio-loading" data-stage-loading hidden>
-          <span class="studio-spinner" aria-hidden="true"></span>
-          <div class="studio-loading-track"><div class="studio-loading-fill" data-stage-progress></div></div>
-          <span>${t('stageLoading')}</span>
+const renderLibrary = (t, messages, catalog, locale) => `
+      <section class="library" data-studio-gallery aria-labelledby="studio-title">
+        <div class="library-head">
+          <h1 class="studio-title" id="studio-title">${t('studioTitle')} <span class="studio-count" role="status" data-catalog-count>${catalog.length} ${t('studioCountLabel')}</span></h1>
+          <label class="studio-search">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 2h9v9H2zM11 11l3 3" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+            <input type="search" data-studio-search placeholder="${t('studioSearchPlaceholder')}" aria-label="${t('studioSearchPlaceholder')}"><kbd aria-hidden="true">/</kbd>
+          </label>
+          <div class="kinds" role="group" aria-label="${t('studioFilterLabel')}">${renderKinds(catalog, t)}</div>
+          <label class="field" data-genre-wrap hidden>${t('studioGenreLabel')}<select data-genre-select></select></label>
         </div>
-        <div class="hud-top" data-hud-3d>
-          <div class="hud-pill">
-            <button type="button" data-hud-wireframe aria-pressed="false" title="W">${t('hudWireframe')}</button>
-            <button type="button" data-hud-grid aria-pressed="true" title="G">${t('hudGrid')}</button>
-            <button type="button" data-hud-rotate aria-pressed="false">${t('hudRotate')}</button>
-          </div>
-          <details class="hud-menu" data-hud-menu>
-            <summary>${t('hudView')}</summary>
-            <div class="hud-menu-panel">
-              <span class="hud-menu-label">${t('hudBackdrop')}</span>
-              ${segmented(
-                t('hudBackdrop'),
-                'data-hud-backdrop',
-                [
-                  ['obsidian', t('backdropObsidian')],
-                  ['slate', t('backdropSlate')],
-                  ['light', t('backdropLight')],
-                ],
-                'obsidian',
-              )}
-              <span class="hud-menu-label">${t('hudCamera')}</span>
-              ${segmented(
-                t('hudCamera'),
-                'data-hud-cam-mode',
-                [
-                  ['orbit', t('camModeOrbit')],
-                  ['fly', t('camModeFly')],
-                ],
-                'orbit',
-              )}
-              ${segmented(t('hudCamera'), 'data-hud-cam', [
-                ['iso', t('camIso')],
-                ['front', t('camFront')],
-                ['side', t('camSide')],
-                ['top', t('camTop')],
-                ['reset', t('camReset')],
-              ])}
-              <div class="hud-menu-lod" data-hud-lod-wrap hidden>
-                <span class="hud-menu-label">${t('hudLod')}</span>
-                ${segmented(
-                  t('hudLod'),
-                  'data-hud-lod',
-                  [
-                    ['auto', t('lodAuto')],
-                    ['LOD0', '0'],
-                    ['LOD1', '1'],
-                    ['LOD2', '2'],
-                  ],
-                  'auto',
-                )}
-              </div>
-            </div>
-          </details>
-          <button type="button" class="hud-icon" data-hud-fullscreen title="${t('hudFullscreen')} (F)" aria-label="${t('hudFullscreen')}">⤢</button>
+        <ul class="asset-list" data-studio-gallery-grid>${catalog.map((entry, index) => renderCard(entry, index, messages, locale)).join('')}</ul>
+        <div class="studio-empty" data-gallery-empty hidden>
+          <h2>${t('studioEmptyTitle')}</h2><p>${t('studioEmptyBody')}</p>
+          <button type="button" class="button button-ghost" data-gallery-reset>${t('studioResetFilters')}</button>
         </div>
-        <span class="hud-tris" data-hud-tris hidden></span>
-        <div class="spectator-hud" data-spectator-hud hidden>
-          <span class="spectator-badge" data-spectator-lock-hint>${t('spectatorClickHint')}</span>
-          <span class="spectator-speed" data-spectator-speed>1.0x</span>
-          <span class="spectator-keys">${t('spectatorControlsHint')}</span>
-        </div>
-        <div class="motion-bar" data-motion-bar hidden>
-          <button type="button" class="motion-play" data-motion-play aria-pressed="true">⏸ ${t('motionPause')}</button>
-          <div class="motion-clips" data-motion-clips></div>
-          <input class="motion-scrub" type="range" min="0" max="1000" value="0" data-motion-scrub aria-label="${t('motionTimeline')}">
-          ${segmented(
-            t('motionSpeed'),
-            'data-motion-speed',
-            [
-              ['0.5', '0.5x'],
-              ['1', '1x'],
-              ['2', '2x'],
-            ],
-            '1',
-          )}
-          <button type="button" class="motion-play" data-vfx-replay hidden>↻ ${t('motionReplay')}</button>
-        </div>
-      </div>`;
+        <nav class="studio-pager" data-gallery-pager aria-label="${t('studioPagerLabel')}"></nav>
+      </section>`;
 
-const render2dStage = (t) => {
-  const { width, height } = NINE_SLICE_PREVIEW_BOUNDS;
+const field = (label, attr, options) =>
+  `<label class="field">${label}<select ${attr}>${options.map(([value, text]) => `<option value="${value}">${text}</option>`).join('')}</select></label>`;
+
+const toggle = (label, attrs) =>
+  `<button type="button" class="tool" ${attrs} aria-pressed="false">${label}</button>`;
+
+const renderStageViews = (t) => {
+  const keys = [
+    ['W A S D', t('flyMove')],
+    ['Space / Shift', t('flyUpDown')],
+    [t('flyWheel'), t('flySpeed')],
+    ['R', t('flyReset')],
+    ['Esc', t('flyRelease')],
+  ];
   return `
-      <div class="studio-2d" data-stage-2d data-backdrop="checker" hidden>
-        <div class="hud-top">
-          ${segmented(
-            t('hudBackdrop'),
-            'data-2d-backdrop',
-            [
-              ['checker', t('backdropChecker')],
-              ['obsidian', t('backdropObsidian')],
-              ['light', t('backdropLight')],
-            ],
-            'checker',
-          )}
-          ${segmented(
-            t('pixelZoom'),
-            'data-2d-zoom',
-            [
-              ['1', '1x'],
-              ['4', '4x'],
-              ['8', '8x'],
-            ],
-            '4',
-            ' data-2d-canvas-controls hidden',
-          )}
-          <div class="hud-pill" data-2d-canvas-controls hidden>
-            <button type="button" data-2d-grid aria-pressed="false">${t('pixelGrid')}</button>
-            <button type="button" data-2d-tile-toggle aria-pressed="true" hidden>${t('studioToggleTile')}</button>
-          </div>
-        </div>
-        <div class="studio-2d-viewport">
-          <div class="studio-2d-canvas" data-2d-canvas-wrap>
-            <img class="inspector-sprite-preview" data-inspector-sprite hidden alt="">
-            <div class="inspector-tile-grid" data-inspector-tile hidden></div>
-          </div>
-          <div class="nineslice-stage" data-nineslice-stage hidden>
-            <div class="nineslice-viewport">
-              <div class="nineslice-box" data-nineslice-box>
-                <span class="nineslice-caption">${t('nineSliceLabel')}</span>
-                <button type="button" class="nineslice-handle" data-nineslice-handle aria-label="${t('nineSliceLabel')}"></button>
-              </div>
+          <div class="studio-3d" data-stage-3d hidden>
+            <img class="stage-poster" data-stage-poster width="${PREVIEW_SIZES.poster[0]}" height="${PREVIEW_SIZES.poster[1]}" alt="">
+            <div class="studio-3d-host" data-inspector-3d role="group" aria-labelledby="inspector-title"></div>
+            <div class="fly-hint" data-spectator-hud hidden>
+              <strong>${t('flyTitle')}</strong>
+              <dl>${keys.map(([key, text]) => `<div><dt><kbd>${key}</kbd></dt><dd>${text}</dd></div>`).join('')}</dl>
             </div>
-            <div class="nineslice-toolbar">
-              <label>${t('nineSliceWidth')} <input type="range" min="${width.min}" max="${width.max}" value="${width.defaultValue}" data-nineslice-width></label>
-              <label>${t('nineSliceHeight')} <input type="range" min="${height.min}" max="${height.max}" value="${height.defaultValue}" data-nineslice-height></label>
-              <span class="nineslice-meta" data-nineslice-size>${width.defaultValue} × ${height.defaultValue}px</span>
-              <span class="nineslice-meta">${t('nineSliceInsets')} <strong data-nineslice-insets></strong></span>
+            <span class="stage-caption" data-hud-tris hidden></span>
+            <div class="studio-loading" data-stage-loading role="progressbar" aria-label="${t('stageLoading')}" hidden>
+              <span>${t('stageLoading')}</span>
+              <div class="studio-loading-track"><div class="studio-loading-fill" data-stage-progress></div></div>
+            </div>
+            <p class="stage-error" role="status" data-stage-error hidden>${t('viewerUnavailable')}</p>
+            <button type="button" class="button button-ghost stage-retry" data-stage-retry hidden>${t('retry')}</button>
+          </div>
+          <div class="studio-2d" data-stage-2d data-backdrop="checker" hidden>
+            <div class="studio-2d-canvas" data-2d-canvas-wrap>
+              <img class="inspector-sprite-preview" data-inspector-sprite hidden alt="">
+              <div class="inspector-tile-grid" data-inspector-tile role="img" aria-labelledby="inspector-title" hidden></div>
+            </div>
+            <div class="nineslice-box" data-nineslice-stage data-nineslice-box hidden>
+              <button type="button" class="nineslice-handle" data-nineslice-handle aria-label="${t('nineSliceLabel')}"></button>
             </div>
           </div>
-          <div class="crosshair-stage" data-crosshair-stage hidden>
-            ${segmented(
-              t('hudBackdrop'),
-              'data-crosshair-bg',
-              [
-                ['dark', t('crosshairDark')],
-                ['light', t('crosshairLight')],
-                ['hud', t('crosshairHud')],
-              ],
-              'hud',
-            )}
-            <div class="crosshair-preview" data-crosshair-preview data-crosshair-theme="hud"><img data-crosshair-img alt=""></div>
+          <div class="studio-audio" data-stage-audio hidden>
+            <canvas class="audio-wave-canvas" data-audio-canvas width="720" height="240" role="img" aria-label="${t('waveAlt')}"></canvas>
+            <audio data-studio-audio preload="none" hidden></audio>
           </div>
-        </div>
-      </div>`;
+          <button type="button" class="button button-primary stage-open" data-stage-open hidden></button>`;
 };
 
-const renderAudioStage = (t) => `
-      <div class="studio-audio" data-stage-audio hidden>
-        <div class="audio-card">
-          <canvas class="audio-wave-canvas" data-audio-canvas width="720" height="200" aria-label="${t('waveAlt')}"></canvas>
-          <audio data-studio-audio preload="none" hidden></audio>
-          <div class="audio-controls">
-            <button type="button" class="button button-primary" data-audio-play aria-pressed="false">▶ ${t('motionPlay')}</button>
-            <button type="button" class="button button-ghost" data-audio-loop aria-pressed="false">${t('audioLoop')}</button>
-            <div class="segmented-strip" data-audio-variants hidden>
-              <button type="button" data-audio-variant="base" aria-pressed="true">${t('audioBase')}</button>
-              <button type="button" data-audio-variant="alternate" aria-pressed="false">${t('audioAlt')}</button>
+const renderPlayback = (t) => `
+            <div class="bar-line" data-motion-bar hidden>
+              <button type="button" class="tool tool-play" data-motion-play aria-pressed="false"></button>
+              ${field(t('motionClip'), 'data-motion-clip', [])}
+              ${field(t('motionSpeed'), 'data-motion-speed', [
+                ['0.5', '0.5×'],
+                ['1', '1×'],
+                ['2', '2×'],
+              ])}
+              <input type="range" min="0" max="1000" value="0" data-motion-scrub aria-label="${t('motionTimeline')}">
+              <span class="bar-time" data-motion-time></span>
             </div>
-            <span class="audio-time" data-audio-time>0:00 / 0:00</span>
-          </div>
-        </div>
-      </div>`;
+            <div class="bar-line" data-audio-bar hidden>
+              <button type="button" class="tool tool-play" data-audio-play aria-pressed="false"></button>
+              ${toggle(t('audioLoop'), 'data-audio-loop')}
+              <div class="segmented-strip" role="group" aria-label="${t('audioVariant')}" data-audio-variants hidden>
+                <button type="button" data-audio-variant="base" aria-pressed="true">${t('audioBase')}</button>
+                <button type="button" data-audio-variant="alternate" aria-pressed="false">${t('audioAlt')}</button>
+              </div>
+              <input type="range" min="0" max="1000" value="0" data-audio-seek aria-label="${t('motionTimeline')}">
+              <span class="bar-time" data-audio-time></span>
+            </div>`;
 
-const renderInspector = (t, initial, lang) => `
-      <aside class="studio-panel" data-studio-inspector>
-        <p class="studio-announce" role="status" aria-live="polite" data-inspector-announce></p>
-        <div class="panel-head">
-          <h2 id="inspector-title" data-inspector-title>${entryText(initial, 'name', lang)}</h2>
-          <p class="panel-specs" data-inspector-specs>${entryText(initial, 'specs', lang)}</p>
-          <p class="panel-summary" data-inspector-summary>${entryText(initial, 'summary', lang)}</p>
-          <div class="inspector-actions">
-            ${
-              initial.domain === 'world'
-                ? `<a class="button button-primary" data-inspector-download role="button" tabindex="0" data-world-delivery="${escapeHtml(initial.deliveryHref || '')}">${t('studioDownload')} ↓</a>`
-                : `<a class="button button-primary" data-inspector-download href="${escapeHtml(initial.downloadHref || '')}" download>${t('studioDownload')} ↓</a>`
-            }
-            <button type="button" class="button button-ghost" data-copy-asset-prompt>${t('studioCopyPrompt')}</button>
+const renderViewControls = (t) => {
+  const { width, height } = NINE_SLICE_PREVIEW_BOUNDS;
+  const fullscreen = `<button type="button" class="tool tool-end" data-hud-fullscreen title="F">${t('hudFullscreen')}</button>`;
+  const slider = (label, axis, { min, max, defaultValue }) =>
+    `<label class="field">${label}<input type="range" min="${min}" max="${max}" value="${defaultValue}" data-nineslice-${axis}></label>`;
+  return `
+            <div class="bar-line" data-hud-3d hidden>
+              <label class="field"><select data-hud-cam aria-label="${t('hudView')}">
+                <option value="" selected hidden>${t('hudView')}</option>
+                ${[
+                  ['iso', 'camIso'],
+                  ['front', 'camFront'],
+                  ['side', 'camSide'],
+                  ['top', 'camTop'],
+                  ['reset', 'camReset'],
+                ]
+                  .map(([value, key]) => `<option value="${value}">${t(key)}</option>`)
+                  .join('')}
+              </select></label>
+              ${toggle(t('camModeFly'), 'data-hud-fly')}
+              ${toggle(t('hudRotate'), 'data-hud-rotate')}
+              ${toggle(t('hudGrid'), 'data-hud-grid title="G"')}
+              ${toggle(t('hudWireframe'), 'data-hud-wireframe title="W"')}
+              ${field(t('hudBackdrop'), 'data-hud-backdrop', [
+                ['obsidian', t('backdropSky')],
+                ['slate', t('backdropDark')],
+                ['light', t('backdropLight')],
+              ])}
+              ${field(t('hudLod'), 'data-hud-lod', [
+                ['auto', t('lodAuto')],
+                ['LOD0', 'LOD 0'],
+                ['LOD1', 'LOD 1'],
+                ['LOD2', 'LOD 2'],
+              ])}
+              ${fullscreen}
+            </div>
+            <div class="bar-line" data-2d-bar hidden>
+              <div class="segmented-strip" role="group" aria-label="${t('pixelZoom')}" data-2d-canvas-controls>${ZOOM_STEPS.map((zoom) => `<button type="button" data-2d-zoom="${zoom}" aria-pressed="false">${zoom}×</button>`).join('')}</div>
+              <span class="bar-group" data-2d-canvas-controls>${toggle(t('pixelGrid'), 'data-2d-grid')}</span>
+              ${toggle(t('studioToggleTile'), 'data-2d-tile-toggle')}
+              <span class="bar-group" data-nineslice-controls hidden>
+                ${slider(t('nineSliceWidth'), 'width', width)}${slider(t('nineSliceHeight'), 'height', height)}
+                <span class="bar-time" data-nineslice-size></span>
+              </span>
+              ${field(t('hudBackdrop'), 'data-2d-backdrop', [
+                ['checker', t('backdropChecker')],
+                ['dark', t('backdropDark')],
+                ['light', t('backdropLight')],
+              ])}
+              ${fullscreen}
+            </div>`;
+};
+
+const renderStage = (t) => `
+        <div class="detail-stage" data-detail-stage>
+          <nav class="detail-nav" data-detail-nav aria-label="${t('studioStageNav')}">
+            <button type="button" class="tool" data-studio-back>← ${t('studioBack')}</button>
+            <span class="detail-position" data-studio-position></span>
+            <button type="button" class="tool" data-studio-step="-1" aria-label="${t('studioPrev')}">‹</button>
+            <button type="button" class="tool" data-studio-step="1" aria-label="${t('studioNext')}">›</button>
+          </nav>
+          <div class="stage-frame">${renderStageViews(t)}
           </div>
-        </div>
-        <div class="inspector-tabs" role="tablist" aria-labelledby="inspector-title">
-          ${[
-            ['source', 'tabSource'],
-            ['specs', 'tabSpecs'],
-            ['use', 'tabUse'],
-          ]
-            .map(
+          <div class="stage-bar" data-stage-bar>${renderPlayback(t)}${renderViewControls(t)}
+          </div>
+        </div>`;
+
+const TABS = [
+  ['source', 'tabSource'],
+  ['specs', 'tabSpecs'],
+  ['use', 'tabUse'],
+];
+
+const renderInspector = (t) => `
+        <aside class="studio-panel" data-studio-inspector aria-labelledby="inspector-title">
+          <p class="studio-announce" role="status" data-inspector-announce></p>
+          <div class="panel-head">
+            <h2 id="inspector-title" data-inspector-title></h2>
+            <p class="panel-specs" data-inspector-specs></p>
+            <p class="panel-summary" data-inspector-summary></p>
+            <div class="inspector-actions">
+              <button type="button" class="button button-primary" data-copy-asset-prompt>${t('studioCopyPrompt')}</button>
+              <a class="button button-ghost" data-inspector-download></a>
+            </div>
+            <a class="panel-guide" data-inspector-guide></a>
+          </div>
+          <div class="inspector-tabs" role="tablist" aria-labelledby="inspector-title">
+            ${TABS.map(
               ([id, key], i) =>
                 `<button type="button" role="tab" id="tab-${id}" aria-controls="panel-${id}" tabindex="${i ? -1 : 0}" data-inspector-tab="${id}" aria-selected="${i === 0}">${t(key)}</button>`,
-            )
-            .join('')}
-        </div>
-        <div class="panel-body">
-          <div class="panel-pane" role="tabpanel" id="panel-source" aria-labelledby="tab-source" data-panel-source>
-            <div data-camera-panel hidden></div>
-            <div class="panel-source-bar">
-              <code data-inspector-source-path>${escapeHtml(initial.sourcePath || '')}</code>
-              <div class="panel-source-actions">
-                <button type="button" data-source-raw aria-pressed="false">${t('sourceRaw')}</button>
-                <button type="button" data-copy-asset-source disabled>${t('copy')}</button>
-                <button type="button" data-source-retry hidden>${t('retry')}</button>
-                <a data-inspector-source-link href="${escapeHtml(initial.sourceHref || '')}">${t('fullSource')} ↗</a>
+            ).join('')}
+          </div>
+          <div class="panel-body">
+            <div class="panel-pane" role="tabpanel" id="panel-source" aria-labelledby="tab-source" data-panel-source>
+              <div class="panel-source-bar">
+                <code data-inspector-source-path></code>
+                <div class="panel-source-actions">
+                  <button type="button" class="tool" data-copy-asset-source disabled>${t('copySource')}</button>
+                  <a class="tool" data-inspector-source-link>${t('openFile')}</a>
+                  <button type="button" class="tool" data-source-retry hidden>${t('retry')}</button>
+                </div>
               </div>
+              <details class="camera-edit" data-camera-edit hidden>
+                <summary>${t('cameraTitle')}</summary>
+                <p>${t('cameraNote')}</p>
+                <div class="camera-fields" data-camera-panel></div>
+              </details>
+              <pre class="panel-code" tabindex="0"><code data-inspector-code></code></pre>
             </div>
-            <pre class="panel-code" tabindex="0"><code data-inspector-code>${t('loadingSource')}</code></pre>
+            <div class="panel-pane" role="tabpanel" id="panel-specs" aria-labelledby="tab-specs" data-panel-specs hidden>
+              <dl class="specs-table" data-specs-table></dl>
+              <h3>${t('specTags')}</h3>
+              <div class="specs-tags" data-specs-tags></div>
+            </div>
+            <div class="panel-pane" role="tabpanel" id="panel-use" aria-labelledby="tab-use" data-panel-use hidden>
+              <div class="use-snippets" data-use-snippets></div>
+            </div>
           </div>
-          <div class="panel-pane" role="tabpanel" id="panel-specs" aria-labelledby="tab-specs" data-panel-specs hidden>
-            <dl class="specs-table" data-specs-table></dl>
-            <div class="specs-tags-wrap"><h4>${t('specTags')}</h4><div class="specs-tags" data-specs-tags></div></div>
-          </div>
-          <div class="panel-pane" role="tabpanel" id="panel-use" aria-labelledby="tab-use" data-panel-use hidden>
-            <div class="use-snippets" data-use-snippets></div>
-          </div>
-        </div>
-      </aside>`;
+        </aside>`;
 
 export const renderAssetsPage = ({ assets, catalog, config, locale = defaultLocale }) => {
   const messages = siteMessages(locale);
   const t = (key) => escapeHtml(messages[key]);
-  const { tabs, cards } = projectGallery(catalog, t, locale.code);
   const alternatives = localeRegistry.locales.map((option) => ({
     ...option,
     route: `${option.prefix}/assets/`,
   }));
-  // The shell module installs readiness first; Studio must execute before the viewer request settles.
+  // The stage fills in when the script knows which asset the address names. The viewer is only
+  // named here; it loads on the first request for a 3D view.
   const body = `
-    <main id="main" class="studio" data-asset-studio data-studio-app data-studio-mode="gallery" data-locale="${locale.code}">
-      <header class="studio-head" data-studio-topbar>
-        <div class="studio-bar">
-          <h1 class="studio-title">${t('studioTitle')} <span class="studio-count" data-catalog-count>${catalog.length} ${t('studioCountLabel')}</span></h1>
-          <div class="studio-chips" role="group" aria-label="${t('studioFilterLabel')}">${tabs}</div>
-          <div class="studio-tools">
-            <label class="studio-select" data-genre-wrap hidden><select data-genre-select aria-label="${t('studioGenreLabel')}"></select></label>
-            <label class="studio-search">
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="m10.5 10.5 3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-              <input type="search" data-studio-search placeholder="${t('studioSearchPlaceholder')}" aria-label="${t('studioSearchPlaceholder')}"><kbd>/</kbd>
-            </label>
-          </div>
-        </div>
-      </header>
-      <section class="studio-gallery" data-studio-gallery>
-        <div class="asset-grid" data-studio-gallery-grid>${cards}</div>
-        <nav class="studio-pager" data-gallery-pager aria-label="${t('studioPagerLabel')}"></nav>
-        <div class="studio-empty" data-gallery-empty hidden>
-          <h2>${t('studioEmptyTitle')}</h2><p>${t('studioEmptyBody')}</p>
-          <button type="button" class="button button-primary" data-gallery-reset>${t('studioResetFilters')}</button>
-        </div>
-      </section>
-      <section class="studio-detail" data-studio-stage hidden>
-        <div class="detail-stage" data-detail-stage>
-          <nav class="detail-nav" aria-label="${t('studioTitle')}">
-            <button type="button" class="detail-back" data-studio-back>← ${t('studioBack')}</button>
-            <div class="detail-step">
-              <button type="button" data-studio-step="-1" aria-label="${t('studioPrev')}">‹</button>
-              <span class="detail-position" data-studio-position></span>
-              <button type="button" data-studio-step="1" aria-label="${t('studioNext')}">›</button>
-            </div>
-          </nav>
-          ${render3dStage(t)}${render2dStage(t)}${renderAudioStage(t)}
-        </div>
-        ${renderInspector(t, catalog[0] || {}, locale.code)}
+    <main id="main" class="studio" data-asset-studio data-studio-app data-studio-mode="gallery" data-locale="${locale.code}" data-prefix="${locale.prefix}" data-viewer-src="${assets.viewerJs}">${renderLibrary(t, messages, catalog, locale)}
+      <section class="studio-detail" data-studio-stage tabindex="-1" aria-labelledby="inspector-title" hidden>${renderStage(t)}${renderInspector(t)}
       </section>
       <script type="application/json" id="asset-catalog-data">${JSON.stringify(catalog).replaceAll('<', '\\u003c')}</script>
     </main>
-    ${assets.studioJs ? `<script defer src="${assets.studioJs}"></script>` : ''}<script defer src="${assets.viewerJs}"></script>`;
+    <script defer src="${assets.studioJs}"></script>`;
 
   return pageShell({
     active: 'assets',
     assets,
     body,
     config,
-    description: String(messages.studioSubtitle || '').replace('{count}', String(catalog.length)),
+    description: messages.studioSubtitle.replace('{count}', String(catalog.length)),
     path: `${locale.prefix}/assets/`,
     title: messages.studioTitle,
     locale,

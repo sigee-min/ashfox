@@ -1,0 +1,167 @@
+{
+  "revision": "30daea02a9fb97d8952711e9aa34c3be0cddbd53",
+  "command": "ashfox render <source> --view still --output <id>.png",
+  "capture": {
+    "size": [
+      1280,
+      960
+    ],
+    "format": "webp",
+    "quality": 0.82
+  },
+  "stills": {
+    "aurora_pulse": {
+      "source": "docs/showcase/assets/vfx/aurora_pulse.ashfox",
+      "sourceDigest": "e00e3b6ec2d0f1ee4f07bca917c36988200dd64128773c9d053d11605bdcdc7c",
+      "view": "time = 0.87s; azimuth = 26; elevation = 27;",
+      "files": {
+        "/assets-previews/aurora-pulse.webp": "e9afa952b9383c1f52278ddebad636f9fb0f31e8b2c8e58fa13a2784a44af39b",
+        "/assets-previews/aurora-pulse-thumb.webp": "2e3c94c5270ba4e90055e8cd68e174737f68e85218d24940d13d1e529ea08472"
+      }
+    },
+    "carousel_pavilion": {
+      "source": "docs/showcase/assets/structures/carousel_pavilion.ashfox",
+      "sourceDigest": "4392ad70dce9af38f0e60f5d4d70a1dbb1323a8cf452f2302469e4f22ded5082",
+      "view": "azimuth = 36; elevation = 22; zoom = 1.12;",
+      "files": {
+        "/assets-previews/carousel-pavilion.webp": "3da6bf2609a68cf4a37527bd0eddfdc465f2bf749c6e9d20364df5a0573dff4f",
+        "/assets-previews/carousel-pavilion-thumb.webp": "c1cae18a923ba283ca794141591106a54b5250d34dec5f6fabf11f900baba62e"
+      }
+    },
+    "cliff_archive": {
+      "source": "docs/showcase/assets/structures/cliff_archive.ashfox",
+      "sourceDigest": "88cb7946e4a08a65a0cfe4143c609f7b56cd185f5c7868e2c4b66db2d60702cb",
+      "view": "azimuth = 36; elevation = 22; zoom = 1.12;",
+      "files": {
+        "/assets-previews/cliff-archive.webp": "73fa33b166b7fdb2ec0ca1cd9f4904dcd19c7e6b4958b56eea209a5d80957d91",
+        "/assets-previews/cliff-archive-thumb.webp": "090fff5c3daf805561a72d0a950abc5eae53deb72681985aa3da97df22fb969e"
+      }
+    },
+    "climbing_gecko": {
+      "source": "docs/showcase/assets/models/climbing_gecko.ashfox",
+      "sourceDigest": "ccfff960b861b418fe006270ba0f9218cb89f7f5cd77c4e1be5a0cc5ae9d5976",
+      "view": "azimuth = 52; elevation = 30; zoom = 0.74;",
+      "files": {
+        "/assets-previews/climbing-gecko.webp": "96e0062b2a5639dd4cc1e619ca4267814a9c0054e0e07bb51f46d897b65a7769",
+        "/assets-previews/climbing-gecko-thumb.webp": "0913aa3254790a307994b6702bcd30b8685a80f85380362b2a9b0405097f48c8"
+      }
+    },
+    "clockwork_tram": {
+      "source": "docs/showcase/assets/models/clockwork_tram.ashfox",
+      "sourceDigest": "e38306c6d6722f7b70d644eef14a5c6610ec8432fcb6fc8b07fc30d273e4bd50",
+      "view": "azimuth = 36; elevation = 18; zoom = 1.15;",
+      "files": {
+        "/assets-previews/clockwork-tram.webp": "7196a0995ef798526bfd440c92ab5e0fc43e7b4100f90732d1c1c31e36e9a836",
+        "/assets-previews/clockwork-tram-thumb.webp": "04aa235940be88211e9a4a1041106b33f0929b2bf646cb9f31f91726a6d86e7b"
+      }
+    },
+    "fantasy_harbor": {
+      "source": "docs/showcase/assets/worlds/fantasy_harbor.ashfox",
+      "sourceDigest": "a5724e463fcb670e06b00e4e1aab8e6ef4f538349a90f01430bf0a0b5e0a93eb",
+      "view": "camera = perspective; at = (92, 34, 96); target = (-2, 12, 6); camera { fov = 56; } stage = noon; weather = clear;",
+      "files": {
+        "/assets-previews/fantasy-harbor.webp": "833c893b69c72c7525fa9b4ce9bdcc0ac429720640b97f0f0f52d94a82fc67ed",
+        "/assets-previews/fantasy-harbor-thumb.webp": "93253213680cbaa811a52a98c8c066355a7719de24d3eed599fd248b5765cef4"
+      }
+    },
+    "firefly_spiral": {
+      "source": "docs/showcase/assets/vfx/firefly_spiral.ashfox",
+      "sourceDigest": "bfac91461d0525ed87b905e186d3a5d78c10047b370bb88a9baeb1676da01c4a",
+      "view": "time = 0.86s; azimuth = 26; elevation = 27;",
+      "files": {
+        "/assets-previews/firefly-spiral.webp": "afcddf3cc1e4d024444d2393bf57f2806b8d90aab21afdfcb5f0f7b606e29082",
+        "/assets-previews/firefly-spiral-thumb.webp": "422ce946027a6875cffd0b866393301c6cd98b53ced779f82cd27aa7ff44dec9"
+      }
+    },
+    "gliding_ray": {
+      "source": "docs/showcase/assets/models/gliding_ray.ashfox",
+      "sourceDigest": "c445b6693b89690762281404856ea8c391f42506874c34219f71226e9cd75843",
+      "view": "azimuth = 36; elevation = 30; zoom = 1.15;",
+      "files": {
+        "/assets-previews/gliding-ray.webp": "0822ff7b51d94dcb91012b8b696f49bd654d0a5163916aea7512682e0a85fcb6",
+        "/assets-previews/gliding-ray-thumb.webp": "cde73d13f65365988312295f5db3d9095eea4f11a238e4ad13342673f9741a56"
+      }
+    },
+    "hillside_greenhouse": {
+      "source": "docs/showcase/assets/structures/hillside_greenhouse.ashfox",
+      "sourceDigest": "bff7e10c5d637f78d227420bfc9a6100269ae1c909abf6f96137c8122097befe",
+      "view": "azimuth = 36; elevation = 22; zoom = 1.12;",
+      "files": {
+        "/assets-previews/hillside-greenhouse.webp": "703bc3597cf726bf83e69e24dda932caa9e7fe3f9a9e561caf22df20feeb5be5",
+        "/assets-previews/hillside-greenhouse-thumb.webp": "dc527d74c7ad3fd178111963b84334b8715740f8c18eadd051a44a8dbcd96333"
+      }
+    },
+    "kiln_hall": {
+      "source": "docs/showcase/assets/structures/kiln_hall.ashfox",
+      "sourceDigest": "3ffcf9e97af739d2b5a12fee670452a47bdb620a791cc8a3829f636245586778",
+      "view": "azimuth = 36; elevation = 22; zoom = 1.12;",
+      "files": {
+        "/assets-previews/kiln-hall.webp": "2e7c1a89df44e9d8a6467a5c3c8c64de123a5c89f8d2eebd773daeb5bbb8906b",
+        "/assets-previews/kiln-hall-thumb.webp": "0820bc3a1c5c4b2d6f84df6876e9da7ce98c57185b93e03d8a27903e3d3fe944"
+      }
+    },
+    "orchard_automaton": {
+      "source": "docs/showcase/assets/models/orchard_automaton.ashfox",
+      "sourceDigest": "75b8d0d061a2120f118ccad2656cf384d21774262c607bb614490136004281a2",
+      "view": "azimuth = 36; elevation = 18;",
+      "files": {
+        "/assets-previews/orchard-automaton.webp": "dfdcb68b86f0dddb4a74ae969cdc67766880085e1e11f3c853941bea88d12396",
+        "/assets-previews/orchard-automaton-thumb.webp": "f093f3a83add641081dd23e1f7c97965b62f4ab4d4b7dcfbb90a23a59e4b2242"
+      }
+    },
+    "port_sailor": {
+      "source": "docs/showcase/assets/models/harbor/port_sailor.ashfox",
+      "sourceDigest": "2a310603c40409b1c5f3964b6709a77f81f6216f4519b34a386ac17820de758a",
+      "view": "azimuth = 36; elevation = 14;",
+      "files": {
+        "/assets-previews/port-sailor.webp": "7c04164bd7e87087bfc3561a44d5c50fecf8a4e5ff137e56246f4de3dd642d8e",
+        "/assets-previews/port-sailor-thumb.webp": "4bac18b62e20013a44d853f9e8a5035eab56cdf461ce39ce8292b2ec2f016c0d"
+      }
+    },
+    "prismatic_ripple": {
+      "source": "docs/showcase/assets/vfx/prismatic_ripple.ashfox",
+      "sourceDigest": "e1019a61bbcddbdba5f85a8a5eca9de0a8b66e46e2d632f30a04b182676a87b1",
+      "view": "time = 0.48s; azimuth = 26; elevation = 27;",
+      "files": {
+        "/assets-previews/prismatic-ripple.webp": "a822eaf2fb895c3afc722ee68bb85da7b979ea94e6ff89347880869a157b28cf",
+        "/assets-previews/prismatic-ripple-thumb.webp": "1cc1d077f8373bef112a4efa1f3c9aa842358023a4161241763ec3ce9033df87"
+      }
+    },
+    "sand_eddy": {
+      "source": "docs/showcase/assets/vfx/sand_eddy.ashfox",
+      "sourceDigest": "1b68823eb377ce5ca054aea7e45d6d31f90235573e8a54bca23ba6c016907082",
+      "view": "time = 0.52s; azimuth = 26; elevation = 27;",
+      "files": {
+        "/assets-previews/sand-eddy.webp": "ac15ac66bf7ba2730c940c0ee3f1bcf220b9fcce9260e88003a316badb535a22",
+        "/assets-previews/sand-eddy-thumb.webp": "f9677f44797ce5b8c6edf7b1d41d475f3cb0e46a04e46a46497625ff2b532ae7"
+      }
+    },
+    "spore_bloom": {
+      "source": "docs/showcase/assets/vfx/spore_bloom.ashfox",
+      "sourceDigest": "9b076e71d85f6008dc4849eb580719712b3758cad854f57879d7ca86d583df01",
+      "view": "time = 0.51s; azimuth = 26; elevation = 27;",
+      "files": {
+        "/assets-previews/spore-bloom.webp": "070c43a81bf5dfc039a437faa24fc9c18f3e0b93b8facfe1cc4dcb9e22019ac6",
+        "/assets-previews/spore-bloom-thumb.webp": "8bafa62805c2975e4b68ae41b7a9eaf43de9cab02c8f206b6e0e1e79aff9baa9"
+      }
+    },
+    "tidal_observatory": {
+      "source": "docs/showcase/assets/structures/tidal_observatory.ashfox",
+      "sourceDigest": "109e52c48f04ebad9ab0c6d5c370fe1efe6d4c862a701579239955484eb2d999",
+      "view": "azimuth = 36; elevation = 22; zoom = 1.12;",
+      "files": {
+        "/assets-previews/tidal-observatory.webp": "e05809b22cf168ca4102d30f86113e1adacd3f57018b92967165116d1ba8355f",
+        "/assets-previews/tidal-observatory-thumb.webp": "e896bcf28725da506edd957291a9e6e6c27a8107482907c06691fc0fa80f31f2"
+      }
+    },
+    "tideline_heron": {
+      "source": "docs/showcase/assets/models/tideline_heron.ashfox",
+      "sourceDigest": "ee8fea9726fd2c6ba05ce0adb0be1ff42cb33a4600fcbeccf0b04d525dba002a",
+      "view": "azimuth = 36; elevation = 18; zoom = 1.15;",
+      "files": {
+        "/assets-previews/tideline-heron.webp": "e49485378d98c6504c07e3b88ab23b5eceeec79d41c4bc74032db13620743442",
+        "/assets-previews/tideline-heron-thumb.webp": "810c604d1a4504c0aee1487bf4fd7be672a54511725c70959f7b1c3ea22b6c3b"
+      }
+    }
+  }
+}

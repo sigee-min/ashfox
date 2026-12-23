@@ -74,18 +74,25 @@ const runNodeScript = async (scriptRel, args = []) => {
   if (stderr) process.stderr.write(stderr);
 };
 
-const renderPages = async ({ assets, catalog, stdlibMeta, config, documents, docsByLocale }) => {
+const renderPages = async ({ assets, catalog, config, documents, docsByLocale }) => {
   await Promise.all([
     ...localeRegistry.locales.flatMap((locale) => [
       writeRoute(
         outputRoot,
         `${locale.prefix}/`,
-        renderLandingPage({ assets, catalog, config, locale, stdlib: stdlibMeta }),
+        renderLandingPage({ assets, catalog, config, locale }),
       ),
       writeRoute(
         outputRoot,
         `${locale.prefix}/assets/`,
         renderAssetsPage({ assets, catalog, config, locale }),
+      ),
+      // The host serves the nearest 404.html up the path, so /ko/ answers in Korean.
+      mkdir(path.join(outputRoot, locale.prefix), { recursive: true }).then(() =>
+        writeFile(
+          path.join(outputRoot, locale.prefix, '404.html'),
+          renderNotFoundPage({ assets, config, locale }),
+        ),
       ),
     ]),
     ...documents.map((document) =>
@@ -100,7 +107,6 @@ const renderPages = async ({ assets, catalog, stdlibMeta, config, documents, doc
         }),
       ),
     ),
-    writeFile(path.join(outputRoot, '404.html'), renderNotFoundPage({ assets, config })),
   ]);
 };
 
@@ -126,14 +132,14 @@ const main = async () => {
   ]);
   const agentGuide = stableRelease.interpolateStableDocPlaceholders(agentRaw, config.stable);
 
-  const [{ catalog, stdlibMeta }, docsByLocale] = await Promise.all([
+  const [{ catalog }, docsByLocale] = await Promise.all([
     bundleLandingAndStudio({ repoRoot, outputRoot, assets, landingBuilt: true }),
     buildDocsSearch({ documents, locales: localeRegistry.locales, outputRoot, assets }),
     writeFile(path.join(outputRoot, agentGuidePath), agentGuide),
   ]);
 
   await Promise.all([
-    renderPages({ assets, catalog, stdlibMeta, config, documents, docsByLocale }),
+    renderPages({ assets, catalog, config, documents, docsByLocale }),
     cp(publicRoot, outputRoot, { recursive: true }),
     cp(brandRoot, path.join(outputRoot, 'brand'), { recursive: true }),
   ]);

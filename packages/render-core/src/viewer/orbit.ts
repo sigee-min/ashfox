@@ -107,6 +107,7 @@ class OrbitCameraController {
   private readonly fly: FlyController | null;
   private controls: OrbitControls;
   private center = new THREE.Vector3();
+  private half = new THREE.Vector3();
   private radius = 1;
   private frameDist = 0;
   private basePan = false;
@@ -177,10 +178,34 @@ class OrbitCameraController {
     this.setPreset('reset', false);
     if (this.mode === 'orbit') this.opts.onStateChange?.();
   }
-  private fitDist() {
-    const aspect =
-      (this.opts.host.clientWidth || 320) / Math.max(1, this.opts.host.clientHeight || 280);
-    return this.radius * (aspect < 1 ? 2.85 : aspect >= 1.2 ? 2.15 : 2.5);
+  private viewport(width?: number, height?: number) {
+    const { host } = this.opts;
+    return { w: width || host.clientWidth || 320, h: height || host.clientHeight || 280 };
+  }
+  private worldDist() {
+    const { w, h } = this.viewport();
+    return this.radius * (w / h < 1 ? 2.85 : w / h >= 1.2 ? 2.15 : 2.5);
+  }
+  // Nearest distance from `target` towards `arm` that keeps every box corner inside 95% of the frame.
+  private fitDist(arm: THREE.Vector3, target: THREE.Vector3): number {
+    if (this.worldHome) return this.worldDist();
+    const { camera, controls, center, half } = this;
+    const tanY = 0.95 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const back = arm.clone().normalize();
+    const right = new THREE.Vector3().crossVectors(camera.up, back).normalize();
+    const up = new THREE.Vector3().crossVectors(back, right);
+    const c = new THREE.Vector3();
+    let dist = controls.minDistance;
+    for (let i = 0; i < 8; i += 1) {
+      c.set(i & 1 ? half.x : -half.x, i & 2 ? half.y : -half.y, i & 4 ? half.z : -half.z);
+      c.add(center).sub(target);
+      const wide = Math.abs(c.dot(right)) / (tanY * camera.aspect);
+      dist = Math.max(dist, c.dot(back) + Math.max(wide, Math.abs(c.dot(up)) / tanY, camera.near));
+    }
+    controls.maxDistance = Math.max(controls.maxDistance, dist);
+    camera.far = Math.max(camera.far, dist * 2);
+    camera.updateProjectionMatrix();
+    return dist;
   }
   private move(pos: THREE.Vector3, target: THREE.Vector3, instant: boolean) {
     if (!instant && !this.rq.matches) {
@@ -256,7 +281,8 @@ class OrbitCameraController {
     const domain = opts.domain ?? 'model';
     const isWorld = domain === 'world';
     this.center = bounds.getCenter(new THREE.Vector3());
-    this.radius = Math.max(0.25, bounds.getSize(new THREE.Vector3()).length() * 0.5);
+    this.half = bounds.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+    this.radius = Math.max(0.25, this.half.length());
     this.basePan =
       opts.enablePan !== undefined ? Boolean(opts.enablePan) : domain === 'structure' || isWorld;
     controls.enablePan = this.basePan;
@@ -284,6 +310,7 @@ class OrbitCameraController {
             target: this.center,
           };
       this.worldHome = { pos: pose.pos.clone(), target: pose.target.clone() };
+      this.frameDist = this.worldDist();
     } else {
       this.worldHome = null;
       camera.fov = 34;
@@ -291,13 +318,13 @@ class OrbitCameraController {
       controls.maxDistance = Math.max(6, this.radius * 14);
       camera.near = Math.min(0.1, Math.max(0.005, this.radius * 0.02));
       camera.far = Math.max(200, this.radius * 80);
-      pose = {
-        pos: this.center.clone().add(offset(DEFAULT_AZIMUTH, 0.28, this.fitDist())),
-        target: this.center,
-      };
+      const { w, h } = this.viewport();
+      camera.aspect = w / h;
+      const arm = offset(DEFAULT_AZIMUTH, 0.28, 1);
+      arm.multiplyScalar(this.fitDist(arm, this.center));
+      pose = { pos: arm.add(this.center), target: this.center };
     }
     camera.updateProjectionMatrix();
-    this.frameDist = this.fitDist();
     this.preset = 'iso';
     this.fly?.setBoundsContext(this.radius, bounds.min.y);
     this.fly?.setHomePose(pose.pos, pose.target);
@@ -308,21 +335,23 @@ class OrbitCameraController {
   }
   resize(width?: number, height?: number) {
     const { camera, controls } = this;
-    const w = width ?? (this.opts.host.clientWidth || 320);
-    const h = height ?? (this.opts.host.clientHeight || 280);
+    const { w, h } = this.viewport(width, height);
     if (this.mode === 'fly' && this.fly) {
       this.fly.resize(w, h);
       return { w, h };
     }
+    // An asset keeps its zoom relative to the fit, and a running transition settles at the new one.
+    const pose = this.transition ?? { pos: camera.position, target: controls.target };
+    const arm = pose.pos.clone().sub(pose.target);
+    const before = this.worldHome ? this.frameDist : this.fitDist(arm, pose.target);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    const next = this.fitDist();
-    if (this.frameDist > 0 && !this.transition) {
-      camera.position
-        .sub(controls.target)
-        .multiplyScalar(next / this.frameDist)
-        .add(controls.target);
-    }
+    const next = this.fitDist(arm, pose.target);
+    if (!this.worldHome || !this.transition)
+      pose.pos
+        .sub(pose.target)
+        .multiplyScalar(next / before)
+        .add(pose.target);
     this.frameDist = next;
     controls.update(0);
     return { w, h };
@@ -342,7 +371,8 @@ class OrbitCameraController {
     const [az, el] = PRESET_ANGLES[key]!;
     const target = key === 'reset' ? this.center : this.controls.target;
     this.preset = key;
-    this.move(target.clone().add(offset(az, el, this.fitDist())), target, instant);
+    const arm = offset(az, el, 1);
+    this.move(arm.multiplyScalar(this.fitDist(arm, target)).add(target), target, instant);
     return key;
   }
   setAngle(arg: number | string, instant = false): string {
@@ -350,13 +380,12 @@ class OrbitCameraController {
     const rad = Number(arg);
     if (Number.isNaN(rad)) return this.setPreset('iso', instant);
     if (this.mode === 'fly') this.setMode('orbit');
-    const d = this.fitDist();
+    const arm = new THREE.Vector3(Math.sin(rad), 0.28, Math.cos(rad));
+    const d = this.fitDist(arm, this.center);
+    // A world scales the raised arm as it is; an asset stands at exactly the fitted distance.
+    if (!this.worldHome) arm.normalize();
     this.preset = 'custom';
-    this.move(
-      this.center.clone().add(new THREE.Vector3(Math.sin(rad) * d, d * 0.28, Math.cos(rad) * d)),
-      this.center,
-      instant,
-    );
+    this.move(arm.multiplyScalar(d).add(this.center), this.center, instant);
     return 'custom';
   }
   setPose(pos: readonly [number, number, number], target: readonly [number, number, number]) {

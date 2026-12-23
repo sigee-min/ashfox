@@ -162,9 +162,16 @@ function editField({ source, world }, name, key, value) {
   return source.slice(0, at) + ' ' + line + ' ' + source.slice(at);
 }
 
-function selector(title, options, current, change) {
+function field(labels, title, control, change) {
   const label = document.createElement('label');
-  label.textContent = title + ' ';
+  label.className = 'field';
+  label.textContent = labels[title] ?? title;
+  control.addEventListener('change', () => change(control.value));
+  label.append(control);
+  return label;
+}
+
+function selector(labels, title, options, current, change) {
   const select = document.createElement('select');
   for (const value of options) {
     const option = document.createElement('option');
@@ -174,9 +181,7 @@ function selector(title, options, current, change) {
     option.selected = value === current;
     select.append(option);
   }
-  select.addEventListener('change', () => change(select.value));
-  label.append(select);
-  return label;
+  return field(labels, title, select, change);
 }
 
 // Named previews with an authored lens are reusable user camera designs.
@@ -193,7 +198,8 @@ function copyDesign({ source, world }, name, design) {
   return source.slice(0, at) + text + source.slice(at);
 }
 
-export function createCameraPanel(panel) {
+/** Field names are the source's own keys; `labels` replaces them with words for the reader. */
+export function createCameraPanel(panel, labels = {}) {
   const read = createRevisionReader();
   let active;
   function render(revision, name, write) {
@@ -209,16 +215,16 @@ export function createCameraPanel(panel) {
       render(next, name, write);
     };
     active = select;
-    renderControls(panel, revision, name, select, change);
+    renderControls(panel, labels, revision, name, select, change);
   }
   return (source, write) => render(read(source), 'default', write);
 }
 
-function renderControls(panel, revision, name, select, change) {
+function renderControls(panel, labels, revision, name, select, change) {
   const { previews } = revision.world;
   const names = new Set(['default', ...previews.keys()]);
   const view = previews.get(name);
-  const controls = [selector('Preview', [...names], name, select)];
+  const controls = [selector(labels, 'Preview', [...names], name, select)];
   if (view?.fields.get('camera')?.text === 'top') return panel.replaceChildren(...controls);
   const designs = [];
   for (const [id, preview] of previews) {
@@ -226,7 +232,7 @@ function renderControls(panel, revision, name, select, change) {
   }
   if (designs.length)
     controls.push(
-      selector('Camera design', ['', ...designs], '', (design) =>
+      selector(labels, 'Camera design', ['', ...designs], '', (design) =>
         change(() => copyDesign(revision, name, design)),
       ),
     );
@@ -236,15 +242,13 @@ function renderControls(panel, revision, name, select, change) {
     if (!values) {
       const input = document.createElement('input');
       input.value = value;
-      input.ariaLabel = key;
-      input.addEventListener('change', () =>
-        change(() => editField(revision, name, key, input.value)),
+      controls.push(
+        field(labels, key, input, (next) => change(() => editField(revision, name, key, next))),
       );
-      controls.push(input);
       continue;
     }
     controls.push(
-      selector(key, ['', ...values], value, (next) =>
+      selector(labels, key, ['', ...values], value, (next) =>
         change(() => editField(revision, name, key, next)),
       ),
     );

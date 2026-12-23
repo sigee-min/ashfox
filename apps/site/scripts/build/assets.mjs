@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { Script } from 'node:vm';
 import { WINDOWED_WORLDS } from '../../src/templates/landingData.mjs';
@@ -39,11 +40,31 @@ const hashedAsset = async (sourceRoot, outputRoot, sourceName, transform) => {
   await writeFile(path.join(outputRoot, 'static', outputName), bytes);
   return `/static/${outputName}`;
 };
+const fontRoot = fileURLToPath(new URL('../../assets/fonts', import.meta.url));
+
+/** Publishes each font under a content hash; returns `{ fileName: href }`. */
+const writeFonts = async (outputRoot) => {
+  const files = (await readdir(fontRoot)).filter((file) => file.endsWith('.woff2'));
+  return Object.fromEntries(
+    await Promise.all(
+      files.map(async (file) => [file, await hashedAsset(fontRoot, outputRoot, file)]),
+    ),
+  );
+};
 
 export const buildBaseStaticAssets = async ({ sourceRoot, outputRoot }) => {
-  const cssBundle = (
-    await Promise.all(CSS_FILES.map((file) => readFile(path.join(sourceRoot, file), 'utf8')))
-  ).join('\n');
+  const fonts = await writeFonts(outputRoot);
+  const fontFaces = (await readFile(path.join(fontRoot, 'fonts.css'), 'utf8')).replace(
+    /[a-z0-9-]+\.woff2/gu,
+    (file) => {
+      if (!fonts[file]) throw new Error(`fonts.css names a missing font: ${file}`);
+      return fonts[file];
+    },
+  );
+  const cssBundle = [
+    fontFaces,
+    ...(await Promise.all(CSS_FILES.map((file) => readFile(path.join(sourceRoot, file), 'utf8')))),
+  ].join('\n');
   const jsTail = (
     await Promise.all(JS_TAIL_FILES.map((file) => readFile(path.join(sourceRoot, file), 'utf8')))
   ).join('\n');
@@ -57,6 +78,7 @@ export const buildBaseStaticAssets = async ({ sourceRoot, outputRoot }) => {
   }
   return {
     social,
+    fonts,
     docsSearch: {},
     css: await hashedAsset(sourceRoot, outputRoot, 'tokens.css', () => cssBundle),
     js: await hashedAsset(
@@ -119,6 +141,30 @@ export const buildLandingOutputs = async (repoRoot) => {
   if (stderr) process.stderr.write(stderr);
 };
 
+const EXCLUDED_CATALOG_FILES = new Set([
+  'viewer.js',
+  'studio.js',
+  'basis_transcoder.js',
+  'basis_transcoder.wasm',
+]);
+
+const copyBasisTranscoderBesideBundles = async (repoRoot, bundles) => {
+  const srcDir = path.join(repoRoot, 'node_modules/three/examples/jsm/libs/basis');
+  const seen = new Set();
+  const copies = [];
+  for (const { outPath, bytes } of bundles) {
+    for (const [, name] of bytes
+      .toString('utf8')
+      .matchAll(/new URL\(["']\.\/(basis_transcoder\.(?:js|wasm))["']/g)) {
+      const dest = path.join(path.dirname(outPath), name);
+      if (seen.has(dest)) continue;
+      seen.add(dest);
+      copies.push(cp(path.join(srcDir, name), dest));
+    }
+  }
+  await Promise.all(copies);
+};
+
 export const bundleLandingAndStudio = async ({
   repoRoot,
   outputRoot,
@@ -133,6 +179,8 @@ export const bundleLandingAndStudio = async ({
   ]);
   const viewerName = `viewer-${shortHash(viewerBytes)}.js`;
   const studioName = `studio-${shortHash(studioBytes)}.js`;
+  const viewerOutPath = path.join(outputRoot, 'static', viewerName);
+  const studioOutPath = path.join(outputRoot, 'static', studioName);
   assets.viewerJs = `/static/${viewerName}`;
   assets.studioJs = `/static/${studioName}`;
   const catalog = JSON.parse(catalogRaw);
@@ -140,11 +188,15 @@ export const bundleLandingAndStudio = async ({
   const tCopyStart = performance.now();
   await rm(path.join(outputRoot, 'media/catalog'), { recursive: true, force: true });
   await Promise.all([
-    writeFile(path.join(outputRoot, 'static', viewerName), viewerBytes),
-    writeFile(path.join(outputRoot, 'static', studioName), studioBytes),
+    writeFile(viewerOutPath, viewerBytes),
+    writeFile(studioOutPath, studioBytes),
+    copyBasisTranscoderBesideBundles(repoRoot, [
+      { outPath: viewerOutPath, bytes: viewerBytes },
+      { outPath: studioOutPath, bytes: studioBytes },
+    ]),
     cp(path.join(repoRoot, 'dist/landing'), path.join(outputRoot, 'media/catalog'), {
       recursive: true,
-      filter: (source) => !['viewer.js', 'studio.js'].includes(path.basename(source)),
+      filter: (source) => !EXCLUDED_CATALOG_FILES.has(path.basename(source)),
     }),
     cp(path.join(repoRoot, 'dist/docs-delivery'), path.join(outputRoot, 'downloads'), {
       recursive: true,
@@ -168,7 +220,7 @@ export const bundleLandingAndStudio = async ({
   console.log(
     `Copied site catalog & docs delivery (${((performance.now() - tCopyStart) / 1000).toFixed(2)}s)`,
   );
-  return { catalog, stdlibMeta: { total: stdlibCatalog.length } };
+  return { catalog };
 };
 
 export const buildDocsSearch = async ({ documents, locales, outputRoot, assets }) => {

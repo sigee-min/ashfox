@@ -9,19 +9,24 @@ export const agentGuidePath = '/agent.md';
 export const agentGuideUrl = (config) => absoluteUrl(config.siteOrigin, agentGuidePath);
 
 export const githubUrl = 'https://github.com/sigee-min/ashfox';
-
+/** The files a first screen always draws with, fetched beside the stylesheet so text does not reflow. */
+const preloadFonts = ({ fonts = {} }, locale) =>
+  ['ashfox-sans-latin.woff2', ...(locale.code === 'ko' ? ['ashfox-sans-hangul.woff2'] : [])]
+    .filter((name) => fonts[name])
+    .map(
+      (name) =>
+        `<link rel="preload" href="${fonts[name]}" as="font" type="font/woff2" crossorigin>`,
+    )
+    .join('');
 const structuredDataScript = (value) =>
   value
     ? `<script type="application/ld+json">${JSON.stringify(value).replaceAll('<', '\\u003c')}</script>`
     : '';
 
 const brand = (locale, messages) =>
-  `<a class="brand" href="${locale.prefix}/" aria-label="${escapeHtml(messages.home)}"><img src="/brand/ashfox-mark.svg" alt="" width="22" height="22"><span>ashfox</span></a>`;
+  `<a class="brand" href="${locale.prefix}/" aria-label="${escapeHtml(messages.home)}"><img src="/brand/ashfox-mark.svg" alt="" width="24" height="24"><span>ashfox</span></a>`;
 
-// Two-prong plug: "connect your agent".
-const plugIcon = `<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0V7ZM12 17v5"/></svg>`;
-const githubIcon = `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1C5.65 1 .5 6.2.5 12.6c0 5.1 3.3 9.5 7.9 11 .6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.6-3.9-1.6-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.8 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.7.8 1.2 1.9 1.2 3.1 0 4.5-2.7 5.5-5.3 5.8.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6 4.6-1.5 7.9-5.9 7.9-11C23.5 6.2 18.35 1 12 1Z"/></svg>`;
-
+const githubIcon = `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1C5.65 1 .5 6.2.5 12.6c0 5.1 3.3 9.5 7.9 11 .6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.6-3.9-1.6-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.8 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.7.8 1.2 1.9 1.2 3.1 0 4.5-2.7 5.5-5.3 5.8.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6 4.6-1.5 7.9-5.9 7.9-11C23.5 6.2 18.35 1 12 1Z"/></svg>`;
 export const pageShell = ({
   active,
   assets,
@@ -67,6 +72,7 @@ export const pageShell = ({
         `<a href="${o.route}" lang="${o.code}" data-language-link ${o.code === locale.code ? 'aria-current="true"' : ''}>${escapeHtml(o.label)}${o.code === locale.code ? '<span aria-hidden="true">✓</span>' : ''}</a>`,
     )
     .join('');
+  const code = escapeHtml(locale.code.toUpperCase());
   const brandHtml = brand(locale, messages);
   const classAttr = bodyClass ? ` class="${escapeHtml(bodyClass)}"` : '';
   return `<!doctype html>
@@ -75,7 +81,8 @@ export const pageShell = ({
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="${escapeHtml(description)}">
-    <meta name="theme-color" content="#0b0b0c">
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#15232f" media="(prefers-color-scheme: dark)">
     <meta name="robots" content="${escapeHtml(robots)}">
     <meta property="og:type" content="website">
     <meta property="og:locale" content="${locale.ogLocale}">
@@ -96,6 +103,7 @@ export const pageShell = ({
     ${config.siteOrigin ? `<link rel="canonical" href="${escapeHtml(canonical)}">` : ''}
     ${altLinks}
     <link rel="icon" href="/brand/ashfox-mark.svg" type="image/svg+xml">
+    ${preloadFonts(assets, locale)}
     <link rel="stylesheet" href="${assets.css}">
     <script type="module" src="${assets.js}"></script>
     ${structuredDataScript(structuredData)}
@@ -111,12 +119,11 @@ export const pageShell = ({
           <a ${active === 'docs' ? 'aria-current="page"' : ''} href="${locale.prefix}/docs/">${escapeHtml(locale.ui.docs)}</a>
         </nav>
         <div class="header-actions">
-          <a class="header-icon" href="${githubUrl}" aria-label="GitHub">${githubIcon}</a>
+          <a class="header-github" href="${githubUrl}">${githubIcon}<span>GitHub</span></a>
           <details class="language-menu" data-language-menu>
-            <summary aria-label="${escapeHtml(locale.ui.language)}: ${escapeHtml(locale.label)}">${escapeHtml(locale.code.toUpperCase())}</summary>
+            <summary aria-label="${escapeHtml(locale.ui.language)}: ${escapeHtml(locale.label)} (${code})">${code}</summary>
             <nav aria-label="${escapeHtml(locale.ui.language)}">${langLinks}</nav>
           </details>
-          <a class="button button-primary header-setup" href="${locale.prefix}/#start" aria-label="${escapeHtml(messages.navSetupLabel)}" title="${escapeHtml(messages.navSetupLabel)}">${plugIcon}<span>${escapeHtml(messages.navSetup)}</span></a>
         </div>
       </div>
     </header>
@@ -125,12 +132,13 @@ export const pageShell = ({
       <div class="footer-inner">
         ${brandHtml}
         <p>${escapeHtml(messages.footer)}</p>
-        <nav class="footer-links" aria-label="${escapeHtml(locale.ui.navigation)}">
+        <nav class="footer-links" aria-label="${escapeHtml(messages.footerNavigation)}">
+          <a href="${locale.prefix}/#start">${escapeHtml(messages.footerSetup)}</a>
           <a href="${locale.prefix}/assets/">${escapeHtml(messages.navAssets)}</a>
-          <a href="${locale.prefix}/docs/">${escapeHtml(locale.ui.documentation)}</a>
+          <a href="${locale.prefix}/docs/">${escapeHtml(locale.ui.docs)}</a>
           <a href="${githubUrl}">GitHub</a>
-          <span>© <span data-current-year></span> Ashfox</span>
         </nav>
+        <small>© <span data-current-year></span> Ashfox</small>
       </div>
     </footer>
   </body>

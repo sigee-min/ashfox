@@ -3,13 +3,12 @@ import path from 'node:path';
 import { escapeHtml } from '@ashfox/internal-contracts';
 import { siteMessages } from '../../src/messages.mjs';
 import { agentGuideUrl } from '../../src/templates/shell.mjs';
-import { attribute, exists, shortDigest } from './fs.mjs';
+import { attribute, exists, shortDigest, walk } from './fs.mjs';
 
 const REQUIRED_LANDING_MARKUP = [
   'class="landing-page"',
   'id="start"',
-  'data-hero-world',
-  'data-world-src="/media/catalog/worlds/fantasy-harbor/window.world.json?v=',
+  'data-times',
   'id="stage"',
   'data-scene="model"',
   'data-scene="structure"',
@@ -19,10 +18,8 @@ const REQUIRED_LANDING_MARKUP = [
   'data-scene="sound"',
   'data-stage-motion="fish"',
   'data-stage-section="interior"',
-  'data-scene-typed',
-  'data-scene-progress',
+  'data-stage-progress',
   'class="tok-kw"',
-  'id="how"',
   'id="engines"',
   '/docs/guides/sdk/',
 ];
@@ -61,14 +58,42 @@ export const checkLandingAndStudioPages = async ({
     if (!studioHtml.includes(r)) failures.push(`Studio is missing ${r}`);
     if (!koreanStudioHtml.includes(r)) failures.push(`Korean studio is missing ${r}`);
   }
+  for (const html of [studioHtml, koreanStudioHtml]) {
+    const viewerSrc = html.match(/ data-viewer-src="(\/static\/viewer-[a-f0-9]{12}\.js)"/)?.[1];
+    if (!viewerSrc || !(await exists(path.join(outputRoot, viewerSrc))))
+      failures.push('Studio must name the content-hashed viewer in data-viewer-src');
+    if (/<script[^>]+src="\/static\/viewer-/u.test(html))
+      failures.push('Studio must not start the viewer before an asset is opened');
+  }
   const studioJs = studioHtml.match(/<script defer src="(\/static\/studio-[a-f0-9]{12}\.js)"/)?.[1];
   if (!studioJs || !(await exists(path.join(outputRoot, studioJs))))
     failures.push('Missing content-hashed studio.js');
-  const viewer = landingHtml.match(/<script defer src="(\/static\/viewer-[a-f0-9]{12}\.js)"/)?.[1];
+  const viewer = landingHtml.match(/data-viewer-src="(\/static\/viewer-[a-f0-9]{12}\.js)"/)?.[1];
   if (!viewer || !(await exists(path.join(outputRoot, viewer))))
     failures.push('Missing content-hashed viewer js');
   else if (!viewer.endsWith(`-${shortDigest(await readFile(path.join(outputRoot, viewer)))}.js`))
     failures.push('Stale viewer js fingerprint');
+  if (viewer && landingHtml.split(viewer).length !== 2)
+    failures.push('Landing must not load the viewer before a request');
+  const stills = new Set(landingHtml.match(/\/landing\/[\w-]+\.webp\?v=[a-f0-9]{12}/g));
+  if (stills.size === 0) failures.push('Landing has no still pictures');
+  for (const still of stills) {
+    const [file, version] = still.split('?v=');
+    const bytes = await readFile(path.join(outputRoot, file)).catch(() => null);
+    if (!bytes || shortDigest(bytes) !== version) failures.push(`Missing or stale still ${file}`);
+  }
+  const scriptDir = path.join(outputRoot, 'static');
+  for (const file of (await walk(scriptDir)).filter((f) => f.endsWith('.js'))) {
+    const src = await readFile(file, 'utf8');
+    for (const [, rel] of src.matchAll(/new URL\(["'](\.\/[^"']+)["']/g)) {
+      const sibling = path.join(path.dirname(file), rel);
+      if (!(await exists(sibling))) {
+        failures.push(
+          `${path.relative(outputRoot, file)}: missing sibling asset ${path.relative(outputRoot, sibling)}`,
+        );
+      }
+    }
+  }
   for (const href of landingHtml.match(
     /\/media\/catalog\/worlds\/[^"?]+\/window\.world\.json\?v=[a-f0-9]{12}/g,
   ) ?? []) {
@@ -121,7 +146,7 @@ export const checkLandingCopyAndHeaders = async ({
   for (const r of [
     '<h1 id="hero-title">Assets as Code.</h1>',
     landingMessages.heroSubtitle,
-    landingMessages.howTitle,
+    landingMessages.stageTitle,
     landingMessages.enginesTitle,
   ])
     if (!landingHtml.includes(r)) failures.push(`Assets as Code landing is missing ${r}`);
@@ -139,6 +164,14 @@ export const checkLandingCopyAndHeaders = async ({
     );
   }
   for (const [pattern, msg] of [
+    [
+      /\/static\/basis_transcoder\.js\r?\n\s+!\s*Cache-Control\r?\n\s+Content-Type:\s*text\/javascript;\s*charset=utf-8\r?\n\s+Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate/u,
+      'MIME and revalidation for /static/basis_transcoder.js',
+    ],
+    [
+      /\/static\/basis_transcoder\.wasm\r?\n\s+!\s*Cache-Control\r?\n\s+Content-Type:\s*application\/wasm\r?\n\s+Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate/u,
+      'MIME and revalidation for /static/basis_transcoder.wasm',
+    ],
     [
       /\/media\/catalog\/\*\r?\n\s+Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate/u,
       'Cache-Control for /media/catalog/*',
