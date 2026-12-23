@@ -30,13 +30,14 @@ throws(() => a.validateKtx2Header(k!.subarray(0, 40), { tilePx: 4, layerCount: 3
 throws(() => t(p, { expectedGeneration: '0'.repeat(64) }));
 throws(() => t({ ...p, encoder: 'ktx2-encoder@0.5.0' }));
 
+const files = f.descriptor.slots.flatMap((s) => [
+  { path: s.path, size: s.size, sha256: s.sha256, mediaType: 'application/octet-stream' },
+  { path: s.sourcePath, size: 4, sha256: s.sourceSha256, mediaType: 'image/png' },
+]);
+
 const checkDelivery = async () => {
   const srcPath = f.descriptor.slots[0]!.sourcePath;
   const [dlvUrl, zero] = ['https://e/w/delivery.json', '0'.repeat(64)];
-  const files = f.descriptor.slots.flatMap((s) => [
-    { path: s.path, size: s.size, sha256: s.sha256, mediaType: 'application/octet-stream' },
-    { path: s.sourcePath, size: 4, sha256: s.sourceSha256, mediaType: 'image/png' },
-  ]);
   const base = dl('w', [...f.artifacts, { path: 'h.glb', bytes: g! }], { layout: 'portable' });
   const map = new Map(base.files.map((x) => [x.path, x.bytes]));
   const fetchDlv: typeof fetch = async (req) => {
@@ -95,5 +96,88 @@ const checkDelivery = async () => {
   [...worlds, await pB, dlv].forEach((h) => h.dispose());
   dq(loads, 1);
   if (orig) sdk.bindTerrainArraysLoader(orig);
+  await checkOwnership();
+};
+const checkOwnership = async () => {
+  let [starts, reports, hold, open] = [0, 0, Promise.resolve(), () => {}];
+  Object.assign(globalThis, {
+    fetch: async () => new Response('x'),
+    reportError: () => (reports += 1),
+    Worker: class extends EventTarget {
+      terminate = () => {};
+      postMessage = ({ id, basisFormat }: Record<string, number>) => {
+        const data = { id, ok: true, levels: [{ data: new Uint8Array(basisFormat! * 16) }] };
+        queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', { data })));
+      };
+    },
+  });
+  const device = (extension: string) => {
+    const [live, map, state] = [new Set(), new Map(), { lost: false, budget: 9 }];
+    const calls: Record<string, unknown> = {
+      createTexture: () => (state.budget-- > 0 ? [...live.add({})].at(-1) : null),
+      deleteTexture: (handle: object) => live.delete(handle),
+      isTexture: (handle: object) => live.has(handle),
+      isContextLost: () => state.lost,
+      getExtension: (name: string) => name === extension,
+    };
+    const gl = new Proxy(calls, { get: (known, key: string) => known[key] ?? (() => null) });
+    const get = (key: object) => map.get(key) ?? map.set(key, {}).get(key);
+    const fake = { domElement: new EventTarget(), getContext: () => gl, properties: { get } };
+    const lose = () => (live.clear(), map.clear()); // three resets records before SDK listeners run
+    const restore = () => (
+      lose(),
+      fake.domElement.dispatchEvent(new Event('webglcontextrestored'))
+    );
+    return { live, state, restore, rt: Object.assign({} as THREE.WebGLRenderer, fake) };
+  };
+  const [A, B] = [device('EXT_texture_compression_bptc'), device('WEBGL_compressed_texture_etc')];
+  const arrays = await sdk.loadWorldTerrainArrays({
+    renderer: A.rt,
+    delivery: Object.assign({} as sdk.WorldDeliveryHandle, {
+      inventory: { files },
+      readEntryBytes: (path: string) => hold.then(() => (path.endsWith('.json') ? db : k!)),
+    }),
+    transcoderJsUrl: 't.js',
+    transcoderWasmUrl: 't.wasm',
+    onProgress: (fraction) => void (starts += Number(fraction === 0.05)),
+  });
+  const until = async (done: () => boolean) => {
+    for (let i = 0; !done(); i += 1, await new Promise((r) => setImmediate(r))) ok(i < 1e5);
+  };
+  const toB = (during?: (abort: AbortController) => unknown) => {
+    const abort = new AbortController();
+    hold = new Promise((r) => (open = r));
+    const pending = arrays.reload(B.rt, abort.signal);
+    during?.(abort);
+    open();
+    return pending;
+  };
+  const superseded = () => Promise.all([rejects(toB(), /Abort/), arrays.reload(A.rt)]);
+  const aborted = () => toB((abort) => (A.restore(), abort.abort()));
+  const disposed = () => (arrays.dispose(), arrays.dispose(), B.restore(), arrays.reload(B.rt));
+  const set = (budget: number, lost = false) => Object.assign(B.state, { budget, lost });
+  // Expected [committed target, resident bytes, live on A, live on B, transfers started].
+  const onA = (n: number) => ['BC7_RGBA', 288, 3, 0, n];
+  const onB = (n: number, live = 3) => ['ETC2_RGBA', 144, 0, live, n];
+  for (const [step, expected] of [
+    [() => rejects(aborted(), /Abort/).then(() => until(() => A.live.size === 3)), onA(2)],
+    [() => superseded(), onA(2)],
+    [() => (set(1), rejects(toB(), /allocate/)), onA(1)],
+    [() => (set(9, true), rejects(toB(), /lost/)), onA(1)],
+    [async () => B.restore(), onA(0)],
+    [() => (set(9), toB(A.restore)), onB(2)],
+    [async () => A.restore(), onB(0)],
+    [() => (B.restore(), until(() => B.live.size === 3)), onB(1)],
+    [() => arrays.reload(B.rt), onB(1)],
+    [() => (set(0), B.restore(), until(() => reports === 1)), onB(1, 0)],
+    [() => (set(9), B.restore(), rejects(disposed(), /Abort/)), onB(2, 0)],
+  ] as const) {
+    starts = 0;
+    await step();
+    const { residentBytes } = arrays.stats();
+    dq([arrays.target.id, residentBytes, A.live.size, B.live.size, starts], expected);
+  }
+  const { target, workersSpawned, workersTerminated } = arrays.stats();
+  dq([target, reports, workersSpawned - workersTerminated], ['ETC2_RGBA', 1, 0]);
 };
 checkDelivery().catch((err) => (console.error(err), (process.exitCode = 1)));

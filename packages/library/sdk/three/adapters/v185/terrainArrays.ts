@@ -444,20 +444,34 @@ const resolveTranscoderUrls = (
   };
 };
 
-const disposeTerrainTextures = (
-  targetRenderer: THREE.WebGLRenderer,
-  textures: Record<TerrainArraySlotId, THREE.DataArrayTexture>,
+/** The `renderer.properties` record that binds one array texture to its GL handle. */
+interface TerrainTextureBinding {
+  __webglTexture?: WebGLTexture;
+}
+
+/** The single committed owner: replaced whole, and only after a complete upload. */
+interface TerrainArrayOwner {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly bindings: readonly TerrainTextureBinding[];
+  readonly target: TerrainCompressedTarget;
+  readonly cost: Pick<
+    TerrainArrayStats,
+    'requestedBytes' | 'residentBytes' | 'transcodeMs' | 'uploadMs'
+  >;
+}
+
+/** Works from held records, so it still reaches handles after the renderer itself was disposed. */
+const releaseTerrainBindings = (
+  renderer: THREE.WebGLRenderer,
+  bindings: readonly TerrainTextureBinding[],
 ): void => {
-  const targetGl = targetRenderer.getContext?.() as WebGL2RenderingContext | undefined;
-  const liveGl = targetGl && !targetGl.isContextLost?.() ? targetGl : undefined;
-  for (const tex of [textures.base, textures.mr, textures.normal]) {
-    const props = targetRenderer.properties?.get?.(tex) as
-      { __webglTexture?: WebGLTexture } | undefined;
-    if (props?.__webglTexture && liveGl) {
-      liveGl.deleteTexture(props.__webglTexture);
-      delete props.__webglTexture;
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  for (const binding of bindings) {
+    // `isTexture` is false for a handle that a context loss already invalidated.
+    if (binding.__webglTexture && gl.isTexture(binding.__webglTexture)) {
+      gl.deleteTexture(binding.__webglTexture);
     }
-    tex.dispose();
+    delete binding.__webglTexture;
   }
 };
 
@@ -478,8 +492,6 @@ export const loadWorldTerrainArrays = async (
 ): Promise<LoadedTerrainArrays> => {
   const { renderer, delivery, signal, onProgress } = options;
   const { jsUrl: transcoderJsUrl, wasmUrl: transcoderWasmUrl } = resolveTranscoderUrls(options);
-  const gl = renderer.getContext() as WebGL2RenderingContext;
-  const target = selectTerrainArrayTarget(gl);
   const { descriptor, byteLength: descBytes } = await loadVerifiedTerrainArraysDescriptor(
     delivery,
     signal,
@@ -492,18 +504,27 @@ export const loadWorldTerrainArrays = async (
   };
   let disposed = false;
   let activeGeneration = 0;
-  let requestedBytes = descBytes;
-  let residentBytes = 0;
-  let transcodeMs = 0;
-  let uploadMs = 0;
+  let committed: TerrainArrayOwner | undefined;
   let workersSpawned = 0;
   let workersTerminated = 0;
 
-  const transcodeAndUpload = async (
-    targetRenderer: THREE.WebGLRenderer,
+  const commit = (next: TerrainArrayOwner): void => {
+    const previous = committed;
+    committed = next;
+    previous?.renderer.domElement?.removeEventListener?.('webglcontextrestored', onRestored);
+    next.renderer.domElement?.addEventListener?.('webglcontextrestored', onRestored);
+    if (previous && previous.renderer !== next.renderer) {
+      releaseTerrainBindings(previous.renderer, previous.bindings);
+    }
+  };
+
+  const transfer = async (
+    destination: THREE.WebGLRenderer,
+    isStale: () => boolean,
     runSignal?: AbortSignal,
   ): Promise<void> => {
-    const myGen = ++activeGeneration;
+    const gl = destination.getContext() as WebGL2RenderingContext;
+    const target = selectTerrainArrayTarget(gl);
     onProgress?.(0.05);
     const [transcoder, ktxBuffers] = await Promise.all([
       fetchTranscoderAssets(transcoderJsUrl, transcoderWasmUrl, runSignal),
@@ -524,8 +545,8 @@ export const loadWorldTerrainArrays = async (
         }),
       ),
     ]);
-    if (disposed || myGen !== activeGeneration || runSignal?.aborted) throw terrainAbortError();
-    requestedBytes =
+    if (isStale()) throw terrainAbortError();
+    const requestedBytes =
       descBytes + transcoder.bytes + ktxBuffers.reduce((s, x) => s + x.bytes.byteLength, 0);
     onProgress?.(0.45);
     const maxWorkers = Math.max(1, Math.min(2, options.maxWorkers ?? 2, ktxBuffers.length));
@@ -562,22 +583,33 @@ export const loadWorldTerrainArrays = async (
         }
       };
       await Promise.all(workers.map(runSlot));
-      transcodeMs = performance.now() - t0;
-      if (disposed || myGen !== activeGeneration || runSignal?.aborted) throw terrainAbortError();
+      const transcodeMs = performance.now() - t0;
+      if (isStale()) throw terrainAbortError();
       onProgress?.(0.85);
       const u0 = performance.now();
-      let totalResident = 0;
-      for (const slotResult of results) {
-        totalResident += uploadCompressedTerrainArray(
-          targetRenderer,
-          textures[slotResult.id],
-          slotResult,
-          target,
-          descriptor.layerCount,
-        );
+      const bindings = results.map(
+        (slot) => destination.properties.get(textures[slot.id]) as TerrainTextureBinding,
+      );
+      let residentBytes = 0;
+      try {
+        for (const slotResult of results) {
+          residentBytes += uploadCompressedTerrainArray(
+            destination,
+            textures[slotResult.id],
+            slotResult,
+            target,
+            descriptor.layerCount,
+          );
+        }
+        // A lost context uploads nothing; only the first owner may wait there for its restore.
+        if (committed && gl.isContextLost()) throw new Error('Terrain array context is lost');
+      } catch (err) {
+        if (destination !== committed?.renderer) releaseTerrainBindings(destination, bindings);
+        throw err;
       }
-      uploadMs = performance.now() - u0;
-      residentBytes = totalResident;
+      const uploadMs = performance.now() - u0;
+      const cost = { requestedBytes, residentBytes, transcodeMs, uploadMs };
+      commit({ renderer: destination, bindings, target, cost });
       onProgress?.(1);
     } finally {
       for (const worker of workers) {
@@ -588,50 +620,56 @@ export const loadWorldTerrainArrays = async (
     }
   };
 
-  let lastRenderer = renderer;
-  try {
-    await transcodeAndUpload(renderer, signal);
-  } catch (err) {
+  const onRestored = (): void => {
+    const owner = committed!;
+    const gl = owner.renderer.getContext();
+    // Recovery takes no request number, so it cannot supersede a reload that is in flight.
+    const isStale = (): boolean => disposed || committed !== owner || gl.isContextLost();
+    void transfer(owner.renderer, isStale).catch((error: unknown) => {
+      if (!isStale()) globalThis.reportError?.(error);
+    });
+  };
+
+  const dispose = (): void => {
+    if (disposed) return;
     disposed = true;
-    activeGeneration += 1;
-    disposeTerrainTextures(renderer, textures);
+    if (committed) {
+      committed.renderer.domElement?.removeEventListener?.('webglcontextrestored', onRestored);
+      releaseTerrainBindings(committed.renderer, committed.bindings);
+    }
+    for (const texture of Object.values(textures)) texture.dispose();
+  };
+
+  try {
+    await transfer(renderer, () => signal?.aborted === true, signal);
+  } catch (err) {
+    dispose();
     throw err;
   }
 
-  const canvas = renderer.domElement;
-  const onRestored = (): void => {
-    if (!disposed) void transcodeAndUpload(renderer).catch(() => {});
-  };
-  canvas?.addEventListener?.('webglcontextrestored', onRestored);
-
   return {
     descriptor,
-    target,
+    get target() {
+      return committed!.target;
+    },
     textures,
     remapLayer: (sourceSlot: number): number => lookupRemappedLayer(layerLookup, sourceSlot),
     stats: () => ({
-      target: target.id,
+      target: committed!.target.id,
       generation: descriptor.generation,
       layerCount: descriptor.layerCount,
       mipLevels: descriptor.mipLevels,
-      requestedBytes,
-      residentBytes,
-      transcodeMs,
-      uploadMs,
+      ...committed!.cost,
       workersSpawned,
       workersTerminated,
       pngFallbackBytes: 0,
     }),
     reload: (nextRenderer, reloadSignal) => {
-      lastRenderer = nextRenderer;
-      return transcodeAndUpload(nextRenderer, reloadSignal);
+      const request = ++activeGeneration;
+      const isStale = (): boolean =>
+        disposed || request !== activeGeneration || reloadSignal?.aborted === true;
+      return transfer(nextRenderer, isStale, reloadSignal);
     },
-    dispose: () => {
-      if (disposed) return;
-      disposed = true;
-      activeGeneration += 1;
-      canvas?.removeEventListener?.('webglcontextrestored', onRestored);
-      disposeTerrainTextures(lastRenderer, textures);
-    },
+    dispose,
   };
 };
