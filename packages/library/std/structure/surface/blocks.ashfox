@@ -103,19 +103,19 @@ module blocks {
     roughness = { base = 0.84; from_height = -0.04; };
   }
   export design block_oak_planks : surface_texture {
-    size = 32px; seed = 445; relief = 0.006;
+    size = 32px; seed = 445; relief = 0.01;
     ramp = [#9c7a5a, #9c7a5a, #9c7a5a, #9c7a5a, #9c7a5a, #9c7a5a, #9c7a5a, #bf9a73, #bf9a73, #cdaa82, #cdaa82, #cdaa82, #cdaa82, #cdaa82, #cdaa82, #cdaa82];
     layers = [{ kernel = planks; scale = 4; joint_depth = 0; }];
     roughness = { base = 0.86; from_height = -0.05; };
   }
   export design block_birch_planks : surface_texture {
-    size = 32px; seed = 445; relief = 0.006;
+    size = 32px; seed = 445; relief = 0.01;
     ramp = [#a6936f, #a6936f, #a6936f, #a6936f, #a6936f, #a6936f, #a6936f, #c8b590, #c8b590, #d6c5a2, #d6c5a2, #d6c5a2, #d6c5a2, #d6c5a2, #d6c5a2, #d6c5a2];
     layers = [{ kernel = planks; scale = 4; joint_depth = 0; }];
     roughness = { base = 0.86; from_height = -0.05; };
   }
   export design block_cherry_planks : surface_texture {
-    size = 32px; seed = 445; relief = 0.006;
+    size = 32px; seed = 445; relief = 0.01;
     ramp = [#a9857a, #a9857a, #a9857a, #a9857a, #a9857a, #a9857a, #a9857a, #cca598, #cca598, #dbb4a7, #dbb4a7, #dbb4a7, #dbb4a7, #dbb4a7, #dbb4a7, #dbb4a7];
     layers = [{ kernel = planks; scale = 4; joint_depth = 0; }];
     roughness = { base = 0.86; from_height = -0.05; };

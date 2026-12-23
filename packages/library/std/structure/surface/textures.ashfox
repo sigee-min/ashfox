@@ -50,25 +50,25 @@ module textures {
     roughness = { base = 0.9; from_height = -0.04; };
   }
   export design arch_timber_frame_texture : surface_texture {
-    size = 32px; seed = 63; relief = 0.006;
+    size = 32px; seed = 63; relief = 0.01;
     ramp = [#91715a, #91715a, #91715a, #91715a, #91715a, #91715a, #91715a, #b69279, #b69279, #c7a288, #c7a288, #c7a288, #c7a288, #c7a288, #c7a288, #c7a288];
     layers = [{ kernel = planks; scale = 4; joint_depth = 0; }];
     roughness = { base = 0.86; from_height = -0.05; };
   }
   export design arch_oak_planks_texture : surface_texture {
-    size = 32px; seed = 64; relief = 0.006;
+    size = 32px; seed = 64; relief = 0.01;
     ramp = [#9a7558, #9a7558, #9a7558, #9a7558, #9a7558, #9a7558, #9a7558, #bd946f, #bd946f, #cba37e, #cba37e, #cba37e, #cba37e, #cba37e, #cba37e, #cba37e];
     layers = [{ kernel = planks; scale = 4; width = 1px; joint_depth = 0.3; }];
     roughness = { base = 0.85; from_height = -0.05; };
   }
   export design arch_spruce_planks_texture : surface_texture {
-    size = 32px; seed = 65; relief = 0.006;
+    size = 32px; seed = 65; relief = 0.01;
     ramp = [#82624a, #82624a, #82624a, #82624a, #82624a, #82624a, #82624a, #a57f61, #a57f61, #b38d6d, #b38d6d, #b38d6d, #b38d6d, #b38d6d, #b38d6d, #b38d6d];
     layers = [{ kernel = planks; scale = 4; joint_depth = 0; }];
     roughness = { base = 0.85; from_height = -0.05; };
   }
   export design arch_dark_oak_planks_texture : surface_texture {
-    size = 32px; seed = 66; relief = 0.006;
+    size = 32px; seed = 66; relief = 0.01;
     ramp = [#6f543f, #6f543f, #6f543f, #6f543f, #6f543f, #6f543f, #6f543f, #8f7055, #8f7055, #9d7e61, #9d7e61, #9d7e61, #9d7e61, #9d7e61, #9d7e61, #9d7e61];
     layers = [{ kernel = planks; scale = 4; joint_depth = 0; }];
     roughness = { base = 0.86; from_height = -0.05; };
@@ -188,7 +188,7 @@ module textures {
     roughness = { base = 0.93; from_height = -0.03; };
   }
   export design arch_timber_trim_texture : surface_texture {
-    size = 32px; seed = 85; relief = 0.006;
+    size = 32px; seed = 85; relief = 0.01;
     ramp = [#93735d, #93735d, #93735d, #93735d, #93735d, #93735d, #93735d, #b9957c, #b9957c, #caa58b, #caa58b, #caa58b, #caa58b, #caa58b, #caa58b, #caa58b];
     layers = [{ kernel = planks; scale = 4; joint_depth = 0; }];
     roughness = { base = 0.86; from_height = -0.05; };
