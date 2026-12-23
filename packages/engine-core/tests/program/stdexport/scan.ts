@@ -99,7 +99,11 @@ const parseExport = (
     else if (kind === 'skeleton') implementsRef = resolveRef(spec, imports, ref);
     i = next;
   }
-  const close = matchClose(tokens, i);
+  // A world pack export names a file or another export and has no body.
+  const forwards = tokens[i]?.value === '=';
+  const close = forwards
+    ? tokens.findIndex((t, j) => j > i && t.value === ';')
+    : matchClose(tokens, i);
   for (let j = i + 1; j < close; j++) {
     if (
       tokens[j]!.value === 'param' &&
