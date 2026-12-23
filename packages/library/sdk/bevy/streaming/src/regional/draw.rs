@@ -4,6 +4,7 @@
 
 mod material;
 mod mesh;
+mod models;
 mod ready;
 mod spawn;
 
@@ -85,7 +86,11 @@ impl Plugin for RegionalDrawPlugin {
             .add_systems(
                 Update,
                 (
-                    (spawn::open_surfaces, spawn::draw_tiles)
+                    (
+                        spawn::open_surfaces,
+                        spawn::draw_tiles,
+                        models::raise_models,
+                    )
                         .chain()
                         .in_set(AshfoxSet::SpawnBudget),
                     material::sync_surfaces.in_set(AshfoxSet::LookBind),

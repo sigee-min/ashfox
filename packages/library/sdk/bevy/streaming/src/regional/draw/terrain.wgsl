@@ -51,7 +51,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let mr = textureSample(terrain_mr, terrain_sampler, uv, layer);
     let packed_normal = textureSample(terrain_normal, terrain_sampler, uv, layer);
     let normal_t = packed_normal.xyz * 2.0 - vec3<f32>(1.0);
-    let meta = terrain.layers[layer / 4u][layer % 4u];
+    let traits = terrain.layers[layer / 4u][layer % 4u];
 
     let surf_ao = clamp(mr.r, 0.0, 1.0);
     let surf_height = clamp(mr.a, 0.0, 1.0);
@@ -71,14 +71,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     let sky_access = clamp(in.uv.x, 0.03, 1.0);
     let sky_exposure = clamp(in.uv.y, 0.0, 1.0);
-    if (meta & 65536u) != 0u {
-        let has_basin = select(0.0, 1.0, (meta & 131072u) != 0u);
-        let affinity = f32((meta >> 8u) & 255u) / 255.0;
+    if (traits & 65536u) != 0u {
+        let has_basin = select(0.0, 1.0, (traits & 131072u) != 0u);
+        let affinity = f32((traits >> 8u) & 255u) / 255.0;
         var wet = wet_params;
         // Under a roof or a crown nothing gets wet.
         let rain = clamp(wet_params.surface_wetness, 0.0, 1.0);
         wet.surface_wetness = rain * ashfox_wet_smoothstep(0.02, 1.0, sky_exposure);
-        wet.porosity = f32(meta & 255u) / 255.0;
+        wet.porosity = f32(traits & 255u) / 255.0;
         wet.surf_affinity = affinity;
         wet.has_basin = has_basin;
         let res = ashfox_eval_wet_surface(

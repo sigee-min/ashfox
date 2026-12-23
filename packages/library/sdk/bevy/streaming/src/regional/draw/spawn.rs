@@ -2,6 +2,7 @@
 //! textures the tiles of a world share.
 
 use super::material::{RegionalTerrainMaterial, terrain_material, water_material};
+use super::models::{Models, Raising};
 use super::ready::{Uploads, Waiting};
 use crate::regional::plugin::{AshfoxRegionalState, AshfoxRegionalWorldFailed, RegionalFrame};
 use crate::regional::source::RegionalSource;
@@ -19,7 +20,7 @@ use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Commands, Res, ResMut, SystemParam};
 use bevy::image::{CompressedImageFormats, Image};
 use bevy::light::NotShadowCaster;
-use bevy::math::DVec3;
+use bevy::math::{DVec3, Quat};
 use bevy::mesh::{Mesh, Mesh3d};
 use bevy::pbr::MeshMaterial3d;
 use bevy::render::renderer::RenderDevice;
@@ -28,6 +29,7 @@ use bevy::tasks::{IoTaskPool, Task, block_on, poll_once};
 use bevy::transform::components::Transform;
 use serde_json::Value;
 use std::collections::HashMap;
+use std::f32::consts::FRAC_PI_2;
 
 /// The texture arrays of a world, base colour first; only the base is sRGB.
 const TEXTURES: [&str; 3] = [
@@ -52,6 +54,8 @@ pub(crate) struct RegionalDraw {
     layers: Option<Value>,
     built: bool,
     tiles: HashMap<TileKey, Entity>,
+    pub(crate) models: Models,
+    pub(crate) raising: HashMap<TileKey, Raising>,
 }
 
 impl RegionalDraw {
@@ -177,6 +181,7 @@ pub(crate) fn draw_tiles(
     let step = &frame.0;
     for key in &step.release {
         uploads.forget(*key);
+        draw.raising.remove(key);
         if let Some(root) = draw.tiles.remove(key) {
             commands.entity(root).try_despawn();
         }
@@ -185,9 +190,12 @@ pub(crate) fn draw_tiles(
         return;
     };
     let anchor = anchor.map_or_else(GridCell::default, |a| a.cell);
+    let draw = &mut *draw;
     for &key in &step.upload {
-        let picture = open.tiles.get_mut(&key).and_then(|t| t.picture.take());
-        let Some(picture) = picture else {
+        let Some(tile) = open.tiles.get_mut(&key) else {
+            continue;
+        };
+        let (Some(picture), Some(surfaces)) = (tile.picture.take(), &draw.surfaces) else {
             continue;
         };
         if draw.layers.is_none() {
@@ -200,29 +208,51 @@ pub(crate) fn draw_tiles(
         let root = commands
             .spawn((placed, Visibility::Hidden, FloatingOriginRoot, scope))
             .id();
-        let mut waiting = Waiting {
+        let mut assets = Waiting {
             meshes: Vec::new(),
             materials: Vec::new(),
         };
-        let Some(surfaces) = &draw.surfaces else {
-            continue;
-        };
         if let Some(mesh) = picture.terrain {
             let mesh = meshes.add(mesh);
-            waiting.meshes.push(mesh.id());
-            waiting.materials.push(surfaces.terrain.id().untyped());
+            assets.meshes.push(mesh.id());
+            assets.materials.push(surfaces.terrain.id().untyped());
             let material = MeshMaterial3d(surfaces.terrain.clone());
             commands.spawn((Mesh3d(mesh), material, ChildOf(root)));
         }
         if let Some(mesh) = picture.water {
             let mesh = meshes.add(mesh);
-            waiting.meshes.push(mesh.id());
-            waiting.materials.push(surfaces.water.id().untyped());
+            assets.meshes.push(mesh.id());
+            assets.materials.push(surfaces.water.id().untyped());
             let material = MeshMaterial3d(surfaces.water.clone());
             commands.spawn((Mesh3d(mesh), material, ChildOf(root), NotShadowCaster));
         }
+        let header = &open.index.header;
+        let wanted = tile.ground.placements.iter().map(|p| {
+            draw.models
+                .request(&open.source, &header.archetypes, p.archetype);
+            let turn = Quat::from_rotation_y(f32::from(p.turn) * FRAC_PI_2);
+            let pivot = header.archetypes[p.archetype].pivot;
+            let [x, z] = pivot.map(|v| v * header.block_meters);
+            let anchor = DVec3::new(
+                p.x * header.block_meters,
+                f64::from(p.y) * 0.5 * header.block_meters,
+                p.z * header.block_meters,
+            );
+            let at = (anchor - picture.origin).as_vec3() - turn * DVec3::new(x, 0.0, z).as_vec3();
+            (
+                p.archetype,
+                Transform::from_translation(at).with_rotation(turn),
+            )
+        });
+        let wanted = wanted.collect();
+        let raising = Raising {
+            root,
+            assets,
+            wanted,
+            raised: Vec::new(),
+        };
+        draw.raising.insert(key, raising);
         draw.tiles.insert(key, root);
-        uploads.wait(key, waiting);
     }
     for (keys, visibility) in [
         (&step.hide, Visibility::Hidden),
