@@ -163,6 +163,32 @@ const above = (r: Ok) =>
   bridged(r) && r.publicCells.every((c) => c.y >= (c.surface === 'bridge' ? 11 : 10));
 const land = (i: In) => F.solveFrontage({ ...on('land', i.placements), grid: g0 });
 const dry = (r: Ok, input: In) => JSON.stringify(land(input)) === JSON.stringify(r);
+/** Water at tick 0 over a bed at the height given per cell. */
+const pool = (fn: (x: number, z: number) => number[]) => {
+  const p = g(fn);
+  return { ...p, waterLevelTicks: p.heightTicks.map(() => 0) };
+};
+const shelf = pool((_, z) => (z > 3 ? [0, z > 8 ? -4 : -1, 1] : [z >= -4 ? 1 : 0, 0]));
+const channel = (y: number) =>
+  pool((_, z) => (z > 3 && z < 7 ? [0, -4, 1] : [Math.abs(z) <= 4 ? 1 : 0, z > 6 ? y : 0]));
+const hull = (support: 'shore' | 'water', deep: number, part: Partial<F.Waterline>) => {
+  const waterline = { minX: 0, minZ: 0, sizeX: 3, sizeZ: deep, draftTicks: 4, ...part };
+  const ask = lots(3, undefined, 3, deep);
+  return on(support, [{ ...ask[0]!, footprint: { ...ask[0]!.footprint, waterline } }]);
+};
+/** Two squares that want the middle: `a` may move, `b` may not. */
+const rivals = (tolerance: number) => {
+  const a = { ...sq('a', 0, 5), tolerance };
+  return of('small', { paths: [], plazas: [a, { ...sq('b', 0, 5), links: ['a'] }] });
+};
+const shifted = (said: string) => (r: Ok) =>
+  r.movedPlazas?.map((m) => `${m.id} ${m.dx} ${m.dz}`).join() === said;
+const north = g((_, z) => [z >= -2 ? 1 : 0, 0]);
+const moat = g((x, z) => [[5, 6, 7].includes(Math.max(Math.abs(x), Math.abs(z))) ? 0 : 1, 0]);
+const terrace = g((x, z) => [Math.abs(z) <= 2 ? 1 : 0, x < -2 ? 4 : 0]);
+const alone = of('small', { paths: [], plazas: [{ ...sq('a', 0, 5), tolerance: 16 }] });
+const lane2 = { ...ends, paths: [main, path('l', 'access', 'pW', 'pE')] };
+const hills = { paths: [main], plazas: [sq('pW', -8), sq('pE', 3)] };
 type Case = [string, F.UsableGrid, In, RegExp | ((r: Ok, input: In) => boolean)];
 const cases: Case[] = [
   ['access lane', g0, of('small', { paths: lane }), widthIs(2)],
@@ -191,20 +217,48 @@ const cases: Case[] = [
   ['square on water', pond, of('medium', town), /^plaza_unfit h/],
   ['largest land', split, of('small', { paths: lane }), westOnly],
   ['bad front', g0, of('small', { paths: lane, placements: lots(1, 'no') }), /_front_path no/],
-  ['no space', g0, of('small', { paths: lane, placements: lots(99, 's') }), / s lot:7:u:\d+ 99$/],
+  [
+    'no space',
+    g0,
+    of('small', { paths: lane, placements: lots(99, 's') }),
+    / s lot:7:u:\d+ 99 \d+$/,
+  ],
   ['shore on a straight bank', bank, on('shore'), banked],
   ['water inside, land behind', ditch, on('shore'), /^no_shore_frontage /],
   ['diagonal touch only', dots, on('shore'), /^no_shore_frontage /],
-  ['bank out of reach', far, on('shore'), /^no_shore_frontage lot:7:u:0 3 \d+$/],
+  ['bank out of reach', far, on('shore'), /^no_shore_frontage lot:7:u:0 3 \d+ 0$/],
   ['afloat', bank, on('water'), floating],
   ['dry layout', g0, of('small', { paths: lane, placements: lots(3) }), dry],
+  ['one place, two squares: north wins the tie', g0, rivals(8), shifted('a 0 -5')],
+  ['no room north: west wins the tie', north, rivals(8), shifted('a -5 0')],
+  ['square beyond its tolerance', g0, rivals(4), /^plaza_no_room a 5 4$/],
+  ['square off an island', moat, alone, shifted('a 0 -10')],
+  ['square off a step', terrace, rivals(12), shifted('a 5 0')],
+  ['no parallel lane', g0, of('medium', lane2), Boolean],
+  ['one step beside public ground', slope, of('large', hills), Boolean],
+  ['hull too deep', shelf, hull('water', 6, {}), /^no_usable_frontage /],
+  ['overhang on the shallows', shelf, hull('water', 6, { sizeZ: 3 }), Boolean],
+  [
+    'alongside, its far side afloat',
+    shelf,
+    hull('water', 7, { sizeX: 1, bankSide: { dx: 1, dz: 0 } }),
+    (r) => r.lots.every((l) => l.footprintBounds.maxX - l.footprintBounds.minX === 6),
+  ],
+  ['overhang over a flush bank', channel(0), hull('water', 6, { minZ: 3, sizeZ: 3 }), Boolean],
+  [
+    'overhang into a high bank',
+    channel(1),
+    hull('water', 6, { minZ: 3, sizeZ: 3 }),
+    /frontage|lot/,
+  ],
+  ['hull too deep off a shore', bank, hull('shore', 5, { sizeZ: 2, draftTicks: 1 }), /^no_/],
 ];
 
 for (const [name, grid, input, expect] of cases) {
   const r = F.solveFrontage({ ...input, grid });
   if (expect instanceof RegExp) {
     const e = r.ok ? undefined : r.error;
-    const said = [e?.constraint, e?.pathId, e?.lotId, e?.required, e?.bankDistance];
+    const said = [e?.constraint, e?.pathId, e?.lotId, e?.required, e?.bankDistance, e?.available];
     assert.match(said.filter((v) => v !== undefined).join(' '), expect, name);
   } else {
     assert.ok(r.ok, `${name}: ${r.ok ? '' : r.error.constraint}`);

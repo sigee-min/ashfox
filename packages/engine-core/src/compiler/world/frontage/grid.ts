@@ -6,6 +6,7 @@ import type {
   Bounds2,
   Cardinal,
   Cell2,
+  FootprintEnvelope,
   FrontageError,
   FrontageErrorCode,
   PathRank,
@@ -13,6 +14,7 @@ import type {
   RegionTile,
   UsableGrid,
   WalkCell,
+  Waterline,
   ZoneScale,
 } from './types';
 
@@ -47,6 +49,24 @@ export const compareText = (a: string, b: string): number => (a < b ? -1 : a > b
 export const isCardinal = (c: Cardinal): boolean =>
   Number.isInteger(c.dx) && Number.isInteger(c.dz) && Math.abs(c.dx) + Math.abs(c.dz) === 1;
 const turnOf = (c: Cardinal): number => (c.dx !== 0 ? 1 - c.dx : 2 - c.dz); // index in CARDINALS
+/** Where `part` of a footprint, in cells before rotation, lies once the footprint fills `at`. */
+export const turnedPart = (
+  fp: FootprintEnvelope,
+  { minX: x, minZ: z, sizeX: w, sizeZ: d }: Waterline,
+  r: QuarterTurn,
+  at: Bounds2,
+): Bounds2 => {
+  const [farX, farZ] = [fp.sizeX - x - w, fp.sizeZ - z - d]; // cells beyond the part
+  const turns = [
+    [x, z, w, d],
+    [z, farX, d, w],
+    [farX, farZ, w, d],
+    [farZ, x, d, w],
+  ] as const;
+  const [dx, dz, sizeX, sizeZ] = turns[r];
+  const [minX, minZ] = [at.minX + dx, at.minZ + dz];
+  return { minX, minZ, maxX: minX + sizeX - 1, maxZ: minZ + sizeZ - 1 };
+};
 /** Right-handed quarter-turn rotation around +Y (+Z rotated 1 turn -> +X). */
 export const rotateCardinal = (c: Cardinal, turns: QuarterTurn): Cardinal =>
   CARDINALS[(turnOf(c) - turns + 4) % 4]!;

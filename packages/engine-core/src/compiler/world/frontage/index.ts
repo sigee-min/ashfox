@@ -2,7 +2,8 @@
  * Public entry point for deterministic frontage, topology, network width, and lot solving.
  * Owner: compiler/world/frontage (#3717).
  * Guarantees: fixed widths by scale/rank, streets that never run side by side, every input path
- * and plaza present or an error naming it, land-first straight water bridges, automatic
+ * and plaza present or an error naming it (a plaza with tolerance at the nearest fitting site,
+ * reported when moved), land-first straight water bridges, automatic
  * local/central crossings and shoulders, one network distance from the plazas, exact lot counts
  * on land, shore or water (density sizes land yards only) that give every branch a house and then
  * fill outwards from the root, and branches that start near the root and end behind their last
@@ -51,6 +52,7 @@ export type {
   SurfaceKind,
   UsableGrid,
   WalkCell,
+  Waterline,
   ZoneScale,
   ZoneSpec,
 } from './types';
@@ -75,6 +77,8 @@ const validGrid = (g: UsableGrid): boolean => {
 const badPlaza = (input: FrontageInput): string | null => {
   for (const pl of input.plazas ?? []) {
     if (!pl.size.every((v) => Number.isInteger(v) && v >= 1)) return pl.id;
+    const { tolerance = 0 } = pl;
+    if (!Number.isInteger(tolerance) || tolerance < 0) return pl.id;
     if (pl.center && (!Number.isInteger(pl.center.x) || !Number.isInteger(pl.center.z)))
       return pl.id;
   }
@@ -109,5 +113,11 @@ export const solveFrontage = (input: FrontageInput): FrontageResult => {
   if (!trimmed.ok) return trimmed;
   const { publicCells, shoulders, rootCell } = trimmed.built;
   const edges = edgesOf(input, trimmed.built, streets);
-  return { ok: true, publicCells, shoulders, edges, lots: lotRes.lots, rootCell };
+  const movedPlazas = net.network.plazas.flatMap(({ id, center }) => {
+    const from = input.plazas?.find((p) => p.id === id)?.center ?? center;
+    const [dx, dz] = [center.x - from.x, center.z - from.z];
+    return dx || dz ? [{ id, dx, dz }] : [];
+  });
+  const moved = movedPlazas.length > 0 ? { movedPlazas } : {};
+  return { ok: true, publicCells, shoulders, edges, lots: lotRes.lots, rootCell, ...moved };
 };

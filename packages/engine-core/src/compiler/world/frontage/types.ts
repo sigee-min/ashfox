@@ -53,6 +53,8 @@ export interface PlazaInput {
   readonly id: string;
   readonly size: readonly [number, number];
   readonly center?: Cell2;
+  /** Whole blocks that the solver may move `center` to fit the ground; 0 when omitted. */
+  readonly tolerance?: number;
   readonly links?: readonly string[];
 }
 /** Grammar-like path input; ends and links name path or plaza IDs (source: #3715). */
@@ -71,6 +73,23 @@ export interface FootprintEnvelope {
   readonly entryWidth?: number;
   readonly approachDepth: number;
   readonly entryOffset?: number;
+  /** What lies at the water line, read for `shore` and `water` support (#3719). */
+  readonly waterline?: Waterline;
+}
+/**
+ * The hull at the water plane: a rectangle of footprint cells before rotation, `minX`/`minZ`
+ * counted from the least footprint cell. Every hull cell stands on water at least `draftTicks`
+ * deep. The rest of a footprint afloat is overhang: it needs free space and may not cut into
+ * ground or water higher than the water under the hull.
+ */
+export interface Waterline {
+  readonly minX: number;
+  readonly minZ: number;
+  readonly sizeX: number;
+  readonly sizeZ: number;
+  readonly draftTicks: number;
+  /** Side of the footprint, before rotation, that a lot afloat turns to the bank; else its entry. */
+  readonly bankSide?: Cardinal;
 }
 /** Exact-count lot request; front names a path or plaza, or omits for all (#3715, #3718). */
 export interface LotRequest {
@@ -135,7 +154,7 @@ export interface StreetLot extends LotBase {
   readonly entryCell: WalkCell;
   readonly approachCells: readonly WalkCell[];
 }
-/** A lot afloat: no street (`front` is not read), no entry; `rotation` faces the bank. */
+/** A lot afloat: no street (`front` is not read), no entry; `rotation` turns it to the bank. */
 export type WaterLot = LotBase & { readonly support: 'water' };
 export type LotBoundary = StreetLot | WaterLot;
 export type FrontageErrorCode =
@@ -166,5 +185,11 @@ export type FrontageResult =
       readonly edges: readonly PublicEdge[];
       readonly lots: readonly LotBoundary[];
       readonly rootCell: WalkCell;
+      /** Plazas that stand off their declared center, by how much, in ID order; else absent. */
+      readonly movedPlazas?: readonly {
+        readonly id: string;
+        readonly dx: number;
+        readonly dz: number;
+      }[];
     }
   | { readonly ok: false; readonly error: FrontageError };

@@ -10,6 +10,7 @@
  * lot does so with density < 1, when possible.
  * Shore: across a bank, door and approach dry, pad above the water.
  * Water: on level water at most BANK_REACH (4 cells, one gangway) straight off dry ground.
+ * A `waterline` hull needs water as deep as its draft; afloat, the rest only overhangs.
  */
 import {
   APPROACH_CLIMB_SLACK,
@@ -25,6 +26,7 @@ import {
   rotateCardinal,
   rotationForTargetNormal,
   stableId,
+  turnedPart,
 } from './grid';
 import type { Assembly } from './assemble';
 import type { Network } from './network';
@@ -47,7 +49,7 @@ import type {
 
 const BANK_REACH = 4;
 const OCC = { free: 0, public: 1, shoulder: 2, lot: 3, footprint: 4 } as const;
-type Terrain = 'dry' | 'wet' | 'any';
+type Terrain = 'dry' | 'wet' | 'any' | 'free'; // free: whatever ground or water, unreserved
 const TERRAIN: Record<LotSupport, Terrain> = { land: 'dry', shore: 'any', water: 'wet' };
 const R_OVERLAP = 0;
 const R_SLOPE = 1;
@@ -85,6 +87,8 @@ type Res<T> = { ok: true; v: T } | { ok: false; r: number };
 const onLand = ({ support = 'land' }: LotRequest): boolean => support === 'land';
 const isMarked = (g: UsableGrid, mask: Uint8Array, x: number, z: number): boolean =>
   inGrid(g, x, z) && mask[gridIndex(g, x, z)]! !== 0;
+const within = (b: Bounds2, x: number, z: number): boolean =>
+  x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ;
 const area = (b: Bounds2): number => (b.maxX - b.minX + 1) * (b.maxZ - b.minZ + 1);
 const stepAt = (a: WalkCell, d: Cardinal, k: number, t: number): [number, number] => [
   a.x + d.dx * k - d.dz * t,
@@ -103,7 +107,8 @@ const checkCell = (ctx: LotCtx, x: number, z: number, allowSh: boolean, on: Terr
   const i = gridIndex(ctx.g, x, z);
   const v = ctx.occ[i]!;
   if (v !== OCC.free && !(v === OCC.shoulder && allowSh)) return R_OVERLAP;
-  const fits = ctx.g.water[i] !== 0 ? on !== 'dry' : on !== 'wet' && isLandCell(ctx.g, i);
+  const land = on === 'free' || (on !== 'wet' && isLandCell(ctx.g, i));
+  const fits = ctx.g.water[i] !== 0 ? on !== 'dry' : land;
   return fits ? -1 : R_UNUSABLE;
 };
 
@@ -127,9 +132,14 @@ const validateReq = (req: LotRequest, seed: number): FrontageError | null => {
     return fail('invalid_input', 'invalid_count', ids).error;
   }
   const ew = fp.entryWidth ?? 1;
+  const hull = fp.waterline;
+  const sizes = [fp.sizeX, fp.sizeZ, fp.approachDepth, ew, hull?.sizeX ?? 1, hull?.sizeZ ?? 1];
+  const offsets = hull ? [hull.minX, hull.minZ, hull.draftTicks] : [];
   const ok =
-    [fp.sizeX, fp.sizeZ, fp.approachDepth, ew].every((v) => Number.isInteger(v) && v > 0) &&
-    isCardinal(fp.entryNormal);
+    sizes.every((v) => Number.isInteger(v) && v > 0) &&
+    offsets.every((v) => Number.isInteger(v) && v >= 0) &&
+    (!hull || (hull.minX + hull.sizeX <= fp.sizeX && hull.minZ + hull.sizeZ <= fp.sizeZ)) &&
+    [fp.entryNormal, hull?.bankSide ?? fp.entryNormal].every(isCardinal);
   return ok ? null : fail('invalid_input', 'invalid_footprint', ids).error;
 };
 
@@ -164,26 +174,47 @@ const acrossBank = (
   return stands && blocks === 1;
 };
 
+/** The water or ground level of a footprint cell, once it is free and fits where it lies. */
+const cellUnder = (
+  ctx: LotCtx,
+  { support = 'land', footprint }: LotRequest,
+  hull: Bounds2 | undefined,
+  [x, z]: [number, number],
+): Res<{ wet: boolean; over: boolean; level: number }> => {
+  const held = hull !== undefined && within(hull, x, z);
+  const over = support === 'water' && hull !== undefined && !held;
+  const r = checkCell(ctx, x, z, false, held ? 'wet' : over ? 'free' : TERRAIN[support]);
+  if (r >= 0) return { ok: false, r };
+  const i = gridIndex(ctx.g, x, z);
+  const wet = ctx.g.water[i] !== 0;
+  const level = wet ? ctx.g.waterLevelTicks[i]! : ctx.g.heightTicks[i]!;
+  if (held && level - ctx.g.heightTicks[i]! < footprint.waterline!.draftTicks)
+    return { ok: false, r: R_UNUSABLE };
+  return { ok: true, v: { wet, over, level } };
+};
+
 /** The tick of the level pad, once every cell under the footprint is free and fits the support. */
 const padUnder = (
   ctx: LotCtx,
-  { support, footprint }: LotRequest,
+  req: LotRequest,
   cell: (d: number, t: number) => [number, number],
   depth: number,
   lines: readonly number[],
   streetY: number,
+  hull?: Bounds2,
 ): Res<number> => {
+  const { support, footprint } = req;
   const water = support === 'water';
   const ticks: number[] = [];
   const surfaces: number[] = [];
+  let overhung = -Infinity; // the highest ground or water under an overhang
   for (let d = 0; d < depth; d += 1) {
     for (const t of lines) {
-      const [x, z] = cell(d, t);
-      const r = checkCell(ctx, x, z, false, TERRAIN[support ?? 'land']);
-      if (r >= 0) return { ok: false, r };
-      const i = gridIndex(ctx.g, x, z);
-      if (ctx.g.water[i] !== 0) surfaces.push(ctx.g.waterLevelTicks[i]!);
-      else ticks.push(ctx.g.heightTicks[i]!);
+      const under = cellUnder(ctx, req, hull, cell(d, t));
+      if (!under.ok) return under;
+      const { wet, over, level } = under.v;
+      if (over) overhung = Math.max(overhung, level);
+      else (wet ? surfaces : ticks).push(level);
     }
   }
   const top = Math.max(...surfaces);
@@ -193,25 +224,35 @@ const padUnder = (
       ? Math.max(ctx.g.heightTicks[gridIndex(ctx.g, ...cell(0, 0))]!, top + 1)
       : lowerMedianBuf(ticks, ticks.length);
   const rough = ticks.some((ty) => Math.abs(ty - padTick) > ctx.maxCutFill);
-  if (rough || (water && surfaces.some((ty) => ty !== top))) return { ok: false, r: R_UNEVEN };
+  const tilted = water && (overhung > top || surfaces.some((ty) => ty !== top));
+  if (rough || tilted) return { ok: false, r: R_UNEVEN };
   if (!water && Math.abs(padTick - streetY) > footprint.approachDepth + APPROACH_CLIMB_SLACK) {
     return { ok: false, r: R_SLOPE };
   }
   return { ok: true, v: padTick };
 };
 
+/** How a footprint sits at a slot: its turn, its depth away and its lines across. */
+const seatOf = ({ footprint: fp, support }: LotRequest, dir: Cardinal) => {
+  // A lot afloat that names the side for the bank has no door to line up.
+  const side = support === 'water' ? fp.waterline?.bankSide : undefined;
+  const rotation = rotationForTargetNormal(side ?? fp.entryNormal, rotateCardinal(dir, 2));
+  const deepX = (dir.dx !== 0) !== ((rotation & 1) === 1);
+  const depth = deepX ? fp.sizeX : fp.sizeZ;
+  const span = deepX ? fp.sizeZ : fp.sizeX;
+  const loSpan = -Math.floor((span - 1) / 2) - (side ? 0 : (fp.entryOffset ?? 0));
+  const door = crossOffsets(fp.entryWidth ?? 1);
+  const framed = side !== undefined || (loSpan <= door.lo && loSpan + span - 1 >= door.hi);
+  return { rotation, depth, span, loSpan, door, framed };
+};
+
 const buildBase = (ctx: LotCtx, slot: Slot, req: LotRequest, needGap: boolean): Res<Candidate> => {
   const fp = req.footprint;
   const water = req.support === 'water';
   const shore = req.support === 'shore';
-  const door = crossOffsets(fp.entryWidth ?? 1);
   const reach = water ? 0 : fp.approachDepth;
   const entryNormal = rotateCardinal(slot.dir, 2);
-  const rotation = rotationForTargetNormal(fp.entryNormal, entryNormal);
-  const deepX = (slot.dir.dx !== 0) !== ((rotation & 1) === 1);
-  const depth = deepX ? fp.sizeX : fp.sizeZ;
-  const span = deepX ? fp.sizeZ : fp.sizeX;
-  const loSpan = -Math.floor((span - 1) / 2) - (fp.entryOffset ?? 0);
+  const { rotation, depth, span, loSpan, door, framed } = seatOf(req, slot.dir);
   const [ex, ez] = stepAt(slot.anchor, slot.dir, reach + 1, 0);
   const entry = { x: ex, z: ez, y: 0 };
   const cell = (d: number, t: number) => stepAt(entry, slot.dir, d, t);
@@ -227,9 +268,7 @@ const buildBase = (ctx: LotCtx, slot: Slot, req: LotRequest, needGap: boolean): 
       app.push({ x, z, y: ctx.g.heightTicks[gridIndex(ctx.g, x, z)]! });
     }
   }
-  if (loSpan > door.lo || loSpan + span - 1 < door.hi) return { ok: false, r: R_UNUSABLE };
-  const pad = padUnder(ctx, req, cell, depth, lines, slot.anchor.y);
-  if (!pad.ok) return pad;
+  if (!framed) return { ok: false, r: R_UNUSABLE };
   const near = stepAt(entry, slot.dir, 0, loSpan);
   const far = stepAt(entry, slot.dir, depth - 1, loSpan + span - 1);
   const fpB: Bounds2 = {
@@ -238,6 +277,10 @@ const buildBase = (ctx: LotCtx, slot: Slot, req: LotRequest, needGap: boolean): 
     maxX: Math.max(near[0], far[0]),
     maxZ: Math.max(near[1], far[1]),
   };
+  const part = onLand(req) ? undefined : fp.waterline;
+  const hull = part && turnedPart(fp, part, rotation, fpB);
+  const pad = padUnder(ctx, req, cell, depth, lines, slot.anchor.y, hull);
+  if (!pad.ok) return pad;
   if (needGap && !hasFpGap(ctx, fpB)) return { ok: false, r: R_OVERLAP };
   const bounds = { ...fpB };
   for (const ac of app) {
@@ -322,9 +365,7 @@ const slotsOf = (cells: readonly PublicCell[], net: Network): Slot[] => {
   for (const anchor of cells) {
     if (anchor.surface !== 'street' && anchor.surface !== 'plaza') continue;
     const { x, z } = anchor;
-    const plaza = net.plazas.find(
-      ({ bounds: b }) => x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ,
-    );
+    const plaza = net.plazas.find(({ bounds }) => within(bounds, x, z));
     const owner = plaza?.id ?? anchor.routeIds[0]!;
     for (const dir of CARDINALS) out.push({ anchor, owner, dir });
   }
