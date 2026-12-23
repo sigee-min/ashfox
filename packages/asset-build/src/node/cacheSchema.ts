@@ -1,4 +1,9 @@
-import { readBakedPlayback, SOUND_PROFILES, type SoundProduct } from '@ashfox/audio-core';
+import {
+  readBakedPlayback,
+  readBank,
+  type ScoringData,
+  type SoundProduct,
+} from '@ashfox/audio-core';
 import {
   validateAssetDeclarations,
   type NativeSourceMetadata,
@@ -247,11 +252,19 @@ const spriteEntry = record({
     }),
   ),
 });
+const scoringData = (value: unknown): value is ScoringData => {
+  try {
+    return readBank('scoring', value, 'scoring') !== undefined;
+  } catch {
+    return false;
+  }
+};
 const soundEntry = record({
   sounds: array(
     record({
       id: text,
-      profile: literal(...SOUND_PROFILES),
+      profile: text,
+      scoring: scoringData,
       variant: safePath,
       ...fields(count, 'frames', 'rawFrames'),
       sample_rate: literal(48000),

@@ -18,6 +18,16 @@ import {
 } from '@ashfox/internal-contracts';
 import { MAX_SOUND_SEQUENCES, list, SoundSyntaxError, SOUND_DOCS_HINT } from './validate';
 import { readRecipe } from './read';
+import {
+  bindVoiceBank,
+  findBank,
+  isBankKind,
+  parseBank,
+  sharedBanks,
+  type BankLookup,
+  type SoundBankDecl,
+} from './banks';
+import type { BankKind } from './contract';
 import { applySoundDefaults, parseParamBlock, type SoundParameter } from './soundParams';
 import { SoundParser, parseUnitScalar, parseEnumIdent, soundAssignments } from './sourceBlock';
 import type { ParamEntry, UnitDim } from './soundUnits';
@@ -74,6 +84,7 @@ export interface SoundSourceUnit {
   readonly previews: readonly SoundPreviewRaw[];
   readonly voices: readonly SoundNamedDecl[];
   readonly sequences: readonly SoundNamedDecl[];
+  readonly banks: readonly SoundBankDecl[];
   readonly body: Readonly<Record<string, unknown>>;
   readonly report: (error: unknown) => never;
 }
@@ -101,6 +112,24 @@ const SOUND_BODY_KEYS = [
   ...Object.keys(ROOT_SCALARS),
 ];
 
+const checkExport = (cursor: SoundParser, unit: 'sound' | 'module', exported: boolean): void => {
+  if (exported && unit !== 'module') cursor.fail('export applies only inside module');
+  if (unit === 'module' && !exported) cursor.fail('module declarations must be exported');
+};
+
+const parseBankItem = (
+  cursor: SoundParser,
+  unitKind: 'sound' | 'module',
+  kind: BankKind,
+  exported: boolean,
+  banks: SoundBankDecl[],
+): void => {
+  checkExport(cursor, unitKind, exported);
+  const bank = parseBank(cursor, kind);
+  if (findBank(banks, kind, bank.id)) cursor.fail(`duplicate ${kind} ${bank.id}`);
+  banks.push(bank);
+};
+
 const parseNamedItem = (
   cursor: SoundParser,
   unitKind: 'sound' | 'module',
@@ -111,8 +140,7 @@ const parseNamedItem = (
   sequences: SoundNamedDecl[],
   sequenceNames: Set<string>,
 ): void => {
-  if (exported && unitKind !== 'module') cursor.fail('export applies only inside module');
-  if (unitKind === 'module' && !exported) cursor.fail('module declarations must be exported');
+  checkExport(cursor, unitKind, exported);
   const id = cursor.name();
   if (kind === 'voice') {
     cursor.take(':');
@@ -355,6 +383,19 @@ const readSoundCursor = (
   return { cursor, tokens };
 };
 
+/** The declarations that exist only behind `export`. */
+const parseExported = (
+  cursor: SoundParser,
+  unitKind: 'sound' | 'module',
+  keyword: string,
+  designs: Parameters<typeof parseSoundDesignDecl>[2],
+  hookAliases: Set<string>,
+): void => {
+  if (keyword === 'design') parseSoundDesignDecl(cursor, unitKind, designs);
+  else if (keyword === 'schema') readHookReferences(cursor, hookAliases);
+  else cursor.fail('expected voice, seq, design, schema or a bank kind after export');
+};
+
 const parseSoundImport = (
   cursor: SoundParser,
   imports: SoundImportDecl[],
@@ -386,6 +427,7 @@ export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSour
   const previews: SoundPreviewRaw[] = [];
   const voices: SoundNamedDecl[] = [];
   const sequences: SoundNamedDecl[] = [];
+  const banks: SoundBankDecl[] = [];
   const sequenceNames = new Set<string>();
   const voiceNames = new Set<string>();
   const body: Record<string, unknown> = Object.create(null);
@@ -401,20 +443,17 @@ export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSour
       return;
     }
     seenNonImport = true;
-    if (first === 'params') parseParamBlock(cursor, params);
-    else if (first === 'voice' || first === 'seq')
-      parseNamedItem(cursor, kind, first, false, voices, voiceNames, sequences, sequenceNames);
-    else if (HOOK_PASS_KINDS.has(first)) readHookReferences(cursor, hookAliases);
-    else if (first === 'export') {
-      const k = cursor.name();
-      if (k === 'voice' || k === 'seq')
-        parseNamedItem(cursor, kind, k, true, voices, voiceNames, sequences, sequenceNames);
-      else if (k === 'design') parseSoundDesignDecl(cursor, kind, pendingDesigns);
-      else if (k === 'schema') readHookReferences(cursor, hookAliases);
-      else cursor.fail('expected voice, seq, design, or schema after export');
-    } else if (kind === 'module')
-      cursor.fail('module allows only import, params, and export voice/seq/design/schema');
-    else parseSoundBodyStmt(cursor, first, keyOffset, outputs, previews, body);
+    const exported = first === 'export';
+    const keyword = exported ? cursor.name() : first;
+    if (keyword === 'voice' || keyword === 'seq')
+      parseNamedItem(cursor, kind, keyword, exported, voices, voiceNames, sequences, sequenceNames);
+    else if (isBankKind(keyword)) parseBankItem(cursor, kind, keyword, exported, banks);
+    else if (exported) parseExported(cursor, kind, keyword, pendingDesigns, hookAliases);
+    else if (keyword === 'params') parseParamBlock(cursor, params);
+    else if (HOOK_PASS_KINDS.has(keyword)) readHookReferences(cursor, hookAliases);
+    else if (kind === 'module')
+      cursor.fail('module allows only import, params and export declarations');
+    else parseSoundBodyStmt(cursor, keyword, keyOffset, outputs, previews, body);
   });
   cursor.take('}');
   if (cursor.current.kind !== 'eof') cursor.fail('unexpected trailing source');
@@ -436,6 +475,7 @@ export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSour
     previews,
     voices,
     sequences,
+    banks,
     body,
     report: (e: unknown) => cursor.report(e),
     [SOUND_UNIT_SOURCE]: source,
@@ -452,7 +492,11 @@ export const checkSoundSequenceCount = (unit: SoundSourceUnit): void => {
   }
 };
 
-export const parseSoundDocument = (source: string, file = 'sound.ashfox') => {
+export const parseSoundDocument = (
+  source: string,
+  file = 'sound.ashfox',
+  shared: BankLookup = sharedBanks([]),
+) => {
   const unit = parseSoundUnit(source, file);
   if (unit.kind !== 'sound') throw new Error(`${file}: expected sound declaration`);
   checkSoundSequenceCount(unit);
@@ -467,7 +511,13 @@ export const parseSoundDocument = (source: string, file = 'sound.ashfox') => {
         throw new Error(m);
       },
     );
-    return { recipe: readRecipe(input.raw), report: unit.report };
+    const lookup: BankLookup = (kind, name) =>
+      findBank(unit.banks, kind, name)?.value ?? shared(kind, name);
+    const { raw } = input;
+    const bound = (raw.voices as Record<string, unknown>[]).map((v) => bindVoiceBank(v, lookup));
+    const scoring = lookup('scoring', String(raw.profile));
+    const recipe = readRecipe({ ...raw, voices: bound, ...(scoring && { scoring }) });
+    return { recipe, report: unit.report };
   } catch (error) {
     return unit.report(error);
   }

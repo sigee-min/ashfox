@@ -11,6 +11,7 @@ const DEFAULT_IMPORTS = Object.freeze([STD_INDEX]);
 export const DEFAULT_NAMESPACES: ReadonlyMap<string, readonly string[]> = new Map([
   ['model', ['camera', 'look']],
   ['structure', ['camera', 'look', 'terrain_surfaces', 'structure_surfaces']],
+  ['sound', ['sound']],
 ]);
 /** World entries read every namespace; a kind with a row reads that row. */
 export const implicitStdModules = (kind: string): readonly string[] =>

@@ -40,64 +40,72 @@ export type EnvelopeControl =
 
 export type GainControl = Control | EnvelopeControl;
 
-export type SoundProfile = 'impact' | 'foley' | 'creature' | 'magic' | 'ui' | 'ambient';
-export const SOUND_PROFILES: readonly SoundProfile[] = Object.freeze([
-  'impact',
-  'foley',
-  'creature',
-  'magic',
-  'ui',
-  'ambient',
-]);
+type Span = readonly [number, number];
 
-export type MaterialPreset =
-  | 'steel'
-  | 'iron'
-  | 'bronze'
-  | 'bell'
-  | 'wood'
-  | 'stone'
-  | 'glass'
-  | 'ceramic'
-  | 'bone'
-  | 'leather';
+/** A body as resonating partials; every value comes from a pack's `modal` declaration. */
+export interface ModalBankData {
+  readonly ratios: readonly number[];
+  readonly q: number;
+  readonly highDamping: number;
+  readonly inharmonicity: number;
+  readonly strikeNoise: number;
+  readonly scrapeNoise: number;
+  readonly compression: number;
+  readonly modeSpacing: number;
+  readonly pitchDrop: number;
+  readonly pitchDropTime: number;
+}
 
-export const MATERIAL_PRESETS: readonly MaterialPreset[] = Object.freeze([
-  'steel',
-  'iron',
-  'bronze',
-  'bell',
-  'wood',
-  'stone',
-  'glass',
-  'ceramic',
-  'bone',
-  'leather',
-]);
+export interface GrainBankData {
+  readonly kernel: 'click' | 'band' | 'tone' | 'flow' | 'fm' | 'sine';
+  readonly pitch: number;
+  readonly length: number;
+  readonly spread: number;
+  readonly q: Span;
+  readonly gain: number;
+  readonly chirp: Span;
+  readonly rise: Span;
+  readonly lengthLimit?: Span;
+}
 
-export type GranularTexture =
-  'ember' | 'gravel' | 'water' | 'foliage' | 'wind' | 'spark' | 'bubble';
+export interface ImpulseBankData {
+  readonly pitch: number;
+  readonly length: number;
+  readonly q: Span;
+  readonly click: number;
+}
 
-export const GRANULAR_TEXTURES: readonly GranularTexture[] = Object.freeze([
-  'ember',
-  'gravel',
-  'water',
-  'foliage',
-  'wind',
-  'spark',
-  'bubble',
-]);
+export const SOUND_BANDS = ['sub', 'low', 'low_mid', 'high_mid', 'presence', 'air'] as const;
+export type SoundBand = (typeof SOUND_BANDS)[number];
 
-export type ParticleTexture = 'gravel' | 'wood' | 'bone' | 'metal' | 'ember' | 'fizz';
+export interface BandShare {
+  readonly bands: readonly SoundBand[];
+  readonly range: Span;
+}
 
-export const PARTICLE_TEXTURES: readonly ParticleTexture[] = Object.freeze([
-  'gravel',
-  'wood',
-  'bone',
-  'metal',
-  'ember',
-  'fizz',
-]);
+export interface ScoringData {
+  readonly crest: Span;
+  readonly crestFloor: number;
+  readonly percussive: boolean;
+  readonly attack?: Span;
+  readonly centroid: Span;
+  readonly harshCap: number;
+  readonly highCap: number;
+  readonly ultraHighCap: number;
+  readonly screechCap: number;
+  readonly presenceFloor: number;
+  readonly periodicity: Span;
+  readonly fill: readonly BandShare[];
+  readonly limit?: BandShare;
+}
+
+export interface BankData {
+  readonly modal: ModalBankData;
+  readonly grain: GrainBankData;
+  readonly impulse: ImpulseBankData;
+  readonly scoring: ScoringData;
+}
+export type BankKind = keyof BankData;
 
 export type SpacePreset =
   | 'dry_close'
@@ -125,7 +133,7 @@ export interface NoiseSource {
 
 export interface MaterialSource {
   readonly kind: 'material';
-  readonly material: MaterialPreset;
+  readonly material: ModalBankData;
   readonly pitch: Control;
   readonly size?: number;
   readonly hardness?: number;
@@ -141,7 +149,7 @@ export interface MaterialSource {
 
 export interface GranularSource {
   readonly kind: 'granular';
-  readonly texture: GranularTexture;
+  readonly texture: GrainBankData;
   readonly density: Control;
   readonly grainMs?: number;
   readonly pitch?: Control;
@@ -232,7 +240,7 @@ export interface ShockwaveSource {
 
 export interface ParticlesSource {
   readonly kind: 'particles';
-  readonly texture: ParticleTexture;
+  readonly texture: ImpulseBankData;
   readonly density: Control;
   readonly impulseMs?: number;
   readonly pitch?: Control;
@@ -396,7 +404,9 @@ export interface SoundVariant {
 
 export interface SoundRecipe {
   readonly id: string;
-  readonly profile: SoundProfile;
+  /** The name of the scoring bank, and its data when the compile could bind it. */
+  readonly profile: string;
+  readonly scoring?: ScoringData;
   readonly duration: number;
   readonly sample_rate: 48000;
   readonly channels?: 1 | 2;
@@ -418,7 +428,10 @@ export interface SoundRecipe {
 
 export interface SoundProduct {
   readonly id: string;
-  readonly profile: SoundProfile;
+  readonly profile: string;
+  readonly scoring?: ScoringData;
+  /** Why the audit cannot score this sound. */
+  readonly unscored?: string;
   readonly variant: string;
   readonly wav: Uint8Array;
   readonly frames: number;

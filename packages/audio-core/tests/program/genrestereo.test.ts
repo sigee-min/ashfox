@@ -8,6 +8,7 @@ import {
   parseSoundUnit,
   type SoundSourceUnit,
 } from '../../src';
+import { STD_BANKS } from './fixture';
 
 const STD_SOUND_DIR = path.resolve(__dirname, '../../../../packages/library/std/sound');
 
@@ -51,7 +52,7 @@ const renderModuleRecipe = (
         )} }\n  variants { a = 11; b = 23; }\n  ${loopCfg ?? 'playback = oneshot;'}\n  master { gain = 0db; peak = -1.5db; limit = true; }\n}`,
     );
 
-  const products = compileSoundSource(modVoices, rel);
+  const products = compileSoundSource(modVoices, rel, STD_BANKS);
   assert.equal(products.length, 2);
   assert.equal(products[0]!.channels, 2);
   const audit = evaluateSoundQuality(products);

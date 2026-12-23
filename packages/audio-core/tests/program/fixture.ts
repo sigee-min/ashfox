@@ -1,4 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { Control, GainControl, SoundRecipe, SoundVoice } from '../../src/contract';
+
+const STD_BANK = resolve(__dirname, '../../../library/std/sound/bank/standard.ashfox');
+export const STD_BANKS = [{ file: STD_BANK, source: readFileSync(STD_BANK, 'utf8') }];
 
 export const envelope = (peak = 1): Control => ({
   domain: 'linear',
