@@ -865,11 +865,6 @@ interface ResourceRef {
   refs: number;
 }
 
-interface PressureWaiter {
-  readonly resolve: () => void;
-  readonly reject: (err: Error) => void;
-}
-
 function arrayByteLength(value: unknown): number {
   if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return value.byteLength;
   return 0;
@@ -999,6 +994,7 @@ const settleTemplateWaiter = (
     if (s.entries.get(key) === pending) s.entries.delete(key);
     waiter.ac.abort();
   }
+  if (abort) notifyTemplatePressure(s);
 };
 
 const attachTemplateWaiter = (
@@ -1047,7 +1043,8 @@ interface TemplateCacheState {
   readonly templateCharges: Map<AshfoxTemplate, ResourceCharge[]>;
   readonly resourceRefs: Map<object, ResourceRef>;
   readonly resourceOwners: Map<object, Set<AshfoxTemplate>>;
-  readonly pressureWaiters: PressureWaiter[];
+  /** FIFO of queued acquisitions: settle callback to cache key. */
+  readonly pressureWaiters: Map<(err?: Error) => void, string>;
   heldBytes: number;
   highWaterBytes: number;
   highWaterEntries: number;
@@ -1071,7 +1068,7 @@ function createCacheState(options: AshfoxTemplateCacheOptions): TemplateCacheSta
     templateCharges: new Map(),
     resourceRefs: new Map(),
     resourceOwners: new Map(),
-    pressureWaiters: [],
+    pressureWaiters: new Map(),
     heldBytes: 0,
     highWaterBytes: 0,
     highWaterEntries: 0,
@@ -1171,20 +1168,38 @@ function evictUnpinnedTemplates(s: TemplateCacheState, addBytes: number, addSlot
   }
 }
 
+/** Admits queued acquisitions: new loads in FIFO order, a key already loading at once. */
 function notifyTemplatePressure(s: TemplateCacheState): void {
-  if (s.pressureWaiters.length === 0) return;
-  evictUnpinnedTemplates(s, 1, 1);
-  if (hasCacheCapacity(s, 1, 1) || !hasAnyPinnedOrInflight(s)) s.pressureWaiters.shift()?.resolve();
+  for (const [settle, key] of s.pressureWaiters) {
+    if (!s.entries.has(key)) {
+      evictUnpinnedTemplates(s, 1, 1);
+      if (!hasCacheCapacity(s, 1, 1) && hasAnyPinnedOrInflight(s)) continue;
+    }
+    settle();
+  }
 }
 
-async function waitForTemplateCapacity(s: TemplateCacheState): Promise<void> {
-  while (true) {
-    if (s.disposed) throw DISPOSED_ERROR();
-    evictUnpinnedTemplates(s, 1, 1);
-    if (hasCacheCapacity(s, 1, 1) || !hasAnyPinnedOrInflight(s)) return;
-    s.pinnedWaits += 1;
-    await new Promise<void>((resolve, reject) => s.pressureWaiters.push({ resolve, reject }));
-  }
+function queueTemplateAcquire(
+  s: TemplateCacheState,
+  key: string,
+  start: () => Promise<AshfoxTemplate>,
+  signal?: AbortSignal,
+): Promise<AshfoxTemplate> {
+  return new Promise<AshfoxTemplate>((resolve, reject) => {
+    const settle = (err?: Error): void => {
+      if (!s.pressureWaiters.delete(settle)) return;
+      signal?.removeEventListener('abort', onAbort);
+      // An earlier listener on the same signal may free capacity before onAbort runs.
+      if (signal?.aborted) reject(ABORT_ERROR());
+      else if (err) reject(err);
+      else resolve(start());
+    };
+    const onAbort = () => settle();
+    s.pressureWaiters.set(settle, key);
+    signal?.addEventListener('abort', onAbort);
+    notifyTemplatePressure(s);
+    if (s.pressureWaiters.has(settle)) s.pinnedWaits += 1;
+  });
 }
 
 function admitLoadedTemplate(
@@ -1193,10 +1208,10 @@ function admitLoadedTemplate(
   pending: Promise<AshfoxTemplate>,
   gltf: { readonly scene: THREE.Object3D; readonly animations: readonly THREE.AnimationClip[] },
 ): AshfoxTemplate {
-  s.inflightLoads = Math.max(0, s.inflightLoads - 1);
-  if (s.disposed) {
+  // Every owner aborted and the loader ignored the signal: nobody can ever release it.
+  if (s.disposed || !s.waiters.has(pending)) {
     releaseSceneResources(gltf.scene);
-    throw DISPOSED_ERROR();
+    throw s.disposed ? DISPOSED_ERROR() : ABORT_ERROR();
   }
   prepareAshfoxTemplate(gltf.scene);
   const charges = collectTemplateResources(gltf.scene);
@@ -1230,7 +1245,7 @@ function admitLoadedTemplate(
 
 function disposeCacheState(s: TemplateCacheState): void {
   s.disposed = true;
-  while (s.pressureWaiters.length) s.pressureWaiters.shift()?.reject(DISPOSED_ERROR());
+  for (const settle of s.pressureWaiters.keys()) settle(DISPOSED_ERROR());
   for (const template of s.ready) releaseSceneResources(template.scene);
   s.ready.clear();
   s.active.clear();
@@ -1253,7 +1268,8 @@ export interface AshfoxTemplateAcquireOptions extends AshfoxGlbLoadOptions {
 const templateCacheKey = (url: string, skipUrls?: readonly string[]): string =>
   `${url}${skipScopeKey(skipUrls)}`;
 
-const invokeTemplateLoad = (
+// async: a loader that throws synchronously settles like a rejected load.
+const invokeTemplateLoad = async (
   loader: AshfoxGltfLoaderLike,
   url: string,
   opts?: AshfoxTemplateAcquireOptions,
@@ -1285,28 +1301,27 @@ export function createTemplateCache(
     maybeReclaim(tpl);
   };
   const load = (url: string, opts?: AshfoxTemplateAcquireOptions): Promise<AshfoxTemplate> => {
-    if (s.disposed) return Promise.reject(DISPOSED_ERROR());
     const key = templateCacheKey(url, opts?.skipTextureUrls);
     const hit = s.entries.get(key);
     if (hit) return (touchCacheEntry(s.entries, key, hit), hit);
     ashfoxSharedTextures.trackUrlQuery(url);
     s.inflightLoads += 1;
-    let settled = false;
     const ac = new AbortController();
-    const clearAc = () => {
+    const unreserve = () => {
       const waiter = s.waiters.get(pending);
       if (waiter) waiter.ac = undefined;
+      s.inflightLoads = Math.max(0, s.inflightLoads - 1);
     };
-    const pending: Promise<AshfoxTemplate> = invokeTemplateLoad(loader, url, opts, ac.signal).then(
-      (gltf) => (clearAc(), (settled = true), admitLoadedTemplate(s, key, pending, gltf)),
-      (err) => {
-        clearAc();
-        if (!settled) ((settled = true), (s.inflightLoads = Math.max(0, s.inflightLoads - 1)));
+    const pending: Promise<AshfoxTemplate> = invokeTemplateLoad(loader, url, opts, ac.signal)
+      .then(
+        (gltf) => (unreserve(), admitLoadedTemplate(s, key, pending, gltf)),
+        (err) => (unreserve(), Promise.reject(err)),
+      )
+      .catch((err) => {
         if (s.entries.get(key) === pending) s.entries.delete(key);
         notifyTemplatePressure(s);
         throw err;
-      },
-    );
+      });
     s.waiters.set(pending, { count: 0, ac });
     s.entries.set(key, pending);
     return pending;
@@ -1318,23 +1333,8 @@ export function createTemplateCache(
     if (opts?.signal?.aborted) throw ABORT_ERROR();
     if (s.disposed) throw DISPOSED_ERROR();
     const key = templateCacheKey(url, opts?.skipTextureUrls);
-    let hit = s.entries.get(key);
-    if (hit)
-      return (
-        touchCacheEntry(s.entries, key, hit),
-        attachTemplateWaiter(s, key, hit, opts?.signal)
-      );
-    evictUnpinnedTemplates(s, 1, 1);
-    if (!hasCacheCapacity(s, 1, 1) && hasAnyPinnedOrInflight(s)) await waitForTemplateCapacity(s);
-    if (opts?.signal?.aborted) throw ABORT_ERROR();
-    if (s.disposed) throw DISPOSED_ERROR();
-    hit = s.entries.get(key);
-    return attachTemplateWaiter(
-      s,
-      key,
-      hit ? (touchCacheEntry(s.entries, key, hit), hit) : load(url, opts),
-      opts?.signal,
-    );
+    const start = () => attachTemplateWaiter(s, key, load(url, opts), opts?.signal);
+    return s.entries.has(key) ? start() : queueTemplateAcquire(s, key, start, opts?.signal);
   };
   const instantiate = async (
     url: string,

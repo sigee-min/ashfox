@@ -1,5 +1,6 @@
 import './ambientpacking';
 import assert from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import prettier from 'prettier';
@@ -14,6 +15,8 @@ import {
   LOOK_QUALITY_TIERS,
   type LookQualityTier,
 } from '../../../../packages/library/sdk/spec/look';
+import type { ThreeGltf } from '../../../../packages/library/sdk/three/core/adapter';
+import { createTemplateCache } from '../../../../packages/library/sdk/three/core/assets';
 import { PostGbufferPass } from '../../../../packages/library/sdk/three/core/postGbuffer';
 import * as post from '../../../../packages/library/sdk/spec/post';
 import { validateTextures } from '../../src/validation/document/textures';
@@ -415,6 +418,96 @@ const producerSubsets: [string, string][] = [];
 // 2. Real Chrome WebGL2 execution of shipped terrainPom.core.glsl + Three.js POM & flora binding.
 registerTest(
   (async () => {
+    // 1e. Queued template acquisitions stay live and release every reservation (#3725).
+    for (const override of [false, true]) {
+      const [calls, loads] = [[] as string[], {} as Record<string, (mode?: string) => void>];
+      const broken = new Set<string>();
+      const load = (url: string) => {
+        calls.push(url);
+        if (broken.delete(url)) throw new Error('sync');
+        return new Promise<ThreeGltf>((ok, no) => {
+          loads[url] = (ashfoxBlendMode) => {
+            const mat = Object.assign(new THREE.Material(), { userData: { ashfoxBlendMode } });
+            const scene = new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(), mat));
+            return url === 'bad'
+              ? no(new Error('bad'))
+              : ok(Object.assign({} as ThreeGltf, { scene, animations: [] }));
+          };
+        });
+      };
+      const loader = { loadAsync: override ? assert.fail : load };
+      const cache = createTemplateCache(loader, { maxEntries: 1 });
+      const get = (url: string, signal?: AbortSignal) =>
+        cache.acquire(url, { signal, load: override ? load : undefined });
+      type Got = ReturnType<typeof get>;
+      const done = async (url: string, p: Got) => (loads[url]!(), cache.release(await p));
+      const aborted = (p: Got) => assert.rejects(p, { name: 'AbortError' });
+      const started = async (...urls: string[]) => {
+        await new Promise((r) => setImmediate(r));
+        assert.deepEqual(calls.splice(0), urls);
+      };
+      for (let cycle = 0; cycle < 2; cycle += 1) {
+        const acs = [0, 1, 2, 3].map(() => new AbortController());
+        const [s0, s1, s2, s3] = acs.map((ac) => ac.signal);
+        // A canceled waiter settles while A is in flight; its failure admits one shared load.
+        const [a, b, c1, c2] = [get('bad'), get('k', s0), get('k', s1), get('k')];
+        acs[0]!.abort();
+        await aborted(b);
+        loads.bad!();
+        await assert.rejects(a, /bad/);
+        await started('bad', 'k');
+        acs[1]!.abort();
+        await aborted(c1);
+        await done('k', c2);
+        // A synchronous throw and a failed preparation release once, then the retry succeeds.
+        broken.add('sync');
+        for (const [url, mode] of [['sync'], ['prep', 'unknown']] as const) {
+          const [failed, next] = [get(url), get('next')];
+          if (mode) loads[url]!(mode);
+          await assert.rejects(failed, /sync|ashfoxBlendMode/);
+          await started(url, 'next');
+          await done('next', next);
+          const retry = get(url);
+          await started(url);
+          await done(url, retry);
+        }
+        // A canceled cache hit frees its pin, and the canceled load behind it never starts.
+        const held = get('held');
+        loads.held!();
+        const first = await held;
+        const [hit, g, h] = [get('held', s2), get('g', s2), get('h')];
+        cache.release(first);
+        acs[2]!.abort();
+        await Promise.all([aborted(hit), aborted(g), started('held', 'h')]);
+        // Abort after admission: the loader ignores the signal, so its result is dropped.
+        loads.h!();
+        const holder = await h;
+        const [e, f] = [get('e', s3), get('f')];
+        cache.release(holder);
+        acs[3]!.abort();
+        await Promise.all([aborted(e), started('e')]);
+        loads.e!();
+        await started('f');
+        await done('f', f);
+        cache.invalidate();
+        const { ready, heldBytes, highWaterEntries } = cache.stats();
+        const listeners = acs.flatMap((ac) => getEventListeners(ac.signal, 'abort'));
+        assert.deepEqual([ready, heldBytes, highWaterEntries, listeners], [0, 0, 1, []]);
+      }
+      // Dispose rejects what still waits.
+      const [, waiting] = [get('held'), get('b')];
+      cache.dispose();
+      await assert.rejects(waiting, /disposed/);
+      // Byte pressure holds Z behind a retained template.
+      const tight = createTemplateCache({ loadAsync: load }, { maxBytes: 840 });
+      const kept = tight.acquire('a');
+      loads.a!();
+      const [retained] = [await kept, tight.acquire('z')];
+      await started('held', 'a');
+      tight.release(retained);
+      await started('z');
+      tight.dispose();
+    }
     // 1d. Pending-only GI unload resumes blocked resident work (#3150).
     {
       const [store, slots] = [new GiResidencyStore(), new Set<string>()];
