@@ -982,6 +982,28 @@ registerTest(
       });
     }
   }
+  // One recipe in a natural and a built layer: each keeps its own bake size, in either order.
+  const layered = (architecture: boolean) => {
+    const flags = { ...stn.value.flags, architecture };
+    return { ...stn, value: { ...stn.value, flags } };
+  };
+  for (const run of [0, 1, 2, 3]) {
+    const [first, g] = [run % 2 === 1, run < 2 ? 0 : 4];
+    const order = [first, !first];
+    const cfg = { world: { terrainTilePx: 64 } };
+    const at = packGutteredSurfaceAtlas(order.map(layered), cfg, g);
+    const img = decodePngBytesRgba(at.baseColorPng.bytes)!;
+    const { cols, slotPx } = terrainAtlasSpec(64, 2, g);
+    order.forEach((built, slot) => {
+      const [ox, oy] = [(slot % cols) * slotPx + g, Math.floor(slot / cols) * slotPx + g];
+      let fine = 0;
+      for (let p = 0; p < 1024; p += 1) {
+        const d = ((oy + Math.floor(p / 32) * 2) * img.width + ox + (p % 32) * 2) * 4;
+        if (img.rgba[d] !== img.rgba[d + 4]) fine += 1;
+      }
+      assert.equal(fine === 0, built, `slot ${slot}: ${fine}`);
+    });
+  }
   const pmCer = { ...pbrRec, id: 'pm_cer', value: { ...pbrRec.value, material: 'ceramic_tile' } };
   const pmStn = { ...pbrRec, id: 'pm_stn', value: { ...pbrRec.value, material: 'stone' } };
   assert.deepEqual(

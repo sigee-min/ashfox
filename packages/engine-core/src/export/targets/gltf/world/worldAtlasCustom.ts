@@ -278,7 +278,11 @@ const packAtlasWithGutter = (
   const spec = terrainAtlasSpec(tilePx, records.length, gutterPx);
   const normalStrength = blocks.normalStrength / DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength;
   const descs = records.map(resolveSurfaceDescriptor);
-  const keys = records.map((record, i) => tileKeyOf(record, descs[i]!, tilePx));
+  // Built surfaces keep the pack's texel size (never finer than the slot), like their structures.
+  const sizes = records.map(({ recipe, value }) =>
+    value.flags.architecture ? Math.min(recipe.value.size, tilePx) : tilePx,
+  );
+  const keys = records.map((record, i) => tileKeyOf(record, descs[i]!, sizes[i]!));
   const remaining = new Map<string, number>();
   for (const key of keys) remaining.set(key, (remaining.get(key) ?? 0) + 1);
   const sources = new Map<string, AtlasSource>();
@@ -294,7 +298,13 @@ const packAtlasWithGutter = (
     const tile = keys[i]!;
     let source = sources.get(tile);
     if (!source) {
-      const surface = resolveSurfaceTile(record, tilePx, blocks, desc, isMasonryCapTile(record.id));
+      const surface = resolveSurfaceTile(
+        record,
+        sizes[i]!,
+        blocks,
+        desc,
+        isMasonryCapTile(record.id),
+      );
       singleSurface.set(tile, surface);
       const normals = tileSurfaceNormals(tile, singleSurface, normalStrength);
       singleSurface.clear();
