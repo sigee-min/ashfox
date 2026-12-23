@@ -85,8 +85,9 @@ const skySampler = (volume: LocalVolume, blockMeters: number) => {
         Math.floor(p[axis]! + (normal[axis] || (corner & (1 << axis) ? 1 : -1)) * 0.25),
       );
       const [cx, cy, cz] = c as [number, number, number];
-      if (cx < 0 || cx >= size || cz < 0 || cz >= size || cy < 0 || cy >= height) continue;
-      const at = (cz * size + cx) * height + cy;
+      if (cx < 0 || cx >= size || cz < 0 || cz >= size || cy >= height) continue;
+      // Below the volume a column goes on as its lowest cell: rock, or open air past the world.
+      const at = (cz * size + cx) * height + Math.max(0, cy);
       if (sky[at] === 0) continue;
       access += sky[at]!;
       rain += open[at]!;
