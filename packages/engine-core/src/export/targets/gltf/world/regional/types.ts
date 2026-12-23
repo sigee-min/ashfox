@@ -51,6 +51,15 @@ export interface RegionalGround {
   readonly soilDepthTicks: number;
 }
 
+/** The lamps of a structure that are switched with its rooms. */
+export interface RoomLamps {
+  readonly groups: readonly string[];
+  /** Voxel index of the cell of each indoor source, and its index into `groups`. */
+  readonly sources: readonly { readonly at: number; readonly group: number }[];
+  /** Voxel indices of the light cells inside a lamp room, which are no outdoor lamps. */
+  readonly indoor: readonly number[];
+}
+
 /** A structure or prop file as the coarse levels and the baked data see it. */
 export interface Solid {
   readonly size: readonly [number, number, number];
@@ -72,6 +81,7 @@ export interface Solid {
   readonly code: Uint16Array;
   /** Per state: the faces of its cell that stop block light, as `closedFaces` gives them. */
   readonly closed: Uint8Array;
+  readonly lamps?: RoomLamps;
   /** Cell point of the file that stands on the centre of a prop footprint. */
   readonly pivot: readonly [number, number];
   /** Centre of everything the file holds, which a floating thing is placed by. */
@@ -203,6 +213,8 @@ export interface BuiltTile {
   readonly glb: Uint8Array;
   readonly triangles: number;
   readonly closing: RegionalTileRecord['closing'];
+  /** The lamp group that each slot of the ground's `_LAMP_n` pairs names; finest tiles only. */
+  readonly lamps: NonNullable<RegionalTileRecord['lamps']>;
   /** How far, in ticks, the tile may stand off the finest tiles under it. */
   readonly errorTicks: number;
   /** The data a finest tile carries beside its mesh, in file order. */

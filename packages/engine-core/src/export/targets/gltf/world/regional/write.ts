@@ -196,7 +196,9 @@ async function* writeArchetypes(
   let taken = 0;
   for (const [at, id] of ids.entries()) {
     const own = array.placed.slice(taken, (taken += tiles[at]!.length));
-    const { files, bounds, maps } = yield* writeModel(write, at, models[at]!, () => own);
+    const model = models[at]!;
+    const { files, bounds, maps } = yield* writeModel(write, at, model, () => own);
+    const lampGroups = 'structure' in model ? model.structure.lampGroups : undefined;
     const pivot = pivotOf(context.solids.get(id)!, structures.has(id));
     const [x, z] = pivot;
     const { min, max } = bounds;
@@ -206,6 +208,7 @@ async function* writeArchetypes(
       bounds: { min: [min[0] - x, min[1], min[2] - z], max: [max[0] - x, max[1], max[2] - z] },
       files,
       ...(maps ? { maps } : {}),
+      ...(lampGroups ? { lampGroups } : {}),
       ...fromPivot(scene.designs.get(id)!, pivot),
     });
   }
@@ -229,7 +232,8 @@ export async function* writeRegional(
 ): AsyncGenerator<RegionalOutput, RegionalReport> {
   const { plan, signal } = write;
   const { atmosphere } = write.scene.file;
-  const built = buildContext(write.input, plan, write.surfaces, atmosphere);
+  const { lamps } = write.scene;
+  const built = buildContext(write.input, plan, write.surfaces, { atmosphere, lamps });
   const { context } = built;
   const scene = { path: 'scene.json', bytes: jsonLine(write.scene.file) };
   yield { kind: 'file', ...scene };

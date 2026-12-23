@@ -21,6 +21,7 @@ import {
 } from '../../../../../../../packages/library/sdk/spec/surface';
 import {
   WORLD_FACE_EDGE,
+  WORLD_LAMP_ATTRIBUTES,
   WORLD_LIGHT_ST_ATTRIBUTE,
   WORLD_SKY_EDGE_ATTRIBUTE,
 } from '../../../../../../../packages/library/sdk/spec/worldManifest';
@@ -36,6 +37,7 @@ interface PrimitiveStreams {
   readonly skyExposure?: ArrayLike<number> | undefined;
   readonly pomBounds?: ArrayLike<number> | undefined;
   readonly lightBake?: ArrayLike<number> | undefined;
+  readonly lamps?: ArrayLike<number> | undefined;
   readonly faceEdge?: ArrayLike<number> | undefined;
   readonly faceSt?: ArrayLike<number> | undefined;
   readonly joints?: ArrayLike<number> | undefined;
@@ -58,6 +60,7 @@ const OPTIONAL_STREAM_KEYS: readonly OptionalPrimitiveStreamKey[] = [
   'skyExposure',
   'pomBounds',
   'lightBake',
+  'lamps',
   'faceEdge',
   'faceSt',
   'joints',
@@ -106,7 +109,8 @@ const preparePrimitiveStreams = (
     resolved.skyAccess ||
     resolved.skyExposure ||
     resolved.faceEdge ||
-    resolved.faceSt,
+    resolved.faceSt ||
+    resolved.lamps,
   );
   const vertexCount = resolved.positions.length / 3;
   if (!deferVertexCache && !(reusedInput && resolved.indices.length < 6)) {
@@ -183,6 +187,24 @@ const addPomBounds = (writer: GltfBinaryWriter, bounds: ArrayLike<number>): numb
   });
 };
 
+/** `_LAMP_n` for the halves of the pairs that hold any light. */
+const addLampAttributes = (
+  writer: GltfBinaryWriter,
+  out: GltfPrimitive['attributes'],
+  pairs: ArrayLike<number> = [],
+): void => {
+  const width = 4 * WORLD_LAMP_ATTRIBUTES.length;
+  for (const [half, name] of WORLD_LAMP_ATTRIBUTES.entries()) {
+    const data = Uint8Array.from(
+      { length: (pairs.length / width) * 4 },
+      (_, i) => pairs[Math.floor(i / 4) * width + 4 * half + (i % 4)]!,
+    );
+    if (data.every((byte) => byte === 0)) continue;
+    const view = { normalized: false, target: 34962 as const, byteStride: 4 };
+    out[name] = writer.addPackedAccessor(data, 'VEC4', 5121, view);
+  }
+};
+
 const buildPrimitiveAttributes = (
   writer: GltfBinaryWriter,
   s: PrimitiveStreams,
@@ -249,6 +271,7 @@ const buildPrimitiveAttributes = (
       byteStride: stride,
     });
   }
+  addLampAttributes(writer, out, s.lamps);
   if (s.skyAccess || s.skyExposure || s.faceEdge || s.faceSt) {
     const sky = new Uint8Array(vCount * stride);
     for (let i = 0, j = 0; j < sky.length; i += 1, j += stride) {
@@ -288,6 +311,7 @@ export const compileGltfPrimitive = (
   motion?: WaterMotion,
   uvScale = 1,
   uvEncoding?: UvEncoding,
+  lamps?: ArrayLike<number>,
 ): GltfPrimitive => {
   const streams = preparePrimitiveStreams(
     {
@@ -300,6 +324,7 @@ export const compileGltfPrimitive = (
       skyAccess,
       skyExposure,
       lightBake,
+      lamps,
       pomBounds,
       faceEdge,
       faceSt,
@@ -336,6 +361,7 @@ export const compileQuantizedGltfPrimitive = (
   faceEdge?: ArrayLike<number>,
   faceSt?: ArrayLike<number>,
   uvScale = 1,
+  lamps?: ArrayLike<number>,
 ): GltfPrimitive => {
   const qPositions = normalizePositionsWithBounds(positions, bounds);
   const cls = uvs !== undefined ? classifyUvEncoding(uvs, uvScale) : undefined;
@@ -376,5 +402,6 @@ export const compileQuantizedGltfPrimitive = (
     undefined,
     packScale,
     uvEncoding,
+    lamps,
   );
 };

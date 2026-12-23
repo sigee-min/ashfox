@@ -58,6 +58,8 @@ export interface StructureArchetype {
     readonly min: readonly [number, number, number];
     readonly max: readonly [number, number, number];
   };
+  /** The rooms whose lamps `_LAMP_n` of the model switches, in slot order. */
+  readonly lampGroups?: readonly string[];
   /** The exterior model with tile `i` of `tiles` on layer `layers[i]` of the array. */
   readonly glb: (layers: readonly number[]) => Promise<Uint8Array>;
 }
@@ -77,6 +79,7 @@ interface MaterialFaces {
   readonly tiles: number[];
   readonly exposure: number[];
   readonly light: number[];
+  readonly lamps: number[];
   readonly bounds: number[];
   readonly faceEdge: number[];
   readonly faceSt: number[];
@@ -277,6 +280,7 @@ const facesOf = (
       tiles: [],
       exposure: [],
       light: [],
+      lamps: [],
       bounds: [],
       faceEdge: [],
       faceSt: [],
@@ -314,7 +318,9 @@ const collectFaces = (product: StructureProduct) => {
       append(faces.uv1, part.uv1);
       append(faces.colors, part.colors);
       for (let i = 0; i < part.positions.length / 3; i += 1) faces.tiles.push(tile);
-      append(faces.light, sampleLight(part));
+      const light = sampleLight(part);
+      append(faces.light, light.st);
+      append(faces.lamps, light.lamps);
       if (foliage) continue;
       const data = sampleFaces(part);
       append(faces.exposure, data.exposure);
@@ -322,7 +328,8 @@ const collectFaces = (product: StructureProduct) => {
       append(faces.faceSt, data.faceSt);
     }
   }
-  return { tiles: tiles.tiles, materials: [...materials.values()] };
+  const { groups } = sampleLight;
+  return { tiles: tiles.tiles, materials: [...materials.values()], groups };
 };
 
 const materialOf = (name: string, faces: MaterialFaces): GltfMaterial => {
@@ -393,6 +400,10 @@ const writeGlb = async (
         faces.bounds.length ? faces.bounds : undefined,
         faces.faceEdge.length ? faces.faceEdge : undefined,
         faces.faceSt.length ? faces.faceSt : undefined,
+        undefined,
+        undefined,
+        undefined,
+        faces.lamps.length ? faces.lamps : undefined,
       );
     });
     const mesh = meshes.push({ name, primitives, extras }) - 1;
@@ -421,10 +432,11 @@ const writeGlb = async (
 
 /** The exterior of a structure and the surface tiles it shows. */
 export const structureArchetype = (product: StructureProduct): StructureArchetype => {
-  const { tiles, materials } = collectFaces(product);
+  const { tiles, materials, groups } = collectFaces(product);
   const { center, halfExtent } = computePositionsBounds(materials.map((faces) => faces.positions));
   return {
     tiles,
+    ...(groups.length > 0 ? { lampGroups: groups } : {}),
     bounds: {
       min: [center[0] - halfExtent[0], center[1] - halfExtent[1], center[2] - halfExtent[2]],
       max: [center[0] + halfExtent[0], center[1] + halfExtent[1], center[2] + halfExtent[2]],

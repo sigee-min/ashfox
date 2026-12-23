@@ -85,6 +85,18 @@ export const WORLD_LIGHT_BAKE: WorldLightBakeSpec = Object.freeze({
   blockLightSubdivisions: 2,
 });
 
+/**
+ * glTF attribute names of the indoor lamp light that `_LIGHT_ST.y` leaves out: `VEC4`
+ * `UNSIGNED_BYTE`, not normalized, of slot, level, slot, level, with levels in the units of
+ * `_LIGHT_ST.y`. A primitive carries none, the first, or both; an empty place has level 0. The
+ * block light of a vertex is the maximum of `_LIGHT_ST.y` and the level of every slot that is on.
+ */
+export const WORLD_LAMP_ATTRIBUTES = Object.freeze(['_LAMP_0', '_LAMP_1'] as const);
+/** Lamp groups that the slots of one model file or one ground tile can name. */
+export const WORLD_LAMP_SLOTS = 256;
+/** Lamp groups that can light one vertex: a slot and level pair each. */
+export const WORLD_LAMP_PLACES = 2 * WORLD_LAMP_ATTRIBUTES.length;
+
 /** glTF attribute name of the packed sky + 4-edge attribute (`VEC4` `UNSIGNED_BYTE`, normalized). */
 export const WORLD_SKY_EDGE_ATTRIBUTE = '_SKY_EDGE';
 

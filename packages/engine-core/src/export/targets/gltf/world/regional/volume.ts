@@ -27,9 +27,19 @@ export interface LocalVolume {
   readonly flags: Uint8Array;
   /** The faces of each cell that stop block light. */
   readonly closed: Uint8Array;
+  /** The lamp groups that placements put into the volume, by placement id and group id. */
+  readonly rooms: readonly VolumeLamps[];
+  /** Cells whose light belongs to a room and is no outdoor lamp. */
+  readonly roomed: ReadonlySet<number>;
   readonly sky: Uint8Array;
   /** 1 where nothing opaque stands above the cell. */
   readonly open: Uint8Array;
+}
+
+export interface VolumeLamps {
+  readonly placement: string;
+  readonly group: string;
+  readonly seeds: readonly number[];
 }
 
 /** The vertical extent of everything in a leaf, in cells. */
@@ -58,6 +68,34 @@ interface Cells {
   readonly originX: number;
   readonly originZ: number;
 }
+
+/** The volume cell of a voxel of a placed solid, or -1 outside the volume. */
+const cellAt = (
+  { volume, originX, originZ }: Cells,
+  placement: Placement,
+  solid: Solid,
+  index: number,
+): number => {
+  const { size, height, y0, pad } = volume;
+  const [width, , depth] = solid.size;
+  const [wx, wz] = cellOf(placement, index % width, Math.floor(index / width) % depth);
+  const [x, z] = [wx - originX + pad, wz - originZ + pad];
+  const y = (placement.y >> 1) + solid.originY - y0 + Math.floor(index / (width * depth));
+  const inside = x >= 0 && x < size && z >= 0 && z < size && y >= 0 && y < height;
+  return inside ? (z * size + x) * height + y : -1;
+};
+
+/** The indoor lamps of a placement, one entry for each group that stands in the volume. */
+const roomLampsOf = (cells: Cells, placement: Placement, solid: Solid): readonly VolumeLamps[] => {
+  const { groups, sources } = solid.lamps!;
+  return groups.flatMap((group, at) => {
+    const seeds = sources
+      .filter((source) => source.group === at)
+      .map((source) => cellAt(cells, placement, solid, source.at))
+      .filter((cell) => cell >= 0);
+    return seeds.length > 0 ? [{ placement: placement.id, group, seeds }] : [];
+  });
+};
 
 /** Ground below, and the bridge decks over it. */
 const fillTerrain = ({ volume }: Cells, input: LeafInput, context: RegionalContext): void => {
@@ -89,8 +127,6 @@ const fillTerrain = ({ volume }: Cells, input: LeafInput, context: RegionalConte
 const fillPlacement = (cells: Cells, placement: Placement, solid: Solid): void => {
   const { volume, originX, originZ } = cells;
   const { size, height, y0, codes, closed, pad } = volume;
-  const [width, layers, depth] = solid.size;
-  const base = (placement.y >> 1) + solid.originY - y0;
   const inside = (x: number, z: number) => x >= 0 && x < size && z >= 0 && z < size;
   eachDug(placement, solid, (wx, wz, layer) => {
     const [x, z] = [wx - originX + pad, wz - originZ + pad];
@@ -103,16 +139,10 @@ const fillPlacement = (cells: Cells, placement: Placement, solid: Solid): void =
   for (let index = 0; index < solid.voxels.length; index += 1) {
     const state = solid.voxels[index]!;
     if (state <= 0 || !solid.code[state]) continue;
-    const sx = index % width;
-    const sz = Math.floor(index / width) % depth;
-    const y = base + Math.floor(index / (width * depth));
-    const [wx, wz] = cellOf(placement, sx, sz);
-    const [x, z] = [wx - originX + pad, wz - originZ + pad];
-    if (inside(x, z) && y >= 0 && y < height && y < base + layers) {
-      const at = (z * size + x) * height + y;
-      codes[at] = solid.code[state]!;
-      closed[at] = turnFaces(solid.closed[state]!, placement.turn);
-    }
+    const at = cellAt(cells, placement, solid, index);
+    if (at < 0) continue;
+    codes[at] = solid.code[state]!;
+    closed[at] = turnFaces(solid.closed[state]!, placement.turn);
   }
 };
 
@@ -154,7 +184,11 @@ export const buildVolume = (input: LeafInput, context: RegionalContext): LocalVo
   const size = side + 2 * pad;
   const { y0, height } = extentOf(input, context);
   const count = size * size * height;
+  const rooms: VolumeLamps[] = [];
+  const roomed = new Set<number>();
   const volume: LocalVolume = {
+    rooms,
+    roomed,
     size,
     pad,
     y0,
@@ -168,8 +202,14 @@ export const buildVolume = (input: LeafInput, context: RegionalContext): LocalVo
   const cells = { volume, originX: input.tx * side, originZ: input.tz * side };
   fillTerrain(cells, input, context);
   for (const placement of input.placements) {
-    fillPlacement(cells, placement, context.solids.get(placement.packId)!);
+    const solid = context.solids.get(placement.packId)!;
+    fillPlacement(cells, placement, solid);
+    if (!solid.lamps) continue;
+    rooms.push(...roomLampsOf(cells, placement, solid));
+    for (const index of solid.lamps.indoor) roomed.add(cellAt(cells, placement, solid, index));
   }
+  const nameOf = ({ placement, group }: VolumeLamps) => `${placement}/${group}`;
+  rooms.sort((a, b) => (nameOf(a) < nameOf(b) ? -1 : 1));
   seeSky(volume);
   return volume;
 };

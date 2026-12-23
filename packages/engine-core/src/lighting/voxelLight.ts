@@ -1,4 +1,7 @@
-import { WORLD_LIGHT_BAKE } from '../../../../packages/library/sdk/spec/worldManifest';
+import {
+  WORLD_LAMP_PLACES,
+  WORLD_LIGHT_BAKE,
+} from '../../../../packages/library/sdk/spec/worldManifest';
 
 const LEVELS = WORLD_LIGHT_BAKE.blockLightLevels;
 
@@ -141,4 +144,64 @@ export const propagateBlockLight = (
   }
   floodWindow(w, queue, tail, blockDecay(step));
   return w.level;
+};
+
+/** The light of one lamp group on the box it can reach; 0 outside it. */
+export interface GroupLight {
+  readonly box: CellBox;
+  readonly levelAt: (x: number, y: number, z: number) => number;
+}
+
+/** `propagateBlockLight` of the seeds of one group, held on the box that their light can reach. */
+export const propagateGroupLight = (
+  [sx, height, sz]: readonly [number, number, number],
+  closed: ArrayLike<number>,
+  seeds: readonly number[],
+  step: number,
+): GroupLight => {
+  const at = seeds.flatMap((c) => {
+    const column = Math.floor(c / height);
+    return [column % sx, c % height, Math.floor(column / sx)];
+  });
+  const whole = { x0: 0, x1: sx, y0: 0, y1: height, z0: 0, z1: sz };
+  const box = litBox(whole, at, blockReach(step));
+  const { x0, x1, y0, y1, z0, z1 } = box;
+  const [w, h, d] = [x1 - x0, y1 - y0, z1 - z0];
+  const inner = new Uint8Array(w * h * d);
+  for (let z = 0; z < d; z += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const from = ((z + z0) * sx + x + x0) * height + y0;
+      for (let y = 0; y < h; y += 1) inner[(z * w + x) * h + y] = closed[from + y]!;
+    }
+  }
+  const own: number[] = [];
+  for (let i = 0; i < at.length; i += 3) {
+    own.push(((at[i + 2]! - z0) * w + at[i]! - x0) * h + at[i + 1]! - y0);
+  }
+  const level = propagateBlockLight([w, h, d], inner, own, step);
+  return {
+    box,
+    levelAt: (x, y, z) =>
+      x < x0 || x >= x1 || y < y0 || y >= y1 || z < z0 || z >= z1
+        ? 0
+        : level[((z - z0) * w + x - x0) * h + y - y0]!,
+  };
+};
+
+/**
+ * Appends the slot and level pairs of one vertex, `lit` in slot order, and fills the places left.
+ * More groups than places fail the build under `place`: none is dropped.
+ */
+export const appendLampPairs = (
+  lit: readonly number[],
+  out: number[],
+  place: () => string,
+): void => {
+  if (lit.length > 2 * WORLD_LAMP_PLACES) {
+    const found = lit.length / 2;
+    throw new Error(
+      `${place()}: ${found} lamp groups light one vertex, and it holds ${WORLD_LAMP_PLACES}`,
+    );
+  }
+  for (let i = 0; i < 2 * WORLD_LAMP_PLACES; i += 1) out.push(lit[i] ?? 0);
 };

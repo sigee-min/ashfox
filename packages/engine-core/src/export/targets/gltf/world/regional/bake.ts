@@ -7,7 +7,12 @@ import {
   bakeVoxelBounce,
   createVoxelScratch,
 } from '../../../../../lighting/voxelBounce';
-import { propagateBlockLight } from '../../../../../lighting/voxelLight';
+import {
+  appendLampPairs,
+  propagateBlockLight,
+  propagateGroupLight,
+} from '../../../../../lighting/voxelLight';
+import { WORLD_LAMP_SLOTS } from '../../../../../../../library/sdk/spec/worldManifest';
 import { CELL_FLAG } from './types';
 import type { RegionalContext } from './types';
 import type { LocalVolume } from './volume';
@@ -22,6 +27,8 @@ export interface CornerLight {
   readonly sky: number;
   /** 1 under open sky, 0 under a roof. */
   readonly rain: number;
+  /** `_LAMP_n` pairs, where the tile has indoor lamps. */
+  readonly lamps?: readonly number[];
 }
 
 export interface Bake {
@@ -37,18 +44,21 @@ export interface Bake {
     normal: readonly [number, number, number],
   ) => number;
   readonly append: (light: number, out: number[]) => void;
+  /** Who each slot of the pairs stands for. */
+  readonly rooms: readonly { readonly placement: string; readonly group: string }[];
 }
 
 /** A bake from its corner light: faces merge by the light of their four corners. */
-export const createBake = (corner: Bake['corner']): Bake => {
+export const createBake = (corner: Bake['corner'], rooms: Bake['rooms'] = []): Bake => {
   const classes = new Map<string, number>();
   return {
     corner,
+    rooms,
     classOf: (corners, normal) => {
       let key = '';
       for (let vertex = 0; vertex < 4; vertex += 1) {
-        const { light, sky, rain } = corner(corners, vertex * 3, normal);
-        const own = `${light},${sky},${rain}`;
+        const { light, sky, rain, lamps } = corner(corners, vertex * 3, normal);
+        const own = `${light},${sky},${rain},${lamps}`;
         if (vertex > 0 && own !== key) return 0;
         key = own;
       }
@@ -62,11 +72,30 @@ export const createBake = (corner: Bake['corner']): Bake => {
   };
 };
 
+/** Renumbers the slots of the pairs to the groups that light a vertex, and names those. */
+export const usedLamps = (pairs: number[], rooms: Bake['rooms']) => {
+  const lit = new Set<number>();
+  for (let i = 0; i < pairs.length; i += 2) if (pairs[i + 1]! > 0) lit.add(pairs[i]!);
+  const slots = [...lit].sort((a, b) => a - b);
+  if (slots.length > WORLD_LAMP_SLOTS) {
+    throw new Error(`${slots.length} lamp groups reach one tile, and it names ${WORLD_LAMP_SLOTS}`);
+  }
+  const renumbered = new Map(slots.map((slot, at) => [slot, at]));
+  for (let i = 0; i < pairs.length; i += 2) {
+    if (pairs[i + 1]! > 0) pairs[i] = renumbered.get(pairs[i]!)!;
+  }
+  return slots.map((slot) => {
+    const { placement, group } = rooms[slot]!;
+    return { placement, group };
+  });
+};
+
+/** The outdoor block light of the volume. */
 const blockLight = (volume: LocalVolume, blockMeters: number): Uint8Array => {
-  const { size, height, codes, flags, closed } = volume;
+  const { size, height, codes, flags, closed, roomed } = volume;
   const seeds: number[] = [];
   for (let at = 0; at < codes.length; at += 1) {
-    if (flags[codes[at]!]! & CELL_FLAG.light) seeds.push(at);
+    if (flags[codes[at]!]! & CELL_FLAG.light && !roomed.has(at)) seeds.push(at);
   }
   return propagateBlockLight([size, height, size], closed, seeds, blockMeters);
 };
@@ -137,6 +166,29 @@ export const bakeTile = (volume: LocalVolume, context: RegionalContext): Bake =>
     padding: [0, 0, 0] as const,
   };
   const skyAt = skySampler(volume, blockMeters);
+  const rooms = volume.rooms.map(({ seeds }) =>
+    propagateGroupLight([size, height, size], volume.closed, seeds, blockMeters),
+  );
+  const lampsAt: Bake['corner'] = (corners, at, normal) => {
+    const [x, y, z] = [0, 1, 2].map((a) => (corners[at + a]! - frame.origin[a]!) / blockMeters);
+    const lit: number[] = [];
+    for (let slot = 0; slot < rooms.length; slot += 1) {
+      const { box, levelAt } = rooms[slot]!;
+      if (x! < box.x0 - 1 || x! > box.x1 + 1 || z! < box.z0 - 1 || z! > box.z1 + 1) continue;
+      if (y! < box.y0 - 1 || y! > box.y1 + 1) continue;
+      const level = sampler.vertexLevel(corners, at, normal, frame, levelAt);
+      if (level > 0) lit.push(slot, level);
+    }
+    const lamps: number[] = [];
+    const where = () => `ground at (${corners[at]}, ${corners[at + 1]}, ${corners[at + 2]})`;
+    appendLampPairs(lit, lamps, where);
+    return {
+      light: sampler.vertexRgba(corners, at, normal, frame),
+      lamps,
+      ...skyAt(corners[at]!, corners[at + 1]!, corners[at + 2]!, normal),
+    };
+  };
+  if (rooms.length > 0) return createBake(lampsAt, volume.rooms);
   return createBake((corners, at, normal) => ({
     light: sampler.vertexRgba(corners, at, normal, frame),
     ...skyAt(corners[at]!, corners[at + 1]!, corners[at + 2]!, normal),

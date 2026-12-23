@@ -35,6 +35,8 @@ export interface TileMesh {
   readonly bake: Bake;
   readonly terrain: TerrainMeshBuffers;
   readonly water: GreedyMeshBuffers;
+  /** `_LAMP_n` pairs of the ground vertices, where the tile has indoor lamps. */
+  readonly lamps: number[];
   /** Ground faces that are held back, to end the index list side by side. */
   readonly closing: Readonly<Record<RegionalSide, Closing[]>>;
 }
@@ -55,6 +57,7 @@ export const createTileMesh = (spec: MeshSpec, side: number, bake: Bake): TileMe
   side,
   bake,
   terrain: createTerrainMeshBuffers(),
+  lamps: [],
   water: {
     positions: [],
     normals: [],
@@ -164,7 +167,10 @@ export const solidFace = (
   const { bake, terrain } = mesh;
   const flip = a + c < b + d;
   const lit = [0, 1, 2, 3].map((vertex) => bake.corner(corners, vertex * 3, normal));
-  for (const { light } of lit) bake.append(light, terrain.lightBake!);
+  for (const { light, lamps } of lit) {
+    bake.append(light, terrain.lightBake!);
+    if (lamps) mesh.lamps.push(...lamps);
+  }
   const sky = lit.map((corner) => corner.sky);
   const rain = Math.min(...lit.map((corner) => corner.rain));
   pushTerrainQuad(terrain, corners, normal, uvs, uv1, flip, sky, rain);

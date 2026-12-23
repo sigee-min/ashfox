@@ -143,7 +143,7 @@ const buildColorLodMesh = (
   n: readonly number[],
   idx: readonly number[],
   col?: readonly number[],
-  lightBake?: readonly number[],
+  light?: ReturnType<StructureBatchLight>,
 ): QMesh | undefined => {
   if (idx.length === 0 || p.length === 0) return undefined;
   let mid = st.materials.findIndex(
@@ -169,7 +169,12 @@ const buildColorLodMesh = (
     undefined,
     undefined,
     undefined,
-    lightBake,
+    light?.st,
+    undefined,
+    undefined,
+    undefined,
+    1,
+    light?.lamps,
   );
   return { meshIdx: st.meshes.push({ name, primitives: [prim] }) - 1, bounds };
 };
@@ -229,8 +234,9 @@ const buildStructLodFoliage = (
   if (leafBatches.length === 0) return undefined;
   const mats = buildLod1BaseMatMap(st.materials);
   const bounds = computePositionsBounds(leafBatches.map((b) => b.positions));
-  const prims = leafBatches.map((b) =>
-    compileQuantizedGltfPrimitive(
+  const prims = leafBatches.map((b) => {
+    const light = sampleLight(b);
+    return compileQuantizedGltfPrimitive(
       st.writer,
       b.positions,
       b.normals,
@@ -244,9 +250,14 @@ const buildStructLodFoliage = (
       b.uv1,
       undefined,
       undefined,
-      sampleLight(b),
-    ),
-  );
+      light.st,
+      undefined,
+      undefined,
+      undefined,
+      1,
+      light.lamps,
+    );
+  });
   return {
     meshIdx:
       st.meshes.push({
@@ -288,7 +299,8 @@ const buildStructLod2Combined = (
   const colors = leafColors
     ? Array.from(leafColors.values)
     : new Array<number>(leafVerts * 3).fill(1);
-  const lightBake = leafLight ? [...leafLight] : undefined;
+  const lightBake = [...leafLight.st];
+  const lamps = leafLight.lamps ? [...leafLight.lamps] : undefined;
   const indices = [...leafBatch.indices];
   if (b2 && b2.indices.length > 0 && b2.positions.length > 0) {
     const [su, sv] = texture ? [1 - 64 / texture.width, 1 - 64 / texture.height] : [0.75, 0.75];
@@ -300,7 +312,9 @@ const buildStructLod2Combined = (
       uv1.push(0, 0);
     }
     pushOrFill(colors, optionalLinearVertexColors(b2.colors, 3)?.values, verts * 3, 1);
-    if (lightBake) pushOrFill(lightBake, sampleLight(b2), verts, 1);
+    const light = sampleLight(b2);
+    pushOrFill(lightBake, light.st, 0, 0);
+    if (lamps) pushOrFill(lamps, light.lamps, 0, 0);
     for (let i = 0; i < b2.indices.length; i += 1) indices.push(b2.indices[i]! + leafVerts);
   }
   const bounds = computePositionsBounds([positions]);
@@ -318,6 +332,11 @@ const buildStructLod2Combined = (
     undefined,
     undefined,
     lightBake,
+    undefined,
+    undefined,
+    undefined,
+    1,
+    lamps,
   );
   return {
     meshIdx:
@@ -351,6 +370,7 @@ const buildStructLod1 = (
   const prims = collapsed.batches.map((b) => {
     const tiles = collapsed.textures[b.textureId]?.surfaceTiles;
     const faces = tiles?.length ? sampleFaces(b) : undefined;
+    const light = sampleLight(b);
     return compileQuantizedGltfPrimitive(
       st.writer,
       b.positions,
@@ -370,12 +390,14 @@ const buildStructLod1 = (
       undefined,
       undefined,
       faces?.exposure,
-      sampleLight(b),
+      light.st,
       collapsed.textures[b.textureId]?.pbr?.pomDepthM && b.pomBounds.length
         ? b.pomBounds
         : undefined,
       faces?.faceEdge,
       faces?.faceSt,
+      1,
+      light.lamps,
     );
   });
   return {

@@ -2,6 +2,7 @@ import type { ResolvedCamera } from '../../../../../../packages/library/sdk/spec
 import type { ResolvedLook } from '../../../../../../packages/library/sdk/spec/look';
 import { POM_BOUNDS_ATTRIBUTE } from '../../../../../../packages/library/sdk/spec/surface';
 import {
+  WORLD_LAMP_ATTRIBUTES,
   WORLD_LIGHT_ST_ATTRIBUTE,
   WORLD_SKY_EDGE_ATTRIBUTE,
 } from '../../../../../../packages/library/sdk/spec/worldManifest';
@@ -91,7 +92,7 @@ export interface GltfPrimitive {
     COLOR_0?: number;
     JOINTS_0?: number;
     WEIGHTS_0?: number;
-  };
+  } & Partial<Record<(typeof WORLD_LAMP_ATTRIBUTES)[number], number>>;
   indices?: number;
   material?: number;
   mode?: 4;
@@ -143,6 +144,8 @@ interface GltfNodeExtras {
   ashfoxTier?: 0 | 1 | 2;
   ashfoxRole?: AshfoxRenderRole;
   ashfoxCastShadow?: boolean;
+  /** Lamp group ids of a model file in the slot order of its `_LAMP_n` pairs, on the root. */
+  ashfoxLamps?: readonly string[];
   ashfoxLod?: GltfAshfoxLodExtras;
   cullDistanceM?: number;
   castShadowInWorld?: boolean;

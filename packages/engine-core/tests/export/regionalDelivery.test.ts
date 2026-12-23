@@ -75,17 +75,25 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
   const text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8');
   const { header, tiles } = spec.readRegionalIndex(text);
   const delivered: string[] = [];
+  /** The indoor groups ground tiles name, and whether one reaches past its house's tile. */
+  const [rooms, spills] = [new Set<string>(), new Set<boolean>()];
   /** Each cell of a finest border plane: for each tile that walls it, whether it holds it back. */
   const cells = new Map<string, boolean[]>();
   for (const [key, tile] of tiles) {
     const pack = readFileSync(join(directory, tile.pack.path));
     const cut = (name: string) =>
       pack.subarray(tile.sections[name]!.offset).subarray(0, tile.sections[name]!.length);
-    if (tile.sections.placements) {
-      const placed = JSON.parse(cut('placements').toString()) as spec.RegionalPlacement[];
-      delivered.push(...placed.map(({ id }) => id));
-    }
+    const own = tile.sections.placements
+      ? (JSON.parse(cut('placements').toString()) as spec.RegionalPlacement[]).map(({ id }) => id)
+      : [];
+    delivered.push(...own);
     const { doc, bin } = parseGlb(cut('mesh'));
+    const lit = doc.meshes[0]?.primitives[0]?.attributes._LAMP_0 !== undefined;
+    assert.equal(lit, tile.lamps !== undefined, `indoor lamps of ${key}`);
+    for (const { placement, group } of tile.lamps ?? []) {
+      rooms.add(`${placement}/${group}`);
+      spills.add(!own.includes(placement));
+    }
     const { positions, indices } = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
     // Six indices to a face of the voxel grid, in the order the index list holds them.
     const faces = Array.from({ length: indices.length / 6 }, (_, i) => {
@@ -129,9 +137,19 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
     [...tile.structures, ...tile.objects].map(({ id }) => id),
   );
   assert.deepEqual(delivered.sort(), planned.sort(), 'delivered ids');
+  const homes = planned.filter((id) => id.includes('place:homes'));
+  assert.deepEqual([...rooms].sort(), homes.map((id) => `${id}/gallery`).sort(), 'rooms');
+  assert.ok(spills.has(true), 'no room lights the ground of another tile');
   const lamps = header.archetypes.flatMap((a) => (a.lights ?? []).map((l) => `${a.id} ${l.when}`));
   const lit = ['kit.hall interior', 'kit.hall night', 'kit.post night'];
   assert.deepEqual([...new Set(lamps)].sort(), lit, 'lamps');
+  const hallKind = header.archetypes.find((a) => a.id === 'kit.hall')!;
+  const model = parseGlb(readFileSync(join(directory, hallKind.files[0]!.path))).doc;
+  assert.deepEqual(hallKind.lampGroups, ['gallery']);
+  assert.ok(
+    model.meshes.some((m) => m.primitives.some((p) => '_LAMP_0' in p.attributes)),
+    'model',
+  );
   const floored = [...tiles.values()].some((t) => t.sections.sub);
   assert.ok(header.rootLevel && floored, 'no parent or cellar floor');
 };
