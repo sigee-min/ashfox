@@ -1,18 +1,24 @@
 /**
  * Turns the sections of a regional tile into what a world draws and asks.
  *
- * Owner: three/core. Every tile draws with the materials of the first one, whose textures are the
- * verified files of the header. Nothing the pack holds is computed again.
+ * Owner: three/core. Every tile draws with the materials of the first one. The terrain samples the
+ * KTX2 arrays of the header, so the images that a tile names for them are never read. Nothing the
+ * pack holds is computed again.
  */
 import * as THREE from 'three';
 
-import type { RegionalPlacement, RegionalTileRecord } from '../../spec/regionalIndex';
+import type {
+  RegionalDecoration,
+  RegionalHeader,
+  RegionalPlacement,
+  RegionalTileRecord,
+} from '../../spec/regionalIndex';
 import { threeAdapter } from './adapter';
 import type { RegionalSource } from './regionalSource';
 import { decodeAshfoxSubSpans, type AshfoxSubChunkData } from './worldSubQuery';
 
 /** Sections a tile needs to be drawn and asked; light bricks follow for the near ones. */
-const TILE_SECTIONS = ['mesh', 'height', 'nav', 'sub', 'placements'] as const;
+const TILE_SECTIONS = ['mesh', 'height', 'nav', 'sub', 'placements', 'decoration'] as const;
 
 export const regionalTileSections = (tile: RegionalTileRecord): string[] =>
   TILE_SECTIONS.filter((name) => tile.sections[name]);
@@ -30,22 +36,11 @@ export interface RegionalTileData {
   readonly nav?: Uint8Array;
   readonly sub?: AshfoxSubChunkData;
   readonly placements: readonly RegionalPlacement[];
+  /** The small plants of the tile, placed like the rest; they shelter nothing. */
+  readonly plants: readonly RegionalPlacement[];
   /** Bytes of the vertex and index buffers, and of the grids kept for queries. */
   readonly bytes: number;
 }
-
-/** Parents carry no baked light: neutral values give every tile the same vertex layout. */
-const addNeutralLight = (geometry: THREE.BufferGeometry): void => {
-  const count = geometry.getAttribute('position').count;
-  if (!geometry.getAttribute('_light_st')) {
-    geometry.setAttribute('_light_st', new THREE.BufferAttribute(new Uint8Array(count * 4), 4));
-  }
-  if (!geometry.getAttribute('_sky_edge')) {
-    const open = new Uint8Array(count * 4);
-    for (let at = 0; at < open.length; at += 4) open[at] = open[at + 1] = 255;
-    geometry.setAttribute('_sky_edge', new THREE.BufferAttribute(open, 4, true));
-  }
-};
 
 /**
  * GLTFLoader wraps a view that holds several component types once for each type, and three uploads
@@ -81,7 +76,29 @@ const geometryBytes = (geometry: THREE.BufferGeometry): number => {
   return [...arrays].reduce((sum, array) => sum + array.byteLength, 0);
 };
 
-export const createRegionalTileReader = (source: RegionalSource) => {
+/** Each cell of a decoration stands in the middle of its column, on the ground of it. */
+const plantsOf = (
+  { tileBlocks }: Pick<RegionalHeader, 'tileBlocks'>,
+  { x, z }: RegionalTileRecord,
+  kinds: readonly RegionalDecoration[],
+  height: Int16Array,
+): RegionalPlacement[] =>
+  kinds.flatMap(({ archetype, cells, turns }) =>
+    cells.map((cell, at) => ({
+      id: `${x}/${z}/${cell}`,
+      archetype,
+      x: x * tileBlocks + (cell % tileBlocks) + 0.5,
+      y: height[cell]!,
+      z: z * tileBlocks + Math.floor(cell / tileBlocks) + 0.5,
+      turn: turns[at] as RegionalPlacement['turn'],
+    })),
+  );
+
+const decoded = <T>(bytes: Uint8Array | undefined): T[] =>
+  bytes ? JSON.parse(new TextDecoder().decode(bytes)) : [];
+
+/** `arrayed` are the images, as a tile names them, that the terrain arrays stand in for. */
+export const createRegionalTileReader = (source: RegionalSource, arrayed: ReadonlySet<string>) => {
   const materials = new Map<string, THREE.Material>();
   const urls = new Map<string, string>();
   const manager = new THREE.LoadingManager();
@@ -99,12 +116,23 @@ export const createRegionalTileReader = (source: RegionalSource) => {
       if (!materials.has(name)) return null;
       return Promise.resolve(Object.assign(new THREE.MeshStandardMaterial(), { name }));
     },
+    // The terrain binds its arrays in place of this texel; the material only has to have a map.
+    loadTexture: (index: number) => {
+      const image = parser.json.images[parser.json.textures[index].source];
+      if (!arrayed.has(image.uri)) return null;
+      const texel = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+      texel.needsUpdate = true;
+      return Promise.resolve(texel);
+    },
   }));
 
-  /** A tile names its textures next to `tiles/`; the loader gets the verified bytes instead. */
+  /** A tile names its other images next to `tiles/`; the loader gets the verified bytes instead. */
   const openTextures = async (signal: AbortSignal): Promise<void> => {
+    const images = source.index.header.textures.filter(
+      ({ path }) => path.endsWith('.png') && !arrayed.has(`../${path}`),
+    );
     await Promise.all(
-      source.index.header.textures.map(async (file) => {
+      images.map(async (file) => {
         const bytes = await source.file(file, signal);
         urls.set(`../${file.path}`, URL.createObjectURL(new Blob([bytes], { type: 'image/png' })));
       }),
@@ -140,13 +168,6 @@ export const createRegionalTileReader = (source: RegionalSource) => {
         for (const mesh of meshes) {
           const material = mesh.material as THREE.MeshStandardMaterial;
           if (materials.has(material.name)) continue;
-          const normal = material.userData.ashfoxTerrainArray?.normalUri as string | undefined;
-          if (normal) {
-            const texture = await new THREE.TextureLoader(manager).loadAsync(normal);
-            texture.flipY = false;
-            texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-            material.userData.__ashfoxNormalTex = texture;
-          }
           materials.set(material.name, material);
           textured ||= Boolean(material.map);
         }
@@ -175,21 +196,22 @@ export const createRegionalTileReader = (source: RegionalSource) => {
       if (!materials.has(material.name)) materials.set(material.name, material);
       part.material = materials.get(material.name)!;
       separateAttributes(part.geometry);
-      if (material.name !== 'world_water') addNeutralLight(part.geometry);
       bytes += geometryBytes(part.geometry);
       root.add(part);
     }
     const height = sections.get('height')?.slice();
     const nav = sections.get('nav')?.slice();
     const sub = sections.get('sub');
-    const placements = sections.get('placements');
+    const heights = height && new Int16Array(height.buffer);
+    const decoration = decoded<RegionalDecoration>(sections.get('decoration'));
     return {
       root,
       meshes,
-      ...(height ? { height: new Int16Array(height.buffer) } : {}),
+      ...(heights ? { height: heights } : {}),
       ...(nav ? { nav } : {}),
       ...(sub ? { sub: decodeAshfoxSubSpans(sub) } : {}),
-      placements: placements ? JSON.parse(new TextDecoder().decode(placements)) : [],
+      placements: decoded<RegionalPlacement>(sections.get('placements')),
+      plants: heights ? plantsOf(source.index.header, tile, decoration, heights) : [],
       bytes: bytes + (height?.length ?? 0) + (nav?.length ?? 0) + (sub?.length ?? 0),
     };
   };

@@ -137,7 +137,11 @@ function indexAmbience(wire: WorldAmbienceWire) {
   }
   return { rooms, sources };
 }
-export function createAmbienceMixer(wire: WorldAmbienceWire) {
+/** `holds` leaves out sources whose own conditions fail for the listener. */
+export function createAmbienceMixer(
+  wire: WorldAmbienceWire,
+  holds: (source: AmbienceSource, point: AmbienceVec3, stage: string) => boolean = () => true,
+) {
   const { rooms, sources } = indexAmbience(wire);
   const roomAt = (p: AmbienceVec3) =>
     rooms.at(p).find((i) => {
@@ -155,6 +159,7 @@ export function createAmbienceMixer(wire: WorldAmbienceWire) {
     const frame = { point, room, mask, rain, wind };
     const choices = new Map<number, AmbienceChoice>();
     function collect(track: AmbienceTrack) {
+      if (!holds(track.source, point, stage)) return;
       const choice = scoreAmbience(track, frame, wire);
       if (choice && choice.priority > (choices.get(track.key)?.priority ?? 0))
         choices.set(track.key, choice);

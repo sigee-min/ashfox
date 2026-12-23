@@ -107,6 +107,7 @@ export const createRegionalQueries = (
 
   return {
     findPath,
+    ground,
     sampleVerticalSpanAt: (wx: number, wz: number, refY: number) => span(wx, wz, refY, false),
     heightAt: (wx: number, wz: number, refY?: number): number | undefined =>
       refY === undefined ? column(wx, wz).surfaceY : span(wx, wz, refY, true)?.floorY,

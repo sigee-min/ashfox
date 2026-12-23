@@ -349,6 +349,10 @@ const run = async (): Promise<void> => {
   for (const step of [...movement.ways, ...movement.poses]) {
     assert.deepEqual(answerRegionalCase(movement.actor, step), step.expect, step.name);
   }
+  const { rule, cases } = vectors.sound;
+  for (const { name, heard, plays } of cases) {
+    assert.equal(spec.regionalSoundHolds(rule as spec.RegionalSoundRule, heard), plays, name);
+  }
   const pack = load('a/kit.ashfox', KIT).pack!;
   const { draft } = wi.parseWorldIntent(WORLD, 'a/world.ashfox');
   const { intent } = wi.resolveWorldIntent(draft!, [pack.module]);

@@ -327,6 +327,8 @@ function stageMaterial(material: THREE.MeshStandardMaterial): StagedMaterial | u
 
 type WorldLightingOptions = NonNullable<AshfoxWorldLoadOptions['lighting']> & {
   readonly quality?: LookQualityTier;
+  /** Keeps the whole pool of the tier: lights that arrive later must not recompile a shader. */
+  readonly reserve?: boolean;
 };
 
 function resolveLightPoolBudget(
@@ -343,12 +345,13 @@ function resolveLightPoolBudget(
   const countBudget = Number.isFinite(requested)
     ? Math.max(0, Math.min(spec.maxPointLights, Math.floor(requested)))
     : spec.maxPointLights;
-  const count = Math.min(countBudget, index.totalLights());
+  const count = options?.reserve ? countBudget : Math.min(countBudget, index.totalLights());
   const requestedShadows = options?.shadowLights ?? spec.shadowedPointLights;
   const shadowBudget = Number.isFinite(requestedShadows)
     ? Math.max(0, Math.min(spec.shadowedPointLights, Math.floor(requestedShadows)))
     : spec.shadowedPointLights;
-  const shadows = Math.min(count, shadowBudget, index.eligibleShadowLights());
+  const eligible = options?.reserve ? count : index.eligibleShadowLights();
+  const shadows = Math.min(count, shadowBudget, eligible);
   return { count, shadows, faceBudget: spec.pointShadowFacesPerFrame };
 }
 
@@ -418,7 +421,8 @@ export function createWorldLighting(
   state?: AshfoxWorldStateMeta,
   options?: WorldLightingOptions,
 ) {
-  const index = binWorldLights(state);
+  const keys = new Map<string, number>();
+  let index = binWorldLights(state, keys);
   const group = new THREE.Group();
   group.name = 'ashfoxWorldLights';
   root.add(group);
@@ -476,7 +480,12 @@ export function createWorldLighting(
       index.addInteriorLights(lights);
       rebuildPool(activeQuality);
     },
-    hasBuildingLight: index.hasBuildingLight,
+    hasBuildingLight: (id: string): boolean => index.hasBuildingLight(id),
+    /** Replaces every light, for a world whose lights come and go with what it has loaded. */
+    setLights(next: AshfoxWorldStateMeta): void {
+      index = binWorldLights(next, keys);
+      rebuildPool(activeQuality);
+    },
     forEachPointLight: (visitor: (light: THREE.PointLight) => void): void =>
       slots.forEach((s) => s.entry && s.light.visible && s.light.intensity > 0 && visitor(s.light)),
     forEachHaloLight: (visitor: (light: THREE.PointLight) => void): void =>

@@ -134,5 +134,16 @@
         "expect": { "x": 1500, "z": 500, "tick": 0, "turn": 3, "walking": false }
       }
     ]
+  },
+  "sound": {
+    "rule": { "name": "shore", "preset": "surf", "nearWaterMeters": 12, "aboveMeters": 2, "belowMeters": 20, "stages": ["noon"], "space": "outside" },
+    "cases": [
+      { "name": "every condition at its limit", "heard": { "waterMeters": 12, "metersAboveSea": 2, "stage": "noon", "inside": false }, "plays": true },
+      { "name": "water too far", "heard": { "waterMeters": 12.5, "metersAboveSea": 2, "stage": "noon", "inside": false }, "plays": false },
+      { "name": "too low", "heard": { "waterMeters": 12, "metersAboveSea": 1.5, "stage": "noon", "inside": false }, "plays": false },
+      { "name": "below ends at its bound", "heard": { "waterMeters": 12, "metersAboveSea": 20, "stage": "noon", "inside": false }, "plays": false },
+      { "name": "another time", "heard": { "waterMeters": 12, "metersAboveSea": 2, "stage": "night", "inside": false }, "plays": false },
+      { "name": "inside", "heard": { "waterMeters": 12, "metersAboveSea": 2, "stage": "noon", "inside": true }, "plays": false }
+    ]
   }
 }
