@@ -360,7 +360,7 @@ const testLoadsAndRecords = (): void => {
     );
   }
   const [hall, loft] = compileUser(interiorSource('', UPPER)).grid.roomRecords!;
-  assert.deepEqual([hall!.id, hall!.ceiling.owner], ['target_room/ground/hall', loft!.id]);
+  assert.deepEqual([hall!.ceiling.owner, ...hall!.adjacent, ...loft!.adjacent], [loft!.id]);
   const [fired] = compileUser(interiorSource(STOVE, FLUE)).grid.roomRecords!;
   assert.equal(fired!.supports[0]!.on, 'floor');
   const glazed = compileUser(interiorSource('', GLAZED)).grid.roomRecords![0]!;
@@ -370,7 +370,7 @@ const testLoadsAndRecords = (): void => {
   const [left, right] = compileUser(split.replace('facade hall.east', SIDE)).grid.roomRecords!;
   assert.deepEqual(
     [left!.adjacent, right!.openings.map((o) => [o.outward, o.beyond])],
-    [[right!.id], [[[-1, 0, 0], left!.id]]],
+    [[right!.id], [[[-1, 0, 0], 'target_room/ground/hall']]],
   );
 };
 

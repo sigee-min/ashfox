@@ -164,12 +164,7 @@ export const roomRecords = (grid: StructureGrid): readonly StructureRoomRecord[]
       return { side, box: cells(...sides[side]), neighbor: peer ? idOf(peer) : EXTERIOR };
     });
     const above = others.find((other) => stacked(room, other));
-    const adjacent = others.filter(
-      (other) =>
-        stacked(room, other) ||
-        stacked(other, room) ||
-        SIDES.some((side) => beside(room, other, side)),
-    );
+    const adjacent = others.filter((other) => SIDES.some((side) => beside(room, other, side)));
     return {
       id: idOf(room),
       clear: cells([f[0] + 1, f[1] + 1, f[2] + 1], [t[0] - 1, t[1] - 1, t[2] - 1]),
