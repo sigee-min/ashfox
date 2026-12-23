@@ -53,6 +53,12 @@ module footstep {
     gain { env = ad; attack = 0ms; peak = 0.95; curve = exp; }
   }
 
+  export seq footstep_default {
+    start = 0ms;
+    step heel { voice = boot_thud; at = 0ms; duration = 150ms; gain = 1.5; vary_gain = 92%..108%; }
+    step sole { voice = grit_scuff; at = 30ms; duration = 130ms; gain = 0.75; vary_gain = 92%..108%; }
+  }
+
   export seq pawstep {
     start = 0ms;
     step pad { voice = grit_scuff; at = 0ms; duration = 150ms; vary_gain = 92%..108%; }
