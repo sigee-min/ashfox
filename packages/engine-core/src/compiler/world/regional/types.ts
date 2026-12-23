@@ -220,7 +220,7 @@ export interface RegionalError {
   readonly lotId?: string;
   readonly portId?: string;
   readonly obstacle?: WalkCell & {
-    readonly reason: AccessFailureReason | 'below-water' | 'shallow-water';
+    readonly reason: AccessFailureReason | 'below-water';
     readonly sourceId?: string;
   };
 }

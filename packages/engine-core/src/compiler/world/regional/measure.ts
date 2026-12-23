@@ -148,31 +148,42 @@ const inOnePiece = (boxes: readonly Box[]): boolean => {
   return root.every((_, at) => find(at) === find(0));
 };
 
+const boxOf = (points: readonly Point[]): Box => {
+  const [x, y, z] = [span(points, 0), span(points, 1), span(points, 2)];
+  return [
+    [x.low, y.low, z.low],
+    [x.high, y.high, z.high],
+  ];
+};
+
+/** The cells of what lies under y = 0, counted from a corner, and how deep it reaches. */
+const waterlineOf = (boxes: readonly Box[], fromX: number, fromZ: number): Waterline => {
+  const under = boxes.filter(([low]) => low[1] < -SLACK).flat();
+  if (under.length === 0) return { minX: 0, minZ: 0, sizeX: 0, sizeZ: 0, draftTicks: 0 };
+  const cellsUnder = (axis: 0 | 2, from: number): readonly [number, number] => {
+    const { low, high } = span(under, axis);
+    const first = Math.floor(low - from + SLACK);
+    return [first, Math.ceil(high - from - SLACK) - first];
+  };
+  const [minX, sizeX] = cellsUnder(0, fromX);
+  const [minZ, sizeZ] = cellsUnder(2, fromZ);
+  const draftTicks = Math.ceil(-2 * span(under, 1).low - SLACK);
+  return { minX, minZ, sizeX, sizeZ, draftTicks };
+};
+
+/** The waterline of a structure, whose footprint counts from its grid cell (0, 0). */
+export const gridWaterline = (grid: StructureShapeGrid): Waterline =>
+  waterlineOf(gridSolids(grid).map(boxOf), 0, 0);
+
 /** The hull of a source, or why it cannot stand on water. */
 export const measureHull = (source: ObjectSource, blockMeters: number): Hull | string => {
-  const boxes = solidsOf(source, blockMeters).map((points): Box => {
-    const [x, y, z] = [span(points, 0), span(points, 1), span(points, 2)];
-    return [
-      [x.low, y.low, z.low],
-      [x.high, y.high, z.high],
-    ];
-  });
+  const boxes = solidsOf(source, blockMeters).map(boxOf);
   if (boxes.length === 0) return 'it has no geometry';
   if (!inOnePiece(boxes)) return 'some of its parts touch nothing';
   const corners = boxes.flat();
   const [x, y, z] = [span(corners, 0), span(corners, 1), span(corners, 2)];
   if (y.low > DETAIL) return 'all of it is above the water line';
-  const under = boxes.filter(([low]) => low[1] < -SLACK).flat();
-  const cellsUnder = (axis: 0 | 2, from: number): readonly [number, number] => {
-    if (under.length === 0) return [0, 0];
-    const { low, high } = span(under, axis);
-    const first = Math.floor(low - from + SLACK);
-    return [first, Math.ceil(high - from - SLACK) - first];
-  };
-  const [minX, wetX] = cellsUnder(0, x.low);
-  const [minZ, wetZ] = cellsUnder(2, z.low);
-  const draftTicks = under.length === 0 ? 0 : Math.ceil(-2 * span(under, 1).low - SLACK);
-  const waterline = { minX, minZ, sizeX: wetX, sizeZ: wetZ, draftTicks };
+  const waterline = waterlineOf(boxes, x.low, z.low);
   return { sizeX: x.size, sizeZ: z.size, forward: forwardOf(source), waterline };
 };
 

@@ -24,6 +24,7 @@ import {
   type LotRequest,
 } from '../frontage';
 import { contentOf } from './lookup';
+import { gridWaterline } from './measure';
 import { closedPort, shapeOf, type ShapePort, type StructureShape } from './shape';
 import type { ZoneGround } from './terrain';
 import { RegionalFailure, type PlacedStructure, type RegionalPack } from './types';
@@ -103,7 +104,13 @@ const memberOf = (context: LotContext, block: WorldBlockIntent<'place'>): BlockS
       const message = `"${ref.id}" has no exterior port with a walk from its doorway outwards.`;
       throw new RegionalFailure({ code: 'world.no-front-port', message, span: block.span });
     }
-    return { packId: ref.id, shape, ports };
+    // Afloat, only the hull under the water asks for depth; the rest may overhang.
+    const hull = block.support === 'water' ? gridWaterline(content.grid) : undefined;
+    const hulled = ports.map((port) => ({
+      ...port,
+      footprint: { ...port.footprint, waterline: hull?.draftTicks ? hull : undefined },
+    }));
+    return { packId: ref.id, shape, ports: hulled };
   });
   return { block, members, port: members.map(() => 0), barred: members.map(() => []), bars: 0 };
 };
@@ -201,14 +208,6 @@ const connectDoors = (
   return resolveAccessBatch(terrain, targets, volumes, requests, options);
 };
 
-const shallowFailure = (site: SitedLot, obstacle: DoorObstacle): RegionalFailure => {
-  const { structure, state } = site;
-  const message = `${structure.id} finds no water deep enough at (${obstacle.x}, ${obstacle.z}).`;
-  const { span } = state.block;
-  const lotId = structure.id;
-  return new RegionalFailure({ code: 'world.shallow-water', message, span, lotId, obstacle });
-};
-
 /** The next front port of the failing member, or the end of the build. */
 const turnPort = (context: LotContext, site: SitedLot, obstacle: DoorObstacle): void => {
   const { state, member, structure, port } = site;
@@ -238,8 +237,11 @@ const frontageFailure = (
   const subject = error.requestId
     ? placeOf(error.requestId).symbol
     : (error.pathId ?? context.input.zone.id);
-  const room =
-    error.required === undefined ? '' : ` (${error.available} of ${error.required} found)`;
+  const count =
+    error.constraint === 'plaza_no_room'
+      ? ` (needs a tolerance of ${error.required} blocks, has ${error.available})`
+      : ` (${error.available} of ${error.required} found)`;
+  const room = error.required === undefined ? '' : count;
   const message = `Zone "${context.input.zone.id}" cannot be laid out at "${subject}": ${error.constraint}${room}.`;
   return new RegionalFailure({
     code: `world.${error.code}`,
@@ -259,7 +261,7 @@ const blockedLots = (
   results: Results,
 ): Blocked[] =>
   sites.flatMap((site) => {
-    const flooded = wetCell(context.ground, site.lot, site.shape);
+    const flooded = wetCell(context.ground, site.lot);
     const result = results.get(site.structure.id);
     if (!flooded && (!result || result.ok)) return [];
     const blocker = result && !result.ok ? (result.blockers[0] ?? result.threshold) : null;
@@ -275,8 +277,9 @@ const barEntries = (
 ): void => {
   for (const { site, obstacle } of blocked) {
     const { state, member, lot } = site;
-    // A lot afloat has no entry to bar, and no other spot is as deep for certain.
-    if (lot.support === 'water') throw shallowFailure(site, obstacle);
+    // A lot afloat has no entry to bar.
+    if (lot.support === 'water') turnPort(context, site, obstacle);
+    if (lot.support === 'water') continue;
     // A port turned by an earlier failure of this round already starts afresh.
     if (state.members[member]!.ports[state.port[member]!] !== site.port) continue;
     state.barred[member]!.push({ x: lot.entryCell.x, z: lot.entryCell.z });

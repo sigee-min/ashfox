@@ -1,7 +1,7 @@
 /**
  * What the access solver walks on in one zone: streets and shoulders at their height, the dry
  * cells of lots cut to the level of the street or of the pad, structures as solid volumes. Also
- * the water checks of a lot.
+ * the water check of a lot.
  */
 import type { AccessFailureReason, AccessTerrain, AccessVolume, WalkCell } from '../access';
 import type { LotBoundary, PublicCell } from '../frontage';
@@ -18,35 +18,22 @@ export interface StandingLot {
 }
 
 export type DoorObstacle = WalkCell & {
-  readonly reason: AccessFailureReason | 'below-water' | 'shallow-water';
+  readonly reason: AccessFailureReason | 'below-water';
   readonly sourceId?: string;
 };
 
-/**
- * For a lot afloat, the first cell too shallow for what reaches under the water; else the first
- * water beside the lot that stands higher than its level ground.
- */
-export const wetCell = (
-  ground: ZoneGround,
-  lot: LotBoundary,
-  shape: StructureShape,
-): DoorObstacle | null => {
-  const { minX, minZ, sizeX, sizeZ, water, heightTicks, waterLevelTicks } = ground.grid;
-  const afloat = lot.support === 'water';
-  const box = afloat ? lot.footprintBounds : lot.bounds;
-  const rim = afloat ? 0 : 1;
-  const lastZ = Math.min(minZ + sizeZ - 1, box.maxZ + rim);
-  const lastX = Math.min(minX + sizeX - 1, box.maxX + rim);
-  for (let z = Math.max(minZ, box.minZ - rim); z <= lastZ; z += 1) {
-    for (let x = Math.max(minX, box.minX - rim); x <= lastX; x += 1) {
+/** The first water beside a lot that stands higher than its level ground; none afloat. */
+export const wetCell = (ground: ZoneGround, lot: LotBoundary): DoorObstacle | null => {
+  if (lot.support === 'water') return null;
+  const { minX, minZ, sizeX, sizeZ, water, waterLevelTicks } = ground.grid;
+  const { bounds } = lot;
+  const lastZ = Math.min(minZ + sizeZ - 1, bounds.maxZ + 1);
+  const lastX = Math.min(minX + sizeX - 1, bounds.maxX + 1);
+  for (let z = Math.max(minZ, bounds.minZ - 1); z <= lastZ; z += 1) {
+    for (let x = Math.max(minX, bounds.minX - 1); x <= lastX; x += 1) {
       const index = (z - minZ) * sizeX + (x - minX);
       const level = waterLevelTicks[index]!;
-      if (afloat && level - heightTicks[index]! < -shape.minTick) {
-        return { x, z, y: heightTicks[index]!, reason: 'shallow-water' };
-      }
-      if (!afloat && water[index] && level > lot.padTick) {
-        return { x, z, y: level, reason: 'below-water' };
-      }
+      if (water[index] && level > lot.padTick) return { x, z, y: level, reason: 'below-water' };
     }
   }
   return null;
