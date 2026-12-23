@@ -3,7 +3,10 @@
  * Guarantees: adding a field requires one row in WORLD_FIELD_TABLE; block types, parsing,
  * defaults, validation, and the generated grammar card all derive from it.
  */
+import { CAMERA_FOCUS_MODES } from '../../../../../library/sdk/spec/camera';
+import { WORLD_TIME_STAGES } from '../../../../../library/sdk/spec/timeStages';
 import { deepFreeze } from '../../../immutable';
+import type { RawDeclaredPreview } from '../../directory/previewDecl';
 import type { SourceSpan } from '../../source/contract';
 import { formatFieldLines, formatWorldPackCard } from './packSchema';
 import { hasValidExteriorPort } from './packs';
@@ -50,6 +53,9 @@ const localList = <const K extends readonly WorldLocalKind[]>(localRefs: K, help
   help,
 });
 
+const lensNumber = (help: string) => ({ valueKind: 'number' as const, units: PLAIN, help });
+const viewPoint = (help: string) => field({ valueKind: 'coord3', units: BLOCK_OR_METRE }, help);
+
 const supportField = (help: string) => ({
   valueKind: 'enum' as const,
   enumValues: ['land', 'shore', 'water'] as const,
@@ -67,7 +73,7 @@ export const WORLD_FIELD_TABLE = deepFreeze({
       { valueKind: 'length', units: METRE, min: 0, minExclusive: true, max: 64, required: true },
       'Side length of one voxel block in metres; must evenly divide a 64m tile.',
     ),
-    look: packBind('look', 'Optional pack export for sky, sun, fog, and clouds.'),
+    look: packBind('look', 'Optional pack export for sky, sun, fog, clouds, and weather.'),
     audio: packBind('audio', 'Optional pack export for ambient sound.'),
   },
   terrain: {
@@ -129,6 +135,17 @@ export const WORLD_FIELD_TABLE = deepFreeze({
       'Optional 2D plaza center (x, z) in blocks or metres; requires frame.',
     ),
     frame: enumField(['zone', 'terrain', 'world'], 'Coordinate space for plaza at.'),
+    tolerance: field(
+      {
+        valueKind: 'dist',
+        units: BLOCK_OR_METRE,
+        min: 0,
+        max: 4096,
+        defaultText: '0b',
+        needs: ['at', 'frame'],
+      },
+      'How far from at the plaza may be moved to fit the ground.',
+    ),
     links: localList(['path', 'plaza'], 'Optional connected paths or plazas, written as [a, b].'),
     surface: packRef(['surface'], 'Optional pack export defining plaza paving material.'),
   },
@@ -152,7 +169,7 @@ export const WORLD_FIELD_TABLE = deepFreeze({
     ),
   },
   populate: {
-    along: localRef(['path', 'plaza'], 'Linear target path or plaza; pair with spacing.'),
+    along: localRef(['path', 'plaza'], 'Linear target path or plaza; pair with spacing or count.'),
     in: localRef(['zone'], 'Area target zone; pair with density or count.'),
     use: packRef(['prop', 'actor'], 'Pack prop or actor export to scatter or spawn.', true),
     spacing: field(
@@ -165,13 +182,38 @@ export const WORLD_FIELD_TABLE = deepFreeze({
     ),
     count: field(
       { valueKind: 'int', units: PLAIN, min: 1, max: 100000 },
-      'Exact whole number of items, from 1 to 100000; use only with in.',
+      'Exact whole number of items, from 1 to 100000.',
     ),
     support: supportField(
       'land is dry ground; shore is dry ground beside water; water is the water surface. Leave it out for a flying actor.',
     ),
   },
+  preview: {
+    camera: enumField(
+      ['perspective', 'top', 'front', 'back', 'left', 'right'],
+      'Projection: top is a map from above.',
+    ),
+    at: viewPoint('Camera point (x, y, z) from the terrain centre, y up.'),
+    target: viewPoint('Point (x, y, z) that the camera looks at.'),
+    size: field(
+      { valueKind: 'size2', units: PLAIN },
+      'Picture (width, height) in pixels, 16 to 2048.',
+    ),
+    stage: enumField(WORLD_TIME_STAGES, 'Time of day.'),
+    weather: enumField(['clear', 'rain', 'snowstorm', 'ashfall'], 'Replaces that of the look.'),
+    rain: lensNumber('Rain, 0 to 1; replaces that of the look.'),
+    wetness: lensNumber('Wetness, 0 to 1; replaces that of the look.'),
+  },
 } as const satisfies WorldSchema);
+
+/** The lens block of a preview; its values are checked like every `camera` block. */
+export const WORLD_LENS_TABLE: Readonly<Record<string, WorldFieldSpec>> = deepFreeze({
+  preset: { valueKind: 'ref', help: 'A camera preset by its name, such as natural_eye.' },
+  fov: lensNumber('Field of view in degrees, 15 to 110.'),
+  focus: enumField(CAMERA_FOCUS_MODES, 'What the lens focuses on.'),
+  distance: lensNumber('Focus distance.'),
+  ev_compensation: lensNumber('Exposure in stops above or below the look.'),
+});
 
 type Table = typeof WORLD_FIELD_TABLE;
 export type WorldBlockKind = keyof Table;
@@ -226,6 +268,8 @@ export type WorldBlockIntent<K extends WorldNamedBlockKind> = WorldBlockFields<K
 };
 
 export type WorldIntent = WorldBlockFields<'world'> & {
+  /** Named views for capture. They are no part of the plan; see `worldGeometrySource`. */
+  readonly previews: readonly RawDeclaredPreview[];
   readonly name: string;
   readonly symbol: string;
   readonly sourcePath: string;
@@ -233,7 +277,9 @@ export type WorldIntent = WorldBlockFields<'world'> & {
   readonly imports: readonly WorldImportSpec[];
   readonly span: SourceSpan;
 } & {
-  readonly [K in WorldNamedBlockKind as `${K}s`]: readonly WorldBlockIntent<K>[];
+  readonly [
+    K in Exclude<WorldNamedBlockKind, 'preview'> as `${K}s`
+  ]: readonly WorldBlockIntent<K>[];
 };
 
 export const WORLD_BLOCK_KINDS: readonly WorldNamedBlockKind[] = deepFreeze(
@@ -350,9 +396,20 @@ const flyerHasNoSupport: WorldBlockRule = {
   },
 };
 
+const previewLooksSomewhere: WorldBlockRule = {
+  kind: 'preview',
+  help: 'at and target come together and are two different points.',
+  check: ({ name, fields, resolved, fail }) => {
+    const { at, target } = resolved as { at?: readonly number[]; target?: readonly number[] };
+    if (!at || !target || at.some((value, index) => value !== target[index])) return;
+    const msg = `Preview "${name}" looks from the point that it looks at.`;
+    fail('world.view-without-direction', msg, fields.target!.span, 'Move at or target.');
+  },
+};
+
 const populateTargets: WorldBlockRule = {
   kind: 'populate',
-  help: 'Choose either along with spacing, or in with exactly one of density or count.',
+  help: 'Choose along with exactly one of spacing or count, or in with exactly one of density or count.',
   check: ({ name, fields, span, fail }) => {
     const [hasAlong, hasIn, hasSpacing, hasDensity, hasCount] = [
       'along',
@@ -371,13 +428,17 @@ const populateTargets: WorldBlockRule = {
         'Use along = spine; spacing = 12b; or in = core; count = 4;.',
       );
     } else if (hasAlong) {
-      if (!hasSpacing)
-        report('world.missing-field', 'uses along, which requires spacing.', 'Add spacing = 12b;.');
-      if (hasDensity || hasCount)
+      if (!hasSpacing && !hasCount)
+        report(
+          'world.missing-field',
+          'uses along without spacing or count.',
+          'Add spacing = 12b; or count = 4;.',
+        );
+      if (hasDensity || (hasSpacing && hasCount))
         report(
           'world.invalid-populate',
-          'uses along with density or count.',
-          'Remove them; use spacing = 12b;.',
+          'uses along with density, or with both spacing and count.',
+          'Keep either spacing = 12b; or count = 4;.',
         );
     } else {
       if (hasSpacing)
@@ -410,6 +471,7 @@ export const WORLD_BLOCK_RULES: readonly WorldBlockRule[] = deepFreeze([
   placeOnWater,
   populateTargets,
   flyerHasNoSupport,
+  previewLooksSomewhere,
 ]);
 
 const WORLD_GRAMMAR_SAMPLE = [
@@ -423,6 +485,8 @@ const WORLD_GRAMMAR_SAMPLE = [
   '  path spine { in = core; rank = local; }',
   '  place homes { in = core; use = kit.unit; count = 8; front = spine; connect = nearest; }',
   '  populate lights { along = spine; use = kit.light; spacing = 12b; }',
+  '  preview street { camera = perspective; at = (48m, 30m, 60m); target = (0m, 10m, 0m); }',
+  '  preview map { camera = top; size = (1024, 1024); }',
   '}',
 ].join('\n');
 
@@ -432,6 +496,10 @@ export const formatWorldGrammarCard = (): string => {
   for (const kind of ['world', ...WORLD_BLOCK_KINDS] as const) {
     lines.push('', `${kind} <name> { ... }`);
     lines.push(...formatFieldLines(fieldsForBlock(kind), '  '));
+    if (kind === 'preview') {
+      lines.push('  camera { ... } (at most one; not with camera = top)');
+      lines.push(...formatFieldLines(WORLD_LENS_TABLE, '    '));
+    }
     for (const rule of WORLD_BLOCK_RULES) {
       if (rule.kind === kind) lines.push(`  Rule: ${rule.help}`);
     }

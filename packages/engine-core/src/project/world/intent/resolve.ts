@@ -8,9 +8,16 @@ import { deepFreeze } from '../../../immutable';
 import { resolveImportPath } from '../../stdlib/resolve';
 import type { SourceSpan } from '../../source/contract';
 import { compareStrings, indexPackClosure, lookupPackExport } from './packs';
+import { worldPreview } from './preview';
 import { createDiagSink, hintClosest, parseValueText, type ParsedWorldDraft } from './parse';
 import { WORLD_PACK_TABLE } from './packSchema';
-import { REGION_TILE_MM, WORLD_BLOCK_KINDS, WORLD_BLOCK_RULES, fieldsForBlock } from './schema';
+import {
+  REGION_TILE_MM,
+  WORLD_BLOCK_KINDS,
+  WORLD_BLOCK_RULES,
+  WORLD_LENS_TABLE,
+  fieldsForBlock,
+} from './schema';
 import type { WorldBlockKind, WorldIntent, WorldNamedBlockKind } from './schema';
 import type {
   DiagSink,
@@ -106,6 +113,7 @@ const toScaled = (
   );
 };
 
+const asWritten: NumberConverter = (_, value) => toFloat(value);
 const toBlocks: NumberConverter = (ctx, value, label) => toScaled(ctx, value, label, false);
 const toTicks: NumberConverter = (ctx, value, label) => toScaled(ctx, value, label, true);
 
@@ -286,6 +294,10 @@ const READERS: Record<WorldFieldValueKind, Reader> = {
   coord2: (ctx, value, spec, label) => readTuple(ctx, value, spec, label, [toBlocks, toBlocks]),
   coord3: (ctx, value, spec, label) =>
     readTuple(ctx, value, spec, label, [toBlocks, toTicks, toBlocks]),
+  enumList: (ctx, value, spec, label) =>
+    value.kind === 'list'
+      ? value.items.map((item) => READERS.enum(ctx, { kind: 'ref', ...item }, spec, label))
+      : undefined,
   enum: (ctx, value, spec, label) => {
     const allowed = spec.enumValues ?? [];
     const text = value.kind === 'ref' && value.parts.length === 1 ? value.parts[0]! : '';
@@ -373,8 +385,18 @@ const PACK_READERS: Readonly<Record<WorldFieldValueKind, Reader>> = {
   ref: (_, value) => (value.kind === 'ref' ? value : undefined),
   height: numberReader(),
   dist: numberReader(),
-  coord2: (ctx, value, spec, label) =>
-    readTuple(ctx, value, spec, label, [(_, item) => toFloat(item), (_, item) => toFloat(item)]),
+  coord2: (ctx, value, spec, label) => readTuple(ctx, value, spec, label, [asWritten, asWritten]),
+};
+
+/** A camera is not bound to the grid: its points stay fractions of blocks. */
+const asViewBlocks: NumberConverter = (ctx, value) =>
+  value.unit === 'block' ? toFloat(value) : (toFloat(value) * 1000) / ctx.blockMm;
+const PREVIEW_READERS: Readonly<Record<WorldFieldValueKind, Reader>> = {
+  ...READERS,
+  ref: (_, value) => (value.kind === 'ref' ? value.parts.join('.') : undefined),
+  size2: PACK_READERS.coord2,
+  coord3: (ctx, value, spec, label) =>
+    readTuple(ctx, value, spec, label, [asViewBlocks, asViewBlocks, asViewBlocks]),
 };
 
 /**
@@ -461,10 +483,15 @@ export const resolveWorldIntent = (
   const pending = sorted.map((blk) => {
     const blockSymbol = symbols.get(blk.name)!.symbol;
     const schema = fieldsForBlock(blk.kind);
-    const fields = resolveFields(ctx, READERS, schema, blk.kind, blk.fields, blk.span, blk.name);
+    const readers = blk.kind === 'preview' ? PREVIEW_READERS : READERS;
+    const fields = resolveFields(ctx, readers, schema, blk.kind, blk.fields, blk.span, blk.name);
     const resolved = { name: blk.name, symbol: blockSymbol, ...fields, span: blk.span };
     bySymbol.set(blockSymbol, resolved);
-    buckets[`${blk.kind}s`]!.push(resolved);
+    const { camera } = blk;
+    const lens =
+      camera && resolveFields(ctx, readers, WORLD_LENS_TABLE, 'camera', camera.fields, camera.span);
+    const view = blk.kind === 'preview' && worldPreview(blk, fields, lens, fail);
+    buckets[`${blk.kind}s`]!.push((view || resolved) as Record<string, unknown>);
     return { blk, resolved };
   });
   for (const { blk, resolved } of pending)

@@ -8,7 +8,7 @@ import { deepFreeze } from '../../../immutable';
 import { lexProgramSource, type ProgramToken } from '../../program/syntax/lex';
 import type { SourceSpan } from '../../source/contract';
 import { formatAllowedUnits, formatUnitSuffix } from './packSchema';
-import { WORLD_BLOCK_KINDS, fieldsForBlock } from './schema';
+import { WORLD_BLOCK_KINDS, WORLD_LENS_TABLE, fieldsForBlock } from './schema';
 import type { WorldNamedBlockKind } from './schema';
 import type {
   DiagSink,
@@ -27,6 +27,8 @@ export interface ParsedWorldBlock {
   readonly name: string;
   readonly fields: Readonly<Record<string, ParsedWorldField>>;
   readonly span: SourceSpan;
+  /** The `camera { ... }` block of a preview. */
+  readonly camera?: Pick<ParsedWorldBlock, 'fields' | 'span'>;
 }
 
 export interface ParsedWorldDraft {
@@ -60,7 +62,8 @@ export const createDiagSink =
 /** Suggests the closest allowed name via @ashfox/internal-contracts, or lists candidates. */
 export const hintClosest = (input: string, candidates: readonly string[]): string => {
   const best = suggestClosest(input, candidates);
-  return best ? `Did you mean "${best}"?` : `Use one of: ${candidates.join(', ')}.`;
+  if (best) return `Did you mean "${best}"?`;
+  return candidates.length ? `Use one of: ${candidates.join(', ')}.` : 'Remove it.';
 };
 
 export interface Cursor {
@@ -296,10 +299,6 @@ const parseValue = (
       return parseTuple(cursor, 2, name, spec);
     case 'coord3':
       return parseTuple(cursor, 3, name, spec);
-    case 'refList': {
-      const list = parseSequence(cursor, '[', ']', () => readRef(cursor));
-      return list ? { kind: 'list', ...list } : null;
-    }
     case 'refOrList': {
       if (!isSymbol(cursor, '[')) return parseValue(cursor, name, { ...spec, valueKind: 'ref' });
       const list = parseSequence(cursor, '[', ']', () => readRef(cursor));
@@ -308,6 +307,11 @@ const parseValue = (
       const msg = `Field "${name}" lists ${list.items.length} entries; a list needs at least two.`;
       const hint = `Write ${name} = kit.unit; for one, or ${name} = [kit.unit, kit.other];.`;
       return reportNull(cursor, 'world.invalid-list', msg, hint, list.span);
+    }
+    case 'refList':
+    case 'enumList': {
+      const list = parseSequence(cursor, '[', ']', () => readRef(cursor));
+      return list ? { kind: 'list', ...list } : null;
     }
     case 'enum':
     case 'ref': {
@@ -456,11 +460,24 @@ const parseBlock = (cursor: Cursor, kindToken: ProgramToken): ParsedWorldBlock |
     skipStatement(cursor);
     return null;
   }
-  const { fields, close } = parseFields(cursor, fieldsForBlock(kind), kind, name.value);
+  let camera: ParsedWorldBlock['camera'];
+  const lens = (key: ProgramToken) => {
+    if (key.value !== 'camera' || camera || !isSymbol(cursor, '{')) {
+      const msg = `Preview "${name.value}" holds fields and one camera block, not "${key.value}".`;
+      cursor.fail('world.unknown-block', msg, key.span, 'Write one camera { ... } block.');
+      return skipStatement(cursor);
+    }
+    consume(cursor);
+    const body = parseFields(cursor, WORLD_LENS_TABLE, 'camera', name.value);
+    camera = { fields: body.fields, span: joinSpans(key.span, body.close?.span ?? key.span) };
+  };
+  const child = kind === 'preview' ? lens : undefined;
+  const { fields, close } = parseFields(cursor, fieldsForBlock(kind), kind, name.value, child);
   return {
     kind,
     name: name.value,
     fields,
+    ...(camera && { camera }),
     span: joinSpans(kindToken.span, close?.span ?? name.span),
   };
 };

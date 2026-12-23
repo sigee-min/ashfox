@@ -35,6 +35,7 @@ import { resolvePackFields } from './resolve';
 import type {
   CardinalDir,
   DiagSink,
+  WorldAmbienceRule,
   ParsedWorldField,
   ParsedWorldNumber,
   ParsedWorldRef,
@@ -73,11 +74,16 @@ interface ParsedBlock {
   readonly span: SourceSpan;
 }
 
-type ChildWord = 'landform' | 'layer' | 'decoration';
+type ChildWord = 'landform' | 'layer' | 'decoration' | 'rule';
+type BodyKind = 'terrain' | 'surface' | 'audio';
 
 /** The exports with a body, and its child blocks; `false` marks a block without a name, one only. */
 const CHILD_BLOCKS: Readonly<Record<string, Readonly<Partial<Record<ChildWord, boolean>>>>> =
-  deepFreeze({ terrain: { landform: true }, surface: { layer: true, decoration: false } });
+  deepFreeze({
+    terrain: { landform: true },
+    surface: { layer: true, decoration: false },
+    audio: { rule: true },
+  });
 
 interface ParsedChild extends ParsedBlock {
   readonly word: ChildWord;
@@ -132,7 +138,7 @@ const readBody = (cursor: Cursor, kind: string, name: string, start: SourceSpan)
   const words = CHILD_BLOCKS[kind]!;
   const children: ParsedChild[] = [];
   const labels = new Set<string>();
-  const table = WORLD_PACK_TABLE[kind as 'terrain' | 'surface'];
+  const table = WORLD_PACK_TABLE[kind as BodyKind];
   const { fields, close } = parseFields(cursor, table, kind, name, (key) => {
     const word = key.value as ChildWord;
     const named = Object.hasOwn(words, word) ? words[word] : undefined;
@@ -310,6 +316,11 @@ const terrainPreset = <G extends WorldSolvedStructure>(
     maxBuildSlopeTicks: ground.max_slope,
     landforms: landforms.map((block) => {
       const form = readTableFields(state, 'landform', block);
+      const retain = block.fields.retain_water;
+      if (retain && form.kind === 'ridge') {
+        const msg = `Ridge "${block.name}" sets retain_water, which only a basin holds.`;
+        state.fail('world.retain-water-on-ridge', msg, retain.span, 'Remove retain_water.');
+      }
       const at = (form.at ?? []) as readonly number[];
       return {
         kind: form.kind,
@@ -317,6 +328,7 @@ const terrainPreset = <G extends WorldSolvedStructure>(
         zMeters: at[1],
         radiusMeters: form.radius,
         deltaMeters: form.delta,
+        retainWater: form.retain_water !== 'false',
       };
     }),
   }) as WorldTerrainPreset;
@@ -373,6 +385,48 @@ const readBlockRef = <G extends WorldSolvedStructure>(
   const msg = `"${path}" has no block or surface design "${name}".`;
   state.fail('world.pack-missing-export', msg, span, `Export design ${name} : block there.`);
   return null;
+};
+
+/** A rule names a preset design; its other facts are plain values that stay as written. */
+const readPreset = <G extends WorldSolvedStructure>(
+  state: ReadState<G>,
+  ref: ParsedWorldRef,
+): WorldContentRef | null => {
+  const opened = openRef(state, ref);
+  if (!opened) return null;
+  const { path, name, top } = opened;
+  const isPreset = top.block.statements.some(
+    (stmt) =>
+      stmt.kind === 'export' &&
+      stmt.declaration.name === name &&
+      stmt.declaration.typedDesign?.schema === 'ambience_preset',
+  );
+  if (isPreset) return { path, name };
+  const msg = `"${path}" has no ambience_preset design "${name}".`;
+  const hint = `Export design ${name} : ambience_preset there.`;
+  state.fail('world.pack-missing-export', msg, ref.span, hint);
+  return null;
+};
+
+const addAudio = <G extends WorldSolvedStructure>(state: ReadState<G>, body: ParsedBody) => {
+  const rules = body.children.flatMap((child) => {
+    const values = readTableFields(state, 'rule', child);
+    const ref = values.preset as ParsedWorldRef | undefined;
+    const preset = ref && readPreset(state, ref);
+    if (!preset) return [];
+    const { near_water, above, below, stages, space } = values;
+    const facts = { nearWaterMeters: near_water, aboveMeters: above, belowMeters: below };
+    const written = Object.entries({ ...facts, stages, space }).filter(([, v]) => v !== undefined);
+    return [{ name: child.name, preset, ...Object.fromEntries(written) } as WorldAmbienceRule];
+  });
+  if (body.children.length === 0) {
+    const msg = `Audio "${body.name}" has no rule.`;
+    const hint = 'Add rule <name> { preset = alias.name; }.';
+    state.fail('world.empty-audio', msg, body.span, hint);
+  }
+  readTableFields(state, 'audio', body);
+  const sources = [...new Set([state.path, ...rules.map((rule) => rule.preset.path)])];
+  addExport(state, 'audio', body.name, body.span, { kind: 'audio', sources, rules });
 };
 
 const designKind = (schema: string): WorldPackKind | undefined =>
@@ -520,6 +574,8 @@ const readOwn = <G extends WorldSolvedStructure>(state: ReadState<G>, own: OwnEx
   const rule = WORLD_PACK_KINDS[kind];
   if (body && kind === 'surface') {
     addSurface(state, body);
+  } else if (body && kind === 'audio') {
+    addAudio(state, body);
   } else if (body) {
     addTerrain(state, body);
   } else if (ref !== undefined) {
@@ -583,9 +639,7 @@ const readBlockExport = <G extends WorldSolvedStructure>(
   }
   if (blockKind !== 'design' || !typedDesign) return;
   const kind = designKind(typedDesign.schema);
-  if (kind === 'audio') {
-    addExport(state, kind, name, span, { kind, sources });
-  } else if (kind === 'surface') {
+  if (kind === 'surface') {
     // A surface design alone is a plain pavement: the same record with one layer.
     const block = { path: state.path, name, schema: 'surface' as const };
     const layers = [{ name, block, weight: 1, edge: 1 }];

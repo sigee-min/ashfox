@@ -2,6 +2,7 @@
  * Owner: #3715 (what a world pack can export, and the field table of the terrain block).
  * Guarantees: the reader, its checks, and the grammar card all derive from these two tables.
  */
+import { AMBIENT_STAGE_BITS } from '../../../../../library/sdk/spec/ambient';
 import { deepFreeze } from '../../../immutable';
 import type { WorldFieldSpec, WorldPackKind, WorldUnitKind } from './types';
 
@@ -53,12 +54,11 @@ export const WORLD_PACK_KINDS: Readonly<Record<WorldPackKind, WorldPackKindRule>
   },
   look: {
     forms: ['export look <name> { preset = sunlit_voxel; ... }'],
-    help: 'A look block (preset, sun, fog, clouds) for world look.',
+    help: 'A look block (preset, sun, fog, clouds, weather) for world look.',
   },
   audio: {
-    designs: ['ambience_rules'],
-    forms: ['export design <name> : ambience_rules { ... }'],
-    help: 'Ambient sound rules for world audio.',
+    forms: ['export audio <name> { rule <name> { preset = alias.name; near_water = 12m; } }'],
+    help: 'Ambient sound for world audio: every rule whose facts all hold plays.',
   },
 });
 
@@ -68,6 +68,9 @@ const groundRef = (
   help: string,
   rule: Pick<WorldFieldSpec, 'required' | 'defaultText' | 'needs'>,
 ) => ({ valueKind: 'ref' as const, packRefs: ['surface' as const], ...rule, help });
+const fact = (min: number, max: number, help: string) =>
+  ({ valueKind: 'number', units: ['metre'], min, max, help }) as const;
+const AMBIENCE_STAGES = Object.keys(AMBIENT_STAGE_BITS).filter((stage) => stage !== 'all');
 const length = (valueKind: 'height' | 'dist', help: string) =>
   ({ valueKind, units: ['block', 'metre'], min: 0, max: 64, help }) as const;
 
@@ -177,6 +180,33 @@ export const WORLD_PACK_TABLE = deepFreeze({
       minExclusive: true,
     },
     delta: { ...metres(0, 1024, 'Depth of a basin or height of a ridge.'), minExclusive: true },
+    retain_water: {
+      valueKind: 'enum',
+      enumValues: ['true', 'false'],
+      defaultText: 'true',
+      help: 'Of a basin: false lets its water out, so no lake stands in it above sea level.',
+    },
+  },
+  audio: {},
+  rule: {
+    preset: {
+      valueKind: 'ref',
+      required: true,
+      help: 'A design : ambience_preset of an imported module.',
+    },
+    near_water: fact(0, 256, 'Only within this distance of water.'),
+    above: fact(-1024, 1024, 'Only at this height above sea level or higher.'),
+    below: fact(-1024, 1024, 'Only lower than this height above sea level.'),
+    stages: {
+      valueKind: 'enumList',
+      enumValues: AMBIENCE_STAGES,
+      help: 'Only at these times of day.',
+    },
+    space: {
+      valueKind: 'enum',
+      enumValues: ['inside', 'outside'],
+      help: 'Only inside buildings, or only outside them.',
+    },
   },
 } satisfies Readonly<Record<string, Readonly<Record<string, WorldFieldSpec>>>>);
 
@@ -191,6 +221,7 @@ export const formatFieldLines = (
     const free = spec.valueKind === 'ref' ? 'alias.name' : spec.valueKind;
     const type = spec.enumValues?.join('|') || refs || free;
     const list = spec.valueKind === 'refOrList' ? ` or [${type}, ${type}, ...]` : '';
+    const written = spec.valueKind === 'enumList' ? `[${type}, ...]` : `${type}${list}`;
     const units = spec.units?.length ? ` [${formatAllowedUnits(spec.units)}]` : '';
     const requirement = spec.required
       ? 'required'
@@ -198,13 +229,14 @@ export const formatFieldLines = (
         ? `default=${spec.defaultText}`
         : 'optional';
     const needs = spec.needs ? `, when written needs ${spec.needs.join(' and ')}` : '';
-    return `${indent}${name}: ${type}${list}${units} (${requirement}${needs}) — ${spec.help}`;
+    return `${indent}${name}: ${written}${units} (${requirement}${needs}) — ${spec.help}`;
   });
 
 const WORLD_PACK_SAMPLE = [
   'ashfox 1',
   'module kit {',
   '  import "std/world/surface/terrain" as ground;',
+  '  import "std/core/ambience/presets" as beds;',
   '  export terrain surface {',
   '    base = 8m; relief = 6m; sea = 4m;',
   '    top = ground.GrassTopSurface; soil = ground.DirtSurface; soil_depth = 1.5m;',
@@ -218,6 +250,7 @@ const WORLD_PACK_SAMPLE = [
   '  }',
   '  export structure unit = "./house.ashfox";',
   '  export prop light = "./lamp.ashfox";',
+  '  export audio calm { rule shore { preset = beds.OceanSurf; near_water = 12m; } }',
   '}',
 ].join('\n');
 
@@ -242,6 +275,10 @@ export const formatWorldPackCard = (): string[] => [
   ...formatFieldLines(WORLD_PACK_TABLE.layer, '    '),
   '  decoration { ... } (at most one)',
   ...formatFieldLines(WORLD_PACK_TABLE.decoration, '    '),
+  '',
+  'export audio <name> { ... }',
+  '  rule <name> { ... } (at least one)',
+  ...formatFieldLines(WORLD_PACK_TABLE.rule, '    '),
   '',
   'Example pack:',
   WORLD_PACK_SAMPLE,

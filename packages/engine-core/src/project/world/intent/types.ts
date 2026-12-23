@@ -22,6 +22,7 @@ export type WorldFieldValueKind =
   | 'coord2'
   | 'coord3'
   | 'enum'
+  | 'enumList'
   | 'ref'
   | 'refList'
   | 'refOrList';
@@ -117,6 +118,8 @@ export interface WorldTerrainPreset {
     readonly zMeters: number;
     readonly radiusMeters: number;
     readonly deltaMeters: number;
+    /** False lets a basin drain: no lake stands in it above sea level. */
+    readonly retainWater: boolean;
   }[];
 }
 
@@ -161,6 +164,20 @@ export interface WorldSurfaceLayer {
   readonly edge: number;
 }
 
+/** A sound bed that plays where every fact written here holds. */
+export interface WorldAmbienceRule {
+  readonly name: string;
+  /** A `design : ambience_preset` of another module. */
+  readonly preset: WorldContentRef;
+  readonly nearWaterMeters?: number;
+  /** Heights above sea level. */
+  readonly aboveMeters?: number;
+  readonly belowMeters?: number;
+  /** Times of day; every time when left out. */
+  readonly stages?: readonly string[];
+  readonly space?: 'inside' | 'outside';
+}
+
 /** What one export holds. `sources` are the files that define it, the defining file first. */
 export type WorldPackContent<G extends WorldSolvedStructure = WorldSolvedStructure> = {
   readonly sources: readonly string[];
@@ -181,7 +198,8 @@ export type WorldPackContent<G extends WorldSolvedStructure = WorldSolvedStructu
     }
   | { readonly kind: 'look'; readonly look: LookBlockSpec }
   | { readonly kind: 'actor'; readonly behaviour?: WorldActorBehaviour }
-  | { readonly kind: 'prop' | 'audio' }
+  | { readonly kind: 'audio'; readonly rules: readonly WorldAmbienceRule[] }
+  | { readonly kind: 'prop' }
 );
 
 export interface WorldPack<G extends WorldSolvedStructure = WorldSolvedStructure> {

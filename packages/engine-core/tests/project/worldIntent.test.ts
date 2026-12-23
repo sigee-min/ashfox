@@ -12,10 +12,11 @@ module ${id} {
   import "std/structure/block/solids" as solids;
   import "./gull.ashfox" as gull; import "std/structure/block/shapes" as shapes;
   import "std/world/surface/terrain" as ground; import "./flora.ashfox" as flora;
+  import "std/core/ambience/presets" as beds;
   export terrain surface {
     base = 8m; relief = 6m; sea = 4m; top = flora.moss; soil_depth = 2m; shore_width = 3b;
     rock = ground.AlpineRockSurface; rock_slope = 1; shore = ground.BeachSandSurface;
-    landform cove { kind = basin; at = (0m, 0m); radius = 60m; delta = 8m; } }
+    landform cove { kind = basin; at = (0m, 0m); radius = 60m; delta = 8m; retain_water = false; } }
   export surface paving {
     layer dirt { block = solids.block_dirt; weight = 6; edge = 2; }
     layer grass { block = solids.block_grass_block; weight = 1; edge = 6; }
@@ -31,7 +32,8 @@ module ${id} {
   export prop light = "./gull.ashfox"; export prop prop = "./gull.ashfox";
   export design flyer : animal {
     model = gull; habitat = dock; herd = 3; dwell = 2; speed = 1; flight_clearance = 4b; }
-  export look look { preset = sunlit_voxel; }  export design audio : ambience_rules { rules = [wave]; }
+  export look look { preset = sunlit_voxel; }  export audio audio { rule shore { preset = beds.OceanSurf;
+    near_water = 12m; above = -2m; below = 30m; stages = [dusk, night]; space = outside; } }
 }`;
 const files = new Map<string, { path: string; source: string }>();
 const put = (path: string, source: string) => files.set(path, { path, source });
@@ -78,6 +80,9 @@ const PACK_BAD: [string, string, string][] = [
   ['= flora.tuft', '= flora.bird', 'world.wrong-export-kind'],
   ['= flora.tuft', '= flora.crate', 'world.pack-wrong-target'],
   ['density = 0.15', 'density = 1.5', 'world.out-of-range'],
+  ['kind = basin;', 'kind = ridge;', 'world.retain-water-on-ridge'],
+  ['= beds.OceanSurf', '= beds.SoundWaters', 'world.pack-missing-export'],
+  ['[dusk, night]', '[midnight]', 'world.invalid-enum'],
 ];
 const PLACED_BAD: [string, string, string][] = [
   ['kit.unit', 'kit.nope', 'world.pack-missing-export'],
@@ -86,10 +91,15 @@ const PLACED_BAD: [string, string, string][] = [
   ['kit.unit', '[kit.unit, kit.light]', 'world.wrong-export-kind'],
   ['count = 8;', 'count = 8; support = water;', 'world.water-without-walk'],
   ['use = kit.light;', 'use = kit.flyer; support = land;', 'world.support-on-flyer'],
+  ['spacing = 12b;', 'spacing = 12b; count = 3;', 'world.invalid-populate'],
+  ['preview map', 'preview street', 'world.duplicate-block'],
+  ['camera = top;', 'camera { fov = 200; }', 'world.invalid-camera'],
+  ['target = (0m, 10m, 0m);', 'target = (48m, 30m, 60m);', 'world.view-without-direction'],
+  ['target = (0m, 10m, 0m);', '', 'declaration.contract'],
 ];
-const B = `ashfox 1\nworld w { import "./kit.ashfox" as k; import "./alt.ashfox" as a; seed = 1; block = 1m;\n look = k.look; audio = k.audio;\n terrain g { preset = k.surface; size = (128m, 128m); datum = 0m; at = (0m, 0m, 0m); frame = world; } terrain g2 { preset = k.surface; size = (128m, 128m); }\n zone z { on = g; scale = medium; density = 0.5; size = (64m, 64m); at = (0b, 0b); frame = terrain; } zone z2 { on = g; scale = medium; density = 0.5; }\n plaza q { in = z; size = (16b, 16b); at = (0b, 0b); frame = zone; links = [p]; surface = k.paving; } plaza q2 { in = z; size = (16b, 16b); }\n path p { in = z; rank = local; from = q; to = q; links = [q]; surface = k.paving; } path p2 { in = z; rank = local; }\n place h { in = z; use = k.unit; count = 2; front = p; connect = nearest; support = land; }\n populate d { along = p; use = k.prop; spacing = 8b; support = land; } populate d2 { in = z; use = k.prop; density = 0.2; } populate d3 { in = z; use = k.prop; count = 4; } }`;
+const B = `ashfox 1\nworld w { import "./kit.ashfox" as k; import "./alt.ashfox" as a; seed = 1; block = 1m;\n look = k.look; audio = k.audio;\n terrain g { preset = k.surface; size = (128m, 128m); datum = 0m; at = (0m, 0m, 0m); frame = world; } terrain g2 { preset = k.surface; size = (128m, 128m); }\n zone z { on = g; scale = medium; density = 0.5; size = (64m, 64m); at = (0b, 0b); frame = terrain; } zone z2 { on = g; scale = medium; density = 0.5; }\n plaza q { in = z; size = (16b, 16b); at = (0b, 0b); frame = zone; tolerance = 6b; links = [p]; surface = k.paving; } plaza q2 { in = z; size = (16b, 16b); }\n path p { in = z; rank = local; from = q; to = q; links = [q]; surface = k.paving; } path p2 { in = z; rank = local; }\n preview v { camera = front; at = (48m, 30m, 60m); target = (0b, 10b, 0b); size = (640, 360); stage = noon; weather = rain; rain = 0.5; wetness = 0.5; camera { fov = 60; ev_compensation = -1; } }\n place h { in = z; use = k.unit; count = 2; front = p; connect = nearest; support = land; }\n populate d { along = p; use = k.prop; spacing = 8b; support = land; } populate d2 { in = z; use = k.prop; density = 0.2; } populate d3 { in = z; use = k.prop; count = 4; } }`;
 const LK = new Set('symbol on in front along from to'.split(' '));
-const DK = new Set('span name alias packPath id'.split(' '));
+const DK = new Set('span fieldSpans name alias packPath id'.split(' '));
 const go = (src: string, ps: readonly wi.WorldPackModule[], path = 't.ashfox') => {
   const { draft, diagnostics } = wi.parseWorldIntent(src, path);
   return draft ? wi.resolveWorldIntent(draft, ps) : { intent: null, diagnostics };
@@ -106,7 +116,8 @@ const VAL = new Map(V.split('|').map((x) => x.split('=') as [string, string]));
 const alt = (sp: wi.WorldFieldSpec, c: string): string => {
   if (sp.enumValues) return sp.enumValues.find((v) => v !== c)!;
   if (sp.localRefs) return sp.valueKind === 'refList' ? `[${c.slice(1, -1)}2]` : `${c}2`;
-  if (sp.valueKind === 'size2' && sp.units?.[0] === 'block') return '(20b,16b)';
+  if (sp.valueKind === 'size2' && sp.units?.[0] !== 'metre')
+    return sp.units?.[0] === 'plain' ? '(320,200)' : '(20b,16b)';
   const v = VAL.get(sp.valueKind)!;
   return v === c ? (sp.valueKind === 'int' ? '3' : '0.4') : v;
 };
@@ -133,10 +144,21 @@ const run = async (): Promise<void> => {
   const { surface, lawn } = content as Record<string, { ground?: wi.WorldGround; decoration?: {} }>;
   const roles = Object.values(surface!.ground!).map((ref) => ref.name.replace('Surface', ''));
   assert.equal(roles.join(), 'Moss,Moss,AlpineRock,BeachSand,Moss');
+  const retained = [kit('s'), kit('s').replace('retain_water = false;', '')].map((text) => {
+    const entry = load('kit.ashfox', text).pack!.content.surface;
+    return (entry as { preset: wi.WorldTerrainPreset }).preset.landforms[0]!.retainWater;
+  });
+  assert.deepEqual(retained, [false, true]);
   const tuft = { path: 'flora.ashfox', name: 'tuft' };
   assert.deepEqual(lawn!.decoration, { use: tuft, source: 'gull.ashfox', density: 0.15 });
   const mixed = go(S.replace('kit.unit', '[kit.unit, kit.annex, kit.annex]'), [P]).intent!;
   assert.equal(mixed.places[0]!.use.map((ref) => ref.id).join(), 's.unit,s.annex,s.annex');
+  const [bed] = (content.audio as Extract<wi.WorldPackContent, { kind: 'audio' }>).rules;
+  const heard = 'shore OceanSurf 12 -2 30 dusk,night outside';
+  assert.equal(Object.values({ ...bed!, preset: bed!.preset.name }).join(' '), heard);
+  const moored = go(S.replace('spacing = 12b', 'count = 6; support = water'), [P]).intent!;
+  assert.equal(`${moored.populates[0]!.count} ${moored.populates[0]!.support}`, '6 water');
+  assert.equal(wi.worldGeometrySource(S), S.replace(/\n +preview .*/g, ''));
   const flown = S.replace('use = kit.light', 'use = kit.flyer');
   assert.equal(go(flown, [P]).intent!.populates[0]!.use.flightClearanceTicks, 8);
   for (const [from, to, code] of PACK_BAD) {
@@ -153,6 +175,8 @@ const run = async (): Promise<void> => {
   );
   assert.ok(!s.diagnostics.length && s.intent!.blocksPerTile === 64 && Object.isFrozen(s.intent));
   const [a, b] = [s.intent!, s2.intent!];
+  const seen = a.previews.map((view) => view.properties.at ?? view.properties.camera);
+  assert.deepEqual(seen, ['top', [48, 30, 60]]);
   assert.equal(a.symbol + a.places[0]!.symbol, b.symbol + b.places[0]!.symbol);
   assert.equal(norm(a), norm(go(rn, [P]).intent!));
   for (const g of G) {
@@ -182,6 +206,7 @@ const run = async (): Promise<void> => {
     [B.replace('(16b, 16b)', '(16b, 16m)'), 'world.inconsistent-units', [P, A]],
     [B.replace('frame = zone;', ''), 'world.missing-frame', [P, A]],
     [B.replace('at = (0b, 0b); frame = zone;', 'frame = zone;'), 'world.orphan-frame', [P, A]],
+    [B.replace('at = (0b, 0b); frame = zone;', ''), 'world.missing-field', [P, A]],
     [S, 'world.missing-exterior-port', np],
     [S, 'world.pack-cyclic-export', cy],
     [S, 'world.pack-conflicting-export', [P, pack('alt.ashfox', kit('s'))]],
