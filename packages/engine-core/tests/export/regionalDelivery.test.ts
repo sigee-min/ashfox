@@ -10,6 +10,7 @@ import { ASUB_WIRE } from '../../../library/sdk/spec/worldWire';
 import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
 import { openRegionalSource } from '../../../library/sdk/three/core/regionalSource';
+import { createRegionalStream } from '../../../library/sdk/three/core/regionalStream';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import * as regional from '../../src/compiler/world/regional';
@@ -191,6 +192,7 @@ const readBack = async (root: string): Promise<void> => {
       return new Response(body, { status: body === file ? 200 : 206 });
     }) as typeof fetch;
     const source = await openRegionalSource('current.json', { fetchFn });
+    await streamed(source.index);
     for (const tile of source.index.tiles.values()) {
       const got = await source.sections(tile, Object.keys(tile.sections));
       assert.equal(got.size, Object.keys(tile.sections).length, 'a section is missing');
@@ -199,6 +201,45 @@ const readBack = async (root: string): Promise<void> => {
     const [first] = source.index.tiles.values();
     await assert.rejects(source.sections(first!, ['mesh']), /not the bytes/, 'a changed byte');
     flip = false;
+  }
+};
+/** Whatever the eye does and loads fail, each finest tile is drawn once, at last as selected. */
+const streamed = async (index: spec.RegionalIndex): Promise<void> => {
+  const drawn = new Set<spec.RegionalTileRecord>();
+  let [loads, clock] = [0, 0];
+  const host = {
+    requestBytes: () => 1,
+    load: async (tile: spec.RegionalTileRecord) => {
+      assert.ok((loads += 1) % 3 > 0, 'lost');
+      return tile;
+    },
+    residentBytes: () => 1,
+    mount: (tile: spec.RegionalTileRecord) => tile,
+    show: (tile: spec.RegionalTileRecord, on: boolean) => void drawn[on ? 'add' : 'delete'](tile),
+    release: (tile: spec.RegionalTileRecord) => assert.ok(!drawn.has(tile), 'released in view'),
+  };
+  const bounds = { requests: 2, requestBytes: 1, uploads: 1, uploadBytes: 1, residentBytes: 99 };
+  const stream = createRegionalStream(index, host, bounds, () => (clock += 1000));
+  const finest = [...index.tiles.values()].filter((tile) => tile.level === 0);
+  for (const [x, reach] of [
+    [0, 999],
+    [-96, 3],
+    [96, 3],
+    [0, 0],
+    [5000, 3],
+    [0, 999],
+  ] as const) {
+    stream.retarget([x, 0], reach);
+    for (let frame = 0; frame < 60; frame += 1) {
+      stream.step(() => 0);
+      for (const { x: tx, z } of drawn.size > 0 ? finest : []) {
+        const over = [...drawn].filter((t) => t.x === tx >> t.level && t.z === z >> t.level);
+        assert.equal(over.length, 1, `${tx}/${z} is drawn ${over.length} times`);
+      }
+      await new Promise((done) => setImmediate(done));
+    }
+    const shown = [...drawn].map((t) => spec.regionalTileKey(t.level, t.x, t.z)).sort();
+    assert.deepEqual(shown, spec.selectRegionalTiles(index, [x, 0], reach).sort(), `eye ${x}`);
   }
 };
 const lose = (start: string) => (o: spec.RegionalOutput) =>
