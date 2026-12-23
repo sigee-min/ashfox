@@ -1,6 +1,7 @@
 ashfox 1
 // A blocky sheep that grazes.
 model sheep {
+  import "std/model/grain" as grains;
   resource SheepRig : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
     joint head { parent = root; role = head; channels = rotation; }
@@ -9,8 +10,8 @@ model sheep {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind head { parent_origin = (0u, 11u, -7u); }
   }
-  style fleece { fill = wool; grain = soft; roughness = 0.94; surface_role = prop_fabric; pattern ao { strength = 0.4; radius = 2u; } }
-  style skin { fill = face; grain = soft; roughness = 0.82; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  style fleece { fill = wool; grain = grains.soft; roughness = 0.94; surface_role = prop_fabric; pattern ao { strength = 0.4; radius = 2u; } }
+  style skin { fill = face; grain = grains.soft; roughness = 0.82; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
   surface SheepPaint {
     material opaque { edge_wear = 0; }
     texture coat {

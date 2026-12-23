@@ -1,13 +1,14 @@
 ashfox 1
 // A few meadow flowers on short stalks for one cell.
 model meadow_flowers {
+  import "std/model/grain" as grains;
   traits { tags = [flora, flower]; }
   resource PosyRig : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
   skeleton PosySkel : PosyRig { bind root { parent_origin = (0u, 0u, 0u); } }
-  style stalk { fill = leaf; grain = soft; roughness = 0.86; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
-  style gold { fill = amber; grain = soft; roughness = 0.7; surface_role = prop_fabric; pattern ao { strength = 0.2; radius = 1u; } }
-  style snow { fill = white; grain = soft; roughness = 0.7; surface_role = prop_fabric; pattern ao { strength = 0.2; radius = 1u; } }
-  style rose { fill = red; grain = soft; roughness = 0.7; surface_role = prop_fabric; pattern ao { strength = 0.2; radius = 1u; } }
+  style stalk { fill = leaf; grain = grains.soft; roughness = 0.86; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  style gold { fill = amber; grain = grains.soft; roughness = 0.7; surface_role = prop_fabric; pattern ao { strength = 0.2; radius = 1u; } }
+  style snow { fill = white; grain = grains.soft; roughness = 0.7; surface_role = prop_fabric; pattern ao { strength = 0.2; radius = 1u; } }
+  style rose { fill = red; grain = grains.soft; roughness = 0.7; surface_role = prop_fabric; pattern ao { strength = 0.2; radius = 1u; } }
   surface PosyPaint {
     material opaque { edge_wear = 0; }
     texture petals {

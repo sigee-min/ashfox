@@ -1,6 +1,7 @@
 ashfox 1
 // A blocky villager with arms and legs that walks, sits and works.
 model villager {
+  import "std/model/grain" as grains;
   resource VillagerRig : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
     joint head { parent = root; role = head; channels = rotation; }
@@ -17,10 +18,10 @@ model villager {
     bind leg_l { parent_origin = (-2u, 11u, 0u); }
     bind leg_r { parent_origin = (2u, 11u, 0u); }
   }
-  style shirt { fill = blue; grain = soft; roughness = 0.88; surface_role = prop_fabric; pattern ao { strength = 0.35; radius = 1u; } }
-  style trousers { fill = brown; grain = soft; roughness = 0.9; surface_role = prop_fabric; pattern ao { strength = 0.35; radius = 1u; } }
-  style skin { fill = peach; grain = soft; roughness = 0.7; surface_role = prop_fabric; pattern ao { strength = 0.25; radius = 1u; } }
-  style hair { fill = dark; grain = soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  style shirt { fill = blue; grain = grains.soft; roughness = 0.88; surface_role = prop_fabric; pattern ao { strength = 0.35; radius = 1u; } }
+  style trousers { fill = brown; grain = grains.soft; roughness = 0.9; surface_role = prop_fabric; pattern ao { strength = 0.35; radius = 1u; } }
+  style skin { fill = peach; grain = grains.soft; roughness = 0.7; surface_role = prop_fabric; pattern ao { strength = 0.25; radius = 1u; } }
+  style hair { fill = dark; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
   surface VillagerPaint {
     material opaque { edge_wear = 0; }
     texture cloth {
