@@ -251,6 +251,15 @@ pub enum LookDiagnostic {
         /// Whether the specular map was absent.
         missing_specular: bool,
     },
+    /// A bound camera lost an input of water, so water is not drawn on it.
+    MissingWaterInput {
+        /// Instance asset key.
+        key: AssetKey,
+        /// Whether the camera has no `DepthPrepass`.
+        missing_depth: bool,
+        /// Whether `ScreenSpaceTransmission` is absent or has zero steps.
+        missing_transmission: bool,
+    },
     /// Authored field has no 1:1 native Bevy 0.20.1 `Atmosphere`/`DistanceFog` parameter.
     UnsupportedField {
         /// Canonical manifest field name.

@@ -5,21 +5,14 @@
 //! Beer-Lambert optical absorption driven by [`AshfoxLookPlan`].
 
 use crate::atmosphere::eval_physical_sky;
-use crate::materials::WATER_SHADER_WGSL;
+use crate::materials::{WATER_IOR, WATER_SHADER_WGSL, bevy_reflectance_from_ior};
 use crate::{AshfoxLookPlan, AshfoxWaterBody, LookStage};
 use bevy::asset::{Asset, Handle, uuid_handle};
 use bevy::material::AlphaMode;
 use bevy::math::{Vec2, Vec3};
-use bevy::mesh::MeshVertexBufferLayoutRef;
-use bevy::pbr::{
-    ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
-    StandardMaterial,
-};
+use bevy::pbr::{ExtendedMaterial, MaterialExtension, StandardMaterial};
 use bevy::reflect::TypePath;
-use bevy::render::render_resource::{
-    AsBindGroup, BlendComponent, BlendFactor, BlendOperation, BlendState, RenderPipelineDescriptor,
-    ShaderType, SpecializedMeshPipelineError,
-};
+use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::{Shader, ShaderRef};
 
 /// Fixed internal handle for the Bevy `MaterialExtension` shader built from `water.wgsl`.
@@ -128,60 +121,34 @@ impl AshfoxWaterParams {
 
 /// Bevy 0.20.1 `MaterialExtension` carrying analytic Ashfox water uniforms.
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone, Default)]
-#[bind_group_data(bool)]
 pub struct AshfoxWaterExtension {
     /// Analytic water parameters bound at `@group(3) @binding(100)`.
     #[uniform(100)]
     pub params: AshfoxWaterParams,
-    /// The device has `DUAL_SOURCE_BLENDING`: the bed is attenuated per colour channel.
-    pub dual_source_blending: bool,
 }
 
-impl From<&AshfoxWaterExtension> for bool {
-    fn from(water: &AshfoxWaterExtension) -> Self {
-        water.dual_source_blending
+impl AshfoxWaterExtension {
+    /// Binds water to Bevy's screen-space transmission: a surface that reads the opaque scene
+    /// behind it and writes its pixel once, without a blend.
+    pub fn material(mut base: StandardMaterial, params: AshfoxWaterParams) -> AshfoxWaterMaterial {
+        base.metallic = 0.0;
+        base.ior = WATER_IOR as f32;
+        base.reflectance = bevy_reflectance_from_ior(WATER_IOR).unwrap_or(0.5);
+        base.perceptual_roughness = base.perceptual_roughness.min(0.06);
+        base.alpha_mode = AlphaMode::Opaque;
+        // Above zero is what puts a material in Bevy's transmissive pass; the shader takes the
+        // transmitted share from the extinction.
+        base.specular_transmission = 1.0;
+        AshfoxWaterMaterial {
+            base,
+            extension: Self { params },
+        }
     }
 }
 
 impl MaterialExtension for AshfoxWaterExtension {
     fn fragment_shader() -> ShaderRef {
         ShaderRef::Handle(WATER_EXT_SHADER_HANDLE.clone())
-    }
-
-    fn alpha_mode() -> Option<AlphaMode> {
-        Some(AlphaMode::Blend)
-    }
-
-    /// Blends `light + bed * transmittance`. The transmittance is the second blend source;
-    /// without one, a single alpha carries it, as in Bevy's atmosphere.
-    fn specialize(
-        _pipeline: &MaterialExtensionPipeline,
-        descriptor: &mut RenderPipelineDescriptor,
-        _layout: &MeshVertexBufferLayoutRef,
-        key: MaterialExtensionKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        let fragment = descriptor.fragment.as_mut();
-        let Some(fragment) = fragment.filter(|f| f.shader == WATER_EXT_SHADER_HANDLE) else {
-            return Ok(());
-        };
-        let bed_factor = if key.bind_group_data {
-            fragment.shader_defs.push("DUAL_SOURCE_BLENDING".into());
-            BlendFactor::Src1
-        } else {
-            BlendFactor::OneMinusSrcAlpha
-        };
-        let add = |src_factor, dst_factor| BlendComponent {
-            src_factor,
-            dst_factor,
-            operation: BlendOperation::Add,
-        };
-        for target in fragment.targets.iter_mut().flatten() {
-            target.blend = Some(BlendState {
-                color: add(BlendFactor::One, bed_factor),
-                alpha: add(BlendFactor::Zero, BlendFactor::One),
-            });
-        }
-        Ok(())
     }
 }
 
@@ -190,25 +157,15 @@ pub type AshfoxWaterMaterial = ExtendedMaterial<StandardMaterial, AshfoxWaterExt
 
 const WATER_EXT_HEADER: &str = r#"
 import bevy_pbr::render::{
-    forward_io::VertexOutput,
+    forward_io::{VertexOutput, FragmentOutput},
     mesh_view_bindings::view,
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::main_pass_post_lighting_processing,
-    view_transformations::depth_ndc_to_view_z,
+    view_transformations::{depth_ndc_to_view_z, frag_coord_to_ndc, position_ndc_to_world},
 };
 import bevy_pbr::prepass::utils::prepass_depth;
-
-@if(DUAL_SOURCE_BLENDING)
-enable dual_source_blending;
-
-struct AshfoxWaterOutput {
-    @if(DUAL_SOURCE_BLENDING)
-    @location(0) @blend_src(0) color: vec4<f32>,
-    @if(DUAL_SOURCE_BLENDING)
-    @location(0) @blend_src(1) transmittance: vec4<f32>,
-    @else
-    @location(0) color: vec4<f32>,
-}
+@if(VIEW_TRANSMISSION_TEXTURE)
+import bevy_pbr::transmission::specular_transmissive_light;
 
 @group(3) @binding(100)
 var<uniform> water: AshfoxWaterParams;
@@ -236,7 +193,11 @@ fn ashfox_water_ggx(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, roughness: f32) ->
 fn fragment(
     vertex_output: VertexOutput,
     @builtin(front_facing) is_front: bool,
-) -> AshfoxWaterOutput {
+) -> FragmentOutput {
+    // Water has one way to draw: the scene behind it and the depth of that scene. A view without
+    // both gets no water.
+    @if(!(DEPTH_PREPASS && VIEW_TRANSMISSION_TEXTURE))
+    discard;
     let in = vertex_output;
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     let world_p = in.world_position.xz;
@@ -259,17 +220,16 @@ fn fragment(
     let sun_irrad = (water.sun_color * (1.0 / 3.14159265)) * view.exposure * (ashfox_water_smoothstep(-0.04, 0.25, l.y) * (1.0 - rain_overcast * 0.65));
     let sky_irrad = mix(water.horizon_color, water.sky_color, 0.5) * (1.0 - rain_overcast * 0.35);
 
-    var vert_depth_m = 6.0;
-    var view_path_m = vert_depth_m / max(abs(v.y), 0.12);
+    var view_path_m = 0.0;
     @if(DEPTH_PREPASS) {
-        let raw_bed_d = prepass_depth(in.position, 0u);
-        if (raw_bed_d > 0.00001) {
-            let bed_z = -depth_ndc_to_view_z(raw_bed_d);
-            let surf_z = -depth_ndc_to_view_z(in.position.z);
-            view_path_m = max(bed_z - surf_z, 0.0);
-            vert_depth_m = view_path_m * max(abs(v.y), 0.08);
+        // Reverse Z: the opaque depth behind this fragment is the smaller one, zero is the far end.
+        let bed_d = max(prepass_depth(in.position, 0u), 0.0000001);
+        if (bed_d < in.position.z) {
+            let bed_p = position_ndc_to_world(vec3<f32>(frag_coord_to_ndc(in.position).xy, bed_d));
+            view_path_m = distance(bed_p, in.world_position.xyz);
         }
     }
+    let vert_depth_m = view_path_m * max(abs(v.y), 0.08);
     let sun_path_m = vert_depth_m / max(abs(l.y), 0.18);
     let deep_t = ashfox_water_smoothstep(0.35, 3.2, vert_depth_m);
     let ext = mix(water.shore_extinction_rgb, water.extinction_rgb, deep_t);
@@ -277,20 +237,23 @@ fn fragment(
     let body = ashfox_water_body(vec3<f32>(0.0), water.scatter_albedo, sun_irrad * max(l.y, 0.0), sky_irrad, transmit);
     let rough = clamp(sqrt(water.roughness * water.roughness + rip.w), 0.02, 1.0);
     let sun_glint = sun_irrad * (ashfox_water_ggx(n, v, l, rough) * fresnel);
-    // Colour = in-scatter + reflection + bed * transmittance; the blend multiplies the bed.
+    // Colour = in-scatter + reflection + scene behind * transmittance, written once.
     // `refl_sky`, `body`, and `sun_glint` are already in post-exposure linear units.
-    let light = refl_sky * fresnel + body * (1.0 - fresnel) + sun_glint;
-    let bed = transmit * (1.0 - fresnel);
-    var out: AshfoxWaterOutput;
-    @if(DUAL_SOURCE_BLENDING) {
-        out.color = main_pass_post_lighting_processing(pbr_input, vec4<f32>(light, 1.0));
-        out.transmittance = vec4<f32>(bed, 1.0);
+    var color = refl_sky * fresnel + body * (1.0 - fresnel) + sun_glint;
+    @if(VIEW_TRANSMISSION_TEXTURE) {
+        let at = in.position.xyz;
+        let view_z = depth_ndc_to_view_z(at.z);
+        let ior = pbr_input.material.ior;
+        let facing = select(-n, n, dot(n, v) >= 0.0);
+        let bed = transmit * (1.0 - fresnel);
+        // Bevy reads the scene `thickness` metres along the refracted ray; zero reads straight
+        // behind, which also stands in where that ray lands on something in front of the water.
+        // F0 is zero because `bed` already carries the Fresnel share.
+        let straight = specular_transmissive_light(in.world_position, at, view_z, facing, v, vec3<f32>(0.0), ior, 0.0, 0.0, vec3<f32>(1.0), vec3<f32>(0.0));
+        color += view.exposure * specular_transmissive_light(in.world_position, at, view_z, facing, v, vec3<f32>(0.0), ior, view_path_m, 0.0, bed, straight);
     }
-    @else {
-        // One alpha carries the bed, so it keeps the bed's transmitted luminance (Rec. 709).
-        let alpha = 1.0 - dot(bed, vec3<f32>(0.2126, 0.7152, 0.0722));
-        out.color = main_pass_post_lighting_processing(pbr_input, vec4<f32>(light, alpha));
-    }
+    var out: FragmentOutput;
+    out.color = main_pass_post_lighting_processing(pbr_input, vec4<f32>(color, 1.0));
     return out;
 }
 "#;

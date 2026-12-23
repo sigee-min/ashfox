@@ -10,7 +10,7 @@ use crate::glass_material::{
     build_glass_extension_shader,
 };
 use crate::materials::{
-    GLASS_IOR, GLASS_PANE_ALPHA, GLASS_ROUGHNESS, WATER_IOR, bevy_reflectance_from_ior,
+    GLASS_IOR, GLASS_PANE_ALPHA, GLASS_ROUGHNESS, bevy_reflectance_from_ior,
     calibrate_named_material,
 };
 use crate::post::{AshfoxAerialAgxSettings, install_post_plugin};
@@ -27,7 +27,7 @@ use crate::{
     LookDiagnostic, TonemappingPlan,
 };
 use ashfox_bevy_foundation::{AshfoxSet, AssetKey};
-use bevy::app::{App, Plugin, Startup, Update};
+use bevy::app::{App, Plugin, Update};
 use bevy::asset::{AssetApp, AssetId, Assets, Handle};
 use bevy::camera::{Camera, ClearColorConfig, Exposure, visibility::Visibility};
 use bevy::color::{Color, LinearRgba};
@@ -40,7 +40,7 @@ use bevy::ecs::{
     lifecycle::Remove,
     name::Name,
     observer::On,
-    query::With,
+    query::{Has, With},
     resource::Resource,
     schedule::IntoScheduleConfigs,
     system::{Commands, Query, Res, ResMut},
@@ -55,14 +55,15 @@ use bevy::material::AlphaMode;
 use bevy::math::{Mat4, Quat, Vec3, Vec4};
 use bevy::mesh::{Indices, Mesh, Mesh3d, VertexAttributeValues};
 use bevy::pbr::gltf::standard_material_from_gltf_material;
-use bevy::pbr::{DistanceFog, Material, MaterialPlugin, MeshMaterial3d, StandardMaterial};
+use bevy::pbr::{
+    DistanceFog, Material, MaterialPlugin, MeshMaterial3d, ScreenSpaceTransmission,
+    ScreenSpaceTransmissionQuality, StandardMaterial,
+};
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::post_process::bloom::{Bloom, BloomCompositeMode, BloomPrefilter};
 use bevy::render::RenderApp;
 use bevy::render::erased_render_asset::ErasedRenderAssetPlugin;
 use bevy::render::render_resource::Face;
-use bevy::render::renderer::RenderDevice;
-use bevy::render::settings::WgpuFeatures;
 use bevy::time::Time;
 use bevy::transform::components::Transform;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
@@ -426,7 +427,6 @@ pub struct AshfoxMaterialCache {
     wet_materials: HashMap<MaterialCacheKey, Handle<AshfoxWetMaterial>>,
     owned_std_ids: HashSet<AssetId<StandardMaterial>>,
     sky_cubemaps: HashMap<AssetKey, (Handle<Image>, Handle<Image>, u64)>,
-    dual_source_blending: bool,
     light_revs: HashMap<AssetKey, (u64, Vec3, Vec<Entity>)>,
 }
 
@@ -523,10 +523,6 @@ impl AshfoxMaterialCache {
         }
         let mut base = build()?;
         base.normal_map_texture = None;
-        base.metallic = 0.0;
-        base.ior = WATER_IOR as f32;
-        base.perceptual_roughness = base.perceptual_roughness.min(0.06);
-        base.alpha_mode = AlphaMode::Blend;
         base.double_sided = cache_key.surface;
         base.cull_mode = if cache_key.surface {
             None
@@ -536,13 +532,7 @@ impl AshfoxMaterialCache {
         let mut params = AshfoxWaterParams::default();
         params.apply_plan(plan, 0.0, 0.0);
         params.apply_body(&plan.water_body(cache_key.body_index));
-        let handle = water_materials.add(AshfoxWaterMaterial {
-            base,
-            extension: AshfoxWaterExtension {
-                params,
-                dual_source_blending: self.dual_source_blending,
-            },
-        });
+        let handle = water_materials.add(AshfoxWaterExtension::material(base, params));
         self.water_materials.insert(cache_key, handle.clone());
         stats.materials_created += 1;
         Some(handle)
@@ -856,11 +846,11 @@ pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) 
         .init_resource::<AshfoxMaterialCache>()
         .init_resource::<AshfoxLookDiagnostics>()
         .init_resource::<AshfoxLookRenderStats>()
-        .add_systems(Startup, detect_water_blending)
         .add_systems(
             Update,
             (
                 sync_look_cameras,
+                check_water_inputs,
                 sync_look_suns,
                 sync_look_point_lights,
                 sync_material_emissive,
@@ -874,15 +864,6 @@ pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) 
         .add_observer(on_look_root_removed)
         .add_observer(on_look_camera_removed)
         .add_observer(on_look_sun_removed);
-}
-
-/// The renderer requests every adapter feature; water only has to ask whether it got this one.
-fn detect_water_blending(
-    device: Option<Res<RenderDevice>>,
-    mut cache: ResMut<AshfoxMaterialCache>,
-) {
-    cache.dual_source_blending =
-        device.is_some_and(|d| d.features().contains(WgpuFeatures::DUAL_SOURCE_BLENDING));
 }
 
 fn register_material_plugin<M: Material>(app: &mut App)
@@ -1053,7 +1034,13 @@ fn sync_look_cameras(
                     DepthPrepass,
                     fog_settings,
                     bloom,
-                ));
+                ))
+                // One copy of the opaque scene for water to read; water samples it sharp, so no
+                // blur taps run and the lowest quality is enough. A host's own setting stays.
+                .insert_if_new(ScreenSpaceTransmission {
+                    steps: 1,
+                    quality: ScreenSpaceTransmissionQuality::Low,
+                });
         }
         cmd.insert(binding);
         // Single exclusive source of diffuse/specular environment energy.
@@ -1109,6 +1096,35 @@ fn sync_look_cameras(
     if managed_any && config.manage_global_ambient {
         // Avoid double-counting diffuse ambient energy alongside the exclusive IBL source.
         commands.insert_resource(GlobalAmbientLight::NONE);
+    }
+}
+
+/// A bound camera that lacks an input of water shows none; this says which input it is.
+#[allow(clippy::type_complexity)]
+fn check_water_inputs(
+    cameras: Query<
+        (
+            &AshfoxLookCamera,
+            Has<DepthPrepass>,
+            Option<&ScreenSpaceTransmission>,
+        ),
+        With<LastCameraBinding>,
+    >,
+    mut diagnostics: ResMut<AshfoxLookDiagnostics>,
+) {
+    for (marker, depth, transmission) in &cameras {
+        let missing_transmission = transmission.is_none_or(|t| t.steps == 0);
+        if depth && !missing_transmission {
+            continue;
+        }
+        let entry = LookDiagnostic::MissingWaterInput {
+            key: marker.key.clone(),
+            missing_depth: !depth,
+            missing_transmission,
+        };
+        if !diagnostics.entries.contains(&entry) {
+            diagnostics.entries.push(entry);
+        }
     }
 }
 
