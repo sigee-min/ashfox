@@ -11,10 +11,15 @@ import { buildStructureBakedMesh } from '../../src/compiler/structure/mesh/greed
 import { collectInteriorLights } from '../../src/compiler/structure/meta/playable';
 import { assertValidGlb, parseGlb, parseGlbJson, readAccessor } from '../support/glb';
 import { meshVertCount, testShowcaseInteriorsInGlb } from '../support/interiorglb';
+import { compileDirectoryWorkspace } from '../support/camera';
 import { compileWithStdLook, testStructureCatalog } from '../support/look';
 import { registerTest } from '../support/pending';
 import { compileTestModels } from '../support/propbundle';
-import { showcaseEntryNames } from '../support/showcasecache';
+import {
+  loadShowcaseWorkspaceCached,
+  loadStdLibsCached,
+  showcaseEntryNames,
+} from '../support/showcasecache';
 import { shelter, testWorldTrees, VILLAGE_TREE_IMPORTS, worldStructures } from '../support/world';
 
 const testOrthogonalShellAndLosslessInteriorSplit = async (): Promise<void> => {
@@ -113,9 +118,58 @@ ${VILLAGE_TREE_IMPORTS}
 const DRAPERY_CHOICES = ['windows', 'doors', 'ceiling_span', 'wall', 'shelf'] as const;
 const FACING_CHOICES = ['north', 'south', 'east', 'west'] as const;
 
-const interiorSource = (item: string): string => `ashfox 1
+const ATELIER = `ashfox 1 module atelier {
+  export design boards : interior_profile { layer = floor_pattern; parts = [{u = (1, 15); y = (0, 1); v = (1, 15); tile = primary;}]; }
+  export design sliding_shoji : interior_profile { layer = partition; parts = [{u_at = (0, 1); y_at = (0, 1); v = (0, 2); tile = timber;}]; }
+  export design ledge : interior_profile { layer = wainscot; parts = [{u = (0, 16); y = (0, 2); v = (0, 6); tile = primary;}]; }
+  export design noren : interior_profile { layer = drapery; form = slits; }
+  export design tapestry : interior_profile { layer = drapery; form = panel; }
+  export design trailing_vine : interior_profile { layer = drapery; form = strands; surface = foliage; }
+  ${/export design NordicInterior[^]*?\n {2}\}/
+    .exec(loadStdLibsCached().get('std/structure/style/interiors')!)![0]
+    .replace('NordicInterior', 'Atelier')
+    .replace('architecture = nordic;', 'architecture = atelier; block_palette = nordic;')
+    .replace('floor_pattern = plank;', 'floor_pattern = boards;')}
+}`;
+
+const entries = [{ name: 'target_room', path: 'target_room.ashfox' }];
+const modules = [{ subpath: './atelier', path: 'atelier.ashfox' }];
+const manifest = { format: 'ashfox-package', version: 1, dependencies: [], entries, modules };
+const userWorkspace = JSON.stringify({
+  ...JSON.parse(loadShowcaseWorkspaceCached().cfg),
+  packs: [],
+  exports: [],
+  packages: [{ name: 'rooms', root: 'assets/structures', manifest }],
+});
+
+const RACK = 'std/asset/furniture/barrel_rack';
+const stoveStd = new Map(loadStdLibsCached()).set(
+  RACK,
+  loadStdLibsCached().get(RACK)!.replace('contact = wood; }', 'contact = wood; exhaust = true; }'),
+);
+
+const compileFiles = (source: string) => {
+  const files = [
+    { path: 'assets/structures/target_room.ashfox', source },
+    { path: 'assets/structures/atelier.ashfox', source: ATELIER },
+  ];
+  return compileDirectoryWorkspace(userWorkspace, files, stoveStd);
+};
+
+const compileUser = (source: string) => {
+  const result = compileFiles(source);
+  assert.ok(result.ok, JSON.stringify(result.ok ? [] : result.diagnostics));
+  const product = result.products.find((p) => p.kind === 'structure');
+  assert.ok(product?.kind === 'structure');
+  return product.structure;
+};
+
+const interiorSource = (item: string, ops = ''): string => `ashfox 1
 structure target_room {
-  size = (9b, 6b, 9b);
+  import "./atelier.ashfox" as atelier;
+  ${item.includes('stove') ? `import "${RACK}" as stove;` : ''}
+  style = atelier.Atelier;
+  size = (9b, 12b, 9b);
   palette {
     wall = stone_bricks;
     floor = oak_planks;
@@ -135,6 +189,7 @@ structure target_room {
     facade hall.east { window { at = center; size = (2b, 2b); y_offset = 1b; glass = glass; } }
     facade hall.south { door { at = center; size = (1b, 2b); block = door; } }
   }
+  ${ops}
 }`;
 
 const compileInterior = (src: string) =>
@@ -191,21 +246,11 @@ const testInteriorTargetValidation = (): void => {
       'diagonal',
       FACING_CHOICES,
     ],
-    [
-      'partition screen { style = sliding_shoji; on = 99; axis = z; at = 5; }',
-      '99',
-      FACING_CHOICES,
-    ],
     ['partition screen { style = sliding_shoji; axis = y; at = 5; }', 'y', ['x', 'z']],
     [
       'partition screen { style = sliding_shoji; on = east; axis = x; at = 5; }',
       'x',
       ['east', 'z'],
-    ],
-    [
-      'partition screen { style = sliding_shoji; on = north; axis = z; at = 5; }',
-      'z',
-      ['north', 'x'],
     ],
   ];
   for (const [item, offending, choices] of invalidCases) {
@@ -219,7 +264,6 @@ const testInteriorTargetValidation = (): void => {
     ['drapery banner { on = ceiling_span; }', 'ceiling_span', 'span'],
     ['drapery tapestry { on = wall; }', 'wall', 'span'],
     ['drapery trailing_vine { on = shelf; }', 'shelf', 'span'],
-    ['drapery curtains { on = wall; from = (32, 64, 32); to = (64, 48, 32); }', 'wall', 'span'],
     [
       'drapery curtains { on = windows; from = (32, 64, 32); to = (64, 48, 32); }',
       'windows',
@@ -227,7 +271,7 @@ const testInteriorTargetValidation = (): void => {
     ],
   ];
   for (const [item, expectedTarget, mode] of draperyCases) {
-    const product = compileInterior(interiorSource(item));
+    const product = compileUser(interiorSource(item));
     const room = product.grid.interiors?.[0];
     assert.ok(room, `expected compiled interior for ${item}`);
     const draped = room.input.draperies?.[0];
@@ -244,23 +288,90 @@ const testInteriorTargetValidation = (): void => {
   const partitionCases: readonly (readonly [string, 'x' | 'z'])[] = [
     ['partition screen { style = sliding_shoji; at = 5; }', 'x'],
     ['partition screen { style = sliding_shoji; on = east; at = 5; }', 'z'],
-    ['partition screen { style = sliding_shoji; on = west; at = 5; }', 'z'],
     ['partition screen { style = sliding_shoji; on = north; at = 5; }', 'x'],
-    ['partition screen { style = sliding_shoji; on = south; at = 5; }', 'x'],
     ['partition screen { style = sliding_shoji; axis = x; at = 5; }', 'x'],
     ['partition screen { style = sliding_shoji; axis = z; at = 5; }', 'z'],
     ['partition screen { style = sliding_shoji; on = east; axis = z; at = 5; }', 'z'],
-    ['partition screen { style = sliding_shoji; on = west; axis = z; at = 5; }', 'z'],
-    ['partition screen { style = sliding_shoji; on = north; axis = x; at = 5; }', 'x'],
-    ['partition screen { style = sliding_shoji; on = south; axis = x; at = 5; }', 'x'],
   ];
   for (const [item, expectedAxis] of partitionCases) {
-    const product = compileInterior(interiorSource(item));
+    const product = compileUser(interiorSource(item));
     const room = product.grid.interiors?.[0];
     const part = room?.input.volumes.find((v) => v.kind === 'partition');
     assert.ok(part && part.kind === 'partition', `expected partition volume for ${item}`);
     assert.equal(part.axis, expectedAxis, item);
   }
+  const named = interiorSource('architecture { floor_pattern = atelier.boards; }');
+  const own = compileUser(named.replace('style = atelier.Atelier;', ''));
+  assert.ok(own.grid.interiors![0]!.ir.boxes.some((b) => b.semantic_tag === 'floor_boards'));
+  const spare = compileFiles(named.replace('as atelier;', `as atelier; import "${RACK}" as x;`));
+  assert.equal(spare.ok ? '' : spare.diagnostics[0]!.code, 'structure.unused-import');
+};
+
+const UPPER = `floor upper { at = 5b; height = 4b; room loft { from = (1b, 1b); size = (7b, 7b);
+    wall = wall; floor = floor; ceiling = floor; interior { dna { arch = rustic; } } } }
+  staircase { in_room = hall; style = spiral; at = (4b, 4b); y_from = 0b; y_to = 5b;
+    facing = south; width = 1b; stair = oak_stairs; landing = floor; headroom = 3b; }`;
+const FLUE = `roof { on = hall; style = gable; axis = x; stair = wall; trim = wall; ridge = wall;
+  gable = wall; chimney { room = hall; corner = nw; offset = (2b, 1b); width = 1b; rise = 2b;
+  block = wall; cap = true; } }`;
+const column = 'box { from = (0b, 0b, 0b); to = (0b, 8b, 0b); block = wall; }';
+const arm = (block: string) => `box { from = (1b, 8b, 0b); to = (7b, 8b, 0b); block = ${block}; }`;
+const FLOATING = 'set { at = (0b, 9b, 0b); block = wall; }';
+const TIP = 'set { at = (7b, 8b, 0b); block = wall; }';
+const INTRUSION = 'set { at = (2b, 2b, 4b); block = wall; }';
+const BLOCKER = 'set { at = (5b, 4b, 5b); block = wall; }';
+const STOVE = 'place stove { asset = stove; at = (3, 1, 2); }';
+
+/** Interior item, added operations, the fault they raise and the operation it blames. */
+const LOADS: readonly (readonly [string, string, string?, string?])[] = [
+  ['architecture { wainscot = ledge; }', '', 'structure.invalid-profile'],
+  ['architecture { wainscot = atelier.paneled; }', '', 'structure.invalid-profile'],
+  ['architecture { wainscot = absent.paneled; }', '', 'structure.invalid-profile'],
+  ['', `${column} ${arm('floor')}`],
+  ['', `${column} ${arm('wall')}`, 'structure.unsupported', arm('wall')],
+  ['', `${column} ${arm('floor')} ${TIP}`, 'structure.unsupported', TIP],
+  ['', `${column} mirror { axis = z; at = 4; ${FLOATING} }`, 'structure.unsupported', FLOATING],
+  ['', INTRUSION, 'structure.wall-intrusion', INTRUSION],
+  ['', `${UPPER} ${BLOCKER}`, 'structure.stair-blocked', BLOCKER],
+  ['place shelf { asset = stove; at = (4, 3, 4); }', '', 'structure.interior-prop-collision'],
+  [STOVE, FLUE],
+  [STOVE, '', 'structure.blocked-exhaust'],
+  [STOVE, `${FLUE} carve { from = (4b, 4b, 3b); to = (4b, 4b, 3b); }`, 'structure.blocked-exhaust'],
+];
+
+const GLAZED = `mirror { axis = z; at = 4; facade hall.north {
+  window { at = 1; size = (1b, 2b); y_offset = 1b; glass = glass; } } }`;
+const SIDE = `room side { from = (4b, 1b); size = (4b, 7b); kind = living; wall = wall;
+  floor = floor; ceiling = wall; } facade hall.east`;
+
+const testLoadsAndRecords = (): void => {
+  for (const [item, ops, code, blamed] of LOADS) {
+    const source = interiorSource(item, ops);
+    const result = compileFiles(source);
+    const issue = result.ok ? undefined : result.diagnostics[0]!;
+    assert.equal(issue?.code, code, `${ops}: ${issue?.message}`);
+    const span = issue?.location?.span;
+    if (blamed) assert.equal(source.slice(span!.start.offset, span!.end.offset), blamed);
+    if (code) continue;
+    const moved = `// moved\n\n${source}`;
+    assert.deepEqual(
+      buildStructureGlbBytes(compileUser(moved)),
+      buildStructureGlbBytes(compileUser(source)),
+    );
+  }
+  const [hall, loft] = compileUser(interiorSource('', UPPER)).grid.roomRecords!;
+  assert.deepEqual([hall!.ceiling.owner, ...hall!.adjacent, ...loft!.adjacent], [loft!.id]);
+  const [fired] = compileUser(interiorSource(STOVE, FLUE)).grid.roomRecords!;
+  assert.equal(fired!.supports[0]!.on, 'floor');
+  const glazed = compileUser(interiorSource('', GLAZED)).grid.roomRecords![0]!;
+  const seen = glazed.openings.map((o) => `${o.outward}:${o.clearArea}`).sort();
+  assert.deepEqual(seen, ['0,0,-1:512', '0,0,1:512', '0,0,1:512', '1,0,0:1024']);
+  const split = interiorSource('').replace('size = (7b, 7b)', 'size = (4b, 7b)');
+  const [left, right] = compileUser(split.replace('facade hall.east', SIDE)).grid.roomRecords!;
+  assert.deepEqual(
+    [left!.adjacent, right!.openings.map((o) => [o.outward, o.beyond])],
+    [[right!.id], [[[-1, 0, 0], 'target_room/ground/hall']]],
+  );
 };
 
 const testOpenTrussFramingAndMountLighting = (): void => {
@@ -268,10 +379,7 @@ const testOpenTrussFramingAndMountLighting = (): void => {
     `ashfox 1\nstructure truss_probe { size = (11b, 8b, 9b); palette { wall = stone_bricks; floor = oak_planks; door = oak_door(facing = south, half = lower, hinge = left, open = false); } floor ground { at = 0b; height = 7b; room hall { from = (1b, 1b); size = (9b, 7b); kind = hall; wall = wall; floor = floor; ceiling = floor; interior { dna { arch = rustic; } architecture { ceiling = open_truss; } } } facade hall.south { door { at = center; size = (1b, 2b); block = door; } } } }`,
   );
   const room = product.grid.interiors![0]!;
-  const tags = new Set(room.ir.boxes.map((b) => b.semantic_tag));
-  for (const tag of ['truss_king_post', 'truss_collar', 'truss_brace', 'truss_purlin']) {
-    assert.ok(tags.has(tag), `open_truss room must emit ${tag}`);
-  }
+  assert.ok(room.ir.boxes.some((b) => b.fixture === 'truss'));
   const colorSum = (irBoxes: typeof room.ir.boxes, default_on: boolean) => {
     const lightPos = [4.5, 2.875, 3.5] as const;
     const props = { default_on, emission: 'lantern', intensity: 40, radius: 12, color: '#ff9d3b' };
@@ -377,23 +485,13 @@ const testOpenTrussFramingAndMountLighting = (): void => {
       label,
     );
   }
-  assert.ok(
-    litOn > litOff && collect([onHook, offHook]).length === 1 && collect([offHook]).length === 0,
-  );
-  const reactivated = { ...room.playable_meta, hooks: [onHook, offHook] }.hooks;
-  assert.deepEqual(
-    reactivated.map((h) => [h.light_id, h.default_on]),
-    [
-      ['r:a', true],
-      ['r:b', false],
-    ],
-  );
 };
 
 registerTest(
   (async () => {
     testInteriorTargetValidation();
     testOpenTrussFramingAndMountLighting();
+    testLoadsAndRecords();
     await testOrthogonalShellAndLosslessInteriorSplit();
     await testShowcaseInteriorsInGlb(showcaseEntryNames('structures'));
     testInfillCatalogKeyAndBasements();

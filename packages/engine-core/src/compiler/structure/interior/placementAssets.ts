@@ -26,7 +26,7 @@ import type { EvalState } from '../ops/evalState';
 import { applyLinear, type FrameTransform } from '../ops/transform';
 import { failEval } from '../spatial';
 
-export const matchingPlacements = (props: readonly InteriorPropSpec[], query: TagQuery) => {
+const matchingPlacements = (props: readonly InteriorPropSpec[], query: TagQuery) => {
   const match = tagMatcher(query);
   return props.filter((prop) => prop.profile && match(prop.profile.tags)).length;
 };

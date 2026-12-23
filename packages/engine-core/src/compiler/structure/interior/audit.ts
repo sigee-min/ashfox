@@ -13,7 +13,6 @@ import {
   isWallBackedFrontBlockedWithOpenBack,
   isWallOrPartitionCell,
 } from './facingSolver';
-import { matchingPlacements } from './placementAssets';
 import { countFloatingBoxes } from './support';
 import { deepFreeze } from '../../../immutable';
 import { type CardinalFacing } from '../../../project/structure/contract';
@@ -26,7 +25,6 @@ import {
   ramp,
   round4,
 } from '@ashfox/internal-contracts';
-import { tagMatcher } from '../../assets/tagQuery';
 import {
   type CustomPropMount,
   openingId,
@@ -42,7 +40,6 @@ import {
   type VanillaNbtLoweringIR,
 } from '../contract';
 import { type CellSolids } from '../meta/physics';
-import { type StructureCatalog } from '../tiles';
 
 export const SEMANTIC_INTERIOR_GATE_IDS = [
   'chair_facing_wall',
@@ -59,7 +56,6 @@ interface InteriorAuditInput {
   readonly solids: CellSolids;
   readonly sunShafts: readonly InteriorSunShaftQuad[];
   readonly playableMeta: PlayableInteriorMeta;
-  readonly surfaceItems?: InteriorRoomInput['props'];
   readonly mounts?: readonly CustomPropMount[];
   readonly nbt?: VanillaNbtLoweringIR;
 }
@@ -420,10 +416,7 @@ const buildSubmetrics = (
 };
 
 /** Scores floor, obstruction, reachability and support, then applies the hard gates. */
-export const evaluateInteriorAudit = (
-  catalog: StructureCatalog,
-  input: InteriorAuditInput,
-): InteriorAuditReport => {
+export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditReport => {
   const { room, ir, circulation, solids, sunShafts, playableMeta } = input;
   const finish = room.program?.finish;
   const arch = room.architecture;
@@ -441,50 +434,8 @@ export const evaluateInteriorAudit = (
   };
   const w = Math.max(1, room.bounds_to[0] - room.bounds_from[0] + 1);
   const d = Math.max(1, room.bounds_to[2] - room.bounds_from[2] + 1);
-  const requiredSlots = room.program?.slots.filter((slot) => slot.required) ?? [];
-  const activityRatio = !requiredSlots.length
-    ? 1
-    : round4(
-        requiredSlots.filter(
-          ({ query, count }) => matchingPlacements(room.props ?? [], query) >= (count?.[0] ?? 1),
-        ).length / requiredSlots.length,
-      );
-  const requestedClutter = input.surfaceItems?.filter((p) => p.scatter);
-  const clutterRatio = !requestedClutter?.length
-    ? 1
-    : (() => {
-        const byId = new Map(input.mounts?.map((m) => [m.id, m]));
-        const matched = requestedClutter.filter(({ id, profile, asset_alias, query, scatter }) => {
-          const placed = byId.get(id);
-          return (
-            placed?.mount_on === 'counter_top' &&
-            placed.asset_alias === asset_alias &&
-            byId.has(scatter!.on) &&
-            profile &&
-            query &&
-            tagMatcher(query)(profile.tags)
-          );
-        });
-        return round4(matched.length / requestedClutter.length);
-      })();
   const metrics: InteriorAuditMetrics = {
-    volume_feature_count: room.volumes.length,
-    shell_layer_count:
-      1 +
-      (arch.baseboard !== 'none' ? 1 : 0) +
-      (arch.wainscot !== 'none' ? 1 : 0) +
-      (arch.molding && arch.molding !== 'none' ? 1 : 0) +
-      (arch.ceiling !== 'flat' ? 1 : 0),
-    light_fixture_count: playableMeta.hooks.filter((h) => h.kind === 'toggle_light').length,
     sunlit_opening_count: new Set(sunShafts.map((s) => s.opening_id)).size,
-    organic_calibration_delta: round4(
-      Math.abs(
-        room.style_dna.organic -
-          0.5 *
-            (catalog.style(room.style_dna.arch).organic +
-              catalog.style(room.style_dna.furn).organic),
-      ),
-    ),
     clear_path_ratio: round4(
       clamp01(circulation.clear_path_cells.length / Math.max(1, w * d * 0.45)),
     ),
@@ -493,9 +444,6 @@ export const evaluateInteriorAudit = (
     floating_block_count: countFloatingBoxes(room, ir, solids, input.mounts),
     blocked_opening_count: circulation.blocked_opening_count,
     playable_hook_count: playableMeta.hooks.length,
-    activity_completeness_ratio: activityRatio,
-    clutter_match_ratio: clutterRatio,
-    finish_appropriate: finishCheck.passed,
   };
   const hard_gates = buildGates(metrics, input, finishCheck);
   const submetrics = buildSubmetrics(metrics, circulation, ir.boxes.length);

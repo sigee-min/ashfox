@@ -14,20 +14,6 @@ export type BoxBounds6 = readonly [number, number, number, number, number, numbe
 
 export type TileTuple = readonly [string, string, string, string, string, string];
 
-export type Layer = SubVoxelBoxIR['layer'];
-
-export type BandTuple = readonly [
-  string,
-  number,
-  number,
-  number,
-  number,
-  string,
-  string,
-  Layer,
-  string?,
-];
-
 export type VerticalSpan = readonly [number, number];
 
 export interface WallFrame {
@@ -248,7 +234,7 @@ export const rectToFootprint = (rect: VolumeRect): ZoneFootprint => ({
 
 /** Resolves inclusive interior [x0..x1, z0..z1] cell bounds for a zone_id or the full room. */
 
-export const wallStripBox = (
+const wallStripBox = (
   id: string,
   wc: WallSpan,
   s: readonly [number, number, number, number, number, number?],

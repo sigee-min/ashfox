@@ -1,4 +1,4 @@
-import { failEval, OPPOSITE, OUTWARD, voxelAt } from '../spatial';
+import { failEval, voxelAt } from '../spatial';
 import { buildSculptedVolumes } from './partition';
 import { placementResolver } from './placementAssets';
 import { resolveContactAoStrength } from './contactAo';
@@ -6,7 +6,6 @@ import { lowerInteriorRoomOp, type LoweredInteriorContext } from './lowerAst';
 import { lowerInteriorToVanillaNbt } from './nbtLower';
 import { emitPlayableInteriorMeta } from './hooksBridge';
 import { IDENTITY_FRAME, type FrameTransform } from '../ops/transform';
-import { AIR_STATE } from '../../../project/structure/block';
 import { type IntVec3 } from '../../../project/structure/contract';
 import type { InteriorRoomOp } from '../../../project/structure/interiorDef';
 import {
@@ -24,10 +23,10 @@ import { resolveStructuralOccupancy } from './occupancy';
 import { solveInteriorLayout } from './solver';
 import { generateInteriorSunShafts, resolveRoomGlazing } from './glazing';
 import { buildInteriorShell } from './shell';
-import { alcoveCarveCells, resolveAlcoveGeometry, type AlcoveCarveSpec } from './volume';
+import { cutRoomGrid, resolveAlcoveThickWalls, roomGrid, type RoomGrid } from './roomGrid';
 import { gridOccupancyQuery, type GridOccupancyQuery } from '../meta/physics';
-import { putVoxel, type EvalState } from '../ops/evalState';
-import { assertCatalogTile, defaultBlock, describeBlockState, packCellKey } from '../tiles';
+import type { EvalState } from '../ops/evalState';
+import { assertCatalogTile, describeBlockState, packCellKey } from '../tiles';
 
 const indexRoomFixtures = (
   rooms: readonly StructureRoomMeta[],
@@ -81,152 +80,6 @@ const indexRoomFixtures = (
       },
     ]),
   );
-};
-
-const clearOpenTrussCeiling = (
-  state: EvalState,
-  ownerPath: string,
-  room: StructureRoomMeta,
-  rooms: readonly StructureRoomMeta[],
-  input: Pick<InteriorRoomInput, 'architecture' | 'volumes'>,
-  removed: Map<number, number>,
-): void => {
-  if (
-    input.architecture.ceiling !== 'open_truss' &&
-    !input.volumes.some((v) => v.kind === 'open_truss')
-  )
-    return;
-  const y = room.to[1];
-  const columns: { readonly x: number; readonly z: number; readonly yRoof: number }[] = [];
-  for (let z = room.from[2] + 1; z <= room.to[2] - 1; z += 1) {
-    for (let x = room.from[0] + 1; x <= room.to[0] - 1; x += 1) {
-      if (
-        rooms.some(
-          (r) =>
-            r !== room &&
-            x >= r.from[0] &&
-            x <= r.to[0] &&
-            z >= r.from[2] &&
-            z <= r.to[2] &&
-            y >= r.from[1] &&
-            y <= r.to[1],
-        )
-      )
-        return;
-      let yRoof = y + 1;
-      while (yRoof < state.size[1] && voxelAt(state, x, yRoof, z) <= 0) yRoof += 1;
-      if (yRoof >= state.size[1]) return;
-      if (yRoof > y + 1) columns.push({ x, z, yRoof });
-    }
-  }
-  const [w, , d] = state.size;
-  for (const { x, z, yRoof } of columns) {
-    const value = voxelAt(state, x, y, z);
-    if (value <= 0) continue;
-    const below = voxelAt(state, x, y - 1, z);
-    const belowState = below > 0 ? state.states[below]! : undefined;
-    const hanging =
-      belowState !== undefined &&
-      (belowState.properties?.hanging === 'true' ||
-        describeBlockState(belowState).shape === 'post' ||
-        belowState.descriptor.hanging);
-    if (!hanging) {
-      const index = (y * d + z) * w + x;
-      if (!state.protectedAir[index] && !state.customTags[index]) removed.set(index, value);
-      putVoxel(state, ownerPath, [x, y, z], AIR_STATE, null, true);
-      continue;
-    }
-    const suspension = defaultBlock(state.catalog.blocks, 'suspension');
-    for (let cy = y; cy < yRoof; cy += 1)
-      putVoxel(state, ownerPath, [x, cy, z], suspension, null, true);
-  }
-};
-
-const canCarveAlcoveCell = (
-  state: EvalState,
-  carve: AlcoveCarveSpec,
-  openings: readonly StructureOpeningMeta[],
-): boolean => {
-  if (carve.depth_16 <= 0) return false;
-  const [w, h, d] = state.size;
-  const [x, y, z] = carve.pos;
-  if (x < 0 || y <= 0 || z < 0 || x >= w || y >= h - 1 || z >= d) return false;
-  if (
-    openings.some(
-      (op) =>
-        op.wall === carve.wall &&
-        x >= op.from[0] &&
-        x <= op.to[0] &&
-        z >= op.from[2] &&
-        z <= op.to[2],
-    )
-  )
-    return false;
-  const cur = voxelAt(state, x, y, z);
-  if (cur <= 0) return false;
-  const curShape = describeBlockState(state.states[cur]!).shape;
-  if (curShape === 'door' || curShape === 'pane') return false;
-  const [ix, iz] = OUTWARD[OPPOSITE[carve.wall]];
-  const backing = voxelAt(state, x - ix, y, z - iz);
-  if (backing <= 0 || state.states[backing]!.descriptor.shape !== 'full') return false;
-  if (!describeBlockState(state.states[backing]!).solidOpaque) return false;
-  return voxelAt(state, x + ix, y, z + iz) <= 0;
-};
-
-const resolveAlcoveThickWalls = (
-  state: EvalState,
-  room: InteriorRoomInput,
-  openings: readonly StructureOpeningMeta[],
-): ReadonlyMap<string, boolean> => {
-  const out = new Map<string, boolean>();
-  for (const vol of room.volumes) {
-    if (vol.kind !== 'alcove') continue;
-    const geometry = resolveAlcoveGeometry(room, vol);
-    out.set(
-      vol.id,
-      Boolean(
-        geometry &&
-        geometry.depth > 0 &&
-        [...alcoveCarveCells(geometry)].every((carve) =>
-          canCarveAlcoveCell(state, carve, openings),
-        ),
-      ),
-    );
-  }
-  return out;
-};
-
-const reconcileRoomVoxels = (
-  state: EvalState,
-  ownerPath: string,
-  volumes: ReturnType<typeof buildSculptedVolumes>,
-  roomOpenings: readonly StructureOpeningMeta[],
-  room: StructureRoomMeta,
-  rooms: readonly StructureRoomMeta[],
-  input: InteriorRoomInput,
-): ReadonlyMap<number, number> => {
-  for (const c of volumes.alcove_carve_specs) {
-    if (canCarveAlcoveCell(state, c, roomOpenings))
-      putVoxel(state, ownerPath, c.pos, AIR_STATE, null, true);
-  }
-  for (const p of volumes.doorway_clearances) {
-    putVoxel(state, ownerPath, p, AIR_STATE, null, true);
-    putVoxel(state, ownerPath, [p[0], p[1] + 1, p[2]], AIR_STATE, null, true);
-  }
-  const style = state.catalog.style(input.style_dna.arch);
-  const sunkenSlab = {
-    ...defaultBlock(state.catalog.blocks, (style.block_palette ?? style.architecture) + '_slab'),
-    properties: { type: 'bottom' },
-  };
-  const [w, h, d] = state.size;
-  for (const [x, y, z] of volumes.sunken_cells) {
-    if (x >= 0 && x < w && y >= 0 && y < h && z >= 0 && z < d) {
-      putVoxel(state, ownerPath, [x, y, z], sunkenSlab, null, true);
-    }
-  }
-  const removed = new Map<number, number>();
-  clearOpenTrussCeiling(state, ownerPath, room, rooms, input, removed);
-  return removed;
 };
 
 /** Authored tile ids (architecture and volume trim) are checked whether or not a box uses them. */
@@ -313,7 +166,7 @@ const sampleRoomPalette = (
   };
 };
 
-/** Room lowered and reconciled into the shared voxel grid, ready for occupancy and layout. */
+/** Room lowered and cut into the shared voxel grid, ready for occupancy and layout. */
 interface PreparedInteriorRoom {
   readonly removed: ReadonlyMap<number, number>;
   readonly resolve: ReturnType<typeof placementResolver>['resolve'];
@@ -326,7 +179,7 @@ interface PreparedInteriorRoom {
 const finalizeInteriorRoom = (
   state: EvalState,
   prepared: PreparedInteriorRoom,
-  physics: GridOccupancyQuery,
+  physics: GridOccupancyQuery & RoomGrid,
   occ: number,
 ): CompiledInteriorRoom => {
   const { ownerPath, room, ctx, volumes } = prepared;
@@ -347,7 +200,7 @@ const finalizeInteriorRoom = (
       corbelCandidates.push([room.from[0], cy, z], [room.to[0], cy, z]);
     }
   }
-  const shell = buildInteriorShell(state.catalog, roomInput, structure, corbelCandidates);
+  const shell = buildInteriorShell(state.catalog, roomInput, structure, corbelCandidates, physics);
   const solved = solveInteriorLayout(state.catalog, roomInput, structure, shell.boxes, ownerPath);
   const [sw, , sd] = state.size;
   for (const position of solved.hangingLights) {
@@ -397,8 +250,7 @@ const finalizeInteriorRoom = (
               : h,
           ),
         };
-  const audit = evaluateInteriorAudit(state.catalog, {
-    surfaceItems: roomInput.props,
+  const audit = evaluateInteriorAudit({
     mounts: solved.custom_mounts,
     room: solved.resolved_room,
     ir,
@@ -440,8 +292,8 @@ export const compileEvaluatedInteriors = (
   stairs: readonly StructureStairMeta[] = [],
 ): readonly CompiledInteriorRoom[] => {
   const fixturesByRoom = indexRoomFixtures(rooms, openings, stairs);
-  // Reconcile every room before any placement reads the shared physics grid.
-  const prepared = specs.map(({ ownerPath, op, frame = IDENTITY_FRAME }) => {
+  // Every room is read first and cut once; placement and finishes read the cut grid.
+  const lowered = specs.map(({ ownerPath, op, frame = IDENTITY_FRAME }) => {
     const fixtures = fixturesByRoom.get(op.room);
     if (!fixtures) throw new Error(`Unknown interior target room "${op.room}" in ${ownerPath}`);
     const { room, openings: roomOpenings, stairs: roomStairs } = fixtures;
@@ -461,18 +313,13 @@ export const compileEvaluatedInteriors = (
     assertAuthoredTiles(state, ownerPath, ctx.roomInput);
     const thickWalls = resolveAlcoveThickWalls(state, ctx.roomInput, roomOpenings);
     const volumes = buildSculptedVolumes(state.catalog, ctx.roomInput, thickWalls);
-    const removed = reconcileRoomVoxels(
-      state,
-      ownerPath,
-      volumes,
-      roomOpenings,
-      room,
-      rooms,
-      ctx.roomInput,
-    );
-    return { ownerPath, room, ctx, volumes, resolve, removed };
+    return { ownerPath, room, ctx, volumes, resolve, openings: roomOpenings };
   });
-  const physics = gridOccupancyQuery(state);
+  const prepared = lowered.map((item) => ({
+    ...item,
+    removed: cutRoomGrid(state, { ...item, input: item.ctx.roomInput }, rooms),
+  }));
+  const physics = { ...gridOccupancyQuery(state), ...roomGrid(state) };
   const roomCounts = new Map<string, number>();
   return prepared.map((item) => {
     const occ = roomCounts.get(item.ctx.roomInput.room_id) ?? 0;

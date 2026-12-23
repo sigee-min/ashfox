@@ -16,6 +16,7 @@ import {
   type StructureParamValue,
   type StructureSourceUnit,
 } from '../../project/structure/contract';
+import type { SourceSpan } from '../../project/source/contract';
 import { evaluateScalarExpr, evaluateScalarInt } from '../../project/structure/expr';
 import { readonlyCache } from '../../readonlyBuffer';
 import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../settings';
@@ -37,6 +38,8 @@ import {
   type ResolvedStructureDesigns,
 } from './designResolve';
 import { compileEvaluatedInteriors } from './interior/compile';
+import { roomRecords } from './interior/roomRecords';
+import { structureFault, type StructureFault } from './interior/bearing';
 import { buildStructureBakedMesh } from './mesh/greedyMesh';
 import { collectEmissiveAliases, computeStructureLighting } from './mesh/lighting';
 import { bodyObstruction, evaluationBlockAt, hasStandSupport } from './meta/physics';
@@ -136,6 +139,7 @@ const finalizeEvalResult = (
   root: ResolvedStructureUnit,
   state: EvalState,
   originY: number,
+  fail: (fault: StructureFault) => never,
 ): EvaluatedStructureResult => {
   solveBlockConnections(
     state.catalog.blocks,
@@ -168,9 +172,12 @@ const finalizeEvalResult = (
     openings,
     interiors.length > 0 ? interiors : undefined,
   );
+  const grid = attachGridExtras(baseGrid, stairs, state, originY, root);
+  const fault = grid.rooms.length ? structureFault(grid, state.catalog) : undefined;
+  if (fault) fail(fault);
   return {
     unit: root,
-    grid: attachGridExtras(baseGrid, stairs, state, originY, root),
+    grid: grid.rooms.length ? { ...grid, roomRecords: roomRecords(grid) } : grid,
     prefabUses: state.prefabUses,
   };
 };
@@ -200,17 +207,42 @@ const evaluateResolvedStructure = (
   for (const op of root.ops)
     if (op.op === 'floor')
       originY = Math.min(originY, evaluateScalarInt(op.y, root.params, rootPath));
-  const state = createEvalState(catalog, rootPath, resolvedUnits, relative, originY);
-  for (const [owner, aliases] of designUsedImports) {
-    const target = state.usedImports.get(owner);
-    if (target) for (const a of aliases) target.add(a);
-  }
-  if (root.style) applyRootStyle(state, rootPath, root.style);
-  const rootFrame =
-    originY < 0 ? { ...IDENTITY_FRAME, offset: [0, -originY, 0] as const } : IDENTITY_FRAME;
-  const rootCtx = createOpContext(state, rootPath, rootFrame, 0, dispatchOp);
-  for (const op of root.ops) rootCtx.evalOp(op);
-  return finalizeEvalResult(rootPath, root, state, originY);
+  const start = (dispatch: typeof dispatchOp) => {
+    const state = createEvalState(catalog, rootPath, resolvedUnits, relative, originY);
+    for (const [owner, aliases] of designUsedImports) {
+      const target = state.usedImports.get(owner);
+      if (target) for (const a of aliases) target.add(a);
+    }
+    if (root.style) applyRootStyle(state, rootPath, root.style);
+    const rootFrame =
+      originY < 0 ? { ...IDENTITY_FRAME, offset: [0, -originY, 0] as const } : IDENTITY_FRAME;
+    return { state, context: createOpContext(state, rootPath, rootFrame, 0, dispatch) };
+  };
+  // Replays the operations, only after a fault, to name the last one that changed the block.
+  const fail = ({ code, cell: [x, y, z], message }: StructureFault): never => {
+    let found: { readonly file: string; readonly span: SourceSpan } | undefined;
+    let [index, last] = [0, -1];
+    const { state, context } = start((ctx, op) => {
+      dispatchOp(ctx, op);
+      if (ctx.state.voxels[index] === last) return;
+      last = ctx.state.voxels[index]!;
+      found = { file: ctx.ownerPath, span: op.span };
+    });
+    index = (y * state.size[2] + z) * state.size[0] + x;
+    last = state.voxels[index]!;
+    for (const op of root.ops) context.evalOp(op);
+    throw new StructureInputError({
+      file: rootPath,
+      ...found,
+      code,
+      pointer: 'build',
+      expected: 'valid structure operation',
+      actual: message,
+    });
+  };
+  const { state, context } = start(dispatchOp);
+  for (const op of root.ops) context.evalOp(op);
+  return finalizeEvalResult(rootPath, root, state, originY, fail);
 };
 
 interface StructureEvalProof {

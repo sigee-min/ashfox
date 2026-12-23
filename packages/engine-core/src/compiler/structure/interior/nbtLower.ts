@@ -1,6 +1,7 @@
 import { resolvePartitionSpan } from './occupancy';
 import { resolveMezzanineRect, resolvePlatformRect } from './shellTypes';
-import { alcoveForms } from '../../../../../library/sdk/language/interior';
+import { partBoxes } from './profileShell';
+import type { InteriorProfile } from './contract';
 import type { Vec3 } from '../../../model/identity';
 import { VANILLA_NAMESPACE } from '../../../model/minecraftFormat';
 import { AIR_STATE, stateLiteral, type BlockState } from '../../../project/structure/block';
@@ -16,7 +17,6 @@ import {
   type MezzanineVolumeSpec,
   type PartitionVolumeSpec,
   type PlatformVolumeSpec,
-  type RailingStyle,
   type StructureOpeningMeta,
   type StyleDnaArch,
   type VanillaNbtLoweringIR,
@@ -70,36 +70,9 @@ const interiorPalette = (blocks: BlockCatalog, arch: StyleDnaArch): ArchVanillaP
   };
 };
 
-const railStateFor = (c: LowerCtx, style: RailingStyle): BlockState => {
-  if (style === 'iron' || style === 'cable') return defaultBlock(c.blocks, 'metal_rail');
-  if (style === 'glass') return defaultBlock(c.blocks, 'glazing');
-  if (style === 'shoji') return defaultBlock(c.blocks, 'screen_rail');
-  return c.pal.rail;
-};
-
-const alcoveBaseState = (
-  c: LowerCtx,
-  kind: AlcoveVolumeSpec['alcove_kind'],
-  dy: number,
-): BlockState => {
-  if (dy !== 0) return AIR_STATE;
-  return kind === alcoveForms.firebox
-    ? defaultBlock(c.blocks, 'alcove_fire')
-    : kind === 'cryo_pod'
-      ? defaultBlock(c.blocks, 'alcove_light')
-      : AIR_STATE;
-};
-
-const partitionBlockState = (
-  c: LowerCtx,
-  style: PartitionVolumeSpec['style'],
-  palEntry: ArchVanillaPalette,
-): BlockState =>
-  style === 'colonnade'
-    ? palEntry.trim
-    : style === 'glass_wall'
-      ? defaultBlock(c.blocks, 'glazing')
-      : defaultBlock(c.blocks, 'wood_rail');
+/** The block a profile names, or the role the room palette gives that position. */
+const profileBlock = (c: LowerCtx, profile: InteriorProfile, otherwise: BlockState): BlockState =>
+  profile.block ? defaultBlock(c.blocks, profile.block) : otherwise;
 
 const isPassableVanillaState = (c: LowerCtx, s: BlockState) => c.describe(s).passable;
 
@@ -279,8 +252,8 @@ const applyMezzanineRailing = (
   z1: number,
   yDeck: number,
 ): void => {
-  if (vol.railing === 'none') return;
-  const rail = railStateFor(c, vol.railing);
+  if (!vol.railing) return;
+  const rail = profileBlock(c, vol.railing, c.pal.rail);
   const alongX = vol.on === 'north' || vol.on === 'south';
   const edgeMap: Record<CardinalFacing, number> = {
     north: z1,
@@ -323,7 +296,7 @@ const applyAlcoveVolume = (c: LowerCtx, vol: AlcoveVolumeSpec): void => {
   };
   const fixed = wallMap[vol.wall];
   const u0 = 1 + vol.at_u;
-  const stateAt = (dy: number) => alcoveBaseState(c, vol.alcove_kind, dy);
+  const stateAt = (dy: number) => (dy === 0 ? profileBlock(c, vol.profile, AIR_STATE) : AIR_STATE);
   for (let du = 0; du < vol.width_b; du += 1) {
     for (let dy = 0; dy < vol.height_b; dy += 1) {
       const [lx, ly, lz] = alongX ? [u0 + du, 1 + dy, fixed] : [fixed, 1 + dy, u0 + du];
@@ -334,20 +307,34 @@ const applyAlcoveVolume = (c: LowerCtx, vol: AlcoveVolumeSpec): void => {
 
 const applyPartitionCol = (
   c: LowerCtx,
-  vol: PartitionVolumeSpec,
   lx: number,
   lz: number,
-  inDoor: boolean,
+  maxY: number,
   partState: BlockState,
 ): void => {
-  if (inDoor) {
-    for (let ly = 1; ly <= Math.min(2, c.h - 2); ly += 1) {
-      if (inBounds(c, lx, ly, lz)) c.protectedClear[idxOf(c, lx, ly, lz)] = 1;
-    }
-    return;
-  }
-  const maxY = vol.style === 'booth' || vol.style === 'screen' ? 2 : c.h - 2;
   for (let ly = 1; ly <= maxY; ly += 1) setCell(c, lx, ly, lz, partState);
+};
+
+const protectDoorway = (c: LowerCtx, lx: number, lz: number): void => {
+  for (let ly = 1; ly <= Math.min(2, c.h - 2); ly += 1) {
+    if (inBounds(c, lx, ly, lz)) c.protectedClear[idxOf(c, lx, ly, lz)] = 1;
+  }
+};
+
+/** Cells and block height the solid boxes of a partition run fill. */
+const partitionFill = (c: LowerCtx, profile: InteriorProfile, cells: number) => {
+  const u = SUBVOXEL_UNITS_PER_BLOCK;
+  const full = (c.room.bounds_to[1] - c.room.bounds_from[1] - 1) * u;
+  const boxes = partBoxes(profile.parts, [cells * u, full, 0]).filter(
+    (box) => box.part.role !== 'door',
+  );
+  const filled = new Set<number>();
+  let top = 0;
+  for (const { at } of boxes) {
+    for (let i = Math.floor(at[0] / u); i * u < at[3]; i += 1) filled.add(i);
+    top = Math.max(top, at[4]);
+  }
+  return { filled, maxY: top < full ? Math.ceil(top / u) : c.h - 2 };
 };
 
 const applyPartitionVolume = (c: LowerCtx, vol: PartitionVolumeSpec): void => {
@@ -357,13 +344,13 @@ const applyPartitionVolume = (c: LowerCtx, vol: PartitionVolumeSpec): void => {
   const [baseU, baseF] = alongX ? [c.off[0], c.off[2]] : [c.off[2], c.off[0]];
   const fixed = vol.at_pos - baseF;
   const [s0, s1] = [span[0] - baseU, span[1] - baseU];
-  const origS0 = vol.span_from - baseU;
   const doorAt = vol.doorway_at - baseU;
-  const partState = partitionBlockState(c, vol.style, c.pal);
+  const partState = profileBlock(c, vol.profile, c.pal.trim);
+  const { filled, maxY } = partitionFill(c, vol.profile, s1 - s0 + 1);
   for (let u = s0; u <= s1; u += 1) {
-    const inDoor = u >= doorAt && u < doorAt + vol.doorway_width;
-    if (!inDoor && vol.style === 'colonnade' && (u - origS0) % 2 !== 0) continue;
-    applyPartitionCol(c, vol, alongX ? u : fixed, alongX ? fixed : u, inDoor, partState);
+    const [lx, lz] = alongX ? [u, fixed] : [fixed, u];
+    if (u >= doorAt && u < doorAt + vol.doorway_width) protectDoorway(c, lx, lz);
+    else if (filled.has(u - s0)) applyPartitionCol(c, lx, lz, maxY, partState);
   }
 };
 

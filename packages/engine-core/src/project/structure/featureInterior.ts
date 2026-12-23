@@ -11,8 +11,7 @@ import type {
   RoofPitch,
   RoofStyle,
   StairStyle,
-  StructureOp,
-  StructureSourceOp,
+  StructureOpBody,
   StructureDesignRef,
 } from './contract';
 import {
@@ -87,7 +86,7 @@ export const ROOF_STYLES = new Set<RoofStyle>([
   ...DECK_ROOF_STYLES,
 ]);
 
-export const parseStaircaseOp = (stmt: AshfoxNamedBlock, file: string): StructureOp => {
+export const parseStaircaseOp = (stmt: AshfoxNamedBlock, file: string): StructureOpBody => {
   const attrs = attributes(stmt.block, file, fields.stair);
   const style = enumField(
     asStr(file, stmt.span, attrs.style, 'style'),
@@ -218,7 +217,10 @@ const parseRoofHeader = (
   return { style, axis, pitch, overhang };
 };
 
-export const parseRoofOp = (stmt: AshfoxNamedBlock, file: string): StructureSourceOp => {
+export const parseRoofOp = (
+  stmt: AshfoxNamedBlock,
+  file: string,
+): StructureOpBody<StructureDesignRef> => {
   const { attrs, blocks } = splitBlockParts(stmt.block, file, fields.roof);
   const { style, axis, pitch, overhang } = parseRoofHeader(attrs, file, stmt.span);
   const { dormers, chimneys } = readRoofBlocks(blocks, file);

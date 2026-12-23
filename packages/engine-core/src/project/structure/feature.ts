@@ -7,12 +7,11 @@ import type { SourceSpan } from '../source/contract';
 import { OPENING_MATERIALS } from './contract';
 import type {
   StructureDesignRef,
-  StructureSourceOp,
+  StructureOpBody,
   CardinalFacing,
   FacadeOpeningSpec,
   OpeningPlacement,
   PorchSpec,
-  StructureOp,
   WeatheringRule,
 } from './contract';
 import {
@@ -184,7 +183,10 @@ const parseWallRef = (
   };
 };
 
-export const parseFacadeOp = (stmt: AshfoxNamedBlock, file: string): StructureSourceOp => {
+export const parseFacadeOp = (
+  stmt: AshfoxNamedBlock,
+  file: string,
+): StructureOpBody<StructureDesignRef> => {
   const { attrs, blocks } = splitBlockParts(stmt.block, file, fields.facade);
   const targets: { readonly room: string; readonly wall: CardinalFacing }[] = [];
   if (stmt.name && stmt.name.includes('.')) {
@@ -341,7 +343,7 @@ const parseWeatheringRule = (sub: AshfoxNamedBlock, file: string): WeatheringRul
   return failAst(file, sub.span, 'weathering rule', kind);
 };
 
-export const parseWeatheringOp = (stmt: AshfoxNamedBlock, file: string): StructureOp => {
+export const parseWeatheringOp = (stmt: AshfoxNamedBlock, file: string): StructureOpBody => {
   const rules = stmt.block.statements.map((sub) => {
     if (sub.kind !== 'named-block') {
       return failAst(file, sub.span, 'weathering rule block', sub.kind);

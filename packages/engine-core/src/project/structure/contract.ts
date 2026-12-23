@@ -3,6 +3,7 @@ import type { CardinalFacing, BlockRotation, MirrorAxis } from './facings';
 import type { AssetTraits } from '../program/syntax/schemas';
 import { SourceInputError, type SourceInputDetail } from '../source/failure';
 import type { AshfoxExpr, SourceImport } from '../program/syntax/blockAst';
+import type { SourceSpan } from '../source/contract';
 import type { DesignCheck } from '../program/syntax/designExtract';
 
 import type { RawDeclaredOutput } from '../directory/declarations';
@@ -179,7 +180,7 @@ export interface StructureDesignRef {
 export type StructureSourceOp = StructureOp<StructureDesignRef>;
 export type ResolvedStructureUnit = StructureSourceUnit<never>;
 
-export type StructureOp<Ref extends StructureDesignRef = never> =
+export type StructureOpBody<Ref extends StructureDesignRef = never> =
   | StructureLimbOp
   | StructureCanopyOp
   | Readonly<{
@@ -295,6 +296,10 @@ export type StructureOp<Ref extends StructureDesignRef = never> =
   | Readonly<{
       op: 'hook_decl';
     }>;
+
+/** A parsed operation; its source span serves error reports and no digest or product. */
+export type StructureOp<Ref extends StructureDesignRef = never> = StructureOpBody<Ref> &
+  Readonly<{ span: SourceSpan }>;
 
 export interface StructurePrefab<Ref extends StructureDesignRef = never> {
   readonly id: string;
