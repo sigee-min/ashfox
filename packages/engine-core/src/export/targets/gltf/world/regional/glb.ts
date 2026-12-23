@@ -88,7 +88,7 @@ export const tileGlb = (name: string, mesh: TileMesh, context: RegionalContext):
     samplers: [...context.samplers],
     textures: [...context.textures],
     materials,
-    usesTextureTransform: true,
+    usesTextureTransform: false,
   });
   return {
     glb: finalizeGlbSync(document),
