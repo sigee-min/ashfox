@@ -20,13 +20,13 @@ module blocks {
   }
   export design block_cobblestone : surface_texture {
     size = 32px; seed = 421; relief = 0.04;
-    ramp = [#929599, #a9afb3, #c0c6ca];
+    ramp = [#8f9498, #8f9498, #c3c8cc, #c3c8cc];
     layers = [{ kernel = masonry_bevel; scale = 4; rows = 4; stagger = 0.45; bevel = 0.14; width = 1px; joint_depth = 0.42; amount = 0.72; }];
     roughness = { base = 0.87; from_height = -0.05; };
   }
   export design block_mossy_cobblestone : surface_texture {
     size = 32px; seed = 421; relief = 0.04;
-    ramp = [#8e9a90, #a5b0a7, #bcc6be];
+    ramp = [#8b968d, #8b968d, #bfcac1, #bfcac1];
     layers = [{ kernel = masonry_bevel; scale = 4; rows = 4; stagger = 0.45; bevel = 0.14; width = 1px; joint_depth = 0.42; amount = 0.72; }];
     roughness = { base = 0.88; from_height = -0.05; };
   }
@@ -38,13 +38,13 @@ module blocks {
   }
   export design block_bricks : surface_texture {
     size = 32px; seed = 314; relief = 0.036;
-    ramp = [#c08978, #d29684, #d9a28e, #d9af97];
+    ramp = [#b7826e, #b7826e, #ebb6a2, #ebb6a2];
     layers = [{ kernel = masonry_bevel; scale = 2; rows = 4; bevel = 0.08; width = 1px; joint_depth = 0.38; amount = 0.72; }];
     roughness = { base = 0.88; from_height = -0.05; };
   }
   export design block_red_nether_bricks : surface_texture {
     size = 32px; seed = 316; relief = 0.036;
-    ramp = [#d37877, #d38480, #d38e8c, #d39795];
+    ramp = [#b96e6c, #b96e6c, #eda2a0, #eda2a0];
     layers = [{ kernel = masonry_bevel; scale = 2; rows = 4; bevel = 0.08; width = 1px; joint_depth = 0.38; amount = 0.72; }];
     roughness = { base = 0.87; from_height = -0.05; };
   }
