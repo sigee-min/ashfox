@@ -231,22 +231,15 @@ export const buildContext = (
 } => {
   const { blockMeters } = plan.terrain;
   const sources = [...sourcesOf(input, plan)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  const names = sources.flatMap(([, { object }]) =>
-    'voxels' in object
-      ? [...usedStates(object).values()].flatMap(({ top, side }) => [top, side])
-      : [],
-  );
   const id = input.intent.sourcePath;
-  const shared = shareSurfaces(id, surfaces, plan, names);
-  const { layers, ground, layerOf, materials, kinds } = shared;
+  const shared = shareSurfaces(id, surfaces, plan);
+  const { layers, ground, albedoOf, materials, kinds } = shared;
   const table = createCellTable(kinds);
   const lamp = kinds[layers.lamp]!;
   const shading: Shading = {
     blockMeters,
-    codeOf: (descriptor) => {
-      const { albedo } = kinds[layerOf(descriptor.side)]!;
-      return table.codeOf(blockKind(descriptor, albedo, lamp.emissive));
-    },
+    codeOf: (descriptor) =>
+      table.codeOf(blockKind(descriptor, albedoOf(descriptor.side), lamp.emissive)),
     lamp: table.codeOf({
       ...lamp,
       flags: CELL_FLAG.light,

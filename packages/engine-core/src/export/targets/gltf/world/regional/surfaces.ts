@@ -1,6 +1,7 @@
 /**
  * The ground array of a world and the materials of its tiles: one set of layers, chosen from every
- * surface the world can show, so that all tiles bind the same textures.
+ * surface a tile mesh can show, so that all tiles bind the same textures. What stands on the ground
+ * is drawn by its own models and only lends its colour to the light bake.
  */
 import type { RegionalMaterialExtras } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
 import { resolveSurfaces } from '../../../../../compiler/surface/surfaces';
@@ -21,7 +22,8 @@ import type { RegionalContext, RegionalGround, RegionalLayers, RegionalSurfaces 
 interface SharedSurfaces {
   readonly layers: RegionalLayers;
   readonly ground: RegionalGround;
-  readonly layerOf: (name: string) => number;
+  /** The linear albedo of a surface, whether or not the array holds it. */
+  readonly albedoOf: (name: string) => CellKind['albedo'];
   readonly materials: RegionalContext['materials'];
   readonly terrain: ArrayPixels;
   /** The cell kind of each ground layer. */
@@ -67,7 +69,6 @@ export const shareSurfaces = (
   id: string,
   surfaces: RegionalSurfaces,
   plan: Pick<RegionalPlan, 'surfaces' | 'ground'>,
-  others: Iterable<string>,
 ): SharedSurfaces => {
   const { records, bridge, lamp } = surfaces;
   const catalog = { id, surfaces: resolveSurfaces(records, surfaces.pbrAssets) };
@@ -77,21 +78,24 @@ export const shareSurfaces = (
   const named = skins.flat().flatMap(({ top, side }) => [top, side]);
   const registry = buildSurfaceRegistry(
     catalog,
-    [bridge, lamp, ...named, ...others],
+    [bridge, lamp, ...named],
     DEFAULT_ASHFOX_SETTINGS.world.terrainTilePx,
   );
   const table = sourceTable(catalog);
   const layerOf = (name: string): number => registry.remap(table.index(name));
+  const albedoOf = (name: string): CellKind['albedo'] => {
+    const [r, g, b] = table.albedo[table.index(name)]!;
+    return [SRGB_BYTE_TO_LINEAR[r]!, SRGB_BYTE_TO_LINEAR[g]!, SRGB_BYTE_TO_LINEAR[b]!];
+  };
   const glow = new Map(registry.metadata.emissiveLayers.map((entry) => [entry.layer, entry]));
   const kinds = registry.records.map((record, layer): CellKind => {
-    const [r, g, b] = table.albedo[table.index(record.id)]!;
     const emission = glow.get(layer);
     const [er, eg, eb] = emission?.rgb ?? [0, 0, 0];
     const gain = emission?.intensity ?? 0;
     const flags = CELL_FLAG.opaque | CELL_FLAG.solid | (emission ? CELL_FLAG.light : 0);
     return {
       flags,
-      albedo: [SRGB_BYTE_TO_LINEAR[r]!, SRGB_BYTE_TO_LINEAR[g]!, SRGB_BYTE_TO_LINEAR[b]!],
+      albedo: albedoOf(record.id),
       emissive: [er! * gain, eg! * gain, eb! * gain],
       extent: 0,
     };
@@ -108,7 +112,7 @@ export const shareSurfaces = (
     soilDepthTicks,
   };
   return {
-    layerOf,
+    albedoOf,
     kinds,
     ground,
     layers: {
