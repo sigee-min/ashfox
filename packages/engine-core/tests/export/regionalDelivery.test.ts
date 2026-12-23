@@ -6,6 +6,7 @@ import { currentOf, publishRegional } from '../../../asset-build/src/bundle/regi
 import { buildRegionalWorld } from '../../../asset-build/src/node/regionalBuild';
 import { readSnapshot } from '../../../asset-build/src/node/snapshot';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
+import { ASUB_WIRE } from '../../../library/sdk/spec/worldWire';
 import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
@@ -13,6 +14,7 @@ import { compileDirectoryStructure } from '../../src/compiler/directory/structur
 import * as regional from '../../src/compiler/world/regional';
 import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
+import { propagateBlockLight } from '../../src/lighting/voxelLight';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { createRecordScope } from '../../src/project/stdlib/records';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
@@ -77,6 +79,11 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
   const delivered: string[] = [];
   /** Each cell of a finest border plane: for each tile that walls it, whether it holds it back. */
   const cells = new Map<string, boolean[]>();
+  /** Half-metre squares of the finest level faces, `x/z/y`. */
+  const level = new Set<string>();
+  const halls: spec.RegionalPlacement[] = [];
+  const cellars: number[][] = [];
+  let lowest = Infinity;
   for (const [key, tile] of tiles) {
     const pack = readFileSync(join(directory, tile.pack.path));
     const cut = (name: string) =>
@@ -84,6 +91,7 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
     if (tile.sections.placements) {
       const placed = JSON.parse(cut('placements').toString()) as spec.RegionalPlacement[];
       delivered.push(...placed.map(({ id }) => id));
+      halls.push(...placed.filter((p) => header.archetypes[p.archetype]!.id === 'kit.hall'));
     }
     const { doc, bin } = parseGlb(cut('mesh'));
     const { positions, indices } = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
@@ -92,6 +100,35 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
       const corners = [...indices.subarray(i * 6, i * 6 + 6)];
       return [0, 1, 2].map((axis) => corners.map((at) => positions[at * 3 + axis]!));
     });
+    // Feet by the meshes a runtime draws: ground and cellar floors lie on a level face.
+    if (!tile.level) {
+      for (const face of faces.filter((f) => !range(f, 1).length)) {
+        const y = Math.round(face[1]![0]! * 2);
+        for (const x of range(face, 0)) for (const z of range(face, 2)) level.add(`${x}/${z}/${y}`);
+      }
+      const side = header.tileBlocks;
+      const column = (cell: number) =>
+        [tile.x * side + (cell % side), tile.z * side + Math.floor(cell / side)] as const;
+      const on = ([x, z]: readonly [number, number], y: number) =>
+        level.has(`${2 * x}/${2 * z}/${y}`);
+      const sub = tile.sections.sub ? cut('sub') : pack.subarray(0, 0);
+      const dug = new Set<number>();
+      for (let at = ASUB_WIRE.headerBytes; at < sub.length; at += ASUB_WIRE.recordBytes) {
+        const cell = sub.readUInt16LE(at + ASUB_WIRE.cellOff);
+        const floor = sub.readFloatLE(at + ASUB_WIRE.floorOff) * 2;
+        const top = sub.readFloatLE(at + ASUB_WIRE.ceilingOff) * 2;
+        const inside = Array.from({ length: top - floor - 1 }, (_, i) => floor + 1 + i);
+        const clear = top - floor >= 4 && !inside.some((y) => on(column(cell), y));
+        assert.ok(on(column(cell), floor) && clear, `no standing room in ${key} at ${cell}`);
+        cellars.push([...column(cell), top]);
+        dug.add(cell);
+      }
+      for (let cell = 0; cell < side * side; cell += 1) {
+        const y = cut('height').readInt16LE(cell * 2);
+        assert.ok(dug.has(cell) || on(column(cell), y), `no ground in ${key} at ${cell}`);
+        lowest = Math.min(lowest, y);
+      }
+    }
     const span = header.tileBlocks * 2 ** tile.level * header.blockMeters;
     let drawn = tile.closing.east.first;
     spec.REGIONAL_SIDES.forEach((name, side) => {
@@ -134,6 +171,12 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
   assert.deepEqual([...new Set(lamps)].sort(), lit, 'lamps');
   const floored = [...tiles.values()].some((t) => t.sections.sub);
   assert.ok(header.rootLevel && floored, 'no parent or cellar floor');
+  assert.ok(lowest < 0, 'no ground below zero');
+  // Each hall has its cellar under its own ground, at a whole or a half block.
+  for (const p of halls) {
+    const own = cellars.some(([x, z, top]) => Math.hypot(x! - p.x, z! - p.z) < 8 && top === p.y);
+    assert.ok(own, `no cellar under the hall at ${p.x},${p.y / 2},${p.z}`);
+  }
 };
 const lose = (start: string) => (o: spec.RegionalOutput) =>
   o.kind === 'index' && Buffer.from(o.bytes).toString().startsWith(start) ? [] : [o];
@@ -241,6 +284,16 @@ const run = async (): Promise<void> => {
     .layerMips(image, 0)
     .map(({ data }) => data.filter((alpha, i) => i % 4 === 3 && alpha >= 128).length);
   assert.deepEqual(passing, [2, 1, 0], 'cut-out coverage');
+  // A block of light reaches as far in half block rows as in whole blocks.
+  const flood = (rows: number) => {
+    const source = Array.from({ length: rows }, (_, row) => 84 * rows + row);
+    return [...propagateBlockLight([9, 20 * rows, 1], new Uint8Array(180 * rows), source, 1, rows)];
+  };
+  assert.deepEqual(
+    flood(2),
+    flood(1).flatMap((level) => [level, level]),
+    'reach in half rows',
+  );
   for (const step of [...vectors.movement.ways, ...vectors.movement.poses]) {
     assert.deepEqual(answerRegionalCase(vectors.movement.actor, step), step.expect, step.name);
   }

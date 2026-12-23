@@ -68,9 +68,11 @@ export interface Solid {
   readonly side: Uint8Array;
   readonly light: Uint8Array;
   readonly foliage: Uint8Array;
-  /** Per state: its code in the local volume; 0 takes no cell there. */
+  /**
+   * Per half of the cell of each state, lower then upper, at `2 * state + half`: its code in the
+   * local volume, 0 where the shape holds nothing of the half, and what stops light there.
+   */
   readonly code: Uint16Array;
-  /** Per state: the faces of its cell that stop block light, as `closedFaces` gives them. */
   readonly closed: Uint8Array;
   /** Cell point of the file that stands on the centre of a prop footprint. */
   readonly pivot: readonly [number, number];

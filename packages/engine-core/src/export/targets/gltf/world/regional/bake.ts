@@ -10,6 +10,7 @@ import {
 import { propagateBlockLight } from '../../../../../lighting/voxelLight';
 import { CELL_FLAG } from './types';
 import type { RegionalContext } from './types';
+import { ROWS } from './volume';
 import type { LocalVolume } from './volume';
 
 /** Distinct corner lights a tile can merge by; further ones keep their faces apart. */
@@ -68,21 +69,28 @@ const blockLight = (volume: LocalVolume, blockMeters: number): Uint8Array => {
   for (let at = 0; at < codes.length; at += 1) {
     if (flags[codes[at]!]! & CELL_FLAG.light) seeds.push(at);
   }
-  return propagateBlockLight([size, height, size], closed, seeds, blockMeters);
+  return propagateBlockLight([size, height, size], closed, seeds, blockMeters, ROWS);
 };
 
 const skySampler = (volume: LocalVolume, blockMeters: number) => {
   const { size, height, y0, sky, open, pad } = volume;
   const half = size / 2 - pad;
+  const rows = [1, ROWS, 1];
   return (x: number, y: number, z: number, normal: readonly [number, number, number]) => {
     // The open cells around the corner on the side the face looks to.
-    const p = [x / blockMeters + half + pad, y / blockMeters - y0, z / blockMeters + half + pad];
+    const p = [
+      x / blockMeters + half + pad,
+      (y / blockMeters) * ROWS - y0,
+      z / blockMeters + half + pad,
+    ];
     let access = 0;
     let rain = 0;
     let count = 0;
     for (let corner = 0; corner < 8; corner += 1) {
       const c = [0, 1, 2].map((axis) =>
-        Math.floor(p[axis]! + (normal[axis] || (corner & (1 << axis) ? 1 : -1)) * 0.25),
+        Math.floor(
+          p[axis]! + (normal[axis] || (corner & (1 << axis) ? 1 : -1)) * 0.25 * rows[axis]!,
+        ),
       );
       const [cx, cy, cz] = c as [number, number, number];
       if (cx < 0 || cx >= size || cz < 0 || cz >= size || cy < 0 || cy >= height) continue;
@@ -131,9 +139,10 @@ export const bakeTile = (volume: LocalVolume, context: RegionalContext): Bake =>
     createVoxelScratch(65535),
   );
   const edge = -(size / 2) * blockMeters;
+  const rowMeters = blockMeters / ROWS;
   const frame = {
-    origin: [edge, y0 * blockMeters, edge] as const,
-    step: [blockMeters, blockMeters, blockMeters] as const,
+    origin: [edge, y0 * rowMeters, edge] as const,
+    step: [blockMeters, rowMeters, blockMeters] as const,
     padding: [0, 0, 0] as const,
   };
   const skyAt = skySampler(volume, blockMeters);

@@ -64,64 +64,78 @@ export const litBox = (box: CellBox, seeds: readonly number[], reach: number): C
   };
 };
 
-/** Breadth-first flood frontier: `queue[0..tail)` holds window cells in visit order. */
+/**
+ * Flood frontier: `cells[head..tail)` in the order they were raised. Every cell of one queue lost
+ * the same `decay` on its step, so a queue holds its levels from high to low.
+ */
 interface FloodQueue {
-  readonly queue: Int32Array;
+  readonly cells: Int32Array;
+  readonly decay: number;
+  head: number;
   tail: number;
 }
 
 /**
- * Raises cell `c`, entered through `face`, to `level` and enqueues it when that brightens it.
+ * Raises cell `c`, entered through `face` from a cell of level `from`, and enqueues it when that
+ * brightens it.
  */
-const relax = (w: BlockWindow, q: FloodQueue, c: number, level: number, face: number): void => {
+const relax = (w: BlockWindow, q: FloodQueue, c: number, from: number, face: number): void => {
+  const level = from - q.decay;
   if (w.closed[c]! & (LIGHT_SOLID | face) || w.level[c]! >= level) return;
   w.level[c] = level;
-  q.queue[q.tail] = c;
+  q.cells[q.tail] = c;
   q.tail += 1;
 };
 
 /** Relaxes the in-window neighbours of window cell `idx` past the faces that `shut` leaves. */
 const relaxNeighbours = (
   w: BlockWindow,
-  q: FloodQueue,
+  rise: FloodQueue,
+  side: FloodQueue,
   idx: number,
-  level: number,
   shut: number,
 ): void => {
   const h = w.height;
   const colStep = w.sx * h;
+  const level = w.level[idx]!;
   const ly = idx % h;
   const col = (idx - ly) / h;
   const px = col % w.sx;
   const pz = (col - px) / w.sx;
-  if (ly + 1 < h && !(shut & UP)) relax(w, q, idx + 1, level, DOWN);
-  if (ly > 0 && !(shut & DOWN)) relax(w, q, idx - 1, level, UP);
-  if (px + 1 < w.sx && !(shut & EAST)) relax(w, q, idx + h, level, WEST);
-  if (px > 0 && !(shut & WEST)) relax(w, q, idx - h, level, EAST);
-  if (pz + 1 < w.sz && !(shut & SOUTH)) relax(w, q, idx + colStep, level, NORTH);
-  if (pz > 0 && !(shut & NORTH)) relax(w, q, idx - colStep, level, SOUTH);
+  if (ly + 1 < h && !(shut & UP)) relax(w, rise, idx + 1, level, DOWN);
+  if (ly > 0 && !(shut & DOWN)) relax(w, rise, idx - 1, level, UP);
+  if (px + 1 < w.sx && !(shut & EAST)) relax(w, side, idx + h, level, WEST);
+  if (px > 0 && !(shut & WEST)) relax(w, side, idx - h, level, EAST);
+  if (pz + 1 < w.sz && !(shut & SOUTH)) relax(w, side, idx + colStep, level, NORTH);
+  if (pz > 0 && !(shut & NORTH)) relax(w, side, idx - colStep, level, SOUTH);
 };
 
-/** Floods `w.level` from `queue[0..seeds)`, losing `decay` levels per cell. */
-const floodWindow = (w: BlockWindow, queue: Int32Array, seeds: number, decay: number): void => {
-  const q: FloodQueue = { queue, tail: seeds };
-  for (let head = 0; head < q.tail; head += 1) {
-    const idx = queue[head]!;
-    const level = w.level[idx]! - decay;
+/**
+ * Floods `w.level` from the `seeds` cells at the head of `rise`, always from the brighter of the
+ * two queues' heads, so that every cell spreads its final level.
+ */
+const floodWindow = (w: BlockWindow, rise: FloodQueue, side: FloodQueue, seeds: number): void => {
+  const at = (q: FloodQueue): number => (q.head < q.tail ? w.level[q.cells[q.head]!]! : -1);
+  for (let popped = 0; rise.head < rise.tail || side.head < side.tail; popped += 1) {
+    const q = at(rise) >= at(side) ? rise : side;
+    const idx = q.cells[q.head]!;
+    q.head += 1;
     // A source is inside its emitter: its own shape does not hold its light.
-    if (level > 0) relaxNeighbours(w, q, idx, level, head < seeds ? 0 : w.closed[idx]!);
+    relaxNeighbours(w, rise, side, idx, popped < seeds ? 0 : w.closed[idx]!);
   }
 };
 
 /**
- * Floods a dense voxel window with y-contiguous columns. Sources embedded in an emitter spread
- * light; other light passes a face only where the cells on both sides leave it open.
+ * Floods a dense voxel window with y-contiguous columns, `rows` of them to a block of height.
+ * Sources embedded in an emitter spread light; other light passes a face only where the cells on
+ * both sides leave it open. Light loses the same over a metre in every direction.
  */
 export const propagateBlockLight = (
   size: readonly [number, number, number],
   closed: ArrayLike<number>,
   seeds: readonly number[],
   step: number,
+  rows = 1,
 ): Uint8Array => {
   const [sx, height, sz] = size;
   const w: BlockWindow = {
@@ -131,14 +145,23 @@ export const propagateBlockLight = (
     closed,
     level: new Uint8Array(closed.length),
   };
-  const queue = new Int32Array(closed.length);
-  let tail = 0;
+  // Levels are counted in shares of a level, so that a step of one row loses a whole number.
+  const decay = blockDecay(step);
+  const queue = (lost: number): FloodQueue => ({
+    cells: new Int32Array(closed.length),
+    decay: lost,
+    head: 0,
+    tail: 0,
+  });
+  const rise = queue(decay);
+  const side = queue(decay * rows);
   for (const c of seeds) {
-    if (w.level[c] === LEVELS) continue;
-    w.level[c] = LEVELS;
-    queue[tail] = c;
-    tail += 1;
+    if (w.level[c] === LEVELS * rows) continue;
+    w.level[c] = LEVELS * rows;
+    rise.cells[rise.tail] = c;
+    rise.tail += 1;
   }
-  floodWindow(w, queue, tail, blockDecay(step));
+  floodWindow(w, rise, side, rise.tail);
+  if (rows > 1) w.level.forEach((level, c) => (w.level[c] = Math.floor(level / rows)));
   return w.level;
 };

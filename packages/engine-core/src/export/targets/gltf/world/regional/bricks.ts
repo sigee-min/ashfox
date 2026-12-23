@@ -22,6 +22,7 @@ import {
 } from '../../../../../../../library/sdk/spec/voxelGi';
 import { CELL_FLAG } from './types';
 import type { LeafInput, RegionalContext } from './types';
+import { ROWS } from './volume';
 import type { LocalVolume } from './volume';
 
 const LEAF_COVER = 0.65;
@@ -54,7 +55,14 @@ const addBlock = (sum: CellSum, context: RegionalContext, code: number): void =>
   }
 };
 
-/** A column of a box: above the volume is open sky, below it is rock. */
+/**
+ * The row that stands for the block at layer `y` of a column: its lower half, or its upper half
+ * where the lower is air.
+ */
+const rowOf = (volume: LocalVolume, column: number, y: number): number =>
+  column + ROWS * y + (volume.codes[column + ROWS * y] ? 0 : 1);
+
+/** A column of a box of blocks: above the volume is open sky, below it is rock. */
 const addColumn = (
   sum: CellSum,
   volume: LocalVolume,
@@ -64,13 +72,14 @@ const addColumn = (
 ): void => {
   const { height, codes, sky } = volume;
   for (let y = box.y; y < box.y + box.edge; y += 1) {
-    if (y >= height) {
+    if (y >= height / ROWS) {
       sum.seen += 1;
     } else if (y < 0) {
       addBlock(sum, context, 1 + context.layers.rock);
     } else {
-      sum.seen += sky[column + y]! / 255;
-      if (codes[column + y] !== 0) addBlock(sum, context, codes[column + y]!);
+      const row = rowOf(volume, column, y);
+      sum.seen += sky[row]! / 255;
+      if (codes[row] !== 0) addBlock(sum, context, codes[row]!);
     }
   }
 };
@@ -108,7 +117,8 @@ export const buildGiPayload = (
   input: LeafInput,
   context: RegionalContext,
 ): Uint8Array => {
-  const { pad, y0, height } = volume;
+  const { pad } = volume;
+  const [y0, height] = [volume.y0 / ROWS, volume.height / ROWS];
   const edge = input.columns.side / VOXEL_GI_BRICK_CORE;
   const span = input.columns.side * context.blockMeters;
   const low = Math.floor((y0 * context.blockMeters) / span);
@@ -167,7 +177,8 @@ export const buildRayPayload = (
   input: LeafInput,
   context: RegionalContext,
 ): Uint8Array => {
-  const { size, pad, height, y0, codes } = volume;
+  const { size, pad, codes } = volume;
+  const [y0, height] = [volume.y0 / ROWS, volume.height / ROWS];
   const { side } = input.columns;
   const { blockMeters } = context;
   const bricks = new Map<string, VoxelRayBrick & { flags: number }>();
@@ -175,11 +186,11 @@ export const buildRayPayload = (
   const local = (cell: number, brick: number) => cell - brick * VOXEL_RAY_BRICK_SIZE;
   for (let z = 0; z < side; z += 1) {
     for (let x = 0; x < side; x += 1) {
-      const column = ((z + pad) * size + x + pad) * height;
+      const column = ((z + pad) * size + x + pad) * volume.height;
       const [mx, mz] = [metre(input.tx * side + x), metre(input.tz * side + z)];
       const [bx, bz] = [voxelRayBrickCoord(mx), voxelRayBrickCoord(mz)];
       for (let y = 0; y < height; y += 1) {
-        const code = codes[column + y]!;
+        const code = codes[rowOf(volume, column, y)]!;
         if (code === 0) continue;
         const my = metre(y0 + y);
         const by = voxelRayBrickCoord(my);
