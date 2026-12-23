@@ -90,11 +90,14 @@ export const createRegionalTileReader = (source: RegionalSource) => {
   const loader = bridge.createGltfLoader();
   bridge.attachMeshopt(loader);
   loader.manager = manager;
+  // A made material gets a bare stand-in of its name, replaced after the parse: the loader copies
+  // materials for each file, and a copy of the real one would encode the textures it holds.
   loader.register?.((parser) => ({
     name: 'ashfox_regional_materials',
     loadMaterial: (index: number) => {
-      const made = materials.get(parser.json.materials[index].name);
-      return made ? Promise.resolve(made) : null;
+      const { name } = parser.json.materials[index];
+      if (!materials.has(name)) return null;
+      return Promise.resolve(Object.assign(new THREE.MeshStandardMaterial(), { name }));
     },
   }));
 
