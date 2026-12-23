@@ -51,7 +51,7 @@ world beacon_cove {
   populate gulls { in = station; use = colony.gull; count = 4; }
 
   zone anchorage { on = ground; scale = small; density = 0.3; size = (48b, 20b); at = (0b, 38b); frame = terrain; }
-  populate skiffs { in = anchorage; use = colony.boat; count = 4; support = water; }
+  populate skiffs { in = anchorage; use = colony.boat; count = 3; support = water; }
 
   zone west_slopes { on = ground; scale = small; density = 0.3; size = (36b, 140b); at = (-76b, -12b); frame = terrain; }
   populate west_needles { in = west_slopes; use = colony.spindle; count = 24; }

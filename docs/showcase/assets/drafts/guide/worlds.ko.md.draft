@@ -106,7 +106,7 @@ path는 길입니다.
 - `in`: zone입니다.
 - `rank`: `access`, `local`, `central` 가운데 하나입니다. `small` zone에는 `central` path가 없습니다.
 - `from`, `to`: 같은 zone의 path나 plaza입니다. 없으면 플래너가 양 끝을 정합니다.
-- `links`: 반드시 이어져야 하는 path나 plaza입니다.
+- `links`: 반드시 이어져야 하는 path나 plaza입니다. 링크로 생긴 길은 이 `surface`를 씁니다.
 - `surface`: 팩의 surface입니다.
 
 ### plaza
@@ -116,7 +116,7 @@ path는 길입니다.
 - `in`: zone입니다.
 - `size`: 너비와 깊이입니다.
 - `at`, `frame`: 원하는 위치입니다.
-- `tolerance`: 땅에 맞추려고 `at`에서 옮길 수 있는 거리입니다.
+- `tolerance`: 땅에 맞추려고 `at`에서 옮길 수 있는 거리입니다. [tolerance](#tolerance)를 보세요.
 - `links`, `surface`: path와 같습니다.
 
 ### place
@@ -137,9 +137,10 @@ path는 길입니다.
 prop과 actor입니다.
 
 - `use`: prop이나 actor입니다.
-- `along`은 path나 plaza를 따라 놓습니다. `spacing`이나 `count`를 씁니다.
+- `along`은 path나 plaza를 따라 놓습니다. `spacing`이나 `count`를 씁니다. `count`는 고르게 나눕니다.
 - `in`은 zone 안에 놓습니다. `count`나 `density`를 씁니다.
 - `support`: `land`, `shore`, `water` 가운데 하나입니다. 나는 actor에는 적지 않습니다.
+  [배](#배)와 [잔교](#잔교)를 보세요.
 
 ### preview
 
@@ -187,8 +188,8 @@ std 팩은 `std/world/` 아래에 있습니다.
 ```ashfox
   export terrain cove {
     base = 7m; relief = 1m; sea = 4m;
-    top = flats; rock = cliffs; rock_slope = 1; soil_depth = 2m;
-    shore = salt_shore; shore_width = 2b; bed = cliffs;
+    top = flats; rock = cliffs; rock_slope = 1.5; soil_depth = 2m;
+    shore = salt_shore; shore_width = 2b; bed = seabed;
     landform bay { kind = basin; at = (0m, 84m); radius = 100m; delta = 10m; }
     landform west_head { kind = ridge; at = (-58m, 30m); radius = 34m; delta = 8m; }
   }
@@ -196,7 +197,11 @@ std 팩은 `std/world/` 아래에 있습니다.
 
 `basin`은 땅을 낮추고 `ridge`는 높입니다. `sea`보다 낮은 땅은 물에 잠깁니다.
 `retain_water = false`는 분지의 물을 빼 냅니다.
-여기서 `flats`, `cliffs`, `salt_shore`는 같은 팩의 surface입니다.
+여기서 `flats`, `cliffs`, `salt_shore`, `seabed`는 같은 팩의 surface입니다.
+
+- `top`은 지표이고, 그 아래에 `soil`과 `rock`이 있습니다.
+- `shore`는 물에서 `shore_width` 안의 땅이고, `bed`는 물 밑의 땅입니다.
+- 옆 칸과 `rock_slope` 블록 이상 차이 나는 마른 땅은 `rock`입니다.
 
 ### surface
 
@@ -236,6 +241,157 @@ design은 모델에 행동을 줍니다. `resident`는 사람이고 `animal`은 
 
 rule은 적은 조건이 모두 맞는 곳에서 소리를 냅니다.
 
+## 배가 있는 물가
+
+두 번째 월드에는 부두 길, 잔교, 뗏목, 꽃이 있습니다. 파일 네 개가 필요합니다.
+
+`assets/worlds/landing.ashfox`는 월드입니다.
+
+```ashfox
+ashfox 1
+world landing {
+  import "std/world/surface/paths" as paths;
+  import "../module/boats.ashfox" as boats;
+  seed = 7;
+  block = 1m;
+
+  terrain ground { preset = boats.coast; size = (256m, 256m); }
+  zone town { on = ground; scale = medium; density = 0.5; size = (80b, 48b); at = (4b, 14b); frame = terrain; }
+  plaza west { in = town; size = (7b, 7b); at = (-18b, 22b); frame = terrain; tolerance = 8b; surface = paths.stone_quay; }
+  plaza east { in = town; size = (7b, 7b); at = (26b, 22b); frame = terrain; tolerance = 8b; surface = paths.stone_quay; }
+  path quay { in = town; rank = central; from = west; to = east; surface = paths.stone_quay; }
+  populate pier { along = quay; use = boats.pier; count = 1; support = shore; }
+  populate rafts { along = quay; use = boats.raft; spacing = 9b; support = water; }
+
+  preview map { camera = top; size = (1024, 1024); }
+}
+```
+
+`assets/module/boats.ashfox`는 자체 지형을 가진 팩입니다.
+
+```ashfox
+ashfox 1
+module boats {
+  import "std/world/surface/terrain" as natural;
+  import "std/world/prop/countryside" as plants;
+
+  export prop pier = "../structures/pier.ashfox";
+  export prop raft = "../structures/raft.ashfox";
+
+  export surface lawn {
+    layer grass { block = natural.GrassTopSurface; weight = 1; }
+    decoration { use = plants.flowers; density = 0.03; }
+  }
+  export surface sand {
+    layer sand { block = natural.BeachSandSurface; weight = 1; }
+  }
+  export terrain coast {
+    base = 6m; relief = 1m; sea = 4m;
+    top = lawn; soil = sand; soil_depth = 1.5m; rock = sand; rock_slope = 1; shore = sand; shore_width = 3b; bed = sand;
+    landform bay { kind = basin; at = (0m, 170m); radius = 180m; delta = 16m; }
+    // Small basins along the shore: deep water right at the quay.
+    landform berth_1 { kind = basin; at = (-12m, 27m); radius = 9m; delta = 3m; }
+    landform berth_2 { kind = basin; at = (-4m, 27m); radius = 9m; delta = 3m; }
+    landform berth_3 { kind = basin; at = (4m, 27m); radius = 9m; delta = 3m; }
+    landform berth_4 { kind = basin; at = (12m, 27m); radius = 9m; delta = 3m; }
+    landform berth_5 { kind = basin; at = (20m, 27m); radius = 9m; delta = 3m; }
+  }
+}
+```
+
+`assets/structures/raft.ashfox`는 물에 뜹니다. `assets/structures/pier.ashfox`는 물가에서 뻗어 나갑니다.
+
+```ashfox
+ashfox 1
+// y = 0 is the water line: the lower layer is under water.
+structure raft {
+  import "std/structure/block/solids" as solids;
+  size = (3b, 2b, 5b);
+  origin_y = -1b;
+  palette { log = solids.block_spruce_planks; deck = solids.block_oak_planks; cask = solids.block_barrel; }
+  box { from = (0b, -1b, 0b); to = (2b, -1b, 4b); block = log; }
+  box { from = (0b, 0b, 0b); to = (2b, 0b, 4b); block = deck; }
+  set { at = (1b, 1b, 2b); block = cask; }
+}
+```
+
+```ashfox
+ashfox 1
+// The landward end is at low z. The deck at y = 0 lies level with the bank.
+structure pier {
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/trees" as trees;
+  size = (3b, 2b, 12b);
+  origin_y = -3b;
+  palette { deck = solids.block_spruce_planks; pile = trees.block_dark_oak_log(axis = y); }
+  box { from = (0b, 0b, 0b); to = (2b, 0b, 11b); block = deck; }
+  box { from = (0b, -3b, 6b); to = (0b, -1b, 6b); block = pile; }
+  box { from = (2b, -3b, 6b); to = (2b, -1b, 6b); block = pile; }
+  box { from = (0b, -3b, 11b); to = (0b, 1b, 11b); block = pile; }
+  box { from = (2b, -3b, 11b); to = (2b, 1b, 11b); block = pile; }
+}
+```
+
+돌 부두 옆에 잔교 하나와 뗏목 세 척이 보이고, 풀밭에 꽃이 핍니다.
+
+### tolerance
+
+plaza에는 평평한 마른 땅이 필요합니다. `at`은 원하는 가운데 위치입니다.
+`tolerance`는 플래너가 옮겨도 되는 거리이며, 맞는 자리 가운데 가장 가까운 곳을 고릅니다.
+
+- `tolerance`가 없으면 plaza는 정확히 `at`에 서고, 맞지 않으면 `plaza_unfit`으로 실패합니다.
+- `tolerance`가 모자라면 메시지가 필요한 거리를 알려 줍니다.
+
+`plaza east`를 `at = (26b, 30b); tolerance = 3b;`로 바꿔 물속에 두면 이렇게 실패합니다.
+
+```text
+plaza_no_room (needs a tolerance of 8 blocks, has 3)
+```
+
+### 배
+
+```ashfox
+  populate rafts { along = quay; use = boats.raft; spacing = 9b; support = water; }
+```
+
+- 소스의 y = 0이 수면입니다. 그 아래가 흘수이며, 선체 밑의 물은 그만큼 깊어야 합니다.
+- 돌출부를 포함한 선체 전체가 높이가 같은 물 위에 놓이고, 둘레에 빈 칸이 하나 있습니다.
+- 소스의 모든 부분은 서로 닿아 있어야 합니다.
+- `along`은 `spacing` 간격마다 가까운 물가 옆에 한 칸 띄워 배를 댑니다. 자리가 없는 간격은 건너뜁니다.
+- `count`는 반드시 채워야 하며, 못 채우면 실패합니다: `Only 4 of 9 "rafts" fit.`
+- `in`으로 zone에 놓으면 그 안의 맞는 곳에 띄웁니다. 정박한 배에 씁니다.
+
+배가 놓이지 않으면 물이 얕은 것입니다. `berth` 분지처럼 지형에서 깊게 만듭니다.
+
+### 잔교
+
+```ashfox
+  populate pier { along = quay; use = boats.pier; count = 1; support = shore; }
+```
+
+물가에 놓는 prop이 y = 0보다 한 블록 이상 아래까지 내려가면 물 위로 뻗어 나갑니다.
+
+- y = 0이 수면입니다. 거기에 상판을 두면 수면보다 한 블록 높은 물가와 높이가 같습니다.
+- 소스의 뒤쪽이 뭍 쪽 끝입니다. structure 파일에서 뒤쪽은 z가 작은 쪽입니다.
+- 길이의 절반까지만 뭍 위에 놓입니다.
+- 배는 잔교에서 한 칸을 띄웁니다.
+
+`support = shore`인 `place` 블록은 다릅니다. 건물을 일부가 물 위에 오게 세우며,
+그 structure의 y = 0은 대지의 땅입니다.
+
+### decoration
+
+```ashfox
+  export surface lawn {
+    layer grass { block = natural.GrassTopSurface; weight = 1; }
+    decoration { use = plants.flowers; density = 0.03; }
+  }
+```
+
+surface는 작은 prop 하나를 함께 둘 수 있습니다. 그 surface의 마른 빈 땅에 자라며,
+포장, 대지, 다른 사물 위에는 놓이지 않습니다. `density`는 그런 칸 가운데의 비율입니다.
+prop은 모델 파일이어야 하고, 수관 없이 한 칸에 들어가야 합니다.
+
 ## 세 가지 월드
 
 ### std 팩으로 만든 시장 마을
@@ -245,8 +401,8 @@ rule은 적은 조건이 모두 맞는 곳에서 소리를 냅니다.
 ```ashfox
   plaza market { in = town; size = (15b, 11b); at = (22b, 12b); frame = terrain; tolerance = 6b; surface = paths.stone_quay; links = [quay]; }
   path quay { in = town; rank = central; from = west_end; to = east_end; surface = paths.stone_quay; }
-  place jetties { in = town; use = harbor.jetty; count = 2; support = shore; connect = none; front = quay; }
-  populate skiffs { along = quay; use = harbor.skiff; spacing = 10b; support = water; }
+  populate piers { along = quay; use = harbor.jetty; count = 1; support = shore; }
+  populate skiffs { along = quay; use = harbor.skiff; spacing = 8b; support = water; }
 ```
 
 ### 자체 팩을 가진 염전
@@ -257,6 +413,7 @@ rule은 적은 조건이 모두 맞는 곳에서 소리를 냅니다.
   path pan_road { in = station; rank = local; from = yard; to = pan_end; surface = colony.track; }
   place pans { in = station; use = [colony.brine_pan, colony.salt_pan]; count = 3; front = pan_road; connect = none; }
   place pump { in = station; use = colony.pump; count = 1; front = quay; support = shore; connect = none; }
+  populate moored { along = quay; use = colony.boat; spacing = 8b; support = water; }
 ```
 
 ### std 팩을 쓰지 않는 얼음 보급소
@@ -275,7 +432,11 @@ std는 언어의 일부가 아니라 팩 모음입니다.
 
 | 메시지 | 해 볼 것 |
 | --- | --- |
-| `plaza_unfit` | plaza를 더 평평한 곳으로 옮기거나 `tolerance`를 늘립니다. |
-| `unsatisfied_lot` | `count`를 줄이거나 `front`를 빼거나 zone을 넓힙니다. |
-| `world.no-room` | 해당 populate의 `count`를 줄입니다. |
+| `plaza_unfit` | plaza를 평평한 마른 땅으로 옮기거나 `tolerance`를 줍니다. |
+| `plaza_no_room` | 메시지에 나온 값까지 `tolerance`를 늘리거나 `at`을 옮깁니다. |
+| `no_non_overlapping_lot` | `count`를 줄이거나 `front`를 빼거나 zone을 넓힙니다. |
+| `no_legal_route` | 길의 양 끝을 옮깁니다. 가는 길이 너무 가파르거나 물에 잠겨 있습니다. |
+| `world.no-room` | `count`를 줄이거나 자리를 만듭니다. 배라면 물을 깊게 합니다. |
+| `world.unfit-hull` | 배의 부분들을 잇고, 수면에 닿게 합니다. |
+| `world.decoration-too-large` | 한 칸에 들어가는 prop을 씁니다. |
 | `world.no-front-port` | 구조물에 문을 두고 그 앞에 땅을 만듭니다. |

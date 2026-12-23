@@ -1,0 +1,32 @@
+ashfox 1
+// Frozen stalks that stick out of the snow on one cell.
+model dry_reed {
+  traits { tags = [flora, grass]; }
+  resource ReedRig : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton ReedSkel : ReedRig { bind root { parent_origin = (0u, 0u, 0u); } }
+  style stalk { fill = straw; grain = soft; roughness = 0.9; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  surface ReedPaint {
+    material opaque { edge_wear = 0; }
+    texture stalks {
+      density = 2; background = straw; background_alpha = 255;
+      palette { straw = ramp(#8a7758, warm); }
+      chart stalk_1x6x1 : stalk {}
+      chart stalk_1x4x1 : stalk {}
+    }
+  }
+  component Reed {
+    requires rig frame : ReedRig;
+    requires surface paint : ReedPaint;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube a { at = (-2u, 0u, 0u); size = (1u, 6u, 1u); surface = paint.stalk_1x6x1; }
+        cube b { at = (0u, 0u, -2u); size = (1u, 4u, 1u); surface = paint.stalk_1x4x1; }
+        cube c { at = (1u, 0u, 1u); size = (1u, 4u, 1u); surface = paint.stalk_1x4x1; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = ReedSkel;
+  use clump : Reed { frame = ReedRig; paint = ReedPaint; }
+}

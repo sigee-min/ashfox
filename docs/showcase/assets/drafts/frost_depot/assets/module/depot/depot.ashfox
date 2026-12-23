@@ -6,8 +6,12 @@ module depot {
   // Snow and gravel, sand and planks, metal plates.
   export surface snow_gravel {
     patch = 4b;
-    layer snow { block = m.depot_drift; weight = 14; edge = 1; }
+    layer snow { block = m.depot_drift; weight = 30; edge = 1; }
     layer gravel { block = m.depot_shingle; weight = 1; edge = 1; }
+    decoration { use = reed; density = 0.012; }
+  }
+  export surface mere_bed {
+    layer ice { block = m.depot_ice; weight = 1; edge = 1; }
   }
   export surface scree {
     patch = 2b;
@@ -26,14 +30,14 @@ module depot {
   }
   export surface plate_yard {
     patch = 3b;
-    layer plates { block = m.depot_plating; weight = 7; edge = 1; }
-    layer rust { block = m.depot_oxide; weight = 1; edge = 4; }
+    layer plates { block = m.depot_plating; weight = 10; edge = 3; }
+    layer rust { block = m.depot_oxide; weight = 0; edge = 1; }
   }
 
   export terrain tundra {
     base = 6m; relief = 1m; sea = 4m;
     top = snow_gravel; rock = scree; rock_slope = 1; soil_depth = 1.5m;
-    shore = gravel_bank; shore_width = 2b; bed = gravel_bank;
+    shore = gravel_bank; shore_width = 2b; bed = mere_bed;
     landform mere { kind = basin; at = (0m, 52m); radius = 44m; delta = 7m; }
     landform ridge { kind = ridge; at = (-36m, -52m); radius = 36m; delta = 9m; }
     landform knoll { kind = ridge; at = (48m, -30m); radius = 22m; delta = 8m; }
@@ -49,6 +53,7 @@ module depot {
   export structure sledge = "../../structures/sledge.ashfox";
   export structure hoist = "../../structures/ice_hoist.ashfox";
 
+  export prop reed = "../../models/dry_reed.ashfox";
   export prop fir = "../../structures/snow_fir.ashfox";
   export prop lamp = "../../structures/pole_lamp.ashfox";
   export prop stores = "../../structures/stores.ashfox";

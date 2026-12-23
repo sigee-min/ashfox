@@ -8,13 +8,27 @@ module colony {
   import "../../models/air_tank.ashfox" as air_tank;
   import "../../models/harbor_pilot.ashfox" as harbor_pilot;
   import "../../models/harbor_medic.ashfox" as harbor_medic;
-  import "../../models/dock_skiff.ashfox" as dock_skiff;
   import "../../models/gull_drone.ashfox" as gull_drone;
 
-  // Rust rock, plated cliffs and a pale shore.
+  export design drift_ink : surface_texture {
+    size = 128px; seed = 71; relief = 0.03;
+    ramp = [#602942, #9d4b43, #d9855a];
+    layers = [{ kernel = fbm; scale = 19; octaves = 3; amount = 0.7; }];
+    roughness = { base = 0.9; from_height = -0.1; };
+  }
+  export design drift_surface : surface {
+    tiles = [cove_drift]; texture = drift_ink; material = soil; variation = rot4;
+    flags = { natural = true; };
+  }
+
+  // Rust flats with darker drifts and needles of salt, plated cliffs and a pale shore.
   export surface flats {
-    patch = 4b;
-    layer rust { block = rock.basalt_surface; weight = 30; edge = 1; }
+    patch = 5b;
+    layer rust { block = rock.basalt_surface; weight = 4; edge = 1; }
+    layer drift { block = drift_surface; weight = 1; edge = 1; }
+    decoration { use = sprig; density = 0.012; }
+  }
+  export surface seabed {
     layer plate { block = ground.cobalt_surface; weight = 1; edge = 1; }
   }
   export surface cliffs {
@@ -30,24 +44,26 @@ module colony {
 
   export terrain cove {
     base = 7m; relief = 1m; sea = 4m;
-    top = flats; rock = cliffs; rock_slope = 1; soil_depth = 2m;
-    shore = salt_shore; shore_width = 2b; bed = cliffs;
+    top = flats; rock = cliffs; rock_slope = 1.5; soil_depth = 2m;
+    shore = salt_shore; shore_width = 2b; bed = seabed;
     landform bay { kind = basin; at = (0m, 84m); radius = 100m; delta = 10m; }
+    // A dredged channel by the quay: barges lie close to it.
+    landform dredge_west { kind = basin; at = (-20m, 27m); radius = 10m; delta = 3m; }
+    landform dredge_inner { kind = basin; at = (-12m, 27m); radius = 10m; delta = 3m; }
+    landform dredge_middle { kind = basin; at = (-4m, 27m); radius = 10m; delta = 3m; }
+    landform dredge_east { kind = basin; at = (20m, 27m); radius = 10m; delta = 3m; }
     landform west_head { kind = ridge; at = (-58m, 30m); radius = 34m; delta = 8m; }
     landform east_head { kind = ridge; at = (58m, 28m); radius = 32m; delta = 9m; }
     landform north_ridge { kind = ridge; at = (0m, -96m); radius = 60m; delta = 9m; }
-    landform crag { kind = ridge; at = (64m, -56m); radius = 24m; delta = 14m; }
+    landform crag { kind = ridge; at = (64m, -56m); radius = 22m; delta = 22m; }
   }
 
+  // Pale plates for the squares, dark plates for the roads.
   export surface deck {
-    patch = 3b;
-    layer pearl { block = ground.pearl_surface; weight = 7; edge = 2; }
-    layer cobalt { block = ground.cobalt_surface; weight = 1; edge = 6; }
+    layer pearl { block = ground.pearl_surface; weight = 1; edge = 1; }
   }
   export surface track {
-    patch = 3b;
-    layer pearl { block = ground.pearl_surface; weight = 4; edge = 1; }
-    layer cobalt { block = ground.cobalt_surface; weight = 1; edge = 8; }
+    layer cobalt { block = ground.cobalt_surface; weight = 1; edge = 1; }
   }
 
   export structure hall = "../../structures/beacon_hall.ashfox";
@@ -65,7 +81,8 @@ module colony {
   export prop lamp = "../../structures/yard_lamp.ashfox";
   export prop heap = "../../structures/salt_heap.ashfox";
   export prop tank = "../../models/air_tank.ashfox";
-  export prop boat = "../../models/dock_skiff.ashfox";
+  export prop boat = "../../structures/salt_barge.ashfox";
+  export prop sprig = "../../models/salt_sprig.ashfox";
   export prop spindle = "../../structures/trees/salt_spindle.ashfox";
 
   export design pilot : resident { model = harbor_pilot; trade = navigator; }

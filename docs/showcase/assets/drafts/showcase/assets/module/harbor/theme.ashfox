@@ -11,12 +11,12 @@ module harbor {
   export structure warehouse = "../../structures/harbor/harbor_warehouse.ashfox";
   export structure watchhall = "../../structures/harbor/port_watchhall.ashfox";
   export structure lighthouse = "../../structures/harbor/harbor_lighthouse.ashfox";
-  export structure jetty = "../../structures/harbor/quay_jetty.ashfox";
 
   export structure stall_red = "../../structures/harbor/market_stall_red.ashfox";
   export structure stall_gold = "../../structures/harbor/market_stall_gold.ashfox";
   export prop skiff = "../../structures/harbor/sea_skiff.ashfox";
   export prop brig = "../../structures/harbor/trade_brig.ashfox";
+  export prop jetty = "../../structures/harbor/quay_jetty.ashfox";
   export prop orchard = "../../structures/harbor/harbor_orchard_tree.ashfox";
   export prop maple = "../../structures/harbor/harbor_blossom_maple.ashfox";
 

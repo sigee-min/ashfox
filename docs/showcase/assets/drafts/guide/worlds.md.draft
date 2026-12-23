@@ -106,7 +106,7 @@ A path is a street.
 - `in`: the zone.
 - `rank`: `access`, `local` or `central`. A `small` zone has no `central` path.
 - `from`, `to`: a path or plaza of the zone. Without them the planner chooses the ends.
-- `links`: paths or plazas that must connect.
+- `links`: paths or plazas that must connect. The street of a link takes this `surface`.
 - `surface`: a surface from a pack.
 
 ### plaza
@@ -116,7 +116,7 @@ A square. It needs level dry ground.
 - `in`: the zone.
 - `size`: width and depth.
 - `at`, `frame`: where it should be.
-- `tolerance`: how far it may move from `at` to fit the ground.
+- `tolerance`: how far it may move from `at` to fit the ground. See [Tolerance](#tolerance).
 - `links`, `surface`: as for a path.
 
 ### place
@@ -137,9 +137,10 @@ A door needs ground in front of it. Give the structure a floor or a step outside
 Props and actors.
 
 - `use`: a prop or an actor.
-- `along` a path or plaza, with `spacing` or `count`.
+- `along` a path or plaza, with `spacing` or `count`. A `count` is spread evenly over it.
 - `in` a zone, with `count` or `density`.
 - `support`: `land`, `shore` or `water`. Leave it out for a flying actor.
+  See [Boats](#boats) and [Piers](#piers).
 
 ### preview
 
@@ -187,8 +188,8 @@ The std packs are under `std/world/`.
 ```ashfox
   export terrain cove {
     base = 7m; relief = 1m; sea = 4m;
-    top = flats; rock = cliffs; rock_slope = 1; soil_depth = 2m;
-    shore = salt_shore; shore_width = 2b; bed = cliffs;
+    top = flats; rock = cliffs; rock_slope = 1.5; soil_depth = 2m;
+    shore = salt_shore; shore_width = 2b; bed = seabed;
     landform bay { kind = basin; at = (0m, 84m); radius = 100m; delta = 10m; }
     landform west_head { kind = ridge; at = (-58m, 30m); radius = 34m; delta = 8m; }
   }
@@ -196,7 +197,11 @@ The std packs are under `std/world/`.
 
 A `basin` lowers the ground. A `ridge` raises it. Ground below `sea` is under water.
 `retain_water = false` lets a basin drain.
-Here `flats`, `cliffs` and `salt_shore` are surfaces of the same pack.
+Here `flats`, `cliffs`, `salt_shore` and `seabed` are surfaces of the same pack.
+
+- `top` is the ground, `soil` and `rock` lie under it.
+- `shore` is the ground within `shore_width` of water. `bed` is the ground under water.
+- Dry ground that steps `rock_slope` blocks or more to the next cell is `rock`.
 
 ### surface
 
@@ -236,6 +241,159 @@ A design gives a model its behavior. `resident` is a person, `animal` is an anim
 
 A rule plays where all of its conditions hold.
 
+## A shore with boats
+
+This second world has a quay, a pier, rafts and flowers. It needs four files.
+
+`assets/worlds/landing.ashfox` is the world.
+
+```ashfox
+ashfox 1
+world landing {
+  import "std/world/surface/paths" as paths;
+  import "../module/boats.ashfox" as boats;
+  seed = 7;
+  block = 1m;
+
+  terrain ground { preset = boats.coast; size = (256m, 256m); }
+  zone town { on = ground; scale = medium; density = 0.5; size = (80b, 48b); at = (4b, 14b); frame = terrain; }
+  plaza west { in = town; size = (7b, 7b); at = (-18b, 22b); frame = terrain; tolerance = 8b; surface = paths.stone_quay; }
+  plaza east { in = town; size = (7b, 7b); at = (26b, 22b); frame = terrain; tolerance = 8b; surface = paths.stone_quay; }
+  path quay { in = town; rank = central; from = west; to = east; surface = paths.stone_quay; }
+  populate pier { along = quay; use = boats.pier; count = 1; support = shore; }
+  populate rafts { along = quay; use = boats.raft; spacing = 9b; support = water; }
+
+  preview map { camera = top; size = (1024, 1024); }
+}
+```
+
+`assets/module/boats.ashfox` is its pack, with a terrain of its own.
+
+```ashfox
+ashfox 1
+module boats {
+  import "std/world/surface/terrain" as natural;
+  import "std/world/prop/countryside" as plants;
+
+  export prop pier = "../structures/pier.ashfox";
+  export prop raft = "../structures/raft.ashfox";
+
+  export surface lawn {
+    layer grass { block = natural.GrassTopSurface; weight = 1; }
+    decoration { use = plants.flowers; density = 0.03; }
+  }
+  export surface sand {
+    layer sand { block = natural.BeachSandSurface; weight = 1; }
+  }
+  export terrain coast {
+    base = 6m; relief = 1m; sea = 4m;
+    top = lawn; soil = sand; soil_depth = 1.5m; rock = sand; rock_slope = 1; shore = sand; shore_width = 3b; bed = sand;
+    landform bay { kind = basin; at = (0m, 170m); radius = 180m; delta = 16m; }
+    // Small basins along the shore: deep water right at the quay.
+    landform berth_1 { kind = basin; at = (-12m, 27m); radius = 9m; delta = 3m; }
+    landform berth_2 { kind = basin; at = (-4m, 27m); radius = 9m; delta = 3m; }
+    landform berth_3 { kind = basin; at = (4m, 27m); radius = 9m; delta = 3m; }
+    landform berth_4 { kind = basin; at = (12m, 27m); radius = 9m; delta = 3m; }
+    landform berth_5 { kind = basin; at = (20m, 27m); radius = 9m; delta = 3m; }
+  }
+}
+```
+
+`assets/structures/raft.ashfox` floats. `assets/structures/pier.ashfox` is built out from the bank.
+
+```ashfox
+ashfox 1
+// y = 0 is the water line: the lower layer is under water.
+structure raft {
+  import "std/structure/block/solids" as solids;
+  size = (3b, 2b, 5b);
+  origin_y = -1b;
+  palette { log = solids.block_spruce_planks; deck = solids.block_oak_planks; cask = solids.block_barrel; }
+  box { from = (0b, -1b, 0b); to = (2b, -1b, 4b); block = log; }
+  box { from = (0b, 0b, 0b); to = (2b, 0b, 4b); block = deck; }
+  set { at = (1b, 1b, 2b); block = cask; }
+}
+```
+
+```ashfox
+ashfox 1
+// The landward end is at low z. The deck at y = 0 lies level with the bank.
+structure pier {
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/trees" as trees;
+  size = (3b, 2b, 12b);
+  origin_y = -3b;
+  palette { deck = solids.block_spruce_planks; pile = trees.block_dark_oak_log(axis = y); }
+  box { from = (0b, 0b, 0b); to = (2b, 0b, 11b); block = deck; }
+  box { from = (0b, -3b, 6b); to = (0b, -1b, 6b); block = pile; }
+  box { from = (2b, -3b, 6b); to = (2b, -1b, 6b); block = pile; }
+  box { from = (0b, -3b, 11b); to = (0b, 1b, 11b); block = pile; }
+  box { from = (2b, -3b, 11b); to = (2b, 1b, 11b); block = pile; }
+}
+```
+
+You see a stone quay with a pier and three rafts beside it, and flowers on the grass.
+
+### Tolerance
+
+A plaza needs level dry ground. `at` says where you want its middle.
+`tolerance` says how far the planner may move it: it takes the nearest site that fits.
+
+- Without `tolerance` the plaza stands exactly at `at`, or the plan fails with `plaza_unfit`.
+- If `tolerance` is too small, the message names the distance that is needed.
+
+Move `plaza east` into the water with `at = (26b, 30b); tolerance = 3b;` and the plan fails:
+
+```text
+plaza_no_room (needs a tolerance of 8 blocks, has 3)
+```
+
+### Boats
+
+```ashfox
+  populate rafts { along = quay; use = boats.raft; spacing = 9b; support = water; }
+```
+
+- y = 0 of the source is the water line. What lies below it is the draft.
+  The water under the hull must be that deep.
+- The whole hull, overhangs included, lies on water of one level with a free cell around it.
+- All parts of the source must touch each other.
+- `along` lays a boat beside the bank, one free cell off, near each `spacing` step.
+  A step with no room is left out.
+- `count` must be met, or the plan fails: `Only 4 of 9 "rafts" fit.`
+- `in` a zone lays boats anywhere in it that fits, for boats at anchor.
+
+If boats do not fit, the water is too shallow. Deepen it in the terrain, as the `berth` basins do.
+
+### Piers
+
+```ashfox
+  populate pier { along = quay; use = boats.pier; count = 1; support = shore; }
+```
+
+A prop on the shore that reaches a block or more below y = 0 is built out over the water.
+
+- y = 0 is the water line. A deck there lies level with a bank one block above the water.
+- The back of the source is its landward end. In a structure file the back is low z.
+- At most half of its length lies over land.
+- Boats keep a free cell from it.
+
+A `place` block with `support = shore` is different: it puts a building partly over water,
+and y = 0 of that structure is the ground of its lot.
+
+### Decoration
+
+```ashfox
+  export surface lawn {
+    layer grass { block = natural.GrassTopSurface; weight = 1; }
+    decoration { use = plants.flowers; density = 0.03; }
+  }
+```
+
+A surface can carry one small prop. It grows on dry open ground of that surface,
+not on paving, lots or other things. `density` is the share of those cells.
+The prop needs a model file, and it must fit into one cell without a crown.
+
 ## Three worlds
 
 ### A market town from std packs
@@ -245,8 +403,8 @@ A rule plays where all of its conditions hold.
 ```ashfox
   plaza market { in = town; size = (15b, 11b); at = (22b, 12b); frame = terrain; tolerance = 6b; surface = paths.stone_quay; links = [quay]; }
   path quay { in = town; rank = central; from = west_end; to = east_end; surface = paths.stone_quay; }
-  place jetties { in = town; use = harbor.jetty; count = 2; support = shore; connect = none; front = quay; }
-  populate skiffs { along = quay; use = harbor.skiff; spacing = 10b; support = water; }
+  populate piers { along = quay; use = harbor.jetty; count = 1; support = shore; }
+  populate skiffs { along = quay; use = harbor.skiff; spacing = 8b; support = water; }
 ```
 
 ### A salt works with its own pack
@@ -257,6 +415,7 @@ A rule plays where all of its conditions hold.
   path pan_road { in = station; rank = local; from = yard; to = pan_end; surface = colony.track; }
   place pans { in = station; use = [colony.brine_pan, colony.salt_pan]; count = 3; front = pan_road; connect = none; }
   place pump { in = station; use = colony.pump; count = 1; front = quay; support = shore; connect = none; }
+  populate moored { along = quay; use = colony.boat; spacing = 8b; support = water; }
 ```
 
 ### An ice depot that shares no pack with std
@@ -275,7 +434,11 @@ Structures are never dropped. The message names the block that does not fit.
 
 | Message | Try |
 | --- | --- |
-| `plaza_unfit` | Move the plaza to flatter ground, or raise `tolerance`. |
-| `unsatisfied_lot` | Lower `count`, leave out `front`, or make the zone larger. |
-| `world.no-room` | Lower the `count` of the populate block. |
+| `plaza_unfit` | Move the plaza to flat dry ground, or give it `tolerance`. |
+| `plaza_no_room` | Raise `tolerance` to the number in the message, or move `at`. |
+| `no_non_overlapping_lot` | Lower `count`, leave out `front`, or make the zone larger. |
+| `no_legal_route` | Move the ends of the path: the way is too steep or under water. |
+| `world.no-room` | Lower the `count`, or make room. For boats, deepen the water. |
+| `world.unfit-hull` | Join the parts of the boat, and let it reach the water line. |
+| `world.decoration-too-large` | Use a prop that fits into one cell. |
 | `world.no-front-port` | Give the structure a door with ground in front of it. |

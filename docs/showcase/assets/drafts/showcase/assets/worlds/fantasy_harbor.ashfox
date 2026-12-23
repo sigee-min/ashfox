@@ -1,5 +1,6 @@
 ashfox 1
-// A market town on a green coast: a stone quay with jetties, a street up the hill and a lighthouse.
+// A market town on a green coast: a stone quay with a loading pier, a street up the hill and a
+// lighthouse.
 world fantasy_harbor {
   import "std/world/terrain/landscapes" as land;
   import "std/world/surface/paths" as paths;
@@ -34,15 +35,16 @@ world fantasy_harbor {
   place hill_homes { in = town; use = [harbor.red, harbor.blue, harbor.terra]; count = 8; front = hill_street; }
   place mill_homes { in = town; use = [harbor.terra, harbor.red]; count = 4; front = mill_lane; }
   place beacon { in = town; use = harbor.lighthouse; count = 1; front = cape; }
-  place jetties { in = town; use = harbor.jetty; count = 2; support = shore; connect = none; front = quay; }
 
+  populate piers { along = quay; use = harbor.jetty; count = 1; support = shore; }
+  populate quay_cargo { along = quay; use = country.crate; spacing = 13b; }
   populate quay_lamps { along = quay; use = country.lantern; spacing = 11b; }
   populate hill_lamps { along = hill_street; use = country.lantern; spacing = 12b; }
   populate cape_lamps { along = cape_road; use = country.lantern; spacing = 12b; }
   populate market_crates { along = market; use = country.crate; spacing = 7b; }
   populate market_sacks { along = market; use = country.sacks; spacing = 7b; }
   populate benches { along = market; use = country.bench; spacing = 9b; }
-  populate skiffs { along = quay; use = harbor.skiff; spacing = 10b; support = water; }
+  populate skiffs { along = quay; use = harbor.skiff; spacing = 8b; support = water; }
   populate crates { in = town; use = country.crate; count = 10; support = shore; }
   populate barrels { in = town; use = country.barrel; count = 10; }
   populate sacks { in = town; use = country.sacks; count = 6; }
