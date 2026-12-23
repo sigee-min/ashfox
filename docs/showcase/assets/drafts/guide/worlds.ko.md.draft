@@ -155,7 +155,8 @@ prop과 actor입니다.
 ## 팩
 
 팩은 정의마다 이름을 붙여 내보내는 모듈입니다.
-참조는 `별칭.이름`으로 적습니다. 팩 안에서도 같습니다.
+월드는 참조를 `별칭.이름`으로 적습니다.
+팩 안에서 `별칭.이름`은 가져온 것이고, 이름만 적으면 같은 팩의 것입니다: `top = meadow;`.
 
 | 내보내기 | 내용 | 쓰는 곳 |
 | --- | --- | --- |
@@ -173,7 +174,7 @@ std 팩은 `std/world/` 아래에 있습니다.
 
 | 팩 | 내보내기 |
 | --- | --- |
-| `terrain/landscapes` | `green_coast`, `open_plain` |
+| `terrain/landscapes` | `green_coast`, `open_plain`, `meadow`, `earth`, `rock`, `beach`, `pebble_bed` |
 | `surface/paths` | `country_lane`, `paved_street`, `stone_quay` |
 | `prop/countryside` | `lantern`, `bench`, `crate`, `barrel`, `sacks`, `boulder`, `flowers`, `tuft`, `oak`, `birch`, `fruit_tree`, `pine`, `spruce` |
 | `actor/folk` | `villager`, `sheep`, `seabirds` |
@@ -186,8 +187,8 @@ std 팩은 `std/world/` 아래에 있습니다.
 ```ashfox
   export terrain cove {
     base = 7m; relief = 1m; sea = 4m;
-    top = shore.flats; rock = shore.cliffs; rock_slope = 1; soil_depth = 2m;
-    shore = shore.salt_shore; shore_width = 2b; bed = shore.cliffs;
+    top = flats; rock = cliffs; rock_slope = 1; soil_depth = 2m;
+    shore = salt_shore; shore_width = 2b; bed = cliffs;
     landform bay { kind = basin; at = (0m, 84m); radius = 100m; delta = 10m; }
     landform west_head { kind = ridge; at = (-58m, 30m); radius = 34m; delta = 8m; }
   }
@@ -195,7 +196,7 @@ std 팩은 `std/world/` 아래에 있습니다.
 
 `basin`은 땅을 낮추고 `ridge`는 높입니다. `sea`보다 낮은 땅은 물에 잠깁니다.
 `retain_water = false`는 분지의 물을 빼 냅니다.
-지형이 쓰는 surface는 같은 모듈이 아니라 가져온 모듈에 둡니다.
+여기서 `flats`, `cliffs`, `salt_shore`는 같은 팩의 surface입니다.
 
 ### surface
 
@@ -264,7 +265,7 @@ rule은 적은 조건이 모두 맞는 곳에서 소리를 냅니다.
 std는 언어의 일부가 아니라 팩 모음입니다.
 
 ```ashfox
-  path haul_road { in = camp; rank = local; from = yard; to = pad; surface = ground.scree; }
+  path haul_road { in = camp; rank = local; from = yard; to = pad; surface = depot.scree; }
   place sledges { in = camp; use = depot.sledge; count = 3; front = haul_road; connect = none; }
 ```
 

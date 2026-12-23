@@ -155,7 +155,8 @@ A named view for pictures. It does not change the world.
 ## Packs
 
 A pack is a module with one named export per definition.
-Write a reference as `alias.name`. This holds inside a pack too.
+A world writes a reference as `alias.name`.
+Inside a pack, `alias.name` is from an import and a bare name is from the same pack: `top = meadow;`.
 
 | Export | What it is | Used by |
 | --- | --- | --- |
@@ -173,7 +174,7 @@ The std packs are under `std/world/`.
 
 | Pack | Exports |
 | --- | --- |
-| `terrain/landscapes` | `green_coast`, `open_plain` |
+| `terrain/landscapes` | `green_coast`, `open_plain`, `meadow`, `earth`, `rock`, `beach`, `pebble_bed` |
 | `surface/paths` | `country_lane`, `paved_street`, `stone_quay` |
 | `prop/countryside` | `lantern`, `bench`, `crate`, `barrel`, `sacks`, `boulder`, `flowers`, `tuft`, `oak`, `birch`, `fruit_tree`, `pine`, `spruce` |
 | `actor/folk` | `villager`, `sheep`, `seabirds` |
@@ -186,8 +187,8 @@ The std packs are under `std/world/`.
 ```ashfox
   export terrain cove {
     base = 7m; relief = 1m; sea = 4m;
-    top = shore.flats; rock = shore.cliffs; rock_slope = 1; soil_depth = 2m;
-    shore = shore.salt_shore; shore_width = 2b; bed = shore.cliffs;
+    top = flats; rock = cliffs; rock_slope = 1; soil_depth = 2m;
+    shore = salt_shore; shore_width = 2b; bed = cliffs;
     landform bay { kind = basin; at = (0m, 84m); radius = 100m; delta = 10m; }
     landform west_head { kind = ridge; at = (-58m, 30m); radius = 34m; delta = 8m; }
   }
@@ -195,7 +196,7 @@ The std packs are under `std/world/`.
 
 A `basin` lowers the ground. A `ridge` raises it. Ground below `sea` is under water.
 `retain_water = false` lets a basin drain.
-A terrain takes its surfaces from an imported module, not from its own module.
+Here `flats`, `cliffs` and `salt_shore` are surfaces of the same pack.
 
 ### surface
 
@@ -264,7 +265,7 @@ A rule plays where all of its conditions hold.
 std is a set of packs, not a part of the language.
 
 ```ashfox
-  path haul_road { in = camp; rank = local; from = yard; to = pad; surface = ground.scree; }
+  path haul_road { in = camp; rank = local; from = yard; to = pad; surface = depot.scree; }
   place sledges { in = camp; use = depot.sledge; count = 3; front = haul_road; connect = none; }
 ```
 

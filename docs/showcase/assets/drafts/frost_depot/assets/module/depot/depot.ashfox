@@ -1,13 +1,39 @@
 ashfox 1
 module depot {
   import "./materials.ashfox" as m;
-  import "./ground.ashfox" as ground;
   import "../../models/keeper.ashfox" as keeper_model;
+
+  // Snow and gravel, sand and planks, metal plates.
+  export surface snow_gravel {
+    patch = 4b;
+    layer snow { block = m.depot_drift; weight = 14; edge = 1; }
+    layer gravel { block = m.depot_shingle; weight = 1; edge = 1; }
+  }
+  export surface scree {
+    patch = 2b;
+    layer gravel { block = m.depot_shingle; weight = 4; edge = 1; }
+    layer snow { block = m.depot_drift; weight = 1; edge = 1; }
+  }
+  export surface gravel_bank {
+    patch = 2b;
+    layer gravel { block = m.depot_shingle; weight = 3; edge = 1; }
+    layer sand { block = m.depot_grit; weight = 1; edge = 1; }
+  }
+  export surface boardwalk {
+    patch = 1b;
+    layer planks { block = m.depot_deck; weight = 6; edge = 1; }
+    layer sand { block = m.depot_grit; weight = 1; edge = 5; }
+  }
+  export surface plate_yard {
+    patch = 3b;
+    layer plates { block = m.depot_plating; weight = 7; edge = 1; }
+    layer rust { block = m.depot_oxide; weight = 1; edge = 4; }
+  }
 
   export terrain tundra {
     base = 6m; relief = 1m; sea = 4m;
-    top = ground.snow_gravel; rock = ground.scree; rock_slope = 1; soil_depth = 1.5m;
-    shore = ground.gravel_bank; shore_width = 2b; bed = ground.gravel_bank;
+    top = snow_gravel; rock = scree; rock_slope = 1; soil_depth = 1.5m;
+    shore = gravel_bank; shore_width = 2b; bed = gravel_bank;
     landform mere { kind = basin; at = (0m, 52m); radius = 44m; delta = 7m; }
     landform ridge { kind = ridge; at = (-36m, -52m); radius = 36m; delta = 9m; }
     landform knoll { kind = ridge; at = (48m, -30m); radius = 22m; delta = 8m; }

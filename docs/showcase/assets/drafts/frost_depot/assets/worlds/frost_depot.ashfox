@@ -3,7 +3,6 @@ ashfox 1
 // on sledges by the haul road. Every surface, structure, prop and person in it is its own.
 world frost_depot {
   import "../module/depot/depot.ashfox" as depot;
-  import "../module/depot/ground.ashfox" as ground;
   seed = 29;
   block = 1m;
   look = depot.sky;
@@ -11,11 +10,11 @@ world frost_depot {
   terrain land { preset = depot.tundra; size = (128m, 128m); }
 
   zone camp { on = land; scale = small; density = 0.6; size = (112b, 80b); at = (2b, -8b); frame = terrain; }
-  plaza yard { in = camp; size = (15b, 11b); at = (0b, -8b); frame = terrain; tolerance = 6b; surface = ground.plate_yard; }
-  plaza landing { in = camp; size = (7b, 7b); at = (-32b, -4b); frame = terrain; tolerance = 6b; surface = ground.boardwalk; }
-  plaza pad { in = camp; size = (7b, 7b); at = (36b, -6b); frame = terrain; tolerance = 8b; surface = ground.plate_yard; }
-  path boardwalk { in = camp; rank = local; from = landing; to = yard; surface = ground.boardwalk; }
-  path haul_road { in = camp; rank = local; from = yard; to = pad; surface = ground.scree; }
+  plaza yard { in = camp; size = (15b, 11b); at = (0b, -8b); frame = terrain; tolerance = 6b; surface = depot.plate_yard; }
+  plaza landing { in = camp; size = (7b, 7b); at = (-32b, -4b); frame = terrain; tolerance = 6b; surface = depot.boardwalk; }
+  plaza pad { in = camp; size = (7b, 7b); at = (36b, -6b); frame = terrain; tolerance = 8b; surface = depot.plate_yard; }
+  path boardwalk { in = camp; rank = local; from = landing; to = yard; surface = depot.boardwalk; }
+  path haul_road { in = camp; rank = local; from = yard; to = pad; surface = depot.scree; }
 
   place hoist { in = camp; use = depot.hoist; count = 1; front = yard; connect = none; }
   place ice_stacks { in = camp; use = depot.ice_stack; count = 2; front = shore_walk; connect = none; }
@@ -34,8 +33,8 @@ world frost_depot {
   populate stores { in = camp; use = depot.stores; count = 6; }
   populate keepers { in = camp; use = depot.keeper; count = 4; }
 
-  plaza shore_deck { in = camp; size = (7b, 5b); at = (-4b, 16b); frame = terrain; tolerance = 8b; surface = ground.boardwalk; }
-  path shore_walk { in = camp; rank = access; from = yard; to = shore_deck; surface = ground.boardwalk; }
+  plaza shore_deck { in = camp; size = (7b, 5b); at = (-4b, 16b); frame = terrain; tolerance = 8b; surface = depot.boardwalk; }
+  path shore_walk { in = camp; rank = access; from = yard; to = shore_deck; surface = depot.boardwalk; }
 
   zone firs { on = land; scale = small; density = 0.3; size = (120b, 24b); at = (0b, -52b); frame = terrain; }
   populate north_firs { in = firs; use = depot.fir; count = 28; }
