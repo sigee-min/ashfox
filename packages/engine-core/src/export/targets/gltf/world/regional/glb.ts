@@ -84,7 +84,13 @@ export const tileGlb = (name: string, mesh: TileMesh, context: RegionalContext):
     name,
     nodes: [node],
     meshes: primitives.length > 0 ? [{ name, primitives }] : [],
-    images: [...context.images],
+    images: [
+      {
+        bufferView: writer.addBufferView(context.ramp),
+        mimeType: 'image/png',
+        name: 'terrain_ao_lut',
+      },
+    ],
     samplers: [...context.samplers],
     textures: [...context.textures],
     materials,

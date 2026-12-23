@@ -23,7 +23,7 @@ interface SharedSurfaces {
   readonly layers: RegionalLayers;
   readonly ground: RegionalGround;
   readonly layerOf: (name: string) => number;
-  readonly media: Pick<RegionalContext, 'materials' | 'images' | 'textures' | 'samplers'>;
+  readonly media: Pick<RegionalContext, 'materials' | 'ramp' | 'textures' | 'samplers'>;
   readonly terrain: ArrayPixels;
   /** The cell kind of each ground layer. */
   readonly kinds: readonly CellKind[];
@@ -54,7 +54,6 @@ const skinNames = (
  * that `TEXCOORD_1.x` reads. Everything else of the ground is in the terrain array of the header.
  */
 const groundMedia = (): SharedSurfaces['media'] => {
-  const ramp = String.fromCharCode(...buildTerrainAoLutPng().bytes);
   const extras = { ashfoxArray: 'terrain' } satisfies RegionalMaterialExtras;
   const material: GltfMaterial = {
     name: 'world_voxel_terrain_pbr',
@@ -66,13 +65,12 @@ const groundMedia = (): SharedSurfaces['media'] => {
     },
     extras,
   };
-  const uri = `data:image/png;base64,${btoa(ramp)}`;
   const materials = [material];
   const water = [{ bodyIndex: 0, hasSurface: true, hasCascade: false }];
   appendWaterMaterialIndices(materials, buildWaterMaterialSlots(undefined, false, [], water));
   return {
     materials,
-    images: [{ uri, mimeType: 'image/png', name: 'terrain_ao_lut' }],
+    ramp: buildTerrainAoLutPng().bytes,
     textures: [{ source: 0, sampler: 0, name: 'terrain_ao_lut' }],
     samplers: [{ magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 }],
   };
