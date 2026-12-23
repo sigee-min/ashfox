@@ -418,6 +418,14 @@ impl WaterCacheKey {
     }
 }
 
+/// A water mesh as its scene names it.
+struct WaterMesh<'a> {
+    entity: EntityCommands<'a>,
+    world: &'a AssetKey,
+    extras: Option<&'a GltfMaterialExtras>,
+    material: &'a str,
+}
+
 struct CachedGlass {
     handle: Handle<AshfoxGlassMaterial>,
     base_emissive: LinearRgba,
@@ -518,23 +526,20 @@ impl AshfoxMaterialCache {
 
     /// Gives a water mesh the material of its authored body. Without that record the mesh keeps no
     /// material, so nothing draws it, and the diagnostics say so.
-    #[allow(clippy::too_many_arguments)]
     fn bind_water(
         &mut self,
-        mesh: &mut EntityCommands,
-        world: &AssetKey,
-        extras: Option<&GltfMaterialExtras>,
-        material: &str,
+        mut mesh: WaterMesh,
         water_materials: &mut Assets<AshfoxWaterMaterial>,
         plan: &AshfoxLookPlan,
         stats: &mut AshfoxLookRenderStats,
         diagnostics: &mut AshfoxLookDiagnostics,
         build: impl FnOnce() -> Option<StandardMaterial>,
     ) {
-        let found = WaterCacheKey::new(world, extras, material)
+        let world = mesh.world;
+        let found = WaterCacheKey::new(world, mesh.extras, mesh.material)
             .and_then(|key| Some((plan.water.get(key.body_index)?, key)));
         let Some((body, cache_key)) = found else {
-            mesh.remove::<MeshMaterial3d<StandardMaterial>>();
+            mesh.entity.remove::<MeshMaterial3d<StandardMaterial>>();
             diagnostics.push_once(LookDiagnostic::MissingWaterInput {
                 key: world.clone(),
                 missing_depth: false,
@@ -565,11 +570,13 @@ impl AshfoxMaterialCache {
             stats.materials_created += 1;
             handle
         };
-        mesh.remove::<MeshMaterial3d<StandardMaterial>>().insert((
-            MeshMaterial3d(handle),
-            AshfoxBoundWaterMaterial { key: world.clone() },
-            NotShadowCaster,
-        ));
+        mesh.entity
+            .remove::<MeshMaterial3d<StandardMaterial>>()
+            .insert((
+                MeshMaterial3d(handle),
+                AshfoxBoundWaterMaterial { key: world.clone() },
+                NotShadowCaster,
+            ));
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1473,10 +1480,12 @@ fn on_world_instance_ready(
             };
             match cls {
                 AshfoxSurfaceClass::Water => cache.bind_water(
-                    &mut commands.entity(entity),
-                    &root.key,
-                    mat_extra_opt,
-                    mat_name,
+                    WaterMesh {
+                        entity: commands.entity(entity),
+                        world: &root.key,
+                        extras: mat_extra_opt,
+                        material: mat_name,
+                    },
                     &mut water_materials,
                     plan,
                     &mut stats,
@@ -1551,10 +1560,12 @@ fn on_world_instance_ready(
             let lamp_glow = parse_lamp_glow_extras(mat_extra_opt);
             match cls {
                 AshfoxSurfaceClass::Water => cache.bind_water(
-                    &mut commands.entity(entity),
-                    &root.key,
-                    mat_extra_opt,
-                    mat_name,
+                    WaterMesh {
+                        entity: commands.entity(entity),
+                        world: &root.key,
+                        extras: mat_extra_opt,
+                        material: mat_name,
+                    },
                     &mut water_materials,
                     plan,
                     &mut stats,
