@@ -134,6 +134,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'worldWeatherOcc.ts',
   'worldWeather.ts',
   'worldLife.ts',
+  'worldRayState.ts',
   'world.ts',
   'runtime.ts',
 ];
