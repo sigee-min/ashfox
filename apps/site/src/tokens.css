@@ -234,7 +234,6 @@ input[type='range'] {
 .how-command,
 .panel-code,
 .use-card pre,
-.asset-card-media,
 .audio-wave-canvas,
 .studio-loading,
 .site-footer {
@@ -290,9 +289,7 @@ input[type='range'] {
 }
 
 /* Loading: three blocks are set down one after another. */
-.scene-spinner,
-.studio-spinner,
-.asset-card-media:has([data-thumb-pending='true'])::after {
+.scene-spinner {
   width: 44px;
   height: 12px;
   background: repeating-linear-gradient(90deg, var(--sea) 0 12px, transparent 12px 16px);

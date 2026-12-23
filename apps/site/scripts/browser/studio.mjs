@@ -1,11 +1,11 @@
 import { wrapHarness } from './harness.mjs';
 import { studioStageHelpers } from './studioChecks.mjs';
 
-const checkDetailNavigation = async ({ w, q, until, check }) => {
+const checkDetailNavigation = async ({ w, d, q, until, check }) => {
   check(
     q('[data-studio-app]').dataset.studioMode === 'stage' &&
-      w.getComputedStyle(q('[data-studio-topbar]')).display === 'none',
-    'Detail view must replace the gallery header',
+      q('[data-studio-gallery]').checkVisibility() === w.innerWidth > 720,
+    'An open asset must leave the list in place, and take its turn with it on a phone',
   );
   const position = q('[data-studio-position]');
   const before = w.location.search;
@@ -25,9 +25,21 @@ const checkDetailNavigation = async ({ w, q, until, check }) => {
   await until(
     () =>
       q('[data-studio-app]').dataset.studioMode === 'gallery' &&
-      !q('[data-studio-gallery]').hidden &&
+      q('[data-studio-gallery]').checkVisibility() &&
       !w.location.search.includes('asset='),
     'Back did not return to the gallery',
+  );
+  check(
+    d.activeElement.dataset.galleryCard === new w.URLSearchParams(before).get('asset'),
+    'Back did not return the focus to the asset in the list',
+  );
+  openCard(q, 'glass_chime');
+  w.history.back();
+  await until(
+    () =>
+      d.activeElement.dataset.galleryCard === 'glass_chime' &&
+      !w.location.search.includes('asset='),
+    'The browser Back did not return to the asset in the list',
   );
 };
 
@@ -90,13 +102,13 @@ const runStudioDeeplinkChecks = async (ctx) => {
     'Deep-link ?asset=tideline_heron did not open stage',
   );
   check(
-    q('[data-studio-gallery]').hidden &&
-      !q('[data-studio-stage]').hidden &&
-      !q('[data-stage-3d]').hidden,
-    'Deep-link must hide gallery and show 3D stage',
+    q('[data-studio-gallery]').checkVisibility() &&
+      q('[data-gallery-card="tideline_heron"]').getAttribute('aria-current') === 'true' &&
+      q('[data-stage-3d]').checkVisibility(),
+    'Deep-link must show the 3D stage and mark its asset in the list',
   );
   checkMenuSpace(ctx, '[data-language-menu] summary');
-  checkMenuSpace(ctx, '[data-hud-menu] summary');
+  checkMenuSpace(ctx, '[data-hud-cam]');
   const initialUrl = w.location.href;
   const tabs = [...d.querySelectorAll('[data-inspector-tab]')];
   tabs[0].focus();
@@ -169,8 +181,9 @@ const runStudioDeeplinkChecks = async (ctx) => {
   check(
     escape() &&
       q('[data-studio-app]').dataset.studioMode === 'gallery' &&
-      !new w.URL(w.location.href).searchParams.has('asset'),
-    'Escape with menu closed must return to gallery',
+      !new w.URL(w.location.href).searchParams.has('asset') &&
+      d.activeElement === q('[data-gallery-card="tideline_heron"]'),
+    'Escape with menu closed must return to the asset in the list',
   );
   return 'passed: studio ?asset=tideline_heron deep-link';
 };

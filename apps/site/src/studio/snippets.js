@@ -91,22 +91,22 @@ export const buildUseSnippets = (entry, lang, copy, agentGuideUrl) => {
   return [
     {
       id: 'agent',
-      label: copy.useAgentPrompt || 'Agent Prompt',
+      label: copy.useAgentPrompt,
       code: buildAgentPrompt(entry, lang, agentGuideUrl),
     },
     {
       id: 'cli',
-      label: copy.useCliBuild || 'CLI Build',
+      label: copy.useCliBuild,
       code: buildCliSnippet(entry),
     },
     {
       id: 'three',
-      label: copy.useThreeJs || 'Three.js / Web',
+      label: copy.useThreeJs,
       code: buildThreeSnippet(entry, format),
     },
     {
       id: 'bevy',
-      label: copy.useBevy || 'Bevy 0.20.1',
+      label: copy.useBevy,
       code: buildBevySnippet(entry, format),
     },
   ];

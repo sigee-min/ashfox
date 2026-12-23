@@ -1,4 +1,4 @@
-/* ---------- Inspector panel ---------- */
+/* ---------- The open asset: what it is, how to take it, its source ---------- */
 .studio-panel {
   display: flex;
   flex-direction: column;
@@ -11,7 +11,11 @@
 .panel-head {
   display: grid;
   gap: 6px;
-  padding: 20px 20px 16px;
+  padding: 20px var(--space-4) var(--space-3);
+}
+
+.panel-head p {
+  margin: 0;
 }
 
 .panel-head h2 {
@@ -22,35 +26,45 @@
 }
 
 .panel-specs {
-  margin: 0;
   color: var(--ink2);
   font-size: var(--type-note);
   font-variant-numeric: tabular-nums;
 }
 
 .panel-summary {
-  margin: 0;
   color: var(--ink2);
   font-size: var(--type-ui);
-  line-height: 1.55;
+  line-height: 1.5;
 }
 
 .inspector-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  margin-top: 8px;
-  padding-bottom: 4px;
+  margin-top: var(--space-2);
+}
+
+.panel-guide {
+  justify-self: start;
+  margin-top: var(--space-2);
+  padding: 2px 0;
+  color: var(--sea);
+  font-size: var(--type-ui);
+  font-weight: 640;
+}
+
+.panel-guide:hover {
+  text-decoration: underline;
 }
 
 .inspector-tabs {
   display: flex;
-  padding: 0 20px;
+  padding: 0 var(--space-4);
   border-bottom: 2px solid var(--ink);
 }
 
 .inspector-tabs button {
-  height: 40px;
+  min-height: 40px;
   padding: 0 14px;
   border: 0;
   background: transparent;
@@ -58,6 +72,11 @@
   font-size: var(--type-ui);
   font-weight: 640;
   cursor: pointer;
+}
+
+.inspector-tabs button:hover {
+  background: var(--sunk);
+  color: var(--ink);
 }
 
 .inspector-tabs button[aria-selected='true'] {
@@ -75,11 +94,16 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  overscroll-behavior: contain;
 }
 
 .panel-pane {
-  padding: 16px 20px 24px;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+.panel-pane h3 {
+  margin: 0;
+  font-size: var(--type-ui);
+  font-weight: 680;
 }
 
 .panel-pane[data-panel-source] {
@@ -89,74 +113,63 @@
   padding: 0;
 }
 
-.panel-pane[hidden] {
-  display: none;
-}
-
-[data-camera-panel]:not([hidden]) {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 12px 16px;
-}
-
-[data-camera-panel] select {
-  height: 28px;
-  padding: 0 4px;
-  border: 1px solid var(--ink3);
-  background: var(--raised);
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--type-note);
-}
-
 .panel-source-bar {
-  position: sticky;
-  z-index: 1;
-  top: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 12px 8px 20px;
-  border-bottom: 1px solid var(--line);
-  background: var(--raised);
+  display: grid;
+  gap: var(--space-2);
+  padding: 12px var(--space-4);
 }
 
 .panel-source-bar code {
-  min-width: 0;
-  overflow: hidden;
+  overflow-wrap: anywhere;
   color: var(--ink2);
   font-size: var(--type-note);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.45;
 }
 
-.panel-source-actions {
+.panel-source-actions,
+.specs-tags {
   display: flex;
-  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
-.panel-source-actions button,
-.panel-source-actions a {
-  height: 28px;
-  padding: 0 8px;
-  border: 0;
-  background: transparent;
-  color: var(--ink2);
+.camera-edit {
+  border-top: 1px solid var(--line);
   font-size: var(--type-note);
-  font-weight: 600;
-  line-height: 28px;
-  white-space: nowrap;
+}
+
+.camera-edit summary {
+  padding: 10px var(--space-4);
+  font-weight: 640;
   cursor: pointer;
+}
+
+.camera-edit p {
+  margin: 0 var(--space-4) 12px;
+  color: var(--ink2);
+}
+
+.camera-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 0 var(--space-4) var(--space-3);
+}
+
+.camera-fields .field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.camera-fields .field > * {
+  width: 100%;
 }
 
 .panel-code {
   flex: 1 1 auto;
   margin: 0;
-  padding: 14px 16px 24px 4px;
+  padding: var(--space-3) var(--space-3) var(--space-4) 0;
   overflow: auto;
-  color: var(--ink2);
   font-size: var(--type-note);
   line-height: 1.7;
   tab-size: 2;
@@ -164,95 +177,55 @@
 
 .specs-table {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  margin: 0 0 20px;
-  border: 1px solid var(--line);
-  overflow: hidden;
+  grid-template-columns: minmax(96px, auto) minmax(0, 1fr);
+  gap: 0 var(--space-3);
+  margin: 0 0 var(--space-4);
   font-size: 14px;
+  line-height: 1.45;
 }
 
 .specs-table dt,
 .specs-table dd {
   margin: 0;
-  padding: 8px 12px;
+  padding: var(--space-2) 0;
   border-bottom: 1px solid var(--line);
 }
 
 .specs-table dt {
+  max-width: 132px;
   color: var(--ink2);
-  background: var(--sunk);
-  white-space: nowrap;
 }
 
 .specs-table dd {
   overflow-wrap: anywhere;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-
-.specs-table dt:nth-last-of-type(1),
-.specs-table dd:nth-last-of-type(1) {
-  border-bottom: 0;
-}
-
-.specs-tags-wrap h4 {
-  margin: 0 0 8px;
-  font-size: 14px;
-  font-weight: 640;
 }
 
 .specs-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.tag-chip {
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--ink3);
-  background: transparent;
-  color: var(--ink2);
-  font-size: var(--type-note);
-  cursor: pointer;
+  margin-top: var(--space-2);
 }
 
 .use-snippets {
   display: grid;
-  gap: 12px;
+  gap: var(--space-4);
 }
 
 .use-card {
-  overflow: hidden;
-  border: 1px solid var(--line);
-  background: var(--raised);
+  min-width: 0;
 }
 
 .use-card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 6px 6px 6px 12px;
-  border-bottom: 1px solid var(--line);
-  font-size: 14px;
-}
-
-.use-card-head strong {
-  font-weight: 640;
-}
-
-.use-copy-btn.button {
-  height: 28px;
-  padding: 0 10px;
-  font-size: var(--type-note);
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
 }
 
 .use-card pre {
   margin: 0;
   padding: 12px;
-  overflow: auto;
-  color: var(--ink2);
+  overflow-wrap: anywhere;
   font-size: var(--type-note);
-  line-height: 1.7;
+  line-height: 1.6;
+  white-space: pre-wrap;
 }

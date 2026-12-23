@@ -121,6 +121,21 @@ const checkCodeCopy = async ({ w, d, qa, check, until, mockClipboard }) => {
   check(d.activeElement === first, 'Temporary clipboard field lost focus on removal');
 };
 
+const checkSections = async ({ qa, check, until }) => {
+  const [first, ...rest] = qa('.doc-article h2[id]');
+  for (const heading of [rest.at(-1), first]) {
+    const link = qa('[data-toc] a').find((a) => decodeURIComponent(a.hash.slice(1)) === heading.id);
+    link.click();
+    const current = () =>
+      qa('[data-toc] [aria-current="true"]').map((a) => decodeURIComponent(a.hash.slice(1)));
+    await until(
+      () => current().length === 2 && current().every((id) => id === heading.id),
+      () => `Section ${heading.id} is not current: ${current()}`,
+    );
+  }
+  check(!qa('.doc-mobile-toc')[0].open, 'Choosing a section must close the list on a phone');
+};
+
 const runDocsChecks = async (ctx) => {
   const { w, d, q, qa, until, check } = ctx;
   const trigger = q('[data-docs-search-open]');
@@ -158,6 +173,7 @@ const runDocsChecks = async (ctx) => {
   checkShortcut(ctx, dialog, inp, d.body, 'ctrlKey', trigger);
   check(qa('.doc-article pre .copy-code').length >= 1, 'Docs code copy buttons missing');
   await checkCodeCopy(ctx);
+  await checkSections(ctx);
   return 'passed: docs search + copy + toc';
 };
 
@@ -193,12 +209,26 @@ const checkTableScroll = async ({ w, d, qa, check, until }) => {
     'Expected real reference tables',
   );
   check(w.scrollX === 0, 'Table widened the page');
+  const [find] = qa('[data-toc-find]');
+  if (find) {
+    const sections = () => [...find.closest('[data-toc]').querySelectorAll('a:not([hidden])')];
+    const all = sections().length;
+    find.dispatchEvent(new w.Event('focus'));
+    find.value = 'ambience_layer';
+    find.dispatchEvent(new w.Event('input', { bubbles: true }));
+    check(
+      sections().length > 0 &&
+        sections().length < all &&
+        sections().some((link) => link.hash === '#ambience-layer'),
+      'Find on this page must list only the sections with the word',
+    );
+  }
   return `passed: ${overflow} wide tables of ${tables.length}`;
 };
 
 export const docsHarness = wrapHarness({
   src: '/ko/docs/guides/install/',
-  helpers: { activateSearch, checkShortcut, checkCodeCopy, runDocsChecks },
+  helpers: { activateSearch, checkShortcut, checkCodeCopy, checkSections, runDocsChecks },
   entry: 'runDocsChecks',
 });
 

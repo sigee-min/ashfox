@@ -142,24 +142,6 @@ for (const block of document.querySelectorAll('.doc-article pre')) {
   block.append(langPill, button, status);
 }
 
-const tocLinks = [...document.querySelectorAll('.page-toc a')];
-if (tocLinks.length > 0 && 'IntersectionObserver' in window) {
-  const linksById = new Map(tocLinks.map((link) => [link.getAttribute('href')?.slice(1), link]));
-  const observer = new IntersectionObserver(
-    (entries) => {
-      const visible = entries.find((entry) => entry.isIntersecting);
-      if (!visible) return;
-      for (const link of tocLinks) link.removeAttribute('aria-current');
-      linksById.get(visible.target.id)?.setAttribute('aria-current', 'true');
-    },
-    { rootMargin: '-15% 0px -70% 0px' },
-  );
-  for (const id of linksById.keys()) {
-    const heading = document.getElementById(id);
-    if (heading) observer.observe(heading);
-  }
-}
-
 for (const menu of document.querySelectorAll('[data-language-menu]')) {
   document.addEventListener('click', (event) => {
     if (!menu.contains(event.target)) menu.open = false;

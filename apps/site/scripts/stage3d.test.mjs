@@ -66,7 +66,7 @@ try {
     });
     await page.navigate(`${baseUrl}/assets/?asset=enamel_meter`);
     return page.evaluate(`(async () => {
-      const q = (s) => document.querySelector(s), qa = (s) => [...document.querySelectorAll(s)];
+      const q = (s) => document.querySelector(s);
       const eq = (a, b, m) => { if (a !== b) throw new Error(m + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
       const ok = (c, m) => { if (!c) throw new Error(m); };
       const until = async (fn, m) => { for (let i = 0; i < 400; i += 1) { if (fn()) return; await new Promise((r) => setTimeout(r, 25)); } throw new Error('Timeout: ' + m); };
@@ -78,13 +78,15 @@ try {
       const gecko = '/media/catalog/climbing-gecko.glb', firefly = '/media/catalog/firefly-spiral.glb';
       await ctrl('hold', gecko); open('climbing_gecko'); await ctrl('wait-held', gecko);
       eq(q('[data-stage-loading]').hidden, false, 'loading visible while held');
-      q('[data-hud-wireframe]').click(); qa('[data-clip-btn]')[1].click();
+      q('[data-hud-wireframe]').click(); const clip = q('[data-motion-clip]'); clip.selectedIndex = 1; clip.dispatchEvent(new Event('change', { bubbles: true }));
       await ctrl('release', gecko);
       await until(() => q('[data-inspector-3d]').dataset.ready === 'true', 'gecko ready');
       eq(q('[data-hud-wireframe]').getAttribute('aria-pressed'), 'true', 'pending wireframe applied');
-      ok(q('[data-hud-tris]').textContent.includes('tris'), 'live tris badge populated');
+      eq(clip.selectedIndex, 1, 'pending clip applied');
+      ok(q('[data-hud-tris]').textContent.includes('triangles'), 'live tris badge populated');
       await ctrl('fail', firefly); open('firefly_spiral');
       await until(() => q('[data-stage-loading]').hidden && q('[data-inspector-3d]').hidden, '404 hid host3d');
+      ok(!q('[data-stage-poster]').hidden && !q('[data-stage-retry]').hidden, '404 keeps the picture and offers a retry');
       await ctrl('unfail', firefly); open('climbing_gecko');
       await until(() => !q('[data-inspector-3d]').hidden && q('[data-inspector-3d]').dataset.ready === 'true', 'remount ready');
       const canvas = q('[data-inspector-3d] canvas');

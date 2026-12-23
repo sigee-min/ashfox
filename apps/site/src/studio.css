@@ -1,12 +1,15 @@
-/* Assets: shared variables, shell layout, and consolidated interactive states. */
+/* Assets: one workspace. The list stays on the left, the stage is in the middle, and the source,
+   the facts and the use of the open asset are on the right. */
 .studio {
-  --studio-panel-width: 400px;
-  --studio-inline: max(var(--gutter), calc((100% - var(--page-width)) / 2 + var(--gutter)));
-  display: block;
-  min-height: calc(100svh - var(--header-height));
+  --bar-height: 44px;
+  display: grid;
+  grid-template-columns: 272px minmax(0, 1fr);
+  height: calc(100svh - var(--header-height));
+  min-height: 600px;
+  background: var(--sunk);
 }
 
-.studio button {
+:where(.studio) :is(button, select, input) {
   font: inherit;
 }
 
@@ -15,66 +18,106 @@
   width: 1px;
   height: 1px;
   overflow: hidden;
-  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 
-/* ---------- Detail shell ---------- */
 .studio-detail {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--studio-panel-width);
-  height: calc(100svh - var(--header-height));
-  min-height: 520px;
+  grid-template-columns: minmax(0, 1fr) 368px;
+  min-width: 0;
+  min-height: 0;
 }
 
-.studio[data-studio-mode='stage'] .studio-head,
-.studio-detail[hidden] {
-  display: none;
+.studio-detail:focus {
+  outline: 0;
 }
 
-/* ---------- Shared interactive states ---------- */
-.studio-chip:hover,
-.hud-pill button:hover,
-.hud-menu[open] > summary,
-.hud-icon:hover,
-.motion-clips button:hover,
-.inspector-tabs button:hover,
-.inspector-tabs button[aria-selected='true'] {
+/* The workspace uses the whole window, so the header lines up with it. */
+.site-header:has(+ .studio) .header-inner {
+  max-width: none;
+  padding: 0 var(--space-3);
+}
+
+/* ---------- Controls shared by the three columns ---------- */
+.tool {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--ink3);
+  background: var(--raised);
   color: var(--ink);
+  font-size: var(--type-note);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
 }
 
-.studio-chip[aria-pressed='true'],
-.hud-pill button[aria-pressed='true'],
-.motion-clips button[aria-pressed='true'],
-.pager-pages button[aria-current='page'],
-.panel-source-actions button[aria-pressed='true'] {
+.tool:hover {
+  border-color: var(--ink3);
+  background: var(--sunk);
+}
+
+.tool[aria-pressed='true']:not(.tool-play) {
+  border-color: var(--ink);
   background: var(--ink);
   color: var(--paper);
 }
 
-.pager-pages button:hover:not(:disabled),
-.detail-back:hover,
-.panel-source-actions button:hover,
-.panel-source-actions a:hover {
-  background: var(--sunk);
+.tool:disabled {
+  color: var(--ink3);
+  cursor: default;
+}
+
+/* A name and its control on one line. */
+.field {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink2);
+  font-size: var(--type-note);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.field select,
+.field input:not([type='range']) {
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--ink3);
+  border-radius: 0;
+  background: var(--raised);
   color: var(--ink);
+  font-size: var(--type-note);
 }
 
-.tag-chip:hover {
-  background: var(--sunk);
-  color: var(--ink);
+.field select {
+  padding-right: 22px;
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(-45deg, transparent 50%, currentColor 50%);
+  background-position:
+    right 12px center,
+    right 8px center;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+  cursor: pointer;
 }
 
-/* Playing is not the one main action of the page: these are plain ink. */
-.motion-play,
-.audio-controls .button-primary {
-  border: 0;
-  background: var(--ink);
-  box-shadow: none;
-  color: var(--paper);
+.studio input[type='range'] {
+  accent-color: var(--sea);
 }
 
-.motion-play:hover,
-.audio-controls .button-primary:hover {
-  background: var(--ink2);
+.stage-bar .segmented-strip button {
+  min-width: 32px;
+  min-height: 30px;
+  padding: 0 var(--space-2);
 }
