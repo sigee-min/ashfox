@@ -1,0 +1,172 @@
+/**
+ * The local volume of a finest tile: one code per cell of one block over the padded columns, and
+ * how much sky each open cell sees. Light, bricks, navigation and basements all read it.
+ */
+import { propagateBlockLight } from '../../../../../lighting/voxelLight';
+import { cellOf, columnAt, eachDug } from './columns';
+import { CELL_FLAG, COLUMN_FLAG } from './types';
+import type { LeafInput, Placement, RegionalContext, Solid } from './types';
+
+/** Block-light levels a cell of sky loses per block sideways under cover. */
+const SKY_STEP = 2;
+/** Sky kept deep under cover, of 255. */
+const SKY_FLOOR = 56;
+const AIR_ABOVE = 2;
+/** Layers under the lowest content, so that whatever lies below the volume is rock. */
+const ROCK_BELOW = 4;
+
+export interface LocalVolume {
+  /** Cells per side, padding included. */
+  readonly size: number;
+  readonly pad: number;
+  /** World cell of layer 0. */
+  readonly y0: number;
+  readonly height: number;
+  /** By `(z * size + x) * height + y`; 0 is air. */
+  readonly codes: Uint16Array;
+  readonly flags: Uint8Array;
+  readonly sky: Uint8Array;
+  /** 1 where nothing opaque stands above the cell. */
+  readonly open: Uint8Array;
+}
+
+/** The vertical extent of everything in a leaf, in cells. */
+const extentOf = (input: LeafInput, context: RegionalContext) => {
+  const { columns, placements } = input;
+  let low = Infinity;
+  let high = -Infinity;
+  for (let at = 0; at < columns.ground.length; at += 1) {
+    const ground = columns.ground[at]!;
+    if (ground <= context.floorTick) continue;
+    low = Math.min(low, ground >> 1);
+    high = Math.max(high, ground, columns.water[at]!, columns.cover[at]! ? columns.top[at]! : 0);
+  }
+  let top = Math.ceil(high / 2);
+  for (const placement of placements) {
+    const solid = context.solids.get(placement.packId)!;
+    const base = (placement.y >> 1) + solid.originY;
+    low = Math.min(low, base);
+    top = Math.max(top, base + solid.size[1]);
+  }
+  return { y0: low - ROCK_BELOW, height: top + AIR_ABOVE - low + ROCK_BELOW };
+};
+
+interface Cells {
+  readonly volume: LocalVolume;
+  readonly originX: number;
+  readonly originZ: number;
+}
+
+/** Ground below, and the bridge decks over it. */
+const fillTerrain = ({ volume }: Cells, input: LeafInput, context: RegionalContext): void => {
+  const { size, height, y0, codes, pad } = volume;
+  const { columns } = input;
+  const { rock, soil } = context.layers;
+  for (let z = -pad; z < size - pad; z += 1) {
+    for (let x = -pad; x < size - pad; x += 1) {
+      const at = columnAt(columns, x, z);
+      const ground = columns.ground[at]! >> 1;
+      const base = ((z + pad) * size + x + pad) * height;
+      for (let y = 0; y < Math.min(height, ground - y0); y += 1) {
+        const depth = ground - y0 - 1 - y;
+        const layer = depth === 0 ? columns.surface[at]! : depth < 3 ? soil : rock;
+        codes[base + y] = 1 + layer;
+      }
+      if (!(columns.flags[at]! & COLUMN_FLAG.bridge)) continue;
+      const deck = (columns.top[at]! >> 1) - 1 - y0;
+      if (deck >= 0 && deck < height) codes[base + deck] = 1 + columns.roof[at]!;
+    }
+  }
+};
+
+/** A structure or prop, cell by cell; a basement takes the ground of its footprint first. */
+const fillPlacement = (cells: Cells, placement: Placement, solid: Solid): void => {
+  const { volume, originX, originZ } = cells;
+  const { size, height, y0, codes, pad } = volume;
+  const [width, layers, depth] = solid.size;
+  const base = (placement.y >> 1) + solid.originY - y0;
+  const inside = (x: number, z: number) => x >= 0 && x < size && z >= 0 && z < size;
+  eachDug(placement, solid, (wx, wz, layer) => {
+    const [x, z] = [wx - originX + pad, wz - originZ + pad];
+    const at = (z * size + x) * height;
+    const ground = (placement.y >> 1) - y0;
+    if (inside(x, z)) codes.fill(0, at + Math.max(0, ground + layer), at + ground);
+  });
+  for (let index = 0; index < solid.voxels.length; index += 1) {
+    const state = solid.voxels[index]!;
+    if (state <= 0 || !solid.code[state]) continue;
+    const sx = index % width;
+    const sz = Math.floor(index / width) % depth;
+    const y = base + Math.floor(index / (width * depth));
+    const [wx, wz] = cellOf(placement, sx, sz);
+    const [x, z] = [wx - originX + pad, wz - originZ + pad];
+    if (inside(x, z) && y >= 0 && y < height && y < base + layers) {
+      codes[(z * size + x) * height + y] = solid.code[state]!;
+    }
+  }
+};
+
+/** Open cells see all of the sky; it floods sideways under what covers the rest. */
+const seeSky = (volume: LocalVolume): void => {
+  const { size, height, codes, flags, sky, open } = volume;
+  const opaque = new Uint8Array(codes.length);
+  const tops = new Int32Array(size * size);
+  for (let column = 0; column < size * size; column += 1) {
+    let top = -1;
+    for (let y = 0; y < height; y += 1) {
+      const at = column * height + y;
+      if (!(flags[codes[at]!]! & CELL_FLAG.opaque)) continue;
+      opaque[at] = 1;
+      top = y;
+    }
+    tops[column] = top;
+    open.fill(1, column * height + top + 1, (column + 1) * height);
+  }
+  // Only open cells beside a higher column can carry light under anything.
+  const seeds: number[] = [];
+  for (let column = 0; column < size * size; column += 1) {
+    const x = column % size;
+    const near = [x > 0 ? -1 : 0, x < size - 1 ? 1 : 0, -size, size];
+    const reach = Math.max(...near.map((step) => tops[column + step] ?? -1), tops[column]! + 1);
+    for (let y = tops[column]! + 1; y <= Math.min(reach, height - 1); y += 1) {
+      seeds.push(column * height + y);
+    }
+  }
+  const level = propagateBlockLight([size, height, size], opaque, seeds, SKY_STEP);
+  for (let at = 0; at < sky.length; at += 1) {
+    if (opaque[at]) continue;
+    sky[at] = open[at] ? 255 : SKY_FLOOR + Math.round((level[at]! * (255 - SKY_FLOOR)) / 15);
+  }
+};
+
+export const buildVolume = (input: LeafInput, context: RegionalContext): LocalVolume => {
+  const { side, pad } = input.columns;
+  const size = side + 2 * pad;
+  const { y0, height } = extentOf(input, context);
+  const count = size * size * height;
+  const volume: LocalVolume = {
+    size,
+    pad,
+    y0,
+    height,
+    codes: new Uint16Array(count),
+    flags: context.cells.flags,
+    sky: new Uint8Array(count),
+    open: new Uint8Array(count),
+  };
+  const cells = { volume, originX: input.tx * side, originZ: input.tz * side };
+  fillTerrain(cells, input, context);
+  for (const placement of input.placements) {
+    fillPlacement(cells, placement, context.solids.get(placement.packId)!);
+  }
+  seeSky(volume);
+  return volume;
+};
+
+/** The flags of the cell at column `(x, z)` of the tile and world cell `y`; 0 outside. */
+export const flagsAt = (volume: LocalVolume, x: number, y: number, z: number): number => {
+  const { size, pad, height, y0, codes, flags } = volume;
+  const layer = y - y0;
+  if (layer < 0 || layer >= height) return 0;
+  return flags[codes[((z + pad) * size + x + pad) * height + layer]!]!;
+};

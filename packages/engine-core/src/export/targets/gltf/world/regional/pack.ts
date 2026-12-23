@@ -1,0 +1,108 @@
+/** The pack of one tile, its index record and the other files of a generation. */
+import type {
+  RegionalFileRef,
+  RegionalPlacement,
+  RegionalRange,
+  RegionalTileRecord,
+} from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
+import { sha256ByteDigest } from '../../../../../provenance/digest';
+import { COLUMN_FLAG, NO_WATER } from './types';
+import type { Columns, Placement } from './types';
+import type { WalkedTile } from './walk';
+
+interface RegionalFile {
+  readonly path: string;
+  readonly bytes: Uint8Array;
+}
+
+export const fileRef = ({ path, bytes }: RegionalFile): RegionalFileRef => ({
+  path,
+  bytes: bytes.length,
+  sha256: sha256ByteDigest(bytes),
+});
+
+const encoder = new TextEncoder();
+
+export const jsonLine = (record: unknown): Uint8Array =>
+  encoder.encode(`${JSON.stringify(record)}\n`);
+
+const placementRecord = (
+  { id, packId, anchor, y, turn }: Placement,
+  archetypeOf: (packId: string) => number,
+): RegionalPlacement => ({
+  id,
+  archetype: archetypeOf(packId),
+  x: anchor[0],
+  z: anchor[1],
+  y,
+  turn,
+});
+
+/** Lowest and highest tick of a tile and its water levels. */
+const heightsOf = (columns: Columns) => {
+  let low = Infinity;
+  let high = -Infinity;
+  const water = new Set<number>();
+  for (let at = 0; at < columns.ground.length; at += 1) {
+    if (columns.flags[at]! & COLUMN_FLAG.empty) continue;
+    const ground = columns.ground[at]!;
+    const level = columns.water[at]!;
+    const cover = columns.cover[at]! > 0 ? columns.top[at]! : ground;
+    low = Math.min(low, ground);
+    high = Math.max(high, ground, cover, level);
+    if (level !== NO_WATER && level > ground) water.add(level);
+  }
+  return {
+    minTick: low,
+    maxTick: high,
+    water: [...water].sort((a, b) => a - b),
+  };
+};
+
+interface PackedTile {
+  readonly file: RegionalFile;
+  readonly record: RegionalTileRecord;
+}
+
+export const packTile = (
+  walked: WalkedTile,
+  neighbours: number,
+  archetypeOf: (packId: string) => number,
+): PackedTile => {
+  const { level, x, z, built, children, placements } = walked;
+  const sections: [string, Uint8Array][] = [['mesh', built.glb]];
+  for (const { role, bytes } of built.sidecars) sections.push([role, bytes]);
+  if (placements.length > 0) {
+    const records = placements.map((placement) => placementRecord(placement, archetypeOf));
+    sections.push(['placements', jsonLine(records)]);
+  }
+  const bytes = new Uint8Array(sections.reduce((sum, [, part]) => sum + part.length, 0));
+  const ranges: Record<string, RegionalRange> = {};
+  let offset = 0;
+  for (const [name, part] of sections) {
+    bytes.set(part, offset);
+    ranges[name] = {
+      offset,
+      length: part.length,
+      sha256: sha256ByteDigest(part),
+    };
+    offset += part.length;
+  }
+  const file = { path: `tiles/${level}_${x}_${z}.pack`, bytes };
+  return {
+    file,
+    record: {
+      level,
+      x,
+      z,
+      children,
+      neighbours,
+      ...heightsOf(built.columns),
+      errorTicks: built.errorTicks,
+      triangles: built.triangles,
+      placements: placements.length,
+      pack: fileRef(file),
+      sections: ranges,
+    },
+  };
+};

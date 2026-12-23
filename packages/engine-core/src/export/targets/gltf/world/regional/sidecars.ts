@@ -1,0 +1,129 @@
+/**
+ * The data a finest tile carries beside its mesh, all read from its one local volume: heights and
+ * walkable ground per column, the floors of its basements, and its GI and ray bricks.
+ */
+import { buildGiPayload, buildRayPayload } from './bricks';
+import { columnAt, eachDug } from './columns';
+import { CELL_FLAG, COLUMN_FLAG, NO_WATER } from './types';
+import type { LeafInput, RegionalContext, Sidecar } from './types';
+import { ASUB_WIRE } from '../../../../../../../library/sdk/spec/worldWire';
+import { flagsAt } from './volume';
+import type { LocalVolume } from './volume';
+
+/** Heights as little-endian ticks and one walkable bit, row by row over the tile's columns. */
+const heightAndNav = (volume: LocalVolume, input: LeafInput): Sidecar[] => {
+  const { columns } = input;
+  const { side } = columns;
+  const height = new DataView(new ArrayBuffer(side * side * 2));
+  const nav = new Uint8Array(Math.ceil((side * side) / 8));
+  for (let z = 0; z < side; z += 1) {
+    for (let x = 0; x < side; x += 1) {
+      const at = columnAt(columns, x, z);
+      const cell = z * side + x;
+      const deck = (columns.flags[at]! & COLUMN_FLAG.bridge) > 0;
+      const top = deck ? columns.top[at]! : columns.ground[at]!;
+      height.setInt16(cell * 2, top, true);
+      const water = columns.water[at]!;
+      if (!deck && water !== NO_WATER && water > top) continue;
+      // Feet stand on the ground, or one block up on a floor or step that lies on it.
+      let feet = top >> 1;
+      if (flagsAt(volume, x, feet, z) & CELL_FLAG.solid) feet += 1;
+      const body = flagsAt(volume, x, feet, z) | flagsAt(volume, x, feet + 1, z);
+      if (!(body & CELL_FLAG.solid)) nav[cell >> 3]! |= 1 << (cell % 8);
+    }
+  }
+  return [
+    { role: 'height', bytes: new Uint8Array(height.buffer) },
+    { role: 'nav', bytes: nav },
+  ];
+};
+
+interface Floor {
+  readonly cell: number;
+  readonly sky: number;
+  readonly floor: number;
+  readonly ceiling: number;
+}
+
+/** The floors of one column from `base` up to the ground, lowest first. */
+const floorsOfColumn = (
+  volume: LocalVolume,
+  column: { readonly x: number; readonly z: number; readonly cell: number },
+  base: number,
+  ground: number,
+): Floor[] => {
+  const { x, z, cell } = column;
+  const { size, pad, height, y0, sky } = volume;
+  const solid = (y: number) => flagsAt(volume, x, y, z) & CELL_FLAG.solid;
+  const found: Floor[] = [];
+  for (let y = base; y < ground; y += 1) {
+    if (!solid(y - 1) || solid(y) || solid(y + 1)) continue;
+    let ceiling = y + 2;
+    while (ceiling < y0 + height && !solid(ceiling)) ceiling += 1;
+    const lit = sky[((z + pad) * size + x + pad) * height + y - y0]!;
+    found.push({ cell, sky: lit, floor: y, ceiling });
+  }
+  return found;
+};
+
+/** The floors below ground of the columns of this tile that a basement was dug into. */
+const basementFloors = (
+  volume: LocalVolume,
+  input: LeafInput,
+  context: RegionalContext,
+): Floor[] => {
+  const { columns, placements, tx, tz } = input;
+  const { side } = columns;
+  const floors = new Map<number, Floor[]>();
+  for (const placement of placements) {
+    const solid = context.solids.get(placement.packId)!;
+    eachDug(placement, solid, (wx, wz, layer) => {
+      const [x, z] = [wx - tx * side, wz - tz * side];
+      if (x < 0 || x >= side || z < 0 || z >= side) return;
+      const ground = columns.ground[columnAt(columns, x, z)]! >> 1;
+      const cell = z * side + x;
+      const base = (placement.y >> 1) + layer;
+      floors.set(cell, floorsOfColumn(volume, { x, z, cell }, base, ground));
+    });
+  }
+  return [...floors].sort(([a], [b]) => a - b).flatMap(([, found]) => found);
+};
+
+const subPayload = (floors: readonly Floor[], blockMeters: number): Uint8Array => {
+  const wire = ASUB_WIRE;
+  const bytes = new Uint8Array(wire.headerBytes + floors.length * wire.recordBytes);
+  const view = new DataView(bytes.buffer);
+  bytes.set(wire.magic, 0);
+  view.setUint16(wire.versionOff, wire.version, true);
+  view.setUint16(wire.subResOff, 1, true);
+  view.setUint32(wire.countOff, floors.length, true);
+  floors.forEach(({ cell, sky, floor, ceiling }, index) => {
+    const at = wire.headerBytes + index * wire.recordBytes;
+    view.setUint16(at + wire.cellOff, cell, true);
+    view.setUint8(at + wire.flagsOff, wire.walkable);
+    view.setUint8(at + wire.skyOff, sky);
+    view.setFloat32(at + wire.floorOff, floor * blockMeters, true);
+    view.setFloat32(at + wire.ceilingOff, ceiling * blockMeters, true);
+  });
+  return bytes;
+};
+
+export const buildSidecars = (
+  volume: LocalVolume,
+  input: LeafInput,
+  context: RegionalContext,
+): Sidecar[] => {
+  const sidecars = heightAndNav(volume, input);
+  const floors = basementFloors(volume, input, context);
+  if (floors.length > 0) {
+    sidecars.push({
+      role: 'sub',
+      bytes: subPayload(floors, context.blockMeters),
+    });
+  }
+  sidecars.push(
+    { role: 'gi', bytes: buildGiPayload(volume, input, context) },
+    { role: 'ray', bytes: buildRayPayload(volume, input, context) },
+  );
+  return sidecars;
+};

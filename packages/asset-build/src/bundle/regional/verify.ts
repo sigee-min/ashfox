@@ -1,0 +1,101 @@
+/**
+ * Reads a staged generation against its own index before it may be published. It holds one line at
+ * a time and the tiles that still wait for their parent.
+ */
+import { createHash } from 'node:crypto';
+import { createReadStream, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import {
+  REGIONAL_INDEX_FILE,
+  REGIONAL_SECTIONS,
+  readRegionalHeader,
+  readRegionalLine,
+  regionalTileKey,
+} from '../../../../library/sdk/spec/regionalIndex';
+import type {
+  RegionalFileRef,
+  RegionalHeader,
+  RegionalTileRecord,
+} from '../../../../library/sdk/spec/regionalIndex';
+
+/** As the engine names a digest. */
+const sha256Of = (bytes: Uint8Array): string =>
+  `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+
+const refuse = (message: string): never => {
+  throw new Error(`Regional output refused: ${message}`);
+};
+
+const readChecked = (directory: string, { path, bytes, sha256 }: RegionalFileRef): Buffer => {
+  const content = readFileSync(join(directory, path));
+  if (content.length !== bytes) refuse(`${path} holds ${content.length} of ${bytes} bytes`);
+  if (sha256Of(content) !== sha256) refuse(`${path} does not match its digest`);
+  return content;
+};
+
+/** Claims the children of a tile from those that wait, so that none is missing or spare. */
+const claim = (waiting: Set<string>, { level, x, z, children }: RegionalTileRecord): void => {
+  for (let child = 0; child < 4; child += 1) {
+    if (!(children & (1 << child))) continue;
+    const key = regionalTileKey(level - 1, 2 * x + (child & 1), 2 * z + (child >> 1));
+    if (!waiting.delete(key)) refuse(`${key} is missing`);
+  }
+  waiting.add(regionalTileKey(level, x, z));
+};
+
+const checkTile = (directory: string, tile: RegionalTileRecord): void => {
+  const pack = readChecked(directory, tile.pack);
+  let end = 0;
+  for (const [name, { offset, length, sha256 }] of Object.entries(tile.sections)) {
+    if (offset !== end || sha256Of(pack.subarray(offset, offset + length)) !== sha256) {
+      refuse(`${tile.pack.path} has a broken ${name} section`);
+    }
+    end = offset + length;
+  }
+  if (end !== pack.length) refuse(`${tile.pack.path} holds bytes that no section names`);
+  const needed: string[] = [...REGIONAL_SECTIONS[tile.level === 0 ? 'finest' : 'parent']];
+  if (tile.placements > 0) needed.push('placements');
+  const missing = needed.find((name) => !tile.sections[name]);
+  if (missing) refuse(`${tile.pack.path} lacks its ${missing} section`);
+};
+
+/** Checks every file and tile; returns how many files the index names, itself included. */
+export const verifyGeneration = async (directory: string): Promise<number> => {
+  const lines = createInterface({
+    input: createReadStream(join(directory, REGIONAL_INDEX_FILE), 'utf8'),
+    crlfDelay: Infinity,
+  });
+  let header: RegionalHeader | null = null;
+  let tiles = 0;
+  let files = 1;
+  let ended = false;
+  const waiting = new Set<string>();
+  for await (const line of lines) {
+    if (ended) refuse('the index goes on after its end record');
+    if (!header) {
+      header = readRegionalHeader(line);
+      const shared = [...header.textures, ...header.archetypes.flatMap((entry) => entry.files)];
+      for (const file of shared) readChecked(directory, file);
+      files += shared.length;
+      continue;
+    }
+    const record = readRegionalLine(line);
+    if ('end' in record) {
+      if (record.end.tiles !== tiles) refuse(`${tiles} of ${record.end.tiles} tiles are indexed`);
+      ended = true;
+      continue;
+    }
+    checkTile(directory, record.tile);
+    claim(waiting, record.tile);
+    tiles += 1;
+    files += 1;
+  }
+  if (!header || !ended) return refuse('the index is cut off');
+  const { rootLevel, roots } = header;
+  const expected = roots.map(([x, z]) => regionalTileKey(rootLevel, x, z));
+  if (waiting.size !== expected.length || !expected.every((key) => waiting.has(key))) {
+    refuse('the tiles do not add up to the roots');
+  }
+  return files;
+};

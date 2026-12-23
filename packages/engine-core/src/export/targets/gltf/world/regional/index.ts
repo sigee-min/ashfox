@@ -1,0 +1,17 @@
+/**
+ * The regional delivery of a planned world (#3720): chunks, archetypes, coarse levels and one
+ * index.
+ *
+ * Owner: export/targets/gltf/world/regional. The index format is in the SDK spec `regionalIndex`;
+ * publishing the files is asset-build/bundle/regional.
+ * Guarantees:
+ * - Each column, structure, prop and flock is delivered once; a neighbour only refers to it.
+ * - A parent is built from its four children alone. Tile borders are closed down to the floor.
+ * - The same input gives the same bytes with any number of workers.
+ * - Memory held does not grow with the area beyond one path to a root.
+ */
+export { runRegionalJob } from './tile';
+export { writeRegional } from './write';
+export type { RegionalReport, RegionalWrite } from './write';
+export type { RegionalPool } from './walk';
+export type { BuiltTile, RegionalContext, RegionalJob, RegionalSurfaces } from './types';
