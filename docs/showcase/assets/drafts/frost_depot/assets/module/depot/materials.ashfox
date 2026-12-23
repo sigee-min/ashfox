@@ -38,6 +38,13 @@ module materials {
     roughness = { base = 0.66; from_height = -0.08; };
   }
 
+  export design depot_ice_ink : surface_texture {
+    size = 128px; seed = 17; relief = 0.02;
+    ramp = [#7fb6d8, #99cbe6, #bfe2f2];
+    layers = [{ kernel = fbm; scale = 8; octaves = 2; amount = 0.5; }];
+    roughness = { base = 0.2; from_height = -0.04; };
+  }
+
   export design depot_drift : surface {
     tiles = [depot_snow]; texture = depot_drift_ink; material = soil; variation = rot4;
     flags = { natural = true; };
@@ -65,7 +72,13 @@ module materials {
     flags = { architecture = true; };
   }
 
+  export design depot_ice : surface {
+    tiles = [depot_clear_ice]; texture = depot_ice_ink; material = stone; variation = rot4;
+    flags = { natural = true; };
+  }
+
   export design snow_block : block { form = full; surface = depot_snow; tags = [stone]; }
+  export design ice_block : block { form = full; surface = depot_clear_ice; tags = [stone]; }
   export design plank_block : block { form = full; surface = depot_plank; tags = [wood]; }
   export design plate_block : block { form = full; surface = depot_plate; tags = [metal]; }
   export design rust_block : block { form = full; surface = depot_rust; tags = [metal]; }

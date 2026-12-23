@@ -1,5 +1,6 @@
 ashfox 1
-// A small winter depot by a mere. Every surface, structure, prop and person in it is its own.
+// An ice depot by a mere. Ice is cut at the landing to the south, hoisted in the yard and leaves
+// on sledges by the haul road. Every surface, structure, prop and person in it is its own.
 world frost_depot {
   import "../module/depot/depot.ashfox" as depot;
   import "../module/depot/ground.ashfox" as ground;
@@ -9,13 +10,16 @@ world frost_depot {
 
   terrain land { preset = depot.tundra; size = (128m, 128m); }
 
-  zone camp { on = land; scale = small; density = 0.6; size = (96b, 76b); at = (-4b, -10b); frame = terrain; }
-  plaza yard { in = camp; size = (11b, 9b); at = (0b, -8b); frame = terrain; tolerance = 6b; surface = ground.plate_yard; }
+  zone camp { on = land; scale = small; density = 0.6; size = (112b, 80b); at = (2b, -8b); frame = terrain; }
+  plaza yard { in = camp; size = (15b, 11b); at = (0b, -8b); frame = terrain; tolerance = 6b; surface = ground.plate_yard; }
   plaza landing { in = camp; size = (7b, 7b); at = (-32b, -4b); frame = terrain; tolerance = 6b; surface = ground.boardwalk; }
-  plaza pad { in = camp; size = (7b, 7b); at = (26b, -18b); frame = terrain; tolerance = 8b; surface = ground.plate_yard; }
+  plaza pad { in = camp; size = (7b, 7b); at = (36b, -6b); frame = terrain; tolerance = 8b; surface = ground.plate_yard; }
   path boardwalk { in = camp; rank = local; from = landing; to = yard; surface = ground.boardwalk; }
-  path haul_road { in = camp; rank = access; from = yard; to = pad; surface = ground.scree; }
+  path haul_road { in = camp; rank = local; from = yard; to = pad; surface = ground.scree; }
 
+  place hoist { in = camp; use = depot.hoist; count = 1; front = yard; connect = none; }
+  place ice_stacks { in = camp; use = depot.ice_stack; count = 2; front = shore_walk; connect = none; }
+  place sledges { in = camp; use = depot.sledge; count = 3; front = haul_road; connect = none; }
   place huts { in = camp; use = depot.hut; count = 3; front = boardwalk; }
   place store { in = camp; use = depot.shed; count = 1; front = yard; connect = none; }
   place mast { in = camp; use = depot.mast; count = 1; front = pad; connect = none; }
@@ -23,11 +27,14 @@ world frost_depot {
 
   populate walk_lamps { along = boardwalk; use = depot.lamp; spacing = 7b; }
   populate road_lamps { along = haul_road; use = depot.lamp; spacing = 10b; }
+  populate shore_lamps { along = shore_walk; use = depot.lamp; spacing = 7b; }
+  populate yard_fires { along = yard; use = depot.fire; spacing = 6b; }
+  populate deck_fires { along = shore_deck; use = depot.fire; spacing = 8b; }
   populate yard_stores { along = yard; use = depot.stores; spacing = 8b; }
   populate stores { in = camp; use = depot.stores; count = 6; }
   populate keepers { in = camp; use = depot.keeper; count = 4; }
 
-  plaza shore_deck { in = camp; size = (7b, 5b); at = (-4b, 10b); frame = terrain; tolerance = 8b; surface = ground.boardwalk; }
+  plaza shore_deck { in = camp; size = (7b, 5b); at = (-4b, 16b); frame = terrain; tolerance = 8b; surface = ground.boardwalk; }
   path shore_walk { in = camp; rank = access; from = yard; to = shore_deck; surface = ground.boardwalk; }
 
   zone firs { on = land; scale = small; density = 0.3; size = (120b, 24b); at = (0b, -52b); frame = terrain; }

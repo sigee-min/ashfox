@@ -38,13 +38,23 @@ module colony {
   export structure silo = "../../structures/fuel_silo.ashfox";
   export structure beacon = "../../structures/beacon_tower.ashfox";
 
+  // The salt works: brine comes up from the cove, dries in the pans and leaves by boat.
+  export structure pump = "../../structures/brine_pump.ashfox";
+  export structure brine_pan = "../../structures/brine_pan.ashfox";
+  export structure salt_pan = "../../structures/salt_pan.ashfox";
+  export structure loader = "../../structures/salt_loader.ashfox";
+  export structure store = "../../structures/salt_store.ashfox";
+
   export prop post = "../../models/signal_post.ashfox";
+  export prop lamp = "../../structures/yard_lamp.ashfox";
+  export prop heap = "../../structures/salt_heap.ashfox";
   export prop tank = "../../models/air_tank.ashfox";
   export prop boat = "../../models/dock_skiff.ashfox";
   export prop spindle = "../../structures/trees/salt_spindle.ashfox";
 
   export design pilot : resident { model = harbor_pilot; trade = navigator; }
   export design medic : resident { model = harbor_medic; trade = surgeon; }
+  export design raker : resident { model = harbor_pilot; trade = farmer; carry = dusk; }
   export design gull : animal { model = gull_drone; habitat = shore; herd = 4; dwell = 6; speed = 3; flight_clearance = 4b; }
 
   export look sky {

@@ -1,0 +1,13 @@
+ashfox 1
+// Blocks of mere ice, stacked on a plank bed to wait for the sledges.
+structure ice_stack {
+  import "../module/depot/materials.ashfox" as m;
+  size = (7b, 4b, 5b);
+  palette { bed = m.plank_block; ice = m.ice_block; snow = m.snow_block; }
+  box { from = (0b, 0b, 0b); to = (6b, 0b, 4b); block = bed; }
+  box { from = (0b, 1b, 0b); to = (1b, 2b, 1b); block = ice; }
+  box { from = (3b, 1b, 0b); to = (4b, 3b, 1b); block = ice; }
+  box { from = (0b, 1b, 3b); to = (2b, 1b, 4b); block = ice; }
+  box { from = (4b, 1b, 3b); to = (6b, 2b, 4b); block = ice; }
+  set { at = (4b, 3b, 3b); block = snow; }
+}

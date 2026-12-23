@@ -18,9 +18,15 @@ module depot {
   export structure mast = "../../structures/radio_mast.ashfox";
   export structure tank = "../../structures/fuel_tank.ashfox";
 
+  // The work of the depot: ice is cut on the mere, stacked at the landing and hauled away.
+  export structure ice_stack = "../../structures/ice_stack.ashfox";
+  export structure sledge = "../../structures/sledge.ashfox";
+  export structure hoist = "../../structures/ice_hoist.ashfox";
+
   export prop fir = "../../structures/snow_fir.ashfox";
   export prop lamp = "../../structures/pole_lamp.ashfox";
   export prop stores = "../../structures/stores.ashfox";
+  export prop fire = "../../structures/fire_drum.ashfox";
 
   export design keeper : resident { model = keeper_model; trade = navigator; }
 
