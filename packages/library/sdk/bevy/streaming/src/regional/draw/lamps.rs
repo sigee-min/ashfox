@@ -27,6 +27,9 @@ use bevy::time::Time;
 use bevy::transform::components::{GlobalTransform, Transform};
 use serde_json::{Value, json};
 
+/// Half the size of a fitting, in blocks. A lamp sits inside its own, which casts no shadow of it.
+const FITTING_BLOCKS: f64 = 0.5;
+
 #[derive(Component)]
 pub(crate) struct RegionalLamp {
     candela: f32,
@@ -65,6 +68,7 @@ pub(crate) fn hang(
             intensity: 0.0,
             range: light.radius,
             radius: 0.0,
+            shadow_map_near_z: (FITTING_BLOCKS * header.block_meters) as f32,
             ..Default::default()
         };
         let at = Transform::from_translation(anchor + turn * metres(light.position));
