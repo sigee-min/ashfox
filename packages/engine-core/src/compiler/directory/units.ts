@@ -20,7 +20,7 @@ import {
   SourceFailureError,
   type SourceFailure,
 } from '../../project/source/failure';
-import { INDEX_PATH, modelDefaults } from '../../project/stdlib/defaults';
+import { defaultImports, INDEX_PATH } from '../../project/stdlib/defaults';
 import type { RecordModuleCache } from '../../project/stdlib/records';
 import { mergeVirtualLibraryFiles } from '../../project/stdlib/imports';
 import {
@@ -188,9 +188,10 @@ export const collectHookModuleClosure = (
   packages: DirectoryWorkspace['packages'],
 ): ReadonlySet<string> =>
   walkFileClosure(filesByPath, entryPaths, (cur, file) =>
-    (cur === INDEX_PATH ? modelDefaults(file.source) : extractSourceImports(file.source)).map(
-      (spec) => resolveCachedImport(packages, cur, spec, true),
-    ),
+    (cur === INDEX_PATH
+      ? defaultImports(file.source, 'model')
+      : extractSourceImports(file.source)
+    ).map((spec) => resolveCachedImport(packages, cur, spec, true)),
   );
 
 export const hookSourceFailure = (d: HookDiagnostic): SourceFailure => {

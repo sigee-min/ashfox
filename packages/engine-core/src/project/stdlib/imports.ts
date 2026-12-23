@@ -1,5 +1,6 @@
-import { INDEX_PATH, modelDefaults, structureDefaults } from './defaults';
+import { defaultImports, INDEX_PATH } from './defaults';
 import {
+  DEFAULT_NAMESPACES,
   sourceEdges,
   isVirtualLibrarySpecifier,
   isStdLibraryLogicalPath,
@@ -43,9 +44,11 @@ const availableSources = (
   return available;
 };
 
-const indexImports = (source: string, full: boolean, structures: boolean) => {
+const indexImports = (source: string, full: boolean, kinds: ReadonlySet<string>) => {
   if (full) return sourceEdges(source).imports;
-  return structures ? structureDefaults(source) : modelDefaults(source);
+  return [...DEFAULT_NAMESPACES.keys()]
+    .filter((kind) => kinds.has(kind))
+    .flatMap((kind) => defaultImports(source, kind));
 };
 
 /** Injects transitively referenced virtual `std/*` files, letting local `library/std/` override. */
@@ -70,7 +73,7 @@ export const mergeVirtualLibraryFiles = <T extends Source>(
   // Expand the index after all explicit imports so a mixed snapshot includes every domain.
   let index: T | undefined;
   let full = false;
-  let structures = false;
+  const kinds = new Set<string>();
   let designs = false;
   while (queue.length) {
     const file = queue.pop()!;
@@ -81,11 +84,12 @@ export const mergeVirtualLibraryFiles = <T extends Source>(
     const { kind, imports, offered, needsStructureSurfaces, needsStructureDesigns } =
       own.get(file) ?? sourceEdges(file.source);
     designs ||= needsStructureDesigns;
-    structures ||= needsStructureSurfaces;
+    // A structure header without declarations is an import probe, not a structure to build.
+    if (kind !== 'structure' || needsStructureSurfaces) kinds.add(kind);
     full ||= kind === 'world' || (kind === 'module' && imports.includes(STD_INDEX));
     enqueue(file, imports, offered);
   }
-  if (index) enqueue(index, indexImports(index.source, full, structures));
+  if (index) enqueue(index, indexImports(index.source, full, kinds));
   while (queue.length) {
     const file = queue.pop()!;
     const { imports, surfaceImports, offered } = sourceEdges(file.source);

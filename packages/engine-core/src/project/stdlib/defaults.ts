@@ -1,6 +1,11 @@
 import { parseAshfoxProgram } from '../program/syntax/blockParser';
 import { parseFailureError, SourceFailureError } from '../source/failure';
-import { STD_INDEX, virtualLibraryLogicalPath, isVirtualLibrarySpecifier } from './resolve';
+import {
+  DEFAULT_NAMESPACES,
+  STD_INDEX,
+  virtualLibraryLogicalPath,
+  isVirtualLibrarySpecifier,
+} from './resolve';
 
 export const INDEX_PATH = virtualLibraryLogicalPath(STD_INDEX);
 type ReadSource = (path: string) => string | undefined;
@@ -40,12 +45,14 @@ export const standardSpecifier = (read: ReadSource, namespace: string): string =
 export const standardPath = (read: ReadSource, namespace: string): string =>
   virtualLibraryLogicalPath(standardSpecifier(read, namespace));
 
-/** The sealed model grammar only consumes the camera and look namespaces. */
-export const modelDefaults = (source: string): readonly string[] =>
-  ['camera', 'look'].map((alias) => standardSpecifier(() => source, alias));
+const namespaces = (kind: string) => DEFAULT_NAMESPACES.get(kind) ?? [];
 
-export const structureDefaults = (source: string): readonly string[] => [
-  ...modelDefaults(source),
-  standardSpecifier(() => source, 'terrain_surfaces'),
-  standardSpecifier(() => source, 'structure_surfaces'),
-];
+/** The specifiers one index source declares for a kind. */
+export const defaultImports = (index: string, kind: string): readonly string[] =>
+  namespaces(kind).map((namespace) => standardSpecifier(() => index, namespace));
+
+export const defaultPaths = (read: ReadSource, kind: string): readonly string[] =>
+  namespaces(kind).map((namespace) => standardPath(read, namespace));
+
+export const defaultImportsByKind = (index: string) =>
+  Object.fromEntries([...DEFAULT_NAMESPACES.keys()].map((k) => [k, defaultImports(index, k)]));

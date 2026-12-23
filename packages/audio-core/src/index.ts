@@ -1,5 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
-import { parseSoundDocument } from './source';
+import { parseSoundDocument, parseSoundUnit } from './source';
+import { sharedBanks } from './banks';
 import { SoundError, fail } from './validate';
 export { SoundError };
 export { isSoundDecimal } from './scalar';
@@ -40,7 +41,16 @@ export {
 export { downmixWavToMono } from './downmix';
 export { AUDIO_POLICY } from './random';
 export { SOUND_SOURCE_KINDS } from './readSource';
-export { MIN_BAKED_LOOP_FRAMES, readBakedPlayback, SOUND_PROFILES } from './contract';
+export { MIN_BAKED_LOOP_FRAMES, readBakedPlayback } from './contract';
+export {
+  bindVoiceBank,
+  findBank,
+  readBank,
+  sharedBanks,
+  type BankLookup,
+  type SoundBankDecl,
+} from './banks';
+export type { BankKind, ScoringData } from './contract';
 export { evaluateSoundQuality, formatSoundGateFailure } from './audit';
 export { SOUND_ID_MAX_LENGTH, SoundSyntaxError } from './validate';
 export { renderSoundInspectSheet } from './sheet';
@@ -86,6 +96,9 @@ const productFromPcm = (
   return Object.freeze({
     id: recipe.id,
     profile: recipe.profile,
+    ...(recipe.scoring
+      ? { scoring: recipe.scoring }
+      : { unscored: `no scoring bank "${recipe.profile}" was given to this compile` }),
     variant: variant.id,
     wav,
     frames,
@@ -161,8 +174,16 @@ export const compileSoundRecipe = (
   file = 'sound.ashfox',
 ): readonly SoundProduct[] => prepareSoundRecipe(rawRecipe).compile(file);
 
-export const compileSoundSource = (source: string, file: string): readonly SoundProduct[] => {
-  const { recipe, report } = parseSoundDocument(source, file);
+/** Compiles one file without a directory; `modules` offers the banks it may name. */
+export const compileSoundSource = (
+  source: string,
+  file: string,
+  modules: readonly { readonly file: string; readonly source: string }[] = [],
+): readonly SoundProduct[] => {
+  const shared = sharedBanks(
+    modules.map((m) => ({ file: m.file, banks: parseSoundUnit(m.source, m.file).banks })),
+  );
+  const { recipe, report } = parseSoundDocument(source, file, shared);
   try {
     return renderProducts(recipe);
   } catch (error) {
@@ -182,7 +203,8 @@ export const renderSpaceImpulseResponse = (preset: SpacePreset): SoundProduct =>
   if (!playback) return fail('space.preset', 'Invalid impulse response playback metadata');
   return Object.freeze({
     id: `reverb_${preset}`,
-    profile: 'ambient',
+    profile: 'reverb',
+    unscored: 'a reverb impulse response is not scored',
     variant: 'base',
     wav,
     frames,

@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { AUDIO_POLICY, SOUND_PROFILES, SOUND_SOURCE_KINDS } from '@ashfox/audio-core';
+import { AUDIO_POLICY, SOUND_SOURCE_KINDS } from '@ashfox/audio-core';
 import { BuildFailure, WORKER_JOB_TIMEOUT_SECONDS } from '@ashfox/asset-build';
 import {
   ASHFOX_WORKSPACE_VERSION,
@@ -127,7 +127,6 @@ const doctorPayload = (capture: boolean, chrome: string | null) => ({
   },
   sound: {
     contract: AUDIO_POLICY,
-    profiles: [...SOUND_PROFILES],
     sources: SOUND_SOURCE_KINDS,
     features: [
       'curves',

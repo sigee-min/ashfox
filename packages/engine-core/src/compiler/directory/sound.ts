@@ -9,9 +9,14 @@ import {
   type DirectoryFileIndex,
 } from './imports';
 import { countNonEmptySourceLines, readUnit } from './units';
+import { defaultPaths, INDEX_PATH } from '../../project/stdlib/defaults';
 import {
   applySoundDefaults,
+  bindVoiceBank,
   checkSoundSequenceCount,
+  findBank,
+  sharedBanks,
+  type BankLookup,
   isSoundDecimal,
   parseSoundUnit,
   resolveCrossModuleSoundDesigns,
@@ -51,6 +56,7 @@ interface SoundGraphState {
   readonly usedDecls: Set<string>;
   readonly collectedVoices: Map<string, Record<string, unknown>>;
   readonly usedVoiceIds: Set<string>;
+  shared: BankLookup;
 }
 
 const visitSoundUnit = (state: SoundGraphState, filePath: string): void => {
@@ -65,7 +71,37 @@ const visitSoundUnit = (state: SoundGraphState, filePath: string): void => {
     for (const dep of unit.imports) visitSoundUnit(state, relativePath(filePath, dep, state.files));
     state.units.set(filePath, unit);
     state.indexes.set(filePath, indexSoundUnit(unit));
+    // A bank any declared voice names keeps its import, whether or not this entry plays it.
+    for (const { value } of unit.voices) {
+      const source = value.source as { readonly material?: unknown; readonly texture?: unknown };
+      const name = source.material ?? source.texture;
+      if (typeof name === 'string' && name.includes('.'))
+        recordImportUse(state.usedImports, filePath, name.split('.')[0]!);
+    }
   });
+};
+
+/** A bare name reads its own file and then the defaults; `alias.name` reads that import. */
+const bankLookup =
+  (state: SoundGraphState, owner: string): BankLookup =>
+  (kind, name) => {
+    const [alias, id, extra] = name.split('.', 3);
+    if (extra !== undefined) return undefined;
+    if (id === undefined)
+      return findBank(state.units.get(owner)!.banks, kind, name)?.value ?? state.shared(kind, name);
+    const imp = state.indexes.get(owner)!.imports.get(alias!);
+    if (!imp) throw new Error(`${owner}: sound.unknown-import: Unknown import ref "${name}"`);
+    recordImportUse(state.usedImports, owner, imp.alias);
+    const target = state.units.get(relativePath(owner, imp, state.files))!;
+    return findBank(target.banks, kind, id)?.value;
+  };
+
+/** The sound bank modules the standard index hands to every sound. */
+const visitDefaultBanks = (state: SoundGraphState): void => {
+  if (!state.files.has(INDEX_PATH)) return;
+  const paths = defaultPaths((path) => state.files.get(path)?.source, 'sound');
+  for (const path of paths) visitSoundUnit(state, path);
+  state.shared = sharedBanks(paths.map((file) => ({ file, banks: state.units.get(file)!.banks })));
 };
 
 const isRefValue = (v: unknown): v is { readonly $ref: string } =>
@@ -200,9 +236,12 @@ const resolveVoiceRef = (
   state.collectedVoices.set(cacheKey, placeholder);
 
   const designResolvedVoice = resolveDesignRefsInSound(state, decl.owner, decl.value);
-  const resolved = resolveParamValue(designResolvedVoice, decl.params, (msg) => {
-    throw new Error(`${decl.owner}: ${msg}`);
-  }) as Record<string, unknown>;
+  const resolved = bindVoiceBank(
+    resolveParamValue(designResolvedVoice, decl.params, (msg) => {
+      throw new Error(`${decl.owner}: ${msg}`);
+    }) as Record<string, unknown>,
+    bankLookup(state, decl.owner),
+  );
   Object.assign(placeholder, resolved, { id: assignedId });
   if (resolved.duck && typeof resolved.duck === 'object' && !Array.isArray(resolved.duck)) {
     const duck = { ...(resolved.duck as Record<string, unknown>) };
@@ -291,17 +330,25 @@ const resolveRecipeGraph = (state: SoundGraphState) => {
     string,
     unknown
   >;
+  const fail = (msg: string): never => {
+    throw new Error(`${state.entryPath}: ${msg}`);
+  };
+  const profile = resolveParamValue(resolvedBody.profile, root.params, fail);
+  const scoring =
+    typeof profile === 'string'
+      ? (bankLookup(state, state.entryPath)('scoring', profile) ??
+        fail(`sound.unknown-scoring: Unknown scoring bank "${profile}"`))
+      : undefined;
   return applySoundDefaults(
     {
       ...resolvedBody,
+      ...(scoring && { scoring }),
       id: root.id,
       voices: [...state.collectedVoices.values()],
       sequences,
     },
     root.params,
-    (msg) => {
-      throw new Error(`${state.entryPath}: ${msg}`);
-    },
+    fail,
   );
 };
 
@@ -362,8 +409,10 @@ export const prepareSoundGraph = (
     usedDecls: new Set(),
     collectedVoices: new Map(),
     usedVoiceIds: new Set(),
+    shared: sharedBanks([]),
   };
   visitSoundUnit(state, entryPath);
+  visitDefaultBanks(state);
   state.resolvedDesigns = resolveCrossModuleSoundDesigns(
     state.units,
     relativePath,

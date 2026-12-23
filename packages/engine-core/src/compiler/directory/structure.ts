@@ -22,9 +22,8 @@ import {
   SourceFailureError,
   workspaceFailures,
 } from '../../project/source/failure';
-import { INDEX_PATH, standardPath, structureDefaults } from '../../project/stdlib/defaults';
+import { defaultPaths, INDEX_PATH, standardPath } from '../../project/stdlib/defaults';
 import { createRecordScope } from '../../project/stdlib/records';
-import { virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import {
   parseStructureSource,
   StructureInputError,
@@ -290,8 +289,9 @@ export const compileDirectoryStructure = (
     hookPaths = [...res.referencedPaths];
     return res.document;
   };
-  const index = filesByPath.get(INDEX_PATH);
-  const defaults = index ? structureDefaults(index.source).map(virtualLibraryLogicalPath) : [];
+  const defaults = filesByPath.has(INDEX_PATH)
+    ? defaultPaths((path) => filesByPath.get(path)?.source, 'structure')
+    : [];
   const catPaths = collectHookModuleClosure([entryPath, ...defaults], filesByPath, packages);
   const catalog = {
     ...resolveStructureCatalog(

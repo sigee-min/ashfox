@@ -1,5 +1,5 @@
 import { readRecordModule } from '../stdlib/records';
-import { INDEX_PATH, modelDefaults, structureDefaults } from '../stdlib/defaults';
+import { defaultImportsByKind, INDEX_PATH } from '../stdlib/defaults';
 import { implicitStdModules, sourceEdges, isStdLibraryLogicalPath } from '../stdlib/resolve';
 import { parseSoundUnit } from '@ashfox/audio-core';
 import type { ClosureMetadata } from './closure';
@@ -178,11 +178,7 @@ export const inspectNativeSource = (source: string, file: string): NativeSourceM
   if (meta.kind === 'module' && /\b(?:world_fixture|tree_species|natural_family)\b/.test(source))
     return inspectWorldRecords(meta, file, source);
   if (file === INDEX_PATH)
-    return Object.freeze({
-      ...meta,
-      cameraImports: modelDefaults(source),
-      structureImports: structureDefaults(source),
-    });
+    return Object.freeze({ ...meta, defaultImports: defaultImportsByKind(source) });
   if (meta.kind === 'module' && isStdLibraryLogicalPath(file)) {
     const { surfaceImports } = sourceEdges(source);
     if (surfaceImports) return Object.freeze({ ...meta, surfaceImports });

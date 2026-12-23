@@ -5,14 +5,14 @@ import {
   type AuditGateResultShape,
   type AuditReportShape,
 } from '@ashfox/internal-contracts';
-import type { SoundProduct, SoundProfile } from './contract';
+import type { ScoringData, SoundProduct } from './contract';
+import { fail } from './validate';
 import { analyzeSoundProducts, type AnalyzedVariant, type SoundAnalysis } from './soundVariants';
 import {
   evaluateDynamics,
   evaluatePolish,
   evaluateSpectrum,
   isSpectrallyClean,
-  PROFILE_SPECTRAL_BUDGET,
   type SoundAuditDeduction,
   type SoundAuditPillarReport,
 } from './auditScoring';
@@ -32,14 +32,12 @@ type SoundGateId =
 
 type SoundAuditGateResult = AuditGateResultShape<SoundGateId>;
 
-export interface SoundAuditReport extends AuditReportShape<
-  SoundProfile,
+export type SoundAuditReport = AuditReportShape<
+  string,
   SoundAuditGateResult,
   SoundAuditPillarReport,
   SoundAuditDeduction
-> {
-  readonly profileSource: 'authored' | 'override';
-}
+>;
 
 const variantGate = (
   id: SoundGateId,
@@ -55,13 +53,12 @@ const variantGate = (
 
 const evaluateGates = (
   m: SoundAnalysis,
-  profile: SoundProfile,
+  profile: string,
+  b: ScoringData,
 ): readonly SoundAuditGateResult[] => {
   const samples = m.variants;
   const isLoop = samples[0]!.product.playback.kind === 'loop';
-  const b = PROFILE_SPECTRAL_BUDGET[profile];
-  const needsInstantOnset =
-    !isLoop && (profile === 'impact' || profile === 'foley' || profile === 'ui');
+  const needsInstantOnset = !isLoop && b.percussive;
   const crestFloor = isLoop ? 2.5 : b.crestFloor;
   const distinctOk = samples.length < 2 || m.variantDistinctness >= 0.002;
   return [
@@ -121,17 +118,16 @@ const evaluateGates = (
     variantGate(
       'spectral_presence',
       samples,
-      (s) => s.metrics.presence3kRatio >= b.presence3kFloor,
-      `Presence >3kHz ${(m.presence3kRatio * 100).toFixed(1)}% >= ${(b.presence3kFloor * 100).toFixed(1)}%.`,
+      (s) => s.metrics.presence3kRatio >= b.presenceFloor,
+      `Presence >3kHz ${(m.presence3kRatio * 100).toFixed(1)}% >= ${(b.presenceFloor * 100).toFixed(1)}%.`,
       (s) =>
-        `Variant "${s.product.variant}" muffled >3kHz presence (${(s.metrics.presence3kRatio * 100).toFixed(1)}% < ${(b.presence3kFloor * 100).toFixed(1)}%).`,
+        `Variant "${s.product.variant}" muffled >3kHz presence (${(s.metrics.presence3kRatio * 100).toFixed(1)}% < ${(b.presenceFloor * 100).toFixed(1)}%).`,
       'Add >3kHz presence/transient energy via shockwave, particles, exciter, or bright EQ shaping.',
     ),
     variantGate(
       'spectral_cleanliness',
       samples,
-      (s) =>
-        isSpectrallyClean(profile, { ...s.metrics, variantDistinctness: m.variantDistinctness }),
+      (s) => isSpectrallyClean(b, { ...s.metrics, variantDistinctness: m.variantDistinctness }),
       `HF clean (high=${(m.highRatio * 100).toFixed(1)}%, ultra=${(m.ultraHighRatio * 100).toFixed(1)}%, screech=${m.tonalScreech.toFixed(2)}).`,
       (s) => {
         const sm = s.metrics;
@@ -170,19 +166,20 @@ const evaluateGates = (
 
 export const evaluateSoundQuality = (
   products: readonly SoundProduct[],
-  options?: { readonly profile?: SoundProfile; readonly threshold?: number },
+  options?: { readonly threshold?: number },
 ): SoundAuditReport => evaluateSoundAnalysis(analyzeSoundProducts(products), options);
 
 export const evaluateSoundAnalysis = (
   metrics: SoundAnalysis,
-  options: { readonly profile?: SoundProfile; readonly threshold?: number } = {},
+  options: { readonly threshold?: number } = {},
 ): SoundAuditReport => {
-  const profile = options.profile ?? metrics.products[0]!.profile;
+  const { profile, scoring, unscored } = metrics.products[0]!;
+  if (!scoring) return fail('audit', `not scored: ${unscored}`);
   const threshold = options.threshold ?? DEFAULT_AUDIT_THRESHOLD;
-  const hardGates = evaluateGates(metrics, profile);
-  const dyn = evaluateDynamics(profile, metrics);
-  const spec = evaluateSpectrum(profile, metrics);
-  const pol = evaluatePolish(metrics.products, profile, metrics);
+  const hardGates = evaluateGates(metrics, profile, scoring);
+  const dyn = evaluateDynamics(scoring, metrics);
+  const spec = evaluateSpectrum(scoring, metrics);
+  const pol = evaluatePolish(metrics.products, scoring, metrics);
   const score = Math.max(
     0,
     Math.min(100, Math.round(dyn.pillar.score + spec.pillar.score + pol.pillar.score)),
@@ -192,7 +189,6 @@ export const evaluateSoundAnalysis = (
   return Object.freeze({
     schemaVersion: 1 as const,
     profile,
-    profileSource: options.profile !== undefined ? 'override' : 'authored',
     threshold,
     passed,
     score,

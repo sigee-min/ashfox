@@ -22,8 +22,8 @@ export interface ClosureMetadata {
   readonly imports: readonly string[];
   readonly needsStructureDesigns?: boolean;
   readonly surfaceImports?: readonly string[];
-  readonly structureImports?: readonly string[];
-  readonly cameraImports?: readonly string[];
+  /** Set on the standard index only: what an entry of each kind reads from it. */
+  readonly defaultImports?: Readonly<Record<string, readonly string[]>>;
   readonly growthQueries?: readonly { readonly kind: GrowthKind; readonly query: TagQuery }[];
   readonly growthRecords?: readonly {
     kind: GrowthKind;
@@ -169,9 +169,7 @@ export const entrySourceImports = (
   designs = false,
 ): readonly string[] => {
   if (kind === 'structure' && !designs && owner.surfaceImports) return owner.surfaceImports;
-  if (kind === 'structure') return owner.structureImports ?? owner.imports;
-  if (kind === 'model') return owner.cameraImports ?? owner.imports;
-  return owner.imports;
+  return owner.defaultImports?.[kind] ?? owner.imports;
 };
 
 const worldRoots = (packages: Packages, metaByPath: Metadata): readonly ClosureSource[] => {
