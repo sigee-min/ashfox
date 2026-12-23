@@ -8,6 +8,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "previews": "node scripts/previews.mjs",
     "test": "node scripts/build.mjs && node scripts/runTests.mjs",
     "test:browser": "node scripts/build.mjs && node scripts/browser.test.mjs"
   },
