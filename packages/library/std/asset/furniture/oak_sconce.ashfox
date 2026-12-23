@@ -1,28 +1,63 @@
 ashfox 1
 model oak_sconce {
-  import "std/asset/furniture/frame" as frame;
+  import "std/core/palette/element" as element;
   import "std/asset/furniture/work_finishes" as finishes;
 
   traits { tags = [sconce, light]; access = [north]; activities = [illuminate]; contact = metal; mount = wall; }
-  anchor glow : std.toggle_light { at = (0u, 5u, 0u); default_on = true; }
-  export skeleton OakSconceFrame : frame.FurnitureRig {
+  anchor glow : std.toggle_light { at = (0u, 5u, 0u); emission = lantern; color = "#ffae59"; default_on = true; }
+  surface FlameGlow {
+    material = opaque;
+    texture flame {
+      render_mode = emissive;
+      density = 2; background = edge; background_alpha = 255;
+      palette {
+        core = ramp(element.FlamePalette.ember_core, emissive);
+        mid = ramp(element.FlamePalette.flame_mid, emissive);
+        edge = ramp(element.FlamePalette.flame_edge, emissive);
+      }
+      chart flame_body { layout = box; fill = core; pattern gradient { to = mid; axis = y; space = local; soft = 0.5; } }
+      chart flame_tip { layout = box; fill = mid; pattern gradient { to = edge; axis = y; space = local; soft = 0.5; } }
+    }
+  }
+  export resource SconceRig : rig_contract {
+    joint root { parent = none; role = root; channels = rotation; }
+    joint flame { parent = root; role = prop; channels = (position, scale); }
+    joint tip { parent = root; role = prop; channels = (position, scale); }
+  }
+  export skeleton OakSconceFrame : SconceRig {
     bind root { parent_origin = (0u, 0u, 0u); }
+    bind flame { parent_origin = (0u, 2u, 0u); }
+    bind tip { parent_origin = (0u, 5u, 0u); }
+  }
+  export motion burn : SconceRig {
+    duration = 0.8s; fps = 10; loop = loop;
+    track flame.scale { key 0s = (1, 1, 1) linear; key 0.2s = (0.9, 1.15, 0.9) linear; key 0.5s = (1.05, 0.85, 1.05) linear; key 0.8s = (1, 1, 1) linear; }
+    track tip.scale { key 0s = (1, 1, 1) linear; key 0.3s = (1, 0.6, 1) linear; key 0.6s = (1, 1.4, 1) linear; key 0.8s = (1, 1, 1) linear; }
+    track tip.position { key 0s = (0u, 0u, 0u) linear; key 0.2s = (0.3u, 0.45u, 0u) linear; key 0.5s = (-0.3u, -0.45u, 0u) linear; key 0.8s = (0u, 0u, 0u) linear; }
   }
   component OakSconce {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : SconceRig;
     requires surface skin : finishes.OakSconceFinish;
-    requires surface glow : frame.Lamplight;
+    requires surface glow : FlameGlow;
     bind bone root to rigging.root;
+    bind bone flame to rigging.flame;
+    bind bone tip to rigging.tip;
     geometry {
       bone root {
         cube base { at = (-3u, 0u, -3u); size = (6u, 2u, 6u); surface = skin.brass1; }
-        cube light { at = (-2u, 2u, -2u); size = (4u, 6u, 4u); surface = glow.core; }
         cube hood { at = (-3u, 8u, -3u); size = (6u, 2u, 6u); surface = skin.basalt1; }
         cube plate { at = (-2u, 0u, 3u); size = (4u, 10u, 2u); surface = skin.oak1; }
+      }
+      bone flame {
+        cube flame_base { at = (-2u, 2u, -2u); size = (3u, 3u, 3u); surface = glow.flame_body; }
+      }
+      bone tip {
+        cube flame_top { at = (-1u, 5u, -1u); size = (1u, 2u, 1u); surface = glow.flame_tip; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
+  motions = [burn];
   skeleton = OakSconceFrame;
-  use body : OakSconce { rigging = frame.FurnitureRig; skin = finishes.OakSconceFinish; glow = frame.Lamplight; }
+  use body : OakSconce { rigging = SconceRig; skin = finishes.OakSconceFinish; glow = FlameGlow; }
 }
