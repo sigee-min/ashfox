@@ -87,8 +87,10 @@ type RegionalPoint = readonly [number, number, number];
  * archetype, whose TEXCOORD_1 is the wind of its leaves and whose COLOR_0.rgb is a linear tint.
  * COLOR_0.a is that index and no opacity: a runtime keeps it out of alpha in every pass.
  * An archetype primitive with relief carries `_POM_BOUNDS`, the rectangle (uMin, vMin, uMax, vMax)
- * of its face in the units of TEXCOORD_0, and relief fades within one to two texels of its edge:
- * on a face smaller than a tile the ray would otherwise reach into the repeated neighbour.
+ * of its face in the units of TEXCOORD_0, laid out as `POM_BOUNDS_REPEAT_LAYOUT`: a face may repeat
+ * its tile, so the values may exceed 1. Relief fades within one to two texels of the face edge,
+ * measured on the unwrapped UV as `min(uv - min, max - uv)`, never on `fract(uv)`: on a face smaller
+ * than a tile the ray would otherwise reach into the repeated neighbour.
  */
 export type RegionalArrayName = 'terrain' | 'archetype';
 
