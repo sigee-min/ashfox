@@ -7,11 +7,12 @@
  */
 import * as THREE from 'three';
 
-import type {
-  RegionalArchetype,
-  RegionalHeader,
-  RegionalMaterialExtras,
-  RegionalPlacement,
+import {
+  regionalTileKey,
+  type RegionalArchetype,
+  type RegionalHeader,
+  type RegionalMaterialExtras,
+  type RegionalPlacement,
 } from '../../spec/regionalIndex';
 import { threeAdapter, type ThreeGltf } from './adapter';
 import { getArrayCutout, patchArrayCutout, type ArraySurface } from './arraySurface';
@@ -328,6 +329,8 @@ export const createRegionalDraw = (
   models: ReadonlyMap<number, RegionalArchetypeModel>,
 ) => {
   const shownTiles = new Set<RegionalTileData>();
+  /** Set by a swap: the closing walls of the shown tiles may stand elsewhere now. */
+  let moved = false;
   const sets = new Map<number, InstanceSet>();
   const relief = createRegionalRelief(deps.uniformsOf);
   const binder = createTileBinder(deps, relief);
@@ -491,6 +494,23 @@ export const createRegionalDraw = (
     place(archetype, model, set);
   };
 
+  /** A side of a tile is closed while its neighbour is not shown at the same level. */
+  const closeSides = (): void => {
+    const held = new Set<string>();
+    for (const { tile } of shownTiles) held.add(regionalTileKey(tile.level, tile.x, tile.z));
+    for (const data of shownTiles) {
+      const { level, x, z } = data.tile;
+      // East, west, south and north, as `REGIONAL_SIDES` lists them.
+      const beside = [
+        regionalTileKey(level, x + 1, z),
+        regionalTileKey(level, x - 1, z),
+        regionalTileKey(level, x, z + 1),
+        regionalTileKey(level, x, z - 1),
+      ];
+      data.closeSides?.(beside.reduce((open, key, side) => open | (+!held.has(key) << side), 0));
+    }
+  };
+
   return {
     mount(data: RegionalTileData): void {
       data.root.visible = false;
@@ -515,6 +535,7 @@ export const createRegionalDraw = (
       if (!shown) for (const mesh of water) deps.waterMeshes.delete(mesh);
       if (shown) shownTiles.add(data);
       else shownTiles.delete(data);
+      moved = true;
       for (const { archetype } of data.placements) dirty.add(archetype);
       for (const { archetype } of data.plants) dirty.add(archetype);
     },
@@ -525,6 +546,8 @@ export const createRegionalDraw = (
     },
     /** Applies what the last swaps changed to the instances. */
     flush(): boolean {
+      if (moved) closeSides();
+      moved = false;
       if (dirty.size === 0) return false;
       for (const archetype of dirty) rebuild(archetype);
       dirty.clear();

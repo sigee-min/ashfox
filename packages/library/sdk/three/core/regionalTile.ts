@@ -6,11 +6,12 @@
  */
 import * as THREE from 'three';
 
-import type {
-  RegionalDecoration,
-  RegionalHeader,
-  RegionalPlacement,
-  RegionalTileRecord,
+import {
+  REGIONAL_SIDES,
+  type RegionalDecoration,
+  type RegionalHeader,
+  type RegionalPlacement,
+  type RegionalTileRecord,
 } from '../../spec/regionalIndex';
 import { threeAdapter } from './adapter';
 import type { RegionalSource } from './regionalSource';
@@ -25,7 +26,39 @@ export const regionalTileSections = (tile: RegionalTileRecord): string[] =>
 export const regionalTileBytes = (tile: RegionalTileRecord): number =>
   regionalTileSections(tile).reduce((sum, name) => sum + tile.sections[name]!.length, 0);
 
+/**
+ * The ground of a finest tile ends its index list with the walls of its four sides. Answers how to
+ * draw those of the open ones only, a bit per side in the order of `REGIONAL_SIDES`; all are open
+ * as loaded.
+ */
+const closingWalls = (ground: THREE.BufferGeometry, closing: RegionalTileRecord['closing']) => {
+  if (REGIONAL_SIDES.every((side) => closing[side].count === 0)) return undefined;
+  const index = ground.getIndex()!;
+  const list = index.array as Uint16Array;
+  const runs = REGIONAL_SIDES.map((side) =>
+    list.slice(closing[side].first, closing[side].first + closing[side].count),
+  );
+  const from = closing.east.first;
+  let drawn = 15;
+  return (open: number): void => {
+    if (open === drawn) return;
+    drawn = open;
+    let end = from;
+    runs.forEach((run, side) => {
+      if (!(open & (1 << side))) return;
+      list.set(run, end);
+      end += run.length;
+    });
+    if (end > from) index.addUpdateRange(from, end - from);
+    index.needsUpdate = true;
+    ground.setDrawRange(0, end);
+  };
+};
+
 export interface RegionalTileData {
+  readonly tile: RegionalTileRecord;
+  /** Draws the closing walls of the open sides, if the ground has any. */
+  readonly closeSides?: (open: number) => void;
   /** The meshes of the tile, placed in blocks. */
   readonly root: THREE.Group;
   readonly meshes: readonly THREE.Mesh[];
@@ -136,9 +169,12 @@ export const createRegionalTileReader = (source: RegionalSource) => {
     const sub = sections.get('sub');
     const heights = height && new Int16Array(height.buffer);
     const decoration = decoded<RegionalDecoration>(sections.get('decoration'));
+    const closeSides = closingWalls(meshes[0]!.geometry, tile.closing);
     return {
+      tile,
       root,
       meshes,
+      ...(closeSides ? { closeSides } : {}),
       ...(heights ? { height: heights } : {}),
       ...(nav ? { nav } : {}),
       ...(sub ? { sub: decodeAshfoxSubSpans(sub) } : {}),
