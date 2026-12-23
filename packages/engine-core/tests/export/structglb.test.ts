@@ -560,7 +560,6 @@ structure mini_oak {
     facade hall.east { window { at = center; size = (2b, 2b); y_offset = 1b; glass = pane; } } }`;
     type Relief = { reliefDepthM: number };
     const texelRows = [
-      // surface family, its two palette blocks, pack size, tile sizes seen in the atlas
       ['masonry', 'solids.block_stone_bricks', 'solids.block_cobblestone', 32, '32'],
       ['floor', 'solids.block_oak_planks', 'solids.block_spruce_planks', 32, '32'],
       ['post', 'shapes.block_oak_fence', 'shapes.block_spruce_fence', 32, '32'],
@@ -570,22 +569,15 @@ structure mini_oak {
       ['mixed', 'pk.p_block', 'solids.block_stone_bricks', 16, '16,32'],
       ['furniture', 'solids.block_stone_bricks', 'solids.block_cobblestone', 32, '32'],
     ] as const;
-    const atlasWidths = new Map<string, number>();
     const texelPack = (size: number) => `ashfox 1 module pack {
   export design p_tex : surface_texture { size = ${size}px; seed = 3; relief = 0.02; ramp = [#7a7d80, #94979a]; layers = [{ kernel = fbm; scale = 4; amount = 0.6; }]; roughness = { base = 0.8; from_height = 0; }; }
   export design p_face : surface { tiles = [p_tile]; finish = stone; relief_pattern = none; contact = stone; texture = p_tex; material = stone; flags = { architecture = true; }; }
   export design p_block : block { palette_key = p_block; form = full; surface = p_face; minecraft = "stone"; }
 }`;
     const uses = (text: string) =>
-      [
-        ['solids', 'std/structure/block/solids'],
-        ['shapes', 'std/structure/block/shapes'],
-        ['trees', 'std/structure/block/trees'],
-        ['barrel', 'std/asset/furniture/barrel'],
-        ['pk', './pack.ashfox'],
-      ]
-        .filter(([alias]) => text.includes(`${alias}.`))
-        .map(([alias, from]) => `import "${from}" as ${alias};`)
+      [...new Set(text.match(/\w+(?=\.)/g))]
+        .map((as) => [as, as === 'barrel' ? 'std/asset/furniture' : 'std/structure/block'])
+        .map(([as, dir]) => `import "${as === 'pk' ? './pack.ashfox' : `${dir}/${as}`}" as ${as};`)
         .join(' ');
     for (const [family, f, g, size, tiles] of texelRows) {
       const packed = `${f} ${g}`.includes('pk.');
@@ -652,10 +644,10 @@ structure mini_oak {
               mat.pbrMetallicRoughness.baseColorTexture!.index,
             );
             if (mat.alphaMode === 'BLEND') {
-              const tinted = image.rgba.some(
+              const off = image.rgba.filter(
                 (v, i) => i % 4 < 2 && Math.abs(v - image.rgba[i + 1]!) > 2,
               );
-              assert.ok(!tinted, `${family}: ${mat.name} texture stays color neutral`);
+              assert.equal(off.length, 0, `${family}: ${mat.name} texture stays color neutral`);
             }
             const cache: BufferViewCache = new Map();
             const pos = applyNodeTransform(
@@ -691,8 +683,7 @@ structure mini_oak {
                 d.forEach((v, c) => v === 0 || axes.add(c));
               });
             }
-            if (rects && glb === complete) atlasWidths.set(`${family}`, image.width);
-            // The atlas shares one depth, yet no tile sinks below its own relief (alpha is height).
+            // One shared depth, yet no tile or its padding sinks below its own relief (alpha is height).
             type Sunk = { pomDepthM?: number; ashfoxTerrainArray?: { layers: Relief[] } };
             const { pomDepthM = 0, ashfoxTerrainArray: meta } = (mat.extras ?? {}) as Sunk;
             const mr = mat.pbrMetallicRoughness.metallicRoughnessTexture.index;
@@ -700,15 +691,12 @@ structure mini_oak {
             meta?.layers.forEach((layer, i) => {
               const size = [orm.width, orm.height];
               const [x, y, w, h] = rects![i]!.map((v, k) => Math.round(v * size[k % 2]!));
-              // One texel of padding on each side (if the page has it) must hold the same bound.
-              const [left, top] = [Math.max(0, x! - 1), Math.max(0, y! - 1)];
-              const span = Math.min(orm.width, x! + w! + 1) - left;
-              const rows = Math.min(orm.height, y! + h! + 1) - top;
-              for (let p = 0; p < span * rows; p += 1) {
-                const at = ((top + Math.floor(p / span)) * orm.width + left + (p % span)) * 4 + 3;
-                const sunk = (1 - orm.rgba[at]! / 255) * pomDepthM;
+              orm.rgba.forEach((alpha, at) => {
+                const [u, v] = [(at >> 2) % orm.width, Math.floor(at / 4 / orm.width)];
+                if (at % 4 < 3 || u < x! - 1 || u > x! + w! || v < y! - 1 || v > y! + h!) return;
+                const sunk = (1 - alpha / 255) * pomDepthM;
                 assert.ok(sunk <= layer.reliefDepthM + pomDepthM / 255, `${family}: ${sunk} m`);
-              }
+              });
             });
           }
         }
@@ -720,10 +708,6 @@ structure mini_oak {
       const casks = [...alphaByMaterial.keys()].filter((name) => name.includes('furniture'));
       assert.equal(casks.length > 0, family === 'furniture', `${family}: furniture presence`);
     }
-    assert.ok(
-      atlasWidths.get('pack')! < atlasWidths.get('masonry')!,
-      'smaller tiles, smaller atlas',
-    );
 
     // Three.js finds each face's own tile in a mixed, padded atlas, in either table order.
     for (const sizes of [

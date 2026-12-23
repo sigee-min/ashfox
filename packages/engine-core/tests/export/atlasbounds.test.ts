@@ -744,6 +744,12 @@ registerTest(
   }
   assert.ok(e512 > eUp * 1.01, `expected native 512px detail > upscaled 256px: ${e512} vs ${eUp}`);
   assert.deepEqual(bakePbrSurfaceTile(cobbleRec, 512).height, b512.height, '512px deterministic');
+  // The first ramp stop is the joint, on warm clay too, and a cobble keeps one at 32 texels.
+  const bricks = testSurfaceCatalog.surfaces.find((e) => e.recipe.id === 'block_bricks')!.recipe;
+  for (const rec of [bricks.value as typeof cobbleRec, cobbleRec]) {
+    const { rgba } = bakePbrSurfaceTile({ ...rec, ramp: ['#202080', '#c08070', '#c08070'] }, 32);
+    assert.ok(rgba.filter((v, i) => i % 4 === 2 && v > rgba[i - 2]!).length > 100, 'joint');
+  }
   // #3226: per-texel metallic masks across equal-mean swap, gutters, resampling, overrides, compact procedural tiles.
   const sA = mkPng(16, 16, (x) => [200, 120, x < 8 ? 0 : 255, 255]);
   const sB = mkPng(16, 16, (x) => [200, 120, x < 8 ? 255 : 0, 255]);
@@ -983,25 +989,22 @@ registerTest(
     }
   }
   // One recipe in a natural and a built layer: each keeps its own bake size, in either order.
-  const layered = (architecture: boolean) => {
-    const flags = { ...stn.value.flags, architecture };
-    return { ...stn, value: { ...stn.value, flags } };
-  };
   for (const run of [0, 1, 2, 3]) {
     const [first, g] = [run % 2 === 1, run < 2 ? 0 : 4];
-    const order = [first, !first];
-    const cfg = { world: { terrainTilePx: 64 } };
-    const at = packGutteredSurfaceAtlas(order.map(layered), cfg, g);
+    const recs = [first, !first].map((architecture) => {
+      return { ...stn, value: { ...stn.value, flags: { ...stn.value.flags, architecture } } };
+    });
+    const at = packGutteredSurfaceAtlas(recs, { world: { terrainTilePx: 64 } }, g);
     const img = decodePngBytesRgba(at.baseColorPng.bytes)!;
     const { cols, slotPx } = terrainAtlasSpec(64, 2, g);
-    order.forEach((built, slot) => {
+    recs.forEach(({ value }, slot) => {
       const [ox, oy] = [(slot % cols) * slotPx + g, Math.floor(slot / cols) * slotPx + g];
       let fine = 0;
       for (let p = 0; p < 1024; p += 1) {
         const d = ((oy + Math.floor(p / 32) * 2) * img.width + ox + (p % 32) * 2) * 4;
         if (img.rgba[d] !== img.rgba[d + 4]) fine += 1;
       }
-      assert.equal(fine === 0, built, `slot ${slot}: ${fine}`);
+      assert.equal(fine === 0, value.flags.architecture, `slot ${slot}: ${fine}`);
     });
   }
   const pmCer = { ...pbrRec, id: 'pm_cer', value: { ...pbrRec.value, material: 'ceramic_tile' } };
