@@ -59,8 +59,14 @@ export const mergeVirtualLibraryFiles = <T extends Source>(
   const present = new Set(files.map((f) => f.path));
   const queue = [...files];
   const added: T[] = [];
-  const enqueue = (file: T, imports: readonly string[]) =>
-    enqueueVirtualDeps(file, imports, available, present, makeFile, added, queue);
+  const own = new Map(files.map((file) => [file, sourceEdges(file.source)]));
+  // A world places what its packs export, so there the files that exports name are needed too.
+  // Elsewhere a pack loads only what it imports, not everything that it offers.
+  const world = [...own.values()].some(({ kind }) => kind === 'world');
+  const enqueue = (file: T, imports: readonly string[], offered: readonly string[] = []) => {
+    const wanted = world ? [...imports, ...offered] : imports;
+    enqueueVirtualDeps(file, wanted, available, present, makeFile, added, queue);
+  };
   // Expand the index after all explicit imports so a mixed snapshot includes every domain.
   let index: T | undefined;
   let full = false;
@@ -72,19 +78,18 @@ export const mergeVirtualLibraryFiles = <T extends Source>(
       index = file;
       continue;
     }
-    const { kind, imports, needsStructureSurfaces, needsStructureDesigns } = sourceEdges(
-      file.source,
-    );
+    const { kind, imports, offered, needsStructureSurfaces, needsStructureDesigns } =
+      own.get(file) ?? sourceEdges(file.source);
     designs ||= needsStructureDesigns;
     structures ||= needsStructureSurfaces;
     full ||= kind === 'world' || (kind === 'module' && imports.includes(STD_INDEX));
-    enqueue(file, imports);
+    enqueue(file, imports, offered);
   }
   if (index) enqueue(index, indexImports(index.source, full, structures));
   while (queue.length) {
     const file = queue.pop()!;
-    const { imports, surfaceImports } = sourceEdges(file.source);
-    enqueue(file, full || designs ? imports : (surfaceImports ?? imports));
+    const { imports, surfaceImports, offered } = sourceEdges(file.source);
+    enqueue(file, full || designs ? imports : (surfaceImports ?? imports), offered);
   }
   return added.length > 0 ? [...files, ...added] : files;
 };

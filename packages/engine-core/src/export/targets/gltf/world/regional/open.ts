@@ -1,0 +1,33 @@
+/** A world of a workspace laid out and resolved, as `writeRegional` takes it. */
+import {
+  readRegionalWorld,
+  type RegionalWorldSource,
+} from '../../../../../compiler/directory/regionalWorld';
+import { sourcesOf } from './context';
+import { resolveRegionalScene } from './scene';
+
+/** Ground of the things a plan builds that no pack states: blocks of the std library. */
+const SURFACE_BLOCKS = { bridge: 'oak_planks', foliage: 'leaves', lamp: 'glowstone' } as const;
+
+export const openRegionalWorld = (source: RegionalWorldSource) => {
+  const world = readRegionalWorld(source);
+  const layOut = () => {
+    const { input, read, gridOf, compile } = world;
+    const plan = world.layOut();
+    const scope = world.records();
+    const scene = resolveRegionalScene(input, plan, { scope, read, gridOf });
+    const surfaces = { records: scope.records, ...SURFACE_BLOCKS };
+    const sources = sourcesOf(input, plan);
+    /** The compiled file of an archetype of the plan, and the source it comes from. */
+    const objectOf = (id: string) => {
+      const found = sources.get(id);
+      if (!found) throw new Error(`Regional plan: no source of ${id}`);
+      return { file: found.file, object: compile(found.file) };
+    };
+    return { input, plan, surfaces, scene, revision: world.dependencies.digest, objectOf };
+  };
+  const { name } = world.intent;
+  return { name, inputDigest: world.inputDigest, layOut };
+};
+
+export type RegionalWorld = ReturnType<typeof openRegionalWorld>;

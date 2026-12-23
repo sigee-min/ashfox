@@ -124,4 +124,5 @@ export { loadBundledStdLibrary } from './node/stdlib';
 export { runJob, WORKER_JOB_TIMEOUT_SECONDS } from './node/job';
 export { executeWorkerTask, startPoolWorker } from './node/workerTask';
 export { compileWorldBundleParallel } from './node/worldChunkPool';
+export { buildRegionalWorld, type RegionalBuildResult } from './node/regionalBuild';
 export { createVorbisEncoder, decodeVorbis, readVorbisComments } from './node/vorbis';

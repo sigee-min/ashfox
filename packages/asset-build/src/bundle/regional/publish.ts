@@ -32,7 +32,8 @@ interface RegionalPublication {
   readonly writtenBytes: number;
 }
 
-const currentOf = (root: string): string | null => {
+/** The generation `current.json` names, or null. */
+export const currentOf = (root: string): string | null => {
   const pointer = join(root, POINTER);
   if (!existsSync(pointer)) return null;
   const { generation } = JSON.parse(readFileSync(pointer, 'utf8')) as {

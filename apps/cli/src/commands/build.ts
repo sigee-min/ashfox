@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import {
+  buildRegionalWorld,
   BuildFailure,
   compileNodeBundle,
   publishBundle,
@@ -97,6 +98,40 @@ const parseBuildArgs = (args: readonly string[]) => {
   };
 };
 
+const toolchainOf = (executable: string): string =>
+  JSON.stringify({
+    code: crypto.createHash('sha256').update(fs.readFileSync(executable)).digest('hex'),
+    node: process.version,
+    v8: process.versions.v8,
+    platform: os.platform(),
+    arch: os.arch(),
+  });
+
+/** `ashfox build <world>.ashfox` as a regional world. */
+export const runBuildWorldCommand = async (
+  args: readonly string[],
+  executable: string,
+  signal: AbortSignal,
+): Promise<void> => {
+  const { input, noCache, sdk, setValues } = parseBuildArgs(args);
+  if (sdk || !input.endsWith('.ashfox'))
+    throw new BuildFailure(
+      'cli.arguments',
+      'A world builds from its .ashfox file, without --sdk',
+      2,
+    );
+  const parsedSettings = parseCliSettings(process.env, setValues);
+  const settings = hasSettingsOverride(parsedSettings) ? parsedSettings : undefined;
+  const snapshot = readSnapshot(input);
+  const result = await withOutputLocks(snapshot, () =>
+    buildRegionalWorld(snapshot, toolchainOf(executable), signal, {
+      noCache,
+      ...(settings ? { settings } : {}),
+    }),
+  );
+  writeCliSuccess('build', args, result, []);
+};
+
 /** Executes `ashfox build` in-process using the worker-pooled compiler under output locks and publishes artifacts. */
 export const runBuildCommand = async (
   args: readonly string[],
@@ -107,13 +142,7 @@ export const runBuildCommand = async (
   const parsedSettings = parseCliSettings(process.env, setValues);
   const settings = hasSettingsOverride(parsedSettings) ? parsedSettings : undefined;
   const snapshot = readSnapshot(input);
-  const toolchain = JSON.stringify({
-    code: crypto.createHash('sha256').update(fs.readFileSync(executable)).digest('hex'),
-    node: process.version,
-    v8: process.versions.v8,
-    platform: os.platform(),
-    arch: os.arch(),
-  });
+  const toolchain = toolchainOf(executable);
   const { warnings, ...bundleRest } = await withOutputLocks(snapshot, async () => {
     const bundle = await compileNodeBundle(snapshot, toolchain, signal, {
       noCache,

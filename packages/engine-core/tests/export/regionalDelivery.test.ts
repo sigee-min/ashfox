@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
+import { currentOf, publishRegional } from '../../../asset-build/src/bundle/regional/publish';
+import { buildRegionalWorld } from '../../../asset-build/src/node/regionalBuild';
+import { readSnapshot } from '../../../asset-build/src/node/snapshot';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
@@ -153,6 +155,63 @@ const poolOf = (jobs: number) => (context: delivery.RegionalContext) => {
   };
   return { size: 4, run, close: async () => undefined };
 };
+// Its lamp is too plain to ship alone: it is only placed, then also declared as an entry.
+const workspace = async (root: string) => {
+  const std = '../../../library/std/asset/prop/village_lantern.ashfox';
+  mkdirSync(join(root, 'a'));
+  const write = (name: string, text: string | Buffer) => writeFileSync(join(root, name), text);
+  write('a/lamp.ashfox', readFileSync(require.resolve(std)));
+  write(
+    'a/kit.ashfox',
+    `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
+    export terrain land { base = 7m; relief = 2m; sea = 0m; top = ground.GrassTopSurface; }
+    export prop lamp = "./lamp.ashfox"; export prop tree = "std/asset/tree/orchard_tree"; }`,
+  );
+  const world = (seed: number) =>
+    write(
+      'a/w.ashfox',
+      `ashfox 1 world w { import "./kit.ashfox" as k; seed = ${seed}; block = 1m;
+      terrain ground { preset = k.land; size = (128m, 128m); }
+      zone core { on = ground; scale = small; density = 0.3; }
+      populate lamps { in = core; use = k.lamp; count = 3; }
+      populate trees { in = core; use = k.tree; count = 3; } }`,
+    );
+  const declare = (delivered: boolean) => {
+    const own = { name: 'village_lantern', path: 'lamp.ashfox' };
+    const modules = ['kit', ...(delivered ? [] : ['lamp'])].map((name) => ({
+      subpath: `./${name}`,
+      path: `${name}.ashfox`,
+    }));
+    const entries = [{ name: 'w', path: 'w.ashfox' }, ...(delivered ? [own] : [])];
+    const manifest = { format: 'ashfox-package', version: 1, dependencies: [], entries, modules };
+    const packages = [{ name: 'p', root: 'a', manifest }];
+    const head = { format: 'ashfox-workspace', version: 1, name: 'p', packages, exports: [] };
+    const rest = { include: ['a/*.ashfox'], ignore: [], build: { directory: 'dist' } };
+    write('.ashfoxworkspace', JSON.stringify({ ...head, ...rest }));
+  };
+  const build = (signal?: AbortSignal) =>
+    buildRegionalWorld(readSnapshot(join(root, 'a/w.ashfox')), 'test', signal);
+  world(1);
+  declare(false);
+  const first = await build();
+  const { generation, written, linked } = await build();
+  assert.deepEqual([generation, written, linked], [first.generation, 0, 0], 'kept');
+  const output = join(root, 'dist/worlds/w');
+  const unmoved = (name: string) => {
+    assert.equal(currentOf(output), first.generation, `${name} moved the current generation`);
+    assert.ok(!readdirSync(output).some((f) => f.startsWith('.staging-')), `${name} left staging`);
+  };
+  declare(true);
+  await assert.rejects(build(), { code: 'quality.gate' });
+  unmoved('a refused entry');
+  declare(false);
+  world(2);
+  const cancel = new AbortController();
+  setImmediate(() => cancel.abort());
+  await assert.rejects(build(cancel.signal), { code: 'build.cancelled' });
+  unmoved('a cancelled build');
+};
+
 const run = async (): Promise<void> => {
   await Promise.all([waitForMeshoptEncoder(), glbDecoderReady]);
   const { header, tiles, cases } = vectors.selection;
@@ -199,6 +258,7 @@ const run = async (): Promise<void> => {
     const again = await publishRegional(root, fourWorkers);
     assert.equal(again.generation, first.generation, 'four workers wrote other bytes');
     assert.equal(again.written, 0, 'an unchanged file was written again');
+    await workspace(mkdtempSync(join(root, 'workspace-')));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

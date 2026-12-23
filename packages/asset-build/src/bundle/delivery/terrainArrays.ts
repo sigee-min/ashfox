@@ -393,25 +393,18 @@ export interface PlannedTerrainArraySlot {
   readonly cacheKey: string;
 }
 
-interface PlannedTerrainArrays {
+export interface PlannedTerrainArrays {
   readonly layerIndex: TerrainLayerIndex;
   readonly slots: readonly PlannedTerrainArraySlot[];
 }
 
-/** Plans deterministic KTX2 terrain array encoding for a world's file list (null if no terrain sheets). */
-export const planWorldTerrainArrayEncoding = (
-  files: readonly Artifact[],
-  meshoptDecode?: MeshoptDecodeFn,
-): PlannedTerrainArrays | null => {
-  const byPath = new Map(files.map((f) => [f.path, f.bytes]));
-  const sources = TERRAIN_ARRAY_SLOT_SPECS.map((spec) => byPath.get(spec.sourcePath));
-  if (sources.some((b) => b === undefined)) return null;
-  const glbs: [string, Uint8Array][] = files
-    .filter((f) => f.path.endsWith('.glb'))
-    .map((f) => [f.path, f.bytes]);
-  const layerIndex = extractReachableWorldLayerIndex(glbs, { meshoptDecode });
-  if (!layerIndex) return null;
-  const slots: PlannedTerrainArraySlot[] = TERRAIN_ARRAY_SLOT_SPECS.map((spec, i) => {
+/** One slot for each sheet of `sources`, in the order of `specs`. */
+export const planTerrainSlots = (
+  layerIndex: TerrainLayerIndex,
+  specs: readonly TerrainArraySlotSpec[],
+  sources: readonly Uint8Array[],
+): readonly PlannedTerrainArraySlot[] =>
+  specs.map((spec, i) => {
     const sourceBytes = sources[i]!;
     const sourceSha256 = digest(sourceBytes);
     const cacheKey = digest(
@@ -430,7 +423,21 @@ export const planWorldTerrainArrayEncoding = (
     );
     return { spec, sourceSha256, sourceBytes, cacheKey };
   });
-  return { layerIndex, slots };
+
+/** Plans deterministic KTX2 terrain array encoding for a world's file list (null if no terrain sheets). */
+export const planWorldTerrainArrayEncoding = (
+  files: readonly Artifact[],
+  meshoptDecode?: MeshoptDecodeFn,
+): PlannedTerrainArrays | null => {
+  const byPath = new Map(files.map((f) => [f.path, f.bytes]));
+  const sources = TERRAIN_ARRAY_SLOT_SPECS.flatMap((spec) => byPath.get(spec.sourcePath) ?? []);
+  if (sources.length < TERRAIN_ARRAY_SLOT_SPECS.length) return null;
+  const glbs: [string, Uint8Array][] = files
+    .filter((f) => f.path.endsWith('.glb'))
+    .map((f) => [f.path, f.bytes]);
+  const layerIndex = extractReachableWorldLayerIndex(glbs, { meshoptDecode });
+  if (!layerIndex) return null;
+  return { layerIndex, slots: planTerrainSlots(layerIndex, TERRAIN_ARRAY_SLOT_SPECS, sources) };
 };
 
 /** Slices one decoded PNG sheet into ordered RGBA layer buffers for encoding. */

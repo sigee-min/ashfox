@@ -5,6 +5,11 @@ import { BuildFailure } from '../bundle/contract';
 import { projectCheckReply } from './checkReply';
 import './nodeHash';
 import {
+  runRegionalTileTask,
+  type RegionalTileReply,
+  type RegionalTileTask,
+} from './regionalTileTask';
+import {
   registerFullBuildExecutor,
   replyNonWorldByteViews,
   startEntryPoolWorker,
@@ -41,8 +46,8 @@ if (!isMainThread) {
 }
 
 export type { TargetExportSpec, TargetOutput };
-type WorkerTaskInput = EntryWorkerTaskInput | BuildWorldChunkInput;
-type WorkerTaskResult = EntryWorkerTaskResult | BuildWorldChunkOutput;
+type WorkerTaskInput = EntryWorkerTaskInput | BuildWorldChunkInput | RegionalTileTask;
+type WorkerTaskResult = EntryWorkerTaskResult | BuildWorldChunkOutput | RegionalTileReply;
 
 const runCheckEntryTask = (
   task: Extract<NonWorldWorkerTaskInput, { readonly kind: 'check-entry' }>,
@@ -60,6 +65,7 @@ const TASK_HANDLERS: Record<
   [vfxBuild.kind]: vfxBuild.run,
   'build-world': runBuildWorldTask,
   'build-world-chunk': runBuildWorldChunkTask,
+  'build-regional-tile': runRegionalTileTask,
   'build-world-structure-sidecar': runBuildWorldStructureSidecarTask,
   'build-world-npc-sidecar': runBuildWorldNpcSidecarTask,
   [modelBuild.kind]: modelBuild.run,
@@ -91,6 +97,9 @@ function* replyByteViews(value: WorkerTaskResult): IterableIterator<Uint8Array> 
         yield chunk.navBinBytes;
         if (chunk.subBinBytes) yield chunk.subBinBytes;
       }
+      return;
+    case 'build-regional-tile':
+      // A built tile is kept by the walk, so it is copied.
       return;
     case 'build-entry':
     case 'build-sound':
