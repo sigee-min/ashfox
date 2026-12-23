@@ -1,12 +1,13 @@
 /**
  * Column records of a square and what placements put into them. A column is solid from the floor
- * of the world up to its ground, and may hold one covered span over it.
+ * of the world up to its ground, and may hold spans over it.
  */
 import { LIGHT_SOLID, lightFace } from '../../../../../lighting/voxelLight';
+import { combine, FULL, NO_SPANS } from './spans';
 import { COLUMN_FLAG, NO_WATER } from './types';
 import type { Columns, Light, Placement, Solid } from './types';
 
-/** A prop no higher than this, in ticks, disappears in the coarser levels. */
+/** A prop no higher than this, in ticks, does not count in the columns. */
 const COARSE_PROP_TICKS = 4;
 
 export const createColumns = (side: number, pad: number): Columns => {
@@ -21,6 +22,7 @@ export const createColumns = (side: number, pad: number): Columns => {
     rock: new Uint8Array(count),
     water: new Int16Array(count).fill(NO_WATER),
     flags: new Uint8Array(count),
+    spans: new Array(count).fill(NO_SPANS),
     cover: new Uint8Array(count),
     base: new Int16Array(count),
     top: new Int16Array(count),
@@ -62,6 +64,7 @@ export const copyRun = (
   length: number,
 ): void => {
   for (const name of COLUMN_ARRAYS) to[name].set(from[name].subarray(at, at + length), toAt);
+  for (let step = 0; step < length; step += 1) to.spans[toAt + step] = from.spans[at + step]!;
 };
 
 /** The tile without its padding. */
@@ -100,56 +103,12 @@ export const cellOf = (placement: Placement, sx: number, sz: number): readonly [
 
 const emits = (solid: Solid): boolean => solid.light.includes(1);
 
-/** Whether a placement stays visible as part of the coarser levels. */
+/** Whether a placement counts in the columns, for the light and the estimate of a parent. */
 const covers = (placement: Placement, solid: Solid): boolean =>
   placement.kind === 'structure' ||
   (placement.kind === 'prop' && placement.heightTicks > COARSE_PROP_TICKS && !emits(solid));
 
-interface Span {
-  readonly low: number;
-  readonly high: number;
-}
-
-/** The filled layers of a grid column from the ground up. */
-const spanOf = (solid: Solid, sx: number, sz: number): Span | null => {
-  const [width, height, depth] = solid.size;
-  let low = -1;
-  let high = -1;
-  for (let y = Math.max(0, -solid.originY); y < height; y += 1) {
-    if (solid.voxels[(y * depth + sz) * width + sx]! <= 0) continue;
-    if (low < 0) low = y;
-    high = y;
-  }
-  return low < 0 ? null : { low, high };
-};
-
-/** The state of the highest filled cell at or below layer `y`. */
-const stateBelow = (solid: Solid, sx: number, y: number, sz: number): number => {
-  const [width, , depth] = solid.size;
-  let layer = y;
-  while (solid.voxels[(layer * depth + sz) * width + sx]! <= 0) layer -= 1;
-  return solid.voxels[(layer * depth + sz) * width + sx]!;
-};
-
-/** What a column shows from the side: its leaves where it has any, else its middle. */
-const sideState = (solid: Solid, sx: number, sz: number, { low, high }: Span): number => {
-  for (let y = high; y >= low; y -= 1) {
-    const state = stateBelow(solid, sx, y, sz);
-    if (solid.foliage[state]) return state;
-  }
-  return stateBelow(solid, sx, (low + high) >> 1, sz);
-};
-
-const coverColumn = (columns: Columns, at: number, base: number, top: number): boolean => {
-  const covered = columns.cover[at]! > 0;
-  const higher = !covered || top > columns.top[at]!;
-  columns.base[at] = covered ? Math.min(columns.base[at]!, base) : base;
-  if (higher) columns.top[at] = top;
-  columns.cover[at] = 255;
-  return higher;
-};
-
-/** Puts a structure or tall prop into the covered spans of the columns it stands in. */
+/** Puts a structure or tall prop into the spans of the columns it stands in. */
 export const stampCover = (
   columns: Columns,
   originX: number,
@@ -158,23 +117,22 @@ export const stampCover = (
   solid: Solid,
 ): void => {
   if (!covers(placement, solid)) return;
-  const [width, , depth] = solid.size;
-  for (let sz = 0; sz < depth; sz += 1) {
-    for (let sx = 0; sx < width; sx += 1) {
-      const span = spanOf(solid, sx, sz);
-      if (!span) continue;
-      const [wx, wz] = cellOf(placement, sx, sz);
-      const x = wx - originX;
-      const z = wz - originZ;
-      if (!holds(columns, x, z)) continue;
-      const at = columnAt(columns, x, z);
-      if (columns.flags[at]! & COLUMN_FLAG.bridge) continue;
-      const tick = placement.y + 2 * solid.originY;
-      if (!coverColumn(columns, at, tick + 2 * span.low, tick + 2 * span.high + 2)) continue;
-      columns.roof[at] = solid.top[stateBelow(solid, sx, span.high, sz)]!;
-      columns.wall[at] = solid.side[sideState(solid, sx, sz, span)]!;
-    }
-  }
+  const [width] = solid.size;
+  const base = placement.y + 2 * solid.originY;
+  solid.stacks.forEach((stack, column) => {
+    if (stack.length === 0) return;
+    const [wx, wz] = cellOf(placement, column % width, Math.floor(column / width));
+    const x = wx - originX;
+    const z = wz - originZ;
+    if (!holds(columns, x, z)) return;
+    const at = columnAt(columns, x, z);
+    if (columns.flags[at]! & COLUMN_FLAG.bridge) return;
+    const placed = stack.map((s) => ({ ...s, low: base + 2 * s.low, high: base + 2 * s.high }));
+    const top = placed[placed.length - 1]!.high;
+    columns.top[at] = columns.cover[at]! > 0 ? Math.max(columns.top[at]!, top) : top;
+    columns.cover[at] = FULL;
+    columns.spans[at] = combine([columns.spans[at]!, placed], 1);
+  });
 };
 
 /** The lamps of a prop: one record per light cell. */
@@ -209,7 +167,7 @@ export const eachDug = (
 
 /**
  * Lowers the ground under the basement of a structure. Only the finest mesh takes it: further away
- * the ground stays whole under the covered spans.
+ * the ground stays whole and hides the basement.
  */
 export const digBasement = (
   columns: Columns,

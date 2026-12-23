@@ -1,9 +1,10 @@
 /**
  * The columns of a parent from the columns of its four children: two by two columns become one.
- * Water and paving win by share, a narrow stream stays connected, heights are the upper median,
- * and what stands over the ground keeps its covered share, which its sky light reads.
+ * Water and paving win by share, a narrow stream stays connected, ground heights are the upper
+ * median, and what stands over the ground keeps its spans with the share of each.
  */
 import { createColumns } from './columns';
+import { combine, FULL } from './spans';
 import { COLUMN_FLAG, NO_WATER } from './types';
 import type { Columns, Light } from './types';
 
@@ -74,25 +75,31 @@ const reduceGround = (cells: readonly Cell[], level: number, out: Columns, at: n
   return Math.max(...cells.map((cell) => Math.abs(cell.from.ground[cell.at]! - ground)));
 };
 
-const takeCover = (from: readonly Cell[], out: Columns, at: number): void => {
-  out.top[at] = median(from.map((cell) => cell.from.top[cell.at]!));
-  out.base[at] = Math.min(...from.map((cell) => cell.from.base[cell.at]!));
-  out.roof[at] = mostCommon(from.map((cell) => cell.from.roof[cell.at]!));
-  out.wall[at] = mostCommon(from.map((cell) => cell.from.wall[cell.at]!));
+/** Two decks of the four make a whole deck; a bridge is not thinned by the water beside it. */
+const reduceDeck = (decks: readonly Cell[], out: Columns, at: number): void => {
+  const base = Math.min(...decks.map((cell) => cell.from.base[cell.at]!));
+  const top = median(decks.map((cell) => cell.from.top[cell.at]!));
+  out.flags[at] = out.flags[at]! | bridge;
+  out.cover[at] = FULL;
+  out.base[at] = base;
+  out.top[at] = top;
+  out.roof[at] = mostCommon(decks.map((cell) => cell.from.roof[cell.at]!));
+  out.wall[at] = mostCommon(decks.map((cell) => cell.from.wall[cell.at]!));
+  out.spans[at] = [{ low: base, high: top, share: FULL }];
 };
 
+/** Spans, and the estimate of their height; answers how far that moved any child's. */
 const reduceCover = (cells: readonly Cell[], out: Columns, at: number): number => {
   const covered = cells.filter(({ from, at: index }) => from.cover[index]! > 0);
   if (covered.length === 0) return 0;
   const decks = flagged(covered, bridge);
-  if (decks.length >= 2) {
-    out.cover[at] = 255;
-    out.flags[at] = out.flags[at]! | bridge;
-    takeCover(decks, out, at);
-  } else {
+  if (decks.length >= 2) reduceDeck(decks, out, at);
+  else {
+    const stacks = covered.map(({ from, at: index }) => from.spans[index]!);
+    out.spans[at] = combine(stacks, 4);
     const sum = covered.reduce((all, cell) => all + cell.from.cover[cell.at]!, 0);
     out.cover[at] = Math.round(sum / 4);
-    takeCover(covered, out, at);
+    out.top[at] = median(covered.map((cell) => cell.from.top[cell.at]!));
   }
   return Math.max(...covered.map((cell) => Math.abs(cell.from.top[cell.at]! - out.top[at]!)));
 };

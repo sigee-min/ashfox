@@ -6,6 +6,7 @@ import type { RegionalTileRecord } from '../../../../../../../library/sdk/spec/r
 import type { WorkspacePbrAsset } from '../../../../../project/workspace/pbrAssets';
 import type { RecordRegistry } from '../../../../../project/stdlib/records';
 import type { GltfMaterial } from '../../contract';
+import type { Stack } from './spans';
 
 /** The sun that lights the static GI: the direction to it and its linear colour. */
 export interface RegionalSun {
@@ -63,11 +64,10 @@ export interface Solid {
    * fills, or 0 where it leaves the ground alone.
    */
   readonly dig: Int16Array;
-  /** Per state: layer of the top face and of the sides, and whether it is leaves or gives light. */
-  readonly top: Uint8Array;
-  readonly side: Uint8Array;
+  /** Spans per grid column, by `sz * sizeX + sx`, in cell layers from `originY`. */
+  readonly stacks: readonly Stack[];
+  /** Per state: whether it gives light. */
   readonly light: Uint8Array;
-  readonly foliage: Uint8Array;
   /** Per state: its code in the local volume; 0 takes no cell there. */
   readonly code: Uint16Array;
   /** Per state: the faces of its cell that stop block light, as `closedFaces` gives them. */
@@ -128,8 +128,8 @@ export interface CellKinds {
 }
 
 /**
- * One record per column of a square: its ground, its water and what stands over the ground.
- * `side` columns per tile side, plus `pad` columns around it.
+ * One record per column of a square: its ground, its water and the spans that stand over the
+ * ground. `side` columns per tile side, plus `pad` columns around it.
  */
 export interface Columns {
   readonly side: number;
@@ -142,10 +142,16 @@ export interface Columns {
   readonly rock: Uint8Array;
   readonly water: Int16Array;
   readonly flags: Uint8Array;
-  /** Covered share of the column, from 0 to 255; `base` to `top` in the covered part. */
+  /** By column, decks included; free air between and under them stays. */
+  readonly spans: Stack[];
+  /**
+   * The covered share of the column, from 0 to 255, and the height of what covers it: the
+   * estimate that `errorTicks` comes from.
+   */
   readonly cover: Uint8Array;
-  readonly base: Int16Array;
   readonly top: Int16Array;
+  /** Of a bridge deck: its underside and the layers of its top and sides. */
+  readonly base: Int16Array;
   readonly roof: Uint8Array;
   readonly wall: Uint8Array;
 }

@@ -8,7 +8,7 @@ import { CELL_FLAG, COLUMN_FLAG } from './types';
 import type { LeafInput, Placement, RegionalContext, Solid } from './types';
 
 /** Block-light levels a cell of sky loses per block sideways under cover. */
-const SKY_STEP = 2;
+export const SKY_STEP = 2;
 /** Sky kept deep under cover, of 255. */
 export const SKY_FLOOR = 56;
 const AIR_ABOVE = 2;
