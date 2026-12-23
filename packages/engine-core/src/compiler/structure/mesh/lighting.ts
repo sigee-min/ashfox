@@ -531,6 +531,9 @@ export const FACE_BASIS = CUBE_FACE_FRAMES;
 
 export const FACE_CORNER_TABLE = mapCubeFaces((dir) => CUBE_FACE_FRAMES[dir].corners);
 
+/** The kind of light a fire gives: a furnace or a lit piece of furniture. */
+export const HEARTH_LIGHT_KIND: PlayableLight['kind'] = 'hearth';
+
 /** Runtime light descriptor derived from a canonical linear `EmissionRecord`. */
 interface ActiveLightDescriptor {
   readonly kind: PlayableLight['kind'];
@@ -556,7 +559,7 @@ const classifyBlockLightKind = (
   desc: BlockDescriptor,
   emission: EmissionRecord,
 ): PlayableLight['kind'] => {
-  if (desc.interact === 'furnace' || (desc.furniture && !desc.overlay)) return 'hearth';
+  if (desc.interact === 'furnace' || (desc.furniture && !desc.overlay)) return HEARTH_LIGHT_KIND;
   if (desc.overlay && desc.passable) return 'torch';
   return emission.color[2] > emission.color[0] ? 'soul_lantern' : 'lantern';
 };

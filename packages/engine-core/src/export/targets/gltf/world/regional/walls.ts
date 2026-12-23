@@ -11,8 +11,8 @@ import type { Facing, TileMesh } from './faces';
 import { COLUMN_FLAG, NO_WATER } from './types';
 import type { Columns } from './types';
 
-/** Depth in ticks of the soil under a surface; rock lies below it. */
-const SOIL_TICKS = 6;
+/** Height in ticks of the face of the top block, which shows the side of its surface. */
+const LIP_TICKS = 2;
 /** Light left at the foot of a wall that meets ground. */
 const FOOT_SHADE = 0.8;
 
@@ -80,7 +80,7 @@ const coverOf = (columns: Columns, at: number): Range | null => {
 };
 
 const solidKeys = (mesh: TileMesh, columns: Columns, x: number, z: number, side: Side) => {
-  const { floorTick, layers, contact } = mesh.spec;
+  const { floorTick, contact } = mesh.spec;
   const at = columnAt(columns, x, z);
   if (columns.flags[at]! & COLUMN_FLAG.empty) return [];
   const nx = x + side.dx;
@@ -100,9 +100,12 @@ const solidKeys = (mesh: TileMesh, columns: Columns, x: number, z: number, side:
   const add = (low: number, high: number, layer: number) => {
     if (high > low) keys.push(spanKey(low, high, layer, contact && low === foot));
   };
+  const lip = ground - LIP_TICKS;
+  const soil = lip - mesh.spec.soilDepthTicks;
   for (const { low, high } of uncovered({ low: floorTick, high: ground }, others)) {
-    add(low, Math.min(high, ground - SOIL_TICKS), layers.rock);
-    add(Math.max(low, ground - SOIL_TICKS), high, layers.soil);
+    add(low, Math.min(high, soil), columns.rock[at]!);
+    add(Math.max(low, soil), Math.min(high, lip), columns.soil[at]!);
+    add(Math.max(low, lip), high, columns.lip[at]!);
   }
   const cover = coverOf(columns, at);
   // The upright side of a roof step is roof: one block of it for each block across the column.

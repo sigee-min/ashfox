@@ -4,6 +4,7 @@
  * from what its four children return, without the plan and without noise, and draws what stands
  * on the ground as blocks.
  */
+import { blockReach } from '../../../../../lighting/voxelLight';
 import { bakeTile, type Bake } from './bake';
 import { columnAt, copyRun, coreOf, createColumns } from './columns';
 import { digBasement, lightsOf, stampCover } from './columns';
@@ -12,13 +13,14 @@ import type { Face, MeshSpec, TileMesh } from './faces';
 import { meshFlats } from './flats';
 import { tileGlb } from './glb';
 import { mergeLights, reduceColumns, shownColumns } from './reduce';
+import { reducedBake } from './reducedLight';
 import { buildSidecars } from './sidecars';
 import { COLUMN_FLAG } from './types';
 import type { BuiltTile, Columns, LeafInput, Light, RegionalContext, RegionalJob } from './types';
 import { buildVolume } from './volume';
 import { meshWalls } from './walls';
 
-const meshColumns = (spec: MeshSpec, columns: Columns, bake: Bake | null = null): TileMesh => {
+const meshColumns = (spec: MeshSpec, columns: Columns, bake: Bake): TileMesh => {
   const mesh = createTileMesh(spec, columns.side, bake);
   meshFlats(mesh, columns);
   meshWalls(mesh, columns);
@@ -48,14 +50,14 @@ const buildLeaf = (input: LeafInput, context: RegionalContext): BuiltTile => {
   const { columns, placements } = input;
   const originX = input.tx * columns.side;
   const originZ = input.tz * columns.side;
-  const owned = new Set(input.owned);
+  // Every lamp that reaches into the tile, so that a parent lights across its border.
   const lights: Light[] = [];
   const stamped = createColumns(columns.side, columns.pad);
   copyRun(columns, 0, stamped, 0, columns.ground.length);
   for (const placement of placements) {
     const solid = context.solids.get(placement.packId)!;
     stampCover(stamped, originX, originZ, placement, solid);
-    if (owned.has(placement.id)) lights.push(...lightsOf(placement, solid));
+    lights.push(...lightsOf(placement, solid));
   }
   const spec: MeshSpec = {
     cell: 1,
@@ -63,6 +65,7 @@ const buildLeaf = (input: LeafInput, context: RegionalContext): BuiltTile => {
     originX,
     originZ,
     floorTick: context.floorTick,
+    soilDepthTicks: context.ground.soilDepthTicks,
     layers: context.layers,
     contact: true,
   };
@@ -107,22 +110,31 @@ const buildParent = (
     children.map((child) => child?.columns ?? null),
     level,
   );
+  const side = columns.side;
+  const [originX, originZ] = [x * side * cell, z * side * cell];
+  const reach = blockReach(context.blockMeters);
+  const near = (at: number, from: number) => at >= from - reach && at < from + side * cell + reach;
   const lights = mergeLights(
     children.flatMap((child) => child?.lights ?? []),
     cell,
-  );
-  const side = columns.side;
+  ).filter((light) => near(light.x, originX) && near(light.z, originZ));
   const spec: MeshSpec = {
     cell,
     blockMeters: context.blockMeters,
-    originX: x * side * cell,
-    originZ: z * side * cell,
+    originX,
+    originZ,
     floorTick: context.floorTick,
+    soilDepthTicks: context.ground.soilDepthTicks,
     layers: context.layers,
     contact: false,
   };
-  const mesh = meshColumns(spec, shownColumns(columns, x * side, z * side));
-  for (const light of lights) meshLight(mesh, light);
+  const shown = shownColumns(columns);
+  const mesh = meshColumns(spec, shown, reducedBake(spec, shown, lights));
+  const span = side * cell;
+  for (const light of lights) {
+    const own = light.x >= originX && light.x < originX + span;
+    if (own && light.z >= originZ && light.z < originZ + span) meshLight(mesh, light);
+  }
   const below = Math.max(...children.map((child) => child?.errorTicks ?? 0));
   return {
     columns,

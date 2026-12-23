@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import {
   REGIONAL_INDEX_FILE,
+  REGIONAL_SECTION_ORDER,
   REGIONAL_SECTIONS,
   readRegionalHeader,
   readRegionalLine,
@@ -46,8 +47,13 @@ const claim = (waiting: Set<string>, { level, x, z, children }: RegionalTileReco
 
 const checkTile = (directory: string, tile: RegionalTileRecord): void => {
   const pack = readChecked(directory, tile.pack);
+  const order: readonly string[] = REGIONAL_SECTION_ORDER;
   let end = 0;
+  let last = -1;
   for (const [name, { offset, length, sha256 }] of Object.entries(tile.sections)) {
+    const place = order.indexOf(name);
+    if (place <= last) refuse(`${tile.pack.path} has its ${name} section out of order`);
+    last = place;
     if (offset !== end || sha256Of(pack.subarray(offset, offset + length)) !== sha256) {
       refuse(`${tile.pack.path} has a broken ${name} section`);
     }
@@ -75,7 +81,8 @@ export const verifyGeneration = async (directory: string): Promise<number> => {
     if (ended) refuse('the index goes on after its end record');
     if (!header) {
       header = readRegionalHeader(line);
-      const shared = [...header.textures, ...header.archetypes.flatMap((entry) => entry.files)];
+      const designed = header.archetypes.flatMap((entry) => entry.files);
+      const shared = [header.scene, ...header.textures, ...designed];
       for (const file of shared) readChecked(directory, file);
       files += shared.length;
       continue;

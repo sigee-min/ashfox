@@ -17,6 +17,7 @@ export interface MeshSpec {
   readonly originX: number;
   readonly originZ: number;
   readonly floorTick: number;
+  readonly soilDepthTicks: number;
   readonly layers: RegionalLayers;
   /** Corner contact shade, which needs columns around the tile. */
   readonly contact: boolean;
@@ -26,8 +27,7 @@ export interface TileMesh {
   readonly spec: MeshSpec;
   /** Columns per side. */
   readonly side: number;
-  /** The light of a finest tile; parents carry none. */
-  readonly bake: Bake | null;
+  readonly bake: Bake;
   readonly terrain: TerrainMeshBuffers;
   readonly water: GreedyMeshBuffers;
 }
@@ -38,11 +38,7 @@ const UV_REACH = 254;
 export const maxRunOf = (spec: MeshSpec): number =>
   Math.max(1, Math.floor(UV_REACH / (spec.cell * spec.blockMeters)));
 
-export const createTileMesh = (
-  spec: MeshSpec,
-  side: number,
-  bake: Bake | null = null,
-): TileMesh => ({
+export const createTileMesh = (spec: MeshSpec, side: number, bake: Bake): TileMesh => ({
   spec,
   side,
   bake,
@@ -139,7 +135,7 @@ const OPEN = [1, 1, 1, 1] as const;
 
 /** Faces of one class are lit alike and may merge; class 0 is lit unevenly and merges with none. */
 export const lightClass = (mesh: TileMesh, face: Face): number =>
-  mesh.bake ? mesh.bake.classOf(quadOf(mesh, face).corners, NORMALS[face.facing]) : 1;
+  mesh.bake.classOf(quadOf(mesh, face).corners, NORMALS[face.facing]);
 
 /** A face of ground, wall or roof; `shade` is the contact light of its corners, 1 for open. */
 export const solidFace = (
@@ -154,10 +150,6 @@ export const solidFace = (
   const normal = NORMALS[face.facing];
   const { bake, terrain } = mesh;
   const flip = a + c < b + d;
-  if (!bake) {
-    pushTerrainQuad(terrain, corners, normal, uvs, uv1, flip);
-    return;
-  }
   const lit = [0, 1, 2, 3].map((vertex) => bake.corner(corners, vertex * 3, normal));
   for (const { light } of lit) bake.append(light, terrain.lightBake!);
   const sky = lit.map((corner) => corner.sky);

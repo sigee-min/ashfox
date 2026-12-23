@@ -8,6 +8,8 @@
  * - A file equal to the one of the current generation is linked, not written again.
  * - One writer per root at a time; the caller holds the output lock. What an earlier run left
  *   half done is removed.
+ * Not covered: a power loss. Only the pointer is flushed, so that it is never torn; the files it
+ * names may be, their digests show it, and the next run writes them again.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync } from 'node:fs';
@@ -76,7 +78,7 @@ const stage = async (
 /** Makes the generation current and drops all but it and the one before. */
 const point = (root: string, generation: string, before: string | null): void => {
   const next = join(root, `${POINTER}.next`);
-  writeFileSync(next, `${JSON.stringify({ generation })}\n`);
+  writeFileSync(next, `${JSON.stringify({ generation })}\n`, { flush: true });
   renameSync(next, join(root, POINTER));
   for (const name of readdirSync(join(root, GENERATIONS))) {
     if (name !== generation && name !== before) {

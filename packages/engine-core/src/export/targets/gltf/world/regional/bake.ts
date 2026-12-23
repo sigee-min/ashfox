@@ -39,6 +39,29 @@ export interface Bake {
   readonly append: (light: number, out: number[]) => void;
 }
 
+/** A bake from its corner light: faces merge by the light of their four corners. */
+export const createBake = (corner: Bake['corner']): Bake => {
+  const classes = new Map<string, number>();
+  return {
+    corner,
+    classOf: (corners, normal) => {
+      let key = '';
+      for (let vertex = 0; vertex < 4; vertex += 1) {
+        const { light, sky, rain } = corner(corners, vertex * 3, normal);
+        const own = `${light},${sky},${rain}`;
+        if (vertex > 0 && own !== key) return 0;
+        key = own;
+      }
+      const known = classes.get(key);
+      if (known !== undefined) return known;
+      if (classes.size >= CLASSES - 1) return 0;
+      classes.set(key, classes.size + 1);
+      return classes.size;
+    },
+    append: appendLightRgba,
+  };
+};
+
 const blockLight = (volume: LocalVolume, blockMeters: number): Uint8Array => {
   const { size, height, codes, flags } = volume;
   const opaque = new Uint8Array(codes.length);
@@ -117,27 +140,8 @@ export const bakeTile = (volume: LocalVolume, context: RegionalContext): Bake =>
     padding: [0, 0, 0] as const,
   };
   const skyAt = skySampler(volume, blockMeters);
-  const classes = new Map<string, number>();
-  const corner: Bake['corner'] = (corners, at, normal) => ({
+  return createBake((corners, at, normal) => ({
     light: sampler.vertexRgba(corners, at, normal, frame),
     ...skyAt(corners[at]!, corners[at + 1]!, corners[at + 2]!, normal),
-  });
-  return {
-    corner,
-    classOf: (corners, normal) => {
-      let key = '';
-      for (let vertex = 0; vertex < 4; vertex += 1) {
-        const { light, sky: access, rain } = corner(corners, vertex * 3, normal);
-        const own = `${light},${access},${rain}`;
-        if (vertex > 0 && own !== key) return 0;
-        key = own;
-      }
-      const known = classes.get(key);
-      if (known !== undefined) return known;
-      if (classes.size >= CLASSES - 1) return 0;
-      classes.set(key, classes.size + 1);
-      return classes.size;
-    },
-    append: appendLightRgba,
-  };
+  }));
 };

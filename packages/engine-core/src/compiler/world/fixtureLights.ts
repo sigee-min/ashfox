@@ -1,6 +1,7 @@
 import { fixtureSpecOf, type FixtureCatalog } from './village/propCatalog';
 
 import type { Vec3 } from '../../model/identity';
+import { HEARTH_LIGHT_KIND } from '../structure/mesh/lighting';
 import { SourceFailureError } from '../../project/source/failure';
 import { placementWorldPoint } from './footprint';
 import type { SettlementTheme, WorldNightLight, WorldVillageProp } from './contract';
@@ -9,8 +10,6 @@ import {
   type WorldLightFixture,
 } from '../../../../library/sdk/spec/lightFixtures';
 
-const HEARTH_KIND = 'hearth';
-
 /** Local building emitters cast shadows; modern settlements keep every fixture steady. */
 export const buildingLightEffects = (
   kind: string,
@@ -18,7 +17,7 @@ export const buildingLightEffects = (
 ): Pick<WorldNightLight, 'shadow' | 'flicker'> => {
   const steady = theme?.features.steady_lights;
   if (steady) return { shadow: true };
-  if (kind === HEARTH_KIND) return { shadow: true, flicker: 0.1 };
+  if (kind === HEARTH_LIGHT_KIND) return { shadow: true, flicker: 0.1 };
   if (kind === 'torch' || kind === 'emissive_prop') return { shadow: true, flicker: 0.045 };
   return { shadow: true };
 };
@@ -115,7 +114,7 @@ export const buildUrbanNightLights = (
  * that the light pool ranks with door lanterns, below the street lamps.
  */
 export const buildPropGlowLight = (id: string, prop: WorldVillageProp): WorldNightLight => {
-  const isHearth = prop.kind === HEARTH_KIND;
+  const isHearth = prop.kind === HEARTH_LIGHT_KIND;
   return {
     id,
     sourceKind: 'poi',

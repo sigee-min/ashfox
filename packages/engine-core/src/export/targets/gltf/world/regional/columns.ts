@@ -15,6 +15,9 @@ export const createColumns = (side: number, pad: number): Columns => {
     pad,
     ground: new Int16Array(count),
     surface: new Uint8Array(count),
+    lip: new Uint8Array(count),
+    soil: new Uint8Array(count),
+    rock: new Uint8Array(count),
     water: new Int16Array(count).fill(NO_WATER),
     flags: new Uint8Array(count),
     cover: new Uint8Array(count),
@@ -22,6 +25,7 @@ export const createColumns = (side: number, pad: number): Columns => {
     top: new Int16Array(count),
     roof: new Uint8Array(count),
     wall: new Uint8Array(count),
+    rank: new Uint8Array(count),
   };
 };
 
@@ -37,6 +41,9 @@ const holds = (columns: Columns, x: number, z: number): boolean => {
 const COLUMN_ARRAYS = [
   'ground',
   'surface',
+  'lip',
+  'soil',
+  'rock',
   'water',
   'flags',
   'cover',
@@ -44,6 +51,7 @@ const COLUMN_ARRAYS = [
   'top',
   'roof',
   'wall',
+  'rank',
 ] as const;
 
 /** Copies a run of columns from one square to another. */
@@ -66,13 +74,15 @@ export const coreOf = (columns: Columns): Columns => {
   return core;
 };
 
+/** A step from the anchor after the quarter turns of a placement. */
+export const turned = (dx: number, dz: number, turn: number): readonly [number, number] =>
+  turn === 0 ? [dx, dz] : turn === 1 ? [dz, -dx] : turn === 2 ? [-dx, -dz] : [-dz, dx];
+
 /** World cell of the grid column `(sx, sz)` of a placement. */
 export const cellOf = (placement: Placement, sx: number, sz: number): readonly [number, number] => {
   const dx = sx + 0.5 - placement.pivot[0];
   const dz = sz + 0.5 - placement.pivot[1];
-  const { turn } = placement;
-  const rx = turn === 0 ? dx : turn === 1 ? dz : turn === 2 ? -dx : -dz;
-  const rz = turn === 0 ? dz : turn === 1 ? -dx : turn === 2 ? -dz : dx;
+  const [rx, rz] = turned(dx, dz, placement.turn);
   return [Math.floor(placement.anchor[0] + rx), Math.floor(placement.anchor[1] + rz)];
 };
 
@@ -165,7 +175,7 @@ export const lightsOf = (placement: Placement, solid: Solid): Light[] => {
     if (state <= 0 || !solid.light[state]) continue;
     const layer = Math.floor(index / (width * depth)) + solid.originY;
     const [x, z] = cellOf(placement, index % width, Math.floor(index / width) % depth);
-    lights.push({ x, z, y: placement.y + 2 * layer, count: 1 });
+    lights.push({ x, z, y: placement.y + 2 * layer });
   }
   return lights;
 };

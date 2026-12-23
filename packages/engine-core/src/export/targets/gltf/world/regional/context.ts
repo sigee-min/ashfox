@@ -5,15 +5,18 @@
 import type { StructureGrid } from '../../../../../compiler/structure/contract';
 import { modelFrame } from '../../../../../compiler/world/modelFrame';
 import { normalizeTerrain, type RegionTerrainSpec } from '../../../../../compiler/world/regions';
+import type { RegionalPlan } from '../../../../../compiler/world/regional';
 import type { ObjectSource, RegionalInput } from '../../../../../compiler/world/regional';
 import type { StructureShapeGrid } from '../../../../../compiler/world/regional';
 import { contentOf } from '../../../../../compiler/world/regional/lookup';
 import { measureObject } from '../../../../../compiler/world/regional/measure';
 import type { CompiledModel } from '../../../../../model/compiled';
+import type { WorldAtmosphereWire } from '../../../../../../../library/sdk/spec/worldManifest';
 import { blockKind, createCellTable, LAMP_EXTENT_M } from './cells';
 import { shareSurfaces, type RegionalTexture } from './surfaces';
 import { CELL_FLAG } from './types';
-import type { RegionalContext, RegionalSurfaces, Solid } from './types';
+import type { TerrainLayerIndex } from '../terrainLayers';
+import type { RegionalContext, RegionalSun, RegionalSurfaces, Solid } from './types';
 
 /** Room below the lowest natural ground for stream beds and cellars. */
 const FLOOR_MARGIN_TICKS = 32;
@@ -58,6 +61,25 @@ const pivotOf = (grid: StructureShapeGrid): readonly [number, number] => {
   return [width / 2, depth / 2];
 };
 
+/** Quarter turns from south, as placements count them; a model without a word looks north. */
+const FORWARD_TURNS = { south: 0, east: 1, north: 2, west: 3 } as const;
+
+/** Centre of the bounds of every filled cell. */
+const middleOf = (grid: StructureShapeGrid): readonly [number, number] => {
+  const [width, , depth] = grid.size;
+  const xs: number[] = [];
+  const zs: number[] = [];
+  for (let index = 0; index < grid.voxels.length; index += 1) {
+    if (grid.voxels[index]! <= 0) continue;
+    xs.push(index % width);
+    zs.push(Math.floor(index / width) % depth);
+  }
+  if (xs.length === 0) return [width / 2, depth / 2];
+  const centre = (at: readonly number[]) =>
+    (at.reduce((a, b) => Math.min(a, b)) + at.reduce((a, b) => Math.max(a, b)) + 1) / 2;
+  return [centre(xs), centre(zs)];
+};
+
 /**
  * A model has no cells: its footprint and crown stand as one box of foliage, with the cells that
  * hold its lamp heads. Its pivot is the middle of its bounds.
@@ -87,6 +109,8 @@ const boxSolid = (model: CompiledModel, shading: Shading): Solid => {
     foliage: Uint8Array.of(0, 1, 0),
     code: Uint16Array.of(0, 0, lamp),
     pivot,
+    middle: pivot,
+    forward: FORWARD_TURNS[model.forward ?? 'north'],
     crown,
   };
 };
@@ -138,42 +162,87 @@ const gridSolid = (grid: StructureShapeGrid, shading: Shading): Solid => {
     foliage,
     code,
     pivot: pivotOf(grid),
+    middle: middleOf(grid),
+    forward: 0,
     crown: measureObject(grid, blockMeters).crown,
   };
 };
 
-/** The compiled file of everything the intent places, by the pack id the plan carries. */
-const sourcesOf = (input: RegionalInput): ReadonlyMap<string, ObjectSource> => {
+/** A compiled file and where it is written. */
+export interface PlacedSource {
+  readonly object: ObjectSource;
+  readonly file: string;
+}
+
+/** The compiled file of everything the plan places or decorates with, by its pack id. */
+export const sourcesOf = (
+  input: RegionalInput,
+  plan: RegionalPlan,
+): ReadonlyMap<string, PlacedSource> => {
   const { places, populates } = input.intent;
-  const sources = new Map<string, ObjectSource>();
+  const sources = new Map<string, PlacedSource>();
+  const add = (id: string, file: string) => sources.set(id, { object: input.objectOf(file), file });
   for (const { use, span } of places) {
     for (const ref of use) {
-      sources.set(ref.id, contentOf(input.packs, ref, 'structure', span).grid);
+      const { grid, sources: files } = contentOf(input.packs, ref, 'structure', span);
+      sources.set(ref.id, { object: grid, file: files[0]! });
     }
   }
   for (const { use, span } of populates) {
     const kind = use.kind === 'actor' ? 'actor' : 'prop';
-    sources.set(use.id, input.objectOf(contentOf(input.packs, use, kind, span).sources[0]!));
+    add(use.id, contentOf(input.packs, use, kind, span).sources[0]!);
   }
+  for (const [file, id] of decorationsOf(input, plan)) add(id, file);
   return sources;
+};
+
+/** The pack id of each decoration of the planned surfaces, by its model file. */
+const decorationsOf = (input: RegionalInput, plan: RegionalPlan): ReadonlyMap<string, string> =>
+  new Map(
+    plan.surfaces.flatMap(({ decoration }) => {
+      if (!decoration) return [];
+      const { use, source } = decoration;
+      const pack = input.packs.find((entry) => entry.module.path === use.path);
+      const id = pack?.module.exports.find((entry) => entry.name === use.name)?.id;
+      if (!id) throw new Error(`Decoration "${use.name}": pack "${use.path}" is not loaded`);
+      return [[source, id] as const];
+    }),
+  );
+
+/** The sun of the atmosphere, for the light baked into the tiles. */
+const sunOf = ({ sunElevationDeg, sunAzimuthDeg, sunKeyRgb }: WorldAtmosphereWire): RegionalSun => {
+  const elevation = (sunElevationDeg * Math.PI) / 180;
+  const azimuth = (sunAzimuthDeg * Math.PI) / 180;
+  const level = Math.cos(elevation);
+  const x = Math.sin(azimuth) * level;
+  const z = Math.cos(azimuth) * level;
+  const [r, g, b] = sunKeyRgb;
+  return {
+    direction: [x, Math.sin(elevation), z],
+    rgb: [Math.max(0, r), Math.max(0, g), Math.max(0, b)],
+  };
 };
 
 export const buildContext = (
   input: RegionalInput,
-  terrain: RegionTerrainSpec,
+  plan: RegionalPlan,
   surfaces: RegionalSurfaces,
+  atmosphere: WorldAtmosphereWire,
 ): {
   readonly context: RegionalContext;
   readonly textures: readonly RegionalTexture[];
+  readonly arrayIndex: TerrainLayerIndex;
 } => {
-  const { blockMeters } = terrain;
-  const sources = [...sourcesOf(input)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  const names = sources.flatMap(([, source]) =>
-    'voxels' in source
-      ? [...usedStates(source).values()].flatMap(({ top, side }) => [top, side])
+  const { blockMeters } = plan.terrain;
+  const sources = [...sourcesOf(input, plan)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const names = sources.flatMap(([, { object }]) =>
+    'voxels' in object
+      ? [...usedStates(object).values()].flatMap(({ top, side }) => [top, side])
       : [],
   );
-  const { layers, layerOf, media, files, kinds } = shareSurfaces(surfaces, names);
+  const id = input.intent.sourcePath;
+  const shared = shareSurfaces(id, surfaces, plan, names);
+  const { layers, ground, layerOf, media, kinds } = shared;
   const table = createCellTable(kinds);
   const lamp = kinds[layers.lamp]!;
   const shading: Shading = {
@@ -191,21 +260,24 @@ export const buildContext = (
     }),
   };
   const solids = new Map(
-    sources.map(([id, source]) => [
+    sources.map(([id, { object }]) => [
       id,
-      'voxels' in source ? gridSolid(source, shading) : boxSolid(source, shading),
+      'voxels' in object ? gridSolid(object, shading) : boxSolid(object, shading),
     ]),
   );
   return {
     context: {
       blockMeters,
-      floorTick: floorTickOf(terrain),
+      floorTick: floorTickOf(plan.terrain),
       layers,
+      ground,
       solids,
+      decorations: decorationsOf(input, plan),
       cells: table.seal(),
-      sun: surfaces.sun,
+      sun: sunOf(atmosphere),
       ...media,
     },
-    textures: files,
+    textures: shared.files,
+    arrayIndex: shared.arrayIndex,
   };
 };

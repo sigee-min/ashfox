@@ -2,7 +2,8 @@
  * Records of the regional delivery (#3720). Positions are blocks in X and Z and half-block ticks
  * in Y, as in the plan. Every record a tile is built from is plain data, so that a worker takes it.
  */
-import type { SurfaceCatalog } from '../../../../../compiler/surface/surfaceLookup';
+import type { WorkspacePbrAsset } from '../../../../../project/workspace/pbrAssets';
+import type { RecordRegistry } from '../../../../../project/stdlib/records';
 import type { GltfImage, GltfMaterial, GltfSampler, GltfTexture } from '../../contract';
 
 /** The sun that lights the static GI: the direction to it and its linear colour. */
@@ -11,36 +12,42 @@ export interface RegionalSun {
   readonly rgb: readonly [number, number, number];
 }
 
-/** The surfaces and the sun of one world, by name. */
+/** Where the surfaces of one world come from, and the three that no plan names. */
 export interface RegionalSurfaces {
-  /** Source surfaces; `id` names the world in surface errors. */
-  readonly catalog: SurfaceCatalog;
-  readonly top: string;
-  readonly soil: string;
-  readonly rock: string;
-  readonly bed: string;
-  readonly walk: string;
-  readonly road: string;
+  /** The records of every source the world reaches. */
+  readonly records: RecordRegistry;
+  readonly pbrAssets?: ReadonlyMap<string, WorkspacePbrAsset>;
+  /** Deck of a bridge without paving, the block of a model prop, and a lamp. */
   readonly bridge: string;
   readonly foliage: string;
   readonly lamp: string;
-  readonly sun: RegionalSun;
-  /** Surface of each paving layer, by `GroundCell.paving`. */
-  readonly paving: Readonly<Record<string, readonly string[]>>;
 }
 
-/** The layer of each surface name in the shared texture array. */
-export interface RegionalLayers {
+/** Texture layers of one layer of a planned surface. */
+export interface GroundSkin {
   readonly top: number;
-  readonly soil: number;
+  readonly side: number;
+}
+
+/** The layers of the shared texture array that the tiles choose by name. */
+export interface RegionalLayers {
+  /** The first rock layer, for what lies below every column. */
   readonly rock: number;
-  readonly bed: number;
-  readonly walk: number;
-  readonly road: number;
   readonly bridge: number;
   readonly foliage: number;
   readonly lamp: number;
-  readonly paving: Readonly<Record<string, readonly number[]>>;
+}
+
+/** The ground of the plan as the tiles read it. */
+export interface RegionalGround {
+  /** By index of `plan.surfaces` and of its layer. */
+  readonly skins: readonly (readonly GroundSkin[])[];
+  /** Ids of `plan.surfaces`, which paving cells name. */
+  readonly ids: readonly string[];
+  /** Indices in `skins` of the soil and rock surfaces. */
+  readonly soil: number;
+  readonly rock: number;
+  readonly soilDepthTicks: number;
 }
 
 /** A structure or prop file as the coarse levels and the baked data see it. */
@@ -64,6 +71,10 @@ export interface Solid {
   readonly code: Uint16Array;
   /** Cell point of the file that stands on the centre of a prop footprint. */
   readonly pivot: readonly [number, number];
+  /** Centre of everything the file holds, which a floating thing is placed by. */
+  readonly middle: readonly [number, number];
+  /** Quarter turns from south to where the file looks. */
+  readonly forward: 0 | 1 | 2 | 3;
   /** Cells the file reaches beyond its footprint. */
   readonly crown: number;
 }
@@ -74,10 +85,13 @@ export interface RegionalContext {
   /** No column goes below it; tile borders are closed down to here. */
   readonly floorTick: number;
   readonly layers: RegionalLayers;
+  readonly ground: RegionalGround;
   readonly cells: CellKinds;
   readonly sun: RegionalSun;
   /** By pack id; a model prop has a box of `foliage`. */
   readonly solids: ReadonlyMap<string, Solid>;
+  /** The pack id of each decoration, by its model file. */
+  readonly decorations: ReadonlyMap<string, string>;
   readonly materials: readonly GltfMaterial[];
   readonly images: readonly GltfImage[];
   readonly textures: readonly GltfTexture[];
@@ -121,7 +135,11 @@ export interface Columns {
   readonly side: number;
   readonly pad: number;
   readonly ground: Int16Array;
+  /** Layer of the top face, of the block face under it, and of the soil and rock further down. */
   readonly surface: Uint8Array;
+  readonly lip: Uint8Array;
+  readonly soil: Uint8Array;
+  readonly rock: Uint8Array;
   readonly water: Int16Array;
   readonly flags: Uint8Array;
   /** Covered share of the column, from 0 to 255; `base` to `top` in the covered part. */
@@ -130,14 +148,15 @@ export interface Columns {
   readonly top: Int16Array;
   readonly roof: Uint8Array;
   readonly wall: Uint8Array;
+  /** In a parent, the place of its cover in the order in which small shares show. */
+  readonly rank: Uint8Array;
 }
 
+/** A lamp cell: `x` and `z` in blocks, `y` in ticks. */
 export interface Light {
   readonly x: number;
   readonly y: number;
   readonly z: number;
-  /** Lamps this record stands for. */
-  readonly count: number;
 }
 
 /** A structure or prop as it stands: grid cell `c` lands on `floor(anchor + turn(c + 0.5 - pivot))`. */
@@ -157,6 +176,13 @@ export interface Placement {
   readonly maxZ: number;
 }
 
+/** The small plants of one kind in a finest tile: column indices and quarter turns. */
+export interface Decoration {
+  readonly packId: string;
+  readonly cells: Uint32Array;
+  readonly turns: Uint8Array;
+}
+
 /** Everything a finest tile is built from: its padded columns and what stands in them. */
 export interface LeafInput {
   readonly tx: number;
@@ -166,6 +192,8 @@ export interface LeafInput {
   readonly placements: readonly Placement[];
   /** Ids of this tile's own placements. */
   readonly owned: readonly string[];
+  /** This tile's own; they go into its pack and no further. */
+  readonly decorations: readonly Decoration[];
 }
 
 /** A built tile: what its parent reduces, and its mesh. */

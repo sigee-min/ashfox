@@ -3,11 +3,11 @@
  * slice; a leaf is cut from its own slice and the eight around it, with a fixed padding.
  */
 import type { CardinalDir } from '../../../../../compiler/world/access';
-import type { GroundCell, PlacedObject } from '../../../../../compiler/world/regional';
+import type { PlacedObject } from '../../../../../compiler/world/regional';
 import type { PlacedStructure, RegionalTile } from '../../../../../compiler/world/regional';
-import { columnAt, copyRun, createColumns } from './columns';
+import { columnAt, copyRun, createColumns, turned } from './columns';
 import { COLUMN_FLAG, NO_WATER } from './types';
-import type { Columns, LeafInput, Placement, RegionalContext, RegionalLayers } from './types';
+import type { Columns, Decoration, LeafInput, Placement, RegionalContext } from './types';
 
 /** Columns around a tile that the baked data of the tile reads. */
 const LEAF_PAD = 16;
@@ -19,6 +19,7 @@ export interface TileSlice {
   readonly tz: number;
   readonly columns: Columns;
   readonly placements: readonly Placement[];
+  readonly decorations: readonly Decoration[];
   /** Ids of neighbours' structures and props that reach into this tile. */
   readonly references: readonly string[];
 }
@@ -40,13 +41,19 @@ const structurePlacement = (structure: PlacedStructure): Placement => ({
 
 const objectPlacement = (object: PlacedObject, context: RegionalContext): Placement => {
   const { minX, minZ, maxX, maxZ } = object.footprint;
+  const solid = context.solids.get(object.packId)!;
+  const turn = ((turnOf(object.facing) + 4 - solid.forward) % 4) as Placement['turn'];
+  // A floating thing has all of itself in the footprint, anything else what stands on the ground.
+  const { pivot, middle } = solid;
+  const off = object.waterline ? [pivot[0] - middle[0], pivot[1] - middle[1]] : [0, 0];
+  const [x, z] = turned(off[0]!, off[1]!, turn);
   return {
     id: object.id,
     packId: object.packId,
     kind: object.kind,
-    anchor: [(minX + maxX + 1) / 2, (minZ + maxZ + 1) / 2],
-    pivot: context.solids.get(object.packId)!.pivot,
-    turn: turnOf(object.facing),
+    anchor: [(minX + maxX + 1) / 2 + x, (minZ + maxZ + 1) / 2 + z],
+    pivot,
+    turn,
     y: object.origin.y,
     heightTicks: object.heightTicks,
     minX,
@@ -56,34 +63,42 @@ const objectPlacement = (object: PlacedObject, context: RegionalContext): Placem
   };
 };
 
-const groundLayer = (cell: GroundCell, layers: RegionalLayers): number => {
-  const paved = cell.paving === undefined ? undefined : layers.paving[cell.paving];
-  if (paved) return paved[cell.material!]!;
-  return cell.surface === 'walk' ? layers.walk : layers.road;
+/** Every column takes the skin, soil and rock the plan gives it. */
+const skin = (columns: Columns, tile: RegionalTile, context: RegionalContext): void => {
+  const { skins, soil, rock } = context.ground;
+  const planned = tile.columns;
+  for (let at = 0; at < columns.ground.length; at += 1) {
+    const top = skins[planned.surface[at]!]![planned.layer[at]!]!;
+    columns.surface[at] = top.top;
+    columns.lip[at] = top.side;
+    columns.soil[at] = skins[soil]![planned.soil[at]!]!.side;
+    columns.rock[at] = skins[rock]![planned.rock[at]!]!.side;
+  }
 };
 
-const pave = (columns: Columns, tile: RegionalTile, layers: RegionalLayers): void => {
+/** Constructed cells: what counts as street or walk further up, and the decks of bridges. */
+const build = (columns: Columns, tile: RegionalTile, context: RegionalContext): void => {
   const { minX, minZ } = tile.terrain;
+  const { skins, ids } = context.ground;
   for (const cell of tile.ground) {
     const at = columnAt(columns, cell.x - minX, cell.z - minZ);
-    if (cell.surface === 'bridge') {
-      columns.flags[at] = columns.flags[at]! | COLUMN_FLAG.bridge;
-      columns.cover[at] = 255;
-      columns.base[at] = cell.y - 2;
-      columns.top[at] = cell.y;
-      columns.roof[at] = layers.bridge;
-      columns.wall[at] = layers.bridge;
+    if (cell.surface !== 'bridge') {
+      const walk = cell.surface === 'walk' ? COLUMN_FLAG.walk : 0;
+      columns.flags[at] = columns.flags[at]! | COLUMN_FLAG.paved | walk;
       continue;
     }
-    columns.surface[at] = groundLayer(cell, layers);
-    const walk = cell.surface === 'walk' ? COLUMN_FLAG.walk : 0;
-    columns.flags[at] = columns.flags[at]! | COLUMN_FLAG.paved | walk;
+    const paved = cell.paving === undefined ? undefined : skins[ids.indexOf(cell.paving)];
+    columns.flags[at] = columns.flags[at]! | COLUMN_FLAG.bridge;
+    columns.cover[at] = 255;
+    columns.base[at] = cell.y - 2;
+    columns.top[at] = cell.y;
+    columns.roof[at] = paved?.[cell.material!]!.top ?? context.layers.bridge;
+    columns.wall[at] = paved?.[cell.material!]!.side ?? context.layers.bridge;
   }
 };
 
 export const sliceOf = (tile: RegionalTile, context: RegionalContext): TileSlice => {
   const { tileBlocks, waterKind, waterLevelTicks } = tile.terrain;
-  const { layers } = context;
   const columns = createColumns(tileBlocks, 0);
   for (let at = 0; at < columns.ground.length; at += 1) {
     const height = tile.heights[at]!;
@@ -91,13 +106,12 @@ export const sliceOf = (tile: RegionalTile, context: RegionalContext): TileSlice
       throw new Error(`Ground at tick ${height} is below the floor tick ${context.floorTick}.`);
     }
     columns.ground[at] = height;
-    const wet = waterKind[at]! > 0 && waterLevelTicks[at]! > height;
-    columns.surface[at] = wet ? layers.bed : layers.top;
-    if (!wet) continue;
+    if (!(waterKind[at]! > 0 && waterLevelTicks[at]! > height)) continue;
     columns.water[at] = waterLevelTicks[at]!;
     if (waterKind[at] === WATER_OCEAN) columns.flags[at] = COLUMN_FLAG.marine;
   }
-  pave(columns, tile, layers);
+  skin(columns, tile, context);
+  build(columns, tile, context);
   return {
     tx: tile.tile.tx,
     tz: tile.tile.tz,
@@ -106,6 +120,11 @@ export const sliceOf = (tile: RegionalTile, context: RegionalContext): TileSlice
       ...tile.structures.map(structurePlacement),
       ...tile.objects.map((object) => objectPlacement(object, context)),
     ],
+    decorations: tile.decorations.map(({ source, cells, turns }) => ({
+      packId: context.decorations.get(source)!,
+      cells,
+      turns,
+    })),
     references: tile.references,
   };
 };
@@ -168,5 +187,6 @@ export const cutLeaf = (
     columns,
     placements: placements.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     owned: centre.placements.map((placement) => placement.id),
+    decorations: centre.decorations,
   };
 };

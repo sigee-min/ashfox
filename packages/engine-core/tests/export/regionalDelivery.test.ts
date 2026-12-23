@@ -9,12 +9,13 @@ import vectors from '../../../library/sdk/spec/regionalVectors.json';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import * as regional from '../../src/compiler/world/regional';
+import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
+import { createRecordScope } from '../../src/project/stdlib/records';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import * as wi from '../../src/project/world/intent';
 import { decodePrimitive, glbDecoderReady, parseGlb } from '../support/glb';
-import { testSurfaceCatalog as catalog } from '../support/look';
 import { registerTest } from '../support/pending';
 import { loadStdLibsCached } from '../support/stdlibs';
 
@@ -43,32 +44,17 @@ const solveStructure = (path: string) =>
 const access = { read: (path: string) => files.get(path)?.source, solveStructure };
 const ground = virtualLibraryLogicalPath('std/world/surface/terrain');
 const load = (path: string, text = files.get(path)!.source) => wi.readWorldPack(text, path, access);
-const inputOf = (): regional.RegionalInput => {
-  const pack = load('a/kit.ashfox', KIT).pack!;
-  const { draft } = wi.parseWorldIntent(WORLD, 'a/world.ashfox');
-  const { intent } = wi.resolveWorldIntent(draft!, [pack.module]);
-  const { states } = solveStructure('a/kiln.ashfox');
-  const lamp = states.findIndex((state) => state?.descriptor.light);
-  const post = { size: [1, 2, 1], originY: 0, voxels: new Uint16Array([lamp, lamp]), states };
-  const objectOf = () => post as unknown as regional.ObjectSource;
-  return { intent: intent!, packs: [pack, load(ground).pack!], objectOf };
-};
-
-const SURFACES: delivery.RegionalSurfaces = {
-  catalog,
-  top: 'grass_top',
-  soil: 'dirt',
-  rock: 'stone',
-  bed: 'gravel',
-  walk: 'cobblestone',
-  road: 'cobble_road',
-  bridge: 'oak_planks',
-  foliage: 'leaves',
-  lamp: 'glowstone',
-  sun: { direction: [0.4, 0.8, 0.45], rgb: [1, 0.95, 0.85] },
-  paving: {},
-};
-
+/** A lamp post of two cells, one voxel file beside the hall. */
+const { states } = solveStructure('a/kiln.ashfox');
+const lamp = states.findIndex((state) => state?.descriptor.light);
+const voxels = new Uint16Array([lamp, lamp]);
+const cells = { size: [1, 2, 1], originY: 0, voxels, states, rooms: [], customTags: [] };
+const post = cells as unknown as ReturnType<typeof solveStructure>;
+const scope = createRecordScope(files.keys(), access.read);
+const skin = { records: scope.records, bridge: 'oak_planks', foliage: 'leaves', lamp: 'glowstone' };
+const modelled = (bytes: Uint8Array) => async () => [{ role: 'exterior.glb', bytes }];
+const archetypeOf = modelled(encodeGlbContainer({}, new Uint8Array(0)));
+const sheets = { texturesOf: async <T>(made: T) => made, archetypeOf };
 /** Each planned thing is delivered once, and tiles wall their border columns to the floor. */
 const check = (directory: string, plan: regional.RegionalPlan): void => {
   const text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8');
@@ -111,9 +97,11 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
     [...tile.structures, ...tile.objects].map(({ id }) => id),
   );
   assert.deepEqual(delivered.sort(), planned.sort(), 'delivered ids');
-  assert.ok(header.rootLevel > 0, 'no parent');
-  const floored = [...tiles.values()].some((tile) => tile.sections.sub);
-  assert.ok(floored, 'no floor of the cellar');
+  const lamps = header.archetypes.flatMap((a) => (a.lights ?? []).map((l) => `${a.id} ${l.when}`));
+  const kinds = ['kit.hall interior', 'kit.hall night', 'kit.post night'];
+  assert.deepEqual([...new Set(lamps)].sort(), kinds, 'lamps');
+  const floored = [...tiles.values()].some((t) => t.sections.sub);
+  assert.ok(header.rootLevel && floored, 'no parent or cellar floor');
 };
 const lose = (start: string) => (o: spec.RegionalOutput) =>
   o.kind === 'index' && Buffer.from(o.bytes).toString().startsWith(start) ? [] : [o];
@@ -138,27 +126,27 @@ const poolOf = (jobs: number) => (context: delivery.RegionalContext) => {
   };
   return { size: 4, run, close: async () => undefined };
 };
-
 const run = async (): Promise<void> => {
   await Promise.all([waitForMeshoptEncoder(), glbDecoderReady]);
   const { header, tiles, cases } = vectors.selection;
-  const index = {
-    header: header as unknown as spec.RegionalHeader,
-    tiles: new Map(tiles.map((tile) => [tile.key, tile])),
-  };
+  const keyed = new Map(tiles.map((tile) => [tile.key, tile]));
+  const index = { header: header as unknown as spec.RegionalHeader, tiles: keyed };
   for (const { eye, reach, shown, name } of cases) {
     assert.deepEqual(spec.selectRegionalTiles(index, [eye[0]!, eye[1]!], reach), shown, name);
   }
-  const { actor, ways, poses } = vectors.movement;
-  for (const step of [...ways, ...poses]) {
-    assert.deepEqual(answerRegionalCase(actor, step), step.expect, step.name);
+  for (const step of [...vectors.movement.ways, ...vectors.movement.poses]) {
+    assert.deepEqual(answerRegionalCase(vectors.movement.actor, step), step.expect, step.name);
   }
-  const input = inputOf();
+  const pack = load('a/kit.ashfox', KIT).pack!;
+  const { draft } = wi.parseWorldIntent(WORLD, 'a/world.ashfox');
+  const { intent } = wi.resolveWorldIntent(draft!, [pack.module]);
+  const input = { intent: intent!, packs: [pack, load(ground).pack!], objectOf: () => post };
   const planned = regional.planRegionalWorld(input);
   assert.ok(planned.ok, JSON.stringify(planned));
   const { plan } = planned;
-  const archetypeOf = async () => [{ role: 'exterior.glb', bytes: new Uint8Array(1) }];
-  const world = { input, plan, surfaces: SURFACES, revision: 'test', archetypeOf };
+  const gridOf = (file: string) => (file === 'a/post.ashfox' ? post : solveStructure(file));
+  const scene = delivery.resolveRegionalScene(input, plan, { scope, read: access.read, gridOf });
+  const world = { input, plan, surfaces: skin, scene, revision: 'test', ...sheets };
   const root = mkdtempSync(join(tmpdir(), 'ashfox-regional-'));
   try {
     const first = await publishRegional(root, delivery.writeRegional(world));
@@ -177,6 +165,8 @@ const run = async (): Promise<void> => {
       const current = JSON.parse(readFileSync(join(root, 'current.json'), 'utf8'));
       assert.equal(current.generation, first.generation, `${name} moved the current generation`);
     }
+    const text = delivery.writeRegional({ ...world, archetypeOf: modelled(new Uint8Array(20)) });
+    await assert.rejects(publishRegional(root, text), /"kit\.hall" has no exterior\.glb model/);
     check(first.directory, plan);
     const fourWorkers = delivery.writeRegional({ ...world, poolOf: poolOf(Infinity) });
     const again = await publishRegional(root, fourWorkers);

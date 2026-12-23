@@ -6,7 +6,8 @@
 import { regionalTile, type RegionalPlan } from '../../../../../compiler/world/regional';
 import type { TileRange } from '../../../../../compiler/world/regions';
 import { cutLeaf, sliceOf, type TileSlice } from './leafInput';
-import type { BuiltTile, LeafInput, Placement, RegionalContext, RegionalJob } from './types';
+import type { BuiltTile, Decoration, LeafInput, Placement } from './types';
+import type { RegionalContext, RegionalJob } from './types';
 
 /** Slices kept for halos; Morton order comes back to a neighbour before this many others. */
 const SLICES_KEPT = 64;
@@ -44,6 +45,7 @@ export interface WalkedTile {
   readonly children: number;
   /** What a finest tile owns. */
   readonly placements: readonly Placement[];
+  readonly decorations: readonly Decoration[];
 }
 
 /** Whether the tile `(level, x, z)` covers a finest tile of the world. */
@@ -101,10 +103,9 @@ const leafCutter = ({ plan, context, bounds, marks }: WalkInput) => {
   };
 };
 
-interface Pending {
+type Pending = Pick<WalkedTile, 'placements' | 'decorations'> & {
   readonly built: Promise<BuiltTile>;
-  readonly placements: readonly Placement[];
-}
+};
 
 /** Every tile under the roots, each after its children. */
 export async function* walkTiles(
@@ -131,6 +132,7 @@ export async function* walkTiles(
       inWork.push({
         built,
         placements: leaf.placements.filter(({ id }) => owned.has(id)),
+        decorations: leaf.decorations,
       });
       marks.inWork = Math.max(marks.inWork, inWork.length);
       marks.tiles = Math.max(marks.tiles, inWork.length + waiting);
@@ -148,7 +150,8 @@ export async function* walkTiles(
       const next = inWork.shift()!;
       const built = await next.built;
       submit();
-      yield { level, x, z, built, children: 0, placements: next.placements };
+      const { placements, decorations } = next;
+      yield { level, x, z, built, children: 0, placements, decorations };
       return built;
     }
     const children: (BuiltTile | null)[] = [];
@@ -174,7 +177,7 @@ export async function* walkTiles(
     });
     waiting -= children.filter(Boolean).length;
     const mask = children.reduce((all, child, at) => all | (child ? 1 << at : 0), 0);
-    yield { level, x, z, built, children: mask, placements: [] };
+    yield { level, x, z, built, children: mask, placements: [], decorations: [] };
     return built;
   }
   for (const [x, z] of roots) yield* visit(rootLevel, x, z);

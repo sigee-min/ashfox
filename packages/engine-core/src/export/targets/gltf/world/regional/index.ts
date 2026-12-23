@@ -11,6 +11,8 @@
  * - Memory held does not grow with the area beyond one path to a root.
  */
 export { runRegionalJob } from './tile';
+export { resolveRegionalScene } from './scene';
+export type { RegionalSources, ResolvedRegionalScene } from './scene';
 export { writeRegional } from './write';
 export type { RegionalReport, RegionalWrite } from './write';
 export type { RegionalPool } from './walk';

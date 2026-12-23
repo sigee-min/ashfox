@@ -2,11 +2,17 @@
  * The shared texture array of a world and the materials of its tiles: one set of layers, chosen
  * from every surface the world can show, so that all tiles bind the same textures.
  */
+import { resolveSurfaces } from '../../../../../compiler/surface/surfaces';
+import { surfaceOf, type SurfaceCatalog } from '../../../../../compiler/surface/surfaceLookup';
+import type { RegionalPlan } from '../../../../../compiler/world/regional';
+import type { RecordRegistry } from '../../../../../project/stdlib/records';
+import type { WorldBlockRef } from '../../../../../project/world/intent';
 import { DEFAULT_ASHFOX_SETTINGS } from '../../../../../settings';
 import { SRGB_BYTE_TO_LINEAR } from '../../../../../textures/colorSpace';
 import type { GltfMaterial } from '../../contract';
 import { buildSurfaceRegistry, sourceTable } from '../surfaceRegistry';
 import type { SurfaceRegistry } from '../surfaceRegistry';
+import { buildTerrainLayerIndex, type TerrainLayerIndex } from '../terrainLayers';
 import { buildTerrainPbrMaterial } from '../terrainMaterial';
 import { packSurfaceAtlas } from '../worldAtlasCustom';
 import { buildChunkMediaArrays } from '../worldLeafTex';
@@ -14,7 +20,7 @@ import { buildTerrainAoLutPng } from '../worldTerrainAo';
 import { appendWaterMaterialIndices, buildWaterMaterialSlots } from '../worldWaterLook';
 import type { CellKind } from './cells';
 import { CELL_FLAG } from './types';
-import type { RegionalContext, RegionalLayers, RegionalSurfaces } from './types';
+import type { RegionalContext, RegionalGround, RegionalLayers, RegionalSurfaces } from './types';
 
 /** Base colour, metal and roughness, normal and the contact ramp. */
 const TERRAIN_TEXTURES = 4;
@@ -32,32 +38,42 @@ export interface RegionalTexture {
 
 interface SharedSurfaces {
   readonly layers: RegionalLayers;
+  readonly ground: RegionalGround;
   readonly layerOf: (name: string) => number;
   readonly media: Pick<RegionalContext, 'materials' | 'images' | 'textures' | 'samplers'>;
   readonly files: readonly RegionalTexture[];
+  /** Where each layer of the array sits in the sheets; the encoder cuts them by it. */
+  readonly arrayIndex: TerrainLayerIndex;
   /** The cell kind of each ground layer. */
   readonly kinds: readonly CellKind[];
 }
 
-const namedSurfaces = (surfaces: RegionalSurfaces): string[] => [
-  surfaces.top,
-  surfaces.soil,
-  surfaces.rock,
-  surfaces.bed,
-  surfaces.walk,
-  surfaces.road,
-  surfaces.bridge,
-  surfaces.foliage,
-  surfaces.lamp,
-  ...Object.values(surfaces.paving).flat(),
-];
+interface SkinNames {
+  readonly top: string;
+  readonly side: string;
+}
+
+/** The surfaces of a layer's block: a surface names itself, a full block names the one it shows. */
+const skinNames = (
+  catalog: SurfaceCatalog,
+  records: RecordRegistry,
+  ref: WorldBlockRef,
+): SkinNames => {
+  let name = ref.name;
+  if (ref.schema === 'block') {
+    const block = records.get('block', { file: ref.path, id: ref.name, target: ref.path });
+    const bound = block.value.surface;
+    name = bound.includes('.') ? records.get('surface', { file: block.file, id: bound }).id : bound;
+  }
+  return { top: name, side: surfaceOf(catalog, name).value.side ?? name };
+};
 
 /** The terrain material, bound to the layers of this world and to textures beside the tiles. */
-const terrainMaterial = (surfaces: RegionalSurfaces, registry: SurfaceRegistry): GltfMaterial => {
+const terrainMaterial = (catalog: SurfaceCatalog, registry: SurfaceRegistry): GltfMaterial => {
   const tilePx = DEFAULT_ASHFOX_SETTINGS.world.terrainTilePx;
   const { aoStrength } = DEFAULT_ASHFOX_SETTINGS.world;
   const material = buildTerrainPbrMaterial(
-    surfaces.catalog,
+    catalog,
     aoStrength,
     true,
     undefined,
@@ -86,18 +102,25 @@ const terrainMaterial = (surfaces: RegionalSurfaces, registry: SurfaceRegistry):
 };
 
 export const shareSurfaces = (
+  id: string,
   surfaces: RegionalSurfaces,
+  plan: Pick<RegionalPlan, 'surfaces' | 'ground'>,
   others: Iterable<string>,
 ): SharedSurfaces => {
-  const { catalog } = surfaces;
+  const { records, bridge, foliage, lamp } = surfaces;
+  const catalog = { id, surfaces: resolveSurfaces(records, surfaces.pbrAssets) };
+  const skins = plan.surfaces.map((surface) =>
+    surface.layers.map(({ block }) => skinNames(catalog, records, block)),
+  );
+  const named = skins.flat().flatMap(({ top, side }) => [top, side]);
   const registry = buildSurfaceRegistry(
     catalog,
-    [...namedSurfaces(surfaces), ...others],
+    [bridge, foliage, lamp, ...named, ...others],
     DEFAULT_ASHFOX_SETTINGS.world.terrainTilePx,
   );
   const table = sourceTable(catalog);
   const layerOf = (name: string): number => registry.remap(table.index(name));
-  const materials: GltfMaterial[] = [terrainMaterial(surfaces, registry)];
+  const materials: GltfMaterial[] = [terrainMaterial(catalog, registry)];
   const water = [{ bodyIndex: 0, hasSurface: true, hasCascade: false }];
   appendWaterMaterialIndices(materials, buildWaterMaterialSlots(undefined, false, [], water));
   const chunk = buildChunkMediaArrays(true);
@@ -122,22 +145,26 @@ export const shareSurfaces = (
       extent: 0,
     };
   });
+  const ids = plan.surfaces.map((surface) => surface.id);
+  const { surfaceOf: roles, soilDepthTicks } = plan.ground;
+  const ground: RegionalGround = {
+    skins: skins.map((layers) =>
+      layers.map(({ top, side }) => ({ top: layerOf(top), side: layerOf(side) })),
+    ),
+    ids,
+    soil: roles.soil,
+    rock: roles.rock,
+    soilDepthTicks,
+  };
   return {
     layerOf,
     kinds,
+    ground,
     layers: {
-      top: layerOf(surfaces.top),
-      soil: layerOf(surfaces.soil),
-      rock: layerOf(surfaces.rock),
-      bed: layerOf(surfaces.bed),
-      walk: layerOf(surfaces.walk),
-      road: layerOf(surfaces.road),
-      bridge: layerOf(surfaces.bridge),
-      foliage: layerOf(surfaces.foliage),
-      lamp: layerOf(surfaces.lamp),
-      paving: Object.fromEntries(
-        Object.entries(surfaces.paving).map(([id, names]) => [id, names.map(layerOf)]),
-      ),
+      rock: ground.skins[roles.rock]![0]!.side,
+      bridge: layerOf(bridge),
+      foliage: layerOf(foliage),
+      lamp: layerOf(lamp),
     },
     media: {
       materials,
@@ -148,5 +175,11 @@ export const shareSurfaces = (
       samplers: chunk.samplers,
     },
     files: TEXTURE_PATHS.map((path, at) => ({ path, bytes: pngs[at]!.bytes })),
+    arrayIndex: buildTerrainLayerIndex(
+      registry.spec.cols,
+      registry.spec.rows,
+      registry.spec.tilePx,
+      registry.records.keys(),
+    ),
   };
 };

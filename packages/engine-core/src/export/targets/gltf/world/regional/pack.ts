@@ -1,5 +1,7 @@
 /** The pack of one tile, its index record and the other files of a generation. */
+import { REGIONAL_SECTION_ORDER } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
 import type {
+  RegionalDecoration,
   RegionalFileRef,
   RegionalPlacement,
   RegionalRange,
@@ -69,13 +71,23 @@ export const packTile = (
   neighbours: number,
   archetypeOf: (packId: string) => number,
 ): PackedTile => {
-  const { level, x, z, built, children, placements } = walked;
+  const { level, x, z, built, children, placements, decorations } = walked;
   const sections: [string, Uint8Array][] = [['mesh', built.glb]];
   for (const { role, bytes } of built.sidecars) sections.push([role, bytes]);
   if (placements.length > 0) {
     const records = placements.map((placement) => placementRecord(placement, archetypeOf));
     sections.push(['placements', jsonLine(records)]);
   }
+  if (decorations.length > 0) {
+    const groups: RegionalDecoration[] = decorations.map(({ packId, cells, turns }) => ({
+      archetype: archetypeOf(packId),
+      cells: Array.from(cells),
+      turns: Array.from(turns),
+    }));
+    sections.push(['decoration', jsonLine(groups)]);
+  }
+  const order: readonly string[] = REGIONAL_SECTION_ORDER;
+  sections.sort(([a], [b]) => order.indexOf(a) - order.indexOf(b));
   const bytes = new Uint8Array(sections.reduce((sum, [, part]) => sum + part.length, 0));
   const ranges: Record<string, RegionalRange> = {};
   let offset = 0;

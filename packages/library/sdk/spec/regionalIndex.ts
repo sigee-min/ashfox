@@ -9,21 +9,48 @@
  * blocks, lands on `anchor + turn(p - pivot)` at the height of its placement; quarter turn 1
  * carries +Z to +X.
  *
- * Module imports only the shared wire rules, so every host loads it as-is.
+ * Files are named by place, not by content, and a change in one tile can rewrite its neighbours
+ * too: the light of a finest tile reads 16 blocks past its border. A cache goes by the digests.
+ *
+ * The header names one scene file, which holds what is true of the whole world. What a kind of
+ * thing does, lights and gives off stands once in its archetype.
+ *
+ * Module runs only the shared wire rules, so every host loads it as-is.
  */
+import type { AmbientPresetId, WorldAmbientPresetMap } from './ambient.ts';
+import type { WorldTimeStage } from './timeStages.ts';
+import type { WorldAmbiencePresetWire } from './ambience.ts';
+import type { ResolvedWater } from './waterWire.ts';
 import { wireRecordError, wireRequired, type WireTable } from './wire.ts';
+import type { WorldAtmosphereWire, WorldManifestWire } from './worldManifest.ts';
 
 export const REGIONAL_INDEX_FORMAT = 'ashfox-regional';
 /** The index file of a generation. */
 export const REGIONAL_INDEX_FILE = 'index.jsonl';
 /**
- * The sections every tile carries. A finest tile adds `sub` where it has a basement, and any tile
- * adds `placements` where it owns some.
+ * The sections every tile carries. A finest tile adds `sub` where it has a basement,
+ * `placements` where it owns some and `decoration` where small plants grow.
  */
 export const REGIONAL_SECTIONS = {
   finest: ['mesh', 'height', 'nav', 'gi', 'ray'],
   parent: ['mesh'],
 } as const;
+
+/**
+ * The order of the sections in a pack, part of the format. A runtime that needs no bricks reads
+ * the front of the file only, and one that lights near tiles later reads `gi` and `ray` as one
+ * range from the end.
+ */
+export const REGIONAL_SECTION_ORDER = [
+  'mesh',
+  'height',
+  'nav',
+  'sub',
+  'placements',
+  'decoration',
+  'gi',
+  'ray',
+] as const;
 
 /** What a writer hands a publisher: `index` parts are appended, every other file comes whole. */
 export type RegionalOutput =
@@ -42,10 +69,84 @@ export interface RegionalRange {
   readonly sha256: string;
 }
 
-export interface RegionalArchetype {
+type RegionalPoint = readonly [number, number, number];
+
+/**
+ * A lamp of a design, in blocks from the pivot. The light of a world is this moved by one
+ * placement, and its id the placement id and this id.
+ */
+export interface RegionalLight {
+  readonly id: string;
+  readonly sourceKind: 'building' | 'poi';
+  readonly fixture: string;
+  readonly position: RegionalPoint;
+  readonly color: string;
+  readonly radius: number;
+  readonly intensity: number;
+  readonly flicker?: number;
+  readonly shadow?: boolean;
+  /** The room of an indoor light: a light pool keeps it for a viewer inside. */
+  readonly enclosure?: { readonly min: RegionalPoint; readonly max: RegionalPoint };
+  /** `night` is a lamp outdoors; the two others burn in the room of `enclosure`. */
+  readonly when: 'night' | 'interior' | 'basement';
+}
+
+/** Particles a design gives off, such as the smoke of a chimney. */
+export interface RegionalEmitter {
+  readonly preset: AmbientPresetId;
+  readonly position: RegionalPoint;
+  readonly radius?: number;
+}
+
+export interface RegionalDesign {
+  /** The fields of the actor design; `flightClearance` in half-block ticks for a flyer. */
+  readonly behaviour?: Readonly<Record<string, unknown>> & { readonly actor: string };
+  readonly lights?: readonly RegionalLight[];
+  readonly emitters?: readonly RegionalEmitter[];
+}
+
+/** A sound of the world: it plays where all of its conditions hold. */
+export interface RegionalSoundRule {
+  readonly name: string;
+  /** A key of `presets`. */
+  readonly preset: string;
+  readonly nearWaterMeters?: number;
+  readonly aboveMeters?: number;
+  readonly belowMeters?: number;
+  readonly stages?: readonly string[];
+  readonly space?: 'inside' | 'outside';
+}
+
+/** The scene file of a generation: what holds for the whole world. */
+export interface RegionalScene {
+  readonly id: string;
+  readonly atmosphere: WorldAtmosphereWire;
+  /** Metres. */
+  readonly seaLevel: number;
+  readonly water: readonly ResolvedWater[];
+  readonly previews: NonNullable<WorldManifestWire['previews']>;
+  readonly worldState: {
+    readonly urbanStageLighting: boolean;
+    readonly defaultStage: WorldTimeStage;
+    readonly timeStages: readonly { readonly stage: WorldTimeStage }[];
+    readonly weatherPresets: readonly { readonly preset: string }[];
+    readonly life: { readonly ambientPresets: WorldAmbientPresetMap };
+  };
+  readonly soundscape: {
+    readonly rules: readonly RegionalSoundRule[];
+    readonly presets: Readonly<
+      Record<string, WorldAmbiencePresetWire & { readonly stageMask: number }>
+    >;
+    /** Preset id that plays with a weather, by its condition. */
+    readonly weather: Readonly<Record<string, string>>;
+  };
+}
+
+export interface RegionalArchetype extends RegionalDesign {
   readonly id: string;
   /** Point of the files, in blocks of X and Z, that lands on the anchor of a placement. */
   readonly pivot: readonly [number, number];
+  /** Always with `exterior.glb`, the model a runtime draws. */
   readonly files: readonly (RegionalFileRef & { readonly role: string })[];
 }
 
@@ -78,6 +179,7 @@ export interface RegionalHeader {
   };
   readonly rootLevel: number;
   readonly roots: readonly (readonly [number, number])[];
+  readonly scene: RegionalFileRef;
   readonly textures: readonly RegionalFileRef[];
   readonly archetypes: readonly RegionalArchetype[];
   readonly flights: readonly RegionalFlight[];
@@ -92,6 +194,17 @@ export interface RegionalPlacement {
   readonly z: number;
   readonly y: number;
   readonly turn: 0 | 1 | 2 | 3;
+}
+
+/**
+ * One kind of small plant of a finest tile, in its `decoration` section, to draw as one instanced
+ * batch: cell `z * tileBlocks + x` of the tile, standing in the middle of it on its height.
+ */
+export interface RegionalDecoration {
+  readonly archetype: number;
+  readonly cells: readonly number[];
+  /** Quarter turns, one per cell. */
+  readonly turns: readonly number[];
 }
 
 export interface RegionalTileRecord {
@@ -132,6 +245,7 @@ const HEADER_WIRE: WireTable = {
   bounds: wireRequired('record'),
   rootLevel: wireRequired('index'),
   roots: wireRequired('list'),
+  scene: wireRequired('record'),
   textures: wireRequired('list'),
   archetypes: wireRequired('list'),
   flights: wireRequired('list'),
@@ -185,6 +299,7 @@ const checkFile = (value: unknown, label: string, closed = true): RegionalFileRe
 
 export const readRegionalHeader = (line: string): RegionalHeader => {
   const header = checked<RegionalHeader>(JSON.parse(line), HEADER_WIRE, 'header');
+  checkFile(header.scene, 'scene');
   header.textures.forEach((file, at) => checkFile(file, `texture ${at}`));
   for (const archetype of header.archetypes) {
     for (const file of archetype.files) checkFile(file, archetype.id, false);

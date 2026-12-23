@@ -31,7 +31,6 @@ export const tileGlb = (name: string, mesh: TileMesh, context: RegionalContext):
   const materials = [...context.materials];
   const primitives: GltfPrimitive[] = [];
   const { terrain, water } = mesh;
-  const baked = <T>(stream: T): T | undefined => (mesh.bake ? stream : undefined);
   if (terrain.indices.length > 0) {
     primitives.push(
       compileQuantizedGltfPrimitive(
@@ -45,12 +44,12 @@ export const tileGlb = (name: string, mesh: TileMesh, context: RegionalContext):
         undefined,
         () => false,
         terrain.uv1,
-        baked(terrain.skyAccess),
-        baked(terrain.skyExposure),
-        baked(terrain.lightBake),
+        terrain.skyAccess,
+        terrain.skyExposure,
+        terrain.lightBake,
         undefined,
-        baked(terrain.faceEdge),
-        baked(terrain.faceSt),
+        terrain.faceEdge,
+        terrain.faceSt,
         TERRAIN_UV_UNIT_SCALE,
       ),
     );

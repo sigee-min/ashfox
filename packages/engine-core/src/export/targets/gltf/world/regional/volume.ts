@@ -10,7 +10,7 @@ import type { LeafInput, Placement, RegionalContext, Solid } from './types';
 /** Block-light levels a cell of sky loses per block sideways under cover. */
 const SKY_STEP = 2;
 /** Sky kept deep under cover, of 255. */
-const SKY_FLOOR = 56;
+export const SKY_FLOOR = 56;
 const AIR_ABOVE = 2;
 /** Layers under the lowest content, so that whatever lies below the volume is rock. */
 const ROCK_BELOW = 4;
@@ -61,7 +61,7 @@ interface Cells {
 const fillTerrain = ({ volume }: Cells, input: LeafInput, context: RegionalContext): void => {
   const { size, height, y0, codes, pad } = volume;
   const { columns } = input;
-  const { rock, soil } = context.layers;
+  const { soilDepthTicks } = context.ground;
   for (let z = -pad; z < size - pad; z += 1) {
     for (let x = -pad; x < size - pad; x += 1) {
       const at = columnAt(columns, x, z);
@@ -69,7 +69,8 @@ const fillTerrain = ({ volume }: Cells, input: LeafInput, context: RegionalConte
       const base = ((z + pad) * size + x + pad) * height;
       for (let y = 0; y < Math.min(height, ground - y0); y += 1) {
         const depth = ground - y0 - 1 - y;
-        const layer = depth === 0 ? columns.surface[at]! : depth < 3 ? soil : rock;
+        const below = 2 * depth <= soilDepthTicks ? columns.soil[at]! : columns.rock[at]!;
+        const layer = depth === 0 ? columns.surface[at]! : below;
         codes[base + y] = 1 + layer;
       }
       if (!(columns.flags[at]! & COLUMN_FLAG.bridge)) continue;
