@@ -3,6 +3,7 @@ import { hash2d } from '../../math/noise';
 import {
   LIGHTS,
   type LitSpriteShade,
+  type SpriteFinish,
   type SpriteGrain,
   type SpriteMaterial,
   type SpritePatternSpec,
@@ -16,8 +17,6 @@ import { modelSurfaceField, surfaceKernels } from '../../textures/surface/surfac
 import { toLinearByte, wrapIndex } from '../rasterKernel';
 
 type FiveToneRamp = readonly [string, string, string, string, string];
-type ShadeModel = NonNullable<LitSpriteShade['model']>;
-type ModelKind = 'dome' | 'metal' | 'gem' | 'emboss' | 'frame';
 type PatternSampleFn = (x: number, y: number, out: PixelScratch) => void;
 type GrainFieldFn = (u: number, v: number) => number;
 
@@ -32,20 +31,10 @@ const BAYER_4X4 = [
   [3, 11, 1, 9],
   [15, 7, 13, 5],
 ];
-const MODEL_PROPS: Readonly<
-  Record<ShadeModel, readonly [ModelKind, number, number, number, number]>
-> = {
-  standard: ['dome', 20, 0.14, 0, 0],
-  metal: ['metal', 28, 0.34, 0.85, 0],
-  blade: ['metal', 32, 0.36, 0.9, 0],
-  glass: ['dome', 40, 0.28, 0, 0.34],
-  gem: ['gem', 48, 0.32, 0, 0.24],
-  crystal: ['gem', 48, 0.32, 0, 0.24],
-  emboss: ['emboss', 22, 0.2, 0.25, 0],
-  gold: ['emboss', 26, 0.34, 0.88, 0],
-  ui_9slice: ['frame', 20, 0.16, 0, 0],
-};
-const BEVEL_SCALE: Partial<Record<ModelKind, number>> = { emboss: 0.85, frame: 0.82 };
+const PLAIN_HIGHLIGHT = { power: 20, strength: 0.14, tint: 0 };
+const PLAIN_FINISH: Omit<SpriteFinish, 'id'> = {};
+/** Core radius of an authored `facet` form whose finish declares none. */
+const FACET_CORE = 0.28;
 const GRAIN_FIELDS = new WeakMap<SpriteGrain, GrainFieldFn>();
 export const FLAT_SHADE: SpriteShade = { form: 'flat' };
 
@@ -89,21 +78,16 @@ interface PartShadeSpace {
 
 interface PreparedShade {
   readonly form: LitSpriteShade['form'];
-  readonly kind: ModelKind;
+  readonly finish: Omit<SpriteFinish, 'id'>;
   readonly lightX: number;
   readonly lightY: number;
   readonly lightZ: number;
   readonly halfX: number;
   readonly halfY: number;
   readonly halfZ: number;
-  readonly specPower: number;
-  readonly specStrength: number;
-  readonly metallic: number;
-  readonly fresnelWeight: number;
   readonly contrast: number;
   readonly specular: number;
   readonly bevelW: number;
-  readonly bevelScale: number;
   readonly partScale: number;
   readonly partAtX: number;
   readonly partAtY: number;
@@ -435,10 +419,11 @@ const setDomeNormal = (out: PixelScratch, gx: number, gy: number, r: number): vo
   setNormal(out, gx * r, gy * r, Math.sqrt(Math.max(0.08, 1 - r * r)));
 
 export const isUnlitFlatShade = (shade: SpriteShade): shade is UnlitSpriteShade =>
-  shade.form === 'flat' && (shade.model === undefined || shade.model === 'standard');
+  shade.form === 'flat' && shade.finish === undefined;
 
 export const prepareShade = (
   shade: SpriteShade,
+  finish: SpriteFinish | undefined,
   partSpace: PartShadeSpace | undefined,
   halfThickness: number,
 ): PreparedShade | null => {
@@ -452,10 +437,8 @@ export const prepareShade = (
   const halfX = hLen > 1e-6 ? lightX / hLen : 0;
   const halfY = hLen > 1e-6 ? lightY / hLen : 0;
   const halfZ = hLen > 1e-6 ? (lightZ + 1) / hLen : 1;
-  const [kind, specPower, specStrength, metallic, fresnelWeight] =
-    MODEL_PROPS[shade.model ?? 'standard'];
   const partScale = partSpace?.scale ?? 1;
-  const bevelW = shade.bevel_width ?? (shade.form === 'bevel' && shade.model === undefined ? 3 : 4);
+  const bevelW = shade.bevel_width ?? (finish ? 4 : 3);
   let ax0 = 0;
   let ay0 = 0;
   let bx = 1;
@@ -479,21 +462,16 @@ export const prepareShade = (
   const bLen = Math.max(1e-5, Math.hypot(bx, by));
   return {
     form: shade.form,
-    kind,
+    finish: finish ?? PLAIN_FINISH,
     lightX,
     lightY,
     lightZ,
     halfX,
     halfY,
     halfZ,
-    specPower,
-    specStrength,
-    metallic,
-    fresnelWeight,
     contrast: shade.contrast,
     specular: shade.specular,
     bevelW,
-    bevelScale: BEVEL_SCALE[kind] ?? 1,
     partScale,
     partAtX: partSpace?.at[0] ?? 0,
     partAtY: partSpace?.at[1] ?? 0,
@@ -505,7 +483,7 @@ export const prepareShade = (
     bladePerpY: bx / bLen,
     bladeOriginX: ax0,
     bladeOriginY: ay0,
-    ridgeW: Math.max(0.5, bevelW * 0.3),
+    ridgeW: Math.max(0.5, bevelW * (finish?.spine?.spread ?? 0)),
     halfT: Math.max(1, halfThickness / partScale),
   };
 };
@@ -522,24 +500,26 @@ const setShapeNormal = (
   spinePerp: number,
   hasSpine: boolean,
 ): number => {
-  const { kind, bevelW } = s;
+  const { bevelW } = s;
+  const { spine, bevel, facet } = s.finish;
   if (s.form === 'cylinder' && s.hasAxis) {
     const rad = (s.axisDirX * gx + s.axisDirY * gy) * r;
     setNormal(out, s.axisDirX * rad, s.axisDirY * rad, Math.sqrt(Math.max(0.08, 1 - rad * rad)));
     return 0;
   }
-  if (kind === 'metal' && (hasSpine || s.hasAxis)) {
+  if (spine && (hasSpine || s.hasAxis)) {
     const px = s.hasPartSpace ? (x + 0.5 - s.partAtX) / s.partScale - 0.5 : x;
     const py = s.hasPartSpace ? (y + 0.5 - s.partAtY) / s.partScale - 0.5 : y;
     const perp = hasSpine
       ? spinePerp
       : (px + 0.5 - s.bladeOriginX) * s.bladePerpX + (py + 0.5 - s.bladeOriginY) * s.bladePerpY;
     const side = clamp(perp / s.ridgeW, -1, 1);
-    setNormal(out, s.bladePerpX * side * 0.76, s.bladePerpY * side * 0.76, 0.65);
-    return Math.exp(-((perp / s.ridgeW) ** 2)) * 0.48;
+    const lean = side * spine.tilt;
+    setNormal(out, s.bladePerpX * lean, s.bladePerpY * lean, 0.65);
+    return Math.exp(-((perp / s.ridgeW) ** 2)) * spine.glint;
   }
-  if (s.form === 'facet' || (kind === 'gem' && s.form !== 'bevel')) {
-    if (r <= (kind === 'gem' ? 0.32 : 0.28)) {
+  if (s.form === 'facet' || (facet !== undefined && s.form !== 'bevel')) {
+    if (r <= (facet ?? FACET_CORE)) {
       out.nx = 0;
       out.ny = 0;
       out.nz = 1;
@@ -549,16 +529,16 @@ const setShapeNormal = (
     setNormal(out, Math.cos(angle), Math.sin(angle), 0.72);
     return 0;
   }
-  if (s.form === 'bevel' || kind === 'emboss' || kind === 'frame') {
+  if (s.form === 'bevel' || bevel) {
     const t = clamp01(depth / bevelW);
-    let slope = kind === 'emboss' ? Math.cos(t * Math.PI * 0.5) : 1 - t;
+    let slope = bevel?.profile === 'round' ? Math.cos(t * Math.PI * 0.5) : 1 - t;
     if (s.form === 'bevel' && s.hasAxis)
       slope *= 1 - 0.4 * Math.abs(s.axisDirX * gx + s.axisDirY * gy);
-    setDomeNormal(out, gx, gy, slope * s.bevelScale);
+    setDomeNormal(out, gx, gy, slope * (bevel?.depth ?? 1));
     return 0;
   }
   const domeR =
-    kind === 'metal' && s.form === 'flat' ? (1 - smoothstep01(clamp01(depth / bevelW))) * 0.82 : r;
+    spine && s.form === 'flat' ? (1 - smoothstep01(clamp01(depth / bevelW))) * spine.rim : r;
   setDomeNormal(out, gx, gy, domeR);
   return 0;
 };
@@ -575,21 +555,24 @@ export const evaluateMaterialShadeInto = (
   hasSpine: boolean,
 ): void => {
   const depth = Math.max(0, -sdfDist / s.partScale);
-  const { kind, bevelW } = s;
-  if (kind === 'frame' && depth >= bevelW) {
+  const { bevelW } = s;
+  const { band, spine, highlight = PLAIN_HIGHLIGHT, transmission = 0 } = s.finish;
+  if (band && depth >= bevelW) {
     out.shadeTone = 2;
     out.specEnergy = 0;
     out.metallic = 0;
     return;
   }
-  const r = kind === 'frame' ? 1 - depth / bevelW : clamp01(1 - depth / s.halfT);
-  const isBlade = kind === 'metal' && (hasSpine || s.hasAxis);
+  const r = band ? 1 - depth / bevelW : clamp01(1 - depth / s.halfT);
+  const ridged = spine !== undefined && (hasSpine || s.hasAxis);
   const extraTone =
-    !isBlade && kind === 'frame' ? -Math.exp(-(((depth / bevelW - 0.82) / 0.14) ** 2)) * 0.5 : 0;
+    band && !ridged
+      ? Math.exp(-(((depth / bevelW - band.groove) / band.spread) ** 2)) * band.tone
+      : 0;
   const ridgeCatch = setShapeNormal(out, s, x, y, depth, r, gx, gy, spinePerp, hasSpine);
   const { nx, ny, nz } = out;
   const ndotl = nx * s.lightX + ny * s.lightY + nz * s.lightZ;
-  const fresnel = s.fresnelWeight > 0 ? Math.pow(1 - nz, 1.8) * s.fresnelWeight : 0;
+  const fresnel = transmission > 0 ? Math.pow(1 - nz, 1.8) * transmission : 0;
   out.shadeTone =
     s.contrast === 0
       ? 2
@@ -600,15 +583,15 @@ export const evaluateMaterialShadeInto = (
           0,
           4,
         );
-  out.metallic = s.metallic;
+  out.metallic = highlight.tint;
   if (s.specular <= 0 || ndotl <= 0) {
     out.specEnergy = 0;
     return;
   }
   const ndoth = Math.max(0, nx * s.halfX + ny * s.halfY + nz * s.halfZ);
   const specRaw =
-    Math.max(Math.pow(ndoth, s.specPower), ridgeCatch * ndotl) + fresnel * ndotl * 0.35;
-  out.specEnergy = clamp01(specRaw * s.specStrength * s.specular * 0.5);
+    Math.max(Math.pow(ndoth, highlight.power), ridgeCatch * ndotl) + fresnel * ndotl * 0.35;
+  out.specEnergy = clamp01(specRaw * highlight.strength * s.specular * 0.5);
 };
 
 export const resolveGrainField = (grain: SpriteGrain): GrainFieldFn | null => {

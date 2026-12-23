@@ -49,7 +49,7 @@ const PATTERN_MAT_KEYS = [
 ] as const;
 
 type SpriteLookupCache = Pick<DirectoryWorkspaceCache, 'spriteLookups' | 'spriteSymbols'>;
-type SpriteDeclKind = 'masks' | 'materials';
+type SpriteDeclKind = 'masks' | 'materials' | 'finishes';
 
 interface SpriteGraph extends SpriteLookupCache {
   readonly files: FilesByPath;
@@ -99,10 +99,12 @@ const visitSpriteUnit = (graph: SpriteGraph, path: string): void => {
         declIds: {
           masks: new Set(unit.masks.map((d) => String(d.id))),
           materials: new Set(unit.materials.map((d) => String(d.id))),
+          finishes: new Set(unit.finishes.map((d) => String(d.id))),
         },
         exported: {
           masks: unit.masks.map((m) => ({ ...m, id: spriteSymbol(path, m.id, sym) })),
           materials: unit.materials.map((m) => ({ ...m, id: spriteSymbol(path, m.id, sym) })),
+          finishes: unit.finishes.map((f) => ({ ...f, id: spriteSymbol(path, f.id, sym) })),
         },
       };
       writeProvenanceEntry(graph.spriteLookups, path, lookup, unit);
@@ -159,7 +161,7 @@ const checkSpriteHygiene = (graph: SpriteGraph): void => {
     throw spriteSyntaxError('sprite.unused-import', dead.path, 'referenced import', dead.alias);
   }
   const root = graph.units.get(graph.entry)!;
-  for (const kind of ['masks', 'materials'] as const) {
+  for (const kind of ['masks', 'materials', 'finishes'] as const) {
     const unused = root[kind].find(
       (decl) => !graph.usedDecls.has(`${graph.entry}\u0000${kind}\u0000${String(decl.id)}`),
     );
@@ -172,7 +174,7 @@ const checkSpriteHygiene = (graph: SpriteGraph): void => {
       );
     }
   }
-  const totalDecls = root.masks.length + root.materials.length;
+  const totalDecls = root.masks.length + root.materials.length + root.finishes.length;
   if (root.imports.length > 0 || totalDecls < 4) return;
   const nonEmptyLines = countNonEmptySourceLines(graph.files.get(graph.entry)!.source);
   if (nonEmptyLines > 120) {
@@ -253,11 +255,17 @@ const buildRawSpriteDocument = (
       }
       next.pattern = copySourceSpans(l.pattern, pat);
     }
+    const shade = l.shade as Readonly<Record<string, unknown>> | undefined;
+    if (shade && 'finish' in shade) {
+      const finish = resolveSpriteRef(graph, entry, shade.finish, 'finishes');
+      next.shade = copySourceSpans(shade, { ...shade, finish });
+    }
     if (l.op === 'part') next.mask = resolveSpriteRef(graph, entry, l.mask, 'masks');
     return next;
   });
   const masks: Record<string, unknown>[] = [];
   const materials: Record<string, unknown>[] = [];
+  const finishes: Record<string, unknown>[] = [];
   for (const p of graph.units.keys()) {
     const exp = graph.spriteLookups.get(p)!.exported;
     for (const item of exp.masks) {
@@ -266,9 +274,13 @@ const buildRawSpriteDocument = (
     for (const item of exp.materials) {
       materials.push(resolveSpriteDesigns(graph, p, item) as Record<string, unknown>);
     }
+    for (const item of exp.finishes) {
+      finishes.push(resolveSpriteDesigns(graph, p, item) as Record<string, unknown>);
+    }
   }
   if (checkHygiene) checkSpriteHygiene(graph);
-  return { masks, materials, item: { ...resolved, layers } as Record<string, unknown> };
+  const item = { ...resolved, layers } as Record<string, unknown>;
+  return { masks, materials, finishes, item };
 };
 
 const exportedTile = (unit: SpriteSourceUnit, tileId: string) =>
@@ -368,6 +380,7 @@ const projectFloraCells = (files: FilesByPath, spriteUnits: Map<string, SpriteSo
     catalog.kind !== 'module' ||
     catalog.materials.length > 0 ||
     catalog.masks.length > 0 ||
+    catalog.finishes.length > 0 ||
     Boolean(
       catalog.tiles ||
       catalog.designs ||

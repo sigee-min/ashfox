@@ -5,12 +5,11 @@ import {
   DEFAULT_SPRITE_SIZE,
   DISABLED_GRAIN,
   LIGHTS,
-  SHADE_MODELS,
   SPRITE_SIZES,
   type LightDirection,
-  type LitSpriteShade,
   type MirrorMode,
   type Point,
+  type SpriteFinish,
   type SpriteGrain,
   type SpriteMask,
   type SpriteMaterial,
@@ -30,7 +29,9 @@ import {
   spriteBlock,
   type RecordValue,
 } from './readHelp';
+import type { DeclSchema } from '@ashfox/internal-contracts';
 import { readShape } from '../../textures/shape/readShape';
+import { readFinish } from './readFinish';
 
 export {
   failSprite,
@@ -74,6 +75,8 @@ export const readPixelSize = (
 export const readMirror = (file: string, raw: unknown, pointer: string): MirrorMode =>
   raw === undefined ? 'none' : spriteEnum(file, raw, pointer, ['none', 'x', 'y', 'xy']);
 
+type FinishTable = ReadonlyMap<string, SpriteFinish>;
+
 const readShadeAxis = (
   file: string,
   raw: unknown,
@@ -100,15 +103,10 @@ const readLitShadeFields = (
   maxH: number,
   pointer: string,
   axisRequired: boolean,
-  model: LitSpriteShade['model'],
+  finish: SpriteFinish | undefined,
 ) => {
-  const axisOptional = !axisRequired && (model === 'metal' || model === 'blade');
-  const supportsBevelWidth =
-    model === 'metal' ||
-    model === 'blade' ||
-    model === 'emboss' ||
-    model === 'gold' ||
-    model === 'ui_9slice';
+  const axisOptional = !axisRequired && finish?.spine !== undefined;
+  const supportsBevelWidth = Boolean(finish?.spine ?? finish?.bevel ?? finish?.band);
   spriteBlock(
     file,
     s,
@@ -140,7 +138,7 @@ const readLitShadeFields = (
 };
 
 export const readShade = (
-  file: string,
+  { file, finishes }: { readonly file: string; readonly finishes: FinishTable },
   raw: unknown,
   maxW: number,
   maxH: number,
@@ -154,20 +152,24 @@ export const readShade = (
     'cylinder',
     'facet',
   ]);
-  const model =
-    s.model === undefined ? undefined : spriteEnum(file, s.model, `${pointer}/model`, SHADE_MODELS);
+  const finish =
+    s.finish === undefined
+      ? undefined
+      : (finishes.get(String(s.finish)) ??
+        failSprite(file, `${pointer}/finish`, 'declared finish', s.finish));
   if (form === 'flat') {
-    if (model === undefined || model === 'standard') {
+    if (!finish) {
       spriteBlock(file, s, pointer, declarationSchemas.sprite.flat);
-      return model ? { form, model } : { form };
+      return { form };
     }
-    return { form, model, ...readLitShadeFields(file, s, maxW, maxH, pointer, false, model) };
+    const lit = readLitShadeFields(file, s, maxW, maxH, pointer, false, finish);
+    return { form, finish: finish.id, ...lit };
   }
   const axisRequired = form === 'bevel' || form === 'cylinder';
   return {
     form,
-    ...(model ? { model } : {}),
-    ...readLitShadeFields(file, s, maxW, maxH, pointer, axisRequired, model),
+    ...(finish ? { finish: finish.id } : {}),
+    ...readLitShadeFields(file, s, maxW, maxH, pointer, axisRequired, finish),
   };
 };
 
@@ -248,25 +250,39 @@ const readMaterialRamp = (file: string, raw: unknown, pointer: string): SpriteMa
   };
 };
 
-export const readMaterials = (file: string, raw: unknown): readonly SpriteMaterial[] => {
-  const seen = new Set<string>();
-  return readList(file, raw, '/materials', 64).map((entry, index) => {
-    const pointer = `/materials/${index}`;
-    const r = spriteBlock(file, entry, pointer, declarationSchemas.sprite.material);
-    const id = readId(file, r.id, `${pointer}/id`);
-    if (seen.has(id)) failSprite(file, `${pointer}/id`, 'unique id', id);
-    seen.add(id);
-    return { id, ramp: readMaterialRamp(file, r.ramp, `${pointer}/ramp`) };
+/** Reads one list of declared resources whose ids are unique. */
+const readDeclared = <T>(
+  file: string,
+  raw: unknown,
+  pointer: string,
+  schema: DeclSchema,
+  read: (record: RecordValue, pointer: string, id: string) => T,
+): ReadonlyMap<string, T> => {
+  const declared = new Map<string, T>();
+  readList(file, raw, pointer, 64).forEach((entry, index) => {
+    const at = `${pointer}/${index}`;
+    const record = spriteBlock(file, entry, at, schema);
+    const id = readId(file, record.id, `${at}/id`);
+    if (declared.has(id)) failSprite(file, `${at}/id`, 'unique id', id);
+    declared.set(id, read(record, at, id));
   });
+  return declared;
 };
 
-export const readMasks = (file: string, raw: unknown): ReadonlyMap<string, SpriteMask> => {
-  const seen = new Map<string, SpriteMask>();
-  readList(file, raw, '/masks', 64).forEach((entry, index) => {
-    const pointer = `/masks/${index}`;
-    const r = spriteBlock(file, entry, pointer, declarationSchemas.sprite.mask);
-    const id = readId(file, r.id, `${pointer}/id`);
-    if (seen.has(id)) failSprite(file, `${pointer}/id`, 'unique id', id);
+export const readMaterials = (file: string, raw: unknown): readonly SpriteMaterial[] => [
+  ...readDeclared(file, raw, '/materials', declarationSchemas.sprite.material, (r, at, id) => ({
+    id,
+    ramp: readMaterialRamp(file, r.ramp, `${at}/ramp`),
+  })).values(),
+];
+
+export const readFinishes = (file: string, raw: unknown): ReadonlyMap<string, SpriteFinish> =>
+  readDeclared(file, raw, '/finishes', declarationSchemas.sprite.finish, (record, at, id) =>
+    readFinish(file, record, at, id),
+  );
+
+export const readMasks = (file: string, raw: unknown): ReadonlyMap<string, SpriteMask> =>
+  readDeclared(file, raw, '/masks', declarationSchemas.sprite.mask, (r, pointer, id) => {
     const [width, height] = readPixelSize(file, r.size, pointer + '/size', 1);
     const rawShapes =
       r.shapes !== undefined
@@ -278,16 +294,8 @@ export const readMasks = (file: string, raw: unknown): ReadonlyMap<string, Sprit
     const shapes = rawShapes.map((item, sIdx) =>
       readMaskShapeEntry(file, item, width, height, `${pointer}/shapes/${sIdx}`),
     );
-    seen.set(id, {
-      id,
-      width,
-      height,
-      shapes,
-      mirror: readMirror(file, r.mirror, `${pointer}/mirror`),
-    });
+    return { id, width, height, shapes, mirror: readMirror(file, r.mirror, `${pointer}/mirror`) };
   });
-  return seen;
-};
 
 const readMaskShapeEntry = (
   file: string,

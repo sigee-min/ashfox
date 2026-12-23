@@ -334,21 +334,20 @@ assert.equal(spriteCache.spriteProducts.size, prevProducts);
 // Regression: blade spine scratch must not leak into a later overlapping metal non-blade layer.
 const compileMetalOverlap = (withBlade: boolean) => {
   const blade = withBlade
-    ? `blade b { from = (8px, 32px); to = (56px, 32px); base_width = 24px; tip_width = 24px; belly = 0px; curve = 0px; material = steel; shade { model = metal; form = round; light = top_left; contrast = 2; } }`
+    ? `blade b { from = (8px, 32px); to = (56px, 32px); base_width = 24px; tip_width = 24px; belly = 0px; curve = 0px; material = steel; shade { finish = ridged; form = round; light = top_left; contrast = 2; } }`
     : '';
   const source = `ashfox 1
 sprite spine_leak {
   export resource steel : material { ramp { mode = auto; base = #7f9bb8; preset = metal; } }
+  export resource ridged : finish { highlight { power = 28; strength = 0.34; tint = 0.85; } spine { spread = 0.3; tilt = 0.76; glint = 0.48; rim = 0.82; } }
   profile = item; canvas = (64px, 64px);
   ${blade}
-  ellipse cap { at = (32px, 32px); rx = 18px; ry = 18px; material = steel; shade { model = metal; form = round; light = top_left; contrast = 2; } }
+  ellipse cap { at = (32px, 32px); rx = 18px; ry = 18px; material = steel; shade { finish = ridged; form = round; light = top_left; contrast = 2; } }
 }`;
   const parsed = parseSpriteSource(source, 'spine_leak.ashfox');
   assert.ok(parsed.item);
-  const compiled = compileSpriteDocument(
-    { masks: parsed.masks, materials: parsed.materials, item: parsed.item },
-    'spine_leak.ashfox',
-  );
+  const { masks, materials, finishes, item } = parsed;
+  const compiled = compileSpriteDocument({ masks, materials, finishes, item }, 'spine_leak.ashfox');
   assert.ok(compiled.ok);
   return compiled.products[0]!.raster.rgba.copy();
 };

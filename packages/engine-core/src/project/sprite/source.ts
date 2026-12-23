@@ -45,6 +45,7 @@ export interface SpriteSourceUnit {
   readonly previews: readonly RawDeclaredPreview[];
   readonly masks: readonly Record<string, unknown>[];
   readonly materials: readonly Record<string, unknown>[];
+  readonly finishes: readonly Record<string, unknown>[];
   readonly tiles?: Readonly<Record<string, SpriteTileDecl>>;
   readonly designs?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   readonly rawDesigns?: Readonly<Record<string, Readonly<Record<string, AshfoxExpr>>>>;
@@ -61,6 +62,7 @@ interface ParsedMembers {
   readonly previews: RawDeclaredPreview[];
   readonly masks: Record<string, unknown>[];
   readonly materials: Record<string, unknown>[];
+  readonly finishes: Record<string, unknown>[];
   readonly tiles: Record<string, SpriteTileDecl>;
   readonly designs: Record<string, Record<string, unknown>>;
   readonly rawDesigns: Record<string, Record<string, AshfoxExpr>>;
@@ -69,7 +71,7 @@ interface ParsedMembers {
 }
 
 const LAYER_OPS = new Set(['fill', 'part', 'erase', 'outline', 'pattern']);
-const DECL_KINDS = new Set(['mask', 'material']);
+const DECL_KINDS = new Set(['mask', 'material', 'finish']);
 const TILE_OWNED_FIELDS = new Set(['id', 'profile', 'layers']);
 
 const SPRITE_PLAIN_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'ratio']);
@@ -320,7 +322,7 @@ const addExportedDecl = (members: ParsedMembers, decl: AshfoxNamedBlock): void =
     return;
   }
   if (!DECL_KINDS.has(type) || !decl.name) {
-    failSyntax(members.file, decl.span, 'mask, material, or tile declaration', decl.blockKind);
+    failSyntax(members.file, decl.span, 'mask, material, finish, or tile', decl.blockKind);
   }
   const record = lowerBlock(decl.block, members.file, 0, type === 'mask');
   if (Object.hasOwn(record, 'id')) {
@@ -329,6 +331,7 @@ const addExportedDecl = (members: ParsedMembers, decl: AshfoxNamedBlock): void =
   const entry = copySourceSpans(record, { id: decl.name!, ...record });
   noteSourceSpan(entry, '', members.file, decl.span);
   if (type === 'mask') members.masks.push(entry);
+  else if (type === 'finish') members.finishes.push(entry);
   else members.materials.push(entry);
 };
 
@@ -485,6 +488,7 @@ export const parseSpriteSource = (source: string, file: string): SpriteSourceUni
     previews: [],
     masks: [],
     materials: [],
+    finishes: [],
     tiles: Object.create(null),
     designs: {},
     rawDesigns: {},
@@ -508,6 +512,7 @@ export const parseSpriteSource = (source: string, file: string): SpriteSourceUni
     previews: members.previews,
     masks: members.masks,
     materials: members.materials,
+    finishes: members.finishes,
     ...(Object.keys(members.tiles).length > 0 ? { tiles: members.tiles } : {}),
     ...(Object.keys(members.designs).length > 0 ? { designs: members.designs } : {}),
     ...(Object.keys(members.rawDesigns).length > 0 ? { rawDesigns: members.rawDesigns } : {}),

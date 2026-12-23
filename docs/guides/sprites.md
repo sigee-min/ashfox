@@ -9,6 +9,7 @@ Save this complete source as `gem.ashfox` outside an ancestor workspace:
 ```ashfox
 ashfox 1
 sprite gem {
+  import "std/sprite/finish" as finishes;
   preview inspect { sheet = inspect; }
   export resource amethyst : material { ramp { mode = auto; base = #9c60cc; preset = gem; } }
   export resource prism : material { ramp { mode = auto; base = #df9cf8; preset = emissive; } }
@@ -24,7 +25,7 @@ sprite gem {
   polygon spire {
     points = [(44px, 88px), (48px, 28px), (64px, 16px), (80px, 28px), (84px, 88px)];
     material = amethyst;
-    shade { form = facet; model = gem; light = top_left; contrast = 3; specular = 2; }
+    shade { form = facet; finish = finishes.gem; light = top_left; contrast = 3; specular = 2; }
     pattern gradient { axis = y; to_material = prism; dither = false; }
     grain { mode = soft; amount = 1; seed = 13; }
   }
@@ -48,7 +49,7 @@ Use the export directory from the response containing `gem.png`. Delivery (`buil
 
 ## Compose with OKLCH ramps, shapes, patterns, and outlines
 
-- **Direct SDF shapes & `part`**: Compose silhouettes directly with 4×4 supersampled `rect` (with optional `radius` or `chamfer`), `ellipse`, `circle`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, and `badge` blocks or reusable compound `part` masks, shaded with `flat`, `round`, `bevel`, `cylinder`, or `facet` light forms and physically inspired `model` shaders (`metal`, `blade`, `glass`, `gem`, `emboss`, `gold`, `ui_9slice`).
+- **Direct SDF shapes & `part`**: Compose silhouettes directly with 4×4 supersampled `rect` (with optional `radius` or `chamfer`), `ellipse`, `circle`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, and `badge` blocks or reusable compound `part` masks, shaded with `flat`, `round`, `bevel`, `cylinder`, or `facet` light forms and an optional `finish`, such as `metal`, `blade`, `glass`, `gem`, `emboss`, `gold` or `panel` from `std/sprite/finish`.
 - **Interior clipping (`clip_to`)**: Clip liquid fills, heraldry, or minimap paths cleanly inside any prior layer silhouette with optional `inset`.
 - **OKLCH ramps**: `ramp { mode = auto; base = #...; preset = ...; }` automatically generates continuous hue-shifted ramps around the unchanged base (warmer highlights, cooler shadows) across 10 presets (`warm`, `cool`, `metal`, `gem`, `wood`, `stone`, `organic`, `cloth`, `emissive`, `vivid`).
 - **`sel_out` & `inner_rim`**: `outline` draws smooth distance-field selective outlines (`strength = 1..3`) and subtle top-left interior rim highlights without flat black borders.
@@ -56,9 +57,9 @@ Use the export directory from the response containing `gem.png`. Delivery (`buil
 
 Start with `docs/showcase/assets/sprites/wayfinder_dial.ashfox`, `seed_pouch.ashfox`, `reed_mat.ashfox`, `stitched_panel.ashfox` (`ui_9slice` with `slice = (18px, 18px, 18px, 18px)`), `shell_badge.ashfox` (`icon`), and the built-in sprite standard library (`ashfox library std list sprite`, including `std/sprite/ui/*` and `std/sprite/decal/*`). Keep project-specific shared sprite modules under `assets/module/` when shared across multiple sprites in a workspace.
 
-The default `standard` model renders an unlit midtone for `form = flat` (omitting `light`, `contrast`, and `specular`, which are rejected on unlit flat shading) or for `contrast = 0`. On lit surfaces (non-flat `standard` or any `form` on the other models), set `light` to aim the lighting, `contrast` (0–3) for tonal separation, and optional `specular` (0–2, default 0) for highlight strength. Material shaders retain their characteristic reflections at the lowest settings, and `form` adds relief on top of the material lighting, with `flat` using the material lighting alone.
+Without a `finish`, `form = flat` renders an unlit midtone (omit `light`, `contrast`, and `specular`, which are rejected there), and so does `contrast = 0` on lit forms. On lit surfaces (a non-flat form, or any form with a finish), set `light` to aim the lighting, `contrast` (0–3) for tonal separation, and optional `specular` (0–2, default 0) for highlight strength. A finish keeps its own reflections at the lowest settings, and `form` adds relief on top of it, with `flat` using the finish alone.
 
-`bevel` and `cylinder` require two distinct `axis` points to orient the relief; capsules, lines, and blades can derive these points from their endpoints. `metal` and `blade` also accept an optional `axis` on non-axial forms (`flat`, `round`, `facet`) to place and orient the ridge; the other models reject `axis` outside `bevel` and `cylinder`. Optional `bevel_width` adjusts the rim or ridge width in pixels on `metal`, `blade`, `emboss`, `gold`, and `ui_9slice`. The `standard`, `glass`, `gem`, and `crystal` models reject it.
+`bevel` and `cylinder` require two distinct `axis` points to orient the relief; capsules, lines, and blades can derive these points from their endpoints. A finish with `spine` also accepts `axis` on the other forms (`flat`, `round`, `facet`) to place and orient the ridge. Optional `bevel_width` adjusts the edge or ridge width in pixels when the finish declares `spine`, `bevel`, or `band`. To tune a look, declare your own `export resource name : finish` as described in the [sprite syntax reference](../language/sprites.md#shading-and-grain).
 
 ## Review pixels and audit craft
 
