@@ -18,26 +18,28 @@ export interface VfxPalette {
   readonly smoke: string;
 }
 
-export type VfxTextureKind =
-  'slash_streak' | 'radial_flare' | 'starburst' | 'ring_wave' | 'magic_circle' | 'stylized_smoke';
+/** A constant, a read of `u`, `v`, an earlier step or a palette role, or `[op, ...operands]`. */
+export type VfxSampleExpr = number | string | readonly [string, ...VfxSampleExpr[]];
+
+export interface VfxSampleProgram {
+  /** Evaluated in order for every texel. */
+  readonly steps: readonly (readonly [string, VfxSampleExpr])[];
+  readonly color: VfxSampleExpr;
+  readonly alpha: VfxSampleExpr;
+}
 
 export interface VfxTextureSpec {
-  readonly kind: VfxTextureKind;
+  /** The pack's record name, delivered as a label; no compiler decision reads it. */
+  readonly name: string;
   readonly width: number;
   readonly height: number;
   readonly blendMode: VfxBlendMode;
-  readonly seed: number;
-  readonly posterize?: number;
-  readonly bristles?: number;
-  readonly spikes?: number;
-  readonly runes?: number;
-  readonly rings?: number;
-  readonly curlScale?: number;
   readonly tintRole?: VfxPaletteRole;
+  readonly program: VfxSampleProgram;
 }
 
 export interface VfxTextureBuffer {
-  readonly kind: VfxTextureKind;
+  readonly name: string;
   readonly width: number;
   readonly height: number;
   /** Straight (non-premultiplied) alpha for every blend mode; see `encodeVfxCoverageAlpha`. */

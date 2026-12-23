@@ -16,6 +16,8 @@ import {
   readPaletteBlockWithEnv,
   readVfxElement,
 } from '../../project/vfx/source';
+import type { VfxTextureLookup } from '../../project/vfx/texture';
+import { defaultPaths, INDEX_PATH } from '../../project/stdlib/defaults';
 import { auditVfx } from '../../vfx/audit';
 import { lowerBedrockParticles, type BedrockParticlePack } from '../../vfx/bedrock';
 import { compileVfxRecipe, findVfxEmitterTimingIssue } from '../../vfx/compile';
@@ -40,6 +42,11 @@ interface VfxScope {
 }
 
 type VfxModuleIndex = ReadonlyMap<string, VfxScope>;
+
+interface VfxBuild {
+  readonly idx: VfxModuleIndex;
+  readonly textures: VfxTextureLookup;
+}
 type BindExpr = (expr: AshfoxExpr) => AshfoxExpr;
 
 interface VfxRecipeParts {
@@ -119,17 +126,47 @@ const substituteVfxStmt = (stmt: AshfoxStatement, bind: BindExpr): AshfoxStateme
           },
         };
 
+/**
+ * A qualified name follows the writing unit's import. A bare name resolves in that unit,
+ * then in the texture module the standard index offers.
+ */
+const vfxTextureLookup =
+  (files: FilesByPath, paths: Set<string>, parsed: Map<string, VfxSourceUnit>): VfxTextureLookup =>
+  (ref, owner) => {
+    const unitAt = (path: string) =>
+      readUnit(parsed, parseVfxSource, files.get(path)!.source, path);
+    const dot = ref.indexOf('.');
+    const name = ref.slice(dot + 1);
+    const offers = (path: string) =>
+      files.has(path) && Object.hasOwn(unitAt(path).textureBlocks, name);
+    let path: string | undefined = owner;
+    if (dot >= 0) {
+      const imported = unitAt(owner).imports.find((imp) => imp.alias === ref.slice(0, dot));
+      if (!imported) return null;
+      path = resolveVfxImportPath(owner, imported, files);
+    } else if (!offers(owner)) {
+      path = defaultPaths((from) => files.get(from)?.source, 'vfx').find(offers);
+      paths.add(INDEX_PATH);
+    }
+    if (!path || !offers(path)) return null;
+    paths.add(path);
+    const { textureBlocks, params } = unitAt(path);
+    return { block: textureBlocks[name]!, file: path, params };
+  };
+
 const addVfxBlock = (
   stmt: AshfoxNamedBlock,
   file: string,
-  idx: VfxModuleIndex,
+  build: VfxBuild,
   env: VfxParamEnv,
   overrides: VfxParamEnv,
   parts: VfxRecipeParts,
 ): void => {
+  const { idx } = build;
   const element = stmt.blockKind === 'element';
   const read = (decl: VfxDeclaration, params: VfxParamEnv) => {
-    if (element) parts.elements.push(readVfxElement(decl, file, params));
+    // The workspace lookup never defers, so every element is complete here.
+    if (element) parts.elements.push(readVfxElement(decl, file, build.textures, params)!);
     else parts.emitters.push(readVfxEmitter(decl, file, params));
   };
   if (!stmt.typeRef?.includes('.')) return read(stmt, env);
@@ -198,10 +235,11 @@ const readVfxUseOverrides = (
 const applyVfxUse = (
   stmt: AshfoxBareStmt | AshfoxNamedBlock,
   file: string,
-  idx: VfxModuleIndex,
+  build: VfxBuild,
   entryEnv: VfxParamEnv,
   parts: VfxRecipeParts,
 ): void => {
+  const { idx } = build;
   const first = stmt.kind === 'bare' ? stmt.items[0] : undefined;
   const ref =
     stmt.kind === 'named-block' && stmt.name
@@ -219,7 +257,7 @@ const applyVfxUse = (
   if (!block) return failVfx(file, stmt.span, 'exported recipe, element, or emitter', ref);
   const overrides = readVfxUseOverrides(stmt, scope.unit.params, Boolean(recipe), file, entryEnv);
   const env = new Map([...scope.designs, ...Object.entries(scope.unit.params), ...overrides]);
-  if (!recipe) return addVfxBlock(block, scope.path, idx, env, overrides, parts);
+  if (!recipe) return addVfxBlock(block, scope.path, build, env, overrides, parts);
   const bindOwner = bindVfxExpressions(scope.path, env);
   for (const child of recipe.block.statements) {
     if (child.kind === 'assign') {
@@ -234,7 +272,7 @@ const applyVfxUse = (
       child.kind === 'named-block' &&
       (child.blockKind === 'element' || child.blockKind === 'emitter')
     ) {
-      addVfxBlock(child, scope.path, idx, env, overrides, parts);
+      addVfxBlock(child, scope.path, build, env, overrides, parts);
     } else {
       failVfx(
         scope.path,
@@ -377,11 +415,8 @@ const lookupVfxPalette = (
   return resolved!;
 };
 
-const assembleVfxRecipe = (
-  unit: VfxSourceUnit,
-  entryPath: string,
-  idx: VfxModuleIndex,
-): VfxRecipe => {
+const assembleVfxRecipe = (unit: VfxSourceUnit, entryPath: string, build: VfxBuild): VfxRecipe => {
+  const { idx } = build;
   if (unit.recipe) {
     return {
       ...unit.recipe,
@@ -408,9 +443,9 @@ const assembleVfxRecipe = (
     props: new Map(),
     palette: { owner: entryPath, env },
   };
-  for (const stmt of unit.uses) applyVfxUse(stmt, entryPath, idx, env, parts);
-  for (const el of unit.entryElements) addVfxBlock(el, entryPath, idx, env, entryParams, parts);
-  for (const em of unit.entryEmitters) addVfxBlock(em, entryPath, idx, env, entryParams, parts);
+  for (const stmt of unit.uses) applyVfxUse(stmt, entryPath, build, env, parts);
+  for (const el of unit.entryElements) addVfxBlock(el, entryPath, build, env, entryParams, parts);
+  for (const em of unit.entryEmitters) addVfxBlock(em, entryPath, build, env, entryParams, parts);
   const bind = bindVfxExpressions(entryPath, env);
   for (const [k, v] of Object.entries(unit.props)) {
     writeVfxRootProp(parts, entryPath, env, k, k === 'palette' ? v : bind(v), true);
@@ -436,6 +471,16 @@ const vfxErr = (
   throw new VfxInputError({ code, file, pointer, expected, actual });
 };
 
+/** A pack texture whose samples are not finite is reported on the entry that used it. */
+const compileSamples = (recipe: VfxRecipe, entryPath: string) => {
+  try {
+    return compileVfxRecipe(recipe);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return vfxErr('vfx.texture', entryPath, 'texture', 'finite texture samples', error.message);
+  }
+};
+
 export const compileDirectoryVfx = (
   files: FilesByPath,
   entryPath: string,
@@ -446,8 +491,11 @@ export const compileDirectoryVfx = (
   const unit = readUnit(parsed, parseVfxSource, entry!.source, entryPath);
   if (unit.kind !== 'vfx') vfxErr('vfx.entry', entryPath, 'vfx', 'vfx top declaration', unit.kind);
   const paths = new Set<string>([entryPath]);
-  const idx = buildVfxModuleIndex(unit, entryPath, files, paths, parsed);
-  const recipe = assembleVfxRecipe(unit, entryPath, idx);
+  const units = parsed ?? new Map<string, VfxSourceUnit>();
+  const idx = buildVfxModuleIndex(unit, entryPath, files, paths, units);
+  const textures = vfxTextureLookup(files, paths, units);
+  // A standalone parse that could not see a texture left no recipe; the workspace assembles it.
+  const recipe = assembleVfxRecipe(unit, entryPath, { idx, textures });
   const timing = findVfxEmitterTimingIssue(recipe.emitters, recipe.durationSeconds, recipe.loop);
   if (timing) throw new VfxInputError({ code: 'vfx.timing', file: entryPath, ...timing });
   const textureBudget = preflightVfxTextureBudget(recipe.elements);
@@ -460,7 +508,7 @@ export const compileDirectoryVfx = (
       textureBudget,
     );
   }
-  const compiled = compileVfxRecipe(recipe);
+  const compiled = compileSamples(recipe, entryPath);
   const audit = auditVfx(compiled);
   if (!audit.passed) {
     vfxErr(

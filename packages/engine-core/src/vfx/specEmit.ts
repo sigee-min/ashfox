@@ -91,7 +91,7 @@ export const emitVfxRuntimeSpec = (compiled: CompiledVfx): VfxRuntimeSpec => {
       endTime: el.endTime,
       blendMode: el.blendMode,
       primitiveKind: el.mesh.kind,
-      textureKind: el.texture.kind,
+      textureKind: el.texture.name,
       ...(el.dissolveAtlas
         ? {
             dissolve: {
