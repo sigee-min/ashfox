@@ -1,0 +1,434 @@
+/**
+ * A structure as a regional world draws it (#3721): the exterior model with no image of its own,
+ * each vertex naming a layer of the shared array in `COLOR_0.a`, and the surface tiles those
+ * layers are made of.
+ */
+import type {
+  RegionalLayer,
+  RegionalMaterialExtras,
+} from '../../../../../../../packages/library/sdk/spec/regionalIndex';
+import { resolveStructureLayerMaterial } from '../../../../compiler/structure';
+import type {
+  StructureBakedBatch,
+  StructureProduct,
+} from '../../../../compiler/structure/contract';
+import { appendRepeatBounds } from '../../../../compiler/structure/mesh/atlasTiles';
+import { structureFaceSampler } from '../../../../compiler/structure/mesh/lighting';
+import { prepareStructureLightBake } from '../../../../compiler/structure/mesh/lightBake';
+import type { MaterialPolicy } from '../../../../model/materialPolicy';
+import type { SurfaceTile, TextureAsset } from '../../../../model/texture';
+import { linearVertexColors } from '../../../../textures/vertexColor';
+import type { GltfMaterial, GltfMesh, GltfNode } from '../contract';
+import { appendHooksToGltfDocument } from '../hooksEmit';
+import { buildTreeLeafBlockMaterial } from '../material/material';
+import {
+  computePositionsBounds,
+  GltfBinaryWriter,
+  normalizePositionsWithBounds,
+} from '../mesh/binary';
+import { finalizeGlbSync } from '../mesh/glb';
+import { compressGltfWithMeshopt, waitForMeshoptEncoder } from '../mesh/meshopt';
+import { compileGltfPrimitive } from '../mesh/primitive';
+import { computeOrthogonalTangents } from '../mesh/tangent';
+import { collectUsedTextures } from './structureMat';
+
+/** One layer of a texture array before the array has placed it. */
+export interface ArrayTile {
+  /** Name of the surface it was baked from. */
+  readonly surface: string;
+  /** Side of the square tile in texels. */
+  readonly size: number;
+  /** RGBA of `size * size` texels, packed as the three files of an array are. */
+  readonly base: Uint8Array;
+  readonly mr: Uint8Array;
+  readonly normal: Uint8Array;
+  readonly layer: Omit<RegionalLayer, 'borderLayer' | 'emissive'>;
+  /** The layer that frames this one. */
+  readonly border?: ArrayTile;
+  /** Gives off the `emissiveFactor` of its material times its base texel. */
+  readonly glows: boolean;
+  /** Alpha test of the faces that show it; every mip keeps the coverage at this value. */
+  readonly cutoff?: number;
+}
+
+export interface StructureArchetype {
+  readonly tiles: readonly ArrayTile[];
+  /** Box of the model in its own frame, in blocks. */
+  readonly bounds: {
+    readonly min: readonly [number, number, number];
+    readonly max: readonly [number, number, number];
+  };
+  /** The exterior model with tile `i` of `tiles` on layer `layers[i]` of the array. */
+  readonly glb: (layers: readonly number[]) => Promise<Uint8Array>;
+}
+
+/** The faces of one material, as parallel streams. */
+interface MaterialFaces {
+  readonly policy: MaterialPolicy;
+  readonly foliage: boolean;
+  glows: boolean;
+  readonly positions: number[];
+  readonly normals: number[];
+  readonly uvs: number[];
+  readonly uv1: number[];
+  readonly colors: number[];
+  readonly indices: number[];
+  /** The tile of each vertex. */
+  readonly tiles: number[];
+  readonly exposure: number[];
+  readonly light: number[];
+  readonly bounds: number[];
+  readonly faceEdge: number[];
+  readonly faceSt: number[];
+}
+
+const append = (out: number[], values: ArrayLike<number> | undefined): void => {
+  for (let i = 0; i < (values?.length ?? 0); i += 1) out.push(values![i]!);
+};
+
+/** The texels of one tile of a sheet; `scale` restores the height to the tile's own depth. */
+const cut = (
+  raster: { readonly width: number; readonly rgba: ArrayLike<number> },
+  [x, y]: readonly [number, number],
+  size: number,
+  alphaScale = 1,
+): Uint8Array => {
+  const out = new Uint8Array(size * size * 4);
+  for (let row = 0; row < size; row += 1) {
+    const from = ((y + row) * raster.width + x) * 4;
+    for (let i = 0; i < size * 4; i += 1) out[row * size * 4 + i] = raster.rgba[from + i]!;
+  }
+  if (alphaScale !== 1)
+    for (let i = 3; i < out.length; i += 4)
+      out[i] = Math.min(255, Math.round(out[i]! * alphaScale));
+  return out;
+};
+
+/** The tiles of the textures of one structure, each made once. */
+const createTiles = () => {
+  const tiles: ArrayTile[] = [];
+  const made = new Map<string, number>();
+  const tileOf = (
+    texture: TextureAsset,
+    at: number,
+    look: { readonly glows: boolean; readonly cutoff?: number; readonly foliage: boolean },
+  ): number => {
+    const key = [texture.id, at, look.glows, look.cutoff, look.foliage].join();
+    const known = made.get(key);
+    if (known !== undefined) return known;
+    const { surface, rect, layer } = texture.surfaceTiles![at]!;
+    const { baseColor, metallicRoughness, normal, pomDepthM = 0 } = texture.pbr ?? {};
+    if (!baseColor || !metallicRoughness || !normal)
+      throw new Error(`Structure texture "${texture.id}" lacks a map of its surfaces`);
+    const size = Math.round(rect[2] * baseColor.width);
+    const origin = [
+      Math.round(rect[0] * baseColor.width),
+      Math.round(rect[1] * baseColor.height),
+    ] as const;
+    // Leaves carry no face bounds, so they stay flat.
+    const depth = look.foliage ? 0 : layer.reliefDepthM!;
+    const border =
+      layer.borderLayer < 0
+        ? undefined
+        : tiles[tileOf(texture, layer.borderLayer, { ...look, glows: false })];
+    const tile: ArrayTile = {
+      surface,
+      size,
+      base: cut(baseColor, origin, size),
+      mr: cut(metallicRoughness, origin, size, depth ? pomDepthM / depth : 1),
+      normal: cut(normal, origin, size),
+      layer: {
+        wet: !look.foliage && layer.wet,
+        snow: layer.snow,
+        triplanar: layer.triplanar,
+        variation: layer.variation,
+        surfaceClass: layer.surfaceClass,
+        connectClass: layer.connectClass!,
+        porosity: layer.porosity!,
+        puddleAffinity: layer.puddleAffinity!,
+        reliefDepthM: depth,
+      },
+      glows: look.glows,
+      ...(border ? { border } : {}),
+      ...(look.cutoff !== undefined ? { cutoff: look.cutoff } : {}),
+    };
+    made.set(key, tiles.push(tile) - 1);
+    return tiles.length - 1;
+  };
+  return { tiles, tileOf };
+};
+
+const within = ([x, y, w, h]: SurfaceTile['rect'], u: number, v: number): boolean =>
+  u >= x && v >= y && u <= x + w && v <= y + h;
+
+/** The quads of a batch by the tile they show, their UVs counting that tile. */
+const quadsByTile = (batch: StructureBakedBatch, texture: TextureAsset) => {
+  const tiles = texture.surfaceTiles;
+  if (!tiles?.length) throw new Error(`Structure texture "${texture.id}" names no surface`);
+  const quads = batch.indices.length / 6;
+  if (batch.positions.length !== quads * 12)
+    throw new Error('Structure batch is not made of quads');
+  const uvs = Float64Array.from(batch.uvs);
+  const byTile = new Map<number, number[]>();
+  const add = (tile: number, quad: number): void => {
+    if (tile < 0) throw new Error(`A face of "${texture.id}" lies in no surface`);
+    const list = byTile.get(tile);
+    if (list) list.push(quad);
+    else byTile.set(tile, [quad]);
+  };
+  const repeated = new Set<number>();
+  for (const { start, end, rect, localUvs } of batch.repeats ?? []) {
+    uvs.set(localUvs, start * 8);
+    const tile = tiles.findIndex(
+      ({ rect: [x, y] }) => Math.abs(x - rect.u0) < 1e-9 && Math.abs(y - rect.v0) < 1e-9,
+    );
+    for (let quad = start; quad < end; quad += 1) {
+      add(tile, quad);
+      repeated.add(quad);
+    }
+  }
+  for (let quad = 0; quad < quads; quad += 1) {
+    if (repeated.has(quad)) continue;
+    // A texture of one surface repeats by itself; a sheet places each face inside one rectangle.
+    let tile = 0;
+    if (tiles.length > 1) {
+      let [u, v] = [0, 0];
+      for (let i = quad * 8; i < quad * 8 + 8; i += 2)
+        [u, v] = [u + uvs[i]! / 4, v + uvs[i + 1]! / 4];
+      tile = tiles.findIndex(({ rect }) => within(rect, u, v));
+    }
+    if (tile >= 0) {
+      const [x, y, w, h] = tiles[tile]!.rect;
+      for (let i = quad * 8; i < quad * 8 + 8; i += 2) {
+        uvs[i] = (uvs[i]! - x) / w;
+        uvs[i + 1] = (uvs[i + 1]! - y) / h;
+      }
+    }
+    add(tile, quad);
+  }
+  return { uvs, byTile };
+};
+
+/** Some quads of a batch as a batch of their own. */
+const select = (
+  batch: StructureBakedBatch,
+  uvs: Float64Array,
+  quads: readonly number[],
+): StructureBakedBatch => {
+  const out = {
+    positions: [] as number[],
+    normals: [] as number[],
+    uvs: [] as number[],
+    uv1: [] as number[],
+    colors: [] as number[],
+    indices: [] as number[],
+  };
+  for (const quad of quads) {
+    const base = out.positions.length / 3;
+    for (let vertex = quad * 4; vertex < quad * 4 + 4; vertex += 1) {
+      for (let axis = 0; axis < 3; axis += 1) {
+        out.positions.push(batch.positions[vertex * 3 + axis]!);
+        out.normals.push(batch.normals[vertex * 3 + axis]!);
+        out.colors.push(batch.colors.length ? batch.colors[vertex * 3 + axis]! : 1);
+      }
+      for (let axis = 0; axis < 2; axis += 1) {
+        out.uvs.push(uvs[vertex * 2 + axis]!);
+        if (batch.uv1) out.uv1.push(batch.uv1[vertex * 2 + axis]!);
+      }
+    }
+    for (let i = quad * 6; i < quad * 6 + 6; i += 1)
+      out.indices.push(batch.indices[i]! - quad * 4 + base);
+  }
+  return { ...batch, ...out, repeats: undefined, pomBounds: [] };
+};
+
+/** How the faces of one batch draw, and what that asks of their tiles. */
+const lookOf = (batch: StructureBakedBatch, texture: TextureAsset) => {
+  const policy = resolveStructureLayerMaterial(batch.layer, texture);
+  const foliage = Boolean(batch.isFoliage);
+  const masked = policy.alphaMode === 'MASK' ? policy.alphaCutoff : undefined;
+  const look = {
+    glows: !foliage && policy.emissiveFactor !== undefined,
+    cutoff: foliage ? buildTreeLeafBlockMaterial(0).alphaCutoff : masked,
+    foliage,
+  };
+  return { policy, look };
+};
+
+/** The faces that share the material of a policy. */
+const facesOf = (
+  materials: Map<string, MaterialFaces>,
+  policy: MaterialPolicy,
+  foliage: boolean,
+): MaterialFaces => {
+  const key = [foliage, policy.alphaMode, policy.doubleSided, policy.opacity].join();
+  let faces = materials.get(key);
+  if (!faces) {
+    faces = {
+      policy,
+      foliage,
+      glows: false,
+      positions: [],
+      normals: [],
+      uvs: [],
+      uv1: [],
+      colors: [],
+      indices: [],
+      tiles: [],
+      exposure: [],
+      light: [],
+      bounds: [],
+      faceEdge: [],
+      faceSt: [],
+    };
+    materials.set(key, faces);
+  }
+  return faces;
+};
+
+const collectFaces = (product: StructureProduct) => {
+  const { textures } = collectUsedTextures(product);
+  const tiles = createTiles();
+  const materials = new Map<string, MaterialFaces>();
+  const sampleFaces = structureFaceSampler(product);
+  const sampleLight = prepareStructureLightBake(product);
+  for (const batch of product.bakedMesh.batches) {
+    if (batch.role === 'interior' || batch.indices.length === 0) continue;
+    const texture = textures[batch.textureId];
+    if (!texture) throw new Error(`Missing structure texture ${batch.textureId}`);
+    const { policy, look } = lookOf(batch, texture);
+    const { foliage } = look;
+    const faces = facesOf(materials, policy, foliage);
+    faces.glows ||= look.glows;
+    const { uvs, byTile } = quadsByTile(batch, texture);
+    for (const [at, quads] of byTile) {
+      const tile = tiles.tileOf(texture, at, look);
+      const part = select(batch, uvs, quads);
+      // Relief may not leave its face, however many times the face repeats the tile.
+      if (tiles.tiles[tile]!.layer.reliefDepthM) appendRepeatBounds(faces.bounds, part.uvs);
+      const base = faces.positions.length / 3;
+      for (const index of part.indices) faces.indices.push(index + base);
+      append(faces.positions, part.positions);
+      append(faces.normals, part.normals);
+      append(faces.uvs, part.uvs);
+      append(faces.uv1, part.uv1);
+      append(faces.colors, part.colors);
+      for (let i = 0; i < part.positions.length / 3; i += 1) faces.tiles.push(tile);
+      append(faces.light, sampleLight(part));
+      if (foliage) continue;
+      const data = sampleFaces(part);
+      append(faces.exposure, data.exposure);
+      append(faces.faceEdge, data.faceEdge);
+      append(faces.faceSt, data.faceSt);
+    }
+  }
+  return { tiles: tiles.tiles, materials: [...materials.values()] };
+};
+
+const materialOf = (name: string, faces: MaterialFaces): GltfMaterial => {
+  const extras = { ashfoxArray: 'archetype' } satisfies RegionalMaterialExtras;
+  const factors = { metallicFactor: 1, roughnessFactor: 1 };
+  if (faces.foliage) {
+    const { occlusionTexture, ...leaf } = buildTreeLeafBlockMaterial(0);
+    return { ...leaf, pbrMetallicRoughness: factors, extras: { ...leaf.extras, ...extras } };
+  }
+  const { alphaMode, alphaCutoff, doubleSided, opacity } = faces.policy;
+  return {
+    name: `${name}_${alphaMode.toLowerCase()}`,
+    pbrMetallicRoughness: {
+      ...factors,
+      ...(opacity !== 1 ? { baseColorFactor: [1, 1, 1, opacity] } : {}),
+    },
+    ...(alphaMode !== 'OPAQUE' ? { alphaMode } : {}),
+    ...(alphaCutoff !== undefined ? { alphaCutoff } : {}),
+    ...(doubleSided ? { doubleSided } : {}),
+    ...(faces.glows ? { emissiveFactor: [1, 1, 1] } : {}),
+    extras,
+  };
+};
+
+const writeGlb = async (
+  product: StructureProduct,
+  materials: readonly MaterialFaces[],
+  layers: readonly number[],
+): Promise<Uint8Array> => {
+  await waitForMeshoptEncoder();
+  const writer = new GltfBinaryWriter({ deferVertexCache: true, repeatingBounds: true });
+  const meshes: GltfMesh[] = [];
+  const shell = { ashfoxRole: 'structure_shell' as const, ashfoxCastShadow: true };
+  const nodes: GltfNode[] = [{ name: product.id, extras: shell }];
+  const parts = [
+    [false, `${product.id}_mesh`, shell],
+    [true, `${product.id}_leaves`, { ashfoxRole: 'leaf_block' as const, ashfoxCastShadow: true }],
+  ] as const;
+  const gltfMaterials: GltfMaterial[] = [];
+  const children: number[] = [];
+  for (const [foliage, name, extras] of parts) {
+    const own = materials.filter((faces) => faces.foliage === foliage);
+    if (own.length === 0) continue;
+    const bounds = computePositionsBounds(own.map((faces) => faces.positions));
+    const primitives = own.map((faces) => {
+      const material = gltfMaterials.push(materialOf(product.id, faces)) - 1;
+      const colors: number[] = [];
+      for (const [vertex, tile] of faces.tiles.entries()) {
+        const [r, g, b] = [0, 1, 2].map((axis) => faces.colors[vertex * 3 + axis]!);
+        colors.push(r!, g!, b!, layers[tile]! / 255);
+      }
+      return compileGltfPrimitive(
+        writer,
+        normalizePositionsWithBounds(faces.positions, bounds),
+        faces.normals,
+        faces.uvs,
+        undefined,
+        material,
+        faces.indices,
+        linearVertexColors(colors, 4),
+        computeOrthogonalTangents(faces.positions, faces.normals, faces.uvs, faces.indices),
+        faces.uv1.length ? faces.uv1 : undefined,
+        undefined,
+        undefined,
+        undefined,
+        faces.exposure.length ? faces.exposure : undefined,
+        faces.light,
+        faces.bounds.length ? faces.bounds : undefined,
+        faces.faceEdge.length ? faces.faceEdge : undefined,
+        faces.faceSt.length ? faces.faceSt : undefined,
+      );
+    });
+    const mesh = meshes.push({ name, primitives, extras }) - 1;
+    children.push(
+      nodes.push({
+        name,
+        mesh,
+        translation: [...bounds.center],
+        scale: [...bounds.halfExtent],
+        extras,
+      }) - 1,
+    );
+  }
+  nodes[0]!.children = children;
+  const compiled = writer.assembleDocument({
+    name: product.id,
+    nodes,
+    meshes,
+    materials: gltfMaterials,
+    usesTextureTransform: false,
+    usesGpuInstancing: false,
+  });
+  const document = appendHooksToGltfDocument(compiled.document, product.hooks, { unitScale: 1 });
+  return finalizeGlbSync(await compressGltfWithMeshopt({ ...compiled, document }));
+};
+
+/** The exterior of a structure and the surface tiles it shows. */
+export const structureArchetype = (product: StructureProduct): StructureArchetype => {
+  const { tiles, materials } = collectFaces(product);
+  const { center, halfExtent } = computePositionsBounds(materials.map((faces) => faces.positions));
+  return {
+    tiles,
+    bounds: {
+      min: [center[0] - halfExtent[0], center[1] - halfExtent[1], center[2] - halfExtent[2]],
+      max: [center[0] + halfExtent[0], center[1] + halfExtent[1], center[2] + halfExtent[2]],
+    },
+    glb: (layers) => writeGlb(product, materials, layers),
+  };
+};

@@ -19,7 +19,7 @@ for (const [got, exp] of [
   [ix.sourceLayers, [1, 3, 6]],
   [r(ix, [1, 3, 6]).ok, true],
   [r(ix, [1, 5]).ok, false],
-  [w.buildTerrainMipChain(new Uint8Array(64).fill(255), 4, 'srgb')[2]!.data[3], 255],
+  [w.buildTerrainMipChain(new Uint8Array(64).fill(255), 4, 4, 'srgb')[2]!.data[3], 255],
   [a.terrainArraysCoveragePaths(m).length, 4],
   [ps(M).files[0]!.parts?.length, undefined],
   [ps(M + 1).files[0]!.parts?.length, 2],

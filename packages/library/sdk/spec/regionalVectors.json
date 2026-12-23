@@ -1,5 +1,6 @@
 {
   "selection": {
+    "note": "errorTicks is an estimate in half-block ticks for refinement only, never a bound: drift before dithering, at least the width of a column of the level.",
     "header": { "tileBlocks": 64, "rootLevel": 1, "roots": [[0, 0]] },
     "tiles": [
       { "key": "1/0/0", "children": 7, "errorTicks": 4 },

@@ -1,9 +1,10 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import { createLazyValue } from '../../../../lazy';
+import { REGIONAL_CONTACT_AO } from '../../../../../../../packages/library/sdk/spec/regionalIndex';
 import type { WorldAtlasPng } from './worldAtlasCustom';
 import { encodeAtlasPng } from '../material/atlasPack';
 
-const LUT_WIDTH = 16;
+const LUT_WIDTH = REGIONAL_CONTACT_AO.texels;
 const LUT_HEIGHT = 4;
 
 const getTerrainAoLutPng = createLazyValue<WorldAtlasPng>(() => {

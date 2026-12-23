@@ -124,6 +124,8 @@ export interface TexturePbrMaterial {
 }
 
 export interface SurfaceTile {
+  /** Name of the surface the tile was baked from. */
+  readonly surface: string;
   readonly rect: readonly [number, number, number, number];
   readonly layer: import('../../../library/sdk/spec/surface').SurfaceLayer &
     Readonly<

@@ -1,14 +1,18 @@
 /**
- * The runtime files of one file a regional world places (#3721).
+ * The model of one file a regional world places (#3721).
  *
  * The delivery gate grades a product that is delivered on its own. A file the workspace declares
  * as an entry is one, and passes the gate of its kind here too; a file a world only places is part
  * of the world.
  *
- * This is the only place an archetype file is made. It is one full-detail model with its own images:
- * shared textures and reduced levels change these bytes here, after the gate.
+ * A model is delivered at full detail only. A structure samples the array its world shares; a
+ * model keeps its own images, which the writer moves out of its GLB.
  */
-import { exportStructureGlbParts, type CompiledObject } from '@ashfox/engine-core/exports/regional';
+import {
+  structureArchetype,
+  type CompiledObject,
+  type RegionalModel,
+} from '@ashfox/engine-core/exports/regional';
 import { modelDeliveryStrategy } from '../bundle/delivery/model';
 import { assertStructureGate } from '../bundle/delivery/structure';
 
@@ -22,24 +26,28 @@ const MODEL_ROLES: Readonly<Record<string, string>> = {
   '.bat.json': 'bat.json',
 };
 
-export const archetypeFiles = async (object: CompiledObject, delivered: boolean) => {
+export const regionalModel = async (
+  object: CompiledObject,
+  delivered: boolean,
+): Promise<RegionalModel> => {
   if (object.kind === 'structure') {
     const { product } = object;
     if (delivered) assertStructureGate(product.id, product);
-    const { exterior } = await exportStructureGlbParts(product, { includeLods: false });
-    return [{ role: 'exterior.glb', bytes: exterior }];
+    return { structure: structureArchetype(product) };
   }
   const { product } = object;
   const name = product.entry.entryName;
   if (delivered) modelDeliveryStrategy.assertGate(name, product);
-  const context = { buildKey: NO_BUILD };
+  const context = { buildKey: NO_BUILD, includeLods: false };
   const { files } = await modelDeliveryStrategy.compileArtifacts(
     { name, format: 'glb' },
     product,
     context,
   );
-  return files.flatMap(({ path, bytes }) => {
-    const role = MODEL_ROLES[path.slice(name.length)];
-    return role ? [{ role, bytes }] : [];
-  });
+  return {
+    files: files.flatMap(({ path, bytes }) => {
+      const role = MODEL_ROLES[path.slice(name.length)];
+      return role ? [{ role, bytes }] : [];
+    }),
+  };
 };

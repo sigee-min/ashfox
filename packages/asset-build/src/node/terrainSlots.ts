@@ -189,7 +189,9 @@ const collectSlotLayerJobs = (
         uniqueJobs.push({
           layerKey,
           job: {
-            tilePx: layerIndex.tilePx,
+            width: layerIndex.tilePx,
+            height: layerIndex.tilePx,
+            mipGen: true,
             srgb: slot.spec.srgb,
             normalRenorm: slot.spec.normalRenorm,
             layers: [rgba],

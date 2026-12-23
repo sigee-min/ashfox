@@ -41,8 +41,9 @@ const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 
   path main { in = core; rank = local; }
   place homes { in = core; use = k.hall; count = 4; front = main; }
   populate lamps { along = main; use = k.post; spacing = 10b; } }`;
-const solveStructure = (path: string) =>
-  compileDirectoryStructure(files, path, evaluateStructureQuality, []).structure.grid;
+const compiled = (path: string) =>
+  compileDirectoryStructure(files, path, evaluateStructureQuality, []).structure;
+const solveStructure = (path: string) => compiled(path).grid;
 const access = { read: (path: string) => files.get(path)?.source, solveStructure };
 const ground = virtualLibraryLogicalPath('std/world/surface/terrain');
 const load = (path: string, text = files.get(path)!.source) => wi.readWorldPack(text, path, access);
@@ -54,9 +55,11 @@ const cells = { size: [1, 2, 1], originY: 0, voxels, states, rooms: [], customTa
 const post = cells as unknown as ReturnType<typeof solveStructure>;
 const scope = createRecordScope(files.keys(), access.read);
 const skin = { records: scope.records, bridge: 'oak_planks', foliage: 'leaves', lamp: 'glowstone' };
-const modelled = (bytes: Uint8Array) => async () => [{ role: 'exterior.glb', bytes }];
-const archetypeOf = modelled(encodeGlbContainer({}, new Uint8Array(0)));
-const sheets = { texturesOf: async <T>(made: T) => made, archetypeOf };
+const built = delivery.structureArchetype(compiled('a/kiln.ashfox'));
+const unread = encodeGlbContainer({}, new Uint8Array(0)).subarray(1);
+/** Publication does not read texture bytes, so none are encoded. */
+const encode = async ({ layers }: delivery.RegionalImage) => layers[0]!.slice(0, 8);
+const kinds = { encode, archetypeOf: async () => ({ structure: built }) };
 /** The half metres a face covers on one axis. */
 const range = (face: number[][], axis: number): number[] => {
   const low = Math.round(Math.min(...face[axis]!) * 2);
@@ -127,8 +130,8 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
   );
   assert.deepEqual(delivered.sort(), planned.sort(), 'delivered ids');
   const lamps = header.archetypes.flatMap((a) => (a.lights ?? []).map((l) => `${a.id} ${l.when}`));
-  const kinds = ['kit.hall interior', 'kit.hall night', 'kit.post night'];
-  assert.deepEqual([...new Set(lamps)].sort(), kinds, 'lamps');
+  const lit = ['kit.hall interior', 'kit.hall night', 'kit.post night'];
+  assert.deepEqual([...new Set(lamps)].sort(), lit, 'lamps');
   const floored = [...tiles.values()].some((t) => t.sections.sub);
   assert.ok(header.rootLevel && floored, 'no parent or cellar floor');
 };
@@ -194,6 +197,16 @@ const workspace = async (root: string) => {
   world(1);
   declare(false);
   const first = await build();
+  const read = (path: string) => readFileSync(join(first.directory, path));
+  const { header } = spec.readRegionalIndex(read(spec.REGIONAL_INDEX_FILE).toString());
+  for (const array of Object.values(header.arrays))
+    for (const { path } of [array.base, array.mr, array.normal])
+      spec.checkRegionalArrayFile(read(path), array, path);
+  for (const { id, files: own } of header.archetypes) {
+    const { doc } = parseGlb(read(own[0]!.path));
+    assert.ok(!('images' in doc) && !('textures' in doc), `${id} holds an image`);
+  }
+  assert.ok(header.arrays.archetype && header.archetypes.some((a) => a.maps?.length), 'maps');
   const { generation, written, linked } = await build();
   assert.deepEqual([generation, written, linked], [first.generation, 0, 0], 'kept');
   const output = join(root, 'dist/worlds/w');
@@ -220,6 +233,14 @@ const run = async (): Promise<void> => {
   for (const { eye, reach, shown, name } of cases) {
     assert.deepEqual(spec.selectRegionalTiles(index, [eye[0]!, eye[1]!], reach), shown, name);
   }
+  // One opaque texel in two quads of a cut-out: a plain average would cut both away.
+  const leaf = new Uint8Array(64);
+  [leaf[3], leaf[11]] = [255, 200];
+  const image = { slot: 'base' as const, width: 4, height: 4, layers: [leaf], cutoffs: [0.5] };
+  const passing = delivery
+    .layerMips(image, 0)
+    .map(({ data }) => data.filter((alpha, i) => i % 4 === 3 && alpha >= 128).length);
+  assert.deepEqual(passing, [2, 1, 0], 'cut-out coverage');
   for (const step of [...vectors.movement.ways, ...vectors.movement.poses]) {
     assert.deepEqual(answerRegionalCase(vectors.movement.actor, step), step.expect, step.name);
   }
@@ -232,7 +253,7 @@ const run = async (): Promise<void> => {
   const { plan } = planned;
   const gridOf = (file: string) => (file === 'a/post.ashfox' ? post : solveStructure(file));
   const scene = delivery.resolveRegionalScene(input, plan, { scope, read: access.read, gridOf });
-  const world = { input, plan, surfaces: skin, scene, revision: 'test', ...sheets };
+  const world = { input, plan, surfaces: skin, scene, revision: 'test', ...kinds };
   const root = mkdtempSync(join(tmpdir(), 'ashfox-regional-'));
   try {
     const first = await publishRegional(root, delivery.writeRegional(world));
@@ -251,7 +272,8 @@ const run = async (): Promise<void> => {
       const current = JSON.parse(readFileSync(join(root, 'current.json'), 'utf8'));
       assert.equal(current.generation, first.generation, `${name} moved the current generation`);
     }
-    const text = delivery.writeRegional({ ...world, archetypeOf: modelled(new Uint8Array(20)) });
+    const files = [{ role: 'exterior.glb', bytes: unread }];
+    const text = delivery.writeRegional({ ...world, archetypeOf: async () => ({ files }) });
     await assert.rejects(publishRegional(root, text), /"kit\.hall" has no exterior\.glb model/);
     check(first.directory, plan);
     const fourWorkers = delivery.writeRegional({ ...world, poolOf: poolOf(Infinity) });

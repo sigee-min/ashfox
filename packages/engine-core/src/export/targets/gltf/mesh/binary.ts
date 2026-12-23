@@ -552,14 +552,20 @@ export const createAlignedChunker = (initial?: Uint8Array): AlignedByteChunker =
 export class GltfBinaryWriter {
   private readonly chunker: AlignedByteChunker;
   readonly deferVertexCache: boolean;
+  /** Faces of this file may repeat their tile, so their bounds are floats in UV units. */
+  readonly repeatingBounds: boolean;
   readonly state: GltfBinaryState = {
     bufferViews: [],
     accessors: [],
     usesMeshQuantization: false,
   };
 
-  constructor(options?: { readonly deferVertexCache?: boolean }, initial?: Uint8Array) {
+  constructor(
+    options?: { readonly deferVertexCache?: boolean; readonly repeatingBounds?: boolean },
+    initial?: Uint8Array,
+  ) {
     this.deferVertexCache = options?.deferVertexCache ?? false;
+    this.repeatingBounds = options?.repeatingBounds ?? false;
     this.chunker = createAlignedChunker(initial);
   }
 

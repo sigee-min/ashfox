@@ -15,13 +15,23 @@
  * The header names one scene file, which holds what is true of the whole world. What a kind of
  * thing does, lights and gives off stands once in its archetype.
  *
+ * No GLB of a world holds an image or a texture. Its pixels are KTX2 files (UASTC, zstd): the
+ * arrays of the header for the ground, buildings and trees, and the maps of an archetype for its
+ * models. They are sampled nearest when magnified.
+ *
  * Module runs only the shared wire rules, so every host loads it as-is.
  */
 import type { AmbientPresetId, WorldAmbientPresetMap } from './ambient.ts';
 import type { WorldTimeStage } from './timeStages.ts';
 import type { WorldAmbiencePresetWire } from './ambience.ts';
 import type { ResolvedWater } from './waterWire.ts';
-import { wireRecordError, wireRequired, type WireTable } from './wire.ts';
+import {
+  SURFACE_CLASS_IDS,
+  SURFACE_VARIATION_MASK,
+  type SurfaceClassId,
+  type SurfaceVariation,
+} from './surface.ts';
+import { wireOptional, wireRecordError, wireRequired, type WireTable } from './wire.ts';
 import type { WorldAtmosphereWire, WorldManifestWire } from './worldManifest.ts';
 
 export const REGIONAL_INDEX_FORMAT = 'ashfox-regional';
@@ -70,6 +80,98 @@ export interface RegionalRange {
 }
 
 type RegionalPoint = readonly [number, number, number];
+
+/**
+ * The material extra `ashfoxArray` of a tile or an archetype: the array of the header it samples.
+ * The layer of a vertex is `TEXCOORD_1.y * 255` on the ground and `COLOR_0.a * 255` on an
+ * archetype, whose TEXCOORD_1 is the wind of its leaves and whose COLOR_0.rgb is a linear tint.
+ * COLOR_0.a is that index and no opacity: a runtime keeps it out of alpha in every pass.
+ * An archetype primitive with relief carries `_POM_BOUNDS`, the rectangle (uMin, vMin, uMax, vMax)
+ * of its face in the units of TEXCOORD_0, laid out as `POM_BOUNDS_REPEAT_LAYOUT`: a face may repeat
+ * its tile, so the values may exceed 1. Relief fades within one to two texels of the face edge,
+ * measured on the unwrapped UV as `min(uv - min, max - uv)`, never on `fract(uv)`: on a face smaller
+ * than a tile the ray would otherwise reach into the repeated neighbour.
+ * `TEXCOORD_1.x` of the ground is the contact ramp of `REGIONAL_CONTACT_AO`.
+ */
+export type RegionalArrayName = 'terrain' | 'archetype';
+
+/**
+ * The contact occlusion of the ground, on indirect light only and drawn without a texture:
+ * `ao = clamp((TEXCOORD_1.x * texels - 0.5) / (texels - 1), 0, 1)`, and the light that stays is
+ * `1 - strength * (1 - ao)`.
+ */
+export const REGIONAL_CONTACT_AO = { texels: 16, strength: 0.65 } as const;
+
+/** The extras of a material of a world. */
+export interface RegionalMaterialExtras {
+  readonly ashfoxArray?: RegionalArrayName;
+}
+
+/** What a layer of an array is beyond its pixels. */
+export interface RegionalLayer {
+  /** Rain wets it; false on leaves. */
+  readonly wet: boolean;
+  readonly snow: boolean;
+  readonly triplanar: boolean;
+  readonly variation: SurfaceVariation;
+  readonly surfaceClass: SurfaceClassId;
+  /** Layer of the same array that frames this one, -1 for none. */
+  readonly borderLayer: number;
+  readonly connectClass: number;
+  /**
+   * 0 to 1, as is `puddleAffinity`. Both are of the ground only: the archetype array has no basin
+   * potential, so no puddle forms on its layers and neither value does anything there.
+   */
+  readonly porosity: number;
+  readonly puddleAffinity: number;
+  /** Metres of relief where `mr.a` is 1; 0 for a flat layer. */
+  readonly reliefDepthM: number;
+  /** A ground layer only: what it gives off. */
+  readonly emissive?: { readonly rgb: RegionalPoint; readonly intensity: number };
+}
+
+/** The three files share their layers, tile size and full mip chain. */
+export interface RegionalTextureArray {
+  /**
+   * A power of two: the largest surface size in use. A smaller tile is repeated by whole texels
+   * up to it, before the mips.
+   */
+  readonly tilePx: number;
+  /** TEXCOORD_0 of a vertex times this counts blocks; a tile repeats once per block. */
+  readonly uvScale: number;
+  /** sRGB. Alpha cuts out, and every mip keeps the coverage of the full tile. */
+  readonly base: RegionalFileRef;
+  /** r occlusion, g roughness, b metallic, a height. */
+  readonly mr: RegionalFileRef;
+  /** Tangent space, a normal scale already applied. On the ground, `a` is the basin potential. */
+  readonly normal: RegionalFileRef;
+  /** In the order of the array, at most 255. */
+  readonly layers: readonly RegionalLayer[];
+}
+
+export interface RegionalArrays {
+  readonly terrain: RegionalTextureArray;
+  /** Absent in a world without buildings and trees. */
+  readonly archetype?: RegionalTextureArray & {
+    /**
+     * Layers from here on give off: the `emissiveFactor` of the material times the base texel.
+     * The number of layers where none does. Glowing and other faces of a building share one
+     * material and one draw, so the array says which of them glow.
+     */
+    readonly glowFrom: number;
+  };
+}
+
+/**
+ * The textures of one material of a model, sampled with repeat. Its factors stay in the GLB and
+ * apply as in glTF: `emissiveFactor` times the base texel is what it gives off. `mr` is packed
+ * as in the arrays, `mr.r` occlusion at full strength; `normal` has any normal scale applied.
+ */
+export interface RegionalMaps {
+  readonly base: RegionalFileRef;
+  readonly mr?: RegionalFileRef;
+  readonly normal?: RegionalFileRef;
+}
 
 /**
  * A lamp of a design, in blocks from the pivot. The light of a world is this moved by one
@@ -146,8 +248,12 @@ export interface RegionalArchetype extends RegionalDesign {
   readonly id: string;
   /** Point of the files, in blocks of X and Z, that lands on the anchor of a placement. */
   readonly pivot: readonly [number, number];
-  /** Always with `exterior.glb`, the model a runtime draws. */
+  /** Box of `exterior.glb` in blocks from the pivot, Y from the height of a placement. */
+  readonly bounds: { readonly min: RegionalPoint; readonly max: RegionalPoint };
+  /** Always with `exterior.glb`, the one model a runtime draws, in full detail. */
   readonly files: readonly (RegionalFileRef & { readonly role: string })[];
+  /** For a model that samples no array: entry `i` belongs to material `i` of `exterior.glb`. */
+  readonly maps?: readonly RegionalMaps[];
 }
 
 export interface RegionalFlight {
@@ -180,7 +286,7 @@ export interface RegionalHeader {
   readonly rootLevel: number;
   readonly roots: readonly (readonly [number, number])[];
   readonly scene: RegionalFileRef;
-  readonly textures: readonly RegionalFileRef[];
+  readonly arrays: RegionalArrays;
   readonly archetypes: readonly RegionalArchetype[];
   readonly flights: readonly RegionalFlight[];
 }
@@ -228,7 +334,12 @@ export interface RegionalTileRecord {
   readonly neighbours: number;
   readonly minTick: number;
   readonly maxTick: number;
-  /** Ticks the tile may stand off the finest tiles under it. */
+  /**
+   * How far the tile is estimated to stand off the finest tiles under it, in half-block ticks: the
+   * drift its reductions accumulated before dithering, and at least the width of its columns. It
+   * steers refinement only. It does not count what dithering adds or removes and bounds no
+   * geometry, visibility, culling, streaming or collision; those take what the meshes cover.
+   */
   readonly errorTicks: number;
   /** Water levels in the tile, ascending. */
   readonly water: readonly number[];
@@ -264,7 +375,7 @@ const HEADER_WIRE: WireTable = {
   rootLevel: wireRequired('index'),
   roots: wireRequired('list'),
   scene: wireRequired('record'),
-  textures: wireRequired('list'),
+  arrays: wireRequired('record'),
   archetypes: wireRequired('list'),
   flights: wireRequired('list'),
 };
@@ -290,6 +401,34 @@ const FILE_WIRE: WireTable = {
   path: wireRequired('text'),
   bytes: wireRequired('index'),
   sha256: wireRequired('text'),
+};
+
+const LAYER_WIRE: WireTable = {
+  wet: wireRequired('flag'),
+  snow: wireRequired('flag'),
+  triplanar: wireRequired('flag'),
+  variation: wireRequired('enum', Object.keys(SURFACE_VARIATION_MASK)),
+  surfaceClass: wireRequired('enum', SURFACE_CLASS_IDS),
+  borderLayer: wireRequired('finite'),
+  connectClass: wireRequired('index'),
+  porosity: wireRequired('nonneg'),
+  puddleAffinity: wireRequired('nonneg'),
+  reliefDepthM: wireRequired('nonneg'),
+  emissive: wireOptional('record'),
+};
+
+const EMISSIVE_WIRE: WireTable = {
+  rgb: wireRequired('vec3'),
+  intensity: wireRequired('nonneg'),
+};
+
+const ARRAY_WIRE: WireTable = {
+  tilePx: wireRequired('count'),
+  uvScale: wireRequired('positive'),
+  base: wireRequired('record'),
+  mr: wireRequired('record'),
+  normal: wireRequired('record'),
+  layers: wireRequired('list'),
 };
 
 const RANGE_WIRE: WireTable = {
@@ -318,12 +457,62 @@ const checkFile = (value: unknown, label: string, closed = true): RegionalFileRe
   return file;
 };
 
+const checkArray = (value: unknown, extra: WireTable, label: string): void => {
+  const array = checked<RegionalTextureArray>(value, { ...ARRAY_WIRE, ...extra }, label);
+  checkFile(array.base, `${label} base`);
+  checkFile(array.mr, `${label} mr`);
+  checkFile(array.normal, `${label} normal`);
+  if ((array.tilePx & (array.tilePx - 1)) !== 0) fail(`${label}.tilePx is no power of two`);
+  if (array.layers.length > 255) fail(`${label} has more than 255 layers`);
+  array.layers.forEach((value, at) => {
+    const name = `${label} layer ${at}`;
+    const { borderLayer, emissive } = checked<RegionalLayer>(value, LAYER_WIRE, name);
+    if (!Number.isInteger(borderLayer) || borderLayer < -1 || borderLayer >= array.layers.length)
+      fail(`${name}.borderLayer names no layer`);
+    if (emissive) checked(emissive, EMISSIVE_WIRE, `${name}.emissive`);
+  });
+};
+
+const KTX2_MAGIC = 'ab4b5458203230bb0d0a1a0a';
+
+/**
+ * A file of an array against its record. A runtime runs this once per file, after the digest and
+ * before the upload.
+ */
+export const checkRegionalArrayFile = (
+  bytes: Uint8Array,
+  { tilePx, layers }: Pick<RegionalTextureArray, 'tilePx' | 'layers'>,
+  label: string,
+): void => {
+  const magic = Array.from(bytes.subarray(0, 12), (byte) => byte.toString(16).padStart(2, '0'));
+  if (bytes.length < 48 || magic.join('') !== KTX2_MAGIC) fail(`${label} is no KTX2 file`);
+  const header = new DataView(bytes.buffer, bytes.byteOffset, 48);
+  const word = (at: number) => header.getUint32(at, true);
+  // Width, height, layer count and level count of the KTX2 header.
+  if (
+    word(20) !== tilePx ||
+    word(24) !== tilePx ||
+    Math.max(word(32), 1) !== layers.length ||
+    word(40) !== Math.log2(tilePx) + 1
+  ) {
+    fail(`${label} does not fit ${layers.length} layers of ${tilePx} texels with full mips`);
+  }
+};
+
 export const readRegionalHeader = (line: string): RegionalHeader => {
   const header = checked<RegionalHeader>(JSON.parse(line), HEADER_WIRE, 'header');
   checkFile(header.scene, 'scene');
-  header.textures.forEach((file, at) => checkFile(file, `texture ${at}`));
+  const { terrain, archetype: shared } = header.arrays;
+  checkArray(terrain, {}, 'terrain array');
+  if (shared) {
+    checkArray(shared, { glowFrom: wireRequired('index') }, 'archetype array');
+    if (shared.glowFrom > shared.layers.length) fail('archetype array.glowFrom is past its layers');
+  }
   for (const archetype of header.archetypes) {
     for (const file of archetype.files) checkFile(file, archetype.id, false);
+    for (const { base, mr, normal } of archetype.maps ?? []) {
+      for (const file of [base, mr, normal]) if (file) checkFile(file, `${archetype.id} map`);
+    }
   }
   return header;
 };
@@ -401,7 +590,7 @@ const gap = (
 
 /**
  * The tiles to show from `eye`, in whole blocks: a tile gives way to its children while it stands
- * closer than `reach` blocks for each tick it may be off. All in whole numbers, so that every
+ * closer than `reach` blocks for each tick of its error estimate. All in whole numbers, so that every
  * host picks the same tiles.
  */
 export const selectRegionalTiles = (

@@ -1,7 +1,8 @@
 /**
- * The shared texture array of a world and the materials of its tiles: one set of layers, chosen
- * from every surface the world can show, so that all tiles bind the same textures.
+ * The ground array of a world and the materials of its tiles: one set of layers, chosen from every
+ * surface the world can show, so that all tiles bind the same textures.
  */
+import type { RegionalMaterialExtras } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
 import { resolveSurfaces } from '../../../../../compiler/surface/surfaces';
 import { surfaceOf, type SurfaceCatalog } from '../../../../../compiler/surface/surfaceLookup';
 import type { RegionalPlan } from '../../../../../compiler/world/regional';
@@ -11,39 +12,18 @@ import { DEFAULT_ASHFOX_SETTINGS } from '../../../../../settings';
 import { SRGB_BYTE_TO_LINEAR } from '../../../../../textures/colorSpace';
 import type { GltfMaterial } from '../../contract';
 import { buildSurfaceRegistry, sourceTable } from '../surfaceRegistry';
-import type { SurfaceRegistry } from '../surfaceRegistry';
-import { buildTerrainLayerIndex, type TerrainLayerIndex } from '../terrainLayers';
-import { buildTerrainPbrMaterial } from '../terrainMaterial';
-import { packSurfaceAtlas } from '../worldAtlasCustom';
-import { buildChunkMediaArrays } from '../worldLeafTex';
-import { buildTerrainAoLutPng } from '../worldTerrainAo';
+import { terrainArray, type ArrayPixels } from './arrays';
 import { appendWaterMaterialIndices, buildWaterMaterialSlots } from '../worldWaterLook';
 import type { CellKind } from './cells';
 import { CELL_FLAG } from './types';
 import type { RegionalContext, RegionalGround, RegionalLayers, RegionalSurfaces } from './types';
 
-/** Base colour, metal and roughness, normal and the contact ramp. */
-const TERRAIN_TEXTURES = 4;
-const TEXTURE_PATHS = [
-  'textures/terrain_base.png',
-  'textures/terrain_mr.png',
-  'textures/terrain_normal.png',
-  'textures/terrain_ao_lut.png',
-] as const;
-
-export interface RegionalTexture {
-  readonly path: string;
-  readonly bytes: Uint8Array;
-}
-
 interface SharedSurfaces {
   readonly layers: RegionalLayers;
   readonly ground: RegionalGround;
   readonly layerOf: (name: string) => number;
-  readonly media: Pick<RegionalContext, 'materials' | 'images' | 'textures' | 'samplers'>;
-  readonly files: readonly RegionalTexture[];
-  /** Where each layer of the array sits in the sheets; the encoder cuts them by it. */
-  readonly arrayIndex: TerrainLayerIndex;
+  readonly materials: RegionalContext['materials'];
+  readonly terrain: ArrayPixels;
   /** The cell kind of each ground layer. */
   readonly kinds: readonly CellKind[];
 }
@@ -68,37 +48,19 @@ const skinNames = (
   return { top: name, side: surfaceOf(catalog, name).value.side ?? name };
 };
 
-/** The terrain material, bound to the layers of this world and to textures beside the tiles. */
-const terrainMaterial = (catalog: SurfaceCatalog, registry: SurfaceRegistry): GltfMaterial => {
-  const tilePx = DEFAULT_ASHFOX_SETTINGS.world.terrainTilePx;
-  const { aoStrength } = DEFAULT_ASHFOX_SETTINGS.world;
-  const material = buildTerrainPbrMaterial(
-    catalog,
-    aoStrength,
-    true,
-    undefined,
-    TERRAIN_TEXTURES - 1,
-    tilePx,
-  );
-  material.extras = {
-    ...material.extras,
-    ashfoxTerrainArray: {
-      ...material.extras!.ashfoxTerrainArray!,
-      ...registry.metadata,
-      normalUri: `../${TEXTURE_PATHS[2]}`,
+/** The materials of a tile. What the ground shows is in the terrain array of the header. */
+const tileMaterials = (): GltfMaterial[] => {
+  const extras = { ashfoxArray: 'terrain' } satisfies RegionalMaterialExtras;
+  const materials: GltfMaterial[] = [
+    {
+      name: 'world_voxel_terrain_pbr',
+      pbrMetallicRoughness: { metallicFactor: 1, roughnessFactor: 1 },
+      extras,
     },
-  };
-  const { cols, rows } = registry.spec;
-  const pbr = material.pbrMetallicRoughness;
-  for (const texture of [pbr.baseColorTexture, pbr.metallicRoughnessTexture]) {
-    texture!.extensions = {
-      KHR_texture_transform: {
-        scale: [0, 0],
-        offset: [0.5 / cols, 0.5 / rows],
-      },
-    };
-  }
-  return material;
+  ];
+  const water = [{ bodyIndex: 0, hasSurface: true, hasCascade: false }];
+  appendWaterMaterialIndices(materials, buildWaterMaterialSlots(undefined, false, [], water));
+  return materials;
 };
 
 export const shareSurfaces = (
@@ -120,17 +82,6 @@ export const shareSurfaces = (
   );
   const table = sourceTable(catalog);
   const layerOf = (name: string): number => registry.remap(table.index(name));
-  const materials: GltfMaterial[] = [terrainMaterial(catalog, registry)];
-  const water = [{ bodyIndex: 0, hasSurface: true, hasCascade: false }];
-  appendWaterMaterialIndices(materials, buildWaterMaterialSlots(undefined, false, [], water));
-  const chunk = buildChunkMediaArrays(true);
-  const atlas = packSurfaceAtlas(registry.records);
-  const pngs = [
-    atlas.baseColorPng,
-    atlas.metallicRoughnessPng,
-    atlas.normalPng!,
-    buildTerrainAoLutPng(),
-  ];
   const glow = new Map(registry.metadata.emissiveLayers.map((entry) => [entry.layer, entry]));
   const kinds = registry.records.map((record, layer): CellKind => {
     const [r, g, b] = table.albedo[table.index(record.id)]!;
@@ -166,20 +117,7 @@ export const shareSurfaces = (
       foliage: layerOf(foliage),
       lamp: layerOf(lamp),
     },
-    media: {
-      materials,
-      images: chunk.images
-        .slice(0, TERRAIN_TEXTURES)
-        .map((image, at) => ({ ...image, uri: `../${TEXTURE_PATHS[at]}` })),
-      textures: chunk.textures.slice(0, TERRAIN_TEXTURES),
-      samplers: chunk.samplers,
-    },
-    files: TEXTURE_PATHS.map((path, at) => ({ path, bytes: pngs[at]!.bytes })),
-    arrayIndex: buildTerrainLayerIndex(
-      registry.spec.cols,
-      registry.spec.rows,
-      registry.spec.tilePx,
-      registry.records.keys(),
-    ),
+    materials: tileMaterials(),
+    terrain: terrainArray(registry),
   };
 };

@@ -17,6 +17,7 @@ import { weldPrimitiveGeometry } from './weld';
 import {
   POM_BOUNDS_ATTRIBUTE,
   POM_BOUNDS_LAYOUT,
+  POM_BOUNDS_REPEAT_LAYOUT,
 } from '../../../../../../../packages/library/sdk/spec/surface';
 import {
   WORLD_FACE_EDGE,
@@ -167,6 +168,21 @@ type WaterMotion = (
   packed: number,
 ) => readonly [number, number, number];
 
+/** Bounds of faces that repeat their tile count whole tiles, so they stay floats. */
+const addPomBounds = (writer: GltfBinaryWriter, bounds: ArrayLike<number>): number => {
+  const repeating = writer.repeatingBounds;
+  const layout = repeating ? POM_BOUNDS_REPEAT_LAYOUT : POM_BOUNDS_LAYOUT;
+  const { byteStride, type, componentType, normalized } = layout;
+  const data = repeating
+    ? Float32Array.from(bounds)
+    : Uint16Array.from(bounds, (v) => Math.round(v * POM_BOUNDS_LAYOUT.max));
+  return writer.addPackedAccessor(new Uint8Array(data.buffer), type, componentType, {
+    normalized,
+    target: 34962,
+    byteStride,
+  });
+};
+
 const buildPrimitiveAttributes = (
   writer: GltfBinaryWriter,
   s: PrimitiveStreams,
@@ -213,16 +229,7 @@ const buildPrimitiveAttributes = (
     }
     out._WATER_MOTION = writer.addFloatAccessor(motionOut, 3, false, 34962);
   }
-  if (s.pomBounds) {
-    const { byteStride, max, type, componentType, normalized } = POM_BOUNDS_LAYOUT;
-    const data = Uint16Array.from(s.pomBounds, (v) => Math.round(v * max));
-    out[POM_BOUNDS_ATTRIBUTE] = writer.addPackedAccessor(
-      new Uint8Array(data.buffer),
-      type,
-      componentType,
-      { normalized, target: 34962, byteStride },
-    );
-  }
+  if (s.pomBounds) out[POM_BOUNDS_ATTRIBUTE] = addPomBounds(writer, s.pomBounds);
   const { viewByteStride: stride, tintBits } = WORLD_FACE_EDGE;
   const vCount = s.positions.length / 3;
   if (s.lightBake || s.faceSt) {

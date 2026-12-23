@@ -161,10 +161,12 @@ const remapTiles = (
     const r = rects.get(slice.id)!;
     const offset = tiles.length;
     for (const {
+      surface,
       rect: [x, y, w, h],
       layer,
     } of slice.tiles ?? []) {
       tiles.push({
+        surface,
         rect: [r.u0 + x * r.uSpan, r.v0 + y * r.vSpan, w * r.uSpan, h * r.vSpan],
         layer: { ...layer, borderLayer: layer.borderLayer < 0 ? -1 : layer.borderLayer + offset },
       });

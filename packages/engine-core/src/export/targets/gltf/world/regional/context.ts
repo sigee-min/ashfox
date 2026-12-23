@@ -13,9 +13,9 @@ import { measureObject } from '../../../../../compiler/world/regional/measure';
 import type { CompiledModel } from '../../../../../model/compiled';
 import type { WorldAtmosphereWire } from '../../../../../../../library/sdk/spec/worldManifest';
 import { blockKind, createCellTable, LAMP_EXTENT_M } from './cells';
-import { shareSurfaces, type RegionalTexture } from './surfaces';
+import type { ArrayPixels } from './arrays';
+import { shareSurfaces } from './surfaces';
 import { CELL_FLAG } from './types';
-import type { TerrainLayerIndex } from '../terrainLayers';
 import type { RegionalContext, RegionalSun, RegionalSurfaces, Solid } from './types';
 
 /** Room below the lowest natural ground for stream beds and cellars. */
@@ -230,8 +230,7 @@ export const buildContext = (
   atmosphere: WorldAtmosphereWire,
 ): {
   readonly context: RegionalContext;
-  readonly textures: readonly RegionalTexture[];
-  readonly arrayIndex: TerrainLayerIndex;
+  readonly terrain: ArrayPixels;
 } => {
   const { blockMeters } = plan.terrain;
   const sources = [...sourcesOf(input, plan)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
@@ -242,7 +241,7 @@ export const buildContext = (
   );
   const id = input.intent.sourcePath;
   const shared = shareSurfaces(id, surfaces, plan, names);
-  const { layers, ground, layerOf, media, kinds } = shared;
+  const { layers, ground, layerOf, materials, kinds } = shared;
   const table = createCellTable(kinds);
   const lamp = kinds[layers.lamp]!;
   const shading: Shading = {
@@ -275,9 +274,8 @@ export const buildContext = (
       decorations: decorationsOf(input, plan),
       cells: table.seal(),
       sun: sunOf(atmosphere),
-      ...media,
+      materials,
     },
-    textures: shared.files,
-    arrayIndex: shared.arrayIndex,
+    terrain: shared.terrain,
   };
 };
