@@ -75,18 +75,21 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
   const text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8');
   const { header, tiles } = spec.readRegionalIndex(text);
   const delivered: string[] = [];
+  /** The placements and the highest point of the mesh of each tile. */
+  const stands = new Map<string, { placed: spec.RegionalPlacement[]; top: number }>();
   /** Each cell of a finest border plane: for each tile that walls it, whether it holds it back. */
   const cells = new Map<string, boolean[]>();
   for (const [key, tile] of tiles) {
     const pack = readFileSync(join(directory, tile.pack.path));
     const cut = (name: string) =>
       pack.subarray(tile.sections[name]!.offset).subarray(0, tile.sections[name]!.length);
-    if (tile.sections.placements) {
-      const placed = JSON.parse(cut('placements').toString()) as spec.RegionalPlacement[];
-      delivered.push(...placed.map(({ id }) => id));
-    }
+    const json = tile.sections.placements ? cut('placements').toString() : '[]';
+    const placed = JSON.parse(json) as spec.RegionalPlacement[];
+    if (!tile.level) delivered.push(...placed.map(({ id }) => id));
     const { doc, bin } = parseGlb(cut('mesh'));
     const { positions, indices } = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
+    const heights = positions.filter((_, i) => i % 3 === 1);
+    stands.set(key, { placed, top: Math.max(...heights) });
     // Six indices to a face of the voxel grid, in the order the index list holds them.
     const faces = Array.from({ length: indices.length / 6 }, (_, i) => {
       const corners = [...indices.subarray(i * 6, i * 6 + 6)];
@@ -125,6 +128,17 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
     );
   }
   assert.ok([...cells.values()].flat().includes(true), 'no closing wall');
+  // A parent holds every placement of its children and bakes none of them into its mesh.
+  for (const [key, { level, x, z }] of [...tiles].filter(([, tile]) => tile.level)) {
+    const under = [0, 1, 2, 3].flatMap((c) => {
+      const child = spec.regionalTileKey(level - 1, 2 * x + (c & 1), 2 * z + (c >> 1));
+      return stands.get(child) ?? [];
+    });
+    const union = under.flatMap((t) => t.placed).sort((a, b) => (a.id < b.id ? -1 : 1));
+    const { placed, top } = stands.get(key)!;
+    assert.deepEqual(placed, union, `placements of ${key}`);
+    assert.ok(top < Math.max(...under.map((t) => t.top)) + 0.1, `${key} stands above its children`);
+  }
   const planned = [...regional.iterateRegionalTiles(plan)].flatMap((tile) =>
     [...tile.structures, ...tile.objects].map(({ id }) => id),
   );

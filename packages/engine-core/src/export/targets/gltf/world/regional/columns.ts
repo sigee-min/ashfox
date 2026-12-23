@@ -26,7 +26,6 @@ export const createColumns = (side: number, pad: number): Columns => {
     top: new Int16Array(count),
     roof: new Uint8Array(count),
     wall: new Uint8Array(count),
-    rank: new Uint8Array(count),
   };
 };
 
@@ -52,7 +51,6 @@ const COLUMN_ARRAYS = [
   'top',
   'roof',
   'wall',
-  'rank',
 ] as const;
 
 /** Copies a run of columns from one square to another. */

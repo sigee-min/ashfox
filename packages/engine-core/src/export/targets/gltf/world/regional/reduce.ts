@@ -1,17 +1,13 @@
 /**
  * The columns of a parent from the columns of its four children: two by two columns become one.
  * Water and paving win by share, a narrow stream stays connected, heights are the upper median,
- * and what stands over the ground
- * keeps its covered share, so that a dense wood stays a wood over several levels.
+ * and what stands over the ground keeps its covered share, which its sky light reads.
  */
 import { createColumns } from './columns';
 import { COLUMN_FLAG, NO_WATER } from './types';
 import type { Columns, Light } from './types';
 
 const { paved, marine, bridge, empty, walk } = COLUMN_FLAG;
-/** A covered share from here on shows; a smaller one shows in as many places as its share. */
-const ALWAYS_SHOWN = 128;
-const DITHER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
 /** One child column seen from the parent: its columns and its index in them. */
 interface Cell {
@@ -85,11 +81,7 @@ const takeCover = (from: readonly Cell[], out: Columns, at: number): void => {
   out.wall[at] = mostCommon(from.map((cell) => cell.from.wall[cell.at]!));
 };
 
-/** The order of a finest column, which a tile carries up by the child that covers the most. */
-const rankOf = ({ from, at }: Cell, level: number): number =>
-  level > 1 ? from.rank[at]! : DITHER[(Math.floor(at / from.side) & 3) * 4 + (at & 3)]!;
-
-const reduceCover = (cells: readonly Cell[], level: number, out: Columns, at: number): number => {
+const reduceCover = (cells: readonly Cell[], out: Columns, at: number): number => {
   const covered = cells.filter(({ from, at: index }) => from.cover[index]! > 0);
   if (covered.length === 0) return 0;
   const decks = flagged(covered, bridge);
@@ -101,11 +93,6 @@ const reduceCover = (cells: readonly Cell[], level: number, out: Columns, at: nu
     const sum = covered.reduce((all, cell) => all + cell.from.cover[cell.at]!, 0);
     out.cover[at] = Math.round(sum / 4);
     takeCover(covered, out, at);
-    const most = Math.max(...covered.map((cell) => cell.from.cover[cell.at]!));
-    const leading = covered.filter((cell) => cell.from.cover[cell.at] === most);
-    // Which of equals leads must not depend on their ranks, or low ranks would pile up.
-    const pick = (Math.imul(at + 1, 0x9e3779b1) ^ Math.imul(level, 0x85ebca6b)) >>> 16;
-    out.rank[at] = rankOf(leading[pick % leading.length]!, level);
   }
   return Math.max(...covered.map((cell) => Math.abs(cell.from.top[cell.at]! - out.top[at]!)));
 };
@@ -138,7 +125,7 @@ export const reduceColumns = (children: readonly (Columns | null)[], level: numb
         continue;
       }
       drift = Math.max(drift, reduceGround(cells, level, columns, at));
-      drift = Math.max(drift, reduceCover(cells, level, columns, at));
+      drift = Math.max(drift, reduceCover(cells, columns, at));
     }
   }
   return { columns, drift };
@@ -155,18 +142,4 @@ export const mergeLights = (lights: readonly Light[], cell: number): Light[] => 
     if (!merged.has(key)) merged.set(key, light);
   }
   return [...merged.values()];
-};
-
-/**
- * The covered spans a parent mesh draws. A small share shows by its rank, and a level shows only
- * where the level below showed, so that a lone tree vanishes once and does not move.
- */
-export const shownColumns = (columns: Columns): Columns => {
-  const shown = { ...columns, cover: Uint8Array.from(columns.cover) };
-  for (let at = 0; at < shown.cover.length; at += 1) {
-    const share = shown.cover[at]!;
-    if (share === 0 || share >= ALWAYS_SHOWN) continue;
-    if (share * DITHER.length <= (columns.rank[at]! + 0.5) * 255) shown.cover[at] = 0;
-  }
-  return shown;
 };

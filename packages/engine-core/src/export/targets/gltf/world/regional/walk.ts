@@ -103,6 +103,9 @@ const leafCutter = ({ plan, context, bounds, marks }: WalkInput) => {
   };
 };
 
+/** What a parent takes from a child. */
+type Visited = Pick<WalkedTile, 'built' | 'placements'>;
+
 type Pending = Pick<WalkedTile, 'placements' | 'decorations'> & {
   readonly built: Promise<BuiltTile>;
 };
@@ -142,7 +145,7 @@ export async function* walkTiles(
     level: number,
     x: number,
     z: number,
-  ): AsyncGenerator<WalkedTile, BuiltTile | null> {
+  ): AsyncGenerator<WalkedTile, Visited | null> {
     if (!inBounds(bounds, level, x, z)) return null;
     signal?.throwIfAborted();
     if (level === 0) {
@@ -152,14 +155,18 @@ export async function* walkTiles(
       submit();
       const { placements, decorations } = next;
       yield { level, x, z, built, children: 0, placements, decorations };
-      return built;
+      return { built, placements };
     }
     const children: (BuiltTile | null)[] = [];
+    const placements: Placement[] = [];
     for (let child = 0; child < 4; child += 1) {
-      const built = yield* visit(level - 1, ...childAt(x, z, child));
-      children.push(built);
-      if (built) waiting += 1;
+      const visited = yield* visit(level - 1, ...childAt(x, z, child));
+      children.push(visited?.built ?? null);
+      if (!visited) continue;
+      waiting += 1;
+      placements.push(...visited.placements);
     }
+    placements.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const built = await pool.run({
       kind: 'parent',
       level,
@@ -177,8 +184,8 @@ export async function* walkTiles(
     });
     waiting -= children.filter(Boolean).length;
     const mask = children.reduce((all, child, at) => all | (child ? 1 << at : 0), 0);
-    yield { level, x, z, built, children: mask, placements: [], decorations: [] };
-    return built;
+    yield { level, x, z, built, children: mask, placements, decorations: [] };
+    return { built, placements };
   }
   for (const [x, z] of roots) yield* visit(rootLevel, x, z);
 }

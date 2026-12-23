@@ -148,8 +148,6 @@ export interface Columns {
   readonly top: Int16Array;
   readonly roof: Uint8Array;
   readonly wall: Uint8Array;
-  /** In a parent, the place of its cover in the order in which small shares show. */
-  readonly rank: Uint8Array;
 }
 
 /** A lamp cell: `x` and `z` in blocks, `y` in ticks. */
