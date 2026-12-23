@@ -730,7 +730,7 @@ if (ashfoxCoat.x > 0.0) {
 // @section arr_emissive_frag
 #ifdef ASHFOX_ATLAS_COUNT
 #ifdef USE_EMISSIVEMAP
-  totalEmissiveRadiance *= sampledDiffuseColor.rgb;
+  totalEmissiveRadiance *= ashfoxAtlasSample(emissiveMap, ashfoxSampleUv, ashfoxArrLayer, ashfoxUvDx, ashfoxUvDy).rgb;
 #endif
 #else
 #include <emissivemap_fragment>
