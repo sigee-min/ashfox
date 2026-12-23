@@ -193,6 +193,8 @@ const packKey = (ci: number, originY: number, y: number, dir: number): number =>
   return (ci * Y_STRIDE + ly) * 4 + dir;
 };
 
+const streetRank = (b: AccessBlocker): number => (b.reason === 'street-blocked' ? 0 : 1);
+
 const fail = (
   port: TransformedPort,
   reason: AccessFailureReason,
@@ -247,7 +249,7 @@ const inspectDoorway = (
     const tx = t.x + lat * port.right.dx;
     const tz = t.z + lat * port.right.dz;
     if (O.inBounds(index.bounds, tx, tz)) thresholdCols.add(O.colIndex(index, tx, tz));
-    const head = O.checkClearanceOnly(index, tx, tz, t.y, port.headroomTicks);
+    const head = O.checkStanding(index, tx, tz, t.y, port.headroomTicks);
     if (head) blockers.push(head);
   }
   for (let fwd = 1; fwd <= port.stoopDepth; fwd += 1) {
@@ -338,7 +340,10 @@ const tryNeighbor = (run: PortRun, cur: number, cCol: number, dirIdx: number, dy
     O.hasPublicAt(index, nCol, ny),
   );
   if (blocker) {
-    if (!run.blockers.has(nCol)) run.blockers.set(nCol, blocker);
+    // The street is checked last, so it names a column better than a reason at another height.
+    if (!run.blockers.has(nCol) || blocker.reason === 'street-blocked') {
+      run.blockers.set(nCol, blocker);
+    }
     return;
   }
   const nextRes = run.reserved.get(nCol);
@@ -524,10 +529,15 @@ const solvePort = (
     expandNode(run, cur, a.d[bc]);
   }
   if (!run.bestGoal) {
+    // A column the walk entered at some height is no obstacle; a shared walk still counts.
+    const entered = new Set(Array.from({ length: a.count }, (_, id) => a.d[id * S]));
+    const real = [...run.blockers].filter(
+      ([col, b]) => !entered.has(col) || b.reason === 'reservation-conflict',
+    );
     return fail(
       port,
       exhausted ? 'budget-exhausted' : 'unreachable',
-      [...run.blockers.values()].sort(compareBlocker),
+      real.map(([, b]) => b).sort((x, y) => streetRank(x) - streetRank(y) || compareBlocker(x, y)),
     );
   }
   return commitSolution(ctx, reserved, port, env, run.bestGoal);

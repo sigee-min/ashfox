@@ -124,7 +124,7 @@ export interface AccessCost {
 }
 
 export type AccessFailureReason =
-  | 'stoop-blocked'
+  | 'street-blocked'
   | 'swing-blocked'
   | 'headroom-blocked'
   | 'water-blocked'

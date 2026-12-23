@@ -188,7 +188,8 @@ const findSpan = (index: BatchIndex, ci: number, minY: number, maxY: number): Co
   return null;
 };
 
-export const checkClearanceOnly = (
+/** Headroom above y, and a street keeps its height: its column is entered only at its cells. */
+export const checkStanding = (
   index: BatchIndex,
   x: number,
   z: number,
@@ -196,8 +197,13 @@ export const checkClearanceOnly = (
   headroomTicks: number,
 ): AccessBlocker | null => {
   if (!inBounds(index.bounds, x, z)) return null;
-  const hit = findSpan(index, colIndex(index, x, z), y, y + headroomTicks);
-  return hit ? { x, z, y, reason: 'headroom-blocked', sourceId: hit.id } : null;
+  const ci = colIndex(index, x, z);
+  const hit = findSpan(index, ci, y, y + headroomTicks);
+  if (hit) return { x, z, y, reason: 'headroom-blocked', sourceId: hit.id };
+  const roads = index.publicTargets.get(ci);
+  return roads && !roads.some((t) => t.y === y)
+    ? { x, z, y, reason: 'street-blocked', sourceId: roads[0].targetId }
+    : null;
 };
 
 export const checkWalkCell = (
@@ -219,11 +225,10 @@ export const checkWalkCell = (
   if (!isGoal && (y < s.groundY || y - s.groundY > index.maxSupportTicks)) {
     return { x, z, y, reason: 'cliff-blocked' };
   }
-  const ci = colIndex(index, x, z);
-  const block =
-    (y > s.groundY ? findSpan(index, ci, s.groundY, y) : null) ??
-    findSpan(index, ci, y, y + headroomTicks);
-  return block ? { x, z, y, reason: 'headroom-blocked', sourceId: block.id } : null;
+  const under = y > s.groundY ? findSpan(index, colIndex(index, x, z), s.groundY, y) : null;
+  return under
+    ? { x, z, y, reason: 'headroom-blocked', sourceId: under.id }
+    : checkStanding(index, x, z, y, headroomTicks);
 };
 
 export const commitReservation = (

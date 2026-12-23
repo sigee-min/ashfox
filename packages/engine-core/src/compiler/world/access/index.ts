@@ -4,7 +4,8 @@
  * unobstructed stoop and swing volume, joins a legal public walk cell along the minimum
  * (distance, risers, bends, stable target ID, packed cell/direction) voxel path with
  * grounded support and clear headroom, reserves the union of shared walks, or returns
- * a typed infeasibility record.
+ * a typed infeasibility record. A column with public cells (a street or plaza) is entered,
+ * by walk, stoop or doorway, only at the height of one of them.
  *
  * Step shape rule (#3720 and both SDKs must match), computed once on the union of all
  * walks, stoops and public cells (never per walk, never during search):

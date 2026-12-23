@@ -140,6 +140,13 @@ const cflD = [port('a'), port('b', 2, 0, 2, 2)];
 check('cfl', cflD, [goal(2, 0)], [ok(1, 0, 0), no('reservation-conflict')]);
 check('stoop', [port('p', 0, 0, 0, 0, 2)], [goal(1, 2, 2)], [ok(3, 2, 2)]);
 check('col', [port('p', 0, 0, 3)], [goal(2, 0, 0)], [ok(3, 3, 3)]);
+const low = [-1, 0, 1].map((z) => goal(2, z, -2, 'low'));
+const dip = { g: [box(2, 2, -1, 1, -2)] };
+check('road', [one], [...low, goal(4, 0)], [ok(7, 0, 3)], dip);
+const cut = { ...dip, b: [-5, 5, -1, 1] };
+const shut = [no('unreachable'), no('street-blocked')];
+const lost = check('cut', [one, port('q', 2, 0)], [...low, goal(5, 0)], shut, cut).out.results;
+for (const res of lost) assert.ok(!res.ok && res.blockers.some((b) => b.sourceId === 'low'));
 assert.ok(sharedOut.out.reservedWalk.some((cell) => cell.portIds.length > 1));
 const shared = sst.byCol.get(key(2, 0))!;
 assert.deepEqual(
