@@ -20,6 +20,7 @@ import {
   lowerMedianBuf,
   relaxBoundedTicks,
   straightRuns,
+  waterBeside,
 } from './grid';
 import type { Bounds2, Cardinal, Cell2, FrontageError, UsableGrid, WalkCell } from './types';
 
@@ -287,7 +288,10 @@ const evalCell = (ws: RouterWorkspace, x: number, z: number, acc: Acc): boolean 
     const ni = gridIndex(grid, x + d.dx, z + d.dz);
     if (pubState[ni] !== 0 && !clamp(acc, pubHeight[ni]! - 1, pubHeight[ni]! + 1)) return false;
   }
-  if (grid.water[idx] !== 0) {
+  const wet = grid.water[idx] !== 0;
+  const deck = wet ? grid.waterLevelTicks[idx]! + 1 : -BRIDGE_LIMIT;
+  if (!clamp(acc, Math.max(deck, waterBeside(grid, x, z)), BRIDGE_LIMIT)) return false;
+  if (wet) {
     acc.bridge = true;
     return true;
   }
@@ -307,7 +311,7 @@ const ensureStep = (ws: RouterWorkspace, c: StepCache, cx: number, cz: number, m
     c.state[slot] = STEP_BAD;
     return slot;
   }
-  const t = acc.n > 0 ? lowerMedianBuf(ws.scratch, acc.n) : 0;
+  const t = acc.n > 0 ? lowerMedianBuf(ws.scratch, acc.n) : acc.lo; // all water: lie low
   c.state[slot] = acc.bridge ? STEP_BRIDGE : STEP_OK;
   c.lo[slot] = acc.lo;
   c.hi[slot] = acc.hi;

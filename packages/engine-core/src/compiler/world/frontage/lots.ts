@@ -2,10 +2,14 @@
  * Lot placement: every branch gets a house, then building grows from the root. Frontage cells are
  * tried in order of network distance, so lots stand next to each other around the plaza and outer
  * ground stays free.
- * Density is footprint coverage per lot: area >= ceil(footprintArea / density).
+ * Density sizes yards on land only: area >= ceil(footprintArea / density). A shore or water lot
+ * is its whole footprint, wet part included, and on a shore the walk to it.
  * Footprints receive a level pad at the lower median tick within maxCutFill;
  * approach climb satisfies |padTick - anchor.y| <= approachDepth + APPROACH_CLIMB_SLACK.
- * With density < 1, footprints keep >= 1 free cell from neighboring footprints when possible.
+ * A shore or water lot keeps >= 1 free cell between its footprint and placed footprints; a land
+ * lot does so with density < 1, when possible.
+ * Shore: across a bank, door and approach dry, pad above the water.
+ * Water: on level water at most BANK_REACH (4 cells, one gangway) straight off dry ground.
  */
 import {
   APPROACH_CLIMB_SLACK,
@@ -27,44 +31,46 @@ import type { Network } from './network';
 import type {
   Bounds2,
   Cardinal,
+  Cell2,
   FrontageError,
   FrontageErrorCode,
   FrontageInput,
   LotBoundary,
   LotRequest,
+  LotSupport,
   PublicCell,
-  QuarterTurn,
+  StreetLot,
   UsableGrid,
   WalkCell,
+  WaterLot,
 } from './types';
 
-const OCC = { free: 0, unusable: 1, public: 2, shoulder: 3, lot: 4, footprint: 5 } as const;
+const BANK_REACH = 4;
+const OCC = { free: 0, public: 1, shoulder: 2, lot: 3, footprint: 4 } as const;
+type Terrain = 'dry' | 'wet' | 'any';
+const TERRAIN: Record<LotSupport, Terrain> = { land: 'dry', shore: 'any', water: 'wet' };
 const R_OVERLAP = 0;
 const R_SLOPE = 1;
 const R_UNEVEN = 2;
 const R_UNUSABLE = 3;
+const R_BANK = 4; // the spot does not stand across a bank; never outvotes another reason
 const REASONS: readonly { code: FrontageErrorCode; constraint: string }[] = [
   { code: 'unsatisfied_lot', constraint: 'no_non_overlapping_lot' },
   { code: 'slope', constraint: 'approach_slope_exceeded' },
   { code: 'slope', constraint: 'uneven_footprint' },
   { code: 'unsatisfied_lot', constraint: 'no_usable_frontage' },
+  { code: 'no_frontage', constraint: 'no_shore_frontage' },
 ];
 
-/** One way off a frontage cell; `owner` is the path or plaza the cell belongs to. */
+/** A way off a frontage cell of `owner` (path or plaza), or off a bank into water, ownerless. */
 interface Slot {
-  readonly anchor: PublicCell;
-  readonly owner: string;
+  readonly anchor: WalkCell & { readonly id?: string };
+  readonly owner?: string;
   readonly dir: Cardinal;
 }
-interface Candidate {
-  readonly rotation: QuarterTurn;
-  readonly entryNormal: Cardinal;
-  readonly entryCell: WalkCell;
-  readonly padTick: number;
-  readonly approachCells: readonly WalkCell[];
-  readonly footprintBounds: Bounds2;
-  readonly bounds: Bounds2;
-}
+type Candidate =
+  | Omit<StreetLot, 'id' | 'sourceId' | 'frontageId' | 'frontPathId'>
+  | Omit<WaterLot, 'id' | 'sourceId'>;
 interface LotCtx {
   readonly g: UsableGrid;
   readonly occ: Uint8Array;
@@ -72,6 +78,9 @@ interface LotCtx {
 }
 type Res<T> = { ok: true; v: T } | { ok: false; r: number };
 
+const onLand = ({ support = 'land' }: LotRequest): boolean => support === 'land';
+const isMarked = (g: UsableGrid, mask: Uint8Array, x: number, z: number): boolean =>
+  inGrid(g, x, z) && mask[gridIndex(g, x, z)]! !== 0;
 const area = (b: Bounds2): number => (b.maxX - b.minX + 1) * (b.maxZ - b.minZ + 1);
 const stepAt = (a: WalkCell, d: Cardinal, k: number, t: number): [number, number] => [
   a.x + d.dx * k - d.dz * t,
@@ -84,14 +93,14 @@ const fillBox = (b: Bounds2, g: UsableGrid, occ: Uint8Array, val: number): void 
   }
 };
 
-const checkOcc = (ctx: LotCtx, x: number, z: number, allowSh: boolean): number => {
+/** -1 when the cell is unreserved and its ground is what `on` asks for. */
+const checkCell = (ctx: LotCtx, x: number, z: number, allowSh: boolean, on: Terrain): number => {
   if (!inGrid(ctx.g, x, z)) return R_UNUSABLE;
-  const v = ctx.occ[gridIndex(ctx.g, x, z)]!;
-  return v === OCC.free || (v === OCC.shoulder && allowSh)
-    ? -1
-    : v === OCC.unusable
-      ? R_UNUSABLE
-      : R_OVERLAP;
+  const i = gridIndex(ctx.g, x, z);
+  const v = ctx.occ[i]!;
+  if (v !== OCC.free && !(v === OCC.shoulder && allowSh)) return R_OVERLAP;
+  const fits = ctx.g.water[i] !== 0 ? on !== 'dry' : on !== 'wet' && isLandCell(ctx.g, i);
+  return fits ? -1 : R_UNUSABLE;
 };
 
 const hasFpGap = (ctx: LotCtx, fp: Bounds2): boolean => {
@@ -120,53 +129,103 @@ const validateReq = (req: LotRequest, seed: number): FrontageError | null => {
   return ok ? null : fail('invalid_input', 'invalid_footprint', ids).error;
 };
 
-const checkRect = (ctx: LotCtx, b: Bounds2, skip?: Bounds2): number => {
+const checkRect = (ctx: LotCtx, b: Bounds2, on: Terrain, skip?: Bounds2): number => {
   for (let z = b.minZ; z <= b.maxZ; z += 1) {
     for (let x = b.minX; x <= b.maxX; x += 1) {
       if (skip && x >= skip.minX && x <= skip.maxX && z >= skip.minZ && z <= skip.maxZ) continue;
-      const r = checkOcc(ctx, x, z, true);
+      const r = checkCell(ctx, x, z, true, on);
       if (r >= 0) return r;
     }
   }
   return -1;
 };
 
-const buildBase = (ctx: LotCtx, slot: Slot, req: LotRequest, needGap: boolean): Res<Candidate> => {
-  const fp = req.footprint;
-  const { lo: eLo, hi: eHi } = crossOffsets(fp.entryWidth ?? 1);
-  const app: WalkCell[] = [];
-  for (let k = 1; k <= fp.approachDepth; k += 1) {
-    for (let t = eLo; t <= eHi; t += 1) {
-      const [x, z] = stepAt(slot.anchor, slot.dir, k, t);
-      const r = checkOcc(ctx, x, z, true);
+/** Every line away from the street is dry, then wet to the back; one dry block holds the door. */
+const acrossBank = (
+  wet: (d: number, t: number) => boolean,
+  depth: number,
+  lines: readonly number[],
+  door: { readonly lo: number; readonly hi: number },
+): boolean => {
+  let blocks = 0;
+  let was = false;
+  const stands = lines.every((t) => {
+    let first = 0;
+    while (first < depth && !wet(first, t)) first += 1;
+    for (let d = first; d < depth; d += 1) if (!wet(d, t)) return false;
+    blocks += first > 0 && !was ? 1 : 0;
+    was = first > 0;
+    return first < depth && (first > 0 || t < door.lo || t > door.hi);
+  });
+  return stands && blocks === 1;
+};
+
+/** The tick of the level pad, once every cell under the footprint is free and fits the support. */
+const padUnder = (
+  ctx: LotCtx,
+  { support, footprint }: LotRequest,
+  cell: (d: number, t: number) => [number, number],
+  depth: number,
+  lines: readonly number[],
+  streetY: number,
+): Res<number> => {
+  const water = support === 'water';
+  const ticks: number[] = [];
+  const surfaces: number[] = [];
+  for (let d = 0; d < depth; d += 1) {
+    for (const t of lines) {
+      const [x, z] = cell(d, t);
+      const r = checkCell(ctx, x, z, false, TERRAIN[support ?? 'land']);
       if (r >= 0) return { ok: false, r };
-      app.push({ x, z, y: ctx.g.heightTicks[gridIndex(ctx.g, x, z)]! });
+      const i = gridIndex(ctx.g, x, z);
+      if (ctx.g.water[i] !== 0) surfaces.push(ctx.g.waterLevelTicks[i]!);
+      else ticks.push(ctx.g.heightTicks[i]!);
     }
   }
-  const [ex, ez] = stepAt(slot.anchor, slot.dir, fp.approachDepth + 1, 0);
+  const top = Math.max(...surfaces);
+  const padTick = water
+    ? top
+    : support === 'shore'
+      ? Math.max(ctx.g.heightTicks[gridIndex(ctx.g, ...cell(0, 0))]!, top + 1)
+      : lowerMedianBuf(ticks, ticks.length);
+  const rough = ticks.some((ty) => Math.abs(ty - padTick) > ctx.maxCutFill);
+  if (rough || (water && surfaces.some((ty) => ty !== top))) return { ok: false, r: R_UNEVEN };
+  if (!water && Math.abs(padTick - streetY) > footprint.approachDepth + APPROACH_CLIMB_SLACK) {
+    return { ok: false, r: R_SLOPE };
+  }
+  return { ok: true, v: padTick };
+};
+
+const buildBase = (ctx: LotCtx, slot: Slot, req: LotRequest, needGap: boolean): Res<Candidate> => {
+  const fp = req.footprint;
+  const water = req.support === 'water';
+  const shore = req.support === 'shore';
+  const door = crossOffsets(fp.entryWidth ?? 1);
+  const reach = water ? 0 : fp.approachDepth;
   const entryNormal = rotateCardinal(slot.dir, 2);
   const rotation = rotationForTargetNormal(fp.entryNormal, entryNormal);
   const deepX = (slot.dir.dx !== 0) !== ((rotation & 1) === 1);
   const depth = deepX ? fp.sizeX : fp.sizeZ;
   const span = deepX ? fp.sizeZ : fp.sizeX;
   const loSpan = -Math.floor((span - 1) / 2) - (fp.entryOffset ?? 0);
-  if (loSpan > eLo || loSpan + span - 1 < eHi) return { ok: false, r: R_UNUSABLE };
+  const [ex, ez] = stepAt(slot.anchor, slot.dir, reach + 1, 0);
   const entry = { x: ex, z: ez, y: 0 };
-  const ticks: number[] = [];
-  for (let d = 0; d < depth; d += 1) {
-    for (let t = loSpan; t < loSpan + span; t += 1) {
-      const [x, z] = stepAt(entry, slot.dir, d, t);
-      const r = checkOcc(ctx, x, z, false);
+  const cell = (d: number, t: number) => stepAt(entry, slot.dir, d, t);
+  const wet = (d: number, t: number) => isMarked(ctx.g, ctx.g.water, ...cell(d, t));
+  const lines = Array.from({ length: span }, (_, k) => loSpan + k);
+  if (shore && !acrossBank(wet, depth, lines, door)) return { ok: false, r: R_BANK };
+  const app: WalkCell[] = [];
+  for (let k = 1; k <= reach; k += 1) {
+    for (let t = door.lo; t <= door.hi; t += 1) {
+      const [x, z] = stepAt(slot.anchor, slot.dir, k, t);
+      const r = checkCell(ctx, x, z, true, 'dry');
       if (r >= 0) return { ok: false, r };
-      ticks.push(ctx.g.heightTicks[gridIndex(ctx.g, x, z)]!);
+      app.push({ x, z, y: ctx.g.heightTicks[gridIndex(ctx.g, x, z)]! });
     }
   }
-  const padTick = lowerMedianBuf(ticks, ticks.length);
-  if (ticks.some((ty) => Math.abs(ty - padTick) > ctx.maxCutFill))
-    return { ok: false, r: R_UNEVEN };
-  if (Math.abs(padTick - slot.anchor.y) > fp.approachDepth + APPROACH_CLIMB_SLACK) {
-    return { ok: false, r: R_SLOPE };
-  }
+  if (loSpan > door.lo || loSpan + span - 1 < door.hi) return { ok: false, r: R_UNUSABLE };
+  const pad = padUnder(ctx, req, cell, depth, lines, slot.anchor.y);
+  if (!pad.ok) return pad;
   const near = stepAt(entry, slot.dir, 0, loSpan);
   const far = stepAt(entry, slot.dir, depth - 1, loSpan + span - 1);
   const fpB: Bounds2 = {
@@ -183,18 +242,22 @@ const buildBase = (ctx: LotCtx, slot: Slot, req: LotRequest, needGap: boolean): 
     bounds.minZ = Math.min(bounds.minZ, ac.z);
     bounds.maxZ = Math.max(bounds.maxZ, ac.z);
   }
-  const cr = checkRect(ctx, bounds, fpB);
+  const cr = checkRect(ctx, bounds, TERRAIN[req.support ?? 'land'], fpB);
   if (cr >= 0) return { ok: false, r: cr };
+  if (req.barred?.some((c) => c.x === ex && c.z === ez)) return { ok: false, r: R_UNUSABLE };
+  const afloat = { support: 'water', rotation, footprintBounds: fpB, bounds } as const;
+  if (water) return { ok: true, v: { ...afloat, padTick: pad.v } };
   return {
     ok: true,
     v: {
       rotation,
       entryNormal,
-      entryCell: { x: ex, z: ez, y: padTick },
-      padTick,
+      entryCell: { x: ex, z: ez, y: pad.v },
+      padTick: pad.v,
       approachCells: app,
       footprintBounds: fpB,
       bounds,
+      ...(shore ? { support: 'shore' as const } : {}),
     },
   };
 };
@@ -207,7 +270,7 @@ const edgeRow = (b: Bounds2, v: Cardinal): Bounds2 => ({
   maxZ: v.dz < 0 ? b.minZ : b.maxZ,
 });
 
-/** Grows the yard left, right and back in turn until it has its area or every side is blocked. */
+/** Grows a land lot left, right and back in turn until it has its area or every side is blocked. */
 const expandYard = (ctx: LotCtx, base: Bounds2, dir: Cardinal, minArea: number): Res<Bounds2> => {
   const sides = [rotateCardinal(dir, 1), rotateCardinal(dir, 3), dir];
   let cur = base;
@@ -220,8 +283,7 @@ const expandYard = (ctx: LotCtx, base: Bounds2, dir: Cardinal, minArea: number):
       minZ: cur.minZ + Math.min(v.dz, 0),
       maxZ: cur.maxZ + Math.max(v.dz, 0),
     };
-    const strip = edgeRow(next, v);
-    const r = checkRect(ctx, strip);
+    const r = checkRect(ctx, edgeRow(next, v), 'dry');
     if (r < 0) cur = next;
     blocked = r < 0 ? 0 : blocked + 1;
     if (blocked === sides.length) return { ok: false, r };
@@ -235,11 +297,12 @@ const expandYard = (ctx: LotCtx, base: Bounds2, dir: Cardinal, minArea: number):
  */
 export const deepestLot = ({ placements = [], zone, grid }: FrontageInput): number => {
   let deepest = 0;
-  for (const { footprint: fp } of placements) {
+  for (const { footprint: fp, support } of placements) {
+    if (support === 'water') continue;
     const deep = fp.entryNormal.dz !== 0 ? fp.sizeZ : fp.sizeX;
     let span = fp.sizeX + fp.sizeZ - deep;
     let depth = fp.approachDepth + deep;
-    const minArea = Math.ceil((fp.sizeX * fp.sizeZ) / zone.density);
+    const minArea = support === 'shore' ? 0 : Math.ceil((fp.sizeX * fp.sizeZ) / zone.density);
     for (let step = 0; span * depth < minArea && depth < grid.sizeX; step += 1) {
       if (step % 3 === 2) depth += 1;
       else span += 1;
@@ -264,6 +327,36 @@ const slotsOf = (cells: readonly PublicCell[], net: Network): Slot[] => {
   return out;
 };
 
+/** Ways onto water at most `far` cells straight off dry ground, nearest the root first. */
+const waterSlots = (g: UsableGrid, root: Cell2, far: number): Slot[] => {
+  const dry = (x: number, z: number) => !isMarked(g, g.water, x, z) && isMarked(g, g.usable, x, z);
+  const out: Slot[] = [];
+  g.water.forEach((wet, i) => {
+    if (wet === 0) return;
+    const x = g.minX + (i % g.sizeX);
+    const z = g.minZ + Math.floor(i / g.sizeX);
+    for (const dir of CARDINALS) {
+      let k = 1;
+      while (k <= far && !dry(x - dir.dx * k, z - dir.dz * k)) k += 1;
+      if (k <= far) out.push({ anchor: { x: x - dir.dx, z: z - dir.dz, y: 0 }, dir });
+    }
+  });
+  const away = ({ anchor: a, dir }: Slot): number =>
+    Math.abs(a.x + dir.dx - root.x) + Math.abs(a.z + dir.dz - root.z);
+  return out.sort((a, b) => away(a) - away(b));
+};
+
+/** Cardinal steps from the nearest of these frontage cells to a free bank; none without water. */
+const bankDistance = (ctx: LotCtx, slots: readonly Slot[]): number | undefined => {
+  let near = Infinity;
+  for (const { anchor: a, dir } of waterSlots(ctx.g, { x: 0, z: 0 }, 1)) {
+    const [x, z] = [a.x + dir.dx, a.z + dir.dz];
+    if (ctx.occ[gridIndex(ctx.g, x, z)] !== OCC.free) continue;
+    for (const { anchor: s } of slots) near = Math.min(near, Math.abs(s.x - x) + Math.abs(s.z - z));
+  }
+  return near < Infinity ? near : undefined;
+};
+
 const tryLot = (
   ctx: LotCtx,
   slot: Slot,
@@ -272,18 +365,25 @@ const tryLot = (
 ): Res<Candidate> => {
   const base = buildBase(ctx, slot, req, opt.needGap);
   if (!base.ok) return base;
-  const { x, z } = base.v.entryCell;
-  if (req.barred?.some((c) => c.x === x && c.z === z)) return { ok: false, r: R_UNUSABLE };
-  const grown = expandYard(ctx, base.v.bounds, slot.dir, opt.minArea);
+  const own = { ok: true, v: base.v.bounds } as const;
+  const grown = onLand(req) ? expandYard(ctx, base.v.bounds, slot.dir, opt.minArea) : own;
   if (!grown.ok) return grown;
   fillBox(grown.v, ctx.g, ctx.occ, OCC.lot);
   fillBox(base.v.footprintBounds, ctx.g, ctx.occ, OCC.footprint);
   return { ok: true, v: { ...base.v, bounds: grown.v } };
 };
 
+const recordLot = (v: Candidate, slot: Slot, seed: number, sourceId: string): LotBoundary => {
+  const cell = 'entryCell' in v ? v.entryCell : { x: v.bounds.minX, z: v.bounds.minZ };
+  const named = { id: stableId('lot', seed, sourceId, cell), sourceId };
+  return v.support === 'water'
+    ? { ...v, ...named }
+    : { ...v, ...named, frontageId: slot.anchor.id!, frontPathId: slot.owner! };
+};
+
 /**
- * First a house for each branch in `bare`, then outwards from the root for the rest; each with a
- * free cell between houses, then without if houses remain.
+ * First a house for each branch in `bare`, then outwards from the root for the rest; on land each
+ * with a free cell between houses, then without if houses remain.
  */
 const placeRequest = (
   ctx: LotCtx,
@@ -296,29 +396,25 @@ const placeRequest = (
   const minArea = Math.ceil((req.footprint.sizeX * req.footprint.sizeZ) / zone.density);
   const lots: LotBoundary[] = [];
   const rejected = [0, 0, 0, 0];
-  const gaps = zone.density < 1 ? [true, false] : [false];
+  const gaps = !onLand(req) ? [true] : zone.density < 1 ? [true, false] : [false];
   const passes = [true, false].flatMap((lane) => gaps.map((needGap) => ({ lane, needGap })));
   for (const { lane, needGap } of passes) {
     for (const slot of slots) {
       if (lots.length === req.count) return { ok: true, lots };
-      if (lane && !bare.has(slot.owner)) continue;
+      if (lane && !bare.has(slot.owner!)) continue;
       const res = tryLot(ctx, slot, req, { minArea, needGap });
       if (res.ok) {
-        lots.push({
-          ...res.v,
-          id: stableId('lot', seed, req.sourceId, res.v.entryCell),
-          sourceId: req.sourceId,
-          frontageId: slot.anchor.id,
-          frontPathId: slot.owner,
-        });
-        bare.delete(slot.owner);
-      } else if (!lane && !needGap) rejected[res.r]! += 1;
+        lots.push(recordLot(res.v, slot, seed, req.sourceId));
+        bare.delete(slot.owner!);
+      } else if (!lane && needGap === gaps.at(-1) && res.r !== R_BANK) rejected[res.r]! += 1;
     }
   }
   if (lots.length === req.count) return { ok: true, lots };
   const most = Math.max(...rejected);
-  const reason = REASONS[most > 0 ? rejected.indexOf(most) : R_UNUSABLE]!;
+  const why = most > 0 ? rejected.indexOf(most) : req.support === 'shore' ? R_BANK : R_UNUSABLE;
+  const reason = REASONS[why]!;
   return fail(reason.code, reason.constraint, {
+    ...(why === R_BANK ? { bankDistance: bankDistance(ctx, slots) } : {}),
     lotId: `lot:${seed}:${req.sourceId}:${lots.length}`,
     requestId: req.sourceId,
     ...(req.front !== undefined ? { pathId: req.front } : {}),
@@ -328,9 +424,7 @@ const placeRequest = (
 };
 
 const initOcc = (grid: UsableGrid, built: Assembly): Uint8Array => {
-  const n = grid.sizeX * grid.sizeZ;
-  const occ = new Uint8Array(n);
-  for (let i = 0; i < n; i += 1) occ[i] = isLandCell(grid, i) ? OCC.free : OCC.unusable;
+  const occ = new Uint8Array(grid.sizeX * grid.sizeZ);
   for (const s of built.shoulders) occ[gridIndex(grid, s.x, s.z)] = OCC.shoulder;
   for (const c of built.publicCells) occ[gridIndex(grid, c.x, c.z)] = OCC.public;
   return occ;
@@ -365,7 +459,8 @@ export const solveLots = (
         pathId: req.front,
       });
     }
-    const own = slots.filter((s) => req.front === undefined || s.owner === req.front);
+    const wet = req.support === 'water' && waterSlots(input.grid, built.rootCell, BANK_REACH);
+    const own = wet || slots.filter((s) => req.front === undefined || s.owner === req.front);
     const res = placeRequest(ctx, input, req, own, bare);
     if (!res.ok) return res;
     lots.push(...res.lots);

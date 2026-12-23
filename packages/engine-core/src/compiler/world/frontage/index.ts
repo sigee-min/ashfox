@@ -4,8 +4,9 @@
  * Guarantees: fixed widths by scale/rank, streets that never run side by side, every input path
  * and plaza present or an error naming it, land-first straight water bridges, automatic
  * local/central crossings and shoulders, one network distance from the plazas, exact lot counts
- * with density-derived gardens that give every branch a house and then fill outwards from the
- * root, and branches that start near the root and end behind their last house.
+ * on land, shore or water (density sizes land yards only) that give every branch a house and then
+ * fill outwards from the root, and branches that start near the root and end behind their last
+ * house.
  */
 import { assemble, edgesOf, trimBranches } from './assemble';
 import { DEFAULT_MAX_CUT_FILL, fail, isSafeCoord } from './grid';
@@ -46,6 +47,7 @@ export type {
   QuarterTurn,
   RegionTile,
   ShoulderCell,
+  StreetLot,
   SurfaceKind,
   UsableGrid,
   WalkCell,
@@ -66,7 +68,8 @@ const validGrid = (g: UsableGrid): boolean => {
     isSafeCoord(g.minZ + g.sizeZ) &&
     g.usable.length === n &&
     g.water.length === n &&
-    g.heightTicks.length === n
+    g.heightTicks.length === n &&
+    g.waterLevelTicks.length === n
   );
 };
 const badPlaza = (input: FrontageInput): string | null => {

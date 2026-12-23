@@ -19,6 +19,7 @@ import {
   isLandCell,
   shoulderForRank,
   stableId,
+  waterBeside,
 } from './grid';
 import type { Network, Street } from './network';
 import type {
@@ -154,6 +155,7 @@ const shouldersOf = (
       if (!inGrid(grid, x, z)) return;
       const i = gridIndex(grid, x, z);
       if (!isLandCell(grid, i) || cells.has(i) || out.has(i)) return;
+      if (waterBeside(grid, x, z) > from.y) return;
       if (at(grid, cells, from.x, from.z)?.surface === 'plaza') return;
       const id = stableId('shoulder', seed, s.pathId, { x, z });
       out.set(i, { id, x, z, y: from.y, routeId: s.pathId });
@@ -279,7 +281,7 @@ export const trimBranches = (
           built,
           net.branchIds,
           s,
-          lots.filter((l) => l.frontPathId === s.pathId),
+          lots.filter((l) => l.support !== 'water' && l.frontPathId === s.pathId),
         )
       : s,
   );

@@ -6,7 +6,6 @@ import type {
   Bounds2,
   Cardinal,
   Cell2,
-  FailIds,
   FrontageError,
   FrontageErrorCode,
   PathRank,
@@ -34,7 +33,7 @@ export const CARDINALS: readonly Cardinal[] = Object.freeze([
 export const fail = (
   code: FrontageErrorCode,
   constraint: string,
-  meta?: FailIds & { readonly required?: number; readonly available?: number },
+  meta?: Omit<FrontageError, 'code' | 'constraint'>,
 ): { ok: false; error: FrontageError } => ({ ok: false, error: { code, ...meta, constraint } });
 export const isSafeCoord = (v: number): boolean =>
   Number.isInteger(v) && v >= -COORD_LIMIT && v <= COORD_LIMIT;
@@ -146,6 +145,13 @@ export const gridIndex = (g: UsableGrid, x: number, z: number): number =>
   (z - g.minZ) * g.sizeX + (x - g.minX);
 export const isLandCell = (g: UsableGrid, idx: number): boolean =>
   g.usable[idx] === 1 && g.water[idx] === 0;
+/** The highest water surface beside (x, z), below which nothing public lies. */
+export const waterBeside = (g: UsableGrid, x: number, z: number): number =>
+  CARDINALS.reduce((top, { dx, dz }) => {
+    const i = gridIndex(g, x + dx, z + dz);
+    const wet = inGrid(g, x + dx, z + dz) && g.water[i] !== 0;
+    return wet ? Math.max(top, g.waterLevelTicks[i]!) : top;
+  }, -Infinity);
 /** In-place insertion sort on buf[0..len-1], returning lower median (ties go lower). */
 export const lowerMedianBuf = (buf: Int32Array | number[], len: number): number => {
   for (let i = 1; i < len; i += 1) {

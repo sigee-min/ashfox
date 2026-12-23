@@ -6,6 +6,7 @@
  */
 export type ZoneScale = 'small' | 'medium' | 'large'; // source: #3715
 export type PathRank = 'access' | 'local' | 'central'; // source: #3715
+export type LotSupport = 'land' | 'shore' | 'water'; // source: #3715
 export type QuarterTurn = 0 | 1 | 2 | 3;
 export interface Cardinal {
   readonly dx: -1 | 0 | 1;
@@ -39,8 +40,9 @@ export interface UsableGrid {
   readonly usable: Uint8Array;
   readonly water: Uint8Array;
   readonly heightTicks: Int32Array;
+  readonly waterLevelTicks: Int32Array; // water surface, read on water cells (#3716)
 }
-/** Zone scale and per-lot footprint coverage in (0, 1] (source: #3715). */
+/** Zone scale and footprint coverage per land lot in (0, 1] (source: #3715). */
 export interface ZoneSpec {
   readonly id: string;
   readonly scale: ZoneScale;
@@ -76,6 +78,7 @@ export interface LotRequest {
   readonly front?: string;
   readonly count: number;
   readonly footprint: FootprintEnvelope;
+  readonly support?: LotSupport; // where the footprint stands; land when omitted (#3715)
   /** Entry cells no lot of this request may use: a door there cannot be reached (#3719). */
   readonly barred?: readonly Cell2[];
 }
@@ -115,19 +118,26 @@ export interface PublicEdge {
   readonly crossings: readonly Cell2[];
   readonly fixtures: readonly FixturePlacement[];
 }
-export interface LotBoundary {
+interface LotBase {
   readonly id: string;
   readonly sourceId: string;
-  readonly frontageId: string;
-  readonly frontPathId: string;
   readonly rotation: QuarterTurn;
-  readonly entryNormal: Cardinal;
-  readonly entryCell: WalkCell;
   readonly padTick: number;
   readonly bounds: Bounds2;
   readonly footprintBounds: Bounds2;
+}
+/** A lot entered from a street; on a shore it takes no yard, only its footprint and walk. */
+export interface StreetLot extends LotBase {
+  readonly support?: 'shore';
+  readonly frontageId: string;
+  readonly frontPathId: string;
+  readonly entryNormal: Cardinal;
+  readonly entryCell: WalkCell;
   readonly approachCells: readonly WalkCell[];
 }
+/** A lot afloat: no street (`front` is not read), no entry; `rotation` faces the bank. */
+export type WaterLot = LotBase & { readonly support: 'water' };
+export type LotBoundary = StreetLot | WaterLot;
 export type FrontageErrorCode =
   | 'invalid_input'
   | 'rank_scale'
@@ -146,6 +156,7 @@ export interface FrontageError extends FailIds {
   readonly constraint: string;
   readonly required?: number;
   readonly available?: number;
+  readonly bankDistance?: number; // no_shore_frontage: cardinal steps from a frontage to water
 }
 export type FrontageResult =
   | {

@@ -13,6 +13,7 @@ import {
   isLandCell,
   lowerMedianBuf,
   plazaBoundsOf,
+  waterBeside,
 } from './grid';
 import { canStep, type RouterWorkspace } from './router';
 import type { Bounds2, Cardinal, Cell2, FrontageError, PlazaInput, UsableGrid } from './types';
@@ -147,6 +148,7 @@ const plazaFits = (
   const ticks: number[] = [];
   let minY = 1e9;
   let maxY = -1e9;
+  let floor = -Infinity;
   for (let z = b.minZ; z <= b.maxZ; z += 1) {
     for (let x = b.minX; x <= b.maxX; x += 1) {
       const i = gridIndex(g, x, z);
@@ -156,9 +158,11 @@ const plazaFits = (
       maxY = Math.max(maxY, h);
       if (maxY - minY > cf * 2) return null;
       ticks.push(h);
+      floor = Math.max(floor, waterBeside(g, x, z));
     }
   }
-  return lowerMedianBuf(ticks, ticks.length);
+  const y = Math.max(lowerMedianBuf(ticks, ticks.length), floor);
+  return y - minY > cf * 2 ? null : y;
 };
 export const findSite = (
   g: UsableGrid,

@@ -10,7 +10,8 @@ const g = (fn: (x: number, z: number) => number[] = () => [1, 0, 0], n = 48): F.
   const usable = Uint8Array.from(at, (v) => v[0]!);
   const heightTicks = Int32Array.from(at, (v) => v[1]!);
   const water = Uint8Array.from(at, (v) => v[2] ?? 0);
-  return { minX: -n / 2, minZ: -n / 2, sizeX: n, sizeZ: n, usable, water, heightTicks };
+  const box = { minX: -n / 2, minZ: -n / 2, sizeX: n, sizeZ: n };
+  return { ...box, usable, water, heightTicks, waterLevelTicks: heightTicks };
 };
 /** What holds for every solved world: reachability, names, widths, gaps, joins and lots. */
 const sound = (r: Ok, input: In) => {
@@ -97,6 +98,8 @@ const slope = g((x, z) => [1, ((x + 24) >> 1) + ((z + 24) >> 2)]);
 const pond = g((x, z) => (x * x + z * z <= 16 ? [0, 0, 2] : [1, 0]));
 const river = g((x) => (x >= 2 && x <= 5 ? [0, 0, 1] : [1, 0]));
 const ford = g((x, z) => (x >= 2 && x <= 5 && Math.abs(z) <= 2 ? [0, 0, 1] : [1, 0]));
+const bed = g((x) => (x >= 2 && x <= 5 ? [0, 4, 1] : [1, 10]));
+const deep = { ...bed, waterLevelTicks: bed.heightTicks.map(() => 10) };
 const bay = g((x, z) =>
   Math.abs(z) <= 12 && x <= 5 && x >= (Math.abs(z) > 8 ? -10 : 2) ? [0, 0, 1] : [1, 0],
 );
@@ -108,23 +111,24 @@ const widthIs = (w: number) => (r: Ok) =>
   r.edges[0]!.width === w && r.shoulders.length > 0 === w > 2;
 const lotsOf = (least: number) => (r: Ok) =>
   r.lots.every(({ bounds: b }) => (b.maxX - b.minX + 1) * (b.maxZ - b.minZ + 1) >= least);
-const door = (l: F.LotBoundary) => `${l.entryCell.x},${l.entryCell.z}`;
+const houses = (r: Ok) => r.lots as readonly F.StreetLot[];
+const door = (l: F.StreetLot) => `${l.entryCell.x},${l.entryCell.z}`;
 /** Pads are level, and a request moves off the entry cells it bars. */
 const level = (r: Ok, input: In) => {
-  const barred = r.lots.map((l) => l.entryCell);
+  const barred = houses(r).map((l) => l.entryCell);
   const placements = input.placements!.map((p) => ({ ...p, barred }));
   const next = F.solveFrontage({ ...input, grid: slope, placements });
-  const moved = next.ok && !next.lots.some((l) => r.lots.map(door).includes(door(l)));
-  return moved && r.lots.every((l) => l.padTick === l.entryCell.y);
+  const moved = next.ok && !houses(next).some((l) => houses(r).map(door).includes(door(l)));
+  return moved && houses(r).every((l) => l.padTick === l.entryCell.y);
 };
 const nearSquare = (r: Ok) =>
-  new Set(r.lots.map((l) => l.entryNormal.dz)).size > 1 &&
-  r.lots.every((l) => Math.hypot(l.entryCell.x, l.entryCell.z) < 20);
+  new Set(houses(r).map((l) => l.entryNormal.dz)).size > 1 &&
+  houses(r).every((l) => Math.hypot(l.entryCell.x, l.entryCell.z) < 20);
 const depth = (b: F.Bounds2) => [-b.minZ, b.maxZ];
 const nearLanes = (r: Ok) =>
   ['b1', 'b2'].every((id) => {
     const x = r.edges.find((e) => e.pathId === id)!.centerline[0]!.x;
-    return Math.abs(x) < 12 && r.lots.some((l) => l.frontPathId === id);
+    return Math.abs(x) < 12 && houses(r).some((l) => l.frontPathId === id);
   });
 const behindLast = (r: Ok) =>
   reach(r, 'b') <= Math.max(...r.lots.flatMap((l) => depth(l.bounds))) + F.BRANCH_TAIL;
@@ -140,6 +144,25 @@ const westOnly = (r: Ok) => r.publicCells.every((c) => c.x <= 4);
 const offPond = (r: Ok) => r.publicCells.every((c) => Math.hypot(c.x, c.z) > 4);
 const overflow = of('medium', { paths: branches, plazas: [sq('h', 0, 9)] }, 0.6);
 const full = { ...overflow, placements: lots(20, undefined, 3, 3) };
+const bank = g((_, z) => (z > 3 ? [0, 0, 1] : [z >= -4 ? 1 : 0, 0]));
+const ditch = g((_, z) => (z === 2 ? [0, 0, 1] : [z >= -4 && z <= 9 ? 1 : 0, 0]));
+const dots = g((x, z) => [z >= -4 ? 1 : 0, 0, z > 3 && (x + z) % 2 ? 1 : 0]);
+const far = g((_, z) => (z > 9 ? [0, 0, 1] : [z >= -9 ? 1 : 0, 0]));
+const on = (support: F.LotRequest['support'], ask: In['placements'] = lots(3, undefined, 4, 5)) =>
+  of('small', { paths: lane, placements: ask.map((p) => ({ ...p, support })) });
+const banked = (r: Ok) =>
+  new Set(houses(r).map((l) => l.entryCell.x < 0)).size === 2 &&
+  houses(r).every(({ bounds: b, footprintBounds: f, entryCell: e, padTick }) => {
+    const size = (b.maxX - b.minX + 1) * (b.maxZ - b.minZ + 1);
+    return e.z <= 3 && f.maxZ >= 4 && padTick === 1 && size === 24; // footprint and walk, no yard
+  });
+const wet = (l: F.LotBoundary) => l.support === 'water' && !l.padTick && l.footprintBounds.minZ > 3;
+const box = ({ minX, maxX, minZ, maxZ }: F.Bounds2) => `${minX},${maxX},${minZ},${maxZ}`;
+const floating = (r: Ok) => r.lots.every((l) => wet(l) && box(l.bounds) === box(l.footprintBounds));
+const above = (r: Ok) =>
+  bridged(r) && r.publicCells.every((c) => c.y >= (c.surface === 'bridge' ? 11 : 10));
+const land = (i: In) => F.solveFrontage({ ...on('land', i.placements), grid: g0 });
+const dry = (r: Ok, input: In) => JSON.stringify(land(input)) === JSON.stringify(r);
 type Case = [string, F.UsableGrid, In, RegExp | ((r: Ok, input: In) => boolean)];
 const cases: Case[] = [
   ['access lane', g0, of('small', { paths: lane }), widthIs(2)],
@@ -152,7 +175,7 @@ const cases: Case[] = [
     const two = of('small', { paths: lane, placements: lots(2, 's', 5, 7) }, density);
     return [`lot area at density ${density}`, g0, two, lotsOf([100, 59, 35][i]!)];
   }),
-  ['overflow to streets', g0, full, (r) => new Set(r.lots.map((l) => l.frontPathId)).size > 1],
+  ['overflow to streets', g0, full, (r) => new Set(houses(r).map((l) => l.frontPathId)).size > 1],
   ['square first', wide, of('medium', { ...town, placements: lots(6) }), nearSquare],
   ['crossings', g0, of('medium', { ...town, paths: branches, fixtureSpacing: 6 }), joined],
   ['near lanes', vast, of('medium', { ...town, paths: branches, placements: lots(2) }), nearLanes],
@@ -161,6 +184,7 @@ const cases: Case[] = [
   ['no parallel way', g0, of('medium', way), (r) => reach(r, 'l') >= 9],
   ['no room', strip, of('medium', { ...town, paths: branch }), /^no_room_for_branch b/],
   ['bridge', river, of('medium', ends), bridged],
+  ['deck above deep water', deep, of('medium', ends), above],
   ['dry way', ford, of('medium', ends), (r) => !bridged(r)],
   ['dry way round a bay', bay, of('small', { paths: lane }), (r) => !bridged(r)],
   ['pond', pond, of('medium', { paths: [main], plazas: [{ id: 'h', size: [7, 7] }] }), offPond],
@@ -168,12 +192,19 @@ const cases: Case[] = [
   ['largest land', split, of('small', { paths: lane }), westOnly],
   ['bad front', g0, of('small', { paths: lane, placements: lots(1, 'no') }), /_front_path no/],
   ['no space', g0, of('small', { paths: lane, placements: lots(99, 's') }), / s lot:7:u:\d+ 99$/],
+  ['shore on a straight bank', bank, on('shore'), banked],
+  ['water inside, land behind', ditch, on('shore'), /^no_shore_frontage /],
+  ['diagonal touch only', dots, on('shore'), /^no_shore_frontage /],
+  ['bank out of reach', far, on('shore'), /^no_shore_frontage lot:7:u:0 3 \d+$/],
+  ['afloat', bank, on('water'), floating],
+  ['dry layout', g0, of('small', { paths: lane, placements: lots(3) }), dry],
 ];
 
 for (const [name, grid, input, expect] of cases) {
   const r = F.solveFrontage({ ...input, grid });
   if (expect instanceof RegExp) {
-    const said = r.ok ? [] : [r.error.constraint, r.error.pathId, r.error.lotId, r.error.required];
+    const e = r.ok ? undefined : r.error;
+    const said = [e?.constraint, e?.pathId, e?.lotId, e?.required, e?.bankDistance];
     assert.match(said.filter((v) => v !== undefined).join(' '), expect, name);
   } else {
     assert.ok(r.ok, `${name}: ${r.ok ? '' : r.error.constraint}`);
