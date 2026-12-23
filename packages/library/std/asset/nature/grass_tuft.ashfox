@@ -1,0 +1,39 @@
+ashfox 1
+// A loose tuft of grass for one cell of meadow.
+model grass_tuft {
+  traits { tags = [flora, grass]; }
+  resource TuftRig : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton TuftSkel : TuftRig { bind root { parent_origin = (0u, 0u, 0u); } }
+  style blade { fill = leaf; grain = soft; roughness = 0.86; surface_role = prop_fabric; pattern ao { strength = 0.35; radius = 1u; } }
+  style tip { fill = straw; grain = soft; roughness = 0.86; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  surface TuftPaint {
+    material opaque { edge_wear = 0; }
+    texture blades {
+      density = 2; background = leaf; background_alpha = 255;
+      palette { leaf = ramp(#6b7d56, warm); straw = ramp(#8d9560, warm); }
+      chart blade_2x5x2 : blade {}
+      chart blade_2x7x2 : blade {}
+      chart blade_2x4x2 : blade {}
+      chart blade_2x6x2 : blade {}
+      chart tip_2x1x2 : tip {}
+    }
+  }
+  component Tuft {
+    requires rig frame : TuftRig;
+    requires surface paint : TuftPaint;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube a { at = (-3u, 0u, -1u); size = (2u, 5u, 2u); surface = paint.blade_2x5x2; }
+        cube b { at = (-1u, 0u, -2u); size = (2u, 7u, 2u); surface = paint.blade_2x7x2; }
+        cube c { at = (1u, 0u, 0u); size = (2u, 4u, 2u); surface = paint.blade_2x4x2; }
+        cube d { at = (-1u, 0u, 0u); size = (2u, 6u, 2u); surface = paint.blade_2x6x2; }
+        cube top_b { at = (-1u, 7u, -2u); size = (2u, 1u, 2u); surface = paint.tip_2x1x2; }
+        cube top_d { at = (-1u, 6u, 0u); size = (2u, 1u, 2u); surface = paint.tip_2x1x2; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = TuftSkel;
+  use clump : Tuft { frame = TuftRig; paint = TuftPaint; }
+}

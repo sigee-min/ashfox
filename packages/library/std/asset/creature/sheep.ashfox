@@ -1,0 +1,60 @@
+ashfox 1
+// A blocky sheep that grazes.
+model sheep {
+  resource SheepRig : rig_contract {
+    joint root { parent = none; role = root; channels = rotation; }
+    joint head { parent = root; role = head; channels = rotation; }
+  }
+  skeleton SheepSkel : SheepRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind head { parent_origin = (0u, 11u, -7u); }
+  }
+  style fleece { fill = wool; grain = soft; roughness = 0.94; surface_role = prop_fabric; pattern ao { strength = 0.4; radius = 2u; } }
+  style skin { fill = face; grain = soft; roughness = 0.82; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  surface SheepPaint {
+    material opaque { edge_wear = 0; }
+    texture coat {
+      density = 2; background = wool; background_alpha = 255;
+      palette { wool = ramp(#dcd6c8, warm); face = ramp(#4a3f39, warm); }
+      chart fleece_10x9x14 : fleece {}
+      chart skin_3x6x3 : skin {}
+      chart skin_6x6x5 : skin {}
+      chart fleece_6x2x4 : fleece {}
+    }
+  }
+  component SheepBody {
+    requires rig beast : SheepRig;
+    requires surface paint : SheepPaint;
+    bind bone root to beast.root;
+    bind bone head to beast.head;
+    geometry {
+      bone root {
+        cube body { at = (-5u, 6u, -7u); size = (10u, 9u, 14u); surface = paint.fleece_10x9x14; }
+        cube leg_fl { at = (-4u, 0u, -6u); size = (3u, 6u, 3u); surface = paint.skin_3x6x3; }
+        cube leg_fr { at = (1u, 0u, -6u); size = (3u, 6u, 3u); surface = paint.skin_3x6x3; }
+        cube leg_bl { at = (-4u, 0u, 3u); size = (3u, 6u, 3u); surface = paint.skin_3x6x3; }
+        cube leg_br { at = (1u, 0u, 3u); size = (3u, 6u, 3u); surface = paint.skin_3x6x3; }
+      }
+      bone head {
+        cube face { at = (-3u, 9u, -12u); size = (6u, 6u, 5u); surface = paint.skin_6x6x5; }
+        cube cap { at = (-3u, 15u, -11u); size = (6u, 2u, 4u); surface = paint.fleece_6x2x4; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; crowd = true; crowd_fps = 15; }
+  motion idle : SheepRig {
+    duration = 2.0s; fps = 15; loop = loop;
+    track head.rotation { key 0s = (0deg,0deg,0deg) linear; key 1.0s = (6deg,0deg,0deg) linear; key 2.0s = (0deg,0deg,0deg) linear; }
+  }
+  motion walk : SheepRig {
+    duration = 1.0s; fps = 15; loop = loop;
+    track root.rotation { key 0s = (0deg,0deg,2deg) linear; key 0.5s = (0deg,0deg,-2deg) linear; key 1.0s = (0deg,0deg,2deg) linear; }
+  }
+  motion peck : SheepRig {
+    duration = 2.4s; fps = 15; loop = loop;
+    track head.rotation { key 0s = (0deg,0deg,0deg) linear; key 0.8s = (38deg,0deg,0deg) linear; key 1.8s = (38deg,0deg,0deg) linear; key 2.4s = (0deg,0deg,0deg) linear; }
+  }
+  motions = [idle, walk, peck];
+  skeleton = SheepSkel;
+  use shape : SheepBody { beast = SheepRig; paint = SheepPaint; }
+}

@@ -1,0 +1,30 @@
+ashfox 1
+// Paving for path.surface and plaza.surface. Weight is the share in the middle, edge at the border.
+module paths {
+  import "std/world/surface/terrain" as natural;
+  import "std/world/surface/structure" as masonry;
+  import "std/structure/block/solids" as solids;
+
+  // A country lane: trodden dirt with gravel and a few stones, grass growing in from the sides.
+  export surface country_lane {
+    patch = 2b;
+    layer dirt { block = natural.DirtPathSurface; weight = 8; edge = 2; }
+    layer gravel { block = solids.block_gravel; weight = 3; edge = 2; }
+    layer stones { block = natural.RiverbedPebbleSurface; weight = 1; edge = 1; }
+    layer grass { block = natural.GrassTopSurface; weight = 0; edge = 6; }
+  }
+  // A paved town street: cobbles with flagstone repairs and a mossy gutter.
+  export surface paved_street {
+    patch = 2b;
+    layer cobble { block = natural.CobbleRoadSurface; weight = 8; edge = 5; }
+    layer flag { block = masonry.ArchFlagstoneSurface; weight = 2; edge = 0; }
+    layer moss { block = solids.block_mossy_cobblestone; weight = 0; edge = 2; }
+  }
+  // A stone quay: large flags with a dressed stone rim at the water.
+  export surface stone_quay {
+    patch = 2b;
+    layer flag { block = masonry.ArchFlagstoneSurface; weight = 7; edge = 1; }
+    layer setts { block = natural.CobbleRoadSurface; weight = 2; edge = 0; }
+    layer rim { block = solids.block_stone_bricks; weight = 0; edge = 7; }
+  }
+}

@@ -1,0 +1,49 @@
+ashfox 1
+// A few meadow flowers on short stalks for one cell.
+model meadow_flowers {
+  traits { tags = [flora, flower]; }
+  resource PosyRig : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton PosySkel : PosyRig { bind root { parent_origin = (0u, 0u, 0u); } }
+  style stalk { fill = leaf; grain = soft; roughness = 0.86; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  style gold { fill = amber; grain = soft; roughness = 0.7; surface_role = prop_fabric; pattern ao { strength = 0.2; radius = 1u; } }
+  style snow { fill = white; grain = soft; roughness = 0.7; surface_role = prop_fabric; pattern ao { strength = 0.2; radius = 1u; } }
+  style rose { fill = red; grain = soft; roughness = 0.7; surface_role = prop_fabric; pattern ao { strength = 0.2; radius = 1u; } }
+  surface PosyPaint {
+    material opaque { edge_wear = 0; }
+    texture petals {
+      density = 2; background = leaf; background_alpha = 255;
+      palette {
+        leaf = ramp(#5f7a46, warm);
+        amber = ramp(#e0b13c, warm);
+        white = ramp(#ece9dc, warm);
+        red = ramp(#c2503f, warm);
+      }
+      chart stalk_8x1x6 : stalk {}
+      chart stalk_1x4x1 : stalk {}
+      chart stalk_1x5x1 : stalk {}
+      chart stalk_1x3x1 : stalk {}
+      chart gold_3x2x3 : gold {}
+      chart snow_3x2x3 : snow {}
+      chart rose_3x2x3 : rose {}
+    }
+  }
+  component Posy {
+    requires rig frame : PosyRig;
+    requires surface paint : PosyPaint;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube leaves { at = (-4u, 0u, -3u); size = (8u, 1u, 6u); surface = paint.stalk_8x1x6; }
+        cube stem_a { at = (-4u, 1u, -2u); size = (1u, 4u, 1u); surface = paint.stalk_1x4x1; }
+        cube stem_b { at = (2u, 1u, -3u); size = (1u, 5u, 1u); surface = paint.stalk_1x5x1; }
+        cube stem_c { at = (0u, 1u, 2u); size = (1u, 3u, 1u); surface = paint.stalk_1x3x1; }
+        cube head_a { at = (-5u, 5u, -3u); size = (3u, 2u, 3u); surface = paint.gold_3x2x3; }
+        cube head_b { at = (1u, 6u, -4u); size = (3u, 2u, 3u); surface = paint.snow_3x2x3; }
+        cube head_c { at = (-1u, 4u, 1u); size = (3u, 2u, 3u); surface = paint.rose_3x2x3; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = PosySkel;
+  use bunch : Posy { frame = PosyRig; paint = PosyPaint; }
+}

@@ -1,0 +1,24 @@
+ashfox 1
+// Skies for world look: the sun, fog and clouds of one time of day.
+module skies {
+  export look clear_day {
+    preset = sunlit_voxel; sun_elevation = 44deg; sun_azimuth = 210deg;
+    clouds { altitude = 200; coverage = 0.34; }
+  }
+  export look golden_evening {
+    preset = golden_hour; sun_elevation = 14deg; sun_azimuth = 235deg;
+    clouds { altitude = 190; coverage = 0.4; }
+  }
+  export look lantern_night {
+    preset = moonlit_lantern;
+    clouds { altitude = 200; coverage = 0.3; }
+  }
+  export look grey_weather {
+    preset = overcast_moody;
+    clouds { altitude = 150; coverage = 0.82; }
+  }
+  export look city_noon {
+    preset = modern_daylight; sun_elevation = 58deg;
+    clouds { altitude = 240; coverage = 0.28; }
+  }
+}
