@@ -22,10 +22,14 @@ use ashfox_bevy_look::AshfoxWaterMaterial;
 use bevy::app::{App, Plugin, Update};
 use bevy::asset::Assets;
 use bevy::ecs::schedule::IntoScheduleConfigs;
-use bevy::pbr::{MaterialPlugin, MeshMaterial3d};
+use bevy::ecs::system::{Res, ResMut};
+use bevy::pbr::{MaterialPlugin, MeshMaterial3d, Shadow};
+use bevy::render::batching::gpu_preprocessing::SceneUnpackingBuffers;
 use bevy::render::erased_render_asset::ErasedRenderAssetPlugin;
+use bevy::render::render_phase::ViewBinnedRenderPhases;
 use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::shader::Shader;
+use std::any::TypeId;
 
 pub use look::AshfoxRegionalLook;
 pub(crate) use mesh::TileMeshes as TilePicture;
@@ -63,6 +67,27 @@ pub(crate) fn with_picture(
     Ok(tile)
 }
 
+/// Repair of Bevy 0.20.1. A shadow-mapped point light that is hidden or culled keeps its six face
+/// views, without a Shadow phase (bevy_pbr `render/light.rs:482`). Their last unpacking jobs are
+/// not cleared (bevy_render `batching/gpu_preprocessing.rs:2861-2865`) and run again over the
+/// buffers of later frames, which draws wrong meshes.
+///
+/// To delete it when Bevy is raised: see whether `write_binned_instance_buffers` then clears the
+/// jobs of a view without the phase, or whether light views go with their extracted light. If so,
+/// `a_lamp_that_is_hidden_leaves_no_unpacking_jobs` passes without this system.
+fn drop_ownerless_shadow_jobs(
+    phases: Res<ViewBinnedRenderPhases<Shadow>>,
+    mut buffers: ResMut<SceneUnpackingBuffers>,
+) {
+    let shadow = TypeId::of::<Shadow>();
+    for (key, jobs) in &mut buffers.view_phase_buffers {
+        if key.phase == shadow && !phases.contains_key(&key.view) {
+            jobs.indexed_unpacking_jobs.clear();
+            jobs.non_indexed_unpacking_jobs.clear();
+        }
+    }
+}
+
 /// Draws the regional world where the app renders.
 pub(crate) struct RegionalDrawPlugin;
 
@@ -77,7 +102,13 @@ impl Plugin for RegionalDrawPlugin {
         let uploads = ready::Uploads::default();
         app.sub_app_mut(RenderApp)
             .insert_resource(uploads.clone())
-            .add_systems(Render, ready::confirm.in_set(RenderSystems::Cleanup));
+            .add_systems(Render, ready::confirm.in_set(RenderSystems::Cleanup))
+            .add_systems(
+                Render,
+                drop_ownerless_shadow_jobs
+                    .after(RenderSystems::PrepareResourcesWritePhaseBuffers)
+                    .before(RenderSystems::PrepareBindGroups),
+            );
         if let Some(mut shaders) = app.world_mut().get_resource_mut::<Assets<Shader>>() {
             let shader = material::terrain_shader();
             let _ = shaders.insert(material::TERRAIN_SHADER.id(), shader);

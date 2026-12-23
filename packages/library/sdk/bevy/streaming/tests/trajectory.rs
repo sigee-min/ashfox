@@ -1,4 +1,4 @@
-//! Headless contract tests for `ashfox-bevy-streaming` (no GPU, window, or renderer).
+//! Headless contract tests for `ashfox-bevy-streaming` (no window; only the ignored ones need a GPU).
 
 use bevy::asset::io::{AssetSourceBuilder, AssetSourceId, memory::*};
 use bevy::asset::{AssetApp, AssetPlugin, AssetServer, Assets};
@@ -645,4 +645,74 @@ fn regional_vectors_take_memory_in_one_order() {
             assert_eq!(serde_json::json!(uploads), case["uploads"]);
         }
     }
+}
+
+/// Needs a GPU: `cargo test --features render -- --ignored`.
+#[cfg(feature = "render")]
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn a_lamp_that_is_hidden_leaves_no_unpacking_jobs() {
+    use bevy::pbr::Shadow;
+    use bevy::prelude::*;
+    use bevy::render::batching::gpu_preprocessing::SceneUnpackingBuffers;
+    use bevy::render::render_phase::ViewBinnedRenderPhases;
+    use bevy::render::{RenderApp, pipelined_rendering::PipelinedRenderingPlugin};
+    let mut app = App::new();
+    let window = WindowPlugin {
+        primary_window: None,
+        exit_condition: bevy::window::ExitCondition::DontExit,
+        ..Default::default()
+    };
+    let bevy = DefaultPlugins
+        .set(window)
+        .disable::<PipelinedRenderingPlugin>();
+    app.add_plugins((bevy, ashfox_bevy_streaming::regional::AshfoxRegionalPlugin));
+    app.finish();
+    app.cleanup();
+    let world = app.world_mut();
+    let size = bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb;
+    let target = Image::new_target_texture(64, 64, size, None);
+    let target = world.resource_mut::<Assets<Image>>().add(target);
+    let aim = Transform::from_xyz(4., 4., 8.).looking_at(Vec3::ZERO, Vec3::Y);
+    let target = bevy::camera::RenderTarget::Image(target.into());
+    world.spawn((Camera3d::default(), target, aim));
+    let mesh = world.resource_mut::<Assets<Mesh>>().add(Cuboid::default());
+    let surface = world.resource_mut::<Assets<StandardMaterial>>();
+    let surface = surface.into_inner().add(StandardMaterial::default());
+    world.spawn((Mesh3d(mesh), MeshMaterial3d(surface)));
+    let light = PointLight {
+        shadow_maps_enabled: true,
+        ..Default::default()
+    };
+    let lamp = world.spawn((light, Transform::from_xyz(2., 2., 2.))).id();
+    // Views and jobs of the Shadow phase: of views that have the phase, then of views without it.
+    let held = |app: &App| {
+        let render = app.sub_app(RenderApp).world();
+        let phases = render.resource::<ViewBinnedRenderPhases<Shadow>>();
+        let buffers = &render
+            .resource::<SceneUnpackingBuffers>()
+            .view_phase_buffers;
+        let mut counts = [(0, 0); 2];
+        let shadow = std::any::TypeId::of::<Shadow>();
+        for (key, jobs) in buffers.iter().filter(|(key, _)| key.phase == shadow) {
+            let side = &mut counts[usize::from(!phases.contains_key(&key.view))];
+            side.0 += 1;
+            side.1 += jobs.indexed_unpacking_jobs.len() + jobs.non_indexed_unpacking_jobs.len();
+        }
+        counts
+    };
+    for _ in 0..600 {
+        app.update();
+        if held(&app)[0].1 > 0 {
+            break;
+        }
+    }
+    assert!(held(&app)[0].1 > 0, "the lamp casts");
+    *app.world_mut().get_mut::<Visibility>(lamp).unwrap() = Visibility::Hidden;
+    tick(&mut app, 3);
+    assert_eq!(
+        held(&app),
+        [(0, 0), (6, 0)],
+        "six face views stay, without jobs"
+    );
 }
