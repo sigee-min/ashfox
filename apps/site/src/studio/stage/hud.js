@@ -1,6 +1,6 @@
 export const createHudState = () => ({
   wireframe: false,
-  grid: true,
+  grid: false,
   autoRotate: false,
   backdrop: 'obsidian',
   playing: true,
@@ -11,70 +11,55 @@ export const createHudState = () => ({
   clips: [],
   activeClip: null,
   progress: 0,
+  time: 0,
+  duration: 0,
   cameraMode: 'orbit',
-  flySpeed: 1.0,
+  flySpeed: 1,
   pointerLocked: false,
 });
 
-export const syncHudControls = (els, hud, { copy }, patch) => {
+const syncOptions = (select, values, label) => {
+  const signature = values.join();
+  if (select.dataset.options === signature) return;
+  select.dataset.options = signature;
+  select.replaceChildren(...values.map((value) => new Option(label(value), value)));
+};
+
+export const playLabel = (playing, copy) =>
+  playing ? `❚❚ ${copy.motionPause}` : `▶ ${copy.motionPlay}`;
+
+export const syncHudControls = (els, hud, copy, patch) => {
   // A viewer snapshot replaces every HUD field; an explicit partial update retains the rest.
   for (const key of Object.keys(hud)) {
     if (Object.hasOwn(patch, key) && patch[key] !== undefined) hud[key] = patch[key];
   }
-  els.wireframeBtn?.setAttribute('aria-pressed', String(hud.wireframe));
-  els.gridBtn?.setAttribute('aria-pressed', String(hud.grid));
-  els.rotateBtn?.setAttribute('aria-pressed', String(hud.autoRotate));
-  if (els.rotateBtn) els.rotateBtn.disabled = hud.cameraMode === 'fly';
-  for (const btn of els.camModeBtns)
-    btn.setAttribute('aria-pressed', String(btn.dataset.hudCamMode === hud.cameraMode));
-  if (els.spectatorHud) els.spectatorHud.hidden = hud.cameraMode !== 'fly';
-  if (els.spectatorLockHint) els.spectatorLockHint.hidden = hud.pointerLocked;
-  if (els.spectatorSpeedEl) els.spectatorSpeedEl.textContent = `${hud.flySpeed.toFixed(1)}x`;
-  for (const btn of els.backdropBtns)
-    btn.setAttribute('aria-pressed', String(btn.dataset.hudBackdrop === hud.backdrop));
-  if (els.stage3d) els.stage3d.dataset.viewerBackdrop = hud.backdrop;
-  const lods = hud.availableLods;
-  if (els.lodWrap) els.lodWrap.hidden = lods.length === 0;
-  for (const btn of els.lodBtns) {
-    const mode = btn.dataset.hudLod;
-    btn.hidden = mode !== 'auto' && !lods.includes(mode);
-    btn.setAttribute('aria-pressed', String(mode === hud.lodMode));
-  }
-  if (els.trisBadge) {
-    els.trisBadge.hidden = !Number.isFinite(hud.triangles) || hud.triangles <= 0;
-    els.trisBadge.textContent = els.trisBadge.hidden
-      ? ''
-      : `${hud.triangles.toLocaleString()} ${copy.hudTris || 'tris'}`;
-  }
-  if (els.motionPlayBtn) {
-    els.motionPlayBtn.setAttribute('aria-pressed', String(hud.playing));
-    els.motionPlayBtn.textContent = hud.playing
-      ? `⏸ ${copy.motionPause || 'Pause'}`
-      : `▶ ${copy.motionPlay || 'Play'}`;
-  }
-  for (const btn of els.speedBtns)
-    btn.setAttribute('aria-pressed', String(Number(btn.dataset.motionSpeed) === hud.speed));
-  for (const btn of els.motionClipsEl?.querySelectorAll('[data-clip-btn]') || [])
-    btn.setAttribute('aria-pressed', String(btn.dataset.clipBtn === hud.activeClip));
-  if (els.scrubInput && document.activeElement !== els.scrubInput) {
-    els.scrubInput.value = String(Math.round(Math.max(0, Math.min(1, hud.progress)) * 1000));
-  }
-};
+  const flying = hud.cameraMode === 'fly';
+  for (const [btn, on] of [
+    [els.wireframeBtn, hud.wireframe],
+    [els.gridBtn, hud.grid],
+    [els.rotateBtn, hud.autoRotate],
+    [els.flyBtn, flying],
+  ])
+    btn.setAttribute('aria-pressed', String(on));
+  els.rotateBtn.disabled = flying;
+  els.backdropSelect.value = hud.backdrop;
 
-export const rebuildMotionClips = (els, clips, hud, activeEntry, onSelectClip) => {
-  if (!els.motionClipsEl) return;
-  els.motionClipsEl.replaceChildren(
-    ...clips.map((clip) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.dataset.clipBtn = clip;
-      btn.textContent = clip.replaceAll('_', ' ');
-      btn.setAttribute('aria-pressed', String(clip === hud.activeClip));
-      btn.addEventListener('click', () => onSelectClip(clip));
-      return btn;
-    }),
-  );
-  const isVfx = activeEntry?.domain === 'vfx';
-  if (els.vfxReplayBtn) els.vfxReplayBtn.hidden = !isVfx;
-  if (els.motionBar) els.motionBar.hidden = clips.length === 0 && !isVfx;
+  els.lodSelect.parentElement.hidden = hud.availableLods.length < 2;
+  for (const option of els.lodSelect.options)
+    option.hidden = option.value !== 'auto' && !hud.availableLods.includes(option.value);
+  els.lodSelect.value = hud.lodMode;
+  els.caption.hidden = !(hud.triangles > 0);
+  const triangles = copy.factTriangles.replace('{count}', hud.triangles.toLocaleString('en'));
+  els.caption.textContent = flying ? `${triangles} · ${hud.flySpeed.toFixed(1)}×` : triangles;
+
+  els.motionBar.hidden = hud.clips.length === 0;
+  els.clipSelect.parentElement.hidden = hud.clips.length < 2;
+  syncOptions(els.clipSelect, hud.clips, (clip) => clip.replaceAll('_', ' '));
+  if (hud.activeClip) els.clipSelect.value = hud.activeClip;
+  els.playBtn.setAttribute('aria-pressed', String(hud.playing));
+  els.playBtn.textContent = playLabel(hud.playing, copy);
+  els.speedSelect.value = String(hud.speed);
+  els.timeEl.textContent = `${hud.time.toFixed(1)} / ${hud.duration.toFixed(1)} s`;
+  if (document.activeElement !== els.scrubInput || hud.playing)
+    els.scrubInput.value = String(Math.round(Math.max(0, Math.min(1, hud.progress)) * 1000));
 };

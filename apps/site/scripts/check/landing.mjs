@@ -61,6 +61,13 @@ export const checkLandingAndStudioPages = async ({
     if (!studioHtml.includes(r)) failures.push(`Studio is missing ${r}`);
     if (!koreanStudioHtml.includes(r)) failures.push(`Korean studio is missing ${r}`);
   }
+  for (const html of [studioHtml, koreanStudioHtml]) {
+    const viewerSrc = html.match(/ data-viewer-src="(\/static\/viewer-[a-f0-9]{12}\.js)"/)?.[1];
+    if (!viewerSrc || !(await exists(path.join(outputRoot, viewerSrc))))
+      failures.push('Studio must name the content-hashed viewer in data-viewer-src');
+    if (/<script[^>]+src="\/static\/viewer-/u.test(html))
+      failures.push('Studio must not start the viewer before an asset is opened');
+  }
   const studioJs = studioHtml.match(/<script defer src="(\/static\/studio-[a-f0-9]{12}\.js)"/)?.[1];
   if (!studioJs || !(await exists(path.join(outputRoot, studioJs))))
     failures.push('Missing content-hashed studio.js');

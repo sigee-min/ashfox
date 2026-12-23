@@ -1,29 +1,32 @@
-import { rebuildMotionClips } from './hud.js';
+import { previewHref } from '../previews.js';
 
-export const createStage3dController = (els, hud, syncHud, getActiveEntry, copy) => {
-  const state = { controller: null, ready: false, loadSeq: 0 };
-  let unavailableEl = null;
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+// Flying needs a keyboard and a mouse to look around.
+const canFly = window.matchMedia('(hover: hover) and (pointer: fine)');
+
+export const createStage3dController = (els, hud, syncHud) => {
+  let entry = null;
+  let controller = null;
+  let loadSeq = 0;
   let mountAbort = null;
   let pendingCommands = null;
+  let resting = false;
+  let flyHintSeen = false;
 
-  const setLoading = (visible, progress = 0) => {
-    if (els.loadingEl) els.loadingEl.hidden = !visible;
-    if (els.progressBarEl)
-      els.progressBarEl.style.width = `${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%`;
+  /** One of: 'closed' (picture), 'loading' (picture and progress), 'failed' (picture and Retry), 'ready'. */
+  const setPhase = (phase) => {
+    els.poster.hidden = phase === 'ready';
+    els.loadingEl.hidden = phase !== 'loading';
+    els.errorEl.hidden = els.retryBtn.hidden = phase !== 'failed';
+    els.host3d.hidden = els.bar.hidden = phase === 'failed' || phase === 'closed';
   };
-  const setUnavailable = (visible) => {
-    if (visible && !unavailableEl) {
-      unavailableEl = document.createElement('div');
-      unavailableEl.className = 'studio-loading';
-      unavailableEl.setAttribute('role', 'status');
-      unavailableEl.textContent = copy.viewerUnavailable;
-      els.stage3d.append(unavailableEl);
-    }
-    if (unavailableEl) unavailableEl.hidden = !visible;
-    if (els.host3d) els.host3d.hidden = visible;
+  const setProgress = (ratio) => {
+    const percent = Math.round(Math.max(0, Math.min(1, ratio)) * 100);
+    els.progressBarEl.style.width = `${percent}%`;
+    els.loadingEl.setAttribute('aria-valuenow', percent);
   };
   const dispatch = (method, args, patch) => {
-    if (state.ready && state.controller) state.controller[method](...args);
+    if (controller) controller[method](...args);
     else if (pendingCommands) {
       pendingCommands.push([method, args]);
       if (patch) syncHud(patch);
@@ -31,110 +34,121 @@ export const createStage3dController = (els, hud, syncHud, getActiveEntry, copy)
   };
   const setVal = (method, field, value) => dispatch(method, [value], { [field]: value });
   const invalidate = () => {
-    const seq = ++state.loadSeq;
-    state.controller = null;
-    state.ready = false;
+    loadSeq += 1;
+    controller = null;
     pendingCommands = null;
     mountAbort?.abort();
     mountAbort = null;
-    return seq;
+    els.flyHint.hidden = true;
+    return loadSeq;
   };
-  const selectClip = (clip) =>
-    dispatch('setClip', [clip], { activeClip: clip, playing: true, progress: 0 });
+  // The keys are shown the first time someone flies and leave with the first use.
+  const syncFlyHint = () => {
+    const flying = hud.cameraMode === 'fly';
+    els.flyHint.hidden = !flying || flyHintSeen;
+    if (hud.pointerLocked) dismissFlyHint();
+  };
+  const dismissFlyHint = () => {
+    if (els.flyHint.hidden) return;
+    flyHintSeen = true;
+    els.flyHint.hidden = true;
+  };
+  els.host3d.addEventListener('pointerdown', dismissFlyHint);
+  document.addEventListener('keydown', dismissFlyHint);
 
-  const load = async (entry) => {
-    if (!els.stage3d || !els.host3d) return;
+  /** A one-shot effect ends empty, so it rests at its brightest moment instead. */
+  const rest = () => {
+    resting = true;
+    controller.seekTime(entry.peakTimeSec);
+  };
+  const onState = (next) => {
+    const ended = hud.playing && !next.playing && next.progress >= 1;
+    syncHud(next);
+    syncFlyHint();
+    if (ended && entry.peakTimeSec) rest();
+  };
+
+  const load = async (nextEntry) => {
+    entry = nextEntry;
     const seq = invalidate();
+    const isWorld = entry.domain === 'world';
     mountAbort = new AbortController();
-    els.stage3d.hidden = false;
-    setUnavailable(false);
+    const { signal } = mountAbort;
     pendingCommands = [];
-    const clips = Array.isArray(entry.meta?.clips) ? entry.meta.clips : [];
+    resting = false;
+    const clips = entry.meta.clips ?? [];
     syncHud({
       clips,
       activeClip: clips[0] ?? null,
-      playing: !window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches,
+      playing: !reducedMotion.matches,
       lodMode: 'auto',
-      availableLods: entry.meta?.lods || [],
-      triangles: entry.meta?.triangles ?? 0,
-      grid: entry.domain === 'world' ? false : hud.grid,
-      cameraMode: entry.domain === 'world' ? 'fly' : 'orbit',
+      availableLods: entry.meta.lods ?? [],
+      triangles: entry.meta.triangles ?? 0,
+      cameraMode: isWorld && canFly.matches ? 'fly' : 'orbit',
       pointerLocked: false,
       flySpeed: 1,
       progress: 0,
+      time: 0,
+      duration: 0,
     });
-    rebuildMotionClips(els, clips, hud, getActiveEntry(), selectClip);
-    setLoading(true, 0.15);
-    const mountOpts = {
-      domain: entry.domain,
-      enableZoom: true,
-      cameraMode: hud.cameraMode,
-      wireframe: hud.wireframe,
-      grid: hud.grid,
-      autoRotate: hud.autoRotate,
-      backdrop: hud.backdrop,
-      maxPixelRatio: entry.domain === 'world' ? 1.5 : 2,
-      structures: entry.domain === 'world' ? entry.structures : undefined,
-    };
+    els.flyBtn.hidden = !canFly.matches;
+    setProgress(0);
+    setPhase('loading');
     const initialSpeed = hud.speed;
-    const signal = mountAbort.signal;
     try {
       const result = await window.ashfoxWhenViewer(signal);
-      if (seq !== state.loadSeq || result.status !== 'ready') return;
+      if (seq !== loadSeq || result.status !== 'ready') return;
       const mounted = await result.viewer.mount(els.host3d, entry.outputHref, {
-        ...mountOpts,
+        domain: entry.domain,
+        enableZoom: true,
+        cameraMode: hud.cameraMode,
+        wireframe: hud.wireframe,
+        grid: hud.grid,
+        autoRotate: hud.autoRotate,
+        backdrop: hud.backdrop,
+        maxPixelRatio: isWorld ? 1.5 : 2,
+        structures: isWorld ? entry.structures : undefined,
         signal,
-        onProgress: (ratio) =>
-          seq === state.loadSeq && !signal.aborted && !state.ready && setLoading(true, ratio),
-        onState: (next) => {
-          if (seq !== state.loadSeq || !next || !state.ready) return;
-          const clipsChanged =
-            next.clips !== undefined &&
-            (next.clips.length !== hud.clips.length ||
-              next.clips.some((clip, i) => clip !== hud.clips[i]));
-          syncHud(next);
-          if (clipsChanged) rebuildMotionClips(els, next.clips, hud, getActiveEntry(), selectClip);
-        },
+        onProgress: (ratio) => seq === loadSeq && !controller && setProgress(ratio),
+        onState: (next) => seq === loadSeq && controller && next && onState(next),
       });
-      if (seq === state.loadSeq && mounted) {
-        const pending = pendingCommands;
-        pendingCommands = null;
-        state.controller = mounted;
-        state.ready = true;
-        mounted.setSpeed(initialSpeed);
-        for (const [method, args] of pending) mounted[method](...args);
-      }
+      if (seq !== loadSeq || !mounted) return;
+      const pending = pendingCommands;
+      pendingCommands = null;
+      controller = mounted;
+      mounted.setSpeed(initialSpeed);
+      for (const [method, args] of pending) mounted[method](...args);
+      if (entry.peakTimeSec && !mounted.getState().playing) rest();
+      syncFlyHint();
     } catch {
-      if (seq === state.loadSeq) {
-        state.controller = null;
-        state.ready = false;
-      }
+      if (seq === loadSeq) controller = null;
     } finally {
-      if (seq === state.loadSeq) {
-        if (!state.ready) {
+      if (seq === loadSeq) {
+        if (!controller) {
           pendingCommands = null;
           mountAbort.abort();
-          setUnavailable(true);
         }
-        setLoading(false);
+        setPhase(controller ? 'ready' : 'failed');
       }
     }
   };
 
   return {
-    state,
     load,
-    stop: () => {
-      invalidate();
-      setUnavailable(false);
-      setLoading(false);
+    retry: () => load(entry),
+    showPoster: (nextEntry) => {
+      els.poster.src = previewHref(nextEntry, 'poster');
+      setPhase('closed');
     },
-    setWireframe: (next) => setVal('setWireframe', 'wireframe', Boolean(next)),
-    setGrid: (next) => setVal('setGrid', 'grid', Boolean(next)),
-    setAutoRotate: (next) => setVal('setAutoRotate', 'autoRotate', Boolean(next)),
+    stop: invalidate,
+    setWireframe: (next) => setVal('setWireframe', 'wireframe', next),
+    setGrid: (next) => setVal('setGrid', 'grid', next),
+    setAutoRotate: (next) => setVal('setAutoRotate', 'autoRotate', next),
     setBackdrop: (backdrop) => setVal('setBackdrop', 'backdrop', backdrop),
-    setCameraMode: (mode) =>
-      setVal('setCameraMode', 'cameraMode', mode === 'fly' ? 'fly' : 'orbit'),
+    setFlying: (next) => {
+      setVal('setCameraMode', 'cameraMode', next ? 'fly' : 'orbit');
+      els.host3d.focus({ preventScroll: true });
+    },
     setCameraPreset: (preset) =>
       dispatch(
         'setCameraPreset',
@@ -142,16 +156,21 @@ export const createStage3dController = (els, hud, syncHud, getActiveEntry, copy)
         preset !== 'reset' && hud.cameraMode === 'fly' ? { cameraMode: 'orbit' } : null,
       ),
     setLod: (lod) => setVal('setLod', 'lodMode', lod),
-    toggleFullscreen: () => {
-      if (state.ready && typeof state.controller?.toggleFullscreen === 'function')
-        return void state.controller.toggleFullscreen();
-      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-      else void els.stage3d?.requestFullscreen?.().catch(() => {});
+    selectClip: (clip) =>
+      dispatch('setClip', [clip], {
+        activeClip: clip,
+        playing: true,
+        progress: 0,
+      }),
+    togglePlaying: () => {
+      if (resting) dispatch('replay', [], { playing: true, progress: 0 });
+      else setVal('setPlaying', 'playing', !hud.playing);
+      resting = false;
     },
-    selectClip,
-    setPlaying: (playing) => setVal('setPlaying', 'playing', Boolean(playing)),
-    setSpeed: (speed) => setVal('setSpeed', 'speed', Number(speed)),
-    seek: (norm01) => setVal('seek', 'progress', norm01),
-    replay: () => dispatch('replay', [], { playing: true, progress: 0 }),
+    setSpeed: (speed) => setVal('setSpeed', 'speed', speed),
+    seek: (norm01) => {
+      resting = false;
+      setVal('seek', 'progress', norm01);
+    },
   };
 };
