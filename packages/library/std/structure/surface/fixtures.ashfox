@@ -150,6 +150,30 @@ module fixtures {
     layers = [{ kernel = fbm; scale = 4; octaves = 2; amount = 0.6; }, { kernel = fbm; scale = 8; octaves = 2; amount = 0.4; }];
     roughness = { base = 0.18; from_height = -0.1; };
   }
+  export design block_cyan_stained_glass : surface_texture {
+    size = 32px; seed = 397; relief = 0.005;
+    ramp = [#4f9ea6, #69b8bf, #86d1d6];
+    layers = [{ kernel = fbm; scale = 4; octaves = 2; amount = 0.6; }, { kernel = fbm; scale = 8; octaves = 2; amount = 0.4; }];
+    roughness = { base = 0.18; from_height = -0.12; };
+  }
+  export design block_light_blue_stained_glass : surface_texture {
+    size = 32px; seed = 398; relief = 0.005;
+    ramp = [#6f92c6, #89ade0, #a6c8f4];
+    layers = [{ kernel = fbm; scale = 4; octaves = 2; amount = 0.6; }, { kernel = fbm; scale = 8; octaves = 2; amount = 0.4; }];
+    roughness = { base = 0.18; from_height = -0.12; };
+  }
+  export design block_light_gray_stained_glass : surface_texture {
+    size = 32px; seed = 399; relief = 0.005;
+    ramp = [#70737a, #878a90, #a0a3a8];
+    layers = [{ kernel = fbm; scale = 4; octaves = 2; amount = 0.6; }, { kernel = fbm; scale = 8; octaves = 2; amount = 0.4; }];
+    roughness = { base = 0.18; from_height = -0.12; };
+  }
+  export design block_yellow_stained_glass : surface_texture {
+    size = 32px; seed = 400; relief = 0.005;
+    ramp = [#c0a13a, #dabc50, #f1d56c];
+    layers = [{ kernel = fbm; scale = 4; octaves = 2; amount = 0.6; }, { kernel = fbm; scale = 8; octaves = 2; amount = 0.4; }];
+    roughness = { base = 0.18; from_height = -0.12; };
+  }
   export design block_emissive_glass : surface_texture {
     contrast = 1; size = 32px; seed = 394; relief = 0.0075; metallic = 0.283;
     ramp = [#81abaf, #95bfc3, #a9d3d7];
