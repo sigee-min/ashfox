@@ -27,7 +27,7 @@ export interface VfxTextureSource {
 export type VfxTextureLookup = (ref: string, owner: string) => VfxTextureSource | 'deferred' | null;
 
 /** Where a use of a texture was written. */
-export interface VfxTextureSite {
+interface VfxTextureSite {
   readonly ref: string;
   readonly span: SourceSpan;
   readonly stmt?: AshfoxNamedBlock;
@@ -137,7 +137,7 @@ const lowerCall = (expr: Extract<AshfoxExpr, { kind: 'call' }>, s: Lowering): Vf
     const names = Object.keys(VFX_SAMPLE_OPS).filter((name) => /^[a-z]/.test(name));
     failVfx(s.file, expr.span, 'texture operation', expr.callee, [...names, 'select', 'mix']);
   }
-  const arity = select ? 3 : VFX_SAMPLE_OPS[expr.callee]!.length;
+  const arity = select ? 3 : VFX_SAMPLE_OPS[expr.callee]!.length - 2;
   if (args.length !== arity) {
     failVfx(s.file, expr.span, `${arity} operands for ${expr.callee}`, String(args.length));
   }
