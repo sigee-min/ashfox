@@ -3,7 +3,8 @@ import type { WorldBlockIntent } from '../../../project/world/intent';
 import type { WorldActorBehaviour } from '../../../project/world/intent';
 import type { CardinalDir } from '../access';
 import type { Bounds2 } from '../frontage';
-import { turned, type ObjectSize } from './measure';
+import { berthLevel, hullOf, type Spot } from './berths';
+import { turned, type Hull, type ObjectSize } from './measure';
 import { RESERVED, surfaceAt, waterSide, type Reservations } from './reserve';
 import type { PlacedObject, Support } from './types';
 
@@ -15,17 +16,15 @@ export interface PopulateItem {
   readonly behaviour?: WorldActorBehaviour;
   /** Set for a design that flies: free height under it. */
   readonly flightTicks?: number;
-}
-
-export interface Spot {
-  readonly x: number;
-  readonly z: number;
-  readonly facing: CardinalDir;
+  /** Set for a floating thing and a span: its hull in each of the four turns. */
+  readonly hulls?: readonly Hull[];
 }
 
 const NEVER_UNDER_A_CROWN = RESERVED.house | RESERVED.walk | RESERVED.sight | RESERVED.taken;
 
-const boxAt = (size: ObjectSize, x: number, z: number): Bounds2 => ({
+type Sides = Pick<ObjectSize, 'sizeX' | 'sizeZ'>;
+
+const boxAt = (size: Sides, x: number, z: number): Bounds2 => ({
   minX: x,
   minZ: z,
   maxX: x + size.sizeX - 1,
@@ -43,10 +42,26 @@ export const beside = (item: PopulateItem, x: number, z: number, away: CardinalD
   };
 };
 
+/** The record of an item with its footprint from a spot on, at height `y`. */
+const placed = (item: PopulateItem, spot: Spot, y: number, size: Sides): PlacedObject => {
+  const { x, z, facing } = spot;
+  return {
+    id: `${item.block.symbol}:${x}:${z}`,
+    kind: item.kind,
+    blockSymbol: item.block.symbol,
+    packId: item.block.use.id,
+    origin: { x, z, y },
+    facing,
+    footprint: boxAt(size, x, z),
+    heightTicks: item.size.heightTicks,
+    behaviour: item.behaviour,
+  };
+};
+
 /**
  * The object at a spot if it may stand there: every cell of its footprint free for its support
- * and on one level, deep enough if it floats, and its crown clear of houses, walks and doors.
- * `open` names the claims that it may share.
+ * and on one level, and its crown clear of houses, walks and doors. `open` names the claims that
+ * it may share. What floats or spans the bank is checked by its hull instead.
  */
 export const objectAt = (
   reserved: Reservations,
@@ -54,34 +69,27 @@ export const objectAt = (
   spot: Spot,
   open: number,
 ): PlacedObject | null => {
-  const size = turned(item.size, spot.facing);
-  const { x, z } = spot;
+  const { x, z, facing } = spot;
+  if (item.hulls) {
+    const level = berthLevel(reserved, item.hulls, item.support, spot);
+    if (level === null) return null;
+    return { ...placed(item, spot, level, hullOf(item.hulls, facing)), waterline: true };
+  }
+  const size = turned(item.size, facing);
   const y = surfaceAt(reserved, x, z, item.support, open);
   if (y === null) return null;
-  const { heightTicks } = reserved.ground.grid;
   for (let dz = -size.crown; dz < size.sizeZ + size.crown; dz += 1) {
     for (let dx = -size.crown; dx < size.sizeX + size.crown; dx += 1) {
       const at = reserved.index(x + dx, z + dz);
       if (size.crown > 0 && at >= 0 && reserved.mask[at]! & NEVER_UNDER_A_CROWN) return null;
       if (dx < 0 || dx >= size.sizeX || dz < 0 || dz >= size.sizeZ) continue;
       if (surfaceAt(reserved, x + dx, z + dz, item.support, open) !== y) return null;
-      if (item.support === 'water' && y - heightTicks[at]! < size.draftTicks) return null;
     }
   }
-  const footprint = boxAt(size, x, z);
-  const side = item.support === 'shore' ? waterSide(reserved, footprint) : spot.facing;
-  if (!side) return null;
-  return {
-    id: `${item.block.symbol}:${x}:${z}`,
-    kind: item.kind,
-    blockSymbol: item.block.symbol,
-    packId: item.block.use.id,
-    origin: { x, z, y },
-    facing: side,
-    footprint,
-    heightTicks: size.heightTicks,
-    behaviour: item.behaviour,
-  };
+  const object = placed(item, spot, y, size);
+  if (item.support !== 'shore') return object;
+  const side = waterSide(reserved, object.footprint);
+  return side && { ...object, facing: side };
 };
 
 export const take = (reserved: Reservations, object: PlacedObject): PlacedObject => {

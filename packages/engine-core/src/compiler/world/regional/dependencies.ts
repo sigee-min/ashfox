@@ -1,14 +1,14 @@
 /**
  * What a world entry reaches, from sources only; no layout runs. Every file follows its imports,
  * and a pack file also the sources of all its exports, unplaced ones included. A change inside
- * changes the digest; a change anywhere else does not.
+ * changes the digest; a change anywhere else, or to a preview of the entry, does not.
  */
 import { compareText } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../../canonicalJson';
 import { resolveWorkspaceImport } from '../../../project/directory/closure';
 import type { DirectoryWorkspace } from '../../../project/directory/contract';
 import { extractSourceImports } from '../../../project/stdlib/resolve';
-import type { WorldIntent } from '../../../project/world/intent';
+import { worldGeometrySource, type WorldIntent } from '../../../project/world/intent';
 import { sha256Digest } from '../../../provenance/digest';
 import { RegionalFailure, type RegionalPack } from './types';
 
@@ -37,7 +37,8 @@ export const collectWorldDependencies = (input: DependencyInput): WorldDependenc
       const message = `"${owner}" needs "${path}", which is missing.`;
       throw new RegionalFailure({ code: 'world.missing-source', message, span: intent.span });
     }
-    hashes.set(path, sha256Digest(source));
+    const entry = path === intent.sourcePath;
+    hashes.set(path, sha256Digest(entry ? worldGeometrySource(source) : source));
     // Read from the tokens: every kind of file declares its imports the same way.
     for (const specifier of extractSourceImports(source)) {
       const next = resolveWorkspaceImport(packages, path, specifier, true);

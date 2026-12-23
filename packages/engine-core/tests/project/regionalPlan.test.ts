@@ -25,7 +25,7 @@ put('a/kiln.ashfox', kiln.replace('floor ground {', cellar));
 const walled = 'set { at = (8b, 1b, 11b); block = highlight; } set {';
 put('a/walled.ashfox', kiln.replace('set {', walled));
 put('a/quay/quay.ashfox', showcase('module/quay/quay'));
-for (const name of ['gull', 'post', 'spare', 'aside'])
+for (const name of ['gull', 'post', 'spare', 'aside', 'pier'])
   put(`a/${name}.ashfox`, `ashfox 1 model ${name} {}`);
 put(
   'a/kit.ashfox',
@@ -33,13 +33,16 @@ put(
   import "std/structure/block/solids" as solids;
   import "./gull.ashfox" as gull;
   import "std/world/surface/terrain" as ground;
-  export terrain coast { base = 7m; relief = 10m; sea = 4m; top = ground.GrassTopSurface;
+  export terrain coast { base = 7m; relief = 10m; sea = 4m; top = sward; rock = sward;
+    soil_depth = 1m; rock_slope = 0.4; shore_width = 3b;
     landform bay { kind = basin; at = (90m, 0m); radius = 100m; delta = 16m; } }
+  export surface sward { layer a { block = ground.GrassTopSurface; weight = 1; }
+    decoration { use = post; density = 1; } }
   export surface paving {
     layer cobble { block = solids.block_cobblestone; weight = 6; edge = 1; }
     layer gravel { block = solids.block_gravel; weight = 1; edge = 6; } }
   export structure unit = "./inn.ashfox"; export structure hall = "./kiln.ashfox";
-  export structure walled = "./walled.ashfox";
+  export structure walled = "./walled.ashfox"; export prop pier = "./pier.ashfox";
   export prop post = "./post.ashfox"; export prop spare = "./spare.ashfox";
   export design gulls : animal {
     model = gull; habitat = sea; herd = 3; dwell = 2; speed = 1; flight_clearance = 4b; } }`,
@@ -51,7 +54,13 @@ const load = (path: string) => wi.readWorldPack(read(path)!, path, { read, solve
 put('a/more.ashfox', 'ashfox 1 module more { export structure unit = "./kiln.ashfox"; }');
 const packs = [load('a/kit.ashfox'), load('a/more.ashfox')];
 const modules = packs.map((pack) => pack.module);
-const post = { size: [1, 2, 1], originY: 0, voxels: new Uint16Array([1, 1]), states: [] };
+const sizes: Record<string, number[]> = { spare: [3, 2, 3, -1], pier: [3, 3, 8, -2] };
+const grid = ([w = 1, h = 2, d = 1, originY = 0]: number[]) =>
+  ({ size: [w, h, d], originY, voxels: new Uint16Array(w * h * d).fill(1), states: [] }) as never;
+const cellsOf = ({ minX, minZ, maxX, maxZ }: regional.PlacedObject['footprint'], r = 0) =>
+  [...Array(maxX - minX + 1 + 2 * r).keys()].flatMap((x) =>
+    [...Array(maxZ - minZ + 1 + 2 * r).keys()].map((z) => [x + minX - r, z + minZ - r] as const),
+  );
 
 const inputOf = (seed: number, blocks: string): regional.RegionalInput => {
   const source = `ashfox 1 world w {
@@ -63,15 +72,21 @@ const inputOf = (seed: number, blocks: string): regional.RegionalInput => {
   const { draft } = wi.parseWorldIntent(source, 'a/world.ashfox');
   const { intent, diagnostics } = wi.resolveWorldIntent(draft!, modules);
   assert.ok(intent, JSON.stringify(diagnostics));
-  return { intent, packs, objectOf: () => post as unknown as regional.ObjectSource };
+  return { intent, packs, objectOf: (path: string) => grid(sizes[path.slice(2, -7)] ?? []) };
 };
 
 const TOWN = `place homes { in = core; use = [k.unit, k.hall]; count = 5; front = main; }
   place wharf { in = core; use = k.unit; count = 1; support = shore; }
   place other { in = core; use = m.unit; count = 1; }
   populate lamps { along = main; use = k.post; spacing = 10b; }
-  populate buoys { in = core; use = k.post; count = 4; support = water; }
-  populate birds { in = core; use = k.gulls; count = 7; }`;
+  populate buoys { in = core; use = k.spare; count = 4; support = water; }
+  populate birds { in = core; use = k.gulls; count = 7; }
+  populate flags { along = main; use = k.post; count = 3; }
+  populate piers { in = core; use = k.pier; count = 2; support = shore; }
+  zone w { on = ground; scale = small; density = 0.4; size = (56b, 56b); at = (-55b, 40b);
+    frame = terrain; }
+  plaza a { in = w; size = (5b, 5b); at = (-18b,-8b); frame = zone; links = [b]; surface=k.paving; }
+  plaza b { in = w; size = (5b, 5b); at = (18b, 8b); frame = zone; surface = k.paving; }`;
 
 const check = (input: regional.RegionalInput, plan: regional.RegionalPlan): void => {
   const tiles = [...regional.iterateRegionalTiles(plan)];
@@ -83,6 +98,7 @@ const check = (input: regional.RegionalInput, plan: regional.RegionalPlan): void
   const ground = new Map(tiles.flatMap((t) => t.ground).map((c) => [`${c.x},${c.z}`, c]));
   assert.equal(ground.size, plan.zones.flatMap((zone) => zone.ground).length);
   assert.ok([...ground.values()].some((cell) => cell.paving === 'kit.paving' && cell.material));
+  assert.ok([...ground.values()].every((cell) => cell.paving || cell.surface !== 'street'));
   assert.equal(new Set(houses.map(({ id }) => id)).size, houses.length);
   for (const block of input.intent.places) {
     const own = houses.filter((house) => house.blockSymbol === block.symbol);
@@ -90,13 +106,12 @@ const check = (input: regional.RegionalInput, plan: regional.RegionalPlan): void
     assert.equal(own.map((h) => h.packId).join(), wanted.map((w) => w.id).join(), block.name);
   }
   const taken = new Set<string>();
-  for (const { id, footprint } of [...houses, ...things]) {
-    for (let x = footprint.minX; x <= footprint.maxX; x += 1)
-      for (let z = footprint.minZ; z <= footprint.maxZ; z += 1) {
-        assert.ok(!taken.has(`${x},${z}`), `${id} overlaps`);
-        taken.add(`${x},${z}`);
-      }
-  }
+  for (const { id, footprint } of [...houses, ...things])
+    for (const cell of cellsOf(footprint).map(String)) {
+      assert.ok(!taken.has(cell), `${id} overlaps`);
+      taken.add(cell);
+    }
+  for (const cell of houses.flatMap((house) => cellsOf(house.lot))) taken.add(String(cell));
   for (const { id, door } of houses) {
     const open = [door!.threshold];
     const seen = new Set<string>();
@@ -124,6 +139,27 @@ const check = (input: regional.RegionalInput, plan: regional.RegionalPlan): void
     assert.ok(Math.min(...gaps) < 24, id);
   }
   assert.equal(things.length, plan.zones.flatMap((zone) => zone.objects).length);
+  assert.equal(things.filter((thing) => thing.id.includes('flags')).length, 3);
+  const wet = new Set<string>();
+  for (const { terrain: t, columns, decorations } of tiles) {
+    const small = new Set(decorations.flatMap((group) => [...group.cells]));
+    columns.role.forEach((role, at) => {
+      const key = String([t.minX + (at % t.tileBlocks), t.minZ + Math.floor(at / t.tileBlocks)]);
+      if (t.waterKind[at]) wet.add(key);
+      let near = t.waterKind[at] ? 'bed' : 'shore';
+      if (t.waterDistance[at]! > 3) near = t.slope[at]! >= 0.8 ? 'rock' : 'top';
+      assert.equal(regional.GROUND_ROLES[role], ground.has(key) ? 'built' : near, key);
+      assert.equal(small.has(at), !taken.has(key) && !ground.has(key) && !t.waterKind[at], key);
+    });
+  }
+  for (const { id, footprint, facing } of things.filter((thing) => thing.waterline)) {
+    const own = new Set(cellsOf(footprint).map(String));
+    for (const [x, z] of cellsOf(footprint, id.includes('pier') ? 0 : 1)) {
+      const back = String([x - facing.dx, z - facing.dz]);
+      const joined = own.has(back) || !wet.has(`${x},${z}`) || !wet.has(back);
+      assert.ok(id.includes('pier') ? joined : wet.has(`${x},${z}`), `${id} at ${x},${z}`);
+    }
+  }
 };
 
 const point = (at: string) => ({ x: +at.split(',')[0]!, z: +at.split(',')[1]! });
@@ -182,11 +218,15 @@ const run = async (): Promise<void> => {
       assert.ok(Math.abs(hits / 72000 - share) < 0.04, `${id} at ${across}: ${hits}`);
     }
   }
+  const wide = regional.planRegionalWorld({ ...inputOf(1, ''), objectOf: () => grid([3, 1, 1]) });
+  assert.equal(wide.ok || wide.error.code, 'world.decoration-too-large');
   const entry = { ...inputOf(1, TOWN), packages: [], readSource: read };
   const digest = () => regional.collectWorldDependencies(entry).digest;
   const before = digest();
   put('a/aside.ashfox', 'ashfox 1 model aside { }');
   assert.equal(digest(), before, 'an unrelated file changed the digest');
+  put('a/world.ashfox', read('a/world.ashfox')!.replace(/}$/, 'preview a { camera = top; } }'));
+  assert.equal(digest(), before, 'a preview changed the digest');
   for (const path of ['a/spare.ashfox', 'a/quay/quay.ashfox']) {
     const source = read(path)!;
     put(path, `${source}\n`);

@@ -1,8 +1,10 @@
 /**
  * The ground cells of a zone, one per column, and their paving. A walk over a shoulder replaces
  * it; a street stays as it is. Where routes overlap, one of them decides both the paving and how
- * far across a cell lies. Crossings, bridges and walks keep their own material.
+ * far across a cell lies. Crossings, bridges and walks keep their own material. A street that a
+ * link adds takes the surface of the block that declares the link, else that of its other end.
  */
+import { compareText } from '@ashfox/internal-contracts';
 import type { WorldBlockIntent } from '../../../project/world/intent';
 import { contentOf } from './lookup';
 import type { LotPlan } from './lots';
@@ -12,10 +14,26 @@ import type { GroundCell, RegionalInput } from './types';
 type Path = WorldBlockIntent<'path'>;
 type Plaza = WorldBlockIntent<'plaza'>;
 
+/** Adds the mix of each link under the route ID that frontage gives its street. */
+const withLinks = (
+  mixes: Map<string, SurfaceMix>,
+  blocks: readonly (Path | Plaza)[],
+): ReadonlyMap<string, SurfaceMix> => {
+  for (const [at, a] of blocks.entries()) {
+    for (const b of blocks.slice(at + 1)) {
+      // A plaza without `at` is joined to the main path by itself, so it goes first.
+      const back = b.links?.includes(a.symbol) && !a.links?.includes(b.symbol);
+      const mix = mixes.get(back ? b.symbol : a.symbol) ?? mixes.get(back ? a.symbol : b.symbol);
+      if (mix) mixes.set(`link:${[a.symbol, b.symbol].sort(compareText).join(':')}`, mix);
+    }
+  }
+  return mixes;
+};
+
 const mixesOf = (
   input: RegionalInput,
   blocks: readonly (Path | Plaza)[],
-): ReadonlyMap<string, SurfaceMix> =>
+): Map<string, SurfaceMix> =>
   new Map(
     blocks.flatMap((block) => {
       if (!block.surface) return [];
@@ -31,7 +49,7 @@ export const groundCells = (
   plazas: readonly Plaza[],
   lots: LotPlan,
 ): GroundCell[] => {
-  const mixes = mixesOf(input, [...paths, ...plazas]);
+  const mixes = withLinks(mixesOf(input, [...paths, ...plazas]), [...plazas, ...paths]);
   const across = acrossOf(lots.frontage.publicCells, lots.frontage.edges);
   const paved = (cell: GroundCell, route: string, share: number): GroundCell => {
     const mix = mixes.get(route);
