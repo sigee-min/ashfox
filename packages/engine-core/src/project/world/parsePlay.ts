@@ -11,7 +11,6 @@ import {
 import { splitBlockSubBlocks } from './parseExtra';
 import {
   readWorldBlock,
-  failWorld,
   readCoord2Or3,
   readEnum,
   readIdent,
@@ -22,6 +21,7 @@ import {
   readWorldHeight,
   readVec2,
 } from './parseSpec';
+import { failWorld } from './failure';
 
 const LANDMARK_HEIGHTS: Readonly<Record<WorldLandmarkKind, number>> = {
   spire_ruin: 24,

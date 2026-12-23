@@ -3,7 +3,7 @@ import { resolveSettings, type AshfoxSettingsOverride } from '../../../../settin
 import type { CompiledGltf } from '../contract';
 import type { GltfMaterial } from '../contract';
 
-import { decodeDraftSurface } from './worldTerrainAo';
+import { decodeDraftSurface } from './worldVolumeAo';
 import { sourceTable, buildSurfaceRegistry, type SurfaceRegistry } from './surfaceRegistry';
 
 type Channel = {

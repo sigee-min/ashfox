@@ -26,7 +26,6 @@ import {
   singleModuleRecords,
   type RecordRegistry,
 } from '../../project/stdlib/records';
-import type { WorldSourceUnit } from '../../project/world/contract';
 import { presetLabel } from '../look/resolve';
 
 export interface CameraResolver {
@@ -39,6 +38,12 @@ export interface CameraResolver {
 }
 
 type PreviewCamera = Readonly<{ name: string; camera: ResolvedCamera }>;
+
+/** The authored camera fields of a world. */
+interface WorldViewSource {
+  readonly previews: readonly RawDeclaredPreview[];
+  readonly camera?: CameraOverrides;
+}
 
 export interface CameraViews {
   readonly camera: ResolvedCamera;
@@ -184,7 +189,7 @@ export const attachPreviewCameras = (
 };
 
 export const resolveWorldCameraViews = (
-  source: WorldSourceUnit,
+  source: WorldViewSource,
   inputs: WorldViewContext,
 ): CameraViews => {
   const { cameraResolver, look, file } = inputs;
@@ -204,7 +209,7 @@ export const resolveWorldCameraViews = (
 export function resolveWorldPreviews(
   declarations: AssetDeclarations,
   request: WorldPreviewRequest,
-  context: WorldViewContext & { readonly unit: WorldSourceUnit },
+  context: WorldViewContext & { readonly unit: WorldViewSource },
 ): AssetDeclarations {
   const { unit, file } = context;
   const selected = new Set(request.previewViews);

@@ -8,7 +8,7 @@ import {
 import { distPointToSeg } from '../../src/compiler/world/footprint';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
 import { parseWorldSource } from '../../src/project/world';
-import { WorldInputError } from '../../src/project/world/contract';
+import { WorldInputError } from '../../src/project/world/failure';
 import { registerTest } from '../support/pending';
 import { district } from '../support/district';
 import { CAMPUS_FILES, mountainCampusSource } from '../support/spatialCampus';

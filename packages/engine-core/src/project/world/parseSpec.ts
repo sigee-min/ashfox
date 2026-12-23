@@ -4,22 +4,9 @@ import { enumField, bindFields } from '../program/syntax/domainFields';
 import type { AshfoxBlock, AshfoxExpr, AshfoxUnit } from '../program/syntax/blockAst';
 import { createDomainFail, decodeSignedNumber } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
-import {
-  WorldInputError,
-  type WorldDistrictNames,
-  type WorldDistrictRole,
-  type WorldWaypointRef,
-} from './contract';
+import { type WorldDistrictNames, type WorldDistrictRole, type WorldWaypointRef } from './contract';
 import { WORLD_HEIGHT_LIMIT } from './limits';
-
-export const failWorld = createDomainFail('world.syntax', 'world', (detail) => {
-  throw new WorldInputError(detail);
-});
-
-/** Fails a world `import` that is not a relative structure source consumed by `place`. */
-export const failWorldImport = createDomainFail('world.import', 'world', (detail) => {
-  throw new WorldInputError(detail);
-});
+import { failWorld, WorldInputError } from './failure';
 
 /** Fails an authored world coordinate that lies outside the terrain square. */
 export const failWorldBounds = createDomainFail('world.bounds', 'world', (detail) => {

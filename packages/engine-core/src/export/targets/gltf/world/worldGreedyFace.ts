@@ -16,7 +16,8 @@ import { airCellSkyExposure, SKY_EXPOSURE_MAX, type SkyExposureField } from './w
 import { computePointSkyAccess } from './worldSkyLight';
 import { cornerPacking } from '../../../../lighting/voxelBounce';
 import type { LightBakeField } from './worldLightBake';
-import { aoQuadUv1, hasSolidSubAt, isSolidAoVoxel } from './worldTerrainAo';
+import { aoQuadUv1 } from './worldTerrainAo';
+import { hasSolidSubAt, isSolidAoVoxel } from './worldVolumeAo';
 import { FACE_SPECS, remapFaceEdgeToUv } from './worldFaceEdge';
 
 export { FACE_SPECS };

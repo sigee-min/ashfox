@@ -18,7 +18,6 @@ import {
 } from './limits';
 import {
   readWorldBlock,
-  failWorld,
   readBool,
   readEnum,
   readNonNeg,
@@ -26,6 +25,7 @@ import {
   readPositiveNum,
   readWorldHeight,
 } from './parseSpec';
+import { failWorld } from './failure';
 
 /** Parsed terrain block before world-level edge fallback resolution. */
 export interface ParsedTerrainBlock extends Omit<WorldTerrainSpec, 'edge'> {

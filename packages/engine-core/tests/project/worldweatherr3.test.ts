@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { THREE_V185_SHADERS } from '../../../../packages/library/sdk/three/adapters/v185/shaderAdapter';
-import { environment } from '../../src/compiler/world/weather';
+import { environment } from '../../../library/sdk/spec/ambient';
 import {
   gf,
   gv,

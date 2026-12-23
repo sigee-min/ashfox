@@ -2,6 +2,7 @@ import { readRecordModule } from '../stdlib/records';
 import { INDEX_PATH, modelDefaults, structureDefaults } from '../stdlib/defaults';
 import { implicitStdModules, sourceEdges, isStdLibraryLogicalPath } from '../stdlib/resolve';
 import { parseSoundUnit } from '@ashfox/audio-core';
+import type { ClosureMetadata } from './closure';
 import { type RawDeclaredOutput } from './declarations';
 import { parseAssetSource } from '../program/asset/parse';
 import type { AssetSourceUnit } from '../program/asset/contract';
@@ -14,23 +15,8 @@ import { parseWorldSource, worldSourceImports } from '../world/parse';
 import { assertWellFormedSourceText } from '../workspace/path';
 import { parseFailureError } from '../source/failure';
 
-export interface NativeSourceMetadata {
-  readonly kind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world' | 'module';
-  readonly id: string;
-  readonly imports: readonly string[];
+export interface NativeSourceMetadata extends ClosureMetadata {
   readonly outputs: readonly RawDeclaredOutput[];
-  readonly needsStructureDesigns?: boolean;
-  readonly surfaceImports?: readonly string[];
-  readonly structureImports?: readonly string[];
-  readonly cameraImports?: readonly string[];
-  readonly growthQueries?: ReturnType<typeof parseWorldSource>['growthQueries'];
-  readonly growthRecords?: readonly {
-    kind: 'trees' | 'natural';
-    id: string;
-    tags: readonly string[];
-  }[];
-  readonly fixtureIds?: readonly string[];
-  readonly variantIds?: readonly string[];
 }
 
 type Parser<T> = (source: string, file: string) => T;

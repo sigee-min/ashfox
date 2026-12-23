@@ -6,7 +6,8 @@ import {
   type WorldScatterAvoid,
   type WorldSourceUnit,
 } from '../../project/world/contract';
-import { failWorldImport, failWorldLayout } from '../../project/world/parseSpec';
+import { failWorldLayout } from '../../project/world/parseSpec';
+import { failWorldImport } from '../../project/world/failure';
 import {
   TREE_PALETTE_ASSET,
   TREE_SCALE_TIERS,

@@ -13,7 +13,7 @@ import type {
   WorldSettlementSpec,
   WorldSourceUnit,
 } from '../../project/world/contract';
-import { failWorld } from '../../project/world/parseSpec';
+import { failWorld } from '../../project/world/failure';
 
 /**
  * Single consumption gate at plan finalization: rejects any explicitly authored pending

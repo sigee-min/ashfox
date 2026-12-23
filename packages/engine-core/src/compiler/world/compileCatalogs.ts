@@ -10,7 +10,7 @@ import { SourceFailureError } from '../../project/source/failure';
 import { fixtureVector, modelFrame } from './modelFrame';
 import { measureFixture } from './placementShape';
 import type { WorldSourceUnit } from '../../project/world/contract';
-import { failWorldImport } from '../../project/world/parseSpec';
+import { failWorldImport } from '../../project/world/failure';
 import { fixtureSpecOf, type PropSpec, type FixtureCatalog } from './village/propCatalog';
 import type { WorldViewContext } from '../camera/views';
 import type { CompiledModel } from '../../model/compiled';

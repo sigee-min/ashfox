@@ -18,12 +18,8 @@ import { sourceTable, trimSurfaceLayer } from './surfaceRegistry';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
 import type { ChunkVoxelVolume } from './worldChunkVolume';
 import type { FaceExposureSampler } from './worldSkyExposure';
-import {
-  getActiveChunkVolumeForBounds,
-  isSolidAoVoxel,
-  sampleContactQuadUv1,
-  type CornerAoSampler,
-} from './worldTerrainAo';
+import { sampleContactQuadUv1, type CornerAoSampler } from './worldVolumeAo';
+import { getActiveChunkVolumeForBounds, isSolidAoVoxel } from './worldVolumeAo';
 
 interface WorldBoxTrim {
   readonly kind: 'box';

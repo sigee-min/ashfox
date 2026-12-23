@@ -102,7 +102,6 @@ export type {
   WorldStructureDoorThreshold,
   WorldStructureInteriorProp,
   WorldSubterraneanSocket,
-  WorldTimeStageSpec,
   WorldWeatherPresetSpec,
   WorldZ3BlockColumn,
   WorldZ3CivilBlocks,

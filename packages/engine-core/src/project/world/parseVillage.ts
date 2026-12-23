@@ -17,7 +17,6 @@ import {
 import { WORLD_HEIGHT_LIMIT } from './limits';
 import {
   readWorldBlock,
-  failWorld,
   readCoord2Or3,
   readEnum,
   readFacingDeg,
@@ -26,6 +25,7 @@ import {
   readNum,
   readVec2,
 } from './parseSpec';
+import { failWorld } from './failure';
 
 const PLAIN_UNITS = new Set(['plain'] as const);
 const BUILDING_SYNTAX = 'use <alias> : <structure> { at | offset; facing; }';

@@ -15,7 +15,6 @@ import {
 } from './contract';
 import {
   readWorldBlock,
-  failWorld,
   readBool,
   readCoord2Or3,
   readEnum,
@@ -29,6 +28,7 @@ import {
   readVec2,
   readWorldHeight,
 } from './parseSpec';
+import { failWorld } from './failure';
 
 export const parseClusterBlock = (
   block: AshfoxBlock | null,

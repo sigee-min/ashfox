@@ -19,7 +19,7 @@ import {
 } from '../../../../../../library/sdk/spec/voxelGi';
 import { SRGB_BYTE_TO_LINEAR } from '../../../../textures/colorSpace';
 import { sourceTable } from './surfaceRegistry';
-import { registerActiveChunkVolume } from './worldTerrainAo';
+import { registerActiveChunkVolume } from './worldVolumeAo';
 import {
   chunkSubVoxelCoverage,
   extractChunkGiMeta,

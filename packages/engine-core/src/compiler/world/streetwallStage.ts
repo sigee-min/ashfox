@@ -4,7 +4,8 @@ import type {
   WorldStreetwallSpec,
 } from '../../project/world/boulevard/contract';
 import type { WorldTowerStackSpec } from '../../project/world/contract';
-import { failWorldImport, failWorldLayout } from '../../project/world/parseSpec';
+import { failWorldLayout } from '../../project/world/parseSpec';
+import { failWorldImport } from '../../project/world/failure';
 import type {
   WorldCompiledPlacement,
   WorldCompiledSettlement,

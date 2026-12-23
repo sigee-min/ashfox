@@ -17,7 +17,7 @@ import type { AshfoxExpr, AshfoxStatement } from '../../project/program/syntax/b
 import { registerImportAlias } from '../../project/program/syntax/blockLowering';
 import type { SourceSpan } from '../../project/source/contract';
 import { isVirtualLibrarySpecifier } from '../../project/stdlib/resolve';
-import { failWorld } from '../../project/world/parseSpec';
+import { failWorld } from '../../project/world/failure';
 
 export interface AmbienceLayerSpec extends WorldAmbienceLayerWire {
   readonly moduleSpecifier: string;

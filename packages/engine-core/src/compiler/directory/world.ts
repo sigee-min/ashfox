@@ -16,8 +16,8 @@ import {
   evaluateScalarInt,
 } from '../../project/structure/expr';
 import { parseWorldSource, worldSourceImports, type WorldSourceUnit } from '../../project/world';
-import { growthPath } from '../../project/world/contract';
-import { failWorld, failWorldImport } from '../../project/world/parseSpec';
+import { growthPath } from '../../project/directory/closure';
+import { failWorld, failWorldImport } from '../../project/world/failure';
 import { validateEntryImports } from '../../project/world/validate';
 import type { AshfoxSettingsOverride } from '../../settings';
 import type { AssetProfile } from '../assets/contract';

@@ -36,11 +36,8 @@ import {
 } from './worldScatter';
 import { appendCoalescedChunkScatter } from './worldScatterMerge';
 import type { PointExposureSampler } from './worldSkyExposure';
-import {
-  collectWaterBodyMaterialPlans,
-  splitWaterBuffersByBody,
-  type WaterBodySlice,
-} from './worldWaterLook';
+import type { WaterBodySlice } from './worldWaterLook';
+import { collectWaterBodyMaterialPlans, splitWaterBuffersByBody } from './worldWaterBody';
 import { buildChunkLods, chunkTerrainSeal } from './chunkLods';
 
 const FLORA_CULL_DISTANCE_M = 132;

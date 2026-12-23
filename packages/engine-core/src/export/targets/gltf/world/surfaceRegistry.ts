@@ -1,11 +1,12 @@
 import { parseHexRgbBytes } from '../../../../textures/color';
-import type { WorldProduct } from '../../../../compiler/world/contract';
 import { SourceFailureError } from '../../../../project/source/failure';
 import {
   isLeafSurface,
   leafBindings,
   surfaceIndex,
   surfaceOf,
+  type SurfaceCatalog,
+  type WorldSurface,
 } from '../../../../compiler/surface/surfaceLookup';
 export { surfaceOf };
 import { compareText } from '@ashfox/internal-contracts';
@@ -19,8 +20,12 @@ import {
 import { DEFAULT_ASHFOX_SETTINGS, type TerrainTilePx } from '../../../../settings';
 import { terrainAtlasSpec } from './worldAtlasSpec';
 
-type Catalog = Pick<WorldProduct, 'id' | 'surfaces'> & Partial<Pick<WorldProduct, 'heightfield'>>;
-type Surface = WorldProduct['surfaces'][number];
+type Catalog = SurfaceCatalog & {
+  readonly heightfield?: {
+    readonly biomeProfiles: readonly { readonly strata?: readonly string[] }[];
+  };
+};
+type Surface = WorldSurface;
 export const trimSurfaceLayer = (world: Catalog, id: string) => sourceTable(world).index(id);
 
 const projectMetadata = (records: readonly Surface[], indices: ReadonlyMap<string, number>) => {

@@ -14,7 +14,7 @@ import { presetLabel } from '../look/resolve';
 import { resolveWeather, orderedRecords } from './weather';
 import type { Vec3 } from '../../model/identity';
 import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
-import { failWorld } from '../../project/world/parseSpec';
+import { failWorld } from '../../project/world/failure';
 
 export interface AmbientPresetSpec extends WorldAmbientPreset {
   readonly motion: { readonly initSpeedY: number; readonly spreadSpeed: number };

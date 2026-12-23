@@ -5,7 +5,7 @@ export {
 export { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { THREE_V185_SHADERS } from '../../../../packages/library/sdk/three/adapters/v185/shaderAdapter';
 
-export { environment } from '../compiler/world/weather';
+export { environment } from '../../../library/sdk/spec/ambient';
 
 export * from '../../../../packages/library/sdk/spec/ambienceExports';
 export {

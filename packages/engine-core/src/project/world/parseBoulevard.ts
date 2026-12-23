@@ -6,15 +6,8 @@ import {
   type WorldStreetwallSpec,
 } from './boulevard/contract';
 import { WORLD_HEIGHT_LIMIT } from './limits';
-import {
-  failWorld,
-  readEnum,
-  readIdent,
-  readNum,
-  readRange,
-  readVec2,
-  readWorldBlock,
-} from './parseSpec';
+import { readEnum, readIdent, readNum, readRange, readVec2, readWorldBlock } from './parseSpec';
+import { failWorld } from './failure';
 
 const MAX_BOULEVARD_CROSSINGS = 64;
 const MAX_STREETWALL_GAP = 32;

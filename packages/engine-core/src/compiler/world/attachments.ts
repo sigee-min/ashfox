@@ -2,7 +2,7 @@ import { AMBIENT_STAGE_BITS } from '../../../../../packages/library/sdk/spec/amb
 import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
 import type { SourceSpan } from '../../project/source/contract';
 import type { Vec3 } from '../../model/identity';
-import { failWorld } from '../../project/world/parseSpec';
+import { failWorld } from '../../project/world/failure';
 import type { RecordRegistry } from '../../project/stdlib/records';
 import { ZERO_SPAN } from './presetScope';
 

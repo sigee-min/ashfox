@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { environment } from '../../src/compiler/world/weather';
+import { environment } from '../../../library/sdk/spec/ambient';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 import {

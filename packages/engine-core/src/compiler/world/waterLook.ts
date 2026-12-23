@@ -22,7 +22,7 @@ import {
   type WorldWaterOverrideSpec,
 } from '../../project/world/contract';
 import { SourceFailureError } from '../../project/source/failure';
-import { failWorld } from '../../project/world/parseSpec';
+import { failWorld } from '../../project/world/failure';
 import type {
   WorldCompiledSettlement,
   WorldHeightfield,

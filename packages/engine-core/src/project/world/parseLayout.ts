@@ -37,7 +37,6 @@ import {
 import { parseBuildingsBlock } from './parseVillage';
 import {
   readWorldBlock,
-  failWorld,
   readBool,
   readDistrictList,
   readEnum,
@@ -52,6 +51,7 @@ import {
   readWaypoint,
   readWorldHeight,
 } from './parseSpec';
+import { failWorld } from './failure';
 
 /** Parses a named `region` block controlling landform, elevation, and climate blending. */
 export const parseRegionBlock = (stmt: AshfoxNamedBlock, file: string): WorldRegionSpec => {
