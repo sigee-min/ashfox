@@ -7,6 +7,7 @@
  *   children, or tiles to their ancestor, only when all that replaces them is ready, in one step.
  * - A request that is no longer wanted is aborted and its late result is dropped.
  * - A failed tile stays visible through what covers it and is tried again, later each time.
+ * - A budget too small for all that is wanted completes one swap after another.
  * - Requests, bytes in flight, uploads per step and resident bytes are bounded.
  */
 import {
@@ -172,29 +173,66 @@ export const createRegionalStream = <Loaded, Mounted>(
     }
   };
 
-  /** Releases the hidden tile that was shown least recently; false when there is none. */
-  const evict = (keep: ReadonlySet<string>): boolean => {
+  /**
+   * The wanted tiles as they take memory. Those that coarsen come first, as they free it; then the
+   * children of one tile stay together, so a tight budget completes one swap after another instead
+   * of holding parts of many.
+   */
+  const uploadOrder = () => {
+    const groupOf = ({ tile }: Node<Loaded, Mounted>): string =>
+      tile.level < header.rootLevel ? parentKey(tile) : '';
+    const nearest = new Map<string, number>();
+    wanted.forEach((node, at) => {
+      if (!nearest.has(groupOf(node))) nearest.set(groupOf(node), at);
+    });
+    return wanted
+      .map((node) => ({
+        node,
+        refines: ancestorOf(node.key, (up) => shown.has(up)) !== undefined,
+      }))
+      .sort(
+        (a, b) =>
+          Number(a.refines) - Number(b.refines) ||
+          nearest.get(groupOf(a.node))! - nearest.get(groupOf(b.node))!,
+      );
+  };
+  type Upload = ReturnType<typeof uploadOrder>[number];
+
+  /**
+   * Releases one hidden tile: the unwanted one shown least recently, else the last of the wanted
+   * ones `behind` the tile that needs the room. False when there is none.
+   */
+  const evict = (keep: ReadonlySet<string>, behind: readonly Upload[]): boolean => {
+    const spare = (node: Node<Loaded, Mounted>): boolean =>
+      Boolean(node.mounted) && !shown.has(node.key) && node.tile.level !== header.rootLevel;
     let victim: Node<Loaded, Mounted> | undefined;
     for (const node of nodes.values()) {
-      if (!node.mounted || shown.has(node.key) || keep.has(node.key)) continue;
-      if (node.tile.level === header.rootLevel) continue;
+      if (keep.has(node.key) || !spare(node)) continue;
       if (!victim || node.used < victim.used) victim = node;
+    }
+    for (let at = behind.length - 1; !victim && at >= 0; at -= 1) {
+      if (spare(behind[at]!.node)) victim = behind[at]!.node;
     }
     if (!victim) return false;
     drop(victim);
-    nodes.delete(victim.key);
+    // A wanted tile keeps its node, which asks for it again.
+    if (!keep.has(victim.key)) nodes.delete(victim.key);
     return true;
   };
 
-  const mount = (node: Node<Loaded, Mounted>, keep: ReadonlySet<string>): number => {
+  /** The bytes the tile now holds; null when no other tile can give up the room for it. */
+  const mount = (
+    { node, refines }: Upload,
+    keep: ReadonlySet<string>,
+    behind: readonly Upload[],
+  ): number | null => {
     const loaded = node.loaded!.value;
     const bytes = host.residentBytes(loaded);
-    const refines = shown.size > 0 && ancestorOf(node.key, (up) => shown.has(up)) !== undefined;
     const limit = budget.residentBytes * (refines ? REFINE_SHARE : 1);
-    while (resident + bytes > limit) if (!evict(keep)) return 0;
+    while (resident + bytes > limit) if (!evict(keep, behind)) return null;
     let mounted = host.mount(node.tile, loaded);
     while (mounted === null) {
-      if (!evict(keep)) return 0;
+      if (!evict(keep, behind)) return null;
       mounted = host.mount(node.tile, loaded);
     }
     node.loaded = undefined;
@@ -237,7 +275,13 @@ export const createRegionalStream = <Loaded, Mounted>(
   const step = (rank: (tile: RegionalTileRecord) => number, flush = false): void => {
     if (disposed) return;
     const keys = wants();
-    wanted = [...keys].map(nodeOf).sort((a, b) => rank(a.tile) - rank(b.tile));
+    // Equal ranks go by level, x and z, so that both loaders decide alike.
+    wanted = [...keys]
+      .map(nodeOf)
+      .sort(
+        ({ tile: a }, { tile: b }) =>
+          rank(a) - rank(b) || a.level - b.level || a.x - b.x || a.z - b.z,
+      );
     for (const node of nodes.values()) {
       if (keys.has(node.key) || node.mounted) continue;
       drop(node);
@@ -245,12 +289,14 @@ export const createRegionalStream = <Loaded, Mounted>(
     }
     let bytes = 0;
     uploads = 0;
-    for (const node of wanted) {
-      if (!node.loaded) continue;
+    const order = uploadOrder();
+    for (const [at, upload] of order.entries()) {
+      if (!upload.node.loaded) continue;
       if (!flush && (uploads >= budget.uploads || bytes >= budget.uploadBytes)) break;
-      const mounted = mount(node, keys);
+      const mounted = mount(upload, keys, order.slice(at + 1));
+      if (mounted === null) break;
       bytes += mounted;
-      if (mounted > 0) uploads += 1;
+      uploads += 1;
     }
     swap();
     for (const node of wanted) {

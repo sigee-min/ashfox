@@ -136,14 +136,80 @@
     ]
   },
   "sound": {
-    "rule": { "name": "shore", "preset": "surf", "nearWaterMeters": 12, "aboveMeters": 2, "belowMeters": 20, "stages": ["noon"], "space": "outside" },
+    "rule": {
+      "name": "shore",
+      "preset": "surf",
+      "nearWaterMeters": 12,
+      "aboveMeters": 2,
+      "belowMeters": 20,
+      "stages": ["noon"],
+      "space": "outside"
+    },
     "cases": [
-      { "name": "every condition at its limit", "heard": { "waterMeters": 12, "metersAboveSea": 2, "stage": "noon", "inside": false }, "plays": true },
-      { "name": "water too far", "heard": { "waterMeters": 12.5, "metersAboveSea": 2, "stage": "noon", "inside": false }, "plays": false },
-      { "name": "too low", "heard": { "waterMeters": 12, "metersAboveSea": 1.5, "stage": "noon", "inside": false }, "plays": false },
-      { "name": "below ends at its bound", "heard": { "waterMeters": 12, "metersAboveSea": 20, "stage": "noon", "inside": false }, "plays": false },
-      { "name": "another time", "heard": { "waterMeters": 12, "metersAboveSea": 2, "stage": "night", "inside": false }, "plays": false },
-      { "name": "inside", "heard": { "waterMeters": 12, "metersAboveSea": 2, "stage": "noon", "inside": true }, "plays": false }
+      {
+        "name": "every condition at its limit",
+        "heard": { "waterMeters": 12, "metersAboveSea": 2, "stage": "noon", "inside": false },
+        "plays": true
+      },
+      {
+        "name": "water too far",
+        "heard": { "waterMeters": 12.5, "metersAboveSea": 2, "stage": "noon", "inside": false },
+        "plays": false
+      },
+      {
+        "name": "too low",
+        "heard": { "waterMeters": 12, "metersAboveSea": 1.5, "stage": "noon", "inside": false },
+        "plays": false
+      },
+      {
+        "name": "below ends at its bound",
+        "heard": { "waterMeters": 12, "metersAboveSea": 20, "stage": "noon", "inside": false },
+        "plays": false
+      },
+      {
+        "name": "another time",
+        "heard": { "waterMeters": 12, "metersAboveSea": 2, "stage": "night", "inside": false },
+        "plays": false
+      },
+      {
+        "name": "inside",
+        "heard": { "waterMeters": 12, "metersAboveSea": 2, "stage": "noon", "inside": true },
+        "plays": false
+      }
     ]
+  },
+  "residency": {
+    "header": {
+      "tileBlocks": 64,
+      "rootLevel": 1,
+      "roots": [
+        [0, 0],
+        [1, 0]
+      ]
+    },
+    "tiles": [
+      { "key": "1/0/0", "level": 1, "x": 0, "z": 0, "children": 15, "errorTicks": 4 },
+      { "key": "1/1/0", "level": 1, "x": 1, "z": 0, "children": 15, "errorTicks": 4 },
+      { "key": "0/0/0", "level": 0, "x": 0, "z": 0, "children": 0, "errorTicks": 0 },
+      { "key": "0/1/0", "level": 0, "x": 1, "z": 0, "children": 0, "errorTicks": 0 },
+      { "key": "0/2/0", "level": 0, "x": 2, "z": 0, "children": 0, "errorTicks": 0 },
+      { "key": "0/3/0", "level": 0, "x": 3, "z": 0, "children": 0, "errorTicks": 0 },
+      { "key": "0/0/1", "level": 0, "x": 0, "z": 1, "children": 0, "errorTicks": 0 },
+      { "key": "0/1/1", "level": 0, "x": 1, "z": 1, "children": 0, "errorTicks": 0 },
+      { "key": "0/2/1", "level": 0, "x": 2, "z": 1, "children": 0, "errorTicks": 0 },
+      { "key": "0/3/1", "level": 0, "x": 3, "z": 1, "children": 0, "errorTicks": 0 }
+    ],
+    "eye": [128, 64],
+    "reach": 100,
+    "rank": "z",
+    "tileBytes": 10,
+    "budget": {
+      "requests": 8,
+      "requestBytes": 80,
+      "uploads": 1,
+      "uploadBytes": 80,
+      "residentBytes": 80
+    },
+    "uploads": ["1/0/0", "1/1/0", "0/0/0", "0/1/0", "0/0/1", "0/1/1"]
   }
 }

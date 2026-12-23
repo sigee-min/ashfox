@@ -230,6 +230,28 @@ const streamed = async (index: spec.RegionalIndex): Promise<void> => {
     assert.deepEqual(shown, spec.selectRegionalTiles(index, [x, 0], reach).sort(), `eye ${x}`);
   }
 };
+/** Reads end before the next step; a lower rank `z` is nearer, and the budget holds one child set. */
+const residency = async ({ header, tiles, tileBytes, ...given }: typeof vectors.residency) => {
+  const keyed = new Map(tiles.map((tile) => [tile.key, tile]));
+  const index = { header, tiles: keyed } as unknown as spec.RegionalIndex;
+  const uploads: string[] = [];
+  const host = {
+    requestBytes: () => tileBytes,
+    load: async (tile: spec.RegionalTileRecord) => tile,
+    residentBytes: () => tileBytes,
+    mount: ({ level, x, z }: spec.RegionalTileRecord) =>
+      uploads.push(spec.regionalTileKey(level, x, z)),
+    show: () => undefined,
+    release: () => undefined,
+  };
+  const stream = createRegionalStream(index, host, given.budget);
+  stream.retarget([given.eye[0]!, given.eye[1]!], given.reach);
+  for (let frame = 0; frame < 20; frame += 1) {
+    stream.step((tile) => tile.z);
+    await new Promise((done) => setImmediate(done));
+  }
+  assert.deepEqual(uploads, given.uploads, 'tiles take memory in another order');
+};
 const lose = (start: string) => (o: spec.RegionalOutput) =>
   o.kind === 'index' && Buffer.from(o.bytes).toString().startsWith(start) ? [] : [o];
 const truncate = (o: spec.RegionalOutput) =>
@@ -353,6 +375,7 @@ const run = async (): Promise<void> => {
   for (const { name, heard, plays } of cases) {
     assert.equal(spec.regionalSoundHolds(rule as spec.RegionalSoundRule, heard), plays, name);
   }
+  await residency(vectors.residency);
   const pack = load('a/kit.ashfox', KIT).pack!;
   const { draft } = wi.parseWorldIntent(WORLD, 'a/world.ashfox');
   const { intent } = wi.resolveWorldIntent(draft!, [pack.module]);
