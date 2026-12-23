@@ -11,8 +11,10 @@ const kit = (id: string) => `ashfox 1
 module ${id} {
   import "std/structure/block/solids" as solids;
   import "./gull.ashfox" as gull; import "std/structure/block/shapes" as shapes;
+  import "std/world/surface/terrain" as ground; import "./flora.ashfox" as flora;
   export terrain surface {
-    base = 8m; relief = 6m; sea = 4m;
+    base = 8m; relief = 6m; sea = 4m; top = flora.moss; soil_depth = 2m; shore_width = 3b;
+    rock = ground.AlpineRockSurface; rock_slope = 1; shore = ground.BeachSandSurface;
     landform cove { kind = basin; at = (0m, 0m); radius = 60m; delta = 8m; } }
   export surface paving {
     layer dirt { block = solids.block_dirt; weight = 6; edge = 2; }
@@ -23,6 +25,8 @@ module ${id} {
   export surface boards { patch = 5b; layer sand { block = solids.block_sand; weight = 4; }
     layer planks { block = solids.block_oak_planks; weight = 2; edge = 0; } }
   export surface metal { layer plate { block = solids.block_iron_block; weight = 1; edge = 0.5; } }
+  export surface lawn { layer turf { block = solids.block_grass_block; weight = 1; }
+    decoration { use = flora.tuft; density = 0.15; } }
   export structure unit = "./house.ashfox"; export structure annex = "./house.ashfox";
   export prop light = "./gull.ashfox"; export prop prop = "./gull.ashfox";
   export design flyer : animal {
@@ -35,6 +39,12 @@ for (const [spec, source] of loadStdLibsCached()) put(virtualLibraryLogicalPath(
 const inn = '../../../../docs/showcase/assets/structures/harbor/harbor_inn.ashfox';
 put('house.ashfox', readFileSync(require.resolve(inn), 'utf8').replace('(1b, 2b)', '(2b, 2b)'));
 for (const name of ['gull', 'lamp']) put(`${name}.ashfox`, `ashfox 1 model ${name} {}`);
+put(
+  'flora.ashfox',
+  `ashfox 1 module flora { import "std/world/surface/terrain" as ground;
+  export surface moss = ground.MossSurface; export prop tuft = "./gull.ashfox";
+  export prop crate = "./house.ashfox"; export actor bird = "./gull.ashfox"; }`,
+);
 const solved = new Map<string, wi.WorldSolvedStructure>();
 const solveStructure = (path: string) => {
   const built = () => compileDirectoryStructure(files, path, evaluateStructureQuality, []);
@@ -60,6 +70,14 @@ const PACK_BAD: [string, string, string][] = [
   ['export surface paved', 'export surface bare {} export surface paved', 'world.empty-surface'],
   ['_iron_block; weight = 1;', '_iron_block; weight = 0;', 'world.empty-share'],
   ['layer grass', 'layer dirt', 'world.duplicate-block'],
+  ['top = flora.moss;', '', 'world.missing-field'],
+  ['rock_slope = 1;', '', 'world.missing-field'],
+  ['= flora.moss', '= solids.block_dirt', 'world.wrong-export-kind'],
+  ['shore_width = 3b', 'shore_width = 3', 'world.missing-unit'],
+  ['shore_width = 3b', 'shore_width = 65b', 'world.out-of-range'],
+  ['= flora.tuft', '= flora.bird', 'world.wrong-export-kind'],
+  ['= flora.tuft', '= flora.crate', 'world.pack-wrong-target'],
+  ['density = 0.15', 'density = 1.5', 'world.out-of-range'],
 ];
 const PLACED_BAD: [string, string, string][] = [
   ['kit.unit', 'kit.nope', 'world.pack-missing-export'],
@@ -112,6 +130,11 @@ const run = async (): Promise<void> => {
   });
   const natural = '3 dirt:6/2,grass:1/6,stones:2/1';
   assert.deepEqual(mixes, [natural, '3 stone:1/1', '5 sand:4/4,planks:2/0', '3 plate:1/0.5']);
+  const { surface, lawn } = content as Record<string, { ground?: wi.WorldGround; decoration?: {} }>;
+  const roles = Object.values(surface!.ground!).map((ref) => ref.name.replace('Surface', ''));
+  assert.equal(roles.join(), 'Moss,Moss,AlpineRock,BeachSand,Moss');
+  const tuft = { path: 'flora.ashfox', name: 'tuft' };
+  assert.deepEqual(lawn!.decoration, { use: tuft, source: 'gull.ashfox', density: 0.15 });
   const mixed = go(S.replace('kit.unit', '[kit.unit, kit.annex, kit.annex]'), [P]).intent!;
   assert.equal(mixed.places[0]!.use.map((ref) => ref.id).join(), 's.unit,s.annex,s.annex');
   const flown = S.replace('use = kit.light', 'use = kit.flyer');
@@ -123,6 +146,8 @@ const run = async (): Promise<void> => {
   }
   const [s, s2] = [go(S, [P]), go(S.replace('./kit', '../kit'), [P], 'b/w.ashfox')];
   assert.equal(s.intent!.places[0]!.support, 'land');
+  const thresholds = { soil_depth: 4, rock_slope: 1, shore_width: 3 };
+  assert.deepEqual(s.intent!.terrains[0]!.preset.thresholds, thresholds);
   const rn = S.replace(/world delta|as kit|= kit\.|\b(ground|core|spine|homes|lights)\b/g, (t) =>
     t === 'world delta' ? 'world o' : t === 'as kit' ? 'as pk' : t === '= kit.' ? '= pk.' : `${t}9`,
   );

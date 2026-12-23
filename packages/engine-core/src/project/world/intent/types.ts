@@ -36,7 +36,12 @@ export interface WorldFieldSpec {
   readonly minExclusive?: boolean;
   readonly max?: number;
   readonly required?: boolean;
+  /** A literal, or the name of another field of the same block whose value is taken. */
   readonly defaultText?: string;
+  /** Fields that must be written when this one is. */
+  readonly needs?: readonly string[];
+  /** Top kinds of the file that a referenced file export must name. */
+  readonly files?: readonly string[];
   readonly help: string;
 }
 
@@ -75,7 +80,11 @@ export interface WorldPackExport {
   readonly ports?: readonly WorldExteriorPort[];
   /** Written only on a flying actor; the resolver converts it with the world's block size. */
   readonly flightClearance?: ParsedWorldNumber;
+  /** Written ground thresholds of a terrain; the resolver converts them like the flight height. */
+  readonly thresholds?: Readonly<Partial<Record<WorldThreshold, ParsedWorldNumber>>>;
 }
+
+export type WorldThreshold = 'soil_depth' | 'rock_slope' | 'shore_width';
 
 export interface WorldPackModule {
   readonly path: string;
@@ -116,11 +125,32 @@ export type WorldActorBehaviour = Extract<
   { schema: 'resident' | 'vehicle' | 'animal' }
 >;
 
-/** A `block` or `surface` design of another module. */
-export interface WorldBlockRef {
+/** What another module defines under a name. */
+export interface WorldContentRef {
   readonly path: string;
   readonly name: string;
+}
+
+/** A `block` or `surface` design of another module. */
+export interface WorldBlockRef extends WorldContentRef {
   readonly schema: 'block' | 'surface';
+}
+
+/**
+ * The surface of each geometric role of the ground: surface exports or surface designs, which
+ * `readWorldPack` of `path` gives as content `name` of kind surface.
+ */
+export type WorldGround = Readonly<
+  Record<'top' | 'soil' | 'rock' | 'shore' | 'bed', WorldContentRef>
+>;
+
+/** One still prop on a share of the free cells of a surface. */
+export interface WorldDecoration {
+  readonly use: WorldContentRef;
+  /** The model file of the prop. */
+  readonly source: string;
+  /** From 0 to 1. */
+  readonly density: number;
 }
 
 /** One material of a paving mix: `weight` is its share in the middle, `edge` at the border. */
@@ -136,13 +166,18 @@ export type WorldPackContent<G extends WorldSolvedStructure = WorldSolvedStructu
   readonly sources: readonly string[];
 } & (
   | { readonly kind: 'structure'; readonly grid: G }
-  | { readonly kind: 'terrain'; readonly preset: WorldTerrainPreset }
+  | {
+      readonly kind: 'terrain';
+      readonly preset: WorldTerrainPreset;
+      readonly ground: WorldGround;
+    }
   | {
       readonly kind: 'surface';
       /** Size of the noise patches in whole blocks. */
       readonly patchBlocks: number;
       /** In source order. */
       readonly layers: readonly WorldSurfaceLayer[];
+      readonly decoration?: WorldDecoration;
     }
   | { readonly kind: 'look'; readonly look: LookBlockSpec }
   | { readonly kind: 'actor'; readonly behaviour?: WorldActorBehaviour }
@@ -164,6 +199,11 @@ export interface WorldResolvedRef {
   readonly ports?: readonly WorldExteriorPort[];
   /** A flyer: half-block ticks above the highest obstacle on its way. */
   readonly flightClearanceTicks?: number;
+  /**
+   * Of a terrain: `soil_depth` in half-block ticks, `shore_width` in blocks and `rock_slope` as
+   * rise over run.
+   */
+  readonly thresholds?: Readonly<Partial<Record<WorldThreshold, number>>>;
 }
 
 export interface WorldImportSpec {

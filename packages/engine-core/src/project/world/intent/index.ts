@@ -29,6 +29,9 @@ export type {
   DiagSink,
   WorldActorBehaviour,
   WorldBlockRef,
+  WorldContentRef,
+  WorldDecoration,
+  WorldGround,
   WorldSurfaceLayer,
   WorldExteriorPort,
   WorldFieldSpec,
@@ -42,4 +45,5 @@ export type {
   WorldResolvedRef,
   WorldSolvedStructure,
   WorldTerrainPreset,
+  WorldThreshold,
 } from './types';

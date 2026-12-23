@@ -9,6 +9,7 @@ import { resolveImportPath } from '../../stdlib/resolve';
 import type { SourceSpan } from '../../source/contract';
 import { compareStrings, indexPackClosure, lookupPackExport } from './packs';
 import { createDiagSink, hintClosest, parseValueText, type ParsedWorldDraft } from './parse';
+import { WORLD_PACK_TABLE } from './packSchema';
 import { REGION_TILE_MM, WORLD_BLOCK_KINDS, WORLD_BLOCK_RULES, fieldsForBlock } from './schema';
 import type { WorldBlockKind, WorldIntent, WorldNamedBlockKind } from './schema';
 import type {
@@ -21,9 +22,11 @@ import type {
   WorldFieldValueKind,
   WorldIntentDiagnostic,
   WorldLocalKind,
+  WorldPackExport,
   WorldPackKind,
   WorldPackModule,
   WorldResolvedRef,
+  WorldThreshold,
 } from './types';
 
 export interface WorldResolveResult {
@@ -182,12 +185,32 @@ const readPack = (
     );
     return undefined;
   }
-  const { kind, id, ports, flightClearance } = found.exp;
+  const { kind, id, ports, flightClearance, thresholds } = found.exp;
   const ref = { kind, alias, name, packPath: found.ownerPath, id, ...(ports ? { ports } : {}) };
+  if (thresholds) {
+    const read = readThresholds(ctx, thresholds, `${alias}.${name}`, value.span);
+    return read && { ...ref, thresholds: read };
+  }
   if (!flightClearance) return ref;
   const height = { ...flightClearance, span: value.span };
   const ticks = toTicks(ctx, height, `flight_clearance of ${alias}.${name}`);
   return ticks === null ? undefined : { ...ref, flightClearanceTicks: ticks };
+};
+
+/** Converts the thresholds of a terrain by the value kind of their rows, with the world block. */
+const readThresholds = (
+  ctx: ResolveCtx,
+  thresholds: NonNullable<WorldPackExport['thresholds']>,
+  owner: string,
+  span: SourceSpan,
+) => {
+  const read = Object.entries(thresholds).map(([name, value]) => {
+    const spec = WORLD_PACK_TABLE.terrain[name as WorldThreshold];
+    const label = `${name} of ${owner}`;
+    return [name, READERS[spec.valueKind](ctx, { ...value, span }, spec, label)] as const;
+  });
+  if (read.some(([, value]) => value === undefined)) return undefined;
+  return Object.fromEntries(read) as WorldResolvedRef['thresholds'];
 };
 
 const readLocal = (
@@ -294,6 +317,21 @@ const READERS: Record<WorldFieldValueKind, Reader> = {
   },
 };
 
+/** The value of a field left out: its default, or the written value of the field it names. */
+const defaultValue = (
+  ctx: ResolveCtx,
+  schema: Readonly<Record<string, WorldFieldSpec>>,
+  fields: Readonly<Record<string, ParsedWorldField>>,
+  name: string,
+  span: SourceSpan,
+) => {
+  const spec = schema[name]!;
+  const text = spec.defaultText;
+  if (text === undefined) return null;
+  if (Object.hasOwn(schema, text)) return fields[text]?.value;
+  return parseValueText(text, name, spec, span, ctx.diags, ctx.fail);
+};
+
 const resolveFields = (
   ctx: ResolveCtx,
   readers: Readonly<Record<WorldFieldValueKind, Reader>>,
@@ -306,11 +344,12 @@ const resolveFields = (
   const output: Record<string, unknown> = {};
   for (const [name, spec] of Object.entries(schema)) {
     const field = Object.hasOwn(fields, name) ? fields[name] : undefined;
-    const raw =
-      field?.value ??
-      (spec.defaultText !== undefined
-        ? parseValueText(spec.defaultText, name, spec, span, ctx.diags, ctx.fail)
-        : null);
+    for (const need of field ? (spec.needs ?? []) : []) {
+      if (Object.hasOwn(fields, need)) continue;
+      const msg = `The ${kind} block sets ${name}, which also needs ${need}.`;
+      ctx.fail('world.missing-field', msg, field!.span, `Add ${need} = <value>; beside ${name}.`);
+    }
+    const raw = field?.value ?? defaultValue(ctx, schema, fields, name, span);
     if (!raw) {
       if (spec.required && !field) {
         const msg = `Required field "${name}" is missing from ${kind}.`;
@@ -332,6 +371,8 @@ const resolveFields = (
 const PACK_READERS: Readonly<Record<WorldFieldValueKind, Reader>> = {
   ...READERS,
   ref: (_, value) => (value.kind === 'ref' ? value : undefined),
+  height: numberReader(),
+  dist: numberReader(),
   coord2: (ctx, value, spec, label) =>
     readTuple(ctx, value, spec, label, [(_, item) => toFloat(item), (_, item) => toFloat(item)]),
 };

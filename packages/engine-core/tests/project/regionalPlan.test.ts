@@ -32,7 +32,8 @@ put(
   `ashfox 1 module kit {
   import "std/structure/block/solids" as solids;
   import "./gull.ashfox" as gull;
-  export terrain coast { base = 7m; relief = 10m; sea = 4m;
+  import "std/world/surface/terrain" as ground;
+  export terrain coast { base = 7m; relief = 10m; sea = 4m; top = ground.GrassTopSurface;
     landform bay { kind = basin; at = (90m, 0m); radius = 100m; delta = 16m; } }
   export surface paving {
     layer cobble { block = solids.block_cobblestone; weight = 6; edge = 1; }

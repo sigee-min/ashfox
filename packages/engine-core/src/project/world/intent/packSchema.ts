@@ -22,7 +22,7 @@ export interface WorldPackKindRule {
 export const WORLD_PACK_KINDS: Readonly<Record<WorldPackKind, WorldPackKindRule>> = deepFreeze({
   terrain: {
     forms: ['export terrain <name> { ... }'],
-    help: 'Heights, sea level, and landforms for terrain.preset.',
+    help: 'Heights, sea level, landforms, and ground surfaces for terrain.preset.',
   },
   surface: {
     designs: ['surface'],
@@ -30,7 +30,7 @@ export const WORLD_PACK_KINDS: Readonly<Record<WorldPackKind, WorldPackKindRule>
       'export surface <name> { patch = 3b; layer <name> { block = alias.name; weight = 1; } }',
       'export design <name> : surface { ... }',
     ],
-    help: 'Paving for path.surface and plaza.surface: one material, or a mix of layers.',
+    help: 'Ground of a terrain or paving of path.surface and plaza.surface: one material, or a mix.',
   },
   structure: {
     files: ['structure'],
@@ -64,6 +64,12 @@ export const WORLD_PACK_KINDS: Readonly<Record<WorldPackKind, WorldPackKindRule>
 
 const metres = (min: number, max: number, help: string) =>
   ({ valueKind: 'number', units: ['metre'], min, max, required: true, help }) as const;
+const groundRef = (
+  help: string,
+  rule: Pick<WorldFieldSpec, 'required' | 'defaultText' | 'needs'>,
+) => ({ valueKind: 'ref' as const, packRefs: ['surface' as const], ...rule, help });
+const length = (valueKind: 'height' | 'dist', help: string) =>
+  ({ valueKind, units: ['block', 'metre'], min: 0, max: 64, help }) as const;
 
 export const WORLD_PACK_TABLE = deepFreeze({
   terrain: {
@@ -77,6 +83,46 @@ export const WORLD_PACK_TABLE = deepFreeze({
       max: 64,
       defaultText: '2',
       help: 'Largest step to a neighbour cell, in half blocks, that still takes a building.',
+    },
+    top: groundRef('Surface of the ground where no other role applies.', { required: true }),
+    soil: groundRef('Surface below the skin, down to soil_depth.', {
+      defaultText: 'top',
+      needs: ['soil_depth'],
+    }),
+    rock: groundRef('Surface of steep cells, and of the ground below soil_depth.', {
+      defaultText: 'top',
+      needs: ['rock_slope', 'soil_depth'],
+    }),
+    shore: groundRef('Surface of dry cells within shore_width of water.', {
+      defaultText: 'top',
+      needs: ['shore_width'],
+    }),
+    bed: groundRef('Surface of the ground under water.', { defaultText: 'top' }),
+    soil_depth: length('height', 'Depth of the soil under the skin.'),
+    rock_slope: {
+      valueKind: 'number',
+      units: ['plain'],
+      min: 0,
+      max: 64,
+      help: 'Rise over run from which a dry cell is steep; 1 is 45 degrees.',
+    },
+    shore_width: length('dist', 'Width of the shore from the water, in whole blocks.'),
+  },
+  decoration: {
+    use: {
+      valueKind: 'ref',
+      packRefs: ['prop'],
+      files: ['model'],
+      required: true,
+      help: 'A prop with a model file: small detail on one cell that blocks nothing. Large, solid or moving things go through populate.',
+    },
+    density: {
+      valueKind: 'number',
+      units: ['plain'],
+      min: 0,
+      max: 1,
+      required: true,
+      help: 'Share of the free cells of the surface that carry one.',
     },
   },
   surface: {
@@ -101,7 +147,7 @@ export const WORLD_PACK_TABLE = deepFreeze({
       min: 0,
       max: 1000,
       required: true,
-      help: 'Relative share in the middle of the paving; some layer must be above 0.',
+      help: 'Relative share in the middle of a paving and on the ground; some layer must be above 0.',
     },
     edge: {
       valueKind: 'number',
@@ -151,7 +197,8 @@ export const formatFieldLines = (
       : spec.defaultText
         ? `default=${spec.defaultText}`
         : 'optional';
-    return `${indent}${name}: ${type}${list}${units} (${requirement}) — ${spec.help}`;
+    const needs = spec.needs ? `, when written needs ${spec.needs.join(' and ')}` : '';
+    return `${indent}${name}: ${type}${list}${units} (${requirement}${needs}) — ${spec.help}`;
   });
 
 const WORLD_PACK_SAMPLE = [
@@ -160,6 +207,9 @@ const WORLD_PACK_SAMPLE = [
   '  import "std/world/surface/terrain" as ground;',
   '  export terrain surface {',
   '    base = 8m; relief = 6m; sea = 4m;',
+  '    top = ground.GrassTopSurface; soil = ground.DirtSurface; soil_depth = 1.5m;',
+  '    rock = ground.AlpineRockSurface; rock_slope = 1;',
+  '    shore = ground.BeachSandSurface; shore_width = 4b; bed = ground.RiverbedPebbleSurface;',
   '    landform cove { kind = basin; at = (0m, 0m); radius = 60m; delta = 8m; }',
   '  }',
   '  export surface lane {',
@@ -190,6 +240,8 @@ export const formatWorldPackCard = (): string[] => [
   ...formatFieldLines(WORLD_PACK_TABLE.surface, '  '),
   '  layer <name> { ... } (at least one)',
   ...formatFieldLines(WORLD_PACK_TABLE.layer, '    '),
+  '  decoration { ... } (at most one)',
+  ...formatFieldLines(WORLD_PACK_TABLE.decoration, '    '),
   '',
   'Example pack:',
   WORLD_PACK_SAMPLE,
