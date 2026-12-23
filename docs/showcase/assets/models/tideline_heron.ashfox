@@ -2,6 +2,7 @@ ashfox 1
 model tideline_heron {
   import "std/model/face/expressions" as lids;
   import "std/core/material/natural"{natural_coat,natural_ink,natural_light,natural_shade,natural_signal,natural_trim};
+  import "std/model/grain" as grains;
   export surface hero_paint{
    material=opaque;
    texture atlas{
@@ -69,7 +70,7 @@ model tideline_heron {
     chart shut { layout = flat;paint_key=hero_paint_bf4650437ee2__shut;fill=ink;stamp glance_shut{at=(0px,0px);protect=true;}}
     chart beak:natural_trim{paint_key=hero_paint_bf4650437ee2__beak;}
     chart point:natural_signal{paint_key=hero_paint_bf4650437ee2__point;}
-    grain soft{seed=43;}
+    grain grains.soft{seed=43;}
    }
   }
   export resource HeroRig : rig_contract {

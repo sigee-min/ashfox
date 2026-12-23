@@ -1,4 +1,4 @@
-import type { ChartAuthoringTelemetry, GrainMode } from '../../../model/telemetry';
+import type { ChartAuthoringTelemetry } from '../../../model/telemetry';
 import { relativeLuminance } from '../../../textures/oklch';
 import { forEachRect } from '../../rasterKernel';
 import type { FaceDirection, PaintGrid, TextureRegion } from './textureRaster';
@@ -94,18 +94,15 @@ export const snapshotChartPreGrain = (
   grid: PaintGrid,
   regions: readonly TextureRegion[],
   baseRoleId: number,
-  modeFor: (region: TextureRegion) => GrainMode,
 ): Omit<ChartAuthoringTelemetry, 'tonalArea'> => {
   let visibleTexels = 0;
   let authoredDeltaTexels = 0;
   let aoTexels = 0;
   let protectedTexels = 0;
   const roles = new Set<number>();
-  const regionGrainModes: Record<string, GrainMode> = {};
   const faceSymmetry: Record<string, number> = {};
   for (const r of regions) {
     const key: FaceDirection | 'flat' = r.direction ?? 'flat';
-    regionGrainModes[key] = modeFor(r);
     let symTotal = 0;
     let symMatched = 0;
     if (r.width > 1) {
@@ -138,7 +135,6 @@ export const snapshotChartPreGrain = (
     aoTexels,
     protectedTexels,
     distinctRoles: roles.size,
-    regionGrainModes,
     faceSymmetry,
   };
 };

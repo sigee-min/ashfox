@@ -1,23 +1,24 @@
 ashfox 1
 module enamel {
+  import "std/model/grain" as grains;
   export resource PolarFrame : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
   }
   export skeleton AxisFrame : PolarFrame { bind root { parent_origin = (0u,0u,0u); } }
   export style casing {
-    fill = pearl; grain = soft; roughness = 0.42; surface_role = prop_metal;
+    fill = pearl; grain = grains.soft; roughness = 0.42; surface_role = prop_metal;
     pattern ao { strength = 0.5; radius = 1u; }
   }
   export style rail {
-    fill = carbon; grain = brushed; roughness = 0.42; surface_role = prop_metal;
+    fill = carbon; grain = grains.brushed; roughness = 0.42; surface_role = prop_metal;
     pattern ao { strength = 0.5; radius = 1u; }
   }
   export style diode {
-    fill = plasma; grain = soft; roughness = 0.42; surface_role = prop_glass_glow;
+    fill = plasma; grain = grains.soft; roughness = 0.42; surface_role = prop_glass_glow;
     pattern ao { strength = 0.5; radius = 1u; }
   }
   export style band {
-    fill = flare; grain = clustered; roughness = 0.42; surface_role = prop_metal;
+    fill = flare; grain = grains.clustered; roughness = 0.42; surface_role = prop_metal;
     pattern ao { strength = 0.5; radius = 1u; }
   }
   export surface AirTankFinish {

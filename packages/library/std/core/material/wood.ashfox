@@ -1,5 +1,6 @@
 ashfox 1
 module wood {
+  import "std/model/grain" as grains;
   export design WoodParams {
     oak_shadow: color = #3a2416;
     oak_base: color = #734c30;
@@ -45,5 +46,5 @@ module wood {
       }
     }
   }
-  export style timber_grain { grain = wood; surface_role = prop_wood_plank; }
+  export style timber_grain { grain = grains.wood; surface_role = prop_wood_plank; }
 }

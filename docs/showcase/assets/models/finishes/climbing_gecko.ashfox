@@ -1,6 +1,7 @@
 ashfox 1
 module climbing_gecko_finish{
 import "std/core/material/natural"{natural_coat,natural_light,natural_shade,natural_signal,natural_trim};
+import "std/model/grain" as grains;
 style dorsal_coat : natural_coat {
   face up { pattern gradient { to = fill.light; axis = z; space = local; soft = 0.35; } }
 }
@@ -86,7 +87,7 @@ export surface hero_paint{
   chart tail:dorsal_coat{paint_key=hero_paint_0d92a7eaca6e__tail;}
   chart tip:natural_shade{paint_key=hero_paint_0d92a7eaca6e__tip;}
   chart flag:natural_signal{paint_key=hero_paint_0d92a7eaca6e__flag;}
-  grain soft{seed=43;}
+  grain grains.soft{seed=43;}
  }
 }
 }

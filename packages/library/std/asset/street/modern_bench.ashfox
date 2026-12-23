@@ -2,6 +2,7 @@ ashfox 1
 // Aluminum-framed modern park bench with enamel slats and armrests from std/model/prop/modern_urban.
 model modern_bench {
   import "std/model/prop/modern_urban" as prop;
+  import "std/model/grain" as grains;
 
   traits { tags = [modern_bench, street]; contact = metal; }
 
@@ -25,19 +26,19 @@ model modern_bench {
         rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_highlight);
         steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
       }
-      chart leg { layout = box; fill = aluminum; roughness = 0.34; metallic = 0.55; grain = brushed; surface_role = prop_metal;
+      chart leg { layout = box; fill = aluminum; roughness = 0.34; metallic = 0.55; grain = grains.brushed; surface_role = prop_metal;
         pattern gradient { to = steel; axis = y; space = model; soft = 0.35; }
         pattern border { paint = steel; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart slat { layout = box; fill = paint; roughness = 0.83; metallic = 0.00; grain = soft; surface_role = prop_wood_plank;
+      chart slat { layout = box; fill = paint; roughness = 0.83; metallic = 0.00; grain = grains.soft; surface_role = prop_wood_plank;
         pattern gradient { to = steel; axis = y; space = model; soft = 0.35; }
         pattern stripe { paint = aluminum; axis = x; period = 4px; width = 1px; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart back { layout = box; fill = paint; roughness = 0.83; metallic = 0.00; grain = soft; surface_role = prop_wood_plank;
+      chart back { layout = box; fill = paint; roughness = 0.83; metallic = 0.00; grain = grains.soft; surface_role = prop_wood_plank;
         pattern gradient { to = steel; axis = y; space = model; soft = 0.35; }
         pattern stripe { paint = aluminum; axis = x; period = 4px; width = 1px; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart armrest { layout = box; fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft;
+      chart armrest { layout = box; fill = rubber; roughness = 0.88; metallic = 0.00; grain = grains.soft;
         pattern gradient { to = steel; axis = y; space = model; soft = 0.35; }
         pattern border { paint = steel; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }

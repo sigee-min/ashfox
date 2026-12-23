@@ -1,13 +1,21 @@
 import { schemas, readFields, choice } from '../syntax/modelReader';
 import { readStampBody } from '../syntax/stamp';
 import { readMask, readMaskShapes } from '../syntax/mask';
-import type { SourceTexture, SourceStatement } from '../syntax/contract';
+import {
+  NEUTRAL_GRAIN,
+  type GrainCell,
+  type GrainRelief,
+  type GrainTone,
+  type SourceTexture,
+  type SourceStatement,
+} from '../syntax/contract';
 import { parseProgramTextureStatement, readChartBody } from '../syntax/texture';
 import type { ProgramTextureReader } from '../syntax/shared';
 import type {
   AssetStyleDecl,
   AssetStampDecl,
   AssetMaskDecl,
+  AssetGrainDecl,
   AssetChartAbiDecl,
   AssetPropertyDecl,
   AssetSurfaceContractDecl,
@@ -20,6 +28,7 @@ import {
   readBraced,
   readProperties,
   readProperty,
+  readSingleEntry,
   type AssetReader,
 } from './parserSupport';
 
@@ -66,6 +75,75 @@ export const parseMask = (reader: AssetReader, exported: boolean): AssetMaskDecl
     span: join(start.span, reader.blockEnd()),
   });
 };
+/** Reads `<keyword> <operation> { ... }` and returns the raw operation block. */
+const readGrainOperation = (reader: AssetReader) => {
+  const start = reader.take();
+  const operation = reader.id('Expected a grain operation.');
+  return { start, operation, values: readProperties(reader, 'grain operation') };
+};
+
+const readGrainTone = (reader: AssetReader): GrainTone => {
+  const { start, operation, values } = readGrainOperation(reader);
+  const kind = choice(reader, schemas.grainTone, 'algorithm', operation);
+  const read = <K extends keyof typeof schemas.grainTones>(key: K) =>
+    readFields(reader, schemas.grainTones[key], values, start.span, 'invalid-grain');
+  const need = <T>(value: T | undefined): T => value ?? reader.abort();
+  const cell = (value: readonly number[] | undefined) => need(value) as GrainCell;
+  if (kind === 'cluster') {
+    const fields = read(kind);
+    return { kind, cell: cell(fields.cell), midCell: cell(fields.mid_cell) };
+  }
+  if (kind === 'blur') {
+    const fields = read(kind);
+    return { kind, radius: cell(fields.radius), salt: need(fields.salt), cut: need(fields.cut) };
+  }
+  const { cell: size, salt, cut, checker = false } = read(kind);
+  return { kind, cell: cell(size), salt: need(salt), cut: need(cut), checker };
+};
+
+const readGrainRelief = (reader: AssetReader): GrainRelief => {
+  const { start, operation, values } = readGrainOperation(reader);
+  const kernel = choice(reader, schemas.grainRelief, 'algorithm', operation);
+  const fields = readFields(reader, schemas.grainReliefFields, values, start.span, 'invalid-grain');
+  const { scale = 1, octaves = 3, axis = 'u' } = fields;
+  return { kernel, scale, octaves, axis };
+};
+
+export const parseGrain = (reader: AssetReader, exported: boolean): AssetGrainDecl => {
+  const start = reader.expectWord('resource', 'Expected resource.');
+  const id = reader.id('Expected resource name.');
+  reader.expect(':', 'Expected a resource type.');
+  reader.expectWord('grain', 'Expected resource type.');
+  const properties: AssetPropertyDecl[] = [];
+  let tone: GrainTone | null = null;
+  let relief: GrainRelief | null = null;
+  const duplicate = 'asset.invalid-grain';
+  const close = readBraced(reader, 'a grain resource', () => {
+    if (reader.checkWord('tone'))
+      tone = readSingleEntry(reader, tone, duplicate, 'A grain has one tone.', () =>
+        readGrainTone(reader),
+      );
+    else if (reader.checkWord('relief'))
+      relief = readSingleEntry(reader, relief, duplicate, 'A grain has one relief.', () =>
+        readGrainRelief(reader),
+      );
+    else if (reader.assignment()) properties.push(readProperty(reader));
+    else reader.scopeError('grain resource');
+  });
+  const fields = readFields(reader, schemas.grainResource, properties, start.span);
+  return Object.freeze({
+    kind: 'grain',
+    exported,
+    id: id.value,
+    recipe: Object.freeze({
+      tone,
+      relief: relief ?? NEUTRAL_GRAIN.relief,
+      normalStrength: fields.normal_strength ?? NEUTRAL_GRAIN.normalStrength,
+    }),
+    span: join(start.span, close.span),
+  });
+};
+
 export const parseStyle = (reader: AssetReader, exported: boolean): AssetStyleDecl => {
   const start = reader.take();
   const id = reader.id('Expected a style name.');

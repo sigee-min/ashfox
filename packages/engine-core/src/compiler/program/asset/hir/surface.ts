@@ -42,6 +42,7 @@ import {
   type AssetExpressionTypeEnvironment,
   type AssetValue,
 } from '../value';
+import { bindBodyReferences, bindGrainStatement } from '../textureReferences';
 import {
   collectRecord,
   dupMsg,
@@ -84,8 +85,8 @@ const stmtKey = (s: ProgramChartStatement) =>
       ? s.algorithm
       : s.kind === 'face'
         ? s.direction
-        : s.kind === 'mask'
-          ? 'mask'
+        : s.kind === 'mask' || s.kind === 'grain'
+          ? s.kind
           : s;
 
 const mergeStyleBody = (
@@ -138,27 +139,6 @@ const indexStyleSources = (
   }
 };
 
-const bindBodyMasks = (context: AssemblyContext, state: BuildState, body: ChartBody): ChartBody => {
-  let statements: ProgramChartStatement[] | undefined;
-  let maskCount = 0;
-  body.statements.forEach((stmt, index) => {
-    if (stmt.kind !== 'mask') return;
-    if (++maskCount === 2)
-      context.issue(
-        state.path,
-        stmt.span,
-        'asset.chart-coverage-mismatch',
-        'A chart or style may declare a mask only once.',
-      );
-    if (stmt.source.kind === 'inline') return;
-    const decl = context.resolve(state, stmt.source, 'mask')?.declaration;
-    if (decl?.kind !== 'mask') return;
-    statements ??= body.statements.slice();
-    statements[index] = { ...stmt, source: { kind: 'inline' as const, shapes: decl.shapes } };
-  });
-  return statements ? { ...body, statements } : body;
-};
-
 const buildStyleBody = (statements: ChartStatements, depth: number): StyleBody => {
   let weight = 0;
   const patterns = new Set<StyleAlgorithm>();
@@ -209,7 +189,7 @@ export const resolveStyles = (
     active.delete(entry);
     const depth = (parent?.depth ?? 0) + 1;
     if (depth > 3) depthError();
-    const body = bindBodyMasks(context, state, style);
+    const body = bindBodyReferences(context, state, style);
     indexStyleSources(sources, entry.path, body.statements);
     const statements = parent
       ? mergeStyleBody(parent, body, (c) => context.chargeTree(entry.path, style.span, c))
@@ -223,7 +203,7 @@ export const resolveStyles = (
   return {
     stylePath: sources.get.bind(sources),
     resolve: (state, chart) => {
-      const body = bindBodyMasks(context, state, chart);
+      const body = bindBodyReferences(context, state, chart);
       const entry = chart.parent && context.resolve(state, chart.parent, 'style');
       const base = entry ? cache.get(entry) : undefined;
       const charge = (count: number) => context.chargeTree(state.path, chart.span, count);
@@ -426,7 +406,8 @@ export const buildSurface = (
   if (decl.texture !== null) {
     const statements = decl.texture.statements.map((item) => {
       if (item.kind === 'chart') return resolveChart.resolve(s.state, item);
-      if (item.kind !== 'stamp-decl' || item.source.kind === 'inline') return item;
+      if (item.kind !== 'stamp-decl' || item.source.kind === 'inline')
+        return bindGrainStatement(s.context, s.state, item);
       const { target, args } = item.source;
       const tpl = s.resolve(target, 'stamp')?.declaration;
       if (tpl?.kind !== 'stamp') return item;

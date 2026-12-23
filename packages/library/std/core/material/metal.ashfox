@@ -1,5 +1,6 @@
 ashfox 1
 module metal {
+  import "std/model/grain" as grains;
   export design MetalParams {
     iron_shadow: color = #3b424a;
     iron_base: color = #727e8a;
@@ -17,24 +18,24 @@ module metal {
   }
   export style worn_steel {
     fill = ramp(#8a929c, metal);
-    roughness = 0.38; metallic = 0.58; grain = brushed; surface_role = prop_metal;
+    roughness = 0.38; metallic = 0.58; grain = grains.brushed; surface_role = prop_metal;
     pattern ao { strength = 0.4; radius = 0.8u; }
   }
   export style rusty_steel : worn_steel { pattern blotch { paint = #7a4a2c; density = 0.2; } }
   export style brass : worn_steel { fill = ramp(#bd8b34,metal); metallic = MetalParams.metallic; }
-  export style buoy_dark { fill = dark; grain = brushed; surface_role = prop_metal; pattern ao { strength = 0.35; radius = 0.8u; } }
-  export style buoy_flame { fill = flame; grain = soft; surface_role = prop_glass_glow; pattern border { paint = gold; width = 2px; edges = bottom; } }
-  export style buoy_patina { fill = dark; grain = brushed; surface_role = prop_metal; pattern edge { width = 1px; strength = 0.4; mode = both; } }
+  export style buoy_dark { fill = dark; grain = grains.brushed; surface_role = prop_metal; pattern ao { strength = 0.35; radius = 0.8u; } }
+  export style buoy_flame { fill = flame; grain = grains.soft; surface_role = prop_glass_glow; pattern border { paint = gold; width = 2px; edges = bottom; } }
+  export style buoy_patina { fill = dark; grain = grains.brushed; surface_role = prop_metal; pattern edge { width = 1px; strength = 0.4; mode = both; } }
   export style enamel_coat {
-    fill = coat; grain = clustered; surface_role = prop_metal;
+    fill = coat; grain = grains.clustered; surface_role = prop_metal;
     pattern ao { strength = 0.36; radius = 0.7u; }
   }
-  export style enamel_ink : enamel_coat { fill = ink; grain = soft; }
-  export style enamel_light : enamel_coat { fill = light; grain = soft; }
-  export style enamel_shade : enamel_coat { fill = shade; grain = soft; }
+  export style enamel_ink : enamel_coat { fill = ink; grain = grains.soft; }
+  export style enamel_light : enamel_coat { fill = light; grain = grains.soft; }
+  export style enamel_shade : enamel_coat { fill = shade; grain = grains.soft; }
   export style enamel_signal : enamel_coat { fill = signal; grain = none; }
-  export style enamel_trim : enamel_coat { fill = trim; grain = soft; }
+  export style enamel_trim : enamel_coat { fill = trim; grain = grains.soft; }
   export style polished_trim : enamel_coat { fill = trim;
-    roughness = 0.28; metallic = 0.76; grain = brushed;
+    roughness = 0.28; metallic = 0.76; grain = grains.brushed;
   }
 }

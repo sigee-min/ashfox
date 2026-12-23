@@ -1,6 +1,7 @@
 ashfox 1
 module eagle{
 import "std/model/face/expressions" as details;
+import "std/model/grain" as grains;
 style expression{fill=ivory;}
 export surface eagle_fierce{
 material=cutout;
@@ -72,7 +73,7 @@ rect panel2{at=(1px, 1px);size=(2px, 0.5px);}
 }
 stamp eye_hurt{at=(1px,2px);protect=true;}
 }
-grain soft{seed=7301;}
+grain grains.soft{seed=7301;}
 }
 }
 }

@@ -25,16 +25,15 @@ const join = (left: SourceSpan, right: SourceSpan): SourceSpan =>
 
 const grain = (reader: ProgramTextureReader): ProgramTextureGrain => {
   const start = reader.take();
-  const algorithm = choice(reader, schemas.grainKind, 'algorithm', {
-    span: reader.current().span,
-    value: reader.word('Expected a grain algorithm.'),
-  });
+  const { segments, span } = reader.qualified();
+  const value = freeze({ kind: 'name' as const, value: segments.join('.'), span });
   const current = reader.current();
   if (current.kind !== 'symbol' || current.value !== '{') {
     reader.finish();
     return freeze({
       kind: 'grain',
-      algorithm,
+      value,
+      recipe: null,
       seed: null,
       span: join(start.span, reader.finishEnd()),
     });
@@ -43,7 +42,8 @@ const grain = (reader: ProgramTextureReader): ProgramTextureGrain => {
   readFields(reader, schemas.grain, properties, start.span);
   return freeze({
     kind: 'grain',
-    algorithm,
+    value,
+    recipe: null,
     seed: properties[0] ?? null,
     span: join(start.span, reader.blockEnd()),
   });

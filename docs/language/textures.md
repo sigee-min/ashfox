@@ -30,9 +30,9 @@ bound; matching spelling alone does not make distinct contracts equal.
 | `background = shade;`                                                                                                                                       | Palette role used outside charts                                                                                                                                                                                                                                              |
 | `background_alpha = 255;`                                                                                                                                   | Integer alpha in `[0,255]`                                                                                                                                                                                                                                                    |
 | `palette { shade = #2e2420; coat = ramp(#c94f2a, warm); }`                                                                                                  | Flat colors, 3-color ramps `(#shadow, #base, #light)`, or OKLCH hue-shifted presets `ramp(#hex, warm                                                                                                                                                                          | cool | metal | gem | wood | stone | organic | cloth | emissive | vivid)`; the authored base is kept exactly as the middle tone (keep darks above `luma >= 0.14`) |
-| `chart body { layout = box; fill = coat; }`                                                                                                                           | Chart recipe; omit `at` to auto-pack, optionally set `grain = clustered\|soft\|fur\|wood\|cloth\|brushed\|none;`                                                                                                                                                          |
+| `chart body { layout = box; fill = coat; }`                                                                                                                           | Chart recipe; omit `at` to auto-pack, optionally set `grain` to a [grain resource](#grain-resources) or `none` |
 | `material opaque { roughness = 0.72; metallic = 0.15; }` / `chart body { layout = box; fill = coat; roughness = 0.25; metallic = 0.92; roughness_variation = 0.08; }` | Optional PBR parameters: `roughness` (`0..1`, default `0.88`), `metallic` (`0..1`, default `0.0`), `roughness_variation` (`0..0.3`). Uniform surfaces emit scalar glTF factors only; mixed PBR synthesizes one shared MetallicRoughness+AO PNG per atlas (0 extra draw calls) |
-| `grain clustered\|soft\|fur\|wood\|cloth\|brushed\|none { seed = 23; }`                                                                                     | Optional texture-level default grain (`seed` optional; defaults to `none` when omitted)                                                                                                                                                                                       |
+| `grain grains.clustered { seed = 23; }`                                                                                                                     | Optional texture-level default grain: a resource or `none` (`seed` optional; `none` when omitted) |
 | `tone voxel\|painterly;`                                                                                                                                    | Optional shading mode for unlit `render_mode = emissive` textures (`voxel` directional flat tones or `painterly` gentle form-following contour gradient); lit textures ignore it because the engine shades each face from its normal                                          |
 | `stamp eye { size = (2px, 2px); rect shade { at = (0px, 0px); size = (2px, 1px); fill = shade; } dot shade_2 { at = (0px, 1px); fill = shade; } }` | Reusable layered stamp                                                                                                                                                                                                                                                        |
 
@@ -51,11 +51,43 @@ A chart inherits its finish from its style or texture. Its name has no effect. A
 
 Use a unique `paint_key` on each chart to keep atlas placement, grain and paint detail IDs stable when renaming a model or chart. For example, `chart frame:enamel { paint_key=vehicle__panel; }` keeps the paint ID `vehicle:panel`. Two underscores separate namespace segments. Without a key, the order of first geometry use supplies the identity. Renaming the chart preserves it. Use explicit keys when reordering parts.
 
+## Grain resources
+
+A grain resource declares how a surface varies within its ramps and how that relief
+catches light. Charts, faces, styles and textures name it like any other resource.
+`std/model/grain` supplies `clustered`, `soft`, `fur`, `wood`, `cloth` and `brushed`:
+`import "std/model/grain" as grains;`, then `grain = grains.brushed;`. A module of
+your own declares looks under its own names:
+
+```ashfox
+ashfox 1
+module finishes {
+  export resource scuffed : grain {
+    tone bands { cell = (5, 1, 1); salt = 7; cut = 0.18; }
+    relief fibers { axis = v; }
+    normal_strength = 0.3;
+  }
+}
+```
+
+| Part | Fields |
+| --- | --- |
+| `tone cluster` | `cell` and `mid_cell`, `vec3` of 1–64 texels; `mid_cell` sizes the patches on middle-tone texels |
+| `tone blur` | `radius` (`vec3` of 0–2 texels), `salt`, `cut` (0–1); a longer axis streaks the noise along it |
+| `tone bands` | `cell` (`vec3` of 1–64 texels), `salt`, `cut` (0–0.5), optional `checker`; unequal axes give direction |
+| `relief fbm`, `voronoi`, `strata`, `fibers` | optional `scale` (1–64, default 1), `octaves` (1–4, default 3), `axis` (`u`, `v` or `both`, default `u`) |
+| `normal_strength` | 0–1, default 0; a chart or material value overrides it |
+
+Each part is optional and `salt` picks the noise stream. Without a tone no ramp step
+changes. Without a relief, `roughness_variation` samples `fbm` at scale 3 with 2
+octaves. `none` is the surface that declares nothing. A surface without PBR values is
+a matte dielectric (`roughness` 0.89, `metallic` 0).
+
 ## Faces, patterns and coverage
 
 Box chart faces use `north`, `south`, `east`, `west`, `up`, `down`.
 Inside a `face <dir> { ... }` scope you can override `fill = <role>;`, mirror
-another face horizontally via `mirror = <other-dir>;`, or set `grain = clustered|soft|none;`.
+another face horizontally via `mirror = <other-dir>;`, or set `grain` to a grain resource or `none`.
 Face-local stamp coordinates start at that face's top-left, rather than the
 atlas origin.
 

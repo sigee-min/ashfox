@@ -332,7 +332,16 @@ export interface AssetMaskDecl {
   readonly shapes: readonly import('../../../textures/shape/contract').MaskPrimitive[];
   readonly span: SourceSpan;
 }
+export interface AssetGrainDecl {
+  readonly kind: 'grain';
+  readonly exported: boolean;
+  readonly id: string;
+  readonly recipe: import('../syntax/contract').GrainRecipe;
+  readonly span: SourceSpan;
+}
+
 export type AssetDeclaration =
+  | AssetGrainDecl
   | AssetStampDecl
   | AssetMaskDecl
   | AssetDesignDecl

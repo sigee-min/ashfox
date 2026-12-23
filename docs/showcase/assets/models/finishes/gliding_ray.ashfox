@@ -1,6 +1,7 @@
 ashfox 1
 module gliding_ray_finish{
 import "std/core/material/natural"{natural_coat,natural_light,natural_shade,natural_trim};
+import "std/model/grain" as grains;
 export surface hero_paint{
  material=opaque;
  texture atlas{
@@ -71,7 +72,7 @@ export surface hero_paint{
   chart starboard_tip:natural_trim{paint_key=hero_paint_45743fad5169__starboard_tip;}
   chart tail:natural_coat{paint_key=hero_paint_45743fad5169__tail;}
   chart tip:natural_trim{paint_key=hero_paint_45743fad5169__tip;}
-  grain soft{seed=43;}
+  grain grains.soft{seed=43;}
  }
 }
 }

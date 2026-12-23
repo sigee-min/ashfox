@@ -1,12 +1,15 @@
 import { clamp01, clampByte } from '@ashfox/internal-contracts';
-import type { GrainMode } from '../../../model/telemetry';
 import type { TexturePbrMapRaster, TexturePbrMaterial } from '../../../model/texture';
-import { PBR_PROPERTY, type ProgramProperty } from '../../../project/program/syntax/contract';
+import {
+  PBR_PROPERTY,
+  type GrainRecipe,
+  type GrainRelief,
+  type ProgramProperty,
+} from '../../../project/program/syntax/contract';
 import { publishReadonly } from '../../../readonlyBuffer';
 import { applyCurvaturePbr, type ChartCurvatureMask } from '../../../textures/curvature';
 import { synthesizeNormalMapRgba, type NormalRegionBounds } from '../../../textures/normalMap';
-import { getArtDirectionMaterial } from '../../../../../library/sdk/spec/artDirection';
-import { modelSurfaceField, modelSurfaceRoughness } from '../../../textures/surface/surfaceField';
+import { surfaceKernels } from '../../../textures/surface/surfaceField';
 import { fillRgbaRect, forEachRect, hasRectMargin, writeRgba } from '../../rasterKernel';
 import { readBoundedRatio, type TextureExpressionContext } from './textureBinding';
 import type { PaintGrid, TextureRegion } from './textureRaster';
@@ -19,8 +22,9 @@ export interface ChartPbrSettings {
   readonly edgeWear: number;
 }
 
+/** A matte dielectric: what a surface that declares no PBR value gets. */
 export const DEFAULT_CHART_PBR: ChartPbrSettings = {
-  roughness: getArtDirectionMaterial('wall_plaster').roughness,
+  roughness: 0.89,
   metallic: 0.0,
   roughnessVariation: 0.0,
   edgeWear: 0.0,
@@ -33,7 +37,7 @@ export interface ChartPbrGridEntry {
   readonly pbr: ChartPbrSettings;
   readonly grid: PaintGrid;
   readonly regions: readonly TextureRegion[];
-  readonly regionGrainModes: readonly GrainMode[];
+  readonly regionGrains: readonly GrainRecipe[];
   readonly seed?: number;
   readonly autoPacked?: boolean;
   readonly isCutout?: boolean;
@@ -42,14 +46,12 @@ export interface ChartPbrGridEntry {
 
 const AO_BYTES = [255, 196, 140] as const;
 
-const GRAIN_NORMAL_DEFAULT: Readonly<Record<GrainMode, number>> = {
-  clustered: 0.3,
-  wood: 0.26,
-  brushed: 0.26,
-  fur: 0.26,
-  cloth: 0.24,
-  soft: 0.1,
-  none: 0,
+const reliefField = ({ kernel, scale, octaves, axis }: GrainRelief, seed: number) => {
+  const layer = { scale, octaves, phase: 0, pattern: 'vertical', joint_depth: 0.5 } as const;
+  const field = surfaceKernels[kernel](layer, seed, 0);
+  if (axis === 'u') return field;
+  if (axis === 'v') return (u: number, v: number) => field(v, u);
+  return (u: number, v: number) => 0.5 * (field(u, v) + field(v, u));
 };
 
 const PBR_FIELDS = [
@@ -128,8 +130,8 @@ const applyPbrEntry = (
   if (orm) fillOrmRect(orm, width, [ox, oy, entry.width, entry.height], entry.pbr);
   for (let i = 0; i < entry.regions.length; i += 1) {
     const region = entry.regions[i]!;
-    const grain = entry.regionGrainModes[i] ?? 'none';
-    const strength = normalStrength ?? (ormAo ? GRAIN_NORMAL_DEFAULT[grain] : 0);
+    const grain = entry.regionGrains[i]!;
+    const strength = normalStrength ?? (ormAo ? grain.normalStrength : 0);
     if (strength > 0) {
       heights ??= new Float32Array(width * height).fill(0.5);
       normalRegions.push({
@@ -144,7 +146,7 @@ const applyPbrEntry = (
     const span = 16 * (region.density ?? 1);
     const sampleH =
       strength > 0 || (orm && roughnessVariation > 0)
-        ? modelSurfaceField(grain, entry.seed ?? 0)
+        ? reliefField(grain.relief, entry.seed ?? 0)
         : () => 0.5;
     forEachRect(
       ox + region.x,
@@ -160,9 +162,7 @@ const applyPbrEntry = (
         if (!orm) return;
         const src = gy * entry.width + gx;
         const varied =
-          roughnessVariation > 0
-            ? modelSurfaceRoughness(roughness, h, roughnessVariation)
-            : roughness;
+          roughnessVariation > 0 ? clamp01(roughness + (0.5 - h) * roughnessVariation) : roughness;
         const aoByte = ormAo ? (AO_BYTES[ao[src]!] ?? AO_BYTES[2]) : 255;
         const curved = applyCurvaturePbr(
           varied,

@@ -18,6 +18,7 @@ import {
 } from '../../../src/compiler/program/asset/value';
 import type { ProgramExpr } from '../../../src/project/program/syntax/contract';
 import { workspaceFixture } from '../../project/workspace/fixtures';
+import { VALID_ASSET_SOURCE } from './fixture';
 
 const F = 'frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }';
 
@@ -188,6 +189,61 @@ for (const [name, source, expected] of INVALID_CASES) {
     expected,
     name,
   );
+}
+
+// A grain is used by naming it, its name never changes the pixels, and its limits name the line.
+const PRIVATE_GRAIN = VALID_ASSET_SOURCE.replace('export resource speckle', 'resource speckle');
+const TONE = 'tone cluster { cell = (2, 2, 2); mid_cell = (3, 3, 3); }';
+const DECLARATION = /export resource speckle : grain \{\s*tone cluster \{[^}]*\}\s*\}/u;
+const GRAIN_MODULE = `ashfox 1\nmodule grains { ${DECLARATION.exec(VALID_ASSET_SOURCE)![0]} }`;
+const importing = (clause: string, use: string) =>
+  VALID_ASSET_SOURCE.replace(DECLARATION, '')
+    .replace('model wolf {', `model wolf { import "./grains.ashfox" ${clause};`)
+    .replace('grain speckle', `grain ${use}`);
+const byChart = (source: string, use: string) =>
+  source
+    .replace(`grain ${use} {`, 'grain none {')
+    .replace('fill = body; }', `fill = body; grain = ${use}; }`);
+const compileGrain = (source: string) => {
+  const files = [{ path: 'wolf/main.ashfox', source }];
+  const modules = [];
+  if (source.includes('./grains.ashfox')) {
+    files.push({ path: 'wolf/grains.ashfox', source: GRAIN_MODULE });
+    modules.push({ subpath: './grains', path: 'grains.ashfox' });
+  }
+  const entries = [{ name: 'wolf', path: 'main.ashfox' }];
+  return compileWorkspaceCandidate(
+    workspaceFixture(files, { root: 'wolf', packageName: 'wolf', entries, modules }),
+  );
+};
+const pixels = (source: string) => {
+  const res = compileGrain(source);
+  assert.ok(res.ok, JSON.stringify(res));
+  return res.products[0]!.model.textures;
+};
+const local = pixels(PRIVATE_GRAIN);
+for (const source of [
+  byChart(PRIVATE_GRAIN, 'speckle'),
+  importing('{ speckle }', 'speckle'),
+  byChart(importing('{ speckle }', 'speckle'), 'speckle'),
+  importing('as mine', 'mine.speckle'),
+])
+  assert.deepEqual(pixels(source), local, source);
+const smooth = VALID_ASSET_SOURCE.replace(DECLARATION, '').replace('grain speckle', 'grain none');
+assert.notDeepEqual(pixels(smooth), local);
+const unnamed = compileGrain(PRIVATE_GRAIN.replace('grain speckle', 'grain none'));
+assert.equal(unnamed.ok ? '' : unnamed.diagnostics[0]!.code, 'asset.unused-declaration');
+const toneAt = VALID_ASSET_SOURCE.slice(0, VALID_ASSET_SOURCE.indexOf(TONE)).split('\n').length;
+for (const tone of [
+  TONE.replace('(2, 2, 2)', '(0, 2, 2)'),
+  'tone blur { radius = (3, 0, 0); salt = 1; cut = 0.4; }',
+  `${TONE} relief fbm { octaves = 5; }`,
+  'tone smear {}',
+]) {
+  const res = compileGrain(VALID_ASSET_SOURCE.replace(TONE, tone));
+  assert.ok(!res.ok, tone);
+  const { code, source } = res.diagnostics[0]!;
+  assert.deepEqual([code, source?.start.line], ['workspace.source.invalid-grain', toneAt], tone);
 }
 
 const waveAsset = (name: string, waveLine: string, design = '') => `ashfox 1

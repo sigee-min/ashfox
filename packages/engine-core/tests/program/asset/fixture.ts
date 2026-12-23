@@ -19,6 +19,9 @@ model wolf {
   export skeleton Wolf : CreatureRig {
     bind root { parent_origin = (0u, 0u, 0u); ${IDENTITY_FRAME} }
   }
+  export resource speckle : grain {
+    tone cluster { cell = (2, 2, 2); mid_cell = (3, 3, 3); }
+  }
   export resource Fur : surface_contract {
     chart body { layout = box; size = (16px, 8px); coverage = opaque; }
     material = opaque;
@@ -31,7 +34,7 @@ model wolf {
       background_alpha = 255;
       palette { shadow = #4a170f; body = (#4a170f, #a83a1f, #e06b32); }
       chart body { layout = box; at = (0px, 0px); fill = body; }
-      grain clustered { seed = 23; }
+      grain speckle { seed = 23; }
       tone voxel;
     }
   }
