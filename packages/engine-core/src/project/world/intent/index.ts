@@ -1,9 +1,13 @@
 /**
  * Owner: #3715 (domain-neutral world intent grammar and pack resolution).
- * Guarantees: one field table, shared token stream, immutable WorldIntent with spans and symbols.
+ * Guarantees: field tables, shared token stream, immutable packs and WorldIntent with spans.
  */
 export { parseWorldIntent } from './parse';
 export type { ParsedWorldDraft, WorldParseResult } from './parse';
+export { readWorldPack } from './packRead';
+export type { WorldPackHost, WorldPackReadResult } from './packRead';
+export { WORLD_PACK_KINDS, WORLD_PACK_TABLE } from './packSchema';
+export type { WorldPackKindRule } from './packSchema';
 export { resolveWorldIntent } from './resolve';
 export type { WorldResolveResult } from './resolve';
 export {
@@ -23,12 +27,19 @@ export type {
 export type {
   CardinalDir,
   DiagSink,
+  WorldActorBehaviour,
+  WorldBlockRef,
+  WorldSurfaceLayer,
   WorldExteriorPort,
   WorldFieldSpec,
   WorldImportSpec,
   WorldIntentDiagnostic,
+  WorldPack,
+  WorldPackContent,
   WorldPackExport,
   WorldPackKind,
   WorldPackModule,
   WorldResolvedRef,
+  WorldSolvedStructure,
+  WorldTerrainPreset,
 } from './types';

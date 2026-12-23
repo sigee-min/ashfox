@@ -5,6 +5,7 @@
  */
 import { deepFreeze } from '../../../immutable';
 import type { SourceSpan } from '../../source/contract';
+import { formatFieldLines, formatWorldPackCard } from './packSchema';
 import { hasValidExteriorPort } from './packs';
 import type {
   DiagSink,
@@ -14,17 +15,9 @@ import type {
   WorldLocalKind,
   WorldPackKind,
   WorldResolvedRef,
-  WorldUnitKind,
 } from './types';
 
-const METRE_UNIT_SUFFIX = 'm' as const;
-const BLOCK_UNIT_SUFFIX = 'b' as const;
 export const REGION_TILE_MM = 64000;
-
-export const formatUnitSuffix = (unit: WorldUnitKind): string =>
-  unit === 'metre' ? METRE_UNIT_SUFFIX : unit === 'block' ? BLOCK_UNIT_SUFFIX : 'plain';
-export const formatAllowedUnits = (units: readonly WorldUnitKind[]): string =>
-  units.map(formatUnitSuffix).join('|');
 
 type WorldSchema = Readonly<Record<string, Readonly<Record<string, WorldFieldSpec>>>>;
 const PLAIN = ['plain'] as const;
@@ -57,6 +50,13 @@ const localList = <const K extends readonly WorldLocalKind[]>(localRefs: K, help
   help,
 });
 
+const supportField = (help: string) => ({
+  valueKind: 'enum' as const,
+  enumValues: ['land', 'shore', 'water'] as const,
+  defaultText: 'land' as const,
+  help,
+});
+
 export const WORLD_FIELD_TABLE = deepFreeze({
   world: {
     seed: field(
@@ -67,19 +67,15 @@ export const WORLD_FIELD_TABLE = deepFreeze({
       { valueKind: 'length', units: METRE, min: 0, minExclusive: true, max: 64, required: true },
       'Side length of one voxel block in metres; must evenly divide a 64m tile.',
     ),
-    look: packBind('look', 'Optional pack export for lighting, sky, atmosphere, and look.'),
-    navigation: packBind('navigation', 'Optional pack export for navigation rules.'),
-    interaction: packBind('interaction', 'Optional pack export for interaction defaults.'),
-    life: packBind('life', 'Optional pack export for ambient life settings.'),
-    audio: packBind('audio', 'Optional pack export for world audio and ambience.'),
+    look: packBind('look', 'Optional pack export for sky, sun, fog, and clouds.'),
+    audio: packBind('audio', 'Optional pack export for ambient sound.'),
   },
   terrain: {
-    preset: packRef(['terrain'], 'Pack export defining landforms and materials.', true),
+    preset: packRef(['terrain'], 'Pack export defining heights, sea level, and landforms.', true),
     size: field(
       { valueKind: 'size2', units: METRE, min: 0, minExclusive: true, max: 65536, required: true },
       'Terrain width and depth in metres, written as (w, d).',
     ),
-    water: packRef(['water'], 'Optional pack export defining water level and optics.'),
     datum: field(
       { valueKind: 'height', units: METRE, min: -1024, max: 1024, defaultText: '0m' },
       'Vertical reference height in metres on half-block ticks; defaults to 0m.',
@@ -138,7 +134,10 @@ export const WORLD_FIELD_TABLE = deepFreeze({
   },
   place: {
     in: localRef(['zone'], 'Local zone block where structures are placed.', true),
-    use: packRef(['structure'], 'Pack structure export to place.', true),
+    use: field(
+      { valueKind: 'refOrList', packRefs: ['structure'], required: true },
+      'Structure to place, or [a, b, ...] with at least two that alternate in that order.',
+    ),
     count: field(
       { valueKind: 'int', units: PLAIN, min: 1, max: 10000, required: true },
       'Exact whole number of structures to place, from 1 to 10000.',
@@ -148,7 +147,9 @@ export const WORLD_FIELD_TABLE = deepFreeze({
       { valueKind: 'enum', enumValues: ['nearest', 'none'], defaultText: 'nearest' },
       'nearest requires a valid exterior port; none skips connection.',
     ),
-    interaction: packBind('interaction', 'Optional pack export overriding interaction settings.'),
+    support: supportField(
+      'land stands on dry ground; shore stands across the bank, entry and approach dry and the rest over water; water stands on the water surface.',
+    ),
   },
   populate: {
     along: localRef(['path', 'plaza'], 'Linear target path or plaza; pair with spacing.'),
@@ -165,6 +166,9 @@ export const WORLD_FIELD_TABLE = deepFreeze({
     count: field(
       { valueKind: 'int', units: PLAIN, min: 1, max: 100000 },
       'Exact whole number of items, from 1 to 100000; use only with in.',
+    ),
+    support: supportField(
+      'land is dry ground; shore is dry ground beside water; water is the water surface. Leave it out for a flying actor.',
     ),
   },
 } as const satisfies WorldSchema);
@@ -188,14 +192,16 @@ type FieldValueType<F> = F extends {
         ? E
         : F extends { readonly valueKind: 'refList' }
           ? readonly string[]
-          : F extends {
-                readonly valueKind: 'ref';
-                readonly packRefs: readonly [string, ...string[]];
-              }
-            ? WorldResolvedRef
-            : F extends { readonly valueKind: 'ref' }
-              ? string
-              : never;
+          : F extends { readonly valueKind: 'refOrList' }
+            ? readonly WorldResolvedRef[]
+            : F extends {
+                  readonly valueKind: 'ref';
+                  readonly packRefs: readonly [string, ...string[]];
+                }
+              ? WorldResolvedRef
+              : F extends { readonly valueKind: 'ref' }
+                ? string
+                : never;
 
 type IsRequired<F> = F extends { readonly required: true }
   ? true
@@ -306,17 +312,41 @@ const centralNeedsLargeZone: WorldBlockRule = {
 
 const placeNeedsPort: WorldBlockRule = {
   kind: 'place',
-  help: 'Placements with connect = nearest require a structure export with a valid exterior port.',
+  help: 'With connect = nearest, every structure in use needs an exterior door.',
+  check: ({ name, fields, resolved, fail }) => {
+    const use = resolved.use as readonly WorldResolvedRef[] | undefined;
+    if (!use || resolved.connect !== 'nearest') return;
+    const value = fields.use!.value;
+    use.forEach((ref, index) => {
+      if (hasValidExteriorPort(ref.ports)) return;
+      const msg = `Place "${name}" uses connect = nearest, but "${ref.id}" has no exterior door.`;
+      const span = value.kind === 'list' ? value.items[index]!.span : value.span;
+      const hint = 'Add a door to the structure or set connect = none;.';
+      fail('world.missing-exterior-port', msg, span, hint);
+    });
+  },
+};
+
+const placeOnWater: WorldBlockRule = {
+  kind: 'place',
+  help: 'support = water needs connect = none, because nobody walks across bare water.',
+  check: ({ name, fields, resolved, fail }) => {
+    if (resolved.support !== 'water' || resolved.connect !== 'nearest') return;
+    const msg = `Place "${name}" stands on water and still asks for connect = nearest.`;
+    const hint =
+      'Use support = shore; to keep the entry dry, or connect = none; if nobody walks in.';
+    fail('world.water-without-walk', msg, fields.support!.span, hint);
+  },
+};
+
+const flyerHasNoSupport: WorldBlockRule = {
+  kind: 'populate',
+  help: 'An actor with flight_clearance flies: leave support out.',
   check: ({ name, fields, resolved, fail }) => {
     const use = resolved.use as WorldResolvedRef | undefined;
-    if (!use || resolved.connect !== 'nearest' || hasValidExteriorPort(use.ports)) return;
-    const msg = `Place "${name}" uses connect = nearest, but "${use.id}" has no exterior port.`;
-    fail(
-      'world.missing-exterior-port',
-      msg,
-      fields.use!.span,
-      'Add a port or set connect = none;.',
-    );
+    if (use?.flightClearanceTicks === undefined || !Object.hasOwn(fields, 'support')) return;
+    const msg = `Populate "${name}" sets support, but "${use.id}" flies.`;
+    fail('world.support-on-flyer', msg, fields.support!.span, 'Remove support; a flyer has none.');
   },
 };
 
@@ -377,7 +407,9 @@ export const WORLD_BLOCK_RULES: readonly WorldBlockRule[] = deepFreeze([
   atNeedsFrame('plaza', 'zone', '(0b, 0b)'),
   centralNeedsLargeZone,
   placeNeedsPort,
+  placeOnWater,
   populateTargets,
+  flyerHasNoSupport,
 ]);
 
 const WORLD_GRAMMAR_SAMPLE = [
@@ -394,28 +426,16 @@ const WORLD_GRAMMAR_SAMPLE = [
   '}',
 ].join('\n');
 
-/** Generates the world grammar card straight from WORLD_FIELD_TABLE and WORLD_BLOCK_RULES. */
+/** The grammar card of worlds and packs, straight from the field tables and rules. */
 export const formatWorldGrammarCard = (): string => {
   const lines = ['ashfox 1 world grammar'];
   for (const kind of ['world', ...WORLD_BLOCK_KINDS] as const) {
     lines.push('', `${kind} <name> { ... }`);
-    for (const [name, spec] of Object.entries(fieldsForBlock(kind))) {
-      const packRefs = (spec.packRefs ?? []).map((ref) => `pack:${ref}`);
-      const localRefs = (spec.localRefs ?? []).map((ref) => `local:${ref}`);
-      const typeLabel =
-        spec.enumValues?.join('|') || [...packRefs, ...localRefs].join('|') || spec.valueKind;
-      const units = spec.units?.length ? ` [${formatAllowedUnits(spec.units)}]` : '';
-      const requirement = spec.required
-        ? 'required'
-        : spec.defaultText
-          ? `default=${spec.defaultText}`
-          : 'optional';
-      lines.push(`  ${name}: ${typeLabel}${units} (${requirement}) — ${spec.help}`);
-    }
+    lines.push(...formatFieldLines(fieldsForBlock(kind), '  '));
     for (const rule of WORLD_BLOCK_RULES) {
       if (rule.kind === kind) lines.push(`  Rule: ${rule.help}`);
     }
   }
-  lines.push('', 'Example:', WORLD_GRAMMAR_SAMPLE);
+  lines.push('', 'Example:', WORLD_GRAMMAR_SAMPLE, '', ...formatWorldPackCard());
   return lines.join('\n');
 };

@@ -7,12 +7,14 @@ import { SHORT_TO_DESIGN_UNIT, suggestClosest } from '@ashfox/internal-contracts
 import { deepFreeze } from '../../../immutable';
 import { lexProgramSource, type ProgramToken } from '../../program/syntax/lex';
 import type { SourceSpan } from '../../source/contract';
-import { WORLD_BLOCK_KINDS, fieldsForBlock, formatAllowedUnits, formatUnitSuffix } from './schema';
-import type { WorldBlockKind, WorldNamedBlockKind } from './schema';
+import { formatAllowedUnits, formatUnitSuffix } from './packSchema';
+import { WORLD_BLOCK_KINDS, fieldsForBlock } from './schema';
+import type { WorldNamedBlockKind } from './schema';
 import type {
   DiagSink,
   ParsedWorldField,
   ParsedWorldNumber,
+  ParsedWorldRef,
   ParsedWorldValue,
   WorldFieldSpec,
   WorldImportSpec,
@@ -61,24 +63,27 @@ export const hintClosest = (input: string, candidates: readonly string[]): strin
   return best ? `Did you mean "${best}"?` : `Use one of: ${candidates.join(', ')}.`;
 };
 
-interface Cursor {
+export interface Cursor {
   readonly tokens: readonly ProgramToken[];
   readonly diags: readonly WorldIntentDiagnostic[];
   readonly fail: DiagSink;
   index: number;
 }
 
-const current = (cursor: Cursor) =>
+export const current = (cursor: Cursor) =>
   cursor.tokens[cursor.index] ?? cursor.tokens[cursor.tokens.length - 1]!;
-const consume = (cursor: Cursor) => {
+export const consume = (cursor: Cursor) => {
   const token = current(cursor);
   if (token.kind !== 'eof') cursor.index += 1;
   return token;
 };
-const joinSpans = (a: SourceSpan, b: SourceSpan): SourceSpan => ({ start: a.start, end: b.end });
-const isSymbol = (cursor: Cursor, value: string) =>
+export const joinSpans = (a: SourceSpan, b: SourceSpan): SourceSpan => ({
+  start: a.start,
+  end: b.end,
+});
+export const isSymbol = (cursor: Cursor, value: string) =>
   current(cursor).kind === 'symbol' && current(cursor).value === value;
-const describe = (token: ProgramToken) =>
+export const describe = (token: ProgramToken) =>
   token.kind === 'eof' ? 'end of file' : `"${token.value}"`;
 const reportNull = (
   cursor: Cursor,
@@ -91,7 +96,7 @@ const reportNull = (
   return null;
 };
 
-const skipStatement = (cursor: Cursor) => {
+export const skipStatement = (cursor: Cursor) => {
   let depth = 0;
   while (current(cursor).kind !== 'eof') {
     const token = consume(cursor);
@@ -102,13 +107,13 @@ const skipStatement = (cursor: Cursor) => {
   }
 };
 
-const expectSymbol = (cursor: Cursor, expected: string, hint: string) => {
+export const expectSymbol = (cursor: Cursor, expected: string, hint: string) => {
   if (isSymbol(cursor, expected)) return consume(cursor);
   const msg = `Expected "${expected}", but found ${describe(current(cursor))}.`;
   return reportNull(cursor, 'world.expected-token', msg, hint);
 };
 
-const expectIdentifier = (cursor: Cursor, label: string) => {
+export const expectIdentifier = (cursor: Cursor, label: string) => {
   if (current(cursor).kind === 'identifier') return consume(cursor);
   const msg = `Expected ${label}, but found ${describe(current(cursor))}.`;
   return reportNull(
@@ -203,7 +208,7 @@ const parseNumber = (
   };
 };
 
-const readRef = (cursor: Cursor) => {
+export const readRef = (cursor: Cursor): ParsedWorldRef | null => {
   const first = expectIdentifier(cursor, 'a reference name');
   if (!first) return null;
   const parts = [first.value];
@@ -292,8 +297,17 @@ const parseValue = (
     case 'coord3':
       return parseTuple(cursor, 3, name, spec);
     case 'refList': {
-      const list = parseSequence(cursor, '[', ']', () => readRef(cursor)?.parts ?? null);
+      const list = parseSequence(cursor, '[', ']', () => readRef(cursor));
       return list ? { kind: 'list', ...list } : null;
+    }
+    case 'refOrList': {
+      if (!isSymbol(cursor, '[')) return parseValue(cursor, name, { ...spec, valueKind: 'ref' });
+      const list = parseSequence(cursor, '[', ']', () => readRef(cursor));
+      if (!list) return null;
+      if (list.items.length >= 2) return { kind: 'list', ...list };
+      const msg = `Field "${name}" lists ${list.items.length} entries; a list needs at least two.`;
+      const hint = `Write ${name} = kit.unit; for one, or ${name} = [kit.unit, kit.other];.`;
+      return reportNull(cursor, 'world.invalid-list', msg, hint, list.span);
     }
     case 'enum':
     case 'ref': {
@@ -332,11 +346,11 @@ export const parseValueText = (
 
 const parseAssignment = (
   cursor: Cursor,
-  kind: WorldBlockKind,
+  schema: Readonly<Record<string, WorldFieldSpec>>,
+  kind: string,
   key: ProgramToken,
   fields: Record<string, ParsedWorldField>,
 ) => {
-  const schema = fieldsForBlock(kind);
   const spec = Object.hasOwn(schema, key.value) ? schema[key.value] : undefined;
   const abort = (code: string, msg: string, hint: string) => {
     cursor.fail(code, msg, key.span, hint);
@@ -359,6 +373,25 @@ const parseAssignment = (
   if (!value) return skipStatement(cursor);
   const semicolon = expectSymbol(cursor, ';', `End "${key.value}" with ";".`);
   fields[key.value] = { value, span: joinSpans(key.span, semicolon?.span ?? value.span) };
+};
+
+/** Parses `field = value;` lines up to and including "}"; `child` takes nested blocks. */
+export const parseFields = (
+  cursor: Cursor,
+  schema: Readonly<Record<string, WorldFieldSpec>>,
+  kind: string,
+  name: string,
+  child?: (key: ProgramToken) => void,
+) => {
+  const fields: Record<string, ParsedWorldField> = {};
+  while (current(cursor).kind !== 'eof' && !isSymbol(cursor, '}')) {
+    const key = expectIdentifier(cursor, `a field name in ${kind} "${name}"`);
+    if (!key) skipStatement(cursor);
+    else if (child && !isSymbol(cursor, '=')) child(key);
+    else parseAssignment(cursor, schema, kind, key, fields);
+  }
+  const close = expectSymbol(cursor, '}', `Close ${kind} "${name}" with "}".`);
+  return { fields, close };
 };
 
 const parseImport = (cursor: Cursor, imports: WorldImportSpec[], aliases: Set<string>) => {
@@ -423,13 +456,7 @@ const parseBlock = (cursor: Cursor, kindToken: ProgramToken): ParsedWorldBlock |
     skipStatement(cursor);
     return null;
   }
-  const fields: Record<string, ParsedWorldField> = {};
-  while (current(cursor).kind !== 'eof' && !isSymbol(cursor, '}')) {
-    const key = expectIdentifier(cursor, `a field name in ${kind} "${name.value}"`);
-    if (key) parseAssignment(cursor, kind, key, fields);
-    else skipStatement(cursor);
-  }
-  const close = expectSymbol(cursor, '}', `Close ${kind} "${name.value}" with "}".`);
+  const { fields, close } = parseFields(cursor, fieldsForBlock(kind), kind, name.value);
   return {
     kind,
     name: name.value,
@@ -498,7 +525,7 @@ export const parseWorldIntent = (source: string, path = 'world.ashfox'): WorldPa
       continue;
     }
     if (isSymbol(cursor, '=')) {
-      parseAssignment(cursor, 'world', key, fields);
+      parseAssignment(cursor, fieldsForBlock('world'), 'world', key, fields);
       continue;
     }
     const block = parseBlock(cursor, key);

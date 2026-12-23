@@ -5,6 +5,7 @@
  * parsed through the same grammar path.
  */
 import { deepFreeze } from '../../../immutable';
+import { resolveImportPath } from '../../stdlib/resolve';
 import type { SourceSpan } from '../../source/contract';
 import { compareStrings, indexPackClosure, lookupPackExport } from './packs';
 import { createDiagSink, hintClosest, parseValueText, type ParsedWorldDraft } from './parse';
@@ -14,6 +15,7 @@ import type {
   DiagSink,
   ParsedWorldField,
   ParsedWorldNumber,
+  ParsedWorldRef,
   ParsedWorldValue,
   WorldFieldSpec,
   WorldFieldValueKind,
@@ -141,11 +143,11 @@ const readNumber = (
 
 const readPack = (
   ctx: ResolveCtx,
-  value: ParsedWorldValue,
+  value: ParsedWorldRef,
   kinds: readonly WorldPackKind[],
   label: string,
 ): WorldResolvedRef | undefined => {
-  if (value.kind !== 'ref' || value.parts.length !== 2) {
+  if (value.parts.length !== 2) {
     const msg = `Field ${label} expects a pack reference written as alias.name.`;
     ctx.fail(
       'world.invalid-ref',
@@ -180,16 +182,12 @@ const readPack = (
     );
     return undefined;
   }
-  const { kind, id, ports, tags } = found.exp;
-  return {
-    kind,
-    alias,
-    name,
-    packPath: found.ownerPath,
-    id,
-    ...(ports ? { ports } : {}),
-    ...(tags ? { tags } : {}),
-  };
+  const { kind, id, ports, flightClearance } = found.exp;
+  const ref = { kind, alias, name, packPath: found.ownerPath, id, ...(ports ? { ports } : {}) };
+  if (!flightClearance) return ref;
+  const height = { ...flightClearance, span: value.span };
+  const ticks = toTicks(ctx, height, `flight_clearance of ${alias}.${name}`);
+  return ticks === null ? undefined : { ...ref, flightClearanceTicks: ticks };
 };
 
 const readLocal = (
@@ -277,34 +275,36 @@ const READERS: Record<WorldFieldValueKind, Reader> = {
     );
     return undefined;
   },
-  ref: (ctx, value, spec, label, owner) =>
-    spec.packRefs
+  ref: (ctx, value, spec, label, owner) => {
+    if (value.kind !== 'ref') return undefined;
+    return spec.packRefs
       ? readPack(ctx, value, spec.packRefs, label)
-      : readLocal(
-          ctx,
-          value.kind === 'ref' ? value.parts : [],
-          spec.localRefs ?? [],
-          owner,
-          label,
-          value.span,
-        ),
+      : readLocal(ctx, value.parts, spec.localRefs ?? [], owner, label, value.span);
+  },
   refList: (ctx, value, spec, label, owner) =>
     value.kind === 'list'
       ? value.items.flatMap(
-          (parts) => readLocal(ctx, parts, spec.localRefs ?? [], owner, label, value.span) ?? [],
+          (item) => readLocal(ctx, item.parts, spec.localRefs ?? [], owner, label, item.span) ?? [],
         )
       : undefined,
+  refOrList: (ctx, value, spec, label) => {
+    const items = value.kind === 'list' ? value.items : value.kind === 'ref' ? [value] : [];
+    const refs = items.map((item) => readPack(ctx, item, spec.packRefs ?? [], label));
+    return refs.every((ref) => ref !== undefined) ? refs : undefined;
+  },
 };
 
-const resolveBlock = (
+const resolveFields = (
   ctx: ResolveCtx,
-  kind: WorldBlockKind,
+  readers: Readonly<Record<WorldFieldValueKind, Reader>>,
+  schema: Readonly<Record<string, WorldFieldSpec>>,
+  kind: string,
   fields: Readonly<Record<string, ParsedWorldField>>,
   span: SourceSpan,
   owner?: string,
 ) => {
   const output: Record<string, unknown> = {};
-  for (const [name, spec] of Object.entries(fieldsForBlock(kind))) {
+  for (const [name, spec] of Object.entries(schema)) {
     const field = Object.hasOwn(fields, name) ? fields[name] : undefined;
     const raw =
       field?.value ??
@@ -323,10 +323,34 @@ const resolveBlock = (
       }
       continue;
     }
-    const resolved = READERS[spec.valueKind](ctx, raw, spec, `${kind}.${name}`, owner);
+    const resolved = readers[spec.valueKind](ctx, raw, spec, `${kind}.${name}`, owner);
     if (resolved !== undefined) output[name] = resolved;
   }
   return output;
+};
+
+const PACK_READERS: Readonly<Record<WorldFieldValueKind, Reader>> = {
+  ...READERS,
+  ref: (_, value) => (value.kind === 'ref' ? value : undefined),
+  coord2: (ctx, value, spec, label) =>
+    readTuple(ctx, value, spec, label, [(_, item) => toFloat(item), (_, item) => toFloat(item)]),
+};
+
+/**
+ * Checks the fields of a pack block. Lengths stay in metres until the region converts them, and
+ * references stay parsed for the pack reader to follow.
+ */
+export const resolvePackFields = (
+  schema: Readonly<Record<string, WorldFieldSpec>>,
+  kind: string,
+  fields: Readonly<Record<string, ParsedWorldField>>,
+  span: SourceSpan,
+  diags: WorldIntentDiagnostic[],
+  fail: DiagSink,
+) => {
+  const none = new Map<string, never>();
+  const ctx = { diags, fail, packs: none, imports: none, symbols: none, blockMm: 1 };
+  return resolveFields(ctx, PACK_READERS, schema, kind, fields, span);
 };
 
 const runRules = (
@@ -350,7 +374,16 @@ export const resolveWorldIntent = (
 ): WorldResolveResult => {
   const diags: WorldIntentDiagnostic[] = [];
   const fail = createDiagSink(draft.sourcePath, diags);
-  const imports = new Map(draft.imports.map((entry) => [entry.alias, entry.path]));
+  const imports = new Map<string, string>();
+  for (const entry of draft.imports) {
+    const target = resolveImportPath(draft.sourcePath, entry.path);
+    if (target) imports.set(entry.alias, target);
+    else {
+      const msg = `Import "${entry.path}" is not a relative .ashfox path or a std module.`;
+      const hint = `Write import "./kit.ashfox" as ${entry.alias};.`;
+      fail('world.invalid-import', msg, entry.span, hint);
+    }
+  }
   const packsClosed = indexPackClosure(packs, draft.span, fail);
   const baseCtx: ResolveCtx = {
     diags,
@@ -360,7 +393,14 @@ export const resolveWorldIntent = (
     symbols: new Map(),
     blockMm: 1,
   };
-  const worldFields = resolveBlock(baseCtx, 'world', draft.fields, draft.span);
+  const worldFields = resolveFields(
+    baseCtx,
+    READERS,
+    fieldsForBlock('world'),
+    'world',
+    draft.fields,
+    draft.span,
+  );
   const bySymbol = new Map<string, Readonly<Record<string, unknown>>>();
   runRules('world', draft.name, draft.fields, worldFields, bySymbol, draft.span, fail);
   const { seed, block } = worldFields;
@@ -379,7 +419,8 @@ export const resolveWorldIntent = (
   );
   const pending = sorted.map((blk) => {
     const blockSymbol = symbols.get(blk.name)!.symbol;
-    const fields = resolveBlock(ctx, blk.kind, blk.fields, blk.span, blk.name);
+    const schema = fieldsForBlock(blk.kind);
+    const fields = resolveFields(ctx, READERS, schema, blk.kind, blk.fields, blk.span, blk.name);
     const resolved = { name: blk.name, symbol: blockSymbol, ...fields, span: blk.span };
     bySymbol.set(blockSymbol, resolved);
     buckets[`${blk.kind}s`]!.push(resolved);

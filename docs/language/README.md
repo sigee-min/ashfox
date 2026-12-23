@@ -247,6 +247,7 @@ Herd
 | `speed` | `{"kind":"number","unit":"none","min":0.01,"max":50}` | false | — | Walking metres per second. |
 | `daylight` | `{"kind":"bool"}` | true | `false` | Active only during daylight. |
 | `share` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | `1` | Fraction of matching sites. |
+| `flight_clearance` | `{"kind":"expression"}` | true | — | Present only for a flyer: height above the highest obstacle on its way, a positive length in b or m. |
 
 ### `arrangement`
 
@@ -794,6 +795,7 @@ NPC
 | `fields` | `{"kind":"bool"}` | true | `false` | Visit nearby fields. |
 | `host` | `{"kind":"bool"}` | true | `false` | Stay at the gathering place. |
 | `share` | `{"kind":"number","unit":"none","min":0.000001,"max":1}` | true | `1` | Relative model weight. |
+| `flight_clearance` | `{"kind":"expression"}` | true | — | Present only for a flyer: height above the highest obstacle on its way, a positive length in b or m. |
 
 ### `road_edge`
 
@@ -1432,6 +1434,7 @@ Car
 | `increment` | `{"kind":"number","unit":"none","min":0,"max":10}` | true | `0` | Speed step across three successive lanes. |
 | `colors` | `{"kind":"list","of":{"kind":"color"},"maxItems":64}` | false | — | Paint cycle. |
 | `share` | `{"kind":"number","integer":true,"unit":"none","min":1,"max":256}` | true | `1` | Consecutive slots in the lane cycle. |
+| `flight_clearance` | `{"kind":"expression"}` | true | — | Present only for a flyer: height above the highest obstacle on its way, a positive length in b or m. |
 
 ### `vfx_palette`
 

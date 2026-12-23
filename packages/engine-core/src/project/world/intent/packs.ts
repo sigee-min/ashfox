@@ -1,6 +1,6 @@
 /**
  * Owner: #3715 (pack export composition and validation).
- * Guarantees: rejects duplicate, missing, cyclic, conflicting, and ambiguous pack exports;
+ * Guarantees: rejects missing, cyclic, and conflicting exports across packs;
  * validates cardinal exterior ports on connected structure placements.
  */
 import type { SourceSpan } from '../../source/contract';
@@ -126,23 +126,12 @@ export const lookupPackExport = (
     fail('world.pack-missing', msg, span, `Load "${packPath}" or fix the import path.`);
     return null;
   }
-  const matches = mod.exports.filter((entry) => entry.name === expName);
-  if (matches.length === 0) {
+  const exp = mod.exports.find((entry) => entry.name === expName);
+  if (!exp) {
     const msg = `Pack "${packPath}" has no export named "${expName}".`;
     fail('world.pack-missing-export', msg, span, `Export "${expName}" from "${packPath}".`);
     return null;
   }
-  if (matches.length > 1) {
-    const first = matches[0]!;
-    const differs = matches.some((entry) => entry.kind !== first.kind || entry.id !== first.id);
-    const code = differs ? 'world.pack-conflicting-export' : 'world.pack-ambiguous-export';
-    const msg = differs
-      ? `Pack "${packPath}" defines "${expName}" with conflicting kinds or ids.`
-      : `Pack "${packPath}" defines "${expName}" more than once.`;
-    fail(code, msg, span, `Keep a single export named "${expName}" in "${packPath}".`);
-    return null;
-  }
-  const exp = matches[0]!;
   if (exp.ref === undefined) return { exp, ownerPath: packPath };
   seen.add(visitKey);
   const resolved = followForward(packs, mod, exp, span, seen, fail);
