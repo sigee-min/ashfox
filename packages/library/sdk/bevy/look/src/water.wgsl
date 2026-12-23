@@ -11,7 +11,6 @@ struct AshfoxWaterParams {
     wave_height: f32,
     scatter_albedo: vec3<f32>,
     choppiness: f32,
-    deep_scatter_albedo: vec3<f32>,
     roughness: f32,
     flow: vec2<f32>,
     daylight: f32,

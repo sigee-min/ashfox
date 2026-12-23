@@ -178,6 +178,8 @@ module presets {
   }
 
   // Default open sea. The extinction coefficients include the reference clarity of 0.7.
+  // Scatter is the single-scattering albedo b / extinction, linear RGB at 650, 550 and 450 nm,
+  // with b = (0.0010, 0.0019, 0.0045) per metre for pure sea water (Smith & Baker 1981, Table I).
   export design OpenOcean : water_preset {
     derive = [ocean__any__any];
     extinction_r = 0.3624;
@@ -186,9 +188,9 @@ module presets {
     shore_extinction_r = 0.4681;
     shore_extinction_g = 0.2114;
     shore_extinction_b = 0.1812;
-    scatter_r = 0.06;
-    scatter_g = 0.052;
-    scatter_b = 0.03;
+    scatter_r = 0.0028;
+    scatter_g = 0.035;
+    scatter_b = 0.186;
     min_surface_alpha = 0.06;
     ggx_roughness = 0.06;
     toksvig_dist_m = 38;
