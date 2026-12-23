@@ -26,6 +26,7 @@ duration=1.1s;
 fps=24;
 loop=loop;
 layer lower : biped_walk{
+footstep_sound=footstep_default;
 torso=none;
 arm_l=none;
 arm_r=none;
@@ -41,6 +42,7 @@ duration=0.72s;
 fps=30;
 loop=loop;
 layer lower : biped_run{
+footstep_sound=footstep_default;
 torso=none;
 arm_l=none;
 arm_r=none;
@@ -56,6 +58,7 @@ duration=0.56s;
 fps=30;
 loop=loop;
 layer lower : biped_sprint{
+footstep_sound=footstep_default;
 torso=none;
 arm_l=none;
 arm_r=none;
@@ -90,6 +93,7 @@ duration=1.2s;
 fps=24;
 loop=loop;
 layer lower : biped_sneak{
+footstep_sound=footstep_default;
 torso=none;
 arm_l=none;
 arm_r=none;
@@ -105,6 +109,7 @@ duration=0.96s;
 fps=24;
 loop=loop;
 layer lower : biped_strafe_left{
+footstep_sound=footstep_default;
 torso=none;
 arm_l=none;
 arm_r=none;
@@ -120,6 +125,7 @@ duration=0.96s;
 fps=24;
 loop=loop;
 layer lower : biped_strafe_right{
+footstep_sound=footstep_default;
 torso=none;
 arm_l=none;
 arm_r=none;
@@ -135,6 +141,7 @@ duration=1.15s;
 fps=24;
 loop=loop;
 layer lower : biped_backpedal{
+footstep_sound=footstep_default;
 torso=none;
 arm_l=none;
 arm_r=none;
@@ -177,6 +184,7 @@ duration=0.55s;
 fps=30;
 loop=once;
 layer lower : biped_land{
+footstep_sound=footstep_default;
 torso=none;
 arm_l=none;
 arm_r=none;
@@ -206,6 +214,7 @@ duration=0.84s;
 fps=30;
 loop=once;
 layer lower : biped_dodge_recovery{
+footstep_sound=footstep_default;
 torso=none;
 arm_l=none;
 arm_r=none;

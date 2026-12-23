@@ -304,8 +304,8 @@ const resolveGaitFeet = (
 const resolveActiveGaitCues = (m: MotionScope, baseSpec: GaitSpec) => {
   try {
     const schedule = resolveGaitContactSchedule(baseSpec, toFloat(m.duration), m.loop);
-    const hasLeft = schedule.cues.some((c) => c.anchor === GAIT_DEFAULT_FOOT_ANCHORS.left);
-    const hasRight = schedule.cues.some((c) => c.anchor === GAIT_DEFAULT_FOOT_ANCHORS.right);
+    const hasLeft = schedule.contacts.some((c) => c.foot === 'foot_l');
+    const hasRight = schedule.contacts.some((c) => c.foot === 'foot_r');
     return {
       footstep_sound: hasLeft || hasRight,
       left_foot_anchor: hasLeft,
