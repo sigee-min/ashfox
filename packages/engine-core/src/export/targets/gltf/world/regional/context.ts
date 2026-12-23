@@ -13,9 +13,9 @@ import { measureObject } from '../../../../../compiler/world/regional/measure';
 import type { CompiledModel } from '../../../../../model/compiled';
 import type { WorldAtmosphereWire } from '../../../../../../../library/sdk/spec/worldManifest';
 import { blockKind, createCellTable, LAMP_EXTENT_M } from './cells';
-import { shareSurfaces, type RegionalTexture } from './surfaces';
+import type { ArrayPixels } from './arrays';
+import { shareSurfaces } from './surfaces';
 import { CELL_FLAG } from './types';
-import type { TerrainLayerIndex } from '../terrainLayers';
 import type { RegionalContext, RegionalSun, RegionalSurfaces, Solid } from './types';
 
 /** Room below the lowest natural ground for stream beds and cellars. */
@@ -230,8 +230,7 @@ export const buildContext = (
   atmosphere: WorldAtmosphereWire,
 ): {
   readonly context: RegionalContext;
-  readonly textures: readonly RegionalTexture[];
-  readonly arrayIndex: TerrainLayerIndex;
+  readonly terrain: ArrayPixels;
 } => {
   const { blockMeters } = plan.terrain;
   const sources = [...sourcesOf(input, plan)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
@@ -277,7 +276,6 @@ export const buildContext = (
       sun: sunOf(atmosphere),
       ...media,
     },
-    textures: shared.files,
-    arrayIndex: shared.arrayIndex,
+    terrain: shared.terrain,
   };
 };

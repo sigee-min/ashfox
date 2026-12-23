@@ -17,6 +17,7 @@ import { weldPrimitiveGeometry } from './weld';
 import {
   POM_BOUNDS_ATTRIBUTE,
   POM_BOUNDS_LAYOUT,
+  POM_BOUNDS_REPEAT_LAYOUT,
 } from '../../../../../../../packages/library/sdk/spec/surface';
 import {
   WORLD_FACE_EDGE,
@@ -214,8 +215,12 @@ const buildPrimitiveAttributes = (
     out._WATER_MOTION = writer.addFloatAccessor(motionOut, 3, false, 34962);
   }
   if (s.pomBounds) {
-    const { byteStride, max, type, componentType, normalized } = POM_BOUNDS_LAYOUT;
-    const data = Uint16Array.from(s.pomBounds, (v) => Math.round(v * max));
+    const repeating = writer.repeatingBounds;
+    const layout = repeating ? POM_BOUNDS_REPEAT_LAYOUT : POM_BOUNDS_LAYOUT;
+    const { byteStride, type, componentType, normalized } = layout;
+    const data = repeating
+      ? Float32Array.from(s.pomBounds)
+      : Uint16Array.from(s.pomBounds, (v) => Math.round(v * POM_BOUNDS_LAYOUT.max));
     out[POM_BOUNDS_ATTRIBUTE] = writer.addPackedAccessor(
       new Uint8Array(data.buffer),
       type,

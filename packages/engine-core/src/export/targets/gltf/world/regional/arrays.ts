@@ -1,0 +1,197 @@
+/**
+ * The two texture arrays of a world: the ground's from the surfaces its tiles can show, the
+ * archetypes' from the tiles of its buildings and trees. Layers leave as raw texels; an encoder
+ * makes the files.
+ */
+import type {
+  RegionalLayer,
+  RegionalOutput,
+  RegionalTextureArray,
+} from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
+import { SourceFailureError } from '../../../../../project/source/failure';
+import { sha256ByteDigest } from '../../../../../provenance/digest';
+import type { ArrayTile } from '../../structure/structureArchetype';
+import { TERRAIN_UV_UNIT_SCALE } from '../terrainMaterial';
+import type { SurfaceRegistry } from '../surfaceRegistry';
+import { rasterSurfaceAtlas } from '../worldAtlasCustom';
+import { fileRef } from './pack';
+
+/** What a runtime can hold in one array. */
+const MAX_LAYERS = 255;
+const SLOTS = ['base', 'mr', 'normal'] as const;
+
+/** The layers of one texture file before it is encoded. */
+export interface RegionalImage {
+  readonly slot: (typeof SLOTS)[number];
+  readonly width: number;
+  readonly height: number;
+  /** RGBA; `base` is sRGB. */
+  readonly layers: readonly Uint8Array[];
+  /** The alpha test of each layer whose mips keep the coverage of the full tile. */
+  readonly cutoffs?: readonly (number | undefined)[];
+}
+
+/** An image as a KTX2 file with its full mip chain. */
+export type RegionalEncoder = (image: RegionalImage) => Promise<Uint8Array>;
+
+export interface ArrayPixels {
+  readonly tilePx: number;
+  readonly uvScale: number;
+  readonly layers: readonly RegionalLayer[];
+  readonly texels: Readonly<Record<(typeof SLOTS)[number], readonly Uint8Array[]>>;
+  readonly cutoffs?: readonly (number | undefined)[];
+}
+
+/** The ground: one layer per surface of the registry, each of the registry's tile size. */
+export const terrainArray = (registry: SurfaceRegistry): ArrayPixels => {
+  const sheets = rasterSurfaceAtlas(registry.records);
+  const { tilePx, cols } = sheets.spec;
+  const layersOf = (sheet: Uint8Array) =>
+    registry.records.map((_, layer) => {
+      const [x, y] = [(layer % cols) * tilePx, Math.floor(layer / cols) * tilePx];
+      const out = new Uint8Array(tilePx * tilePx * 4);
+      for (let row = 0; row < tilePx; row += 1) {
+        const from = ((y + row) * sheets.spec.width + x) * 4;
+        out.set(sheet.subarray(from, from + tilePx * 4), row * tilePx * 4);
+      }
+      return out;
+    });
+  const glow = new Map(registry.metadata.emissiveLayers.map((entry) => [entry.layer, entry]));
+  const layers = registry.metadata.layers.map((meta, layer): RegionalLayer => {
+    const emission = glow.get(layer);
+    return {
+      wet: meta.wet,
+      snow: meta.snow,
+      triplanar: meta.triplanar,
+      variation: meta.variation,
+      surfaceClass: meta.surfaceClass,
+      borderLayer: meta.borderLayer,
+      connectClass: meta.connectClass,
+      porosity: meta.porosity,
+      puddleAffinity: meta.puddleAffinity,
+      reliefDepthM: meta.reliefDepthM,
+      ...(emission ? { emissive: { rgb: emission.rgb, intensity: emission.intensity } } : {}),
+    };
+  });
+  return {
+    tilePx,
+    uvScale: 1 / TERRAIN_UV_UNIT_SCALE,
+    layers,
+    texels: {
+      base: layersOf(sheets.base),
+      mr: layersOf(sheets.mr),
+      normal: layersOf(sheets.normal),
+    },
+  };
+};
+
+/** Every texel repeated, so that a tile of a coarser grid keeps its blocks. */
+const enlarge = (texels: Uint8Array, size: number, tilePx: number): Uint8Array => {
+  if (size === tilePx) return texels;
+  const repeat = tilePx / size;
+  const out = new Uint8Array(tilePx * tilePx * 4);
+  for (let y = 0; y < tilePx; y += 1) {
+    for (let x = 0; x < tilePx; x += 1) {
+      const from = (Math.floor(y / repeat) * size + Math.floor(x / repeat)) * 4;
+      out.set(texels.subarray(from, from + 4), (y * tilePx + x) * 4);
+    }
+  }
+  return out;
+};
+
+/** Height is left out: one surface baked beside deeper ones differs there by rounding only. */
+const surfaceTexels = (mr: Uint8Array): Uint8Array => mr.filter((_, i) => i % 4 !== 3);
+
+export interface ArchetypeArray extends ArrayPixels {
+  /** Layers from here on give off. */
+  readonly glowFrom: number;
+  /** A surface of the largest tile: it sets the tile size of the whole array. */
+  readonly largest?: string;
+  /** The layer of each tile, in the order the tiles came. */
+  readonly placed: readonly number[];
+}
+
+/** Equal tiles share a layer; the layers that give off come last. */
+export const archetypeArray = (tiles: readonly ArrayTile[], file: string): ArchetypeArray => {
+  const keys = new Map<ArrayTile, string>();
+  const keyOf = (tile: ArrayTile): string => {
+    let key = keys.get(tile);
+    if (key === undefined) {
+      const { size, layer, glows, cutoff, base, mr, normal, border } = tile;
+      const texels = [base, surfaceTexels(mr), normal].map((bytes) => sha256ByteDigest(bytes));
+      const framed = border ? keyOf(border) : null;
+      key = JSON.stringify([size, layer, glows, cutoff ?? null, texels, framed]);
+      keys.set(tile, key);
+    }
+    return key;
+  };
+  const unique = new Map<string, ArrayTile>();
+  const collect = (tile: ArrayTile): void => {
+    if (!unique.has(keyOf(tile))) unique.set(keyOf(tile), tile);
+    if (tile.border) collect(tile.border);
+  };
+  for (const tile of tiles) collect(tile);
+  if (unique.size > MAX_LAYERS)
+    throw new SourceFailureError([
+      {
+        code: 'surface.count',
+        file,
+        message: `The buildings and trees of this world show ${unique.size} surface layers, one texture array holds ${MAX_LAYERS}. Use fewer surfaces in them, or place fewer kinds.`,
+      },
+    ]);
+  const ordered = [...unique.values()].sort((a, b) => Number(a.glows) - Number(b.glows));
+  const places = new Map(ordered.map((tile, layer) => [keyOf(tile), layer]));
+  const tilePx = Math.max(1, ...ordered.map((tile) => tile.size));
+  const texelsOf = (slot: (typeof SLOTS)[number]) =>
+    ordered.map((tile) => enlarge(tile[slot], tile.size, tilePx));
+  return {
+    tilePx,
+    uvScale: 1,
+    layers: ordered.map((tile) => ({
+      ...tile.layer,
+      borderLayer: tile.border ? places.get(keyOf(tile.border))! : -1,
+    })),
+    texels: { base: texelsOf('base'), mr: texelsOf('mr'), normal: texelsOf('normal') },
+    cutoffs: ordered.map((tile) => tile.cutoff),
+    largest: ordered.find((tile) => tile.size === tilePx)?.surface,
+    glowFrom: ordered.filter((tile) => !tile.glows).length,
+    placed: tiles.map((tile) => places.get(keyOf(tile))!),
+  };
+};
+
+/** What one array costs, for the author of the world. */
+export interface ArrayReport {
+  readonly tilePx: number;
+  readonly layers: number;
+  /** The three files together. */
+  readonly bytes: number;
+}
+
+export const arrayReport = ({ tilePx, layers, base, mr, normal }: RegionalTextureArray) => ({
+  tilePx,
+  layers: layers.length,
+  bytes: base.bytes + mr.bytes + normal.bytes,
+});
+
+/** Encodes and yields the three files of an array and returns what the header says of it. */
+export async function* writeArray(
+  name: string,
+  { tilePx, uvScale, layers, texels, cutoffs }: ArrayPixels,
+  encode: RegionalEncoder,
+): AsyncGenerator<RegionalOutput, RegionalTextureArray> {
+  const refs = [];
+  for (const slot of SLOTS) {
+    const bytes = await encode({
+      slot,
+      width: tilePx,
+      height: tilePx,
+      layers: texels[slot],
+      ...(slot === 'base' && cutoffs ? { cutoffs } : {}),
+    });
+    const file = { path: `textures/${name}_${slot}.ktx2`, bytes };
+    yield { kind: 'file', ...file };
+    refs.push(fileRef(file));
+  }
+  const [base, mr, normal] = refs;
+  return { tilePx, uvScale, base: base!, mr: mr!, normal: normal!, layers };
+}

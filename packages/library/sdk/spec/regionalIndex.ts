@@ -135,7 +135,7 @@ export interface RegionalTextureArray {
   readonly base: RegionalFileRef;
   /** r occlusion, g roughness, b metallic, a height. */
   readonly mr: RegionalFileRef;
-  /** Tangent space, a normal scale already applied. */
+  /** Tangent space, a normal scale already applied. On the ground, `a` is the basin potential. */
   readonly normal: RegionalFileRef;
   /** In the order of the array, at most 255. */
   readonly layers: readonly RegionalLayer[];

@@ -243,6 +243,7 @@ const buildPackedLayerAtlas = (
   const surfaceTiles = sorted.map((id) => {
     const { x, y } = layout.placements.get(id)!;
     return {
+      surface: surfaceOf(catalog, baseTileId(id)).id,
       rect: [x / width, y / height, tilePx / width, tilePx / height] as const,
       layer: layerMetadata(surfaceOf(catalog, baseTileId(id)), slots),
     };
@@ -295,6 +296,7 @@ const buildSingleTileTexture = (
     ...sheet.encode(textureId, layer, false),
     surfaceTiles: [
       {
+        surface: surfaceOf(catalog, baseTileId(tileId)).id,
         rect: [0, 0, 1, 1] as const,
         layer: layerMetadata(
           surfaceOf(catalog, baseTileId(tileId)),
