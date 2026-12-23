@@ -37,9 +37,9 @@ module blocks {
     roughness = { base = 0.89; from_height = -0.04; };
   }
   export design block_bricks : surface_texture {
-    size = 32px; seed = 314; relief = 0.036;
-    ramp = [#c6917d, #c6917d, #dca793, #dca793];
-    layers = [{ kernel = masonry_bevel; scale = 2; rows = 4; bevel = 0.08; width = 1px; joint_depth = 0.38; amount = 0.72; }];
+    size = 32px; seed = 314; relief = 0.008;
+    ramp = [#87695e, #87695e, #87695e, #87695e, #87695e, #ad735e, #bb816a, #c78f77, #c78f77, #d19b83, #d19b83, #d19b83, #d19b83, #dca890, #dca890, #dca890];
+    layers = [{ kernel = bricks; scale = 2; rows = 4; width = 1px; joint_depth = 1; }];
     roughness = { base = 0.88; from_height = -0.05; };
   }
   export design block_red_nether_bricks : surface_texture {
@@ -103,9 +103,9 @@ module blocks {
     roughness = { base = 0.84; from_height = -0.04; };
   }
   export design block_oak_planks : surface_texture {
-    size = 32px; seed = 445; relief = 0.028;
-    ramp = [#93755c, #ba9672, #d5b186, #f6cc9e];
-    layers = [{ kernel = plank_grain; scale = 4; width = 1px; nails = true; amount = 0.84; }];
+    contrast = 5; size = 32px; seed = 445; relief = 0.006;
+    ramp = [#9c7a5a, #9c7a5a, #9c7a5a, #ad8964, #ad8964, #ad8964, #bf9a73, #bf9a73, #bf9a73, #bf9a73, #bf9a73, #bf9a73, #bf9a73, #cdaa82, #cdaa82, #cdaa82];
+    layers = [{ kernel = planks; scale = 4; joint_depth = 0; }];
     roughness = { base = 0.86; from_height = -0.05; };
   }
   export design block_birch_planks : surface_texture {

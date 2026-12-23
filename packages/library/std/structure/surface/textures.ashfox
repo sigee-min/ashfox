@@ -62,15 +62,15 @@ module textures {
     roughness = { base = 0.85; from_height = -0.05; };
   }
   export design arch_spruce_planks_texture : surface_texture {
-    size = 32px; seed = 65; relief = 0.028;
-    ramp = [#856e58, #af8f79, #d8ad8f, #ffcea9];
-    layers = [{ kernel = plank_grain; scale = 4; width = 1px; joint_depth = 0.36; nails = true; amount = 0.84; }];
+    contrast = 5; size = 32px; seed = 65; relief = 0.006;
+    ramp = [#82624a, #82624a, #82624a, #937056, #937056, #937056, #a57f61, #a57f61, #a57f61, #a57f61, #a57f61, #a57f61, #a57f61, #b38d6d, #b38d6d, #b38d6d];
+    layers = [{ kernel = planks; scale = 4; joint_depth = 0; }];
     roughness = { base = 0.85; from_height = -0.05; };
   }
   export design arch_dark_oak_planks_texture : surface_texture {
-    size = 32px; seed = 66; relief = 0.028;
-    ramp = [#816f57, #b2907a, #d5ae93, #fccfb6];
-    layers = [{ kernel = plank_grain; scale = 4; width = 1px; joint_depth = 0.36; nails = true; amount = 0.84; }];
+    contrast = 5; size = 32px; seed = 66; relief = 0.006;
+    ramp = [#6f543f, #6f543f, #6f543f, #7f624a, #7f624a, #7f624a, #8f7055, #8f7055, #8f7055, #8f7055, #8f7055, #8f7055, #8f7055, #9d7e61, #9d7e61, #9d7e61];
+    layers = [{ kernel = planks; scale = 4; joint_depth = 0; }];
     roughness = { base = 0.86; from_height = -0.05; };
   }
   export design arch_roof_slate_texture : surface_texture {
