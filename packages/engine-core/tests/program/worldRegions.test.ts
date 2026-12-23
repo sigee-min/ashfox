@@ -7,8 +7,8 @@ const mk = ([id, bm, s, sea, rel, ...landforms]: Args): R.RegionTerrainSpec => (
   ...{ id, blockMeters: bm, widthMeters: s, depthMeters: s, seaLevelMeters: sea },
   ...{ baseElevationMeters: 10, reliefMeters: rel, maxBuildSlopeTicks: 2, landforms },
 });
-const lf = (kind: 'basin' | 'ridge', r: number, d: number): R.RegionLandform => ({
-  ...{ kind, xMeters: 0, zMeters: 0, radiusMeters: r, deltaMeters: d },
+const lf = (kind: 'basin' | 'ridge', r: number, d: number, wet = true): R.RegionLandform => ({
+  ...{ kind, xMeters: 0, zMeters: 0, radiusMeters: r, deltaMeters: d, retainWater: wet },
 });
 const bs = mk(['b', 1, 512, -20, 12, lf('basin', 140, 16)]);
 const rg = mk(['r', 1, 256, -20, 10, lf('ridge', 64, 12)]);
@@ -104,6 +104,26 @@ for (const e of [
     assert.ok(ds.has(k) || t.waterDistance.every((v, j) => v === b[i]!.waterDistance[j]));
   });
 }
+const central = (tiles: R.RegionTile[], kind: R.WaterKind, over: number) =>
+  tiles.flatMap((t) =>
+    [...t.waterLevelTicks].filter(
+      (v, j) =>
+        v > over && t.waterKind[j] === kind && Math.hypot(t.minX + (j % 64), t.minZ + j / 64) < 64,
+    ),
+  ).length;
+const basins = (id: string, size: number, sea: number, rel: number, r: number, d: number) =>
+  [true, false].map((wet) => check(17, mk([id, 1, size, sea, rel, lf('basin', r, d, wet)]), r0));
+for (const [[wet, dry], sea, flooded] of [
+  [basins('b', 512, -20, 12, 140, 16), -40, false] as const,
+  [basins('c', 256, 6, 4, 60, 12), 12, true] as const,
+]) {
+  assert.ok(central(wet!, R.WATER_LAKE, sea) && !central(dry!, R.WATER_LAKE, sea));
+  assert.ok(central(dry!, R.WATER_STREAM, sea));
+  assert.equal(central(dry!, R.WATER_LAKE, sea - 1) > 0, flooded);
+  assert.notEqual(wet![0]!.footprint.digest, dry![0]!.footprint.digest);
+}
+const [o1, o2] = basins('o', 256, 8, 6, 70, 12); // Open to the sea: wet and dry are one.
+o1!.forEach((tile, i) => assert.deepEqual(tile.waterKind, o2![i]!.waterKind));
 const [m1, m2] = [1, 0.5].map((bm) =>
   R.buildCatchmentSummary(17, R.normalizeTerrain(mk(['m', bm, 256, -20, 12])), []),
 );

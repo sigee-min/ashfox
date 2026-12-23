@@ -38,6 +38,8 @@ export interface RegionLandform {
   readonly zMeters: number;
   readonly radiusMeters: number;
   readonly deltaMeters: number;
+  /** Of a basin, true when left out; false lets it drain to sea level. */
+  readonly retainWater?: boolean;
 }
 
 /** Minimal terrain input record; source: #3715. */
@@ -85,6 +87,7 @@ export interface NormalizedTerrain {
     readonly z: number;
     readonly radiusBlocks: number;
     readonly deltaTicks: number;
+    readonly retainWater: boolean;
   }[];
 }
 

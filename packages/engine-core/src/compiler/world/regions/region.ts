@@ -109,6 +109,7 @@ export const footprintFor = (
     h.addInt(lf.z);
     h.addInt(lf.radiusBlocks);
     h.addInt(lf.deltaTicks);
+    h.addInt(lf.retainWater ? 1 : 0);
   }
   const lakeRoots = new Set<number>();
   for (let gz = w.minGz; gz <= w.maxGz; gz += 1) {

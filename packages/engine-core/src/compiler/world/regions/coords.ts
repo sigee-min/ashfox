@@ -86,6 +86,7 @@ export const normalizeTerrain = (spec: RegionTerrainSpec): NormalizedTerrain => 
       z: toWholeBlocks('landform.zMeters', lf.zMeters, bm),
       radiusBlocks,
       deltaTicks: toTicks('landform.deltaMeters', lf.deltaMeters, bm),
+      retainWater: lf.retainWater ?? true,
     });
   });
   return Object.freeze({
