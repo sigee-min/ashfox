@@ -232,7 +232,7 @@ const evaluateProfileGates = (s: SpriteAuditRasterStats): readonly SpriteAuditGa
           : ns.maxDelta > STRETCH_DRIFT_LIMIT
             ? `Nine-slice stretch spans vary along stretch axis (maxDelta=${ns.maxDelta.toFixed(3)} > ${limit}).`
             : `Nine-slice stretch center fill below ${STRETCH_CENTER_FILL_MIN * 100}% (maxDelta=${ns.maxDelta.toFixed(3)}).`,
-        'Keep stretch-span color and opacity uniform; use model = ui_9slice and keep ornaments inside corner slice boxes.',
+        'Keep stretch-span color and opacity uniform; use a finish with a band and keep ornaments inside corner slice boxes.',
       ),
     ];
   }

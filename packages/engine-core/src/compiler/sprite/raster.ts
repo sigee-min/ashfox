@@ -4,8 +4,10 @@ import {
   LIGHTS,
   type Point,
   type SpriteDocument,
+  type SpriteFinish,
   type SpriteLayer,
   type SpriteMask,
+  type SpriteShade,
 } from '../../project/sprite/contract';
 import { linearChannelToSrgb } from '../../textures/colorSpace';
 import { assertTextureDimensions } from '../../textures/limits';
@@ -143,6 +145,7 @@ interface GeometryState {
   readonly wrap: boolean;
   readonly ramps: ReadonlyMap<string, RampLut>;
   readonly masks: ReadonlyMap<string, SpriteMask>;
+  readonly finishes: ReadonlyMap<string, SpriteFinish>;
   readonly layerSdfs: Map<string, Float32Array>;
   readonly lastClipConsumer: ReadonlyMap<string, number>;
   readonly fullSdfClipTargets: ReadonlySet<string>;
@@ -562,6 +565,9 @@ const evalCellSample = (
   return wantGrain ? (grainField((x + 0.5) / 64, (y + 0.5) / 64) - 0.5) * lp.grainAmount * 0.28 : 0;
 };
 
+const finishOf = (geo: GeometryState, shade: SpriteShade): SpriteFinish | undefined =>
+  shade.finish === undefined ? undefined : geo.finishes.get(shade.finish);
+
 const paintSdfRegion = (
   geo: GeometryState,
   canvases: readonly StageCanvas[],
@@ -591,6 +597,7 @@ const paintSdfRegion = (
         ? null
         : prepareShade(
             shade,
+            finishOf(geo, shade),
             partSpace,
             regionHalfThickness(region.sdf, width, height, region.bounds),
           ),
@@ -728,9 +735,7 @@ const rasterizeShapeOrPart = (
       clipField,
       inset: layer.inset,
       feather,
-      trackSpine: isShape
-        ? layer.shape.kind === 'blade'
-        : mask!.shapes.some(({ mode, shape }) => mode === 'add' && shape.kind === 'blade'),
+      trackSpine: finishOf(geo, layer.shade)?.spine !== undefined,
       needsGradient: !isUnlitFlatShade(layer.shade),
       retainSdf,
       fullSdfDomain: retainSdf && geo.fullSdfClipTargets.has(layer.id),
@@ -958,6 +963,7 @@ export const paintSpriteStages = (doc: SpriteDocument, ramps: ReadonlyMap<string
     wrap: doc.item.profile === 'tile',
     ramps,
     masks: new Map(doc.masks.map((m) => [m.id, m])),
+    finishes: new Map(doc.finishes.map((finish) => [finish.id, finish])),
     layerSdfs: new Map(),
     lastClipConsumer,
     fullSdfClipTargets,

@@ -45,14 +45,16 @@
 
 ## 재사용 선언과 OKLCH 램프
 
-`sprite` 또는 `module` 내부에 `export resource name : mask`, `export resource name : material`을 선언합니다. 상대 경로 `import "./shared.ashfox" as shared;`를 지원합니다.
+`sprite` 또는 `module` 내부에 `export resource name : mask`, `export resource name : material`, `export resource name : finish`를 선언합니다. 상대 경로 `import "./shared.ashfox" as shared;`를 지원합니다.
 
 - `mode = auto; base = #rrggbb; preset = <preset>;`는 OKLCH 색조 이동 5단 램프를 자동 생성합니다(`warm`, `cool`, `metal`, `gem`, `wood`, `stone`, `organic`, `cloth`, `emissive`, `vivid`).
 - `mode = explicit; colors = [#c0, #c1, #c2];` (또는 5색)은 sRGB 휘도가 감소하지 않아야 하며 양 끝 색이 달라야 합니다. 어두운 톤이 뭉개지지 않도록 상대 휘도 `0.14` 이상을 권장합니다.
 
 ## 명암과 입자
 
-- `shade`: `form` (`flat`, `round`, `bevel`, `cylinder`, `facet`), 선택 `model` (`standard`, `metal`, `blade`, `glass`, `gem`, `crystal`, `emboss`, `gold`, `ui_9slice`). 기본/`standard`의 조명 없는 `form = flat`은 `form`(및 선택 `model = standard`)만 허용합니다. 조명이 적용되는 셰이드는 `light`(`top_left` 등 8방향)와 `contrast`(`0..3`)가 필수이며 선택 `specular`(`0..2`), `bevel`/`cylinder`의 필수 `axis`(서로 다른 두 점; `metal`/`blade`는 비축 폼에서도 선택 허용), `metal`/`blade`/`emboss`/`gold`/`ui_9slice`의 선택 `bevel_width`를 받습니다.
+- `shade`: `form` (`flat`, `round`, `bevel`, `cylinder`, `facet`), 선택 `finish`(이 파일이나 가져온 모듈의 finish 이름). `finish`가 없는 조명 없는 `form = flat`은 `form`만 허용합니다. 조명이 적용되는 셰이드는 `light`(`top_left` 등 8방향)와 `contrast`(`0..3`)가 필수이며 선택 `specular`(`0..2`)를 받습니다. `bevel`/`cylinder`에는 `axis`(서로 다른 두 점)가 필수이고, `spine`이 있는 finish는 다른 폼에서도 `axis`를 받습니다. finish가 `spine`, `bevel`, `band` 중 하나를 선언하면 선택 `bevel_width`를 받습니다. 그 밖의 가장자리 폭은 finish가 있으면 `4px`, 평범한 `bevel`이면 `3px`입니다.
+- `finish`: 명암 수치의 묶음이며, 생략한 항목은 평범한 명암 그대로입니다. `highlight { power = 1..128; strength = 0..1; tint = 0..1; }`는 반짝임을 정합니다(`tint`는 반짝임을 표면 색에 가깝게 하며, 기본 명암은 `20`, `0.14`, `0`). `transmission`(`0..1`)은 스치는 가장자리를 밝힙니다. `facet`(`0..1`)은 `bevel`을 뺀 모든 폼에서 그 반지름의 평평한 중심 둘레를 여덟 면으로 깎습니다. `bevel { profile = linear | round; depth = 0..1; }`은 원통 폼이거나 면을 깎거나 능선을 세우는 경우가 아니면 가장자리를 기울입니다. `spine { spread = 0..1; tilt = 0..1; glint = 0..1; rim = 0..1; }`은 칼날의 척추선이나 `axis`를 따라 능선을 세웁니다. `spread`는 가장자리 폭에 대한 능선 반폭, `tilt`는 옆면 기울기, `glint`는 능선의 반짝임이며, `rim`은 둘 다 없는 `flat` 폼의 가장자리를 둥글립니다. `band { groove = 0..1; spread = 0.01..1; tone = -4..4; }`는 명암을 가장자리 폭 안에 두고 그 폭의 `groove` 위치에 선을 냅니다.
+- `std/sprite/finish`는 `metal`, `blade`, `glass`, `gem`, `emboss`, `gold`, `panel`을 내보냅니다.
 - `grain`: `mode` (`none`, `clustered`, `soft`, `directional`), `directional`일 때 `axis` (`horizontal`, `vertical`, `diagonal`), `amount` (`0..2`), `seed` (`0..4294967295`).
 
 ## 완전한 재사용 스프라이트

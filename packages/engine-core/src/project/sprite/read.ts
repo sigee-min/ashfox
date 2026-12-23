@@ -5,6 +5,7 @@ import {
   type SpriteClip,
   type SpriteClipReference,
   type SpriteDocument,
+  type SpriteFinish,
   type SpriteLayer,
   type SpriteMask,
 } from './contract';
@@ -16,6 +17,7 @@ import {
   readCanvasDims,
   spriteEnum,
   readFeatherOpt,
+  readFinishes,
   readGrain,
   readId,
   readInt,
@@ -40,6 +42,7 @@ interface SpriteReadContext {
   readonly height: number;
   readonly masks: ReadonlyMap<string, SpriteMask>;
   readonly materials: ReadonlySet<string>;
+  readonly finishes: ReadonlyMap<string, SpriteFinish>;
   readonly priorClipTargets: Set<string>;
 }
 
@@ -124,7 +127,7 @@ const readPartLayer = (
     material: readMatRef(ctx, layer.material, `${pointer}/material`),
     at,
     ...(scale !== undefined ? { scale } : {}),
-    shade: readShade(ctx.file, layer.shade, mask.width, mask.height, `${pointer}/shade`),
+    shade: readShade(ctx, layer.shade, mask.width, mask.height, `${pointer}/shade`),
     grain: readGrain(ctx.file, layer.grain, `${pointer}/grain`),
     mirror: readMirror(ctx.file, layer.mirror, `${pointer}/mirror`),
     ...(layer.pattern !== undefined
@@ -167,7 +170,7 @@ const readShapeOrFillLayer = (
       op: 'shape',
       shape: readShape(ctx.file, layer.shape, ctx.width, ctx.height, `${pointer}/shape`),
       material: readMatRef(ctx, layer.material, `${pointer}/material`),
-      shade: readShade(ctx.file, layer.shade, ctx.width, ctx.height, `${pointer}/shade`),
+      shade: readShade(ctx, layer.shade, ctx.width, ctx.height, `${pointer}/shade`),
       grain: readGrain(ctx.file, layer.grain, `${pointer}/grain`),
       mirror: readMirror(ctx.file, layer.mirror, `${pointer}/mirror`),
       ...(layer.pattern !== undefined
@@ -266,6 +269,7 @@ export const readSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Sprite
   const root = spriteBlock(file, raw, '', declarationSchemas.sprite.document);
   const masks = readMasks(file, root.masks);
   const materials = readMaterials(file, root.materials);
+  const finishes = readFinishes(file, root.finishes ?? []);
   const itemRaw = spriteBlock(file, root.item, '/item', declarationSchemas.sprite.item);
   const id = readId(file, itemRaw.id, '/item/id');
   const profile = spriteEnum(file, itemRaw.profile, '/item/profile', SPRITE_PROFILES);
@@ -277,6 +281,7 @@ export const readSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Sprite
     height,
     masks,
     materials: new Set(materials.map((m) => m.id)),
+    finishes,
     priorClipTargets: new Set(),
   };
   const layerSeen = new Set<string>();
@@ -292,6 +297,7 @@ export const readSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Sprite
   return freezeSpriteDoc({
     masks: [...masks.values()],
     materials,
+    finishes: [...finishes.values()],
     item: {
       id,
       profile,
