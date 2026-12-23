@@ -9,6 +9,7 @@ import * as spec from '../../../library/sdk/spec/regionalIndex';
 import { ASUB_WIRE } from '../../../library/sdk/spec/worldWire';
 import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
+import { openRegionalSource } from '../../../library/sdk/three/core/regionalSource';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import * as regional from '../../src/compiler/world/regional';
@@ -178,6 +179,28 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
     assert.ok(own, `no cellar under the hall at ${p.x},${p.y / 2},${p.z}`);
   }
 };
+/** The SDK reader gets the bytes of every section, with and without ranges, and no changed one. */
+const readBack = async (root: string): Promise<void> => {
+  let flip = false;
+  for (const ranges of [true, false]) {
+    const fetchFn = (async (url: string, init?: RequestInit) => {
+      const file = readFileSync(join(root, url));
+      const range = new Headers(init?.headers).get('Range')?.match(/(\d+)-(\d+)/);
+      const body = range && ranges ? file.subarray(Number(range[1]), Number(range[2]) + 1) : file;
+      if (flip) body[0]! ^= 1;
+      return new Response(body, { status: body === file ? 200 : 206 });
+    }) as typeof fetch;
+    const source = await openRegionalSource('current.json', { fetchFn });
+    for (const tile of source.index.tiles.values()) {
+      const got = await source.sections(tile, Object.keys(tile.sections));
+      assert.equal(got.size, Object.keys(tile.sections).length, 'a section is missing');
+    }
+    flip = true;
+    const [first] = source.index.tiles.values();
+    await assert.rejects(source.sections(first!, ['mesh']), /not the bytes/, 'a changed byte');
+    flip = false;
+  }
+};
 const lose = (start: string) => (o: spec.RegionalOutput) =>
   o.kind === 'index' && Buffer.from(o.bytes).toString().startsWith(start) ? [] : [o];
 const truncate = (o: spec.RegionalOutput) =>
@@ -329,6 +352,7 @@ const run = async (): Promise<void> => {
     const text = delivery.writeRegional({ ...world, archetypeOf: async () => ({ files }) });
     await assert.rejects(publishRegional(root, text), /"kit\.hall" has no exterior\.glb model/);
     check(first.directory, plan);
+    await readBack(root);
     const fourWorkers = delivery.writeRegional({ ...world, poolOf: poolOf(Infinity) });
     const again = await publishRegional(root, fourWorkers);
     assert.equal(again.generation, first.generation, 'four workers wrote other bytes');
