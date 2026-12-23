@@ -1,199 +1,257 @@
 import { wrapHarness } from './harness.mjs';
 import { landingLayoutHelpers } from './landingLayout.mjs';
 
-const revealScene = async ({ w, q, until, check, pageErrors }, domain) => {
-  const scene = q(`[data-scene="${domain}"]`);
-  check(scene, `Scene ${domain} missing`);
-  scene.scrollIntoView({ behavior: 'instant', block: 'center' });
-  if (!w.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    try {
-      await until(
-        () => scene.classList.contains('is-built'),
-        `Scene ${domain} did not reveal`,
-        1200,
-      );
-    } catch {
-      const diag = `isIn=${scene.classList.contains('is-in')},isTyped=${scene.classList.contains('is-typed')},scrollY=${Math.round(w.scrollY)},errs=${pageErrors?.length ?? 0}`;
-      throw Error(`Scene ${domain} did not reveal (${diag})`);
-    }
+const threeRequests = ({ w }) =>
+  w.performance
+    .getEntriesByType('resource')
+    .map(({ name }) => new URL(name).pathname)
+    .filter((name) => /viewer-|basis_transcoder|\.(?:glb|ktx2|world\.json)$/u.test(name));
+
+const checkStaysStill = async (ctx) => {
+  const { w, d, q, qa, until, check } = ctx;
+  const step = Math.round(w.innerHeight / 2);
+  for (let y = 0; y < d.documentElement.scrollHeight; y += step) {
+    w.scrollTo({ top: y, behavior: 'instant' });
+    await new Promise((r) => setTimeout(r, 30));
   }
-  const request = scene.querySelector('.scene-request');
-  const label = request.querySelector('.scene-sr')?.textContent || request.textContent;
+  w.scrollTo({ top: 0, behavior: 'instant' });
+  const harbor = q('[data-harbor]');
+  const loaded = () => w.performance.getEntriesByType('resource').map(({ name }) => name);
+  check(harbor.currentSrc.includes('-day-'), 'The harbor must start by day in both looks');
+  check(!loaded().some((name) => name.includes('-low-')), 'Low sun must load only when chosen');
+  for (const time of qa('[data-times] input').reverse()) {
+    time.click();
+    await until(
+      () => harbor.currentSrc.includes(`-${time.value}-`) && harbor.complete,
+      `Time ${time.value} did not load`,
+    );
+    const phone = w.innerWidth <= 720 ? 'phone' : 'wide';
+    check(harbor.currentSrc.includes(`harbor-${phone}-`), 'The screen needs its own camera');
+  }
+  check(threeRequests(ctx).length === 0, `3D loaded without a click: ${threeRequests(ctx)}`);
+};
+
+const openKind = ({ w, d, q, qa, check }, kind) => {
+  const tab = q(`[role="tab"][href="#scene-${kind}"]`);
+  tab.click();
+  const scene = d.getElementById(`scene-${kind}`);
+  const shown = qa('[role="tabpanel"]').filter((panel) => !panel.hidden);
   check(
-    request.textContent.includes(label.trim()) && label.trim().length > 20,
-    `Scene ${domain} request did not finish typing`,
+    shown.length === 1 &&
+      shown[0] === scene &&
+      tab.getAttribute('aria-selected') === 'true' &&
+      w.location.hash === tab.hash,
+    `Kind ${kind} must be the only one on show, with its own address`,
   );
   return scene;
 };
 
-const checkScenePreviewLabel = async ({ w, d, check }, scene, host) => {
-  // Fast-layout cases skip automatic asset loads. Mount a tiny glTF in the real viewer to
-  // test the localized name on the rendered canvas without compiling or streaming a world.
-  if (document.documentElement.dataset.fastLayout !== 'true' || w.innerWidth < 1400) return;
-  const { status, viewer } = await w.ashfoxWhenViewer();
-  check(status === 'ready', 'Viewer did not initialize');
-  const src =
-    'data:application/json,' +
-    encodeURIComponent(
-      JSON.stringify({
-        asset: { version: '2.0' },
-        scenes: [{ nodes: [] }],
-        scene: 0,
-      }),
+const checkMarksApart = (scene, check) => {
+  const boxes = [...scene.querySelectorAll('[data-mark]:not([hidden])')].map((mark) =>
+    mark.getBoundingClientRect(),
+  );
+  const near = (a, b) => Math.abs(a.x - b.x) < a.width && Math.abs(a.y - b.y) < a.height;
+  check(
+    boxes.every((box, index) => !boxes.slice(index + 1).some((other) => near(box, other))),
+    `${scene.dataset.scene}: marks cover each other`,
+  );
+};
+
+const checkKind = async (ctx, kind) => {
+  const { w, d, until, check } = ctx;
+  const scene = openKind(ctx, kind);
+  check(scene.querySelector('.scene-request').textContent.length > 20, `${kind}: no request`);
+  check(scene.querySelector('.scene-code .tok-num'), `${kind}: source must be highlighted`);
+  check(
+    /github\.com\/.+\/blob\/main\/.+\.ashfox$/u.test(scene.querySelector('.scene-file a').href),
+    `${kind}: full source link mismatch`,
+  );
+  const view = scene.querySelector('.scene-view');
+  const frame = view.getBoundingClientRect();
+  check(frame.height >= 180 && frame.right <= w.innerWidth + 1, `${kind}: view too small or cut`);
+  const image = view.querySelector('img');
+  if (image) {
+    image.scrollIntoView({ behavior: 'instant', block: 'center' });
+    await until(() => image.complete && image.naturalWidth > 0, `${kind}: picture did not load`);
+    check(
+      image.alt === scene.querySelector('figcaption strong').textContent,
+      `${kind}: picture must use the localized asset name`,
     );
-  const controller = await viewer.mountScene(host, src, { domain: host.dataset.stageDomain });
-  check(controller, 'Label fixture failed to mount');
-  try {
-    const title = scene.querySelector('figcaption strong').textContent.trim();
+  }
+  const marks = [...scene.querySelectorAll('[data-mark]')].filter((mark) => !mark.hidden);
+  check(marks.length >= 3, `${kind}: too few marks to compare source and picture`);
+  checkMarksApart(scene, check);
+  for (const mark of marks) {
+    const line = d.getElementById(mark.getAttribute('aria-describedby'));
+    const rect = mark.getBoundingClientRect();
+    const box = view.getBoundingClientRect();
+    check(
+      scene.contains(line) &&
+        line.dataset.lineMark === mark.textContent &&
+        mark.getAttribute('aria-label').includes(line.dataset.line),
+      `${kind}: mark ${mark.textContent} names no source line`,
+    );
+    check(
+      rect.left >= box.left && rect.right <= box.right && rect.top >= box.top,
+      `${kind}: mark ${mark.textContent} leaves the picture`,
+    );
+    mark.focus();
+    check(line.classList.contains('is-active'), `${kind}: a focused mark must show its line`);
+  }
+  return scene;
+};
+
+const checkTabKeys = async ({ w, d, qa, until, check }) => {
+  const tabs = qa('[role="tab"]');
+  const press = (key) =>
+    d.activeElement.dispatchEvent(new w.KeyboardEvent('keydown', { key, bubbles: true }));
+  tabs[0].click();
+  tabs[0].focus();
+  for (const [key, index] of [
+    ['ArrowLeft', 5],
+    ['ArrowRight', 0],
+    ['End', 5],
+    ['Home', 0],
+  ]) {
+    press(key);
+    check(
+      d.activeElement === tabs[index] && !d.querySelector(tabs[index].hash).hidden,
+      `${key} must move to kind ${index}`,
+    );
+  }
+  check(tabs.filter((tab) => tab.tabIndex === 0).length === 1, 'Kinds must be one tab stop');
+  w.location.hash = 'scene-sprite';
+  await until(() => !d.querySelector('#scene-sprite').hidden, 'A plain address must open its kind');
+};
+
+const checkViewer = async (ctx) => {
+  const { w, d, qa, until, check } = ctx;
+  const missing = document.documentElement.dataset.missing === 'true';
+  const parts = (scene) => ({
+    toggle: scene.querySelector('[data-stage-toggle]'),
+    progress: scene.querySelector('[data-stage-progress]'),
+    image: scene.querySelector('.stage-3d img'),
+  });
+  const isStill = (scene) =>
+    qa('canvas').length === 0 && w.getComputedStyle(parts(scene).image).display !== 'none';
+  const model = openKind(ctx, 'model');
+  const { toggle, progress } = parts(model);
+  toggle.click();
+  check(
+    !progress.hidden && toggle.textContent === toggle.dataset.loading,
+    'Loading must show progress and a way to cancel',
+  );
+  toggle.click();
+  check(model.dataset.phase === 'idle' && progress.hidden, 'Cancel must bring the picture back');
+  toggle.click();
+  const settled = (scene, phase) => () => scene.dataset.phase === phase;
+  if (missing) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await until(settled(model, 'failed'), 'A missing model must report the failure', 600);
+      check(
+        isStill(model) && toggle.textContent === toggle.dataset.failed,
+        'A failure must keep the picture and offer a retry',
+      );
+      if (attempt === 0) toggle.click();
+    }
+  } else {
+    await until(settled(model, 'ready'), 'Model did not open in 3D', 1200);
+    const title = model.querySelector('figcaption strong').textContent;
     const suffix =
       d.documentElement.lang === 'ko' ? '인터랙티브 3D 미리 보기' : 'interactive 3D preview';
     check(
-      host.querySelector('canvas')?.getAttribute('aria-label') === `${title} ${suffix}`,
+      model.querySelector('canvas').getAttribute('aria-label') === `${title} ${suffix}`,
       `Unexpected preview accessible name for ${title}`,
     );
-  } finally {
-    controller.dispose();
+    const play = model.querySelector('[data-stage-play]');
+    const { playLabel, pauseLabel } = play.dataset;
+    const reduced = w.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const labels = reduced ? [playLabel, pauseLabel] : [pauseLabel, playLabel];
+    check(!play.hidden && play.textContent === labels[0], 'Motion must start unless it is reduced');
+    play.click();
+    check(play.textContent === labels[1], 'The motion button must switch playback');
   }
+  // Leaving a kind and switching fast must never leave a second view behind.
+  const vfx = openKind(ctx, 'vfx');
+  parts(vfx).toggle.click();
+  const structure = openKind(ctx, 'structure');
+  check(vfx.dataset.phase === 'idle' && isStill(structure), 'Leaving a kind must close its view');
+  parts(structure).toggle.click();
+  await until(settled(structure, 'ready'), 'Structure did not open in 3D', 1200);
+  check(qa('canvas').length === 1, 'Only one 3D view may be open');
+  parts(structure).toggle.click();
+  check(structure.dataset.phase === 'idle' && isStill(structure), 'Closing must free the view');
+  const starts = threeRequests(ctx).filter((name) => name.includes('/viewer-'));
+  check(starts.length === 1, `The viewer must start once, got ${starts.length}`);
 };
 
-const checkSceneModel = async (ctx, domain) => {
-  const { until, check } = ctx;
-  const scene = await revealScene(ctx, domain);
-  const host = scene.querySelector('[data-stage-model]');
-  check(
-    host?.querySelector('.stage-poster')?.alt ===
-      scene.querySelector('figcaption strong').textContent,
-    `Scene ${domain} poster must use the localized asset name`,
-  );
-  check(host?.querySelector('.scene-loading'), `Scene ${domain} has no loading indicator`);
-  const isMissingCase =
-    document.documentElement.dataset.fastLayout !== 'true' &&
-    document.documentElement.dataset.missing === 'true';
-  if (isMissingCase && domain === 'model') {
-    await until(() => host.dataset.phase === 'failed', 'Missing model must report failure', 600);
-    check(
-      host.dataset.ready !== 'true' && !host.querySelector('img').hidden,
-      'Missing model must keep the poster visible',
+const checkWorkbench = async (ctx) => {
+  const { w, d, qa, until, check } = ctx;
+  const order = qa('[data-scene]').map((scene) => scene.dataset.scene);
+  check(order.join() === 'model,structure,world,vfx,sprite,sound', 'Kind order mismatch');
+  for (const kind of order) await checkKind(ctx, kind);
+
+  const structure = await checkKind(ctx, 'structure');
+  for (const view of ['interior', 'exterior']) {
+    const button = structure.querySelector(`[data-stage-section="${view}"]`);
+    button.click();
+    check(button.getAttribute('aria-pressed') === 'true', `${view} toggle did not press`);
+    const image = structure.querySelector('.stage-3d img');
+    await until(
+      () => image.currentSrc.includes('interior') === (view === 'interior'),
+      `${view} picture did not load`,
     );
-    return null;
+    check(
+      [...structure.querySelectorAll('[data-view]')].every(
+        (mark) => mark.hidden === (mark.dataset.view !== view),
+      ),
+      `${view} must show its own marks`,
+    );
+    checkMarksApart(structure, check);
   }
-  if (!isMissingCase) {
-    check(!host.querySelector('img').hidden, `Scene ${domain} poster must stay visible`);
-  }
-  check(host.getBoundingClientRect().height >= 280, `Scene ${domain} view must stay prominent`);
-  await checkScenePreviewLabel(ctx, scene, host);
-  return { scene, host };
-};
 
-const checkSpriteGallery = async (ctx) => {
-  const { w, d, check } = ctx;
-  const sprites = await revealScene(ctx, 'sprite');
-  const images = [...sprites.querySelectorAll('.stage-sprites img')];
-  check(images.length === 6, 'Sprite gallery must show all six sprites');
+  const sprite = (await checkKind(ctx, 'sprite')).querySelector('img');
   const catalog = await (await w.fetch('/media/catalog/catalog.json')).json();
-  const byImage = new Map(catalog.map((entry) => [entry.outputHref, entry]));
-  for (const img of images) {
-    const entry = byImage.get(img.getAttribute('src'));
-    check(img.alt === entry.name[d.documentElement.lang], 'Sprite alt must use its localized name');
-    await ctx.until(() => img.complete && img.naturalWidth > 0, `Sprite ${img.alt} did not load`);
-    const rect = img.getBoundingClientRect();
-    const figure = img.closest('figure').getBoundingClientRect();
-    check(
-      rect.width > 0 &&
-        rect.height > 0 &&
-        rect.left >= figure.left &&
-        rect.right <= figure.right &&
-        rect.top >= figure.top &&
-        rect.bottom <= figure.bottom,
-      `Sprite ${img.alt} must fit inside its figure`,
-    );
-    check(
-      rect.left >= 0 && rect.right <= d.documentElement.clientWidth,
-      `Sprite ${img.alt} must fit inside the viewport width`,
-    );
-    check(
-      w.getComputedStyle(img).imageRendering ===
-        (entry.meta.spriteFilter === 'nearest' ? 'pixelated' : 'auto'),
-      'Sprite rendering must follow the exported filter',
-    );
-  }
-};
+  const entry = catalog.find((item) => item.outputHref === sprite.getAttribute('src'));
+  check(sprite.alt === entry.name[d.documentElement.lang], 'Sprite must use its localized name');
+  check(
+    w.getComputedStyle(sprite).imageRendering ===
+      (entry.meta.spriteFilter === 'nearest' ? 'pixelated' : 'auto'),
+    'Sprite rendering must follow the exported filter',
+  );
 
-const checkStage = async (ctx) => {
-  const { d, q, check } = ctx;
-  const order = [...d.querySelectorAll('[data-scene]')].map((scene) => scene.dataset.scene);
-  check(order.join() === 'model,structure,world,vfx,sprite,sound', 'Scene order mismatch');
-  for (const scene of d.querySelectorAll('[data-scene]')) {
-    const code = scene.querySelector('.scene-code');
-    check(
-      code.tabIndex === 0 && code.textContent.trim().length > 40 && code.querySelector('.tok-kw'),
-      `Scene ${scene.dataset.scene} source must be highlighted and keyboard scrollable`,
-    );
-    check(
-      /github\.com\/.+\/blob\/main\/.+\.ashfox$/u.test(scene.querySelector('.scene-bar a').href),
-      `Scene ${scene.dataset.scene} full source link mismatch`,
-    );
-  }
-
-  await checkSceneModel(ctx, 'model');
-  const structure = await checkSceneModel(ctx, 'structure');
-  if (structure) {
-    const interior = structure.scene.querySelector('[data-stage-section="interior"]');
-    interior.click();
-    check(interior.getAttribute('aria-pressed') === 'true', 'Interior toggle did not press');
-    const exterior = structure.scene.querySelector('[data-stage-section="exterior"]');
-    exterior.click();
-    check(exterior.getAttribute('aria-pressed') === 'true', 'Exterior toggle did not press');
-  }
-  await checkSceneModel(ctx, 'world');
-  await checkSceneModel(ctx, 'vfx');
-
-  await checkSpriteGallery(ctx);
-
-  const sound = await revealScene(ctx, 'sound');
-  const play = sound.querySelector('[data-stage-audio]');
+  const play = (await checkKind(ctx, 'sound')).querySelector('[data-stage-audio]');
   play.click();
   check(
     play.getAttribute('aria-pressed') === 'true' && play.textContent === play.dataset.pauseLabel,
     'Sound play toggle did not start',
   );
   play.click();
-  check(play.getAttribute('aria-pressed') === 'false', 'Sound toggle did not stop');
+  await until(() => play.getAttribute('aria-pressed') === 'false', 'Sound toggle did not stop');
 };
 
-const checkHeroBackdrop = async ({ w, q, check }) => {
-  const host = q('[data-hero-world]');
-  check(host?.dataset.worldSrc.includes('window.world.json'), 'Hero world window missing');
-  if (w.innerWidth <= 720) {
-    check(!host.querySelector('canvas'), 'Small screens must skip the 3D backdrop');
-  }
-};
-
-const checkSectionsAndReveal = async ({ w, d, q, until, check }) => {
+const checkEngines = ({ d, q, qa, check }) => {
   check(q('h1').textContent === 'Assets as Code.', 'Landing H1 mismatch');
-  check(d.querySelectorAll('#how .how-step').length === 3, 'Expected 3 how-it-works steps');
-  const engines = [...d.querySelectorAll('#engines .engine-row a')];
   const prefix = d.documentElement.lang === 'ko' ? '/ko' : '';
+  const engines = qa('#engines a').map((link) => link.getAttribute('href'));
   check(
-    engines.length === 3 &&
-      engines.every((link) => link.getAttribute('href').startsWith(`${prefix}/docs/guides/`)),
-    'Engine row links mismatch',
+    engines.length > 0 && engines.every((href) => href.startsWith(`${prefix}/docs/guides/`)),
+    'Every engine must link to its guide',
   );
-  if (w.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  q('#engines').scrollIntoView({ behavior: 'instant', block: 'start' });
-  await until(() => q('#engines').classList.contains('is-in'), 'Scroll reveal did not trigger');
 };
 
 const runLandingChecks = async (ctx) => {
   checkSetupLayout(ctx);
   await checkClipboardCopy(ctx);
-  await checkHeroViewportLayout(ctx);
+  checkHeroViewportLayout(ctx);
   checkResponsiveTypography(ctx);
   await checkLanguageMenu(ctx);
-  await checkHeroBackdrop(ctx);
-  await checkStage(ctx);
-  await checkSectionsAndReveal(ctx);
-  return 'passed: hero, setup copy, scenes, section cut, sprites, sound, layout';
+  await checkStaysStill(ctx);
+  await checkWorkbench(ctx);
+  await checkTabKeys(ctx);
+  await checkViewer(ctx);
+  checkEngines(ctx);
+  return 'passed: hero, setup copy, time of day, workbench, marks, 3D on request, sound, layout';
 };
 
 export const landingHarness = wrapHarness({
@@ -201,13 +259,15 @@ export const landingHarness = wrapHarness({
   htmlAttrs: 'data-missing="false"',
   helpers: {
     ...landingLayoutHelpers,
-    revealScene,
-    checkScenePreviewLabel,
-    checkSceneModel,
-    checkSpriteGallery,
-    checkStage,
-    checkHeroBackdrop,
-    checkSectionsAndReveal,
+    threeRequests,
+    checkStaysStill,
+    openKind,
+    checkMarksApart,
+    checkKind,
+    checkTabKeys,
+    checkViewer,
+    checkWorkbench,
+    checkEngines,
     runLandingChecks,
   },
   entry: 'runLandingChecks',

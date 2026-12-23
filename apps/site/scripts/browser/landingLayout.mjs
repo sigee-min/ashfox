@@ -1,7 +1,7 @@
 const checkSetupLayout = ({ w, d, q, check }) => {
   const setups = [...d.querySelectorAll('[data-copy-agent-instruction]')];
   check(setups.length === 2, 'Expected hero and finale agent setup prompts');
-  check(setups[0].closest('.hero-inner'), 'Setup must be available in the hero');
+  check(setups[0].closest('.hero'), 'Setup must be available in the hero');
   check(setups[1].closest('.finale'), 'Finale must repeat the agent setup');
   const feedback = q('[data-copy-feedback]');
   check(
@@ -78,48 +78,33 @@ const checkClipboardCopy = async ({ w, q, until, check, mockClipboard }) => {
   await until(() => setup.dataset.copied === 'true', 'Clipboard retry failed');
 };
 
-const checkHeroViewportLayout = async ({ w, d, q, until, check }) => {
-  await until(
-    () =>
-      [...d.querySelectorAll('.hero h1, .hero-lede, .hero .prompt')].every(
-        (el) => parseFloat(w.getComputedStyle(el).opacity) === 1,
-      ),
-    'Hero typography and prompt bar must settle to opacity 1',
-  );
+const checkHeroViewportLayout = ({ w, q, qa, check }) => {
   const heroRect = q('.hero').getBoundingClientRect();
   const headerRect = q('.site-header').getBoundingClientRect();
   check(
     headerRect.top === 0 && Math.abs(heroRect.top - headerRect.bottom) <= 1,
     'Hero must start directly below the header',
   );
-  if (w.innerWidth >= 1024) {
+  const picture = q('.hero .stage-3d').getBoundingClientRect();
+  const limit = w.innerWidth >= 390 ? w.innerHeight : Infinity;
+  for (const el of qa('.hero .prompt, .hero .times, .hero [data-stage-toggle]')) {
+    const { bottom, height } = el.getBoundingClientRect();
+    check(bottom <= limit, `First screen must show ${el.className}`);
+    check(height >= 44, `Too small for touch: ${el.className}`);
+  }
+  check(picture.width >= w.innerWidth - 20, 'The picture must reach both sides of the screen');
+  check(picture.height >= w.innerHeight * 0.23, 'The picture must lead the first screen');
+  // Text over the picture stands on its own solid block, never on the picture itself.
+  for (const el of qa('.hero h1, .hero-lede, .hero .prompt')) {
     check(
-      q('.hero-inner').getBoundingClientRect().bottom <= w.innerHeight,
-      'Hero headline, lede, and prompt bar must fit in the first viewport',
-    );
-    const copy = d.createRange();
-    for (const el of d.querySelectorAll('.hero h1, .hero-lede')) {
-      copy.selectNodeContents(el);
-      check(
-        copy.getBoundingClientRect().right <= w.innerWidth * 0.46,
-        `Hero copy must end before the lighthouse: ${el.tagName}`,
-      );
-    }
-    check(
-      w.getComputedStyle(q('.hero')).colorScheme === 'dark',
-      'Hero must keep night colors over the evening scene in both looks',
+      /^rgb\(/u.test(w.getComputedStyle(el).backgroundColor),
+      `Hero text needs an opaque ground: ${el.tagName}`,
     );
   }
   check(
     q('#stage').getBoundingClientRect().top >= heroRect.bottom - 1,
     'Stage must follow the hero in its own section',
   );
-  if (w.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    check(
-      !q('main.landing').classList.contains('has-reveal'),
-      'Reduced motion must skip scroll reveal',
-    );
-  }
 };
 
 const checkResponsiveTypography = ({ w, d, q, check }) => {
@@ -141,12 +126,16 @@ const checkResponsiveTypography = ({ w, d, q, check }) => {
       );
     }
   }
-  for (const el of d.querySelectorAll('.scene-request, .scene-output, .how-step, .engine-row a')) {
+  for (const el of d.querySelectorAll(
+    '.scene-request, .scene-view, .scene-source, .scene-tabs a, #engines a',
+  )) {
     check(
       el.getBoundingClientRect().right <= w.innerWidth + 1,
       `Content clipped horizontally: ${el.className || el.tagName}`,
     );
   }
+  const rows = new Set([...d.querySelectorAll('.scene-tabs a')].map((tab) => tab.offsetTop));
+  check(rows.size === (w.innerWidth > 720 ? 1 : 2), `Kinds of assets stand in ${rows.size} rows`);
 };
 
 const checkLanguageMenu = async ({ w, d, q, until, check }) => {
@@ -166,16 +155,16 @@ const checkLanguageMenu = async ({ w, d, q, until, check }) => {
   menu.querySelector('summary').click();
   q('h1').click();
   check(!menu.open, 'Outside click must close language list');
-  w.location.hash = 'how';
+  w.location.hash = 'engines';
   await until(
-    () => [...menu.querySelectorAll('a')].every((link) => link.hash === '#how'),
+    () => [...menu.querySelectorAll('a')].every((link) => link.hash === '#engines'),
     'Language switch lost current section',
   );
   w.history.replaceState(null, '', w.location.pathname + w.location.search);
   w.scrollTo({ top: 0, behavior: 'instant' });
   if (d.documentElement.lang === 'ko') {
     check(
-      q('.hero-lede').textContent.startsWith('코딩 에이전트에게 게임 에셋을 요청하세요.'),
+      q('.hero-lede').textContent.startsWith('코딩 에이전트가 게임 에셋을'),
       'Korean landing copy missing',
     );
   }

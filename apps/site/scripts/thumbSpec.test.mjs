@@ -1,3 +1,4 @@
+import { escapeHtml } from '@ashfox/internal-contracts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -7,13 +8,12 @@ import { fileURLToPath } from 'node:url';
 import { localeRegistry } from '../src/locales.mjs';
 import { previewHref } from '../src/studio/previews.js';
 import { renderAssetsPage } from '../src/templates/assets.mjs';
-import { renderLandingPage } from '../src/templates/landing.mjs';
 
 const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/thumbs.js'));
 const { galleryDomain } = require(path.join(repoRoot, 'scripts/landing/domains.js'));
-const { parseThumbSpec, thumbSpecKey } = require(
+const { formatThumbAttrs, parseThumbSpec, thumbSpecKey } = require(
   path.join(repoRoot, 'scripts/landing/viewer/thumbSpec.js'),
 );
 
@@ -23,9 +23,6 @@ const SITE_ASSETS = {
   viewerJs: '/viewer.js',
   studioJs: '/studio.js',
   social: { landing: '/social.png' },
-  worldWindows: {
-    fantasy_harbor: '/media/catalog/worlds/fantasy-harbor/window.world.json?v=win1',
-  },
 };
 const SITE_CONFIG = { siteOrigin: 'https://ashfox.io' };
 const extractImgDataset = (imgTag) =>
@@ -40,16 +37,6 @@ const extractImgDataset = (imgTag) =>
         .replaceAll('&amp;', '&'),
     ]),
   );
-const findImgBySrc = (html, src) => {
-  const m = html.match(
-    new RegExp(
-      `<img\\b[^>]*data-thumb-src="${src.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}"[^>]*>`,
-      'u',
-    ),
-  );
-  assert.ok(m, src);
-  return m[0];
-};
 const makeWorld = (id, structures) => ({
   id,
   domain: 'world',
@@ -70,14 +57,8 @@ const settled = makeWorld('fantasy_harbor', {
 });
 const bare = makeWorld('alpine_barrens');
 const [buildSettled] = buildThumbItems([settled, bare]);
-const landingHtml = renderLandingPage({
-  assets: SITE_ASSETS,
-  catalog: [settled],
-  config: SITE_CONFIG,
-  locale: localeRegistry.locales[0],
-  stdlib: { total: 1 },
-});
-const domSpec = parseThumbSpec(extractImgDataset(findImgBySrc(landingHtml, settled.outputHref)));
+const imgTag = `<img${formatThumbAttrs(settled, escapeHtml)}>`;
+const domSpec = parseThumbSpec(extractImgDataset(imgTag));
 assert.deepEqual(domSpec.structures, buildSettled.structures);
 assert.deepEqual(Object.keys(domSpec.structures), ['tidal_observatory', 'well']);
 const base = { src: '/w.json?v=1', domain: 'world' };
@@ -108,7 +89,12 @@ const pictureSize = (bytes) => {
 };
 const catalog = JSON.parse(readFileSync(path.join(repoRoot, 'dist/landing/catalog.json'), 'utf8'));
 for (const locale of localeRegistry.locales) {
-  const html = renderAssetsPage({ assets: SITE_ASSETS, catalog, config: SITE_CONFIG, locale });
+  const html = renderAssetsPage({
+    assets: SITE_ASSETS,
+    catalog,
+    config: SITE_CONFIG,
+    locale,
+  });
   assert.doesNotMatch(html, /data-thumb-/u);
   const cards = [...html.matchAll(/<a [^>]*data-gallery-card="([^"]+)"[\s\S]*?<\/a>/gu)];
   assert.deepEqual(

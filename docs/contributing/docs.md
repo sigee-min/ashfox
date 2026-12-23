@@ -34,8 +34,9 @@ The site consumes build-time generated assets and does not import engine or rend
 Run the site browser test for desktop, mobile, reduced motion and load-failure
 fallback behavior. Public controls use user-facing actions rather than variant IDs.
 
-The [landing script](../../apps/site/src/landing.js) loads the hero world and
-connects the interactive previews.
+The [landing script](../../apps/site/src/landing.js) switches the time of day and the
+workbench, and opens one 3D view at a time on request. The page shows still pictures until
+then; `apps/site/scripts/captureLanding.mjs` takes them with the public CLI.
 Content remains visible without animation, and reduced motion skips decorative motion.
 
 ## Languages
