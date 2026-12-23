@@ -10,8 +10,9 @@ mod select;
 pub use index::{
     REGIONAL_INDEX_FILE, REGIONAL_INDEX_FORMAT, RegionalArchetype, RegionalArchetypeFile,
     RegionalBounds, RegionalDecoration, RegionalError, RegionalExtent, RegionalFileRef,
-    RegionalFlight, RegionalHeader, RegionalIndex, RegionalPlacement, RegionalPoint, RegionalRange,
-    RegionalTileRecord, TileKey, read_regional_index,
+    RegionalFlight, RegionalHeader, RegionalIndex, RegionalLight, RegionalLightWhen,
+    RegionalPlacement, RegionalPoint, RegionalRange, RegionalRoom, RegionalTileRecord, TileKey,
+    read_regional_index,
 };
 pub use movement::{
     REGIONAL_WALK_RADIUS, RegionalCell, RegionalGroundFn, RegionalPose, RegionalWay,

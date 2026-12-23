@@ -4,10 +4,8 @@
 //! whole file and every section of a tile pack. A missing, short or changed file is an error.
 
 use ashfox_bevy_foundation::delivery::sha256_hex;
-#[cfg(feature = "render")]
-use ashfox_bevy_foundation::regional::RegionalFileRef;
 use ashfox_bevy_foundation::regional::{
-    REGIONAL_INDEX_FILE, RegionalIndex, RegionalTileRecord, read_regional_index,
+    REGIONAL_INDEX_FILE, RegionalFileRef, RegionalIndex, RegionalTileRecord, read_regional_index,
 };
 use ashfox_bevy_foundation::resolve_manifest_relative;
 use bevy::asset::{AssetPath, AssetServer, AsyncReadExt};
@@ -40,6 +38,13 @@ pub(crate) fn prefix_bytes(tile: &RegionalTileRecord, names: &[&str]) -> u64 {
     held.map(|r| r.offset + r.length).max().unwrap_or(0)
 }
 
+/// What opening a world brings in: its source, its index and its scene file.
+pub(crate) struct Opened {
+    pub(crate) source: RegionalSource,
+    pub(crate) index: RegionalIndex,
+    pub(crate) scene: Vec<u8>,
+}
+
 /// One generation of a world.
 #[derive(Clone)]
 pub(crate) struct RegionalSource {
@@ -49,11 +54,11 @@ pub(crate) struct RegionalSource {
 }
 
 impl RegionalSource {
-    /// Reads `current.json`, then the index of the generation it names.
+    /// Reads `current.json`, then the index and the scene of the generation it names.
     pub(crate) async fn open(
         server: AssetServer,
         current: AssetPath<'static>,
-    ) -> Result<(Self, RegionalIndex), String> {
+    ) -> Result<Opened, String> {
         let mut source = Self {
             server,
             current: current.clone(),
@@ -74,7 +79,12 @@ impl RegionalSource {
         verified(&bytes, &digest, REGIONAL_INDEX_FILE)?;
         let text = String::from_utf8(bytes).map_err(|e| format!("{at}: {e}"))?;
         let index = read_regional_index(&text).map_err(|e| e.to_string())?;
-        Ok((source, index))
+        let scene = source.file(&index.header.scene).await?;
+        Ok(Opened {
+            source,
+            index,
+            scene,
+        })
     }
 
     /// The asset path of a file of the generation.
@@ -131,7 +141,6 @@ impl RegionalSource {
     }
 
     /// A whole file of the generation, verified.
-    #[cfg(feature = "render")]
     pub(crate) async fn file(&self, file: &RegionalFileRef) -> Result<Vec<u8>, String> {
         let bytes = self.read(&self.path(&file.path)?, None).await?;
         verified(&bytes, &file.sha256, &file.path)?;

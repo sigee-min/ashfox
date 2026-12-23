@@ -2,7 +2,7 @@
 //! answers queries and finds paths over the same tiles.
 
 use super::query::AshfoxRegionalGround;
-use super::source::{RegionalSource, prefix_bytes};
+use super::source::{Opened, RegionalSource, prefix_bytes};
 use super::stream::{RegionalBudget, RegionalStep, RegionalStream, RegionalStreamStats};
 use super::tile::{QUERY_SECTIONS, RegionalTile, read_tile};
 use crate::grid::AshfoxStreamingAnchor;
@@ -94,6 +94,7 @@ pub(crate) struct RegionalRenderer;
 pub(crate) struct OpenWorld {
     pub(crate) source: RegionalSource,
     pub(crate) index: Arc<RegionalIndex>,
+    scene: Vec<u8>,
     pub(crate) stream: RegionalStream,
     pub(crate) tiles: HashMap<TileKey, RegionalTile>,
     reads: HashMap<TileKey, (u64, Task<Result<RegionalTile, String>>)>,
@@ -104,7 +105,7 @@ pub(crate) struct OpenWorld {
 /// The regional world being streamed.
 #[derive(Resource, Default)]
 pub struct AshfoxRegionalState {
-    opening: Option<Task<Result<(RegionalSource, RegionalIndex), String>>>,
+    opening: Option<Task<Result<Opened, String>>>,
     pub(crate) open: Option<OpenWorld>,
     error: Option<String>,
 }
@@ -118,6 +119,16 @@ impl AshfoxRegionalState {
     /// The index of the open world.
     pub fn index(&self) -> Option<&Arc<RegionalIndex>> {
         self.open.as_ref().map(|o| &o.index)
+    }
+
+    /// The scene file of the open world, which the look plans its stages from.
+    pub fn scene(&self) -> Option<&[u8]> {
+        self.open.as_ref().map(|o| o.scene.as_slice())
+    }
+
+    #[cfg(feature = "render")]
+    pub(crate) fn generation(&self) -> Option<&str> {
+        self.open.as_ref().map(|o| o.source.generation.as_str())
     }
 
     /// The tiles on screen.
@@ -271,11 +282,16 @@ fn drive_regional_world(
     if let Some(result) = state.opening.as_mut().and_then(|t| block_on(poll_once(t))) {
         state.opening = None;
         match result {
-            Ok((source, index)) => {
+            Ok(Opened {
+                source,
+                index,
+                scene,
+            }) => {
                 let index = Arc::new(index);
                 ground.open(&index.header);
                 state.open = Some(OpenWorld {
                     source,
+                    scene,
                     stream: RegionalStream::new(index.clone(), config.budget),
                     index,
                     tiles: HashMap::new(),

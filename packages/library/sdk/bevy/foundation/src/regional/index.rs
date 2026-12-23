@@ -61,6 +61,59 @@ pub struct RegionalArchetypeFile {
     pub sha256: String,
 }
 
+/// When a lamp burns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RegionalLightWhen {
+    /// Outdoors, from dusk to dawn.
+    Night,
+    /// In a room.
+    Interior,
+    /// Under the ground.
+    Basement,
+}
+
+/// The room of a lamp, in blocks from the pivot.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionalRoom {
+    /// Lowest corner.
+    pub min: [f64; 3],
+    /// Highest corner.
+    pub max: [f64; 3],
+}
+
+/// A lamp of a design. The light of a world is this moved by one placement.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RegionalLight {
+    /// Id inside the design.
+    pub id: String,
+    /// `building` or `poi`.
+    pub source_kind: String,
+    /// Kind of fitting.
+    pub fixture: String,
+    /// Blocks from the pivot.
+    pub position: [f64; 3],
+    /// `#rrggbb`.
+    pub color: String,
+    /// Metres the light reaches.
+    pub radius: f32,
+    /// Candela.
+    pub intensity: f32,
+    /// Share of the intensity that wavers.
+    #[serde(default)]
+    pub flicker: f32,
+    /// Whether it may cast shadows.
+    #[serde(default)]
+    pub shadow: Option<bool>,
+    /// The room of an indoor lamp.
+    #[serde(default)]
+    pub enclosure: Option<RegionalRoom>,
+    /// When it burns.
+    pub when: RegionalLightWhen,
+}
+
 /// What placements and flights share.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct RegionalArchetype {
@@ -70,6 +123,12 @@ pub struct RegionalArchetype {
     pub pivot: [f64; 2],
     /// Its runtime files.
     pub files: Vec<RegionalArchetypeFile>,
+    /// Its lamps.
+    #[serde(default)]
+    pub lights: Vec<RegionalLight>,
+    /// What its actor design declares, for a host that moves it.
+    #[serde(default)]
+    pub behaviour: Option<serde_json::Value>,
 }
 
 /// A point in blocks of X and Z.
@@ -147,6 +206,8 @@ pub struct RegionalHeader {
     pub root_level: u32,
     /// Coordinates of the root tiles.
     pub roots: Vec<[i32; 2]>,
+    /// What holds for the whole world: atmosphere, stages, weather, water, sounds.
+    pub scene: RegionalFileRef,
     /// Textures that all tiles share.
     pub textures: Vec<RegionalFileRef>,
     /// What can be placed.
@@ -295,6 +356,7 @@ fn read_header(line: &str) -> Result<RegionalHeader, RegionalError> {
     if header.format != REGIONAL_INDEX_FORMAT || !measured {
         return fail("header is not of a regional world");
     }
+    check_path(&header.scene.path)?;
     for file in &header.textures {
         check_path(&file.path)?;
     }

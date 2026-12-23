@@ -577,7 +577,7 @@ fn terrain_multipart_and_damaged_slot_err() {
 
 /// A square of 4 by 4 finest tiles under one root, each level one tick coarser.
 fn regional_index() -> std::sync::Arc<RegionalIndex> {
-    let header = r#"{"format":"ashfox-regional","revision":"r","seed":1,"blockMeters":1,"floorTick":0,"tileBlocks":64,"bounds":{"minTx":0,"minTz":0,"maxTx":4,"maxTz":4},"rootLevel":2,"roots":[[0,0]],"textures":[],"archetypes":[],"flights":[]}"#;
+    let header = r#"{"format":"ashfox-regional","revision":"r","seed":1,"blockMeters":1,"floorTick":0,"tileBlocks":64,"bounds":{"minTx":0,"minTz":0,"maxTx":4,"maxTz":4},"rootLevel":2,"roots":[[0,0]],"scene":{"path":"s","bytes":0,"sha256":""},"textures":[],"archetypes":[],"flights":[]}"#;
     let mut lines = vec![header.to_owned()];
     for level in 0..3u32 {
         let side = 4 >> level;

@@ -2,6 +2,7 @@
 //! only once the GPU holds it, shown and hidden exactly when the stream says so, and gone with its
 //! release or its world.
 
+mod lamps;
 mod material;
 mod mesh;
 mod models;
@@ -93,7 +94,7 @@ impl Plugin for RegionalDrawPlugin {
                     )
                         .chain()
                         .in_set(AshfoxSet::SpawnBudget),
-                    material::sync_surfaces.in_set(AshfoxSet::LookBind),
+                    (material::sync_surfaces, lamps::light_lamps).in_set(AshfoxSet::LookBind),
                 ),
             );
     }

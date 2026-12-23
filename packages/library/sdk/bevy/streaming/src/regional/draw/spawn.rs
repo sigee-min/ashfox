@@ -1,12 +1,15 @@
 //! Follows the steps of the stream with entities, one root per uploaded tile, and loads the
 //! textures the tiles of a world share.
 
+use super::lamps;
 use super::material::{RegionalTerrainMaterial, terrain_material, water_material};
 use super::models::{Models, Raising};
 use super::ready::{Uploads, Waiting};
 use crate::regional::plugin::{AshfoxRegionalState, AshfoxRegionalWorldFailed, RegionalFrame};
 use crate::regional::source::RegionalSource;
-use ashfox_bevy_foundation::regional::{RegionalFileRef, TileKey};
+use ashfox_bevy_foundation::regional::{
+    RegionalFileRef, RegionalHeader, RegionalPlacement, TileKey,
+};
 use ashfox_bevy_foundation::{
     AshfoxOriginConfig, AshfoxWorldPhase, CellLocalOffset, FloatingOriginRoot, GridCell,
     OriginAnchor, normalize_cell_local, relative_f32,
@@ -20,7 +23,7 @@ use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Commands, Res, ResMut, SystemParam};
 use bevy::image::{CompressedImageFormats, Image};
 use bevy::light::NotShadowCaster;
-use bevy::math::{DVec3, Quat};
+use bevy::math::{DVec3, Quat, Vec3};
 use bevy::mesh::{Mesh, Mesh3d};
 use bevy::pbr::MeshMaterial3d;
 use bevy::render::renderer::RenderDevice;
@@ -166,6 +169,17 @@ fn place(
     Some((cell, CellLocalOffset(local), transform))
 }
 
+/// The turn of a placement; one quarter carries +Z to +X.
+pub(crate) fn quarter(turn: u8) -> Quat {
+    Quat::from_rotation_y(f32::from(turn) * FRAC_PI_2)
+}
+
+/// Where the anchor of a placement stands from the origin of its tile.
+pub(crate) fn anchor_of(header: &RegionalHeader, p: &RegionalPlacement, origin: DVec3) -> Vec3 {
+    let height = f64::from(p.y) * 0.5;
+    (DVec3::new(p.x, height, p.z) * header.block_meters - origin).as_vec3()
+}
+
 /// Uploads, shows, hides and releases tiles as the last step of the stream says.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_tiles(
@@ -227,18 +241,16 @@ pub(crate) fn draw_tiles(
             commands.spawn((Mesh3d(mesh), material, ChildOf(root), NotShadowCaster));
         }
         let header = &open.index.header;
+        for p in &tile.ground.placements {
+            lamps::hang(&mut commands, root, header, p, picture.origin);
+        }
         let wanted = tile.ground.placements.iter().map(|p| {
             draw.models
                 .request(&open.source, &header.archetypes, p.archetype);
-            let turn = Quat::from_rotation_y(f32::from(p.turn) * FRAC_PI_2);
+            let turn = quarter(p.turn);
             let pivot = header.archetypes[p.archetype].pivot;
             let [x, z] = pivot.map(|v| v * header.block_meters);
-            let anchor = DVec3::new(
-                p.x * header.block_meters,
-                f64::from(p.y) * 0.5 * header.block_meters,
-                p.z * header.block_meters,
-            );
-            let at = (anchor - picture.origin).as_vec3() - turn * DVec3::new(x, 0.0, z).as_vec3();
+            let at = anchor_of(header, p, picture.origin) - turn * DVec3::new(x, 0.0, z).as_vec3();
             (
                 p.archetype,
                 Transform::from_translation(at).with_rotation(turn),
