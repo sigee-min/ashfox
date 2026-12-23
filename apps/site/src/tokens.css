@@ -231,7 +231,6 @@ input[type='range'] {
 .doc-article pre,
 .scene-source,
 .scene-view,
-.how-command,
 .panel-code,
 .use-card pre,
 .audio-wave-canvas,
@@ -286,26 +285,6 @@ input[type='range'] {
   border: 1px solid var(--ink3);
   background: var(--swatch);
   vertical-align: -1px;
-}
-
-/* Loading: three blocks are set down one after another. */
-.scene-spinner {
-  width: 44px;
-  height: 12px;
-  background: repeating-linear-gradient(90deg, var(--sea) 0 12px, transparent 12px 16px);
-  animation: set-blocks 1200ms steps(1) infinite;
-}
-
-@keyframes set-blocks {
-  0% {
-    clip-path: inset(0 32px 0 0);
-  }
-  33% {
-    clip-path: inset(0 16px 0 0);
-  }
-  66% {
-    clip-path: inset(0);
-  }
 }
 
 @media (max-width: 720px) {

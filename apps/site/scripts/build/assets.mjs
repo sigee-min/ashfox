@@ -220,7 +220,7 @@ export const bundleLandingAndStudio = async ({
   console.log(
     `Copied site catalog & docs delivery (${((performance.now() - tCopyStart) / 1000).toFixed(2)}s)`,
   );
-  return { catalog, stdlibMeta: { total: stdlibCatalog.length } };
+  return { catalog };
 };
 
 export const buildDocsSearch = async ({ documents, locales, outputRoot, assets }) => {

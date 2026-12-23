@@ -74,13 +74,13 @@ const runNodeScript = async (scriptRel, args = []) => {
   if (stderr) process.stderr.write(stderr);
 };
 
-const renderPages = async ({ assets, catalog, stdlibMeta, config, documents, docsByLocale }) => {
+const renderPages = async ({ assets, catalog, config, documents, docsByLocale }) => {
   await Promise.all([
     ...localeRegistry.locales.flatMap((locale) => [
       writeRoute(
         outputRoot,
         `${locale.prefix}/`,
-        renderLandingPage({ assets, catalog, config, locale, stdlib: stdlibMeta }),
+        renderLandingPage({ assets, catalog, config, locale }),
       ),
       writeRoute(
         outputRoot,
@@ -132,14 +132,14 @@ const main = async () => {
   ]);
   const agentGuide = stableRelease.interpolateStableDocPlaceholders(agentRaw, config.stable);
 
-  const [{ catalog, stdlibMeta }, docsByLocale] = await Promise.all([
+  const [{ catalog }, docsByLocale] = await Promise.all([
     bundleLandingAndStudio({ repoRoot, outputRoot, assets, landingBuilt: true }),
     buildDocsSearch({ documents, locales: localeRegistry.locales, outputRoot, assets }),
     writeFile(path.join(outputRoot, agentGuidePath), agentGuide),
   ]);
 
   await Promise.all([
-    renderPages({ assets, catalog, stdlibMeta, config, documents, docsByLocale }),
+    renderPages({ assets, catalog, config, documents, docsByLocale }),
     cp(publicRoot, outputRoot, { recursive: true }),
     cp(brandRoot, path.join(outputRoot, 'brand'), { recursive: true }),
   ]);
