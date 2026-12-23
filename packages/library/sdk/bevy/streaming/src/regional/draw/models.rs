@@ -2,8 +2,9 @@
 //! through its in-memory asset source and shared by every placement; the look dresses its
 //! materials. A tile waits for its models, so it never comes on screen half built.
 //!
-//! A placement is a scene of its own. Small plants are too many for that: one hidden template per
-//! kind is dressed once, and each plant is a copy of its mesh entities, which Bevy batches.
+//! A placement is a scene of its own. Small plants are too many for that, and too many for an
+//! entity each: one hidden template per kind is dressed once, and a tile gathers its plants of a
+//! kind into one mesh for each part the template shows.
 
 use super::ready::{Uploads, Waiting};
 use super::spawn::RegionalDraw;
@@ -14,14 +15,14 @@ use ashfox_bevy_foundation::{AshfoxWorldPhase, AssetKey, GlbDecodeLimits, normal
 use ashfox_bevy_look::AshfoxLookRegistry;
 use ashfox_bevy_look::render::AshfoxLookSceneRoot;
 use bevy::asset::io::embedded::EmbeddedAssetRegistry;
-use bevy::asset::{AssetServer, Handle, LoadState};
+use bevy::asset::{AssetServer, Assets, Handle, LoadState, RenderAssetUsages};
 use bevy::camera::visibility::Visibility;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::{ChildOf, Children};
 use bevy::ecs::system::{Commands, Query, Res, ResMut, SystemParam};
 use bevy::gltf::GltfAssetLabel;
 use bevy::log::error;
-use bevy::mesh::Mesh3d;
+use bevy::mesh::{Mesh, Mesh3d};
 use bevy::state::state_scoped::DespawnOnExit;
 use bevy::tasks::{AsyncComputeTaskPool, IoTaskPool, Task, block_on, poll_once};
 use bevy::transform::components::Transform;
@@ -37,7 +38,8 @@ enum Model {
     Missing,
 }
 
-/// A hidden scene of one kind of plant and, once it stands, its mesh entities with their places.
+/// A hidden scene of one kind of plant and, once it stands, the mesh entities it shows with their
+/// places.
 struct Template {
     scene: Entity,
     parts: Option<Vec<(Entity, Transform)>>,
@@ -56,8 +58,8 @@ pub(crate) struct Raising {
     pub(crate) assets: Waiting,
     /// Archetype and place of each model, from the root.
     pub(crate) wanted: Vec<(usize, Transform)>,
-    /// Archetype and place of each small plant, from the root.
-    pub(crate) plants: Vec<(usize, Transform)>,
+    /// Archetype of each kind of small plant and the places of its plants, from the root.
+    pub(crate) plants: Vec<(usize, Vec<Transform>)>,
     pub(crate) raised: Vec<Entity>,
     /// Whether everything wanted has been spawned.
     pub(crate) stood: bool,
@@ -185,7 +187,7 @@ pub(crate) struct Scenes<'w, 's> {
     instances: Query<'w, 's, &'static WorldInstance>,
     children: Query<'w, 's, &'static Children>,
     meshes: Query<'w, 's, &'static Mesh3d>,
-    places: Query<'w, 's, &'static Transform>,
+    places: Query<'w, 's, (&'static Transform, Option<&'static Visibility>)>,
 }
 
 impl Scenes<'_, '_> {
@@ -202,13 +204,15 @@ impl Scenes<'_, '_> {
             .is_ok_and(|instance| self.spawner.instance_is_ready(**instance))
     }
 
-    /// The mesh entities under a scene, each with its place from the root of the scene.
+    /// The mesh entities a scene shows, each with its place from the root of the scene. What the
+    /// look hid, such as a coarser level of detail, is left out with everything under it.
     fn parts_under(&self, root: Entity) -> Vec<(Entity, Transform)> {
         let mut parts = Vec::new();
         let mut open = vec![(root, Transform::IDENTITY)];
         while let Some((entity, above)) = open.pop() {
             let at = match self.places.get(entity) {
-                Ok(place) if entity != root => above * *place,
+                Ok((_, Some(Visibility::Hidden))) if entity != root => continue,
+                Ok((place, _)) if entity != root => above * *place,
                 _ => above,
             };
             if self.meshes.contains(entity) {
@@ -222,6 +226,19 @@ impl Scenes<'_, '_> {
     }
 }
 
+/// One mesh for the plants that show the same part of their model, each in its place.
+fn gathered(part: &Mesh, from: Transform, places: &[Transform]) -> Option<Mesh> {
+    let mut pieces = places
+        .iter()
+        .map(|&place| part.clone().try_transformed_by(place * from));
+    let mut all = pieces.next()?.ok()?;
+    for piece in pieces {
+        all.merge(&piece.ok()?).ok()?;
+    }
+    all.asset_usage = RenderAssetUsages::RENDER_WORLD;
+    Some(all)
+}
+
 /// Stands the models of waiting tiles and hands the complete ones to the GPU check.
 pub(crate) fn raise_models(
     mut commands: Commands,
@@ -229,6 +246,7 @@ pub(crate) fn raise_models(
     state: Res<AshfoxRegionalState>,
     uploads: Res<Uploads>,
     mut draw: ResMut<RegionalDraw>,
+    mut shapes: ResMut<Assets<Mesh>>,
 ) {
     if state.open.is_none() {
         return;
@@ -248,8 +266,9 @@ pub(crate) fn raise_models(
             }
             continue;
         }
-        let kinds = tile.wanted.iter().chain(&tile.plants);
-        if kinds.map(|w| w.0).any(|at| draw.models.get(at).is_none()) {
+        let placed = tile.wanted.iter().map(|w| w.0);
+        let mut kinds = placed.chain(tile.plants.iter().map(|p| p.0));
+        if kinds.any(|at| draw.models.get(at).is_none()) {
             continue;
         }
         let mut grown = true;
@@ -272,17 +291,29 @@ pub(crate) fn raise_models(
             }
             tile.raised.push(entity.id());
         }
-        for (at, place) in tile.plants.drain(..) {
+        for (at, places) in tile.plants.drain(..) {
             let template = draw.models.templates.get(&at);
             for &(part, from) in template
                 .and_then(|t| t.parts.as_ref())
                 .into_iter()
                 .flatten()
             {
+                let shape = scenes
+                    .meshes
+                    .get(part)
+                    .ok()
+                    .and_then(|m| shapes.get(m.id()));
+                let Some(mesh) = shape.and_then(|m| gathered(m, from, &places)) else {
+                    error!("[ashfox-bevy] regional model {at}: its plants cannot be gathered");
+                    continue;
+                };
+                let mesh = shapes.add(mesh);
+                tile.assets.meshes.push(mesh.id());
+                // The copy keeps the material and the shadow rule the look gave the part.
                 let mut original = commands.entity(part);
                 let mut copy = original.clone_and_spawn();
-                copy.insert((place * from, Visibility::Inherited, ChildOf(tile.root)));
-                scenes.meshes_under(part, &mut tile.assets);
+                let held = (Mesh3d(mesh), Transform::IDENTITY, Visibility::Inherited);
+                copy.insert((held, ChildOf(tile.root)));
             }
         }
         tile.stood = true;

@@ -273,18 +273,21 @@ pub(crate) fn draw_tiles(
         for kind in &picture.plants {
             draw.models
                 .request(&open.source, &header.archetypes, kind.archetype);
-            for (&cell, &turn) in kind.cells.iter().zip(&kind.turns) {
-                let Some(&height) = tile.ground.height.get(cell as usize) else {
-                    continue;
-                };
-                let at = DVec3::new(
-                    corner[0] + f64::from(cell % side) + 0.5,
-                    f64::from(height) * 0.5,
-                    corner[1] + f64::from(cell / side) + 0.5,
-                );
-                let anchor = (at * header.block_meters - picture.origin).as_vec3();
-                plants.push((kind.archetype, stand(header, kind.archetype, anchor, turn)));
-            }
+            let places = kind
+                .cells
+                .iter()
+                .zip(&kind.turns)
+                .filter_map(|(&cell, &turn)| {
+                    let height = *tile.ground.height.get(cell as usize)?;
+                    let at = DVec3::new(
+                        corner[0] + f64::from(cell % side) + 0.5,
+                        f64::from(height) * 0.5,
+                        corner[1] + f64::from(cell / side) + 0.5,
+                    );
+                    let anchor = (at * header.block_meters - picture.origin).as_vec3();
+                    Some(stand(header, kind.archetype, anchor, turn))
+                });
+            plants.push((kind.archetype, places.collect()));
         }
         let raising = Raising {
             root,
