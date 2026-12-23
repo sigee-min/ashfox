@@ -335,10 +335,10 @@ export interface RegionalTileRecord {
   readonly minTick: number;
   readonly maxTick: number;
   /**
-   * How far the tile is estimated to stand off the finest tiles under it, in ticks: the floor of
-   * its cell size or the drift its reductions accumulated before dithering, whichever is larger.
-   * It steers refinement and is no bound, nor a maximum over any set of columns; what needs a true
-   * bound, culling for one, takes it from the emitted geometry.
+   * How far the tile is estimated to stand off the finest tiles under it, in half-block ticks: the
+   * drift its reductions accumulated before dithering, and at least the width of its columns. It
+   * steers refinement only. It does not count what dithering adds or removes and bounds no
+   * geometry, visibility, culling, streaming or collision; those take what the meshes cover.
    */
   readonly errorTicks: number;
   /** Water levels in the tile, ascending. */
