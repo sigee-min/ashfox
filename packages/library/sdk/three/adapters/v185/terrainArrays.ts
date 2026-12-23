@@ -444,6 +444,80 @@ const resolveTranscoderUrls = (
   };
 };
 
+const readTerrainArraySources = (
+  delivery: WorldDeliveryHandle,
+  descriptor: TerrainArraysDescriptor,
+  signal?: AbortSignal,
+) =>
+  Promise.all(
+    descriptor.slots.map(async (slot) => {
+      if (slot.size > WORLD_DELIVERY_MAX_FILE_BYTES) {
+        throw new Error(
+          `Terrain array exceeds ${WORLD_DELIVERY_MAX_FILE_BYTES} byte cap: ${slot.path}`,
+        );
+      }
+      const bytes = await delivery.readEntryBytes(slot.path, { signal });
+      validateKtx2Header(bytes, {
+        tilePx: descriptor.tilePx,
+        layerCount: descriptor.layerCount,
+        mipLevels: descriptor.mipLevels,
+      });
+      return { slot, bytes };
+    }),
+  );
+
+/** Transcodes every slot on a bounded worker pool that this call alone spawns and terminates. */
+const transcodeTerrainSlots = async (
+  sources: Awaited<ReturnType<typeof readTerrainArraySources>>,
+  transcoder: { readonly jsText: string; readonly wasmBytes: ArrayBuffer },
+  target: TerrainCompressedTarget,
+  descriptor: TerrainArraysDescriptor,
+  maxWorkers: number | undefined,
+  tally: { workersSpawned: number; workersTerminated: number },
+  signal?: AbortSignal,
+): Promise<TerrainTranscodedSlot[]> => {
+  const workerUrl = createTerrainTranscodeWorkerUrl();
+  const workers: Worker[] = [];
+  try {
+    for (let i = 0; i < Math.max(1, Math.min(2, maxWorkers ?? 2, sources.length)); i += 1) {
+      workers.push(new Worker(workerUrl));
+      tally.workersSpawned += 1;
+    }
+    const results = new Array<TerrainTranscodedSlot>(sources.length);
+    let nextIdx = 0;
+    const runSlot = async (worker: Worker): Promise<void> => {
+      while (nextIdx < sources.length) {
+        const idx = nextIdx++;
+        const { slot, bytes } = sources[idx]!;
+        const levels = await transcodeInWorker(
+          worker,
+          idx + 1,
+          transcoder.jsText,
+          transcoder.wasmBytes,
+          bytes,
+          target,
+          descriptor,
+          signal,
+        );
+        results[idx] = {
+          id: slot.id,
+          srgb: slot.srgb,
+          levels,
+          byteLength: levels.reduce((sum, l) => sum + l.data.byteLength, 0),
+        };
+      }
+    };
+    await Promise.all(workers.map(runSlot));
+    return results;
+  } finally {
+    for (const worker of workers) {
+      worker.terminate();
+      tally.workersTerminated += 1;
+    }
+    URL.revokeObjectURL(workerUrl);
+  }
+};
+
 /** The `renderer.properties` record that binds one array texture to its GL handle. */
 interface TerrainTextureBinding {
   __webglTexture?: WebGLTexture;
@@ -472,6 +546,35 @@ const releaseTerrainBindings = (
       gl.deleteTexture(binding.__webglTexture);
     }
     delete binding.__webglTexture;
+  }
+};
+
+/** Uploads every slot, or leaves a renderer other than `owner` with nothing from this attempt. */
+const uploadTerrainSlots = (
+  destination: THREE.WebGLRenderer,
+  textures: Record<TerrainArraySlotId, THREE.DataArrayTexture>,
+  slots: readonly TerrainTranscodedSlot[],
+  target: TerrainCompressedTarget,
+  layerCount: number,
+  owner: THREE.WebGLRenderer | undefined,
+) => {
+  const bindings = slots.map(
+    (slot) => destination.properties.get(textures[slot.id]) as TerrainTextureBinding,
+  );
+  try {
+    let residentBytes = 0;
+    for (const slot of slots) {
+      const texture = textures[slot.id];
+      residentBytes += uploadCompressedTerrainArray(destination, texture, slot, target, layerCount);
+    }
+    // A lost context uploads nothing; only the first owner may wait there for its restore.
+    if (owner && destination.getContext().isContextLost()) {
+      throw new Error('Terrain array context is lost');
+    }
+    return { bindings, residentBytes };
+  } catch (err) {
+    if (destination !== owner) releaseTerrainBindings(destination, bindings);
+    throw err;
   }
 };
 
@@ -505,8 +608,7 @@ export const loadWorldTerrainArrays = async (
   let disposed = false;
   let activeGeneration = 0;
   let committed: TerrainArrayOwner | undefined;
-  let workersSpawned = 0;
-  let workersTerminated = 0;
+  const tally = { workersSpawned: 0, workersTerminated: 0 };
 
   const commit = (next: TerrainArrayOwner): void => {
     const previous = committed;
@@ -523,101 +625,42 @@ export const loadWorldTerrainArrays = async (
     isStale: () => boolean,
     runSignal?: AbortSignal,
   ): Promise<void> => {
-    const gl = destination.getContext() as WebGL2RenderingContext;
-    const target = selectTerrainArrayTarget(gl);
+    const target = selectTerrainArrayTarget(destination.getContext() as WebGL2RenderingContext);
     onProgress?.(0.05);
     const [transcoder, ktxBuffers] = await Promise.all([
       fetchTranscoderAssets(transcoderJsUrl, transcoderWasmUrl, runSignal),
-      Promise.all(
-        descriptor.slots.map(async (slot) => {
-          if (slot.size > WORLD_DELIVERY_MAX_FILE_BYTES) {
-            throw new Error(
-              `Terrain array exceeds ${WORLD_DELIVERY_MAX_FILE_BYTES} byte cap: ${slot.path}`,
-            );
-          }
-          const bytes = await delivery.readEntryBytes(slot.path, { signal: runSignal });
-          validateKtx2Header(bytes, {
-            tilePx: descriptor.tilePx,
-            layerCount: descriptor.layerCount,
-            mipLevels: descriptor.mipLevels,
-          });
-          return { slot, bytes };
-        }),
-      ),
+      readTerrainArraySources(delivery, descriptor, runSignal),
     ]);
     if (isStale()) throw terrainAbortError();
     const requestedBytes =
       descBytes + transcoder.bytes + ktxBuffers.reduce((s, x) => s + x.bytes.byteLength, 0);
     onProgress?.(0.45);
-    const maxWorkers = Math.max(1, Math.min(2, options.maxWorkers ?? 2, ktxBuffers.length));
-    const workerUrl = createTerrainTranscodeWorkerUrl();
-    const workers: Worker[] = [];
     const t0 = performance.now();
-    try {
-      for (let i = 0; i < maxWorkers; i += 1) {
-        workers.push(new Worker(workerUrl));
-        workersSpawned += 1;
-      }
-      const results = new Array<TerrainTranscodedSlot>(ktxBuffers.length);
-      let nextIdx = 0;
-      const runSlot = async (worker: Worker): Promise<void> => {
-        while (nextIdx < ktxBuffers.length) {
-          const idx = nextIdx++;
-          const { slot, bytes } = ktxBuffers[idx]!;
-          const levels = await transcodeInWorker(
-            worker,
-            idx + 1,
-            transcoder.jsText,
-            transcoder.wasmBytes,
-            bytes,
-            target,
-            descriptor,
-            runSignal,
-          );
-          results[idx] = {
-            id: slot.id,
-            srgb: slot.srgb,
-            levels,
-            byteLength: levels.reduce((sum, l) => sum + l.data.byteLength, 0),
-          };
-        }
-      };
-      await Promise.all(workers.map(runSlot));
-      const transcodeMs = performance.now() - t0;
-      if (isStale()) throw terrainAbortError();
-      onProgress?.(0.85);
-      const u0 = performance.now();
-      const bindings = results.map(
-        (slot) => destination.properties.get(textures[slot.id]) as TerrainTextureBinding,
-      );
-      let residentBytes = 0;
-      try {
-        for (const slotResult of results) {
-          residentBytes += uploadCompressedTerrainArray(
-            destination,
-            textures[slotResult.id],
-            slotResult,
-            target,
-            descriptor.layerCount,
-          );
-        }
-        // A lost context uploads nothing; only the first owner may wait there for its restore.
-        if (committed && gl.isContextLost()) throw new Error('Terrain array context is lost');
-      } catch (err) {
-        if (destination !== committed?.renderer) releaseTerrainBindings(destination, bindings);
-        throw err;
-      }
-      const uploadMs = performance.now() - u0;
-      const cost = { requestedBytes, residentBytes, transcodeMs, uploadMs };
-      commit({ renderer: destination, bindings, target, cost });
-      onProgress?.(1);
-    } finally {
-      for (const worker of workers) {
-        worker.terminate();
-        workersTerminated += 1;
-      }
-      URL.revokeObjectURL(workerUrl);
-    }
+    const results = await transcodeTerrainSlots(
+      ktxBuffers,
+      transcoder,
+      target,
+      descriptor,
+      options.maxWorkers,
+      tally,
+      runSignal,
+    );
+    const transcodeMs = performance.now() - t0;
+    if (isStale()) throw terrainAbortError();
+    onProgress?.(0.85);
+    const u0 = performance.now();
+    const { bindings, residentBytes } = uploadTerrainSlots(
+      destination,
+      textures,
+      results,
+      target,
+      descriptor.layerCount,
+      committed?.renderer,
+    );
+    const uploadMs = performance.now() - u0;
+    const cost = { requestedBytes, residentBytes, transcodeMs, uploadMs };
+    commit({ renderer: destination, bindings, target, cost });
+    onProgress?.(1);
   };
 
   const onRestored = (): void => {
@@ -660,8 +703,7 @@ export const loadWorldTerrainArrays = async (
       layerCount: descriptor.layerCount,
       mipLevels: descriptor.mipLevels,
       ...committed!.cost,
-      workersSpawned,
-      workersTerminated,
+      ...tally,
       pngFallbackBytes: 0,
     }),
     reload: (nextRenderer, reloadSignal) => {
