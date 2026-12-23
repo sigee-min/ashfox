@@ -103,7 +103,7 @@ structure hall {
   );
   assert.deepEqual(
     unused.map((item) => item.path).sort(),
-    [hall.path, ...[cameraSpec, lookSpec, STD_INDEX].map(virtualLibraryLogicalPath)].sort(),
+    [hall.path, virtualLibraryLogicalPath(STD_INDEX)].sort(),
   );
 
   const boardSpec = 'std/asset/notice_board';
@@ -115,8 +115,10 @@ structure hall {
     mergeVirtualLibraryFiles([input], library, (path, source) => ({ path, source }))
       .map((file) => file.path)
       .sort();
-  const boardClosure = [boardSpec, 'std/model/grain'].map(virtualLibraryLogicalPath);
-  const probePaths = [...unused.map((item) => item.path), ...boardClosure];
+  const probePaths = [
+    ...unused.map((item) => item.path),
+    ...[boardSpec, 'std/model/grain', cameraSpec, lookSpec].map(virtualLibraryLogicalPath),
+  ];
   assert.deepEqual(closurePaths(probe), probePaths.sort());
   assert.deepEqual(
     closurePaths(hall),

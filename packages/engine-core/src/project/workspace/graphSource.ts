@@ -1,7 +1,7 @@
 import { diagnosticDetails, compareText } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../canonicalJson';
 import { parseAssetSource } from '../program/asset/parse';
-import { INDEX_PATH, modelDefaults } from '../stdlib/defaults';
+import { defaultImports, INDEX_PATH } from '../stdlib/defaults';
 import { implicitStdModules, virtualLibraryLogicalPath } from '../stdlib/resolve';
 import type {
   AssetDeclaration,
@@ -140,7 +140,7 @@ const implicitEntryImports = (
   if (unit.kind !== 'asset') return [];
   const std = indexes.get('std');
   const index = std?.filesByPath.get(INDEX_PATH);
-  return [...implicitStdModules('model'), ...(index ? modelDefaults(index.source) : [])]
+  return [...implicitStdModules('model'), ...(index ? defaultImports(index.source, 'model') : [])]
     .filter((specifier) => std?.modulesByPath.has(virtualLibraryLogicalPath(specifier)))
     .map((specifier) => ({
       packageName: ref.packageName,

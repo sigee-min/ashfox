@@ -1,7 +1,7 @@
 import { exceeds, isSoundDecimal, roundedScalar, type SoundScalar } from './scalar';
+import { readBank } from './banks';
 import { soundSchemas } from './schema';
 import {
-  SOUND_PROFILES,
   SPACE_PRESETS,
   type MasterSpec,
   type SoundRecipe,
@@ -42,6 +42,13 @@ const VARY_BOUNDS = {
 } as const;
 const DRIVE_MODES = ['tape', 'tube', 'grit', 'fold'] as const;
 const DRIFT_TARGETS = ['gain', 'cutoff', 'pitch', 'pan'] as const;
+
+/** A local name or `alias.name`. */
+const bankName = (value: unknown, path: string): string => {
+  if (typeof value !== 'string' || !/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)?$/u.test(value))
+    return fail(path, `expected a scoring bank name; received ${String(value)}`);
+  return value;
+};
 
 const readVaryRange = (
   vary: Record<string, unknown>,
@@ -281,7 +288,9 @@ export const readRecipeWithBudget = (
 ): { readonly recipe: SoundRecipe; readonly budget: SoundBudget } => {
   const root = soundBlock(input, soundSchemas.recipe, 'recipe');
   const recipeId = id(root.id, 'recipe.id');
-  const profile = choice(root.profile, SOUND_PROFILES, 'recipe.profile');
+  const profile = bankName(root.profile, 'recipe.profile');
+  const scoring =
+    root.scoring === undefined ? undefined : readBank('scoring', root.scoring, 'recipe.scoring');
   const duration = scalar(root.duration, 0.05, 30, 'recipe.duration');
   number(root.sample_rate, 48000, 48000, 'recipe.sample_rate');
   const channels =
@@ -349,6 +358,7 @@ export const readRecipeWithBudget = (
   const normalized: SoundRecipe = {
     id: recipeId,
     profile,
+    ...(scoring && { scoring }),
     duration: roundedScalar(duration),
     sample_rate: 48000,
     channels,

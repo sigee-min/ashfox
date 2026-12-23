@@ -16,7 +16,11 @@ import {
   compileDirectoryWorkspace,
   readWorldManifest,
 } from '../../../src/exports/world';
+import { collectEntryClosure } from '../../../src/project/directory/closure';
 import { readDirectoryWorkspace } from '../../../src/project/directory/read';
+import { buildStandaloneWorkspace } from '../../../src/project/directory/slice';
+import { inspectNativeSource } from '../../../src/project/directory/source';
+import { DEFAULT_NAMESPACES } from '../../../src/project/stdlib/resolve';
 import { SpriteInputError } from '../../../src/project/sprite/contract';
 import {
   DEFAULT_ASHFOX_SETTINGS,
@@ -623,6 +627,82 @@ world wet_probe {
   assert.notEqual(r1.value.closureHash, r2.value.closureHash);
   assert.equal(r1.value.closureHash, r3.value.closureHash);
   assert.equal(r1.value.buildKey, r3.value.buildKey);
+}
+
+// 7. A replaced standard index hands each entry kind its own namespaces and no other kind's.
+{
+  const colors = 'palette { core = #222222; mid = #222222; edge = #222222; smoke = #222222; }';
+  const line = 'points = [(0u, 0u, 0u), (1u, 1u, 1u), (2u, 2u, 2u)];';
+  const trail = `time = 0s..1s; color = core; ${line} width_start = 1u; width_end = 1u;`;
+  const bodies = {
+    model: 'model e {}',
+    structure: `structure e { floor f { at = 0b; height = 4b; room hall { from = (1b, 1b); size = (5b, 5b); } } size = (9b, 7b, 9b); }`,
+    sound: 'sound e {}',
+    vfx: `vfx e { duration = 1s; fps = 24; loop = once; ${colors} element v : ribbon { ${trail} } }`,
+  };
+  // Each namespace of the table, plus one no kind reads; a new row needs no edit here.
+  const spaces = [...new Set([...DEFAULT_NAMESPACES.values()].flat()), 'other'];
+  const user = (name: string) => `library/std/user/${name}/own.ashfox`;
+  const same = (space: string) => space;
+  const skin = (space: string) => (space === 'look' ? 'skin' : space);
+  const closureOf = (body: string, resource: (space: string) => string) => {
+    const imports = spaces
+      .map((space) => `import "std/user/${resource(space)}/own" as ${space};`)
+      .join(' ');
+    const sources = new Map([
+      ['e.ashfox', `ashfox 1 ${body}`],
+      ['library/std/core/index.ashfox', `ashfox 1 module index { ${imports} }`],
+      ...[...spaces, 'skin'].map((name) => [user(name), `ashfox 1 module own {}`] as const),
+    ]);
+    const meta = new Map([...sources].map(([at, text]) => [at, inspectNativeSource(text, at)]));
+    const found = collectEntryClosure('e.ashfox', [], meta);
+    assert.ok(found.ok, body);
+    return found.paths.filter((at) => at.startsWith('library/std/user/'));
+  };
+  for (const [kind, body] of Object.entries(bodies)) {
+    const read = (resource: (space: string) => string) =>
+      (DEFAULT_NAMESPACES.get(kind) ?? []).map((space) => user(resource(space))).sort();
+    assert.deepEqual(closureOf(body, same), read(same), kind);
+    assert.deepEqual(closureOf(body, skin), read(skin), `${kind} follows the edited index`);
+    assert.deepEqual(closureOf(body, same), read(same), `${kind} repeats`);
+  }
+}
+
+// 8. A directory sound reads the replaced defaults and its own imports, and a bank edit rebuilds.
+{
+  const std = path.resolve(__dirname, '../../../../library/std/sound/bank/standard.ashfox');
+  const source = fs.readFileSync(std, 'utf8').replace('scoring impact', 'scoring rap');
+  const index = [...new Set([...DEFAULT_NAMESPACES.values()].flat())]
+    .map((space) => `import "std/user/${space}/own" as ${space};`)
+    .join(' ');
+  const plank = (q: number) =>
+    `ashfox 1 module banks { export modal plank { ratios = [1, 2.4]; q = ${q}; high_damping = 0.5; inharmonicity = 0; strike_noise = 0.3; scrape_noise = 0; compression = 0; mode_spacing = 1; } }`;
+  // The second voice keeps the alias in use, so a bare name is judged on its own lookup.
+  const voice = (id: string, material: string) =>
+    `voice ${id} : material { material = ${material}; pitch = 220hz; gain { env = ad; attack = 1ms; } }`;
+  const build = (q = 90, material = 'b.plank', profile = 'rap') => {
+    const files = Object.entries({
+      'e.ashfox': `ashfox 1 sound e { import "./banks.ashfox" as b; profile = ${profile}; duration = 0.3s; seed = 1; ${voice('a', material)} ${voice('z', 'b.plank')} seq s { step x { voice = a; at = 0s; duration = 250ms; } step y { voice = z; at = 0s; duration = 250ms; } } master { gain = -6db; peak = -1db; limit = true; } }`,
+      'banks.ashfox': plank(q),
+      'library/std/core/index.ashfox': `ashfox 1 module index { ${index} }`,
+      'library/std/user/sound/own.ashfox': source,
+    }).map(([path, source]) => ({ path, source }));
+    const workspace = buildStandaloneWorkspace({
+      entries: [{ name: 'e', path: 'e.ashfox' }],
+      filePaths: files.map((file) => file.path),
+    });
+    const result = compileDirectoryWorkspace(workspace.configJson, files);
+    if (!result.ok) return { error: result.diagnostics[0]!.message };
+    assert.ok(result.products[0]!.kind === 'sound');
+    return { key: result.buildKey, wav: result.products[0]!.sounds[0]!.wav };
+  };
+  const first = build();
+  assert.notDeepEqual(build(400).wav, first.wav);
+  assert.notEqual(build(400).key, first.key);
+  assert.deepEqual(build(), first);
+  assert.match(build(90, 'plank').error!, /unknown modal bank "plank"/);
+  assert.match(build(90, 'b.plank.x').error!, /unknown modal bank "b\.plank\.x"/);
+  assert.match(build(90, 'b.plank', 'impact').error!, /Unknown scoring bank "impact"/);
 }
 
 console.log('workspace contract, budget, graph, openAssetProject and settings checks ok');

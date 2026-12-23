@@ -1,16 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { compileSoundRecipe, compileSoundSource } from '../../src';
-import {
-  GRANULAR_TEXTURES,
-  MATERIAL_PRESETS,
-  PARTICLE_TEXTURES,
-  SPACE_PRESETS,
-  type SoundVoice,
-} from '../../src/contract';
-import { fixture, native } from './fixture';
+import { compileSoundRecipe, compileSoundSource, parseSoundUnit } from '../../src';
+import { SPACE_PRESETS, type SoundVoice } from '../../src/contract';
+import { fixture, native, STD_BANKS } from './fixture';
 
-const cases: readonly SoundVoice['source'][] = [
+const cases: readonly object[] = [
   { kind: 'noise', color: 'pink' },
   { kind: 'granular', texture: 'ember', density: 45, burstiness: 0.4, turbulence: 0.35 },
   { kind: 'osc', waveform: 'saw', pitch: 220, unison: 3, detuneCents: 14 },
@@ -73,12 +67,12 @@ for (const source of cases) {
   const src = native({
     ...base,
     channels: 2,
-    voices: [{ ...base.voices[0]!, source }],
+    voices: [{ ...base.voices[0]!, source: source as SoundVoice['source'] }],
     playback: { kind: 'loop', start: 0.1, end: 0.9, crossfade: 0.02 },
     output: { ...base.output, limit: true },
   });
-  const first = compileSoundSource(src, 'golden.ashfox')[0]!;
-  const second = compileSoundSource(src, 'golden.ashfox')[0]!;
+  const first = compileSoundSource(src, 'golden.ashfox', STD_BANKS)[0]!;
+  const second = compileSoundSource(src, 'golden.ashfox', STD_BANKS)[0]!;
   assert.equal(first.channels, 2);
   assert.equal(first.frames, 37440);
   assert.equal(
@@ -97,34 +91,16 @@ const short = {
   ],
   output: { ...base.output, limit: true },
 };
-for (const material of MATERIAL_PRESETS) {
-  assert.ok(
-    compileSoundRecipe({
-      ...short,
-      voices: [{ ...short.voices[0]!, source: { kind: 'material', material, pitch: 320 } }],
-    })[0]!.rms > 0,
-    material,
-  );
-}
-for (const texture of GRANULAR_TEXTURES) {
-  assert.ok(
-    compileSoundRecipe({
-      ...short,
-      voices: [{ ...short.voices[0]!, source: { kind: 'granular', texture, density: 80 } }],
-    })[0]!.rms > 0,
-    texture,
-  );
-}
-for (const texture of PARTICLE_TEXTURES) {
-  assert.ok(
-    compileSoundRecipe({
-      ...short,
-      voices: [
-        { ...short.voices[0]!, source: { kind: 'particles', texture, density: 400, pitch: 2400 } },
-      ],
-    })[0]!.rms > 0,
-    texture,
-  );
+for (const { kind, id, value } of parseSoundUnit(STD_BANKS[0]!.source).banks) {
+  if (kind === 'scoring') continue;
+  const source =
+    kind === 'modal'
+      ? { kind: 'material', material: value, pitch: 320 }
+      : kind === 'grain'
+        ? { kind: 'granular', texture: value, density: 80 }
+        : { kind: 'particles', texture: value, density: 400, pitch: 2400 };
+  const voices = [{ ...short.voices[0]!, source }];
+  assert.ok(compileSoundRecipe({ ...short, voices })[0]!.rms > 0, `${kind} ${id}`);
 }
 for (const preset of SPACE_PRESETS) {
   assert.ok(compileSoundRecipe({ ...short, space: { preset, mix: 0.3 } })[0]!.rms > 0, preset);

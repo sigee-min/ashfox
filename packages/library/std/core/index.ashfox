@@ -18,6 +18,7 @@ module index {
   import "std/world/dressing/fixtures" as fixtures;
   import "std/world/surface/terrain" as terrain_surfaces;
   import "std/world/surface/structure" as structure_surfaces;
+  import "std/sound/bank/standard" as sound;
 
   export design SearchTerms : search_terms {
     groups = [

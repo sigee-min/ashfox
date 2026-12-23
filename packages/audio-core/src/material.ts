@@ -1,38 +1,11 @@
 import { clamp } from '@ashfox/internal-contracts';
-import type { MaterialPreset, MaterialSource } from './contract';
+import type { MaterialSource } from './contract';
 import { evaluate } from './curve';
 
 const RATE = 48000;
 const TAU = Math.PI * 2;
 const HF_ROLLOFF_START_HZ = 8000;
 const HF_CUTOFF_HZ = 14000;
-
-const MATERIAL_RATIOS: Record<MaterialPreset, readonly number[]> = {
-  steel: [1, 2.756, 5.404, 8.933, 13.344, 15.12, 18.64, 21.8, 25.4, 29.1, 33.2, 37.5],
-  iron: [1, 1.52, 2.18, 2.89, 3.64, 4.41, 5.23, 6.11, 7.04, 8.02, 9.05, 10.12],
-  bronze: [0.5, 1, 1.188, 1.504, 2.0, 2.514, 3.011, 3.58, 4.02, 4.56, 5.13, 5.72],
-  bell: [0.5, 1, 1.188, 1.504, 2.0, 2.514, 3.011, 3.52, 4.005, 4.51, 5.02, 5.56],
-  wood: [1, 1.92, 2.78, 3.98, 5.25, 6.84, 9.0, 11.4, 14.5, 17.2, 20.1, 23.4],
-  stone: [1, 1.46, 2.11, 2.79, 3.48, 4.32, 5.18, 6.09, 7.04, 8.05, 9.12, 10.25],
-  glass: [1, 2.32, 4.18, 6.27, 8.64, 11.28, 13.92, 16.85, 19.9, 23.1, 26.4, 29.8],
-  ceramic: [1, 1.84, 2.67, 3.74, 4.91, 6.18, 7.52, 8.95, 10.48, 12.11, 13.84, 15.66],
-  bone: [1, 1.72, 2.58, 3.65, 4.82, 6.14, 7.58, 9.14, 10.82, 12.62, 14.54, 16.56],
-  leather: [1, 1.594, 2.136, 2.296, 2.653, 2.918, 3.156, 3.501, 3.6, 4.06, 4.35, 4.68],
-};
-
-// [baseQ, hfDampExp, inharmonicity, transientWeight, scrapeNoise, pitchDropCents, pitchDropSec, shearFactor, modeStep]
-const MATERIAL_PARAMS: Record<MaterialPreset, readonly number[]> = {
-  steel: [760, 0.78, 0.018, 0.42, 0.32, 0, 0.01, 0.0022, 4.9],
-  iron: [210, 0.62, 0.048, 0.5, 0.55, 0, 0.01, 0.0005, 1.18],
-  bronze: [540, 0.68, 0.022, 0.36, 0.34, 0, 0.01, 0.0003, 0.7],
-  bell: [1250, 0.52, 0.014, 0.3, 0.25, 0, 0.01, 0.0002, 0.62],
-  wood: [78, 0.88, 0.03, 0.56, 0.48, 45, 0.014, 0.0012, 3.5],
-  stone: [68, 0.72, 0.056, 0.88, 0.82, 35, 0.012, 0.0008, 1.3],
-  glass: [1680, 0.62, 0.012, 0.44, 0.28, 0, 0.01, 0.0015, 3.6],
-  ceramic: [440, 0.65, 0.024, 0.72, 0.5, 0, 0.01, 0.0008, 2.0],
-  bone: [115, 0.68, 0.032, 0.66, 0.54, 25, 0.01, 0.0009, 2.3],
-  leather: [52, 0.82, 0.02, 0.48, 0.42, 260, 0.035, 0, 0.35],
-};
 
 interface ModalBank {
   readonly count: number;
@@ -93,14 +66,19 @@ const setModeStereo = (
 
 const buildModalBank = (
   source: MaterialSource,
-  ratios: readonly number[],
-  p: readonly number[],
   initialHz: number,
   hardness: number,
   brightness: number,
   random: () => number,
 ) => {
-  const [baseQ, hfDampExp, inharmonicity, , , , , shearFactor, modeStep] = p;
+  const {
+    ratios,
+    q: baseQ,
+    highDamping,
+    inharmonicity,
+    compression,
+    modeSpacing,
+  } = source.material;
   const baseCount = Math.max(4, Math.min(32, Math.round(source.modes ?? 22)));
   const twinBeat = clamp(source.twinBeat ?? 0, 0, 1);
   const twinPairs = twinBeat > 0 ? Math.min(baseCount, 10) : 0;
@@ -131,14 +109,14 @@ const buildModalBank = (
     const base =
       k < ratios.length
         ? ratios[k]!
-        : ratios[ratios.length - 1]! + (k - ratios.length + 1) * modeStep!;
-    const sheared = shearFactor! > 0 ? base / Math.sqrt(1 + shearFactor! * base * base) : base;
+        : ratios[ratios.length - 1]! + (k - ratios.length + 1) * modeSpacing;
+    const sheared = compression > 0 ? base / Math.sqrt(1 + compression * base * base) : base;
     const ratio =
-      Math.pow(sheared * (1 + inharmonicity! * k * 0.25), 1 - 0.06 * Math.log2(size)) * jitter;
+      Math.pow(sheared * (1 + inharmonicity * k * 0.25), 1 - 0.06 * Math.log2(size)) * jitter;
     const q = Math.max(
       3,
-      (baseQ! * sizeDecay) /
-        (Math.pow(Math.max(0.5, ratio), hfDampExp! * (1.35 - 0.55 * brightness)) * dampScale),
+      (baseQ * sizeDecay) /
+        (Math.pow(Math.max(0.5, ratio), highDamping * (1.35 - 0.55 * brightness)) * dampScale),
     );
     const bodyBoost = k < 4 ? 1 + Math.max(0, size - 1) * 0.28 : 1;
     const brightRoll = 1 / (1 + k * (1.28 - 0.9 * brightness) * (1.15 - 0.55 * hardness));
@@ -262,28 +240,18 @@ export const createMaterial = (
   pitchShift: number,
   random: () => number,
 ): ((i: number, outLR: Float64Array) => void) => {
-  const p = MATERIAL_PARAMS[source.material]!;
-  const transientWeight = p[3]!;
-  const scrapeNoise = p[4]!;
+  const { strikeNoise, scrapeNoise, pitchDrop, pitchDropTime } = source.material;
   const hardness = clamp(source.hardness ?? 0.6, 0, 1);
   const brightness = clamp(source.brightness ?? 0.65, 0, 1);
   const splashAmt = clamp(source.splash ?? 0, 0, 1);
   const initialHz = evaluate(source.pitch, 0) * pitchShift;
-  const { bank, avgR } = buildModalBank(
-    source,
-    MATERIAL_RATIOS[source.material],
-    p,
-    initialHz,
-    hardness,
-    brightness,
-    random,
-  );
+  const { bank, avgR } = buildModalBank(source, initialHz, hardness, brightness, random);
   const { times, vels, count: bounceCount } = buildBounces(source, totalFrames, random);
   const isScrape = source.strike === 'scrape';
   const pulseFrames = Math.max(4, Math.round((0.001 + (1 - hardness) * 0.013) * RATE));
-  const dropFrames = Math.max(1, Math.round(p[6]! * RATE));
+  const dropFrames = Math.max(1, Math.round(pitchDropTime * RATE));
   const splashFrames = Math.round(0.016 * RATE);
-  const dropCents = p[5]! * (0.5 + 0.5 * hardness);
+  const dropCents = pitchDrop * (0.5 + 0.5 * hardness);
   const scrapeScale = Math.sqrt(Math.max(0.001, 1 - avgR * avgR)) * 1.45;
   const slapFrames = Math.max(12, Math.round(0.0018 * RATE));
   const shockFrames = Math.round(0.025 * RATE);
@@ -335,7 +303,7 @@ export const createMaterial = (
         airSlap =
           (snapDecay * (0.45 + 0.4 * hardness) + impactSign * 0.55 * hardness * snapDecay) *
           slapEnv *
-          transientWeight;
+          strikeNoise;
         slapEnv *= 0.94;
       }
       let shock = 0;
@@ -346,7 +314,7 @@ export const createMaterial = (
       if (local < shockFrames && shockEnv > 0.002) {
         shock +=
           (random() * 2 - 1) *
-          transientWeight *
+          strikeNoise *
           (0.25 + 0.75 * hardness) *
           shockEnv *
           (0.45 + 0.55 * brightness);

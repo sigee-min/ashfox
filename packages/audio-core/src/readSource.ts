@@ -1,8 +1,6 @@
+import { readBank } from './banks';
 import { soundSchemas } from './schema';
 import {
-  GRANULAR_TEXTURES,
-  MATERIAL_PRESETS,
-  PARTICLE_TEXTURES,
   type ChirpSource,
   type Control,
   type FmSource,
@@ -111,7 +109,7 @@ const readNoiseSource = (s: Record<string, unknown>, path: string): NoiseSource 
 
 const readMaterialSource = (s: Record<string, unknown>, path: string): MaterialSource => {
   soundBlock(s, soundSchemas.material, path);
-  const material = choice(s.material, MATERIAL_PRESETS, `${path}.material`);
+  const material = readBank('modal', s.material, `${path}.material`);
   const pitch = readControl(s.pitch, 20, 4000, `${path}.pitch`);
   const head = readOptNums(s, path, [
     ['size', 0.25, 4],
@@ -147,7 +145,7 @@ const readMaterialSource = (s: Record<string, unknown>, path: string): MaterialS
 
 const readGranularSource = (s: Record<string, unknown>, path: string): GranularSource => {
   soundBlock(s, soundSchemas.granular, path);
-  const texture = choice(s.texture, GRANULAR_TEXTURES, `${path}.texture`);
+  const texture = readBank('grain', s.texture, `${path}.texture`);
   const density = readControl(s.density, 1, 500, `${path}.density`, true);
   const grainMs = readOptNum(s, 'grainMs', 3, 150, path);
   const pitch =
@@ -261,7 +259,7 @@ const readShockwaveSource = (s: Record<string, unknown>, path: string): Shockwav
 
 const readParticlesSource = (s: Record<string, unknown>, path: string): ParticlesSource => {
   soundBlock(s, soundSchemas.particles, path);
-  const texture = choice(s.texture, PARTICLE_TEXTURES, `${path}.texture`);
+  const texture = readBank('impulse', s.texture, `${path}.texture`);
   const density = readControl(s.density, 10, 4000, `${path}.density`, true);
   const impulseMs = readOptNum(s, 'impulseMs', 0.2, 3.5, path);
   const pitch =

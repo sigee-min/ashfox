@@ -5,6 +5,7 @@ import {
   formatSoundGateFailure,
   renderSoundInspectSheet,
 } from '../../src';
+import { STD_BANKS } from './fixture';
 
 // 1. Rich multi-layer impact passes >= 85 and renders deterministic 800x520 inspect sheet.
 const craftedImpact = compileSoundSource(
@@ -38,6 +39,7 @@ sound impact_demo {
   master { gain = 3db; peak = -2db; punch = 35%; warmth = 15%; air = 15%; glue = 25%; width = 1.1; limit = true; }
 }`,
   'impact_demo.ashfox',
+  STD_BANKS,
 );
 const impactAudit = evaluateSoundQuality(craftedImpact);
 assert.equal(impactAudit.passed, true, formatSoundGateFailure('impact_demo', impactAudit));
@@ -52,6 +54,7 @@ assert.deepEqual(sheet1.rgba, sheet2.rgba);
 const bareSine = compileSoundSource(
   `ashfox 1\nsound bare_beep { profile = ui; duration = 0.5s; seed = 1; voice sine : osc { waveform = sine; pitch = 440hz; gain { env = ad; attack = 10ms; peak = 0.8; } } seq s { step n { voice = sine; at = 0s; duration = 480ms; } } variants { a = 1; b = 2; } master { gain = -6db; peak = -3db; } }`,
   'bare.ashfox',
+  STD_BANKS,
 );
 const badAudit = evaluateSoundQuality(bareSine);
 assert.equal(badAudit.passed, false);
@@ -92,6 +95,7 @@ sound mid_ambient {
   master { gain = 3db; peak = -3db; limit = true; }
 }`,
   'mid_ambient.ashfox',
+  STD_BANKS,
 );
 const midBase = evaluateSoundQuality(midSound);
 assert.ok(
@@ -120,6 +124,7 @@ for (const row of [
 const sub50Sound = compileSoundSource(
   `ashfox 1\nsound sub50_beep { profile = ui; duration = 1.0s; seed = 1; voice sine : osc { waveform = sine; pitch = 440hz; gain { env = ad; attack = 150ms; peak = 0.8; } } seq s { step n { voice = sine; at = 0.4s; duration = 160ms; } } variants { a = 1; b = 2; } master { gain = -12db; peak = -6db; } }`,
   'sub50.ashfox',
+  STD_BANKS,
 );
 const sub50Base = evaluateSoundQuality(sub50Sound);
 assert.ok(sub50Base.score < 50, `expected < 50, got ${sub50Base.score}`);
@@ -128,6 +133,36 @@ assert.equal(sub50Base.grade, 'fail');
 const sub50Low = evaluateSoundQuality(sub50Sound, { threshold: sub50Base.score - 1 });
 assert.equal(sub50Low.passed, false);
 assert.equal(sub50Low.grade, 'fail');
+
+// 6. A pack's own bank names render and score like the standard banks they copy.
+const knock = (metal: string, crumb: string, profile: string, banks = STD_BANKS, body = '') =>
+  compileSoundSource(
+    `ashfox 1\nsound knock { ${body} profile = ${profile}; duration = 0.3s; seed = 3; voice a : material { material = ${metal}; pitch = 220hz; gain { env = ad; attack = 1ms; } } voice b : particles { texture = ${crumb}; density = 300; gain { env = ad; attack = 1ms; } } seq s { step x { voice = a; at = 0s; duration = 250ms; } step y { voice = b; at = 0s; duration = 200ms; } } master { gain = -6db; peak = -1db; limit = true; } }`,
+    'knock.ashfox',
+    banks,
+  );
+const source = STD_BANKS[0]!.source
+  .replace('modal wood', 'modal plank')
+  .replace('impulse gravel', 'impulse crumb')
+  .replace('scoring impact', 'scoring rap');
+const renamed = [{ file: 'own.ashfox', source }];
+const own = knock('plank', 'crumb', 'rap', renamed);
+const std = knock('wood', 'gravel', 'impact');
+const wavs = (products: typeof own) => products.map((p) => p.wav);
+assert.deepEqual(wavs(own), wavs(std));
+assert.deepEqual(evaluateSoundQuality(own).pillars, evaluateSoundQuality(std).pillars);
+// A declared body outside every standard one renders; an unbound profile is named, not scored.
+const gong =
+  'modal gong { ratios = [1, 31]; q = 6000; high_damping = 0.1; inharmonicity = 0; strike_noise = 0.2; scrape_noise = 0; compression = 0; mode_spacing = 20; }';
+const bare = knock('gong', 'crumb', 'nowhere', renamed, gong);
+assert.notDeepEqual(wavs(bare), wavs(own));
+assert.match(bare[0]!.unscored!, /no scoring bank "nowhere"/);
+assert.throws(() => evaluateSoundQuality(bare), /not scored/);
+const twice = [...STD_BANKS, { file: 'copy.ashfox', source: STD_BANKS[0]!.source }];
+assert.throws(
+  () => knock('wood', 'gravel', 'impact', twice),
+  /offered by both .*standard\.ashfox and copy\.ashfox/,
+);
 
 console.log(
   `sound audit calibration ok: impact=${impactAudit.score} mid=${midScore} bad=${badAudit.score} sub50=${sub50Base.score}`,

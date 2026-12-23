@@ -1,26 +1,9 @@
 import { clamp } from '@ashfox/internal-contracts';
-import type { ParticlesSource, ParticleTexture } from './contract';
+import type { ImpulseBankData, ParticlesSource } from './contract';
 import { evaluate } from './curve';
 
 const TAU = Math.PI * 2;
 const MAX_IMPULSES = 32;
-
-interface ParticlePreset {
-  readonly defaultHz: number;
-  readonly defaultMs: number;
-  readonly qMin: number;
-  readonly qMax: number;
-  readonly clickBias: number;
-}
-
-const PARTICLE_PRESETS: Record<ParticleTexture, ParticlePreset> = {
-  gravel: { defaultHz: 3200, defaultMs: 1.4, qMin: 1.8, qMax: 5.5, clickBias: 0.65 },
-  wood: { defaultHz: 2400, defaultMs: 1.8, qMin: 2.8, qMax: 7.5, clickBias: 0.45 },
-  bone: { defaultHz: 3600, defaultMs: 1.3, qMin: 3.5, qMax: 9.0, clickBias: 0.72 },
-  metal: { defaultHz: 4800, defaultMs: 2.6, qMin: 6.0, qMax: 16.0, clickBias: 0.55 },
-  ember: { defaultHz: 4400, defaultMs: 0.85, qMin: 1.6, qMax: 4.5, clickBias: 0.82 },
-  fizz: { defaultHz: 5600, defaultMs: 0.75, qMin: 2.2, qMax: 6.5, clickBias: 0.5 },
-};
 
 interface ImpulseSlot {
   active: boolean;
@@ -55,7 +38,7 @@ const createSlotPool = (): ImpulseSlot[] =>
 
 const initImpulse = (
   slot: ImpulseSlot,
-  preset: ParticlePreset,
+  bank: ImpulseBankData,
   baseHz: number,
   impulseMs: number,
   spread: number,
@@ -72,7 +55,7 @@ const initImpulse = (
     120,
     Math.min(13200, rate * 0.42),
   );
-  const q = preset.qMin + rand() * (preset.qMax - preset.qMin);
+  const q = bank.q[0] + rand() * (bank.q[1] - bank.q[0]);
   const r = Math.exp((-Math.PI * hz) / (q * rate));
   const theta = (TAU * hz) / rate;
   const pan = clamp((rand() * 2 - 1) * stereoWidth, -1, 1);
@@ -89,13 +72,13 @@ const initImpulse = (
   slot.b = r * r;
   slot.y1 = Math.sin(theta) * (1 - crispness * 0.35);
   slot.y2 = 0;
-  slot.click = (preset.clickBias * 0.6 + crispness * 0.5) * sign;
+  slot.click = (bank.click * 0.6 + crispness * 0.5) * sign;
   slot.decay = Math.exp(-3.5 / dur);
 };
 
 const spawnImpulse = (
   pool: ImpulseSlot[],
-  preset: ParticlePreset,
+  bank: ImpulseBankData,
   baseHz: number,
   impulseMs: number,
   spread: number,
@@ -113,18 +96,7 @@ const spawnImpulse = (
     }
   }
   if (!slot) return;
-  initImpulse(
-    slot,
-    preset,
-    baseHz,
-    impulseMs,
-    spread,
-    crispness,
-    stereoWidth,
-    ampScale,
-    rate,
-    rand,
-  );
+  initImpulse(slot, bank, baseHz, impulseMs, spread, crispness, stereoWidth, ampScale, rate, rand);
 };
 
 const stepImpulsePool = (pool: ImpulseSlot[], outLR: Float64Array): void => {
@@ -152,7 +124,6 @@ const stepImpulsePool = (pool: ImpulseSlot[], outLR: Float64Array): void => {
 
 interface ParticleEngine {
   readonly source: ParticlesSource;
-  readonly preset: ParticlePreset;
   readonly pool: ImpulseSlot[];
   readonly rate: number;
   readonly invLen: number;
@@ -169,15 +140,15 @@ interface ParticleEngine {
 
 const sampleParticleFrame = (e: ParticleEngine, i: number, outLR: Float64Array): void => {
   const u = i * e.invLen;
+  const bank = e.source.texture;
   const baseHz =
-    (e.source.pitch !== undefined ? evaluate(e.source.pitch, u) : e.preset.defaultHz) *
-    e.pitchShift;
+    (e.source.pitch !== undefined ? evaluate(e.source.pitch, u) : bank.pitch) * e.pitchShift;
   const prob = Math.min(0.4, evaluate(e.source.density, u) / e.rate);
 
   if (i === 0 || e.rand() < prob) {
     spawnImpulse(
       e.pool,
-      e.preset,
+      bank,
       baseHz,
       e.impulseMs,
       e.spread,
@@ -195,7 +166,7 @@ const sampleParticleFrame = (e: ParticleEngine, i: number, outLR: Float64Array):
   if (e.clusterLeft > 0 && --e.clusterGap <= 0) {
     spawnImpulse(
       e.pool,
-      e.preset,
+      bank,
       baseHz * (0.85 + 0.35 * e.rand()),
       e.impulseMs * 0.8,
       e.spread,
@@ -222,15 +193,13 @@ export const createParticles = (
   pitchShift: number,
   rand: () => number,
 ): ((i: number, outLR: Float64Array) => void) => {
-  const preset = PARTICLE_PRESETS[source.texture];
   const engine: ParticleEngine = {
     source,
-    preset,
     pool: createSlotPool(),
     rate,
     invLen: 1 / Math.max(1, length - 1),
     pitchShift,
-    impulseMs: clamp(source.impulseMs ?? preset.defaultMs, 0.2, 3.5),
+    impulseMs: clamp(source.impulseMs ?? source.texture.length, 0.2, 3.5),
     spread: clamp(source.spread ?? 0.65, 0, 1.5),
     burstiness: clamp(source.burstiness ?? 0.45, 0, 1),
     crispness: clamp(source.crispness ?? 0.75, 0, 1),
