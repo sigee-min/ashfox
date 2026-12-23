@@ -7,8 +7,14 @@ import { parseModuleHeader, projectModuleDescription, projectSourceImports } fro
 export const STD_INDEX = 'std/core/index';
 const STD_LIBRARY_PREFIX = STD_INDEX.slice(0, STD_INDEX.indexOf('/') + 1);
 const DEFAULT_IMPORTS = Object.freeze([STD_INDEX]);
+/** The index namespaces each entry kind reads. A kind names namespaces, never resources. */
+export const DEFAULT_NAMESPACES: ReadonlyMap<string, readonly string[]> = new Map([
+  ['model', ['camera', 'look']],
+  ['structure', ['camera', 'look', 'terrain_surfaces', 'structure_surfaces']],
+]);
+/** World entries read every namespace; a kind with a row reads that row. */
 export const implicitStdModules = (kind: string): readonly string[] =>
-  kind === 'world' || kind === 'model' || kind === 'structure' ? DEFAULT_IMPORTS : [];
+  kind === 'world' || DEFAULT_NAMESPACES.has(kind) ? DEFAULT_IMPORTS : [];
 const STD_LOGICAL_ROOT = 'library/std/';
 
 const VIRTUAL_SPECIFIER_RE = /^std\/[a-z][a-z0-9_]*(?:\/[a-z][a-z0-9_]*){1,3}$/;

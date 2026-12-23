@@ -33,7 +33,7 @@ import {
   type SourceFailure,
 } from '../../project/source/failure';
 import { SPRITE_POLICY } from '../../project/sprite/contract';
-import { INDEX_PATH, modelDefaults, standardPath } from '../../project/stdlib/defaults';
+import { defaultImports, INDEX_PATH, standardPath } from '../../project/stdlib/defaults';
 import { mergeVirtualLibraryFiles } from '../../project/stdlib/imports';
 import {
   createRecordScope,
@@ -404,9 +404,10 @@ export const collectHookModuleClosure = (
   packages: DirectoryWorkspace['packages'],
 ): ReadonlySet<string> =>
   walkFileClosure(filesByPath, entryPaths, (cur, file) =>
-    (cur === INDEX_PATH ? modelDefaults(file.source) : extractSourceImports(file.source)).map(
-      (spec) => resolveCachedImport(packages, cur, spec, true),
-    ),
+    (cur === INDEX_PATH
+      ? defaultImports(file.source, 'model')
+      : extractSourceImports(file.source)
+    ).map((spec) => resolveCachedImport(packages, cur, spec, true)),
   );
 
 // --- Camera lookup and preview camera scope ---

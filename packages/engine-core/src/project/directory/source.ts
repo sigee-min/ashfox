@@ -1,5 +1,5 @@
 import { readRecordModule } from '../stdlib/records';
-import { INDEX_PATH, modelDefaults, structureDefaults } from '../stdlib/defaults';
+import { defaultImportsByKind, INDEX_PATH } from '../stdlib/defaults';
 import { implicitStdModules, sourceEdges, isStdLibraryLogicalPath } from '../stdlib/resolve';
 import { parseSoundUnit } from '@ashfox/audio-core';
 import { type RawDeclaredOutput } from './declarations';
@@ -21,8 +21,8 @@ export interface NativeSourceMetadata {
   readonly outputs: readonly RawDeclaredOutput[];
   readonly needsStructureDesigns?: boolean;
   readonly surfaceImports?: readonly string[];
-  readonly structureImports?: readonly string[];
-  readonly cameraImports?: readonly string[];
+  /** Set on the standard index only: what an entry of each kind reads from it. */
+  readonly defaultImports?: Readonly<Record<string, readonly string[]>>;
   readonly growthQueries?: ReturnType<typeof parseWorldSource>['growthQueries'];
   readonly growthRecords?: readonly {
     kind: 'trees' | 'natural';
@@ -192,11 +192,7 @@ export const inspectNativeSource = (source: string, file: string): NativeSourceM
   if (meta.kind === 'module' && /\b(?:world_fixture|tree_species|natural_family)\b/.test(source))
     return inspectWorldRecords(meta, file, source);
   if (file === INDEX_PATH)
-    return Object.freeze({
-      ...meta,
-      cameraImports: modelDefaults(source),
-      structureImports: structureDefaults(source),
-    });
+    return Object.freeze({ ...meta, defaultImports: defaultImportsByKind(source) });
   if (meta.kind === 'module' && isStdLibraryLogicalPath(file)) {
     const { surfaceImports } = sourceEdges(source);
     if (surfaceImports) return Object.freeze({ ...meta, surfaceImports });

@@ -16,7 +16,10 @@ import {
   compileDirectoryWorkspace,
   readWorldManifest,
 } from '../../../src/exports/world';
+import { collectEntryClosure } from '../../../src/project/directory/closure';
 import { readDirectoryWorkspace } from '../../../src/project/directory/read';
+import { inspectNativeSource } from '../../../src/project/directory/source';
+import { DEFAULT_NAMESPACES } from '../../../src/project/stdlib/resolve';
 import { SpriteInputError } from '../../../src/project/sprite/contract';
 import {
   DEFAULT_ASHFOX_SETTINGS,
@@ -623,6 +626,46 @@ world wet_probe {
   assert.notEqual(r1.value.closureHash, r2.value.closureHash);
   assert.equal(r1.value.closureHash, r3.value.closureHash);
   assert.equal(r1.value.buildKey, r3.value.buildKey);
+}
+
+// 7. A replaced standard index hands each entry kind its own namespaces and no other kind's.
+{
+  const room = 'room hall { from = (1b, 1b); size = (5b, 5b); }';
+  const colors = 'palette { core = #222222; mid = #222222; edge = #222222; smoke = #222222; }';
+  const line = 'points = [(0u, 0u, 0u), (1u, 1u, 1u), (2u, 2u, 2u)];';
+  const trail = `time = 0s..1s; color = core; ${line} width_start = 1u; width_end = 1u;`;
+  const bodies = {
+    model: 'model e {}',
+    structure: `structure e { floor f { at = 0b; height = 4b; ${room} } size = (9b, 7b, 9b); }`,
+    sound: 'sound e {}',
+    vfx: `vfx e { duration = 1s; fps = 24; loop = once; ${colors} element v : ribbon { ${trail} } }`,
+  };
+  // Each namespace of the table, plus one no kind reads; a new row needs no edit here.
+  const spaces = [...new Set([...DEFAULT_NAMESPACES.values()].flat()), 'other'];
+  const user = (name: string) => `library/std/user/${name}/own.ashfox`;
+  const same = (space: string) => space;
+  const skin = (space: string) => (space === 'look' ? 'skin' : space);
+  const closureOf = (body: string, resource: (space: string) => string) => {
+    const imports = spaces
+      .map((space) => `import "std/user/${resource(space)}/own" as ${space};`)
+      .join(' ');
+    const sources = new Map([
+      ['e.ashfox', `ashfox 1 ${body}`],
+      ['library/std/core/index.ashfox', `ashfox 1 module index { ${imports} }`],
+      ...[...spaces, 'skin'].map((name) => [user(name), `ashfox 1 module own {}`] as const),
+    ]);
+    const meta = new Map([...sources].map(([at, text]) => [at, inspectNativeSource(text, at)]));
+    const found = collectEntryClosure('e.ashfox', [], meta);
+    assert.ok(found.ok, body);
+    return found.paths.filter((at) => at.startsWith('library/std/user/'));
+  };
+  for (const [kind, body] of Object.entries(bodies)) {
+    const read = (resource: (space: string) => string) =>
+      (DEFAULT_NAMESPACES.get(kind) ?? []).map((space) => user(resource(space))).sort();
+    assert.deepEqual(closureOf(body, same), read(same), kind);
+    assert.deepEqual(closureOf(body, skin), read(skin), `${kind} follows the edited index`);
+    assert.deepEqual(closureOf(body, same), read(same), `${kind} repeats`);
+  }
 }
 
 console.log('workspace contract, budget, graph, openAssetProject and settings checks ok');

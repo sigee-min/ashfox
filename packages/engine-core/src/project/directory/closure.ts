@@ -149,9 +149,7 @@ export const entrySourceImports = (
   designs = false,
 ): readonly string[] => {
   if (kind === 'structure' && !designs && owner.surfaceImports) return owner.surfaceImports;
-  if (kind === 'structure') return owner.structureImports ?? owner.imports;
-  if (kind === 'model') return owner.cameraImports ?? owner.imports;
-  return owner.imports;
+  return owner.defaultImports?.[kind] ?? owner.imports;
 };
 
 const worldRoots = (packages: Packages, metaByPath: Metadata): readonly ClosureSource[] => {
