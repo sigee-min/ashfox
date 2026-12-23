@@ -69,7 +69,7 @@ export const shareSurfaces = (
   plan: Pick<RegionalPlan, 'surfaces' | 'ground'>,
   others: Iterable<string>,
 ): SharedSurfaces => {
-  const { records, bridge, foliage, lamp } = surfaces;
+  const { records, bridge, lamp } = surfaces;
   const catalog = { id, surfaces: resolveSurfaces(records, surfaces.pbrAssets) };
   const skins = plan.surfaces.map((surface) =>
     surface.layers.map(({ block }) => skinNames(catalog, records, block)),
@@ -77,7 +77,7 @@ export const shareSurfaces = (
   const named = skins.flat().flatMap(({ top, side }) => [top, side]);
   const registry = buildSurfaceRegistry(
     catalog,
-    [bridge, foliage, lamp, ...named, ...others],
+    [bridge, lamp, ...named, ...others],
     DEFAULT_ASHFOX_SETTINGS.world.terrainTilePx,
   );
   const table = sourceTable(catalog);
@@ -114,7 +114,6 @@ export const shareSurfaces = (
     layers: {
       rock: ground.skins[roles.rock]![0]!.side,
       bridge: layerOf(bridge),
-      foliage: layerOf(foliage),
       lamp: layerOf(lamp),
     },
     materials: tileMaterials(),

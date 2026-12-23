@@ -54,7 +54,7 @@ const voxels = new Uint16Array([lamp, lamp]);
 const cells = { size: [1, 2, 1], originY: 0, voxels, states, rooms: [], customTags: [] };
 const post = cells as unknown as ReturnType<typeof solveStructure>;
 const scope = createRecordScope(files.keys(), access.read);
-const skin = { records: scope.records, bridge: 'oak_planks', foliage: 'leaves', lamp: 'glowstone' };
+const skin = { records: scope.records, bridge: 'oak_planks', lamp: 'glowstone' };
 const built = delivery.structureArchetype(compiled('a/kiln.ashfox'));
 const unread = encodeGlbContainer({}, new Uint8Array(0)).subarray(1);
 /** Publication does not read texture bytes, so none are encoded. */

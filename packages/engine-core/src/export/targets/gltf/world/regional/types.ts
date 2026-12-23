@@ -19,9 +19,8 @@ export interface RegionalSurfaces {
   /** The records of every source the world reaches. */
   readonly records: RecordRegistry;
   readonly pbrAssets?: ReadonlyMap<string, WorkspacePbrAsset>;
-  /** Deck of a bridge without paving, the block of a model prop, and a lamp. */
+  /** Deck of a bridge without paving, and a lamp. */
   readonly bridge: string;
-  readonly foliage: string;
   readonly lamp: string;
 }
 
@@ -36,7 +35,6 @@ export interface RegionalLayers {
   /** The first rock layer, for what lies below every column. */
   readonly rock: number;
   readonly bridge: number;
-  readonly foliage: number;
   readonly lamp: number;
 }
 
@@ -91,7 +89,7 @@ export interface RegionalContext {
   readonly ground: RegionalGround;
   readonly cells: CellKinds;
   readonly sun: RegionalSun;
-  /** By pack id; a model prop has a box of `foliage`. */
+  /** By pack id; a model prop has a box. */
   readonly solids: ReadonlyMap<string, Solid>;
   /** The pack id of each decoration, by its model file. */
   readonly decorations: ReadonlyMap<string, string>;
