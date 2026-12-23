@@ -25,7 +25,7 @@ void (async () => {
     assert.equal(Buffer.compare(outA.horizon, outB.horizon), 0);
     assert.equal(Buffer.compare(outA.chunk, outB.chunk), 0);
 
-    const blocksRes = await buildWater(['--set', 'blocks.tilePx=64'], {}, true);
+    const blocksRes = await buildWater(['--set', 'blocks.maxColors=3'], {}, true);
     assert.equal(blocksRes.status, 0, JSON.stringify(blocksRes.report));
     const blocksOut = readWaterOut(blocksRes.report);
     assert.deepEqual(blocksOut.manifest.water, outA.manifest.water);

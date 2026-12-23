@@ -105,7 +105,6 @@ Three.js 월드 지형에서 `balanced`, `high`, `ultra` 등급은 모서리 하
 <!-- prettier-ignore -->
 | 환경 변수 | `--set` 경로 | 허용 값 |
 | --- | --- | --- |
-| `ASHFOX_BLOCKS_TILE_PX` | `blocks.tilePx` | `16 \| 32 \| 64 \| 128` |
 | `ASHFOX_BLOCKS_MAX_COLORS` | `blocks.maxColors` | `integer in [2, 32]` |
 | `ASHFOX_BLOCKS_NOISE_STRENGTH` | `blocks.noiseStrength` | `number in [0, 1]` |
 | `ASHFOX_BLOCKS_GROUND_CONTRAST_MAX` | `blocks.groundContrastMax` | `number in [0.02, 0.5]` |

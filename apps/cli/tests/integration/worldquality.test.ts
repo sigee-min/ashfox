@@ -269,12 +269,12 @@ ${lifeImports.join('\n')}
       fs.writeFileSync(dest, file.source);
     }
     const workspaceSettings: AshfoxSettingsOverride = {
-      blocks: { tilePx: 128, normalStrength: 0.35 },
+      blocks: { maxColors: 6, normalStrength: 0.35 },
     };
     const callerSettings: {
-      blocks: { tilePx: 32 | 64; normalStrength: number };
+      blocks: { maxColors: number; normalStrength: number };
     } = {
-      blocks: { tilePx: 32, normalStrength: 2.0 },
+      blocks: { maxColors: 4, normalStrength: 2.0 },
     };
     fs.writeFileSync(
       path.join(settledDir, '.ashfoxworkspace'),
@@ -349,10 +349,9 @@ ${lifeImports.join('\n')}
       return readAtlasTextures(buildStructureGlbBytes(product.structure, { includeLods: false }));
     };
     const expectedCallerAtlas = directAtlas({
-      blocks: { tilePx: 32, normalStrength: 2.0 },
+      blocks: { maxColors: 4, normalStrength: 2.0 },
     });
     const expectedWorkspaceAtlas = directAtlas(workspaceSettings);
-    assert.ok(expectedCallerAtlas.base.width < expectedWorkspaceAtlas.base.width);
     assert.notDeepEqual(expectedCallerAtlas.normal.rgba, expectedWorkspaceAtlas.normal.rgba);
 
     let lastServed:
@@ -381,7 +380,7 @@ ${lifeImports.join('\n')}
         settings: callerSettings,
       });
       // Mutate the caller object after preparation to confirm prepared settings are detached.
-      callerSettings.blocks.tilePx = 64;
+      callerSettings.blocks.maxColors = 3;
       assert.deepEqual(snapshot.config.settings, snapshotSettingsBefore);
       assert.equal(overrideAsset.worldView?.bundles.has('top'), false);
 
@@ -390,8 +389,7 @@ ${lifeImports.join('\n')}
       const servedOverrideGlb = lastServed?.fetched.get('tavern');
       assert.ok(servedOverrideGlb, 'visible settlement structure GLB must be served');
       const servedOverrideAtlas = readAtlasTextures(servedOverrideGlb);
-      assert.equal(servedOverrideAtlas.base.width, expectedCallerAtlas.base.width);
-      assert.equal(servedOverrideAtlas.base.height, expectedCallerAtlas.base.height);
+      assert.deepEqual(servedOverrideAtlas.base.rgba, expectedCallerAtlas.base.rgba);
       assert.equal(servedOverrideAtlas.normal.width, expectedCallerAtlas.normal.width);
       assert.equal(servedOverrideAtlas.normal.height, expectedCallerAtlas.normal.height);
       assert.deepEqual(servedOverrideAtlas.normal.rgba, expectedCallerAtlas.normal.rgba);
