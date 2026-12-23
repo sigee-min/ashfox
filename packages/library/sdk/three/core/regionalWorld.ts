@@ -251,9 +251,10 @@ export async function loadRegionalWorld(
     );
   let stream = createStream();
 
-  const queries = createRegionalQueries(header, (tx, tz) =>
-    stream.mountedOf(regionalTileKey(0, tx, tz)),
-  );
+  const queries = createRegionalQueries(header, (tx, tz) => {
+    const key = regionalTileKey(0, tx, tz);
+    return tiles.has(key) ? stream.mountedOf(key) : null;
+  });
 
   const eye: [number, number] = [0, 0];
   const eyePoint = new THREE.Vector3();

@@ -24,7 +24,8 @@ type Point = readonly [number, number] | readonly [number, number, number];
 
 export const createRegionalQueries = (
   { blockMeters, tileBlocks }: Pick<RegionalHeader, 'blockMeters' | 'tileBlocks'>,
-  finestAt: (tx: number, tz: number) => RegionalColumnData | undefined,
+  /** `null` where the world has no tile, `undefined` while its finest tile is not loaded. */
+  finestAt: (tx: number, tz: number) => RegionalColumnData | null | undefined,
 ) => {
   const column = (wx: number, wz: number) => {
     const bx = Math.floor(wx / blockMeters);
@@ -62,6 +63,7 @@ export const createRegionalQueries = (
 
   const ground: RegionalGround = (bx, bz) => {
     const { cell, data } = column((bx + 0.5) * blockMeters, (bz + 0.5) * blockMeters);
+    if (data === null) return null;
     if (!data?.nav || !data.height) return undefined;
     return walkable(data, cell) ? data.height[cell] : null;
   };
