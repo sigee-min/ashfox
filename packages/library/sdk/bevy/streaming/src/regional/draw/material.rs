@@ -1,6 +1,7 @@
 //! The two materials all tiles share: voxel terrain over texture arrays, and the water of the
 //! look. Both follow the look plan and the weather.
 
+use ashfox_bevy_foundation::regional::{RegionalLayer, RegionalTextureArray};
 use ashfox_bevy_look::wet_material::{AshfoxWetParams, AshfoxWetnessState, build_wet_kernel_wgsl};
 use ashfox_bevy_look::{
     AshfoxLookRegistry, AshfoxWaterExtension, AshfoxWaterMaterial, AshfoxWaterParams,
@@ -17,7 +18,6 @@ use bevy::reflect::TypePath;
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::{Shader, ShaderRef};
 use bevy::time::Time;
-use serde_json::Value;
 use std::f32::consts::PI;
 
 pub(crate) const TERRAIN_SHADER: Handle<Shader> =
@@ -33,8 +33,11 @@ pub(crate) fn terrain_shader() -> Shader {
 #[derive(Clone, Copy, Debug, ShaderType)]
 pub(crate) struct TerrainParams {
     lamp: Vec4,
+    /// x: weight of the bounce tint, y: gain of what layers give off, z: tiles per metre.
     tint: Vec4,
     layers: [UVec4; 64],
+    /// What a layer gives off per texel.
+    glow: [Vec4; 256],
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
@@ -60,28 +63,30 @@ impl MaterialExtension for RegionalTerrain {
 
 pub(crate) type RegionalTerrainMaterial = ExtendedMaterial<StandardMaterial, RegionalTerrain>;
 
-/// Packs the layer table of the terrain mesh for the shader.
-fn layer_table(extras: &Value) -> Option<[UVec4; 64]> {
-    let basin = u32::from(extras["hasBasinPotential"].as_bool().unwrap_or(false));
+/// Packs the layer table of the ground for the shader.
+fn layer_table(layers: &[RegionalLayer]) -> ([UVec4; 64], [Vec4; 256]) {
     let mut table = [UVec4::ZERO; 64];
-    for (at, layer) in extras["layers"].as_array()?.iter().take(256).enumerate() {
-        let unit = |name: &str| {
-            let value = layer[name].as_f64().unwrap_or(0.0).clamp(0.0, 1.0);
-            (value * 255.0).round() as u32
-        };
-        let wet = u32::from(layer["wet"].as_bool().unwrap_or(true));
+    let mut glow = [Vec4::ZERO; 256];
+    for (at, layer) in layers.iter().take(256).enumerate() {
+        let unit = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u32;
         table[at / 4][at % 4] =
-            unit("porosity") | unit("puddleAffinity") << 8 | wet << 16 | basin << 17;
+            unit(layer.porosity) | unit(layer.puddle_affinity) << 8 | u32::from(layer.wet) << 16;
+        if let Some(emissive) = layer.emissive {
+            let [r, g, b] = emissive.rgb.map(|v| v as f32 * emissive.intensity);
+            glow[at] = Vec4::new(r, g, b, 0.0);
+        }
     }
-    Some(table)
+    (table, glow)
 }
 
 /// The terrain material over the base, packed channel and normal arrays.
 pub(crate) fn terrain_material(
-    layers: &Value,
+    array: &RegionalTextureArray,
+    block_meters: f64,
     [base, mr, normal]: [Handle<Image>; 3],
-) -> Option<RegionalTerrainMaterial> {
-    Some(ExtendedMaterial {
+) -> RegionalTerrainMaterial {
+    let (layers, glow) = layer_table(&array.layers);
+    ExtendedMaterial {
         base: StandardMaterial {
             base_color: Color::WHITE,
             perceptual_roughness: 1.0,
@@ -91,15 +96,16 @@ pub(crate) fn terrain_material(
         extension: RegionalTerrain {
             params: TerrainParams {
                 lamp: Vec4::ZERO,
-                tint: Vec4::ZERO,
-                layers: layer_table(layers)?,
+                tint: Vec4::new(0.0, 0.0, block_meters.recip() as f32, 0.0),
+                layers,
+                glow,
             },
             base,
             mr,
             normal,
             wet: AshfoxWetParams::default(),
         },
-    })
+    }
 }
 
 pub(crate) fn water_material() -> AshfoxWaterMaterial {
@@ -139,6 +145,7 @@ pub(crate) fn sync_surfaces(
         let [r, g, b] = plan.emissive.block_light_linear;
         material.extension.params.lamp = Vec4::new(r, g, b, glow);
         material.extension.params.tint.x = 1.0 - plan.emissive.emission_level;
+        material.extension.params.tint.y = plan.emissive.stage_gain;
         material.extension.wet.apply_state(plan, weather, seconds);
     }
     if let Some(mut materials) = water

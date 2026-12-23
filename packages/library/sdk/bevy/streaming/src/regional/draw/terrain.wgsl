@@ -17,9 +17,14 @@ struct RegionalTerrainParams {
     lamp: vec4<f32>,
     // Share of the baked bounce tint, in x.
     tint: vec4<f32>,
-    // Per texture layer: porosity u8 | puddle affinity u8 << 8 | wet << 16 | basin << 17.
+    // Per texture layer: porosity u8 | puddle affinity u8 << 8 | wet << 16.
     layers: array<vec4<u32>, 64>,
+    glow: array<vec4<f32>, 256>,
 };
+
+// `REGIONAL_CONTACT_AO` of `spec/regionalIndex.ts`.
+const CONTACT_TEXELS: f32 = 16.0;
+const CONTACT_STRENGTH: f32 = 0.65;
 
 @group(3) @binding(100) var<uniform> terrain: RegionalTerrainParams;
 @group(3) @binding(101) var terrain_base: texture_2d_array<f32>;
@@ -45,7 +50,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         t = vec3<f32>(select(-1.0, 1.0, wn.z >= 0.0), 0.0, 0.0);
         b = vec3<f32>(0.0, -1.0, 0.0);
     }
-    let uv = vec2<f32>(dot(in.world_position.xyz, t), dot(in.world_position.xyz, b));
+    let uv = vec2<f32>(dot(in.world_position.xyz, t), dot(in.world_position.xyz, b)) * terrain.tint.z;
     let layer = u32(in.uv_b.y * 255.0 + 0.5);
     let base = textureSample(terrain_base, terrain_sampler, uv, layer);
     let mr = textureSample(terrain_mr, terrain_sampler, uv, layer);
@@ -66,13 +71,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     let pool = in.color.a * in.color.a;
     let lamp = base.rgb * pool * terrain.lamp.rgb * terrain.lamp.w;
-    // Alpha 1: it is luminance, exposed like the light of the lamps it stands in for.
-    pbr_input.material.emissive = vec4<f32>(lamp, 1.0);
+    // The pool is luminance, exposed like the lamps it stands in for; what the layer itself
+    // gives off is authored as the look shows it. Alpha 0 takes the sum as it is.
+    let glow = base.rgb * terrain.glow[layer].rgb * terrain.tint.y;
+    pbr_input.material.emissive = vec4<f32>(lamp * view.exposure + glow, 0.0);
 
     let sky_access = clamp(in.uv.x, 0.03, 1.0);
     let sky_exposure = clamp(in.uv.y, 0.0, 1.0);
     if (traits & 65536u) != 0u {
-        let has_basin = select(0.0, 1.0, (traits & 131072u) != 0u);
         let affinity = f32((traits >> 8u) & 255u) / 255.0;
         var wet = wet_params;
         // Under a roof or a crown nothing gets wet.
@@ -80,7 +86,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         wet.surface_wetness = rain * ashfox_wet_smoothstep(0.02, 1.0, sky_exposure);
         wet.porosity = f32(traits & 255u) / 255.0;
         wet.surf_affinity = affinity;
-        wet.has_basin = has_basin;
+        wet.has_basin = 1.0;
         let res = ashfox_eval_wet_surface(
             pbr_input.material.base_color.rgb,
             pbr_input.material.perceptual_roughness,
@@ -93,8 +99,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             surf_height,
             wet,
         );
-        let joint = has_basin
-            * ashfox_wet_smoothstep(0.35, 0.65, affinity)
+        let joint = ashfox_wet_smoothstep(0.35, 0.65, affinity)
             * ashfox_wet_smoothstep(0.15, 0.85, clamp(packed_normal.a, 0.0, 1.0))
             * ashfoxCreviceWater(wet.surface_wetness, surf_ao, surf_height)
             * clamp(wet.puddle_coverage, 0.0, 1.0)
@@ -131,14 +136,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
     let micro = ashfoxMicroShadow(sun_nl, surf_ao);
     let cavity = ashfoxPomCavityAmbient(surf_ao, surf_height, micro);
-    let vert_ao = clamp(in.uv_b.x, 0.0, 1.0);
+    // TEXCOORD_1.x addresses the contact ramp; it takes from indirect light only.
+    let ramp = clamp((in.uv_b.x * CONTACT_TEXELS - 0.5) / (CONTACT_TEXELS - 1.0), 0.0, 1.0);
+    let contact = 1.0 - CONTACT_STRENGTH * (1.0 - ramp);
     let view_dir = normalize(view.world_position - in.world_position.xyz);
-    pbr_input.diffuse_occlusion = vec3<f32>(vert_ao * cavity * sky_access);
+    pbr_input.diffuse_occlusion = vec3<f32>(contact * cavity * sky_access);
     pbr_input.specular_occlusion = ashfoxSpecularOcclusion(
         max(dot(pbr_input.N, view_dir), 0.0),
         surf_ao,
         pbr_input.material.perceptual_roughness,
-    ) * sky_access;
+    ) * contact * sky_access;
 
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(pbr_input);

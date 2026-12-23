@@ -1,5 +1,6 @@
 //! Records of `index.jsonl`: a header, every tile after its children, then an end record.
 
+use super::arrays::{RegionalArrays, RegionalMaps};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 use thiserror::Error;
@@ -20,7 +21,7 @@ pub enum RegionalError {
     Invalid(String),
 }
 
-fn fail<T>(message: impl Into<String>) -> Result<T, RegionalError> {
+pub(super) fn fail<T>(message: impl Into<String>) -> Result<T, RegionalError> {
     Err(RegionalError::Invalid(message.into()))
 }
 
@@ -73,10 +74,10 @@ pub enum RegionalLightWhen {
     Basement,
 }
 
-/// The room of a lamp, in blocks from the pivot.
+/// A box in blocks from the pivot.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct RegionalRoom {
+pub struct RegionalBox {
     /// Lowest corner.
     pub min: [f64; 3],
     /// Highest corner.
@@ -109,7 +110,7 @@ pub struct RegionalLight {
     pub shadow: Option<bool>,
     /// The room of an indoor lamp.
     #[serde(default)]
-    pub enclosure: Option<RegionalRoom>,
+    pub enclosure: Option<RegionalBox>,
     /// When it burns.
     pub when: RegionalLightWhen,
 }
@@ -121,8 +122,13 @@ pub struct RegionalArchetype {
     pub id: String,
     /// Point of the files, in blocks of X and Z, that lands on the anchor of a placement.
     pub pivot: [f64; 2],
+    /// Box of its model; Y from the height of a placement.
+    pub bounds: RegionalBox,
     /// Its runtime files.
     pub files: Vec<RegionalArchetypeFile>,
+    /// For a model that samples no array: entry `i` belongs to material `i`.
+    #[serde(default)]
+    pub maps: Vec<RegionalMaps>,
     /// Its lamps.
     #[serde(default)]
     pub lights: Vec<RegionalLight>,
@@ -208,8 +214,8 @@ pub struct RegionalHeader {
     pub roots: Vec<[i32; 2]>,
     /// What holds for the whole world: atmosphere, stages, weather, water, sounds.
     pub scene: RegionalFileRef,
-    /// Textures that all tiles share.
-    pub textures: Vec<RegionalFileRef>,
+    /// The texture arrays of the ground, buildings and trees.
+    pub arrays: RegionalArrays,
     /// What can be placed.
     pub archetypes: Vec<RegionalArchetype>,
     /// Flocks over the world.
@@ -289,6 +295,43 @@ impl std::fmt::Display for TileKey {
     }
 }
 
+/// A run of the index list of a primitive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionalDrawRange {
+    /// First index.
+    pub first: u32,
+    /// Number of indices.
+    pub count: u32,
+}
+
+/// The closing walls of each side of a tile. Their runs end the index list of the ground in the
+/// order of the fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionalClosing {
+    /// Toward +X.
+    pub east: RegionalDrawRange,
+    /// Toward -X.
+    pub west: RegionalDrawRange,
+    /// Toward +Z.
+    pub south: RegionalDrawRange,
+    /// Toward -Z.
+    pub north: RegionalDrawRange,
+}
+
+impl RegionalClosing {
+    /// Each run with the step along X and Z to the neighbour it closes against.
+    pub const fn sides(&self) -> [(RegionalDrawRange, [i32; 2]); 4] {
+        [
+            (self.east, [1, 0]),
+            (self.west, [-1, 0]),
+            (self.south, [0, 1]),
+            (self.north, [0, -1]),
+        ]
+    }
+}
+
 /// The record of one tile.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -315,6 +358,8 @@ pub struct RegionalTileRecord {
     pub triangles: u64,
     /// Placements it owns.
     pub placements: u32,
+    /// Walls of its border that a neighbour of the same level hides.
+    pub closing: RegionalClosing,
     /// The file of its sections.
     pub pack: RegionalFileRef,
     /// Byte range and digest of each section.
@@ -338,7 +383,7 @@ pub struct RegionalIndex {
 }
 
 /// Each part of a path inside a generation: no empty part, no leading dot.
-fn check_path(path: &str) -> Result<(), RegionalError> {
+pub(super) fn check_path(path: &str) -> Result<(), RegionalError> {
     let word = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
     let held = path.split('/').all(|part| {
         part.chars().next().is_some_and(word) && part.chars().all(|c| word(c) || c == '.')
@@ -357,11 +402,14 @@ fn read_header(line: &str) -> Result<RegionalHeader, RegionalError> {
         return fail("header is not of a regional world");
     }
     check_path(&header.scene.path)?;
-    for file in &header.textures {
-        check_path(&file.path)?;
-    }
+    header.arrays.check()?;
     for file in header.archetypes.iter().flat_map(|a| &a.files) {
         check_path(&file.path)?;
+    }
+    for maps in header.archetypes.iter().flat_map(|a| &a.maps) {
+        for file in [Some(&maps.base), maps.mr.as_ref(), maps.normal.as_ref()] {
+            file.map_or(Ok(()), |file| check_path(&file.path))?;
+        }
     }
     if header
         .flights

@@ -1,20 +1,20 @@
-//! Follows the steps of the stream with entities, one root per uploaded tile, and loads the
-//! textures the tiles of a world share.
+//! Follows the steps of the stream with entities, one root per uploaded tile, and builds the
+//! materials the tiles of a world share.
 
+use super::closing::Closing;
 use super::lamps;
 use super::material::{RegionalTerrainMaterial, terrain_material, water_material};
 use super::models::{Models, Raising};
 use super::ready::{Uploads, Waiting};
+use super::textures::{ArrayFiles, decode_array, layer_arrays, read_arrays};
 use crate::regional::plugin::{AshfoxRegionalState, AshfoxRegionalWorldFailed, RegionalFrame};
-use crate::regional::source::RegionalSource;
-use ashfox_bevy_foundation::regional::{
-    RegionalFileRef, RegionalHeader, RegionalPlacement, TileKey,
-};
+use ashfox_bevy_foundation::regional::{RegionalHeader, RegionalPlacement, TileKey};
 use ashfox_bevy_foundation::{
     AshfoxOriginConfig, AshfoxWorldPhase, CellLocalOffset, FloatingOriginRoot, GridCell,
     OriginAnchor, normalize_cell_local, relative_f32,
 };
 use ashfox_bevy_look::AshfoxWaterMaterial;
+use ashfox_bevy_look::layers::AshfoxLayerArrays;
 use bevy::asset::{Assets, Handle};
 use bevy::camera::visibility::Visibility;
 use bevy::ecs::entity::Entity;
@@ -30,19 +30,12 @@ use bevy::render::renderer::RenderDevice;
 use bevy::state::state_scoped::DespawnOnExit;
 use bevy::tasks::{IoTaskPool, Task, block_on, poll_once};
 use bevy::transform::components::Transform;
-use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::f32::consts::FRAC_PI_2;
 
-/// The texture arrays of a world, base colour first; only the base is sRGB.
-const TEXTURES: [&str; 3] = [
-    "textures/terrain_base.ktx2",
-    "textures/terrain_mr.ktx2",
-    "textures/terrain_normal.ktx2",
-];
-
 /// The materials all tiles of the open world share. The terrain one holds its handle before its
-/// textures and layer table have arrived; a tile is not ready until it is prepared.
+/// textures have arrived; a tile is not ready until it is prepared, and models wait for the
+/// textures of theirs.
 pub(crate) struct Surfaces {
     pub(crate) terrain: Handle<RegionalTerrainMaterial>,
     pub(crate) water: Handle<AshfoxWaterMaterial>,
@@ -52,11 +45,13 @@ pub(crate) struct Surfaces {
 pub(crate) struct RegionalDraw {
     generation: String,
     surfaces: Option<Surfaces>,
-    reading: Option<Task<Result<Vec<Vec<u8>>, String>>>,
-    textures: Option<[Handle<Image>; 3]>,
-    layers: Option<Value>,
+    reading: Option<Task<Result<ArrayFiles, String>>>,
     built: bool,
+    /// The array of buildings and trees, in a world that has one.
+    pub(crate) arrays: Option<AshfoxLayerArrays>,
     tiles: HashMap<TileKey, Entity>,
+    /// Tiles on screen.
+    pub(crate) shown: HashSet<TileKey>,
     pub(crate) models: Models,
     pub(crate) raising: HashMap<TileKey, Raising>,
 }
@@ -84,29 +79,6 @@ pub(crate) struct DrawAssets<'w> {
     device: Res<'w, RenderDevice>,
 }
 
-async fn read_files(
-    source: RegionalSource,
-    files: Vec<RegionalFileRef>,
-) -> Result<Vec<Vec<u8>>, String> {
-    let mut bytes = Vec::with_capacity(files.len());
-    for file in &files {
-        bytes.push(source.file(file).await?);
-    }
-    Ok(bytes)
-}
-
-fn decode(files: Vec<Vec<u8>>, assets: &mut DrawAssets<'_>) -> Result<[Handle<Image>; 3], String> {
-    let supported = CompressedImageFormats::from_features(assets.device.features());
-    let mut handles = Vec::with_capacity(3);
-    for (at, bytes) in files.iter().enumerate() {
-        let decoded = crate::terrain::render::decode_terrain_ktx2_image(bytes, supported, at == 0)?;
-        handles.push(assets.images.add(decoded.0));
-    }
-    handles
-        .try_into()
-        .map_err(|_| "a world needs three texture arrays".to_owned())
-}
-
 /// Starts over for a new generation and builds its materials as their inputs arrive.
 pub(crate) fn open_surfaces(
     mut commands: Commands,
@@ -126,35 +98,42 @@ pub(crate) fn open_surfaces(
             terrain: assets.terrain.reserve_handle(),
             water: assets.water.add(water_material()),
         });
-        let listed = &open.index.header.textures;
-        let files: Vec<_> = TEXTURES
-            .iter()
-            .filter_map(|&path| listed.iter().find(|f| f.path == path).cloned())
-            .collect();
+        let arrays = open.index.header.arrays.clone();
         let source = open.source.clone();
-        draw.reading = Some(IoTaskPool::get().spawn(read_files(source, files)));
+        draw.reading = Some(IoTaskPool::get().spawn(read_arrays(source, arrays)));
     }
     if let Some(result) = draw.reading.as_mut().and_then(|t| block_on(poll_once(t))) {
         draw.reading = None;
-        match result.and_then(|files| decode(files, &mut assets)) {
-            Ok(textures) => draw.textures = Some(textures),
-            Err(message) => commands.trigger(AshfoxRegionalWorldFailed { message }),
+        let header = &open.index.header;
+        if let Err(message) = result.and_then(|files| dress(&mut draw, header, &files, &mut assets))
+        {
+            commands.trigger(AshfoxRegionalWorldFailed { message });
         }
     }
-    if !draw.built
-        && let (Some(surfaces), Some(textures), Some(layers)) =
-            (&draw.surfaces, &draw.textures, &draw.layers)
-    {
-        match terrain_material(layers, textures.clone()) {
-            Some(material) => {
-                let _ = assets.terrain.insert(surfaces.terrain.id(), material);
-            }
-            None => commands.trigger(AshfoxRegionalWorldFailed {
-                message: "the tiles name no texture layers".to_owned(),
-            }),
-        }
+}
+
+/// Builds the materials from the files of the arrays.
+fn dress(
+    draw: &mut RegionalDraw,
+    header: &RegionalHeader,
+    files: &ArrayFiles,
+    assets: &mut DrawAssets<'_>,
+) -> Result<(), String> {
+    let supported = CompressedImageFormats::from_features(assets.device.features());
+    let mut arrays = files
+        .iter()
+        .map(|f| decode_array(f, supported, &mut assets.images));
+    let ground = arrays.next().ok_or("a world has a ground array")??;
+    draw.arrays = match (&header.arrays.archetype, arrays.next()) {
+        (Some(record), Some(images)) => Some(layer_arrays(record, images?)),
+        _ => None,
+    };
+    let terrain = terrain_material(&header.arrays.terrain, header.block_meters, ground);
+    if let Some(surfaces) = &draw.surfaces {
+        let _ = assets.terrain.insert(surfaces.terrain.id(), terrain);
         draw.built = true;
     }
+    Ok(())
 }
 
 /// Where a point of the world stands for the floating origin.
@@ -211,6 +190,7 @@ pub(crate) fn draw_tiles(
     let step = &frame.0;
     for key in &step.release {
         uploads.forget(*key);
+        draw.shown.remove(key);
         draw.raising.remove(key);
         if let Some(root) = draw.tiles.remove(key) {
             commands.entity(root).try_despawn();
@@ -228,9 +208,6 @@ pub(crate) fn draw_tiles(
         let (Some(picture), Some(surfaces)) = (tile.picture.take(), &draw.surfaces) else {
             continue;
         };
-        if draw.layers.is_none() {
-            draw.layers.clone_from(&picture.layers);
-        }
         let Some(placed) = place(picture.origin, &origin.config, anchor) else {
             continue;
         };
@@ -248,6 +225,14 @@ pub(crate) fn draw_tiles(
             assets.materials.push(surfaces.terrain.id().untyped());
             let material = MeshMaterial3d(surfaces.terrain.clone());
             commands.spawn((Mesh3d(mesh), material, ChildOf(root)));
+        }
+        for ([dx, dz], mesh) in picture.closing {
+            let mesh = meshes.add(mesh);
+            assets.meshes.push(mesh.id());
+            let material = MeshMaterial3d(surfaces.terrain.clone());
+            let against = Closing(TileKey::new(key.level, key.x + dx, key.z + dz));
+            let walls = (Mesh3d(mesh), material, against, Visibility::Inherited);
+            commands.spawn((walls, ChildOf(root)));
         }
         if let Some(mesh) = picture.water {
             let mesh = meshes.add(mesh);
@@ -300,6 +285,10 @@ pub(crate) fn draw_tiles(
         draw.raising.insert(key, raising);
         draw.tiles.insert(key, root);
     }
+    for key in &step.hide {
+        draw.shown.remove(key);
+    }
+    draw.shown.extend(&step.show);
     for (keys, visibility) in [
         (&step.hide, Visibility::Hidden),
         (&step.show, Visibility::Inherited),

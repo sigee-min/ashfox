@@ -3,16 +3,18 @@
 //! Positions are blocks in X and Z and half-block ticks in Y. A host decides which tiles to show
 //! and when to load them, never what a tile holds. This module needs no renderer.
 
+mod arrays;
 mod index;
 mod movement;
 mod select;
 
+pub use arrays::{RegionalArrays, RegionalGlow, RegionalLayer, RegionalMaps, RegionalTextureArray};
 pub use index::{
     REGIONAL_INDEX_FILE, REGIONAL_INDEX_FORMAT, RegionalArchetype, RegionalArchetypeFile,
-    RegionalBounds, RegionalDecoration, RegionalError, RegionalExtent, RegionalFileRef,
-    RegionalFlight, RegionalHeader, RegionalIndex, RegionalLight, RegionalLightWhen,
-    RegionalPlacement, RegionalPoint, RegionalRange, RegionalRoom, RegionalTileRecord, TileKey,
-    read_regional_index,
+    RegionalBounds, RegionalBox, RegionalClosing, RegionalDecoration, RegionalDrawRange,
+    RegionalError, RegionalExtent, RegionalFileRef, RegionalFlight, RegionalHeader, RegionalIndex,
+    RegionalLight, RegionalLightWhen, RegionalPlacement, RegionalPoint, RegionalRange,
+    RegionalTileRecord, TileKey, read_regional_index,
 };
 pub use movement::{
     REGIONAL_WALK_RADIUS, RegionalCell, RegionalGroundFn, RegionalPose, RegionalWay,

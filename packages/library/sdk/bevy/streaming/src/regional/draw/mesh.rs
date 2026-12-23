@@ -1,7 +1,8 @@
 //! The mesh section of a tile as Bevy meshes. The pack already holds every attribute: this moves
 //! each one into the slot the materials read and computes nothing but the value behind a light byte.
 
-use ashfox_bevy_foundation::regional::RegionalDecoration;
+use super::closing::cut;
+use ashfox_bevy_foundation::regional::{RegionalClosing, RegionalDecoration};
 use ashfox_bevy_foundation::{GlbDecodeLimits, normalize_glb};
 use bevy::asset::RenderAssetUsages;
 use bevy::math::{DVec3, Vec3};
@@ -15,14 +16,17 @@ const TINT_STEP: f32 = 0.175;
 /// Half steps of a block light level.
 const LIGHT_STEPS: f32 = 30.0;
 
+/// The closing walls of each side that has some, with the step along X and Z to its neighbour.
+pub(crate) type Walls = Vec<([i32; 2], Mesh)>;
+
 /// The meshes of one tile.
 pub(crate) struct TileMeshes {
     /// Where the vertices are measured from, in metres.
     pub(crate) origin: DVec3,
+    /// The ground that is always drawn.
     pub(crate) terrain: Option<Mesh>,
+    pub(crate) closing: Walls,
     pub(crate) water: Option<Mesh>,
-    /// The texture layer table the terrain material carries.
-    pub(crate) layers: Option<Value>,
     /// Small plants of a finest tile, each kind with its cells.
     pub(crate) plants: Vec<RegionalDecoration>,
 }
@@ -176,8 +180,39 @@ fn vector(value: &Value, absent: f64) -> DVec3 {
     DVec3::new(axis(0), axis(1), axis(2))
 }
 
+/// The ground without its closing walls, and those of each side that has some.
+fn split(mesh: Mesh, closing: &RegionalClosing) -> Result<(Mesh, Walls), String> {
+    let all: Vec<u32> = match mesh.indices() {
+        Some(Indices::U32(all)) => all.clone(),
+        _ => return Err(bad("the ground has no indices")),
+    };
+    let walls: u64 = closing.sides().iter().map(|s| u64::from(s.0.count)).sum();
+    let body = (all.len() as u64).checked_sub(walls);
+    let mut at = body.ok_or_else(|| bad("closing walls outgrow the ground"))? as usize;
+    if walls == 0 {
+        return Ok((mesh, Vec::new()));
+    }
+    let part = |run: &[u32]| cut(&mesh, run).ok_or_else(|| bad("the ground cannot be split"));
+    let ground = part(&all[..at])?;
+    let mut sides = Vec::new();
+    for (range, step) in closing.sides() {
+        if range.count > 0 {
+            if range.first as usize != at {
+                return Err(bad("closing walls do not end the ground"));
+            }
+            sides.push((step, part(&all[at..at + range.count as usize])?));
+            at += range.count as usize;
+        }
+    }
+    Ok((ground, sides))
+}
+
 /// Reads the mesh section. `lamps` keeps the baked lamp light, for tiles no point light reaches.
-pub(crate) fn read_meshes(bytes: &[u8], lamps: bool) -> Result<TileMeshes, String> {
+pub(crate) fn read_meshes(
+    bytes: &[u8],
+    lamps: bool,
+    closing: &RegionalClosing,
+) -> Result<TileMeshes, String> {
     let glb = Glb::open(bytes)?;
     let node = &glb.doc["nodes"][0];
     let at = node["mesh"].as_u64().ok_or_else(|| bad("no mesh node"))? as usize;
@@ -185,8 +220,8 @@ pub(crate) fn read_meshes(bytes: &[u8], lamps: bool) -> Result<TileMeshes, Strin
     let mut meshes = TileMeshes {
         origin: vector(&node["translation"], 0.0),
         terrain: None,
+        closing: Vec::new(),
         water: None,
-        layers: None,
         plants: Vec::new(),
     };
     let primitives = glb.doc["meshes"][at]["primitives"].as_array();
@@ -199,8 +234,9 @@ pub(crate) fn read_meshes(bytes: &[u8], lamps: bool) -> Result<TileMeshes, Strin
             Some(TERRAIN) => {
                 glb.light(&mut mesh, primitive, count, lamps)
                     .ok_or_else(broken)?;
-                meshes.layers = Some(material["extras"]["ashfoxTerrainArray"].clone());
-                meshes.terrain = Some(mesh);
+                let (ground, sides) = split(mesh, closing)?;
+                meshes.terrain = Some(ground);
+                meshes.closing = sides;
             }
             Some(WATER) => meshes.water = Some(mesh),
             _ => return Err(bad("a material no tile has")),

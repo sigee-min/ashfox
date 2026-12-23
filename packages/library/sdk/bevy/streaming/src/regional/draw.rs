@@ -2,12 +2,15 @@
 //! only once the GPU holds it, shown and hidden exactly when the stream says so, and gone with its
 //! release or its world.
 
+mod closing;
 mod lamps;
+mod maps;
 mod material;
 mod mesh;
 mod models;
 mod ready;
 mod spawn;
+mod textures;
 
 use super::plugin::RegionalRenderer;
 use super::source::RegionalSections;
@@ -38,7 +41,7 @@ pub(crate) fn with_picture(
 ) -> Result<RegionalTile, String> {
     let bytes = sections.get("mesh").ok_or("a tile needs a mesh")?;
     // Point lights reach the finest tiles; the baked lamp light stands in for them beyond.
-    let mut picture = mesh::read_meshes(bytes, record.level > 0)?;
+    let mut picture = mesh::read_meshes(bytes, record.level > 0, &record.closing)?;
     picture.plants = read_list(sections.get("decoration"))?;
     let cells = (header.tile_blocks as usize).pow(2);
     let held = |p: &RegionalDecoration| {
@@ -49,7 +52,8 @@ pub(crate) fn with_picture(
     if !picture.plants.iter().all(held) || (record.level > 0 && !picture.plants.is_empty()) {
         return Err("a plant stands nowhere".to_owned());
     }
-    let meshes = picture.terrain.iter().chain(&picture.water);
+    let walls = picture.closing.iter().map(|side| &side.1);
+    let meshes = picture.terrain.iter().chain(&picture.water).chain(walls);
     let held = meshes
         .map(|m| m.get_vertex_buffer_size() + m.get_index_buffer_bytes().map_or(0, <[u8]>::len));
     tile.bytes += held.sum::<usize>() as u64;
@@ -101,6 +105,7 @@ impl Plugin for RegionalDrawPlugin {
                         spawn::open_surfaces,
                         spawn::draw_tiles,
                         models::raise_models,
+                        closing::close_sides,
                     )
                         .chain()
                         .in_set(AshfoxSet::SpawnBudget),

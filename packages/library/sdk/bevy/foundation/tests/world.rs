@@ -451,3 +451,37 @@ fn regional_vectors_select_and_walk_alike() {
         assert_eq!(answer, case["expect"], "{}", case["name"]);
     }
 }
+
+#[test]
+fn regional_header_arrays_hold_what_they_say() {
+    use ashfox_bevy_foundation::regional::*;
+    let file = json!({ "path": "textures/a.ktx2", "bytes": 1, "sha256": "sha256:0" });
+    let layer = json!({ "wet": true, "snow": true, "triplanar": false, "variation": "none",
+        "surfaceClass": "stone", "borderLayer": -1, "connectClass": 0, "porosity": 0,
+        "puddleAffinity": 0, "reliefDepthM": 0 });
+    let array = json!({ "tilePx": 4, "uvScale": 1, "base": file, "mr": file, "normal": file,
+        "layers": [layer] });
+    let header = json!({ "format": REGIONAL_INDEX_FORMAT, "revision": "r", "seed": 1,
+        "blockMeters": 1, "floorTick": 0, "tileBlocks": 16, "rootLevel": 0, "roots": [],
+        "bounds": { "minTx": 0, "minTz": 0, "maxTx": 1, "maxTz": 1 }, "scene": file,
+        "arrays": { "terrain": array }, "archetypes": [], "flights": [] });
+    let read = |header: &Value| read_regional_index(&format!("{header}\n{{\"tiles\":0}}"));
+    let terrain = read(&header).unwrap().header.arrays.terrain;
+    for (at, wrong) in [
+        ("tilePx", json!(3)),
+        ("layers/0/borderLayer", json!(1)),
+        ("glowFrom", json!(0)),
+        ("base/path", json!("../a")),
+    ] {
+        let mut broken = header.clone();
+        let (under, field) = at.rsplit_once('/').map_or(("", at), |(u, f)| (u, f));
+        let under = format!("/arrays/terrain/{under}");
+        broken.pointer_mut(under.trim_end_matches('/')).unwrap()[field] = wrong;
+        assert!(read(&broken).is_err(), "{at}");
+    }
+    let mut bytes = b"\xabKTX 20\xbb\r\n\x1a\n".to_vec();
+    bytes.extend([0, 1, 4, 4, 0, 1, 1, 3, 0].map(u32::to_le_bytes).concat());
+    assert!(terrain.check_file(&bytes).is_ok());
+    bytes[40] = 2;
+    assert!(terrain.check_file(&bytes).is_err(), "a mip chain cut short");
+}
