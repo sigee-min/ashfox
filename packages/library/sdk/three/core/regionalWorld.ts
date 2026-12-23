@@ -7,11 +7,7 @@
  */
 import * as THREE from 'three';
 
-import {
-  regionalTileKey,
-  type RegionalArchetype,
-  type RegionalTileRecord,
-} from '../../spec/regionalIndex';
+import { regionalTileKey, type RegionalTileRecord } from '../../spec/regionalIndex';
 import type { LookQualityTier } from '../../spec/look';
 import type { ResolvedCamera } from '../../spec/camera';
 import {
@@ -21,9 +17,12 @@ import {
   regionalPlacementMatrix,
 } from './regionalDraw';
 import { createRegionalQueries } from './regionalQuery';
+import { createRegionalBricks } from './regionalBricks';
 import { openRegionalSource } from './regionalSource';
 import { createRegionalStream, type RegionalStreamStats } from './regionalStream';
 import { createRegionalTileReader, regionalTileBytes, type RegionalTileData } from './regionalTile';
+import { createPhase2FrameController } from './temporalCamera/frameBindings';
+import type { Phase2AreaLightInput, Phase2ProducerBundle } from './temporalCamera/frame/contracts';
 import { createWorldAmbience } from './worldAmbience';
 import { createAshfoxWorldAtmosphere } from './worldAtmo';
 import { releaseFloraDepthMaterials } from './worldFlora';
@@ -31,6 +30,7 @@ import { resolveCameraWorldPosition, WorldFrameClock } from './worldFrame';
 import { applyWorldLens, readWorldQuality, setWorldCamera } from './worldIntent';
 import { createWorldLighting } from './worldLights';
 import { createWorldParticleBudget } from './worldParticles';
+import { syncWorldRayState } from './worldRayState';
 import { updateWorldPomQuality } from './worldPomTier';
 import type {
   AshfoxWorldAtmosphere,
@@ -207,11 +207,11 @@ export async function loadRegionalWorld(
   };
   applyWind();
 
-  const failures: { archetype: RegionalArchetype; error: unknown }[] = [];
+  const failures: { label: string; error: unknown }[] = [];
   const reader = createRegionalTileReader(source);
   const models = createRegionalModels(
     source,
-    (archetype, error) => failures.push({ archetype, error }),
+    (archetype, error) => failures.push({ label: archetype.id, error }),
     life.signal,
   );
   const draw = createRegionalDraw(
@@ -280,10 +280,37 @@ export async function loadRegionalWorld(
     return viewed && !frustum.intersectsBox(boxScratch) ? away * 2 + side : away;
   };
 
+  let producers: Phase2ProducerBundle | undefined;
+  const bricks = createRegionalBricks(
+    source,
+    root,
+    () => producers,
+    (error) => failures.push({ label: 'light bricks', error }),
+  );
+  const sceneData = scene.userData as {
+    __ashfoxBeforeRender?: (typeof beforeRender)[];
+    __ashfoxPhase2Producers?: Phase2ProducerBundle;
+  };
+  const ensureProducers = (): void => {
+    if (producers) return;
+    producers = createPhase2FrameController({
+      root,
+      renderer,
+      tier: quality,
+      getResidentChunks: bricks.resident,
+    });
+    sceneData.__ashfoxPhase2Producers = producers;
+    bricks.sync(stream.shown());
+  };
+  const areaLights: Phase2AreaLightInput[] = [];
+  const syncRayState = (): void =>
+    syncWorldRayState(producers, world, lighting, water.meshes, areaLights, atmosphere);
+
   const sun = new THREE.Vector3(0.45, 0.78, -0.42).normalize();
   const syncWaterAtmo = (wetOnly = false): void => {
     const wet = wetness.getState();
     water.syncWetness(wet.rainIntensity, wet.surfaceWetness, wetness.getRippleTime());
+    syncRayState();
     if (wetOnly || !atmosphere) return;
     sun.copy(atmosphere.getSunDirection());
     sunElevation.value = activeTime === 'night' ? 0 : sun.y;
@@ -291,6 +318,7 @@ export async function loadRegionalWorld(
   };
   const afterSwap = (): void => {
     if (!draw.flush()) return;
+    bricks.sync(stream.shown());
     water.syncBinding();
     syncWaterAtmo();
     weather.markOcclusionDirty();
@@ -355,6 +383,7 @@ export async function loadRegionalWorld(
     renderer = nextRenderer ?? renderer;
     attachedCamera = camera ?? attachedCamera;
     if (activeCamera) applyWorldLens(attachedCamera, activeCamera);
+    ensureProducers();
     if (!atmosphere) {
       atmosphere = createAshfoxWorldAtmosphere(scene, renderer, {
         quality,
@@ -420,10 +449,6 @@ export async function loadRegionalWorld(
     lighting.renderPointShadows(r, s, c);
     water.updateUnderwater(s, c, true);
   };
-  const sceneData = scene.userData as {
-    __ashfoxBeforeRender?: (typeof beforeRender)[];
-  };
-
   const handle: AshfoxRegionalWorldHandle = {
     id: world.id,
     world,
@@ -440,6 +465,9 @@ export async function loadRegionalWorld(
     get weather() {
       return weather;
     },
+    get producers() {
+      return producers;
+    },
     stats: () => {
       const stats = stream.stats();
       const failed = failures[0];
@@ -447,7 +475,7 @@ export async function loadRegionalWorld(
         ? {
             ...stats,
             failed: stats.failed + failures.length,
-            lastError: stats.lastError ?? `${failed.archetype.id}: ${String(failed.error)}`,
+            lastError: stats.lastError ?? `${failed.label}: ${String(failed.error)}`,
           }
         : stats;
     },
@@ -476,6 +504,7 @@ export async function loadRegionalWorld(
       atmosphere?.dispose();
       atmosphere = undefined;
       water.setQuality(quality);
+      producers?.setTier(quality);
       if (attached) attachAtmosphere(renderer, attachedCamera, enabled);
     },
     setTimeStage(stage) {
@@ -547,7 +576,14 @@ export async function loadRegionalWorld(
     attachAtmosphere: (nextRenderer, camera) => attachAtmosphere(nextRenderer, camera),
     render(camera) {
       if (activeCamera) applyWorldLens(camera, activeCamera);
-      if (renderer && !disposed) beforeRender(renderer, scene, camera);
+      if (renderer && !disposed) {
+        beforeRender(renderer, scene, camera);
+        if (producers && !producers.isDisposed()) {
+          syncRayState();
+          producers.syncGi(scene);
+          producers.syncSun(renderer, scene, null);
+        }
+      }
       return false;
     },
     update(dt, camera) {
@@ -570,6 +606,12 @@ export async function loadRegionalWorld(
       signal?.removeEventListener('abort', stop);
       life.abort();
       ambience?.dispose();
+      bricks.dispose();
+      if (producers && sceneData.__ashfoxPhase2Producers === producers) {
+        delete sceneData.__ashfoxPhase2Producers;
+      }
+      producers?.dispose();
+      producers = undefined;
       stream.dispose();
       draw.dispose();
       models.dispose();
@@ -601,6 +643,7 @@ export async function loadRegionalWorld(
     (options.parent ?? scene).add(root);
     lighting.attachPointShadows(scene);
     (sceneData.__ashfoxBeforeRender ??= []).push(beforeRender);
+    if (renderer) ensureProducers();
     const spawn = world.cameraSpawn?.position;
     lookFrom(options.camera ?? spawn ?? [0, 0, 0]);
     // The coarsest tiles first: without them there is no world to hand out.
