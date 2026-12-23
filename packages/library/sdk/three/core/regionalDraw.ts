@@ -12,6 +12,7 @@ import type {
   RegionalPlacement,
 } from '../../spec/regionalIndex';
 import { threeAdapter } from './adapter';
+import { findAshfoxLodMeta, readLodDistances } from './helpers';
 import type { RegionalSource } from './regionalSource';
 import { separateAttributes, type RegionalTileData } from './regionalTile';
 import type { AshfoxWorldAtmosphere } from './worldTypes';
@@ -76,11 +77,17 @@ export interface RegionalArchetypePart {
   material: THREE.Material;
   /** Placement of the part in its file. */
   readonly matrix: THREE.Matrix4;
+  /** The level of detail it belongs to; a file without levels is all level 0. */
+  readonly tier: number;
+  readonly castShadow: boolean;
 }
 
 export interface RegionalArchetypeModel {
   readonly parts: readonly RegionalArchetypePart[];
   readonly bounds: THREE.Box3;
+  /** Metres from which each level of the file is drawn, and the share it holds on to. */
+  readonly distances: readonly number[];
+  readonly hysteresis: number;
 }
 
 /**
@@ -101,16 +108,33 @@ export const createRegionalModels = (
   const read = async (archetype: RegionalArchetype): Promise<RegionalArchetypeModel> => {
     const parts: RegionalArchetypePart[] = [];
     const bounds = new THREE.Box3();
+    let distances: readonly number[] = [0];
+    let hysteresis = 0;
     for (const file of archetype.files) {
       if (file.role !== 'exterior.glb') continue;
       const bytes = await source.file(file, signal);
       const gltf = await loader.parseAsync!(bytes.slice().buffer, '');
       gltf.scene.updateMatrixWorld(true);
+      const lod = findAshfoxLodMeta(gltf.scene);
+      if (lod) {
+        const owner = new THREE.Object3D();
+        owner.userData.ashfoxLod = lod;
+        distances = readLodDistances(owner);
+        hysteresis = lod.hysteresis ?? 0.15;
+      }
       gltf.scene.traverse((object) => {
         const mesh = object as THREE.Mesh;
         if (!mesh.isMesh) return;
         separateAttributes(mesh.geometry);
+        let tier = 0;
+        let castShadow = true;
+        for (let at: THREE.Object3D | null = mesh; at; at = at.parent) {
+          if (typeof at.userData.ashfoxTier === 'number') tier = at.userData.ashfoxTier;
+          if (at.userData.ashfoxCastShadow === false) castShadow = false;
+        }
         parts.push({
+          tier,
+          castShadow,
           geometry: mesh.geometry,
           material: mesh.material as THREE.Material,
           matrix: mesh.matrixWorld.clone(),
@@ -118,7 +142,7 @@ export const createRegionalModels = (
       });
       bounds.expandByObject(gltf.scene);
     }
-    return { parts, bounds };
+    return { parts, bounds, distances, hysteresis };
   };
 
   return {
@@ -151,6 +175,7 @@ interface InstanceSet {
   readonly holder: THREE.Group;
   meshes: THREE.InstancedMesh[];
   capacity: number;
+  placements: readonly RegionalPlacement[];
   releaseWindows?: (() => void) | void;
 }
 
@@ -185,6 +210,47 @@ export const createRegionalDraw = (
   const dirty = new Set<number>();
   const placed = new THREE.Matrix4();
   const instance = new THREE.Matrix4();
+  /** The level each placement was last drawn at, and where the eye stood then. */
+  const drawn = new WeakMap<RegionalPlacement, number>();
+  const eye = new THREE.Vector3();
+  const spot = new THREE.Vector3();
+
+  /** The level to draw a placement at; the one it holds gives way a little later. */
+  const tierOf = (model: RegionalArchetypeModel, placement: RegionalPlacement): number => {
+    const { x, y, z } = placement;
+    const away = spot
+      .set(x, y * 0.5, z)
+      .multiplyScalar(header.blockMeters)
+      .distanceTo(eye);
+    const held = drawn.get(placement);
+    let tier = 0;
+    for (let level = 1; level < model.distances.length; level += 1) {
+      const from = model.distances[level]! * (level === held ? 1 - model.hysteresis : 1);
+      if (away >= from) tier = level;
+    }
+    return tier;
+  };
+
+  /** Puts each placement of an archetype on the meshes of its level. */
+  const place = (archetype: number, model: RegionalArchetypeModel, set: InstanceSet): void => {
+    const levels: RegionalPlacement[][] = model.distances.map(() => []);
+    for (const placement of set.placements) {
+      const tier = tierOf(model, placement);
+      drawn.set(placement, tier);
+      levels[tier]!.push(placement);
+    }
+    set.meshes.forEach((mesh, at) => {
+      const list = levels[model.parts[at]!.tier] ?? [];
+      list.forEach((placement, slot) => {
+        regionalPlacementMatrix(header, header.archetypes[archetype]!, placement, placed);
+        mesh.setMatrixAt(slot, instance.multiplyMatrices(placed, model.parts[at]!.matrix));
+      });
+      mesh.count = list.length;
+      mesh.visible = list.length > 0;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+    });
+  };
 
   const clearSet = (set: InstanceSet): void => {
     set.releaseWindows?.();
@@ -208,7 +274,7 @@ export const createRegionalDraw = (
     }
     let set = sets.get(archetype);
     if (!set) {
-      set = { holder: new THREE.Group(), meshes: [], capacity: 0 };
+      set = { holder: new THREE.Group(), meshes: [], capacity: 0, placements };
       set.holder.name = header.archetypes[archetype]!.id;
       deps.root.add(set.holder);
       sets.set(archetype, set);
@@ -228,17 +294,10 @@ export const createRegionalDraw = (
       // Atmosphere patches the window materials after the lighting has cloned them.
       set.releaseWindows = deps.bindWindows(set.holder, set.meshes);
       lit(deps, set.holder, set.meshes);
+      set.meshes.forEach((mesh, at) => (mesh.castShadow = model.parts[at]!.castShadow));
     }
-    set.meshes.forEach((mesh, at) => {
-      placements.forEach((placement, slot) => {
-        regionalPlacementMatrix(header, header.archetypes[archetype]!, placement, placed);
-        mesh.setMatrixAt(slot, instance.multiplyMatrices(placed, model.parts[at]!.matrix));
-      });
-      mesh.count = placements.length;
-      mesh.visible = placements.length > 0;
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.computeBoundingSphere();
-    });
+    set.placements = placements;
+    place(archetype, model, set);
   };
 
   return {
@@ -284,6 +343,17 @@ export const createRegionalDraw = (
       }
     },
     placements: (): Iterable<readonly RegionalPlacement[]> => shownPlacements.values(),
+    /** Changes levels of detail for an eye in the frame of the root, once it moved a block. */
+    look(from: THREE.Vector3): void {
+      if (eye.distanceTo(from) < header.blockMeters) return;
+      eye.copy(from);
+      for (const [archetype, set] of sets) {
+        const model = models.get(archetype)!;
+        if (set.placements.some((at) => tierOf(model, at) !== drawn.get(at))) {
+          place(archetype, model, set);
+        }
+      }
+    },
     dispose(): void {
       for (const set of sets.values()) {
         clearSet(set);

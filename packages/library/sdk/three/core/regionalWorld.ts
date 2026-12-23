@@ -275,6 +275,7 @@ export async function loadRegionalWorld(
     root.worldToLocal(eyePoint);
     eye[0] = Math.floor(eyePoint.x / bm);
     eye[1] = Math.floor(eyePoint.z / bm);
+    draw.look(eyePoint);
   };
   /** Nearer tiles first, those out of view half as urgent. */
   const rank = (tile: RegionalTileRecord): number => {
