@@ -46,7 +46,7 @@ export const stableId = (kind: string, seed: number, src: string, cell: Cell2): 
 export const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 export const isCardinal = (c: Cardinal): boolean =>
   Number.isInteger(c.dx) && Number.isInteger(c.dz) && Math.abs(c.dx) + Math.abs(c.dz) === 1;
-const turnOf = (c: Cardinal): number => CARDINALS.findIndex((o) => o.dx === c.dx && o.dz === c.dz);
+const turnOf = (c: Cardinal): number => (c.dx !== 0 ? 1 - c.dx : 2 - c.dz); // index in CARDINALS
 /** Right-handed quarter-turn rotation around +Y (+Z rotated 1 turn -> +X). */
 export const rotateCardinal = (c: Cardinal, turns: QuarterTurn): Cardinal =>
   CARDINALS[(turnOf(c) - turns + 4) % 4]!;

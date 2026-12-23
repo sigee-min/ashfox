@@ -48,6 +48,8 @@ export interface StepCache {
   readonly lo: Int32Array;
   readonly hi: Int32Array;
   readonly target: Int32Array;
+  /** A bit per axis along which a step here comes closer than STREET_GAP to a parallel street. */
+  readonly crowded: Uint8Array;
 }
 export interface RouterWorkspace {
   readonly grid: UsableGrid;
@@ -55,6 +57,9 @@ export interface RouterWorkspace {
   readonly pubHeight: Int32Array;
   readonly marks: Uint8Array; // a bit per axis a street runs along here, and CENTRE
   readonly maxCutFill: number;
+  /** The ticks of ground not yet public: above water, none below a neighbour's, near streets. */
+  readonly lowest: Int32Array;
+  readonly highest: Int32Array;
   readonly stamp: Uint32Array;
   curStamp: number;
   readonly bestDist: Int32Array;
@@ -84,6 +89,10 @@ interface Acc {
   bridge: boolean;
   n: number;
 }
+const cellAt = (grid: UsableGrid, idx: number): Cell2 => ({
+  x: grid.minX + (idx % grid.sizeX),
+  z: grid.minZ + Math.floor(idx / grid.sizeX),
+});
 export const createRouterWorkspace = (grid: UsableGrid, maxCutFill: number): RouterWorkspace => {
   const total = grid.sizeX * grid.sizeZ;
   const count = total * 4;
@@ -93,6 +102,12 @@ export const createRouterWorkspace = (grid: UsableGrid, maxCutFill: number): Rou
     pubHeight: new Int32Array(total),
     marks: new Uint8Array(total),
     maxCutFill,
+    lowest: new Int32Array(total).map((_, i) => {
+      const { x, z } = cellAt(grid, i);
+      const deck = grid.water[i] !== 0 ? grid.waterLevelTicks[i]! + 1 : -BRIDGE_LIMIT;
+      return Math.max(deck, waterBeside(grid, x, z));
+    }),
+    highest: new Int32Array(total).fill(BRIDGE_LIMIT),
     stamp: new Uint32Array(count),
     curStamp: 0,
     bestDist: new Int32Array(count),
@@ -105,6 +120,15 @@ export const createRouterWorkspace = (grid: UsableGrid, maxCutFill: number): Rou
     caches: new Map(),
     scratch: new Int32Array(25),
   };
+};
+/** Spreads the street mark of cell `i` over every cell whose cross-section comes too close. */
+const widen = (ws: RouterWorkspace, c: StepCache, i: number, axis: number): void => {
+  const { x, z } = cellAt(ws.grid, i);
+  for (let k = c.loOff - STREET_GAP; k <= c.hiOff + STREET_GAP; k += 1) {
+    const cx = axis === 0 ? x : x - k;
+    const cz = axis === 0 ? z - k : z;
+    if (inGrid(ws.grid, cx, cz)) c.crowded[gridIndex(ws.grid, cx, cz)]! |= 1 << axis;
+  }
 };
 const getStepCache = (ws: RouterWorkspace, width: number): StepCache => {
   const hit = ws.caches.get(width);
@@ -120,7 +144,12 @@ const getStepCache = (ws: RouterWorkspace, width: number): StepCache => {
     lo: new Int32Array(n),
     hi: new Int32Array(n),
     target: new Int32Array(n),
+    crowded: new Uint8Array(ws.marks.length),
   };
+  ws.marks.forEach((mark, i) => {
+    if ((mark & 1) !== 0) widen(ws, c, i, 0);
+    if ((mark & 2) !== 0) widen(ws, c, i, 1);
+  });
   ws.caches.set(width, c);
   return c;
 };
@@ -176,13 +205,26 @@ const hPop = (ws: RouterWorkspace): void => {
     i = m;
   }
 };
+/** Makes (x, z) public ground at tick `y`: its neighbours stay within one tick of it. */
+const publish = (ws: RouterWorkspace, x: number, z: number, state: 1 | 2, y: number): void => {
+  const i = gridIndex(ws.grid, x, z);
+  ws.pubState[i] = state;
+  ws.pubHeight[i] = y;
+  for (const { dx, dz } of CARDINALS) {
+    if (!inGrid(ws.grid, x + dx, z + dz)) continue;
+    const n = gridIndex(ws.grid, x + dx, z + dz);
+    ws.lowest[n] = Math.max(ws.lowest[n]!, y - 1);
+    ws.highest[n] = Math.min(ws.highest[n]!, y + 1);
+  }
+  invalidateStepCaches(ws, x, z);
+};
 /** Publishes a routed piece to later searches; false (and nothing stamped) on unusable ground. */
 export const stampStreet = (
   ws: RouterWorkspace,
   line: readonly WalkCell[],
   width: number,
 ): boolean => {
-  const { grid, pubState, pubHeight, marks } = ws;
+  const { grid, pubState, marks } = ws;
   const { lo, hi } = crossOffsets(width);
   let usable = true;
   forEachStreetCell(line, lo, hi, (x, z) => {
@@ -194,18 +236,16 @@ export const stampStreet = (
   });
   if (!usable) return false;
   forEachStreetCell(line, lo, hi, (x, z, at) => {
-    const i = gridIndex(grid, x, z);
-    if (pubState[i] !== 0) return;
-    pubState[i] = 1;
-    pubHeight[i] = at.y;
-    invalidateStepCaches(ws, x, z);
+    if (pubState[gridIndex(grid, x, z)] === 0) publish(ws, x, z, 1, at.y);
   });
   for (const c of line) marks[gridIndex(grid, c.x, c.z)]! |= CENTRE;
   for (const r of straightRuns(line, width)) {
     for (const c of line.slice(r.first, r.last + 1)) {
       forEachCrossCell(c.x, c.z, r.axis, false, lo, hi, (x, z) => {
         const i = gridIndex(grid, x, z);
-        if (pubState[i] !== 2) marks[i]! |= 1 << r.axis;
+        if (pubState[i] === 2 || (marks[i]! & (1 << r.axis)) !== 0) return;
+        marks[i]! |= 1 << r.axis;
+        for (const cache of ws.caches.values()) widen(ws, cache, i, r.axis);
       });
     }
   }
@@ -213,23 +253,8 @@ export const stampStreet = (
 };
 export const stampPlaza = (ws: RouterWorkspace, bounds: Bounds2, y: number): void => {
   for (let z = bounds.minZ; z <= bounds.maxZ; z += 1) {
-    for (let x = bounds.minX; x <= bounds.maxX; x += 1) {
-      const i = gridIndex(ws.grid, x, z);
-      ws.pubState[i] = 2;
-      ws.pubHeight[i] = y;
-      invalidateStepCaches(ws, x, z);
-    }
+    for (let x = bounds.minX; x <= bounds.maxX; x += 1) publish(ws, x, z, 2, y);
   }
-};
-/** True when a step along `axis` at (x, z) comes closer than STREET_GAP to a parallel street. */
-const beside = (ws: RouterWorkspace, c: StepCache, x: number, z: number, axis: number) => {
-  for (let k = c.loOff - STREET_GAP; k <= c.hiOff + STREET_GAP; k += 1) {
-    const cx = axis === 0 ? x : x + k;
-    const cz = axis === 0 ? z + k : z;
-    if (inGrid(ws.grid, cx, cz) && (ws.marks[gridIndex(ws.grid, cx, cz)]! & (1 << axis)) !== 0)
-      return true;
-  }
-  return false;
 };
 /** A centerline is shared only for one street width next to the start or the goal. */
 const blocked = (s: Seg, x: number, z: number, axis: number): boolean => {
@@ -237,7 +262,7 @@ const blocked = (s: Seg, x: number, z: number, axis: number): boolean => {
   if (s.banned.has(i)) return true;
   const near = (p: Cell2) => Math.max(Math.abs(x - p.x), Math.abs(z - p.z)) < s.width;
   if ((s.ws.marks[i]! & CENTRE) !== 0 && (near(s.start) || near(s.goal))) return false;
-  return beside(s.ws, s.cache, x, z, axis);
+  return (s.cache.crowded[i]! & (1 << axis)) !== 0;
 };
 /** Cells of the later of two stretches of one route that run side by side. */
 const doublingBack = (s: Seg, cells: readonly WalkCell[]): number[] => {
@@ -283,15 +308,8 @@ const evalCell = (ws: RouterWorkspace, x: number, z: number, acc: Acc): boolean 
     scratch[acc.n++] = pubHeight[idx]!;
     return clamp(acc, pubHeight[idx]!, pubHeight[idx]!);
   }
-  for (const d of CARDINALS) {
-    if (!inGrid(grid, x + d.dx, z + d.dz)) continue;
-    const ni = gridIndex(grid, x + d.dx, z + d.dz);
-    if (pubState[ni] !== 0 && !clamp(acc, pubHeight[ni]! - 1, pubHeight[ni]! + 1)) return false;
-  }
-  const wet = grid.water[idx] !== 0;
-  const deck = wet ? grid.waterLevelTicks[idx]! + 1 : -BRIDGE_LIMIT;
-  if (!clamp(acc, Math.max(deck, waterBeside(grid, x, z)), BRIDGE_LIMIT)) return false;
-  if (wet) {
+  if (!clamp(acc, ws.lowest[idx]!, ws.highest[idx]!)) return false;
+  if (grid.water[idx] !== 0) {
     acc.bridge = true;
     return true;
   }
@@ -409,10 +427,6 @@ const clampCornerBand = (
     }
   }
 };
-const cellAt = (grid: UsableGrid, idx: number): Cell2 => ({
-  x: grid.minX + (idx % grid.sizeX),
-  z: grid.minZ + Math.floor(idx / grid.sizeX),
-});
 const rebuild = (s: Seg, goalSt: number, startY?: number): WalkCell[] | null => {
   const { ws, cache } = s;
   const rev: number[] = [];
@@ -546,8 +560,9 @@ export const rayReachLand = (
     if (!inGrid(ws.grid, x, z)) break;
     const slot = ensureStep(ws, cache, x, z, axis);
     if (cache.state[slot] !== STEP_OK) break;
-    const joining = k < w && (ws.marks[gridIndex(ws.grid, x, z)]! & CENTRE) !== 0;
-    if (!joining && beside(ws, cache, x, z, axis)) break;
+    const i = gridIndex(ws.grid, x, z);
+    const joining = k < w && (ws.marks[i]! & CENTRE) !== 0;
+    if (!joining && (cache.crowded[i]! & (1 << axis)) !== 0) break;
     rLo = Math.max(cache.lo[slot]!, rLo - 1);
     rHi = Math.min(cache.hi[slot]!, rHi + 1);
     if (rLo > rHi) break;

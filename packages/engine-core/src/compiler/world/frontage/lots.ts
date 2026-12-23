@@ -54,6 +54,8 @@ const R_SLOPE = 1;
 const R_UNEVEN = 2;
 const R_UNUSABLE = 3;
 const R_BANK = 4; // the spot does not stand across a bank; never outvotes another reason
+const R_BARRED = 5; // fits, but this request may not use the door; counts as unusable
+const WITH_GAP = 8; // added to a known failure that was seen with a gap asked
 const REASONS: readonly { code: FrontageErrorCode; constraint: string }[] = [
   { code: 'unsatisfied_lot', constraint: 'no_non_overlapping_lot' },
   { code: 'slope', constraint: 'approach_slope_exceeded' },
@@ -75,6 +77,8 @@ interface LotCtx {
   readonly g: UsableGrid;
   readonly occ: Uint8Array;
   readonly maxCutFill: number;
+  /** Per shape, slots whose base did not fit: ground only fills up, so they never fit later. */
+  readonly failed: Map<string, Map<Slot, number>>;
 }
 type Res<T> = { ok: true; v: T } | { ok: false; r: number };
 
@@ -244,7 +248,7 @@ const buildBase = (ctx: LotCtx, slot: Slot, req: LotRequest, needGap: boolean): 
   }
   const cr = checkRect(ctx, bounds, TERRAIN[req.support ?? 'land'], fpB);
   if (cr >= 0) return { ok: false, r: cr };
-  if (req.barred?.some((c) => c.x === ex && c.z === ez)) return { ok: false, r: R_UNUSABLE };
+  if (req.barred?.some((c) => c.x === ex && c.z === ez)) return { ok: false, r: R_BARRED };
   const afloat = { support: 'water', rotation, footprintBounds: fpB, bounds } as const;
   if (water) return { ok: true, v: { ...afloat, padTick: pad.v } };
   return {
@@ -361,10 +365,20 @@ const tryLot = (
   ctx: LotCtx,
   slot: Slot,
   req: LotRequest,
-  opt: { minArea: number; needGap: boolean },
+  opt: { minArea: number; needGap: boolean; counted: boolean; failed: Map<Slot, number> },
 ): Res<Candidate> => {
-  const base = buildBase(ctx, slot, req, opt.needGap);
-  if (!base.ok) return base;
+  const { needGap, failed } = opt;
+  const seen = failed.get(slot);
+  if (seen !== undefined && (needGap || seen < WITH_GAP)) {
+    const r = seen % WITH_GAP;
+    if (!opt.counted || r === R_OVERLAP || r === R_BANK) return { ok: false, r };
+  }
+  const base = buildBase(ctx, slot, req, needGap);
+  if (!base.ok) {
+    if (base.r === R_BARRED) return { ok: false, r: R_UNUSABLE };
+    failed.set(slot, base.r + (needGap ? WITH_GAP : 0));
+    return base;
+  }
   const own = { ok: true, v: base.v.bounds } as const;
   const grown = onLand(req) ? expandYard(ctx, base.v.bounds, slot.dir, opt.minArea) : own;
   if (!grown.ok) return grown;
@@ -398,15 +412,19 @@ const placeRequest = (
   const rejected = [0, 0, 0, 0];
   const gaps = !onLand(req) ? [true] : zone.density < 1 ? [true, false] : [false];
   const passes = [true, false].flatMap((lane) => gaps.map((needGap) => ({ lane, needGap })));
-  for (const { lane, needGap } of passes) {
+  const shape = JSON.stringify([req.footprint, req.support]);
+  const failed = ctx.failed.get(shape) ?? new Map<Slot, number>();
+  ctx.failed.set(shape, failed);
+  for (const [pass, { lane, needGap }] of passes.entries()) {
     for (const slot of slots) {
       if (lots.length === req.count) return { ok: true, lots };
       if (lane && !bare.has(slot.owner!)) continue;
-      const res = tryLot(ctx, slot, req, { minArea, needGap });
+      const counted = pass === passes.length - 1; // the last pass says why lots are missing
+      const res = tryLot(ctx, slot, req, { minArea, needGap, counted, failed });
       if (res.ok) {
         lots.push(recordLot(res.v, slot, seed, req.sourceId));
         bare.delete(slot.owner!);
-      } else if (!lane && needGap === gaps.at(-1) && res.r !== R_BANK) rejected[res.r]! += 1;
+      } else if (counted && res.r !== R_BANK) rejected[res.r]! += 1;
     }
   }
   if (lots.length === req.count) return { ok: true, lots };
@@ -439,11 +457,13 @@ export const solveLots = (
 ): { ok: true; lots: LotBoundary[] } | { ok: false; error: FrontageError } => {
   const requests = (input.placements ?? []).slice();
   if (requests.length === 0) return { ok: true, lots: [] };
-  const ctx: LotCtx = { g: input.grid, occ: initOcc(input.grid, built), maxCutFill };
+  const occ = initOcc(input.grid, built);
+  const ctx: LotCtx = { g: input.grid, occ, maxCutFill, failed: new Map() };
   const slots = slotsOf(built.publicCells, net);
   const fronts = new Set([...net.streets.map((s) => s.pathId), ...net.plazas.map((p) => p.id)]);
   const lots: LotBoundary[] = [];
   const bare = new Set(net.branchIds);
+  let sea: Slot[] | undefined; // the water slots, one list for every water request
   const seen = new Set<string>();
   for (const req of requests.sort((a, b) => compareText(a.sourceId, b.sourceId))) {
     if (seen.has(req.sourceId)) {
@@ -459,7 +479,7 @@ export const solveLots = (
         pathId: req.front,
       });
     }
-    const wet = req.support === 'water' && waterSlots(input.grid, built.rootCell, BANK_REACH);
+    const wet = req.support === 'water' && (sea ??= waterSlots(ctx.g, built.rootCell, BANK_REACH));
     const own = wet || slots.filter((s) => req.front === undefined || s.owner === req.front);
     const res = placeRequest(ctx, input, req, own, bare);
     if (!res.ok) return res;

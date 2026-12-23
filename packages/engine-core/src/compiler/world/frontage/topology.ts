@@ -164,6 +164,9 @@ const plazaFits = (
   const y = Math.max(lowerMedianBuf(ticks, ticks.length), floor);
   return y - minY > cf * 2 ? null : y;
 };
+/** The coordinates of one axis, nearest `to` first, ties ascending. */
+const nearest = (min: number, size: number, to: number) =>
+  Array.from({ length: size }, (_, i) => min + i).sort((a, b) => (a - to) ** 2 - (b - to) ** 2);
 export const findSite = (
   g: UsableGrid,
   comp: MainComp | null,
@@ -174,11 +177,13 @@ export const findSite = (
   gap: number,
 ) => {
   let best: { d: number; center: Cell2; bounds: Bounds2; y: number } | null = null;
-  for (let z = g.minZ; z < g.minZ + g.sizeZ; z += 1) {
-    for (let x = g.minX; x < g.minX + g.sizeX; x += 1) {
-      if (comp && comp.comp[gridIndex(g, x, z)] !== comp.cid) continue;
+  const columns = nearest(g.minX, g.sizeX, tgt.x);
+  for (const z of nearest(g.minZ, g.sizeZ, tgt.z)) {
+    for (const x of columns) {
       const d = (x - tgt.x) ** 2 + (z - tgt.z) ** 2;
-      if (best && d >= best.d) continue;
+      if (best && d > best.d) break;
+      if (best && d === best.d && (z - best.center.z || x - best.center.x) > 0) continue;
+      if (comp && comp.comp[gridIndex(g, x, z)] !== comp.cid) continue;
       const bounds = plazaBoundsOf({ x, z }, sz);
       const y = plazaFits(g, bounds, cf, placed, gap);
       if (y !== null) best = { d, center: { x, z }, bounds, y };
