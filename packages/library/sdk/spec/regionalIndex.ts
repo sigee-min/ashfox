@@ -85,8 +85,10 @@ type RegionalPoint = readonly [number, number, number];
  * The material extra `ashfoxArray` of a tile or an archetype: the array of the header it samples.
  * The layer of a vertex is `TEXCOORD_1.y * 255` on the ground and `COLOR_0.a * 255` on an
  * archetype, whose TEXCOORD_1 is the wind of its leaves and whose COLOR_0.rgb is a linear tint.
- * COLOR_0.a is that index and no opacity: a runtime keeps it out of alpha in every pass. An
- * archetype GLB carries no `_POM_BOUNDS`.
+ * COLOR_0.a is that index and no opacity: a runtime keeps it out of alpha in every pass.
+ * An archetype primitive with relief carries `_POM_BOUNDS`, the rectangle (uMin, vMin, uMax, vMax)
+ * of its face in the units of TEXCOORD_0, and relief fades within one to two texels of its edge:
+ * on a face smaller than a tile the ray would otherwise reach into the repeated neighbour.
  */
 export type RegionalArrayName = 'terrain' | 'archetype';
 
@@ -106,9 +108,11 @@ export interface RegionalLayer {
   /** Layer of the same array that frames this one, -1 for none. */
   readonly borderLayer: number;
   readonly connectClass: number;
-  /** 0 to 1. */
+  /**
+   * 0 to 1, as is `puddleAffinity`. Both are of the ground only: the archetype array has no basin
+   * potential, so no puddle forms on its layers and neither value does anything there.
+   */
   readonly porosity: number;
-  /** 0 to 1. */
   readonly puddleAffinity: number;
   /** Metres of relief where `mr.a` is 1; 0 for a flat layer. */
   readonly reliefDepthM: number;
