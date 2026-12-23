@@ -231,11 +231,8 @@ for (const width of [300, 500, 1100]) {
   assert.ok(Math.abs(arm().length() / diagonal - steps / 2) < 1e-9, 'world distance');
 }
 // A storey frames from its floor to its cut; the roof above and the base below take no part.
-const slab = (x: number, y: number, z: number, w: number, h: number, d: number) => {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d));
-  mesh.position.set(x + w / 2, y + h / 2, z + d / 2);
-  return mesh;
-};
+const slab = (x: number, y: number, z: number, w: number, h: number, d: number) =>
+  new THREE.Mesh(new THREE.BoxGeometry(w, h, d).translate(x + w / 2, y + h / 2, z + d / 2));
 for (const [name, floorY, cutY, x, z, w, d, width, height] of [
   ['tall observatory', 20, 23, -4, -4, 8, 8, 300, 600],
   ['upper room off the center', 6, 9, 10, -14, 5, 4, 500, 500],
@@ -279,13 +276,13 @@ export async function run({ look, cases }) {
   camera.lookAt(0, 1, -0.8);
   const options = { look, quality: 'high', backdrop: 'sky', enclosed: true };
   const studio = createStudioEnvironment(renderer, scene, camera, options);
-  const rooms = cases.map(([board, lamp]) => {
+  const rooms = cases.map(([board, lamp, far = []]) => {
     const root = new THREE.Group();
     const stone = new THREE.MeshStandardMaterial({ color: '#b0b0b0' });
     // Size and centre of the shell around a 2 x 1 window in the north wall; the board fills it.
     const shell = [[4, 1, 4, 0, 0.5, 0], [4, 1, 4, 0, 3.5, 0], [1, 2, 4, -1.5, 2, 0],
       [1, 2, 4, 1.5, 2, 0], [2, 2, 1, 0, 2, 1.5], [2, 1, 1, 0, 1.5, -1.5]];
-    for (const [w, h, d, x, y, z] of board ? [...shell, [2, 1, 1, 0, 2.5, -1.5]] : shell) {
+    for (const [w, h, d, x, y, z] of board ? [...shell, [2, 1, 1, 0, 2.5, -1.5], ...far] : shell) {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), stone);
       mesh.position.set(x, y, z);
       mesh.receiveShadow = true;
@@ -311,7 +308,9 @@ export async function run({ look, cases }) {
     scene.remove(root);
     const green = Array.from({ length: 96 * 64 }, (_, i) =>
       THREE.DataUtils.fromHalfFloat(half[i * 4 + 1]));
-    return { peak: Math.max(...green), mean: green.reduce((a, b) => a + b, 0) / green.length };
+    const probes = scene.children.find((child) => child.isLightProbeGrid).boundingBox;
+    const lit = { peak: Math.max(...green), mean: green.reduce((a, b) => a + b, 0) / green.length };
+    return { ...lit, covered: probes.containsBox(new THREE.Box3().setFromObject(root)) };
   });
   studio.dispose();
   return rooms;
@@ -322,18 +321,20 @@ after(chrome.closeSharedChrome);
 
 test('a sealed room is dark; an opening or an emitter lights it', async () => {
   const look = createPresetLookResolver('room.ashfox', repoSource())('sunlit_voxel');
-  // Window boarded, lamp candela.
+  // Window boarded, lamp candela, far boxes: fractional bounds that need 3 block probe spacing.
   const cases = [
     [true, 0],
     [false, 0],
     [true, 20],
+    [true, 0, [[1, 1, 1, 6.8, 9.1, 7.2]]],
   ];
-  type Light = { peak: number; mean: number };
-  const [sealed, opened, lamplit] = await chrome.runBrowserModule<Light[], object>(
+  type Light = { peak: number; mean: number; covered: boolean };
+  const [sealed, opened, lamplit, wide] = await chrome.runBrowserModule<Light[], object>(
     ROOM,
     { look, cases },
     __dirname,
   );
+  assert.ok(wide!.covered, 'the probe volume holds every corner of the bounds');
   // A boarded window with the lamp out is the control of both pairs.
   assert.ok(sealed!.peak < opened!.peak / 100, `opening: ${sealed!.peak} ${opened!.peak}`);
   assert.ok(sealed!.mean < lamplit!.mean / 100, `emitter: ${sealed!.mean} ${lamplit!.mean}`);

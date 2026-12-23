@@ -185,14 +185,12 @@ const fitSunShadow = (sun: THREE.DirectionalLight, bounds: THREE.Box3, mapSize: 
 
 const createProbeGrid = (bounds: THREE.Box3, blockOrigin: THREE.Vector3): LightProbeGrid => {
   const box = bounds.clone().expandByScalar(0.5);
+  // Node transforms dequantize vertices in doubles (5.000000000000001); the GPU draws float32.
+  for (const v of [box.min, box.max]) v.fromArray(v.toArray().map(Math.fround));
   const centre = blockOrigin.clone().addScalar(0.5);
   for (let spacing = 1; ; spacing += 2) {
-    const snap = (v: THREE.Vector3, round: (x: number) => number) =>
-      v.sub(centre).divideScalar(spacing).round().equals(v)
-        ? v
-        : v.set(round(v.x), round(v.y), round(v.z));
-    const lo = snap(box.min.clone(), Math.floor);
-    const hi = snap(box.max.clone(), Math.ceil);
+    const lo = box.min.clone().sub(centre).divideScalar(spacing).floor();
+    const hi = box.max.clone().sub(centre).divideScalar(spacing).ceil();
     const count = hi.clone().sub(lo).addScalar(1);
     if (count.x * count.y * count.z > MAX_PROBES) continue;
     const size = hi.clone().sub(lo).multiplyScalar(spacing);
