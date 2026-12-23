@@ -36,6 +36,7 @@ const assetTraits = {
     tags: def(openTags, [] as const, 'Open selection tags.'),
     contact: { ...surface.fields.contact, doc: 'Contact material of the placed model.' },
     face: opt(T_BOOL, 'Require visible eyes on a model even for a non-creature profile.'),
+    exhaust: opt(T_BOOL, 'A source that needs open air or a whole chimney above it.'),
     mount: def(
       enm(['ground', 'wall', 'ceiling', 'surface', 'span']),
       'ground',
@@ -198,8 +199,9 @@ export type RoomProgram = Pick<ProgramFields, 'slots' | 'tags'> & {
   readonly light?: ProgramFields['light'];
 };
 type TraitFields = Fields<typeof assetTraits.fields>;
-export type AssetTraits = Omit<TraitFields, 'face' | 'contact'> &
-  Partial<Pick<TraitFields, 'face' | 'contact'>>;
+type OptionalTraits = 'face' | 'contact' | 'exhaust';
+export type AssetTraits = Omit<TraitFields, OptionalTraits> &
+  Partial<Pick<TraitFields, OptionalTraits>>;
 const defaults = assetTraits.fields;
 export const DEFAULT_TRAITS: AssetTraits = Object.freeze({
   tags: defaults.tags.default,

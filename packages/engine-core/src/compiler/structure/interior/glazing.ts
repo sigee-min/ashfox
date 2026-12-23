@@ -355,7 +355,7 @@ const buildPaneForGlazing = (
   total: number,
   glazingTile: string,
 ): TranslucentWindowPane => {
-  const color = op.stainedGlassColor ?? '#9ad6eb';
+  const color = op.stainedGlassColor ?? '#ffffff';
   const suffix = total === 1 && glazing.role === 'front' ? '' : `_${glazing.role}_${index}`;
   const id = `${roomId}_pane_${opId}${suffix}`;
   return {

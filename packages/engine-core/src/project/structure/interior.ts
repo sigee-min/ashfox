@@ -1,16 +1,9 @@
 import { blockSchema } from '@ashfox/internal-contracts';
-import { enumField } from '../program/syntax/domainFields';
 import type { AshfoxNamedBlock, AshfoxStatement } from '../program/syntax/blockAst';
 
 import type { SourceSpan } from '../source/contract';
-import { asBool, asNum, asOptStr, asStr, failAst, attributes, type AttrEntry } from './grammar';
+import { asBool, asNum, asOptStr, failAst, attributes } from './grammar';
 import {
-  BASEBOARD_STYLES,
-  CEILING_FINISHES,
-  CEILING_STYLES,
-  FLOOR_PATTERN_STYLES,
-  MOLDING_STYLES,
-  WAINSCOT_STYLES,
   type InteriorArchAst,
   type InteriorDnaAst,
   type InteriorDraperyAst,
@@ -43,7 +36,6 @@ const fields = {
       'wainscot',
       'molding',
       'ceiling',
-      'ceiling_finish',
       'trim_tile',
       'accent_color',
       'strip_light_color',
@@ -68,18 +60,6 @@ interface InteriorDraft {
   lighting?: InteriorLightingAst;
   sunShaft?: InteriorSunShaftAst;
 }
-
-const readOptAttrEnum = <T extends string>(
-  entry: AttrEntry | undefined,
-  allowed: readonly T[],
-  file: string,
-  span: SourceSpan,
-  label: string,
-): T | undefined => {
-  if (entry === undefined) return undefined;
-  const raw = asStr(file, span, entry, label);
-  return enumField(raw, allowed, file, entry.span, label, failAst);
-};
 
 const parseDnaRecord = (
   raw: Record<string, unknown>,
@@ -118,45 +98,23 @@ const parseDnaBlock = (stmt: AshfoxNamedBlock, file: string): InteriorDnaAst => 
   return parseDnaRecord(raw, file, stmt.span);
 };
 
+const PROFILE_KEYS = [
+  'floor_pattern',
+  'baseboard',
+  'wainscot',
+  'molding',
+  'ceiling',
+  'trim_tile',
+  'accent_color',
+  'strip_light_color',
+] as const;
+
 const parseArchBlock = (stmt: AshfoxNamedBlock, file: string): InteriorArchAst => {
   const attrs = attributes(stmt.block, file, fields.arch);
-  const floor_pattern = readOptAttrEnum(
-    attrs.floor_pattern,
-    FLOOR_PATTERN_STYLES,
-    file,
-    stmt.span,
-    'floor_pattern',
-  );
-  const baseboard = readOptAttrEnum(
-    attrs.baseboard,
-    BASEBOARD_STYLES,
-    file,
-    stmt.span,
-    'baseboard',
-  );
-  const wainscot = readOptAttrEnum(attrs.wainscot, WAINSCOT_STYLES, file, stmt.span, 'wainscot');
-  const molding = readOptAttrEnum(attrs.molding, MOLDING_STYLES, file, stmt.span, 'molding');
-  const ceiling = readOptAttrEnum(attrs.ceiling, CEILING_STYLES, file, stmt.span, 'ceiling');
-  const ceiling_finish = readOptAttrEnum(
-    attrs.ceiling_finish,
-    CEILING_FINISHES,
-    file,
-    stmt.span,
-    'ceiling_finish',
-  );
-  const trim_tile = asOptStr(file, stmt.span, attrs.trim_tile, 'trim_tile');
-  const accent_color = asOptStr(file, stmt.span, attrs.accent_color, 'accent_color');
-  const strip_light_color = asOptStr(file, stmt.span, attrs.strip_light_color, 'strip_light_color');
+  const named = PROFILE_KEYS.map((key) => [key, asOptStr(file, stmt.span, attrs[key], key)]);
   return {
-    ...(floor_pattern ? { floor_pattern } : {}),
-    ...(baseboard ? { baseboard } : {}),
-    ...(wainscot ? { wainscot } : {}),
-    ...(molding ? { molding } : {}),
-    ...(ceiling ? { ceiling } : {}),
-    ...(ceiling_finish ? { ceiling_finish } : {}),
-    ...(trim_tile ? { trim_tile } : {}),
-    ...(accent_color ? { accent_color } : {}),
-    ...(strip_light_color ? { strip_light_color } : {}),
+    ...(Object.fromEntries(named.filter(([, value]) => value)) as InteriorArchAst),
+    source: { file, span: stmt.span },
   };
 };
 

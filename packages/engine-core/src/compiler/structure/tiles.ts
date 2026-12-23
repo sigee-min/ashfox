@@ -13,6 +13,9 @@ import {
   type BlockState,
 } from '../../project/structure/block';
 import { CLOCKWISE_FACING } from '../../project/structure/facings';
+import { StructureInputError } from '../../project/structure/contract';
+import type { ProfileLayer } from '../../project/structure/interiorDef';
+import type { SourceSpan } from '../../project/source/contract';
 import type { AssetProfile } from '../assets/contract';
 import { tagMatcher } from '../assets/tagQuery';
 import {
@@ -42,6 +45,7 @@ export type {
   GridState,
 } from './contract';
 import { failEval } from './spatial';
+import { InteriorContractError, type InteriorProfile } from './interior/contract';
 import { readTrimProfiles, type TrimLibrary } from './trim/profile';
 
 export interface StructureCatalog {
@@ -51,7 +55,15 @@ export interface StructureCatalog {
   readonly moods: readonly string[];
   readonly defaultInterior: string | undefined;
   readonly style: (id: string) => RecordEntry<'structure_style'>['value'];
+  /** The pack profile of a layer by name; `none` leaves the layer bare. */
+  readonly interiorProfile: (
+    layer: ProfileLayer,
+    name: string,
+    source?: { readonly file: string; readonly span: SourceSpan },
+  ) => InteriorProfile | undefined;
   readonly vignette: (id: string, file: string) => RecordEntry<'vignette'>['value'];
+  /** How far a block may stand out sideways, from the pack rule of its contact material. */
+  readonly supportReach: (state: GridState) => number;
   readonly building: (tags: readonly string[]) => BuildingTraits;
   readonly profiles?: ReadonlyMap<string, AssetProfile>;
   readonly surfaces: readonly WorldSurface[];
@@ -276,6 +288,56 @@ const validateVignette = ({ file, id, value }: RecordEntry<'vignette'>) => {
   }
 };
 
+const supportReach = (
+  records: RecordRegistry,
+  surfaces: readonly WorldSurface[],
+): StructureCatalog['supportReach'] => {
+  const rules = new Map(
+    records.all('support_rule').map(({ value }) => [value.contact, value.reach]),
+  );
+  const contacts = new Map(
+    surfaces.flatMap(({ value }) => value.tiles.map((tile) => [tile, value.contact] as const)),
+  );
+  return (state) => {
+    const contact = contacts.get(describeBlockState(state).side);
+    return rules.get(contact) ?? rules.get(undefined) ?? 0;
+  };
+};
+
+/** A wall finish stays this close to the inner face, in 1/16 block; deeper forms are volumes. */
+const WALL_FINISH_DEPTH = 3;
+
+const standsOut = ({ layer, parts, shallow, corners }: InteriorProfile): boolean => {
+  if (layer !== 'baseboard' && layer !== 'wainscot' && layer !== 'molding') return false;
+  const deep = (ends: readonly number[]) => ends.some((v) => v < 0 || v > WALL_FINISH_DEPTH);
+  return (
+    [...parts, ...shallow].some((p) => deep(p.v) || p.v_at.some(Boolean) || p.every[1] > 0) ||
+    corners.some((p) => deep(p.u) || deep(p.v))
+  );
+};
+
+const interiorProfiles = (records: RecordRegistry): StructureCatalog['interiorProfile'] => {
+  const all = new Map(
+    records
+      .all('interior_profile')
+      .map(({ id, value }) => [id, Object.freeze({ ...value, name: id })]),
+  );
+  return (layer, name, source) => {
+    const profile = all.get(name);
+    const found = profile?.layer === layer ? profile : undefined;
+    if (found && !standsOut(found)) return found;
+    if (name === 'none') return undefined;
+    const names = [...all.values()].filter((p) => p.layer === layer).map((p) => p.name);
+    const expected = found
+      ? `parts within ${WALL_FINISH_DEPTH}/16 of the wall face`
+      : names.join(' | ');
+    const detail = { pointer: layer, expected, actual: name };
+    if (source)
+      throw new StructureInputError({ ...source, ...detail, code: 'structure.invalid-profile' });
+    throw new InteriorContractError(detail);
+  };
+};
+
 const interiorStyles = (records: RecordRegistry) => {
   const styles = new Map<string, RecordEntry<'structure_style'>['value']>();
   let defaultInterior: string | undefined;
@@ -410,6 +472,8 @@ export const resolveStructureCatalog = (records: RecordRegistry): StructureCatal
     blocks,
     mood: (id, file) => records.get('interior_mood', { id, file }).value,
     ...interiorStyles(records),
+    interiorProfile: interiorProfiles(records),
+    supportReach: supportReach(records, surfaces),
     vignette: (id, file) => records.get('vignette', { id, file }).value,
     building(tags) {
       const policy = rules.find((rule) => rule.match(tags))?.value;

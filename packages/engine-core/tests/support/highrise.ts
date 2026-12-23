@@ -59,7 +59,7 @@ export const skylineSource = (name: keyof typeof skyline) => {
  import "std/asset/furniture/storage" as storage;
  traits { tags = [${role}]; } size = (12b, ${count * 5}b, 12b);
  ${palette}
- set { at = (3b, 1b, 10b); block = lamp; }
+ set { at = (3b, 1b, 9b); block = lamp; }
  ${Array.from({ length: count }, (_, i) => floor(i, 12, 12)).join('\n')}
  }`;
 };
@@ -83,7 +83,7 @@ const blocks = new Map(
  }
  ${palette}
  ${floor(0, width - 2, depth - 2, height - 1)}
- set { at = (offset, 1b, ${depth - 4}b); block = lamp; }
+ set { at = (offset, 1b, ${depth - 5}b); block = lamp; }
  }`;
     return [path, { path, source }];
   }),

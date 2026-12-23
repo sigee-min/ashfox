@@ -7,7 +7,8 @@ import {
   ROOM_MATERIALS,
   type StructureCanopyOp,
   type StructureLimbOp,
-  type StructureOp,
+  type StructureDesignRef,
+  type StructureOpBody,
   type StructureSourceOp,
 } from './contract';
 import type { InteriorRoomOp } from './interiorDef';
@@ -77,9 +78,11 @@ const parseCanopyOp = (stmt: AshfoxNamedBlock, file: string): StructureCanopyOp 
   };
 };
 
+type Unplaced = StructureOpBody<StructureDesignRef>;
+
 const SIMPLE_OPS = new Set(['set', 'carve', 'box', 'hollow', 'walls', 'frame']);
 
-const parseSimpleOp = (stmt: AshfoxNamedBlock, file: string): StructureSourceOp => {
+const parseSimpleOp = (stmt: AshfoxNamedBlock, file: string): Unplaced => {
   const op = stmt.blockKind;
   const attrs = attributes(
     stmt.block,
@@ -110,7 +113,7 @@ const parseSimpleOp = (stmt: AshfoxNamedBlock, file: string): StructureSourceOp 
   };
 };
 
-const parsePlaceOp = (stmt: AshfoxNamedBlock, file: string): StructureOp => {
+const parsePlaceOp = (stmt: AshfoxNamedBlock, file: string): Unplaced => {
   if (!stmt.name) return failAst(file, stmt.span, 'place <prefab> { ... }', 'unnamed place');
   const attrs = attributes(stmt.block, file, fields.place);
   return {
@@ -159,7 +162,7 @@ const splitRoomBlock = (
   return { attrs, ...(interior ? { interior } : {}) };
 };
 
-const parseRoomOp = (stmt: AshfoxNamedBlock, file: string, depth: number): StructureSourceOp => {
+const parseRoomOp = (stmt: AshfoxNamedBlock, file: string, depth: number): Unplaced => {
   if (!stmt.name) return failAst(file, stmt.span, 'room <name> { ... }', 'unnamed room');
   const { attrs, interior } = splitRoomBlock(stmt.block, stmt.name, file, depth);
 
@@ -192,7 +195,7 @@ const parseRoomOp = (stmt: AshfoxNamedBlock, file: string, depth: number): Struc
   };
 };
 
-const parseAnchorOp = (stmt: AshfoxNamedBlock, file: string): StructureOp => {
+const parseAnchorOp = (stmt: AshfoxNamedBlock, file: string): Unplaced => {
   if (!stmt.name || !stmt.typeRef) {
     return failAst(file, stmt.span, 'anchor <name> : <schema> { ... }', stmt.name ?? 'unnamed');
   }
@@ -237,7 +240,7 @@ const splitOpContainer = (
   return { attrs, ops };
 };
 
-const parseFloorOp = (stmt: AshfoxNamedBlock, file: string, depth: number): StructureSourceOp => {
+const parseFloorOp = (stmt: AshfoxNamedBlock, file: string, depth: number): Unplaced => {
   if (!stmt.name) return failAst(file, stmt.span, 'floor <name> { ... }', 'unnamed floor');
   const { attrs, ops } = splitOpContainer(fields.floor, stmt.block, file, depth);
 
@@ -252,11 +255,7 @@ const parseFloorOp = (stmt: AshfoxNamedBlock, file: string, depth: number): Stru
   };
 };
 
-const parseRepeatOrMirror = (
-  stmt: AshfoxNamedBlock,
-  file: string,
-  depth: number,
-): StructureSourceOp => {
+const parseRepeatOrMirror = (stmt: AshfoxNamedBlock, file: string, depth: number): Unplaced => {
   const { attrs, ops } = splitOpContainer(
     stmt.blockKind === 'repeat' ? fields.repeat : fields.mirror,
     stmt.block,
@@ -320,17 +319,13 @@ export const STRUCTURE_OP_KINDS = new Set([
   'mirror',
 ]);
 
-export const parseSingleOp = (
-  stmt: AshfoxNamedBlock,
-  file: string,
-  depth: number,
-): StructureSourceOp => {
+const parseOpBody = (stmt: AshfoxNamedBlock, file: string, depth: number): Unplaced => {
   if (depth > 12) failAst(file, stmt.span, 'structure nesting <= 12', 'deep op');
   const kw = stmt.blockKind;
   if (SIMPLE_OPS.has(kw)) return parseSimpleOp(stmt, file);
   if (kw === 'anchor') return parseAnchorOp(stmt, file);
   if (HOOK_PASS_KINDS.has(kw)) return { op: 'hook_decl' };
-  const leaf: Readonly<Record<string, (s: AshfoxNamedBlock, f: string) => StructureSourceOp>> = {
+  const leaf: Readonly<Record<string, (s: AshfoxNamedBlock, f: string) => Unplaced>> = {
     roof: parseRoofOp,
     place: parsePlaceOp,
     facade: parseFacadeOp,
@@ -345,6 +340,12 @@ export const parseSingleOp = (
   if (kw === 'repeat' || kw === 'mirror') return parseRepeatOrMirror(stmt, file, depth);
   return failAst(file, stmt.span, 'structure operation', kw, [...STRUCTURE_OP_KINDS]);
 };
+
+export const parseSingleOp = (
+  stmt: AshfoxNamedBlock,
+  file: string,
+  depth: number,
+): StructureSourceOp => ({ ...parseOpBody(stmt, file, depth), span: stmt.span });
 
 export const parseOpStatements = (
   statements: readonly AshfoxStatement[],

@@ -17,11 +17,12 @@ import type {
   InteriorStoryAst,
   InteriorSubItemAst,
   InteriorVolumeAst,
+  ProfileLayer,
 } from '../../../project/structure/interiorDef';
-import { PLEATED_DRAPERY_KINDS } from '../../../project/structure/interiorItems';
 import {
   InteriorContractError,
   SUBVOXEL_UNITS_PER_BLOCK,
+  type ShellProfiles,
   type InteriorDraperySpec,
   type InteriorPropSpec,
   type InteriorRoomInput,
@@ -46,6 +47,7 @@ import type { StructureCatalog } from '../tiles';
 import { resolveRoutingFacing } from './drapery';
 import { resolveLocalPartition } from './occupancy';
 import { resolvePropSurfacePose } from './placementAssets';
+import type { InteriorProfile } from './contract';
 import { resolveInteriorArchitecture } from './shell';
 import {
   rectToFootprint,
@@ -60,6 +62,8 @@ type Measure = (ast: InteriorPropAst) => InteriorPropAst;
 type RoomBounds = Pick<StructureRoomMeta, 'from' | 'to'>;
 
 interface LowerAccum {
+  readonly catalog: StructureCatalog;
+  readonly profiles: ShellProfiles;
   readonly room: StructureRoomMeta;
   readonly localRoom: RoomBounds;
   readonly frame: FrameTransform;
@@ -197,6 +201,21 @@ const convertPropAst = (
   };
 };
 
+/** A profile a volume cannot do without. */
+const namedProfile = (
+  catalog: StructureCatalog,
+  layer: ProfileLayer,
+  name: string,
+  source?: InteriorVolumeAst['source'],
+): InteriorProfile => {
+  const profile = catalog.interiorProfile(layer, name, source);
+  if (profile) return profile;
+  const detail = { pointer: layer, expected: 'a ' + layer + ' profile', actual: name };
+  if (source)
+    throw new StructureInputError({ ...source, ...detail, code: 'structure.invalid-profile' });
+  throw new InteriorContractError(detail);
+};
+
 const lowerAlcove = (
   v: Extract<InteriorVolumeAst, { kind: 'alcove' }>,
   acc: LowerAccum,
@@ -217,7 +236,7 @@ const lowerAlcove = (
   return {
     kind: 'alcove',
     id: v.id,
-    alcove_kind: v.alcove_kind,
+    profile: namedProfile(acc.catalog, 'alcove', v.alcove_kind, v.source),
     wall,
     at_u: atU ?? Math.max(0, Math.floor((span - width) / 2)),
     width_b: width,
@@ -282,9 +301,13 @@ const lowerPlatformVolume = (
       step: transformFacing(v.step_facing ?? 'south', f),
       rail: transformFacing('south', f),
     },
-    ...(v.floor_pattern ? { floor_pattern: v.floor_pattern } : {}),
+    ...(v.floor_pattern
+      ? {
+          floor_pattern: namedProfile(acc.catalog, 'floor_pattern', v.floor_pattern, v.source),
+        }
+      : {}),
     ...(v.trim_tile ? { trim_tile: v.trim_tile } : {}),
-    ...(v.railStyle ? { railing: v.railStyle } : {}),
+    ...railingOf(acc, v),
   };
   acc.volumes.push(spec);
   const zone = rectToFootprint(
@@ -299,6 +322,16 @@ const lowerPlatformVolume = (
     v.id,
     zone,
   );
+};
+
+const railingOf = (
+  acc: LowerAccum,
+  v: Extract<InteriorVolumeAst, { kind: 'platform' | 'sunken' | 'mezzanine' }>,
+): { readonly railing?: InteriorProfile } => {
+  const railing = v.railStyle
+    ? acc.catalog.interiorProfile('railing', v.railStyle, v.source)
+    : undefined;
+  return railing ? { railing } : {};
 };
 
 const lowerPartitionVolume = (
@@ -320,7 +353,7 @@ const lowerPartitionVolume = (
   acc.volumes.push({
     kind: 'partition',
     id: p.id,
-    style: p.style,
+    profile: namedProfile(acc.catalog, 'partition', p.style, v.source),
     axis: ax,
     at_pos: ax === 'x' ? pt[2] : pt[0],
     span_from: mapU(flipped ? p.span_to : p.span_from),
@@ -351,7 +384,7 @@ const lowerVolumeAst = (v: InteriorVolumeAst, acc: LowerAccum): void => {
       on,
       depth: v.depth,
       y_offset_b: yOff,
-      railing: v.railStyle,
+      ...railingOf(acc, v),
       ...(st
         ? { stair_at: [st[0], st[2]] as IntVec2 }
         : v.stair_at
@@ -365,14 +398,15 @@ const lowerVolumeAst = (v: InteriorVolumeAst, acc: LowerAccum): void => {
     );
     lowerNestedItems(v.nested, acc, v.on, on, acc.room.from[1] + 1 + yOff, v.id, zone);
   } else if (v.kind === 'open_truss') {
+    const truss = v.style
+      ? namedProfile(acc.catalog, 'truss', v.style, v.source)
+      : acc.profiles.truss!;
     acc.volumes.push({
       kind: 'open_truss',
       id: v.id,
-      style: v.style,
+      profile: truss,
       axis: acc.identity ? v.axis : xformAxis(v.axis, f),
       ...(v.bay_spacing_b !== undefined ? { bay_spacing_b: v.bay_spacing_b } : {}),
-      ...(v.ridge_height_16 !== undefined ? { ridge_height_16: v.ridge_height_16 } : {}),
-      ...(v.chord_thickness_16 !== undefined ? { chord_thickness_16: v.chord_thickness_16 } : {}),
     });
   }
 };
@@ -470,12 +504,22 @@ const xform16 = (p: Vec3, f: FrameTransform, cellCentered: boolean): Vec3 => {
 
 const draperyOpt = (d: InteriorDraperyAst): Partial<InteriorDraperySpec> => ({
   ...(d.facing !== undefined ? { facing: d.facing } : {}),
-  ...(PLEATED_DRAPERY_KINDS.has(d.kind) && d.pleats !== undefined ? { pleats: d.pleats } : {}),
+  ...(d.pleats !== undefined ? { pleats: d.pleats } : {}),
   ...(d.tieback !== undefined ? { tieback: d.tieback } : {}),
   ...(d.split_panels !== undefined ? { split_panels: d.split_panels } : {}),
   ...(d.color !== undefined ? { color: d.color } : {}),
   ...(d.tile_id !== undefined ? { tile_id: d.tile_id } : {}),
 });
+
+/** The pack profile of a drapery; only a curtain takes pleats. */
+const draperyProfile = (catalog: StructureCatalog, d: InteriorDraperyAst): InteriorProfile => {
+  const profile = namedProfile(catalog, 'drapery', d.kind, d.source);
+  if (d.pleats === undefined || profile.form === 'curtain') return profile;
+  const detail = { pointer: 'pleats', expected: 'a curtain profile', actual: d.kind };
+  if (d.source)
+    throw new StructureInputError({ ...d.source, ...detail, code: 'structure.invalid-profile' });
+  throw new InteriorContractError(detail);
+};
 
 const lowerDrapery = (
   raw: InteriorDraperyAst,
@@ -483,6 +527,7 @@ const lowerDrapery = (
   openings: readonly StructureOpeningMeta[],
 ): readonly InteriorDraperySpec[] => {
   const u = SUBVOXEL_UNITS_PER_BLOCK;
+  const profile = draperyProfile(acc.catalog, raw);
   const hasExplicit = Boolean(raw.from_16 && raw.to_16);
   if (!hasExplicit && (raw.on_target === 'windows' || raw.on_target === 'doors')) {
     const d =
@@ -501,14 +546,14 @@ const lowerDrapery = (
         const [offX, offZ] = [dx * 9.5, dz * 9.5];
         return {
           id: `${d.id}_${i}`,
-          kind: d.kind,
+          profile,
           on_target: d.on_target,
           from_16: [op.from[0] * u + offX, (op.to[1] + 1) * u, op.from[2] * u + offZ],
           to_16: [(op.to[0] + 1) * u + offX, op.from[1] * u, (op.to[2] + 1) * u + offZ],
           sag_16: d.sag_16 ?? 4,
           ...draperyOpt(d),
           facing: op.wall,
-          tieback: d.tieback ?? d.kind === 'curtains',
+          tieback: d.tieback ?? profile.form === 'curtain',
         };
       });
   }
@@ -517,7 +562,7 @@ const lowerDrapery = (
   const localFrom: Vec3 = raw.from_16 ?? [(acc.localRoom.from[0] + 1) * u + 8, cy16, midZ16];
   const localTo: Vec3 = raw.to_16 ?? [acc.localRoom.to[0] * u - 8, cy16, midZ16];
   const localFacing =
-    raw.kind === 'cables' || raw.kind === 'pipes'
+    profile.form === 'cable' || profile.form === 'pipe'
       ? resolveRoutingFacing(localFrom, localTo, raw.facing)
       : raw.facing;
   const d: InteriorDraperyAst = acc.identity
@@ -532,7 +577,7 @@ const lowerDrapery = (
   return [
     {
       id: d.id,
-      kind: d.kind,
+      profile,
       on_target: d.on_target,
       from_16: d.from_16 ?? localFrom,
       to_16: d.to_16 ?? localTo,
@@ -660,7 +705,7 @@ export const lowerInteriorRoomOp = (
   roomPalette?: InteriorRoomPalette,
 ): LoweredInteriorContext => {
   const dna = resolveStyleDna(catalog, op.dna ?? { arch: catalog.defaultInterior }, op.dnaSource);
-  const architecture = resolveInteriorArchitecture(
+  const { architecture, profiles } = resolveInteriorArchitecture(
     catalog,
     dna,
     op.architecture,
@@ -668,6 +713,8 @@ export const lowerInteriorRoomOp = (
   );
   const identity = isIdentityFrame(frame);
   const acc: LowerAccum = {
+    catalog,
+    profiles,
     room,
     localRoom: identity ? room : unframeRoomBounds(room, frame),
     frame,
@@ -686,11 +733,15 @@ export const lowerInteriorRoomOp = (
   }
   const propsById = indexRoomProps(acc.props, acc.propSources, room.name);
   const props = [...propsById.values()];
-  if (architecture.ceiling === 'open_truss' && !acc.volumes.some((v) => v.kind === 'open_truss')) {
+  if (
+    profiles.ceiling?.open &&
+    profiles.truss &&
+    !acc.volumes.some((v) => v.kind === 'open_truss')
+  ) {
     acc.volumes.push({
       kind: 'open_truss',
       id: `${room.name}_truss`,
-      style: catalog.style(dna.arch).truss,
+      profile: profiles.truss,
       axis: room.to[0] - room.from[0] >= room.to[2] - room.from[2] ? 'x' : 'z',
     });
   }
@@ -707,6 +758,7 @@ export const lowerInteriorRoomOp = (
       kind: room.kind,
       style_dna: dna,
       architecture,
+      profiles,
       bounds_from: room.from,
       bounds_to: room.to,
       openings: roomOpenings,

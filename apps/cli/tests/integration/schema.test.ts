@@ -86,7 +86,8 @@ void (async () => {
     assert.ok(Buffer.byteLength(card, 'utf8') <= 12000);
     for (const decl of language.declarations.filter((d) => d.kinds.includes(unit.id))) {
       const section = card.split(decl.id + ' — ' + decl.doc + '\n')[1]!.split('\n\n')[0]!;
-      const shown = [...section.matchAll(/^  [^:]+: (.+)$/gmu)].flatMap((m) => m[1]!.split(', '));
+      const fieldLine = unit.id === 'module' ? /^  (.+)$/gmu : /^  [^:]+: (.+)$/gmu;
+      const shown = [...section.matchAll(fieldLine)].flatMap((m) => m[1]!.split(', '));
       const fields = Object.entries(decl.fields).map(([id, field]) =>
         field.optional ? id + '?' : id,
       );

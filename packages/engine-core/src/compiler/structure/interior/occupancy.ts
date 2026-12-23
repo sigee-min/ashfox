@@ -74,7 +74,7 @@ export const resolvePartitionSpan = (
 export const resolveLocalPartition = (
   room: Pick<InteriorRoomInput, 'bounds_from' | 'bounds_to'>,
   ast: Extract<InteriorVolumeAst, { kind: 'partition' }>,
-): PartitionVolumeSpec => {
+): Omit<PartitionVolumeSpec, 'profile'> & { readonly style: string } => {
   const [u, f] = ast.axis === 'x' ? ([0, 2] as const) : ([2, 0] as const);
   const resolved = {
     ...ast,
@@ -223,28 +223,16 @@ const collectStairClearZones = (
   return out;
 };
 
-const addPartitionCells = (
-  room: InteriorRoomInput,
-  vol: PartitionVolumeSpec,
-  b: InteriorBounds,
-  cells: Set<number>,
-  solids: OccupiedMap,
-): void => {
-  const span = resolvePartitionSpan(room, vol);
-  if (!span) return;
-  const top =
-    vol.style === 'booth'
-      ? b.floorY + 18 / SUBVOXEL_UNITS_PER_BLOCK
-      : vol.style === 'screen'
-        ? b.floorY + 24 / SUBVOXEL_UNITS_PER_BLOCK
-        : b.ceilY;
-  for (let u = span[0]; u <= span[1]; u += 1) {
-    if (u >= vol.doorway_at && u < vol.doorway_at + vol.doorway_width) continue;
-    if (vol.style === 'colonnade' && (u - vol.span_from) % 2 !== 0) continue;
-    const k = vol.axis === 'x' ? packCellKey(u, vol.at_pos) : packCellKey(vol.at_pos, u);
-    cells.add(k);
-    addOccupied(solids, k, b.floorY, top);
+/** Block columns a partition stands in, read from the boxes its profile emitted. */
+const partitionColumns = (boxes: readonly SubVoxelBoxIR[]): ReadonlySet<number> => {
+  const cells = new Set<number>();
+  for (const box of boxes) {
+    if (box.fixture !== 'divider') continue;
+    const [x0, z0, x1, z1] = boxCellRange16(box);
+    for (let z = z0; z <= z1; z += 1)
+      for (let x = x0; x <= x1; x += 1) cells.add(packCellKey(x, z));
   }
+  return cells;
 };
 
 const addSolidBoxes = (boxes: readonly SubVoxelBoxIR[], solids: OccupiedMap): void => {
@@ -331,12 +319,9 @@ export const resolveStructuralOccupancy = (
     ...(shape ? { shape } : {}),
   };
   const stairs = collectStairMasks(room, bounds);
-  const partitionCells = new Set<number>();
+  const partitionCells = partitionColumns(volumeBoxes);
   const solids: OccupiedMap = new Map();
   const doorClear = collectDoorClearZones(room.openings);
-  for (const vol of room.volumes) {
-    if (vol.kind === 'partition') addPartitionCells(room, vol, bounds, partitionCells, solids);
-  }
   for (const st of room.stairs ?? []) {
     for (const [x, y, z] of st.railCells ?? []) {
       if (y !== bounds.floorY || !isInsideBounds(bounds, x, z)) continue;

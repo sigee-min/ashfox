@@ -1,4 +1,3 @@
-import { interiorKinds } from '../../../../library/sdk/language/interior';
 import { WORLD_DISTRICTS, YARD_KITS } from '../../../../library/sdk/language/world';
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
 import { assetQuery, tagQueryFields } from '../program/syntax/tagQuery';
@@ -19,13 +18,8 @@ import {
   rec,
   req,
 } from '../program/syntax/schemaDsl';
-import {
-  BASEBOARD_STYLES,
-  CEILING_STYLES,
-  FLOOR_PATTERN_STYLES,
-  MOLDING_STYLES,
-  WAINSCOT_STYLES,
-} from './interiorDef';
+import { surface } from '../world/surfaceSchema';
+import { PROFILE_LAYERS, PROFILE_ROLES, SURFACE_SLOTS, HANGING_FORMS } from './interiorDef';
 
 export const MAX_WALL_GAP = 2;
 
@@ -42,6 +36,13 @@ const selection = {
 } as const;
 
 export const roomSchemas = {
+  support_rule: modSchema('support_rule', 'Overhang limit', 'contact = stone; reach = 5;', {
+    contact: {
+      ...surface.fields.contact,
+      doc: 'Contact material the limit applies to; unset applies to every other block.',
+    },
+    reach: req(num(0, 32), 'Blocks a block may stand out sideways from what carries it.'),
+  }),
   structure_style: modSchema(
     'structure_style',
     'Design defaults',
@@ -54,16 +55,15 @@ export const roomSchemas = {
       mood: tile('Default mood record.'),
       organic: req(T_RATIO, 'Construction variation.'),
       furnishings: req(rec('furniture_palette'), 'Surface roles.'),
-      floor_pattern: mechanism(FLOOR_PATTERN_STYLES, 'Floor layout.'),
-      baseboard: mechanism(BASEBOARD_STYLES, 'Wall base.'),
-      wainscot: mechanism(WAINSCOT_STYLES, 'Lower wall panels.'),
-      molding: mechanism(MOLDING_STYLES, 'Upper wall finish.'),
-      ceiling: mechanism(CEILING_STYLES, 'Ceiling layout.'),
-      truss: mechanism(interiorKinds.truss, 'Roof support.'),
+      floor_pattern: tile('Floor profile.'),
+      baseboard: tile('Wall base profile, or none.'),
+      wainscot: tile('Lower wall profile, or none.'),
+      molding: tile('Upper wall profile, or none.'),
+      ceiling: tile('Ceiling profile, or none.'),
+      truss: tile('Roof support profile.'),
       bellows_tile: opt(T_TAG, 'Bellows cap material.'),
       timber: tile('Structural material.'),
       sliding_doors: flag('Slide door panels along the opening.'),
-      lit_coffers: flag('Illuminate ceiling recesses.'),
       strip_light_color: opt(T_COLOR, 'Default strip color.'),
       primary_floor: tile('Primary floor.'),
       alternate_floor: tile('Alternate floor.'),
@@ -71,6 +71,57 @@ export const roomSchemas = {
       wall_tile: tile('Wall tile.'),
       plinth_tile: tile('Plinth tile.'),
       ceiling_tile: tile('Ceiling tile.'),
+    },
+  ),
+  profile_part: modSchema(
+    'profile_part',
+    'Profile box',
+    'u = (0,16); y = (0,2); v = (0,1); tile = edge;',
+    {
+      u: def(T_VEC2, [0, 0] as const, 'Ends along the run, in 1/16 block from u_at.'),
+      y: def(T_VEC2, [0, 0] as const, 'Bottom and top, in 1/16 block from y_at.'),
+      v: def(T_VEC2, [0, 0] as const, 'Ends across the run, in 1/16 block from v_at.'),
+      u_at: def(T_VEC2, [0, 0] as const, 'Fraction of the frame length each u end starts at.'),
+      y_at: def(T_VEC2, [0, 0] as const, 'Fraction of the frame height each y end starts at.'),
+      v_at: def(T_VEC2, [0, 0] as const, 'Fraction of the frame width each v end starts at.'),
+      tile: req(enm(SURFACE_SLOTS), 'Surface role of the room style.'),
+      odd_tile: opt(enm(SURFACE_SLOTS), 'Surface role on every second cell.'),
+      tint: opt(T_COLOR, 'Fixed tint.'),
+      odd_tint: opt(T_COLOR, 'Tint on every second cell.'),
+      glow: flag('Emit light in the strip color of the room.'),
+      lit: flag('Draw only when the room has a strip light color.'),
+      layer: choice(['opaque', 'emissive', 'translucent', 'cutout'], 'Render pass.'),
+      every: def(T_VEC2, [0, 0] as const, 'Repeat period along u and v; 0 places once.'),
+      start: def(T_VEC2, [0, 0] as const, 'First repeat position along u and v.'),
+      rise: def(num(-96, 96), 0, 'Stepped climb across v; negative climbs from the far end.'),
+      variant: opt({ ...num(0, 7), integer: true }, 'Cell variant that draws this box; all.'),
+      min: def(T_VEC3, [0, 0, 0] as const, 'Smallest frame length, height and width.'),
+      role: choice(PROFILE_ROLES, 'Collision and clearance role.'),
+      shade: flag('Take contact shading.'),
+      flat: flag('Draw only the top and bottom faces of a thin box.'),
+    },
+  ),
+  interior_profile: modSchema(
+    'interior_profile',
+    'Interior profile',
+    'layer = baseboard; parts = [{u_at = (0,1); y = (0,2); v = (0,1); tile = edge;}];',
+    {
+      layer: req(enm(PROFILE_LAYERS), 'Layer this profile can fill.'),
+      parts: def(lst(rec('profile_part'), 64), [] as const, 'Boxes in the frame of the layer.'),
+      corners: def(lst(rec('profile_part'), 8), [] as const, 'Boxes at each room corner.'),
+      shallow: def(
+        lst(rec('profile_part'), 16),
+        [] as const,
+        'Alcove boxes where the wall is too thin to carve.',
+      ),
+      depth: opt(T_VEC2, 'Depth range of a shallow alcove.'),
+      sill: def(num(0, 32), 0, 'Default lift of a shallow alcove.'),
+      form: opt(enm(HANGING_FORMS), 'Hanging geometry of a drapery.'),
+      accent: opt(enm(SURFACE_SLOTS), 'Second surface role of a drapery.'),
+      surface: opt(enm(SURFACE_SLOTS), 'Surface role of a drapery.'),
+      open: flag('The ceiling shows the slab above and the truss of the style.'),
+      block: opt(T_TAG, 'Block default role for block exports.'),
+      audio: opt(rec('vignette_audio'), 'Sound at the profile.'),
     },
   ),
   vignette_audio: modSchema(
@@ -230,10 +281,10 @@ export const roomSchemas = {
     floor: opt(T_TAG, 'Floor surface tag.'),
     wall: opt(T_TAG, 'Wall surface tag.'),
     wainscot: optFlag('Enable wall panels.'),
-    floor_pattern: choice(FLOOR_PATTERN_STYLES, 'Floor layout.'),
-    ceiling: choice(CEILING_STYLES, 'Ceiling construction.'),
-    baseboard: choice(BASEBOARD_STYLES, 'Base molding.'),
-    molding: choice(MOLDING_STYLES, 'Crown molding.'),
+    floor_pattern: opt(T_TAG, 'Floor profile.'),
+    ceiling: opt(T_TAG, 'Ceiling profile.'),
+    baseboard: opt(T_TAG, 'Base profile.'),
+    molding: opt(T_TAG, 'Crown profile.'),
     opening_style: opt(T_TAG, 'Local opening_style record.'),
     wall_decor: opt(T_TAG, 'Local wall_decor record.'),
   }),

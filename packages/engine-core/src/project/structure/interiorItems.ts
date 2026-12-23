@@ -22,7 +22,6 @@ import {
 } from './grammar';
 import {
   DRAPERY_TARGETS,
-  FLOOR_PATTERN_STYLES,
   type InteriorDraperyAst,
   type InteriorDraperyTarget,
   type InteriorGroupAst,
@@ -51,11 +50,7 @@ const fields = {
     [],
     ['on', 'depth', 'y_offset', 'railing', 'stair_at', 'support_pillars'],
   ),
-  truss: blockSchema(
-    'truss',
-    [],
-    ['style', 'axis', 'bay_spacing', 'ridge_height', 'chord_thickness_16'],
-  ),
+  truss: blockSchema('truss', [], ['style', 'axis', 'bay_spacing']),
   partition: blockSchema(
     'partition',
     [],
@@ -79,15 +74,11 @@ const failKind = createDomainFail('structure.syntax', 'structure', (detail) => {
   });
 });
 
-const choice = <K extends keyof typeof interiorKinds>(entry: AttrEntry, file: string, key: K) =>
-  enumField<(typeof interiorKinds)[K][number]>(
-    asStr(file, entry.span, entry, key),
-    interiorKinds[key],
-    file,
-    entry.span,
-    key,
-    failKind,
-  );
+/** A pack profile name; the catalog resolves it when the room compiles. */
+const named = (entry: AttrEntry | undefined, file: string, span: SourceSpan, key: string) => {
+  if (!entry) return failAst(file, span, key + ' = <profile>', 'none');
+  return asStr(file, entry.span, entry, key);
+};
 const readScaled16 = (
   blocks: AttrEntry | undefined,
   file: string,
@@ -100,8 +91,7 @@ export const parseAlcove = (
   file: string,
   seq: { count: number },
 ): Extract<InteriorVolumeAst, { kind: 'alcove' }> => {
-  if (stmt.kind === 'bare')
-    return { kind: 'alcove', id: nextId(seq, 'alcove', null), alcove_kind: 'tokonoma' };
+  if (stmt.kind === 'bare') return failAst(file, stmt.span, 'alcove { kind = ... }', 'alcove');
   const attrs = attributes(stmt.block, file, fields.alcove);
   const size = attrs.size;
   const dimensions = size?.value;
@@ -117,7 +107,8 @@ export const parseAlcove = (
   return {
     kind: 'alcove',
     id: nextId(seq, 'alcove', stmt.name),
-    alcove_kind: attrs.kind ? choice(attrs.kind, file, 'alcove') : 'fireplace',
+    source: { file, span: stmt.span },
+    alcove_kind: named(attrs.kind, file, stmt.span, 'kind'),
     ...(attrs.wall ? { wall: asFacing(file, stmt.span, attrs.wall) } : {}),
     ...(attrs.at ? { at_u: asInt(file, stmt.span, attrs.at, 'at') } : {}),
     ...(pair ? { width_b: pair[0], height_b: pair[1] } : {}),
@@ -184,27 +175,20 @@ export const parsePlatformOrSunken = (
 ): InteriorVolumeAst => {
   const kind = stmt.blockKind as 'platform' | 'sunken';
   const { attrs, nested } = splitInteriorBlock(stmt.block, file, fields.platform);
-  const floorPattern = attrs.floor_pattern
-    ? enumField(
-        asStr(file, stmt.span, attrs.floor_pattern, 'floor_pattern'),
-        FLOOR_PATTERN_STYLES,
-        file,
-        attrs.floor_pattern.span,
-        'floor_pattern',
-        failAst,
-      )
-    : undefined;
   return {
     kind,
     id: nextId(seq, kind, stmt.name),
+    source: { file, span: stmt.span },
     ...(attrs.on ? { on: asAnchor(file, stmt.span, attrs.on) } : {}),
     ...(attrs.from ? { from: asIntVec2(file, stmt.span, attrs.from, 'from') } : {}),
     ...(attrs.size ? { size: asIntVec2(file, stmt.span, attrs.size, 'size') } : {}),
     height_16: parseHeight16(kind, attrs, file, stmt.span),
     ...(attrs.step_facing ? { step_facing: asFacing(file, stmt.span, attrs.step_facing) } : {}),
-    ...(floorPattern ? { floor_pattern: floorPattern } : {}),
-    ...pickOptStrs(file, stmt.span, attrs, [['trim_tile', 'trim_tile']]),
-    ...(attrs.railing ? { railStyle: choice(attrs.railing, file, 'railing') } : {}),
+    ...pickOptStrs(file, stmt.span, attrs, [
+      ['floor_pattern', 'floor_pattern'],
+      ['trim_tile', 'trim_tile'],
+    ]),
+    ...(attrs.railing ? { railStyle: named(attrs.railing, file, stmt.span, 'railing') } : {}),
     nested: nested.map((n) => parseSubItem(n, file, seq)),
   };
 };
@@ -218,10 +202,11 @@ export const parseMezzanine = (
   return {
     kind: 'mezzanine',
     id: nextId(seq, 'mezzanine', stmt.name),
+    source: { file, span: stmt.span },
     on: asFacing(file, stmt.span, attrs.on),
     depth: attrs.depth ? asInt(file, stmt.span, attrs.depth, 'depth') : 3,
     ...(attrs.y_offset ? { y_offset_b: asInt(file, stmt.span, attrs.y_offset, 'y_offset') } : {}),
-    railStyle: attrs.railing ? choice(attrs.railing, file, 'railing') : 'timber',
+    railStyle: named(attrs.railing, file, stmt.span, 'railing'),
     ...(attrs.stair_at ? { stair_at: asIntVec2(file, stmt.span, attrs.stair_at, 'stair_at') } : {}),
     ...(attrs.support_pillars
       ? { support_pillars: asBool(file, stmt.span, attrs.support_pillars, 'support_pillars') }
@@ -239,25 +224,14 @@ export const parseOpenTruss = (
   const axis = (attrs.axis?.value ?? 'x') as 'x' | 'z';
   if (axis !== 'x' && axis !== 'z')
     failAst(file, stmt.span, 'axis = x|z', String(axis), ['x', 'z']);
-  const ridge16 = readScaled16(attrs.ridge_height, file, stmt.span, 'ridge_height');
   return {
     kind: 'open_truss',
     id: nextId(seq, 'truss', stmt.name),
-    style: attrs.style ? choice(attrs.style, file, 'truss') : 'a_frame',
+    source: { file, span: stmt.span },
+    ...(attrs.style ? { style: named(attrs.style, file, stmt.span, 'style') } : {}),
     axis,
     ...(attrs.bay_spacing
       ? { bay_spacing_b: asInt(file, stmt.span, attrs.bay_spacing, 'bay_spacing') }
-      : {}),
-    ...(ridge16 !== undefined ? { ridge_height_16: ridge16 } : {}),
-    ...(attrs.chord_thickness_16
-      ? {
-          chord_thickness_16: asNum(
-            file,
-            stmt.span,
-            attrs.chord_thickness_16,
-            'chord_thickness_16',
-          ),
-        }
       : {}),
   };
 };
@@ -337,7 +311,8 @@ export const parsePartition = (
   return {
     kind: 'partition',
     id: nextId(seq, 'partition', stmt.name),
-    style: attrs.style ? choice(attrs.style, file, 'partition') : 'colonnade',
+    source: { file, span: stmt.span },
+    style: named(attrs.style, file, stmt.span, 'style'),
     axis,
     ...readPartitionBounds(attrs, file, stmt.span),
     ...(attrs.doorway_at
@@ -367,8 +342,6 @@ export const parseGroupBlock = (
 
 export const MAX_DRAPERY_PANELS = 32;
 export const MAX_DRAPERY_PLEATS = 64;
-export const PLEATED_DRAPERY_KINDS: ReadonlySet<string> = new Set(['curtains']);
-
 const readDraperyInt = (
   entry: AttrEntry | undefined,
   file: string,
@@ -380,19 +353,6 @@ const readDraperyInt = (
   const v = asInt(file, span, entry, name);
   if (v < 1 || v > max) failAst(file, entry.span, `${name} within 1..${max}`, `${v}`);
   return v;
-};
-
-const readDraperyPleats = (
-  entry: AttrEntry | undefined,
-  kind: string,
-  file: string,
-  span: SourceSpan,
-): number | undefined => {
-  if (!entry) return undefined;
-  if (!PLEATED_DRAPERY_KINDS.has(kind)) {
-    failAst(file, entry.span, 'pleats on drapery curtains only', `${kind}.pleats`);
-  }
-  return readDraperyInt(entry, file, span, 'pleats', MAX_DRAPERY_PLEATS);
 };
 
 const readDraperyVec = (
@@ -430,18 +390,10 @@ export const parseDrapery = (
 ): InteriorDraperyAst => {
   if (!stmt.name) return failAst(file, stmt.span, 'drapery <kind> { ... }', 'drapery');
   const attrs = attributes(stmt.block, file, fields.drapery);
-  const kind = enumField(
-    stmt.name,
-    interiorKinds.drapery,
-    file,
-    stmt.span,
-    'drapery kind',
-    failKind,
-  );
   const sagVal = readDraperySag(attrs.sag, file, stmt.span);
   const from16 = readDraperyVec(attrs.from, file, stmt.span, 'from');
   const to16 = readDraperyVec(attrs.to, file, stmt.span, 'to');
-  const pleats = readDraperyPleats(attrs.pleats, kind, file, stmt.span);
+  const pleats = readDraperyInt(attrs.pleats, file, stmt.span, 'pleats', MAX_DRAPERY_PLEATS);
   const splitPanels = readDraperyInt(
     attrs.split_panels,
     file,
@@ -461,7 +413,8 @@ export const parseDrapery = (
     : 'windows';
   return {
     id: nextId(seq, 'drape', null),
-    kind,
+    kind: stmt.name,
+    source: { file, span: stmt.span },
     on_target,
     ...(from16 ? { from_16: from16 } : {}),
     ...(to16 ? { to_16: to16 } : {}),

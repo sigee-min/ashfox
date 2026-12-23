@@ -1,0 +1,244 @@
+ashfox 1 module interior_shell {
+  export design plank : interior_profile {
+    layer = floor_pattern;
+    parts = [
+      {u = (0.15, 15.85); y = (0, 0.35); v = (0.15, 5.1); tile = primary; odd_tile = alternate;},
+      {u = (0.15, 15.85); y = (0, 0.35); v = (10.8, 15.85); tile = alternate; odd_tile = primary;},
+      {u = (0.15, 3.85); y = (0, 0.35); v = (5.4, 10.5); tile = alternate; odd_tile = primary; variant = 0;},
+      {u = (4.15, 15.85); y = (0, 0.35); v = (5.4, 10.5); tile = primary; odd_tile = alternate; variant = 0;},
+      {u = (0.15, 7.85); y = (0, 0.35); v = (5.4, 10.5); tile = alternate; odd_tile = primary; variant = 1;},
+      {u = (8.15, 15.85); y = (0, 0.35); v = (5.4, 10.5); tile = primary; odd_tile = alternate; variant = 1;},
+      {u = (0.15, 11.85); y = (0, 0.35); v = (5.4, 10.5); tile = alternate; odd_tile = primary; variant = 2;},
+      {u = (12.15, 15.85); y = (0, 0.35); v = (5.4, 10.5); tile = primary; odd_tile = alternate; variant = 2;}
+    ];
+  }
+  export design herringbone : interior_profile {
+    layer = floor_pattern;
+    parts = [
+      {u = (0.15, 10.5); y = (0, 0.35); v = (0.15, 5.2); tile = primary; odd_tile = alternate; flat = true;},
+      {u = (10.8, 15.85); y = (0, 0.35); v = (0.15, 10.5); tile = alternate; odd_tile = primary; flat = true;},
+      {u = (0.15, 5.2); y = (0, 0.35); v = (5.5, 15.85); tile = alternate; odd_tile = primary; flat = true;},
+      {u = (5.5, 15.85); y = (0, 0.35); v = (10.8, 15.85); tile = primary; odd_tile = alternate; flat = true;}
+    ];
+  }
+  export design flagstone : interior_profile {
+    layer = floor_pattern;
+    parts = [
+      {u = (0.25, 6.75); y = (0, 0.38); v = (0.25, 6.75); tile = primary; variant = 0;},
+      {u = (7.25, 15.75); y = (0, 0.32); v = (0.25, 10.5); tile = plinth; variant = 0;},
+      {u = (0.25, 6.75); y = (0, 0.34); v = (7.25, 15.75); tile = plinth; variant = 0;},
+      {u = (7.25, 15.75); y = (0, 0.38); v = (11, 15.75); tile = primary; variant = 0;},
+      {u = (0.25, 8.25); y = (0, 0.38); v = (0.25, 9.25); tile = primary; variant = 1;},
+      {u = (8.75, 15.75); y = (0, 0.32); v = (0.25, 10.5); tile = plinth; variant = 1;},
+      {u = (0.25, 8.25); y = (0, 0.34); v = (9.75, 15.75); tile = plinth; variant = 1;},
+      {u = (8.75, 15.75); y = (0, 0.38); v = (11, 15.75); tile = primary; variant = 1;},
+      {u = (0.25, 9.25); y = (0, 0.38); v = (0.25, 6.75); tile = primary; variant = 2;},
+      {u = (9.75, 15.75); y = (0, 0.32); v = (0.25, 10.5); tile = plinth; variant = 2;},
+      {u = (0.25, 9.25); y = (0, 0.34); v = (7.25, 15.75); tile = plinth; variant = 2;},
+      {u = (9.75, 15.75); y = (0, 0.38); v = (11, 15.75); tile = primary; variant = 2;}
+    ];
+  }
+  export design tile : interior_profile {
+    layer = floor_pattern;
+    parts = [
+      {u = (0.25, 7.75); y = (0, 0.35); v = (0.25, 7.75); tile = primary; odd_tile = alternate;},
+      {u = (8.25, 15.75); y = (0, 0.35); v = (0.25, 7.75); tile = alternate; odd_tile = primary;},
+      {u = (0.25, 7.75); y = (0, 0.35); v = (8.25, 15.75); tile = alternate; odd_tile = primary;},
+      {u = (8.25, 15.75); y = (0, 0.35); v = (8.25, 15.75); tile = primary; odd_tile = alternate;}
+    ];
+  }
+  export design stone_slab : interior_profile {
+    layer = floor_pattern;
+    parts = [
+      {u = (0.2, 15.8); y = (-0.5, 0.25); v = (0.2, 15.8); tile = primary;}
+    ];
+  }
+  export design tatami : interior_profile {
+    layer = floor_pattern;
+    parts = [
+      {u = (0.5, 15.5); y = (0, 1); v = (0.5, 15.5); tile = primary; tint = #cfd69c; odd_tint = #c6ce92;},
+      {u = (0, 16); y = (0, 0.8); v = (0, 0.5); tile = edge;}
+    ];
+  }
+  export design grate : interior_profile {
+    layer = floor_pattern;
+    parts = [
+      {u = (0, 16); y = (-1, -0.2); v = (0, 16); tile = alternate;},
+      {u = (2, 4); y = (-0.2, 0.5); v = (0, 16); tile = primary; role = grate;},
+      {u = (10, 12); y = (-0.2, 0.5); v = (0, 16); tile = primary; role = grate;}
+    ];
+  }
+  export design trim : interior_profile {
+    layer = baseboard;
+    parts = [
+      {u = (0, 16); y = (0, 2); v = (0, 1.25); tile = edge; shade = true;}
+    ];
+    corners = [
+      {u = (0, 2); y = (0, 2.8); v = (0, 2); tile = edge; shade = true;},
+      {u = (0, 1.5); y = (2, -0.5); y_at = (0, 1); v = (0, 1.5); tile = edge; min = (0, 32, 0); shade = true;},
+      {u = (0, 1.85); y = (-3, -0.5); y_at = (1, 1); v = (0, 1.85); tile = edge; min = (0, 32, 0); shade = true;}
+    ];
+  }
+  export design stone_plinth : interior_profile {
+    layer = baseboard;
+    parts = [
+      {u = (0, 16); y = (0, 4); v = (0, 2); tile = plinth; shade = true;}
+    ];
+    corners = [
+      {u = (0, 2); y = (0, 4.8); v = (0, 2); tile = plinth; shade = true;},
+      {u = (0, 1.5); y = (4, -0.5); y_at = (0, 1); v = (0, 1.5); tile = edge; min = (0, 32, 0); shade = true;},
+      {u = (0, 1.85); y = (-3, -0.5); y_at = (1, 1); v = (0, 1.85); tile = edge; min = (0, 32, 0); shade = true;}
+    ];
+  }
+  export design led_strip : interior_profile {
+    layer = baseboard;
+    parts = [
+      {u = (0, 16); y = (0, 1.5); v = (0, 1.25); tile = pane; glow = true; layer = emissive; shade = true;}
+    ];
+    corners = [
+      {u = (0, 2); y = (0, 2.8); v = (0, 2); tile = edge; shade = true;},
+      {u = (0, 1.5); y = (1.5, -0.5); y_at = (0, 1); v = (0, 1.5); tile = edge; min = (0, 32, 0); shade = true;},
+      {u = (0, 1.85); y = (-3, -0.5); y_at = (1, 1); v = (0, 1.85); tile = edge; min = (0, 32, 0); shade = true;}
+    ];
+  }
+  export design paneled : interior_profile {
+    layer = wainscot;
+    parts = [
+      {u = (0, 16); y = (0, 1.5); v = (0, 1.5); tile = edge; shade = true;},
+      {u = (1, 15); y = (1.5, 12.5); v = (0, 1); tile = wall; shade = true;},
+      {u = (0, 16); y = (12.5, 14.5); v = (0, 2); tile = edge; shade = true;}
+    ];
+  }
+  export design stone_dado : interior_profile {
+    layer = wainscot;
+    parts = [
+      {u = (0, 16); y = (0, 1.5); v = (0, 1.5); tile = edge; shade = true;},
+      {u = (1, 15); y = (1.5, 10.5); v = (0, 1); tile = plinth; shade = true;},
+      {u = (0, 16); y = (10.5, 12.5); v = (0, 2); tile = edge; shade = true;}
+    ];
+  }
+  export design shoji_lattice : interior_profile {
+    layer = wainscot;
+    parts = [
+      {u = (0, 16); y = (0, -3); y_at = (0, 1); v = (0, 0.6); tile = wall; tint = #f6eedc; layer = translucent; shade = true;},
+      {u = (0, 1.5); y = (0, -3); y_at = (0, 1); v = (0, 1.4); tile = edge; shade = true;},
+      {u = (0, 16); y = (13, 14.5); v = (0, 1.4); tile = edge; shade = true;}
+    ];
+  }
+  export design tech_ribbed : interior_profile {
+    layer = wainscot;
+    parts = [
+      {u = (1, 3); y = (0, -3); y_at = (0, 1); v = (0, 1.5); tile = primary; shade = true;},
+      {u = (9, 11); y = (0, -3); y_at = (0, 1); v = (0, 1.5); tile = primary; shade = true;},
+      {u = (0, 16); y = (14, 15.5); v = (0, 1.8); tile = edge; shade = true;}
+    ];
+  }
+  export design timber_cornice : interior_profile {
+    layer = molding;
+    parts = [
+      {u = (0, 16); y = (-2.5, 0); y_at = (1, 1); v = (0, 2); tile = edge;}
+    ];
+  }
+  export design stone_cornice : interior_profile {
+    layer = molding;
+    parts = [
+      {u = (0, 16); y = (-2.5, 0); y_at = (1, 1); v = (0, 2); tile = plinth;}
+    ];
+  }
+  export design strip_light : interior_profile {
+    layer = molding;
+    parts = [
+      {u = (0, 16); y = (-2.5, 0); y_at = (1, 1); v = (0, 2); tile = pane; glow = true; layer = emissive;}
+    ];
+  }
+  export design beamed : interior_profile {
+    layer = ceiling;
+    parts = [
+      {u = (0, 0); u_at = (0, 1); y = (-0.5, 0); y_at = (1, 1); v = (0, 0); v_at = (0, 1); tile = ceiling; role = overhead; shade = true;},
+      {u = (-2, 2); y = (-2.5, -0.5); y_at = (1, 1); v = (0, 0); v_at = (0, 1); tile = edge; every = (32, 0); start = (16, 0); shade = true;},
+      {u = (-1.4, 1.4); y = (-3.2, -2.5); y_at = (1, 1); v = (0, 0); v_at = (0, 1); tile = alternate; every = (32, 0); start = (16, 0); shade = true;},
+      {u = (-2, 2); y = (-4.5, -2.5); y_at = (1, 1); v = (0, 0); v_at = (0, 1); tile = edge; every = (32, 0); start = (16, 0); min = (0, 48, 0); shade = true;},
+      {u = (-1.4, 1.4); y = (-5.2, -4.5); y_at = (1, 1); v = (0, 0); v_at = (0, 1); tile = alternate; every = (32, 0); start = (16, 0); min = (0, 48, 0); shade = true;},
+      {u = (0, 0); u_at = (0, 1); y = (-2.6, -0.5); y_at = (1, 1); v = (-1.2, 1.2); tile = edge; every = (0, 48); start = (0, 16); shade = true;},
+      {u = (-1.4, 1.4); y = (-7.1, -4.5); y_at = (1, 1); v = (0, 3.2); v_at = (0, 0); tile = edge; every = (32, 0); start = (16, 0); min = (0, 48, 0); shade = true;},
+      {u = (-1.1, 1.1); y = (-9.9, -7.1); y_at = (1, 1); v = (0, 1.8); v_at = (0, 0); tile = edge; every = (32, 0); start = (16, 0); min = (0, 48, 0); shade = true;},
+      {u = (-1, 1); y = (4, -9.9); y_at = (0, 1); v = (0, 1.1); v_at = (0, 0); tile = edge; every = (32, 0); start = (16, 0); min = (0, 48, 0); role = trim; shade = true;},
+      {u = (-1.4, 1.4); y = (-7.1, -4.5); y_at = (1, 1); v = (-3.2, 0); v_at = (1, 1); tile = edge; every = (32, 0); start = (16, 0); min = (0, 48, 0); shade = true;},
+      {u = (-1.1, 1.1); y = (-9.9, -7.1); y_at = (1, 1); v = (-1.8, 0); v_at = (1, 1); tile = edge; every = (32, 0); start = (16, 0); min = (0, 48, 0); shade = true;},
+      {u = (-1, 1); y = (4, -9.9); y_at = (0, 1); v = (-1.1, 0); v_at = (1, 1); tile = edge; every = (32, 0); start = (16, 0); min = (0, 48, 0); role = trim; shade = true;}
+    ];
+  }
+  export design coffered : interior_profile {
+    layer = ceiling;
+    parts = [
+      {u = (0, 0); u_at = (0, 1); y = (-0.5, 0); y_at = (1, 1); v = (0, 0); v_at = (0, 1); tile = ceiling; role = overhead;},
+      {u = (-2, 2); y = (-2.5, -0.5); y_at = (1, 1); v = (0, 0); v_at = (0, 1); tile = edge; every = (32, 0); start = (16, 0);},
+      {u = (-1.4, 1.4); y = (-3.2, -2.5); y_at = (1, 1); v = (0, 0); v_at = (0, 1); tile = alternate; every = (32, 0); start = (16, 0);},
+      {u = (-2, 2); y = (-4.5, -2.5); y_at = (1, 1); v = (0, 0); v_at = (0, 1); tile = edge; every = (32, 0); start = (16, 0); min = (0, 48, 0);},
+      {u = (-1.4, 1.4); y = (-5.2, -4.5); y_at = (1, 1); v = (0, 0); v_at = (0, 1); tile = alternate; every = (32, 0); start = (16, 0); min = (0, 48, 0);},
+      {u = (0, 0); u_at = (0, 1); y = (-2.6, -0.5); y_at = (1, 1); v = (-1.2, 1.2); tile = edge; every = (0, 48); start = (0, 16);},
+      {u = (4, -4); u_at = (0, 1); y = (-1.2, -0.5); y_at = (1, 1); v = (4, 5); v_at = (0, 0); tile = pane; glow = true; layer = emissive; lit = true;},
+      {u = (4, -4); u_at = (0, 1); y = (-1.2, -0.5); y_at = (1, 1); v = (-5, -4); v_at = (1, 1); tile = pane; glow = true; layer = emissive; lit = true;}
+    ];
+  }
+  export design vault : interior_profile {
+    layer = ceiling;
+    parts = [
+      {u = (0, 0); u_at = (0, 1); y = (-0.5, 0); y_at = (1, 1); v = (0, 0); v_at = (0, 1); tile = ceiling; role = overhead;},
+      {u = (0, 0); u_at = (0, 1); y = (-3, -0.5); y_at = (1, 1); v = (0, 8); tile = plinth;},
+      {u = (0, 0); u_at = (0, 1); y = (-3, -0.5); y_at = (1, 1); v = (-8, 0); v_at = (1, 1); tile = plinth;},
+      {u = (0, 0); u_at = (0, 1); y = (-6, -3); y_at = (1, 1); v = (0, 8); tile = plinth; min = (0, 48, 0);},
+      {u = (0, 0); u_at = (0, 1); y = (-6, -3); y_at = (1, 1); v = (-8, 0); v_at = (1, 1); tile = plinth; min = (0, 48, 0);},
+      {u = (0, 0); u_at = (0, 1); y = (-3, -0.5); y_at = (1, 1); v = (-1.5, 1.5); v_at = (0.5, 0.5); tile = plinth;},
+      {u = (-1.5, 1.5); y = (-2.8, -0.5); y_at = (1, 1); v = (0, 0); v_at = (0, 1); tile = plinth; every = (32, 0); start = (16, 0);},
+      {u = (-1.5, 1.5); y = (-5.2, -2.8); y_at = (1, 1); v = (0, 0); v_at = (0, 1); tile = plinth; every = (32, 0); start = (16, 0); min = (0, 48, 0);},
+      {u = (-1.2, 1.2); y = (-8.2, -5.2); y_at = (1, 1); v = (0, 2); tile = plinth; every = (32, 0); start = (16, 0); min = (0, 48, 0);},
+      {u = (-1.2, 1.2); y = (-8.2, -5.2); y_at = (1, 1); v = (-2, 0); v_at = (1, 1); tile = plinth; every = (32, 0); start = (16, 0); min = (0, 48, 0);}
+    ];
+  }
+  export design slatted : interior_profile {
+    layer = ceiling;
+    parts = [
+      {u = (0, 0); u_at = (0, 1); y = (-0.5, 0); y_at = (1, 1); v = (0, 0); v_at = (0, 1); tile = ceiling; role = overhead;},
+      {u = (0, 1.5); y = (-2, -0.5); y_at = (1, 1); v = (0, 0); v_at = (0, 1); tile = edge; every = (4, 0); start = (2, 0);},
+      {u = (0, 0); u_at = (0, 1); y = (-2.5, -1.8); y_at = (1, 1); v = (-1, 1); v_at = (0.5, 0.5); tile = edge;}
+    ];
+  }
+  export design open_truss : interior_profile {
+    layer = ceiling;
+    open = true;
+    parts = [
+      {u = (0, 0); u_at = (0, 1); y = (-3, 0); y_at = (1, 1); v = (0, 3); tile = edge; role = overhead;},
+      {u = (0, 0); u_at = (0, 1); y = (-3, 0); y_at = (1, 1); v = (-3, 0); v_at = (1, 1); tile = edge; role = overhead;},
+      {u = (0, 2.5); y = (-3, 0); y_at = (1, 1); v = (0, 0); v_at = (0, 1); tile = edge; role = overhead;},
+      {u = (-2.5, 0); u_at = (1, 1); y = (-3, 0); y_at = (1, 1); v = (0, 0); v_at = (0, 1); tile = edge; role = overhead;},
+      {u = (0.3, 2.7); y = (11, 13.4); y_at = (1, 1); v = (0, 0); v_at = (0.24, 0.76); tile = edge; every = (32, 0); start = (8, 0); min = (0, 0, 64); role = truss; shade = true;},
+      {u = (0.4, 2.6); y = (-1, 9); y_at = (1, 1); v = (0, 2.2); v_at = (0.28, 0.28); tile = edge; every = (32, 0); start = (8, 0); min = (0, 0, 80); role = truss; shade = true;},
+      {u = (0.4, 2.6); y = (-1, 9); y_at = (1, 1); v = (-2.2, 0); v_at = (0.72, 0.72); tile = edge; every = (32, 0); start = (8, 0); min = (0, 0, 80); role = truss; shade = true;},
+      {u = (0, 0); u_at = (0, 1); y = (9, 11.4); y_at = (1, 1); v = (-1.2, 1.2); v_at = (0.25, 0.25); tile = edge; min = (48, 0, 64); role = truss; shade = true;},
+      {u = (0, 0); u_at = (0, 1); y = (9, 11.4); y_at = (1, 1); v = (-1.2, 1.2); v_at = (0.75, 0.75); tile = edge; min = (48, 0, 64); role = truss; shade = true;},
+      {u = (0, 3); y = (-7, -4); y_at = (1, 1); v = (0, 4.5); v_at = (0, 0); tile = edge; every = (32, 0); start = (8, 0); min = (0, 44, 0); role = truss; shade = true;},
+      {u = (0.3, 2.7); y = (-11, -7); y_at = (1, 1); v = (0, 2.5); v_at = (0, 0); tile = edge; every = (32, 0); start = (8, 0); min = (0, 44, 0); role = truss; shade = true;},
+      {u = (0.5, 2.5); y = (-26, -11); y_at = (1, 1); v = (0, 1.4); v_at = (0, 0); tile = edge; every = (32, 0); start = (8, 0); min = (0, 44, 0); role = trim; shade = true;},
+      {u = (0, 3); y = (-7, -4); y_at = (1, 1); v = (-4.5, 0); v_at = (1, 1); tile = edge; every = (32, 0); start = (8, 0); min = (0, 44, 0); role = truss; shade = true;},
+      {u = (0.3, 2.7); y = (-11, -7); y_at = (1, 1); v = (-2.5, 0); v_at = (1, 1); tile = edge; every = (32, 0); start = (8, 0); min = (0, 44, 0); role = truss; shade = true;},
+      {u = (0.5, 2.5); y = (-26, -11); y_at = (1, 1); v = (-1.4, 0); v_at = (1, 1); tile = edge; every = (32, 0); start = (8, 0); min = (0, 44, 0); role = trim; shade = true;}
+    ];
+  }
+  export design a_frame : interior_profile {
+    layer = truss;
+    parts = [
+      {u = (0, 3); y = (-4, -1); y_at = (1, 1); v = (0, 0); v_at = (0, 1); tile = timber; every = (32, 0); start = (8, 0); shade = true;},
+      {u = (0, 3); y = (-4, -1); y_at = (1, 1); v = (0, 0); v_at = (0, 0.5); tile = timber; every = (32, 0); start = (8, 0); rise = 28; shade = true;},
+      {u = (0, 3); y = (-4, -1); y_at = (1, 1); v = (0, 0); v_at = (0.5, 1); tile = timber; every = (32, 0); start = (8, 0); rise = -28; shade = true;},
+      {u = (0, 3); y = (-1, 24); y_at = (1, 1); v = (-1.5, 1.5); v_at = (0.5, 0.5); tile = timber; every = (32, 0); start = (8, 0); shade = true;},
+      {u = (0, 0); u_at = (0, 1); y = (21, 24); y_at = (1, 1); v = (-2, 2); v_at = (0.5, 0.5); tile = timber; shade = true;}
+    ];
+  }
+  export design reach_other : support_rule { reach = 5; }
+  export design reach_stone : support_rule { contact = stone; reach = 5; }
+  export design reach_wood : support_rule { contact = wood; reach = 8; }
+  export design reach_metal : support_rule { contact = metal; reach = 8; }
+  export design reach_glass : support_rule { contact = glass; reach = 5; }
+  export design reach_foliage : support_rule { contact = foliage; reach = 8; }
+}

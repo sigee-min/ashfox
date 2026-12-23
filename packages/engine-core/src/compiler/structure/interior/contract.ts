@@ -9,28 +9,16 @@ import type {
   IntVec3,
 } from '../../../project/structure/contract';
 import {
-  CEILING_FINISHES,
-  type BaseboardStyle,
-  type CeilingFinish,
-  type CeilingStyle,
-  type FloorPatternStyle,
   type InteriorDraperyTarget,
   type InteriorPropAst,
-  type MoldingStyle,
   type MountSurface,
-  type WainscotStyle,
 } from '../../../project/structure/interiorDef';
+import type { RecordEntry } from '../../../project/stdlib/records';
+
+export type InteriorProfile = RecordEntry<'interior_profile'>['value'] & { readonly name: string };
 
 export type VolumeAnchor =
   'north' | 'south' | 'east' | 'west' | 'nw' | 'ne' | 'sw' | 'se' | 'center';
-
-export type RailingStyle = (typeof interiorKinds.railing)[number];
-
-export type TrussStyle = (typeof interiorKinds.truss)[number];
-
-export type AlcoveKind = (typeof interiorKinds.alcove)[number];
-
-export type PartitionStyle = (typeof interiorKinds.partition)[number];
 
 type PlatformEdgePlan = Readonly<{ step: CardinalFacing; rail: CardinalFacing }>;
 
@@ -43,9 +31,9 @@ export interface PlatformVolumeSpec {
   /** Signed height offset in 1/16 sub-voxels: +4..+8 for platform, -4..-8 for sunken. */
   readonly height_16: number;
   readonly edge_plan: PlatformEdgePlan;
-  readonly floor_pattern?: FloorPatternStyle;
+  readonly floor_pattern?: InteriorProfile;
   readonly trim_tile?: string;
-  readonly railing?: RailingStyle;
+  readonly railing?: InteriorProfile;
 }
 
 export interface MezzanineVolumeSpec {
@@ -54,7 +42,7 @@ export interface MezzanineVolumeSpec {
   readonly on: CardinalFacing;
   readonly depth: number;
   readonly y_offset_b?: number;
-  readonly railing: RailingStyle;
+  readonly railing?: InteriorProfile;
   readonly stair_at?: IntVec2;
   readonly support_pillars?: boolean;
 }
@@ -62,17 +50,15 @@ export interface MezzanineVolumeSpec {
 export interface OpenTrussVolumeSpec {
   readonly kind: 'open_truss';
   readonly id: string;
-  readonly style: TrussStyle;
+  readonly profile: InteriorProfile;
   readonly axis: 'x' | 'z';
   readonly bay_spacing_b?: number;
-  readonly ridge_height_16?: number;
-  readonly chord_thickness_16?: number;
 }
 
 export interface AlcoveVolumeSpec {
   readonly kind: 'alcove';
   readonly id: string;
-  readonly alcove_kind: AlcoveKind;
+  readonly profile: InteriorProfile;
   readonly wall: CardinalFacing;
   readonly at_u: number;
   readonly width_b: number;
@@ -84,7 +70,7 @@ export interface AlcoveVolumeSpec {
 export interface PartitionVolumeSpec {
   readonly kind: 'partition';
   readonly id: string;
-  readonly style: PartitionStyle;
+  readonly profile: InteriorProfile;
   readonly axis: 'x' | 'z';
   readonly at_pos: number;
   readonly span_from: number;
@@ -101,17 +87,7 @@ export type InteriorVolumeSpec =
   | AlcoveVolumeSpec
   | PartitionVolumeSpec;
 
-export {
-  CEILING_FINISHES,
-  type BaseboardStyle,
-  type CeilingFinish,
-  type CeilingStyle,
-  type FloorPatternStyle,
-  type InteriorDraperyTarget,
-  type MoldingStyle,
-  type MountSurface,
-  type WainscotStyle,
-};
+export { type InteriorDraperyTarget, type MountSurface };
 
 export const STATION_HOOK = 'station';
 
@@ -132,14 +108,13 @@ export interface StyleDna {
   readonly organic: number;
 }
 
-/** 5-layer interior shell spec: floor_pattern, baseboard, wainscot, molding, ceiling. */
+/** The profile name of each shell layer; `none` leaves the layer bare. */
 export interface InteriorArchitectureSpec {
-  readonly floor_pattern: FloorPatternStyle;
-  readonly baseboard: BaseboardStyle;
-  readonly wainscot: WainscotStyle;
-  readonly molding?: MoldingStyle;
-  readonly ceiling: CeilingStyle;
-  readonly ceiling_finish?: CeilingFinish;
+  readonly floor_pattern: string;
+  readonly baseboard: string;
+  readonly wainscot: string;
+  readonly molding: string;
+  readonly ceiling: string;
   readonly trim_tile?: string;
   readonly accent_color?: string;
   readonly strip_light_color?: string;
@@ -150,6 +125,14 @@ export interface PlayableCollider {
   readonly to: Vec3;
   readonly material: NonNullable<import('../../assets/contract').AssetProfile['contact']>;
 }
+
+/** The pack profiles the layers of a room resolve to. */
+export type ShellProfiles = Partial<
+  Record<
+    'floor_pattern' | 'baseboard' | 'wainscot' | 'molding' | 'ceiling' | 'truss',
+    InteriorProfile
+  >
+>;
 
 export interface InteriorPropSpec {
   readonly profile?: import('../../assets/contract').AssetProfile;
@@ -191,11 +174,9 @@ export interface InteriorStorySpec {
   readonly seed?: number;
 }
 
-export type InteriorDraperyKind = (typeof interiorKinds.drapery)[number];
-
 export interface InteriorDraperySpec {
   readonly id: string;
-  readonly kind: InteriorDraperyKind;
+  readonly profile: InteriorProfile;
   readonly on_target: InteriorDraperyTarget;
   readonly from_16: Vec3;
   readonly to_16: Vec3;
@@ -249,6 +230,7 @@ export interface InteriorRoomInput {
   readonly kind: string;
   readonly style_dna: StyleDna;
   readonly architecture: InteriorArchitectureSpec;
+  readonly profiles: ShellProfiles;
   readonly room_palette?: InteriorRoomPalette;
   readonly bounds_from: IntVec3;
   readonly bounds_to: IntVec3;
@@ -351,9 +333,6 @@ export interface InteriorSunShaftQuad {
   readonly floor_patch_center: Vec3;
 }
 
-export type InteriorAudioCueKind =
-  'fire_loop' | 'tech_hum' | 'clock_tick' | 'water_drip' | 'chime' | 'hearth_crackle';
-
 export type PlayableInteriorHook =
   | Readonly<{
       kind: 'sit';
@@ -420,20 +399,13 @@ export interface InteriorRoomPalette {
 }
 
 export interface InteriorAuditMetrics {
-  readonly volume_feature_count: number;
-  readonly shell_layer_count: number;
-  readonly light_fixture_count: number;
   readonly sunlit_opening_count: number;
-  readonly organic_calibration_delta: number;
   readonly clear_path_ratio: number;
   readonly min_headroom_b: number;
   readonly comfortable_headroom_ratio: number;
   readonly floating_block_count: number;
   readonly blocked_opening_count: number;
   readonly playable_hook_count: number;
-  readonly activity_completeness_ratio?: number;
-  readonly clutter_match_ratio?: number;
-  readonly finish_appropriate?: boolean;
 }
 
 export interface InteriorAuditGate {

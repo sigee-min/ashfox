@@ -4,52 +4,62 @@ import type { SourceSpan } from '../source/contract';
 import type { CardinalFacing } from './facings';
 type IntVec2 = readonly [number, number];
 
-export const BASEBOARD_STYLES = ['none', 'trim', 'stone_plinth', 'led_strip'] as const;
-export type BaseboardStyle = (typeof BASEBOARD_STYLES)[number];
-
-export const WAINSCOT_STYLES = [
-  'none',
-  'paneled',
-  'shoji_lattice',
-  'tech_ribbed',
-  'stone_dado',
-  'brick_dado',
+export const PROFILE_LAYERS = [
+  'floor_pattern',
+  'baseboard',
+  'wainscot',
+  'molding',
+  'ceiling',
+  'truss',
+  'partition',
+  'alcove',
+  'railing',
+  'drapery',
 ] as const;
-export type WainscotStyle = (typeof WAINSCOT_STYLES)[number];
+export type ProfileLayer = (typeof PROFILE_LAYERS)[number];
 
-export const CEILING_STYLES = [
-  'flat',
-  'beamed',
-  'coffered',
-  'vault',
-  'slatted',
-  'open_truss',
-] as const;
-export type CeilingStyle = (typeof CEILING_STYLES)[number];
-
-export const CEILING_FINISHES = ['full', 'exposed'] as const;
-export type CeilingFinish = (typeof CEILING_FINISHES)[number];
-
-export const FLOOR_PATTERN_STYLES = [
-  'plank',
-  'tatami',
+export const PROFILE_ROLES = [
+  'trim',
+  'overhead',
+  'truss',
   'grate',
-  'tile',
-  'stone_slab',
-  'herringbone',
-  'flagstone',
-  'packed_earth',
+  'divider',
+  'door',
+  'rail',
+  'inset',
+  'recess',
 ] as const;
-export type FloorPatternStyle = (typeof FLOOR_PATTERN_STYLES)[number];
 
-export const MOLDING_STYLES = [
-  'none',
-  'timber_cornice',
-  'stone_cornice',
-  'strip_light',
-  'neon_channel',
+export const SURFACE_SLOTS = [
+  'primary',
+  'alternate',
+  'edge',
+  'wall',
+  'plinth',
+  'ceiling',
+  'timber',
+  'metal',
+  'stone',
+  'fabric',
+  'highlight',
+  'trim',
+  'glazing',
+  'pane',
+  'foliage',
+  'pipe',
 ] as const;
-export type MoldingStyle = (typeof MOLDING_STYLES)[number];
+export type SurfaceSlot = (typeof SURFACE_SLOTS)[number];
+
+export const HANGING_FORMS = [
+  'curtain',
+  'slits',
+  'panel',
+  'pennant',
+  'strands',
+  'chain',
+  'cable',
+  'pipe',
+] as const;
 
 export const DRAPERY_TARGETS = ['windows', 'doors', 'ceiling_span', 'wall', 'shelf'] as const;
 export type InteriorDraperyTarget = (typeof DRAPERY_TARGETS)[number];
@@ -66,19 +76,21 @@ export interface InteriorDnaAst {
   readonly organic?: number;
 }
 
+type AstSource = { readonly file: string; readonly span: SourceSpan };
+
 export interface InteriorArchAst {
-  readonly floor_pattern?: FloorPatternStyle;
-  readonly baseboard?: BaseboardStyle;
-  readonly wainscot?: WainscotStyle;
-  readonly molding?: MoldingStyle;
-  readonly ceiling?: CeilingStyle;
-  readonly ceiling_finish?: CeilingFinish;
+  readonly source?: AstSource;
+  readonly floor_pattern?: string;
+  readonly baseboard?: string;
+  readonly wainscot?: string;
+  readonly molding?: string;
+  readonly ceiling?: string;
   readonly trim_tile?: string;
   readonly accent_color?: string;
   readonly strip_light_color?: string;
 }
 
-export type InteriorVolumeAst =
+export type InteriorVolumeAst = { readonly source?: AstSource } & (
   | Readonly<{
       kind: 'platform' | 'sunken';
       id: string;
@@ -87,9 +99,9 @@ export type InteriorVolumeAst =
       size?: IntVec2;
       height_16: number;
       step_facing?: CardinalFacing;
-      floor_pattern?: FloorPatternStyle;
+      floor_pattern?: string;
       trim_tile?: string;
-      railStyle?: (typeof interiorKinds.railing)[number];
+      railStyle?: string;
       nested: readonly InteriorSubItemAst[];
     }>
   | Readonly<{
@@ -98,7 +110,7 @@ export type InteriorVolumeAst =
       on: CardinalFacing;
       depth: number;
       y_offset_b?: number;
-      railStyle: (typeof interiorKinds.railing)[number];
+      railStyle: string;
       stair_at?: IntVec2;
       support_pillars?: boolean;
       nested: readonly InteriorSubItemAst[];
@@ -106,16 +118,14 @@ export type InteriorVolumeAst =
   | Readonly<{
       kind: 'open_truss';
       id: string;
-      style: (typeof interiorKinds.truss)[number];
+      style?: string;
       axis: 'x' | 'z';
       bay_spacing_b?: number;
-      ridge_height_16?: number;
-      chord_thickness_16?: number;
     }>
   | Readonly<{
       kind: 'alcove';
       id: string;
-      alcove_kind: (typeof interiorKinds.alcove)[number];
+      alcove_kind: string;
       wall?: CardinalFacing;
       at_u?: number;
       width_b?: number;
@@ -126,7 +136,7 @@ export type InteriorVolumeAst =
   | Readonly<{
       kind: 'partition';
       id: string;
-      style: (typeof interiorKinds.partition)[number];
+      style: string;
       axis: 'x' | 'z';
       at_pos: number;
       span_from?: number;
@@ -134,7 +144,8 @@ export type InteriorVolumeAst =
       doorway_at?: number;
       doorway_width?: number;
       open_ratio?: number;
-    }>;
+    }>
+);
 
 export interface InteriorPropAst {
   readonly id: string;
@@ -161,8 +172,9 @@ export interface InteriorPropAst {
 }
 
 export interface InteriorDraperyAst {
+  readonly source?: AstSource;
   readonly id: string;
-  readonly kind: (typeof interiorKinds.drapery)[number];
+  readonly kind: string;
   readonly on_target: InteriorDraperyTarget;
   readonly from_16?: readonly [number, number, number];
   readonly to_16?: readonly [number, number, number];

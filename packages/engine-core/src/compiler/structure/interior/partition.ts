@@ -1,16 +1,12 @@
 import { resolvePartitionSpan } from './occupancy';
 import { resolveMezzanineYOffset } from './shellTypes';
-import { defaultBlock, type StructureCatalog } from '../tiles';
+import { type StructureCatalog } from '../tiles';
 import {
   emitAlcove,
-  emitOpenTruss,
+  emitRailing,
+  pushBox,
   type AlcoveCarveSpec,
   type B6,
-  emitRailing,
-  partitionAppearance,
-  type PartitionDoorway,
-  type PartitionGeometry,
-  pushBox,
   type VolCtx,
 } from './volume';
 import {
@@ -23,10 +19,28 @@ import {
   InteriorContractError,
 } from '../contract';
 import { rectToFootprint, resolveMezzanineRect, resolvePlatformRect, axialBox } from './shellTypes';
-import { emitFloorZonePattern } from './shellFloor';
+import { floorBoxes } from './shellFloor';
+import { clipByColumns, paintBox, partBoxes } from './profileShell';
 import { type CardinalFacing, type IntVec3 } from '../../../project/structure/contract';
-import { resolveShellTiles } from './shell';
+import { ceilingBoxes, resolveSurfaces, roomPaint } from './shell';
 
+const U = SUBVOXEL_UNITS_PER_BLOCK;
+
+interface PartitionGeometry {
+  readonly span: readonly [number, number];
+  readonly fy: number;
+  readonly cy: number;
+  readonly fx: number;
+  readonly doorway: {
+    readonly from: number;
+    /** Exclusive end of the resolved doorway. */
+    readonly to: number;
+    /** A profile with door boxes slides them along the opening. */
+    readonly slide: { readonly leafAt: (u: number) => B6; readonly travel: number } | null;
+  } | null;
+}
+
+/** Resolves the run of a partition and the leaf that slides across its doorway. */
 export const resolvePartitionGeometry = (
   room: InteriorRoomInput,
   spec: PartitionVolumeSpec,
@@ -35,77 +49,20 @@ export const resolvePartitionGeometry = (
   if (!span) return null;
   const doorFrom = spec.doorway_at;
   const doorTo = doorFrom + spec.doorway_width;
-  const [fy, cy] = [
-    (room.bounds_from[1] + 1) * SUBVOXEL_UNITS_PER_BLOCK,
-    room.bounds_to[1] * SUBVOXEL_UNITS_PER_BLOCK,
-  ];
-  const fx = spec.at_pos * SUBVOXEL_UNITS_PER_BLOCK + 7;
+  const [fy, cy] = [(room.bounds_from[1] + 1) * U, room.bounds_to[1] * U];
+  const fx = spec.at_pos * U + 7;
   if (!(doorFrom < doorTo)) return { span, fy, cy, fx, doorway: null };
-  const sliding = spec.style === 'sliding_shoji' || spec.style === 'fusuma';
+  const leaf = partBoxes(spec.profile.parts, [U, cy - fy, 0]).find((b) => b.part.role === 'door');
+  if (!leaf) return { span, fy, cy, fx, doorway: { from: doorFrom, to: doorTo, slide: null } };
   const slideOff = Math.round(Math.max(0, Math.min(1, spec.open_ratio ?? 0.4)) * 10);
+  const [u0, y0, v0, u1, y1, v1] = leaf.at;
   const leafAt = (u: number): B6 => {
-    const s0 = u * SUBVOXEL_UNITS_PER_BLOCK + slideOff;
-    return axialBox(spec.axis === 'x', s0, fy, fx, s0 + 12, cy - 2, fx + 1.5);
+    const s0 = u * U + slideOff;
+    return axialBox(spec.axis === 'x', s0 + u0, fy + y0, fx + v0, s0 + u1, fy + y1, fx + v1);
   };
   // Travel spans the cells that actually received sliding panels, in blocks.
-  const slide = sliding ? { leafAt, travel: doorTo - doorFrom } : null;
+  const slide = { leafAt, travel: doorTo - doorFrom };
   return { span, fy, cy, fx, doorway: { from: doorFrom, to: doorTo, slide } };
-};
-
-const emitPartitionDoor = (
-  c: VolCtx,
-  spec: PartitionVolumeSpec,
-  u: number,
-  fy: number,
-  doorway: PartitionDoorway,
-): void => {
-  const ax = spec.axis === 'x';
-  const yFloorB = fy / SUBVOXEL_UNITS_PER_BLOCK;
-  c.doorways.push(ax ? [u, yFloorB, spec.at_pos] : [spec.at_pos, yFloorB, u]);
-  if (!doorway.slide) return;
-  pushBox(
-    c,
-    'door',
-    `pt_${spec.id}_s${u}`,
-    doorway.slide.leafAt(u),
-    `partition_door_${spec.style}`,
-    c.screenTile ?? c.tile,
-    'translucent',
-  );
-};
-
-const emitPartitionSolid = (
-  c: VolCtx,
-  spec: PartitionVolumeSpec,
-  u: number,
-  fy: number,
-  cy: number,
-  fx: number,
-): void => {
-  const ax = spec.axis === 'x';
-  const [u0, u1] = [u * SUBVOXEL_UNITS_PER_BLOCK, (u + 1) * SUBVOXEL_UNITS_PER_BLOCK];
-  if (spec.style === 'colonnade') {
-    if ((u - spec.span_from) % 2 === 0)
-      pushBox(
-        c,
-        'divider',
-        `pt_${spec.id}_c${u}`,
-        axialBox(ax, u0 + 5, fy, fx - 2, u0 + 11, cy, fx + 4),
-        'partition_colonnade',
-      );
-    return;
-  }
-  const top = spec.style === 'booth' ? fy + 18 : spec.style === 'screen' ? fy + 24 : cy;
-  const [pTile, pLayer] = partitionAppearance(c, spec.style);
-  pushBox(
-    c,
-    'divider',
-    `pt_${spec.id}_${u}`,
-    axialBox(ax, u0, fy, fx, u1, top, fx + 2),
-    `partition_${spec.style}`,
-    pTile,
-    pLayer,
-  );
 };
 
 const emitPartition = (c: VolCtx, spec: PartitionVolumeSpec): void => {
@@ -118,9 +75,26 @@ const emitPartition = (c: VolCtx, spec: PartitionVolumeSpec): void => {
     cy,
     fx,
   } = geometry;
-  for (let u = lo; u <= hi; u += 1) {
-    if (doorway && u >= doorway.from && u < doorway.to) emitPartitionDoor(c, spec, u, fy, doorway);
-    else emitPartitionSolid(c, spec, u, fy, cy, fx);
+  const ax = spec.axis === 'x';
+  const tag = `partition_${spec.profile.name}`;
+  const inDoorway = (u: number) => Boolean(doorway && u >= doorway.from && u < doorway.to);
+  const run = partBoxes(spec.profile.parts, [(hi + 1 - lo) * U, cy - fy, 0]);
+  for (const box of run.filter((b) => b.part.role !== 'door')) {
+    const [u0, y0, v0, u1, y1, v1] = box.at;
+    const bounds = axialBox(ax, lo * U + u0, fy + y0, fx + v0, lo * U + u1, fy + y1, fx + v1);
+    const id = `pt_${spec.id}_${box.key}`;
+    const solid = paintBox(box, bounds, c.paint, { id, tag, fixture: 'divider', solid: true });
+    c.boxes.push(...clipByColumns(solid, (x, z) => inDoorway(ax ? x : z)));
+  }
+  if (!doorway) return;
+  const yFloorB = fy / U;
+  for (let u = Math.max(lo, doorway.from); u <= Math.min(hi, doorway.to - 1); u += 1) {
+    c.doorways.push(ax ? [u, yFloorB, spec.at_pos] : [spec.at_pos, yFloorB, u]);
+    if (!doorway.slide) continue;
+    for (const box of run.filter((b) => b.part.role === 'door').slice(0, 1)) {
+      const spec16 = { id: `pt_${spec.id}_s${u}`, tag, fixture: 'door', solid: true } as const;
+      c.boxes.push(paintBox(box, doorway.slide.leafAt(u), c.paint, spec16));
+    }
   }
 };
 
@@ -155,9 +129,9 @@ const emitPlatformBoxes = (
   dk: string,
 ): void => {
   const [px0, pz0, px1, pz1] = r;
-  const isGrate = spec.floor_pattern === 'grate';
+  const isGrate = spec.floor_pattern?.parts.some((part) => part.role === 'grate') ?? false;
   const emit = (suffix: string, b: B6, tag: string, fixture: 'platform' | 'edge', tl = dk) =>
-    pushBox(c, fixture, `vol_${spec.id}_${suffix}`, b, tag, tl, 'opaque', spec.id);
+    pushBox(c, fixture, `vol_${spec.id}_${suffix}`, b, tag, tl, spec.id);
   if (spec.kind === 'platform') {
     const [sx0, sz0, sx1, sz1] = edgeBoundsFor(spec.edge_plan.step, r, 4, 0, 6);
     emit(
@@ -192,7 +166,7 @@ const emitVolumeFloorPattern = (
   surfY: number,
 ): void => {
   if (!spec.floor_pattern) return;
-  const tiles = resolveShellTiles(
+  const surfaces = resolveSurfaces(
     catalog,
     c.room.style_dna.arch,
     c.room.room_palette,
@@ -203,7 +177,7 @@ const emitVolumeFloorPattern = (
       ? ([rect[0] + 2, rect[1] + 2, rect[2] - 2, rect[3] - 2] as const)
       : undefined;
   c.boxes.push(
-    ...emitFloorZonePattern(rectToFootprint(rectInfo), surfY, spec.floor_pattern, tiles, {
+    ...floorBoxes(spec.floor_pattern, { ...c.paint, surfaces }, rectToFootprint(rectInfo), surfY, {
       idPrefix: `vol_${spec.id}_fl`,
       zoneId: spec.id,
       ...(clipXZ ? { clipXZ } : {}),
@@ -248,7 +222,7 @@ const emitPlatformOrSunken = (
   emitPlatformBoxes(c, spec, rect, fy, surfY, spec.trim_tile ?? c.tile);
   emitVolumeFloorPattern(catalog, c, spec, rectInfo, rect, surfY);
   if (spec.kind === 'sunken') recordSunkenCells(c, ox, oz, w, d);
-  if (spec.railing && spec.railing !== 'none')
+  if (spec.railing)
     emitRailing(
       c,
       `vol_${spec.id}_rl`,
@@ -308,7 +282,6 @@ const emitMezzanine = (c: VolCtx, spec: MezzanineVolumeSpec): void => {
     [r[0], deckBot, r[1], r[2], deckTop, r[3]],
     'volume_mezzanine',
     c.tile,
-    'opaque',
     spec.id,
   );
   const alongX = spec.on === 'north' || spec.on === 'south';
@@ -316,7 +289,7 @@ const emitMezzanine = (c: VolCtx, spec: MezzanineVolumeSpec): void => {
   const railR: readonly [number, number, number, number] = alongX
     ? [r[0], rPos, r[2], rPos + 2]
     : [rPos, r[1], rPos + 2, r[3]];
-  emitRailing(c, `mez_${spec.id}_rl`, railR, deckTop, spec.railing);
+  if (spec.railing) emitRailing(c, `mez_${spec.id}_rl`, railR, deckTop, spec.railing);
   emitMezzanineSupports(c, spec, r, rPos, iy0 * SUBVOXEL_UNITS_PER_BLOCK, deckBot);
 };
 
@@ -327,25 +300,10 @@ export const buildSculptedVolumes = (
   room: InteriorRoomInput,
   alcoveThickWall?: ReadonlyMap<string, boolean>,
 ): InteriorVolumeResult => {
-  const style = catalog.style(room.style_dna.arch);
-  const trim = catalog.trim.profiles[style.trim_profile];
-  const glazingBlock = defaultBlock(catalog.blocks, 'glazing');
-  const glazingTile = catalog.blocks.get(glazingBlock.block)?.value.surface;
-  if (!trim || !glazingTile) {
-    throw new InteriorContractError({
-      pointer: `rooms.${room.room_id}.style_dna.arch`,
-      expected: 'registered trim profile and glazing block',
-      actual: style.trim_profile,
-    });
-  }
   const c: VolCtx = {
     room,
-    tile: style.timber,
-    metalTile: style.furnishings.metal,
-    stoneTile: style.furnishings.stone,
-    screenTile: style.wall_tile,
-    glazingTile,
-    emissiveTile: trim.slots.opening.paneTile,
+    paint: roomPaint(catalog, room),
+    tile: catalog.style(room.style_dna.arch).timber,
     boxes: [],
     carveSpecs: [],
     doorways: [],
@@ -354,9 +312,20 @@ export const buildSculptedVolumes = (
   for (const vol of room.volumes) {
     if (vol.kind === 'platform' || vol.kind === 'sunken') emitPlatformOrSunken(catalog, c, vol);
     else if (vol.kind === 'mezzanine') emitMezzanine(c, vol);
-    else if (vol.kind === 'open_truss') emitOpenTruss(c, vol);
     else if (vol.kind === 'alcove') emitAlcove(c, vol, alcoveThickWall?.get(vol.id) ?? true);
     else if (vol.kind === 'partition') emitPartition(c, vol);
+    else if (vol.kind === 'open_truss') {
+      c.boxes.push(
+        ...ceilingBoxes(room, vol.profile, c.paint, {
+          along: vol.axis,
+          ...(vol.bay_spacing_b !== undefined ? { spacing: vol.bay_spacing_b } : {}),
+          id: `tr_${vol.id}`,
+          tag: 'truss',
+          fixture: 'truss',
+          solid: true,
+        }),
+      );
+    }
   }
   return {
     boxes: c.boxes,
