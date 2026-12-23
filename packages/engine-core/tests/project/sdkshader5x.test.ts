@@ -158,6 +158,102 @@ for (const sym of [
   }
 }
 
+// #3782: the r185 light chunk hooks on the stock chunk and on the one each CSM installs.
+const lightHooksModule = String.raw`
+import * as THREE from 'three';
+import { CSMShader } from 'three/examples/jsm/csm/CSMShader.js';
+${THREE_TEST_PRELUDE}
+const throws = (call: () => unknown, message: RegExp) => {
+  try { call(); } catch (e) { return ok(message.test(String(e)), String(e)); }
+  throw new Error('no error for ' + message);
+};
+export function run(brokenStock: boolean) {
+  const stock = THREE.ShaderChunk.lights_fragment_begin;
+  const gone = (chunk: string) => chunk.replace('RE_Direct( directLight', 'RE_Gone( directLight');
+  const load = () => require('./packages/library/sdk/three/adapters/v185/materialHookAdapter');
+  if (brokenStock) {
+    THREE.ShaderChunk.lights_fragment_begin = gone(stock);
+    throws(load, /point light guard patch: expected 1 .* stock .* r185, found 0/);
+    return eq(THREE.ShaderChunk.lights_fragment_begin, gone(stock), 'failed install');
+  }
+  const hooks = load().THREE_V185_MATERIAL_HOOKS;
+  // x, y, z, intensity, range: lit, off, out of range, lit just inside its range.
+  const lamps = [[-3, 1, 0, 8, 6], [3, 1, 0, 0, 6], [0, 9, 0, 8, 2], [0, 1, 3, 60, 1.1]];
+  const draw = (cascaded: boolean, points: number[][], header = '', unpatched = false) => {
+    const renderer = new THREE.WebGLRenderer({ preserveDrawingBuffer: true });
+    renderer.setSize(64, 64, false);
+    renderer.shadowMap.enabled = true;
+    failOnShaderError(renderer);
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 200);
+    camera.position.set(0, 8, 8);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    const material = new THREE.MeshStandardMaterial();
+    const ground = new THREE.Mesh(new THREE.BoxGeometry(12, 1, 12), material);
+    ground.receiveShadow = true;
+    scene.add(ground);
+    for (const [x, y, z, power, range] of points) {
+      const lamp = new THREE.PointLight(0xffffff, power, range);
+      lamp.position.set(x, y, z);
+      scene.add(lamp);
+    }
+    if (points.length) scene.add(new THREE.SpotLight(0xffffff, 40));
+    const down = new THREE.Vector3(0, -1, -0.2).normalize();
+    if (cascaded) {
+      const csm = hooks.createCsm({ camera, parent: scene, cascades: 2, lightDirection: down });
+      csm.setupMaterial(material);
+      csm.update();
+    } else scene.add(new THREE.DirectionalLight(0xffffff, 2));
+    const compile = material.onBeforeCompile;
+    material.onBeforeCompile = (shader, r) => {
+      compile.call(material, shader, r);
+      shader.fragmentShader = header + shader.fragmentShader;
+    };
+    const patched = THREE.ShaderChunk.lights_fragment_begin;
+    if (unpatched) THREE.ShaderChunk.lights_fragment_begin = cascaded ? CSMShader.lights_fragment_begin : stock;
+    renderer.render(scene, camera);
+    THREE.ShaderChunk.lights_fragment_begin = patched;
+    const gl = renderer.getContext();
+    const px = new Uint8Array(64 * 64 * 4);
+    gl.readPixels(0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const sources = renderer.info.programs!.map((p) => gl.getShaderSource(p.fragmentShader)).join('');
+    renderer.dispose();
+    renderer.forceContextLoss();
+    const guarded = sources.match(/if \( directLight\.visible \) RE_Direct/g)?.length ?? 0;
+    return { px, guarded, light: px.reduce((sum, v, i) => (i % 4 === 3 ? sum : sum + v), 0) };
+  };
+  const noSun = '#define ASHFOX_POM_SHADOW_STEPS 1\nfloat ashfoxSunTransmission = 0.0;\n';
+  const pcssShadow = '#define ASHFOX_CSM_PCSS\nfloat ashfoxGetCsmShadowPcss(sampler2DShadow m, vec2 s, float i, float b, float r, vec4 c) { return 0.0; }\n';
+  for (const cascaded of [false, true]) {
+    const before = draw(cascaded, lamps, '', true), after = draw(cascaded, lamps);
+    ok(after.px.every((v, i) => Math.abs(v - before.px[i]!) <= 1), 'same picture ' + cascaded);
+    eq(after.guarded, lamps.length, 'every point light and no spot light, cascaded ' + cascaded);
+    ok(draw(cascaded, []).light > 0, 'sun ' + cascaded);
+    eq(draw(cascaded, [], noSun).light, 0, 'sun transmission ' + cascaded);
+  }
+  eq(draw(true, [], pcssShadow).light, 0, 'cascades take the PCSS lookup when defined');
+  const raw = CSMShader.lights_fragment_begin;
+  const create = () => hooks.createCsm({ camera: new THREE.PerspectiveCamera(), parent: new THREE.Scene() });
+  create();
+  const once = THREE.ShaderChunk.lights_fragment_begin;
+  create();
+  eq(THREE.ShaderChunk.lights_fragment_begin, once, 'second creation');
+  CSMShader.lights_fragment_begin = once;
+  create();
+  eq(THREE.ShaderChunk.lights_fragment_begin, once, 'patching twice');
+  for (const [bad, message] of [
+    [gone(raw), /point light guard patch: expected 1 .* CSM .* r185, found 0/],
+    [raw.replace(/RE_Direct\( directLight[^;]*;/, '$&$&'), /point light guard .* found 2/],
+    [raw.replace(/RE_Direct(?![\s\S]*RE_Direct\( directLight)/, 'RE_Gone'), /terrain sun .* found 4/],
+    [raw.replace('vDirectionalShadowCoord[ i ] )', 'shadowCoord )'), /CSM PCSS .* found 2/],
+  ] as const) {
+    CSMShader.lights_fragment_begin = bad;
+    throws(create, message);
+    eq(THREE.ShaderChunk.lights_fragment_begin, bad, 'failed creation');
+  }
+}`;
+
 // Real Chrome WebGL2 parity check on hex lattice weights, negative coords, derivatives & 6m macro signal.
 registerTest(
   (async () => {
@@ -252,6 +348,7 @@ export function run() {
     if (fc) { const b = pick(freeCam, rp, fc, mode === 't'); restorePomState(st); eq(JSON.stringify(mode === 't' ? [b[1], b[2]] : b[0]), JSON.stringify(mode === 't' ? [a[1], a[2]] : a[0]), 'parity ' + exp); }
   }
   rt.dispose(); ormh.dispose(); r.dispose(); }`);
+    for (const brokenStock of [true, false]) await runBrowserModule(lightHooksModule, brokenStock);
     console.log('sdkshader5x: chunk LOD, flora, hex parity & POM world camera verified');
   })(),
 );
