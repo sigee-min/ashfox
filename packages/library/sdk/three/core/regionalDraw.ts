@@ -505,11 +505,6 @@ export const createRegionalDraw = (
         if (meshes.length > 0) deps.atmosphere()?.prepareRoot(child, meshes);
       }
     },
-    compileAll(): void {
-      for (const holder of [...tiles.children, ...[...sets.values()].map((set) => set.holder)]) {
-        deps.compile(holder);
-      }
-    },
     /** What is placed on the shown tiles, plants aside. */
     placements: (): readonly RegionalPlacement[] =>
       [...shownTiles].flatMap((data) => data.placements),

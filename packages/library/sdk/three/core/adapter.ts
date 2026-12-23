@@ -46,6 +46,13 @@ export type ThreePointShadowCaster = THREE.Mesh | THREE.Line | THREE.Points;
 export interface ThreePointShadowRenderer {
   prepareCube(renderer: THREE.WebGLRenderer, light: THREE.PointLight): void;
   releaseCube(light: THREE.PointLight): void;
+  /** Starts the programs that the face passes of a prepared cube ask for, without drawing. */
+  compileCasters(
+    renderer: THREE.WebGLRenderer,
+    light: THREE.PointLight,
+    casters: readonly ThreePointShadowCaster[],
+    camera: THREE.Camera,
+  ): void;
   renderStaticFace(
     renderer: THREE.WebGLRenderer,
     light: THREE.PointLight,

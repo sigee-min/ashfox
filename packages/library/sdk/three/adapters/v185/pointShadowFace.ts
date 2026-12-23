@@ -363,14 +363,14 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
     };
   }
 
-  function renderIntoCube(
+  /** Runs a face pass over the casters while they wear their distance materials. */
+  function withCasters(
     renderer: THREE.WebGLRenderer,
     light: THREE.PointLight,
-    cube: THREE.WebGLCubeRenderTarget,
     face: number,
     casters: readonly ThreePointShadowCaster[],
     view: THREE.Camera,
-    clearFirst: boolean,
+    submit: (camera: THREE.Camera) => void,
   ): void {
     const shadowAuto = renderer.shadowMap.autoUpdate;
     const shadowDirty = renderer.shadowMap.needsUpdate;
@@ -383,9 +383,7 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
         restoreScratch.push(bindCaster(mesh, renderer, light, view));
         pass.children.push(mesh);
       }
-      withRenderPassState(renderer, () =>
-        submitPointFace(renderer, cube, face, pass, camera, clearFirst, casters.length > 0),
-      );
+      withRenderPassState(renderer, () => submit(camera));
     } finally {
       pass.children.length = 0;
       for (let i = 0; i < restoreScratch.length; i++) restoreScratch[i]!();
@@ -393,6 +391,20 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
       renderer.shadowMap.autoUpdate = shadowAuto;
       renderer.shadowMap.needsUpdate = shadowDirty;
     }
+  }
+
+  function renderIntoCube(
+    renderer: THREE.WebGLRenderer,
+    light: THREE.PointLight,
+    cube: THREE.WebGLCubeRenderTarget,
+    face: number,
+    casters: readonly ThreePointShadowCaster[],
+    view: THREE.Camera,
+    clearFirst: boolean,
+  ): void {
+    withCasters(renderer, light, face, casters, view, (camera) =>
+      submitPointFace(renderer, cube, face, pass, camera, clearFirst, casters.length > 0),
+    );
   }
 
   function releaseCube(light: THREE.PointLight): void {
@@ -426,6 +438,14 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
       );
     },
     releaseCube,
+    compileCasters(renderer, light, casters, view) {
+      const cube = pool.get(light)?.composite;
+      if (!cube) return;
+      withCasters(renderer, light, 0, casters, view, (camera) => {
+        renderer.setRenderTarget(cube, 0);
+        renderer.compile(pass, camera);
+      });
+    },
     renderStaticFace(renderer, light, face, casters, view) {
       const entry = pool.get(light);
       if (!entry) throw new Error('Expected static point shadow cube');

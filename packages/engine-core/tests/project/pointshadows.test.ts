@@ -356,6 +356,9 @@ export async function run() {
     const mat = new THREE.MeshStandardMaterial();
     const caster = new THREE.Mesh(new THREE.BoxGeometry(), mat);
     scene.add(caster);
+    const herd = new THREE.InstancedMesh(caster.geometry, mat, 1), count = () => renderer.info.programs!.length; herd.customDistanceMaterial = Object.assign(new THREE.MeshDistanceMaterial(), { customProgramCacheKey: () => 'warm' });
+    faces.prepareCube(renderer, lamp); const cold = count(); faces.compileCasters(renderer, lamp, [herd], cam); const warmed = count(); faces.renderDynamicFace(renderer, lamp, 0, [herd], cam);
+    const facesWarm = warmed > cold && count() === warmed && herd.material === mat; // Warming leaves the face pass nothing to compile.
     renderer.setRenderTarget(target, 4, 1);
     renderer.shadowMap.autoUpdate = true;
     renderer.shadowMap.needsUpdate = true;
@@ -372,7 +375,7 @@ export async function run() {
       try { faces.renderStaticFace(renderer, lamp, 2, [caster], cam); } catch { threwStatic = true; }
       try { faces.renderDynamicFace(renderer, lamp, 2, [caster], cam, false); } catch { threwDyn = true; }
       errorRestored =
-        threwStatic &&
+        facesWarm && threwStatic &&
         threwDyn &&
         sawSuppressed &&
         renderer.getRenderTarget() === target &&
@@ -571,7 +574,7 @@ const runPointShadows = async (): Promise<void> => {
   );
   assert.equal(res.fixedMembership, true, 'slot visibility and castShadow membership stay fixed');
   assert.equal(res.unshadowedSlotOk, true, 'unshadowed/shadow slot reuse & budgets stay clean');
-  assert.equal(res.errorRestored, true, 'renderer & caster state restored on face draw error');
+  assert.equal(res.errorRestored, true, 'face programs warm; renderer & caster state restored on face draw error');
   assert.equal(
     res.sunScissorOk,
     true,

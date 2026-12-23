@@ -223,6 +223,7 @@ export async function loadRegionalWorld(
     if (!attachedCamera) return;
     producers?.hookGi(holder);
     options.renderer.compile(holder, attachedCamera, scene);
+    lighting.compilePointShadows(options.renderer, holder, attachedCamera);
   };
   const draw = createRegionalDraw(
     {
@@ -354,7 +355,10 @@ export async function loadRegionalWorld(
     {
       root,
       ground: queries.ground,
-      added: (holder, meshes) => atmosphere?.prepareRoot(holder, meshes),
+      added: (holder, meshes) => {
+        atmosphere?.prepareRoot(holder, meshes);
+        compile(holder);
+      },
       removed: (holder) => atmosphere?.releaseRoot(holder),
     },
     header,
@@ -467,7 +471,7 @@ export async function loadRegionalWorld(
         atmosphere.prepareRoot(entity);
       }
       applyAtmo(true);
-      draw.compileAll();
+      compile(root);
       if (particles) compile(particles.group);
     }
     syncWaterAtmo();
