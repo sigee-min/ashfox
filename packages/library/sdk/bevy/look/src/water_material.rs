@@ -62,9 +62,10 @@ pub struct AshfoxWaterParams {
     pub _pad3: f32,
 }
 
+/// No optics of its own: they come from the authored body through `apply_body`.
 impl Default for AshfoxWaterParams {
     fn default() -> Self {
-        let mut params = Self {
+        Self {
             extinction_rgb: Vec3::ZERO,
             time: 0.0,
             shore_extinction_rgb: Vec3::ZERO,
@@ -83,9 +84,7 @@ impl Default for AshfoxWaterParams {
             _pad2: 0.0,
             horizon_color: Vec3::new(0.56, 0.73, 0.91),
             _pad3: 0.0,
-        };
-        params.apply_body(&AshfoxWaterBody::default());
-        params
+        }
     }
 }
 

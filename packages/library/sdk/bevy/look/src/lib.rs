@@ -251,14 +251,16 @@ pub enum LookDiagnostic {
         /// Whether the specular map was absent.
         missing_specular: bool,
     },
-    /// A bound camera lost an input of water, so water is not drawn on it.
+    /// Water lacks an input, so it is not drawn.
     MissingWaterInput {
         /// Instance asset key.
         key: AssetKey,
-        /// Whether the camera has no `DepthPrepass`.
+        /// Whether a bound camera has no `DepthPrepass`.
         missing_depth: bool,
-        /// Whether `ScreenSpaceTransmission` is absent or has zero steps.
+        /// Whether a bound camera has no `ScreenSpaceTransmission`, or one with zero steps.
         missing_transmission: bool,
+        /// Whether a water mesh names no `water[]` record of its world.
+        missing_body: bool,
     },
     /// Authored field has no 1:1 native Bevy 0.20.1 `Atmosphere`/`DistanceFog` parameter.
     UnsupportedField {
@@ -519,17 +521,6 @@ pub struct AshfoxWaterBody {
     pub shore_extinction_per_meter: [f32; 3],
     /// Single-scattering albedo: scattering divided by extinction, linear RGB.
     pub scatter_albedo: [f32; 3],
-}
-
-/// Water meshes without an authored body; equals `WORLD_WATER_TUNING` in `spec/water.ts`.
-impl Default for AshfoxWaterBody {
-    fn default() -> Self {
-        Self {
-            extinction_per_meter: [0.62, 0.28, 0.24],
-            shore_extinction_per_meter: [0.62, 0.28, 0.24],
-            scatter_albedo: [0.06, 0.052, 0.03],
-        }
-    }
 }
 
 #[derive(Deserialize, Default)]
@@ -1329,13 +1320,6 @@ pub fn plan_world_look(
         water: section.water.clone(),
         ..plan
     })
-}
-
-impl AshfoxLookPlan {
-    /// The optics of one water body; a mesh without an authored body takes the default.
-    pub fn water_body(&self, body_index: usize) -> AshfoxWaterBody {
-        self.water.get(body_index).copied().unwrap_or_default()
-    }
 }
 
 fn mix_linear_rgb(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {

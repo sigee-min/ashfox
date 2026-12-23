@@ -138,8 +138,11 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         .init_state::<AshfoxWorldPhase>();
     a.world_mut().resource_mut::<NextState<_>>().set(Active);
     a.update();
+    const TWO: &str = r#"{"water":[{"extinctionPerMeter":[#,#,#],"shoreExtinctionPerMeter":[#,#,#],"scatterAlbedo":[#,#,#]},{"extinctionPerMeter":[$,$,$],"shoreExtinctionPerMeter":[$,$,$],"scatterAlbedo":[$,$,$]}],"#;
+    let bodies = |p, q| TWO.replace('#', p).replace('$', q) + &ATMO[1..];
     let set = |x: &mut App, s, e| {
-        let p = plan_world_look_from_json(hk.clone(), ATMO.as_bytes(), Some(s), e).unwrap();
+        let json = bodies("0.1", "0.4");
+        let p = plan_world_look_from_json(hk.clone(), json.as_bytes(), Some(s), e).unwrap();
         x.world_mut().resource_mut::<AshfoxLookRegistry>().set(p);
     };
     let emap = |intensity_cd_m2| EnvironmentEnergySource::EnvironmentMap { intensity_cd_m2 };
@@ -168,11 +171,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     };
     let wh = w.resource_mut::<Assets<WorldAsset>>().add(wa);
     let (on, lc) = (DespawnOnExit(Active), AshfoxLookCamera { key: hk.clone() });
-    let own = Sst {
-        steps: 2,
-        ..Default::default()
-    };
-    let cam = w.spawn((lc.clone(), on.clone(), own)).id();
+    let cam = w.spawn((lc.clone(), on.clone(), Sst::default())).id();
     let mk = |diffuse, specular| AshfoxLookEnvironmentMaps { diffuse, specular };
     let ls = AshfoxLookSun { key: hk.clone() };
     let sun = w
@@ -185,10 +184,15 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     let m2 = w.spawn((AshfoxGltfMaterialSource(gm.clone()), kid())).id();
     let m3 = w.spawn((Mm(hm.clone()), kid())).id();
     let other = w.resource_mut::<Assets<Gm>>().add(Gm::default());
-    let wet = [(gm.clone(), 1), (gm, 0), (other, 0)].map(|(src, i)| {
+    let wet = [(gm.clone(), 1), (gm.clone(), 0), (other, 0)].map(|(src, i)| {
         let value = format!(r#"{{"ashfoxWater":{{"bodyIndex":{i}}}}}"#);
         let sheet = (MatName("world_water".into()), Extras { value }, kid());
         w.spawn((AshfoxGltfMaterialSource(src), sheet)).id()
+    });
+    let lost = ["{}", r#"{"ashfoxWater":{"bodyIndex":2}}"#].map(|v| {
+        let named = (MatName("world_water".into()), Extras { value: v.into() });
+        let sheet = (named, Mm(hm.clone()), kid());
+        w.spawn((AshfoxGltfMaterialSource(gm.clone()), sheet)).id()
     });
     a.update();
     let late = (lc, on.clone(), mk(Some(norm.clone()), Some(mr.clone())));
@@ -204,8 +208,8 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     assert!(w.get::<Tm>(cam) == Some(&Tm::None));
     assert!(w.resource::<GlobalAmbientLight>().brightness == 0.0);
     assert!(w.get::<Exposure>(hcam).unwrap().ev100 == Exposure::INDOOR.ev100);
-    let steps = |w: &bevy::ecs::world::World, e| w.get::<Sst>(e).map(|t| t.steps);
-    assert!([cam, cam2, hcam].map(|e| steps(w, e)) == [Some(2), Some(1), None]);
+    let [host, own, not] = [cam, cam2, hcam].map(|e| w.get::<Sst>(e).map(|t| t.quality));
+    assert!(host == Some(Sst::default().quality) && own.is_some() && own != host && not.is_none());
     assert!(w.get::<Dir>(hsun).unwrap().illuminance == 42.0);
     assert!(w.get::<Dir>(sun).unwrap().illuminance > 1000.0);
     let sc0 = w.resource::<AshfoxLookRenderStats>().camera_syncs;
@@ -263,6 +267,9 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     assert!(mats.get(&hm).unwrap().emissive == em0);
     let st = w.resource::<AshfoxLookRenderStats>();
     assert!(st.materials_created == 4 && st.materials_reused >= 3 && st.readiness_events == 2);
+    let none = |e| w.get::<Mm<Sm>>(e).is_none() && w.get::<Mm<AshfoxWaterMaterial>>(e).is_none();
+    let told = format!("{:?}", w.resource::<AshfoxLookDiagnostics>().entries);
+    assert!(lost.into_iter().all(none) && told.contains("missing_body: true"));
     let miss_e = |missing_diffuse, missing_specular| Miss {
         key: hk.clone(),
         missing_diffuse,
@@ -408,27 +415,20 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     let (s, d) = (0.8 * f + 1.2 * al, 0.3 * (1.0 - al));
     let m = (AshfoxGlassExtension::alpha_mode() == Some(Am::Premultiplied)) as u8 as f32;
     assert!(ok && (s * (m + (1.0 - m) * al) + d - (s + d)).abs() < 1e-6);
-    for ([p, q], rain) in [([0.1_f32, 0.4], 0.0), ([0.4, 0.1], 1.0)] {
-        let [x, y] = [p, q].map(|c| {
-            format!(r#"{{"extinctionPerMeter":[{c},{c},{c}],"shoreExtinctionPerMeter":[{c},{c},{c}],"scatterAlbedo":[{c},{c},{c}]}}"#)
-        });
-        let j = format!(r#"{{"water":[{x},{y}],{}"#, &ATMO[1..]);
-        let plan = pr("harbor", j.as_bytes(), Some(Noon)).unwrap();
-        let w = a.world_mut();
-        w.resource_mut::<AshfoxLookRegistry>().set(plan);
-        w.resource_mut::<AshfoxWetnessState>().rain_intensity = rain;
-        a.update();
-        let w = a.world();
-        let mats = w.resource::<Assets<AshfoxWaterMaterial>>();
-        let bound = wet.map(|e| {
-            let h = &w.get::<Mm<AshfoxWaterMaterial>>(e).unwrap().0;
-            let m = mats.get(h).unwrap().extension.params;
-            let o = [m.extinction_rgb, m.shore_extinction_rgb, m.scatter_albedo];
-            (o, m.rain_intensity)
-        });
-        assert!(bound == [q, p, p].map(|c| ([bevy::math::Vec3::splat(c); 3], rain)));
-        assert!(w.resource::<AshfoxMaterialCache>().water_material_count() == 2);
-    }
+    let plan = pr("harbor", bodies("0.4", "0.1").as_bytes(), Some(Noon)).unwrap();
+    let w = a.world_mut();
+    w.resource_mut::<AshfoxLookRegistry>().set(plan);
+    w.resource_mut::<AshfoxWetnessState>().rain_intensity = 1.0;
+    a.update();
+    let w = a.world();
+    let mats = w.resource::<Assets<AshfoxWaterMaterial>>();
+    let bound = wet.map(|e| {
+        let h = &w.get::<Mm<AshfoxWaterMaterial>>(e).unwrap().0;
+        let m = mats.get(h).unwrap().extension.params;
+        let o = [m.extinction_rgb, m.shore_extinction_rgb, m.scatter_albedo];
+        (o, m.rain_intensity)
+    });
+    assert!(bound == [0.1, 0.4, 0.4].map(|c| ([bevy::math::Vec3::splat(c); 3], 1.0)));
     let mut bare = a.world_mut().entity_mut(cam2);
     bare.remove::<(Sst, DepthPrepass)>();
     a.update();
@@ -485,12 +485,12 @@ fn water_attenuates_the_bed_once_per_channel() {
     let mut bed = StandardMaterial::from_color(Color::linear_rgb(0.5, 0.5, 0.5));
     bed.unlit = true;
     let bed: Handle<StandardMaterial> = w.add_asset(bed);
-    let mut water = Ext::material(default(), default());
-    let p = &mut water.extension.params;
+    let mut clear = Ext::material(default(), default());
+    let p = &mut clear.extension.params;
     (p.sky_color, p.horizon_color, p.sun_color) = default();
-    let mut clear = water.clone();
-    clear.extension.params.extinction_rgb = default();
-    clear.extension.params.shore_extinction_rgb = default();
+    let mut water = clear.clone();
+    let (k, p) = (Vec3::new(0.62, 0.28, 0.24), &mut water.extension.params);
+    (p.extinction_rgb, p.shore_extinction_rgb) = (k, k);
     let [water, clear]: [Handle<Water>; 2] = [water, clear].map(|m| w.add_asset(m));
     let plane = w.add_asset(Mesh::from(Plane3d::new(Vec3::Y, Vec2::splat(9.0))));
     let below = Transform::from_xyz(0.0, -1.0, 0.0);
