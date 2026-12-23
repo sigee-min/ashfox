@@ -1141,16 +1141,15 @@ fn sync_look_cameras(
 }
 
 /// A bound camera that lacks an input of water shows none; this says which input it is.
-#[allow(clippy::type_complexity)]
+/// What water needs of a camera that is bound to it.
+type WaterCameraInputs = (
+    &'static AshfoxLookCamera,
+    Has<DepthPrepass>,
+    Option<&'static ScreenSpaceTransmission>,
+);
+
 fn check_water_inputs(
-    cameras: Query<
-        (
-            &AshfoxLookCamera,
-            Has<DepthPrepass>,
-            Option<&ScreenSpaceTransmission>,
-        ),
-        With<LastCameraBinding>,
-    >,
+    cameras: Query<WaterCameraInputs, With<LastCameraBinding>>,
     mut diagnostics: ResMut<AshfoxLookDiagnostics>,
 ) {
     for (marker, depth, transmission) in &cameras {
