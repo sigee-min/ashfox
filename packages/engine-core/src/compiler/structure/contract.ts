@@ -265,7 +265,6 @@ export interface StructureAuditMetrics {
   readonly walkableReachRatio: number;
   readonly avgInteriorHeadroom: number;
   readonly skyLeakRate: number;
-  readonly litInteriorRatio: number;
   readonly facadeReliefRatio: number;
   readonly openingRatio: number;
   readonly accessibleDoorways: number;
@@ -295,7 +294,6 @@ export interface StructureAuditReport extends AuditReportShape<
 export type StructureAuditEvaluator = (
   grid: StructureGrid,
   prefabUses: number,
-  lighting: StructureLightingField,
   mesh: StructureBakedMesh,
   lights: readonly PlayableLight[],
 ) => StructureAuditReport;

@@ -401,7 +401,7 @@ const compileEvaluatedStructure = (
     playableMeta,
     ...(hasHooksContent(hooks) ? { hooks } : {}),
     document: buildStubStructureDocument(grid, customModels),
-    audit: evaluateAudit(grid, prefabUses, lighting, bakedMesh, playableMeta.lights),
+    audit: evaluateAudit(grid, prefabUses, bakedMesh, playableMeta.lights),
     ...(grid.interiors?.length ? { interiorAudits: grid.interiors.map((i) => i.audit) } : {}),
   };
 };

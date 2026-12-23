@@ -495,7 +495,6 @@ export const evaluateTreeStructureQuality = (
       walkableReachRatio: 0,
       avgInteriorHeadroom: 0,
       skyLeakRate: 0,
-      litInteriorRatio: 0,
       facadeReliefRatio: 0,
       openingRatio: 0,
       accessibleDoorways: 0,
