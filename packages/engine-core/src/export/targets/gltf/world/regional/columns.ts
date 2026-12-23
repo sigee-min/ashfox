@@ -2,6 +2,7 @@
  * Column records of a square and what placements put into them. A column is solid from the floor
  * of the world up to its ground, and may hold one covered span over it.
  */
+import { LIGHT_SOLID, lightFace } from '../../../../../lighting/voxelLight';
 import { COLUMN_FLAG, NO_WATER } from './types';
 import type { Columns, Light, Placement, Solid } from './types';
 
@@ -77,6 +78,19 @@ export const coreOf = (columns: Columns): Columns => {
 /** A step from the anchor after the quarter turns of a placement. */
 export const turned = (dx: number, dz: number, turn: number): readonly [number, number] =>
   turn === 0 ? [dx, dz] : turn === 1 ? [dz, -dx] : turn === 2 ? [-dx, -dz] : [-dz, dx];
+
+/** The closed faces of a grid cell as it stands after the quarter turns of a placement. */
+export const turnFaces = (closed: number, turn: number): number => {
+  let out = closed & (LIGHT_SOLID | lightFace(1, 0) | lightFace(1, 1));
+  for (let face = 0; face < 4; face += 1) {
+    const [axis, high] = [face < 2 ? 0 : 2, face & 1];
+    if (!(closed & lightFace(axis, high))) continue;
+    const step = high ? 1 : -1;
+    const [x, z] = turned(axis ? 0 : step, axis ? step : 0, turn);
+    out |= lightFace(x ? 0 : 2, Number(x + z > 0));
+  }
+  return out;
+};
 
 /** World cell of the grid column `(sx, sz)` of a placement. */
 export const cellOf = (placement: Placement, sx: number, sz: number): readonly [number, number] => {

@@ -2,8 +2,8 @@
  * The local volume of a finest tile: one code per cell of one block over the padded columns, and
  * how much sky each open cell sees. Light, bricks, navigation and basements all read it.
  */
-import { propagateBlockLight } from '../../../../../lighting/voxelLight';
-import { cellOf, columnAt, eachDug } from './columns';
+import { LIGHT_SOLID, propagateBlockLight } from '../../../../../lighting/voxelLight';
+import { cellOf, columnAt, eachDug, turnFaces } from './columns';
 import { CELL_FLAG, COLUMN_FLAG } from './types';
 import type { LeafInput, Placement, RegionalContext, Solid } from './types';
 
@@ -25,6 +25,8 @@ export interface LocalVolume {
   /** By `(z * size + x) * height + y`; 0 is air. */
   readonly codes: Uint16Array;
   readonly flags: Uint8Array;
+  /** The faces of each cell that stop block light. */
+  readonly closed: Uint8Array;
   readonly sky: Uint8Array;
   /** 1 where nothing opaque stands above the cell. */
   readonly open: Uint8Array;
@@ -59,7 +61,7 @@ interface Cells {
 
 /** Ground below, and the bridge decks over it. */
 const fillTerrain = ({ volume }: Cells, input: LeafInput, context: RegionalContext): void => {
-  const { size, height, y0, codes, pad } = volume;
+  const { size, height, y0, codes, closed, pad } = volume;
   const { columns } = input;
   const { soilDepthTicks } = context.ground;
   for (let z = -pad; z < size - pad; z += 1) {
@@ -72,10 +74,13 @@ const fillTerrain = ({ volume }: Cells, input: LeafInput, context: RegionalConte
         const below = 2 * depth <= soilDepthTicks ? columns.soil[at]! : columns.rock[at]!;
         const layer = depth === 0 ? columns.surface[at]! : below;
         codes[base + y] = 1 + layer;
+        closed[base + y] = LIGHT_SOLID;
       }
       if (!(columns.flags[at]! & COLUMN_FLAG.bridge)) continue;
       const deck = (columns.top[at]! >> 1) - 1 - y0;
-      if (deck >= 0 && deck < height) codes[base + deck] = 1 + columns.roof[at]!;
+      if (deck < 0 || deck >= height) continue;
+      codes[base + deck] = 1 + columns.roof[at]!;
+      closed[base + deck] = LIGHT_SOLID;
     }
   }
 };
@@ -83,7 +88,7 @@ const fillTerrain = ({ volume }: Cells, input: LeafInput, context: RegionalConte
 /** A structure or prop, cell by cell; a basement takes the ground of its footprint first. */
 const fillPlacement = (cells: Cells, placement: Placement, solid: Solid): void => {
   const { volume, originX, originZ } = cells;
-  const { size, height, y0, codes, pad } = volume;
+  const { size, height, y0, codes, closed, pad } = volume;
   const [width, layers, depth] = solid.size;
   const base = (placement.y >> 1) + solid.originY - y0;
   const inside = (x: number, z: number) => x >= 0 && x < size && z >= 0 && z < size;
@@ -91,7 +96,9 @@ const fillPlacement = (cells: Cells, placement: Placement, solid: Solid): void =
     const [x, z] = [wx - originX + pad, wz - originZ + pad];
     const at = (z * size + x) * height;
     const ground = (placement.y >> 1) - y0;
-    if (inside(x, z)) codes.fill(0, at + Math.max(0, ground + layer), at + ground);
+    if (!inside(x, z)) return;
+    codes.fill(0, at + Math.max(0, ground + layer), at + ground);
+    closed.fill(0, at + Math.max(0, ground + layer), at + ground);
   });
   for (let index = 0; index < solid.voxels.length; index += 1) {
     const state = solid.voxels[index]!;
@@ -102,7 +109,9 @@ const fillPlacement = (cells: Cells, placement: Placement, solid: Solid): void =
     const [wx, wz] = cellOf(placement, sx, sz);
     const [x, z] = [wx - originX + pad, wz - originZ + pad];
     if (inside(x, z) && y >= 0 && y < height && y < base + layers) {
-      codes[(z * size + x) * height + y] = solid.code[state]!;
+      const at = (z * size + x) * height + y;
+      codes[at] = solid.code[state]!;
+      closed[at] = turnFaces(solid.closed[state]!, placement.turn);
     }
   }
 };
@@ -152,6 +161,7 @@ export const buildVolume = (input: LeafInput, context: RegionalContext): LocalVo
     height,
     codes: new Uint16Array(count),
     flags: context.cells.flags,
+    closed: new Uint8Array(count),
     sky: new Uint8Array(count),
     open: new Uint8Array(count),
   };

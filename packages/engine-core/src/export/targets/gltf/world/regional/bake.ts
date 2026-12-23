@@ -63,15 +63,12 @@ export const createBake = (corner: Bake['corner']): Bake => {
 };
 
 const blockLight = (volume: LocalVolume, blockMeters: number): Uint8Array => {
-  const { size, height, codes, flags } = volume;
-  const opaque = new Uint8Array(codes.length);
+  const { size, height, codes, flags, closed } = volume;
   const seeds: number[] = [];
   for (let at = 0; at < codes.length; at += 1) {
-    const flag = flags[codes[at]!]!;
-    if (flag & CELL_FLAG.light) seeds.push(at);
-    else if (flag & CELL_FLAG.opaque) opaque[at] = 1;
+    if (flags[codes[at]!]! & CELL_FLAG.light) seeds.push(at);
   }
-  return propagateBlockLight([size, height, size], opaque, seeds, blockMeters);
+  return propagateBlockLight([size, height, size], closed, seeds, blockMeters);
 };
 
 const skySampler = (volume: LocalVolume, blockMeters: number) => {

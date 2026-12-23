@@ -3,6 +3,7 @@
  * as a voxel solid.
  */
 import type { StructureGrid } from '../../../../../compiler/structure/contract';
+import { closedFaces } from '../../../../../compiler/structure/mesh/occluder';
 import { modelFrame } from '../../../../../compiler/world/modelFrame';
 import { normalizeTerrain, type RegionTerrainSpec } from '../../../../../compiler/world/regions';
 import type { RegionalPlan } from '../../../../../compiler/world/regional';
@@ -108,6 +109,7 @@ const boxSolid = (model: CompiledModel, shading: Shading): Solid => {
     light: Uint8Array.of(0, 0, 1),
     foliage: Uint8Array.of(0, 1, 0),
     code: Uint16Array.of(0, 0, lamp),
+    closed: new Uint8Array(3),
     pivot,
     middle: pivot,
     forward: FORWARD_TURNS[model.forward ?? 'north'],
@@ -144,7 +146,9 @@ const gridSolid = (grid: StructureShapeGrid, shading: Shading): Solid => {
   const side = new Uint8Array(grid.states.length);
   const light = new Uint8Array(grid.states.length);
   const foliage = new Uint8Array(grid.states.length);
+  const closed = new Uint8Array(grid.states.length);
   for (const [state, descriptor] of states) {
+    closed[state] = closedFaces(grid.states[state]!);
     top[state] = layerOf(descriptor.top);
     side[state] = layerOf(descriptor.side);
     light[state] = Number(descriptor.light || descriptor.emissive !== null);
@@ -161,6 +165,7 @@ const gridSolid = (grid: StructureShapeGrid, shading: Shading): Solid => {
     light,
     foliage,
     code,
+    closed,
     pivot: pivotOf(grid),
     middle: middleOf(grid),
     forward: 0,

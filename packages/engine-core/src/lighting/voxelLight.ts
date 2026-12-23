@@ -5,6 +5,16 @@ const LEVELS = WORLD_LIGHT_BAKE.blockLightLevels;
 /** Block-light levels lost per cell at horizontal step `stepM` (one level per block). */
 const blockDecay = (stepM: number): number => Math.max(1, Math.round(stepM));
 
+/** A cell value that stops all light; any other stops it only at the faces set in it. */
+export const LIGHT_SOLID = 1;
+
+/** The bit of one face of a cell: the low or the high side along axis 0, 1 or 2 (X, Y, Z). */
+export const lightFace = (axis: number, high: number): number => 2 << (2 * axis + high);
+
+const [WEST, EAST, DOWN, UP, NORTH, SOUTH] = [0, 1, 2, 3, 4, 5].map((at) =>
+  lightFace(at >> 1, at & 1),
+) as [number, number, number, number, number, number];
+
 /** Cells a block-light seed reaches at `stepM`. */
 export const blockReach = (stepM: number): number => Math.ceil(LEVELS / blockDecay(stepM));
 
@@ -26,8 +36,8 @@ interface BlockWindow {
   readonly sx: number;
   readonly sz: number;
   readonly height: number;
-  /** `1` where light cannot pass: solid cells and closed boundaries. */
-  readonly solid: ArrayLike<number>;
+  /** Per cell `LIGHT_SOLID` or the `lightFace` bits light cannot cross. */
+  readonly closed: ArrayLike<number>;
   readonly level: Uint8Array;
 }
 
@@ -60,53 +70,68 @@ interface FloodQueue {
   tail: number;
 }
 
-/** Raises open cell `c` to `level` and enqueues it when that brightens it. */
-const relax = (w: BlockWindow, q: FloodQueue, c: number, level: number): void => {
-  if (w.solid[c] !== 0 || w.level[c]! >= level) return;
+/**
+ * Raises cell `c`, entered through `face`, to `level` and enqueues it when that brightens it.
+ */
+const relax = (w: BlockWindow, q: FloodQueue, c: number, level: number, face: number): void => {
+  if (w.closed[c]! & (LIGHT_SOLID | face) || w.level[c]! >= level) return;
   w.level[c] = level;
   q.queue[q.tail] = c;
   q.tail += 1;
 };
 
-/** Relaxes the in-window face neighbours of window cell `idx` to `level`. */
-const relaxNeighbours = (w: BlockWindow, q: FloodQueue, idx: number, level: number): void => {
+/** Relaxes the in-window neighbours of window cell `idx` past the faces that `shut` leaves. */
+const relaxNeighbours = (
+  w: BlockWindow,
+  q: FloodQueue,
+  idx: number,
+  level: number,
+  shut: number,
+): void => {
   const h = w.height;
   const colStep = w.sx * h;
   const ly = idx % h;
   const col = (idx - ly) / h;
   const px = col % w.sx;
   const pz = (col - px) / w.sx;
-  if (ly + 1 < h) relax(w, q, idx + 1, level);
-  if (ly > 0) relax(w, q, idx - 1, level);
-  if (px + 1 < w.sx) relax(w, q, idx + h, level);
-  if (px > 0) relax(w, q, idx - h, level);
-  if (pz + 1 < w.sz) relax(w, q, idx + colStep, level);
-  if (pz > 0) relax(w, q, idx - colStep, level);
+  if (ly + 1 < h && !(shut & UP)) relax(w, q, idx + 1, level, DOWN);
+  if (ly > 0 && !(shut & DOWN)) relax(w, q, idx - 1, level, UP);
+  if (px + 1 < w.sx && !(shut & EAST)) relax(w, q, idx + h, level, WEST);
+  if (px > 0 && !(shut & WEST)) relax(w, q, idx - h, level, EAST);
+  if (pz + 1 < w.sz && !(shut & SOUTH)) relax(w, q, idx + colStep, level, NORTH);
+  if (pz > 0 && !(shut & NORTH)) relax(w, q, idx - colStep, level, SOUTH);
 };
 
-/** Floods `w.level` from `queue[0..seeds)` through open cells, losing `decay` levels per cell. */
+/** Floods `w.level` from `queue[0..seeds)`, losing `decay` levels per cell. */
 const floodWindow = (w: BlockWindow, queue: Int32Array, seeds: number, decay: number): void => {
   const q: FloodQueue = { queue, tail: seeds };
   for (let head = 0; head < q.tail; head += 1) {
     const idx = queue[head]!;
     const level = w.level[idx]! - decay;
-    if (level > 0) relaxNeighbours(w, q, idx, level);
+    // A source is inside its emitter: its own shape does not hold its light.
+    if (level > 0) relaxNeighbours(w, q, idx, level, head < seeds ? 0 : w.closed[idx]!);
   }
 };
 
 /**
- * Floods a dense voxel window with y-contiguous columns. Sources embedded in
- * an emitter spread light, while only open cells can receive propagated light.
+ * Floods a dense voxel window with y-contiguous columns. Sources embedded in an emitter spread
+ * light; other light passes a face only where the cells on both sides leave it open.
  */
 export const propagateBlockLight = (
   size: readonly [number, number, number],
-  solid: ArrayLike<number>,
+  closed: ArrayLike<number>,
   seeds: readonly number[],
   step: number,
 ): Uint8Array => {
   const [sx, height, sz] = size;
-  const w: BlockWindow = { sx, height, sz, solid, level: new Uint8Array(solid.length) };
-  const queue = new Int32Array(solid.length);
+  const w: BlockWindow = {
+    sx,
+    height,
+    sz,
+    closed,
+    level: new Uint8Array(closed.length),
+  };
+  const queue = new Int32Array(closed.length);
   let tail = 0;
   for (const c of seeds) {
     if (w.level[c] === LEVELS) continue;
