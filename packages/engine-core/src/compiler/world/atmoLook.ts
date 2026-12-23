@@ -1,10 +1,19 @@
 import { round2 } from '@ashfox/internal-contracts';
 import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
 import { WORLD_TIME_STAGES } from '../../../../../packages/library/sdk/spec/timeStages';
-import type { WorldTimeStageSpec } from './contract';
+import type { WorldTimeStage as TimeStage } from '../../../../../packages/library/sdk/spec/worldManifest';
 
 type Rgb = readonly [number, number, number];
-type TimeStage = WorldTimeStageSpec['stage'];
+export interface WorldTimeStageSpec {
+  readonly stage: TimeStage;
+  readonly sunElevationDeg: number;
+  readonly sunAzimuthDeg: number;
+  readonly skyColor: string;
+  readonly horizonColor: string;
+  readonly fogColor: string;
+  readonly fogDensity: number;
+  readonly ambientRgb: readonly [number, number, number];
+}
 
 const byteHex = (v: number): string =>
   Math.max(0, Math.min(255, Math.round(v)))

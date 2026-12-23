@@ -1,8 +1,7 @@
 import type { RecordScope, RecordEntry } from '../../project/stdlib/records';
-import { failWorld } from '../../project/world/parseSpec';
+import { failWorld } from '../../project/world/failure';
 import { tagMatcher } from '../assets/tagQuery';
 import { presetLabel } from '../look/resolve';
-import { type WorldProduct } from './contract';
 
 import { AMBIENT_STAGE_BITS } from '../../../../library/sdk/spec/ambient';
 
@@ -87,9 +86,26 @@ export const bindAmbienceRules = (
   return { biomeRules, settlementKindRules, weatherRules, selections };
 };
 
+/** The world facts that rule matching reads. */
+interface AmbienceWorldFacts {
+  readonly id: string;
+  readonly heightfield: {
+    readonly biomes: Iterable<number>;
+    readonly biomeProfiles: readonly { readonly id: string }[];
+  };
+  readonly settlements: readonly { readonly theme?: { readonly tag: string } }[];
+  readonly worldState: {
+    readonly weatherPresets: readonly {
+      readonly preset: string;
+      readonly precipIntensity: number;
+      readonly windSpeed: number;
+    }[];
+  };
+}
+
 export const unmatchedAmbienceRules = (
   ambient: Pick<ReturnType<typeof bindAmbienceRules>, 'selections'>,
-  world: WorldProduct,
+  world: AmbienceWorldFacts,
 ) => {
   const present = {
     biome: new Set<string>(

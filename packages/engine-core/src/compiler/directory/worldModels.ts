@@ -17,7 +17,7 @@ import {
   virtualLibrarySpecifierFromPath,
 } from '../../project/stdlib/resolve';
 import type { WorldSourceUnit } from '../../project/world';
-import { failWorldImport } from '../../project/world/parseSpec';
+import { failWorldImport } from '../../project/world/failure';
 import { validateEntryImports } from '../../project/world/validate';
 import type { WorldProduct } from '../world';
 import type { WorldCompileInputs } from '../world/compileCatalogs';

@@ -39,7 +39,8 @@ import {
 import { collectStructureLighting, compileLivingWorldState } from './worldState';
 import { assertTreePoiClearance, assertWorldTreeImports, importedTreeSpecies } from './treeImports';
 import { assertWorldNaturalImports } from './naturalImports';
-import { failWorldBounds, failWorldImport } from '../../project/world/parseSpec';
+import { failWorldBounds } from '../../project/world/parseSpec';
+import { failWorldImport } from '../../project/world/failure';
 import { attachBridgeKits, cutBridgeBanks } from './bridgeKit';
 import { attachFortKits, kitLookup } from './kitStamp';
 import {

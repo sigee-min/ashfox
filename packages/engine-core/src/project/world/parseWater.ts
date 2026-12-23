@@ -2,7 +2,8 @@ import { worldFields } from '../../../../library/sdk/language/world';
 import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
 import { WATER_FOAM_STYLES } from '../../../../../packages/library/sdk/spec/water';
 import type { WorldWaterBodyOverrideSpec, WorldWaterOverrideSpec } from './contract';
-import { readWorldBlock, failWorld, readEnum, readIdent, readNonNeg, readRange } from './parseSpec';
+import { readWorldBlock, readEnum, readIdent, readNonNeg, readRange } from './parseSpec';
+import { failWorld } from './failure';
 
 /** Mutable draft accumulator for world-level and per-body `water` blocks. */
 export interface WorldWaterDraft {

@@ -1,4 +1,4 @@
-import type { WorldProduct } from '../../../../compiler/world/contract';
+import type { SurfaceCatalog } from '../../../../compiler/surface/surfaceLookup';
 import {
   SURFACE_TUNING,
   TERRAIN_ATLAS_CHANNEL_LAYOUT,
@@ -39,7 +39,7 @@ const viewerTransform = ({
 
 /** Terrain PBR material descriptor (`Texture2DArray` metadata + canonical `1/256m` UV transform). */
 export const buildTerrainPbrMaterial = (
-  world: Pick<WorldProduct, 'id' | 'surfaces'>,
+  world: SurfaceCatalog,
   aoStrength: number,
   bindOcclusion = true,
   name = 'world_voxel_terrain_pbr',

@@ -1,6 +1,6 @@
 import type { Growth } from './growth';
 import type { WorldSourceUnit } from '../../project/world/contract';
-import { failWorldImport } from '../../project/world/parseSpec';
+import { failWorldImport } from '../../project/world/failure';
 import {
   importedNaturalFamilies,
   naturalImportHint,

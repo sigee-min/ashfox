@@ -51,7 +51,7 @@ import {
   waterSourceFields,
   type WorldWaterDraft,
 } from './parseWater';
-import { failWorld } from './parseSpec';
+import { failWorld } from './failure';
 import {
   validateEntryImports,
   validateWorldBounds,

@@ -1,7 +1,8 @@
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldTowerStackSpec } from '../../../project/world/contract';
 import { WORLD_HEIGHT_LIMIT } from '../../../project/world/limits';
-import { failWorldImport, failWorldLayout } from '../../../project/world/parseSpec';
+import { failWorldLayout } from '../../../project/world/parseSpec';
+import { failWorldImport } from '../../../project/world/failure';
 import type { WorldCompiledPlacement, WorldStructureCatalog, WorldStructureRef } from '../contract';
 import type { WorldPlacementStackFrame, WorldPlacementStackLevel } from '../contract';
 import { placementWorldDirection } from '../footprint';

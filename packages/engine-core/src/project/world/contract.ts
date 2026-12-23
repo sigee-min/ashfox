@@ -8,7 +8,6 @@ import {
 import type { VillageDressingLevel as WorldVillageDressing } from '../../settings/contract';
 import type { WorldRoadSurface } from '../../../../library/sdk/spec/roadSurfaces';
 import type { CameraOverrides } from '../../../../../packages/library/sdk/spec/camera';
-import { SourceInputError, type SourceInputDetail } from '../source/failure';
 import type { RawDeclaredOutput } from '../directory/declarations';
 import type { LookBlockSpec } from '../directory/lookDecl';
 import type { RawDeclaredPreview } from '../directory/previewDecl';
@@ -119,13 +118,6 @@ export type WorldDistrictNames = Readonly<Partial<Record<WorldDistrictRole, stri
 export { WORLD_SETTLEMENT_PALETTES } from '../../../../library/sdk/language/world';
 export type WorldSettlementPalette = (typeof WORLD_SETTLEMENT_PALETTES)[number];
 
-export class WorldInputError extends SourceInputError {
-  constructor(detail: SourceInputDetail) {
-    super(detail);
-    this.name = 'WorldInputError';
-  }
-}
-
 export interface WorldErosionSpec {
   readonly hydraulic: number;
   readonly thermal: number;
@@ -163,8 +155,6 @@ export interface FloraQuery {
   readonly density: number;
   readonly habitat: string;
 }
-export const growthPath = (kind: GrowthQuery['kind'], id: string) =>
-  '../structures/' + (kind === 'trees' ? 'trees' : 'nature') + '/' + id + '.ashfox';
 export interface GrowthQuery {
   readonly kind: 'trees' | 'natural';
   readonly query: import('../program/syntax/tagQuery').TagQuery;

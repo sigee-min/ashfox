@@ -10,6 +10,7 @@ import type { ROAD_TILE_ROLES } from '../../../../library/sdk/spec/roadSurfaces'
 import type { WorldStagePolicy } from '../../../../../packages/library/sdk/spec/timeStages';
 import type { WorldTimeStage } from '../../../../../packages/library/sdk/spec/worldManifest';
 import type { CardinalFacing } from '../../project/structure/contract';
+import type { WorldTimeStageSpec } from './atmoLook';
 import type {
   WorldCaveLighting,
   WorldChamberPillars,
@@ -21,17 +22,6 @@ import type { WorldEncounterSpec, WorldZoneBounds } from '../../project/world/zo
 import type { WorldLifeState } from './village/lifeTypes';
 
 export type { WorldLightFixture, WorldLightEnclosure };
-
-export interface WorldTimeStageSpec {
-  readonly stage: WorldTimeStage;
-  readonly sunElevationDeg: number;
-  readonly sunAzimuthDeg: number;
-  readonly skyColor: string;
-  readonly horizonColor: string;
-  readonly fogColor: string;
-  readonly fogDensity: number;
-  readonly ambientRgb: readonly [number, number, number];
-}
 
 export interface WorldWeatherPresetSpec {
   readonly preset: string;

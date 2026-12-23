@@ -5,7 +5,7 @@ import type {
   WorldRoadSurface,
 } from '../../project/world/contract';
 import { WORLD_ROAD_MAX_WIDTH } from '../../project/world/limits';
-import { failWorld } from '../../project/world/parseSpec';
+import { failWorld } from '../../project/world/failure';
 import { SourceFailureError, sourceLocation } from '../../project/source/failure';
 import { surfaceTile, type RoadBindings } from './biomeProfiles';
 import type { WorldRoadEdge, WorldRoadLane, WorldRoadLaneUse, WorldRoadProfile } from './contract';

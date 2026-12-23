@@ -22,7 +22,7 @@ import {
 import { getChunkTreeCentersIndexed } from './worldTreeIndex';
 import { chunkFloraFeatures, insideAnyBox, type ExclusionBox } from './worldFloraIndex';
 import { activeChunkLightBake, type LightBakeField } from './worldLightBake';
-import { sampleAoColumn } from './worldTerrainAo';
+import { sampleAoColumn } from './worldVolumeAo';
 
 export type { FloraMeshBuffer } from './worldFloraCard';
 

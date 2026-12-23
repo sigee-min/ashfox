@@ -17,13 +17,9 @@ import {
 import { faceSource } from './worldGreedyFace';
 import { airCellSkyExposure, SKY_EXPOSURE_MAX, type SkyExposureField } from './worldSkyExposure';
 import { computePointSkyAccess } from './worldSkyLight';
-import {
-  aoQuadUv1,
-  isSolidAoVoxel,
-  sampleContactQuadUv1,
-  solidSubAt,
-  type CornerAoSampler,
-} from './worldTerrainAo';
+import { aoQuadUv1 } from './worldTerrainAo';
+import { sampleContactQuadUv1, type CornerAoSampler } from './worldVolumeAo';
+import { isSolidAoVoxel, solidSubAt } from './worldVolumeAo';
 
 interface SubVoxelSkyContext {
   readonly product: WorldProduct;

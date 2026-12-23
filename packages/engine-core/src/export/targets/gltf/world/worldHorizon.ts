@@ -26,15 +26,14 @@ import { type GreedyMeshBuffers } from './worldBuffer';
 import { type HorizonMesh } from './worldLodRing';
 import { buildVoxelRegionMesh } from './worldMesh';
 import { appendOceanExtension } from './worldOceanMesh';
-import { decodeDraftSurface } from './worldTerrainAo';
+import { decodeDraftSurface } from './worldVolumeAo';
 import { buildTowerProxyMesh, compileTowerProxy, type TowerProxyGltf } from './worldTowerProxy';
 import {
   appendWaterMaterialIndices,
   buildWaterMaterialSlots,
-  collectWaterBodyMaterialPlans,
   compileWaterBodyPrimitives,
-  splitWaterBuffersByBody,
 } from './worldWaterLook';
+import { collectWaterBodyMaterialPlans, splitWaterBuffersByBody } from './worldWaterBody';
 import { worldWindowNight } from './worldWindowLod';
 
 type Rgb = readonly [number, number, number];

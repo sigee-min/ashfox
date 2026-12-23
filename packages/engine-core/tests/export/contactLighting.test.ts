@@ -6,7 +6,7 @@ import { createTerrainMeshBuffers as buf } from '../../src/export/targets/gltf/w
 import { packFaceMergeKey } from '../../src/export/targets/gltf/world/worldGreedyFace';
 import { emitChunkArchTrims } from '../../src/export/targets/gltf/world/worldArchTrims';
 import { emitChunkSubVoxels } from '../../src/export/targets/gltf/world/worldSubVoxel';
-import { decodeDraftSurface } from '../../src/export/targets/gltf/world/worldTerrainAo';
+import { decodeDraftSurface } from '../../src/export/targets/gltf/world/worldVolumeAo';
 import { bakeSkyExposureField } from '../../src/export/targets/gltf/world/worldSkyExposure';
 import * as vm from '../../src/export/targets/gltf/world/worldChunkVolume';
 import * as cm from '../../src/export/targets/gltf/world/worldColumns';

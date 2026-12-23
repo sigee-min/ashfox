@@ -1,5 +1,5 @@
 import { fnv1a32 } from '@ashfox/internal-contracts';
-import { failWorld } from '../../project/world/parseSpec';
+import { failWorld } from '../../project/world/failure';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import { ZERO_SPAN } from './presetScope';
 import type { RecordEntry, RecordRegistry } from '../../project/stdlib/records';

@@ -8,7 +8,8 @@ import {
   type WorldVillageBuildingSpec,
   type WorldWaypointRef,
 } from './contract';
-import { failWorld, failWorldBounds, failWorldImport } from './parseSpec';
+import { failWorldBounds } from './parseSpec';
+import { failWorld, failWorldImport } from './failure';
 
 type Xz = readonly [number, number];
 
