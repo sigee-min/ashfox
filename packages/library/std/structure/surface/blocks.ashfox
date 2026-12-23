@@ -20,13 +20,13 @@ module blocks {
   }
   export design block_cobblestone : surface_texture {
     size = 32px; seed = 421; relief = 0.04;
-    ramp = [#979a9e, #a9afb3, #bbc1c5];
+    ramp = [#929599, #a9afb3, #c0c6ca];
     layers = [{ kernel = masonry_bevel; scale = 4; rows = 4; stagger = 0.45; bevel = 0.14; width = 1px; joint_depth = 0.42; amount = 0.72; }];
     roughness = { base = 0.87; from_height = -0.05; };
   }
   export design block_mossy_cobblestone : surface_texture {
     size = 32px; seed = 421; relief = 0.04;
-    ramp = [#939e95, #a5b0a7, #b7c2b9];
+    ramp = [#8e9a90, #a5b0a7, #bcc6be];
     layers = [{ kernel = masonry_bevel; scale = 4; rows = 4; stagger = 0.45; bevel = 0.14; width = 1px; joint_depth = 0.42; amount = 0.72; }];
     roughness = { base = 0.88; from_height = -0.05; };
   }
@@ -38,13 +38,13 @@ module blocks {
   }
   export design block_bricks : surface_texture {
     size = 32px; seed = 314; relief = 0.036;
-    ramp = [#c38d7b, #d29785, #d7a18d, #d7ab94];
+    ramp = [#c08978, #d29684, #d9a28e, #d9af97];
     layers = [{ kernel = masonry_bevel; scale = 2; rows = 4; bevel = 0.08; width = 1px; joint_depth = 0.38; amount = 0.72; }];
     roughness = { base = 0.88; from_height = -0.05; };
   }
   export design block_red_nether_bricks : surface_texture {
     size = 32px; seed = 316; relief = 0.036;
-    ramp = [#d37b7a, #d38581, #d38d8b, #d39492];
+    ramp = [#d37877, #d38480, #d38e8c, #d39795];
     layers = [{ kernel = masonry_bevel; scale = 2; rows = 4; bevel = 0.08; width = 1px; joint_depth = 0.38; amount = 0.72; }];
     roughness = { base = 0.87; from_height = -0.05; };
   }
@@ -104,19 +104,19 @@ module blocks {
   }
   export design block_oak_planks : surface_texture {
     size = 32px; seed = 445; relief = 0.028;
-    ramp = [#b59372, #c29e79, #cba780, #d6b088];
+    ramp = [#93755c, #ba9672, #d5b186, #f6cc9e];
     layers = [{ kernel = plank_grain; scale = 4; width = 1px; nails = true; amount = 0.84; }];
     roughness = { base = 0.86; from_height = -0.05; };
   }
   export design block_birch_planks : surface_texture {
     size = 32px; seed = 445; relief = 0.028;
-    ramp = [#afa286, #bcad8f, #c5b596, #d0c09f];
+    ramp = [#8d846d, #b4a588, #cfbd9d, #f0deb8];
     layers = [{ kernel = plank_grain; scale = 4; width = 1px; nails = true; amount = 0.84; }];
     roughness = { base = 0.86; from_height = -0.05; };
   }
   export design block_cherry_planks : surface_texture {
     size = 32px; seed = 445; relief = 0.028;
-    ramp = [#b9988e, #c4a397, #cfaa9f, #dab5a8];
+    ramp = [#987b74, #b99c8f, #dab1a7, #fbd2c2];
     layers = [{ kernel = plank_grain; scale = 4; width = 1px; nails = true; amount = 0.84; }];
     roughness = { base = 0.86; from_height = -0.05; };
   }
