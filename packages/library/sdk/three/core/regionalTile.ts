@@ -51,7 +51,7 @@ const addNeutralLight = (geometry: THREE.BufferGeometry): void => {
  * GLTFLoader wraps a view that holds several component types once for each type, and three uploads
  * every wrapper whole. Each attribute gets its own array instead, on a stride of whole words.
  */
-const separateAttributes = (geometry: THREE.BufferGeometry): void => {
+export const separateAttributes = (geometry: THREE.BufferGeometry): void => {
   for (const [name, attribute] of Object.entries(geometry.attributes)) {
     if (!(attribute instanceof THREE.InterleavedBufferAttribute)) continue;
     const { data, itemSize, offset, normalized, count } = attribute;

@@ -13,7 +13,7 @@ import type {
 } from '../../spec/regionalIndex';
 import { threeAdapter } from './adapter';
 import type { RegionalSource } from './regionalSource';
-import type { RegionalTileData } from './regionalTile';
+import { separateAttributes, type RegionalTileData } from './regionalTile';
 import type { AshfoxWorldAtmosphere } from './worldTypes';
 import { bindChunkWaterMeshes } from './worldWaterMount';
 import type { BindWorldPomOptions } from './worldPomTier';
@@ -109,6 +109,7 @@ export const createRegionalModels = (
       gltf.scene.traverse((object) => {
         const mesh = object as THREE.Mesh;
         if (!mesh.isMesh) return;
+        separateAttributes(mesh.geometry);
         parts.push({
           geometry: mesh.geometry,
           material: mesh.material as THREE.Material,
