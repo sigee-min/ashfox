@@ -72,7 +72,8 @@ const plazaInput = (
   bounds: Bounds2,
   plaza: WorldBlockIntent<'plaza'>,
 ): PlazaInput => {
-  const input = { id: plaza.symbol, size: plaza.size, links: plaza.links };
+  const { symbol: id, size, links, tolerance } = plaza;
+  const input = { id, size, links, tolerance };
   if (!plaza.at) return input;
   let x = plaza.at[0];
   let z = plaza.at[1];
