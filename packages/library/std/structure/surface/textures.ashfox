@@ -10,18 +10,18 @@ module textures {
   export design arch_stone_brick_texture : surface_texture {
     size = 32px; seed = 56; relief = 0.012;
     ramp = [#989b9f, #a1a4a9, #a9acb1, #b1b4b9, #b5b8bd];
-    layers = [{ kernel = masonry_bevel; scale = 1; rows = 2; bevel = 0.02; width = 1px; joint_depth = 0.4; }];
+    layers = [{ kernel = masonry_bevel; scale = 2; rows = 2; bevel = 0.02; width = 1px; joint_depth = 0.4; }];
     roughness = { base = 0.87; from_height = -0.05; };
   }
   export design arch_moss_brick_texture : surface_texture {
     size = 32px; seed = 57; relief = 0.012;
     ramp = [#949c95, #9ca59e, #a4ada6, #acb5ae, #b0b9b2];
-    layers = [{ kernel = masonry_bevel; scale = 1; rows = 2; bevel = 0.02; width = 1px; joint_depth = 0.4; }];
+    layers = [{ kernel = masonry_bevel; scale = 2; rows = 2; bevel = 0.02; width = 1px; joint_depth = 0.4; }];
     roughness = { base = 0.88; from_height = -0.05; };
   }
   export design arch_cobblestone_texture : surface_texture {
     size = 32px; seed = 58; relief = 0.02;
-    ramp = [#747a7f, #747a7f, #9da2a6, #9da2a6, #9da2a6, #9da2a6, #9da2a6, #a7acb0, #a7acb0, #a7acb0, #a7acb0, #a7acb0, #a7acb0, #a7acb0, #b1b6ba, #b1b6ba];
+    ramp = [#6d7277, #808489, #9ba0a4, #b7bcc0, #c9ced2];
     layers = [{ kernel = masonry_bevel; scale = 4; rows = 4; stagger = 0.45; bevel = 0.14; width = 1px; joint_depth = 0.42; amount = 0.72; }];
     roughness = { base = 0.87; from_height = -0.05; };
   }
@@ -93,7 +93,7 @@ module textures {
   }
   export design arch_chimney_brick_texture : surface_texture {
     size = 32px; seed = 70; relief = 0.012;
-    ramp = [#b8897a, #c29383, #cba292, #d8b0a0, #e0baaa];
+    ramp = [#a08b82, #c29383, #cba292, #d8b0a0, #e0baaa];
     layers = [{ kernel = masonry_bevel; scale = 2; rows = 4; bevel = 0.02; width = 1px; joint_depth = 0.4; }];
     roughness = { base = 0.88; from_height = -0.05; };
   }
@@ -249,7 +249,7 @@ module textures {
   }
   export design arch_brick_urban_texture : surface_texture {
     size = 32px; seed = 95; relief = 0.012;
-    ramp = [#b5877b, #c09084, #cb9f92, #d8ada0, #e0b7aa];
+    ramp = [#ada39d, #c09084, #cb9f92, #d8ada0, #e0b7aa];
     layers = [{ kernel = masonry_bevel; scale = 2; rows = 4; bevel = 0.02; width = 1px; joint_depth = 0.4; }];
     roughness = { base = 0.87; from_height = -0.05; };
   }
