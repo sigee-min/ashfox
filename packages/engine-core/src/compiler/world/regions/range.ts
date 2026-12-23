@@ -24,6 +24,7 @@ export const invalidateRegionDependents = (
   terrainSpec: RegionTerrainSpec,
   prevRevision: RegionRevision,
   nextRevision: RegionRevision,
+  shoreBandBlocks = 0,
 ): { readonly dirty: readonly SignedTile[] } => {
   const terrain = normalizeTerrain(terrainSpec);
   const prevEdits = sortEdits(prevRevision.edits);
@@ -35,8 +36,8 @@ export const invalidateRegionDependents = (
     for (let tx = terrain.minTx; tx < terrain.maxTx; tx += 1) {
       const tile = { tx, tz };
       if (
-        footprintFor(seed, terrain, tile, prevSum, prevEdits).digest !==
-        footprintFor(seed, terrain, tile, nextSum, nextEdits).digest
+        footprintFor(seed, terrain, tile, prevSum, prevEdits, shoreBandBlocks).digest !==
+        footprintFor(seed, terrain, tile, nextSum, nextEdits, shoreBandBlocks).digest
       ) {
         dirty.push(Object.freeze(tile));
       }
@@ -71,7 +72,8 @@ export function* iterateRegionRange(
   const summary =
     options.catchment ?? buildCatchmentSummary(seed, terrain, sortEdits(revision.edits));
   const tileBlocks = terrain.tileBlocks;
-  const pad = BANK_WIDTH_BLOCKS + 1;
+  const band = options.shoreBandBlocks ?? 0;
+  const pad = Math.max(BANK_WIDTH_BLOCKS + 1, band);
   for (let tz = range.minTz; tz < range.maxTz; tz += 1) {
     for (let tx = range.minTx; tx < range.maxTx; tx += 1) {
       if (options.signal?.aborted) {
@@ -80,7 +82,7 @@ export function* iterateRegionRange(
           ? reason
           : new Error(typeof reason === 'string' ? reason : 'aborted');
       }
-      yield region(seed, terrainSpec, { tx, tz }, revision, summary);
+      yield region(seed, terrainSpec, { tx, tz }, revision, summary, band);
     }
   }
   const stats = Object.freeze({

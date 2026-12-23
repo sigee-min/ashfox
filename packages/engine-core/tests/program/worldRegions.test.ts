@@ -17,6 +17,7 @@ const eq = (a: R.RegionTile, b: R.RegionTile) => {
   assert.equal(a.footprint.digest, b.footprint.digest);
   assert.deepEqual(a.edgeExits, b.edgeExits);
   assert.deepEqual([a.heights, a.waterLevelTicks, a.flow], [b.heights, b.waterLevelTicks, b.flow]);
+  assert.deepEqual([a.waterDistance, a.slope], [b.waterDistance, b.slope]);
 };
 [0, -1, 3, 7, 128, Number.NaN].forEach((b) => assert.throws(() => R.checkedTileBlocks(b)));
 assert.deepEqual(R.tileOfBlock(-65, -1, 64), { tx: -2, tz: -1 });
@@ -24,36 +25,47 @@ assert.throws(() => R.region(17, mk(['f', 1, 128, -20, 0]), { tx: 10, tz: 0 }, r
 assert.ok(Number.isSafeInteger(R.packCellKey(-1234, 5678)));
 const d0 = R.region(17, bs, { tx: -1, tz: -1 }, r0).footprint.digest;
 assert.equal(d0, R.region(17, bs, { tx: -1, tz: -1 }, { number: 9, edits: [] }).footprint.digest);
-const check = (seed: number, spec: R.RegionTerrainSpec, rev: R.RegionRevision) => {
+const check = (seed: number, spec: R.RegionTerrainSpec, rev: R.RegionRevision, band = 16) => {
   const n = R.normalizeTerrain(spec);
   const T = n.tileBlocks;
   const W = (n.maxTx - n.minTx) * T;
   const D = (n.maxTz - n.minTz) * T;
   const rng = { minTx: n.minTx, minTz: n.minTz, maxTx: n.maxTx, maxTz: n.maxTz };
   const c = new AbortController();
-  const it = R.iterateRegionRange(seed, spec, rng, rev, { signal: c.signal });
+  const opts = { signal: c.signal, shoreBandBlocks: band };
+  const it = R.iterateRegionRange(seed, spec, rng, rev, opts);
   assert.ok(!it.next().done && (c.abort(new Error('stop')), true));
   assert.throws(() => it.next(), /stop/);
-  const un = [...R.iterateRegionRange(seed, spec, rng, rev)];
-  const rv = [...un].reverse().map((t) => R.region(seed, spec, t.tile, rev));
+  const un = [...R.iterateRegionRange(seed, spec, rng, rev, { shoreBandBlocks: band })];
+  const one = (t: R.SignedTile) => R.region(seed, spec, t, rev, undefined, band);
+  const rv = [...un].reverse().map((t) => one(t.tile));
+  const [S, N] = [new Uint16Array(W * D), new Uint16Array(W * D)];
   const [H, K, L] = [new Int32Array(W * D), new Uint8Array(W * D), new Int32Array(W * D)];
   const lks = new Map<string, R.LakeSummary>();
   un.forEach((t, i) => {
-    eq(R.region(seed, spec, t.tile, rev), t);
+    eq(one(t.tile), t);
     eq(rv[un.length - 1 - i]!, t);
     t.lakeOwners.forEach((l) => assert.deepEqual(l, lks.get(l.id) ?? (lks.set(l.id, l), l)));
     for (let j = 0; j < T * T; j += 1) {
       const g = (t.minZ + ((j / T) | 0) - n.minTz * T) * W + t.minX + (j % T) - n.minTx * T;
       [H[g], K[g], L[g]] = [t.heights[j]!, t.waterKind[j]!, t.waterLevelTicks[j]!];
+      [S[g], N[g]] = [t.slope[j]!, t.waterDistance[j]!];
     }
   });
   const ds = [1, -1, W, -W];
+  const inside = (g: number, d: number) =>
+    d === 1 || d === -1 ? (g % W) + d >= 0 && (g % W) + d < W : g + d >= 0 && g + d < W * D;
+  const far = Uint16Array.from(K, (k) => (k ? 0 : R.NO_WATER_IN_BAND));
+  for (let n = 1; n <= band; n += 1)
+    for (let g = 0; g < W * D; g += 1)
+      if (far[g]! > n && ds.some((d) => inside(g, d) && far[g + d] === n - 1)) far[g] = n;
+  assert.deepEqual(N, far);
+  for (let g = 0; g < W * D; g += 1)
+    if (ds.every((d) => inside(g, d)))
+      assert.equal(S[g], Math.max(...ds.map((d) => Math.abs(H[g]! - H[g + d]!))));
   for (let g = 0; g < W * D; g += 1) {
     if (!K[g]) continue;
-    const x = g % W;
-    for (const d of ds)
-      if (!((d === 1 && x === W - 1) || (d === -1 && !x) || g + d < 0 || g + d >= W * D))
-        assert.ok(K[g + d]! > 0 || H[g + d]! >= L[g]!);
+    for (const d of ds) if (inside(g, d)) assert.ok(K[g + d]! > 0 || H[g + d]! >= L[g]!);
     if (K[g] !== R.WATER_STREAM) continue;
     const [seen, st] = [new Set([g]), [g]];
     let ok = false;
@@ -73,14 +85,14 @@ const check = (seed: number, spec: R.RegionTerrainSpec, rev: R.RegionRevision) =
 const se = mk(['s', 1, 256, 8, 12]);
 const fl = mk(['f', 1, 128, -20, 0]);
 const cs = [bs, bs, rg, se, fl, hf];
-[17, 3, 99, 17, 3, 17].forEach((s, i) => check(s, cs[i]!, r0));
+[17, 3, 99, 17, 3, 17].forEach((s, i) => check(s, cs[i]!, r0, [16, 4, 0, 16, 1, 16][i]!));
 for (const e of [
   { id: 'ch', x: -208, z: 32, radiusBlocks: 32, deltaTicks: 30 },
   { id: 'lo', x: 112, z: 0, radiusBlocks: 32, deltaTicks: -30 },
 ]) {
   const rev = { number: 1, edits: [e] };
   const [a, b] = [check(17, bs, r0), check(17, bs, rev)];
-  const inv = R.invalidateRegionDependents(17, bs, r0, rev);
+  const inv = R.invalidateRegionDependents(17, bs, r0, rev, 16);
   const ds = new Set(inv.dirty.map((t) => `${t.tx},${t.tz}`));
   assert.ok(ds.size > 0 && ds.size < a.length);
   a.forEach((t, i) => {
@@ -89,6 +101,7 @@ for (const e of [
     assert.ok(
       ds.has(k) || t.heights.every((v, j) => v === b[i]!.heights[j] && t.flow[j] === b[i]!.flow[j]),
     );
+    assert.ok(ds.has(k) || t.waterDistance.every((v, j) => v === b[i]!.waterDistance[j]));
   });
 }
 const [m1, m2] = [1, 0.5].map((bm) =>

@@ -143,6 +143,9 @@ export interface RegionTile {
   readonly heights: Int32Array;
   readonly waterKind: Uint8Array;
   readonly waterLevelTicks: Int32Array;
+  /** Cardinal steps to water, 0 on water, NO_WATER_IN_BAND when none is within the shore band. */
+  readonly waterDistance: Uint16Array;
+  /** Largest height step to a cardinal neighbour, in ticks per block. */
   readonly slope: Uint16Array;
   readonly buildable: Uint8Array;
   readonly flow: Float64Array;
@@ -167,5 +170,7 @@ export interface RegionRangeStats {
 export interface RegionRangeOptions {
   readonly signal?: AbortSignal;
   readonly catchment?: CatchmentSummary;
+  /** How far `waterDistance` looks for water; 0 when left out. */
+  readonly shoreBandBlocks?: number;
   readonly onStats?: (stats: RegionRangeStats) => void;
 }

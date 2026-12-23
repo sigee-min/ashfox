@@ -2,7 +2,8 @@
  * Ownership: signed regional tile synthesis from the bounded node summary (#3716).
  * Guarantees: closed half-tick bilinear lake/sea contours across tiles, monotone stepped
  * streams with 1 tick/block bank erosion over BANK_WIDTH_BLOCKS, one stable owner per
- * border crossing, and exact footprint digest with no revision number or global digest.
+ * border crossing, water distances within the requested shore band, and exact footprint
+ * digest with no revision number or global digest.
  */
 
 import { buildCatchmentSummary, lakeAt, sampleBaseTicks } from './catchment';
@@ -17,6 +18,7 @@ import {
   normalizeTerrain,
   sortEdits,
 } from './coords';
+import { NO_WATER_IN_BAND, waterDistances } from './shore';
 import {
   STREAM_FLOW_THRESHOLD_M2,
   WATER_LAKE,
@@ -66,8 +68,9 @@ const jitterRadius = (stepBlocks: number): number => Math.floor(stepBlocks / 4);
 const streamHalfWidth = (flowM2: number): number =>
   flowM2 >= STREAM_FLOW_THRESHOLD_M2 * 16 ? 2 : flowM2 >= STREAM_FLOW_THRESHOLD_M2 * 4 ? 1 : 0;
 
-const nodeWindow = (t: SignedTile, T: number, s: CatchmentSummary): NodeWindow => {
-  const reach = PAD + jitterRadius(s.stepBlocks) * 2 + MAX_STREAM_HALF_WIDTH;
+/** The nodes that can reach the tile, or water within `band` cells of it. */
+const nodeWindow = (t: SignedTile, T: number, s: CatchmentSummary, band: number): NodeWindow => {
+  const reach = Math.max(PAD, band) + jitterRadius(s.stepBlocks) * 2 + MAX_STREAM_HALF_WIDTH;
   const [mx, mz] = [t.tx * T, t.tz * T];
   return {
     minGx: Math.max(0, floorDiv(mx - reach - s.originX, s.stepBlocks) - 1),
@@ -83,8 +86,9 @@ export const footprintFor = (
   tile: SignedTile,
   s: CatchmentSummary,
   edits: readonly RegionEdit[],
+  band: number,
 ) => {
-  const w = nodeWindow(tile, t.tileBlocks, s);
+  const w = nodeWindow(tile, t.tileBlocks, s, band);
   const h = createHasher();
   h.addInt(seed);
   h.addInt(tile.tx);
@@ -94,6 +98,7 @@ export const footprintFor = (
   h.addInt(t.baseElevationTicks);
   h.addInt(t.reliefTicks);
   h.addInt(t.maxBuildSlopeTicks);
+  h.addInt(band);
   h.addInt(s.originX);
   h.addInt(s.originZ);
   h.addInt(s.stepBlocks);
@@ -557,16 +562,48 @@ const scanBorder = (
   }
 };
 
-/** Evaluates one signed 64 m tile deterministically inside the terrain domain. */
+/** Distances to water; cells around the tile are read as their own tiles would make them. */
+const shoreSamples = (
+  s: CatchmentSummary,
+  terrain: NormalizedTerrain,
+  tile: SignedTile,
+  band: number,
+  waterKind: Uint8Array,
+): Uint16Array => {
+  const T = terrain.tileBlocks;
+  const [minX, minZ, size] = [tile.tx * T, tile.tz * T, T + band * 2];
+  const window = nodeWindow(tile, T, s, band);
+  const streams = band > 0 ? rasterizeStreams(s, window, minX - band, minZ - band, size) : null;
+  const square: SquareState = { kind: WATER_NONE, level: 0, root: -1, rim: -INF };
+  return waterDistances(T, band, (x, z) => {
+    if (x >= 0 && z >= 0 && x < T && z < T) return waterKind[z * T + x] !== WATER_NONE;
+    const [wx, wz] = [minX + x, minZ + z];
+    // Beyond the domain there are no tiles, so no water.
+    if (wx < terrain.minTx * T || wx >= terrain.maxTx * T) return false;
+    if (wz < terrain.minTz * T || wz >= terrain.maxTz * T) return false;
+    evalSquareRim(s, wx, wz, square);
+    return square.kind !== WATER_NONE || streams!.level[(z + band) * size + x + band]! < INF;
+  });
+};
+
+/**
+ * Evaluates one signed 64 m tile deterministically inside the terrain domain. `shoreBandBlocks`
+ * is how far `waterDistance` looks for water.
+ */
 export const region = (
   seed: number,
   terrainSpec: RegionTerrainSpec,
   signedTile: SignedTile,
   revision: RegionRevision,
   catchment?: CatchmentSummary,
+  shoreBandBlocks = 0,
 ): RegionTile => {
   if (!Number.isInteger(seed) || !Number.isInteger(revision.number) || revision.number < 0) {
     throw new RangeError('seed must be an integer and revision.number >= 0');
+  }
+  const band = shoreBandBlocks;
+  if (!Number.isInteger(band) || band < 0 || band >= NO_WATER_IN_BAND) {
+    throw new RangeError(`shoreBandBlocks must be a whole number of blocks, not ${band}`);
   }
   const terrain = normalizeTerrain(terrainSpec);
   const tile = assertTileInDomain(signedTile, terrain);
@@ -574,7 +611,8 @@ export const region = (
   const s = catchment ?? buildCatchmentSummary(seed, terrain, edits);
   const T = terrain.tileBlocks;
   const [minX, minZ, size] = [tile.tx * T, tile.tz * T, T + PAD * 2];
-  const buffer = rasterizeStreams(s, nodeWindow(tile, T, s), minX - PAD, minZ - PAD, size);
+  const window = nodeWindow(tile, T, s, 0);
+  const buffer = rasterizeStreams(s, window, minX - PAD, minZ - PAD, size);
   const padded = evalPadded(s, terrain, edits, tile, buffer, computeBanks(buffer.level, size));
   const n = T * T;
   const [heights, waterKind, waterLevelTicks] = [
@@ -620,11 +658,12 @@ export const region = (
     heights,
     waterKind,
     waterLevelTicks,
+    waterDistance: shoreSamples(s, terrain, tile, band, waterKind),
     slope,
     buildable,
     flow,
     lakeOwners: Object.freeze([...roots].sort((a, b) => a - b).map((r) => lakeAt(s, r))),
     edgeExits: Object.freeze(edgeExits),
-    footprint: footprintFor(seed, terrain, tile, s, edits),
+    footprint: footprintFor(seed, terrain, tile, s, edits, band),
   });
 };
