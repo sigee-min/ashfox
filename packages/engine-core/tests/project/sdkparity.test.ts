@@ -440,10 +440,13 @@ registerTest(
       const get = (url: string, signal?: AbortSignal) =>
         cache.acquire(url, { signal, load: override ? load : undefined });
       type Got = ReturnType<typeof get>;
-      const done = async (url: string, p: Got) => (loads[url]!(), cache.release(await p));
-      const aborted = (p: Got) => assert.rejects(p, { name: 'AbortError' });
+      const turn = () => new Promise<void>((r) => setImmediate(r));
+      // A stalled acquisition fails here instead of leaving the run with nothing to wait on.
+      const soon = (p: Got) => Promise.race([p, turn().then(() => assert.fail('stalled'))]);
+      const done = async (url: string, p: Got) => (loads[url]!(), cache.release(await soon(p)));
+      const aborted = (p: Got) => assert.rejects(soon(p), { name: 'AbortError' });
       const started = async (...urls: string[]) => {
-        await new Promise((r) => setImmediate(r));
+        await turn();
         assert.deepEqual(calls.splice(0), urls);
       };
       for (let cycle = 0; cycle < 2; cycle += 1) {
@@ -497,7 +500,7 @@ registerTest(
       // Dispose rejects what still waits.
       const [, waiting] = [get('held'), get('b')];
       cache.dispose();
-      await assert.rejects(waiting, /disposed/);
+      await assert.rejects(soon(waiting), /disposed/);
       // Byte pressure holds Z behind a retained template.
       const tight = createTemplateCache({ loadAsync: load }, { maxBytes: 840 });
       const kept = tight.acquire('a');
