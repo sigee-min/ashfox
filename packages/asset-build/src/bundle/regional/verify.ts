@@ -66,6 +66,19 @@ const checkTile = (directory: string, tile: RegionalTileRecord): void => {
   if (missing) refuse(`${tile.pack.path} lacks its ${missing} section`);
 };
 
+/** Every file the header names, once; materials of a model may share a map. */
+const headerFiles = ({ scene, arrays, archetypes }: RegionalHeader): RegionalFileRef[] => {
+  const refs = [
+    scene,
+    ...Object.values(arrays).flatMap(({ base, mr, normal }) => [base, mr, normal]),
+    ...archetypes.flatMap(({ files, maps = [] }) => [
+      ...files,
+      ...maps.flatMap((map) => Object.values(map) as RegionalFileRef[]),
+    ]),
+  ];
+  return [...new Map(refs.map((ref) => [ref.path, ref])).values()];
+};
+
 /** Checks every file and tile; returns how many files the index names, itself included. */
 export const verifyGeneration = async (directory: string): Promise<number> => {
   const lines = createInterface({
@@ -81,10 +94,8 @@ export const verifyGeneration = async (directory: string): Promise<number> => {
     if (ended) refuse('the index goes on after its end record');
     if (!header) {
       header = readRegionalHeader(line);
-      const designed = header.archetypes.flatMap((entry) => entry.files);
-      const shared = [header.scene, ...header.textures, ...designed];
-      for (const file of shared) readChecked(directory, file);
-      files += shared.length;
+      for (const file of headerFiles(header)) readChecked(directory, file);
+      files += headerFiles(header).length;
       continue;
     }
     const record = readRegionalLine(line);

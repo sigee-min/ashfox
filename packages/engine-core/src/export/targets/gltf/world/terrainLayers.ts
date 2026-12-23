@@ -273,17 +273,18 @@ const downsampleNormal = (
  */
 export const buildTerrainMipChain = (
   level0Rgba: Uint8Array,
-  tilePx: number,
+  width: number,
+  height: number,
   mode: TerrainChannelMode,
 ): TerrainMipLevel[] => {
-  if (level0Rgba.byteLength !== tilePx * tilePx * 4) {
+  if (level0Rgba.byteLength !== width * height * 4) {
     throw new RangeError(
-      `Expected ${tilePx * tilePx * 4} RGBA bytes for level 0, got ${level0Rgba.byteLength}`,
+      `Expected ${width * height * 4} RGBA bytes for level 0, got ${level0Rgba.byteLength}`,
     );
   }
-  const levels: TerrainMipLevel[] = [{ width: tilePx, height: tilePx, data: level0Rgba.slice() }];
-  let w = tilePx;
-  let h = tilePx;
+  const levels: TerrainMipLevel[] = [{ width, height, data: level0Rgba.slice() }];
+  let w = width;
+  let h = height;
   while (w > 1 || h > 1) {
     const prev = levels[levels.length - 1]!.data;
     const nw = Math.max(1, w >> 1);

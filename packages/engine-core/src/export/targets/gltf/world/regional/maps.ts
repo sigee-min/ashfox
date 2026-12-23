@@ -56,13 +56,13 @@ interface ModelDocument {
 }
 
 /** The images of one material, by their numbers in the images of the model. */
-export interface MaterialMaps {
+interface MaterialMaps {
   readonly base: number;
   readonly mr?: number;
   readonly normal?: number;
 }
 
-export interface ExternalModel {
+interface ExternalModel {
   readonly glb: Uint8Array;
   readonly images: readonly RegionalImage[];
   /** Entry `i` belongs to material `i` of `glb`. */
@@ -236,10 +236,13 @@ export const externalModel = async (bytes: Uint8Array): Promise<ExternalModel> =
   const materials = document.materials ?? [];
   const maps = materials.map((material) => mapsOf(document, material));
   const slots = new Map<number, RegionalImage['slot']>();
-  for (const { base, mr, normal } of maps) {
+  const cutoffs = new Map<number, number>();
+  for (const [at, { base, mr, normal }] of maps.entries()) {
     slots.set(base, 'base');
     if (mr !== undefined) slots.set(mr, 'mr');
     if (normal !== undefined) slots.set(normal, 'normal');
+    const { alphaMode, alphaCutoff = 0.5 } = materials[at]!;
+    if (alphaMode === 'MASK') cutoffs.set(base, alphaCutoff);
   }
   const views = (document.images ?? []).map((image) => image.bufferView!);
   const images = views.map((at, number): RegionalImage => {
@@ -248,7 +251,14 @@ export const externalModel = async (bytes: Uint8Array): Promise<ExternalModel> =
     const png = decodePngBytesRgba(parsed.binChunk.subarray(from, from + view.byteLength));
     if (!png) throw new Error('A model image is not a PNG');
     const { width, height, rgba } = png;
-    return { slot: slots.get(number) ?? 'base', width, height, layers: [rgba] };
+    const cutoff = cutoffs.get(number);
+    return {
+      slot: slots.get(number) ?? 'base',
+      width,
+      height,
+      layers: [rgba],
+      ...(cutoff === undefined ? {} : { cutoffs: [cutoff] }),
+    };
   });
   const { out, bufferViews, numbers } = compact(document, parsed.binChunk, new Set(views));
   const { images: _images, textures, samplers, ...rest } = document;

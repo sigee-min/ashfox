@@ -8,14 +8,18 @@ export type { ModelCompileProduct } from '../compiler/directory/models';
 export type { CompiledObject, RegionalWorldSource } from '../compiler/directory/regionalWorld';
 export { openRegionalWorld, type RegionalWorld } from '../export/targets/gltf/world/regional/open';
 export {
+  layerMips,
   runRegionalJob,
+  structureArchetype,
   writeRegional,
   type BuiltTile,
   type RegionalContext,
+  type RegionalEncoder,
+  type RegionalImage,
   type RegionalJob,
+  type RegionalModel,
   type RegionalPool,
   type RegionalReport,
   type RegionalWrite,
 } from '../export/targets/gltf/world/regional';
-export { exportStructureGlbParts } from '../export/targets/gltf/structure/structureGltf';
 export { waitForMeshoptEncoder } from '../export/targets/gltf/mesh/meshopt';

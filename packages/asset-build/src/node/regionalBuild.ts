@@ -21,15 +21,16 @@ import {
   writeRegional,
   type RegionalContext,
   type RegionalPool,
+  type RegionalReport,
 } from '@ashfox/engine-core/exports/regional';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
 import { currentOf, publishRegional } from '../bundle/regional/publish';
-import { regionalTextures } from '../bundle/regional/textures';
 import { verifyGeneration } from '../bundle/regional/verify';
 import { digest, json } from '../shared/digest';
 import { createDiskCache, readCacheJson, writeCacheJson, type NodeBuildOptions } from './diskCache';
 import { contained } from './paths';
-import { archetypeFiles } from './regionalArchetype';
+import { regionalModel } from './regionalArchetype';
+import { createRegionalEncoder } from './regionalTextures';
 import {
   runRegionalTileTask,
   type RegionalTileReply,
@@ -37,7 +38,6 @@ import {
 } from './regionalTileTask';
 import { assertSnapshot } from './snapshot';
 import { loadBundledStdLibrary } from './stdlib';
-import { encodeTerrainSlots } from './terrainSlots';
 import {
   assertNotAborted,
   createWorkerPool,
@@ -52,6 +52,11 @@ export interface RegionalBuildResult {
   /** Files written and linked by this run; both 0 when the current generation was kept. */
   readonly written: number;
   readonly linked: number;
+  /**
+   * What the texture arrays of a generation built by this run cost, and the surface that set the
+   * tile size of the archetypes' array.
+   */
+  readonly arrays?: RegionalReport['arrays'];
 }
 
 const isKept = (value: unknown): value is { readonly generation: string } =>
@@ -118,8 +123,9 @@ export const buildRegionalWorld = async (
   assertNotAborted(signal);
   const { input, plan, surfaces, scene, revision, objectOf } = world.layOut();
   const delivered = new Set(entries);
-  const built = new Map<string, ReturnType<typeof archetypeFiles>>();
+  const built = new Map<string, ReturnType<typeof regionalModel>>();
   const jobs = resolveWorkerCount(Number.MAX_SAFE_INTEGER);
+  const encoder = createRegionalEncoder(cache, signal);
   const outputs = writeRegional({
     input,
     plan,
@@ -128,28 +134,31 @@ export const buildRegionalWorld = async (
     revision,
     archetypeOf: async (id) => {
       const { file, object } = objectOf(id);
-      let files = built.get(file);
-      if (!files) built.set(file, (files = archetypeFiles(object, delivered.has(file))));
-      return files;
+      let model = built.get(file);
+      if (!model) built.set(file, (model = regionalModel(object, delivered.has(file))));
+      return model;
     },
-    texturesOf: regionalTextures((slots) => encodeTerrainSlots(slots, cache, signal)),
+    encode: encoder.encode,
     poolOf: jobs > 1 ? tilePool(jobs, signal) : undefined,
     signal,
   });
   // As a bundle does, a generation is not named for sources that changed while it was built.
+  let report: RegionalReport | undefined;
   const checked = async function* () {
-    yield* outputs;
+    report = yield* outputs;
     assertSnapshot(snapshot);
   };
   try {
     const published = await publishRegional(root, checked(), signal);
     writeCacheJson(cache, key, { generation: published.generation });
     const { generation, directory, written, linked } = published;
-    return { name, generation, directory, written, linked };
+    return { name, generation, directory, written, linked, arrays: report!.arrays };
   } catch (error) {
     assertNotAborted(signal);
     // The writer names the archetype; a refused gate keeps its own code.
     const cause = (error as Error).cause;
     throw cause instanceof BuildFailure ? cause : error;
+  } finally {
+    await encoder.close();
   }
 };

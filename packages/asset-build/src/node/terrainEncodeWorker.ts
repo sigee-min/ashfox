@@ -17,7 +17,10 @@ declare const ASHFOX_LOAD_KTX2_ENCODER:
   | undefined;
 
 export interface TerrainBatchJob {
-  readonly tilePx: number;
+  readonly width: number;
+  readonly height: number;
+  /** Lets the encoder make the mip chain; without it the file holds the layers as given. */
+  readonly mipGen: boolean;
   readonly srgb: boolean;
   readonly normalRenorm: boolean;
   readonly layers: readonly Uint8Array[];
@@ -27,7 +30,9 @@ export type TerrainEncodeRequest =
   | {
       readonly id: number;
       readonly kind: 'encode';
-      readonly tilePx: number;
+      readonly width: number;
+      readonly height: number;
+      readonly mipGen: boolean;
       readonly srgb: boolean;
       readonly normalRenorm: boolean;
       readonly uastcLevel: number;
@@ -231,7 +236,7 @@ const encodeBatch = async (
     enc.setStatusOutput(false);
     enc.setCreateKTX2File(true);
     enc.setTexType(1);
-    enc.setMipGen(true);
+    enc.setMipGen(msg.mipGen);
     enc.setMipWrapping(true);
     enc.setMipSRGB(msg.srgb);
     enc.setKTX2AndBasisSRGBTransferFunc(msg.srgb);
@@ -245,11 +250,11 @@ const encodeBatch = async (
     enc.setRDOUASTC(msg.rdoScalar > 0);
     if (msg.rdoScalar > 0) enc.setRDOUASTCQualityScalar(msg.rdoScalar);
     for (let i = 0; i < msg.layers.length; i += 1) {
-      if (!enc.setSliceSourceImage(i, msg.layers[i]!, msg.tilePx, msg.tilePx, 0)) {
+      if (!enc.setSliceSourceImage(i, msg.layers[i]!, msg.width, msg.height, 0)) {
         throw new Error(`BasisEncoder setSliceSourceImage failed for slice ${i}`);
       }
     }
-    let cap = Math.ceil(msg.layers.length * msg.tilePx * msg.tilePx * 4 * 1.5) + 1048576;
+    let cap = Math.ceil(msg.layers.length * msg.width * msg.height * 4 * 1.5) + 1048576;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (encodeScratch.byteLength < cap) encodeScratch = new Uint8Array(cap);
       const len = enc.encode(encodeScratch);

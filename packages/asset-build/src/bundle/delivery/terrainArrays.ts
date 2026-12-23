@@ -315,6 +315,77 @@ const concatBytes = (parts: readonly Uint8Array[]): Uint8Array => {
 
 const alignUp = (value: number, align: number): number => (value + align - 1) & ~(align - 1);
 
+/** A level of the output: its bytes under Zstd, and how many they are without. */
+interface Ktx2Level {
+  readonly data: Uint8Array;
+  readonly uncompressedLen: number;
+}
+
+/**
+ * The uncompressed bytes of every mip level of a 2D array, from single-level UASTC KTX2 files:
+ * `layers[i][l]` is level `l` of layer `i`.
+ */
+export const ktx2LayerLevels = (
+  layers: readonly (readonly Uint8Array[])[],
+): readonly Uint8Array[] => {
+  const parsed = layers.map((levels) =>
+    levels.map((bytes) => parseKtx2Container(bytes).levels[0]!),
+  );
+  return parsed[0]!.map((_, level) => concatBytes(parsed.map((levels) => levels[level]!)));
+};
+
+/**
+ * One spec-compliant KTX2 v2.0 2D array with Zstd levels. The formats come from `template`, a
+ * UASTC KTX2 file of the size of the largest level.
+ */
+export const writeKtx2Array = (
+  template: Uint8Array,
+  layerCount: number,
+  compressedLevels: readonly Ktx2Level[],
+): Uint8Array => {
+  const first = parseKtx2Container(template);
+  const levelCount = compressedLevels.length;
+  const indexEnd = 80 + levelCount * 24;
+  const dfdOff = first.dfd.byteLength > 0 ? indexEnd : 0;
+  let cursor = indexEnd + first.dfd.byteLength;
+  const kvdOff = first.kvd.byteLength > 0 ? alignUp(cursor, 4) : 0;
+  if (kvdOff > 0) cursor = kvdOff + first.kvd.byteLength;
+  const sgdOff = first.sgd.byteLength > 0 ? alignUp(cursor, 8) : 0;
+  if (sgdOff > 0) cursor = sgdOff + first.sgd.byteLength;
+
+  // Khronos KTX2 §3.9 stores mip levels from smallest (levelCount - 1) to largest (0).
+  const levelOffsets = new Array<number>(levelCount);
+  for (let lv = levelCount - 1; lv >= 0; lv -= 1) {
+    levelOffsets[lv] = cursor;
+    cursor += compressedLevels[lv]!.data.byteLength;
+  }
+  const out = new Uint8Array(cursor);
+  out.set(first.header, 0);
+  const view = new DataView(out.buffer);
+  view.setUint32(28, 0, true);
+  view.setUint32(32, layerCount, true);
+  view.setUint32(36, 1, true);
+  view.setUint32(40, levelCount, true);
+  view.setUint32(44, 2, true); // Zstd supercompression
+  view.setUint32(48, dfdOff, true);
+  view.setUint32(52, first.dfd.byteLength, true);
+  view.setUint32(56, kvdOff, true);
+  view.setUint32(60, first.kvd.byteLength, true);
+  view.setBigUint64(64, BigInt(sgdOff), true);
+  view.setBigUint64(72, BigInt(first.sgd.byteLength), true);
+  for (let lv = 0; lv < levelCount; lv += 1) {
+    const off = 80 + lv * 24;
+    view.setBigUint64(off, BigInt(levelOffsets[lv]!), true);
+    view.setBigUint64(off + 8, BigInt(compressedLevels[lv]!.data.byteLength), true);
+    view.setBigUint64(off + 16, BigInt(compressedLevels[lv]!.uncompressedLen), true);
+    out.set(compressedLevels[lv]!.data, levelOffsets[lv]!);
+  }
+  if (dfdOff > 0) out.set(first.dfd, dfdOff);
+  if (kvdOff > 0) out.set(first.kvd, kvdOff);
+  if (sgdOff > 0) out.set(first.sgd, sgdOff);
+  return out;
+};
+
 /**
  * Merges uncompressed UASTC KTX2 2D-array batches into one spec-compliant KTX2 v2.0
  * 2D-array container compressed per mip level with caller-supplied Zstd compressor.
@@ -337,51 +408,14 @@ export const mergeKtx2ArrayBatches = (
       throw new Error('Mismatched mip level count across KTX2 array batches');
     }
   }
-  const compressedLevels: { readonly data: Uint8Array; readonly uncompressedLen: number }[] = [];
-  for (let lv = 0; lv < first.levelCount; lv += 1) {
+  const compressedLevels = first.levels.map((_, lv): Ktx2Level => {
     const rawLevel = concatBytes(parsed.map((p) => p.levels[lv]!));
-    compressedLevels.push({ data: compressZstd(rawLevel), uncompressedLen: rawLevel.byteLength });
-  }
-  const indexEnd = 80 + first.levelCount * 24;
-  const dfdOff = first.dfd.byteLength > 0 ? indexEnd : 0;
-  let cursor = indexEnd + first.dfd.byteLength;
-  const kvdOff = first.kvd.byteLength > 0 ? alignUp(cursor, 4) : 0;
-  if (kvdOff > 0) cursor = kvdOff + first.kvd.byteLength;
-  const sgdOff = first.sgd.byteLength > 0 ? alignUp(cursor, 8) : 0;
-  if (sgdOff > 0) cursor = sgdOff + first.sgd.byteLength;
-
-  // Khronos KTX2 §3.9 stores mip levels from smallest (levelCount - 1) to largest (0).
-  const levelOffsets = new Array<number>(first.levelCount);
-  for (let lv = first.levelCount - 1; lv >= 0; lv -= 1) {
-    levelOffsets[lv] = cursor;
-    cursor += compressedLevels[lv]!.data.byteLength;
-  }
-  const out = new Uint8Array(cursor);
-  out.set(first.header, 0);
+    return { data: compressZstd(rawLevel), uncompressedLen: rawLevel.byteLength };
+  });
+  const out = writeKtx2Array(batches[0]!, layerCount, compressedLevels);
   const view = new DataView(out.buffer);
   view.setUint32(20, tilePx, true);
   view.setUint32(24, tilePx, true);
-  view.setUint32(28, 0, true);
-  view.setUint32(32, layerCount, true);
-  view.setUint32(36, 1, true);
-  view.setUint32(40, first.levelCount, true);
-  view.setUint32(44, 2, true); // Zstd supercompression
-  view.setUint32(48, dfdOff, true);
-  view.setUint32(52, first.dfd.byteLength, true);
-  view.setUint32(56, kvdOff, true);
-  view.setUint32(60, first.kvd.byteLength, true);
-  view.setBigUint64(64, BigInt(sgdOff), true);
-  view.setBigUint64(72, BigInt(first.sgd.byteLength), true);
-  for (let lv = 0; lv < first.levelCount; lv += 1) {
-    const off = 80 + lv * 24;
-    view.setBigUint64(off, BigInt(levelOffsets[lv]!), true);
-    view.setBigUint64(off + 8, BigInt(compressedLevels[lv]!.data.byteLength), true);
-    view.setBigUint64(off + 16, BigInt(compressedLevels[lv]!.uncompressedLen), true);
-    out.set(compressedLevels[lv]!.data, levelOffsets[lv]!);
-  }
-  if (dfdOff > 0) out.set(first.dfd, dfdOff);
-  if (kvdOff > 0) out.set(first.kvd, kvdOff);
-  if (sgdOff > 0) out.set(first.sgd, sgdOff);
   validateKtx2Header(out, { tilePx, layerCount, mipLevels: expectedMips });
   return out;
 };
@@ -399,7 +433,7 @@ export interface PlannedTerrainArrays {
 }
 
 /** One slot for each sheet of `sources`, in the order of `specs`. */
-export const planTerrainSlots = (
+const planTerrainSlots = (
   layerIndex: TerrainLayerIndex,
   specs: readonly TerrainArraySlotSpec[],
   sources: readonly Uint8Array[],

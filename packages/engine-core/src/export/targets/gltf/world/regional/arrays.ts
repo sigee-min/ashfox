@@ -1,7 +1,7 @@
 /**
  * The two texture arrays of a world: the ground's from the surfaces its tiles can show, the
  * archetypes' from the tiles of its buildings and trees. Layers leave as raw texels; an encoder
- * makes the files.
+ * makes the files from the mip chain of each.
  */
 import type {
   RegionalLayer,
@@ -13,6 +13,7 @@ import { sha256ByteDigest } from '../../../../../provenance/digest';
 import type { ArrayTile } from '../../structure/structureArchetype';
 import { TERRAIN_UV_UNIT_SCALE } from '../terrainMaterial';
 import type { SurfaceRegistry } from '../surfaceRegistry';
+import { buildTerrainMipChain, type TerrainMipLevel } from '../terrainLayers';
 import { rasterSurfaceAtlas } from '../worldAtlasCustom';
 import { fileRef } from './pack';
 
@@ -33,6 +34,37 @@ export interface RegionalImage {
 
 /** An image as a KTX2 file with its full mip chain. */
 export type RegionalEncoder = (image: RegionalImage) => Promise<Uint8Array>;
+
+const MIP_MODES = { base: 'srgb', mr: 'linear', normal: 'normal' } as const;
+
+/** Scales the alpha of a level until `share` of its texels pass `threshold`. */
+const keepCoverage = (rgba: Uint8Array, threshold: number, share: number): void => {
+  const alphas = Uint8Array.from({ length: rgba.length / 4 }, (_, i) => rgba[i * 4 + 3]!).sort();
+  const passing = Math.round(share * alphas.length);
+  const edge = passing > 0 ? alphas[alphas.length - passing]! : 0;
+  if (passing > 0 && edge === 0) return;
+  for (let i = 3; i < rgba.length; i += 4)
+    rgba[i] =
+      passing > 0
+        ? Math.min(255, Math.floor((rgba[i]! * threshold) / edge))
+        : Math.min(rgba[i]!, threshold - 1);
+};
+
+/** The mip chain of one layer, level 0 first. A cut-out covers as much in every level. */
+export const layerMips = (
+  { slot, width, height, layers, cutoffs }: RegionalImage,
+  layer: number,
+): readonly TerrainMipLevel[] => {
+  const levels = buildTerrainMipChain(layers[layer]!, width, height, MIP_MODES[slot]);
+  const cutoff = cutoffs?.[layer];
+  if (cutoff === undefined) return levels;
+  const threshold = Math.ceil(cutoff * 255);
+  const share =
+    levels[0]!.data.filter((alpha, i) => i % 4 === 3 && alpha >= threshold).length /
+    (width * height);
+  for (const { data } of levels.slice(1)) keepCoverage(data, threshold, share);
+  return levels;
+};
 
 export interface ArrayPixels {
   readonly tilePx: number;
@@ -102,7 +134,7 @@ const enlarge = (texels: Uint8Array, size: number, tilePx: number): Uint8Array =
 /** Height is left out: one surface baked beside deeper ones differs there by rounding only. */
 const surfaceTexels = (mr: Uint8Array): Uint8Array => mr.filter((_, i) => i % 4 !== 3);
 
-export interface ArchetypeArray extends ArrayPixels {
+interface ArchetypeArray extends ArrayPixels {
   /** Layers from here on give off. */
   readonly glowFrom: number;
   /** A surface of the largest tile: it sets the tile size of the whole array. */

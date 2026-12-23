@@ -15,6 +15,7 @@ export { resolveRegionalScene } from './scene';
 export type { RegionalSources, ResolvedRegionalScene } from './scene';
 export { writeRegional } from './write';
 export type { RegionalModel, RegionalReport, RegionalWrite } from './write';
+export { layerMips } from './arrays';
 export type { RegionalEncoder, RegionalImage } from './arrays';
 export { structureArchetype } from '../../structure/structureArchetype';
 export type { RegionalPool } from './walk';

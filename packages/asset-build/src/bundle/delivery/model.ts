@@ -103,6 +103,7 @@ const compileModelArtifacts = async (
       ...(target.format === 'glb' && context.requiredClips?.length
         ? { requiredClips: context.requiredClips }
         : {}),
+      ...(context.includeLods === false ? { includeLods: false } : {}),
     },
   );
   return collectBundleArtifacts(
