@@ -2,6 +2,7 @@
  * Records of the regional delivery (#3720). Positions are blocks in X and Z and half-block ticks
  * in Y, as in the plan. Every record a tile is built from is plain data, so that a worker takes it.
  */
+import type { RegionalTileRecord } from '../../../../../../../library/sdk/spec/regionalIndex';
 import type { WorkspacePbrAsset } from '../../../../../project/workspace/pbrAssets';
 import type { RecordRegistry } from '../../../../../project/stdlib/records';
 import type { GltfImage, GltfMaterial, GltfSampler, GltfTexture } from '../../contract';
@@ -202,6 +203,7 @@ export interface BuiltTile {
   readonly lights: readonly Light[];
   readonly glb: Uint8Array;
   readonly triangles: number;
+  readonly closing: RegionalTileRecord['closing'];
   /** How far, in ticks, the tile may stand off the finest tiles under it. */
   readonly errorTicks: number;
   /** The data a finest tile carries beside its mesh, in file order. */

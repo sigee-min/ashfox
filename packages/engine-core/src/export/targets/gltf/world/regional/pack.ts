@@ -112,6 +112,7 @@ export const packTile = (
       ...heightsOf(built.columns),
       errorTicks: built.errorTicks,
       triangles: built.triangles,
+      closing: built.closing,
       placements: placements.length,
       pack: fileRef(file),
       sections: ranges,

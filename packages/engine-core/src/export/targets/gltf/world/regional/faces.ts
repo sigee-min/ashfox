@@ -2,6 +2,11 @@
  * One axis-aligned face of the voxel grid. Faces are given in columns along X and Z and in ticks
  * along Y; positions come out in metres from the centre of the tile.
  */
+import { REGIONAL_SIDES } from '../../../../../../../library/sdk/spec/regionalIndex';
+import type {
+  RegionalSide,
+  RegionalTileRecord,
+} from '../../../../../../../library/sdk/spec/regionalIndex';
 import { createTerrainMeshBuffers, pushQuadDepth, pushQuadFlat } from '../worldBuffer';
 import { pushTerrainQuad } from '../worldBuffer';
 import type { GreedyMeshBuffers, TerrainMeshBuffers } from '../worldBuffer';
@@ -30,6 +35,13 @@ export interface TileMesh {
   readonly bake: Bake;
   readonly terrain: TerrainMeshBuffers;
   readonly water: GreedyMeshBuffers;
+  /** Ground faces that are held back, to end the index list side by side. */
+  readonly closing: Readonly<Record<RegionalSide, Closing[]>>;
+}
+
+interface Closing {
+  readonly face: Face;
+  readonly layer: number;
 }
 
 /** The longest face, in metres, whose texture coordinates still fit their encoding. */
@@ -53,6 +65,7 @@ export const createTileMesh = (spec: MeshSpec, side: number, bake: Bake): TileMe
     skipColors: true,
     indices: [],
   },
+  closing: { east: [], west: [], south: [], north: [] },
 });
 
 export type Facing = 'up' | 'down' | 'east' | 'west' | 'south' | 'north';
@@ -163,4 +176,15 @@ export const waterFace = (mesh: TileMesh, face: Face, packed: number): void => {
   pushQuadFlat(mesh.water, corners, NORMALS[face.facing], uvs);
   mesh.water.uv1!.push(0, 0, 0, 0, 0, 0, 0, 0);
   pushQuadDepth(mesh.water, packed, packed, packed, packed);
+};
+
+/** Appends the closing walls after all other ground, and says where each side of them stands. */
+export const appendClosing = (mesh: TileMesh): RegionalTileRecord['closing'] => {
+  const { indices } = mesh.terrain;
+  const [east, west, south, north] = REGIONAL_SIDES.map((side) => {
+    const first = indices.length;
+    for (const { face, layer } of mesh.closing[side]) solidFace(mesh, face, layer);
+    return { first, count: indices.length - first };
+  });
+  return { east: east!, west: west!, south: south!, north: north! };
 };

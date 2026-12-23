@@ -55,15 +55,24 @@ const skin = { records: scope.records, bridge: 'oak_planks', foliage: 'leaves', 
 const modelled = (bytes: Uint8Array) => async () => [{ role: 'exterior.glb', bytes }];
 const archetypeOf = modelled(encodeGlbContainer({}, new Uint8Array(0)));
 const sheets = { texturesOf: async <T>(made: T) => made, archetypeOf };
-/** Each planned thing is delivered once, and tiles wall their border columns to the floor. */
+/** The half metres a face covers on one axis. */
+const range = (face: number[][], axis: number): number[] => {
+  const low = Math.round(Math.min(...face[axis]!) * 2);
+  return Array.from({ length: Math.round(Math.max(...face[axis]!) * 2) - low }, (_, i) => low + i);
+};
+/** The half-metre cells of an upright face across `axis`, by their place in the world. */
+const cellsOf = (face: number[][], axis: number): string[] => {
+  const at = `${axis}/${Math.round(face[axis]![0]! * 2)}`;
+  return range(face, 2 - axis).flatMap((u) => range(face, 1).map((y) => `${at}/${u}/${y}`));
+};
+/** Each planned thing is delivered once; borders are closed once and split at the neighbour. */
 const check = (directory: string, plan: regional.RegionalPlan): void => {
   const text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8');
   const { header, tiles } = spec.readRegionalIndex(text);
-  const floor = (header.floorTick * header.blockMeters) / 2;
-  const holds = (face: number[][], axis: number, p: number) =>
-    Math.min(...face[axis]!) <= p && Math.max(...face[axis]!) >= p;
   const delivered: string[] = [];
-  for (const tile of tiles.values()) {
+  /** Each cell of a finest border plane: for each tile that walls it, whether it holds it back. */
+  const cells = new Map<string, boolean[]>();
+  for (const [key, tile] of tiles) {
     const pack = readFileSync(join(directory, tile.pack.path));
     const cut = (name: string) =>
       pack.subarray(tile.sections[name]!.offset).subarray(0, tile.sections[name]!.length);
@@ -73,26 +82,44 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
     }
     const { doc, bin } = parseGlb(cut('mesh'));
     const { positions, indices } = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
-    const faces = Array.from({ length: indices.length / 3 }, (_, i) => {
-      const corners = [...indices.subarray(i * 3, i * 3 + 3)];
+    // Six indices to a face of the voxel grid, in the order the index list holds them.
+    const faces = Array.from({ length: indices.length / 6 }, (_, i) => {
+      const corners = [...indices.subarray(i * 6, i * 6 + 6)];
       return [0, 1, 2].map((axis) => corners.map((at) => positions[at * 3 + axis]!));
     });
     const span = header.tileBlocks * 2 ** tile.level * header.blockMeters;
-    const step = span / header.tileBlocks;
-    for (const [axis, end] of [0, 2].flatMap((a) => [[a, 0] as const, [a, 1] as const])) {
-      const along = 2 - axis;
-      const low = [tile.x * span, 0, tile.z * span];
-      const plane = low[axis]! + end * span;
-      const walls = faces.filter((f) => f[axis]!.every((v) => Math.abs(v - plane) < step / 8));
-      const beside = faces.filter((f) => holds(f, axis, plane + (end ? -step : step) / 2));
-      for (let column = 0; column < header.tileBlocks; column += 1) {
-        const p = low[along]! + (column + 0.5) * step;
-        if (!beside.some((face) => holds(face, along, p))) continue;
-        const shut = walls.some((w) => holds(w, along, p) && holds(w, 1, floor + 0.1));
-        assert.ok(shut, `open border of ${tile.level}/${tile.x}/${tile.z} at ${p}`);
+    let drawn = tile.closing.east.first;
+    spec.REGIONAL_SIDES.forEach((name, side) => {
+      const [axis, end] = [side & 2, 1 - (side & 1)];
+      const plane = (axis ? tile.z : tile.x) * span + end * span;
+      const onPlane = (f: number[][]) => f[axis]!.every((v) => Math.abs(v - plane) < 0.1);
+      const { first, count } = tile.closing[name];
+      const held = faces.slice(first / 6, (first + count) / 6);
+      const placed = first === drawn && held.every(onPlane) && (!count || !tile.level);
+      assert.ok(placed, `closing walls out of place at ${name} of ${key}`);
+      drawn += count;
+      const walls = faces.filter(onPlane);
+      const floored = walls.filter((w) => range(w, 1).includes(header.floorTick));
+      const shut = new Set(floored.flatMap((w) => range(w, 2 - axis)));
+      const inward = Math.round((plane + (end ? -1 : 1) * (span / header.tileBlocks / 2)) * 2);
+      const beside = faces.filter((f) => range(f, axis).includes(inward));
+      const open = beside.flatMap((f) => range(f, 2 - axis)).filter((u) => !shut.has(u));
+      assert.deepEqual(open, [], `open border at ${name} of ${key}`);
+      for (const wall of tile.level ? [] : walls) {
+        const holds = held.includes(wall);
+        for (const at of cellsOf(wall, axis)) cells.set(at, [...(cells.get(at) ?? []), holds]);
       }
-    }
+    });
+    assert.equal(drawn, indices.length, 'the closing walls end the index list');
   }
+  for (const [at, held] of cells) {
+    assert.deepEqual(
+      held,
+      held.length > 1 ? [true, true] : [false],
+      `${at} is not cut as it should`,
+    );
+  }
+  assert.ok([...cells.values()].flat().includes(true), 'no closing wall');
   const planned = [...regional.iterateRegionalTiles(plan)].flatMap((tile) =>
     [...tile.structures, ...tile.objects].map(({ id }) => id),
   );

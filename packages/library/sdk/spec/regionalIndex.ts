@@ -207,6 +207,17 @@ export interface RegionalDecoration {
   readonly turns: readonly number[];
 }
 
+/** The sides of a tile, in the order their closing walls end the ground's index list. */
+export const REGIONAL_SIDES = ['east', 'west', 'south', 'north'] as const;
+
+export type RegionalSide = (typeof REGIONAL_SIDES)[number];
+
+/** A run of the index list of a primitive, counted in indices. */
+export interface RegionalDrawRange {
+  readonly first: number;
+  readonly count: number;
+}
+
 export interface RegionalTileRecord {
   readonly level: number;
   readonly x: number;
@@ -222,6 +233,13 @@ export interface RegionalTileRecord {
   /** Water levels in the tile, ascending. */
   readonly water: readonly number[];
   readonly triangles: number;
+  /**
+   * The closing walls of the ground primitive: on the border of a finest tile, what stands behind
+   * the neighbour's column. A side is drawn only while its neighbour is not shown at the same
+   * level. The four runs end the index list in the order of `REGIONAL_SIDES`; all before them is
+   * always drawn. A parent does not know what is past its border and has none.
+   */
+  readonly closing: Readonly<Record<RegionalSide, RegionalDrawRange>>;
   readonly placements: number;
   readonly pack: RegionalFileRef;
   readonly sections: Readonly<Record<string, RegionalRange>>;
@@ -262,6 +280,7 @@ const TILE_WIRE: WireTable = {
   errorTicks: wireRequired('index'),
   water: wireRequired('list'),
   triangles: wireRequired('index'),
+  closing: wireRequired('record'),
   placements: wireRequired('index'),
   pack: wireRequired('record'),
   sections: wireRequired('record'),
@@ -278,6 +297,8 @@ const RANGE_WIRE: WireTable = {
   length: wireRequired('count'),
   sha256: wireRequired('text'),
 };
+
+const DRAW_WIRE: WireTable = { first: wireRequired('index'), count: wireRequired('index') };
 
 const END_WIRE: WireTable = { tiles: wireRequired('count') };
 
@@ -311,6 +332,9 @@ const readTile = (value: unknown): RegionalTileRecord => {
   const tile = checked<RegionalTileRecord>(value, TILE_WIRE, 'tile');
   const pack = checkFile(tile.pack, 'pack');
   const label = `tile ${tile.level}/${tile.x}/${tile.z}`;
+  for (const side of REGIONAL_SIDES) {
+    checked<RegionalDrawRange>(tile.closing[side], DRAW_WIRE, `${label}.closing.${side}`);
+  }
   for (const [name, section] of Object.entries(tile.sections)) {
     const range = checked<RegionalRange>(section, RANGE_WIRE, `${label}.${name}`);
     if (range.offset + range.length > pack.bytes) fail(`${label}.${name} runs past its pack`);

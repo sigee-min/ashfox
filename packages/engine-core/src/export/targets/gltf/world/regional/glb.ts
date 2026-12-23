@@ -6,8 +6,10 @@ import { GltfBinaryWriter } from '../../mesh/binary';
 import { finalizeGlbSync } from '../../mesh/glb';
 import { compileQuantizedGltfPrimitive } from '../../mesh/primitive';
 import type { GltfPrimitive } from '../../contract';
+import type { RegionalTileRecord } from '../../../../../../../library/sdk/spec/regionalIndex';
 import { TERRAIN_UV_UNIT_SCALE } from '../terrainMaterial';
 import { compileWaterBodyPrimitives } from '../worldWaterLook';
+import { appendClosing } from './faces';
 import type { TileMesh } from './faces';
 import type { RegionalContext } from './types';
 
@@ -18,6 +20,7 @@ const WATER_MATERIAL = 1;
 interface TileGlb {
   readonly glb: Uint8Array;
   readonly triangles: number;
+  readonly closing: RegionalTileRecord['closing'];
 }
 
 export const tileGlb = (name: string, mesh: TileMesh, context: RegionalContext): TileGlb => {
@@ -30,6 +33,7 @@ export const tileGlb = (name: string, mesh: TileMesh, context: RegionalContext):
   const writer = new GltfBinaryWriter({ deferVertexCache: true });
   const materials = [...context.materials];
   const primitives: GltfPrimitive[] = [];
+  const closing = appendClosing(mesh);
   const { terrain, water } = mesh;
   if (terrain.indices.length > 0) {
     primitives.push(
@@ -88,6 +92,7 @@ export const tileGlb = (name: string, mesh: TileMesh, context: RegionalContext):
   });
   return {
     glb: finalizeGlbSync(document),
+    closing,
     triangles: (terrain.indices.length + water.indices.length) / 3,
   };
 };
