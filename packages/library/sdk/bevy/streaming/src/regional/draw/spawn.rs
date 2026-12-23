@@ -71,6 +71,7 @@ impl RegionalDraw {
             uploads.forget(key);
             commands.entity(root).try_despawn();
         }
+        self.models.clear(commands);
         *self = Self::default();
     }
 }
@@ -187,6 +188,16 @@ pub(crate) struct Origin<'w> {
     anchor: Option<Res<'w, OriginAnchor>>,
 }
 
+/// The place of a model from the origin of its tile: its pivot lands on the anchor.
+fn stand(header: &RegionalHeader, archetype: usize, anchor: Vec3, turn: u8) -> Transform {
+    let turn = quarter(turn);
+    let [x, z] = header.archetypes[archetype]
+        .pivot
+        .map(|v| v * header.block_meters);
+    let at = anchor - turn * DVec3::new(x, 0.0, z).as_vec3();
+    Transform::from_translation(at).with_rotation(turn)
+}
+
 /// Uploads, shows, hides and releases tiles as the last step of the stream says.
 pub(crate) fn draw_tiles(
     mut commands: Commands,
@@ -252,21 +263,36 @@ pub(crate) fn draw_tiles(
         let wanted = tile.ground.placements.iter().map(|p| {
             draw.models
                 .request(&open.source, &header.archetypes, p.archetype);
-            let turn = quarter(p.turn);
-            let pivot = header.archetypes[p.archetype].pivot;
-            let [x, z] = pivot.map(|v| v * header.block_meters);
-            let at = anchor_of(header, p, picture.origin) - turn * DVec3::new(x, 0.0, z).as_vec3();
-            (
-                p.archetype,
-                Transform::from_translation(at).with_rotation(turn),
-            )
+            let anchor = anchor_of(header, p, picture.origin);
+            (p.archetype, stand(header, p.archetype, anchor, p.turn))
         });
         let wanted = wanted.collect();
+        let side = header.tile_blocks;
+        let corner = [key.x, key.z].map(|at| f64::from(at) * f64::from(side));
+        let mut plants = Vec::new();
+        for kind in &picture.plants {
+            draw.models
+                .request(&open.source, &header.archetypes, kind.archetype);
+            for (&cell, &turn) in kind.cells.iter().zip(&kind.turns) {
+                let Some(&height) = tile.ground.height.get(cell as usize) else {
+                    continue;
+                };
+                let at = DVec3::new(
+                    corner[0] + f64::from(cell % side) + 0.5,
+                    f64::from(height) * 0.5,
+                    corner[1] + f64::from(cell / side) + 0.5,
+                );
+                let anchor = (at * header.block_meters - picture.origin).as_vec3();
+                plants.push((kind.archetype, stand(header, kind.archetype, anchor, turn)));
+            }
+        }
         let raising = Raising {
             root,
             assets,
             wanted,
+            plants,
             raised: Vec::new(),
+            stood: false,
         };
         draw.raising.insert(key, raising);
         draw.tiles.insert(key, root);

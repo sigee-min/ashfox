@@ -1,6 +1,7 @@
 //! The mesh section of a tile as Bevy meshes. The pack already holds every attribute: this moves
 //! each one into the slot the materials read and computes nothing but the value behind a light byte.
 
+use ashfox_bevy_foundation::regional::RegionalDecoration;
 use ashfox_bevy_foundation::{GlbDecodeLimits, normalize_glb};
 use bevy::asset::RenderAssetUsages;
 use bevy::math::{DVec3, Vec3};
@@ -22,6 +23,8 @@ pub(crate) struct TileMeshes {
     pub(crate) water: Option<Mesh>,
     /// The texture layer table the terrain material carries.
     pub(crate) layers: Option<Value>,
+    /// Small plants of a finest tile, each kind with its cells.
+    pub(crate) plants: Vec<RegionalDecoration>,
 }
 
 struct Glb {
@@ -184,6 +187,7 @@ pub(crate) fn read_meshes(bytes: &[u8], lamps: bool) -> Result<TileMeshes, Strin
         terrain: None,
         water: None,
         layers: None,
+        plants: Vec::new(),
     };
     let primitives = glb.doc["meshes"][at]["primitives"].as_array();
     for primitive in primitives.ok_or_else(|| bad("no primitives"))? {

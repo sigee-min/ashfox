@@ -196,7 +196,7 @@ fn read(open: &OpenWorld, key: TileKey, draw: bool) -> Task<Result<RegionalTile,
                 let tile = read_tile(&index.header, record, &sections)?;
                 #[cfg(feature = "render")]
                 if draw {
-                    return super::draw::with_picture(record, &sections, tile);
+                    return super::draw::with_picture(&index.header, record, &sections, tile);
                 }
                 Ok(tile)
             })

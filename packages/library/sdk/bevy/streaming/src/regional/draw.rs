@@ -11,8 +11,8 @@ mod spawn;
 
 use super::plugin::RegionalRenderer;
 use super::source::RegionalSections;
-use super::tile::RegionalTile;
-use ashfox_bevy_foundation::regional::RegionalTileRecord;
+use super::tile::{RegionalTile, read_list};
+use ashfox_bevy_foundation::regional::{RegionalDecoration, RegionalHeader, RegionalTileRecord};
 use ashfox_bevy_foundation::{AshfoxSet, configure_ashfox_sets};
 use ashfox_bevy_look::AshfoxWaterMaterial;
 use bevy::app::{App, Plugin, Update};
@@ -27,17 +27,28 @@ pub(crate) use mesh::TileMeshes as TilePicture;
 pub(crate) use spawn::RegionalDraw;
 
 /// Sections only a picture needs.
-pub(crate) const PICTURE_SECTIONS: [&str; 1] = ["mesh"];
+pub(crate) const PICTURE_SECTIONS: [&str; 2] = ["mesh", "decoration"];
 
 /// Adds the picture of a tile to what was read of it.
 pub(crate) fn with_picture(
+    header: &RegionalHeader,
     record: &RegionalTileRecord,
     sections: &RegionalSections,
     mut tile: RegionalTile,
 ) -> Result<RegionalTile, String> {
     let bytes = sections.get("mesh").ok_or("a tile needs a mesh")?;
     // Point lights reach the finest tiles; the baked lamp light stands in for them beyond.
-    let picture = mesh::read_meshes(bytes, record.level > 0)?;
+    let mut picture = mesh::read_meshes(bytes, record.level > 0)?;
+    picture.plants = read_list(sections.get("decoration"))?;
+    let cells = (header.tile_blocks as usize).pow(2);
+    let held = |p: &RegionalDecoration| {
+        p.archetype < header.archetypes.len()
+            && p.cells.len() == p.turns.len()
+            && p.cells.iter().all(|&c| (c as usize) < cells)
+    };
+    if !picture.plants.iter().all(held) || (record.level > 0 && !picture.plants.is_empty()) {
+        return Err("a plant stands nowhere".to_owned());
+    }
     let meshes = picture.terrain.iter().chain(&picture.water);
     let held = meshes
         .map(|m| m.get_vertex_buffer_size() + m.get_index_buffer_bytes().map_or(0, <[u8]>::len));
