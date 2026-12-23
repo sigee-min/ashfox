@@ -728,12 +728,8 @@ if (ashfoxCoat.x > 0.0) {
 #include <opaque_fragment>
 
 // @section arr_emissive_frag
-#ifdef ASHFOX_ATLAS_COUNT
-#ifdef USE_EMISSIVEMAP
-  totalEmissiveRadiance *= sampledDiffuseColor.rgb;
-#endif
-#else
 #include <emissivemap_fragment>
+#ifndef ASHFOX_ATLAS_COUNT
 for (int i = 0; i < 8; i++) {
   if (i >= uAshfoxEmissiveCount) break;
   if (abs(ashfoxArrLayer - uAshfoxEmissiveLayers[i]) < 0.25) {
