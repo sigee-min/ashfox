@@ -573,58 +573,76 @@ fn terrain_multipart_and_damaged_slot_err() {
     }
 }
 
-/// Two roots whose children arrive in turn, under a budget that holds one set of four: one root
-/// still gives way to its children instead of each holding a part for good.
+/// The shared `residency` case: two roots under a budget that holds one set of four children.
 #[test]
-fn regional_budget_for_one_child_set_still_refines() {
+fn regional_vectors_take_memory_in_one_order() {
     use ashfox_bevy_foundation::regional::{REGIONAL_INDEX_FORMAT, TileKey, read_regional_index};
     use ashfox_bevy_streaming::regional::{RegionalBudget, RegionalStream};
+    let vectors: serde_json::Value =
+        serde_json::from_str(include_str!("../../../spec/regionalVectors.json")).unwrap();
+    let case = &vectors["residency"];
     let file = serde_json::json!({ "path": "p", "bytes": 1, "sha256": "sha256:0" });
     let layer = serde_json::json!({ "wet": true, "snow": true, "triplanar": false,
         "variation": "none", "surfaceClass": "stone", "borderLayer": -1, "connectClass": 0,
         "porosity": 0, "puddleAffinity": 0, "reliefDepthM": 0 });
     let array = serde_json::json!({ "tilePx": 4, "uvScale": 1, "base": file, "mr": file,
         "normal": file, "layers": [layer] });
-    let mut lines = vec![
-        serde_json::json!({ "format": REGIONAL_INDEX_FORMAT, "revision": "r",
-        "seed": 1, "blockMeters": 1, "floorTick": 0, "tileBlocks": 64, "rootLevel": 1,
-        "roots": [[0, 0], [1, 0]], "bounds": { "minTx": 0, "minTz": 0, "maxTx": 4, "maxTz": 2 },
-        "scene": file, "arrays": { "terrain": array }, "archetypes": [], "flights": [] }),
-    ];
-    let roots = (0..2).map(|x| (1, x, 0, 15));
-    let finest = (0..8).map(|at| (0, at % 4, at / 4, 0));
-    for (level, x, z, children) in finest.chain(roots) {
-        let none = serde_json::json!({ "first": 0, "count": 0 });
-        lines.push(
-            serde_json::json!({ "level": level, "x": x, "z": z, "children": children,
-            "neighbours": 0, "minTick": 0, "maxTick": 1, "water": [], "errorTicks": level * 4,
+    let mut header = serde_json::json!({ "format": REGIONAL_INDEX_FORMAT, "revision": "r",
+        "seed": 1, "blockMeters": 1, "floorTick": 0, "scene": file, "archetypes": [],
+        "bounds": { "minTx": 0, "minTz": 0, "maxTx": 4, "maxTz": 2 }, "flights": [],
+        "arrays": { "terrain": array } });
+    let shared = case["header"].as_object().unwrap().clone();
+    header.as_object_mut().unwrap().extend(shared);
+    let none = serde_json::json!({ "first": 0, "count": 0 });
+    let mut tiles = case["tiles"].as_array().unwrap().clone();
+    tiles.sort_by_key(|tile| tile["level"].as_u64());
+    let mut lines = vec![header.to_string()];
+    for tile in &mut tiles {
+        let record = tile.as_object_mut().unwrap();
+        record.remove("key");
+        let rest = serde_json::json!({ "neighbours": 0, "minTick": 0, "maxTick": 1, "water": [],
             "triangles": 0, "placements": 0, "pack": file, "sections": {},
-            "closing": { "east": none, "west": none, "south": none, "north": none } }),
-        );
+            "closing": { "east": none, "west": none, "south": none, "north": none } });
+        record.extend(rest.as_object().unwrap().clone());
+        lines.push(tile.to_string());
     }
-    lines.push(serde_json::json!({ "tiles": 10 }));
-    let text: Vec<_> = lines.iter().map(ToString::to_string).collect();
-    let index = read_regional_index(&text.join("\n")).unwrap();
+    lines.push(serde_json::json!({ "tiles": tiles.len() }).to_string());
+    let index = std::sync::Arc::new(read_regional_index(&lines.join("\n")).unwrap());
+    let number = |name: &str| case["budget"][name].as_u64().unwrap();
     let budget = RegionalBudget {
-        requests: 8,
-        request_bytes: 80,
-        uploads: 1,
-        upload_bytes: 80,
-        resident_bytes: 80,
+        requests: number("requests") as usize,
+        request_bytes: number("requestBytes"),
+        uploads: number("uploads") as usize,
+        upload_bytes: number("uploadBytes"),
+        resident_bytes: number("residentBytes"),
     };
-    let mut stream = RegionalStream::new(std::sync::Arc::new(index), budget);
-    stream.retarget([128, 64], 100);
-    let mut reads: Vec<(TileKey, u64)> = Vec::new();
-    for frame in 0..100 {
-        let now = std::time::Duration::from_millis(frame);
-        let step = stream.step(now, false, |_| 10, |tile| f64::from(tile.x));
-        reads.extend(step.request);
-        step.upload.into_iter().for_each(|key| stream.ready(key));
-        // One read ends a frame, a child of each root in turn.
-        reads.sort_by_key(|(key, _)| (key.x % 2, key.z, key.x));
-        if !reads.is_empty() {
-            stream.loaded(now, reads.remove(0), Ok(10));
+    let bytes = case["tileBytes"].as_u64().unwrap();
+    let eye = [0, 1].map(|at| case["eye"][at].as_i64().unwrap());
+    // The case ends every read before the next step. One read a step, a child of each root in
+    // turn, holds parts of both sets unless the later ones give way.
+    for one_a_step in [false, true] {
+        let mut stream = RegionalStream::new(index.clone(), budget);
+        stream.retarget(eye, case["reach"].as_u64().unwrap() as u32);
+        let mut reads: Vec<(TileKey, u64)> = Vec::new();
+        let mut uploads = Vec::new();
+        for frame in 0..100 {
+            let now = std::time::Duration::from_millis(frame);
+            let step = stream.step(now, false, |_| bytes, |tile| f64::from(tile.z));
+            reads.extend(step.request);
+            for key in step.upload {
+                stream.ready(key);
+                uploads.push(format!("{}/{}/{}", key.level, key.x, key.z));
+            }
+            reads.sort_by_key(|(key, _)| (key.x % 2, key.z, key.x));
+            let ended = if one_a_step { 1 } else { reads.len() };
+            for read in reads.drain(..ended.min(reads.len())) {
+                stream.loaded(now, read, Ok(bytes));
+            }
+        }
+        let finest = stream.shown().filter(|key| key.level == 0).count();
+        assert_eq!(finest, 4);
+        if !one_a_step {
+            assert_eq!(serde_json::json!(uploads), case["uploads"]);
         }
     }
-    assert_eq!(stream.shown().filter(|key| key.level == 0).count(), 4);
 }
