@@ -125,6 +125,9 @@ const floodWindow = (w: BlockWindow, rise: FloodQueue, side: FloodQueue, seeds: 
   }
 };
 
+/** Queue room kept from flood to flood, so that a worker does not allocate it for every tile. */
+let room = new Int32Array(0);
+
 /**
  * Floods a dense voxel window with y-contiguous columns, `rows` of them to a block of height.
  * Sources embedded in an emitter spread light; other light passes a face only where the cells on
@@ -147,14 +150,16 @@ export const propagateBlockLight = (
   };
   // Levels are counted in shares of a level, so that a step of one row loses a whole number.
   const decay = blockDecay(step);
-  const queue = (lost: number): FloodQueue => ({
-    cells: new Int32Array(closed.length),
+  const cells = closed.length;
+  if (room.length < 2 * cells) room = new Int32Array(2 * cells);
+  const queue = (at: number, lost: number): FloodQueue => ({
+    cells: room.subarray(at * cells, (at + 1) * cells),
     decay: lost,
     head: 0,
     tail: 0,
   });
-  const rise = queue(decay);
-  const side = queue(decay * rows);
+  const rise = queue(0, decay);
+  const side = queue(1, decay * rows);
   for (const c of seeds) {
     if (w.level[c] === LEVELS * rows) continue;
     w.level[c] = LEVELS * rows;
@@ -162,6 +167,6 @@ export const propagateBlockLight = (
     rise.tail += 1;
   }
   floodWindow(w, rise, side, rise.tail);
-  if (rows > 1) w.level.forEach((level, c) => (w.level[c] = Math.floor(level / rows)));
+  if (rows > 1) for (let c = 0; c < cells; c += 1) w.level[c] = (w.level[c]! / rows) | 0;
   return w.level;
 };

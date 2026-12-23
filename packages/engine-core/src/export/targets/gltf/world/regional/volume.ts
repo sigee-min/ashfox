@@ -128,18 +128,21 @@ const fillPlacement = (cells: Cells, placement: Placement, solid: Solid): void =
 /** Open cells see all of the sky; it floods sideways under what covers the rest. */
 const seeSky = (volume: LocalVolume): void => {
   const { size, height, codes, flags, sky, open } = volume;
-  const opaque = new Uint8Array(codes.length);
+  // Light only has to travel under what covers: the flood is shut out of open cells too, and
+  // starts at those of them that are beside covered ones.
+  const shut = new Uint8Array(codes.length);
   const tops = new Int32Array(size * size);
   for (let column = 0; column < size * size; column += 1) {
     let top = -1;
     for (let y = 0; y < height; y += 1) {
       const at = column * height + y;
       if (!(flags[codes[at]!]! & CELL_FLAG.opaque)) continue;
-      opaque[at] = 1;
+      shut[at] = 1;
       top = y;
     }
     tops[column] = top;
     open.fill(1, column * height + top + 1, (column + 1) * height);
+    shut.fill(1, column * height + top + 1, (column + 1) * height);
   }
   // Only open cells beside a higher column can carry light under anything.
   const seeds: number[] = [];
@@ -151,10 +154,10 @@ const seeSky = (volume: LocalVolume): void => {
       seeds.push(column * height + y);
     }
   }
-  const level = propagateBlockLight([size, height, size], opaque, seeds, SKY_STEP, ROWS);
+  const level = propagateBlockLight([size, height, size], shut, seeds, SKY_STEP, ROWS);
   for (let at = 0; at < sky.length; at += 1) {
-    if (opaque[at]) continue;
-    sky[at] = open[at] ? 255 : SKY_FLOOR + Math.round((level[at]! * (255 - SKY_FLOOR)) / 15);
+    if (open[at]) sky[at] = 255;
+    else if (!shut[at]) sky[at] = SKY_FLOOR + Math.round((level[at]! * (255 - SKY_FLOOR)) / 15);
   }
 };
 
