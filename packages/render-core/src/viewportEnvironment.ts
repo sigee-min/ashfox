@@ -106,19 +106,21 @@ const withoutUserDataClone = (root: THREE.Object3D, run: () => void): void => {
 
 /** WebGL2 guarantees 16 fragment samplers; the sun map, probe atlas and surface maps use the rest. */
 const RESERVED_SAMPLERS = 10;
+/** Surface programs unroll every lamp: four per pass compile several times faster than thirteen. */
+const LAMPS_PER_PASS = 4;
 /** Bake budget. Probes sit on block centres, at odd block spacing once a volume needs more. */
 const MAX_PROBES = 512;
 
 interface EnclosedSubject {
   readonly root: THREE.Object3D;
   readonly bounds: THREE.Box3;
-  readonly materials: readonly THREE.MeshStandardMaterial[];
-  /** Strongest first; each batch of the shadow budget renders with real occlusion. */
+  readonly materials: readonly THREE.Material[];
+  /** Strongest first; every pass renders its share with real occlusion. */
   readonly lights: readonly THREE.PointLight[];
 }
 
 const readEnclosedSubject = (root: THREE.Object3D): EnclosedSubject => {
-  const materials = new Set<THREE.MeshStandardMaterial>();
+  const materials = new Set<THREE.Material>();
   const lights: THREE.PointLight[] = [];
   root.traverse((obj) => {
     if (obj instanceof THREE.PointLight) lights.push(obj);
@@ -127,7 +129,7 @@ const readEnclosedSubject = (root: THREE.Object3D): EnclosedSubject => {
     obj.castShadow = !list.some((material) => material.transparent);
     for (const material of list) {
       material.shadowSide = THREE.DoubleSide;
-      if (isThreeStandardMaterial(material)) materials.add(material);
+      materials.add(material);
     }
     // Probes and real lamps are the one sky occlusion and lamp light; the engine's flood-filled
     // estimates of both would stack on them.
@@ -269,6 +271,23 @@ const createAdditivePass = () => {
   return mesh;
 };
 
+/** Shows `size` lamps, so every pass runs one program; returns those an earlier pass counted. */
+const showLamps = (lights: readonly THREE.PointLight[], from: number, size: number) => {
+  const start = Math.max(0, Math.min(from, lights.length - size));
+  lights.forEach((light, i) => (light.visible = i >= start && i < start + size));
+  return lights.slice(start, from);
+};
+
+type Override = <T extends object, K extends keyof T>(target: T, key: K, value: T[K]) => void;
+
+/** Surfaces stop glowing and unlit ones turn black, so a further pass adds lamp light only. */
+const muteGlow = (materials: readonly THREE.Material[], override: Override): void => {
+  for (const material of materials) {
+    if (isThreeStandardMaterial(material)) override(material, 'emissiveIntensity', 0);
+    else override(material as THREE.MeshBasicMaterial, 'color', new THREE.Color(0));
+  }
+};
+
 /**
  * Lights a model only through real openings and emitters: shadowed sun and lamps, sky and bounce
  * from a probe bake of the actual geometry, and no unoccluded fill, environment map or haze.
@@ -283,15 +302,16 @@ const createEnclosedRig = (
 ) => {
   const output = new LookPostOutput(renderer, scene, quality);
   const filmGrade = atmosphereFromLook(look).grade;
-  const budget = Math.max(1, renderer.capabilities.maxTextures - RESERVED_SAMPLERS);
+  const shadowMaps = Math.max(1, renderer.capabilities.maxTextures - RESERVED_SAMPLERS);
+  const budget = Math.min(LAMPS_PER_PASS, shadowMaps);
   const linear = { type: THREE.HalfFloatType };
   const batch = new THREE.WebGLRenderTarget(1, 1, linear);
-  const sum = new THREE.WebGLRenderTarget(1, 1, {
-    ...linear,
-    depthBuffer: false,
-  });
+  const sum = new THREE.WebGLRenderTarget(1, 1, { ...linear, depthBuffer: false });
   const add = createAdditivePass();
   scene.add(add);
+  // Stands in for the probes in further passes: hiding the grid would compile a second program.
+  const unlit = new THREE.Data3DTexture(new Uint8Array(4), 1, 1, 1);
+  unlit.needsUpdate = true;
   const subjects = new WeakMap<THREE.Object3D, EnclosedSubject>();
   // One probe volume lives in the scene, so no earlier subject lights the next bake.
   let baked: { subject: EnclosedSubject; key: string; grid: LightProbeGrid } | undefined;
@@ -300,8 +320,6 @@ const createEnclosedRig = (
     baked?.grid.dispose();
     baked = undefined;
   };
-  const showBatch = (lights: readonly THREE.PointLight[], from: number) =>
-    lights.forEach((light, i) => (light.visible = i >= from && i < from + budget));
 
   const bake = (subject: EnclosedSubject, key: string): void => {
     discardProbes();
@@ -309,7 +327,8 @@ const createEnclosedRig = (
     const grid = createProbeGrid(subject.bounds, new THREE.Vector3(...origin));
     baked = { subject, key, grid };
     scene.add(grid);
-    showBatch(subject.lights, 0);
+    // The probes' diffuse stand-ins leave room for every shadow map at once.
+    showLamps(subject.lights, 0, shadowMaps);
     const skyShown = sky.visible;
     const background = scene.background;
     sky.visible = true;
@@ -317,15 +336,16 @@ const createEnclosedRig = (
     add.visible = false;
     try {
       withDiffuseStandIns(subject.root, () =>
-        grid.bake(renderer, scene, { cubemapSize: 8, near: 0.05, far: 5000, bounces: 1 }),
+        grid.bake(renderer, scene, { cubemapSize: 8, near: 0.05, far: 5000, bounces: 0 }),
       );
     } finally {
       sky.visible = skyShown;
       scene.background = background;
+      showLamps(subject.lights, 0, budget);
     }
   };
 
-  /** Lamps past the shadow budget add their occluded light in further passes; none leak or drop. */
+  /** Lamps past one pass add their occluded light in further passes; none leak or drop. */
   const addOverflow = (subject: EnclosedSubject, sun: THREE.Light, view: THREE.Camera): void => {
     add.visible = false;
     if (subject.lights.length <= budget) return;
@@ -342,19 +362,17 @@ const createEnclosedRig = (
     };
     override(sun, 'intensity', 0);
     override(sky, 'visible', false);
-    override(baked!.grid, 'visible', false);
+    override(baked!.grid, 'texture', unlit);
     override(scene, 'background', null);
-    for (const material of subject.materials) {
-      if (material.emissive) override(material, 'emissiveIntensity', 0);
-      else override(material, 'color', new THREE.Color(0));
-    }
+    muteGlow(subject.materials, override);
     const uniform = add.material.uniforms.map!;
     try {
       renderer.setClearColor(0, 0);
       renderer.setRenderTarget(sum);
       renderer.clear();
       for (let from = budget; from < subject.lights.length; from += budget) {
-        showBatch(subject.lights, from);
+        for (const light of showLamps(subject.lights, from, budget))
+          override(light, 'intensity', 0);
         add.visible = false;
         renderer.setRenderTarget(batch);
         renderer.render(scene, view);
@@ -370,7 +388,7 @@ const createEnclosedRig = (
       renderer.setRenderTarget(null);
       renderer.setClearColor(clear, alpha);
       for (const undo of restore) undo();
-      showBatch(subject.lights, 0);
+      showLamps(subject.lights, 0, budget);
     }
   };
 
@@ -400,11 +418,7 @@ const createEnclosedRig = (
         filmGrade,
         cameraCut: true,
         // SSR misses answer with a constant sky, and the G-buffer ignores clip planes.
-        passes: {
-          ssr: false,
-          taa: false,
-          gtao: !renderer.localClippingEnabled,
-        },
+        passes: { ssr: false, taa: false, gtao: !renderer.localClippingEnabled },
       });
     },
     dispose(): void {
@@ -414,6 +428,7 @@ const createEnclosedRig = (
       add.material.dispose();
       batch.dispose();
       sum.dispose();
+      unlit.dispose();
       output.dispose();
     },
   };
@@ -663,11 +678,7 @@ const groundLayers = (group: THREE.Group, stage: boolean) => {
       contact.releaseMap,
     ),
   );
-  const receiver = new THREE.ShadowMaterial({
-    color: '#05080d',
-    opacity: 0.36,
-    depthWrite: false,
-  });
+  const receiver = new THREE.ShadowMaterial({ color: '#05080d', opacity: 0.36, depthWrite: false });
   layers.push(
     groundLayer(group, receiver, (size) => new THREE.PlaneGeometry(size * 3.2, size * 3.2), 0),
   );

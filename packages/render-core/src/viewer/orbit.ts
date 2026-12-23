@@ -154,11 +154,7 @@ class OrbitCameraController {
   private active = false;
   private transition: PosePair | null = null;
   private worldHome: PosePair | null = null;
-  private down: {
-    readonly id: number;
-    readonly x: number;
-    readonly y: number;
-  } | null = null;
+  private down: { readonly id: number; readonly x: number; readonly y: number } | null = null;
   private readonly dir = new THREE.Vector3();
   private readonly pointers = new Set<number>();
 
@@ -220,10 +216,7 @@ class OrbitCameraController {
   }
   private viewport(width?: number, height?: number) {
     const { host } = this.opts;
-    return {
-      w: width || host.clientWidth || 320,
-      h: height || host.clientHeight || 280,
-    };
+    return { w: width || host.clientWidth || 320, h: height || host.clientHeight || 280 };
   }
   private worldDist() {
     const { w, h } = this.viewport();
@@ -324,9 +317,7 @@ class OrbitCameraController {
     let pose: PosePair;
     if (isWorld) {
       const frustum = computeWorldFrustumPlanes(
-        (opts.worldRoot ?? {
-          userData: { worldMeta: opts.worldMeta },
-        }) as THREE.Object3D,
+        (opts.worldRoot ?? { userData: { worldMeta: opts.worldMeta } }) as THREE.Object3D,
       );
       const spawn = (
         opts.worldMeta ??
@@ -338,10 +329,7 @@ class OrbitCameraController {
       controls.minDistance = spawn?.minDistance ?? 6;
       controls.maxDistance = spawn?.maxDistance ?? Math.max(120, frustum.size * 1.4);
       pose = spawn
-        ? {
-            pos: new THREE.Vector3(...spawn.position),
-            target: new THREE.Vector3(...spawn.target),
-          }
+        ? { pos: new THREE.Vector3(...spawn.position), target: new THREE.Vector3(...spawn.target) }
         : {
             pos: this.center
               .clone()
@@ -408,10 +396,7 @@ class OrbitCameraController {
       return { w, h };
     }
     // An asset keeps its zoom relative to the fit, and a running transition settles at the new one.
-    const pose = this.transition ?? {
-      pos: camera.position,
-      target: controls.target,
-    };
+    const pose = this.transition ?? { pos: camera.position, target: controls.target };
     const arm = pose.pos.clone().sub(pose.target);
     const before = this.worldHome ? this.frameDist : this.fitDist(arm, pose.target);
     camera.aspect = w / h;

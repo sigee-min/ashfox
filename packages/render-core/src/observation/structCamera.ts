@@ -12,16 +12,8 @@ interface InteriorCameraSpec {
 
 type InteriorRoom = StructureObservationPayload['rooms'][number];
 type InteriorTilePlan =
-  | {
-      readonly kind: 'room' | 'threshold';
-      readonly label: string;
-      readonly room: InteriorRoom;
-    }
-  | {
-      readonly kind: 'fallback';
-      readonly label: string;
-      readonly camera: InteriorCameraSpec;
-    };
+  | { readonly kind: 'room' | 'threshold'; readonly label: string; readonly room: InteriorRoom }
+  | { readonly kind: 'fallback'; readonly label: string; readonly camera: InteriorCameraSpec };
 
 interface ExteriorTileSpec {
   readonly label: string;
@@ -55,34 +47,14 @@ export const tileSpecs = (
         { label: 'HERO NE', azimuth: 45, elevation: 26, twilight: false },
         { label: 'FRONT', azimuth: frontAz, elevation: 6, twilight: false },
         { label: 'LEFT', azimuth: frontAz - 90, elevation: 6, twilight: false },
-        {
-          label: 'RIGHT',
-          azimuth: frontAz + 90,
-          elevation: 6,
-          twilight: false,
-        },
-        {
-          label: 'TWILIGHT',
-          azimuth: frontAz - 40,
-          elevation: 24,
-          twilight: true,
-        },
+        { label: 'RIGHT', azimuth: frontAz + 90, elevation: 6, twilight: false },
+        { label: 'TWILIGHT', azimuth: frontAz - 40, elevation: 24, twilight: true },
       ]
     : [
         { label: 'FRONT', azimuth: frontAz, elevation: 12, twilight: false },
         { label: '3/4', azimuth: 45, elevation: 22, twilight: false },
-        {
-          label: 'SIDE',
-          azimuth: frontAz - 90,
-          elevation: 12,
-          twilight: false,
-        },
-        {
-          label: 'BACK',
-          azimuth: frontAz + 180,
-          elevation: 12,
-          twilight: false,
-        },
+        { label: 'SIDE', azimuth: frontAz - 90, elevation: 12, twilight: false },
+        { label: 'BACK', azimuth: frontAz + 180, elevation: 12, twilight: false },
       ];
 
 const roomWorldBounds = (payload: StructureObservationPayload, room: InteriorRoom) => {
@@ -209,10 +181,7 @@ const pickClearRoomCamera = (
   ];
   const candidates: readonly InteriorCameraSpec[] = [
     fallback,
-    ...pts.map(([ex, ez]) => ({
-      eye: [ex, eyeY, ez] as const,
-      lookAt: fallback.lookAt,
-    })),
+    ...pts.map(([ex, ez]) => ({ eye: [ex, eyeY, ez] as const, lookAt: fallback.lookAt })),
     ...pts.slice(0, 4).map(([ex, ez]) => ({ eye: [ex, eyeY, ez] as const, lookAt: look })),
   ];
   let bestCam = fallback;
