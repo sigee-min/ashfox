@@ -393,70 +393,67 @@ fn real_cli_export() {
     }
 }
 
-/// `REGIONAL_SELECTION_VECTORS` and `REGIONAL_MOVEMENT_VECTORS` of the shared spec.
+/// The cases of `spec/regionalVectors.json`, shared with the Three.js SDK.
 #[test]
 fn regional_vectors_select_and_walk_alike() {
     use ashfox_bevy_foundation::regional::*;
+    use serde_json::{Value, from_value, json};
+    let text = include_str!("../../../spec/regionalVectors.json");
+    let vectors: Value = serde_json::from_str(text).unwrap();
+    let list = |value: &Value| value.as_array().unwrap().clone();
+    let pair = |value: &Value| from_value::<[i64; 2]>(value.clone()).unwrap();
+    let selection = &vectors["selection"];
+    let header = &selection["header"];
+    let roots: Vec<[i32; 2]> = from_value(header["roots"].clone()).unwrap();
     let start = RegionalRoots {
-        tile_blocks: 64,
-        root_level: 1,
-        roots: &[[0, 0]],
+        tile_blocks: header["tileBlocks"].as_u64().unwrap() as u32,
+        root_level: header["rootLevel"].as_u64().unwrap() as u32,
+        roots: &roots,
     };
-    let node = |key: TileKey| Some(if key.level == 1 { (0b0111, 4) } else { (0, 0) });
-    let fine = vec!["0/0/0", "0/1/0", "0/0/1"];
-    for (eye, reach, shown) in [
-        ([32, 32], 8, fine.clone()),
-        ([-31, 0], 8, fine),
-        ([-32, 0], 8, vec!["1/0/0"]),
-        ([0, 160], 8, vec!["1/0/0"]),
-        ([32, 32], 0, vec!["1/0/0"]),
-    ] {
-        let found = select_regional_tiles(start, node, eye, reach);
+    let tiles = list(&selection["tiles"]);
+    let node = |key: TileKey| {
+        let tile = tiles.iter().find(|t| t["key"] == key.to_string())?;
+        let number = |name: &str| tile[name].as_u64();
+        Some((number("children")? as u8, number("errorTicks")? as u32))
+    };
+    for case in list(&selection["cases"]) {
+        let reach = case["reach"].as_u64().unwrap() as u32;
+        let found = select_regional_tiles(start, node, pair(&case["eye"]), reach);
         let found: Vec<_> = found.iter().map(ToString::to_string).collect();
-        assert_eq!(found, shown, "eye {eye:?} reach {reach}");
+        assert_eq!(json!(found), case["shown"], "{}", case["name"]);
     }
-    let ground = |rows: &'static [&str], origin: [i64; 2]| {
-        move |x: i64, z: i64| {
+    let movement = &vectors["movement"];
+    let actor = &movement["actor"];
+    for case in [list(&movement["ways"]), list(&movement["poses"])].concat() {
+        let rows: Vec<String> = from_value(case["rows"].clone()).unwrap();
+        let origin = pair(&case["origin"]);
+        let ground = |x: i64, z: i64| {
             let row = rows.get((z - origin[1]) as usize);
             match row.and_then(|row| row.as_bytes().get((x - origin[0]) as usize)) {
                 Some(b' ') => None,
-                mark => Some(
-                    mark.and_then(|&m| (m as char).to_digit(10))
-                        .map(|d| d as i32),
-                ),
+                mark => Some(mark.and_then(|&m| (m as char).to_digit(10).map(|d| d as i32))),
             }
-        }
-    };
-    let yard = ground(&["00000", "0###0", "00249"], [-2, -1]);
-    let found = |way| match way {
-        RegionalWay::Found(cells) => cells.iter().map(|c| (c.0, c.1)).collect(),
-        _ => Vec::new(),
-    };
-    let round = [(-1, 1), (-2, 1), (-2, 0), (-2, -1), (-1, -1), (0, -1)];
-    assert_eq!(found(find_regional_way(yard, [-1, 1], [0, -1])), round);
-    let steps = find_regional_way(yard, [-2, 1], [1, 1]);
-    assert_eq!(found(steps), [(-2, 1), (-1, 1), (0, 1), (1, 1)]);
-    let none = RegionalWay::NoPath;
-    assert_eq!(find_regional_way(yard, [1, 1], [2, 1]), none);
-    assert_eq!(
-        find_regional_way(ground(&["0#0"], [0, 0]), [0, 0], [2, 0]),
-        none
-    );
-    let unknown = find_regional_way(ground(&["0 0"], [0, 0]), [0, 0], [2, 0]);
-    assert_eq!(unknown, RegionalWay::Unavailable);
-    let pose = |walk: &dyn Fn(i64, i64) -> Option<Option<i32>>, home: [f64; 2], seconds| {
-        let legs = plan_regional_walk(walk, "w:1:walker", home)?;
-        let p = regional_pose_at(&legs, 2.0, 1.0, seconds)?;
-        Some((p.x, p.z, p.tick, p.turn, p.walking))
-    };
-    for (seconds, x) in [(0.0, -1.5), (1.25, 1.0), (1000.5, -0.5)] {
-        let expected = Some((x, -0.5, 0.0, 1, true));
-        assert_eq!(pose(&yard, [-1.5, -0.5], seconds), expected, "{seconds} s");
+        };
+        let answer = if case.get("home").is_none() {
+            match find_regional_way(ground, pair(&case["from"]), pair(&case["to"])) {
+                RegionalWay::Found(cells) => json!({ "status": "found", "cells": cells }),
+                RegionalWay::NoPath => json!({ "status": "no-path" }),
+                RegionalWay::Unavailable => json!({ "status": "unavailable" }),
+            }
+        } else {
+            let home = pair(&case["home"]).map(|v| v as f64 + 0.5);
+            let id = actor["id"].as_str().unwrap();
+            let speed = actor["blocksPerSecond"].as_f64().unwrap();
+            let dwell = actor["dwellSeconds"].as_f64().unwrap();
+            let seconds = case["milliseconds"].as_f64().unwrap() / 1000.0;
+            let legs = plan_regional_walk(ground, id, home);
+            let pose = legs.and_then(|legs| regional_pose_at(&legs, speed, dwell, seconds));
+            let milli = |v: f64| (v * 1000.0).round() as i64;
+            pose.map_or(Value::Null, |p| {
+                let (x, z, tick) = (milli(p.x), milli(p.z), milli(p.tick));
+                json!({ "x": x, "z": z, "tick": tick, "turn": p.turn, "walking": p.walking })
+            })
+        };
+        assert_eq!(answer, case["expect"], "{}", case["name"]);
     }
-    let lane = ground(&["000000000000000000000000"], [-12, 0]);
-    assert_eq!(
-        pose(&lane, [0.5, 0.5], 7.75),
-        Some((-4.0, 0.5, 0.0, 1, true))
-    );
-    assert_eq!(pose(&ground(&["000 "], [0, 0]), [0.5, 0.5], 3.0), None);
 }

@@ -273,7 +273,7 @@ fn drive_regional_world(
         match result {
             Ok((source, index)) => {
                 let index = Arc::new(index);
-                ground.open(index.header.block_meters, index.header.tile_blocks);
+                ground.open(&index.header);
                 state.open = Some(OpenWorld {
                     source,
                     stream: RegionalStream::new(index.clone(), config.budget),

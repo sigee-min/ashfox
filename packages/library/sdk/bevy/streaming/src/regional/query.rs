@@ -4,7 +4,7 @@
 //! from the terrain centre.
 
 use ashfox_bevy_foundation::regional::{
-    RegionalPlacement, RegionalWay, TileKey, find_regional_way,
+    RegionalHeader, RegionalPlacement, RegionalWay, TileKey, find_regional_way,
 };
 use bevy::ecs::resource::Resource;
 use bevy::math::DVec3;
@@ -74,13 +74,20 @@ pub enum RegionalPath {
 pub struct AshfoxRegionalGround {
     block_meters: f64,
     tile_blocks: i64,
+    /// The finest tiles of the open world: lowest X and Z, then one past the highest.
+    world: Option<[[i64; 2]; 2]>,
     tiles: HashMap<[i32; 2], Arc<RegionalGroundData>>,
 }
 
 impl AshfoxRegionalGround {
-    pub(crate) fn open(&mut self, block_meters: f64, tile_blocks: u32) {
-        self.block_meters = block_meters;
-        self.tile_blocks = i64::from(tile_blocks);
+    pub(crate) fn open(&mut self, header: &RegionalHeader) {
+        let bounds = header.bounds;
+        self.block_meters = header.block_meters;
+        self.tile_blocks = i64::from(header.tile_blocks);
+        self.world = Some([
+            [bounds.min_tx.into(), bounds.min_tz.into()],
+            [bounds.max_tx.into(), bounds.max_tz.into()],
+        ]);
         self.tiles.clear();
     }
 
@@ -97,6 +104,7 @@ impl AshfoxRegionalGround {
     }
 
     pub(crate) fn clear(&mut self) {
+        self.world = None;
         self.tiles.clear();
     }
 
@@ -198,9 +206,16 @@ impl AshfoxRegionalGround {
         }
     }
 
-    /// The tick of walkable ground in a block column: `Some(None)` where nobody stands, `None`
-    /// where no tile is loaded.
+    /// The tick of walkable ground in a block column: `Some(None)` where nobody stands, as
+    /// everywhere outside the world, `None` where a tile of the world is not loaded.
     pub fn walk_tick(&self, bx: i64, bz: i64) -> Option<Option<i32>> {
+        if let Some([low, high]) = self.world {
+            let side = self.tile_blocks;
+            let tile = [bx.div_euclid(side), bz.div_euclid(side)];
+            if (0..2).any(|axis| tile[axis] < low[axis] || tile[axis] >= high[axis]) {
+                return Some(None);
+            }
+        }
         let (data, cell) = self.column(bx, bz)?;
         let tick = *data.height.get(cell)?;
         Some(data.walkable(cell)?.then_some(i32::from(tick)))

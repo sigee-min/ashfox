@@ -16,7 +16,8 @@ const STEPS: [(i64, i64); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 /// A column and the tick of its ground.
 pub type RegionalCell = (i64, i64, i32);
 
-/// The tick of walkable ground in a column: `Some(None)` where nobody stands, `None` if unloaded.
+/// The tick of walkable ground in a column: `Some(None)` where nobody stands, as everywhere outside
+/// the world, `None` where a tile of the world is not loaded.
 pub trait RegionalGroundFn: Fn(i64, i64) -> Option<Option<i32>> {}
 impl<T: Fn(i64, i64) -> Option<Option<i32>>> RegionalGroundFn for T {}
 
