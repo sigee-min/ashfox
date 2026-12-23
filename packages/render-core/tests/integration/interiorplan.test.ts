@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
 import * as THREE from 'three';
+import * as chrome from '../../../../packages/engine-core/tests/support/chromeHarness';
+import { repoSource } from '../../../../packages/engine-core/tests/support/look';
+import { createPresetLookResolver } from '../../../../packages/engine-core/src/compiler/look/resolve';
 import type { StructureObservationPayload } from '../../../../packages/render-core/src/glbStruct';
 import {
   createInteriorCameraResolver,
+  CUTAWAY_ELEVATION,
+  frameAngles,
   planInteriorTiles,
 } from '../../../../packages/render-core/src/observation/structCamera';
 import { createOrbitController } from '../../../../packages/render-core/src/viewer/orbit';
+import { computeSectionBounds } from '../../../../packages/render-core/src/viewer/sectionBounds';
 
 type Room = StructureObservationPayload['rooms'][number];
 const room = (name: string, x: number, width: number, depth: number): Room => ({
@@ -156,11 +163,7 @@ const arm = () => {
   const { position, target } = orbit.getPose();
   return new THREE.Vector3(...position).sub(new THREE.Vector3(...target));
 };
-const fits = ({ min, max }: THREE.Box3, label: string) => {
-  const { position, target, fov, near, far, aspect } = orbit.getPose();
-  const eye = new THREE.PerspectiveCamera(fov, aspect, near, far);
-  eye.position.set(...position);
-  eye.lookAt(...target);
+const framed = (eye: THREE.PerspectiveCamera, { min, max }: THREE.Box3, label: string) => {
   eye.updateMatrixWorld();
   const size = max.clone().sub(min);
   let reach = 0;
@@ -172,6 +175,13 @@ const fits = ({ min, max }: THREE.Box3, label: string) => {
   }
   // The limiting corner sits on the padding edge, so nothing is smaller than it needs to be.
   assert.ok(Math.abs(reach - 0.95) < 1e-6, `${label} ${reach}`);
+};
+const fits = (box: THREE.Box3, label: string) => {
+  const { position, target, fov, near, far, aspect } = orbit.getPose();
+  const eye = new THREE.PerspectiveCamera(fov, aspect, near, far);
+  eye.position.set(...position);
+  eye.lookAt(...target);
+  framed(eye, box, label);
 };
 for (const [name, from, to] of [
   ['tall', [-1, 0, -1], [1, 20, 1]],
@@ -220,9 +230,111 @@ for (const width of [300, 500, 1100]) {
   const steps = width < 500 ? 2.85 : width < 600 ? 2.5 : 2.15;
   assert.ok(Math.abs(arm().length() / diagonal - steps / 2) < 1e-9, 'world distance');
 }
+// A storey frames from its floor to its cut; the roof above and the base below take no part.
+const slab = (x: number, y: number, z: number, w: number, h: number, d: number) => {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d));
+  mesh.position.set(x + w / 2, y + h / 2, z + d / 2);
+  return mesh;
+};
+for (const [name, floorY, cutY, x, z, w, d, width, height] of [
+  ['tall observatory', 20, 23, -4, -4, 8, 8, 300, 600],
+  ['upper room off the center', 6, 9, 10, -14, 5, 4, 500, 500],
+  ['low user structure', 1, 3, -2, -2, 4, 3, 1100, 500],
+] as const) {
+  const roof = slab(-8, cutY, -8, 16, 12, 16);
+  const base = slab(-20, -1, -20, 40, 1, 40);
+  const asset = new THREE.Group().add(base, slab(x, floorY, z, w, cutY - floorY, d), roof);
+  const storey = computeSectionBounds(asset, floorY, cutY);
+  const corners = [...storey.min.toArray(), ...storey.max.toArray()];
+  assert.deepEqual(corners, [x, floorY, z, x + w, cutY, z + d], name);
+  Object.assign(host, { clientWidth: width, clientHeight: height });
+  orbit.frameBounds(new THREE.Box3().setFromObject(asset));
+  const outside = new THREE.Vector3(...orbit.getPose().position);
+  orbit.frameSection(storey);
+  fits(storey, `${name} storey`);
+  const capture = new THREE.PerspectiveCamera(50, width / height);
+  frameAngles(capture, storey, 35, CUTAWAY_ELEVATION, 1);
+  framed(capture, storey, `${name} capture`);
+  orbit.frameSection(null);
+  assert.ok(outside.distanceTo(new THREE.Vector3(...orbit.getPose().position)) < 1e-6, name);
+}
 host.clientWidth = host.clientHeight = 0;
 orbit.frameBounds(new THREE.Box3());
 orbit.resize(0, 0);
 assert.ok(arm().length() > 0 && arm().toArray().every(Number.isFinite));
 assert.equal(orbit.getPose().aspect, 320 / 280);
 orbit.dispose();
+
+// Linear scene light of an enclosed capture, from a locked camera in a 4 x 3 x 4 block room.
+const ROOM = `
+import * as THREE from 'three';
+import { createStudioEnvironment } from '../../src/viewportEnvironment';
+export async function run({ look, cases }) {
+  const renderer = new THREE.WebGLRenderer();
+  renderer.setSize(96, 64, false);
+  // One studio for every case: the sky is baked once, the probes once per room.
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(80, 1.5, 0.05, 50);
+  camera.position.set(0, 2.6, 0.9);
+  camera.lookAt(0, 1, -0.8);
+  const options = { look, quality: 'high', backdrop: 'sky', enclosed: true };
+  const studio = createStudioEnvironment(renderer, scene, camera, options);
+  const rooms = cases.map(([board, lamp]) => {
+    const root = new THREE.Group();
+    const stone = new THREE.MeshStandardMaterial({ color: '#b0b0b0' });
+    // Size and centre of the shell around a 2 x 1 window in the north wall; the board fills it.
+    const shell = [[4, 1, 4, 0, 0.5, 0], [4, 1, 4, 0, 3.5, 0], [1, 2, 4, -1.5, 2, 0],
+      [1, 2, 4, 1.5, 2, 0], [2, 2, 1, 0, 2, 1.5], [2, 1, 1, 0, 1.5, -1.5]];
+    for (const [w, h, d, x, y, z] of board ? [...shell, [2, 1, 1, 0, 2.5, -1.5]] : shell) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), stone);
+      mesh.position.set(x, y, z);
+      mesh.receiveShadow = true;
+      root.add(mesh);
+    }
+    const emitter = new THREE.PointLight('#ffb46b', lamp);
+    emitter.position.set(0, 2.7, 0.3);
+    root.add(emitter);
+    scene.add(root);
+    studio.prepare(root);
+    // The full-size target the scene is drawn into holds it before exposure and tone mapping.
+    let target;
+    const draw = renderer.render.bind(renderer);
+    renderer.render = (drawn, view) => {
+      const into = renderer.getRenderTarget();
+      if (drawn === scene && into?.width === 96) target = into;
+      draw(drawn, view);
+    };
+    studio.render(camera);
+    renderer.render = draw;
+    const half = new Uint16Array(96 * 64 * 4);
+    renderer.readRenderTargetPixels(target, 0, 0, 96, 64, half);
+    scene.remove(root);
+    const green = Array.from({ length: 96 * 64 }, (_, i) =>
+      THREE.DataUtils.fromHalfFloat(half[i * 4 + 1]));
+    return { peak: Math.max(...green), mean: green.reduce((a, b) => a + b, 0) / green.length };
+  });
+  studio.dispose();
+  return rooms;
+}
+`;
+
+after(chrome.closeSharedChrome);
+
+test('a sealed room is dark; an opening or an emitter lights it', async () => {
+  const look = createPresetLookResolver('room.ashfox', repoSource())('sunlit_voxel');
+  // Window boarded, lamp candela.
+  const cases = [
+    [true, 0],
+    [false, 0],
+    [true, 20],
+  ];
+  type Light = { peak: number; mean: number };
+  const [sealed, opened, lamplit] = await chrome.runBrowserModule<Light[], object>(
+    ROOM,
+    { look, cases },
+    __dirname,
+  );
+  // A boarded window with the lamp out is the control of both pairs.
+  assert.ok(sealed!.peak < opened!.peak / 100, `opening: ${sealed!.peak} ${opened!.peak}`);
+  assert.ok(sealed!.mean < lamplit!.mean / 100, `emitter: ${sealed!.mean} ${lamplit!.mean}`);
+});

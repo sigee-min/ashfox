@@ -1,22 +1,33 @@
 import * as THREE from 'three';
+import { LightProbeGrid } from 'three/examples/jsm/lighting/LightProbeGrid.js';
+import { LookPostOutput } from './lookPost';
 import { applyWorldLens } from '../../library/sdk/three/core/worldIntent';
 import type { ResolvedCamera } from '../../library/sdk/spec/camera';
 import {
+  computeRenderedSceneBounds,
   createAshfoxWorldAtmosphere,
   registerSkyBakeOwner,
 } from '../../../packages/library/sdk/three/adapters/v185';
 
 export { registerSkyBakeOwner };
-import type { LookQualityTier, ResolvedLook } from '../../../packages/library/sdk/spec/look';
+import {
+  LOOK_QUALITY_TIERS,
+  type LookQualityTier,
+  type ResolvedLook,
+} from '../../../packages/library/sdk/spec/look';
+import type { AshfoxAerialUniforms } from '../../../packages/library/sdk/three/core/worldAtmo';
 import { atmosphereFromLook } from '../../../packages/library/sdk/spec/lookAtmosphere';
 import { readResolvedLook } from '../../../packages/library/sdk/spec/lookWire';
 import { deriveTimeStages } from '../../engine-core/src/compiler/world/atmoLook';
+import { isThreeStandardMaterial } from './threeGuards';
 
 export interface StudioOptions {
   readonly resolvedCamera?: ResolvedCamera;
   readonly quality: LookQualityTier;
   readonly backdrop: 'sky' | 'neutral';
   readonly look: ResolvedLook;
+  /** Light rooms only through real openings and emitters, and encode through the HDR post graph. */
+  readonly enclosed?: boolean;
 }
 
 /** GLTFLoader exposes document extras on the GLTF result, separately from node extras. */
@@ -93,14 +104,338 @@ const withoutUserDataClone = (root: THREE.Object3D, run: () => void): void => {
   }
 };
 
+/** WebGL2 guarantees 16 fragment samplers; the sun map, probe atlas and surface maps use the rest. */
+const RESERVED_SAMPLERS = 10;
+/** Bake budget. Probes sit on block centres, at odd block spacing once a volume needs more. */
+const MAX_PROBES = 512;
+
+interface EnclosedSubject {
+  readonly root: THREE.Object3D;
+  readonly bounds: THREE.Box3;
+  readonly materials: readonly THREE.MeshStandardMaterial[];
+  /** Strongest first; each batch of the shadow budget renders with real occlusion. */
+  readonly lights: readonly THREE.PointLight[];
+}
+
+const readEnclosedSubject = (root: THREE.Object3D): EnclosedSubject => {
+  const materials = new Set<THREE.MeshStandardMaterial>();
+  const lights: THREE.PointLight[] = [];
+  root.traverse((obj) => {
+    if (obj instanceof THREE.PointLight) lights.push(obj);
+    if (!(obj instanceof THREE.Mesh)) return;
+    const list: THREE.Material[] = [obj.material].flat();
+    obj.castShadow = !list.some((material) => material.transparent);
+    for (const material of list) {
+      material.shadowSide = THREE.DoubleSide;
+      if (isThreeStandardMaterial(material)) materials.add(material);
+    }
+    // Probes and real lamps are the one sky occlusion and lamp light; the engine's flood-filled
+    // estimates of both would stack on them.
+    const access = obj.geometry.getAttribute('_sky_edge');
+    if (access) {
+      for (let i = 0; i < access.count; i += 1) access.setX(i, 1);
+      access.needsUpdate = true;
+    }
+    const blockLight = obj.geometry.getAttribute('_light_st');
+    if (blockLight) {
+      for (let i = 0; i < blockLight.count; i += 1) blockLight.setXY(i, 0, 0);
+      blockLight.needsUpdate = true;
+    }
+  });
+  for (const light of lights) {
+    light.castShadow = true;
+    // The emitting fixture surrounds its own light; occluders start outside it.
+    light.shadow.camera.near = 0.35;
+    light.shadow.bias = -0.002;
+    light.shadow.normalBias = 0.02;
+  }
+  root.updateMatrixWorld(true);
+  return {
+    root,
+    bounds: computeRenderedSceneBounds(root),
+    materials: [...materials],
+    lights: lights.sort((a, b) => b.intensity - a.intensity),
+  };
+};
+
+const fitSunShadow = (sun: THREE.DirectionalLight, bounds: THREE.Box3, mapSize: number) => {
+  const { center, radius } = bounds.getBoundingSphere(new THREE.Sphere());
+  // Every atmosphere update places the sun along the look's resolved direction from the origin.
+  const direction = sun.position.clone().normalize();
+  sun.position.copy(center).addScaledVector(direction, radius * 2);
+  sun.target.position.copy(center);
+  sun.target.updateMatrixWorld();
+  sun.updateMatrixWorld();
+  sun.castShadow = true;
+  sun.shadow.mapSize.setScalar(mapSize);
+  sun.shadow.bias = -0.0005;
+  sun.shadow.normalBias = 0.018;
+  Object.assign(sun.shadow.camera, {
+    left: -radius,
+    right: radius,
+    top: radius,
+    bottom: -radius,
+    near: 0.1,
+    far: radius * 4,
+  });
+  sun.shadow.camera.updateProjectionMatrix();
+};
+
+const createProbeGrid = (bounds: THREE.Box3, blockOrigin: THREE.Vector3): LightProbeGrid => {
+  const box = bounds.clone().expandByScalar(0.5);
+  const centre = blockOrigin.clone().addScalar(0.5);
+  for (let spacing = 1; ; spacing += 2) {
+    const snap = (v: THREE.Vector3, round: (x: number) => number) =>
+      v.sub(centre).divideScalar(spacing).round().equals(v)
+        ? v
+        : v.set(round(v.x), round(v.y), round(v.z));
+    const lo = snap(box.min.clone(), Math.floor);
+    const hi = snap(box.max.clone(), Math.ceil);
+    const count = hi.clone().sub(lo).addScalar(1);
+    if (count.x * count.y * count.z > MAX_PROBES) continue;
+    const size = hi.clone().sub(lo).multiplyScalar(spacing);
+    const grid = new LightProbeGrid(size.x, size.y, size.z, count.x, count.y, count.z);
+    grid.position
+      .copy(lo)
+      .add(hi)
+      .multiplyScalar(spacing / 2)
+      .add(centre);
+    return grid;
+  }
+};
+
+/**
+ * Probes keep diffuse irradiance only, so they bake against diffuse stand-ins: the same light, with
+ * no second compile of the surface program. Double-sided, so a probe inside a wall sees that wall
+ * and not the lit world behind its culled back faces.
+ */
+const withDiffuseStandIns = (root: THREE.Object3D, run: () => void): void => {
+  const standIns = new Map<THREE.MeshStandardMaterial, THREE.MeshLambertMaterial>();
+  const standIn = (source: THREE.MeshStandardMaterial): THREE.MeshLambertMaterial => {
+    const known = standIns.get(source);
+    if (known) return known;
+    const { map, color, emissive, emissiveMap, emissiveIntensity, vertexColors } = source;
+    const { alphaTest, transparent, opacity, depthWrite, clippingPlanes } = source;
+    const created = new THREE.MeshLambertMaterial({
+      ...{ map, color, emissive, emissiveMap, emissiveIntensity, vertexColors },
+      ...{ alphaTest, transparent, opacity, depthWrite, clippingPlanes },
+      side: THREE.DoubleSide,
+      shadowSide: THREE.DoubleSide,
+    });
+    // A probe inside a solid sees only back faces, and a back face gives no light.
+    created.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        '#include <dithering_fragment>\ngl_FragColor.rgb *= float(gl_FrontFacing);',
+      );
+    };
+    standIns.set(source, created);
+    return created;
+  };
+  const restore: (() => void)[] = [];
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    const own = obj.material;
+    obj.material = Array.isArray(own) ? own.map(standIn) : standIn(own);
+    restore.push(() => (obj.material = own));
+  });
+  try {
+    run();
+  } finally {
+    for (const undo of restore) undo();
+    for (const material of standIns.values()) material.dispose();
+  }
+};
+
+const createAdditivePass = () => {
+  const material = new THREE.ShaderMaterial({
+    uniforms: { map: { value: null } },
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader:
+      'uniform sampler2D map;' +
+      'void main() { gl_FragColor = vec4(texelFetch(map, ivec2(gl_FragCoord.xy), 0).rgb, 0.0); }',
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.OneFactor,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 1000;
+  return mesh;
+};
+
+/**
+ * Lights a model only through real openings and emitters: shadowed sun and lamps, sky and bounce
+ * from a probe bake of the actual geometry, and no unoccluded fill, environment map or haze.
+ */
+const createEnclosedRig = (
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  atmosphere: THREE.Object3D,
+  sky: THREE.Object3D,
+  quality: LookQualityTier,
+  look: ResolvedLook,
+) => {
+  const output = new LookPostOutput(renderer, scene, quality);
+  const filmGrade = atmosphereFromLook(look).grade;
+  const budget = Math.max(1, renderer.capabilities.maxTextures - RESERVED_SAMPLERS);
+  const linear = { type: THREE.HalfFloatType };
+  const batch = new THREE.WebGLRenderTarget(1, 1, linear);
+  const sum = new THREE.WebGLRenderTarget(1, 1, {
+    ...linear,
+    depthBuffer: false,
+  });
+  const add = createAdditivePass();
+  scene.add(add);
+  const subjects = new WeakMap<THREE.Object3D, EnclosedSubject>();
+  // One probe volume lives in the scene, so no earlier subject lights the next bake.
+  let baked: { subject: EnclosedSubject; key: string; grid: LightProbeGrid } | undefined;
+  const discardProbes = (): void => {
+    baked?.grid.removeFromParent();
+    baked?.grid.dispose();
+    baked = undefined;
+  };
+  const showBatch = (lights: readonly THREE.PointLight[], from: number) =>
+    lights.forEach((light, i) => (light.visible = i >= from && i < from + budget));
+
+  const bake = (subject: EnclosedSubject, key: string): void => {
+    discardProbes();
+    const origin = subject.root.userData.ashfoxBlockOrigin ?? [0, 0, 0];
+    const grid = createProbeGrid(subject.bounds, new THREE.Vector3(...origin));
+    baked = { subject, key, grid };
+    scene.add(grid);
+    showBatch(subject.lights, 0);
+    const skyShown = sky.visible;
+    const background = scene.background;
+    sky.visible = true;
+    scene.background = null;
+    add.visible = false;
+    try {
+      withDiffuseStandIns(subject.root, () =>
+        grid.bake(renderer, scene, { cubemapSize: 8, near: 0.05, far: 5000, bounces: 1 }),
+      );
+    } finally {
+      sky.visible = skyShown;
+      scene.background = background;
+    }
+  };
+
+  /** Lamps past the shadow budget add their occluded light in further passes; none leak or drop. */
+  const addOverflow = (subject: EnclosedSubject, sun: THREE.Light, view: THREE.Camera): void => {
+    add.visible = false;
+    if (subject.lights.length <= budget) return;
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+    batch.setSize(size.x, size.y);
+    sum.setSize(size.x, size.y);
+    const clear = renderer.getClearColor(new THREE.Color());
+    const alpha = renderer.getClearAlpha();
+    const restore: (() => void)[] = [];
+    const override = <T extends object, K extends keyof T>(target: T, key: K, value: T[K]) => {
+      const previous = target[key];
+      target[key] = value;
+      restore.push(() => (target[key] = previous));
+    };
+    override(sun, 'intensity', 0);
+    override(sky, 'visible', false);
+    override(baked!.grid, 'visible', false);
+    override(scene, 'background', null);
+    for (const material of subject.materials) {
+      if (material.emissive) override(material, 'emissiveIntensity', 0);
+      else override(material, 'color', new THREE.Color(0));
+    }
+    const uniform = add.material.uniforms.map!;
+    try {
+      renderer.setClearColor(0, 0);
+      renderer.setRenderTarget(sum);
+      renderer.clear();
+      for (let from = budget; from < subject.lights.length; from += budget) {
+        showBatch(subject.lights, from);
+        add.visible = false;
+        renderer.setRenderTarget(batch);
+        renderer.render(scene, view);
+        add.visible = true;
+        uniform.value = batch.texture;
+        renderer.setRenderTarget(sum);
+        renderer.autoClear = false;
+        renderer.render(add, view);
+        renderer.autoClear = true;
+      }
+      uniform.value = sum.texture;
+    } finally {
+      renderer.setRenderTarget(null);
+      renderer.setClearColor(clear, alpha);
+      for (const undo of restore) undo();
+      showBatch(subject.lights, 0);
+    }
+  };
+
+  return {
+    prepare(root: THREE.Object3D): void {
+      subjects.set(root, readEnclosedSubject(root));
+    },
+    render(view: THREE.PerspectiveCamera, exposureEv: number): void {
+      const subject = subjects.get(scene.children.find((child) => subjects.has(child))!);
+      const sun = atmosphere.getObjectByName('ashfoxWorldSunLight') as THREE.DirectionalLight;
+      if (!subject) throw new Error('Enclosed rendering needs a prepared subject in the scene');
+      fitSunShadow(sun, subject.bounds, LOOK_QUALITY_TIERS[quality].csmMapSize);
+      atmosphere.getObjectByName('ashfoxWorldSkyFill')!.visible = false;
+      scene.environment = null;
+      const aerial = scene.userData.__ashfoxAerial as AshfoxAerialUniforms;
+      aerial.uAerialFogDensity.value = aerial.uAerialMistDensity.value = 0;
+      // A build replay moves its cut; the occluders are baked again every four blocks of it.
+      const plane = subject.materials[0]?.clippingPlanes?.[0];
+      const key = plane ? String(Math.floor(plane.constant / 4)) : '';
+      if (baked?.subject !== subject || baked.key !== key) bake(subject, key);
+      addOverflow(subject, sun, view);
+      output.render(view, {
+        exposureEv,
+        // An eye inside the walls adapts within the post graph's bounds around the look's exposure.
+        exposureMode: subject.bounds.containsPoint(view.position) ? 'auto' : 'manual',
+        transparent: !sky.visible && !scene.background,
+        filmGrade,
+        cameraCut: true,
+        // SSR misses answer with a constant sky, and the G-buffer ignores clip planes.
+        passes: {
+          ssr: false,
+          taa: false,
+          gtao: !renderer.localClippingEnabled,
+        },
+      });
+    },
+    dispose(): void {
+      discardProbes();
+      add.removeFromParent();
+      add.geometry.dispose();
+      add.material.dispose();
+      batch.dispose();
+      sum.dispose();
+      output.dispose();
+    },
+  };
+};
+
 /** One atmosphere bake per mounted look, shared across poses and sheet tiles. */
 export const createStudioEnvironment = (
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: THREE.Camera,
-  { quality, look, backdrop, resolvedCamera }: StudioOptions,
+  { quality, look, backdrop, resolvedCamera, enclosed }: StudioOptions,
 ): StudioEnvironment => {
   configureStudioRenderer(renderer);
+  // Without shadow maps the SDK attaches one unshadowed sun; the enclosed rig shadows that one.
+  const withSingleSun = (run: () => void) => {
+    renderer.shadowMap.enabled = !enclosed;
+    try {
+      run();
+    } finally {
+      renderer.shadowMap.enabled = true;
+    }
+  };
   const releaseSkyBake = registerSkyBakeOwner(renderer);
   const start = scene.children.length;
   let atmosphere: ReturnType<typeof createAshfoxWorldAtmosphere>;
@@ -119,6 +454,7 @@ export const createStudioEnvironment = (
     releaseSkyBake();
     throw new Error('Missing SDK sky');
   }
+  let rig: ReturnType<typeof createEnclosedRig> | undefined;
   const clearBackdrop = () => {
     if (!sky.visible) renderer.setClearColor(0, 0);
   };
@@ -131,6 +467,7 @@ export const createStudioEnvironment = (
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    rig?.dispose();
     atmosphere.dispose();
     releaseSkyBake();
   };
@@ -140,7 +477,7 @@ export const createStudioEnvironment = (
       if (intent) applyWorldLens(view, intent);
     };
     setCamera(camera, resolvedCamera);
-    atmosphere.attach(studioRoot(look), camera);
+    withSingleSun(() => atmosphere.attach(studioRoot(look), camera));
     atmosphere.setEnabled(true);
     // Lambert diffuse divides incident irradiance by pi; keep ground radiance sky-independent.
     const fill = group.children.find((child) => child instanceof THREE.HemisphereLight);
@@ -158,17 +495,20 @@ export const createStudioEnvironment = (
       fill.color.setRGB(r / peak, g / peak, b / peak);
     }
     setBackdrop(backdrop);
+    if (enclosed) rig = createEnclosedRig(renderer, scene, group, sky, quality, look);
     const prepared = new WeakSet<THREE.Object3D>();
     return {
       prepare(object) {
         if (prepared.has(object)) return;
         withoutUserDataClone(object, () => atmosphere.prepareRoot(object));
+        rig?.prepare(object);
         prepared.add(object);
       },
       setCamera,
       render(view, delta = 0) {
-        atmosphere.update(view, delta);
+        withSingleSun(() => atmosphere.update(view, delta));
         const ev = resolvedCamera?.exposure.targetEv ?? look.exposureEv ?? 0;
+        if (rig) return rig.render(view as THREE.PerspectiveCamera, ev);
         const prevExposure = renderer.toneMappingExposure;
         renderer.toneMappingExposure = 2 ** ev;
         try {
@@ -323,7 +663,11 @@ const groundLayers = (group: THREE.Group, stage: boolean) => {
       contact.releaseMap,
     ),
   );
-  const receiver = new THREE.ShadowMaterial({ color: '#05080d', opacity: 0.36, depthWrite: false });
+  const receiver = new THREE.ShadowMaterial({
+    color: '#05080d',
+    opacity: 0.36,
+    depthWrite: false,
+  });
   layers.push(
     groundLayer(group, receiver, (size) => new THREE.PlaneGeometry(size * 3.2, size * 3.2), 0),
   );
