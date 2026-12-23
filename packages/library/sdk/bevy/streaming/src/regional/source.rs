@@ -45,7 +45,7 @@ pub(crate) fn prefix_bytes(tile: &RegionalTileRecord, names: &[&str]) -> u64 {
 pub(crate) struct RegionalSource {
     server: AssetServer,
     current: AssetPath<'static>,
-    generation: String,
+    pub(crate) generation: String,
 }
 
 impl RegionalSource {

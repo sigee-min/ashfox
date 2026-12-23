@@ -347,6 +347,8 @@ impl Plugin for AshfoxRegionalPlugin {
             .init_resource::<AshfoxRegionalGround>()
             .init_resource::<RegionalFrame>();
         configure_ashfox_sets(app);
+        #[cfg(feature = "render")]
+        app.add_plugins(super::draw::RegionalDrawPlugin);
         app.add_systems(
             Update,
             drive_regional_world

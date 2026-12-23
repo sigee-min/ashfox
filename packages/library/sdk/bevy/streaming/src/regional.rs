@@ -1,6 +1,8 @@
 //! Streaming of a regional world: verified reads, the tile state machine, queries over the loaded
 //! finest ground and, with a renderer, the picture.
 
+#[cfg(feature = "render")]
+mod draw;
 mod plugin;
 mod query;
 mod source;
