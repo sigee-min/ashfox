@@ -220,14 +220,55 @@ const checkWorkbench = async (ctx) => {
     'Sprite rendering must follow the exported filter',
   );
 
+  // Frames are delivered by hand, so every frame the sound code still owns stays countable.
   const play = (await checkKind(ctx, 'sound')).querySelector('[data-stage-audio]');
+  const { requestAnimationFrame, cancelAnimationFrame, Audio } = w;
+  const frames = new Map();
+  let id = 0;
+  let audio;
+  w.requestAnimationFrame = (callback) => (frames.set((id += 1), callback), id);
+  w.cancelAnimationFrame = (handle) => frames.delete(handle);
+  w.Audio = function (src) {
+    return (audio = new Audio(src));
+  };
+  const next = (type) => new Promise((r) => audio.addEventListener(type, r, { once: true }));
+  const expect = (playing, step) => {
+    [...frames].forEach(([handle, callback]) => (frames.delete(handle), callback(0)));
+    const label = play.dataset[playing ? 'pauseLabel' : 'playLabel'];
+    const shown = `${play.getAttribute('aria-pressed')} ${play.textContent}`;
+    check(
+      frames.size === Number(playing) && shown === `${playing} ${label}`,
+      `Sound ${step}: ${frames.size} pending frames, button ${shown}`,
+    );
+  };
   play.click();
-  check(
-    play.getAttribute('aria-pressed') === 'true' && play.textContent === play.dataset.pauseLabel,
-    'Sound play toggle did not start',
-  );
+  expect(true, 'start');
+  await next('playing');
+  check(audio.loop, 'The sound must loop');
+  for (let turn = 1; turn <= 5; turn += 1) {
+    play.click();
+    play.click();
+    expect(true, `toggle ${turn}`);
+  }
+  let late = 5;
+  await new Promise((r) => audio.addEventListener('pause', () => (late -= 1) || r()));
+  expect(true, 'late pause');
   play.click();
-  await until(() => play.getAttribute('aria-pressed') === 'false', 'Sound toggle did not stop');
+  expect(false, 'stop');
+  await next('pause');
+  await audio.play(); // Media keys reach the element without the button.
+  expect(true, 'outside play');
+  openKind(ctx, 'model');
+  expect(false, 'left tab');
+  openKind(ctx, 'sound');
+  play.click();
+  w.dispatchEvent(new w.PageTransitionEvent('pagehide'));
+  expect(false, 'pagehide');
+  audio.src = 'data:audio/wav;base64,AAAA';
+  play.click();
+  await audio.play().catch(() => {}); // Rejects after the play of the button.
+  expect(false, 'rejected play');
+  Object.assign(w, { requestAnimationFrame, cancelAnimationFrame, Audio });
 };
 
 const checkEngines = ({ d, q, qa, check }) => {

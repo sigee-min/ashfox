@@ -141,33 +141,40 @@
   for (const button of all('[data-stage-audio]')) {
     let audio = null;
     const playhead = button.closest('[data-scene]').querySelector('[data-playhead]');
+    let frame = 0;
+    // A failed load rejects play() but leaves the element unpaused.
+    const isPlaying = () => Boolean(audio && !audio.paused && !audio.error);
+    // Sole owner of the playhead: each call replaces the pending frame from the present state.
     const show = () => {
-      const playing = Boolean(audio && !audio.paused);
+      window.cancelAnimationFrame(frame);
+      const playing = isPlaying();
       button.setAttribute('aria-pressed', String(playing));
       button.textContent = playing ? button.dataset.pauseLabel : button.dataset.playLabel;
       playhead.hidden = !playing;
       if (!playing) return;
       playhead.style.left = `${(audio.currentTime / (audio.duration || 1)) * 100}%`;
-      window.requestAnimationFrame(show);
+      frame = window.requestAnimationFrame(show);
     };
     stopSound.push(() => {
       audio?.pause();
       show();
     });
     button.addEventListener('click', () => {
-      const wasPlaying = Boolean(audio && !audio.paused);
+      const wasPlaying = isPlaying();
       for (const stop of stopSound) stop();
       if (wasPlaying) return;
       if (!audio) {
         audio = Object.assign(new Audio(button.dataset.stageAudio), {
           loop: true,
         });
-        audio.addEventListener('pause', show);
+        for (const type of ['play', 'pause']) audio.addEventListener(type, show);
       }
       void audio.play().catch(show);
       show();
     });
   }
+
+  window.addEventListener('pagehide', () => stopSound.forEach((stop) => stop()));
 
   // --- Workbench: tabs with an address, and marks that tie a source line to its place in the picture.
   const tabs = all('[data-workbench] [role="tab"]');
