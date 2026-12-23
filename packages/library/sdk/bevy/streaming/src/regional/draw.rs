@@ -4,6 +4,7 @@
 
 mod closing;
 mod lamps;
+mod look;
 mod maps;
 mod material;
 mod mesh;
@@ -26,6 +27,7 @@ use bevy::render::erased_render_asset::ErasedRenderAssetPlugin;
 use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::shader::Shader;
 
+pub use look::AshfoxRegionalLook;
 pub(crate) use mesh::TileMeshes as TilePicture;
 pub(crate) use spawn::RegionalDraw;
 
@@ -98,10 +100,12 @@ impl Plugin for RegionalDrawPlugin {
         app.insert_resource(RegionalRenderer)
             .insert_resource(uploads)
             .init_resource::<RegionalDraw>()
+            .init_resource::<AshfoxRegionalLook>()
             .add_systems(
                 Update,
                 (
                     (
+                        look::bind_look,
                         spawn::open_surfaces,
                         spawn::draw_tiles,
                         models::raise_models,

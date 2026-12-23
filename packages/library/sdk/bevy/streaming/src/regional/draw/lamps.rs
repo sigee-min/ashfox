@@ -6,6 +6,7 @@
 //! Shadows go by the look's own ranking, outdoor lamps first and then the nearest. A lamp without
 //! one shines through its walls; a shadow map for every room costs more than the frame has.
 
+use super::look::AshfoxRegionalLook;
 use super::spawn::{anchor_of, quarter};
 use crate::regional::plugin::AshfoxRegionalState;
 use ashfox_bevy_foundation::regional::{RegionalHeader, RegionalLightWhen, RegionalPlacement};
@@ -103,6 +104,7 @@ pub(crate) fn light_lamps(
     state: Res<AshfoxRegionalState>,
     registry: Option<Res<AshfoxLookRegistry>>,
     time: Option<Res<Time>>,
+    look: Res<AshfoxRegionalLook>,
     cameras: Query<&GlobalTransform, With<AshfoxLookCamera>>,
     mut lamps: Query<(
         Entity,
@@ -113,7 +115,7 @@ pub(crate) fn light_lamps(
     )>,
     mut gains: Local<Option<(String, LookStage, [f32; 3])>>,
 ) {
-    let plan = registry.as_ref().and_then(|r| r.values().next());
+    let plan = registry.as_ref().and_then(|r| r.get(&look.key));
     let (Some(plan), Some(scene), Some(camera)) = (plan, state.scene(), cameras.iter().next())
     else {
         return;

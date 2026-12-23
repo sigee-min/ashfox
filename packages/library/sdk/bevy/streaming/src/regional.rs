@@ -9,6 +9,8 @@ mod source;
 mod stream;
 mod tile;
 
+#[cfg(feature = "render")]
+pub use draw::AshfoxRegionalLook;
 pub use plugin::{
     AshfoxRegionalConfig, AshfoxRegionalPlugin, AshfoxRegionalState, AshfoxRegionalWorld,
     AshfoxRegionalWorldFailed, AshfoxRegionalWorldReady, AshfoxTileHidden, AshfoxTileShown,

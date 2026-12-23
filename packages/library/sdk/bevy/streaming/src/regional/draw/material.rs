@@ -1,6 +1,7 @@
 //! The two materials all tiles share: voxel terrain over texture arrays, and the water of the
 //! look. Both follow the look plan and the weather.
 
+use super::look::AshfoxRegionalLook;
 use ashfox_bevy_foundation::regional::{RegionalLayer, RegionalTextureArray};
 use ashfox_bevy_look::wet_material::{AshfoxWetParams, AshfoxWetnessState, build_wet_kernel_wgsl};
 use ashfox_bevy_look::{
@@ -125,13 +126,14 @@ pub(crate) fn water_material() -> AshfoxWaterMaterial {
 /// Carries the look plan and the weather into the two materials.
 pub(crate) fn sync_surfaces(
     registry: Option<Res<AshfoxLookRegistry>>,
+    look: Res<AshfoxRegionalLook>,
     weather: Option<Res<AshfoxWetnessState>>,
     time: Option<Res<Time>>,
     terrain: Option<ResMut<Assets<RegionalTerrainMaterial>>>,
     water: Option<ResMut<Assets<AshfoxWaterMaterial>>>,
     draw: Res<super::RegionalDraw>,
 ) {
-    let plan = registry.as_ref().and_then(|r| r.values().next());
+    let plan = registry.as_ref().and_then(|r| r.get(&look.key));
     let (Some(plan), Some(surfaces)) = (plan, draw.surfaces()) else {
         return;
     };

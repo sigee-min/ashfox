@@ -7,6 +7,7 @@
 //! entity each: one hidden template per kind is dressed once, and a tile gathers its plants of a
 //! kind into one mesh for each part the template shows.
 
+use super::look::AshfoxRegionalLook;
 use super::maps::{MapAssets, MapFiles, read_maps};
 use super::ready::{Uploads, Waiting};
 use super::spawn::RegionalDraw;
@@ -14,7 +15,6 @@ use crate::regional::plugin::AshfoxRegionalState;
 use crate::regional::source::RegionalSource;
 use ashfox_bevy_foundation::regional::{RegionalArchetype, RegionalFileRef, RegionalMaps, TileKey};
 use ashfox_bevy_foundation::{AshfoxWorldPhase, AssetKey, GlbDecodeLimits, normalize_glb};
-use ashfox_bevy_look::AshfoxLookRegistry;
 use ashfox_bevy_look::layers::AshfoxLayerArrays;
 use ashfox_bevy_look::render::AshfoxLookSceneRoot;
 use bevy::asset::io::embedded::EmbeddedAssetRegistry;
@@ -142,7 +142,7 @@ impl Models {
         at: usize,
         commands: &mut Commands,
         scenes: &Scenes,
-        look: Option<&Dress>,
+        look: &Dress,
     ) -> bool {
         let Some(Some(model)) = self.get(at) else {
             return true;
@@ -151,9 +151,7 @@ impl Models {
         let template = self.templates.entry(at).or_insert_with(|| {
             let mut scene = commands.spawn((model, Transform::IDENTITY, Visibility::Hidden));
             scene.insert(DespawnOnExit(AshfoxWorldPhase::Active));
-            if let Some(look) = look {
-                look.apply(&mut scene);
-            }
+            look.apply(&mut scene);
             Template {
                 scene: scene.id(),
                 parts: None,
@@ -225,7 +223,7 @@ pub(crate) struct Scenes<'w, 's> {
     server: Res<'w, AssetServer>,
     memory: Res<'w, EmbeddedAssetRegistry>,
     spawner: Res<'w, WorldInstanceSpawner>,
-    registry: Option<Res<'w, AshfoxLookRegistry>>,
+    look: Res<'w, AshfoxRegionalLook>,
     instances: Query<'w, 's, &'static WorldInstance>,
     children: Query<'w, 's, &'static Children>,
     meshes: Query<'w, 's, &'static Mesh3d>,
@@ -299,11 +297,10 @@ pub(crate) fn raise_models(
     if draw.surfaces().is_none() {
         return;
     }
-    let plan = scenes.registry.as_ref().and_then(|r| r.values().next());
-    let look = plan.map(|plan| Dress {
-        key: plan.source_key.clone(),
+    let look = Dress {
+        key: scenes.look.key.clone(),
         arrays: draw.arrays.clone(),
-    });
+    };
     let mut complete: Vec<TileKey> = Vec::new();
     for (&key, tile) in &mut draw.raising {
         if tile.stood {
@@ -319,9 +316,7 @@ pub(crate) fn raise_models(
         }
         let mut grown = true;
         for &(at, _) in &tile.plants {
-            grown &= draw
-                .models
-                .template(at, &mut commands, &scenes, look.as_ref());
+            grown &= draw.models.template(at, &mut commands, &scenes, &look);
         }
         if !grown {
             continue;
@@ -332,9 +327,7 @@ pub(crate) fn raise_models(
             };
             let model = WorldAssetRoot(model.clone());
             let mut entity = commands.spawn((model, place, ChildOf(tile.root)));
-            if let Some(look) = &look {
-                look.apply(&mut entity);
-            }
+            look.apply(&mut entity);
             tile.raised.push(entity.id());
         }
         for (at, places) in tile.plants.drain(..) {
