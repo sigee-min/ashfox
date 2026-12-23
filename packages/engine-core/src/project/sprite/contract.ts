@@ -12,21 +12,6 @@ export const MAX_PART_SCALE = 8;
 export type LightDirection =
   'top_left' | 'top' | 'top_right' | 'right' | 'bottom_right' | 'bottom' | 'bottom_left' | 'left';
 
-type ShadeModel =
-  'standard' | 'metal' | 'blade' | 'glass' | 'gem' | 'crystal' | 'emboss' | 'gold' | 'ui_9slice';
-
-export const SHADE_MODELS: readonly ShadeModel[] = Object.freeze([
-  'standard',
-  'metal',
-  'blade',
-  'glass',
-  'gem',
-  'crystal',
-  'emboss',
-  'gold',
-  'ui_9slice',
-]);
-
 export const SPRITE_PROFILES: readonly SpriteProfile[] = Object.freeze([
   'item',
   'tile',
@@ -50,6 +35,28 @@ type SpriteRamp =
 export interface SpriteMaterial {
   readonly id: string;
   readonly ramp: SpriteRamp;
+}
+
+/** Shading a pack declares; a shade without one is plain form shading. */
+export interface SpriteFinish {
+  readonly id: string;
+  /** Glint sharpness, energy, and how far it takes the surface color. */
+  readonly highlight?: { readonly power: number; readonly strength: number; readonly tint: number };
+  /** Light carried through the grazing edge. */
+  readonly transmission?: number;
+  /** Cuts the surface into eight flats around a level core of this radius. */
+  readonly facet?: number;
+  /** Always slopes the edge, on every lit form. */
+  readonly bevel?: { readonly profile: 'linear' | 'round'; readonly depth: number };
+  /** Ridge along a blade spine or shade axis; `rim` rounds a flat form that has neither. */
+  readonly spine?: {
+    readonly spread: number;
+    readonly tilt: number;
+    readonly glint: number;
+    readonly rim: number;
+  };
+  /** Shades only the edge band, with a toned groove inside it. */
+  readonly band?: { readonly groove: number; readonly spread: number; readonly tone: number };
 }
 
 export type SpritePatternSpec =
@@ -119,32 +126,24 @@ export type SpritePatternSpec =
       readonly crack_material?: string;
     };
 
-type MaterialShadeModel = Exclude<ShadeModel, 'standard'>;
-
 export interface UnlitSpriteShade {
   readonly form: 'flat';
-  readonly model?: 'standard';
+  readonly finish?: never;
 }
 
-export type LitSpriteShade =
-  | {
-      readonly form: 'round' | 'bevel' | 'cylinder' | 'facet';
-      readonly model?: ShadeModel;
-      readonly light: LightDirection;
-      readonly contrast: number;
-      readonly specular: number;
-      readonly bevel_width?: number;
-      readonly axis?: readonly [Point, Point];
-    }
-  | {
-      readonly form: 'flat';
-      readonly model: MaterialShadeModel;
-      readonly light: LightDirection;
-      readonly contrast: number;
-      readonly specular: number;
-      readonly bevel_width?: number;
-      readonly axis?: readonly [Point, Point];
-    };
+interface LightedShade {
+  readonly light: LightDirection;
+  readonly contrast: number;
+  readonly specular: number;
+  readonly bevel_width?: number;
+  readonly axis?: readonly [Point, Point];
+}
+
+export type LitSpriteShade = LightedShade &
+  (
+    | { readonly form: 'round' | 'bevel' | 'cylinder' | 'facet'; readonly finish?: string }
+    | { readonly form: 'flat'; readonly finish: string }
+  );
 
 export type SpriteShade = UnlitSpriteShade | LitSpriteShade;
 
@@ -245,6 +244,7 @@ interface SpriteItem {
 export interface SpriteDocument {
   readonly masks: readonly SpriteMask[];
   readonly materials: readonly SpriteMaterial[];
+  readonly finishes: readonly SpriteFinish[];
   readonly item: SpriteItem;
 }
 

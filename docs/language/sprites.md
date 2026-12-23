@@ -58,14 +58,16 @@ An `export resource name : tile` inside a sprite `module` takes `canvas` (`64×6
 
 ## Reusable declarations and OKLCH ramps
 
-Inside a sprite or imported sprite `module`, declare `export resource name : mask` or `export resource name : material`. Import relative modules with `import "./shared.ashfox" as shared;`.
+Inside a sprite or imported sprite `module`, declare `export resource name : mask`, `export resource name : material` or `export resource name : finish`. Import relative modules with `import "./shared.ashfox" as shared;`.
 
 - `mode = auto; base = #rrggbb; preset = <preset>;` generates a 5-stop OKLCH hue-shifted ramp whose middle stop is exactly `base` (`warm`, `cool`, `metal`, `gem`, `wood`, `stone`, `organic`, `cloth`, `emissive`, `vivid`).
 - `mode = explicit; colors = [#c0, #c1, #c2];` (or 5 colors) requires non-decreasing sRGB luminance and distinct endpoints. Keep shadow stops above relative luminance `0.14` to avoid crushed blacks.
 
 ## Shading and grain
 
-- `shade`: `form` (`flat`, `round`, `bevel`, `cylinder`, `facet`), optional `model` (`standard`, `metal`, `blade`, `glass`, `gem`, `crystal`, `emboss`, `gold`, `ui_9slice`). Unlit `form = flat` on default/`standard` accepts only `form` (and optional `model = standard`). Lit shades require `light` (8 cardinal/diagonal directions, e.g. `top_left`) and `contrast` (`0..3`), accept optional `specular` (`0..2`), require `axis` (2 distinct points) on `bevel`/`cylinder` (and accept optional `axis` on non-axial `metal`/`blade`), and accept optional `bevel_width` on `metal`/`blade`/`emboss`/`gold`/`ui_9slice`.
+- `shade`: `form` (`flat`, `round`, `bevel`, `cylinder`, `facet`), optional `finish` naming a local or imported finish. Unlit `form = flat` without a `finish` accepts only `form`. Lit shades require `light` (8 cardinal/diagonal directions, e.g. `top_left`) and `contrast` (`0..3`), accept optional `specular` (`0..2`), require `axis` (2 distinct points) on `bevel`/`cylinder` (a finish with `spine` also accepts `axis` on other forms), and accept optional `bevel_width` when the finish declares `spine`, `bevel` or `band`. The edge width is otherwise `4px` with a finish and `3px` on a plain `bevel`.
+- `finish`: a list of shading numbers; anything left out stays plain. `highlight { power = 1..128; strength = 0..1; tint = 0..1; }` shapes the glint (`tint` takes it toward the surface color; plain is `20`, `0.14`, `0`). `transmission` (`0..1`) lights the grazing edge. `facet` (`0..1`) cuts the surface into eight flats around a level core of that radius on every form except `bevel`. `bevel { profile = linear | round; depth = 0..1; }` slopes the edge unless the form is a cylinder or the surface is faceted or ridged. `spine { spread = 0..1; tilt = 0..1; glint = 0..1; rim = 0..1; }` raises a ridge along a blade's spine, or along `axis`: `spread` is its half width as a fraction of the edge width, `tilt` the lean of its sides, `glint` its highlight, and `rim` rounds a `flat` form that has neither. `band { groove = 0..1; spread = 0.01..1; tone = -4..4; }` keeps shading inside the edge width and tones a line at `groove` of it.
+- `std/sprite/finish` exports `metal`, `blade`, `glass`, `gem`, `emboss`, `gold` and `panel`.
 - `grain`: `mode` (`none`, `clustered`, `soft`, `directional` with `axis = horizontal | vertical | diagonal`), `amount` (`0..2`), `seed` (`0..4294967295`).
 
 ## Complete reusable sprite
@@ -77,6 +79,7 @@ Save as `badge.ashfox`:
 ```ashfox
 ashfox 1
 sprite badge {
+  import "std/sprite/finish" as finishes;
   preview inspect { sheet = inspect; }
   export resource gold : material { ramp { mode = auto; base = #e2ac48; preset = warm; } }
   export resource ruby : material { ramp { mode = auto; base = #d9467a; preset = emissive; } }
@@ -86,7 +89,7 @@ sprite badge {
   polygon shield {
     points = [(28px, 20px), (100px, 20px), (104px, 68px), (64px, 112px), (24px, 68px)];
     material = gold;
-    shade { form = bevel; model = gold; light = top_left; contrast = 3; specular = 2; axis = [(32px, 32px), (96px, 96px)]; }
+    shade { form = bevel; finish = finishes.gold; light = top_left; contrast = 3; specular = 2; axis = [(32px, 32px), (96px, 96px)]; }
     pattern gradient { axis = radial; to_material = bronze; dither = false; }
     grain { mode = clustered; amount = 1; seed = 11; }
   }
@@ -94,7 +97,7 @@ sprite badge {
     at = (64px, 60px); rx = 22px; ry = 26px;
     clip_to = shield; inset = 6px;
     material = ruby;
-    shade { form = facet; model = gem; light = top_left; contrast = 3; specular = 2; }
+    shade { form = facet; finish = finishes.gem; light = top_left; contrast = 3; specular = 2; }
     grain { mode = soft; amount = 1; seed = 19; }
   }
   star glint_star {

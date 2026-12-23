@@ -247,6 +247,22 @@ const CSM_DIR_SHADOW_PCSS_CALL = [
   '',
 ].join('\n');
 
+// Rewrites one anchor of the shared light chunk. A missing, repeated or partial match is an error.
+function replaceAnchor(
+  source: string,
+  anchor: RegExp | string,
+  sites: number,
+  patch: string,
+  replace: (found: string) => string,
+): string {
+  const found = source.split(anchor).length - 1;
+  if (found === sites) return source.replaceAll(anchor, replace);
+  const chunk = THREE.ShaderChunk.lights_fragment_begin.includes('CSM_cascades') ? 'CSM' : 'stock';
+  throw new Error(
+    `Ashfox ${patch} patch: expected ${sites} anchor(s) in the ${chunk} lights_fragment_begin of Three.js r${THREE.REVISION}, found ${found}`,
+  );
+}
+
 /**
  * Patches r185 CSM's `lights_fragment_begin` chunk so materials defining `ASHFOX_CSM_PCSS`
  * route directional cascade lookups through `ashfoxGetCsmShadowPcss` while PCF tiers keep
@@ -259,65 +275,65 @@ const CSM_DIR_SHADOW_PCSS_CALL = [
  *   so bounce tint applies to direct and indirect lights, and baked block irradiance adds
  *   albedo-weighted radiance to `reflectedLight.indirectDiffuse`.
  */
-function patchCsmLightsChunkForPcss(): void {
-  const chunk = THREE.ShaderChunk.lights_fragment_begin;
-  if (typeof chunk !== 'string' || chunk.includes('ASHFOX_CSM_PCSS')) return;
-  if (!chunk.includes(CSM_DIR_SHADOW_CALL)) return;
-  THREE.ShaderChunk.lights_fragment_begin = chunk.replaceAll(
-    CSM_DIR_SHADOW_CALL,
-    CSM_DIR_SHADOW_PCSS_CALL,
-  );
+function patchCsmLightsChunkForPcss(chunk: string): string {
+  if (chunk.includes('ASHFOX_CSM_PCSS')) return chunk;
+  // Two cascaded loops and the plain directional loop CSM keeps for materials without cascades.
+  return replaceAnchor(chunk, CSM_DIR_SHADOW_CALL, 3, 'CSM PCSS', () => CSM_DIR_SHADOW_PCSS_CALL);
 }
+
+const DIRECT_CALL = /RE_Direct\s*\(\s*directLight\b[^;]*;/g;
+const DIR_SECTION =
+  /#if\s*\(\s*NUM_DIR_LIGHTS\s*>\s*0\s*\)[\s\S]*?(?=#if\s*\(\s*NUM_RECT_AREA_LIGHTS\b)/g;
+const POINT_LOOP = /\bi\s*<\s*NUM_POINT_LIGHTS\b[\s\S]*?#pragma\s+unroll_loop_end/g;
+const POINT_GUARD = 'if ( directLight.visible ) ';
 
 // Keep the lighting include available to wetness and bake hooks. Only the sun
 // (first directional light or its cascades) receives relief. Capping radiance
 // after the shadow lookup also respects CSM fade and the PCSS variant.
-function patchTerrainSun(): void {
-  const chunk = THREE.ShaderChunk.lights_fragment_begin;
-  if (chunk.includes('ashfoxSunTransmission')) return;
-  const start = chunk.indexOf('#if ( NUM_DIR_LIGHTS > 0 )');
-  const end = chunk.indexOf('#if ( NUM_RECT_AREA_LIGHTS > 0 )', start);
-  if (start < 0 || end < 0) return;
-  const sun = chunk.slice(start, end).replaceAll(
-    /RE_Direct\( directLight,[^;]+;/g,
-    `{
+function patchTerrainSun(chunk: string, sites: number): string {
+  if (chunk.includes('ashfoxSunTransmission')) return chunk;
+  return replaceAnchor(chunk, DIR_SECTION, 1, 'terrain sun', (section) =>
+    replaceAnchor(
+      section,
+      DIRECT_CALL,
+      sites,
+      'terrain sun',
+      (call) => `{
 #if defined(ASHFOX_POM_SHADOW_STEPS) && ASHFOX_POM_SHADOW_STEPS > 0
   if (dot(directLight.direction, directionalLights[0].direction) > 0.99999) {
     directLight.color = min(directLight.color, directionalLights[0].color * ashfoxSunTransmission);
   }
 #endif
-  $&
+  ${call}
 }`,
+    ),
   );
-  THREE.ShaderChunk.lights_fragment_begin = chunk.slice(0, start) + sun + chunk.slice(end);
 }
 
-function patchPointLightGuard(): void {
+// A lamp that is off or out of range leaves directLight.visible false and skips its BRDF.
+function patchPointLightGuard(chunk: string): string {
+  if (chunk.includes(`${POINT_GUARD}RE_Direct`)) return chunk;
+  return replaceAnchor(chunk, POINT_LOOP, 1, 'point light guard', (loop) =>
+    replaceAnchor(loop, DIRECT_CALL, 1, 'point light guard', (call) => POINT_GUARD + call),
+  );
+}
+
+// Every hook is composed before the one assignment, so a failure leaves the shared chunk untouched.
+function patchLightsChunk(): void {
   const chunk = THREE.ShaderChunk.lights_fragment_begin;
-  if (
-    typeof chunk !== 'string' ||
-    chunk.includes('dot( pointLight.color, pointLight.color ) > 0.0')
-  )
-    return;
-  const start = chunk.indexOf('pointLight = pointLights[ i ];');
-  const endMarker = '\n\t}\n\t#pragma unroll_loop_end\n#endif\n#if ( NUM_SPOT_LIGHTS > 0 )';
-  const end = start < 0 ? -1 : chunk.indexOf(endMarker, start);
-  if (start < 0 || end < 0) return;
-  const anchor = 'pointLight = pointLights[ i ];';
-  const head = chunk.slice(0, start + anchor.length);
-  const body = chunk.slice(start + anchor.length, end);
-  const tail = chunk.slice(end);
-  THREE.ShaderChunk.lights_fragment_begin = `${head}\n\t\tif ( dot( pointLight.color, pointLight.color ) > 0.0 ) {${body}\n\t\t}${tail}`;
+  // CSM swaps its own chunk into three on every construction.
+  const cascaded = chunk.includes('CSM_cascades');
+  const patched = patchPointLightGuard(patchTerrainSun(chunk, cascaded ? 5 : 1));
+  THREE.ShaderChunk.lights_fragment_begin = cascaded
+    ? patchCsmLightsChunkForPcss(patched)
+    : patched;
 }
 
-patchTerrainSun();
-patchPointLightGuard();
+patchLightsChunk();
 
 function createCsm(params: ConstructorParameters<typeof CSM>[0]): CSM {
   const csm = new CSM(params);
-  patchCsmLightsChunkForPcss();
-  patchTerrainSun();
-  patchPointLightGuard();
+  patchLightsChunk();
   return csm;
 }
 

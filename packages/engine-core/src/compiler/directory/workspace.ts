@@ -74,8 +74,10 @@ export type DirectoryCompilationOf<TProduct extends EntryProductBase> =
 
 export interface SpriteModuleLookup {
   readonly importTargets: ReadonlyMap<string, string>;
-  readonly declIds: Readonly<Record<'masks' | 'materials', ReadonlySet<string>>>;
-  readonly exported: Readonly<Record<'masks' | 'materials', readonly Record<string, unknown>[]>>;
+  readonly declIds: Readonly<Record<'masks' | 'materials' | 'finishes', ReadonlySet<string>>>;
+  readonly exported: Readonly<
+    Record<'masks' | 'materials' | 'finishes', readonly Record<string, unknown>[]>
+  >;
 }
 
 interface CachedSprite {

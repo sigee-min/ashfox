@@ -165,12 +165,13 @@ module shared {
 export const APPLE_SPRITE_SOURCE = `ashfox 1
 sprite apple {
   import "../module/shared.ashfox" as shared;
+  import "std/sprite/finish" as finishes;
   profile = item;
   canvas = (128px, 128px);
   ellipse body {
     at = (64px, 72px); rx = 38px; ry = 34px;
     material = shared.red_skin;
-    shade { form = round; model = glass; light = top_left; contrast = 2; specular = 2; }
+    shade { form = round; finish = finishes.glass; light = top_left; contrast = 2; specular = 2; }
     grain soft { amount = 1; seed = 23; }
   }
   part stem_top { mask = shared.stem; material = shared.bark_wood; at = (56px, 24px); shade { form = cylinder; light = top_left; contrast = 2; axis = [(4px, 0px), (12px, 20px)]; } }

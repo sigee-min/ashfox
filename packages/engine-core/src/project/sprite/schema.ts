@@ -6,6 +6,15 @@ const tileNumber = (max: number, defaultValue?: number) => ({
   ...(defaultValue === undefined ? {} : { default: defaultValue }),
 });
 export const spriteSchemas = {
+  finish: blockSchema(
+    'sprite.finish',
+    ['id'],
+    ['highlight', 'transmission', 'facet', 'bevel', 'spine', 'band'],
+  ),
+  highlight: blockSchema('sprite.highlight', ['power', 'strength', 'tint']),
+  bevel: blockSchema('sprite.bevel', ['profile', 'depth']),
+  spine: blockSchema('sprite.spine', ['spread', 'tilt', 'glint', 'rim']),
+  band: blockSchema('sprite.band', ['groove', 'spread', 'tone']),
   tile: {
     id: 'sprite.tile',
     since: 1 as const,
@@ -34,7 +43,7 @@ export const spriteSchemas = {
     ['clip', 'clip_to', 'inset', 'alpha'],
   ),
   erase: blockSchema('sprite.erase', ['id', 'op', 'shape'], ['mirror', 'clip_to', 'inset']),
-  document: blockSchema('sprite.document', ['masks', 'materials', 'item']),
+  document: blockSchema('sprite.document', ['masks', 'materials', 'item'], ['finishes']),
   item: blockSchema('sprite.item', ['id', 'profile', 'layers'], ['canvas', 'slice']),
   solid: blockSchema('sprite.solid', ['kind']),
   gradient: blockSchema('sprite.gradient', ['kind', 'axis'], ['to_material', 'dither']),
@@ -63,13 +72,13 @@ export const spriteSchemas = {
       'sprite.lit',
       axisRequired ? ['form', 'light', 'contrast', 'axis'] : ['form', 'light', 'contrast'],
       [
-        'model',
+        'finish',
         'specular',
         ...(axisOptional ? ['axis'] : []),
         ...(supportsBevelWidth ? ['bevel_width'] : []),
       ],
     ),
-  flat: blockSchema('sprite.flat', ['form'], ['model']),
+  flat: blockSchema('sprite.flat', ['form']),
   grain: (mode: string) =>
     blockSchema(
       'sprite.grain',

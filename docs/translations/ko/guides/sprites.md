@@ -14,7 +14,7 @@
 
 ## OKLCH 램프, 도형, 패턴, 아웃라인
 
-- **직접 SDF 도형과 `part`**: 4×4 슈퍼샘플링 `rect`(선택 `radius` 또는 `chamfer`), `ellipse`, `circle`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, `badge` 도형 블록이나 재사용 합성 `part` 마스크로 실루엣을 구성하고 `flat`, `round`, `bevel`, `cylinder`, `facet` 명암과 물리 기반 `model` 셰이더(`metal`, `blade`, `glass`, `gem`, `emboss`, `gold`, `ui_9slice`)를 적용합니다.
+- **직접 SDF 도형과 `part`**: 4×4 슈퍼샘플링 `rect`(선택 `radius` 또는 `chamfer`), `ellipse`, `circle`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, `badge` 도형 블록이나 재사용 합성 `part` 마스크로 실루엣을 구성하고 `flat`, `round`, `bevel`, `cylinder`, `facet` 명암을 적용하고, 선택 `finish`(예: `std/sprite/finish`의 `metal`, `blade`, `glass`, `gem`, `emboss`, `gold`, `panel`)를 더합니다.
 - **내부 클리핑 (`clip_to`)**: 앞서 그린 레이어의 실루엣 안에 액체, 문장 무늬, 미니맵 경로 등을 그릴 수 있습니다. 필요하면 `inset`으로 클리핑 경계를 조절하세요.
 - **OKLCH 램프**: `ramp { mode = auto; base = #...; preset = ...; }`는 10개 프리셋(`warm`, `cool`, `metal`, `gem`, `wood`, `stone`, `organic`, `cloth`, `emissive`, `vivid`)을 사용해 기본색은 그대로 유지하면서 하이라이트는 따뜻하게, 그림자는 차갑게 색조가 연속적으로 변하는 램프를 자동으로 만듭니다.
 - **`sel_out` & `inner_rim`**: `outline` 레이어가 검은 단색 테두리 대신 거리장에 기반한 부드러운 선택적 외곽선(`strength = 1..3`)과 왼쪽 위 안쪽 가장자리의 은은한 하이라이트를 그립니다.
@@ -22,9 +22,9 @@
 
 `docs/showcase/assets/sprites/wayfinder_dial.ashfox`, `seed_pouch.ashfox`, `reed_mat.ashfox`, `stitched_panel.ashfox`(`ui_9slice` + `slice = (18px, 18px, 18px, 18px)`), `shell_badge.ashfox`(`icon`)와 내장 표준 라이브러리(`ashfox library std list sprite`: `std/sprite/ui/*`, `std/sprite/decal/*` 포함)에서 전체 예제를 확인할 수 있습니다. 워크스페이스에서 여러 스프라이트가 공유하는 프로젝트 모듈은 `assets/module/` 아래에 둡니다.
 
-기본 `standard` 모델은 `form = flat`일 때 조명 없이 중간색을 렌더링하며(조명 없는 평면 셰이딩에서는 `light`, `contrast`, `specular`를 생략해야 하고 지정하면 거부됩니다), `contrast = 0`일 때도 중간색을 렌더링합니다. 조명이 적용되는 표면(`flat`이 아닌 `standard` 또는 다른 재질 모델의 모든 `form`)에서는 `light`로 조명 방향을, `contrast`(0–3)로 명암 차이를, 선택 `specular`(0–2, 기본값 0)로 하이라이트 강도를 조절합니다. 재질 셰이더는 가장 낮은 설정에서도 재질 고유의 반사를 유지하며, `form`이 재질 조명에 굴곡을 더하고 `flat`은 재질 조명만 적용합니다.
+`finish`가 없으면 `form = flat`은 조명 없이 중간색을 렌더링하며(이때는 `light`, `contrast`, `specular`를 생략해야 하고 지정하면 거부됩니다), 조명 폼의 `contrast = 0`도 중간색입니다. 조명이 적용되는 표면(`flat`이 아닌 폼, 또는 finish가 있는 모든 폼)에서는 `light`로 조명 방향을, `contrast`(0–3)로 명암 차이를, 선택 `specular`(0–2, 기본값 0)로 하이라이트 강도를 조절합니다. finish는 가장 낮은 설정에서도 고유의 반사를 유지하며, `form`이 그 위에 굴곡을 더하고 `flat`은 finish만 적용합니다.
 
-`bevel`과 `cylinder`는 서로 다른 두 `axis` 점으로 굴곡 방향을 정하며 캡슐, 선, 칼날은 양 끝점에서 축을 얻을 수 있습니다. `metal`과 `blade`는 비축 폼(`flat`, `round`, `facet`)에서도 선택 `axis`로 능선의 위치와 방향을 정할 수 있으며, 다른 모델은 `bevel`과 `cylinder` 외의 폼에서 `axis`를 거부합니다. 선택 필드 `bevel_width`는 `metal`, `blade`, `emboss`, `gold`, `ui_9slice`의 테두리나 능선 폭을 픽셀 단위로 조절합니다. `standard`, `glass`, `gem`, `crystal` 모델에서는 사용할 수 없습니다.
+`bevel`과 `cylinder`는 서로 다른 두 `axis` 점으로 굴곡 방향을 정하며 캡슐, 선, 칼날은 양 끝점에서 축을 얻을 수 있습니다. `spine`이 있는 finish는 다른 폼(`flat`, `round`, `facet`)에서도 `axis`를 받아 능선의 위치와 방향을 정합니다. finish가 `spine`, `bevel`, `band` 중 하나를 선언하면 선택 `bevel_width`로 가장자리나 능선 폭을 픽셀 단위로 조절합니다. 원하는 모양은 [스프라이트 문법 레퍼런스](../language/sprites.md#명암과-입자)를 참고해 `export resource name : finish`를 직접 선언하세요.
 
 ## 픽셀 리뷰하기
 
