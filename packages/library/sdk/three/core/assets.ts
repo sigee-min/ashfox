@@ -405,7 +405,9 @@ interface TextureAdoptOptions {
 }
 
 interface SharedTexStore {
+  /** Claims the parse's root releases; `drafts` are the direct ones, released by disposal. */
   readonly owned: Set<SharedRef>;
+  readonly drafts: Map<() => void, SharedTexture>;
   readonly bySource: WeakMap<THREE.Source<unknown>, Map<string, SharedTexture>>;
   readonly byKey: Map<string, SharedTexture>;
   readonly keyOf: WeakMap<THREE.Texture, string>;
@@ -432,15 +434,9 @@ function releaseRefs(owned: Set<SharedRef>): void {
   }
 }
 
-function claimTexture(
-  store: SharedTexStore,
-  key: string,
-  load: () => Promise<THREE.Texture>,
-  adopt?: TextureAdoptOptions,
-): SharedTexture {
-  const entry = store.byKey.get(key) ?? cacheSharedTexture(store, key, load(), adopt);
-  retainRef(store.owned, entry);
-  return entry;
+function releaseClaims(store: SharedTexStore): void {
+  for (const drop of store.drafts.keys()) drop();
+  releaseRefs(store.owned);
 }
 
 function evictSourceBucket(
@@ -473,10 +469,12 @@ function registerSourceBucket(
 function cacheSharedTexture(
   store: SharedTexStore,
   key: string,
-  pending: Promise<THREE.Texture>,
+  load: () => Promise<THREE.Texture>,
   adopt?: TextureAdoptOptions,
 ) {
   const { byKey, keyOf, keyOfSource, entryOf, bySource } = store;
+  const cached = byKey.get(key);
+  if (cached) return cached;
   const evict = (event?: { target: THREE.Texture }) => {
     const tex = event?.target;
     tex?.removeEventListener('dispose', evict);
@@ -513,7 +511,7 @@ function cacheSharedTexture(
   };
   const entry: SharedTexture = {
     key,
-    pending: pending.then(loaded),
+    pending: load().then(loaded),
     views: new Map(),
     refs: 0,
     release: () => entry.texture?.dispose(),
@@ -541,13 +539,15 @@ function loadSharedExtraUri(store: SharedTexStore, parser: ThreeGltfParser, uri:
     return Promise.resolve(getSkippedPlaceholderTexture());
   }
   const key = sharedTextureKey(identityUrl, DEFAULT_ATLAS_SAMPLER_KEY, store.fetchFn);
-  return claimTexture(store, key, async () => {
+  const entry = cacheSharedTexture(store, key, async () => {
     const tex = await loadTextureUrl(parser, effUri, resolvedUrl, key, identityUrl, store.fetchFn);
     tex.flipY = false;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     return tex;
-  }).pending;
+  });
+  retainRef(store.owned, entry);
+  return entry.pending;
 }
 
 async function attachTerrainNormals(
@@ -618,7 +618,7 @@ function loadSharedTexture(store: SharedTexStore, parser: ThreeGltfParser, index
   const ownsBitmap =
     !handler && 'isImageBitmapLoader' in parser.textureLoader && !THREE.Cache.enabled;
   if (ownsBitmap) configureLosslessImageBitmapLoader(texLoader);
-  const entry = claimTexture(
+  const entry = cacheSharedTexture(
     store,
     key,
     () => {
@@ -634,17 +634,18 @@ function loadSharedTexture(store: SharedTexStore, parser: ThreeGltfParser, index
     },
     { ownsBitmap, identityUrl, reloadUrl: resolvedUrl, fetchFn: store.fetchFn },
   );
+  entry.refs += 1;
+  const drop = () => {
+    if (store.drafts.delete(drop) && --entry.refs <= 0) entry.release();
+  };
+  store.drafts.set(drop, entry);
   return entry.pending.then((orig) => {
-    if (!orig || !store.owned.has(entry)) return orig;
+    if (!orig || !entry.refs) return orig;
     const draft = orig.clone();
     store.keyOf.set(draft, entry.key);
     store.entryOf.set(draft, entry);
-    // Direct loadTexture callers (without afterRoot) release the entry by disposing the returned texture.
-    const onDispose = () => {
-      draft.removeEventListener('dispose', onDispose);
-      if (store.owned.delete(entry) && --entry.refs <= 0) entry.release();
-    };
-    draft.addEventListener('dispose', onDispose);
+    // A direct caller releases only its own claim; after afterRoot the root holds it instead.
+    draft.addEventListener('dispose', drop);
     return draft;
   });
 }
@@ -656,7 +657,8 @@ function acquireTexView(
 ): SharedTexView {
   const sig = texViewSig(val);
   const existing = entry.views.get(sig);
-  if (existing) return existing;
+  // An edited view keeps its state for its holders; an equal request gets a new one.
+  if (existing && texViewSig(existing.texture) === sig) return existing;
   // Keep the cached original immutable and never bind it directly to a material slot.
   const viewTex = val === entry.texture ? val.clone() : val;
   const evictView = () => {
@@ -722,11 +724,16 @@ async function finalizeSharedRoot(
   isFailed: () => boolean,
 ): Promise<void> {
   const scene = result.scene ?? result.scenes?.[0];
-  if (!scene || isFailed()) return releaseRefs(store.owned);
+  if (!scene || isFailed()) return releaseClaims(store);
+  // The root takes over every direct claim of this parse, bound to the scene or discarded.
+  for (const [drop, entry] of store.drafts) {
+    retainRef(store.owned, entry);
+    drop();
+  }
   bindSharedTexViews(scene, store);
   attachEmbeddedBitmaps(scene, parser, (tex) => store.keyOf.has(tex));
   await attachTerrainNormals(store, parser, scene, isFailed);
-  if (isFailed()) return releaseRefs(store.owned);
+  if (isFailed()) return releaseClaims(store);
   owned.set(scene, store.owned);
 }
 
@@ -755,6 +762,7 @@ function createSharedTextures() {
         bySource,
         pathQueries,
         owned: new Set(),
+        drafts: new Map(),
         fetchFn: options?.fetchFn,
         query: options?.query,
         skipUrls: normalizeSkipUrls(options?.skipTextureUrls),
@@ -765,7 +773,7 @@ function createSharedTextures() {
       parser.parse = (done, fail) =>
         parse(done, (error) => {
           failed = true;
-          releaseRefs(store.owned);
+          releaseClaims(store);
           if (!fail) throw error;
           fail(error);
         });
