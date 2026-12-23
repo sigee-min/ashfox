@@ -427,7 +427,12 @@ fn regional_vectors_select_and_walk_alike() {
     for case in [list(&movement["ways"]), list(&movement["poses"])].concat() {
         let rows: Vec<String> = from_value(case["rows"].clone()).unwrap();
         let origin = pair(&case["origin"]);
+        let world = case.get("world");
+        let world = world.map(|w| from_value::<[i64; 4]>(w.clone()).unwrap());
         let ground = |x: i64, z: i64| {
+            if world.is_some_and(|[x0, z0, x1, z1]| x < x0 || z < z0 || x >= x1 || z >= z1) {
+                return Some(None);
+            }
             let row = rows.get((z - origin[1]) as usize);
             match row.and_then(|row| row.as_bytes().get((x - origin[0]) as usize)) {
                 Some(b' ') => None,
