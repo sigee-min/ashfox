@@ -3,7 +3,8 @@
  * 1. Plazas are stamped first, so streets start at their borders.
  * 2. The main path (highest rank, tie ID) runs through the plazas to the far ends of the land.
  * 3. Paths with `from`/`to` follow, each after the paths it names.
- * 4. The others branch off across the main street: long places first, then short ones.
+ * 4. The others branch off across the main street, near the squares (else the middle) when lots
+ *    are requested and evenly spread when not: long places first, then short ones.
  * 5. `links` join whatever is still unconnected.
  * Each step sees the streets before it, so nothing is laid beside an earlier street.
  */
@@ -71,6 +72,8 @@ interface NetCtx {
   readonly plazaById: Map<string, PlacedPlaza>;
   readonly pathById: Map<string, PathInput>;
   readonly streets: Map<string, Street>;
+  /** See `deepestLot`; the entry passes it in. */
+  readonly lotDepth: number;
 }
 const widthOf = (ctx: NetCtx, rank: PathRank): number =>
   resolveStreetWidth(ctx.input.zone.scale, rank)!;
@@ -298,7 +301,33 @@ const straightAxis = (main: Street, i: number): 0 | 1 | null => {
   if (around.every((c) => c.z === around[0]!.z)) return 0;
   return around.every((c) => c.x === around[0]!.x) ? 1 : null;
 };
-/** Places a branch as near its share of the main path as the other streets allow. */
+/**
+ * Where on the main line each branch starts, in ID order. With lots requested, two rows of the
+ * deepest lot and a street lie between neighbours: one step along the street from a square (else
+ * the middle), then the other side, then two steps. Else, or once the line has no such place
+ * left, the branches spread evenly.
+ */
+const branchSpots = (ctx: NetCtx, main: Street, branches: readonly PathInput[]): number[] => {
+  const last = main.line.length - 1;
+  const even = branches.map((_, i) => Math.round(((i + 1) / (branches.length + 1)) * last));
+  if (ctx.lotDepth === 0) return even;
+  const step = 2 * ctx.lotDepth + Math.max(...branches.map((p) => widthOf(ctx, p.rank)));
+  const off = (i: number, c: Cell2) =>
+    Math.abs(main.line[i]!.x - c.x) + Math.abs(main.line[i]!.z - c.z);
+  const squares = [...ctx.plazaById.values()].map(({ center }) =>
+    main.line.reduce((best, _, i) => (off(i, center) < off(best, center) ? i : best), 0),
+  );
+  const roots = squares.length > 0 ? squares : [Math.floor(main.line.length / 2)];
+  const spots: number[] = [];
+  for (let far = step; far <= last && spots.length < branches.length; far += step) {
+    for (const at of roots.flatMap((root) => [root + far, root - far])) {
+      const nearest = roots.every((root) => Math.abs(at - root) >= far);
+      if (at >= 0 && at <= last && nearest) spots.push(at);
+    }
+  }
+  return even.map((share, i) => spots[i] ?? share);
+};
+/** Places a branch as near its spot on the main path as the other streets allow. */
 const routeBranch = (ctx: NetCtx, main: Street, p: PathInput, at: number) => {
   const w = widthOf(ctx, p.rank);
   for (const minLeg of [3 * BRANCH_STUB, BRANCH_STUB]) {
@@ -403,15 +432,16 @@ const routePaths = (ctx: NetCtx, pathsIn: readonly PathInput[], main: PathInput)
   }
   const mainStreet = ctx.streets.get(main.id)!;
   const branches = pathsIn.filter((p) => p.id !== main.id && !p.from && !p.to);
+  const spots = branchSpots(ctx, mainStreet, branches);
   for (const [i, p] of branches.entries()) {
-    const share = (i + 1) / (branches.length + 1);
-    const err = routeBranch(ctx, mainStreet, p, Math.round(share * (mainStreet.line.length - 1)));
+    const err = routeBranch(ctx, mainStreet, p, spots[i]!);
     if (err) return err;
   }
   return null;
 };
 export const solveNetwork = (
   input: FrontageInput,
+  lotDepth: number,
 ): { ok: true; network: Network } | { ok: false; error: FrontageError } => {
   const cutFill = input.maxCutFill ?? DEFAULT_MAX_CUT_FILL;
   const plazasIn = (input.plazas ?? []).slice().sort((a, b) => compareText(a.id, b.id));
@@ -430,6 +460,7 @@ export const solveNetwork = (
     plazaById: new Map(plazaRes.placed.map((p) => [p.id, p])),
     pathById: new Map(pathsIn.map((p) => [p.id, p])),
     streets: new Map(),
+    lotDepth,
   };
   for (const pl of plazaRes.placed) stampPlaza(ctx.ws, pl.bounds, pl.y);
   // The main path is the highest rank; `pathsIn` is in ID order, which breaks ties.

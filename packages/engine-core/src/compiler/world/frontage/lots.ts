@@ -1,6 +1,7 @@
 /**
- * Lot placement: building grows from the root. Frontage cells are tried in order of network
- * distance, so lots stand next to each other around the plaza and outer ground stays free.
+ * Lot placement: every branch gets a house, then building grows from the root. Frontage cells are
+ * tried in order of network distance, so lots stand next to each other around the plaza and outer
+ * ground stays free.
  * Density is footprint coverage per lot: area >= ceil(footprintArea / density).
  * Footprints receive a level pad at the lower median tick within maxCutFill;
  * approach climb satisfies |padTick - anchor.y| <= approachDepth + APPROACH_CLIMB_SLACK.
@@ -228,6 +229,26 @@ const expandYard = (ctx: LotCtx, base: Bounds2, dir: Cardinal, minArea: number):
   return { ok: true, v: cur };
 };
 
+/**
+ * How far the deepest requested lot reaches from its street to the back of its yard on free
+ * ground, where `expandYard` grows freely; 0 without requests.
+ */
+export const deepestLot = ({ placements = [], zone, grid }: FrontageInput): number => {
+  let deepest = 0;
+  for (const { footprint: fp } of placements) {
+    const deep = fp.entryNormal.dz !== 0 ? fp.sizeZ : fp.sizeX;
+    let span = fp.sizeX + fp.sizeZ - deep;
+    let depth = fp.approachDepth + deep;
+    const minArea = Math.ceil((fp.sizeX * fp.sizeZ) / zone.density);
+    for (let step = 0; span * depth < minArea && depth < grid.sizeX; step += 1) {
+      if (step % 3 === 2) depth += 1;
+      else span += 1;
+    }
+    deepest = Math.max(deepest, depth);
+  }
+  return deepest;
+};
+
 /** Every way off the street and plaza cells, nearest the root first. */
 const slotsOf = (cells: readonly PublicCell[], net: Network): Slot[] => {
   const out: Slot[] = [];
@@ -251,6 +272,8 @@ const tryLot = (
 ): Res<Candidate> => {
   const base = buildBase(ctx, slot, req, opt.needGap);
   if (!base.ok) return base;
+  const { x, z } = base.v.entryCell;
+  if (req.barred?.some((c) => c.x === x && c.z === z)) return { ok: false, r: R_UNUSABLE };
   const grown = expandYard(ctx, base.v.bounds, slot.dir, opt.minArea);
   if (!grown.ok) return grown;
   fillBox(grown.v, ctx.g, ctx.occ, OCC.lot);
@@ -258,20 +281,27 @@ const tryLot = (
   return { ok: true, v: { ...base.v, bounds: grown.v } };
 };
 
-/** One pass outwards with a free cell between houses, then one without if houses remain. */
+/**
+ * First a house for each branch in `bare`, then outwards from the root for the rest; each with a
+ * free cell between houses, then without if houses remain.
+ */
 const placeRequest = (
   ctx: LotCtx,
   input: FrontageInput,
   req: LotRequest,
   slots: readonly Slot[],
+  bare: Set<string>,
 ): { ok: true; lots: LotBoundary[] } | { ok: false; error: FrontageError } => {
   const { seed, zone } = input;
   const minArea = Math.ceil((req.footprint.sizeX * req.footprint.sizeZ) / zone.density);
   const lots: LotBoundary[] = [];
   const rejected = [0, 0, 0, 0];
-  for (const needGap of zone.density < 1 ? [true, false] : [false]) {
+  const gaps = zone.density < 1 ? [true, false] : [false];
+  const passes = [true, false].flatMap((lane) => gaps.map((needGap) => ({ lane, needGap })));
+  for (const { lane, needGap } of passes) {
     for (const slot of slots) {
       if (lots.length === req.count) return { ok: true, lots };
+      if (lane && !bare.has(slot.owner)) continue;
       const res = tryLot(ctx, slot, req, { minArea, needGap });
       if (res.ok) {
         lots.push({
@@ -281,7 +311,8 @@ const placeRequest = (
           frontageId: slot.anchor.id,
           frontPathId: slot.owner,
         });
-      } else if (!needGap) rejected[res.r]! += 1;
+        bare.delete(slot.owner);
+      } else if (!lane && !needGap) rejected[res.r]! += 1;
     }
   }
   if (lots.length === req.count) return { ok: true, lots };
@@ -318,6 +349,7 @@ export const solveLots = (
   const slots = slotsOf(built.publicCells, net);
   const fronts = new Set([...net.streets.map((s) => s.pathId), ...net.plazas.map((p) => p.id)]);
   const lots: LotBoundary[] = [];
+  const bare = new Set(net.branchIds);
   const seen = new Set<string>();
   for (const req of requests.sort((a, b) => compareText(a.sourceId, b.sourceId))) {
     if (seen.has(req.sourceId)) {
@@ -334,7 +366,7 @@ export const solveLots = (
       });
     }
     const own = slots.filter((s) => req.front === undefined || s.owner === req.front);
-    const res = placeRequest(ctx, input, req, own);
+    const res = placeRequest(ctx, input, req, own, bare);
     if (!res.ok) return res;
     lots.push(...res.lots);
   }

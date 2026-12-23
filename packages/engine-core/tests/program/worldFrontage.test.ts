@@ -92,6 +92,7 @@ const ends = { paths: [main], plazas: [sq('pW', -12, 5), sq('pE', 12, 5)] };
 const way = { ...ends, paths: [main, path('l', 'local', 'pW', 'pE')] };
 const g0 = g();
 const wide = g(undefined, 96);
+const vast = g(undefined, 128);
 const slope = g((x, z) => [1, ((x + 24) >> 1) + ((z + 24) >> 2)]);
 const pond = g((x, z) => (x * x + z * z <= 16 ? [0, 0, 2] : [1, 0]));
 const river = g((x) => (x >= 2 && x <= 5 ? [0, 0, 1] : [1, 0]));
@@ -107,11 +108,24 @@ const widthIs = (w: number) => (r: Ok) =>
   r.edges[0]!.width === w && r.shoulders.length > 0 === w > 2;
 const lotsOf = (least: number) => (r: Ok) =>
   r.lots.every(({ bounds: b }) => (b.maxX - b.minX + 1) * (b.maxZ - b.minZ + 1) >= least);
-const level = (r: Ok) => r.lots.every((l) => l.padTick === l.entryCell.y);
+const door = (l: F.LotBoundary) => `${l.entryCell.x},${l.entryCell.z}`;
+/** Pads are level, and a request moves off the entry cells it bars. */
+const level = (r: Ok, input: In) => {
+  const barred = r.lots.map((l) => l.entryCell);
+  const placements = input.placements!.map((p) => ({ ...p, barred }));
+  const next = F.solveFrontage({ ...input, grid: slope, placements });
+  const moved = next.ok && !next.lots.some((l) => r.lots.map(door).includes(door(l)));
+  return moved && r.lots.every((l) => l.padTick === l.entryCell.y);
+};
 const nearSquare = (r: Ok) =>
   new Set(r.lots.map((l) => l.entryNormal.dz)).size > 1 &&
   r.lots.every((l) => Math.hypot(l.entryCell.x, l.entryCell.z) < 20);
 const depth = (b: F.Bounds2) => [-b.minZ, b.maxZ];
+const nearLanes = (r: Ok) =>
+  ['b1', 'b2'].every((id) => {
+    const x = r.edges.find((e) => e.pathId === id)!.centerline[0]!.x;
+    return Math.abs(x) < 12 && r.lots.some((l) => l.frontPathId === id);
+  });
 const behindLast = (r: Ok) =>
   reach(r, 'b') <= Math.max(...r.lots.flatMap((l) => depth(l.bounds))) + F.BRANCH_TAIL;
 const stub = (r: Ok) => reach(r, 'b') === 3 + F.BRANCH_STUB;
@@ -141,6 +155,7 @@ const cases: Case[] = [
   ['overflow to streets', g0, full, (r) => new Set(r.lots.map((l) => l.frontPathId)).size > 1],
   ['square first', wide, of('medium', { ...town, placements: lots(6) }), nearSquare],
   ['crossings', g0, of('medium', { ...town, paths: branches, fixtureSpacing: 6 }), joined],
+  ['near lanes', vast, of('medium', { ...town, paths: branches, placements: lots(2) }), nearLanes],
   ['trimmed', wide, of('medium', { ...town, paths: branch, placements: lots(2, 'b') }), behindLast],
   ['empty branch', wide, of('medium', { ...town, paths: branch }), stub],
   ['no parallel way', g0, of('medium', way), (r) => reach(r, 'l') >= 9],

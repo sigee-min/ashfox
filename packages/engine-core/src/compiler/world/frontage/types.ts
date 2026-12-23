@@ -76,6 +76,8 @@ export interface LotRequest {
   readonly front?: string;
   readonly count: number;
   readonly footprint: FootprintEnvelope;
+  /** Entry cells no lot of this request may use: a door there cannot be reached (#3719). */
+  readonly barred?: readonly Cell2[];
 }
 export interface FrontageInput {
   readonly seed: number;

@@ -4,12 +4,12 @@
  * Guarantees: fixed widths by scale/rank, streets that never run side by side, every input path
  * and plaza present or an error naming it, land-first straight water bridges, automatic
  * local/central crossings and shoulders, one network distance from the plazas, exact lot counts
- * that fill outwards from the root with density-derived gardens, and branches that end behind
- * their last house.
+ * with density-derived gardens that give every branch a house and then fill outwards from the
+ * root, and branches that start near the root and end behind their last house.
  */
 import { assemble, edgesOf, trimBranches } from './assemble';
 import { DEFAULT_MAX_CUT_FILL, fail, isSafeCoord } from './grid';
-import { solveLots } from './lots';
+import { deepestLot, solveLots } from './lots';
 import { solveNetwork } from './network';
 import type { FrontageInput, FrontageResult, UsableGrid } from './types';
 
@@ -95,7 +95,7 @@ export const solveFrontage = (input: FrontageInput): FrontageResult => {
   }
   const badId = badPlaza(input);
   if (badId !== null) return fail('invalid_input', 'plaza_invalid', { pathId: badId });
-  const net = solveNetwork(input);
+  const net = solveNetwork(input, deepestLot(input));
   if (!net.ok) return net;
   const full = assemble(input, net.network, net.network.streets);
   if (!full.ok) return full;
