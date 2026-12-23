@@ -168,16 +168,8 @@ const elements = (document: ModelDocument, binary: Uint8Array, index: number): n
   );
 };
 
-/** The box of every drawn primitive under the transforms of its nodes and joints, at rest. */
-const boundsOf = (document: ModelDocument, binary: Uint8Array): ExternalModel['bounds'] => {
-  const min: [number, number, number] = [Infinity, Infinity, Infinity];
-  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-  const include = (point: readonly number[]): void => {
-    for (let axis = 0; axis < 3; axis += 1) {
-      min[axis] = Math.min(min[axis]!, point[axis]!);
-      max[axis] = Math.max(max[axis]!, point[axis]!);
-    }
-  };
+/** The transform of every node of the scene. */
+const worldsOf = (document: ModelDocument): ReadonlyMap<number, Mat4> => {
   const worlds = new Map<number, Mat4>();
   const place = (index: number, parent: Mat4 | null): void => {
     const node = document.nodes![index]!;
@@ -191,38 +183,74 @@ const boundsOf = (document: ModelDocument, binary: Uint8Array): ExternalModel['b
     for (const child of node.children ?? []) place(child, world);
   };
   for (const root of document.scenes![document.scene ?? 0]!.nodes ?? []) place(root, null);
+  return worlds;
+};
+
+/** The corners of the box an accessor states. */
+const cornersOf = (accessor: Accessor): [number, number, number][] => {
+  const unit = accessor.normalized ? UNIT[accessor.componentType]! : 1;
+  return Array.from({ length: 8 }, (_, corner) => {
+    const [x, y, z] = [0, 1, 2].map(
+      (axis) => (corner & (1 << axis) ? accessor.max! : accessor.min!)[axis]! / unit,
+    );
+    return [x!, y!, z!];
+  });
+};
+
+/** Each vertex where its joints put it at rest; the transform of its node does not apply. */
+const skinned = (
+  document: ModelDocument,
+  binary: Uint8Array,
+  poses: readonly Mat4[],
+  attributes: { POSITION: number; JOINTS_0?: number; WEIGHTS_0?: number },
+): number[][] => {
+  const joints = elements(document, binary, attributes.JOINTS_0!);
+  const weights = elements(document, binary, attributes.WEIGHTS_0!);
+  return elements(document, binary, attributes.POSITION).map(([x, y, z], i) => {
+    const point = [0, 0, 0];
+    for (const [j, weight] of weights[i]!.entries()) {
+      if (!weight) continue;
+      const moved = transformPointMat4(poses[joints[i]![j]!]!, [x!, y!, z!]);
+      for (let axis = 0; axis < 3; axis += 1) point[axis]! += moved[axis]! * weight;
+    }
+    return point;
+  });
+};
+
+/** The matrices of the joints of a skin at rest. */
+const posesOf = (
+  document: ModelDocument,
+  binary: Uint8Array,
+  { joints, inverseBindMatrices }: { joints: number[]; inverseBindMatrices: number },
+  worlds: ReadonlyMap<number, Mat4>,
+): Mat4[] => {
+  const binds = elements(document, binary, inverseBindMatrices);
+  return joints.map((joint, i) => multiplyMat4(worlds.get(joint)!, binds[i]! as Mat4) as Mat4);
+};
+
+/** The box of every drawn primitive under the transforms of its nodes and joints, at rest. */
+const boundsOf = (document: ModelDocument, binary: Uint8Array): ExternalModel['bounds'] => {
+  const min: [number, number, number] = [Infinity, Infinity, Infinity];
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  const include = (point: readonly number[]): void => {
+    for (let axis = 0; axis < 3; axis += 1) {
+      min[axis] = Math.min(min[axis]!, point[axis]!);
+      max[axis] = Math.max(max[axis]!, point[axis]!);
+    }
+  };
+  const worlds = worldsOf(document);
   for (const [index, world] of worlds) {
     const { mesh, skin } = document.nodes![index]!;
     if (mesh === undefined) continue;
-    const joints = skin === undefined ? undefined : document.skins![skin]!;
-    const binds = joints && elements(document, binary, joints.inverseBindMatrices);
-    const poses = joints?.joints.map(
-      (joint, i) => multiplyMat4(worlds.get(joint)!, binds![i]! as Mat4) as Mat4,
-    );
+    const poses =
+      skin === undefined ? undefined : posesOf(document, binary, document.skins![skin]!, worlds);
     for (const { attributes } of document.meshes![mesh]!.primitives) {
-      if (!poses) {
-        const accessor = document.accessors![attributes.POSITION]!;
-        const unit = accessor.normalized ? UNIT[accessor.componentType]! : 1;
-        for (let corner = 0; corner < 8; corner += 1) {
-          const [x, y, z] = [0, 1, 2].map(
-            (axis) => (corner & (1 << axis) ? accessor.max! : accessor.min!)[axis]! / unit,
+      const points = poses
+        ? skinned(document, binary, poses, attributes)
+        : cornersOf(document.accessors![attributes.POSITION]!).map((corner) =>
+            transformPointMat4(world, corner),
           );
-          include(transformPointMat4(world, [x!, y!, z!]));
-        }
-        continue;
-      }
-      // A skinned vertex is placed by its joints alone; the transform of its node does not apply.
-      const bound = elements(document, binary, attributes.JOINTS_0!);
-      const weights = elements(document, binary, attributes.WEIGHTS_0!);
-      for (const [i, [x, y, z]] of elements(document, binary, attributes.POSITION).entries()) {
-        const point = [0, 0, 0];
-        for (const [j, weight] of weights[i]!.entries()) {
-          if (!weight) continue;
-          const moved = transformPointMat4(poses[bound[i]![j]!]!, [x!, y!, z!]);
-          for (let axis = 0; axis < 3; axis += 1) point[axis]! += moved[axis]! * weight;
-        }
-        include(point);
-      }
+      points.forEach(include);
     }
   }
   return { min, max };

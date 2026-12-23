@@ -242,6 +242,50 @@ const select = (
   return { ...batch, ...out, repeats: undefined, pomBounds: [] };
 };
 
+/** How the faces of one batch draw, and what that asks of their tiles. */
+const lookOf = (batch: StructureBakedBatch, texture: TextureAsset) => {
+  const policy = resolveStructureLayerMaterial(batch.layer, texture);
+  const foliage = Boolean(batch.isFoliage);
+  const masked = policy.alphaMode === 'MASK' ? policy.alphaCutoff : undefined;
+  const look = {
+    glows: !foliage && policy.emissiveFactor !== undefined,
+    cutoff: foliage ? buildTreeLeafBlockMaterial(0).alphaCutoff : masked,
+    foliage,
+  };
+  return { policy, look };
+};
+
+/** The faces that share the material of a policy. */
+const facesOf = (
+  materials: Map<string, MaterialFaces>,
+  policy: MaterialPolicy,
+  foliage: boolean,
+): MaterialFaces => {
+  const key = [foliage, policy.alphaMode, policy.doubleSided, policy.opacity].join();
+  let faces = materials.get(key);
+  if (!faces) {
+    faces = {
+      policy,
+      foliage,
+      glows: false,
+      positions: [],
+      normals: [],
+      uvs: [],
+      uv1: [],
+      colors: [],
+      indices: [],
+      tiles: [],
+      exposure: [],
+      light: [],
+      bounds: [],
+      faceEdge: [],
+      faceSt: [],
+    };
+    materials.set(key, faces);
+  }
+  return faces;
+};
+
 const collectFaces = (product: StructureProduct) => {
   const { textures } = collectUsedTextures(product);
   const tiles = createTiles();
@@ -252,39 +296,9 @@ const collectFaces = (product: StructureProduct) => {
     if (batch.role === 'interior' || batch.indices.length === 0) continue;
     const texture = textures[batch.textureId];
     if (!texture) throw new Error(`Missing structure texture ${batch.textureId}`);
-    const policy = resolveStructureLayerMaterial(batch.layer, texture);
-    const foliage = Boolean(batch.isFoliage);
-    const look = {
-      glows: !foliage && policy.emissiveFactor !== undefined,
-      cutoff: foliage
-        ? buildTreeLeafBlockMaterial(0).alphaCutoff
-        : policy.alphaMode === 'MASK'
-          ? policy.alphaCutoff
-          : undefined,
-      foliage,
-    };
-    const key = [foliage, policy.alphaMode, policy.doubleSided, policy.opacity].join();
-    let faces = materials.get(key);
-    if (!faces) {
-      faces = {
-        policy,
-        foliage,
-        glows: false,
-        positions: [],
-        normals: [],
-        uvs: [],
-        uv1: [],
-        colors: [],
-        indices: [],
-        tiles: [],
-        exposure: [],
-        light: [],
-        bounds: [],
-        faceEdge: [],
-        faceSt: [],
-      };
-      materials.set(key, faces);
-    }
+    const { policy, look } = lookOf(batch, texture);
+    const { foliage } = look;
+    const faces = facesOf(materials, policy, foliage);
     faces.glows ||= look.glows;
     const { uvs, byTile } = quadsByTile(batch, texture);
     for (const [at, quads] of byTile) {
