@@ -1,12 +1,15 @@
 /**
  * Objects along a path or plaza. Along a path the sites follow the one network distance, so the
- * rhythm runs on across tiles; along a plaza they follow its border.
+ * rhythm runs on across tiles; along a plaza they follow its border. A `count` is spread evenly
+ * over the line. What floats or spans takes the nearest fitting piece of bank from each site.
  */
 import { worldBlockHash } from '../../../math/blockHash';
 import { CARDINAL_DIRS } from '../access';
 import type { PublicCell } from '../frontage';
+import { bankSpots, hullOf, type Spot } from './berths';
+import { turned } from './measure';
 import { RESERVED, type Reservations } from './reserve';
-import { beside, objectAt, take, type PopulateItem, type Spot } from './spots';
+import { apart, beside, objectAt, take, type PopulateItem } from './spots';
 import type { PlacedObject } from './types';
 
 export interface AlongContext {
@@ -22,7 +25,24 @@ interface Placed {
 
 const BESIDE_A_PATH = RESERVED.shoulder | RESERVED.hedge;
 
-export const alongPath = (
+const byDistance = (a: PublicCell, b: PublicCell) =>
+  a.networkDistance - b.networkDistance || a.x - b.x || a.z - b.z;
+
+/** The footprints beside each cell, the sides of a cell in an order of their own. */
+const sitesBeside = (
+  item: PopulateItem,
+  cells: readonly PublicCell[],
+  order: (spot: Spot) => number,
+): Spot[] =>
+  [...cells]
+    .sort(byDistance)
+    .flatMap((cell) =>
+      CARDINAL_DIRS.map((away) => beside(item, cell.x, cell.z, away)).sort(
+        (a, b) => order(a) - order(b),
+      ),
+    );
+
+const alongPath = (
   { seed, reserved }: AlongContext,
   item: PopulateItem,
   route: readonly PublicCell[],
@@ -46,13 +66,7 @@ export const alongPath = (
         return gap < Math.ceil(spacing / 2);
       });
     const order = (spot: Spot) => worldBlockHash(spot.x, step, spot.z, seed);
-    const sites = cells
-      .sort((a, b) => a.networkDistance - b.networkDistance || a.x - b.x || a.z - b.z)
-      .flatMap((cell) =>
-        CARDINAL_DIRS.map((away) => beside(item, cell.x, cell.z, away)).sort(
-          (a, b) => order(a) - order(b),
-        ),
-      );
+    const sites = sitesBeside(item, cells, order);
     const before = objects.length;
     let covered = false;
     for (const spot of sites) {
@@ -86,7 +100,7 @@ const ringOf = (item: PopulateItem, cells: readonly PublicCell[]): Spot[] => {
   return ring;
 };
 
-export const alongPlaza = (
+const alongPlaza = (
   { reserved }: AlongContext,
   item: PopulateItem,
   cells: readonly PublicCell[],
@@ -107,4 +121,60 @@ export const alongPlaza = (
     }
   }
   return { objects, skipped };
+};
+
+type Site = { readonly x: number; readonly z: number };
+
+/** The sites at which an item is due: `count` spread evenly over the line, else one a step. */
+const dueSites = (item: PopulateItem, route: readonly PublicCell[], isPlaza: boolean): Site[] => {
+  const { count, spacing } = item.block;
+  const line: readonly Site[] = isPlaza ? ringOf(item, route) : [...route].sort(byDistance);
+  if (count !== undefined)
+    return Array.from(
+      { length: count },
+      (_, i) => line[Math.floor(((i + 0.5) * line.length) / count)]!,
+    );
+  const step = (site: Site, at: number) =>
+    Math.floor((isPlaza ? at : (site as PublicCell).networkDistance) / spacing!);
+  return [...new Map(line.map((site, at) => [step(site, at), site])).values()];
+};
+
+/** Each due site takes the nearest spot that still takes the item. */
+const nearest = (
+  reserved: Reservations,
+  item: PopulateItem,
+  spots: readonly Spot[],
+  due: readonly Site[],
+): Placed => {
+  const objects: PlacedObject[] = [];
+  for (const site of due) {
+    const off = ({ x, z, facing }: Spot) => {
+      const { sizeX, sizeZ } = item.hulls ? hullOf(item.hulls, facing) : turned(item.size, facing);
+      const dx = Math.max(x - site.x, 0, site.x - (x + sizeX - 1));
+      return dx + Math.max(z - site.z, 0, site.z - (z + sizeZ - 1));
+    };
+    for (const spot of [...spots].sort((a, b) => off(a) - off(b))) {
+      const object = objectAt(reserved, item, spot, BESIDE_A_PATH);
+      // Hulls keep water between them; things beside a street may stand close.
+      if (!object || (item.hulls && !apart(reserved, object))) continue;
+      objects.push(take(reserved, object));
+      break;
+    }
+  }
+  return { objects, skipped: due.length - objects.length };
+};
+
+export const alongRoute = (
+  context: AlongContext,
+  item: PopulateItem,
+  route: readonly PublicCell[],
+): Placed => {
+  const { reserved, seed } = context;
+  const isPlaza = route.length > 0 && route.every((cell) => cell.surface === 'plaza');
+  if (!item.hulls && item.block.count === undefined)
+    return (isPlaza ? alongPlaza : alongPath)(context, item, route);
+  const order = (spot: Spot) => worldBlockHash(spot.x, 0, spot.z, seed);
+  const beside = () => (isPlaza ? ringOf(item, route) : sitesBeside(item, route, order));
+  const spots = item.hulls ? bankSpots(reserved, item.hulls, item.support) : beside();
+  return nearest(reserved, item, spots, dueSites(item, route, isPlaza));
 };

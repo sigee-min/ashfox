@@ -4,6 +4,7 @@
  */
 import { floorDiv, normalizeTerrain, region, type SignedTile, type TileRange } from '../regions';
 import type { Bounds2 } from '../frontage';
+import { tileColumns, tileDecorations } from './columns';
 import { NO_EDITS } from './terrain';
 import type { FlightGroup, RegionalPlan, RegionalTile, TileContent, ZonePlan } from './types';
 
@@ -48,7 +49,8 @@ export const indexTiles = (
 };
 
 export const regionalTile = (plan: RegionalPlan, tile: SignedTile): RegionalTile => {
-  const terrain = region(plan.seed, plan.terrain, tile, NO_EDITS, plan.summary);
+  const { shoreBlocks } = plan.ground;
+  const terrain = region(plan.seed, plan.terrain, tile, NO_EDITS, plan.summary, shoreBlocks);
   const { minX, minZ, tileBlocks } = terrain;
   const content = plan.tiles.get(`${tile.tx},${tile.tz}`);
   const heights = Int32Array.from(terrain.heights);
@@ -80,10 +82,13 @@ export const regionalTile = (plan: RegionalPlan, tile: SignedTile): RegionalTile
     ...[...(content?.structures ?? []), ...(content?.objects ?? [])].filter((item) => !owned(item)),
     ...flights.filter((flight) => !inTile(flight.home)),
   ].map((item) => item.id);
+  const columns = tileColumns(plan, terrain, content);
   return {
     tile: terrain.tile,
     terrain,
     heights,
+    columns,
+    decorations: tileDecorations(plan, terrain, columns, content),
     ground: content?.ground ?? [],
     structures: content?.structures.filter(owned) ?? [],
     objects: content?.objects.filter(owned) ?? [],

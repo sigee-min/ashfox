@@ -160,6 +160,7 @@ const siteLot = (seed: number, state: BlockState, place: number, lot: LotBoundar
     footprint: box,
     lot: lot.bounds,
     frontPathId: lot.support === 'water' ? undefined : lot.frontPathId,
+    bottomTick: origin.y + shape.minTick,
     topTick: origin.y + shape.maxTick,
     door: null,
   };

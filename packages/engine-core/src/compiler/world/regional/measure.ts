@@ -5,6 +5,7 @@
  */
 import { measureModelParts } from '../../../model/collider';
 import type { CardinalDir } from '../access';
+import type { Waterline } from '../frontage';
 import type { ObjectSource, StructureShapeGrid } from './types';
 
 /** Height above the lowest point, in blocks, that still counts as standing on the ground. */
@@ -37,34 +38,48 @@ const span = (points: readonly Point[], axis: 0 | 1 | 2) => {
   return { low, high, size: Math.max(1, Math.ceil(high - low - 1e-6)) };
 };
 
-/** The eight corners of every filled cell, in blocks. */
-const gridPoints = (grid: StructureShapeGrid): Point[] => {
+/** Every filled cell, by two opposite corners of its floor and two of its ceiling. */
+const gridSolids = (grid: StructureShapeGrid): Point[][] => {
   const [sizeX, sizeY, sizeZ] = grid.size;
-  const points: Point[] = [];
+  const solids: Point[][] = [];
   for (let index = 0; index < sizeX * sizeY * sizeZ; index += 1) {
     if (grid.voxels[index]! <= 0) continue;
     const x = index % sizeX;
     const z = Math.floor(index / sizeX) % sizeZ;
     const y = Math.floor(index / (sizeX * sizeZ)) + (grid.originY ?? 0);
-    for (let corner = 0; corner < 8; corner += 1) {
-      points.push([x + (corner & 1), y + ((corner >> 1) & 1), z + (corner >> 2)]);
-    }
+    solids.push([
+      [x, y, z],
+      [x + 1, y, z + 1],
+      [x, y + 1, z],
+      [x + 1, y + 1, z + 1],
+    ]);
   }
-  return points;
+  return solids;
 };
 
-export const measureObject = (source: ObjectSource, blockMeters: number): ObjectSize => {
-  const isGrid = 'voxels' in source;
-  const points: readonly Point[] = isGrid
-    ? gridPoints(source)
-    : measureModelParts(source.scene).flatMap((part) =>
+/** The corners of every filled cell or model part, one list per cell or part. */
+const solidsOf = (source: ObjectSource, blockMeters: number): readonly (readonly Point[])[] =>
+  'voxels' in source
+    ? gridSolids(source)
+    : measureModelParts(source.scene).map((part) =>
         part.vertices.map(([x, y, z]): Point => [
           x / blockMeters,
           y / blockMeters,
           z / blockMeters,
         ]),
       );
-  const forwardX = !isGrid && (source.forward === 'east' || source.forward === 'west');
+
+/** A grid looks south, like a structure to its street; a model says where it looks. */
+const forwardOf = (source: ObjectSource): CardinalDir => {
+  if ('voxels' in source) return { dx: 0, dz: 1 };
+  if (source.forward === 'east') return { dx: 1, dz: 0 };
+  if (source.forward === 'west') return { dx: -1, dz: 0 };
+  return { dx: 0, dz: source.forward === 'south' ? 1 : -1 };
+};
+
+export const measureObject = (source: ObjectSource, blockMeters: number): ObjectSize => {
+  const points = solidsOf(source, blockMeters).flat();
+  const forwardX = forwardOf(source).dx !== 0;
   if (points.length === 0) {
     const empty = { sizeX: 1, sizeZ: 1, heightTicks: 2, draftTicks: 0, crown: 0, reach: 1 };
     return { ...empty, forwardX };
@@ -94,3 +109,90 @@ export const measureObject = (source: ObjectSource, blockMeters: number): Object
 /** The footprint sides of a source that looks along `facing`. */
 export const turned = (size: ObjectSize, facing: CardinalDir): ObjectSize =>
   (facing.dx !== 0) === size.forwardX ? size : { ...size, sizeX: size.sizeZ, sizeZ: size.sizeX };
+
+/** The hull of a thing on water: the envelope of all its parts, overhangs included. */
+export interface Hull {
+  readonly sizeX: number;
+  readonly sizeZ: number;
+  readonly forward: CardinalDir;
+  /** What reaches under the water line, y = 0 of the source; empty with a draft of 0. */
+  readonly waterline: Waterline;
+}
+
+/** Lowest and highest corner of a filled cell or model part, in blocks. */
+type Box = readonly [Point, Point];
+
+const SLACK = 1e-6;
+
+/** Boxes touch when they overlap or share part of a face; an edge or a corner holds nothing. */
+const touching = (a: Box, b: Box): boolean => {
+  let faces = 0;
+  for (let axis = 0; axis < 3; axis += 1) {
+    const overlap = Math.min(a[1][axis]!, b[1][axis]!) - Math.max(a[0][axis]!, b[0][axis]!);
+    if (overlap < -SLACK) return false;
+    if (overlap <= SLACK) faces += 1;
+  }
+  return faces <= 1;
+};
+
+const inOnePiece = (boxes: readonly Box[]): boolean => {
+  const sorted = [...boxes].sort((a, b) => a[0][0] - b[0][0]);
+  const root = sorted.map((_, at) => at);
+  const find = (at: number): number => (root[at] === at ? at : (root[at] = find(root[at]!)));
+  for (const [at, box] of sorted.entries()) {
+    for (let next = at + 1; next < sorted.length; next += 1) {
+      if (sorted[next]![0][0] > box[1][0] + SLACK) break;
+      if (touching(box, sorted[next]!)) root[find(next)] = find(at);
+    }
+  }
+  return root.every((_, at) => find(at) === find(0));
+};
+
+/** The hull of a source, or why it cannot stand on water. */
+export const measureHull = (source: ObjectSource, blockMeters: number): Hull | string => {
+  const boxes = solidsOf(source, blockMeters).map((points): Box => {
+    const [x, y, z] = [span(points, 0), span(points, 1), span(points, 2)];
+    return [
+      [x.low, y.low, z.low],
+      [x.high, y.high, z.high],
+    ];
+  });
+  if (boxes.length === 0) return 'it has no geometry';
+  if (!inOnePiece(boxes)) return 'some of its parts touch nothing';
+  const corners = boxes.flat();
+  const [x, y, z] = [span(corners, 0), span(corners, 1), span(corners, 2)];
+  if (y.low > DETAIL) return 'all of it is above the water line';
+  const under = boxes.filter(([low]) => low[1] < -SLACK).flat();
+  const cellsUnder = (axis: 0 | 2, from: number): readonly [number, number] => {
+    if (under.length === 0) return [0, 0];
+    const { low, high } = span(under, axis);
+    const first = Math.floor(low - from + SLACK);
+    return [first, Math.ceil(high - from - SLACK) - first];
+  };
+  const [minX, wetX] = cellsUnder(0, x.low);
+  const [minZ, wetZ] = cellsUnder(2, z.low);
+  const draftTicks = under.length === 0 ? 0 : Math.ceil(-2 * span(under, 1).low - SLACK);
+  const waterline = { minX, minZ, sizeX: wetX, sizeZ: wetZ, draftTicks };
+  return { sizeX: x.size, sizeZ: z.size, forward: forwardOf(source), waterline };
+};
+
+/** The hull turned until it looks along `facing`. */
+export const turnHull = (hull: Hull, facing: CardinalDir): Hull => {
+  let turned = hull;
+  while (turned.forward.dx !== facing.dx || turned.forward.dz !== facing.dz) {
+    const { sizeX, sizeZ, forward, waterline: wet } = turned;
+    turned = {
+      sizeX: sizeZ,
+      sizeZ: sizeX,
+      forward: { dx: -forward.dz as CardinalDir['dx'], dz: forward.dx },
+      waterline: {
+        minX: sizeZ - wet.minZ - wet.sizeZ,
+        minZ: wet.minX,
+        sizeX: wet.sizeZ,
+        sizeZ: wet.sizeX,
+        draftTicks: wet.draftTicks,
+      },
+    };
+  }
+  return turned;
+};

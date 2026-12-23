@@ -39,7 +39,7 @@ export const claimedBy = (zones: readonly ZonePlan[]): Bounds2[] =>
     ...zone.objects.map((object) => object.footprint),
   ]);
 
-const isWater = (reserved: Reservations, x: number, z: number): boolean => {
+export const isWater = (reserved: Reservations, x: number, z: number): boolean => {
   const at = reserved.index(x, z);
   return at >= 0 && reserved.ground.grid.water[at] !== 0;
 };

@@ -1,13 +1,14 @@
 /**
  * Lamps, plants, props and actors of one zone, in what the reservations leave free. Inside a zone
  * the order of free cells comes from the seed, the block and the cell: on land yards first, on
- * water and shore the cells near a lot, street or plaza first. An exact `count` is met or the
- * build fails.
+ * water and shore the cells near a lot, street or plaza first. A span is tried at the bank only.
+ * An exact `count` is met or the build fails.
  */
 import { worldBlockHash } from '../../../math/blockHash';
-import { CARDINAL_DIRS } from '../access';
+import { CARDINAL_DIRS, type CardinalDir } from '../access';
 import type { PublicCell } from '../frontage';
-import { alongPath, alongPlaza, type AlongContext } from './along';
+import { alongRoute, type AlongContext } from './along';
+import { bankSpots, hullOf, type Spot } from './berths';
 import { RESERVED, type Reservations } from './reserve';
 import { apart, objectAt, take, type PopulateItem } from './spots';
 import { RegionalFailure, type PlacedObject } from './types';
@@ -46,45 +47,54 @@ const settlementSteps = ({ mask, yard, ground }: Reservations): Int32Array => {
   return steps;
 };
 
-const inZone = ({ reserved, seed }: AlongContext, item: PopulateItem): PlacedObject[] => {
-  const { mask, yard } = reserved;
-  const { minX, minZ, sizeX } = reserved.ground.grid;
-  // Actors may also stand where people walk.
-  const open = item.kind === 'actor' ? RESERVED.street | RESERVED.shoulder | RESERVED.walk : 0;
+/** The spots a block may try, each with its nearness rank and its own number. */
+const freeSpots = ({ reserved, seed }: AlongContext, item: PopulateItem, open: number) => {
+  const { mask, yard, index } = reserved;
+  const { minX, minZ, sizeX, water } = reserved.ground.grid;
   const salt = blockSalt(item.block.symbol, seed);
   const steps = item.support === 'land' ? null : settlementSteps(reserved);
-  const free: { x: number; z: number; rank: number; hash: number }[] = [];
-  for (let at = 0; at < mask.length; at += 1) {
-    if (mask[at]! & ~open) continue;
-    const x = minX + (at % sizeX);
-    const z = minZ + Math.floor(at / sizeX);
-    const water = reserved.ground.grid.water[at] !== 0;
-    if (water !== (item.support === 'water')) continue;
-    const near = steps ? Math.floor(steps[at]! / NEAR_STEP) : 1 - yard[at]!;
-    free.push({ x, z, rank: near, hash: worldBlockHash(x, 0, z, salt) });
+  const free: (Spot & { rank: number; hash: number })[] = [];
+  const offer = (x: number, z: number, at: number, facing?: CardinalDir) => {
+    const hash = worldBlockHash(x, 0, z, salt);
+    const rank = steps ? Math.floor((steps[at] ?? mask.length) / NEAR_STEP) : 1 - yard[at]!;
+    free.push({ x, z, facing: facing ?? CARDINAL_DIRS[hash & 3]!, rank, hash });
+  };
+  if (item.hulls && item.support === 'shore') {
+    for (const { x, z, facing } of bankSpots(reserved, item.hulls, item.support)) {
+      const { sizeX: width, sizeZ: depth } = hullOf(item.hulls, facing);
+      offer(x, z, index(x + (width >> 1), z + (depth >> 1)), facing);
+    }
+  } else {
+    for (let at = 0; at < mask.length; at += 1) {
+      if (mask[at]! & ~open || (water[at] !== 0) !== (item.support === 'water')) continue;
+      offer(minX + (at % sizeX), minZ + Math.floor(at / sizeX), at);
+    }
   }
-  free.sort((a, b) => a.rank - b.rank || a.hash - b.hash || a.x - b.x || a.z - b.z);
+  return free.sort((a, b) => a.rank - b.rank || a.hash - b.hash || a.x - b.x || a.z - b.z);
+};
+
+const inZone = (context: AlongContext, item: PopulateItem): PlacedObject[] => {
+  const { reserved } = context;
+  // Actors may also stand where people walk.
+  const open = item.kind === 'actor' ? RESERVED.street | RESERVED.shoulder | RESERVED.walk : 0;
+  const free = freeSpots(context, item, open);
   const area = item.size.sizeX * item.size.sizeZ;
   const wanted = item.block.count ?? Math.floor((item.block.density! * free.length) / area);
   const objects: PlacedObject[] = [];
-  for (const { x, z, hash } of free) {
+  for (const spot of free) {
     if (objects.length === wanted) break;
-    const spot = { x, z, facing: CARDINAL_DIRS[hash & 3]! };
     const object = objectAt(reserved, item, spot, open);
     if (object && apart(reserved, object)) objects.push(take(reserved, object));
-  }
-  if (item.block.count !== undefined && objects.length < wanted) {
-    const message = `Only ${objects.length} of ${wanted} "${item.block.name}" fit into the zone.`;
-    throw new RegionalFailure({ code: 'world.no-room', message, span: item.block.span });
   }
   return objects;
 };
 
-/** Lamps and whatever else follows a line, then plants, props and last the actors. */
+/** Lamps and whatever else follows a line, then spans, plants, props and last the actors. */
 const rank = (item: PopulateItem): number => {
   if (item.block.along !== undefined) return 0;
-  if (item.kind === 'actor') return 3;
-  return item.size.crown > 0 ? 1 : 2;
+  if (item.hulls && item.support === 'shore') return 1;
+  if (item.kind === 'actor') return 4;
+  return item.size.crown > 0 ? 2 : 3;
 };
 
 export const populateZone = (
@@ -97,16 +107,18 @@ export const populateZone = (
     (a, b) => rank(a) - rank(b) || (a.block.symbol < b.block.symbol ? -1 : 1),
   );
   for (const item of ordered) {
-    const target = item.block.along;
-    if (target === undefined) {
-      objects.push(...inZone(context, item));
-      continue;
+    const { along: target, count, name, span } = item.block;
+    const route = context.publicCells.filter((cell) => cell.routeIds.includes(target!));
+    const placed =
+      target === undefined
+        ? { objects: inZone(context, item), skipped: 0 }
+        : alongRoute(context, item, route);
+    if (count !== undefined && placed.objects.length < count) {
+      const message = `Only ${placed.objects.length} of ${count} "${name}" fit.`;
+      throw new RegionalFailure({ code: 'world.no-room', message, span });
     }
-    const route = context.publicCells.filter((cell) => cell.routeIds.includes(target));
-    const isPlaza = route.length > 0 && route.every((cell) => cell.surface === 'plaza');
-    const placed = (isPlaza ? alongPlaza : alongPath)(context, item, route);
     objects.push(...placed.objects);
-    skippedSpacings += placed.skipped;
+    skippedSpacings += count === undefined ? placed.skipped : 0;
   }
   return { objects, skippedSpacings };
 };

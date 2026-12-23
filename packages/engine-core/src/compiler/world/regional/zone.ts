@@ -5,11 +5,12 @@
  * renaming one of two overlapping zones may move houses.
  */
 import type { WorldBlockIntent } from '../../../project/world/intent';
+import { CARDINAL_DIRS } from '../access';
 import type { Bounds2, FrontageInput, PathInput, PlazaInput } from '../frontage';
 import { contentOf } from './lookup';
 import { groundCells } from './paving';
 import { solveLotsAndDoors, type LotPlan, type LotStats } from './lots';
-import { measureObject } from './measure';
+import { measureHull, measureObject, turnHull, type Hull } from './measure';
 import { populateZone } from './populate';
 import { claimedBy, reserveZone } from './reserve';
 import type { PopulateItem } from './spots';
@@ -88,10 +89,20 @@ const plazaInput = (
 const populateItem = (input: RegionalInput, block: WorldBlockIntent<'populate'>): PopulateItem => {
   const kind = block.use.kind === 'actor' ? 'actor' : 'prop';
   const content = contentOf(input.packs, block.use, kind, block.span);
-  const size = measureObject(input.objectOf(content.sources[0]!), input.intent.block / 1000);
+  const source = input.objectOf(content.sources[0]!);
+  const size = measureObject(source, input.intent.block / 1000);
   const behaviour = content.kind === 'actor' ? content.behaviour : undefined;
   const flightTicks = block.use.flightClearanceTicks;
-  return { block, kind, support: block.support, size, behaviour, flightTicks };
+  const item = { block, kind, support: block.support, size, behaviour, flightTicks } as const;
+  // On the shore, what reaches a block under its ground line is built out over the water.
+  const spans = block.support === 'shore' && size.draftTicks >= 2;
+  if (flightTicks !== undefined || (block.support !== 'water' && !spans)) return item;
+  const hull: Hull | string = measureHull(source, input.intent.block / 1000);
+  if (typeof hull === 'string') {
+    const message = `"${block.name}" cannot stand on water: ${hull}.`;
+    throw new RegionalFailure({ code: 'world.unfit-hull', message, span: block.span });
+  }
+  return { ...item, hulls: CARDINAL_DIRS.map((facing) => turnHull(hull, facing)) };
 };
 
 /** The box of the lots, or of the streets where nothing stands; a flock keeps over it. */

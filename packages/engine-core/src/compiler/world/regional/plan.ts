@@ -1,13 +1,22 @@
-/** The macro plan of a world: its terrain and every zone, solved once. */
+/** The macro plan of a world: its terrain, surfaces and every zone, solved once. */
+import { planGround } from './columns';
 import { planFlights, type Flyer } from './flights';
+import { contentOf } from './lookup';
 import { resolveTerrain } from './terrain';
 import { indexTiles } from './tiles';
 import { RegionalFailure, type RegionalInput, type RegionalResult, type ZonePlan } from './types';
 import { planZone, type ZoneStats } from './zone';
 
+/** The weather of the look and the sound rules of the audio, where the world names them. */
+const factsOf = ({ intent: { look, audio, span }, packs }: RegionalInput) => ({
+  weather: look && contentOf(packs, look, 'look', span).look.weather,
+  ambience: audio ? contentOf(packs, audio, 'audio', span).rules : [],
+});
+
 export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
   try {
     const terrain = resolveTerrain(input.intent, input.packs);
+    const facts = { ...planGround(input), ...factsOf(input) };
     const stats: ZoneStats = {
       frontageSolves: 0,
       accessBatches: 0,
@@ -30,6 +39,7 @@ export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
       seed: terrain.seed,
       terrain: terrain.spec,
       summary: terrain.summary,
+      ...facts,
       zones,
       flights,
       tiles: indexTiles(zones, flights, terrain.tileBlocks),

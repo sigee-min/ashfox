@@ -4,11 +4,16 @@
  */
 import type { CompiledModel } from '../../../model/compiled';
 import type { SourceSpan } from '../../../project/source/contract';
+import type { LookWeatherSpec } from '../../../project/directory/lookDecl';
 import type {
   WorldActorBehaviour,
+  WorldAmbienceRule,
   WorldBlockIntent,
+  WorldContentRef,
+  WorldDecoration,
   WorldIntent,
   WorldPack,
+  WorldSurfaceLayer,
 } from '../../../project/world/intent';
 import type { AccessFailureReason, CardinalDir, WalkCell, WalkSurfaceKind } from '../access';
 import type { Bounds2, PublicCell, QuarterTurn } from '../frontage';
@@ -71,6 +76,8 @@ export interface PlacedStructure {
   readonly lot: Bounds2;
   /** Absent afloat. */
   readonly frontPathId?: string;
+  /** Lower face of its lowest layer; below `origin.y` it has a basement. */
+  readonly bottomTick: number;
   /** Upper face of its highest block. */
   readonly topTick: number;
   /** Null with `connect = none`. */
@@ -88,6 +95,55 @@ export interface PlacedObject {
   readonly footprint: Bounds2;
   readonly heightTicks: number;
   readonly behaviour?: WorldActorBehaviour;
+  /**
+   * A floating thing or a span: `origin.y` is the water surface, where y = 0 of the source goes,
+   * and the footprint holds the whole envelope of the source, not only its base.
+   */
+  readonly waterline?: true;
+}
+
+/** A surface as the plan holds it; the selector reads `id`, `patchBlocks` and `layers`. */
+export interface PlanSurface {
+  readonly id: string;
+  readonly patchBlocks: number;
+  readonly layers: readonly WorldSurfaceLayer[];
+  readonly decoration?: WorldDecoration;
+}
+
+/** What a column is, as the index in `TileColumns.role`; `built` holds a constructed surface. */
+export const GROUND_ROLES = ['top', 'shore', 'rock', 'bed', 'built'] as const;
+export type GroundRole = Exclude<(typeof GROUND_ROLES)[number], 'built'>;
+
+export interface PlanGround {
+  /** Index in `surfaces` of each role and of the soil under the skin. */
+  readonly surfaceOf: Readonly<Record<GroundRole | 'soil', number>>;
+  /** Depth of `soil` below the skin; further down lies the surface of `rock`. */
+  readonly soilDepthTicks: number;
+  /** Cardinal steps from water up to which dry ground is shore. */
+  readonly shoreBlocks: number;
+  /** Rise over run from which dry ground is rock. */
+  readonly rockSlope?: number;
+}
+
+/** One entry per column of a tile, row by row, `z * tileBlocks + x` from its least corner. */
+export interface TileColumns {
+  /** Index in `GROUND_ROLES`. */
+  readonly role: Uint8Array;
+  /** Index in `surfaces` of the skin, and its layer. */
+  readonly surface: Uint8Array;
+  readonly layer: Uint8Array;
+  /** Layer of the soil surface and of the rock surface under this column. */
+  readonly soil: Uint8Array;
+  readonly rock: Uint8Array;
+}
+
+/** The decorations of one kind in one tile: column indices and quarter turns. */
+export interface DecorationGroup {
+  readonly use: WorldContentRef;
+  /** The model file of the prop. */
+  readonly source: string;
+  readonly cells: Uint32Array;
+  readonly turns: Uint8Array;
 }
 
 /** A flying group: it wheels round `home` within `radius`, at one altitude in every tile. */
@@ -144,6 +200,12 @@ export interface RegionalPlan {
   readonly seed: number;
   readonly terrain: RegionTerrainSpec;
   readonly summary: CatchmentSummary;
+  readonly surfaces: readonly PlanSurface[];
+  readonly ground: PlanGround;
+  /** Of the look, as written there. */
+  readonly weather?: LookWeatherSpec;
+  /** The rules of the world audio, as written there. */
+  readonly ambience: readonly WorldAmbienceRule[];
   readonly zones: readonly ZonePlan[];
   readonly flights: readonly FlightGroup[];
   /** By `tx,tz`. */
@@ -178,6 +240,8 @@ export interface RegionalTile {
   readonly terrain: RegionTile;
   /** Terrain heights with the ground and the level lots of the plan. */
   readonly heights: Int32Array;
+  readonly columns: TileColumns;
+  readonly decorations: readonly DecorationGroup[];
   readonly ground: readonly GroundCell[];
   /** Structures and objects whose origin lies in this tile. */
   readonly structures: readonly PlacedStructure[];

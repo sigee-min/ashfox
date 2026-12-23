@@ -8,6 +8,7 @@
  * - Every placement asked for stands, and every door that asks for it has a walk to a street, or
  *   the build fails with the source span, the lot and the reason.
  * - One ID per placement, shared by its doors. One owner tile per structure and object.
+ * - Every column of a tile has one ground role and one surface layer.
  * - Dependency discovery reads sources and runs no layout.
  */
 export { collectWorldDependencies } from './dependencies';
@@ -15,3 +16,4 @@ export type { DependencyInput, WorldDependencies } from './dependencies';
 export { planRegionalWorld } from './plan';
 export { iterateRegionalTiles, regionalTile } from './tiles';
 export type * from './types';
+export { GROUND_ROLES } from './types';
