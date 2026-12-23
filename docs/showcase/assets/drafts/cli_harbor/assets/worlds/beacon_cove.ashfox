@@ -1,0 +1,45 @@
+ashfox 1
+// A plated station on a rust-red cove: a quay, two halls behind a deck and a beacon on the east head.
+world beacon_cove {
+  import "../module/port/colony.ashfox" as colony;
+  seed = 71;
+  block = 1m;
+  look = colony.sky;
+  audio = colony.tide;
+
+  terrain ground { preset = colony.cove; size = (192m, 192m); }
+
+  zone station { on = ground; scale = medium; density = 0.6; size = (156b, 112b); at = (0b, -8b); frame = terrain; }
+  plaza deck { in = station; size = (13b, 9b); at = (17b, 8b); frame = terrain; tolerance = 8b; surface = colony.deck; }
+  plaza west_dock { in = station; size = (7b, 7b); at = (-30b, 15b); frame = terrain; tolerance = 8b; surface = colony.deck; }
+  plaza east_dock { in = station; size = (7b, 7b); at = (28b, 15b); frame = terrain; tolerance = 8b; surface = colony.deck; }
+  plaza lookout { in = station; size = (7b, 7b); at = (44b, 2b); frame = terrain; tolerance = 8b; surface = colony.deck; }
+  path quay { in = station; rank = central; from = west_dock; to = east_dock; surface = colony.track; links = [deck]; }
+  path beacon_walk { in = station; rank = access; from = east_dock; to = lookout; surface = colony.track; }
+
+  place halls { in = station; use = colony.hall; count = 2; }
+  place silos { in = station; use = colony.silo; count = 5; front = quay; connect = none; }
+  place beacon { in = station; use = colony.beacon; count = 1; front = lookout; connect = none; }
+
+  populate quay_posts { along = quay; use = colony.post; spacing = 9b; }
+  populate walk_posts { along = beacon_walk; use = colony.post; spacing = 10b; }
+  populate ring { along = deck; use = colony.post; spacing = 6b; }
+  populate moored { along = quay; use = colony.boat; spacing = 8b; support = water; }
+  populate tanks { in = station; use = colony.tank; count = 8; }
+  populate pilots { in = station; use = colony.pilot; count = 4; }
+  populate medics { in = station; use = colony.medic; count = 3; }
+  populate gulls { in = station; use = colony.gull; count = 4; }
+
+  zone anchorage { on = ground; scale = small; density = 0.3; size = (48b, 20b); at = (0b, 38b); frame = terrain; }
+  populate skiffs { in = anchorage; use = colony.boat; count = 4; support = water; }
+
+  zone west_slopes { on = ground; scale = small; density = 0.3; size = (36b, 140b); at = (-76b, -12b); frame = terrain; }
+  populate west_needles { in = west_slopes; use = colony.spindle; count = 24; }
+  zone north_slopes { on = ground; scale = small; density = 0.3; size = (130b, 24b); at = (0b, -80b); frame = terrain; }
+  populate north_needles { in = north_slopes; use = colony.spindle; count = 30; }
+
+  preview approach { camera = perspective; at = (4m, 40m, 84m); target = (0m, 8m, -8m); size = (800, 480); stage = golden_hour; }
+  preview quay_walk { camera = perspective; at = (-34m, 14m, 18m); target = (10m, 7m, -8m); size = (800, 480); stage = noon; }
+  preview night_beacon { camera = perspective; at = (30m, 24m, 62m); target = (52m, 14m, 20m); size = (800, 480); stage = night; }
+  preview map { camera = top; size = (1024, 1024); }
+}

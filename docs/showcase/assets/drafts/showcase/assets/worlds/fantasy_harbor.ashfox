@@ -1,0 +1,82 @@
+ashfox 1
+// A market town on a green coast: a stone quay with jetties, a street up the hill and a lighthouse.
+world fantasy_harbor {
+  import "std/world/terrain/landscapes" as land;
+  import "std/world/surface/paths" as paths;
+  import "std/world/prop/countryside" as country;
+  import "std/world/audio/beds" as beds;
+  import "../module/harbor/theme.ashfox" as harbor;
+  seed = 714;
+  block = 1m;
+  look = harbor.sky;
+  audio = beds.sea_coast;
+
+  terrain ground { preset = land.green_coast; size = (256m, 256m); }
+
+  zone town { on = ground; scale = medium; density = 0.65; size = (156b, 144b); at = (-4b, -2b); frame = terrain; }
+  plaza market { in = town; size = (15b, 11b); at = (22b, 12b); frame = terrain; tolerance = 6b; surface = paths.stone_quay; links = [quay]; }
+  plaza west_end { in = town; size = (7b, 7b); at = (-18b, 22b); frame = terrain; tolerance = 8b; surface = paths.stone_quay; }
+  plaza east_end { in = town; size = (7b, 7b); at = (34b, 22b); frame = terrain; tolerance = 8b; surface = paths.stone_quay; }
+  plaza hill_top { in = town; size = (9b, 9b); at = (-12b, -36b); frame = terrain; tolerance = 8b; surface = paths.paved_street; }
+  plaza mill_green { in = town; size = (7b, 7b); at = (-72b, 6b); frame = terrain; tolerance = 10b; surface = paths.country_lane; }
+  plaza cape { in = town; size = (7b, 7b); at = (54b, 46b); frame = terrain; tolerance = 8b; surface = paths.country_lane; }
+  path quay { in = town; rank = central; from = west_end; to = east_end; surface = paths.stone_quay; }
+  path hill_street { in = town; rank = local; from = market; to = hill_top; surface = paths.paved_street; }
+  path mill_lane { in = town; rank = local; from = west_end; to = mill_green; surface = paths.country_lane; }
+  path cape_road { in = town; rank = access; from = east_end; to = cape; surface = paths.country_lane; }
+
+  place inn { in = town; use = harbor.inn; count = 1; }
+  place chandler { in = town; use = harbor.chandler; count = 1; front = quay; }
+  place stalls { in = town; use = [harbor.stall_red, harbor.stall_gold]; count = 3; front = market; connect = none; }
+  place warehouses { in = town; use = harbor.warehouse; count = 2; }
+  place watch { in = town; use = harbor.watchhall; count = 1; front = hill_top; }
+  place hill_homes { in = town; use = [harbor.red, harbor.blue, harbor.terra]; count = 8; front = hill_street; }
+  place mill_homes { in = town; use = [harbor.terra, harbor.red]; count = 4; front = mill_lane; }
+  place beacon { in = town; use = harbor.lighthouse; count = 1; front = cape; }
+  place jetties { in = town; use = harbor.jetty; count = 2; support = shore; connect = none; front = quay; }
+
+  populate quay_lamps { along = quay; use = country.lantern; spacing = 11b; }
+  populate hill_lamps { along = hill_street; use = country.lantern; spacing = 12b; }
+  populate cape_lamps { along = cape_road; use = country.lantern; spacing = 12b; }
+  populate market_crates { along = market; use = country.crate; spacing = 7b; }
+  populate market_sacks { along = market; use = country.sacks; spacing = 7b; }
+  populate benches { along = market; use = country.bench; spacing = 9b; }
+  populate skiffs { along = quay; use = harbor.skiff; spacing = 10b; support = water; }
+  populate crates { in = town; use = country.crate; count = 10; support = shore; }
+  populate barrels { in = town; use = country.barrel; count = 10; }
+  populate sacks { in = town; use = country.sacks; count = 6; }
+  populate flowers { in = town; use = country.flowers; count = 40; }
+  populate orchard { in = town; use = harbor.orchard; count = 5; }
+  populate maples { in = town; use = harbor.maple; count = 3; }
+  populate rocks { in = town; use = country.boulder; count = 4; }
+  populate sailors { in = town; use = harbor.sailor; count = 14; }
+  populate patrols { in = town; use = harbor.patrol; count = 3; }
+  populate gulls { in = town; use = harbor.gull; count = 8; }
+
+  // Small boats lie along the quay; the brig is at anchor in the bay.
+  zone bay { on = ground; scale = small; density = 0.4; size = (32b, 16b); at = (-16b, 60b); frame = terrain; }
+  populate brigs { in = bay; use = harbor.brig; count = 1; support = water; }
+
+  zone north_woods { on = ground; scale = small; density = 0.4; size = (240b, 52b); at = (0b, -100b); frame = terrain; }
+  populate oaks { in = north_woods; use = country.oak; count = 26; }
+  populate birches { in = north_woods; use = country.birch; count = 20; }
+  populate pines { in = north_woods; use = country.pine; count = 34; }
+  populate spruces { in = north_woods; use = country.spruce; count = 24; }
+
+  zone west_grove { on = ground; scale = small; density = 0.4; size = (44b, 90b); at = (-100b, -26b); frame = terrain; }
+  populate west_oaks { in = west_grove; use = country.oak; count = 12; }
+  populate west_birches { in = west_grove; use = country.birch; count = 8; }
+
+  zone east_grove { on = ground; scale = small; density = 0.4; size = (56b, 72b); at = (90b, -30b); frame = terrain; }
+  populate east_pines { in = east_grove; use = country.pine; count = 14; }
+  populate east_birches { in = east_grove; use = country.birch; count = 8; }
+
+  zone apple_ground { on = ground; scale = small; density = 0.4; size = (40b, 30b); at = (-48b, -52b); frame = terrain; }
+  populate apples { in = apple_ground; use = country.fruit_tree; count = 14; }
+
+  preview harbor_view { camera = perspective; at = (30m, 40m, 110m); target = (0m, 8m, 0m); size = (1600, 900); stage = golden_hour; }
+  preview market_view { camera = perspective; at = (44m, 24m, 40m); target = (20m, 8m, 10m); size = (1280, 720); stage = noon; }
+  preview hill_view { camera = perspective; at = (36m, 28m, -44m); target = (4m, 12m, -20m); size = (1280, 720); stage = noon; }
+  preview lantern_quay { camera = perspective; at = (-30m, 16m, 48m); target = (8m, 7m, 18m); size = (1280, 720); stage = night; }
+  preview map { camera = top; size = (1024, 1024); }
+}

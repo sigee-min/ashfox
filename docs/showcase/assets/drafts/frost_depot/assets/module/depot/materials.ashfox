@@ -1,0 +1,82 @@
+ashfox 1
+// The depot's own textures, surfaces and blocks.
+module materials {
+  export design depot_drift_ink : surface_texture {
+    size = 128px; seed = 11; relief = 0.02;
+    ramp = [#c9d3de, #dde5ec, #f2f6f8];
+    layers = [{ kernel = fbm; scale = 14; octaves = 3; amount = 0.5; }];
+    roughness = { base = 0.92; from_height = -0.04; };
+  }
+  export design depot_shingle_ink : surface_texture {
+    size = 128px; seed = 12; relief = 0.05;
+    ramp = [#5d6066, #767a80, #95989c];
+    layers = [{ kernel = fbm; scale = 26; octaves = 3; amount = 0.8; }];
+    roughness = { base = 0.9; from_height = -0.1; };
+  }
+  export design depot_grit_ink : surface_texture {
+    size = 128px; seed = 13; relief = 0.02;
+    ramp = [#b3a07c, #c4b18c, #d4c29d];
+    layers = [{ kernel = fbm; scale = 30; octaves = 2; amount = 0.4; }];
+    roughness = { base = 0.94; from_height = -0.04; };
+  }
+  export design depot_deck_ink : surface_texture {
+    size = 128px; seed = 14; relief = 0.03;
+    ramp = [#6a4a32, #82603f, #9a764d];
+    layers = [{ kernel = stripes; width = 3px; amount = 0.5; }, { kernel = fbm; scale = 22; amount = 0.3; }];
+    roughness = { base = 0.78; from_height = -0.08; };
+  }
+  export design depot_plating_ink : surface_texture {
+    size = 128px; seed = 15; relief = 0.02; metallic = 0.6;
+    ramp = [#59666f, #6d7b85, #85939c];
+    layers = [{ kernel = tiles; scale = 2; width = 2px; amount = 0.8; }];
+    roughness = { base = 0.48; from_height = -0.1; };
+  }
+  export design depot_oxide_ink : surface_texture {
+    size = 128px; seed = 16; relief = 0.02; metallic = 0.4;
+    ramp = [#8a3b24, #a94c2c, #c46136];
+    layers = [{ kernel = fbm; scale = 18; octaves = 3; amount = 0.6; }];
+    roughness = { base = 0.66; from_height = -0.08; };
+  }
+
+  export design depot_drift : surface {
+    tiles = [depot_snow]; texture = depot_drift_ink; material = soil; variation = rot4;
+    flags = { natural = true; };
+  }
+  export design depot_shingle : surface {
+    tiles = [depot_gravel]; texture = depot_shingle_ink; material = stone; variation = rot4;
+    flags = { natural = true; };
+  }
+  export design depot_grit : surface {
+    tiles = [depot_sand]; texture = depot_grit_ink; material = soil; variation = rot4;
+    flags = { natural = true; };
+  }
+  export design depot_deck : surface {
+    tiles = [depot_plank]; texture = depot_deck_ink; material = wood;
+    flags = { architecture = true; };
+  }
+  export design depot_plating : surface {
+    tiles = [depot_plate]; texture = depot_plating_ink; material = metal;
+    finish = brushed_metal; relief_pattern = seam; contact = metal;
+    flags = { architecture = true; };
+  }
+  export design depot_oxide : surface {
+    tiles = [depot_rust]; texture = depot_oxide_ink; material = metal;
+    finish = brushed_metal; relief_pattern = seam; contact = metal;
+    flags = { architecture = true; };
+  }
+
+  export design snow_block : block { form = full; surface = depot_snow; tags = [stone]; }
+  export design plank_block : block { form = full; surface = depot_plank; tags = [wood]; }
+  export design plate_block : block { form = full; surface = depot_plate; tags = [metal]; }
+  export design rust_block : block { form = full; surface = depot_rust; tags = [metal]; }
+  export design rust_slab : block { form = slab; surface = depot_rust; tags = [metal]; }
+  export design hatch : block {
+    form = door; surface = depot_rust; panel = depot_plate; window = depot_plate; handle = depot_plate;
+    tags = [metal]; layer = cutout; interact = door; passable = true;
+    keys = [facing, half, hinge, open, powered];
+  }
+  export design lamp_block : block {
+    form = full; surface = depot_sand; tags = [metal];
+    layer = emissive; emissive = { intensity = 1.2; color = (1, 0.7, 0.3); radius = 9m; };
+  }
+}

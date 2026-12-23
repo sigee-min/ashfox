@@ -1,0 +1,36 @@
+ashfox 1
+// A plank jetty on piles. The landward end is at high z; the deck lies level with the bank.
+structure quay_jetty {
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/trees" as trees;
+  import "std/structure/block/lighting" as lighting;
+  traits { tags = [prop, dock, coastal]; }
+  seed = 41;
+  size = (5b, 8b, 16b);
+  origin_y = -4b;
+  palette {
+    plank = solids.block_spruce_planks;
+    edge = trees.block_spruce_log(axis = z);
+    pile = trees.block_dark_oak_log(axis = y);
+    rail = shapes.block_spruce_fence;
+    cargo = solids.block_oak_planks;
+    lamp = lighting.block_lantern(hanging = false);
+  }
+  box { from = (1b, 3b, 0b); to = (3b, 3b, 15b); block = plank; }
+  box { from = (0b, 3b, 0b); to = (0b, 3b, 13b); block = edge; }
+  box { from = (4b, 3b, 0b); to = (4b, 3b, 13b); block = edge; }
+  box { from = (0b, 0b, 0b); to = (0b, 4b, 0b); block = pile; }
+  box { from = (4b, 0b, 0b); to = (4b, 4b, 0b); block = pile; }
+  box { from = (0b, 0b, 5b); to = (0b, 4b, 5b); block = pile; }
+  box { from = (4b, 0b, 5b); to = (4b, 4b, 5b); block = pile; }
+  box { from = (0b, 0b, 10b); to = (0b, 4b, 10b); block = pile; }
+  box { from = (4b, 0b, 10b); to = (4b, 4b, 10b); block = pile; }
+  set { at = (0b, 5b, 0b); block = lamp; }
+  set { at = (4b, 5b, 0b); block = lamp; }
+  set { at = (4b, 5b, 10b); block = lamp; }
+  box { from = (0b, 4b, 6b); to = (0b, 4b, 9b); block = rail; }
+  set { at = (3b, 4b, 2b); block = cargo; }
+  set { at = (3b, 4b, 3b); block = cargo; }
+  set { at = (3b, 5b, 3b); block = cargo; }
+}

@@ -1,0 +1,33 @@
+ashfox 1
+module harbor {
+  import "../../models/harbor/port_sailor.ashfox" as port_sailor;
+  import "../../models/harbor/harbor_gull.ashfox" as harbor_gull;
+
+  // The furnished standard houses of std/structure/buildings go in here in place of these.
+  export structure inn = "../../structures/harbor/harbor_inn.ashfox";
+  export structure chandler = "../../structures/harbor/chandler_hall.ashfox";
+  export structure red = "../../structures/harbor/red_rowhouse.ashfox";
+  export structure blue = "../../structures/harbor/blue_rowhouse.ashfox";
+  export structure terra = "../../structures/harbor/terra_house.ashfox";
+  export structure warehouse = "../../structures/harbor/harbor_warehouse.ashfox";
+  export structure watchhall = "../../structures/harbor/port_watchhall.ashfox";
+  export structure lighthouse = "../../structures/harbor/harbor_lighthouse.ashfox";
+  export structure jetty = "../../structures/harbor/quay_jetty.ashfox";
+
+  export structure stall_red = "../../structures/harbor/market_stall_red.ashfox";
+  export structure stall_gold = "../../structures/harbor/market_stall_gold.ashfox";
+  export prop skiff = "../../structures/harbor/sea_skiff.ashfox";
+  export prop brig = "../../structures/harbor/trade_brig.ashfox";
+  export prop orchard = "../../structures/harbor/harbor_orchard_tree.ashfox";
+  export prop maple = "../../structures/harbor/harbor_blossom_maple.ashfox";
+
+  export design sailor : resident { model = port_sailor; trade = villager; carry = night; }
+  export design patrol : resident { model = port_sailor; trade = guard; speed = 1.05; route = patrol; carry = dusk; }
+  export design gull : animal { model = harbor_gull; habitat = shore; herd = 5; dwell = 6; speed = 3; flight_clearance = 4b; }
+
+  export look sky {
+    preset = sunlit_voxel; sun_elevation = 24deg; sun_azimuth = 236deg;
+    clouds { altitude = 178; coverage = 0.36; }
+    valley_mist { altitude = 11; density = 0.09; }
+  }
+}

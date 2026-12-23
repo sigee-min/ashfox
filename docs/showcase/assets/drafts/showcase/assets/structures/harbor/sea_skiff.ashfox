@@ -1,0 +1,94 @@
+ashfox 1
+structure sea_skiff {
+  import "std/structure/block/lighting" as lighting;
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/trees" as trees;
+  import "std/structure/block/tables" as tables;
+  import "std/structure/block/fixtures" as fixtures;
+  import "std/structure/surface/materials" as styles;
+  seed = 1414; density = 2; traits { tags = [prop, boat, coastal]; }
+  style = styles.RusticInterior;
+  size = (9b, 19b, 15b);
+  origin_y = -4b;
+  outputs = [java_structure, glb];
+  palette {
+    hull = solids.block_spruce_planks;
+    hull_trim = solids.block_red_terracotta;
+    deck = solids.block_oak_planks;
+    post = trees.block_dark_oak_log(axis = y);
+    beam_x = trees.block_spruce_log(axis = x);
+    beam_z = trees.block_dark_oak_log(axis = z);
+    sail = solids.block_white_wool;
+    sail_shade = solids.block_light_gray_wool;
+    pane = shapes.block_glass_pane;
+    ledge = shapes.block_oak_slab(type = top);
+    rail = shapes.block_spruce_fence;
+    door = shapes.block_oak_door(facing = north, half = lower, hinge = left, open = false);
+    roof_tile = shapes.block_dark_oak_stairs;
+    trim = shapes.block_spruce_slab(type = bottom);
+    lamp = lighting.block_lantern(hanging = false);
+    lamp_hang = lighting.block_lantern(hanging = true);
+    chest = tables.block_chest;
+    table = tables.block_cartography_table;
+    stove = solids.block_furnace;
+    pot = fixtures.block_flower_pot;
+    carpet = fixtures.block_blue_carpet;
+    flag = fixtures.block_red_banner;
+  }
+  // Compact 1x1 mooring keel anchor descending to seabed (world y=-4 -> waterline world y=0 at local y=4).
+  box { from = (4b, 0b, 7b); to = (4b, 2b, 7b); block = post; }
+  // Lower submerged hull (y=3, world y=-1) and waterline hull (y=4, world y=0).
+  box { from = (3b, 3b, 4b); to = (5b, 3b, 10b); block = post; }
+  box { from = (2b, 4b, 3b); to = (6b, 4b, 11b); block = hull_trim; }
+  set { at = (4b, 4b, 2b); block = hull_trim; }
+  set { at = (4b, 4b, 12b); block = hull_trim; }
+  // Deck & raised bow/stern sheer (y=5..6).
+  box { from = (2b, 5b, 3b); to = (6b, 5b, 11b); block = hull; }
+  box { from = (3b, 5b, 2b); to = (5b, 5b, 2b); block = hull; }
+  box { from = (3b, 5b, 12b); to = (5b, 5b, 12b); block = hull; }
+  box { from = (4b, 5b, 1b); to = (4b, 6b, 1b); block = beam_z; }
+  box { from = (2b, 6b, 3b); to = (2b, 6b, 11b); block = rail; }
+  box { from = (6b, 6b, 3b); to = (6b, 6b, 11b); block = rail; }
+  box { from = (3b, 6b, 12b); to = (5b, 6b, 12b); block = rail; }
+  // Warm stern lantern post and bowsprit spar.
+  set { at = (4b, 6b, 13b); block = post; }
+  set { at = (4b, 7b, 13b); block = lamp; }
+  box { from = (4b, 6b, 0b); to = (4b, 6b, 1b); block = beam_z; }
+  // Enclosed wooden wheelhouse cabin on the aft deck (passes all 6 hard gates!).
+  floor ground {
+    at = 5b; height = 5b;
+    room cabin {
+      from = (2b, 6b); size = (5b, 5b); kind = cabin;
+      plinth = hull; wall = hull; floor = deck; ceiling = deck; frame = post;
+    }
+    facade cabin.north {
+      door {
+        at = center; size = (1b, 2b); block = door; hinge = left;
+        frame = post; lintel = beam_x;
+      }
+    }
+    facade cabin_win {
+      on = [cabin.south, cabin.east, cabin.west];
+      window { at = center; size = (1b, 2b); y_offset = 1b; glass = pane; sill = ledge; lintel = beam_x; }
+    }
+  }
+  roof {
+    on = cabin; style = gable; axis = z; pitch = standard; overhang = 1b;
+    stair = roof_tile; trim = trim; ridge = trim; gable = hull; under_eave = true;
+  }
+  // Tall spruce mast, gaff boom, cream fishing sail, and red pennant.
+  box { from = (4b, 6b, 4b); to = (4b, 17b, 4b); block = post; }
+  box { from = (1b, 13b, 4b); to = (7b, 13b, 4b); block = beam_x; }
+  box { from = (1b, 9b, 5b); to = (7b, 12b, 5b); block = sail; }
+  box { from = (2b, 8b, 5b); to = (6b, 8b, 5b); block = sail_shade; }
+  box { from = (4b, 16b, 3b); to = (4b, 16b, 3b); block = flag; }
+  set { at = (4b, 18b, 4b); block = lamp; }
+  set { at = (3b, 6b, 9b); block = chest; }
+  set { at = (5b, 6b, 9b); block = table; }
+  set { at = (4b, 6b, 9b); block = stove; }
+  set { at = (4b, 6b, 8b); block = carpet; }
+  set { at = (4b, 9b, 8b); block = lamp_hang; }
+  set { at = (3b, 7b, 9b); block = pot; }
+  anchor entrance : std.entry { room = cabin; wall = north; normal = north; pool = "harbor:skiff"; target = "bay"; }
+}

@@ -1,0 +1,30 @@
+ashfox 1
+// A crew hut: plank walls on a snow sill, a rust roof and a lit window band.
+structure hut {
+  import "../module/depot/materials.ashfox" as m;
+  size = (9b, 8b, 8b);
+  palette {
+    sill = m.plate_block;
+    wall = m.plank_block;
+    roof = m.rust_block;
+    cap = m.rust_slab(type = bottom);
+    cap_snow = m.snow_block;
+    hatch = m.hatch(facing = south, half = lower, hinge = left, open = false);
+    lamp = m.lamp_block;
+  }
+  floor ground {
+    at = 0b; height = 5b;
+    room cabin { from = (1b, 1b); size = (7b, 6b); floor = sill; wall = wall; ceiling = wall; frame = sill; }
+    facade cabin.south {
+      door { at = center; size = (1b, 2b); block = hatch; hinge = left; frame = sill; lintel = sill; }
+    }
+    facade windows {
+      on = [cabin.east, cabin.west, cabin.north];
+      window { at = center; size = (3b, 1b); y_offset = 2b; glass = lamp; sill = sill; lintel = sill; }
+    }
+  }
+  box { from = (3b, 0b, 7b); to = (5b, 0b, 7b); block = sill; }
+  box { from = (0b, 5b, 0b); to = (8b, 5b, 7b); block = roof; }
+  box { from = (1b, 6b, 1b); to = (7b, 6b, 6b); block = cap_snow; }
+  box { from = (2b, 7b, 2b); to = (6b, 7b, 5b); block = cap; }
+}

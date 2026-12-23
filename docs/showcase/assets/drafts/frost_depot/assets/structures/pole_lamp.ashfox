@@ -1,0 +1,8 @@
+ashfox 1
+structure pole_lamp {
+  import "../module/depot/materials.ashfox" as m;
+  size = (1b, 4b, 1b);
+  palette { pole = m.rust_block; lamp = m.lamp_block; }
+  box { from = (0b, 0b, 0b); to = (0b, 2b, 0b); block = pole; }
+  set { at = (0b, 3b, 0b); block = lamp; }
+}

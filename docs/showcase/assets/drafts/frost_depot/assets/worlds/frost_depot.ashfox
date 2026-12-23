@@ -1,0 +1,41 @@
+ashfox 1
+// A small winter depot by a mere. Every surface, structure, prop and person in it is its own.
+world frost_depot {
+  import "../module/depot/depot.ashfox" as depot;
+  import "../module/depot/ground.ashfox" as ground;
+  seed = 29;
+  block = 1m;
+  look = depot.sky;
+
+  terrain land { preset = depot.tundra; size = (128m, 128m); }
+
+  zone camp { on = land; scale = small; density = 0.6; size = (96b, 76b); at = (-4b, -10b); frame = terrain; }
+  plaza yard { in = camp; size = (11b, 9b); at = (0b, -8b); frame = terrain; tolerance = 6b; surface = ground.plate_yard; }
+  plaza landing { in = camp; size = (7b, 7b); at = (-32b, -4b); frame = terrain; tolerance = 6b; surface = ground.boardwalk; }
+  plaza pad { in = camp; size = (7b, 7b); at = (26b, -18b); frame = terrain; tolerance = 8b; surface = ground.plate_yard; }
+  path boardwalk { in = camp; rank = local; from = landing; to = yard; surface = ground.boardwalk; }
+  path haul_road { in = camp; rank = access; from = yard; to = pad; surface = ground.scree; }
+
+  place huts { in = camp; use = depot.hut; count = 3; front = boardwalk; }
+  place store { in = camp; use = depot.shed; count = 1; front = yard; connect = none; }
+  place mast { in = camp; use = depot.mast; count = 1; front = pad; connect = none; }
+  place tanks { in = camp; use = depot.tank; count = 2; front = haul_road; connect = none; }
+
+  populate walk_lamps { along = boardwalk; use = depot.lamp; spacing = 7b; }
+  populate road_lamps { along = haul_road; use = depot.lamp; spacing = 10b; }
+  populate yard_stores { along = yard; use = depot.stores; spacing = 8b; }
+  populate stores { in = camp; use = depot.stores; count = 6; }
+  populate keepers { in = camp; use = depot.keeper; count = 4; }
+
+  plaza shore_deck { in = camp; size = (7b, 5b); at = (-4b, 10b); frame = terrain; tolerance = 8b; surface = ground.boardwalk; }
+  path shore_walk { in = camp; rank = access; from = yard; to = shore_deck; surface = ground.boardwalk; }
+
+  zone firs { on = land; scale = small; density = 0.3; size = (120b, 24b); at = (0b, -52b); frame = terrain; }
+  populate north_firs { in = firs; use = depot.fir; count = 28; }
+  zone west_firs { on = land; scale = small; density = 0.3; size = (20b, 60b); at = (-52b, -8b); frame = terrain; }
+  populate grove { in = west_firs; use = depot.fir; count = 10; }
+
+  preview arrival { camera = perspective; at = (-8m, 26m, 46m); target = (0m, 8m, -12m); size = (1280, 720); stage = golden_hour; }
+  preview yard_view { camera = perspective; at = (18m, 15m, 14m); target = (-6m, 8m, -10m); size = (1280, 720); stage = noon; }
+  preview map { camera = top; size = (1024, 1024); }
+}
