@@ -121,7 +121,24 @@ export interface ThreeMaterialHookBridge {
   createArrayTexture(size: number, layers: number, srgb: boolean): ThreeArrayTextureHandle;
 }
 
-/** glTF loader construction with the revision's mesh-compression decoder wired in. */
+/** Where the Basis transcoder is, if not beside the SDK module, and how many workers run it. */
+export interface ThreeKtx2Transcoder {
+  readonly jsUrl?: string;
+  readonly wasmUrl?: string;
+  readonly maxWorkers?: number;
+}
+
+/** Turns KTX2 files into textures in a block format of the GPU, on its own workers. */
+export interface ThreeKtx2Reader {
+  /** `layers` makes an array texture of that depth, one layer included. */
+  read(
+    bytes: Uint8Array,
+    as: { readonly srgb: boolean; readonly layers?: number },
+  ): Promise<THREE.CompressedTexture>;
+  dispose(): void;
+}
+
+/** glTF loader construction with the revision's decoders wired in. */
 export interface ThreeLoaderBridge {
   createGltfLoader(): AshfoxGltfLoaderLike;
   attachMeshopt(loader: AshfoxGltfLoaderLike, allowWorkers?: boolean): void;

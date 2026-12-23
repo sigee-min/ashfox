@@ -12,6 +12,7 @@ import { bindPomTier, refreshPomTier, type BindWorldPomOptions } from './worldPo
 import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../spec/look';
 import { TERRAIN_ATLAS_VERSION, validPomDepth } from '../../spec/surface';
+import { setArraySurface, type ArraySurface } from './arraySurface';
 import {
   MAX_ASHFOX_SURFACE_LAYERS,
   threeAdapter,
@@ -38,8 +39,7 @@ import {
   type AshfoxTerrainSurfaceLayerMeta,
 } from './worldSurface';
 import {
-  MAX_ASHFOX_EMISSIVE_LAYERS,
-  packTerrainEmissiveUniforms,
+  packTerrainLayerEmission,
   checkTerrainAtlasGrid,
   type AshfoxTerrainArrayMeta,
   type AshfoxTerrainEmissiveLayer,
@@ -51,17 +51,20 @@ interface EmissiveArraySampling {
   readonly uvTransform?: THREE.Matrix3;
 }
 
-interface AshfoxTerrainArrayBundle {
+export interface AshfoxTerrainArrayBundle {
   readonly key?: string;
   readonly pomDepthM: readonly number[];
-  readonly base: THREE.DataArrayTexture;
-  readonly ormh: THREE.DataArrayTexture | null;
-  readonly normal: THREE.DataArrayTexture | null;
+  readonly base: THREE.Texture;
+  readonly ormh: THREE.Texture | null;
+  readonly normal: THREE.Texture | null;
   readonly uvScale: number;
   readonly emissiveSampling?: EmissiveArraySampling;
   readonly scatterGrid?: readonly [number, number];
   readonly normalScale?: THREE.Vector2;
-  readonly emissiveLayers: readonly AshfoxTerrainEmissiveLayer[];
+  readonly emissiveLayers: readonly Pick<
+    AshfoxTerrainEmissiveLayer,
+    'layer' | 'rgb' | 'intensity'
+  >[];
   readonly surfaceLayers?: readonly THREE.Vector4[];
   readonly layerRemap?: Float32Array;
 }
@@ -141,7 +144,7 @@ const rendererTrackers = new WeakMap<THREE.WebGLRenderer, RendererContextTracker
 const disposedRenderers = new WeakSet<THREE.WebGLRenderer>();
 
 const globalTerrainArrayCache = new WeakMap<object, Map<string, THREE.DataArrayTexture>>();
-const slotRecords = new WeakMap<THREE.DataArrayTexture, TerrainArrayUploadRecord>();
+const slotRecords = new WeakMap<THREE.Texture, TerrainArrayUploadRecord>();
 const materialBundles = new WeakMap<THREE.Material, AshfoxTerrainArrayBundle>();
 const leafArrayBundles = new WeakMap<THREE.Material, LeafArrayBinding>();
 const scatterArrayBundles = new WeakMap<THREE.Material, ScatterArrayBundle>();
@@ -552,7 +555,7 @@ function rebindClonedLampMaterial(
 
 function uploadMaterialArraySlots(
   mat: THREE.Material,
-  uploadTex: (tex: THREE.DataArrayTexture | null | undefined) => void,
+  uploadTex: (tex: THREE.Texture | null | undefined) => void,
   worldRoot?: THREE.Object3D | null,
 ): void {
   rebindClonedLampMaterial(mat, worldRoot);
@@ -583,8 +586,8 @@ export function uploadTerrainArrayTextures(
   meshes?: readonly THREE.Mesh[],
 ): void {
   if (typeof renderer?.getContext !== 'function') return;
-  const seen = new Set<THREE.DataArrayTexture>();
-  const uploadTex = (tex: THREE.DataArrayTexture | null | undefined) => {
+  const seen = new Set<THREE.Texture>();
+  const uploadTex = (tex: THREE.Texture | null | undefined) => {
     if (!tex || seen.has(tex)) return;
     seen.add(tex);
     const rec = slotRecords.get(tex);
@@ -742,6 +745,26 @@ export function registerExternalTerrainArrays(
     binding.remapTable ?? buildLayerRemapUniform(binding.layerMap, binding.cols, binding.rows);
   const ud = worldRoot.userData as { __ashfoxExtTerrainArr?: ExternalTerrainArraysBinding };
   ud.__ashfoxExtTerrainArr = remapTable ? { ...binding, remapTable } : binding;
+}
+
+export interface ArrayMaterialBinding {
+  readonly bundle: AshfoxTerrainArrayBundle;
+  /** What a material of this array is compiled with. */
+  readonly defines: Record<string, number | string>;
+  readonly surface: ArraySurface;
+}
+
+/** The array materials of a root, by the name their `ashfoxArray` extra gives. */
+const arrayMaterials = new WeakMap<THREE.Object3D, Map<string, ArrayMaterialBinding>>();
+
+/** Makes materials whose extras name `name` sample these arrays below `worldRoot`. */
+export function registerArrayMaterials(
+  worldRoot: THREE.Object3D,
+  name: string,
+  binding: ArrayMaterialBinding,
+): void {
+  const named = arrayMaterials.get(worldRoot) ?? new Map<string, ArrayMaterialBinding>();
+  arrayMaterials.set(worldRoot, named.set(name, binding));
 }
 
 export const REMAP_VEC4_LEN = Math.ceil(MAX_ASHFOX_SURFACE_LAYERS / 4);
@@ -926,7 +949,6 @@ function patchTerrainProgram(
   const { waterTuning, quality } = settings;
   const depth = new Float32Array(Math.ceil(MAX_ASHFOX_SURFACE_LAYERS / 4) * 4);
   depth.set(bundle.pomDepthM);
-  const packedEmissive = packTerrainEmissiveUniforms(bundle.emissiveLayers);
   const surfaceLayers = bundle.surfaceLayers ?? packTerrainSurfaceLayerUniforms();
   Object.assign(shader.uniforms, {
     uAshfoxTerrainBaseArr: { value: bundle.base },
@@ -937,17 +959,11 @@ function patchTerrainProgram(
     uAshfoxPomDepth: { value: depth },
     ...pomUniforms(settings),
     uAshfoxTerrainUvScale: { value: bundle.uvScale },
-    uAshfoxEmissiveCount: { value: bundle.emissiveSampling ? 0 : packedEmissive.count },
-    uAshfoxEmissiveLayers: { value: Array.from(packedEmissive.layers) },
-    uAshfoxEmissiveColors: {
-      value: Array.from(
-        { length: MAX_ASHFOX_EMISSIVE_LAYERS },
-        (_, i) =>
-          new THREE.Vector3(
-            packedEmissive.colors[i * 3]!,
-            packedEmissive.colors[i * 3 + 1]!,
-            packedEmissive.colors[i * 3 + 2]!,
-          ),
+    // An emissive map says where a world glows; the layers say so otherwise.
+    uAshfoxLayerEmission: {
+      value: packTerrainLayerEmission(
+        bundle.emissiveSampling ? [] : bundle.emissiveLayers,
+        bundle.pomDepthM.length,
       ),
     },
     uAshfoxSurfaceLayers: { value: surfaceLayers },
@@ -1621,6 +1637,18 @@ function bindWorldMaterialPom(
     installTerrainBundleHooks(std, worldRoot, cachedBundle, options);
     return std;
   }
+  const name = (std.userData as { ashfoxArray?: string }).ashfoxArray;
+  if (name) {
+    // A clone of a bound material carries its program; patching that again would not compile.
+    if ((std.userData as { __ashfoxPomBound?: boolean }).__ashfoxPomBound) return std;
+    const held = worldRoot && arrayMaterials.get(worldRoot)?.get(name);
+    if (!held) throw new Error(`Regional world: no ${name} array for the material ${std.name}`);
+    const physical = terrainPhysicalMaterial(std);
+    physical.defines = { ...physical.defines, ...held.defines };
+    setArraySurface(physical, held.surface);
+    installTerrainBundleHooks(physical, worldRoot, held.bundle, options);
+    return physical;
+  }
   const meta = (
     std.userData as {
       ashfoxTerrainArray?: AshfoxTerrainArrayMeta & {
@@ -1670,6 +1698,8 @@ function bindWorldMaterialPom(
   };
   const physical = terrainPhysicalMaterial(std);
   saveTerrainUvKey(std, physical);
+  // The tables of the program are as long as the layers, which keeps it within uniform limits.
+  physical.defines = { ...physical.defines, ASHFOX_SURFACE_LAYER_CAPACITY: depths.length };
   if (meta.scatter)
     physical.defines = {
       ...physical.defines,
@@ -1729,8 +1759,8 @@ export function bindWorldRootPom(
     for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
       if (!mat) continue;
       const surface = atlasSurface(mat);
-      const isTerrain =
-        !surface && Boolean((mat.userData as { ashfoxTerrainArray?: unknown }).ashfoxTerrainArray);
+      const meta = mat.userData as { ashfoxArray?: string; ashfoxTerrainArray?: unknown };
+      const isTerrain = !surface && Boolean(meta.ashfoxTerrainArray || meta.ashfoxArray);
       if (isExcl || !isTerrain) {
         const std = mat as THREE.MeshStandardMaterial;
         for (const slot of TERRAIN_ATLAS_SLOTS) {

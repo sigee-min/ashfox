@@ -18,9 +18,9 @@ interface TranscodeWorkerRequest {
   readonly wasmBytes: ArrayBuffer;
   readonly ktxBytes: ArrayBuffer;
   readonly basisFormat: number;
-  readonly expectedLayers: number;
-  readonly expectedTilePx: number;
-  readonly expectedMips: number;
+  readonly expectedLayers?: number;
+  readonly expectedTilePx?: number;
+  readonly expectedMips?: number;
 }
 
 interface TranscodeWorkerResponse {
@@ -80,10 +80,11 @@ function transcodeKtx2File(
     const height = kf.getHeight();
     const mips = kf.getLevels();
     if (
-      layers !== data.expectedLayers ||
-      width !== data.expectedTilePx ||
-      height !== data.expectedTilePx ||
-      mips !== data.expectedMips
+      data.expectedLayers !== undefined &&
+      (layers !== data.expectedLayers ||
+        width !== data.expectedTilePx ||
+        height !== data.expectedTilePx ||
+        mips !== data.expectedMips)
     ) {
       throw new Error(`KTX2 payload mismatch: ${width}x${height}x${layers} mips=${mips}`);
     }

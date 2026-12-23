@@ -26,7 +26,7 @@ import { createRegionalQueries, type RegionalPathResult } from './regionalQuery'
 import { createRegionalBricks } from './regionalBricks';
 import { createRegionalSound } from './regionalSound';
 import { openRegionalSource } from './regionalSource';
-import { loadRegionalTerrain } from './regionalTerrain';
+import { createRegionalTextures } from './regionalTextures';
 import { createRegionalStream, type RegionalStreamStats } from './regionalStream';
 import { createRegionalTileReader, regionalTileBytes, type RegionalTileData } from './regionalTile';
 import { createPhase2FrameController } from './temporalCamera/frameBindings';
@@ -60,7 +60,7 @@ export interface AshfoxRegionalWorldOptions {
   readonly url: string;
   readonly scene: THREE.Scene;
   readonly parent?: THREE.Object3D;
-  /** Picks the compressed format of the terrain arrays and takes their upload. */
+  /** Picks the compressed format of the textures and takes their upload. */
   readonly renderer: THREE.WebGLRenderer;
   /** Where the Basis transcoder stands when it is not beside the SDK module. */
   readonly transcoder?: AshfoxWorldLoadOptions['transcoder'];
@@ -210,10 +210,16 @@ export async function loadRegionalWorld(
 
   const failures: { label: string; error: unknown }[] = [];
   let reader: ReturnType<typeof createRegionalTileReader> | undefined;
-  let terrain: Awaited<ReturnType<typeof loadRegionalTerrain>> | undefined;
   let ambience: Awaited<ReturnType<typeof createWorldAmbience>>;
+  const textures = createRegionalTextures(
+    source,
+    options.renderer,
+    options.transcoder,
+    life.signal,
+  );
   const models = createRegionalModels(
     source,
+    textures,
     (archetype, error) => failures.push({ label: archetype.id, error }),
     life.signal,
     (texture) => renderer?.initTexture(texture),
@@ -293,7 +299,6 @@ export async function loadRegionalWorld(
     root.worldToLocal(eyePoint);
     eye[0] = Math.floor(eyePoint.x / bm);
     eye[1] = Math.floor(eyePoint.z / bm);
-    draw.look(eyePoint);
   };
   /** Nearer tiles first, those out of view half as urgent. */
   const rank = (tile: RegionalTileRecord): number => {
@@ -579,7 +584,6 @@ export async function loadRegionalWorld(
       weather.setQuality(quality);
       lighting.setQuality(quality, scene);
       updateWorldPomQuality(root, quality);
-      updateWorldPomQuality(draw.tiles, quality);
       ambience?.setQuality(quality);
       particles?.setQuality(quality);
       const attached = atmosphere?.isAttached();
@@ -704,14 +708,7 @@ export async function loadRegionalWorld(
       draw.dispose();
       models.dispose();
       for (const material of reader?.materials.values() ?? []) disposeRegionalMaterial(material);
-      terrain?.dispose();
-      // Relief arrays made from the tile and archetype atlases are cached on the world root.
-      for (const bound of [root, draw.tiles]) {
-        const made = bound.userData as Record<string, Map<string, { dispose(): void }> | undefined>;
-        for (const cache of [made.__ashfoxArrCache, made.__ashfoxSharedWorldMats]) {
-          for (const resource of cache?.values() ?? []) resource.dispose();
-        }
-      }
+      textures.dispose();
       lighting.dispose();
       weather.dispose();
       const hooks = sceneData.__ashfoxBeforeRender;
@@ -741,14 +738,8 @@ export async function loadRegionalWorld(
       water: water.meshes,
       inside: ({ x, y, z }) => handle.queryWetExposureAt(x, y, z) <= 0,
     });
-    terrain = await loadRegionalTerrain(
-      source,
-      draw.tiles,
-      options.renderer,
-      options.transcoder,
-      life.signal,
-    );
-    reader = createRegionalTileReader(source, terrain.arrayed);
+    await textures.arrays(root);
+    reader = createRegionalTileReader(source);
     await Promise.all(header.flights.map(({ archetype }) => models.load(archetype)));
     lookFrom(options.camera ?? [0, 0, 0]);
     // The coarsest tiles first: without them there is no world to hand out.

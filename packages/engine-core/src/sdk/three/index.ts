@@ -95,6 +95,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'sprite.ts',
   'vfx.ts',
   'actor.ts',
+  'arraySurface.ts',
   'atlasPom.ts',
   'worldPomTier.ts',
   'worldWaterPom.ts',

@@ -495,6 +495,9 @@ attribute float ashfoxAtlasLayer;
 #ifdef ASHFOX_GBUF_UV1_LAYER
 attribute vec2 uv1;
 #endif
+#ifdef ASHFOX_GBUF_ARRAY_LAYER
+attribute float ashfoxLayer;
+#endif
 
 out vec3 vViewPos;
 out vec3 vViewNormal;
@@ -577,6 +580,9 @@ void main() {
   #elif defined(ASHFOX_GBUF_UV1_LAYER)
     vAtlasLayer = floor(uv1.y * 255.0 + 0.5);
     vTileUv = uv * uAtlasUvScale;
+  #elif defined(ASHFOX_GBUF_ARRAY_LAYER)
+    vAtlasLayer = floor(ashfoxLayer * 255.0 + 0.5);
+    vTileUv = uv * uAtlasUvScale;
   #else
     vAtlasLayer = uTerrainAtlas.x > 0.5 ? 0.0 : -1.0;
     vTileUv = uv * uAtlasUvScale;
@@ -637,6 +643,11 @@ uniform float uIsTransparent;
 uniform float uStaticAo;
 uniform float uPomDepthM;
 uniform float uIsWater;
+#ifdef ASHFOX_GBUF_SURFACE
+uniform highp sampler2DArray uSurfaceBase;
+uniform vec3 uSurfaceEmission[ASHFOX_GBUF_SURFACE];
+uniform float uSurfaceGlowFrom;
+#endif
 
 in vec3 vViewPos;
 in vec3 vViewNormal;
@@ -702,6 +713,10 @@ void main() {
     float a = texture(uMap, vUv).a;
     if (a < uAlphaTest) discard;
   }
+  #ifdef ASHFOX_GBUF_SURFACE
+  vec4 surfaceBase = texture(uSurfaceBase, vec3(vTileUv, vAtlasLayer));
+  if (uAlphaTest > 0.0 && surfaceBase.a < uAlphaTest) discard;
+  #endif
   vec3 n = normalize(vViewNormal);
   if (uRippleParams.x > 0.002 && uAlphaTest <= 0.0) {
     vec3 surfN = normalize(vWorldNormal);
@@ -744,7 +759,12 @@ void main() {
     vec4 lp = texelFetch(uLayerWetTex, ivec2(lIdx, 0), 0);
     int lFlags = int(floor(lp.r * 255.0 + 0.5));
     layerWet = (lFlags & 1) != 0;
-    if ((lFlags & 4) != 0 && uTerrainAtlas.x > 0.5) {
+    #ifdef ASHFOX_GBUF_SURFACE
+    bool gridded = true;
+    #else
+    bool gridded = uTerrainAtlas.x > 0.5;
+    #endif
+    if ((lFlags & 4) != 0 && gridded) {
       vec3 surfN = normalize(vWorldNormal);
       vec3 absN = abs(surfN);
       vec3 vT;
@@ -926,6 +946,11 @@ void main() {
   if (uEmissiveVertexColor > 0.5) {
     em *= max(vLampColor, vec3(0.0));
   }
+  #ifdef ASHFOX_GBUF_SURFACE
+    int surfaceLayer = clamp(int(vAtlasLayer + 0.5), 0, ASHFOX_GBUF_SURFACE - 1);
+    em = vAtlasLayer > uSurfaceGlowFrom - 0.5 ? em * surfaceBase.rgb : vec3(0.0);
+    em += uSurfaceEmission[surfaceLayer] * surfaceBase.rgb;
+  #endif
   float emLuma = max(em.r, max(em.g, em.b));
   float emMask = emLuma > 0.001 ? 1.0 : 0.0;
 

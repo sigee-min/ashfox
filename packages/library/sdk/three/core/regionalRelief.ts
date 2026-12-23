@@ -7,6 +7,8 @@
  */
 import * as THREE from 'three';
 
+import { cloneSharingUserData } from './helpers';
+
 /** The uniforms of the compiled program of a material, once it has one. */
 export type RegionalUniformsOf = (
   material: THREE.Material,
@@ -19,17 +21,7 @@ export const createRegionalRelief = (uniformsOf: RegionalUniformsOf) => {
   let fadeEnd: THREE.IUniform<number> | undefined;
   return {
     /** A material like `source` before anything is bound to it; the textures are shared. */
-    copy(source: THREE.Material): THREE.Material {
-      const held = source.userData;
-      source.userData = {};
-      try {
-        const copy = source.clone();
-        copy.userData = { ...held };
-        return copy;
-      } finally {
-        source.userData = held;
-      }
-    },
+    copy: (source: THREE.Material): THREE.Material => cloneSharingUserData(source),
     /** Whether a bound material marches relief, and so writes depth. */
     writesDepth: (material: THREE.Material): boolean =>
       material.customProgramCacheKey().includes('|pom:'),

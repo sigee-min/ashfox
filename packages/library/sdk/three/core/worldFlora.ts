@@ -4,7 +4,7 @@ import { foliageSampler } from '../../spec/foliage';
 import type { LookQualitySpec } from '../../spec/look';
 import * as THREE from 'three';
 import { isSharedTexture } from './assets';
-import { collectRootMeshes } from './helpers';
+import { cloneSharingUserData, collectRootMeshes } from './helpers';
 import { threeAdapter } from './adapter';
 import {
   copyLeafArrayBinding,
@@ -14,6 +14,13 @@ import {
   uploadTerrainArrayTextures,
   type LeafArrayBinding,
 } from './worldWaterPom';
+import {
+  getArrayCutout,
+  getArraySurface,
+  patchArrayCutout,
+  setArraySurface,
+  type ArraySurface,
+} from './arraySurface';
 import {
   LEAF_BLOCK_SSS_FRAG_BODY,
   LEAF_BLOCK_SSS_FRAG_PARS,
@@ -140,7 +147,7 @@ function hasFloraCutout(source: THREE.Material): boolean {
   return (
     source.name !== 'world_scatter' &&
     source.alphaTest > 0 &&
-    Boolean(std.map || std.alphaMap || getLeafArrayBinding(source))
+    Boolean(std.map || std.alphaMap || getLeafArrayBinding(source) || getArrayCutout(source))
   );
 }
 
@@ -155,6 +162,7 @@ function installFloraDepthHook(
   freq: number,
   environment?: FloraEnvironment,
   leafArr?: LeafArrayBinding,
+  arrayCut?: ArraySurface,
 ): void {
   threeAdapter().materialHooks.install(mat, {
     cacheKey: () => shaderKey,
@@ -181,6 +189,7 @@ function installFloraDepthHook(
           );
         }
       }
+      if (arrayCut) patchArrayCutout(shader, arrayCut);
       if (leafArr) patchLeafDepthShader(shader, leafArr);
       else if (patchMap) patchFoliageMap(shader);
     },
@@ -206,6 +215,7 @@ function resolveFloraDepthSpec(
   const leafArr = isLeafBlock && cutout ? getLeafArrayBinding(source) : undefined;
   const envKey = windSway ? floraEnvId(environment) : 0;
   const patchMap = cutout && Boolean(map) && !leafArr;
+  const arrayCut = cutout ? getArrayCutout(source) : undefined;
   return {
     map,
     alphaMap,
@@ -215,8 +225,9 @@ function resolveFloraDepthSpec(
     isLeafBlock,
     patchMap,
     leafArr,
-    key: `${kind}:${windSway ? 1 : 0}:${envKey}:${base}:${freq}:${alphaTest}:${side}:${shadowSide ?? -1}:${cutout ? 1 : 0}:${map?.uuid ?? ''}:${alphaMap?.uuid ?? ''}:${leafArr?.key ?? ''}`,
-    shaderKey: `ashfox_${kind}_depth_${windSway ? 1 : 0}_${patchMap ? 1 : 0}_${leafArr ? 1 : 0}_${alphaTest > 0 ? 1 : 0}_${alphaMap ? 1 : 0}_${side}_${shadowSide ?? -1}`,
+    arrayCut,
+    key: `${kind}:${windSway ? 1 : 0}:${envKey}:${base}:${freq}:${alphaTest}:${side}:${shadowSide ?? -1}:${cutout ? 1 : 0}:${map?.uuid ?? ''}:${alphaMap?.uuid ?? ''}:${leafArr?.key ?? ''}:${arrayCut?.base.uuid ?? ''}`,
+    shaderKey: `ashfox_${kind}_depth_${windSway ? 1 : 0}_${patchMap ? 1 : 0}_${leafArr ? 1 : 0}_${arrayCut ? 1 : 0}_${alphaTest > 0 ? 1 : 0}_${alphaMap ? 1 : 0}_${side}_${shadowSide ?? -1}`,
   };
 }
 
@@ -255,11 +266,12 @@ function getFloraSwayDepthMaterial(
     freq,
     environment,
     spec.leafArr,
+    spec.arrayCut,
   );
   const targets: (THREE.Texture | THREE.Material)[] = [];
   if (spec.map) targets.push(spec.map);
   if (spec.alphaMap && spec.alphaMap !== spec.map) targets.push(spec.alphaMap);
-  if (targets.length === 0) targets.push(spec.leafArr?.base ?? source);
+  if (targets.length === 0) targets.push(spec.leafArr?.base ?? spec.arrayCut?.base ?? source);
   let released = false;
   const release = (): void => {
     if (released) return;
@@ -355,7 +367,9 @@ function prepareFloraMaterialClone(
   if (mat.name === 'world_scatter' && !ud?.ashfoxFlora?.windSway) return mat;
   const existing = clones.get(mat);
   if (existing) return existing;
-  const cloned = mat.clone();
+  const cloned = cloneSharingUserData(mat);
+  const surface = getArraySurface(mat);
+  if (surface) setArraySurface(cloned, surface);
   const { leafArr, body: leafSssBody } = resolveLeafSssBody(mat, cloned);
   const isGroundMat = mat.name === 'world_flora_mask';
   const isLeafBlock = mat.name === 'world_leaf_block';

@@ -38,9 +38,7 @@ export {
   type WorldAtmoStateInput,
 } from '../../../../packages/library/sdk/three/core/worldAtmoMath';
 export {
-  MAX_ASHFOX_EMISSIVE_LAYERS,
   computeUnderwaterBlend,
-  packTerrainEmissiveUniforms,
   sliceAtlasToArrayBuffer,
   type AshfoxTerrainArrayMeta,
   type AshfoxTerrainEmissiveLayer,

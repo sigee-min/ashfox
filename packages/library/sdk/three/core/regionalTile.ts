@@ -1,9 +1,8 @@
 /**
  * Turns the sections of a regional tile into what a world draws and asks.
  *
- * Owner: three/core. Every tile draws with the materials of the first one. The terrain samples the
- * KTX2 arrays of the header, so the images that a tile names for them are never read. Nothing the
- * pack holds is computed again.
+ * Owner: three/core. Every tile draws with the materials of the first one; their textures are the
+ * arrays of the header. Nothing the pack holds is computed again.
  */
 import * as THREE from 'three';
 
@@ -97,51 +96,11 @@ const plantsOf = (
 const decoded = <T>(bytes: Uint8Array | undefined): T[] =>
   bytes ? JSON.parse(new TextDecoder().decode(bytes)) : [];
 
-/** `arrayed` are the images, as a tile names them, that the terrain arrays stand in for. */
-export const createRegionalTileReader = (source: RegionalSource, arrayed: ReadonlySet<string>) => {
+export const createRegionalTileReader = (source: RegionalSource) => {
   const materials = new Map<string, THREE.Material>();
-  const urls = new Map<string, string>();
-  const manager = new THREE.LoadingManager();
-  manager.setURLModifier((url) => urls.get(url) ?? url);
   const bridge = threeAdapter().loader;
   const loader = bridge.createGltfLoader();
   bridge.attachMeshopt(loader);
-  loader.manager = manager;
-  // A made material gets a bare stand-in of its name, replaced after the parse: the loader copies
-  // materials for each file, and a copy of the real one would encode the textures it holds.
-  loader.register?.((parser) => ({
-    name: 'ashfox_regional_materials',
-    loadMaterial: (index: number) => {
-      const { name } = parser.json.materials[index];
-      if (!materials.has(name)) return null;
-      return Promise.resolve(Object.assign(new THREE.MeshStandardMaterial(), { name }));
-    },
-    // The terrain binds its arrays in place of this texel; the material only has to have a map.
-    loadTexture: (index: number) => {
-      const image = parser.json.images[parser.json.textures[index].source];
-      if (!arrayed.has(image.uri)) return null;
-      const texel = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
-      texel.needsUpdate = true;
-      return Promise.resolve(texel);
-    },
-  }));
-
-  /** A tile names its other images next to `tiles/`; the loader gets the verified bytes instead. */
-  const openTextures = async (signal: AbortSignal): Promise<void> => {
-    const images = source.index.header.textures.filter(
-      ({ path }) => path.endsWith('.png') && !arrayed.has(`../${path}`),
-    );
-    await Promise.all(
-      images.map(async (file) => {
-        const bytes = await source.file(file, signal);
-        urls.set(`../${file.path}`, URL.createObjectURL(new Blob([bytes], { type: 'image/png' })));
-      }),
-    );
-  };
-  const closeTextures = (): void => {
-    for (const url of urls.values()) URL.revokeObjectURL(url);
-    urls.clear();
-  };
 
   const parse = async (bytes: Uint8Array<ArrayBuffer>): Promise<THREE.Mesh[]> => {
     const gltf = await loader.parseAsync!(bytes.slice().buffer, '');
@@ -154,36 +113,9 @@ export const createRegionalTileReader = (source: RegionalSource, arrayed: Readon
     return meshes;
   };
 
-  /** Until the textured material is made, tiles are parsed one after another. */
-  let textured = false;
-  let first: Promise<unknown> = Promise.resolve();
-  const parseFirst = (
-    bytes: Uint8Array<ArrayBuffer>,
-    signal: AbortSignal,
-  ): Promise<THREE.Mesh[]> => {
-    const made = first.then(async () => {
-      try {
-        if (!textured) await openTextures(signal);
-        const meshes = await parse(bytes);
-        for (const mesh of meshes) {
-          const material = mesh.material as THREE.MeshStandardMaterial;
-          if (materials.has(material.name)) continue;
-          materials.set(material.name, material);
-          textured ||= Boolean(material.map);
-        }
-        return meshes;
-      } finally {
-        closeTextures();
-      }
-    });
-    first = made.catch(() => undefined);
-    return made;
-  };
-
   const read = async (tile: RegionalTileRecord, signal: AbortSignal): Promise<RegionalTileData> => {
     const sections = await source.sections(tile, regionalTileSections(tile), signal);
-    const mesh = sections.get('mesh')!;
-    const meshes = textured ? await parse(mesh) : await parseFirst(mesh, signal);
+    const meshes = await parse(sections.get('mesh')!);
     signal.throwIfAborted();
     const root = new THREE.Group();
     root.name = `tile_${tile.level}_${tile.x}_${tile.z}`;
