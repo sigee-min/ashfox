@@ -74,6 +74,30 @@ ashfox 1 module programs {
       { activity = light; query = { all = [light]; }; required = true; }
     ];
   }
+  export design Hearthroom : room_program {
+    tags = [living, hearth];
+    slots = [
+      { activity = hearth; query = { any = [stove, fireplace]; }; required = true; },
+      { activity = eat; query = { all = [table]; }; required = true; },
+      { activity = seating; query = { all = [seat]; }; required = true; }
+    ];
+  }
+  export design Shop : room_program {
+    tags = [shop];
+    slots = [
+      { activity = serve; query = { all = [counter]; }; required = true; },
+      { activity = display; query = { any = [display_case, shelves]; }; required = true; },
+      { activity = light; query = { all = [light]; }; required = true; }
+    ];
+  }
+  export design Workroom : room_program {
+    tags = [workshop];
+    slots = [
+      { activity = work; query = { any = [desk, table, counter, loom]; }; required = true; },
+      { activity = tool_storage; query = { any = [tool_rack, shelves, storage]; }; required = true; },
+      { activity = light; query = { all = [light]; }; required = true; }
+    ];
+  }
   export design Storage : room_program {
     tags = [storage];
     slots = [
