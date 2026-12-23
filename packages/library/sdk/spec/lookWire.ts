@@ -15,6 +15,7 @@ export const LOOK_GRADE_WIRE = {
   saturation: wireOptional('nonneg'),
   shadowFade: wireOptional('nonneg'),
   highlightFade: wireOptional('nonneg'),
+  contrast: wireOptional('nonneg'),
 } as const satisfies WireTable;
 
 /** Closed key set of `clouds` shared by `ResolvedLook` and world manifest `atmosphere`. */
@@ -125,7 +126,7 @@ const checkLookGrade = (
   label: string,
   fail: (message: string) => never = failLookWire,
 ): void => {
-  for (const key of ['saturation', 'shadowFade', 'highlightFade'] as const) {
+  for (const key of ['saturation', 'shadowFade', 'highlightFade', 'contrast'] as const) {
     if (grade[key] === undefined) continue;
     const [lo, hi] = POST_FILM_GRADE_LIMITS[key];
     const v = Number(grade[key]);

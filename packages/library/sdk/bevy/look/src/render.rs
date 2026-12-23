@@ -1050,7 +1050,7 @@ fn sync_look_cameras(
                     plan.grade.saturation,
                     plan.grade.shadow_fade,
                     plan.grade.highlight_fade,
-                    0.0,
+                    plan.grade.contrast,
                 ),
             };
             let bloom = Bloom {

@@ -45,6 +45,9 @@ module presets {
     cloud_density = 1.15;
     cloud_contrast = 1.25;
     exposure_ev = 0;
+    grade_saturation = 1.1;
+    grade_shadow_fade = 0.1;
+    grade_contrast = 1.3;
     block_light = #ffc27a;
     night_emissive_gain = 1.1;
     anchor_stage = noon;
@@ -78,6 +81,7 @@ module presets {
     cloud_density = 1.2;
     cloud_contrast = 1.3;
     exposure_ev = 0;
+    grade_contrast = 1.2;
     block_light = #ffb46a;
     night_emissive_gain = 1;
     anchor_stage = golden_hour;
@@ -111,6 +115,9 @@ module presets {
     cloud_density = 1.1;
     cloud_contrast = 1.2;
     exposure_ev = 0;
+    grade_saturation = 1.1;
+    grade_shadow_fade = 0.1;
+    grade_contrast = 1.3;
     block_light = #ffe0b0;
     night_emissive_gain = 1.2;
     anchor_stage = noon;
@@ -177,6 +184,7 @@ module presets {
     cloud_density = 1.25;
     cloud_contrast = 1.35;
     exposure_ev = 0.2;
+    grade_contrast = 1.2;
     block_light = #ffc890;
     night_emissive_gain = 1.1;
     anchor_stage = noon;

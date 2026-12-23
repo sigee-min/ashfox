@@ -61,6 +61,7 @@ export const presetSchemas = {
     grade_saturation = 1;
     grade_shadow_fade = 0;
     grade_highlight_fade = 0;
+    grade_contrast = 1;
     block_light = #ffc27a;
     night_emissive_gain = 0.8;
     anchor_stage = noon;
@@ -115,6 +116,11 @@ export const presetSchemas = {
         num(...POST_FILM_GRADE_LIMITS.highlightFade, 'ratio'),
         DEFAULT_POST_FILM_GRADE.highlightFade,
         'Bright-shoulder chroma neutralization in [0, 1].',
+      ),
+      grade_contrast: def(
+        num(...POST_FILM_GRADE_LIMITS.contrast, 'ratio'),
+        DEFAULT_POST_FILM_GRADE.contrast,
+        'Black- and white-preserving midtone contrast in [0.5, 2].',
       ),
       block_light: req(T_COLOR, 'Block light.'),
       night_emissive_gain: req(num(0, undefined, 'ratio'), 'Night emissive gain.'),

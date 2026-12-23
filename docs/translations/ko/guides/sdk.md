@@ -134,7 +134,7 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 `GlbDecodeLimits` 기본 한도는 원본 GLB 입력 `64 MiB`, JSON 청크 `32 MiB`, 단일 버퍼 뷰 `64 MiB`, 전체 디코딩 `256 MiB`, bufferView `65,536`개, accessor `65,536`개입니다.
 
-`AshfoxLookPlan::diagnostics`와 `AshfoxLookDiagnostics`는 대기 누락, 시간대 폴백, 환경 맵 누락, 미지원 필드를 보고합니다. `render` 기능이 꺼져 있을 때는 `clouds`, `valleyMist`, `alpenglow`, `mieHalo`를 보고합니다(`render` 활성 시 `aerial_agx.wgsl`이 네 필드를 모두 그리며 `mieHalo`는 낮은 태양의 플랜 적색화에도 적용됩니다). 모든 프로필에서 `weather`(매니페스트의 `wetness`/`puddleLevel`/`rippleRate`는 `AshfoxLookPlan`으로 복사되지 않으며 `render` 활성 시 `AshfoxWetnessState`를 직접 설정하세요)를 보고합니다. 두 SDK 모두 공유 `filmGrade.core.glsl` 커널로 AgX 직후에 `grade`(`saturation`, `shadowFade`, `highlightFade`, 중립 기본값 `1`, `0`, `0`)를 적용하며 기존 `grade_warm`/`grade_cool` 분할 톤은 제거되었습니다. Bevy SDK에는 내장 `spawnVfx`, `createCrowd`, 점광원 큐브 그림자 예산 관리가 포함되어 있지 않습니다.
+`AshfoxLookPlan::diagnostics`와 `AshfoxLookDiagnostics`는 대기 누락, 시간대 폴백, 환경 맵 누락, 미지원 필드를 보고합니다. `render` 기능이 꺼져 있을 때는 `clouds`, `valleyMist`, `alpenglow`, `mieHalo`를 보고합니다(`render` 활성 시 `aerial_agx.wgsl`이 네 필드를 모두 그리며 `mieHalo`는 낮은 태양의 플랜 적색화에도 적용됩니다). 모든 프로필에서 `weather`(매니페스트의 `wetness`/`puddleLevel`/`rippleRate`는 `AshfoxLookPlan`으로 복사되지 않으며 `render` 활성 시 `AshfoxWetnessState`를 직접 설정하세요)를 보고합니다. 두 SDK 모두 공유 `filmGrade.core.glsl` 커널로 AgX 직후에 `grade`(`saturation`, `shadowFade`, `highlightFade`, `contrast`, 중립 기본값 `1`, `0`, `0`, `1`)를 적용하며 기존 `grade_warm`/`grade_cool` 분할 톤은 제거되었습니다. Bevy SDK에는 내장 `spawnVfx`, `createCrowd`, 점광원 큐브 그림자 예산 관리가 포함되어 있지 않습니다.
 
 ## 엔진 계약
 

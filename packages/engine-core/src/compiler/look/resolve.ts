@@ -343,6 +343,7 @@ const buildResolvedLook = (
     saturation: design.num('grade_saturation'),
     shadowFade: design.num('grade_shadow_fade'),
     highlightFade: design.num('grade_highlight_fade'),
+    contrast: design.num('grade_contrast'),
   },
   blockLightRgb: design.rgb8('block_light'),
   nightEmissiveGain: design.num('night_emissive_gain'),

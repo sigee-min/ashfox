@@ -11,7 +11,7 @@ use serde_json::Value;
 use std::{fs::read, path::Path};
 
 const ATMO: &str = r##"{"atmosphere":{"preset":"clear_day","sunElevationDeg":52,"sunAzimuthDeg":210,"sunKeyRgb":[1.0,1.01,1.04],"skyBounceRgb":[0.36,0.4,0.46],"groundBounceRgb":[125,128,120],"fogColor":"#d8e2ec","fogDensity":0.0024,"fogHeightFalloff":0.01,"clouds":{"altitude":220,"coverage":0.32,"density":1,"contrast":1},"valleyMist":{"altitude":20,"density":0.2},"weather":{"rain":0,"wetness":0,"puddleLevel":0,"rippleRate":0},"alpenglow":0.04,"mieHalo":0.36,"exposureEv":0.5,"grade":{"saturation":1.05},"blockLightRgb":[255,194,122],"nightEmissiveGain":1.0},"worldState":{"defaultStage":"noon","timeStages":[{"stage":"dawn","sunElevationDeg":8,"fogDensity":0.004},{"stage":"noon","sunElevationDeg":52},{"stage":"golden_hour","sunElevationDeg":12},{"stage":"night","sunElevationDeg":-16,"fogDensity":0.005}]}}"##;
-const BAD: &str = r#""preset":"clear_day"|"preset":"clear_day","x":1;#d8e2ec|blue;"coverage":0.32|"coverage":1.5;0.0024|-0.01;"nightEmissiveGain":1.0|"nightEmissiveGain":-1;"rain":0|"rain":2;"defaultStage":"noon"|"defaultStage":"midnight";[125,128,120]|[300,0,0];"exposureEv":0.5|"exposureEv":200;"sunElevationDeg":52|"sunElevationDeg":"NaN";"saturation":1.05|"saturation":1.05,"warmRgb":[255,255,255];"saturation":1.05|"saturation":1.05,"coolRgb":[255,255,255];{"atmosphere"|{"water":[{"extinctionPerMeter":[0,0,0],"shoreExtinctionPerMeter":[0,0,0],"scatterAlbedo":[-1,0,0]}],"atmosphere""#;
+const BAD: &str = r#""preset":"clear_day"|"preset":"clear_day","x":1;#d8e2ec|blue;"coverage":0.32|"coverage":1.5;0.0024|-0.01;"nightEmissiveGain":1.0|"nightEmissiveGain":-1;"rain":0|"rain":2;"defaultStage":"noon"|"defaultStage":"midnight";[125,128,120]|[300,0,0];"exposureEv":0.5|"exposureEv":200;"sunElevationDeg":52|"sunElevationDeg":"NaN";"saturation":1.05|"saturation":1.05,"warmRgb":[255,255,255];"saturation":1.05|"saturation":1.05,"coolRgb":[255,255,255];"saturation":1.05|"contrast":0.49;"saturation":1.05|"contrast":2.01;{"atmosphere"|{"water":[{"extinctionPerMeter":[0,0,0],"shoreExtinctionPerMeter":[0,0,0],"scatterAlbedo":[-1,0,0]}],"atmosphere""#;
 const ZERO: &str = r#"[1.0,1.01,1.04]|[0,0,0];0.0024|0;"exposureEv":0.5|"exposureEv":0;"nightEmissiveGain":1.0|"nightEmissiveGain":0"#;
 const GR: &str = r#""saturation":1.05|"saturation":0.5,"shadowFade":0.65,"highlightFade":0.55"#;
 
@@ -68,6 +68,22 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
         let got = film_grade(agx_linear(input, 1.0), gr);
         assert!((0..3).all(|c| (got[c] - exp[c]).abs() < 2e-4), "{got:?}");
     }
+    let graded = |k, c| film_grade(c, GradePlan { contrast: k, ..dn });
+    // Black, a fine shadow ramp up to white; then sky blue, a bright window and fire keep their hue.
+    let ramp = [0.0, 0.001, 0.002, 0.004, 0.02, 0.18, 0.5, 0.9, 1.0];
+    for k in [0.5, 2.0] {
+        let y = ramp.map(|v| graded(k, [v; 3])[0]);
+        assert!(y[0] == 0.0 && y.windows(2).all(|w| w[1] > w[0]), "{y:?}");
+        for c in [[0.02, 0.1, 0.9], [0.98, 0.7, 0.4], [1.0, 0.3, 0.02]] {
+            let o = graded(k, c);
+            let x = (o[0] - o[1]) * (c[1] - c[2]) - (o[1] - o[2]) * (c[0] - c[1]);
+            assert!(x.abs() < 1e-4 && o.iter().all(|v| (0.0..=1.0).contains(v)));
+        }
+        let j = sub(&format!(r#""saturation":1.05|"contrast":{k}"#));
+        assert_eq!(pr("w", j.as_bytes(), None).unwrap().grade.contrast, k);
+    }
+    let pin = graded(2.0, [0.0625; 3])[0] - 0.047852;
+    assert!(pin.abs() < 1e-5 && graded(1.0, [0.3; 3]) == [0.3; 3]);
     let rf = !cfg!(feature = "render");
     for (d, cy, wy, ea) in [
         (0.0_f32, 10.0, 10.0, 0.0_f32),
@@ -355,8 +371,12 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     let w = a.world();
     assert!(w.get::<EMap>(cam).is_none() && w.get::<AEnv>(cam).is_none());
     for (b, e) in [
-        (sub(GR), [0.5, 0.65, 0.55, 0.0]),
-        ("{}".into(), [1.0, 0.0, 0.0, 0.0]),
+        (sub(GR), [0.5, 0.65, 0.55, 1.0]),
+        (
+            sub(r#""saturation":1.05|"contrast":1.5"#),
+            [1.0, 0.0, 0.0, 1.5],
+        ),
+        ("{}".into(), [1.0, 0.0, 0.0, 1.0]),
     ] {
         let p = pr("harbor", b.as_bytes(), Some(Noon)).unwrap();
         a.world_mut().resource_mut::<AshfoxLookRegistry>().set(p);

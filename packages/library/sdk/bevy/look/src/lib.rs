@@ -358,6 +358,9 @@ pub struct LookGradeInput {
     /// Optional highlight fade (`>= 0`).
     #[serde(default)]
     pub highlight_fade: Option<f64>,
+    /// Optional midtone contrast (`[0.5, 2]`).
+    #[serde(default)]
+    pub contrast: Option<f64>,
 }
 
 /// Closed `atmosphere` input matching `WORLD_ATMOSPHERE_WIRE` (`spec/lookWire.ts`).
@@ -656,6 +659,7 @@ impl LookManifestSection {
                     1.0,
                     "atmosphere.grade.highlightFade",
                 ),
+                (a.grade.contrast, 0.5, 2.0, "atmosphere.grade.contrast"),
             ] {
                 if let Some(x) = opt {
                     check_range(x, min, max, f)?;
@@ -724,6 +728,8 @@ pub struct GradePlan {
     pub shadow_fade: f32,
     /// Bright-shoulder chroma neutralization in `[0, 1]` (`0.0` neutral).
     pub highlight_fade: f32,
+    /// Black- and white-preserving midtone contrast in `[0.5, 2]` (`1.0` neutral).
+    pub contrast: f32,
 }
 
 impl Default for GradePlan {
@@ -732,20 +738,38 @@ impl Default for GradePlan {
             saturation: 1.0,
             shadow_fade: 0.0,
             highlight_fade: 0.0,
+            contrast: 1.0,
         }
     }
 }
 
 /// Applies the canonical display-linear film grade matching `shader-core/filmGrade.core.glsl`.
 pub fn film_grade(color_linear: [f32; 3], grade: GradePlan) -> [f32; 3] {
-    let c = color_linear.map(|v| v.max(0.0));
+    let mut c = color_linear.map(|v| v.max(0.0));
     let mut sat = grade.saturation.clamp(0.0, 2.0);
     let sh = grade.shadow_fade.clamp(0.0, 1.0);
     let hi = grade.highlight_fade.clamp(0.0, 1.0);
-    if sat == 1.0 && sh == 0.0 && hi == 0.0 {
+    let k = grade.contrast.clamp(0.5, 2.0);
+    if sat == 1.0 && sh == 0.0 && hi == 0.0 && k == 1.0 {
         return c;
     }
-    let lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let mut lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    if k != 1.0 {
+        let encoded = lum.min(1.0).sqrt();
+        let mut t = 2.0 * encoded.min(1.0 - encoded);
+        t = 0.5 * (t + (k - 1.0) * t * t * t * (t - 1.0));
+        if encoded > 0.5 {
+            t = 1.0 - t;
+        }
+        let toned = t * t;
+        c = c.map(|v| v * (toned / lum.max(0.000001)));
+        let peak = c[0].max(c[1]).max(c[2]);
+        if peak > 1.0 {
+            let w = (1.0 - toned) / (peak - toned);
+            c = c.map(|v| toned + (v - toned) * w);
+        }
+        lum = toned;
+    }
     let sm = |e0: f32, e1: f32, x: f32| {
         let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
@@ -1250,6 +1274,7 @@ impl<'a> LookInputs<'a> {
                 saturation: a.grade.saturation.unwrap_or(1.0) as f32,
                 shadow_fade: a.grade.shadow_fade.unwrap_or(0.0) as f32,
                 highlight_fade: a.grade.highlight_fade.unwrap_or(0.0) as f32,
+                contrast: a.grade.contrast.unwrap_or(1.0) as f32,
             },
             block_light_rgb: a.block_light_rgb,
             night_emissive_gain: a.night_emissive_gain,
