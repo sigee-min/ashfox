@@ -180,13 +180,18 @@ pub(crate) fn anchor_of(header: &RegionalHeader, p: &RegionalPlacement, origin: 
     (DVec3::new(p.x, height, p.z) * header.block_meters - origin).as_vec3()
 }
 
+/// Where the floating origin stands.
+#[derive(SystemParam)]
+pub(crate) struct Origin<'w> {
+    config: Res<'w, AshfoxOriginConfig>,
+    anchor: Option<Res<'w, OriginAnchor>>,
+}
+
 /// Uploads, shows, hides and releases tiles as the last step of the stream says.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_tiles(
     mut commands: Commands,
     frame: Res<RegionalFrame>,
-    origin: Res<AshfoxOriginConfig>,
-    anchor: Option<Res<OriginAnchor>>,
+    origin: Origin,
     uploads: Res<Uploads>,
     mut state: ResMut<AshfoxRegionalState>,
     mut draw: ResMut<RegionalDraw>,
@@ -203,7 +208,7 @@ pub(crate) fn draw_tiles(
     let Some(open) = state.open.as_mut() else {
         return;
     };
-    let anchor = anchor.map_or_else(GridCell::default, |a| a.cell);
+    let anchor = origin.anchor.map_or_else(GridCell::default, |a| a.cell);
     let draw = &mut *draw;
     for &key in &step.upload {
         let Some(tile) = open.tiles.get_mut(&key) else {
@@ -215,7 +220,7 @@ pub(crate) fn draw_tiles(
         if draw.layers.is_none() {
             draw.layers.clone_from(&picture.layers);
         }
-        let Some(placed) = place(picture.origin, &origin, anchor) else {
+        let Some(placed) = place(picture.origin, &origin.config, anchor) else {
             continue;
         };
         let scope = DespawnOnExit(AshfoxWorldPhase::Active);

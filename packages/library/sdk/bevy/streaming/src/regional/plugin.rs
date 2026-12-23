@@ -17,7 +17,7 @@ use bevy::ecs::change_detection::DetectChanges;
 use bevy::ecs::event::Event;
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
-use bevy::ecs::system::{Commands, Query, Res, ResMut};
+use bevy::ecs::system::{Commands, Query, Res, ResMut, SystemParam};
 use bevy::math::{DVec3, Vec3};
 use bevy::state::app::{AppExtStates, StatesPlugin};
 use bevy::state::condition::in_state;
@@ -193,11 +193,10 @@ fn read(open: &OpenWorld, key: TileKey, draw: bool) -> Task<Result<RegionalTile,
         AsyncComputeTaskPool::get()
             .spawn(async move {
                 let record = &index.tiles[&key];
-                #[allow(unused_mut)]
-                let mut tile = read_tile(&index.header, record, &sections)?;
+                let tile = read_tile(&index.header, record, &sections)?;
                 #[cfg(feature = "render")]
                 if draw {
-                    super::draw::read_picture(&index.header, record, &sections, &mut tile)?;
+                    return super::draw::with_picture(record, &sections, tile);
                 }
                 Ok(tile)
             })
@@ -251,19 +250,40 @@ impl OpenWorld {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// What the host sets and the stream only reads.
+#[derive(SystemParam)]
+struct Host<'w, 's> {
+    world: Option<Res<'w, AshfoxRegionalWorld>>,
+    config: Res<'w, AshfoxRegionalConfig>,
+    server: Option<Res<'w, AssetServer>>,
+    origin: Res<'w, AshfoxOriginConfig>,
+    renderer: Option<Res<'w, RegionalRenderer>>,
+    anchors: Query<
+        'w,
+        's,
+        (
+            &'static GridCell,
+            &'static CellLocalOffset,
+            &'static AshfoxStreamingAnchor,
+        ),
+    >,
+}
+
 fn drive_regional_world(
     mut commands: Commands,
-    world: Option<Res<AshfoxRegionalWorld>>,
-    config: Res<AshfoxRegionalConfig>,
-    server: Option<Res<AssetServer>>,
-    origin: Res<AshfoxOriginConfig>,
-    renderer: Option<Res<RegionalRenderer>>,
-    anchors: Query<(&GridCell, &CellLocalOffset, &AshfoxStreamingAnchor)>,
+    host: Host,
     mut state: ResMut<AshfoxRegionalState>,
     mut ground: ResMut<AshfoxRegionalGround>,
     mut frame: ResMut<RegionalFrame>,
 ) {
+    let Host {
+        world,
+        config,
+        server,
+        origin,
+        renderer,
+        anchors,
+    } = host;
     frame.0 = RegionalStep::default();
     let changed = world.as_ref().is_some_and(|w| w.is_changed());
     if changed || (world.is_none() && (state.open.is_some() || state.opening.is_some())) {

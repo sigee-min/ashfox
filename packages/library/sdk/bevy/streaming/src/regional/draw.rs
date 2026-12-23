@@ -12,7 +12,7 @@ mod spawn;
 use super::plugin::RegionalRenderer;
 use super::source::RegionalSections;
 use super::tile::RegionalTile;
-use ashfox_bevy_foundation::regional::{RegionalHeader, RegionalTileRecord};
+use ashfox_bevy_foundation::regional::RegionalTileRecord;
 use ashfox_bevy_foundation::{AshfoxSet, configure_ashfox_sets};
 use ashfox_bevy_look::AshfoxWaterMaterial;
 use bevy::app::{App, Plugin, Update};
@@ -30,12 +30,11 @@ pub(crate) use spawn::RegionalDraw;
 pub(crate) const PICTURE_SECTIONS: [&str; 1] = ["mesh"];
 
 /// Adds the picture of a tile to what was read of it.
-pub(crate) fn read_picture(
-    _header: &RegionalHeader,
+pub(crate) fn with_picture(
     record: &RegionalTileRecord,
     sections: &RegionalSections,
-    tile: &mut RegionalTile,
-) -> Result<(), String> {
+    mut tile: RegionalTile,
+) -> Result<RegionalTile, String> {
     let bytes = sections.get("mesh").ok_or("a tile needs a mesh")?;
     // Point lights reach the finest tiles; the baked lamp light stands in for them beyond.
     let picture = mesh::read_meshes(bytes, record.level > 0)?;
@@ -44,7 +43,7 @@ pub(crate) fn read_picture(
         .map(|m| m.get_vertex_buffer_size() + m.get_index_buffer_bytes().map_or(0, <[u8]>::len));
     tile.bytes += held.sum::<usize>() as u64;
     tile.picture = Some(picture);
-    Ok(())
+    Ok(tile)
 }
 
 /// Draws the regional world where the app renders.
