@@ -685,6 +685,11 @@ export function createPhase2FrameController(
         renderer,
       ),
     syncGi,
+    hookGi(object) {
+      if (resolveActiveGi()) {
+        bindGiSceneMaterials(object, giUniforms, boundGiShaderMats, hookedGiMats);
+      }
+    },
     whenGiSettled,
     syncSun,
     trackWaterMaterials(materials) {

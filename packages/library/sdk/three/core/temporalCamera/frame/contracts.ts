@@ -353,6 +353,8 @@ export interface Phase2ProducerBundle {
     renderer?: THREE.WebGLRenderer,
   ) => void;
   readonly syncGi: (scene: THREE.Scene) => void;
+  /** Hooks GI into new materials at once, so that they compile with it before their first draw. */
+  readonly hookGi: (object: THREE.Object3D) => void;
   readonly whenGiSettled: (scene: THREE.Scene) => Promise<void>;
   readonly syncSun: (
     renderer: THREE.WebGLRenderer,

@@ -34,6 +34,8 @@ export interface RegionalDrawDeps {
     root: THREE.Object3D,
     meshes: readonly THREE.Mesh[],
   ) => (() => void) | void;
+  /** Starts the programs of a new instance set, so no level waits for its first draw. */
+  readonly compile: (holder: THREE.Object3D) => void;
 }
 
 const texturesOf = (material: THREE.Material): THREE.Texture[] =>
@@ -310,6 +312,35 @@ export const createRegionalDraw = (
     set.capacity = 0;
   };
 
+  /** The set of an archetype with room for `count` instances; a new one starts its programs. */
+  const setFor = (archetype: number, model: RegionalArchetypeModel, count: number): InstanceSet => {
+    let set = sets.get(archetype);
+    if (!set) {
+      set = { holder: new THREE.Group(), meshes: [], capacity: 0, placements: [] };
+      set.holder.name = header.archetypes[archetype]!.id;
+      deps.root.add(set.holder);
+      sets.set(archetype, set);
+    }
+    if (count <= set.capacity) return set;
+    clearSet(set);
+    const capacity = (set.capacity = THREE.MathUtils.ceilPowerOfTwo(count));
+    set.meshes = model.parts.map((part) => {
+      const mesh = new THREE.InstancedMesh(part.geometry, part.material, capacity);
+      mesh.count = 0;
+      mesh.visible = false;
+      set!.holder.add(mesh);
+      return mesh;
+    });
+    bindWorldRootPom(set.holder, deps.root, deps.pomOptions(), set.meshes);
+    set.meshes.forEach((mesh, at) => (model.parts[at]!.material = mesh.material as THREE.Material));
+    // Atmosphere patches the window materials after the lighting has cloned them.
+    set.releaseWindows = deps.bindWindows(set.holder, set.meshes);
+    lit(deps, set.holder, set.meshes);
+    set.meshes.forEach((mesh, at) => (mesh.castShadow = model.parts[at]!.castShadow));
+    deps.compile(set.holder);
+    return set;
+  };
+
   const rebuild = (archetype: number): void => {
     const model = models.get(archetype);
     if (!model || model.crowd) return;
@@ -321,30 +352,7 @@ export const createRegionalDraw = (
         }
       }
     }
-    let set = sets.get(archetype);
-    if (!set) {
-      set = { holder: new THREE.Group(), meshes: [], capacity: 0, placements };
-      set.holder.name = header.archetypes[archetype]!.id;
-      deps.root.add(set.holder);
-      sets.set(archetype, set);
-    }
-    if (placements.length > set.capacity) {
-      clearSet(set);
-      set.capacity = THREE.MathUtils.ceilPowerOfTwo(placements.length);
-      set.meshes = model.parts.map((part) => {
-        const mesh = new THREE.InstancedMesh(part.geometry, part.material, set!.capacity);
-        set!.holder.add(mesh);
-        return mesh;
-      });
-      bindWorldRootPom(set.holder, deps.root, deps.pomOptions(), set.meshes);
-      set.meshes.forEach(
-        (mesh, at) => (model.parts[at]!.material = mesh.material as THREE.Material),
-      );
-      // Atmosphere patches the window materials after the lighting has cloned them.
-      set.releaseWindows = deps.bindWindows(set.holder, set.meshes);
-      lit(deps, set.holder, set.meshes);
-      set.meshes.forEach((mesh, at) => (mesh.castShadow = model.parts[at]!.castShadow));
-    }
+    const set = setFor(archetype, model, placements.length);
     set.placements = placements;
     place(archetype, model, set);
   };
@@ -356,6 +364,11 @@ export const createRegionalDraw = (
       data.root.visible = false;
       tiles.add(data.root);
       binder.bind(data.root, data.meshes);
+    },
+    /** Readies an archetype while its tile loads, before the frame that first shows it. */
+    prepare(archetype: number): void {
+      const model = models.get(archetype);
+      if (model && !model.crowd) setFor(archetype, model, 1);
     },
     show(data: RegionalTileData, shown: boolean): void {
       data.root.visible = shown;
@@ -391,6 +404,9 @@ export const createRegionalDraw = (
         const meshes = meshesOf(child);
         if (meshes.length > 0) deps.atmosphere()?.prepareRoot(child, meshes);
       }
+    },
+    compileAll(): void {
+      for (const { holder } of sets.values()) deps.compile(holder);
     },
     /** What is placed on the shown tiles, plants aside. */
     placements: (): readonly RegionalPlacement[] =>

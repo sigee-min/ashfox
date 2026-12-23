@@ -218,6 +218,12 @@ export async function loadRegionalWorld(
     life.signal,
     (texture) => renderer?.initTexture(texture),
   );
+  /** Starts the programs of new objects before the frame that first draws them. */
+  const compile = (holder: THREE.Object3D): void => {
+    if (!attachedCamera) return;
+    producers?.hookGi(holder);
+    options.renderer.compile(holder, attachedCamera, scene);
+  };
   const draw = createRegionalDraw(
     {
       root,
@@ -226,6 +232,7 @@ export async function loadRegionalWorld(
       atmosphere: () => atmosphere,
       pomOptions: () => ({ quality, sunElevation }),
       bindWindows: lighting.bindWindows,
+      compile,
     },
     header,
     models.models,
@@ -240,6 +247,7 @@ export async function loadRegionalWorld(
           const placed = [...data.placements, ...data.plants];
           await Promise.all(placed.map(({ archetype }) => models.load(archetype)));
           loading.throwIfAborted();
+          for (const { archetype } of placed) draw.prepare(archetype);
           return data;
         },
         residentBytes: (data) => data.bytes,
@@ -346,14 +354,18 @@ export async function loadRegionalWorld(
     const ids = emitters.map(({ seed, preset }) => `${seed} ${preset}`).sort();
     if (ids.join() === emitted) return;
     emitted = ids.join();
-    particles?.dispose();
-    particles = undefined;
-    if (emitters.length === 0) return;
-    particles = createWorldParticlesController(root, emitters, {
-      quality,
-      particleBudget,
-      presets: world.worldState.life.ambientPresets,
-    });
+    // The old controller goes last: disposing it first would release the program both use.
+    const previous = particles;
+    particles =
+      emitters.length === 0
+        ? undefined
+        : createWorldParticlesController(root, emitters, {
+            quality,
+            particleBudget,
+            presets: world.worldState.life.ambientPresets,
+          });
+    if (particles) compile(particles.group);
+    previous?.dispose();
   };
   const afterSwap = (): void => {
     if (!draw.flush()) return;
@@ -436,6 +448,8 @@ export async function loadRegionalWorld(
         atmosphere.prepareRoot(entity);
       }
       applyAtmo(true);
+      draw.compileAll();
+      if (particles) compile(particles.group);
     }
     syncWaterAtmo();
     return atmosphere;
