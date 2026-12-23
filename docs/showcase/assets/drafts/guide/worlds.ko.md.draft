@@ -3,16 +3,20 @@
 
 월드는 원하는 것을 적습니다. 어디에 놓을지는 플래너가 정합니다.
 
-지형, 구역, 길, 광장, 건물, 사물을 적고 시드를 줍니다.
+지형, zone, path, plaza, 구조물, 사물을 적고 시드를 줍니다.
 소스와 시드가 같으면 언제나 같은 월드가 나옵니다.
 
-## 가장 작은 월드
+## 첫 월드
+
+파일 세 개가 필요합니다. 그대로 복사하세요.
+
+`assets/worlds/hamlet.ashfox`는 월드입니다.
 
 ```ashfox
 ashfox 1
 world hamlet {
   import "std/world/terrain/landscapes" as land;
-  import "./kit.ashfox" as kit;
+  import "../module/kit.ashfox" as kit;
   seed = 7;
   block = 1m;
 
@@ -20,38 +24,67 @@ world hamlet {
   zone core { on = ground; scale = small; density = 0.6; }
   path spine { in = core; rank = local; }
   place homes { in = core; use = kit.house; count = 6; front = spine; }
+
+  preview map { camera = top; size = (1024, 1024); }
 }
 ```
 
-월드는 `assets/worlds/<이름>.ashfox`에 저장합니다.
+`assets/module/kit.ashfox`는 팩입니다. 월드는 팩이 내보낸 것만 쓸 수 있습니다.
+
+```ashfox
+ashfox 1
+module kit {
+  export structure house = "../structures/house.ashfox";
+}
+```
+
+`assets/structures/house.ashfox`는 집입니다.
+
+```ashfox
+ashfox 1
+structure house {
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/shapes" as shapes;
+  size = (7b, 6b, 7b);
+  palette {
+    wood = solids.block_oak_planks;
+    tile = solids.block_bricks;
+    stone = solids.block_cobblestone;
+    door = shapes.block_oak_door(facing = south, half = lower, hinge = left, open = false);
+  }
+  floor ground {
+    at = 0b; height = 4b;
+    room hall { from = (1b, 1b); size = (5b, 4b); floor = stone; wall = wood; ceiling = wood; }
+    facade hall.south {
+      door { at = center; size = (1b, 2b); block = door; hinge = left; }
+    }
+  }
+  box { from = (2b, 0b, 5b); to = (4b, 0b, 6b); block = stone; }
+  box { from = (0b, 4b, 0b); to = (6b, 4b, 5b); block = tile; }
+  box { from = (1b, 5b, 1b); to = (5b, 5b, 4b); block = tile; }
+}
+```
+
+지도를 그립니다.
+
+<!-- CLI가 새 월드를 읽게 되면(전환 커밋) 이 명령을 실행해 확인합니다. -->
+
+```sh
+npx --no-install ashfox render assets/worlds/hamlet.ashfox --view map --output map.png
+```
+
+초록 평야에 path 하나와 집 여섯 채가 보입니다.
+이제 `count`, `density`, `seed`를 바꾸고 다시 그려 보세요.
 
 ## 단위
 
 - `b`는 블록이고 `m`은 미터입니다. `block = 1m;`은 블록 크기를 정합니다.
 - `x`는 동쪽, `z`는 남쪽입니다. `(0, 0)`은 지형 한가운데입니다.
-- 위치를 적을 때는 `at`과 `frame`을 함께 적습니다.
-
-## 가져오기와 팩
-
-월드는 팩에 있는 것만 이름으로 부릅니다. 팩은 그것들을 내보내는 모듈입니다.
-
-| 내보내기 | 내용 | 쓰는 곳 |
-| --- | --- | --- |
-| `terrain` | 땅 높이, 바다, 언덕, 지표 | `terrain.preset` |
-| `surface` | 포장과 땅에 쓰는 블록 배합 | 길, 광장, 지형 |
-| `structure` | 복셀 건물 | `place.use` |
-| `prop` | 사물: 등, 배, 나무 | `populate.use` |
-| `actor` | 사람, 동물, 탈것 | `populate.use` |
-| `look` | 하늘, 해, 안개, 구름, 날씨 | `world.look` |
-| `audio` | 환경음 규칙 | `world.audio` |
-
-참조는 `별칭.이름`으로 적습니다. 팩 안에서도 같습니다.
-지형이 쓰는 지표는 같은 모듈이 아니라 가져온 모듈에 둡니다.
-
-std 팩은 `std/world/` 아래에 있습니다. `terrain/landscapes`, `surface/paths`, `prop/countryside`,
-`prop/city`, `actor/folk`, `look/skies`, `audio/beds`입니다.
+- `at`과 `frame`은 함께 적습니다. `frame = terrain`은 지형 한가운데부터 잽니다.
 
 ## 월드의 블록
+
+블록 이름은 모두 달라야 합니다.
 
 ### terrain
 
@@ -63,45 +96,50 @@ std 팩은 `std/world/` 아래에 있습니다. `terrain/landscapes`, `surface/p
 
 - `on`: 지형입니다.
 - `scale`: `small`, `medium`, `large` 가운데 하나입니다.
-- `density`: 대지에서 건물이 덮는 비율입니다. `0.35`는 마당이 남고 `1`은 줄지은 집이 됩니다.
+- `density`: 대지에서 구조물이 덮는 비율입니다. `0.35`는 마당이 남고 `1`은 줄지은 집이 됩니다.
 - `size`, `at`, `frame`: 생략하면 지형 전체를 씁니다.
 
 ### path
 
-길입니다.
+path는 길입니다.
 
-- `rank`: `access`, `local`, `central` 가운데 하나입니다. `small` 구역에는 `central` 길이 없습니다.
-- `from`, `to`: 길이나 광장입니다. 없으면 플래너가 양 끝을 정합니다.
-- `links`: 반드시 이어져야 하는 길이나 광장입니다.
-- `surface`: 팩의 지표입니다.
+- `in`: zone입니다.
+- `rank`: `access`, `local`, `central` 가운데 하나입니다. `small` zone에는 `central` path가 없습니다.
+- `from`, `to`: 같은 zone의 path나 plaza입니다. 없으면 플래너가 양 끝을 정합니다.
+- `links`: 반드시 이어져야 하는 path나 plaza입니다.
+- `surface`: 팩의 surface입니다.
 
 ### plaza
 
 광장입니다. 평평한 마른 땅이 필요합니다.
 
+- `in`: zone입니다.
 - `size`: 너비와 깊이입니다.
 - `at`, `frame`: 원하는 위치입니다.
 - `tolerance`: 땅에 맞추려고 `at`에서 옮길 수 있는 거리입니다.
+- `links`, `surface`: path와 같습니다.
 
 ### place
 
-건물입니다.
+구조물입니다.
 
-- `use`: 구조물 하나, 또는 번갈아 쓸 목록입니다.
+- `in`: zone입니다.
+- `use`: structure 하나, 또는 번갈아 쓸 목록입니다.
 - `count`: 정확한 개수입니다. 다 들어가지 않으면 계획이 실패합니다.
-- `front`: 문이 향할 길이나 광장입니다.
+- `front`: 문이 향할 path나 plaza입니다.
 - `connect`: `nearest`는 바깥문이 필요하고 `none`은 필요 없습니다.
-- `support`: `land`, `shore`, `water` 가운데 하나입니다. `shore` 건물은 일부가 물 위에 섭니다.
+- `support`: `land`, `shore`, `water` 가운데 하나입니다. `shore` 구조물은 일부가 물 위에 섭니다.
 
 문 앞에는 땅이 있어야 합니다. 문 바깥에 바닥이나 계단 한 칸을 두세요.
 
 ### populate
 
-사물과 액터입니다.
+prop과 actor입니다.
 
-- `along`은 길이나 광장을 따라 놓습니다. `spacing`이나 `count`를 씁니다.
-- `in`은 구역 안에 놓습니다. `count`나 `density`를 씁니다.
-- `support`: `land`, `shore`, `water` 가운데 하나입니다.
+- `use`: prop이나 actor입니다.
+- `along`은 path나 plaza를 따라 놓습니다. `spacing`이나 `count`를 씁니다.
+- `in`은 zone 안에 놓습니다. `count`나 `density`를 씁니다.
+- `support`: `land`, `shore`, `water` 가운데 하나입니다. 나는 actor에는 적지 않습니다.
 
 ### preview
 
@@ -112,9 +150,38 @@ std 팩은 `std/world/` 아래에 있습니다. `terrain/landscapes`, `surface/p
   preview map { camera = top; size = (1024, 1024); }
 ```
 
-월드 안의 블록 이름은 모두 달라야 합니다.
+`stage`는 `dawn`, `noon`, `golden_hour`, `night` 가운데 하나입니다.
 
-## 팩의 지형
+## 팩
+
+팩은 정의마다 이름을 붙여 내보내는 모듈입니다.
+참조는 `별칭.이름`으로 적습니다. 팩 안에서도 같습니다.
+
+| 내보내기 | 내용 | 쓰는 곳 |
+| --- | --- | --- |
+| `terrain` | 땅 높이, 바다, landform, 지표 | `terrain.preset` |
+| `surface` | 포장과 땅에 쓰는 블록 배합 | path, plaza, 지형 |
+| `structure` | 복셀 건물 | `place.use` |
+| `prop` | 움직이지 않는 사물: 등, 배, 나무 | `populate.use` |
+| `actor` | 움직이는 것: 사람, 동물, 탈것 | `populate.use` |
+| `look` | 하늘, 해, 안개, 구름, 날씨 | `world.look` |
+| `audio` | 환경음 규칙 | `world.audio` |
+
+팩은 다른 팩의 내보내기를 그대로 다시 내보낼 수 있습니다: `export <kind> <name> = alias.name;`.
+
+std 팩은 `std/world/` 아래에 있습니다.
+
+| 팩 | 내보내기 |
+| --- | --- |
+| `terrain/landscapes` | `green_coast`, `open_plain` |
+| `surface/paths` | `country_lane`, `paved_street`, `stone_quay` |
+| `prop/countryside` | `lantern`, `bench`, `crate`, `barrel`, `sacks`, `boulder`, `flowers`, `tuft`, `oak`, `birch`, `fruit_tree`, `pine`, `spruce` |
+| `actor/folk` | `villager`, `sheep`, `seabirds` |
+| `audio/beds` | `sea_coast` |
+
+## 내 팩 쓰기
+
+### terrain
 
 ```ashfox
   export terrain cove {
@@ -128,8 +195,9 @@ std 팩은 `std/world/` 아래에 있습니다. `terrain/landscapes`, `surface/p
 
 `basin`은 땅을 낮추고 `ridge`는 높입니다. `sea`보다 낮은 땅은 물에 잠깁니다.
 `retain_water = false`는 분지의 물을 빼 냅니다.
+지형이 쓰는 surface는 같은 모듈이 아니라 가져온 모듈에 둡니다.
 
-## 팩의 지표
+### surface
 
 ```ashfox
   export surface boardwalk {
@@ -140,48 +208,73 @@ std 팩은 `std/world/` 아래에 있습니다. `terrain/landscapes`, `surface/p
 ```
 
 `weight`는 가운데의 비율이고 `edge`는 가장자리의 비율입니다.
-지표 이름은 새로 지으세요. `gravel` 같은 이름은 std가 이미 씁니다.
+surface 이름은 새로 지으세요. `gravel` 같은 이름은 std가 이미 씁니다.
+
+### actor
+
+design은 모델에 행동을 줍니다. `resident`는 사람이고 `animal`은 동물입니다.
+
+```ashfox
+  export design raker : resident { model = harbor_pilot; trade = farmer; carry = dusk; }
+  export design gull : animal { model = gull_drone; habitat = shore; herd = 4; dwell = 6; speed = 3; flight_clearance = 4b; }
+```
+
+`flight_clearance`가 있으면 actor가 납니다.
+
+### look과 audio
+
+```ashfox
+  export look sky {
+    preset = light.HarborMist; sun_elevation = 30deg; sun_azimuth = 215deg;
+    clouds { altitude = 150; coverage = 0.3; }
+  }
+  export audio tide {
+    rule wash { preset = surf.SurfBed; near_water = 24m; }
+  }
+```
+
+rule은 적은 조건이 모두 맞는 곳에서 소리를 냅니다.
 
 ## 세 가지 월드
 
 ### std 팩으로 만든 시장 마을
 
-`fantasy_harbor`는 std의 지형, 길, 자연물과 쇼케이스의 항구 건물을 씁니다.
+`fantasy_harbor`는 std의 지형, path, prop, actor와 자기 항구 구조물을 씁니다.
 
 ```ashfox
   plaza market { in = town; size = (15b, 11b); at = (22b, 12b); frame = terrain; tolerance = 6b; surface = paths.stone_quay; links = [quay]; }
   path quay { in = town; rank = central; from = west_end; to = east_end; surface = paths.stone_quay; }
-  place stalls { in = town; use = [harbor.stall_red, harbor.stall_gold]; count = 3; front = market; connect = none; }
   place jetties { in = town; use = harbor.jetty; count = 2; support = shore; connect = none; front = quay; }
   populate skiffs { along = quay; use = harbor.skiff; spacing = 10b; support = water; }
 ```
 
-### 자체 팩을 가진 기지
+### 자체 팩을 가진 염전
 
-`beacon_cove`에는 붉은 바위, 판금 길, 불 켜진 탑이 있습니다.
+`beacon_cove`는 만에서 소금물을 퍼 올려 길가의 염전에서 말립니다.
 
 ```ashfox
-  plaza lookout { in = station; size = (7b, 7b); at = (44b, 2b); frame = terrain; tolerance = 8b; surface = colony.deck; }
-  place beacon { in = station; use = colony.beacon; count = 1; front = lookout; connect = none; }
+  path pan_road { in = station; rank = local; from = yard; to = pan_end; surface = colony.track; }
+  place pans { in = station; use = [colony.brine_pan, colony.salt_pan]; count = 3; front = pan_road; connect = none; }
+  place pump { in = station; use = colony.pump; count = 1; front = quay; support = shore; connect = none; }
 ```
 
-### std를 전혀 쓰지 않는 보급소
+### std 팩을 쓰지 않는 얼음 보급소
 
-`frost_depot`은 텍스처, 지표, 블록, 건물, 관리인이 모두 자기 것입니다.
-std는 언어의 일부가 아니라 팩 모음이라는 뜻입니다.
+`frost_depot`은 텍스처, surface, 블록, 구조물, 관리인이 모두 자기 것입니다.
+std는 언어의 일부가 아니라 팩 모음입니다.
 
 ```ashfox
-  path boardwalk { in = camp; rank = local; from = landing; to = yard; surface = ground.boardwalk; }
-  place huts { in = camp; use = depot.hut; count = 3; front = boardwalk; }
+  path haul_road { in = camp; rank = local; from = yard; to = pad; surface = ground.scree; }
+  place sledges { in = camp; use = depot.sledge; count = 3; front = haul_road; connect = none; }
 ```
 
 ## 계획이 실패할 때
 
-건물은 몰래 빠지지 않습니다. 어느 블록이 들어가지 않는지 메시지가 알려 줍니다.
+구조물은 몰래 빠지지 않습니다. 어느 블록이 들어가지 않는지 메시지가 알려 줍니다.
 
 | 메시지 | 해 볼 것 |
 | --- | --- |
-| `plaza_unfit` | 광장을 더 평평한 곳으로 옮기거나 `tolerance`를 늘립니다. |
-| `unsatisfied_lot` | `count`를 줄이거나 `front`를 없애거나 구역을 넓힙니다. |
+| `plaza_unfit` | plaza를 더 평평한 곳으로 옮기거나 `tolerance`를 늘립니다. |
+| `unsatisfied_lot` | `count`를 줄이거나 `front`를 빼거나 zone을 넓힙니다. |
 | `world.no-room` | 해당 populate의 `count`를 줄입니다. |
 | `world.no-front-port` | 구조물에 문을 두고 그 앞에 땅을 만듭니다. |

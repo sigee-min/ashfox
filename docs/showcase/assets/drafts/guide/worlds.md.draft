@@ -3,16 +3,20 @@
 
 A world says what you want. The planner decides where each thing goes.
 
-You write a terrain, a few zones, streets, squares, buildings and things. You give a seed.
+You write a terrain, zones, paths, plazas, structures and things. You give a seed.
 The same source and seed always give the same world.
 
-## The smallest world
+## Your first world
+
+You need three files. Copy them as they are.
+
+`assets/worlds/hamlet.ashfox` is the world.
 
 ```ashfox
 ashfox 1
 world hamlet {
   import "std/world/terrain/landscapes" as land;
-  import "./kit.ashfox" as kit;
+  import "../module/kit.ashfox" as kit;
   seed = 7;
   block = 1m;
 
@@ -20,38 +24,67 @@ world hamlet {
   zone core { on = ground; scale = small; density = 0.6; }
   path spine { in = core; rank = local; }
   place homes { in = core; use = kit.house; count = 6; front = spine; }
+
+  preview map { camera = top; size = (1024, 1024); }
 }
 ```
 
-Save a world as `assets/worlds/<name>.ashfox`.
+`assets/module/kit.ashfox` is a pack. A world can only use what a pack exports.
+
+```ashfox
+ashfox 1
+module kit {
+  export structure house = "../structures/house.ashfox";
+}
+```
+
+`assets/structures/house.ashfox` is the house.
+
+```ashfox
+ashfox 1
+structure house {
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/shapes" as shapes;
+  size = (7b, 6b, 7b);
+  palette {
+    wood = solids.block_oak_planks;
+    tile = solids.block_bricks;
+    stone = solids.block_cobblestone;
+    door = shapes.block_oak_door(facing = south, half = lower, hinge = left, open = false);
+  }
+  floor ground {
+    at = 0b; height = 4b;
+    room hall { from = (1b, 1b); size = (5b, 4b); floor = stone; wall = wood; ceiling = wood; }
+    facade hall.south {
+      door { at = center; size = (1b, 2b); block = door; hinge = left; }
+    }
+  }
+  box { from = (2b, 0b, 5b); to = (4b, 0b, 6b); block = stone; }
+  box { from = (0b, 4b, 0b); to = (6b, 4b, 5b); block = tile; }
+  box { from = (1b, 5b, 1b); to = (5b, 5b, 4b); block = tile; }
+}
+```
+
+Draw the map:
+
+<!-- Run this command once the CLI reads the new worlds (switch commit). -->
+
+```sh
+npx --no-install ashfox render assets/worlds/hamlet.ashfox --view map --output map.png
+```
+
+You see a path with six houses on a green plain.
+Now change `count`, `density` or `seed` and draw again.
 
 ## Units
 
 - `b` is a block. `m` is a metre. `block = 1m;` sets the size of a block.
 - `x` points east. `z` points south. `(0, 0)` is the middle of the terrain.
-- A position needs `at` and `frame` together.
-
-## Imports and packs
-
-A world only names things from packs. A pack is a module that exports them.
-
-| Export | What it is | Used by |
-| --- | --- | --- |
-| `terrain` | ground height, sea, hills and ground surfaces | `terrain.preset` |
-| `surface` | a mix of blocks for paving or ground | paths, plazas, terrain |
-| `structure` | a voxel building | `place.use` |
-| `prop` | a thing: a lamp, a boat, a tree | `populate.use` |
-| `actor` | a person, an animal or a vehicle | `populate.use` |
-| `look` | sky, sun, fog, clouds and weather | `world.look` |
-| `audio` | ambient sound rules | `world.audio` |
-
-Write a reference as `alias.name`. This holds inside a pack too.
-A terrain names its surfaces from an imported module, not from its own module.
-
-Std packs live under `std/world/`: `terrain/landscapes`, `surface/paths`, `prop/countryside`,
-`prop/city`, `actor/folk`, `look/skies` and `audio/beds`.
+- Write `at` and `frame` together. `frame = terrain` measures from the middle of the terrain.
 
 ## Blocks of a world
+
+Every block needs its own name.
 
 ### terrain
 
@@ -63,15 +96,16 @@ A part of the terrain that is built on.
 
 - `on`: the terrain.
 - `scale`: `small`, `medium` or `large`.
-- `density`: how much of a lot the building covers. `0.35` leaves a garden. `1` gives row houses.
+- `density`: the share of a lot that the structure covers. `0.35` leaves a garden. `1` gives row houses.
 - `size`, `at`, `frame`: leave them out to cover the whole terrain.
 
 ### path
 
-A street.
+A path is a street.
 
-- `rank`: `access`, `local` or `central`. A `small` zone has no `central` street.
-- `from`, `to`: a path or plaza. Without them the planner chooses the ends.
+- `in`: the zone.
+- `rank`: `access`, `local` or `central`. A `small` zone has no `central` path.
+- `from`, `to`: a path or plaza of the zone. Without them the planner chooses the ends.
 - `links`: paths or plazas that must connect.
 - `surface`: a surface from a pack.
 
@@ -79,29 +113,33 @@ A street.
 
 A square. It needs level dry ground.
 
+- `in`: the zone.
 - `size`: width and depth.
 - `at`, `frame`: where it should be.
 - `tolerance`: how far it may move from `at` to fit the ground.
+- `links`, `surface`: as for a path.
 
 ### place
 
-Buildings.
+Structures.
 
+- `in`: the zone.
 - `use`: one structure, or a list that takes turns.
 - `count`: an exact number. The plan fails if they do not all fit.
 - `front`: the path or plaza the doors face.
 - `connect`: `nearest` needs an outside door. `none` needs no door.
-- `support`: `land`, `shore` or `water`. A `shore` building stands partly over water.
+- `support`: `land`, `shore` or `water`. A `shore` structure stands partly over water.
 
-A door needs ground before it. Give the structure a floor or a step outside the door.
+A door needs ground in front of it. Give the structure a floor or a step outside the door.
 
 ### populate
 
-Things and actors.
+Props and actors.
 
+- `use`: a prop or an actor.
 - `along` a path or plaza, with `spacing` or `count`.
 - `in` a zone, with `count` or `density`.
-- `support`: `land`, `shore` or `water`.
+- `support`: `land`, `shore` or `water`. Leave it out for a flying actor.
 
 ### preview
 
@@ -112,9 +150,38 @@ A named view for pictures. It does not change the world.
   preview map { camera = top; size = (1024, 1024); }
 ```
 
-Every block in a world needs its own name.
+`stage` is `dawn`, `noon`, `golden_hour` or `night`.
 
-## Terrain in a pack
+## Packs
+
+A pack is a module with one named export per definition.
+Write a reference as `alias.name`. This holds inside a pack too.
+
+| Export | What it is | Used by |
+| --- | --- | --- |
+| `terrain` | ground height, sea, landforms and ground surfaces | `terrain.preset` |
+| `surface` | a mix of blocks for paving or ground | paths, plazas, terrain |
+| `structure` | a voxel building | `place.use` |
+| `prop` | a still object: a lamp, a boat, a tree | `populate.use` |
+| `actor` | a moving thing: a person, an animal, a vehicle | `populate.use` |
+| `look` | sky, sun, fog, clouds and weather | `world.look` |
+| `audio` | ambient sound rules | `world.audio` |
+
+A pack can pass on an export of another pack: `export <kind> <name> = alias.name;`.
+
+The std packs are under `std/world/`.
+
+| Pack | Exports |
+| --- | --- |
+| `terrain/landscapes` | `green_coast`, `open_plain` |
+| `surface/paths` | `country_lane`, `paved_street`, `stone_quay` |
+| `prop/countryside` | `lantern`, `bench`, `crate`, `barrel`, `sacks`, `boulder`, `flowers`, `tuft`, `oak`, `birch`, `fruit_tree`, `pine`, `spruce` |
+| `actor/folk` | `villager`, `sheep`, `seabirds` |
+| `audio/beds` | `sea_coast` |
+
+## Write your own pack
+
+### terrain
 
 ```ashfox
   export terrain cove {
@@ -128,8 +195,9 @@ Every block in a world needs its own name.
 
 A `basin` lowers the ground. A `ridge` raises it. Ground below `sea` is under water.
 `retain_water = false` lets a basin drain.
+A terrain takes its surfaces from an imported module, not from its own module.
 
-## Surfaces in a pack
+### surface
 
 ```ashfox
   export surface boardwalk {
@@ -140,48 +208,73 @@ A `basin` lowers the ground. A `ridge` raises it. Ground below `sea` is under wa
 ```
 
 `weight` is the share in the middle. `edge` is the share at the border.
-Give your surfaces names of your own. A name such as `gravel` is already taken by std.
+Give your surfaces names of your own. std already uses some names, such as `gravel`.
+
+### actor
+
+A design gives a model its behavior. `resident` is a person, `animal` is an animal.
+
+```ashfox
+  export design raker : resident { model = harbor_pilot; trade = farmer; carry = dusk; }
+  export design gull : animal { model = gull_drone; habitat = shore; herd = 4; dwell = 6; speed = 3; flight_clearance = 4b; }
+```
+
+`flight_clearance` makes the actor fly.
+
+### look and audio
+
+```ashfox
+  export look sky {
+    preset = light.HarborMist; sun_elevation = 30deg; sun_azimuth = 215deg;
+    clouds { altitude = 150; coverage = 0.3; }
+  }
+  export audio tide {
+    rule wash { preset = surf.SurfBed; near_water = 24m; }
+  }
+```
+
+A rule plays where all of its conditions hold.
 
 ## Three worlds
 
 ### A market town from std packs
 
-`fantasy_harbor` uses std terrain, streets and nature, and the harbor buildings of the showcase.
+`fantasy_harbor` uses std terrain, paths, props and actors, and its own harbor structures.
 
 ```ashfox
   plaza market { in = town; size = (15b, 11b); at = (22b, 12b); frame = terrain; tolerance = 6b; surface = paths.stone_quay; links = [quay]; }
   path quay { in = town; rank = central; from = west_end; to = east_end; surface = paths.stone_quay; }
-  place stalls { in = town; use = [harbor.stall_red, harbor.stall_gold]; count = 3; front = market; connect = none; }
   place jetties { in = town; use = harbor.jetty; count = 2; support = shore; connect = none; front = quay; }
   populate skiffs { along = quay; use = harbor.skiff; spacing = 10b; support = water; }
 ```
 
-### A station with its own pack
+### A salt works with its own pack
 
-`beacon_cove` has red rock, plated paths and a lit tower.
+`beacon_cove` pumps brine from the cove and dries it in pans beside a road.
 
 ```ashfox
-  plaza lookout { in = station; size = (7b, 7b); at = (44b, 2b); frame = terrain; tolerance = 8b; surface = colony.deck; }
-  place beacon { in = station; use = colony.beacon; count = 1; front = lookout; connect = none; }
+  path pan_road { in = station; rank = local; from = yard; to = pan_end; surface = colony.track; }
+  place pans { in = station; use = [colony.brine_pan, colony.salt_pan]; count = 3; front = pan_road; connect = none; }
+  place pump { in = station; use = colony.pump; count = 1; front = quay; support = shore; connect = none; }
 ```
 
-### A depot that shares nothing with std
+### An ice depot that shares no pack with std
 
-`frost_depot` has its own textures, surfaces, blocks, buildings and keeper.
-It shows that std is a set of packs, not a part of the language.
+`frost_depot` has its own textures, surfaces, blocks, structures and keeper.
+std is a set of packs, not a part of the language.
 
 ```ashfox
-  path boardwalk { in = camp; rank = local; from = landing; to = yard; surface = ground.boardwalk; }
-  place huts { in = camp; use = depot.hut; count = 3; front = boardwalk; }
+  path haul_road { in = camp; rank = local; from = yard; to = pad; surface = ground.scree; }
+  place sledges { in = camp; use = depot.sledge; count = 3; front = haul_road; connect = none; }
 ```
 
 ## When a plan fails
 
-Buildings are never dropped. The message names the block that does not fit.
+Structures are never dropped. The message names the block that does not fit.
 
 | Message | Try |
 | --- | --- |
 | `plaza_unfit` | Move the plaza to flatter ground, or raise `tolerance`. |
-| `unsatisfied_lot` | Lower `count`, free the `front`, or make the zone larger. |
+| `unsatisfied_lot` | Lower `count`, leave out `front`, or make the zone larger. |
 | `world.no-room` | Lower the `count` of the populate block. |
-| `world.no-front-port` | Give the structure a door with ground before it. |
+| `world.no-front-port` | Give the structure a door with ground in front of it. |
