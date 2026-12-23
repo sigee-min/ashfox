@@ -83,13 +83,8 @@ const followForward = (
 ): FoundExport | null => {
   const ref = exp.ref!;
   const dot = ref.indexOf('.');
-  if (dot <= 0 || dot >= ref.length - 1) {
-    const msg = `Forward reference "${ref}" in "${mod.path}" is not in alias.name form.`;
-    fail('world.pack-missing-export', msg, span, 'Use alias.name, for example "kit.unit".');
-    return null;
-  }
-  const alias = ref.slice(0, dot);
-  const targetPath = mod.imports?.[alias];
+  const alias = ref.slice(0, Math.max(dot, 0));
+  const targetPath = dot < 0 ? mod.path : mod.imports?.[alias];
   if (!targetPath) {
     const msg = `Pack "${mod.path}" has no import alias "${alias}" for "${ref}".`;
     fail('world.pack-missing', msg, span, `Add an import for "${alias}" in "${mod.path}".`);

@@ -15,21 +15,22 @@ module ${id} {
   import "std/core/ambience/presets" as beds;
   export terrain surface {
     base = 8m; relief = 6m; sea = 4m; top = flora.moss; soil_depth = 2m; shore_width = 3b;
-    rock = ground.AlpineRockSurface; rock_slope = 1; shore = ground.BeachSandSurface;
+    rock = ground.AlpineRockSurface; rock_slope = 1; bed = lawn; shore = ground.BeachSandSurface;
     landform cove { kind = basin; at = (0m, 0m); radius = 60m; delta = 8m; retain_water = false; } }
   export surface paving {
     layer dirt { block = solids.block_dirt; weight = 6; edge = 2; }
     layer grass { block = solids.block_grass_block; weight = 1; edge = 6; }
     layer stones { block = solids.block_gravel; weight = 2; edge = 1; }
   }
-  export surface paved { layer stone { block = solids.block_stone_bricks; weight = 1; } }
-  export surface boards { patch = 5b; layer sand { block = solids.block_sand; weight = 4; }
+  export surface paved { layer stone { block = solids.block_stone_bricks; weight = 1; } decoration { use = light; density = 0.1; } }
+  export design grit : block { form = full; surface = sand; } export surface o = o;
+  export surface boards { patch = 5b; layer sand { block = grit; weight = 4; }
     layer planks { block = solids.block_oak_planks; weight = 2; edge = 0; } }
   export surface metal { layer plate { block = solids.block_iron_block; weight = 1; edge = 0.5; } }
   export surface lawn { layer turf { block = solids.block_grass_block; weight = 1; }
     decoration { use = flora.tuft; density = 0.15; } }
   export structure unit = "./house.ashfox"; export structure annex = "./house.ashfox";
-  export prop light = "./gull.ashfox"; export prop prop = "./gull.ashfox";
+  export prop light = "./gull.ashfox"; export prop prop = light;
   export design flyer : animal {
     model = gull; habitat = dock; herd = 3; dwell = 2; speed = 1; flight_clearance = 4b; }
   export look look { preset = sunlit_voxel; }  export audio audio { rule shore { preset = beds.OceanSurf;
@@ -56,8 +57,12 @@ const load = (path: string, source: string) =>
   wi.readWorldPack(source, path, { read: (file) => files.get(file)?.source, solveStructure });
 const pack = (path: string, source: string) => load(path, source).pack!.module;
 const changed = (from: string, to: string) => pack('kit.ashfox', kit('s').replace(from, to));
-const forward = (path: string, to: string) =>
-  pack(path, `ashfox 1 module m { import "${to}" as f; export structure unit = f.unit; }`);
+const forward = (path: string, to: string, body = 'export structure unit = f.unit;') =>
+  pack(path, `ashfox 1 module m { import "${to}" as f; ${body} }`);
+const ALL =
+  'surface:terrain paving:surface unit:structure prop:prop flyer:actor look:look audio:audio';
+const relay = (path: string, as: string, to = './kit.ashfox') =>
+  forward(path, to, ALL.replace(/(\w+):(\w+)/g, `export $2 ${as}$1 = f.$1;`));
 const PACK_BAD: [string, string, string][] = [
   ['export prop light', 'export gadget light', 'world.unknown-kind'],
   ['export prop prop', 'export prop light', 'world.pack-ambiguous-export'],
@@ -66,7 +71,8 @@ const PACK_BAD: [string, string, string][] = [
   ['patch = 5b', 'patch = 65b', 'world.out-of-range'],
   ['= 4b', '= 4s', 'world.invalid-flight-clearance'],
   ['= 4b', '= 0m', 'world.invalid-flight-clearance'],
-  ['solids.block_dirt;', 'dirt;', 'world.unknown-pack'],
+  ['= flora.moss', '= surface', 'world.wrong-export-kind'],
+  ['= flora.moss', '= o', 'world.pack-cyclic-export'],
   ['solids.block_dirt;', 'solids.block_nothing;', 'world.pack-missing-export'],
   ['solids.block_dirt;', 'shapes.block_oak_stairs;', 'world.wrong-export-kind'],
   ['export surface paved', 'export surface bare {} export surface paved', 'world.empty-surface'],
@@ -97,7 +103,7 @@ const PLACED_BAD: [string, string, string][] = [
   ['target = (0m, 10m, 0m);', 'target = (48m, 30m, 60m);', 'world.view-without-direction'],
   ['target = (0m, 10m, 0m);', '', 'declaration.contract'],
 ];
-const B = `ashfox 1\nworld w { import "./kit.ashfox" as k; import "./alt.ashfox" as a; seed = 1; block = 1m;\n look = k.look; audio = k.audio;\n terrain g { preset = k.surface; size = (128m, 128m); datum = 0m; at = (0m, 0m, 0m); frame = world; } terrain g2 { preset = k.surface; size = (128m, 128m); }\n zone z { on = g; scale = medium; density = 0.5; size = (64m, 64m); at = (0b, 0b); frame = terrain; } zone z2 { on = g; scale = medium; density = 0.5; }\n plaza q { in = z; size = (16b, 16b); at = (0b, 0b); frame = zone; tolerance = 6b; links = [p]; surface = k.paving; } plaza q2 { in = z; size = (16b, 16b); }\n path p { in = z; rank = local; from = q; to = q; links = [q]; surface = k.paving; } path p2 { in = z; rank = local; }\n preview v { camera = front; at = (48m, 30m, 60m); target = (0b, 10b, 0b); size = (640, 360); stage = noon; weather = rain; rain = 0.5; wetness = 0.5; camera { fov = 60; ev_compensation = -1; } }\n place h { in = z; use = k.unit; count = 2; front = p; connect = nearest; support = land; }\n populate d { along = p; use = k.prop; spacing = 8b; support = land; } populate d2 { in = z; use = k.prop; density = 0.2; } populate d3 { in = z; use = k.prop; count = 4; } }`;
+const B = `ashfox 1\nworld w { import "./kit.ashfox" as k; import "./alt.ashfox" as a; seed = 1; block = 1m;\n look = k.look; audio = k.audio;\n terrain g { preset = k.surface; size = (128m, 128m); datum = 0m; at = (0m, 0m, 0m); frame = world; } terrain g2 { preset = k.surface; size = (128m, 128m); }\n zone z { on = g; scale = medium; density = 0.5; size = (64m, 64m); at = (0b, 0b); frame = terrain; } zone z2 { on = g; scale = medium; density = 0.5; }\n plaza q { in = z; size = (16b, 16b); at = (0b, 0b); frame = zone; tolerance = 6b; links = [p]; surface = k.paving; } plaza q2 { in = z; size = (16b, 16b); }\n path p { in = z; rank = local; from = q; to = q; links = [q]; surface = k.paving; } path p2 { in = z; rank = local; }\n preview v { camera = front; at = (48m, 30m, 60m); target = (0b, 10b, 0b); size = (640, 360); stage = noon; weather = rain; rain = 0.5; wetness = 0.5; camera { fov = 60; ev_compensation = -1; } }\n place h { in = z; use = k.unit; count = 2; front = p; connect = nearest; support = land; }\n populate d { along = p; use = k.prop; spacing = 8b; support = land; } populate d2 { in = z; use = k.prop; density = 0.2; } populate d3 { in = z; use = k.flyer; count = 4; } }`;
 const LK = new Set('symbol on in front along from to'.split(' '));
 const DK = new Set('span fieldSpans name alias packPath id'.split(' '));
 const go = (src: string, ps: readonly wi.WorldPackModule[], path = 't.ashfox') => {
@@ -143,7 +149,7 @@ const run = async (): Promise<void> => {
   assert.deepEqual(mixes, [natural, '3 stone:1/1', '5 sand:4/4,planks:2/0', '3 plate:1/0.5']);
   const { surface, lawn } = content as Record<string, { ground?: wi.WorldGround; decoration?: {} }>;
   const roles = Object.values(surface!.ground!).map((ref) => ref.name.replace('Surface', ''));
-  assert.equal(roles.join(), 'Moss,Moss,AlpineRock,BeachSand,Moss');
+  assert.equal(roles.join(), 'Moss,Moss,AlpineRock,BeachSand,lawn');
   const retained = [kit('s'), kit('s').replace('retain_water = false;', '')].map((text) => {
     const entry = load('kit.ashfox', text).pack!.content.surface;
     return (entry as { preset: wi.WorldTerrainPreset }).preset.landforms[0]!.retainWater;
@@ -156,6 +162,10 @@ const run = async (): Promise<void> => {
   const [bed] = (content.audio as Extract<wi.WorldPackContent, { kind: 'audio' }>).rules;
   const heard = 'shore OceanSurf 12 -2 30 dusk,night outside';
   assert.equal(Object.values({ ...bed!, preset: bed!.preset.name }).join(' '), heard);
+  const hops = [P, relay('mid.ashfox', ''), relay('alt.ashfox', 'm_', './mid.ashfox')];
+  const drop = (k: string, v: unknown) => (/^(alias|span|fieldSpans)$/.test(k) ? 0 : v);
+  const refs = (src: string) => JSON.stringify(go(src, hops).intent, drop);
+  assert.equal(refs(B.replace(/= k\./g, '= a.m_')), refs(B));
   const moored = go(S.replace('spacing = 12b', 'count = 6; support = water'), [P]).intent!;
   assert.equal(`${moored.populates[0]!.count} ${moored.populates[0]!.support}`, '6 water');
   assert.equal(wi.worldGeometrySource(S), S.replace(/\n +preview .*/g, ''));

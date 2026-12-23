@@ -142,7 +142,7 @@ export const WORLD_PACK_TABLE = deepFreeze({
     block: {
       valueKind: 'ref',
       required: true,
-      help: 'A surface, or a form = full block, of an imported module.',
+      help: 'A surface, or a form = full block.',
     },
     weight: {
       valueKind: 'number',
@@ -192,7 +192,7 @@ export const WORLD_PACK_TABLE = deepFreeze({
     preset: {
       valueKind: 'ref',
       required: true,
-      help: 'A design : ambience_preset of an imported module.',
+      help: 'A design : ambience_preset.',
     },
     near_water: fact(0, 256, 'Only within this distance of water.'),
     above: fact(-1024, 1024, 'Only at this height above sea level or higher.'),
@@ -258,6 +258,7 @@ export const formatWorldPackCard = (): string[] => [
   'ashfox 1 world packs',
   'A pack is one module with one named export per definition.',
   'Any kind can also forward another pack: export <kind> <name> = alias.name;',
+  'In a pack, alias.name is of an import and a bare name is of the same module: top = meadow;',
   ...Object.entries(WORLD_PACK_KINDS).flatMap(([kind, rule]) => [
     '',
     `${kind} — ${rule.help}`,

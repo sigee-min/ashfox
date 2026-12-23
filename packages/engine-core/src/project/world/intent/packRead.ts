@@ -341,13 +341,14 @@ const importsOf = (path: string, { block }: AshfoxTopDecl): Record<string, strin
     }),
   );
 
-/** Opens the module that an `alias.name` of an import points at. */
+/** Opens the module of a written name: `alias.name` is an import's, a bare name is this one's. */
 const openRef = <G extends WorldSolvedStructure>(
   state: ReadState<G>,
   { parts, span }: ParsedWorldRef,
 ) => {
   const written = parts.join('.');
-  const path = parts.length === 2 ? state.imports[parts[0]!] : undefined;
+  const path =
+    parts.length === 1 ? state.path : parts.length === 2 ? state.imports[parts[0]!] : undefined;
   if (path === undefined) {
     const msg = `"${written}" is not written as alias.name of an import.`;
     state.fail('world.unknown-pack', msg, span, 'Add import "./other.ashfox" as other;.');
@@ -360,10 +361,10 @@ const openRef = <G extends WorldSolvedStructure>(
     return null;
   }
   const opened = parseModule(source, path, state.diags, createDiagSink(path, state.diags));
-  return opened && { ...opened, path, name: parts[1]!, written };
+  return opened && { ...opened, path, name: parts[parts.length - 1]!, written };
 };
 
-/** A layer names a surface or a full-cube block design of an imported module. */
+/** A layer names a surface or a full-cube block design. */
 const readBlockRef = <G extends WorldSolvedStructure>(
   state: ReadState<G>,
   ref: ParsedWorldRef,
@@ -434,7 +435,7 @@ const designKind = (schema: string): WorldPackKind | undefined =>
     WORLD_PACK_KINDS[kind].designs?.includes(schema),
   );
 
-/** The export of one of `kinds` that `alias.name` names, followed through forwarded exports. */
+/** The export of one of `kinds` that a written name names, followed through forwarded exports. */
 const followExport = <G extends WorldSolvedStructure>(
   state: ReadState<G>,
   ref: ParsedWorldRef,
@@ -684,7 +685,7 @@ export const readWorldPack = <G extends WorldSolvedStructure>(
   const state: ReadState<G> = {
     path,
     module: top.name,
-    host,
+    host: { ...host, read: (file) => (file === path ? source : host.read(file)) },
     imports: importsOf(path, top),
     specifiers: [],
     exports: [],

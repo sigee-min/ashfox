@@ -76,7 +76,7 @@ export interface WorldPackExport {
   readonly kind: WorldPackKind;
   readonly name: string;
   readonly id: string;
-  /** `alias.name` of another pack's export that this one forwards. */
+  /** The export that this one forwards, as written: `alias.name`, or a bare name of this pack. */
   readonly ref?: string;
   readonly ports?: readonly WorldExteriorPort[];
   /** Written only on a flying actor; the resolver converts it with the world's block size. */
@@ -210,6 +210,7 @@ export interface WorldPack<G extends WorldSolvedStructure = WorldSolvedStructure
 
 export interface WorldResolvedRef {
   readonly kind: WorldPackKind;
+  /** As written; `name` and `packPath` are those of the export that defines the content. */
   readonly alias: string;
   readonly name: string;
   readonly packPath: string;

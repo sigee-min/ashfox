@@ -194,7 +194,8 @@ const readPack = (
     return undefined;
   }
   const { kind, id, ports, flightClearance, thresholds } = found.exp;
-  const ref = { kind, alias, name, packPath: found.ownerPath, id, ...(ports ? { ports } : {}) };
+  const owner = { name: found.exp.name, packPath: found.ownerPath };
+  const ref = { kind, alias, ...owner, id, ...(ports ? { ports } : {}) };
   if (thresholds) {
     const read = readThresholds(ctx, thresholds, `${alias}.${name}`, value.span);
     return read && { ...ref, thresholds: read };
