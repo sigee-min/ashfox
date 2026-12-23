@@ -404,7 +404,9 @@ The prop needs a model file, and it must fit into one cell without a crown.
   plaza market { in = town; size = (15b, 11b); at = (22b, 12b); frame = terrain; tolerance = 6b; surface = paths.stone_quay; links = [quay]; }
   path quay { in = town; rank = central; from = west_end; to = east_end; surface = paths.stone_quay; }
   populate piers { along = quay; use = harbor.jetty; count = 1; support = shore; }
-  populate skiffs { along = quay; use = harbor.skiff; spacing = 8b; support = water; }
+  populate skiffs { along = quay; use = harbor.skiff; spacing = 11b; support = water; }
+  zone wharf { on = ground; scale = small; density = 0.4; size = (11b, 13b); at = (-2b, 34b); frame = terrain; }
+  populate wharf_skiff { in = wharf; use = harbor.skiff; count = 1; support = water; }
 ```
 
 ### A salt works with its own pack

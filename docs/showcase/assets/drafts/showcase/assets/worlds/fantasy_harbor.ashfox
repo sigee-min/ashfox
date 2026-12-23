@@ -44,7 +44,7 @@ world fantasy_harbor {
   populate market_crates { along = market; use = country.crate; spacing = 7b; }
   populate market_sacks { along = market; use = country.sacks; spacing = 7b; }
   populate benches { along = market; use = country.bench; spacing = 9b; }
-  populate skiffs { along = quay; use = harbor.skiff; spacing = 8b; support = water; }
+  populate skiffs { along = quay; use = harbor.skiff; spacing = 11b; support = water; }
   populate crates { in = town; use = country.crate; count = 10; support = shore; }
   populate barrels { in = town; use = country.barrel; count = 10; }
   populate sacks { in = town; use = country.sacks; count = 6; }
@@ -57,7 +57,9 @@ world fantasy_harbor {
   populate patrols { in = town; use = harbor.patrol; count = 3; }
   populate gulls { in = town; use = folk.seabirds; count = 8; }
 
-  // Small boats lie along the quay; the brig is at anchor in the bay.
+  // Small boats lie along the quay and one beside the pier; the brig is at anchor in the bay.
+  zone wharf { on = ground; scale = small; density = 0.4; size = (11b, 13b); at = (-2b, 34b); frame = terrain; }
+  populate wharf_skiff { in = wharf; use = harbor.skiff; count = 1; support = water; }
   zone bay { on = ground; scale = small; density = 0.4; size = (32b, 16b); at = (-16b, 60b); frame = terrain; }
   populate brigs { in = bay; use = harbor.brig; count = 1; support = water; }
 
