@@ -34,6 +34,8 @@ export interface RegionalDrawDeps {
     root: THREE.Object3D,
     meshes: readonly THREE.Mesh[],
   ) => (() => void) | void;
+  /** Gives leaves their sway, light through them and cut-out shadows. */
+  readonly bindFlora: (holder: THREE.Object3D, meshes: readonly THREE.Mesh[]) => void;
   /** Starts the programs of a new instance set, so no level waits for its first draw. */
   readonly compile: (holder: THREE.Object3D) => void;
 }
@@ -333,6 +335,7 @@ export const createRegionalDraw = (
     });
     bindWorldRootPom(set.holder, deps.root, deps.pomOptions(), set.meshes);
     set.meshes.forEach((mesh, at) => (model.parts[at]!.material = mesh.material as THREE.Material));
+    deps.bindFlora(set.holder, set.meshes);
     // Atmosphere patches the window materials after the lighting has cloned them.
     set.releaseWindows = deps.bindWindows(set.holder, set.meshes);
     lit(deps, set.holder, set.meshes);

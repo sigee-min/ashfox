@@ -33,7 +33,7 @@ import { createPhase2FrameController } from './temporalCamera/frameBindings';
 import type { Phase2AreaLightInput, Phase2ProducerBundle } from './temporalCamera/frame/contracts';
 import type { createWorldAmbience } from './worldAmbience';
 import { createAshfoxWorldAtmosphere } from './worldAtmo';
-import { releaseFloraDepthMaterials } from './worldFlora';
+import { bindChunkFloraMeshes, releaseFloraDepthMaterials } from './worldFlora';
 import { resolveCameraWorldPosition, WorldFrameClock } from './worldFrame';
 import { applyWorldLens, readWorldQuality, setWorldCamera } from './worldIntent';
 import { createWorldLighting } from './worldLights';
@@ -232,6 +232,8 @@ export async function loadRegionalWorld(
       atmosphere: () => atmosphere,
       pomOptions: () => ({ quality, sunElevation }),
       bindWindows: lighting.bindWindows,
+      bindFlora: (holder, meshes) =>
+        bindChunkFloraMeshes(holder, clock, floraClones, floraSun, floraEnvironment, meshes),
       compile,
     },
     header,
@@ -322,6 +324,15 @@ export async function loadRegionalWorld(
     syncWorldRayState(producers, world, lighting, water.meshes, areaLights, atmosphere);
 
   const sun = new THREE.Vector3(0.45, 0.78, -0.42).normalize();
+  const floraSun = { value: sun };
+  const floraClones = new Map<THREE.Material, THREE.Material>();
+  const floraEnvironment = {
+    get windSpeed() {
+      return profile?.windSpeed ?? 0;
+    },
+    sunColor: { value: new THREE.Color(1, 1, 1) },
+    alphaToCoverage: false,
+  };
   const syncWaterAtmo = (wetOnly = false): void => {
     const wet = wetness.getState();
     water.syncWetness(wet.rainIntensity, wet.surfaceWetness, wetness.getRippleTime());
@@ -329,6 +340,7 @@ export async function loadRegionalWorld(
     if (wetOnly || !atmosphere) return;
     sun.copy(atmosphere.getSunDirection());
     sunElevation.value = activeTime === 'night' ? 0 : sun.y;
+    floraEnvironment.sunColor.value.copy(atmosphere.getSunColor());
     water.syncEnv(atmosphere.getWaterEnv());
   };
   const actors = createRegionalActors(
@@ -699,6 +711,7 @@ export async function loadRegionalWorld(
       dynamicEntities.clear();
       atmosphere?.dispose();
       atmosphere = undefined;
+      for (const clone of floraClones.values()) clone.dispose();
       releaseFloraDepthMaterials(clock);
       root.removeFromParent();
     },
