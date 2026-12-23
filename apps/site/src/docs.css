@@ -1,11 +1,16 @@
-/* Obsidian 3-Column Documentation Portal (/docs/ & /ko/docs/) */
+/* Docs: navigation, article, and the sections of the page. */
+/* Long pages jump: while a page glides, the browser drops a click on another section. */
+html:has(.docs-shell) {
+  scroll-behavior: auto;
+}
+
 .docs-shell {
   max-width: var(--page-width);
   margin: 0 auto;
   padding: 36px var(--gutter) 96px;
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr) 216px;
-  gap: 48px;
+  grid-template-columns: 232px minmax(0, 1fr) 208px;
+  gap: 40px;
   align-items: start;
 }
 
@@ -15,6 +20,7 @@
   top: calc(var(--header-height) + 28px);
   max-height: calc(100vh - var(--header-height) - 56px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--ink3) transparent;
 }
@@ -48,7 +54,7 @@
   margin-bottom: 24px;
 }
 
-.docs-nav h2 {
+.docs-nav p {
   margin: 0 0 8px 12px;
   font-size: var(--type-ui);
   font-weight: 700;
@@ -78,20 +84,42 @@
 .docs-mobile-nav,
 .doc-mobile-toc {
   display: none;
-  margin-bottom: 18px;
   border: 1px solid var(--ink3);
   background: var(--raised);
-  padding: 0 14px;
 }
 
 .docs-mobile-nav summary,
 .doc-mobile-toc summary {
-  padding: 10px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: var(--type-ui);
+  font-weight: 640;
+  cursor: pointer;
+}
+
+.docs-mobile-nav summary::-webkit-details-marker,
+.doc-mobile-toc summary::-webkit-details-marker {
+  display: none;
+}
+
+.docs-mobile-nav summary::after,
+.doc-mobile-toc summary::after {
+  content: '';
+  border: 5px solid transparent;
+  border-top-color: currentColor;
+  border-bottom: 0;
+}
+
+.docs-mobile-nav[open] summary::after,
+.doc-mobile-toc[open] summary::after {
+  transform: rotate(180deg);
 }
 
 .doc-article {
   min-width: 0;
-  max-width: 740px;
 }
 
 .doc-breadcrumb {
@@ -101,7 +129,7 @@
   gap: 8px;
   margin-bottom: 18px;
   font-size: var(--type-ui);
-  color: var(--ink3);
+  color: var(--ink2);
 }
 
 .doc-breadcrumb a {
@@ -113,7 +141,6 @@
   text-underline-offset: 4px;
 }
 
-.translation-notice,
 .doc-article blockquote {
   margin: 22px 0;
   padding: 14px 18px;
@@ -131,6 +158,67 @@
   font-size: var(--type-h2);
   font-weight: 720;
   line-height: 1.12;
+}
+
+/* A finished asset, right under the title. The whole block opens it. */
+.doc-asset {
+  position: relative;
+  display: grid;
+  grid-template-columns: 264px minmax(0, 1fr);
+  margin: 28px 0;
+  border: 1px solid var(--line);
+  background: var(--raised);
+}
+
+.doc-asset:has(.doc-asset-open:hover) {
+  border-color: var(--ink3);
+}
+
+.doc-asset img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--navy);
+}
+
+.doc-asset img[data-preview='pixel'] {
+  padding: var(--space-3);
+  object-fit: contain;
+}
+
+.doc-asset > div {
+  align-self: center;
+  padding: var(--space-3) var(--space-4);
+}
+
+.doc-asset strong {
+  font-size: var(--type-h3);
+  font-weight: 680;
+}
+
+.doc-article .doc-asset p {
+  margin: var(--space-1) 0 12px;
+  line-height: 1.5;
+}
+
+.doc-article .doc-asset a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  margin-right: var(--space-4);
+  font-weight: 640;
+}
+
+.doc-asset-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.doc-asset .section-link {
+  position: relative;
 }
 
 .doc-article h2 {
@@ -165,39 +253,45 @@
   overflow-wrap: anywhere;
 }
 
-.doc-article a:not(.copy-code) {
+.doc-article a:not([data-toc] a) {
   color: var(--sea);
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
 
-.doc-article a:not(.copy-code):hover {
+.doc-article a:not([data-toc] a):hover {
   text-decoration-thickness: 2px;
 }
 
+/* The code scrolls under its bar, so the name and Copy stay in place. */
 .doc-article pre {
   position: relative;
   margin: 22px 0;
-  padding: 46px 18px 16px;
+  padding-top: 38px;
   border: 1px solid var(--line);
-  overflow-x: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--ink3) transparent;
   font-size: 14px;
   line-height: 1.7;
   font-variant-numeric: tabular-nums;
 }
 
-.doc-article pre::before {
-  content: '';
-  position: absolute;
-  top: 38px;
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: var(--line);
-  pointer-events: none;
+.doc-article pre code {
+  display: block;
+  padding: 12px 18px 16px;
+  overflow-x: auto;
+  border-top: 1px solid var(--line);
+  scrollbar-width: thin;
+  scrollbar-color: var(--ink3) transparent;
+}
+
+.doc-article pre code:focus-visible {
+  outline-offset: -3px;
+}
+
+/* A command or a prompt is read as one line of text, so it wraps. */
+.doc-article pre code:is(.language-sh, .language-text) {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .code-lang {
@@ -265,9 +359,19 @@
   border-bottom: 2px solid var(--ink);
 }
 
-/* A wide table scrolls, so a short name keeps its letters together. */
-.doc-article td code:not(pre code) {
-  overflow-wrap: break-word;
+/* Names stay whole. Every other column may break its values, but keeps a readable width; when
+   the columns no longer fit, the table scrolls in its own frame. */
+.doc-article :is(th, td) {
+  min-width: 88px;
+  vertical-align: top;
+}
+
+.doc-article :is(td:nth-child(n + 2):has(code), td:last-child) {
+  min-width: 152px;
+}
+
+.doc-article td:first-child code {
+  overflow-wrap: normal;
 }
 
 .doc-pagination {
@@ -294,7 +398,7 @@
 .doc-pagination span {
   display: block;
   font-size: var(--type-ui);
-  color: var(--ink3);
+  color: var(--ink2);
 }
 
 .doc-pagination strong {
@@ -327,28 +431,72 @@
   font-weight: 700;
 }
 
-.page-toc a,
-.doc-mobile-toc a {
+[data-toc] a {
   display: block;
   padding: 5px 0 5px 12px;
   border-left: 4px solid transparent;
+  overflow-wrap: anywhere;
   font-size: 14px;
   line-height: 1.4;
   color: var(--ink2);
 }
 
-.page-toc a.toc-level-3 {
-  padding-left: 22px;
+[data-toc] a.toc-level-3 {
+  padding-left: 24px;
 }
 
-.page-toc a:hover {
+[data-toc] a.toc-level-4 {
+  padding-left: 36px;
+}
+
+[data-toc] a:hover {
+  background: var(--sunk);
   color: var(--ink);
 }
 
-.page-toc a[aria-current='true'] {
+[data-toc] a[aria-current='true'] {
   border-left-color: var(--sea);
   font-weight: 640;
   color: var(--ink);
+}
+
+.toc-find {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  padding-bottom: 12px;
+  background: var(--paper);
+}
+
+.toc-find input {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--ink3);
+  border-radius: 0;
+  background: var(--raised);
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.toc-find input:focus-visible {
+  outline-offset: -3px;
+}
+
+.toc-find input::placeholder {
+  color: var(--ink3);
+  opacity: 1;
+}
+
+.toc-find span {
+  display: block;
+  color: var(--ink2);
+  font-size: var(--type-note);
+}
+
+::highlight(docs-find) {
+  background: var(--fox);
+  color: var(--fox-ink);
 }
 
 .docs-search-dialog {
@@ -418,6 +566,10 @@
 }
 
 .docs-search-results span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   font-size: 14px;
   color: var(--ink2);
 }
@@ -427,41 +579,140 @@
     grid-template-columns: 232px minmax(0, 1fr);
     gap: 32px;
   }
+
   .page-toc {
     display: none;
   }
+
+  /* The sections stay at hand on a long page, over the article when they are open. */
   .doc-mobile-toc {
+    position: sticky;
+    z-index: 2;
+    top: calc(var(--header-height) + var(--space-2));
     display: block;
+    margin-bottom: 24px;
+    box-shadow: 0 calc(-1 * var(--space-2)) 0 var(--paper);
+  }
+
+  /* Both menus open over the article, so opening one never moves the text. */
+  .doc-mobile-toc nav,
+  .docs-mobile-nav .docs-nav {
+    position: absolute;
+    top: 100%;
+    right: -1px;
+    left: -1px;
+    max-height: calc(100svh - var(--header-height) - 160px);
+    padding: 12px 12px var(--space-2);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--ink3);
+    background: var(--raised);
+  }
+
+  .doc-mobile-toc .toc-find {
+    top: -12px;
+    margin-top: -12px;
+    padding-top: 12px;
+    background: var(--raised);
+  }
+
+  .doc-article [id] {
+    scroll-margin-top: 44px;
   }
 }
 
 @media (max-width: 780px) {
   .docs-shell {
-    grid-template-columns: 1fr;
-    padding: 24px var(--gutter) 64px;
-    gap: 0;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 20px var(--gutter) 64px;
+    gap: 20px;
   }
-  .docs-sidebar {
+
+  .docs-sidebar,
+  .docs-search-trigger kbd {
     display: none;
   }
+
   .docs-navigation {
-    position: static;
+    position: relative;
+    z-index: 3;
+    top: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
     max-height: none;
     overflow: visible;
   }
+
   .docs-search-trigger {
-    margin-bottom: 12px;
+    flex: 1 1 128px;
+    width: auto;
+    margin: 0;
   }
+
   .docs-mobile-nav {
     display: block;
+    flex: 1 1 auto;
   }
+
+  .docs-mobile-nav .docs-nav {
+    top: calc(100% - 1px);
+    right: 0;
+    left: 0;
+    padding: 12px 0;
+  }
+
+  .doc-article :is(td:nth-child(n + 2):has(code), td:last-child) {
+    min-width: 184px;
+  }
+
   .docs-nav a,
-  .doc-mobile-toc a {
+  [data-toc] a {
     display: flex;
     align-items: center;
     min-height: 44px;
   }
+
+  .toc-find input,
+  .copy-code {
+    height: 44px;
+  }
+
+  .doc-article pre {
+    padding-top: 44px;
+  }
+
+  .code-lang {
+    line-height: 44px;
+  }
+
+  .doc-article .doc-asset a,
+  .doc-breadcrumb a,
+  .doc-end a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .doc-breadcrumb {
+    margin-bottom: 8px;
+  }
+
   .doc-pagination {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .doc-asset {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .doc-asset img[data-preview='pixel'] {
+    height: 200px;
+  }
+
+  .doc-asset img[data-preview='wave'] {
+    height: 140px;
   }
 }
