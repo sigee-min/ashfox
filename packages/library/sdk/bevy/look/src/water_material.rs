@@ -243,14 +243,11 @@ fn fragment(
     @if(VIEW_TRANSMISSION_TEXTURE) {
         let at = in.position.xyz;
         let view_z = depth_ndc_to_view_z(at.z);
-        let ior = pbr_input.material.ior;
         let facing = select(-n, n, dot(n, v) >= 0.0);
         let bed = transmit * (1.0 - fresnel);
-        // Bevy reads the scene `thickness` metres along the refracted ray; zero reads straight
-        // behind, which also stands in where that ray lands on something in front of the water.
-        // F0 is zero because `bed` already carries the Fresnel share.
-        let straight = specular_transmissive_light(in.world_position, at, view_z, facing, v, vec3<f32>(0.0), ior, 0.0, 0.0, vec3<f32>(1.0), vec3<f32>(0.0));
-        color += view.exposure * specular_transmissive_light(in.world_position, at, view_z, facing, v, vec3<f32>(0.0), ior, view_path_m, 0.0, bed, straight);
+        // The scene `view_path_m` along the view ray. An index of 1 keeps the ray straight: a
+        // bent one leaves the screen at grazing angles. F0 is zero, `bed` has the Fresnel share.
+        color += view.exposure * specular_transmissive_light(in.world_position, at, view_z, facing, v, vec3<f32>(0.0), 1.0, view_path_m, 0.0, bed, vec3<f32>(0.0));
     }
     var out: FragmentOutput;
     out.color = main_pass_post_lighting_processing(pbr_input, vec4<f32>(color, 1.0));
