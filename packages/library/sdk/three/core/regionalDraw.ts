@@ -228,7 +228,10 @@ export const createRegionalModels = (
       if (meta && words) {
         crowd = {
           scene: gltf.scene,
-          meta: { ...JSON.parse(new TextDecoder().decode(meta)), texture: 'bat.bin' },
+          meta: {
+            ...JSON.parse(new TextDecoder().decode(meta)),
+            texture: 'bat.bin',
+          },
           words: new Uint16Array(words.slice().buffer),
         };
       } else {
@@ -431,7 +434,13 @@ export const createRegionalDraw = (
   const setFor = (archetype: number, model: RegionalArchetypeModel, count: number): InstanceSet => {
     let set = sets.get(archetype);
     if (!set) {
-      set = { holder: new THREE.Group(), meshes: [], far: [], capacity: 0, placements: [] };
+      set = {
+        holder: new THREE.Group(),
+        meshes: [],
+        far: [],
+        capacity: 0,
+        placements: [],
+      };
       set.holder.name = header.archetypes[archetype]!.id;
       deps.root.add(set.holder);
       sets.set(archetype, set);
@@ -544,11 +553,11 @@ export const createRegionalDraw = (
       data.root.removeFromParent();
       disposeGeometries(data.meshes);
     },
-    /** Applies what the last swaps changed to the instances. */
+    /** Applies what the last swaps changed to the walls and instances; answers if any was made. */
     flush(): boolean {
-      if (moved) closeSides();
+      if (!moved) return false;
       moved = false;
-      if (dirty.size === 0) return false;
+      closeSides();
       for (const archetype of dirty) rebuild(archetype);
       dirty.clear();
       return true;

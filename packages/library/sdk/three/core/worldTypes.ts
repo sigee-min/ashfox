@@ -117,7 +117,10 @@ export interface AshfoxWorldLifeMeta {
     readonly color: number;
     readonly speedMps: number;
     readonly phase?: number;
-    readonly holds?: readonly { readonly at: number; readonly dwellS: number }[];
+    readonly holds?: readonly {
+      readonly at: number;
+      readonly dwellS: number;
+    }[];
     readonly points: readonly LifeVector[];
     readonly closed?: boolean;
     readonly stages: readonly string[];
@@ -186,6 +189,13 @@ export interface AshfoxWorldWaterEnv {
   readonly rippleRate?: number;
 }
 
+/** Per column the height of the nearest water and how near it is, as the wet ground shader reads it. */
+export interface AshfoxShoreMap {
+  texture: THREE.DataTexture;
+  readonly bounds: THREE.Vector4;
+  readonly range: THREE.Vector4;
+}
+
 export interface AshfoxWorldAtmosphere {
   attach(root: THREE.Object3D, camera?: THREE.Camera): void;
   prepareRoot(root: THREE.Object3D, meshes?: readonly THREE.Mesh[]): void;
@@ -207,6 +217,8 @@ export interface AshfoxWorldAtmosphere {
   setWetness(partial: Partial<AshfoxWetnessState>): AshfoxWetnessState;
   getWetness(): AshfoxWetnessState;
   setShoreGrid(grid: AshfoxWaterElevationGrid | null): void;
+  /** The shore map a regional world keeps itself. */
+  setShoreMap(map: AshfoxShoreMap): void;
   syncWetness(): void;
   getWetnessUniforms(): AshfoxWetnessUniforms;
   getWaterEnv(): AshfoxWorldWaterEnv;

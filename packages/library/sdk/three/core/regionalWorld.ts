@@ -24,6 +24,7 @@ import { createRegionalActors } from './regionalActors';
 import { regionalFixtures, type RegionalFixtures } from './regionalFixtures';
 import { createRegionalQueries, type RegionalPathResult } from './regionalQuery';
 import { createRegionalBricks } from './regionalBricks';
+import { createRegionalShore } from './regionalShore';
 import { createRegionalSound } from './regionalSound';
 import { openRegionalSource } from './regionalSource';
 import { createRegionalTextures } from './regionalTextures';
@@ -70,7 +71,10 @@ export interface AshfoxRegionalWorldOptions {
   readonly signal?: AbortSignal;
   readonly ambiencePool?: Parameters<typeof createWorldAmbience>[0];
   readonly enableAtmosphere?: boolean;
-  readonly lighting?: { readonly maxLights?: number; readonly shadowLights?: 0 | 1 | 2 };
+  readonly lighting?: {
+    readonly maxLights?: number;
+    readonly shadowLights?: 0 | 1 | 2;
+  };
 }
 
 export interface AshfoxRegionalWorldHandle extends Omit<
@@ -102,7 +106,12 @@ export interface AshfoxRegionalWorldHandle extends Omit<
 }
 
 /** Blocks of distance for each tick a tile may be off, before it gives way to its children. */
-const REACH: Record<LookQualityTier, number> = { mobile: 4, balanced: 6, high: 8, ultra: 10 };
+const REACH: Record<LookQualityTier, number> = {
+  mobile: 4,
+  balanced: 6,
+  high: 8,
+  ultra: 10,
+};
 const RESIDENT_MB: Record<LookQualityTier, number> = {
   mobile: 64,
   balanced: 128,
@@ -190,9 +199,8 @@ export async function loadRegionalWorld(
     waterBodies: world.water,
     quality,
     gridBounds: { minX: min[0], minZ: min[2], maxX: max[0], maxZ: max[2] },
-    onShoreGridChange: (hasWater) =>
-      atmosphere?.setShoreGrid(hasWater ? water.underwater.getWaterGrid() : null),
   });
+  const shore = createRegionalShore(bm, [heightMin, heightMax]);
 
   const presets = () => worldState.weatherPresets;
   const stages = () => worldState.timeStages;
@@ -400,6 +408,7 @@ export async function loadRegionalWorld(
     syncFixtures();
     bricks.sync(stream.shown());
     water.syncBinding();
+    if (shore.sync(water.meshes)) atmosphere?.setShoreMap(shore.map);
     syncWaterAtmo();
     weather.markOcclusionDirty();
   };
@@ -469,7 +478,7 @@ export async function loadRegionalWorld(
       });
       atmosphere.attach(root, camera);
       atmosphere.setEnabled(enabled);
-      atmosphere.setShoreGrid(water.meshes.size > 0 ? water.underwater.getWaterGrid() : null);
+      atmosphere.setShoreMap(shore.map);
       draw.prepareAll();
       for (const entity of dynamicEntities) {
         prepareDynamicEntityWetExposure(entity);
@@ -715,6 +724,7 @@ export async function loadRegionalWorld(
       const at = hooks?.indexOf(beforeRender) ?? -1;
       if (at >= 0) hooks!.splice(at, 1);
       water.dispose(scene);
+      shore.dispose();
       for (const entity of dynamicEntities) ENTITY_OWNERS.delete(entity);
       dynamicEntities.clear();
       atmosphere?.dispose();
