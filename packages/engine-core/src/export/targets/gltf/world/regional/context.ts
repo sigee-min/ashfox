@@ -2,10 +2,8 @@
  * What every tile of one world is built with: the floor, the shared surfaces and each placed file
  * as a voxel solid.
  */
-import type { GridState, StructureGrid } from '../../../../../compiler/structure/contract';
-import { cacheBlockState } from '../../../../../compiler/structure/mesh/atlasTiles';
-import { closedFaces } from '../../../../../compiler/structure/mesh/occluder';
-import { shapeBoxSpecs } from '../../../../../compiler/structure/mesh/subvoxel';
+import type { StructureGrid } from '../../../../../compiler/structure/contract';
+import { closedHalves } from '../../../../../compiler/structure/mesh/occluder';
 import { modelFrame } from '../../../../../compiler/world/modelFrame';
 import { normalizeTerrain, type RegionTerrainSpec } from '../../../../../compiler/world/regions';
 import type { RegionalPlan } from '../../../../../compiler/world/regional';
@@ -21,7 +19,6 @@ import { shareSurfaces } from './surfaces';
 import { CELL_FLAG } from './types';
 import { ROWS } from './volume';
 import type { RegionalContext, RegionalSun, RegionalSurfaces, Solid } from './types';
-import { LIGHT_SOLID, lightFace } from '../../../../../lighting/voxelLight';
 
 /** Room below the lowest natural ground for stream beds and cellars. */
 const FLOOR_MARGIN_TICKS = 32;
@@ -142,42 +139,6 @@ const digOf = (grid: StructureShapeGrid): Int16Array => {
   });
 };
 
-/** Units of a block side. */
-const UNITS = 16;
-
-/**
- * The lower and the upper half of the cell of `state`, from the boxes its mesh is built of: whether
- * the shape holds anything of the half, and what stops light there.
- */
-const halfCells = (state: GridState): readonly { holds: boolean; closed: number }[] => {
-  const { shape, solidOpaque } = state.descriptor;
-  const faces = closedFaces(state);
-  if (solidOpaque || shape === 'full' || shape === 'air') {
-    return [0, 1].map(() => ({ holds: shape !== 'air', closed: faces }));
-  }
-  const { parsed, facing } = cacheBlockState(state);
-  const boxes = shapeBoxSpecs(state.descriptor, parsed, facing);
-  const opaque = boxes.filter((box) => box.layer !== 'cutout');
-  const filled = (x: number, y: number, z: number): boolean =>
-    opaque.some(
-      ({ from, to }) =>
-        from[0] <= x && x < to[0] && from[1] <= y && y < to[1] && from[2] <= z && z < to[2],
-    );
-  return [0, 1].map((half) => {
-    const low = (half * UNITS) / ROWS;
-    const high = low + UNITS / ROWS;
-    const holds = boxes.some(({ from, to }) => from[1] < high && to[1] > low);
-    let whole = holds;
-    for (let i = 0; whole && i < UNITS * UNITS * (UNITS / ROWS); i += 1) {
-      const [x, z] = [i % UNITS, Math.floor(i / UNITS) % UNITS];
-      whole = filled(x + 0.5, low + Math.floor(i / (UNITS * UNITS)) + 0.5, z + 0.5);
-    }
-    // The other half's end of the cell is no face of this one.
-    const own = faces & ~lightFace(1, 1 - half);
-    return { holds, closed: whole ? LIGHT_SOLID : holds ? own : 0 };
-  });
-};
-
 const gridSolid = (grid: StructureShapeGrid, shading: Shading): Solid => {
   const { blockMeters, layerOf } = shading;
   const code = new Uint16Array(grid.states.length * ROWS);
@@ -189,7 +150,7 @@ const gridSolid = (grid: StructureShapeGrid, shading: Shading): Solid => {
   const closed = new Uint8Array(grid.states.length * ROWS);
   for (const [state, descriptor] of states) {
     const own = shading.codeOf(descriptor);
-    halfCells(grid.states[state]!).forEach((half, at) => {
+    closedHalves(grid.states[state]!).forEach((half, at) => {
       code[ROWS * state + at] = half.holds ? own : 0;
       closed[ROWS * state + at] = half.closed;
     });
