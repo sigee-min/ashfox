@@ -8,8 +8,7 @@ import { attribute, exists, shortDigest, walk } from './fs.mjs';
 const REQUIRED_LANDING_MARKUP = [
   'class="landing-page"',
   'id="start"',
-  'data-hero-world',
-  'data-world-src="/media/catalog/worlds/fantasy-harbor/window.world.json?v=',
+  'data-times',
   'id="stage"',
   'data-scene="model"',
   'data-scene="structure"',
@@ -19,10 +18,8 @@ const REQUIRED_LANDING_MARKUP = [
   'data-scene="sound"',
   'data-stage-motion="fish"',
   'data-stage-section="interior"',
-  'data-scene-typed',
-  'data-scene-progress',
+  'data-stage-progress',
   'class="tok-kw"',
-  'id="how"',
   'id="engines"',
   '/docs/guides/sdk/',
 ];
@@ -71,11 +68,20 @@ export const checkLandingAndStudioPages = async ({
   const studioJs = studioHtml.match(/<script defer src="(\/static\/studio-[a-f0-9]{12}\.js)"/)?.[1];
   if (!studioJs || !(await exists(path.join(outputRoot, studioJs))))
     failures.push('Missing content-hashed studio.js');
-  const viewer = landingHtml.match(/<script defer src="(\/static\/viewer-[a-f0-9]{12}\.js)"/)?.[1];
+  const viewer = landingHtml.match(/data-viewer-src="(\/static\/viewer-[a-f0-9]{12}\.js)"/)?.[1];
   if (!viewer || !(await exists(path.join(outputRoot, viewer))))
     failures.push('Missing content-hashed viewer js');
   else if (!viewer.endsWith(`-${shortDigest(await readFile(path.join(outputRoot, viewer)))}.js`))
     failures.push('Stale viewer js fingerprint');
+  if (viewer && landingHtml.split(viewer).length !== 2)
+    failures.push('Landing must not load the viewer before a request');
+  const stills = new Set(landingHtml.match(/\/landing\/[\w-]+\.webp\?v=[a-f0-9]{12}/g));
+  if (stills.size === 0) failures.push('Landing has no still pictures');
+  for (const still of stills) {
+    const [file, version] = still.split('?v=');
+    const bytes = await readFile(path.join(outputRoot, file)).catch(() => null);
+    if (!bytes || shortDigest(bytes) !== version) failures.push(`Missing or stale still ${file}`);
+  }
   const scriptDir = path.join(outputRoot, 'static');
   for (const file of (await walk(scriptDir)).filter((f) => f.endsWith('.js'))) {
     const src = await readFile(file, 'utf8');
@@ -140,7 +146,7 @@ export const checkLandingCopyAndHeaders = async ({
   for (const r of [
     '<h1 id="hero-title">Assets as Code.</h1>',
     landingMessages.heroSubtitle,
-    landingMessages.howTitle,
+    landingMessages.stageTitle,
     landingMessages.enginesTitle,
   ])
     if (!landingHtml.includes(r)) failures.push(`Assets as Code landing is missing ${r}`);
