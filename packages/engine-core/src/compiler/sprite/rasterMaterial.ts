@@ -13,7 +13,7 @@ import {
 import { linearChannelToSrgb } from '../../textures/colorSpace';
 import { hexToRgb01, mixOklabHex } from '../../textures/oklch';
 import { expandRampFive, generateHueShiftedRamp } from '../../textures/paletteRamp';
-import { modelSurfaceField, surfaceKernels } from '../../textures/surface/surfaceField';
+import { surfaceKernels } from '../../textures/surface/surfaceField';
 import { toLinearByte, wrapIndex } from '../rasterKernel';
 
 type FiveToneRamp = readonly [string, string, string, string, string];
@@ -598,19 +598,15 @@ export const resolveGrainField = (grain: SpriteGrain): GrainFieldFn | null => {
   if (grain.mode === 'none' || grain.amount === 0) return null;
   let field = GRAIN_FIELDS.get(grain);
   if (!field) {
-    if (grain.mode === 'directional' && grain.axis === 'diagonal') {
-      const fibers = surfaceKernels.fibers({ ...PATTERN_LAYER, scale: 2 }, grain.seed, 0);
-      field = (u, v) => fibers((u + v) * 0.5, (u - v) * 0.5);
-    } else {
-      const mode =
-        grain.mode === 'soft'
-          ? 'soft'
-          : grain.mode === 'directional'
-            ? grain.axis === 'horizontal'
-              ? 'brushed'
-              : 'fur'
-            : 'clustered';
-      field = modelSurfaceField(mode, grain.seed);
+    const { mode, axis, seed } = grain;
+    if (mode === 'soft') field = surfaceKernels.voronoi({ ...PATTERN_LAYER, scale: 6 }, seed, 0);
+    else if (mode === 'clustered')
+      field = surfaceKernels.fbm({ ...PATTERN_LAYER, scale: 4 }, seed, 0);
+    else {
+      const scale = axis === 'diagonal' ? 2 : 1;
+      const fibers = surfaceKernels.fibers({ ...PATTERN_LAYER, scale }, seed, 0);
+      if (axis === 'diagonal') field = (u, v) => fibers((u + v) * 0.5, (u - v) * 0.5);
+      else field = axis === 'horizontal' ? (u, v) => fibers(v, u) : fibers;
     }
     GRAIN_FIELDS.set(grain, field);
   }
