@@ -47,6 +47,31 @@ const addNeutralLight = (geometry: THREE.BufferGeometry): void => {
   }
 };
 
+/**
+ * GLTFLoader wraps a view that holds several component types once for each type, and three uploads
+ * every wrapper whole. Each attribute gets its own array instead, on a stride of whole words.
+ */
+const separateAttributes = (geometry: THREE.BufferGeometry): void => {
+  for (const [name, attribute] of Object.entries(geometry.attributes)) {
+    if (!(attribute instanceof THREE.InterleavedBufferAttribute)) continue;
+    const { data, itemSize, offset, normalized, count } = attribute;
+    const size = data.array.BYTES_PER_ELEMENT;
+    const stride = (Math.ceil((itemSize * size) / 4) * 4) / size;
+    const Packed = data.array.constructor as new (length: number) => typeof data.array;
+    const own = new Packed(count * stride);
+    for (let at = 0; at < count; at += 1) {
+      for (let c = 0; c < itemSize; c += 1) {
+        own[at * stride + c] = data.array[at * data.stride + offset + c]!;
+      }
+    }
+    const buffer = new THREE.InterleavedBuffer(own, stride);
+    geometry.setAttribute(
+      name,
+      new THREE.InterleavedBufferAttribute(buffer, itemSize, 0, normalized),
+    );
+  }
+};
+
 const geometryBytes = (geometry: THREE.BufferGeometry): number => {
   const arrays = new Set<ArrayBufferView>();
   for (const attribute of Object.values(geometry.attributes)) {
@@ -146,6 +171,7 @@ export const createRegionalTileReader = (source: RegionalSource) => {
       // The loader hands out per-file copies of a material; every tile draws with the first one.
       if (!materials.has(material.name)) materials.set(material.name, material);
       part.material = materials.get(material.name)!;
+      separateAttributes(part.geometry);
       if (material.name !== 'world_water') addNeutralLight(part.geometry);
       bytes += geometryBytes(part.geometry);
       root.add(part);
