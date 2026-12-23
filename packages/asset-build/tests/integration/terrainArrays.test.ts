@@ -95,5 +95,87 @@ const checkDelivery = async () => {
   [...worlds, await pB, dlv].forEach((h) => h.dispose());
   dq(loads, 1);
   if (orig) sdk.bindTerrainArraysLoader(orig);
+  await checkOwnership(invDlv(files));
+};
+const checkOwnership = async (world: sdk.WorldDeliveryHandle) => {
+  let [starts, reports, hold, open] = [0, 0, Promise.resolve(), () => {}];
+  Object.assign(globalThis, {
+    fetch: async () => new Response('x'),
+    reportError: () => (reports += 1),
+    Worker: class extends EventTarget {
+      terminate = () => {};
+      postMessage = ({ id, basisFormat }: Record<string, number>) => {
+        const data = { id, ok: true, levels: [{ data: new Uint8Array(basisFormat! * 16) }] };
+        queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', { data })));
+      };
+    },
+  });
+  const device = (extension: string) => {
+    const [live, map, state] = [new Set(), new Map(), { lost: false, budget: 1e5 }];
+    const calls: Record<string, unknown> = {
+      createTexture: () => (state.budget-- > 0 ? [...live.add({})].at(-1) : null),
+      deleteTexture: (handle: object) => live.delete(handle),
+      isTexture: (handle: object) => live.has(handle),
+      isContextLost: () => state.lost,
+      getExtension: (name: string) => name === extension,
+    };
+    const gl = new Proxy(calls, { get: (known, key: string) => known[key] ?? (() => null) });
+    const get = (key: object) => map.get(key) ?? map.set(key, {}).get(key);
+    const fake = { domElement: new EventTarget(), getContext: () => gl, properties: { get } };
+    // three resets its texture records before SDK restore listeners run
+    const lost = () => (live.clear(), map.clear(), new Event('webglcontextrestored'));
+    const restore = () => fake.domElement.dispatchEvent(lost());
+    return { live, state, restore, rt: Object.assign({} as THREE.WebGLRenderer, fake) };
+  };
+  const [A, B] = [device('EXT_texture_compression_bptc'), device('WEBGL_compressed_texture_etc')];
+  const arrays = await sdk.loadWorldTerrainArrays({
+    renderer: A.rt,
+    delivery: {
+      ...world,
+      readEntryBytes: (path: string) => hold.then(() => (path.endsWith('.json') ? db : k!)),
+    },
+    transcoderJsUrl: 't.js',
+    transcoderWasmUrl: 't.wasm',
+    onProgress: (fraction) => void (starts += Number(fraction === 0.05)),
+  });
+  const until = async (done: () => boolean) => {
+    for (let i = 0; !done(); i += 1, await new Promise((r) => setImmediate(r))) ok(i < 1e5);
+  };
+  const toB = (during?: (abort: AbortController) => unknown) => {
+    const abort = new AbortController();
+    hold = new Promise((r) => (open = r));
+    const pending = arrays.reload(B.rt, abort.signal);
+    during?.(abort);
+    open();
+    return pending;
+  };
+  const dispose = () => (arrays.dispose(), arrays.dispose());
+  const aborted = () => toB((abort) => (A.restore(), abort.abort()));
+  const set = (budget: number, lost = false) => Object.assign(B.state, { budget, lost });
+  // Expected [committed target, resident bytes, live on A, live on B, transfers started].
+  const onA = (n: number) => ['BC7_RGBA', 288, 3, 0, n];
+  const onB = (n: number, live = 3) => ['ETC2_RGBA', 144, 0, live, n];
+  for (const [step, expected] of [
+    [() => rejects(aborted(), /Abort/).then(() => until(() => A.live.size === 3)), onA(2)],
+    [() => Promise.all([rejects(toB(), /Abort/), arrays.reload(A.rt)]), onA(2)],
+    [() => (set(1), rejects(toB(), /allocate/)), onA(1)],
+    [() => (set(9, true), rejects(toB(), /lost/).then(B.restore)), onA(1)],
+    [() => (set(9), toB(A.restore)), onB(2)],
+    [async () => A.restore(), onB(0)],
+    [() => (B.restore(), until(() => B.live.size === 3)), onB(1)],
+    [() => arrays.reload(A.rt), onA(1)], // swaps without a loss: the old owner is released
+    [() => (set(9), arrays.reload(B.rt)), onB(1)],
+    [() => (dq(reports, 0), set(0), B.restore(), until(() => reports === 1)), onB(1, 0)],
+    [() => (set(9), arrays.reload(B.rt)), onB(1)],
+    [() => rejects(toB(dispose), /Abort/), onB(1, 0)],
+    [() => (B.restore(), rejects(arrays.reload(B.rt), /Abort/)), onB(1, 0)],
+  ] as const) {
+    starts = 0;
+    await step();
+    const { residentBytes } = arrays.stats();
+    dq([arrays.target.id, residentBytes, A.live.size, B.live.size, starts], expected);
+  }
+  const { target, workersSpawned, workersTerminated } = arrays.stats();
+  dq([target, reports, workersSpawned - workersTerminated], ['ETC2_RGBA', 1, 0]);
 };
 checkDelivery().catch((err) => (console.error(err), (process.exitCode = 1)));

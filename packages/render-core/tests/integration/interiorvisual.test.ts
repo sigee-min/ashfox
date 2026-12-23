@@ -8,10 +8,13 @@ import * as see from './support/interiordetect';
 // 70 degrees, 240 x 160. Each variant switches one thing on.
 const SCENES = `
 import * as THREE from 'three';
+import { encodeBase64Bytes } from '../../../internal-contracts/src';
+import { LookPostOutput } from '../../../../packages/render-core/src/lookPost';
 import { configureStudioRenderer } from '../../../../packages/render-core/src/viewportEnvironment';
 import { captureLinear, distanceMaterial } from './support/interiordetect';
 const POINTS = { lit: [0, 0, -1], shade: [-2.2, 0, -1], white: [-0.5, 1.6, -4.5], black: [0.5, 1.6, -4.5],
-  beside: [1.75, 0, -0.5], mirror: [-1.75, 0, -0.5], left: [-2.5, 2.6, -3], right: [2.5, 2.6, -3] };
+  beside: [1.75, 0, -0.5], mirror: [-1.75, 0, -0.5], left: [-2.5, 2.6, -3], right: [2.5, 2.6, -3],
+  dim: [-0.6, 1.4, 1], middle: [0, 1.4, 1], bright: [0.6, 1.4, 1] };
 // Width, height, depth, x, y, z: floor, ceiling, side walls, near wall, far wall around the window.
 const SHELL = [[6.4, 0.2, 6.4, 0, -0.1, 0], [6.4, 0.2, 6.4, 0, 3.1, 0], [0.2, 3, 6.4, -3.1, 1.5, 0],
   [0.2, 3, 6.4, 3.1, 1.5, 0], [6.4, 3, 0.2, 0, 1.5, 3.1], [2.2, 3, 0.2, -2.1, 1.5, -3.1],
@@ -31,6 +34,24 @@ function checker(aliased) {
   map.needsUpdate = true;
   return map;
 }
+// Neutral texels of linear 1, 2 and 4, each 0.6 wide; the end texels clamp out to fill the view.
+function ramp(gain) {
+  const data = new Float32Array([1, 1, 1, 1, 2, 2, 2, 1, 4, 4, 4, 1]);
+  const map = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat, THREE.FloatType);
+  map.repeat.set(10 / 3, 1);
+  map.offset.set(-7 / 6, 0);
+  map.needsUpdate = true;
+  return new THREE.MeshBasicMaterial({ map, color: new THREE.Color().setScalar(gain) });
+}
+// The final 8-bit output as code values, rows from the bottom up like captureLinear.
+function captureDisplay(renderer, draw) {
+  draw();
+  const gl = renderer.getContext();
+  const codes = new Uint8Array(240 * 160 * 4);
+  gl.readPixels(0, 0, 240, 160, gl.RGBA, gl.UNSIGNED_BYTE, codes);
+  const data = new Uint8Array(new Float32Array(codes).buffer);
+  return { width: 240, height: 160, data: encodeBase64Bytes(data) };
+}
 function room(v) {
   const scene = new THREE.Scene();
   const box = ([w, h, d, x, y, z], material = paint(), casts = true) => {
@@ -47,6 +68,7 @@ function room(v) {
   if (v.pane) box([2, 1.2, 0.05, 0, 1.6, -3.1], paint({ transparent: true, opacity: v.pane }), false);
   if (v.card) for (const [x, color] of [[-0.6, '#ffffff'], [0.6, '#000000']])
     box([1.2, 1.2, 0.1, x, 1.6, -4.55], new THREE.MeshBasicMaterial({ color }), false);
+  if (v.ramp) box([6, 4, 0.02, 0, 1.4, 1], ramp(v.ramp), false);
   const prop = v.lift !== undefined &&
     box([0.8, 0.8, 0.8, 1.2, 0.4 + v.lift, -0.8], paint(), !v.shadowless);
   const light = (node, x, y, z, casts = true) => {
@@ -83,7 +105,12 @@ export function run(variants) {
   const shots = variants.map((v) => {
     const { scene, prop } = room(v);
     renderer.clippingPlanes = v.cut ? [new THREE.Plane(new THREE.Vector3(0, -1, 0), v.cut)] : [];
-    const draw = () => captureLinear(renderer, 240, 160, () => renderer.render(scene, camera));
+    // A ramp is judged on the world renderer's public output at fixed exposure. Temporal
+    // antialiasing is off, so a still scene repeats exactly like the linear captures.
+    const output = v.ramp && new LookPostOutput(renderer, scene);
+    const draw = () => output
+      ? captureDisplay(renderer, () => output.render(camera, { exposureEv: 0, taa: false }))
+      : captureLinear(renderer, 240, 160, () => renderer.render(scene, camera));
     // Textured variants move the camera by a quarter pixel per frame; still ones repeat exactly.
     const frames = [0, 0.25, 0.5, 0.75].map((move) => {
       const offset = v.texture ? move : 0;
@@ -91,6 +118,7 @@ export function run(variants) {
       return draw();
     });
     camera.clearViewOffset();
+    if (output) output.dispose();
     if (!prop) return { frames };
     scene.overrideMaterial = distanceMaterial();
     const only = (alone) => {
@@ -115,7 +143,7 @@ const leak = (s: Shot) => Math.max(...see.luminances(s.frames[0]!));
 const gap = (s: Shot) => see.contactGap(s.prop!, s.support!);
 const shimmer = (s: Shot) => see.temporalDeviation(s.frames);
 const contact = (s: Shot) => see.ratio(s.frames[0]!, s.at.beside!, s.at.mirror!);
-const blown = (s: Shot) => see.clippedShare(s.frames[0]!);
+const rise = (s: Shot) => see.highlightStep(s.frames[0]!, [s.at.dim!, s.at.middle!, s.at.bright!]);
 
 const LAMP = { lamp: 8 };
 const PANE = { ...LAMP, card: true, pane: 0.15 };
@@ -141,8 +169,8 @@ const CONTROLS = [
   ['texture shimmer', shimmer, 0.1, -1, TEXTURE, { ...LAMP, texture: 'aliased' }],
   // floor beside the prop over its mirror point: 0; prop casting no shadow: 0.99
   ['missing contact shadow', contact, 0.5, -1, PROP, { ...PROP, shadowless: true }],
-  // share of pixels at or above linear 1: 0.007; fifty times the lamp: 0.76
-  ['clipped highlights', blown, 0.05, -1, LAMP, { lamp: 400 }],
+  // smallest 8-bit step over linear 1, 2, 4: 13; 64 times brighter: 0. Rounding alone makes 1.
+  ['clipped highlights', rise, 2, 1, { ramp: 1 }, { ramp: 64 }],
 ] as const;
 
 after(chrome.closeSharedChrome);

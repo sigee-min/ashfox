@@ -226,7 +226,7 @@ const run = async (): Promise<void> => {
   const split = await runBrowserModule<{ readonly ok: number }>(
     `import * as THREE from 'three';
     import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-    import { bindWorldRootPom, createSha256, getSharedTextureKey, getTextureReloadDescriptor, openWorldDelivery, registerSharedTextures, releaseSharedTextures } from './packages/library/sdk/three/adapters/v185';
+    import { bindWorldRootPom, createSha256, getSharedTextureKey, getTextureReloadDescriptor, hasSharedTextureSource, openWorldDelivery, registerSharedTextures, releaseSharedTextures } from './packages/library/sdk/three/adapters/v185';
     import { WORLD_DELIVERY_FORMAT, WORLD_DELIVERY_VERSION, worldDeliveryGenerationPayload, worldDeliveryPartPath } from './packages/library/sdk/spec/worldDelivery';
     import { loadGlbFromCache } from './packages/render-core/src/glbCache';
     ${THREE_TEST_PRELUDE}
@@ -489,6 +489,51 @@ const run = async (): Promise<void> => {
           registerSharedTextures(mLd);
           const gM = (await mLd.parseAsync(mkTxGlb([mIdE], eUri), '')).scene, gN = (await registerSharedTextures(new GLTFLoader()).parseAsync(mkTxGlb([mIdE], eUri), '')).scene;
           ok(matOf(gM).emissiveMap !== matOf(gN).emissiveMap && matOf(gM).emissiveMap!.matrixAutoUpdate === false, 'matrixAutoUpdate isolated'); releaseSharedTextures(gM); releaseSharedTextures(gN);
+          // #3709: an edited view keeps its state; fresh equal requests share a current one.
+          const vUri = 'https://ashfox.invalid/uv3709.png', shifted = '0,255,0|255,0,0|255,255,0|0,0,255'; let vHits = 0;
+          globalThis.fetch = async (u, init) => String(u) === vUri ? (vHits++, new Response(qPng, { status: 200, headers: { 'content-type': 'image/png' } })) : uvPrev(u, init);
+          uvGeo.setAttribute('uv1', new THREE.Float32BufferAttribute(Array.from(uvGeo.getAttribute('uv').array, (v, i) => (i % 2 ? v : v + 0.5)), 2));
+          const vLd = registerSharedTextures(new GLTFLoader()), load = async () => (await vLd.parseAsync(mkTxGlb([mIdE], vUri), '')).scene, em = (s: THREE.Object3D) => matOf(s).emissiveMap!;
+          for (const [name, edit] of [
+            ['offset', (t: THREE.Texture) => { t.offset.x = 0.5; }],
+            ['manual matrix', (t: THREE.Texture) => { t.matrixAutoUpdate = false; t.matrix.makeTranslation(0.5, 0); }],
+            ['channel', (t: THREE.Texture) => { t.channel = 1; }],
+          ] as const) {
+            const m0 = uvR.info.memory.textures, hits = vHits, sA = await load(), a = em(sA); edit(a);
+            const sB = await load(), sC = await load(), b = em(sB);
+            ok(b !== a && em(sC) === b, name + ' fresh view shared'); eq(samplePx(a), shifted, name + ' edit px'); eq(samplePx(b), idPx, name + ' fresh px');
+            releaseSharedTextures(sA); const sD = await load(); ok(em(sD) === b, name + ' replacement kept');
+            await loseRestore(uvR); eq(samplePx(b), idPx, name + ' survivor px'); eq(uvR.info.memory.textures - m0, 1, name + ' one GPU texture'); eq(vHits - hits, 1, name + ' one fetch');
+            for (const s of [sB, sC, sD]) releaseSharedTextures(s);
+          }
+          // #3709: each direct texture holds one claim until disposal, finalization or parse failure.
+          const direct = () => {
+            let p: any;
+            const parser: any = { options: { manager: new THREE.LoadingManager(), path: '' }, textureLoader: new THREE.ImageBitmapLoader(), json: { textures: [{ source: 0 }, { source: 0 }], images: [{ uri: 'https://ashfox.invalid/d3709.png' }] }, parse: (_: unknown, onError: (e: Error) => void) => onError(new Error('dependency')),
+              loadTextureImage: async () => { const t = new THREE.Texture(await createImageBitmap(new ImageData(new Uint8ClampedArray([255,0,0,255, 0,255,0,255, 0,0,255,255, 255,255,0,255]), 2, 2))); return ((t.needsUpdate = true), t); } };
+            registerSharedTextures({ register: (fn: any) => { p = fn(parser); }, loadAsync: async () => ({}) });
+            return { load: (i: number) => p.loadTexture(i) as Promise<THREE.Texture>, finalize: (scene: THREE.Object3D) => p.afterRoot({ scene }), fail: () => parser.parse(() => {}, () => {}) };
+          };
+          const tally = () => { const open = bmpOpen, shut = bmpClosed; return () => bmpOpen - open + ',' + (bmpClosed - shut); };
+          for (const [scopes, first] of [[1, 0], [1, 1], [2, 0], [2, 1]] as const) {
+            const counts = tally(), p = direct(), q = scopes === 1 ? p : direct(), tag = 'scopes ' + scopes + ' first ' + first;
+            const pair = await Promise.all([p.load(0), q.load(1)]), kept = pair[1 - first]!;
+            pair[first]!.dispose(); pair[first]!.dispose();
+            ok(kept.image.width === 2 && kept.image.height === 2 && hasSharedTextureSource(kept), tag + ' survivor'); eq(samplePx(kept), idPx, tag + ' px'); eq(counts(), '1,0', tag + ' live');
+            kept.dispose(); kept.dispose(); eq(counts(), '1,1', tag + ' released');
+            const again = await p.load(0); eq(counts(), '2,1', tag + ' fresh load'); again.dispose(); eq(counts(), '2,2', tag + ' balanced');
+          }
+          for (const [name, beside, settled] of [['failed parse', false, true], ['late completion', false, false], ['failed beside a live scope', true, true]] as const) {
+            const counts = tally(), holder = beside ? await direct().load(0) : null, p = direct(), jobs = [p.load(0), p.load(1)];
+            if (settled) await Promise.all(jobs);
+            p.fail(); await Promise.all(jobs); eq(p.load(0), null, name); eq(counts(), beside ? '1,0' : '1,1', name + ' claims');
+            holder?.dispose(); eq(counts(), '1,1', name + ' closed once');
+          }
+          // The root takes its parse's claims, bound or discarded; a later direct load stays its own.
+          const counts = tally(), p = direct(), [used, spare] = await Promise.all([p.load(0), p.load(1)]), scene = new THREE.Group().add(new THREE.Mesh(uvGeo, new THREE.MeshBasicMaterial({ map: used! })));
+          await p.finalize(scene); spare!.dispose(); (await p.load(1)).dispose(); eq(counts(), '1,0', 'root keeps its claims'); eq(samplePx(used!), idPx, 'root px');
+          const late = await p.load(1); releaseSharedTextures(scene); eq(counts(), '1,0', 'late load survives root'); eq(samplePx(late), idPx, 'late px');
+          late.dispose(); eq(counts(), '1,1', 'finalized closed once');
         } finally { globalThis.fetch = uvPrev; uvGeo.dispose(); uvR.dispose(); uvR.forceContextLoss(); }
         eq(bmpClosed, bmpOpen, 'balanced bitmaps'); eq(liveBlobs.size, 0, 'final blobs'); return { ok: 1 };
       } finally { globalThis.fetch = oFetch; globalThis.createImageBitmap = oCib; URL.createObjectURL = oCu; URL.revokeObjectURL = oRu; THREE.Cache.enabled = prevCache; }
