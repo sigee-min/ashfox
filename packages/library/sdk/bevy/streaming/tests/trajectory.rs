@@ -572,3 +572,59 @@ fn terrain_multipart_and_damaged_slot_err() {
         );
     }
 }
+
+/// Two roots whose children arrive in turn, under a budget that holds one set of four: one root
+/// still gives way to its children instead of each holding a part for good.
+#[test]
+fn regional_budget_for_one_child_set_still_refines() {
+    use ashfox_bevy_foundation::regional::{REGIONAL_INDEX_FORMAT, TileKey, read_regional_index};
+    use ashfox_bevy_streaming::regional::{RegionalBudget, RegionalStream};
+    let file = serde_json::json!({ "path": "p", "bytes": 1, "sha256": "sha256:0" });
+    let layer = serde_json::json!({ "wet": true, "snow": true, "triplanar": false,
+        "variation": "none", "surfaceClass": "stone", "borderLayer": -1, "connectClass": 0,
+        "porosity": 0, "puddleAffinity": 0, "reliefDepthM": 0 });
+    let array = serde_json::json!({ "tilePx": 4, "uvScale": 1, "base": file, "mr": file,
+        "normal": file, "layers": [layer] });
+    let mut lines = vec![
+        serde_json::json!({ "format": REGIONAL_INDEX_FORMAT, "revision": "r",
+        "seed": 1, "blockMeters": 1, "floorTick": 0, "tileBlocks": 64, "rootLevel": 1,
+        "roots": [[0, 0], [1, 0]], "bounds": { "minTx": 0, "minTz": 0, "maxTx": 4, "maxTz": 2 },
+        "scene": file, "arrays": { "terrain": array }, "archetypes": [], "flights": [] }),
+    ];
+    let roots = (0..2).map(|x| (1, x, 0, 15));
+    let finest = (0..8).map(|at| (0, at % 4, at / 4, 0));
+    for (level, x, z, children) in finest.chain(roots) {
+        let none = serde_json::json!({ "first": 0, "count": 0 });
+        lines.push(
+            serde_json::json!({ "level": level, "x": x, "z": z, "children": children,
+            "neighbours": 0, "minTick": 0, "maxTick": 1, "water": [], "errorTicks": level * 4,
+            "triangles": 0, "placements": 0, "pack": file, "sections": {},
+            "closing": { "east": none, "west": none, "south": none, "north": none } }),
+        );
+    }
+    lines.push(serde_json::json!({ "tiles": 10 }));
+    let text: Vec<_> = lines.iter().map(ToString::to_string).collect();
+    let index = read_regional_index(&text.join("\n")).unwrap();
+    let budget = RegionalBudget {
+        requests: 8,
+        request_bytes: 80,
+        uploads: 1,
+        upload_bytes: 80,
+        resident_bytes: 80,
+    };
+    let mut stream = RegionalStream::new(std::sync::Arc::new(index), budget);
+    stream.retarget([128, 64], 100);
+    let mut reads: Vec<(TileKey, u64)> = Vec::new();
+    for frame in 0..100 {
+        let now = std::time::Duration::from_millis(frame);
+        let step = stream.step(now, false, |_| 10, |tile| f64::from(tile.x));
+        reads.extend(step.request);
+        step.upload.into_iter().for_each(|key| stream.ready(key));
+        // One read ends a frame, a child of each root in turn.
+        reads.sort_by_key(|(key, _)| (key.x % 2, key.z, key.x));
+        if !reads.is_empty() {
+            stream.loaded(now, reads.remove(0), Ok(10));
+        }
+    }
+    assert_eq!(stream.shown().filter(|key| key.level == 0).count(), 4);
+}

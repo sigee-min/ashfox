@@ -284,20 +284,45 @@ impl RegionalStream {
         }
     }
 
-    /// Releases the hidden tile that was shown least recently; false when there is none.
-    fn evict(&mut self, keep: &HashSet<TileKey>, step: &mut RegionalStep) -> bool {
+    /// The wanted tiles as they take memory. Those that coarsen come first, as they free it; then
+    /// the children of one tile stay together, so a tight budget completes one swap after another
+    /// instead of holding parts of many. True where a tile refines what is on screen.
+    fn upload_order(&self) -> Vec<(bool, TileKey)> {
+        let parent = |key| self.ancestor(key, |_| true);
+        let mut nearest = HashMap::new();
+        for (at, &key) in self.wanted.iter().enumerate() {
+            nearest.entry(parent(key)).or_insert(at);
+        }
+        let on_screen = |key| self.ancestor(key, |up| self.shown.contains(&up)).is_some();
+        let mut order: Vec<_> = self.wanted.iter().map(|&k| (on_screen(k), k)).collect();
+        order.sort_by_key(|&(refines, key)| (refines, nearest[&parent(key)]));
+        order
+    }
+
+    /// Releases one hidden tile: the unwanted one shown least recently, else the last of the
+    /// wanted ones `behind` the tile that needs the room. False when there is none.
+    fn evict(
+        &mut self,
+        keep: &HashSet<TileKey>,
+        behind: &[(bool, TileKey)],
+        step: &mut RegionalStep,
+    ) -> bool {
         let root = self.index.header.root_level;
+        let spare = |key: &TileKey| {
+            key.level != root
+                && !self.shown.contains(key)
+                && matches!(
+                    self.nodes.get(key).map(|n| n.phase),
+                    Some(Phase::Uploaded { .. })
+                )
+        };
         let victim = self
             .nodes
             .iter()
-            .filter(|(key, node)| {
-                matches!(node.phase, Phase::Uploaded { .. })
-                    && key.level != root
-                    && !self.shown.contains(key)
-                    && !keep.contains(key)
-            })
+            .filter(|(key, _)| !keep.contains(key) && spare(key))
             .min_by_key(|(key, node)| (node.used, **key))
-            .map(|(key, _)| *key);
+            .map(|(key, _)| *key)
+            .or_else(|| behind.iter().rev().map(|&(_, key)| key).find(spare));
         if let Some(key) = victim {
             self.drop_tile(key, step);
         }
@@ -307,7 +332,8 @@ impl RegionalStream {
     fn upload(&mut self, keep: &HashSet<TileKey>, flush: bool, step: &mut RegionalStep) {
         let mut bytes = 0;
         self.uploads = 0;
-        for key in self.wanted.clone() {
+        let order = self.upload_order();
+        for (at, &(refines, key)) in order.iter().enumerate() {
             let Some(&Phase::Loaded { resident }) = self.nodes.get(&key).map(|n| &n.phase) else {
                 continue;
             };
@@ -315,11 +341,10 @@ impl RegionalStream {
             if !flush && full {
                 break;
             }
-            let refines = self.ancestor(key, |up| self.shown.contains(&up)).is_some();
             let share = if refines { 3 } else { 4 };
             let limit = self.budget.resident_bytes / 4 * share;
             while self.resident + resident > limit {
-                if !self.evict(keep, step) {
+                if !self.evict(keep, &order[at + 1..], step) {
                     return;
                 }
             }
