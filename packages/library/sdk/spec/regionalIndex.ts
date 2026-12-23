@@ -15,9 +15,11 @@
  * The header names one scene file, which holds what is true of the whole world. What a kind of
  * thing does, lights and gives off stands once in its archetype.
  *
- * No GLB of a world holds an image or a texture. Its pixels are KTX2 files (UASTC, zstd): the
- * arrays of the header for the ground, buildings and trees, and the maps of an archetype for its
- * models. They are sampled nearest when magnified.
+ * Pixels of surfaces are KTX2 files (UASTC, zstd): the arrays of the header for the ground,
+ * buildings and trees, and the maps of an archetype for its models. They are sampled nearest when
+ * magnified. A GLB of a world holds no image but one: a tile embeds the contact ramp, 16x4 grey
+ * texels rising linearly from 0 to 255 along `u`, which the `occlusionTexture` of its ground reads
+ * with `TEXCOORD_1`.
  *
  * Module runs only the shared wire rules, so every host loads it as-is.
  */
