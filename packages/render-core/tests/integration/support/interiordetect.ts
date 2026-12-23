@@ -1,5 +1,6 @@
-// Rendered interior defect detectors over linear light before tone mapping. `captureLinear` and
-// `distanceMaterial` run in the browser; the measures run in Node on the decoded frames.
+// Rendered interior defect detectors over linear light before tone mapping; highlight detail alone
+// reads the display output. `captureLinear` and `distanceMaterial` run in the browser; the measures
+// run in Node on the decoded frames.
 import * as THREE from 'three';
 import { encodeBase64Bytes } from '../../../../internal-contracts/src';
 
@@ -65,8 +66,14 @@ export const contrast = (frame: Frame, a: Pixel, b: Pixel): number =>
 export const coverage = (frame: Frame, points: readonly Pixel[]): number =>
   points.filter((point) => frame.data[index(frame, point) * 4 + 3]! > 0).length / points.length;
 
-export const clippedShare = (frame: Frame): number =>
-  luminances(frame).filter((l) => l >= 1).length / (frame.width * frame.height);
+/**
+ * Smallest rise between neighbouring steps of a known bright ramp, in code values of one engine's
+ * own 8-bit display output. Retained detail keeps the steps apart; a saturated plateau does not.
+ */
+export const highlightStep = (display: Frame, steps: readonly Pixel[]): number => {
+  const codes = steps.map((step) => patch(display, step));
+  return Math.min(...codes.slice(1).map((code, i) => code - codes[i]!));
+};
 
 /** Per-pixel standard deviation over sub-pixel camera moves, as a share of the mean luminance. */
 export const temporalDeviation = (frames: readonly Frame[]): number => {
