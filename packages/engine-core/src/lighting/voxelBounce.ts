@@ -52,6 +52,13 @@ export interface VoxelSampler {
     normal: Vec3,
     frame: VoxelFrame,
   ) => number;
+  readonly vertexLevel: (
+    vertex: ArrayLike<number>,
+    at: number,
+    normal: Vec3,
+    frame: VoxelFrame,
+    levelAt: (x: number, y: number, z: number) => number,
+  ) => number;
 }
 
 const BOUNCE_GAIN = 3;
@@ -217,6 +224,13 @@ const resolveCell = (f: SampleField, slot: number, x: number, y: number, z: numb
   s.albedo[slot * 3 + 2] = b + ground[2];
 };
 
+/** The scratch slot of a cell, resolved; its gain is below zero where it holds no air. */
+const resolvedSlot = (f: SampleField, px: number, ly: number, pz: number): number => {
+  const slot = cellSlot(f, px, ly, pz);
+  if (slot === f.cells || f.scratch.gain[slot] === UNRESOLVED) resolveCell(f, slot, px, ly, pz);
+  return slot;
+};
+
 /**
  * Adds chunk cell `(px, ly, pz)` to `ACC` and returns `1` when its owner holds air there, else
  * `0`: `1` plus the linear 1-bounce sky light the solids around it (all but the receiving surface
@@ -231,9 +245,8 @@ const accumulateCell = (
   pz: number,
   skip: number,
 ): number => {
-  const slot = cellSlot(f, px, ly, pz);
+  const slot = resolvedSlot(f, px, ly, pz);
   const s = f.scratch;
-  if (slot === f.cells || s.gain[slot] === UNRESOLVED) resolveCell(f, slot, px, ly, pz);
   const gain = s.gain[slot]!;
   if (gain < 0) return 0;
   let r = s.albedo[slot * 3]!;
@@ -345,7 +358,8 @@ const cornerSample = (f: SampleField, lo: Int32Array, hi: Int32Array, skip: numb
     ? latticeSample(f, hi[0]!, hi[1]!, hi[2]!, skip)
     : sampleBox(f, lo[0]!, lo[1]!, lo[2]!, hi[0]!, hi[1]!, hi[2]!, skip);
 
-const vertexRgba = (
+/** Sets the cell box whose air a vertex is lit by, and returns the slot it is seen past. */
+const cornerBox = (
   f: SampleField,
   vertex: ArrayLike<number>,
   at: number,
@@ -363,7 +377,43 @@ const vertexRgba = (
     lo[c] = Math.floor((w - spread - frame.origin[c]!) / step) + frame.padding[c]!;
     hi[c] = Math.floor((w + spread - frame.origin[c]!) / step) + frame.padding[c]!;
   }
-  return cornerPacking.decode(cornerSample(f, lo, hi, skip));
+  return skip;
+};
+
+const vertexRgba = (
+  f: SampleField,
+  vertex: ArrayLike<number>,
+  at: number,
+  normal: Vec3,
+  frame: VoxelFrame,
+): number => {
+  const skip = cornerBox(f, vertex, at, normal, frame);
+  return cornerPacking.decode(cornerSample(f, f.scratch.lo, f.scratch.hi, skip));
+};
+
+/** The block level of another field at a vertex, over the air cells that `vertexRgba` reads. */
+const vertexLevel = (
+  f: SampleField,
+  vertex: ArrayLike<number>,
+  at: number,
+  normal: Vec3,
+  frame: VoxelFrame,
+  levelAt: BounceInput['blockAt'],
+): number => {
+  cornerBox(f, vertex, at, normal, frame);
+  const { lo, hi } = f.scratch;
+  let sum = 0;
+  let count = 0;
+  for (let pz = lo[2]!; pz <= hi[2]!; pz += 1) {
+    for (let px = lo[0]!; px <= hi[0]!; px += 1) {
+      for (let ly = lo[1]!; ly <= hi[1]!; ly += 1) {
+        if (f.scratch.gain[resolvedSlot(f, px, ly, pz)]! < 0) continue;
+        sum += levelAt(px, ly, pz);
+        count += 1;
+      }
+    }
+  }
+  return count === 0 ? 0 : Math.round((sum / count) * BLOCK_SUBDIVISIONS);
 };
 
 export const appendLightRgba = (rgba: number, out: number[]): void => {
@@ -392,6 +442,10 @@ export const bakeVoxelBounce = (
     vertexRgba: (vertices, at, normal, frame) => {
       assertCurrent();
       return vertexRgba(field, vertices, at, normal, frame);
+    },
+    vertexLevel: (vertices, at, normal, frame, levelAt) => {
+      assertCurrent();
+      return vertexLevel(field, vertices, at, normal, frame, levelAt);
     },
   };
 };

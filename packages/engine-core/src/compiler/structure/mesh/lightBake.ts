@@ -12,13 +12,16 @@ import {
   type VoxelColumn,
   type VoxelFrame,
 } from '../../../lighting/voxelBounce';
-import { propagateBlockLight } from '../../../lighting/voxelLight';
-import { emissionEmitsPointLight, hexToLinearRgb } from '../../../project/program/syntax/emission';
+import {
+  appendLampPairs,
+  propagateBlockLight,
+  propagateGroupLight,
+  type GroupLight,
+} from '../../../lighting/voxelLight';
 import { aoQuadFlip } from '../../../math/voxelAo';
 import { type CubeFaceDirection } from '../../../model/scene';
 import { srgbChannelToLinear } from '../../../textures/colorSpace';
 import {
-  SUBVOXEL_UNITS_PER_BLOCK,
   type StructureBakedBatch,
   type StructureGrid,
   type StructureLightingField,
@@ -27,6 +30,7 @@ import {
 import { structureFrameOffset } from '../spatial';
 import { describeBlockState, type BlockDescriptor } from '../tiles';
 import { tileMeanSrgb } from './atlasTiles';
+import { lampSources, type LampSources } from './lampGroups';
 import { closedFaces } from './occluder';
 
 export interface MutableFaceShadeInfo {
@@ -135,58 +139,26 @@ const makeGrid = (size: Cell) => {
   return { materials, sky, closed, index, columnAt, size: [width, height, depth] as const };
 };
 
-const seedCell = (
-  seeds: number[],
+/** The outdoor seeds and those of each lamp group, as cells of the lit grid. */
+const seedsOf = (
+  { ids, sources }: LampSources,
   cells: ReturnType<typeof makeGrid>,
-  x: number,
-  y: number,
-  z: number,
-): void => {
+): { readonly outdoor: number[]; readonly indoor: readonly number[][] } => {
   const [w, h, d] = cells.size;
-  if (x >= 0 && x < w && y >= 0 && y < h && z >= 0 && z < d) seeds.push(cells.index(x, y, z));
-};
-
-const collectSeeds = (
-  product: LightInputs,
-  cells: ReturnType<typeof makeGrid>,
-  origin: Cell,
-): number[] => {
-  const seeds: number[] = [];
-  for (const {
-    position: [x, y, z],
-    color,
-    intensity,
-    radius,
-  } of product.playableMeta.lights) {
-    if (!emissionEmitsPointLight({ intensity, color: hexToLinearRgb(color), radius })) continue;
-    seedCell(
-      seeds,
-      cells,
-      Math.floor(x - origin[0]) + HALO,
-      Math.floor(y - origin[1]) + HALO,
-      Math.floor(z - origin[2]) + HALO,
-    );
+  const outdoor: number[] = [];
+  const indoor = ids.map((): number[] => []);
+  for (const { cell, group } of sources) {
+    const [x, y, z] = [cell[0] + HALO, cell[1] + HALO, cell[2] + HALO];
+    if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) continue;
+    (group === undefined ? outdoor : indoor[group]!).push(cells.index(x, y, z));
   }
-  for (const room of product.grid.interiors ?? []) {
-    for (const box of room.ir.boxes) {
-      if (!box.lightSource) continue;
-      const [x, y, z] = box.from_16.map(
-        (lo, axis) => Math.floor((lo + box.to_16[axis]!) / (2 * SUBVOXEL_UNITS_PER_BLOCK)) + HALO,
-      );
-      seedCell(seeds, cells, x!, y!, z!);
-    }
-  }
-  return seeds;
+  return { outdoor, indoor };
 };
 
 const shellAlbedoTile = (desc: BlockDescriptor, continuousBark: boolean): string =>
   continuousBark && desc.bark ? desc.side : desc.top;
 
-const projectShell = (
-  product: LightInputs,
-  cells: ReturnType<typeof makeGrid>,
-  seeds: number[],
-): Float64Array => {
+const projectShell = (product: LightInputs, cells: ReturnType<typeof makeGrid>): Float64Array => {
   const { grid, lighting } = product;
   const descs = grid.states.map(describeBlockState);
   const [w, h, d] = grid.size;
@@ -201,12 +173,6 @@ const projectShell = (
     cells.sky[cell] = lighting.sky[i]!;
     if (state <= 0 || grid.customTags[i] !== null) continue;
     const desc = descs[state]!;
-    if (
-      emissionEmitsPointLight(desc.emissive) ||
-      (desc.layer === 'emissive' && desc.emissive === null)
-    ) {
-      seeds.push(cell);
-    }
     cells.closed[cell] = closed[state]!;
     if (desc.solidOpaque) {
       cells.materials[cell] = state;
@@ -226,18 +192,38 @@ const projectShell = (
   return albedo;
 };
 
-export type StructureBatchLight = (
-  batch: Pick<StructureBakedBatch, 'positions' | 'normals'>,
-) => readonly number[];
+/** `st` has the four `_LIGHT_ST` bytes of a vertex, `lamps` its slot and level pairs. */
+export type StructureBatchLight = ((batch: Pick<StructureBakedBatch, 'positions' | 'normals'>) => {
+  readonly st: readonly number[];
+  readonly lamps?: readonly number[];
+}) & {
+  /** Lamp group ids in slot order. */
+  readonly groups: readonly string[];
+};
 
-/** Projects the shell, playable lights and interior emissive materials into one voxel field. */
+/** Lit cells of the groups that can reach a vertex, by the cell the vertex stands in. */
+const near = ({ box }: GroupLight, x: number, y: number, z: number): boolean =>
+  x >= box.x0 - 1 &&
+  x <= box.x1 &&
+  y >= box.y0 - 1 &&
+  y <= box.y1 &&
+  z >= box.z0 - 1 &&
+  z <= box.z1;
+
+/**
+ * Projects the shell and the lamps into one voxel field: outdoor light in `st`, and the light of
+ * each room beside it.
+ */
 export const prepareStructureLightBake = (product: LightInputs): StructureBatchLight => {
   const origin = structureFrameOffset(product.grid);
   const frame: VoxelFrame = { origin, step: [1, 1, 1], padding: [HALO, HALO, HALO] };
   const cells = makeGrid(product.grid.size);
-  const seeds = collectSeeds(product, cells, origin);
-  const albedo = projectShell(product, cells, seeds);
-  const block = seeds.length > 0 ? propagateBlockLight(cells.size, cells.closed, seeds, 1) : null;
+  const albedo = projectShell(product, cells);
+  const lamps = lampSources(product.grid, product.playableMeta.lights);
+  const { outdoor, indoor } = seedsOf(lamps, cells);
+  const block =
+    outdoor.length > 0 ? propagateBlockLight(cells.size, cells.closed, outdoor, 1) : null;
+  const rooms = indoor.map((seeds) => propagateGroupLight(cells.size, cells.closed, seeds, 1));
   const sampler = bakeVoxelBounce(
     {
       size: cells.size,
@@ -254,12 +240,28 @@ export const prepareStructureLightBake = (product: LightInputs): StructureBatchL
     },
     createVoxelScratch(product.grid.states.length - 1),
   );
-  return ({ positions, normals }) => {
-    const out: number[] = [];
+  const bake = ({ positions, normals }: Pick<StructureBakedBatch, 'positions' | 'normals'>) => {
+    const st: number[] = [];
+    const pairs: number[] = [];
     for (let i = 0; i < positions.length; i += 3) {
       const normal: Cell = [normals[i]!, normals[i + 1]!, normals[i + 2]!];
-      appendLightRgba(sampler.vertexRgba(positions, i, normal, frame), out);
+      appendLightRgba(sampler.vertexRgba(positions, i, normal, frame), st);
+      if (rooms.length === 0) continue;
+      const [x, y, z] = [0, 1, 2].map((a) => Math.floor(positions[i + a]! - origin[a]!) + HALO);
+      const lit: number[] = [];
+      for (let slot = 0; slot < rooms.length; slot += 1) {
+        const room = rooms[slot]!;
+        if (!near(room, x!, y!, z!)) continue;
+        const level = sampler.vertexLevel(positions, i, normal, frame, room.levelAt);
+        if (level > 0) lit.push(slot, level);
+      }
+      appendLampPairs(
+        lit,
+        pairs,
+        () => `structure "${product.id}" at (${positions.slice(i, i + 3).join(', ')})`,
+      );
     }
-    return out;
+    return rooms.length === 0 ? { st } : { st, lamps: pairs };
   };
+  return Object.assign(bake, { groups: lamps.ids });
 };

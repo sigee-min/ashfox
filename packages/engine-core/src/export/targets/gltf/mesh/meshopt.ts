@@ -22,6 +22,7 @@ import {
 } from '../../../../../../../packages/library/sdk/spec/surface';
 import {
   WORLD_FACE_EDGE,
+  WORLD_LAMP_ATTRIBUTES,
   WORLD_LIGHT_ST_ATTRIBUTE,
   WORLD_SKY_EDGE_ATTRIBUTE,
 } from '../../../../../../../packages/library/sdk/spec/worldManifest';
@@ -67,6 +68,9 @@ const AUX_LAYOUTS = new Map<
     [{ componentType: 5121, byteStride: WORLD_FACE_EDGE.viewByteStride, normalized: true }],
   ],
   [POM_BOUNDS_ATTRIBUTE, [POM_BOUNDS_LAYOUT, POM_BOUNDS_REPEAT_LAYOUT]],
+  ...WORLD_LAMP_ATTRIBUTES.map(
+    (name) => [name, [{ componentType: 5121, byteStride: 4, normalized: false }]] as const,
+  ),
 ]);
 
 const layoutForBufferView = (

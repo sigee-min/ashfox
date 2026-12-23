@@ -191,6 +191,12 @@ export interface RegionalLight {
   readonly enclosure?: { readonly min: RegionalPoint; readonly max: RegionalPoint };
   /** `night` is a lamp outdoors; the two others burn in the room of `enclosure`. */
   readonly when: 'night' | 'interior' | 'basement';
+  /**
+   * The lamp group of an indoor light, one of the archetype's `lampGroups`. In a world its
+   * identity is the placement id and this id. Its share of the baked light is switched as a whole,
+   * so a live light stands in for it only together with every other light of the group.
+   */
+  readonly group?: string;
 }
 
 /** Particles a design gives off, such as the smoke of a chimney. */
@@ -254,6 +260,8 @@ export interface RegionalArchetype extends RegionalDesign {
   readonly files: readonly (RegionalFileRef & { readonly role: string })[];
   /** For a model that samples no array: entry `i` belongs to material `i` of `exterior.glb`. */
   readonly maps?: readonly RegionalMaps[];
+  /** The lamp groups of the model files, by the slot their `_LAMP_n` pairs name. */
+  readonly lampGroups?: readonly string[];
 }
 
 export interface RegionalFlight {
@@ -352,6 +360,11 @@ export interface RegionalTileRecord {
    */
   readonly closing: Readonly<Record<RegionalSide, RegionalDrawRange>>;
   readonly placements: number;
+  /**
+   * The lamp group each slot of the `_LAMP_n` pairs of a finest tile's ground names, which may
+   * belong to a placement that another tile owns. Parents hold no indoor light and have none.
+   */
+  readonly lamps?: readonly { readonly placement: string; readonly group: string }[];
   readonly pack: RegionalFileRef;
   readonly sections: Readonly<Record<string, RegionalRange>>;
 }
@@ -393,6 +406,7 @@ const TILE_WIRE: WireTable = {
   triangles: wireRequired('index'),
   closing: wireRequired('record'),
   placements: wireRequired('index'),
+  lamps: wireOptional('list'),
   pack: wireRequired('record'),
   sections: wireRequired('record'),
 };
@@ -436,6 +450,8 @@ const RANGE_WIRE: WireTable = {
   length: wireRequired('count'),
   sha256: wireRequired('text'),
 };
+
+const LAMP_WIRE: WireTable = { placement: wireRequired('text'), group: wireRequired('text') };
 
 const DRAW_WIRE: WireTable = { first: wireRequired('index'), count: wireRequired('index') };
 
@@ -521,6 +537,7 @@ const readTile = (value: unknown): RegionalTileRecord => {
   const tile = checked<RegionalTileRecord>(value, TILE_WIRE, 'tile');
   const pack = checkFile(tile.pack, 'pack');
   const label = `tile ${tile.level}/${tile.x}/${tile.z}`;
+  tile.lamps?.forEach((lamp, at) => checked(lamp, LAMP_WIRE, `${label}.lamps ${at}`));
   for (const side of REGIONAL_SIDES) {
     checked<RegionalDrawRange>(tile.closing[side], DRAW_WIRE, `${label}.closing.${side}`);
   }

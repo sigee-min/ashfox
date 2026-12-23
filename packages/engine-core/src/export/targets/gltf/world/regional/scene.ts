@@ -36,6 +36,7 @@ import type {
 } from '../../../../../../../library/sdk/spec/regionalIndex';
 import { WORLD_WATER_DEFAULT_SETTINGS } from '../../../../../../../library/sdk/spec/water';
 import { resolveDesigns } from './designs';
+import type { RoomLamps } from './types';
 
 /** Where the sources are read from: the records of all the world reaches and of the std world. */
 export interface RegionalSources {
@@ -49,6 +50,8 @@ export interface ResolvedRegionalScene {
   readonly file: RegionalScene;
   /** By pack id. */
   readonly designs: ReadonlyMap<string, RegionalDesign>;
+  /** Indoor lamp sources by pack id. */
+  readonly lamps: ReadonlyMap<string, RoomLamps>;
 }
 
 /** The look of the world, or the std look when it names none. */
@@ -105,7 +108,7 @@ export const resolveRegionalScene = (
   const { sourcePath, name } = input.intent;
   const look = lookOf(input, sources);
   const { ambient } = resolveAmbientEffects(sourcePath, sources.read, sources.scope);
-  const designs = resolveDesigns(input, plan, ambient, sources.gridOf);
+  const { designs, lamps } = resolveDesigns(input, plan, ambient, sources.gridOf);
   const weatherPresets = [...ambient.weather.values()].map(({ profile }) => profile);
   const emitters = [...designs.values()].flatMap((design) =>
     (design.emitters ?? []).map(({ preset, position }) => {
@@ -129,5 +132,5 @@ export const resolveRegionalScene = (
     },
     soundscape: soundscapeOf(input, plan, sources),
   };
-  return { file, designs };
+  return { file, designs, lamps };
 };

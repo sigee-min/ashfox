@@ -9,6 +9,7 @@ import type { GltfPrimitive } from '../../contract';
 import type { RegionalTileRecord } from '../../../../../../../library/sdk/spec/regionalIndex';
 import { TERRAIN_UV_UNIT_SCALE } from '../terrainMaterial';
 import { compileWaterBodyPrimitives } from '../worldWaterLook';
+import { usedLamps } from './bake';
 import { appendClosing } from './faces';
 import type { TileMesh } from './faces';
 import type { RegionalContext } from './types';
@@ -21,6 +22,7 @@ interface TileGlb {
   readonly glb: Uint8Array;
   readonly triangles: number;
   readonly closing: RegionalTileRecord['closing'];
+  readonly lamps: NonNullable<RegionalTileRecord['lamps']>;
 }
 
 export const tileGlb = (name: string, mesh: TileMesh, context: RegionalContext): TileGlb => {
@@ -35,6 +37,7 @@ export const tileGlb = (name: string, mesh: TileMesh, context: RegionalContext):
   const primitives: GltfPrimitive[] = [];
   const closing = appendClosing(mesh);
   const { terrain, water } = mesh;
+  const lamps = usedLamps(mesh.lamps, mesh.bake.rooms);
   if (terrain.indices.length > 0) {
     primitives.push(
       compileQuantizedGltfPrimitive(
@@ -55,6 +58,7 @@ export const tileGlb = (name: string, mesh: TileMesh, context: RegionalContext):
         terrain.faceEdge,
         terrain.faceSt,
         TERRAIN_UV_UNIT_SCALE,
+        mesh.bake.rooms.length > 0 ? mesh.lamps : undefined,
       ),
     );
   }
@@ -90,6 +94,7 @@ export const tileGlb = (name: string, mesh: TileMesh, context: RegionalContext):
   return {
     glb: finalizeGlbSync(document),
     closing,
+    lamps,
     triangles: (terrain.indices.length + water.indices.length) / 3,
   };
 };

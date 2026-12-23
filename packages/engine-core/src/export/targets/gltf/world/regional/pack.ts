@@ -114,6 +114,7 @@ export const packTile = (
       triangles: built.triangles,
       closing: built.closing,
       placements: placements.length,
+      ...(built.lamps.length > 0 ? { lamps: built.lamps } : {}),
       pack: fileRef(file),
       sections: ranges,
     },

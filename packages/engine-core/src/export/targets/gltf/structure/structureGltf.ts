@@ -98,6 +98,7 @@ const compileBakedVoxelMesh = (
     const faces = !foliage && tex?.surfaceTiles?.length ? ctx.sampleFaces(batch) : undefined;
     const pomBounds =
       !foliage && tex?.pbr?.pomDepthM && batch.pomBounds.length ? batch.pomBounds : undefined;
+    const light = ctx.sampleLight(batch);
     return compileQuantizedGltfPrimitive(
       ctx.writer,
       batch.positions,
@@ -111,10 +112,12 @@ const compileBakedVoxelMesh = (
       foliage ? batch.uv1 : undefined,
       undefined,
       faces?.exposure,
-      ctx.sampleLight(batch),
+      light.st,
       pomBounds,
       faces?.faceEdge,
       faces?.faceSt,
+      1,
+      light.lamps,
     );
   });
   return { mesh: { name: foliage ? `${id}_leaves` : `${id}_voxels`, primitives }, bounds };
@@ -468,6 +471,9 @@ const emitStructurePart = (
           collectLod1PropTex(partition.bakedLod1Prims),
         );
   const { additionalTextures, ...compiled } = compiledResult;
+  const { groups } = ctx.sampleLight;
+  const root = compiled.document.nodes[compiled.document.scenes[0]!.nodes![0]!]!;
+  if (groups.length > 0) root.extras = { ...root.extras, ashfoxLamps: groups };
   const sources = new Map(additionalTextures);
   for (const texture of ordered) sources.set(enc.texIndexById.get(texture.id)!, texture);
   return bindStructureTextures(compiled, sources);

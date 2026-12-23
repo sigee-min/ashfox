@@ -10,6 +10,7 @@ import type {
   RegionalLight,
 } from '../../../../../../../library/sdk/spec/regionalIndex';
 import type { PlayableLight, StructureGrid } from '../../../../../compiler/structure/contract';
+import { indexLampRooms, lampSources } from '../../../../../compiler/structure/mesh/lampGroups';
 import { structureFrameOffset } from '../../../../../compiler/structure/spatial';
 import {
   collectStructureLights,
@@ -18,10 +19,10 @@ import {
 import { describeBlockState } from '../../../../../compiler/structure/tiles';
 import type { AmbientEffects } from '../../../../../compiler/world/ambientEffects';
 import { buildingLightEffects, clusterWorldLights } from '../../../../../compiler/world/emission';
-import { indexLightEnclosures } from '../../../../../compiler/world/lightEnclosure';
 import { modelFrame } from '../../../../../compiler/world/modelFrame';
 import type { RegionalInput, RegionalPlan } from '../../../../../compiler/world/regional';
 import { sourcesOf, type PlacedSource } from './context';
+import type { RoomLamps } from './types';
 
 type Point = readonly [number, number, number];
 
@@ -29,20 +30,26 @@ const LAMP_COLOUR = '#ffd28a';
 
 /**
  * Lights of a grid as its own frame has them, merged where many glow close together. A lamp in
- * an enclosed room keeps that room; one in no room, or on a porch, is an outside lamp.
+ * an enclosed room keeps that room and its group; one in no room, or on a porch, is an outside
+ * lamp.
  */
 const gridLights = (grid: StructureGrid, found: readonly PlayableLight[]): RegionalLight[] => {
   if (found.length === 0) return [];
-  const enclosure = indexLightEnclosures(grid);
-  // A point in no zone is answered with the whole shell, which is no room.
-  const shell = enclosure([Infinity, Infinity, Infinity]);
+  const roomOf = indexLampRooms(grid);
+  const origin = structureFrameOffset(grid);
+  const shift = (cell: readonly number[], by: number) =>
+    cell.map((at, axis) => at + by + origin[axis]!) as [number, number, number];
   const lights = found.map(({ id, position, color, intensity, radius, kind }) => {
-    const box = enclosure(position);
+    const [x, y, z] = position.map((at, axis) => Math.floor(at - origin[axis]!));
+    const room = roomOf([x!, y!, z!]);
     const effects = buildingLightEffects(kind, undefined);
-    const room = box && box !== shell ? { min: box.from, max: box.to } : undefined;
     const fixture = worldLightFixtures.require(room ? 'interior' : 'accent').id;
     const shared = { id, sourceKind: 'building' as const, fixture, position, color };
-    return { ...shared, intensity, radius, ...effects, ...(room ? { enclosure: room } : {}) };
+    const own = room && {
+      group: room.name,
+      enclosure: { min: shift(room.from, 0), max: shift(room.to, 1) },
+    };
+    return { ...shared, intensity, radius, ...effects, ...own };
   });
   return clusterWorldLights(lights).map((light) => ({
     ...light,
@@ -51,9 +58,36 @@ const gridLights = (grid: StructureGrid, found: readonly PlayableLight[]): Regio
   }));
 };
 
+const lightsOfGrid = (grid: StructureGrid) =>
+  collectStructureLights(grid, grid.states.map(describeBlockState), {});
+
+/** The indoor lamp sources of a grid by voxel, as its model bakes them. */
+const roomLamps = (grid: StructureGrid): RoomLamps | undefined => {
+  const { ids, sources } = lampSources(grid, lightsOfGrid(grid));
+  if (ids.length === 0) return undefined;
+  const [width, height, depth] = grid.size;
+  const at = ([x, y, z]: readonly [number, number, number]) => (y * depth + z) * width + x;
+  const inside = sources.flatMap(({ cell, group }) =>
+    group !== undefined && cell.every((c, a) => c >= 0 && c < [width, height, depth][a]!)
+      ? [{ at: at(cell), group }]
+      : [],
+  );
+  const roomOf = indexLampRooms(grid);
+  const indoor: number[] = [];
+  for (let index = 0; index < grid.voxels.length; index += 1) {
+    const state = grid.voxels[index]!;
+    if (state <= 0) continue;
+    const { light, emissive } = grid.states[state]!.descriptor;
+    if (!light && emissive === null) continue;
+    const cell = [index % width, Math.floor(index / (width * depth))] as const;
+    if (roomOf([cell[0], cell[1], Math.floor(index / width) % depth])) indoor.push(index);
+  }
+  return { groups: ids, sources: inside, indoor };
+};
+
 /** A house with a fire in it smokes from its chimneys. */
 const gridDesign = (grid: StructureGrid, ambient: AmbientEffects): RegionalDesign => {
-  const found = collectStructureLights(grid, grid.states.map(describeBlockState), {});
+  const found = lightsOfGrid(grid);
   const smokes = found.some(({ kind }) => kind === HEARTH_LIGHT_KIND);
   const [ox, oy, oz] = structureFrameOffset(grid);
   const tops = smokes ? (grid.chimneyTops ?? []) : [];
@@ -107,18 +141,23 @@ export const resolveDesigns = (
   plan: RegionalPlan,
   ambient: AmbientEffects,
   gridOf: (file: string) => StructureGrid,
-): ReadonlyMap<string, RegionalDesign> => {
+): {
+  readonly designs: ReadonlyMap<string, RegionalDesign>;
+  readonly lamps: ReadonlyMap<string, RoomLamps>;
+} => {
   const { blockMeters } = plan.terrain;
-  return new Map(
+  const lamps = new Map<string, RoomLamps>();
+  const designs = new Map(
     [...sourcesOf(input, plan)].map(([id, source]) => {
-      const design =
-        'voxels' in source.object
-          ? gridDesign(gridOf(source.file), ambient)
-          : modelDesign(source, ambient, blockMeters);
+      const grid = 'voxels' in source.object ? gridOf(source.file) : undefined;
+      const design = grid ? gridDesign(grid, ambient) : modelDesign(source, ambient, blockMeters);
+      const own = grid && roomLamps(grid);
+      if (own) lamps.set(id, own);
       const behaviour = behaviourOf(plan, id);
       return [id, behaviour ? { ...design, behaviour } : design];
     }),
   );
+  return { designs, lamps };
 };
 
 /** The design as its archetype record holds it: in blocks from the pivot. */

@@ -10,6 +10,7 @@ type OptionalStreamKey =
   | 'skyExposure'
   | 'pomBounds'
   | 'lightBake'
+  | 'lamps'
   | 'faceEdge'
   | 'faceSt'
   | 'colors'
@@ -28,6 +29,8 @@ interface WeldPrimitiveInput {
   readonly skyExposure?: ArrayLike<number>;
   /** `_LIGHT_ST` bytes (`0..255`, 4 per vertex), derived from position and normal; does not change the weld key. */
   readonly lightBake?: ArrayLike<number>;
+  /** `_LAMP_n` slot and level pairs, 8 per vertex; vertices with other pairs do not weld. */
+  readonly lamps?: ArrayLike<number>;
   readonly pomBounds?: ArrayLike<number>;
   /** `_FACE_EDGE` bytes (`0..255`, 2 per vertex); distinct edge metadata must not weld together. */
   readonly faceEdge?: ArrayLike<number>;
@@ -70,6 +73,7 @@ const FIXED_STREAMS: readonly (readonly [OptionalStreamKey, number, StreamKind, 
   ['faceEdge', 2, 'bytePair', 'VEC2'],
   ['faceSt', 2, 'bytePair', 'VEC2'],
   ['lightBake', 4, 'noWeld', 'VEC4'],
+  ['lamps', 8, 'float', 'lamp pair'],
   ['tangents', 4, 'float', 'VEC4'],
   ['weights', 4, 'float', 'VEC4'],
 ];

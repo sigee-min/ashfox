@@ -17,7 +17,7 @@ import { blockKind, createCellTable, LAMP_EXTENT_M } from './cells';
 import type { ArrayPixels } from './arrays';
 import { shareSurfaces } from './surfaces';
 import { CELL_FLAG } from './types';
-import type { RegionalContext, RegionalSun, RegionalSurfaces, Solid } from './types';
+import type { RegionalContext, RegionalSun, RegionalSurfaces, RoomLamps, Solid } from './types';
 
 /** Room below the lowest natural ground for stream beds and cellars. */
 const FLOOR_MARGIN_TICKS = 32;
@@ -228,11 +228,18 @@ const sunOf = ({ sunElevationDeg, sunAzimuthDeg, sunKeyRgb }: WorldAtmosphereWir
   };
 };
 
+/** What of the scene the tiles are lit by. */
+interface RegionalLit {
+  readonly atmosphere: WorldAtmosphereWire;
+  /** By pack id, of the structures that have indoor lamps. */
+  readonly lamps: ReadonlyMap<string, RoomLamps>;
+}
+
 export const buildContext = (
   input: RegionalInput,
   plan: RegionalPlan,
   surfaces: RegionalSurfaces,
-  atmosphere: WorldAtmosphereWire,
+  { atmosphere, lamps }: RegionalLit,
 ): {
   readonly context: RegionalContext;
   readonly terrain: ArrayPixels;
@@ -266,7 +273,9 @@ export const buildContext = (
   const solids = new Map(
     sources.map(([id, { object }]) => [
       id,
-      'voxels' in object ? gridSolid(object, shading) : boxSolid(object, shading),
+      'voxels' in object
+        ? { ...gridSolid(object, shading), lamps: lamps.get(id) }
+        : boxSolid(object, shading),
     ]),
   );
   return {

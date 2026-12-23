@@ -302,7 +302,7 @@ const runEm = (emissive: (typeof emCases)[number][0]) => {
   const cat = { ...testStructureCatalog, blocks };
   const p = compileStructureUnits(cat, 'em.ashfox', emMap, {}, (_, x) => x);
   const d = p.grid.states.find((st) => st.block === 'em_t')!.descriptor;
-  const px = prepareStructureLightBake(p)({ positions: [1, 1, 0], normals: [0, 1, 0] });
+  const px = prepareStructureLightBake(p)({ positions: [1, 1, 0], normals: [0, 1, 0] }).st;
   return [d.light, d.emissive, p.playableMeta.lights, px] as const;
 };
 const emBlk = runEm(emCases[0][0]);
