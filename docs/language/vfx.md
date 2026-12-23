@@ -1,8 +1,8 @@
 # VFX syntax reference
 
-Native VFX files use `ashfox 1` followed by `vfx <name> { ... }` or shared `module <name> { ... }` palette modules.
+Native VFX files use `ashfox 1` followed by `vfx <name> { ... }` or shared `module <name> { ... }` palette and texture modules.
 
-Every VFX block has a closed key set: an unknown or repeated key, an unknown enum value (blend, loop, primitive, texture, dissolve, shape, particle, easing), or an alpha `#rrggbbaa` palette color is a compile diagnostic. Palette colors are opaque `#rrggbb`; fade with `alpha` curves. Curve easings are `linear`, `ease_in`, `ease_out`, `ease_in_out`, and `snap`.
+Every VFX block has a closed key set: an unknown or repeated key, an unknown enum value (blend, loop, primitive, dissolve, shape, particle, easing), an unknown texture name, or an alpha `#rrggbbaa` palette color is a compile diagnostic. Palette colors are opaque `#rrggbb`; fade with `alpha` curves. Curve easings are `linear`, `ease_in`, `ease_out`, `ease_in_out`, and `snap`.
 
 ## Root contract
 
@@ -19,7 +19,7 @@ Every VFX block has a closed key set: an unknown or repeated key, an unknown enu
 
 ## Geometric elements (`element <id> : <primitive>`)
 
-Common properties inside `element`: `time = <start>..<end>;`, `blend = additive | blend | premul;`, `texture <kind> { ... }`, `dissolve <mode> { ... }`, `at`, `rotate`, `spin`, `scale`, `alpha`, `color = core | mid | edge | smoke;`.
+Common properties inside `element`: `time = <start>..<end>;`, `blend = additive | blend | premul;`, `texture <name> { ... }`, `dissolve <mode> { ... }`, `at`, `rotate`, `spin`, `scale`, `alpha`, `color = core | mid | edge | smoke;`.
 
 - **Primitives**:
   - `: slash_arc` — `radius = inner..outer;`, `arc = startDeg..endDeg;`, `pitch`, `segments`, `tip_taper`, `crossed`
@@ -27,7 +27,7 @@ Common properties inside `element`: `time = <start>..<end>;`, `blend = additive 
   - `: ring` — `radius = inner..outer;`, `segments`, `bevel`, `ripple_amp`, `ripple_freq`
   - `: beam` — `from = (x, y, z);`, `to = (x, y, z);`, `width`, `style = column | lightning;`, `jagged`, `forks`, `fork_depth`, `seed`
   - `: dome` — `shape = hemisphere | sphere | cone | torus;`, `radius`, `inner_radius`, `height`, `subdiv = 1 | 2;`
-- **Procedural textures (`texture <kind>`)**: `slash_streak`, `radial_flare`, `starburst`, `ring_wave`, `magic_circle`, `stylized_smoke` (`size = (width, height)`, `posterize`, `bristles`, `spikes`, `runes`, `rings`, `curl_scale`, `tint`, `seed`).
+- **Textures (`texture <name>`)**: a name is a `resource <name> : texture { ... }` record. A bare name resolves in the writing file, then in the standard textures (`slash_streak`, `radial_flare`, `starburst`, `ring_wave`, `magic_circle`, `stylized_smoke`); `alias.name` follows an `import`. An element without a texture block takes the record named after its primitive. A use accepts `size = (width, height)`, `seed`, `tint` and the record's params. A record holds an optional `params { ... }` block, per-texel steps over `u`, `v`, `pi` and earlier steps, and `color` and `alpha`; `resource <name> : <texture> { params { ... } }` is a variant. Scalar operations are arithmetic, comparisons, `select`, `abs`, `min`, `max`, `clamp`, `pow`, `exp`, `sin`, `cos`, `atan2`, `hypot`, `smoothstep`, `quantize`, `noise` and `fbm` (at most 8 octaves); `color` is a palette role, `mix` or `select`. One record is limited to 512 operations, and a result that is not finite is a diagnostic that names the texel.
 - **Dissolve strips (`dissolve <mode>`)**: `voronoi`, `simplex`, `directional_wipe`, `radial_noise` (`frames`, `edge_width`, `edge_glow = core | mid | edge | smoke;`, `direction`, `seed`).
 
 ## Particle emitters (`emitter <id> : voxel_burst`)

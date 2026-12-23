@@ -12,6 +12,7 @@ export const DEFAULT_NAMESPACES: ReadonlyMap<string, readonly string[]> = new Ma
   ['model', ['camera', 'look']],
   ['structure', ['camera', 'look', 'terrain_surfaces', 'structure_surfaces']],
   ['sound', ['sound']],
+  ['vfx', ['vfx_textures']],
 ]);
 /** World entries read every namespace; a kind with a row reads that row. */
 export const implicitStdModules = (kind: string): readonly string[] =>

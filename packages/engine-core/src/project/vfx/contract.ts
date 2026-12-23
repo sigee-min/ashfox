@@ -27,6 +27,7 @@ export interface VfxSourceUnit {
   readonly elementBlocks: Readonly<Record<string, AshfoxNamedBlock>>;
   readonly emitterBlocks: Readonly<Record<string, AshfoxNamedBlock>>;
   readonly recipeBlocks: Readonly<Record<string, AshfoxNamedBlock>>;
+  readonly textureBlocks: Readonly<Record<string, AshfoxNamedBlock>>;
   readonly entryElements: readonly AshfoxNamedBlock[];
   readonly entryEmitters: readonly AshfoxNamedBlock[];
   readonly uses: readonly (AshfoxBareStmt | AshfoxNamedBlock)[];

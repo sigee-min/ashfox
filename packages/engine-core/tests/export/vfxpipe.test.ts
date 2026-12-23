@@ -94,7 +94,9 @@ for (const [specifier, ok] of [
     [entryPath, { path: entryPath, source }],
     [local, { path: local, source: palSource }],
   ]);
-  const meta = new Map([...files].map(([p, f]) => [p, inspectNativeSource(f.source, p)]));
+  const std = [...loadStdLibsCached()].map(([spec, text]) => [`library/${spec}.ashfox`, text]);
+  const sources = [...[...files.values()].map((f) => [f.path, f.source]), ...std];
+  const meta = new Map(sources.map(([p, text]) => [p!, inspectNativeSource(text!, p!)]));
   const closure = collectEntryClosure(entryPath, JSON.parse(config).packages, meta);
   assert.equal(closure.ok, ok, specifier);
   if (!ok) {
@@ -109,8 +111,8 @@ const inputs = [
   { path: local, source: palSource },
   { path: entryPath, source: vfxSource },
 ];
-const compiled = compileDirectoryWorkspace(config, inputs);
-assert.deepEqual(compileNonWorldDirectory(config, inputs), compiled);
+const compiled = compileDirectoryWorkspace(config, inputs, loadStdLibsCached());
+assert.deepEqual(compileNonWorldDirectory(config, inputs, loadStdLibsCached()), compiled);
 assert.ok(compiled.ok && compiled.products[0]?.kind === 'vfx');
 const product = compiled.products[0];
 assert.equal(auditVfx(product.vfx).passed, true);
