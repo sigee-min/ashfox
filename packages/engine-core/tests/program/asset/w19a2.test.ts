@@ -928,6 +928,7 @@ for (const skel of 'Biped,GoblinBiped,DwarfBiped,WarlordBiped,TrollBiped'
     assert.ok(!Object.values(clip.channels).some((ch) => UPPER.includes(ch.targetNodeId)), short);
     const cues = clip.cues ?? [];
     assert.ok(cues.length === Number(n) && cues.every((c, i) => !i || c.time >= cues[i - 1]!.time));
+    assert.ok(cues.every((c) => c.name === 'footstep_default'));
   }
 }
 const gaitCfg = makeDirectoryConfig({
@@ -1090,13 +1091,33 @@ for (const [kind, ex, dsl, msg, loop = true, feet = fLR] of [
     `${kind}:${dsl}:schedule`,
   );
 }
-assert.deepEqual(
-  dG('biped_walk', { footstepSound: 'x' }).cues.map((c) => [c.name, c.anchor, c.time]),
-  [
-    ['x', 'foot_l', 0.02],
-    ['x', 'foot_r', 0.52],
-  ],
-);
+// A gait contact makes a footstep event only through the sound its own motion names.
+const softStep = `ashfox 1 sound soft_step { profile = foley; duration = 0.2s; seed = 1;
+  voice v : noise { color = white; gain { env = ad; attack = 0ms; peak = 0.5; curve = exp; } }
+  seq s { step a { voice = v; at = 0ms; duration = 80ms; } } master { peak = -1.5db; } }`;
+const bound = 'footstep_sound = soft_step;';
+for (const [binding, sounds, expected] of [
+  ['', [], []],
+  [bound, [], 'workspace.cue.missing_sound'],
+  [bound, [softStep], ['soft_step foot_l 0.02', 'soft_step pelvis 0.52']],
+] as const) {
+  const { src } = compileGaitDsl('biped_walk', `${binding} right_foot_anchor = pelvis;`);
+  const entries = ['models/gm', 'sounds/soft_step']
+    .slice(0, 1 + sounds.length)
+    .map((path) => ({ name: path.split('/')[1]!, path: `${path}.ashfox` }));
+  const extra = { strictCues: true };
+  const res = compileDirectoryWorkspace(
+    makeDirectoryConfig({ name: 'gm', entries, extra }),
+    [src, ...sounds].map((source, i) => ({ path: `assets/${entries[i]!.path}`, source })),
+    loadStdLibsCached(),
+  );
+  const model = res.ok ? res.products.find((p) => p.kind === 'model') : undefined;
+  const cues = model && Object.values(model.model.animations)[0]!.cues;
+  assert.deepEqual(
+    res.ok ? (cues ?? []).map((c) => `${c.name} ${c.anchor} ${c.time}`) : res.diagnostics[0]?.code,
+    expected,
+  );
+}
 assert.equal(compileGaitDsl('biped_jump', 'left_foot_anchor = pelvis;', 'loop').res.ok, true);
 const oneFoot = compile(
   'one_foot_no_left',
@@ -1108,7 +1129,7 @@ const oneFoot = compile(
       ['shin_r', 'thigh_r', 'lower_limb', 'rotation', -2],
       ['foot_r', 'shin_r', 'end_limb', 'rotation', -2],
     ],
-    'layer l : biped_walk { torso = none; arm_l = none; arm_r = none; thigh_l = none; shin_l = none; foot_l = none; foot_r = leg_r; }',
+    'layer l : biped_walk { torso = none; arm_l = none; arm_r = none; thigh_l = none; shin_l = none; foot_l = none; foot_r = leg_r; footstep_sound = step; }',
   )
     .replaceAll(/role = (upper|lower|end)_limb;/g, 'role = $1_limb; limb = leg; side = right;')
     .replace(
@@ -1123,7 +1144,7 @@ assert.deepEqual(
     c.anchor,
     c.time,
   ]),
-  [['footstep_default', 'foot_r', 0.52]],
+  [['step', 'foot_r', 0.52]],
 );
 const gw = dG('biped_walk', {}, { foot_l: 'leg_l', foot_r: null });
 assert.ok(
@@ -1159,23 +1180,21 @@ const j9 = {
   arm_r: 'arm_r',
 };
 for (const ph of [0.1, 0.7]) {
-  const g = compileGait(
-    {
-      kind: 'quadruped_trot',
-      phaseOffset: ph,
-      joints: j9,
-      feet: { foot_l: 'leg_l', foot_r: 'leg_r' },
-    },
-    1,
-    24,
-    true,
-  );
-  assert.equal(g.cues.length, 2, `ph=${ph}`);
+  const spec = {
+    kind: 'quadruped_trot',
+    phaseOffset: ph,
+    joints: j9,
+    feet: { foot_l: 'leg_l', foot_r: 'leg_r' },
+  } as const;
+  const g = compileGait(spec, 1, 24, true);
+  // A silent gait emits nothing, yet its schedule keeps each touchdown's time, foot and anchor.
+  const { contacts } = resolveGaitContactSchedule(spec, 1);
+  assert.deepEqual([g.cues.length, contacts.length], [0, 2], `ph=${ph}`);
   for (const [limb, anchor, thigh] of [
     ['leg_l', 'foot_l', 'thigh_l'],
     ['leg_r', 'foot_r', 'thigh_r'],
   ] as const) {
-    const cue = g.cues.find((c) => c.anchor === anchor)!.time;
+    const cue = contacts.find((c) => c.foot === anchor && c.anchor === anchor)!.time;
     const ft = g.footTargets[limb]!;
     const th = g.tracks.find((t) => t.jointId === thigh)!.keys;
     const ei = ft.findIndex((s, i) => i > 0 && !ft[i - 1]!.grounded && s.grounded);

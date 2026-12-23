@@ -35,8 +35,16 @@ export interface GaitRigMetrics {
   readonly hipHeight: number;
 }
 
+/** One touchdown of one foot, whether or not the gait binds a sound to it. */
+interface GaitContact {
+  readonly time: number;
+  readonly foot: GaitFootRole;
+  readonly anchor: string;
+}
+
 interface GaitContactSchedule {
   readonly windows: Readonly<Record<string, readonly FootLockWindow[]>>;
+  readonly contacts: readonly GaitContact[];
   readonly cues: readonly CueEvent[];
   readonly cycleDisplacement: Vec3;
   readonly groundVelocity: Vec3;
@@ -193,14 +201,12 @@ const mergeWindows = (windows: readonly FootLockWindow[]): FootLockWindow[] => {
   return merged;
 };
 
-/** Emit exactly one cue per actual swing->stance touchdown edge (no duplicates across wrap seams). */
-const extractContactEdgeCues = (
+/** Exactly one time per swing->stance touchdown edge (no duplicates across wrap seams). */
+const touchdownTimes = (
   windows: readonly FootLockWindow[],
   duration: number,
   loop: boolean,
-  sound: string,
-  anchor: string,
-): CueEvent[] => {
+): number[] => {
   const merged = mergeWindows(windows);
   if (merged.length === 0) return [];
   const first = merged[0]!;
@@ -209,18 +215,8 @@ const extractContactEdgeCues = (
   const wraps =
     loop && merged.length >= 2 && first.start <= WINDOW_EPS && last.end >= 1 - WINDOW_EPS;
   if (wraps && merged.length === 2 && first.end >= last.start - WINDOW_EPS) return [];
-  const cues: CueEvent[] = [];
-  for (let i = 0; i < merged.length; i += 1) {
-    const w = merged[i]!;
-    if (i === 0 && (wraps || (!loop && w.start <= WINDOW_EPS))) continue;
-    cues.push({
-      kind: 'sound',
-      time: Number((w.start * duration).toFixed(6)),
-      name: sound,
-      anchor,
-    });
-  }
-  return cues;
+  const startsGrounded = wraps || (!loop && first.start <= WINDOW_EPS);
+  return merged.slice(startsGrounded ? 1 : 0).map((w) => Number((w.start * duration).toFixed(6)));
 };
 
 const flightModeWindows = (
@@ -347,7 +343,9 @@ const assertGaitInputs = (spec: GaitSpec, left: string | null, right: string | n
   }
 };
 
-const assertGaitCueInputs = (spec: GaitSpec, hasLeft: boolean, hasRight: boolean): void => {
+const assertGaitCueInputs = (spec: GaitSpec, contacts: readonly GaitContact[]): void => {
+  const hasLeft = contacts.some((c) => c.foot === 'foot_l');
+  const hasRight = contacts.some((c) => c.foot === 'foot_r');
   for (const [prop, active] of [
     ['footstep_sound', hasLeft || hasRight],
     ['left_foot_anchor', hasLeft],
@@ -406,32 +404,28 @@ export const resolveGaitContactSchedule = (
   }
 
   const kin = computeStrideAndVelocity(spec, base, duty, dir, safeDur, rig);
-  const sound = spec.footstepSound ?? 'footstep_default';
-  const leftCues =
-    !base.avian && left !== null
-      ? extractContactEdgeCues(
-          leftW,
-          safeDur,
-          loop,
-          sound,
-          spec.leftFootAnchor ?? GAIT_DEFAULT_FOOT_ANCHORS.left,
-        )
-      : [];
-  const rightCues =
-    !base.avian && right !== null
-      ? extractContactEdgeCues(
-          rightW,
-          safeDur,
-          loop,
-          sound,
-          spec.rightFootAnchor ?? GAIT_DEFAULT_FOOT_ANCHORS.right,
-        )
-      : [];
-  assertGaitCueInputs(spec, leftCues.length > 0, rightCues.length > 0);
-  const cues: CueEvent[] = [...leftCues, ...rightCues].sort((a, b) => a.time - b.time);
+  const contactsOf = (
+    foot: GaitFootRole,
+    footWindows: readonly FootLockWindow[],
+    anchor: string,
+  ) =>
+    base.avian || spec.feet[foot] === null
+      ? []
+      : touchdownTimes(footWindows, safeDur, loop).map((time) => ({ time, foot, anchor }));
+  const contacts = [
+    ...contactsOf('foot_l', leftW, spec.leftFootAnchor ?? GAIT_DEFAULT_FOOT_ANCHORS.left),
+    ...contactsOf('foot_r', rightW, spec.rightFootAnchor ?? GAIT_DEFAULT_FOOT_ANCHORS.right),
+  ].sort((a, b) => a.time - b.time);
+  assertGaitCueInputs(spec, contacts);
+  const name = spec.footstepSound;
+  const cues: CueEvent[] =
+    name === undefined
+      ? []
+      : contacts.map(({ time, anchor }) => ({ kind: 'sound', time, name, anchor }));
 
   return {
     windows,
+    contacts,
     cues,
     cycleDisplacement: kin.cycleDisplacement,
     groundVelocity: kin.groundVelocity,

@@ -9,6 +9,7 @@ module infected {
     loop = loop;
     rest_relative = true;
     layer lower : biped_sprint {
+      footstep_sound = footstep_default;
       torso = none;
       arm_l = none;
       arm_r = none;
