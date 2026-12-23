@@ -22,6 +22,8 @@ export interface TileSlice {
   readonly decorations: readonly Decoration[];
   /** Ids of neighbours' structures and props that reach into this tile. */
   readonly references: readonly string[];
+  /** A tile beyond the bounds, which carries its mesh only. */
+  readonly bare?: boolean;
 }
 
 const turnOf = ({ dx, dz }: CardinalDir): Placement['turn'] =>
@@ -142,7 +144,7 @@ const paste = (into: Columns, slice: TileSlice, dx: number, dz: number): void =>
   }
 };
 
-/** Columns outside the world stay at the floor: nothing there hides or lights anything. */
+/** Columns that no slice has filled lie at the floor. */
 const emptyPadded = (side: number, floorTick: number): Columns => {
   const columns = createColumns(side, LEAF_PAD);
   columns.ground.fill(floorTick);
@@ -151,11 +153,11 @@ const emptyPadded = (side: number, floorTick: number): Columns => {
 };
 
 /**
- * The leaf at the centre of `around`, which holds the nine slices row by row and null outside the
- * world. `flights` are the ids of flocks, which reach over tiles without a column.
+ * The leaf at the centre of `around`, which holds the nine slices row by row, the ring beyond the
+ * bounds among them. `flights` are the ids of flocks, which reach over tiles without a column.
  */
 export const cutLeaf = (
-  around: readonly (TileSlice | null)[],
+  around: readonly TileSlice[],
   context: RegionalContext,
   flights: ReadonlySet<string>,
 ): LeafInput => {
@@ -167,7 +169,6 @@ export const cutLeaf = (
   const placements: Placement[] = [];
   const known = new Set<string>();
   around.forEach((slice, index) => {
-    if (!slice) return;
     paste(columns, slice, (index % 3) - 1, Math.floor(index / 3) - 1);
     for (const placement of slice.placements) {
       known.add(placement.id);
@@ -188,5 +189,6 @@ export const cutLeaf = (
     placements: placements.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     owned: centre.placements.map((placement) => placement.id),
     decorations: centre.decorations,
+    bare: centre.bare,
   };
 };

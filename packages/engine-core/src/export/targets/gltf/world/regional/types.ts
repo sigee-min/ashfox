@@ -194,6 +194,8 @@ export interface LeafInput {
   readonly owned: readonly string[];
   /** This tile's own; they go into its pack and no further. */
   readonly decorations: readonly Decoration[];
+  /** A tile beyond the bounds, which carries its mesh only. */
+  readonly bare?: boolean;
 }
 
 /** A built tile: what its parent reduces, and its mesh. */

@@ -110,7 +110,10 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
       const beside = faces.filter((f) => range(f, axis).includes(inward));
       const open = beside.flatMap((f) => range(f, 2 - axis)).filter((u) => !shut.has(u));
       assert.deepEqual(open, [], `open border at ${name} of ${key}`);
-      for (const wall of tile.level ? [] : walls) {
+      const beyond = [tile.x, tile.z];
+      beyond[axis / 2]! += end ? 1 : -1;
+      // Beside a coarser tile the wall of one side shows alone.
+      for (const wall of !tile.level && tiles.has(`0/${beyond.join('/')}`) ? walls : []) {
         const holds = held.includes(wall);
         for (const at of cellsOf(wall, axis)) cells.set(at, [...(cells.get(at) ?? []), holds]);
       }
@@ -134,6 +137,17 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
   assert.deepEqual([...new Set(lamps)].sort(), lit, 'lamps');
   const floored = [...tiles.values()].some((t) => t.sections.sub);
   assert.ok(header.rootLevel && floored, 'no parent or cellar floor');
+  // Four children or none, and the ends cover the roots once, far enough past the bounds.
+  const ends = [...tiles.values()].filter((t) => !t.children);
+  assert.ok([...tiles.values()].every((t) => !t.children || t.children === 15));
+  const covered = ends.reduce((sum, t) => sum + 4 ** t.level, 0);
+  assert.equal(covered, 4 * 4 ** header.rootLevel, 'the roots are not covered once');
+  const { minTx, minTz, maxTx, maxTz } = header.bounds;
+  const hemmed = [...tiles.values()].filter((t) => !t.level && t.neighbours === 255);
+  const within = hemmed.filter((t) => t.x >= minTx && t.x < maxTx && t.z >= minTz && t.z < maxTz);
+  assert.equal(within.length, (maxTx - minTx) * (maxTz - minTz), 'the bounds meet a parent');
+  const reach = (2 ** header.rootLevel - maxTx) * header.tileBlocks * header.blockMeters;
+  assert.ok(reach >= 7333, 'the edge stands too near');
 };
 const lose = (start: string) => (o: spec.RegionalOutput) =>
   o.kind === 'index' && Buffer.from(o.bytes).toString().startsWith(start) ? [] : [o];

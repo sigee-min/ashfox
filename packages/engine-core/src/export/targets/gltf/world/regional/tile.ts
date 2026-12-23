@@ -75,7 +75,7 @@ const buildLeaf = (input: LeafInput, context: RegionalContext): BuiltTile => {
     columns: coreOf(stamped),
     lights,
     errorTicks: 0,
-    sidecars: buildSidecars(volume, input, context),
+    sidecars: input.bare ? [] : buildSidecars(volume, input, context),
     ...tileGlb(`tile_0_${input.tx}_${input.tz}`, mesh, context),
   };
 };
