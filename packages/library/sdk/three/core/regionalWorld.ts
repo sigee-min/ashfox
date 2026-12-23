@@ -16,7 +16,7 @@ import {
   disposeRegionalMaterial,
   regionalPlacementMatrix,
 } from './regionalDraw';
-import { createRegionalQueries } from './regionalQuery';
+import { createRegionalQueries, type RegionalPathResult } from './regionalQuery';
 import { createRegionalBricks } from './regionalBricks';
 import { openRegionalSource } from './regionalSource';
 import { createRegionalStream, type RegionalStreamStats } from './regionalStream';
@@ -97,6 +97,11 @@ export interface AshfoxRegionalWorldHandle extends Omit<
   ): Promise<RegionalStreamStats>;
   stats(): RegionalStreamStats;
   shownTiles(): readonly RegionalTileRecord[];
+  /** Over the loaded finest ground; `unavailable` where it does not tell. */
+  findPath(
+    from: Parameters<AshfoxWorldHandle['findPath']>[0],
+    to: Parameters<AshfoxWorldHandle['findPath']>[1],
+  ): RegionalPathResult;
 }
 
 /** Blocks of distance for each tick a tile may be off, before it gives way to its children. */
@@ -597,6 +602,7 @@ export async function loadRegionalWorld(
       lighting.reset();
       frame(time, camera, true);
     },
+    findPath: queries.findPath,
     heightAt: (wx, wz, refY) => queries.heightAt(wx, wz, refY),
     sampleVerticalSpanAt: (wx, wz, refY) => queries.sampleVerticalSpanAt(wx, wz, refY),
     isWalkableAt: (wx, wz, refY) => queries.isWalkableAt(wx, wz, refY),

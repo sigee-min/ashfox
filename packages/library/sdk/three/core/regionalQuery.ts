@@ -4,11 +4,23 @@
  * Owner: three/core. A coarse tile never answers: without the finest one the answer is unknown.
  */
 import type { RegionalHeader } from '../../spec/regionalIndex';
+import {
+  findRegionalWay,
+  REGIONAL_MOVEMENT,
+  type RegionalGround,
+} from '../../spec/regionalMovement';
 import type { RegionalTileData } from './regionalTile';
 import { pickAshfoxSubSpan } from './worldSubQuery';
-import type { AshfoxWorldVerticalSpan } from './worldTypes';
+import type { AshfoxWorldPathResult, AshfoxWorldVerticalSpan } from './worldTypes';
 
 export type RegionalColumnData = Pick<RegionalTileData, 'height' | 'nav' | 'sub'>;
+
+/** `unavailable`: the loaded ground does not tell whether there is a way. */
+export type RegionalPathResult = AshfoxWorldPathResult & {
+  readonly status: 'found' | 'no-path' | 'unavailable';
+};
+
+type Point = readonly [number, number] | readonly [number, number, number];
 
 export const createRegionalQueries = (
   { blockMeters, tileBlocks }: Pick<RegionalHeader, 'blockMeters' | 'tileBlocks'>,
@@ -45,7 +57,54 @@ export const createRegionalQueries = (
     return { floorY: surfaceY, ceilingY: Infinity, subterranean: false, skyAccess: 1 };
   };
 
+  const walkable = (data: RegionalColumnData, cell: number): boolean =>
+    ((data.nav![cell >> 3]! >> (cell & 7)) & 1) === 1;
+
+  const ground: RegionalGround = (bx, bz) => {
+    const { cell, data } = column((bx + 0.5) * blockMeters, (bz + 0.5) * blockMeters);
+    if (!data?.nav || !data.height) return undefined;
+    return walkable(data, cell) ? data.height[cell] : null;
+  };
+
+  const failed = (status: 'no-path' | 'unavailable'): RegionalPathResult => ({
+    status,
+    found: false,
+    totalCost: 0,
+    nodeIds: [],
+    waypoints: [],
+  });
+
+  /** A way over the surface between two points, in the frame of the world. */
+  const findPath = (from: Point, to: Point): RegionalPathResult => {
+    const ends = [from, to].map((point) => {
+      const [x, z] = point.length === 2 ? point : [point[0], point[2]];
+      const { surfaceY } = column(x, z);
+      const reach = REGIONAL_MOVEMENT.climbTicks * 0.5 * blockMeters;
+      // A point off the surface stands on another span, which the cells do not connect.
+      const off =
+        point.length === 3 && surfaceY !== undefined && Math.abs(point[1] - surfaceY) > reach;
+      return off
+        ? undefined
+        : ([Math.floor(x / blockMeters), Math.floor(z / blockMeters)] as const);
+    });
+    if (!ends[0] || !ends[1]) return failed('unavailable');
+    const way = findRegionalWay(ground, ends[0], ends[1]);
+    if (way.status !== 'found') return failed(way.status);
+    return {
+      status: 'found',
+      found: true,
+      totalCost: (way.cells.length - 1) * blockMeters,
+      nodeIds: way.cells.map(([x, z]) => `${x},${z}`),
+      waypoints: way.cells.map(([x, z, tick]) => [
+        (x + 0.5) * blockMeters,
+        tick * 0.5 * blockMeters,
+        (z + 0.5) * blockMeters,
+      ]),
+    };
+  };
+
   return {
+    findPath,
     sampleVerticalSpanAt: (wx: number, wz: number, refY: number) => span(wx, wz, refY, false),
     heightAt: (wx: number, wz: number, refY?: number): number | undefined =>
       refY === undefined ? column(wx, wz).surfaceY : span(wx, wz, refY, true)?.floorY,
@@ -55,7 +114,7 @@ export const createRegionalQueries = (
         const sub = pickAshfoxSubSpan(data?.sub?.byCell.get(cell), surfaceY, refY, false);
         if (sub) return sub.walkable;
       }
-      return data?.nav ? ((data.nav[cell >> 3]! >> (cell & 7)) & 1) === 1 : undefined;
+      return data?.nav ? walkable(data, cell) : undefined;
     },
     /** How far underground the point is, from 0 to 1. */
     subterraneanFactor(x: number, y: number, z: number): number {
