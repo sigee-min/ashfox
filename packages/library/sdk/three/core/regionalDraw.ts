@@ -34,12 +34,14 @@ export interface RegionalDrawDeps {
   ) => (() => void) | void;
 }
 
+const texturesOf = (material: THREE.Material): THREE.Texture[] =>
+  [...Object.values(material), ...Object.values(material.userData)].filter(
+    (value): value is THREE.Texture => value instanceof THREE.Texture,
+  );
+
 /** A material with every texture it holds: nothing else draws with them. */
 export const disposeRegionalMaterial = (material: THREE.Material): void => {
-  const held = [...Object.values(material), ...Object.values(material.userData)];
-  for (const value of held) {
-    if (value instanceof THREE.Texture) value.dispose();
-  }
+  for (const texture of texturesOf(material)) texture.dispose();
   material.dispose();
 };
 
@@ -98,6 +100,7 @@ export const createRegionalModels = (
   source: RegionalSource,
   onError: (archetype: RegionalArchetype, error: unknown) => void,
   signal: AbortSignal,
+  upload: (texture: THREE.Texture) => void,
 ) => {
   const bridge = threeAdapter().loader;
   const loader = bridge.createGltfLoader();
@@ -141,6 +144,12 @@ export const createRegionalModels = (
         });
       });
       bounds.expandByObject(gltf.scene);
+    }
+    // One texture at a turn, before the tile that needs them shows: not all at the first draw.
+    for (const texture of new Set(parts.flatMap((part) => texturesOf(part.material)))) {
+      await new Promise((done) => setTimeout(done));
+      signal.throwIfAborted();
+      upload(texture);
     }
     return { parts, bounds, distances, hysteresis };
   };

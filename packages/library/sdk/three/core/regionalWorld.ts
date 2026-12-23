@@ -218,6 +218,7 @@ export async function loadRegionalWorld(
     source,
     (archetype, error) => failures.push({ label: archetype.id, error }),
     life.signal,
+    (texture) => renderer?.initTexture(texture),
   );
   const draw = createRegionalDraw(
     {
