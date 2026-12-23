@@ -249,7 +249,8 @@ const scalePaddedAlpha = (
   for (let y = p.y - pad; y < p.y + p.height + pad; y += 1) {
     for (let x = p.x - pad; x < p.x + p.width + pad; x += 1) {
       const a = (y * atlasW + x) * 4 + 3;
-      rgba[a] = Math.round(rgba[a]! * scale);
+      // Alpha is height (255 = the face), so the shared depth scales the drop below it.
+      rgba[a] = 255 - Math.round((255 - rgba[a]!) * scale);
     }
   }
 };

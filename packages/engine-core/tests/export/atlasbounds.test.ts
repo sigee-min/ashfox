@@ -990,7 +990,7 @@ registerTest(
   );
   // #3415: single and packed structure atlases honor metric relief_depth over recipe relief/height.
   const rdRows = [
-    ['rd_low', 0.01, 1, 0.01, 0.01],
+    ['rd_low', 0.006, 1, 0.006, 0.006],
     ['rd_hi', 0.04, 1, 0.04, 0.04],
     ['rd_hi_half', 0.04, 0.5, 0.04, 0.04],
     ['rd_z', undefined, 0, tRec.relief, 0],
@@ -1015,11 +1015,12 @@ registerTest(
   const chkRd = (mr: Buf, nr: Buf, w: number, ox: number, oy: number, pom: number, t: string) => {
     const { s, n } = rdRef.get(t)!;
     const step = pom / 255 + 1e-6;
+    const relief = rdRows.find((r) => r[0] === t)![3];
     for (let y = 0; y < tPx; y += 1)
       for (let x = 0; x < tPx; x += 1) {
         const [p, d] = [y * tPx + x, ((oy + y) * w + ox + x) * 4];
         assert.equal(mr[d], u8(s.ao[p]! * 255));
-        assert.ok(Math.abs((mr[d + 3]! / 255) * pom - s.height[p]!) <= step);
+        assert.ok(Math.abs((1 - mr[d + 3]! / 255) * pom - (relief - s.height[p]!)) <= step);
         for (let k = 0; k < 3; k += 1)
           assert.equal(nr[d + k], u8((n[p * 3 + k]! * 0.5 + 0.5) * 255));
       }
@@ -1168,7 +1169,9 @@ registerTest(
     ] as const) {
       for (let p = 0; p < tPx * tPx; p += 1) {
         const q = ((oy + ((p / tPx) | 0)) * w + ox + (p % tPx)) * 4 + 3;
-        assert.ok(Math.abs((mr[q]! / 255) * pom - lB.height[p]! * sc) <= pom / 255 + 1e-6);
+        assert.ok(
+          Math.abs((1 - mr[q]! / 255) * pom - (d - lB.height[p]! * sc)) <= pom / 255 + 1e-6,
+        );
       }
     }
   });

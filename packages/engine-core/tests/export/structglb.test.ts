@@ -558,6 +558,7 @@ structure mini_oak {
     kind = living; wall = f; floor = f; ceiling = f;
     interior { place cask { asset = barrel; at = (3, 1, 3); facing = south; } } }
     facade hall.east { window { at = center; size = (2b, 2b); y_offset = 1b; glass = pane; } } }`;
+    type Relief = { reliefDepthM: number };
     const texelRows = [
       // surface family, its two palette blocks, pack size, tile sizes seen in the atlas
       ['masonry', 'solids.block_stone_bricks', 'solids.block_cobblestone', 32, '32'],
@@ -691,6 +692,24 @@ structure mini_oak {
               });
             }
             if (rects && glb === complete) atlasWidths.set(`${family}`, image.width);
+            // The atlas shares one depth, yet no tile sinks below its own relief (alpha is height).
+            type Sunk = { pomDepthM?: number; ashfoxTerrainArray?: { layers: Relief[] } };
+            const { pomDepthM = 0, ashfoxTerrainArray: meta } = (mat.extras ?? {}) as Sunk;
+            const mr = mat.pbrMetallicRoughness.metallicRoughnessTexture.index;
+            const orm = readImage(doc, binBytes, mr);
+            meta?.layers.forEach((layer, i) => {
+              const size = [orm.width, orm.height];
+              const [x, y, w, h] = rects![i]!.map((v, k) => Math.round(v * size[k % 2]!));
+              // One texel of padding on each side (if the page has it) must hold the same bound.
+              const [left, top] = [Math.max(0, x! - 1), Math.max(0, y! - 1)];
+              const span = Math.min(orm.width, x! + w! + 1) - left;
+              const rows = Math.min(orm.height, y! + h! + 1) - top;
+              for (let p = 0; p < span * rows; p += 1) {
+                const at = ((top + Math.floor(p / span)) * orm.width + left + (p % span)) * 4 + 3;
+                const sunk = (1 - orm.rgba[at]! / 255) * pomDepthM;
+                assert.ok(sunk <= layer.reliefDepthM + pomDepthM / 255, `${family}: ${sunk} m`);
+              }
+            });
           }
         }
         assert.equal(axes.size, 3, `${family}: faces in every direction`);
