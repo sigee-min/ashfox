@@ -5,16 +5,16 @@ import type {
   WorldLightEnclosure,
 } from '../../../../library/sdk/spec/lightFixtures';
 import type { WorldWeatherEffect } from '../../../../library/sdk/spec/ambient';
-import type { WorldPrecipKind } from '../../../../library/sdk/spec/wetness';
 import type { ROAD_TILE_ROLES } from '../../../../library/sdk/spec/roadSurfaces';
 import type { WorldStagePolicy } from '../../../../../packages/library/sdk/spec/timeStages';
 import type { WorldTimeStage } from '../../../../../packages/library/sdk/spec/worldManifest';
 import type { CardinalFacing } from '../../project/structure/contract';
 import type { WorldTimeStageSpec } from './atmoLook';
+import type { WorldNightLight } from './emission';
+import type { WorldWeatherPresetSpec } from './weather';
 import type {
   WorldCaveLighting,
   WorldChamberPillars,
-  WorldClimate,
   WorldLandmarkKind,
   WorldRoadSurface,
 } from '../../project/world/contract';
@@ -22,29 +22,6 @@ import type { WorldEncounterSpec, WorldZoneBounds } from '../../project/world/zo
 import type { WorldLifeState } from './village/lifeTypes';
 
 export type { WorldLightFixture, WorldLightEnclosure };
-
-export interface WorldWeatherPresetSpec {
-  readonly preset: string;
-  readonly climates: readonly WorldClimate[];
-  readonly fogMultiplier: number;
-  readonly windSpeed: number;
-  readonly precipIntensity: number;
-  readonly precipKind: WorldPrecipKind;
-}
-
-export interface WorldNightLight {
-  readonly id: string;
-  readonly sourceKind: 'building' | 'poi' | 'landmark' | 'cave';
-  readonly fixture: WorldLightFixture;
-  readonly position: readonly [number, number, number];
-  readonly color: string;
-  readonly radius: number;
-  readonly intensity: number;
-  readonly flicker?: number;
-  readonly shadow?: boolean;
-  /** Interior and cave lights only: a light pool reserves them for a viewer inside this box. */
-  readonly enclosure?: WorldLightEnclosure;
-}
 
 export interface WorldLivingState extends WorldStagePolicy {
   /** Time stage the authored atmosphere anchors; runtimes start here. */

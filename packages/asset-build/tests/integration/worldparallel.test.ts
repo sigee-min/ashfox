@@ -13,7 +13,7 @@ import { testSurfaces } from '../../../../packages/engine-core/tests/support/loo
 import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
 import { resolveWorldAmbience } from '../../../../packages/engine-core/src/compiler/world/ambienceDesign';
 import { resolveWorldAmbient } from '../../../../packages/engine-core/src/compiler/world/ambientDesign';
-import { resolveWorldWaterModule } from '../../../../packages/engine-core/src/compiler/world/waterLook';
+import { resolveWorldWaterModule } from '../../../../packages/engine-core/src/compiler/world/waterLibrary';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

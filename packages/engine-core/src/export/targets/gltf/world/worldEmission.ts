@@ -1,4 +1,4 @@
-import type { WorldNightLight } from '../../../../compiler/world/contractWorldEnv';
+import type { WorldNightLight } from '../../../../compiler/world/emission';
 
 /** True when world light descriptor carries finite positive energy and radius. */
 export const isActiveSeedLight = (

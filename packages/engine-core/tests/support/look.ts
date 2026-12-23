@@ -21,7 +21,7 @@ import { resolveLook, createPresetLookResolver } from '../../src/compiler/look/r
 import {
   resolveWorldWaterModule,
   type ResolvedWorldWaterLibrary,
-} from '../../src/compiler/world/waterLook';
+} from '../../src/compiler/world/waterLibrary';
 import type { WorldCompileInputs } from '../../src/compiler/world/compileCatalogs';
 import {
   extractSourceImports,

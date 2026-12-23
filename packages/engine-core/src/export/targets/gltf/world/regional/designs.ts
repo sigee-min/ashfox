@@ -16,13 +16,11 @@ import {
   HEARTH_LIGHT_KIND,
 } from '../../../../../compiler/structure/mesh/lighting';
 import { describeBlockState } from '../../../../../compiler/structure/tiles';
-import type { ResolvedWorldAmbient } from '../../../../../compiler/world/ambientDesign';
-import { clusterWorldLights } from '../../../../../compiler/world/emission';
-import { buildingLightEffects } from '../../../../../compiler/world/fixtureLights';
+import type { AmbientEffects } from '../../../../../compiler/world/ambientEffects';
+import { buildingLightEffects, clusterWorldLights } from '../../../../../compiler/world/emission';
 import { indexLightEnclosures } from '../../../../../compiler/world/lightEnclosure';
 import { modelFrame } from '../../../../../compiler/world/modelFrame';
 import type { RegionalInput, RegionalPlan } from '../../../../../compiler/world/regional';
-import { fixtureSpecOf } from '../../../../../compiler/world/village/propCatalog';
 import { sourcesOf, type PlacedSource } from './context';
 
 type Point = readonly [number, number, number];
@@ -54,7 +52,7 @@ const gridLights = (grid: StructureGrid, found: readonly PlayableLight[]): Regio
 };
 
 /** A house with a fire in it smokes from its chimneys. */
-const gridDesign = (grid: StructureGrid, ambient: ResolvedWorldAmbient): RegionalDesign => {
+const gridDesign = (grid: StructureGrid, ambient: AmbientEffects): RegionalDesign => {
   const found = collectStructureLights(grid, grid.states.map(describeBlockState), {});
   const smokes = found.some(({ kind }) => kind === HEARTH_LIGHT_KIND);
   const [ox, oy, oz] = structureFrameOffset(grid);
@@ -67,23 +65,19 @@ const gridDesign = (grid: StructureGrid, ambient: ResolvedWorldAmbient): Regiona
   return { lights: gridLights(grid, found), emitters };
 };
 
-/** A model has the lamps its asset declares, else one at each of its lamp heads. */
+/** A model has one lamp at each of its lamp heads. */
 const modelDesign = (
   source: PlacedSource,
-  ambient: ResolvedWorldAmbient,
+  ambient: AmbientEffects,
   blockMeters: number,
 ): RegionalDesign => {
   const asset = source.file.slice(source.file.lastIndexOf('/') + 1).replace('.ashfox', '');
   const scaled = ([x, y, z]: Point): Point => [x / blockMeters, y / blockMeters, z / blockMeters];
-  const declared = fixtureSpecOf(ambient.fixtures, asset)?.lights;
   const sockets = 'voxels' in source.object ? [] : modelFrame(source.object).lightSockets;
-  const lamps =
-    declared ?? sockets.map((position, at) => ({ id: `lamp${at}`, position, color: LAMP_COLOUR }));
-  const lights = lamps.map(({ id, position, color }): RegionalLight => {
+  const lights = sockets.map((position, at): RegionalLight => {
     const fixture = worldLightFixtures.require('accent').id;
-    const at = scaled(position);
-    const shared = { radius: 10, intensity: 1.1, when: 'night' } as const;
-    return { id, sourceKind: 'poi', fixture, position: at, color, ...shared };
+    const shared = { color: LAMP_COLOUR, radius: 10, intensity: 1.1, when: 'night' } as const;
+    return { id: `lamp${at}`, sourceKind: 'poi', fixture, position: scaled(position), ...shared };
   });
   const emitters = (ambient.propRules[asset] ?? []).map(({ preset, offset }) => ({
     preset,
@@ -111,7 +105,7 @@ const behaviourOf = (plan: RegionalPlan, id: string): RegionalDesign['behaviour'
 export const resolveDesigns = (
   input: RegionalInput,
   plan: RegionalPlan,
-  ambient: ResolvedWorldAmbient,
+  ambient: AmbientEffects,
   gridOf: (file: string) => StructureGrid,
 ): ReadonlyMap<string, RegionalDesign> => {
   const { blockMeters } = plan.terrain;

@@ -1,3 +1,7 @@
+import { round2 } from '@ashfox/internal-contracts';
+import type { Vec3 } from '../../model/identity';
+import type { WorldLightEnclosure } from './contractWorldEnv';
+import type { FrameBox } from './lightEnclosure';
 import type { PlacementGeometry, PlacementPart } from './placementShape';
 import { radiusBounds, WorldBoundsIndex, type WorldXzBounds } from './spatialBins';
 import type { WorldCompiledPlacement, WorldStructureRef, WorldPlacementFacing } from './contract';
@@ -263,5 +267,25 @@ export const indexPlacements = <T extends { readonly placement: PlacementBox }>(
       if (isPointInPlacement(value.placement, x, z, margin)) return value;
     }
     return undefined;
+  };
+};
+
+export const placedBox = (placement: WorldCompiledPlacement, { from, to }: FrameBox) => {
+  const a = placementWorldPoint(placement, from);
+  const b = placementWorldPoint(placement, to);
+  return {
+    min: [Math.min(a[0], b[0]), a[1], Math.min(a[2], b[2])] as Vec3,
+    max: [Math.max(a[0], b[0]), b[1], Math.max(a[2], b[2])] as Vec3,
+  };
+};
+
+export const placedLightEnclosure = (
+  placement: WorldCompiledPlacement,
+  box: FrameBox,
+): WorldLightEnclosure => {
+  const { min, max } = placedBox(placement, box);
+  return {
+    min: [round2(min[0]), round2(min[1]), round2(min[2])],
+    max: [round2(max[0]), round2(max[1]), round2(max[2])],
   };
 };

@@ -57,9 +57,9 @@ import {
   resolveCachedImport,
   resolveDirectoryHooks,
   type CachedCustomModel,
-  type DirectoryWorkspaceCache,
   type FilesByPath,
-} from './workspace';
+  type StructureCache,
+} from './units';
 
 export const resolveStructureImportPath = assetImportResolver(
   'structure.import',
@@ -161,7 +161,7 @@ const compileImportedModel = (
 export interface StructureGraphOptions {
   readonly rootUnit?: StructureSourceUnit;
   readonly cache?: Partial<
-    Pick<DirectoryWorkspaceCache, 'structureUnits' | 'topKinds' | 'assetUnits' | 'customModels'>
+    Pick<StructureCache, 'structureUnits' | 'topKinds' | 'assetUnits' | 'customModels'>
   >;
   readonly customModelPaths?: Set<string>;
   readonly visitedPaths?: Set<string>;
@@ -252,7 +252,7 @@ export const compileDirectoryStructure = (
   entryPath: string,
   evaluateAudit: StructureAuditEvaluator,
   packages: DirectoryWorkspace['packages'],
-  cache?: DirectoryWorkspaceCache,
+  cache?: StructureCache,
   profileId = entryPath,
   blockSettings: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
 ) => {

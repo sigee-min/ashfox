@@ -15,11 +15,12 @@ import { prepareStructureLightBake } from '../../src/compiler/structure/mesh/lig
 import { testStructureCatalog } from '../support/look';
 import { resolveGridState } from '../../src/compiler/structure/tiles';
 import { SourceFailureError } from '../../src/project/source/failure';
-import { canonicalizeWorldLights, clusterWorldLights } from '../../src/compiler/world/emission';
 import {
   buildingLightEffects,
-  buildUrbanNightLights,
-} from '../../src/compiler/world/fixtureLights';
+  canonicalizeWorldLights,
+  clusterWorldLights,
+} from '../../src/compiler/world/emission';
+import { buildUrbanNightLights } from '../../src/compiler/world/fixtureLights';
 import {
   isLatticeFixtureRole,
   WORLD_LATTICE_FIXTURE,

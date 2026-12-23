@@ -10,7 +10,8 @@ import {
   type WorldAmbienceWire,
 } from '../../../../../../packages/library/sdk/spec/ambience';
 import type { Vec3 } from '../../../model/identity';
-import { ambienceReverbAssetId, projectAmbienceLayerWire } from '../ambienceAssets';
+import { ambienceReverbAssetId } from '../ambienceAssets';
+import { projectAmbienceLayerWire } from '../ambienceDesign';
 import type { AmbienceWaterRule, ResolvedWorldAmbience } from '../ambienceDesign';
 import {
   type WorldCompiledCave,
@@ -21,7 +22,7 @@ import {
   type WorldScatterInstance,
   type WorldWaterfall,
 } from '../contract';
-import type { WorldWeatherPresetSpec } from '../contractWorldEnv';
+import type { WorldWeatherPresetSpec } from '../weather';
 import { placementWorldPoint } from '../footprint';
 import {
   collectBiomeAndHighlandBeds,

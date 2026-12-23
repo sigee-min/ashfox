@@ -12,15 +12,19 @@ import {
   createCameraResolver,
   resolveWorldCameraViews,
 } from '../../../../../compiler/camera/views';
-import { resolveWorldAmbient } from '../../../../../compiler/world/ambientDesign';
-import { projectAmbienceLayerWire } from '../../../../../compiler/world/ambienceAssets';
-import { resolveWorldAmbience } from '../../../../../compiler/world/ambienceDesign';
+import {
+  pickWorldAmbientPresets,
+  resolveAmbientEffects,
+} from '../../../../../compiler/world/ambientEffects';
+import {
+  projectAmbienceLayerWire,
+  resolveWorldAmbience,
+} from '../../../../../compiler/world/ambienceDesign';
 import { deriveTimeStages } from '../../../../../compiler/world/atmoLook';
 import type { StructureGrid } from '../../../../../compiler/structure/contract';
 import type { RegionalInput, RegionalPlan } from '../../../../../compiler/world/regional';
 import { contentOf } from '../../../../../compiler/world/regional/lookup';
-import { pickWorldAmbientPresets } from '../../../../../compiler/world/village/ambient';
-import { resolveWorldWaterModule } from '../../../../../compiler/world/waterLook';
+import { resolveWorldWaterModule } from '../../../../../compiler/world/waterLibrary';
 import { bindLookBlock } from '../../../../../project/directory/lookDecl';
 import { standardPath } from '../../../../../project/stdlib/defaults';
 import type { RecordScope } from '../../../../../project/stdlib/records';
@@ -100,7 +104,7 @@ export const resolveRegionalScene = (
 ): ResolvedRegionalScene => {
   const { sourcePath, name } = input.intent;
   const look = lookOf(input, sources);
-  const { ambient } = resolveWorldAmbient(sourcePath, sources.read, sources.scope);
+  const { ambient } = resolveAmbientEffects(sourcePath, sources.read, sources.scope);
   const designs = resolveDesigns(input, plan, ambient, sources.gridOf);
   const weatherPresets = [...ambient.weather.values()].map(({ profile }) => profile);
   const emitters = [...designs.values()].flatMap((design) =>

@@ -3,34 +3,15 @@ import { resolveGrowth, type Growth } from './growth';
 import { resolveDressingKits, type DressingKits } from './dressing/kits';
 import { resolveFixtures, type FixtureCatalog } from './village/propCatalog';
 import * as attachments from './attachments';
-import { presetScope, ZERO_SPAN } from './presetScope';
+import { ZERO_SPAN } from './presetScope';
 import {
   type AmbientPresetId,
   type AmbientVolumePreset,
-  type WorldAmbientPreset,
 } from '../../../../../packages/library/sdk/spec/ambient';
-import { type RecordScope, type RecordEntry } from '../../project/stdlib/records';
-import { presetLabel } from '../look/resolve';
-import { resolveWeather, orderedRecords } from './weather';
-import type { Vec3 } from '../../model/identity';
+import { type RecordScope } from '../../project/stdlib/records';
 import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
 import { failWorld } from '../../project/world/failure';
-
-export interface AmbientPresetSpec extends WorldAmbientPreset {
-  readonly motion: { readonly initSpeedY: number; readonly spreadSpeed: number };
-  readonly weather: string;
-  readonly requiresRadius: boolean;
-  readonly attachLight: boolean;
-  readonly height: number;
-  readonly surface: boolean;
-  readonly id: AmbientPresetId;
-  readonly stageMask: number;
-}
-
-export interface AmbientPropRule {
-  readonly preset: AmbientPresetId;
-  readonly offset: Vec3;
-}
+import { resolveAmbientEffects, type AmbientEffects } from './ambientEffects';
 
 export type AmbientAreaKind = string;
 
@@ -40,49 +21,13 @@ export interface AmbientAreaRule {
   readonly stageMask: number;
 }
 
-export interface ResolvedWorldAmbient {
+export interface ResolvedWorldAmbient extends AmbientEffects {
   readonly growth: Growth;
   readonly plants: ReturnType<typeof resolvePlants>;
   readonly fixtures: FixtureCatalog;
   readonly kits: DressingKits;
-  readonly presets: Readonly<Record<AmbientPresetId, AmbientPresetSpec>>;
-  readonly propRules: Readonly<Record<string, readonly AmbientPropRule[]>>;
-  readonly structureChimneyPreset: AmbientPresetId;
   readonly areaRules: readonly AmbientAreaRule[];
-  readonly layout: RecordEntry<'particle_layout'>['value'];
-  readonly weather: ReturnType<typeof resolveWeather>;
 }
-
-const projectEffect = (row: RecordEntry<'ambient_effect'>): AmbientPresetSpec => {
-  const v = row.value;
-  return Object.freeze({
-    id: presetLabel(row.id) as AmbientPresetId,
-    motion: { initSpeedY: v.initial_speed ?? 0, spreadSpeed: v.spread ?? 0 },
-    weather: v.condition ?? '',
-    requiresRadius: v.requires_radius ?? false,
-    attachLight: v.attach_light ?? false,
-    height: v.height,
-    surface: v.surface ?? false,
-    spawnRate: v.spawn_rate,
-    lifetime: v.lifetime,
-    sizeStart: v.size_start,
-    sizeEnd: v.size_end,
-    colorStart: v.color_start.toLowerCase(),
-    colorEnd: v.color_end.toLowerCase(),
-    alphaStart: v.alpha_start,
-    alphaEnd: v.alpha_end,
-    blend: v.blend,
-    buoyancy: v.buoyancy,
-    drag: v.drag,
-    windCoupling: v.wind_coupling,
-    curlStrength: v.curl_strength,
-    lit: v.lit,
-    emissiveGain: v.emissive_gain,
-    softFade: v.soft_fade,
-    stageMask: attachments.stageMaskFor(v.stages.join(','), row.file, row.id),
-    sprite: v.sprite,
-  });
-};
 
 const parseAreaRules = (
   presets: ResolvedWorldAmbient['presets'],
@@ -112,42 +57,22 @@ const parseAreaRules = (
   return Object.freeze(out);
 };
 
-const parseAmbientModule = (scope: RecordScope, modulePath: string): ResolvedWorldAmbient => {
-  const unit = scope.module(modulePath);
-  if (!unit) return failWorld(modulePath, ZERO_SPAN, 'ambient records', 'missing');
-  const { designs } = unit;
-  const presets: Record<AmbientPresetId, AmbientPresetSpec> = Object.create(null);
-  for (const row of orderedRecords(scope, scope.records.all('ambient_effect'), modulePath)) {
-    const effect = projectEffect(row);
-    if (Object.hasOwn(presets, effect.id))
-      failWorld(row.file, scope.module(row.file)!.spans.get(row.id)!, 'unique effect', effect.id);
-    presets[effect.id] = effect;
-  }
-  const layout = attachments.attachmentLayout(scope.records.all('particle_layout'), modulePath);
+const parseAmbientModule = (
+  scope: RecordScope,
+  modulePath: string,
+  effects: AmbientEffects,
+): ResolvedWorldAmbient => {
+  const { designs } = scope.module(modulePath)!;
   const rules = attachments.attachmentFields(designs, modulePath);
-  const structureFields = rules(layout.structures);
-  const chimneyPreset = attachments.readStr(
-    structureFields,
-    'chimney',
-    modulePath,
-    'building attachments',
-  );
-  if (!Object.hasOwn(presets, chimneyPreset)) {
-    failWorld(modulePath, ZERO_SPAN, 'StructureRules.chimney ambient preset', chimneyPreset);
-  }
   const growth = resolveGrowth(scope);
   const fixtures = resolveFixtures(scope.records);
   return Object.freeze({
+    ...effects,
     fixtures,
     growth,
     plants: resolvePlants(scope),
     kits: resolveDressingKits(scope.records, fixtures, growth),
-    presets: Object.freeze(presets),
-    propRules: attachments.propAttachments(scope.records, rules(layout.props), modulePath, presets),
-    layout,
-    structureChimneyPreset: chimneyPreset as AmbientPresetId,
-    areaRules: parseAreaRules(presets, rules(layout.areas), modulePath),
-    weather: resolveWeather(scope, presets, modulePath),
+    areaRules: parseAreaRules(effects.presets, rules(effects.layout.areas), modulePath),
   });
 };
 
@@ -156,8 +81,8 @@ export const resolveWorldAmbient = (
   readSource: (path: string) => string | undefined,
   workspace?: RecordScope,
 ): { readonly ambient: ResolvedWorldAmbient; readonly modulePath: string } => {
-  const { scope, modulePath } = presetScope('ambient', entryPath, readSource, workspace);
-  return { ambient: parseAmbientModule(scope, modulePath), modulePath };
+  const { ambient, modulePath, scope } = resolveAmbientEffects(entryPath, readSource, workspace);
+  return { ambient: parseAmbientModule(scope, modulePath, ambient), modulePath };
 };
 
 /** Projects the canonical SDK environment payload directly from `std` ambient records. */

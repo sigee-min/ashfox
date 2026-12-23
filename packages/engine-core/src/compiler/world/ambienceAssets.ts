@@ -9,7 +9,7 @@ import {
 import type { DirectoryFile } from '../../project/directory/contract';
 import type { DirectoryFileIndex } from '../directory/imports';
 import { compilePreparedSound, prepareDirectorySound } from '../directory/sound';
-import type { AmbienceLayerSpec, ResolvedWorldAmbience } from './ambienceDesign';
+import type { ResolvedWorldAmbience } from './ambienceDesign';
 
 export interface AmbienceCompiledSound {
   /** Game-manifest `kind: 'sound'` asset id (e.g. `ambience/nature/river_current`). */
@@ -154,15 +154,3 @@ export const compileAmbienceSoundAssets = (
   out.sort((a, b) => compareText(a.id, b.id));
   return Object.freeze(out);
 };
-
-/** Strips compiler-only module metadata from a resolved layer for the closed wire manifest. */
-export const projectAmbienceLayerWire = (layer: AmbienceLayerSpec) => ({
-  sound: layer.sound,
-  gain: layer.gain,
-  innerRadius: layer.innerRadius,
-  outerRadius: layer.outerRadius,
-  stageMask: layer.stageMask,
-  rainCoupling: layer.rainCoupling,
-  windCoupling: layer.windCoupling,
-  ...(layer.intervalS ? { intervalS: layer.intervalS } : {}),
-});

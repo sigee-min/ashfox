@@ -7,7 +7,7 @@ import {
 import type { Vec3 } from '../../../model/identity';
 import type { ResolvedWorldAmbience } from '../ambienceDesign';
 import { type WorldCompiledSettlement, type WorldHeightfield } from '../contract';
-import type { WorldWeatherPresetSpec } from '../contractWorldEnv';
+import type { WorldWeatherPresetSpec } from '../weather';
 import { worldChunkOrigin, worldGridIndex } from '../walkability';
 import { environment } from '../weather';
 import {

@@ -30,27 +30,27 @@ import { compileDirectoryStructure } from './structure';
 import { compileDirectoryVfx, vfxExportWarnings } from './vfx';
 import {
   assertSoundWorkspaceBudget,
-  cameraPath,
-  collectHookModuleClosure,
   compileFailure,
   computeDirectoryBuildIdentity,
   createDirectoryWorkspaceCache,
   createSpriteWorkspaceCache,
   directoryCompilationExportsCheck,
-  entryKey,
   entryTopKind,
   prepareWorkspaceInputs,
-  previewCamera,
-  resolveDirectoryHooks,
   sortDirectoryProducts,
   type DirectoryCompilationOf,
-  type DirectoryEntry,
-  type DirectoryFailure,
   type DirectoryResources,
   type DirectoryWarning,
   type EntryProductBase,
-  type FilesByPath,
 } from './workspace';
+import { cameraPath, previewCamera } from './cameraLookup';
+import { entryKey, type DirectoryEntry } from './units';
+import {
+  collectHookModuleClosure,
+  resolveDirectoryHooks,
+  type DirectoryFailure,
+  type FilesByPath,
+} from './units';
 
 export { computeDirectoryBuildIdentity };
 

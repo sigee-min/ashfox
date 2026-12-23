@@ -4,23 +4,12 @@ import type { Vec3 } from '../../model/identity';
 import { HEARTH_LIGHT_KIND } from '../structure/mesh/lighting';
 import { SourceFailureError } from '../../project/source/failure';
 import { placementWorldPoint } from './footprint';
-import type { SettlementTheme, WorldNightLight, WorldVillageProp } from './contract';
+import type { WorldVillageProp } from './contract';
+import type { WorldNightLight } from './emission';
 import {
   worldLightFixtures,
   type WorldLightFixture,
 } from '../../../../library/sdk/spec/lightFixtures';
-
-/** Local building emitters cast shadows; modern settlements keep every fixture steady. */
-export const buildingLightEffects = (
-  kind: string,
-  theme: SettlementTheme | undefined,
-): Pick<WorldNightLight, 'shadow' | 'flicker'> => {
-  const steady = theme?.features.steady_lights;
-  if (steady) return { shadow: true };
-  if (kind === HEARTH_LIGHT_KIND) return { shadow: true, flicker: 0.1 };
-  if (kind === 'torch' || kind === 'emissive_prop') return { shadow: true, flicker: 0.045 };
-  return { shadow: true };
-};
 
 /** A lit fixture's light, anchored at its lamp head sockets in the prop's unscaled local frame. */
 interface UrbanLightProfile {

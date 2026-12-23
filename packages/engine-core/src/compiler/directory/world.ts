@@ -60,7 +60,7 @@ import {
   compileWorldTreeVariant,
   type WorldTreeVariant,
 } from '../world/treeVariant';
-import { resolveWorldWaterModule } from '../world/waterLook';
+import { resolveWorldWaterModule } from '../world/waterLibrary';
 import { resolveWorldFloraSprites } from './sprite';
 import {
   collectStructureGraph,
@@ -75,14 +75,12 @@ import {
 } from './worldModels';
 import {
   collectImportDependencyPaths,
-  createCameraLookup,
   inspectCachedSource,
-  readUnit,
-  resolveCachedImport,
   type DirectoryWorkspaceCache,
   type EntryProductBase,
-  type FilesByPath,
 } from './workspace';
+import { createCameraLookup } from './cameraLookup';
+import { readUnit, resolveCachedImport, type FilesByPath } from './units';
 
 type AssetImport = WorldSourceUnit['entryImports'][number];
 

@@ -8,7 +8,7 @@ import {
   substituteDesignRefs,
   type DirectoryFileIndex,
 } from './imports';
-import { countNonEmptySourceLines, readUnit } from './workspace';
+import { countNonEmptySourceLines, readUnit } from './units';
 import {
   applySoundDefaults,
   checkSoundSequenceCount,

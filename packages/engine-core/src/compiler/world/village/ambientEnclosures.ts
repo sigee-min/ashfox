@@ -8,7 +8,7 @@ import type { Vec3 } from '../../../model/identity';
 import type { StructureGrid, StructureRoomMeta } from '../../structure/contract';
 import { structureFrameOffset } from '../../structure/spatial';
 import type { WorldCompiledCave, WorldCompiledSettlement } from '../contract';
-import { placedBox } from '../lightEnclosure';
+import { placedBox } from '../footprint';
 import type { LitBuilding } from './ambientShared';
 import {
   WorldReachTieredBins,

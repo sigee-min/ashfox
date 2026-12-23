@@ -22,7 +22,7 @@ import type { WorldStructureCatalog, WorldStructureRef } from './contract';
 import type { WorldTreeCatalog } from './treeVariant';
 import type { ResolvedWorldAmbience } from './ambienceDesign';
 import type { ResolvedWorldAmbient } from './ambientDesign';
-import type { ResolvedWorldWaterLibrary } from './waterLook';
+import type { ResolvedWorldWaterLibrary } from './waterLibrary';
 
 const serializeWorldStructures = (
   catalog: WorldStructureCatalog,

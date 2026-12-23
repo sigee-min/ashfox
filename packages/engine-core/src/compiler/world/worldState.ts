@@ -15,29 +15,22 @@ import type {
   WorldCompiledPoi,
   WorldCompiledSettlement,
   WorldLivingState,
-  WorldNightLight,
   WorldCompiledPlacement,
   WorldRiver,
   WorldStructureRef,
   WorldScatterInstance,
   WorldWaterfall,
 } from './contract';
+import type { WorldNightLight } from './emission';
 import type { WorldLightEnclosure } from './contractWorldEnv';
 import {
-  buildingLightEffects,
   buildPropGlowLight,
   buildUrbanNightLights,
   resolveUrbanNightLightProfile,
 } from './fixtureLights';
-import { canonicalizeWorldLights, clusterWorldLights } from './emission';
-import { placementWorldPoint } from './footprint';
-import {
-  indexLightEnclosures,
-  placedLightEnclosure,
-  placedBox,
-  roomFrameBox,
-  type StructureGrid,
-} from './lightEnclosure';
+import { buildingLightEffects, canonicalizeWorldLights, clusterWorldLights } from './emission';
+import { placedBox, placedLightEnclosure, placementWorldPoint } from './footprint';
+import { indexLightEnclosures, roomFrameBox, type StructureGrid } from './lightEnclosure';
 import { collectCaveSubterraneanLights } from './subExtras';
 import { placementRoofY, stackedPlacements } from './village/towerStack';
 import { compileWorldLife, type RoofedBuilding } from './village/life';

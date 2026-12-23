@@ -31,14 +31,12 @@ import {
   substituteDesignRefs,
 } from './imports';
 import {
-  countNonEmptySourceLines,
   createSpriteWorkspaceCache,
-  readUnit,
   type DirectoryWorkspaceCache,
-  type FilesByPath,
   type SpriteModuleLookup,
   type SpriteWorkspaceCache,
 } from './workspace';
+import { countNonEmptySourceLines, readUnit, type FilesByPath } from './units';
 
 const spriteRelative = assetImportResolver('sprite.resolve', SpriteInputError);
 const PATTERN_MAT_KEYS = [

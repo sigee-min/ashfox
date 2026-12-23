@@ -7,10 +7,10 @@ import type {
   WorldCompiledCave,
   WorldCaveSegment,
   WorldCompiledRoad,
-  WorldNightLight,
   WorldRiver,
   WorldWaterfall,
 } from './contract';
+import type { WorldNightLight } from './emission';
 import type { WorldLightEnclosure } from './contractWorldEnv';
 import { WorldReachTieredBins, WorldSpatialBins } from './spatialBins';
 import { conservativeAround } from './subCoverage';

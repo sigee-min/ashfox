@@ -15,9 +15,9 @@ import {
   entryTopKind,
   prepareWorkspaceInputs,
   type DirectoryCompilationOf,
-  type DirectoryEntry,
-  type DirectoryFailure,
 } from './workspace';
+import { type DirectoryEntry } from './units';
+import { type DirectoryFailure } from './units';
 import { planDirectoryWorld, type WorldDirectoryProduct } from './world';
 import {
   attachSingleWorldPropModels,

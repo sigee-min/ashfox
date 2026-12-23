@@ -299,3 +299,15 @@ export const resolveWorldAmbience = (
     : undefined;
   return { ambience: parseAmbienceModule(scope, modulePath, rules), modulePath };
 };
+
+/** Strips compiler-only module metadata from a resolved layer for the closed wire manifest. */
+export const projectAmbienceLayerWire = (layer: AmbienceLayerSpec) => ({
+  sound: layer.sound,
+  gain: layer.gain,
+  innerRadius: layer.innerRadius,
+  outerRadius: layer.outerRadius,
+  stageMask: layer.stageMask,
+  rainCoupling: layer.rainCoupling,
+  windCoupling: layer.windCoupling,
+  ...(layer.intervalS ? { intervalS: layer.intervalS } : {}),
+});

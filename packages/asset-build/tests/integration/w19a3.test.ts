@@ -7,7 +7,7 @@ import {
 } from '../../../engine-core/src/compiler/look/resolve';
 import { resolveWorldAmbience } from '../../../engine-core/src/compiler/world/ambienceDesign';
 import { resolveWorldAmbient } from '../../../engine-core/src/compiler/world/ambientDesign';
-import { resolveWorldWaterModule } from '../../../engine-core/src/compiler/world/waterLook';
+import { resolveWorldWaterModule } from '../../../engine-core/src/compiler/world/waterLibrary';
 import { testCameraResolver } from '../../../engine-core/tests/support/camera';
 import {
   testBridgeProfiles,
