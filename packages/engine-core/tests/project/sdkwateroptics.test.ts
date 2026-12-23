@@ -53,6 +53,13 @@ registerTest(
       `vec4(ashfoxBeerLambertBody(vec3(0.9, 0.85, 0.7), ashfoxWaterSingleScatter(${gv(oceanScatter)}, vec3(1.0, 0.96, 0.88), vec3(0.45, 0.62, 0.82)), ashfoxWaterTransmittance(${gv(oceanExt)}, 8.0, 9.0)), 1.0)`,
       `vec4(ashfoxSchlickFresnel(1.0, 0.0203732), ashfoxSchlickFresnel(0.0, 0.0203732), ashfoxWaterSurfaceAlpha(vec3(1.0), 0.0, 0.06), softShoulderCap(vec3(1.78), 1.78).r)`,
     );
+    const sea = waterLib.presets.open_ocean;
+    const [bed, light] = [[0.9, 0.85, 0.7] as const, [1.45, 1.58, 1.7] as const];
+    const seaBody = (ext: readonly number[], pathM: number) =>
+      `vec4(ashfoxBeerLambertBody(${gv(bed)}, ashfoxWaterSingleScatter(${gv(sea.scatterAlbedo)}, vec3(1.0, 0.96, 0.88), vec3(0.45, 0.62, 0.82)), ashfoxWaterTransmittance(${gv(ext)}, ${gf(pathM)}, ${gf(pathM)})), 1.0)`;
+    const s0 = p1.length;
+    p1.push(seaBody([0, 0, 0], 9), seaBody(sea.extinctionPerMeter, 0));
+    p1.push(seaBody(sea.extinctionPerMeter, 400));
 
     const sunA = norm([0.7, 0.7, 0]);
     const nightSun = norm([0.5, -0.24, -0.5]);
@@ -112,6 +119,13 @@ vec4 ashfoxTestWaveSurface() {
     near(r1![t0 + 3]![0], 0.0203732, 1e-5);
     near(r1![t0 + 3]![1], 1.0, 1e-5);
     near(r1![t0 + 3]![3], 1.28, 1e-4);
+    // Deep open ocean is b / c times irradiance; b of pure sea water: Smith & Baker 1981, Table I.
+    [0.001, 0.0019, 0.0045].forEach((b, i) => {
+      near(r1![s0]![i]!, bed[i]!, 1e-5, 'zero extinction keeps the bed');
+      near(r1![s0 + 1]![i]!, bed[i]!, 1e-5, 'zero depth keeps the bed');
+      const deep = (b / sea.extinctionPerMeter[i]!) * light[i]!;
+      near(r1![s0 + 2]![i]!, deep, 1e-3, 'deep open ocean');
+    });
 
     assert.deepEqual([r2![0]![0], r2![0]![1]], [0, 0]);
     assert.ok(Math.hypot(r2![0]![2], r2![0]![3]) > 0);

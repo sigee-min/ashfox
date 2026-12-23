@@ -27,7 +27,7 @@ use crate::{
     LookDiagnostic, TonemappingPlan,
 };
 use ashfox_bevy_foundation::{AshfoxSet, AssetKey};
-use bevy::app::{App, Plugin, Update};
+use bevy::app::{App, Plugin, Startup, Update};
 use bevy::asset::{AssetApp, AssetId, Assets, Handle};
 use bevy::camera::{Camera, ClearColorConfig, Exposure, visibility::Visibility};
 use bevy::color::{Color, LinearRgba};
@@ -61,6 +61,8 @@ use bevy::post_process::bloom::{Bloom, BloomCompositeMode, BloomPrefilter};
 use bevy::render::RenderApp;
 use bevy::render::erased_render_asset::ErasedRenderAssetPlugin;
 use bevy::render::render_resource::Face;
+use bevy::render::renderer::RenderDevice;
+use bevy::render::settings::WgpuFeatures;
 use bevy::time::Time;
 use bevy::transform::components::Transform;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
@@ -384,6 +386,30 @@ impl MaterialCacheKey {
     }
 }
 
+/// A water material belongs to one body of one world, not to the chunk file that drew it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct WaterCacheKey {
+    world: AssetKey,
+    body_index: usize,
+    /// `world_water` is double sided; its cascade sheets are not.
+    surface: bool,
+}
+
+impl WaterCacheKey {
+    /// The body is the `water[]` record named by the glTF material extras.
+    fn new(world: &AssetKey, extras: Option<&GltfMaterialExtras>, material: &str) -> Self {
+        let body = || {
+            let v: serde_json::Value = serde_json::from_str(extras?.value.as_str()).ok()?;
+            v.get("ashfoxWater")?.get("bodyIndex")?.as_u64()
+        };
+        Self {
+            world: world.clone(),
+            body_index: body().map_or(0, |i| i as usize),
+            surface: material == "world_water",
+        }
+    }
+}
+
 struct CachedGlass {
     handle: Handle<AshfoxGlassMaterial>,
     base_emissive: LinearRgba,
@@ -395,11 +421,12 @@ struct CachedGlass {
 #[derive(Resource, Default)]
 pub struct AshfoxMaterialCache {
     materials: HashMap<MaterialCacheKey, CachedMaterial>,
-    water_materials: HashMap<MaterialCacheKey, Handle<AshfoxWaterMaterial>>,
+    water_materials: HashMap<WaterCacheKey, Handle<AshfoxWaterMaterial>>,
     glass_materials: HashMap<MaterialCacheKey, CachedGlass>,
     wet_materials: HashMap<MaterialCacheKey, Handle<AshfoxWetMaterial>>,
     owned_std_ids: HashSet<AssetId<StandardMaterial>>,
     sky_cubemaps: HashMap<AssetKey, (Handle<Image>, Handle<Image>, u64)>,
+    dual_source_blending: bool,
     light_revs: HashMap<AssetKey, (u64, Vec3, Vec<Entity>)>,
 }
 
@@ -484,10 +511,9 @@ impl AshfoxMaterialCache {
 
     fn get_or_insert_water(
         &mut self,
-        cache_key: MaterialCacheKey,
+        cache_key: WaterCacheKey,
         water_materials: &mut Assets<AshfoxWaterMaterial>,
         plan: &AshfoxLookPlan,
-        name: &str,
         stats: &mut AshfoxLookRenderStats,
         build: impl FnOnce() -> Option<StandardMaterial>,
     ) -> Option<Handle<AshfoxWaterMaterial>> {
@@ -501,17 +527,21 @@ impl AshfoxMaterialCache {
         base.ior = WATER_IOR as f32;
         base.perceptual_roughness = base.perceptual_roughness.min(0.06);
         base.alpha_mode = AlphaMode::Blend;
-        base.double_sided = name == "world_water";
-        base.cull_mode = if name == "world_water" {
+        base.double_sided = cache_key.surface;
+        base.cull_mode = if cache_key.surface {
             None
         } else {
             Some(Face::Back)
         };
         let mut params = AshfoxWaterParams::default();
         params.apply_plan(plan, 0.0, 0.0);
+        params.apply_body(&plan.water_body(cache_key.body_index));
         let handle = water_materials.add(AshfoxWaterMaterial {
             base,
-            extension: AshfoxWaterExtension { params },
+            extension: AshfoxWaterExtension {
+                params,
+                dual_source_blending: self.dual_source_blending,
+            },
         });
         self.water_materials.insert(cache_key, handle.clone());
         stats.materials_created += 1;
@@ -646,7 +676,7 @@ impl AshfoxMaterialCache {
             }
         });
         self.water_materials.retain(|wk, _| {
-            if wk.key() == key {
+            if &wk.world == key {
                 removed += 1;
                 false
             } else {
@@ -826,6 +856,7 @@ pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) 
         .init_resource::<AshfoxMaterialCache>()
         .init_resource::<AshfoxLookDiagnostics>()
         .init_resource::<AshfoxLookRenderStats>()
+        .add_systems(Startup, detect_water_blending)
         .add_systems(
             Update,
             (
@@ -843,6 +874,15 @@ pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) 
         .add_observer(on_look_root_removed)
         .add_observer(on_look_camera_removed)
         .add_observer(on_look_sun_removed);
+}
+
+/// The renderer requests every adapter feature; water only has to ask whether it got this one.
+fn detect_water_blending(
+    device: Option<Res<RenderDevice>>,
+    mut cache: ResMut<AshfoxMaterialCache>,
+) {
+    cache.dual_source_blending =
+        device.is_some_and(|d| d.features().contains(WgpuFeatures::DUAL_SOURCE_BLENDING));
 }
 
 fn register_material_plugin<M: Material>(app: &mut App)
@@ -1207,11 +1247,14 @@ fn sync_water_materials(
     let t = time.map_or(0.0, |t| t.elapsed_secs());
     let rain = wetness.map_or(0.0, |w| w.rain_intensity);
     for (ck, handle) in &cache.water_materials {
-        let Some(plan) = registry.get(ck.key()) else {
+        let Some(plan) = registry.get(&ck.world) else {
             continue;
         };
         if let Some(mut mat) = water_materials.get_mut(handle) {
             mat.extension.params.apply_plan(plan, t, rain);
+            mat.extension
+                .params
+                .apply_body(&plan.water_body(ck.body_index));
         }
     }
 }
@@ -1382,10 +1425,9 @@ fn on_world_instance_ready(
             match cls {
                 AshfoxSurfaceClass::Water => {
                     if let Some(h) = cache.get_or_insert_water(
-                        ck,
+                        WaterCacheKey::new(&root.key, mat_extra_opt, mat_name),
                         &mut water_materials,
                         plan,
-                        mat_name,
                         &mut stats,
                         build,
                     ) {
@@ -1470,10 +1512,9 @@ fn on_world_instance_ready(
             match cls {
                 AshfoxSurfaceClass::Water => {
                     if let Some(h) = cache.get_or_insert_water(
-                        ck,
+                        WaterCacheKey::new(&root.key, mat_extra_opt, mat_name),
                         &mut water_materials,
                         plan,
-                        mat_name,
                         &mut stats,
                         build,
                     ) {

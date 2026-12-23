@@ -496,6 +496,31 @@ pub struct LookManifestSection {
     pub art_direction: Option<ArtDirectionContract>,
     /// Optional `worldState` look overrides.
     pub world_state: LookWorldStateInput,
+    /// Resolved `water[]` bodies in manifest order.
+    pub water: Vec<AshfoxWaterBody>,
+}
+
+/// Authored optics of one `water[]` body: the value its water material takes as input.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AshfoxWaterBody {
+    /// Total extinction of open water per metre, linear RGB.
+    pub extinction_per_meter: [f32; 3],
+    /// Total extinction near the shore per metre, linear RGB.
+    pub shore_extinction_per_meter: [f32; 3],
+    /// Single-scattering albedo: scattering divided by extinction, linear RGB.
+    pub scatter_albedo: [f32; 3],
+}
+
+/// Water meshes without an authored body; equals `WORLD_WATER_TUNING` in `spec/water.ts`.
+impl Default for AshfoxWaterBody {
+    fn default() -> Self {
+        Self {
+            extinction_per_meter: [0.62, 0.28, 0.24],
+            shore_extinction_per_meter: [0.62, 0.28, 0.24],
+            scatter_albedo: [0.06, 0.052, 0.03],
+        }
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -520,16 +545,20 @@ struct RawWorldLook {
     art_direction: Option<ArtDirectionContract>,
     #[serde(default)]
     world_state: RawWorldState,
+    #[serde(default)]
+    water: Vec<AshfoxWaterBody>,
 }
 
 impl LookManifestSection {
-    /// Parses and validates `atmosphere`, `artDirection`, and `worldState` from `.world.json` bytes.
+    /// Parses and validates `atmosphere`, `artDirection`, `worldState`, and `water` from
+    /// `.world.json` bytes.
     ///
     /// Non-look top-level keys are ignored; `atmosphere`, `artDirection`, and `timeStages` use closed schemas.
     pub fn from_world_json(bytes: &[u8]) -> Result<Self, LookError> {
         let raw: RawWorldLook = serde_json::from_slice(bytes)?;
         let ws = raw.world_state;
         let section = Self {
+            water: raw.water,
             atmosphere: raw.atmosphere,
             art_direction: raw.art_direction,
             world_state: LookWorldStateInput {
@@ -548,8 +577,21 @@ impl LookManifestSection {
         Ok(section)
     }
 
-    /// Runs strict semantic validation across `atmosphere`, `art_direction`, and `world_state`.
+    /// Runs strict semantic validation across `atmosphere`, `art_direction`, `world_state`,
+    /// and `water`.
     pub fn validate(&self) -> Result<(), LookError> {
+        for body in &self.water {
+            for (rgb, field) in [
+                (body.extinction_per_meter, "water.extinctionPerMeter"),
+                (
+                    body.shore_extinction_per_meter,
+                    "water.shoreExtinctionPerMeter",
+                ),
+                (body.scatter_albedo, "water.scatterAlbedo"),
+            ] {
+                check_vec3_nonneg(rgb.map(f64::from), field)?;
+            }
+        }
         if let Some(ref contract) = self.art_direction {
             validate_art_direction_contract(contract)?;
         }
@@ -977,6 +1019,8 @@ pub struct AshfoxLookPlan {
     pub shadowed_point_lights: usize,
     /// Camera tonemapping mode.
     pub tonemapping: TonemappingPlan,
+    /// Authored water bodies, indexed by the `bodyIndex` of their water materials.
+    pub water: Vec<AshfoxWaterBody>,
     /// Non-fatal diagnostics recorded during planning.
     pub diagnostics: Vec<LookDiagnostic>,
 }
@@ -1263,7 +1307,7 @@ pub fn plan_world_look(
             LookInputs::default()
         }
     };
-    build_plan(
+    let plan = build_plan(
         key,
         stage,
         inputs,
@@ -1271,7 +1315,18 @@ pub fn plan_world_look(
         &section.world_state,
         env_source,
         diagnostics,
-    )
+    )?;
+    Ok(AshfoxLookPlan {
+        water: section.water.clone(),
+        ..plan
+    })
+}
+
+impl AshfoxLookPlan {
+    /// The optics of one water body; a mesh without an authored body takes the default.
+    pub fn water_body(&self, body_index: usize) -> AshfoxWaterBody {
+        self.water.get(body_index).copied().unwrap_or_default()
+    }
 }
 
 fn mix_linear_rgb(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
@@ -1680,6 +1735,7 @@ fn build_plan(
         max_point_lights: BALANCED_MAX_POINT_LIGHTS,
         shadowed_point_lights: BALANCED_SHADOWED_POINT_LIGHTS,
         tonemapping: TonemappingPlan::AgX,
+        water: Vec::new(),
         diagnostics,
     })
 }

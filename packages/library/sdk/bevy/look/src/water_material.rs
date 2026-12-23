@@ -6,27 +6,26 @@
 
 use crate::atmosphere::eval_physical_sky;
 use crate::materials::WATER_SHADER_WGSL;
-use crate::{AshfoxLookPlan, LookStage};
+use crate::{AshfoxLookPlan, AshfoxWaterBody, LookStage};
 use bevy::asset::{Asset, Handle, uuid_handle};
 use bevy::material::AlphaMode;
 use bevy::math::{Vec2, Vec3};
-use bevy::pbr::{ExtendedMaterial, MaterialExtension, StandardMaterial};
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{
+    ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
+    StandardMaterial,
+};
 use bevy::reflect::TypePath;
-use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::render::render_resource::{
+    AsBindGroup, BlendComponent, BlendFactor, BlendOperation, BlendState, RenderPipelineDescriptor,
+    ShaderType, SpecializedMeshPipelineError,
+};
 use bevy::shader::{Shader, ShaderRef};
 
 /// Fixed internal handle for the Bevy `MaterialExtension` shader built from `water.wgsl`.
 pub const WATER_EXT_SHADER_HANDLE: Handle<Shader> =
     uuid_handle!("8c1e74f2-5b0d-4a39-9e62-7d3c1a40f812");
 
-/// Default open-ocean Beer-Lambert extinction (`m⁻¹`) matching `OpenOcean` in `presets.ashfox`.
-const DEFAULT_EXTINCTION: Vec3 = Vec3::new(0.48, 0.11, 0.08);
-/// Default near-shore Beer-Lambert extinction (`m⁻¹`) giving turquoise shallows (`TemperateRiver`/`CoastalShallow`).
-const DEFAULT_SHORE_EXTINCTION: Vec3 = Vec3::new(0.62, 0.24, 0.18);
-/// Default turquoise near-shore single-scatter albedo.
-const DEFAULT_SHALLOW_SCATTER: Vec3 = Vec3::new(0.025, 0.075, 0.068);
-/// Default dark marine deep-water single-scatter albedo matching `DeepOcean` in `presets.ashfox`.
-const DEFAULT_DEEP_SCATTER: Vec3 = Vec3::new(0.004, 0.012, 0.03);
 const DEFAULT_FLOW: Vec2 = Vec2::new(0.45, 0.18);
 
 /// 16-byte-aligned uniform block matching `struct AshfoxWaterParams` in `water.wgsl`.
@@ -40,12 +39,10 @@ pub struct AshfoxWaterParams {
     pub shore_extinction_rgb: Vec3,
     /// Wave slope scale multiplier.
     pub wave_height: f32,
-    /// Linear near-shore single-scatter albedo (turquoise).
+    /// Linear single-scatter albedo of the body.
     pub scatter_albedo: Vec3,
     /// Wave choppiness control.
     pub choppiness: f32,
-    /// Linear deep-water single-scatter albedo (dark marine blue).
-    pub deep_scatter_albedo: Vec3,
     /// Perceptual GGX roughness.
     pub roughness: f32,
     /// Surface flow direction and speed (`m/s`).
@@ -74,14 +71,13 @@ pub struct AshfoxWaterParams {
 
 impl Default for AshfoxWaterParams {
     fn default() -> Self {
-        Self {
-            extinction_rgb: DEFAULT_EXTINCTION,
+        let mut params = Self {
+            extinction_rgb: Vec3::ZERO,
             time: 0.0,
-            shore_extinction_rgb: DEFAULT_SHORE_EXTINCTION,
+            shore_extinction_rgb: Vec3::ZERO,
             wave_height: 1.0,
-            scatter_albedo: DEFAULT_SHALLOW_SCATTER,
+            scatter_albedo: Vec3::ZERO,
             choppiness: 0.35,
-            deep_scatter_albedo: DEFAULT_DEEP_SCATTER,
             roughness: 0.06,
             flow: DEFAULT_FLOW,
             daylight: 1.0,
@@ -94,11 +90,20 @@ impl Default for AshfoxWaterParams {
             _pad2: 0.0,
             horizon_color: Vec3::new(0.56, 0.73, 0.91),
             _pad3: 0.0,
-        }
+        };
+        params.apply_body(&AshfoxWaterBody::default());
+        params
     }
 }
 
 impl AshfoxWaterParams {
+    /// Takes the authored optics of the water body this material draws.
+    pub fn apply_body(&mut self, body: &AshfoxWaterBody) {
+        self.extinction_rgb = Vec3::from_array(body.extinction_per_meter);
+        self.shore_extinction_rgb = Vec3::from_array(body.shore_extinction_per_meter);
+        self.scatter_albedo = Vec3::from_array(body.scatter_albedo);
+    }
+
     /// Updates optical lighting fields from the active [`AshfoxLookPlan`] and runtime rain intensity.
     pub fn apply_plan(&mut self, plan: &AshfoxLookPlan, time_s: f32, rain_intensity: f32) {
         self.time = time_s;
@@ -123,10 +128,19 @@ impl AshfoxWaterParams {
 
 /// Bevy 0.20.1 `MaterialExtension` carrying analytic Ashfox water uniforms.
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone, Default)]
+#[bind_group_data(bool)]
 pub struct AshfoxWaterExtension {
     /// Analytic water parameters bound at `@group(3) @binding(100)`.
     #[uniform(100)]
     pub params: AshfoxWaterParams,
+    /// The device has `DUAL_SOURCE_BLENDING`: the bed is attenuated per colour channel.
+    pub dual_source_blending: bool,
+}
+
+impl From<&AshfoxWaterExtension> for bool {
+    fn from(water: &AshfoxWaterExtension) -> Self {
+        water.dual_source_blending
+    }
 }
 
 impl MaterialExtension for AshfoxWaterExtension {
@@ -137,6 +151,38 @@ impl MaterialExtension for AshfoxWaterExtension {
     fn alpha_mode() -> Option<AlphaMode> {
         Some(AlphaMode::Blend)
     }
+
+    /// Blends `light + bed * transmittance`. The transmittance is the second blend source;
+    /// without one, a single alpha carries it, as in Bevy's atmosphere.
+    fn specialize(
+        _pipeline: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &MeshVertexBufferLayoutRef,
+        key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        let fragment = descriptor.fragment.as_mut();
+        let Some(fragment) = fragment.filter(|f| f.shader == WATER_EXT_SHADER_HANDLE) else {
+            return Ok(());
+        };
+        let bed_factor = if key.bind_group_data {
+            fragment.shader_defs.push("DUAL_SOURCE_BLENDING".into());
+            BlendFactor::Src1
+        } else {
+            BlendFactor::OneMinusSrcAlpha
+        };
+        let add = |src_factor, dst_factor| BlendComponent {
+            src_factor,
+            dst_factor,
+            operation: BlendOperation::Add,
+        };
+        for target in fragment.targets.iter_mut().flatten() {
+            target.blend = Some(BlendState {
+                color: add(BlendFactor::One, bed_factor),
+                alpha: add(BlendFactor::Zero, BlendFactor::One),
+            });
+        }
+        Ok(())
+    }
 }
 
 /// Public extended material alias bound to `world_water` and `world_water_cascade` meshes.
@@ -144,13 +190,25 @@ pub type AshfoxWaterMaterial = ExtendedMaterial<StandardMaterial, AshfoxWaterExt
 
 const WATER_EXT_HEADER: &str = r#"
 import bevy_pbr::render::{
-    forward_io::{VertexOutput, FragmentOutput},
+    forward_io::VertexOutput,
     mesh_view_bindings::view,
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::main_pass_post_lighting_processing,
     view_transformations::depth_ndc_to_view_z,
 };
 import bevy_pbr::prepass::utils::prepass_depth;
+
+@if(DUAL_SOURCE_BLENDING)
+enable dual_source_blending;
+
+struct AshfoxWaterOutput {
+    @if(DUAL_SOURCE_BLENDING)
+    @location(0) @blend_src(0) color: vec4<f32>,
+    @if(DUAL_SOURCE_BLENDING)
+    @location(0) @blend_src(1) transmittance: vec4<f32>,
+    @else
+    @location(0) color: vec4<f32>,
+}
 
 @group(3) @binding(100)
 var<uniform> water: AshfoxWaterParams;
@@ -178,7 +236,7 @@ fn ashfox_water_ggx(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, roughness: f32) ->
 fn fragment(
     vertex_output: VertexOutput,
     @builtin(front_facing) is_front: bool,
-) -> FragmentOutput {
+) -> AshfoxWaterOutput {
     let in = vertex_output;
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     let world_p = in.world_position.xz;
@@ -216,20 +274,23 @@ fn fragment(
     let deep_t = ashfox_water_smoothstep(0.35, 3.2, vert_depth_m);
     let ext = mix(water.shore_extinction_rgb, water.extinction_rgb, deep_t);
     let transmit = ashfox_water_transmittance(ext, view_path_m, sun_path_m);
-    // Smooth optical depth attenuation hides discrete sea-floor voxel steps in deep water.
-    let scatter_t = ashfox_water_smoothstep(0.6, 5.0, vert_depth_m);
-    let scatter = mix(water.scatter_albedo, water.deep_scatter_albedo, scatter_t);
-    let body = ashfox_water_body(vec3<f32>(0.0), scatter, sun_irrad * max(l.y, 0.0), sky_irrad, transmit);
+    let body = ashfox_water_body(vec3<f32>(0.0), water.scatter_albedo, sun_irrad * max(l.y, 0.0), sky_irrad, transmit);
     let rough = clamp(sqrt(water.roughness * water.roughness + rip.w), 0.02, 1.0);
     let sun_glint = sun_irrad * (ashfox_water_ggx(n, v, l, rough) * fresnel);
-    let optical_opacity = 1.0 - min(transmit.r, min(transmit.g, transmit.b));
-    let body_opacity = max(optical_opacity, ashfox_water_smoothstep(1.2, 5.8, vert_depth_m));
-    let alpha = clamp(body_opacity + fresnel * (1.0 - body_opacity), 0.0, 1.0);
+    // Colour = in-scatter + reflection + bed * transmittance; the blend multiplies the bed.
     // `refl_sky`, `body`, and `sun_glint` are already in post-exposure linear units.
-    let premul_col = refl_sky * fresnel + body * (1.0 - fresnel) + sun_glint;
-    let col = premul_col / max(alpha, 0.001);
-    var out: FragmentOutput;
-    out.color = main_pass_post_lighting_processing(pbr_input, vec4<f32>(col, alpha));
+    let light = refl_sky * fresnel + body * (1.0 - fresnel) + sun_glint;
+    let bed = transmit * (1.0 - fresnel);
+    var out: AshfoxWaterOutput;
+    @if(DUAL_SOURCE_BLENDING) {
+        out.color = main_pass_post_lighting_processing(pbr_input, vec4<f32>(light, 1.0));
+        out.transmittance = vec4<f32>(bed, 1.0);
+    }
+    @else {
+        // One alpha carries the bed, so it keeps the bed's transmitted luminance (Rec. 709).
+        let alpha = 1.0 - dot(bed, vec3<f32>(0.2126, 0.7152, 0.0722));
+        out.color = main_pass_post_lighting_processing(pbr_input, vec4<f32>(light, alpha));
+    }
     return out;
 }
 "#;

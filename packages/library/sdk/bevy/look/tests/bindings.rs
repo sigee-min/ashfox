@@ -11,7 +11,7 @@ use serde_json::Value;
 use std::{fs::read, path::Path};
 
 const ATMO: &str = r##"{"atmosphere":{"preset":"clear_day","sunElevationDeg":52,"sunAzimuthDeg":210,"sunKeyRgb":[1.0,1.01,1.04],"skyBounceRgb":[0.36,0.4,0.46],"groundBounceRgb":[125,128,120],"fogColor":"#d8e2ec","fogDensity":0.0024,"fogHeightFalloff":0.01,"clouds":{"altitude":220,"coverage":0.32,"density":1,"contrast":1},"valleyMist":{"altitude":20,"density":0.2},"weather":{"rain":0,"wetness":0,"puddleLevel":0,"rippleRate":0},"alpenglow":0.04,"mieHalo":0.36,"exposureEv":0.5,"grade":{"saturation":1.05},"blockLightRgb":[255,194,122],"nightEmissiveGain":1.0},"worldState":{"defaultStage":"noon","timeStages":[{"stage":"dawn","sunElevationDeg":8,"fogDensity":0.004},{"stage":"noon","sunElevationDeg":52},{"stage":"golden_hour","sunElevationDeg":12},{"stage":"night","sunElevationDeg":-16,"fogDensity":0.005}]}}"##;
-const BAD: &str = r#""preset":"clear_day"|"preset":"clear_day","x":1;#d8e2ec|blue;"coverage":0.32|"coverage":1.5;0.0024|-0.01;"nightEmissiveGain":1.0|"nightEmissiveGain":-1;"rain":0|"rain":2;"defaultStage":"noon"|"defaultStage":"midnight";[125,128,120]|[300,0,0];"exposureEv":0.5|"exposureEv":200;"sunElevationDeg":52|"sunElevationDeg":"NaN";"saturation":1.05|"saturation":1.05,"warmRgb":[255,255,255];"saturation":1.05|"saturation":1.05,"coolRgb":[255,255,255]"#;
+const BAD: &str = r#""preset":"clear_day"|"preset":"clear_day","x":1;#d8e2ec|blue;"coverage":0.32|"coverage":1.5;0.0024|-0.01;"nightEmissiveGain":1.0|"nightEmissiveGain":-1;"rain":0|"rain":2;"defaultStage":"noon"|"defaultStage":"midnight";[125,128,120]|[300,0,0];"exposureEv":0.5|"exposureEv":200;"sunElevationDeg":52|"sunElevationDeg":"NaN";"saturation":1.05|"saturation":1.05,"warmRgb":[255,255,255];"saturation":1.05|"saturation":1.05,"coolRgb":[255,255,255];{"atmosphere"|{"water":[{"extinctionPerMeter":[0,0,0],"shoreExtinctionPerMeter":[0,0,0],"scatterAlbedo":[-1,0,0]}],"atmosphere""#;
 const ZERO: &str = r#"[1.0,1.01,1.04]|[0,0,0];0.0024|0;"exposureEv":0.5|"exposureEv":0;"nightEmissiveGain":1.0|"nightEmissiveGain":0"#;
 const GR: &str = r#""saturation":1.05|"saturation":0.5,"shadowFade":0.65,"highlightFade":0.55"#;
 
@@ -123,6 +123,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     use ashfox_bevy_look::render::*;
     use bevy::core_pipeline::prepass::DepthPrepass;
     use bevy::core_pipeline::tonemapping::Tonemapping as Tm;
+    use bevy::gltf::{GltfMaterialExtras as Extras, GltfMaterialName as MatName};
     use bevy::light::{Atmosphere as Atmo, AtmosphereEnvironmentMapLight as AEnv};
     use bevy::light::{DirectionalLight as Dir, EnvironmentMapLight as EMap, GlobalAmbientLight};
     use bevy::pbr::{DistanceFog, MaterialExtension as _};
@@ -177,10 +178,11 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         .spawn((ls, Dir::default(), Transform::default(), on.clone()))
         .id();
     let lr = AshfoxLookSceneRoot { key: hk.clone() };
-    let root = w.spawn((WorldAssetRoot(wh.clone()), lr, on)).id();
+    let root = (WorldAssetRoot(wh.clone()), lr.clone(), on.clone());
+    let root = w.spawn(root).id();
     let kid = || hierarchy::ChildOf(root);
     let m1 = w.spawn((AshfoxGltfMaterialSource(gm.clone()), kid())).id();
-    let m2 = w.spawn((AshfoxGltfMaterialSource(gm), kid())).id();
+    let m2 = w.spawn((AshfoxGltfMaterialSource(gm.clone()), kid())).id();
     let m3 = w.spawn((Mm(hm.clone()), kid())).id();
     a.update();
     let w = a.world();
@@ -235,7 +237,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     a.world_mut().run_schedule(SpawnScene);
     a.update();
     let mut sp = a.world_mut().resource_mut::<WorldInstanceSpawner>();
-    let _ = sp.spawn_as_child(wh, root);
+    let _ = sp.spawn_as_child(wh.clone(), root);
     a.world_mut().run_schedule(SpawnScene);
     a.update();
     let w = a.world();
@@ -394,11 +396,56 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     let (s, d) = (0.8 * f + 1.2 * al, 0.3 * (1.0 - al));
     let m = (AshfoxGlassExtension::alpha_mode() == Some(Am::Premultiplied)) as u8 as f32;
     assert!(ok && (s * (m + (1.0 - m) * al) + d - (s + d)).abs() < 1e-6);
+    // One material per water body: the record index binds it, not the chunk's glTF material.
+    let (x, y) = ([0.1_f32, 0.2, 0.3], [0.4_f32, 0.5, 0.6]);
+    let body = |c: [f32; 3]| {
+        format!(
+            r#"{{"extinctionPerMeter":{c:?},"shoreExtinctionPerMeter":{c:?},"scatterAlbedo":{c:?}}}"#
+        )
+    };
+    let waters = |a: &mut App, [p, q]: [[f32; 3]; 2]| {
+        let j = format!(r#"{{"water":[{},{}],{}"#, body(p), body(q), &ATMO[1..]);
+        let plan = pr("harbor", j.as_bytes(), Some(Noon)).unwrap();
+        a.world_mut().resource_mut::<AshfoxLookRegistry>().set(plan);
+    };
+    waters(&mut a, [x, y]);
+    let w = a.world_mut();
+    let other = w.resource_mut::<Assets<Gm>>().add(Gm::default());
+    let pond = w.spawn((WorldAssetRoot(wh), lr, on)).id();
+    let wet = [(gm.clone(), 1), (gm, 0), (other, 0)].map(|(src, i)| {
+        let value = format!(r#"{{"ashfoxWater":{{"bodyIndex":{i}}}}}"#);
+        let name = MatName("world_water".into());
+        let child = hierarchy::ChildOf(pond);
+        w.spawn((AshfoxGltfMaterialSource(src), name, Extras { value }, child))
+            .id()
+    });
+    a.world_mut().run_schedule(SpawnScene);
+    a.update();
+    let bound = |a: &App| {
+        let w = a.world();
+        let mats = w.resource::<Assets<AshfoxWaterMaterial>>();
+        let params = wet.map(|e| {
+            let h = &w.get::<Mm<AshfoxWaterMaterial>>(e).unwrap().0;
+            let p = mats.get(h).unwrap().extension.params;
+            let optics = [p.extinction_rgb, p.shore_extinction_rgb, p.scatter_albedo];
+            assert!(optics.iter().all(|v| *v == p.scatter_albedo));
+            (p.scatter_albedo.to_array(), p.rain_intensity)
+        });
+        let cache = w.resource::<AshfoxMaterialCache>();
+        (cache.water_material_count(), params)
+    };
+    assert!(bound(&a) == (2, [(y, 0.0), (x, 0.0), (x, 0.0)]));
+    waters(&mut a, [y, x]);
+    a.world_mut()
+        .resource_mut::<AshfoxWetnessState>()
+        .rain_intensity = 1.0;
+    a.update();
+    assert!(bound(&a) == (2, [(x, 1.0), (y, 1.0), (y, 1.0)]));
     a.world_mut().resource_mut::<NextState<_>>().set(Idle);
     a.update();
     a.update();
     let c = a.world().resource::<AshfoxMaterialCache>();
-    assert!(c.material_count() == 0);
+    assert!(c.material_count() == 0 && c.water_material_count() == 0);
 }
 
 #[test]
@@ -421,4 +468,43 @@ fn real_cli_export() {
         }
     }
     assert!(n > 0, "expected at least one exported world");
+}
+
+#[cfg(feature = "render")]
+#[test]
+fn bed_under_water_loses_red_before_blue() {
+    use ashfox_bevy_look::AshfoxWaterMaterial as Water;
+    use bevy::render::{RenderPlugin, render_resource::TextureFormat, view::screenshot::*};
+    use bevy::{camera::*, core_pipeline::prepass::*, core_pipeline::tonemapping::*, prelude::*};
+    let (mut a, mut render) = (App::new(), RenderPlugin::default());
+    render.synchronous_pipeline_compilation = true;
+    a.add_plugins((DefaultPlugins.set(render), AshfoxLookPlugin::new()));
+    a.finish();
+    a.cleanup();
+    let w = a.world_mut();
+    let target = Image::new_target_texture(4, 4, TextureFormat::Rgba8UnormSrgb, None);
+    let target = w.resource_mut::<Assets<Image>>().add(target);
+    let view = Transform::from_xyz(0.0, 5.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z);
+    let camera = (Camera3d::default(), Hdr, Msaa::Off, Tonemapping::None);
+    let into = RenderTarget::from(target.clone());
+    w.spawn((camera, DepthPrepass, into, view));
+    let (mut bed, mut water) = (StandardMaterial::default(), Water::default());
+    (bed.unlit, water.extension.dual_source_blending) = (true, true);
+    let bed = w.resource_mut::<Assets<StandardMaterial>>().add(bed);
+    let water = w.resource_mut::<Assets<Water>>().add(water);
+    let mut meshes = w.resource_mut::<Assets<Mesh>>();
+    let plane = meshes.add(Plane3d::new(Vec3::Y, Vec2::splat(9.0)));
+    let below = Transform::from_xyz(0.0, -1.0, 0.0);
+    w.spawn((Mesh3d(plane.clone()), MeshMaterial3d(bed), below));
+    w.spawn((Mesh3d(plane), MeshMaterial3d(water)));
+    (0..8).for_each(|_| a.update());
+    let mut shot = a.world_mut().spawn(Screenshot::image(target));
+    let shot = shot.observe(|s: On<ScreenshotCaptured>| {
+        let c = s.image.get_color_at(2, 2).unwrap().to_linear();
+        assert!(c.red < 0.7 * c.green && c.green < c.blue, "{c:?}");
+    });
+    let shot = shot.id();
+    while a.world().get_entity(shot).is_ok() {
+        a.update();
+    }
 }
