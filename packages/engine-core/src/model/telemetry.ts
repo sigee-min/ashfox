@@ -1,5 +1,4 @@
 import type { JointBinding, SocketRole } from './joint';
-export type GrainMode = 'clustered' | 'soft' | 'fur' | 'wood' | 'cloth' | 'brushed' | 'none';
 
 export interface ChartAuthoringTelemetry {
   readonly id: string;
@@ -10,14 +9,12 @@ export interface ChartAuthoringTelemetry {
   readonly protectedTexels: number;
   readonly tonalArea: number;
   readonly distinctRoles: number;
-  readonly regionGrainModes: Readonly<Record<string, GrainMode>>;
   readonly faceSymmetry: Readonly<Record<string, number>>;
 }
 
 export interface TextureAuthoringTelemetry {
   readonly textureId: string;
   readonly tone: 'none' | 'voxel' | 'painterly';
-  readonly defaultGrain: GrainMode;
   readonly charts: readonly ChartAuthoringTelemetry[];
 }
 

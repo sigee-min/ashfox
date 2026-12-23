@@ -48,6 +48,7 @@ model ${name} {
   import "std/model/armor/slots" as armor_slots;
   ${rigImport(rigName)}
  import "std/model/armor/cuirass" as armor;
+  import "std/model/grain" as grains;
   settings { density = 16; forward = north; profile = prop; }
   skeleton = armor_slots.ArmorPieceSkeleton;
   surface steel: armor.CuirassSurface {
@@ -55,7 +56,7 @@ model ${name} {
     texture atlas {
       density = 1; background = bg; background_alpha = 255;
       palette { bg = #181a1f; base = (#8d96a6, #a7b1c2, #c2ccdd); }
-      ${charts.map((chart) => `chart ${chart} { layout = box; fill = base; roughness = 0.45; metallic = 0.85; grain = soft; }`).join(' ')}
+      ${charts.map((chart) => `chart ${chart} { layout = box; fill = base; roughness = 0.45; metallic = 0.85; grain = grains.soft; }`).join(' ')}
     }
   }
   component Shell {

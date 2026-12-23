@@ -1,5 +1,6 @@
 ashfox 1
 module slime{
+import "std/model/grain" as grains;
 style expression{fill=jelly;}
 export surface slime_cute{
 material=cutout;
@@ -75,7 +76,7 @@ rect panel5{mirror=x;at=(2px, 2px);size=(0.5px, 0.5px);}
 }
 stamp face_hurt{at=(1px,2px);protect=true;}
 }
-grain soft{seed=6101;}
+grain grains.soft{seed=6101;}
 }
 }
 }

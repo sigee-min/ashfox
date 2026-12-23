@@ -59,7 +59,14 @@ import {
   type Token,
 } from './parserSupport';
 import { parseRigContract, parseSkeleton, parseSocketContract } from './rig';
-import { parseStyle, parseStamp, parseMask, parseSurface, parseSurfaceContract } from './surface';
+import {
+  parseStyle,
+  parseStamp,
+  parseMask,
+  parseGrain,
+  parseSurface,
+  parseSurfaceContract,
+} from './surface';
 import { lowerOutputsStmt, type RawDeclaredOutput } from '../../directory/declarations';
 import {
   bindLookBlock,
@@ -307,6 +314,8 @@ export class Parser implements AssetReader {
         return parseStamp(this, exported);
       case 'mask':
         return parseMask(this, exported);
+      case 'grain':
+        return parseGrain(this, exported);
       default:
         this.fail(
           'asset.invalid-declaration',

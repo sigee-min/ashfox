@@ -123,6 +123,15 @@ const recordQNameDep = (qname: AssetQualifiedName | null | undefined, refs: File
   if (key) refs.dependencies.add(key);
 };
 
+/** A grain names its recipe with an expression, so even an undotted name is a reference. */
+const recordGrainDep = (node: Record<string, unknown>, refs: FileRefSet): void => {
+  if (node.kind !== 'grain' && !(node.kind === 'property' && node.name === 'grain')) return;
+  const value = node.value as ProgramExpr | undefined;
+  if (value?.kind !== 'name') return;
+  const segments = value.value.split('.');
+  recordQNameDep({ kind: 'qualified-name', segments, span: value.span }, refs);
+};
+
 const walkAst = (value: unknown, refs: FileRefSet, scope?: unknown): void => {
   if (value === null || typeof value !== 'object') return;
   if (Array.isArray(value)) {
@@ -153,6 +162,7 @@ const walkAst = (value: unknown, refs: FileRefSet, scope?: unknown): void => {
   }
   if (kind === 'style' || kind === 'chart')
     recordQNameDep(node.parent as AssetQualifiedName | null, refs);
+  recordGrainDep(node, refs);
   for (const key of Object.keys(node)) if (key !== 'span') walkAst(node[key], refs, kind);
 };
 

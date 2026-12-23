@@ -1,8 +1,9 @@
 ashfox 1
 module natural {
+  import "std/model/grain" as grains;
   // Each variant takes its own palette ramp for organic coats.
   export style natural_coat {
-    fill = coat; grain = soft; metallic = 0; roughness = 0.82; surface_role = prop_cloth;
+    fill = coat; grain = grains.soft; metallic = 0; roughness = 0.82; surface_role = prop_cloth;
     pattern ao { strength = 0.36; radius = 0.7u; }
   }
   export style natural_ink : natural_coat { fill = ink; }

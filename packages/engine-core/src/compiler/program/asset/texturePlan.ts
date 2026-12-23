@@ -10,6 +10,7 @@ import type {
   ProgramTexturePalette,
   ProgramTextureStampDecl,
 } from '../../../project/program/syntax/contract';
+import { NEUTRAL_GRAIN } from '../../../project/program/syntax/contract';
 import { modelSchemas } from '../../../project/program/syntax/modelSchema';
 import type { SourceSpan } from '../../../project/source/contract';
 import { docsHint } from '../../../project/source/suggest';
@@ -190,8 +191,7 @@ const prepareTexture = (
       'asset.texture.grain-count',
       'Texture may declare at most one grain block.',
     );
-  const grain =
-    grains[0] ?? ({ kind: 'grain', algorithm: 'none', seed: null, span: payload.span } as const);
+  const grain = grains[0] ?? { recipe: NEUTRAL_GRAIN, seed: null, span: payload.span };
   if (grain.seed !== null && grain.seed.name !== 'seed')
     return report.fail(
       grain.seed.span,
@@ -416,7 +416,6 @@ const materializeSurface = (
       telemetry: {
         textureId: texture.id,
         tone: prepared.tone,
-        defaultGrain: prepared.grain.algorithm,
         charts: composed.chartTelemetry,
       },
     };

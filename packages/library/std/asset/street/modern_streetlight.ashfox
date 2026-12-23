@@ -3,6 +3,7 @@ ashfox 1
 model modern_streetlight {
   import "std/model/prop/modern_urban" as prop;
   import "std/model/prop/street_finish" as glow_kit;
+  import "std/model/grain" as grains;
 
   traits { tags = [modern_streetlight, street]; contact = metal; }
 
@@ -27,19 +28,19 @@ model modern_streetlight {
         rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_highlight);
         steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
       }
-      chart footing { layout = box; fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; surface_role = prop_stone_cut;
+      chart footing { layout = box; fill = rubber; roughness = 0.88; metallic = 0.00; grain = grains.soft; surface_role = prop_stone_cut;
         pattern gradient { to = steel; axis = y; space = model; soft = 0.35; }
         pattern stripe { paint = steel; axis = y; period = 4px; width = 1px; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart pole { layout = box; fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed;
+      chart pole { layout = box; fill = steel; roughness = 0.38; metallic = 0.58; grain = grains.brushed;
         pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; }
         pattern border { paint = enamel; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart arm { layout = box; fill = enamel; roughness = 0.32; metallic = 0.12; grain = soft;
+      chart arm { layout = box; fill = enamel; roughness = 0.32; metallic = 0.12; grain = grains.soft;
         pattern gradient { to = steel; axis = y; space = model; soft = 0.35; }
         pattern border { paint = steel; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart head { layout = box; fill = paint; roughness = 0.85; metallic = 0.00; grain = soft;
+      chart head { layout = box; fill = paint; roughness = 0.85; metallic = 0.00; grain = grains.soft;
         pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; }
         pattern border { paint = aluminum; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }

@@ -1,5 +1,6 @@
 ashfox 1
 module knight{
+import "std/model/grain" as grains;
 style expression{fill=steel;}
 export surface knight_visor{
 material=cutout;
@@ -54,7 +55,7 @@ stamp visor_fierce{at=(1px,2px);protect=true;}
 chart hurt:expression { layout = flat;
 stamp visor_hurt{at=(1px,2px);protect=true;}
 }
-grain brushed{seed=5101;}
+grain grains.brushed{seed=5101;}
 }
 }
 }

@@ -2,6 +2,7 @@ ashfox 1
 model cbd_streetlamp {
   import "std/model/prop/modern_urban" as urban;
   import "std/model/prop/street_finish" as finish;
+  import "std/model/grain" as grains;
 
   traits { tags = [cbd_streetlamp, street]; contact = metal; }
   export resource CbdStreetlampFrame : surface_contract {
@@ -25,9 +26,9 @@ model cbd_streetlamp {
       }
       chart shoe { layout = box; fill = rubber; surface_role = prop_stone_cut; }
       chart base { layout = box; fill = enamel; roughness = 0.28; }
-      chart mast { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart mast { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
       chart collar { layout = box; fill = enamel; roughness = 0.28; }
-      chart beam { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart beam { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
       chart hood { layout = box; fill = enamel; roughness = 0.28; }
     }
   }

@@ -1,6 +1,7 @@
 ashfox 1
 model median_planter {
   import "std/model/prop/modern_urban" as urban;
+  import "std/model/grain" as grains;
 
   traits { tags = [median_planter, street]; contact = metal; }
   export resource MedianPlanterFrame : surface_contract {
@@ -25,7 +26,7 @@ model median_planter {
         steel = (#626e81, #8d9cb0, #c1cbd6);
       }
       chart plinth { layout = box; fill = rubber; }
-      chart bed { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; surface_role = prop_metal; }
+      chart bed { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; surface_role = prop_metal; }
       chart rim { layout = box; fill = enamel; roughness = 0.28; surface_role = prop_metal; }
       chart soil { layout = box; fill = rubber; surface_role = prop_soil; }
       chart hedge { layout = box; fill = leaf; surface_role = prop_leaf_broad; }

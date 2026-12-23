@@ -1,0 +1,33 @@
+ashfox 1
+module grain {
+  export resource clustered : grain {
+    tone cluster { cell = (2, 2, 2); mid_cell = (3, 3, 3); }
+    relief fbm { scale = 4; }
+    normal_strength = 0.3;
+  }
+  export resource soft : grain {
+    tone blur { radius = (2, 2, 2); salt = 419; cut = 0.43; }
+    relief voronoi { scale = 6; }
+    normal_strength = 0.1;
+  }
+  export resource fur : grain {
+    tone blur { radius = (0, 2, 0); salt = 503; cut = 0.43; }
+    relief fibers {}
+    normal_strength = 0.26;
+  }
+  export resource wood : grain {
+    tone bands { cell = (4, 1, 4); salt = 601; cut = 0.2; }
+    relief strata { scale = 4; }
+    normal_strength = 0.26;
+  }
+  export resource cloth : grain {
+    tone bands { cell = (2, 2, 2); salt = 701; cut = 0.22; checker = true; }
+    relief fibers { axis = both; }
+    normal_strength = 0.24;
+  }
+  export resource brushed : grain {
+    tone bands { cell = (3, 1, 3); salt = 809; cut = 0.2; }
+    relief fibers { axis = v; }
+    normal_strength = 0.26;
+  }
+}

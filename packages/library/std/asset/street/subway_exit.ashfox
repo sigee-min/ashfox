@@ -2,6 +2,7 @@ ashfox 1
 model subway_exit {
   import "std/model/prop/modern_urban" as urban;
   import "std/model/prop/street_finish" as finish;
+  import "std/model/grain" as grains;
 
   traits { tags = [subway_exit, street]; contact = metal; }
   export resource SubwayExitFrame : surface_contract {
@@ -39,25 +40,25 @@ model subway_exit {
         steel = (#626e81, #8d9cb0, #c1cbd6);
       }
       chart threshold { layout = box; fill = rubber; surface_role = prop_stone_cut; }
-      chart sill { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
-      chart back { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart sill { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
+      chart back { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
       chart post { layout = box; fill = enamel; roughness = 0.28; }
       chart rear { layout = box; fill = enamel; roughness = 0.28; }
-      chart lintel { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
-      chart ridge { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart lintel { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
+      chart ridge { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
       chart glass { layout = box; fill = glass; roughness = 0.08; surface_role = prop_glass_glow; pattern stripe { paint = steel; axis = x; period = 16px; width = 1px; } }
-      chart rail { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
-      chart handrail { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart rail { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
+      chart handrail { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
       chart sign { layout = box; fill = enamel; roughness = 0.28; }
-      chart tread_0 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
-      chart tread_1 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
-      chart tread_2 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
-      chart tread_3 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
-      chart tread_4 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
-      chart tread_5 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
-      chart tread_6 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
-      chart tread_7 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
-      chart tread_8 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart tread_0 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
+      chart tread_1 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
+      chart tread_2 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
+      chart tread_3 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
+      chart tread_4 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
+      chart tread_5 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
+      chart tread_6 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
+      chart tread_7 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
+      chart tread_8 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
     }
   }
   component Fixture {

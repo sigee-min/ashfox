@@ -42,6 +42,7 @@ exactly one pixel wide. The atlas stays explicit and bounded.
 ```text
 ashfox 1
 model study {
+  import "std/model/grain" as grains;
   export design Dimensions {
     width: unit = 4u;
     height: unit = 4u;
@@ -90,12 +91,12 @@ model study {
       }
       stamp eye { size = (1px, 2px); dot iris { at = (0px, 1px); fill = eye; } dot glint { at = (0px, 0px); fill = cream; } }
       chart snout { layout = box;
-        at = (0px, 16px); fill = muzzle; grain = clustered;
+        at = (0px, 16px); fill = muzzle; grain = grains.clustered;
         pattern border { paint = cream; width = 1px; edges = bottom; }
         face north { fill = dark; }
       }
       chart head { layout = box;
-        at = Dimensions.chart_origin; fill = coat; grain = clustered;
+        at = Dimensions.chart_origin; fill = coat; grain = grains.clustered;
         pattern border { paint = cream; width = 1px; edges = bottom; }
         face up { fill = dark; }
         face north {
@@ -107,7 +108,7 @@ model study {
         at = (24px, 16px); fill = cream; grain = none;
         pattern border { paint = dark; width = 1px; edges = bottom; }
       }
-      grain clustered { seed = 8923; }
+      grain grains.clustered { seed = 8923; }
     }
   }
   export component Head {

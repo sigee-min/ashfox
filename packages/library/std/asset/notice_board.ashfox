@@ -1,5 +1,6 @@
 ashfox 1
 model notice_board {
+  import "std/model/grain" as grains;
   export resource NoticeRig : rig_contract {
     handedness = right;
     joint root { role = root; channels = rotation; }
@@ -20,7 +21,7 @@ model notice_board {
       palette { base = #483124; timber = (#483124, #855535, #c99659); }
       chart post { layout = box; fill = timber; }
       chart board { layout = box; fill = timber; }
-      grain clustered { seed = 17; }
+      grain grains.clustered { seed = 17; }
     }
   }
   component NoticeBlock {

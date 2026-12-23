@@ -60,6 +60,7 @@ const assertBoneParentedAnchor = (
 const armorPieceSource = (rig: string, slot: string, clearance: number, setId?: string) => `ashfox 1
 model test_piece {
   import "std/model/armor/slots" as armor_slots;
+  import "std/model/grain" as grains;
   ${rigImport(rig)}
   resource PieceSurface : surface_contract { chart plate { layout = box; coverage = opaque; } material = opaque; }
   surface plate_skin: PieceSurface {
@@ -67,7 +68,7 @@ model test_piece {
     texture atlas {
       density = 2; background = bg; background_alpha = 255;
       palette { bg = #1e2028; steel = (#606a78, #8c98a8, #c4d0df); }
-      chart plate { layout = box; fill = steel; grain = soft; }
+      chart plate { layout = box; fill = steel; grain = grains.soft; }
     }
   }
   component Shell {

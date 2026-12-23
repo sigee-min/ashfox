@@ -217,9 +217,6 @@
     "packages/engine-core/src/compiler/program/asset/textureCompose.ts::runSubStatements": {
       "cognitive": 31
     },
-    "packages/engine-core/src/compiler/program/asset/textureGrain.ts::directionalDeltaAt": {
-      "cognitive": 30
-    },
     "packages/engine-core/src/compiler/program/asset/texturePatterns.ts::applyBorderPattern": {
       "cognitive": 29
     },
@@ -227,13 +224,10 @@
       "cognitive": 35
     },
     "packages/engine-core/src/compiler/program/asset/texturePbr.ts::applyPbrEntry": {
-      "cognitive": 34
+      "cognitive": 33
     },
     "packages/engine-core/src/compiler/program/asset/texturePlan.ts::prepareTexture": {
       "cognitive": 30
-    },
-    "packages/engine-core/src/compiler/program/asset/textureRaster.ts::applyGrainModes": {
-      "cognitive": 31
     },
     "packages/engine-core/src/compiler/program/asset/textureRaster.ts::prepareStamps": {
       "cognitive": 26
