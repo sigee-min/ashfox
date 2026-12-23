@@ -1,10 +1,11 @@
 ashfox 1
 // Frozen stalks that stick out of the snow on one cell.
 model dry_reed {
+  import "std/model/grain" as grains;
   traits { tags = [flora, grass]; }
   resource ReedRig : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
   skeleton ReedSkel : ReedRig { bind root { parent_origin = (0u, 0u, 0u); } }
-  style stalk { fill = straw; grain = soft; roughness = 0.9; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  style stalk { fill = straw; grain = grains.soft; roughness = 0.9; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
   surface ReedPaint {
     material opaque { edge_wear = 0; }
     texture stalks {
