@@ -11,7 +11,7 @@ import {
   type TranslucentWindowPane,
 } from '../contract';
 import type { ZoneFootprint, StructuralOccupancy } from './shellTypes';
-import { compileDrapery, resolveDraperyTiles } from './drapery';
+import { compileDrapery } from './drapery';
 import { isLowMount, isPassable, propGridConflict, withShellSolids } from './occupancy';
 import {
   anchorOptions,
@@ -41,7 +41,7 @@ import { defaultBlock, type StructureCatalog } from '../tiles';
 import { add3, scale3 } from '../../../math/vec3';
 import { CARDINAL_FACINGS } from '../../../project/structure/facings';
 import { generateTranslucentWindowPanes } from './glazing';
-import { buildInteriorWallDecor } from './shell';
+import { buildInteriorWallDecor, resolveSurfaces } from './shell';
 import { hangingEmissions } from '../../../../../library/sdk/language/interior';
 import type { CompiledAnchor } from '../../../hooks/contract';
 import {
@@ -374,7 +374,7 @@ export const solveInteriorLayout = (
     hooks,
   );
   const draperyTiles = room.draperies?.length
-    ? resolveDraperyTiles(catalog, room.style_dna.arch)
+    ? resolveSurfaces(catalog, room.style_dna.arch)
     : undefined;
   for (const box of (room.draperies ?? []).flatMap((d) => compileDrapery(d, draperyTiles!))) {
     boxes.push(box);

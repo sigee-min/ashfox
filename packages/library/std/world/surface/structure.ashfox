@@ -3,6 +3,8 @@ module structure {
   import "std/structure/style/facades" as design_facades;
   import "std/structure/style/trim" as design_sections;
   import "std/structure/style/interiors" as design_interiors;
+  import "std/structure/style/shell" as design_shell;
+  import "std/structure/style/fittings" as design_fittings;
   import "std/structure/arrangement/stories" as design_stories;
   import "std/structure/sites" as design_sites;
   import "std/structure/block/bluebed" as bluebed;

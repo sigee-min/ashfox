@@ -1,6 +1,5 @@
 import { boxYawCosSin, rotateBoxCorner } from './propFootprint';
 import { resolvePartitionGeometry } from './partition';
-import { alcoveForms } from '../../../../../library/sdk/language/interior';
 import type {
   CompiledAnchor,
   HookAnchorDecl,
@@ -20,7 +19,6 @@ import {
   openingId,
   STATION_HOOK,
   SUBVOXEL_UNITS_PER_BLOCK,
-  type InteriorAudioCueKind,
   type InteriorRoomInput,
   type InteriorSubVoxelIR,
   type PlayableInteriorHook,
@@ -31,13 +29,6 @@ import {
 import { packCellKey, type StructureCatalog } from '../tiles';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
-
-const AUDIO_SPEC: Readonly<Record<string, readonly [InteriorAudioCueKind, number, number]>> = {
-  [alcoveForms.firebox]: ['hearth_crackle', 8, -8],
-  tokonoma: ['chime', 8, -12],
-  [alcoveForms.votive]: ['chime', 8, -12],
-  cryo_pod: ['tech_hum', 6, -11],
-};
 
 const doorPivotFor = (op: StructureOpeningMeta): Vec3 => {
   const left = op.hinge !== 'right';
@@ -117,16 +108,16 @@ const emitLightsAndAudio = (
     (room.bounds_from[2] + room.bounds_to[2] + 1) * 0.5,
   ];
   for (const vol of room.volumes) {
-    const spec = vol.kind === 'alcove' ? AUDIO_SPEC[vol.alcove_kind] : undefined;
-    if (spec)
+    const audio = vol.kind === 'alcove' ? vol.profile.audio : undefined;
+    if (audio)
       hooks.push({
         kind: 'audio_emitter',
         id: `audio_${vol.id}`,
-        cue_kind: spec[0],
-        sound_id: `ambient/${spec[0]}`,
+        cue_kind: audio.cue,
+        sound_id: `ambient/${audio.cue}`,
         position: center,
-        radius: spec[1],
-        gain_db: spec[2],
+        radius: audio.radius,
+        gain_db: audio.gain_db,
       });
   }
   for (const s of room.stories ?? []) {

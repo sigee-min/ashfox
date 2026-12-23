@@ -2,6 +2,7 @@ import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
 import { assertClosedChoice } from '../../project/program/syntax/blockLowering';
 import { lowerDesignValue } from '../../project/program/syntax/designBuiltins';
 import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
+import type { SourceSpan } from '../../project/source/contract';
 import type { BlockState } from '../../project/structure/block';
 import {
   OPENING_MATERIALS,
@@ -19,6 +20,11 @@ import {
 } from '../../project/structure/contract';
 import { ROOF_STYLES } from '../../project/structure/featureInterior';
 import { failAst } from '../../project/structure/grammar';
+import type {
+  InteriorRoomOp,
+  InteriorSubItemAst,
+  InteriorVolumeAst,
+} from '../../project/structure/interiorDef';
 
 // --- Cross-module design resolution & design variants ---
 
@@ -37,6 +43,7 @@ export interface ResolvedStructureDesigns {
 interface DesignScope {
   readonly block: (state: BlockState) => BlockState;
   readonly file: string;
+  readonly profile: (name: string, span?: SourceSpan) => string;
   readonly lookup: (ref: StructureDesignRef, expected?: string) => StructureParamValue;
 }
 
@@ -109,6 +116,22 @@ const createDesignScope = (
         });
       mark(file, alias!);
       return { ...state, block: record.value.palette_key ?? id };
+    },
+    profile(name, span) {
+      const [alias, id, extra] = name.split('.');
+      if (id === undefined) return name;
+      const spec = imports.get(alias!);
+      const record = spec && units.get(relative(file, spec))?.records?.[id];
+      if (!record || extra !== undefined || record.schema !== 'interior_profile')
+        throw new StructureInputError({
+          code: 'structure.invalid-profile',
+          file,
+          span,
+          expected: 'profile of an imported module',
+          actual: name,
+        });
+      mark(file, alias!);
+      return id;
     },
     lookup(ref, expected = 'known design field') {
       const { alias, design, field, span } = ref;
@@ -204,6 +227,65 @@ const resolveRoofOp = (
   };
 };
 
+/** Interior fields that name a profile; a drapery names its profile as `kind`. */
+const PROFILE_FIELDS = new Set([
+  'floor_pattern',
+  'baseboard',
+  'wainscot',
+  'molding',
+  'ceiling',
+  'railStyle',
+  'style',
+  'alcove_kind',
+]);
+
+/**
+ * A pack profile is written `alias.name`, as a style is: the alias has to declare it and then
+ * counts as used. The profile itself is still found by its name.
+ */
+const resolveProfiles = <T extends object>(scope: DesignScope, node: T, span?: SourceSpan): T => ({
+  ...node,
+  ...Object.fromEntries(
+    Object.entries(node).flatMap(([key, value]) =>
+      PROFILE_FIELDS.has(key) && typeof value === 'string'
+        ? [[key, scope.profile(value, span)]]
+        : [],
+    ),
+  ),
+});
+
+const resolveVolume = (scope: DesignScope, volume: InteriorVolumeAst): InteriorVolumeAst => {
+  const named = resolveProfiles(scope, volume, volume.source?.span);
+  return 'nested' in named
+    ? { ...named, nested: named.nested.map((item) => resolveItem(scope, item, volume)) }
+    : named;
+};
+
+const resolveItem = (
+  scope: DesignScope,
+  item: InteriorSubItemAst,
+  owner?: InteriorVolumeAst,
+): InteriorSubItemAst =>
+  item.item === 'alcove'
+    ? { ...item, spec: resolveProfiles(scope, item.spec, (owner ?? item.spec).source?.span) }
+    : item;
+
+const resolveInterior = (scope: DesignScope, interior: InteriorRoomOp): InteriorRoomOp => ({
+  ...interior,
+  ...(interior.architecture && {
+    architecture: resolveProfiles(scope, interior.architecture, interior.architecture.source?.span),
+  }),
+  volumes: interior.volumes.map((volume) => resolveVolume(scope, volume)),
+  groups: interior.groups.map((group) => ({
+    ...group,
+    items: group.items.map((item) => resolveItem(scope, item)),
+  })),
+  draperies: interior.draperies.map((drape) => ({
+    ...drape,
+    kind: scope.profile(drape.kind, drape.source?.span),
+  })),
+});
+
 const resolveOps = (
   ops: readonly StructureSourceOp[],
   scope: DesignScope,
@@ -211,7 +293,10 @@ const resolveOps = (
   ops.map((op): StructureOp => {
     if (op.op === 'floor' || op.op === 'repeat' || op.op === 'mirror')
       return { ...op, ops: resolveOps(op.ops, scope) };
-    if (op.op === 'room') return resolveMats(scope, op, ROOM_MATERIALS);
+    if (op.op === 'room') {
+      const room = resolveMats(scope, op, ROOM_MATERIALS);
+      return room.interior ? { ...room, interior: resolveInterior(scope, room.interior) } : room;
+    }
     if (op.op === 'facade')
       return { ...op, openings: op.openings.map((o) => resolveMats(scope, o, OPENING_MATERIALS)) };
     if ('block' in op) return { ...op, block: resolveMat(scope, 'block', op.block) };

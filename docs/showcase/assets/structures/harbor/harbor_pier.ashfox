@@ -10,6 +10,8 @@ structure harbor_pier {
   seed = 1413; density = 2; traits { tags = [prop, dock, coastal]; }
   style = styles.RusticInterior;
   size = (9b, 18b, 22b);
+  // The waterline is this structure's ground: everything under it is carried.
+  origin_y = -2b;
   outputs = [java_structure, glb];
   palette {
     base = mix(solids.block_stone_bricks * 75%, solids.block_mossy_stone_bricks * 25%);
@@ -36,11 +38,11 @@ structure harbor_pier {
     carpet = fixtures.block_red_carpet;
     step = shapes.block_spruce_stairs(facing = north, half = bottom);
   }
-  // Compact stone piling footing at local y=0 anchors the pier house onto the quay edge.
-  box { from = (4b, 0b, 4b); to = (4b, 1b, 4b); block = base; }
-  // Landward bait-master shack sits flush on the quay/shoreline (local y=2, deck sits just above water!).
+  // Compact stone piling footing at local y=-2 anchors the pier house onto the quay edge.
+  box { from = (4b, -2b, 4b); to = (4b, -1b, 4b); block = base; }
+  // Landward bait-master shack sits flush on the quay/shoreline (local y=0, deck sits just above water!).
   floor ground {
-    at = 2b; height = 8b;
+    at = 0b; height = 8b;
     room shack {
       from = (2b, 2b); size = (5b, 5b); kind = dock;
       plinth = base; wall = boards; floor = oak_boards; ceiling = oak_boards; frame = post;
@@ -62,46 +64,46 @@ structure harbor_pier {
     on = shack; style = gable; axis = z; pitch = steep; overhang = 1b;
     stair = roof_tile; trim = trim; ridge = ridge; gable = brick; under_eave = true;
   }
-  // Wooden pier jetty extending over the bay water at y=3, connected face-to-face with shack wall z=6!
-  box { from = (2b, 3b, 7b); to = (6b, 3b, 20b); block = boards; }
+  // Wooden pier jetty extending over the bay water at y=1, connected face-to-face with shack wall z=6!
+  box { from = (2b, 1b, 7b); to = (6b, 1b, 20b); block = boards; }
   // Wider T-head mooring landing at the seaward tip.
-  box { from = (0b, 3b, 18b); to = (8b, 3b, 21b); block = oak_boards; }
+  box { from = (0b, 1b, 18b); to = (8b, 1b, 21b); block = oak_boards; }
   // Heavy longitudinal timber edge beams.
-  box { from = (2b, 3b, 8b); to = (2b, 3b, 18b); block = beam_z; }
-  box { from = (6b, 3b, 8b); to = (6b, 3b, 18b); block = beam_z; }
-  // Structural timber pilings plunging straight down into the bay water (y=1..2 -> submerged cleanly!).
-  box { from = (2b, 1b, 9b); to = (2b, 5b, 9b); block = post; }
-  box { from = (6b, 1b, 9b); to = (6b, 5b, 9b); block = post; }
-  box { from = (2b, 1b, 13b); to = (2b, 5b, 13b); block = post; }
-  box { from = (6b, 1b, 13b); to = (6b, 5b, 13b); block = post; }
-  box { from = (2b, 1b, 17b); to = (2b, 4b, 17b); block = post; }
-  box { from = (6b, 1b, 17b); to = (6b, 4b, 17b); block = post; }
-  box { from = (0b, 1b, 18b); to = (0b, 5b, 18b); block = post; }
-  box { from = (8b, 1b, 18b); to = (8b, 5b, 18b); block = post; }
-  box { from = (0b, 1b, 21b); to = (0b, 6b, 21b); block = post; }
-  box { from = (8b, 1b, 21b); to = (8b, 6b, 21b); block = post; }
+  box { from = (2b, 1b, 8b); to = (2b, 1b, 18b); block = beam_z; }
+  box { from = (6b, 1b, 8b); to = (6b, 1b, 18b); block = beam_z; }
+  // Structural timber pilings plunging straight down into the bay water (below y=0 -> submerged cleanly!).
+  box { from = (2b, -1b, 9b); to = (2b, 3b, 9b); block = post; }
+  box { from = (6b, -1b, 9b); to = (6b, 3b, 9b); block = post; }
+  box { from = (2b, -1b, 13b); to = (2b, 3b, 13b); block = post; }
+  box { from = (6b, -1b, 13b); to = (6b, 3b, 13b); block = post; }
+  box { from = (2b, -1b, 17b); to = (2b, 2b, 17b); block = post; }
+  box { from = (6b, -1b, 17b); to = (6b, 2b, 17b); block = post; }
+  box { from = (0b, -1b, 18b); to = (0b, 3b, 18b); block = post; }
+  box { from = (8b, -1b, 18b); to = (8b, 3b, 18b); block = post; }
+  box { from = (0b, -1b, 21b); to = (0b, 4b, 21b); block = post; }
+  box { from = (8b, -1b, 21b); to = (8b, 4b, 21b); block = post; }
   // Pier side railings and warm harbor lanterns.
-  box { from = (2b, 4b, 9b); to = (2b, 4b, 17b); block = rail; }
-  box { from = (6b, 4b, 9b); to = (6b, 4b, 17b); block = rail; }
-  set { at = (2b, 6b, 13b); block = lamp; }
-  set { at = (6b, 6b, 13b); block = lamp; }
-  set { at = (0b, 7b, 21b); block = lamp; }
-  set { at = (8b, 7b, 21b); block = lamp; }
+  box { from = (2b, 2b, 9b); to = (2b, 2b, 17b); block = rail; }
+  box { from = (6b, 2b, 9b); to = (6b, 2b, 17b); block = rail; }
+  set { at = (2b, 4b, 13b); block = lamp; }
+  set { at = (6b, 4b, 13b); block = lamp; }
+  set { at = (0b, 5b, 21b); block = lamp; }
+  set { at = (8b, 5b, 21b); block = lamp; }
   // Dock cargo crates and mooring bench.
-  set { at = (3b, 4b, 11b); block = oak_boards; }
-  set { at = (5b, 4b, 15b); block = oak_boards; }
-  set { at = (5b, 5b, 15b); block = slab; }
-  set { at = (1b, 4b, 19b); block = oak_boards; }
-  set { at = (7b, 4b, 20b); block = oak_boards; }
+  set { at = (3b, 2b, 11b); block = oak_boards; }
+  set { at = (5b, 2b, 15b); block = oak_boards; }
+  set { at = (5b, 3b, 15b); block = slab; }
+  set { at = (1b, 2b, 19b); block = oak_boards; }
+  set { at = (7b, 2b, 20b); block = oak_boards; }
   // Native voxel interior furnishings (solidly attached to floor/ceiling, no floating blocks).
-  set { at = (3b, 3b, 3b); block = chest; }
-  set { at = (5b, 3b, 3b); block = table; }
-  set { at = (4b, 3b, 3b); block = stove; }
-  set { at = (3b, 4b, 3b); block = pot; }
-  set { at = (4b, 3b, 4b); block = carpet; }
-  set { at = (4b, 9b, 4b); block = lamp_hang; }
-  // Solid 5x5 stone quay foundation (local y=2, world y=0) sits flush on the waterline with zero skinny pegs!
-  box { from = (2b, 2b, 2b); to = (6b, 2b, 6b); block = base; }
-  box { from = (2b, 2b, 7b); to = (6b, 2b, 7b); block = base; }
+  set { at = (3b, 1b, 3b); block = chest; }
+  set { at = (5b, 1b, 3b); block = table; }
+  set { at = (4b, 1b, 3b); block = stove; }
+  set { at = (3b, 2b, 3b); block = pot; }
+  set { at = (4b, 1b, 4b); block = carpet; }
+  set { at = (4b, 7b, 4b); block = lamp_hang; }
+  // Solid 5x5 stone quay foundation (local y=0, world y=0) sits flush on the waterline with zero skinny pegs!
+  box { from = (2b, 0b, 2b); to = (6b, 0b, 6b); block = base; }
+  box { from = (2b, 0b, 7b); to = (6b, 0b, 7b); block = base; }
   anchor entrance : std.entry { room = shack; wall = south; normal = south; pool = "harbor:pier"; target = "bay"; }
 }

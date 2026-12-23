@@ -1,0 +1,58 @@
+ashfox 1 module interior_fittings {
+  export design fireplace : interior_profile {
+    layer = alcove;
+    depth = (6, 10);
+    block = alcove_fire;
+    audio = {cue = hearth_crackle; radius = 8; gain_db = -8;};
+    parts = [
+      {u = (0, 0); u_at = (0, 1); y = (0, 0); y_at = (0, 1); v = (0, 2); tile = stone; role = inset; shade = true;},
+      {u = (-2, 2); u_at = (0, 1); y = (-3, 0); y_at = (1, 1); v = (0, 0); v_at = (0, 1); tile = timber; role = inset; shade = true;}
+    ];
+    shallow = [
+      {u = (0, 0); u_at = (0, 1); y = (0, 2); v = (0, 1); v_at = (0, 1); tile = timber; min = (14, 16, 0); role = inset; shade = true;},
+      {u = (0, 2); y = (2, -3); y_at = (0, 1); v = (0, 0); v_at = (0, 1); tile = timber; min = (14, 16, 0); role = inset; shade = true;},
+      {u = (-2, 0); u_at = (1, 1); y = (2, -3); y_at = (0, 1); v = (0, 0); v_at = (0, 1); tile = timber; min = (14, 16, 0); role = inset; shade = true;},
+      {u = (2, -2); u_at = (0, 1); y = (2, -3); y_at = (0, 1); v = (0, 2); tile = stone; min = (14, 16, 0); role = inset; shade = true;},
+      {u = (0, 0); u_at = (0, 1); y = (-3, 0); y_at = (1, 1); v = (0, 1); v_at = (0, 1); tile = timber; min = (14, 16, 0); role = inset; shade = true;}
+    ];
+  }
+  export design display : interior_profile {
+    layer = alcove;
+    depth = (6, 8);
+    sill = 12;
+    parts = [
+      {u = (0, 0); u_at = (0, 1); y = (0, 0); y_at = (0, 1); v = (0, 2); tile = timber; role = recess; shade = true;},
+      {u = (-2, 2); u_at = (0, 1); y = (-3, 0); y_at = (1, 1); v = (0, 0); v_at = (0, 1); tile = timber; role = recess; shade = true;}
+    ];
+    shallow = [
+      {u = (-1, 1); u_at = (0, 1); y = (0, 2); v = (0, 1); v_at = (0, 1); tile = timber; min = (4, 6, 0); role = recess; shade = true;},
+      {u = (0, 2); y = (2, -3); y_at = (0, 1); v = (0, 0); v_at = (0, 1); tile = timber; min = (4, 6, 0); role = recess; shade = true;},
+      {u = (-2, 0); u_at = (1, 1); y = (2, -3); y_at = (0, 1); v = (0, 0); v_at = (0, 1); tile = timber; min = (4, 6, 0); role = recess; shade = true;},
+      {u = (2, -2); u_at = (0, 1); y = (2, -3); y_at = (0, 1); v = (0, 2); tile = timber; min = (5, 6, 0); role = recess; shade = true;},
+      {u = (-1, 1); u_at = (0, 1); y = (-3, 0); y_at = (1, 1); v = (0, 1); v_at = (0, 1); tile = timber; min = (4, 6, 0); role = recess; shade = true;}
+    ];
+  }
+  export design timber : interior_profile {
+    layer = railing;
+    parts = [
+      {u_at = (0, 1); y = (12, 14); v_at = (0, 1); tile = timber;},
+      {u_at = (0, 1); y = (2, 12); v_at = (0, 1); tile = timber;}
+    ];
+  }
+  export design iron : interior_profile {
+    layer = railing;
+    block = metal_rail;
+    parts = [
+      {u_at = (0, 1); y = (12, 14); v_at = (0, 1); tile = timber;},
+      {u_at = (0, 1); y = (2, 12); v_at = (0, 1); tile = metal;}
+    ];
+  }
+  export design curtains : interior_profile {
+    layer = drapery;
+    form = curtain;
+  }
+  export design banner : interior_profile {
+    layer = drapery;
+    form = pennant;
+  }
+}

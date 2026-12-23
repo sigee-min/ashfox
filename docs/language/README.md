@@ -304,6 +304,7 @@ Placement facts declared on a model or structure.
 | `tags` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Open selection tags. |
 | `contact` | `{"kind":"enum","values":["foliage","glass","metal","stone","wood"]}` | true | — | Contact material of the placed model. |
 | `face` | `{"kind":"bool"}` | true | — | Require visible eyes on a model even for a non-creature profile. |
+| `exhaust` | `{"kind":"bool"}` | true | — | A source that needs open air or a whole chimney above it. |
 | `mount` | `{"kind":"enum","values":["ground","wall","ceiling","surface","span"]}` | true | `"ground"` | Attachment constraint. |
 | `collision` | `{"kind":"enum","values":["solid","walkable","flat","overhang","none"]}` | true | `"solid"` | Placement collision class. |
 | `access` | `{"kind":"list","of":{"kind":"enum","values":["north","south","east","west"]},"maxItems":4}` | true | `[]` | Sides to keep reachable. |
@@ -676,6 +677,25 @@ Indoor lighting
 | `shaft_length_b` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Shaft length in blocks. |
 | `contact_ao` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Contact shadow strength. |
 
+### `interior_profile`
+
+Interior profile
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `layer` | `{"kind":"enum","values":["floor_pattern","baseboard","wainscot","molding","ceiling","truss","partition","alcove","railing","drapery"]}` | false | — | Layer this profile can fill. |
+| `parts` | `{"kind":"list","of":{"kind":"record","schema":"profile_part"},"maxItems":64}` | true | `[]` | Boxes in the frame of the layer. |
+| `corners` | `{"kind":"list","of":{"kind":"record","schema":"profile_part"},"maxItems":8}` | true | `[]` | Boxes at each room corner. |
+| `shallow` | `{"kind":"list","of":{"kind":"record","schema":"profile_part"},"maxItems":16}` | true | `[]` | Alcove boxes where the wall is too thin to carve. |
+| `depth` | `{"kind":"vec2","unit":"none"}` | true | — | Depth range of a shallow alcove. |
+| `sill` | `{"kind":"number","unit":"none","min":0,"max":32}` | true | `0` | Default lift of a shallow alcove. |
+| `form` | `{"kind":"enum","values":["curtain","slits","panel","pennant","strands","chain","cable","pipe"]}` | true | — | Hanging geometry of a drapery. |
+| `accent` | `{"kind":"enum","values":["primary","alternate","edge","wall","plinth","ceiling","timber","metal","stone","fabric","highlight","trim","glazing","pane","foliage","pipe"]}` | true | — | Second surface role of a drapery. |
+| `surface` | `{"kind":"enum","values":["primary","alternate","edge","wall","plinth","ceiling","timber","metal","stone","fabric","highlight","trim","glazing","pane","foliage","pipe"]}` | true | — | Surface role of a drapery. |
+| `open` | `{"kind":"bool"}` | true | `false` | The ceiling shows the slab above and the truss of the style. |
+| `block` | `{"kind":"tag"}` | true | — | Block default role for block exports. |
+| `audio` | `{"kind":"record","schema":"vignette_audio"}` | true | — | Sound at the profile. |
+
 ### `leaf_cluster`
 
 Species leaf cluster maps
@@ -775,6 +795,34 @@ Emitter anchors
 | `boosted` | `{"kind":"record","schema":"asset_query"}` | false | — | Building tag query. |
 | `rate` | `{"kind":"number","unit":"none","min":5e-324}` | false | — | Multiplier for increased smoke. |
 
+### `profile_part`
+
+Profile box
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `u` | `{"kind":"vec2","unit":"none"}` | true | `[0,0]` | Ends along the run, in 1/16 block from u_at. |
+| `y` | `{"kind":"vec2","unit":"none"}` | true | `[0,0]` | Bottom and top, in 1/16 block from y_at. |
+| `v` | `{"kind":"vec2","unit":"none"}` | true | `[0,0]` | Ends across the run, in 1/16 block from v_at. |
+| `u_at` | `{"kind":"vec2","unit":"none"}` | true | `[0,0]` | Fraction of the frame length each u end starts at. |
+| `y_at` | `{"kind":"vec2","unit":"none"}` | true | `[0,0]` | Fraction of the frame height each y end starts at. |
+| `v_at` | `{"kind":"vec2","unit":"none"}` | true | `[0,0]` | Fraction of the frame width each v end starts at. |
+| `tile` | `{"kind":"enum","values":["primary","alternate","edge","wall","plinth","ceiling","timber","metal","stone","fabric","highlight","trim","glazing","pane","foliage","pipe"]}` | false | — | Surface role of the room style. |
+| `odd_tile` | `{"kind":"enum","values":["primary","alternate","edge","wall","plinth","ceiling","timber","metal","stone","fabric","highlight","trim","glazing","pane","foliage","pipe"]}` | true | — | Surface role on every second cell. |
+| `tint` | `{"kind":"color"}` | true | — | Fixed tint. |
+| `odd_tint` | `{"kind":"color"}` | true | — | Tint on every second cell. |
+| `glow` | `{"kind":"bool"}` | true | `false` | Emit light in the strip color of the room. |
+| `lit` | `{"kind":"bool"}` | true | `false` | Draw only when the room has a strip light color. |
+| `layer` | `{"kind":"enum","values":["opaque","emissive","translucent","cutout"]}` | true | — | Render pass. |
+| `every` | `{"kind":"vec2","unit":"none"}` | true | `[0,0]` | Repeat period along u and v; 0 places once. |
+| `start` | `{"kind":"vec2","unit":"none"}` | true | `[0,0]` | First repeat position along u and v. |
+| `rise` | `{"kind":"number","unit":"none","min":-96,"max":96}` | true | `0` | Stepped climb across v; negative climbs from the far end. |
+| `variant` | `{"kind":"number","unit":"none","min":0,"max":7,"integer":true}` | true | — | Cell variant that draws this box; all. |
+| `min` | `{"kind":"vec3","unit":"none"}` | true | `[0,0,0]` | Smallest frame length, height and width. |
+| `role` | `{"kind":"enum","values":["trim","overhead","truss","grate","divider","door","rail","inset","recess"]}` | true | — | Collision and clearance role. |
+| `shade` | `{"kind":"bool"}` | true | `false` | Take contact shading. |
+| `flat` | `{"kind":"bool"}` | true | `false` | Draw only the top and bottom faces of a thin box. |
+
 ### `resident`
 
 NPC
@@ -842,10 +890,10 @@ Surface selectors
 | `floor` | `{"kind":"tag"}` | true | — | Floor surface tag. |
 | `wall` | `{"kind":"tag"}` | true | — | Wall surface tag. |
 | `wainscot` | `{"kind":"bool"}` | true | — | Enable wall panels. |
-| `floor_pattern` | `{"kind":"enum","values":["plank","tatami","grate","tile","stone_slab","herringbone","flagstone","packed_earth"]}` | true | — | Floor layout. |
-| `ceiling` | `{"kind":"enum","values":["flat","beamed","coffered","vault","slatted","open_truss"]}` | true | — | Ceiling construction. |
-| `baseboard` | `{"kind":"enum","values":["none","trim","stone_plinth","led_strip"]}` | true | — | Base molding. |
-| `molding` | `{"kind":"enum","values":["none","timber_cornice","stone_cornice","strip_light","neon_channel"]}` | true | — | Crown molding. |
+| `floor_pattern` | `{"kind":"tag"}` | true | — | Floor profile. |
+| `ceiling` | `{"kind":"tag"}` | true | — | Ceiling profile. |
+| `baseboard` | `{"kind":"tag"}` | true | — | Base profile. |
+| `molding` | `{"kind":"tag"}` | true | — | Crown profile. |
 | `opening_style` | `{"kind":"tag"}` | true | — | Local opening_style record. |
 | `wall_decor` | `{"kind":"tag"}` | true | — | Local wall_decor record. |
 
@@ -1062,16 +1110,15 @@ Design defaults
 | `mood` | `{"kind":"tag"}` | false | — | Default mood record. |
 | `organic` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Construction variation. |
 | `furnishings` | `{"kind":"record","schema":"furniture_palette"}` | false | — | Surface roles. |
-| `floor_pattern` | `{"kind":"enum","values":["plank","tatami","grate","tile","stone_slab","herringbone","flagstone","packed_earth"]}` | false | — | Floor layout. |
-| `baseboard` | `{"kind":"enum","values":["none","trim","stone_plinth","led_strip"]}` | false | — | Wall base. |
-| `wainscot` | `{"kind":"enum","values":["none","paneled","shoji_lattice","tech_ribbed","stone_dado","brick_dado"]}` | false | — | Lower wall panels. |
-| `molding` | `{"kind":"enum","values":["none","timber_cornice","stone_cornice","strip_light","neon_channel"]}` | false | — | Upper wall finish. |
-| `ceiling` | `{"kind":"enum","values":["flat","beamed","coffered","vault","slatted","open_truss"]}` | false | — | Ceiling layout. |
-| `truss` | `{"kind":"enum","values":["a_frame","king_post","steel_web"]}` | false | — | Roof support. |
+| `floor_pattern` | `{"kind":"tag"}` | false | — | Floor profile. |
+| `baseboard` | `{"kind":"tag"}` | false | — | Wall base profile, or none. |
+| `wainscot` | `{"kind":"tag"}` | false | — | Lower wall profile, or none. |
+| `molding` | `{"kind":"tag"}` | false | — | Upper wall profile, or none. |
+| `ceiling` | `{"kind":"tag"}` | false | — | Ceiling profile, or none. |
+| `truss` | `{"kind":"tag"}` | false | — | Roof support profile. |
 | `bellows_tile` | `{"kind":"tag"}` | true | — | Bellows cap material. |
 | `timber` | `{"kind":"tag"}` | false | — | Structural material. |
 | `sliding_doors` | `{"kind":"bool"}` | true | `false` | Slide door panels along the opening. |
-| `lit_coffers` | `{"kind":"bool"}` | true | `false` | Illuminate ceiling recesses. |
 | `strip_light_color` | `{"kind":"color"}` | true | — | Default strip color. |
 | `primary_floor` | `{"kind":"tag"}` | false | — | Primary floor. |
 | `alternate_floor` | `{"kind":"tag"}` | false | — | Alternate floor. |
@@ -1079,6 +1126,15 @@ Design defaults
 | `wall_tile` | `{"kind":"tag"}` | false | — | Wall tile. |
 | `plinth_tile` | `{"kind":"tag"}` | false | — | Plinth tile. |
 | `ceiling_tile` | `{"kind":"tag"}` | false | — | Ceiling tile. |
+
+### `support_rule`
+
+Overhang limit
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `contact` | `{"kind":"enum","values":["foliage","glass","metal","stone","wood"]}` | true | — | Contact material the limit applies to; unset applies to every other block. |
+| `reach` | `{"kind":"number","unit":"none","min":0,"max":32}` | false | — | Blocks a block may stand out sideways from what carries it. |
 
 ### `surface`
 
