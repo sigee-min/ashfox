@@ -1,5 +1,5 @@
 ashfox 1
-// Ambient sound for worlds. Each rule plays wherever the facts written in it hold.
+// Ambient sound for world.audio. A rule plays where all of its conditions hold.
 module beds {
   import "std/core/ambience/presets" as sounds;
 
@@ -9,19 +9,5 @@ module beds {
     rule insects { preset = sounds.MeadowInsects; stages = [dusk]; space = outside; }
     rule night_wind { preset = sounds.NightWind; stages = [night]; space = outside; }
     rule hearth { preset = sounds.HearthFire; space = inside; }
-  }
-  export audio countryside {
-    rule water { preset = sounds.StreamBabble; near_water = 12m; }
-    rule farm { preset = sounds.Farmyard; stages = [day]; space = outside; }
-    rule birds { preset = sounds.ForestBirds; stages = [day]; space = outside; }
-    rule insects { preset = sounds.MeadowInsects; stages = [dusk, night]; space = outside; }
-    rule hearth { preset = sounds.HearthFire; space = inside; }
-  }
-  export audio high_wind {
-    rule water { preset = sounds.StreamBabble; near_water = 12m; }
-    rule wind { preset = sounds.WindOpen; space = outside; }
-    rule birds { preset = sounds.ForestBirds; stages = [day]; below = 16m; space = outside; }
-    rule night_wind { preset = sounds.NightWind; stages = [night]; space = outside; }
-    rule room { preset = sounds.RoomToneTimberRoom; space = inside; }
   }
 }

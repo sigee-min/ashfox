@@ -1,7 +1,6 @@
 ashfox 1
 module harbor {
   import "../../models/harbor/port_sailor.ashfox" as port_sailor;
-  import "../../models/harbor/harbor_gull.ashfox" as harbor_gull;
 
   // The furnished standard houses of std/structure/buildings go in here in place of these.
   export structure inn = "../../structures/harbor/harbor_inn.ashfox";
@@ -23,7 +22,6 @@ module harbor {
 
   export design sailor : resident { model = port_sailor; trade = villager; carry = night; }
   export design patrol : resident { model = port_sailor; trade = guard; speed = 1.05; route = patrol; carry = dusk; }
-  export design gull : animal { model = harbor_gull; habitat = shore; herd = 5; dwell = 6; speed = 3; flight_clearance = 4b; }
 
   export look sky {
     preset = sunlit_voxel; sun_elevation = 24deg; sun_azimuth = 236deg;

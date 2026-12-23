@@ -3,12 +3,12 @@ ashfox 1
 module landscapes {
   import "std/world/surface/ground" as ground;
 
-  // A green coast: sea in the south, two wooded hills in the north, a rocky point in the south east.
+  // A green coast: sea in the south, two hills in the north, a rocky point in the south east.
   export terrain green_coast {
     base = 6m; relief = 1m; sea = 4m;
     top = ground.meadow; soil = ground.earth; soil_depth = 1.5m;
-    rock = ground.mountain_rock; rock_slope = 1;
-    shore = ground.beach; shore_width = 3b; bed = ground.river_bed;
+    rock = ground.rock; rock_slope = 1;
+    shore = ground.beach; shore_width = 3b; bed = ground.pebble_bed;
     landform bay { kind = basin; at = (0m, 170m); radius = 180m; delta = 16m; }
     landform west_hill { kind = ridge; at = (-56m, -104m); radius = 80m; delta = 10m; }
     landform east_hill { kind = ridge; at = (48m, -104m); radius = 56m; delta = 8m; }
@@ -23,34 +23,10 @@ module landscapes {
     landform combe_mouth { kind = basin; at = (-52m, 20m); radius = 32m; delta = 2.5m; }
   }
 
-  // A dry bowl among red rock, far above the sea.
-  export terrain dry_basin {
-    base = 14m; relief = 1m; sea = -12m;
-    top = ground.dry_ground; rock = ground.dry_rock; rock_slope = 1; soil_depth = 2m;
-    bed = ground.river_bed;
-    landform bowl { kind = basin; at = (0m, 0m); radius = 90m; delta = 4m; retain_water = false; }
-    landform west_rim { kind = ridge; at = (-104m, -20m); radius = 44m; delta = 18m; }
-    landform east_rim { kind = ridge; at = (108m, 36m); radius = 40m; delta = 16m; }
-    landform butte { kind = ridge; at = (70m, -84m); radius = 24m; delta = 18m; }
-  }
-
-  // A valley between two mountain flanks, open to the south.
-  export terrain mountain_valley {
-    base = 10m; relief = 2m; sea = 0m;
-    top = ground.flower_meadow; soil = ground.earth; soil_depth = 1m;
-    rock = ground.mountain_rock; rock_slope = 1;
-    shore = ground.river_bed; shore_width = 2b; bed = ground.river_bed;
-    landform west_flank { kind = ridge; at = (-128m, -40m); radius = 100m; delta = 36m; }
-    landform east_flank { kind = ridge; at = (128m, -16m); radius = 96m; delta = 32m; }
-    landform head { kind = ridge; at = (0m, -150m); radius = 90m; delta = 24m; }
-    landform west_crag { kind = ridge; at = (-76m, -72m); radius = 20m; delta = 16m; }
-    landform east_crag { kind = ridge; at = (80m, 24m); radius = 18m; delta = 14m; }
-  }
-
   // Gentle open land for farms and towns.
   export terrain open_plain {
     base = 8m; relief = 1.5m; sea = 0m;
     top = ground.meadow; soil = ground.earth; soil_depth = 2m;
-    shore = ground.river_bed; shore_width = 2b; bed = ground.river_bed;
+    shore = ground.pebble_bed; shore_width = 2b; bed = ground.pebble_bed;
   }
 }

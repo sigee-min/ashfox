@@ -6,18 +6,12 @@ module countryside {
   export prop crate = "std/asset/furniture/spruce_crate";
   export prop barrel = "std/asset/furniture/barrel";
   export prop sacks = "std/asset/furniture/linen_grain_sacks";
-  export prop woodpile = "std/asset/furniture/woodpile";
-  export prop notice_board = "std/asset/notice_board";
   export prop boulder = "std/asset/nature/natural_boulder";
   export prop flowers = "std/asset/nature/meadow_flowers";
   export prop tuft = "std/asset/nature/grass_tuft";
   export prop oak = "std/asset/tree/english_oak";
   export prop birch = "std/asset/tree/silver_birch";
-  export prop willow = "std/asset/tree/weeping_willow";
-  export prop maple = "std/asset/tree/blossom_maple";
   export prop fruit_tree = "std/asset/tree/orchard_tree";
   export prop pine = "std/asset/tree/scots_pine";
   export prop spruce = "std/asset/tree/norway_spruce";
-  export prop cypress = "std/asset/tree/savanna_cypress";
-  export prop dead_tree = "std/asset/tree/alpine_snag";
 }

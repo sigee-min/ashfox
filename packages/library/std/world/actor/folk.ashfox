@@ -1,12 +1,11 @@
 ashfox 1
-// People and animals for populate.use. Every design imports its own model.
+// People and animals for populate.use.
 module folk {
   import "std/asset/folk/villager" as villager_model;
   import "std/asset/creature/sheep" as sheep_model;
   import "std/asset/creature/flock_bird" as flock_bird;
 
   export design villager : resident { model = villager_model; trade = villager; carry = night; }
-  export design watchman : resident { model = villager_model; trade = guard; speed = 1.05; route = patrol; carry = dusk; }
   export design sheep : animal { model = sheep_model; habitat = pasture; herd = 4; dwell = 9; speed = 0.45; }
   export design seabirds : animal { model = flock_bird; habitat = shore; herd = 5; dwell = 6; speed = 3; flight_clearance = 4b; }
 }

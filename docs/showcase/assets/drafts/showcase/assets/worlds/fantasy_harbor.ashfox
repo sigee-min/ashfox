@@ -4,6 +4,7 @@ world fantasy_harbor {
   import "std/world/terrain/landscapes" as land;
   import "std/world/surface/paths" as paths;
   import "std/world/prop/countryside" as country;
+  import "std/world/actor/folk" as folk;
   import "std/world/audio/beds" as beds;
   import "../module/harbor/theme.ashfox" as harbor;
   seed = 714;
@@ -49,9 +50,10 @@ world fantasy_harbor {
   populate orchard { in = town; use = harbor.orchard; count = 5; }
   populate maples { in = town; use = harbor.maple; count = 3; }
   populate rocks { in = town; use = country.boulder; count = 4; }
-  populate sailors { in = town; use = harbor.sailor; count = 14; }
+  populate sailors { in = town; use = harbor.sailor; count = 10; }
+  populate townsfolk { in = town; use = folk.villager; count = 5; }
   populate patrols { in = town; use = harbor.patrol; count = 3; }
-  populate gulls { in = town; use = harbor.gull; count = 8; }
+  populate gulls { in = town; use = folk.seabirds; count = 8; }
 
   // Small boats lie along the quay; the brig is at anchor in the bay.
   zone bay { on = ground; scale = small; density = 0.4; size = (32b, 16b); at = (-16b, 60b); frame = terrain; }
@@ -73,6 +75,9 @@ world fantasy_harbor {
 
   zone apple_ground { on = ground; scale = small; density = 0.4; size = (40b, 30b); at = (-48b, -52b); frame = terrain; }
   populate apples { in = apple_ground; use = country.fruit_tree; count = 14; }
+
+  zone pasture { on = ground; scale = small; density = 0.4; size = (40b, 28b); at = (-84b, 36b); frame = terrain; }
+  populate flock { in = pasture; use = folk.sheep; count = 8; }
 
   preview harbor_view { camera = perspective; at = (30m, 40m, 110m); target = (0m, 8m, 0m); size = (1600, 900); stage = golden_hour; }
   preview market_view { camera = perspective; at = (44m, 24m, 40m); target = (20m, 8m, 10m); size = (1280, 720); stage = noon; }
