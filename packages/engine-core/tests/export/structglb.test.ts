@@ -556,7 +556,8 @@ structure mini_oak {
     // Texels per block come from the declaring pack and stay 32 on furniture, in both exports.
     const cask = `floor ground { at = 0b; height = 4b; room hall { from = (1b, 1b); size = (5b, 5b);
     kind = living; wall = f; floor = f; ceiling = f;
-    interior { place cask { asset = barrel; at = (3, 1, 3); facing = south; } } } }`;
+    interior { place cask { asset = barrel; at = (3, 1, 3); facing = south; } } }
+    facade hall.east { window { at = center; size = (2b, 2b); y_offset = 1b; glass = pane; } } }`;
     const texelRows = [
       // surface family, its two palette blocks, pack size, tile sizes seen in the atlas
       ['masonry', 'solids.block_stone_bricks', 'solids.block_cobblestone', 32, '32'],
@@ -615,9 +616,9 @@ structure mini_oak {
           {
             path: 'assets/structures/t.ashfox',
             source: `ashfox 1 structure t {
-  ${uses(family === 'furniture' ? `${f} ${g} barrel.` : `${f} ${g}`)}
+  ${uses(family === 'furniture' ? `${f} ${g} barrel. shapes.` : `${f} ${g}`)}
   size = (7b, 5b, 7b);
-  palette { f = ${f}; g = ${g}; }
+  palette { f = ${f}; g = ${g}; ${family === 'furniture' ? 'pane = shapes.block_glass_pane;' : ''} }
   box { from = (0b, 1b, 0b); to = (1b, 2b, 0b); block = f; }
   box { from = (4b, 1b, 0b); to = (5b, 2b, 0b); block = g; }
   ${family === 'furniture' ? cask : ''}
@@ -649,6 +650,12 @@ structure mini_oak {
               binBytes,
               mat.pbrMetallicRoughness.baseColorTexture!.index,
             );
+            if (mat.alphaMode === 'BLEND') {
+              const tinted = image.rgba.some(
+                (v, i) => i % 4 < 2 && Math.abs(v - image.rgba[i + 1]!) > 2,
+              );
+              assert.ok(!tinted, `${family}: ${mat.name} texture stays color neutral`);
+            }
             const cache: BufferViewCache = new Map();
             const pos = applyNodeTransform(
               readAccessor(doc, bin, prim.attributes.POSITION!, cache),
@@ -689,6 +696,8 @@ structure mini_oak {
         assert.equal(axes.size, 3, `${family}: faces in every direction`);
         if (glb === complete) assert.equal([...seen].sort().join(), tiles, family);
       }
+      const clear = [...alphaByMaterial.values()].includes('BLEND');
+      assert.equal(clear, family === 'furniture', `${family}: clear pane apart from solids`);
       const casks = [...alphaByMaterial.keys()].filter((name) => name.includes('furniture'));
       assert.equal(casks.length > 0, family === 'furniture', `${family}: furniture presence`);
     }
