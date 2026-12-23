@@ -1,6 +1,6 @@
 import type { SourceSpan } from '../../source/contract';
 
-import type { ProgramProperty, ProgramTextureMask } from './shared';
+import type { ProgramExpr, ProgramProperty, ProgramTextureMask } from './shared';
 
 export type {
   ProgramUnit,
@@ -95,7 +95,8 @@ export type ProgramChartStatement =
   | ProgramTexturePattern
   | ProgramTextureStampUse
   | ProgramTextureChartFace
-  | ProgramTextureMask;
+  | ProgramTextureMask
+  | ProgramTextureGrain;
 
 export interface ChartBody {
   readonly parent: import('./shared').AssetQualifiedName | null;
@@ -121,10 +122,55 @@ export interface ProgramTexturePalette {
   readonly span: SourceSpan;
 }
 
-/** Texture-wide deterministic within-ramp microvariation pass. */
+export type GrainCell = readonly [number, number, number];
+
+/** Deterministic within-ramp tone variation. Directional grain comes from unequal axes. */
+export type GrainTone =
+  | { readonly kind: 'cluster'; readonly cell: GrainCell; readonly midCell: GrainCell }
+  | {
+      readonly kind: 'blur';
+      readonly radius: GrainCell;
+      readonly salt: number;
+      readonly cut: number;
+    }
+  | {
+      readonly kind: 'bands';
+      readonly cell: GrainCell;
+      readonly salt: number;
+      readonly cut: number;
+      readonly checker: boolean;
+    };
+
+/** Height field behind normals and roughness variation. */
+export interface GrainRelief {
+  readonly kernel: 'fbm' | 'voronoi' | 'strata' | 'fibers';
+  readonly scale: number;
+  readonly octaves: number;
+  readonly axis: 'u' | 'v' | 'both';
+}
+
+/** The one model surface representation every authored grain resource lowers into. */
+export interface GrainRecipe {
+  readonly tone: GrainTone | null;
+  readonly relief: GrainRelief;
+  readonly normalStrength: number;
+}
+
+/** What a surface without a grain resource (`none`) resolves to. */
+export const NEUTRAL_GRAIN: GrainRecipe = Object.freeze({
+  tone: null,
+  relief: Object.freeze({ kernel: 'fbm', scale: 3, octaves: 2, axis: 'u' }),
+  normalStrength: 0,
+});
+
+/**
+ * A reference to a grain resource. Module resolution fills `recipe`: it replaces both the
+ * texture-wide statement and a chart or face `grain` property.
+ */
 export interface ProgramTextureGrain {
   readonly kind: 'grain';
-  readonly algorithm: 'clustered' | 'soft' | 'fur' | 'wood' | 'cloth' | 'brushed' | 'none';
+  readonly value: ProgramExpr;
+  readonly recipe: GrainRecipe | null;
   readonly seed: ProgramProperty | null;
   readonly span: SourceSpan;
 }

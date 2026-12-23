@@ -44,6 +44,7 @@ sprite threshold_item {
 const compileModel = (y: number, waiver = '') => {
   const source = `ashfox 1
 model threshold_block {
+  import "std/model/grain" as grains;
   ${waiver}
   ${minimalRootRig()}
   resource Skin : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
@@ -52,8 +53,8 @@ model threshold_block {
     texture atlas {
       atlas = (64px, 64px); density = 1; background = base; background_alpha = 255;
       palette { base = (#51565e, #7c828a, #aeb5bf); trim = (#3f444c, #5f6670, #c2c8d1); }
-      chart body { layout = box; fill = base; grain = clustered; pattern border { paint = trim; width = 1px; edges = top; } }
-      grain clustered { seed = 101; }
+      chart body { layout = box; fill = base; grain = grains.clustered; pattern border { paint = trim; width = 1px; edges = top; } }
+      grain grains.clustered { seed = 101; }
     }
   }
   component Body {

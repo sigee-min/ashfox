@@ -23,9 +23,9 @@
 | `background = shade;`                                                                                                                                       | 차트 밖 팔레트 역할                                                                                                                                                                                                                                  |
 | `background_alpha = 255;`                                                                                                                                   | 정수 alpha `[0,255]`                                                                                                                                                                                                                                 |
 | `palette { shade = #2e2420; coat = ramp(#c94f2a, warm); }`                                                                                                  | 단색, 3색 램프 `(#shadow, #base, #light)`, 또는 OKLCH 색조 이동 프리셋 `ramp(#hex, warm                                                                                                                                                              | cool | metal | gem | wood | stone | organic | cloth | emissive | vivid)`을 사용합니다. 지정한 기본색은 중간색으로 그대로 유지됩니다 (어두운 색은 `luma >= 0.14` 권장) |
-| `chart body { layout = box; fill = coat; }`                                                                                                                           | 차트 레시피; `at` 생략 시 자동 패킹, 선택 `grain = clustered\|soft\|fur\|wood\|cloth\|brushed\|none;`                                                                                                                                            |
+| `chart body { layout = box; fill = coat; }`                                                                                                                           | 차트 레시피; `at` 생략 시 자동 패킹, 선택 `grain`은 [grain 리소스](#grain-리소스) 또는 `none` |
 | `material opaque { roughness = 0.72; metallic = 0.15; }` / `chart body { layout = box; fill = coat; roughness = 0.25; metallic = 0.92; roughness_variation = 0.08; }` | 선택적 PBR 파라미터: `roughness` (`0..1`, 기본 `0.88`), `metallic` (`0..1`, 기본 `0.0`), `roughness_variation` (`0..0.3`). 균일 표면은 스칼라 glTF 계수만 출력하며 혼합 PBR은 아틀라스당 공용 MetallicRoughness+AO PNG 하나를 합성(추가 드로우 콜 0) |
-| `grain clustered\|soft\|fur\|wood\|cloth\|brushed\|none { seed = 23; }`                                                                                     | 선택적 텍스처 기본 grain (`seed` 선택; 생략 시 `none`)                                                                                                                                                                                               |
+| `grain grains.clustered { seed = 23; }`                                                                                                                     | 선택적 텍스처 기본 grain: 리소스 또는 `none` (`seed` 선택; 생략 시 `none`) |
 | `tone voxel\|painterly;`                                                                                                                                    | 조명을 받지 않는 `render_mode = emissive` 텍스처용 선택적 셰이딩 모드(`voxel` 방향성 플랫 톤 또는 `painterly` 형태 추종 그라디언트). 조명을 받는 텍스처는 엔진이 면 법선으로 음영을 처리하므로 무시합니다                                            |
 | `stamp eye { size = (2px, 2px); rect shade { at = (0px, 0px); size = (2px, 1px); fill = shade; } dot shade_2 { at = (0px, 1px); fill = shade; } }` | 재사용 도형 스탬프                                                                                                                                                                                                                                   |
 
@@ -37,9 +37,41 @@
 
 모델이나 차트의 이름을 바꿀 때 아틀라스 배치, 그레인, 페인트 디테일 ID를 유지하려면 각 차트에 고유한 `paint_key`를 지정하세요. 예를 들어 `chart frame:enamel { paint_key=vehicle__panel; }`은 페인트 ID `vehicle:panel`을 유지합니다. 밑줄 두 개로 네임스페이스를 구분합니다. 키가 없으면 지오메트리에서 처음 사용한 순서로 ID를 정하므로 차트 이름을 바꿔도 ID가 유지됩니다. 파트 순서를 변경할 때는 명시적인 키를 사용하세요.
 
+## grain 리소스
+
+grain 리소스는 표면이 램프 안에서 어떻게 변하고 그 요철이 빛을 어떻게 받는지 선언합니다.
+차트, 면, 스타일, 텍스처는 다른 리소스처럼 이름으로 참조합니다. `std/model/grain`은
+`clustered`, `soft`, `fur`, `wood`, `cloth`, `brushed`를 제공합니다:
+`import "std/model/grain" as grains;` 다음에 `grain = grains.brushed;`를 씁니다. 직접 만든
+모듈은 자체 이름으로 질감을 선언합니다:
+
+```ashfox
+ashfox 1
+module finishes {
+  export resource scuffed : grain {
+    tone bands { cell = (5, 1, 1); salt = 7; cut = 0.18; }
+    relief fibers { axis = v; }
+    normal_strength = 0.3;
+  }
+}
+```
+
+| 부분 | 필드 |
+| --- | --- |
+| `tone cluster` | `cell`, `mid_cell`: 1–64 texel `vec3`; `mid_cell`은 중간 톤 texel의 덩어리 크기 |
+| `tone blur` | `radius`(0–2 texel `vec3`), `salt`, `cut`(0–1); 긴 축 방향으로 노이즈가 늘어남 |
+| `tone bands` | `cell`(1–64 texel `vec3`), `salt`, `cut`(0–0.5), 선택 `checker`; 축 크기가 다르면 방향이 생김 |
+| `relief fbm`, `voronoi`, `strata`, `fibers` | 선택 `scale`(1–64, 기본 1), `octaves`(1–4, 기본 3), `axis`(`u`, `v`, `both`, 기본 `u`) |
+| `normal_strength` | 0–1, 기본 0; 차트나 material 값이 우선 |
+
+각 부분은 선택이며 `salt`는 노이즈 흐름을 고릅니다. tone이 없으면 램프 단계가 바뀌지
+않습니다. relief가 없으면 `roughness_variation`은 scale 3, octave 2의 `fbm`을 샘플링합니다.
+`none`은 아무것도 선언하지 않은 표면입니다. PBR 값이 없는 표면은 무광 비금속
+(`roughness` 0.89, `metallic` 0)입니다.
+
 ## 면·패턴·커버리지
 
-box 차트 면은 `north`, `south`, `east`, `west`, `up`, `down`입니다. `face <dir> { ... }` 안에서 `fill = <role>;` 재정의, `mirror = <other-dir>;` 수평 미러링, `grain = clustered|soft|none;` 설정을 할 수 있습니다. 면 로컬 스탬프 좌표는 아틀라스 원점이 아니라 해당 면의 왼쪽 위에서 시작합니다.
+box 차트 면은 `north`, `south`, `east`, `west`, `up`, `down`입니다. `face <dir> { ... }` 안에서 `fill = <role>;` 재정의, `mirror = <other-dir>;` 수평 미러링, `grain`에 grain 리소스나 `none`을 설정할 수 있습니다. 면 로컬 스탬프 좌표는 아틀라스 원점이 아니라 해당 면의 왼쪽 위에서 시작합니다.
 
 차트나 면은 다섯 가지 결정적 패턴을 지원합니다:
 

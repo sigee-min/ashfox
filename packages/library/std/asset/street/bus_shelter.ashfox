@@ -3,6 +3,7 @@ ashfox 1
 model bus_shelter {
   import "std/model/prop/modern_urban" as prop;
   import "std/model/prop/street_finish" as glow_kit;
+  import "std/model/grain" as grains;
 
   traits { tags = [bus_shelter, street]; contact = metal; }
 
@@ -31,31 +32,31 @@ model bus_shelter {
         rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_highlight);
         steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
       }
-      chart slab { layout = box; fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed;
+      chart slab { layout = box; fill = steel; roughness = 0.38; metallic = 0.58; grain = grains.brushed;
         pattern gradient { to = rubber; axis = y; space = model; soft = 0.35; }
         pattern stripe { paint = rubber; axis = x; period = 4px; width = 1px; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart post { layout = box; fill = aluminum; roughness = 0.34; metallic = 0.55; grain = brushed;
+      chart post { layout = box; fill = aluminum; roughness = 0.34; metallic = 0.55; grain = grains.brushed;
         pattern gradient { to = steel; axis = y; space = model; soft = 0.35; }
         pattern border { paint = steel; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart roof { layout = box; fill = paint; roughness = 0.85; metallic = 0.00; grain = soft; surface_role = prop_stone_cut;
+      chart roof { layout = box; fill = paint; roughness = 0.85; metallic = 0.00; grain = grains.soft; surface_role = prop_stone_cut;
         pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; }
         pattern border { paint = aluminum; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart back_glass { layout = box; fill = glass; roughness = 0.10; metallic = 0.05; grain = soft; surface_role = prop_glass_glow;
+      chart back_glass { layout = box; fill = glass; roughness = 0.10; metallic = 0.05; grain = grains.soft; surface_role = prop_glass_glow;
         pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; }
         pattern border { paint = aluminum; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart side_glass { layout = box; fill = glass; roughness = 0.10; metallic = 0.05; grain = soft; surface_role = prop_glass_glow;
+      chart side_glass { layout = box; fill = glass; roughness = 0.10; metallic = 0.05; grain = grains.soft; surface_role = prop_glass_glow;
         pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; }
         pattern border { paint = aluminum; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart bench { layout = box; fill = aluminum; roughness = 0.34; metallic = 0.55; grain = brushed;
+      chart bench { layout = box; fill = aluminum; roughness = 0.34; metallic = 0.55; grain = grains.brushed;
         pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; }
         pattern stripe { paint = steel; axis = x; period = 4px; width = 1px; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart frame { layout = box; fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed;
+      chart frame { layout = box; fill = steel; roughness = 0.38; metallic = 0.58; grain = grains.brushed;
         pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; }
         pattern border { paint = enamel; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }

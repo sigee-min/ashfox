@@ -58,6 +58,11 @@ const handedness = {
 const layout = choices(['box', 'flat'], 'invalid-chart-layout', false);
 const compass = ['north', 'south', 'east', 'west'] as const;
 const mode = choices(LAYER_MODES);
+const amount = (min: number, max: number, integer = false) =>
+  field({ kind: 'number', unit: 'none', min, max, integer }, false, 'invalid-grain');
+const texels = (min: number, max: number) =>
+  field({ kind: 'vec3', unit: 'none', min, max, integer: true }, false, 'invalid-grain');
+const salt = amount(0, 2147483647, true);
 const timing = expressions('joint', 'at');
 const patterns = {
   blotch: expressions('paint', 'scale', 'density', 'phase'),
@@ -219,11 +224,29 @@ export const modelSchemas = deepFreeze({
     direction: choices([...compass, 'up', 'down'], 'invalid-face'),
   }),
   grain: surface('grain', { seed: expressionField }),
-  grainKind: surface('grain algorithm', {
-    algorithm: choices(
-      ['clustered', 'soft', 'fur', 'wood', 'cloth', 'brushed', 'none'],
-      'invalid-grain',
-    ),
+  grainResource: surface('grain resource', {
+    normal_strength: { ...amount(0, 1), optional: true },
+  }),
+  grainTone: surface('grain tone', {
+    algorithm: choices(['cluster', 'blur', 'bands'], 'invalid-grain'),
+  }),
+  grainTones: {
+    cluster: surface('cluster tone', { cell: texels(1, 64), mid_cell: texels(1, 64) }),
+    blur: surface('blur tone', { radius: texels(0, 2), salt, cut: amount(0, 1) }),
+    bands: surface('bands tone', {
+      cell: texels(1, 64),
+      salt,
+      cut: amount(0, 0.5),
+      checker: field({ kind: 'bool' }, true, 'invalid-grain'),
+    }),
+  },
+  grainRelief: surface('grain relief', {
+    algorithm: choices(['fbm', 'voronoi', 'strata', 'fibers'], 'invalid-grain'),
+  }),
+  grainReliefFields: surface('relief field', {
+    scale: { ...amount(1, 64, true), optional: true },
+    octaves: { ...amount(1, 4, true), optional: true },
+    axis: choices(['u', 'v', 'both'], 'invalid-grain'),
   }),
   tone: surface('tone', {
     mode: choices(['voxel', 'painterly'], 'invalid-tone'),

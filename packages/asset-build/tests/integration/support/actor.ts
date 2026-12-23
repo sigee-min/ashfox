@@ -21,18 +21,19 @@ const skinSurface = `surface skin: ActorSkin {
         body = (#3d526b, #5a7799, #7ea1c9);
         gold = (#8c621c, #c9922c, #f0c254);
       }
-      chart base { layout = box; fill = stone; roughness = 0.80; grain = soft; pattern border { paint = gold; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
-      chart torso { layout = box; fill = body; grain = soft; pattern gradient { to = stone; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart base { layout = box; fill = stone; roughness = 0.80; grain = grains.soft; pattern border { paint = gold; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart torso { layout = box; fill = body; grain = grains.soft; pattern gradient { to = stone; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.35; radius = 0.6u; } }
       ${wideEyeStamp}
       chart head { layout = box; fill = gold; roughness = 0.32; metallic = 0.85; grain = none; ${eyeFace(2, 4)} }
-      chart arm { layout = box; fill = body; grain = soft; pattern gradient { to = gold; axis = y; space = local; soft = 0.25; } }
-      grain soft { seed = 91; }
+      chart arm { layout = box; fill = body; grain = grains.soft; pattern gradient { to = gold; axis = y; space = local; soft = 0.25; } }
+      grain grains.soft { seed = 91; }
       tone painterly;
     }
   }`;
 
 const actorSource = (surface: string, prefix: string) => `ashfox 1
 model bedrock_actor {
+  import "std/model/grain" as grains;
   ${surface}
   resource ActorRig : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }

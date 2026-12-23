@@ -115,7 +115,8 @@ structure hall {
     mergeVirtualLibraryFiles([input], library, (path, source) => ({ path, source }))
       .map((file) => file.path)
       .sort();
-  const probePaths = [...unused.map((item) => item.path), virtualLibraryLogicalPath(boardSpec)];
+  const boardClosure = [boardSpec, 'std/model/grain'].map(virtualLibraryLogicalPath);
+  const probePaths = [...unused.map((item) => item.path), ...boardClosure];
   assert.deepEqual(closurePaths(probe), probePaths.sort());
   assert.deepEqual(
     closurePaths(hall),

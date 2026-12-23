@@ -671,7 +671,9 @@ for (const size of [64, 128] as const) {
     `metal slope=${mSlope} r=${mRMin}`,
   );
   const metalSrc = fs.readFileSync('packages/library/std/core/material/metal.ashfox', 'utf8');
-  assert.ok(!/buoy_(dark|patina)[^}]*(paint = (patina|brass)|grain = clustered)/u.test(metalSrc));
+  assert.ok(
+    !/buoy_(dark|patina)[^}]*(paint = (patina|brass)|grain = grains\.clustered)/u.test(metalSrc),
+  );
 }
 
 // bevel_frame (chiseled stone): raised chamfered border, recessed inner panel, grooves.

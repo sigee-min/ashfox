@@ -1,4 +1,5 @@
 import { fnv1a32 } from '@ashfox/internal-contracts';
+import type { GrainTone } from '../../../project/program/syntax/contract';
 import { forEachRect, inBounds, ORTHO_OFFSETS, wrapIndex } from '../../rasterKernel';
 
 // ── Coherent noise & hashing ─────────────────────────────────────────────────────────────────
@@ -14,14 +15,6 @@ const GRAIN_QUANT: readonly (readonly [number, number, number])[] = [
   [2, 0.25, 0.65],
   [2, 0.29, 0.68],
 ];
-
-const DIRECTIONAL_CFG: Readonly<
-  Record<'wood' | 'cloth' | 'brushed', readonly [readonly [number, number, number], number, number]>
-> = {
-  wood: [[4, 1, 4], 601, 0.2],
-  cloth: [[2, 2, 2], 701, 0.22],
-  brushed: [[3, 1, 3], 809, 0.2],
-};
 
 const hash3 = (x: number, y: number, z: number, seed: number, stream: number): number => {
   let value =
@@ -105,6 +98,7 @@ export const computeClusteredGrain = (
   gridWidth: number,
   seed: number,
   anchorAt: (idx: number) => number | undefined,
+  { cell, midCell }: Extract<GrainTone, { kind: 'cluster' }>,
 ): Uint8Array<ArrayBufferLike> | null => {
   const { width, height } = region;
   const raw = new Uint8Array(width * height).fill(GRAIN_SKIP);
@@ -115,7 +109,7 @@ export const computeClusteredGrain = (
     firstAnchor ??= anchor;
     const sample = coherentValue(
       region.pointAt(x, y),
-      anchor === 2 ? [3, 3, 3] : [2, 2, 2],
+      anchor === 2 ? midCell : cell,
       seed,
       anchor === 2 ? 211 : 307,
     );
@@ -139,31 +133,43 @@ export const computeClusteredGrain = (
   return current;
 };
 
-export const directionalDeltaAt = (
+/** Sum of squared triangular weights, so every blur radius keeps the same spread. */
+const triangleEnergy = (radius: number): number => {
+  let sum = 0;
+  for (let i = -radius; i <= radius; i += 1) sum += (radius + 1 - Math.abs(i)) ** 2;
+  return sum;
+};
+
+const blurredNoise = (
+  [px, py, pz]: readonly [number, number, number],
+  { radius: [rx, ry, rz], salt }: Extract<GrainTone, { kind: 'blur' }>,
+  seed: number,
+): number => {
+  let sum = 0;
+  for (let i = -rx; i <= rx; i += 1)
+    for (let j = -ry; j <= ry; j += 1)
+      for (let k = -rz; k <= rz; k += 1)
+        sum +=
+          (rx + 1 - Math.abs(i)) *
+          (ry + 1 - Math.abs(j)) *
+          (rz + 1 - Math.abs(k)) *
+          (hash3(px + i, py + j, pz + k, seed, salt) / UINT32 - 0.5);
+  return sum / Math.sqrt(triangleEnergy(rx) * triangleEnergy(ry) * triangleEnergy(rz));
+};
+
+/** The ramp step one texel takes under a blur or band tone. */
+export const toneDeltaAt = (
   region: GrainSurface,
   x: number,
   y: number,
   seed: number,
-  mode: 'soft' | 'fur' | 'wood' | 'cloth' | 'brushed',
+  tone: Exclude<GrainTone, { kind: 'cluster' }>,
 ): number => {
-  if (mode === 'soft' || mode === 'fur') {
-    const [px, py, pz] = region.pointAt(x, y);
-    const fur = mode === 'fur';
-    const radius = fur ? 0 : 2;
-    let sum = 0;
-    for (let i = -radius; i <= radius; i += 1)
-      for (let j = -2; j <= 2; j += 1)
-        for (let k = -radius; k <= radius; k += 1)
-          sum +=
-            (radius + 1 - Math.abs(i)) *
-            (3 - Math.abs(j)) *
-            (radius + 1 - Math.abs(k)) *
-            (hash3(px + i, py + j, pz + k, seed, fur ? 503 : 419) / UINT32 - 0.5);
-    const value = sum / Math.sqrt(fur ? 19 : 19 ** 3);
-    return value < -0.43 ? -1 : value > 0.43 ? 1 : 0;
+  if (tone.kind === 'blur') {
+    const value = blurredNoise(region.pointAt(x, y), tone, seed);
+    return value < -tone.cut ? -1 : value > tone.cut ? 1 : 0;
   }
-  if (mode === 'cloth' && ((x + y) & 1) === 1) return 0;
-  const [scale, stream, cut] = DIRECTIONAL_CFG[mode];
-  const norm = coherentValue(region.pointAt(x, y), scale, seed, stream) / UINT32;
-  return norm < cut ? -1 : norm > 1 - cut ? 1 : 0;
+  if (tone.checker && ((x + y) & 1) === 1) return 0;
+  const norm = coherentValue(region.pointAt(x, y), tone.cell, seed, tone.salt) / UINT32;
+  return norm < tone.cut ? -1 : norm > 1 - tone.cut ? 1 : 0;
 };

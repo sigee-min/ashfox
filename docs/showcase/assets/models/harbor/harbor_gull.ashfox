@@ -1,5 +1,6 @@
 ashfox 1
 model harbor_gull {
+  import "std/model/grain" as grains;
   resource GullRig : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
     joint wing_l { parent = root; role = wing; channels = rotation; }
@@ -10,9 +11,9 @@ model harbor_gull {
     bind wing_l { parent_origin = (-2u, 1u, 0u); }
     bind wing_r { parent_origin = (2u, 1u, 0u); }
   }
-  style feather { fill = white; grain = soft; roughness = 0.72; surface_role = prop_fabric; pattern ao { strength = 0.35; radius = 1u; } }
-  style tip { fill = slate; grain = soft; roughness = 0.75; surface_role = prop_fabric; pattern ao { strength = 0.4; radius = 1u; } }
-  style bill { fill = amber; grain = soft; roughness = 0.55; surface_role = prop_wood; pattern ao { strength = 0.35; radius = 1u; } }
+  style feather { fill = white; grain = grains.soft; roughness = 0.72; surface_role = prop_fabric; pattern ao { strength = 0.35; radius = 1u; } }
+  style tip { fill = slate; grain = grains.soft; roughness = 0.75; surface_role = prop_fabric; pattern ao { strength = 0.4; radius = 1u; } }
+  style bill { fill = amber; grain = grains.soft; roughness = 0.55; surface_role = prop_wood; pattern ao { strength = 0.35; radius = 1u; } }
   surface GullPaint {
     material opaque { edge_wear = 0.05; }
     texture plumage {

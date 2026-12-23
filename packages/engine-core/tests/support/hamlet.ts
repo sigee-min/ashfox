@@ -26,7 +26,7 @@ ${clip('work', 'root', 20)}
 const PARTS = ['torso', 'belt', 'arm', 'head', 'hat', 'limb', 'foot'] as const;
 
 const chart = (name: string): string =>
-  `chart ${name} { layout = box; fill = tone; roughness = 0.88; grain = soft; pattern gradient { to = deep; axis = y; space = local; soft = 0.6; } pattern ao { strength = 0.3; radius = 0.6u; } }`;
+  `chart ${name} { layout = box; fill = tone; roughness = 0.88; grain = grains.soft; pattern gradient { to = deep; axis = y; space = local; soft = 0.6; } pattern ao { strength = 0.3; radius = 0.6u; } }`;
 
 export const actorSkeleton = `  skeleton S : kit.R {
     bind root { parent_origin = (0u, 8u, 0u); }
@@ -34,7 +34,8 @@ export const actorSkeleton = `  skeleton S : kit.R {
     bind leg { parent_origin = (0u, 0u, 0u); }
   }
 `;
-export const actorParts = (tone: string) => `  resource C : surface_contract {
+export const actorParts = (tone: string) => `  import "std/model/grain" as grains;
+  resource C : surface_contract {
 ${PARTS.map((part) => `    chart ${part}_map { layout = box; coverage = opaque; }`).join('\n')}
     material = opaque;
   }

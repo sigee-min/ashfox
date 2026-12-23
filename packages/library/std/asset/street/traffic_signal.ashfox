@@ -2,6 +2,7 @@ ashfox 1
 // 4m mast-arm traffic signal with black housing and emissive red, amber and green lenses from std/model/prop/modern_urban.
 model traffic_signal {
   import "std/model/prop/modern_urban" as prop;
+  import "std/model/grain" as grains;
 
   traits { tags = [traffic_signal, street]; contact = metal; }
 
@@ -34,23 +35,23 @@ model traffic_signal {
         rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_highlight);
         steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
       }
-      chart footing { layout = box; fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; surface_role = prop_stone_cut;
+      chart footing { layout = box; fill = rubber; roughness = 0.88; metallic = 0.00; grain = grains.soft; surface_role = prop_stone_cut;
         pattern gradient { to = steel; axis = y; space = model; soft = 0.35; }
         pattern border { paint = steel; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart pole { layout = box; fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed;
+      chart pole { layout = box; fill = steel; roughness = 0.38; metallic = 0.58; grain = grains.brushed;
         pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; }
         pattern border { paint = aluminum; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart arm { layout = box; fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed;
+      chart arm { layout = box; fill = steel; roughness = 0.38; metallic = 0.58; grain = grains.brushed;
         pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; }
         pattern border { paint = enamel; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart housing { layout = box; fill = paint; roughness = 0.85; metallic = 0.00; grain = soft;
+      chart housing { layout = box; fill = paint; roughness = 0.85; metallic = 0.00; grain = grains.soft;
         pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; }
         pattern stripe { paint = steel; axis = y; period = 4px; width = 1px; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart button { layout = box; fill = enamel; roughness = 0.32; metallic = 0.12; grain = soft;
+      chart button { layout = box; fill = enamel; roughness = 0.32; metallic = 0.12; grain = grains.soft;
         pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; }
         pattern border { paint = aluminum; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
@@ -69,11 +70,11 @@ model traffic_signal {
         caution_tone = (#a85a08, #f2a01c, #ffd780);
         go_tone = (#0e6b3a, #26c46a, #a6f5c4);
       }
-      chart stop { layout = box; fill = stop_tone; roughness = 0.18; metallic = 0.00; grain = soft;
+      chart stop { layout = box; fill = stop_tone; roughness = 0.18; metallic = 0.00; grain = grains.soft;
         pattern gradient { to = stop_tone; axis = y; space = local; soft = 0.30; } }
-      chart caution { layout = box; fill = caution_tone; roughness = 0.18; metallic = 0.00; grain = soft;
+      chart caution { layout = box; fill = caution_tone; roughness = 0.18; metallic = 0.00; grain = grains.soft;
         pattern gradient { to = caution_tone; axis = y; space = local; soft = 0.30; } }
-      chart go { layout = box; fill = go_tone; roughness = 0.18; metallic = 0.00; grain = soft;
+      chart go { layout = box; fill = go_tone; roughness = 0.18; metallic = 0.00; grain = grains.soft;
         pattern gradient { to = go_tone; axis = y; space = local; soft = 0.30; } }
       tone painterly;
     }

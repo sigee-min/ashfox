@@ -2,9 +2,11 @@ import type { ObbBasis, TransformLink } from '../../../math/obb';
 import type { CylinderLayoutShape } from '../../../model/cylinderLayout';
 import { faceTexelToLocal } from '../../../model/faceTexel';
 import type { Vec3 } from '../../../model/identity';
-import type { GrainMode, TextureAuthoringTelemetry } from '../../../model/telemetry';
+import type { TextureAuthoringTelemetry } from '../../../model/telemetry';
 import type { TextureAlphaMask, TextureAsset, TextureCanvasDetail } from '../../../model/texture';
 import type {
+  GrainRecipe,
+  GrainTone,
   ProgramProperty,
   ProgramTextureChart,
   ProgramTextureStampDecl,
@@ -27,7 +29,7 @@ import {
   type TextureExpressionContext,
   type TextureReporter,
 } from './textureBinding';
-import { computeClusteredGrain, directionalDeltaAt, GRAIN_SKIP, hashText } from './textureGrain';
+import { computeClusteredGrain, GRAIN_SKIP, hashText, toneDeltaAt } from './textureGrain';
 
 // ── Shared raster, region & plan types ───────────────────────────────────────────────────────
 
@@ -335,41 +337,6 @@ export const maskFor = (
 
 // ── Face operations & grain application ──────────────────────────────────────────────────────
 
-const GRAIN_MODES = ['clustered', 'soft', 'fur', 'wood', 'cloth', 'brushed', 'none'] as const;
-
-export const parseGrainMode = (
-  prop: ProgramProperty | undefined,
-  report: TextureReporter,
-): GrainMode | null | undefined =>
-  prop === undefined
-    ? undefined
-    : readEnumOption(
-        prop,
-        GRAIN_MODES,
-        'none',
-        'Grain must be clustered, soft, fur, wood, cloth, brushed, or none.',
-        report,
-        'asset.texture.invalid-grain',
-      );
-
-export const readGrainModeProperty = (
-  statements: readonly ProgramTextureChart['statements'][number][],
-  report: TextureReporter,
-): GrainMode | null | undefined => {
-  let found: ProgramProperty | undefined;
-  for (const entry of statements) {
-    if (entry.kind !== 'property' || entry.name !== 'grain') continue;
-    if (found !== undefined)
-      return report.fail(
-        entry.span,
-        'asset.texture.duplicate-property',
-        'Duplicate grain property.',
-      );
-    found = entry;
-  }
-  return parseGrainMode(found, report);
-};
-
 export const applyFaceFill = (
   fillProp: ProgramProperty,
   region: TextureRegion,
@@ -432,44 +399,49 @@ export const copyMirroredFace = (
 const eligibleForGrain = (role: PaletteRole | undefined): boolean =>
   role?.kind === 'ramp' && role.shadow !== role.light;
 
-export const applyGrainModes = (
+/** Writes one region's tones; only ramp texels that no rule fixed may change. */
+const applyRegionTone = (
+  grid: PaintGrid,
+  region: TextureRegion,
+  tone: GrainTone,
+  seed: number,
+): void => {
+  const isMutable = (idx: number): boolean =>
+    grid.fixed[idx] === 0 && eligibleForGrain(grid.roles[grid.values[idx]!]);
+  const rect = [region.x, region.y, region.width, region.height, grid.width] as const;
+  if (tone.kind !== 'cluster') {
+    forEachRect(...rect, (x, y, idx) => {
+      if (!isMutable(idx)) return;
+      const delta = toneDeltaAt(region, x, y, seed, tone);
+      if (delta !== 0)
+        grid.tones[idx] = Math.max(0, Math.min(4, grid.tones[idx]! + delta)) as PaintTone;
+    });
+    return;
+  }
+  const anchorAt = (idx: number) => (isMutable(idx) ? grid.tones[idx]! : undefined);
+  const tones = computeClusteredGrain(region, grid.width, seed, anchorAt, tone);
+  if (tones === null) return;
+  forEachRect(...rect, (x, y, idx) => {
+    const val = tones[y * region.width + x]!;
+    if (val !== GRAIN_SKIP)
+      grid.tones[idx] = (grid.tones[idx] === 2 ? Math.max(1, Math.min(3, val)) : val) as PaintTone;
+  });
+};
+
+export const applyGrain = (
   grid: PaintGrid,
   regions: readonly TextureRegion[],
-  modeFor: (region: TextureRegion) => GrainMode,
+  grainFor: (region: TextureRegion) => GrainRecipe,
   seed: number,
   paintKey: string,
   span: SourceSpan,
   report: TextureReporter,
 ): boolean => {
-  const active = regions.filter((r) => r.width * r.height > 4 && modeFor(r) !== 'none');
-  if (!requireBudget(active, 24, span, 'Clustered grain exceeds the bounded work budget.', report))
+  const active = regions.filter((r) => r.width * r.height > 4 && grainFor(r).tone !== null);
+  if (!requireBudget(active, 24, span, 'Grain exceeds the bounded work budget.', report))
     return false;
   const finalSeed = (seed ^ hashText(paintKey)) >>> 0;
-  const isMutable = (idx: number): boolean =>
-    grid.fixed[idx] === 0 && eligibleForGrain(grid.roles[grid.values[idx]!]);
-  for (const region of active) {
-    const mode = modeFor(region);
-    if (mode === 'clustered') {
-      const tones = computeClusteredGrain(region, grid.width, finalSeed, (idx) =>
-        isMutable(idx) ? grid.tones[idx]! : undefined,
-      );
-      if (tones === null) continue;
-      forEachRect(region.x, region.y, region.width, region.height, grid.width, (x, y, idx) => {
-        const val = tones[y * region.width + x]!;
-        if (val !== GRAIN_SKIP)
-          grid.tones[idx] = (
-            grid.tones[idx] === 2 ? Math.max(1, Math.min(3, val)) : val
-          ) as PaintTone;
-      });
-    } else if (mode !== 'none') {
-      forEachRect(region.x, region.y, region.width, region.height, grid.width, (x, y, idx) => {
-        if (!isMutable(idx)) return;
-        const delta = directionalDeltaAt(region, x, y, finalSeed, mode);
-        if (delta !== 0)
-          grid.tones[idx] = Math.max(0, Math.min(4, grid.tones[idx]! + delta)) as PaintTone;
-      });
-    }
-  }
+  for (const region of active) applyRegionTone(grid, region, grainFor(region).tone!, finalSeed);
   return true;
 };
 

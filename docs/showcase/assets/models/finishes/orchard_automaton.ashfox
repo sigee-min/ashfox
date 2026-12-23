@@ -2,6 +2,7 @@ ashfox 1
 module orchard_automaton_finish{
 import "std/core/material/finish" as finish;
 import "std/core/material/metal"{enamel_coat,enamel_ink,enamel_light,enamel_shade,enamel_signal,polished_trim};
+import "std/model/grain" as grains;
 export surface hero_paint{
  material=opaque;
  texture atlas{
@@ -49,14 +50,14 @@ export surface hero_paint{
   chart boot:finish.shaded_leather{paint_key=hero_paint_4a7637d4885d__boot;fill=shade;}
   chart shin:polished_trim{paint_key=hero_paint_4a7637d4885d__shin;}
   chart belt:finish.shaded_leather{paint_key=hero_paint_4a7637d4885d__belt;fill=ink;}
-  chart tunic:finish.shaded_cloth{paint_key=hero_paint_4a7637d4885d__tunic;fill=coat;grain=clustered;}
+  chart tunic:finish.shaded_cloth{paint_key=hero_paint_4a7637d4885d__tunic;fill=coat;grain=grains.clustered;}
   chart collar:polished_trim{paint_key=hero_paint_4a7637d4885d__collar;}
   chart bib:enamel_light{paint_key=hero_paint_4a7637d4885d__bib;}
   chart heart:enamel_signal{paint_key=hero_paint_4a7637d4885d__heart;}
   chart hamper:enamel_shade{paint_key=hero_paint_4a7637d4885d__hamper;}
   chart band:polished_trim{paint_key=hero_paint_4a7637d4885d__band;}
   chart apple:enamel_signal{paint_key=hero_paint_4a7637d4885d__apple;}
-  chart hood:finish.shaded_cloth{paint_key=hero_paint_4a7637d4885d__hood;fill=coat;grain=clustered;}
+  chart hood:finish.shaded_cloth{paint_key=hero_paint_4a7637d4885d__hood;fill=coat;grain=grains.clustered;}
   chart gaze { layout = flat;paint_key=hero_paint_4a7637d4885d__gaze;fill=ink;stamp glance{at=(0px,0px);protect=true;}}
   chart lowered { layout = flat;paint_key=hero_paint_4a7637d4885d__lowered;fill=ink;stamp glance_lowered{at=(0px,0px);protect=true;}}
   chart half { layout = flat;paint_key=hero_paint_4a7637d4885d__half;fill=ink;stamp glance_half{at=(0px,0px);protect=true;}}
@@ -72,7 +73,7 @@ export surface hero_paint{
   chart cuff:polished_trim{paint_key=hero_paint_4a7637d4885d__cuff;}
   chart arm:finish.shaded_cloth{paint_key=hero_paint_4a7637d4885d__arm;fill=shade;}
   chart mitt:enamel_coat{paint_key=hero_paint_4a7637d4885d__mitt;}
-  grain soft{seed=43;}
+  grain grains.soft{seed=43;}
  }
 }
 }

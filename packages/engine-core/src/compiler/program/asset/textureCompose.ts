@@ -1,11 +1,12 @@
 import { createLazyValue } from '../../../lazy';
-import type { ChartAuthoringTelemetry, GrainMode } from '../../../model/telemetry';
+import type { ChartAuthoringTelemetry } from '../../../model/telemetry';
 import type {
   TextureAlphaMask,
   TextureCanvasDetail,
   TexturePbrMaterial,
 } from '../../../model/texture';
 import type {
+  GrainRecipe,
   ProgramProperty,
   ProgramTextureChart,
   ProgramTextureGrain,
@@ -29,7 +30,7 @@ import { synthesizeAtlasPbr, type ChartPbrGridEntry, type ChartPbrSettings } fro
 import {
   applyAoToGrid,
   applyFaceFill,
-  applyGrainModes,
+  applyGrain,
   applyVoxelTone,
   copyMirroredFace,
   createPaintGridFactory,
@@ -37,8 +38,6 @@ import {
   forEachMutableRampTexel,
   gridDetails,
   maskFor,
-  parseGrainMode,
-  readGrainModeProperty,
   roleId,
   shiftRampTone,
   stampUse,
@@ -82,7 +81,7 @@ export interface PreparedTexture {
   readonly palette: ReadonlyMap<string, PaletteRole>;
   readonly stamps: ReadonlyMap<string, TextureStamp>;
   readonly charts: readonly PreparedChart[];
-  readonly grain: ProgramTextureGrain;
+  readonly grain: Pick<ProgramTextureGrain, 'recipe' | 'seed' | 'span'>;
   readonly tone: 'none' | 'voxel' | 'painterly';
   readonly defaultPbr: ChartPbrSettings;
   readonly defaultSurfaceRole?: string;
@@ -215,7 +214,7 @@ interface ChartRunState {
   readonly regions: readonly TextureRegion[];
   readonly grid: PaintGrid;
   readonly faceSeen: Set<string>;
-  readonly faceGrain: Map<TextureRegion, GrainMode>;
+  readonly faceGrain: Map<TextureRegion, GrainRecipe>;
   readonly deferredMirrors: {
     readonly statement: FaceStatement;
     readonly region: TextureRegion;
@@ -330,8 +329,8 @@ const applyFaceStatement = (
   const seenProps = new Set<string>();
   let fillProp: ProgramProperty | undefined;
   let mirror: ProgramProperty | undefined;
-  let grainProp: ProgramProperty | undefined;
   for (const entry of statement.statements) {
+    if (entry.kind === 'grain') state.faceGrain.set(region, entry.recipe!);
     if (entry.kind !== 'property') continue;
     if (seenProps.has(entry.name))
       return compose.report.reject(
@@ -342,11 +341,7 @@ const applyFaceStatement = (
     seenProps.add(entry.name);
     if (entry.name === 'fill') fillProp = entry;
     else if (entry.name === 'mirror') mirror = entry;
-    else if (entry.name === 'grain') grainProp = entry;
   }
-  const grain = parseGrainMode(grainProp, compose.report);
-  if (grain === null) return false;
-  if (grain !== undefined) state.faceGrain.set(region, grain);
   if (
     fillProp !== undefined &&
     !applyFaceFill(fillProp, region, compose.prepared.palette, state.grid, compose.report)
@@ -372,7 +367,6 @@ const finalizeChart = (
   chart: PreparedChart,
   state: ChartRunState,
   baseRoleId: number,
-  chartGrain: GrainMode | undefined,
   compose: ComposeContext,
   detailKey: string,
 ) => {
@@ -382,15 +376,15 @@ const finalizeChart = (
     for (let i = 0; i < chart.coverage.length; i += 1)
       if (chart.coverage[i] === '0')
         ((grid.fixed[i] = 1), (grid.values[i] = 0), (grid.tones[i] = 0));
-  const fallbackGrain = chartGrain ?? prepared.grain.algorithm;
-  const modeFor = (region: TextureRegion): GrainMode => faceGrain.get(region) ?? fallbackGrain;
+  const chartGrain = chart.chart.statements.find((s) => s.kind === 'grain')?.recipe;
+  const fallbackGrain = chartGrain ?? prepared.grain.recipe!;
+  const grainFor = (region: TextureRegion) => faceGrain.get(region) ?? fallbackGrain;
   const telemetry = snapshotChartPreGrain(
     chart.chart.id,
     chart.chart.layout,
     grid,
     chart.regions,
     baseRoleId,
-    modeFor,
   );
   const authoredSides = grid.gradientSide;
   delete grid.gradientSide;
@@ -405,10 +399,10 @@ const finalizeChart = (
     applyAoToGrid(grid);
   }
   if (
-    !applyGrainModes(
+    !applyGrain(
       grid,
       chart.regions,
-      modeFor,
+      grainFor,
       seed,
       chart.paintKey,
       prepared.grain.span,
@@ -477,7 +471,7 @@ const finalizeChart = (
       pbr: chart.pbr,
       grid,
       regions: chart.regions,
-      regionGrainModes: chart.regions.map(modeFor),
+      regionGrains: chart.regions.map(grainFor),
       seed: (seed ^ hashText(chart.paintKey)) >>> 0,
       autoPacked: chart.autoPacked,
       isCutout: isCutoutChart(chart, prepared.backgroundAlpha),
@@ -491,14 +485,12 @@ const applyChart = (chart: PreparedChart, compose: ComposeContext, detailKey: st
   const baseRoleId = roleId(grid, chart.fillRole);
   if (baseRoleId === null) throw new Error(`Missing prepared chart fill ${chart.fillRole}`);
   fill(grid, 0, 0, chart.abiWidth, chart.abiHeight, baseRoleId, 2);
-  const chartGrain = readGrainModeProperty(chart.chart.statements, compose.report);
-  if (chartGrain === null) return null;
   const state: ChartRunState = {
     chart: chart.chart,
     regions: chart.regions,
     grid,
     faceSeen: new Set<string>(),
-    faceGrain: new Map<TextureRegion, GrainMode>(),
+    faceGrain: new Map<TextureRegion, GrainRecipe>(),
     deferredMirrors: [],
     stampSeen: false,
   };
@@ -529,9 +521,7 @@ const applyChart = (chart: PreparedChart, compose: ComposeContext, detailKey: st
     )
       return null;
   }
-  return compose.report.bad
-    ? null
-    : finalizeChart(chart, state, baseRoleId, chartGrain, compose, detailKey);
+  return compose.report.bad ? null : finalizeChart(chart, state, baseRoleId, compose, detailKey);
 };
 
 export const composeTextureCharts = (
