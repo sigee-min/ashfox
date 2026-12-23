@@ -207,7 +207,7 @@ module textures {
   }
   export design arch_glass_texture : surface_texture {
     size = 32px; seed = 88; relief = 0.005;
-    ramp = [#77b1c6, #96d0e5, #b5efff];
+    ramp = [#a9a9a9, #c7c7c7, #e6e6e6];
     layers = [{ kernel = fbm; scale = 4; octaves = 2; amount = 0.6; }, { kernel = fbm; scale = 8; octaves = 2; amount = 0.4; }];
     roughness = { base = 0.18; from_height = -0.12; };
   }
