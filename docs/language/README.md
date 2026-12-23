@@ -702,6 +702,7 @@ Species leaf cluster maps
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| `size` | `{"kind":"number","unit":"texel","min":1,"max":512,"integer":true}` | false | — | Texels per block edge. |
 | `seed` | `{"kind":"number","unit":"none","min":0,"max":2147483647,"integer":true}` | false | — | Repeatable pattern seed (procedural). |
 | `shape` | `{"kind":"enum","values":["lobed","ovate","needle","frond","lanceolate","blossom","palmate","cordate","scale","bipinnate","fan","vine"]}` | false | — | Botanical cluster silhouette. |
 | `accent` | `{"kind":"enum","values":["none","berry","snow"]}` | true | `"none"` | Optional cluster accent. |
@@ -1196,7 +1197,7 @@ Seamless maps
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `source` | `{"kind":"enum","values":["procedural","pbr_maps"]}` | true | `"procedural"` | Texture source: procedural recipe or project-relative PNG PBR map set. |
-| `size` | `{"kind":"number","unit":"texel","min":1,"max":512,"integer":true}` | false | — | Reference edge length. |
+| `size` | `{"kind":"number","unit":"texel","min":1,"max":512,"integer":true}` | false | — | Texels per block edge. |
 | `seed` | `{"kind":"number","unit":"none","min":0,"max":2147483647,"integer":true}` | false | — | Repeatable pattern seed (procedural). |
 | `ramp` | `{"kind":"list","of":{"kind":"color"},"maxItems":16}` | false | — | Shadow to highlight colours (procedural). |
 | `layers` | `{"kind":"list","of":{"kind":"record","schema":"texture_layer"},"maxItems":16}` | false | — | Weighted height operations (procedural). |

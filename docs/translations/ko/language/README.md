@@ -691,6 +691,7 @@ Species leaf cluster maps
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
+| `size` | `{"kind":"number","unit":"texel","min":1,"max":512,"integer":true}` | false | — | Texels per block edge. |
 | `seed` | `{"kind":"number","unit":"none","min":0,"max":2147483647,"integer":true}` | false | — | Repeatable pattern seed (procedural). |
 | `shape` | `{"kind":"enum","values":["lobed","ovate","needle","frond","lanceolate","blossom","palmate","cordate","scale","bipinnate","fan","vine"]}` | false | — | Botanical cluster silhouette. |
 | `accent` | `{"kind":"enum","values":["none","berry","snow"]}` | true | `"none"` | Optional cluster accent. |
@@ -1185,7 +1186,7 @@ Seamless maps
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
 | `source` | `{"kind":"enum","values":["procedural","pbr_maps"]}` | true | `"procedural"` | Texture source: procedural recipe or project-relative PNG PBR map set. |
-| `size` | `{"kind":"number","unit":"texel","min":1,"max":512,"integer":true}` | false | — | Reference edge length. |
+| `size` | `{"kind":"number","unit":"texel","min":1,"max":512,"integer":true}` | false | — | Texels per block edge. |
 | `seed` | `{"kind":"number","unit":"none","min":0,"max":2147483647,"integer":true}` | false | — | Repeatable pattern seed (procedural). |
 | `ramp` | `{"kind":"list","of":{"kind":"color"},"maxItems":16}` | false | — | Shadow to highlight colours (procedural). |
 | `layers` | `{"kind":"list","of":{"kind":"record","schema":"texture_layer"},"maxItems":16}` | false | — | Weighted height operations (procedural). |

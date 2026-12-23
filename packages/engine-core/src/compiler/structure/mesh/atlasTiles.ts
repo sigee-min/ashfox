@@ -19,6 +19,7 @@ import {
 } from '../../../textures/colorSpace';
 import { baseTileId, isMasonryCapTile } from '../../../textures/surface/materials/shared';
 import { tileSurfaceNormals } from '../../../textures/surface/normals';
+import { assertSurfaceTilePx } from '../../../textures/surface/pbrPack';
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { BatchLayer, UvRemapRect } from '../contract';
 import type { BlockDescriptor, GridState } from '../tiles';
@@ -26,7 +27,7 @@ import { resolveSurfaceDescriptor, resolveSurfaceTile } from '../../surface/laye
 import { surfaceIndex, surfaceOf, type SurfaceCatalog } from '../../surface/surfaceLookup';
 
 export const blockSettingsKey = (blocks: AshfoxBlockSettings): string =>
-  `${blocks.tilePx}|${blocks.maxColors}|${blocks.noiseStrength}|${blocks.groundContrastMax}|${blocks.normalStrength}`;
+  `${blocks.maxColors}|${blocks.noiseStrength}|${blocks.groundContrastMax}|${blocks.normalStrength}`;
 
 const ALBEDO_CACHE = new Map<string, Vec3 | null>();
 
@@ -158,9 +159,10 @@ const bakeStructureTile = (
   tileId: string,
   blocks: AshfoxBlockSettings,
 ): StructureProceduralSurface => {
-  const size = blocks.tilePx;
   const record = surfaceOf(catalog, baseTileId(tileId));
   const { recipe, value } = record;
+  // One tile covers one block face: the pack's `size` is its visible texel grid.
+  const size = assertSurfaceTilePx(recipe.value.size);
   const descriptor = resolveSurfaceDescriptor(record);
   const tile = resolveSurfaceTile(record, size, blocks, descriptor, isMasonryCapTile(tileId));
   const { rgba, height, roughness } = tile;

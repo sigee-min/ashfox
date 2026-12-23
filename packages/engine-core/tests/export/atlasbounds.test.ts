@@ -435,8 +435,8 @@ const makeTestTile = (size: number, height: Float32Array, normals?: Float32Array
     assert.ok(base && !('shape' in base.recipe.value));
     const recipe = base.recipe.value;
     const recipeSnapshot = structuredClone(recipe);
-    const tilePx = 128 as const;
-    const blocks = { ...DEFAULT_ASHFOX_SETTINGS.blocks, tilePx };
+    const tilePx = 32 as const; // grass_top_texture.size
+    const blocks = DEFAULT_ASHFOX_SETTINGS.blocks;
     const packUnit = (v: number) => Math.round((v * 0.5 + 0.5) * 255);
     const withHeight = (h: number | undefined, tile: string) => ({
       ...base,
@@ -911,7 +911,7 @@ registerTest(
     (e) => e.recipe.id === 'arch_deepslate_tile_texture',
   )!;
   assert.ok(tBase && tBase.recipe.schema === 'surface_texture');
-  const tPx = 128 as const;
+  const tPx = 32 as const; // arch_deepslate_tile_texture.size
   const tRec = tBase.recipe.value;
   const mkT = (id: string, material: string, over?: { roughness?: number; metallic?: number }) => ({
     ...tBase,
@@ -1002,7 +1002,7 @@ registerTest(
     id: t,
     value: { ...tBase.value, tiles: [t], material: 'stone', relief_depth: rd, height: h },
   }));
-  const rdB = { ...DEFAULT_ASHFOX_SETTINGS.blocks, tilePx: tPx };
+  const rdB = DEFAULT_ASHFOX_SETTINGS.blocks;
   const rdCat = { ...testSurfaceCatalog, surfaces: [...testSurfaceCatalog.surfaces, ...rdRecs] };
   const rdRef = new Map<string, { s: ReturnType<typeof bakePbrSurfaceTile>; n: Float32Array }>(
     rdRows.map(([t, , , , eff]) => {

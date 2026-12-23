@@ -3,9 +3,9 @@ import path from 'node:path';
 import {
   buildStructureBakedMesh,
   buildStructureGlbBytes,
+  buildStructureGlbParts,
   compileStructureUnits,
   decodePngBytesRgba,
-  DEFAULT_ASHFOX_SETTINGS,
   exportStructureGltfResolved,
   parseStructureSource,
   parseWorldSource,
@@ -46,7 +46,8 @@ import { loadStdLibsCached } from '../support/stdlibs';
 import { testStructureSource } from '../support/structuresource';
 import { compileTestWorld } from '../support/world';
 import * as THREE from 'three';
-import '../../../library/sdk/three/adapters/v185';
+import { bindWorldRootPom } from '../../../library/sdk/three/adapters/v185';
+import { POM_BOUNDS_ATTRIBUTE } from '../../../library/sdk/spec/surface';
 import {
   bindChunkFloraMeshes,
   deduplicateWorldMaterials,
@@ -189,8 +190,6 @@ registerTest(
         {
           base: NonNullable<ReturnType<typeof decodePngBytesRgba>>;
           normal?: NonNullable<ReturnType<typeof decodePngBytesRgba>>;
-          rects: readonly (readonly [number, number, number, number])[];
-          uvs: readonly (readonly [number, number, number, number])[];
         }
       >();
       doc.materials?.forEach((mat, matIdx) => {
@@ -200,30 +199,7 @@ registerTest(
           mat.normalTexture?.index !== undefined
             ? readImage(doc, binBytes, mat.normalTexture.index)
             : undefined;
-        const extras = mat.extras as
-          | {
-              ashfoxTerrainArray?: {
-                rects?: readonly (readonly [number, number, number, number])[];
-              };
-            }
-          | undefined;
-        const rects = extras?.ashfoxTerrainArray?.rects ?? [];
-        const uvs: [number, number, number, number][] = [];
-        for (const mesh of doc.meshes) {
-          for (const prim of mesh.primitives) {
-            if (prim.material !== matIdx || prim.attributes.TEXCOORD_0 === undefined) continue;
-            const arr = readAccessor(doc, bin, prim.attributes.TEXCOORD_0, bvCache);
-            let [uMin, vMin, uMax, vMax] = [Infinity, Infinity, -Infinity, -Infinity];
-            for (let i = 0; i < arr.length; i += 2) {
-              uMin = Math.min(uMin, arr[i]!);
-              uMax = Math.max(uMax, arr[i]!);
-              vMin = Math.min(vMin, arr[i + 1]!);
-              vMax = Math.max(vMax, arr[i + 1]!);
-            }
-            uvs.push([uMin, vMin, uMax, vMax]);
-          }
-        }
-        materials.set(mat.name, { base, normal, rects, uvs });
+        materials.set(mat.name, { base, normal });
       });
       return materials;
     };
@@ -320,7 +296,6 @@ structure mini_oak {
     };
 
     const combined: Partial<AshfoxSettings['blocks']> = {
-      tilePx: 32,
       maxColors: 2,
       noiseStrength: 0,
       normalStrength: 0,
@@ -334,10 +309,6 @@ structure mini_oak {
       hallAtlasDef,
       `expected ground_hall_atlas_opaque, got: ${[...hallDefMats.keys()].join(', ')}`,
     );
-    assert.ok(
-      hallAtlasDef.base.width >= 256,
-      `expected 128px-grid atlas, got ${hallAtlasDef.base.width}`,
-    );
 
     const hallOvr = compileFixture('ground_hall', groundStructSrc, true, undefined, combined);
     const hallOvrCold = compileFixture('ground_hall', groundStructSrc, false, undefined, combined);
@@ -346,20 +317,6 @@ structure mini_oak {
     assert.equal(Buffer.compare(hallOvr, hallOvrWs), 0, 'workspace vs override equivalence');
     const hallOvrMats = inspectGlb(hallOvr);
     const hallAtlasOvr = hallOvrMats.get('ground_hall_atlas_opaque')!;
-    assert.ok(
-      hallAtlasOvr.base.width < hallAtlasDef.base.width,
-      'atlas width must shrink at tilePx=32',
-    );
-    assert.ok(
-      hallAtlasOvr.base.height < hallAtlasDef.base.height,
-      'atlas height must shrink at tilePx=32',
-    );
-    assert.notDeepEqual(
-      hallAtlasOvr.rects,
-      hallAtlasDef.rects,
-      'atlas rects must change with tilePx=32',
-    );
-    assert.notDeepEqual(hallAtlasOvr.uvs, hallAtlasDef.uvs, 'UVs must shift with tilePx=32');
     assert.equal(
       isFlatNormal(hallAtlasOvr.normal!.rgba),
       true,
@@ -375,19 +332,6 @@ structure mini_oak {
     const treeOvr = compileFixture('mini_oak', treeSrc, true, undefined, combined);
     const treeDefMats = inspectGlb(treeDef);
     const treeOvrMats = inspectGlb(treeOvr);
-    const crownDef = treeDefMats.get('world_leaf_block')!;
-    const crownOvr = treeOvrMats.get('world_leaf_block')!;
-    assert.ok(
-      crownDef && crownOvr,
-      `expected world_leaf_block, got: ${[...treeDefMats.keys()].join(', ')}`,
-    );
-    assert.equal(crownDef.base.width, crownOvr.base.width * 4, 'crown atlas width 128px -> 32px');
-    assert.equal(
-      crownDef.base.height,
-      crownOvr.base.height * 4,
-      'crown atlas height 128px -> 32px',
-    );
-    assert.notDeepEqual(crownOvr.uvs, crownDef.uvs, 'crown UVs must adjust for tilePx=32');
     // #3274: pure 1 m whole-cell leaf faces (zero fringes/subvoxels/coplanar dupes) and 20-35%
     // open alpha texels at 256 and 512 px across standard species leaf_cluster recipes.
     {
@@ -437,11 +381,6 @@ structure mini_oak {
     assert.ok(
       barkDef && barkOvr,
       `expected bark atlas, got: ${[...treeDefMats.keys()].join(', ')}`,
-    );
-    assert.ok(barkOvr.base.width < barkDef.base.width, 'bark atlas width must shrink at tilePx=32');
-    assert.ok(
-      barkOvr.base.height < barkDef.base.height,
-      'bark atlas height must shrink at tilePx=32',
     );
     assert.equal(
       isFlatNormal(barkOvr.normal!.rgba),
@@ -540,20 +479,6 @@ structure mini_oak {
       ) => void;
     }[] = [
       {
-        name: 'tilePx',
-        patch: { tilePx: 32 },
-        check: (b, n) => {
-          assert.ok(
-            n.get('ground_hall_atlas_opaque')!.base.width <
-              b.get('ground_hall_atlas_opaque')!.base.width,
-          );
-          assert.notDeepEqual(
-            n.get('ground_hall_atlas_opaque')!.rects,
-            b.get('ground_hall_atlas_opaque')!.rects,
-          );
-        },
-      },
-      {
         name: 'maxColors',
         patch: { maxColors: 2 },
         check: (b, n) => {
@@ -606,31 +531,204 @@ structure mini_oak {
       tc.check(hallDefMats, inspectGlb(next));
     }
 
-    // Same-process alternation in both orders, including equal tilePx with different normalStrength.
+    // Same-process alternation in both orders.
     const hallDefAgain = compileFixture('ground_hall', groundStructSrc, true);
     assert.equal(Buffer.compare(hallDefAgain, hallDef), 0, 'default stable after overrides');
     const n0a = compileFixture('ground_hall', groundStructSrc, true, undefined, {
-      tilePx: 32,
       normalStrength: 0,
     });
     const n15 = compileFixture('ground_hall', groundStructSrc, true, undefined, {
-      tilePx: 32,
       normalStrength: 1.5,
     });
     const n0b = compileFixture('ground_hall', groundStructSrc, true, undefined, {
-      tilePx: 32,
       normalStrength: 0,
     });
-    assert.equal(Buffer.compare(n0a, n0b), 0, 'equal tilePx override repeat stability');
+    assert.equal(Buffer.compare(n0a, n0b), 0, 'equal override repeat stability');
     assert.notEqual(
       Buffer.compare(
         inspectGlb(n0a).get('ground_hall_atlas_opaque')!.normal!.rgba,
         inspectGlb(n15).get('ground_hall_atlas_opaque')!.normal!.rgba,
       ),
       0,
-      'equal tilePx with different normalStrength must differ',
+      'different normalStrength must differ',
     );
-    assert.equal(DEFAULT_ASHFOX_SETTINGS.blocks.tilePx, 128);
+
+    // Texels per block come from the declaring pack and stay 32 on furniture, in both exports.
+    const cask = `floor ground { at = 0b; height = 4b; room hall { from = (1b, 1b); size = (5b, 5b);
+    kind = living; wall = f; floor = f; ceiling = f;
+    interior { place cask { asset = barrel; at = (3, 1, 3); facing = south; } } } }`;
+    const texelRows = [
+      // surface family, its two palette blocks, pack size, tile sizes seen in the atlas
+      ['masonry', 'solids.block_stone_bricks', 'solids.block_cobblestone', 32, '32'],
+      ['floor', 'solids.block_oak_planks', 'solids.block_spruce_planks', 32, '32'],
+      ['post', 'shapes.block_oak_fence', 'shapes.block_spruce_fence', 32, '32'],
+      ['log', 'trees.block_oak_log', 'trees.block_spruce_log', 32, '32'],
+      ['frame', 'shapes.block_oak_trapdoor', 'shapes.block_glass_pane', 32, '32'],
+      ['pack', 'pk.p_block', 'pk.p_block', 16, '16'],
+      ['mixed', 'pk.p_block', 'solids.block_stone_bricks', 16, '16,32'],
+      ['furniture', 'solids.block_stone_bricks', 'solids.block_cobblestone', 32, '32'],
+    ] as const;
+    const atlasWidths = new Map<string, number>();
+    const texelPack = (size: number) => `ashfox 1 module pack {
+  export design p_tex : surface_texture { size = ${size}px; seed = 3; relief = 0.02; ramp = [#7a7d80, #94979a]; layers = [{ kernel = fbm; scale = 4; amount = 0.6; }]; roughness = { base = 0.8; from_height = 0; }; }
+  export design p_face : surface { tiles = [p_tile]; finish = stone; relief_pattern = none; contact = stone; texture = p_tex; material = stone; flags = { architecture = true; }; }
+  export design p_block : block { palette_key = p_block; form = full; surface = p_face; minecraft = "stone"; }
+}`;
+    const uses = (text: string) =>
+      [
+        ['solids', 'std/structure/block/solids'],
+        ['shapes', 'std/structure/block/shapes'],
+        ['trees', 'std/structure/block/trees'],
+        ['barrel', 'std/asset/furniture/barrel'],
+        ['pk', './pack.ashfox'],
+      ]
+        .filter(([alias]) => text.includes(`${alias}.`))
+        .map(([alias, from]) => `import "${from}" as ${alias};`)
+        .join(' ');
+    for (const [family, f, g, size, tiles] of texelRows) {
+      const packed = `${f} ${g}`.includes('pk.');
+      const compiled = exportNonWorldDirectoryWorkspace(
+        JSON.stringify({
+          format: 'ashfox-workspace',
+          version: 1,
+          name: 'texels',
+          packages: [
+            {
+              name: 'structures',
+              root: 'assets/structures',
+              manifest: {
+                format: 'ashfox-package',
+                version: 1,
+                entries: [{ name: 't', path: 't.ashfox' }],
+                modules: packed ? [{ subpath: './pack', path: 'pack.ashfox' }] : [],
+                dependencies: [],
+              },
+            },
+          ],
+          include: ['assets/**/*.ashfox'],
+          ignore: [],
+          build: { directory: 'build' },
+          exports: [],
+        }),
+        [
+          ...(packed ? [{ path: 'assets/structures/pack.ashfox', source: texelPack(size) }] : []),
+          {
+            path: 'assets/structures/t.ashfox',
+            source: `ashfox 1 structure t {
+  ${uses(family === 'furniture' ? `${f} ${g} barrel.` : `${f} ${g}`)}
+  size = (7b, 5b, 7b);
+  palette { f = ${f}; g = ${g}; }
+  box { from = (0b, 1b, 0b); to = (1b, 2b, 0b); block = f; }
+  box { from = (4b, 1b, 0b); to = (5b, 2b, 0b); block = g; }
+  ${family === 'furniture' ? cask : ''}
+}`,
+          },
+        ],
+        evaluateStructureQuality,
+        true,
+        stdLib,
+      );
+      assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
+      const prod = compiled.products[0]!;
+      assert.equal(prod.kind, 'structure');
+      const complete = buildStructureGlbBytes(prod.structure, { includeLods: false });
+      const split = Object.values(buildStructureGlbParts(prod.structure, { includeLods: false }));
+      const alphaByMaterial = new Map<string, string | undefined>();
+      for (const glb of [complete, ...split]) {
+        const { doc, bin, binBytes } = parseGlb(glb);
+        const axes = new Set<number>();
+        const seen = new Set<number>();
+        for (const node of doc.nodes.filter((n) => n.mesh !== undefined)) {
+          for (const prim of doc.meshes[node.mesh!]!.primitives) {
+            const mat = doc.materials![prim.material!]!;
+            if (glb === complete) alphaByMaterial.set(mat.name!, mat.alphaMode);
+            else assert.equal(mat.alphaMode, alphaByMaterial.get(mat.name!), mat.name);
+            assert.ok(mat.normalTexture && mat.pbrMetallicRoughness?.metallicRoughnessTexture);
+            const image = readImage(
+              doc,
+              binBytes,
+              mat.pbrMetallicRoughness.baseColorTexture!.index,
+            );
+            const cache: BufferViewCache = new Map();
+            const pos = applyNodeTransform(
+              readAccessor(doc, bin, prim.attributes.POSITION!, cache),
+              node,
+            );
+            const uv = readAccessor(doc, bin, prim.attributes.TEXCOORD_0!, cache);
+            const index = readAccessor(doc, bin, prim.indices!, cache);
+            const rects = (mat.extras as { ashfoxTerrainArray?: { rects: number[][] } } | undefined)
+              ?.ashfoxTerrainArray?.rects;
+            for (let t = 0; t < index.length; t += 3) {
+              const tri = [index[t]!, index[t + 1]!, index[t + 2]!];
+              // Atlas charts stay inside their own tile; furniture keeps the reference grid.
+              const rect = rects?.find(([u, v, du, dv]) =>
+                tri.every(
+                  (i) =>
+                    uv[i * 2]! >= u! - 2e-5 &&
+                    uv[i * 2]! <= u! + du! + 2e-5 &&
+                    uv[i * 2 + 1]! >= v! - 2e-5 &&
+                    uv[i * 2 + 1]! <= v! + dv! + 2e-5,
+                ),
+              );
+              assert.ok(rect || !rects, `${family}: chart outside every tile of ${mat.name}`);
+              const texels = rect ? Math.round(rect[2]! * image.width) : 32;
+              if (rect) seen.add(texels);
+              tri.forEach((a, k) => {
+                const b = tri[(k + 1) % 3]!;
+                const d = [0, 1, 2].map((c) => pos[b * 3 + c]! - pos[a * 3 + c]!);
+                const du = (uv[b * 2]! - uv[a * 2]!) * image.width;
+                const dv = (uv[b * 2 + 1]! - uv[a * 2 + 1]!) * image.height;
+                const off = Math.abs(Math.hypot(du, dv) - texels * Math.hypot(...d));
+                assert.ok(off <= 1, `${family}: ${mat.name} edge is ${off} texels off ${texels}`);
+                d.forEach((v, c) => v === 0 || axes.add(c));
+              });
+            }
+            if (rects && glb === complete) atlasWidths.set(`${family}`, image.width);
+          }
+        }
+        assert.equal(axes.size, 3, `${family}: faces in every direction`);
+        if (glb === complete) assert.equal([...seen].sort().join(), tiles, family);
+      }
+      const casks = [...alphaByMaterial.keys()].filter((name) => name.includes('furniture'));
+      assert.equal(casks.length > 0, family === 'furniture', `${family}: furniture presence`);
+    }
+    assert.ok(
+      atlasWidths.get('pack')! < atlasWidths.get('masonry')!,
+      'smaller tiles, smaller atlas',
+    );
+
+    // Three.js finds each face's own tile in a mixed, padded atlas, in either table order.
+    for (const sizes of [
+      [16, 128, 32],
+      [128, 32, 16],
+    ]) {
+      let left = 1;
+      const rects = sizes.map((size) => {
+        const rect = [left / 256, 1 / 256, size / 256, size / 256] as const;
+        left += size + 2;
+        return rect;
+      });
+      const faces = rects.flatMap(([x, y, w, h]) => [
+        [x, y, x + w, y + h],
+        [x, y, x + w / 4, y + h / 4],
+        [x + w - w / 4, y + h - h / 4, x + w, y + h],
+      ]);
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(faces.length * 3, 3));
+      const bounds = new THREE.Uint16BufferAttribute(
+        faces.flat().map((value) => Math.round(value * 65535)),
+        4,
+        true,
+      );
+      geometry.setAttribute(POM_BOUNDS_ATTRIBUTE.toLowerCase(), bounds);
+      const material = new THREE.MeshStandardMaterial({ roughnessMap: new THREE.Texture() });
+      material.userData = { pomDepthM: 0.02, ashfoxTerrainArray: { layers: [], rects } };
+      const mesh = new THREE.Mesh(geometry, material);
+      const root = new THREE.Group().add(mesh);
+      bindWorldRootPom(root, root);
+      const layers = [...geometry.getAttribute('ashfoxAtlasLayer').array];
+      assert.deepEqual(layers, [0, 0, 0, 1, 1, 1, 2, 2, 2], `tiles ${sizes.join()}`);
+    }
 
     // Cutaway plane must expose projecting jamb top caps while keeping in-range occluders culled.
     const jambSrc = `ashfox 1

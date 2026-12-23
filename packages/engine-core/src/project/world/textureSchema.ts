@@ -104,7 +104,7 @@ const texture = modSchema(
       'procedural',
       'Texture source: procedural recipe or project-relative PNG PBR map set.',
     ),
-    size: req(scalar(1, MAX_SURFACE_TILE_PX, 'texel', true), 'Reference edge length.'),
+    size: req(scalar(1, MAX_SURFACE_TILE_PX, 'texel', true), 'Texels per block edge.'),
     seed: req(scalar(0, 2147483647, 'none', true), 'Repeatable pattern seed (procedural).'),
     ramp: req(lst(T_COLOR, 16), 'Shadow to highlight colours (procedural).'),
     layers: req(lst(rec('texture_layer'), 16), 'Weighted height operations (procedural).'),
@@ -120,8 +120,9 @@ const texture = modSchema(
 const leafCluster = modSchema(
   'leaf_cluster',
   'Species leaf cluster maps',
-  'seed = 11; shape = lobed; ramp = [#284a1c, #3e6c2a, #568a36, #72a644]; roughness = { base = 0.82; from_height = -0.18; }; translucency = 0.34;',
+  'size = 32px; seed = 11; shape = lobed; ramp = [#284a1c, #3e6c2a, #568a36, #72a644]; roughness = { base = 0.82; from_height = -0.18; }; translucency = 0.34;',
   {
+    size: texture.fields.size,
     seed: texture.fields.seed,
     shape: req(
       enm([

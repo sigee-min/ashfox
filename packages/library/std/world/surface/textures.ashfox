@@ -9,7 +9,7 @@ ashfox 1
 //   settlement town { theme = pal.my_theme; ... }
 module textures {
   export design grass_top_texture : surface_texture {
-    size = 128px; seed = 7; relief = 0.024;
+    size = 32px; seed = 7; relief = 0.024;
     ramp = [#657651, #687a54, #6b7d56, #6e8058];
     layers = [{ kernel = turf; scale = 12; width = 2px; amount = 0.88; }, { kernel = fbm; octaves = 2; amount = 0.12; }];
     roughness = { base = 0.88; from_height = -0.04; };
@@ -39,13 +39,13 @@ module textures {
     roughness = { base = 0.88; from_height = -0.05; };
   }
   export design terracotta_texture : surface_texture {
-    size = 128px; seed = 12;
+    size = 32px; seed = 12;
     ramp = [#81624e, #866652, #8b6a55];
     layers = [{ kernel = fbm; scale = 5; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.9; from_height = -0.04; };
   }
   export design beach_sand_texture : surface_texture {
-    size = 128px; seed = 13;
+    size = 32px; seed = 13;
     ramp = [#8a8477, #8f897c, #958e80];
     layers = [{ kernel = fbm; scale = 16; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }, { kernel = ripples; scale = 5; amount = 0.08; }];
     roughness = { base = 0.91; from_height = -0.04; };
@@ -111,7 +111,7 @@ module textures {
     roughness = { base = 0.4; from_height = -0.12; };
   }
   export design riverbed_pebble_texture : surface_texture {
-    size = 128px; seed = 24; relief = 0.03;
+    size = 32px; seed = 24; relief = 0.03;
     ramp = [#82807d, #878582, #8c8a86];
     layers = [{ kernel = voronoi; scale = 8; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.89; from_height = -0.05; };
@@ -147,7 +147,7 @@ module textures {
     roughness = { base = 0.86; from_height = -0.05; };
   }
   export design dirt_texture : surface_texture {
-    size = 128px; seed = 30;
+    size = 32px; seed = 30;
     ramp = [#7b654f, #7f6953, #846d56];
     layers = [{ kernel = speckle; scale = 48; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.94; from_height = -0.04; };
@@ -219,7 +219,7 @@ module textures {
     roughness = { base = 0.88; from_height = -0.05; };
   }
   export design grass_side_texture : surface_texture {
-    size = 128px; seed = 42; relief = 0.025;
+    size = 32px; seed = 42; relief = 0.025;
     ramp = [#657651, #687a54, #6b7d56, #6e8058];
     layers = [{ kernel = overhang; scale = 12; lip = 0.24; joint_depth = 0.65; under_seed = 30; under_contrast = 1; under_ramp = [#7b654f, #7f6953, #846d56]; under_roughness = { base = 0.94; from_height = -0.04; }; amount = 0.85; }, { kernel = turf; scale = 12; width = 2px; amount = 0.15; }];
     roughness = { base = 0.88; from_height = -0.04; };

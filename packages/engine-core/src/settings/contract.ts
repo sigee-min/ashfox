@@ -2,13 +2,11 @@ import { deepFreeze } from '../immutable';
 import type { SurfaceTilePx } from '../../../../packages/library/sdk/spec/surface';
 import { WORLD_WATER_DEFAULT_SETTINGS } from '../../../../packages/library/sdk/spec/water';
 
-export type BlockTilePx = 16 | 32 | 64 | 128;
 export type TerrainTilePx = SurfaceTilePx;
 export const WORLD_VILLAGE_DRESSINGS = ['low', 'medium', 'high'] as const;
 export type VillageDressingLevel = (typeof WORLD_VILLAGE_DRESSINGS)[number];
 
 export interface AshfoxBlockSettings {
-  readonly tilePx: BlockTilePx;
   readonly maxColors: number;
   readonly noiseStrength: number;
   readonly groundContrastMax: number;
@@ -91,7 +89,6 @@ export class SettingsInputError extends Error {
 /** Ashfox built-in calm, eye-friendly defaults (developers may override via settings). */
 export const DEFAULT_ASHFOX_SETTINGS: AshfoxSettings = deepFreeze({
   blocks: {
-    tilePx: 128,
     maxColors: 6,
     noiseStrength: 0.25,
     groundContrastMax: 0.14,

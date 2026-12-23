@@ -18,8 +18,8 @@ import {
 } from '../../../model/texture';
 import { sha256ByteDigest } from '../../../provenance/digest';
 import { publishReadonly, readonlyByteCache, readonlyCache } from '../../../readonlyBuffer';
-import { type AshfoxBlockSettings, type BlockTilePx } from '../../../settings/index';
-import { packTileGrid } from '../../../textures/atlas/pack';
+import { type AshfoxBlockSettings } from '../../../settings/index';
+import { packShelfAtlas } from '../../../textures/atlas/pack';
 import { clamp01, clampByte, compareText } from '@ashfox/internal-contracts';
 import { layerMetadata } from '../../surface/layer';
 import { surfaceOf, type SurfaceCatalog } from '../../surface/surfaceLookup';
@@ -185,12 +185,6 @@ const atlasSlots = (tileIds: readonly string[], catalog: SurfaceCatalog) => {
   return { sorted, slots, aliases };
 };
 
-const structureAtlasLayout = (sorted: readonly string[], tilePx: BlockTilePx) => {
-  const layout = packTileGrid(sorted, tilePx, { gutterPx: 2, borderMarginPx: 1, minDim: tilePx });
-  if (!layout) throw new RangeError('Structure surface atlas exceeds texture limits.');
-  return layout;
-};
-
 const buildPackedLayerAtlas = (
   layer: BlockRenderLayer,
   tileIds: readonly string[],
@@ -199,7 +193,6 @@ const buildPackedLayerAtlas = (
   blocks: AshfoxBlockSettings,
   atlasPrefix = 'struct_atlas',
 ): TextureAsset => {
-  const tilePx = blocks.tilePx;
   const { sorted, slots, aliases } = atlasSlots(tileIds, catalog);
   const identity = sorted.map((id) => tileIdentity(catalog, id));
   const cacheKey = `${atlasPrefix}|${layer}|${blockSettingsKey(blocks)}|${JSON.stringify([sorted, identity, [...aliases]])}`;
@@ -208,10 +201,15 @@ const buildPackedLayerAtlas = (
     for (const [k, v] of cached.rects) rects.set(k, v);
     return cloneTex(cached.asset);
   }
-  const layout = structureAtlasLayout(sorted, tilePx);
-  const { width, height } = layout;
   const textureId = structureAtlasTextureId(layer, atlasPrefix);
   const surfaces = sorted.map((tileId) => cachedStructureTile(catalog, tileId, blocks));
+  // Each tile keeps the texel grid of its own pack recipe, so sizes can differ.
+  const layout = packShelfAtlas(
+    sorted.map((id, i) => ({ id, width: surfaces[i]!.size, height: surfaces[i]!.size })),
+    { gutterPx: 2, borderMarginPx: 1 },
+  );
+  if (!layout) throw new RangeError('Structure surface atlas exceeds texture limits.');
+  const { width, height } = layout;
   const sheet = createStructureTextureSheet(
     width,
     height,
@@ -222,6 +220,7 @@ const buildPackedLayerAtlas = (
   for (let i = 0; i < sorted.length; i += 1) {
     const tileId = sorted[i]!;
     const { x: px0, y: py0 } = layout.placements.get(tileId)!;
+    const tilePx = surfaces[i]!.size;
     const rectKey = tileLayerKey(layer, tileId);
     const subRect: AtlasSubRect = {
       textureId,
@@ -241,9 +240,9 @@ const buildPackedLayerAtlas = (
     layerRects.push([key, rect]);
   }
   const surfaceTiles = sorted.map((id) => {
-    const { x, y } = layout.placements.get(id)!;
+    const { x, y, width: w, height: h } = layout.placements.get(id)!;
     return {
-      rect: [x / width, y / height, tilePx / width, tilePx / height] as const,
+      rect: [x / width, y / height, w / width, h / height] as const,
       layer: layerMetadata(surfaceOf(catalog, baseTileId(id)), slots),
     };
   });
@@ -281,12 +280,11 @@ const buildSingleTileTexture = (
   const cacheKey = `${layer}|${tileId}|${blockSettingsKey(blocks)}|${identity}`;
   const cached = tileCacheBoundary.get(cacheKey);
   if (cached) return cloneTex(cached);
-  const tilePx = blocks.tilePx;
   const textureId = structureTileTextureId(layer, tileId);
   const surface = cachedStructureTile(catalog, tileId, blocks);
   const sheet = createStructureTextureSheet(
-    tilePx,
-    tilePx,
+    surface.size,
+    surface.size,
     layer === 'cutout' ? 0 : 255,
     surface.reliefDepthM,
   );
