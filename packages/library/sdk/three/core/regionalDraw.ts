@@ -14,6 +14,11 @@ import type {
 } from '../../spec/regionalIndex';
 import { threeAdapter } from './adapter';
 import { findAshfoxLodMeta, readLodDistances } from './helpers';
+import {
+  createRegionalRelief,
+  type RegionalRelief,
+  type RegionalUniformsOf,
+} from './regionalRelief';
 import type { RegionalSource } from './regionalSource';
 import { separateAttributes, type RegionalTileData } from './regionalTile';
 import type { AshfoxCrowdMeta } from './types';
@@ -36,6 +41,8 @@ export interface RegionalDrawDeps {
   ) => (() => void) | void;
   /** Gives leaves their sway, light through them and cut-out shadows. */
   readonly bindFlora: (holder: THREE.Object3D, meshes: readonly THREE.Mesh[]) => void;
+  /** What a compiled material reads, for the distances that only its program knows. */
+  readonly uniformsOf: RegionalUniformsOf;
   /** Starts the programs of a new instance set, so no level waits for its first draw. */
   readonly compile: (holder: THREE.Object3D) => void;
 }
@@ -64,23 +71,55 @@ const lit = (deps: RegionalDrawDeps, holder: THREE.Object3D, meshes: THREE.Mesh[
   deps.atmosphere()?.prepareRoot(holder, meshes);
 };
 
+/** A bound material, and the one that draws it past the reach of its relief. */
+interface Bound {
+  readonly near: THREE.Material;
+  readonly far?: THREE.Material;
+}
+
 /** Binds relief and atmosphere to the meshes of a tile, each source material once. */
-const createTileBinder = (deps: RegionalDrawDeps, tiles: THREE.Object3D) => {
-  const bound = new Map<THREE.Material, THREE.Material>();
-  const bind = (holder: THREE.Object3D, meshes: readonly THREE.Mesh[]): void => {
+const createTileBinder = (
+  deps: RegionalDrawDeps,
+  tiles: THREE.Object3D,
+  relief: RegionalRelief,
+) => {
+  const bound = new Map<THREE.Material, Bound>();
+  /** A mesh that writes depth, and the mesh that stands in for it from afar. */
+  const bind = (holder: THREE.Object3D, meshes: readonly THREE.Mesh[]) => {
+    const pairs: [THREE.Mesh, THREE.Mesh][] = [];
     for (const mesh of meshes) {
       const source = mesh.material as THREE.Material;
-      const made = bound.get(source);
-      if (made) {
-        mesh.material = made;
-        continue;
+      let made = bound.get(source);
+      if (!made) {
+        const spare = relief.copy(source);
+        bindWorldRootPom(holder, tiles, deps.pomOptions(), [mesh]);
+        const near = mesh.material as THREE.Material;
+        made = { near };
+        if (relief.writesDepth(near)) {
+          mesh.material = spare;
+          bindWorldRootPom(holder, tiles, deps.pomOptions(), [mesh]);
+          made = { near, far: mesh.material as THREE.Material };
+          relief.drop(made.far!);
+        }
+        bound.set(source, made);
       }
-      bindWorldRootPom(holder, tiles, deps.pomOptions(), [mesh]);
-      bound.set(source, mesh.material as THREE.Material);
+      mesh.material = made.near;
+      if (made.far) {
+        const far = mesh.clone(false);
+        far.material = made.far;
+        far.visible = false;
+        mesh.parent!.add(far);
+        pairs.push([mesh, far]);
+      }
     }
-    lit(deps, holder, [...meshes]);
+    lit(deps, holder, [...meshes, ...pairs.map(([, far]) => far)]);
+    return pairs;
   };
-  return { bind, materials: (): Iterable<THREE.Material> => bound.values() };
+  return {
+    bind,
+    materials: (): THREE.Material[] =>
+      [...bound.values()].flatMap(({ near, far }) => (far ? [near, far] : [near])),
+  };
 };
 
 const disposeGeometries = (meshes: readonly THREE.Mesh[]): void => {
@@ -91,6 +130,8 @@ export interface RegionalArchetypePart {
   readonly geometry: THREE.BufferGeometry;
   /** Replaced by the bound material when the part is first drawn. */
   material: THREE.Material;
+  /** Draws the part past the reach of its relief, if it has any. */
+  far?: THREE.Material;
   /** Placement of the part in its file. */
   readonly matrix: THREE.Matrix4;
   /** The level of detail it belongs to; a file without levels is all level 0. */
@@ -203,8 +244,9 @@ export const createRegionalModels = (
     },
     dispose(): void {
       for (const { parts, crowd } of models.values()) {
-        for (const { geometry, material } of parts) {
+        for (const { geometry, material, far } of parts) {
           geometry.dispose();
+          far?.dispose();
           disposeRegionalMaterial(material);
         }
         for (const mesh of crowd ? meshesOf(crowd.scene) : []) {
@@ -220,6 +262,8 @@ export const createRegionalModels = (
 interface InstanceSet {
   readonly holder: THREE.Group;
   meshes: THREE.InstancedMesh[];
+  /** The stand-in of each mesh whose part has relief, in the same order. */
+  far: (THREE.InstancedMesh | undefined)[];
   capacity: number;
   placements: readonly RegionalPlacement[];
   releaseWindows?: (() => void) | void;
@@ -257,7 +301,13 @@ export const createRegionalDraw = (
   const tiles = new THREE.Group();
   tiles.name = 'ashfoxRegionalTiles';
   deps.root.add(tiles);
-  const binder = createTileBinder(deps, tiles);
+  const relief = createRegionalRelief(deps.uniformsOf);
+  const binder = createTileBinder(deps, tiles, relief);
+  const pairsOf = new WeakMap<RegionalTileData, [THREE.Mesh, THREE.Mesh][]>();
+  /** Whether each placement was last drawn with depth written. */
+  const reached = new WeakMap<RegionalPlacement, boolean>();
+  const box = new THREE.Box3();
+  const worldPlaced = new THREE.Matrix4();
   const dirty = new Set<number>();
   const placed = new THREE.Matrix4();
   const instance = new THREE.Matrix4();
@@ -282,16 +332,26 @@ export const createRegionalDraw = (
     return tier;
   };
 
+  const reaches = (
+    archetype: number,
+    model: RegionalArchetypeModel,
+    placement: RegionalPlacement,
+  ): boolean => {
+    regionalPlacementMatrix(header, header.archetypes[archetype]!, placement, placed);
+    worldPlaced.multiplyMatrices(deps.root.matrixWorld, placed);
+    return relief.near(box.copy(model.bounds).applyMatrix4(worldPlaced));
+  };
+
   /** Puts each placement of an archetype on the meshes of its level. */
   const place = (archetype: number, model: RegionalArchetypeModel, set: InstanceSet): void => {
     const levels: RegionalPlacement[][] = model.distances.map(() => []);
     for (const placement of set.placements) {
       const tier = tierOf(model, placement);
       drawn.set(placement, tier);
+      reached.set(placement, reaches(archetype, model, placement));
       levels[tier]!.push(placement);
     }
-    set.meshes.forEach((mesh, at) => {
-      const list = levels[model.parts[at]!.tier] ?? [];
+    const fill = (mesh: THREE.InstancedMesh, at: number, list: RegionalPlacement[]): void => {
       list.forEach((placement, slot) => {
         regionalPlacementMatrix(header, header.archetypes[archetype]!, placement, placed);
         mesh.setMatrixAt(slot, instance.multiplyMatrices(placed, model.parts[at]!.matrix));
@@ -300,17 +360,33 @@ export const createRegionalDraw = (
       mesh.visible = list.length > 0;
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
+    };
+    set.meshes.forEach((mesh, at) => {
+      const list = levels[model.parts[at]!.tier] ?? [];
+      const far = set.far[at];
+      if (!far) return fill(mesh, at, list);
+      fill(
+        mesh,
+        at,
+        list.filter((placement) => reached.get(placement)),
+      );
+      fill(
+        far,
+        at,
+        list.filter((placement) => !reached.get(placement)),
+      );
     });
   };
 
   const clearSet = (set: InstanceSet): void => {
     set.releaseWindows?.();
     deps.atmosphere()?.releaseRoot(set.holder);
-    for (const mesh of set.meshes) {
-      mesh.removeFromParent();
-      mesh.dispose();
+    for (const mesh of [...set.meshes, ...set.far]) {
+      mesh?.removeFromParent();
+      mesh?.dispose();
     }
     set.meshes = [];
+    set.far = [];
     set.capacity = 0;
   };
 
@@ -318,7 +394,7 @@ export const createRegionalDraw = (
   const setFor = (archetype: number, model: RegionalArchetypeModel, count: number): InstanceSet => {
     let set = sets.get(archetype);
     if (!set) {
-      set = { holder: new THREE.Group(), meshes: [], capacity: 0, placements: [] };
+      set = { holder: new THREE.Group(), meshes: [], far: [], capacity: 0, placements: [] };
       set.holder.name = header.archetypes[archetype]!.id;
       deps.root.add(set.holder);
       sets.set(archetype, set);
@@ -326,20 +402,40 @@ export const createRegionalDraw = (
     if (count <= set.capacity) return set;
     clearSet(set);
     const capacity = (set.capacity = THREE.MathUtils.ceilPowerOfTwo(count));
-    set.meshes = model.parts.map((part) => {
-      const mesh = new THREE.InstancedMesh(part.geometry, part.material, capacity);
+    const make = (geometry: THREE.BufferGeometry, material: THREE.Material) => {
+      const mesh = new THREE.InstancedMesh(geometry, material, capacity);
       mesh.count = 0;
       mesh.visible = false;
       set!.holder.add(mesh);
       return mesh;
-    });
+    };
+    // Copies are taken before the binding, which the far material goes through as well.
+    const spares = model.parts.map((part) => part.far ?? relief.copy(part.material));
+    set.meshes = model.parts.map((part) => make(part.geometry, part.material));
     bindWorldRootPom(set.holder, deps.root, deps.pomOptions(), set.meshes);
-    set.meshes.forEach((mesh, at) => (model.parts[at]!.material = mesh.material as THREE.Material));
-    deps.bindFlora(set.holder, set.meshes);
+    set.far = set.meshes.map((mesh, at) =>
+      relief.writesDepth(mesh.material as THREE.Material)
+        ? make(mesh.geometry, spares[at]!)
+        : undefined,
+    );
+    const far = set.far.filter((mesh) => mesh !== undefined);
+    bindWorldRootPom(set.holder, deps.root, deps.pomOptions(), far);
+    set.meshes.forEach((mesh, at) => {
+      const part = model.parts[at]!;
+      part.material = mesh.material as THREE.Material;
+      part.far = set!.far[at]?.material as THREE.Material | undefined;
+    });
+    const all = [...set.meshes, ...far];
+    deps.bindFlora(set.holder, all);
     // Atmosphere patches the window materials after the lighting has cloned them.
-    set.releaseWindows = deps.bindWindows(set.holder, set.meshes);
-    lit(deps, set.holder, set.meshes);
-    set.meshes.forEach((mesh, at) => (mesh.castShadow = model.parts[at]!.castShadow));
+    set.releaseWindows = deps.bindWindows(set.holder, all);
+    for (const mesh of far) relief.drop(mesh.material as THREE.Material);
+    lit(deps, set.holder, all);
+    for (const [at, part] of model.parts.entries()) {
+      for (const mesh of [set.meshes[at], set.far[at]]) {
+        if (mesh) mesh.castShadow = part.castShadow;
+      }
+    }
     deps.compile(set.holder);
     return set;
   };
@@ -366,7 +462,8 @@ export const createRegionalDraw = (
     mount(data: RegionalTileData): void {
       data.root.visible = false;
       tiles.add(data.root);
-      binder.bind(data.root, data.meshes);
+      pairsOf.set(data, binder.bind(data.root, data.meshes));
+      deps.compile(data.root);
     },
     /** Readies an archetype while its tile loads, before the frame that first shows it. */
     prepare(archetype: number): void {
@@ -409,11 +506,34 @@ export const createRegionalDraw = (
       }
     },
     compileAll(): void {
-      for (const { holder } of sets.values()) deps.compile(holder);
+      for (const holder of [...tiles.children, ...[...sets.values()].map((set) => set.holder)]) {
+        deps.compile(holder);
+      }
     },
     /** What is placed on the shown tiles, plants aside. */
     placements: (): readonly RegionalPlacement[] =>
       [...shownTiles].flatMap((data) => data.placements),
+    /** Writes depth only for what relief can show on, seen from an eye in world space. */
+    reach(from: THREE.Vector3): void {
+      relief.look(from);
+      for (const data of shownTiles) {
+        for (const [near, far] of pairsOf.get(data) ?? []) {
+          near.updateWorldMatrix(true, false);
+          near.geometry.boundingBox ?? near.geometry.computeBoundingBox();
+          near.visible = relief.near(
+            box.copy(near.geometry.boundingBox!).applyMatrix4(near.matrixWorld),
+          );
+          far.visible = !near.visible;
+        }
+      }
+      for (const [archetype, set] of sets) {
+        const model = models.get(archetype)!;
+        const moved = set.far.some((mesh) => mesh !== undefined)
+          ? set.placements.some((at) => reaches(archetype, model, at) !== reached.get(at))
+          : false;
+        if (moved) place(archetype, model, set);
+      }
+    },
     /** Changes levels of detail for an eye in the frame of the root, once it moved a block. */
     look(from: THREE.Vector3): void {
       if (eye.distanceTo(from) < header.blockMeters) return;

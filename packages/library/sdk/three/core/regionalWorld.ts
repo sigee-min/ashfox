@@ -235,6 +235,12 @@ export async function loadRegionalWorld(
       bindFlora: (holder, meshes) =>
         bindChunkFloraMeshes(holder, clock, floraClones, floraSun, floraEnvironment, meshes),
       compile,
+      uniformsOf: (material) =>
+        (
+          options.renderer.properties?.get(material) as {
+            uniforms?: Record<string, THREE.IUniform>;
+          }
+        )?.uniforms,
     },
     header,
     models.models,
@@ -282,6 +288,7 @@ export async function loadRegionalWorld(
       projection.multiplyMatrices(viewed.projectionMatrix, viewed.matrixWorldInverse);
       frustum.setFromProjectionMatrix(projection);
     }
+    draw.reach(eyePoint);
     root.worldToLocal(eyePoint);
     eye[0] = Math.floor(eyePoint.x / bm);
     eye[1] = Math.floor(eyePoint.z / bm);

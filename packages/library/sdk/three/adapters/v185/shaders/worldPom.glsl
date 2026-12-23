@@ -433,7 +433,7 @@ if (ashfoxPomScale > 0.0 || ashfoxPomBaseFade > 0.02) {
   }
 }
 // @ashfox:frag-depth-start
-#if defined(ASHFOX_POM_DEPTH_WRITE) && ASHFOX_POM_DEPTH_WRITE && !defined(USE_LOGDEPTHBUF)
+#if defined(ASHFOX_POM_DEPTH_WRITE) && ASHFOX_POM_DEPTH_WRITE && !defined(USE_LOGDEPTHBUF) && !defined(ASHFOX_POM_BEYOND_FADE)
 float ashfoxOutDepth = gl_FragCoord.z;
 if (ashfoxPomRayOffsetM > 0.0) {
   #ifdef USE_REVERSED_DEPTH_BUFFER
