@@ -15,11 +15,9 @@
  * The header names one scene file, which holds what is true of the whole world. What a kind of
  * thing does, lights and gives off stands once in its archetype.
  *
- * Pixels of surfaces are KTX2 files (UASTC, zstd): the arrays of the header for the ground,
- * buildings and trees, and the maps of an archetype for its models. They are sampled nearest when
- * magnified. A GLB of a world holds no image but one: a tile embeds the contact ramp, 16x4 grey
- * texels rising linearly from 0 to 255 along `u`, which the `occlusionTexture` of its ground reads
- * with `TEXCOORD_1`.
+ * No GLB of a world holds an image or a texture. Its pixels are KTX2 files (UASTC, zstd): the
+ * arrays of the header for the ground, buildings and trees, and the maps of an archetype for its
+ * models. They are sampled nearest when magnified.
  *
  * Module runs only the shared wire rules, so every host loads it as-is.
  */
@@ -93,8 +91,16 @@ type RegionalPoint = readonly [number, number, number];
  * its tile, so the values may exceed 1. Relief fades within one to two texels of the face edge,
  * measured on the unwrapped UV as `min(uv - min, max - uv)`, never on `fract(uv)`: on a face smaller
  * than a tile the ray would otherwise reach into the repeated neighbour.
+ * `TEXCOORD_1.x` of the ground is the contact ramp of `REGIONAL_CONTACT_AO`.
  */
 export type RegionalArrayName = 'terrain' | 'archetype';
+
+/**
+ * The contact occlusion of the ground, on indirect light only and drawn without a texture:
+ * `ao = clamp((TEXCOORD_1.x * texels - 0.5) / (texels - 1), 0, 1)`, and the light that stays is
+ * `1 - strength * (1 - ao)`.
+ */
+export const REGIONAL_CONTACT_AO = { texels: 16, strength: 0.65 } as const;
 
 /** The extras of a material of a world. */
 export interface RegionalMaterialExtras {

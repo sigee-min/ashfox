@@ -5,7 +5,7 @@
 import type { RegionalTileRecord } from '../../../../../../../library/sdk/spec/regionalIndex';
 import type { WorkspacePbrAsset } from '../../../../../project/workspace/pbrAssets';
 import type { RecordRegistry } from '../../../../../project/stdlib/records';
-import type { GltfMaterial, GltfSampler, GltfTexture } from '../../contract';
+import type { GltfMaterial } from '../../contract';
 
 /** The sun that lights the static GI: the direction to it and its linear colour. */
 export interface RegionalSun {
@@ -94,10 +94,6 @@ export interface RegionalContext {
   /** The pack id of each decoration, by its model file. */
   readonly decorations: ReadonlyMap<string, string>;
   readonly materials: readonly GltfMaterial[];
-  /** PNG of the contact ramp, the one image a tile carries. */
-  readonly ramp: Uint8Array;
-  readonly textures: readonly GltfTexture[];
-  readonly samplers: readonly GltfSampler[];
 }
 
 export const NO_WATER = -32768;

@@ -241,7 +241,7 @@ export const buildContext = (
   );
   const id = input.intent.sourcePath;
   const shared = shareSurfaces(id, surfaces, plan, names);
-  const { layers, ground, layerOf, media, kinds } = shared;
+  const { layers, ground, layerOf, materials, kinds } = shared;
   const table = createCellTable(kinds);
   const lamp = kinds[layers.lamp]!;
   const shading: Shading = {
@@ -274,7 +274,7 @@ export const buildContext = (
       decorations: decorationsOf(input, plan),
       cells: table.seal(),
       sun: sunOf(atmosphere),
-      ...media,
+      materials,
     },
     terrain: shared.terrain,
   };

@@ -1,6 +1,6 @@
 /**
  * The GLB of one tile: at most one ground primitive and one water primitive, on positions that are
- * exact on the half-block grid, bound to the textures that all tiles share.
+ * exact on the half-block grid. It names the arrays of the header and holds no image.
  */
 import { GltfBinaryWriter } from '../../mesh/binary';
 import { finalizeGlbSync } from '../../mesh/glb';
@@ -84,15 +84,6 @@ export const tileGlb = (name: string, mesh: TileMesh, context: RegionalContext):
     name,
     nodes: [node],
     meshes: primitives.length > 0 ? [{ name, primitives }] : [],
-    images: [
-      {
-        bufferView: writer.addBufferView(context.ramp),
-        mimeType: 'image/png',
-        name: 'terrain_ao_lut',
-      },
-    ],
-    samplers: [...context.samplers],
-    textures: [...context.textures],
     materials,
     usesTextureTransform: false,
   });
