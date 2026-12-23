@@ -21,8 +21,9 @@ pub type RegionalCell = (i64, i64, i32);
 pub trait RegionalGroundFn: Fn(i64, i64) -> Option<Option<i32>> {}
 impl<T: Fn(i64, i64) -> Option<Option<i32>>> RegionalGroundFn for T {}
 
-/// The answer to a search.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The answer to a search, written as every host writes it: a `status` and the `cells` found.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "status", content = "cells", rename_all = "kebab-case")]
 pub enum RegionalWay {
     /// The cells walked, from start to end.
     Found(Vec<RegionalCell>),

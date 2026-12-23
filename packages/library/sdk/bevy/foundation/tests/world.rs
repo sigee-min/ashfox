@@ -10,7 +10,7 @@ use bevy::asset::{Asset, AssetApp, AssetPlugin, AssetServer, Assets, LoadState};
 use bevy::ecs::{hierarchy::ChildOf, observer::On, resource::Resource, system::*};
 use bevy::state::{state::NextState, state_scoped::DespawnOnExit};
 use bevy::{MinimalPlugins, app::*, math::*, transform::components::Transform};
-use serde_json::Value;
+use serde_json::{Value, from_str, from_value, json};
 use std::{path::Path, time::*};
 
 const M: &str = r#"{"format":"ashfox-game-assets","version":1,"assets":[{"id":"fantasy_harbor","kind":"world","meta":"worlds/fantasy_harbor.world.json","coordinateSystem":"gltf2","size":128,"chunkSize":64,"chunkCount":2,"files":[{"path":"worlds/fantasy_harbor.world.json","sha256":"abc","byteLength":200}]}]}"#;
@@ -393,69 +393,58 @@ fn real_cli_export() {
     }
 }
 
-/// The cases of `spec/regionalVectors.json`, shared with the Three.js SDK.
 #[test]
 fn regional_vectors_select_and_walk_alike() {
     use ashfox_bevy_foundation::regional::*;
-    use serde_json::{Value, from_value, json};
-    let text = include_str!("../../../spec/regionalVectors.json");
-    let vectors: Value = serde_json::from_str(text).unwrap();
-    let list = |value: &Value| value.as_array().unwrap().clone();
-    let pair = |value: &Value| from_value::<[i64; 2]>(value.clone()).unwrap();
-    let selection = &vectors["selection"];
-    let header = &selection["header"];
+    let vectors: Value = from_str(include_str!("../../../spec/regionalVectors.json")).unwrap();
+    let list = |v: &Value| v.as_array().unwrap().clone();
+    let pair = |v: &Value| from_value::<[i64; 2]>(v.clone()).unwrap();
+    let number = |v: &Value| v.as_f64().unwrap();
+    let (set, header) = (&vectors["selection"], &vectors["selection"]["header"]);
     let roots: Vec<[i32; 2]> = from_value(header["roots"].clone()).unwrap();
+    let [tile_blocks, root_level] = ["tileBlocks", "rootLevel"].map(|k| number(&header[k]) as u32);
     let start = RegionalRoots {
-        tile_blocks: header["tileBlocks"].as_u64().unwrap() as u32,
-        root_level: header["rootLevel"].as_u64().unwrap() as u32,
+        tile_blocks,
+        root_level,
         roots: &roots,
     };
-    let tiles = list(&selection["tiles"]);
     let node = |key: TileKey| {
-        let tile = tiles.iter().find(|t| t["key"] == key.to_string())?;
-        let number = |name: &str| tile[name].as_u64();
-        Some((number("children")? as u8, number("errorTicks")? as u32))
+        let named = |t: &Value| t["key"] == key.to_string();
+        let tile = list(&set["tiles"]).into_iter().find(named)?;
+        let [children, error] = ["children", "errorTicks"].map(|k| number(&tile[k]));
+        Some((children as u8, error as u32))
     };
-    for case in list(&selection["cases"]) {
-        let reach = case["reach"].as_u64().unwrap() as u32;
+    for case in list(&set["cases"]) {
+        let reach = number(&case["reach"]) as u32;
         let found = select_regional_tiles(start, node, pair(&case["eye"]), reach);
         let found: Vec<_> = found.iter().map(ToString::to_string).collect();
         assert_eq!(json!(found), case["shown"], "{}", case["name"]);
     }
-    let movement = &vectors["movement"];
-    let actor = &movement["actor"];
+    let (movement, actor) = (&vectors["movement"], &vectors["movement"]["actor"]);
     for case in [list(&movement["ways"]), list(&movement["poses"])].concat() {
         let rows: Vec<String> = from_value(case["rows"].clone()).unwrap();
-        let origin = pair(&case["origin"]);
-        let world = case.get("world");
-        let world = world.map(|w| from_value::<[i64; 4]>(w.clone()).unwrap());
+        let [ox, oz] = pair(&case["origin"]);
+        let world: Option<[i64; 4]> = case.get("world").map(|w| from_value(w.clone()).unwrap());
         let ground = |x: i64, z: i64| {
             if world.is_some_and(|[x0, z0, x1, z1]| x < x0 || z < z0 || x >= x1 || z >= z1) {
                 return Some(None);
             }
-            let row = rows.get((z - origin[1]) as usize);
-            match row.and_then(|row| row.as_bytes().get((x - origin[0]) as usize)) {
-                Some(b' ') => None,
-                mark => Some(mark.and_then(|&m| (m as char).to_digit(10).map(|d| d as i32))),
-            }
+            let row = rows.get((z - oz) as usize).map(String::as_bytes);
+            let mark = row.and_then(|row| row.get((x - ox) as usize));
+            let tick = |&m: &u8| char::from(m).to_digit(10).map(|d| d as i32);
+            (mark != Some(&b' ')).then(|| mark.and_then(tick))
         };
         let answer = if case.get("home").is_none() {
-            match find_regional_way(ground, pair(&case["from"]), pair(&case["to"])) {
-                RegionalWay::Found(cells) => json!({ "status": "found", "cells": cells }),
-                RegionalWay::NoPath => json!({ "status": "no-path" }),
-                RegionalWay::Unavailable => json!({ "status": "unavailable" }),
-            }
+            let [from, to] = ["from", "to"].map(|k| pair(&case[k]));
+            json!(find_regional_way(ground, from, to))
         } else {
             let home = pair(&case["home"]).map(|v| v as f64 + 0.5);
-            let id = actor["id"].as_str().unwrap();
-            let speed = actor["blocksPerSecond"].as_f64().unwrap();
-            let dwell = actor["dwellSeconds"].as_f64().unwrap();
-            let seconds = case["milliseconds"].as_f64().unwrap() / 1000.0;
-            let legs = plan_regional_walk(ground, id, home);
+            let [speed, dwell] = ["blocksPerSecond", "dwellSeconds"].map(|k| number(&actor[k]));
+            let legs = plan_regional_walk(ground, actor["id"].as_str().unwrap(), home);
+            let seconds = number(&case["milliseconds"]) / 1000.0;
             let pose = legs.and_then(|legs| regional_pose_at(&legs, speed, dwell, seconds));
-            let milli = |v: f64| (v * 1000.0).round() as i64;
             pose.map_or(Value::Null, |p| {
-                let (x, z, tick) = (milli(p.x), milli(p.z), milli(p.tick));
+                let [x, z, tick] = [p.x, p.z, p.tick].map(|v| (v * 1000.0).round() as i64);
                 json!({ "x": x, "z": z, "tick": tick, "turn": p.turn, "walking": p.walking })
             })
         };
