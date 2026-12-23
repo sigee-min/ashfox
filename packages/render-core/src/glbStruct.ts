@@ -127,9 +127,12 @@ export const buildStructureScene = async (
       disposeGlbTree(gltf.scene);
     },
   ];
+  // A section opens rooms to look into, so the rooms it cuts through keep all their lamps.
+  const ceiling = payload.rooms
+    .filter((room) => room.from[1] < (source.clipY ?? Infinity))
+    .reduce((top, room) => Math.max(top, room.to[1]), source.clipY ?? Infinity);
   for (const light of payload.playableMeta.lights) {
-    // A lamp at or above the cut left with its fixture.
-    if (source.clipY !== undefined && light.position[1] >= source.clipY) continue;
+    if (light.position[1] >= ceiling) continue;
     const point = new THREE.PointLight(light.color, light.intensity, light.radius);
     point.position.set(light.position[0], light.position[1], light.position[2]);
     root.add(point);
