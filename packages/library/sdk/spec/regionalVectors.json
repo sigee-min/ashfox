@@ -122,6 +122,15 @@
         "home": [0, 0],
         "milliseconds": 3000,
         "expect": null
+      },
+      {
+        "name": "at the edge of the world",
+        "origin": [0, 0],
+        "rows": ["000 "],
+        "world": [0, 0, 3, 1],
+        "home": [0, 0],
+        "milliseconds": 3000,
+        "expect": { "x": 1500, "z": 500, "tick": 0, "turn": 3, "walking": false }
       }
     ]
   }

@@ -23,7 +23,10 @@ export const REGIONAL_MOVEMENT = {
   searchCells: 65_536,
 } as const;
 
-/** The tick of walkable ground in a column, `null` where nobody stands, `undefined` if unloaded. */
+/**
+ * The tick of walkable ground in a column. `null` where nobody stands, which holds for every column
+ * outside the world; `undefined` only for a column of a tile that exists and is not loaded.
+ */
 export type RegionalGround = (x: number, z: number) => number | null | undefined;
 
 export type RegionalCell = readonly [x: number, z: number, tick: number];
@@ -189,6 +192,8 @@ export interface RegionalMovementCase {
   readonly origin: readonly number[];
   readonly from?: readonly number[];
   readonly to?: readonly number[];
+  /** Columns of the world, `[minX, minZ, maxX, maxZ]` without the upper ones. */
+  readonly world?: readonly number[];
   /** The column the actor is at home in. */
   readonly home?: readonly number[];
   readonly milliseconds?: number;
@@ -200,9 +205,10 @@ export interface RegionalMovementCase {
  */
 export const answerRegionalCase = (
   actor: { readonly id: string; readonly blocksPerSecond: number; readonly dwellSeconds: number },
-  { rows, origin, from, to, home, milliseconds = 0 }: RegionalMovementCase,
+  { rows, origin, world, from, to, home, milliseconds = 0 }: RegionalMovementCase,
 ): unknown => {
   const ground: RegionalGround = (x, z) => {
+    if (world && (x < world[0]! || z < world[1]! || x >= world[2]! || z >= world[3]!)) return null;
     const mark = rows[z - origin[1]!]?.[x - origin[0]!];
     return mark === ' ' ? undefined : mark === undefined || mark === '#' ? null : Number(mark);
   };
