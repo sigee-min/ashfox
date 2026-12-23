@@ -280,7 +280,7 @@ const packAtlasWithGutter = (
   const descs = records.map(resolveSurfaceDescriptor);
   // Built surfaces keep the pack's texel size (never finer than the slot), like their structures.
   const sizes = records.map(({ recipe, value }) =>
-    value.flags.architecture ? Math.min(recipe.value.size, tilePx) : tilePx,
+    assertSurfaceTilePx(value.flags.architecture ? Math.min(recipe.value.size, tilePx) : tilePx),
   );
   const keys = records.map((record, i) => tileKeyOf(record, descs[i]!, sizes[i]!));
   const remaining = new Map<string, number>();
