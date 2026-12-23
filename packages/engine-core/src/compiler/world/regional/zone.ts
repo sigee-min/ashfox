@@ -1,0 +1,191 @@
+/**
+ * One zone, in order: ground, streets and lots with their doors, reservations, then what fills
+ * the rest. Zones are solved in symbol order and a later zone keeps off the cells of an earlier
+ * one; only zones that overlap can influence each other. The symbol holds the zone name, so
+ * renaming one of two overlapping zones may move houses.
+ */
+import type { WorldBlockIntent } from '../../../project/world/intent';
+import type { Bounds2, FrontageInput, PathInput, PlazaInput } from '../frontage';
+import { contentOf } from './lookup';
+import { groundCells } from './paving';
+import { solveLotsAndDoors, type LotPlan, type LotStats } from './lots';
+import { measureObject } from './measure';
+import { populateZone } from './populate';
+import { claimedBy, reserveZone } from './reserve';
+import type { PopulateItem } from './spots';
+import type { Flyer } from './flights';
+import { sampleZone, type WorldTerrain, type ZoneGround } from './terrain';
+import { RegionalFailure, type GroundCell, type RegionalInput, type ZonePlan } from './types';
+
+type Zone = WorldBlockIntent<'zone'>;
+
+export interface ZoneStats extends LotStats {
+  terrainTiles: number;
+  largestZoneCells: number;
+  skippedSpacings: number;
+}
+
+const zoneBounds = (terrain: WorldTerrain, zone: Zone): Bounds2 => {
+  const all = terrain.bounds;
+  const width = zone.size?.[0] ?? all.maxX - all.minX + 1;
+  const depth = zone.size?.[1] ?? all.maxZ - all.minZ + 1;
+  const world = zone.frame === 'world';
+  const x = (zone.at?.[0] ?? 0) - (world ? terrain.offsetX : 0);
+  const z = (zone.at?.[1] ?? 0) - (world ? terrain.offsetZ : 0);
+  const left = x - Math.floor(width / 2);
+  const top = z - Math.floor(depth / 2);
+  const bounds = {
+    minX: Math.max(all.minX, left),
+    minZ: Math.max(all.minZ, top),
+    maxX: Math.min(all.maxX, left + width - 1),
+    maxZ: Math.min(all.maxZ, top + depth - 1),
+  };
+  if (bounds.minX > bounds.maxX || bounds.minZ > bounds.maxZ) {
+    const message = `Zone "${zone.name}" lies outside the terrain.`;
+    throw new RegionalFailure({ code: 'world.zone-outside', message, span: zone.span });
+  }
+  return bounds;
+};
+
+/** The ground as frontage may use it: what earlier zones hold is neither land nor water. */
+const keepOff = (ground: ZoneGround, earlier: readonly ZonePlan[]): ZoneGround['grid'] => {
+  const { minX, minZ, sizeX, sizeZ } = ground.grid;
+  const usable = Uint8Array.from(ground.grid.usable);
+  const water = Uint8Array.from(ground.grid.water);
+  for (const box of claimedBy(earlier)) {
+    const lastZ = Math.min(box.maxZ, minZ + sizeZ - 1);
+    const lastX = Math.min(box.maxX, minX + sizeX - 1);
+    for (let z = Math.max(box.minZ, minZ); z <= lastZ; z += 1) {
+      for (let x = Math.max(box.minX, minX); x <= lastX; x += 1) {
+        usable[(z - minZ) * sizeX + (x - minX)] = 0;
+        water[(z - minZ) * sizeX + (x - minX)] = 0;
+      }
+    }
+  }
+  return { ...ground.grid, usable, water };
+};
+
+const plazaInput = (
+  terrain: WorldTerrain,
+  zone: Zone,
+  bounds: Bounds2,
+  plaza: WorldBlockIntent<'plaza'>,
+): PlazaInput => {
+  const input = { id: plaza.symbol, size: plaza.size, links: plaza.links };
+  if (!plaza.at) return input;
+  let x = plaza.at[0];
+  let z = plaza.at[1];
+  if (plaza.frame === 'zone') {
+    x += zone.at ? (bounds.minX + bounds.maxX + 1) >> 1 : 0;
+    z += zone.at ? (bounds.minZ + bounds.maxZ + 1) >> 1 : 0;
+  } else if (plaza.frame === 'world') {
+    x -= terrain.offsetX;
+    z -= terrain.offsetZ;
+  }
+  return { ...input, center: { x, z } };
+};
+
+const populateItem = (input: RegionalInput, block: WorldBlockIntent<'populate'>): PopulateItem => {
+  const kind = block.use.kind === 'actor' ? 'actor' : 'prop';
+  const content = contentOf(input.packs, block.use, kind, block.span);
+  const size = measureObject(input.objectOf(content.sources[0]!), input.intent.block / 1000);
+  const behaviour = content.kind === 'actor' ? content.behaviour : undefined;
+  const flightTicks = block.use.flightClearanceTicks;
+  return { block, kind, support: block.support, size, behaviour, flightTicks };
+};
+
+/** The box of the lots, or of the streets where nothing stands; a flock keeps over it. */
+const builtBox = (cells: readonly GroundCell[], lots: LotPlan): Bounds2 | null => {
+  const boxes = lots.structures.length
+    ? lots.structures.map((structure) => structure.lot)
+    : cells.map(({ x, z }) => ({ minX: x, minZ: z, maxX: x, maxZ: z }));
+  if (boxes.length === 0) return null;
+  return boxes.reduce((all, box) => ({
+    minX: Math.min(all.minX, box.minX),
+    minZ: Math.min(all.minZ, box.minZ),
+    maxX: Math.max(all.maxX, box.maxX),
+    maxZ: Math.max(all.maxZ, box.maxZ),
+  }));
+};
+
+const EMPTY: LotPlan = {
+  frontage: {
+    ok: true,
+    publicCells: [],
+    shoulders: [],
+    edges: [],
+    lots: [],
+    rootCell: { x: 0, z: 0, y: 0 },
+  },
+  structures: [],
+  walk: [],
+};
+
+interface PlannedZone {
+  readonly zone: ZonePlan;
+  /** Solved after every zone, over all of them. */
+  readonly flyers: readonly Flyer[];
+}
+
+export const planZone = (
+  input: RegionalInput,
+  terrain: WorldTerrain,
+  zone: Zone,
+  earlier: readonly ZonePlan[],
+  stats: ZoneStats,
+): PlannedZone => {
+  const { intent, packs } = input;
+  const mine = <T extends { readonly in: string }>(blocks: readonly T[]) =>
+    blocks.filter((block) => block.in === zone.symbol);
+  const bounds = zoneBounds(terrain, zone);
+  const ground = sampleZone(terrain, bounds);
+  stats.terrainTiles += ground.tiles;
+  stats.largestZoneCells = Math.max(stats.largestZoneCells, ground.grid.usable.length);
+  const paths = mine(intent.paths).map(({ symbol, rank, from, to, links }): PathInput => ({
+    id: symbol,
+    rank,
+    from,
+    to,
+    links,
+  }));
+  const plazas = mine(intent.plazas).map((plaza) => plazaInput(terrain, zone, bounds, plaza));
+  const places = mine(intent.places);
+  const frontageInput: FrontageInput = {
+    seed: intent.seed,
+    tileBlocks: terrain.tileBlocks,
+    zone: { id: zone.symbol, scale: zone.scale, density: zone.density },
+    grid: keepOff(ground, earlier),
+    paths,
+    plazas,
+  };
+  const named = [...intent.paths, ...intent.plazas, ...places];
+  const spanOf = (symbol: string) =>
+    named.find((block) => block.symbol === symbol)?.span ?? zone.span;
+  const empty = paths.length + plazas.length + places.length === 0;
+  const lots = empty
+    ? EMPTY
+    : solveLotsAndDoors({
+        input: frontageInput,
+        ground,
+        blocks: places,
+        packs,
+        spanOf,
+        stats,
+      });
+  const targets = new Set([...paths, ...plazas].map((block) => block.id));
+  const items = intent.populates
+    .filter((block) => block.in === zone.symbol || targets.has(block.along ?? ''))
+    .map((block) => populateItem(input, block));
+  const reserved = reserveZone(ground, lots, earlier);
+  const context = { seed: intent.seed, reserved, publicCells: lots.frontage.publicCells };
+  const walking = items.filter((item) => item.flightTicks === undefined);
+  const { objects, skippedSpacings } = populateZone(context, walking);
+  stats.skippedSpacings += skippedSpacings;
+  const cells = groundCells(input, mine(intent.paths), mine(intent.plazas), lots);
+  const over = builtBox(cells, lots) ?? bounds;
+  const flyers = items
+    .filter((item) => item.flightTicks !== undefined)
+    .map((item) => ({ item, zoneId: zone.symbol, bounds: over }));
+  const structures = lots.structures;
+  return { zone: { id: zone.symbol, bounds, ground: cells, structures, objects }, flyers };
+};

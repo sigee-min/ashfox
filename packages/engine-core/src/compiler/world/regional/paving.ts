@@ -1,0 +1,67 @@
+/**
+ * The ground cells of a zone, one per column, and their paving. A walk over a shoulder replaces
+ * it; a street stays as it is. Where routes overlap, one of them decides both the paving and how
+ * far across a cell lies. Crossings, bridges and walks keep their own material.
+ */
+import type { WorldBlockIntent } from '../../../project/world/intent';
+import { contentOf } from './lookup';
+import type { LotPlan } from './lots';
+import { acrossOf, cellKey, mixLayer, type SurfaceMix } from './surfaceMix';
+import type { GroundCell, RegionalInput } from './types';
+
+type Path = WorldBlockIntent<'path'>;
+type Plaza = WorldBlockIntent<'plaza'>;
+
+const mixesOf = (
+  input: RegionalInput,
+  blocks: readonly (Path | Plaza)[],
+): ReadonlyMap<string, SurfaceMix> =>
+  new Map(
+    blocks.flatMap((block) => {
+      if (!block.surface) return [];
+      const content = contentOf(input.packs, block.surface, 'surface', block.span);
+      const { patchBlocks, layers } = content;
+      return [[block.symbol, { id: block.surface.id, patchBlocks, layers }] as const];
+    }),
+  );
+
+export const groundCells = (
+  input: RegionalInput,
+  paths: readonly Path[],
+  plazas: readonly Plaza[],
+  lots: LotPlan,
+): GroundCell[] => {
+  const mixes = mixesOf(input, [...paths, ...plazas]);
+  const across = acrossOf(lots.frontage.publicCells, lots.frontage.edges);
+  const paved = (cell: GroundCell, route: string, share: number): GroundCell => {
+    const mix = mixes.get(route);
+    if (!mix) return cell;
+    const material = mixLayer(input.intent.seed, mix, cell.x, cell.z, share);
+    return { ...cell, paving: mix.id, material };
+  };
+  const level = (y: number) => ({
+    shape: (y & 1 ? 'slab' : 'block') as GroundCell['shape'],
+    facing: null,
+  });
+  const cells = new Map<string, GroundCell>();
+  const put = (cell: GroundCell) => cells.set(cellKey(cell.x, cell.z), cell);
+  for (const { x, z, y, routeId } of lots.frontage.shoulders) {
+    put(paved({ x, z, y, surface: 'shoulder', ...level(y) }, routeId, 1));
+  }
+  for (const { x, z, y, kind, facing } of lots.walk) {
+    put({ x, z, y, surface: 'walk', shape: kind, facing });
+  }
+  for (const { x, z, y, surface } of lots.frontage.publicCells) {
+    const cell = { x, z, y, surface, ...level(y) };
+    const own = surface === 'crossing' || surface === 'bridge';
+    const { route, share } = across.get(cellKey(x, z))!;
+    put(own ? cell : paved(cell, route, share));
+  }
+  // A threshold inside a footprint belongs to its structure.
+  for (const { footprint } of lots.structures) {
+    for (let z = footprint.minZ; z <= footprint.maxZ; z += 1) {
+      for (let x = footprint.minX; x <= footprint.maxX; x += 1) cells.delete(cellKey(x, z));
+    }
+  }
+  return [...cells.values()].sort((a, b) => a.x - b.x || a.z - b.z);
+};
