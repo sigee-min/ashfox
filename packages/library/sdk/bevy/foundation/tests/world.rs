@@ -392,3 +392,71 @@ fn real_cli_export() {
         println!("REAL_EXPORT {wid} {} {}", w.size, w.chunks.len());
     }
 }
+
+/// `REGIONAL_SELECTION_VECTORS` and `REGIONAL_MOVEMENT_VECTORS` of the shared spec.
+#[test]
+fn regional_vectors_select_and_walk_alike() {
+    use ashfox_bevy_foundation::regional::*;
+    let start = RegionalRoots {
+        tile_blocks: 64,
+        root_level: 1,
+        roots: &[[0, 0]],
+    };
+    let node = |key: TileKey| Some(if key.level == 1 { (0b0111, 4) } else { (0, 0) });
+    let fine = vec!["0/0/0", "0/1/0", "0/0/1"];
+    for (eye, reach, shown) in [
+        ([32, 32], 8, fine.clone()),
+        ([-31, 0], 8, fine),
+        ([-32, 0], 8, vec!["1/0/0"]),
+        ([0, 160], 8, vec!["1/0/0"]),
+        ([32, 32], 0, vec!["1/0/0"]),
+    ] {
+        let found = select_regional_tiles(start, node, eye, reach);
+        let found: Vec<_> = found.iter().map(ToString::to_string).collect();
+        assert_eq!(found, shown, "eye {eye:?} reach {reach}");
+    }
+    let ground = |rows: &'static [&str], origin: [i64; 2]| {
+        move |x: i64, z: i64| {
+            let row = rows.get((z - origin[1]) as usize);
+            match row.and_then(|row| row.as_bytes().get((x - origin[0]) as usize)) {
+                Some(b' ') => None,
+                mark => Some(
+                    mark.and_then(|&m| (m as char).to_digit(10))
+                        .map(|d| d as i32),
+                ),
+            }
+        }
+    };
+    let yard = ground(&["00000", "0###0", "00249"], [-2, -1]);
+    let found = |way| match way {
+        RegionalWay::Found(cells) => cells.iter().map(|c| (c.0, c.1)).collect(),
+        _ => Vec::new(),
+    };
+    let round = [(-1, 1), (-2, 1), (-2, 0), (-2, -1), (-1, -1), (0, -1)];
+    assert_eq!(found(find_regional_way(yard, [-1, 1], [0, -1])), round);
+    let steps = find_regional_way(yard, [-2, 1], [1, 1]);
+    assert_eq!(found(steps), [(-2, 1), (-1, 1), (0, 1), (1, 1)]);
+    let none = RegionalWay::NoPath;
+    assert_eq!(find_regional_way(yard, [1, 1], [2, 1]), none);
+    assert_eq!(
+        find_regional_way(ground(&["0#0"], [0, 0]), [0, 0], [2, 0]),
+        none
+    );
+    let unknown = find_regional_way(ground(&["0 0"], [0, 0]), [0, 0], [2, 0]);
+    assert_eq!(unknown, RegionalWay::Unavailable);
+    let pose = |walk: &dyn Fn(i64, i64) -> Option<Option<i32>>, home: [f64; 2], seconds| {
+        let legs = plan_regional_walk(walk, "w:1:walker", home)?;
+        let p = regional_pose_at(&legs, 2.0, 1.0, seconds)?;
+        Some((p.x, p.z, p.tick, p.turn, p.walking))
+    };
+    for (seconds, x) in [(0.0, -1.5), (1.25, 1.0), (1000.5, -0.5)] {
+        let expected = Some((x, -0.5, 0.0, 1, true));
+        assert_eq!(pose(&yard, [-1.5, -0.5], seconds), expected, "{seconds} s");
+    }
+    let lane = ground(&["000000000000000000000000"], [-12, 0]);
+    assert_eq!(
+        pose(&lane, [0.5, 0.5], 7.75),
+        Some((-4.0, 0.5, 0.0, 1, true))
+    );
+    assert_eq!(pose(&ground(&["000 "], [0, 0]), [0.5, 0.5], 3.0), None);
+}

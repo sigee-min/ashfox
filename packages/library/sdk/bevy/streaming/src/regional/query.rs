@@ -1,0 +1,239 @@
+//! Answers about one column of a regional world from the shown finest tile that holds it.
+//!
+//! A coarse tile never answers: without the finest one the answer is unknown. Points are metres
+//! from the terrain centre.
+
+use ashfox_bevy_foundation::regional::{
+    RegionalPlacement, RegionalWay, TileKey, find_regional_way,
+};
+use bevy::ecs::resource::Resource;
+use bevy::math::DVec3;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+const MIN_HEADROOM_M: f64 = 1.5;
+
+/// One basement floor of a column.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RegionalSubSpan {
+    /// Whether an actor may stand on it.
+    pub walkable: bool,
+    /// Share of the sky it sees, 0 to 1.
+    pub sky_access: f64,
+    /// Floor in metres.
+    pub floor_y: f64,
+    /// Ceiling in metres.
+    pub ceiling_y: f64,
+}
+
+/// The ground of one finest tile.
+#[derive(Debug, Clone, Default)]
+pub struct RegionalGroundData {
+    /// Half-block ticks, `z * tileBlocks + x`.
+    pub height: Vec<i16>,
+    /// A walkable bit per column, low bit first.
+    pub nav: Vec<u8>,
+    /// Basement floors by column.
+    pub sub: BTreeMap<u32, Vec<RegionalSubSpan>>,
+    /// What stands on the tile, including the homes of actors.
+    pub placements: Vec<RegionalPlacement>,
+}
+
+impl RegionalGroundData {
+    fn walkable(&self, cell: usize) -> Option<bool> {
+        Some(self.nav.get(cell >> 3)? >> (cell & 7) & 1 == 1)
+    }
+}
+
+/// Floor and ceiling of the space over one column.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RegionalVerticalSpan {
+    /// Floor in metres.
+    pub floor_y: f64,
+    /// Ceiling in metres, infinite under open sky.
+    pub ceiling_y: f64,
+    /// Whether it is a basement.
+    pub subterranean: bool,
+    /// Share of the sky it sees, 0 to 1.
+    pub sky_access: f64,
+}
+
+/// A way found over the loaded ground, or why there is none.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RegionalPath {
+    /// The centres of the cells walked, from start to end.
+    Found(Vec<DVec3>),
+    /// The loaded ground holds no way.
+    NoPath,
+    /// The loaded ground or the bound of the search does not tell.
+    Unavailable,
+}
+
+/// The ground of the shown finest tiles of the regional world.
+#[derive(Resource, Debug, Default)]
+pub struct AshfoxRegionalGround {
+    block_meters: f64,
+    tile_blocks: i64,
+    tiles: HashMap<[i32; 2], Arc<RegionalGroundData>>,
+}
+
+impl AshfoxRegionalGround {
+    pub(crate) fn open(&mut self, block_meters: f64, tile_blocks: u32) {
+        self.block_meters = block_meters;
+        self.tile_blocks = i64::from(tile_blocks);
+        self.tiles.clear();
+    }
+
+    pub(crate) fn show(&mut self, key: TileKey, data: Arc<RegionalGroundData>) {
+        if key.level == 0 {
+            self.tiles.insert([key.x, key.z], data);
+        }
+    }
+
+    pub(crate) fn hide(&mut self, key: TileKey) {
+        if key.level == 0 {
+            self.tiles.remove(&[key.x, key.z]);
+        }
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.tiles.clear();
+    }
+
+    /// The tile and cell of the block column `(bx, bz)`.
+    fn column(&self, bx: i64, bz: i64) -> Option<(&RegionalGroundData, usize)> {
+        let side = self.tile_blocks;
+        let tile = [bx.checked_div_euclid(side)?, bz.checked_div_euclid(side)?];
+        let tile = [i32::try_from(tile[0]).ok()?, i32::try_from(tile[1]).ok()?];
+        let data = self.tiles.get(&tile)?;
+        let cell = bz.rem_euclid(side) * side + bx.rem_euclid(side);
+        Some((data, usize::try_from(cell).ok()?))
+    }
+
+    fn block(&self, metres: f64) -> i64 {
+        (metres / self.block_meters).floor() as i64
+    }
+
+    fn tick_metres(&self, tick: i16) -> f64 {
+        f64::from(tick) * 0.5 * self.block_meters
+    }
+
+    /// Height of the surface at a point.
+    fn surface(&self, x: f64, z: f64) -> Option<f64> {
+        let (data, cell) = self.column(self.block(x), self.block(z))?;
+        data.height.get(cell).map(|&t| self.tick_metres(t))
+    }
+
+    /// The basement floor that answers for `y`, if one fits it better than the surface.
+    fn sub_span(&self, x: f64, y: f64, z: f64, walkable: bool) -> Option<RegionalSubSpan> {
+        let (data, cell) = self.column(self.block(x), self.block(z))?;
+        let spans = data.sub.get(&u32::try_from(cell).ok()?)?;
+        let score = |s: &RegionalSubSpan| {
+            let inside = y >= s.floor_y - 0.8 && y <= s.ceiling_y + 0.35;
+            let outside = if inside { 0.0 } else { 1000.0 };
+            outside + (s.floor_y - y).abs()
+        };
+        let best = spans
+            .iter()
+            .filter(|s| s.ceiling_y - s.floor_y >= MIN_HEADROOM_M && (s.walkable || !walkable))
+            .min_by(|a, b| score(a).total_cmp(&score(b)))?;
+        let inside = y >= best.floor_y - 0.8 && y <= best.ceiling_y - 0.3;
+        let closer = self
+            .surface(x, z)
+            .is_none_or(|top| (best.floor_y - y).abs() <= (top - y).abs());
+        (inside || closer).then_some(*best)
+    }
+
+    fn span(&self, at: DVec3, walkable: bool) -> Option<RegionalVerticalSpan> {
+        if let Some(sub) = self.sub_span(at.x, at.y, at.z, walkable) {
+            return Some(RegionalVerticalSpan {
+                floor_y: sub.floor_y,
+                ceiling_y: sub.ceiling_y,
+                subterranean: true,
+                sky_access: sub.sky_access,
+            });
+        }
+        Some(RegionalVerticalSpan {
+            floor_y: self.surface(at.x, at.z)?,
+            ceiling_y: f64::INFINITY,
+            subterranean: false,
+            sky_access: 1.0,
+        })
+    }
+
+    /// The space over the column of a point, nearest its height.
+    pub fn sample_vertical_span(&self, at: DVec3) -> Option<RegionalVerticalSpan> {
+        self.span(at, false)
+    }
+
+    /// The surface height, or with `ref_y` the walkable floor nearest it.
+    pub fn height_at(&self, x: f64, z: f64, ref_y: Option<f64>) -> Option<f64> {
+        match ref_y {
+            None => self.surface(x, z),
+            Some(y) => self.span(DVec3::new(x, y, z), true).map(|s| s.floor_y),
+        }
+    }
+
+    /// Whether an actor may stand in the column, on the floor nearest `ref_y`.
+    pub fn walkable_at(&self, x: f64, z: f64, ref_y: Option<f64>) -> Option<bool> {
+        if let Some(sub) = ref_y.and_then(|y| self.sub_span(x, y, z, false)) {
+            return Some(sub.walkable);
+        }
+        let (data, cell) = self.column(self.block(x), self.block(z))?;
+        data.walkable(cell)
+    }
+
+    /// The placements of the shown finest tiles, in no order.
+    pub fn placements(&self) -> impl Iterator<Item = &RegionalPlacement> {
+        self.tiles.values().flat_map(|t| &t.placements)
+    }
+
+    /// How far underground a point is, from 0 to 1.
+    pub fn subterranean_factor(&self, at: DVec3) -> f64 {
+        match self.span(at, false) {
+            Some(s) if s.subterranean && at.y <= s.ceiling_y + 0.5 => {
+                (1.0 - s.sky_access).clamp(0.0, 1.0)
+            }
+            _ => 0.0,
+        }
+    }
+
+    /// The tick of walkable ground in a block column: `Some(None)` where nobody stands, `None`
+    /// where no tile is loaded.
+    pub fn walk_tick(&self, bx: i64, bz: i64) -> Option<Option<i32>> {
+        let (data, cell) = self.column(bx, bz)?;
+        let tick = *data.height.get(cell)?;
+        Some(data.walkable(cell)?.then_some(i32::from(tick)))
+    }
+
+    /// The shortest way over the surface between two points. A point more than one block off the
+    /// surface stands on another span, which the cells do not connect.
+    pub fn find_path(&self, from: DVec3, to: DVec3) -> RegionalPath {
+        let reach = self.block_meters;
+        let end = |p: DVec3| {
+            let off = self
+                .surface(p.x, p.z)
+                .is_some_and(|top| (p.y - top).abs() > reach);
+            (!off).then(|| [self.block(p.x), self.block(p.z)])
+        };
+        let (Some(from), Some(to)) = (end(from), end(to)) else {
+            return RegionalPath::Unavailable;
+        };
+        match find_regional_way(|x, z| self.walk_tick(x, z), from, to) {
+            RegionalWay::Found(cells) => RegionalPath::Found(
+                cells
+                    .into_iter()
+                    .map(|(x, z, tick)| {
+                        DVec3::new(
+                            (x as f64 + 0.5) * self.block_meters,
+                            f64::from(tick) * 0.5 * self.block_meters,
+                            (z as f64 + 0.5) * self.block_meters,
+                        )
+                    })
+                    .collect(),
+            ),
+            RegionalWay::NoPath => RegionalPath::NoPath,
+            RegionalWay::Unavailable => RegionalPath::Unavailable,
+        }
+    }
+}

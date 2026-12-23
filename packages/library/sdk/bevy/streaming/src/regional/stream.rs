@@ -1,0 +1,459 @@
+//! Decides which tiles of a regional world are loaded, drawn and dropped.
+//!
+//! The stream holds no asset and no entity: a step answers what the host has to do, and the host
+//! reports what arrived. Guarantees:
+//! - What is shown covers every root exactly once, after every step. A tile gives way to its
+//!   children, or tiles to their ancestor, only when all that replaces them is ready, in one step.
+//! - A request that is no longer wanted is released and its late result is dropped.
+//! - A failed tile stays visible through what covers it and is tried again, later each time.
+//! - Requests, bytes in flight, uploads per step and resident bytes are bounded.
+
+use ashfox_bevy_foundation::regional::{
+    RegionalIndex, RegionalRoots, RegionalTileRecord, TileKey, select_regional_tiles,
+};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
+use std::time::Duration;
+
+const RETRY_BASE: Duration = Duration::from_secs(1);
+const RETRY_MAX: Duration = Duration::from_secs(30);
+
+/// Bounds on the work and memory of a stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RegionalBudget {
+    /// Tiles read at once.
+    pub requests: usize,
+    /// Bytes read at once; one tile is always admitted.
+    pub request_bytes: u64,
+    /// Tiles uploaded in one step.
+    pub uploads: usize,
+    /// Bytes uploaded in one step, checked before each tile.
+    pub upload_bytes: u64,
+    /// Bytes of uploaded tiles. A refinement leaves a quarter of it free, so that moving away
+    /// never runs out of room.
+    pub resident_bytes: u64,
+}
+
+/// What a stream holds now.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RegionalStreamStats {
+    /// Tiles on screen.
+    pub shown: usize,
+    /// Uploaded tiles the GPU has taken, shown or cached.
+    pub ready: usize,
+    /// Tiles being read.
+    pub loading: usize,
+    /// Wanted tiles whose last load failed.
+    pub failed: usize,
+    /// Message of the latest failure.
+    pub last_error: Option<String>,
+    /// Bytes being read.
+    pub request_bytes: u64,
+    /// Bytes of uploaded tiles.
+    pub resident_bytes: u64,
+    /// Tiles uploaded by the last step.
+    pub uploads: usize,
+}
+
+/// What the host does after a step, in the order of the fields.
+#[derive(Debug, Default)]
+pub struct RegionalStep {
+    /// Drop everything held for these tiles: the read, the result or the uploaded parts.
+    pub release: Vec<TileKey>,
+    /// Upload these loaded tiles, hidden, and report [`RegionalStream::ready`].
+    pub upload: Vec<TileKey>,
+    /// Take these off the screen.
+    pub hide: Vec<TileKey>,
+    /// Put these on the screen.
+    pub show: Vec<TileKey>,
+    /// Read these and report [`RegionalStream::loaded`] with the same ticket.
+    pub request: Vec<(TileKey, u64)>,
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+enum Phase {
+    #[default]
+    Idle,
+    Loading {
+        bytes: u64,
+    },
+    Loaded {
+        resident: u64,
+    },
+    Uploaded {
+        resident: u64,
+        ready: bool,
+    },
+}
+
+#[derive(Debug, Default)]
+struct Node {
+    phase: Phase,
+    ticket: u64,
+    failures: u32,
+    retry_at: Duration,
+    used: u64,
+}
+
+/// The tile state of one world.
+#[derive(Debug)]
+pub struct RegionalStream {
+    index: Arc<RegionalIndex>,
+    budget: RegionalBudget,
+    nodes: HashMap<TileKey, Node>,
+    shown: BTreeSet<TileKey>,
+    target: HashSet<TileKey>,
+    /// Every tile with a target below it.
+    above: HashSet<TileKey>,
+    wanted: Vec<TileKey>,
+    clock: u64,
+    in_bytes: u64,
+    loading: usize,
+    resident: u64,
+    uploads: usize,
+    last_error: Option<String>,
+}
+
+impl RegionalStream {
+    /// A stream that wants the roots until it is told where the eye is.
+    pub fn new(index: Arc<RegionalIndex>, budget: RegionalBudget) -> Self {
+        let level = index.header.root_level;
+        let roots = index.header.roots.iter();
+        let target = roots.map(|[x, z]| TileKey::new(level, *x, *z)).collect();
+        Self {
+            index,
+            budget,
+            nodes: HashMap::new(),
+            shown: BTreeSet::new(),
+            target,
+            above: HashSet::new(),
+            wanted: Vec::new(),
+            clock: 0,
+            in_bytes: 0,
+            loading: 0,
+            resident: 0,
+            uploads: 0,
+            last_error: None,
+        }
+    }
+
+    /// Selects the tiles to reach from `eye`, in whole blocks.
+    pub fn retarget(&mut self, eye: [i64; 2], reach: u32) {
+        let header = &self.index.header;
+        let start = RegionalRoots {
+            tile_blocks: header.tile_blocks,
+            root_level: header.root_level,
+            roots: &header.roots,
+        };
+        let node = |key| {
+            self.index
+                .tiles
+                .get(&key)
+                .map(|t| (t.children, t.error_ticks))
+        };
+        let next = select_regional_tiles(start, node, eye, reach);
+        self.above.clear();
+        for mut key in next.iter().copied() {
+            while key.level < header.root_level {
+                key = key.parent();
+                self.above.insert(key);
+            }
+        }
+        self.target = next.into_iter().collect();
+    }
+
+    fn record(&self, key: TileKey) -> &RegionalTileRecord {
+        &self.index.tiles[&key]
+    }
+
+    fn children(&self, key: TileKey) -> impl Iterator<Item = TileKey> + use<> {
+        key.children(self.record(key).children)
+    }
+
+    /// The nearest tile above `key` that `is` accepts.
+    fn ancestor(&self, mut key: TileKey, is: impl Fn(TileKey) -> bool) -> Option<TileKey> {
+        while key.level < self.index.header.root_level {
+            key = key.parent();
+            if is(key) {
+                return Some(key);
+            }
+        }
+        None
+    }
+
+    fn roots(&self) -> impl Iterator<Item = TileKey> + use<'_> {
+        let level = self.index.header.root_level;
+        let roots = self.index.header.roots.iter();
+        roots.map(move |[x, z]| TileKey::new(level, *x, *z))
+    }
+
+    /// The tiles whose readiness allows the next swap.
+    fn wants(&self) -> HashSet<TileKey> {
+        if self.shown.is_empty() {
+            return self.roots().collect();
+        }
+        let mut keys = HashSet::new();
+        for &key in &self.shown {
+            if self.above.contains(&key) {
+                keys.extend(self.children(key));
+            } else if !self.target.contains(&key) {
+                keys.extend(self.ancestor(key, |up| self.target.contains(&up)));
+            }
+        }
+        keys
+    }
+
+    fn is_ready(&self, key: TileKey) -> bool {
+        matches!(
+            self.nodes.get(&key).map(|n| n.phase),
+            Some(Phase::Uploaded { ready: true, .. })
+        )
+    }
+
+    fn set_shown(&mut self, key: TileKey, visible: bool, step: &mut RegionalStep) {
+        self.clock += 1;
+        if let Some(node) = self.nodes.get_mut(&key) {
+            node.used = self.clock;
+        }
+        if visible {
+            self.shown.insert(key);
+            step.show.push(key);
+        } else {
+            self.shown.remove(&key);
+            step.hide.push(key);
+        }
+    }
+
+    fn swap(&mut self, step: &mut RegionalStep) {
+        if self.shown.is_empty() {
+            let roots: Vec<_> = self.roots().collect();
+            if roots.iter().all(|&key| self.is_ready(key)) {
+                roots
+                    .into_iter()
+                    .for_each(|k| self.set_shown(k, true, step));
+            }
+            return;
+        }
+        for key in self.shown.clone() {
+            if !self.shown.contains(&key) {
+                continue;
+            }
+            if self.above.contains(&key) {
+                let children: Vec<_> = self.children(key).collect();
+                if children.iter().all(|&child| self.is_ready(child)) {
+                    self.set_shown(key, false, step);
+                    children
+                        .into_iter()
+                        .for_each(|c| self.set_shown(c, true, step));
+                }
+            } else if !self.target.contains(&key) {
+                let up = self.ancestor(key, |up| self.target.contains(&up));
+                let Some(to) = up.filter(|&to| self.is_ready(to)) else {
+                    continue;
+                };
+                for old in self.shown.clone() {
+                    if self.ancestor(old, |up| up == to).is_some() {
+                        self.set_shown(old, false, step);
+                    }
+                }
+                self.set_shown(to, true, step);
+            }
+        }
+    }
+
+    /// Forgets the read, result or upload of a tile; a failed one is remembered for its retry.
+    fn drop_tile(&mut self, key: TileKey, step: &mut RegionalStep) {
+        let Some(node) = self.nodes.get_mut(&key) else {
+            return;
+        };
+        match std::mem::take(&mut node.phase) {
+            Phase::Idle => {}
+            Phase::Loading { bytes } => {
+                self.in_bytes -= bytes;
+                self.loading -= 1;
+                step.release.push(key);
+            }
+            Phase::Loaded { .. } => step.release.push(key),
+            Phase::Uploaded { resident, .. } => {
+                self.resident -= resident;
+                step.release.push(key);
+            }
+        }
+        if node.failures == 0 {
+            self.nodes.remove(&key);
+        }
+    }
+
+    /// Releases the hidden tile that was shown least recently; false when there is none.
+    fn evict(&mut self, keep: &HashSet<TileKey>, step: &mut RegionalStep) -> bool {
+        let root = self.index.header.root_level;
+        let victim = self
+            .nodes
+            .iter()
+            .filter(|(key, node)| {
+                matches!(node.phase, Phase::Uploaded { .. })
+                    && key.level != root
+                    && !self.shown.contains(key)
+                    && !keep.contains(key)
+            })
+            .min_by_key(|(key, node)| (node.used, **key))
+            .map(|(key, _)| *key);
+        if let Some(key) = victim {
+            self.drop_tile(key, step);
+        }
+        victim.is_some()
+    }
+
+    fn upload(&mut self, keep: &HashSet<TileKey>, flush: bool, step: &mut RegionalStep) {
+        let mut bytes = 0;
+        self.uploads = 0;
+        for key in self.wanted.clone() {
+            let Some(&Phase::Loaded { resident }) = self.nodes.get(&key).map(|n| &n.phase) else {
+                continue;
+            };
+            let full = self.uploads >= self.budget.uploads || bytes >= self.budget.upload_bytes;
+            if !flush && full {
+                break;
+            }
+            let refines = self.ancestor(key, |up| self.shown.contains(&up)).is_some();
+            let share = if refines { 3 } else { 4 };
+            let limit = self.budget.resident_bytes / 4 * share;
+            while self.resident + resident > limit {
+                if !self.evict(keep, step) {
+                    return;
+                }
+            }
+            self.clock += 1;
+            let used = self.clock;
+            if let Some(node) = self.nodes.get_mut(&key) {
+                node.phase = Phase::Uploaded {
+                    resident,
+                    ready: false,
+                };
+                node.used = used;
+            }
+            self.resident += resident;
+            bytes += resident;
+            self.uploads += 1;
+            step.upload.push(key);
+        }
+    }
+
+    /// One frame of work. `request_bytes` is what reading a tile costs, `rank` orders the wanted
+    /// tiles, nearest first. `flush` lifts the upload bounds, for a still picture.
+    pub fn step(
+        &mut self,
+        now: Duration,
+        flush: bool,
+        request_bytes: impl Fn(&RegionalTileRecord) -> u64,
+        rank: impl Fn(&RegionalTileRecord) -> f64,
+    ) -> RegionalStep {
+        let mut step = RegionalStep::default();
+        let keep = self.wants();
+        let mut wanted: Vec<_> = keep.iter().map(|&k| (rank(self.record(k)), k)).collect();
+        wanted.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        self.wanted = wanted.into_iter().map(|(_, key)| key).collect();
+        let stale: Vec<_> = self
+            .nodes
+            .iter()
+            .filter(|(key, node)| {
+                !keep.contains(key) && !matches!(node.phase, Phase::Uploaded { .. })
+            })
+            .map(|(key, _)| *key)
+            .collect();
+        for key in stale {
+            self.drop_tile(key, &mut step);
+        }
+        self.upload(&keep, flush, &mut step);
+        self.swap(&mut step);
+        for key in self.wanted.clone() {
+            let node = self.nodes.get(&key);
+            if node.is_some_and(|n| !matches!(n.phase, Phase::Idle) || now < n.retry_at) {
+                continue;
+            }
+            let size = request_bytes(self.record(key));
+            let over = self.in_bytes + size > self.budget.request_bytes;
+            if self.loading >= self.budget.requests || (self.loading > 0 && over) {
+                break;
+            }
+            self.clock += 1;
+            let ticket = self.clock;
+            let node = self.nodes.entry(key).or_default();
+            node.phase = Phase::Loading { bytes: size };
+            node.ticket = ticket;
+            self.loading += 1;
+            self.in_bytes += size;
+            step.request.push((key, ticket));
+        }
+        step
+    }
+
+    /// The result of a request: the bytes the tile will hold once uploaded, or why it failed.
+    /// Returns false for a result that is no longer wanted.
+    pub fn loaded(
+        &mut self,
+        now: Duration,
+        (key, ticket): (TileKey, u64),
+        result: Result<u64, String>,
+    ) -> bool {
+        let Some(node) = self.nodes.get_mut(&key).filter(|n| n.ticket == ticket) else {
+            return false;
+        };
+        let Phase::Loading { bytes } = node.phase else {
+            return false;
+        };
+        self.loading -= 1;
+        self.in_bytes -= bytes;
+        match result {
+            Ok(resident) => {
+                node.failures = 0;
+                node.phase = Phase::Loaded { resident };
+            }
+            Err(message) => {
+                node.failures += 1;
+                let wait = RETRY_BASE * 2u32.saturating_pow(node.failures - 1);
+                node.retry_at = now + wait.min(RETRY_MAX);
+                node.phase = Phase::Idle;
+                self.last_error = Some(message);
+            }
+        }
+        true
+    }
+
+    /// The GPU has taken everything an uploaded tile draws.
+    pub fn ready(&mut self, key: TileKey) {
+        if let Some(Phase::Uploaded { ready, .. }) = self.nodes.get_mut(&key).map(|n| &mut n.phase)
+        {
+            *ready = true;
+        }
+    }
+
+    /// The tiles on screen, in order.
+    pub fn shown(&self) -> impl Iterator<Item = TileKey> + use<'_> {
+        self.shown.iter().copied()
+    }
+
+    /// Whether a tile is on screen.
+    pub fn is_shown(&self, key: TileKey) -> bool {
+        self.shown.contains(&key)
+    }
+
+    /// What the stream holds.
+    pub fn stats(&self) -> RegionalStreamStats {
+        let ready = |n: &&Node| matches!(n.phase, Phase::Uploaded { ready: true, .. });
+        let failed = |key: &&TileKey| {
+            let node = self.nodes.get(key);
+            node.is_some_and(|n| n.failures > 0 && !matches!(n.phase, Phase::Uploaded { .. }))
+        };
+        RegionalStreamStats {
+            shown: self.shown.len(),
+            ready: self.nodes.values().filter(ready).count(),
+            loading: self.loading,
+            failed: self.wanted.iter().filter(failed).count(),
+            last_error: self.last_error.clone(),
+            request_bytes: self.in_bytes,
+            resident_bytes: self.resident,
+            uploads: self.uploads,
+        }
+    }
+}

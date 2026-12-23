@@ -1,5 +1,7 @@
 //! Headless contract tests for `ashfox-bevy-streaming` (no GPU, window, or renderer).
 
+use ashfox_bevy_foundation::regional::{RegionalIndex, TileKey, read_regional_index};
+use ashfox_bevy_streaming::regional::{RegionalBudget, RegionalStream};
 use bevy::asset::io::{AssetSourceBuilder, AssetSourceId, memory::*};
 use bevy::asset::{AssetApp, AssetPlugin, AssetServer, Assets};
 use bevy::ecs::{entity::Entity, observer::On, resource::Resource, system::ResMut, world::Mut};
@@ -571,4 +573,88 @@ fn terrain_multipart_and_damaged_slot_err() {
             load_terrain_array_slots_via_delivery(f, C::ASTC_LDR, &mut Assets::default()).is_err()
         );
     }
+}
+
+/// A square of 4 by 4 finest tiles under one root, each level one tick coarser.
+fn regional_index() -> std::sync::Arc<RegionalIndex> {
+    let header = r#"{"format":"ashfox-regional","revision":"r","seed":1,"blockMeters":1,"floorTick":0,"tileBlocks":64,"bounds":{"minTx":0,"minTz":0,"maxTx":4,"maxTz":4},"rootLevel":2,"roots":[[0,0]],"textures":[],"archetypes":[],"flights":[]}"#;
+    let mut lines = vec![header.to_owned()];
+    for level in 0..3u32 {
+        let side = 4 >> level;
+        for at in 0..side * side {
+            let (x, z, mask) = (at % side, at / side, if level == 0 { 0 } else { 15 });
+            let pack = r#"{"path":"p","bytes":9,"sha256":""},"sections":{}"#;
+            lines.push(format!(
+                r#"{{"level":{level},"x":{x},"z":{z},"children":{mask},"neighbours":0,"minTick":0,"maxTick":1,"water":[],"errorTicks":{},"triangles":0,"placements":0,"pack":{pack}}}"#,
+                level * 4,
+            ));
+        }
+    }
+    lines.push(format!(r#"{{"tiles":{}}}"#, lines.len() - 1));
+    std::sync::Arc::new(read_regional_index(&lines.join("\n")).unwrap())
+}
+
+#[test]
+fn regional_stream_covers_the_world_once_through_slow_and_failing_loads() {
+    let budget = RegionalBudget {
+        requests: 3,
+        request_bytes: 30,
+        uploads: 2,
+        upload_bytes: 40,
+        resident_bytes: 120,
+    };
+    let mut stream = RegionalStream::new(regional_index(), budget);
+    let (mut pending, mut uploaded) = (Vec::new(), Vec::new());
+    let mut held = std::collections::HashSet::new();
+    let eyes = [[0, 0], [250, 250], [0, 0], [900, 900], [128, 128], [-40, 7]];
+    for frame in 0..1200u64 {
+        let still = frame >= 900;
+        stream.retarget(eyes[(frame.min(899) / 150) as usize], 12);
+        let now = std::time::Duration::from_millis(frame * 100);
+        let step = stream.step(now, still, |_| 10, |t| f64::from(t.x + t.z));
+        // Loads finish late and out of order, one in five fails, uploads are ready late.
+        pending.extend(step.request);
+        uploaded.extend(step.upload);
+        uploaded.retain(|key| !step.release.contains(key));
+        step.release.iter().for_each(|key| _ = held.remove(key));
+        assert!(
+            step.show.iter().all(|key| held.contains(key)),
+            "frame {frame} shows a hole"
+        );
+        if frame % 3 == 0 && !pending.is_empty() {
+            let at = pending.remove((frame / 3) as usize % pending.len());
+            let result = if !still && frame % 5 == 0 {
+                Err("lost".into())
+            } else {
+                Ok(10)
+            };
+            stream.loaded(now, at, result);
+        }
+        if frame % 2 == 0 {
+            let at = uploaded.len().saturating_sub(1);
+            uploaded.drain(at..).for_each(|key| {
+                held.insert(key);
+                stream.ready(key)
+            });
+        }
+        let stats = stream.stats();
+        assert!(stats.loading <= 3 && stats.request_bytes <= 30 && stats.resident_bytes <= 120);
+        for (x, z) in (0..16)
+            .map(|at| (at % 4, at / 4))
+            .filter(|_| stats.shown > 0)
+        {
+            let above = [(0, x, z), (1, x / 2, z / 2), (2, 0, 0)];
+            let over = above.map(|(level, x, z)| stream.is_shown(TileKey::new(level, x, z)));
+            assert_eq!(
+                over.iter().filter(|&&s| s).count(),
+                1,
+                "frame {frame} at {x}/{z}"
+            );
+        }
+    }
+    assert!(
+        stream.is_shown(TileKey::new(0, 0, 0)),
+        "{:?}",
+        stream.stats()
+    );
 }
