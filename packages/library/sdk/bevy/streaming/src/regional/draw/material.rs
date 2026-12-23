@@ -4,6 +4,7 @@
 use ashfox_bevy_look::wet_material::{AshfoxWetParams, AshfoxWetnessState, build_wet_kernel_wgsl};
 use ashfox_bevy_look::{
     AshfoxLookRegistry, AshfoxWaterExtension, AshfoxWaterMaterial, AshfoxWaterParams,
+    BASE_EXPOSURE_LINEAR_SCALE,
 };
 use bevy::asset::{Asset, Assets, Handle, uuid_handle};
 use bevy::color::Color;
@@ -17,6 +18,7 @@ use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::{Shader, ShaderRef};
 use bevy::time::Time;
 use serde_json::Value;
+use std::f32::consts::PI;
 
 pub(crate) const TERRAIN_SHADER: Handle<Shader> =
     uuid_handle!("5d0c1a77-3b1e-4f0a-9a52-0c5b7e2f9a11");
@@ -132,7 +134,8 @@ pub(crate) fn sync_surfaces(
     if let Some(mut materials) = terrain
         && let Some(mut material) = materials.get_mut(&surfaces.terrain)
     {
-        let glow = plan.emissive.emission_level * plan.emissive.night_emissive_gain;
+        // A full baked pool is lit as by one candela at one metre, in the units of the lamps.
+        let glow = plan.emissive.emission_level / (BASE_EXPOSURE_LINEAR_SCALE * PI);
         let [r, g, b] = plan.emissive.block_light_linear;
         material.extension.params.lamp = Vec4::new(r, g, b, glow);
         material.extension.params.tint.x = 1.0 - plan.emissive.emission_level;

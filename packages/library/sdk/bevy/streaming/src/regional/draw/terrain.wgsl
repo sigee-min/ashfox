@@ -66,8 +66,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     let pool = in.color.a * in.color.a;
     let lamp = base.rgb * pool * terrain.lamp.rgb * terrain.lamp.w;
-    // Alpha 0 keeps the lamp light independent of the exposure of the view.
-    pbr_input.material.emissive = vec4<f32>(lamp, 0.0);
+    // Alpha 1: it is luminance, exposed like the light of the lamps it stands in for.
+    pbr_input.material.emissive = vec4<f32>(lamp, 1.0);
 
     let sky_access = clamp(in.uv.x, 0.03, 1.0);
     let sky_exposure = clamp(in.uv.y, 0.0, 1.0);
