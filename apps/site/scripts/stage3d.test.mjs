@@ -34,7 +34,10 @@ const server = createServer(async (req, res) => {
     else if (cmd === 'fail') failPaths.add(body.path);
     else if (cmd === 'unfail') failPaths.delete(body.path);
     else if (cmd === 'wait-held') await waitForHeld(body.path);
-    else if (cmd === 'release') {
+    else if (cmd === 'drop') {
+      held.get(body.path).res.writeHead(404).end();
+      held.delete(body.path);
+    } else if (cmd === 'release') {
       const pair = held.get(body.path);
       held.delete(body.path);
       holdPaths.delete(body.path);
@@ -75,6 +78,32 @@ try {
       addEventListener('error', (e) => errors.push(e.message || 'error'));
       addEventListener('unhandledrejection', (e) => errors.push(String(e.reason)));
       const open = (id) => { history.pushState(null, '', '/assets/?asset=' + id); dispatchEvent(new PopStateEvent('popstate')); };
+      // The viewer loader: real script events from a held file, and its timeout fired by hand.
+      const viewer = q('[data-viewer-src]').dataset.viewerSrc, retry = q('[data-stage-retry]');
+      const tags = () => [...document.querySelectorAll('script[src="' + viewer + '"]')];
+      const only = (tag, m) => ok(tags().length === 1 && tags()[0] === tag, m);
+      const failed = () => until(() => !retry.hidden && !q('[data-stage-poster]').hidden, 'poster and retry');
+      const realTimeout = window.setTimeout.bind(window), listen = EventTarget.prototype.addEventListener;
+      let expire, listeners = 0;
+      window.setTimeout = (fn, ms) => (ms === 15000 ? ((expire = fn), 0) : realTimeout(fn, ms));
+      HTMLScriptElement.prototype.addEventListener = function (...args) { listeners += 1; listen.apply(this, args); };
+      eq(tags().length, 0, 'the viewer starts lazily');
+      await ctrl('hold', viewer); open('gliding_ray'); await ctrl('wait-held', viewer);
+      const [first] = tags(), abort = new AbortController();
+      const gone = window.ashfoxWhenViewer(abort.signal), kept = window.ashfoxWhenViewer();
+      abort.abort(); eq((await gone).status, 'cancelled', 'one waiter aborts');
+      expire(); eq((await kept).status, 'unavailable', 'the timeout ends the wait'); await failed();
+      only(first, 'two waiters share one script');
+      await ctrl('drop', viewer); await until(() => !tags().length, 'a late error drops the script');
+      retry.click(); await ctrl('wait-held', viewer); const [second] = tags();
+      first.dispatchEvent(new Event('error')); only(second, 'one replacement, kept from a stale completion');
+      await ctrl('drop', viewer); await failed(); eq(tags().length, 0, 'an ordinary failure drops the script');
+      retry.click(); await ctrl('wait-held', viewer); const [third] = tags();
+      expire(); await failed(); retry.click(); only(third, 'a new wait joins the pending script');
+      expire(); await failed(); await ctrl('release', viewer); await until(() => window.ashfoxViewer, 'late success');
+      retry.click(); await until(() => q('[data-inspector-3d]').dataset.ready === 'true', 'late success is used');
+      only(third, 'no second evaluation'); eq(listeners, 0, 'waits add no script listeners');
+      window.setTimeout = realTimeout;
       const gecko = '/media/catalog/climbing-gecko.glb', firefly = '/media/catalog/firefly-spiral.glb';
       await ctrl('hold', gecko); open('climbing_gecko'); await ctrl('wait-held', gecko);
       eq(q('[data-stage-loading]').hidden, false, 'loading visible while held');

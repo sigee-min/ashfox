@@ -4,8 +4,7 @@
   const TIMEOUT_MS = 15000;
   const unavailable = Object.freeze({ status: 'unavailable' });
   const cancelled = Object.freeze({ status: 'cancelled' });
-  const shipped = document.querySelector('script[src^="/static/viewer-"][src$=".js"]');
-  let script = shipped;
+  let script = null;
   let ready = null;
   let loading = null;
 
@@ -15,35 +14,28 @@
     return ready;
   };
   const load = () => {
-    // Once the document is complete, a script that came with it has run or failed.
-    if (script === shipped && document.readyState === 'complete') script = null;
     if (!script) {
       const src = document.querySelector('[data-viewer-src]')?.dataset.viewerSrc;
       if (!src) return Promise.resolve(unavailable);
       script = Object.assign(document.createElement('script'), { src });
       document.head.append(script);
     }
+    // The script outlives a wait: a timeout ends only the wait. The latest wait owns the script's
+    // one handler, so a script that ends without a viewer is dropped however late it ends.
     return new Promise((resolve) => {
-      const listeners = new AbortController();
       const finish = () => {
         window.clearTimeout(timer);
-        listeners.abort();
         resolve(settled() ?? unavailable);
       };
-      // A failed script is dropped so that the next request starts a new one. A stalled one stays:
-      // the next request waits for it again, and the viewer never runs twice.
-      const onEnd = () => {
+      const timer = window.setTimeout(finish, TIMEOUT_MS);
+      script.onload = script.onerror = () => {
+        script.onload = script.onerror = null;
         if (!settled()) {
           script.remove();
           script = null;
         }
         finish();
       };
-      const timer = window.setTimeout(finish, TIMEOUT_MS);
-      const options = { signal: listeners.signal };
-      script.addEventListener('load', onEnd, options);
-      script.addEventListener('error', onEnd, options);
-      window.addEventListener('load', onEnd, options);
     });
   };
 
