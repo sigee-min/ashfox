@@ -1,19 +1,34 @@
 uniform float uTime;
-uniform float uMotionSpeed;
+// The values of each water body, read for the body the vertex names.
+uniform vec4 uBodyMotion[ASHFOX_WATER_BODIES];
+uniform vec4 uBodyFoam[ASHFOX_WATER_BODIES];
+uniform vec4 uBodyLight[ASHFOX_WATER_BODIES];
+uniform vec4 uBodyFoamColor[ASHFOX_WATER_BODIES];
+uniform vec4 uBodyAbsorb[ASHFOX_WATER_BODIES];
+uniform vec4 uBodyShoreAbsorb[ASHFOX_WATER_BODIES];
+uniform vec4 uBodyShallow[ASHFOX_WATER_BODIES];
+flat varying int vWaterBody;
+#define uMotionSpeed uBodyMotion[vWaterBody].x
+#define uFlowSpeed uBodyMotion[vWaterBody].y
+#define uRippleSlope uBodyMotion[vWaterBody].z
+#define uRefraction uBodyMotion[vWaterBody].w
+#define uFoamStrength uBodyFoam[vWaterBody].x
+#define uFoamStyle uBodyFoam[vWaterBody].y
+#define uFoamBandWidthM uBodyFoam[vWaterBody].z
+#define uFoamPersistenceS uBodyFoam[vWaterBody].w
+#define uClarity uBodyLight[vWaterBody].x
+#define uCausticsStrength uBodyLight[vWaterBody].y
+#define uGodRayStrength uBodyLight[vWaterBody].z
+#define uUnderwaterClarity uBodyLight[vWaterBody].w
+#define uFoamColor uBodyFoamColor[vWaterBody].rgb
+#define uWaterRoughness uBodyFoamColor[vWaterBody].w
+#define uWaterAbsorbCoeff uBodyAbsorb[vWaterBody].rgb
+#define uToksvigDistM uBodyAbsorb[vWaterBody].w
+#define uWaterShoreAbsorbCoeff uBodyShoreAbsorb[vWaterBody].rgb
+#define uToksvigRoughnessGain uBodyShoreAbsorb[vWaterBody].w
+#define uWaterShallowCol uBodyShallow[vWaterBody].rgb
 // Drift of the surface along the current, metres per second.
-uniform float uFlowSpeed;
-uniform float uClarity;
-uniform float uRippleSlope;
-uniform float uRefraction;
-uniform float uFoamStrength;
-uniform float uFoamStyle;
-uniform float uFoamBandWidthM;
-uniform float uFoamPersistenceS;
-uniform vec3 uFoamColor;
 uniform float uWaterCausticOctaves;
-uniform float uCausticsStrength;
-uniform float uGodRayStrength;
-uniform float uUnderwaterClarity;
 uniform float uHasEnvMap;
 uniform sampler2D uEnvMap;
 uniform float uEnvMapValidity;
@@ -33,9 +48,6 @@ uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform vec3 uSkyColor;
 uniform vec3 uHorizonColor;
-uniform vec3 uWaterShallowCol;
-uniform vec3 uWaterAbsorbCoeff;
-uniform vec3 uWaterShoreAbsorbCoeff;
 uniform vec3 uWaterSssTint;
 uniform vec3 uSkyIrradiance;
 uniform float uDaylight;
@@ -781,7 +793,7 @@ void main() {
   // Non-post fallback (no scene depth texture): use vertex depth or the documented 2.5 m constant.
   float fallbackDepthM = uHasDepth > 0.5 ? max(vDepth, 0.0) : 2.5;
   float t = uTime * max(uMotionSpeed, 0.0);
-  float distNormFade = 1.0 - smoothstep(ASHFOX_TOKSVIG_DIST_M, ASHFOX_TOKSVIG_FAR_M, dist);
+  float distNormFade = 1.0 - smoothstep(uToksvigDistM, uToksvigDistM * 5.0, dist);
   vec2 worldXZ = vWorldPos.xz;
   float fallUvY = vUv.y * ASHFOX_WATER_UV_METRES;
   float gravStretch = sqrt(max(1.0 + 19.6 * max(fallUvY, 0.0), 1.0));
@@ -959,9 +971,9 @@ void main() {
     col = (refl * f + body * (1.0 - f)) / max(surfaceAlpha, 0.001);
   }
 
-  float waterR2 = ASHFOX_WATER_ROUGHNESS * ASHFOX_WATER_ROUGHNESS;
-  float effRough = clamp(sqrt(sqrt(waterR2 * waterR2 + waveVar)), ASHFOX_WATER_ROUGHNESS, 0.42);
-  float spec = ashfoxGgxToksvigSpec(N, V, L, effRough, dist, vec2(ASHFOX_TOKSVIG_DIST_M, ASHFOX_TOKSVIG_ROUGHNESS_GAIN));
+  float waterR2 = uWaterRoughness * uWaterRoughness;
+  float effRough = clamp(sqrt(sqrt(waterR2 * waterR2 + waveVar)), uWaterRoughness, 0.42);
+  float spec = ashfoxGgxToksvigSpec(N, V, L, effRough, dist, vec2(uToksvigDistM, uToksvigRoughnessGain));
   // Single Fresnel-weighted microfacet solar glint gated to exact zero when occluded or overcast.
   float sunGlintGate = clamp(clearSkyGate * (1.0 - wState.y), 0.0, 1.0);
   col += directSunIrrad * sunGlintGate * (spec * fresnel);

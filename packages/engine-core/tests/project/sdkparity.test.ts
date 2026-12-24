@@ -294,7 +294,7 @@ const producerSubsets: [string, string][] = [];
   const sdkFiles: Record<string, string> = {
     [sdkPath]: full3,
     [appPath]:
-      "import type * as T from 'three';\nimport { createAshfoxRuntime, openWorldDelivery } from './__emitted_ashfox_three';\nexport const go = async (s: T.Scene, r: T.WebGLRenderer, u: string) => createAshfoxRuntime({ scene: s, renderer: r }).loadWorld(u, { delivery: await openWorldDelivery(u), transcoder: { jsUrl: '/a.js', wasmUrl: '/a.wasm' } });",
+      "import type * as T from 'three';\nimport { createAshfoxRuntime } from './__emitted_ashfox_three';\nexport const go = async (s: T.Scene, r: T.WebGLRenderer, u: string) => createAshfoxRuntime({ scene: s, renderer: r }).loadWorld(u, { transcoder: { jsUrl: '/a.js', wasmUrl: '/a.wasm' } });",
   };
   const sdkOpts = {
     ...tcOpts,

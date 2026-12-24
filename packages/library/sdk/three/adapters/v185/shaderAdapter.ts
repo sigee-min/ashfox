@@ -76,6 +76,9 @@ const THREE_EXCLUDED_WATER_KEYS: ReadonlySet<WaterShaderKey> = new Set<WaterShad
   'WATER_DEEP_SCATTER_RGB',
   'WATER_SSS_TINT_RGB',
   'DEFAULT_CLARITY',
+  'TOKSVIG_DIST_M',
+  'TOKSVIG_ROUGHNESS_GAIN',
+  'WATER_ROUGHNESS',
   'STREAK_ALONG_FREQ',
   'STREAK_ACROSS_FREQ',
   'STREAK_HIGHLIGHT_GAIN',
@@ -91,12 +94,7 @@ function buildWaterTuningHeader(water: WaterTuningSpec): string {
   return defineBlock([
     ...(Object.keys(values) as WaterShaderKey[])
       .filter((key) => !THREE_EXCLUDED_WATER_KEYS.has(key))
-      .flatMap((key): (readonly [string, string])[] => {
-        const entry = [`ASHFOX_${key}`, fmtWater(values[key])] as const;
-        return key === 'TOKSVIG_DIST_M'
-          ? [entry, ['ASHFOX_TOKSVIG_FAR_M', fmtFloat(water.toksvigDistMeters * 5.0)]]
-          : [entry];
-      }),
+      .map((key) => [`ASHFOX_${key}`, fmtWater(values[key])] as const),
     ['ASHFOX_WET_DRY_CUTOFF', fmtFloat(WETNESS_TUNING.skyExposureDryCutoff)],
     ['ASHFOX_WET_RIPPLE_FREQ', fmtFloat(WETNESS_TUNING.rippleFrequency)],
     ['ASHFOX_WET_RIPPLE_SPEED', fmtFloat(WETNESS_TUNING.rippleSpeed)],

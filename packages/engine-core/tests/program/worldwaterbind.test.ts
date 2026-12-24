@@ -54,6 +54,29 @@ const baseProd = compileWithStdLook(parseWorldSource(multiBodyWorld(), 'multibod
 const manifestFor = (prod: typeof baseProd, settings?: AshfoxSettingsOverride) =>
   readWorldManifest(JSON.parse(buildWorldManifestJson(prod, [], false, [], settings)));
 
+/** The four values a water material holds of a body in one of its arrays. */
+const bodyOf = (material: unknown, name: string, slot = 0): number[] =>
+  ((material as THREE.ShaderMaterial).uniforms[name]!.value as THREE.Vector4[])[slot]!.toArray();
+
+const assertBody = (material: unknown, slot: number, body: ResolvedWater, clock: number): void => {
+  for (const [name, values] of [
+    ['uBodyMotion', [clock, body.flowSpeedMps, body.rippleSlope, body.refractionStrength]],
+    ['uBodyFoam', [body.foamStrength, body.foamBandWidthM, body.foamPersistenceS]],
+    [
+      'uBodyLight',
+      [body.clarity, body.causticStrength, body.godRayStrength, body.underwaterClarity],
+    ],
+    ['uBodyFoamColor', [...body.foamColor, body.ggxRoughness]],
+    ['uBodyAbsorb', [...body.extinctionPerMeter, body.toksvigDistMeters]],
+    ['uBodyShoreAbsorb', [...body.shoreExtinctionPerMeter, body.toksvigRoughnessGain]],
+  ] as const) {
+    const held = bodyOf(material, name, slot);
+    // The foam style is a code of the shader, checked on its own.
+    if (name === 'uBodyFoam') held.splice(1, 1);
+    assert.deepEqual(held, values, `${name} of ${body.id}`);
+  }
+};
+
 // 1. Multi-body water GLB export, manifest validation, and mountAshfoxWorldWater binding.
 {
   const riverBody = baseProd.water.find((w) => w.kind === 'stream' || w.kind === 'river')!;
@@ -97,9 +120,9 @@ const manifestFor = (prod: typeof baseProd, settings?: AshfoxSettingsOverride) =
   const fallMesh = mk(fallPrim);
   root.add(seaMesh, fallMesh);
   const mounted = mountAshfoxWorldWater(root);
-  assert.equal((seaMesh.material as THREE.ShaderMaterial).uniforms.uFoamStyle!.value, 2);
-  assert.equal((fallMesh.material as THREE.ShaderMaterial).uniforms.uFoamStyle!.value, 3);
-  assert.equal((seaMesh.material as THREE.ShaderMaterial).uniforms.uMotionSpeed!.value, 0);
+  assert.equal(bodyOf(seaMesh.material, 'uBodyFoam')[1], 2);
+  assert.equal(bodyOf(fallMesh.material, 'uBodyFoam')[1], 3);
+  assert.equal(bodyOf(seaMesh.material, 'uBodyMotion')[0], 0);
   assert.equal(seaPrim.material.extras?.ashfoxWater?.flowSpeed, 0);
   mounted.dispose();
 }
@@ -543,22 +566,31 @@ const manifestFor = (prod: typeof baseProd, settings?: AshfoxSettingsOverride) =
     [meshes[0]!, sea, 5],
     [meshes[1]!, river, 0],
   ] as const) {
+    assertBody(mesh.material, 0, body, clock);
     const u = (mesh.material as THREE.ShaderMaterial).uniforms;
-    assert.equal(u.uMotionSpeed!.value, clock);
-    assert.equal(u.uFlowSpeed!.value, body.flowSpeedMps);
-    assert.equal(u.uRippleSlope!.value, body.rippleSlope);
-    assert.equal(u.uClarity!.value, body.clarity);
+    assert.equal(u.uHasBodyIndex!.value, 0);
     assert.equal(u.uWaveAmplitude!.value, body.waveAmplitudeM);
-    assert.equal(u.uRefraction!.value, body.refractionStrength);
-    assert.equal(u.uFoamStrength!.value, body.foamStrength);
-    assert.equal(u.uCausticsStrength!.value, body.causticStrength);
-    assert.equal(u.uGodRayStrength!.value, body.godRayStrength);
-    assert.equal(u.uUnderwaterClarity!.value, body.underwaterClarity);
-    assert.deepEqual((u.uWaterAbsorbCoeff!.value as THREE.Vector3).toArray(), [
-      ...body.extinctionPerMeter,
-    ]);
   }
   mounted.dispose();
+
+  // Water that names no body is one draw: each vertex names it, and the slots follow the records.
+  const indexed = new THREE.Group();
+  indexed.userData.worldMeta = { ...precManifest, water: clocked };
+  const shared = [0, 1].map(
+    (): THREE.Mesh =>
+      new THREE.Mesh(
+        new THREE.PlaneGeometry(4, 4),
+        new THREE.MeshStandardMaterial({ name: 'world_water' }),
+      ),
+  );
+  indexed.add(...shared);
+  const one = mountAshfoxWorldWater(indexed);
+  assert.equal(shared[0]!.material, shared[1]!.material);
+  assert.equal((shared[0]!.material as THREE.ShaderMaterial).uniforms.uHasBodyIndex!.value, 1);
+  clocked.forEach((body, slot) =>
+    assertBody(shared[0]!.material, slot, body, body.id === river.id ? 0 : 5),
+  );
+  one.dispose();
 
   for (const [key, bad] of [
     ['clarity', 1.1],
@@ -592,9 +624,7 @@ registerTest(
       ...lib.presets.murky_pond,
     };
     const mat = createAshfoxWaterMaterial(new Set(), undefined, { resolved: murky });
-    assert.deepEqual((mat.uniforms.uWaterAbsorbCoeff!.value as THREE.Vector3).toArray(), [
-      ...murky.extinctionPerMeter,
-    ]);
+    assert.deepEqual(bodyOf(mat, 'uBodyAbsorb').slice(0, 3), [...murky.extinctionPerMeter]);
     mat.dispose();
 
     const glsl = emitGlslCore('noise', 'waterMotion', 'waterOptics', 'waterSurface');

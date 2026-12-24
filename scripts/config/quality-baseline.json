@@ -562,7 +562,7 @@
       "cognitive": 103
     },
     "packages/library/sdk/three/core/worldWaterMount.ts::createWaterRegistryInternal": {
-      "cognitive": 67
+      "cognitive": 59
     },
     "packages/library/sdk/three/core/worldWaterMount.ts::mountAshfoxWorldWater": {
       "cognitive": 37
