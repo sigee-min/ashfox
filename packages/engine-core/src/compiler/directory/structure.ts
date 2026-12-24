@@ -176,6 +176,7 @@ export const collectStructureGraph = (
   const units = new Map<string, StructureSourceUnit>();
   const customModels: Record<string, CompiledModel> = {};
   const profiles = new Map<string, CachedCustomModel['profile']>();
+  const modelSources: Record<string, string> = {};
   const modelCache = options.cache?.customModels ?? new Map<string, CachedCustomModel>();
   const customModelPaths = options.customModelPaths ?? new Set<string>();
   const depth = new ImportDepth(
@@ -223,6 +224,7 @@ export const collectStructureGraph = (
       );
       customModels[key] = model;
       profiles.set(key, profile);
+      modelSources[key] = filePath;
       return;
     }
     const unit =
@@ -243,7 +245,7 @@ export const collectStructureGraph = (
   };
   if (options.rootUnit) visitUnit(entryPath, options.rootUnit);
   else visitPath(entryPath);
-  return { units, customModels, profiles, customModelPaths };
+  return { units, customModels, profiles, customModelPaths, modelSources };
 };
 
 export const compileDirectoryStructure = (
@@ -255,7 +257,7 @@ export const compileDirectoryStructure = (
   profileId = entryPath,
   blockSettings: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
 ) => {
-  const { units, customModels, profiles, customModelPaths } = collectStructureGraph(
+  const { units, customModels, profiles, customModelPaths, modelSources } = collectStructureGraph(
     entryPath,
     (path) => filesByPath.get(path)?.source,
     packages,
@@ -341,5 +343,7 @@ export const compileDirectoryStructure = (
     rootUnit,
     structurePaths: [...new Set([...units.keys(), ...hookSet])],
     customPaths: [...customModelPaths],
+    /** The file of each model the structure places, by its asset key. */
+    modelSources,
   };
 };

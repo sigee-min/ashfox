@@ -24,7 +24,9 @@ export const openRegionalWorld = (source: RegionalWorldSource) => {
       if (!found) throw new Error(`Regional plan: no source of ${id}`);
       return { file: found.file, object: compile(found.file) };
     };
-    return { input, plan, surfaces, scene, revision: world.dependencies.digest, objectOf };
+    const revision = world.dependencies.digest;
+    /** `modelAt` compiles the file of a model that stands in a structure. */
+    return { input, plan, surfaces, scene, revision, objectOf, modelAt: compile };
   };
   const { name } = world.intent;
   return { name, inputDigest: world.inputDigest, layOut };
