@@ -297,7 +297,8 @@ vec4 ashfoxEvalCloudTransport(
   float mieHalo,
   float aerialDensity,
   float aerialFalloff,
-  float aerialRefY
+  float aerialRefY,
+  int sunSamples
 ) {
   float optDensity = max(density, 0.0);
   if (dir.y <= 0.008 || coverage <= 0.001 || optDensity <= 0.001 || viewSteps <= 0) {
@@ -319,9 +320,9 @@ vec4 ashfoxEvalCloudTransport(
   if (visHi > 0.0001) {
     float refracEl = ASHFOX_HORIZON_REFRAC_RAD * (1.0 - smoothstep(0.0, 0.25, sunEl));
     float betaMExt = 0.00440 * (0.65 + clamp(mieHalo, 0.0, 2.0) * 1.45);
-    odLo = ashfoxSunOdTrans(baseAlt, sunEl, refracEl, betaMExt);
-    odMid = ashfoxSunOdTrans(baseAlt + 0.5 * slabThick, sunEl, refracEl, betaMExt);
-    odHi = ashfoxSunOdTrans(baseAlt + slabThick, sunEl, refracEl, betaMExt);
+    odLo = ashfoxSunOdTrans(baseAlt, sunEl, refracEl, betaMExt, sunSamples);
+    odMid = ashfoxSunOdTrans(baseAlt + 0.5 * slabThick, sunEl, refracEl, betaMExt, sunSamples);
+    odHi = ashfoxSunOdTrans(baseAlt + slabThick, sunEl, refracEl, betaMExt, sunSamples);
   }
   return ashfoxEvalCloudTransportSlab(
     viewSteps,
@@ -349,7 +350,7 @@ vec4 ashfoxEvalCloudTransport(
   );
 }
 
-// Preserves the canonical 15-argument entry while delegating directly to the single transport path.
+// Preserves the canonical volume entry while delegating directly to the single transport path.
 vec4 ashfoxEvalCloudVolume(
   int viewSteps,
   int lightSteps,
@@ -365,7 +366,8 @@ vec4 ashfoxEvalCloudVolume(
   float altitude,
   float time,
   vec2 windDir,
-  float windSpeed
+  float windSpeed,
+  int sunSamples
 ) {
   vec3 skyDiffuse = mix(skyHorizon, skyZenith, 0.45);
   vec3 skyScatter = mix(skyHorizon, skyZenith, smoothstep(0.0, 0.65, max(dir.y, 0.0)));
@@ -388,11 +390,12 @@ vec4 ashfoxEvalCloudVolume(
     0.36,
     0.0,
     0.0,
-    0.0
+    0.0,
+    sunSamples
   );
 }
 
-// Preserves the canonical 11-argument shader entry while delegating directly to the 3D volume transport.
+// Preserves the canonical layer entry while delegating directly to the 3D volume transport.
 vec4 ashfoxEvalCloudLayers(
   int layerCount,
   vec3 dir,
@@ -404,7 +407,8 @@ vec4 ashfoxEvalCloudLayers(
   float density,
   float contrast,
   float altitude,
-  float time
+  float time,
+  int sunSamples
 ) {
   int viewSteps = ashfoxSelect(layerCount >= 3, 32, ashfoxSelect(layerCount >= 2, 22, ashfoxSelect(layerCount >= 1, 14, 0)));
   int lightSteps = ashfoxSelect(layerCount >= 2, 4, 3);
@@ -423,6 +427,7 @@ vec4 ashfoxEvalCloudLayers(
     altitude,
     time,
     vec2(0.9207, 0.3902),
-    7.5
+    7.5,
+    sunSamples
   );
 }

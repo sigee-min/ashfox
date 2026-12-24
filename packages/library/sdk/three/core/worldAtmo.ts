@@ -35,6 +35,7 @@ import {
   evalCloudSolarSlab,
   evalPhysicalSkyDiffuse,
   evalPhysicalSkyHorizonBasis,
+  SKY_SAMPLES,
   nightStormHorizonLuma,
   resolveWorldAtmoStage,
   type ResolvedLightSchedule,
@@ -57,8 +58,10 @@ import { createCloudVolumeUniforms, syncCloudVolumeUniforms } from './cloudVolum
 import { createLampHazeUniforms, syncLampHazeUniforms } from './lampHaze';
 import { parseGlslSections } from './glslSections';
 
-const SKY_LUT_WIDTH = 128;
-const SKY_LUT_HEIGHT = 64;
+/** Elevations of the sky table: 64 stay within 0.23 display codes, and 32 to 256 give nearly the same. */
+const SKY_LUT_ROWS = 64;
+/** Three columns of sky terms and one of the sun disc. */
+const SKY_LUT_COLUMNS = 4;
 const SKY_LUT_VERT = 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
 const LUT_UNIFORMS = [
@@ -67,17 +70,18 @@ const LUT_UNIFORMS = [
   'uniform vec3 uZenith;',
   'uniform vec3 uHorizon;',
   'uniform float uMieHalo;',
-  'uniform float uAlpenglow;',
 ].join('\n');
 
 const LUT_MAIN = `void main() {
-  vec2 lutUv = gl_FragCoord.xy / vec2(${SKY_LUT_WIDTH}.0, ${SKY_LUT_HEIGHT}.0);
-  float phi = (lutUv.x - 0.5) * 6.283185307179586;
-  float theta = (lutUv.y - 0.5) * 3.141592653589793;
-  float cosT = cos(theta);
-  vec3 lutDir = normalize(vec3(cosT * cos(phi), sin(theta), cosT * sin(phi)));
-  vec3 baked = ashfoxEvalPhysicalSky(lutDir, uSunDir, uSunColor, uZenith, uHorizon, uMieHalo, uAlpenglow);
-  gl_FragColor = vec4(baked, 1.0);
+  float s = floor(gl_FragCoord.x) / ${SKY_LUT_ROWS - 1}.0;
+  float mu = 0.001 + 0.999 * s * s;
+  int column = int(gl_FragCoord.y);
+  if (column == 3) {
+    gl_FragColor = ashfoxSunDiscTerms(uSunDir, uMieHalo, ${SKY_SAMPLES.sun});
+    return;
+  }
+  mat3 terms = ashfoxSkyTerms(mu, uSunDir.y, uSunColor, uZenith, uHorizon, uMieHalo, ${SKY_SAMPLES.view}, ${SKY_SAMPLES.sun});
+  gl_FragColor = vec4(terms[column], 1.0);
 }`;
 
 function buildSkyLutFragmentShader(worldSkyFrag: string): string {
@@ -246,6 +250,7 @@ function bakeEnvSceneWithPool(
   skyU: Parameters<typeof withDrySkyBakeUniforms>[0],
   skyBounceColor: THREE.Color,
   groundBounceColor: THREE.Color,
+  fillSkyTable: () => void,
 ): THREE.WebGLRenderTarget {
   const envScene = new THREE.Scene();
   const envSky = new THREE.Mesh(geometry, skyMat);
@@ -254,6 +259,7 @@ function bakeEnvSceneWithPool(
   // Keep weather haze reset during PMREM baking while sky cloud distance transmittance
   // uses the authored dry atmospheric density rather than the ground-level rain curtain.
   const runBake = () => {
+    fillSkyTable();
     const lease = acquireSkyEnvBaker(renderer);
     try {
       return lease.value.bake(envScene);
@@ -262,6 +268,7 @@ function bakeEnvSceneWithPool(
     }
   };
   const envRT = withDrySkyBakeUniforms(skyU, skyBounceColor, groundBounceColor, runBake);
+  fillSkyTable();
   anchorEnvSkyProgram(renderer, envRT, geometry, skyMat.uniforms, envScene);
   return envRT;
 }
@@ -356,9 +363,7 @@ interface SkyLutUniformSource {
   readonly uZenith: { value: THREE.Color };
   readonly uHorizon: { value: THREE.Color };
   readonly uMieHalo: { value: number };
-  readonly uAlpenglow: { value: number };
   readonly uSkyLut: { value: THREE.Texture | null };
-  readonly uHasSkyLut: { value: number };
 }
 
 function skyLutOpticalKey(u: SkyLutUniformSource): string {
@@ -366,10 +371,10 @@ function skyLutOpticalKey(u: SkyLutUniformSource): string {
   const sc = u.uSunColor.value;
   const z = u.uZenith.value;
   const h = u.uHorizon.value;
-  return `${s.x},${s.y},${s.z}|${sc.r},${sc.g},${sc.b}|${z.r},${z.g},${z.b}|${h.r},${h.g},${h.b}|${u.uMieHalo.value}|${u.uAlpenglow.value}`;
+  return `${s.x},${s.y},${s.z}|${sc.r},${sc.g},${sc.b}|${z.r},${z.g},${z.b}|${h.r},${h.g},${h.b}|${u.uMieHalo.value}`;
 }
 
-/** Reusable 128x64 equirectangular physical-sky scattering LUT; re-bakes only on input/stage change or context restore. */
+/** Reusable sky table by elevation; re-bakes only on input/stage change or context restore. */
 function createWorldSkyLut(skyU: SkyLutUniformSource, onRestored?: () => void) {
   let target: THREE.WebGLRenderTarget | null = null;
   let lutScene: THREE.Scene | null = null;
@@ -407,12 +412,12 @@ function createWorldSkyLut(skyU: SkyLutUniformSource, onRestored?: () => void) {
       renderer.domElement?.addEventListener('webglcontextrestored', onContextRestored);
     }
     if (target && lutScene && lutCam && lutMat && geo) return;
-    target = new THREE.WebGLRenderTarget(SKY_LUT_WIDTH, SKY_LUT_HEIGHT, {
+    target = new THREE.WebGLRenderTarget(SKY_LUT_ROWS, SKY_LUT_COLUMNS, {
       type: THREE.HalfFloatType,
       format: THREE.RGBAFormat,
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
-      wrapS: THREE.RepeatWrapping,
+      wrapS: THREE.ClampToEdgeWrapping,
       wrapT: THREE.ClampToEdgeWrapping,
       depthBuffer: false,
       stencilBuffer: false,
@@ -427,7 +432,6 @@ function createWorldSkyLut(skyU: SkyLutUniformSource, onRestored?: () => void) {
       uZenith: skyU.uZenith,
       uHorizon: skyU.uHorizon,
       uMieHalo: skyU.uMieHalo,
-      uAlpenglow: skyU.uAlpenglow,
     });
     const quad = new THREE.Mesh(geo, lutMat);
     quad.frustumCulled = false;
@@ -447,7 +451,6 @@ function createWorldSkyLut(skyU: SkyLutUniformSource, onRestored?: () => void) {
       target
     ) {
       skyU.uSkyLut.value = target.texture;
-      skyU.uHasSkyLut.value = 1;
       return;
     }
     ensureResources(renderer);
@@ -458,7 +461,6 @@ function createWorldSkyLut(skyU: SkyLutUniformSource, onRestored?: () => void) {
       lastKey = key;
       contextDirty = false;
       skyU.uSkyLut.value = target!.texture;
-      skyU.uHasSkyLut.value = 1;
       anchorSkyProgram(
         renderer,
         'lutMat',
@@ -486,7 +488,6 @@ function createWorldSkyLut(skyU: SkyLutUniformSource, onRestored?: () => void) {
     dispose(): void {
       detachRenderer();
       skyU.uSkyLut.value = null;
-      skyU.uHasSkyLut.value = 0;
       contextDirty = false;
     },
   };
@@ -756,7 +757,6 @@ const envBakeKey = (
           name !== 'uTime' &&
           name !== 'uRainHaze' &&
           name !== 'uSkyLut' &&
-          name !== 'uHasSkyLut' &&
           name !== 'uCloudCamPos' &&
           name !== 'uCloudWindSpeed' &&
           name !== 'uAerialFogDensity' &&
@@ -964,14 +964,13 @@ const syncSkyPrecomputed = (skyU: SkyPrecomputedUniforms): void => {
 const withDrySkyBakeUniforms = <T>(
   skyU: SkyPrecomputedUniforms & {
     readonly uTime: { value: number };
-    readonly uHasSkyLut: { value: number };
     readonly uGround: { value: THREE.Color };
   },
   skyBounceColor: THREE.Color,
   groundBounceColor: THREE.Color,
   fn: () => T,
 ): T => {
-  const [sTime, sRain, sLut] = [skyU.uTime.value, skyU.uRainHaze.value, skyU.uHasSkyLut.value];
+  const [sTime, sRain] = [skyU.uTime.value, skyU.uRainHaze.value];
   const [sZen, sGnd] = [skyU.uZenith.value.clone(), skyU.uGround.value.clone()];
   const [sDiff, sLo, sMid, sHi, sVis] = [
     skyU.uSkyDiffuse.value.clone(),
@@ -981,7 +980,7 @@ const withDrySkyBakeUniforms = <T>(
     skyU.uCloudSunVis.value.clone(),
   ];
   try {
-    skyU.uTime.value = skyU.uRainHaze.value = skyU.uHasSkyLut.value = 0;
+    skyU.uTime.value = skyU.uRainHaze.value = 0;
     skyU.uZenith.value.lerp(skyBounceColor, 0.35);
     skyU.uGround.value.lerp(groundBounceColor, 0.45);
     syncSkyPrecomputed(skyU);
@@ -989,7 +988,6 @@ const withDrySkyBakeUniforms = <T>(
   } finally {
     skyU.uTime.value = sTime;
     skyU.uRainHaze.value = sRain;
-    skyU.uHasSkyLut.value = sLut;
     skyU.uZenith.value.copy(sZen);
     skyU.uGround.value.copy(sGnd);
     skyU.uSkyDiffuse.value.copy(sDiff);
@@ -1118,7 +1116,6 @@ interface WorldAtmoMeta {
 
 const createSkyPrecomputedUniforms = () => ({
   uSkyLut: uVal<THREE.Texture | null>(null),
-  uHasSkyLut: uVal(0),
   uSkyDiffuse: uVal(new THREE.Vector3()),
   uCloudSunLo: uVal(new THREE.Vector3()),
   uCloudSunMid: uVal(new THREE.Vector3()),
@@ -1232,6 +1229,8 @@ export function createAshfoxWorldAtmosphere(
   sky.name = 'ashfoxWorldSky';
   let lastMainCam: THREE.Camera | null = null;
   bindSkyMainCamTracker(sky, scene, (cam) => (lastMainCam = cam));
+  // The sky reads only its table, so whoever draws it fills it, with or without a renderer at mount.
+  sky.onBeforeRender = (drawing) => skyLut.ensureBaked(drawing);
   sky.frustumCulled = false;
   sky.renderOrder = 900;
   skyVisibleRef = sky;
@@ -1360,6 +1359,7 @@ export function createAshfoxWorldAtmosphere(
       skyU,
       skyBounceColor,
       groundBounceColor,
+      () => skyLut.ensureBaked(renderer),
     );
     envBakerGen = gen;
     lastBakedKey = key;

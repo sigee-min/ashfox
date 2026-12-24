@@ -183,6 +183,8 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
                             settings.sky_horizon.xyz,
                             settings.sky_sun_dir.w,
                             settings.sky_sun_color.w,
+                            8,
+                            3,
                         );
                         let storm = clamp(settings.sky_zenith.w, 0.0, 1.0);
                         if storm > 0.001 {

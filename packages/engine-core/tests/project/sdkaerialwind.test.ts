@@ -4,6 +4,7 @@ import { evalAerialFog } from '../../../../packages/library/sdk/spec/lookAtmosph
 import {
   blendRainMistInto,
   evalPhysicalSkyHorizonBasis,
+  SKY_SAMPLES,
 } from '../../../../packages/library/sdk/three/core/worldAtmoMath';
 import { WORLD_SKY_FRAGMENT_GLSL } from '../../src/exports/worldSdk';
 import { emitGlslCore, gf, gv, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
@@ -80,7 +81,7 @@ registerTest(
       );
       const skyIdx = aerialExprs.length;
       aerialExprs.push(
-        `vec4(ashfoxEvalPhysicalSky(vec3(1.0,0.0,0.0), ${gv(sunN)}, ${gv(s.sunCol)}, ${gv(s.z)}, ${gv(s.h)}, ${gf(s.mie)}, ${gf(s.alp)}), 1.0)`,
+        `vec4(ashfoxEvalPhysicalSky(vec3(1.0,0.0,0.0), ${gv(sunN)}, ${gv(s.sunCol)}, ${gv(s.z)}, ${gv(s.h)}, ${gf(s.mie)}, ${gf(s.alp)}, ${SKY_SAMPLES.view}, ${SKY_SAMPLES.sun}), 1.0)`,
       );
       horizonPairs.push({ name: s.name, fogIdx, skyIdx });
     }
@@ -103,11 +104,11 @@ registerTest(
     };
     const lum = (r: readonly number[]) => r[0]! * 0.2126 + r[1]! * 0.7152 + r[2]! * 0.0722;
     const skyExprs = [
-      `vec4(ashfoxEvalPhysicalSky(vec3(0.0,1.0,0.0), ${gv(sunDir(55))}, vec3(1.0,0.96,0.9), vec3(0.065,0.216,0.584), vec3(0.624,0.776,0.929), 0.25, 0.35), 1.0)`,
-      `vec4(ashfoxEvalPhysicalSky(normalize(vec3(-0.5,0.04,-0.866)), ${gv(sunDir(55))}, vec3(1.0,0.96,0.9), vec3(0.065,0.216,0.584), vec3(0.624,0.776,0.929), 0.25, 0.35), 1.0)`,
-      `vec4(ashfoxEvalPhysicalSky(vec3(0.0,1.0,0.0), ${gv(sunDir(-14))}, vec3(1.0,0.96,0.9), vec3(0.02,0.03,0.05), vec3(0.02,0.03,0.05), 0.25, 0.35), 1.0)`,
-      `ashfoxEvalCloudLayers(0, vec3(0.0,0.5,0.86), ${gv(sunDir(40))}, vec3(1.0,0.95,0.88), vec3(0.6,0.72,0.85), vec3(0.18,0.38,0.72), 0.6, 1.0, 1.0, 220.0, 10.0)`,
-      `ashfoxEvalCloudLayers(3, normalize(vec3(0.35,0.55,0.75)), ${gv(sunDir(40))}, vec3(1.0,0.95,0.88), vec3(0.6,0.72,0.85), vec3(0.18,0.38,0.72), 0.65, 1.0, 1.0, 220.0, 12.0)`,
+      `vec4(ashfoxEvalPhysicalSky(vec3(0.0,1.0,0.0), ${gv(sunDir(55))}, vec3(1.0,0.96,0.9), vec3(0.065,0.216,0.584), vec3(0.624,0.776,0.929), 0.25, 0.35, ${SKY_SAMPLES.view}, ${SKY_SAMPLES.sun}), 1.0)`,
+      `vec4(ashfoxEvalPhysicalSky(normalize(vec3(-0.5,0.04,-0.866)), ${gv(sunDir(55))}, vec3(1.0,0.96,0.9), vec3(0.065,0.216,0.584), vec3(0.624,0.776,0.929), 0.25, 0.35, ${SKY_SAMPLES.view}, ${SKY_SAMPLES.sun}), 1.0)`,
+      `vec4(ashfoxEvalPhysicalSky(vec3(0.0,1.0,0.0), ${gv(sunDir(-14))}, vec3(1.0,0.96,0.9), vec3(0.02,0.03,0.05), vec3(0.02,0.03,0.05), 0.25, 0.35, ${SKY_SAMPLES.view}, ${SKY_SAMPLES.sun}), 1.0)`,
+      `ashfoxEvalCloudLayers(0, vec3(0.0,0.5,0.86), ${gv(sunDir(40))}, vec3(1.0,0.95,0.88), vec3(0.6,0.72,0.85), vec3(0.18,0.38,0.72), 0.6, 1.0, 1.0, 220.0, 10.0, 3)`,
+      `ashfoxEvalCloudLayers(3, normalize(vec3(0.35,0.55,0.75)), ${gv(sunDir(40))}, vec3(1.0,0.95,0.88), vec3(0.6,0.72,0.85), vec3(0.18,0.38,0.72), 0.65, 1.0, 1.0, 220.0, 12.0, 3)`,
       `ashfoxEvalAerialFog(120.0, 2.0, 2.0, 0.0, 0.002, 0.015, 0.0, 0.0, vec3(0.45,0.58,0.75), 1.0, 0.0)`,
       `ashfoxEvalAerialFog(120.0, 2.0, 2.0, 0.0, 0.002, 0.015, 0.0, 0.0, vec3(0.45,0.58,0.75), 0.0, 1.0)`,
     ];
