@@ -35,6 +35,12 @@ const hall = readFileSync(kiln, 'utf8').replace('"../module/', '"./');
 put('a/kiln.ashfox', hall.replace('floor ground {', cellar));
 put('a/quay/quay.ashfox', readFileSync(join(kiln, '../../module/quay/quay.ashfox'), 'utf8'));
 put('a/post.ashfox', 'ashfox 1 model post {}');
+put(
+  'a/beacon.ashfox',
+  `ashfox 1 structure beacon { import "std/structure/block/solids" as solids; size = (1b, 2b, 1b);
+  palette { lamp = solids.block_sea_lantern; post = solids.block_oak_planks; }
+  set { at = (0b, 0b, 0b); block = post; } set { at = (0b, 1b, 0b); block = lamp; } }`,
+);
 const KIT = `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
   export terrain coast { base = 7m; relief = 10m; sea = 4m; top = ground.GrassTopSurface;
     landform bay { kind = basin; at = (90m, 0m); radius = 100m; delta = 16m; } }
@@ -64,6 +70,9 @@ const post = cells as unknown as ReturnType<typeof solveStructure>;
 const scope = createRecordScope(files.keys(), access.read);
 const skin = { records: scope.records, bridge: 'oak_planks', foliage: 'leaves', lamp: 'glowstone' };
 const built = delivery.structureArchetype(compiled('a/kiln.ashfox'));
+// Every block is drawn, also one tagged for interiors such as the lantern on this post.
+const { bounds: lit } = delivery.structureArchetype(compiled('a/beacon.ashfox'));
+assert.equal(lit.max[1] - lit.min[1], 2);
 const unread = encodeGlbContainer({}, new Uint8Array(0)).subarray(1);
 /** Publication does not read texture bytes, so none are encoded. */
 const encode = async ({ layers }: delivery.RegionalImage) => layers[0]!.slice(0, 8);
