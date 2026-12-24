@@ -11,7 +11,13 @@ import { ASUB_WIRE } from '../../../library/sdk/spec/worldWire';
 import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
 import { createRegionalInteriors } from '../../../library/sdk/three/core/regionalInteriors';
-import { createAshfoxRuntime } from '../../../library/sdk/three/adapters/v185';
+import { createRegionalDraw } from '../../../library/sdk/three/core/regionalDraw';
+import { createRegionalShore } from '../../../library/sdk/three/core/regionalShore';
+import type { WorldMetaView } from '../../../library/sdk/three/core/helpers';
+import {
+  computeWorldFrustumPlanes,
+  createAshfoxRuntime,
+} from '../../../library/sdk/three/adapters/v185';
 import { bindKtx2Reader } from '../../../library/sdk/three/core/regionalTextures';
 import { openRegionalSource } from '../../../library/sdk/three/core/regionalSource';
 import { createRegionalStream } from '../../../library/sdk/three/core/regionalStream';
@@ -354,6 +360,28 @@ const residency = async (
     assert.deepEqual(others, [], `a lost tile keeps room from the others: ${uploads}`);
   }
 };
+/** Only a finest tile has banks: the water of a coarse one does not grow the damp ground. */
+const banked = (): void => {
+  const waterMeshes = new Set<THREE.Mesh>();
+  const deps = { waterMeshes, adoptWaterConfig: () => undefined } as object;
+  const header = {} as spec.RegionalHeader;
+  const draw = createRegionalDraw(
+    deps as Parameters<typeof createRegionalDraw>[0],
+    header,
+    new Map(),
+  );
+  for (const level of [0, 3]) {
+    const water = new THREE.PlaneGeometry(16, 16).rotateX(-Math.PI / 2).translate(level * 64, 0, 0);
+    const mesh = new THREE.Mesh(water);
+    mesh.userData.ashfoxRole = 'water';
+    const tile = { root: new THREE.Group().add(mesh), meshes: [mesh], tile: { level } };
+    const data = { ...tile, placements: [], plants: [] } as object;
+    draw.show(data as Parameters<typeof draw.show>[0], true);
+  }
+  const shore = createRegionalShore(1, [0, 1]);
+  shore.sync(draw.banks);
+  assert.deepEqual([waterMeshes.size, 1 / shore.map.bounds.z], [2, 32], 'coarse water is banked');
+};
 /** A hall with one chair in it, held against the budget of a real stream of the vector tiles. */
 const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) => {
   const file = (role: string, bytes: number) => ({ role, path: role, bytes, sha256: '' });
@@ -550,6 +578,13 @@ const hosted = async (root: string): Promise<void> => {
   for (const tile of world.root.children.filter((child) => child.name.startsWith('tile_')))
     for (const mesh of tile.children) hold((mesh as THREE.Mesh).geometry);
   assert.ok(held.size > 3, 'nothing to release');
+  const drawn = new THREE.Box3().setFromObject(world.root);
+  const [x, z] = (['x', 'z'] as const).map((axis) => Math.max(-drawn.min[axis], drawn.max[axis]));
+  const { far } = computeWorldFrustumPlanes(world.root);
+  assert.ok(far >= Math.hypot(x!, z!), 'the far plane cuts off what is drawn');
+  const [west, , north] = (world.root.userData.worldMeta as WorldMetaView).playableBounds!.min;
+  const out = world.findPath([west - 8, north - 8], [west - 24, north - 8]);
+  assert.equal(out.status, 'no-path', 'a tile beyond the bounds answers a query');
   world.dispose();
   assert.equal(held.size, 0, 'a released tile or its world holds on');
   await assert.rejects(load(new AbortController()), { name: 'AbortError' });
@@ -593,6 +628,7 @@ const run = async (): Promise<void> => {
   await residency(vectors.residency);
   await residency(vectors.residency, '0/0/0');
   await furnishing(vectors.residency);
+  banked();
   const pack = load('a/kit.ashfox', KIT).pack!;
   // One module may hold records beside forwarded exports.
   assert.equal(createRecordScope(['a/kit.ashfox'], () => KIT).records.all('surface').length, 1);
