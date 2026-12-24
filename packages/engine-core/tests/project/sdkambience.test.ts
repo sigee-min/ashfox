@@ -7,14 +7,17 @@ import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { WetnessController } from '../../../../packages/library/sdk/spec/wetness';
 import { createWorldWeatherController } from '../../../../packages/library/sdk/three/adapters/v185';
 import { projectSdkEnvironment } from '../../src/compiler/world/ambientDesign';
-import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
-import { readWorldManifest } from '../../../../packages/library/sdk/spec/worldManifest';
-import { parseWorldSource, WorldInputError } from '../../src/project/world';
+import { openRegionalWorld } from '../../src/export/targets/gltf/world/regional/open';
+import { checkWorldWeather } from '../../../../packages/library/sdk/spec/ambientWire';
+import type { AshfoxWorldStateMeta } from '../../../../packages/library/sdk/three/core/worldTypes';
+import { WorldInputError } from '../../src/project/world/failure';
 import { WORLD_AMBIENCE_TUNING } from '../../../../packages/library/sdk/spec/ambience';
 import { renderFixture } from '../support/ambpage';
 import { probeSwitch, runBrowserModule, runWebgl2Probes } from '../support/chromeHarness';
-import { compileWithStdLook, repoSource, testWorldAmbient } from '../support/look';
+import { ambientSpec } from '../support/defaults';
+import { repoSource, testWorldAmbient } from '../support/look';
 import { registerTest } from '../support/pending';
+import { regionalSource } from '../support/regionalworld';
 import { ALL_STD_PRESETS, STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles';
 
 // Real fixed-rate (48 kHz) OfflineAudioContext execution in headless Chrome.
@@ -268,8 +271,10 @@ const runAudioChecks = async (): Promise<void> => {
 
   // Weather rule diagnostics, compiled world ambient presets, environment SSOT & WebGL2 ambientFade.
   const file = 'weather.ashfox';
+  const ruled = (rule: string) =>
+    STD_AMBIENT_SOURCE.replace('effect = rain;', rule).replace('#e8ff7a', '#cc1188');
   const resolveWeather = (rule: string, disabled = false) => {
-    const src = STD_AMBIENT_SOURCE.replace('effect = rain;', rule).replace('#e8ff7a', '#cc1188');
+    const src = ruled(rule);
     const wx = disabled ? src.replace('precipitation = rain;', 'precipitation = none;') : src;
     return testWorldAmbient(file, new Map([[STD_AMBIENT_PATH, wx]]));
   };
@@ -284,19 +289,23 @@ const runAudioChecks = async (): Promise<void> => {
       },
     );
   }
-  const terrain = parseWorldSource(
-    `ashfox 1\nworld weather_test {\n  terrain { size = 128u; chunk_size = 64u; seed = 43; sea_level = 0; hydrology { rivers = 0; lakes = false; } }\n  region mainland { landform = continent; at = (0, 0); radius = 58; elevation = 32; climate = temperate; blend = 12; }\n}`,
-    file,
-  );
   for (const effect of ['rain', 'firefly'] as const) {
-    const world = compileWithStdLook(
-      terrain,
-      { file, structures: new Map() },
-      resolveWeather(`effect = ${effect};`),
-    );
-    const manifest = JSON.parse(buildWorldManifestJson(world, [], false, []));
-    readWorldManifest(manifest);
-    const state: typeof world.worldState = manifest.worldState;
+    // The weather a regional world states, with the ambient module of the rule in the std's place.
+    const { file: scene } = openRegionalWorld(
+      regionalSource(
+        {
+          'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
+            export terrain flat { base = 7m; relief = 4m; sea = 4m; top = ground.GrassTopSurface; } }`,
+          'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 43; block = 1m;
+            eye_above = 32m; travel = (64m, 64m); projection_scale = 107;
+            terrain ground { preset = k.flat; size = (64m, 64m); }
+            preview gate { at = (16m, 20m, 16m); target = (0m, 10m, 0m); } }`,
+        },
+        new Map([[ambientSpec, ruled(`effect = ${effect};`)]]),
+      ),
+    ).layOut().scene;
+    const state: AshfoxWorldStateMeta = JSON.parse(JSON.stringify(scene.worldState));
+    checkWorldWeather(state);
     assert.equal(state.weatherPresets.find((w) => w.preset === 'rain')?.precipPreset, effect);
     assert.equal(state.weatherPresets.find((w) => w.preset === 'clear')?.precipPreset, null);
     assert.ok(state.life?.ambientPresets?.splash);

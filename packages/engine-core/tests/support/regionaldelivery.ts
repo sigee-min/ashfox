@@ -1,0 +1,180 @@
+/**
+ * The one small world of the delivery, publication and gate suites of the regional writer: a
+ * hall with a cellar, a lamp post and a coast, with stand-ins for its textures and props.
+ */
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { WorldMetaView } from '../../../library/sdk/three/core/helpers';
+import {
+  computeWorldFrustumPlanes,
+  createAshfoxRuntime,
+} from '../../../library/sdk/three/adapters/v185';
+import { bindKtx2Reader } from '../../../library/sdk/three/core/regionalTextures';
+import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
+import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
+import * as regional from '../../src/compiler/world/regional';
+import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
+import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
+import * as delivery from '../../src/export/targets/gltf/world/regional';
+import { createRecordScope } from '../../src/project/stdlib/records';
+import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
+import * as wi from '../../src/project/world/intent';
+import { glbDecoderReady } from './glb';
+import { loadStdLibsCached } from './stdlibs';
+
+const files = new Map<string, { path: string; source: string }>();
+const put = (path: string, source: string) => files.set(path, { path, source });
+for (const [name, source] of loadStdLibsCached()) put(virtualLibraryLogicalPath(name), source);
+const kiln = require.resolve('../../../../docs/showcase/assets/structures/kiln_hall.ashfox');
+const cellar = `floor vault { at = -3b; height = 3b;
+  room pit { from = (2b, 2b); size = (13b, 9b); kind = storage; } } floor ground {`;
+export const hall = readFileSync(kiln, 'utf8').replace('"../module/', '"./');
+put('a/kiln.ashfox', hall.replace('floor ground {', cellar));
+put('a/quay/quay.ashfox', readFileSync(join(kiln, '../../module/quay/quay.ashfox'), 'utf8'));
+put('a/post.ashfox', 'ashfox 1 model post {}');
+put(
+  'a/beacon.ashfox',
+  `ashfox 1 structure beacon { import "std/structure/block/solids" as solids; size = (1b, 2b, 1b);
+  palette { lamp = solids.block_sea_lantern; post = solids.block_oak_planks; }
+  set { at = (0b, 0b, 0b); block = post; } set { at = (0b, 1b, 0b); block = lamp; } }`,
+);
+export const KIT = `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
+  export terrain coast { base = 7m; relief = 10m; sea = 4m; top = ground.GrassTopSurface;
+    landform bay { kind = basin; at = (90m, 0m); radius = 100m; delta = 16m; } }
+  export surface gravel { layer a { block = ground.GrassTopSurface; weight = 1; } }
+  export design ink : surface_texture { size = 16px; seed = 7; ramp = [#602942, #d9855a];
+    layers = [{ kernel = fbm; scale = 4; }]; roughness = { base = 0.9; }; }
+  export design grit : surface { tiles = [grit]; texture = ink; flags = { natural = true; }; }
+  export structure hall = "./kiln.ashfox"; export prop post = "./post.ashfox"; }`;
+export const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 1m;
+  eye_above = 32m; travel = (192m, 192m); projection_scale = 107;
+  terrain ground { preset = k.coast; size = (192m, 192m); }
+  zone core { on = ground; scale = medium; density = 0.6; walk_width = 2; walk_surface = k.gravel; }
+  path main { in = core; rank = local; }
+  place homes { in = core; use = k.hall; count = 4; front = main; }
+  populate lamps { along = main; use = k.post; spacing = 10b; }
+  preview gate { at = (48m, 30m, 60m); target = (0m, 10m, 0m); } }`;
+const compiled = (path: string) =>
+  compileDirectoryStructure(files, path, evaluateStructureQuality, []);
+const solveStructure = (path: string) => compiled(path).structure.grid;
+export const structureOf = (path: string) => {
+  const { structure, modelSources } = compiled(path);
+  return delivery.structureArchetype(structure, modelSources);
+};
+export const access = { read: (path: string) => files.get(path)?.source, solveStructure };
+export const ground = virtualLibraryLogicalPath('std/world/surface/terrain');
+export const load = (
+  path: string,
+  text = files.get(path)!.source,
+): ReturnType<typeof wi.readWorldPack<ReturnType<typeof solveStructure>>> =>
+  wi.readWorldPack(text, path, access);
+/** A lamp post of two cells, one voxel file beside the hall. */
+const { states } = solveStructure('a/kiln.ashfox');
+const lamp = states.findIndex((state) => state?.descriptor.light);
+const voxels = new Uint16Array([lamp, lamp]);
+const cells = { size: [1, 2, 1], originY: 0, voxels, states, rooms: [], customTags: [] };
+export const post = cells as unknown as ReturnType<typeof solveStructure>;
+export const gridOf = (file: string) => (file === 'a/post.ashfox' ? post : solveStructure(file));
+export const scope = createRecordScope(files.keys(), access.read);
+const skin = { records: scope.records, bridge: 'oak_planks', lamp: 'glowstone' };
+export const built = structureOf('a/kiln.ashfox');
+/** No test reads a texel: the KTX2 header of the image, which a loader checks. */
+const encode = async ({ layers, width }: delivery.RegionalImage) => {
+  const head = [0x58544bab, 0xbb303220, 0x0a1a0a0d, 0, 0, width, width, 0, layers.length, 1];
+  const words = new Uint32Array([...head, Math.log2(width) + 1, 0]);
+  return Buffer.concat([Buffer.from(words.buffer), layers[0]!.slice(0, 8)]);
+};
+/** A model of one cube of `side` blocks, as the GLB it ships. */
+export const cube = (side: number) => {
+  const box = { min: [0, 0, 0], max: [side, side, side] };
+  const accessors = [{ componentType: 5122, count: 8, type: 'VEC3', ...box }];
+  const meshes = [{ primitives: [{ attributes: { POSITION: 0 } }] }];
+  const scene = { scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes, accessors };
+  const asset = { version: '2.0' };
+  const quantized = { asset, extensionsUsed: ['KHR_mesh_quantization'], ...scene };
+  const bytes = encodeGlbContainer(quantized, new Uint8Array(0));
+  return { files: [{ role: 'exterior.glb', bytes }] };
+};
+/** The hearth of a hall is one model and the rest of its furniture another. */
+const propOf = async (file: string) => cube(file.includes('fireplace') ? 2 : 1);
+const kinds = { encode, propOf, archetypeOf: async () => ({ structure: built }) };
+/** Four workers whose results arrive out of order; they die after `jobs`. */
+export const poolOf = (jobs: number) => (context: delivery.RegionalContext) => {
+  let taken = 0;
+  const run = async (job: delivery.RegionalJob) => {
+    const turn = (taken += 1);
+    await new Promise((done) => setTimeout(done, (7 * turn) % 5));
+    assert.ok(turn <= jobs, 'worker died');
+    return delivery.runRegionalJob(structuredClone(job), context);
+  };
+  return { size: 4, run, close: async () => undefined };
+};
+/** The public loader over the published files; only the GPU and its texture reader are faked. */
+export const hosted = async (root: string): Promise<void> => {
+  const held = new Set<THREE.Texture | THREE.BufferGeometry>();
+  const hold = <T extends THREE.Texture | THREE.BufferGeometry>(thing: T): T => {
+    thing.addEventListener('dispose', () => held.delete(thing));
+    held.add(thing);
+    return thing;
+  };
+  const texture = (): THREE.CompressedTexture => hold(new THREE.CompressedTexture([], 4, 4));
+  bindKtx2Reader(() => ({ read: async () => texture(), dispose() {} }));
+  const renderer = { initTexture() {}, properties: { get: () => ({}) } } as object;
+  const scene = new THREE.Scene();
+  const broken = new Set<string>();
+  const load = (cancel?: AbortController) => {
+    const fetchFn = (async (url: string) => {
+      if (url.includes('tiles/')) cancel?.abort();
+      // The first part of a file comes broken once.
+      if (url.endsWith('.part-000.bin') && !broken.has(url)) {
+        broken.add(url);
+        return new Response('broken');
+      }
+      return new Response(readFileSync(join(root, url)));
+    }) as typeof fetch;
+    const runtime = createAshfoxRuntime({ scene, fetchFn });
+    const options = { renderer: renderer as THREE.WebGLRenderer, enableAtmosphere: false };
+    return runtime.loadWorld('current.json', { ...options, signal: cancel?.signal });
+  };
+  const world = await load();
+  for (const tile of world.root.children.filter((child) => child.name.startsWith('tile_')))
+    for (const mesh of tile.children) hold((mesh as THREE.Mesh).geometry);
+  assert.ok(held.size > 3, 'nothing to release');
+  const drawn = new THREE.Box3().setFromObject(world.root);
+  const [x, z] = (['x', 'z'] as const).map((axis) => Math.max(-drawn.min[axis], drawn.max[axis]));
+  const { far } = computeWorldFrustumPlanes(world.root);
+  assert.ok(far >= Math.hypot(x!, z!), 'the far plane cuts off what is drawn');
+  const { playableBounds, cameraSpawn } = world.root.userData.worldMeta as WorldMetaView;
+  assert.deepEqual(cameraSpawn!.position, world.world.start.position, 'no start view in metres');
+  const [west, , north] = playableBounds!.min;
+  const out = world.findPath([west - 8, north - 8], [west - 24, north - 8]);
+  assert.equal(out.status, 'no-path', 'a tile beyond the bounds answers a query');
+  world.dispose();
+  assert.equal(held.size, 0, 'a released tile or its world holds on');
+  await assert.rejects(load(new AbortController()), { name: 'AbortError' });
+  const left = [scene.children.length, scene.userData.__ashfoxBeforeRender.length, held.size];
+  assert.deepEqual(left, [0, 0, 0], 'a cancelled load leaves something behind');
+};
+
+/**
+ * Coverage decides how far the ground goes on beyond the bounds, and with it what a publication
+ * costs. A check that does not ask that builds this world.
+ */
+export const NEAR = WORLD.replace('projection_scale = 107', 'projection_scale = 1');
+/** The world of these suites, planned and with its scene resolved, as the writer takes it. */
+export const deliveryWorld = (source = WORLD) => {
+  const pack = load('a/kit.ashfox', KIT).pack!;
+  const { draft } = wi.parseWorldIntent(source, 'a/world.ashfox');
+  const { intent } = wi.resolveWorldIntent(draft!, [pack.module]);
+  const input = { intent: intent!, packs: [pack, load(ground).pack!], objectOf: () => post };
+  const planned = regional.planRegionalWorld(input);
+  assert.ok(planned.ok, JSON.stringify(planned));
+  const { plan } = planned;
+  const scene = delivery.resolveRegionalScene(input, plan, { scope, read: access.read, gridOf });
+  const world = { input, plan, surfaces: skin, scene, revision: 'test', ...kinds };
+  return { pack, input, plan, scene, world };
+};
+/** What a suite waits for before it reads a GLB. */
+export const ready = () => Promise.all([waitForMeshoptEncoder(), glbDecoderReady]);

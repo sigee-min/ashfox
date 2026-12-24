@@ -2,6 +2,7 @@
  * The one small regional world of the Chrome tests of the SDK, published by the real writer and
  * encoder, and what a page needs to load it through the public `loadWorld`.
  */
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -9,14 +10,28 @@ import { worldGenerationFiles } from '../../../asset-build/src/node/regionalBuil
 import { loadBundledStdLibrary } from '../../../asset-build/src/node/stdlib';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { openRegionalWorld } from '../../src/export/targets/gltf/world/regional/open';
+import { fixtureCompilerHash, fixtureKey, sharedFixtureAsync } from './fixturecache';
 
 const STRUCTURES = join(__dirname, '../../../../docs/showcase/assets');
 const BASIS = join(__dirname, '../../../../node_modules/three/examples/jsm/libs/basis');
 
+// Every std preset has one underwater clarity; the lake's own shows which body the eye is in.
+const library = (): ReadonlyMap<string, string> =>
+  new Map(
+    [...loadBundledStdLibrary()].map(([path, text]) => [
+      path,
+      text.replace(/(design ClearLake [\s\S]*?underwater_clarity = )0\.75/, '$10.5'),
+    ]),
+  );
+
 const source = (): Parameters<typeof openRegionalWorld>[0] => {
   const hall = readFileSync(join(STRUCTURES, 'structures/kiln_hall.ashfox'), 'utf8');
+  // A floor below the ground gives the hall a cellar.
+  const dug = hall
+    .replace('size = (17b, 24b, 14b);', 'size = (17b, 27b, 14b); origin_y = -3b;')
+    .replace(/\}\s*$/, 'box { from = (4b, -3b, 4b); to = (12b, -3b, 8b); block = base; } }');
   const files = {
-    'a/kiln.ashfox': hall.replace('"../module/quay/', '"./'),
+    'a/kiln.ashfox': dug.replace('"../module/quay/', '"./'),
     'a/quay.ashfox': readFileSync(join(STRUCTURES, 'module/quay/quay.ashfox'), 'utf8'),
     'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
       export terrain coast { base = 7m; relief = 10m; sea = 4m; top = ground.GrassTopSurface;
@@ -24,16 +39,25 @@ const source = (): Parameters<typeof openRegionalWorld>[0] => {
       export surface gravel { layer a { block = ground.GrassTopSurface; weight = 1; } }
       export structure hall = "./kiln.ashfox"; }`,
     'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 1m;
+      eye_above = 32m; travel = (192m, 192m); projection_scale = 107;
       terrain ground { preset = k.coast; size = (192m, 192m); }
       zone core { on = ground; scale = medium; density = 0.6; walk_width = 2; walk_surface = k.gravel; }
       path main { in = core; rank = local; }
       place homes { in = core; use = k.hall; count = 2; front = main; }
       preview gate { at = (48m, 30m, 60m); target = (0m, 10m, 0m); } }`,
   };
-  const modules = ['kit', 'kiln', 'quay'].map((name) => ({
-    subpath: `./${name}`,
-    path: `${name}.ashfox`,
-  }));
+  return regionalSource(files);
+};
+
+/** A workspace of the world `a/w.ashfox` and the modules beside it, as the writer takes it. */
+export const regionalSource = (
+  files: Readonly<Record<string, string>>,
+  replaced: ReadonlyMap<string, string> = new Map(),
+): Parameters<typeof openRegionalWorld>[0] => {
+  const modules = Object.keys(files)
+    .filter((path) => path !== 'a/w.ashfox')
+    .map((path) => path.slice(2))
+    .map((path) => ({ subpath: `./${path.replace('.ashfox', '')}`, path }));
   const manifest = {
     format: 'ashfox-package',
     version: 1,
@@ -54,7 +78,7 @@ const source = (): Parameters<typeof openRegionalWorld>[0] => {
   return {
     configuration,
     files: Object.entries(files).map(([path, text]) => ({ path, source: text })),
-    virtualLibraries: loadBundledStdLibrary(),
+    virtualLibraries: new Map([...library(), ...replaced]),
     entryPath: 'a/w.ashfox',
     evaluateStructureAudit: evaluateStructureQuality,
   };
@@ -67,21 +91,37 @@ export interface RegionalFixture {
   readonly transcoder: { readonly js: string; readonly wasm: string };
 }
 
+const publish = async (
+  input: Parameters<typeof openRegionalWorld>[0],
+): Promise<RegionalFixture> => {
+  const { files } = await worldGenerationFiles(openRegionalWorld(input), { jobs: 1 });
+  const base64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64');
+  return {
+    files: files.map(({ path, bytes }) => [path, bytes.length] as const),
+    gzip: base64(gzipSync(Buffer.concat(files.map(({ bytes }) => bytes)))),
+    transcoder: {
+      js: base64(readFileSync(join(BASIS, 'basis_transcoder.js'))),
+      wasm: base64(readFileSync(join(BASIS, 'basis_transcoder.wasm'))),
+    },
+  };
+};
+
 let made: Promise<RegionalFixture> | undefined;
 
+/** Published once per CI job and read by every suite of it (`fixturecache.ts`). */
 export const regionalFixture = (): Promise<RegionalFixture> =>
   (made ??= (async () => {
-    const world = openRegionalWorld(source());
-    const { files } = await worldGenerationFiles(world, { jobs: 1 });
-    const base64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64');
-    return {
-      files: files.map(({ path, bytes }) => [path, bytes.length] as const),
-      gzip: base64(gzipSync(Buffer.concat(files.map(({ bytes }) => bytes)))),
-      transcoder: {
-        js: base64(readFileSync(join(BASIS, 'basis_transcoder.js'))),
-        wasm: base64(readFileSync(join(BASIS, 'basis_transcoder.wasm'))),
-      },
-    };
+    const input = source();
+    const read = [input.configuration, input.files, [...input.virtualLibraries!]];
+    const key = fixtureKey({
+      content: createHash('sha256').update(JSON.stringify(read)).digest('hex'),
+      compiler: fixtureCompilerHash(),
+      flags: { publish: 'regionalFixture' },
+    });
+    return sharedFixtureAsync(key, () => publish(input), {
+      encode: (fixture) => Buffer.from(JSON.stringify(fixture)),
+      decode: (bytes) => JSON.parse(bytes.toString()) as RegionalFixture,
+    });
   })());
 
 /**

@@ -14,8 +14,12 @@ const g = (fn: (x: number, z: number) => number[] = () => [1, 0, 0], n = 48): F.
   return { ...box, usable, water, heightTicks, waterLevelTicks: heightTicks };
 };
 /** What holds for every solved world: reachability, names, widths, gaps, joins and lots. */
-const sound = (r: Ok, input: In) => {
+const sound = (r: Ok, input: In, { water, minX, minZ, sizeX }: F.UsableGrid) => {
   const at = new Map(r.publicCells.map((c) => [`${c.x},${c.z}`, c]));
+  for (const c of r.publicCells) {
+    const wet = water[(c.z - minZ) * sizeX + c.x - minX];
+    assert.ok(!wet || c.surface === 'bridge', `${c.surface} on water at ${c.x},${c.z}`);
+  }
   const reached = new Set([r.publicCells[0]!]);
   for (const c of reached)
     for (const d of [-1, 1])
@@ -189,6 +193,10 @@ const terrace = g((x, z) => [Math.abs(z) <= 2 ? 1 : 0, x < -2 ? 4 : 0]);
 const alone = of('small', { paths: [], plazas: [{ ...sq('a', 0, 5), tolerance: 16 }] });
 const lane2 = { ...ends, paths: [main, path('l', 'access', 'pW', 'pE')] };
 const hills = { paths: [main], plazas: [sq('pW', -8), sq('pE', 3)] };
+const cliff = g((x) => [1, x >= 0 ? 12 : 0]);
+const ramp = g((_, z) => [1, Math.abs(z) * 3]);
+const trench = g((_, z) => [1, z >= -2 && z <= 1 ? 0 : 16]);
+const one = of('small', { paths: lane, placements: lots(1) });
 type Case = [string, F.UsableGrid, In, RegExp | ((r: Ok, input: In) => boolean)];
 const cases: Case[] = [
   ['access lane', g0, of('small', { paths: lane }), widthIs(2)],
@@ -252,6 +260,11 @@ const cases: Case[] = [
     /frontage|lot/,
   ],
   ['hull too deep off a shore', bank, hull('shore', 5, { sizeZ: 2, draftTicks: 1 }), /^no_/],
+  // Ground too steep for what is asked of it.
+  ['no way up between squares', cliff, of('medium', ends), /^reachability pW$/],
+  ['a way up a cliff', cliff, of('medium', way), /^no_legal_route l$/],
+  ['a lot across a steep ramp', ramp, one, /^no_non_overlapping_lot lot:7:u:0 1 0$/],
+  ['a lot far over its street', trench, one, /^no_non_overlapping_lot lot:7:u:0 1 0$/],
 ];
 
 for (const [name, grid, input, expect] of cases) {
@@ -262,7 +275,7 @@ for (const [name, grid, input, expect] of cases) {
     assert.match(said.filter((v) => v !== undefined).join(' '), expect, name);
   } else {
     assert.ok(r.ok, `${name}: ${r.ok ? '' : r.error.constraint}`);
-    sound(r, input);
+    sound(r, input, grid);
     assert.ok(expect(r, input), name);
   }
 }

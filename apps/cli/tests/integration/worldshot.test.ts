@@ -12,6 +12,7 @@ import {
   workspaceConfig,
   writeFiles,
 } from '../../../../packages/asset-build/tests/integration/support/workspace';
+import { CLI_BIN, commandOutput } from './support/observecheck';
 import { inspect } from '../../src/observe/inspect';
 import { prepareObservation, readObservationFileSnapshot } from '../../src/observe/prepare';
 import { resolveWorldViewCamera } from '../../src/observe/worldView';
@@ -24,14 +25,24 @@ const WORLD = `ashfox 1 world coves { import "./kit.ashfox" as k; seed = 7; bloc
   preview lifted { camera = perspective; at = (40m, 30m, 50m); target = (0m, 8m, 0m); size = (96, 64); camera { ev_compensation = 0.25; } }
   preview map { camera = top; size = (96, 64); }
 }`;
-const FILES = {
-  '.ashfoxworkspace': JSON.stringify(
+/** The workspace of the one world, with the modules its package declares. */
+const workspace = (...modules: string[]) =>
+  JSON.stringify(
     workspaceConfig(
       'coves',
-      [pkgSpec('worlds', 'assets/worlds', ['coves'], [{ subpath: './kit', path: 'kit.ashfox' }])],
+      [
+        pkgSpec(
+          'worlds',
+          'assets/worlds',
+          ['coves'],
+          modules.map((name) => ({ subpath: `./${name}`, path: `${name}.ashfox` })),
+        ),
+      ],
       { exports: [exportSpec('world', 'worlds', 'coves', 'glb')] },
     ),
-  ),
+  );
+const FILES = {
+  '.ashfoxworkspace': workspace('kit'),
   'assets/worlds/kit.ashfox': KIT,
   'assets/worlds/coves.ashfox': WORLD,
 };
@@ -105,6 +116,53 @@ const run = async (root: string): Promise<void> => {
   }
   const orbit = resolveWorldViewCamera(facts.extent, selections.get('default')!.view);
   assert.ok(orbit.camPos[1] > facts.extent.max[1]);
+
+  // A limit passed by, here the draws of one tile: exit 3, and no pointer is named or moved. The
+  // workspace is what the showcase build compiles, the file is what an author builds.
+  const names = [...Array(17).keys()];
+  const crowded: Record<string, string> = {
+    '.ashfoxworkspace': workspace('kit', ...names.map((n) => `p${n}`)),
+    'assets/worlds/kit.ashfox': `${KIT.slice(0, -1)} ${names
+      .map((n) => `export prop p${n} = "./p${n}.ashfox";`)
+      .join(' ')} }`,
+    'assets/worlds/coves.ashfox': `${WORLD.slice(0, -1)} zone camp { on = ground; scale = small;
+      density = 0.4; size = (24b, 24b); at = (16b, 16b); frame = terrain; }
+      ${names.map((n) => `populate p${n} { in = camp; use = k.p${n}; count = 1; }`).join(' ')} }`,
+  };
+  for (const n of names)
+    crowded[`assets/worlds/p${n}.ashfox`] = `ashfox 1 structure p${n} {
+      import "std/structure/block/solids" as solids; size = (1b, 1b, 1b);
+      palette { one = solids.block_oak_planks; } set { at = (0b, 0b, 0b); block = one; } }`;
+  const build = async (target: string) => {
+    const out = await commandOutput(['build', target, '--json'], { executable: CLI_BIN });
+    return { status: out.status, ...JSON.parse(String(out.stdout)) };
+  };
+  const pointers = (under: string) =>
+    fs
+      .readdirSync(under, { recursive: true, encoding: 'utf8' })
+      .filter((name) => name.endsWith('current.json'))
+      .sort()
+      .map((name) => `${name} ${fs.readFileSync(path.join(under, name), 'utf8')}`);
+  for (const target of ['.ashfoxworkspace', 'assets/worlds/coves.ashfox']) {
+    const [built, fresh] = ['built', 'fresh'].map((name) => path.join(root, name, target));
+    const [held, empty] = [built!, fresh!].map((file) => file.slice(0, -target.length));
+    writeFiles(held!, FILES);
+    const made = await build(built!);
+    assert.equal(made.status, 0, JSON.stringify(made));
+    const before = pointers(held!);
+    assert.ok(before.length > 0, target);
+    writeFiles(held!, crowded);
+    writeFiles(empty!, { ...FILES, ...crowded });
+    for (const file of [built!, fresh!]) {
+      const refused = await build(file);
+      assert.equal(refused.status, 3, JSON.stringify(refused));
+      assert.equal(refused.diagnostics[0].code, 'quality.gate');
+      assert.match(refused.diagnostics[0].message, /draws \d+ times/);
+    }
+    assert.deepEqual(pointers(held!), before);
+    assert.deepEqual(pointers(empty!), []);
+    for (const directory of [held!, empty!]) fs.rmSync(directory, { recursive: true });
+  }
 };
 
 withTempDir('ashfox-worldshot-', run).catch((error) => {

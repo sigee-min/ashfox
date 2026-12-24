@@ -122,6 +122,9 @@ world salt_pan_fixture {
   import "std/world/terrain/landscapes" as land;
   seed = 417;
   block = 1m;
+  eye_above = 32m;
+  travel = (80m, 80m);
+  projection_scale = 107;
   terrain ground { preset = land.green_coast; size = (64m, 64m); }
   preview flats { camera = perspective; at = (0m, 30m, 40m); target = (0m, 8m, 0m); }
 }
