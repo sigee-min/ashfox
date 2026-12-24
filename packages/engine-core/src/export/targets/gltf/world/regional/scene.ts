@@ -68,8 +68,10 @@ const waterOf = (input: RegionalInput, plan: RegionalPlan, sources: RegionalSour
   const preset = water.rules.get(`${kind}__any__any`)!;
   const stated = input.water ?? {};
   const body = applyBodyWaterSettings({ id: 'water', kind, ...water.presets[preset]! }, stated);
-  // The speed is a factor on the flow of the preset.
-  return [{ ...body, flowSpeedMps: body.flowSpeedMps * (stated.flowSpeed ?? 1) }];
+  // A stated speed is a factor on the flow of the preset and on the clock of its waves.
+  const speed = stated.flowSpeed ?? 1;
+  const clock = speed === 1 ? {} : { waveClock: speed };
+  return [{ ...body, flowSpeedMps: body.flowSpeedMps * speed, ...clock }];
 };
 
 const soundscapeOf = (input: RegionalInput, plan: RegionalPlan, sources: RegionalSources) => {

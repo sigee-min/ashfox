@@ -237,13 +237,19 @@ export const regionalSoundHolds = (
   (stages === undefined || stages.includes(heard.stage)) &&
   (space === undefined || (space === 'inside') === heard.inside);
 
+/** A water body of the world: its resolved look and the clock of its waves. */
+export interface RegionalWater extends ResolvedWater {
+  /** Factor on the time of the waves; absent means 1, and 0 leaves them still. */
+  readonly waveClock?: number;
+}
+
 /** The scene file of a generation: what holds for the whole world. */
 export interface RegionalScene {
   readonly id: string;
   readonly atmosphere: WorldAtmosphereWire;
   /** Metres. */
   readonly seaLevel: number;
-  readonly water: readonly ResolvedWater[];
+  readonly water: readonly RegionalWater[];
   readonly previews: NonNullable<WorldManifestWire['previews']>;
   readonly worldState: {
     readonly urbanStageLighting: boolean;

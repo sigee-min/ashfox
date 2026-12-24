@@ -464,9 +464,13 @@ const run = async (): Promise<void> => {
   const resolved = delivery.resolveRegionalScene(clear, plan, { scope, read: access.read, gridOf });
   const [[preset], [set]] = [scene.file.water, resolved.file.water];
   assert.deepEqual(
-    [set!.clarity, set!.flowSpeedMps, set!.foamStrength],
-    [0.2, preset!.flowSpeedMps * 2, preset!.foamStrength],
+    [set!.clarity, set!.flowSpeedMps, set!.waveClock, set!.foamStrength],
+    [0.2, preset!.flowSpeedMps * 2, 2, preset!.foamStrength],
   );
+  const calm = { ...input, water: { flowSpeed: 0 } };
+  const [still] = delivery.resolveRegionalScene(calm, plan, { scope, read: access.read, gridOf })
+    .file.water;
+  assert.deepEqual([still!.flowSpeedMps, still!.waveClock, preset!.waveClock], [0, 0, undefined]);
   const world = { input, plan, surfaces: skin, scene, revision: 'test', ...kinds };
   const root = mkdtempSync(join(tmpdir(), 'ashfox-regional-'));
   try {
