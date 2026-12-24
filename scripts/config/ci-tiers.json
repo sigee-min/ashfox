@@ -20,6 +20,7 @@
       "apps/cli/tests/integration/studiorig.test.ts"
     ],
     "#tree": ["apps/cli/tests/integration/visual.test.ts"],
+    "#world-harbor": ["apps/cli/tests/integration/worldshot.test.ts"],
     "apps/cli/tests/integration/multiviewrender.test.ts": [
       "apps/cli/tests/integration/worldshot.test.ts"
     ],
