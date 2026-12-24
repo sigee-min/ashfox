@@ -73,7 +73,7 @@ export async function run(arg: { fixture: any; worldState: any; atmosphere: any;
   // A world of its own runtime, its root meta overridden before the atmosphere reads it.
   const mount = async (scene: THREE.Scene, over: Record<string, unknown>, device = renderer) => {
     const rt = createAshfoxRuntime({ scene, camera: expCam, fetchFn });
-    const world = await rt.loadWorld('current.json', { renderer: device, transcoder, enableAtmosphere: false });
+    const world = await rt.loadWorld('current.json', { renderer: device, transcoder, enableAtmosphere: false, lighting: { maxLights: 2, shadowLights: 0 } });
     await world.streamAround(expCam);
     Object.assign(world.root.userData.worldMeta, over);
     return { rt, world };

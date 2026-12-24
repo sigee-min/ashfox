@@ -50,7 +50,7 @@ const testWeatherFixGpu = async (): Promise<void> => {
         return { lit, px };
       };
       const mount = async (rt: ReturnType<typeof createAshfoxRuntime>, over: Record<string, unknown> = {}) => {
-        const world = await rt.loadWorld('current.json', { transcoder, enableAtmosphere: false, ...over });
+        const world = await rt.loadWorld('current.json', { transcoder, enableAtmosphere: false, lighting: { maxLights: 2, shadowLights: 0 }, ...over });
         cam.position.set(48, 30, 60); cam.lookAt(0, 10, 0); cam.updateMatrixWorld(true);
         await world.streamAround(cam);
         return world;

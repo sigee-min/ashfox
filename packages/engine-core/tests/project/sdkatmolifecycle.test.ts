@@ -52,7 +52,7 @@ const run = async (): Promise<void> => {
           const lens = new THREE.PerspectiveCamera(46, 1, 0.25, 4000);
           const mount = async (over: Record<string, unknown>) => {
             lens.position.set(48, 30, 60); lens.lookAt(0, 10, 0); lens.updateMatrixWorld(true);
-            const world = await rt.loadWorld('current.json', { camera: lens, transcoder, ...over });
+            const world = await rt.loadWorld('current.json', { camera: lens, transcoder, lighting: { maxLights: 2, shadowLights: 0 }, ...over });
             await world.streamAround(lens);
             return world;
           };
