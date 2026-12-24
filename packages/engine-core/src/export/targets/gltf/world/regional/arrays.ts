@@ -9,6 +9,7 @@ import type {
   RegionalTextureArray,
 } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
 import { SourceFailureError } from '../../../../../project/source/failure';
+import type { AshfoxSettings } from '../../../../../settings';
 import { sha256ByteDigest } from '../../../../../provenance/digest';
 import type { ArrayTile } from '../../structure/structureArchetype';
 import { TERRAIN_UV_UNIT_SCALE } from '../terrainMaterial';
@@ -75,8 +76,11 @@ export interface ArrayPixels {
 }
 
 /** The ground: one layer per surface of the registry, each of the registry's tile size. */
-export const terrainArray = (registry: SurfaceRegistry): ArrayPixels => {
-  const sheets = rasterSurfaceAtlas(registry.records);
+export const terrainArray = (
+  registry: SurfaceRegistry,
+  blocks?: AshfoxSettings['blocks'],
+): ArrayPixels => {
+  const sheets = rasterSurfaceAtlas(registry.records, blocks && { blocks });
   const { tilePx, cols } = sheets.spec;
   const layersOf = (sheet: Uint8Array) =>
     registry.records.map((_, layer) => {

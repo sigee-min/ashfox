@@ -10,6 +10,7 @@ import type { RegionalPlan } from '../../../../../compiler/world/regional';
 import type { RecordRegistry } from '../../../../../project/stdlib/records';
 import type { WorldBlockRef } from '../../../../../project/world/intent';
 import { MAX_SURFACE_TILE_PX } from '../../../../../../../../packages/library/sdk/spec/surface';
+import type { AshfoxSettings } from '../../../../../settings';
 import { SRGB_BYTE_TO_LINEAR } from '../../../../../textures/colorSpace';
 import type { GltfMaterial } from '../../contract';
 import { buildSurfaceRegistry, sourceTable } from '../surfaceRegistry';
@@ -69,6 +70,7 @@ export const shareSurfaces = (
   id: string,
   surfaces: RegionalSurfaces,
   plan: Pick<RegionalPlan, 'surfaces' | 'ground'>,
+  blocks?: AshfoxSettings['blocks'],
 ): SharedSurfaces => {
   const { records, bridge, lamp } = surfaces;
   const catalog = { id, surfaces: resolveSurfaces(records, surfaces.pbrAssets) };
@@ -117,6 +119,6 @@ export const shareSurfaces = (
       lamp: layerOf(lamp),
     },
     materials: tileMaterials(),
-    terrain: terrainArray(registry),
+    terrain: terrainArray(registry, blocks),
   };
 };

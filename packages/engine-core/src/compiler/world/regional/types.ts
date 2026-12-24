@@ -36,9 +36,10 @@ export interface RegionalInput {
   readonly packs: readonly RegionalPack[];
   /** The compiled file of a prop or actor; the build compiles these files anyway. */
   readonly objectOf: (source: string) => ObjectSource;
-  /** Stated settings: the water fields an author writes, and the factor on ground plants. */
+  /** Stated settings: water fields, the factor on ground plants and the block textures. */
   readonly water?: AshfoxSettings['water'];
   readonly floraDensity?: number;
+  readonly blocks?: AshfoxSettings['blocks'];
 }
 
 export type GroundKind = PublicCell['surface'] | 'shoulder' | 'walk';

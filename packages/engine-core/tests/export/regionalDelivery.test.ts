@@ -22,6 +22,7 @@ import * as regional from '../../src/compiler/world/regional';
 import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { propagateBlockLight } from '../../src/lighting/voxelLight';
+import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { createRecordScope } from '../../src/project/stdlib/records';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
@@ -581,6 +582,14 @@ const run = async (): Promise<void> => {
     check(first.directory, plan);
     await readBack(root);
     await inParts(world, root, mkdtempSync(join(root, 'split-')));
+    // Stated block settings reach the ground array, which the header names before any tile.
+    const groundOf = async (blocks?: typeof DEFAULT_ASHFOX_SETTINGS.blocks) => {
+      const outputs = delivery.writeRegional({ ...world, input: { ...input, blocks } });
+      for await (const { kind, bytes } of outputs)
+        if (kind === 'index') return JSON.parse(new TextDecoder().decode(bytes)).arrays.terrain;
+    };
+    const few = { ...DEFAULT_ASHFOX_SETTINGS.blocks, maxColors: 3 };
+    assert.notEqual((await groundOf(few)).base.sha256, (await groundOf()).base.sha256);
     const fourWorkers = delivery.writeRegional({ ...world, poolOf: poolOf(Infinity) });
     const again = await publishRegional(root, fourWorkers);
     assert.equal(again.generation, first.generation, 'four workers wrote other bytes');
