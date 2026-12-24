@@ -1,9 +1,10 @@
 /**
  * Lots and doors of one zone. Each placement is one LotRequest, numbered within its `place`
- * block; its structure is `use[number % use.length]` and never another one. Every entrance gets a
- * walk. A lot with a door that cannot be reached is barred and the zone solved again; after
- * MAX_BARRED_PER_BLOCK bars the next front port is taken; when none is left the build fails with
- * the lot and the obstacle.
+ * block; its structure is `use[number % use.length]` while that house fits a lot. Every entrance
+ * gets a walk, so a lot with a door that cannot be reached is no place for the house: it is barred
+ * and the zone solved again. After MAX_BARRED_PER_BLOCK bars the house turns to its next front
+ * port, or leaves its lots to the next house; the last house tries every lot. When nothing fits
+ * the build fails with the house, the door and the obstacle.
  */
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldBlockIntent } from '../../../project/world/intent';
@@ -75,7 +76,8 @@ interface Member {
 interface BlockState {
   readonly block: WorldBlockIntent<'place'>;
   readonly members: readonly Member[];
-  /** Per member: the front port in use and the barred lot entries. */
+  /** Per member: the front port in use, past the last for a house that fits no lot, and the
+   * barred lot entries. */
   readonly port: number[];
   barred: Cell2[][];
   bars: number;
@@ -140,9 +142,19 @@ const memberOf = (context: LotContext, block: WorldBlockIntent<'place'>): BlockS
   return { block, members, port: members.map(() => 0), barred: members.map(() => []), bars: 0 };
 };
 
+const fits = ({ members, port }: BlockState, member: number) =>
+  port[member]! < members[member]!.ports.length;
+
+/** The house of a place: its turn in `use`, or the next one that still fits a lot. */
+const memberAt = (state: BlockState, place: number) => {
+  let member = place % state.members.length;
+  while (!fits(state, member)) member = (member + 1) % state.members.length;
+  return member;
+};
+
 const requestsOf = (state: BlockState): LotRequest[] =>
   Array.from({ length: state.block.count }, (_, place) => {
-    const member = place % state.members.length;
+    const member = memberAt(state, place);
     const footprint = state.members[member]!.ports[state.port[member]!]!.footprint;
     return {
       sourceId: requestId(state.block, place, footprint),
@@ -162,7 +174,7 @@ const originOf = (shape: StructureShape, rotation: QuarterTurn, box: Bounds2) =>
 };
 
 const siteLot = (seed: number, state: BlockState, place: number, lot: LotBoundary): SitedLot => {
-  const member = place % state.members.length;
+  const member = memberAt(state, place);
   const { shape, ports, packId } = state.members[member]!;
   const port = ports[state.port[member]!]!;
   const box = lot.footprintBounds;
@@ -210,26 +222,26 @@ const connectDoors = (
   return resolveAccessBatch(terrain, targets, volumes, requests, options);
 };
 
-/** The next front port of the failing member, or the end of the build. */
+/** The next front port of the failing house; when no house of the block fits, the build ends. */
 const turnPort = (context: LotContext, { site, portId, obstacle }: Blocked): void => {
   const { state, member, structure } = site;
-  if (state.port[member]! + 1 >= state.members[member]!.ports.length) {
-    const at = `(${obstacle.x}, ${obstacle.z}) at tick ${obstacle.y}`;
-    const by = obstacle.sourceId ? ` by ${obstacle.sourceId}` : '';
-    const message = `The door ${portId} of ${structure.id} cannot be reached: ${obstacle.reason}${by} at ${at}.`;
-    throw new RegionalFailure({
-      code: 'world.unreachable-door',
-      message,
-      span: state.block.span,
-      lotId: structure.id,
-      portId,
-      obstacle,
-    });
-  }
   state.port[member]! += 1;
   state.barred[member] = [];
   state.bars = 0;
   context.stats.portChanges += 1;
+  if (state.members.some((_, other) => fits(state, other))) return;
+  const at = `(${obstacle.x}, ${obstacle.z}) at tick ${obstacle.y}`;
+  const by = obstacle.sourceId ? ` by ${obstacle.sourceId}` : '';
+  const house = `"${structure.packId}" (${structure.id})`;
+  const message = `The door ${portId} of ${house} cannot be reached: ${obstacle.reason}${by} at ${at}.`;
+  throw new RegionalFailure({
+    code: 'world.unreachable-door',
+    message,
+    span: state.block.span,
+    lotId: structure.id,
+    portId,
+    obstacle,
+  });
 };
 
 const frontageFailure = (
@@ -301,7 +313,10 @@ const barEntries = (
     state.bars += 1;
     context.stats.barredEntries += 1;
     last.set(state, failed);
-    if (state.bars > MAX_BARRED_PER_BLOCK) turnPort(context, failed);
+    const another =
+      state.port[member]! + 1 < state.members[member]!.ports.length ||
+      state.members.some((_, other) => other !== member && fits(state, other));
+    if (state.bars > MAX_BARRED_PER_BLOCK && another) turnPort(context, failed);
   }
 };
 

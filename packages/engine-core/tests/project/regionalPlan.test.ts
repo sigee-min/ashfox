@@ -80,7 +80,7 @@ const inputOf = (seed: number, blocks: string): regional.RegionalInput => {
 };
 
 const TOWN = `place homes { in = core; use = [k.unit, k.hall]; count = 5; front = main; }
-  place wharf { in = core; use = m.unit; count = 1; support = shore; }
+  place wharf { in = core; use = [k.unit, m.unit]; count = 1; support = shore; }
   place other { in = core; use = m.unit; count = 1; }
   populate lamps { along = main; use = k.post; spacing = 10b; }
   populate buoys { in = core; use = k.spare; count = 4; support = water; }
@@ -106,7 +106,9 @@ const check = (input: regional.RegionalInput, plan: regional.RegionalPlan): void
   assert.equal(new Set(houses.map(({ id }) => id)).size, houses.length);
   for (const block of input.intent.places) {
     const own = houses.filter((house) => house.blockSymbol === block.symbol);
-    const wanted = Array.from({ length: block.count }, (_, i) => block.use[i % block.use.length]!);
+    // The wharf's first house has a back door that faces water on every shore lot.
+    const use = block.name === 'wharf' ? block.use.slice(1) : block.use;
+    const wanted = Array.from({ length: block.count }, (_, i) => use[i % use.length]!);
     assert.equal(own.map((h) => h.packId).join(), wanted.map((w) => w.id).join(), block.name);
   }
   const taken = new Set<string>();
@@ -248,6 +250,7 @@ const run = async (): Promise<void> => {
   }
   for (const [blocks, code] of [
     ['place x { in = core; use = [k.unit, k.walled]; count = 2; }', 'unreachable-door'],
+    ['place x { in = core; use = k.unit; count = 1; support = shore; }', 'unreachable-door'],
     ['place x { in = core; use = [k.unit, k.hall]; count = 99; }', 'unsatisfied_lot'],
     ['populate x { in = core; use = k.post; count = 99999; }', 'no-room'],
     ['populate x { in = core; use = k.post; count = 9999; support = water; }', 'no-room'],
