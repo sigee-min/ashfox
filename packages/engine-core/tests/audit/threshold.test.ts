@@ -121,20 +121,10 @@ assert.equal(
 );
 
 // Full 168-slot std catalog exceeds 4096px at the 512 default; pin 256 explicitly for blocks checks.
-const world256 = { terrainTilePx: 256 as const };
-const defPng = testAtlas({ world: world256 }).baseColorPng.bytes;
-assert.equal(
-  Buffer.compare(
-    defPng,
-    testAtlas({
-      ...DEFAULT_ASHFOX_SETTINGS,
-      world: { ...DEFAULT_ASHFOX_SETTINGS.world, ...world256 },
-    }).baseColorPng.bytes,
-  ),
-  0,
-);
+const defPng = testAtlas(undefined, 256).baseColorPng.bytes;
+assert.equal(Buffer.compare(defPng, testAtlas(DEFAULT_ASHFOX_SETTINGS, 256).baseColorPng.bytes), 0);
 const decoded = decodePngBytesRgba(
-  testAtlas({ world: world256, blocks: { noiseStrength: 0 } }).baseColorPng.bytes,
+  testAtlas({ blocks: { noiseStrength: 0 } }, 256).baseColorPng.bytes,
 );
 assert.ok(decoded);
 // terracotta is noise-only (fbm + fbm); grass_top now uses the structural turf kernel.

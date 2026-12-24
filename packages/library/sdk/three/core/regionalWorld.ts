@@ -114,7 +114,11 @@ const extentOf = ({ header, tiles }: RegionalSource['index']) => {
     bm;
   const min = [bounds.minTx * side, heightMin, bounds.minTz * side] as const;
   const max = [bounds.maxTx * side, heightMax, bounds.maxTz * side] as const;
-  return { bm, side, heightMin, heightMax, min, max };
+  const span = side * 2 ** header.rootLevel;
+  const far = (at: number): number => Math.max(Math.abs(at), Math.abs(at + 1)) * span;
+  // The roots reach past the bounds; a far plane has to reach their farthest corner.
+  const reach = Math.max(...header.roots.map(([x, z]) => Math.hypot(far(x), far(z))));
+  return { bm, side, heightMin, heightMax, min, max, reach };
 };
 
 const createStream = (
@@ -236,6 +240,7 @@ class RegionalWorld {
       heightMin,
       heightMax,
       playableBounds: { min, max },
+      reach: this.extent.reach,
       atmosphere: world.atmosphere,
       water: world.water,
       seaLevel: world.seaLevel,
@@ -303,7 +308,8 @@ class RegionalWorld {
     });
     this.queries = createRegionalQueries(header, (tx, tz) => {
       const key = regionalTileKey(0, tx, tz);
-      return tiles.has(key) ? this.stream.mountedOf(key) : null;
+      // A tile beyond the bounds has no height: there is no ground to ask about.
+      return tiles.get(key)?.sections.height ? this.stream.mountedOf(key) : null;
     });
     this.bricks = createRegionalBricks(
       source,
@@ -539,7 +545,7 @@ class RegionalWorld {
     this.syncFixtures();
     this.bricks.sync(this.stream.shown());
     this.water.syncBinding();
-    if (this.shore.sync(this.water.meshes)) this.atmosphere?.setShoreMap(this.shore.map);
+    if (this.shore.sync(this.draw.banks)) this.atmosphere?.setShoreMap(this.shore.map);
     this.syncWaterAtmo();
     this.weather.markOcclusionDirty();
   }

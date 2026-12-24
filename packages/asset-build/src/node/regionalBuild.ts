@@ -152,7 +152,7 @@ export const publishWorld = async (
     check?.(plan.warnings);
   };
   try {
-    const published = await publishRegional(root, checked(), signal);
+    const published = await publishRegional(root, checked(), { signal });
     return { ...published, arrays: report!.arrays, warnings: plan.warnings };
   } catch (error) {
     assertNotAborted(signal);
@@ -242,9 +242,10 @@ export const buildRegionalWorld = async (
     json(['regional', cache.fingerprint, entryPath, world.inputDigest, ...entries]),
   );
   const kept = readCacheJson(cache, key, isKept);
-  if (kept && currentOf(root) === kept.generation) {
+  const current = currentOf(root);
+  if (kept && current?.generation === kept.generation) {
     const directory = path.join(root, 'generations', kept.generation);
-    const intact = await verifyGeneration(directory).then(
+    const intact = await verifyGeneration(directory, current.indexParts).then(
       () => true,
       () => false,
     );

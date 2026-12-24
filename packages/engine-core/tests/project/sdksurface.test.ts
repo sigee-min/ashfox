@@ -11,7 +11,7 @@ import { SURFACE_CLASS_IDS, SURFACE_VARIATION_MASK } from '../../../library/sdk/
 import { bakeSurfaceTexture } from '../../src/index';
 import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { readRecordModule, type RecordEntry } from '../../src/project/stdlib/records';
-import { DEFAULT_ASHFOX_SETTINGS, resolveSettings } from '../../src/settings';
+import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
 import { terrainAtlasSpec } from '../../src/export/targets/gltf/world/worldAtlasSpec';
 import { surfaceSampler } from '../../src/textures/surface/surfaceField';
 import { bakePbrSurfaceTile } from '../../src/textures/surface/pbrPack';
@@ -944,10 +944,8 @@ for (const rows of [8, 12, 5]) {
   }
 }
 
-// #3276: omitted terrainTilePx resolves to 512, draftSpec decouples >64 catalog slots, packed atlases keep 4096 cap, and fallback recipes honor 512px.
+// #3276: draftSpec decouples >64 catalog slots, packed atlases keep 4096 cap, and fallback recipes honor 512px.
 {
-  assert.equal(resolveSettings(undefined).world.terrainTilePx, 512);
-  assert.equal(resolveSettings({ world: { terrainTilePx: 256 } }).world.terrainTilePx, 256);
   const fullGrid = sourceTable(testSurfaceCatalog).draftSpec;
   assert.ok(fullGrid.cols * fullGrid.rows >= testSurfaceCatalog.surfaces.length);
   assert.equal(terrainAtlasSpec(512, 67).height, 4608);

@@ -48,14 +48,16 @@ const CARDINAL_DIRS: readonly (readonly [number, -1 | 0 | 1, -1 | 0 | 1])[] = [
 ];
 
 type NodeWindow = { minGx: number; minGz: number; maxGx: number; maxGz: number };
-type StreamBuffer = {
+export type StreamBuffer = {
   originX: number;
   originZ: number;
+  /** Blocks from one sample to the next. */
+  stride: number;
   size: number;
   level: Int32Array;
   flow: Float64Array;
 };
-type PaddedTile = {
+export type PaddedTile = {
   size: number;
   heights: Int32Array;
   waterKinds: Uint8Array;
@@ -69,7 +71,12 @@ const streamHalfWidth = (flowM2: number): number =>
   flowM2 >= STREAM_FLOW_THRESHOLD_M2 * 16 ? 2 : flowM2 >= STREAM_FLOW_THRESHOLD_M2 * 4 ? 1 : 0;
 
 /** The nodes that can reach the tile, or water within `band` cells of it. */
-const nodeWindow = (t: SignedTile, T: number, s: CatchmentSummary, band: number): NodeWindow => {
+export const nodeWindow = (
+  t: SignedTile,
+  T: number,
+  s: CatchmentSummary,
+  band: number,
+): NodeWindow => {
   const reach = Math.max(PAD, band) + jitterRadius(s.stepBlocks) * 2 + MAX_STREAM_HALF_WIDTH;
   const [mx, mz] = [t.tx * T, t.tz * T];
   return {
@@ -187,37 +194,33 @@ const anchor = (s: CatchmentSummary, gx: number, gz: number): [number, number] =
   ];
 };
 
-const stampLine = (
+export const stampLine = (
   buffer: StreamBuffer,
-  x0: number,
-  z0: number,
-  x1: number,
-  z1: number,
-  l0: number,
-  l1: number,
+  from: readonly [number, number, number],
+  to: readonly [number, number, number],
   flowM2: number,
 ): void => {
+  const { originX, originZ, stride } = buffer;
+  const [x0, z0, x1, z1] = [
+    floorDiv(from[0] - originX, stride),
+    floorDiv(from[1] - originZ, stride),
+    floorDiv(to[0] - originX, stride),
+    floorDiv(to[1] - originZ, stride),
+  ];
+  const [l0, l1] = [from[2], to[2]];
   const [dx, dz, sx, sz, hw] = [
     Math.abs(x1 - x0),
     Math.abs(z1 - z0),
     x0 < x1 ? 1 : -1,
     z0 < z1 ? 1 : -1,
-    streamHalfWidth(flowM2),
+    Math.floor(streamHalfWidth(flowM2) / stride),
   ];
   const total = dx + dz;
   let [x, z, err, step] = [x0, z0, dx - dz, 0];
   while (true) {
     const lv = total > 0 ? l0 - Math.floor(((l0 - l1) * step) / total) : l1;
-    for (
-      let bz = Math.max(0, z - hw - buffer.originZ);
-      bz <= Math.min(buffer.size - 1, z + hw - buffer.originZ);
-      bz += 1
-    ) {
-      for (
-        let bx = Math.max(0, x - hw - buffer.originX);
-        bx <= Math.min(buffer.size - 1, x + hw - buffer.originX);
-        bx += 1
-      ) {
+    for (let bz = Math.max(0, z - hw); bz <= Math.min(buffer.size - 1, z + hw); bz += 1) {
+      for (let bx = Math.max(0, x - hw); bx <= Math.min(buffer.size - 1, x + hw); bx += 1) {
         const i = bz * buffer.size + bx;
         if (lv < buffer.level[i]! || (lv === buffer.level[i]! && flowM2 > buffer.flow[i]!)) {
           buffer.level[i] = lv;
@@ -267,7 +270,7 @@ const emitEdge = (
   const [[ax, az], [bx, bz]] = [anchor(s, gx, gz), anchor(s, px, pz)];
   const [l0, l1, jr] = [s.levelTicks[i]!, s.levelTicks[p]!, jitterRadius(s.stepBlocks)];
   if (jr <= 0 || nearWater(s, gx, gz) || nearWater(s, px, pz)) {
-    stampLine(buffer, ax, az, bx, bz, l0, l1, flowM2);
+    stampLine(buffer, [ax, az, l0], [bx, bz, l1], flowM2);
     return;
   }
   const len = Math.hypot(bx - ax, bz - az);
@@ -275,21 +278,23 @@ const emitEdge = (
   const mx = Math.round((ax + bx) / 2 + (len > 0 ? (-(bz - az) / len) * off : 0));
   const mz = Math.round((az + bz) / 2 + (len > 0 ? ((bx - ax) / len) * off : 0));
   const lm = Math.floor((l0 + l1) / 2);
-  stampLine(buffer, ax, az, mx, mz, l0, lm, flowM2);
-  stampLine(buffer, mx, mz, bx, bz, lm, l1, flowM2);
+  stampLine(buffer, [ax, az, l0], [mx, mz, lm], flowM2);
+  stampLine(buffer, [mx, mz, lm], [bx, bz, l1], flowM2);
 };
 
 /** Rasterizes threshold-exceeding stream edges and one dominant outlet per lake into a padded grid, keeping the lowest level (and highest flow on ties) per cell. */
-const rasterizeStreams = (
+export const rasterizeStreams = (
   s: CatchmentSummary,
   window: NodeWindow,
   originX: number,
   originZ: number,
   size: number,
+  stride = 1,
 ) => {
   const buffer: StreamBuffer = {
     originX,
     originZ,
+    stride,
     size,
     level: new Int32Array(size * size).fill(INF),
     flow: new Float64Array(size * size),
@@ -329,7 +334,7 @@ const stepBankNeighbor = (
   dst[i] = v;
 };
 
-const computeBanks = (streamLevel: Int32Array, size: number) => {
+export const computeBanks = (streamLevel: Int32Array, size: number) => {
   let fl = Int32Array.from(streamLevel, (lv) => (lv < INF ? lv + 1 : -INF));
   let ce = new Int32Array(streamLevel);
   let [nf, nc] = [new Int32Array(fl.length), new Int32Array(ce.length)];
@@ -348,7 +353,7 @@ const computeBanks = (streamLevel: Int32Array, size: number) => {
   return { floor: fl, ceil: ce };
 };
 
-interface SquareState {
+export interface SquareState {
   kind: WaterKind;
   level: number;
   root: number;
@@ -403,7 +408,12 @@ const checkSquare = (
   }
 };
 
-const evalSquareRim = (s: CatchmentSummary, wx: number, wz: number, out: SquareState): void => {
+export const evalSquareRim = (
+  s: CatchmentSummary,
+  wx: number,
+  wz: number,
+  out: SquareState,
+): void => {
   out.kind = WATER_NONE;
   out.level = 0;
   out.root = -1;
@@ -418,19 +428,26 @@ const evalSquareRim = (s: CatchmentSummary, wx: number, wz: number, out: SquareS
   if (out.kind === WATER_NONE && onX && onZ) checkSquare(s, gx - 1, gz - 1, wx, wz, out);
 };
 
-/** Assigns each cell in the 1-block-padded tile from lake/sea contours first, then rasterized streams, else base ground clamped between the lake rim and 1-tick/block bank bounds. */
-const evalPadded = (
+/** A square of samples: `margin` of them on every side of the `side` that are wanted. */
+export interface SampleSquare {
+  readonly minX: number;
+  readonly minZ: number;
+  readonly side: number;
+  readonly margin: number;
+}
+
+/** Assigns each sample of a padded square from lake/sea contours first, then rasterized streams, else base ground clamped between the lake rim and 1-tick/block bank bounds. */
+export const evalPadded = (
   s: CatchmentSummary,
   terrain: NormalizedTerrain,
   edits: readonly RegionEdit[],
-  tile: SignedTile,
+  { minX, minZ, side, margin }: SampleSquare,
   buffer: StreamBuffer,
   banks: { floor: Int32Array; ceil: Int32Array },
+  contour: typeof evalSquareRim = evalSquareRim,
 ): PaddedTile => {
-  const T = terrain.tileBlocks;
-  const size = T + 2;
-  const minX = tile.tx * T;
-  const minZ = tile.tz * T;
+  const size = side + margin * 2;
+  const { stride } = buffer;
   const out: PaddedTile = {
     size,
     heights: new Int32Array(size * size),
@@ -441,14 +458,14 @@ const evalPadded = (
   };
   const square: SquareState = { kind: WATER_NONE, level: 0, root: -1, rim: -INF };
   for (let pz = 0; pz < size; pz += 1) {
-    const wz = minZ + pz - 1;
-    const bRow = (wz - buffer.originZ) * buffer.size;
+    const wz = minZ + (pz - margin) * stride;
+    const bRow = ((wz - buffer.originZ) / stride) * buffer.size;
     const pRow = pz * size;
     for (let px = 0; px < size; px += 1) {
-      const wx = minX + px - 1;
-      const bi = bRow + (wx - buffer.originX);
+      const wx = minX + (px - margin) * stride;
+      const bi = bRow + (wx - buffer.originX) / stride;
       const pi = pRow + px;
-      evalSquareRim(s, wx, wz, square);
+      contour(s, wx, wz, square);
       const base = sampleBaseTicks(wx, wz, s.seed, terrain, edits);
       if (square.kind === WATER_OCEAN || square.kind === WATER_LAKE) {
         out.heights[pi] = Math.min(base, square.level - 1);
@@ -614,7 +631,14 @@ export const region = (
   const [minX, minZ, size] = [tile.tx * T, tile.tz * T, T + PAD * 2];
   const window = nodeWindow(tile, T, s, 0);
   const buffer = rasterizeStreams(s, window, minX - PAD, minZ - PAD, size);
-  const padded = evalPadded(s, terrain, edits, tile, buffer, computeBanks(buffer.level, size));
+  const padded = evalPadded(
+    s,
+    terrain,
+    edits,
+    { minX: tile.tx * T, minZ: tile.tz * T, side: T, margin: 1 },
+    buffer,
+    computeBanks(buffer.level, size),
+  );
   const n = T * T;
   const [heights, waterKind, waterLevelTicks] = [
     new Int32Array(n),

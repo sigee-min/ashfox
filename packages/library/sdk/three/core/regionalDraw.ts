@@ -441,6 +441,8 @@ const createCutShadows = () => {
 
 class RegionalDraw {
   private readonly shownTiles = new Set<RegionalTileData>();
+  /** Water the damp ground follows: banks are of block columns, which only a finest tile has. */
+  readonly banks = new Set<THREE.Mesh>();
   /** Set by a swap: the closing walls of the shown tiles may stand elsewhere now. */
   private moved = false;
   private readonly sets = new Map<number, InstanceSet>();
@@ -489,6 +491,7 @@ class RegionalDraw {
       data.meshes,
     );
     if (!shown) for (const mesh of water) this.deps.waterMeshes.delete(mesh);
+    for (const mesh of data.tile.level ? [] : water) this.banks[shown ? 'add' : 'delete'](mesh);
     if (shown) this.shownTiles.add(data);
     else this.shownTiles.delete(data);
     this.moved = true;

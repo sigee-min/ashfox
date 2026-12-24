@@ -56,13 +56,13 @@ const buildPoi = (asset: string) => {
 };
 const drawnGate = (prod: WorldProduct) =>
   evaluateWorldAudit(prod).hardGates.find((g) => g.id === 'drawn_prop_assets')!;
-const exportChunkDrafts = (prod: WorldProduct, settings?: { world: { terrainTilePx: 128 } }) => {
+const exportChunkDrafts = (prod: WorldProduct) => {
   const drafts = [];
   for (let cz = 0; cz < prod.heightfield.chunksPerAxis; cz += 1) {
     for (let cx = 0; cx < prod.heightfield.chunksPerAxis; cx += 1)
-      drafts.push(prepareWorldChunk(prod, cx, cz, settings));
+      drafts.push(prepareWorldChunk(prod, cx, cz));
   }
-  packWorldSurfaces(prod, drafts, settings);
+  packWorldSurfaces(prod, drafts);
   return drafts.map((c) => encodeChunkDraft(c.draft));
 };
 
@@ -86,11 +86,8 @@ registerTest(
       ),
       { models: propModels, structures: new Map(), file: 'uv_probe.ashfox' },
     );
-    const minUvMargin = (tilePx?: 128) => {
-      const glbs = exportChunkDrafts(
-        bell,
-        tilePx ? { world: { terrainTilePx: tilePx } } : undefined,
-      );
+    const minUvMargin = () => {
+      const glbs = exportChunkDrafts(bell);
       type ScatterDoc = Pick<GlbDoc, 'accessors' | 'bufferViews' | 'meshes'> & {
         materials: {
           name: string;
@@ -115,7 +112,7 @@ registerTest(
         );
       return m;
     };
-    assert.ok(minUvMargin(128) - minUvMargin() > 0.0015);
+    assert.ok(minUvMargin() > 0);
   }),
 );
 

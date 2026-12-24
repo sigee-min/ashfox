@@ -1,10 +1,11 @@
 import type { SurfaceCatalog } from '../../../../compiler/surface/surfaceLookup';
 import {
+  MAX_SURFACE_TILE_PX,
   SURFACE_TUNING,
   TERRAIN_ATLAS_CHANNEL_LAYOUT,
   TERRAIN_ATLAS_VERSION,
 } from '../../../../../../../packages/library/sdk/spec/surface';
-import { DEFAULT_ASHFOX_SETTINGS, type TerrainTilePx } from '../../../../settings';
+import type { TerrainTilePx } from '../../../../settings';
 import { sourceTable } from './surfaceRegistry';
 import type { GltfMaterial } from '../contract';
 
@@ -44,7 +45,7 @@ export const buildTerrainPbrMaterial = (
   bindOcclusion = true,
   name = 'world_voxel_terrain_pbr',
   aoLutTexIndex = 3,
-  tilePx: TerrainTilePx = DEFAULT_ASHFOX_SETTINGS.world.terrainTilePx,
+  tilePx: TerrainTilePx = MAX_SURFACE_TILE_PX,
 ): GltfMaterial => ({
   name,
   pbrMetallicRoughness: {

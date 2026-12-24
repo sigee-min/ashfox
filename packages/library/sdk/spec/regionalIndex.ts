@@ -9,8 +9,16 @@
  * blocks, lands on `anchor + turn(p - pivot)` at the height of its placement; quarter turn 1
  * carries +Z to +X.
  *
+ * A file over `WORLD_PART_MAX_BYTES` lies on disk as its parts and not as one file, the index
+ * too: its record, or `current.json` for the index, holds the digest of each part.
+ * `regionalPartPaths` names them. A tile pack is read by byte ranges, stays far below that size
+ * and is never split.
+ *
  * Files are named by place, not by content, and a change in one tile can rewrite its neighbours
  * too: the light of a finest tile reads 16 blocks past its border. A cache goes by the digests.
+ *
+ * The roots reach far beyond `bounds`. A tile wholly outside them is bare ground and water: it has
+ * its mesh only, whatever its level, and no query answers from it. Those that touch them are finest.
  *
  * The header names one scene file, which holds what is true of the whole world. What a kind of
  * thing does, lights and gives off stands once in its archetype.
@@ -19,7 +27,7 @@
  * arrays of the header for the ground, buildings and trees, and the maps of an archetype for its
  * models. They are sampled nearest when magnified.
  *
- * Module runs only the shared wire rules, so every host loads it as-is.
+ * Module runs only the shared wire and part rules, so every host loads it as-is.
  */
 import type { AmbientPresetId, WorldAmbientPresetMap } from './ambient.ts';
 import type { WorldTimeStage } from './timeStages.ts';
@@ -32,14 +40,16 @@ import {
   type SurfaceVariation,
 } from './surface.ts';
 import { wireOptional, wireRecordError, wireRequired, type WireTable } from './wire.ts';
+import { WORLD_PART_MAX_BYTES, worldDeliveryPartPath } from './worldDelivery.ts';
 import type { WorldAtmosphereWire, WorldManifestWire } from './worldManifest.ts';
 
 export const REGIONAL_INDEX_FORMAT = 'ashfox-regional';
 /** The index file of a generation. */
 export const REGIONAL_INDEX_FILE = 'index.jsonl';
 /**
- * The sections every tile carries. A tile adds `placements` where anything stands under it, and a
- * finest tile `sub` where it has a basement and `decoration` where small plants grow.
+ * The sections of a finest tile within the bounds, and of every other tile. A tile adds
+ * `placements` where anything stands under it, and a finest one within the bounds `sub` where it has
+ * a basement and `decoration` where small plants grow.
  */
 export const REGIONAL_SECTIONS = {
   finest: ['mesh', 'height', 'nav', 'gi', 'ray'],
@@ -69,9 +79,54 @@ export type RegionalOutput =
 
 export interface RegionalFileRef {
   readonly path: string;
+  /** Of the whole file, also where it is in parts; a reader checks it after joining them. */
   readonly bytes: number;
   readonly sha256: string;
+  /** The digest of each part, in order, of a file that lies in parts. */
+  readonly parts?: readonly string[];
 }
+
+/** `current.json` of a world directory. */
+export interface RegionalPointer {
+  readonly generation: string;
+  readonly indexParts?: readonly string[];
+}
+
+/** The files on disk that hold a file, in order. */
+export const regionalPartPaths = ({
+  path,
+  parts,
+}: Pick<RegionalFileRef, 'path' | 'parts'>): readonly string[] =>
+  parts ? parts.map((_, at) => worldDeliveryPartPath(path, at)) : [path];
+
+/** A file as it lies on disk: whole, or cut into parts of at most `max` bytes. */
+export const splitRegionalFile = (
+  path: string,
+  bytes: Uint8Array,
+  max: number = WORLD_PART_MAX_BYTES,
+): readonly { readonly path: string; readonly bytes: Uint8Array }[] =>
+  bytes.length <= max
+    ? [{ path, bytes }]
+    : Array.from({ length: Math.ceil(bytes.length / max) }, (_, at) => ({
+        path: worldDeliveryPartPath(path, at),
+        bytes: bytes.subarray(at * max, (at + 1) * max),
+      }));
+
+/** The bytes of a file from what lies on disk; `read` takes each path of `regionalPartPaths`. */
+export const joinRegionalFile = (
+  file: Pick<RegionalFileRef, 'path' | 'parts'>,
+  read: (path: string, at: number) => Uint8Array,
+): Uint8Array => {
+  const pieces = regionalPartPaths(file).map(read);
+  if (pieces.length === 1) return pieces[0]!;
+  const bytes = new Uint8Array(pieces.reduce((sum, piece) => sum + piece.length, 0));
+  let offset = 0;
+  for (const piece of pieces) {
+    bytes.set(piece, offset);
+    offset += piece.length;
+  }
+  return bytes;
+};
 
 export interface RegionalRange {
   readonly offset: number;
@@ -237,14 +292,30 @@ export const regionalSoundHolds = (
   (stages === undefined || stages.includes(heard.stage)) &&
   (space === undefined || (space === 'inside') === heard.inside);
 
+/** A water body of the world: its resolved look and the clock of its waves. */
+export interface RegionalWater extends ResolvedWater {
+  /** Factor on the time of the waves; absent means 1, and 0 leaves them still. */
+  readonly waveClock?: number;
+}
+
 /** The scene file of a generation: what holds for the whole world. */
 export interface RegionalScene {
   readonly id: string;
   readonly atmosphere: WorldAtmosphereWire;
   /** Metres. */
   readonly seaLevel: number;
-  readonly water: readonly ResolvedWater[];
+  readonly water: readonly RegionalWater[];
+  /** The named views of the world, each by its lens alone; a top map has no eye. */
   readonly previews: NonNullable<WorldManifestWire['previews']>;
+  /**
+   * Where a visitor starts, in blocks from the terrain centre, y up: the first authored
+   * perspective view that states where it stands, else the first plaza from a street into it.
+   */
+  readonly start: {
+    readonly position: RegionalPoint;
+    readonly target: RegionalPoint;
+    readonly camera: NonNullable<WorldManifestWire['previews']>[number]['camera'];
+  };
   readonly worldState: {
     readonly urbanStageLighting: boolean;
     readonly defaultStage: WorldTimeStage;
@@ -294,7 +365,7 @@ export interface RegionalHeader {
   /** No tile goes below it. */
   readonly floorTick: number;
   readonly tileBlocks: number;
-  /** Finest tiles of the world, upper bounds excluded. */
+  /** Finest tiles of the authored world, upper bounds excluded. */
   readonly bounds: {
     readonly minTx: number;
     readonly minTz: number;
@@ -302,6 +373,7 @@ export interface RegionalHeader {
     readonly maxTz: number;
   };
   readonly rootLevel: number;
+  /** At level `rootLevel`; a far plane reaches the farthest corner of them. */
   readonly roots: readonly (readonly [number, number])[];
   readonly scene: RegionalFileRef;
   readonly arrays: RegionalArrays;
@@ -353,7 +425,7 @@ export interface RegionalTileRecord {
   readonly z: number;
   /** Bit `dz * 2 + dx` for each child that exists. */
   readonly children: number;
-  /** Bit of each of the eight neighbours of the same level inside the world, row by row. */
+  /** Bit of each of the eight neighbours of the same level that the index holds, row by row. */
   readonly neighbours: number;
   readonly minTick: number;
   readonly maxTick: number;
@@ -424,6 +496,7 @@ const FILE_WIRE: WireTable = {
   path: wireRequired('text'),
   bytes: wireRequired('index'),
   sha256: wireRequired('text'),
+  parts: wireOptional('list'),
 };
 
 const LAYER_WIRE: WireTable = {
@@ -477,6 +550,7 @@ const checkFile = (value: unknown, label: string, closed = true): RegionalFileRe
   if (parts.some((part) => !/^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(part))) {
     fail(`${label} leaves its generation: ${file.path}`);
   }
+  if (file.parts?.some((digest) => typeof digest !== 'string')) fail(`${label}.parts is no digest`);
   return file;
 };
 
@@ -543,6 +617,7 @@ export const readRegionalHeader = (line: string): RegionalHeader => {
 const readTile = (value: unknown): RegionalTileRecord => {
   const tile = checked<RegionalTileRecord>(value, TILE_WIRE, 'tile');
   const pack = checkFile(tile.pack, 'pack');
+  if (pack.parts) fail(`${pack.path} is read by ranges and cannot lie in parts`);
   const label = `tile ${tile.level}/${tile.x}/${tile.z}`;
   for (const side of REGIONAL_SIDES) {
     checked<RegionalDrawRange>(tile.closing[side], DRAW_WIRE, `${label}.closing.${side}`);
@@ -596,6 +671,36 @@ export const readRegionalIndex = (text: string): RegionalIndex => {
   }
   if (!end || end.tiles !== tiles.size) fail('is cut off');
   return { header, tiles };
+};
+
+/** The files the header names, each once; materials of a model may share a map. */
+export const regionalHeaderFiles = ({
+  scene,
+  arrays,
+  archetypes,
+}: RegionalHeader): readonly RegionalFileRef[] => {
+  const refs = [
+    scene,
+    ...Object.values(arrays).flatMap(({ base, mr, normal }) => [base, mr, normal]),
+    ...archetypes.flatMap(({ files, maps = [] }) => [
+      ...files,
+      ...maps.flatMap((map) => Object.values(map) as RegionalFileRef[]),
+    ]),
+  ];
+  return [...new Map(refs.map((ref) => [ref.path, ref])).values()];
+};
+
+/**
+ * Every file of a generation as it lies on disk, by its path in it: the index, what the header
+ * names and the tile packs. Whoever copies, packs or checks a generation takes this list.
+ */
+export const regionalGenerationFiles = (
+  { header, tiles }: RegionalIndex,
+  indexParts?: readonly string[],
+): readonly string[] => {
+  const index = { path: REGIONAL_INDEX_FILE, parts: indexParts };
+  const packs = Array.from(tiles.values(), ({ pack }) => pack);
+  return [index, ...regionalHeaderFiles(header), ...packs].flatMap(regionalPartPaths);
 };
 
 /** Blocks from `eye` to the square of a tile, along the longer axis. */

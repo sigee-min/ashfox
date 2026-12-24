@@ -236,7 +236,7 @@ export const buildContext = (
   const { blockMeters } = plan.terrain;
   const sources = [...sourcesOf(input, plan)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const id = input.intent.sourcePath;
-  const shared = shareSurfaces(id, surfaces, plan);
+  const shared = shareSurfaces(id, surfaces, plan, input.blocks);
   const { layers, ground, albedoOf, materials, kinds } = shared;
   const table = createCellTable(kinds);
   const lamp = kinds[layers.lamp]!;

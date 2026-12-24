@@ -3,20 +3,27 @@
  * a time and the tiles that still wait for their parent.
  */
 import { createHash } from 'node:crypto';
-import { createReadStream, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { Readable } from 'node:stream';
 import {
   REGIONAL_INDEX_FILE,
   REGIONAL_SECTION_ORDER,
   REGIONAL_SECTIONS,
+  joinRegionalFile,
   readRegionalHeader,
   readRegionalLine,
+  readRegionalIndex,
+  regionalGenerationFiles,
+  regionalHeaderFiles,
+  regionalPartPaths,
   regionalTileKey,
 } from '../../../../library/sdk/spec/regionalIndex';
 import type {
   RegionalFileRef,
   RegionalHeader,
+  RegionalPointer,
   RegionalTileRecord,
 } from '../../../../library/sdk/spec/regionalIndex';
 
@@ -28,8 +35,18 @@ const refuse = (message: string): never => {
   throw new Error(`Regional output refused: ${message}`);
 };
 
-const readChecked = (directory: string, { path, bytes, sha256 }: RegionalFileRef): Buffer => {
-  const content = readFileSync(join(directory, path));
+/** One file on disk, against its own digest where it is a part. */
+const readPiece = (directory: string, path: string, digest: string | undefined): Buffer => {
+  const file = join(directory, path);
+  if (!existsSync(file)) refuse(`${path} is missing`);
+  const content = readFileSync(file);
+  if (digest && sha256Of(content) !== digest) refuse(`${path} does not match its digest`);
+  return content;
+};
+
+const readChecked = (directory: string, ref: RegionalFileRef): Uint8Array => {
+  const { path, bytes, sha256, parts } = ref;
+  const content = joinRegionalFile(ref, (name, at) => readPiece(directory, name, parts?.[at]));
   if (content.length !== bytes) refuse(`${path} holds ${content.length} of ${bytes} bytes`);
   if (sha256Of(content) !== sha256) refuse(`${path} does not match its digest`);
   return content;
@@ -45,7 +62,11 @@ const claim = (waiting: Set<string>, { level, x, z, children }: RegionalTileReco
   waiting.add(regionalTileKey(level, x, z));
 };
 
-const checkTile = (directory: string, tile: RegionalTileRecord): void => {
+const checkTile = (
+  directory: string,
+  tile: RegionalTileRecord,
+  { minTx, minTz, maxTx, maxTz }: RegionalHeader['bounds'],
+): void => {
   const pack = readChecked(directory, tile.pack);
   const order: readonly string[] = REGIONAL_SECTION_ORDER;
   let end = 0;
@@ -60,42 +81,40 @@ const checkTile = (directory: string, tile: RegionalTileRecord): void => {
     end = offset + length;
   }
   if (end !== pack.length) refuse(`${tile.pack.path} holds bytes that no section names`);
-  const needed: string[] = [...REGIONAL_SECTIONS[tile.level === 0 ? 'finest' : 'parent']];
+  const inside = tile.x >= minTx && tile.x < maxTx && tile.z >= minTz && tile.z < maxTz;
+  const sections = REGIONAL_SECTIONS[tile.level === 0 && inside ? 'finest' : 'parent'];
+  const needed: string[] = [...sections];
   if (tile.placements > 0) needed.push('placements');
   const missing = needed.find((name) => !tile.sections[name]);
   if (missing) refuse(`${tile.pack.path} lacks its ${missing} section`);
 };
 
-/** Every file the header names, once; materials of a model may share a map. */
-const headerFiles = ({ scene, arrays, archetypes }: RegionalHeader): RegionalFileRef[] => {
-  const refs = [
-    scene,
-    ...Object.values(arrays).flatMap(({ base, mr, normal }) => [base, mr, normal]),
-    ...archetypes.flatMap(({ files, maps = [] }) => [
-      ...files,
-      ...maps.flatMap((map) => Object.values(map) as RegionalFileRef[]),
-    ]),
-  ];
-  return [...new Map(refs.map((ref) => [ref.path, ref])).values()];
-};
-
 /** Checks every file and tile; returns how many files the index names, itself included. */
-export const verifyGeneration = async (directory: string): Promise<number> => {
+export const verifyGeneration = async (
+  directory: string,
+  indexParts?: readonly string[],
+): Promise<number> => {
+  const index = regionalPartPaths({ path: REGIONAL_INDEX_FILE, parts: indexParts });
+  const pieces = function* () {
+    for (const [at, path] of index.entries()) yield readPiece(directory, path, indexParts?.[at]);
+  };
   const lines = createInterface({
-    input: createReadStream(join(directory, REGIONAL_INDEX_FILE), 'utf8'),
+    input: Readable.from(pieces(), { objectMode: false }),
     crlfDelay: Infinity,
   });
   let header: RegionalHeader | null = null;
   let tiles = 0;
-  let files = 1;
+  let files = index.length;
   let ended = false;
   const waiting = new Set<string>();
   for await (const line of lines) {
     if (ended) refuse('the index goes on after its end record');
     if (!header) {
       header = readRegionalHeader(line);
-      for (const file of headerFiles(header)) readChecked(directory, file);
-      files += headerFiles(header).length;
+      for (const file of regionalHeaderFiles(header)) {
+        readChecked(directory, file);
+        files += regionalPartPaths(file).length;
+      }
       continue;
     }
     const record = readRegionalLine(line);
@@ -104,7 +123,7 @@ export const verifyGeneration = async (directory: string): Promise<number> => {
       ended = true;
       continue;
     }
-    checkTile(directory, record.tile);
+    checkTile(directory, record.tile, header.bounds);
     claim(waiting, record.tile);
     tiles += 1;
     files += 1;
@@ -119,7 +138,8 @@ export const verifyGeneration = async (directory: string): Promise<number> => {
 };
 
 /**
- * A world directory holds `current.json` and exactly the files the index of its generation names.
+ * A world directory holds `current.json` and exactly the files the index of its generation names,
+ * in parts where they lie so.
  * `files` are its paths from that directory; contents and digests are not read here.
  */
 export const checkWorldFiles = (
@@ -130,19 +150,17 @@ export const checkWorldFiles = (
     if (!files.includes(path)) refuse(`${path} is missing`);
     return Buffer.from(read(path)).toString('utf8');
   };
-  const { generation } = JSON.parse(textOf('current.json')) as { generation?: unknown };
+  const { generation, indexParts } = JSON.parse(textOf('current.json')) as RegionalPointer;
   if (typeof generation !== 'string') refuse('current.json names no generation');
   const under = `generations/${generation}/`;
-  const [head, ...records] = textOf(under + REGIONAL_INDEX_FILE)
-    .trimEnd()
-    .split('\n');
-  const packs = records.flatMap((line) => {
-    const record = readRegionalLine(line);
-    return 'tile' in record ? [record.tile.pack] : [];
+  const index = { path: REGIONAL_INDEX_FILE, parts: indexParts };
+  const joined = joinRegionalFile(index, (path) => {
+    if (!files.includes(under + path)) refuse(`${under}${path} is missing`);
+    return read(under + path);
   });
-  const refs = [...headerFiles(readRegionalHeader(head!)), ...packs];
-  const named = new Set([REGIONAL_INDEX_FILE, ...refs.map(({ path }) => path)]);
-  const expected = new Set(['current.json', ...[...named].map((path) => under + path)]);
+  const listed = readRegionalIndex(new TextDecoder().decode(joined));
+  const named = regionalGenerationFiles(listed, indexParts);
+  const expected = new Set(['current.json', ...named.map((path) => under + path)]);
   const actual = new Set(files);
   const missing = [...expected].find((path) => !actual.has(path));
   if (missing) refuse(`${missing} is missing`);

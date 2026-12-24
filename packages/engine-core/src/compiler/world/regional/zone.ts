@@ -15,6 +15,7 @@ import { populateZone } from './populate';
 import { claimedBy, reserveZone } from './reserve';
 import type { PopulateItem } from './spots';
 import type { Flyer } from './flights';
+import { plazaView } from './startView';
 import { sampleZone, type WorldTerrain, type ZoneGround } from './terrain';
 import { RegionalFailure, type GroundCell, type RegionalInput, type ZonePlan } from './types';
 
@@ -204,8 +205,13 @@ export const planZone = (
     .map((item) => ({ item, zoneId: zone.symbol, bounds: over }));
   const structures = lots.structures;
   const { contacts } = lots;
+  // Blocks come in name order; the first plaza is the first in the source.
+  const [first] = [...streets.plazas].sort((a, b) => a.span.start.offset - b.span.start.offset);
+  const order = streets.paths.map((path) => path.symbol);
+  const view = first && plazaView(lots.frontage.publicCells, structures, first.symbol, order);
+  const solved = { id: zone.symbol, bounds, ground: cells, contacts, structures, objects };
   return {
-    zone: { id: zone.symbol, bounds, ground: cells, contacts, structures, objects },
+    zone: { ...solved, ...(view && { view }) },
     flyers,
   };
 };

@@ -207,6 +207,7 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
   const input: RegionalInput = {
     water: settings.water,
     floraDensity: settings.world.floraDensity,
+    blocks: settings.blocks,
     intent,
     packs: loaded,
     objectOf: (path): ObjectSource => {

@@ -18,7 +18,7 @@ import type {
 } from '../../../project/world/intent';
 import type { AccessFailureReason, CardinalDir, WalkCell, WalkSurfaceKind } from '../access';
 import type { Bounds2, PublicCell, QuarterTurn } from '../frontage';
-import type { CatchmentSummary, RegionTerrainSpec, RegionTile, SignedTile } from '../regions';
+import type { CatchmentSummary, RegionGround, RegionTerrainSpec, SignedTile } from '../regions';
 import type { StructureGrid } from '../../structure/contract';
 
 export type StructureShapeGrid = Pick<
@@ -35,9 +35,10 @@ export interface RegionalInput {
   readonly packs: readonly RegionalPack[];
   /** The compiled file of a prop or actor; the build compiles these files anyway. */
   readonly objectOf: (source: string) => ObjectSource;
-  /** Stated settings: the water fields an author writes, and the factor on ground plants. */
+  /** Stated settings: water fields, the factor on ground plants and the block textures. */
   readonly water?: AshfoxSettings['water'];
   readonly floraDensity?: number;
+  readonly blocks?: AshfoxSettings['blocks'];
 }
 
 export type GroundKind = PublicCell['surface'] | 'shoulder' | 'walk';
@@ -175,6 +176,12 @@ export interface FlightGroup {
   readonly behaviour?: WorldActorBehaviour;
 }
 
+/** Where a visitor stands on a street and the middle of the plaza they look at. */
+export interface PlazaView {
+  readonly eye: WalkCell;
+  readonly middle: WalkCell;
+}
+
 export interface ZonePlan {
   readonly id: string;
   readonly bounds: Bounds2;
@@ -182,6 +189,8 @@ export interface ZonePlan {
   readonly contacts: readonly ContactCell[];
   readonly structures: readonly PlacedStructure[];
   readonly objects: readonly PlacedObject[];
+  /** Of the first plaza of this zone, in source order. */
+  readonly view?: PlazaView;
 }
 
 export interface RegionalStats {
@@ -255,7 +264,7 @@ export type RegionalResult =
 
 export interface RegionalTile {
   readonly tile: SignedTile;
-  readonly terrain: RegionTile;
+  readonly terrain: RegionGround;
   /** Terrain heights with the ground and the building contacts of the plan. */
   readonly heights: Int32Array;
   readonly columns: TileColumns;

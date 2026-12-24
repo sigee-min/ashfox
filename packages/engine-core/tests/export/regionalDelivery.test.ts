@@ -1,31 +1,43 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { unzipSync } from 'fflate';
 import { currentOf, publishRegional } from '../../../asset-build/src/bundle/regional/publish';
+import { checkWorldFiles, verifyGeneration } from '../../../asset-build/src/bundle/regional/verify';
 import { buildRegionalWorld } from '../../../asset-build/src/node/regionalBuild';
 import { readSnapshot } from '../../../asset-build/src/node/snapshot';
+import { archivePack } from '../../../asset-build/src/packs/archive';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 import { ASUB_WIRE } from '../../../library/sdk/spec/worldWire';
 import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
 import { createRegionalInteriors } from '../../../library/sdk/three/core/regionalInteriors';
-import { createAshfoxRuntime } from '../../../library/sdk/three/adapters/v185';
+import { createRegionalDraw } from '../../../library/sdk/three/core/regionalDraw';
+import { createRegionalShore } from '../../../library/sdk/three/core/regionalShore';
+import type { WorldMetaView } from '../../../library/sdk/three/core/helpers';
+import {
+  computeWorldFrustumPlanes,
+  createAshfoxRuntime,
+} from '../../../library/sdk/three/adapters/v185';
 import { bindKtx2Reader } from '../../../library/sdk/three/core/regionalTextures';
 import { openRegionalSource } from '../../../library/sdk/three/core/regionalSource';
 import { createRegionalStream } from '../../../library/sdk/three/core/regionalStream';
+import { regionalFacts } from '../../src/export/regionalFacts';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import * as regional from '../../src/compiler/world/regional';
 import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { propagateBlockLight } from '../../src/lighting/voxelLight';
+import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { createRecordScope } from '../../src/project/stdlib/records';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import * as wi from '../../src/project/world/intent';
-import { decodePrimitive, glbDecoderReady, parseGlb, readAccessor } from '../support/glb';
+import { decodePrimitive, glbDecoderReady, parseGlb } from '../support/glb';
 import { registerTest } from '../support/pending';
 import { loadStdLibsCached } from '../support/stdlibs';
 
@@ -58,7 +70,8 @@ const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 
   zone core { on = ground; scale = medium; density = 0.6; walk_width = 2; walk_surface = k.gravel; }
   path main { in = core; rank = local; }
   place homes { in = core; use = k.hall; count = 4; front = main; }
-  populate lamps { along = main; use = k.post; spacing = 10b; } }`;
+  populate lamps { along = main; use = k.post; spacing = 10b; }
+  preview gate { at = (48m, 30m, 60m); target = (0m, 10m, 0m); } }`;
 const compiled = (path: string) =>
   compileDirectoryStructure(files, path, evaluateStructureQuality, []).structure;
 const solveStructure = (path: string) => compiled(path).grid;
@@ -71,6 +84,7 @@ const lamp = states.findIndex((state) => state?.descriptor.light);
 const voxels = new Uint16Array([lamp, lamp]);
 const cells = { size: [1, 2, 1], originY: 0, voxels, states, rooms: [], customTags: [] };
 const post = cells as unknown as ReturnType<typeof solveStructure>;
+const gridOf = (file: string) => (file === 'a/post.ashfox' ? post : solveStructure(file));
 const scope = createRecordScope(files.keys(), access.read);
 const skin = { records: scope.records, bridge: 'oak_planks', lamp: 'glowstone' };
 const built = delivery.structureArchetype(compiled('a/kiln.ashfox'));
@@ -99,6 +113,7 @@ const cellsOf = (face: number[][], axis: number): string[] => {
 const check = (directory: string, plan: regional.RegionalPlan): void => {
   const text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8');
   const { header, tiles } = spec.readRegionalIndex(text);
+  const { minTx, minTz, maxTx, maxTz } = header.bounds;
   const delivered: string[] = [];
   const byTile = new Map<string, spec.RegionalPlacement[]>();
   /** Each cell of a finest border plane: for each tile that walls it, whether it holds it back. */
@@ -127,16 +142,13 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
     const { doc, bin } = parseGlb(cut('mesh'));
     const { positions, indices } = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
     byTile.set(key, placed);
-    const { _SKY_EDGE } = doc.meshes![0]!.primitives[0]!.attributes;
-    const sky = readAccessor(doc, bin, _SKY_EDGE!, new Map());
     // Six indices to a face of the voxel grid, in the order the index list holds them.
     const faces = Array.from({ length: indices.length / 6 }, (_, i) => {
       const corners = [...indices.subarray(i * 6, i * 6 + 6)];
-      const at = [0, 1, 2].map((axis) => corners.map((c) => positions[c * 3 + axis]!));
-      return [...at, corners.map((c) => sky[c * 4]!)];
+      return [0, 1, 2].map((axis) => corners.map((c) => positions[c * 3 + axis]!));
     });
     // Feet by the meshes a runtime draws: ground and cellar floors lie on a level face.
-    if (!tile.level) {
+    if (tile.sections.height) {
       for (const face of faces.filter((f) => !range(f, 1).length)) {
         const y = Math.round(face[1]![0]! * 2);
         for (const x of range(face, 0)) for (const z of range(face, 2)) level.add(`${x}/${z}/${y}`);
@@ -167,16 +179,22 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
       }
     }
     // Coarse levels too: the ground drawn lies within the planned ground it covers.
+    const [side, wide] = [header.tileBlocks, 2 ** tile.level];
+    const out = (at: number, min: number, max: number) => at < min * side || at >= max * side;
     const flat = new Set(
       faces
         .filter((f) => tile.level && !range(f, 1).length)
-        .flatMap((f) => range(f, 0).flatMap((x) => range(f, 2).map((z) => [x, z, f] as const)))
+        .flatMap((f) => {
+          const zs = range(f, 2).filter((z) => !out(z / 2, minTz, maxTz));
+          const xs = range(f, 0).filter((x) => !out(x / 2, minTx, maxTx));
+          return xs.flatMap((x) => zs.map((z) => [x, z, f] as const));
+        })
         .map(([x, z, f]) => `${x},${z},${Math.round(f[1]![0]! * 2)}`),
     );
-    const [side, wide] = [header.tileBlocks, 2 ** tile.level];
     for (let cell = 0; cell < (tile.level ? side * side : 0); cell += 1) {
       const u = (tile.x * side + (cell % side)) * wide;
       const v = (tile.z * side + Math.floor(cell / side)) * wide;
+      if (out(u, minTx, maxTx) || out(v, minTz, maxTz)) continue;
       const columns = Array.from(
         { length: wide * wide },
         (_, i) => `${u + (i % wide)},${v + Math.floor(i / wide)}`,
@@ -199,18 +217,16 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
       assert.ok(placed, `closing walls out of place at ${name} of ${key}`);
       drawn += count;
       const walls = faces.filter(onPlane);
-      // Walls to the world's edge go on below the light volume, into the open air past the world.
-      const [x, z] = [tile.x + (axis ? 0 : 2 * end - 1), tile.z + (axis ? 2 * end - 1 : 0)];
-      const atEdge = !tile.level && !tiles.has(spec.regionalTileKey(0, x, z));
-      const unlit = atEdge && walls.some((w) => w[3]!.includes(0));
-      assert.ok(!unlit, `unlit wall at the world's edge, ${name} of ${key}`);
       const floored = walls.filter((w) => range(w, 1).includes(header.floorTick));
       const shut = new Set(floored.flatMap((w) => range(w, 2 - axis)));
       const inward = Math.round((plane + (end ? -1 : 1) * (span / header.tileBlocks / 2)) * 2);
       const beside = faces.filter((f) => range(f, axis).includes(inward));
       const open = beside.flatMap((f) => range(f, 2 - axis)).filter((u) => !shut.has(u));
       assert.deepEqual(open, [], `open border at ${name} of ${key}`);
-      for (const wall of tile.level ? [] : walls) {
+      const beyond = [tile.x, tile.z];
+      beyond[axis / 2]! += end ? 1 : -1;
+      // Beside a coarser tile the wall of one side shows alone.
+      for (const wall of !tile.level && tiles.has(`0/${beyond.join('/')}`) ? walls : []) {
         const holds = held.includes(wall);
         for (const at of cellsOf(wall, axis)) cells.set(at, [...(cells.get(at) ?? []), holds]);
       }
@@ -241,6 +257,17 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
   assert.deepEqual([...new Set(lamps)].sort(), lit, 'lamps');
   const floored = [...tiles.values()].some((t) => t.sections.sub);
   assert.ok(header.rootLevel && floored, 'no parent or cellar floor');
+  // Four children or none, and the ends cover the roots once, far enough past the bounds.
+  const ends = [...tiles.values()].filter((t) => !t.children);
+  assert.ok([...tiles.values()].every((t) => !t.children || t.children === 15));
+  const covered = ends.reduce((sum, t) => sum + 4 ** t.level, 0);
+  assert.equal(covered, 4 * 4 ** header.rootLevel, 'the roots are not covered once');
+  const hemmed = [...tiles.values()].filter((t) => !t.level && t.neighbours === 255);
+  const within = hemmed.filter((t) => t.x >= minTx && t.x < maxTx && t.z >= minTz && t.z < maxTz);
+  assert.equal(within.length, (maxTx - minTx) * (maxTz - minTz), 'the bounds meet a parent');
+  const reach = (2 ** header.rootLevel - maxTx) * header.tileBlocks * header.blockMeters;
+  const scene = JSON.parse(readFileSync(join(directory, header.scene.path), 'utf8'));
+  assert.ok(reach >= 1 / scene.atmosphere.fogDensity, 'the edge stands too near');
   assert.ok(lowest < 0, 'no ground below zero');
   // Each hall has its cellar under its own ground, at a whole or a half block.
   for (const p of halls) {
@@ -280,13 +307,14 @@ const streamed = async (index: spec.RegionalIndex): Promise<void> => {
     show: (tile: spec.RegionalTileRecord, on: boolean) => void drawn[on ? 'add' : 'delete'](tile),
     release: (tile: spec.RegionalTileRecord) => assert.ok(!drawn.has(tile), 'released in view'),
   };
-  const bounds = { requests: 2, requestBytes: 1, uploads: 1, uploadBytes: 1, residentBytes: 99 };
+  const room = 2 * index.tiles.size;
+  const bounds = { requests: 2, requestBytes: 1, uploads: 1, uploadBytes: 1, residentBytes: room };
   const stream = createRegionalStream(index, host, bounds, () => (clock += 1000));
   const finest = [...index.tiles.values()].filter((tile) => tile.level === 0);
   for (const x of [0, -96, 96, 5000, 0]) {
     const reach = x === 0 ? 999 : 3;
     stream.retarget([x, 0], reach);
-    for (let frame = 0; frame < 60; frame += 1) {
+    for (let frame = 0; frame < room; frame += 1) {
       stream.step(() => 0);
       for (const { x: tx, z } of drawn.size > 0 ? finest : []) {
         const over = [...drawn].filter((t) => t.x === tx >> t.level && t.z === z >> t.level);
@@ -298,6 +326,40 @@ const streamed = async (index: spec.RegionalIndex): Promise<void> => {
     assert.deepEqual(shown, spec.selectRegionalTiles(index, [x, 0], reach).sort(), `eye ${x}`);
   }
 };
+/** A visitor starts at an authored view, else on a street into the first plaza, else nowhere. */
+const startViews = (
+  pack: ReturnType<typeof load>['pack'],
+  authored: spec.RegionalScene['start'],
+) => {
+  const startOf = (world: string) => {
+    const { draft } = wi.parseWorldIntent(world, 'a/world.ashfox');
+    const { intent } = wi.resolveWorldIntent(draft!, [pack!.module]);
+    const input = { intent: intent!, packs: [pack!, load(ground).pack!], objectOf: () => post };
+    const planned = regional.planRegionalWorld(input);
+    assert.ok(planned.ok, JSON.stringify(planned));
+    const sources = { scope, read: access.read, gridOf };
+    const { file } = delivery.resolveRegionalScene(input, planned.plan, sources);
+    return { start: file.start, plan: planned.plan };
+  };
+  const stated = [
+    [48, 30, 60],
+    [0, 10, 0],
+  ];
+  assert.deepEqual([authored.position, authored.target], stated);
+  const bare = WORLD.replace(/\n {2}preview gate[^}]*}/, '');
+  assert.throws(() => startOf(bare), /No start view/);
+  const square = bare.replace(
+    '  path main',
+    '  plaza square { in = core; size = (12b, 12b); }\n  path main',
+  );
+  const { start, plan } = startOf(square);
+  const cellAt = ([x, , z]: readonly number[]) =>
+    plan.zones[0]!.ground.find((cell) => cell.x === x! - 0.5 && cell.z === z! - 0.5)!;
+  const [eye, middle] = [cellAt(start.position), cellAt(start.target)];
+  assert.deepEqual([eye.surface, middle.surface], ['street', 'plaza']);
+  assert.equal(start.position[1], eye.y / 2 + 1.6);
+};
+
 /** Reads end before the next step; a lower rank `z` is nearer, and the budget holds one child set. */
 const residency = async (
   { header, tiles, tileBytes, ...given }: typeof vectors.residency,
@@ -339,6 +401,28 @@ const residency = async (
     const others = ['0/2/0', '0/3/0', '0/2/1', '0/3/1'].filter((key) => !uploads.includes(key));
     assert.deepEqual(others, [], `a lost tile keeps room from the others: ${uploads}`);
   }
+};
+/** Only a finest tile has banks: the water of a coarse one does not grow the damp ground. */
+const banked = (): void => {
+  const waterMeshes = new Set<THREE.Mesh>();
+  const deps = { waterMeshes, adoptWaterConfig: () => undefined } as object;
+  const header = {} as spec.RegionalHeader;
+  const draw = createRegionalDraw(
+    deps as Parameters<typeof createRegionalDraw>[0],
+    header,
+    new Map(),
+  );
+  for (const level of [0, 3]) {
+    const water = new THREE.PlaneGeometry(16, 16).rotateX(-Math.PI / 2).translate(level * 64, 0, 0);
+    const mesh = new THREE.Mesh(water);
+    mesh.userData.ashfoxRole = 'water';
+    const tile = { root: new THREE.Group().add(mesh), meshes: [mesh], tile: { level } };
+    const data = { ...tile, placements: [], plants: [] } as object;
+    draw.show(data as Parameters<typeof draw.show>[0], true);
+  }
+  const shore = createRegionalShore(1, [0, 1]);
+  shore.sync(draw.banks);
+  assert.deepEqual([waterMeshes.size, 1 / shore.map.bounds.z], [2, 32], 'coarse water is banked');
 };
 /** A hall with one chair in it, held against the budget of a real stream of the vector tiles. */
 const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) => {
@@ -463,7 +547,8 @@ const workspace = async (root: string) => {
       terrain ground { preset = k.land; size = (128m, 128m); }
       zone core { on = ground; scale = small; density = 0.3; }
       populate lamps { in = core; use = k.lamp; count = 3; }
-      populate trees { in = core; use = k.tree; count = 3; } }`,
+      populate trees { in = core; use = k.tree; count = 3; }
+      preview gate { at = (40m, 30m, 40m); target = (0m, 8m, 0m); } }`,
     );
   const declare = (delivered: boolean) => {
     const own = { name: 'village_lantern', path: 'lamp.ashfox' };
@@ -497,7 +582,7 @@ const workspace = async (root: string) => {
   assert.deepEqual([generation, written, linked], [first.generation, 0, 0], 'kept');
   const output = join(root, 'dist/worlds/w');
   const unmoved = (name: string) => {
-    assert.equal(currentOf(output), first.generation, `${name} moved the current generation`);
+    assert.equal(currentOf(output)?.generation, first.generation, `${name} moved the generation`);
     assert.ok(!readdirSync(output).some((f) => f.startsWith('.staging-')), `${name} left staging`);
   };
   declare(true);
@@ -511,6 +596,47 @@ const workspace = async (root: string) => {
   unmoved('a cancelled build');
 };
 
+/** A file over the cap lies in parts; tried below, at and above the size of the scene file. */
+const inParts = async (world: delivery.RegionalWrite, whole: string, root: string) => {
+  const kept = join(whole, 'generations', currentOf(whole)!.generation);
+  const [size, indexSize] = ['scene.json', spec.REGIONAL_INDEX_FILE].map(
+    (name) => statSync(join(kept, name)).size,
+  ) as [number, number];
+  const factsOf = (read: (path: string) => Uint8Array) => {
+    const { generation, ...facts } = regionalFacts(read);
+    assert.ok(generation);
+    return facts;
+  };
+  const expected = factsOf((path) => readFileSync(join(whole, path)));
+  for (const partBytes of [size + 1, size, size - 1]) {
+    const out = mkdtempSync(join(root, 'parts-'));
+    const outputs = delivery.writeRegional({ ...world, partBytes });
+    const { directory } = await publishRegional(out, outputs, { partBytes });
+    const cut = partBytes < size;
+    assert.equal(existsSync(join(directory, 'scene.json')), !cut);
+    assert.equal(Boolean(currentOf(out)!.indexParts), indexSize > partBytes);
+    const names = readdirSync(out, { recursive: true, encoding: 'utf8' }).filter((name) =>
+      statSync(join(out, name)).isFile(),
+    );
+    const files = names.map((path) => ({ path, bytes: readFileSync(join(out, path)) }));
+    const zip = archivePack('world', 'world', true, files, 0).at(-1)!;
+    const read = unzipSync(zip.bytes);
+    checkWorldFiles(Object.keys(read), (path) => read[path]!);
+    assert.deepEqual(
+      factsOf((path) => read[path]!),
+      expected,
+    );
+    if (!cut) continue;
+    await hosted(out);
+    const [first, second] = ['000', '001'].map((at) => `scene.json.part-${at}.bin`);
+    const parts = currentOf(out)!.indexParts;
+    writeFileSync(join(directory, first!), 'x');
+    await assert.rejects(verifyGeneration(directory, parts), /part-000\.bin does not match/);
+    rmSync(join(directory, second!));
+    const rest = Object.keys(read).filter((path) => !path.endsWith(second!));
+    assert.throws(() => checkWorldFiles(rest, (path) => read[path]!), /part-001\.bin is missing/);
+  }
+};
 /** The public loader over the published files; only the GPU and its texture reader are faked. */
 const hosted = async (root: string): Promise<void> => {
   const held = new Set<THREE.Texture | THREE.BufferGeometry>();
@@ -523,9 +649,15 @@ const hosted = async (root: string): Promise<void> => {
   bindKtx2Reader(() => ({ read: async () => texture(), dispose() {} }));
   const renderer = { initTexture() {}, properties: { get: () => ({}) } } as object;
   const scene = new THREE.Scene();
+  const broken = new Set<string>();
   const load = (cancel?: AbortController) => {
     const fetchFn = (async (url: string) => {
       if (url.includes('tiles/')) cancel?.abort();
+      // The first part of a file comes broken once.
+      if (url.endsWith('.part-000.bin') && !broken.has(url)) {
+        broken.add(url);
+        return new Response('broken');
+      }
       return new Response(readFileSync(join(root, url)));
     }) as typeof fetch;
     const runtime = createAshfoxRuntime({ scene, fetchFn });
@@ -536,6 +668,13 @@ const hosted = async (root: string): Promise<void> => {
   for (const tile of world.root.children.filter((child) => child.name.startsWith('tile_')))
     for (const mesh of tile.children) hold((mesh as THREE.Mesh).geometry);
   assert.ok(held.size > 3, 'nothing to release');
+  const drawn = new THREE.Box3().setFromObject(world.root);
+  const [x, z] = (['x', 'z'] as const).map((axis) => Math.max(-drawn.min[axis], drawn.max[axis]));
+  const { far } = computeWorldFrustumPlanes(world.root);
+  assert.ok(far >= Math.hypot(x!, z!), 'the far plane cuts off what is drawn');
+  const [west, , north] = (world.root.userData.worldMeta as WorldMetaView).playableBounds!.min;
+  const out = world.findPath([west - 8, north - 8], [west - 24, north - 8]);
+  assert.equal(out.status, 'no-path', 'a tile beyond the bounds answers a query');
   world.dispose();
   assert.equal(held.size, 0, 'a released tile or its world holds on');
   await assert.rejects(load(new AbortController()), { name: 'AbortError' });
@@ -579,6 +718,7 @@ const run = async (): Promise<void> => {
   await residency(vectors.residency);
   await residency(vectors.residency, '0/0/0');
   await furnishing(vectors.residency);
+  banked();
   const pack = load('a/kit.ashfox', KIT).pack!;
   // One module may hold records beside forwarded exports.
   assert.equal(createRecordScope(['a/kit.ashfox'], () => KIT).records.all('surface').length, 1);
@@ -588,16 +728,20 @@ const run = async (): Promise<void> => {
   const planned = regional.planRegionalWorld(input);
   assert.ok(planned.ok, JSON.stringify(planned));
   const { plan } = planned;
-  const gridOf = (file: string) => (file === 'a/post.ashfox' ? post : solveStructure(file));
   const scene = delivery.resolveRegionalScene(input, plan, { scope, read: access.read, gridOf });
   // A stated water setting overrides the preset of the body; an unstated one leaves it.
   const clear = { ...input, water: { clarity: 0.2, flowSpeed: 2 } };
   const resolved = delivery.resolveRegionalScene(clear, plan, { scope, read: access.read, gridOf });
   const [[preset], [set]] = [scene.file.water, resolved.file.water];
   assert.deepEqual(
-    [set!.clarity, set!.flowSpeedMps, set!.foamStrength],
-    [0.2, preset!.flowSpeedMps * 2, preset!.foamStrength],
+    [set!.clarity, set!.flowSpeedMps, set!.waveClock, set!.foamStrength],
+    [0.2, preset!.flowSpeedMps * 2, 2, preset!.foamStrength],
   );
+  const calm = { ...input, water: { flowSpeed: 0 } };
+  const [still] = delivery.resolveRegionalScene(calm, plan, { scope, read: access.read, gridOf })
+    .file.water;
+  assert.deepEqual([still!.flowSpeedMps, still!.waveClock, preset!.waveClock], [0, 0, undefined]);
+  startViews(pack, scene.file.start);
   const world = { input, plan, surfaces: skin, scene, revision: 'test', ...kinds };
   const root = mkdtempSync(join(tmpdir(), 'ashfox-regional-'));
   try {
@@ -613,7 +757,11 @@ const run = async (): Promise<void> => {
           yield* change ? change(output) : [output];
         }
       }
-      await assert.rejects(publishRegional(root, outputs(), cancel.signal), refused, name);
+      await assert.rejects(
+        publishRegional(root, outputs(), { signal: cancel.signal }),
+        refused,
+        name,
+      );
       const current = JSON.parse(readFileSync(join(root, 'current.json'), 'utf8'));
       assert.equal(current.generation, first.generation, `${name} moved the current generation`);
     }
@@ -623,6 +771,15 @@ const run = async (): Promise<void> => {
     check(first.directory, plan);
     await readBack(root);
     await hosted(root);
+    await inParts(world, root, mkdtempSync(join(root, 'split-')));
+    // Stated block settings reach the ground array, which the header names before any tile.
+    const groundOf = async (blocks?: typeof DEFAULT_ASHFOX_SETTINGS.blocks) => {
+      const outputs = delivery.writeRegional({ ...world, input: { ...input, blocks } });
+      for await (const { kind, bytes } of outputs)
+        if (kind === 'index') return JSON.parse(new TextDecoder().decode(bytes)).arrays.terrain;
+    };
+    const few = { ...DEFAULT_ASHFOX_SETTINGS.blocks, maxColors: 3 };
+    assert.notEqual((await groundOf(few)).base.sha256, (await groundOf()).base.sha256);
     const fourWorkers = delivery.writeRegional({ ...world, poolOf: poolOf(Infinity) });
     const again = await publishRegional(root, fourWorkers);
     assert.equal(again.generation, first.generation, 'four workers wrote other bytes');

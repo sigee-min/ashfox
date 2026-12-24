@@ -6,6 +6,8 @@
  * - `current.json` names a generation that was complete and verified when it was named; a failure,
  *   a cancel or a crash leaves it as it was.
  * - A file equal to the one of the current generation is linked, not written again.
+ * - An index over `WORLD_PART_MAX_BYTES` lies in parts and `current.json` holds their digests; the
+ *   writer cuts every other file itself.
  * - One writer per root at a time; the caller holds the output lock. What an earlier run left
  *   half done is removed.
  * Not covered: a power loss. Only the pointer is flushed, so that it is never torn; the files it
@@ -15,13 +17,19 @@ import { createHash } from 'node:crypto';
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync } from 'node:fs';
 import { readFileSync, renameSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { REGIONAL_INDEX_FILE } from '../../../../library/sdk/spec/regionalIndex';
-import type { RegionalOutput } from '../../../../library/sdk/spec/regionalIndex';
+import { REGIONAL_INDEX_FILE, splitRegionalFile } from '../../../../library/sdk/spec/regionalIndex';
+import type { RegionalOutput, RegionalPointer } from '../../../../library/sdk/spec/regionalIndex';
 import { verifyGeneration } from './verify';
 
 const POINTER = 'current.json';
 const GENERATIONS = 'generations';
 const STAGING = '.staging-';
+
+interface PublishOptions {
+  readonly signal?: AbortSignal;
+  /** As the writer of the files takes it. */
+  readonly partBytes?: number;
+}
 
 interface RegionalPublication {
   readonly generation: string;
@@ -32,14 +40,12 @@ interface RegionalPublication {
   readonly writtenBytes: number;
 }
 
-/** The generation `current.json` names, or null. */
-export const currentOf = (root: string): string | null => {
+/** What `current.json` says, or null. */
+export const currentOf = (root: string): RegionalPointer | null => {
   const pointer = join(root, POINTER);
-  if (!existsSync(pointer)) return null;
-  const { generation } = JSON.parse(readFileSync(pointer, 'utf8')) as {
-    generation: string;
-  };
-  return generation;
+  return existsSync(pointer)
+    ? (JSON.parse(readFileSync(pointer, 'utf8')) as RegionalPointer)
+    : null;
 };
 
 const unchanged = (file: string, bytes: Uint8Array): boolean =>
@@ -49,40 +55,53 @@ const stage = async (
   files: AsyncIterable<RegionalOutput>,
   staging: string,
   previous: string | null,
-  signal: AbortSignal | undefined,
+  { signal, partBytes }: PublishOptions,
 ) => {
   const index = createHash('sha256');
   const tally = { written: 0, linked: 0, writtenBytes: 0 };
+  const place = (path: string, bytes: Uint8Array): void => {
+    const target = join(staging, path);
+    mkdirSync(dirname(target), { recursive: true });
+    const old = previous && join(previous, path);
+    if (old && unchanged(old, bytes)) {
+      linkSync(old, target);
+      tally.linked += 1;
+    } else {
+      writeFileSync(target, bytes);
+      tally.written += 1;
+      tally.writtenBytes += bytes.length;
+    }
+  };
+  const whole = join(staging, REGIONAL_INDEX_FILE);
   for await (const output of files) {
     signal?.throwIfAborted();
     if (output.kind === 'index') {
-      appendFileSync(join(staging, REGIONAL_INDEX_FILE), output.bytes);
+      appendFileSync(whole, output.bytes);
       index.update(output.bytes);
       tally.writtenBytes += output.bytes.length;
       continue;
     }
-    const target = join(staging, output.path);
-    mkdirSync(dirname(target), { recursive: true });
-    const old = previous && join(previous, output.path);
-    if (old && unchanged(old, output.bytes)) {
-      linkSync(old, target);
-      tally.linked += 1;
-    } else {
-      writeFileSync(target, output.bytes);
-      tally.written += 1;
-      tally.writtenBytes += output.bytes.length;
-    }
+    place(output.path, output.bytes);
   }
-  return { generation: index.digest('hex'), ...tally };
+  const generation = index.digest('hex');
+  const pieces = splitRegionalFile(REGIONAL_INDEX_FILE, readFileSync(whole), partBytes);
+  if (pieces.length === 1) return { pointer: { generation }, indexFiles: 1, ...tally };
+  rmSync(whole);
+  tally.writtenBytes -= pieces.reduce((sum, piece) => sum + piece.bytes.length, 0);
+  for (const { path, bytes } of pieces) place(path, bytes);
+  const indexParts = pieces.map(
+    ({ bytes }) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`,
+  );
+  return { pointer: { generation, indexParts }, indexFiles: 0, ...tally };
 };
 
 /** Makes the generation current and drops all but it and the one before. */
-const point = (root: string, generation: string, before: string | null): void => {
+const point = (root: string, pointer: RegionalPointer, before: string | null): void => {
   const next = join(root, `${POINTER}.next`);
-  writeFileSync(next, `${JSON.stringify({ generation })}\n`, { flush: true });
+  writeFileSync(next, `${JSON.stringify(pointer)}\n`, { flush: true });
   renameSync(next, join(root, POINTER));
   for (const name of readdirSync(join(root, GENERATIONS))) {
-    if (name !== generation && name !== before) {
+    if (name !== pointer.generation && name !== before) {
       rmSync(join(root, GENERATIONS, name), { recursive: true, force: true });
     }
   }
@@ -91,26 +110,27 @@ const point = (root: string, generation: string, before: string | null): void =>
 export const publishRegional = async (
   root: string,
   files: AsyncIterable<RegionalOutput>,
-  signal?: AbortSignal,
+  options: PublishOptions = {},
 ): Promise<RegionalPublication> => {
   mkdirSync(join(root, GENERATIONS), { recursive: true });
   for (const name of readdirSync(root)) {
     if (name.startsWith(STAGING)) rmSync(join(root, name), { recursive: true, force: true });
   }
-  const before = currentOf(root);
+  const before = currentOf(root)?.generation ?? null;
   const previous = before === null ? null : join(root, GENERATIONS, before);
   const staging = mkdtempSync(join(root, STAGING));
   try {
-    const staged = await stage(files, staging, previous, signal);
-    const named = await verifyGeneration(staging);
-    if (named !== staged.written + staged.linked + 1) {
+    const { pointer, indexFiles, ...tally } = await stage(files, staging, previous, options);
+    const { generation, indexParts } = pointer;
+    const named = await verifyGeneration(staging, indexParts);
+    if (named !== tally.written + tally.linked + indexFiles) {
       throw new Error('Regional output refused: it holds files that its index does not name');
     }
-    const directory = join(root, GENERATIONS, staged.generation);
+    const directory = join(root, GENERATIONS, generation);
     // A generation that exists under this name holds these bytes, unless it was damaged since.
     const intact =
       existsSync(directory) &&
-      (await verifyGeneration(directory).then(
+      (await verifyGeneration(directory, indexParts).then(
         () => true,
         () => false,
       ));
@@ -118,9 +138,9 @@ export const publishRegional = async (
       rmSync(directory, { recursive: true, force: true });
       renameSync(staging, directory);
     }
-    signal?.throwIfAborted();
-    point(root, staged.generation, before);
-    return { directory, ...staged };
+    options.signal?.throwIfAborted();
+    point(root, pointer, before);
+    return { directory, generation, ...tally };
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }

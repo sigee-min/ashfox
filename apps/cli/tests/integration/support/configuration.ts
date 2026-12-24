@@ -80,7 +80,6 @@ interface ObservationParityCase {
   readonly buildArgs: readonly string[];
   readonly expected: {
     readonly hasFlora: boolean;
-    readonly aoStrength: number;
     readonly flowSpeed: number;
   };
 }
@@ -100,7 +99,6 @@ const inspectWorldBundle = (
   return {
     manifestFlowSpeed: manifest.waterFlowSpeed,
     hasFlora,
-    aoStrength: terrainMat?.occlusionTexture?.strength,
     chunkFlowSpeed: waterMat?.extras?.ashfoxWater?.flowSpeed,
     horizonFlowSpeed: hWaterMat?.extras?.ashfoxWater?.flowSpeed,
   };
@@ -125,7 +123,6 @@ export const runObservationParity = async (
       const builtOut = readWaterOut(builtRes.report);
       const builtInfo = inspectWorldBundle(builtOut.manifestRaw, builtOut.chunk, builtOut.horizon);
       assert.equal(builtInfo.hasFlora, tc.expected.hasFlora, `${tc.name} build flora`);
-      assert.equal(builtInfo.aoStrength, tc.expected.aoStrength, `${tc.name} build ao`);
       assert.equal(builtInfo.manifestFlowSpeed, tc.expected.flowSpeed, `${tc.name} build flow`);
 
       const prepared = await prepareObservation(sealObservation({ file: waterSourcePath }), {

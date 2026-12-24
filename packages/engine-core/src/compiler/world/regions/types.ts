@@ -165,6 +165,23 @@ export interface RegionTile {
   };
 }
 
+/** What the columns of one tile are read from. */
+export type RegionGround = Pick<
+  RegionTile,
+  | 'tile'
+  | 'tileBlocks'
+  | 'minX'
+  | 'minZ'
+  | 'heights'
+  | 'waterKind'
+  | 'waterLevelTicks'
+  | 'waterDistance'
+  | 'slope'
+> & {
+  /** Blocks from one column to the next; 1 when left out. */
+  readonly stride?: number;
+};
+
 export interface RegionRangeStats {
   readonly haloCells: number;
   readonly nodeCount: number;
