@@ -86,8 +86,8 @@ const workspace = async (root: string) => {
     const rest = { include: ['a/*.ashfox'], ignore: [], build: { directory: 'dist' } };
     write('.ashfoxworkspace', JSON.stringify({ ...head, ...rest }));
   };
-  const build = (signal?: AbortSignal) =>
-    buildRegionalWorld(readSnapshot(join(root, 'a/w.ashfox')), 'test', signal);
+  const build = (signal?: AbortSignal, toolchain = 'test') =>
+    buildRegionalWorld(readSnapshot(join(root, 'a/w.ashfox')), toolchain, signal);
   world(1);
   declare(false);
   const first = await build();
@@ -124,12 +124,35 @@ const workspace = async (root: string) => {
   assert.ok(leaves >= 0 && leafy, 'a placed tree without leaves');
   const { generation, written, linked } = await build();
   assert.deepEqual([generation, written, linked], [first.generation, 0, 0], 'kept');
+  const rebuilt = async (name: string, toolchain?: string) => {
+    const again = await build(undefined, toolchain);
+    assert.equal(again.generation, first.generation, name);
+    assert.ok(again.written + again.linked > 0, `${name} was taken from the cache`);
+  };
+  // Kept on its bytes: not under other code, and not once a tile or its line has changed.
+  await rebuilt('other code', 'other');
+  const [tile] = [...tiles.values()];
+  const changedPack = Buffer.from(read(tile!.pack.path));
+  changedPack[0]! ^= 1;
+  writeFileSync(join(first.directory, tile!.pack.path), changedPack);
+  await rebuilt('a changed tile');
+  const index = read(spec.REGIONAL_INDEX_FILE).toString();
+  writeFileSync(
+    join(first.directory, spec.REGIONAL_INDEX_FILE),
+    index.replace('"placements":', '"placements": '),
+  );
+  await rebuilt('a changed line');
+  const late = new AbortController();
+  setImmediate(() => late.abort());
+  await assert.rejects(build(late.signal), { code: 'build.cancelled' });
   const output = join(root, 'dist/worlds/w');
   const unmoved = (name: string) => {
     assert.equal(currentOf(output)?.generation, first.generation, `${name} moved the generation`);
     assert.ok(!readdirSync(output).some((f) => f.startsWith('.staging-')), `${name} left staging`);
   };
   declare(true);
+  await assert.rejects(build(), { code: 'quality.gate' });
+  // A refusal is not remembered as a pass.
   await assert.rejects(build(), { code: 'quality.gate' });
   unmoved('a refused entry');
   declare(false);
@@ -203,6 +226,7 @@ const inParts = async (world: delivery.RegionalWrite, whole: string, root: strin
     writeFileSync(join(directory, first!), 'x');
     const pointer = { generation: currentOf(out)!.generation, indexParts: parts };
     await assert.rejects(verifyGeneration(directory, pointer), /part-000\.bin does not match/);
+    await assert.rejects(verifyGeneration(directory, pointer, null), /part-000\.bin does not/);
     rmSync(join(directory, second!));
     const rest = Object.keys(read).filter((path) => !path.endsWith(second!));
     assert.throws(() => checkWorldFiles(rest, (path) => read[path]!), /part-001\.bin is missing/);
