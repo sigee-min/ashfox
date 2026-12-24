@@ -7,12 +7,7 @@ import { exists, walk } from './fs.mjs';
 import { DOMAIN_IDS, galleryDomain, is3dDomain } from '../../../../scripts/landing/domains.js';
 import workspaces from '../../../../scripts/landing/workspaces.js';
 const require = createRequire(import.meta.url);
-const {
-  WORLD_PART_MAX_BYTES,
-  WORLD_TERRAIN_ARRAYS_FILE,
-  validateTerrainArraysDescriptor,
-  validateWorldDelivery,
-} = require('../../../../packages/library/sdk/spec/worldDelivery.ts');
+const { WORLD_PART_MAX_BYTES } = require('../../../../packages/library/sdk/spec/worldDelivery.ts');
 const { captions } = landingCatalog;
 const { listShowcaseWorkspaces } = workspaces;
 const PACKAGE_DOMAINS = {
@@ -45,28 +40,11 @@ const verifyCatalogHref = async (outputRoot, failures, href, label, requireVersi
   }
 };
 
-const checkWorldDelivery = async (entry, outputRoot, failures) => {
+const checkWorld = async (entry, outputRoot, failures) => {
   if (entry.downloadHref !== undefined) {
     failures.push(`World catalog entry must not expose downloadHref: ${entry.id}`);
   }
-  if (!entry.deliveryHref) {
-    failures.push(`World catalog entry missing deliveryHref: ${entry.id}`);
-    return;
-  }
-  await verifyCatalogHref(outputRoot, failures, entry.deliveryHref, 'delivery');
-  const deliveryPath = path.join(outputRoot, entry.deliveryHref.split('?')[0]);
-  if (!(await exists(deliveryPath))) return;
-  let inventory;
-  try {
-    inventory = validateWorldDelivery(JSON.parse(await readFile(deliveryPath, 'utf8')), {
-      expectedId: entry.id,
-    });
-  } catch (err) {
-    failures.push(`Invalid world delivery for ${entry.id}: ${err.message}`);
-    return;
-  }
-  const deliveryRel = entry.deliveryHref.split('?')[0];
-  const worldDirRel = path.posix.dirname(deliveryRel);
+  const worldDirRel = path.posix.dirname(entry.outputHref.split('?')[0]);
   const worldDir = path.join(outputRoot, worldDirRel);
   if (await exists(`${worldDir}.zip`)) {
     failures.push(`Forbidden monolithic world ZIP present: ${worldDirRel}.zip`);
@@ -75,46 +53,6 @@ const checkWorldDelivery = async (entry, outputRoot, failures) => {
     const info = await stat(file);
     if (info.size > WORLD_PART_MAX_BYTES) {
       failures.push(`Unsplit world file exceeds 16 MiB part cap (${info.size} B): ${file}`);
-    }
-  }
-  const checkTarget = async (relPath, expectedSize, label) => {
-    const href = path.posix.join(worldDirRel, relPath);
-    await verifyCatalogHref(outputRoot, failures, href, label, false);
-    const target = path.join(outputRoot, href);
-    if (!(await exists(target))) return;
-    const actual = (await stat(target)).size;
-    if (actual !== expectedSize) {
-      failures.push(`World delivery size mismatch for ${label}: ${actual} !== ${expectedSize}`);
-    }
-  };
-  await Promise.all(
-    inventory.files.flatMap((file) =>
-      file.parts
-        ? file.parts.map((p, i) => checkTarget(p.path, p.size, `${file.path}[${i}]`))
-        : [checkTarget(file.path, file.size, file.path)],
-    ),
-  );
-  const terrainPath = path.join(worldDir, WORLD_TERRAIN_ARRAYS_FILE);
-  if (await exists(terrainPath)) {
-    try {
-      const desc = validateTerrainArraysDescriptor(JSON.parse(await readFile(terrainPath, 'utf8')));
-      const byPath = new Map(inventory.files.map((file) => [file.path, file]));
-      for (const slot of desc.slots) {
-        const rec = byPath.get(slot.path);
-        if (!rec) {
-          failures.push(`Terrain array slot missing from delivery.json: ${slot.path}`);
-        } else if (rec.size !== slot.size || rec.sha256 !== slot.sha256) {
-          failures.push(`Terrain array slot mismatch in delivery.json: ${slot.path}`);
-        }
-        const srcRec = byPath.get(slot.sourcePath);
-        if (!srcRec) {
-          failures.push(`Terrain array source missing from delivery.json: ${slot.sourcePath}`);
-        } else if (srcRec.sha256 !== slot.sourceSha256) {
-          failures.push(`Terrain array source mismatch in delivery.json: ${slot.sourcePath}`);
-        }
-      }
-    } catch (err) {
-      failures.push(`Invalid terrain arrays descriptor for ${entry.id}: ${err.message}`);
     }
   }
 };
@@ -128,7 +66,7 @@ const checkCatalogEntry = async (entry, outputRoot, actualDomainCounts, failures
   const checks = [
     verifyCatalogHref(outputRoot, failures, entry.outputHref, 'output'),
     entry.domain === 'world'
-      ? checkWorldDelivery(entry, outputRoot, failures)
+      ? checkWorld(entry, outputRoot, failures)
       : verifyCatalogHref(outputRoot, failures, entry.downloadHref, 'download'),
     exists(path.join(outputRoot, entry.sourceHref)).then(
       (ok) => ok || failures.push(`Missing catalog source: ${entry.sourceHref}`),
@@ -222,7 +160,7 @@ const collectExpectedExports = async (repositoryRoot, failures) => {
       const { format } = galleryDomain(domain);
       const outputPath =
         format === 'world'
-          ? `/media/catalog/worlds/${stem}/${exp.name}.world.json`
+          ? `/media/catalog/worlds/${stem}/current.json`
           : `/media/catalog/${stem}.${format}`;
       expected.set(exp.name, {
         id: exp.name,

@@ -24,8 +24,7 @@ export const renderSceneWithLayers = (scene, camera, renderer) => {
 
 const abortError = () => new DOMException('Aborted', 'AbortError');
 
-const isFiniteVec3 = (v) =>
-  Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+const isFiniteVec3 = (v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
 
 /** Validates the canonical world handle/root/metadata contract before consumers dereference it. */
 export const assertValidWorldHandle = (world, src) => {

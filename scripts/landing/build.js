@@ -7,10 +7,7 @@ const path = require('node:path');
 const { build } = require('esbuild');
 const { ASSET_CATALOG } = require('./catalog.js');
 const { SDK_TEXT_LOADERS } = require('../../scripts/shared/sdkLibrary');
-const {
-  applyRenderedThumbnails,
-  buildEntryRecord,
-} = require('./build/catalog');
+const { applyRenderedThumbnails, buildEntryRecord } = require('./build/catalog');
 const { compileAllAssets } = require('./build/compile');
 const { renderBuildTimeThumbs } = require('./build/thumbs');
 
