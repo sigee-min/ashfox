@@ -75,6 +75,8 @@
     "packages/engine-core/tests/project/skyremount.test.ts",
     "packages/engine-core/tests/project/workspace/workspace.test.ts",
     "packages/engine-core/tests/project/worldcontextrestore.test.ts",
+    "packages/engine-core/tests/project/worldcontextrestoreatmo.test.ts",
+    "packages/engine-core/tests/project/worldcontextrestoreidle.test.ts",
     "packages/engine-core/tests/project/worldpostfx.test.ts"
   ],
   "tools": {
@@ -109,6 +111,8 @@
       "packages/engine-core/tests/project/shadercore.test.ts",
       "packages/engine-core/tests/project/worldcamera.test.ts",
       "packages/engine-core/tests/project/worldcontextrestore.test.ts",
+      "packages/engine-core/tests/project/worldcontextrestoreatmo.test.ts",
+      "packages/engine-core/tests/project/worldcontextrestoreidle.test.ts",
       "packages/engine-core/tests/project/worldlookibl.test.ts",
       "packages/engine-core/tests/project/worldperf5x.test.ts",
       "packages/engine-core/tests/project/worldpostfx.test.ts",
@@ -221,7 +225,9 @@
     "packages/engine-core/tests/project/surfacepalette.test.ts": 23,
     "packages/engine-core/tests/project/temporalMotion.test.ts": 5,
     "packages/engine-core/tests/project/workspace/workspace.test.ts": 50,
-    "packages/engine-core/tests/project/worldcontextrestore.test.ts": 70,
+    "packages/engine-core/tests/project/worldcontextrestore.test.ts": 85,
+    "packages/engine-core/tests/project/worldcontextrestoreatmo.test.ts": 85,
+    "packages/engine-core/tests/project/worldcontextrestoreidle.test.ts": 85,
     "packages/engine-core/tests/project/worldlookibl.test.ts": 86,
     "packages/engine-core/tests/project/worldpostfx.test.ts": 31,
     "packages/engine-core/tests/project/worldtexturerestore.test.ts": 19,

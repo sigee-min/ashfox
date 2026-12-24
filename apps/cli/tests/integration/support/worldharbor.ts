@@ -45,7 +45,7 @@ const grade = (png: Buffer, [left, right, top, bottom] = [0.1, 0.9, 0.6, 1], oth
   };
 };
 
-/** The public harbor in one browser session: the day, the night, a shelter in rain, a person. */
+/** One session of the public harbor. Owed after the lantern repair: lamps on wet ground. */
 export const testWorldHarbor = async (): Promise<void> => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-harbor-'));
   process.once('exit', () => fs.rmSync(temp, { recursive: true, force: true }));
