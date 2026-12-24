@@ -4,7 +4,8 @@
  * Guarantees: the same signed-coordinate ground as inside; beyond the node grid the grid goes on,
  * so the sea contour of a border line is the same from both sides, and ground below sea level is
  * ocean. A stream that ends on the grid edge runs on downhill node by node, its level never
- * rising, until the sea or the reach. Samples every `stride` blocks.
+ * rising, until the sea or the reach; the seed chooses among equally low nodes, so that flat ground
+ * gives no straight channel. Samples every `stride` blocks.
  */
 import { sampleBaseTicks } from './catchment';
 import { floorDiv, hashCoords } from './coords';
@@ -83,11 +84,14 @@ const riversBeyond = (terrain: NormalizedTerrain, s: CatchmentSummary, reach: nu
     // Every step leads one node further out, so a river ends.
     while (outside(s, gx, gz) * S <= reach) {
       const out = outside(s, gx, gz) + 1;
-      let best: readonly [number, number, number] | undefined;
+      let best: readonly [number, number, number, number] | undefined;
       for (const [dx, dz] of AROUND) {
         if (outside(s, gx + dx, gz + dz) !== out) continue;
         const height = raw(gx + dx, gz + dz);
-        if (!best || height < best[2]) best = [gx + dx, gz + dz, height];
+        const draw = hashCoords(s.seed, gx + dx, gz + dz, 3);
+        if (!best || height < best[2] || (height === best[2] && draw < best[3])) {
+          best = [gx + dx, gz + dz, height, draw];
+        }
       }
       [gx, gz] = [best![0], best![1]];
       level = Math.max(terrain.seaLevelTicks, Math.min(level, best![2]));
