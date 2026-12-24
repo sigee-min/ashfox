@@ -1,0 +1,199 @@
+import assert from 'node:assert/strict';
+import { cpSync, mkdtempSync, readFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
+import { verifyGeneration } from '../../../asset-build/src/bundle/regional/verify';
+import { createWorldGate } from '../../../asset-build/src/bundle/regional/gate';
+import * as spec from '../../../library/sdk/spec/regionalIndex';
+import * as regional from '../../src/compiler/world/regional';
+import { normalizeTerrain } from '../../src/compiler/world/regions';
+import { sampleBaseTicks } from '../../src/compiler/world/regions/catchment';
+import { encodeGlbContainer, parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
+import { checkRegionalGround } from '../../src/export/targets/gltf/world/regional/check';
+import { exteriorOf } from '../../src/export/targets/gltf/world/regional/exterior';
+import * as delivery from '../../src/export/targets/gltf/world/regional';
+import { decodePrimitive, parseGlb } from '../support/glb';
+import { registerTest } from '../support/pending';
+import { poolOf, NEAR, deliveryWorld, ready } from '../support/regionaldelivery';
+
+/** Each hard limit of a finished regional world refuses bytes that pass it by (#3720). */
+type Edit = (bytes: Buffer) => Uint8Array;
+const inGlb = (edit: (gltf: any, ground: any) => void): Edit => {
+  return (bytes) => {
+    const { gltf, binChunk } = parseGlbContainer<any>(bytes)!;
+    edit(gltf, gltf.meshes[0].primitives[0]);
+    return encodeGlbContainer(gltf, binChunk!);
+  };
+};
+const heights = (by: (at: number) => number): Edit => {
+  return (bytes) => {
+    const next = Buffer.from(bytes);
+    for (let at = 0; at < next.length / 2; at += 1) {
+      next.writeInt16LE(next.readInt16LE(at * 2) + by(at), at * 2);
+    }
+    return next;
+  };
+};
+const named = (bytes: Uint8Array) => ({
+  bytes: bytes.length,
+  sha256: `sha256:${createHash('sha256').update(bytes).digest('hex')}`,
+});
+/** One section of a tile, or a whole model file, changed and named again in the index. */
+const tamper = (directory: string, path: string, section: string, edit: Edit): void => {
+  const index = join(directory, spec.REGIONAL_INDEX_FILE);
+  const lines = readFileSync(index, 'utf8').split('\n');
+  const at = lines.findIndex((line) => line.includes(`"${path}"`));
+  const record = JSON.parse(lines[at]!);
+  let next = readFileSync(join(directory, path));
+  if (record.sections) {
+    let offset = 0;
+    const parts = Object.entries<spec.RegionalRange>(record.sections).map(([name, range]) => {
+      const old = next.subarray(range.offset, range.offset + range.length);
+      const part = name === section ? edit(old) : old;
+      const { bytes: length, sha256 } = named(part);
+      record.sections[name] = { offset, length, sha256 };
+      offset += length;
+      return part;
+    });
+    next = Buffer.concat(parts);
+    Object.assign(record.pack, named(next));
+  } else {
+    next = Buffer.from(edit(next));
+    const files = record.archetypes.flatMap((a: spec.RegionalArchetype) => a.files);
+    for (const file of files) if (file.path === path) Object.assign(file, named(next));
+  }
+  lines[at] = JSON.stringify(record);
+  writeFileSync(join(directory, path), next);
+  writeFileSync(index, lines.join('\n'));
+};
+/** Each hard limit of a finished world refuses bytes that pass it by. */
+const limits = async (published: string, root: string): Promise<void> => {
+  const read = readFileSync(join(published, spec.REGIONAL_INDEX_FILE), 'utf8');
+  const { header } = spec.readRegionalIndex(read);
+  const model = header.archetypes.find(({ id }) => id === 'kit.post')!.files[0]!.path;
+  const tile = 'tiles/0_0_0.pack';
+  const rows: readonly (readonly [RegExp, string, string, Edit])[] = [
+    [
+      /wall|level faces|without a top/,
+      tile,
+      'mesh',
+      inGlb((g, p) => {
+        g.accessors[p.indices].count -= 6;
+      }),
+    ],
+    [
+      /turned away/,
+      tile,
+      'mesh',
+      inGlb((g, p) => (g.accessors[p.attributes.NORMAL].componentType += 1)),
+    ],
+    [/one ground and one water/, tile, 'mesh', inGlb((g, p) => g.meshes[0].primitives.push(p))],
+    [
+      /262144 vertices/,
+      tile,
+      'mesh',
+      inGlb((g, p) => (g.accessors[p.attributes.POSITION].count = 262145)),
+    ],
+    [
+      /float32/,
+      tile,
+      'mesh',
+      inGlb((g, p) => (g.accessors[p.attributes.POSITION].componentType = 5126)),
+    ],
+    [/not quantized/, tile, 'mesh', inGlb((g) => (g.extensionsUsed = []))],
+    [/not meshopt/, tile, 'mesh', inGlb((g) => (g.extensionsUsed = ['KHR_mesh_quantization']))],
+    [/spike/, tile, 'height', heights((at) => (at === 0 ? 1000 : 0))],
+    [/feet stand off/, tile, 'height', heights(() => 1)],
+    [/over 2097152 bytes/, tile, 'nav', (b) => Buffer.concat([b, Buffer.alloc(2 ** 21)])],
+    [/draws \d+ times/, model, '', inGlb((g, p) => (g.meshes[0].primitives = Array(17).fill(p)))],
+  ];
+  const changed = (path: string, section: string, edit: Edit): string => {
+    const copy = mkdtempSync(join(root, 'limit-'));
+    cpSync(published, copy, { recursive: true });
+    tamper(copy, path, section, edit);
+    return copy;
+  };
+  const nameOf = (directory: string) =>
+    named(readFileSync(join(directory, spec.REGIONAL_INDEX_FILE))).sha256.slice('sha256:'.length);
+  for (const [message, path, section, edit] of rows) {
+    const copy = changed(path, section, edit);
+    const refused = { code: 'quality.gate', message };
+    await assert.rejects(
+      verifyGeneration(copy, { generation: nameOf(copy) }),
+      refused,
+      `${message}`,
+    );
+  }
+  // A tile and its line changed together pass every digest and every limit, but not the name.
+  const unfit = changed(tile, 'nav', (bytes) => Buffer.alloc(bytes.length));
+  await assert.rejects(
+    verifyGeneration(unfit, { generation: nameOf(published) }),
+    /not the one its generation names/,
+  );
+  await verifyGeneration(unfit, { generation: nameOf(unfit) });
+};
+/**
+ * A ring tile beyond the border at level 9, the first where half a tile is more half blocks than
+ * int16 holds: it passes the gate, and every column is drawn on ground the ring read for it.
+ */
+const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext): void => {
+  const terrain = normalizeTerrain(plan.terrain);
+  const [side, cell, bm] = [terrain.tileBlocks, 2 ** 9, terrain.blockMeters];
+  const ring = exteriorOf(plan, context, 2 * side * cell);
+  const { glb } = delivery.runRegionalJob(ring.jobOf(9, 1, 1), context);
+  const header = { archetypes: [] } as unknown as spec.RegionalHeader;
+  const tile = { pack: { path: 'wide' }, sections: { mesh: { offset: 0, length: glb.length } } };
+  createWorldGate(header, () => glb)(tile as unknown as spec.RegionalTileRecord, glb, false);
+  const closed = checkRegionalGround({ mesh: glb, side, cell });
+  assert.ok('floor' in closed, JSON.stringify(closed));
+  const { doc, bin } = parseGlb(glb);
+  const { positions, indices } = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
+  const tops = new Map<string, number>();
+  for (let at = 0; at < indices.length; at += 6) {
+    const face = [0, 1, 2].map((axis) =>
+      [...indices.subarray(at, at + 6)].map((corner) => positions[corner * 3 + axis]!),
+    );
+    const [low, high] = [face.map((v) => Math.min(...v)), face.map((v) => Math.max(...v))];
+    if (low[1] !== high[1]) continue;
+    for (let x = low[0]! / bm; x < high[0]! / bm; x += cell) {
+      for (let z = low[2]! / bm; z < high[2]! / bm; z += cell) {
+        tops.set(`${x},${z}`, Math.max(tops.get(`${x},${z}`) ?? -Infinity, (low[1]! * 2) / bm));
+      }
+    }
+  }
+  assert.equal(tops.size, side * side, 'a column without its ground');
+  const sea = terrain.seaLevelTicks;
+  for (const [key, y] of tops) {
+    const [u, v] = key.split(',').map(Number) as [number, number];
+    // Four reads to a column, half a column apart, each in the middle of its step.
+    const reads = [1, 3].flatMap((i) =>
+      [1, 3].map((j) => {
+        const [x, z] = [u + (i * cell) / 4, v + (j * cell) / 4];
+        return sampleBaseTicks(x, z, plan.seed, terrain, [], cell);
+      }),
+    );
+    const read = reads.some((b) => [b, Math.min(b, sea - 1), Math.max(b, sea)].includes(y));
+    assert.ok(read, `other ground at ${key}: ${y} of ${reads}`);
+  }
+};
+
+const run = async (): Promise<void> => {
+  await ready();
+  const { plan, world } = deliveryWorld(NEAR);
+  const root = mkdtempSync(join(tmpdir(), 'ashfox-gate-'));
+  try {
+    let context: delivery.RegionalContext | undefined;
+    const counted = (given: delivery.RegionalContext) => poolOf(Infinity)((context = given));
+    const published = delivery.writeRegional({ ...world, poolOf: counted });
+    const first = await publishRegional(root, published);
+    await limits(first.directory, root);
+    wideTile(plan, context!);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+};
+
+registerTest(run());
