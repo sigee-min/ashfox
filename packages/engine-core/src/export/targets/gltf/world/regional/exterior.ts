@@ -4,11 +4,9 @@
  *
  * Owner: regional delivery.
  * Guarantees:
- * - The roots reach beyond the authored bounds by the smaller of two distances, so clear air has
- *   a bound too. The haze length of the world's look, one over its `fog_density`, holds in air
- *   thicker than 0.000136 per metre. In thinner and in clear air the other holds: about 7,330 m
- *   at one-metre blocks, from where on the highest supported view sees the end less than a degree
- *   under the horizon.
+ * - The roots reach at least the haze length of the world's look beyond the authored bounds: one
+ *   over its `fog_density`, past which its clear air shows little of the ground. A look without
+ *   haze is refused, as no distance would hide the edge.
  * - Every tile above an end of the tree has all four children, so the roots are covered once.
  * - A tile is as coarse as half its side of distance to the bounds allows, so every tile that
  *   touches them from outside is finest. A finest ring tile is built as any finest tile, from its
@@ -27,10 +25,6 @@ import {
 } from '../../../../../compiler/world/regions';
 import { sliceOf, type TileSlice } from './leafInput';
 import type { RegionalContext, RegionalJob } from './types';
-
-/** The highest supported view in blocks, and the angle under the horizon of #3721. */
-const VIEW_BLOCKS = 128;
-const EDGE_RADIANS = Math.PI / 180;
 
 /** Whether the tile `(level, x, z)` covers a finest tile of the authored bounds. */
 export const inBounds = (bounds: TileRange, level: number, x: number, z: number): boolean => {
@@ -56,11 +50,15 @@ const seenFrom = (plan: RegionalPlan, column: number): RegionalPlan => ({
 });
 
 export const exteriorOf = (plan: RegionalPlan, context: RegionalContext, fogDensity: number) => {
+  if (!(fogDensity > 0)) {
+    throw new Error(
+      'Regional world: fog_density must be above 0 to say how far the ground goes on',
+    );
+  }
   const terrain = normalizeTerrain(plan.terrain);
   const { minTx, minTz, maxTx, maxTz, tileBlocks } = terrain;
-  const sight = (VIEW_BLOCKS * terrain.blockMeters) / Math.tan(EDGE_RADIANS);
-  const reach = Math.min(1 / fogDensity, sight);
-  const needed = Math.max(-minTx, maxTx, -minTz, maxTz) + reach / REGION_TILE_METERS;
+  const haze = 1 / (fogDensity * REGION_TILE_METERS);
+  const needed = Math.max(-minTx, maxTx, -minTz, maxTz) + haze;
   // Four roots around the centre, each the least power of two that reaches far enough.
   const rootLevel = Math.ceil(Math.log2(needed));
   const roots: readonly (readonly [number, number])[] = [
@@ -87,8 +85,9 @@ export const exteriorOf = (plan: RegionalPlan, context: RegionalContext, fogDens
   const slice = (tx: number, tz: number, level = 0): TileSlice => {
     const stride = level ? 2 ** (level - 1) : 1;
     const span = tileBlocks * stride;
-    const ground = sample(tx * span, tz * span, stride, plan.ground.shoreBlocks);
-    const seen = level ? seenFrom(plan, 2 ** level) : plan;
+    const column = 2 ** level;
+    const ground = sample(tx * span, tz * span, stride, plan.ground.shoreBlocks, column);
+    const seen = level ? seenFrom(plan, column) : plan;
     return { ...sliceOf(exteriorTile(seen, ground), context), bare: true };
   };
   /** The job of a coarse ring tile, from its four quarters. */
