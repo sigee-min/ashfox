@@ -882,7 +882,6 @@ class RegionalWorld {
       disposeRegionalMaterial(material);
     }
     this.textures.dispose();
-    this.lighting.dispose();
     this.weather.dispose();
     const hooks = sceneData.__ashfoxBeforeRender;
     const at = hooks?.indexOf(this.beforeRender) ?? -1;
@@ -893,6 +892,8 @@ class RegionalWorld {
     this.dynamicEntities.clear();
     this.atmosphere?.dispose();
     this.atmosphere = undefined;
+    // After the atmosphere: it compiles the sky it keeps against the lights the frames had.
+    this.lighting.dispose();
     for (const clone of this.floraClones.values()) clone.dispose();
     releaseFloraDepthMaterials(this.clock);
     this.root.removeFromParent();
