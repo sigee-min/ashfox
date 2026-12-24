@@ -186,8 +186,6 @@ output identities, and migration from existing JSON workspaces.
 | `ASHFOX_AUDIT_MAX_GROUND_LUMINANCE_SPREAD` | `audit.maxGroundLuminanceSpread` | `number in [1, 5]` |
 | `ASHFOX_AUDIT_MAX_TILE_NOISE_RATE` | `audit.maxTileNoiseRate` | `number in [0, 1]` |
 | `ASHFOX_WORLD_FLORA_DENSITY` | `world.floraDensity` | `number in [0, 2]` |
-| `ASHFOX_WORLD_AO_STRENGTH` | `world.aoStrength` | `number in [0, 1]` |
-| `ASHFOX_WORLD_TERRAIN_TILE_PX` | `world.terrainTilePx` | `16 \| 32 \| 64 \| 128 \| 256` |
 
 Both endpoints of each numeric range are inclusive.
 

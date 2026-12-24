@@ -30,12 +30,12 @@ let lastAtlas:
     }
   | undefined;
 
-const atlasMemoKey = (settings?: AshfoxSettingsOverride): string => {
-  const { blocks, world } = resolveSettings(settings);
+const atlasMemoKey = (settings?: AshfoxSettingsOverride, tilePx?: number): string => {
+  const { blocks } = resolveSettings(settings);
   const normalStrength = blocks.normalStrength / DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength;
   const descs = records.map(resolveSurfaceDescriptor);
   function* chunks(): IterableIterator<string> {
-    yield `${world.terrainTilePx}|${normalStrength}|${blocks.noiseStrength}|${blocks.groundContrastMax}|${blocks.maxColors}|${records.length}\n`;
+    yield `${tilePx}|${normalStrength}|${blocks.noiseStrength}|${blocks.groundContrastMax}|${blocks.maxColors}|${records.length}\n`;
     for (let i = 0; i < records.length; i += 1) {
       const r = records[i]!;
       const d = descs[i]!;
@@ -53,10 +53,10 @@ const cloneAtlas = (atlas: NonNullable<typeof lastAtlas>): TerrainPbrAtlas => ({
   normalPng: { bytes: atlas.normal.slice(), ownership: 'disposable' },
 });
 
-export const testAtlas = (settings?: AshfoxSettingsOverride): TerrainPbrAtlas => {
-  const key = atlasMemoKey(settings);
+export const testAtlas = (settings?: AshfoxSettingsOverride, tilePx?: number): TerrainPbrAtlas => {
+  const key = atlasMemoKey(settings, tilePx);
   if (lastAtlas && lastAtlas.key === key) return cloneAtlas(lastAtlas);
-  const atlas = packSurfaceAtlas(records, settings);
+  const atlas = packSurfaceAtlas(records, settings, tilePx);
   lastAtlas = {
     key,
     baseColor: atlas.baseColorPng.bytes,

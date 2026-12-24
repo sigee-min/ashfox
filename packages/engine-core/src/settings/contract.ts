@@ -32,8 +32,6 @@ export interface AshfoxAuditSettings {
 
 export interface AshfoxWorldSettings {
   readonly floraDensity: number;
-  readonly aoStrength: number;
-  readonly terrainTilePx: TerrainTilePx;
 }
 
 export interface AshfoxSettings {
@@ -98,7 +96,5 @@ export const DEFAULT_ASHFOX_SETTINGS: AshfoxSettings = deepFreeze({
   },
   world: {
     floraDensity: 1.0,
-    aoStrength: 0.65,
-    terrainTilePx: 512,
   },
 });
