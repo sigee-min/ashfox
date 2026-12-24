@@ -561,15 +561,12 @@ class RegionalWorld {
     return this.stats();
   }
 
-  /** Follows the eye with the interiors, over the finest tiles that are shown. */
+  /** Follows the eye with the interiors; of the shown tiles exactly one has each placement. */
   private furnish(): void {
-    const ground = this.stream
-      .shown()
-      .filter(({ level }) => level === 0)
-      .map((tile) => {
-        const data = this.stream.mountedOf(regionalTileKey(0, tile.x, tile.z))!;
-        return { tile, placements: data.placements };
-      });
+    const ground = this.stream.shown().map((tile) => {
+      const key = regionalTileKey(tile.level, tile.x, tile.z);
+      return { tile, placements: this.stream.mountedOf(key)!.placements };
+    });
     this.interiors.update(ground, this.eyePoint, this.events);
   }
 

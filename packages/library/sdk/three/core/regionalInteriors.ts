@@ -21,7 +21,7 @@ import {
   type RegionalFurnished,
 } from './regionalTypes';
 
-/** The finest tiles that are shown, with what is placed on them. */
+/** The shown tiles, with the placements each has. */
 export type RegionalGround = readonly {
   readonly tile: RegionalTileRecord;
   readonly placements: readonly RegionalPlacement[];
