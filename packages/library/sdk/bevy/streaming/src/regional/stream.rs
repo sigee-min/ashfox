@@ -284,18 +284,32 @@ impl RegionalStream {
         }
     }
 
+    /// A tile whose last load failed and that is not in memory.
+    fn has_failed(&self, key: TileKey) -> bool {
+        let node = self.nodes.get(&key);
+        node.is_some_and(|n| n.failures > 0 && !matches!(n.phase, Phase::Uploaded { .. }))
+    }
+
     /// The wanted tiles as they take memory. Those that coarsen come first, as they free it; then
     /// the children of one tile stay together, so a tight budget completes one swap after another
-    /// instead of holding parts of many. True where a tile refines what is on screen.
+    /// instead of holding parts of many. Children of which one failed cannot swap and come last,
+    /// so they give their room up. True where a tile refines what is on screen.
     fn upload_order(&self) -> Vec<(bool, TileKey)> {
         let parent = |key| self.ancestor(key, |_| true);
         let mut nearest = HashMap::new();
+        let mut blocked = HashSet::new();
         for (at, &key) in self.wanted.iter().enumerate() {
             nearest.entry(parent(key)).or_insert(at);
+            if self.has_failed(key) {
+                blocked.insert(parent(key));
+            }
         }
         let on_screen = |key| self.ancestor(key, |up| self.shown.contains(&up)).is_some();
         let mut order: Vec<_> = self.wanted.iter().map(|&k| (on_screen(k), k)).collect();
-        order.sort_by_key(|&(refines, key)| (refines, nearest[&parent(key)]));
+        order.sort_by_key(|&(refines, key)| {
+            let set = parent(key);
+            (refines, blocked.contains(&set), nearest[&set])
+        });
         order
     }
 
@@ -466,15 +480,11 @@ impl RegionalStream {
     /// What the stream holds.
     pub fn stats(&self) -> RegionalStreamStats {
         let ready = |n: &&Node| matches!(n.phase, Phase::Uploaded { ready: true, .. });
-        let failed = |key: &&TileKey| {
-            let node = self.nodes.get(key);
-            node.is_some_and(|n| n.failures > 0 && !matches!(n.phase, Phase::Uploaded { .. }))
-        };
         RegionalStreamStats {
             shown: self.shown.len(),
             ready: self.nodes.values().filter(ready).count(),
             loading: self.loading,
-            failed: self.wanted.iter().filter(failed).count(),
+            failed: self.wanted.iter().filter(|&&k| self.has_failed(k)).count(),
             last_error: self.last_error.clone(),
             request_bytes: self.in_bytes,
             resident_bytes: self.resident,

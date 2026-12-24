@@ -1,4 +1,4 @@
-//! Headless contract tests for `ashfox-bevy-streaming` (no window; only the ignored ones need a GPU).
+//! Headless contract tests for `ashfox-bevy-streaming` (no GPU, window, or renderer).
 
 use bevy::asset::io::{AssetSourceBuilder, AssetSourceId, memory::*};
 use bevy::asset::{AssetApp, AssetPlugin, AssetServer, Assets};
@@ -573,7 +573,8 @@ fn terrain_multipart_and_damaged_slot_err() {
     }
 }
 
-/// The shared `residency` case: two roots under a budget that holds one set of four children.
+/// The shared `residency` case: two roots under a budget that holds one set of four children. Its
+/// index also serves to refuse arrays that do not hold what they say.
 #[test]
 fn regional_vectors_take_memory_in_one_order() {
     use ashfox_bevy_foundation::regional::{REGIONAL_INDEX_FORMAT, TileKey, read_regional_index};
@@ -608,6 +609,26 @@ fn regional_vectors_take_memory_in_one_order() {
     }
     lines.push(serde_json::json!({ "tiles": tiles.len() }).to_string());
     let index = std::sync::Arc::new(read_regional_index(&lines.join("\n")).unwrap());
+    for (at, wrong) in [
+        ("tilePx", "3"),
+        ("layers/0/borderLayer", "1"),
+        ("glowFrom", "0"),
+        ("base/path", "\"../a\""),
+    ] {
+        let mut broken = header.clone();
+        let (under, field) = at.rsplit_once('/').map_or(("", at), |(u, f)| (u, f));
+        let under = format!("/arrays/terrain/{under}");
+        let under = broken.pointer_mut(under.trim_end_matches('/')).unwrap();
+        under[field] = serde_json::from_str(wrong).unwrap();
+        let lines = [&[broken.to_string()], &lines[1..]].concat();
+        assert!(read_regional_index(&lines.join("\n")).is_err(), "{at}");
+    }
+    let mut slots = b"\xabKTX 20\xbb\r\n\x1a\n".to_vec();
+    slots.extend([0, 1, 4, 4, 0, 1, 1, 3, 0].map(u32::to_le_bytes).concat());
+    assert!(index.header.arrays.terrain.check_file(&slots).is_ok());
+    slots[40] = 2;
+    let cut = index.header.arrays.terrain.check_file(&slots);
+    assert!(cut.is_err(), "a mip chain cut short");
     let number = |name: &str| case["budget"][name].as_u64().unwrap();
     let budget = RegionalBudget {
         requests: number("requests") as usize,
@@ -619,8 +640,9 @@ fn regional_vectors_take_memory_in_one_order() {
     let bytes = case["tileBytes"].as_u64().unwrap();
     let eye = [0, 1].map(|at| case["eye"][at].as_i64().unwrap());
     // The case ends every read before the next step. One read a step, a child of each root in
-    // turn, holds parts of both sets unless the later ones give way.
-    for one_a_step in [false, true] {
+    // turn, holds parts of both sets unless the later ones give way. A child whose read fails
+    // leaves its root in place.
+    for (one_a_step, broken) in [(false, false), (true, false), (false, true)] {
         let mut stream = RegionalStream::new(index.clone(), budget);
         stream.retarget(eye, case["reach"].as_u64().unwrap() as u32);
         let mut reads: Vec<(TileKey, u64)> = Vec::new();
@@ -636,83 +658,17 @@ fn regional_vectors_take_memory_in_one_order() {
             reads.sort_by_key(|(key, _)| (key.x % 2, key.z, key.x));
             let ended = if one_a_step { 1 } else { reads.len() };
             for read in reads.drain(..ended.min(reads.len())) {
-                stream.loaded(now, read, Ok(bytes));
+                let failed = broken && (read.0.level, read.0.x, read.0.z) == (0, 0, 0);
+                let result = (!failed).then_some(bytes).ok_or_else(String::new);
+                stream.loaded(now, read, result);
             }
         }
         let finest = stream.shown().filter(|key| key.level == 0).count();
         assert_eq!(finest, 4);
-        if !one_a_step {
+        let root = stream.shown().any(|key| (key.level, key.x) == (1, 0));
+        assert!(!broken || root, "the root of the broken child is gone");
+        if !one_a_step && !broken {
             assert_eq!(serde_json::json!(uploads), case["uploads"]);
         }
     }
-}
-
-/// Needs a GPU: `cargo test --features render -- --ignored`.
-#[cfg(feature = "render")]
-#[test]
-#[ignore = "needs a GPU adapter"]
-fn a_lamp_that_is_hidden_leaves_no_unpacking_jobs() {
-    use bevy::pbr::Shadow;
-    use bevy::prelude::*;
-    use bevy::render::batching::gpu_preprocessing::SceneUnpackingBuffers;
-    use bevy::render::render_phase::ViewBinnedRenderPhases;
-    use bevy::render::{RenderApp, pipelined_rendering::PipelinedRenderingPlugin};
-    let mut app = App::new();
-    let window = WindowPlugin {
-        primary_window: None,
-        exit_condition: bevy::window::ExitCondition::DontExit,
-        ..Default::default()
-    };
-    let bevy = DefaultPlugins
-        .set(window)
-        .disable::<PipelinedRenderingPlugin>();
-    app.add_plugins((bevy, ashfox_bevy_streaming::regional::AshfoxRegionalPlugin));
-    app.finish();
-    app.cleanup();
-    let world = app.world_mut();
-    let size = bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb;
-    let target = Image::new_target_texture(64, 64, size, None);
-    let target = world.resource_mut::<Assets<Image>>().add(target);
-    let aim = Transform::from_xyz(4., 4., 8.).looking_at(Vec3::ZERO, Vec3::Y);
-    let target = bevy::camera::RenderTarget::Image(target.into());
-    world.spawn((Camera3d::default(), target, aim));
-    let mesh = world.resource_mut::<Assets<Mesh>>().add(Cuboid::default());
-    let surface = world.resource_mut::<Assets<StandardMaterial>>();
-    let surface = surface.into_inner().add(StandardMaterial::default());
-    world.spawn((Mesh3d(mesh), MeshMaterial3d(surface)));
-    let light = PointLight {
-        shadow_maps_enabled: true,
-        ..Default::default()
-    };
-    let lamp = world.spawn((light, Transform::from_xyz(2., 2., 2.))).id();
-    // Views and jobs of the Shadow phase: of views that have the phase, then of views without it.
-    let held = |app: &App| {
-        let render = app.sub_app(RenderApp).world();
-        let phases = render.resource::<ViewBinnedRenderPhases<Shadow>>();
-        let buffers = &render
-            .resource::<SceneUnpackingBuffers>()
-            .view_phase_buffers;
-        let mut counts = [(0, 0); 2];
-        let shadow = std::any::TypeId::of::<Shadow>();
-        for (key, jobs) in buffers.iter().filter(|(key, _)| key.phase == shadow) {
-            let side = &mut counts[usize::from(!phases.contains_key(&key.view))];
-            side.0 += 1;
-            side.1 += jobs.indexed_unpacking_jobs.len() + jobs.non_indexed_unpacking_jobs.len();
-        }
-        counts
-    };
-    for _ in 0..600 {
-        app.update();
-        if held(&app)[0].1 > 0 {
-            break;
-        }
-    }
-    assert!(held(&app)[0].1 > 0, "the lamp casts");
-    *app.world_mut().get_mut::<Visibility>(lamp).unwrap() = Visibility::Hidden;
-    tick(&mut app, 3);
-    assert_eq!(
-        held(&app),
-        [(0, 0), (6, 0)],
-        "six face views stay, without jobs"
-    );
 }

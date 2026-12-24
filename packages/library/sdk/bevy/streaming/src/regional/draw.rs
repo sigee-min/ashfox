@@ -73,8 +73,7 @@ pub(crate) fn with_picture(
 /// buffers of later frames, which draws wrong meshes.
 ///
 /// To delete it when Bevy is raised: see whether `write_binned_instance_buffers` then clears the
-/// jobs of a view without the phase, or whether light views go with their extracted light. If so,
-/// `a_lamp_that_is_hidden_leaves_no_unpacking_jobs` passes without this system.
+/// jobs of a view without the phase, or whether light views go with their extracted light.
 fn drop_ownerless_shadow_jobs(
     phases: Res<ViewBinnedRenderPhases<Shadow>>,
     mut buffers: ResMut<SceneUnpackingBuffers>,

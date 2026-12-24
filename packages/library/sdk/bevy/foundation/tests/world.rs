@@ -401,16 +401,14 @@ fn regional_vectors_select_and_walk_alike() {
     let pair = |v: &Value| from_value::<[i64; 2]>(v.clone()).unwrap();
     let number = |v: &Value| v.as_f64().unwrap();
     let (set, header) = (&vectors["selection"], &vectors["selection"]["header"]);
-    let roots: Vec<[i32; 2]> = from_value(header["roots"].clone()).unwrap();
-    let [tile_blocks, root_level] = ["tileBlocks", "rootLevel"].map(|k| number(&header[k]) as u32);
     let start = RegionalRoots {
-        tile_blocks,
-        root_level,
-        roots: &roots,
+        tile_blocks: number(&header["tileBlocks"]) as u32,
+        root_level: number(&header["rootLevel"]) as u32,
+        roots: &from_value::<Vec<[i32; 2]>>(header["roots"].clone()).unwrap(),
     };
     let node = |key: TileKey| {
-        let named = |t: &Value| t["key"] == key.to_string();
-        let tile = list(&set["tiles"]).into_iter().find(named)?;
+        let tiles = list(&set["tiles"]);
+        let tile = tiles.iter().find(|t| t["key"] == key.to_string())?;
         let [children, error] = ["children", "errorTicks"].map(|k| number(&tile[k]));
         Some((children as u8, error as u32))
     };
@@ -429,18 +427,19 @@ fn regional_vectors_select_and_walk_alike() {
             if world.is_some_and(|[x0, z0, x1, z1]| x < x0 || z < z0 || x >= x1 || z >= z1) {
                 return Some(None);
             }
-            let row = rows.get((z - oz) as usize).map(String::as_bytes);
-            let mark = row.and_then(|row| row.get((x - ox) as usize));
-            let tick = |&m: &u8| char::from(m).to_digit(10).map(|d| d as i32);
-            (mark != Some(&b' ')).then(|| mark.and_then(tick))
+            let row = rows.get((z - oz) as usize);
+            match row.and_then(|row| row.chars().nth((x - ox) as usize)) {
+                Some(' ') => None,
+                mark => Some(mark.and_then(|m| m.to_digit(10)).map(|d| d as i32)),
+            }
         };
         let answer = if case.get("home").is_none() {
             let [from, to] = ["from", "to"].map(|k| pair(&case[k]));
             json!(find_regional_way(ground, from, to))
         } else {
             let home = pair(&case["home"]).map(|v| v as f64 + 0.5);
-            let [speed, dwell] = ["blocksPerSecond", "dwellSeconds"].map(|k| number(&actor[k]));
             let legs = plan_regional_walk(ground, actor["id"].as_str().unwrap(), home);
+            let [speed, dwell] = ["blocksPerSecond", "dwellSeconds"].map(|k| number(&actor[k]));
             let seconds = number(&case["milliseconds"]) / 1000.0;
             let pose = legs.and_then(|legs| regional_pose_at(&legs, speed, dwell, seconds));
             pose.map_or(Value::Null, |p| {
@@ -450,38 +449,4 @@ fn regional_vectors_select_and_walk_alike() {
         };
         assert_eq!(answer, case["expect"], "{}", case["name"]);
     }
-}
-
-#[test]
-fn regional_header_arrays_hold_what_they_say() {
-    use ashfox_bevy_foundation::regional::*;
-    let file = json!({ "path": "textures/a.ktx2", "bytes": 1, "sha256": "sha256:0" });
-    let layer = json!({ "wet": true, "snow": true, "triplanar": false, "variation": "none",
-        "surfaceClass": "stone", "borderLayer": -1, "connectClass": 0, "porosity": 0,
-        "puddleAffinity": 0, "reliefDepthM": 0 });
-    let array = json!({ "tilePx": 4, "uvScale": 1, "base": file, "mr": file, "normal": file,
-        "layers": [layer] });
-    let header = json!({ "format": REGIONAL_INDEX_FORMAT, "revision": "r", "seed": 1,
-        "blockMeters": 1, "floorTick": 0, "tileBlocks": 16, "rootLevel": 0, "roots": [],
-        "bounds": { "minTx": 0, "minTz": 0, "maxTx": 1, "maxTz": 1 }, "scene": file,
-        "arrays": { "terrain": array }, "archetypes": [], "flights": [] });
-    let read = |header: &Value| read_regional_index(&format!("{header}\n{{\"tiles\":0}}"));
-    let terrain = read(&header).unwrap().header.arrays.terrain;
-    for (at, wrong) in [
-        ("tilePx", json!(3)),
-        ("layers/0/borderLayer", json!(1)),
-        ("glowFrom", json!(0)),
-        ("base/path", json!("../a")),
-    ] {
-        let mut broken = header.clone();
-        let (under, field) = at.rsplit_once('/').map_or(("", at), |(u, f)| (u, f));
-        let under = format!("/arrays/terrain/{under}");
-        broken.pointer_mut(under.trim_end_matches('/')).unwrap()[field] = wrong;
-        assert!(read(&broken).is_err(), "{at}");
-    }
-    let mut bytes = b"\xabKTX 20\xbb\r\n\x1a\n".to_vec();
-    bytes.extend([0, 1, 4, 4, 0, 1, 1, 3, 0].map(u32::to_le_bytes).concat());
-    assert!(terrain.check_file(&bytes).is_ok());
-    bytes[40] = 2;
-    assert!(terrain.check_file(&bytes).is_err(), "a mip chain cut short");
 }
