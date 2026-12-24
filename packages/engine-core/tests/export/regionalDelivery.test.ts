@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +11,8 @@ import { ASUB_WIRE } from '../../../library/sdk/spec/worldWire';
 import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
 import { createRegionalInteriors } from '../../../library/sdk/three/core/regionalInteriors';
+import { createAshfoxRuntime } from '../../../library/sdk/three/adapters/v185';
+import { bindKtx2Reader } from '../../../library/sdk/three/core/regionalTextures';
 import { openRegionalSource } from '../../../library/sdk/three/core/regionalSource';
 import { createRegionalStream } from '../../../library/sdk/three/core/regionalStream';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
@@ -75,8 +78,12 @@ const built = delivery.structureArchetype(compiled('a/kiln.ashfox'));
 const { bounds: lit } = delivery.structureArchetype(compiled('a/beacon.ashfox'));
 assert.equal(lit.max[1] - lit.min[1], 2);
 const unread = encodeGlbContainer({}, new Uint8Array(0)).subarray(1);
-/** Publication does not read texture bytes, so none are encoded. */
-const encode = async ({ layers }: delivery.RegionalImage) => layers[0]!.slice(0, 8);
+/** No test reads a texel: the KTX2 header of the image, which a loader checks. */
+const encode = async ({ layers, width }: delivery.RegionalImage) => {
+  const head = [0x58544bab, 0xbb303220, 0x0a1a0a0d, 0, 0, width, width, 0, layers.length, 1];
+  const words = new Uint32Array([...head, Math.log2(width) + 1, 0]);
+  return Buffer.concat([Buffer.from(words.buffer), layers[0]!.slice(0, 8)]);
+};
 const kinds = { encode, archetypeOf: async () => ({ structure: built }) };
 /** The half metres a face covers on one axis. */
 const range = (face: number[][], axis: number): number[] => {
@@ -504,6 +511,38 @@ const workspace = async (root: string) => {
   unmoved('a cancelled build');
 };
 
+/** The public loader over the published files; only the GPU and its texture reader are faked. */
+const hosted = async (root: string): Promise<void> => {
+  const held = new Set<THREE.Texture | THREE.BufferGeometry>();
+  const hold = <T extends THREE.Texture | THREE.BufferGeometry>(thing: T): T => {
+    thing.addEventListener('dispose', () => held.delete(thing));
+    held.add(thing);
+    return thing;
+  };
+  const texture = (): THREE.CompressedTexture => hold(new THREE.CompressedTexture([], 4, 4));
+  bindKtx2Reader(() => ({ read: async () => texture(), dispose() {} }));
+  const renderer = { initTexture() {}, properties: { get: () => ({}) } } as object;
+  const scene = new THREE.Scene();
+  const load = (cancel?: AbortController) => {
+    const fetchFn = (async (url: string) => {
+      if (url.includes('tiles/')) cancel?.abort();
+      return new Response(readFileSync(join(root, url)));
+    }) as typeof fetch;
+    const runtime = createAshfoxRuntime({ scene, fetchFn });
+    const options = { renderer: renderer as THREE.WebGLRenderer, enableAtmosphere: false };
+    return runtime.loadWorld('current.json', { ...options, signal: cancel?.signal });
+  };
+  const world = await load();
+  for (const tile of world.root.children.filter((child) => child.name.startsWith('tile_')))
+    for (const mesh of tile.children) hold((mesh as THREE.Mesh).geometry);
+  assert.ok(held.size > 3, 'nothing to release');
+  world.dispose();
+  assert.equal(held.size, 0, 'a released tile or its world holds on');
+  await assert.rejects(load(new AbortController()), { name: 'AbortError' });
+  const left = [scene.children.length, scene.userData.__ashfoxBeforeRender.length, held.size];
+  assert.deepEqual(left, [0, 0, 0], 'a cancelled load leaves something behind');
+};
+
 const run = async (): Promise<void> => {
   await Promise.all([waitForMeshoptEncoder(), glbDecoderReady]);
   const { selection, movement } = vectors;
@@ -575,6 +614,7 @@ const run = async (): Promise<void> => {
     await assert.rejects(publishRegional(root, text), /"kit\.hall" has no exterior\.glb model/);
     check(first.directory, plan);
     await readBack(root);
+    await hosted(root);
     const fourWorkers = delivery.writeRegional({ ...world, poolOf: poolOf(Infinity) });
     const again = await publishRegional(root, fourWorkers);
     assert.equal(again.generation, first.generation, 'four workers wrote other bytes');
