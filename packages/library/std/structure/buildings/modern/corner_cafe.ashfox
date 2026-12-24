@@ -39,7 +39,7 @@ module corner_cafe {
         program = rooms.Shop;
         interior {
           dna { arch = modern; mood = minimal_bright; }
-          architecture { baseboard = trim; }
+          architecture { baseboard = trim; molding = none; }
           place counter { asset = f_counter; at = (3, 1, 5); facing = east; }
           place cakes { asset = f_display_case; at = (3, 1, 3); facing = east; against = wall; }
           scatter carafe { query = { all = [coffee_carafe]; }; on = counter; count = 1; }
@@ -69,7 +69,7 @@ module corner_cafe {
         wall = wall; floor = boards; ceiling = boards; frame = post;
         interior {
           dna { arch = modern; mood = minimal_bright; }
-          architecture { ceiling = open_truss; baseboard = trim; }
+          architecture { ceiling = open_truss; baseboard = trim; molding = none; }
           place sofa { asset = f_parlor_sofa; at = (3, 6, 3); facing = south; against = wall; }
           place bed { asset = f_double_bed; at = (8, 6, 6); facing = west; against = wall; }
           place press { asset = f_wardrobe; at = (6, 6, 7); facing = north; against = wall; }
