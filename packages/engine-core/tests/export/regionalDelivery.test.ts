@@ -651,7 +651,7 @@ const workspace = async (root: string) => {
   declare(false);
   const first = await build();
   const read = (path: string) => readFileSync(join(first.directory, path));
-  const { header } = spec.readRegionalIndex(read(spec.REGIONAL_INDEX_FILE).toString());
+  const { header, tiles } = spec.readRegionalIndex(read(spec.REGIONAL_INDEX_FILE).toString());
   for (const array of Object.values(header.arrays))
     for (const { path } of [array.base, array.mr, array.normal])
       spec.checkRegionalArrayFile(read(path), array, path);
@@ -660,6 +660,22 @@ const workspace = async (root: string) => {
     assert.ok(!('images' in doc) && !('textures' in doc), `${id} holds an image`);
   }
   assert.ok(header.arrays.archetype && header.archetypes.some((a) => a.maps?.length), 'maps');
+  // Every placed tree is drawn by an archetype that still has its leaves.
+  const kind = header.archetypes.findIndex(({ id }) => id === 'kit.tree');
+  const standing = [...tiles.values()]
+    .flatMap((tile) => (tile.level ? [] : placementsOf(first.directory, tile)))
+    .filter((placed) => placed.archetype === kind);
+  assert.equal(standing.length, 3, 'trees placed');
+  const tree = parseGlb(read(header.archetypes[kind]!.files[0]!.path)).doc;
+  const leaves = tree.materials!.findIndex(
+    (m) => m.name === 'world_leaf_block' && m.alphaMode === 'MASK',
+  );
+  const leafy = tree.nodes.some(({ mesh }) =>
+    tree.meshes[mesh ?? -1]?.primitives.some(
+      (part) => part.material === leaves && tree.accessors[part.indices!]!.count > 0,
+    ),
+  );
+  assert.ok(leaves >= 0 && leafy, 'a placed tree without leaves');
   const { generation, written, linked } = await build();
   assert.deepEqual([generation, written, linked], [first.generation, 0, 0], 'kept');
   const output = join(root, 'dist/worlds/w');
@@ -896,15 +912,18 @@ const renamed = (text: string): string => {
     /"[^"]*"|\b(w|k|ground|core|main|homes|lamps|gate|coast|bay|gravel|a|ink|grit|hall|post)\b/g;
   return text.replace(names, (match, name) => (name ? `${name}_x` : match));
 };
+/** The things a tile lists as standing on it. */
+const placementsOf = (directory: string, { pack, sections }: spec.RegionalTileRecord) => {
+  const { offset, length } = sections.placements ?? { offset: 0, length: 0 };
+  const listed = readFileSync(join(directory, pack.path)).subarray(offset, offset + length);
+  return JSON.parse(listed.toString() || '[]') as spec.RegionalPlacement[];
+};
 /** What every tile draws, without the names its objects carry. */
 const shapesOf = (directory: string) => {
   const text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8');
-  return [...spec.readRegionalIndex(text).tiles.values()].map(({ pack, sections }) => {
-    const bytes = readFileSync(join(directory, pack.path));
-    const { offset, length } = sections.placements ?? { offset: 0, length: 0 };
-    const listed = bytes.subarray(offset, offset + length).toString() || '[]';
-    const placed = JSON.parse(listed).map(({ id, ...at }: spec.RegionalPlacement) => at);
-    return [pack.path, sections.mesh?.sha256, sections.height?.sha256, placed];
+  return [...spec.readRegionalIndex(text).tiles.values()].map((tile) => {
+    const placed = placementsOf(directory, tile).map(({ id, ...at }) => at);
+    return [tile.pack.path, tile.sections.mesh?.sha256, tile.sections.height?.sha256, placed];
   });
 };
 
