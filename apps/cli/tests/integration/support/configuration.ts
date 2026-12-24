@@ -11,6 +11,7 @@ const view = (name: string, x: number) =>
   `preview ${name} { camera = perspective; at = (${x}m, 24m, 40m); target = (0m, 6m, 0m); size = (64, 48); }`;
 const WATER_WORLD = `ashfox 1
 world bay { import "std/world/terrain/landscapes" as lands; seed = 7; block = 1m;
+  eye_above = 32m; travel = (256m, 256m); projection_scale = 57;
   terrain ground { preset = lands.green_coast; size = (256m, 256m); }
   ${view('default', 30)}
   ${view('alt', -30)}

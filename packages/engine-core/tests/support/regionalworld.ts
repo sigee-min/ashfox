@@ -37,6 +37,7 @@ const source = (): Parameters<typeof openRegionalWorld>[0] => {
       export surface gravel { layer a { block = ground.GrassTopSurface; weight = 1; } }
       export structure hall = "./kiln.ashfox"; }`,
     'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 1m;
+      eye_above = 32m; travel = (192m, 192m); projection_scale = 424;
       terrain ground { preset = k.coast; size = (192m, 192m); }
       zone core { on = ground; scale = medium; density = 0.6; walk_width = 2; walk_surface = k.gravel; }
       path main { in = core; rank = local; }

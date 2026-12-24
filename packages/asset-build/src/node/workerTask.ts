@@ -1,6 +1,7 @@
 import { isMainThread } from 'node:worker_threads';
 import { waitForMeshoptEncoder } from '@ashfox/engine-core/exports/nonWorld';
 import { checkNonWorldSnapshot } from '../bundle/compileCore';
+import { runGroundTask, type GroundReply, type GroundTask } from '../bundle/regional/gate';
 import { BuildFailure } from '../bundle/contract';
 import { projectCheckReply } from './checkReply';
 import './nodeHash';
@@ -41,8 +42,9 @@ if (!isMainThread) {
 }
 
 export type { TargetExportSpec, TargetOutput };
-type WorkerTaskInput = EntryWorkerTaskInput | BuildWorldChunkInput | RegionalTileTask;
-type WorkerTaskResult = EntryWorkerTaskResult | BuildWorldChunkOutput | RegionalTileReply;
+type WorkerTaskInput = EntryWorkerTaskInput | BuildWorldChunkInput | RegionalTileTask | GroundTask;
+type WorkerTaskResult =
+  EntryWorkerTaskResult | BuildWorldChunkOutput | RegionalTileReply | GroundReply;
 
 const runCheckEntryTask = (
   task: Extract<NonWorldWorkerTaskInput, { readonly kind: 'check-entry' }>,
@@ -61,6 +63,7 @@ const TASK_HANDLERS: Record<
   'build-world': runBuildWorldTask,
   'build-world-chunk': runBuildWorldChunkTask,
   'build-regional-tile': runRegionalTileTask,
+  'check-regional-ground': runGroundTask,
   'build-world-npc-sidecar': runBuildWorldNpcSidecarTask,
   [modelBuild.kind]: modelBuild.run,
 };
@@ -82,6 +85,8 @@ function* replyByteViews(value: WorkerTaskResult): IterableIterator<Uint8Array> 
         yield chunk.navBinBytes;
         if (chunk.subBinBytes) yield chunk.subBinBytes;
       }
+      return;
+    case 'check-regional-ground':
       return;
     case 'build-regional-tile':
       // A built tile is kept by the walk, so it is copied.
