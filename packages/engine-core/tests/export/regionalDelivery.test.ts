@@ -233,7 +233,8 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
   assert.equal(within.length, (maxTx - minTx) * (maxTz - minTz), 'the bounds meet a parent');
   const reach = (2 ** header.rootLevel - maxTx) * header.tileBlocks * header.blockMeters;
   const scene = JSON.parse(readFileSync(join(directory, header.scene.path), 'utf8'));
-  assert.ok(reach >= 1 / scene.atmosphere.fogDensity, 'the edge stands too near');
+  const sight = (128 * header.blockMeters) / Math.tan(Math.PI / 180);
+  assert.ok(reach >= Math.min(1 / scene.atmosphere.fogDensity, sight), 'the edge stands too near');
   assert.ok(lowest < 0, 'no ground below zero');
   // Each hall has its cellar under its own ground, at a whole or a half block.
   for (const p of halls) {
@@ -482,6 +483,15 @@ const run = async (): Promise<void> => {
     const text = delivery.writeRegional({ ...world, archetypeOf: async () => ({ files }) });
     await assert.rejects(publishRegional(root, text), /"kit\.hall" has no exterior\.glb model/);
     check(first.directory, plan);
+    // Clear air goes on as far as the highest view shows it; thick haze ends the ground sooner.
+    for (const [level, fogDensity] of Object.entries({ 7: 0, 5: 0.001 })) {
+      const file = { ...scene.file, atmosphere: { ...scene.file.atmosphere, fogDensity } };
+      for await (const out of delivery.writeRegional({ ...world, scene: { ...scene, file } })) {
+        if (out.kind !== 'index') continue;
+        assert.equal(JSON.parse(`${Buffer.from(out.bytes)}`).rootLevel, +level, 'extent');
+        break;
+      }
+    }
     await readBack(root);
     const fourWorkers = delivery.writeRegional({ ...world, poolOf: poolOf(Infinity) });
     const again = await publishRegional(root, fourWorkers);

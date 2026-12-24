@@ -5,7 +5,8 @@
  * so the sea contour of a border line is the same from both sides, and ground below sea level is
  * ocean. A stream that ends on the grid edge runs on downhill node by node, its level never
  * rising, until the sea or the reach; the seed chooses among equally low nodes, so that flat ground
- * gives no straight channel. Samples every `stride` blocks.
+ * gives no straight channel. Samples every `stride` blocks. A sample coarser than a block is one of
+ * a quarter that is reduced by one step, so its ground has no noise finer than two columns of that.
  */
 import { sampleBaseTicks } from './catchment';
 import { floorDiv, hashCoords } from './coords';
@@ -168,7 +169,8 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
             floor: new Int32Array(open).fill(-0x3fffffff),
             ceil: new Int32Array(open).fill(0x3fffffff),
           };
-    const square = { minX: x0, minZ: z0, side, margin };
+    const column = stride > 1 ? 2 * stride : 1;
+    const square = { minX: x0, minZ: z0, side, margin, column };
     const padded = evalPadded(s, terrain, [], square, buffer, banks, contour);
     const cells = side * side;
     const [heights, waterLevelTicks] = [new Int32Array(cells), new Int32Array(cells)];

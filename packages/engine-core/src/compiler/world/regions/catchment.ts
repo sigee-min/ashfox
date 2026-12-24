@@ -25,18 +25,24 @@ const D4: readonly (readonly [number, number])[] = [
 ];
 const D8: readonly (readonly [number, number])[] = [...D4, [1, 1], [-1, 1], [1, -1], [-1, -1]];
 
-/** Pure point-evaluated base ground elevation in integer half-block ticks. */
+/**
+ * Pure point-evaluated base ground elevation in integer half-block ticks. Where the columns drawn
+ * stand `step` blocks apart, noise with a lattice finer than two steps is left out.
+ */
 export const sampleBaseTicks = (
   x: number,
   z: number,
   seed: number,
   terrain: NormalizedTerrain,
   edits: readonly RegionEdit[],
+  step = 1,
 ): number => {
   let h = terrain.baseElevationTicks;
   if (terrain.reliefTicks > 0) {
     const scale = terrain.blockMeters * NOISE_SCALE;
-    h += Math.round(fbm2d(x * scale, z * scale, seed, 3) * terrain.reliefTicks);
+    const shown = { maxFrequency: 1 / (2 * step * scale) };
+    const relief = fbm2d(x * scale, z * scale, seed, 3, undefined, undefined, shown);
+    h += Math.round(relief * terrain.reliefTicks);
   }
   for (const lf of terrain.landforms) {
     const dist = Math.hypot(x - lf.x, z - lf.z);

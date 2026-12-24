@@ -434,6 +434,8 @@ export interface SampleSquare {
   readonly minZ: number;
   readonly side: number;
   readonly margin: number;
+  /** Blocks between the columns drawn from the samples; the stride when left out. */
+  readonly column?: number;
 }
 
 /** Assigns each sample of a padded square from lake/sea contours first, then rasterized streams, else base ground clamped between the lake rim and 1-tick/block bank bounds. */
@@ -441,7 +443,7 @@ export const evalPadded = (
   s: CatchmentSummary,
   terrain: NormalizedTerrain,
   edits: readonly RegionEdit[],
-  { minX, minZ, side, margin }: SampleSquare,
+  { minX, minZ, side, margin, column }: SampleSquare,
   buffer: StreamBuffer,
   banks: { floor: Int32Array; ceil: Int32Array },
   contour: typeof evalSquareRim = evalSquareRim,
@@ -466,7 +468,7 @@ export const evalPadded = (
       const bi = bRow + (wx - buffer.originX) / stride;
       const pi = pRow + px;
       contour(s, wx, wz, square);
-      const base = sampleBaseTicks(wx, wz, s.seed, terrain, edits);
+      const base = sampleBaseTicks(wx, wz, s.seed, terrain, edits, column ?? stride);
       if (square.kind === WATER_OCEAN || square.kind === WATER_LAKE) {
         out.heights[pi] = Math.min(base, square.level - 1);
         out.waterKinds[pi] = square.kind;
