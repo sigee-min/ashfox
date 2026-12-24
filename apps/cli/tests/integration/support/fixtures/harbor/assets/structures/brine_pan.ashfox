@@ -1,0 +1,22 @@
+ashfox 1
+// An evaporation pan: shallow brine behind a plated rim.
+structure brine_pan {
+  import "std/structure/block/solids" as solids;
+  import "std/structure/orbital/crust" as crust;
+  traits { tags = [prop, coastal_station]; }
+  size = (9b, 2b, 7b);
+  palette {
+    rim = crust.pearl_panel(type = bottom);
+    beam = crust.cobalt_beam;
+    brine = solids.block_cyan_concrete;
+    salt = solids.block_white_concrete;
+  }
+  box { from = (0b, 0b, 0b); to = (8b, 0b, 6b); block = beam; }
+  box { from = (1b, 0b, 1b); to = (7b, 0b, 5b); block = brine; }
+  box { from = (0b, 1b, 0b); to = (8b, 1b, 0b); block = rim; }
+  box { from = (0b, 1b, 6b); to = (8b, 1b, 6b); block = rim; }
+  box { from = (0b, 1b, 1b); to = (0b, 1b, 5b); block = rim; }
+  box { from = (8b, 1b, 1b); to = (8b, 1b, 5b); block = rim; }
+  set { at = (2b, 0b, 2b); block = salt; }
+  set { at = (6b, 0b, 4b); block = salt; }
+}
