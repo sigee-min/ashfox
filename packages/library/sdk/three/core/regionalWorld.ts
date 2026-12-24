@@ -9,6 +9,7 @@ import * as THREE from 'three';
 
 import {
   regionalTileKey,
+  regionalTopTick,
   type RegionalScene,
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
@@ -100,18 +101,13 @@ const STREAM_BUDGET = {
 const ENTITY_OWNERS = new WeakMap<THREE.Object3D, AshfoxRegionalWorldHandle>();
 
 /** Metres a world spans, from its header. */
-const extentOf = ({ header, tiles }: RegionalSource['index']) => {
+const extentOf = (index: RegionalSource['index']) => {
+  const { header } = index;
   const bm = header.blockMeters;
   const side = header.tileBlocks * bm;
   const { bounds } = header;
   const heightMin = header.floorTick * 0.5 * bm;
-  const heightMax =
-    Math.max(
-      header.floorTick + 1,
-      ...header.roots.map(([x, z]) => tiles.get(regionalTileKey(header.rootLevel, x, z))!.maxTick),
-    ) *
-    0.5 *
-    bm;
+  const heightMax = regionalTopTick(index) * 0.5 * bm;
   const min = [bounds.minTx * side, heightMin, bounds.minTz * side] as const;
   const max = [bounds.maxTx * side, heightMax, bounds.maxTz * side] as const;
   const span = side * 2 ** header.rootLevel;

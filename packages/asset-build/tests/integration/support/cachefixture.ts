@@ -19,7 +19,7 @@ const fixtureSource = (group: string, name: string): string => {
   if (name === 'mist_sky') {
     return `ashfox 1
 world mist_sky { import "./sky.ashfox" as sky; seed = 5; block = 1m;
-  eye_above = 32m; travel = (64m, 64m); projection_scale = 424;
+  eye_above = 32m; travel = (64m, 64m); projection_scale = 107;
   terrain ground { preset = sky.land; size = (64m, 64m); }
   preview gate { at = (20m, 20m, 20m); target = (0m, 8m, 0m); } }`;
   }

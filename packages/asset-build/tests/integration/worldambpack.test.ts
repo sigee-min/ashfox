@@ -20,7 +20,7 @@ const WORLD_SOURCES = {
   'assets/worlds/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
     export terrain land { base = 7m; relief = 2m; sea = 0m; top = ground.GrassTopSurface; } }`,
   [WORLD_PATH]: `ashfox 1 world gusts { import "./kit.ashfox" as k; seed = 7; block = 1m;
-    eye_above = 32m; travel = (64m, 64m); projection_scale = 424;
+    eye_above = 32m; travel = (64m, 64m); projection_scale = 107;
     terrain ground { preset = k.land; size = (64m, 64m); }
   preview gate { at = (20m, 20m, 20m); target = (0m, 8m, 0m); } }`,
 };
