@@ -7,8 +7,8 @@ import { setWorldCamera, setWorldQuality } from '../../library/sdk/three/core/wo
 import {
   computeWorldFrustumPlanes,
   createAshfoxRuntime,
+  type AshfoxRegionalWorldHandle,
   type AshfoxRuntime,
-  type AshfoxWorldHandle,
   type AshfoxWorldStateMeta,
 } from '../../../packages/library/sdk/three/adapters/v185';
 import { captureWorldState } from './captureStages';
@@ -90,7 +90,7 @@ type WorldPreparedHook = (frame: {
   readonly worldRoot: THREE.Group;
   readonly lifeGroup: THREE.Group;
   readonly weatherGroup?: THREE.Group;
-  readonly world: AshfoxWorldHandle;
+  readonly world: AshfoxRegionalWorldHandle;
 }) => void;
 
 interface CaptureHooks {
@@ -119,9 +119,6 @@ interface WorldRenderHost {
   readonly output: LookPostOutput;
 }
 
-const structureKey = (payload: WorldObservationPayload): string =>
-  JSON.stringify(Object.entries(payload.structures ?? {}).sort(([a], [b]) => a.localeCompare(b)));
-
 const withObservationWeather = (
   presets: AshfoxWorldStateMeta['weatherPresets'],
 ): AshfoxWorldStateMeta['weatherPresets'] => {
@@ -136,13 +133,11 @@ class ObservationWorld {
   private activeState?: AshfoxWorldStateMeta;
   private attached = false;
   private lastShadowView?: string;
-  private readonly staticShadows: boolean;
 
   constructor(
     readonly manifestUrl: string,
-    readonly structuresKey: string,
     private readonly host: WorldRenderHost,
-    private readonly handle: AshfoxWorldHandle,
+    private readonly handle: AshfoxRegionalWorldHandle,
   ) {
     const meta = (handle?.root?.userData as { worldMeta?: Record<string, unknown> } | undefined)
       ?.worldMeta;
@@ -150,10 +145,7 @@ class ObservationWorld {
       throw new Error(`World manifest ${manifestUrl} produced invalid root worldMeta`);
     }
     this.originalMeta = meta;
-    this.activeState = handle.manifest.worldState;
-    const life = this.activeState?.life;
-    this.staticShadows =
-      !life?.residents.length && !life?.animals.length && !life?.vehicles?.length;
+    this.activeState = meta.worldState as AshfoxWorldStateMeta;
   }
 
   static async load(
@@ -162,13 +154,10 @@ class ObservationWorld {
   ): Promise<ObservationWorld> {
     const handle = await host.runtime.loadWorld(payload.manifestUrl, {
       quality: host.quality,
-      structures: payload.structures,
       enableAtmosphere: false,
-      streamSidecars: true,
     });
     try {
-      await Promise.all(handle.manifest.chunks.map((c) => handle.loadChunk(c.cx, c.cz)));
-      return new ObservationWorld(payload.manifestUrl, structureKey(payload), host, handle);
+      return new ObservationWorld(payload.manifestUrl, host, handle);
     } catch (error) {
       handle.dispose();
       throw error;
@@ -180,9 +169,8 @@ class ObservationWorld {
     const key = JSON.stringify(look);
     if (this.activeLook === key) return false;
     this.activeLook = key;
-    const baseState = this.handle.manifest.worldState;
-    const staged = baseState && captureWorldState(baseState, look);
-    this.activeState = staged && {
+    const staged = captureWorldState(this.originalMeta.worldState as AshfoxWorldStateMeta, look);
+    this.activeState = {
       ...staged,
       weatherPresets: withObservationWeather(staged.weatherPresets),
     };
@@ -229,6 +217,9 @@ class ObservationWorld {
       this.attached = true;
     }
     const stageName = this.applyStageAndWeather(payload, lookChanged);
+    // A still holds the whole view or nothing: a tile that failed would leave a hole in it.
+    const { failed, lastError } = await this.handle.streamAround(camera);
+    if (failed > 0) throw new Error(`World view did not load: ${lastError}`);
     this.handle.updateStill(camera, 1);
     await this.handle.producers?.whenGiSettled(this.host.scene);
     const lifeGroup =
@@ -246,7 +237,6 @@ class ObservationWorld {
         stageName,
       ]);
       const viewChanged = shadowView !== this.lastShadowView;
-      renderer.shadowMap.autoUpdate = Boolean(onPrepared) || !this.staticShadows || viewChanged;
       const wet = this.handle.getWetness();
       const waterEnv = this.handle.atmosphere?.getWaterEnv();
       const sky = payload.resolvedLook.sky;
@@ -286,7 +276,6 @@ class ObservationWorld {
     } finally {
       lifeGroup.visible = prevLifeVis;
       if (weatherGroup && prevWeatherVis !== undefined) weatherGroup.visible = prevWeatherVis;
-      renderer.shadowMap.autoUpdate = true;
     }
   }
 
@@ -333,10 +322,7 @@ export class WorldObservationRenderer {
       if (this.canvas.width !== width || this.canvas.height !== height)
         this.renderer.setSize(width, height, false);
       const host = setWorldQuality(payload.look.quality, (tier) => this.setQuality(tier));
-      if (
-        this.world?.manifestUrl !== payload.manifestUrl ||
-        this.world.structuresKey !== structureKey(payload)
-      ) {
+      if (this.world?.manifestUrl !== payload.manifestUrl) {
         this.releaseWorld();
         await attachMeshoptDecoder(this.loader);
         this.world = await ObservationWorld.load(host, payload);

@@ -55,6 +55,8 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'gameNested.ts',
   'gameManifest.ts',
   'spriteAtlas.ts',
+  'regionalIndex.ts',
+  'regionalMovement.ts',
 ];
 
 /** Layer 2 adapter contract and shared parsers every revision bridge builds on. */
@@ -71,6 +73,7 @@ const THREE_ADAPTER_MODULES: readonly string[] = [
 /** Version-agnostic Layer 2 runtime, in dependency order. */
 const THREE_CORE_MODULES: readonly string[] = [
   'worldTypes.ts',
+  'regionalTypes.ts',
   'types.ts',
   'worldIntent.ts',
   'spriteTypes.ts',
@@ -138,6 +141,19 @@ const THREE_CORE_MODULES: readonly string[] = [
   'worldLife.ts',
   'worldRayState.ts',
   'world.ts',
+  'regionalSource.ts',
+  'regionalStream.ts',
+  'regionalTile.ts',
+  'regionalTextures.ts',
+  'regionalRelief.ts',
+  'regionalDraw.ts',
+  'regionalActors.ts',
+  'regionalFixtures.ts',
+  'regionalQuery.ts',
+  'regionalBricks.ts',
+  'regionalShore.ts',
+  'regionalSound.ts',
+  'regionalWorld.ts',
   'runtime.ts',
 ];
 
@@ -391,9 +407,14 @@ export const emitThreeSdk = (options?: SdkGenerationOptions): readonly Generated
       readSdkAdapterFile('three', major, 'terrainArrays.ts'),
       `three/adapters/${major}/terrainArrays.ts`,
     ),
+    strip(
+      readSdkAdapterFile('three', major, 'ktx2Reader.ts'),
+      `three/adapters/${major}/ktx2Reader.ts`,
+    ),
     [
       `const ASHFOX_SDK_MODULE_URL = typeof import.meta !== 'undefined' ? (import.meta.url ?? '') : '';`,
       'setTerrainTranscoderBaseUrl(ASHFOX_SDK_MODULE_URL);',
+      'bindKtx2Reader(createKtx2Reader);',
       'bindTerrainArraysLoader((opts) =>',
       '  loadWorldTerrainArrays(opts as Parameters<typeof loadWorldTerrainArrays>[0]),',
       ');',
