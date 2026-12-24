@@ -26,7 +26,7 @@ import { createPresetLookResolver, resolveLook } from '../look/resolve';
 import type { SpriteProduct } from '../sprite/contract';
 import type { StructureAuditEvaluator, StructureProduct } from '../structure/contract';
 import { compileModels, type ModelCompileFailure, type ModelCompileProduct } from './models';
-import { readPackModule } from './regionalWorld';
+import { readPackModule } from './packWorkspace';
 import { compilePreparedSound, prepareSoundGraph } from './sound';
 import { compileWorkspaceSprite } from './sprite';
 import { compileDirectoryStructure } from './structure';
