@@ -675,7 +675,7 @@ fn regional_vectors_take_memory_in_one_order() {
         l.0.push(ChunkCoord::new(e.key.x, e.key.z));
     });
     a.world_mut().resource_mut::<NextState<_>>().set(Ph::Active);
-    a.world_mut().spawn(Fo);
+    let _eye = a.world_mut().spawn(Fo).id();
     let key = AssetKey::new("w").unwrap();
     let mut world = AshfoxRegionalWorld {
         key: key.clone(),
@@ -753,5 +753,62 @@ fn regional_vectors_take_memory_in_one_order() {
             assert_eq!(ground.height_at(x, z, None), None);
             assert_eq!(ground.walkable_at(x, z, None), None);
         }
+    }
+
+    #[cfg(feature = "render")]
+    {
+        // Extend the fixture west. With one read in flight, failures expose request order.
+        header["blockMeters"] = 0.5.into();
+        header["rootLevel"] = 2.into();
+        header["roots"] = serde_json::json!([[-1, 0], [0, 0]]);
+        header["bounds"] = serde_json::json!({"minTx":0,"minTz":0,"maxTx":4,"maxTz":2});
+        lines.pop();
+        tiles[0]["minTick"] = 20.into();
+        tiles[0]["maxTick"] = 21.into();
+        lines[1] = tiles[0].to_string();
+        let leaves = [(-2, 0), (-1, 0), (-2, 1), (-1, 1), (0, 1), (1, 1)];
+        for (x, z) in leaves {
+            let mut leaf = tiles[1].clone();
+            leaf["level"] = 1.into();
+            leaf["x"] = x.into();
+            leaf["z"] = z.into();
+            if x < 0 {
+                leaf["sections"]["placements"] = section.clone();
+            }
+            lines.push(leaf.to_string());
+        }
+        for x in [-1, 0] {
+            let mut root = tiles.last().unwrap().clone();
+            root["level"] = 2.into();
+            root["x"] = x.into();
+            lines.push(root.to_string());
+        }
+        lines.push(serde_json::json!({"tiles":lines.len()-1}).to_string());
+        let mut config = a.world_mut().resource_mut::<AshfoxRegionalConfig>();
+        config.budget.requests = 1;
+        config.reach = 1;
+        let lens = bevy::camera::PerspectiveProjection {
+            far: 18.,
+            ..Default::default()
+        };
+        a.world_mut().entity_mut(_eye).insert((
+            bevy::camera::Projection::Perspective(lens),
+            CellLocalOffset(DVec3::new(2.5, 0., 31.)),
+        ));
+        publish("rank", &header, &lines);
+        a.world_mut().resource_mut::<Tr>().reload(&server, &key);
+        until(&mut a, &|a| {
+            revision(a).as_deref() == Some("rank")
+                && rs::<AshfoxRegionalState>(a).shown_tiles().len() == 5
+        });
+        a.world_mut().resource_mut::<Log>().0.clear();
+        a.world_mut().resource_mut::<AshfoxRegionalConfig>().reach = 6;
+        until(&mut a, &|a| rs::<Log>(a).0.len() >= 3);
+        // Looking down -Z from (5,0,62) blocks: visible west box (centre behind),
+        // visible high ground, then the nearer box wholly behind the eye.
+        assert_eq!(
+            rs::<Log>(&a).0,
+            [(-1, 0), (0, 0), (0, 1)].map(|(x, z)| ChunkCoord::new(x, z))
+        );
     }
 }

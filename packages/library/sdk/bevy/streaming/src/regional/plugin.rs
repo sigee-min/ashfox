@@ -17,14 +17,14 @@ use bevy::app::{App, Plugin, Update};
 use bevy::asset::{AssetPath, AssetServer, Assets};
 use bevy::ecs::change_detection::DetectChanges;
 use bevy::ecs::event::Event;
-use bevy::ecs::query::With;
+use bevy::ecs::query::{QueryData, With};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::system::{Commands, Query, Res, ResMut, SystemParam};
-use bevy::math::Vec3;
 use bevy::state::condition::in_state;
 use bevy::state::state::OnExit;
-use bevy::transform::components::Transform;
+#[cfg(feature = "render")]
+use bevy::transform::components::{GlobalTransform, Transform};
 use std::sync::Arc;
 
 /// The regional world to stream; insert to load or to replace, remove to unload.
@@ -299,22 +299,23 @@ fn follow_request(
     }
 }
 
+#[derive(QueryData)]
+struct Observer {
+    cell: &'static GridCell,
+    local: &'static CellLocalOffset,
+    #[cfg(feature = "render")]
+    transform: &'static Transform,
+    #[cfg(feature = "render")]
+    projection: Option<&'static bevy::camera::Projection>,
+}
+
 /// What the host sets and the stream only reads.
 #[derive(SystemParam)]
 struct Host<'w, 's> {
     config: Res<'w, AshfoxRegionalConfig>,
     origin: Res<'w, AshfoxOriginConfig>,
     renderer: Option<Res<'w, RegionalRenderer>>,
-    observer: Query<
-        'w,
-        's,
-        (
-            &'static GridCell,
-            &'static CellLocalOffset,
-            &'static Transform,
-        ),
-        With<FloatingOriginObserver>,
-    >,
+    observer: Query<'w, 's, Observer, With<FloatingOriginObserver>>,
 }
 
 fn drive_regional_world(
@@ -327,15 +328,22 @@ fn drive_regional_world(
     for world in state.open.iter_mut().chain(&mut state.next) {
         world.step = Default::default();
     }
-    let Some((cell, local, transform)) = host.observer.iter().next() else {
+    let Some(observer) = host.observer.iter().next() else {
         return;
     };
-    let metres = cell.0.as_dvec3() * host.origin.cell_size_m + local.0;
-    let forward: Vec3 = transform.forward().into();
+    let metres = observer.cell.0.as_dvec3() * host.origin.cell_size_m + observer.local.0;
+    // Use this update's rotation and projection, before PostUpdate rebases the camera.
+    #[cfg(feature = "render")]
+    let view = observer.projection.map(|projection| {
+        let rotation = GlobalTransform::from_rotation(observer.transform.rotation);
+        projection.compute_frustum(&rotation).0
+    });
+    #[cfg(not(feature = "render"))]
+    let view = None;
     let by = |index: &RegionalIndex| Drive {
         eye: Eye {
             at: metres / index.header.block_meters,
-            forward,
+            view,
         },
         reach: host.config.reach,
         still: host.config.still,
