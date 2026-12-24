@@ -52,14 +52,14 @@ model fireplace {
         edge = ramp(element.FlamePalette.flame_edge, emissive);
       }
       chart ember_bed { layout = box; fill = edge; pattern blotch { paint = mid; scale = (2, 2, 2); density = 0.4; } }
-      chart body { layout = box; fill = mid; }
+      chart body { layout = box; fill = edge; pattern blotch { paint = mid; scale = (2, 2, 2); density = 0.55; } }
       chart core { layout = box; fill = core; pattern gradient { to = mid; axis = y; space = local; soft = 0.5; } }
-      chart mid_c { layout = box; fill = mid; }
-      chart upper { layout = box; fill = mid; pattern gradient { to = edge; axis = y; space = local; soft = 0.5; } }
-      chart left { layout = box; fill = mid; }
-      chart left_mid { layout = box; fill = mid; pattern gradient { to = edge; axis = y; space = local; soft = 0.5; } }
-      chart right { layout = box; fill = mid; }
-      chart right_mid { layout = box; fill = mid; pattern gradient { to = edge; axis = y; space = local; soft = 0.5; } }
+      chart mid_c { layout = box; fill = edge; pattern blotch { paint = mid; scale = (2, 2, 2); density = 0.5; } }
+      chart upper { layout = box; fill = edge; }
+      chart left { layout = box; fill = edge; pattern blotch { paint = mid; scale = (2, 2, 2); density = 0.55; } }
+      chart left_mid { layout = box; fill = edge; pattern blotch { paint = mid; scale = (2, 2, 2); density = 0.4; } }
+      chart right { layout = box; fill = edge; pattern blotch { paint = mid; scale = (2, 2, 2); density = 0.55; } }
+      chart right_mid { layout = box; fill = edge; pattern blotch { paint = mid; scale = (2, 2, 2); density = 0.4; } }
       chart spark { layout = box; fill = edge; }
       chart wisp { layout = box; fill = edge; }
     }
