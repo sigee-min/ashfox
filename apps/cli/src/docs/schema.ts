@@ -66,6 +66,8 @@ const card = (language: LanguageDescription, kind: string): string => {
     }
     for (const [type, fields] of groups)
       lines.push(`  ${type && type + ': '}${foldStems(fields).join(', ')}`);
+    // A block without fields ends here, so that the next one's keys are not read as its own.
+    if (!groups.size) lines.push('');
   }
   lines.push(
     '',

@@ -136,13 +136,14 @@ export const compileWaterBodyPrimitives = (
 };
 
 /** The water material: dielectric (metallic 0, IOR 1.333), blended; ripples are analytic in shaders. */
-const buildWaterMaterial = (
+export const buildWaterMaterial = (
   body: ResolvedWater | undefined,
   flowSpeed: number | undefined,
   useBodyClarityAlpha: boolean,
   doubleSided = true,
   name = 'world_water',
-  bodyIndex = 0,
+  /** Absent: the vertices name their bodies. */
+  bodyIndex?: number,
 ): GltfMaterial => {
   const alphaClarity =
     useBodyClarityAlpha && body ? body.clarity : WORLD_WATER_DEFAULT_SETTINGS.clarity;
@@ -162,7 +163,7 @@ const buildWaterMaterial = (
     doubleSided,
     extras: {
       ashfoxWater: {
-        bodyIndex,
+        ...(bodyIndex !== undefined ? { bodyIndex } : {}),
         ...(flowSpeed !== undefined ? { flowSpeed } : {}),
       },
     },

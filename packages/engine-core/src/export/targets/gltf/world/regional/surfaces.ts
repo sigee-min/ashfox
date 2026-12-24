@@ -15,7 +15,7 @@ import { SRGB_BYTE_TO_LINEAR } from '../../../../../textures/colorSpace';
 import type { GltfMaterial } from '../../contract';
 import { buildSurfaceRegistry, sourceTable } from '../surfaceRegistry';
 import { terrainArray, type ArrayPixels } from './arrays';
-import { appendWaterMaterialIndices, buildWaterMaterialSlots } from '../worldWaterLook';
+import { buildWaterMaterial } from '../worldWaterLook';
 import type { CellKind } from './cells';
 import { CELL_FLAG } from './types';
 import type { RegionalContext, RegionalGround, RegionalLayers, RegionalSurfaces } from './types';
@@ -51,29 +51,23 @@ const skinNames = (
   return { top: name, side: surfaceOf(catalog, name).value.side ?? name };
 };
 
-/** The materials of a tile. What the ground shows is in the terrain array of the header. */
-const tileMaterials = (bodies: number): GltfMaterial[] => {
+/** The ground, which shows the terrain array of the header, and the water of every body. */
+const tileMaterials = (): GltfMaterial[] => {
   const extras = { ashfoxArray: 'terrain' } satisfies RegionalMaterialExtras;
-  const materials: GltfMaterial[] = [
+  return [
     {
       name: 'world_voxel_terrain_pbr',
       pbrMetallicRoughness: { metallicFactor: 1, roughnessFactor: 1 },
       extras,
     },
+    buildWaterMaterial(undefined, undefined, false),
   ];
-  const water = Array.from({ length: bodies }, (_, bodyIndex) => ({
-    bodyIndex,
-    hasSurface: true,
-    hasCascade: false,
-  }));
-  appendWaterMaterialIndices(materials, buildWaterMaterialSlots(undefined, false, [], water));
-  return materials;
 };
 
 export const shareSurfaces = (
   id: string,
   surfaces: RegionalSurfaces,
-  plan: Pick<RegionalPlan, 'surfaces' | 'ground' | 'waterKinds'>,
+  plan: Pick<RegionalPlan, 'surfaces' | 'ground'>,
   blocks?: AshfoxSettings['blocks'],
 ): SharedSurfaces => {
   const { records, bridge, lamp } = surfaces;
@@ -122,7 +116,7 @@ export const shareSurfaces = (
       bridge: layerOf(bridge),
       lamp: layerOf(lamp),
     },
-    materials: tileMaterials(plan.waterKinds.length),
+    materials: tileMaterials(),
     terrain: terrainArray(registry, blocks),
   };
 };

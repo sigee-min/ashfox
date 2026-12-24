@@ -41,7 +41,7 @@ import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { createRecordScope } from '../../src/project/stdlib/records';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import * as wi from '../../src/project/world/intent';
-import { decodePrimitive, glbDecoderReady, parseGlb } from '../support/glb';
+import { decodePrimitive, glbDecoderReady, parseGlb, readAccessor } from '../support/glb';
 import { registerTest } from '../support/pending';
 import { loadStdLibsCached } from '../support/stdlibs';
 
@@ -129,13 +129,16 @@ const cellsOf = (face: number[][], axis: number): string[] => {
   const at = `${axis}/${Math.round(face[axis]![0]! * 2)}`;
   return range(face, 2 - axis).flatMap((u) => range(face, 1).map((y) => `${at}/${u}/${y}`));
 };
-/** Each planned thing is delivered once; borders are closed once and split at the neighbour. */
-const check = (directory: string, plan: regional.RegionalPlan): void => {
+/**
+ * Each planned thing is delivered once; borders are closed once and split at the neighbour.
+ * Returns the kinds of water each wet tile shows, read by the indices of its vertices.
+ */
+const check = (directory: string, plan: regional.RegionalPlan): Map<string, string> => {
   const text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8');
   const { header, tiles } = spec.readRegionalIndex(text);
   const file = readFileSync(join(directory, header.scene.path), 'utf8');
   const scene = JSON.parse(file) as spec.RegionalScene;
-  const bodies = new Set<string>();
+  const wet = new Map<string, string>();
   const { minTx, minTz, maxTx, maxTz } = header.bounds;
   const delivered: string[] = [];
   const byTile = new Map<string, spec.RegionalPlacement[]>();
@@ -167,9 +170,21 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
     }
     const { doc, bin } = parseGlb(cut('mesh'));
     const { positions, indices } = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
-    for (const { material } of doc.meshes?.[0]?.primitives ?? []) {
-      const body = doc.materials![material!]!.extras?.ashfoxWater?.bodyIndex;
-      if (body !== undefined) bodies.add(scene.water[body]!.kind);
+    const primitives = doc.meshes?.[0]?.primitives ?? [];
+    const water = primitives.filter((p) => doc.materials![p.material!]!.extras?.ashfoxWater);
+    assert.ok(water.length <= 1 && primitives.length - water.length <= 1, `${key}: draws`);
+    for (const { attributes, material, indices: order } of water) {
+      assert.equal(doc.materials![material!]!.extras!.ashfoxWater!.bodyIndex, undefined);
+      const uv1 = readAccessor(doc, bin, attributes.TEXCOORD_1!);
+      const named = [...readAccessor(doc, bin, order!)].map((vertex) =>
+        Math.floor(uv1[vertex * 2 + 1]! * spec.REGIONAL_WATER_BODY_SCALE + 0.5),
+      );
+      assert.ok(
+        named.every((body, i) => body === named[i - (i % 3)]),
+        `${key}: a face of two bodies`,
+      );
+      const kinds = [...new Set(named)].map((body) => scene.water[body]!.kind);
+      wet.set(key, kinds.sort().join());
     }
     byTile.set(key, placed);
     // Six indices to a face of the voxel grid, in the order the index list holds them.
@@ -283,7 +298,13 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
   const ids = planned.flatMap((tile) => [...tile.structures, ...tile.objects].map(({ id }) => id));
   assert.deepEqual(delivered.sort(), ids.sort(), 'delivered ids');
   // Every body of the scene has water that names it: this coast has a sea, a lake and a stream.
-  assert.deepEqual([...bodies].sort(), ['lake', 'ocean', 'river']);
+  const shown = new Set([...wet.values()].flatMap((kinds) => kinds.split(',')));
+  assert.deepEqual([...shown].sort(), ['lake', 'ocean', 'river']);
+  assert.ok(scene.water.length <= spec.REGIONAL_WATER_BODY_CAPACITY);
+  assert.ok(
+    [...wet.values()].some((kinds) => kinds.includes(',')),
+    'no draw holds two bodies',
+  );
   const lamps = header.archetypes.flatMap((a) => (a.lights ?? []).map((l) => `${a.id} ${l.when}`));
   const lit = ['kit.hall interior', 'kit.hall night', 'kit.post night'];
   assert.deepEqual([...new Set(lamps)].sort(), lit, 'lamps');
@@ -305,6 +326,7 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
     const own = cellars.some(([x, z, top]) => Math.hypot(x! - p.x, z! - p.z) < 8 && top === p.y);
     assert.ok(own, `no cellar under the hall at ${p.x},${p.y / 2},${p.z}`);
   }
+  return wet;
 };
 const readBack = async (root: string): Promise<void> => {
   let flip = false;
@@ -871,6 +893,14 @@ const run = async (): Promise<void> => {
     const again = await publishRegional(root, fourWorkers);
     assert.equal(again.generation, first.generation, 'four workers wrote other bytes');
     assert.equal(again.written, 0, 'an unchanged file was written again');
+    // Another order of the bodies gives other indices and the same water.
+    const reordered = { ...plan, waterKinds: [...plan.waterKinds].reverse() };
+    const tools = { scope, read: access.read, gridOf };
+    const other = delivery.resolveRegionalScene(input, reordered, tools);
+    assert.notDeepEqual(other.file.water, scene.file.water);
+    const outputs = delivery.writeRegional({ ...world, plan: reordered, scene: other });
+    const swapped = await publishRegional(mkdtempSync(join(root, 'bodies-')), outputs);
+    assert.deepEqual(check(swapped.directory, reordered), check(first.directory, plan));
     await workspace(mkdtempSync(join(root, 'workspace-')));
   } finally {
     rmSync(root, { recursive: true, force: true });

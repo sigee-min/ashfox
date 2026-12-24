@@ -2,7 +2,10 @@
  * One axis-aligned face of the voxel grid. Faces are given in columns along X and Z and in ticks
  * along Y; positions come out in metres from the centre of the tile.
  */
-import { REGIONAL_SIDES } from '../../../../../../../library/sdk/spec/regionalIndex';
+import {
+  REGIONAL_SIDES,
+  REGIONAL_WATER_BODY_SCALE,
+} from '../../../../../../../library/sdk/spec/regionalIndex';
 import type {
   RegionalSide,
   RegionalTileRecord,
@@ -41,8 +44,8 @@ export interface TileMesh {
   readonly side: number;
   readonly bake: Bake;
   readonly terrain: TerrainMeshBuffers;
-  /** One buffer per water body of the scene. */
-  readonly water: readonly GreedyMeshBuffers[];
+  /** The water of every body. */
+  readonly water: GreedyMeshBuffers;
   /** Ground faces that are held back, to end the index list side by side. */
   readonly closing: Readonly<Record<RegionalSide, Closing[]>>;
 }
@@ -63,7 +66,7 @@ export const createTileMesh = (spec: MeshSpec, side: number, bake: Bake): TileMe
   side,
   bake,
   terrain: createTerrainMeshBuffers(),
-  water: spec.waterKinds.map(() => ({
+  water: {
     positions: [],
     normals: [],
     uvs: [],
@@ -72,7 +75,7 @@ export const createTileMesh = (spec: MeshSpec, side: number, bake: Bake): TileMe
     colors: [],
     skipColors: true,
     indices: [],
-  })),
+  },
   closing: { east: [], west: [], south: [], north: [] },
 });
 
@@ -178,15 +181,16 @@ export const solidFace = (
   pushTerrainQuad(terrain, corners, normal, uvs, uv1, flip, sky, rain);
 };
 
-/** A face of water `depth` metres deep, in the body of its kind: the one place bodies are told apart. */
+/** A face of water `depth` metres deep; its vertices name the body of its kind. */
 export const waterFace = (mesh: TileMesh, face: Face, depth: number, kind: number): void => {
-  const water = mesh.water[mesh.spec.waterKinds.indexOf(kind)];
-  if (!water) throw new Error(`Water of kind ${kind} has no body in the scene.`);
+  const body = mesh.spec.waterKinds.indexOf(kind);
+  if (body < 0) throw new Error(`Water of kind ${kind} has no body in the scene.`);
   const { corners, uvs } = quadOf(mesh, face);
   const packed = packWaterDepth(depth, Number(kind === WATER_OCEAN));
-  pushQuadFlat(water, corners, NORMALS[face.facing], uvs);
-  water.uv1!.push(0, 0, 0, 0, 0, 0, 0, 0);
-  pushQuadDepth(water, packed, packed, packed, packed);
+  const v = body / REGIONAL_WATER_BODY_SCALE;
+  pushQuadFlat(mesh.water, corners, NORMALS[face.facing], uvs);
+  mesh.water.uv1!.push(0, v, 0, v, 0, v, 0, v);
+  pushQuadDepth(mesh.water, packed, packed, packed, packed);
 };
 
 /** Appends the closing walls after all other ground, and says where each side of them stands. */
