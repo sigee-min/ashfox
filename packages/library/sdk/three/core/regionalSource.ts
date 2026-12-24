@@ -32,7 +32,7 @@ export interface RegionalSource {
   ) => Promise<ReadonlyMap<string, Bytes>>;
 }
 
-const fail = (message: string): never => {
+const failSource = (message: string): never => {
   throw new Error(`Regional world: ${message}`);
 };
 
@@ -44,7 +44,7 @@ const hexDigest = async (bytes: Bytes): Promise<string> => {
 const verified = async (bytes: Bytes, sha256: string, label: string): Promise<Bytes> =>
   `sha256:${await hexDigest(bytes)}` === sha256
     ? bytes
-    : fail(`${label} is not the bytes that its index names`);
+    : failSource(`${label} is not the bytes that its index names`);
 
 interface Run {
   readonly offset: number;
@@ -69,10 +69,14 @@ const runsOf = (tile: RegionalTileRecord, names: readonly string[]): Run[] => {
   return runs;
 };
 
-/** `url` is the `current.json` of the published world. */
+/** `url` is the `current.json` of the published world, `sha256` what a manifest records of it. */
 export const openRegionalSource = async (
   url: string,
-  options: { readonly fetchFn: typeof fetch; readonly signal?: AbortSignal },
+  options: {
+    readonly fetchFn: typeof fetch;
+    readonly signal?: AbortSignal;
+    readonly sha256?: string;
+  },
 ): Promise<RegionalSource> => {
   const { fetchFn } = options;
   const get = async (from: string, signal?: AbortSignal, range?: Run): Promise<Bytes> => {
@@ -80,7 +84,7 @@ export const openRegionalSource = async (
       Range: `bytes=${range.offset}-${range.offset + range.length - 1}`,
     };
     const response = await fetchFn(from, { signal, headers });
-    if (!response.ok) fail(`HTTP ${response.status} for ${from}`);
+    if (!response.ok) failSource(`HTTP ${response.status} for ${from}`);
     const body = new Uint8Array(await response.arrayBuffer());
     signal?.throwIfAborted();
     // A server that ignores `Range` answers 200 with the whole file.
@@ -88,11 +92,14 @@ export const openRegionalSource = async (
     return body.subarray(range.offset, range.offset + range.length);
   };
   const pointer = await get(url, options.signal);
+  if (options.sha256 && (await hexDigest(pointer)) !== options.sha256) {
+    failSource(`${url} is not the world that the manifest names`);
+  }
   const { generation } = JSON.parse(new TextDecoder().decode(pointer)) as {
     generation: unknown;
   };
   if (typeof generation !== 'string' || !/^[0-9a-f]{64}$/.test(generation)) {
-    fail(`${url} names no generation`);
+    failSource(`${url} names no generation`);
   }
   const at = (path: string): string => resolveRelUrl(`generations/${generation}/${path}`, url);
   const bytes = await get(at(REGIONAL_INDEX_FILE), options.signal);

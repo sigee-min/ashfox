@@ -95,8 +95,13 @@ const readMotionEpoch = (obj: THREE.Object3D): number => {
   return maxEpoch;
 };
 
+/**
+ * Meshes whose pose the motion pass tracks. Instances that keep their places stay with the static
+ * pass, which alone reads an array material and so lights only the layers that glow.
+ */
 export const isDynamicMotionMesh = (obj: THREE.Object3D): boolean =>
-  obj instanceof THREE.SkinnedMesh || obj instanceof THREE.InstancedMesh;
+  obj instanceof THREE.SkinnedMesh ||
+  (obj instanceof THREE.InstancedMesh && !obj.userData.ashfoxStillInstances);
 
 const makeRowTexture = (data: Float32Array, rows: number): THREE.DataTexture => {
   const tex = new THREE.DataTexture(data, 4, rows, THREE.RGBAFormat, THREE.FloatType);

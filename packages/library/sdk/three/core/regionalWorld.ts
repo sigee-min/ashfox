@@ -22,7 +22,7 @@ import {
 } from './regionalDraw';
 import { createRegionalActors } from './regionalActors';
 import { regionalFixtures, type RegionalFixtures } from './regionalFixtures';
-import { createRegionalQueries, type RegionalPathResult } from './regionalQuery';
+import { createRegionalQueries } from './regionalQuery';
 import { createRegionalBricks } from './regionalBricks';
 import { createRegionalShore } from './regionalShore';
 import { createRegionalSound } from './regionalSound';
@@ -30,6 +30,11 @@ import { openRegionalSource, type RegionalSource } from './regionalSource';
 import { createRegionalTextures } from './regionalTextures';
 import { createRegionalStream, type RegionalStreamStats } from './regionalStream';
 import { createRegionalTileReader, regionalTileBytes, type RegionalTileData } from './regionalTile';
+import type {
+  AshfoxRegionalWorldHandle,
+  AshfoxRegionalWorldLoadOptions,
+  AshfoxTileEvent,
+} from './regionalTypes';
 import { createPhase2FrameController } from './temporalCamera/frameBindings';
 import type { Phase2AreaLightInput, Phase2ProducerBundle } from './temporalCamera/frame/contracts';
 import type { createWorldAmbience } from './worldAmbience';
@@ -47,64 +52,29 @@ import { syncWorldRayState } from './worldRayState';
 import { updateWorldPomQuality } from './worldPomTier';
 import type {
   AshfoxWorldAtmosphere,
-  AshfoxWorldHandle,
-  AshfoxWorldLoadOptions,
   AshfoxWorldStateMeta,
   AshfoxWorldTimeStage,
   AshfoxWorldWeatherPreset,
 } from './worldTypes';
 import { createWaterSurfaceRegistry } from './worldWaterMount';
 import { createWorldWeatherController } from './worldWeather';
-import { prepareDynamicEntityWetExposure, syncDynamicEntityWetExposure } from './worldWetExposure';
+import {
+  prepareDynamicEntityWetExposure,
+  syncDynamicEntityWetExposure,
+  trackWetWorld,
+} from './worldWetExposure';
 import { DEFAULT_WETNESS_STATE, WetnessController } from '../../spec/wetness';
 
-export interface AshfoxRegionalWorldOptions {
+export interface AshfoxRegionalWorldOptions extends AshfoxRegionalWorldLoadOptions {
   /** Where `current.json` of the published world stands. */
   readonly url: string;
+  /** What a package manifest records of that file; any other bytes are refused. */
+  readonly sha256?: string;
   readonly scene: THREE.Scene;
-  readonly parent?: THREE.Object3D;
   /** Picks the compressed format of the textures and takes their upload. */
   readonly renderer: THREE.WebGLRenderer;
-  /** Where the Basis transcoder stands when it is not beside the SDK module. */
-  readonly transcoder?: AshfoxWorldLoadOptions['transcoder'];
-  readonly camera?: THREE.Camera;
-  readonly quality?: LookQualityTier;
   readonly fetchFn?: typeof fetch;
-  readonly signal?: AbortSignal;
   readonly ambiencePool?: Parameters<typeof createWorldAmbience>[0];
-  readonly enableAtmosphere?: boolean;
-  readonly lighting?: {
-    readonly maxLights?: number;
-    readonly shadowLights?: 0 | 1 | 2;
-  };
-}
-
-export interface AshfoxRegionalWorldHandle extends Omit<
-  AshfoxWorldHandle,
-  | 'manifest'
-  | 'horizon'
-  | 'canopy'
-  | 'loadChunk'
-  | 'unloadChunk'
-  | 'streamAround'
-  | 'getLoadedChunks'
-  | 'findPath'
-  | 'zonesAt'
-  | 'rollEncounter'
-> {
-  /** What holds for the whole world, from the scene file. */
-  readonly world: RegionalScene;
-  /** Loads until the view from the target stands. */
-  streamAround(
-    target: THREE.Camera | readonly [number, number, number],
-  ): Promise<RegionalStreamStats>;
-  stats(): RegionalStreamStats;
-  shownTiles(): readonly RegionalTileRecord[];
-  /** Over the loaded finest ground; `unavailable` where it does not tell. */
-  findPath(
-    from: Parameters<AshfoxWorldHandle['findPath']>[0],
-    to: Parameters<AshfoxWorldHandle['findPath']>[1],
-  ): RegionalPathResult;
 }
 
 /** Blocks of distance for each tick a tile may be off, before it gives way to its children. */
@@ -152,6 +122,7 @@ const createStream = (
   draw: ReturnType<typeof createRegionalDraw>,
   reader: () => ReturnType<typeof createRegionalTileReader>,
   residentBytes: number,
+  events: AshfoxTileEvent[],
 ) =>
   createRegionalStream<RegionalTileData, RegionalTileData>(
     source.index,
@@ -167,8 +138,12 @@ const createStream = (
       },
       residentBytes: (data) => data.bytes,
       mount: (_tile, data) => (draw.mount(data), data),
-      show: (data, shown) => draw.show(data, shown),
+      show: (data, shown) => {
+        draw.show(data, shown);
+        events.push({ type: shown ? 'shown' : 'left', tile: data.tile });
+      },
       release: (data) => draw.release(data),
+      failed: (tile, reason) => events.push({ type: 'failed', tile, reason }),
     },
     { ...STREAM_BUDGET, residentBytes },
   );
@@ -222,6 +197,11 @@ class RegionalWorld {
   private readonly floraClones = new Map<THREE.Material, THREE.Material>();
   private readonly floraEnvironment;
   private fixtures: RegionalFixtures;
+  /** Boxes of what is placed on the shown tiles, in the space of the world. */
+  private roofs: THREE.Box3[] = [];
+  private readonly shelters: ReturnType<typeof trackWetWorld>;
+  private readonly events: AshfoxTileEvent[] = [];
+  private readonly listeners = new Set<(event: AshfoxTileEvent) => void>();
   private emitted = '';
   private appliedFogMult: number;
   private readonly cameraPosition = new THREE.Vector3();
@@ -312,6 +292,7 @@ class RegionalWorld {
       this.draw,
       () => this.reader!,
       RESIDENT_MB[quality] << 20,
+      this.events,
     );
     this.queries = createRegionalQueries(header, (tx, tz) => {
       const key = regionalTileKey(0, tx, tz);
@@ -323,10 +304,14 @@ class RegionalWorld {
       () => this.producers,
       (error) => this.failures.push({ label: 'light bricks', error }),
     );
+    const walkers = new THREE.Group();
+    walkers.name = 'ashfoxWorldLife';
+    this.root.add(walkers);
     this.actors = createRegionalActors(
       {
-        root: this.root,
+        root: walkers,
         ground: this.queries.ground,
+        exposure: (x, y, z) => this.wetExposureAt(x, y, z),
         added: (holder, meshes) => {
           this.atmosphere?.prepareRoot(holder, meshes);
           this.compile(holder);
@@ -338,6 +323,7 @@ class RegionalWorld {
     );
     this.fixtures = regionalFixtures(header, []);
     this.handle = this.createHandle();
+    this.shelters = trackWetWorld(this.root, this.handle.queryWetExposureAt);
   }
 
   /** Hands the world out once its roots are drawn; a failure releases everything made. */
@@ -534,7 +520,15 @@ class RegionalWorld {
   }
 
   private afterSwap(): void {
-    if (!this.draw.flush()) return;
+    if (this.draw.flush()) this.syncShown();
+    for (const event of this.events.splice(0)) {
+      for (const listener of this.listeners) listener(event);
+    }
+  }
+
+  /** Hands what is shown now to everything that reads it. */
+  private syncShown(): void {
+    this.syncRoofs();
     this.syncFixtures();
     this.bricks.sync(this.stream.shown());
     this.water.syncBinding();
@@ -565,20 +559,23 @@ class RegionalWorld {
     };
   }
 
+  private syncRoofs(): void {
+    const { header } = this.source.index;
+    const placed = new THREE.Matrix4();
+    this.roofs = this.draw.placements().flatMap((placement) => {
+      const model = this.models.models.get(placement.archetype);
+      if (!model || model.crowd) return [];
+      regionalPlacementMatrix(header, header.archetypes[placement.archetype]!, placement, placed);
+      return [model.bounds.clone().applyMatrix4(placed)];
+    });
+    this.shelters.invalidate();
+  }
+
   /** Top of the highest placed archetype over the point, as a shelter against rain and sky. */
   private roofAt(x: number, z: number): number {
     let top = -Infinity;
-    const { header } = this.source.index;
-    const placed = new THREE.Matrix4();
-    const box = new THREE.Box3();
-    for (const placement of this.draw.placements()) {
-      const model = this.models.models.get(placement.archetype);
-      if (!model || model.crowd) continue;
-      regionalPlacementMatrix(header, header.archetypes[placement.archetype]!, placement, placed);
-      box.copy(model.bounds).applyMatrix4(placed);
-      if (x >= box.min.x && x <= box.max.x && z >= box.min.z && z <= box.max.z) {
-        top = Math.max(top, box.max.y);
-      }
+    for (const { min, max } of this.roofs) {
+      if (x >= min.x && x <= max.x && z >= min.z && z <= max.z) top = Math.max(top, max.y);
     }
     return top;
   }
@@ -597,8 +594,13 @@ class RegionalWorld {
     return this.wetExposureAt(at.x, at.y, at.z) <= 0 ? 1 : mult;
   }
 
+  /** The stages and weathers as the root states them, so that a host may put its own there. */
+  private stated(): AshfoxWorldStateMeta {
+    return (this.root.userData.worldMeta as { worldState: AshfoxWorldStateMeta }).worldState;
+  }
+
   private stageNamed(stage: string) {
-    return this.worldState.timeStages.find((s) => s.stage === stage);
+    return this.stated().timeStages.find((s) => s.stage === stage);
   }
 
   private applyAtmo(bake = false, camera = this.attachedCamera): void {
@@ -756,7 +758,7 @@ class RegionalWorld {
   }
 
   private setWeather(preset: string) {
-    const hit = this.worldState.weatherPresets.find((w) => w.preset === preset);
+    const hit = this.stated().weatherPresets.find((w) => w.preset === preset);
     if (!hit) return undefined;
     this.profile = hit;
     this.weather.setProfile(hit);
@@ -837,6 +839,8 @@ class RegionalWorld {
     this.producers?.dispose();
     this.producers = undefined;
     this.stream.dispose();
+    this.listeners.clear();
+    this.shelters.dispose();
     this.actors.dispose();
     this.particles?.dispose();
     this.draw.dispose();
@@ -890,6 +894,10 @@ class RegionalWorld {
       },
       stats: () => this.stats(),
       shownTiles: () => this.stream.shown(),
+      onTile: (listener) => {
+        this.listeners.add(listener);
+        return () => this.listeners.delete(listener);
+      },
       streamAround: (target) => this.streamAround(target),
       setCamera: (intent) => {
         if (this.disposed) return;
@@ -938,7 +946,8 @@ export async function loadRegionalWorld(
   const life = new AbortController();
   const stop = (): void => life.abort();
   signal?.addEventListener('abort', stop, { once: true });
-  const source = await openRegionalSource(options.url, { fetchFn, signal });
+  const { url, sha256 } = options;
+  const source = await openRegionalSource(url, { fetchFn, signal, sha256 });
   const sceneFile = await source.file(source.index.header.scene, signal);
   const world = JSON.parse(new TextDecoder().decode(sceneFile)) as RegionalScene;
   return new RegionalWorld(options, quality, source, world, life, stop).open();
