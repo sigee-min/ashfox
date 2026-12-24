@@ -5,7 +5,14 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { WalkCell } from '../access';
 import type { PublicCell } from '../frontage';
-import type { PlacedStructure, PlazaView } from './types';
+import {
+  RegionalFailure,
+  type PlacedStructure,
+  type PlanStart,
+  type PlazaView,
+  type RegionalInput,
+  type ZonePlan,
+} from './types';
 
 export const plazaView = (
   cells: readonly PublicCell[],
@@ -51,4 +58,31 @@ export const plazaView = (
     streets.flat().find(clear) ??
     [...square].sort((a, b) => off(b) - off(a) || a.x - b.x || a.z - b.z).find(clear)!;
   return { eye, middle };
+};
+
+/**
+ * Where a visitor starts: the first authored perspective preview that states `at` and `target`,
+ * else the first plaza as seen from a street that enters it. A world with neither is refused.
+ */
+export const planStart = (
+  { previews, plazas, span }: RegionalInput['intent'],
+  zones: readonly ZonePlan[],
+): PlanStart => {
+  // The resolved blocks come in name order; their spans keep the order of the source.
+  const offset = (preview: (typeof previews)[number]) =>
+    preview.fieldSpans?.['']?.start.offset ?? 0;
+  const authored = [...previews]
+    .sort((a, b) => offset(a) - offset(b))
+    .find(
+      ({ properties: { at, target, camera = 'perspective' } }) =>
+        at && target && camera === 'perspective',
+    );
+  if (authored) return { preview: authored.name };
+  const view = [...plazas]
+    .sort((a, b) => a.span.start.offset - b.span.start.offset)
+    .map((plaza) => zones.find((zone) => zone.id === plaza.in)?.view)
+    .find((found) => found !== undefined);
+  if (view) return { view };
+  const message = 'No start view: the world has no plaza and no preview with at and target.';
+  throw new RegionalFailure({ code: 'world.no-start-view', message, span });
 };

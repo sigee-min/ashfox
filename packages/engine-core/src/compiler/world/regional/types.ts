@@ -182,6 +182,9 @@ export interface PlazaView {
   readonly middle: WalkCell;
 }
 
+/** An authored preview with `at` and `target` by name, else the view of the first plaza. */
+export type PlanStart = { readonly preview: string } | { readonly view: PlazaView };
+
 export interface ZonePlan {
   readonly id: string;
   readonly bounds: Bounds2;
@@ -234,6 +237,7 @@ export interface RegionalPlan {
     readonly message: string;
   }[];
   readonly zones: readonly ZonePlan[];
+  readonly start: PlanStart;
   readonly flights: readonly FlightGroup[];
   /** By `tx,tz`. */
   readonly tiles: ReadonlyMap<string, TileContent>;

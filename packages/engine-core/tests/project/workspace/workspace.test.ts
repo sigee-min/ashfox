@@ -498,7 +498,8 @@ export terrain flat { base = 4m; relief = 0m; sea = 0m; top = ground.GrassTopSur
     {
       path: 'assets/worlds/wet_probe.ashfox',
       source: `ashfox 1 world wet_probe { import "./land.ashfox" as land; seed = 7; block = 1m;
-terrain ground { preset = land.flat; size = (64m, 64m); } }`,
+terrain ground { preset = land.flat; size = (64m, 64m); }
+preview gate { at = (20m, 20m, 20m); target = (0m, 8m, 0m); } }`,
     },
   ];
   const worldConfig = JSON.parse(makeConfig('id_world', 'worlds', 'wet_probe'));
