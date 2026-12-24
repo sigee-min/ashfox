@@ -499,7 +499,6 @@ const residency = async (
     assert.deepEqual(others, [], `a lost tile keeps room from the others: ${uploads}`);
   }
 };
-/** Only a finest tile has banks: the water of a coarse one does not grow the damp ground. */
 /** A ray brick that no ray can enter is not sent; one open half row against a face keeps it. */
 const buried = (): void => {
   const [pad, height] = [1, 48];
@@ -527,6 +526,7 @@ const buried = (): void => {
   assert.deepEqual(sent(), [0, 2]);
 };
 
+/** Only a finest tile has banks: the water of a coarse one does not grow the damp ground. */
 const banked = (): void => {
   const waterMeshes = new Set<THREE.Mesh>();
   const deps = { waterMeshes, adoptWaterConfig: () => undefined } as object;
