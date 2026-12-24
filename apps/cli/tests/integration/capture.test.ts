@@ -31,6 +31,7 @@ import {
 import { assertPng, runCliAsync } from './support/observecheck';
 import { inlineBoxSource, testStudioLooks } from './support/studiocapture';
 import { bundleObserver, withObserverBundle } from './support/observer';
+import { testWorldHarbor } from './support/worldharbor';
 
 const root = path.resolve(__dirname, '../../../..');
 const cli = path.join(__dirname, '../../dist/ashfox.cjs');
@@ -967,6 +968,7 @@ const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
   'knight-flipbook': () => testKnightFlipbookCapture(armorTools),
   horse: () => testBardingArmorCapture(armorTools),
   'horse-flipbook': () => testBardingFlipbookCapture(armorTools),
+  'world-harbor': testWorldHarbor,
   'model-sheet-encodes': async () => {
     await testCaptureOrder();
     await withObserver(async (b) => {
