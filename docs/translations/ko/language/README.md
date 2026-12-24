@@ -16,14 +16,7 @@ Ashfox DSL은 모델·픽셀 스프라이트·사운드·VFX·구조물·월드�
 | `offset` | 기준점에서의 상대 이동량 | `offset = (1u, 0u, 0u);` |
 
 VFX의 시간 구간은 `time`, 프레임의 기저 방향은 `x_axis`, `y_axis`, `z_axis`로 지정합니다.
-도로의 `width`나 원기둥의 `height`처럼 치수가 하나인 경우에는 해당 치수의 이름을 그대로 씁니다.
-
-사용자 정의 `tree_species`의 `seed_offset`은 지형 시드에 더하는 부호 있는 32비트 정수이며 기본값은 0입니다.
-이름으로 변형을 정하던 버전에서 업그레이드하면 가지 디자인, 90도 단위 회전, 좌우 반전, 숲 나무의 뿌리 깊이가 달라질 수 있습니다.
-기존 배치를 유지하려면 32비트 FNV-1a를 사용해 JavaScript에서 `(fnv1a32("trees/" + oldId) + oldOffset) | 0`을 한 번 계산하세요.
-기존 오프셋이 없으면 0으로 계산하고 부호 있는 결과를 `seed_offset`에 저장하세요.
-예를 들어 오프셋이 없던 `moonwood`에는 `seed_offset = -1750909625;`를 지정합니다.
-수종 이름을 바꿀 때는 이 값과 가지 순서를 유지하세요. 표준 나무에는 이미 기존 값이 적용되어 있습니다.
+구역의 `walk_width`나 원기둥의 `height`처럼 치수가 하나인 경우에는 해당 치수의 이름을 그대로 씁니다.
 
 ## 스펙 찾아보기
 
@@ -37,7 +30,7 @@ VFX의 시간 구간은 `time`, 프레임의 기저 방향은 `x_axis`, `y_axis`
 | [사운드 문법](sounds.md)         | 리터럴 레코드, 소스 변형, 필드 범위, 합성 동작                                           |
 | [VFX 문법](vfx.md)               | 기하 VFX 프리미티브, 절차적 텍스처, 디졸브 스트립, 파티클 이미터                         |
 | [구조물 문법](structures.md)     | Minecraft `.nbt`·glTF 2.0 GLB 건축물, 팔레트, 프리팹, 지붕, 단면 보기                    |
-| [월드 문법](worlds.md)           | 청크 복셀 지형, 지역, 정착지, 도로, 배치 규칙, 바이옴 id                                 |
+| [월드 문법](worlds.md)           | 지형, 구역, 경로, 광장, 배치한 구조물, 소품, 액터, 팩                                    |
 | [훅과 스키마](hooks.md)          | 모듈화된 `schema`, `anchor`, `volume`, `cue`, `meta`, `zone`, `.hooks.json`, 엔진 바인딩 |
 
 여러 에셋을 다루는 프로젝트는 [워크스페이스 설정](../guides/workspace.md)을 참고하세요. 별도의 JSON 계약이며 모든 원본을 감싸야 하는 래퍼는 아닙니다. 내장 표준 라이브러리(`import "std/..."`, 목록 조회 `ashfox library std list`)를 직접 가져오거나 `ashfox docs <topic>`으로 오프라인 문법 가이드를 열람할 수 있습니다. 완전한 제작 과정은 [모델](../guides/models.md), [스프라이트](../guides/sprites.md), [VFX](../guides/vfx.md), [사운드](../guides/sounds.md)에 있습니다.
@@ -56,7 +49,8 @@ VFX의 시간 구간은 `time`, 프레임의 기저 방향은 `x_axis`, `y_axis`
 | `sound name { … }`                      | 효과음 하나             | 오디오 속성, 공간, 보이스, 시퀀스, 변형, 루프·마스터링 설정                                                               |
 | `structure id { … }`                    | Minecraft·GLB 건축물    | 블록 상태 팔레트, 커스텀 `.ashfox` 소품, 프리팹, 지붕, 단면·실내 연산                                                     |
 | 구조물에서 쓰는 `module id { … }`       | 재사용 실내 가구        | 선택적 팔레트와 `export prefab` 모듈                                                                                      |
-| `world name { … }`                      | 청크 복셀 월드 하나     | 지형, 대기, 지역, 정착지, 도로, 경로, 동굴, 랜드마크, 구역, 배치 규칙. import 없음                                        |
+| `world name { … }`                      | 복셀 월드 하나          | 팩 import, 시드, 블록 크기, 지형, 구역, 경로, 광장, 배치, 미리보기                                                        |
+| 월드에서 쓰는 `module id { … }`         | 팩                      | import와 이름 붙인 지형, 표면, 구조물, 소품, 액터, look, audio export                                                     |
 
 모델 진입점의 `model Name { … }` 블록은 선언과 함께 최상위 조립(`settings`, `skeleton`, `motions`, `use`, `connect`)을 직접 담습니다. 스프라이트·사운드·구조물도 바깥 단위 안에 속성을 직접 둡니다. 공용 `module` 선언은 도메인 문맥을 따르며 import가 모듈을 다른 종류의 에셋으로 변환하지 않습니다.
 
