@@ -18,7 +18,8 @@ structure harbor_lighthouse {
   import "std/asset/furniture/spruce_crate" as f_crate;
   seed = 1409; density = 2; traits { tags = [watchtower, coastal]; }
   style = styles.NordicInterior;
-  size = (9b, 26b, 9b);
+  size = (9b, 28b, 9b);
+  origin_y = -2b;
   outputs = [java_structure, glb];
   palette {
     base = mix(solids.block_stone_bricks * 80%, solids.block_cobblestone * 20%);
@@ -38,6 +39,9 @@ structure harbor_lighthouse {
     post = trees.block_spruce_log(axis = y);
     lamp = lighting.block_lantern(hanging = false);
   }
+  // Stone foundation under the outer walls and the porch: a slope shows masonry, not bare soil.
+  walls { from = (2b, -2b, 2b); to = (6b, -1b, 6b); block = base; }
+  box { from = (3b, -2b, 7b); to = (5b, -1b, 7b); block = base; }
   floor ground {
     at = 0b; height = 5b;
     room base_room {

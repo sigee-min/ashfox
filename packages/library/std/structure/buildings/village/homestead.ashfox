@@ -40,8 +40,11 @@ module homestead {
     step = shapes.block_cobblestone_stairs(facing = north, half = bottom);
   }
 
-  // 13 x 24 x 12 blocks, street door on the south wall.
+  // 13 x 26 x 12 blocks with two layers of foundation (place it with origin_y = -2b), street door on the south wall.
   export prefab Homestead {
+    // Stone foundation under the outer walls and the porch: a slope shows masonry, not bare soil.
+    walls { from = (2b, -2b, 2b); to = (10b, -1b, 8b); block = base; }
+    box { from = (5b, -2b, 9b); to = (7b, -1b, 9b); block = base; }
     floor ground {
       at = 0b; height = 5b;
       room farm_kitchen {

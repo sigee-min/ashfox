@@ -33,8 +33,11 @@ module narrow_cottage {
     step = shapes.block_cobblestone_stairs(facing = north, half = bottom);
   }
 
-  // 9 x 21 x 10 blocks, street door on the south wall.
+  // 9 x 23 x 10 blocks with two layers of foundation (place it with origin_y = -2b), street door on the south wall.
   export prefab NarrowCottage {
+    // Stone foundation under the outer walls and the porch: a slope shows masonry, not bare soil.
+    walls { from = (1b, -2b, 1b); to = (7b, -1b, 6b); block = base; }
+    box { from = (3b, -2b, 7b); to = (5b, -1b, 7b); block = base; }
     floor ground {
       at = 0b; height = 4b;
       room kitchen {

@@ -22,7 +22,8 @@ structure harbor_warehouse {
   import "std/structure/room/programs" as rooms;
   seed = 1411; density = 2; traits { tags = [warehouse, coastal]; }
   style = styles.RusticInterior;
-  size = (13b, 24b, 12b);
+  size = (13b, 26b, 12b);
+  origin_y = -2b;
   outputs = [java_structure, glb];
   palette {
     base = mix(solids.block_stone_bricks * 70%, solids.block_mossy_stone_bricks * 20%, solids.block_cobblestone * 10%);
@@ -44,6 +45,9 @@ structure harbor_warehouse {
     step = shapes.block_stone_brick_stairs(facing = north, half = bottom);
     stair_wood = shapes.block_spruce_stairs;
   }
+  // Stone foundation under the outer walls and the porch: a slope shows masonry, not bare soil.
+  walls { from = (2b, -2b, 2b); to = (10b, -1b, 8b); block = base; }
+  box { from = (5b, -2b, 9b); to = (7b, -1b, 9b); block = base; }
   floor ground {
     at = 0b; height = 4b;
     room cargo {

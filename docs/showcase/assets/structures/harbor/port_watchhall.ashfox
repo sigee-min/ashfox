@@ -25,7 +25,8 @@ structure port_watchhall {
   import "std/structure/room/programs" as rooms;
   seed = 1412; density = 2; traits { tags = [hall, coastal]; }
   style = styles.NordicInterior;
-  size = (13b, 26b, 13b);
+  size = (13b, 28b, 13b);
+  origin_y = -2b;
   outputs = [java_structure, glb];
   palette {
     base = mix(solids.block_stone_bricks * 80%, solids.block_mossy_stone_bricks * 20%);
@@ -48,6 +49,9 @@ structure port_watchhall {
     stair_wood = shapes.block_spruce_stairs;
     flue = solids.block_bricks;
   }
+  // Stone foundation under the outer walls and the porch: a slope shows masonry, not bare soil.
+  walls { from = (2b, -2b, 2b); to = (10b, -1b, 9b); block = base; }
+  box { from = (5b, -2b, 10b); to = (7b, -1b, 10b); block = base; }
   floor ground {
     at = 0b; height = 5b;
     room hall {

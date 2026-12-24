@@ -22,7 +22,8 @@ structure chandler_hall {
   import "std/structure/room/programs" as rooms;
   seed = 1402; density = 2; traits { tags = [shop, coastal]; }
   style = styles.NordicInterior;
-  size = (11b, 20b, 11b);
+  size = (11b, 22b, 11b);
+  origin_y = -2b;
   outputs = [java_structure, glb];
   palette {
     stair_wood = shapes.block_spruce_stairs;
@@ -43,6 +44,9 @@ structure chandler_hall {
     lamp_hang = lighting.block_lantern(hanging = true);
     step = shapes.block_stone_brick_stairs(facing = north, half = bottom);
   }
+  // Stone foundation under the outer walls and the porch: a slope shows masonry, not bare soil.
+  walls { from = (2b, -2b, 2b); to = (8b, -1b, 7b); block = base; }
+  box { from = (4b, -2b, 8b); to = (6b, -1b, 8b); block = base; }
   floor ground {
     at = 0b; height = 4b;
     room shop {

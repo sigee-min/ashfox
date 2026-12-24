@@ -156,6 +156,7 @@ const checkBuilding = (spec: string) => {
   const source = `ashfox 1 structure plot {
   import "${spec}" as kit;
   size = (13b, 26b, 12b);
+  origin_y = -2b;
   place kit.${kit} { at = (0b, 0b, 0b); }
 }`;
   const config = buildStandaloneWorkspace({

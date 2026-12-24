@@ -16,7 +16,8 @@ structure red_rowhouse {
   import "std/structure/room/programs" as rooms;
   seed = 1403; density = 2; traits { tags = [row_house, coastal]; }
   style = styles.RusticInterior;
-  size = (9b, 22b, 10b);
+  size = (9b, 24b, 10b);
+  origin_y = -2b;
   outputs = [java_structure, glb];
   palette {
     base = mix(solids.block_stone_bricks * 80%, solids.block_cobblestone * 20%);
@@ -37,6 +38,9 @@ structure red_rowhouse {
     stair_wood = shapes.block_spruce_stairs;
     flue = solids.block_cobblestone;
   }
+  // Stone foundation under the outer walls and the porch: a slope shows masonry, not bare soil.
+  walls { from = (1b, -2b, 1b); to = (7b, -1b, 6b); block = base; }
+  box { from = (3b, -2b, 7b); to = (5b, -1b, 7b); block = base; }
   floor ground {
     at = 0b; height = 4b;
     room home {

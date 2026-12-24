@@ -29,8 +29,12 @@ module corner_cafe {
     trim = solids.block_cyan_concrete;
   }
 
-  // 13 x 17 x 12 blocks, street door on the south wall.
+  // 13 x 19 x 12 blocks with two layers of foundation (place it with origin_y = -2b), street door on the south wall.
   export prefab CornerCafe {
+    // Stone foundation under the outer walls and the porch: a slope shows masonry, not bare soil.
+    walls { from = (2b, -2b, 2b); to = (10b, -1b, 8b); block = base; }
+    box { from = (3b, -2b, 9b); to = (4b, -1b, 9b); block = base; }
+    box { from = (8b, -2b, 9b); to = (9b, -1b, 9b); block = base; }
     floor ground {
       at = 0b; height = 5b;
       room cafe {

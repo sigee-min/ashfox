@@ -31,8 +31,10 @@ module slate_row_house {
     ridge = shapes.block_deepslate_tile_slab(type = bottom);
   }
 
-  // 9 x 21 x 9 blocks, street door on the south wall.
+  // 9 x 23 x 9 blocks with two layers of foundation (place it with origin_y = -2b), street door on the south wall.
   export prefab SlateRowHouse {
+    // Stone foundation under the outer walls: a slope shows masonry, not bare soil.
+    walls { from = (1b, -2b, 1b); to = (7b, -1b, 6b); block = base; }
     floor ground {
       at = 0b; height = 4b;
       room study {
