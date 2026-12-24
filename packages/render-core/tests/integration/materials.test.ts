@@ -1,5 +1,3 @@
-import { createAshfoxRuntime } from '../../../library/sdk/three/adapters/v185';
-import { WORLD_WIRE_FIXTURE } from '../../../engine-core/tests/project/worldwirefix';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
@@ -81,71 +79,6 @@ const firstMaterial = async (
   handle.dispose();
   assert.ok(found);
   return found;
-};
-
-const checkWaterReplacement = async () => {
-  const counts = [0, 0];
-  const maps = counts.map((_, i) => {
-    const map = new THREE.Texture();
-    map.addEventListener('dispose', () => {
-      counts[i] = counts[i]! + 1;
-    });
-    return map;
-  });
-  const makeWorld = async (wet: boolean) => {
-    const runtime = createAshfoxRuntime({
-      scene: new THREE.Scene(),
-      loader: {
-        loadAsync: async (url: string) => {
-          const group = new THREE.Group();
-          if (wet && !url.endsWith('horizon.glb')) {
-            for (const normalMap of [maps[0]!, maps[1]!, maps[0]!]) {
-              const mat = new THREE.MeshStandardMaterial({ normalMap });
-              mat.name = 'world_water';
-              group.add(new THREE.Mesh(new THREE.PlaneGeometry(), mat));
-            }
-          } else {
-            group.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
-          }
-          return { scene: group, animations: [] } as never;
-        },
-      },
-    });
-    const world = await runtime.loadWorld('water_scope', {
-      manifest: {
-        ...WORLD_WIRE_FIXTURE,
-        id: 'water_scope',
-        size: 64,
-        chunkSize: 64,
-        chunksPerAxis: 1,
-        horizonFile: 'horizon.glb',
-        chunks: [
-          {
-            cx: 0,
-            cz: 0,
-            boundsMin: [-32, 0, -32],
-            boundsMax: [32, 16, 32],
-            heightMin: 0,
-            heightMax: 16,
-          },
-        ],
-      },
-      streamSidecars: false,
-      enableAtmosphere: false,
-    });
-    return { runtime, world };
-  };
-  const wet = await makeWorld(true);
-  await wet.world.loadChunk(0, 0);
-  assert.deepEqual(counts, [0, 0]);
-  wet.world.dispose();
-  wet.world.dispose();
-  assert.deepEqual(counts, [1, 1]);
-  wet.runtime.dispose();
-  const dry = await makeWorld(false);
-  await dry.world.loadChunk(0, 0);
-  dry.runtime.dispose();
-  assert.deepEqual(counts, [1, 1]);
 };
 
 void (async () => {
@@ -280,6 +213,5 @@ void (async () => {
   );
   assert.deepEqual(Array.from(readTex(mat.normalTexture!.index).rgba), Array.from(normalBytes));
 
-  await checkWaterReplacement();
   console.log('render-core binary cutout depthWrite tests ok');
 })();

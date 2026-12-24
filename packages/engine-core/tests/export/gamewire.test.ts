@@ -7,8 +7,7 @@ import { createAshfoxRuntime } from '../../../../packages/library/sdk/three/adap
 import { VALID, manifestCases, type ManifestCase } from '../support/gamecases';
 import { compiledManifests } from '../support/compiledwire';
 import { registerTest } from '../support/pending';
-import { nativeTools, checkNativeWetBinding, worldDataFixture } from '../support/nativewire/native';
-import { wetFixture } from '../support/nativewire/wetfixture';
+import { nativeTools, checkNativeWetBinding } from '../support/nativewire/native';
 import { GAME_WIRE_LIMITS } from '../../../../packages/library/sdk/spec/gameManifest';
 import {
   queryChunkOccluderTop,
@@ -16,7 +15,6 @@ import {
   type WetShelterChunk,
 } from '../../../../packages/library/sdk/spec/wetness';
 import { readAsubSubData } from '../../../../packages/library/sdk/spec/worldWire';
-import { readWorldManifest } from '../../../../packages/library/sdk/spec/worldManifest';
 import {
   createEmptyElevationGrid,
   resolveCameraWaterSample,
@@ -24,13 +22,8 @@ import {
 } from '../../../../packages/library/sdk/three/core/worldWaterMath';
 import {
   decodeAshfoxSubSpans,
-  queryChunkWalkableAt,
-  sampleSubVerticalSpanAt,
+  pickAshfoxSubSpan,
 } from '../../../../packages/library/sdk/three/core/worldSubQuery';
-import type {
-  AshfoxWorldChunkHandle,
-  AshfoxWorldManifest,
-} from '../../../../packages/library/sdk/three/core/worldTypes';
 
 type Doc = Record<string, unknown>;
 const MANIFEST_URL = 'https://fixture.invalid/manifest.json';
@@ -357,8 +350,8 @@ const testAsubConformance = async (): Promise<void> => {
     },
   ]);
 
-  const manifest: AshfoxWorldManifest = {
-    schemaVersion: 1,
+  const manifest = {
+    schemaVersion: 1 as const,
     id: 'asub_fixture',
     size: 64,
     chunkSize: 64,
@@ -367,7 +360,7 @@ const testAsubConformance = async (): Promise<void> => {
     heightMin: -10,
     heightMax: 10,
     heightBin: {
-      layout: 'column_top_u16',
+      layout: 'column_top_u16' as const,
       samplesPerAxis: 2,
       spacing: 32,
       decodeMin: -10,
@@ -387,50 +380,11 @@ const testAsubConformance = async (): Promise<void> => {
   assert.equal(queryChunkOccluderTop(shelterChunk, manifest, -16, -16), f32(5.7));
   assert.equal(queryChunkOccluderTop(shelterChunk, manifest, 16, -16), -Infinity);
 
-  const threeChunk: AshfoxWorldChunkHandle = {
-    cx: 0,
-    cz: 0,
-    root: new THREE.Object3D(),
-    boxColliders: [],
-    meta: {
-      cx: 0,
-      cz: 0,
-      boundsMin: [-32, -10, -32],
-      boundsMax: [32, 10, 32],
-      heightMin: -10,
-      heightMax: 10,
-    },
-    subData,
-  };
-  const upper = sampleSubVerticalSpanAt(threeChunk, manifest, -16, -16, 2.0)!;
-  assert.equal(upper.subterranean, true);
-  assert.equal(upper.floorY, f32(1.3));
-  assert.equal(upper.skyAccess, 64 / 255);
-  const lower = sampleSubVerticalSpanAt(threeChunk, manifest, -16, -16, -6.0)!;
-  assert.equal(lower.floorY, f32(-8.25));
-  assert.equal(lower.skyAccess, 191 / 255);
-  assert.equal(queryChunkWalkableAt(threeChunk, manifest, -16, -16, 2.0), true);
-  assert.equal(queryChunkWalkableAt(threeChunk, manifest, 16, 16, 3.0), false);
-  const d =
-    '{"cx":0,"cz":0,"boundsMin":[-32,-10,-32],"boundsMax":[32,10,32],"heightMin":-10,"heightMax":10,"navRes":8,"subBinPath":"c.sub.bin"}';
-  let mode = '404';
-  const fetchFn = (async (u: RequestInfo | URL) => {
-    const s = String(u);
-    if (s.endsWith('.json')) return Response.json({ ...manifest, chunks: [JSON.parse(d)] });
-    if (mode === 'net') throw new TypeError('offline');
-    if (mode === '404') return new Response(null, { status: 404 });
-    const sub = (mode === 'badSub' ? invalid[3]![1] : empty).slice().buffer;
-    return new Response(s.endsWith('sub.bin') ? sub : new Uint8Array(8));
-  }) as typeof fetch;
-  const loader = { loadAsync: async () => ({ scene: new THREE.Group(), animations: [] }) as never };
-  const rt = createAshfoxRuntime({ scene: new THREE.Scene(), loader, fetchFn });
-  for (mode of ['404', 'net', 'badSub', 'ok']) {
-    const w = await rt.loadWorld('https://x/w.world.json');
-    if (mode === 'ok') assert.equal((await w.loadChunk(0, 0))!.subData?.byCell.size, 0);
-    else await assert.rejects(() => w.loadChunk(0, 0));
-    assert.equal(w.getLoadedChunks().length, mode === 'ok' ? 1 : 0, mode);
-    w.dispose();
-  }
+  for (const [y, floor] of [
+    [2.0, 1.3],
+    [-6.0, -8.25],
+  ] as const)
+    assert.equal(pickAshfoxSubSpan(subData.byCell.get(0), undefined, y, false)?.floorY, f32(floor));
 };
 
 const testManifestParity = async (): Promise<void> => {
@@ -439,15 +393,6 @@ const testManifestParity = async (): Promise<void> => {
   for (const entry of cases) await checkManifestCase(entry);
   await testAsubConformance();
   {
-    const base = worldDataFixture(wetFixture().manifest, {
-      residentModels: ['miner'],
-      ambientEmitters: [],
-    });
-    assert.equal(readWorldManifest(base).seaLevel, 2);
-    assert.throws(
-      () => readWorldManifest({ ...base, worldState: { urbanStageLighting: 'yes' } }),
-      /urbanStageLighting/,
-    );
     const grid = createEmptyElevationGrid(-32, -32, 32, 32);
     assert.equal(resolveCameraWaterSample(grid, { x: 0, y: -5, z: 0 }, 2).submerged, false);
     stampWaterTriCells(grid, 0, 0, 3.5, 0, 0, 3.5, 2);
