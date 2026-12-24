@@ -5,6 +5,7 @@ import { sourceTable } from './surfaceRegistry';
 import type { FloraCellId } from '../../../../project/directory/worldFlora';
 import { canonicalJsonString } from '../../../../canonicalJson';
 import { resolveProductWater } from '../../../../compiler/world/waterLook';
+import { WORLD_WATER_DEFAULT_SETTINGS } from '../../../../../../../packages/library/sdk/spec/water';
 import {
   DEFAULT_ASHFOX_SETTINGS,
   type AshfoxSettingsOverride,
@@ -255,7 +256,7 @@ export const buildWorldManifestJson = (
   const playableBounds = computeWorldPlayableBounds(product, chunkMetas);
   const cameraSpawn = resolveWorldCameraSpawn(product);
   const resolvedProduct = resolveProductWater(product, settings);
-  const waterFlowSpeed = settings?.water?.flowSpeed ?? DEFAULT_ASHFOX_SETTINGS.water.flowSpeed;
+  const waterFlowSpeed = settings?.water?.flowSpeed ?? WORLD_WATER_DEFAULT_SETTINGS.flowSpeed;
   return canonicalJsonString({
     schemaVersion: WORLD_MANIFEST_SCHEMA_VERSION,
     id: product.id,
@@ -369,7 +370,7 @@ export const buildChunkMaterials = (
   const water =
     waterBodies.length > 0
       ? buildWaterMaterialSlots(
-          waterOverride?.flowSpeed ?? DEFAULT_ASHFOX_SETTINGS.water.flowSpeed,
+          waterOverride?.flowSpeed ?? WORLD_WATER_DEFAULT_SETTINGS.flowSpeed,
           waterOverride?.clarity !== undefined,
           world.water,
           waterBodies,

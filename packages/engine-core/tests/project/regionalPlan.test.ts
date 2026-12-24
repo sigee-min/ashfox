@@ -253,6 +253,19 @@ const run = async (): Promise<void> => {
     stop.abort();
     assert.throws(() => tiles.next());
   }
+  // The factor on ground plants thins them and nothing else; unstated is 1.
+  const planted = (floraDensity?: number) => {
+    const result = regional.planRegionalWorld({ ...inputOf(1, TOWN), floraDensity });
+    assert.ok(result.ok);
+    const tiles = [...regional.iterateRegionalTiles(result.plan)];
+    const plants = tiles.flatMap((tile) => tile.decorations.flatMap((group) => [...group.cells]));
+    return { tiles, plants: plants.length, objects: tiles.flatMap((tile) => tile.objects) };
+  };
+  const [usual, none, half] = [planted(), planted(0), planted(0.5)];
+  assert.deepEqual(planted(1).tiles, usual.tiles);
+  assert.equal(planted(2).plants, usual.plants, 'a chance is at most 1');
+  assert.ok(none.plants === 0 && half.plants > 0 && half.plants < usual.plants);
+  assert.deepEqual(none.objects, usual.objects);
   for (const [blocks, code] of [
     ['place x { in = core; use = [k.unit, k.walled]; count = 2; }', 'unreachable-door'],
     ['place x { in = core; use = k.unit; count = 1; support = shore; }', 'unreachable-door'],

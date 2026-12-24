@@ -43,6 +43,15 @@ const unheardRules = (
   });
 };
 
+/** The chance of the ground plants of every pack, times the factor of the author, at most 1. */
+const scaledPlants = (surfaces: RegionalPlan['surfaces'], factor = 1): RegionalPlan['surfaces'] =>
+  surfaces.map((surface) => {
+    const { decoration } = surface;
+    if (!decoration || factor === 1) return surface;
+    const density = Math.min(1, decoration.density * factor);
+    return { ...surface, decoration: { ...decoration, density } };
+  });
+
 export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
   try {
     const terrain = resolveTerrain(input.intent, input.packs);
@@ -70,6 +79,7 @@ export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
       terrain: terrain.spec,
       summary: terrain.summary,
       ...facts,
+      surfaces: scaledPlants(facts.surfaces, input.floraDensity),
       zones,
       flights,
       tiles: indexTiles(zones, flights, terrain.tileBlocks),

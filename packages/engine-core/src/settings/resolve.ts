@@ -74,7 +74,6 @@ export const SETTINGS_DESCRIPTORS: readonly SettingsDescriptor[] = Object.freeze
     numberField(1.0, 5.0),
   ),
   descriptor('audit.maxTileNoiseRate', 'ASHFOX_AUDIT_MAX_TILE_NOISE_RATE', numberField(0, 1)),
-  descriptor('world.village.prop_density', 'ASHFOX_WORLD_VILLAGE_PROP_DENSITY', numberField(0, 2)),
   descriptor('world.floraDensity', 'ASHFOX_WORLD_FLORA_DENSITY', numberField(0, 2)),
   descriptor('world.aoStrength', 'ASHFOX_WORLD_AO_STRENGTH', numberField(0, 1)),
   descriptor(
@@ -197,9 +196,8 @@ export const resolveSettings = (
   const validated = layers.map((raw, i) =>
     raw === undefined ? undefined : validateSettingsLayer(raw, `settings[${i}]`),
   );
-  const settings = deepFreeze(
-    mergeSettingsOverrides(DEFAULT_ASHFOX_SETTINGS, ...validated),
-  ) as AshfoxSettings;
+  const merged = mergeSettingsOverrides(DEFAULT_ASHFOX_SETTINGS, ...validated);
+  const settings = deepFreeze({ ...merged, water: merged.water ?? {} }) as AshfoxSettings;
   resolvedSettings.add(settings);
   return settings;
 };

@@ -100,7 +100,7 @@ Three.js 월드 지형에서 `balanced`, `high`, `ultra` 등급은 모서리 하
 
 ## 설정 재정의 (`--set` 및 `ASHFOX_*`)
 
-`build`는 반복 가능한 `--set <path=value>` 재정의와 아래에 등록된 `ASHFOX_*` 설정 환경 변수를 지원합니다(잘못된 값은 종료 코드 `2`로 즉시 실패). 각 경로는 값을 받는 최하위 설정 키를 지정해야 하며 `world.village.prop_density`처럼 중첩된 경로도 가능합니다. 같은 키를 여러 번 지정하면 마지막 값이 적용됩니다. 우선순위는 `기본값 < .ashfoxworkspace settings < ASHFOX_* 환경 변수 < --set`이며 개별 에셋 원본의 명시적 선언이 주입된 설정보다 우선합니다.
+`build`는 반복 가능한 `--set <path=value>` 재정의와 아래에 등록된 `ASHFOX_*` 설정 환경 변수를 지원합니다(잘못된 값은 종료 코드 `2`로 즉시 실패). 각 경로는 값을 받는 최하위 설정 키를 지정해야 하며 `world.floraDensity`처럼 중첩된 경로도 가능합니다. 같은 키를 여러 번 지정하면 마지막 값이 적용됩니다. 우선순위는 `기본값 < .ashfoxworkspace settings < ASHFOX_* 환경 변수 < --set`이며 개별 에셋 원본의 명시적 선언이 주입된 설정보다 우선합니다.
 
 <!-- prettier-ignore -->
 | 환경 변수 | `--set` 경로 | 허용 값 |
@@ -121,11 +121,12 @@ Three.js 월드 지형에서 `balanced`, `high`, `ultra` 등급은 모서리 하
 | `ASHFOX_AUDIT_MAX_CONFETTI_RATIO` | `audit.maxConfettiRatio` | `number in [0, 1]` |
 | `ASHFOX_AUDIT_MAX_GROUND_LUMINANCE_SPREAD` | `audit.maxGroundLuminanceSpread` | `number in [1, 5]` |
 | `ASHFOX_AUDIT_MAX_TILE_NOISE_RATE` | `audit.maxTileNoiseRate` | `number in [0, 1]` |
-| `ASHFOX_WORLD_VILLAGE_PROP_DENSITY` | `world.village.prop_density` | `number in [0, 2]` |
 | `ASHFOX_WORLD_FLORA_DENSITY` | `world.floraDensity` | `number in [0, 2]` |
 | `ASHFOX_WORLD_AO_STRENGTH` | `world.aoStrength` | `number in [0, 1]` |
 | `ASHFOX_WORLD_TERRAIN_TILE_PX` | `world.terrainTilePx` | `16 \| 32 \| 64 \| 128 \| 256` |
 
 `integer`는 정수, `number`는 수를 뜻하며 각 수치 범위는 양 끝값을 포함합니다.
+
+`water.*` 값을 명시하면 모든 수역의 해당 필드를 덮어쓰며, `water.flowSpeed`는 프리셋 유속에 곱하는 계수입니다. 명시하지 않은 값은 프리셋을 그대로 둡니다. `world.floraDensity`는 팩의 지면 식물 배치 확률에 곱하며 최대 1입니다. 개수, 간격, 나무는 바꾸지 않습니다.
 
 {{source-code:3}}

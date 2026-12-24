@@ -25,6 +25,7 @@ import type { StructureGrid } from '../../../../../compiler/structure/contract';
 import type { RegionalInput, RegionalPlan } from '../../../../../compiler/world/regional';
 import { contentOf } from '../../../../../compiler/world/regional/lookup';
 import { resolveWorldWaterModule } from '../../../../../compiler/world/waterLibrary';
+import { applyBodyWaterSettings } from '../../../../../compiler/world/waterLook';
 import { bindLookBlock } from '../../../../../project/directory/lookDecl';
 import { standardPath } from '../../../../../project/stdlib/defaults';
 import type { RecordScope } from '../../../../../project/stdlib/records';
@@ -65,7 +66,10 @@ const waterOf = (input: RegionalInput, plan: RegionalPlan, sources: RegionalSour
   const { water } = resolveWorldWaterModule(input.intent.sourcePath, sources.read, sources.scope);
   const kind = plan.terrain.seaLevelMeters > 0 ? ('ocean' as const) : ('river' as const);
   const preset = water.rules.get(`${kind}__any__any`)!;
-  return [{ id: 'water', kind, ...water.presets[preset]! }];
+  const stated = input.water ?? {};
+  const body = applyBodyWaterSettings({ id: 'water', kind, ...water.presets[preset]! }, stated);
+  // The speed is a factor on the flow of the preset.
+  return [{ ...body, flowSpeedMps: body.flowSpeedMps * (stated.flowSpeed ?? 1) }];
 };
 
 const soundscapeOf = (input: RegionalInput, plan: RegionalPlan, sources: RegionalSources) => {

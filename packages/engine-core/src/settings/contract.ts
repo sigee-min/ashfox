@@ -1,6 +1,5 @@
 import { deepFreeze } from '../immutable';
 import type { SurfaceTilePx } from '../../../../packages/library/sdk/spec/surface';
-import { WORLD_WATER_DEFAULT_SETTINGS } from '../../../../packages/library/sdk/spec/water';
 
 export type TerrainTilePx = SurfaceTilePx;
 export const WORLD_VILLAGE_DRESSINGS = ['low', 'medium', 'high'] as const;
@@ -31,12 +30,7 @@ export interface AshfoxAuditSettings {
   readonly maxTileNoiseRate: number;
 }
 
-interface AshfoxVillageSettings {
-  readonly prop_density: number;
-}
-
 export interface AshfoxWorldSettings {
-  readonly village: AshfoxVillageSettings;
   readonly floraDensity: number;
   readonly aoStrength: number;
   readonly terrainTilePx: TerrainTilePx;
@@ -44,7 +38,8 @@ export interface AshfoxWorldSettings {
 
 export interface AshfoxSettings {
   readonly blocks: AshfoxBlockSettings;
-  readonly water: AshfoxWaterSettings;
+  /** Only what an author states: each overrides the preset of every water body. */
+  readonly water: Partial<AshfoxWaterSettings>;
   readonly audit: AshfoxAuditSettings;
   readonly world: AshfoxWorldSettings;
 }
@@ -94,7 +89,7 @@ export const DEFAULT_ASHFOX_SETTINGS: AshfoxSettings = deepFreeze({
     groundContrastMax: 0.14,
     normalStrength: 0.35,
   },
-  water: { ...WORLD_WATER_DEFAULT_SETTINGS },
+  water: {},
   audit: {
     maxBlockColors: 6,
     maxConfettiRatio: 0.04,
@@ -102,9 +97,6 @@ export const DEFAULT_ASHFOX_SETTINGS: AshfoxSettings = deepFreeze({
     maxTileNoiseRate: 0.14,
   },
   world: {
-    village: {
-      prop_density: 1,
-    },
     floraDensity: 1.0,
     aoStrength: 0.65,
     terrainTilePx: 512,

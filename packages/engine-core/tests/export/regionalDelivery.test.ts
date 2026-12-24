@@ -459,6 +459,14 @@ const run = async (): Promise<void> => {
   const { plan } = planned;
   const gridOf = (file: string) => (file === 'a/post.ashfox' ? post : solveStructure(file));
   const scene = delivery.resolveRegionalScene(input, plan, { scope, read: access.read, gridOf });
+  // A stated water setting overrides the preset of the body; an unstated one leaves it.
+  const clear = { ...input, water: { clarity: 0.2, flowSpeed: 2 } };
+  const resolved = delivery.resolveRegionalScene(clear, plan, { scope, read: access.read, gridOf });
+  const [[preset], [set]] = [scene.file.water, resolved.file.water];
+  assert.deepEqual(
+    [set!.clarity, set!.flowSpeedMps, set!.foamStrength],
+    [0.2, preset!.flowSpeedMps * 2, preset!.foamStrength],
+  );
   const world = { input, plan, surfaces: skin, scene, revision: 'test', ...kinds };
   const root = mkdtempSync(join(tmpdir(), 'ashfox-regional-'));
   try {

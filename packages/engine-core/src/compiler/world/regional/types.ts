@@ -2,6 +2,7 @@
  * Records of the regional plan (#3719): input, macro plan, failure and region tiles.
  * Positions are integer blocks in X and Z and half-block ticks in Y, from the terrain centre.
  */
+import type { AshfoxSettings } from '../../../settings';
 import type { CompiledModel } from '../../../model/compiled';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { LookWeatherSpec } from '../../../project/directory/lookDecl';
@@ -34,6 +35,9 @@ export interface RegionalInput {
   readonly packs: readonly RegionalPack[];
   /** The compiled file of a prop or actor; the build compiles these files anyway. */
   readonly objectOf: (source: string) => ObjectSource;
+  /** Stated settings: the water fields an author writes, and the factor on ground plants. */
+  readonly water?: AshfoxSettings['water'];
+  readonly floraDensity?: number;
 }
 
 export type GroundKind = PublicCell['surface'] | 'shoulder' | 'walk';

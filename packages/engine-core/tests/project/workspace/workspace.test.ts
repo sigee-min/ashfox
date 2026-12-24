@@ -529,7 +529,6 @@ terrain ground { preset = land.flat; size = (64m, 64m); } }`,
   const wA = compileWet();
   const wDefault = compileWet({
     blocks: { maxColors: 6 },
-    water: { flowSpeed: DEFAULT_ASHFOX_SETTINGS.water.flowSpeed },
     world: { aoStrength: DEFAULT_ASHFOX_SETTINGS.world.aoStrength },
   });
   const wAudit = compileWet({ audit: { maxConfettiRatio: 0 } });
@@ -538,6 +537,8 @@ terrain ground { preset = land.flat; size = (64m, 64m); } }`,
   const wColors = compileWet({ blocks: { maxColors: 4 } });
   const wAo = compileWet({ world: { aoStrength: 0.2 } });
   assert.equal(wDefault.buildKey, wA.buildKey);
+  // A water field that is stated overrides the presets, so it counts even at its usual value.
+  assert.notEqual(compileWet({ water: { flowSpeed: 1 } }).buildKey, wA.buildKey);
   assert.equal(wAudit.buildKey, wA.buildKey);
   assert.equal(wClarity.sourceHash, wA.sourceHash);
   assert.equal(wFlow.sourceHash, wA.sourceHash);
