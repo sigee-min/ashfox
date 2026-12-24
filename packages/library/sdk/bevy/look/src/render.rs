@@ -925,6 +925,7 @@ pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) 
                 sync_water_materials,
                 sync_glass_materials,
                 sync_wet_materials,
+                sync_sky_time.after(sync_look_cameras),
             )
                 .in_set(AshfoxSet::LookBind),
         )
@@ -1322,6 +1323,14 @@ fn sync_material_emissive(
             let gain = material_gain_for_plan(entry.stage_gains, plan);
             apply_gain_if_changed(entry, gain, &mut std_materials, &mut stats);
         }
+    }
+}
+
+/// The clouds drift with the app's clock; binding a plan states the sky at time zero.
+fn sync_sky_time(time: Option<Res<Time>>, mut cameras: Query<&mut AshfoxAerialAgxSettings>) {
+    let t = time.map_or(0.0, |t| t.elapsed_secs());
+    for mut settings in &mut cameras {
+        settings.sky_extra.w = t;
     }
 }
 
