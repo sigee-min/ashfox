@@ -10,7 +10,7 @@
 use super::look::AshfoxRegionalLook;
 use super::maps::{MapAssets, MapFiles, read_maps};
 use super::ready::{Uploads, Waiting};
-use super::spawn::RegionalDraw;
+use super::spawn::WorldPicture;
 use crate::regional::plugin::AshfoxRegionalState;
 use crate::regional::source::RegionalSource;
 use ashfox_bevy_foundation::regional::{RegionalArchetype, RegionalFileRef, RegionalMaps, TileKey};
@@ -37,7 +37,8 @@ use std::path::{Path, PathBuf};
 type ModelFiles = (Vec<u8>, Vec<MapFiles>);
 
 enum Model {
-    Reading(Task<Result<ModelFiles, String>>),
+    /// The files on their way and the path they will be handed to Bevy under.
+    Reading(Task<Result<ModelFiles, String>>, String),
     Loading(Handle<WorldAsset>, String, Vec<MapFiles>),
     Ready(Handle<WorldAsset>),
     /// Failed for good; its placements stay empty.
@@ -124,7 +125,8 @@ impl Models {
                 sha256: file.sha256.clone(),
             };
             let read = read_model(source.clone(), file, archetype.maps.clone());
-            Model::Reading(IoTaskPool::get().spawn(read))
+            let path = format!("ashfox/regional/{}/{at}.glb", source.generation);
+            Model::Reading(IoTaskPool::get().spawn(read), path)
         });
     }
 
@@ -171,9 +173,9 @@ impl Models {
     ) {
         for (&at, model) in &mut self.models {
             match model {
-                Model::Reading(task) => match block_on(poll_once(task)) {
+                Model::Reading(task, path) => match block_on(poll_once(task)) {
                     Some(Ok((bytes, maps))) => {
-                        let path = format!("ashfox/regional/{at}_{}.glb", bytes.len());
+                        let path = std::mem::take(path);
                         memory.insert_asset(PathBuf::from(&path), Path::new(&path), bytes);
                         let scene = GltfAssetLabel::Scene(0);
                         let handle = server.load(scene.from_asset(format!("embedded://{path}")));
@@ -213,7 +215,7 @@ impl Models {
         match self.models.get(&at)? {
             Model::Ready(handle) => Some(Some(handle)),
             Model::Missing => Some(None),
-            Model::Reading(_) | Model::Loading(..) => None,
+            Model::Reading(..) | Model::Loading(..) => None,
         }
     }
 }
@@ -281,28 +283,42 @@ fn gathered(part: &Mesh, from: Transform, places: &[Transform]) -> Option<Mesh> 
 pub(crate) fn raise_models(
     mut commands: Commands,
     scenes: Scenes,
-    state: Res<AshfoxRegionalState>,
+    mut state: ResMut<AshfoxRegionalState>,
     uploads: Res<Uploads>,
-    mut draw: ResMut<RegionalDraw>,
     mut shapes: ResMut<Assets<Mesh>>,
     mut maps: MapAssets,
 ) {
-    if state.open.is_none() {
-        return;
+    let state = &mut *state;
+    for open in state.open.iter_mut().chain(&mut state.next) {
+        let serial = open.serial;
+        let picture = &mut open.picture;
+        picture
+            .models
+            .advance(&scenes.server, &scenes.memory, &mut maps);
+        // A scene is dressed once, so it waits for the arrays.
+        if picture.surfaces().is_none() {
+            continue;
+        }
+        let look = Dress {
+            key: scenes.look.key.clone(),
+            arrays: picture.arrays.clone(),
+        };
+        for (key, tile) in raise(picture, &mut commands, &scenes, &look, &mut shapes) {
+            uploads.wait((serial, key), tile);
+        }
     }
-    let draw = &mut *draw;
-    draw.models
-        .advance(&scenes.server, &scenes.memory, &mut maps);
-    // A scene is dressed once, so it waits for the arrays.
-    if draw.surfaces().is_none() {
-        return;
-    }
-    let look = Dress {
-        key: scenes.look.key.clone(),
-        arrays: draw.arrays.clone(),
-    };
+}
+
+/// Stands what has its models and answers the tiles that are complete.
+fn raise(
+    picture: &mut WorldPicture,
+    commands: &mut Commands,
+    scenes: &Scenes,
+    look: &Dress,
+    shapes: &mut Assets<Mesh>,
+) -> Vec<(TileKey, Waiting)> {
     let mut complete: Vec<TileKey> = Vec::new();
-    for (&key, tile) in &mut draw.raising {
+    for (&key, tile) in &mut picture.raising {
         if tile.stood {
             if tile.raised.iter().all(|&e| scenes.stands(e)) {
                 complete.push(key);
@@ -311,18 +327,18 @@ pub(crate) fn raise_models(
         }
         let placed = tile.wanted.iter().map(|w| w.0);
         let mut kinds = placed.chain(tile.plants.iter().map(|p| p.0));
-        if kinds.any(|at| draw.models.get(at).is_none()) {
+        if kinds.any(|at| picture.models.get(at).is_none()) {
             continue;
         }
         let mut grown = true;
         for &(at, _) in &tile.plants {
-            grown &= draw.models.template(at, &mut commands, &scenes, &look);
+            grown &= picture.models.template(at, commands, scenes, look);
         }
         if !grown {
             continue;
         }
         for (at, place) in tile.wanted.drain(..) {
-            let Some(Some(model)) = draw.models.get(at) else {
+            let Some(Some(model)) = picture.models.get(at) else {
                 continue;
             };
             let model = WorldAssetRoot(model.clone());
@@ -331,7 +347,7 @@ pub(crate) fn raise_models(
             tile.raised.push(entity.id());
         }
         for (at, places) in tile.plants.drain(..) {
-            let template = draw.models.templates.get(&at);
+            let template = picture.models.templates.get(&at);
             for &(part, from) in template
                 .and_then(|t| t.parts.as_ref())
                 .into_iter()
@@ -357,12 +373,14 @@ pub(crate) fn raise_models(
         }
         tile.stood = true;
     }
+    let mut stood = Vec::new();
     for key in complete {
-        if let Some(mut tile) = draw.raising.remove(&key) {
+        if let Some(mut tile) = picture.raising.remove(&key) {
             for &entity in &tile.raised {
                 scenes.meshes_under(entity, &mut tile.assets);
             }
-            uploads.wait(key, tile.assets);
+            stood.push((key, tile.assets));
         }
     }
+    stood
 }

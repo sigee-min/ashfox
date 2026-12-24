@@ -24,6 +24,7 @@ export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   'foundation/src/assets.rs',
   'foundation/src/assets/chunk.rs',
   'foundation/src/assets/game.rs',
+  'foundation/src/assets/regional.rs',
   'foundation/src/assets/tracker.rs',
   'foundation/src/assets/world.rs',
   'foundation/src/delivery.rs',
@@ -80,6 +81,7 @@ export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   'streaming/src/regional/source.rs',
   'streaming/src/regional/stream.rs',
   'streaming/src/regional/tile.rs',
+  'streaming/src/regional/world.rs',
   'streaming/src/terrain.rs',
   'streaming/src/terrain_crevice.wgsl',
 ]);

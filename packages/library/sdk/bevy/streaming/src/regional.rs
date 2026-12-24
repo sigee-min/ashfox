@@ -8,14 +8,17 @@ mod query;
 mod source;
 mod stream;
 mod tile;
+mod world;
 
 #[cfg(feature = "render")]
 pub use draw::AshfoxRegionalLook;
 pub use plugin::{
     AshfoxRegionalConfig, AshfoxRegionalPlugin, AshfoxRegionalState, AshfoxRegionalWorld,
-    AshfoxRegionalWorldFailed, AshfoxRegionalWorldReady, AshfoxTileHidden, AshfoxTileShown,
+    AshfoxRegionalWorldFailed, AshfoxRegionalWorldReady, AshfoxTileFailed, AshfoxTileHidden,
+    AshfoxTileShown,
 };
 pub use query::{
     AshfoxRegionalGround, RegionalGroundData, RegionalPath, RegionalSubSpan, RegionalVerticalSpan,
 };
 pub use stream::{RegionalBudget, RegionalStep, RegionalStream, RegionalStreamStats};
+pub use world::AshfoxTile;

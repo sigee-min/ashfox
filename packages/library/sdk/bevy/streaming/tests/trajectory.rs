@@ -4,10 +4,10 @@ use bevy::asset::io::{AssetSourceBuilder, AssetSourceId, memory::*};
 use bevy::asset::{AssetApp, AssetPlugin, AssetServer, Assets};
 use bevy::ecs::{entity::Entity, observer::On, resource::Resource, system::ResMut, world::Mut};
 use bevy::{MinimalPlugins, app::App, math::DVec3, state::state::NextState};
-use {AshfoxAssetTracker as Tr, ChunkTier::*, FloatingOriginObserver as Fo, WorldChunkFileKind::*};
-use {AshfoxGameManifest as Gm, AshfoxStreamingAnchor as Sa, AshfoxWorldPhase as Ph};
-use {AshfoxStreamingMetrics as Mt, AshfoxStreamingState as Ss, AshfoxWorldManifest as Wm};
-use {ashfox_bevy_foundation::*, ashfox_bevy_streaming::*, std::fs, std::path::Path};
+use {AshfoxAssetTracker as Tr, ChunkTier::*, FloatingOriginObserver as Fo};
+use {AshfoxStreamingAnchor as Sa, AshfoxWorldPhase as Ph};
+use {AshfoxStreamingMetrics as Mt, AshfoxStreamingState as Ss};
+use {ashfox_bevy_foundation::*, ashfox_bevy_streaming::*, std::path::Path};
 const CM: &str = r#"{"cx":0,"cz":0,"boundsMin":[0,0,0],"boundsMax":[64,16,64],"heightMin":0,"heightMax":16,"worldHeightMin":0,"worldHeightMax":16,"lodErrors":[0,0.5,1],"lodDistances":[64,128,256],"drawCallsLod0":1,"scatterCount":0,"poiCount":1,"settlements":["s"],"bridgeCount":0,"caveCount":1,"navRes":4,"zoneIds":["z"],"landmarkCount":1,"boxColliderCount":1,"boxColliders":[{"min":[1,0,1],"max":[5,4,5],"kind":"structure"}]}"#;
 const FMT: &str = r#"{"layout":"column_top_u16","samplesPerAxis":2,"spacing":32,"decodeMin":0,"decodeMax":65.535}"#;
 #[derive(Resource, Default)]
@@ -485,53 +485,6 @@ fn descriptor_replacement_invalidates_stale_generations() {
     assert!(rs::<Ss>(&a).in_flight_count() + rs::<Ss>(&a).cached_handle_count() == 0);
 }
 #[test]
-#[ignore = "requires ASHFOX_REAL_EXPORT_DIR pointing at a CLI-exported game-assets pack"]
-fn real_cli_export() {
-    let env = std::env::var("ASHFOX_REAL_EXPORT_DIR").expect("ASHFOX_REAL_EXPORT_DIR unset");
-    let (dir, km) = (Path::new(&env), AssetKey::new("m").unwrap());
-    let ap = AssetPlugin {
-        file_path: env.clone(),
-        ..Default::default()
-    };
-    let mut a = mk(None, ap, AshfoxStreamingConfig::default());
-    a.add_plugins(AshfoxAssetsPlugin);
-    let srv = rs::<AssetServer>(&a).clone();
-    let mut tr = a.world_mut().resource_mut::<Tr>();
-    let mh = tr.request::<Gm>(&srv, km.clone(), "manifest.json").handle;
-    let ok = |x: &App| matches!(rs::<Tr>(x).state(&km), Some(AshfoxAssetState::Ready { .. }));
-    let _ = (0..400).find(|_| ok(&a) || (a.update(), false).1);
-    let gm = rs::<Assets<Gm>>(&a).get(&mh).unwrap();
-    let wh = gm.world_handles.values().next().unwrap();
-    let wm = rs::<Assets<Wm>>(&a).get(wh).unwrap().clone();
-    let (c0, sz, o, b) = (wm.chunks[0], wm.chunk_size, -wm.size * 0.5, &wm.height_bin);
-    let p = |k| dir.join(wm.chunk_file_path(c0, k).unwrap().path());
-    let est = fs::metadata(p(Glb)).unwrap().len();
-    a.insert_resource(WorldGrid::from_world_manifest(&wm, est, 4).unwrap());
-    a.world_mut().resource_mut::<NextState<_>>().set(Ph::Active);
-    let obs = a.world_mut().spawn((Fo, Sa::default())).id();
-    mv(&mut a, &[obs], 0.);
-    tick(&mut a, 120);
-    let meta: AshfoxChunkMeta = serde_json::from_slice(&fs::read(p(Meta)).unwrap()).unwrap();
-    let (hb, nb) = (fs::read(p(Height)).unwrap(), fs::read(p(Nav)).unwrap());
-    let (ox, oz) = (o + c0.cx as f64 * sz, o + c0.cz as f64 * sz);
-    let inp = ChunkCollisionInput {
-        coord: c0,
-        origin_xz: [ox, oz],
-        chunk_size_m: sz,
-        meta: &meta,
-        height: Some((&hb, b)),
-        nav_bytes: Some(&nb),
-        sub_bytes: None,
-    };
-    bind_chunk_collision(a.world_mut(), inp).unwrap();
-    let (lo, sp) = (b.decode_min, 0.5 * b.spacing);
-    let ey = lo + u16::from_le_bytes([hb[0], hb[1]]) as f64 / 65535. * (b.decode_max - lo);
-    assert!((query_height_at(a.world(), c0, ox + sp, oz + sp, None).unwrap() - ey).abs() < 1e-2);
-    let t = rs::<Mt>(&a);
-    let ps = (t.p95_update_us(), t.p99_update_us(), t.worst_update_us());
-    println!("REAL_STREAM n={} p={ps:?} {t:?}", wm.chunks.len());
-}
-#[test]
 fn terrain_multipart_and_damaged_slot_err() {
     let (mut k, h, t) = ([0u8; 176], sha256_hex, WORLD_TERRAIN_ARRAYS_FILE);
     k[..12].copy_from_slice(b"\xabKTX 20\xbb\r\n\x1a\n");
@@ -671,4 +624,73 @@ fn regional_vectors_take_memory_in_one_order() {
             assert_eq!(serde_json::json!(uploads), case["uploads"]);
         }
     }
+    // The same index published, without the finest ground, so those tiles fail.
+    use ashfox_bevy_foundation::delivery::sha256_hex;
+    use ashfox_bevy_streaming::regional::*;
+    let (dir, scene) = (Dir::default(), sha256_hex(b"{}"));
+    let publish = |revision: &str| {
+        let mut header = header.clone();
+        header["revision"] = revision.into();
+        header["scene"] =
+            serde_json::json!({ "path": "s", "bytes": 2, "sha256": format!("sha256:{scene}") });
+        let text = [&[header.to_string()], &lines[1..]].concat().join("\n");
+        let name = sha256_hex(text.as_bytes());
+        for (at, bytes) in [("index.jsonl", text.as_str()), ("s", "{}"), ("p", "")] {
+            dir.insert_asset_text(Path::new(&format!("w/generations/{name}/{at}")), bytes);
+        }
+        let current = format!(r#"{{"generation":"{name}"}}"#);
+        dir.insert_asset_text(Path::new("w/current.json"), &current);
+    };
+    publish("first");
+    let mut a = App::new();
+    let root = dir.clone();
+    let source = move || Box::new(MemoryAssetReader { root: root.clone() }) as _;
+    a.register_asset_source(AssetSourceId::Default, AssetSourceBuilder::new(source));
+    a.add_plugins((MinimalPlugins, AssetPlugin::default(), AshfoxRegionalPlugin));
+    a.init_resource::<Log>();
+    a.add_observer(|_: On<AshfoxTileFailed>, mut l: ResMut<Log>| l.0.push(ChunkCoord::new(0, 0)));
+    a.world_mut().resource_mut::<NextState<_>>().set(Ph::Active);
+    a.world_mut().spawn(Fo);
+    let key = AssetKey::new("w").unwrap();
+    let mut world = AshfoxRegionalWorld {
+        key: key.clone(),
+        current: "w/current.json".into(),
+        sha256: None,
+    };
+    a.insert_resource(world.clone());
+    let revision = |a: &App| {
+        let index = rs::<AshfoxRegionalState>(a).index();
+        index.map(|i| i.header.revision.clone())
+    };
+    let until = |a: &mut App, done: &dyn Fn(&App) -> bool| {
+        for _ in 0..2000 {
+            tick(a, 1);
+            if done(a) {
+                return;
+            }
+        }
+        panic!(
+            "the world did not settle: {:?}",
+            rs::<AshfoxRegionalState>(a).error()
+        );
+    };
+    until(&mut a, &|a| !rs::<Log>(a).0.is_empty());
+    assert_eq!(rs::<AshfoxRegionalState>(&a).shown_tiles().len(), 2);
+    publish("second");
+    let server = rs::<AssetServer>(&a).clone();
+    a.world_mut().resource_mut::<Tr>().reload(&server, &key);
+    until(&mut a, &|a| {
+        assert_eq!(
+            rs::<AshfoxRegionalState>(a).shown_tiles().len(),
+            2,
+            "a hole"
+        );
+        revision(a).as_deref() == Some("second")
+    });
+    world.sha256 = Some(scene.clone());
+    a.insert_resource(world);
+    until(&mut a, &|a| rs::<AshfoxRegionalState>(a).error().is_some());
+    assert_eq!(revision(&a).as_deref(), Some("second"));
+    let tiles = a.world_mut().query::<&AshfoxTile>().iter(a.world()).count();
+    assert_eq!(tiles, 2);
 }

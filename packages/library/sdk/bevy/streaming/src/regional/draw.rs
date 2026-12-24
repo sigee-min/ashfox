@@ -33,7 +33,7 @@ use std::any::TypeId;
 
 pub use look::AshfoxRegionalLook;
 pub(crate) use mesh::TileMeshes as TilePicture;
-pub(crate) use spawn::RegionalDraw;
+pub(crate) use spawn::WorldPicture;
 
 /// Sections only a picture needs.
 pub(crate) const PICTURE_SECTIONS: [&str; 2] = ["mesh", "decoration"];
@@ -129,7 +129,6 @@ impl Plugin for RegionalDrawPlugin {
         configure_ashfox_sets(app);
         app.insert_resource(RegionalRenderer)
             .insert_resource(uploads)
-            .init_resource::<RegionalDraw>()
             .init_resource::<AshfoxRegionalLook>()
             .add_systems(
                 Update,

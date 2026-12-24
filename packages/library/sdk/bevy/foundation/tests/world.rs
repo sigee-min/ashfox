@@ -1,7 +1,6 @@
 //! Headless contract tests for `ashfox-bevy-foundation` (no window, renderer, or GPU).
 
 use AshfoxWorldPhase::{Active, Idle};
-use WorldChunkFileKind::{Glb, Height, Meta, Nav};
 use ashfox_bevy_foundation::{AshfoxAssetState as St, AshfoxAssetStatusEvent as Ev, *};
 use ashfox_bevy_foundation::{AshfoxAssetTracker as Tr, AshfoxChunkMeta as Cm};
 use ashfox_bevy_foundation::{AshfoxGameManifest as Gm, AshfoxWorldManifest as Wm};
@@ -13,10 +12,10 @@ use bevy::{MinimalPlugins, app::*, math::*, transform::components::Transform};
 use serde_json::{Value, from_str, from_value, json};
 use std::{path::Path, time::*};
 
-const M: &str = r#"{"format":"ashfox-game-assets","version":1,"assets":[{"id":"fantasy_harbor","kind":"world","meta":"worlds/fantasy_harbor.world.json","coordinateSystem":"gltf2","size":128,"chunkSize":64,"chunkCount":2,"files":[{"path":"worlds/fantasy_harbor.world.json","sha256":"abc","byteLength":200}]}]}"#;
+const M: &str = r#"{"format":"ashfox-game-assets","version":1,"assets":[{"id":"fantasy_harbor","kind":"world","meta":"w/current.json","coordinateSystem":"gltf2","files":[{"path":"w/current.json","sha256":"abc","byteLength":82}]}]}"#;
 const W: &str = r#"{"schemaVersion":1,"id":"fantasy_harbor","size":128,"chunkSize":64,"chunksPerAxis":2,"seaLevel":0,"heightMin":-4,"heightMax":32,"heightBin":{"layout":"column_top_u16","samplesPerAxis":64,"spacing":1,"decodeMin":-4,"decodeMax":32},"horizonFile":"world_horizon.glb","chunks":[{"cx":0,"cz":0},{"cx":1,"cz":0}]}"#;
 const C: &str = r#"{"cx":0,"cz":0,"boundsMin":[-64,-4,-64],"boundsMax":[0,32,0],"heightMin":0,"heightMax":12,"worldHeightMin":-4,"worldHeightMax":32,"lodErrors":[0.0,0.5,1.0],"lodDistances":[64,128,256],"drawCallsLod0":4,"scatterCount":10,"poiCount":1,"settlements":["harbor_town"],"bridgeCount":0,"caveCount":0,"navRes":32,"zoneIds":["quay"],"landmarkCount":1,"giBinPath":"chunks/c_0_0.gi.bin","giBrickCount":2,"boxColliderCount":0,"voxelGi":{"schemaVersion":1,"cx":0,"cz":0}}"#;
-const M2: &str = r#"{"format":"ashfox-game-assets","version":1,"assets":[{"id":"a","kind":"world","meta":"w.world.json","coordinateSystem":"gltf2","size":64,"chunkSize":64,"chunkCount":1,"files":[{"path":"w.world.json","sha256":"0","byteLength":1}]},{"id":"a","kind":"world","meta":"w.world.json","coordinateSystem":"gltf2","size":64,"chunkSize":64,"chunkCount":1,"files":[{"path":"w.world.json","sha256":"0","byteLength":1}]}]}"#;
+const M2: &str = r#"{"format":"ashfox-game-assets","version":1,"assets":[{"id":"a","kind":"world","meta":"current.json","coordinateSystem":"gltf2","files":[{"path":"current.json","sha256":"0","byteLength":1}]},{"id":"a","kind":"world","meta":"current.json","coordinateSystem":"gltf2","files":[{"path":"current.json","sha256":"0","byteLength":1}]}]}"#;
 const SP: &str = r#","worldState":{"defaultStage":"noon"},"cameraSpawn":{"position":[0,10,20],"target":[0,0,0],"fovDeg":60,"minDistance":6,"maxDistance":180,"camera":{"viewKind":"world_spawn","preset":"default","fov":60,"focus":"auto_center","distance":20,"exposure":{"exposureEv":0,"evCompensation":0,"targetEv":0}}}"#;
 #[derive(Resource)]
 struct Log<T>(Vec<T>);
@@ -65,8 +64,8 @@ fn async_manifests_malformed_reload_cancel_and_cleanup() {
         ("0/manifest.json", 0, ":1,", ":1,\"x\":1,", "unknown"),
         ("1/manifest.json", 0, ":1,", ":2,", "version"),
         ("2/manifest.json", 3, "", "", "duplicate"),
-        ("3/manifest.json", 0, wp, "../e.world.json", "path"),
-        ("4/manifest.json", 0, wp, "miss.world.json", "fail"),
+        ("3/manifest.json", 0, "w/current", "../current", "path"),
+        ("4/manifest.json", 0, "h\":\"w/", "h\":\"v/", "recorded"),
         ("0.world.json", 1, "128", "99", "size"),
         ("1.world.json", 1, "\"cx\":1", "\"cx\":0", "duplicate"),
         ("2.world.json", 1, "\"cx\":1", "\"cx\":2", "outside"),
@@ -123,15 +122,12 @@ fn async_manifests_malformed_reload_cancel_and_cleanup() {
     wt(&mut a, |x| dn(x, &k0) && dn(x, &k1));
     assert!(matches!(st(&a, &k0), Some(St::Ready { .. })));
     assert!(matches!(st(&a, &k1), Some(St::Ready { .. })));
-    let wh = a
-        .world()
-        .resource::<Assets<Gm>>()
-        .get(&k0h)
-        .unwrap()
-        .world_handles[&k("fantasy_harbor")]
-        .clone();
-    let w0 = a.world().resource::<Assets<Wm>>().get(&wh).unwrap();
-    assert!(w0.default_stage.is_none() && w0.camera_spawn.is_none());
+    let worlds = &a.world().resource::<Assets<Gm>>().get(&k0h).unwrap().worlds;
+    let entry = &worlds[&k("fantasy_harbor")];
+    assert_eq!(
+        (entry.current.to_string().as_str(), entry.sha256.as_str()),
+        ("w/current.json", "abc")
+    );
     // Verdicts verified via Node running readWorldManifest (spec/worldManifest.ts).
     let ts = |s: &str| format!(r#""timeStages":[{s}]"#);
     let col = |k, v| ts(&format!(r#"{{"stage":"dawn","{k}":{v}}}"#));
@@ -353,43 +349,15 @@ fn real_cli_export() {
     for p in &m.shared_texture_paths {
         assert!(dir.join(p.path()).is_file());
     }
-    for (wid, wh) in &m.world_handles {
-        let w = a.world().resource::<Assets<Wm>>().get(wh).unwrap().clone();
-        let wr = rj(&dir.join(w.owner_path.path()));
-        let n = wr["chunks"].as_array().unwrap().len();
-        assert_eq!((w.chunks.len(), w.size), (n, wr["size"].as_f64().unwrap()));
-        assert_eq!(w.default_stage, wr["worldState"]["defaultStage"].as_str());
-        assert_eq!(
-            w.camera_spawn.as_ref().map(|s| s.fov_deg),
-            wr["cameraSpawn"]["fovDeg"].as_f64()
-        );
-        assert_eq!(
-            w.camera_spawn.as_ref().map(|s| s.camera.fov),
-            wr["cameraSpawn"]["camera"]["fov"].as_f64()
-        );
-        assert_eq!(
-            w.camera_spawn.as_ref().map(|s| s.camera.view_kind.as_str()),
-            wr["cameraSpawn"]["camera"]["viewKind"].as_str()
-        );
-        if let Some(ref hp) = w.horizon_path {
-            assert!(dir.join(hp.path()).is_file());
-        }
-        for &c in &w.chunks {
-            for fk in [Glb, Height, Nav, Meta] {
-                assert!(dir.join(w.chunk_file_path(c, fk).unwrap().path()).is_file());
-            }
-            let mp = w.chunk_file_path(c, Meta).unwrap();
-            let kc = AssetKey::new(format!("{wid}_{}_{}", c.cx, c.cz)).unwrap();
-            let ch = rq::<Cm>(&mut a, &kc, &mp.to_string()).handle;
-            wt(&mut a, |x| dn(x, &kc));
-            assert!(matches!(st(&a, &kc), Some(St::Ready { .. })));
-            let cm = a.world().resource::<Assets<Cm>>().get(&ch).unwrap();
-            let j = rj(&dir.join(mp.path()));
-            assert_eq!((cm.cx, cm.cz), (c.cx, c.cz));
-            assert_eq!(cm.bounds_min[0], j["boundsMin"][0].as_f64().unwrap());
-            assert_eq!(cm.bounds_max[2], j["boundsMax"][2].as_f64().unwrap());
-        }
-        println!("REAL_EXPORT {wid} {} {}", w.size, w.chunks.len());
+    for (wid, world) in &m.worlds {
+        let kw = AssetKey::new(format!("{wid}_generation")).unwrap();
+        let at = world.current.to_string();
+        let gh = rq::<AshfoxRegionalGeneration>(&mut a, &kw, &at).handle;
+        wt(&mut a, |x| dn(x, &kw));
+        let generations = a.world().resource::<Assets<AshfoxRegionalGeneration>>();
+        let found = generations.get(&gh).unwrap();
+        assert_eq!(found.current_sha256, world.sha256);
+        println!("REAL_EXPORT {wid} {}", found.index.tiles.len());
     }
 }
 
