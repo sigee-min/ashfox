@@ -11,7 +11,7 @@ import { environment } from '../../spec/ambient';
 import { regionalSoundHolds, type RegionalScene } from '../../spec/regionalIndex';
 import { createWorldAmbience } from './worldAmbience';
 
-export interface RegionalSoundDeps {
+interface RegionalSoundDeps {
   /** Columns and heights of the world, in metres. */
   readonly bounds: {
     readonly min: readonly [number, number, number];

@@ -15,7 +15,7 @@ import { worldChunkFile } from '../../spec/worldManifest';
 import type { RegionalSource } from './regionalSource';
 import type { Phase2VoxelGiChunkInput } from './temporalCamera/frame/contracts';
 
-export interface RegionalBrickConsumer {
+interface RegionalBrickConsumer {
   readonly onChunkCommit: (chunk: Phase2VoxelGiChunkInput) => void;
   readonly onChunkUnload: (key: string) => void;
 }
