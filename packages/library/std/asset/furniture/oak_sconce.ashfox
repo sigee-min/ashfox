@@ -4,7 +4,8 @@ model oak_sconce {
   import "std/asset/furniture/work_finishes" as finishes;
 
   traits { tags = [sconce, light]; access = [north]; activities = [illuminate]; contact = metal; mount = wall; }
-  anchor glow : std.toggle_light { at = (0u, 5u, 0u); emission = lantern; color = "#ffae59"; default_on = true; }
+  // 2700 K, linear (1, 0.423, 0.100); 10 cd: oil wall lamp
+  anchor glow : std.toggle_light { at = (0u, 5u, 0u); emission = lantern; color = "#ffae59"; intensity = 10; radius = 9; default_on = true; }
   surface FlameGlow {
     material = opaque;
     texture flame {

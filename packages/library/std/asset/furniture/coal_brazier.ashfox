@@ -4,7 +4,8 @@ model coal_brazier {
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [incense_brazier, brazier, light]; access = [north]; activities = [illuminate]; contact = metal; mount = surface; }
-  anchor glow : std.toggle_light { at = (0u, 3u, 0u); emission = hearth; color = "#ff982f"; intensity = 68; radius = 15; default_on = true; }
+  // 2200 K, linear (1, 0.314, 0.028); 1 cd: a few coals in a hand-sized burner
+  anchor glow : std.toggle_light { at = (0u, 4u, 0u); emission = hearth; color = "#ff982f"; intensity = 1; radius = 4; default_on = true; }
   surface FlameGlow {
     material = opaque;
     texture flame {

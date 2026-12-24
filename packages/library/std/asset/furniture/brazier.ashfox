@@ -5,7 +5,8 @@ model brazier {
 
   traits { tags = [brazier, hearth]; access = [north]; activities = [warm]; contact = metal; exhaust = true; }
   anchor use_point : std.station { at = (0u, 10u, 0u); facing = north; station_kind = "warm"; }
-  anchor glow : std.toggle_light { at = (0u, 10u, 0u); emission = hearth; color = "#ff982f"; intensity = 68; radius = 15; default_on = true; }
+  // 2200 K, linear (1, 0.314, 0.028); 60 cd: coal and wood fire in a pan
+  anchor glow : std.toggle_light { at = (0u, 11u, 0u); emission = hearth; color = "#ff982f"; intensity = 60; radius = 12; default_on = true; }
   surface FlameGlow {
     material = opaque;
     texture flame {

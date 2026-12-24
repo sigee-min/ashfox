@@ -4,7 +4,8 @@ model candle {
   import "std/asset/furniture/work_finishes" as finishes;
 
   traits { tags = [candle, candle_stub, light]; access = [north]; activities = [illuminate]; contact = metal; mount = surface; }
-  anchor glow : std.toggle_light { at = (0u, 6u, 0u); color = "#ff982f"; default_on = true; }
+  // 2200 K, linear (1, 0.314, 0.028); 1 cd: one candle
+  anchor glow : std.toggle_light { at = (0u, 6u, 0u); emission = lantern; color = "#ff982f"; intensity = 1; radius = 5; default_on = true; }
   surface FlameGlow {
     material = opaque;
     texture flame {

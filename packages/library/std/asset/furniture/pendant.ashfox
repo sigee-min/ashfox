@@ -6,7 +6,8 @@ model pendant {
   import "std/core/material/metal" { brass, worn_steel };
 
   traits { tags = [pendant, light]; activities = [illuminate]; contact = metal; mount = ceiling; }
-  anchor glow : std.toggle_light { at = (0u, 5u, 0u); emission = lantern; color = "#ffae59"; intensity = 34; radius = 11; default_on = true; }
+  // 2700 K, linear (1, 0.423, 0.100); 50 cd: bright ceiling lamp
+  anchor glow : std.toggle_light { at = (0u, 5u, 0u); emission = lantern; color = "#ffae59"; intensity = 50; radius = 11; default_on = true; }
   surface PendantSkin {
     material opaque { edge_wear = 0.15; }
     texture atlas {
