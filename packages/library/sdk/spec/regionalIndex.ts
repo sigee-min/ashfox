@@ -143,11 +143,17 @@ type RegionalPoint = readonly [number, number, number];
  * archetype, whose TEXCOORD_1 is the wind of its leaves and whose COLOR_0.rgb is a linear tint.
  * COLOR_0.a is that index and no opacity: a runtime keeps it out of alpha in every pass.
  * An archetype primitive with relief carries `_POM_BOUNDS`, the rectangle (uMin, vMin, uMax, vMax)
- * of its face in the units of TEXCOORD_0, laid out as `POM_BOUNDS_REPEAT_LAYOUT`: a face may repeat
- * its tile, so the values may exceed 1. Relief fades within one to two texels of the face edge,
+ * of its face in the units of TEXCOORD_0, laid out as `POM_BOUNDS_REPEAT_LAYOUT`. TEXCOORD_0 of an
+ * archetype that samples an array is a normalized uint16, and the `uvScale` of the array turns it
+ * into tiles; a face may repeat its tile. Relief fades within one to two texels of the face edge,
  * measured on the unwrapped UV as `min(uv - min, max - uv)`, never on `fract(uv)`: on a face smaller
  * than a tile the ray would otherwise reach into the repeated neighbour.
  * `TEXCOORD_1.x` of the ground is the contact ramp of `REGIONAL_CONTACT_AO`.
+ *
+ * A pane of glass in the exterior of a structure has no `ashfoxArray`: it blends by its material
+ * alone, at every distance, and casts no shadow. The node of role `window_backing` there stands in
+ * for rooms that are not loaded: an opaque batch a room, lit where its material has
+ * `ashfoxWindowGlow`. A placement shows it only while its interior does not stand.
  */
 export type RegionalArrayName = 'terrain' | 'archetype';
 

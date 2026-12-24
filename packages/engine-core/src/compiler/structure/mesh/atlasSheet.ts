@@ -273,6 +273,26 @@ export const buildPackedStructureAtlases = (
   return { textures, rects };
 };
 
+/** Whether a tile is glass that does not emit, which draws by the pane law and shares no atlas. */
+export const isPaneTile = (catalog: SurfaceCatalog, tileId: string): boolean => {
+  const { material, finish, flags } = surfaceOf(catalog, baseTileId(tileId)).value;
+  return material === 'glass' && finish === 'glass' && !flags.water;
+};
+
+/** The mean colour of a tile, whose hue its pane takes. */
+const meanColour = ({ rgba }: ReturnType<typeof cachedStructureTile>): string => {
+  const sum = [0, 0, 0];
+  for (let i = 0; i < rgba.length; i += 4)
+    for (let axis = 0; axis < 3; axis += 1) sum[axis]! += rgba[i + axis]!;
+  return `#${sum
+    .map((n) =>
+      Math.round((n * 4) / rgba.length)
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('')}`;
+};
+
 const buildSingleTileTexture = (
   layer: BatchLayer,
   tileId: string,
@@ -294,6 +314,7 @@ const buildSingleTileTexture = (
   sheet.blit(surface, 0, 0, 0);
   const asset = {
     ...sheet.encode(textureId, layer, false),
+    ...(isPaneTile(catalog, tileId) ? { metadata: { ashfoxPane: meanColour(surface) } } : {}),
     surfaceTiles: [
       {
         surface: surfaceOf(catalog, baseTileId(tileId)).id,
