@@ -574,7 +574,11 @@ const runPointShadows = async (): Promise<void> => {
   );
   assert.equal(res.fixedMembership, true, 'slot visibility and castShadow membership stay fixed');
   assert.equal(res.unshadowedSlotOk, true, 'unshadowed/shadow slot reuse & budgets stay clean');
-  assert.equal(res.errorRestored, true, 'face programs warm; renderer & caster state restored on face draw error');
+  assert.equal(
+    res.errorRestored,
+    true,
+    'face programs warm; renderer & caster state restored on face draw error',
+  );
   assert.equal(
     res.sunScissorOk,
     true,
