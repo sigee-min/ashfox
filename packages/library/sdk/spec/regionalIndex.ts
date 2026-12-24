@@ -38,8 +38,8 @@ export const REGIONAL_INDEX_FORMAT = 'ashfox-regional';
 /** The index file of a generation. */
 export const REGIONAL_INDEX_FILE = 'index.jsonl';
 /**
- * The sections every tile carries. A finest tile adds `sub` where it has a basement,
- * `placements` where it owns some and `decoration` where small plants grow.
+ * The sections every tile carries. A tile adds `placements` where anything stands under it, and a
+ * finest tile `sub` where it has a basement and `decoration` where small plants grow.
  */
 export const REGIONAL_SECTIONS = {
   finest: ['mesh', 'height', 'nav', 'gi', 'ray'],
@@ -309,7 +309,12 @@ export interface RegionalHeader {
   readonly flights: readonly RegionalFlight[];
 }
 
-/** One placement in the `placements` section of the finest tile that owns it. */
+/**
+ * One placement in the `placements` section of a tile. The finest tile that owns it holds it, and so
+ * does every parent above that tile, with the same id, archetype and transform, and no mesh holds
+ * any of it: among the tiles shown exactly one has each placement, however far it reaches past the
+ * square of that tile.
+ */
 export interface RegionalPlacement {
   readonly id: string;
   readonly archetype: number;
@@ -354,9 +359,9 @@ export interface RegionalTileRecord {
   readonly maxTick: number;
   /**
    * How far the tile is estimated to stand off the finest tiles under it, in half-block ticks: the
-   * drift its reductions accumulated before dithering, and at least the width of its columns. It
-   * steers refinement only. It does not count what dithering adds or removes and bounds no
-   * geometry, visibility, culling, streaming or collision; those take what the meshes cover.
+   * drift its reductions of the columns accumulated, and at least the width of its columns. It
+   * steers refinement only and bounds no geometry, visibility, culling, streaming or collision;
+   * those take what the meshes and the placed models cover.
    */
   readonly errorTicks: number;
   /** Water levels in the tile, ascending. */
