@@ -19,14 +19,7 @@ On narrow screens, scroll wide reference tables horizontally to read the remaini
 | `offset` | Relative shift from the anchor | `offset = (1u, 0u, 0u);` |
 
 Use `time` for VFX intervals and `x_axis`, `y_axis`, `z_axis` for frame basis directions.
-A single measurement keeps its specific name, such as a road's `width` or a cylinder's `height`.
-
-For a custom `tree_species`, `seed_offset` adds a signed 32-bit integer to the terrain seed and defaults to zero.
-Upgrading from name-based variation can change the branch design, quarter turn, mirror and forest root depth.
-To preserve placement, calculate `(fnv1a32("trees/" + oldId) + oldOffset) | 0` once in JavaScript
-using 32-bit FNV-1a and zero for an omitted old offset. Save the signed result as `seed_offset`.
-For example, `moonwood` with no previous offset becomes `seed_offset = -1750909625;`.
-Keep this number and branch order unchanged when renaming the species. Standard trees already use their previous values.
+A single measurement keeps its specific name, such as a zone's `walk_width` or a cylinder's `height`.
 
 ## Find a specification
 
@@ -40,7 +33,7 @@ Keep this number and branch order unchanged when renaming the species. Standard 
 | [Sound syntax](sounds.md)               | Literal records, source variants, field ranges and synthesis behavior                          |
 | [VFX syntax](vfx.md)                    | Geometric VFX primitives, procedural textures, dissolve strips and particle emitters           |
 | [Structure syntax](structures.md)       | Minecraft `.nbt` & glTF 2.0 GLB buildings, palettes, prefabs, roofs and cutaway views          |
-| [World syntax](worlds.md)               | Chunked voxel terrain, regions, settlements, roads, scatter rules and biome ids                |
+| [World syntax](worlds.md)               | Terrain, zones, paths, plazas, placed structures, props, actors and packs                      |
 | [Hooks and schemas](hooks.md)           | Modular `schema`, `anchor`, `volume`, `cue`, `meta`, `zone`, `.hooks.json` and engine bindings |
 
 For projects with multiple assets, see [workspace configuration](../guides/workspace.md).
@@ -65,7 +58,8 @@ The header identifies the unified language version across all six asset kinds
 | `sound name { … }`                    | One sound effect             | Audio properties, space, voices, sequences, variants, loop and mastering settings                                                        |
 | `structure id { … }`                  | One Minecraft / GLB building | Block-state palette, custom `.ashfox` props, prefabs, roofs, cutaway & interior ops                                                      |
 | `module id { … }` used by a structure | Reusable building interiors  | Optional palette and `export prefab` interior modules                                                                                    |
-| `world name { … }`                    | One chunked voxel world      | Terrain, atmosphere, regions, settlements, roads, routes, caves, landmarks, zones and scatter rules; no imports                          |
+| `world name { … }`                    | One voxel world              | Pack imports, seed, block size, terrain, zones, paths, plazas, placements and previews                                                   |
+| `module id { … }` used by a world     | A pack                       | Imports and named terrain, surface, structure, prop, actor, look and audio exports                                                       |
 
 A model entry's `model Name { … }` block holds declarations alongside the top-level
 assembly (`settings`, `skeleton`, `motions`, `use`, `connect`). Sprites, sounds, and structures

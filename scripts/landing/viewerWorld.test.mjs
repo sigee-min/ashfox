@@ -1,12 +1,8 @@
 import { buildSync } from 'esbuild';
-import { unzipSync } from 'fflate';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import fs from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,20 +10,12 @@ const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 require('../tests/tsRegister.js');
 const { acquireGlbBuffer } = require('../../packages/render-core/src/glbBuffers.ts');
-const { worldChunkFile } = require('../../packages/library/sdk/spec/worldManifest.ts');
-const { WORLD_WIRE_FIXTURE } = require('../../packages/engine-core/tests/project/worldwirefix.ts');
 const {
   getSharedChrome,
   closeSharedChrome,
 } = require('../../packages/engine-core/tests/support/chromeHarness.ts');
-const { buildEntryRecord } = require('./build/catalog.js');
-const { collectWorldPackage } = require('./build/compile.js');
 const spec = require('../../packages/library/sdk/spec/worldDelivery.ts');
-const { WORLD_PART_MAX_BYTES, validateWorldDelivery } = spec;
-const {
-  assembleWorldZip,
-  openWorldDelivery,
-} = require('../../packages/library/sdk/three/adapters/v185/index.ts');
+const { openWorldDelivery } = require('../../packages/library/sdk/three/adapters/v185/index.ts');
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const invFile = (p, b, base, map) => {
   const [sha256, mediaType, h] = [sha(b), spec.mediaTypeForDeliveryPath(p), b.length >> 1];
@@ -74,137 +62,27 @@ const makeMinimalGlb = (triangles, tex) => {
   return Buffer.concat([header, json, ...bin]);
 };
 
-// 1. World compile canonical chunk paths, archive publication & missing-texture rejection.
-const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-compile-test-'));
-try {
-  const write = (dir, rel, bytes) => {
-    const abs = path.join(dir, rel);
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    fs.writeFileSync(abs, bytes);
-  };
-  const world = {
-    id: 'harbor_keep',
-    outputRelDir: 'worlds/harbor-keep',
-    size: 192,
-    coords: [
-      [0, 0],
-      [2, 1],
-    ],
-  };
-  const dir = path.join(tempRoot, world.id);
-  write(
-    dir,
-    `${world.id}.world.json`,
-    Buffer.from(
-      JSON.stringify({
-        schemaVersion: 1,
-        id: world.id,
-        size: world.size,
-        chunkSize: 64,
-        chunksPerAxis: world.size / 64,
-        horizonFile: 'world_horizon.glb',
-        canopyFile: 'canopy.glb',
-        textureFiles: ['textures/terrain_base.png'],
-        chunks: world.coords.map(([cx, cz]) => ({ cx, cz })),
-      }),
-    ),
-  );
-  write(dir, 'canopy.glb', makeMinimalGlb(3));
-  write(dir, 'world_horizon.glb', makeMinimalGlb(2));
-  const bigTex = Buffer.alloc(WORLD_PART_MAX_BYTES + 1024, 0x5a);
-  write(dir, 'textures/terrain_base.png', bigTex);
-  for (const [cx, cz] of world.coords) {
-    write(dir, worldChunkFile(cx, cz, 'glb'), makeMinimalGlb(1));
-    write(dir, worldChunkFile(cx, cz, 'nav'), Buffer.from([1]));
-    write(dir, worldChunkFile(cx, cz, 'meta'), Buffer.from(`{"cx":${cx},"cz":${cz}}`));
-    write(dir, worldChunkFile(cx, cz, 'height'), Buffer.from([0, 0, 255, 255]));
-  }
-  const files = fs
-    .readdirSync(dir, { recursive: true })
-    .filter((f) => fs.statSync(path.join(dir, f)).isFile())
-    .map((f) => f.split(path.sep).join('/'));
-  write(dir, 'unlisted.txt', Buffer.from('outside'));
-  const pkg = collectWorldPackage({ directory: dir, files }, world.outputRelDir);
-  assert.deepEqual([pkg.worldMeta.chunks, pkg.worldMeta.triangles], [2, 7]);
-  const outDir = path.join(tempRoot, 'catalog');
-  const compiled = new Map([
-    [world.id, { ...pkg, domain: 'world', sourcePath: 'docs/world.ashfox' }],
-  ]);
-  const record = buildEntryRecord(world, compiled, { outDir });
+// 1. A world delivery handle: shared and versioned manifests, blob leases and aborted waiters.
+{
+  const id = 'harbor_keep';
+  const under = 'worlds/harbor-keep';
   const baseUrl = 'https://t.local';
-  const rel = (u) => path.join(outDir, new URL(u, baseUrl).pathname.slice(15));
-  const inv = validateWorldDelivery(JSON.parse(fs.readFileSync(rel(record.deliveryHref), 'utf8')), {
-    expectedId: world.id,
-    expectedLayout: 'hosted',
-  });
-  const texPath = 'textures/terrain_base.png';
-  const texEntry = inv.files.find((f) => f.path === texPath);
-  assert.equal(record.downloadHref, undefined);
-  assert.equal(buildEntryRecord(world, compiled, { outDir }).deliveryHref, record.deliveryHref);
-  assert.ok(!fs.existsSync(path.join(outDir, `${world.outputRelDir}.zip`)));
-  assert.ok(!fs.existsSync(path.join(outDir, world.outputRelDir, texPath)));
-  assert.equal(texEntry.parts.length, 2);
-  assert.throws(() => validateWorldDelivery({ ...inv, files: [{ ...texEntry, path: '../x' }] }));
-  assert.throws(() =>
-    validateWorldDelivery({
-      ...inv,
-      files: [{ ...texEntry, parts: [...texEntry.parts].reverse() }],
-    }),
-  );
-  const localFetch = async (u) =>
-    fs.existsSync(rel(u))
-      ? new Response(fs.readFileSync(rel(u)))
-      : new Response(null, { status: 404 });
-  const { blob } = await assembleWorldZip(`${baseUrl}${record.deliveryHref}`, {
-    fetchFn: localFetch,
-    prefix: world.outputRelDir,
-  });
-  const entries = unzipSync(new Uint8Array(await blob.arrayBuffer()));
-  assert.ok(
-    Object.keys(entries).length === files.length &&
-      !Object.keys(entries).some((k) => k.includes('.part-')),
-  );
-  assert.deepEqual(Buffer.from(entries[`${world.outputRelDir}/${texPath}`]), bigTex);
-  const dlv = await openWorldDelivery(`${baseUrl}${record.deliveryHref}`, { fetchFn: localFetch });
-  const texUrl = `${baseUrl}/media/catalog/${world.outputRelDir}/${texPath}?v=old`;
-  const texLease = await dlv.acquireBlobUrl(texPath);
-  assert.equal(dlv.resolveBlobUrl(texUrl), texLease.url);
-  assert.equal((texLease.release(), dlv.resolveBlobUrl(texUrl)), texUrl);
-  dlv.dispose();
-  const zUrl = `${baseUrl}${record.deliveryHref}`;
-  const zipSha = sha(Buffer.from(await blob.arrayBuffer()));
-  const zRun = `const f=require('node:fs'),p=require('node:path');require('./scripts/tests/tsRegister.js').register();require('./packages/library/sdk/three/core/worldDelivery.ts').assembleWorldZip(${JSON.stringify(zUrl)},{prefix:${JSON.stringify(world.outputRelDir)},fetchFn:async x=>{const d=p.join(${JSON.stringify(outDir)},new URL(x,${JSON.stringify(baseUrl)}).pathname.slice(15));return f.existsSync(d)?new Response(f.readFileSync(d)):new Response(null,{status:404});}}).then(async({blob})=>process.stdout.write(require('node:crypto').createHash('sha256').update(Buffer.from(await blob.arrayBuffer())).digest('hex')));`;
-  const runTz = (TZ) =>
-    execFileSync(process.execPath, ['-e', zRun], { env: { ...process.env, TZ } });
-  for (const TZ of ['UTC', 'America/Los_Angeles', 'Asia/Seoul'])
-    assert.equal(String(runTz(TZ)), zipSha);
-  const badInv = JSON.stringify({ ...inv, files: [{ ...texEntry, sha256: '0'.repeat(64) }] });
-  const mutPart = (match, fn) => async (u) => {
-    const r = await localFetch(u);
-    return String(u).includes(match) ? new Response(fn(Buffer.from(await r.arrayBuffer()))) : r;
-  };
-  const badPart = mutPart('.part-000.bin', (b) => ((b[0] ^= 0xff), b));
-  const truncPart = mutPart('.part-001.bin', (b) => b.subarray(1));
-  const zCopy = (signal) =>
-    assembleWorldZip(zUrl, { fetchFn: localFetch, prefix: world.outputRelDir, signal });
-  for (const z of await Promise.all([zCopy(), zCopy()]))
-    assert.equal(sha(Buffer.from(await z.blob.arrayBuffer())), zipSha);
   const [reqs, made, rev, prevC, prevR] = [[], [], [], URL.createObjectURL, URL.revokeObjectURL];
   const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
   let [failOnce, hold, releaseStale] = [true, false, null];
   URL.createObjectURL = (b) => ((b = prevC.call(URL, b)), made.push(b), b);
   URL.revokeObjectURL = (u) => rev.push(u);
-  const xb = `${baseUrl}/media/catalog/${world.outputRelDir}`;
+  const xb = `${baseUrl}/media/catalog/${under}`;
   const [vA, vB] = ['aaaaaaaaaaaa', 'bbbbbbbbbbbb'];
   const bs = [Buffer.from('A'), Buffer.from('B')];
-  const es = bs.map((b) => invFile('x.bin', b, world.outputRelDir));
+  const es = bs.map((b) => invFile('x.bin', b, under));
   const makeVFetch = (i) => async (u) => {
     const s = String(u);
     reqs.push(s);
     if (hold && !/delivery\.json/u.test(s))
       ((hold = false), await new Promise((r) => (releaseStale = r)));
     return new Response(
-      /delivery\.json/u.test(s) ? JSON.stringify(makeInv(world.id, 'portable', [es[i]])) : bs[i],
+      /delivery\.json/u.test(s) ? JSON.stringify(makeInv(id, 'portable', [es[i]])) : bs[i],
     );
   };
   const [fA, fB] = [makeVFetch(0), makeVFetch(1)];
@@ -213,49 +91,10 @@ try {
   const ae = { name: 'AbortError' };
   const ac = () => new AbortController();
   try {
-    for (const [fetchFn, re] of [
-      [
-        (u) => (/delivery/u.test(u) ? new Response(badInv) : localFetch(u)),
-        /generation mismatch/iu,
-      ],
-      [badPart, /Digest mismatch/u],
-      [truncPart, /Size mismatch/u],
-    ]) {
-      const [prog, mc] = [[], made.length];
-      await assert.rejects(
-        assembleWorldZip(zUrl, {
-          fetchFn,
-          prefix: world.outputRelDir,
-          onProgress: (p) => prog.push(p),
-        }),
-        re,
-      );
-      assert.ok(!prog.includes(1) && made.length === mc);
-      if (re.test('Digest mismatch')) {
-        const bad = await openWorldDelivery(zUrl, { fetchFn });
-        await assert.rejects(bad.acquireBlobUrl(texPath), re);
-        assert.equal(made.length === mc && bad.resolveBlobUrl(texUrl), texUrl);
-        (assert.equal(made.length, rev.length), bad.dispose());
-      }
-    }
-    const rDlv = await openWorldDelivery(zUrl, {
-      maxConcurrency: 2,
-      fetchFn: async (u) =>
-        `${u}`.includes('.part-000.bin')
-          ? failOnce
-            ? ((failOnce = false), badPart(u))
-            : (await tick(10), localFetch(u))
-          : localFetch(u),
-    });
-    await assert.rejects(rDlv.acquireBlobUrl(texPath), /Digest mismatch/u);
-    const okL = await rDlv.acquireBlobUrl(texPath);
-    assert.deepEqual(Buffer.from(await (await fetch(okL.url)).arrayBuffer()), bigTex);
-    (okL.release(), rDlv.dispose(), (made.length = rev.length = 0));
     const [a, bc, sc, pre] = [await openV(`x.world.json?v=${vA}&e=1#f`), ac(), ac(), ac()];
     const pb = openV(`delivery.json?v=${vA}&z=2#h`, bc.signal);
     (bc.abort(), pre.abort());
-    const [, , c, d] = await Promise.all([
-      assert.rejects(zCopy(bc.signal), ae),
+    const [, c, d] = await Promise.all([
       assert.rejects(pb, ae),
       openV(`delivery.json?v=${vA}`),
       openV(`x.world.json?v=${vB}`),
@@ -279,13 +118,6 @@ try {
   } finally {
     ((URL.createObjectURL = prevC), (URL.revokeObjectURL = prevR));
   }
-  fs.unlinkSync(path.join(dir, texPath));
-  assert.throws(
-    () => collectWorldPackage({ directory: dir, files }, world.outputRelDir),
-    /terrain_base.png/u,
-  );
-} finally {
-  fs.rmSync(tempRoot, { recursive: true, force: true });
 }
 
 try {
@@ -394,7 +226,7 @@ try {
     globalThis.fetch = prevF;
   }
 
-  // 3. Real Chrome WebGL2: worldStream texture upload, terrain array & leaf uSunDir noon-to-sunset sync.
+  // 3. Real Chrome WebGL2: delivery textures of a GLB and the byte bounds of the template cache.
   const b64 =
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
   const [pngB, glbB, mpMap] = [Buffer.from(b64, 'base64'), makeMinimalGlb(1, 'textures/t.png'), {}];
@@ -427,101 +259,17 @@ try {
   const gpu = await runGpu(
     `
     import * as THREE from 'three';
-    import { readWorldManifest } from './packages/library/sdk/spec/worldManifest';
-    import { createAshfoxRuntime, openWorldDelivery } from './packages/library/sdk/three/adapters/v185';
+    import { openWorldDelivery } from './packages/library/sdk/three/adapters/v185';
     import { WORLD_DELIVERY_FORMAT, WORLD_DELIVERY_VERSION, worldDeliveryGenerationPayload } from './packages/library/sdk/spec/worldDelivery';
     import { createTemplateCache, releaseSharedTextures } from './packages/library/sdk/three/core/assets';
     import { loadGlbFromCache } from './packages/render-core/src/glbCache';
-    export async function run(payload: { fixture: any; mpFiles: any[]; spFiles: any[]; mpMap: Record<string, string>; b64: string; glb64: string }) {
+    export async function run(payload: { mpFiles: any[]; spFiles: any[]; mpMap: Record<string, string>; b64: string; glb64: string }) {
       const eq = (a: unknown, b: unknown, m: string) => { if (a !== b) throw new Error(m + ': ' + a + ' !== ' + b); };
       const ok = (c: unknown, m: string) => { if (!c) throw new Error(m); };
       const renderer = new THREE.WebGLRenderer({ antialias: false });
       renderer.setSize(64, 64, false);
       renderer.debug.onShaderError = (gl, _p, vs, fs) => { throw new Error('Shader error: ' + gl.getShaderInfoLog(vs) + ' ' + gl.getShaderInfoLog(fs)); };
-      const mResp = (id: string, cpa: number, chunks: any[], extra: any = {}) =>
-        new Response(JSON.stringify(readWorldManifest({ ...payload.fixture, id, size: cpa * 64, chunkSize: 64, chunksPerAxis: cpa, chunks, ...extra })), { status: 200 });
-      const hResp = () => new Response(new Uint8Array(payload.fixture.heightBin.samplesPerAxis ** 2 * 2), { status: 200 });
       try {
-        {
-          const manifestChunks = [0, 1, 2].flatMap((cx) => [0, 1].map((cz) => ({ cx, cz })));
-          const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
-          cam.position.set(-64, 10, -64); cam.lookAt(128, 0, -64); cam.updateMatrixWorld(true);
-          let active = 0, peak = 0;
-          const scene = new THREE.Scene();
-          const rt = createAshfoxRuntime({
-            scene, renderer, camera: cam,
-            fetchFn: async (u) => String(u).includes('stream.world.json')
-              ? mResp('stream', 3, manifestChunks, { horizonFile: 'world_horizon.glb', canopyFile: 'world_canopy.glb' })
-              : hResp(),
-            loader: {
-              loadAsync: async (u) => {
-                const g = new THREE.Group();
-                if (u.includes('horizon') || u.includes('canopy')) return { scene: g, animations: [] };
-                active += 1; peak = Math.max(peak, active);
-                await new Promise((r) => setTimeout(r, 4));
-                active -= 1;
-                const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); tex.needsUpdate = true;
-                const mat = Object.assign(new THREE.MeshStandardMaterial({ name: 'world_flora_mask', map: tex }), { userData: { ashfoxFlora: { windSway: true } } });
-                g.add(Object.assign(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat), { name: 'chunk_flora' }));
-                return { scene: g, animations: [] };
-              },
-            },
-          });
-          const world = await rt.loadWorld('https://cdn.example/worlds/s/stream.world.json', { camera: cam, streamSidecars: true, enableAtmosphere: false });
-          ok(world.root.getObjectByName('world_horizon') && world.root.getObjectByName('world_canopy'), 'sidecars');
-          const texturesBefore = renderer.info.memory.textures;
-          const loaded = await world.streamAround(cam, 240);
-          eq(loaded.length, manifestChunks.length, 'all chunks streamed');
-          ok(peak <= 4, 'concurrency <= 4');
-          eq(renderer.info.memory.textures - texturesBefore, 1, 'flora texture uploaded once');
-          renderer.render(scene, cam);
-          rt.dispose();
-        }
-        {
-          const atlas = new THREE.DataTexture(new Uint8Array(32 * 16 * 4).fill(180), 32, 16, THREE.RGBAFormat); atlas.needsUpdate = true;
-          const arrMeta = { cols: 2, rows: 1, tilePx: 16, pomDepthM: [0.03, 0.03], layerCount: 2 };
-          const terrainMats = [0, 1, 2].map(() => Object.assign(new THREE.MeshStandardMaterial({ name: 'world_terrain', map: atlas }), { userData: { ashfoxTerrainArray: arrMeta } }));
-          const leafMat = new THREE.MeshStandardMaterial({ name: 'world_leaf_block' });
-          const scene = new THREE.Scene();
-          const rt = createAshfoxRuntime({
-            scene, renderer,
-            fetchFn: async (u) => String(u).endsWith('pillar1.world.json') ? mResp('pillar1', 2, [{ cx: 0, cz: 0, file: 'c_0_0.glb' }]) : new Response(null, { status: 404 }),
-            loader: {
-              loadAsync: async () => {
-                const g = new THREE.Group();
-                [0, 1, 2].forEach((t) => {
-                  const tier = Object.assign(new THREE.Group(), { name: 'c_0_0_LOD' + t, userData: { ashfoxTier: t } });
-                  tier.add(Object.assign(new THREE.Mesh(new THREE.PlaneGeometry(4, 4), terrainMats[t]), { name: 'c_0_0_lod' + t }));
-                  g.add(tier);
-                });
-                g.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), leafMat), { name: 'oak_tree_LOD0' }));
-                return { scene: g, animations: [] };
-              },
-            },
-          });
-          const world = await rt.loadWorld('https://cdn.example/worlds/p/pillar1.world.json', { streamSidecars: false, enableAtmosphere: false });
-          await world.loadChunk(0, 0);
-          const lodMats = [0, 1, 2].map((t) => {
-            const m = world.root.getObjectByName('c_0_0_lod' + t) as THREE.Mesh;
-            ok((m.material as THREE.Material).userData.__ashfoxTerrainArr instanceof THREE.DataArrayTexture, 'LOD' + t + ' arr');
-            return m.material;
-          });
-          eq(lodMats[1], lodMats[2], 'LOD1/2 share material'); ok(lodMats[0] !== lodMats[1], 'LOD0 distinct');
-          const leafMesh = world.root.getObjectByName('oak_tree_LOD0') as THREE.Mesh;
-          let uSunDir: { value: THREE.Vector3 } | undefined;
-          const prev = (leafMesh.material as THREE.Material).onBeforeCompile;
-          (leafMesh.material as THREE.Material).onBeforeCompile = function (sh, r) { prev.call(this, sh, r); uSunDir = sh.uniforms.uSunDir; };
-          const cam = new THREE.PerspectiveCamera(50, 1, 0.25, 400); cam.position.set(0, 2, 5);
-          renderer.render(scene, cam);
-          ok(uSunDir?.value instanceof THREE.Vector3, 'leaf uSunDir bound');
-          const atmo = world.attachAtmosphere(renderer, cam);
-          const noonDir = atmo.getSunDirection().clone();
-          ok(uSunDir!.value.distanceTo(noonDir) < 1e-5, 'uSunDir matches noon');
-          atmo.setStage({ stage: 'sunset', sunElevationDeg: 7, sunAzimuthDeg: 255, skyColor: '#4c5f8c', horizonColor: '#f29e61', fogColor: '#d99c72', fogDensity: 0.004, ambientRgb: [0.35, 0.25, 0.22] });
-          const sunsetDir = atmo.getSunDirection().clone();
-          ok(sunsetDir.distanceTo(noonDir) > 0.1 && uSunDir!.value.distanceTo(sunsetDir) < 1e-5, 'uSunDir tracks sunset');
-          rt.dispose(); atlas.dispose();
-        }
         {
           let cUrl = 0, rUrl = 0, dec = 0;
           const [origC, origR, origDec] = [URL.createObjectURL, URL.revokeObjectURL, globalThis.createImageBitmap];
@@ -561,11 +309,11 @@ try {
       } finally { renderer.dispose(); renderer.forceContextLoss(); }
     }
     `,
-    { fixture: WORLD_WIRE_FIXTURE, mpFiles, spFiles, mpMap, b64, glb64: glbB.toString('base64') },
+    { mpFiles, spFiles, mpMap, b64, glb64: glbB.toString('base64') },
   ).finally(() => srv.close());
   assert.equal(gpu.ok, true);
   assert.equal(gpu.glErr, 0);
-  console.log('viewerWorld: compile, LRU & WebGL2 streaming/sun verified');
+  console.log('viewerWorld: delivery leases, LRU & WebGL2 textures verified');
 } finally {
   await closeSharedChrome();
 }

@@ -1,9 +1,0 @@
-ashfox 1
-// A burning drum to warm hands by.
-structure fire_drum {
-  import "../module/depot/materials.ashfox" as m;
-  size = (1b, 2b, 1b);
-  palette { drum = m.rust_block; fire = m.lamp_block; }
-  set { at = (0b, 0b, 0b); block = drum; }
-  set { at = (0b, 1b, 0b); block = fire; }
-}
