@@ -135,59 +135,6 @@ export const makeWeatherParticlePresets = () => {
   };
 };
 
-import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
-import { buildDeclaredCanopyGlb } from '../../src/export/targets/gltf/world/worldCanopy';
-import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
-import { compileWithStdLook } from './look';
-import { parseWorldSource } from '../../src/project/world';
-
-export const ATMO_PROBE_WORLD_SOURCE = `ashfox 1
-world atmo_probe {
-  terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 0; lakes = false; } }
-  region peak { landform = ridged_spire; at = (0, 0); radius = 24; elevation = 24; climate = tundra; blend = 6; }
-  region basin { landform = continent; at = (0, 0); radius = 44; elevation = 4; climate = temperate; blend = 0; }
-}`;
-
-export const compileWorldBundlePayload = (
-  name: string,
-  source: string,
-  includeChunk = true,
-  includeTextures = false,
-) => {
-  const file = `${name}.ashfox`;
-  const world = compileWithStdLook(parseWorldSource(source, file), {
-    structures: new Map(),
-    models: new Map(),
-    file,
-  });
-  if (!includeChunk && !includeTextures) {
-    const canopy = buildDeclaredCanopyGlb(world);
-    return {
-      manifest: JSON.parse(buildWorldManifestJson(world, [], canopy !== undefined, [])) as Record<
-        string,
-        unknown
-      >,
-      horizonB64: Buffer.from(buildWorldHorizonGlb(world)).toString('base64'),
-    };
-  }
-  const bundle = buildWorldGltfBundle(world);
-  return {
-    manifest: JSON.parse(bundle.manifestJson) as Record<string, unknown>,
-    horizonB64: Buffer.from(bundle.horizonGlbBytes).toString('base64'),
-    ...(includeChunk
-      ? { chunkB64: Buffer.from(bundle.chunks[0]!.glbBytes).toString('base64') }
-      : {}),
-    ...(includeTextures
-      ? {
-          textures: bundle.textures.map(
-            (t) => [t.path, Buffer.from(t.bytes).toString('base64')] as const,
-          ),
-        }
-      : {}),
-  };
-};
-
 export const testCamera = (ev = 0, overrides?: CameraOverrides) => {
   const camera = resolveCamera.resolve('world_spawn', ev, overrides);
   return {

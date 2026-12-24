@@ -43,10 +43,18 @@ const source = (): Parameters<typeof openRegionalWorld>[0] => {
       place homes { in = core; use = k.hall; count = 2; front = main; }
       preview gate { at = (48m, 30m, 60m); target = (0m, 10m, 0m); } }`,
   };
-  const modules = ['kit', 'kiln', 'quay'].map((name) => ({
-    subpath: `./${name}`,
-    path: `${name}.ashfox`,
-  }));
+  return regionalSource(files);
+};
+
+/** A workspace of the world `a/w.ashfox` and the modules beside it, as the writer takes it. */
+export const regionalSource = (
+  files: Readonly<Record<string, string>>,
+  replaced: ReadonlyMap<string, string> = new Map(),
+): Parameters<typeof openRegionalWorld>[0] => {
+  const modules = Object.keys(files)
+    .filter((path) => path !== 'a/w.ashfox')
+    .map((path) => path.slice(2))
+    .map((path) => ({ subpath: `./${path.replace('.ashfox', '')}`, path }));
   const manifest = {
     format: 'ashfox-package',
     version: 1,
@@ -67,7 +75,7 @@ const source = (): Parameters<typeof openRegionalWorld>[0] => {
   return {
     configuration,
     files: Object.entries(files).map(([path, text]) => ({ path, source: text })),
-    virtualLibraries: library(),
+    virtualLibraries: new Map([...library(), ...replaced]),
     entryPath: 'a/w.ashfox',
     evaluateStructureAudit: evaluateStructureQuality,
   };
