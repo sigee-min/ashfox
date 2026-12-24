@@ -14,7 +14,7 @@ import { pickAshfoxSubSpan } from './worldSubQuery';
 import type { RegionalPathResult } from './regionalTypes';
 import type { AshfoxWorldVerticalSpan } from './worldTypes';
 
-export type RegionalColumnData = Pick<RegionalTileData, 'height' | 'nav' | 'sub'>;
+type RegionalColumnData = Pick<RegionalTileData, 'height' | 'nav' | 'sub'>;
 
 /** `unavailable`: the loaded ground does not tell whether there is a way. */
 type Point = readonly [number, number] | readonly [number, number, number];

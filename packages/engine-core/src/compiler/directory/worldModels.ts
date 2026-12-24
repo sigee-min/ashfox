@@ -7,7 +7,6 @@ import type { AssetDeclarations } from '../../project/directory/declarations';
 import type { NativeSourceMetadata } from '../../project/directory/source';
 import {
   isStdAssetPath,
-  isStdLibraryLogicalPath,
   isVirtualLibrarySpecifier,
   resolveImportPath,
   virtualLibraryLogicalPath,
@@ -20,16 +19,15 @@ import type { WorldCompileInputs } from '../world/compileCatalogs';
 import { resolveNaturalPropAsset } from '../world/naturalCatalog';
 import { streetwallSettlementName } from '../world/streetwallStage';
 import { importedTreeSpecies, resolveTreeUse } from '../world/treeImports';
-import { compileModels, type ModelCompileFailure, type ModelCompileProduct } from './models';
+import type { ModelCompileProduct } from './models';
 import { createPropLoader, type PropModule } from './propModels';
 import {
   inspectCachedSource,
   type DirectoryResources,
   type DirectoryWorkspaceCache,
-  type EntryProductBase,
 } from './workspace';
 import { type DirectoryEntry } from './units';
-import { collectHookModuleClosure, readTopKind, type FilesByPath } from './units';
+import { readTopKind, type FilesByPath } from './units';
 
 type AssetImport = WorldSourceUnit['entryImports'][number];
 
@@ -52,12 +50,6 @@ export interface DirectoryWorldPlan {
   readonly paths: ReadonlySet<string>;
   readonly propModelSources: ReadonlyMap<string, string>;
 }
-
-export type PendingWorld = EntryProductBase & {
-  readonly bindings?: WorldModels;
-  readonly kind: 'world';
-  readonly plan: DirectoryWorldPlan;
-};
 
 const modelAssetIds = (meta: NativeSourceMetadata): readonly string[] =>
   meta.variantIds ? [meta.id, ...meta.variantIds] : [meta.id];
@@ -240,68 +232,6 @@ const bindWorldPropModels = (
     }
   }
   return { bindings: { models, implicitModels, profiles }, hasStdDressing };
-};
-
-export const compileDirectoryModelsWithWorlds = <TProduct extends EntryProductBase>(
-  config: DirectoryWorkspace,
-  files: readonly DirectoryFile[],
-  filesByPath: FilesByPath,
-  output: {
-    readonly products: (TProduct | ModelCompileProduct | PendingWorld)[];
-    readonly nonModelPaths: Set<string>;
-    readonly structureCustomPaths: Set<string>;
-    readonly modelEntries: DirectoryEntry[];
-    readonly extraFiles: Map<string, DirectoryFile>;
-  },
-  resources: DirectoryResources,
-): ModelCompileFailure | null => {
-  const worlds = output.products.flatMap((product, index) =>
-    'kind' in product && product.kind === 'world'
-      ? [{ product: product as PendingWorld, index }]
-      : [],
-  );
-  if (worlds.length === 0) return compileModels(config, files, filesByPath, output, resources);
-  const binder = createWorldPropBinder(config, filesByPath, resources, output.modelEntries);
-  const privatePaths = collectHookModuleClosure(binder.modulePaths, filesByPath, config.packages);
-  const failure = compileModels(
-    config,
-    files,
-    filesByPath,
-    { ...output, nonModelPaths: new Set([...output.nonModelPaths, ...privatePaths]) },
-    resources,
-  );
-  if (failure) return failure;
-  const load = binder.openLoader(
-    output.products.filter((p): p is ModelCompileProduct => 'kind' in p && p.kind === 'model'),
-    (deps) => {
-      for (const [depPath, depFile] of deps) {
-        output.nonModelPaths.add(depPath);
-        if (!filesByPath.has(depPath) && isStdLibraryLogicalPath(depPath)) {
-          output.extraFiles.set(depPath, depFile);
-        }
-      }
-    },
-  );
-  for (const { product, index } of worlds) {
-    const { bindings, hasStdDressing } = bindWorldPropModels(
-      product.plan,
-      product.sourcePath,
-      binder.providers,
-      binder.hasStdAssets,
-      binder.getStdProviders,
-      load,
-    );
-    let plan = product.plan;
-    if (hasStdDressing) {
-      const built = plan.build(bindings);
-      plan = {
-        ...plan,
-        build: (models) => (models === bindings ? built : product.plan.build(models)),
-      };
-    }
-    output.products[index] = { ...product, bindings, plan };
-  }
-  return null;
 };
 
 export const attachSingleWorldPropModels = (

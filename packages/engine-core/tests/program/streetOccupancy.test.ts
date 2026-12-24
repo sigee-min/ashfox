@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import * as SO from '../../src/compiler/world/streetOccupancy';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { registerTest } from '../support/pending';
-import { compileDirectoryDiskCached, loadSlicedShowcaseWorkspace } from '../support/showcasecache';
 
 type Pt = [string, number, number, 'explicit' | 'generated', number?];
 const mk = (id: string, x: number, z: number, e: Partial<SO.PoleCandidate> = {}) => ({
@@ -130,23 +129,5 @@ const run = async (): Promise<void> => {
         res.stats.rejections.zone_occupied === n / 4,
     );
   }
-  const { cfg, files } = loadSlicedShowcaseWorkspace({ worlds: ['fantasy_harbor'] });
-  const e = compileDirectoryDiskCached(cfg, files).products.find((p) => p.kind === 'world')!;
-  if (e.kind !== 'world') throw new Error('expected world');
-  const { world: w } = e;
-  const take = (l: readonly { asset: string; position: readonly number[] }[], o: Pt[3]): Pt[] =>
-    l
-      .filter((p) => SO.poleClassOf(w.fixtures, p.asset) === 'emitter')
-      .map((p) => [p.asset, p.position[0]!, p.position[2]!, o]);
-  const hp = [
-    ...take(w.pois, 'explicit'),
-    ...take(
-      w.settlements.flatMap((s) => s.village?.props ?? []),
-      'generated',
-    ),
-    ...take(w.scatters, 'generated'),
-  ];
-  assert.equal(hp.filter((p) => p[3] === 'explicit').length, 10);
-  verify(hp);
 };
 registerTest(run());

@@ -1,7 +1,7 @@
 /**
- * A structure as a regional world draws it (#3721): the exterior model with no image of its own,
- * each vertex naming a layer of the shared array in `COLOR_0.a`, and the surface tiles those
- * layers are made of.
+ * A structure as a regional world draws it (#3721): the exterior model, the inside that loads only
+ * near a placement, the models that stand in it, and the surface tiles the two shapes show. Neither
+ * shape has an image of its own; each vertex names a layer of the shared array in `COLOR_0.a`.
  */
 import type {
   RegionalLayer,
@@ -51,6 +51,16 @@ export interface ArrayTile {
   readonly cutoff?: number;
 }
 
+/** A model standing in a structure, in the frame of the structure's own files. */
+export interface StructureProp {
+  /** The file of the model. */
+  readonly source: string;
+  /** Where its origin stands, in blocks. */
+  readonly position: readonly [number, number, number];
+  /** Yaw in degrees about +Y. */
+  readonly rotation: number;
+}
+
 export interface StructureArchetype {
   readonly tiles: readonly ArrayTile[];
   /** Box of the model in its own frame, in blocks. */
@@ -60,6 +70,9 @@ export interface StructureArchetype {
   };
   /** The exterior model with tile `i` of `tiles` on layer `layers[i]` of the array. */
   readonly glb: (layers: readonly number[]) => Promise<Uint8Array>;
+  /** What only shows from within its rooms, over the same tiles; absent when nothing does. */
+  readonly interior?: (layers: readonly number[]) => Promise<Uint8Array>;
+  readonly props: readonly StructureProp[];
 }
 
 /** The faces of one material, as parallel streams. */
@@ -286,10 +299,34 @@ const facesOf = (
   return faces;
 };
 
+/**
+ * Whether a quad of an interior batch shows only from within a room: the block that owns it lies in
+ * one. A lamp in a yard or on a post carries the same tag and stays outside, and so does every block
+ * that glows, for its light is seen from afar.
+ */
+const withinRooms = ({ grid }: StructureProduct, batch: StructureBakedBatch) => {
+  const inside = batch.role === 'interior' && batch.layer !== 'emissive';
+  const [hw, hd] = [grid.size[0] / 2, grid.size[2] / 2];
+  const origin = [hw, -(grid.originY ?? 0), hd];
+  return (quad: number): boolean => {
+    if (!inside) return false;
+    const owner = [0, 1, 2].map((axis) => {
+      let middle = 0;
+      for (let v = quad * 4; v < quad * 4 + 4; v += 1) middle += batch.positions[v * 3 + axis]! / 4;
+      // Half a texel behind the face lies the block it belongs to.
+      return Math.floor(middle - batch.normals[quad * 12 + axis]! / 32 + origin[axis]!);
+    });
+    return grid.rooms.some(({ from, to }) =>
+      owner.every((cell, axis) => cell >= from[axis]! && cell <= to[axis]!),
+    );
+  };
+};
+
 const collectFaces = (product: StructureProduct) => {
   const { textures } = collectUsedTextures(product);
   const tiles = createTiles();
-  const materials = new Map<string, MaterialFaces>();
+  const outside = new Map<string, MaterialFaces>();
+  const within = new Map<string, MaterialFaces>();
   const sampleFaces = structureFaceSampler(product);
   const sampleLight = prepareStructureLightBake(product);
   for (const batch of product.bakedMesh.batches) {
@@ -298,12 +335,18 @@ const collectFaces = (product: StructureProduct) => {
     if (!texture) throw new Error(`Missing structure texture ${batch.textureId}`);
     const { policy, look } = lookOf(batch, texture);
     const { foliage } = look;
-    const faces = facesOf(materials, policy, foliage);
-    faces.glows ||= look.glows;
+    const hidden = withinRooms(product, batch);
     const { uvs, byTile } = quadsByTile(batch, texture);
-    for (const [at, quads] of byTile) {
+    const parts = [...byTile].flatMap(([at, quads]) =>
+      [outside, within].flatMap((materials) => {
+        const own = quads.filter((quad) => hidden(quad) === (materials === within));
+        return own.length ? [{ at, materials, part: select(batch, uvs, own) }] : [];
+      }),
+    );
+    for (const { at, materials, part } of parts) {
       const tile = tiles.tileOf(texture, at, look);
-      const part = select(batch, uvs, quads);
+      const faces = facesOf(materials, policy, foliage);
+      faces.glows ||= look.glows;
       // Relief may not leave its face, however many times the face repeats the tile.
       if (tiles.tiles[tile]!.layer.reliefDepthM) appendRepeatBounds(faces.bounds, part.uvs);
       const base = faces.positions.length / 3;
@@ -322,7 +365,7 @@ const collectFaces = (product: StructureProduct) => {
       append(faces.faceSt, data.faceSt);
     }
   }
-  return { tiles: tiles.tiles, materials: [...materials.values()] };
+  return { tiles: tiles.tiles, materials: [...outside.values()], inside: [...within.values()] };
 };
 
 const materialOf = (name: string, faces: MaterialFaces): GltfMaterial => {
@@ -348,7 +391,7 @@ const materialOf = (name: string, faces: MaterialFaces): GltfMaterial => {
 };
 
 const writeGlb = async (
-  product: StructureProduct,
+  { id, hooks }: Pick<StructureProduct, 'id' | 'hooks'>,
   materials: readonly MaterialFaces[],
   layers: readonly number[],
 ): Promise<Uint8Array> => {
@@ -356,10 +399,10 @@ const writeGlb = async (
   const writer = new GltfBinaryWriter({ deferVertexCache: true, repeatingBounds: true });
   const meshes: GltfMesh[] = [];
   const shell = { ashfoxRole: 'structure_shell' as const, ashfoxCastShadow: true };
-  const nodes: GltfNode[] = [{ name: product.id, extras: shell }];
+  const nodes: GltfNode[] = [{ name: id, extras: shell }];
   const parts = [
-    [false, `${product.id}_mesh`, shell],
-    [true, `${product.id}_leaves`, { ashfoxRole: 'leaf_block' as const, ashfoxCastShadow: true }],
+    [false, `${id}_mesh`, shell],
+    [true, `${id}_leaves`, { ashfoxRole: 'leaf_block' as const, ashfoxCastShadow: true }],
   ] as const;
   const gltfMaterials: GltfMaterial[] = [];
   const children: number[] = [];
@@ -368,7 +411,7 @@ const writeGlb = async (
     if (own.length === 0) continue;
     const bounds = computePositionsBounds(own.map((faces) => faces.positions));
     const primitives = own.map((faces) => {
-      const material = gltfMaterials.push(materialOf(product.id, faces)) - 1;
+      const material = gltfMaterials.push(materialOf(id, faces)) - 1;
       const colors: number[] = [];
       for (const [vertex, tile] of faces.tiles.entries()) {
         const [r, g, b] = [0, 1, 2].map((axis) => faces.colors[vertex * 3 + axis]!);
@@ -408,20 +451,34 @@ const writeGlb = async (
   }
   nodes[0]!.children = children;
   const compiled = writer.assembleDocument({
-    name: product.id,
+    name: id,
     nodes,
     meshes,
     materials: gltfMaterials,
     usesTextureTransform: false,
     usesGpuInstancing: false,
   });
-  const document = appendHooksToGltfDocument(compiled.document, product.hooks, { unitScale: 1 });
+  const document = appendHooksToGltfDocument(compiled.document, hooks, { unitScale: 1 });
   return finalizeGlbSync(await compressGltfWithMeshopt({ ...compiled, document }));
 };
 
-/** The blocks of a structure, those tagged for interiors too, and the surface tiles they show. */
-export const structureArchetype = (product: StructureProduct): StructureArchetype => {
-  const { tiles, materials } = collectFaces(product);
+/** The models the structure places, each by the file it comes from. */
+const propsOf = (
+  { grid, bakedMesh }: StructureProduct,
+  sources: Readonly<Record<string, string>>,
+): readonly StructureProp[] =>
+  bakedMesh.instances.map(({ assetKey, translation: [x, y, z], rotation }) => {
+    const source = sources[assetKey];
+    if (!source) throw new Error(`Structure places "${assetKey}" from no file`);
+    return { source, position: [x, y + (grid.originY ?? 0), z], rotation };
+  });
+
+/** A structure's blocks and models, and the surface tiles its blocks show. */
+export const structureArchetype = (
+  product: StructureProduct,
+  sources: Readonly<Record<string, string>>,
+): StructureArchetype => {
+  const { tiles, materials, inside } = collectFaces(product);
   const { center, halfExtent } = computePositionsBounds(materials.map((faces) => faces.positions));
   return {
     tiles,
@@ -430,5 +487,9 @@ export const structureArchetype = (product: StructureProduct): StructureArchetyp
       max: [center[0] + halfExtent[0], center[1] + halfExtent[1], center[2] + halfExtent[2]],
     },
     glb: (layers) => writeGlb(product, materials, layers),
+    ...(inside.length
+      ? { interior: (layers) => writeGlb({ id: `${product.id}_interior` }, inside, layers) }
+      : {}),
+    props: propsOf(product, sources),
   };
 };

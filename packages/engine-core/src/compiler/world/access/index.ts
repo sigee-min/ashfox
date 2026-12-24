@@ -24,7 +24,6 @@
 export { resolveAccessBatch } from './solver';
 export {
   CARDINAL_DIRS,
-  columnKey,
   transformExteriorPort,
   type AccessBatchResult,
   type AccessBlocker,

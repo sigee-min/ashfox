@@ -3,21 +3,13 @@
  * Guarantees: field tables, shared token stream, immutable packs and WorldIntent with spans.
  */
 export { parseWorldIntent } from './parse';
-export type { ParsedWorldDraft, WorldParseResult } from './parse';
+export type { ParsedWorldDraft } from './parse';
 export { readWorldPack, readWorldPackImports } from './packRead';
-export type { WorldPackHost, WorldPackReadResult } from './packRead';
 export { WORLD_PACK_KINDS, WORLD_PACK_TABLE } from './packSchema';
 export type { WorldPackKindRule } from './packSchema';
 export { worldGeometrySource } from './preview';
 export { resolveWorldIntent } from './resolve';
-export type { WorldResolveResult } from './resolve';
-export {
-  WORLD_BLOCK_KINDS,
-  WORLD_BLOCK_RULES,
-  WORLD_FIELD_TABLE,
-  WORLD_LENS_TABLE,
-  formatWorldGrammarCard,
-} from './schema';
+export { WORLD_BLOCK_KINDS, WORLD_BLOCK_RULES, WORLD_LENS_TABLE } from './schema';
 export type {
   WorldBlockFields,
   WorldBlockIntent,

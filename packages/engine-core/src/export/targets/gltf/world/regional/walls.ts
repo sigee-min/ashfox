@@ -6,7 +6,6 @@
  * whole side down to the floor. Either way a tile closes its own border and no level leaves a
  * crack.
  */
-import { packWaterDepth } from '../worldBuffer';
 import { CLASSES } from './bake';
 import { columnAt } from './columns';
 import { lightClass, maxRunOf, solidFace, waterFace } from './faces';
@@ -169,8 +168,7 @@ const waterKeys = (mesh: TileMesh, columns: Columns, x: number, z: number, side:
   if (columns.ground[next]! <= mesh.spec.floorTick) return [];
   const beside = Math.max(columns.water[next]!, columns.ground[next]!);
   if (water <= beside) return [];
-  const marine = (columns.flags[at]! & COLUMN_FLAG.marine) > 0;
-  return [spanKey(Math.max(beside, columns.ground[at]!), water, 0, marine)];
+  return [spanKey(Math.max(beside, columns.ground[at]!), water, columns.waterKind[at]!, false)];
 };
 
 type Part = 'shown' | 'under' | 'water';
@@ -191,7 +189,7 @@ const meshLine = (mesh: TileMesh, columns: Columns, side: Side, line: number): v
     const face = faceOf(key, from, to);
     if (part === 'water') {
       const depth = (face.b1 - face.b0) * mesh.spec.blockMeters * 0.5;
-      waterFace(mesh, face, packWaterDepth(depth, key % 2));
+      waterFace(mesh, face, depth, Math.floor(key / 2) % 256);
       return;
     }
     const layer = Math.floor(key / 2) % 256;

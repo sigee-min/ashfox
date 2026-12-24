@@ -9,6 +9,7 @@ import {
   applyWaterEnvMap,
   applyWaterUniformConfig,
   createAshfoxWaterMaterial,
+  WATER_BODY_CAPACITY,
   waterMaterialForGeometry,
 } from './worldWater';
 import { createAshfoxUnderwaterController, type WaterGridBounds } from './worldUnderwater';
@@ -561,7 +562,6 @@ const createWaterEnvState = (bodies: Map<number, WaterBodyEntry>, cam: CameraTem
     }
   };
   return {
-    createSig: createEnvMapSig,
     attach(entry: WaterBodyEntry): void {
       if (envStale && lastEnv.envMap) {
         entry.envSig.tex = lastEnv.envMap;
@@ -587,17 +587,27 @@ const createWaterEnvState = (bodies: Map<number, WaterBodyEntry>, cam: CameraTem
   };
 };
 
+/** The group of the meshes whose vertices name their bodies. */
+const BODY_PER_VERTEX = -1;
+
+/**
+ * A water material names the one body of its mesh. In a world with water records, one that names
+ * none has the body in each vertex.
+ */
 const groupMeshesByBody = (
   meshes: Set<THREE.Mesh>,
   fallbackCfg: AshfoxExportedWaterConfig | undefined,
+  perVertex: boolean,
 ) => {
   const groups = new Map<
     number,
     { readonly meshes: Set<THREE.Mesh>; cfg?: AshfoxExportedWaterConfig }
   >();
   for (const mesh of meshes) {
-    const cfg = readMeshWaterConfig(mesh) ?? fallbackCfg;
-    const bodyIndex = cfg?.bodyIndex ?? 0;
+    const own = readMeshWaterConfig(mesh);
+    const indexed = perVertex && own?.bodyIndex === undefined;
+    const cfg = indexed ? own : (own ?? fallbackCfg);
+    const bodyIndex = indexed ? BODY_PER_VERTEX : (cfg?.bodyIndex ?? 0);
     let group = groups.get(bodyIndex);
     if (!group) {
       group = { meshes: new Set(), cfg };
@@ -607,6 +617,102 @@ const groupMeshesByBody = (
     group.cfg ??= cfg;
   }
   return groups;
+};
+
+/** Writes the bodies a group draws: every record of the world, or the one its meshes name. */
+const writeBodies = (
+  uniforms: Record<string, THREE.IUniform>,
+  key: number,
+  cfg: AshfoxExportedWaterConfig | undefined,
+  bodies: readonly ResolvedWater[],
+  worldFlowSpeed: number | undefined,
+): void => {
+  if (key === BODY_PER_VERTEX) {
+    bodies.forEach((body, slot) =>
+      applyWaterUniformConfig(uniforms, cfg, body, worldFlowSpeed, slot),
+    );
+  } else {
+    applyWaterUniformConfig(uniforms, cfg, resolveWaterBody(bodies, cfg), worldFlowSpeed);
+  }
+};
+
+const createBodyEntry = (
+  key: number,
+  meshes: Set<THREE.Mesh>,
+  cfg: AshfoxExportedWaterConfig | undefined,
+  options: NonNullable<Parameters<typeof createAshfoxWaterMaterial>[2]>,
+): WaterBodyEntry => {
+  const surface = createAshfoxWaterMaterial(meshes, cfg, {
+    ...options,
+    hasSkyExposure: false,
+    hasSkyAccess: false,
+    hasDepth: false,
+  });
+  surface.uniforms.uHasBodyIndex!.value = Number(key === BODY_PER_VERTEX);
+  return {
+    surface,
+    variants: new Map(),
+    envSig: createEnvMapSig(),
+    aerial: createAerialResetState(surface.uniforms),
+  };
+};
+
+const checkBodyCount = (bodies: readonly ResolvedWater[]): void => {
+  if (bodies.length <= WATER_BODY_CAPACITY) return;
+  throw new Error(
+    `The world has ${bodies.length} water bodies; a water draw holds ${WATER_BODY_CAPACITY}.`,
+  );
+};
+
+/** Gives a mesh the variant of its body's surface that its geometry calls for. */
+const dressMesh = (
+  mesh: THREE.Mesh,
+  surface: THREE.ShaderMaterial,
+  variants: Map<string, THREE.ShaderMaterial>,
+): THREE.ShaderMaterial => {
+  const cascade = Boolean(
+    (mesh.userData as { ashfoxIsCascadeWater?: boolean }).ashfoxIsCascadeWater,
+  );
+  const variant = waterMaterialForGeometry(surface, variants, mesh, cascade);
+  mesh.material = variant;
+  return variant;
+};
+
+/**
+ * Binds every mesh to the material of its group, made on first sight. Answers the materials in use.
+ */
+const bindBodyGroups = (
+  meshes: Set<THREE.Mesh>,
+  fallbackCfg: AshfoxExportedWaterConfig | undefined,
+  registry: {
+    readonly bodies: readonly ResolvedWater[];
+    readonly bodyMats: Map<number, WaterBodyEntry>;
+    readonly envState: ReturnType<typeof createWaterEnvState>;
+    readonly time: number;
+    readonly quality: LookQualityTier | undefined;
+    readonly worldFlowSpeed: number | undefined;
+  },
+): THREE.ShaderMaterial[] => {
+  const { bodies, bodyMats, envState, quality, worldFlowSpeed } = registry;
+  const drawn: THREE.ShaderMaterial[] = [];
+  for (const [key, group] of groupMeshesByBody(meshes, fallbackCfg, bodies.length > 0)) {
+    const cfg = group.cfg ?? (key === BODY_PER_VERTEX ? undefined : { bodyIndex: key });
+    let entry = bodyMats.get(key);
+    if (!entry) {
+      entry = createBodyEntry(key, group.meshes, cfg, {
+        resolved: resolveWaterBody(bodies, cfg),
+        quality,
+        worldFlowSpeed,
+      });
+      bodyMats.set(key, entry);
+      envState.attach(entry);
+    }
+    const { surface, variants } = entry;
+    writeBodies(surface.uniforms, key, cfg, bodies, worldFlowSpeed);
+    surface.uniforms.uTime!.value = registry.time;
+    for (const mesh of group.meshes) drawn.push(dressMesh(mesh, surface, variants));
+  }
+  return drawn;
 };
 
 const syncBodyTemporal = (
@@ -638,6 +744,8 @@ function createWaterRegistryInternal(opts: {
   let quality = opts.quality;
   let customMat: THREE.Material | null = null;
   let exportedCfg: AshfoxExportedWaterConfig | undefined;
+  const bodies = opts.waterBodies ?? [];
+  checkBodyCount(bodies);
   let underwaterClarity =
     opts.waterBodies?.[0]?.underwaterClarity ?? WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity;
   const envState = createWaterEnvState(bodyMats, camTemporal);
@@ -659,41 +767,15 @@ function createWaterRegistryInternal(opts: {
       const shader = customMat as THREE.ShaderMaterial;
       if (shader.isShaderMaterial && shader.uniforms?.uIsUnderwater) activeMats.add(shader);
     } else if (hasMeshes) {
-      const groups = groupMeshesByBody(meshes, exportedCfg);
-      for (const [bodyIndex, group] of groups) {
-        const cfg = group.cfg ?? { bodyIndex };
-        const resolved = resolveWaterBody(opts.waterBodies, cfg);
-        let entry = bodyMats.get(bodyIndex);
-        if (!entry) {
-          const surface = createAshfoxWaterMaterial(group.meshes, cfg, {
-            hasSkyExposure: false,
-            hasSkyAccess: false,
-            hasDepth: false,
-            resolved,
-            quality,
-            worldFlowSpeed: opts.worldFlowSpeed,
-          });
-          entry = {
-            surface,
-            variants: new Map(),
-            envSig: envState.createSig(),
-            aerial: createAerialResetState(surface.uniforms),
-          };
-          bodyMats.set(bodyIndex, entry);
-          envState.attach(entry);
-        }
-        const { surface, variants } = entry;
-        applyWaterUniformConfig(surface.uniforms, cfg, resolved, opts.worldFlowSpeed);
-        surface.uniforms.uTime!.value = time.value;
-        for (const mesh of group.meshes) {
-          const isCascade = Boolean(
-            (mesh.userData as { ashfoxIsCascadeWater?: boolean }).ashfoxIsCascadeWater,
-          );
-          const variant = waterMaterialForGeometry(surface, variants, mesh, isCascade);
-          mesh.material = variant;
-          activeMats.add(variant);
-        }
-      }
+      const drawn = bindBodyGroups(meshes, exportedCfg, {
+        bodies,
+        bodyMats,
+        envState,
+        time: time.value,
+        quality,
+        worldFlowSpeed: opts.worldFlowSpeed,
+      });
+      for (const material of drawn) activeMats.add(material);
     }
     if (prevMats) {
       for (const m of prevMats) {

@@ -54,6 +54,7 @@ import { bindKtx2Reader } from '../../core/regionalTextures';
 import { createKtx2Reader } from './ktx2Reader';
 bindKtx2Reader(createKtx2Reader);
 export * from '../../core/worldDelivery';
+export * from '../../core/regionalZip';
 export * from '../../core/worldFlora';
 export * from '../../core/worldLife';
 export { worldLightFixtures } from '../../../spec/lightFixtures';

@@ -3,28 +3,17 @@
  * intent grammar, every pack it reaches is loaded, and the files its packs name are compiled when
  * first asked for.
  *
- * Guarantees: the revision is known before anything is laid out; a structure and a model file are
- * compiled once and by the same compile as an entry of their own.
+ * Guarantees: the revision is known before anything is laid out.
  */
 import { compareText } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../canonicalJson';
-import { withStandardAssets } from '../../project/directory/slice';
-import { joinPackagePath, resolveWorkspaceImport } from '../../project/directory/closure';
-import type { DirectoryFile } from '../../project/directory/contract';
-import { readDirectoryWorkspace } from '../../project/directory/read';
-import { parseAssetSource } from '../../project/program/asset/parse';
-import { SourceFailureError, sourceLocation } from '../../project/source/failure';
+import { resolveWorkspaceImport } from '../../project/directory/closure';
 import { createRecordScope } from '../../project/stdlib/records';
 import { isStdLibraryLogicalPath } from '../../project/stdlib/resolve';
-import {
-  parseWorldIntent,
-  readWorldPack,
-  resolveWorldIntent,
-  type WorldIntentDiagnostic,
-} from '../../project/world/intent';
+import { SourceFailureError, sourceLocation } from '../../project/source/failure';
+import { parseWorldIntent, resolveWorldIntent } from '../../project/world/intent';
 import { sha256Digest } from '../../provenance/digest';
-import { resolveSettings, type AshfoxSettingsOverride } from '../../settings';
-import type { StructureAuditEvaluator } from '../structure/contract';
+import { resolveSettings } from '../../settings';
 import {
   collectWorldDependencies,
   planRegionalWorld,
@@ -33,47 +22,20 @@ import {
   type RegionalInput,
   type RegionalPack,
 } from '../world/regional';
-import { createCameraLookup } from './cameraLookup';
-import type { ModelCompileProduct } from './models';
-import { createPropLoader, type PropModule } from './propModels';
-import { compileDirectoryStructure } from './structure';
 import {
-  collectHookModuleClosure,
-  createStructureCache,
-  declaredFiles,
-  readTopKind,
-  readUnit,
-  type FilesByPath,
-} from './units';
+  openWorkspace,
+  reject,
+  type CompiledObject,
+  type WorkspaceModuleSource,
+} from './packWorkspace';
+import { collectHookModuleClosure } from './units';
 
-export interface RegionalWorldSource {
-  readonly configuration: string;
-  readonly files: readonly DirectoryFile[];
-  readonly virtualLibraries: ReadonlyMap<string, string>;
+export interface RegionalWorldSource extends WorkspaceModuleSource {
   /** Logical path of the world file. */
   readonly entryPath: string;
-  readonly evaluateStructureAudit: StructureAuditEvaluator;
-  readonly settings?: AshfoxSettingsOverride;
 }
 
-export type CompiledObject =
-  | { readonly kind: 'model'; readonly product: ModelCompileProduct }
-  | {
-      readonly kind: 'structure';
-      readonly product: ReturnType<typeof compileDirectoryStructure>['structure'];
-    };
-
-const reject = (file: string, diagnostics: readonly WorldIntentDiagnostic[]): never => {
-  throw new SourceFailureError(
-    diagnostics.map(({ code, message, hint, span, path }) => ({
-      code,
-      message,
-      hint,
-      file: path ?? file,
-      location: sourceLocation(path ?? file, span),
-    })),
-  );
-};
+export type { CompiledObject };
 
 /** The modules whose exports a pack names beyond its own. */
 const namedBy = ({ module, content }: RegionalPack): readonly string[] => [
@@ -96,80 +58,6 @@ const recordModulesOf = (packs: readonly RegionalPack[]): readonly string[] =>
       return entry.kind === 'audio' ? entry.rules.map((rule) => rule.preset.path) : [];
     }),
   );
-
-const compilerOf = (source: Omit<RegionalWorldSource, 'entryPath'>, filesByPath: FilesByPath) => {
-  const config = readDirectoryWorkspace(source.configuration);
-  const packages = withStandardAssets(config.packages, filesByPath.keys());
-  const { blocks } = resolveSettings(config.settings, source.settings);
-  const cache = createStructureCache();
-  const kindOf = (path: string) =>
-    readTopKind(path, filesByPath.get(path)?.source ?? '', cache.topKinds);
-  const modules = new Map<string, PropModule>();
-  for (const pkg of config.packages) {
-    for (const declared of [...pkg.manifest.entries, ...pkg.manifest.modules]) {
-      const path = joinPackagePath(pkg.root, declared.path);
-      if (kindOf(path) !== 'model') continue;
-      const text = filesByPath.get(path)!.source;
-      const entryName = readUnit(cache.assetUnits, parseAssetSource, text, path).unit!.id;
-      const entry = { packageName: pkg.name, entryName };
-      modules.set(path, { entry, path, relativePath: declared.path });
-    }
-  }
-  const { virtualLibraries } = source;
-  const resources = { cameraFor: createCameraLookup(), cache, virtualLibraries };
-  const loadModel = createPropLoader(config, filesByPath, modules, resources);
-  const compiled = new Map<string, CompiledObject>();
-  const compile = (path: string): CompiledObject => {
-    let object = compiled.get(path);
-    if (object) return object;
-    if (kindOf(path) === 'model') {
-      const products = loadModel(path);
-      if (products.length === 0) throw new Error(`Missing model source: ${path}`);
-      object = { kind: 'model', product: products[0]! };
-    } else {
-      const { structure } = compileDirectoryStructure(
-        filesByPath,
-        path,
-        source.evaluateStructureAudit,
-        config.packages,
-        cache,
-        path,
-        blocks,
-      );
-      object = { kind: 'structure', product: structure };
-    }
-    compiled.set(path, object);
-    return object;
-  };
-  return { packages, cache, compile };
-};
-
-/** A pack module of a workspace and what compiles the files it names. */
-const openWorkspace = (source: Omit<RegionalWorldSource, 'entryPath'>) => {
-  const config = readDirectoryWorkspace(source.configuration);
-  const filesByPath = declaredFiles(config, source.files, source.virtualLibraries);
-  const read = (path: string) => filesByPath.get(path)?.source;
-  const compiler = compilerOf(source, filesByPath);
-  const gridOf = (path: string) => {
-    const object = compiler.compile(path);
-    if (object.kind !== 'structure') throw new Error(`Not a structure: ${path}`);
-    return object.product.grid;
-  };
-  const loadPack = (text: string, path: string): RegionalPack => {
-    const loaded = readWorldPack(text, path, { read, solveStructure: gridOf });
-    return loaded.pack ?? reject(path, loaded.diagnostics);
-  };
-  return { ...compiler, config, filesByPath, read, gridOf, loadPack };
-};
-
-/** Reads one pack module on its own and fails with what the pack reader reports. */
-export const readPackModule = (
-  source: Omit<RegionalWorldSource, 'entryPath'>,
-  path: string,
-): RegionalPack => {
-  const { read, loadPack } = openWorkspace(source);
-  return loadPack(read(path)!, path);
-};
 
 export const readRegionalWorld = (source: RegionalWorldSource) => {
   const { entryPath } = source;

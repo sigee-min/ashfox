@@ -1,5 +1,5 @@
 /**
- * The GLB of one tile: at most one ground primitive and one water primitive, on positions that are
+ * The GLB of one tile: at most one ground primitive and one water primitive, on positions
  * exact on the half-block grid. It names the arrays of the header and holds no image.
  */
 import { GltfBinaryWriter } from '../../mesh/binary';
@@ -59,14 +59,10 @@ export const tileGlb = (name: string, mesh: TileMesh, context: RegionalContext):
     );
   }
   if (water.indices.length > 0) {
-    const slot = new Map([[0, { surface: WATER_MATERIAL, cascade: -1 }]]);
-    const slice = {
-      bodyIndex: 0,
-      isCascade: false,
-      buf: water,
-    };
+    const slice = { bodyIndex: 0, isCascade: false, buf: water };
+    const slots = new Map([[0, { surface: WATER_MATERIAL, cascade: -1 }]]);
     primitives.push(
-      ...compileWaterBodyPrimitives(writer, [slice], slot, bounds, materials, new Map()),
+      ...compileWaterBodyPrimitives(writer, [slice], slots, bounds, materials, new Map()),
     );
   }
   const half = (mesh.side * cell * blockMeters) / 2;

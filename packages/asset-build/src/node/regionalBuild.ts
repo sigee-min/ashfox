@@ -120,16 +120,21 @@ interface Publication {
 }
 
 /** Lays a world out and publishes it under `root`. */
-export const publishWorld = async (
+const publishWorld = async (
   root: string,
   world: RegionalWorld,
   { delivered, cache, jobs, signal, check }: Publication,
 ) => {
   await waitForMeshoptEncoder();
   assertNotAborted(signal);
-  const { input, plan, surfaces, scene, revision, objectOf } = world.layOut();
+  const { input, plan, surfaces, scene, revision, objectOf, modelAt } = world.layOut();
   const built = new Map<string, ReturnType<typeof regionalModel>>();
   const encoder = createRegionalEncoder(cache, signal);
+  const modelOf = (file: string, object: () => ReturnType<typeof modelAt>) => {
+    let model = built.get(file);
+    if (!model) built.set(file, (model = regionalModel(object(), delivered.has(file))));
+    return model;
+  };
   const outputs = writeRegional({
     input,
     plan,
@@ -138,10 +143,9 @@ export const publishWorld = async (
     revision,
     archetypeOf: async (id) => {
       const { file, object } = objectOf(id);
-      let model = built.get(file);
-      if (!model) built.set(file, (model = regionalModel(object, delivered.has(file))));
-      return model;
+      return modelOf(file, () => object);
     },
+    propOf: async (file) => modelOf(file, () => modelAt(file)),
     encode: encoder.encode,
     poolOf: jobs > 1 ? tilePool(jobs, signal) : undefined,
     signal,

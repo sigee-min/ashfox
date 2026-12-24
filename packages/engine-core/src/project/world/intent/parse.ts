@@ -41,7 +41,7 @@ export interface ParsedWorldDraft {
   readonly span: SourceSpan;
 }
 
-export interface WorldParseResult {
+interface WorldParseResult {
   readonly draft: ParsedWorldDraft | null;
   readonly diagnostics: readonly WorldIntentDiagnostic[];
 }
@@ -87,7 +87,7 @@ export const joinSpans = (a: SourceSpan, b: SourceSpan): SourceSpan => ({
 });
 export const isSymbol = (cursor: Cursor, value: string) =>
   current(cursor).kind === 'symbol' && current(cursor).value === value;
-export const describe = (token: ProgramToken) =>
+const describe = (token: ProgramToken) =>
   token.kind === 'eof' ? 'end of file' : `"${token.value}"`;
 const reportNull = (
   cursor: Cursor,

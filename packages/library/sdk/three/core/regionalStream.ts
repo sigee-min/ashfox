@@ -17,7 +17,7 @@ import {
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
 
-export interface RegionalHost<Loaded, Mounted> {
+interface RegionalHost<Loaded, Mounted> {
   /** Bytes that loading the tile fetches. */
   readonly requestBytes: (tile: RegionalTileRecord) => number;
   readonly load: (tile: RegionalTileRecord, signal: AbortSignal) => Promise<Loaded>;
@@ -30,7 +30,7 @@ export interface RegionalHost<Loaded, Mounted> {
   readonly failed?: (tile: RegionalTileRecord, reason: string) => void;
 }
 
-export interface RegionalBudget {
+interface RegionalBudget {
   readonly requests: number;
   readonly requestBytes: number;
   /** Tiles mounted in one step, and their bytes. */

@@ -12,20 +12,17 @@ import { worldGeometrySource, type WorldIntent } from '../../../project/world/in
 import { sha256Digest } from '../../../provenance/digest';
 import { RegionalFailure, type RegionalPack } from './types';
 
-export interface DependencyInput {
+interface DependencyInput {
   readonly intent: WorldIntent;
   readonly packs: readonly RegionalPack[];
   readonly packages: DirectoryWorkspace['packages'];
   readonly readSource: (path: string) => string | undefined;
 }
 
-export interface WorldDependencies {
-  /** Sorted logical paths. */
-  readonly sources: readonly string[];
-  readonly digest: string;
-}
-
-export const collectWorldDependencies = (input: DependencyInput): WorldDependencies => {
+export const collectWorldDependencies = (
+  input: DependencyInput,
+  /** `sources`: sorted logical paths. */
+): { readonly sources: readonly string[]; readonly digest: string } => {
   const { intent, packs, packages, readSource } = input;
   const hashes = new Map<string, string>();
   const queue: [path: string, owner: string][] = [[intent.sourcePath, intent.sourcePath]];

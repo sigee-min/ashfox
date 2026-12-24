@@ -25,7 +25,7 @@ import {
   type WorldWetExposureQuery,
 } from './worldWetExposure';
 
-export interface RegionalActorDeps {
+interface RegionalActorDeps {
   readonly root: THREE.Group;
   readonly ground: RegionalGround;
   /** How open to the sky a point is, so that whoever stands under a roof stays dry. */
