@@ -519,6 +519,9 @@ vec4 ashfoxEvalCloudTransportSlab(
   // Deterministic even strata with trapezoidal boundary/gradient midpoint refinement (zero jitter, zero skips).
   // Single density and light call sites keep shader IR compact for software LLVM JIT without altering output.
   float trans = 1.0;
+  // The transmittance at which light is no longer gathered; past it only the density is read, and
+  // what was gathered stands for the whole of the opacity. Stopping there would hide the sun.
+  float cut = 1.0;
   vec3 scatter = vec3(0.0);
   float prevD = 0.0;
   vec3 prevCol = vec3(0.0);
@@ -529,7 +532,7 @@ vec4 ashfoxEvalCloudTransportSlab(
   float pendingT = 0.0;
   float pendingD = 0.0;
   for (int iter = 0; iter < 132; iter++) {
-    if (trans < 0.004 || (phase == 0 && i >= steps)) break;
+    if (trans < 0.00001 || (phase == 0 && i >= steps)) break;
     float t = ((phase == 2) ? (pendingT) : (((phase == 1) ? (0.5 * (prevT + pendingT)) : (span.x + (float(i) + 0.5) * stepLen))));
     if (phase == 0) {
       i += 1;
@@ -571,7 +574,7 @@ vec4 ashfoxEvalCloudTransportSlab(
     float segT = ((hasPrev) ? (0.5 * (prevT + t)) : (t));
     float tAtmo = ((tau > 0.0001) ? (ashfoxCloudAerialTrans(segT, fogRho, fogTCross, fogKd, fogInvKd, fogExpH0)) : (1.0));
     vec3 sampleCol = vec3(0.0);
-    if (d > 0.002) {
+    if (d > 0.002 && cut == 1.0) {
       sampleCol = skyScatter;
       if (tAtmo > 0.0001) {
         sampleCol = ashfoxEvalCloudLit(sampleP, stepSampleP, relR2, twoCosTheta * t + twoRCamLightY, hM, h01, detailWeight * 0.55, lightDir.y, baseAlt, slabThick, invSlabThick, cov, optDensity, stormDeck, sigmaEff, lSteps, p0, p1, p2, backMask, skyDiffuse, ambLo, skyOccScale, sunActive, sunC0, sunC1, sunC2, sunVisParams);
@@ -580,25 +583,32 @@ vec4 ashfoxEvalCloudTransportSlab(
     if (tau > 0.0001) {
       float stepTrans = exp(-tau);
       vec3 segCol = ((hasPrev && prevD > 0.002 && d > 0.002) ? (0.5 * (prevCol + sampleCol)) : (((d > 0.002) ? (sampleCol) : (prevCol))));
-      scatter += trans * mix(skyScatter, segCol, tAtmo) * (1.0 - stepTrans);
+      if (cut == 1.0) {
+        scatter += trans * mix(skyScatter, segCol, tAtmo) * (1.0 - stepTrans);
+      }
       trans *= stepTrans;
+      if (cut == 1.0 && trans < 0.004) {
+        cut = trans;
+      }
     }
     prevD = d;
     prevCol = sampleCol;
     prevT = t;
     hasPrev = true;
   }
-  if (trans >= 0.004 && prevD > 0.002) {
+  if (trans >= 0.00001 && prevD > 0.002) {
     float tailLen = max(span.y - prevT, 0.0);
     float tailTau = 0.5 * prevD * tailLen * sigmaEff;
     float tailTrans = exp(-tailTau);
     float segT = prevT + 0.5 * tailLen;
     float tAtmo = ashfoxCloudAerialTrans(segT, fogRho, fogTCross, fogKd, fogInvKd, fogExpH0);
-    scatter += trans * mix(skyScatter, prevCol, tAtmo) * (1.0 - tailTrans);
+    if (cut == 1.0) {
+      scatter += trans * mix(skyScatter, prevCol, tAtmo) * (1.0 - tailTrans);
+    }
     trans *= tailTrans;
   }
-  if (trans < 0.004) {
-    trans = 0.0;
+  if (cut < 1.0) {
+    scatter *= (1.0 - trans) / (1.0 - cut);
   }
 
   return vec4(scatter, clamp(1.0 - trans, 0.0, 1.0));

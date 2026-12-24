@@ -663,6 +663,9 @@ fn ashfoxEvalCloudTransportSlab(viewSteps: i32, lightSteps: i32, camPos: vec3<f3
   // Deterministic even strata with trapezoidal boundary/gradient midpoint refinement (zero jitter, zero skips).
   // Single density and light call sites keep shader IR compact for software LLVM JIT without altering output.
   var trans: f32 = 1.0;
+  // The transmittance at which light is no longer gathered; past it only the density is read, and
+  // what was gathered stands for the whole of the opacity. Stopping there would hide the sun.
+  var cut: f32 = 1.0;
   var scatter: vec3<f32> = vec3<f32>(0.0);
   var prevD: f32 = 0.0;
   var prevCol: vec3<f32> = vec3<f32>(0.0);
@@ -673,7 +676,7 @@ fn ashfoxEvalCloudTransportSlab(viewSteps: i32, lightSteps: i32, camPos: vec3<f3
   var pendingT: f32 = 0.0;
   var pendingD: f32 = 0.0;
   for (var iter: i32 = 0; iter < 132; iter += 1) {
-    if (trans < 0.004 || (phase == 0 && i >= steps)) { break; }
+    if (trans < 0.00001 || (phase == 0 && i >= steps)) { break; }
     var t: f32 = select(select(span.x + (f32(i) + 0.5) * stepLen, 0.5 * (prevT + pendingT), phase == 1), pendingT, phase == 2);
     if (phase == 0) {
       i += 1;
@@ -715,7 +718,7 @@ fn ashfoxEvalCloudTransportSlab(viewSteps: i32, lightSteps: i32, camPos: vec3<f3
     var segT: f32 = select(t, 0.5 * (prevT + t), hasPrev);
     var tAtmo: f32 = select(1.0, ashfoxCloudAerialTrans(segT, fogRho, fogTCross, fogKd, fogInvKd, fogExpH0), tau > 0.0001);
     var sampleCol: vec3<f32> = vec3<f32>(0.0);
-    if (d > 0.002) {
+    if (d > 0.002 && cut == 1.0) {
       sampleCol = skyScatter;
       if (tAtmo > 0.0001) {
         sampleCol = ashfoxEvalCloudLit(sampleP, stepSampleP, relR2, twoCosTheta * t + twoRCamLightY, hM, h01, detailWeight * 0.55, lightDir.y, baseAlt, slabThick, invSlabThick, cov, optDensity, stormDeck, sigmaEff, lSteps, p0, p1, p2, backMask, skyDiffuse, ambLo, skyOccScale, sunActive, sunC0, sunC1, sunC2, sunVisParams);
@@ -724,25 +727,32 @@ fn ashfoxEvalCloudTransportSlab(viewSteps: i32, lightSteps: i32, camPos: vec3<f3
     if (tau > 0.0001) {
       var stepTrans: f32 = exp(-tau);
       var segCol: vec3<f32> = select(select(prevCol, sampleCol, d > 0.002), 0.5 * (prevCol + sampleCol), hasPrev && prevD > 0.002 && d > 0.002);
-      scatter += trans * mix(skyScatter, segCol, tAtmo) * (1.0 - stepTrans);
+      if (cut == 1.0) {
+        scatter += trans * mix(skyScatter, segCol, tAtmo) * (1.0 - stepTrans);
+      }
       trans *= stepTrans;
+      if (cut == 1.0 && trans < 0.004) {
+        cut = trans;
+      }
     }
     prevD = d;
     prevCol = sampleCol;
     prevT = t;
     hasPrev = true;
   }
-  if (trans >= 0.004 && prevD > 0.002) {
+  if (trans >= 0.00001 && prevD > 0.002) {
     var tailLen: f32 = max(span.y - prevT, 0.0);
     var tailTau: f32 = 0.5 * prevD * tailLen * sigmaEff;
     var tailTrans: f32 = exp(-tailTau);
     var segT: f32 = prevT + 0.5 * tailLen;
     var tAtmo: f32 = ashfoxCloudAerialTrans(segT, fogRho, fogTCross, fogKd, fogInvKd, fogExpH0);
-    scatter += trans * mix(skyScatter, prevCol, tAtmo) * (1.0 - tailTrans);
+    if (cut == 1.0) {
+      scatter += trans * mix(skyScatter, prevCol, tAtmo) * (1.0 - tailTrans);
+    }
     trans *= tailTrans;
   }
-  if (trans < 0.004) {
-    trans = 0.0;
+  if (cut < 1.0) {
+    scatter *= (1.0 - trans) / (1.0 - cut);
   }
 
   return vec4<f32>(scatter, clamp(1.0 - trans, 0.0, 1.0));
