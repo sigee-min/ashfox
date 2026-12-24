@@ -1,0 +1,95 @@
+ashfox 1
+module textures {
+  // Brush streak that tapers from its head toward the tail; u runs along the stroke.
+  export resource slash_streak : texture {
+    params { bristles = 60%; posterize = 0; }
+    head = smoothstep(0, 0.14, u);
+    taper = pow(clamp(1 - max(0, u - 0.1) / 0.9, 0, 1), 0.72);
+    radial = clamp(1 - abs(v - 0.5) * 2 / max(0.08, 0.25 + 0.75 * head * taper), 0, 1);
+    brush = fbm(u * 6.5, v * 22, seed, 3, 2.03, 0.5);
+    raw = radial * (1 - bristles * 0.65 * (1 - brush)) * (0.45 + 0.55 * taper);
+    energy = quantize(raw, posterize);
+    boost = smoothstep(0.55, 0.95, radial) * (1 - u * 0.45);
+    tone = clamp(energy * 0.8 + boost * 0.5, 0, 1);
+    color = select(tone >= 0.55,
+      mix(mid, core, (tone - 0.55) / 0.45),
+      mix(edge, mid, tone / 0.55));
+    alpha = smoothstep(0.04, 0.28, energy) * head;
+  }
+
+  // Glow with angular spikes and a tinted rim.
+  export resource radial_flare : texture {
+    params { spikes = 4; sharpness = 4; stretch = 0.75; posterize = 0; }
+    dx = (u - 0.5) * 2;
+    dy = (v - 0.5) * 2;
+    r = hypot(dx, dy);
+    wave = pow(abs(cos(atan2(dy, dx) * spikes * 0.5)), sharpness);
+    falloff = clamp(1 - r / (1 + stretch * wave), 0, 1);
+    halo = exp(-r * r * 5.2);
+    rim = smoothstep(0.45, 0.72, r) * (1 - smoothstep(0.72, 0.96, r));
+    grain = 0.85 + 0.15 * noise(dx * 5, dy * 5, seed);
+    energy = quantize(clamp((halo * 0.75 + falloff * 0.55 * wave) * grain, 0, 1), posterize);
+    color = mix(mix(mid, core, smoothstep(0.35, 0.9, energy)), edge, rim * 0.85);
+    alpha = clamp(energy + halo * 0.4, 0, 1) * (1 - smoothstep(0.88, 1, r));
+  }
+
+  export resource starburst : radial_flare {
+    params { spikes = 8; sharpness = 6; stretch = 0.55; }
+  }
+
+  // Outer ring with rippled dust and an optional ticked inner band.
+  export resource magic_circle : texture {
+    params { runes = 12; rings = 3; band = 1; posterize = 0; }
+    dx = (u - 0.5) * 2;
+    dy = (v - 0.5) * 2;
+    r = hypot(dx, dy);
+    turn = (atan2(dy, dx) + pi) / (pi * 2);
+    main = exp(-pow((r - 0.66) / 0.1, 2));
+    dust = exp(-pow((r - 0.84) / 0.08, 2)) * 0.55;
+    ripple = 0.5 + 0.5 * sin(r * pi * 2 * rings + seed);
+    ticks = pow(max(0, cos(turn * pi * 2 * runes)), 8);
+    inner = band * (exp(-pow((r - 0.46) / 0.07, 2)) * (0.35 + 0.65 * ticks));
+    energy = quantize(clamp(main + inner + dust * ripple, 0, 1), posterize);
+    color = select(energy >= 0.55,
+      mix(mid, core, (energy - 0.55) / 0.45),
+      mix(edge, mid, energy / 0.55));
+    alpha = clamp(energy, 0, 1) * (1 - smoothstep(0.92, 1, r));
+  }
+
+  export resource ring_wave : magic_circle {
+    params { rings = 2; band = 0; }
+  }
+
+  // Warped three-lobed puff with two flat light tones.
+  export resource stylized_smoke : texture {
+    params { curl_scale = 2.8; }
+    dx = (u - 0.5) * 2;
+    dy = (v - 0.5) * 2;
+    wx = dx + (noise(dx * curl_scale, dy * curl_scale, seed) - 0.5) * 0.42;
+    wy = dy + (noise(dx * curl_scale + 7.1, dy * curl_scale + 3.7, seed + 59) - 0.5) * 0.42;
+    lobe = hypot(wx, wy) - 0.16 * sin(atan2(wy, wx) * 3 + seed);
+    contour = 1 - smoothstep(0.56, 0.72, lobe);
+    rim = smoothstep(0.32, 0.56, lobe) * contour;
+    color = select(dx * -0.45 + dy * -0.65 + 0.5 > 0.42,
+      mix(edge, mid, 0.48 + rim * 0.35),
+      mix(smoke, edge, 0.55));
+    alpha = contour;
+  }
+
+  // An element without a texture block takes the record named after its primitive.
+  export resource slash_arc : slash_streak {
+    params { seed = 1; }
+  }
+  export resource ribbon : slash_streak {
+    params { seed = 1; }
+  }
+  export resource beam : slash_streak {
+    params { seed = 1; }
+  }
+  export resource ring : ring_wave {
+    params { seed = 1; }
+  }
+  export resource dome : radial_flare {
+    params { seed = 1; }
+  }
+}

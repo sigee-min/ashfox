@@ -5,7 +5,6 @@ import {
   SettingsInputError,
   type AshfoxSettings,
   type AshfoxSettingsOverride,
-  type BlockTilePx,
   type TerrainTilePx,
 } from './contract';
 
@@ -51,11 +50,6 @@ const descriptor = (
 
 /** Single declarative registry mapping settings paths, env vars, and closed validators. */
 export const SETTINGS_DESCRIPTORS: readonly SettingsDescriptor[] = Object.freeze([
-  descriptor(
-    'blocks.tilePx',
-    'ASHFOX_BLOCKS_TILE_PX',
-    enumField<BlockTilePx>([16, 32, 64, 128], '16 | 32 | 64 | 128'),
-  ),
   descriptor('blocks.maxColors', 'ASHFOX_BLOCKS_MAX_COLORS', numberField(2, 32, true)),
   descriptor('blocks.noiseStrength', 'ASHFOX_BLOCKS_NOISE_STRENGTH', numberField(0, 1)),
   descriptor(

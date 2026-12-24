@@ -318,12 +318,27 @@ function patchPointLightGuard(chunk: string): string {
   );
 }
 
+// CSM's chunk lacks three's probe grid term, so it gets the stock one where indirect diffuse closes.
+const PROBE_GRID = /#ifdef USE_LIGHT_PROBES_GRID[\s\S]*?#endif/g;
+const STOCK_PROBE_GRID = THREE.ShaderChunk.lights_fragment_begin.match(PROBE_GRID)?.[0];
+const DIFFUSE_END = /#endif\s+#if defined\( RE_IndirectSpecular \)/g;
+
+function patchProbeGrid(chunk: string, cascaded: boolean): string {
+  const whole =
+    cascaded && !chunk.includes('USE_LIGHT_PROBES_GRID')
+      ? replaceAnchor(chunk, DIFFUSE_END, 1, 'probe grid', (end) => `${STOCK_PROBE_GRID}\n${end}`)
+      : chunk;
+  // Stock and cascaded chunks carry the term exactly once, or probe light is silently lost.
+  return replaceAnchor(whole, PROBE_GRID, 1, 'probe grid', (term) => term);
+}
+
 // Every hook is composed before the one assignment, so a failure leaves the shared chunk untouched.
 function patchLightsChunk(): void {
   const chunk = THREE.ShaderChunk.lights_fragment_begin;
   // CSM swaps its own chunk into three on every construction.
   const cascaded = chunk.includes('CSM_cascades');
-  const patched = patchPointLightGuard(patchTerrainSun(chunk, cascaded ? 5 : 1));
+  const lamps = patchPointLightGuard(patchTerrainSun(chunk, cascaded ? 5 : 1));
+  const patched = patchProbeGrid(lamps, cascaded);
   THREE.ShaderChunk.lights_fragment_begin = cascaded
     ? patchCsmLightsChunkForPcss(patched)
     : patched;

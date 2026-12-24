@@ -23,8 +23,6 @@ import { compileTestWorld } from '../world';
 import { bindStaticScatterWetExposure } from '../../../../../packages/library/sdk/three/core/worldWetExposure';
 import type { AshfoxWorldManifest } from '../../../../../packages/library/sdk/three/core/worldTypes';
 
-const settings = { blocks: { tilePx: 16 } } as const;
-
 const roofProduct = (): WorldProduct => {
   const file = 'roof.ashfox';
   const roof = compileStructureUnits(
@@ -156,7 +154,7 @@ const verifyWorldScatter = (
     exposure: number;
   }[] = [];
   for (const cx of [0, 1]) {
-    const chunk = buildWorldChunkArtifact(instanced, cx, 1, settings);
+    const chunk = buildWorldChunkArtifact(instanced, cx, 1);
     const { doc, bin } = parseGlb(chunk.glbBytes);
     const nodes = doc.nodes.map((n) => n as GltfNode);
     const instance = nodes.find((n) => n.extensions?.EXT_mesh_gpu_instancing)!;
@@ -200,17 +198,7 @@ const verifyWorldScatter = (
       }));
     }
     const h = encodeChunkHeightBin(instanced, cx * 32 - 32, 0);
-    const baseline = buildTestChunk(
-      instanced,
-      cx,
-      1,
-      cx * 32 - 32,
-      0,
-      h.min,
-      h.max,
-      props,
-      settings,
-    );
+    const baseline = buildTestChunk(instanced, cx, 1, cx * 32 - 32, 0, h.min, h.max, props);
     assert.deepEqual(
       chunk.glbBytes,
       baseline.glbBytes,
@@ -259,7 +247,7 @@ const verifyWorldScatter = (
   for (const x of scatterPoints) {
     const cx = x < 0 ? 0 : 1;
     const merged = scattered(product, [x]);
-    const chunk = buildWorldChunkArtifact(merged, cx, 1, settings);
+    const chunk = buildWorldChunkArtifact(merged, cx, 1);
     const { doc, bin } = parseGlb(chunk.glbBytes);
     const node = doc.nodes.find((n) => n.name?.endsWith('_LOD0_scatter'))!;
     assert.ok(node, 'one prop is merged rather than GPU instanced');
@@ -286,7 +274,6 @@ const verifyWorldScatter = (
         merged.scatters.filter(
           (p): p is typeof p & InstancedWorldProp => !!product.models?.has(p.asset),
         ),
-        settings,
       );
       assertOnlyScatterUvBytesChange(chunk.glbBytes, original.glbBytes);
     }
@@ -319,7 +306,7 @@ const verifyWorldScatter = (
 /** Same real exporter output serves Three.js and Bevy golden vectors. */
 export const wetFixture = () => {
   const product = roofProduct();
-  const bundle = buildWorldGltfBundle(product, settings);
+  const bundle = buildWorldGltfBundle(product);
   const exported = JSON.parse(bundle.manifestJson) as AshfoxWorldManifest;
   const manifest: AshfoxWorldManifest = {
     ...exported,

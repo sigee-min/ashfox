@@ -133,9 +133,6 @@ assert.equal(
   ),
   0,
 );
-for (const s of [{ world: world256 }, { world: world256, blocks: { tilePx: 16 as const } }]) {
-  assert.equal(Buffer.compare(defPng, testAtlas(s).baseColorPng.bytes), 0);
-}
 const decoded = decodePngBytesRgba(
   testAtlas({ world: world256, blocks: { noiseStrength: 0 } }).baseColorPng.bytes,
 );

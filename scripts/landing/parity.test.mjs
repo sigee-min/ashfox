@@ -162,13 +162,12 @@ try {
             endTime: 0.4,
             blendMode: 'additive',
             primitive: { kind: 'ring', innerRadius: 2, outerRadius: 6 },
-            texture: {
-              kind: 'ring_wave',
-              width: 32,
-              height: 32,
-              blendMode: 'additive',
-              seed: 1,
-            },
+            texture: P.parseVfxSource(
+              'ashfox 1 vfx flat { palette { core = #ffffff; mid = #ffffff; edge = #ffffff;' +
+                ' smoke = #ffffff; } resource flat : texture { color = core; alpha = 1; }' +
+                ' element e : ring { blend = additive; texture flat {} } }',
+              'flat.ashfox',
+            ).recipe.elements[0].texture,
             colorRole: 'core',
             scaleCurve: [
               { t: 0, value: 0.7 },

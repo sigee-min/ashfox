@@ -276,6 +276,7 @@ export interface ResolvedLook {
     readonly saturation?: number;
     readonly shadowFade?: number;
     readonly highlightFade?: number;
+    readonly contrast?: number;
   };
   readonly blockLightRgb: LookRgb8;
   readonly nightEmissiveGain: number;

@@ -168,12 +168,12 @@ void (async () => {
       jsonWorkspace,
       JSON.stringify({
         ...baseJsonConfig,
-        settings: { blocks: { tilePx: 32, noiseStrength: 0 }, water: { flowSpeed: 0 } },
+        settings: { blocks: { maxColors: 4, noiseStrength: 0 }, water: { flowSpeed: 0 } },
       }),
     );
     assert.equal((await run('check', jsonWorkspace)).status, 0);
     for (const [patch, pointer] of [
-      [{ settings: { blocks: { tilePx: { toString: 0 } } } }, '/settings/blocks/tilePx'],
+      [{ settings: { blocks: { maxColors: { toString: 0 } } } }, '/settings/blocks/maxColors'],
       [{ name: { toString: 0 } }, '/name'],
     ] as const) {
       fs.writeFileSync(jsonWorkspace, JSON.stringify({ ...baseJsonConfig, ...patch }));

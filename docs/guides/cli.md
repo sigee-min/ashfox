@@ -169,7 +169,6 @@ output identities, and migration from existing JSON workspaces.
 <!-- prettier-ignore -->
 | Environment variable | `--set` path | Allowed values |
 | --- | --- | --- |
-| `ASHFOX_BLOCKS_TILE_PX` | `blocks.tilePx` | `16 \| 32 \| 64 \| 128` |
 | `ASHFOX_BLOCKS_MAX_COLORS` | `blocks.maxColors` | `integer in [2, 32]` |
 | `ASHFOX_BLOCKS_NOISE_STRENGTH` | `blocks.noiseStrength` | `number in [0, 1]` |
 | `ASHFOX_BLOCKS_GROUND_CONTRAST_MAX` | `blocks.groundContrastMax` | `number in [0.02, 0.5]` |
@@ -194,5 +193,5 @@ output identities, and migration from existing JSON workspaces.
 Both endpoints of each numeric range are inclusive.
 
 ```sh
-ASHFOX_WATER_CLARITY=0.85 npx --no-install ashfox build .ashfoxworkspace --set blocks.tilePx=128 --set blocks.normalStrength=0.8 --set world.village.prop_density=2
+ASHFOX_WATER_CLARITY=0.85 npx --no-install ashfox build .ashfoxworkspace --set blocks.maxColors=8 --set blocks.normalStrength=0.8 --set world.village.prop_density=2
 ```
