@@ -69,6 +69,7 @@ const KIT = `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
   export design grit : surface { tiles = [grit]; texture = ink; flags = { natural = true; }; }
   export structure hall = "./kiln.ashfox"; export prop post = "./post.ashfox"; }`;
 const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 1m;
+  eye_above = 32m; travel = (192m, 192m); projection_scale = 107;
   terrain ground { preset = k.coast; size = (192m, 192m); }
   zone core { on = ground; scale = medium; density = 0.6; walk_width = 2; walk_surface = k.gravel; }
   path main { in = core; rank = local; }
@@ -271,9 +272,8 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
   const hemmed = [...tiles.values()].filter((t) => !t.level && t.neighbours === 255);
   const within = hemmed.filter((t) => t.x >= minTx && t.x < maxTx && t.z >= minTz && t.z < maxTz);
   assert.equal(within.length, (maxTx - minTx) * (maxTz - minTz), 'the bounds meet a parent');
-  const reach = (2 ** header.rootLevel - maxTx) * header.tileBlocks * header.blockMeters;
-  const scene = JSON.parse(readFileSync(join(directory, header.scene.path), 'utf8'));
-  assert.ok(reach >= 1 / scene.atmosphere.fogDensity, 'the edge stands too near');
+  // 96 m of travel and 107 pixels per unit over a rise of 52 m reach 5660 m, so level 7.
+  assert.equal(header.rootLevel, 7, 'the ground does not end where the coverage says');
   assert.ok(lowest < 0, 'no ground below zero');
   // Each hall has its cellar under its own ground, at a whole or a half block.
   for (const p of halls) {
@@ -550,6 +550,7 @@ const workspace = async (root: string) => {
     write(
       'a/w.ashfox',
       `ashfox 1 world w { import "./kit.ashfox" as k; seed = ${seed}; block = 1m;
+      eye_above = 32m; travel = (128m, 128m); projection_scale = 107;
       terrain ground { preset = k.land; size = (128m, 128m); }
       zone core { on = ground; scale = small; density = 0.3; }
       populate lamps { in = core; use = k.lamp; count = 3; }
@@ -757,6 +758,17 @@ const run = async (): Promise<void> => {
     .file.water;
   assert.deepEqual([still!.flowSpeedMps, still!.waveClock, preset!.waveClock], [0, 0, undefined]);
   startViews(pack, scene.file.start);
+  const refusal = (edit: object, fogDensity = 0) => {
+    const atmosphere = { ...scene.file.atmosphere, fogDensity };
+    const seen = { ...scene, file: { ...scene.file, atmosphere } };
+    const asked = { ...input, intent: { ...input.intent, ...edit } };
+    return delivery.coverageRefusal(asked, plan, seen)?.message;
+  };
+  assert.equal(refusal({}), undefined, 'a covered clear world is refused');
+  assert.match(refusal({ eye_above: undefined })!, /has no haze and declares no coverage/);
+  assert.match(refusal({ eye_above: undefined }, 1e-4)!, /haze never hides the ground/);
+  // The reader states a length in millimetres.
+  assert.match(refusal({ eye_above: 4000 })!, /Preview "gate" stands .* over eye_above = 4m/);
   const world = { input, plan, surfaces: skin, scene, revision: 'test', ...kinds };
   const root = mkdtempSync(join(tmpdir(), 'ashfox-regional-'));
   try {

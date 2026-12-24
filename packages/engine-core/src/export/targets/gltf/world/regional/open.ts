@@ -4,6 +4,7 @@ import {
   type RegionalWorldSource,
 } from '../../../../../compiler/directory/regionalWorld';
 import { sourcesOf } from './context';
+import { coverageRefusal } from './coverage';
 import { resolveRegionalScene } from './scene';
 
 /** Ground of the things a plan builds that no pack states: blocks of the std library. */
@@ -16,6 +17,8 @@ export const openRegionalWorld = (source: RegionalWorldSource) => {
     const plan = world.layOut();
     const scope = world.records();
     const scene = resolveRegionalScene(input, plan, { scope, read, gridOf });
+    const refused = coverageRefusal(input, plan, scene);
+    if (refused) world.refuse(refused);
     const surfaces = { records: scope.records, ...SURFACE_BLOCKS };
     const sources = sourcesOf(input, plan);
     /** The compiled file of an archetype of the plan, and the source it comes from. */

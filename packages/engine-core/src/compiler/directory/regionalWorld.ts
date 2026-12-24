@@ -29,6 +29,7 @@ import {
   collectWorldDependencies,
   planRegionalWorld,
   type ObjectSource,
+  type RegionalError,
   type RegionalInput,
   type RegionalPack,
 } from '../world/regional';
@@ -215,12 +216,14 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
       return object.kind === 'model' ? object.product.model : object.product.grid;
     },
   };
-  const layOut = () => {
-    const result = planRegionalWorld(input);
-    if (result.ok) return result.plan;
-    const { code, message, span } = result.error;
+  /** Fails the build at the place in the world source that an error of the plan names. */
+  const refuse = ({ code, message, span }: RegionalError): never => {
     const location = sourceLocation(entryPath, span);
     throw new SourceFailureError([{ code, message, file: entryPath, location }]);
+  };
+  const layOut = () => {
+    const result = planRegionalWorld(input);
+    return result.ok ? result.plan : refuse(result.error);
   };
   const records = () => {
     const named = collectHookModuleClosure(recordModulesOf(loaded), filesByPath, packages);
@@ -238,5 +241,6 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
       whole.sort(compareText).map((path) => [path, sha256Digest(read(path)!)]),
     ]),
   );
-  return { intent, input, dependencies, inputDigest, read, gridOf, compile, layOut, records };
+  const laid = { layOut, records, refuse };
+  return { intent, input, dependencies, inputDigest, read, gridOf, compile, ...laid };
 };

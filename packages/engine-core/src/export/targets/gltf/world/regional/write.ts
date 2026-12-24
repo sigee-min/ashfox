@@ -26,6 +26,7 @@ import {
 } from './arrays';
 import { buildContext } from './context';
 import { fromPivot } from './designs';
+import { coverageReach } from './coverage';
 import { exteriorOf, type Exterior } from './exterior';
 import { externalModel } from './maps';
 import { jsonLine, output, packTile } from './pack';
@@ -220,7 +221,7 @@ export async function* writeRegional(
   const archetypeOf = (packId: string) => numbers.get(packId)!;
   const terrain = normalizeTerrain(plan.terrain);
   const bounds: TileRange = terrain;
-  const exterior = exteriorOf(plan, context, atmosphere.fogDensity);
+  const exterior = exteriorOf(plan, context, coverageReach(write.input, plan));
   const { rootLevel, roots } = exterior;
   const header: RegionalHeader = {
     format: REGIONAL_INDEX_FORMAT,

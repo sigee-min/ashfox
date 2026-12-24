@@ -76,6 +76,25 @@ export const WORLD_FIELD_TABLE = deepFreeze({
     ),
     look: packBind('look', 'Optional pack export for sky, sun, fog, clouds, and weather.'),
     audio: packBind('audio', 'Optional pack export for ambient sound.'),
+    eye_above: field(
+      { valueKind: 'length', units: METRE, min: 0, minExclusive: true, needs: ['travel'] },
+      'Greatest height of a camera over the ground or water under it; a build needs it.',
+    ),
+    travel: field(
+      {
+        valueKind: 'size2',
+        units: METRE,
+        min: 0,
+        minExclusive: true,
+        max: 65536,
+        needs: ['projection_scale'],
+      },
+      'Width and depth (w, d) about the terrain centre that cameras move in; a build needs it.',
+    ),
+    projection_scale: field(
+      { valueKind: 'number', units: PLAIN, min: 0, minExclusive: true, needs: ['eye_above'] },
+      'Greatest pixels per unit at unit depth, rows / (2 tan(vertical fov / 2)); a build needs it.',
+    ),
   },
   terrain: {
     preset: packRef(['terrain'], 'Pack export defining heights, sea level, and landforms.', true),
@@ -510,6 +529,7 @@ const WORLD_GRAMMAR_SAMPLE = [
   '  import "./kit.ashfox" as kit;',
   '  seed = 17;',
   '  block = 1m;',
+  '  eye_above = 16m; travel = (512m, 512m); projection_scale = 1273;',
   '  terrain ground { preset = kit.surface; size = (512m, 512m); }',
   '  zone core { on = ground; scale = small; density = 0.35; walk_width = 2; walk_surface = kit.lane; }',
   '  path spine { in = core; rank = local; }',

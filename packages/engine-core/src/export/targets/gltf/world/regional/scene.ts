@@ -100,7 +100,7 @@ export const regionalViewContext = (input: RegionalInput, read: RegionalSources[
 };
 
 /** The height of the eye of a standing viewer. */
-const EYE_METRES = 1.6;
+export const EYE_METRES = 1.6;
 
 /** The start of the plan with its camera, in blocks. */
 const startOf = (
