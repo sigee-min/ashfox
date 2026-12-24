@@ -13,6 +13,8 @@ interface ValueNoiseOptions {
 
 interface Fbm2dOptions extends ValueNoiseOptions {
   readonly seedStep?: number;
+  /** Octaves above it are left out; the others keep their weight. */
+  readonly maxFrequency?: number;
 }
 
 /**
@@ -88,6 +90,7 @@ export const fbm2d = (
   options?: Fbm2dOptions,
 ): number => {
   const seedStep = options?.seedStep ?? 1013;
+  const maxFrequency = options?.maxFrequency ?? Infinity;
   const noiseOpts: ValueNoiseOptions = {
     lattice: options?.lattice ?? 'hash2d',
     signed: options?.signed ?? true,
@@ -97,7 +100,9 @@ export const fbm2d = (
   let freq = 1;
   let norm = 0;
   for (let i = 0; i < octaves; i += 1) {
-    sum += amp * valueNoise2d(x * freq, y * freq, seed + i * seedStep, noiseOpts);
+    if (freq <= maxFrequency) {
+      sum += amp * valueNoise2d(x * freq, y * freq, seed + i * seedStep, noiseOpts);
+    }
     norm += amp;
     amp *= gain;
     freq *= lacunarity;

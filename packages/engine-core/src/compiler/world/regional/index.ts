@@ -13,6 +13,6 @@
  */
 export { collectWorldDependencies } from './dependencies';
 export { planRegionalWorld } from './plan';
-export { exteriorTile, iterateRegionalTiles, regionalTile } from './tiles';
+export { exteriorTile, regionalTile } from './tiles';
 export type * from './types';
 export { GROUND_ROLES } from './types';

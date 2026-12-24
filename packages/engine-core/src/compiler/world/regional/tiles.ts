@@ -2,8 +2,7 @@
  * Region tiles of a plan. A structure or object belongs to the tile of its origin cell; a tile it
  * only reaches into names it by ID. A tile depends on the plan and its own coordinate alone.
  */
-import { floorDiv, normalizeTerrain, region, type RegionGround } from '../regions';
-import type { SignedTile, TileRange } from '../regions';
+import { floorDiv, region, type RegionGround, type SignedTile } from '../regions';
 import type { Bounds2 } from '../frontage';
 import { tileColumns, tileDecorations } from './columns';
 import { NO_EDITS } from './terrain';
@@ -112,23 +111,3 @@ export const exteriorTile = (plan: RegionalPlan, ground: RegionGround): Regional
   flights: [],
   references: [],
 });
-
-/**
- * One tile after the other in (tz, tx) order, holding none of them; stops between two tiles when
- * the signal is aborted. Returns how many were delivered.
- */
-export function* iterateRegionalTiles(
-  plan: RegionalPlan,
-  options: { readonly range?: TileRange; readonly signal?: AbortSignal } = {},
-): Generator<RegionalTile, number, void> {
-  const range = options.range ?? normalizeTerrain(plan.terrain);
-  let delivered = 0;
-  for (let tz = range.minTz; tz < range.maxTz; tz += 1) {
-    for (let tx = range.minTx; tx < range.maxTx; tx += 1) {
-      options.signal?.throwIfAborted();
-      yield regionalTile(plan, { tx, tz });
-      delivered += 1;
-    }
-  }
-  return delivered;
-}

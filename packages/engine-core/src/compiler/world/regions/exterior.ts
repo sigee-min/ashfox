@@ -142,13 +142,20 @@ const contourOf =
 /**
  * A sampler of the ground out to `reach` blocks from the grid. A sample is a square of
  * `tileBlocks` columns, `stride` blocks apart, whose corner is `(minX, minZ)`, a multiple of its
- * width; each column is read at the middle of the blocks it stands for.
+ * width; each column is read at the middle of the blocks it stands for. The columns drawn from a
+ * sample stand `column` blocks apart, and its ground holds no noise finer than two of them.
  */
 export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary, reach: number) => {
   const rivers = riversBeyond(terrain, s, reach);
   const contour = contourOf(terrain);
   const side = terrain.tileBlocks;
-  return (minX: number, minZ: number, stride: number, shoreBlocks: number): RegionGround => {
+  return (
+    minX: number,
+    minZ: number,
+    stride: number,
+    shoreBlocks: number,
+    column: number,
+  ): RegionGround => {
     const span = side * stride;
     const tile = { tx: minX / span, tz: minZ / span };
     const [x0, z0] = [minX + (stride >> 1), minZ + (stride >> 1)];
@@ -168,7 +175,7 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
             floor: new Int32Array(open).fill(-0x3fffffff),
             ceil: new Int32Array(open).fill(0x3fffffff),
           };
-    const square = { minX: x0, minZ: z0, side, margin };
+    const square = { minX: x0, minZ: z0, side, margin, column };
     const padded = evalPadded(s, terrain, [], square, buffer, banks, contour);
     const cells = side * side;
     const [heights, waterLevelTicks] = [new Int32Array(cells), new Int32Array(cells)];

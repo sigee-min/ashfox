@@ -19,10 +19,6 @@ export interface Cell2 {
 export interface WalkCell extends Cell2 {
   readonly y: number;
 }
-export interface RegionTile {
-  readonly tx: number;
-  readonly tz: number;
-}
 export type SurfaceKind =
   'street' | 'bridge' | 'plaza' | 'junction' | 'crossing' | 'shoulder' | 'approach';
 export interface Bounds2 {

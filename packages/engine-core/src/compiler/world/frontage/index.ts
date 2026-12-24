@@ -23,7 +23,6 @@ export {
   DEFAULT_MAX_CUT_FILL,
   STREET_GAP,
   crossOffsets,
-  regionTileOf,
   resolveStreetWidth,
   shoulderForRank,
 } from './grid';
@@ -46,7 +45,6 @@ export type {
   PublicCell,
   PublicEdge,
   QuarterTurn,
-  RegionTile,
   ShoulderCell,
   StreetLot,
   SurfaceKind,
