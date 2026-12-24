@@ -1,0 +1,282 @@
+/**
+ * The geometry checks of a finished tile (#3720), on the bytes a runtime reads: the ground closes a
+ * solid down to one floor, so no face is missing and no rim is open, and every walkable column
+ * stands on a level face at its height. Await `waitForMeshoptEncoder` first.
+ */
+import { MeshoptDecoder } from 'meshoptimizer';
+import { parseGlbContainer } from '../../mesh/glb';
+
+interface Glb {
+  readonly accessors: readonly {
+    readonly bufferView: number;
+    readonly byteOffset?: number;
+    readonly componentType: number;
+    readonly count: number;
+    readonly type: 'SCALAR' | 'VEC2' | 'VEC3' | 'VEC4';
+  }[];
+  readonly bufferViews: readonly {
+    readonly byteOffset?: number;
+    readonly byteLength: number;
+    readonly byteStride?: number;
+    readonly extensions?: {
+      readonly EXT_meshopt_compression?: {
+        readonly byteOffset?: number;
+        readonly byteLength: number;
+        readonly byteStride: number;
+        readonly count: number;
+        readonly mode: string;
+        readonly filter?: string;
+      };
+    };
+  }[];
+  readonly materials?: readonly { readonly extras?: { readonly ashfoxWater?: unknown } }[];
+  readonly meshes?: readonly {
+    readonly primitives: readonly {
+      readonly attributes: Readonly<Record<string, number>>;
+      readonly indices: number;
+      readonly material: number;
+    }[];
+  }[];
+}
+
+/** Ticks or columns from one end to the other. */
+type Span = readonly [number, number];
+
+const COMPONENTS = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
+const READ = {
+  5120: ['getInt8', 1],
+  5121: ['getUint8', 1],
+  5122: ['getInt16', 2],
+  5123: ['getUint16', 2],
+  5125: ['getUint32', 4],
+} as const;
+
+/** The integers of one accessor, as they are stored. */
+const integersOf = (gltf: Glb, bin: Uint8Array, at: number) => {
+  const accessor = gltf.accessors[at]!;
+  const view = gltf.bufferViews[accessor.bufferView]!;
+  const packed = view.extensions?.EXT_meshopt_compression;
+  let bytes: Uint8Array;
+  if (packed) {
+    bytes = new Uint8Array(packed.count * packed.byteStride);
+    const source = bin.subarray(packed.byteOffset ?? 0).subarray(0, packed.byteLength);
+    const { count, byteStride, mode, filter } = packed;
+    MeshoptDecoder.decodeGltfBuffer(bytes, count, byteStride, source, mode, filter);
+  } else bytes = bin.subarray(view.byteOffset ?? 0).subarray(0, view.byteLength);
+  const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const [get, size] = READ[accessor.componentType as keyof typeof READ];
+  const width = COMPONENTS[accessor.type];
+  const stride = packed?.byteStride ?? view.byteStride ?? width * size;
+  const values = new Int32Array(accessor.count * width);
+  for (let i = 0; i < accessor.count; i += 1) {
+    for (let c = 0; c < width; c += 1) {
+      const offset = (accessor.byteOffset ?? 0) + i * stride + c * size;
+      values[i * width + c] = data[get](offset, true);
+    }
+  }
+  return { values, width };
+};
+
+interface Faces {
+  /** Per column, the level faces: their tick and whether they look up. */
+  readonly level: [number, boolean][][];
+  /** Per cell border, the walls that look along the axis and against it. */
+  readonly walls: Map<number, [Span[], Span[]]>;
+  readonly floor: number;
+}
+
+/** A wall cell border: across X or Z, the border 0..side and the row along it. */
+const borderOf = (side: number, acrossZ: boolean, border: number, row: number): number =>
+  (Number(acrossZ) * (side + 1) + border) * side + row;
+
+interface Stream {
+  readonly values: Int32Array;
+  readonly width: number;
+}
+
+/** One face of two triangles: its corners, the axis it is level on and the way it looks. */
+const quadOf = (positions: Stream, normals: Stream, corners: Int32Array) => {
+  const at = (vertex: number, axis: number) => positions.values[vertex * positions.width + axis]!;
+  const low = [Infinity, Infinity, Infinity];
+  const high = [-Infinity, -Infinity, -Infinity];
+  for (const vertex of corners) {
+    for (let axis = 0; axis < 3; axis += 1) {
+      low[axis] = Math.min(low[axis]!, at(vertex, axis));
+      high[axis] = Math.max(high[axis]!, at(vertex, axis));
+    }
+  }
+  const axis = [0, 1, 2].find((a) => low[a] === high[a]);
+  if (axis === undefined) return 'has a slanted face';
+  const along = normals.values[corners[0]! * normals.width + axis]! > 0;
+  // A face wound against its normal is culled from the side it has to be seen from.
+  const u = (axis + 1) % 3;
+  const v = (axis + 2) % 3;
+  for (const first of [0, 3]) {
+    const [a, b, c] = corners.subarray(first, first + 3);
+    const turn =
+      (at(b!, u) - at(a!, u)) * (at(c!, v) - at(a!, v)) -
+      (at(b!, v) - at(a!, v)) * (at(c!, u) - at(a!, u));
+    if (turn > 0 !== along) return 'has a face turned away';
+  }
+  return { low, high, axis, along };
+};
+
+/** The faces of the ground primitive, six indices each, in columns and ticks. */
+const facesOf = (gltf: Glb, bin: Uint8Array, side: number, cell: number): Faces | string => {
+  const ground = gltf.meshes?.[0]?.primitives.find(
+    (primitive) => !gltf.materials?.[primitive.material]?.extras?.ashfoxWater,
+  );
+  if (!ground) return 'has no ground';
+  const positions = integersOf(gltf, bin, ground.attributes.POSITION!);
+  const normals = integersOf(gltf, bin, ground.attributes.NORMAL!);
+  const { values: indices } = integersOf(gltf, bin, ground.indices);
+  const level: [number, boolean][][] = Array.from({ length: side * side }, () => []);
+  const walls = new Map<number, [Span[], Span[]]>();
+  let floor = Infinity;
+  // Positions count half blocks from the middle of the tile.
+  const columnOf = (value: number) => (value + side * cell) / (2 * cell);
+  for (let face = 0; face < indices.length; face += 6) {
+    const quad = quadOf(positions, normals, indices.subarray(face, face + 6));
+    if (typeof quad === 'string') return quad;
+    const { low, high, axis, along } = quad;
+    const span = (a: number): Span => [columnOf(low[a]!), columnOf(high[a]!)];
+    if (![...span(0), ...span(2)].every(Number.isInteger)) return 'has a face off its columns';
+    floor = Math.min(floor, low[1]!);
+    if (axis === 1) {
+      const [[x0, x1], [z0, z1]] = [span(0), span(2)];
+      for (let z = z0; z < z1; z += 1) {
+        for (let x = x0; x < x1; x += 1) level[z * side + x]?.push([low[1]!, along]);
+      }
+      continue;
+    }
+    const border = columnOf(low[axis]!);
+    const [from, to] = span(2 - axis);
+    for (let row = from; row < to; row += 1) {
+      const key = borderOf(side, axis === 2, border, row);
+      let wall = walls.get(key);
+      if (!wall) walls.set(key, (wall = [[], []]));
+      wall[along ? 0 : 1].push([low[1]!, high[1]!]);
+    }
+  }
+  return { level, walls, floor };
+};
+
+/** Touching and overlapping spans as one, in rising order. */
+const joined = (spans: readonly Span[]): Span[] => {
+  const out: Span[] = [];
+  for (const [from, to] of [...spans].sort((a, b) => a[0] - b[0])) {
+    const last = out.at(-1);
+    if (last && from <= last[1]) out[out.length - 1] = [last[0], Math.max(last[1], to)];
+    else out.push([from, to]);
+  }
+  return out;
+};
+
+/** What of `a` lies outside every span of `b`. */
+const outside = (a: readonly Span[], b: readonly Span[]): Span[] =>
+  b.reduce<Span[]>(
+    (rest, [from, to]) =>
+      rest.flatMap(([low, high]) => {
+        const parts: Span[] = [
+          [low, Math.min(high, from)],
+          [Math.max(low, to), high],
+        ];
+        return parts.filter(([start, end]) => start < end);
+      }),
+    [...a],
+  );
+
+const equal = (a: readonly Span[], b: readonly Span[]): boolean =>
+  a.length === b.length && a.every(([from, to], i) => b[i]![0] === from && b[i]![1] === to);
+
+/** The solid spans of each column between its level faces, or what is wrong with them. */
+const solidsOf = ({ level, floor }: Faces): Span[][] | string => {
+  const solids: Span[][] = [];
+  for (const faces of level) {
+    faces.sort((a, b) => a[0] - b[0] || Number(a[1]) - Number(b[1]));
+    const solid: Span[] = [];
+    let from: number | null = floor;
+    for (const [tick, up] of faces) {
+      if (up === (from === null)) return 'has level faces that do not take turns';
+      if (up) solid.push([from!, tick]);
+      from = up ? null : tick;
+    }
+    if (faces.length > 0 && from !== null) return 'has a column without a top';
+    solids.push(solid);
+  }
+  return solids;
+};
+
+/** Every wall stands where one of two columns is solid and the other is not, outside being air. */
+const openWall = ({ walls }: Faces, solids: Span[][], side: number): string | null => {
+  const at = (x: number, z: number): Span[] =>
+    x < 0 || z < 0 || x >= side || z >= side ? [] : solids[z * side + x]!;
+  const closed = (acrossZ: boolean, border: number, row: number): boolean => {
+    const before = acrossZ ? at(row, border - 1) : at(border - 1, row);
+    const after = acrossZ ? at(row, border) : at(border, row);
+    const [along, against] = walls.get(borderOf(side, acrossZ, border, row)) ?? [[], []];
+    return (
+      equal(joined(outside(before, after)), joined(along)) &&
+      equal(joined(outside(after, before)), joined(against))
+    );
+  };
+  for (const acrossZ of [false, true]) {
+    for (let at = 0; at < (side + 1) * side; at += 1) {
+      const [border, row] = [(at / side) | 0, at % side];
+      if (!closed(acrossZ, border, row)) {
+        const where = acrossZ ? `${row},${border}` : `${border},${row}`;
+        return `has a missing or spare wall at column ${where}`;
+      }
+    }
+  }
+  return null;
+};
+
+export interface RegionalGroundCheck {
+  /** The mesh section of a tile. */
+  readonly mesh: Uint8Array;
+  /** Columns per side of a tile, and blocks per column at its level. */
+  readonly side: number;
+  readonly cell: number;
+  /** The walkable bits and the heights of a finest tile. */
+  readonly walk?: {
+    readonly nav: Uint8Array;
+    readonly height: Uint8Array;
+    /**
+     * Columns under a building. The floor there is its model's and the ground may be dug for a
+     * cellar, so the ground only has to lie under the feet.
+     */
+    readonly built: (column: number) => boolean;
+  };
+}
+
+/** The tick the walls of the tile stand on, or what is wrong with its ground. */
+export const checkRegionalGround = ({
+  mesh,
+  side,
+  cell,
+  walk,
+}: RegionalGroundCheck): { readonly floor: number } | { readonly fault: string } => {
+  const parsed = parseGlbContainer<Glb>(mesh);
+  if (!parsed?.binChunk) return { fault: 'holds no readable mesh' };
+  const faces = facesOf(parsed.gltf, parsed.binChunk, side, cell);
+  if (typeof faces === 'string') return { fault: faces };
+  const solids = solidsOf(faces);
+  if (typeof solids === 'string') return { fault: solids };
+  const open = openWall(faces, solids, side);
+  if (open) return { fault: open };
+  if (walk) {
+    const { nav, height, built } = walk;
+    const view = new DataView(height.buffer, height.byteOffset, height.byteLength);
+    for (let at = 0; at < side * side; at += 1) {
+      if (!(nav[at >> 3]! & (1 << (at % 8)))) continue;
+      const tick = view.getInt16(at * 2, true);
+      if (!faces.level[at]!.some(([y, up]) => up && (y === tick || (y < tick && built(at))))) {
+        return {
+          fault: `lets feet stand off the ground at column ${at % side},${(at / side) | 0}`,
+        };
+      }
+    }
+  }
+  return { floor: faces.floor };
+};

@@ -19,6 +19,7 @@ import { readFileSync, renameSync, rmSync, writeFileSync, appendFileSync } from 
 import { dirname, join } from 'node:path';
 import { REGIONAL_INDEX_FILE, splitRegionalFile } from '../../../../library/sdk/spec/regionalIndex';
 import type { RegionalOutput, RegionalPointer } from '../../../../library/sdk/spec/regionalIndex';
+import type { CheckGround } from './gate';
 import { verifyGeneration } from './verify';
 
 const POINTER = 'current.json';
@@ -29,6 +30,8 @@ interface PublishOptions {
   readonly signal?: AbortSignal;
   /** As the writer of the files takes it. */
   readonly partBytes?: number;
+  /** Runs the geometry checks, on a pool where the caller has one. */
+  readonly checkGround?: CheckGround;
 }
 
 interface RegionalPublication {
@@ -122,7 +125,7 @@ export const publishRegional = async (
   try {
     const { pointer, indexFiles, ...tally } = await stage(files, staging, previous, options);
     const { generation, indexParts } = pointer;
-    const named = await verifyGeneration(staging, indexParts);
+    const named = await verifyGeneration(staging, indexParts, options.checkGround);
     if (named !== tally.written + tally.linked + indexFiles) {
       throw new Error('Regional output refused: it holds files that its index does not name');
     }
@@ -130,7 +133,7 @@ export const publishRegional = async (
     // A generation that exists under this name holds these bytes, unless it was damaged since.
     const intact =
       existsSync(directory) &&
-      (await verifyGeneration(directory, indexParts).then(
+      (await verifyGeneration(directory, indexParts, async () => []).then(
         () => true,
         () => false,
       ));
