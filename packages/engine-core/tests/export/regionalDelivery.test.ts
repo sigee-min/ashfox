@@ -581,9 +581,13 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
     const present = new Map<number, never>();
     const errors = new Map<number, string>();
     let spots: ReadonlyMap<number, readonly { elements: number[] }[]> = new Map();
+    let standing: readonly string[] = [];
     const interiors = createRegionalInteriors(world, {
       stream,
-      draw: { furnish: (next) => (spots = next), forget: () => undefined },
+      draw: {
+        furnish: (next, rooms) => ((spots = next), (standing = [...rooms])),
+        forget: () => undefined,
+      },
       models: {
         models: present,
         errors,
@@ -601,17 +605,20 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
       await interiors.loading();
       return [...spots.keys()].sort();
     };
-    return { stream, see, events, spot: () => spots.get(1)![0]!.elements };
+    const standingNow = () => standing;
+    return { stream, see, events, standingNow, spot: () => spots.get(1)![0]!.elements };
   };
-  const { stream, see, events, spot } = await run();
+  const { stream, see, events, standingNow, spot } = await run();
   assert.deepEqual(await see(73.5), [], 'loads past 72 m');
   assert.deepEqual(await see(73), [-1, 1]);
+  assert.deepEqual(standingNow(), ['h'], 'its windows lose their backing');
   // Turned a quarter, a point a block toward +Z from the pivot of the chair stands toward +X.
   const [m0, m1, m2, , , , , , m8, m9, m10, , m12, m13, m14] = spot();
   const at = [m0! + m8! + m12!, m1! + m9! + m13!, m2! + m10! + m14!].map(Math.round);
   assert.deepEqual(at, [2, 1, 0]);
   assert.deepEqual(await see(89), [-1, 1], 'kept for 16 m more');
   assert.deepEqual(await see(90), []);
+  assert.deepEqual(standingNow(), [], 'and have it again');
   await see(10);
   for (let frame = 0; frame < 20; frame += 1) {
     stream.step((tile) => tile.z);
@@ -632,6 +639,11 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
     ],
   );
   assert.equal(broken.events.length, 1, 'a failed file is told once');
+  assert.deepEqual(broken.standingNow(), ['h'], 'a lost chair leaves the room standing');
+  const shut = await run(-1);
+  await shut.see(10);
+  await shut.see(10);
+  assert.deepEqual(shut.standingNow(), [], 'an interior that fails keeps its backing');
 };
 const ANCHOR = { x: 0, y: 0, z: 0, turn: 0 } as const;
 const lose = (start: string) => (o: spec.RegionalOutput) =>
