@@ -19,6 +19,7 @@ import { resolveWorldViewCamera } from '../../src/observe/worldView';
 const KIT = `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
   export terrain land { base = 7m; relief = 2m; sea = 0m; top = ground.GrassTopSurface; } }`;
 const WORLD = `ashfox 1 world coves { import "./kit.ashfox" as k; seed = 7; block = 1m;
+  eye_above = 32m; travel = (192m, 128m); projection_scale = 76;
   terrain ground { preset = k.land; size = (192m, 128m); }
   preview lifted { camera = perspective; at = (40m, 30m, 50m); target = (0m, 8m, 0m); size = (96, 64); camera { ev_compensation = 0.25; } }
   preview map { camera = top; size = (96, 64); }

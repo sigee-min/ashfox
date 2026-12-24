@@ -6,6 +6,7 @@ world multiview_probe {
   import "./kit.ashfox" as k;
   seed = 11;
   block = 1m;
+  eye_above = 32m; travel = (128m, 128m); projection_scale = 76;
   terrain ground { preset = k.land; size = (64m, 64m); }
   preview east_wet { camera = perspective; at = (40m, 32m, 64m); target = (0m, 4m, 0m); size = (96, 64); weather = rain; wetness = 1; }
   preview east { camera = perspective; at = (40m, 32m, 64m); target = (0m, 4m, 0m); size = (96, 64); }

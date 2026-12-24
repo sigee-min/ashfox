@@ -18,6 +18,9 @@ world hamlet {
   import "std/world/actor/folk" as folk;
   seed = 7;
   block = 1m;
+  eye_above = 16m;
+  travel = (128m, 128m);
+  projection_scale = 1273;
 
   terrain ground { preset = land.open_plain; size = (128m, 128m); }
   zone core { on = ground; scale = small; density = 0.6; }
@@ -50,6 +53,16 @@ Now change `count`, `spacing` or `seed` and draw again.
 
 A world needs `seed` and `block`. `block` must divide 64 m evenly.
 `look` and `audio` take a pack export each. Every block needs its own name.
+
+A world that you build or render also states which views it serves. The ground goes on far enough
+that no such view shows where it ends.
+
+- `eye_above` is the greatest height of a camera over the ground or water under it. A walker on a
+  roof counts.
+- `travel` is the width and depth that cameras move in, about the middle of the terrain. It covers
+  the terrain.
+- `projection_scale` is the greatest value of picture rows / (2 × tan(vertical field of view / 2)).
+  1080 rows at 46 degrees give 1272.2, so write 1273.
 
 ### terrain
 
@@ -300,6 +313,9 @@ world landing {
   import "../module/boats.ashfox" as boats;
   seed = 7;
   block = 1m;
+  eye_above = 16m;
+  travel = (256m, 256m);
+  projection_scale = 1273;
 
   terrain ground { preset = boats.coast; size = (256m, 256m); }
   zone town { on = ground; scale = medium; density = 0.5; size = (80b, 48b); at = (4b, 14b); frame = terrain; }
@@ -483,3 +499,5 @@ Structures are never dropped. The message names the block that does not fit.
 | `world.decoration-too-large` | Use a prop that fits into one cell.                             |
 | `world.no-front-port`        | Give the structure a door with ground in front of it.           |
 | `world.unreachable-door`     | Clear the walk from the door, or give it a step outside.        |
+| `world.missing-coverage`     | State `eye_above`, `travel` and `projection_scale`.             |
+| `world.coverage-too-small`   | Raise the value that the message names.                         |

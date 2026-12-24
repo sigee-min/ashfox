@@ -12,6 +12,9 @@ world fantasy_harbor {
   block = 1m;
   look = harbor.sky;
   audio = beds.sea_coast;
+  eye_above = 128m;
+  travel = (256m, 256m);
+  projection_scale = 2121;
 
   terrain ground { preset = land.green_coast; size = (256m, 256m); }
 

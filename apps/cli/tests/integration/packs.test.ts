@@ -246,7 +246,8 @@ void withTempDir('ashfox-packs-', async (temp) => {
     'assets/worlds/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
       export terrain land { base = 7m; relief = 2m; sea = 0m; top = ground.GrassTopSurface; } }`,
     'assets/worlds/gusts.ashfox': `ashfox 1 world gusts { import "./kit.ashfox" as k;
-      seed = 7; block = 1m; terrain ground { preset = k.land; size = (64m, 64m); } ${view} }`,
+      seed = 7; block = 1m; eye_above = 16m; travel = (64m, 64m); projection_scale = 107;
+      terrain ground { preset = k.land; size = (64m, 64m); } ${view} }`,
   });
   const gusts = writeWorkspace(harbor, {
     name: 'world-pack-test',
