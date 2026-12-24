@@ -61,7 +61,11 @@ export const exportDirectoryWorkspace = (
       virtualLibraries,
       settings,
     );
-    return exportProducts(compiled, (world: PlannedWorld) => world);
+    const exported = exportProducts(compiled, (world: PlannedWorld) => world);
+    if (!exported.ok) return exported;
+    const unmatched = exported.products.flatMap((p) => (p.kind === 'world' ? p.plan.warnings : []));
+    if (unmatched.length === 0) return exported;
+    return { ...exported, warnings: [...(exported.warnings ?? []), ...unmatched] };
   } catch (error) {
     return compileFailure(error);
   }

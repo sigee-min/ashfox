@@ -71,10 +71,21 @@ export interface RegionalBuildResult {
    * tile size of the archetypes' array.
    */
   readonly arrays?: RegionalReport['arrays'];
+  readonly warnings: Warnings;
 }
 
-const isKept = (value: unknown): value is { readonly generation: string } =>
-  typeof (value as { generation?: unknown } | null)?.generation === 'string';
+/** What the plan of a world tells its author. */
+type Warnings = ReturnType<RegionalWorld['layOut']>['plan']['warnings'];
+
+interface Kept {
+  readonly generation: string;
+  readonly warnings: Warnings;
+}
+
+const isKept = (value: unknown): value is Kept => {
+  const kept = value as Partial<Kept> | null;
+  return typeof kept?.generation === 'string' && Array.isArray(kept.warnings);
+};
 
 const tilePool =
   (size: number, signal?: AbortSignal) =>
@@ -105,7 +116,7 @@ interface Publication {
   readonly jobs: number;
   readonly signal?: AbortSignal;
   /** Runs once every file is made, before the generation is named. */
-  readonly check?: () => void;
+  readonly check?: (warnings: Warnings) => void;
 }
 
 /** Lays a world out and publishes it under `root`. */
@@ -138,11 +149,11 @@ export const publishWorld = async (
   let report: RegionalReport | undefined;
   const checked = async function* () {
     report = yield* outputs;
-    check?.();
+    check?.(plan.warnings);
   };
   try {
     const published = await publishRegional(root, checked(), signal);
-    return { ...published, arrays: report!.arrays };
+    return { ...published, arrays: report!.arrays, warnings: plan.warnings };
   } catch (error) {
     assertNotAborted(signal);
     // The writer names the archetype; a refused gate keeps its own code.
@@ -180,16 +191,16 @@ export const worldGenerationFiles = async (
     readonly jobs?: number;
     readonly signal?: AbortSignal;
   },
-): Promise<readonly Artifact[]> => {
+): Promise<{ readonly files: readonly Artifact[]; readonly warnings: Warnings }> => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-'));
   try {
-    await publishWorld(root, world, {
+    const { warnings } = await publishWorld(root, world, {
       delivered: new Set(),
       cache: cache ?? createDiskCache(root, 'memory', { noCache: true }),
       jobs,
       signal,
     });
-    return filesUnder(root);
+    return { files: filesUnder(root), warnings };
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -214,6 +225,8 @@ export const buildRegionalWorld = async (
   toolchain: string,
   signal?: AbortSignal,
   options?: NodeBuildOptions,
+  /** Refuses the build for what its plan warns of, before the generation is named. */
+  accept?: (warnings: Warnings) => void,
 ): Promise<RegionalBuildResult> => {
   const entryPath = path.relative(snapshot.root, snapshot.input).split(path.sep).join('/');
   const world = openRegionalWorld(regionalSourceOf(snapshot, entryPath, options?.settings));
@@ -235,7 +248,11 @@ export const buildRegionalWorld = async (
       () => true,
       () => false,
     );
-    if (intact) return { name, generation: kept.generation, directory, written: 0, linked: 0 };
+    if (intact) {
+      const { generation, warnings } = kept;
+      accept?.(warnings);
+      return { name, generation, directory, written: 0, linked: 0, warnings };
+    }
   }
   const published = await publishWorld(root, world, {
     delivered: new Set(entries),
@@ -243,9 +260,12 @@ export const buildRegionalWorld = async (
     jobs: resolveWorkerCount(Number.MAX_SAFE_INTEGER),
     signal,
     // As a bundle does, a generation is not named for sources that changed while it was built.
-    check: () => assertSnapshot(snapshot),
+    check: (warnings) => {
+      assertSnapshot(snapshot);
+      accept?.(warnings);
+    },
   });
-  writeCacheJson(cache, key, { generation: published.generation });
-  const { generation, directory, written, linked, arrays } = published;
-  return { name, generation, directory, written, linked, arrays };
+  const { generation, directory, written, linked, arrays, warnings } = published;
+  writeCacheJson(cache, key, { generation, warnings });
+  return { name, generation, directory, written, linked, arrays, warnings };
 };

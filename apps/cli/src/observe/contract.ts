@@ -1,4 +1,4 @@
-import type { Snapshot } from '@ashfox/asset-build';
+import type { FailureDiagnostic, Snapshot } from '@ashfox/asset-build';
 import type {
   AssetDeclarations,
   AssetProject,
@@ -88,6 +88,8 @@ export interface Prepared {
     readonly entry: DirectoryProduct['entry'];
   }[];
   readonly files: readonly DirectoryFile[];
+  /** What the plan of a world tells its author. */
+  readonly warnings?: readonly FailureDiagnostic[];
   readonly product?: DirectoryProduct;
   readonly worldView?: WorldViewPrepared;
   readonly project?: AssetProject;

@@ -213,6 +213,13 @@ export interface RegionalPlan {
   readonly weather?: LookWeatherSpec;
   /** The rules of the world audio, as written there. */
   readonly ambience: readonly WorldAmbienceRule[];
+  /** What the author should hear about; none of it stops the build. */
+  readonly warnings: readonly {
+    readonly severity: 'warning';
+    readonly code: string;
+    readonly file: string;
+    readonly message: string;
+  }[];
   readonly zones: readonly ZonePlan[];
   readonly flights: readonly FlightGroup[];
   /** By `tx,tz`. */
