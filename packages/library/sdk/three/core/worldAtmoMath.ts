@@ -456,15 +456,23 @@ const refractedSunMu = (heightKm: number, sunDirY: number): number => {
   return refractedSunMuFromEl(heightKm, sunEl, refracEl);
 };
 
-const sunOpticalDepth = (r: number, muSun: number): Vec3 => {
+/**
+ * Samples of the sky integral in Three.js, along the view and toward the sun: those of the converged
+ * reference, which differs from 384 and 48 by at most 0.15 display codes.
+ */
+export const SKY_SAMPLES = Object.freeze({ view: 256, sun: 32 });
+/** Sun samples of the sun colour and the cloud slab, which the sky table does not feed. */
+const DIRECT_SUN_SAMPLES = 3;
+
+const sunOpticalDepth = (r: number, muSun: number, samples: number): Vec3 => {
   const tS = rayDist(r, muSun);
   let sR = 0;
   let sM = 0;
   let sO = 0;
-  for (let j = 0; j < 3; j += 1) {
-    const u = (j + 0.5) / 3;
+  for (let j = 0; j < samples; j += 1) {
+    const u = (j + 0.5) / samples;
     const t = tS * u * u;
-    const dS = (tS * 2 * u) / 3;
+    const dS = (tS * 2 * u) / samples;
     const a = Math.max(Math.sqrt(Math.max(r * r + 2 * r * t * muSun + t * t, 40449600)) - 6360, 0);
     sR += Math.exp(-a / 8) * dS;
     sM += Math.exp(-a / 1.2) * dS;
@@ -476,7 +484,8 @@ const sunOpticalDepth = (r: number, muSun: number): Vec3 => {
 const sunOdTransAt = (heightM: number, sunEl: number, refracEl: number, mieHalo: number): Vec3 => {
   const hKm = Math.max(heightM, 0) * 0.001;
   const r = ATMO_PLANET_R_KM + hKm;
-  const od = sunOpticalDepth(r, refractedSunMuFromEl(hKm, sunEl, refracEl));
+  const muSun = refractedSunMuFromEl(hKm, sunEl, refracEl);
+  const od = sunOpticalDepth(r, muSun, DIRECT_SUN_SAMPLES);
   const betaMExt = 0.0044 * (0.65 + Math.min(2, Math.max(0, mieHalo)) * 1.45);
   return [
     Math.exp(-Math.min(BETA_R[0] * od[0] + betaMExt * od[1] + BETA_O[0] * od[2], 40)),
@@ -529,9 +538,9 @@ function evalSkySlice(mu: number, sunY: number, s: Vec3, mie: number): [Vec3, Ve
   const sumR = [0, 0, 0];
   const sumM = [0, 0, 0];
   const odV = [0, 0, 0];
-  for (let i = 0; i < 8; i += 1) {
-    const t0 = tMax * (i / 8) ** 2;
-    const t1 = tMax * ((i + 1) / 8) ** 2;
+  for (let i = 0; i < SKY_SAMPLES.view; i += 1) {
+    const t0 = tMax * (i / SKY_SAMPLES.view) ** 2;
+    const t1 = tMax * ((i + 1) / SKY_SAMPLES.view) ** 2;
     const tm = 0.5 * (t0 + t1);
     const ds = t1 - t0;
     const r = Math.sqrt(Math.max(40452144.04 + 12720.4 * tm * mu + tm * tm, 40449600));
@@ -544,7 +553,7 @@ function evalSkySlice(mu: number, sunY: number, s: Vec3, mie: number): [Vec3, Ve
     const vis = solarHorizonVisibility(alt * 1000, muS);
     if (vis <= 0.0001) continue;
     const muSC = refractedSunMu(alt, muS);
-    const od = sunOpticalDepth(r, muSC);
+    const od = sunOpticalDepth(r, muSC, SKY_SAMPLES.sun);
     const sR = odV[0]! + od[0];
     const sM = odV[1]! + od[1];
     const sO = odV[2]! + od[2];
@@ -555,7 +564,7 @@ function evalSkySlice(mu: number, sunY: number, s: Vec3, mie: number): [Vec3, Ve
       sumM[k]! += tr * dM;
     }
   }
-  const odZ = sunOpticalDepth(6360.2, Math.max(sinSunRefrac, 0.25));
+  const odZ = sunOpticalDepth(6360.2, Math.max(sinSunRefrac, 0.25), SKY_SAMPLES.sun);
   const msGate = smooth01(-0.08, 0.12, muS);
   const sunLuma = Math.max(rgbLuma(s[0], s[1], s[2]), 0.0001);
   const msScale = sunLuma * (18 * 0.0596831 * 0.9 * 0.65) * msGate;
