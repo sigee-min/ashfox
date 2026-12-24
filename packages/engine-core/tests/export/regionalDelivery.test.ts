@@ -84,6 +84,17 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
   const halls: spec.RegionalPlacement[] = [];
   const cellars: number[][] = [];
   let lowest = Infinity;
+  const planned = [...regional.iterateRegionalTiles(plan)];
+  const land = new Map<string, number>();
+  for (const { terrain: t, heights } of planned)
+    heights.forEach((y, i) =>
+      land.set(`${t.minX + (i % t.tileBlocks)},${t.minZ + Math.floor(i / t.tileBlocks)}`, y),
+    );
+  /** Columns under a planned thing, where a coarse level draws it instead of the ground. */
+  const covered = new Set<string>();
+  for (const { footprint: f } of planned.flatMap((t) => [...t.structures, ...t.objects]))
+    for (let z = f.minZ; z <= f.maxZ; z += 1)
+      for (let x = f.minX; x <= f.maxX; x += 1) covered.add(`${x},${z}`);
   for (const [key, tile] of tiles) {
     const pack = readFileSync(join(directory, tile.pack.path));
     const cut = (name: string) =>
@@ -125,9 +136,35 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
       }
       for (let cell = 0; cell < side * side; cell += 1) {
         const y = cut('height').readInt16LE(cell * 2);
+        const planned = land.get(String(column(cell)));
+        assert.ok(dug.has(cell) || y === planned, `other ground in ${key} at ${cell}`);
         assert.ok(dug.has(cell) || on(column(cell), y), `no ground in ${key} at ${cell}`);
         lowest = Math.min(lowest, y);
       }
+    }
+    // Coarse levels too: the ground drawn lies within the planned ground it covers.
+    const flat = new Set(
+      faces
+        .filter((f) => tile.level && !range(f, 1).length)
+        .flatMap((f) => range(f, 0).flatMap((x) => range(f, 2).map((z) => [x, z, f] as const)))
+        .map(([x, z, f]) => `${x},${z},${Math.round(f[1]![0]! * 2)}`),
+    );
+    const [side, wide] = [header.tileBlocks, 2 ** tile.level];
+    for (let cell = 0; cell < (tile.level ? side * side : 0); cell += 1) {
+      const u = (tile.x * side + (cell % side)) * wide;
+      const v = (tile.z * side + Math.floor(cell / side)) * wide;
+      const columns = Array.from(
+        { length: wide * wide },
+        (_, i) => `${u + (i % wide)},${v + Math.floor(i / wide)}`,
+      );
+      const under = columns.flatMap((at) => land.get(at) ?? []);
+      const low = Math.min(...under);
+      const stands = Array.from({ length: Math.max(...under) - low + 1 }, (_, i) => low + i);
+      const drawn =
+        !under.length ||
+        columns.some((at) => covered.has(at)) ||
+        stands.some((y) => flat.has(`${2 * u},${2 * v},${y}`));
+      assert.ok(drawn, `no planned ground in ${key} at ${u}, ${v}`);
     }
     const span = header.tileBlocks * 2 ** tile.level * header.blockMeters;
     let drawn = tile.closing.east.first;
@@ -162,10 +199,8 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
     );
   }
   assert.ok([...cells.values()].flat().includes(true), 'no closing wall');
-  const planned = [...regional.iterateRegionalTiles(plan)].flatMap((tile) =>
-    [...tile.structures, ...tile.objects].map(({ id }) => id),
-  );
-  assert.deepEqual(delivered.sort(), planned.sort(), 'delivered ids');
+  const ids = planned.flatMap((tile) => [...tile.structures, ...tile.objects].map(({ id }) => id));
+  assert.deepEqual(delivered.sort(), ids.sort(), 'delivered ids');
   const lamps = header.archetypes.flatMap((a) => (a.lights ?? []).map((l) => `${a.id} ${l.when}`));
   const lit = ['kit.hall interior', 'kit.hall night', 'kit.post night'];
   assert.deepEqual([...new Set(lamps)].sort(), lit, 'lamps');
