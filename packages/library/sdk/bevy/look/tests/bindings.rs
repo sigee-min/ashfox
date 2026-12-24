@@ -161,7 +161,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         .init_state::<AshfoxWorldPhase>();
     a.world_mut().resource_mut::<NextState<_>>().set(Active);
     a.update();
-    const TWO: &str = r#"{"water":[{"extinctionPerMeter":[#,#,#],"shoreExtinctionPerMeter":[#,#,#],"scatterAlbedo":[#,#,#]},{"extinctionPerMeter":[$,$,$],"shoreExtinctionPerMeter":[$,$,$],"scatterAlbedo":[$,$,$]}],"#;
+    const TWO: &str = r#"{"water":[{"extinctionPerMeter":[#,#,#],"shoreExtinctionPerMeter":[#,#,#],"scatterAlbedo":[#,#,#],"rippleSlope":#,"flowSpeedMps":#},{"extinctionPerMeter":[$,$,$],"shoreExtinctionPerMeter":[$,$,$],"scatterAlbedo":[$,$,$],"rippleSlope":$,"flowSpeedMps":$}],"#;
     let bodies = |p, q| TWO.replace('#', p).replace('$', q) + &ATMO[1..];
     let set = |x: &mut App, s, e| {
         let json = bodies("0.1", "0.4");
@@ -454,9 +454,10 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         let h = &w.get::<Mm<AshfoxWaterMaterial>>(e).unwrap().0;
         let m = mats.get(h).unwrap().extension.params;
         let o = [m.extinction_rgb, m.shore_extinction_rgb, m.scatter_albedo];
-        (o, m.rain_intensity)
+        let drift = (m.flow.length() * 1e4).round() / 1e4;
+        (o, [m.ripple_slope, drift], m.rain_intensity)
     });
-    assert!(bound == [0.1, 0.4, 0.4].map(|c| ([bevy::math::Vec3::splat(c); 3], 1.0)));
+    assert!(bound == [0.1, 0.4, 0.4].map(|c| ([bevy::math::Vec3::splat(c); 3], [c; 2], 1.0)));
     let mut bare = a.world_mut().entity_mut(cam2);
     bare.remove::<(Sst, DepthPrepass)>();
     a.update();

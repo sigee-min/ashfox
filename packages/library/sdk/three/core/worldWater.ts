@@ -34,7 +34,6 @@ const FOAM_STYLE_CODE: Readonly<Record<WaterFoamStyle, number>> = {
   rapids: 3,
 };
 const DEFAULT_FOAM_PERSISTENCE_S = 1.8;
-const DEFAULT_CHOPPINESS = 0.35;
 
 function buildWaterCloudUniforms(atmo: AtmoTuningSpec) {
   const len = Math.hypot(CLOUD_VOLUME_CONFIG.baseWindDirX, CLOUD_VOLUME_CONFIG.baseWindDirZ);
@@ -141,16 +140,19 @@ export function applyWaterUniformConfig(
   const d = WORLD_WATER_DEFAULT_SETTINGS;
   const speed = worldFlowSpeed ?? cfg?.flowSpeed ?? d.flowSpeed;
   uniforms.uMotionSpeed!.value = speed;
-  uniforms.uFlowSpeed!.value = speed * (resolved?.flowSpeedScale ?? 1);
+  uniforms.uFlowSpeed!.value = resolved?.flowSpeedMps ?? WORLD_WATER_TUNING.defaultFlowSpeedMps;
   uniforms.uClarity!.value = resolved?.clarity ?? d.clarity;
-  uniforms.uWaveHeight!.value = resolved?.waveScale ?? d.waveHeight;
+  uniforms.uWaveAmplitude!.value = resolved?.waveAmplitudeM ?? d.waveAmplitude;
+  uniforms.uRippleSlope!.value = resolved?.rippleSlope ?? WORLD_WATER_TUNING.defaultRippleSlope;
   uniforms.uRefraction!.value = resolved?.refractionStrength ?? d.refraction;
   uniforms.uFoamStrength!.value = resolved?.foamStrength ?? d.foamStrength;
   uniforms.uFoamStyle!.value = FOAM_STYLE_CODE[resolved?.foamStyle ?? 'contact'];
   uniforms.uFoamBandWidthM!.value =
     resolved?.foamBandWidthM ?? WORLD_WATER_TUNING.contactFoamDepthM;
   uniforms.uFoamPersistenceS!.value = resolved?.foamPersistenceS ?? DEFAULT_FOAM_PERSISTENCE_S;
-  uniforms.uChoppiness!.value = resolved?.choppiness ?? DEFAULT_CHOPPINESS;
+  (uniforms.uFoamColor!.value as THREE.Vector3).fromArray(
+    resolved?.foamColor ?? WORLD_WATER_TUNING.foamColor,
+  );
   if (resolved) {
     (uniforms.uWaterAbsorbCoeff!.value as THREE.Vector3).fromArray(resolved.extinctionPerMeter);
     (uniforms.uWaterShoreAbsorbCoeff!.value as THREE.Vector3).fromArray(
@@ -256,15 +258,16 @@ export function createAshfoxWaterMaterial(
       uAshfoxRayGroundBounce: { value: new THREE.Vector3(0.22, 0.2, 0.18) },
       uTime: { value: 0 },
       uMotionSpeed: { value: d.flowSpeed },
-      uFlowSpeed: { value: d.flowSpeed },
+      uFlowSpeed: { value: WORLD_WATER_TUNING.defaultFlowSpeedMps },
       uClarity: { value: d.clarity },
-      uWaveHeight: { value: d.waveHeight },
+      uWaveAmplitude: { value: d.waveAmplitude },
+      uRippleSlope: { value: WORLD_WATER_TUNING.defaultRippleSlope },
       uRefraction: { value: d.refraction },
       uFoamStrength: { value: d.foamStrength },
       uFoamStyle: { value: FOAM_STYLE_CODE.contact },
       uFoamBandWidthM: { value: WORLD_WATER_TUNING.contactFoamDepthM },
       uFoamPersistenceS: { value: DEFAULT_FOAM_PERSISTENCE_S },
-      uChoppiness: { value: DEFAULT_CHOPPINESS },
+      uFoamColor: { value: new THREE.Vector3(...WORLD_WATER_TUNING.foamColor) },
       uWaterCausticOctaves: { value: causticOctaves },
       uCausticsStrength: { value: d.causticsStrength },
       uGodRayStrength: { value: d.godRayStrength },

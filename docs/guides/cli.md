@@ -175,7 +175,7 @@ output identities, and migration from existing JSON workspaces.
 | `ASHFOX_BLOCKS_NORMAL_STRENGTH` | `blocks.normalStrength` | `number in [0, 4]` |
 | `ASHFOX_WATER_FLOW_SPEED` | `water.flowSpeed` | `number in [0, 10]` |
 | `ASHFOX_WATER_CLARITY` | `water.clarity` | `number in [0, 1]` |
-| `ASHFOX_WATER_WAVE_HEIGHT` | `water.waveHeight` | `number in [0, 3]` |
+| `ASHFOX_WATER_WAVE_AMPLITUDE` | `water.waveAmplitude` | `number in [0, 3]` |
 | `ASHFOX_WATER_REFRACTION` | `water.refraction` | `number in [0, 2]` |
 | `ASHFOX_WATER_FOAM_STRENGTH` | `water.foamStrength` | `number in [0, 2]` |
 | `ASHFOX_WATER_CAUSTICS_STRENGTH` | `water.causticsStrength` | `number in [0, 2]` |

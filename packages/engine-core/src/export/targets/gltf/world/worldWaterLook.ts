@@ -30,13 +30,13 @@ const attenuatedWaterStream = (
 ): readonly number[] | undefined =>
   stream && stream.length === vCount && stream.some((v) => v < 0.999) ? stream : undefined;
 
-/** Wave, choppiness and flow speed scales of the water at a world point. */
+/** Wave length (m), amplitude (m), steepness and ripple slope of the water at a world point. */
 export type WaterMotion = (
   x: number,
   y: number,
   z: number,
   marine: number,
-) => readonly [number, number, number];
+) => readonly [number, number, number, number];
 
 const waterMotionSampler = (motion: WaterMotion | undefined, bounds?: PositionBounds) =>
   motion

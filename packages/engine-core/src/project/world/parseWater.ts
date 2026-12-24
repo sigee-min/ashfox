@@ -71,12 +71,19 @@ const parseWaterBlock = (stmt: AshfoxNamedBlock, file: string): WorldWaterOverri
     ['foam_strength', 'foamStrength'],
     ['foam_band_width_m', 'foamBandWidthM'],
     ['foam_persistence_s', 'foamPersistenceS'],
-    ['wave_scale', 'waveScale'],
-    ['choppiness', 'choppiness'],
-    ['flow_speed_scale', 'flowSpeedScale'],
   ] as const) {
     const expr = exprs.get(key);
     if (expr) out[prop] = readNonNeg(expr, file, key);
+  }
+  for (const [key, prop, min, max] of [
+    ['wave_length_m', 'waveLengthM', 0.1, 1000],
+    ['wave_amplitude_m', 'waveAmplitudeM', 0, 3],
+    ['wave_steepness', 'waveSteepness', 0, 1],
+    ['ripple_slope', 'rippleSlope', 0, 1],
+    ['flow_speed_m_s', 'flowSpeedMps', 0, 10],
+  ] as const) {
+    const expr = exprs.get(key);
+    if (expr) out[prop] = readRange(expr, file, key, min, max);
   }
   return out;
 };

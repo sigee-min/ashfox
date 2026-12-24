@@ -526,6 +526,10 @@ pub struct AshfoxWaterBody {
     pub shore_extinction_per_meter: [f32; 3],
     /// Single-scattering albedo: scattering divided by extinction, linear RGB.
     pub scatter_albedo: [f32; 3],
+    /// Slope of the small ripples.
+    pub ripple_slope: f32,
+    /// Drift of the surface along the current, metres per second.
+    pub flow_speed_mps: f32,
 }
 
 #[derive(Deserialize, Default)]
@@ -596,6 +600,10 @@ impl LookManifestSection {
             ] {
                 check_vec3_nonneg(rgb.map(f64::from), field)?;
             }
+            check_vec3_nonneg(
+                [body.ripple_slope, body.flow_speed_mps, 0.0].map(f64::from),
+                "water.rippleSlope and water.flowSpeedMps",
+            )?;
         }
         if let Some(ref contract) = self.art_direction {
             validate_art_direction_contract(contract)?;

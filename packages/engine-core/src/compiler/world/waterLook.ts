@@ -5,7 +5,6 @@ import {
 } from '../../settings';
 import { compareText } from '@ashfox/internal-contracts';
 import {
-  WORLD_WATER_DEFAULT_SETTINGS,
   type WaterBodyKind,
   type WaterPresetId,
 } from '../../../../../packages/library/sdk/spec/water';
@@ -133,9 +132,11 @@ const overrideSurface = (
   foamStrength: ov.foamStrength ?? src.foamStrength,
   foamBandWidthM: ov.foamBandWidthM ?? src.foamBandWidthM,
   foamPersistenceS: ov.foamPersistenceS ?? src.foamPersistenceS,
-  waveScale: ov.waveScale ?? src.waveScale,
-  choppiness: ov.choppiness ?? src.choppiness,
-  flowSpeedScale: ov.flowSpeedScale ?? src.flowSpeedScale,
+  waveLengthM: ov.waveLengthM ?? src.waveLengthM,
+  waveAmplitudeM: ov.waveAmplitudeM ?? src.waveAmplitudeM,
+  waveSteepness: ov.waveSteepness ?? src.waveSteepness,
+  rippleSlope: ov.rippleSlope ?? src.rippleSlope,
+  flowSpeedMps: ov.flowSpeedMps ?? src.flowSpeedMps,
 });
 
 const bindWaterOverride = (
@@ -260,13 +261,7 @@ export const resolveWorldWaterBodies = (
     const base = lib.presets[rulePreset];
     const afterWorld = world ? world(base) : base;
     const finalFields = bodyOverrides.get(c.id)?.(afterWorld) ?? afterWorld;
-    return Object.freeze({
-      id: c.id,
-      kind: c.kind,
-      ...finalFields,
-      godRayStrength: WORLD_WATER_DEFAULT_SETTINGS.godRayStrength,
-      underwaterClarity: WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity,
-    });
+    return Object.freeze({ id: c.id, kind: c.kind, ...finalFields });
   });
   resolved.sort((a, b) => compareText(a.id, b.id));
   return Object.freeze(resolved);
@@ -277,7 +272,7 @@ const WATER_SETTING_MAP: readonly (readonly [
   keyof WorldWaterOverrideSpec & keyof ResolvedWater,
 ])[] = [
   ['clarity', 'clarity'],
-  ['waveHeight', 'waveScale'],
+  ['waveAmplitude', 'waveAmplitudeM'],
   ['refraction', 'refractionStrength'],
   ['foamStrength', 'foamStrength'],
   ['causticsStrength', 'causticStrength'],
