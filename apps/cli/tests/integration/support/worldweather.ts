@@ -26,6 +26,9 @@ world weather_probe {
   import "./kit.ashfox" as k;
   seed = 11;
   block = 1m;
+  eye_above = 32m;
+  travel = (128m, 128m);
+  projection_scale = 424;
   terrain ground { preset = k.land; size = (64m, 64m); }
   ${perspective('wet_view', `${WET_LOOK} background = transparent;`)}
   ${perspective('clear_transparent', `${TRANSPARENT_DRY} weather = clear;`)}
