@@ -96,12 +96,18 @@ const checkTile = (
 /** Checks every file and tile; returns how many files the index names, itself included. */
 export const verifyGeneration = async (
   directory: string,
-  indexParts?: readonly string[],
+  { generation, indexParts }: RegionalPointer,
   checkGround: CheckGround = checkGroundHere,
 ): Promise<number> => {
   const index = regionalPartPaths({ path: REGIONAL_INDEX_FILE, parts: indexParts });
+  // The generation is the digest of its index, so that no line changes under its name.
+  const hash = createHash('sha256');
   const pieces = function* () {
-    for (const [at, path] of index.entries()) yield readPiece(directory, path, indexParts?.[at]);
+    for (const [at, path] of index.entries()) {
+      const piece = readPiece(directory, path, indexParts?.[at]);
+      hash.update(piece);
+      yield piece;
+    }
   };
   const lines = createInterface({
     input: Readable.from(pieces(), { objectMode: false }),
@@ -142,6 +148,7 @@ export const verifyGeneration = async (
     files += 1;
   }
   if (!header || !ended) return refuse('the index is cut off');
+  if (hash.digest('hex') !== generation) refuse('the index is not the one its generation names');
   const { rootLevel, roots } = header;
   const expected = roots.map(([x, z]) => regionalTileKey(rootLevel, x, z));
   if (waiting.size !== expected.length || !expected.every((key) => waiting.has(key))) {

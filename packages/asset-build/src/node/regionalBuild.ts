@@ -266,7 +266,7 @@ export const buildRegionalWorld = async (
   if (kept && current?.generation === kept.generation) {
     const directory = path.join(root, 'generations', kept.generation);
     const checkGround = groundPool(resolveWorkerCount(Number.MAX_SAFE_INTEGER), signal);
-    const intact = await verifyGeneration(directory, current.indexParts, checkGround).then(
+    const intact = await verifyGeneration(directory, current, checkGround).then(
       () => true,
       () => false,
     );

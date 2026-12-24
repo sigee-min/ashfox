@@ -124,8 +124,8 @@ export const publishRegional = async (
   const staging = mkdtempSync(join(root, STAGING));
   try {
     const { pointer, indexFiles, ...tally } = await stage(files, staging, previous, options);
-    const { generation, indexParts } = pointer;
-    const named = await verifyGeneration(staging, indexParts, options.checkGround);
+    const { generation } = pointer;
+    const named = await verifyGeneration(staging, pointer, options.checkGround);
     if (named !== tally.written + tally.linked + indexFiles) {
       throw new Error('Regional output refused: it holds files that its index does not name');
     }
@@ -133,7 +133,7 @@ export const publishRegional = async (
     // A generation that exists under this name holds these bytes, unless it was damaged since.
     const intact =
       existsSync(directory) &&
-      (await verifyGeneration(directory, indexParts, async () => []).then(
+      (await verifyGeneration(directory, pointer, options.checkGround).then(
         () => true,
         () => false,
       ));
