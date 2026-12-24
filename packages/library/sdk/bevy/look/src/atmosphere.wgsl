@@ -585,7 +585,7 @@ fn ashfoxEvalCloudLit(baseSampleP: vec3<f32>, stepSampleP: vec3<f32>, relR2: f32
 }
 
 // The largest error the early end of the march may add, in linear scene radiance.
-const ASHFOX_CLOUD_STOP_ERROR: f32 = 0.004;
+const ASHFOX_CLOUD_STOP_ERROR: f32 = 0.002;
 
 // Shared volumetric cloud march using precomputed slab solar transmittance (zero per-sample sun OD).
 fn ashfoxEvalCloudTransportSlab(viewSteps: i32, lightSteps: i32, camPos: vec3<f32>, dir: vec3<f32>, sunDir: vec3<f32>, sunColor: vec3<f32>, skyDiffuse: vec3<f32>, skyScatter: vec3<f32>, coverage: f32, density: f32, contrast: f32, altitude: f32, time: f32, windDir: vec2<f32>, windSpeed: f32, aerialDensity: f32, aerialFalloff: f32, aerialRefY: f32, sunOdLo: vec3<f32>, sunOdMid: vec3<f32>, sunOdHi: vec3<f32>, sunVisParams: vec3<f32>, sunDisc: vec3<f32>) -> vec4<f32> {

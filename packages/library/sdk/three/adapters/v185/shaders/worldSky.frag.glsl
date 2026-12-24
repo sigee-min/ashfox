@@ -418,7 +418,7 @@ vec3 ashfoxEvalCloudLit(
 }
 
 // The largest error the early end of the march may add, in linear scene radiance.
-const float ASHFOX_CLOUD_STOP_ERROR = 0.004;
+const float ASHFOX_CLOUD_STOP_ERROR = 0.002;
 
 // Shared volumetric cloud march using precomputed slab solar transmittance (zero per-sample sun OD).
 vec4 ashfoxEvalCloudTransportSlab(
