@@ -206,6 +206,9 @@ export class AshfoxPostGraph {
       ds.ensureSize(width, height);
       ds.capture(this.renderer, scene, camera, this.waterMeshesTmp);
       producers.trackWaterMaterials(this.waterMatsTmp);
+      this.renderer.setRenderTarget(this.pipe.targets.scene!);
+      this.renderer.clear(true, true, false);
+      ds.presentOpaque(this.renderer);
       let precomputedSsrSwaps = -1;
       let handoff: {
         readonly texture: THREE.Texture | null;
@@ -249,8 +252,6 @@ export class AshfoxPostGraph {
       try {
         ds.bindMaterials(this.waterMatsTmp, camera, handoff);
         this.renderer.setRenderTarget(this.pipe.targets.scene!);
-        this.renderer.clear(true, true, false);
-        ds.presentOpaque(this.renderer);
         renderWaterDepthPass(
           this.renderer,
           scene,
@@ -278,7 +279,6 @@ export class AshfoxPostGraph {
             this.waterSetTmp,
             this.savedLayerObjs,
             this.savedLayerMasks,
-            true,
           );
         } finally {
           this.unbindSoftParticleDepth();

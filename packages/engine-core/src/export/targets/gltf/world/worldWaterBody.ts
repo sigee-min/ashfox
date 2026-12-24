@@ -2,6 +2,7 @@ import { canonicalJsonString } from '../../../../canonicalJson';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { radiusBounds, WorldBoundsIndex } from '../../../../compiler/world/spatialBins';
 import { distToSegment2d } from '../../../../compiler/world/village/contract';
+import { WORLD_WATER_TUNING } from '../../../../../../library/sdk/spec/water';
 import type { GreedyMeshBuffers } from './worldBuffer';
 import type { WaterBodyMaterialPlan, WaterBodySlice, WaterMotion } from './worldWaterLook';
 import { waterPlanarUvs } from './waterUv';
@@ -255,9 +256,16 @@ const sampleWaterMotion = (
   const fresh = offshore ? sea : bodies[resolveWaterBodyIndexAt(product, x, y, z, false, 0)];
   // Large inland lakes use the swell kernel but retain their own motion.
   const weight = sea && (fresh?.kind === 'stream' || fresh?.kind === 'river') ? marine : 0;
-  const blend = (key: 'waveScale' | 'choppiness' | 'flowSpeedScale', neutral: number) =>
-    (fresh?.[key] ?? neutral) * (1 - weight) + (sea?.[key] ?? neutral) * weight;
-  return [blend('waveScale', 1), blend('choppiness', 0.35), blend('flowSpeedScale', 1)] as const;
+  const blend = (
+    key: 'waveLengthM' | 'waveAmplitudeM' | 'waveSteepness' | 'rippleSlope',
+    neutral: number,
+  ) => (fresh?.[key] ?? neutral) * (1 - weight) + (sea?.[key] ?? neutral) * weight;
+  return [
+    blend('waveLengthM', WORLD_WATER_TUNING.defaultWaveLengthM),
+    blend('waveAmplitudeM', WORLD_WATER_TUNING.defaultWaveAmplitudeM),
+    blend('waveSteepness', WORLD_WATER_TUNING.defaultWaveSteepness),
+    blend('rippleSlope', WORLD_WATER_TUNING.defaultRippleSlope),
+  ] as const;
 };
 
 const emptyWaterSlice = (

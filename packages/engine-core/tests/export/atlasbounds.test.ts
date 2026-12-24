@@ -435,8 +435,8 @@ const makeTestTile = (size: number, height: Float32Array, normals?: Float32Array
     assert.ok(base && !('shape' in base.recipe.value));
     const recipe = base.recipe.value;
     const recipeSnapshot = structuredClone(recipe);
-    const tilePx = 128 as const;
-    const blocks = { ...DEFAULT_ASHFOX_SETTINGS.blocks, tilePx };
+    const tilePx = 32 as const; // grass_top_texture.size
+    const blocks = DEFAULT_ASHFOX_SETTINGS.blocks;
     const packUnit = (v: number) => Math.round((v * 0.5 + 0.5) * 255);
     const withHeight = (h: number | undefined, tile: string) => ({
       ...base,
@@ -744,6 +744,12 @@ registerTest(
   }
   assert.ok(e512 > eUp * 1.01, `expected native 512px detail > upscaled 256px: ${e512} vs ${eUp}`);
   assert.deepEqual(bakePbrSurfaceTile(cobbleRec, 512).height, b512.height, '512px deterministic');
+  // The first ramp stop is the joint, on warm clay too, and a cobble keeps one at 32 texels.
+  const bricks = testSurfaceCatalog.surfaces.find((e) => e.recipe.id === 'block_bricks')!.recipe;
+  for (const rec of [bricks.value as typeof cobbleRec, cobbleRec]) {
+    const { rgba } = bakePbrSurfaceTile({ ...rec, ramp: ['#202080', '#c08070', '#c08070'] }, 32);
+    assert.ok(rgba.filter((v, i) => i % 4 === 2 && v > rgba[i - 2]!).length > 100, 'joint');
+  }
   // #3226: per-texel metallic masks across equal-mean swap, gutters, resampling, overrides, compact procedural tiles.
   const sA = mkPng(16, 16, (x) => [200, 120, x < 8 ? 0 : 255, 255]);
   const sB = mkPng(16, 16, (x) => [200, 120, x < 8 ? 255 : 0, 255]);
@@ -911,7 +917,7 @@ registerTest(
     (e) => e.recipe.id === 'arch_deepslate_tile_texture',
   )!;
   assert.ok(tBase && tBase.recipe.schema === 'surface_texture');
-  const tPx = 128 as const;
+  const tPx = 32 as const; // arch_deepslate_tile_texture.size
   const tRec = tBase.recipe.value;
   const mkT = (id: string, material: string, over?: { roughness?: number; metallic?: number }) => ({
     ...tBase,
@@ -982,6 +988,25 @@ registerTest(
       });
     }
   }
+  // One recipe in a natural and a built layer: each keeps its own bake size, in either order.
+  for (const run of [0, 1, 2, 3]) {
+    const [first, g] = [run % 2 === 1, run < 2 ? 0 : 4];
+    const recs = [first, !first].map((architecture) => {
+      return { ...stn, value: { ...stn.value, flags: { ...stn.value.flags, architecture } } };
+    });
+    const at = packGutteredSurfaceAtlas(recs, { world: { terrainTilePx: 64 } }, g);
+    const img = decodePngBytesRgba(at.baseColorPng.bytes)!;
+    const { cols, slotPx } = terrainAtlasSpec(64, 2, g);
+    recs.forEach(({ value }, slot) => {
+      const [ox, oy] = [(slot % cols) * slotPx + g, Math.floor(slot / cols) * slotPx + g];
+      let fine = 0;
+      for (let p = 0; p < 1024; p += 1) {
+        const d = ((oy + Math.floor(p / 32) * 2) * img.width + ox + (p % 32) * 2) * 4;
+        if (img.rgba[d] !== img.rgba[d + 4]) fine += 1;
+      }
+      assert.equal(fine === 0, value.flags.architecture, `slot ${slot}: ${fine}`);
+    });
+  }
   const pmCer = { ...pbrRec, id: 'pm_cer', value: { ...pbrRec.value, material: 'ceramic_tile' } };
   const pmStn = { ...pbrRec, id: 'pm_stn', value: { ...pbrRec.value, material: 'stone' } };
   assert.deepEqual(
@@ -990,7 +1015,7 @@ registerTest(
   );
   // #3415: single and packed structure atlases honor metric relief_depth over recipe relief/height.
   const rdRows = [
-    ['rd_low', 0.01, 1, 0.01, 0.01],
+    ['rd_low', 0.006, 1, 0.006, 0.006],
     ['rd_hi', 0.04, 1, 0.04, 0.04],
     ['rd_hi_half', 0.04, 0.5, 0.04, 0.04],
     ['rd_z', undefined, 0, tRec.relief, 0],
@@ -1002,7 +1027,7 @@ registerTest(
     id: t,
     value: { ...tBase.value, tiles: [t], material: 'stone', relief_depth: rd, height: h },
   }));
-  const rdB = { ...DEFAULT_ASHFOX_SETTINGS.blocks, tilePx: tPx };
+  const rdB = DEFAULT_ASHFOX_SETTINGS.blocks;
   const rdCat = { ...testSurfaceCatalog, surfaces: [...testSurfaceCatalog.surfaces, ...rdRecs] };
   const rdRef = new Map<string, { s: ReturnType<typeof bakePbrSurfaceTile>; n: Float32Array }>(
     rdRows.map(([t, , , , eff]) => {
@@ -1015,11 +1040,12 @@ registerTest(
   const chkRd = (mr: Buf, nr: Buf, w: number, ox: number, oy: number, pom: number, t: string) => {
     const { s, n } = rdRef.get(t)!;
     const step = pom / 255 + 1e-6;
+    const relief = rdRows.find((r) => r[0] === t)![3];
     for (let y = 0; y < tPx; y += 1)
       for (let x = 0; x < tPx; x += 1) {
         const [p, d] = [y * tPx + x, ((oy + y) * w + ox + x) * 4];
         assert.equal(mr[d], u8(s.ao[p]! * 255));
-        assert.ok(Math.abs((mr[d + 3]! / 255) * pom - s.height[p]!) <= step);
+        assert.ok(Math.abs((1 - mr[d + 3]! / 255) * pom - (relief - s.height[p]!)) <= step);
         for (let k = 0; k < 3; k += 1)
           assert.equal(nr[d + k], u8((n[p * 3 + k]! * 0.5 + 0.5) * 255));
       }
@@ -1168,7 +1194,9 @@ registerTest(
     ] as const) {
       for (let p = 0; p < tPx * tPx; p += 1) {
         const q = ((oy + ((p / tPx) | 0)) * w + ox + (p % tPx)) * 4 + 3;
-        assert.ok(Math.abs((mr[q]! / 255) * pom - lB.height[p]! * sc) <= pom / 255 + 1e-6);
+        assert.ok(
+          Math.abs((1 - mr[q]! / 255) * pom - (d - lB.height[p]! * sc)) <= pom / 255 + 1e-6,
+        );
       }
     }
   });

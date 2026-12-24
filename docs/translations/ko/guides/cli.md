@@ -105,14 +105,13 @@ Three.js 월드 지형에서 `balanced`, `high`, `ultra` 등급은 모서리 하
 <!-- prettier-ignore -->
 | 환경 변수 | `--set` 경로 | 허용 값 |
 | --- | --- | --- |
-| `ASHFOX_BLOCKS_TILE_PX` | `blocks.tilePx` | `16 \| 32 \| 64 \| 128` |
 | `ASHFOX_BLOCKS_MAX_COLORS` | `blocks.maxColors` | `integer in [2, 32]` |
 | `ASHFOX_BLOCKS_NOISE_STRENGTH` | `blocks.noiseStrength` | `number in [0, 1]` |
 | `ASHFOX_BLOCKS_GROUND_CONTRAST_MAX` | `blocks.groundContrastMax` | `number in [0.02, 0.5]` |
 | `ASHFOX_BLOCKS_NORMAL_STRENGTH` | `blocks.normalStrength` | `number in [0, 4]` |
 | `ASHFOX_WATER_FLOW_SPEED` | `water.flowSpeed` | `number in [0, 10]` |
 | `ASHFOX_WATER_CLARITY` | `water.clarity` | `number in [0, 1]` |
-| `ASHFOX_WATER_WAVE_HEIGHT` | `water.waveHeight` | `number in [0, 3]` |
+| `ASHFOX_WATER_WAVE_AMPLITUDE` | `water.waveAmplitude` | `number in [0, 3]` |
 | `ASHFOX_WATER_REFRACTION` | `water.refraction` | `number in [0, 2]` |
 | `ASHFOX_WATER_FOAM_STRENGTH` | `water.foamStrength` | `number in [0, 2]` |
 | `ASHFOX_WATER_CAUSTICS_STRENGTH` | `water.causticsStrength` | `number in [0, 2]` |

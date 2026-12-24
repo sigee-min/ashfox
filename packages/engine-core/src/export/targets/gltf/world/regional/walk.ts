@@ -95,6 +95,21 @@ const leafCutter = ({ plan, context, bounds, exterior, marks }: WalkInput) => {
   };
 };
 
+/** What a parent takes from a child. */
+type Visited = Pick<WalkedTile, 'built' | 'placements'>;
+
+/** What a parent is built from and holds: every placement of its children, by id. */
+const gathered = (visited: readonly Visited[]) => ({
+  children: visited.map(({ built }) => ({
+    columns: built.columns,
+    lights: built.lights,
+    errorTicks: built.errorTicks,
+  })),
+  placements: visited
+    .flatMap((child) => child.placements)
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
+});
+
 type Pending = Pick<WalkedTile, 'placements' | 'decorations'> & {
   readonly built: Promise<BuiltTile>;
 };
@@ -130,16 +145,12 @@ export async function* walkTiles(
       marks.tiles = Math.max(marks.tiles, inWork.length + waiting);
     }
   };
-  async function* visit(
-    level: number,
-    x: number,
-    z: number,
-  ): AsyncGenerator<WalkedTile, BuiltTile> {
+  async function* visit(level: number, x: number, z: number): AsyncGenerator<WalkedTile, Visited> {
     signal?.throwIfAborted();
     if (level > 0 && !exterior.split(level, x, z)) {
       const built = await pool.run(exterior.jobOf(level, x, z));
       yield { level, x, z, built, children: 0, placements: [], decorations: [] };
-      return built;
+      return { built, placements: [] };
     }
     if (level === 0) {
       submit();
@@ -148,27 +159,18 @@ export async function* walkTiles(
       submit();
       const { placements, decorations } = next;
       yield { level, x, z, built, children: 0, placements, decorations };
-      return built;
+      return { built, placements };
     }
-    const children: BuiltTile[] = [];
+    const visited: Visited[] = [];
     for (let child = 0; child < 4; child += 1) {
-      children.push(yield* visit(level - 1, ...childAt(x, z, child)));
+      visited.push(yield* visit(level - 1, ...childAt(x, z, child)));
       waiting += 1;
     }
-    const built = await pool.run({
-      kind: 'parent',
-      level,
-      x,
-      z,
-      children: children.map(({ columns, lights, errorTicks }) => ({
-        columns,
-        lights,
-        errorTicks,
-      })),
-    });
-    waiting -= children.length;
-    yield { level, x, z, built, children: 15, placements: [], decorations: [] };
-    return built;
+    const { children, placements } = gathered(visited);
+    const built = await pool.run({ kind: 'parent', level, x, z, children });
+    waiting -= visited.length;
+    yield { level, x, z, built, children: 15, placements, decorations: [] };
+    return { built, placements };
   }
   for (const [x, z] of roots) yield* visit(rootLevel, x, z);
 }

@@ -47,6 +47,7 @@ export const DEFAULT_POST_FILM_GRADE = Object.freeze({
   saturation: 1.0,
   shadowFade: 0.0,
   highlightFade: 0.0,
+  contrast: 1.0,
 });
 
 /** Exposed-linear diffuse white anchor for scene HDR bloom (onset = threshold - knee = 1.0). */
@@ -65,12 +66,14 @@ export const POST_FILM_GRADE_LIMITS = Object.freeze({
   saturation: Object.freeze([0, 2] as const),
   shadowFade: Object.freeze([0, 1] as const),
   highlightFade: Object.freeze([0, 1] as const),
+  contrast: Object.freeze([0.5, 2] as const),
 });
 
 export interface PostFilmGrade {
   readonly saturation: number;
   readonly shadowFade: number;
   readonly highlightFade: number;
+  readonly contrast: number;
 }
 
 export const POST_CONTRACT_VERSION = 1 as const;

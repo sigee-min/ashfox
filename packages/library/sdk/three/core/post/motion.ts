@@ -44,7 +44,7 @@ interface MotionDrawBinding {
   puddleCoverage: number;
   windTime: number;
   prevWindTime: number;
-  waveHeight: number;
+  waveAmplitude: number;
   waveTime: number;
   wavePrevTime: number;
 }
@@ -57,7 +57,7 @@ interface IdDrawBinding {
   validityAlpha: number;
   isWater: boolean;
   windTime: number;
-  waveHeight: number;
+  waveAmplitude: number;
   waveTime: number;
 }
 
@@ -67,14 +67,18 @@ const resolveWaveParams = (
   waveTime: number,
   prevWaveTime: number,
   usePrev: boolean,
-): { readonly height: number; readonly time: number; readonly prevTime: number } => {
-  if (!isWater) return { height: 0, time: waveTime, prevTime: usePrev ? prevWaveTime : waveTime };
+): { readonly amplitude: number; readonly time: number; readonly prevTime: number } => {
+  if (!isWater)
+    return { amplitude: 0, time: waveTime, prevTime: usePrev ? prevWaveTime : waveTime };
   const uniforms = (src as { uniforms?: Record<string, { value?: unknown }> }).uniforms;
-  const rawH = uniforms?.uWaveHeight?.value;
+  const rawAmplitude = uniforms?.uWaveAmplitude?.value;
   const rawT = uniforms?.uTime?.value;
-  const height = typeof rawH === 'number' && Number.isFinite(rawH) ? Math.max(0, rawH) : 0;
+  const amplitude =
+    typeof rawAmplitude === 'number' && Number.isFinite(rawAmplitude)
+      ? Math.max(0, rawAmplitude)
+      : 0;
   const time = typeof rawT === 'number' && Number.isFinite(rawT) ? rawT : waveTime;
-  return { height, time, prevTime: usePrev ? prevWaveTime : time };
+  return { amplitude, time, prevTime: usePrev ? prevWaveTime : time };
 };
 
 interface MotionProxyEntry {
@@ -215,7 +219,7 @@ const applyIdBinding = (
   const ud = src.userData as { ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number } };
   u.uWindTime!.value = b.windTime;
   u.uWindAmp!.value = ud.ashfoxFlora?.windSway ? (ud.ashfoxFlora.swayAmplitude ?? 0.08) : 0;
-  u.uWaveHeight!.value = b.waveHeight;
+  u.uWaveAmplitude!.value = b.waveAmplitude;
   u.uWaveTime!.value = b.waveTime;
   u.uIsWater!.value = b.isWater ? 1 : 0;
   u.uBaseObjectId!.value = b.id;
@@ -484,7 +488,7 @@ export class PostMotionPass {
         uWindTime: { value: 0 },
         uWindPrevTime: { value: 0 },
         uWindAmp: { value: 0 },
-        uWaveHeight: { value: 0 },
+        uWaveAmplitude: { value: 0 },
         uWaveTime: { value: 0 },
         uWavePrevTime: { value: 0 },
         uIsWater: { value: 0 },
@@ -536,7 +540,7 @@ export class PostMotionPass {
       uniforms: {
         uWindTime: { value: 0 },
         uWindAmp: { value: 0 },
-        uWaveHeight: { value: 0 },
+        uWaveAmplitude: { value: 0 },
         uWaveTime: { value: 0 },
         uIsWater: { value: 0 },
         uCurrBoneTex: { value: this.dummyBoneTex },
@@ -587,7 +591,7 @@ export class PostMotionPass {
     u.uWindTime!.value = b.windTime;
     u.uWindPrevTime!.value = usePrev ? b.prevWindTime : b.windTime;
     u.uWindAmp!.value = ud.ashfoxFlora?.windSway ? (ud.ashfoxFlora.swayAmplitude ?? 0.08) : 0;
-    u.uWaveHeight!.value = b.waveHeight;
+    u.uWaveAmplitude!.value = b.waveAmplitude;
     u.uWaveTime!.value = b.waveTime;
     u.uWavePrevTime!.value = b.wavePrevTime;
     u.uIsWater!.value = b.isWater ? 1 : 0;
@@ -634,7 +638,7 @@ export class PostMotionPass {
         puddleCoverage,
         windTime,
         prevWindTime,
-        waveHeight: wave.height,
+        waveAmplitude: wave.amplitude,
         waveTime: wave.time,
         wavePrevTime: wave.prevTime,
       };
@@ -649,7 +653,7 @@ export class PostMotionPass {
       b.puddleCoverage = puddleCoverage;
       b.windTime = windTime;
       b.prevWindTime = prevWindTime;
-      b.waveHeight = wave.height;
+      b.waveAmplitude = wave.amplitude;
       b.waveTime = wave.time;
       b.wavePrevTime = wave.prevTime;
     }
@@ -680,7 +684,7 @@ export class PostMotionPass {
         validityAlpha,
         isWater,
         windTime,
-        waveHeight: wave.height,
+        waveAmplitude: wave.amplitude,
         waveTime: wave.time,
       };
       this.idBindingPool.push(b);
@@ -692,7 +696,7 @@ export class PostMotionPass {
       b.validityAlpha = validityAlpha;
       b.isWater = isWater;
       b.windTime = windTime;
-      b.waveHeight = wave.height;
+      b.waveAmplitude = wave.amplitude;
       b.waveTime = wave.time;
     }
     this.idBindings.set(proxy, b);

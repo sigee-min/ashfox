@@ -114,54 +114,6 @@ export const applySignedProjectViewPreset = (
   );
 };
 
-/** Frames an arbitrary world-space Box3 at explicit orbit angles and FOV. */
-export const frameBoxAtAngles = (
-  camera: THREE.PerspectiveCamera,
-  bounds: THREE.Box3,
-  azimuthDeg: number,
-  elevationDeg: number,
-  zoom = 1,
-  fov = 42,
-  padding = CAMERA_PADDING,
-): THREE.Vector3 => {
-  const target = bounds.getCenter(new THREE.Vector3());
-  const size = bounds.getSize(new THREE.Vector3());
-  const a = THREE.MathUtils.degToRad(azimuthDeg);
-  const e = THREE.MathUtils.degToRad(elevationDeg);
-  const dir = new THREE.Vector3(
-    Math.sin(a) * Math.cos(e),
-    Math.sin(e),
-    -Math.cos(a) * Math.cos(e),
-  ).normalize();
-  const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), dir).normalize();
-  const up = new THREE.Vector3().crossVectors(dir, right).normalize();
-  camera.fov = fov;
-  camera.up.set(0, 1, 0);
-  const tanHalfV = Math.tan(THREE.MathUtils.degToRad(fov) / 2);
-  const tanHalfH = tanHalfV * camera.aspect;
-  const [hx, hy, hz] = [size.x / 2, size.y / 2, size.z / 2];
-  let minDistance = 0;
-  for (let i = 0; i < 8; i += 1) {
-    const sx = (i & 1 ? 1 : -1) * hx;
-    const sy = (i & 2 ? 1 : -1) * hy;
-    const sz = (i & 4 ? 1 : -1) * hz;
-    const rz = sx * dir.x + sy * dir.y + sz * dir.z;
-    const rx = sx * right.x + sy * right.y + sz * right.z;
-    const ry = sx * up.x + sy * up.y + sz * up.z;
-    minDistance = Math.max(
-      minDistance,
-      rz + Math.max(Math.abs(rx) / tanHalfH, Math.abs(ry) / tanHalfV),
-    );
-  }
-  const distance = Math.max(4, minDistance * 1.15 * padding) / zoom;
-  camera.near = 0.1;
-  camera.far = Math.max(camera.far, Math.ceil(distance * 4), 256);
-  camera.position.copy(target).add(dir.multiplyScalar(distance));
-  camera.lookAt(target);
-  camera.updateProjectionMatrix();
-  return target;
-};
-
 /** Places the camera at eye level inside a room looking toward a focal target. */
 export const applyEyeLevelCamera = (
   camera: THREE.PerspectiveCamera,

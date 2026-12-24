@@ -13,6 +13,7 @@ pub mod delivery;
 #[cfg(feature = "client")]
 pub mod glb;
 pub mod origin;
+pub mod regional;
 
 use bevy::app::App;
 use bevy::ecs::schedule::{ApplyDeferred, IntoScheduleConfigs, SystemSet};

@@ -6,6 +6,7 @@ import type { RegionalTileRecord } from '../../../../../../../library/sdk/spec/r
 import type { WorkspacePbrAsset } from '../../../../../project/workspace/pbrAssets';
 import type { RecordRegistry } from '../../../../../project/stdlib/records';
 import type { GltfMaterial } from '../../contract';
+import type { Stack } from './spans';
 
 /** The sun that lights the static GI: the direction to it and its linear colour. */
 export interface RegionalSun {
@@ -18,9 +19,8 @@ export interface RegionalSurfaces {
   /** The records of every source the world reaches. */
   readonly records: RecordRegistry;
   readonly pbrAssets?: ReadonlyMap<string, WorkspacePbrAsset>;
-  /** Deck of a bridge without paving, the block of a model prop, and a lamp. */
+  /** Deck of a bridge without paving, and a lamp. */
   readonly bridge: string;
-  readonly foliage: string;
   readonly lamp: string;
 }
 
@@ -35,7 +35,6 @@ export interface RegionalLayers {
   /** The first rock layer, for what lies below every column. */
   readonly rock: number;
   readonly bridge: number;
-  readonly foliage: number;
   readonly lamp: number;
 }
 
@@ -63,14 +62,15 @@ export interface Solid {
    * fills, or 0 where it leaves the ground alone.
    */
   readonly dig: Int16Array;
-  /** Per state: layer of the top face and of the sides, and whether it is leaves or gives light. */
-  readonly top: Uint8Array;
-  readonly side: Uint8Array;
+  /** Spans per grid column, by `sz * sizeX + sx`, in cell layers from `originY`. */
+  readonly stacks: readonly Stack[];
+  /** Per state: whether it gives light. */
   readonly light: Uint8Array;
-  readonly foliage: Uint8Array;
-  /** Per state: its code in the local volume; 0 takes no cell there. */
+  /**
+   * Per half of the cell of each state, lower then upper, at `2 * state + half`: its code in the
+   * local volume, 0 where the shape holds nothing of the half, and what stops light there.
+   */
   readonly code: Uint16Array;
-  /** Per state: the faces of its cell that stop block light, as `closedFaces` gives them. */
   readonly closed: Uint8Array;
   /** Cell point of the file that stands on the centre of a prop footprint. */
   readonly pivot: readonly [number, number];
@@ -91,7 +91,7 @@ export interface RegionalContext {
   readonly ground: RegionalGround;
   readonly cells: CellKinds;
   readonly sun: RegionalSun;
-  /** By pack id; a model prop has a box of `foliage`. */
+  /** By pack id; a model prop has a box. */
   readonly solids: ReadonlyMap<string, Solid>;
   /** The pack id of each decoration, by its model file. */
   readonly decorations: ReadonlyMap<string, string>;
@@ -128,8 +128,8 @@ export interface CellKinds {
 }
 
 /**
- * One record per column of a square: its ground, its water and what stands over the ground.
- * `side` columns per tile side, plus `pad` columns around it.
+ * One record per column of a square: its ground, its water and the spans that stand over the
+ * ground. `side` columns per tile side, plus `pad` columns around it.
  */
 export interface Columns {
   readonly side: number;
@@ -142,14 +142,18 @@ export interface Columns {
   readonly rock: Uint8Array;
   readonly water: Int16Array;
   readonly flags: Uint8Array;
-  /** Covered share of the column, from 0 to 255; `base` to `top` in the covered part. */
+  /** By column, decks included; free air between and under them stays. */
+  readonly spans: Stack[];
+  /**
+   * The covered share of the column, from 0 to 255, and the height of what covers it: the
+   * estimate that `errorTicks` comes from.
+   */
   readonly cover: Uint8Array;
-  readonly base: Int16Array;
   readonly top: Int16Array;
+  /** Of a bridge deck: its underside and the layers of its top and sides. */
+  readonly base: Int16Array;
   readonly roof: Uint8Array;
   readonly wall: Uint8Array;
-  /** In a parent, the place of its cover in the order in which small shares show. */
-  readonly rank: Uint8Array;
 }
 
 /** A lamp cell: `x` and `z` in blocks, `y` in ticks. */
@@ -224,7 +228,7 @@ export type RegionalJob =
       readonly level: number;
       readonly x: number;
       readonly z: number;
-      readonly children: readonly (ChildTile | null)[];
+      readonly children: readonly ChildTile[];
     };
 
 export type ChildTile = Pick<BuiltTile, 'columns' | 'lights' | 'errorTicks'>;

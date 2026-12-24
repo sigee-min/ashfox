@@ -38,7 +38,7 @@ const checkSmall = (input: RegionalInput, decoration: WorldDecoration, span: Sou
   throw new RegionalFailure({ code: 'world.decoration-too-large', message, span });
 };
 
-/** The surfaces of a world, its ground roles first, then those of its paths and plazas. */
+/** The surfaces of a world, its ground roles first, then those of its paths, plazas and walks. */
 export const planGround = (
   input: RegionalInput,
 ): { readonly surfaces: readonly PlanSurface[]; readonly ground: PlanGround } => {
@@ -55,7 +55,8 @@ export const planGround = (
     if (surface.decoration) checkSmall(input, surface.decoration, block.span);
     return [role, indexOf(surface)] as const;
   });
-  for (const { surface: ref, span } of [...intent.paths, ...intent.plazas]) {
+  const walks = intent.zones.map((zone) => ({ surface: zone.walk_surface, span: zone.span }));
+  for (const { surface: ref, span } of [...intent.paths, ...intent.plazas, ...walks]) {
     if (ref) indexOf(surfaceOf(packs, { path: ref.packPath, name: ref.name }, span));
   }
   const thresholds = block.preset.thresholds ?? {};
@@ -116,7 +117,7 @@ export const tileColumns = (
 };
 
 /**
- * The decoration of the free columns: dry, unpaved, outside every lot and footprint. Each has its
+ * The decoration of the free columns: dry, unpaved, no bearing column of a house. Each has its
  * own number from the seed and its signed world cell; below the density it carries one.
  */
 export const tileDecorations = (
@@ -128,8 +129,10 @@ export const tileDecorations = (
   const { minX, minZ, tileBlocks, waterKind } = terrain;
   const taken = Uint8Array.from(waterKind);
   for (const box of [
-    ...(content?.ground ?? []).map(({ x, z }) => ({ minX: x, minZ: z, maxX: x, maxZ: z })),
-    ...(content?.structures ?? []).map((structure) => structure.lot),
+    ...[
+      ...(content?.ground ?? []),
+      ...(content?.contacts ?? []).filter((cell) => cell.bearing),
+    ].map(({ x, z }) => ({ minX: x, minZ: z, maxX: x, maxZ: z })),
     ...(content?.objects ?? []).map((object) => object.footprint),
   ]) {
     for (let z = box.minZ; z <= box.maxZ; z += 1) {

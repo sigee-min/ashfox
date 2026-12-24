@@ -166,7 +166,7 @@ type WaterMotion = (
   y: number,
   z: number,
   packed: number,
-) => readonly [number, number, number];
+) => readonly [number, number, number, number];
 
 /** Bounds of faces that repeat their tile count whole tiles, so they stay floats. */
 const addPomBounds = (writer: GltfBinaryWriter, bounds: ArrayLike<number>): number => {
@@ -222,12 +222,12 @@ const buildPrimitiveAttributes = (
   };
   if (motion && s.waterDepth) {
     const p = s.positions;
-    const motionOut = new Float32Array(s.waterDepth.length * 3);
+    const motionOut = new Float32Array(s.waterDepth.length * 4);
     for (let i = 0; i < s.waterDepth.length; i += 1) {
       const j = i * 3;
-      motionOut.set(motion(p[j]!, p[j + 1]!, p[j + 2]!, Math.fround(s.waterDepth[i]!)), j);
+      motionOut.set(motion(p[j]!, p[j + 1]!, p[j + 2]!, Math.fround(s.waterDepth[i]!)), i * 4);
     }
-    out._WATER_MOTION = writer.addFloatAccessor(motionOut, 3, false, 34962);
+    out._WATER_MOTION = writer.addFloatAccessor(motionOut, 4, false, 34962);
   }
   if (s.pomBounds) out[POM_BOUNDS_ATTRIBUTE] = addPomBounds(writer, s.pomBounds);
   const { viewByteStride: stride, tintBits } = WORLD_FACE_EDGE;

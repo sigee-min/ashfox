@@ -22,9 +22,16 @@ module presets {
     foam_strength = 0.75;
     foam_band_width_m = 0.42;
     foam_persistence_s = 2.2;
-    wave_scale = 0.85;
-    choppiness = 0.45;
-    flow_speed_scale = 1.35;
+    wave_length_m = 13.5;
+    wave_amplitude_m = 0.0272;
+    wave_steepness = 0.54;
+    ripple_slope = 0.071;
+    flow_speed_m_s = 0.6075;
+    foam_r = 0.88;
+    foam_g = 0.94;
+    foam_b = 0.98;
+    god_rays = 0.35;
+    underwater_clarity = 0.75;
     clarity = 0.88;
   }
 
@@ -47,9 +54,16 @@ module presets {
     foam_strength = 0.65;
     foam_band_width_m = 0.38;
     foam_persistence_s = 1.8;
-    wave_scale = 1;
-    choppiness = 0.35;
-    flow_speed_scale = 1;
+    wave_length_m = 13.5;
+    wave_amplitude_m = 0.032;
+    wave_steepness = 0.54;
+    ripple_slope = 0.065;
+    flow_speed_m_s = 0.45;
+    foam_r = 0.88;
+    foam_g = 0.94;
+    foam_b = 0.98;
+    god_rays = 0.35;
+    underwater_clarity = 0.75;
     clarity = 0.7;
   }
 
@@ -72,9 +86,16 @@ module presets {
     foam_strength = 0.35;
     foam_band_width_m = 0.26;
     foam_persistence_s = 1.4;
-    wave_scale = 0.7;
-    choppiness = 0.2;
-    flow_speed_scale = 0.35;
+    wave_length_m = 13.5;
+    wave_amplitude_m = 0.0224;
+    wave_steepness = 0.216;
+    ripple_slope = 0.026;
+    flow_speed_m_s = 0.1575;
+    foam_r = 0.88;
+    foam_g = 0.94;
+    foam_b = 0.98;
+    god_rays = 0.35;
+    underwater_clarity = 0.75;
     clarity = 0.84;
   }
 
@@ -97,9 +118,16 @@ module presets {
     foam_strength = 0.2;
     foam_band_width_m = 0.2;
     foam_persistence_s = 1.2;
-    wave_scale = 0.45;
-    choppiness = 0.12;
-    flow_speed_scale = 0.15;
+    wave_length_m = 2.5;
+    wave_amplitude_m = 0.006;
+    wave_steepness = 0.083;
+    ripple_slope = 0.01;
+    flow_speed_m_s = 0.0675;
+    foam_r = 0.88;
+    foam_g = 0.94;
+    foam_b = 0.98;
+    god_rays = 0.35;
+    underwater_clarity = 0.75;
     clarity = 0.32;
   }
 
@@ -122,9 +150,16 @@ module presets {
     foam_strength = 0.55;
     foam_band_width_m = 0.55;
     foam_persistence_s = 2.6;
-    wave_scale = 0.8;
-    choppiness = 0.3;
-    flow_speed_scale = 0.65;
+    wave_length_m = 13.5;
+    wave_amplitude_m = 0.0256;
+    wave_steepness = 0.37;
+    ripple_slope = 0.0446;
+    flow_speed_m_s = 0.2925;
+    foam_r = 0.88;
+    foam_g = 0.94;
+    foam_b = 0.98;
+    god_rays = 0.35;
+    underwater_clarity = 0.75;
     clarity = 0.9;
   }
 
@@ -147,13 +182,20 @@ module presets {
     foam_strength = 0.7;
     foam_band_width_m = 0.6;
     foam_persistence_s = 2.8;
-    wave_scale = 1.05;
-    choppiness = 0.45;
-    flow_speed_scale = 0.85;
+    wave_length_m = 13.5;
+    wave_amplitude_m = 0.0336;
+    wave_steepness = 0.54;
+    ripple_slope = 0.0878;
+    flow_speed_m_s = 0.3825;
+    foam_r = 0.88;
+    foam_g = 0.94;
+    foam_b = 0.98;
+    god_rays = 0.35;
+    underwater_clarity = 0.75;
     clarity = 0.76;
   }
 
-  // Open deep ocean: strong red absorption, deep marine scatter and broad swell choppiness.
+  // Open deep ocean: strong red absorption, deep marine scatter and broad swell.
   export design DeepOcean : water_preset {
     extinction_r = 0.48;
     extinction_g = 0.072;
@@ -171,13 +213,22 @@ module presets {
     foam_strength = 0.65;
     foam_band_width_m = 0.75;
     foam_persistence_s = 3.2;
-    wave_scale = 1.35;
-    choppiness = 0.65;
-    flow_speed_scale = 0.9;
+    wave_length_m = 13.5;
+    wave_amplitude_m = 0.0432;
+    wave_steepness = 0.54;
+    ripple_slope = 0.163;
+    flow_speed_m_s = 0.405;
+    foam_r = 0.88;
+    foam_g = 0.94;
+    foam_b = 0.98;
+    god_rays = 0.35;
+    underwater_clarity = 0.75;
     clarity = 0.72;
   }
 
   // Default open sea. The extinction coefficients include the reference clarity of 0.7.
+  // Scatter is the single-scattering albedo b / extinction, linear RGB at 650, 550 and 450 nm,
+  // with b = (0.0010, 0.0019, 0.0045) per metre for pure sea water (Smith & Baker 1981, Table I).
   export design OpenOcean : water_preset {
     derive = [ocean__any__any];
     extinction_r = 0.3624;
@@ -186,9 +237,9 @@ module presets {
     shore_extinction_r = 0.4681;
     shore_extinction_g = 0.2114;
     shore_extinction_b = 0.1812;
-    scatter_r = 0.06;
-    scatter_g = 0.052;
-    scatter_b = 0.03;
+    scatter_r = 0.0028;
+    scatter_g = 0.035;
+    scatter_b = 0.186;
     min_surface_alpha = 0.06;
     ggx_roughness = 0.06;
     toksvig_dist_m = 38;
@@ -199,9 +250,16 @@ module presets {
     foam_strength = 0.65;
     foam_band_width_m = 0.38;
     foam_persistence_s = 1.8;
-    wave_scale = 1;
-    choppiness = 0.35;
-    flow_speed_scale = 1;
+    wave_length_m = 13.5;
+    wave_amplitude_m = 0.032;
+    wave_steepness = 0.54;
+    ripple_slope = 0.065;
+    flow_speed_m_s = 0.45;
+    foam_r = 0.88;
+    foam_g = 0.94;
+    foam_b = 0.98;
+    god_rays = 0.35;
+    underwater_clarity = 0.75;
     clarity = 0.7;
   }
 
@@ -224,9 +282,16 @@ module presets {
     foam_strength = 0.1;
     foam_band_width_m = 0.15;
     foam_persistence_s = 0.8;
-    wave_scale = 0.3;
-    choppiness = 0.08;
-    flow_speed_scale = 0.1;
+    wave_length_m = 2;
+    wave_amplitude_m = 0.004;
+    wave_steepness = 0.037;
+    ripple_slope = 0.0045;
+    flow_speed_m_s = 0.045;
+    foam_r = 0.88;
+    foam_g = 0.94;
+    foam_b = 0.98;
+    god_rays = 0.35;
+    underwater_clarity = 0.75;
     clarity = 0.2;
   }
 
@@ -249,9 +314,16 @@ module presets {
     foam_strength = 0.8;
     foam_band_width_m = 0.3;
     foam_persistence_s = 1.5;
-    wave_scale = 0.6;
-    choppiness = 0.35;
-    flow_speed_scale = 1.1;
+    wave_length_m = 13.5;
+    wave_amplitude_m = 0.0192;
+    wave_steepness = 0.324;
+    ripple_slope = 0.039;
+    flow_speed_m_s = 0.495;
+    foam_r = 0.88;
+    foam_g = 0.94;
+    foam_b = 0.98;
+    god_rays = 0.35;
+    underwater_clarity = 0.75;
     clarity = 0.86;
   }
 }

@@ -55,6 +55,11 @@ interface PosePair {
   readonly target: THREE.Vector3;
 }
 
+/** Share of the frame a fitted box fills on its tighter axis. */
+const FRAME_FILL = 0.95;
+/** A storey is seen from at least this high, so its floor shows past the near wall. */
+const SECTION_ELEVATION = 0.8;
+const nearest = (radius: number): number => Math.max(0.15, radius * 0.6);
 const DEFAULT_AZIMUTH = Math.PI + 0.65;
 const PRESET_ANGLES: Readonly<Record<string, readonly [number, number]>> = Object.freeze({
   iso: [DEFAULT_AZIMUTH, 0.28],
@@ -67,6 +72,31 @@ const PRESET_ANGLES: Readonly<Record<string, readonly [number, number]>> = Objec
 const offset = (az: number, el: number, d: number): THREE.Vector3 => {
   const c = Math.cos(el);
   return new THREE.Vector3(Math.sin(az) * c * d, Math.sin(el) * d, Math.cos(az) * c * d);
+};
+
+/** Distance from `target` towards `arm` that keeps every corner of `box` inside the frame. */
+export const fitBoxDistance = (
+  camera: THREE.PerspectiveCamera,
+  box: THREE.Box3,
+  target: THREE.Vector3,
+  arm: THREE.Vector3,
+): number => {
+  const tanY = FRAME_FILL * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const back = arm.clone().normalize();
+  const right = new THREE.Vector3().crossVectors(camera.up, back).normalize();
+  const up = new THREE.Vector3().crossVectors(back, right);
+  const c = new THREE.Vector3();
+  let dist = 0;
+  for (let i = 0; i < 8; i += 1) {
+    c.set(
+      i & 1 ? box.max.x : box.min.x,
+      i & 2 ? box.max.y : box.min.y,
+      i & 4 ? box.max.z : box.min.z,
+    ).sub(target);
+    const wide = Math.abs(c.dot(right)) / (tanY * camera.aspect);
+    dist = Math.max(dist, c.dot(back) + Math.max(wide, Math.abs(c.dot(up)) / tanY, camera.near));
+  }
+  return dist;
 };
 
 const winListen = <K extends keyof WindowEventMap>(
@@ -107,7 +137,13 @@ class OrbitCameraController {
   private readonly fly: FlyController | null;
   private controls: OrbitControls;
   private center = new THREE.Vector3();
-  private half = new THREE.Vector3();
+  private box = new THREE.Box3();
+  private exterior: {
+    box: THREE.Box3;
+    arm: THREE.Vector3;
+    to: THREE.Vector3;
+    zoom: number;
+  } | null = null;
   private radius = 1;
   private frameDist = 0;
   private basePan = false;
@@ -186,22 +222,10 @@ class OrbitCameraController {
     const { w, h } = this.viewport();
     return this.radius * (w / h < 1 ? 2.85 : w / h >= 1.2 ? 2.15 : 2.5);
   }
-  // Nearest distance from `target` towards `arm` that keeps every box corner inside 95% of the frame.
   private fitDist(arm: THREE.Vector3, target: THREE.Vector3): number {
     if (this.worldHome) return this.worldDist();
-    const { camera, controls, center, half } = this;
-    const tanY = 0.95 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    const back = arm.clone().normalize();
-    const right = new THREE.Vector3().crossVectors(camera.up, back).normalize();
-    const up = new THREE.Vector3().crossVectors(back, right);
-    const c = new THREE.Vector3();
-    let dist = controls.minDistance;
-    for (let i = 0; i < 8; i += 1) {
-      c.set(i & 1 ? half.x : -half.x, i & 2 ? half.y : -half.y, i & 4 ? half.z : -half.z);
-      c.add(center).sub(target);
-      const wide = Math.abs(c.dot(right)) / (tanY * camera.aspect);
-      dist = Math.max(dist, c.dot(back) + Math.max(wide, Math.abs(c.dot(up)) / tanY, camera.near));
-    }
+    const { camera, controls } = this;
+    const dist = Math.max(controls.minDistance, fitBoxDistance(camera, this.box, target, arm));
     controls.maxDistance = Math.max(controls.maxDistance, dist);
     camera.far = Math.max(camera.far, dist * 2);
     camera.updateProjectionMatrix();
@@ -280,9 +304,12 @@ class OrbitCameraController {
     const { camera, controls } = this;
     const domain = opts.domain ?? 'model';
     const isWorld = domain === 'world';
+    const size = bounds.getSize(new THREE.Vector3());
     this.center = bounds.getCenter(new THREE.Vector3());
-    this.half = bounds.getSize(new THREE.Vector3()).multiplyScalar(0.5);
-    this.radius = Math.max(0.25, this.half.length());
+    // Centre and size of empty bounds are zero, where their corners are infinite.
+    this.box = new THREE.Box3().setFromCenterAndSize(this.center, size);
+    this.exterior = null;
+    this.radius = Math.max(0.25, size.length() / 2);
     this.basePan =
       opts.enablePan !== undefined ? Boolean(opts.enablePan) : domain === 'structure' || isWorld;
     controls.enablePan = this.basePan;
@@ -314,7 +341,7 @@ class OrbitCameraController {
     } else {
       this.worldHome = null;
       camera.fov = 34;
-      controls.minDistance = Math.max(0.15, this.radius * 0.6);
+      controls.minDistance = nearest(this.radius);
       controls.maxDistance = Math.max(6, this.radius * 14);
       camera.near = Math.min(0.1, Math.max(0.005, this.radius * 0.02));
       camera.far = Math.max(200, this.radius * 80);
@@ -332,6 +359,34 @@ class OrbitCameraController {
     this.setMode(opts.cameraMode || (isWorld ? 'fly' : 'orbit'));
     if (this.mode === 'fly') this.fly?.syncFromCamera();
     this.syncAutoRotate();
+  }
+  /** Frames one storey of the framed asset; `null` returns to the pose outside it. */
+  frameSection(section: THREE.Box3 | null) {
+    if (this.worldHome) return;
+    if (this.mode === 'fly') this.setMode('orbit');
+    const { camera, controls } = this;
+    const arm = camera.position.clone().sub(controls.target);
+    this.exterior ??= {
+      box: this.box,
+      arm: arm.clone(),
+      to: controls.target.clone(),
+      zoom: arm.length() / this.fitDist(arm, controls.target),
+    };
+    const outside = this.exterior;
+    this.box = section?.clone() ?? outside.box;
+    this.center = this.box.getCenter(new THREE.Vector3());
+    // A storey may sit far closer than the whole asset allows.
+    const size = this.box.getSize(new THREE.Vector3());
+    controls.minDistance = nearest(size.length() / 2);
+    const to = section ? this.center : outside.to;
+    const next = (section ? arm : outside.arm).clone().normalize();
+    if (section) {
+      const flat = Math.hypot(next.x, next.z);
+      const el = Math.max(SECTION_ELEVATION, Math.atan2(next.y, flat));
+      next.copy(offset(Math.atan2(next.x, next.z), el, 1));
+    } else this.exterior = null;
+    const dist = this.fitDist(next, to) * (section ? 1 : outside.zoom);
+    this.move(next.multiplyScalar(dist).add(to), to, true);
   }
   resize(width?: number, height?: number) {
     const { camera, controls } = this;

@@ -212,7 +212,7 @@ export const loadVerifiedTerrainArraysDescriptor = async (
   return { descriptor, byteLength: rawBytes.byteLength };
 };
 
-const fetchTranscoderAssets = async (
+export const fetchTranscoderAssets = async (
   jsUrl: string,
   wasmUrl: string,
   signal?: AbortSignal,
@@ -236,14 +236,15 @@ const fetchTranscoderAssets = async (
   };
 };
 
-const transcodeInWorker = (
+export const transcodeInWorker = (
   worker: Worker,
   id: number,
   jsText: string,
   wasmBytes: ArrayBuffer,
   ktxBytes: Uint8Array,
   target: TerrainCompressedTarget,
-  descriptor: TerrainArraysDescriptor,
+  /** What the file must hold; a caller that checked its header gives none. */
+  expected?: Pick<TerrainArraysDescriptor, 'layerCount' | 'tilePx' | 'mipLevels'>,
   signal?: AbortSignal,
 ): Promise<TerrainTranscodedLevel[]> =>
   new Promise((resolve, reject) => {
@@ -289,9 +290,13 @@ const transcodeInWorker = (
         wasmBytes: wasmBytes.slice(0),
         ktxBytes: copy.buffer,
         basisFormat: target.basisFormat,
-        expectedLayers: descriptor.layerCount,
-        expectedTilePx: descriptor.tilePx,
-        expectedMips: descriptor.mipLevels,
+        ...(expected
+          ? {
+              expectedLayers: expected.layerCount,
+              expectedTilePx: expected.tilePx,
+              expectedMips: expected.mipLevels,
+            }
+          : {}),
       },
       [copy.buffer],
     );
@@ -423,12 +428,8 @@ export const setTerrainTranscoderBaseUrl = (url: string): void => {
   if (url) sdkModuleBaseUrl = url;
 };
 
-/**
- * Loads, verifies, transcodes in bounded Web Workers, and uploads standard KTX2 terrain
- * arrays for a world through its verified `WorldDeliveryHandle` lease.
- */
-const resolveTranscoderUrls = (
-  options: LoadTerrainArraysOptions,
+export const resolveTranscoderUrls = (
+  options: Pick<LoadTerrainArraysOptions, 'transcoderJsUrl' | 'transcoderWasmUrl'>,
 ): { readonly jsUrl: string; readonly wasmUrl: string } => {
   if (options.transcoderJsUrl && options.transcoderWasmUrl) {
     return { jsUrl: options.transcoderJsUrl, wasmUrl: options.transcoderWasmUrl };
@@ -590,6 +591,10 @@ const lookupRemappedLayer = (lookup: ReadonlyMap<number, number>, sourceSlot: nu
   return mapped;
 };
 
+/**
+ * Loads, verifies, transcodes in bounded Web Workers, and uploads standard KTX2 terrain
+ * arrays for a world through its verified `WorldDeliveryHandle` lease.
+ */
 export const loadWorldTerrainArrays = async (
   options: LoadTerrainArraysOptions,
 ): Promise<LoadedTerrainArrays> => {

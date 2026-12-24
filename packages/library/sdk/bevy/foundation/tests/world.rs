@@ -10,7 +10,7 @@ use bevy::asset::{Asset, AssetApp, AssetPlugin, AssetServer, Assets, LoadState};
 use bevy::ecs::{hierarchy::ChildOf, observer::On, resource::Resource, system::*};
 use bevy::state::{state::NextState, state_scoped::DespawnOnExit};
 use bevy::{MinimalPlugins, app::*, math::*, transform::components::Transform};
-use serde_json::Value;
+use serde_json::{Value, from_str, from_value, json};
 use std::{path::Path, time::*};
 
 const M: &str = r#"{"format":"ashfox-game-assets","version":1,"assets":[{"id":"fantasy_harbor","kind":"world","meta":"worlds/fantasy_harbor.world.json","coordinateSystem":"gltf2","size":128,"chunkSize":64,"chunkCount":2,"files":[{"path":"worlds/fantasy_harbor.world.json","sha256":"abc","byteLength":200}]}]}"#;
@@ -390,5 +390,63 @@ fn real_cli_export() {
             assert_eq!(cm.bounds_max[2], j["boundsMax"][2].as_f64().unwrap());
         }
         println!("REAL_EXPORT {wid} {} {}", w.size, w.chunks.len());
+    }
+}
+
+#[test]
+fn regional_vectors_select_and_walk_alike() {
+    use ashfox_bevy_foundation::regional::*;
+    let vectors: Value = from_str(include_str!("../../../spec/regionalVectors.json")).unwrap();
+    let list = |v: &Value| v.as_array().unwrap().clone();
+    let pair = |v: &Value| from_value::<[i64; 2]>(v.clone()).unwrap();
+    let number = |v: &Value| v.as_f64().unwrap();
+    let (set, header) = (&vectors["selection"], &vectors["selection"]["header"]);
+    let start = RegionalRoots {
+        tile_blocks: number(&header["tileBlocks"]) as u32,
+        root_level: number(&header["rootLevel"]) as u32,
+        roots: &from_value::<Vec<[i32; 2]>>(header["roots"].clone()).unwrap(),
+    };
+    let node = |key: TileKey| {
+        let tiles = list(&set["tiles"]);
+        let tile = tiles.iter().find(|t| t["key"] == key.to_string())?;
+        let [children, error] = ["children", "errorTicks"].map(|k| number(&tile[k]));
+        Some((children as u8, error as u32))
+    };
+    for case in list(&set["cases"]) {
+        let reach = number(&case["reach"]) as u32;
+        let found = select_regional_tiles(start, node, pair(&case["eye"]), reach);
+        let found: Vec<_> = found.iter().map(ToString::to_string).collect();
+        assert_eq!(json!(found), case["shown"], "{}", case["name"]);
+    }
+    let (movement, actor) = (&vectors["movement"], &vectors["movement"]["actor"]);
+    for case in [list(&movement["ways"]), list(&movement["poses"])].concat() {
+        let rows: Vec<String> = from_value(case["rows"].clone()).unwrap();
+        let [ox, oz] = pair(&case["origin"]);
+        let world: Option<[i64; 4]> = case.get("world").map(|w| from_value(w.clone()).unwrap());
+        let ground = |x: i64, z: i64| {
+            if world.is_some_and(|[x0, z0, x1, z1]| x < x0 || z < z0 || x >= x1 || z >= z1) {
+                return Some(None);
+            }
+            let row = rows.get((z - oz) as usize);
+            match row.and_then(|row| row.chars().nth((x - ox) as usize)) {
+                Some(' ') => None,
+                mark => Some(mark.and_then(|m| m.to_digit(10)).map(|d| d as i32)),
+            }
+        };
+        let answer = if case.get("home").is_none() {
+            let [from, to] = ["from", "to"].map(|k| pair(&case[k]));
+            json!(find_regional_way(ground, from, to))
+        } else {
+            let home = pair(&case["home"]).map(|v| v as f64 + 0.5);
+            let legs = plan_regional_walk(ground, actor["id"].as_str().unwrap(), home);
+            let [speed, dwell] = ["blocksPerSecond", "dwellSeconds"].map(|k| number(&actor[k]));
+            let seconds = number(&case["milliseconds"]) / 1000.0;
+            let pose = legs.and_then(|legs| regional_pose_at(&legs, speed, dwell, seconds));
+            pose.map_or(Value::Null, |p| {
+                let [x, z, tick] = [p.x, p.z, p.tick].map(|v| (v * 1000.0).round() as i64);
+                json!({ "x": x, "z": z, "tick": tick, "turn": p.turn, "walking": p.walking })
+            })
+        };
+        assert_eq!(answer, case["expect"], "{}", case["name"]);
     }
 }

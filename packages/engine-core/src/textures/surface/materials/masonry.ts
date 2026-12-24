@@ -39,15 +39,10 @@ interface MasonryParams {
 
 const mortarColorFor = (colors: readonly LinearTriple[], isCobble: boolean): LinearTriple => {
   const dark = colors[0]!;
-  const mid = colors[Math.floor(colors.length / 2)]!;
-  // Stay within the masonry low-contrast value group; recess depth lives in height/normal/AO.
+  // The first ramp stop is the joint; recess depth lives in height/normal/AO.
   if (isCobble) {
     const luma = rgbLuma(dark);
     return [Math.max(dark[0], luma), Math.max(dark[1], luma), Math.max(dark[2], luma)];
-  }
-  if (getRampMeta(colors).isWarmClay) {
-    const luma = rgbLuma(mid);
-    return [luma, luma, luma];
   }
   return [dark[0], dark[1], dark[2]];
 };
@@ -70,7 +65,12 @@ const sampleCobbleTile = (
   const cellVar = vor.cellHash * 2 - 1;
   const cellWarm = vor.cellHash2 * 2 - 1;
 
-  const wEdge = Math.max(0.036, Math.min(0.075, (p.widthPx * cells) / (256 * 1.08)));
+  // A joint is at least one texel wide, up to the share a dense grid can give it.
+  const wEdge = Math.max(
+    0.036,
+    Math.min(0.2, (0.95 * cells) / size),
+    Math.min(0.075, (p.widthPx * cells) / (256 * 1.08)),
+  );
   const aa = Math.max(0.006, 1.1 * (cells / size));
   // Softly round Voronoi corners so worn cobbles read as cushions rather than sharp polygons (ref1).
   const roundEdge = vor.edge * 0.78 + Math.max(0, 1 - vor.f1 * 1.38) * 0.24;

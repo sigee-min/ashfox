@@ -48,6 +48,9 @@ import { loadWorldTerrainArrays } from './terrainArrays';
 bindTerrainArraysLoader((opts) =>
   loadWorldTerrainArrays(opts as Parameters<typeof loadWorldTerrainArrays>[0]),
 );
+import { bindKtx2Reader } from '../../core/regionalTextures';
+import { createKtx2Reader } from './ktx2Reader';
+bindKtx2Reader(createKtx2Reader);
 export * from '../../core/worldDelivery';
 export * from '../../core/worldFlora';
 export * from '../../core/worldLife';

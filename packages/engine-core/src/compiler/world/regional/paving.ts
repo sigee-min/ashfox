@@ -1,11 +1,12 @@
 /**
- * The ground cells of a zone, one per column, and their paving. A walk over a shoulder replaces
- * it; a street stays as it is. Where routes overlap, one of them decides both the paving and how
- * far across a cell lies. Crossings, bridges and walks keep their own material. A street that a
+ * The ground cells of a zone, one per column, and their paving. A walk takes the walk surface of
+ * the zone and replaces a shoulder; a street stays as it is. Where routes overlap, one of them decides both the paving and how
+ * far across a cell lies. Crossings and bridges keep their own material. A street that a
  * link adds takes the surface of the block that declares the link, else that of its other end.
  */
 import { compareText } from '@ashfox/internal-contracts';
-import type { WorldBlockIntent } from '../../../project/world/intent';
+import type { SourceSpan } from '../../../project/source/contract';
+import type { WorldBlockIntent, WorldResolvedRef } from '../../../project/world/intent';
 import { contentOf } from './lookup';
 import type { LotPlan } from './lots';
 import { acrossOf, cellKey, mixLayer, type SurfaceMix } from './surfaceMix';
@@ -30,23 +31,25 @@ const withLinks = (
   return mixes;
 };
 
+const mixOf = (input: RegionalInput, ref: WorldResolvedRef, span: SourceSpan): SurfaceMix => {
+  const { patchBlocks, layers } = contentOf(input.packs, ref, 'surface', span);
+  return { id: ref.id, patchBlocks, layers };
+};
+
 const mixesOf = (
   input: RegionalInput,
   blocks: readonly (Path | Plaza)[],
 ): Map<string, SurfaceMix> =>
   new Map(
-    blocks.flatMap((block) => {
-      if (!block.surface) return [];
-      const content = contentOf(input.packs, block.surface, 'surface', block.span);
-      const { patchBlocks, layers } = content;
-      return [[block.symbol, { id: block.surface.id, patchBlocks, layers }] as const];
-    }),
+    blocks.flatMap(({ symbol, surface, span }) =>
+      surface ? [[symbol, mixOf(input, surface, span)] as const] : [],
+    ),
   );
 
 export const groundCells = (
   input: RegionalInput,
-  paths: readonly Path[],
-  plazas: readonly Plaza[],
+  zone: WorldBlockIntent<'zone'>,
+  { paths, plazas }: { readonly paths: readonly Path[]; readonly plazas: readonly Plaza[] },
   lots: LotPlan,
 ): GroundCell[] => {
   const mixes = withLinks(mixesOf(input, [...paths, ...plazas]), [...plazas, ...paths]);
@@ -66,9 +69,14 @@ export const groundCells = (
   for (const { x, z, y, routeId } of lots.frontage.shoulders) {
     put(paved({ x, z, y, surface: 'shoulder', ...level(y) }, routeId, 1));
   }
-  for (const { x, z, y, kind, facing } of lots.walk) {
-    put({ x, z, y, surface: 'walk', shape: kind, facing });
-  }
+  // Only a zone that places structures has walks, and it states their surface.
+  const paving = lots.walk.length > 0 && mixOf(input, zone.walk_surface!, zone.span);
+  const walk = (cell: Omit<GroundCell, 'surface'>) => {
+    if (!paving) return;
+    const material = mixLayer(input.intent.seed, paving, cell.x, cell.z, 0);
+    put({ ...cell, surface: 'walk', paving: paving.id, material });
+  };
+  for (const { x, z, y, kind, facing } of lots.walk) walk({ x, z, y, shape: kind, facing });
   for (const { x, z, y, surface } of lots.frontage.publicCells) {
     const cell = { x, z, y, surface, ...level(y) };
     const own = surface === 'crossing' || surface === 'bridge';
@@ -81,5 +89,7 @@ export const groundCells = (
       for (let x = footprint.minX; x <= footprint.maxX; x += 1) cells.delete(cellKey(x, z));
     }
   }
+  // But its porch is open ground, and the walk goes on over it to the doorway.
+  for (const { x, z, y } of lots.porches) walk({ x, z, y, ...level(y) });
   return [...cells.values()].sort((a, b) => a.x - b.x || a.z - b.z);
 };

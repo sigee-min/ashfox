@@ -7,10 +7,7 @@ import {
   readSnapshot,
   type CompiledBundle,
 } from '@ashfox/asset-build';
-import {
-  DEFAULT_ASHFOX_SETTINGS,
-  type AshfoxSettingsOverride,
-} from '@ashfox/engine-core/exports/nonWorld';
+import type { AshfoxSettingsOverride } from '@ashfox/engine-core/exports/nonWorld';
 import { compileDirectoryWorkspace } from '@ashfox/engine-core/exports/world';
 import { planWorkspaceExecution } from '../../src/node/entryPlan';
 import { digest, json } from '../../src/shared/digest';
@@ -48,7 +45,7 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
   const options = {
     cacheDir: buildDir,
     sdk: ['three'] as const,
-    settings: { blocks: { tilePx: 16 as const } },
+    settings: { blocks: { maxColors: 2 } },
   };
 
   // 1. Cold build populates cache; warm build hits cache with identical bytes.
@@ -130,13 +127,13 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
     return { sourceHash: res.sourceHash, buildKey: res.buildKey };
   };
   const planA1 = planWorkspaceExecution(structSnap, fixedCache, []);
-  const planB = planWorkspaceExecution(structSnap, fixedCache, [], { blocks: { tilePx: 32 } });
-  const planA2 = planWorkspaceExecution(structSnap, fixedCache, [], { blocks: { tilePx: 128 } });
+  const planB = planWorkspaceExecution(structSnap, fixedCache, [], { blocks: { maxColors: 4 } });
+  const planA2 = planWorkspaceExecution(structSnap, fixedCache, [], { blocks: { maxColors: 6 } });
   const planBEquiv = planWorkspaceExecution(structSnap, fixedCache, [], {
-    blocks: { tilePx: 32, maxColors: DEFAULT_ASHFOX_SETTINGS.blocks.maxColors },
+    blocks: { maxColors: 4, noiseStrength: 0.25 },
   });
   const dirA = directStruct();
-  const dirB = directStruct({ blocks: { tilePx: 32 } });
+  const dirB = directStruct({ blocks: { maxColors: 4 } });
   assert.deepEqual({ sourceHash: planA1.sourceHash, buildKey: planA1.buildKey }, dirA);
   assert.deepEqual({ sourceHash: planA2.sourceHash, buildKey: planA2.buildKey }, dirA);
   assert.deepEqual({ sourceHash: planB.sourceHash, buildKey: planB.buildKey }, dirB);
@@ -147,35 +144,35 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
 
   // Workspace vs caller precedence in the planner.
   const wsSnap = makeSnap('struct-ws', 'structures', 'kiln_hall', kilnSrc, {
-    blocks: { tilePx: 32 },
+    blocks: { maxColors: 4 },
   });
   const wsPlan = planWorkspaceExecution(wsSnap, fixedCache, []);
-  const wsPlan64 = planWorkspaceExecution(wsSnap, fixedCache, [], { blocks: { tilePx: 64 } });
-  const wsPlan128 = planWorkspaceExecution(wsSnap, fixedCache, [], { blocks: { tilePx: 128 } });
-  assert.equal(wsPlan64.sourceHash, wsPlan.sourceHash);
-  assert.equal(wsPlan128.sourceHash, wsPlan.sourceHash);
-  assert.equal(new Set([wsPlan.buildKey, wsPlan64.buildKey, wsPlan128.buildKey]).size, 3);
+  const wsPlan3 = planWorkspaceExecution(wsSnap, fixedCache, [], { blocks: { maxColors: 3 } });
+  const wsPlan6 = planWorkspaceExecution(wsSnap, fixedCache, [], { blocks: { maxColors: 6 } });
+  assert.equal(wsPlan3.sourceHash, wsPlan.sourceHash);
+  assert.equal(wsPlan6.sourceHash, wsPlan.sourceHash);
+  assert.equal(new Set([wsPlan.buildKey, wsPlan3.buildKey, wsPlan6.buildKey]).size, 3);
 
-  // Full bundle output differs for tilePx=128 vs 32 while sourceHash and structure lineage stay stable.
-  const bundle128 = await compileNodeBundle(structSnap, TOOLCHAIN, undefined, {
+  // Full bundle output differs for maxColors=6 vs 4 on one shared cache while sourceHash and structure lineage stay stable.
+  const bundle6 = await compileNodeBundle(structSnap, TOOLCHAIN, undefined, {
     cacheDir: path.join(temp, 'struct-bundle-cache'),
-    settings: { blocks: { tilePx: 128 } },
+    settings: { blocks: { maxColors: 6 } },
   });
-  const bundle32 = await compileNodeBundle(structSnap, TOOLCHAIN, undefined, {
+  const bundle4 = await compileNodeBundle(structSnap, TOOLCHAIN, undefined, {
     cacheDir: path.join(temp, 'struct-bundle-cache'),
-    settings: { blocks: { tilePx: 32 } },
+    settings: { blocks: { maxColors: 4 } },
   });
-  assert.equal(bundle32.receipt.sourceHash, bundle128.receipt.sourceHash);
-  assert.notEqual(bundle32.receipt.requestKey, bundle128.receipt.requestKey);
-  assert.notEqual(bundle32.bundleHash, bundle128.bundleHash);
-  const glb128 = bundle128.artifacts.find((a) => a.path.endsWith('.glb'))!;
-  const glb32 = bundle32.artifacts.find((a) => a.path.endsWith('.glb'))!;
-  assert.notEqual(Buffer.compare(glb32.bytes, glb128.bytes), 0);
-  const lin128 = bundle128.artifacts.find((a) => a.path.endsWith('ashfox-lineage.json'))!;
-  const lin32 = bundle32.artifacts.find((a) => a.path.endsWith('ashfox-lineage.json'))!;
-  assert.ok(lin128 && lin32);
-  assert.equal(JSON.parse(Buffer.from(lin128.bytes).toString('utf8')).revision, 'structure-1');
-  assert.equal(JSON.parse(Buffer.from(lin32.bytes).toString('utf8')).revision, 'structure-1');
+  assert.equal(bundle4.receipt.sourceHash, bundle6.receipt.sourceHash);
+  assert.notEqual(bundle4.receipt.requestKey, bundle6.receipt.requestKey);
+  assert.notEqual(bundle4.bundleHash, bundle6.bundleHash);
+  const glb6 = bundle6.artifacts.find((a) => a.path.endsWith('.glb'))!;
+  const glb4 = bundle4.artifacts.find((a) => a.path.endsWith('.glb'))!;
+  assert.notEqual(Buffer.compare(glb4.bytes, glb6.bytes), 0);
+  const lin6 = bundle6.artifacts.find((a) => a.path.endsWith('ashfox-lineage.json'))!;
+  const lin4 = bundle4.artifacts.find((a) => a.path.endsWith('ashfox-lineage.json'))!;
+  assert.ok(lin6 && lin4);
+  assert.equal(JSON.parse(Buffer.from(lin6.bytes).toString('utf8')).revision, 'structure-1');
+  assert.equal(JSON.parse(Buffer.from(lin4.bytes).toString('utf8')).revision, 'structure-1');
 
   // World with visible water: direct vs planned agreement across water, blocks, and audit overrides.
   const wetSnap = makeSnap(
@@ -204,7 +201,7 @@ world wet_probe {
     undefined,
     { water: { clarity: 0.2 } },
     { water: { flowSpeed: 2 } },
-    { blocks: { tilePx: 32 } },
+    { blocks: { maxColors: 4 } },
     { audit: { maxConfettiRatio: 0 } },
   ];
   const wetKeys = wetCases.map((ov) => {

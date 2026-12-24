@@ -137,7 +137,8 @@ interface GlbWaterVertex {
   readonly fz: number;
   readonly cascX: number;
   readonly cascY: number;
-  readonly motion?: readonly [number, number, number];
+  /** Swell length (m), swell amplitude (m), steepness and ripple slope. */
+  readonly motion: readonly [number, number, number, number];
 }
 
 /** Decodes every LOD0 water vertex (world position + wave attributes) from a chunk GLB. */
@@ -168,7 +169,7 @@ export const readGlbWaterVertices = (
     for (let i = 0; i < dep.length; i += 1) {
       const { depth, marine } = unpackWaterDepth(dep[i]!);
       out.push({
-        motion: [motion[i * 3]!, motion[i * 3 + 1]!, motion[i * 3 + 2]!],
+        motion: [motion[i * 4]!, motion[i * 4 + 1]!, motion[i * 4 + 2]!, motion[i * 4 + 3]!],
         x: pos[i * 3]!,
         y: pos[i * 3 + 1]!,
         z: pos[i * 3 + 2]!,
@@ -189,46 +190,40 @@ const smoothstep = (e0: number, e1: number, x: number): number => {
   return t * t * (3 - 2 * t);
 };
 
-/** Evaluates river-chop + precomputed 3-wave Gerstner displacement matching worldWater.vert.glsl. */
+/** Evaluates river chop and the three deep water swells as worldWater.vert.glsl displaces them. */
 export const evalWaterGerstner = (
   v: GlbWaterVertex,
   timeSec = 0.73,
-  waveHeight = v.motion?.[0] ?? 1.5,
 ): readonly [number, number, number] => {
-  timeSec *= v.motion?.[2] ?? 1;
-  const chop = Math.min(3, Math.max(0.15, (v.motion?.[1] ?? 0.35) / 0.35));
+  const [length, amplitude, steepness, ripple] = v.motion;
   const casc = Math.min(1, Math.max(0, v.cascY * 20, v.cascX * 2));
-  const waveScale = smoothstep(0.05, 0.95, Math.max(v.depth, 0)) * (1 - casc) * waveHeight;
+  const damp = smoothstep(0.05, 0.95, Math.max(v.depth, 0)) * (1 - casc);
   const flowLen = Math.hypot(v.fx, v.fz);
-  const oceanW = v.marine * waveScale;
-  const riverW = (1 - v.marine) * smoothstep(0.02, 0.35, flowLen) * waveScale;
+  const riverW = (1 - v.marine) * smoothstep(0.02, 0.35, flowLen) * damp;
   let [dx, dy, dz] = [0, 0, 0];
-  if (oceanW > 0) {
-    const base = 0.032 * oceanW;
-    for (const [nx, nz, k, c, st, amp, sp] of [
-      [0.860129, 0.510077, 0.46542113, 4.591044, 0.22, base * 0.48, 1.0],
-      [0.419058, -0.907959, 0.87266463, 3.3528245, 0.18, base * 0.32, 1.15],
-      [-0.769039, 0.639201, 1.61107316, 2.467612, 0.14, base * 0.2, 1.32],
-    ] as const) {
-      const ph = k * (nx * v.x + nz * v.z - c * timeSec * sp);
-      const lateral =
-        (st / k) *
-        smoothstep(0.05, 0.95, v.depth) *
-        (1 - casc) *
-        Math.min(1, waveHeight * chop) *
-        v.marine;
-      dx += nx * lateral * Math.cos(ph);
-      dy += amp * Math.sin(ph);
-      dz += nz * lateral * Math.cos(ph);
-    }
+  for (const [nx, nz, shorter, st, amp] of [
+    [0.860129, 0.510077, 1, 0.22, 0.48],
+    [0.419058, -0.907959, 13.5 / 7.2, 0.18, 0.32],
+    [-0.769039, 0.639201, 13.5 / 3.9, 0.14, 0.2],
+  ] as const) {
+    const k = ((2 * Math.PI) / length) * shorter;
+    const ph = k * (nx * v.x + nz * v.z) - Math.sqrt(9.81 * k) * timeSec;
+    const lateral = ((st / k) * steepness * damp * v.marine) / 0.54;
+    dx += nx * lateral * Math.cos(ph);
+    dy += amp * amplitude * damp * v.marine * Math.sin(ph);
+    dz += nz * lateral * Math.cos(ph);
   }
   if (riverW > 0 && flowLen > 0.001) {
-    const [dxF, dzF] = [v.fx / flowLen, v.fz / flowLen];
-    const along = v.x * dxF + v.z * dzF;
-    const across = v.x * -dzF + v.z * dxF;
-    const ph0 = along * 2.4 - timeSec * 3.8 + across * 1.1;
-    const ph1 = along * 4.3 - timeSec * 5.2 - across * 1.7;
-    dy += (Math.sin(ph0) * 0.62 + Math.sin(ph1) * 0.38) * 0.011 * riverW * chop;
+    const [fx, fz] = [v.fx / flowLen, v.fz / flowLen];
+    for (const [along, across, share] of [
+      [2.4, 1.1, 0.62],
+      [4.3, -1.7, 0.38],
+    ] as const) {
+      const ax = fx * along - fz * across;
+      const az = fz * along + fx * across;
+      const travel = Math.sqrt(9.81 * Math.hypot(ax, az)) * timeSec;
+      dy += Math.sin(ax * v.x + az * v.z - travel) * share * (0.011 / 0.065) * ripple * riverW;
+    }
   }
   return [v.x + dx, v.y + dy, v.z + dz];
 };
@@ -243,7 +238,7 @@ export const WATER_MOTION_REFERENCE: GlbWaterVertex = {
   fz: 0.6,
   cascX: 0.08,
   cascY: 0,
-  motion: [1.4, 0.23, 0.86],
+  motion: [9, 0.23, 0.86, 0.07],
 };
 
 /**

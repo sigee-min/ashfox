@@ -387,28 +387,28 @@ module shapes {
   }
   export design block_cyan_stained_glass_pane : block {
     palette_key = cyan_stained_glass_pane;
-    form = pane; surface = glass; minecraft = "cyan_stained_glass_pane";
+    form = pane; surface = cyan_stained_glass; minecraft = "cyan_stained_glass_pane";
     tags = [shatterable, glass, glazed];
     layer = cutout;
     keys = [north, east, south, west, waterlogged];
   }
   export design block_light_blue_stained_glass_pane : block {
     palette_key = light_blue_stained_glass_pane;
-    form = pane; surface = glass; minecraft = "light_blue_stained_glass_pane";
+    form = pane; surface = light_blue_stained_glass; minecraft = "light_blue_stained_glass_pane";
     tags = [shatterable, glass, glazed];
     layer = cutout;
     keys = [north, east, south, west, waterlogged];
   }
   export design block_light_gray_stained_glass_pane : block {
     palette_key = light_gray_stained_glass_pane;
-    form = pane; surface = glass; minecraft = "light_gray_stained_glass_pane";
+    form = pane; surface = light_gray_stained_glass; minecraft = "light_gray_stained_glass_pane";
     tags = [shatterable, glass, glazed];
     layer = cutout;
     keys = [north, east, south, west, waterlogged];
   }
   export design block_yellow_stained_glass_pane : block {
     palette_key = yellow_stained_glass_pane;
-    form = pane; surface = glass; minecraft = "yellow_stained_glass_pane";
+    form = pane; surface = yellow_stained_glass; minecraft = "yellow_stained_glass_pane";
     tags = [shatterable, glass, glazed];
     layer = cutout;
     keys = [north, east, south, west, waterlogged];

@@ -6,6 +6,7 @@ import type { CardinalDir } from '../../../../../compiler/world/access';
 import type { PlacedObject } from '../../../../../compiler/world/regional';
 import type { PlacedStructure, RegionalTile } from '../../../../../compiler/world/regional';
 import { columnAt, copyRun, createColumns, turned } from './columns';
+import { FULL } from './spans';
 import { COLUMN_FLAG, NO_WATER } from './types';
 import type { Columns, Decoration, LeafInput, Placement, RegionalContext } from './types';
 
@@ -91,7 +92,8 @@ const build = (columns: Columns, tile: RegionalTile, context: RegionalContext): 
     }
     const paved = cell.paving === undefined ? undefined : skins[ids.indexOf(cell.paving)];
     columns.flags[at] = columns.flags[at]! | COLUMN_FLAG.bridge;
-    columns.cover[at] = 255;
+    columns.cover[at] = FULL;
+    columns.spans[at] = [{ low: cell.y - 2, high: cell.y, share: FULL }];
     columns.base[at] = cell.y - 2;
     columns.top[at] = cell.y;
     columns.roof[at] = paved?.[cell.material!]!.top ?? context.layers.bridge;

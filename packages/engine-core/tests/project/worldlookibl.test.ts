@@ -102,7 +102,7 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
           const fGeo = new THREE.PlaneGeometry(160, 160), fOM = new THREE.Mesh(fGeo, opaque.material), fRM = new THREE.Mesh(fGeo, sphere.material);
           fOM.position.z = fRM.position.z = -150; farO.add(fOM); farR.add(fRM); farO.fog = farR.fog = scene.fog; atmo.prepareRoot(farO); atmo.prepareRoot(farR);
           cam.position.set(0, 4, 0);
-          const sky = (tx: number, ty: number, tz: number) => { cam.lookAt(tx, ty, tz); cam.updateMatrixWorld(true); atmo.updateStill(cam); const r = readCenter(scene, cam); return [Math.max(...r) - Math.min(...r), Math.max(...r)] as const; };
+          const sky = (tx: number, ty: number, tz: number) => { cam.lookAt(tx, ty, tz); cam.updateMatrixWorld(true); atmo.updateStill(cam); renderer.toneMapping = THREE.LinearToneMapping; renderer.toneMappingExposure = 0.5; const r = readCenter(scene, cam); renderer.toneMapping = THREE.NoToneMapping; renderer.toneMappingExposure = 1; return [Math.max(...r) - Math.min(...r), Math.max(...r)] as const; };
           const env0 = scene.environment, id = mode === 'noon' ? 0 : 1;
           for (const w of [1, 1.25, 1.8, 1]) {
             const rain = w > 1 ? Math.min(1, (w - 1) / 0.8) : 0;

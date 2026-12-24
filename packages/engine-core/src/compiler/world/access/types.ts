@@ -91,6 +91,8 @@ export interface AccessRequest {
 /** Search limits: supply maxSearchRadius (blocks) or maxSearchMeters + blockMeters. */
 export interface AccessOptions {
   readonly seed: number;
+  /** Cells across every walk of the batch beyond its doorway. */
+  readonly walkWidth: number;
   readonly maxSearchRadius?: number;
   readonly maxSearchMeters?: number;
   readonly blockMeters?: number;

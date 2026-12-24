@@ -166,7 +166,7 @@ const WORKSTREAM_RULES = [
       /^packages\/library\/sdk\/spec\/voxelGi\//,
       /^packages\/library\/sdk\/shader-core\//,
       /^packages\/library\/sdk\/(three|bevy)\/.+\.(glsl|wgsl)$/,
-      /^packages\/library\/sdk\/three\/core\/(worldAtmo|worldAtmoMath|worldAtmoMaterials|worldLights|post|postGbuffer|worldWaterMount|worldWater|worldWeather|worldPointShadows|worldVehicles|cloudVolume|world|lampHaze|depthSurface|sunVisibility|voxelGi|atlasPom)/,
+      /^packages\/library\/sdk\/three\/core\/(worldAtmo|worldAtmoMath|worldAtmoMaterials|worldLights|post|postGbuffer|worldWaterMount|worldWater|worldWeather|worldPointShadows|worldVehicles|cloudVolume|worldSkyCloud|world|lampHaze|depthSurface|sunVisibility|voxelGi|atlasPom)/,
       /^packages\/library\/sdk\/three\/core\/(post|voxelGi)\//,
       /^packages\/render-core\/src\/(lookPost|viewportEnvironment|worldRender)\.ts$/,
       /^packages\/library\/sdk\/bevy\/look\//,

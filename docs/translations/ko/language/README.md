@@ -692,6 +692,7 @@ Species leaf cluster maps
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
+| `size` | `{"kind":"number","unit":"texel","min":1,"max":512,"integer":true}` | false | — | Texels per block edge. |
 | `seed` | `{"kind":"number","unit":"none","min":0,"max":2147483647,"integer":true}` | false | — | Repeatable pattern seed (procedural). |
 | `shape` | `{"kind":"enum","values":["lobed","ovate","needle","frond","lanceolate","blossom","palmate","cordate","scale","bipinnate","fan","vine"]}` | false | — | Botanical cluster silhouette. |
 | `accent` | `{"kind":"enum","values":["none","berry","snow"]}` | true | `"none"` | Optional cluster accent. |
@@ -745,6 +746,7 @@ Look
 | `grade_saturation` | `{"kind":"number","unit":"ratio","min":0,"max":2}` | true | `1` | Display chroma multiplier in [0, 2]. |
 | `grade_shadow_fade` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0` | Low-luminance chroma fade toward charcoal in [0, 1]. |
 | `grade_highlight_fade` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0` | Bright-shoulder chroma neutralization in [0, 1]. |
+| `grade_contrast` | `{"kind":"number","unit":"ratio","min":0.5,"max":2}` | true | `1` | Black- and white-preserving midtone contrast in [0.5, 2]. |
 | `block_light` | `{"kind":"color"}` | false | — | Block light. |
 | `night_emissive_gain` | `{"kind":"number","unit":"ratio","min":0}` | false | — | Night emissive gain. |
 | `anchor_stage` | `{"kind":"enum","values":["dawn","noon","golden_hour","night"]}` | false | — | Anchor stage. |
@@ -1187,7 +1189,7 @@ Seamless maps
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
 | `source` | `{"kind":"enum","values":["procedural","pbr_maps"]}` | true | `"procedural"` | Texture source: procedural recipe or project-relative PNG PBR map set. |
-| `size` | `{"kind":"number","unit":"texel","min":1,"max":512,"integer":true}` | false | — | Reference edge length. |
+| `size` | `{"kind":"number","unit":"texel","min":1,"max":512,"integer":true}` | false | — | Texels per block edge. |
 | `seed` | `{"kind":"number","unit":"none","min":0,"max":2147483647,"integer":true}` | false | — | Repeatable pattern seed (procedural). |
 | `ramp` | `{"kind":"list","of":{"kind":"color"},"maxItems":16}` | false | — | Shadow to highlight colours (procedural). |
 | `layers` | `{"kind":"list","of":{"kind":"record","schema":"texture_layer"},"maxItems":16}` | false | — | Weighted height operations (procedural). |
@@ -1563,10 +1565,17 @@ Water
 | `foam_strength` | `{"kind":"number","unit":"ratio"}` | false | — | Foam strength. |
 | `foam_band_width_m` | `{"kind":"number","unit":"ratio"}` | false | — | Foam band width m. |
 | `foam_persistence_s` | `{"kind":"number","unit":"ratio"}` | false | — | Foam persistence s. |
-| `wave_scale` | `{"kind":"number","unit":"ratio"}` | false | — | Wave scale. |
-| `choppiness` | `{"kind":"number","unit":"ratio"}` | false | — | Choppiness. |
-| `flow_speed_scale` | `{"kind":"number","unit":"ratio"}` | false | — | Flow speed scale. |
+| `wave_length_m` | `{"kind":"number","unit":"ratio","min":0.1,"max":1000}` | false | — | Length of the longest swell, metres. |
+| `wave_amplitude_m` | `{"kind":"number","unit":"ratio","min":0,"max":3}` | false | — | Height of the swells above still water, metres. |
+| `wave_steepness` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | false | — | Steepness of the swells; 1 folds their crests. |
+| `ripple_slope` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | false | — | Slope of the small ripples on the swell. |
+| `flow_speed_m_s` | `{"kind":"number","unit":"ratio","min":0,"max":10}` | false | — | Drift of the surface along the current, m/s. |
 | `clarity` | `{"kind":"number","unit":"ratio"}` | false | — | Clarity. |
+| `foam_r` | `{"kind":"number","unit":"ratio"}` | false | — | Foam colour, linear red. |
+| `foam_g` | `{"kind":"number","unit":"ratio"}` | false | — | Foam colour, linear green. |
+| `foam_b` | `{"kind":"number","unit":"ratio"}` | false | — | Foam colour, linear blue. |
+| `god_rays` | `{"kind":"number","unit":"ratio","min":0,"max":2}` | false | — | Strength of light shafts seen under water. |
+| `underwater_clarity` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | false | — | Clarity of the view under water, 0 to 1. |
 | `shore_extinction_r` | `{"kind":"number","unit":"ratio"}` | true | — | Shore extinction r. |
 | `shore_extinction_g` | `{"kind":"number","unit":"ratio"}` | true | — | Shore extinction g. |
 | `shore_extinction_b` | `{"kind":"number","unit":"ratio"}` | true | — | Shore extinction b. |

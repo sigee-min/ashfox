@@ -6,7 +6,7 @@ import {
   type DeclSchema,
 } from '@ashfox/internal-contracts';
 import { declarationSchemas } from '../program/syntax/schemas';
-import type { VfxDissolveMode, VfxTextureKind } from '../../vfx/contract';
+import type { VfxDissolveMode } from '../../vfx/contract';
 import type {
   AshfoxAssignStmt,
   AshfoxBlock,
@@ -89,9 +89,16 @@ export interface VfxDeclaration extends Pick<AshfoxNamedBlock, 'name' | 'typeRef
   readonly block: AshfoxBlock | InheritedBody;
 }
 
+/** A nested block and the file that wrote it. */
+export interface AuthoredBlock {
+  readonly stmt: AshfoxNamedBlock;
+  readonly file: string;
+}
+
 interface VfxBlockProps {
   readonly props: Map<string, AshfoxExpr>;
-  readonly blocks: Map<string, AshfoxNamedBlock>;
+  /** Oldest first: an inherited block, then the override that replaces it. */
+  readonly blocks: Map<string, readonly AuthoredBlock[]>;
 }
 
 const failVfxChild = (stmt: AshfoxStatement, childKinds: readonly string[], file: string) =>
@@ -122,25 +129,17 @@ const readBody = (
           fields: Object.assign({}, ...tables.map((k) => schemas[k].fields)),
         };
   const assignments: AshfoxAssignStmt[] = [];
-  const blocks = new Map<string, AshfoxNamedBlock>();
+  const blocks = new Map<string, readonly AuthoredBlock[]>();
   SourceFailureError.readStatements(block.statements, (stmt) => {
     if (stmt.kind === 'assign') assignments.push(stmt);
     else if (stmt.kind !== 'named-block' || !childKinds.includes(stmt.blockKind)) {
       failVfxChild(stmt, childKinds, file);
     } else if (blocks.has(stmt.blockKind)) failVfx(file, stmt.span, 'unique block', stmt.blockKind);
-    else blocks.set(stmt.blockKind, stmt);
+    else blocks.set(stmt.blockKind, [{ stmt, file }]);
   });
   return { props: readVfxAssignments(assignments, file, schema), blocks };
 };
 
-const TEXTURE_KINDS: readonly VfxTextureKind[] = [
-  'slash_streak',
-  'radial_flare',
-  'starburst',
-  'ring_wave',
-  'magic_circle',
-  'stylized_smoke',
-];
 const DISSOLVE_MODES: readonly VfxDissolveMode[] = [
   'voronoi',
   'simplex',
@@ -148,17 +147,8 @@ const DISSOLVE_MODES: readonly VfxDissolveMode[] = [
   'radial_noise',
 ];
 
-export const readTextureKind = (stmt: AshfoxNamedBlock, file: string) =>
-  assertClosedChoice(stmt.name ?? '', TEXTURE_KINDS, file, stmt.span, 'texture kind', failVfx);
-
 export const readDissolveMode = (stmt: AshfoxNamedBlock, file: string) =>
   assertClosedChoice(stmt.name ?? '', DISSOLVE_MODES, file, stmt.span, 'dissolve mode', failVfx);
-
-const validateReplacedChild = (stmt: AshfoxNamedBlock, kind: VfxKind, file: string): void => {
-  if (kind === 'texture') readTextureKind(stmt, file);
-  if (kind === 'dissolve') readDissolveMode(stmt, file);
-  readBody(stmt.block, file, [kind], []);
-};
 
 /** Apply intentional replacements only after both bodies pass the same closed reader. */
 export const readVfxBlock = (
@@ -171,12 +161,16 @@ export const readVfxBlock = (
   const base = readBody(block.base, block.ownerPath, tables, childKinds);
   const override = readBody(block.override, file, tables, childKinds);
   for (const kind of childKinds) {
-    const original = base.blocks.get(kind);
     const replacement = override.blocks.get(kind);
     if (!replacement) continue;
-    // A replaced child will never reach its value reader. Check its syntax here.
-    if (original) validateReplacedChild(original, kind, block.ownerPath);
-    base.blocks.set(kind, replacement);
+    const original = base.blocks.get(kind) ?? [];
+    // A replaced child never reaches its value reader. Check its syntax here.
+    // The element reader lowers replaced textures, whose keys depend on the pack record.
+    for (const { stmt, file: owner } of kind === 'texture' ? [] : original) {
+      if (kind === 'dissolve') readDissolveMode(stmt, owner);
+      readBody(stmt.block, owner, [kind], []);
+    }
+    base.blocks.set(kind, [...original, ...replacement]);
   }
   for (const [key, value] of override.props) base.props.set(key, value);
   return base;

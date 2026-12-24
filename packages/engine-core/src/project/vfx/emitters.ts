@@ -362,8 +362,8 @@ export const readVfxEmitter = (
     failVfx(file, stmt.span, 'emitter type voxel_burst', stmt.typeRef ?? '', ['voxel_burst']);
   }
   const { props, blocks } = readVfxBlock(stmt.block, file, ['emitter'], ['ground', 'vortex']);
-  const ground = blocks.get('ground');
-  const vortex = blocks.get('vortex');
+  const ground = blocks.get('ground')?.at(-1)?.stmt;
+  const vortex = blocks.get('vortex')?.at(-1)?.stmt;
   const [startTime, endTime] = props.has('time')
     ? asRange(props.get('time')!, file, env)
     : [0, 0.5];

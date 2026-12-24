@@ -3,6 +3,7 @@ import { POST_MATERIAL_DEFAULTS } from '../../spec/post';
 import { TERRAIN_ATLAS_VERSION } from '../../spec/surface';
 import { WETNESS_TUNING } from '../../spec/wetness';
 import { threeAdapter, withRenderState } from './adapter';
+import { getArraySurface, type ArraySurface } from './arraySurface';
 import type { AshfoxEntityWetExposureRef } from './worldWetExposure';
 import { isWorldWaterMesh } from './worldWaterMount';
 import { makeRemapGlslHelper, type ExternalTerrainArraysBinding } from './worldWaterPom';
@@ -91,12 +92,14 @@ const isGridAtlas = (meta: TerrainArrayMeta | undefined): meta is GridAtlasMeta 
     isPositiveFinite(meta.layerCount),
   );
 
-/** Layer mode: 0 = none, 1 = ashfoxAtlasLayer, 2 = scatter grid, 3 = uv1.y * 255. */
+/** Layer mode: 0 = none, 1 = ashfoxAtlasLayer, 2 = scatter grid, 3 = uv1.y * 255, 4 = ashfoxLayer. */
 const resolveLayerMode = (
   geometry: THREE.BufferGeometry,
   meta: TerrainArrayMeta | undefined,
+  surface: ArraySurface | undefined,
   isWater: boolean,
 ): number => {
+  if (surface) return surface.ground ? 3 : 4;
   if (isWater || !meta) return 0;
   if (geometry.getAttribute('ashfoxAtlasLayer')) return 1;
   if (isGridAtlas(meta) && meta.scatter) return 2;
@@ -141,6 +144,7 @@ const isArrayTex = (tex: THREE.Texture | null | undefined): tex is THREE.DataArr
   Boolean(tex && (tex as THREE.DataArrayTexture).isDataArrayTexture);
 
 interface ResolvedTerrainSources {
+  readonly surface: ArraySurface | undefined;
   readonly gridAtlas: GridAtlasMeta | null;
   readonly ormhTex: THREE.Texture | null;
   readonly basinNorm: THREE.Texture | null;
@@ -182,6 +186,24 @@ const resolveTerrainSources = (
   ud: MaterialUserData,
   isWater: boolean,
 ): ResolvedTerrainSources => {
+  const surface = !isWater && std ? getArraySurface(std) : undefined;
+  if (surface) {
+    return {
+      surface,
+      gridAtlas: null,
+      ormhTex: surface.mr,
+      basinNorm: surface.normal,
+      emissiveTex: null,
+      emissiveGrid: null,
+      arrOrmh: true,
+      arrNorm: true,
+      arrEmissive: false,
+      remapOrmh: false,
+      remapNorm: false,
+      remapEmissive: false,
+      remapTable: null,
+    };
+  }
   const meta = ud.ashfoxTerrainArray;
   const hasPackedAtlas = Boolean(meta);
   const gridAtlas = !isWater && isGridAtlas(meta) ? meta : null;
@@ -214,6 +236,7 @@ const resolveTerrainSources = (
   const arrNorm = isArrayTex(basinNorm);
   const arrEmissive = isArrayTex(emissiveTex);
   return {
+    surface: undefined,
     gridAtlas,
     ormhTex,
     basinNorm,
@@ -338,6 +361,7 @@ const LAYER_MODE_DEFINE: Record<number, string> = {
   1: 'ASHFOX_GBUF_ATLAS_LAYER',
   2: 'ASHFOX_GBUF_SCATTER',
   3: 'ASHFOX_GBUF_UV1_LAYER',
+  4: 'ASHFOX_GBUF_ARRAY_LAYER',
 };
 
 const buildProxyDefines = (
@@ -352,6 +376,7 @@ const buildProxyDefines = (
   if (wetMode === 2) defines.ASHFOX_GBUF_WET_EXP = 1;
   const layerDefine = LAYER_MODE_DEFINE[layerMode];
   if (layerDefine) defines[layerDefine] = 1;
+  if (sources.surface) defines.ASHFOX_GBUF_SURFACE = sources.surface.layers.length;
   if (sources.arrOrmh) defines.ASHFOX_GBUF_ARR_ORMH = 1;
   if (sources.arrNorm) defines.ASHFOX_GBUF_ARR_NORM = 1;
   if (sources.arrEmissive) defines.ASHFOX_GBUF_ARR_EMISSIVE = 1;
@@ -366,7 +391,7 @@ const syncTerrainAtlasUniforms = (
   std: THREE.MeshStandardMaterial | undefined,
   sources: ResolvedTerrainSources,
 ): void => {
-  const { gridAtlas, ormhTex, basinNorm } = sources;
+  const { surface, gridAtlas, ormhTex, basinNorm } = sources;
   const uvScale = gridAtlas
     ? typeof gridAtlas.uvScale === 'number' && Number.isFinite(gridAtlas.uvScale)
       ? gridAtlas.uvScale
@@ -378,7 +403,7 @@ const syncTerrainAtlasUniforms = (
     gridAtlas ? gridAtlas.tilePx : 0,
     gridAtlas ? gridAtlas.layerCount : 0,
   );
-  u.uAtlasUvScale!.value = uvScale;
+  u.uAtlasUvScale!.value = surface?.uvScale ?? uvScale;
   (u.uAtlasFlipY!.value as THREE.Vector2).set(basinNorm?.flipY ? 1 : 0, ormhTex?.flipY ? 1 : 0);
 };
 
@@ -396,7 +421,7 @@ const syncProxyWetness = (
   layerWet: { readonly tex: THREE.DataTexture; readonly active: number },
   fallbackTex: THREE.DataTexture,
 ): void => {
-  const hasPackedAtlas = Boolean(ud.ashfoxTerrainArray);
+  const hasPackedAtlas = Boolean(ud.ashfoxTerrainArray || getArraySurface(src));
   const rough = std ? std.roughness : readUniformFloat(src, 'roughness', 0.85);
   // glTF packed terrain sets metallicFactor=1 as a multiplier for orm.b (0 on dielectrics).
   const metal = hasPackedAtlas ? 0 : std ? std.metalness : readUniformFloat(src, 'metalness', 0);
@@ -445,16 +470,16 @@ const syncProxyNormals = (
   resetMotion: boolean,
   fallbackTex: THREE.DataTexture,
 ): void => {
-  const waveHeight = Math.max(0, readUniformFloat(src, 'uWaveHeight', 0));
-  const chop = Math.max(0.25, Math.min(2.5, readUniformFloat(src, 'uChoppiness', 0.35) / 0.35));
-  const rippleGain = isWater ? Math.min(0.45, Math.max(0.08, waveHeight * chop * 0.42)) : 0;
+  const waveAmplitude = Math.max(0, readUniformFloat(src, 'uWaveAmplitude', 0));
+  const ripple = Math.max(0, readUniformFloat(src, 'uRippleSlope', 0));
+  const rippleGain = isWater ? Math.min(0.45, Math.max(0.08, ripple * (0.42 / 0.065))) : 0;
   (u.uRippleParams!.value as THREE.Vector3).set(rippleGain, 0, 0);
   const matWaveTime = readUniformFloat(src, 'uTime', waveTime);
-  u.uWaveHeight!.value = waveHeight;
+  u.uWaveAmplitude!.value = waveAmplitude;
   u.uWaveTime!.value = matWaveTime;
   u.uWavePrevTime!.value = resetMotion ? matWaveTime : prevWaveTime;
   u.uRippleTime!.value = isWater
-    ? matWaveTime * Math.max(0, readUniformFloat(src, 'uFlowSpeed', 1))
+    ? matWaveTime * Math.max(0, readUniformFloat(src, 'uMotionSpeed', 1))
     : readUniformFloat(src, 'uAshfoxRippleTime', rippleTime);
   u.uHasBasinNormal!.value = basinNorm ? 1 : 0;
   setTexUniform(u, 'uHasNormalMap', 'uNormalMap', basinNorm, fallbackTex);
@@ -628,6 +653,13 @@ export class PostGbufferPass {
       toneMapped: false,
       uniforms: {
         ...(hasRemap ? { uLayerRemap: { value: sources.remapTable! } } : {}),
+        ...(sources.surface
+          ? {
+              uSurfaceBase: { value: sources.surface.base },
+              uSurfaceEmission: { value: sources.surface.emission },
+              uSurfaceGlowFrom: { value: sources.surface.glowFrom },
+            }
+          : {}),
         uRoughness: { value: POST_MATERIAL_DEFAULTS.roughness },
         uMetalness: { value: 0 },
         uPuddleCoverage: { value: POST_MATERIAL_DEFAULTS.puddleCoverage },
@@ -673,7 +705,7 @@ export class PostGbufferPass {
         uWindTime: { value: 0 },
         uWindPrevTime: { value: 0 },
         uWindAmp: { value: 0 },
-        uWaveHeight: { value: 0 },
+        uWaveAmplitude: { value: 0 },
         uWaveTime: { value: 0 },
         uWavePrevTime: { value: 0 },
         uIsWater: { value: isWater ? 1 : 0 },
@@ -714,9 +746,11 @@ export class PostGbufferPass {
     const u = proxy.uniforms as Record<string, PostUniformValue>;
     const std = src instanceof THREE.MeshStandardMaterial ? src : undefined;
     const ud = src.userData as MaterialUserData;
-    const meta = ud.ashfoxTerrainArray;
+    const { ormhTex, basinNorm, surface } = sources;
+    const meta = surface
+      ? { layers: surface.layers, hasBasinPotential: surface.ground }
+      : ud.ashfoxTerrainArray;
     const hasPackedAtlas = Boolean(meta);
-    const { ormhTex, basinNorm } = sources;
     const layerWet =
       !isWater && hasPackedAtlas
         ? this.getLayerWetTex(src, meta)
@@ -825,7 +859,7 @@ export class PostGbufferPass {
     const std = srcMat instanceof THREE.MeshStandardMaterial ? srcMat : undefined;
     const ud = srcMat.userData as MaterialUserData;
     const sources = resolveTerrainSources(obj, std, ud, isWater);
-    const layerMode = resolveLayerMode(geometry, ud.ashfoxTerrainArray, isWater);
+    const layerMode = resolveLayerMode(geometry, ud.ashfoxTerrainArray, sources.surface, isWater);
     const proxy = this.getOrCreateProxy(srcMat, isWater, lampColor, wetMode, layerMode, sources);
     this.syncProxy(
       proxy,

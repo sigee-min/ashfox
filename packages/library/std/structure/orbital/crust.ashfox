@@ -1,21 +1,21 @@
 ashfox 1
 module crust {
   export design regolith_ink : surface_texture {
-    contrast = 1; size = 128px; seed = 905; relief = 0.03; metallic = 0.05;
+    contrast = 1; size = 32px; seed = 905; relief = 0.03; metallic = 0.05;
     ramp = [#602942, #ab5146, #e79262];
-    layers = [{ kernel = cracks; scale = 8; amount = 0.28; }, { kernel = fbm; scale = 19; amount = 0.72; }];
+    layers = [{ kernel = cracks; scale = 8; amount = 0.28; }];
     roughness = { base = 0.86; from_height = -0.12; };
   }
   export design ceramic_ink : surface_texture {
-    contrast = 1; size = 128px; seed = 906; relief = 0.01; metallic = 0.24;
+    contrast = 1; size = 32px; seed = 906; relief = 0.01; metallic = 0.24;
     ramp = [#728798, #bbcdd5, #eef2de];
-    layers = [{ kernel = tiles; scale = 3; width = 2px; amount = 0.8; }];
+    layers = [{ kernel = tiles; scale = 4; width = 1px; amount = 0.8; }];
     roughness = { base = 0.46; from_height = -0.1; };
   }
   export design indigo_ink : surface_texture {
-    contrast = 1; size = 128px; seed = 907; metallic = 0.42;
+    contrast = 1; size = 32px; seed = 907; metallic = 0.42;
     ramp = [#131734, #27304b, #47607c];
-    layers = [{ kernel = stripes; width = 3px; amount = 0.6; }];
+    layers = [{ kernel = stripes; width = 2px; scale = 8; amount = 0.6; }];
     roughness = { base = 0.58; from_height = -0.08; };
   }
   export design pearl_surface : surface {

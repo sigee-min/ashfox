@@ -34,7 +34,6 @@ import type {
   RegionalDesign,
   RegionalScene,
 } from '../../../../../../../library/sdk/spec/regionalIndex';
-import { WORLD_WATER_DEFAULT_SETTINGS } from '../../../../../../../library/sdk/spec/water';
 import { resolveDesigns } from './designs';
 
 /** Where the sources are read from: the records of all the world reaches and of the std world. */
@@ -66,9 +65,7 @@ const waterOf = (input: RegionalInput, plan: RegionalPlan, sources: RegionalSour
   const { water } = resolveWorldWaterModule(input.intent.sourcePath, sources.read, sources.scope);
   const kind = plan.terrain.seaLevelMeters > 0 ? ('ocean' as const) : ('river' as const);
   const preset = water.rules.get(`${kind}__any__any`)!;
-  const { godRayStrength, underwaterClarity } = WORLD_WATER_DEFAULT_SETTINGS;
-  const look = { id: 'water', kind, ...water.presets[preset]! };
-  return [{ ...look, godRayStrength, underwaterClarity }];
+  return [{ id: 'water', kind, ...water.presets[preset]! }];
 };
 
 const soundscapeOf = (input: RegionalInput, plan: RegionalPlan, sources: RegionalSources) => {

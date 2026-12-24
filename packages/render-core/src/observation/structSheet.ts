@@ -2,7 +2,7 @@ import { encodeBase64Bytes } from '@ashfox/internal-contracts';
 import * as THREE from 'three';
 
 import { collectStructureCutBands } from '@ashfox/engine-core';
-import { applyEyeLevelCamera, frameBoxAtAngles } from '../cameraPresets';
+import { applyEyeLevelCamera } from '../cameraPresets';
 import { createCaptureSurface, disposeCaptureSurface, resetCaptureView } from '../captureSurface';
 import {
   buildStructureScene,
@@ -13,6 +13,7 @@ import {
   type StructureSceneBuildOptions,
   type StructureSceneHandle,
 } from '../glbStruct';
+import { computeSectionBounds } from '../viewer/sectionBounds';
 import { createStudioEnvironment } from '../viewportEnvironment';
 import type { StudioView } from './contract';
 import { GifFrameRecorder } from '../capture/gifRecorder';
@@ -20,8 +21,9 @@ import { planReplayFrames } from '../capture/replayTiming';
 import { createCanvas2d, drawSheetDividers, drawTileLabel, fillBackground } from './modelRender';
 import {
   createInteriorCameraResolver,
+  CUTAWAY_ELEVATION,
   detectFrontAzimuth,
-  frameHeroAngles,
+  frameAngles,
   planInteriorTiles,
   resolveSingleAngles,
   tileSpecs,
@@ -46,13 +48,58 @@ const sameSceneOptions = (a: StructureSceneBuildOptions, b: StructureSceneBuildO
   a.bakedCutawayY === b.bakedCutawayY &&
   a.clipY === b.clipY &&
   (a.twilight ?? false) === (b.twilight ?? false) &&
-  (a.interiorFill ?? false) === (b.interiorFill ?? false) &&
   a.dioramaBase === b.dioramaBase;
 
-const buildSheetPlan = (
+/** The storey under a cut: from its floor slab up to the cut plane. */
+const storeyBounds = (
   payload: StructureObservationPayload,
-  v: StudioView,
-): { cols: number; rows: number; tiles: readonly SheetTileConfig[]; sheetBg?: string } => {
+  root: THREE.Object3D,
+  cutY: number,
+): THREE.Box3 => {
+  const floorY = Math.max(0, ...payload.floors.map((f) => f.y).filter((y) => y < cutY));
+  return computeSectionBounds(root, floorY, cutY);
+};
+
+interface SheetPlan {
+  readonly cols: number;
+  readonly rows: number;
+  readonly tiles: readonly SheetTileConfig[];
+  readonly sheetBg?: string;
+}
+
+const cutawaySheet = (payload: StructureObservationPayload, v: StudioView): SheetPlan => {
+  const slices: readonly StructureObservationSlice[] =
+    payload.cutSlices && payload.cutSlices.length > 0
+      ? payload.cutSlices
+      : collectStructureCutBands(payload.floors, payload.size[1]);
+  const tiles: SheetTileConfig[] = slices.map((s) => ({
+    label: s.label,
+    ...(s.glb !== undefined
+      ? {
+          glb: s.glb,
+          ...(s.bakedCutawayY !== undefined ? { bakedCutawayY: s.bakedCutawayY } : {}),
+        }
+      : {}),
+    clipY: s.cutY,
+    positionCamera: (_b, cam, root) =>
+      frameAngles(cam, storeyBounds(payload, root, s.cutY), 35, CUTAWAY_ELEVATION, v.zoom),
+  }));
+  if (tiles.length === 3) {
+    tiles.push({
+      label: 'ISOMETRIC OVERVIEW',
+      dioramaBase: false,
+      positionCamera: (b, cam) => frameAngles(cam, b, -135, 24, v.zoom),
+    });
+  }
+  return {
+    cols: 2,
+    rows: Math.max(1, Math.ceil(tiles.length / 2)),
+    tiles,
+    sheetBg: v.background === 'environment' ? '#131924' : v.background,
+  };
+};
+
+const buildSheetPlan = (payload: StructureObservationPayload, v: StudioView): SheetPlan => {
   if (v.sheet === 'exterior' || v.sheet === 'turnaround') {
     const isExt = v.sheet === 'exterior';
     return {
@@ -62,47 +109,17 @@ const buildSheetPlan = (
         label: spec.label,
         twilight: spec.twilight,
         positionCamera: (bounds, cam) =>
-          frameHeroAngles(cam, bounds, spec.azimuth, spec.elevation, v.zoom),
+          frameAngles(cam, bounds, spec.azimuth, spec.elevation, v.zoom),
       })),
     };
   }
-  if (v.sheet === 'cutaway') {
-    const slices: readonly StructureObservationSlice[] =
-      payload.cutSlices && payload.cutSlices.length > 0
-        ? payload.cutSlices
-        : collectStructureCutBands(payload.floors, payload.size[1]);
-    const tiles: SheetTileConfig[] = slices.map((s) => ({
-      label: s.label,
-      ...(s.glb !== undefined
-        ? {
-            glb: s.glb,
-            ...(s.bakedCutawayY !== undefined ? { bakedCutawayY: s.bakedCutawayY } : {}),
-          }
-        : {}),
-      clipY: s.cutY,
-      positionCamera: (b, cam) => frameBoxAtAngles(cam, b, 35, 58, v.zoom * 1.18, cam.fov, 1.04),
-    }));
-    if (tiles.length === 3) {
-      tiles.push({
-        label: 'ISOMETRIC OVERVIEW',
-        dioramaBase: false,
-        positionCamera: (b, cam) =>
-          frameBoxAtAngles(cam, b, -135, 24, v.zoom * 1.12, cam.fov, 1.03),
-      });
-    }
-    return {
-      cols: 2,
-      rows: Math.max(1, Math.ceil(tiles.length / 2)),
-      tiles,
-      sheetBg: v.background === 'environment' ? '#131924' : v.background,
-    };
-  }
+  if (v.sheet === 'cutaway') return cutawaySheet(payload, v);
   if (v.sheet === 'interior') {
     const fov = v.resolvedCamera?.fov ?? 65;
     let resolveCamera: ReturnType<typeof createInteriorCameraResolver> | undefined;
     const tiles: SheetTileConfig[] = planInteriorTiles(payload).map((tile) => ({
       label: tile.label,
-      interiorFill: true,
+      dioramaBase: false,
       positionCamera: (_b, camera, root) => {
         resolveCamera ??= createInteriorCameraResolver(root, payload);
         const { eye, lookAt } = resolveCamera(tile);
@@ -122,7 +139,10 @@ const buildSheetPlan = (
         label: '',
         clipY: v.cutaway,
         ...(el < 0 ? { dioramaBase: false } : {}),
-        positionCamera: (b, cam) => frameHeroAngles(cam, b, az, el, v.zoom),
+        positionCamera: (b, cam, root) => {
+          const box = v.cutaway === undefined ? b : storeyBounds(payload, root, v.cutaway);
+          return frameAngles(cam, box, az, el, v.zoom);
+        },
       },
     ],
   };
@@ -143,7 +163,7 @@ export const captureStructureObservation = async (
     width: tileW,
     height: tileH,
     cameraMode: 'perspective',
-    studio: v.studio,
+    studio: { ...v.studio, enclosed: true },
     forward: 'north',
   });
   const tileCanvas = createCanvas2d(tileW, tileH);
@@ -174,7 +194,7 @@ export const captureStructureObservation = async (
           surface.renderer,
           surface.scene,
           surface.camera,
-          { ...v.studio, look: v.twilight },
+          { ...v.studio, look: v.twilight, enclosed: true },
         );
       }
       surface.scene.add(hit.handle.root);
@@ -214,7 +234,7 @@ export const captureStructureGif = async (
     width: v.width,
     height: v.height,
     cameraMode: 'perspective',
-    studio: v.studio,
+    studio: { ...v.studio, enclosed: true },
     forward: 'north',
   });
   const output = createCanvas2d(v.width, v.height);
@@ -236,11 +256,13 @@ export const captureStructureGif = async (
     const [baseAz, el] = resolveSingleAngles(payload, v);
     const bg = v.background === 'environment' ? 'transparent' : v.background;
     const recorder = new GifFrameRecorder({ width: v.width, height: v.height });
+    const subject =
+      v.cutaway === undefined ? handle.bounds : storeyBounds(payload, handle.root, v.cutaway);
     for (let i = 0; i < plan.frames; i += 1) {
       if (clipPlane) clipPlane.constant = 1 + (payload.size[1] * (i + 1)) / plan.frames;
-      const target = frameHeroAngles(
+      const target = frameAngles(
         surface.camera,
-        handle.bounds,
+        subject,
         baseAz + (360 * i) / plan.frames,
         el,
         v.zoom,

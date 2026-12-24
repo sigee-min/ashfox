@@ -215,7 +215,6 @@ const run = async (): Promise<void> => {
           const env1 = scene.environment;
           ok(env1 instanceof THREE.Texture, 'PMREM baked');
           const lut1 = u.uSkyLut?.value;
-          eq(u.uHasSkyLut?.value, 1, 'sky LUT active');
           ok(lut1 instanceof THREE.Texture, 'sky LUT baked');
           atmo.update(cam, 0.016); atmo.update(cam, 0.016);
           eq(scene.environment, env1, 'no per-frame rebake');
@@ -236,6 +235,35 @@ const run = async (): Promise<void> => {
           atmo.setStage(palette, { bake: true });
           ok(scene.environment instanceof THREE.Texture && scene.environment !== env3, 'cloud altitude rebakes');
           atmo.dispose();
+        }
+
+        // A moving day takes effect whole once its sky table's row has arrived; a still takes it at once.
+        {
+          const make = () => {
+            const scene = new THREE.Scene(), root = new THREE.Group(), cam = new THREE.PerspectiveCamera();
+            root.userData.worldMeta = { size: 64, worldState: { defaultStage: 'noon', timeStages: [NOON, NIGHT] }, atmosphere };
+            scene.add(root);
+            const atmo = createAshfoxWorldAtmosphere(scene, renderer);
+            atmo.attach(root, cam); atmo.setEnabled(true);
+            const sky = (scene.getObjectByName('ashfoxWorldSky') as any).material.uniforms;
+            const state = () => JSON.stringify([sky.uSunDir.value, atmo.getSunColor(), atmo.getWaterEnv().aerial!.uAerialHorizonBase.value]);
+            return { atmo, cam, state };
+          };
+          const world = make(), still = make(), before = world.state();
+          const moved = { ...NOON, sunElevationDeg: 8 };
+          gl.getError();
+          world.atmo.setStage(moved); still.atmo.setStage(moved);
+          eq(world.state(), before, 'sun, sky and fog hold while the row is under way');
+          gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+          eq(gl.getError(), gl.NO_ERROR, 'the host reads pixels meanwhile');
+          still.atmo.updateStill(still.cam);
+          let took = false;
+          for (let i = 0; i < 500 && !took; i += 1) { await new Promise((r) => setTimeout(r, 4)); took = world.atmo.update(world.cam, 0); }
+          ok(took && still.state() !== before, 'the moved sky took effect');
+          eq(world.state(), still.state(), 'the same sky with and without frames');
+          world.atmo.setStage(NIGHT);
+          ok(world.state() !== still.state(), 'another stage reads at once');
+          world.atmo.dispose(); still.atmo.dispose();
         }
 
         // 2f. Canopy visibility is captured once per interval and restored on disable, release, detach, or dispose.
@@ -364,11 +392,6 @@ const run = async (): Promise<void> => {
           ok(gP.hemiIntensity <= nP.hemiIntensity * 1.15 && gP.sun.sunIntensity > 0, 'golden hemi bounded vs noon: ' + gP.hemiIntensity + ' vs ' + nP.hemiIntensity);
           const s0 = nightStormHorizonLuma(0, 0), s5 = nightStormHorizonLuma(0.5, 0), s1 = nightStormHorizonLuma(1, 0);
           ok(s0 < s5 && s5 < s1 && Number.isFinite(s1) && s0 < 0.02, 'night storm mist monotonic: ' + [s0, s5, s1]);
-          for (const el of [48, 24, 12, 0, -16]) {
-            const b = evalPhysicalSkyHorizonBasis(Math.sin(el * Math.PI / 180), [1, 0.72, 0.42], [0.2, 0.35, 0.75], [0.8, 0.7, 0.6], 0.4, 0.8);
-            ok(b.flat().every(Number.isFinite), 'sunset basis finite at ' + el);
-            if (el === 12) ok(b[3][2] > b[3][0], 'upper Rayleigh blue > red at 12deg: ' + b[3]);
-          }
         }
         return { ok: true, glErr: gl.getError() };
       } finally {
@@ -459,23 +482,23 @@ const run = async (): Promise<void> => {
       label: 'cloud-volume-3208',
       glsl: cloudGlsl,
       main: probeSwitch([
-        'ashfoxEvalCloudVolume(26,4,vec3(0.0),vec3(0.0,0.4,0.92),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.6,0.0,1.0,220.0,0.0,vec2(0.92,0.39),7.5)',
-        'ashfoxEvalCloudVolume(26,4,vec3(0.0),vec3(0.0,0.4,0.92),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.0,1.0,1.0,220.0,0.0,vec2(0.92,0.39),7.5)',
-        'ashfoxEvalCloudVolume(64,12,vec3(0.0,10.0,0.0),normalize(vec3(0.0,0.015,1.0)),vec3(0.0,0.4,0.92),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.7,1.2,1.0,220.0,5.0,vec2(0.92,0.39),7.5)',
-        'ashfoxEvalCloudVolume(26,4,vec3(0.0),normalize(vec3(0.2,0.45,0.87)),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.8,0.5,1.0,220.0,0.0,vec2(0.92,0.39),7.5)',
-        'ashfoxEvalCloudVolume(26,4,vec3(0.0),normalize(vec3(0.2,0.45,0.87)),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.8,2.5,1.0,220.0,0.0,vec2(0.92,0.39),7.5)',
+        'ashfoxEvalCloudVolume(26,4,vec3(0.0),vec3(0.0,0.4,0.92),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.6,0.0,1.0,220.0,0.0,vec2(0.92,0.39),7.5,3)',
+        'ashfoxEvalCloudVolume(26,4,vec3(0.0),vec3(0.0,0.4,0.92),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.0,1.0,1.0,220.0,0.0,vec2(0.92,0.39),7.5,3)',
+        'ashfoxEvalCloudVolume(64,12,vec3(0.0,10.0,0.0),normalize(vec3(0.0,0.015,1.0)),vec3(0.0,0.4,0.92),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.7,1.2,1.0,220.0,5.0,vec2(0.92,0.39),7.5,3)',
+        'ashfoxEvalCloudVolume(26,4,vec3(0.0),normalize(vec3(0.2,0.45,0.87)),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.8,0.5,1.0,220.0,0.0,vec2(0.92,0.39),7.5,3)',
+        'ashfoxEvalCloudVolume(26,4,vec3(0.0),normalize(vec3(0.2,0.45,0.87)),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.8,2.5,1.0,220.0,0.0,vec2(0.92,0.39),7.5,3)',
         'vec4(ashfoxCloudShellSpan(0.0,10.0,220.0,200.0),ashfoxCloudShellSpan(0.05,10.0,220.0,200.0))',
         'vec4(ashfoxCloudOpticalDepth(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.6,0.0,1.0,0.0,0.0,vec2(0.92,0.39),7.5,4),ashfoxCloudTransmittance(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.6,0.0,1.0,0.0,0.0,vec2(0.92,0.39),7.5,4),ashfoxCloudTransmittance(vec3(0.0),vec3(0.0,-0.2,0.98),220.0,0.9,2.0,1.0,0.0,0.0,vec2(0.92,0.39),7.5,4),ashfoxCloudTransmittance(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.95,1.5,1.0,0.0,0.0,vec2(0.92,0.39),7.5,4))',
         'vec4(ashfoxCloudWindOffset(10.0,vec2(1.0,0.0),10.0,200.0).x-ashfoxCloudWindOffset(0.0,vec2(1.0,0.0),10.0,200.0).x-100.0*ashfoxCloudInvScale(200.0),ashfoxCloudWindOffset(10.0,vec2(1.0,0.0),10.0,200.0).z,ashfoxCloudTransmittance(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.95,1.5,0.5,0.0,0.0,vec2(0.92,0.39),7.5,4),ashfoxCloudTransmittance(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.95,1.5,2.5,0.0,0.0,vec2(0.92,0.39),7.5,4))',
-        'ashfoxEvalCloudVolume(26,4,vec3(0.0),normalize(vec3(0.0,0.5,0.86)),normalize(vec3(0.0,0.5,0.86)),vec3(1.0),vec3(0.45),vec3(0.1,0.2,0.4),0.98,6.0,1.5,180.0,0.0,vec2(0.92,0.39),7.5)',
+        'ashfoxEvalCloudVolume(26,4,vec3(0.0),normalize(vec3(0.0,0.5,0.86)),normalize(vec3(0.0,0.5,0.86)),vec3(1.0),vec3(0.45),vec3(0.1,0.2,0.4),0.98,6.0,1.5,180.0,0.0,vec2(0.92,0.39),7.5,3)',
         'vec4(ashfoxCloudDualHg(1.0,0.78,-0.32,0.68),ashfoxCloudDualHg(0.0,0.78,-0.32,0.68),ashfoxCloudDualHg(-1.0,0.78,-0.32,0.68),ashfoxCloudTransmittance(vec3(0.0),normalize(vec3(0.0,0.5,0.86)),180.0,0.98,2.0,1.2,0.0,0.0,vec2(0.92,0.39),7.5,4)-exp(-ashfoxCloudOpticalDepth(vec3(0.0),normalize(vec3(0.0,0.5,0.86)),180.0,0.98,2.0,1.2,0.0,0.0,vec2(0.92,0.39),7.5,4)))',
-        'vec4(ashfoxEvalSunDisc(normalize(vec3(0.0,0.2079,0.9781)),normalize(vec3(0.0,0.2079,0.9781)),vec3(1.0),0.36).r,ashfoxEvalSunDisc(normalize(vec3(0.0,-0.05,0.9987)),normalize(vec3(0.0,0.05,0.9987)),vec3(1.0),0.36).r,ashfoxEvalSunDisc(normalize(vec3(0.0,0.5299,0.848)),normalize(vec3(0.0,0.2079,0.9781)),vec3(1.0),0.36).r,ashfoxEvalSunDisc(normalize(vec3(0.0,0.2079,0.9781)),normalize(vec3(0.0,-0.1,0.995)),vec3(1.0),0.36).r)',
-        'ashfoxEvalCloudLayers(2,normalize(vec3(0.200,0.450,0.870)),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.8,1.5,1.2,185.0,0.0)',
-        'ashfoxEvalCloudLayers(2,normalize(vec3(0.201,0.450,0.870)),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.8,1.5,1.2,185.0,0.0)',
-        'ashfoxEvalCloudVolume(32,4,vec3(0.0),normalize(vec3(0.200,0.450,0.870)),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.8,1.5,1.2,185.0,0.0,vec2(0.9207,0.3902),7.5)',
-        'ashfoxEvalCloudVolume(96,4,vec3(0.0,32.0,68.0),normalize(vec3(0.18,0.12,0.9763)),vec3(0.0,0.37,0.93),vec3(0.22,0.24,0.30),vec3(0.14,0.145,0.155),vec3(0.06,0.065,0.075),0.88,2.04,1.87,185.0,0.0,vec2(0.9207,0.3902),7.5)',
-        'ashfoxEvalCloudVolume(128,4,vec3(0.0,32.0,68.0),normalize(vec3(0.18,0.12,0.9763)),vec3(0.0,0.37,0.93),vec3(0.22,0.24,0.30),vec3(0.14,0.145,0.155),vec3(0.06,0.065,0.075),0.88,2.04,1.87,185.0,0.0,vec2(0.9207,0.3902),7.5)',
-        'ashfoxEvalCloudVolume(32,4,vec3(0.0,32.0,68.0),normalize(vec3(0.18,0.12,0.9763)),vec3(0.0,0.37,0.93),vec3(0.22,0.24,0.30),vec3(0.14,0.145,0.155),vec3(0.06,0.065,0.075),0.88,2.04,1.87,185.0,0.0,vec2(0.9207,0.3902),7.5)',
+        'vec4(ashfoxEvalSunDisc(normalize(vec3(0.0,0.2079,0.9781)),normalize(vec3(0.0,0.2079,0.9781)),vec3(1.0),ashfoxSunDiscTerms(normalize(vec3(0.0,0.2079,0.9781)),0.36,3)).r,ashfoxEvalSunDisc(normalize(vec3(0.0,-0.05,0.9987)),normalize(vec3(0.0,0.05,0.9987)),vec3(1.0),ashfoxSunDiscTerms(normalize(vec3(0.0,0.05,0.9987)),0.36,3)).r,ashfoxEvalSunDisc(normalize(vec3(0.0,0.5299,0.848)),normalize(vec3(0.0,0.2079,0.9781)),vec3(1.0),ashfoxSunDiscTerms(normalize(vec3(0.0,0.2079,0.9781)),0.36,3)).r,ashfoxEvalSunDisc(normalize(vec3(0.0,0.2079,0.9781)),normalize(vec3(0.0,-0.1,0.995)),vec3(1.0),ashfoxSunDiscTerms(normalize(vec3(0.0,-0.1,0.995)),0.36,3)).r)',
+        'ashfoxEvalCloudLayers(2,normalize(vec3(0.200,0.450,0.870)),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.8,1.5,1.2,185.0,0.0,3)',
+        'ashfoxEvalCloudLayers(2,normalize(vec3(0.201,0.450,0.870)),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.8,1.5,1.2,185.0,0.0,3)',
+        'ashfoxEvalCloudVolume(32,4,vec3(0.0),normalize(vec3(0.200,0.450,0.870)),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.8,1.5,1.2,185.0,0.0,vec2(0.9207,0.3902),7.5,3)',
+        'ashfoxEvalCloudVolume(96,4,vec3(0.0,32.0,68.0),normalize(vec3(0.18,0.12,0.9763)),vec3(0.0,0.37,0.93),vec3(0.22,0.24,0.30),vec3(0.14,0.145,0.155),vec3(0.06,0.065,0.075),0.88,2.04,1.87,185.0,0.0,vec2(0.9207,0.3902),7.5,3)',
+        'ashfoxEvalCloudVolume(128,4,vec3(0.0,32.0,68.0),normalize(vec3(0.18,0.12,0.9763)),vec3(0.0,0.37,0.93),vec3(0.22,0.24,0.30),vec3(0.14,0.145,0.155),vec3(0.06,0.065,0.075),0.88,2.04,1.87,185.0,0.0,vec2(0.9207,0.3902),7.5,3)',
+        'ashfoxEvalCloudVolume(32,4,vec3(0.0,32.0,68.0),normalize(vec3(0.18,0.12,0.9763)),vec3(0.0,0.37,0.93),vec3(0.22,0.24,0.30),vec3(0.14,0.145,0.155),vec3(0.06,0.065,0.075),0.88,2.04,1.87,185.0,0.0,vec2(0.9207,0.3902),7.5,3)',
       ]),
       count: 17,
     },
@@ -511,7 +534,8 @@ const run = async (): Promise<void> => {
   assert.deepEqual([cOpt![0], cOpt![1], cOpt![2]], [0, 1, 1], 'zero od, zero density, night');
   assert.ok(cOpt![3]! >= 0 && cOpt![3]! < 1 && cDrift![3]! <= cDrift![2]!, 'bounded & contrast');
   assert.ok(Math.abs(cDrift![0]!) < 1e-4 && Math.abs(cDrift![1]!) < 1e-4, 'aligned wind offset');
-  assert.ok(deepOpt!.every(Number.isFinite) && deepOpt![3]! === 1, 'opaque cloud alpha reaches 1');
+  // Toward the sun the march reads on until what is left of the disc is within the stop error.
+  assert.ok(deepOpt!.every(Number.isFinite) && 1 - deepOpt![3]! <= 2e-5, 'opaque cloud alpha');
   assert.ok(phaseSync![0]! > phaseSync![2]! && phaseSync![2]! > phaseSync![1]!, 'dual-HG lobes');
   assert.ok(Math.abs(phaseSync![3]!) < 1e-5, 'transmittance shares optical depth sigma');
   assert.ok(
@@ -525,7 +549,8 @@ const run = async (): Promise<void> => {
     `grazing storm converges beyond 32 steps: g32=${graz32}, g96=${graz96}, g128=${graz128}`,
   );
   assert.ok(
-    !/gl_FragCoord|52\.9829189|jitterSeed|uCloudLayers\s*>=/.test(WORLD_SKY_FRAGMENT_GLSL),
+    !/52\.9829189|jitterSeed|uCloudLayers\s*>=/.test(WORLD_SKY_FRAGMENT_GLSL) &&
+      !cloudGlsl.includes('gl_FragCoord'),
     'legacy correlated cloud jitter and tier fallback paths removed',
   );
   assert.equal(

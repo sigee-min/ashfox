@@ -417,16 +417,35 @@ vec3 ashfoxPostTaaResolve(
 
 // @ashfox:generated-start filmGrade
 // Generated from packages/library/sdk/shader-core/filmGrade.core.glsl (glsl); do not edit.
-// Luminance-dependent display-linear film grade (saturation, shadow fade, highlight fade).
-vec3 ashfoxFilmGrade(vec3 colorLinear, float saturation, float shadowFade, float highlightFade) {
+// Luminance-dependent display-linear film grade (contrast, saturation, shadow and highlight fade).
+// Contrast is a quartic toe on the square-root encoding, mirrored about linear 0.25: its slope is
+// the contrast value at the pivot and 1 at black and white, so both ends and dim night light keep
+// detail. A color that would leave the gamut moves toward the neutral of its new luminance.
+vec3 ashfoxFilmGrade(vec3 colorLinear, float saturation, float shadowFade, float highlightFade, float contrast) {
   vec3 c = max(colorLinear, vec3(0.0));
   float sat = clamp(saturation, 0.0, 2.0);
   float shFade = clamp(shadowFade, 0.0, 1.0);
   float hiFade = clamp(highlightFade, 0.0, 1.0);
-  if (sat == 1.0 && shFade == 0.0 && hiFade == 0.0) {
+  float k = clamp(contrast, 0.5, 2.0);
+  if (sat == 1.0 && shFade == 0.0 && hiFade == 0.0 && k == 1.0) {
     return c;
   }
   float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  if (k != 1.0) {
+    float encoded = sqrt(min(lum, 1.0));
+    float t = 2.0 * min(encoded, 1.0 - encoded);
+    t = 0.5 * (t + (k - 1.0) * t * t * t * (t - 1.0));
+    if (encoded > 0.5) {
+      t = 1.0 - t;
+    }
+    float toned = t * t;
+    c = c * (toned / max(lum, 0.000001));
+    float peak = max(c.r, max(c.g, c.b));
+    if (peak > 1.0) {
+      c = mix(vec3(toned), c, (1.0 - toned) / (peak - toned));
+    }
+    lum = toned;
+  }
   float shadowMask = 1.0 - smoothstep(0.015, 0.20, lum);
   float hiMask = smoothstep(0.50, 0.94, lum);
   sat *= mix(1.0, 1.0 - shFade * 0.85, shadowMask);
@@ -475,7 +494,7 @@ uniform mat4 uPrevViewProj;
 uniform float uWindTime;
 uniform float uWindPrevTime;
 uniform float uWindAmp;
-uniform float uWaveHeight;
+uniform float uWaveAmplitude;
 uniform float uWaveTime;
 uniform float uWavePrevTime;
 uniform float uIsWater;
@@ -494,6 +513,9 @@ attribute float ashfoxAtlasLayer;
 #endif
 #ifdef ASHFOX_GBUF_UV1_LAYER
 attribute vec2 uv1;
+#endif
+#ifdef ASHFOX_GBUF_ARRAY_LAYER
+attribute float ashfoxLayer;
 #endif
 
 out vec3 vViewPos;
@@ -520,9 +542,9 @@ vec3 ashfoxDeformOffset(vec3 localPos, vec2 uvCoord, float windTime, float waveT
     d.x += sway * uWindAmp * weight;
     d.z += cos(windTime * 1.5 + phase * 0.9) * uWindAmp * 0.55 * weight;
   }
-  if (uIsWater > 0.5 && uWaveHeight > 0.0001) {
+  if (uIsWater > 0.5 && uWaveAmplitude > 0.0001) {
     float wp = localPos.x * 0.45 + localPos.z * 0.37;
-    d.y += sin(waveTime * 1.6 + wp) * uWaveHeight * 0.35;
+    d.y += sin(waveTime * 1.6 + wp) * uWaveAmplitude;
   }
   return d;
 }
@@ -576,6 +598,9 @@ void main() {
     vTileUv = uv * gbufGrid - gbufCell;
   #elif defined(ASHFOX_GBUF_UV1_LAYER)
     vAtlasLayer = floor(uv1.y * 255.0 + 0.5);
+    vTileUv = uv * uAtlasUvScale;
+  #elif defined(ASHFOX_GBUF_ARRAY_LAYER)
+    vAtlasLayer = floor(ashfoxLayer * 255.0 + 0.5);
     vTileUv = uv * uAtlasUvScale;
   #else
     vAtlasLayer = uTerrainAtlas.x > 0.5 ? 0.0 : -1.0;
@@ -637,6 +662,11 @@ uniform float uIsTransparent;
 uniform float uStaticAo;
 uniform float uPomDepthM;
 uniform float uIsWater;
+#ifdef ASHFOX_GBUF_SURFACE
+uniform highp sampler2DArray uSurfaceBase;
+uniform vec3 uSurfaceEmission[ASHFOX_GBUF_SURFACE];
+uniform float uSurfaceGlowFrom;
+#endif
 
 in vec3 vViewPos;
 in vec3 vViewNormal;
@@ -702,6 +732,10 @@ void main() {
     float a = texture(uMap, vUv).a;
     if (a < uAlphaTest) discard;
   }
+  #ifdef ASHFOX_GBUF_SURFACE
+  vec4 surfaceBase = texture(uSurfaceBase, vec3(vTileUv, vAtlasLayer));
+  if (uAlphaTest > 0.0 && surfaceBase.a < uAlphaTest) discard;
+  #endif
   vec3 n = normalize(vViewNormal);
   if (uRippleParams.x > 0.002 && uAlphaTest <= 0.0) {
     vec3 surfN = normalize(vWorldNormal);
@@ -744,7 +778,12 @@ void main() {
     vec4 lp = texelFetch(uLayerWetTex, ivec2(lIdx, 0), 0);
     int lFlags = int(floor(lp.r * 255.0 + 0.5));
     layerWet = (lFlags & 1) != 0;
-    if ((lFlags & 4) != 0 && uTerrainAtlas.x > 0.5) {
+    #ifdef ASHFOX_GBUF_SURFACE
+    bool gridded = true;
+    #else
+    bool gridded = uTerrainAtlas.x > 0.5;
+    #endif
+    if ((lFlags & 4) != 0 && gridded) {
       vec3 surfN = normalize(vWorldNormal);
       vec3 absN = abs(surfN);
       vec3 vT;
@@ -926,6 +965,11 @@ void main() {
   if (uEmissiveVertexColor > 0.5) {
     em *= max(vLampColor, vec3(0.0));
   }
+  #ifdef ASHFOX_GBUF_SURFACE
+    int surfaceLayer = clamp(int(vAtlasLayer + 0.5), 0, ASHFOX_GBUF_SURFACE - 1);
+    em = vAtlasLayer > uSurfaceGlowFrom - 0.5 ? em * surfaceBase.rgb : vec3(0.0);
+    em += uSurfaceEmission[surfaceLayer] * surfaceBase.rgb;
+  #endif
   float emLuma = max(em.r, max(em.g, em.b));
   float emMask = emLuma > 0.001 ? 1.0 : 0.0;
 
@@ -1633,6 +1677,7 @@ uniform float uVignetteStrength;
 uniform float uGradeSaturation;
 uniform float uGradeShadowFade;
 uniform float uGradeHighlightFade;
+uniform float uGradeContrast;
 uniform mat4 uInvProj;
 uniform mat4 uInvView;
 uniform vec3 uEnvHorizon;
@@ -1789,7 +1834,9 @@ void main() {
   vec3 lin;
   if (uUseAgx != 0) {
     vec3 c = ashfoxPostAgxLinear(lit, expMul);
-    c = ashfoxFilmGrade(c, uGradeSaturation, uGradeShadowFade, uGradeHighlightFade);
+    c = ashfoxFilmGrade(
+      c, uGradeSaturation, uGradeShadowFade, uGradeHighlightFade, uGradeContrast
+    );
     float vigR2 = dot(vUv * 2.0 - 1.0, vUv * 2.0 - 1.0);
     float vig = 1.0 - clamp(uVignetteStrength, 0.0, 0.5) * smoothstep(0.48, 1.6, vigR2);
     lin = clamp(c * vig, vec3(0.0), vec3(1.0));

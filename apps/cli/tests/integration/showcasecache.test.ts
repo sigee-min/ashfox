@@ -68,7 +68,7 @@ const verifySplitSharedStdProbe = async (tempRoot: string): Promise<void> => {
   const warmPop = await compileNodeBundle(snap, TOOLCHAIN);
   assertBundlesIdentical('split shared module cache populate', nodeCold, warmPop);
 
-  const settingsOpts = { settings: { blocks: { tilePx: 64 } } } as const;
+  const settingsOpts = { settings: { blocks: { maxColors: 3 } } } as const;
   const settingsWarm = await compileNodeBundle(snap, TOOLCHAIN, undefined, settingsOpts);
   const settingsCold = await compileNodeBundle(snap, TOOLCHAIN, undefined, {
     ...settingsOpts,

@@ -13,6 +13,9 @@ struct AshfoxView {
     exposure: f32,
 }
 
+// Elevations of the sky table, `SKY_TABLE_ROWS` in `atmosphere.rs`.
+const ASHFOX_SKY_ROWS: u32 = 64u;
+
 struct AshfoxAerialAgxSettings {
     // xyz = fog linear RGB, w = enabled (1.0 or 0.0)
     fog_color: vec4<f32>,
@@ -34,8 +37,10 @@ struct AshfoxAerialAgxSettings {
     sky_ground: vec4<f32>,
     // x = cloud_altitude (m), y = sky_enabled (1.0 or 0.0), z = daylight, w = reserved
     sky_extra: vec4<f32>,
-    // x = saturation, y = shadow_fade, z = highlight_fade, w = reserved
+    // x = saturation, y = shadow_fade, z = highlight_fade, w = contrast
     grade_params: vec4<f32>,
+    // The sky table: three terms for each elevation, then the sun disc.
+    sky_table: array<vec4<f32>, ASHFOX_SKY_ROWS * 3u + 1u>,
 }
 
 struct FullscreenVertexOutput {
@@ -119,6 +124,90 @@ fn ashfox_ray_dir_from_uv(uv: vec2<f32>) -> vec3<f32> {
     return normalize(world_h.xyz / world_h.w - view.world_position);
 }
 
+// The physical sky from the table, whose elevations are even in the square root of the view cosine.
+fn ashfox_sky_scatter(dir: vec3<f32>) -> vec3<f32> {
+    let at = sqrt(clamp((dir.y - 0.001) / 0.999, 0.0, 1.0)) * f32(ASHFOX_SKY_ROWS - 1u);
+    let low = min(u32(at), ASHFOX_SKY_ROWS - 2u);
+    let f = at - f32(low);
+    var terms: mat3x3<f32>;
+    for (var t = 0u; t < 3u; t += 1u) {
+        let texel = low * 3u + t;
+        terms[t] = mix(settings.sky_table[texel].xyz, settings.sky_table[texel + 3u].xyz, f);
+    }
+    return ashfoxSkyFromTerms(
+        dir,
+        settings.sky_sun_dir.xyz,
+        settings.sky_sun_color.xyz,
+        settings.sky_sun_color.w,
+        terms,
+    );
+}
+
+fn ashfox_eval_sky_background(cam_pos: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
+    let dir = normalize(dir_in);
+    let sun_dir = normalize(settings.sky_sun_dir.xyz);
+    let sun_color = settings.sky_sun_color.xyz;
+    let haze = settings.sky_haze.xyz;
+    let mie_halo = settings.sky_sun_dir.w;
+    let h = dir.y;
+    let storm = clamp(settings.sky_zenith.w, 0.0, 1.0);
+    let day_haze = smoothstep(-0.12, 0.06, sun_dir.y);
+    let layer = ashfoxCloudLayerState(
+        settings.sky_horizon.w,
+        settings.sky_haze.w,
+        settings.sky_ground.w,
+        storm,
+    );
+    var scatter = ashfox_sky_scatter(dir);
+    let night_storm = storm * (1.0 - day_haze);
+    if night_storm > 0.001 {
+        scatter = mix(scatter, max(scatter, ashfoxNightStormGlow(h)), night_storm * 0.9);
+    }
+    var cloud = vec4<f32>(0.0);
+    if dir.y > 0.008 && layer.x > 0.001 && layer.y > 0.001 {
+        let sky_hor = ashfox_sky_scatter(normalize(vec3<f32>(dir.x, 0.08, dir.z)));
+        let sky_zen = ashfox_sky_scatter(vec3<f32>(0.0, 1.0, 0.0));
+        cloud = ashfoxEvalCloudTransport(
+            48,
+            4,
+            cam_pos,
+            dir,
+            sun_dir,
+            sun_color,
+            mix(sky_hor, sky_zen, 0.45),
+            scatter,
+            layer.x,
+            layer.y,
+            layer.z,
+            settings.sky_extra.x,
+            settings.sky_extra.w,
+            ASHFOX_CLOUD_WIND_DIR,
+            ASHFOX_CLOUD_WIND_SPEED,
+            mie_halo,
+            settings.fog_params.x,
+            settings.fog_params.y,
+            settings.view_params.x,
+            3,
+        );
+    }
+    let night_hor = mix(0.0006, 0.0018, storm);
+    let below = mix(haze * mix(night_hor, 1.0, day_haze), settings.sky_ground.xyz, 0.45);
+    var col = mix(scatter, below, 1.0 - smoothstep(-0.04, 0.0, h));
+    col = col * (1.0 - cloud.a) + cloud.rgb;
+    let disc = ashfoxEvalSunDisc(dir, sun_dir, sun_color, settings.sky_table[ASHFOX_SKY_ROWS * 3u]);
+    col += disc * clamp(1.0 - cloud.a, 0.0, 1.0);
+    if storm > 0.001 {
+        let haze_luma = dot(haze, vec3<f32>(0.2126, 0.7152, 0.0722));
+        var mist_col = mix(haze, vec3<f32>(haze_luma), 0.78 + 0.22 * storm) * mix(night_hor, mix(0.68, 0.36, storm), day_haze);
+        if night_storm > 0.001 {
+            mist_col = mix(mist_col, vec3<f32>(0.0012, 0.0016, 0.003), night_storm * 0.9);
+        }
+        let band = exp(-max(h, 0.0) * mix(5.6, 3.8, storm));
+        col = mix(col, mist_col, clamp(storm * 0.62 * band, 0.0, 0.72));
+    }
+    return max(col, vec3<f32>(0.0));
+}
+
 @fragment
 fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let hdr = textureSample(screen_texture, screen_sampler, in.uv);
@@ -132,27 +221,7 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         // Bevy uses infinite reverse-Z: depth <= 0.0 is sky/far background.
         if depth <= 0.0 {
             if has_sky {
-                lit = ashfox_eval_sky_background(
-                    view.world_position,
-                    ray_dir,
-                    settings.sky_sun_dir.xyz,
-                    settings.sky_sun_color.xyz,
-                    settings.sky_zenith.xyz,
-                    settings.sky_horizon.xyz,
-                    settings.sky_haze.xyz,
-                    settings.sky_ground.xyz,
-                    settings.sky_sun_dir.w,
-                    settings.sky_sun_color.w,
-                    settings.sky_zenith.w,
-                    settings.sky_horizon.w,
-                    settings.sky_haze.w,
-                    settings.sky_ground.w,
-                    settings.sky_extra.x,
-                    settings.fog_params.x,
-                    settings.fog_params.y,
-                    settings.view_params.x,
-                    settings.sky_extra.w,
-                );
+                lit = ashfox_eval_sky_background(view.world_position, ray_dir);
             }
         } else if settings.fog_color.w > 0.5 {
             let ndc = vec4<f32>(in.uv.x * 2.0 - 1.0, 1.0 - in.uv.y * 2.0, depth, 1.0);
@@ -175,15 +244,7 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
                     var scatter = settings.fog_color.rgb;
                     if has_sky {
                         let horiz_dir = normalize(vec3<f32>(ray_dir.x, max(ray_dir.y, 0.02), ray_dir.z));
-                        scatter = ashfoxEvalPhysicalSky(
-                            horiz_dir,
-                            settings.sky_sun_dir.xyz,
-                            settings.sky_sun_color.xyz,
-                            settings.sky_zenith.xyz,
-                            settings.sky_horizon.xyz,
-                            settings.sky_sun_dir.w,
-                            settings.sky_sun_color.w,
-                        );
+                        scatter = ashfox_sky_scatter(horiz_dir);
                         let storm = clamp(settings.sky_zenith.w, 0.0, 1.0);
                         if storm > 0.001 {
                             let luma = dot(scatter, vec3<f32>(0.2126, 0.7152, 0.0722));
@@ -203,6 +264,7 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
             settings.grade_params.x,
             settings.grade_params.y,
             settings.grade_params.z,
+            settings.grade_params.w,
         ),
         vec3<f32>(0.0),
         vec3<f32>(1.0),
