@@ -12,7 +12,7 @@ import {
   workspaceConfig,
   writeFiles,
 } from '../../../../packages/asset-build/tests/integration/support/workspace';
-import { CLI_BIN, commandOutput } from './support/observecheck';
+import { runCliAsync } from './support/observecheck';
 import { inspect } from '../../src/observe/inspect';
 import { prepareObservation, readObservationFileSnapshot } from '../../src/observe/prepare';
 import { resolveWorldViewCamera } from '../../src/observe/worldView';
@@ -141,7 +141,7 @@ const run = async (root: string): Promise<void> => {
       import "std/structure/block/solids" as solids; size = (1b, 1b, 1b);
       palette { one = solids.block_oak_planks; } set { at = (0b, 0b, 0b); block = one; } }`;
   const build = async (target: string) => {
-    const out = await commandOutput(['build', target, '--json'], { executable: CLI_BIN });
+    const out = await runCliAsync(['build', target, '--json']);
     return { status: out.status, ...JSON.parse(String(out.stdout)) };
   };
   const pointers = (under: string) =>

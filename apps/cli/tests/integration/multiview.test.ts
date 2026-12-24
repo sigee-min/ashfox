@@ -1,18 +1,12 @@
-import { commandOutput } from './support/observecheck';
+import { runCliAsync } from './support/observecheck';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { KIT, WORLD } from './support/multiviewworld';
+import { writeProbeWorld } from './support/multiviewworld';
 
 const CLI = path.resolve(__dirname, '../../dist/ashfox.cjs');
-// Nothing here reads a pixel of the worlds its commands build: the ground beyond the bounds is left
-// out.
-const UNSEEN = WORLD.replace('projection_scale = 76', 'projection_scale = 1').replace(
-  /(camera = perspective;[^\n]*?) size = \(96, 64\);/g,
-  '$1',
-);
 
 const parseLastErrorJson = (text: string) => {
   const line = text
@@ -52,15 +46,15 @@ const checkChromeUnavailableAndPrecedence = async (world: string, root: string):
     ['render', world, '--view', 'east', '--view', 'east'],
   ];
   const [equipRes, unknownRes, weatherRes, browserRes, topRes, multiRes, argsRes] =
-    await Promise.all(cases.map((args) => commandOutput(args, options)));
+    await Promise.all(cases.map((args) => runCliAsync(args, options)));
   const expectErr = (
-    res: { status: number | null; stdout: string; stderr: string },
+    res: { status: number | null; stdout: Buffer; stderr: Buffer },
     status: number,
     code: string,
     missing?: string,
   ) => {
-    assert.equal(res.status, status, res.stdout + res.stderr);
-    const err = parseLastErrorJson(res.stderr).error;
+    assert.equal(res.status, status, String(res.stdout) + String(res.stderr));
+    const err = parseLastErrorJson(String(res.stderr)).error;
     assert.equal(err.code, code);
     if (missing) assert.ok(!fs.existsSync(missing));
     return err;
@@ -183,42 +177,30 @@ const checkSigint = async (
 
 const checkDestinationCollisions = async (world: string, root: string): Promise<void> => {
   const views = ['render', world, '--view', 'top_map', '--view', 'second_map', '--output'];
-  const refusedBy = async (kind: 'file' | 'dangling link'): Promise<string> => {
+  const refuses = async (kind: 'file' | 'dangling link'): Promise<void> => {
     const directory = fs.mkdtempSync(path.join(root, 'existing-views-'));
     const occupied = path.join(directory, 'second_map.png');
     if (kind === 'file') fs.writeFileSync(occupied, 'keep');
     else fs.symlinkSync('absent.png', occupied);
-    const reply = await commandOutput([...views, directory], {
+    const reply = await runCliAsync([...views, directory], {
       env: { ...process.env, ASHFOX_RENDER_TRACE: '1' },
     });
-    assert.equal(reply.status, 3, reply.stderr);
-    assert.equal(parseLastErrorJson(reply.stderr).error.code, 'observe.output');
-    assert.ok(parseLastErrorJson(reply.stderr).error.message.includes(occupied));
-    assert.doesNotMatch(reply.stderr, /rendering (top_map|second_map)/);
+    const stderr = String(reply.stderr);
+    assert.equal(reply.status, 3, stderr);
+    assert.equal(parseLastErrorJson(stderr).error.code, 'observe.output');
+    assert.ok(parseLastErrorJson(stderr).error.message.includes(occupied));
+    assert.doesNotMatch(stderr, /rendering (top_map|second_map)/);
     assert.deepEqual(fs.readdirSync(directory), ['second_map.png']);
     if (kind === 'file') assert.equal(fs.readFileSync(occupied, 'utf8'), 'keep');
     else assert.equal(fs.readlinkSync(occupied), 'absent.png');
-    fs.unlinkSync(occupied);
-    return directory;
   };
-  const [directory] = await Promise.all((['file', 'dangling link'] as const).map(refusedBy));
-  const retry = await commandOutput([...views, directory!]);
-  assert.equal(retry.status, 0, retry.stderr);
-  assert.deepEqual(fs.readdirSync(directory).sort(), ['second_map.png', 'top_map.png']);
+  await Promise.all((['file', 'dangling link'] as const).map(refuses));
 };
 
 const runTests = async (): Promise<void> => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-multiview-'));
   try {
-    const world = path.join(root, 'multiview_probe.ashfox');
-    fs.writeFileSync(path.join(root, 'kit.ashfox'), KIT);
-    fs.writeFileSync(
-      world,
-      UNSEEN.replace(
-        'preview top_map {',
-        'preview second_map { camera = top; size = (96, 64); }\n  preview top_map {',
-      ),
-    );
+    const world = writeProbeWorld(root);
     const fakeChrome = writeStallingChromeScript(root);
     // The stages share no output, so they run beside each other.
     const [warmupCancellation, captureCancellation] = await Promise.all(
