@@ -2,7 +2,8 @@
  * Region tiles of a plan. A structure or object belongs to the tile of its origin cell; a tile it
  * only reaches into names it by ID. A tile depends on the plan and its own coordinate alone.
  */
-import { floorDiv, normalizeTerrain, region, type SignedTile, type TileRange } from '../regions';
+import { floorDiv, normalizeTerrain, region, type RegionGround } from '../regions';
+import type { SignedTile, TileRange } from '../regions';
 import type { Bounds2 } from '../frontage';
 import { tileColumns, tileDecorations } from './columns';
 import { NO_EDITS } from './terrain';
@@ -97,6 +98,20 @@ export const regionalTile = (plan: RegionalPlan, tile: SignedTile): RegionalTile
     references,
   };
 };
+
+/** A tile of ground beyond the domain: its terrain and water, and nothing of the plan on it. */
+export const exteriorTile = (plan: RegionalPlan, ground: RegionGround): RegionalTile => ({
+  tile: ground.tile,
+  terrain: ground,
+  heights: ground.heights,
+  columns: tileColumns(plan, ground, undefined),
+  decorations: [],
+  ground: [],
+  structures: [],
+  objects: [],
+  flights: [],
+  references: [],
+});
 
 /**
  * One tile after the other in (tz, tx) order, holding none of them; stops between two tiles when

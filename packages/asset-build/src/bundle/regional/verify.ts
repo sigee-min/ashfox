@@ -62,7 +62,11 @@ const claim = (waiting: Set<string>, { level, x, z, children }: RegionalTileReco
   waiting.add(regionalTileKey(level, x, z));
 };
 
-const checkTile = (directory: string, tile: RegionalTileRecord): void => {
+const checkTile = (
+  directory: string,
+  tile: RegionalTileRecord,
+  { minTx, minTz, maxTx, maxTz }: RegionalHeader['bounds'],
+): void => {
   const pack = readChecked(directory, tile.pack);
   const order: readonly string[] = REGIONAL_SECTION_ORDER;
   let end = 0;
@@ -77,7 +81,9 @@ const checkTile = (directory: string, tile: RegionalTileRecord): void => {
     end = offset + length;
   }
   if (end !== pack.length) refuse(`${tile.pack.path} holds bytes that no section names`);
-  const needed: string[] = [...REGIONAL_SECTIONS[tile.level === 0 ? 'finest' : 'parent']];
+  const inside = tile.x >= minTx && tile.x < maxTx && tile.z >= minTz && tile.z < maxTz;
+  const sections = REGIONAL_SECTIONS[tile.level === 0 && inside ? 'finest' : 'parent'];
+  const needed: string[] = [...sections];
   if (tile.placements > 0) needed.push('placements');
   const missing = needed.find((name) => !tile.sections[name]);
   if (missing) refuse(`${tile.pack.path} lacks its ${missing} section`);
@@ -117,7 +123,7 @@ export const verifyGeneration = async (
       ended = true;
       continue;
     }
-    checkTile(directory, record.tile);
+    checkTile(directory, record.tile, header.bounds);
     claim(waiting, record.tile);
     tiles += 1;
     files += 1;

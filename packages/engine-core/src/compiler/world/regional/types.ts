@@ -18,7 +18,7 @@ import type {
 } from '../../../project/world/intent';
 import type { AccessFailureReason, CardinalDir, WalkCell, WalkSurfaceKind } from '../access';
 import type { Bounds2, PublicCell, QuarterTurn } from '../frontage';
-import type { CatchmentSummary, RegionTerrainSpec, RegionTile, SignedTile } from '../regions';
+import type { CatchmentSummary, RegionGround, RegionTerrainSpec, SignedTile } from '../regions';
 import type { StructureGrid } from '../../structure/contract';
 
 export type StructureShapeGrid = Pick<
@@ -264,7 +264,7 @@ export type RegionalResult =
 
 export interface RegionalTile {
   readonly tile: SignedTile;
-  readonly terrain: RegionTile;
+  readonly terrain: RegionGround;
   /** Terrain heights with the ground and the building contacts of the plan. */
   readonly heights: Int32Array;
   readonly columns: TileColumns;

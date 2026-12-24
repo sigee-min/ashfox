@@ -75,7 +75,7 @@ const buildLeaf = (input: LeafInput, context: RegionalContext): BuiltTile => {
     columns: coreOf(stamped),
     lights,
     errorTicks: 0,
-    sidecars: buildSidecars(volume, input, context),
+    sidecars: input.bare ? [] : buildSidecars(volume, input, context),
     ...tileGlb(`tile_0_${input.tx}_${input.tz}`, mesh, context),
   };
 };
@@ -94,7 +94,7 @@ const buildParent = (
   const { level, x, z, children } = job;
   const cell = 2 ** level;
   const { columns, drift } = reduceColumns(
-    children.map((child) => child?.columns ?? null),
+    children.map((child) => child.columns),
     level,
   );
   const side = columns.side;
@@ -102,7 +102,7 @@ const buildParent = (
   const reach = blockReach(context.blockMeters);
   const near = (at: number, from: number) => at >= from - reach && at < from + side * cell + reach;
   const lights = mergeLights(
-    children.flatMap((child) => child?.lights ?? []),
+    children.flatMap((child) => child.lights),
     cell,
   ).filter((light) => near(light.x, originX) && near(light.z, originZ));
   const spec: MeshSpec = {
@@ -116,7 +116,7 @@ const buildParent = (
     contact: false,
   };
   const mesh = meshColumns(spec, decksOf(columns), reducedBake(spec, columns, lights));
-  const below = Math.max(...children.map((child) => child?.errorTicks ?? 0));
+  const below = Math.max(...children.map((child) => child.errorTicks));
   return {
     columns,
     lights,

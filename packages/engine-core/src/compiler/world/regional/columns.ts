@@ -8,7 +8,7 @@
 import { worldBlockHash } from '../../../math/blockHash';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldDecoration } from '../../../project/world/intent';
-import type { RegionTile } from '../regions';
+import type { RegionGround } from '../regions';
 import { contentOf, surfaceOf } from './lookup';
 import { measureObject } from './measure';
 import { blockSalt } from './populate';
@@ -73,10 +73,10 @@ export const planGround = (
 
 export const tileColumns = (
   plan: RegionalPlan,
-  terrain: RegionTile,
+  terrain: RegionGround,
   content: TileContent | undefined,
 ): TileColumns => {
-  const { minX, minZ, tileBlocks, waterKind, waterDistance, slope } = terrain;
+  const { minX, minZ, tileBlocks, waterKind, waterDistance, slope, stride = 1 } = terrain;
   const { surfaceOf, shoreBlocks, rockSlope } = plan.ground;
   const size = tileBlocks * tileBlocks;
   const columns = {
@@ -87,8 +87,8 @@ export const tileColumns = (
     rock: new Uint8Array(size),
   };
   for (let at = 0; at < size; at += 1) {
-    const x = minX + (at % tileBlocks);
-    const z = minZ + Math.floor(at / tileBlocks);
+    const x = minX + (at % tileBlocks) * stride;
+    const z = minZ + Math.floor(at / tileBlocks) * stride;
     const pick = (surface: number) => {
       const mix = plan.surfaces[surface]!;
       return mix.layers.length > 1 ? mixLayer(plan.seed, mix, x, z, 0) : 0;
@@ -122,7 +122,7 @@ export const tileColumns = (
  */
 export const tileDecorations = (
   plan: RegionalPlan,
-  terrain: RegionTile,
+  terrain: RegionGround,
   columns: TileColumns,
   content: TileContent | undefined,
 ): DecorationGroup[] => {

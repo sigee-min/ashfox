@@ -13,7 +13,7 @@ import type {
   RegionalMaps,
   RegionalOutput,
 } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
-import { floorDiv, normalizeTerrain, type TileRange } from '../../../../../compiler/world/regions';
+import { normalizeTerrain, type TileRange } from '../../../../../compiler/world/regions';
 import type { RegionalInput, RegionalPlan } from '../../../../../compiler/world/regional';
 import { parseGlbContainer } from '../../mesh/glb';
 import type { StructureArchetype } from '../../structure/structureArchetype';
@@ -26,14 +26,13 @@ import {
 } from './arrays';
 import { buildContext } from './context';
 import { fromPivot } from './designs';
+import { exteriorOf, type Exterior } from './exterior';
 import { externalModel } from './maps';
 import { jsonLine, output, packTile } from './pack';
 import type { ResolvedRegionalScene } from './scene';
 import { runRegionalJob } from './tile';
 import type { RegionalContext, RegionalSurfaces, Solid } from './types';
-import { inBounds, walkTiles, type RegionalMarks, type RegionalPool } from './walk';
-
-const ROOT_LIMIT = 4;
+import { walkTiles, type RegionalMarks, type RegionalPool } from './walk';
 
 /** What a placed kind hands the writer. */
 export type RegionalModel =
@@ -77,29 +76,13 @@ const inlinePool = (context: RegionalContext): RegionalPool => ({
   close: async () => undefined,
 });
 
-/** The first level at which at most four tiles cover the world. */
-const rootsOf = (bounds: TileRange) => {
-  for (let level = 0; ; level += 1) {
-    const side = 2 ** level;
-    const [minX, minZ] = [floorDiv(bounds.minTx, side), floorDiv(bounds.minTz, side)];
-    const maxX = floorDiv(bounds.maxTx - 1, side);
-    const maxZ = floorDiv(bounds.maxTz - 1, side);
-    if ((maxX - minX + 1) * (maxZ - minZ + 1) > ROOT_LIMIT) continue;
-    const roots: [number, number][] = [];
-    for (let z = minZ; z <= maxZ; z += 1) {
-      for (let x = minX; x <= maxX; x += 1) roots.push([x, z]);
-    }
-    return { rootLevel: level, roots };
-  }
-};
-
-const neighboursOf = (bounds: TileRange, level: number, x: number, z: number): number => {
+const neighboursOf = ({ holds }: Exterior, level: number, x: number, z: number): number => {
   let mask = 0;
   let bit = 0;
   for (let dz = -1; dz <= 1; dz += 1) {
     for (let dx = -1; dx <= 1; dx += 1) {
       if (dx === 0 && dz === 0) continue;
-      if (inBounds(bounds, level, x + dx, z + dz)) mask |= 1 << bit;
+      if (holds(level, x + dx, z + dz)) mask |= 1 << bit;
       bit += 1;
     }
   }
@@ -237,7 +220,8 @@ export async function* writeRegional(
   const archetypeOf = (packId: string) => numbers.get(packId)!;
   const terrain = normalizeTerrain(plan.terrain);
   const bounds: TileRange = terrain;
-  const { rootLevel, roots } = rootsOf(bounds);
+  const exterior = exteriorOf(plan, context, atmosphere.fogDensity);
+  const { rootLevel, roots } = exterior;
   const header: RegionalHeader = {
     format: REGIONAL_INDEX_FORMAT,
     revision: write.revision,
@@ -263,10 +247,10 @@ export async function* writeRegional(
   const pool = (write.poolOf ?? inlinePool)(context);
   let tiles = 0;
   try {
-    const walk = { plan, context, pool, bounds, signal, marks };
+    const walk = { plan, context, pool, bounds, exterior, signal, marks };
     for await (const walked of walkTiles(walk, rootLevel, roots)) {
       const { level, x, z } = walked;
-      const { file, record } = packTile(walked, neighboursOf(bounds, level, x, z), archetypeOf);
+      const { file, record } = packTile(walked, neighboursOf(exterior, level, x, z), archetypeOf);
       yield { kind: 'file', ...file };
       yield { kind: 'index', bytes: jsonLine(record) };
       tiles += 1;

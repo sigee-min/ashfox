@@ -27,7 +27,7 @@ import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { createRecordScope } from '../../src/project/stdlib/records';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import * as wi from '../../src/project/world/intent';
-import { decodePrimitive, glbDecoderReady, parseGlb, readAccessor } from '../support/glb';
+import { decodePrimitive, glbDecoderReady, parseGlb } from '../support/glb';
 import { registerTest } from '../support/pending';
 import { loadStdLibsCached } from '../support/stdlibs';
 
@@ -99,6 +99,7 @@ const cellsOf = (face: number[][], axis: number): string[] => {
 const check = (directory: string, plan: regional.RegionalPlan): void => {
   const text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8');
   const { header, tiles } = spec.readRegionalIndex(text);
+  const { minTx, minTz, maxTx, maxTz } = header.bounds;
   const delivered: string[] = [];
   const byTile = new Map<string, spec.RegionalPlacement[]>();
   /** Each cell of a finest border plane: for each tile that walls it, whether it holds it back. */
@@ -127,16 +128,13 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
     const { doc, bin } = parseGlb(cut('mesh'));
     const { positions, indices } = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
     byTile.set(key, placed);
-    const { _SKY_EDGE } = doc.meshes![0]!.primitives[0]!.attributes;
-    const sky = readAccessor(doc, bin, _SKY_EDGE!, new Map());
     // Six indices to a face of the voxel grid, in the order the index list holds them.
     const faces = Array.from({ length: indices.length / 6 }, (_, i) => {
       const corners = [...indices.subarray(i * 6, i * 6 + 6)];
-      const at = [0, 1, 2].map((axis) => corners.map((c) => positions[c * 3 + axis]!));
-      return [...at, corners.map((c) => sky[c * 4]!)];
+      return [0, 1, 2].map((axis) => corners.map((c) => positions[c * 3 + axis]!));
     });
     // Feet by the meshes a runtime draws: ground and cellar floors lie on a level face.
-    if (!tile.level) {
+    if (tile.sections.height) {
       for (const face of faces.filter((f) => !range(f, 1).length)) {
         const y = Math.round(face[1]![0]! * 2);
         for (const x of range(face, 0)) for (const z of range(face, 2)) level.add(`${x}/${z}/${y}`);
@@ -167,16 +165,22 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
       }
     }
     // Coarse levels too: the ground drawn lies within the planned ground it covers.
+    const [side, wide] = [header.tileBlocks, 2 ** tile.level];
+    const out = (at: number, min: number, max: number) => at < min * side || at >= max * side;
     const flat = new Set(
       faces
         .filter((f) => tile.level && !range(f, 1).length)
-        .flatMap((f) => range(f, 0).flatMap((x) => range(f, 2).map((z) => [x, z, f] as const)))
+        .flatMap((f) => {
+          const zs = range(f, 2).filter((z) => !out(z / 2, minTz, maxTz));
+          const xs = range(f, 0).filter((x) => !out(x / 2, minTx, maxTx));
+          return xs.flatMap((x) => zs.map((z) => [x, z, f] as const));
+        })
         .map(([x, z, f]) => `${x},${z},${Math.round(f[1]![0]! * 2)}`),
     );
-    const [side, wide] = [header.tileBlocks, 2 ** tile.level];
     for (let cell = 0; cell < (tile.level ? side * side : 0); cell += 1) {
       const u = (tile.x * side + (cell % side)) * wide;
       const v = (tile.z * side + Math.floor(cell / side)) * wide;
+      if (out(u, minTx, maxTx) || out(v, minTz, maxTz)) continue;
       const columns = Array.from(
         { length: wide * wide },
         (_, i) => `${u + (i % wide)},${v + Math.floor(i / wide)}`,
@@ -199,18 +203,16 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
       assert.ok(placed, `closing walls out of place at ${name} of ${key}`);
       drawn += count;
       const walls = faces.filter(onPlane);
-      // Walls to the world's edge go on below the light volume, into the open air past the world.
-      const [x, z] = [tile.x + (axis ? 0 : 2 * end - 1), tile.z + (axis ? 2 * end - 1 : 0)];
-      const atEdge = !tile.level && !tiles.has(spec.regionalTileKey(0, x, z));
-      const unlit = atEdge && walls.some((w) => w[3]!.includes(0));
-      assert.ok(!unlit, `unlit wall at the world's edge, ${name} of ${key}`);
       const floored = walls.filter((w) => range(w, 1).includes(header.floorTick));
       const shut = new Set(floored.flatMap((w) => range(w, 2 - axis)));
       const inward = Math.round((plane + (end ? -1 : 1) * (span / header.tileBlocks / 2)) * 2);
       const beside = faces.filter((f) => range(f, axis).includes(inward));
       const open = beside.flatMap((f) => range(f, 2 - axis)).filter((u) => !shut.has(u));
       assert.deepEqual(open, [], `open border at ${name} of ${key}`);
-      for (const wall of tile.level ? [] : walls) {
+      const beyond = [tile.x, tile.z];
+      beyond[axis / 2]! += end ? 1 : -1;
+      // Beside a coarser tile the wall of one side shows alone.
+      for (const wall of !tile.level && tiles.has(`0/${beyond.join('/')}`) ? walls : []) {
         const holds = held.includes(wall);
         for (const at of cellsOf(wall, axis)) cells.set(at, [...(cells.get(at) ?? []), holds]);
       }
@@ -241,6 +243,17 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
   assert.deepEqual([...new Set(lamps)].sort(), lit, 'lamps');
   const floored = [...tiles.values()].some((t) => t.sections.sub);
   assert.ok(header.rootLevel && floored, 'no parent or cellar floor');
+  // Four children or none, and the ends cover the roots once, far enough past the bounds.
+  const ends = [...tiles.values()].filter((t) => !t.children);
+  assert.ok([...tiles.values()].every((t) => !t.children || t.children === 15));
+  const covered = ends.reduce((sum, t) => sum + 4 ** t.level, 0);
+  assert.equal(covered, 4 * 4 ** header.rootLevel, 'the roots are not covered once');
+  const hemmed = [...tiles.values()].filter((t) => !t.level && t.neighbours === 255);
+  const within = hemmed.filter((t) => t.x >= minTx && t.x < maxTx && t.z >= minTz && t.z < maxTz);
+  assert.equal(within.length, (maxTx - minTx) * (maxTz - minTz), 'the bounds meet a parent');
+  const reach = (2 ** header.rootLevel - maxTx) * header.tileBlocks * header.blockMeters;
+  const scene = JSON.parse(readFileSync(join(directory, header.scene.path), 'utf8'));
+  assert.ok(reach >= 1 / scene.atmosphere.fogDensity, 'the edge stands too near');
   assert.ok(lowest < 0, 'no ground below zero');
   // Each hall has its cellar under its own ground, at a whole or a half block.
   for (const p of halls) {
@@ -280,13 +293,14 @@ const streamed = async (index: spec.RegionalIndex): Promise<void> => {
     show: (tile: spec.RegionalTileRecord, on: boolean) => void drawn[on ? 'add' : 'delete'](tile),
     release: (tile: spec.RegionalTileRecord) => assert.ok(!drawn.has(tile), 'released in view'),
   };
-  const bounds = { requests: 2, requestBytes: 1, uploads: 1, uploadBytes: 1, residentBytes: 99 };
+  const room = 2 * index.tiles.size;
+  const bounds = { requests: 2, requestBytes: 1, uploads: 1, uploadBytes: 1, residentBytes: room };
   const stream = createRegionalStream(index, host, bounds, () => (clock += 1000));
   const finest = [...index.tiles.values()].filter((tile) => tile.level === 0);
   for (const x of [0, -96, 96, 5000, 0]) {
     const reach = x === 0 ? 999 : 3;
     stream.retarget([x, 0], reach);
-    for (let frame = 0; frame < 60; frame += 1) {
+    for (let frame = 0; frame < room; frame += 1) {
       stream.step(() => 0);
       for (const { x: tx, z } of drawn.size > 0 ? finest : []) {
         const over = [...drawn].filter((t) => t.x === tx >> t.level && t.z === z >> t.level);

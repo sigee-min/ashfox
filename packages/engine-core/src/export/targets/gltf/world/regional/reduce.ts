@@ -110,22 +110,20 @@ interface Reduced {
   readonly drift: number;
 }
 
-/** `children` row by row, `(0,0) (1,0) (0,1) (1,1)`; null lies outside the world. */
-export const reduceColumns = (children: readonly (Columns | null)[], level: number): Reduced => {
-  const side = children.find((child) => child)!.side;
+/** `children` row by row, `(0,0) (1,0) (0,1) (1,1)`. */
+export const reduceColumns = (children: readonly Columns[], level: number): Reduced => {
+  const side = children[0]!.side;
   const half = side / 2;
   const columns = createColumns(side, 0);
   let drift = 0;
   for (let z = 0; z < side; z += 1) {
     for (let x = 0; x < side; x += 1) {
-      const from = children[Math.floor(z / half) * 2 + Math.floor(x / half)] ?? null;
+      const from = children[Math.floor(z / half) * 2 + Math.floor(x / half)]!;
       const at = z * side + x;
       const first = (z % half) * 2 * side + (x % half) * 2;
-      const cells = from
-        ? [first, first + 1, first + side, first + side + 1]
-            .filter((index) => !(from.flags[index]! & empty))
-            .map((index) => ({ from, at: index }))
-        : [];
+      const cells = [first, first + 1, first + side, first + side + 1]
+        .filter((index) => !(from.flags[index]! & empty))
+        .map((index) => ({ from, at: index }));
       if (cells.length === 0) {
         columns.flags[at] = empty;
         columns.water[at] = NO_WATER;
