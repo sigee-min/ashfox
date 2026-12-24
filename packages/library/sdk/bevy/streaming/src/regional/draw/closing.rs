@@ -29,9 +29,10 @@ pub(crate) fn cut(mesh: &Mesh, run: &[u32]) -> Option<Mesh> {
     let mut part = Mesh::new(mesh.primitive_topology(), mesh.asset_usage);
     for (&attribute, values) in mesh.attributes() {
         let values = match values {
-            Values::Float32x2(v) => Values::Float32x2(kept.iter().map(|&i| v[i]).collect()),
-            Values::Float32x3(v) => Values::Float32x3(kept.iter().map(|&i| v[i]).collect()),
-            Values::Float32x4(v) => Values::Float32x4(kept.iter().map(|&i| v[i]).collect()),
+            Values::Sint16x4(v) => Values::Sint16x4(kept.iter().map(|&i| v[i]).collect()),
+            Values::Sint8x4(v) => Values::Sint8x4(kept.iter().map(|&i| v[i]).collect()),
+            Values::Uint16x2(v) => Values::Uint16x2(kept.iter().map(|&i| v[i]).collect()),
+            Values::Uint8x2(v) => Values::Uint8x2(kept.iter().map(|&i| v[i]).collect()),
             _ => return None,
         };
         part.insert_attribute(attribute, values);

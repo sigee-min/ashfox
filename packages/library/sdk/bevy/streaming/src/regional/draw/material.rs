@@ -14,15 +14,31 @@ use bevy::ecs::system::{Res, ResMut};
 use bevy::image::Image;
 use bevy::material::AlphaMode;
 use bevy::math::{UVec4, Vec4};
-use bevy::pbr::{ExtendedMaterial, MaterialExtension, StandardMaterial};
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{
+    ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
+    StandardMaterial,
+};
 use bevy::reflect::TypePath;
-use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::render::render_resource::{
+    AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+};
 use bevy::shader::{Shader, ShaderRef};
 use bevy::time::Time;
 use std::f32::consts::PI;
 
 pub(crate) const TERRAIN_SHADER: Handle<Shader> =
     uuid_handle!("5d0c1a77-3b1e-4f0a-9a52-0c5b7e2f9a11");
+pub(crate) const VERTEX_SHADER: Handle<Shader> =
+    uuid_handle!("b56aaf99-a136-4811-974e-e8d48dc66856");
+
+pub(crate) fn vertex_shader() -> Shader {
+    Shader::from_wesl(
+        include_str!("terrain_vertex.wgsl"),
+        "ashfox_regional_vertex.wesl",
+    )
+}
+
 const CREVICE: &str = include_str!("../../terrain_crevice.wgsl");
 
 pub(crate) fn terrain_shader() -> Shader {
@@ -57,6 +73,49 @@ pub(crate) struct RegionalTerrain {
 }
 
 impl MaterialExtension for RegionalTerrain {
+    fn vertex_shader() -> ShaderRef {
+        VERTEX_SHADER.clone().into()
+    }
+
+    fn prepass_vertex_shader() -> ShaderRef {
+        Self::vertex_shader()
+    }
+
+    fn deferred_vertex_shader() -> ShaderRef {
+        Self::vertex_shader()
+    }
+
+    fn specialize(
+        _pipeline: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        layout: &MeshVertexBufferLayoutRef,
+        _key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        use super::mesh::{FACE, GRID, LIGHT, SKY, SURFACE};
+        descriptor.vertex.buffers = vec![layout.0.get_layout(&[
+            GRID.at_shader_location(0),
+            FACE.at_shader_location(1),
+            SURFACE.at_shader_location(2),
+            SKY.at_shader_location(3),
+            LIGHT.at_shader_location(4),
+        ])?];
+        // Native forward and prepass varyings for the decoded values.
+        for flag in [
+            "VERTEX_POSITIONS",
+            "VERTEX_NORMALS",
+            "VERTEX_UVS",
+            "VERTEX_UVS_A",
+            "VERTEX_UVS_B",
+            "VERTEX_COLORS",
+        ] {
+            descriptor.vertex.shader_defs.push(flag.into());
+            if let Some(fragment) = &mut descriptor.fragment {
+                fragment.shader_defs.push(flag.into());
+            }
+        }
+        Ok(())
+    }
+
     fn fragment_shader() -> ShaderRef {
         TERRAIN_SHADER.clone().into()
     }

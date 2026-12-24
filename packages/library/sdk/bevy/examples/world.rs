@@ -192,5 +192,41 @@ fn main() {
             .observe(save_to_disk(path));
         (0..8).for_each(|_| pump(&mut apps));
     }
+    #[cfg(test)]
+    {
+        use ashfox_bevy_foundation::regional::{RegionalRoots, select_regional_tiles};
+        let world = apps.main.world();
+        let state = world.resource::<AshfoxRegionalState>();
+        let index = state.index().unwrap();
+        let h = &index.header;
+        let roots = RegionalRoots {
+            tile_blocks: h.tile_blocks,
+            root_level: h.root_level,
+            roots: &h.roots,
+        };
+        let node = |k| index.tiles.get(&k).map(|r| (r.children, r.error_ticks));
+        let at = [eye.x, eye.z].map(|x| (f64::from(x) / h.block_meters).floor() as i64);
+        let reach = world.resource::<ashfox_bevy::AshfoxRegionalConfig>().reach;
+        let mut target = select_regional_tiles(roots, node, at, reach);
+        // GPU readiness may lag a frame with no reads or uploads.
+        let mut shown = state.shown_tiles();
+        for _ in 0..240 {
+            if shown.len() == target.len() {
+                break;
+            }
+            pump(&mut apps);
+            let state = apps.main.world().resource::<AshfoxRegionalState>();
+            shown = state.shown_tiles();
+        }
+        target.sort();
+        shown.sort();
+        assert_eq!(shown, target);
+    }
     println!("Captured four stages to {}", out_dir.display());
+}
+
+#[test]
+#[ignore = "requires a GPU, ASHFOX_REAL_EXPORT_DIR for the harbor pack and ASHFOX_CAPTURE_DIR"]
+fn harbor_reaches_the_selected_tiles() {
+    main();
 }

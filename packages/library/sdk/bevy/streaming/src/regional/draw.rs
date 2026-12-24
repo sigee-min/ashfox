@@ -50,7 +50,7 @@ pub(crate) fn with_picture(
 ) -> Result<RegionalTile, String> {
     let bytes = sections.get("mesh").ok_or("a tile needs a mesh")?;
     // Point lights reach the finest tiles; the baked lamp light stands in for them beyond.
-    let mut picture = mesh::read_meshes(bytes, record.level > 0, &record.closing)?;
+    let mut picture = mesh::read_meshes(bytes, record.level, &record.closing)?;
     picture.plants = read_list(sections.get("decoration"))?;
     let cells = (header.tile_blocks as usize).pow(2);
     let held = |p: &RegionalDecoration| {
@@ -112,6 +112,7 @@ impl Plugin for RegionalDrawPlugin {
                     .before(RenderSystems::PrepareBindGroups),
             );
         if let Some(mut shaders) = app.world_mut().get_resource_mut::<Assets<Shader>>() {
+            let _ = shaders.insert(material::VERTEX_SHADER.id(), material::vertex_shader());
             let shader = material::terrain_shader();
             let _ = shaders.insert(material::TERRAIN_SHADER.id(), shader);
         }
