@@ -88,6 +88,9 @@ vec3 ashfoxEvalCloudLit(
   return ambRad + sunRad * (ms * powder);
 }
 
+// The largest error the early end of the march may add, in linear scene radiance.
+const float ASHFOX_CLOUD_STOP_ERROR = 0.004;
+
 // Shared volumetric cloud march using precomputed slab solar transmittance (zero per-sample sun OD).
 vec4 ashfoxEvalCloudTransportSlab(
   int viewSteps,
@@ -111,7 +114,8 @@ vec4 ashfoxEvalCloudTransportSlab(
   vec3 sunOdLo,
   vec3 sunOdMid,
   vec3 sunOdHi,
-  vec3 sunVisParams
+  vec3 sunVisParams,
+  vec3 sunDisc
 ) {
   float optDensity = max(density, 0.0);
   if (dir.y <= 0.008 || coverage <= 0.001 || optDensity <= 0.001 || viewSteps <= 0) {
@@ -191,7 +195,10 @@ vec4 ashfoxEvalCloudTransportSlab(
   // Single density and light call sites keep shader IR compact for software LLVM JIT without altering output.
   float trans = 1.0;
   // The transmittance at which light is no longer gathered; past it only the density is read, and
-  // what was gathered stands for the whole of the opacity. Stopping there would hide the sun.
+  // what was gathered stands for the whole of the opacity. The march ends once what is left of the
+  // radiance behind the ray is within the stop error, so only a ray at the sun reads far past it.
+  vec3 behind = skyScatter + sunDisc;
+  float stopTrans = ASHFOX_CLOUD_STOP_ERROR / max(1.0, max(behind.r, max(behind.g, behind.b)));
   float cut = 1.0;
   vec3 scatter = ashfoxVec3(0.0);
   float prevD = 0.0;
@@ -203,7 +210,7 @@ vec4 ashfoxEvalCloudTransportSlab(
   float pendingT = 0.0;
   float pendingD = 0.0;
   for (int iter = 0; iter < 132; iter++) {
-    if (trans < 0.00001 || (phase == 0 && i >= steps)) break;
+    if (trans < stopTrans || (phase == 0 && i >= steps)) break;
     float t = ashfoxSelect(phase == 2, pendingT, ashfoxSelect(phase == 1, 0.5 * (prevT + pendingT), span.x + (float(i) + 0.5) * stepLen));
     if (phase == 0) {
       i += 1;
@@ -258,7 +265,7 @@ vec4 ashfoxEvalCloudTransportSlab(
         scatter += trans * mix(skyScatter, segCol, tAtmo) * (1.0 - stepTrans);
       }
       trans *= stepTrans;
-      if (cut == 1.0 && trans < 0.004) {
+      if (cut == 1.0 && trans < ASHFOX_CLOUD_STOP_ERROR) {
         cut = trans;
       }
     }
@@ -267,7 +274,7 @@ vec4 ashfoxEvalCloudTransportSlab(
     prevT = t;
     hasPrev = true;
   }
-  if (trans >= 0.00001 && prevD > 0.002) {
+  if (trans >= stopTrans && prevD > 0.002) {
     float tailLen = max(span.y - prevT, 0.0);
     float tailTau = 0.5 * prevD * tailLen * sigmaEff;
     float tailTrans = exp(-tailTau);
@@ -356,7 +363,8 @@ vec4 ashfoxEvalCloudTransport(
     odLo,
     odMid,
     odHi,
-    vec3(visLo, visHi, sunEl)
+    vec3(visLo, visHi, sunEl),
+    ashfoxEvalSunDisc(dir, sunDir, sunColor, ashfoxSunDiscTerms(sunDir, mieHalo, sunSamples))
   );
 }
 
