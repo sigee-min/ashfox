@@ -183,9 +183,6 @@ export const CARDINAL_DIRS: readonly CardinalDir[] = Object.freeze([
   Object.freeze({ dx: 0, dz: -1 }),
 ]);
 
-const COORD_BIAS = 0x2000000;
-const COORD_STRIDE = 0x4000000;
-
 export const assertInt = (value: number, label: string): number => {
   if (!Number.isSafeInteger(value)) throw new Error(`Expected integer ${label}: ${String(value)}`);
   return value;
@@ -220,13 +217,6 @@ export const toCardinal = (dx: number, dz: number): CardinalDir => ({
   dx: dx === 1 ? 1 : dx === -1 ? -1 : 0,
   dz: dz === 1 ? 1 : dz === -1 ? -1 : 0,
 });
-
-export const columnKey = (x: number, z: number): number => {
-  if (x < -COORD_BIAS || x >= COORD_BIAS || z < -COORD_BIAS || z >= COORD_BIAS) {
-    throw new Error(`Coordinate out of range: (${x}, ${z})`);
-  }
-  return (x + COORD_BIAS) * COORD_STRIDE + (z + COORD_BIAS);
-};
 
 export const dirIndexOf = (d: CardinalDir): number =>
   d.dx === 1 ? 0 : d.dx === -1 ? 1 : d.dz === 1 ? 2 : 3;

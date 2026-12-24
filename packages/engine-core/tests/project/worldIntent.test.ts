@@ -4,6 +4,7 @@ import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import * as wi from '../../src/project/world/intent';
+import { fieldsForBlock } from '../../src/project/world/intent/schema';
 import { registerTest } from '../support/pending';
 import { loadStdLibsCached } from '../support/stdlibs';
 
@@ -204,8 +205,8 @@ const run = async (): Promise<void> => {
   }
   const fj = JSON.stringify(go(B, [P, A]).intent);
   assert.equal(go(B.replace('0m;', '-0.5m;'), [P, A]).intent!.terrains[0]!.datum, -1);
-  for (const [blk, fs] of Object.entries(wi.WORLD_FIELD_TABLE)) {
-    for (const [n, sp] of Object.entries(fs as Record<string, wi.WorldFieldSpec>)) {
+  for (const blk of ['world', ...wi.WORLD_BLOCK_KINDS] as const) {
+    for (const [n, sp] of Object.entries(fieldsForBlock(blk))) {
       const re = new RegExp(`(${blk} [^{]+\\{[^}]*?\\b${n}\\s*=\\s*)([^;]+)(;)`);
       const nx = sp.packRefs
         ? B.replace(new RegExp(`\\b${n} = k\\.`), `${n} = a.`)

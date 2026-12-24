@@ -120,7 +120,7 @@ interface Publication {
 }
 
 /** Lays a world out and publishes it under `root`. */
-export const publishWorld = async (
+const publishWorld = async (
   root: string,
   world: RegionalWorld,
   { delivered, cache, jobs, signal, check }: Publication,

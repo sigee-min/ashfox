@@ -80,7 +80,7 @@ export type NonWorldDirectoryProduct = EntryProductBase &
       }
   );
 
-export interface WorldPipelineHooks<TW extends EntryProductBase & { readonly kind: 'world' }> {
+interface WorldPipelineHooks<TW extends EntryProductBase & { readonly kind: 'world' }> {
   readonly planEntry: (
     entry: DirectoryEntry,
     prep: ReturnType<typeof prepareWorkspaceInputs>,

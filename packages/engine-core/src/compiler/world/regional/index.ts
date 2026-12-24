@@ -12,7 +12,6 @@
  * - Dependency discovery reads sources and runs no layout.
  */
 export { collectWorldDependencies } from './dependencies';
-export type { DependencyInput, WorldDependencies } from './dependencies';
 export { planRegionalWorld } from './plan';
 export { exteriorTile, iterateRegionalTiles, regionalTile } from './tiles';
 export type * from './types';

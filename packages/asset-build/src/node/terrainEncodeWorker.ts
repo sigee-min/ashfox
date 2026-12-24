@@ -16,16 +16,6 @@ declare const ASHFOX_LOAD_KTX2_ENCODER:
     })
   | undefined;
 
-export interface TerrainBatchJob {
-  readonly width: number;
-  readonly height: number;
-  /** Lets the encoder make the mip chain; without it the file holds the layers as given. */
-  readonly mipGen: boolean;
-  readonly srgb: boolean;
-  readonly normalRenorm: boolean;
-  readonly layers: readonly Uint8Array[];
-}
-
 export type TerrainEncodeRequest =
   | {
       readonly id: number;

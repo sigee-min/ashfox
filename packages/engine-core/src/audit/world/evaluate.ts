@@ -78,7 +78,7 @@ interface WorldAuditGateResult {
 
 const WORLD_AUDIT_SCHEMA_VERSION = 1;
 
-export interface WorldAuditReport {
+interface WorldAuditReport {
   readonly schemaVersion: typeof WORLD_AUDIT_SCHEMA_VERSION;
   readonly worldId: string;
   readonly passed: boolean;

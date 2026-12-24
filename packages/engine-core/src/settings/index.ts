@@ -22,7 +22,6 @@ export {
 export {
   MAX_SURFACE_ATLAS_PX,
   MAX_SURFACE_TILE_PX,
-  SURFACE_TILE_SIZES,
   isSurfaceTilePx,
 } from '../../../../packages/library/sdk/spec/surface';
 export {
