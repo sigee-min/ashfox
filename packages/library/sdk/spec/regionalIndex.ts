@@ -33,6 +33,7 @@ import type { AmbientPresetId, WorldAmbientPresetMap } from './ambient.ts';
 import type { WorldTimeStage } from './timeStages.ts';
 import type { WorldAmbiencePresetWire } from './ambience.ts';
 import type { ResolvedWater } from './waterWire.ts';
+import { WATER_BODY_KINDS } from './water.ts';
 import {
   SURFACE_CLASS_IDS,
   SURFACE_VARIATION_MASK,
@@ -292,6 +293,16 @@ export const regionalSoundHolds = (
   (stages === undefined || stages.includes(heard.stage)) &&
   (space === undefined || (space === 'inside') === heard.inside);
 
+/**
+ * A wet tile has one water primitive, with one material that names no body. `TEXCOORD_1` of a
+ * vertex is `(0, index / REGIONAL_WATER_BODY_SCALE)`, the index of its body in
+ * `RegionalScene.water`, read as `floor(y * 255 + 0.5)` and taken flat: the vertices of a face
+ * agree. A reader refuses an index outside the records by name.
+ */
+export const REGIONAL_WATER_BODY_SCALE = 255;
+/** A scene has at most one body of each water kind. */
+export const REGIONAL_WATER_BODY_CAPACITY = WATER_BODY_KINDS.length;
+
 /** A water body of the world: its resolved look and the clock of its waves. */
 export interface RegionalWater extends ResolvedWater {
   /** Factor on the time of the waves; absent means 1, and 0 leaves them still. */
@@ -304,7 +315,7 @@ export interface RegionalScene {
   readonly atmosphere: WorldAtmosphereWire;
   /** Metres. */
   readonly seaLevel: number;
-  /** One body per water kind the world can show; the `bodyIndex` of a water material names its own. */
+  /** One body per water kind the world can show; the vertices of the water name their own. */
   readonly water: readonly RegionalWater[];
   /** The named views of the world, each by its lens alone; a top map has no eye. */
   readonly previews: NonNullable<WorldManifestWire['previews']>;

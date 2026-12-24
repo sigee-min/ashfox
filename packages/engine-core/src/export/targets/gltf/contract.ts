@@ -241,7 +241,7 @@ export interface GltfMaterial {
   };
   extras?: {
     ashfoxBlendMode?: 'additive' | 'blend';
-    readonly ashfoxWater?: { readonly bodyIndex: number; readonly flowSpeed?: number };
+    readonly ashfoxWater?: { readonly bodyIndex?: number; readonly flowSpeed?: number };
   } & Readonly<Record<string, unknown>>;
 }
 
