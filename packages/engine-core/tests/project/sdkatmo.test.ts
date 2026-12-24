@@ -549,7 +549,8 @@ const run = async (): Promise<void> => {
     `grazing storm converges beyond 32 steps: g32=${graz32}, g96=${graz96}, g128=${graz128}`,
   );
   assert.ok(
-    !/gl_FragCoord|52\.9829189|jitterSeed|uCloudLayers\s*>=/.test(WORLD_SKY_FRAGMENT_GLSL),
+    !/52\.9829189|jitterSeed|uCloudLayers\s*>=/.test(WORLD_SKY_FRAGMENT_GLSL) &&
+      !cloudGlsl.includes('gl_FragCoord'),
     'legacy correlated cloud jitter and tier fallback paths removed',
   );
   assert.equal(

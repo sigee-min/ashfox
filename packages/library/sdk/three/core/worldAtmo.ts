@@ -52,6 +52,13 @@ import { bindWorldRootPom } from './worldWaterPom';
 import { findEntityWetExposureOwner } from './worldWetExposure';
 import { collectRootMeshes } from './helpers';
 import { createCloudVolumeUniforms, syncCloudVolumeUniforms } from './cloudVolume';
+import {
+  createBlockMaterial,
+  createRayMaterial,
+  createSkyDome,
+  createSkyDomeMaterial,
+  createSkyMaterial,
+} from './worldSkyCloud';
 import { createLampHazeUniforms, syncLampHazeUniforms } from './lampHaze';
 import { parseGlslSections } from './glslSections';
 
@@ -137,19 +144,6 @@ const createSkyLutMaterial = (uniforms: SkyUniformMap): THREE.ShaderMaterial =>
     fragmentShader: buildSkyLutFragmentShader(threeAdapter().shaders.worldSkyFrag),
   });
 
-const createSkyMaterial = (uniforms: SkyUniformMap): THREE.ShaderMaterial =>
-  new THREE.ShaderMaterial({
-    name: 'world_sky',
-    side: THREE.BackSide,
-    depthTest: true,
-    depthWrite: false,
-    depthFunc: THREE.LessEqualDepth,
-    fog: false,
-    uniforms,
-    vertexShader: threeAdapter().shaders.worldSkyVert,
-    fragmentShader: threeAdapter().shaders.worldSkyFrag,
-  });
-
 const createSkyUniformStubs = (uniforms: SkyUniformMap): SkyUniformMap => {
   const stubs: SkyUniformMap = {};
   for (const [k, u] of Object.entries(uniforms)) {
@@ -166,6 +160,8 @@ interface RendererSkyBakePool {
   lutMat: THREE.ShaderMaterial | null;
   envSkyMat: THREE.ShaderMaterial | null;
   skyMat: THREE.ShaderMaterial | null;
+  rayMat: THREE.ShaderMaterial | null;
+  blockMat: THREE.ShaderMaterial | null;
   envBaker: ThreeSkyEnvironmentBaker | null;
   readonly canvas: HTMLCanvasElement | undefined;
   readonly onContextLost: () => void;
@@ -181,6 +177,10 @@ function disposeSkyBakePoolIdle(pool: RendererSkyBakePool): void {
   pool.envSkyMat = null;
   pool.skyMat?.dispose();
   pool.skyMat = null;
+  pool.rayMat?.dispose();
+  pool.rayMat = null;
+  pool.blockMat?.dispose();
+  pool.blockMat = null;
   pool.envBaker?.dispose();
   pool.envBaker = null;
 }
@@ -197,6 +197,8 @@ export function registerSkyBakeOwner(renderer?: THREE.WebGLRenderer): () => void
       lutMat: null,
       envSkyMat: null,
       skyMat: null,
+      rayMat: null,
+      blockMat: null,
       envBaker: null,
       canvas: renderer.domElement,
       onContextLost: () => {
@@ -228,7 +230,7 @@ const getSkyBakeGeneration = (renderer?: THREE.WebGLRenderer): number =>
 
 function anchorSkyProgram(
   renderer: THREE.WebGLRenderer,
-  slot: 'lutMat' | 'envSkyMat' | 'skyMat',
+  slot: 'lutMat' | 'envSkyMat' | 'skyMat' | 'rayMat' | 'blockMat',
   geometry: THREE.BufferGeometry,
   uniforms: SkyUniformMap,
   create: (u: SkyUniformMap) => THREE.ShaderMaterial,
@@ -308,7 +310,16 @@ function anchorMainSkyProgram(
   scene: THREE.Scene,
 ): null {
   if (renderer && camera) {
-    anchorSkyProgram(renderer, 'skyMat', geometry, uniforms, createSkyMaterial, scene, camera);
+    anchorSkyProgram(renderer, 'skyMat', geometry, uniforms, createSkyDomeMaterial, scene, camera);
+    // The cloud pass draws a scene of its own into targets of its own, and a program is made for both.
+    const into = new THREE.WebGLRenderTarget(1, 1, { count: 2, type: THREE.HalfFloatType });
+    const [bare, flat] = [new THREE.Scene(), new THREE.OrthographicCamera()];
+    withRenderState(renderer, () => {
+      renderer.setRenderTarget(into);
+      anchorSkyProgram(renderer, 'rayMat', geometry, uniforms, createRayMaterial, bare, flat);
+      anchorSkyProgram(renderer, 'blockMat', geometry, uniforms, createBlockMaterial, bare, flat);
+    });
+    into.dispose();
   }
   return null;
 }
@@ -1419,16 +1430,11 @@ export function createAshfoxWorldAtmosphere(
   const skyLut = createWorldSkyLut(skyU, aerial, () => {
     envContextDirty = true;
   });
-  // Fresh private ShaderMaterial per mount; first disposed mount anchors the live runtime's programs.
-  const skyMat = createSkyMaterial(skyU);
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(tuning.skyRadius, 32, 16), skyMat);
-  sky.name = 'ashfoxWorldSky';
+  // Fresh private materials per mount; the first disposed mount anchors the live runtime's programs.
+  const dome = createSkyDome(skyU, tuning.skyRadius, (drawing) => skyLut.ensureBaked(drawing));
+  const { sky, material: skyMat, envMaterial: envSkyMat } = dome;
   let lastMainCam: THREE.Camera | null = null;
   bindSkyMainCamTracker(sky, scene, (cam) => (lastMainCam = cam));
-  // The sky reads only its table, so whoever draws it fills it, with or without a renderer at mount.
-  sky.onBeforeRender = (drawing) => skyLut.ensureBaked(drawing);
-  sky.frustumCulled = false;
-  sky.renderOrder = 900;
   skyVisibleRef = sky;
   const skyFrame = createSkyFrame(sky, cloudVolumeUniforms, lampHazeUniforms, aerial);
   const hemi = new THREE.HemisphereLight('#bcd6f5', tuning.hemiGroundCoolHex, tuning.hemiDayBase);
@@ -1541,7 +1547,7 @@ export function createAshfoxWorldAtmosphere(
     const gen = getSkyBakeGeneration(renderer);
     const stale = envContextDirty || envBakerGen !== gen;
     // Capture the effective shader inputs and look bounce tints, not the stage label or weather fog.
-    const key = envBakeKey(skyMat.uniforms, skyBounceColor, groundBounceColor);
+    const key = envBakeKey(envSkyMat.uniforms, skyBounceColor, groundBounceColor);
     if (canReuseEnvBake(force, !stale, lastBakedKey === key, envRT)) {
       pendingBake = false;
       return;
@@ -1551,7 +1557,7 @@ export function createAshfoxWorldAtmosphere(
     envRT = bakeEnvSceneWithPool(
       renderer,
       sky.geometry,
-      skyMat,
+      envSkyMat,
       tuning.skyRadius,
       skyU,
       skyBounceColor,
@@ -1885,6 +1891,7 @@ export function createAshfoxWorldAtmosphere(
         );
       }
       syncExposure();
+      dome.expose(renderer);
       skyU.uTime.advance(delta);
       if (ownsWetness && delta > 0) wetness.update(delta);
       syncWetnessUniforms(wetnessUniforms, wetness);
@@ -1972,8 +1979,7 @@ export function createAshfoxWorldAtmosphere(
       this.detach();
       shore.dispose();
       group.removeFromParent();
-      sky.geometry.dispose();
-      skyMat.dispose();
+      dome.dispose();
     },
   };
   return api;

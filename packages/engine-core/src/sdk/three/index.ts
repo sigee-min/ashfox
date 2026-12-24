@@ -108,6 +108,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'worldShore.ts',
   'worldAtmoMaterials.ts',
   'cloudVolume.ts',
+  'worldSkyCloud.ts',
   'lampHaze.ts',
   'worldAtmo.ts',
   'worldLeafBlock.ts',
