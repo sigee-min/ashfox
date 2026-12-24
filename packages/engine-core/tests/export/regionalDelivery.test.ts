@@ -24,12 +24,15 @@ import {
 } from '../../../library/sdk/three/adapters/v185';
 import { bindKtx2Reader } from '../../../library/sdk/three/core/regionalTextures';
 import { openRegionalSource } from '../../../library/sdk/three/core/regionalSource';
+import { createRegionalTileReader } from '../../../library/sdk/three/core/regionalTile';
 import { assembleRegionalZip } from '../../../library/sdk/three/core/regionalZip';
 import { createRegionalStream } from '../../../library/sdk/three/core/regionalStream';
 import { regionalFacts } from '../../src/export/regionalFacts';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import * as regional from '../../src/compiler/world/regional';
+import { exteriorSampler, normalizeTerrain } from '../../src/compiler/world/regions';
+import { sampleBaseTicks } from '../../src/compiler/world/regions/catchment';
 import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { propagateBlockLight } from '../../src/lighting/voxelLight';
@@ -74,8 +77,12 @@ const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 
   populate lamps { along = main; use = k.post; spacing = 10b; }
   preview gate { at = (48m, 30m, 60m); target = (0m, 10m, 0m); } }`;
 const compiled = (path: string) =>
-  compileDirectoryStructure(files, path, evaluateStructureQuality, []).structure;
-const solveStructure = (path: string) => compiled(path).grid;
+  compileDirectoryStructure(files, path, evaluateStructureQuality, []);
+const solveStructure = (path: string) => compiled(path).structure.grid;
+const structureOf = (path: string) => {
+  const { structure, modelSources } = compiled(path);
+  return delivery.structureArchetype(structure, modelSources);
+};
 const access = { read: (path: string) => files.get(path)?.source, solveStructure };
 const ground = virtualLibraryLogicalPath('std/world/surface/terrain');
 const load = (path: string, text = files.get(path)!.source) => wi.readWorldPack(text, path, access);
@@ -88,10 +95,11 @@ const post = cells as unknown as ReturnType<typeof solveStructure>;
 const gridOf = (file: string) => (file === 'a/post.ashfox' ? post : solveStructure(file));
 const scope = createRecordScope(files.keys(), access.read);
 const skin = { records: scope.records, bridge: 'oak_planks', lamp: 'glowstone' };
-const built = delivery.structureArchetype(compiled('a/kiln.ashfox'));
+const built = structureOf('a/kiln.ashfox');
 // Every block is drawn, also one tagged for interiors such as the lantern on this post.
-const { bounds: lit } = delivery.structureArchetype(compiled('a/beacon.ashfox'));
+const { bounds: lit, interior: outdoors } = structureOf('a/beacon.ashfox');
 assert.equal(lit.max[1] - lit.min[1], 2);
+assert.ok(!outdoors, 'a lamp out of doors loads as an inside');
 const unread = encodeGlbContainer({}, new Uint8Array(0)).subarray(1);
 /** No test reads a texel: the KTX2 header of the image, which a loader checks. */
 const encode = async ({ layers, width }: delivery.RegionalImage) => {
@@ -99,7 +107,18 @@ const encode = async ({ layers, width }: delivery.RegionalImage) => {
   const words = new Uint32Array([...head, Math.log2(width) + 1, 0]);
   return Buffer.concat([Buffer.from(words.buffer), layers[0]!.slice(0, 8)]);
 };
-const kinds = { encode, archetypeOf: async () => ({ structure: built }) };
+/** A model of one cube of `side` blocks, as the GLB it ships. */
+const cube = (side: number) => {
+  const box = { min: [0, 0, 0], max: [side, side, side] };
+  const accessors = [{ componentType: 5126, count: 8, type: 'VEC3', ...box }];
+  const meshes = [{ primitives: [{ attributes: { POSITION: 0 } }] }];
+  const scene = { scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes, accessors };
+  const bytes = encodeGlbContainer({ asset: { version: '2.0' }, ...scene }, new Uint8Array(0));
+  return { files: [{ role: 'exterior.glb', bytes }] };
+};
+/** The hearth of a hall is one model and the rest of its furniture another. */
+const propOf = async (file: string) => cube(file.includes('fireplace') ? 2 : 1);
+const kinds = { encode, propOf, archetypeOf: async () => ({ structure: built }) };
 /** The half metres a face covers on one axis. */
 const range = (face: number[][], axis: number): number[] => {
   const low = Math.round(Math.min(...face[axis]!) * 2);
@@ -130,7 +149,10 @@ const check = (directory: string, plan: regional.RegionalPlan): Map<string, stri
   const halls: spec.RegionalPlacement[] = [];
   const cellars: number[][] = [];
   let lowest = Infinity;
-  const planned = [...regional.iterateRegionalTiles(plan)];
+  const planned = Array.from({ length: (maxTx - minTx) * (maxTz - minTz) }, (_, i) => {
+    const tile = { tx: minTx + (i % (maxTx - minTx)), tz: minTz + Math.floor(i / (maxTx - minTx)) };
+    return regional.regionalTile(plan, tile);
+  });
   const land = new Map<string, number>();
   for (const { terrain: t, heights } of planned)
     heights.forEach((y, i) =>
@@ -321,6 +343,12 @@ const readBack = async (root: string): Promise<void> => {
     for (const tile of source.index.tiles.values()) {
       await source.sections(tile, Object.keys(tile.sections));
     }
+    // Water that names a body the scene does not have is refused by name.
+    await assert.rejects(async () => {
+      const { read } = createRegionalTileReader(source, 0);
+      for (const tile of source.index.tiles.values())
+        await read(tile, new AbortController().signal);
+    }, /Regional tile_[0-9_-]+: water body 0, the scene has 0/);
     flip = true;
     const [first] = source.index.tiles.values();
     await assert.rejects(source.sections(first!, ['mesh']), /not the bytes/, 'a changed byte');
@@ -357,6 +385,26 @@ const streamed = async (index: spec.RegionalIndex): Promise<void> => {
     assert.deepEqual(shown, spec.selectRegionalTiles(index, [x, 0], reach).sort(), `eye ${x}`);
   }
 };
+/** The inside of a hall is a file and a list of models, and one model is stored once. */
+const insides = (directory: string): readonly spec.RegionalArchetype[] => {
+  const text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8');
+  const { header } = spec.readRegionalIndex(text);
+  const hall = header.archetypes.find(({ id }) => id === 'kit.hall')!;
+  const roles = hall.files.map(({ role }) => role);
+  assert.deepEqual(roles, ['exterior.glb', 'interior.glb']);
+  const { props } = hall.interior!;
+  const [x, z] = hall.pivot;
+  assert.deepEqual(
+    props.map(({ position }) => position.join()).sort(),
+    built.props.map(({ position: [px, py, pz] }) => [px - x, py, pz - z].join()).sort(),
+  );
+  const models = [...new Set(props.map((prop) => prop.archetype))];
+  assert.equal(models.length, 2, 'one archetype for one model');
+  const [named, none] = [models[0], header.archetypes.length].map((at) => `"archetype":${at}`);
+  assert.throws(() => spec.readRegionalIndex(text.replace(named!, none!)), /names no archetype/);
+  return models.map((at) => header.archetypes[at]!);
+};
+
 /** A visitor starts at an authored view, else on a street into the first plaza, else nowhere. */
 const startViews = (
   pack: ReturnType<typeof load>['pack'],
@@ -809,6 +857,27 @@ const run = async (): Promise<void> => {
     const text = delivery.writeRegional({ ...world, archetypeOf: async () => ({ files }) });
     await assert.rejects(publishRegional(root, text), /"kit\.hall" has no exterior\.glb model/);
     check(first.directory, plan);
+    const [terrain, far] = [normalizeTerrain(plan.terrain), 4096];
+    const sample = exteriorSampler(terrain, plan.summary, 2 * far);
+    const at = (n: number, g = sample(far, far, Math.ceil(2 ** n / 2), 0, 2 ** n)) =>
+      g.heights.filter((_, i) => !g.waterKind[i]);
+    const own = (_: number, i: number) =>
+      sampleBaseTicks(far + (i % 64), far + (i >> 6), plan.summary.seed, terrain, []);
+    assert.deepEqual(at(0), at(0).map(own), 'the finest ring ground lost an octave');
+    const relief = [6, 7].map((n) => new Set(at(n)).size > 1);
+    assert.deepEqual(relief, [true, false], 'octaves of a coarse ring tile');
+    for (const { files: own, lights } of insides(first.directory))
+      assert.deepEqual([own.map(({ role }) => role), lights], [['exterior.glb'], undefined]);
+    // The order in which a structure names its models does not reach the index.
+    const turned = { structure: { ...built, props: [...built.props].reverse() } };
+    const reversed = delivery.writeRegional({ ...world, archetypeOf: async () => turned });
+    assert.equal((await publishRegional(root, reversed)).generation, first.generation);
+    // A model that the world places anyway is not stored a second time for the hall.
+    const archetypeOf = async (id: string) => (id === 'kit.post' ? cube(1) : { structure: built });
+    const placed = delivery.writeRegional({ ...world, archetypeOf });
+    const shared = await publishRegional(mkdtempSync(join(root, 'shared-')), placed);
+    const reused = insides(shared.directory).some(({ id }) => id === 'kit.post');
+    assert.ok(reused, 'the placed model is stored twice');
     await readBack(root);
     await hosted(root);
     await inParts(world, root, mkdtempSync(join(root, 'split-')));

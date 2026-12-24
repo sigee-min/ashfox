@@ -12,7 +12,8 @@
  *   touches them from outside is finest. A finest ring tile is built as any finest tile, from its
  *   own ground and that around it, and carries its mesh only.
  * - A coarser ring tile reads the ground at half its cell and is reduced by one step, so it is what
- *   a parent of finest tiles would be.
+ *   a parent of finest tiles would be, less the noise finer than two of its columns: octaves of
+ *   the terrain, and surface patches, of which the heaviest block stays.
  */
 import { exteriorTile, type RegionalPlan } from '../../../../../compiler/world/regional';
 import {
@@ -35,6 +36,18 @@ export const inBounds = (bounds: TileRange, level: number, x: number, z: number)
     (z + 1) * side > bounds.minTz
   );
 };
+
+/** The plan as columns `column` blocks apart show it: finer patches go to their heaviest block. */
+const seenFrom = (plan: RegionalPlan, column: number): RegionalPlan => ({
+  ...plan,
+  surfaces: plan.surfaces.map((mix) => {
+    if (mix.patchBlocks >= 2 * column) return mix;
+    const most = Math.max(...mix.layers.map((layer) => layer.weight));
+    const only = mix.layers.findIndex((layer) => layer.weight === most);
+    const layers = mix.layers.map((layer, at) => ({ ...layer, weight: at === only ? 1 : 0 }));
+    return { ...mix, layers };
+  }),
+});
 
 export const exteriorOf = (plan: RegionalPlan, context: RegionalContext, fogDensity: number) => {
   if (!(fogDensity > 0)) {
@@ -68,17 +81,19 @@ export const exteriorOf = (plan: RegionalPlan, context: RegionalContext, fogDens
     const [px, pz] = [floorDiv(x, 2), floorDiv(z, 2)];
     return split(level + 1, px, pz) && holds(level + 1, px, pz);
   };
-  /** A square of columns `stride` blocks apart; `(tx, tz)` counts squares of that width. */
-  const slice = (tx: number, tz: number, stride = 1): TileSlice => {
+  /** What a tile of `level` reads at `(tx, tz)`: a whole finest tile, or a quarter of a coarser. */
+  const slice = (tx: number, tz: number, level = 0): TileSlice => {
+    const stride = level ? 2 ** (level - 1) : 1;
     const span = tileBlocks * stride;
-    const ground = sample(tx * span, tz * span, stride, plan.ground.shoreBlocks);
-    return { ...sliceOf(exteriorTile(plan, ground), context), bare: true };
+    const column = 2 ** level;
+    const ground = sample(tx * span, tz * span, stride, plan.ground.shoreBlocks, column);
+    const seen = level ? seenFrom(plan, column) : plan;
+    return { ...sliceOf(exteriorTile(seen, ground), context), bare: true };
   };
   /** The job of a coarse ring tile, from its four quarters. */
   const jobOf = (level: number, x: number, z: number): RegionalJob => {
-    const stride = 2 ** (level - 1);
     const children = [0, 1, 2, 3].map((at) => {
-      const { columns } = slice(2 * x + (at & 1), 2 * z + (at >> 1), stride);
+      const { columns } = slice(2 * x + (at & 1), 2 * z + (at >> 1), level);
       return { columns, lights: [], errorTicks: 0 };
     });
     return { kind: 'parent', level, x, z, children };

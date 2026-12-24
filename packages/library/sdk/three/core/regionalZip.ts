@@ -13,7 +13,7 @@ import {
 } from '../../spec/regionalIndex';
 import { openRegionalSource } from './regionalSource';
 
-export interface RegionalZipOptions {
+interface RegionalZipOptions {
   readonly fetchFn?: typeof fetch;
   readonly signal?: AbortSignal;
   /** The directory the entries lie under, as the pages that serve the world name it. */

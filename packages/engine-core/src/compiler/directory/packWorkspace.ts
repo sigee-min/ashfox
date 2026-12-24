@@ -40,6 +40,7 @@ export type CompiledObject =
   | {
       readonly kind: 'structure';
       readonly product: ReturnType<typeof compileDirectoryStructure>['structure'];
+      readonly modelSources: Readonly<Record<string, string>>;
     };
 
 export const reject = (file: string, diagnostics: readonly WorldIntentDiagnostic[]): never => {
@@ -84,7 +85,7 @@ const compilerOf = (source: WorkspaceModuleSource, filesByPath: FilesByPath) => 
       if (products.length === 0) throw new Error(`Missing model source: ${path}`);
       object = { kind: 'model', product: products[0]! };
     } else {
-      const { structure } = compileDirectoryStructure(
+      const { structure, modelSources } = compileDirectoryStructure(
         filesByPath,
         path,
         source.evaluateStructureAudit,
@@ -93,7 +94,7 @@ const compilerOf = (source: WorkspaceModuleSource, filesByPath: FilesByPath) => 
         path,
         blocks,
       );
-      object = { kind: 'structure', product: structure };
+      object = { kind: 'structure', product: structure, modelSources };
     }
     compiled.set(path, object);
     return object;

@@ -345,16 +345,40 @@ export interface RegionalScene {
   };
 }
 
+/** Metres from the box of a placement within which its inside loads, and past that it stays. */
+export const REGIONAL_INTERIOR_LOAD_METERS = 72;
+export const REGIONAL_INTERIOR_HYSTERESIS_METERS = 16;
+
+/** A model standing in a building, drawn as the `exterior.glb` of its archetype. */
+export interface RegionalProp {
+  /** Number of its archetype in the header. */
+  readonly archetype: number;
+  /** Where its pivot stands, in blocks from the pivot of the building. */
+  readonly position: readonly [number, number, number];
+  /** Yaw in degrees about +Y, in the frame of the building. */
+  readonly rotation: number;
+}
+
+/** What is inside a building besides what its `interior.glb` draws. */
+export interface RegionalInterior {
+  readonly props: readonly RegionalProp[];
+}
+
 export interface RegionalArchetype extends RegionalDesign {
   readonly id: string;
   /** Point of the files, in blocks of X and Z, that lands on the anchor of a placement. */
   readonly pivot: readonly [number, number];
   /** Box of `exterior.glb` in blocks from the pivot, Y from the height of a placement. */
   readonly bounds: { readonly min: RegionalPoint; readonly max: RegionalPoint };
-  /** Always with `exterior.glb`, the one model a runtime draws, in full detail. */
+  /**
+   * Always with `exterior.glb`, the one model a runtime draws at any distance, in full detail. A
+   * building may add `interior.glb`, the same kind of model for what shows only from within.
+   */
   readonly files: readonly (RegionalFileRef & { readonly role: string })[];
   /** For a model that samples no array: entry `i` belongs to material `i` of `exterior.glb`. */
   readonly maps?: readonly RegionalMaps[];
+  /** Its inside, loaded only near a placement. */
+  readonly interior?: RegionalInterior;
 }
 
 export interface RegionalFlight {
@@ -504,6 +528,12 @@ const TILE_WIRE: WireTable = {
   sections: wireRequired('record'),
 };
 
+const PROP_WIRE: WireTable = {
+  archetype: wireRequired('index'),
+  position: wireRequired('vec3'),
+  rotation: wireRequired('finite'),
+};
+
 const FILE_WIRE: WireTable = {
   path: wireRequired('text'),
   bytes: wireRequired('index'),
@@ -619,6 +649,12 @@ export const readRegionalHeader = (line: string): RegionalHeader => {
   }
   for (const archetype of header.archetypes) {
     for (const file of archetype.files) checkFile(file, archetype.id, false);
+    for (const prop of archetype.interior?.props ?? []) {
+      checked<RegionalProp>(prop, PROP_WIRE, `${archetype.id}.interior.props`);
+      if (prop.archetype >= header.archetypes.length) {
+        fail(`${archetype.id} stands a prop that names no archetype`);
+      }
+    }
     for (const { base, mr, normal } of archetype.maps ?? []) {
       for (const file of [base, mr, normal]) if (file) checkFile(file, `${archetype.id} map`);
     }
