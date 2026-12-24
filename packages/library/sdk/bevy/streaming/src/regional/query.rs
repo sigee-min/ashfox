@@ -92,7 +92,7 @@ impl AshfoxRegionalGround {
     }
 
     pub(crate) fn show(&mut self, key: TileKey, data: Arc<RegionalGroundData>) {
-        if key.level == 0 {
+        if !data.height.is_empty() {
             self.tiles.insert([key.x, key.z], data);
         }
     }

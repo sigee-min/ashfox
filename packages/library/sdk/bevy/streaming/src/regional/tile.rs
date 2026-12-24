@@ -45,13 +45,24 @@ fn read_sub(bytes: &[u8], data: &mut RegionalGroundData) -> Result<(), String> {
 
 fn read_ground(
     record: &RegionalTileRecord,
-    cells: usize,
+    header: &RegionalHeader,
     sections: &RegionalSections,
 ) -> Result<RegionalGroundData, String> {
     let mut data = RegionalGroundData::default();
     if record.level > 0 {
         return Ok(data);
     }
+    // Bounds are whole finest tiles, with the upper edges excluded.
+    let b = header.bounds;
+    let x = b.min_tx..b.max_tx;
+    let z = b.min_tz..b.max_tz;
+    if !x.is_empty() && !z.is_empty() && (!x.contains(&record.x) || !z.contains(&record.z)) {
+        if record.sections.len() != 1 || !record.sections.contains_key("mesh") {
+            return Err("an outer ring tile must contain only a mesh".to_owned());
+        }
+        return Ok(data);
+    }
+    let cells = (header.tile_blocks as usize).pow(2);
     let height = sections.get("height").filter(|h| h.len() == cells * 2);
     let height = height.ok_or("a finest tile needs a height per column")?;
     data.height = height
@@ -83,8 +94,7 @@ pub(crate) fn read_tile(
     record: &RegionalTileRecord,
     sections: &RegionalSections,
 ) -> Result<RegionalTile, String> {
-    let cells = (header.tile_blocks as usize).pow(2);
-    let mut ground = read_ground(record, cells, sections)?;
+    let mut ground = read_ground(record, header, sections)?;
     ground.placements = read_list(sections.get("placements"))?;
     let known = |p: &RegionalPlacement| p.archetype < header.archetypes.len() && p.turn < 4;
     if !ground.placements.iter().all(known) {

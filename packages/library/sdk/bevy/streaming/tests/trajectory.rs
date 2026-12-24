@@ -551,11 +551,13 @@ fn regional_vectors_take_memory_in_one_order() {
     let mut tiles = case["tiles"].as_array().unwrap().clone();
     tiles.sort_by_key(|tile| tile["level"].as_u64());
     let mut lines = vec![header.to_string()];
+    let section = serde_json::json!({"offset":0, "length":1,
+        "sha256":format!("sha256:{}", ashfox_bevy_foundation::delivery::sha256_hex(b"x"))});
     for tile in &mut tiles {
         let record = tile.as_object_mut().unwrap();
         record.remove("key");
         let rest = serde_json::json!({ "neighbours": 0, "minTick": 0, "maxTick": 1, "water": [],
-            "triangles": 0, "placements": 0, "pack": file, "sections": {},
+            "triangles": 0, "placements": 0, "pack": file, "sections": {"mesh": section},
             "closing": { "east": none, "west": none, "south": none, "north": none } });
         record.extend(rest.as_object().unwrap().clone());
         lines.push(tile.to_string());
@@ -649,27 +651,29 @@ fn regional_vectors_take_memory_in_one_order() {
     use ashfox_bevy_foundation::delivery::sha256_hex;
     use ashfox_bevy_streaming::regional::*;
     let (dir, scene) = (Dir::default(), sha256_hex(b"{}"));
-    let publish = |revision: &str| {
+    let publish = |revision: &str, header: &serde_json::Value, lines: &[String]| {
         let mut header = header.clone();
         header["revision"] = revision.into();
         header["scene"] =
             serde_json::json!({ "path": "s", "bytes": 2, "sha256": format!("sha256:{scene}") });
         let text = [&[header.to_string()], &lines[1..]].concat().join("\n");
         let name = sha256_hex(text.as_bytes());
-        for (at, bytes) in [("index.jsonl", text.as_str()), ("s", "{}"), ("p", "")] {
+        for (at, bytes) in [("index.jsonl", text.as_str()), ("s", "{}"), ("p", "x")] {
             dir.insert_asset_text(Path::new(&format!("w/generations/{name}/{at}")), bytes);
         }
         let current = format!(r#"{{"generation":"{name}"}}"#);
         dir.insert_asset_text(Path::new("w/current.json"), &current);
     };
-    publish("first");
+    publish("first", &header, &lines);
     let mut a = App::new();
     let root = dir.clone();
     let source = move || Box::new(MemoryAssetReader { root: root.clone() }) as _;
     a.register_asset_source(AssetSourceId::Default, AssetSourceBuilder::new(source));
     a.add_plugins((MinimalPlugins, AssetPlugin::default(), AshfoxRegionalPlugin));
     a.init_resource::<Log>();
-    a.add_observer(|_: On<AshfoxTileFailed>, mut l: ResMut<Log>| l.0.push(ChunkCoord::new(0, 0)));
+    a.add_observer(|e: On<AshfoxTileFailed>, mut l: ResMut<Log>| {
+        l.0.push(ChunkCoord::new(e.key.x, e.key.z));
+    });
     a.world_mut().resource_mut::<NextState<_>>().set(Ph::Active);
     a.world_mut().spawn(Fo);
     let key = AssetKey::new("w").unwrap();
@@ -697,7 +701,7 @@ fn regional_vectors_take_memory_in_one_order() {
     };
     until(&mut a, &|a| !rs::<Log>(a).0.is_empty());
     assert_eq!(rs::<AshfoxRegionalState>(&a).shown_tiles().len(), 2);
-    publish("second");
+    publish("second", &header, &lines);
     let server = rs::<AssetServer>(&a).clone();
     a.world_mut().resource_mut::<Tr>().reload(&server, &key);
     until(&mut a, &|a| {
@@ -709,9 +713,45 @@ fn regional_vectors_take_memory_in_one_order() {
         revision(a).as_deref() == Some("second")
     });
     world.sha256 = Some(scene.clone());
-    a.insert_resource(world);
+    a.insert_resource(world.clone());
     until(&mut a, &|a| rs::<AshfoxRegionalState>(a).error().is_some());
     assert_eq!(revision(&a).as_deref(), Some("second"));
-    let tiles = a.world_mut().query::<&AshfoxTile>().iter(a.world()).count();
-    assert_eq!(tiles, 2);
+    let held = a.world_mut().query::<&AshfoxTile>().iter(a.world()).count();
+    assert_eq!(held, 2);
+
+    world.sha256 = None;
+    a.insert_resource(world);
+    // A single authored tile in either row puts all four edges and corners in the cut.
+    a.world_mut().resource_mut::<AshfoxRegionalConfig>().reach =
+        case["reach"].as_u64().unwrap() as u32;
+    for (name, x, z, failed) in [("north", 1, 0, 1), ("south", 2, 1, 1), ("bad", 2, 1, 2)] {
+        header["bounds"] = serde_json::json!({"minTx":x,"minTz":z,"maxTx":x+1,"maxTz":z+1});
+        if name == "bad" {
+            let mut outside = tiles[0].clone();
+            outside["sections"]["height"] = section.clone();
+            lines[1] = outside.to_string();
+        }
+        a.world_mut().resource_mut::<Log>().0.clear();
+        publish(name, &header, &lines);
+        a.world_mut().resource_mut::<Tr>().reload(&server, &key);
+        until(&mut a, &|a| {
+            revision(a).as_deref() == Some(name)
+                && rs::<AshfoxRegionalState>(a)
+                    .stats()
+                    .is_some_and(|s| s.ready + s.failed == tiles.len())
+        });
+        tick(&mut a, 1);
+        let state = rs::<AshfoxRegionalState>(&a);
+        assert_eq!(state.stats().unwrap().failed, failed, "{name}");
+        assert!(rs::<Log>(&a).0.contains(&ChunkCoord::new(x, z)));
+        assert!(state.shown_tiles().contains(&TileKey::new(1, x / 2, 0)));
+        assert_eq!(state.shown_tiles().len(), if failed == 1 { 5 } else { 2 });
+        let ground = rs::<AshfoxRegionalGround>(&a);
+        for tile in state.shown_tiles().into_iter().filter(|k| k.level == 0) {
+            let [x, z] =
+                [tile.x, tile.z].map(|i| f64::from(i) * f64::from(index.header.tile_blocks));
+            assert_eq!(ground.height_at(x, z, None), None);
+            assert_eq!(ground.walkable_at(x, z, None), None);
+        }
+    }
 }
