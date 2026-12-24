@@ -216,7 +216,6 @@ export interface WorldStreet {
   readonly shore_wish: number;
   readonly turn_cost: number;
   readonly crossing_every?: number;
-  readonly shoulder: WorldContentRef;
   readonly junction: WorldContentRef;
   readonly crossing: WorldContentRef;
   readonly stair: WorldContentRef;
@@ -224,6 +223,7 @@ export interface WorldStreet {
   readonly threshold: WorldContentRef;
   readonly edges?: readonly WorldContentRef[];
   readonly lot_edge?: WorldContentRef;
+  readonly shoulder?: { readonly width: number; readonly surface: WorldContentRef };
   readonly verge?: { readonly width: number; readonly surface: WorldContentRef };
   readonly sidewalk?: {
     readonly width: number;
