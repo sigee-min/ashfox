@@ -4,8 +4,10 @@
  *
  * Owner: regional delivery.
  * Guarantees:
- * - The roots reach at least `EXTERIOR_METERS` beyond the authored bounds, and every tile above an
- *   end of the tree has all four children, so the roots are covered exactly once.
+ * - The roots reach at least the haze length of the world's look beyond the authored bounds: one
+ *   over its `fog_density`, past which its clear air shows little of the ground. A look without
+ *   haze is refused, as no distance would hide the edge.
+ * - Every tile above an end of the tree has all four children, so the roots are covered once.
  * - A tile is as coarse as half its side of distance to the bounds allows, so every tile that
  *   touches them from outside is finest. A finest ring tile is built as any finest tile, from its
  *   own ground and that around it, and carries its mesh only.
@@ -23,13 +25,6 @@ import {
 import { sliceOf, type TileSlice } from './leafInput';
 import type { RegionalContext, RegionalJob } from './types';
 
-/** The highest viewpoint a runtime supports, above the ground at the border. */
-const VIEWPOINT_METERS = 128;
-/** How far under the true horizon the edge of the world may stand, seen from that viewpoint. */
-const EDGE_DEGREES = 1;
-/** Ground this far beyond the bounds keeps the edge that close to the horizon. */
-export const EXTERIOR_METERS = VIEWPOINT_METERS / Math.tan((EDGE_DEGREES * Math.PI) / 180);
-
 /** Whether the tile `(level, x, z)` covers a finest tile of the authored bounds. */
 export const inBounds = (bounds: TileRange, level: number, x: number, z: number): boolean => {
   const side = 2 ** level;
@@ -41,10 +36,16 @@ export const inBounds = (bounds: TileRange, level: number, x: number, z: number)
   );
 };
 
-export const exteriorOf = (plan: RegionalPlan, context: RegionalContext) => {
+export const exteriorOf = (plan: RegionalPlan, context: RegionalContext, fogDensity: number) => {
+  if (!(fogDensity > 0)) {
+    throw new Error(
+      'Regional world: fog_density must be above 0 to say how far the ground goes on',
+    );
+  }
   const terrain = normalizeTerrain(plan.terrain);
   const { minTx, minTz, maxTx, maxTz, tileBlocks } = terrain;
-  const needed = Math.max(-minTx, maxTx, -minTz, maxTz) + EXTERIOR_METERS / REGION_TILE_METERS;
+  const haze = 1 / (fogDensity * REGION_TILE_METERS);
+  const needed = Math.max(-minTx, maxTx, -minTz, maxTz) + haze;
   // Four roots around the centre, each the least power of two that reaches far enough.
   const rootLevel = Math.ceil(Math.log2(needed));
   const roots: readonly (readonly [number, number])[] = [

@@ -222,7 +222,7 @@ export async function* writeRegional(
   const archetypeOf = (packId: string) => numbers.get(packId)!;
   const terrain = normalizeTerrain(plan.terrain);
   const bounds: TileRange = terrain;
-  const exterior = exteriorOf(plan, context);
+  const exterior = exteriorOf(plan, context, atmosphere.fogDensity);
   const { rootLevel, roots } = exterior;
   const header: RegionalHeader = {
     format: REGIONAL_INDEX_FORMAT,

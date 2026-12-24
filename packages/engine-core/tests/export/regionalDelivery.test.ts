@@ -232,7 +232,8 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
   const within = hemmed.filter((t) => t.x >= minTx && t.x < maxTx && t.z >= minTz && t.z < maxTz);
   assert.equal(within.length, (maxTx - minTx) * (maxTz - minTz), 'the bounds meet a parent');
   const reach = (2 ** header.rootLevel - maxTx) * header.tileBlocks * header.blockMeters;
-  assert.ok(reach >= 7333, 'the edge stands too near');
+  const scene = JSON.parse(readFileSync(join(directory, header.scene.path), 'utf8'));
+  assert.ok(reach >= 1 / scene.atmosphere.fogDensity, 'the edge stands too near');
   assert.ok(lowest < 0, 'no ground below zero');
   // Each hall has its cellar under its own ground, at a whole or a half block.
   for (const p of halls) {
