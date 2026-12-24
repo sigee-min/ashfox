@@ -5,18 +5,22 @@ structure port_watchhall {
   import "std/structure/block/solids" as solids;
   import "std/structure/block/trees" as trees;
   import "std/structure/style/interiors" as styles;
-  import "std/asset/furniture/chandelier" as f_chandelier;
+  import "std/asset/furniture/bunk_bed" as f_bunk_bed;
+  import "std/asset/furniture/candle" as f_candle;
   import "std/asset/furniture/counter" as f_counter;
   import "std/asset/furniture/fireplace" as f_fireplace;
   import "std/asset/furniture/framed_painting" as f_painting;
-  import "std/asset/furniture/lit_candlestick" as f_candlestick;
   import "std/asset/furniture/mounted_astrolabe" as f_astrolabe;
   import "std/asset/furniture/oak_bench" as f_bench;
+  import "std/asset/furniture/oak_chair" as f_chair;
   import "std/asset/furniture/oak_sconce" as f_sconce;
   import "std/asset/furniture/open_ledger" as f_ledger;
+  import "std/asset/furniture/pendant" as f_pendant;
   import "std/asset/furniture/sealed_scroll" as f_scroll;
   import "std/asset/furniture/shelving" as f_shelving;
+  import "std/asset/furniture/spruce_chest" as f_chest;
   import "std/asset/furniture/spruce_dining_table" as f_dining;
+  import "std/asset/furniture/writing_desk" as f_desk;
   import "std/asset/furniture/woodpile" as f_woodpile;
   import "std/structure/room/programs" as rooms;
   import "../../module/quay/quay.ashfox" as quay;
@@ -42,32 +46,33 @@ structure port_watchhall {
     lamp = lighting.block_lantern(hanging = false);
     lamp_hang = lighting.block_lantern(hanging = true);
     step = shapes.block_stone_brick_stairs(facing = north, half = bottom);
+    stair_wood = shapes.block_spruce_stairs;
+    flue = solids.block_bricks;
   }
   place quay.QuayBeacon { at = (1b, 0b, 11b); rotate = 0; }
   place quay.QuayBeacon { at = (11b, 0b, 11b); rotate = 0; }
   floor ground {
-    at = 0b; height = 10b;
+    at = 0b; height = 5b;
     room hall {
       from = (2b, 2b); size = (9b, 8b); kind = hall;
       plinth = base; wall = wall; floor = boards; ceiling = boards; frame = post;
       program = rooms.Tavern;
       interior {
         dna { arch = nordic; mood = warm_hearth; }
-        architecture { ceiling = vault; baseboard = trim; }
-        mezzanine gallery { on = north; depth = 1; y_offset = 5; railing = iron; }
-        place hearth { asset = f_fireplace; at = (8, 1, 8); facing = north; }
-        place fuel { asset = f_woodpile; at = (7, 1, 8); facing = north; }
-        place charts { asset = f_shelving; at = (3, 1, 8); facing = north; }
-        place duty_counter { asset = f_counter; at = (7, 1, 5); facing = south; }
-        place table { asset = f_dining; at = (4, 1, 5); facing = north; }
-        place bench_s { asset = f_bench; at = (4, 1, 6); facing = north; }
+        architecture { ceiling = open_truss; baseboard = trim; }
+        place hearth { asset = f_fireplace; at = (3, 1, 6); facing = east; against = wall; }
+        place fuel { asset = f_woodpile; at = (3, 1, 5); facing = east; }
+        place charts { asset = f_shelving; at = (3, 1, 8); facing = north; against = wall; }
+        place duty_counter { asset = f_counter; at = (9, 1, 6); facing = west; }
+        place table { asset = f_dining; at = (7, 1, 5); facing = north; }
+        place bench_s { asset = f_bench; at = (7, 1, 6); facing = north; }
         scatter astrolabe { query = { all = [astrolabe]; }; on = table; count = 1; }
-        scatter ledger { query = { all = [ledger]; }; on = table; count = 1; }
         scatter scroll { query = { all = [scroll]; }; on = table; count = 1; }
         scatter taper { query = { all = [candle]; }; on = table; count = 1; }
-        place art { asset = f_painting; at = (3, 3, 8); facing = north; }
-        place sconce_e { asset = f_sconce; at = (9, 3, 8); facing = north; }
-        place light { asset = f_chandelier; }
+        scatter ledger { query = { all = [ledger]; }; on = duty_counter; count = 1; }
+        place art { asset = f_painting; at = (4, 3, 8); facing = north; }
+        place sconce_e { asset = f_sconce; at = (8, 3, 8); facing = north; }
+        place light { asset = f_pendant; }
         lighting { contact_ao_strength = 0.44; }
       }
     }
@@ -77,18 +82,58 @@ structure port_watchhall {
         frame = post; lintel = beam;
         porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
       }
-      window { at = center; size = (3b, 2b); y_offset = 6b; glass = pane; sill = ledge; lintel = beam; }
     }
-    facade windows {
-      on = [hall.west, hall.east, hall.north];
+    facade hall_win {
+      on = [hall.east, hall.north];
       window { at = center; size = (3b, 2b); y_offset = 2b; glass = pane; sill = ledge; lintel = beam; }
-      window { at = center; size = (3b, 2b); y_offset = 6b; glass = pane; sill = ledge; lintel = beam; }
+    }
+    facade hall.west {
+      window { at = 0b; size = (2b, 2b); y_offset = 2b; glass = pane; sill = ledge; lintel = beam; }
     }
   }
+  floor upper {
+    at = 5b; height = 5b;
+    room watch {
+      from = (2b, 2b); size = (9b, 8b); kind = bedroom;
+      wall = wall; floor = boards; ceiling = boards; frame = post;
+      program = rooms.Barracks;
+      interior {
+        dna { arch = nordic; mood = warm_hearth; }
+        architecture { ceiling = open_truss; baseboard = trim; }
+        place bunk_w { asset = f_bunk_bed; at = (3, 6, 7); facing = east; against = wall; }
+        place bunk_e { asset = f_bunk_bed; at = (9, 6, 7); facing = north; against = wall; }
+        place sea_chest { asset = f_chest; at = (3, 6, 5); facing = east; against = wall; }
+        place desk { asset = f_desk; at = (7, 6, 8); facing = north; }
+        place duty_chair { asset = f_chair; at = (7, 6, 7); facing = south; }
+        scatter log { query = { all = [ledger]; }; on = desk; count = 1; }
+        scatter taper_up { query = { all = [candle]; }; on = desk; count = 1; }
+        place sconce_w { asset = f_sconce; at = (3, 8, 5); facing = east; }
+        place light_up { asset = f_pendant; }
+        lighting { contact_ao_strength = 0.44; }
+      }
+    }
+    facade watch.south {
+      door { at = center; size = (1b, 2b); block = door; hinge = left; lintel = beam; }
+      window { at = 1b; size = (1b, 2b); y_offset = 0b; glass = pane; lintel = beam; }
+      window { at = 5b; size = (1b, 2b); y_offset = 0b; glass = pane; lintel = beam; }
+    }
+    facade watch_win {
+      on = [watch.east, watch.north];
+      window { at = center; size = (3b, 2b); y_offset = 1b; glass = pane; sill = ledge; lintel = beam; }
+    }
+    facade watch.west {
+      window { at = 0b; size = (2b, 2b); y_offset = 1b; glass = pane; sill = ledge; lintel = beam; }
+    }
+  }
+  staircase {
+    in_room = hall; style = u_turn; at = (6b, 3b); y_from = 0b; y_to = 5b;
+    facing = east; width = 1b; stair = stair_wood; landing = boards; headroom = 3b;
+  }
   roof {
-    on = hall; style = hip; axis = x; pitch = steep; overhang = 1b;
+    on = watch; style = hip; axis = x; pitch = steep; overhang = 1b;
     stair = roof_blue; trim = trim; ridge = cap; gable = accent; under_eave = true;
-    chimney { room = hall; corner = nw; offset = (0b, 0b); width = 1b; rise = 3b; block = accent; cap = true; }
+    chimney { room = hall; corner = nw; offset = (-1b, 3b); width = 1b; rise = 3b; block = flue; cap = true; }
+    chimney { room = hall; corner = nw; offset = (-1b, 4b); width = 1b; rise = 3b; block = flue; cap = true; }
   }
   // Upper lookout cupola with glowing watch lantern and copper roof cap.
   walls { from = (4b, 15b, 4b); to = (8b, 19b, 8b); block = accent; }

@@ -6,6 +6,7 @@ structure harbor_lighthouse {
   import "std/structure/block/solids" as solids;
   import "std/structure/block/trees" as trees;
   import "std/structure/style/interiors" as styles;
+  import "std/asset/furniture/single_bed" as f_bunk;
   import "std/asset/furniture/barrel" as f_barrel;
   import "std/asset/furniture/candle" as f_candle;
   import "std/asset/furniture/mounted_astrolabe" as f_astrolabe;
@@ -78,8 +79,9 @@ structure harbor_lighthouse {
       interior {
         dna { arch = nordic; mood = warm_hearth; }
         architecture { ceiling = vault; baseboard = trim; }
-        place seat { asset = f_chair; at = (5, 6, 3); facing = south; }
-        place table { asset = f_side_table; at = (5, 6, 5); facing = north; }
+        place bunk { asset = f_bunk; at = (5, 6, 4); facing = north; against = wall; }
+        place seat { asset = f_chair; at = (4, 6, 5); facing = west; }
+        place table { asset = f_side_table; at = (3, 6, 5); facing = north; }
         scatter taper { query = { all = [candle]; }; on = table; count = 1; }
         place sconce { asset = f_sconce; at = (3, 8, 5); facing = north; }
         place light { asset = f_pendant; }

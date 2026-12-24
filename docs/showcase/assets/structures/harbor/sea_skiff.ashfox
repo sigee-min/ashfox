@@ -4,9 +4,13 @@ structure sea_skiff {
   import "std/structure/block/shapes" as shapes;
   import "std/structure/block/solids" as solids;
   import "std/structure/block/trees" as trees;
-  import "std/structure/block/tables" as tables;
   import "std/structure/block/fixtures" as fixtures;
   import "std/structure/surface/materials" as styles;
+  import "std/asset/furniture/candle" as f_candle;
+  import "std/asset/furniture/oak_sconce" as f_sconce;
+  import "std/asset/furniture/side_table" as f_side_table;
+  import "std/asset/furniture/single_bed" as f_berth;
+  import "std/asset/furniture/spruce_chest" as f_chest;
   seed = 1414; density = 2; traits { tags = [prop, boat, coastal]; }
   style = styles.RusticInterior;
   size = (9b, 19b, 15b);
@@ -27,11 +31,6 @@ structure sea_skiff {
     roof_tile = shapes.block_dark_oak_stairs;
     trim = shapes.block_spruce_slab(type = bottom);
     lamp = lighting.block_lantern(hanging = false);
-    lamp_hang = lighting.block_lantern(hanging = true);
-    chest = tables.block_chest;
-    table = tables.block_cartography_table;
-    stove = solids.block_furnace;
-    pot = fixtures.block_flower_pot;
     carpet = fixtures.block_blue_carpet;
     flag = fixtures.block_red_banner;
   }
@@ -60,6 +59,15 @@ structure sea_skiff {
     room cabin {
       from = (2b, 6b); size = (5b, 5b); kind = cabin;
       plinth = hull; wall = hull; floor = deck; ceiling = deck; frame = post;
+      interior {
+        dna { arch = rustic; mood = warm_hearth; }
+        place berth { asset = f_berth; at = (3, 6, 8); facing = north; against = wall; }
+        place sea_chest { asset = f_chest; at = (4, 6, 9); facing = north; against = wall; }
+        place table { asset = f_side_table; at = (5, 6, 7); facing = west; }
+        scatter taper { query = { all = [candle]; }; on = table; count = 1; }
+        place lamp_e { asset = f_sconce; at = (5, 8, 7); facing = west; }
+        lighting { contact_ao_strength = 0.42; }
+      }
     }
     facade cabin.north {
       door {
@@ -83,11 +91,6 @@ structure sea_skiff {
   box { from = (2b, 8b, 5b); to = (6b, 8b, 5b); block = sail_shade; }
   box { from = (4b, 16b, 3b); to = (4b, 16b, 3b); block = flag; }
   set { at = (4b, 18b, 4b); block = lamp; }
-  set { at = (3b, 6b, 9b); block = chest; }
-  set { at = (5b, 6b, 9b); block = table; }
-  set { at = (4b, 6b, 9b); block = stove; }
   set { at = (4b, 6b, 8b); block = carpet; }
-  set { at = (4b, 9b, 8b); block = lamp_hang; }
-  set { at = (3b, 7b, 9b); block = pot; }
   anchor entrance : std.entry { room = cabin; wall = north; normal = north; pool = "harbor:skiff"; target = "bay"; }
 }

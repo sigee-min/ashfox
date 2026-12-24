@@ -9,7 +9,8 @@ structure harbor_warehouse {
   import "std/asset/furniture/barrel" as f_barrel;
   import "std/asset/furniture/barrel_rack" as f_barrel_rack;
   import "std/asset/furniture/cabinet" as f_cabinet;
-  import "std/asset/furniture/desk_lamp" as f_desk_lamp;
+  import "std/asset/furniture/candle" as f_candle;
+  import "std/asset/furniture/fireplace" as f_fireplace;
   import "std/asset/furniture/linen_grain_sacks" as f_sacks;
   import "std/asset/furniture/oak_chair" as f_chair;
   import "std/asset/furniture/oak_sconce" as f_sconce;
@@ -17,7 +18,6 @@ structure harbor_warehouse {
   import "std/asset/furniture/pendant" as f_pendant;
   import "std/asset/furniture/quill_and_ink" as f_quill;
   import "std/asset/furniture/shelving" as f_shelving;
-  import "std/asset/furniture/tool_rack" as f_tool_rack;
   import "std/asset/furniture/writing_desk" as f_desk;
   import "std/structure/room/programs" as rooms;
   import "../../module/quay/quay.ashfox" as quay;
@@ -43,33 +43,26 @@ structure harbor_warehouse {
     lamp = lighting.block_lantern(hanging = false);
     lamp_hang = lighting.block_lantern(hanging = true);
     step = shapes.block_stone_brick_stairs(facing = north, half = bottom);
+    stair_wood = shapes.block_spruce_stairs;
   }
   place quay.QuayBeacon { at = (1b, 0b, 10b); rotate = 0; }
   place quay.QuayBeacon { at = (11b, 0b, 10b); rotate = 0; }
   floor ground {
-    at = 0b; height = 9b;
+    at = 0b; height = 4b;
     room cargo {
       from = (2b, 2b); size = (9b, 7b); kind = warehouse;
       plinth = base; wall = brick; floor = boards; ceiling = boards; frame = post;
       program = rooms.Storage;
       interior {
         dna { arch = rustic; mood = warm_hearth; }
-        architecture { ceiling = open_truss; baseboard = trim; }
-        mezzanine loft { on = north; depth = 1; y_offset = 4; railing = timber; }
-        place rack_w { asset = f_cabinet; at = (3, 1, 3); facing = east; }
-        place rack_e { asset = f_shelving; at = (8, 1, 3); facing = west; }
-        place casks { asset = f_barrel_rack; at = (3, 1, 7); facing = north; }
-        place barrel_se { asset = f_barrel; at = (5, 1, 3); facing = south; }
-        place sacks_nw { asset = f_sacks; at = (4, 1, 3); facing = south; }
-        place desk { asset = f_desk; at = (8, 1, 5); facing = west; }
-        place clerk_chair { asset = f_chair; at = (7, 1, 5); facing = east; }
-        scatter ledger { query = { all = [ledger]; }; on = desk; count = 1; }
-        scatter quill { query = { all = [parchment]; }; on = desk; count = 1; }
-        scatter scales { query = { all = [scales]; }; on = desk; count = 1; }
-        scatter lamp_desk { query = { all = [desk_lamp]; }; on = desk; count = 1; }
-        place tools { asset = f_tool_rack; at = (7, 3, 7); facing = north; }
-        place sconce_e { asset = f_sconce; at = (9, 3, 7); facing = north; }
-        place light { asset = f_pendant; }
+        architecture { baseboard = trim; }
+        place rack_w { asset = f_cabinet; at = (3, 1, 4); facing = east; against = wall; }
+        place rack_e { asset = f_shelving; at = (9, 1, 6); facing = west; against = wall; }
+        place casks { asset = f_barrel_rack; at = (3, 1, 7); facing = north; against = wall; }
+        place casks_e { asset = f_barrel_rack; at = (7, 1, 7); facing = north; against = wall; }
+        place barrel_se { asset = f_barrel; at = (9, 1, 3); facing = south; }
+        place sacks_nw { asset = f_sacks; at = (3, 1, 6); facing = east; }
+        place sconce_low { asset = f_sconce; at = (4, 3, 7); facing = north; }
         lighting { contact_ao_strength = 0.44; }
       }
     }
@@ -79,18 +72,58 @@ structure harbor_warehouse {
         frame = post; lintel = beam;
         porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
       }
-      window { at = center; size = (3b, 2b); y_offset = 5b; glass = pane; sill = ledge; lintel = beam; }
     }
-    facade windows {
-      on = [cargo.west, cargo.east, cargo.north];
+    facade cargo_win {
+      on = [cargo.east, cargo.north, cargo.west];
       window { at = center; size = (3b, 2b); y_offset = 1b; glass = pane; sill = ledge; lintel = beam; }
-      window { at = center; size = (3b, 2b); y_offset = 5b; glass = pane; sill = ledge; lintel = beam; }
     }
   }
+  floor loft {
+    at = 4b; height = 5b;
+    room office {
+      from = (2b, 2b); size = (9b, 7b); kind = warehouse;
+      wall = brick; floor = boards; ceiling = boards; frame = post;
+      program = rooms.Storage;
+      interior {
+        dna { arch = rustic; mood = warm_hearth; }
+        architecture { ceiling = open_truss; baseboard = trim; }
+        place hearth { asset = f_fireplace; at = (9, 5, 6); facing = west; against = wall; }
+        place desk { asset = f_desk; at = (3, 5, 3); facing = south; }
+        place clerk_chair { asset = f_chair; at = (3, 5, 4); facing = north; }
+        scatter ledger { query = { all = [ledger]; }; on = desk; count = 1; }
+        scatter quill { query = { all = [parchment]; }; on = desk; count = 1; }
+        scatter scales { query = { all = [scales]; }; on = desk; count = 1; }
+        scatter lamp_desk { query = { all = [candle]; }; on = desk; count = 1; }
+        place bales { asset = f_sacks; at = (5, 5, 7); facing = north; }
+        place loft_casks { asset = f_barrel; at = (3, 5, 7); facing = east; }
+        place loft_rack { asset = f_cabinet; at = (3, 5, 6); facing = east; against = wall; }
+        place sconce_e { asset = f_sconce; at = (9, 7, 5); facing = west; }
+        place light { asset = f_pendant; }
+        lighting { contact_ao_strength = 0.44; }
+      }
+    }
+    facade office.south {
+      door { at = center; size = (1b, 2b); block = door; hinge = left; lintel = beam; }
+      window { at = 1b; size = (1b, 2b); y_offset = 0b; glass = pane; lintel = beam; }
+      window { at = 5b; size = (1b, 2b); y_offset = 0b; glass = pane; lintel = beam; }
+    }
+    facade office_win {
+      on = [office.north, office.west];
+      window { at = center; size = (3b, 2b); y_offset = 1b; glass = pane; sill = ledge; lintel = beam; }
+    }
+    facade office.east {
+      window { at = 0b; size = (2b, 2b); y_offset = 1b; glass = pane; sill = ledge; lintel = beam; }
+    }
+  }
+  staircase {
+    in_room = cargo; style = u_turn; at = (6b, 3b); y_from = 0b; y_to = 4b;
+    facing = east; width = 1b; stair = stair_wood; landing = boards; headroom = 3b;
+  }
   roof {
-    on = cargo; style = gable; axis = z; pitch = steep; overhang = 1b;
+    on = office; style = gable; axis = z; pitch = steep; overhang = 1b;
     stair = roof_slate; trim = trim; ridge = ridge; gable = plaster; under_eave = true;
-    chimney { room = cargo; corner = ne; offset = (0b, 0b); width = 1b; rise = 3b; block = brick; cap = true; }
+    chimney { room = cargo; corner = nw; offset = (7b, 3b); width = 1b; rise = 2b; block = brick; cap = true; }
+    chimney { room = cargo; corner = nw; offset = (7b, 4b); width = 1b; rise = 2b; block = brick; cap = true; }
   }
   // Projecting loading hoist beam at the south loft gable with hanging lantern.
   box { from = (6b, 12b, 9b); to = (6b, 12b, 11b); block = beam_z; }
