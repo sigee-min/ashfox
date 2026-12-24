@@ -235,7 +235,11 @@ class RegionalWorld {
       life: undefined,
       nightLights: [],
     };
+    // The file states the start in blocks; the root and its readers go by metres.
+    const { start } = world;
+    const [position, target] = [start.position, start.target].map((at) => at.map((v) => v * bm));
     this.root.userData.worldMeta = {
+      cameraSpawn: { position, target, fovDeg: start.camera.fov, camera: start.camera },
       size: Math.max(max[0] - min[0], max[2] - min[2]),
       heightMin,
       heightMax,

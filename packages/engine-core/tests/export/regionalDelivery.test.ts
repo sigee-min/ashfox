@@ -672,7 +672,9 @@ const hosted = async (root: string): Promise<void> => {
   const [x, z] = (['x', 'z'] as const).map((axis) => Math.max(-drawn.min[axis], drawn.max[axis]));
   const { far } = computeWorldFrustumPlanes(world.root);
   assert.ok(far >= Math.hypot(x!, z!), 'the far plane cuts off what is drawn');
-  const [west, , north] = (world.root.userData.worldMeta as WorldMetaView).playableBounds!.min;
+  const { playableBounds, cameraSpawn } = world.root.userData.worldMeta as WorldMetaView;
+  assert.deepEqual(cameraSpawn!.position, world.world.start.position, 'no start view in metres');
+  const [west, , north] = playableBounds!.min;
   const out = world.findPath([west - 8, north - 8], [west - 24, north - 8]);
   assert.equal(out.status, 'no-path', 'a tile beyond the bounds answers a query');
   world.dispose();
