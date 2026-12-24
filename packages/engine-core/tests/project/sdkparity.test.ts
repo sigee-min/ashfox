@@ -1126,10 +1126,11 @@ registerTest(
       // With water in view: its snapshot, its depth, what lies behind it, then the frame.
       order: ['uw', 'gi', 'sun', 'draw', 'draw', 'draw', 'draw'],
       r1: [1, 1],
-      r2: [1, 2],
-      implicit: [1, 3],
-      override: [1, 3, 2],
-      standalone: [1, 4, ['uw', 'sun']],
+      // The bricks of the view take two frames to upload: each solves once, a settled one not at all.
+      r2: [2, 2],
+      implicit: [2, 3],
+      override: [2, 3, 2],
+      standalone: [2, 4, ['uw', 'sun']],
       csm: 1,
       empty: 0,
       disposed: [0, 0, 0],

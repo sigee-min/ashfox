@@ -20,7 +20,7 @@ interface RegionalBrickConsumer {
   readonly onChunkUnload: (key: string) => void;
 }
 
-type Feed = { abort: AbortController; input?: Phase2VoxelGiChunkInput };
+type Feed = { abort: AbortController; read?: Promise<void>; input?: Phase2VoxelGiChunkInput };
 
 const chunkInput = (
   root: THREE.Object3D,
@@ -64,7 +64,7 @@ const readFeed = (
 ): void => {
   const feed: Feed = { abort: new AbortController() };
   feeds.set(key, feed);
-  void source.sections(tile, ['gi', 'ray'], feed.abort.signal).then(
+  feed.read = source.sections(tile, ['gi', 'ray'], feed.abort.signal).then(
     (sections) => {
       if (feeds.get(key) === feed) fill(feed, sections);
     },
@@ -119,6 +119,10 @@ export const createRegionalBricks = (
             (feed, sections) => fill(feed, entry[1], sections),
             onError,
           );
+    },
+    /** Settles once every read under way has reached its feed or was given up. */
+    loaded: async (): Promise<void> => {
+      await Promise.all([...feeds.values()].map((feed) => feed.read));
     },
     resident: (): readonly Phase2VoxelGiChunkInput[] =>
       [...feeds.values()].flatMap((feed) => (feed.input ? [feed.input] : [])),
