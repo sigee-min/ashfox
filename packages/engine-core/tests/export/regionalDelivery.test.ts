@@ -703,6 +703,16 @@ const inParts = async (world: delivery.RegionalWrite, whole: string, root: strin
     return facts;
   };
   const expected = factsOf((path) => readFileSync(join(whole, path)));
+  // The roots of the ring are too coarse to keep a roof: the extent tops out with the finest tiles.
+  const { header, tiles } = spec.readRegionalIndex(
+    readFileSync(join(kept, spec.REGIONAL_INDEX_FILE)).toString(),
+  );
+  const rootTick = Math.max(
+    ...header.roots.map(
+      ([x, z]) => tiles.get(spec.regionalTileKey(header.rootLevel, x, z))!.maxTick,
+    ),
+  );
+  assert.ok(expected.extent.max[1] > rootTick * 0.5 * header.blockMeters, 'the roots set the top');
   for (const partBytes of [size + 1, size, size - 1]) {
     const out = mkdtempSync(join(root, 'parts-'));
     const outputs = delivery.writeRegional({ ...world, partBytes });
