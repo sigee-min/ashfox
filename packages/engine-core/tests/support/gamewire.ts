@@ -23,7 +23,7 @@ const KIND_WIRE_DEFAULTS: Readonly<Record<string, Readonly<Record<string, unknow
   sprite: {},
   sound: {},
   structure: {},
-  world: { coordinateSystem: 'gltf2', size: 64, chunkSize: 64, chunkCount: 1 },
+  world: { coordinateSystem: 'gltf2' },
 };
 
 export const gameWireFixture = <T extends { readonly id: string; readonly kind: string }>(

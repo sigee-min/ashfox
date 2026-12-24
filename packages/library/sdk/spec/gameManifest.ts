@@ -108,15 +108,18 @@ export const GAME_ASSET_WIRES = {
     loop: wireRequired('enum', ['once', 'loop']),
     durationSeconds: wireRequired('positive'),
   },
+  /**
+   * `meta` is the `current.json` of a published regional world, and `files` holds that one file.
+   * The generation it names stands beside it under `generations/`, and its index lists every
+   * other file with its digest. A loader checks `current.json` against its record and fails with
+   * that reason when they differ: the world is newer than the manifest.
+   */
   world: {
     id: wireRequired('text'),
     kind: wireRequired('const', 'world'),
     files: wireRequired('list'),
     meta: wireRequired('text'),
     coordinateSystem: wireRequired('const', GLTF2),
-    size: wireRequired('positive'),
-    chunkSize: wireRequired('positive'),
-    chunkCount: wireRequired('count'),
   },
   sound: {
     id: wireRequired('text'),

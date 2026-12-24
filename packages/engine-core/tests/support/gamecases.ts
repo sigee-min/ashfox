@@ -124,8 +124,8 @@ export const VALID: Doc = {
     {
       id: 'world.vale',
       kind: 'world',
-      files: [fileRec('worlds/vale.world.json')],
-      meta: 'worlds/vale.world.json',
+      files: [fileRec('worlds/vale/current.json')],
+      meta: 'worlds/vale/current.json',
     },
     SOUND,
   ]),
