@@ -70,6 +70,36 @@ for (const [profile, layers] of sheets) {
     for (let row = 0; row < 64 * 64 * 4; row += 64 * 4)
       assert.deepEqual(rgba.slice(row, row + 4), rgba.slice(row + 252, row + 256), 'tile seam');
 }
+// A cylinder reads flat, level core, flat: the core follows the declared radius, the flats the axis.
+const barrel = (profile: string, facet: string, to = '64px, 32px', form = 'cylinder') => {
+  const axis = `specular = 2; axis = [(0px, 32px), (${to})];`;
+  const lit = shade('kiln.lustre', form).replace('specular = 2;', axis);
+  const layer = `capsule c { from = (-20px, 32px); to = (84px, 32px); radius = 24px; ${lit} }`;
+  return pixels(profile, layer, { kiln: pack(facet, HIGHLIGHT) });
+};
+const column = (rgba: Uint8Array) =>
+  Array.from({ length: 46 }, (_, i) => rgba[((i + 9) * 64 + 32) * 4]!);
+const bands = (rgba: Uint8Array) => {
+  const tones = column(rgba);
+  const starts = tones.flatMap((tone, i) => (tone === tones[i - 1] ? [] : [i]));
+  return starts.map((start, i) => (starts[i + 1] ?? tones.length) - start);
+};
+for (const profile of ['item', 'tile'])
+  for (const to of ['64px, 32px', '64px, 49px']) {
+    const [narrow, wide] = [0.25, 0.6].map((r) => barrel(profile, `facet = ${r};`, to));
+    assert.deepEqual(bands(narrow!), [17, 12, 17]);
+    assert.deepEqual(bands(wide!), [9, 28, 9]);
+    assert.deepEqual(alphaOf(narrow!), alphaOf(wide!), 'a facet radius never moves a silhouette');
+    for (let row = 0; row < 64 * 64 * 4; row += 64 * 4)
+      assert.deepEqual(narrow!.slice(row, row + 4), narrow!.slice(row + 252, row + 256), 'seam');
+  }
+const turned = barrel('item', 'facet = 0.25;', '64px, 49px');
+assert.notDeepEqual(column(barrel('item', 'facet = 0.25;')), column(turned));
+assert.ok(bands(barrel('item', '')).length > 3, 'a smooth cylinder has no flats');
+assert.deepEqual(
+  barrel('item', '', '64px, 32px', 'bevel'),
+  barrel('item', 'facet = 0.6;', '64px, 32px', 'bevel'),
+);
 // Both aliases stay distinct within one sheet.
 const half = (id: string, x: number, finish: string) =>
   `ellipse ${id} { at = (${x}px, 32px); rx = 14px; ry = 20px; ${shade(finish)} }`;

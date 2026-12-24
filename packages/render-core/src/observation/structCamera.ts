@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 
 import { compareText } from '@ashfox/internal-contracts';
-import { frameBoxAtAngles } from '../cameraPresets';
 import type { StructureObservationPayload } from '../glbStruct';
+import { fitBoxDistance } from '../viewer/orbit';
 import type { ViewOptions } from './contract';
 
 interface InteriorCameraSpec {
@@ -22,6 +22,7 @@ interface ExteriorTileSpec {
   readonly twilight: boolean;
 }
 
+export const CUTAWAY_ELEVATION = 58;
 const THRESHOLD_LABEL = 'THRESHOLD / HERO';
 const FRONT_AZIMUTH: Readonly<Record<string, number>> = {
   east: 90,
@@ -78,22 +79,31 @@ const insideBox = (p: readonly [number, number, number], b: WorldBox): boolean =
   p[2] >= b.minZ - 0.5 &&
   p[2] <= b.maxZ + 0.5;
 
-export const frameHeroAngles = (
-  cam: THREE.PerspectiveCamera,
-  b: THREE.Box3,
-  az: number,
-  el: number,
+/** Stands `camera` at these angles where `box` fills the frame; returns the point looked at. */
+export const frameAngles = (
+  camera: THREE.PerspectiveCamera,
+  box: THREE.Box3,
+  azimuth: number,
+  elevation: number,
   zoom: number,
-) =>
-  frameBoxAtAngles(
-    cam,
-    b,
-    az,
-    el,
-    zoom * (Math.abs(el) >= 20 && Math.abs(el) < 80 ? 1.15 : 1.08),
-    cam.fov,
-    1.03,
+): THREE.Vector3 => {
+  const target = box.getCenter(new THREE.Vector3());
+  const az = THREE.MathUtils.degToRad(azimuth);
+  const el = THREE.MathUtils.degToRad(elevation);
+  const arm = new THREE.Vector3(
+    Math.sin(az) * Math.cos(el),
+    Math.sin(el),
+    -Math.cos(az) * Math.cos(el),
   );
+  camera.up.set(0, 1, 0);
+  camera.near = 0.1;
+  const distance = fitBoxDistance(camera, box, target, arm) / zoom;
+  camera.far = Math.max(camera.far, Math.ceil(distance * 4), 256);
+  camera.position.copy(target).addScaledVector(arm, distance);
+  camera.lookAt(target);
+  camera.updateProjectionMatrix();
+  return target;
+};
 
 const scoreCameraRayClearance = (
   raycaster: THREE.Raycaster,
@@ -286,7 +296,9 @@ export const resolveSingleAngles = (
   v: ViewOptions,
 ): readonly [azimuth: number, elevation: number] => {
   const isTop = v.camera === 'top';
-  const el = v.elevation ?? (isTop ? 88 : v.camera === 'bottom' ? -88 : 22);
+  // A section looks into its storey from above, like the cutaway sheet.
+  const side = v.cutaway === undefined ? 22 : CUTAWAY_ELEVATION;
+  const el = v.elevation ?? (isTop ? 88 : v.camera === 'bottom' ? -88 : side);
   if (v.azimuth !== undefined) return [v.azimuth, el];
   if (v.camera === 'front') return [detectFrontAzimuth(payload), el];
   if (v.camera === 'back') return [detectFrontAzimuth(payload) + 180, el];

@@ -15,11 +15,12 @@ import {
 } from '@ashfox/render-core/observation/contract';
 import { build as esbuild, type BuildOptions } from 'esbuild';
 import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
+import * as chrome from '../../../../packages/engine-core/tests/support/chromeHarness';
 import type { ChromeRenderer } from '../../src/observe/chrome';
 import { projectStructurePayload, renderMedia } from '../../src/observe/operations';
 import { prepare, sealObservation } from '../../src/observe/prepare';
 import { resolveValidatedPreviewView } from '../../src/observe/viewValidation';
-import { captureStudio } from '../../src/observe/studioLook';
+import { captureStudio, presetLook } from '../../src/observe/studioLook';
 import { worldIntent } from '../../src/observe/worldView';
 import {
   testBardingArmorCapture,
@@ -897,6 +898,60 @@ async function testCliGroup() {
   await testCutawayCapCli();
 }
 
+// Cascaded shadows and the enclosed rig share a page: neither order may change a frame.
+const CAPTURE_ORDER = `
+import * as THREE from 'three';
+import { createStudioEnvironment } from './packages/render-core/src/viewportEnvironment';
+export async function run({ look, order }) {
+  const renderer = new THREE.WebGLRenderer({ preserveDrawingBuffer: true });
+  renderer.setSize(96, 64, false);
+  const shot = (enclosed, probes = true) => {
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(40, 1.5, 0.1, 50);
+    camera.position.set(-2, 1.5, 3);
+    camera.lookAt(0, 0, 0);
+    const options = { look, quality: 'high', backdrop: 'sky', enclosed };
+    const studio = createStudioEnvironment(renderer, scene, camera, options);
+    const root = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+    scene.add(root);
+    studio.prepare(root);
+    studio.render(camera);
+    if (!probes) {
+      scene.children.find((child) => child.isLightProbeGrid).visible = false;
+      studio.render(camera);
+    }
+    const frame = renderer.domElement.toDataURL();
+    studio.dispose();
+    return frame;
+  };
+  const frames = order.map((enclosed) => shot(enclosed));
+  const bare = shot(true, false);
+  const warm = renderer.info.programs.length;
+  order.forEach((enclosed) => shot(enclosed));
+  return { frames, bare, programs: [warm, renderer.info.programs.length] };
+}
+`;
+
+async function testCaptureOrder() {
+  const look = presetLook('sunlit_voxel');
+  const shoot = (order: boolean[]) =>
+    chrome.runBrowserModule<{ frames: string[]; bare: string; programs: number[] }, object>(
+      CAPTURE_ORDER,
+      { look, order },
+      root,
+    );
+  try {
+    const first = await shoot([true, false]);
+    const second = await shoot([false, true]);
+    assert.equal(second.frames[1], first.frames[0], 'enclosed frame after cascades');
+    assert.equal(first.frames[1], second.frames[0], 'cascaded frame after an enclosed capture');
+    assert.notEqual(first.bare, first.frames[0], 'probes light the enclosed frame');
+    assert.equal(first.programs[1], first.programs[0], 'warm programs are reused');
+  } finally {
+    await chrome.closeSharedChrome();
+  }
+}
+
 const CAPTURE_GROUP_FILES = require('./captureGroups.json') as Readonly<Record<string, string>>;
 const CAPTURE_GROUPS = Object.entries(CAPTURE_GROUP_FILES)
   .filter(([, file]) => file === path.basename(__filename))
@@ -908,12 +963,14 @@ const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
   'knight-flipbook': () => testKnightFlipbookCapture(armorTools),
   horse: () => testBardingArmorCapture(armorTools),
   'horse-flipbook': () => testBardingFlipbookCapture(armorTools),
-  'model-sheet-encodes': () =>
-    withObserver(async (b) => {
+  'model-sheet-encodes': async () => {
+    await testCaptureOrder();
+    await withObserver(async (b) => {
       await testModelSheetEncodes(b);
       await testCutawayCapObserver(b);
       await testStudioLooks(root, b);
-    }),
+    });
+  },
   'world-road': () => testWorldTextures('road'),
   'world-barn': () => testWorldTextures('barn'),
   'world-tavern': () => testWorldTextures('tavern'),

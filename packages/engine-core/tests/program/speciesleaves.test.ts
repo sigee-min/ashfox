@@ -55,7 +55,7 @@ const worldFiles = (extra: ReadonlyArray<readonly [string, string]>) => {
 };
 
 const crimsonTex = `export design crimson_tex : leaf_cluster {
-  seed = 4242; shape = lobed; density = 0.85; leaf_scale = 0.95; relief = 0.014;
+  size = 32px; seed = 4242; shape = lobed; density = 0.85; leaf_scale = 0.95; relief = 0.014;
   twig_color = #443322; ramp = [#7a1828, #9e2438, #bf384d, #d95468];
   roughness = { base = 0.86; from_height = -0.28; }; translucency = 0.34;
 }`;
@@ -220,7 +220,7 @@ assert.ok(ovrBundle.chunks.length > 0 && ovrBundle.chunks.every((c) => c.glbByte
 
 // Invalid inputs: empty, disjoint/alias duplicates, unknown, wrong alias, non-foliage, wrong recipe, retired tree_height.
 const texSrc = `export design non_leaf_tex : surface_texture { source = procedural; size = 64px; seed = 7; relief = 0.01; roughness = { base = 0.8; }; ramp = [#404040, #606060]; layers = [{ kernel = fbm; scale = 26; octaves = 2; amount = 1; }]; }`;
-const invalidCases: readonly [string, string, RegExp][] = [
+const invalidCases: readonly [string, string, object][] = [
   [
     'empty',
     'export design a : tree_override { species = sp.urban_street_tree; }',
@@ -250,6 +250,19 @@ const invalidCases: readonly [string, string, RegExp][] = [
     'non-foliage',
     `${crimsonTex} ${crimsonSurf(false)} export design a : tree_override { species = sp.urban_street_tree; leaves = crimson_crown; }`,
     /missing flags\.foliage/,
+  ],
+  [
+    'wrong-size',
+    `${crimsonTex.replace('32px', '48px')} ${crimsonSurf()} export design a : tree_override { species = sp.urban_street_tree; leaves = crimson_crown; }`,
+    {
+      diagnostics: [
+        {
+          file: 'assets/module/bad.ashfox',
+          code: 'surface.resolution',
+          message: 'crimson_tex.size must be one of 16 | 32 | 64 | 128 | 256 | 512, received 48.',
+        },
+      ],
+    },
   ],
   [
     'wrong-recipe',

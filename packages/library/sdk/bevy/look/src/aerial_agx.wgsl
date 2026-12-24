@@ -34,7 +34,7 @@ struct AshfoxAerialAgxSettings {
     sky_ground: vec4<f32>,
     // x = cloud_altitude (m), y = sky_enabled (1.0 or 0.0), z = daylight, w = reserved
     sky_extra: vec4<f32>,
-    // x = saturation, y = shadow_fade, z = highlight_fade, w = reserved
+    // x = saturation, y = shadow_fade, z = highlight_fade, w = contrast
     grade_params: vec4<f32>,
 }
 
@@ -205,6 +205,7 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
             settings.grade_params.x,
             settings.grade_params.y,
             settings.grade_params.z,
+            settings.grade_params.w,
         ),
         vec3<f32>(0.0),
         vec3<f32>(1.0),

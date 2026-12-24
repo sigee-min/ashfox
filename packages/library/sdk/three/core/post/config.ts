@@ -167,6 +167,7 @@ export const bindFilmGradeUniforms = (
   cu.uGradeSaturation!.value = grade?.saturation ?? DEFAULT_POST_FILM_GRADE.saturation;
   cu.uGradeShadowFade!.value = grade?.shadowFade ?? DEFAULT_POST_FILM_GRADE.shadowFade;
   cu.uGradeHighlightFade!.value = grade?.highlightFade ?? DEFAULT_POST_FILM_GRADE.highlightFade;
+  cu.uGradeContrast!.value = grade?.contrast ?? DEFAULT_POST_FILM_GRADE.contrast;
 };
 
 const SSR_STRIP_WATER_FRAG = `
@@ -336,6 +337,7 @@ export function createPostPassMaterials(
         uGradeSaturation: DEFAULT_POST_FILM_GRADE.saturation,
         uGradeShadowFade: DEFAULT_POST_FILM_GRADE.shadowFade,
         uGradeHighlightFade: DEFAULT_POST_FILM_GRADE.highlightFade,
+        uGradeContrast: DEFAULT_POST_FILM_GRADE.contrast,
         uUseGtao: 1,
         uUseSsr: 1,
         uUseBloom: 1,

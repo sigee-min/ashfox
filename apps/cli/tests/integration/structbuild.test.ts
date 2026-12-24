@@ -11,7 +11,6 @@ import {
   collectStructureCutBands,
   decodePngBytesRgba,
   decodeStructureNbt,
-  DEFAULT_ASHFOX_SETTINGS,
   type AshfoxSettings,
 } from '@ashfox/engine-core';
 import { reviveTransportBytes } from '@ashfox/internal-contracts';
@@ -358,8 +357,6 @@ const testStructureBlockSettingsCli = async (temp: string): Promise<void> => {
   };
   const cliArgs = [
     '--set',
-    'blocks.tilePx=32',
-    '--set',
     'blocks.maxColors=2',
     '--set',
     'blocks.noiseStrength=0',
@@ -367,7 +364,6 @@ const testStructureBlockSettingsCli = async (temp: string): Promise<void> => {
     'blocks.normalStrength=0',
   ];
   const overrideBlocks: Partial<AshfoxSettings['blocks']> = {
-    tilePx: 32,
     maxColors: 2,
     noiseStrength: 0,
     normalStrength: 0,
@@ -394,10 +390,6 @@ const testStructureBlockSettingsCli = async (temp: string): Promise<void> => {
   const houseDefAtlas = houseDefMats.get('hillside_greenhouse_atlas_opaque')!;
   const houseOvrAtlas = houseOvrMats.get('hillside_greenhouse_atlas_opaque')!;
   assert.ok(houseDefAtlas && houseOvrAtlas, 'expected greenhouse packed atlas');
-  assert.ok(
-    houseOvrAtlas.base.width < houseDefAtlas.base.width,
-    `house atlas width must shrink at tilePx=32 (${houseDefAtlas.base.width} -> ${houseOvrAtlas.base.width})`,
-  );
   assert.notEqual(
     Buffer.compare(houseOvrAtlas.base.rgba, houseDefAtlas.base.rgba),
     0,
@@ -414,28 +406,15 @@ const testStructureBlockSettingsCli = async (temp: string): Promise<void> => {
     houseOvrLod1 && isFlatNormal(houseOvrLod1.normal!.rgba),
     'house LOD1 normals flat at 0',
   );
-  const glassDef = houseDefMats.get('struct_translucent_glass')!;
-  const glassOvr = houseOvrMats.get('struct_translucent_glass')!;
-  assert.equal(glassDef.base.width, 128);
-  assert.equal(glassOvr.base.width, 32);
-  assert.notDeepEqual(houseOvrAtlas.rects, houseDefAtlas.rects, 'house atlas rects must shift');
 
   const treeDefMats = readGlbMaterials(defWarm.tree);
   const treeOvrMats = readGlbMaterials(ovrCliWarm.tree);
-  const crownDef = treeDefMats.get('world_leaf_block')!;
-  const crownOvr = treeOvrMats.get('world_leaf_block')!;
-  assert.ok(crownDef && crownOvr, 'expected orchard_tree crown atlas');
-  assert.equal(crownDef.base.width, crownOvr.base.width * 4, 'crown atlas width 128px -> 32px');
-  assert.equal(crownDef.base.height, crownOvr.base.height * 4, 'crown atlas height 128px -> 32px');
-  assert.notDeepEqual(crownOvr.uvs, crownDef.uvs, 'crown UVs must adjust for tilePx=32');
   const barkDef = treeDefMats.get('orchard_tree_atlas_opaque')!;
   const barkOvr = treeOvrMats.get('orchard_tree_atlas_opaque')!;
   assert.ok(
     barkDef && barkOvr,
     `expected orchard_tree bark atlas, got: ${[...treeDefMats.keys()].join(', ')}`,
   );
-  assert.ok(barkOvr.base.width < barkDef.base.width, 'tree bark atlas width must shrink');
-  assert.ok(barkOvr.base.height < barkDef.base.height, 'tree bark atlas height must shrink');
   assert.equal(isFlatNormal(barkOvr.normal!.rgba), true, 'tree bark normals flat at 0');
   assert.equal(isFlatNormal(barkDef.normal!.rgba), false, 'tree default bark normals not flat');
 };
@@ -497,7 +476,6 @@ const testStructureCutawayObservation = async (
     ),
   );
   const altBlocks: Partial<AshfoxSettings['blocks']> = {
-    tilePx: 64,
     maxColors: 4,
     noiseStrength: 0.1,
     normalStrength: 0.6,
@@ -583,19 +561,11 @@ const testStructureCutawayObservation = async (
         `${label} cutaway band ${bands[i]!.label} normal map`,
       );
     }
-    return sliceAtlas.base.width;
   };
 
-  const defWidth = await assertViewParity('default', undefined, false);
-  const ovrWidthA = await assertViewParity('override-a', overrideBlocks, true);
-  const altWidth = await assertViewParity('alt', altBlocks, false);
-  const ovrWidthB = await assertViewParity('override-b', overrideBlocks, true);
-  assert.ok(
-    ovrWidthA < altWidth && altWidth < defWidth,
-    `expected distinct atlas widths across settings (${ovrWidthA} < ${altWidth} < ${defWidth})`,
-  );
-  assert.equal(ovrWidthA, ovrWidthB, 'repeated override width stable');
-  assert.equal(DEFAULT_ASHFOX_SETTINGS.blocks.tilePx, 128);
+  await assertViewParity('default', undefined, false);
+  await assertViewParity('override', overrideBlocks, true);
+  await assertViewParity('alt', altBlocks, false);
   const sampleGlb = new Uint8Array([1, 2, 3]);
   assert.equal(needsStructureClipPlane({}), false);
   assert.equal(needsStructureClipPlane({ glb: sampleGlb }), false);
@@ -729,7 +699,6 @@ assert.ok(structures.length >= 3);
 void withTempDir('ashfox-structbuild-', async (temp) => {
   await testStructureBlockSettingsCli(temp);
   await testStructureCutawayObservation(path.join(temp, 'block_settings'), {
-    tilePx: 32,
     maxColors: 2,
     noiseStrength: 0,
     normalStrength: 0,
