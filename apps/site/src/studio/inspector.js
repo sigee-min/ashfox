@@ -145,7 +145,7 @@ const createDownload = (link, copy) => {
     entry = next;
     link.removeAttribute('aria-busy');
     link.textContent = label();
-    link.href = entry.downloadHref ?? entry.deliveryHref;
+    link.href = entry.downloadHref ?? entry.outputHref;
     link.toggleAttribute('download', entry.domain !== 'world');
   };
 };
