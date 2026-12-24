@@ -24,7 +24,7 @@ export interface PopulateItem {
 /** The height a walker needs, the one the interiors are held to. */
 const WALKER_TICKS = 2 * MIN_VANILLA_HEADROOM_BLOCKS;
 /** Where walkers go that a crown may reach over, when it is high enough. */
-const OPEN_TO_A_CROWN = RESERVED.street | RESERVED.shoulder;
+const OPEN_TO_A_CROWN = RESERVED.street | RESERVED.side;
 const NEVER_UNDER_A_CROWN = RESERVED.house | RESERVED.walk | RESERVED.sight | RESERVED.taken;
 
 type Sides = Pick<ObjectSize, 'sizeX' | 'sizeZ'>;

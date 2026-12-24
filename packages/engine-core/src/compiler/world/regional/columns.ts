@@ -9,7 +9,7 @@ import { worldBlockHash } from '../../../math/blockHash';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldDecoration } from '../../../project/world/intent';
 import type { RegionGround, RegionTile } from '../regions';
-import { contentOf, surfaceOf, plazaSurfaceOf } from './lookup';
+import { contentOf, sectionOf, squareOf, surfaceOf } from './lookup';
 import { measureObject } from './measure';
 import { blockSalt } from './populate';
 import { mixLayer } from './surfaceMix';
@@ -59,7 +59,18 @@ export const planGround = (
   for (const { surface: ref, span } of [...intent.paths, ...walks]) {
     if (ref) indexOf(surfaceOf(packs, { path: ref.packPath, name: ref.name }, span));
   }
-  for (const plaza of intent.plazas) indexOf(plazaSurfaceOf(packs, plaza));
+  const squares = intent.plazas.map(({ style, span }) =>
+    squareOf(packs, { path: style.packPath, name: style.name }, span),
+  );
+  for (const { street, span } of intent.paths) {
+    const { surfaces: section, end, junction } = sectionOf(packs, street, span);
+    for (const surface of Object.values(section)) if (surface) indexOf(surface);
+    squares.push(end, ...(junction ? [junction] : []));
+  }
+  for (const { field, rings } of squares) {
+    indexOf(field);
+    for (const ring of rings) indexOf(ring.surface);
+  }
   const thresholds = block.preset.thresholds ?? {};
   return {
     surfaces: [...surfaces.values()],

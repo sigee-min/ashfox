@@ -17,11 +17,12 @@ import type {
   WorldSurfaceLayer,
 } from '../../../project/world/intent';
 import type { AccessFailureReason, CardinalDir, WalkCell, WalkSurfaceKind } from '../access';
-import type { Bounds2, PublicCell, QuarterTurn } from '../frontage';
+import type { Band, Bounds2, QuarterTurn, SurfaceKind } from '../frontage';
 import type {
   CatchmentSummary,
   RegionGround,
   RegionTerrainSpec,
+  RegionTile,
   SignedTile,
   WaterKind,
 } from '../regions';
@@ -51,7 +52,7 @@ export interface RegionalInput {
   readonly blocks?: AshfoxSettings['blocks'];
 }
 
-export type GroundKind = PublicCell['surface'] | 'shoulder' | 'walk';
+export type GroundKind = SurfaceKind | Band | 'walk';
 
 /** A cell whose ground the plan sets; `y` is its upper face. */
 export interface GroundCell extends WalkCell {

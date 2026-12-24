@@ -6,7 +6,7 @@
  */
 import type { WorldBlockIntent } from '../../../project/world/intent';
 import { CARDINAL_DIRS } from '../access';
-import type { Bounds2, FrontageInput, PathInput, PlazaInput } from '../frontage';
+import type { Bounds2, FrontageInput, PathInput, PlazaInput, StreetClass } from '../frontage';
 import { contentOf } from './lookup';
 import { groundCells } from './paving';
 import { solveLotsAndDoors, type LotPlan, type LotStats } from './lots';
@@ -67,6 +67,28 @@ const keepOff = (ground: ZoneGround, earlier: readonly ZonePlan[]): ZoneGround['
   return { ...ground.grid, usable, water };
 };
 
+/** A path's street class, as far as the street solver reads it. */
+const streetClass = (input: RegionalInput, path: WorldBlockIntent<'path'>): StreetClass => {
+  const street = contentOf(input.packs, path.street, 'street', path.span);
+  const { sidewalk, junction_square: hub } = street;
+  return {
+    width: street.width,
+    bend: street.bend,
+    grade: street.grade,
+    setback: street.setback,
+    shoreLimit: street.shore_limit,
+    shoreWish: street.shore_wish,
+    turnCost: street.turn_cost,
+    crossingEvery: street.crossing_every,
+    curb: sidewalk?.curb ? 1 : 0,
+    shoulder: street.shoulder?.width ?? 0,
+    sidewalk: sidewalk?.width ?? 0,
+    verge: street.verge?.width ?? 0,
+    end: street.end.size,
+    ...(hub ? { junction: { size: hub.size, rank: hub.rank, arms: hub.arms } } : {}),
+  };
+};
+
 const plazaInput = (
   terrain: WorldTerrain,
   zone: Zone,
@@ -125,10 +147,12 @@ const EMPTY: LotPlan = {
   frontage: {
     ok: true,
     publicCells: [],
-    shoulders: [],
+    sides: [],
+    squares: [],
     edges: [],
     lots: [],
     rootCell: { x: 0, z: 0, y: 0 },
+    effort: { routes: 0, expansions: 0, stretches: 0 },
   },
   structures: [],
   walk: [],
@@ -156,23 +180,21 @@ export const planZone = (
   const ground = sampleZone(terrain, bounds);
   stats.terrainTiles += ground.tiles;
   stats.largestZoneCells = Math.max(stats.largestZoneCells, ground.grid.usable.length);
-  const paths = mine(intent.paths).map(({ symbol, rank, from, to, links }): PathInput => ({
-    id: symbol,
-    rank,
-    from,
-    to,
-    links,
-  }));
+  const paths = mine(intent.paths).map((path): PathInput => {
+    const { symbol: id, rank, from, to, links } = path;
+    return { id, rank, street: streetClass(input, path), from, to, links };
+  });
   const plazas = mine(intent.plazas).map((plaza) => plazaInput(terrain, zone, bounds, plaza));
   const places = mine(intent.places);
   const frontageInput: FrontageInput = {
     seed: intent.seed,
     tileBlocks: terrain.tileBlocks,
-    // The curve's value at the centre; the street network will read it by distance.
+    maxCutFill: terrain.spec.maxBuildSlopeTicks,
     zone: {
       id: zone.symbol,
       scale: zone.scale,
-      density: contentOf(packs, zone.density, 'curve', zone.span).cover[0]!,
+      cover: contentOf(packs, zone.density, 'curve', zone.span),
+      loops: zone.loops ?? 0,
     },
     grid: keepOff(ground, earlier),
     paths,

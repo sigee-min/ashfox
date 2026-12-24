@@ -90,7 +90,13 @@ const run = async (): Promise<void> => {
     ['place x { in = core; use = [k.unit, k.walled]; count = 2; }', 'unreachable-door'],
     ['place x { in = core; use = k.unit; count = 1; support = shore; }', 'unreachable-door'],
     ['place x { in = core; use = k.attic; count = 1; }', 'no-front-port'],
-    ['place x { in = core; use = [k.unit, k.hall]; count = 99; }', 'unsatisfied_lot'],
+    ['place x { in = core; use = [k.unit, k.hall]; count = 99; }', 'search_exhausted'],
+    [
+      `zone q { on = ground; scale = small; density = k.outer; size = (40b, 40b); }
+       plaza c { in = q; size = (5b, 5b); links = [d]; style = k.yard; }
+       plaza d { in = q; size = (5b, 5b); style = k.yard; }`,
+      'invalid_input',
+    ],
     ['populate x { in = core; use = k.post; count = 99999; }', 'no-room'],
     ['populate x { in = core; use = k.post; count = 9999; support = water; }', 'no-room'],
   ] as const) {

@@ -1,8 +1,8 @@
 /**
  * World frontage solver types and rank/scale rules.
  * Owner: compiler/world/frontage (#3717).
- * Guarantees: immutable plain records, integer block X/Z, half-block Y ticks,
- * fixed rank widths without residual widening, level lot pads, no redundant fields.
+ * Guarantees: immutable plain records, integer block X/Z, half-block Y ticks, street sections as
+ * their class states them without residual widening, level lot pads, no redundant fields.
  */
 export type ZoneScale = 'small' | 'medium' | 'large'; // source: #3715
 export type PathRank = 'access' | 'local' | 'central'; // source: #3715
@@ -19,8 +19,7 @@ export interface Cell2 {
 export interface WalkCell extends Cell2 {
   readonly y: number;
 }
-export type SurfaceKind =
-  'street' | 'bridge' | 'plaza' | 'junction' | 'crossing' | 'shoulder' | 'approach';
+export type SurfaceKind = 'street' | 'bridge' | 'plaza' | 'junction' | 'crossing';
 export interface Bounds2 {
   readonly minX: number;
   readonly minZ: number;
@@ -38,11 +37,45 @@ export interface UsableGrid {
   readonly heightTicks: Int32Array;
   readonly waterLevelTicks: Int32Array; // water surface, read on water cells (#3716)
 }
-/** Zone scale and footprint coverage per land lot in (0, 1] (source: #3715). */
+/** The share of street frontage that is built on, by distance along the streets (#3715). */
+export interface CoverCurve {
+  readonly distance: readonly number[];
+  readonly cover: readonly number[];
+  readonly between: 'linear' | 'step';
+}
 export interface ZoneSpec {
   readonly id: string;
   readonly scale: ZoneScale;
-  readonly density: number;
+  readonly cover: CoverCurve;
+  /** Share of dead ends that join another street. */
+  readonly loops: number;
+}
+/** What the solver reads of a street class, in whole blocks (source: #3715). */
+export interface StreetClass {
+  /** Cells across the travel way. */
+  readonly width: number;
+  /** Shortest straight run between two turns. */
+  readonly bend: number;
+  /** Steepest climb, rise over run. */
+  readonly grade: number;
+  /** Least and most cells from the edge of the street to a facade. */
+  readonly setback: readonly [number, number];
+  readonly shoreLimit: number;
+  readonly shoreWish: number;
+  readonly turnCost: number;
+  readonly crossingEvery?: number;
+  /** Cells of each band beside the way, from the way outwards; 0 where the class has none. */
+  readonly curb: number;
+  readonly shoulder: number;
+  readonly sidewalk: number;
+  readonly verge: number;
+  /** Width and depth of the square at a dead end. */
+  readonly end: readonly [number, number];
+  readonly junction?: {
+    readonly size: readonly [number, number];
+    readonly rank: PathRank;
+    readonly arms: number;
+  };
 }
 /** Grammar-like plaza input; center is omitted when the solver places it (source: #3715). */
 export interface PlazaInput {
@@ -57,6 +90,7 @@ export interface PlazaInput {
 export interface PathInput {
   readonly id: string;
   readonly rank: PathRank;
+  readonly street: StreetClass;
   readonly from?: string;
   readonly to?: string;
   readonly links?: readonly string[];
@@ -100,38 +134,45 @@ export interface LotRequest {
 export interface FrontageInput {
   readonly seed: number;
   readonly tileBlocks: number;
-  readonly maxCutFill?: number;
+  /** Half-block ticks a street or a pad may stand above or below its ground. */
+  readonly maxCutFill: number;
   readonly zone: ZoneSpec;
   readonly grid: UsableGrid;
   readonly paths: readonly PathInput[];
   readonly plazas?: readonly PlazaInput[];
   readonly placements?: readonly LotRequest[];
-  readonly fixtureSpacing?: number;
 }
 export interface PublicCell extends WalkCell {
   readonly id: string;
-  readonly surface: Exclude<SurfaceKind, 'shoulder' | 'approach'>;
+  readonly surface: SurfaceKind;
   readonly rank?: PathRank;
   readonly routeIds: readonly string[];
   readonly networkDistance: number;
 }
-export interface ShoulderCell extends WalkCell {
+export type Band = 'curb' | 'shoulder' | 'sidewalk' | 'verge';
+/** A cell beside a travel way. */
+export interface SideCell extends WalkCell {
   readonly id: string;
   readonly routeId: string;
+  readonly band: Band;
 }
-export interface FixturePlacement extends WalkCell {
+/** A square the streets made: at a dead end, or where great streets meet. */
+export interface StreetSquare {
   readonly id: string;
   readonly pathId: string;
-  readonly networkDistance: number;
+  readonly kind: 'end' | 'junction';
+  readonly bounds: Bounds2;
+  readonly y: number;
 }
 export interface PublicEdge {
   readonly id: string;
   readonly pathId: string;
+  /** The path whose class gives the street its section. */
+  readonly classPathId: string;
   readonly rank: PathRank;
   readonly width: number;
   readonly centerline: readonly WalkCell[];
   readonly crossings: readonly Cell2[];
-  readonly fixtures: readonly FixturePlacement[];
 }
 interface LotBase {
   readonly id: string;
@@ -160,7 +201,8 @@ export type FrontageErrorCode =
   | 'slope'
   | 'disconnected'
   | 'no_frontage'
-  | 'unsatisfied_lot';
+  | 'unsatisfied_lot'
+  | 'search_exhausted';
 export interface FailIds {
   readonly lotId?: string;
   readonly requestId?: string;
@@ -172,15 +214,24 @@ export interface FrontageError extends FailIds {
   readonly required?: number;
   readonly available?: number;
   readonly bankDistance?: number; // no_shore_frontage: cardinal steps from a frontage to water
+  /** search_exhausted: blocks of frontage the houses ask and blocks of both sides laid. */
+  readonly frontage?: { readonly required: number; readonly available: number };
 }
 export type FrontageResult =
   | {
       readonly ok: true;
       readonly publicCells: readonly PublicCell[];
-      readonly shoulders: readonly ShoulderCell[];
+      readonly sides: readonly SideCell[];
+      readonly squares: readonly StreetSquare[];
       readonly edges: readonly PublicEdge[];
       readonly lots: readonly LotBoundary[];
       readonly rootCell: WalkCell;
+      /** What the search spent: routes searched, cells expanded, street stretches kept. */
+      readonly effort: {
+        readonly routes: number;
+        readonly expansions: number;
+        readonly stretches: number;
+      };
       /** Plazas that stand off their declared center, by how much, in ID order; else absent. */
       readonly movedPlazas?: readonly {
         readonly id: string;

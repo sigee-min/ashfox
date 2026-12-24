@@ -23,7 +23,7 @@ interface Placed {
   readonly skipped: number;
 }
 
-const BESIDE_A_PATH = RESERVED.shoulder | RESERVED.hedge;
+const BESIDE_A_PATH = RESERVED.side | RESERVED.hedge;
 
 const byDistance = (a: PublicCell, b: PublicCell) =>
   a.networkDistance - b.networkDistance || a.x - b.x || a.z - b.z;

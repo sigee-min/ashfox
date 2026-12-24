@@ -142,9 +142,10 @@ const TOWN = `place homes { in = core; use = [k.unit, k.hall]; count = 5; front 
   populate piers { in = core; use = k.pier; count = 2; support = shore; }
   populate trees { in = core; use = k.tree; count = 9; }
   zone w { on = ground; scale = small; density = k.outer; size = (56b, 56b); at = (-55b, 40b);
-    frame = terrain; }
+    frame = terrain; loops = 0; }
   plaza a { in = w; size = (5b, 5b); at = (-18b,-8b); frame = zone; links = [b]; style = k.yard; }
-  plaza b { in = w; size = (5b, 5b); at = (18b, 8b); frame = zone; style = k.yard; }
+  path trail { in = w; rank = access; street = k.lane; surface = k.paving; from = a; to = b; }
+  plaza b { in = w; size = (5b, 5b); at = (18b, 8b); frame = zone; tolerance = 12b; style = k.yard; }
   populate w_lowtrees { in = w; use = k.lowtree; density = 0.2; }`;
 
 /** Every tile of the domain, row by row. */
@@ -321,9 +322,10 @@ export const checkTown = (seed: number) => {
     if (over) assert.ok(flock.altitude - flock.extent.down - topTick >= flock.clearance, id);
   }
   assert.equal(flock.count, 7);
+  const home = plan.zones.find((zone) => zone.id.endsWith('zone:core'))!.bounds;
   for (const { origin: at, id } of things.filter((thing) => thing.id.includes('buoys'))) {
-    const gaps = [...ground.values()].map((c) => Math.abs(c.x - at.x) + Math.abs(c.z - at.z));
-    assert.ok(Math.min(...gaps) < 24, id);
+    const held = at.x >= home.minX && at.x <= home.maxX && at.z >= home.minZ && at.z <= home.maxZ;
+    assert.ok(held, id);
   }
   assert.equal(things.length, plan.zones.flatMap((zone) => zone.objects).length);
   assert.equal(things.filter((thing) => thing.id.includes('flags')).length, 3);
@@ -339,7 +341,9 @@ export const checkTown = (seed: number) => {
       if (t.waterKind[at]) wet.add(key);
       let near = t.waterKind[at] ? 'bed' : 'shore';
       if (t.waterDistance[at]! > 3) near = t.slope[at]! >= 0.8 ? 'rock' : 'top';
-      assert.equal(regional.GROUND_ROLES[role], ground.has(key) ? 'built' : near, key);
+      // A deck stands over its column, which stays as it was.
+      const built = ground.has(key) && ground.get(key)!.surface !== 'bridge';
+      assert.equal(regional.GROUND_ROLES[role], built ? 'built' : near, key);
       const free = !taken.has(key) && !ground.has(key) && !t.waterKind[at];
       if (!under.has(key)) assert.equal(small.has(at), free, key);
     });

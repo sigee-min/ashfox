@@ -1,6 +1,6 @@
 /**
  * What the access solver walks on in one zone: the terrain with the contact of each building,
- * streets and shoulders at their height, structures as solid volumes. Also the water check of a
+ * streets and the bands beside them at their height, structures as solid volumes. Also the water check of a
  * lot.
  */
 import {
@@ -90,7 +90,7 @@ export const walkGround = (
   ground: ZoneGround,
   streets: {
     readonly publicCells: readonly PublicCell[];
-    readonly shoulders: readonly WalkCell[];
+    readonly sides: readonly WalkCell[];
   },
   sites: readonly StandingLot[],
   contacts: readonly ContactCell[],
@@ -99,7 +99,7 @@ export const walkGround = (
   const heights = Int32Array.from(heightTicks);
   const at = (x: number, z: number) => (z - minZ) * sizeX + (x - minX);
   for (const { x, z, y } of contacts) heights[at(x, z)] = y;
-  for (const cell of [...streets.shoulders, ...streets.publicCells]) {
+  for (const cell of [...streets.sides, ...streets.publicCells]) {
     heights[at(cell.x, cell.z)] = cell.y;
   }
   const bounds = { minX, minZ, maxX: minX + sizeX - 1, maxZ: minZ + sizeZ - 1 };

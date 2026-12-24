@@ -1,13 +1,16 @@
 /**
- * The ground cells of a zone, one per column, and their paving. A walk takes the walk surface of
- * the zone and replaces a shoulder; a street stays as it is. Where routes overlap, one of them decides both the paving and how
- * far across a cell lies. Crossings and bridges keep their own material. A street that a
- * link adds takes the surface of the block that declares the link, else that of its other end.
+ * The ground cells of a zone, one per column, and their paving. The travel way takes the surface
+ * of its path; junctions, crossings, bridges and the bands beside a way take those of its street
+ * class; a square takes its rings from the outside in and its field. A walk takes the walk surface
+ * of the zone and replaces a band; a public cell stays as it is. Where routes overlap, one of them
+ * decides both the paving and how far across a cell lies. A street that a link adds takes the way
+ * surface of the block that declares the link, else that of its other end.
  */
 import { compareText } from '@ashfox/internal-contracts';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldBlockIntent, WorldResolvedRef } from '../../../project/world/intent';
-import { contentOf, plazaSurfaceOf } from './lookup';
+import { CARDINAL_DIRS } from '../access';
+import { contentOf, sectionOf, squareOf } from './lookup';
 import type { LotPlan } from './lots';
 import { acrossOf, cellKey, mixLayer, type SurfaceMix } from './surfaceMix';
 import type { GroundCell, RegionalInput } from './types';
@@ -43,11 +46,45 @@ const mixesOf = (
 ): Map<string, SurfaceMix> =>
   new Map([
     ...paths.map(({ symbol, surface, span }) => [symbol, mixOf(input, surface, span)] as const),
-    ...plazas.map((plaza) => {
-      const { id, patchBlocks, layers } = plazaSurfaceOf(input.packs, plaza);
-      return [plaza.symbol, { id, patchBlocks, layers }] as const;
+    ...plazas.map(({ symbol, style, span }) => {
+      const ref = { path: style.packPath, name: style.name };
+      return [symbol, squareOf(input.packs, ref, span).field] as const;
     }),
   ]);
+
+type Square = ReturnType<typeof squareOf>;
+type Section = ReturnType<typeof sectionOf>;
+
+/** Of each plaza and street square, by route ID: the surface of one of its cells. */
+const framesOf = (
+  input: RegionalInput,
+  plazas: readonly Plaza[],
+  { publicCells, squares }: LotPlan['frontage'],
+  sections: ReadonlyMap<string, Section>,
+) => {
+  const styled: (readonly [string, Square])[] = [
+    ...plazas.map(({ symbol, style, span }) => {
+      const ref = { path: style.packPath, name: style.name };
+      return [symbol, squareOf(input.packs, ref, span)] as const;
+    }),
+    ...squares.map(({ id, pathId, kind }) => [id, sections.get(pathId)![kind]!] as const),
+  ];
+  return new Map(
+    styled.map(([id, { field, rings }]) => {
+      const own = publicCells.filter((c) => c.surface === 'plaza' && c.routeIds.includes(id));
+      const xs = own.map((c) => c.x);
+      const zs = own.map((c) => c.z);
+      const [minX, maxX] = [Math.min(...xs), Math.max(...xs)];
+      const [minZ, maxZ] = [Math.min(...zs), Math.max(...zs)];
+      /** The ring a cell lies in; in none, it is field. */
+      const ringAt = (x: number, z: number): SurfaceMix | undefined => {
+        let depth = Math.min(x - minX, maxX - x, z - minZ, maxZ - z);
+        return rings.find((ring) => (depth -= ring.width) < 0)?.surface;
+      };
+      return [id, { field, ringAt }] as const;
+    }),
+  );
+};
 
 export const groundCells = (
   input: RegionalInput,
@@ -55,10 +92,15 @@ export const groundCells = (
   { paths, plazas }: { readonly paths: readonly Path[]; readonly plazas: readonly Plaza[] },
   lots: LotPlan,
 ): GroundCell[] => {
-  const mixes = withLinks(mixesOf(input, paths, plazas), [...plazas, ...paths]);
-  const across = acrossOf(lots.frontage.publicCells, lots.frontage.edges);
-  const paved = (cell: GroundCell, route: string, share: number): GroundCell => {
-    const mix = mixes.get(route);
+  const { publicCells, sides, edges } = lots.frontage;
+  const ways = withLinks(mixesOf(input, paths, plazas), [...plazas, ...paths]);
+  const classes = new Map(
+    paths.map(({ symbol, street, span }) => [symbol, sectionOf(input.packs, street, span)]),
+  );
+  const sections = new Map(edges.map((edge) => [edge.pathId, classes.get(edge.classPathId)!]));
+  const frames = framesOf(input, plazas, lots.frontage, sections);
+  const across = acrossOf(publicCells, edges);
+  const paved = (cell: GroundCell, mix: SurfaceMix | undefined, share: number): GroundCell => {
     if (!mix) return cell;
     const material = mixLayer(input.intent.seed, mix, cell.x, cell.z, share);
     return { ...cell, paving: mix.id, material };
@@ -69,8 +111,14 @@ export const groundCells = (
   });
   const cells = new Map<string, GroundCell>();
   const put = (cell: GroundCell) => cells.set(cellKey(cell.x, cell.z), cell);
-  for (const { x, z, y, routeId } of lots.frontage.shoulders) {
-    put(paved({ x, z, y, surface: 'shoulder', ...level(y) }, routeId, 1));
+  const built = new Set([...publicCells, ...sides].map(({ x, z }) => cellKey(x, z)));
+  // A shoulder is the worn edge of its way; another band is worn where open ground meets it.
+  const open = (x: number, z: number) =>
+    CARDINAL_DIRS.some(({ dx, dz }) => !built.has(cellKey(x + dx, z + dz)));
+  for (const { x, z, y, routeId, band } of sides) {
+    const share = band === 'shoulder' || open(x, z) ? 1 : 0;
+    const mix = sections.get(routeId)!.surfaces[band];
+    put(paved({ x, z, y, surface: band, ...level(y) }, mix, share));
   }
   // Only a zone that places structures has walks, and it states their surface.
   const paving = lots.walk.length > 0 && mixOf(input, zone.walk_surface!, zone.span);
@@ -80,11 +128,17 @@ export const groundCells = (
     put({ ...cell, surface: 'walk', paving: paving.id, material });
   };
   for (const { x, z, y, kind, facing } of lots.walk) walk({ x, z, y, shape: kind, facing });
-  for (const { x, z, y, surface } of lots.frontage.publicCells) {
+  for (const { x, z, y, surface } of publicCells) {
     const cell = { x, z, y, surface, ...level(y) };
-    const own = surface === 'crossing' || surface === 'bridge';
     const { route, share } = across.get(cellKey(x, z))!;
-    put(own ? cell : paved(cell, route, share));
+    if (surface === 'plaza') {
+      const { field, ringAt } = frames.get(route)!;
+      const ring = ringAt(x, z);
+      put(ring ? paved(cell, ring, 0) : paved(cell, field, share));
+      continue;
+    }
+    const mix = surface === 'street' ? ways.get(route) : sections.get(route)!.surfaces[surface];
+    put(paved(cell, mix, share));
   }
   // A threshold inside a footprint belongs to its structure.
   for (const { footprint } of lots.structures) {

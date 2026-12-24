@@ -3,6 +3,20 @@ import * as F from '../../src/compiler/world/frontage';
 
 type Ok = Extract<F.FrontageResult, { ok: true }>;
 type In = Omit<F.FrontageInput, 'grid'>;
+/** A street class of the given width; `more` states what a row is about. */
+const cls = (width: number, more: Partial<F.StreetClass> = {}): F.StreetClass => {
+  const base = {
+    width,
+    bend: 2,
+    grade: 0.5,
+    setback: [1, 1] as const,
+    turnCost: 2,
+    end: [3, 3] as const,
+  };
+  const bands = { curb: 0, shoulder: width > 2 ? 1 : 0, sidewalk: 0, verge: 0 };
+  return { ...base, ...bands, shoreLimit: 0, shoreWish: 0, ...more };
+};
+const WIDTH = { access: 2, local: 3, central: 5 } as const;
 /** A centred square grid; `fn` gives [usable, height, water] per cell. */
 const g = (fn: (x: number, z: number) => number[] = () => [1, 0, 0], n = 48): F.UsableGrid => {
   const half = n / 2;
@@ -55,17 +69,30 @@ const sound = (r: Ok, input: In, { water, minX, minZ, sizeX }: F.UsableGrid) => 
     }
     for (const b of runs.slice(0, i)) {
       const gap = Math.max(b.lat + b.lo - a.lat - a.hi, a.lat + a.lo - b.lat - b.hi) - 1;
-      if (a.along !== b.along || gap >= F.STREET_GAP) continue;
+      const own = input.paths.find((p) => p.id === a.e.classPathId)!.street;
+      const room = 2 * (F.sideOf(own) + own.setback[0]);
+      if (a.along !== b.along || gap >= room) continue;
       const beside = a.t.filter((t) => b.t.includes(t) && a.open(t) && b.open(t));
       assert.ok(beside.length < 2, `side by side ${a.e.pathId} ${b.e.pathId}`);
     }
   }
+  for (const e of r.edges) {
+    const { bend } = input.paths.find((p) => p.id === e.classPathId)!.street;
+    const heading = e.centerline
+      .slice(1)
+      .map((c, i) => `${c.x - e.centerline[i]!.x},${c.z - e.centerline[i]!.z}`);
+    const turns = [...heading.keys()].filter((i) => i > 0 && heading[i] !== heading[i - 1]);
+    for (let k = 1; k < turns.length; k += 1)
+      assert.ok(turns[k]! - turns[k - 1]! >= bend, `bend ${e.pathId}`);
+  }
   for (const a of r.edges)
     for (const b of r.edges.filter((e) => e !== a)) {
       let run = 0;
+      // Where two lines run on the same cells, one street was laid twice.
+      const own = new Set(b.centerline.map((c) => `${c.x},${c.z}`));
       for (const c of a.centerline) {
-        const on = at.get(`${c.x},${c.z}`)!;
-        run = on.surface !== 'plaza' && on.routeIds.includes(b.pathId) ? run + 1 : 0;
+        const plaza = at.get(`${c.x},${c.z}`)!.surface === 'plaza';
+        run = !plaza && own.has(`${c.x},${c.z}`) ? run + 1 : 0;
         assert.ok(run <= Math.max(a.width, b.width), `shared ${a.pathId} ${b.pathId}`);
       }
     }
@@ -79,9 +106,13 @@ const sound = (r: Ok, input: In, { water, minX, minZ, sizeX }: F.UsableGrid) => 
   }
 };
 
-const path = (id: string, rank: F.PathRank, from?: string, to?: string) => ({ id, rank, from, to });
-const of = (scale: F.ZoneScale, rest: Partial<In> & Pick<In, 'paths'>, density = 0.5): In => {
-  return { seed: 7, tileBlocks: 64, zone: { id: 'z', scale, density }, ...rest };
+const path = (id: string, rank: F.PathRank, from?: string, to?: string) => {
+  return { id, rank, street: cls(WIDTH[rank]), from, to };
+};
+const curve = (cover: number) => ({ distance: [0], cover: [cover], between: 'step' as const });
+const of = (scale: F.ZoneScale, rest: Partial<In> & Pick<In, 'paths'>, cover = 0.5): In => {
+  const zone = { id: 'z', scale, cover: curve(cover), loops: 0 };
+  return { seed: 7, tileBlocks: 64, maxCutFill: 2, zone, ...rest };
 };
 const sq = (id = 'h', x = 0, n = 7) => ({ id, size: [n, n] as const, center: { x, z: 0 } });
 const lots = (count: number, front?: string, sizeX = 4, sizeZ = 3) => {
@@ -101,20 +132,36 @@ const vast = g(undefined, 128);
 const slope = g((x, z) => [1, ((x + 24) >> 1) + ((z + 24) >> 2)]);
 const pond = g((x, z) => (x * x + z * z <= 16 ? [0, 0, 2] : [1, 0]));
 const river = g((x) => (x >= 2 && x <= 5 ? [0, 0, 1] : [1, 0]));
-const ford = g((x, z) => (x >= 2 && x <= 5 && Math.abs(z) <= 2 ? [0, 0, 1] : [1, 0]));
+/** Water at tick 0 over a bed eight ticks down: a detour is cheaper than its piers. */
+const ford = {
+  ...g((x, z) => (x >= 2 && x <= 5 && Math.abs(z) <= 2 ? [0, -8, 1] : [1, 0])),
+  waterLevelTicks: new Int32Array(48 * 48),
+};
 const bed = g((x) => (x >= 2 && x <= 5 ? [0, 4, 1] : [1, 10]));
 const deep = { ...bed, waterLevelTicks: bed.heightTicks.map(() => 10) };
 const bay = g((x, z) =>
   Math.abs(z) <= 12 && x <= 5 && x >= (Math.abs(z) > 8 ? -10 : 2) ? [0, 0, 1] : [1, 0],
 );
 const split = g((x, z) => [Math.abs(z) <= 4 && (x <= 4 || x >= 12) ? 1 : 0, 0]);
-const strip = g((_, z) => [Math.abs(z) <= 3 ? 1 : 0, 0]);
+const strip = g((_, z) => [Math.abs(z) <= 2 ? 1 : 0, 0]);
 const reach = (r: Ok, id: string) =>
   Math.max(...r.edges.find((e) => e.pathId === id)!.centerline.map((c) => Math.abs(c.z)));
-const widthIs = (w: number) => (r: Ok) =>
-  r.edges[0]!.width === w && r.shoulders.length > 0 === w > 2;
-const lotsOf = (least: number) => (r: Ok) =>
-  r.lots.every(({ bounds: b }) => (b.maxX - b.minX + 1) * (b.maxZ - b.minZ + 1) >= least);
+const widthIs = (w: number) => (r: Ok) => r.edges[0]!.width === w && r.sides.length > 0 === w > 2;
+/** The least cells between two lots that face one way out of the same street. */
+const apart = (r: Ok) => {
+  const gaps = (r.lots as readonly F.StreetLot[]).flatMap((a, i, all) =>
+    all.slice(i + 1).flatMap((b) => {
+      const { dx, dz } = a.entryNormal;
+      if (a.frontPathId !== b.frontPathId || dx !== b.entryNormal.dx || dz !== b.entryNormal.dz)
+        return [];
+      const [p, q] = [a.footprintBounds, b.footprintBounds];
+      const gap =
+        dz !== 0 ? [p.minX - q.maxX, q.minX - p.maxX] : [p.minZ - q.maxZ, q.minZ - p.maxZ];
+      return [Math.max(...gap) - 1];
+    }),
+  );
+  return Math.min(...gaps);
+};
 const houses = (r: Ok) => r.lots as readonly F.StreetLot[];
 const door = (l: F.StreetLot) => `${l.entryCell.x},${l.entryCell.z}`;
 /** Pads are level, and a request moves off the entry cells it bars. */
@@ -129,19 +176,17 @@ const nearSquare = (r: Ok) =>
   new Set(houses(r).map((l) => l.entryNormal.dz)).size > 1 &&
   houses(r).every((l) => Math.hypot(l.entryCell.x, l.entryCell.z) < 20);
 const depth = (b: F.Bounds2) => [-b.minZ, b.maxZ];
-const nearLanes = (r: Ok) =>
-  ['b1', 'b2'].every((id) => {
-    const x = r.edges.find((e) => e.pathId === id)!.centerline[0]!.x;
-    return Math.abs(x) < 12 && houses(r).some((l) => l.frontPathId === id);
-  });
-const behindLast = (r: Ok) =>
-  reach(r, 'b') <= Math.max(...r.lots.flatMap((l) => depth(l.bounds))) + F.BRANCH_TAIL;
-const stub = (r: Ok) => reach(r, 'b') === 3 + F.BRANCH_STUB;
+const short = (r: Ok) =>
+  r.edges.find((e) => e.pathId === 'b')!.centerline.length < 24 &&
+  r.squares.some((q) => q.kind === 'end' && q.pathId === 'b');
 const joined = (r: Ok, input: In) => {
   assert.deepEqual(F.solveFrontage({ ...input, grid: g0, paths: [...input.paths].reverse() }), r);
-  const marks = r.edges.flatMap((e) => e.fixtures);
-  assert.ok(marks.length > 0 && marks.every((f) => f.networkDistance % 6 === 0), 'fixtures');
   return r.publicCells.some((c) => c.surface === 'crossing');
+};
+/** A lane whose class may not come within `limit` blocks of the water at z > 3. */
+const inland = (limit: number) => {
+  const street = cls(2, { shoreLimit: limit });
+  return of('small', { paths: [{ ...lane[0]!, street }] });
 };
 const bridged = (r: Ok) => r.publicCells.some((c) => c.surface === 'bridge');
 const westOnly = (r: Ok) => r.publicCells.every((c) => c.x <= 4);
@@ -155,10 +200,9 @@ const far = g((_, z) => (z > 9 ? [0, 0, 1] : [z >= -9 ? 1 : 0, 0]));
 const on = (support: F.LotRequest['support'], ask: In['placements'] = lots(3, undefined, 4, 5)) =>
   of('small', { paths: lane, placements: ask.map((p) => ({ ...p, support })) });
 const banked = (r: Ok) =>
-  new Set(houses(r).map((l) => l.entryCell.x < 0)).size === 2 &&
   houses(r).every(({ bounds: b, footprintBounds: f, entryCell: e, padTick }) => {
     const size = (b.maxX - b.minX + 1) * (b.maxZ - b.minZ + 1);
-    return e.z <= 3 && f.maxZ >= 4 && padTick === 1 && size === 24; // footprint and walk, no yard
+    return e.z <= 3 && f.maxZ >= 4 && padTick === 1 && size === 28; // footprint and walk, no yard
   });
 const wet = (l: F.LotBoundary) => l.support === 'water' && !l.padTick && l.footprintBounds.minZ > 3;
 const box = ({ minX, maxX, minZ, maxZ }: F.Bounds2) => `${minX},${maxX},${minZ},${maxZ}`;
@@ -205,18 +249,62 @@ const cases: Case[] = [
   ['small: no central', g0, of('small', town), /^central_forbidden_in_small m/],
   ['central, no square', g0, of('medium', { paths: [main] }), /^central_requires_plaza m/],
   ['level pads', slope, of('small', { paths: lane, placements: lots(4) }), level],
-  ...[0.35, 0.6, 1].map((density, i): Case => {
-    const two = of('small', { paths: lane, placements: lots(2, 's', 5, 7) }, density);
-    return [`lot area at density ${density}`, g0, two, lotsOf([100, 59, 35][i]!)];
+  ...(
+    [
+      [0.35, 9],
+      [0.5, 5],
+      [1, 0],
+    ] as const
+  ).map(([cover, gap]): Case => {
+    const row = of('small', { paths: lane, placements: lots(6, 's', 5, 3) }, cover);
+    return [`gap between houses at cover ${cover}`, wide, row, (r) => apart(r) === gap];
   }),
+  [
+    'setback',
+    g0,
+    of('small', {
+      paths: [{ ...lane[0]!, street: cls(2, { setback: [3, 3] }) }],
+      placements: lots(2),
+    }),
+    (r) => houses(r).every((l) => l.approachCells.length === 4),
+  ],
+  [
+    'bands of a class',
+    g0,
+    of('medium', {
+      ...town,
+      paths: [{ ...main, street: cls(5, { curb: 1, sidewalk: 2, verge: 1 }) }],
+    }),
+    (r) =>
+      ['curb', 'shoulder', 'sidewalk', 'verge'].every((b) => r.sides.some((c) => c.band === b)),
+  ],
+  ['shore clearance', bank, inland(4), (r) => r.publicCells.every((c) => c.z <= -1)],
+  ['no shore clearance to give', bank, inland(9), /^no_room_for_width s/],
   ['overflow to streets', g0, full, (r) => new Set(houses(r).map((l) => l.frontPathId)).size > 1],
   ['square first', wide, of('medium', { ...town, placements: lots(6) }), nearSquare],
-  ['crossings', g0, of('medium', { ...town, paths: branches, fixtureSpacing: 6 }), joined],
-  ['near lanes', vast, of('medium', { ...town, paths: branches, placements: lots(2) }), nearLanes],
-  ['trimmed', wide, of('medium', { ...town, paths: branch, placements: lots(2, 'b') }), behindLast],
-  ['empty branch', wide, of('medium', { ...town, paths: branch }), stub],
-  ['no parallel way', g0, of('medium', way), (r) => reach(r, 'l') >= 9],
-  ['no room', strip, of('medium', { ...town, paths: branch }), /^no_room_for_branch b/],
+  ['crossings', g0, of('medium', { ...town, paths: branches }), joined],
+  ['branch ends in its square', wide, of('medium', { ...town, paths: branch }), short],
+  [
+    'square where great streets meet',
+    wide,
+    of('medium', {
+      paths: ['m', 'b1', 'b2'].map((id) => {
+        const junction = { size: [5, 5], rank: 'local', arms: 3 } as const;
+        return { ...path(id, 'local'), street: cls(3, { junction }) };
+      }),
+    }),
+    (r) => r.squares.some((q) => q.kind === 'junction'),
+  ],
+  ['no parallel way', g0, of('medium', way), (r) => reach(r, 'l') >= 8],
+  [
+    'no room',
+    strip,
+    of('medium', {
+      paths: [main, { ...path('b', 'local'), street: cls(3, { bend: 24 }) }],
+      plazas: [sq('h', 0, 5)],
+    }),
+    /^no_room_for_branch b/,
+  ],
   ['bridge', river, of('medium', ends), bridged],
   ['deck above deep water', deep, of('medium', ends), above],
   ['dry way', ford, of('medium', ends), (r) => !bridged(r)],
@@ -234,7 +322,12 @@ const cases: Case[] = [
   ['shore on a straight bank', bank, on('shore'), banked],
   ['water inside, land behind', ditch, on('shore'), /^no_shore_frontage /],
   ['diagonal touch only', dots, on('shore'), /^no_shore_frontage /],
-  ['bank out of reach', far, on('shore'), /^no_shore_frontage lot:7:u:0 3 \d+ 0$/],
+  [
+    'bank out of reach',
+    far,
+    { ...on('shore'), paths: [{ ...lane[0]!, street: cls(2, { shoreLimit: 10 }) }] },
+    /^no_shore_frontage lot:7:u:0 3 \d+ 0$/,
+  ],
   ['afloat', bank, on('water'), floating],
   ['dry layout', g0, of('small', { paths: lane, placements: lots(3) }), dry],
   ['one place, two squares: north wins the tie', g0, rivals(8), shifted('a 0 -5')],
@@ -279,4 +372,22 @@ for (const [name, grid, input, expect] of cases) {
     assert.ok(expect(r, input), name);
   }
 }
+/** Ground too small is proven; a search that ends without a layout proves nothing. */
+for (const [count, size, code] of [
+  [99, 4, 'search_exhausted'],
+  [99, 12, 'no_frontage'],
+] as const) {
+  const input = of('small', { paths: lane, placements: lots(count, 's', size, size) });
+  const r = F.solveFrontage({ ...input, grid: g0 });
+  assert.equal(r.ok ? '' : r.error.code, code, `${size} by ${size}`);
+}
+/** Every dead end joins another street when the zone says so. */
+const looped = of('medium', { ...town, paths: branches });
+const stretches = [0, 1].map((loops) => {
+  const r = F.solveFrontage({ ...looped, zone: { ...looped.zone, loops }, grid: wide });
+  assert.ok(r.ok);
+  sound(r, looped);
+  return r.effort.stretches;
+});
+assert.ok(stretches[1]! > stretches[0]!, 'loops close');
 console.log('worldFrontage tests ok');

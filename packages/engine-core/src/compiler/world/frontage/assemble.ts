@@ -1,12 +1,9 @@
 /**
- * Turns plazas and street lines into the exported records: surfaced cells, crossings, shoulders,
- * one connected distance field (0 on every plaza cell, else the middle of the main path) and
- * fixtures. Branches are trimmed by shortening their line and assembling again, so nothing of a
- * removed stretch is left.
+ * Turns plazas, squares and street lines into the exported records: surfaced cells, junctions
+ * where three or more arms meet, crossings, the bands of each class, and one connected distance
+ * field (0 on every plaza cell, else the middle of the main path).
  */
 import {
-  BRANCH_STUB,
-  BRANCH_TAIL,
   CARDINALS,
   axisOf,
   compareText,
@@ -17,22 +14,21 @@ import {
   gridIndex,
   inGrid,
   isLandCell,
-  shoulderForRank,
+  sideOf,
   stableId,
   waterBeside,
 } from './grid';
 import type { Network, Street } from './network';
 import type {
-  Bounds2,
+  Band,
   Cell2,
-  FixturePlacement,
   FrontageError,
   FrontageInput,
-  LotBoundary,
   PathRank,
   PublicCell,
   PublicEdge,
-  ShoulderCell,
+  SideCell,
+  StreetSquare,
   UsableGrid,
   WalkCell,
 } from './types';
@@ -47,16 +43,48 @@ type Drafts = Map<number, Draft>;
 export interface Assembly {
   readonly publicMap: ReadonlyMap<number, PublicCell>;
   readonly publicCells: readonly PublicCell[];
-  readonly shoulders: readonly ShoulderCell[];
-  readonly crossings: ReadonlyMap<string, readonly Cell2[]>;
+  readonly sides: readonly SideCell[];
+  /** Per street, in the order of the network. */
+  readonly crossings: readonly (readonly Cell2[])[];
   readonly rootCell: WalkCell;
 }
 
 const at = (grid: UsableGrid, cells: Drafts, x: number, z: number): Draft | undefined =>
   inGrid(grid, x, z) ? cells.get(gridIndex(grid, x, z)) : undefined;
-const rasterize = (grid: UsableGrid, net: Network, streets: readonly Street[]): Drafts => {
+
+/** A centerline cell with every heading a street leaves it by. */
+export interface Meeting extends WalkCell {
+  readonly headings: ReadonlySet<string>;
+  readonly streets: readonly Street[];
+}
+export const meetingsOf = (
+  grid: UsableGrid,
+  streets: readonly Street[],
+): ReadonlyMap<number, Meeting> => {
+  const out = new Map<number, WalkCell & { headings: Set<string>; streets: Street[] }>();
+  for (const s of streets) {
+    for (const piece of s.pieces) {
+      piece.forEach((c, i) => {
+        const key = gridIndex(grid, c.x, c.z);
+        const here = out.get(key) ?? { ...c, headings: new Set<string>(), streets: [] };
+        out.set(key, here);
+        if (!here.streets.includes(s)) here.streets.push(s);
+        for (const n of [piece[i - 1], piece[i + 1]])
+          if (n) here.headings.add(`${n.x - c.x},${n.z - c.z}`);
+      });
+    }
+  }
+  return out;
+};
+
+const rasterize = (
+  grid: UsableGrid,
+  net: Network,
+  squares: readonly StreetSquare[],
+  streets: readonly Street[],
+): Drafts => {
   const cells: Drafts = new Map();
-  for (const pl of net.plazas) {
+  for (const pl of [...net.plazas, ...squares]) {
     for (let z = pl.bounds.minZ; z <= pl.bounds.maxZ; z += 1) {
       for (let x = pl.bounds.minX; x <= pl.bounds.maxX; x += 1) {
         const routeIds = [pl.id];
@@ -77,17 +105,27 @@ const rasterize = (grid: UsableGrid, net: Network, streets: readonly Street[]): 
         cells.set(i, { x, z, y: from.y, surface, rank: s.rank, routeIds, networkDistance: -1 });
       } else if (cur && !cur.routeIds.includes(s.pathId)) {
         cur.routeIds.push(s.pathId);
-        if (cur.surface !== 'plaza' && cur.surface !== 'bridge') cur.surface = 'junction';
       }
     };
     for (const piece of s.pieces) forEachStreetCell(piece, lo, hi, put);
   }
+  for (const meeting of meetingsOf(grid, streets).values()) {
+    if (meeting.headings.size < 3) continue;
+    const width = Math.max(...meeting.streets.map((s) => s.width));
+    const { lo, hi } = crossOffsets(width);
+    forEachCrossCell(meeting.x, meeting.z, 0, true, lo, hi, (x, z) => {
+      const cell = at(grid, cells, x, z);
+      if (cell?.surface === 'street') cell.surface = 'junction';
+    });
+  }
   return cells;
 };
-/** Turns the street cells next to a junction or plaza into crossings. */
+
+/** The street cells next to a junction or plaza, and those the class spaces along the line. */
 const markCrossings = (grid: UsableGrid, cells: Drafts, s: Street): Cell2[] => {
   const { lo, hi } = crossOffsets(s.width);
   const out: Cell2[] = [];
+  const every = s.street.crossingEvery;
   const meeting = (c: WalkCell | undefined) => {
     const surface = c ? at(grid, cells, c.x, c.z)?.surface : undefined;
     return surface === 'junction' || surface === 'plaza';
@@ -95,8 +133,9 @@ const markCrossings = (grid: UsableGrid, cells: Drafts, s: Street): Cell2[] => {
   s.line.forEach((c, i) => {
     const prev = s.line[i - 1];
     const next = s.line[i + 1];
-    if (at(grid, cells, c.x, c.z)?.surface !== 'street' || !(meeting(prev) || meeting(next)))
-      return;
+    const spaced = every !== undefined && i > 0 && i % every === 0;
+    if (at(grid, cells, c.x, c.z)?.surface !== 'street') return;
+    if (!spaced && !meeting(prev) && !meeting(next)) return;
     const axis = (prev && axisOf(prev, c) === 0) || (next && axisOf(c, next) === 0) ? 0 : 1;
     forEachCrossCell(c.x, c.z, axis, false, lo, hi, (x, z) => {
       const cell = at(grid, cells, x, z);
@@ -107,6 +146,7 @@ const markCrossings = (grid: UsableGrid, cells: Drafts, s: Street): Cell2[] => {
   });
   return out.sort((a, b) => a.x - b.x || a.z - b.z);
 };
+
 const flood = (grid: UsableGrid, cells: Drafts, seeds: readonly Draft[]): void => {
   for (const c of cells.values()) c.networkDistance = -1;
   for (const c of seeds) c.networkDistance = 0;
@@ -121,11 +161,14 @@ const flood = (grid: UsableGrid, cells: Drafts, seeds: readonly Draft[]): void =
     }
   }
 };
+
 const check = (
   grid: UsableGrid,
   cells: Drafts,
+  net: Network,
   streets: readonly Street[],
 ): FrontageError | null => {
+  const squares = new Set(net.plazas.map((pl) => pl.id));
   const near = (c: Draft) => CARDINALS.map((d) => at(grid, cells, c.x + d.dx, c.z + d.dz));
   const hubs = new Set<string>();
   for (const c of cells.values()) {
@@ -134,57 +177,64 @@ const check = (
     if (around.some((n) => n !== undefined && Math.abs(n.y - c.y) > 1))
       return fail('slope', 'adjacent_cell_slope', { pathId }).error;
     if (c.networkDistance < 0) return fail('disconnected', 'reachability', { pathId }).error;
-    if ([c, ...around].some((n) => n?.surface === 'plaza'))
+    if ([c, ...around].some((n) => n?.routeIds.some((id) => squares.has(id))))
       for (const id of c.routeIds) hubs.add(id);
   }
   const miss = streets.find((s) => s.rank === 'central' && !hubs.has(s.pathId));
   return miss ? fail('central_hub', 'central_requires_plaza', { pathId: miss.pathId }).error : null;
 };
-const shouldersOf = (
-  input: FrontageInput,
-  cells: Drafts,
-  streets: readonly Street[],
-): ShoulderCell[] => {
+
+/** The bands of each class beside its way; where two meet, the one nearer its way wins. */
+const sidesOf = (input: FrontageInput, cells: Drafts, streets: readonly Street[]): SideCell[] => {
   const { grid, seed } = input;
-  const out = new Map<number, ShoulderCell>();
+  const out = new Map<number, SideCell & { readonly step: number }>();
   for (const s of streets) {
-    const sw = shoulderForRank(s.rank);
-    if (sw === 0) continue;
+    const { curb, shoulder, sidewalk, verge } = s.street;
+    const bands: Band[] = [
+      ...Array<Band>(curb).fill('curb'),
+      ...Array<Band>(shoulder).fill('shoulder'),
+      ...Array<Band>(sidewalk).fill('sidewalk'),
+      ...Array<Band>(verge).fill('verge'),
+    ];
     const { lo, hi } = crossOffsets(s.width);
-    const put = (x: number, z: number, from: WalkCell) => {
-      if (!inGrid(grid, x, z)) return;
-      const i = gridIndex(grid, x, z);
-      if (!isLandCell(grid, i) || cells.has(i) || out.has(i)) return;
-      if (waterBeside(grid, x, z) > from.y) return;
-      if (at(grid, cells, from.x, from.z)?.surface === 'plaza') return;
-      const id = stableId('shoulder', seed, s.pathId, { x, z });
-      out.set(i, { id, x, z, y: from.y, routeId: s.pathId });
-    };
-    for (const piece of s.pieces) forEachStreetCell(piece, lo - sw, hi + sw, put);
+    for (const [step, band] of bands.entries()) {
+      const put = (x: number, z: number, from: WalkCell) => {
+        if (!inGrid(grid, x, z)) return;
+        const i = gridIndex(grid, x, z);
+        if (!isLandCell(grid, i) || cells.has(i) || (out.get(i)?.step ?? sideOf(s.street)) <= step)
+          return;
+        if (waterBeside(grid, x, z) > from.y) return;
+        if (at(grid, cells, from.x, from.z)?.surface === 'plaza') return;
+        const id = stableId(band, seed, s.pathId, { x, z });
+        out.set(i, { id, x, z, y: from.y, routeId: s.pathId, band, step });
+      };
+      for (const piece of s.pieces) forEachStreetCell(piece, lo - step - 1, hi + step + 1, put);
+    }
   }
-  return [...out.values()].sort(
-    (a, b) => compareText(a.routeId, b.routeId) || a.x - b.x || a.z - b.z,
-  );
+  return [...out.values()]
+    .map(({ step: _, ...cell }) => cell)
+    .sort((a, b) => compareText(a.routeId, b.routeId) || a.x - b.x || a.z - b.z);
 };
+
 export const assemble = (
   input: FrontageInput,
   net: Network,
+  squares: readonly StreetSquare[],
   streets: readonly Street[],
 ): { ok: true; built: Assembly } | { ok: false; error: FrontageError } => {
   const { grid, seed } = input;
-  const cells = rasterize(grid, net, streets);
-  const crossings = new Map<string, Cell2[]>();
-  for (const s of streets)
-    crossings.set(s.pathId, s.rank === 'access' ? [] : markCrossings(grid, cells, s));
+  const cells = rasterize(grid, net, squares, streets);
+  const crossings = streets.map((s) => markCrossings(grid, cells, s));
   const main = streets.find((s) => s.pathId === net.mainId);
   const middle = net.plazas[0]?.center ?? main?.line[Math.floor(main.line.length / 2)];
   const root = middle ? at(grid, cells, middle.x, middle.z) : undefined;
   if (!root) return fail('invalid_input', 'empty_network');
   flood(grid, cells, [root]);
-  const err = check(grid, cells, streets);
+  const err = check(grid, cells, net, streets);
   if (err) return { ok: false, error: err };
-  const squares = [...cells.values()].filter((c) => c.surface === 'plaza');
-  if (squares.length > 0) flood(grid, cells, squares);
+  const declared = new Set(net.plazas.map((pl) => pl.id));
+  const seeds = [...cells.values()].filter((c) => c.routeIds.some((id) => declared.has(id)));
+  if (seeds.length > 0) flood(grid, cells, seeds);
   const publicMap = new Map<number, PublicCell>();
   for (const [i, c] of cells) {
     const routeIds = c.routeIds.slice().sort(compareText);
@@ -195,93 +245,21 @@ export const assemble = (
     (a, b) => a.networkDistance - b.networkDistance || a.x - b.x || a.z - b.z,
   );
   const rootCell = { x: root.x, z: root.z, y: root.y };
-  const shoulders = shouldersOf(input, cells, streets);
-  return { ok: true, built: { publicMap, publicCells, shoulders, crossings, rootCell } };
+  const sides = sidesOf(input, cells, streets);
+  return { ok: true, built: { publicMap, publicCells, sides, crossings, rootCell } };
 };
-const fixturesOf = (input: FrontageInput, built: Assembly, s: Street): FixturePlacement[] => {
-  const spacing = input.fixtureSpacing;
-  const out: FixturePlacement[] = [];
-  if (spacing === undefined) return out;
-  const seen = new Set<number>();
-  for (const c of s.line) {
-    const cell = built.publicMap.get(gridIndex(input.grid, c.x, c.z));
-    if (!cell || (cell.surface !== 'street' && cell.surface !== 'bridge')) continue;
-    const { x, z, y, networkDistance } = cell;
-    if (networkDistance % spacing !== 0 || seen.has(networkDistance)) continue;
-    seen.add(networkDistance);
-    const id = stableId('fixture', input.seed, s.pathId, cell);
-    out.push({ id, x, z, y, pathId: s.pathId, networkDistance });
-  }
-  return out;
-};
+
 export const edgesOf = (
   input: FrontageInput,
   built: Assembly,
   streets: readonly Street[],
 ): PublicEdge[] =>
-  streets.map((s) => ({
-    id: stableId('edge', input.seed, s.pathId, s.line[0]!),
+  streets.map((s, index) => ({
+    id: stableId('edge', input.seed, `${s.pathId}:${index}`, s.line[0]!),
     pathId: s.pathId,
+    classPathId: s.classPathId,
     rank: s.rank,
     width: s.width,
     centerline: s.line,
-    crossings: built.crossings.get(s.pathId)!,
-    fixtures: fixturesOf(input, built, s),
+    crossings: built.crossings[index]!,
   }));
-/** A line cell is alongside a lot when the lot lies within one street width straight across. */
-const alongside = (b: Bounds2, c: Cell2, width: number): boolean => {
-  const dx = Math.max(b.minX - c.x, c.x - b.maxX);
-  const dz = Math.max(b.minZ - c.z, c.z - b.maxZ);
-  return Math.min(dx, dz) <= 0 && Math.max(dx, dz) <= width;
-};
-/**
- * Keeps a branch between its outermost houses and junctions on both sides. Every branch reaches
- * the main street by itself, so a crossing of two branches holds neither of them open.
- */
-const trim = (
-  grid: UsableGrid,
-  built: Assembly,
-  branches: ReadonlySet<string>,
-  s: Street,
-  lots: readonly LotBoundary[],
-): Street => {
-  const { lo, hi } = crossOffsets(s.width);
-  const end = s.line.length - 1;
-  let first = end;
-  let last = 0;
-  s.line.forEach((c, i) => {
-    const axis = i > 0 ? axisOf(s.line[i - 1]!, c) : axisOf(c, s.line[1]!);
-    const joins = !forEachCrossCell(c.x, c.z, axis, false, lo, hi, (x, z) => {
-      const ids = built.publicMap.get(gridIndex(grid, x, z))?.routeIds ?? [];
-      return ids.every((id) => branches.has(id));
-    });
-    const house = lots.some((l) => alongside(l.bounds, c, s.width));
-    if (!joins && !house) return;
-    first = Math.min(first, i - (house ? BRANCH_TAIL : 0));
-    last = Math.max(last, i + (house ? BRANCH_TAIL : 0));
-  });
-  if (lots.length === 0) {
-    const short = Math.max(0, last + BRANCH_STUB - end);
-    last += BRANCH_STUB;
-    first -= short;
-  }
-  const line = s.line.slice(Math.max(0, first), Math.min(end, last) + 1);
-  return { ...s, line, pieces: [line] };
-};
-export const trimBranches = (
-  grid: UsableGrid,
-  built: Assembly,
-  net: Network,
-  lots: readonly LotBoundary[],
-): Street[] =>
-  net.streets.map((s) =>
-    net.branchIds.has(s.pathId)
-      ? trim(
-          grid,
-          built,
-          net.branchIds,
-          s,
-          lots.filter((l) => l.support !== 'water' && l.frontPathId === s.pathId),
-        )
-      : s,
-  );

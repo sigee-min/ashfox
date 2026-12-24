@@ -1,6 +1,6 @@
 /**
- * Where the network can go: the largest land component for the widest street, plaza sites and
- * main path ends. A center without tolerance stays put and is reserved first; one with tolerance
+ * Where the network can go: the largest land component for the widest street, and plaza sites.
+ * A center without tolerance stays put and is reserved first; one with tolerance
  * takes the nearest fitting site the network can reach; the rest spread along the major axis.
  */
 import {
@@ -285,27 +285,4 @@ export const plazaBorderCell = (
   const d = (c: Cell2) => Math.abs(c.x - pl.center.x) + Math.abs(c.z - pl.center.z);
   cells.sort((a, c) => d(a) - d(c));
   return cells.find((c) => canStep(ws, w, c, dir.dx !== 0 ? 0 : 1)) ?? cells[0]!;
-};
-export const pickMainSideEnds = (
-  comp: MainComp,
-  g: UsableGrid,
-  anc: Cell2,
-  sign: -1 | 1,
-): Cell2[] => {
-  const aMaj = comp.majorX ? anc.x : anc.z;
-  const aMin = comp.majorX ? anc.z : anc.x;
-  const out: { pt: Cell2; score: number }[] = [];
-  for (let z = comp.minZ; z <= comp.maxZ; z += 2) {
-    for (let x = comp.minX; x <= comp.maxX; x += 2) {
-      if (comp.comp[gridIndex(g, x, z)] !== comp.cid) continue;
-      const d = ((comp.majorX ? x : z) - aMaj) * sign;
-      if (d >= 2) out.push({ pt: { x, z }, score: d - Math.abs((comp.majorX ? z : x) - aMin) });
-    }
-  }
-  out.sort((a, b) => b.score - a.score || a.pt.x - b.pt.x || a.pt.z - b.pt.z);
-  const step = Math.max(1, Math.floor(out.length / 8));
-  return out
-    .filter((_, i) => i % step === 0)
-    .slice(0, 6)
-    .map((e) => e.pt);
 };

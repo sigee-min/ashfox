@@ -6,23 +6,18 @@ import type {
   Bounds2,
   Cardinal,
   Cell2,
+  CoverCurve,
   FootprintEnvelope,
   FrontageError,
   FrontageErrorCode,
   PathRank,
   QuarterTurn,
+  StreetClass,
   UsableGrid,
   WalkCell,
   Waterline,
-  ZoneScale,
 } from './types';
 
-export const DEFAULT_MAX_CUT_FILL = 2; // half-block ticks (1 block)
-export const APPROACH_CLIMB_SLACK = 1; // street -> D approach cells -> pad = D + 1 steps
-export const BRIDGE_DETOUR_FACTOR = 2; // bridge only when no land route or land > 2 * bridge
-export const STREET_GAP = 6; // clear cells between two street runs, shoulders not counted
-export const BRANCH_TAIL = 3; // cells a branch continues behind its last house
-export const BRANCH_STUB = 8; // cells a branch without houses keeps beyond its junction
 export const RANK_ORDER: Record<PathRank, number> = { central: 0, local: 1, access: 2 };
 const COORD_LIMIT = 33_554_432;
 export const CARDINALS: readonly Cardinal[] = Object.freeze([
@@ -67,16 +62,19 @@ export const rotateCardinal = (c: Cardinal, turns: QuarterTurn): Cardinal =>
   CARDINALS[(turnOf(c) - turns + 4) % 4]!;
 export const rotationForTargetNormal = (local: Cardinal, target: Cardinal): QuarterTurn =>
   ((turnOf(local) - turnOf(target) + 4) % 4) as QuarterTurn;
-/** Fixed traversable width by zone scale and path rank; null when forbidden. */
-const WIDTHS: Record<ZoneScale, Record<PathRank, number | null>> = {
-  small: { access: 2, local: 3, central: null },
-  medium: { access: 2, local: 3, central: 4 },
-  large: { access: 2, local: 3, central: 5 },
+/** Cells of the bands on one side of a travel way. */
+export const sideOf = ({ curb, shoulder, sidewalk, verge }: StreetClass): number =>
+  curb + shoulder + sidewalk + verge;
+/** The share of frontage built on at `d` blocks along the streets. */
+export const coverAt = ({ distance, cover, between }: CoverCurve, d: number): number => {
+  const next = distance.findIndex((at) => at > d);
+  if (next === 0) return cover[0]!;
+  if (next < 0) return cover[cover.length - 1]!;
+  const from = next - 1;
+  if (between === 'step') return cover[from]!;
+  const share = (d - distance[from]!) / (distance[next]! - distance[from]!);
+  return cover[from]! + (cover[next]! - cover[from]!) * share;
 };
-export const resolveStreetWidth = (scale: ZoneScale, rank: PathRank): number | null =>
-  WIDTHS[scale][rank];
-/** Shoulders: none for access, 1 cell on each side for local and central. */
-export const shoulderForRank = (rank: PathRank): number => (rank === 'access' ? 0 : 1);
 export const crossOffsets = (width: number): { readonly lo: number; readonly hi: number } => ({
   lo: -Math.floor((width - 1) / 2),
   hi: Math.floor(width / 2),

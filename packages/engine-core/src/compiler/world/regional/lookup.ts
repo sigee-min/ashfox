@@ -1,7 +1,6 @@
 /** The content a resolved pack reference stands for. */
 import type { SourceSpan } from '../../../project/source/contract';
 import type {
-  WorldBlockIntent,
   WorldContentRef,
   WorldPackContent,
   WorldResolvedRef,
@@ -30,12 +29,6 @@ export const contentOf = <K extends Content['kind']>(
   return content as Extract<Content, { readonly kind: K }>;
 };
 
-/** The surface that paves a plaza: the field of the square of its style. */
-export const plazaSurfaceOf = (
-  packs: readonly RegionalPack[],
-  { style, span }: WorldBlockIntent<'plaza'>,
-): PlanSurface => surfaceOf(packs, contentOf(packs, style, 'square', span).field, span);
-
 /** A surface that a pack names by the module that defines it, as the ground roles do. */
 export const surfaceOf = (
   packs: readonly RegionalPack[],
@@ -47,4 +40,45 @@ export const surfaceOf = (
   const ref = { kind: 'surface' as const, alias: '', packPath: path, name, id };
   const { patchBlocks, layers, decoration } = contentOf(packs, ref, 'surface', span);
   return { id, patchBlocks, layers, decoration };
+};
+
+/** A square that a plaza style or a street class names: its field, its rings outermost first. */
+export const squareOf = (
+  packs: readonly RegionalPack[],
+  { path, name }: WorldContentRef,
+  span: SourceSpan,
+) => {
+  const ref = { kind: 'square' as const, alias: '', packPath: path, name, id: name };
+  const { field, rings } = contentOf(packs, ref, 'square', span);
+  return {
+    field: surfaceOf(packs, field, span),
+    rings: rings.map(({ width, surface }) => ({ width, surface: surfaceOf(packs, surface, span) })),
+  };
+};
+
+/**
+ * What a street class paves apart from its travel way, which each path states itself: the
+ * surface of each other kind of cell it has, and the squares it makes.
+ */
+export const sectionOf = (
+  packs: readonly RegionalPack[],
+  ref: WorldResolvedRef,
+  span: SourceSpan,
+) => {
+  const street = contentOf(packs, ref, 'street', span);
+  const { shoulder, sidewalk, verge, end, junction_square: hub } = street;
+  const surface = (at?: WorldContentRef) => at && surfaceOf(packs, at, span);
+  return {
+    surfaces: {
+      junction: surface(street.junction),
+      crossing: surface(street.crossing),
+      bridge: surface(street.bridge),
+      curb: surface(sidewalk?.curb),
+      shoulder: surface(shoulder?.surface),
+      sidewalk: surface(sidewalk?.surface),
+      verge: surface(verge?.surface),
+    },
+    end: squareOf(packs, end.square, span),
+    junction: hub && squareOf(packs, hub.square, span),
+  };
 };

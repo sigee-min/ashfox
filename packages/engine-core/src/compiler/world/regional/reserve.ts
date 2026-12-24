@@ -1,16 +1,16 @@
 /**
- * What is spoken for in a zone before anything small is placed: carriageway, shoulders, walks,
+ * What is spoken for in a zone before anything small is placed: travel way, the bands beside it, walks,
  * houses, the sight line of each door and junction, the hedge line of each lot and what earlier
  * zones hold. Which of the other cells are free depends on what asks.
  */
 import type { Bounds2 } from '../frontage';
 import type { LotPlan } from './lots';
 import type { ZoneGround } from './terrain';
-import type { GroundCell, PlacedObject, Support, ZonePlan } from './types';
+import type { GroundCell, GroundKind, PlacedObject, Support, ZonePlan } from './types';
 
 export const RESERVED = {
   street: 1,
-  shoulder: 2,
+  side: 2,
   walk: 4,
   house: 8,
   sight: 16,
@@ -120,14 +120,23 @@ const claimDoorSights = (structures: LotPlan['structures'], claim: Claim) => {
   }
 };
 
-/** Carriageway, shoulders, walks and the sight of each junction. */
+/** Travel way, the bands beside it, walks and the sight of each junction. */
 const claimStreets = (lots: LotPlan, claim: Claim) => {
-  for (const cell of lots.frontage.shoulders) claim(cell.x, cell.z, RESERVED.shoulder, cell.y);
+  for (const cell of lots.frontage.sides) claim(cell.x, cell.z, RESERVED.side, cell.y);
   for (const cell of lots.frontage.publicCells) {
     claim(cell.x, cell.z, RESERVED.street, cell.y);
     claimJunctionSight(cell, claim);
   }
   for (const cell of lots.walk) claim(cell.x, cell.z, RESERVED.walk, cell.y);
+};
+
+/** How ground an earlier zone laid is claimed again; what is not named is the travel way. */
+const CLAIMED_AS: Partial<Record<GroundKind, number>> = {
+  walk: RESERVED.walk,
+  curb: RESERVED.side,
+  shoulder: RESERVED.side,
+  sidewalk: RESERVED.side,
+  verge: RESERVED.side,
 };
 
 /**
@@ -142,9 +151,7 @@ const claimEarlier = (earlier: readonly ZonePlan[], claim: Claim) => {
   };
   for (const zone of earlier) {
     for (const { x, z, y, surface } of zone.ground) {
-      const flag =
-        surface === 'walk' || surface === 'shoulder' ? RESERVED[surface] : RESERVED.street;
-      claim(x, z, RESERVED.earlier | flag, y);
+      claim(x, z, RESERVED.earlier | (CLAIMED_AS[surface] ?? RESERVED.street), y);
       claimJunctionSight({ x, z, surface }, claim);
     }
     claimDoorSights(zone.structures, claim);
