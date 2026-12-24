@@ -25,6 +25,7 @@ import type { StructureGrid } from '../../../../../compiler/structure/contract';
 import type { WalkCell } from '../../../../../compiler/world/access';
 import type { RegionalInput, RegionalPlan } from '../../../../../compiler/world/regional';
 import { WATER_LAKE, WATER_OCEAN, WATER_STREAM } from '../../../../../compiler/world/regions';
+import { resolveFixtures } from '../../../../../compiler/world/village/propCatalog';
 import { contentOf } from '../../../../../compiler/world/regional/lookup';
 import { resolveWorldWaterModule } from '../../../../../compiler/world/waterLibrary';
 import { applyBodyWaterSettings } from '../../../../../compiler/world/waterLook';
@@ -146,7 +147,8 @@ export const resolveRegionalScene = (
   const { sourcePath, name } = input.intent;
   const look = lookOf(input, sources.read);
   const { ambient } = resolveAmbientEffects(sourcePath, sources.read, sources.scope);
-  const designs = resolveDesigns(input, plan, ambient, sources.gridOf);
+  const fixtures = resolveFixtures(sources.scope.records);
+  const designs = resolveDesigns(input, plan, ambient, fixtures, sources.gridOf);
   const weatherPresets = [...ambient.weather.values()].map(({ profile }) => profile);
   const emitters = [...designs.values()].flatMap((design) =>
     (design.emitters ?? []).map(({ preset, position }) => {

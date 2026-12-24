@@ -18,9 +18,14 @@ import {
 import { describeBlockState } from '../../../../../compiler/structure/tiles';
 import type { AmbientEffects } from '../../../../../compiler/world/ambientEffects';
 import { buildingLightEffects, clusterWorldLights } from '../../../../../compiler/world/emission';
+import { resolveUrbanNightLightProfile } from '../../../../../compiler/world/fixtureLights';
 import { indexLightEnclosures } from '../../../../../compiler/world/lightEnclosure';
 import { modelFrame } from '../../../../../compiler/world/modelFrame';
 import type { RegionalInput, RegionalPlan } from '../../../../../compiler/world/regional';
+import {
+  fixtureSpecOf,
+  type FixtureCatalog,
+} from '../../../../../compiler/world/village/propCatalog';
 import { sourcesOf, type PlacedSource } from './context';
 
 type Point = readonly [number, number, number];
@@ -65,19 +70,45 @@ const gridDesign = (grid: StructureGrid, ambient: AmbientEffects): RegionalDesig
   return { lights: gridLights(grid, found), emitters };
 };
 
-/** A model has one lamp at each of its lamp heads. */
+type ModelLamp = Pick<
+  RegionalLight,
+  'position' | 'fixture' | 'color' | 'radius' | 'intensity' | 'shadow'
+>;
+
+/**
+ * The lamps of a model in metres of its own frame. A fixture that declares a light says what
+ * burns and where; a model without one glows faintly at each of its lamp heads.
+ */
+const modelLamps = (
+  fixtures: FixtureCatalog,
+  asset: string,
+  heads: readonly Point[],
+): readonly ModelLamp[] => {
+  const spec = fixtureSpecOf(fixtures, asset);
+  if (!spec?.light) {
+    const fixture = worldLightFixtures.require('accent').id;
+    const faint = { fixture, color: LAMP_COLOUR, radius: 10, intensity: 1.1 };
+    return heads.map((position) => ({ position, ...faint }));
+  }
+  // One record stands for every place of the file, so a fixture of several colours takes one.
+  const fitted = { [asset]: { ...spec, lightSockets: heads } };
+  const declared = resolveUrbanNightLightProfile(fitted, asset, [0, 0, 0], asset)!;
+  const { offsets, fixture, color, radius, intensity, shadow } = declared;
+  return offsets.map((position) => ({ position, fixture, color, radius, intensity, shadow }));
+};
+
 const modelDesign = (
   source: PlacedSource,
   ambient: AmbientEffects,
+  fixtures: FixtureCatalog,
   blockMeters: number,
 ): RegionalDesign => {
   const asset = source.file.slice(source.file.lastIndexOf('/') + 1).replace('.ashfox', '');
   const scaled = ([x, y, z]: Point): Point => [x / blockMeters, y / blockMeters, z / blockMeters];
   const sockets = 'voxels' in source.object ? [] : modelFrame(source.object).lightSockets;
-  const lights = sockets.map((position, at): RegionalLight => {
-    const fixture = worldLightFixtures.require('accent').id;
-    const shared = { color: LAMP_COLOUR, radius: 10, intensity: 1.1, when: 'night' } as const;
-    return { id: `lamp${at}`, sourceKind: 'poi', fixture, position: scaled(position), ...shared };
+  const lights = modelLamps(fixtures, asset, sockets).map((lamp, at): RegionalLight => {
+    const shared = { id: `lamp${at}`, sourceKind: 'poi' as const, when: 'night' as const };
+    return { ...shared, ...lamp, position: scaled(lamp.position) };
   });
   const emitters = (ambient.propRules[asset] ?? []).map(({ preset, offset }) => ({
     preset,
@@ -106,6 +137,7 @@ export const resolveDesigns = (
   input: RegionalInput,
   plan: RegionalPlan,
   ambient: AmbientEffects,
+  fixtures: FixtureCatalog,
   gridOf: (file: string) => StructureGrid,
 ): ReadonlyMap<string, RegionalDesign> => {
   const { blockMeters } = plan.terrain;
@@ -114,7 +146,7 @@ export const resolveDesigns = (
       const design =
         'voxels' in source.object
           ? gridDesign(gridOf(source.file), ambient)
-          : modelDesign(source, ambient, blockMeters);
+          : modelDesign(source, ambient, fixtures, blockMeters);
       const behaviour = behaviourOf(plan, id);
       return [id, behaviour ? { ...design, behaviour } : design];
     }),
