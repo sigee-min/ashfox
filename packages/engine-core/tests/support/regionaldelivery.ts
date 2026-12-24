@@ -23,6 +23,10 @@ import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import * as wi from '../../src/project/world/intent';
 import { glbDecoderReady } from './glb';
 import { loadStdLibsCached } from './stdlibs';
+import type {
+  RegionalPlacement,
+  RegionalTileRecord,
+} from '../../../library/sdk/spec/regionalIndex';
 
 const files = new Map<string, { path: string; source: string }>();
 const put = (path: string, source: string) => files.set(path, { path, source });
@@ -175,6 +179,12 @@ export const deliveryWorld = (source = WORLD) => {
   const scene = delivery.resolveRegionalScene(input, plan, { scope, read: access.read, gridOf });
   const world = { input, plan, surfaces: skin, scene, revision: 'test', ...kinds };
   return { pack, input, plan, scene, world };
+};
+/** The things a tile lists as standing on it. */
+export const placementsOf = (directory: string, { pack, sections }: RegionalTileRecord) => {
+  const { offset, length } = sections.placements ?? { offset: 0, length: 0 };
+  const listed = readFileSync(join(directory, pack.path)).subarray(offset, offset + length);
+  return JSON.parse(listed.toString() || '[]') as RegionalPlacement[];
 };
 /** What a suite waits for before it reads a GLB. */
 export const ready = () => Promise.all([waitForMeshoptEncoder(), glbDecoderReady]);
