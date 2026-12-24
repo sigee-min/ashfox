@@ -75,6 +75,24 @@ const run = async (): Promise<void> => {
         }
         for (const m of mounted) { m.tP.dispose(); m.tL.dispose(); m.props.traverse((o: any) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); m.w.dispose(); m.rt.dispose(); }
         eq(snap().g, base.g, 'geometries released'); ok((r.info.programs ?? []).every((pr: any) => String(pr.cacheKey).startsWith('depth,')), 'no ashfox programs leaked');
+        return { ok: mounted.length };
+      } finally { r.dispose(); r.forceContextLoss(); }
+    }`,
+    { fixture: await regionalFixture(), rows },
+  );
+  process.stdout.write(`TMPT rows ${Date.now() - t0}\n`);
+  // The uploads alone, on their own page: they need no world, and each evaluation has its own two minutes.
+  const uploads = await runBrowserModule<{ readonly ok: number }>(
+    `${threeTs}\n${THREE_TEST_PRELUDE}
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    export async function run() {
+      const S = 32;
+      const ev = (el: EventTarget, t: string) => new Promise<void>((res) => el.addEventListener(t, (e) => { if (t === 'webglcontextlost') e.preventDefault(); res(); }, { once: true }));
+      const r = new THREE.WebGLRenderer({ alpha: false, antialias: false, preserveDrawingBuffer: true }), gl = r.getContext() as WebGL2RenderingContext;
+      r.setSize(S, S, false); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
+      try {
+        // three uploads its own lighting table at the first standard material: have that done before the unpack state is watched.
+        r.render(new THREE.Scene().add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial())), new THREE.PerspectiveCamera());
         // Direct texSubImage3D tiled upload, seam/corner/mip, UNPACK restore, slot detach, key separation, bitmap ownership.
         const px2x2 = new Uint8ClampedArray([255,0,0,0, 0,255,0,255, 10,20,30,1, 40,50,60,255, 0,0,255,255, 255,255,0,255, 90,175,240,0, 128,200,255,1]);
         const bmp = await createImageBitmap(new ImageData(px2x2, 4, 2), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
@@ -223,11 +241,12 @@ const run = async (): Promise<void> => {
           eq(liveL, beforeSwap, 'zero listener growth across slot swaps');
           dual.dispose(); r2.dispose(); r2.forceContextLoss(); r1.forceContextLoss(); eq(bmpClosed, bmpOpen, 'balanced reloaded bitmap closes');
         } finally { globalThis.fetch = oFetch; globalThis.createImageBitmap = oCib; THREE.Cache.enabled = prevCache; }
-        return { ok: mounted.length };
+        return { ok: 1 };
       } finally { r.dispose(); r.forceContextLoss(); }
     }`,
-    { fixture: await regionalFixture(), rows },
+    {},
   );
+  process.stdout.write(`TMPT uploads ${Date.now() - t0}\n`);
   const split = await runBrowserModule<{ readonly ok: number }>(
     `import * as THREE from 'three';
     import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -545,6 +564,7 @@ const run = async (): Promise<void> => {
     }`,
   );
   assert.equal(res.ok, rows.length);
+  assert.equal(uploads.ok, 1);
   assert.equal(split.ok, 1);
   process.stdout.write(`worldtexturerestore: ${Date.now() - t0}ms\n`);
 };
