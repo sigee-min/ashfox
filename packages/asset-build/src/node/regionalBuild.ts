@@ -7,8 +7,9 @@
  *
  * Owner: asset-build/node.
  * Guarantees:
- * - The same input, compiler and settings give the same generation; a current one that still
- *   verifies is kept without a layout. A changed input encodes only the texture layers that differ.
+ * - The same input, compiler and settings give the same generation; a current one that this cache
+ *   saw pass the gate and whose files still match their digests is kept without a layout and
+ *   without decoding. A changed input encodes only the texture layers that differ.
  * - A failure or a cancel leaves `current.json` as it was, with no worker or staging left behind.
  * - The caller holds the output lock of the root it publishes into.
  */
@@ -265,11 +266,13 @@ export const buildRegionalWorld = async (
   const current = currentOf(root);
   if (kept && current?.generation === kept.generation) {
     const directory = path.join(root, 'generations', kept.generation);
-    const checkGround = groundPool(resolveWorkerCount(Number.MAX_SAFE_INTEGER), signal);
-    const intact = await verifyGeneration(directory, current, checkGround).then(
+    // This cache names a generation only after the whole gate passed on it, under a key that holds
+    // the code. What is left to prove is that the files still are those bytes.
+    const intact = await verifyGeneration(directory, current, null, signal).then(
       () => true,
       () => false,
     );
+    assertNotAborted(signal);
     if (intact) {
       const { generation, warnings } = kept;
       accept?.(warnings);

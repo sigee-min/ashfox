@@ -137,6 +137,8 @@ const limits = async (published: string, root: string): Promise<void> => {
       refused,
       `${message}`,
     );
+    // Its bytes agree with its index: only the gate, which is left out here, finds the fault.
+    await verifyGeneration(copy, { generation: nameOf(copy) }, null);
   }
   await assert.rejects(
     verifyGeneration(published, { generation: nameOf(published) }, async (tasks) =>
@@ -148,6 +150,10 @@ const limits = async (published: string, root: string): Promise<void> => {
   const unfit = changed(tile, 'nav', (bytes) => Buffer.alloc(bytes.length));
   await assert.rejects(
     verifyGeneration(unfit, { generation: nameOf(published) }),
+    /not the one its generation names/,
+  );
+  await assert.rejects(
+    verifyGeneration(unfit, { generation: nameOf(published) }, null),
     /not the one its generation names/,
   );
   await verifyGeneration(unfit, { generation: nameOf(unfit) });

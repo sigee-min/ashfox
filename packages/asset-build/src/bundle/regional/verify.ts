@@ -1,12 +1,13 @@
 /**
- * Reads a staged generation against its own index before it may be published. It holds one line at
- * a time and the tiles that still wait for their parent.
+ * Reads a generation against its own index, and runs the world gate on what it reads before it may
+ * be published. It holds one line at a time and the tiles that still wait for their parent.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import {
   REGIONAL_INDEX_FILE,
   REGIONAL_SECTION_ORDER,
@@ -63,7 +64,7 @@ const checkTile = (
   directory: string,
   tile: RegionalTileRecord,
   { minTx, minTz, maxTx, maxTz }: RegionalHeader['bounds'],
-  gate: ReturnType<typeof createWorldGate>,
+  gate: ReturnType<typeof createWorldGate> | undefined,
 ): Built[] => {
   const pack = readChecked(directory, tile.pack);
   const order: readonly string[] = REGIONAL_SECTION_ORDER;
@@ -85,14 +86,19 @@ const checkTile = (
   if (tile.placements > 0) needed.push('placements');
   const missing = needed.find((name) => !tile.sections[name]);
   if (missing) refuse(`${tile.pack.path} lacks its ${missing} section`);
-  return gate(tile, pack, tile.level === 0 && inside);
+  return gate?.(tile, pack, tile.level === 0 && inside) ?? [];
 };
 
-/** Checks every file and tile; returns how many files the index names, itself included. */
+/**
+ * Checks every file and tile; returns how many files the index names, itself included.
+ * `checkGround` is null only for bytes that have passed the whole gate under the code that runs
+ * now: every file, part and section is still read against its digest, and nothing is decoded.
+ */
 export const verifyGeneration = async (
   directory: string,
   { generation, indexParts }: RegionalPointer,
-  checkGround: CheckGround = checkGroundHere,
+  checkGround: CheckGround | null = checkGroundHere,
+  signal?: AbortSignal,
 ): Promise<number> => {
   const index = regionalPartPaths({ path: REGIONAL_INDEX_FILE, parts: indexParts });
   // The generation is the digest of its index, so that no line changes under its name.
@@ -125,7 +131,7 @@ export const verifyGeneration = async (
         named.set(file.path, readChecked(directory, file));
         files += regionalPartPaths(file).length;
       }
-      gate = createWorldGate(header, (path) => named.get(path)!);
+      if (checkGround) gate = createWorldGate(header, (path) => named.get(path)!);
       continue;
     }
     const record = readRegionalLine(line);
@@ -134,7 +140,9 @@ export const verifyGeneration = async (
       ended = true;
       continue;
     }
-    built.push(...checkTile(directory, record.tile, header.bounds, gate!));
+    // All of it reads on this thread: a turn per tile lets a cancel arrive.
+    await nextTurn(undefined, { signal });
+    built.push(...checkTile(directory, record.tile, header.bounds, gate));
     claim(waiting, record.tile);
     const file = join(directory, record.tile.pack.path);
     const side = header.tileBlocks;
@@ -149,7 +157,9 @@ export const verifyGeneration = async (
   if (waiting.size !== expected.length || !expected.every((key) => waiting.has(key))) {
     refuse('the tiles do not add up to the roots');
   }
-  const tasks = grounds.map((ground) => ({ ...ground, built }));
-  assertGrounds(tasks, await checkGround(tasks));
+  if (checkGround) {
+    const tasks = grounds.map((ground) => ({ ...ground, built }));
+    assertGrounds(tasks, await checkGround(tasks));
+  }
   return files;
 };

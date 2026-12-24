@@ -65,6 +65,8 @@ const hashCompilerSources = (assetBuildNodeDir: string): string => {
     path.join(packagesRoot, 'audio-core/src'),
     path.join(packagesRoot, 'engine-core/src'),
     path.join(packagesRoot, 'internal-contracts/src'),
+    // The contract, language and content modules beside the SDKs are compiled in as well.
+    ...['spec', 'language', 'content'].map((part) => path.join(packagesRoot, 'library/sdk', part)),
   ];
   const files: string[] = [];
   for (const root of roots) collectTsFiles(root, files);
