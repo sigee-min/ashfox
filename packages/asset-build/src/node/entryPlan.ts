@@ -20,12 +20,12 @@ import {
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
-import { BuildFailure, type Snapshot } from '../bundle/contract';
+import { BuildFailure, type Snapshot, type DiskCacheContext } from '../bundle/contract';
 import { failureFromDiagnostics } from '../bundle/failure';
 import { digest, json } from '../shared/digest';
 import { cacheJson } from './cacheSchema';
 import { cacheShape } from './cacheShape';
-import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
+import { readCacheJson, writeCacheJson } from './diskCache';
 import { createHookSourceCache, type HookSourceCache } from './hookCache';
 import {
   assertWorkspaceLayout,

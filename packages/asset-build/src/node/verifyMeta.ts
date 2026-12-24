@@ -216,25 +216,9 @@ const verifyVfxMetadata = (value: unknown): MetadataByKind['vfx'] => {
   };
 };
 
-const WORLD_INT_KEYS = [
-  'size',
-  'chunkSize',
-  'chunkCount',
-  'settlementCount',
-  'roadCount',
-  'riverCount',
-  'scatterCount',
-] as const;
-
 const verifyWorldMetadata = (value: unknown): MetadataByKind['world'] => {
-  const r = record(value, [...WORLD_INT_KEYS, 'seaLevel']);
-  if (!cacheShape.number(r.seaLevel)) {
-    return fail('Invalid world metadata');
-  }
-  return {
-    seaLevel: r.seaLevel,
-    ...requireNonNegativeInts(r, WORLD_INT_KEYS),
-  };
+  record(value, []);
+  return {};
 };
 
 const verifySpriteMetadata = (value: unknown): MetadataByKind['sprite'] => {

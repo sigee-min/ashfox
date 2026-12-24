@@ -17,7 +17,8 @@ import {
 } from '../../../library/sdk/spec/worldDelivery';
 import { ktx2LayerLevels, writeKtx2Array } from '../bundle/delivery/terrainArrays';
 import { digest, json } from '../shared/digest';
-import { readCacheBinary, writeCacheBinary, type DiskCacheContext } from './diskCache';
+import type { DiskCacheContext } from '../bundle/contract';
+import { readCacheBinary, writeCacheBinary } from './diskCache';
 import {
   createTerrainPoolWorker,
   resolveKtx2EncoderAssets,

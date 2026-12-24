@@ -1,12 +1,13 @@
 /**
- * Builds one world of a workspace into a published regional generation (#3721).
+ * Builds one world of a workspace into a published regional generation (#3721), for a build of the
+ * world alone and for a world entry of a bundle.
  *
  * Owner: asset-build/node.
  * Guarantees:
  * - The same input, compiler and settings give the same generation; a current one that still
  *   verifies is kept without a layout. A changed input encodes only the texture layers that differ.
  * - A failure or a cancel leaves `current.json` as it was, with no worker or staging left behind.
- * - The caller holds the output lock of the workspace.
+ * - The caller holds the output lock of the root it publishes into.
  */
 import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
@@ -22,8 +23,9 @@ import {
   type RegionalContext,
   type RegionalPool,
   type RegionalReport,
+  type RegionalWorld,
 } from '@ashfox/engine-core/exports/regional';
-import { BuildFailure, type Snapshot } from '../bundle/contract';
+import { BuildFailure, type Snapshot, type DiskCacheContext } from '../bundle/contract';
 import { currentOf, publishRegional } from '../bundle/regional/publish';
 import { verifyGeneration } from '../bundle/regional/verify';
 import { digest, json } from '../shared/digest';
@@ -84,6 +86,61 @@ const tilePool =
     };
   };
 
+interface Publication {
+  /** Files the workspace delivers on their own: each passes the gate of its kind here too. */
+  readonly delivered: ReadonlySet<string>;
+  readonly cache: DiskCacheContext;
+  readonly jobs: number;
+  readonly signal?: AbortSignal;
+  /** Runs once every file is made, before the generation is named. */
+  readonly check?: () => void;
+}
+
+/** Lays a world out and publishes it under `root`. */
+export const publishWorld = async (
+  root: string,
+  world: RegionalWorld,
+  { delivered, cache, jobs, signal, check }: Publication,
+) => {
+  await waitForMeshoptEncoder();
+  assertNotAborted(signal);
+  const { input, plan, surfaces, scene, revision, objectOf } = world.layOut();
+  const built = new Map<string, ReturnType<typeof regionalModel>>();
+  const encoder = createRegionalEncoder(cache, signal);
+  const outputs = writeRegional({
+    input,
+    plan,
+    surfaces,
+    scene,
+    revision,
+    archetypeOf: async (id) => {
+      const { file, object } = objectOf(id);
+      let model = built.get(file);
+      if (!model) built.set(file, (model = regionalModel(object, delivered.has(file))));
+      return model;
+    },
+    encode: encoder.encode,
+    poolOf: jobs > 1 ? tilePool(jobs, signal) : undefined,
+    signal,
+  });
+  let report: RegionalReport | undefined;
+  const checked = async function* () {
+    report = yield* outputs;
+    check?.();
+  };
+  try {
+    const published = await publishRegional(root, checked(), signal);
+    return { ...published, arrays: report!.arrays };
+  } catch (error) {
+    assertNotAborted(signal);
+    // The writer names the archetype; a refused gate keeps its own code.
+    const cause = (error as Error).cause;
+    throw cause instanceof BuildFailure ? cause : error;
+  } finally {
+    await encoder.close();
+  }
+};
+
 export const buildRegionalWorld = async (
   snapshot: Snapshot,
   toolchain: string,
@@ -119,46 +176,15 @@ export const buildRegionalWorld = async (
     );
     if (intact) return { name, generation: kept.generation, directory, written: 0, linked: 0 };
   }
-  await waitForMeshoptEncoder();
-  assertNotAborted(signal);
-  const { input, plan, surfaces, scene, revision, objectOf } = world.layOut();
-  const delivered = new Set(entries);
-  const built = new Map<string, ReturnType<typeof regionalModel>>();
-  const jobs = resolveWorkerCount(Number.MAX_SAFE_INTEGER);
-  const encoder = createRegionalEncoder(cache, signal);
-  const outputs = writeRegional({
-    input,
-    plan,
-    surfaces,
-    scene,
-    revision,
-    archetypeOf: async (id) => {
-      const { file, object } = objectOf(id);
-      let model = built.get(file);
-      if (!model) built.set(file, (model = regionalModel(object, delivered.has(file))));
-      return model;
-    },
-    encode: encoder.encode,
-    poolOf: jobs > 1 ? tilePool(jobs, signal) : undefined,
+  const published = await publishWorld(root, world, {
+    delivered: new Set(entries),
+    cache,
+    jobs: resolveWorkerCount(Number.MAX_SAFE_INTEGER),
     signal,
+    // As a bundle does, a generation is not named for sources that changed while it was built.
+    check: () => assertSnapshot(snapshot),
   });
-  // As a bundle does, a generation is not named for sources that changed while it was built.
-  let report: RegionalReport | undefined;
-  const checked = async function* () {
-    report = yield* outputs;
-    assertSnapshot(snapshot);
-  };
-  try {
-    const published = await publishRegional(root, checked(), signal);
-    writeCacheJson(cache, key, { generation: published.generation });
-    const { generation, directory, written, linked } = published;
-    return { name, generation, directory, written, linked, arrays: report!.arrays };
-  } catch (error) {
-    assertNotAborted(signal);
-    // The writer names the archetype; a refused gate keeps its own code.
-    const cause = (error as Error).cause;
-    throw cause instanceof BuildFailure ? cause : error;
-  } finally {
-    await encoder.close();
-  }
+  writeCacheJson(cache, key, { generation: published.generation });
+  const { generation, directory, written, linked, arrays } = published;
+  return { name, generation, directory, written, linked, arrays };
 };

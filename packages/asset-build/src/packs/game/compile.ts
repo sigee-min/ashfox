@@ -21,6 +21,7 @@ import type {
   RuntimeAsset,
 } from './contract';
 import { assertBundleFileSize } from '../../bundle/budget';
+import { checkWorldFiles } from '../../bundle/regional/verify';
 import { digest, json } from '../../shared/digest';
 import { archivePack } from '../archive';
 import { createPackBuilder, type PackBuilder } from '../builder';
@@ -62,6 +63,22 @@ const compileVfxGameAsset = (
   };
 };
 
+const assetPrefix = (source: CatalogAsset): string => `assets/${source.id}/`;
+
+/** A world is packed whole: every file its index names, and no other. */
+const assertWholeWorld = (source: CatalogAsset, readBytes: (path: string) => Uint8Array): void => {
+  const prefix = assetPrefix(source);
+  const names = source.files.map(({ path }) => {
+    if (!path.startsWith(prefix)) throw new BuildFailure('pack.source', path);
+    return path.slice(prefix.length);
+  });
+  try {
+    checkWorldFiles(names, (name) => readBytes(prefix + name));
+  } catch (error) {
+    throw new BuildFailure('pack.source', `${source.id}: ${(error as Error).message}`);
+  }
+};
+
 const compileWorldGameAsset = (
   bindingId: string,
   source: CatalogAsset<'world'>,
@@ -73,10 +90,9 @@ const compileWorldGameAsset = (
   const metaPath = sourceFiles.worldMetaPath;
   if (!metaPath)
     throw new BuildFailure('pack.source', `${source.id}: expected a regional world's current.json`);
-  const prefix = `assets/${source.id}/`;
+  const prefix = assetPrefix(source);
   let meta: string | undefined;
   for (const file of source.files) {
-    if (!file.path.startsWith(prefix)) throw new BuildFailure('pack.source', file.path);
     const name = file.path.slice(prefix.length);
     // The index of the generation lists the other files, so the manifest does not.
     if (file.path === metaPath) meta = add(name, readBytes(file.path));
@@ -518,6 +534,11 @@ export const compileGamePack = async (
   const builder = createPackBuilder(pack.name, assets, artifacts);
   const sortedBindings = [...pack.assets].sort((a, b) => compareText(a.id, b.id));
   const minimumSoundFiles: Artifact[] = [{ path: 'manifest.json', bytes: EMPTY_BYTES }];
+  // Ambience planning reads the worlds, so their files are checked first.
+  for (const { source } of sortedBindings) {
+    const asset = builder.asset(source);
+    if (asset.kind === 'world') assertWholeWorld(asset, builder.bytes);
+  }
   const plannedAmbience = planWorldAmbienceSounds(
     sortedBindings,
     pack.audio,

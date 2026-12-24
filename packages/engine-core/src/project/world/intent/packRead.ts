@@ -722,3 +722,20 @@ export const readWorldPack = <G extends WorldSolvedStructure>(
   const module = { path, imports: state.imports, exports };
   return deepFreeze({ pack: { module, content: state.content }, diagnostics: diags });
 };
+
+/**
+ * What a pack module names: the modules it imports and the files it exports. Null for a module that
+ * writes no export of a pack's own forms.
+ */
+export const readWorldPackImports = (source: string, path: string) => {
+  const { tokens } = lexProgramSource(source);
+  if (!tokens.some((_, at) => startsOwnExport(tokens, at))) return null;
+  const diagnostics: WorldIntentDiagnostic[] = [];
+  const opened = parseModule(source, path, diagnostics, createDiagSink(path, diagnostics));
+  const imports = opened?.top.block.statements.flatMap((stmt) =>
+    stmt.kind === 'import' ? [stmt.path] : [],
+  );
+  const files = opened?.own.flatMap(({ file }) => (file === undefined ? [] : [file]));
+  const named = [...(imports ?? []), ...(files ?? [])];
+  return { id: opened?.top.name ?? '', imports: [...new Set(named)], diagnostics };
+};

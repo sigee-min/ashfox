@@ -1,22 +1,12 @@
-import { ok, equal as eq, deepEqual as dq, rejects as rj, throws } from 'node:assert/strict';
+import { ok, equal as eq, rejects as rj, throws } from 'node:assert/strict';
 import os from 'node:os';
 import * as a from '@ashfox/asset-build';
 import * as dlv from '../../../library/sdk/three/adapters/v185';
-import { MULTI_CHUNK_WORLD } from '../../../../packages/engine-core/tests/support/parallelVale';
-import { livestockEntries } from '../../../../packages/engine-core/tests/support/livestock';
-import { assertBundleParity } from './support/bundleparity';
 const GP = '40b303eba8c8b7884c4bb368238cfe7a4eb0fb13bf92ba1f6a8e2ed16993f53f';
 const GH = '633196f2d08ec7181da268f1f12240e91f036208c1642b884993caf12ccdcc7b';
 const run = async () => {
-  const [nm, z, d] = [livestockEntries.map((x) => x.name), '0'.repeat(64), Buffer.alloc(40, 42)];
-  const [arts, bn] = [await assertBundleParity('parallel_vale', MULTI_CHUNK_WORLD, nm), 'a.bin'];
-  const [pfx, dp, ps] = ['assets/parallel_vale/', 'delivery.json', arts.map((x) => x.path)];
+  const [z, d, bn, dp] = ['0'.repeat(64), Buffer.alloc(40, 42), 'a.bin', a.WORLD_DELIVERY_FILE];
   const val = (s: string, o?: object) => dlv.validateWorldDelivery(JSON.parse(s), o);
-  const m = val(Buffer.from(arts.find((x) => x.path === pfx + dp)!.bytes).toString());
-  const rel = ps.filter((p) => p.startsWith(pfx) && p !== pfx + dp).map((p) => p.slice(pfx.length));
-  ok(ps.filter((p) => /c_\d+_\d+\.glb$/.test(p)).length === 16 && m.layout === 'portable');
-  ok(!rel.some((p) => p.includes('.part-')) && dp === a.WORLD_DELIVERY_FILE);
-  dq(dlv.worldDeliveryPhysicalPaths(m), rel.sort());
   const mk = (layout: a.WorldDeliveryLayout) =>
     a.buildWorldDeliveryArtifacts('w', [{ path: 'a.bin', bytes: d }], { layout, maxPartBytes: 16 });
   const [bP, bH] = [mk('portable'), mk('hosted')];

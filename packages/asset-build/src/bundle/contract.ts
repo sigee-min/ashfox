@@ -65,16 +65,8 @@ export interface MetadataByKind {
     readonly triangles: number;
     readonly particleCount: number;
   };
-  readonly world: {
-    readonly size: number;
-    readonly chunkSize: number;
-    readonly chunkCount: number;
-    readonly seaLevel: number;
-    readonly settlementCount: number;
-    readonly roadCount: number;
-    readonly riverCount: number;
-    readonly scatterCount: number;
-  };
+  /** What holds for a world is in the index and the scene of its generation. */
+  readonly world: Readonly<Record<string, never>>;
   readonly sound: {
     readonly variants: readonly {
       readonly id: string;
@@ -122,6 +114,12 @@ export interface Receipt {
   readonly catalogHash: string;
   readonly files: readonly FileRecord[];
 }
+export interface DiskCacheContext {
+  readonly enabled: boolean;
+  readonly directory: string;
+  readonly fingerprint: string;
+}
+
 export interface CompiledBundle {
   readonly receipt: Receipt;
   readonly catalog: Catalog;

@@ -5,7 +5,13 @@ import type {
 } from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
 import { assertAssetArtifactBudget } from '../bundle/budget';
-import type { Artifact, CatalogAsset, LoopAudioMetadata, PackEncoder } from '../bundle/contract';
+import type {
+  Artifact,
+  CatalogAsset,
+  LoopAudioMetadata,
+  PackEncoder,
+  DiskCacheContext,
+} from '../bundle/contract';
 import { compilePack } from '../packs/compile';
 import { defaultGlbStageTransform } from '../packs/game/glbStage';
 import type {
@@ -20,7 +26,7 @@ import {
   validateGlbStageEntry,
   validatePackEntry,
 } from './cacheSchema';
-import { readCacheBinary, writeCacheBinary, type DiskCacheContext } from './diskCache';
+import { readCacheBinary, writeCacheBinary } from './diskCache';
 import { createVorbisEncoder, VORBIS_FINGERPRINT } from './vorbis';
 import type { PlannedEntry } from './entryPlan';
 
