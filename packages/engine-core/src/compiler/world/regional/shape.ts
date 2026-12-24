@@ -32,7 +32,10 @@ export interface StructureShape {
   readonly sizeZ: number;
   readonly minTick: number;
   readonly maxTick: number;
+  /** Its entrances: the exterior ports with a walk from the doorway to the edge. */
   readonly ports: readonly ShapePort[];
+  /** Doors at the ground without that walk. */
+  readonly shut: readonly string[];
   /** Columns that rest on the ground, in structure cells. */
   readonly bearing: readonly { readonly x: number; readonly z: number }[];
 }
@@ -197,25 +200,30 @@ const shapePort = (grid: StructureShapeGrid, port: WorldExteriorPort): ShapePort
 };
 
 /**
- * A port whose doorway has no walk to the edge is dropped. Ports come nearest to the ground
- * first, then in ID order: an exterior door may also open from an upper floor.
+ * A door with a whole person's height under its sill opens from an upper floor; any other
+ * exterior door is an entrance. Ports come nearest to the ground first, then in ID order.
  */
 export const shapeOf = (
   grid: StructureShapeGrid,
   ports: readonly WorldExteriorPort[],
 ): StructureShape => {
   const originY = grid.originY ?? 0;
+  const walked = [...ports]
+    .filter((port) => port.exterior)
+    .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
+    .map((port) => ({ port, shaped: shapePort(grid, port) }));
   return {
     sizeX: grid.size[0],
     sizeZ: grid.size[2],
     minTick: 2 * originY,
     maxTick: 2 * (originY + grid.size[1]),
     bearing: bearingOf(grid),
-    ports: [...ports]
-      .filter((port) => port.exterior)
-      .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
-      .flatMap((port) => shapePort(grid, port) ?? [])
+    ports: walked
+      .flatMap(({ shaped }) => shaped ?? [])
       .sort((left, right) => Math.abs(left.edge.y) - Math.abs(right.edge.y)),
+    shut: walked.flatMap(({ port, shaped }) =>
+      !shaped && 2 * originY + port.cell[1] < port.heightTicks ? [port.id] : [],
+    ),
   };
 };
 

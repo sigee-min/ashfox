@@ -69,7 +69,9 @@ export const groundCells = (
   // The walk to a door takes the paving of the street it reaches.
   const targets = new Map(lots.frontage.publicCells.map((cell) => [cell.id, cell]));
   const reached = new Map(
-    lots.structures.flatMap(({ door }) => (door ? [[door.id, targets.get(door.targetId)!]] : [])),
+    lots.structures.flatMap(({ doors }) =>
+      doors.map((door) => [door.id, targets.get(door.targetId)!] as const),
+    ),
   );
   const walk = (cell: Omit<GroundCell, 'surface'>, doorId: string) => {
     const to = reached.get(doorId)!;

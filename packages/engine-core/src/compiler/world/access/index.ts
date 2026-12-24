@@ -2,8 +2,10 @@
  * Exterior port access and clearance owner (#3718).
  * Guarantees that every connected port starts at its rotated threshold with a level,
  * unobstructed stoop and swing volume, joins a legal public walk cell along the minimum
- * (distance, risers, bends, stable target ID, packed cell/direction) voxel path with
- * grounded support and clear headroom, reserves the union of shared walks, or returns
+ * (cut, distance, risers, bends, stable target ID, packed cell/direction) voxel path with clear
+ * headroom, where the cut is the half blocks cut or filled from the ground (at most
+ * maxSupportTicks in one cell, nothing on an earlier walk), reserves the union of shared walks,
+ * or returns
  * a typed infeasibility record. A column with public cells (a street or plaza) is entered,
  * by walk, stoop or doorway, only at the height of one of them.
  *

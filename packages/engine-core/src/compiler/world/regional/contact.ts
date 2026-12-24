@@ -27,11 +27,11 @@ export const contactCells = (ground: ZoneGround, sites: readonly StandingLot[]):
       for (let x = box.minX; x <= box.maxX; x += 1) put(x, z, y, false);
     }
   };
-  for (const { structure, port, shape, lot } of sites) {
+  for (const { structure, shape, lot } of sites) {
     if (lot.support === 'water') continue;
     const { y } = structure.origin;
-    // The porch is walked on, so the ground holds it as it holds a wall.
-    for (const cell of [...shape.bearing, ...port.porch]) {
+    // The porches are walked on, so the ground holds them as it holds a wall.
+    for (const cell of [...shape.bearing, ...shape.ports.flatMap((port) => port.porch)]) {
       const { x, z } = worldCell(structure, cell);
       put(x, z, y, true);
       cut({ minX: x - 1, maxX: x + 1, minZ: z - 1, maxZ: z + 1 }, y);

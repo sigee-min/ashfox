@@ -114,8 +114,7 @@ const claimStreets = (lots: LotPlan, claim: Claim) => {
 };
 
 const claimDoorSights = (lots: LotPlan, claim: Claim) => {
-  for (const { door } of lots.structures) {
-    if (!door) continue;
+  for (const door of lots.structures.flatMap(({ doors }) => doors)) {
     const { dx, dz } = door.outward;
     for (let lane = 0; lane < door.width; lane += 1) {
       for (let step = 1; step <= SIGHT_CELLS; step += 1) {

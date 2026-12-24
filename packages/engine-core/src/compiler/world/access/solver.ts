@@ -1,7 +1,9 @@
 /**
  * Deterministic A* solver connecting exterior ports to nearest legal public walk cells (#3718).
  * One BatchIndex + L1 distance transform per batch, one packed Int32Array node arena with
- * an Int32Array min-heap, and a plain numeric total order: (distance, risers, bends, key).
+ * an Int32Array min-heap, and a plain numeric total order: (cut, distance, risers, bends, key).
+ * The cut is the half blocks by which the walk leaves the ground, so a walk lies in the ground;
+ * a cell of an earlier walk is ground by then.
  * Shapes are derived once on the finalized union (see index.ts for the canonical rule).
  */
 
@@ -36,7 +38,9 @@ const DEFAULT_MAX_EXPANSIONS = 250_000;
 const MAX_BLOCKERS = 16;
 const Y_BIAS = 1024;
 const Y_STRIDE = 2048;
-const S = 8; // [col, y, dir, dist, risers, bends, f, parent]
+const S = 9; // [col, y, dir, dist, risers, bends, f, parent, cut]
+
+type Node = readonly [number, number, number, number, number, number, number, number, number];
 
 interface Arena {
   count: number;
@@ -83,6 +87,7 @@ const cmpNode = (a: Arena, i: number, j: number): number => {
   const bi = i * S;
   const bj = j * S;
   return (
+    d[bi + 8] - d[bj + 8] ||
     d[bi + 6] - d[bj + 6] ||
     d[bi + 3] - d[bj + 3] ||
     d[bi + 4] - d[bj + 4] ||
@@ -116,20 +121,18 @@ const sameCols = (a: Arena, idA: number, colB: number, parentB: number): boolean
   return lenA === lenB;
 };
 
-const cmpCost = (
-  a: Arena,
-  id: number,
-  vals: readonly [number, number, number, number, number, number, number, number],
-): number => {
+const cmpCost = (a: Arena, id: number, vals: Node): number => {
   const b = id * S;
-  return vals[3] - a.d[b + 3] || vals[4] - a.d[b + 4] || vals[5] - a.d[b + 5];
+  return (
+    vals[8] - a.d[b + 8] || vals[3] - a.d[b + 3] || vals[4] - a.d[b + 4] || vals[5] - a.d[b + 5]
+  );
 };
 
-const pushNode = (
-  a: Arena,
-  key: number,
-  vals: readonly [number, number, number, number, number, number, number, number],
-): void => {
+/** Whether nothing of this cut and at least this length can improve on a goal already found. */
+const beyond = (a: Arena, goal: number, cut: number, distance: number): boolean =>
+  (cut - a.d[goal * S + 8] || distance - a.d[goal * S + 3]) > 0;
+
+const pushNode = (a: Arena, key: number, vals: Node): void => {
   const prev = a.best.get(key);
   let targetMap = a.best;
   let demote = -1;
@@ -291,7 +294,8 @@ const isBetterGoal = (
 ) => {
   const [bi, bj] = [id * S, best.id * S];
   return (
-    (a.d[bi + 3] - a.d[bj + 3] ||
+    (a.d[bi + 8] - a.d[bj + 8] ||
+      a.d[bi + 3] - a.d[bj + 3] ||
       a.d[bi + 4] - a.d[bj + 4] ||
       a.d[bi + 5] - a.d[bj + 5] ||
       compareText(tid, best.targetId) ||
@@ -370,6 +374,7 @@ const tryNeighbor = (run: PortRun, cur: number, cCol: number, dirIdx: number, dy
     bends,
     dist + index.targetDist[nCol],
     cur,
+    a.d[bc + 8] + (nextRes ? 0 : Math.abs(ny - index.terrain.sample(nx, nz)!.groundY)),
   ]);
 };
 
@@ -391,7 +396,8 @@ const expandNode = (run: PortRun, cur: number, cCol: number): void => {
     }
     const nCol = O.colIndex(index, nx, nz);
     if (run.thresholdCols.has(nCol)) continue;
-    if (run.bestGoal && dist + index.targetDist[nCol] > a.d[run.bestGoal.id * S + 3]) continue;
+    const least = dist + index.targetDist[nCol];
+    if (run.bestGoal && beyond(a, run.bestGoal.id, a.d[cur * S + 8], least)) continue;
     for (let dy = -1; dy <= 1; dy += 1) tryNeighbor(run, cur, cCol, dirIdx, dy);
   }
 };
@@ -492,16 +498,10 @@ const solvePort = (
     const s = env.stoop[lat];
     const ci = O.colIndex(index, s.x, s.z);
     if (index.targetDist[ci] < O.INF_DIST) {
-      pushNode(a, packKey(ci, port.threshold.y, s.y, outIdx), [
-        ci,
-        s.y,
-        outIdx,
-        0,
-        0,
-        0,
-        index.targetDist[ci],
-        -1,
-      ]);
+      const ground = index.terrain.sample(s.x, s.z)?.groundY ?? s.y;
+      const cut = reserved.has(ci) ? 0 : Math.abs(s.y - ground);
+      const node: Node = [ci, s.y, outIdx, 0, 0, 0, index.targetDist[ci], -1, cut];
+      pushNode(a, packKey(ci, port.threshold.y, s.y, outIdx), node);
     }
   }
   const run: PortRun = {
@@ -520,7 +520,7 @@ const solvePort = (
     const key = a.keys[cur];
     if (a.best.get(key) !== cur && a.alt.get(key) !== cur) continue;
     const bc = cur * S;
-    if (run.bestGoal && a.d[bc + 6] > a.d[run.bestGoal.id * S + 3]) break;
+    if (run.bestGoal && beyond(a, run.bestGoal.id, a.d[bc + 8], a.d[bc + 6])) break;
     if (checkGoal(run, cur, a.d[bc], a.d[bc + 1])) continue;
     if (expansions++ >= ctx.maxExpansions) {
       exhausted = true;

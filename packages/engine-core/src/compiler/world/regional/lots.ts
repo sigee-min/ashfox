@@ -1,17 +1,13 @@
 /**
  * Lots and doors of one zone. Each placement is one LotRequest, numbered within its `place`
- * block; its structure is `use[number % use.length]` and never another one. A lot whose door
- * cannot be reached is barred and the zone solved again; after MAX_BARRED_PER_BLOCK bars the
- * next front port is taken; when none is left the build fails with the lot and the obstacle.
+ * block; its structure is `use[number % use.length]` and never another one. Every entrance gets a
+ * walk. A lot with a door that cannot be reached is barred and the zone solved again; after
+ * MAX_BARRED_PER_BLOCK bars the next front port is taken; when none is left the build fails with
+ * the lot and the obstacle.
  */
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldBlockIntent } from '../../../project/world/intent';
-import {
-  resolveAccessBatch,
-  type AccessBatchResult,
-  type AccessRequest,
-  type WalkCell,
-} from '../access';
+import { resolveAccessBatch, type AccessBatchResult, type WalkCell } from '../access';
 import {
   solveFrontage,
   type Bounds2,
@@ -41,7 +37,13 @@ import {
   type PlacedStructure,
   type RegionalPack,
 } from './types';
-import { walkGround, wetCell, type DoorObstacle, type StandingLot } from './walkGround';
+import {
+  accessRequest,
+  walkGround,
+  wetCell,
+  type DoorObstacle,
+  type StandingLot,
+} from './walkGround';
 
 /** Each bar solves the zone again (about 0.1 s for 60 houses); a few blocked doors need few. */
 const MAX_BARRED_PER_BLOCK = 16;
@@ -115,6 +117,11 @@ const memberOf = (context: LotContext, block: WorldBlockIntent<'place'>): BlockS
     const content = contentOf(context.packs, ref, 'structure', block.span);
     const shape = shapeOf(content.grid, ref.ports ?? []);
     const closed = block.connect === 'none';
+    if (!closed && block.support !== 'water' && shape.shut.length > 0) {
+      const [portId] = shape.shut;
+      const message = `The door ${portId} of "${ref.id}" has no walk from its doorway outwards.`;
+      throw new RegionalFailure({ code: 'world.unreachable-door', message, span: block.span });
+    }
     const ports = closed && shape.ports.length === 0 ? [closedPort(content.grid)] : shape.ports;
     if (ports.length === 0) {
       const message = `"${ref.id}" has no exterior port with a walk from its doorway outwards.`;
@@ -171,24 +178,10 @@ const siteLot = (seed: number, state: BlockState, place: number, lot: LotBoundar
     frontPathId: lot.support === 'water' ? undefined : lot.frontPathId,
     bottomTick: origin.y + shape.minTick,
     topTick: origin.y + shape.maxTick,
-    door: null,
+    doors: [],
   };
   return { state, member, port, shape, lot, structure };
 };
-
-const accessRequest = (site: SitedLot): AccessRequest => ({
-  placement: { origin: site.structure.origin, rotation: site.structure.rotation },
-  port: {
-    portId: `${site.structure.id}/${site.port.portId}`,
-    sourceId: site.structure.id,
-    localThreshold: site.port.edge,
-    localOutward: site.port.outward,
-    width: site.port.width,
-    headroomTicks: site.port.headroomTicks,
-    swingDepth: site.port.porchDepth === 0 ? 1 : 0,
-    stoopDepth: 1,
-  },
-});
 
 const connectDoors = (
   context: LotContext,
@@ -207,23 +200,26 @@ const connectDoors = (
     y: cell.y,
   }));
   const options = { seed: context.input.seed, maxSearchRadius: 24 };
-  const requests = open.map(accessRequest);
+  // Every declared entrance has a walk of its own, not only the one that faces the lot's street.
+  const requests = open.flatMap(({ structure, shape }) =>
+    shape.ports.map((port) => accessRequest(structure, port)),
+  );
   return resolveAccessBatch(terrain, targets, volumes, requests, options);
 };
 
 /** The next front port of the failing member, or the end of the build. */
-const turnPort = (context: LotContext, site: SitedLot, obstacle: DoorObstacle): void => {
-  const { state, member, structure, port } = site;
+const turnPort = (context: LotContext, { site, portId, obstacle }: Blocked): void => {
+  const { state, member, structure } = site;
   if (state.port[member]! + 1 >= state.members[member]!.ports.length) {
     const at = `(${obstacle.x}, ${obstacle.z}) at tick ${obstacle.y}`;
     const by = obstacle.sourceId ? ` by ${obstacle.sourceId}` : '';
-    const message = `The door ${port.portId} of ${structure.id} cannot be reached: ${obstacle.reason}${by} at ${at}.`;
+    const message = `The door ${portId} of ${structure.id} cannot be reached: ${obstacle.reason}${by} at ${at}.`;
     throw new RegionalFailure({
       code: 'world.unreachable-door',
       message,
       span: state.block.span,
       lotId: structure.id,
-      portId: port.portId,
+      portId,
       obstacle,
     });
   }
@@ -255,9 +251,20 @@ const frontageFailure = (
 };
 
 type Results = ReadonlyMap<string, AccessBatchResult['results'][number]>;
-type Blocked = { readonly site: SitedLot; readonly obstacle: DoorObstacle };
+type Blocked = {
+  readonly site: SitedLot;
+  readonly portId: string;
+  readonly obstacle: DoorObstacle;
+};
 
-/** Lots under water and lots whose door has no way to a street. */
+/** The solved walks to the entrances of a lot; none when it asks for no connection. */
+const walksOf = ({ structure, shape }: SitedLot, results: Results) =>
+  shape.ports.flatMap((port) => {
+    const result = results.get(accessRequest(structure, port).port.portId);
+    return result ? [{ port, result }] : [];
+  });
+
+/** Lots under water and lots with a door that has no way to a street. */
 const blockedLots = (
   context: LotContext,
   sites: readonly SitedLot[],
@@ -265,11 +272,13 @@ const blockedLots = (
 ): Blocked[] =>
   sites.flatMap((site) => {
     const flooded = wetCell(context.ground, site.lot);
-    const result = results.get(site.structure.id);
-    if (!flooded && (!result || result.ok)) return [];
-    const blocker = result && !result.ok ? (result.blockers[0] ?? result.threshold) : null;
-    const reason = result && !result.ok ? result.reason : 'below-water';
-    return [{ site, obstacle: flooded ?? { ...blocker!, reason } }];
+    if (flooded) return [{ site, portId: site.port.portId, obstacle: flooded }];
+    for (const { port, result } of walksOf(site, results)) {
+      if (result.ok) continue;
+      const blocker = result.blockers[0] ?? result.threshold;
+      return [{ site, portId: port.portId, obstacle: { ...blocker, reason: result.reason } }];
+    }
+    return [];
   });
 
 /** Bars the entry of each blocked lot, or turns its member to the next port. */
@@ -278,41 +287,37 @@ const barEntries = (
   blocked: readonly Blocked[],
   last: Map<BlockState, Blocked>,
 ): void => {
-  for (const { site, obstacle } of blocked) {
-    const { state, member, lot } = site;
+  for (const failed of blocked) {
+    const { state, member, lot } = failed.site;
     // A lot afloat has no entry to bar.
-    if (lot.support === 'water') turnPort(context, site, obstacle);
+    if (lot.support === 'water') turnPort(context, failed);
     if (lot.support === 'water') continue;
     // A port turned by an earlier failure of this round already starts afresh.
-    if (state.members[member]!.ports[state.port[member]!] !== site.port) continue;
+    if (state.members[member]!.ports[state.port[member]!] !== failed.site.port) continue;
     state.barred[member]!.push({ x: lot.entryCell.x, z: lot.entryCell.z });
     state.bars += 1;
     context.stats.barredEntries += 1;
-    last.set(state, { site, obstacle });
-    if (state.bars > MAX_BARRED_PER_BLOCK) turnPort(context, site, obstacle);
+    last.set(state, failed);
+    if (state.bars > MAX_BARRED_PER_BLOCK) turnPort(context, failed);
   }
 };
 
-const withDoor = (site: SitedLot, results: Results): PlacedStructure => {
-  const result = results.get(site.structure.id);
-  if (!result?.ok) return site.structure;
-  const door = {
-    id: result.portId,
-    threshold: result.threshold,
-    outward: result.outward,
-    width: site.port.width,
-    targetId: result.targetId,
-  };
-  return { ...site.structure, door };
+const withDoors = (site: SitedLot, results: Results): PlacedStructure => {
+  const doors = walksOf(site, results).flatMap(({ port, result }) => {
+    if (!result.ok) return [];
+    const { portId: id, threshold, outward, targetId } = result;
+    return [{ id, threshold, outward, width: port.width, targetId }];
+  });
+  return { ...site.structure, doors };
 };
 
 const porchesOf = (sites: readonly SitedLot[], results: Results): LotPlan['porches'] =>
-  sites.flatMap(({ structure, port }) => {
-    const result = results.get(structure.id);
-    if (!result?.ok) return [];
-    const cell = { y: structure.origin.y, doorId: result.portId };
-    return port.porch.map((at) => ({ ...worldCell(structure, at), ...cell }));
-  });
+  sites.flatMap((site) =>
+    walksOf(site, results).flatMap(({ port, result }) => {
+      const cell = { y: site.structure.origin.y, doorId: result.portId };
+      return port.porch.map((at) => ({ ...worldCell(site.structure, at), ...cell }));
+    }),
+  );
 
 /** Bars used up the frontage: the block that was barred turns to its next port. */
 const retreat = (
@@ -323,7 +328,7 @@ const retreat = (
   const subject = error.requestId ? placeOf(error.requestId).symbol : undefined;
   const failed = [...last].find(([state]) => state.block.symbol === subject && state.bars > 0);
   if (!failed) throw frontageFailure(context, error);
-  turnPort(context, failed[1].site, failed[1].obstacle);
+  turnPort(context, failed[1]);
 };
 
 export const solveLotsAndDoors = (context: LotContext): LotPlan => {
@@ -346,13 +351,13 @@ export const solveLotsAndDoors = (context: LotContext): LotPlan => {
     });
     const contacts = contactCells(context.ground, sites);
     const batch = connectDoors(context, frontage, sites, contacts);
-    const results: Results = new Map(batch?.results.map((result) => [result.sourceId, result]));
+    const results: Results = new Map(batch?.results.map((result) => [result.portId, result]));
     const blocked = blockedLots(context, sites, results);
     if (blocked.length > 0) {
       barEntries(context, blocked, last);
       continue;
     }
-    const structures = sites.map((site) => withDoor(site, results));
+    const structures = sites.map((site) => withDoors(site, results));
     const walk = batch?.reservedWalk ?? [];
     return { frontage, structures, walk, porches: porchesOf(sites, results), contacts };
   }

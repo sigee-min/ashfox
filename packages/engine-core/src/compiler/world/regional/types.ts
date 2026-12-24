@@ -85,8 +85,8 @@ export interface PlacedStructure {
   readonly bottomTick: number;
   /** Upper face of its highest block. */
   readonly topTick: number;
-  /** Null with `connect = none`. */
-  readonly door: PlacedDoor | null;
+  /** One per entrance; none with `connect = none`. */
+  readonly doors: readonly PlacedDoor[];
 }
 
 export interface PlacedObject {

@@ -80,7 +80,7 @@ const check = (name: string, reqs: AccessRequest[], goals: Goal[], ws: Want[], o
             Math.abs(step.y - prev.y) <= 1,
           name,
         );
-      if (j > 0 && !last) assert.ok(step.y >= groundY && step.y - groundY <= (opts.sup ?? 6), name);
+      if (j > 0 && !last) assert.ok(Math.abs(step.y - groundY) <= (opts.sup ?? 6), name);
       if (j > 0 && waterY !== null)
         assert.ok(last ? step.y > waterY : groundY > waterY && step.y > waterY, name);
       if (j > 0 && step.y > groundY)
@@ -140,8 +140,8 @@ const cflD = [port('a'), port('b', 2, 0, 2, 2)];
 check('cfl', cflD, [goal(2, 0)], [ok(1, 0, 0), no('reservation-conflict')]);
 check('stoop', [port('p', 0, 0, 0, 0, 2)], [goal(1, 2, 2)], [ok(3, 2, 2)]);
 check('col', [port('p', 0, 0, 3)], [goal(2, 0, 0)], [ok(3, 3, 3)]);
-const low = [-1, 0, 1].map((z) => goal(2, z, -2, 'low'));
-const dip = { g: [box(2, 2, -1, 1, -2)] };
+const low = [-1, 0, 1].map((z) => goal(2, z, -8, 'low'));
+const dip = { g: [box(2, 2, -1, 1, -8)] };
 check('road', [one], [...low, goal(4, 0)], [ok(7, 0, 3)], dip);
 const cut = { ...dip, b: [-5, 5, -1, 1] };
 const shut = [no('unreachable'), no('street-blocked')];
