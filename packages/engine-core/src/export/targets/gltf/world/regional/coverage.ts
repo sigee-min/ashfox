@@ -26,6 +26,27 @@ const declaredOf = ({ intent }: RegionalInput) => ({
   depth: intent.travel![1] / 1000,
 });
 
+/** Why a declared view is not covered, or nothing when it is. */
+const viewProblem = (
+  { name, properties }: RegionalInput['intent']['previews'][number],
+  file: ResolvedRegionalScene['file'],
+  scale: number,
+  outside: (point: readonly number[]) => string | undefined,
+): string | undefined => {
+  const { at, camera, size } = properties;
+  // A top view looks straight down at the terrain and sees no edge of it.
+  if (camera === 'top') return undefined;
+  const place = at && outside(at as readonly number[]);
+  if (place) return `Preview "${name}" ${place}.`;
+  if (!size) return undefined;
+  const rows = (size as readonly number[])[1]!;
+  const { fov } = file.previews.find((view) => view.name === name)!.camera;
+  const pixels = rows / (2 * Math.tan((fov * Math.PI) / 360));
+  if (pixels <= scale) return undefined;
+  const drawn = `draws ${rows} rows at ${fov} degrees, ${Math.ceil(pixels)} pixels per unit`;
+  return `Preview "${name}" ${drawn}, over projection_scale = ${scale}.`;
+};
+
 /** Why the declaration of the world does not cover it, or nothing when it does. */
 export const coverageRefusal = (
   input: RegionalInput,
@@ -68,20 +89,8 @@ export const coverageRefusal = (
     return `stands ${metres(height)} above the ground or water, over eye_above = ${metres(above)}`;
   };
   for (const preview of intent.previews) {
-    const written = preview.fieldSpans?.[''] ?? span;
-    const { at, camera, size } = preview.properties;
-    // A top view looks straight down at the terrain and sees no edge of it.
-    if (camera === 'top') continue;
-    const place = at && outside(at as readonly number[]);
-    if (place) return tooSmall(`Preview "${preview.name}" ${place}.`, written);
-    if (!size) continue;
-    const rows = (size as readonly number[])[1]!;
-    const { fov } = file.previews.find((view) => view.name === preview.name)!.camera;
-    const pixels = rows / (2 * Math.tan((fov * Math.PI) / 360));
-    if (pixels <= scale) continue;
-    const drawn = `draws ${rows} rows at ${fov} degrees, ${Math.ceil(pixels)} pixels per unit`;
-    const message = `Preview "${preview.name}" ${drawn}, over projection_scale = ${scale}.`;
-    return tooSmall(message, written);
+    const problem = viewProblem(preview, file, scale, outside);
+    if (problem) return tooSmall(problem, preview.fieldSpans?.[''] ?? span);
   }
   // A start on a declared view is named by that view above; this is the start on a plaza.
   const start = outside(file.start.position);

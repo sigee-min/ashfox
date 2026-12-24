@@ -1839,6 +1839,9 @@ The world itself: seed, block size, sky and sound. World block size must evenly 
 | `block` | `{"kind":"number","unit":"metre","min":0,"max":64}` | false | — | Side length of one voxel block in metres; must evenly divide a 64m tile. |
 | `look` | `{"kind":"ref","target":"export"}` | true | — | Optional pack export for sky, sun, fog, clouds, and weather. |
 | `audio` | `{"kind":"ref","target":"export"}` | true | — | Optional pack export for ambient sound. |
+| `eye_above` | `{"kind":"number","unit":"metre","min":0}` | true | — | Greatest height of a camera over the ground or water under it; a build needs it. When written, needs travel. |
+| `travel` | `{"kind":"vec2","unit":"metre","min":0,"max":65536}` | true | — | Width and depth (w, d) about the terrain centre that cameras move in; a build needs it. When written, needs projection_scale. |
+| `projection_scale` | `{"kind":"number","unit":"plain","min":0}` | true | — | Greatest pixels per unit at unit depth, rows / (2 tan(vertical fov / 2)); a build needs it. When written, needs eye_above. |
 
 ### `world_fixture`
 
