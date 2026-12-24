@@ -23,29 +23,17 @@ export interface AshfoxTerrainArrayMeta {
   readonly layers?: readonly AshfoxTerrainSurfaceLayerMeta[];
 }
 
-export const MAX_ASHFOX_EMISSIVE_LAYERS = 8;
-
-export interface PackedTerrainEmissiveUniforms {
-  readonly count: number;
-  readonly layers: Float32Array;
-  readonly colors: Float32Array;
-}
-
-/** Packs exported terrain-array emissive layer metadata into fixed-size shader uniform arrays. */
-export function packTerrainEmissiveUniforms(
-  emissiveLayers?: readonly AshfoxTerrainEmissiveLayer[],
-): PackedTerrainEmissiveUniforms {
-  const layers = new Float32Array(MAX_ASHFOX_EMISSIVE_LAYERS).fill(-1);
-  const colors = new Float32Array(MAX_ASHFOX_EMISSIVE_LAYERS * 3);
-  const count = Math.min(MAX_ASHFOX_EMISSIVE_LAYERS, emissiveLayers?.length ?? 0);
-  for (let i = 0; i < count; i += 1) {
-    const entry = emissiveLayers![i]!;
-    layers[i] = entry.layer;
-    colors[i * 3] = entry.rgb[0] * entry.intensity;
-    colors[i * 3 + 1] = entry.rgb[1] * entry.intensity;
-    colors[i * 3 + 2] = entry.rgb[2] * entry.intensity;
+/** What each of `count` layers gives off, as `rgb * intensity`; zero where a layer does not glow. */
+export function packTerrainLayerEmission(
+  emissiveLayers: readonly Pick<AshfoxTerrainEmissiveLayer, 'layer' | 'rgb' | 'intensity'>[],
+  count: number,
+): Float32Array {
+  const colors = new Float32Array(count * 3);
+  for (const { layer, rgb, intensity } of emissiveLayers) {
+    if (layer < count)
+      colors.set([rgb[0] * intensity, rgb[1] * intensity, rgb[2] * intensity], layer * 3);
   }
-  return { count, layers, colors };
+  return colors;
 }
 
 export interface AshfoxWaterElevationGrid {

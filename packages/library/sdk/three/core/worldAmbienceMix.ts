@@ -27,6 +27,7 @@ interface AmbienceFrame {
   readonly rain: number;
   readonly wind: number;
   readonly mask: number;
+  readonly admits: (source: AmbienceSource) => boolean;
 }
 const ambienceCell = (n: number) => Math.floor(n / 32);
 function ambienceGrid<T>() {
@@ -92,8 +93,8 @@ export function ambienceBusOcclusion(wire: WorldAmbienceWire, room: number, bus:
 
 function scoreAmbience(track: AmbienceTrack, frame: AmbienceFrame, wire: WorldAmbienceWire) {
   const { source, layer } = track;
-  const { point, room, rain, wind, mask } = frame;
-  if (!(source.stageMask & layer.stageMask & mask)) return;
+  const { point, room, rain, wind, mask, admits } = frame;
+  if (!(source.stageMask & layer.stageMask & mask) || !admits(source)) return;
   const bed = !('shape' in source);
   const enclosure = bed ? -1 : source.enclosure;
   const bus = bed ? exteriorBedBus : enclosure;
@@ -137,7 +138,11 @@ function indexAmbience(wire: WorldAmbienceWire) {
   }
   return { rooms, sources };
 }
-export function createAmbienceMixer(wire: WorldAmbienceWire) {
+/** `holds` leaves out sources whose own conditions fail for the listener. */
+export function createAmbienceMixer(
+  wire: WorldAmbienceWire,
+  holds: (source: AmbienceSource, point: AmbienceVec3, stage: string) => boolean = () => true,
+) {
   const { rooms, sources } = indexAmbience(wire);
   const roomAt = (p: AmbienceVec3) =>
     rooms.at(p).find((i) => {
@@ -152,7 +157,8 @@ export function createAmbienceMixer(wire: WorldAmbienceWire) {
         0,
         WORLD_TIME_STAGES.findIndex((s) => s === stage),
       );
-    const frame = { point, room, mask, rain, wind };
+    const admits = (source: AmbienceSource) => holds(source, point, stage);
+    const frame = { point, room, mask, rain, wind, admits };
     const choices = new Map<number, AmbienceChoice>();
     function collect(track: AmbienceTrack) {
       const choice = scoreAmbience(track, frame, wire);

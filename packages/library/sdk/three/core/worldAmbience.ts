@@ -220,6 +220,7 @@ export async function createWorldAmbience(
   pool: AmbiencePool | undefined,
   wire: WorldAmbienceWire | undefined,
   tier: LookQualityTier,
+  holds?: Parameters<typeof createAmbienceMixer>[1],
 ) {
   if (!pool || !wire) return;
   const ids = new Set<string>(Object.values(wire.reverb ?? {}));
@@ -228,7 +229,7 @@ export async function createWorldAmbience(
   }
   if (!ids.size) return;
   const clips = await pool.prepare(ids);
-  const rank = createAmbienceMixer(wire);
+  const rank = createAmbienceMixer(wire, holds);
   const voices = ambienceVoices(pool, wire, clips, LOOK_QUALITY_TIERS[tier].ambientVoicesMax);
   const { listener } = pool;
   const position = new THREE.Vector3();

@@ -239,7 +239,7 @@ function copyInto<T>(src: readonly T[], dst: T[]): void {
   for (let i = 0; i < src.length; i++) dst[i] = src[i]!;
 }
 
-function isPointCaster(object: THREE.Object3D): object is ThreePointShadowCaster {
+export function isPointCaster(object: THREE.Object3D): object is ThreePointShadowCaster {
   if (!object.castShadow) return false;
   if (!(
     object instanceof THREE.Mesh ||

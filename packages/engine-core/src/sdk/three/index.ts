@@ -95,6 +95,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'sprite.ts',
   'vfx.ts',
   'actor.ts',
+  'arraySurface.ts',
   'atlasPom.ts',
   'worldPomTier.ts',
   'worldWaterPom.ts',
@@ -107,6 +108,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'worldShore.ts',
   'worldAtmoMaterials.ts',
   'cloudVolume.ts',
+  'worldSkyCloud.ts',
   'lampHaze.ts',
   'worldAtmo.ts',
   'worldLeafBlock.ts',
@@ -134,6 +136,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'worldWeatherOcc.ts',
   'worldWeather.ts',
   'worldLife.ts',
+  'worldRayState.ts',
   'world.ts',
   'runtime.ts',
 ];

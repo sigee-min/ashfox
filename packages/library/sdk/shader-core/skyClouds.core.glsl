@@ -88,6 +88,9 @@ vec3 ashfoxEvalCloudLit(
   return ambRad + sunRad * (ms * powder);
 }
 
+// The largest error the early end of the march may add, in linear scene radiance.
+const float ASHFOX_CLOUD_STOP_ERROR = 0.002;
+
 // Shared volumetric cloud march using precomputed slab solar transmittance (zero per-sample sun OD).
 vec4 ashfoxEvalCloudTransportSlab(
   int viewSteps,
@@ -111,7 +114,8 @@ vec4 ashfoxEvalCloudTransportSlab(
   vec3 sunOdLo,
   vec3 sunOdMid,
   vec3 sunOdHi,
-  vec3 sunVisParams
+  vec3 sunVisParams,
+  vec3 sunDisc
 ) {
   float optDensity = max(density, 0.0);
   if (dir.y <= 0.008 || coverage <= 0.001 || optDensity <= 0.001 || viewSteps <= 0) {
@@ -190,6 +194,12 @@ vec4 ashfoxEvalCloudTransportSlab(
   // Deterministic even strata with trapezoidal boundary/gradient midpoint refinement (zero jitter, zero skips).
   // Single density and light call sites keep shader IR compact for software LLVM JIT without altering output.
   float trans = 1.0;
+  // The transmittance at which light is no longer gathered; past it only the density is read, and
+  // what was gathered stands for the whole of the opacity. The march ends once what is left of the
+  // radiance behind the ray is within the stop error, so only a ray at the sun reads far past it.
+  vec3 behind = skyScatter + sunDisc;
+  float stopTrans = ASHFOX_CLOUD_STOP_ERROR / max(1.0, max(behind.r, max(behind.g, behind.b)));
+  float cut = 1.0;
   vec3 scatter = ashfoxVec3(0.0);
   float prevD = 0.0;
   vec3 prevCol = ashfoxVec3(0.0);
@@ -200,7 +210,7 @@ vec4 ashfoxEvalCloudTransportSlab(
   float pendingT = 0.0;
   float pendingD = 0.0;
   for (int iter = 0; iter < 132; iter++) {
-    if (trans < 0.004 || (phase == 0 && i >= steps)) break;
+    if (trans < stopTrans || (phase == 0 && i >= steps)) break;
     float t = ashfoxSelect(phase == 2, pendingT, ashfoxSelect(phase == 1, 0.5 * (prevT + pendingT), span.x + (float(i) + 0.5) * stepLen));
     if (phase == 0) {
       i += 1;
@@ -242,7 +252,7 @@ vec4 ashfoxEvalCloudTransportSlab(
     float segT = ashfoxSelect(hasPrev, 0.5 * (prevT + t), t);
     float tAtmo = ashfoxSelect(tau > 0.0001, ashfoxCloudAerialTrans(segT, fogRho, fogTCross, fogKd, fogInvKd, fogExpH0), 1.0);
     vec3 sampleCol = ashfoxVec3(0.0);
-    if (d > 0.002) {
+    if (d > 0.002 && cut == 1.0) {
       sampleCol = skyScatter;
       if (tAtmo > 0.0001) {
         sampleCol = ashfoxEvalCloudLit(sampleP, stepSampleP, relR2, twoCosTheta * t + twoRCamLightY, hM, h01, detailWeight * 0.55, lightDir.y, baseAlt, slabThick, invSlabThick, cov, optDensity, stormDeck, sigmaEff, lSteps, p0, p1, p2, backMask, skyDiffuse, ambLo, skyOccScale, sunActive, sunC0, sunC1, sunC2, sunVisParams);
@@ -251,25 +261,32 @@ vec4 ashfoxEvalCloudTransportSlab(
     if (tau > 0.0001) {
       float stepTrans = exp(-tau);
       vec3 segCol = ashfoxSelect(hasPrev && prevD > 0.002 && d > 0.002, 0.5 * (prevCol + sampleCol), ashfoxSelect(d > 0.002, sampleCol, prevCol));
-      scatter += trans * mix(skyScatter, segCol, tAtmo) * (1.0 - stepTrans);
+      if (cut == 1.0) {
+        scatter += trans * mix(skyScatter, segCol, tAtmo) * (1.0 - stepTrans);
+      }
       trans *= stepTrans;
+      if (cut == 1.0 && trans < ASHFOX_CLOUD_STOP_ERROR) {
+        cut = trans;
+      }
     }
     prevD = d;
     prevCol = sampleCol;
     prevT = t;
     hasPrev = true;
   }
-  if (trans >= 0.004 && prevD > 0.002) {
+  if (trans >= stopTrans && prevD > 0.002) {
     float tailLen = max(span.y - prevT, 0.0);
     float tailTau = 0.5 * prevD * tailLen * sigmaEff;
     float tailTrans = exp(-tailTau);
     float segT = prevT + 0.5 * tailLen;
     float tAtmo = ashfoxCloudAerialTrans(segT, fogRho, fogTCross, fogKd, fogInvKd, fogExpH0);
-    scatter += trans * mix(skyScatter, prevCol, tAtmo) * (1.0 - tailTrans);
+    if (cut == 1.0) {
+      scatter += trans * mix(skyScatter, prevCol, tAtmo) * (1.0 - tailTrans);
+    }
     trans *= tailTrans;
   }
-  if (trans < 0.004) {
-    trans = 0.0;
+  if (cut < 1.0) {
+    scatter *= (1.0 - trans) / (1.0 - cut);
   }
 
   return vec4(scatter, clamp(1.0 - trans, 0.0, 1.0));
@@ -297,7 +314,8 @@ vec4 ashfoxEvalCloudTransport(
   float mieHalo,
   float aerialDensity,
   float aerialFalloff,
-  float aerialRefY
+  float aerialRefY,
+  int sunSamples
 ) {
   float optDensity = max(density, 0.0);
   if (dir.y <= 0.008 || coverage <= 0.001 || optDensity <= 0.001 || viewSteps <= 0) {
@@ -319,9 +337,9 @@ vec4 ashfoxEvalCloudTransport(
   if (visHi > 0.0001) {
     float refracEl = ASHFOX_HORIZON_REFRAC_RAD * (1.0 - smoothstep(0.0, 0.25, sunEl));
     float betaMExt = 0.00440 * (0.65 + clamp(mieHalo, 0.0, 2.0) * 1.45);
-    odLo = ashfoxSunOdTrans(baseAlt, sunEl, refracEl, betaMExt);
-    odMid = ashfoxSunOdTrans(baseAlt + 0.5 * slabThick, sunEl, refracEl, betaMExt);
-    odHi = ashfoxSunOdTrans(baseAlt + slabThick, sunEl, refracEl, betaMExt);
+    odLo = ashfoxSunOdTrans(baseAlt, sunEl, refracEl, betaMExt, sunSamples);
+    odMid = ashfoxSunOdTrans(baseAlt + 0.5 * slabThick, sunEl, refracEl, betaMExt, sunSamples);
+    odHi = ashfoxSunOdTrans(baseAlt + slabThick, sunEl, refracEl, betaMExt, sunSamples);
   }
   return ashfoxEvalCloudTransportSlab(
     viewSteps,
@@ -345,11 +363,12 @@ vec4 ashfoxEvalCloudTransport(
     odLo,
     odMid,
     odHi,
-    vec3(visLo, visHi, sunEl)
+    vec3(visLo, visHi, sunEl),
+    ashfoxEvalSunDisc(dir, sunDir, sunColor, ashfoxSunDiscTerms(sunDir, mieHalo, sunSamples))
   );
 }
 
-// Preserves the canonical 15-argument entry while delegating directly to the single transport path.
+// Preserves the canonical volume entry while delegating directly to the single transport path.
 vec4 ashfoxEvalCloudVolume(
   int viewSteps,
   int lightSteps,
@@ -365,7 +384,8 @@ vec4 ashfoxEvalCloudVolume(
   float altitude,
   float time,
   vec2 windDir,
-  float windSpeed
+  float windSpeed,
+  int sunSamples
 ) {
   vec3 skyDiffuse = mix(skyHorizon, skyZenith, 0.45);
   vec3 skyScatter = mix(skyHorizon, skyZenith, smoothstep(0.0, 0.65, max(dir.y, 0.0)));
@@ -388,11 +408,12 @@ vec4 ashfoxEvalCloudVolume(
     0.36,
     0.0,
     0.0,
-    0.0
+    0.0,
+    sunSamples
   );
 }
 
-// Preserves the canonical 11-argument shader entry while delegating directly to the 3D volume transport.
+// Preserves the canonical layer entry while delegating directly to the 3D volume transport.
 vec4 ashfoxEvalCloudLayers(
   int layerCount,
   vec3 dir,
@@ -404,7 +425,8 @@ vec4 ashfoxEvalCloudLayers(
   float density,
   float contrast,
   float altitude,
-  float time
+  float time,
+  int sunSamples
 ) {
   int viewSteps = ashfoxSelect(layerCount >= 3, 32, ashfoxSelect(layerCount >= 2, 22, ashfoxSelect(layerCount >= 1, 14, 0)));
   int lightSteps = ashfoxSelect(layerCount >= 2, 4, 3);
@@ -423,6 +445,7 @@ vec4 ashfoxEvalCloudLayers(
     altitude,
     time,
     vec2(0.9207, 0.3902),
-    7.5
+    7.5,
+    sunSamples
   );
 }

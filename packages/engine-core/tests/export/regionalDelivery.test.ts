@@ -9,6 +9,8 @@ import * as spec from '../../../library/sdk/spec/regionalIndex';
 import { ASUB_WIRE } from '../../../library/sdk/spec/worldWire';
 import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
+import { openRegionalSource } from '../../../library/sdk/three/core/regionalSource';
+import { createRegionalStream } from '../../../library/sdk/three/core/regionalStream';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import * as regional from '../../src/compiler/world/regional';
@@ -214,6 +216,89 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
     assert.ok(own, `no cellar under the hall at ${p.x},${p.y / 2},${p.z}`);
   }
 };
+const readBack = async (root: string): Promise<void> => {
+  let flip = false;
+  for (const ranges of [true, false]) {
+    const fetchFn = (async (url: string, init?: RequestInit) => {
+      const file = readFileSync(join(root, url));
+      const range = new Headers(init?.headers).get('Range')?.match(/(\d+)-(\d+)/);
+      const body = range && ranges ? file.subarray(Number(range[1]), Number(range[2]) + 1) : file;
+      if (flip) body[0]! ^= 1;
+      return new Response(body, { status: body === file ? 200 : 206 });
+    }) as typeof fetch;
+    const source = await openRegionalSource('current.json', { fetchFn });
+    if (ranges) await streamed(source.index);
+    for (const tile of source.index.tiles.values()) {
+      await source.sections(tile, Object.keys(tile.sections));
+    }
+    flip = true;
+    const [first] = source.index.tiles.values();
+    await assert.rejects(source.sections(first!, ['mesh']), /not the bytes/, 'a changed byte');
+    flip = false;
+  }
+};
+const streamed = async (index: spec.RegionalIndex): Promise<void> => {
+  const drawn = new Set<spec.RegionalTileRecord>();
+  let [loads, clock] = [0, 0];
+  const host = {
+    requestBytes: () => 1,
+    load: async (tile: spec.RegionalTileRecord) => ((loads += 1) % 3 ? tile : assert.fail('lost')),
+    residentBytes: () => 1,
+    mount: (tile: spec.RegionalTileRecord) => tile,
+    show: (tile: spec.RegionalTileRecord, on: boolean) => void drawn[on ? 'add' : 'delete'](tile),
+    release: (tile: spec.RegionalTileRecord) => assert.ok(!drawn.has(tile), 'released in view'),
+  };
+  const bounds = { requests: 2, requestBytes: 1, uploads: 1, uploadBytes: 1, residentBytes: 99 };
+  const stream = createRegionalStream(index, host, bounds, () => (clock += 1000));
+  const finest = [...index.tiles.values()].filter((tile) => tile.level === 0);
+  for (const x of [0, -96, 96, 5000, 0]) {
+    const reach = x === 0 ? 999 : 3;
+    stream.retarget([x, 0], reach);
+    for (let frame = 0; frame < 60; frame += 1) {
+      stream.step(() => 0);
+      for (const { x: tx, z } of drawn.size > 0 ? finest : []) {
+        const over = [...drawn].filter((t) => t.x === tx >> t.level && t.z === z >> t.level);
+        assert.equal(over.length, 1, `${tx}/${z} is drawn ${over.length} times`);
+      }
+      await new Promise((done) => setImmediate(done));
+    }
+    const shown = [...drawn].map((t) => spec.regionalTileKey(t.level, t.x, t.z)).sort();
+    assert.deepEqual(shown, spec.selectRegionalTiles(index, [x, 0], reach).sort(), `eye ${x}`);
+  }
+};
+/** Reads end before the next step; a lower rank `z` is nearer, and the budget holds one child set. */
+const residency = async (
+  { header, tiles, tileBytes, ...given }: typeof vectors.residency,
+  lost?: string,
+) => {
+  const keyed = new Map(tiles.map((tile) => [tile.key, tile]));
+  const index = { header, tiles: keyed } as unknown as spec.RegionalIndex;
+  const uploads: string[] = [];
+  const host = {
+    requestBytes: () => tileBytes,
+    load: async (tile: spec.RegionalTileRecord) => {
+      assert.notEqual(spec.regionalTileKey(tile.level, tile.x, tile.z), lost, 'lost tile');
+      return tile;
+    },
+    residentBytes: () => tileBytes,
+    mount: ({ level, x, z }: spec.RegionalTileRecord) =>
+      uploads.push(spec.regionalTileKey(level, x, z)),
+    show: () => undefined,
+    release: () => undefined,
+  };
+  const stream = createRegionalStream(index, host, given.budget);
+  stream.retarget([given.eye[0]!, given.eye[1]!], given.reach);
+  for (let frame = 0; frame < 20; frame += 1) {
+    stream.step((tile) => tile.z);
+    await new Promise((done) => setImmediate(done));
+  }
+  if (!lost) assert.deepEqual(uploads, given.uploads, 'tiles take memory in another order');
+  else {
+    // The other set of children gets the room that the set of the lost tile cannot use.
+    const others = ['0/2/0', '0/3/0', '0/2/1', '0/3/1'].filter((key) => !uploads.includes(key));
+    assert.deepEqual(others, [], `a lost tile keeps room from the others: ${uploads}`);
+  }
+};
 const lose = (start: string) => (o: spec.RegionalOutput) =>
   o.kind === 'index' && Buffer.from(o.bytes).toString().startsWith(start) ? [] : [o];
 const truncate = (o: spec.RegionalOutput) =>
@@ -306,10 +391,10 @@ const workspace = async (root: string) => {
 
 const run = async (): Promise<void> => {
   await Promise.all([waitForMeshoptEncoder(), glbDecoderReady]);
-  const { header, tiles, cases } = vectors.selection;
-  const keyed = new Map(tiles.map((tile) => [tile.key, tile]));
-  const index = { header: header as unknown as spec.RegionalHeader, tiles: keyed };
-  for (const { eye, reach, shown, name } of cases) {
+  const { selection, movement } = vectors;
+  const tiles = new Map(selection.tiles.map((tile) => [tile.key, tile]));
+  const index = { header: selection.header as unknown as spec.RegionalHeader, tiles };
+  for (const { eye, reach, shown, name } of selection.cases) {
     assert.deepEqual(spec.selectRegionalTiles(index, [eye[0]!, eye[1]!], reach), shown, name);
   }
   // One opaque texel in two quads of a cut-out: a plain average would cut both away.
@@ -330,9 +415,15 @@ const run = async (): Promise<void> => {
     flood(1).flatMap((level) => [level, level]),
     'reach in half rows',
   );
-  for (const step of [...vectors.movement.ways, ...vectors.movement.poses]) {
-    assert.deepEqual(answerRegionalCase(vectors.movement.actor, step), step.expect, step.name);
+  for (const step of [...movement.ways, ...movement.poses]) {
+    assert.deepEqual(answerRegionalCase(movement.actor, step), step.expect, step.name);
   }
+  const { rule, cases } = vectors.sound;
+  for (const { name, heard, plays } of cases) {
+    assert.equal(spec.regionalSoundHolds(rule as spec.RegionalSoundRule, heard), plays, name);
+  }
+  await residency(vectors.residency);
+  await residency(vectors.residency, '0/0/0');
   const pack = load('a/kit.ashfox', KIT).pack!;
   const { draft } = wi.parseWorldIntent(WORLD, 'a/world.ashfox');
   const { intent } = wi.resolveWorldIntent(draft!, [pack.module]);
@@ -365,6 +456,7 @@ const run = async (): Promise<void> => {
     const text = delivery.writeRegional({ ...world, archetypeOf: async () => ({ files }) });
     await assert.rejects(publishRegional(root, text), /"kit\.hall" has no exterior\.glb model/);
     check(first.directory, plan);
+    await readBack(root);
     const fourWorkers = delivery.writeRegional({ ...world, poolOf: poolOf(Infinity) });
     const again = await publishRegional(root, fourWorkers);
     assert.equal(again.generation, first.generation, 'four workers wrote other bytes');
