@@ -116,7 +116,9 @@ export const worldDeclarations = (): readonly RegisteredSchema[] => {
   // Exports with no block of their own show the form to write.
   const exports = (['structure', 'prop', 'actor', 'look', 'audio'] as const).map((kind) => {
     const { forms, help } = WORLD_PACK_KINDS[kind];
-    return declaration(`export_${kind}`, `${forms.join(' or ')} ${help}`, {}, forms[0]!);
+    // Without angle brackets, which a Markdown page would read as tags.
+    const written = forms.join(' or ').replaceAll(/<([^<>]+)>/gu, '$1');
+    return declaration(`export_${kind}`, `${written}. ${help}`, {}, forms[0]!);
   });
   return [
     ...blocks,
