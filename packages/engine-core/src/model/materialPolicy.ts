@@ -89,8 +89,9 @@ const PANE_REFLECTANCE = ((PANE_GLASS.ior - 1) / (PANE_GLASS.ior + 1)) ** 2;
 const PANE_ALPHA = Number((1 - (1 - PANE_REFLECTANCE) ** 2).toFixed(4));
 
 /**
- * The one law of glass that does not emit, at every distance: clear glass, tinted by the hue of
- * its surface. Single sided, for a pane is a thin box and the alpha already counts both faces.
+ * The one law of glass that does not emit, at every distance: clear glass, times the hue of its
+ * pane, which is white unless the source states a tint. Single sided, for a pane is a thin box
+ * and the alpha already counts both faces.
  */
 export const resolvePaneMaterialPolicy = (
   tint: readonly [number, number, number],

@@ -279,8 +279,12 @@ export const isPaneTile = (catalog: SurfaceCatalog, tileId: string): boolean => 
   return material === 'glass' && finish === 'glass' && !flags.water;
 };
 
-/** The mean colour of a tile, whose hue its pane takes. */
-const meanColour = ({ rgba }: ReturnType<typeof cachedStructureTile>): string => {
+/**
+ * The hue a pane takes: the mean colour of a tile whose name states a tint, as the stained blocks
+ * do. Any other pane is clear, which is white.
+ */
+const paneHue = (tileId: string, { rgba }: ReturnType<typeof cachedStructureTile>): string => {
+  if (!/stained|tinted/.test(baseTileId(tileId))) return '#ffffff';
   const sum = [0, 0, 0];
   for (let i = 0; i < rgba.length; i += 4)
     for (let axis = 0; axis < 3; axis += 1) sum[axis]! += rgba[i + axis]!;
@@ -314,7 +318,7 @@ const buildSingleTileTexture = (
   sheet.blit(surface, 0, 0, 0);
   const asset = {
     ...sheet.encode(textureId, layer, false),
-    ...(isPaneTile(catalog, tileId) ? { metadata: { ashfoxPane: meanColour(surface) } } : {}),
+    ...(isPaneTile(catalog, tileId) ? { metadata: { ashfoxPane: paneHue(tileId, surface) } } : {}),
     surfaceTiles: [
       {
         surface: surfaceOf(catalog, baseTileId(tileId)).id,

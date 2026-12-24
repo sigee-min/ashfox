@@ -40,6 +40,7 @@ import {
   type BufferViewCache,
   type GlbDoc,
 } from '../support/glb';
+import { getArtDirectionMaterial } from '../../../library/sdk/spec/artDirection';
 import { testStructureCatalog } from '../support/look';
 import { registerTest } from '../support/pending';
 import { loadStdLibsCached } from '../support/stdlibs';
@@ -557,7 +558,8 @@ structure mini_oak {
     const cask = `floor ground { at = 0b; height = 4b; room hall { from = (1b, 1b); size = (5b, 5b);
     kind = living; wall = f; floor = f; ceiling = f;
     interior { place cask { asset = barrel; at = (3, 1, 3); facing = south; } } }
-    facade hall.east { window { at = center; size = (2b, 2b); y_offset = 1b; glass = pane; } } }`;
+    facade hall.east { window { at = center; size = (2b, 2b); y_offset = 1b; glass = pane; } }
+    facade hall.west { window { at = center; size = (2b, 2b); y_offset = 1b; glass = pane; stained_glass_color = "#3366cc"; } } }`;
     type Relief = { reliefDepthM: number };
     const texelRows = [
       ['masonry', 'solids.block_stone_bricks', 'solids.block_cobblestone', 32, '32'],
@@ -568,7 +570,11 @@ structure mini_oak {
       ['pack', 'pk.p_block', 'pk.p_block', 16, '16'],
       ['mixed', 'pk.p_block', 'solids.block_stone_bricks', 16, '16,32'],
       ['furniture', 'solids.block_stone_bricks', 'solids.block_cobblestone', 32, '32'],
+      ['stained', 'shapes.block_oak_trapdoor', 'shapes.block_cyan_stained_glass_pane', 32, '32'],
     ] as const;
+    // The panes of these rows by their glass tile, whatever their material says of itself.
+    const isPane = (name = '') => /^struct_(cutout|translucent)_(\w+_stained_)?glass$/.test(name);
+    const clearGlass = getArtDirectionMaterial('glass_clear');
     const texelPack = (size: number) => `ashfox 1 module pack {
   export design p_tex : surface_texture { size = ${size}px; seed = 3; relief = 0.02; ramp = [#7a7d80, #94979a]; layers = [{ kernel = fbm; scale = 4; amount = 0.6; }]; roughness = { base = 0.8; from_height = 0; }; }
   export design p_face : surface { tiles = [p_tile]; finish = stone; relief_pattern = none; contact = stone; texture = p_tex; material = stone; flags = { architecture = true; }; }
@@ -637,18 +643,19 @@ structure mini_oak {
             const mat = doc.materials![prim.material!]!;
             if (glb === complete) alphaByMaterial.set(mat.name!, mat.alphaMode);
             else assert.equal(mat.alphaMode, alphaByMaterial.get(mat.name!), mat.name);
-            // A pane of glass is one plain dielectric: it shows no map.
-            if (mat.alphaMode === 'BLEND') {
-              const { baseColorTexture } = mat.pbrMetallicRoughness ?? {};
-              assert.deepEqual([mat.normalTexture, baseColorTexture], [undefined, undefined]);
-              continue;
-            }
+            if (isPane(mat.name)) continue;
             assert.ok(mat.normalTexture && mat.pbrMetallicRoughness?.metallicRoughnessTexture);
             const image = readImage(
               doc,
               binBytes,
               mat.pbrMetallicRoughness.baseColorTexture!.index,
             );
+            if (mat.alphaMode === 'BLEND') {
+              const off = image.rgba.filter(
+                (v, i) => i % 4 < 2 && Math.abs(v - image.rgba[i + 1]!) > 2,
+              );
+              assert.equal(off.length, 0, `${family}: ${mat.name} texture stays color neutral`);
+            }
             const cache: BufferViewCache = new Map();
             const pos = applyNodeTransform(
               readAccessor(doc, bin, prim.attributes.POSITION!, cache),
@@ -703,10 +710,49 @@ structure mini_oak {
         assert.equal(axes.size, 3, `${family}: faces in every direction`);
         if (glb === complete) assert.equal([...seen].sort().join(), tiles, family);
       }
-      const clear = [...alphaByMaterial.values()].includes('BLEND');
+      // A pane is one plain dielectric at every level: no map, no shade, a tint only as stated.
+      const levels = [
+        buildStructureGlbBytes(prod.structure, {}),
+        ...Object.values(buildStructureGlbParts(prod.structure, {})),
+      ];
+      const shades = new Set<string>();
+      const panes = [complete, ...split, ...levels].flatMap((glb) => {
+        const { doc, bin } = parseGlb(glb);
+        return (doc.meshes ?? [])
+          .flatMap((mesh) => mesh.primitives)
+          .flatMap((prim) => {
+            const mat = doc.materials![prim.material!]!;
+            if (!isPane(mat.name)) return [];
+            const colors = readAccessor(doc, bin, prim.attributes.COLOR_0!);
+            const width = doc.accessors[prim.attributes.COLOR_0!]!.type === 'VEC3' ? 3 : 4;
+            for (let i = 0; i < colors.length; i += width)
+              shades.add(Array.from(colors.subarray(i, i + 3), (v) => v.toFixed(3)).join());
+            return [mat];
+          });
+      });
+      // The one stated tint is the west window of the furniture row, #3366cc in linear light.
+      const white = '1.000,1.000,1.000';
+      const stated = family === 'furniture' ? ['0.031,0.133,0.604', white] : [white];
+      assert.deepEqual([...shades].sort(), panes.length ? stated : [], `${family}: pane shades`);
+      for (const mat of panes) {
+        const { baseColorFactor } = mat.pbrMetallicRoughness!;
+        const [r, , b] = baseColorFactor!;
+        const [red, , blue] = clearGlass.albedoLinear;
+        if (family === 'stained') assert.ok(r! / red < b! / blue, `${mat.name} takes its hue`);
+        assert.deepEqual(mat, {
+          name: mat.name,
+          alphaMode: 'BLEND',
+          pbrMetallicRoughness: {
+            baseColorFactor:
+              family === 'stained' ? baseColorFactor : [...clearGlass.albedoLinear, 0.0784],
+            metallicFactor: 0,
+            roughnessFactor: clearGlass.roughness,
+          },
+        });
+      }
       assert.equal(
-        clear,
-        ['frame', 'furniture'].includes(family),
+        panes.length > 0,
+        ['frame', 'furniture', 'stained'].includes(family),
         `${family}: a pane for its glass`,
       );
       const casks = [...alphaByMaterial.keys()].filter((name) => name.includes('furniture'));
