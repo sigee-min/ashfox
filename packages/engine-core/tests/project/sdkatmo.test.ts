@@ -61,11 +61,13 @@ const run = async (): Promise<void> => {
           const root = loaded.root;
           scene.add(root);
           let terrainMat: THREE.MeshStandardMaterial | undefined;
+          // Every program compiles anew in this page: of the world only its ground is drawn.
           root.traverse((o) => {
-            const m = (o as THREE.Mesh).isMesh ? ((o as THREE.Mesh).material as THREE.MeshStandardMaterial) : undefined;
-            if (m?.isMeshStandardMaterial && m.name && !m.name.startsWith('world_water')) {
-              terrainMat ??= m;
-            }
+            const mesh = o as THREE.Mesh;
+            if (!mesh.isMesh || mesh.name.startsWith('ashfox')) return;
+            const m = mesh.material as THREE.MeshStandardMaterial;
+            if (m.name === 'world_voxel_terrain_pbr') terrainMat ??= m;
+            else mesh.visible = false;
           });
           ok(terrainMat, 'streamed tiles have a terrain MeshStandardMaterial');
           const origBg = new THREE.Color('#123456'), origFog = new THREE.Fog('#abcdef', 1, 50), origEnv = new THREE.Texture();
