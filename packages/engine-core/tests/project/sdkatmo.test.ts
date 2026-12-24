@@ -9,16 +9,9 @@ import { readResolvedLook } from '../../../library/sdk/spec/lookWire';
 import { atmosphereFromLook } from '../../../library/sdk/spec/lookAtmosphere';
 import { compileSunVisibilityIr } from '../../../library/sdk/spec/sunVisibility/index';
 import { WetnessController } from '../../../library/sdk/spec/wetness';
-import { parseWorldSource } from '../../src/project/world';
-import { compileWithStdLook, testWorldLook } from '../support/look';
-import {
-  ATMO_PROBE_WORLD_SOURCE,
-  GOLDEN,
-  NIGHT,
-  NOON,
-  baseAtmosphere,
-  compileWorldBundlePayload,
-} from '../support/worldatmo';
+import { readRegionalWorld } from '../../src/compiler/directory/regionalWorld';
+import { resolveLook } from '../../src/compiler/look/resolve';
+import { GOLDEN, NIGHT, NOON, baseAtmosphere } from '../support/worldatmo';
 import {
   probeSwitch,
   runBrowserModule,
@@ -27,26 +20,23 @@ import {
 } from '../support/chromeHarness';
 import { WORLD_SKY_FRAGMENT_GLSL } from '../../src/exports/worldSdk';
 import { registerTest } from '../support/pending';
+import { regionalFixture, REGIONAL_PAGE, regionalSource } from '../support/regionalworld';
 
 const run = async (): Promise<void> => {
   const sdks = generateAllRuntimeSdks(['world.alpine']);
   const threeTs = sdks.three[0]!.content;
   assert.ok(sdks.bevy.some((f) => f.fileName === 'bevy/Cargo.toml'));
 
-  // Real Chrome WebGL2: compiled world GLB via GLTFLoader, atmosphere lifecycle, rendered
-  // frames, real GPU PMREM bake invalidation, fog mix, canopy visibility & rigged camera pose.
-  const compiled = compileWorldBundlePayload('atmo_probe', ATMO_PROBE_WORLD_SOURCE);
-  const gpu = await runBrowserModule<{ readonly ok: boolean; readonly glErr: number }, unknown>(
+  // Real Chrome WebGL2: atmosphere lifecycle over the terrain of a streamed regional world,
+  // evaluated on its own so that each evaluation has its own two minutes.
+  const lifecycle = await runBrowserModule<{ readonly glErr: number }, unknown>(
     `
-    import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-    import { MeshoptDecoder } from 'meshoptimizer';
     ${threeTs}
     ${THREE_TEST_PRELUDE}
+    ${REGIONAL_PAGE}
     export async function run(p: any) {
-      const { GOLDEN, NIGHT, NOON, atmosphere, compiled } = p;
-      await MeshoptDecoder.ready;
-      const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-      const chunkUrl = b64Blob(compiled.chunkB64, 'model/gltf-binary');
+      const { NIGHT, fixture } = p;
+      const { fetchFn, transcoder } = await regionalPage(fixture);
       const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, preserveDrawingBuffer: true });
       renderer.setSize(32, 32, false);
       const gl = renderer.getContext();
@@ -60,12 +50,15 @@ const run = async (): Promise<void> => {
       };
       const samePixels = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
       try {
-        // 2a. Attach / enable / render / disable / dispose restores scene state & day/night pixels.
         {
-          const gltf = await gltfLoader.loadAsync(chunkUrl);
+          // The world's own streamed terrain, taken under an atmosphere of the test's own.
+          const runtime = createAshfoxRuntime({ scene: new THREE.Scene(), renderer, fetchFn });
+          const cam = new THREE.PerspectiveCamera(46, 1, 0.25, 4000);
+          const loaded = await runtime.loadWorld('current.json', { camera: cam, transcoder, enableAtmosphere: false, lighting: { maxLights: 2 } });
+          cam.position.set(48, 30, 60); cam.lookAt(0, 10, 0);
+          await loaded.streamAround(cam);
           const scene = new THREE.Scene();
-          const root = gltf.scene;
-          root.userData.worldMeta = { size: 64, worldState: { defaultStage: 'golden_hour', timeStages: [GOLDEN, NIGHT] } };
+          const root = loaded.root;
           scene.add(root);
           let terrainMat: THREE.MeshStandardMaterial | undefined;
           root.traverse((o) => {
@@ -74,12 +67,10 @@ const run = async (): Promise<void> => {
               terrainMat ??= m;
             }
           });
-          ok(terrainMat, 'compiled chunk has terrain MeshStandardMaterial');
+          ok(terrainMat, 'streamed tiles have a terrain MeshStandardMaterial');
           const origBg = new THREE.Color('#123456'), origFog = new THREE.Fog('#abcdef', 1, 50), origEnv = new THREE.Texture();
           const origExp = renderer.toneMappingExposure;
           Object.assign(scene, { background: origBg, fog: origFog, environment: origEnv, environmentIntensity: 0.75 });
-          const cam = new THREE.PerspectiveCamera(46, 1, 0.25, 4000);
-          cam.position.set(0, 18, 36); cam.lookAt(0, 14, 0);
           const emptyScene = new THREE.Scene();
           const gotClear = new THREE.Color();
           const assertClear = (label: string, color: THREE.Color, alpha: number, wantPx: Uint8Array) => {
@@ -108,7 +99,7 @@ const run = async (): Promise<void> => {
           eq(scene.background, null, 'sky clears background');
           ok(scene.fog instanceof THREE.FogExp2 && scene.fog !== origFog, 'fog replaced');
           ok(atmo.getWaterEnv().aerial!.uAerialFogDensity.value > 0, 'aerial density > 0');
-          eq(terrainMat!.defines?.USE_CSM, 1, 'CSM enabled on compiled terrain');
+          eq(terrainMat!.defines?.USE_CSM, 1, 'CSM enabled on streamed terrain');
           const day1 = readFrame(scene, cam);
           const day2 = readFrame(scene, cam);
           ok(samePixels(day1.px, day2.px), 'deterministic sky+terrain frames');
@@ -146,17 +137,29 @@ const run = async (): Promise<void> => {
           ok(sun?.isDirectionalLight && !sun.castShadow && sun.intensity > 0, 'unshadowed sun');
           noShadow.dispose();
           eq(scene.getObjectByName('ashfoxWorldSunLight'), undefined, 'unshadowed sun disposed');
-          root.traverse((o) => {
-            if (!(o as THREE.Mesh).isMesh) return;
-            (o as THREE.Mesh).geometry.dispose();
-            for (const m of Array.isArray((o as THREE.Mesh).material) ? (o as THREE.Mesh).material as THREE.Material[] : [(o as THREE.Mesh).material as THREE.Material]) {
-              for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.dispose();
-              m.dispose();
-            }
-          });
-          origEnv.dispose();
+          loaded.dispose(); runtime.dispose(); origEnv.dispose();
         }
-
+        return { glErr: gl.getError() };
+      } finally {
+        renderer.dispose();
+        renderer.forceContextLoss();
+      }
+    }
+  `,
+    { NIGHT, fixture: await regionalFixture() },
+  );
+  assert.equal(lifecycle.glErr, 0, 'zero WebGL2 errors over the streamed terrain');
+  // Real GPU PMREM bake invalidation, fog mix, canopy visibility & rigged camera pose.
+  const gpu = await runBrowserModule<{ readonly ok: boolean; readonly glErr: number }, unknown>(
+    `
+    ${threeTs}
+    ${THREE_TEST_PRELUDE}
+    export async function run(p: any) {
+      const { GOLDEN, NIGHT, NOON, atmosphere } = p;
+      const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, preserveDrawingBuffer: true });
+      renderer.setSize(32, 32, false);
+      const gl = renderer.getContext();
+      try {
         // 2b. Night fill scaling across shadowed/unshadowed & nightFillRatio.
         const readFill = (s: THREE.Scene, n: number) => {
           const hemi = s.getObjectByName('ashfoxWorldSkyFill') as THREE.HemisphereLight;
@@ -397,7 +400,6 @@ const run = async (): Promise<void> => {
         }
         return { ok: true, glErr: gl.getError() };
       } finally {
-        URL.revokeObjectURL(chunkUrl);
         renderer.dispose();
         renderer.forceContextLoss();
       }
@@ -414,22 +416,30 @@ const run = async (): Promise<void> => {
         valleyMist: { altitude: 18, density: 0.28 },
         weather: { rain: 0.6, wetness: 0.8, puddleLevel: 0.5, rippleRate: 2.4 },
       }),
-      compiled,
     },
   );
   assert.equal(gpu.ok, true);
   assert.equal(gpu.glErr, 0, 'zero WebGL2 errors in sdkatmo');
   // Physical clouds/fog/weather DSL & three-engine weather/atmosphere wire parity.
-  const phys = (n: string, b: string) =>
-    atmosphereFromLook(
-      compileWithStdLook(
-        parseWorldSource(
-          `ashfox 1\nworld ${n} { terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 0; lakes = false; } } look { preset = sunlit_voxel; ${b} } region core { landform = continent; at = (0, 0); radius = 28; elevation = 4; climate = temperate; blend = 2; } }`,
-          `${n}.ashfox`,
-        ),
-        { structures: new Map(), models: new Map(), file: `${n}.ashfox` },
-      ).look,
+  // The look of a world that states `look`, read and resolved as the writer of a regional world does.
+  const resolved = (name: string, look: string, design = '') => {
+    const world = readRegionalWorld(
+      regionalSource({
+        'a/m.ashfox': `ashfox 1\nmodule m { ${design} }`,
+        'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground; import "./m.ashfox" as m;
+          export terrain flat { base = 7m; relief = 4m; sea = 4m; top = ground.GrassTopSurface; }
+          export look sky { ${look} } }`,
+        'a/w.ashfox': `ashfox 1 world ${name} { import "./kit.ashfox" as k; seed = 7; block = 1m;
+          terrain ground { preset = k.flat; size = (64m, 64m); } }`,
+      }),
     );
+    const stated = world.input.packs
+      .flatMap((pack) => Object.values(pack.content))
+      .find((content) => content.kind === 'look')!;
+    return resolveLook(stated.look, stated.sources[0]!, world.read).look;
+  };
+  const phys = (name: string, body: string) =>
+    atmosphereFromLook(resolved(name, `preset = sunlit_voxel; ${body}`));
   const body =
     'clouds { altitude = 180; coverage = 0.72; density = 1.6; contrast = 1.35; } fog { density = 0.0025; height_falloff = 0.02; } weather { rain = 0.5; wetness = 0.8; puddle_level = 0.6; ripple_rate = 0; }';
   const aAtmo = phys('phys_a', body);
@@ -453,13 +463,12 @@ const run = async (): Promise<void> => {
   for (const k of ['extra', 'rippleRate', 'puddleLevel'] as const)
     assert.throws(() => chk({ ...z, [k]: k === 'puddleLevel' ? 1.5 : k === 'extra' ? 1 : -1 }));
   // Retired fog_warm_mix / fog.warmMix rejected at authoring and wire boundaries, including 0.
-  const cw = parseWorldSource(
-    'ashfox 1\nworld cw { import "./m.ashfox" as lm; terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 0; lakes = false; } } look { preset = lm.C; } region core { landform = continent; at = (0, 0); radius = 28; elevation = 4; climate = temperate; blend = 2; } }',
-    'cw.ashfox',
-  );
-  const cSrc = (x: string) =>
-    `ashfox 1\nmodule m { export design C : look_preset { zenith = #1f3358; horizon = #9ec4de; sun_halo = #fff1c8; horizon_glow = 0.24; alpenglow = 0.35; mie_halo = 0.28; sun_key_r = 1.15; sun_key_g = 0.96; sun_key_b = 0.78; sun_elevation = 24deg; sun_azimuth = 140deg; sky_bounce_r = 0.32; sky_bounce_g = 0.38; sky_bounce_b = 0.54; ground_bounce = #4f636e; ambient_r = 0.8; ambient_g = 0.86; ambient_b = 1.02; fog_color = #b2cbd9; fog_density = 0; fog_height_falloff = 0.018;${x} cloud_altitude = 135; cloud_coverage = 0.28; exposure_ev = 0.05; block_light = #ffb86c; night_emissive_gain = 1.25; anchor_stage = noon; } }`;
-  const cRes = (x: string) => testWorldLook(cw, 'cw.ashfox', new Map([['m.ashfox', cSrc(x)]]));
+  const cRes = (x: string) =>
+    resolved(
+      'cw',
+      'preset = m.C;',
+      `export design C : look_preset { zenith = #1f3358; horizon = #9ec4de; sun_halo = #fff1c8; horizon_glow = 0.24; alpenglow = 0.35; mie_halo = 0.28; sun_key_r = 1.15; sun_key_g = 0.96; sun_key_b = 0.78; sun_elevation = 24deg; sun_azimuth = 140deg; sky_bounce_r = 0.32; sky_bounce_g = 0.38; sky_bounce_b = 0.54; ground_bounce = #4f636e; ambient_r = 0.8; ambient_g = 0.86; ambient_b = 1.02; fog_color = #b2cbd9; fog_density = 0; fog_height_falloff = 0.018;${x} cloud_altitude = 135; cloud_coverage = 0.28; exposure_ev = 0.05; block_light = #ffb86c; night_emissive_gain = 1.25; anchor_stage = noon; }`,
+    );
   const okLook = readResolvedLook(cRes(''));
   assert.deepEqual(okLook.fog, { color: '#b2cbd9', density: 0, heightFalloff: 0.018 });
   assert.equal(atmosphereFromLook(okLook).fogDensity, 0);
@@ -562,7 +571,7 @@ const run = async (): Promise<void> => {
     'zero fog drives zero shaft extinction',
   );
   console.log(
-    'sdkatmo: cross-engine parity + real WebGL2 compiled GLB atmosphere, PMREM & world intent verified',
+    'sdkatmo: cross-engine parity + real WebGL2 atmosphere, PMREM & world intent verified',
   );
 };
 
