@@ -266,5 +266,4 @@ for (const [name, grid, input, expect] of cases) {
     assert.ok(expect(r, input), name);
   }
 }
-assert.equal([-65, -64, 0, 64].map((x) => F.regionTileOf(x, -1, 64).tx).join(), '-2,-1,0,1');
 console.log('worldFrontage tests ok');

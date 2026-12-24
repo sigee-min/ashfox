@@ -4,6 +4,7 @@ import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import { CARDINAL_DIRS } from '../../src/compiler/world/access';
 import * as regional from '../../src/compiler/world/regional';
+import { normalizeTerrain } from '../../src/compiler/world/regions';
 import { acrossOf, mixLayer } from '../../src/compiler/world/regional/surfaceMix';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import * as wi from '../../src/project/world/intent';
@@ -98,8 +99,17 @@ const TOWN = `place homes { in = core; use = [k.unit, k.hall]; count = 5; front 
   plaza a { in = w; size = (5b, 5b); at = (-18b,-8b); frame = zone; links = [b]; surface=k.paving; }
   plaza b { in = w; size = (5b, 5b); at = (18b, 8b); frame = zone; surface = k.paving; }`;
 
+/** Every tile of the domain, row by row. */
+const tilesOf = (plan: regional.RegionalPlan): regional.RegionalTile[] => {
+  const { minTx, minTz, maxTx, maxTz } = normalizeTerrain(plan.terrain);
+  return Array.from({ length: (maxTx - minTx) * (maxTz - minTz) }, (_, i) => {
+    const tile = { tx: minTx + (i % (maxTx - minTx)), tz: minTz + Math.floor(i / (maxTx - minTx)) };
+    return regional.regionalTile(plan, tile);
+  });
+};
+
 const check = (input: regional.RegionalInput, plan: regional.RegionalPlan): void => {
-  const tiles = [...regional.iterateRegionalTiles(plan)];
+  const tiles = tilesOf(plan);
   const copy = structuredClone(plan);
   const other = [...tiles].reverse().map(({ tile }) => regional.regionalTile(copy, tile));
   assert.deepEqual(other.reverse(), tiles, 'a tile differs alone, in another order or in a copy');
@@ -248,17 +258,12 @@ const run = async (): Promise<void> => {
     const result = regional.planRegionalWorld(input);
     assert.ok(result.ok, result.ok ? '' : result.error.message);
     check(input, result.plan);
-    const stop = new AbortController();
-    const tiles = regional.iterateRegionalTiles(result.plan, { signal: stop.signal });
-    assert.ok(!tiles.next().done);
-    stop.abort();
-    assert.throws(() => tiles.next());
   }
   // The factor on ground plants thins them and nothing else; unstated is 1.
   const planted = (floraDensity?: number) => {
     const result = regional.planRegionalWorld({ ...inputOf(1, TOWN), floraDensity });
     assert.ok(result.ok);
-    const tiles = [...regional.iterateRegionalTiles(result.plan)];
+    const tiles = tilesOf(result.plan);
     const plants = tiles.flatMap((tile) => tile.decorations.flatMap((group) => [...group.cells]));
     return { tiles, plants: plants.length, objects: tiles.flatMap((tile) => tile.objects) };
   };

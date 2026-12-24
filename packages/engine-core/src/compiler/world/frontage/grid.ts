@@ -11,7 +11,6 @@ import type {
   FrontageErrorCode,
   PathRank,
   QuarterTurn,
-  RegionTile,
   UsableGrid,
   WalkCell,
   Waterline,
@@ -39,10 +38,6 @@ export const fail = (
 ): { ok: false; error: FrontageError } => ({ ok: false, error: { code, ...meta, constraint } });
 export const isSafeCoord = (v: number): boolean =>
   Number.isInteger(v) && v >= -COORD_LIMIT && v <= COORD_LIMIT;
-export const regionTileOf = (x: number, z: number, tileBlocks: number): RegionTile => ({
-  tx: Math.floor(x / tileBlocks),
-  tz: Math.floor(z / tileBlocks),
-});
 export const stableId = (kind: string, seed: number, src: string, cell: Cell2): string =>
   `${kind}:${seed}:${src}:${cell.x}:${cell.z}`;
 export const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);

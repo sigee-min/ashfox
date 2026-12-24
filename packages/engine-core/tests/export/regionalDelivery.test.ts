@@ -126,7 +126,10 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
   const halls: spec.RegionalPlacement[] = [];
   const cellars: number[][] = [];
   let lowest = Infinity;
-  const planned = [...regional.iterateRegionalTiles(plan)];
+  const planned = Array.from({ length: (maxTx - minTx) * (maxTz - minTz) }, (_, i) => {
+    const tile = { tx: minTx + (i % (maxTx - minTx)), tz: minTz + Math.floor(i / (maxTx - minTx)) };
+    return regional.regionalTile(plan, tile);
+  });
   const land = new Map<string, number>();
   for (const { terrain: t, heights } of planned)
     heights.forEach((y, i) =>

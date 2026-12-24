@@ -48,7 +48,7 @@ const CARDINAL_DIRS: readonly (readonly [number, -1 | 0 | 1, -1 | 0 | 1])[] = [
 ];
 
 type NodeWindow = { minGx: number; minGz: number; maxGx: number; maxGz: number };
-export type StreamBuffer = {
+type StreamBuffer = {
   originX: number;
   originZ: number;
   /** Blocks from one sample to the next. */
@@ -57,7 +57,7 @@ export type StreamBuffer = {
   level: Int32Array;
   flow: Float64Array;
 };
-export type PaddedTile = {
+type PaddedTile = {
   size: number;
   heights: Int32Array;
   waterKinds: Uint8Array;
@@ -87,7 +87,7 @@ export const nodeWindow = (
   };
 };
 
-export const footprintFor = (
+const footprintFor = (
   seed: number,
   t: NormalizedTerrain,
   tile: SignedTile,
@@ -429,7 +429,7 @@ export const evalSquareRim = (
 };
 
 /** A square of samples: `margin` of them on every side of the `side` that are wanted. */
-export interface SampleSquare {
+interface SampleSquare {
   readonly minX: number;
   readonly minZ: number;
   readonly side: number;
