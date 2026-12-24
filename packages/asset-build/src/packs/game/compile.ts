@@ -68,26 +68,21 @@ const compileWorldGameAsset = (
   sourceFiles: IndexedCatalogAssetFiles,
   readBytes: (path: string) => Uint8Array,
   add: (name: string, bytes: Uint8Array) => string,
+  carry: (name: string, bytes: Uint8Array) => void,
 ): Omit<Extract<RuntimeAsset, { kind: 'world' }>, 'files'> => {
   const metaPath = sourceFiles.worldMetaPath;
   if (!metaPath)
-    throw new BuildFailure('pack.source', `${source.id}: expected .world.json world metadata`);
+    throw new BuildFailure('pack.source', `${source.id}: expected a regional world's current.json`);
   const prefix = `assets/${source.id}/`;
   let meta: string | undefined;
   for (const file of source.files) {
     if (!file.path.startsWith(prefix)) throw new BuildFailure('pack.source', file.path);
-    const packed = add(file.path.slice(prefix.length), readBytes(file.path));
-    if (file.path === metaPath) meta = packed;
+    const name = file.path.slice(prefix.length);
+    // The index of the generation lists the other files, so the manifest does not.
+    if (file.path === metaPath) meta = add(name, readBytes(file.path));
+    else carry(name, readBytes(file.path));
   }
-  return {
-    id: bindingId,
-    kind: 'world',
-    meta: meta!,
-    coordinateSystem: 'gltf2',
-    size: source.metadata.size,
-    chunkSize: source.metadata.chunkSize,
-    chunkCount: source.metadata.chunkCount,
-  };
+  return { id: bindingId, kind: 'world', meta: meta!, coordinateSystem: 'gltf2' };
 };
 
 type RuntimeAssetDetail =
@@ -150,6 +145,8 @@ interface SoundEncodeContext {
   readonly readBytes: (path: string) => Uint8Array;
   readonly queue: ReturnType<typeof createSoundEncodeQueue>;
   readonly add: (name: string, bytes: Uint8Array) => string;
+  /** A file of the pack that no manifest record names; no stage changes its bytes. */
+  readonly carry: (name: string, bytes: Uint8Array) => void;
   readonly preflight: (name: string, minimumBytes: Uint8Array) => void;
 }
 
@@ -304,7 +301,7 @@ const planBindingDetail = (
   builder: PackBuilder,
   context: SoundEncodeContext,
 ): RuntimeAssetDetail | (() => RuntimeAssetDetail) => {
-  const { add } = context;
+  const { add, carry } = context;
   if (source.kind === 'sound') {
     return planSoundGameAsset(bindingId, source, sourceFiles, pack.audio, context);
   }
@@ -320,7 +317,7 @@ const planBindingDetail = (
   if (source.kind === 'vfx')
     return compileVfxGameAsset(bindingId, source, sourceFiles, builder.bytes, add);
   if (source.kind === 'world')
-    return compileWorldGameAsset(bindingId, source, sourceFiles, builder.bytes, add);
+    return compileWorldGameAsset(bindingId, source, sourceFiles, builder.bytes, add, carry);
   throw new BuildFailure('pack.source', source.id + ': unsupported metadata');
 };
 
@@ -368,7 +365,10 @@ const finalizeGamePack = (
     readonly detail: RuntimeAssetDetail;
     readonly paths: readonly string[];
   }>,
-  files: readonly Artifact[],
+  {
+    staged,
+    carried,
+  }: { readonly staged: readonly Artifact[]; readonly carried: readonly Artifact[] },
   deduplicate: boolean,
   packAtlases: boolean,
   propGlbPaths: ReadonlySet<string>,
@@ -376,7 +376,7 @@ const finalizeGamePack = (
   precedingAssetFiles: number,
   transformGlbs: GameGlbStageTransform = defaultGlbStageTransform,
 ): readonly Artifact[] => {
-  const transformed = transformGlbs(files, propGlbPaths, deduplicate, packAtlases);
+  const transformed = transformGlbs(staged, propGlbPaths, deduplicate, packAtlases);
   const fileByPath = new Map(transformed.files.map((f) => [f.path, f]));
   const runtime: RuntimeAsset[] = pending.map(({ detail, paths }) => ({
     ...detail,
@@ -406,6 +406,7 @@ const finalizeGamePack = (
   const normalizedManifest = readGameAssetManifest(manifest);
   const outputFiles: Artifact[] = [
     ...transformed.files,
+    ...carried,
     ...sharedFiles,
     ...(spritePacked ? spritePacked.files : []),
     { path: 'manifest.json', bytes: encodeUtf8(json(normalizedManifest)) },
@@ -426,6 +427,7 @@ const planOneBinding = (
     throw new BuildFailure('pack.source', binding.source);
   }
   const localFiles: Artifact[] = [];
+  const carried: Artifact[] = [];
   const paths: string[] = [];
   const add = (name: string, bytes: Uint8Array): string => {
     const path = `${binding.path}/${name}`;
@@ -437,6 +439,7 @@ const planOneBinding = (
     readBytes: builder.bytes,
     queue,
     add,
+    carry: (name, bytes) => void carried.push({ path: `${binding.path}/${name}`, bytes }),
     preflight: (name, minimumBytes) =>
       minimumSoundFiles.push({ path: `${binding.path}/${name}`, bytes: minimumBytes }),
   });
@@ -444,6 +447,7 @@ const planOneBinding = (
     binding,
     sourceFiles,
     localFiles,
+    carried,
     paths,
     detail: typeof planned === 'function' ? planned() : planned,
   });
@@ -473,14 +477,15 @@ const collectCompletedBindings = (
   plannedAmbience: ReturnType<typeof planWorldAmbienceSounds>,
   builder: PackBuilder,
 ) => {
-  const files: Artifact[] = [];
+  const files = { staged: [] as Artifact[], carried: [] as Artifact[] };
   const pending: Array<{ readonly detail: RuntimeAssetDetail; readonly paths: readonly string[] }> =
     [];
   const propGlbPaths = new Set<string>();
   const spriteInputs: SpriteAtlasInput[] = [];
   for (const complete of plannedBindings) {
-    const { binding, sourceFiles, localFiles, paths, detail } = complete();
-    files.push(...localFiles);
+    const { binding, sourceFiles, localFiles, carried, paths, detail } = complete();
+    files.staged.push(...localFiles);
+    files.carried.push(...carried);
     if (detail.kind === 'model' && detail.clips.length === 0) propGlbPaths.add(detail.model);
     if (detail.kind === 'sprite' && sourceFiles.pngPath) {
       spriteInputs.push({
@@ -495,7 +500,7 @@ const collectCompletedBindings = (
   }
   for (const complete of plannedAmbience) {
     const { localFiles, paths, detail } = complete();
-    files.push(...localFiles);
+    files.staged.push(...localFiles);
     pending.push({ detail, paths });
   }
   pending.sort((a, b) => compareText(a.detail.id, b.detail.id));
