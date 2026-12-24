@@ -92,7 +92,7 @@ module colony {
 
   export look sky {
     preset = light.HarborMist; sun_elevation = 30deg; sun_azimuth = 215deg;
-    clouds { altitude = 150; coverage = 0.3; }
+    clouds { altitude = 150; coverage = 0.11; }
   }
   export audio tide {
     rule wash { preset = surf.SurfBed; near_water = 24m; }

@@ -1,10 +1,3 @@
-// Deterministic 3D hash-without-sine for cross-GPU identical gradient Perlin and Worley fields.
-vec3 ashfoxHash33(vec3 p) {
-  vec3 q = fract(p * vec3(0.1031, 0.1030, 0.0973));
-  q += dot(q, q.yxz + 33.33);
-  return fract((q.xxy + q.yxx) * q.zyx);
-}
-
 float ashfoxCloudRemap(float val, float lo, float hi, float newLo, float newHi) {
   return newLo + (val - lo) * (newHi - newLo) / max(hi - lo, 0.0001);
 }
@@ -24,33 +17,10 @@ float ashfoxCloudEffectiveSigma(float stormDeck, float contrast) {
   return ashfoxCloudExtinctionSigma(stormDeck) * ashfoxCloudBeerK(contrast);
 }
 
-// Smooth 3D gradient Perlin noise in [0, 1] (zero 2D slice banding).
-// Loops the 2 Z-slices (4 hash call sites vs 8 unrolled) to keep LLVM JIT compact across all callers.
+// The two noises, read from the cloud field (spec/cloudField.ts). Each engine supplies
+// ashfoxCloudFieldTexel: its stored texel at normalized coordinates, repeating, linear, no mips.
 float ashfoxPerlin3(vec3 p) {
-  vec3 i = floor(p);
-  vec3 f = fract(p);
-  vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-  float sum = 0.0;
-  for (int z = 0; z < 2; z++) {
-    float fz = float(z);
-    float wz = ashfoxSelect(z == 0, 1.0 - u.z, u.z);
-    vec3 c0 = vec3(0.0, 0.0, fz);
-    vec3 c1 = vec3(1.0, 0.0, fz);
-    vec3 c2 = vec3(0.0, 1.0, fz);
-    vec3 c3 = vec3(1.0, 1.0, fz);
-    float a = mix(
-      dot(ashfoxHash33(i + c0) * 2.0 - 1.0, f - c0),
-      dot(ashfoxHash33(i + c1) * 2.0 - 1.0, f - c1),
-      u.x
-    );
-    float b = mix(
-      dot(ashfoxHash33(i + c2) * 2.0 - 1.0, f - c2),
-      dot(ashfoxHash33(i + c3) * 2.0 - 1.0, f - c3),
-      u.x
-    );
-    sum += mix(a, b, u.y) * wz;
-  }
-  return sum * 0.5 + 0.5;
+  return ashfoxCloudFieldTexel(p / 16.0).x * 1.5 - 0.25;
 }
 
 // Rotated 3-octave 3D gradient Perlin FBM with exact analytical early-outs
@@ -74,38 +44,23 @@ float ashfoxPerlinFbm3(vec3 p, float sNeed) {
   return clamp((s - 0.28) / 0.44, 0.0, 1.0);
 }
 
-// Exact nearest-octant-first 3D Worley F1 cellular noise in [0, 1].
-// Iterates each axis in (0, +1, -1) order where 0 < dn2 <= df2 monotonically, so exact
-// lower-bound breaks skip entire slices/rows with a single hash call site for fast LLVM JIT.
+// 1 - F1 cell noise.
 float ashfoxWorley3(vec3 p) {
-  vec3 cell = floor(p);
-  vec3 f = fract(p);
-  vec3 base = 0.075 - f;
-  vec3 nearMask = step(ashfoxVec3(0.5), f);
-  vec3 s = nearMask * 2.0 - 1.0;
-  vec3 dNear = mix(f + 0.075, 1.075 - f, nearMask);
-  vec3 dFar = mix(1.075 - f, f + 0.075, nearMask);
-  vec3 dn2 = dNear * dNear;
-  vec3 df2 = dFar * dFar;
-  float minD2 = 1.0;
-  for (int az = 0; az < 3; az++) {
-    float dz = ashfoxSelect(az == 0, 0.0, ashfoxSelect(az == 1, dn2.z, df2.z));
-    if (dz >= minD2) break;
-    float oz = ashfoxSelect(az == 2, -1.0, float(az)) * s.z;
-    for (int ay = 0; ay < 3; ay++) {
-      float dyz = dz + ashfoxSelect(ay == 0, 0.0, ashfoxSelect(ay == 1, dn2.y, df2.y));
-      if (dyz >= minD2) break;
-      float oy = ashfoxSelect(ay == 2, -1.0, float(ay)) * s.y;
-      for (int ax = 0; ax < 3; ax++) {
-        float dxyz = dyz + ashfoxSelect(ax == 0, 0.0, ashfoxSelect(ax == 1, dn2.x, df2.x));
-        if (dxyz >= minD2) break;
-        vec3 off = vec3(ashfoxSelect(ax == 2, -1.0, float(ax)) * s.x, oy, oz);
-        vec3 pt = off + ashfoxHash33(cell + off) * 0.85 + base;
-        minD2 = min(minD2, dot(pt, pt));
-      }
-    }
-  }
-  return clamp(1.0 - sqrt(minD2), 0.0, 1.0);
+  return ashfoxCloudFieldTexel(p / 16.0).y;
+}
+
+// The noise threshold at which the layer holds cloud over the share cov of the sky, measured on
+// the field; linear between the points and continued straight outside.
+float ashfoxCloudCoverThreshold(float cov) {
+  if (cov < 0.20) return mix(0.643, 0.575, (cov - 0.10) / 0.10);
+  if (cov < 0.32) return mix(0.575, 0.521, (cov - 0.20) / 0.12);
+  if (cov < 0.44) return mix(0.521, 0.476, (cov - 0.32) / 0.12);
+  if (cov < 0.55) return mix(0.476, 0.436, (cov - 0.44) / 0.11);
+  if (cov < 0.65) return mix(0.436, 0.399, (cov - 0.55) / 0.10);
+  if (cov < 0.75) return mix(0.399, 0.369, (cov - 0.65) / 0.10);
+  if (cov < 0.84) return mix(0.369, 0.346, (cov - 0.75) / 0.09);
+  if (cov < 0.92) return mix(0.346, 0.306, (cov - 0.84) / 0.08);
+  return mix(0.306, 0.242, (cov - 0.92) / 0.05);
 }
 
 // Altitude shaping: flat condensation base, rounded cumulus turrets, deeper stratocumulus under storm cover.
@@ -129,9 +84,9 @@ float ashfoxSampleCloudDensity(
 ) {
   float profile = ashfoxCloudHeightProfile(h01, coverage, stormDeck);
   if (profile <= 0.002) return 0.0;
-  vec3 ps = p * vec3(1.0, 0.80, 1.0);
-  float cov = clamp(coverage, 0.0, 1.0);
-  float covLo = mix(0.82, 0.26, cov);
+  // Turned once, so that no lattice direction of the field lines up with the world.
+  vec3 ps = mat3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64) * (p * vec3(1.0, 0.80, 1.0));
+  float covLo = ashfoxCloudCoverThreshold(clamp(coverage, 0.0, 1.0));
   float profScale = 0.58 + 0.42 * profile;
   float sNeedLocal = 0.28 + 0.44 * (covLo / profScale);
   float perlin = ashfoxPerlinFbm3(ps, sNeedLocal);
@@ -183,6 +138,16 @@ vec2 ashfoxCloudShellSpan(float dirY, float camY, float baseAlt, float slabThick
   float tEnter = max(0.0, tInner);
   float tExit = max(tEnter, min(tOuter, tEnter + 1800.0));
   return vec2(tEnter, tExit);
+}
+
+// The droplets of a cloud: asymmetry of their scattering, taken as lossless.
+const float ASHFOX_CLOUD_ASYMMETRY = 0.85;
+
+// Light left at optical depth t of a column of depth a, by conservative two-stream transfer. At
+// t = a it is all that passes the column: the light on the ground under it.
+float ashfoxCloudDiffuse(float t, float a) {
+  float back = 1.0 - ASHFOX_CLOUD_ASYMMETRY;
+  return (1.0 + 1.5 * back * (a - t)) / (1.0 + 0.75 * back * a);
 }
 
 // Shared effective cloud deck parameters: (effCover, effDensity, effContrast, slabThickM).

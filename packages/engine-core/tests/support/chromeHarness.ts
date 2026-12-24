@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildSync } from 'esbuild';
 import { ChromeRenderer } from '../../../../apps/cli/src/observe/chrome';
+import { CLOUD_FIELD_SIDE, createCloudField } from './cloudField';
 import {
   emitShaderCore,
   type ShaderCoreModule,
@@ -145,6 +146,16 @@ const WEBGL2_PROBE_RUNNER = `
           gl.deleteProgram(prog);
           throw new Error(spec.label + ' link error: ' + log);
         }
+        const field = spec.field ? gl.createTexture() : null;
+        if (field) {
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(gl.TEXTURE_3D, field);
+          gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+          const bytes = Uint8Array.from(atob(spec.field), (c) => c.charCodeAt(0));
+          gl.texImage3D(gl.TEXTURE_3D, 0, gl.RG8, spec.side, spec.side, spec.side, 0, gl.RG, gl.UNSIGNED_BYTE, bytes);
+          gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.activeTexture(gl.TEXTURE0);
+        }
         const tex = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, tex);
         gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, spec.count, 1);
@@ -156,11 +167,13 @@ const WEBGL2_PROBE_RUNNER = `
         }
         gl.viewport(0, 0, spec.count, 1);
         gl.useProgram(prog);
+        if (field) gl.uniform1i(gl.getUniformLocation(prog, 'uAshfoxCloudNoise'), 1);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         const pixels = new Float32Array(spec.count * 4);
         gl.readPixels(0, 0, spec.count, 1, gl.RGBA, gl.FLOAT, pixels);
         const err = gl.getError();
         gl.deleteTexture(tex);
+        gl.deleteTexture(field);
         gl.deleteProgram(prog);
         if (err !== gl.NO_ERROR) throw new Error(spec.label + ' WebGL2 error: ' + err);
         const rows = [];
@@ -187,8 +200,18 @@ const WEBGL2_PROBE_RUNNER = `
 export async function runWebgl2Probes(
   programs: readonly Webgl2ProbeProgram[],
 ): Promise<readonly (readonly (readonly [number, number, number, number])[])[]> {
+  // A program that samples the cloud field gets the field both engines use.
+  const fed = programs.map((spec) =>
+    spec.glsl.includes('uniform highp sampler3D uAshfoxCloudNoise;')
+      ? {
+          ...spec,
+          side: CLOUD_FIELD_SIDE,
+          field: Buffer.from(createCloudField()).toString('base64'),
+        }
+      : spec,
+  );
   return getSharedChrome().runPage(
     [WEBGL2_PROBE_RUNNER],
-    `globalThis.__ashfoxRunProbes(${JSON.stringify(programs)})`,
+    `globalThis.__ashfoxRunProbes(${JSON.stringify(fed)})`,
   );
 }

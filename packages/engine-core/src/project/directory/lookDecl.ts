@@ -202,7 +202,7 @@ const readLookSubBlocks = (
     const { exprs: ce } = collectLookProps(cloudsBlock, file, CLOUDS_KEYS, fail);
     out.clouds = {
       altitude: optNum(ce, 'altitude', 'altitude', 'cloud_altitude', 95, file, fail),
-      coverage: optNum(ce, 'coverage', 'coverage', 'cloud_coverage', 0.45, file, fail),
+      coverage: optNum(ce, 'coverage', 'coverage', 'cloud_coverage', 0.24, file, fail),
       ...(ce.has('density')
         ? { density: read(ce, 'density', 'nonnegativeRatio', 'clouds.density') }
         : {}),

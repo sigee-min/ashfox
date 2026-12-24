@@ -71,7 +71,7 @@ vec4 ashfoxCascadeOrthoFor(int idx) {
 
 float ashfoxPcssCloudAtten() {
   vec3 sunDir = normalize(uAshfoxSunVisDir.xyz);
-  return ashfoxSampleCloudTransmittanceField(
+  return ashfoxCloudFieldShadow(
     uAshfoxCloudFieldTex,
     uAshfoxCloudFieldWindow,
     uAshfoxCloudFieldReady,
@@ -81,10 +81,7 @@ float ashfoxPcssCloudAtten() {
     uAshfoxCloudShadow.y,
     uAshfoxCloudShadow.z,
     uAshfoxCloudAdvect.w,
-    uAshfoxCloudWind.z,
-    uAshfoxCloudShadow.w,
-    uAshfoxCloudAdvect.xy,
-    uAshfoxCloudAdvect.z
+    uAshfoxCloudWind.z
   );
 }
 

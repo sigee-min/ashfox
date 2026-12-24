@@ -746,7 +746,7 @@ Look
 | `fog_density` | `{"kind":"number","unit":"ratio","min":0}` | false | — | Fog density. |
 | `fog_height_falloff` | `{"kind":"number","unit":"ratio","min":0}` | false | — | Fog height falloff. |
 | `cloud_altitude` | `{"kind":"number","unit":"none","integer":true,"min":0}` | false | — | Cloud altitude. |
-| `cloud_coverage` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | false | — | Cloud coverage. |
+| `cloud_coverage` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | false | — | Share of the sky that holds cloud. |
 | `cloud_density` | `{"kind":"number","unit":"ratio","min":0}` | true | `1` | Cloud optical density. |
 | `cloud_contrast` | `{"kind":"number","unit":"ratio","min":0}` | true | `1` | Cloud luminance contrast. |
 | `weather_rain` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0` | Initial precipitation intensity. |

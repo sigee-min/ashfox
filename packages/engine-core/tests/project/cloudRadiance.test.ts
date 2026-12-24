@@ -127,6 +127,38 @@ const run = async (): Promise<void> => {
   assert.ok(p.glErr === 0 && p.maxDiff <= 1, `table/per-pixel ${p.maxDiff} err=${p.glErr}`);
   // 99 of 100 pixels: the choice of blocks reads as the per-pixel march (13 codes off without it).
   assert.ok(p.blocks <= 2, `quarter pass against per pixel: ${p.blocks} codes`);
+  // The baked noise texture is the harness generator's field within one code, on first use and again
+  // once the copy was released or the context lost.
+  const bake = await runBrowserModule<{ codes: number[]; glErr: number }>(`
+    import * as THREE from 'three';
+    import { bakeCloudNoise, cloudNoiseTarget } from './packages/library/sdk/three/core/cloudVolume';
+    import { createCloudField } from './packages/engine-core/tests/support/cloudField';
+    export async function run() {
+      const renderer = new THREE.WebGLRenderer(), gl = renderer.getContext();
+      const want = createCloudField(), got = new Uint8Array(128 * 128 * 4);
+      const farthest = () => {
+        bakeCloudNoise(renderer);
+        let worst = 0;
+        for (let z = 0; z < 128; z += 1) {
+          renderer.setRenderTarget(cloudNoiseTarget(), z);
+          gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.UNSIGNED_BYTE, got);
+          for (let i = 0; i < 16384; i += 1) for (let c = 0; c < 2; c += 1)
+            worst = Math.max(worst, Math.abs(got[i * 4 + c] - want[(z * 16384 + i) * 2 + c]));
+        }
+        renderer.setRenderTarget(null);
+        return worst;
+      };
+      const first = farthest();
+      cloudNoiseTarget().dispose();
+      const released = farthest();
+      const loss = gl.getExtension('WEBGL_lose_context');
+      const next = (name) => new Promise((done) => renderer.domElement.addEventListener(name, done, { once: true }));
+      const lost = next('webglcontextlost'); loss.loseContext(); await lost;
+      const back = next('webglcontextrestored'); setTimeout(() => loss.restoreContext()); await back;
+      return { codes: [first, released, farthest()], glErr: gl.getError() };
+    }
+  `);
+  assert.ok(bake.codes.every((c) => c <= 1) && bake.glErr === 0, `noise bake: ${bake.codes} codes`);
   console.log(`cloudRadiance: ok (lutAnaDiff=${p.maxDiff}, nStormLuma=${lum(nS!).toFixed(4)})`);
 };
 

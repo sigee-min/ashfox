@@ -6,13 +6,6 @@ const ASHFOX_CLOUD_WIND_SPEED: f32 = 7.5;
 
 // @ashfox:generated-start cloudDensity
 // Generated from packages/library/sdk/shader-core/cloudDensity.core.glsl (wgsl); do not edit.
-// Deterministic 3D hash-without-sine for cross-GPU identical gradient Perlin and Worley fields.
-fn ashfoxHash33(p: vec3<f32>) -> vec3<f32> {
-  var q: vec3<f32> = fract(p * vec3<f32>(0.1031, 0.1030, 0.0973));
-  q += dot(q, q.yxz + 33.33);
-  return fract((q.xxy + q.yxx) * q.zyx);
-}
-
 fn ashfoxCloudRemap(val: f32, lo: f32, hi: f32, newLo: f32, newHi: f32) -> f32 {
   return newLo + (val - lo) * (newHi - newLo) / max(hi - lo, 0.0001);
 }
@@ -32,33 +25,10 @@ fn ashfoxCloudEffectiveSigma(stormDeck: f32, contrast: f32) -> f32 {
   return ashfoxCloudExtinctionSigma(stormDeck) * ashfoxCloudBeerK(contrast);
 }
 
-// Smooth 3D gradient Perlin noise in [0, 1] (zero 2D slice banding).
-// Loops the 2 Z-slices (4 hash call sites vs 8 unrolled) to keep LLVM JIT compact across all callers.
+// The two noises, read from the cloud field (spec/cloudField.ts). Each engine supplies
+// ashfoxCloudFieldTexel: its stored texel at normalized coordinates, repeating, linear, no mips.
 fn ashfoxPerlin3(p: vec3<f32>) -> f32 {
-  var i: vec3<f32> = floor(p);
-  var f: vec3<f32> = fract(p);
-  var u: vec3<f32> = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-  var sum: f32 = 0.0;
-  for (var z: i32 = 0; z < 2; z += 1) {
-    var fz: f32 = f32(z);
-    var wz: f32 = select(u.z, 1.0 - u.z, z == 0);
-    var c0: vec3<f32> = vec3<f32>(0.0, 0.0, fz);
-    var c1: vec3<f32> = vec3<f32>(1.0, 0.0, fz);
-    var c2: vec3<f32> = vec3<f32>(0.0, 1.0, fz);
-    var c3: vec3<f32> = vec3<f32>(1.0, 1.0, fz);
-    var a: f32 = mix(
-      dot(ashfoxHash33(i + c0) * 2.0 - 1.0, f - c0),
-      dot(ashfoxHash33(i + c1) * 2.0 - 1.0, f - c1),
-      u.x
-    );
-    var b: f32 = mix(
-      dot(ashfoxHash33(i + c2) * 2.0 - 1.0, f - c2),
-      dot(ashfoxHash33(i + c3) * 2.0 - 1.0, f - c3),
-      u.x
-    );
-    sum += mix(a, b, u.y) * wz;
-  }
-  return sum * 0.5 + 0.5;
+  return ashfoxCloudFieldTexel(p / 16.0).x * 1.5 - 0.25;
 }
 
 // Rotated 3-octave 3D gradient Perlin FBM with exact analytical early-outs
@@ -82,38 +52,23 @@ fn ashfoxPerlinFbm3(p: vec3<f32>, sNeed: f32) -> f32 {
   return clamp((s - 0.28) / 0.44, 0.0, 1.0);
 }
 
-// Exact nearest-octant-first 3D Worley F1 cellular noise in [0, 1].
-// Iterates each axis in (0, +1, -1) order where 0 < dn2 <= df2 monotonically, so exact
-// lower-bound breaks skip entire slices/rows with a single hash call site for fast LLVM JIT.
+// 1 - F1 cell noise.
 fn ashfoxWorley3(p: vec3<f32>) -> f32 {
-  var cell: vec3<f32> = floor(p);
-  var f: vec3<f32> = fract(p);
-  var base: vec3<f32> = 0.075 - f;
-  var nearMask: vec3<f32> = step(vec3<f32>(0.5), f);
-  var s: vec3<f32> = nearMask * 2.0 - 1.0;
-  var dNear: vec3<f32> = mix(f + 0.075, 1.075 - f, nearMask);
-  var dFar: vec3<f32> = mix(1.075 - f, f + 0.075, nearMask);
-  var dn2: vec3<f32> = dNear * dNear;
-  var df2: vec3<f32> = dFar * dFar;
-  var minD2: f32 = 1.0;
-  for (var az: i32 = 0; az < 3; az += 1) {
-    var dz: f32 = select(select(df2.z, dn2.z, az == 1), 0.0, az == 0);
-    if (dz >= minD2) { break; }
-    var oz: f32 = select(f32(az), -1.0, az == 2) * s.z;
-    for (var ay: i32 = 0; ay < 3; ay += 1) {
-      var dyz: f32 = dz + select(select(df2.y, dn2.y, ay == 1), 0.0, ay == 0);
-      if (dyz >= minD2) { break; }
-      var oy: f32 = select(f32(ay), -1.0, ay == 2) * s.y;
-      for (var ax: i32 = 0; ax < 3; ax += 1) {
-        var dxyz: f32 = dyz + select(select(df2.x, dn2.x, ax == 1), 0.0, ax == 0);
-        if (dxyz >= minD2) { break; }
-        var off: vec3<f32> = vec3<f32>(select(f32(ax), -1.0, ax == 2) * s.x, oy, oz);
-        var pt: vec3<f32> = off + ashfoxHash33(cell + off) * 0.85 + base;
-        minD2 = min(minD2, dot(pt, pt));
-      }
-    }
-  }
-  return clamp(1.0 - sqrt(minD2), 0.0, 1.0);
+  return ashfoxCloudFieldTexel(p / 16.0).y;
+}
+
+// The noise threshold at which the layer holds cloud over the share cov of the sky, measured on
+// the field; linear between the points and continued straight outside.
+fn ashfoxCloudCoverThreshold(cov: f32) -> f32 {
+  if (cov < 0.20) { return mix(0.643, 0.575, (cov - 0.10) / 0.10); }
+  if (cov < 0.32) { return mix(0.575, 0.521, (cov - 0.20) / 0.12); }
+  if (cov < 0.44) { return mix(0.521, 0.476, (cov - 0.32) / 0.12); }
+  if (cov < 0.55) { return mix(0.476, 0.436, (cov - 0.44) / 0.11); }
+  if (cov < 0.65) { return mix(0.436, 0.399, (cov - 0.55) / 0.10); }
+  if (cov < 0.75) { return mix(0.399, 0.369, (cov - 0.65) / 0.10); }
+  if (cov < 0.84) { return mix(0.369, 0.346, (cov - 0.75) / 0.09); }
+  if (cov < 0.92) { return mix(0.346, 0.306, (cov - 0.84) / 0.08); }
+  return mix(0.306, 0.242, (cov - 0.92) / 0.05);
 }
 
 // Altitude shaping: flat condensation base, rounded cumulus turrets, deeper stratocumulus under storm cover.
@@ -130,9 +85,9 @@ fn ashfoxCloudHeightProfile(h01: f32, coverage: f32, stormDeck: f32) -> f32 {
 fn ashfoxSampleCloudDensity(p: vec3<f32>, h01: f32, coverage: f32, optDensity: f32, stormDeck: f32, detailWeight: f32) -> f32 {
   var profile: f32 = ashfoxCloudHeightProfile(h01, coverage, stormDeck);
   if (profile <= 0.002) { return 0.0; }
-  var ps: vec3<f32> = p * vec3<f32>(1.0, 0.80, 1.0);
-  var cov: f32 = clamp(coverage, 0.0, 1.0);
-  var covLo: f32 = mix(0.82, 0.26, cov);
+  // Turned once, so that no lattice direction of the field lines up with the world.
+  var ps: vec3<f32> = mat3x3<f32>(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64) * (p * vec3<f32>(1.0, 0.80, 1.0));
+  var covLo: f32 = ashfoxCloudCoverThreshold(clamp(coverage, 0.0, 1.0));
   var profScale: f32 = 0.58 + 0.42 * profile;
   var sNeedLocal: f32 = 0.28 + 0.44 * (covLo / profScale);
   var perlin: f32 = ashfoxPerlinFbm3(ps, sNeedLocal);
@@ -184,6 +139,16 @@ fn ashfoxCloudShellSpan(dirY: f32, camY: f32, baseAlt: f32, slabThick: f32) -> v
   var tEnter: f32 = max(0.0, tInner);
   var tExit: f32 = max(tEnter, min(tOuter, tEnter + 1800.0));
   return vec2<f32>(tEnter, tExit);
+}
+
+// The droplets of a cloud: asymmetry of their scattering, taken as lossless.
+const ASHFOX_CLOUD_ASYMMETRY: f32 = 0.85;
+
+// Light left at optical depth t of a column of depth a, by conservative two-stream transfer. At
+// t = a it is all that passes the column: the light on the ground under it.
+fn ashfoxCloudDiffuse(t: f32, a: f32) -> f32 {
+  var back: f32 = 1.0 - ASHFOX_CLOUD_ASYMMETRY;
+  return (1.0 + 1.5 * back * (a - t)) / (1.0 + 0.75 * back * a);
 }
 
 // Shared effective cloud deck parameters: (effCover, effDensity, effContrast, slabThickM).
@@ -535,6 +500,43 @@ fn ashfoxCloudHg(cosTheta: f32, g: f32) -> f32 {
 // Normalized dual Henyey-Greenstein mixture: forward silver rim lobe + broader opposing lobe.
 fn ashfoxCloudDualHg(cosTheta: f32, gFwd: f32, gBack: f32, fwdWeight: f32) -> f32 {
   return mix(ashfoxCloudHg(cosTheta, gBack), ashfoxCloudHg(cosTheta, gFwd), clamp(fwdWeight, 0.0, 1.0));
+}
+
+// Phase function with isotropic = 1, c = cosine of view ray and sun.
+fn ashfoxCloudPhase(g: f32, c: f32) -> f32 {
+  var d: f32 = 1.0 + g * g - 2.0 * g * c;
+  return (1.0 - g * g) / (d * sqrt(d));
+}
+
+// The first three scattering orders toward the view. The first is the droplets' measured phase
+// function, by the fit of Jendersie and d'Eon 2023 (doi 10.1145/3587421.3595409) at their diameter.
+fn ashfoxCloudPhases(c: f32) -> vec3<f32> {
+  let diameter: f32 = 10.0;
+  var gHg: f32 = exp(-0.09905673 / (diameter - 1.67154));
+  var gD: f32 = exp(-2.20679 / (diameter + 3.91029) - 0.428934);
+  var alpha: f32 = exp(3.62489 - 8.29288 / (diameter + 5.52825));
+  var weight: f32 = exp(-0.599085 / (diameter - 0.641583) - 0.665888);
+  var broad: f32 = ashfoxCloudPhase(gD, c) * (1.0 + alpha * c * c) / (1.0 + alpha * (1.0 + 2.0 * gD * gD) / 3.0);
+  var g2: f32 = ASHFOX_CLOUD_ASYMMETRY * ASHFOX_CLOUD_ASYMMETRY;
+  return vec3<f32>(mix(ashfoxCloudPhase(gHg, c), broad, weight), ashfoxCloudPhase(g2, c), ashfoxCloudPhase(g2 * ASHFOX_CLOUD_ASYMMETRY, c));
+}
+
+// The sun's light a cloud sample sends toward the view: the orders still beamed, and the rest as
+// diffuse light. sunDepth is the optical depth toward the sun, columnDepth that of the whole column.
+fn ashfoxCloudSunLight(sunRad: vec3<f32>, phases: vec3<f32>, sunDepth: f32, columnDepth: f32) -> vec3<f32> {
+  var t: f32 = sunDepth;
+  var e: f32 = exp(-t);
+  var beamed: f32 = e * (phases.x + t * phases.y + 0.5 * t * t * phases.z);
+  var spread: f32 = 2.0 * max(ashfoxCloudDiffuse(t, max(columnDepth, t)) - e * (1.0 + t + 0.5 * t * t), 0.0);
+  return sunRad * (beamed + spread);
+}
+
+// The sky's and the ground's light on the same sample, over the vertical depth of its column.
+fn ashfoxCloudSkyLight(skyDiffuse: vec3<f32>, ground: vec3<f32>, sunDirY: f32, sunDepth: f32, columnDepth: f32) -> vec3<f32> {
+  var rise: f32 = max(sunDirY, 0.0);
+  var u: f32 = sunDepth * rise;
+  var w: f32 = max(columnDepth, sunDepth) * rise;
+  return 0.5 * (skyDiffuse * ashfoxCloudDiffuse(u, w) + ground * (ashfoxCloudDiffuse(w, w) * ashfoxCloudDiffuse(w - u, w)));
 }
 
 // Evaluates hoisted closed-form exponential height-fog transmittance for upward cloud rays (dir.y > 0).

@@ -46,7 +46,7 @@ const ATMO_TUNING_DATA = {
   valleyMistExtinctionScale: 0.0005,
   emissiveGoldenHourGain: 0.25,
   emissiveDawnGain: 0.2,
-  defaultCloudCoverage: 0.32,
+  defaultCloudCoverage: 0.12,
   defaultCloudAltitude: 220,
   defaultCloudDensity: 1,
   defaultCloudContrast: 1,

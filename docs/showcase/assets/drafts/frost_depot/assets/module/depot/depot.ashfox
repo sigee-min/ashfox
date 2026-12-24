@@ -63,6 +63,6 @@ module depot {
 
   export look sky {
     preset = overcast_moody; sun_elevation = 22deg; sun_azimuth = 200deg;
-    clouds { altitude = 140; coverage = 0.55; }
+    clouds { altitude = 140; coverage = 0.37; }
   }
 }

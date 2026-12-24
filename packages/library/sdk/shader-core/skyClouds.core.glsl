@@ -11,6 +11,43 @@ float ashfoxCloudDualHg(float cosTheta, float gFwd, float gBack, float fwdWeight
   return mix(ashfoxCloudHg(cosTheta, gBack), ashfoxCloudHg(cosTheta, gFwd), clamp(fwdWeight, 0.0, 1.0));
 }
 
+// Phase function with isotropic = 1, c = cosine of view ray and sun.
+float ashfoxCloudPhase(float g, float c) {
+  float d = 1.0 + g * g - 2.0 * g * c;
+  return (1.0 - g * g) / (d * sqrt(d));
+}
+
+// The first three scattering orders toward the view. The first is the droplets' measured phase
+// function, by the fit of Jendersie and d'Eon 2023 (doi 10.1145/3587421.3595409) at their diameter.
+vec3 ashfoxCloudPhases(float c) {
+  const float diameter = 10.0;
+  float gHg = exp(-0.09905673 / (diameter - 1.67154));
+  float gD = exp(-2.20679 / (diameter + 3.91029) - 0.428934);
+  float alpha = exp(3.62489 - 8.29288 / (diameter + 5.52825));
+  float weight = exp(-0.599085 / (diameter - 0.641583) - 0.665888);
+  float broad = ashfoxCloudPhase(gD, c) * (1.0 + alpha * c * c) / (1.0 + alpha * (1.0 + 2.0 * gD * gD) / 3.0);
+  float g2 = ASHFOX_CLOUD_ASYMMETRY * ASHFOX_CLOUD_ASYMMETRY;
+  return vec3(mix(ashfoxCloudPhase(gHg, c), broad, weight), ashfoxCloudPhase(g2, c), ashfoxCloudPhase(g2 * ASHFOX_CLOUD_ASYMMETRY, c));
+}
+
+// The sun's light a cloud sample sends toward the view: the orders still beamed, and the rest as
+// diffuse light. sunDepth is the optical depth toward the sun, columnDepth that of the whole column.
+vec3 ashfoxCloudSunLight(vec3 sunRad, vec3 phases, float sunDepth, float columnDepth) {
+  float t = sunDepth;
+  float e = exp(-t);
+  float beamed = e * (phases.x + t * phases.y + 0.5 * t * t * phases.z);
+  float spread = 2.0 * max(ashfoxCloudDiffuse(t, max(columnDepth, t)) - e * (1.0 + t + 0.5 * t * t), 0.0);
+  return sunRad * (beamed + spread);
+}
+
+// The sky's and the ground's light on the same sample, over the vertical depth of its column.
+vec3 ashfoxCloudSkyLight(vec3 skyDiffuse, vec3 ground, float sunDirY, float sunDepth, float columnDepth) {
+  float rise = max(sunDirY, 0.0);
+  float u = sunDepth * rise;
+  float w = max(columnDepth, sunDepth) * rise;
+  return 0.5 * (skyDiffuse * ashfoxCloudDiffuse(u, w) + ground * (ashfoxCloudDiffuse(w, w) * ashfoxCloudDiffuse(w - u, w)));
+}
+
 // Evaluates hoisted closed-form exponential height-fog transmittance for upward cloud rays (dir.y > 0).
 float ashfoxCloudAerialTrans(float segT, float fogRho, float fogTCross, float fogKd, float fogInvKd, float fogExpH0) {
   if (fogRho <= 0.0) return 1.0;

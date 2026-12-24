@@ -11,7 +11,7 @@ import {
 import type { ResolvedWater } from '../../spec/worldManifest';
 import { DEPTH_SURFACE_NEUTRAL_DEFAULTS } from '../../spec/depthSurface';
 import { threeAdapter } from './adapter';
-import { CLOUD_VOLUME_CONFIG } from './cloudVolume';
+import { bakeCloudNoise, CLOUD_VOLUME_CONFIG, cloudNoiseTarget } from './cloudVolume';
 import ddaGlsl from '../adapters/v185/shaders/voxelDda.glsl';
 import {
   createEmptyRay3DTex,
@@ -49,6 +49,7 @@ function buildWaterCloudUniforms(atmo: AtmoTuningSpec) {
     uCloudWindSpeed: { value: CLOUD_VOLUME_CONFIG.baseWindSpeedMps },
     uCloudTime: { value: 0 },
     uCloudStorm: { value: 0 },
+    uAshfoxCloudNoise: { value: cloudNoiseTarget().texture },
     uCloudFieldTex: { value: null },
     uCloudFieldWindow: {
       value: new THREE.Vector4(0, 0, 1 / CLOUD_VOLUME_CONFIG.fieldSpanM, atmo.defaultCloudAltitude),
@@ -313,6 +314,7 @@ export function createAshfoxWaterMaterial(
       ...buildWaterOpticsUniforms(opts),
     },
   });
+  mat.onBeforeRender = bakeCloudNoise;
   const readyUniform = mat.uniforms.uAshfoxRayReady!;
   WATER_RAY_FALLBACKS.set(readyUniform, fb3d);
   const disposeFallback = (): void => {

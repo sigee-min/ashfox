@@ -123,7 +123,7 @@ void main() {
     if (sunVis > 0.001) {
       float cloudTrans = 1.0;
       if (hasClouds) {
-        cloudTrans = ashfoxSampleCloudTransmittanceField(
+        cloudTrans = ashfoxCloudFieldShadow(
           uAshfoxCloudFieldTex,
           uAshfoxCloudFieldWindow,
           uAshfoxCloudFieldReady,
@@ -133,10 +133,7 @@ void main() {
           uAshfoxCloudShadow.y,
           uAshfoxCloudShadow.z,
           uAshfoxCloudAdvect.w,
-          uAshfoxCloudWind.z,
-          uAshfoxCloudShadow.w,
-          uAshfoxCloudAdvect.xy,
-          uAshfoxCloudAdvect.z
+          uAshfoxCloudWind.z
         );
       }
       scatterAcc += viewTrans * sunVis * cloudTrans * stepWeight * nearDistFade;

@@ -18,7 +18,12 @@ import {
   withDepthBlitState,
   withRenderPassState,
 } from '../depthSurface/index';
-import { CLOUD_VOLUME_CONFIG, computeCloudFieldWindow } from '../cloudVolume';
+import {
+  bakeCloudNoise,
+  CLOUD_VOLUME_CONFIG,
+  cloudNoiseTarget,
+  computeCloudFieldWindow,
+} from '../cloudVolume';
 import cloudDensityGlsl from '../../adapters/v185/shaders/cloudDensity.glsl';
 import fullscreenVertGlsl from '../../adapters/v185/shaders/sunVisibility/fullscreen.vert.glsl';
 import sunVisibilityCoreGlsl from '../../adapters/v185/shaders/sunVisibility/sunVisibility.glsl';
@@ -542,6 +547,7 @@ export class SunVisibilityPass {
       vertexShader: fullscreenVertGlsl,
       fragmentShader: `${cloudDensityGlsl}\n${buildCloudFieldFragGlsl()}`,
       uniforms: {
+        uAshfoxCloudNoise: { value: cloudNoiseTarget().texture },
         uAshfoxCloudFieldWindow: this.uniforms.uAshfoxCloudFieldWindow,
         uAshfoxCloudShadow: this.uniforms.uAshfoxCloudShadow,
         uAshfoxCloudWind: this.uniforms.uAshfoxCloudWind,
@@ -549,6 +555,7 @@ export class SunVisibilityPass {
         uAshfoxSunVisDir: this.uniforms.uAshfoxSunVisDir,
       },
     });
+    this.cloudFieldMat.onBeforeRender = bakeCloudNoise;
     const quad = new THREE.Mesh(this.quadGeo, this.cloudFieldMat);
     quad.frustumCulled = false;
     this.cloudFieldScene = new THREE.Scene();

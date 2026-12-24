@@ -327,7 +327,7 @@ vec4 ashfoxTestWaveSurface() {
         step({ sunDir: new THREE.Vector3(0.3, 0.85, -0.4).normalize(), sunColor: new THREE.Color(2.4, 2.2, 1.9), skyColor: new THREE.Color(0.05, 0.22, 0.62), horizonColor: new THREE.Color(0.62, 0.78, 0.94), cloudCoverage: 0, cloudDensity: 1, cloudContrast: 1, rainIntensity: 0, wetness: 0, daylight: 1, envMap: null, aerial: clearAer });
         step({ cloudCoverage: 0.9, cloudDensity: 0 });
         const cu = [cwM.material.uniforms.uCloudCoverage.value, cwM.material.uniforms.uCloudDensity.value, cwM.material.uniforms.uCloudContrast.value];
-        step({ cloudDensity: 1 });
+        step({ cloudCoverage: 1, cloudDensity: 1 });
         step({ cloudCoverage: 0.6, cloudContrast: 0 });
         step({ cloudContrast: 3 });
         step({ cloudCoverage: 0.9, cloudDensity: 0, cloudContrast: 1, aerial: ashAer });

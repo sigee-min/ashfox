@@ -36,6 +36,7 @@ export type ShaderCoreModule =
   | 'post'
   | 'filmGrade'
   | 'cloudDensity'
+  | 'cloudField'
   | 'skyPhysical'
   | 'skyClouds';
 
@@ -61,6 +62,7 @@ const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[
   post: [],
   filmGrade: [],
   cloudDensity: [],
+  cloudField: [],
   skyPhysical: [],
   skyClouds: ['skyPhysical'],
 };
@@ -158,6 +160,8 @@ const WGSL_TYPES: Readonly<Record<string, string>> = {
   vec4: 'vec4<f32>',
   mat3: 'mat3x3<f32>',
   mat4: 'mat4x4<f32>',
+  ivec3: 'vec3<i32>',
+  uvec3: 'vec3<u32>',
 };
 
 const mapWgslType = (t: string): string => WGSL_TYPES[t] ?? t;
@@ -169,6 +173,8 @@ const lowerWgslExpr = (code: string): string =>
     .replace(/\bvec2\b/g, 'vec2<f32>')
     .replace(/\bvec3\b/g, 'vec3<f32>')
     .replace(/\bvec4\b/g, 'vec4<f32>')
+    .replace(/\bivec3\b/g, 'vec3<i32>')
+    .replace(/\buvec3\b/g, 'vec3<u32>')
     .replace(/\bfloat\s*\(/g, 'f32(')
     .replace(/\bint\s*\(/g, 'i32(')
     .replace(/\buint\s*\(/g, 'u32(');
@@ -206,7 +212,7 @@ const lowerWgslBodyLine = (line: string, depth: number): string => {
   }
   // const declaration at global or function scope
   const constM = c.match(
-    /^const\s+(float|int|uint|bool|vec2|vec3|vec4|mat3|mat4)\s+(\w+)\s*=\s*(.+)$/,
+    /^const\s+(float|int|uint|bool|vec2|vec3|vec4|ivec3|uvec3|mat3|mat4)\s+(\w+)\s*=\s*(.+)$/,
   );
   if (constM) {
     const [, ty, name, rest] = constM;
@@ -214,7 +220,9 @@ const lowerWgslBodyLine = (line: string, depth: number): string => {
     return `${indent}${kw} ${name}: ${mapWgslType(ty!)} = ${lowerWgslExpr(rest!)}${tail}`;
   }
   // local variable declaration
-  const varM = c.match(/^(float|int|uint|bool|vec2|vec3|vec4|mat3|mat4)\s+(\w+)\s*=\s*(.+)$/);
+  const varM = c.match(
+    /^(float|int|uint|bool|vec2|vec3|vec4|ivec3|uvec3|mat3|mat4)\s+(\w+)\s*=\s*(.+)$/,
+  );
   if (varM) {
     const [, ty, name, rest] = varM;
     return `${indent}var ${name}: ${mapWgslType(ty!)} = ${lowerWgslExpr(rest!)}${tail}`;
@@ -290,7 +298,7 @@ const translateWgsl = (source: string): string => {
     }
     if (depth === 0) {
       const fnSingle = line.match(
-        /^(\s*)(float|int|uint|bool|vec2|vec3|vec4|mat3|mat4)\s+(\w+)\s*\((.*)\)\s*\{\s*$/,
+        /^(\s*)(float|int|uint|bool|vec2|vec3|vec4|ivec3|uvec3|mat3|mat4)\s+(\w+)\s*\((.*)\)\s*\{\s*$/,
       );
       if (fnSingle) {
         const [, indent, ret, name, params] = fnSingle;
@@ -299,7 +307,7 @@ const translateWgsl = (source: string): string => {
         continue;
       }
       const fnOpen = line.match(
-        /^(\s*)(float|int|uint|bool|vec2|vec3|vec4|mat3|mat4)\s+(\w+)\s*\(\s*$/,
+        /^(\s*)(float|int|uint|bool|vec2|vec3|vec4|ivec3|uvec3|mat3|mat4)\s+(\w+)\s*\(\s*$/,
       );
       if (fnOpen) {
         const [, indent, ret, name] = fnOpen;

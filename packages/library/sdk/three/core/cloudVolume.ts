@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { LookQualityTier } from '../../spec/look';
+import cloudFieldFragGlsl from '../adapters/v185/shaders/cloudField.frag.glsl';
+import { withRenderState } from './adapter';
 
 interface CloudStepBudget {
   readonly viewSteps: number;
@@ -7,6 +9,7 @@ interface CloudStepBudget {
 }
 
 export interface CloudVolumeUniforms {
+  readonly uAshfoxCloudNoise: { value: THREE.Data3DTexture };
   readonly uCloudCamPos: { value: THREE.Vector3 };
   readonly uCloudWindDir: { value: THREE.Vector2 };
   readonly uCloudWindSpeed: { value: number };
@@ -24,6 +27,64 @@ export const CLOUD_VOLUME_CONFIG = Object.freeze({
   fieldSpanM: 512,
   fieldLightSteps: 4,
 });
+
+/** Texels along each side of the cloud noise texture, the same in both engines. */
+const CLOUD_NOISE_SIDE = 128;
+
+// One texture for every world. Each renderer bakes its copy from the kernel (shader-core/cloudField)
+// before it first samples it, and again after a lost context or a dispose released that copy: the
+// mark is kept in the renderer's record of the texture, which goes with the copy.
+let cloudNoise: THREE.WebGL3DRenderTarget | null = null;
+
+export function cloudNoiseTarget(): THREE.WebGL3DRenderTarget {
+  if (cloudNoise) return cloudNoise;
+  const side = CLOUD_NOISE_SIDE;
+  cloudNoise = new THREE.WebGL3DRenderTarget(side, side, side, {
+    format: THREE.RGFormat,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    wrapS: THREE.RepeatWrapping,
+    wrapT: THREE.RepeatWrapping,
+    depthBuffer: false,
+  });
+  cloudNoise.texture.wrapR = THREE.RepeatWrapping;
+  cloudNoise.texture.name = 'ashfoxCloudNoise';
+  return cloudNoise;
+}
+
+/** The `onBeforeRender` of every material that samples the cloud noise. */
+export function bakeCloudNoise(renderer: THREE.WebGLRenderer): void {
+  const target = cloudNoiseTarget();
+  const record = renderer.properties.get(target.texture) as { ashfoxBaked?: boolean };
+  if (record.ashfoxBaked || renderer.getContext().isContextLost()) return;
+  const slice = { value: 0 };
+  const material = new THREE.ShaderMaterial({
+    name: 'ashfox_cloud_noise',
+    blending: THREE.NoBlending,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: cloudFieldFragGlsl,
+    uniforms: { uSlice: slice, uSide: { value: CLOUD_NOISE_SIDE } },
+  });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+  quad.frustumCulled = false;
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  withRenderState(renderer, () => {
+    const autoReset = renderer.info.autoReset;
+    renderer.info.autoReset = false;
+    renderer.autoClear = false;
+    for (slice.value = 0; slice.value < CLOUD_NOISE_SIDE; slice.value += 1) {
+      renderer.setRenderTarget(target, slice.value);
+      renderer.render(quad, camera);
+    }
+    renderer.info.autoReset = autoReset;
+  });
+  record.ashfoxBaked = true;
+  quad.geometry.dispose();
+  material.dispose();
+}
 
 /** Writes texel-snapped world-space cloud-base window `(centerX, centerZ, invSpan, baseAlt)`. */
 export function computeCloudFieldWindow(
@@ -58,6 +119,7 @@ export function createCloudVolumeUniforms(tier: LookQualityTier): CloudVolumeUni
   const budget = CLOUD_TIER_BUDGETS[tier];
   const invLen = 1 / Math.hypot(CLOUD_VOLUME_CONFIG.baseWindDirX, CLOUD_VOLUME_CONFIG.baseWindDirZ);
   return {
+    uAshfoxCloudNoise: { value: cloudNoiseTarget().texture },
     uCloudCamPos: { value: new THREE.Vector3(0, 0, 0) },
     uCloudWindDir: {
       value: new THREE.Vector2(

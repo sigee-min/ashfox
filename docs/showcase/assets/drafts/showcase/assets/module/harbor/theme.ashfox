@@ -25,7 +25,7 @@ module harbor {
 
   export look sky {
     preset = sunlit_voxel; sun_elevation = 24deg; sun_azimuth = 236deg;
-    clouds { altitude = 178; coverage = 0.36; }
+    clouds { altitude = 178; coverage = 0.15; }
     valley_mist { altitude = 11; density = 0.09; }
   }
 }

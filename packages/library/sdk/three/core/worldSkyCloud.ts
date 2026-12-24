@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { threeAdapter, withRenderState } from './adapter';
+import { bakeCloudNoise, cloudNoiseTarget } from './cloudVolume';
 
 /** The sky's clouds are marched once per block of this many pixels on a side. */
 const SKY_CLOUD_BLOCK = 4;
 
 export const createSkyMaterial = (
   uniforms: THREE.ShaderMaterial['uniforms'],
-): THREE.ShaderMaterial =>
-  new THREE.ShaderMaterial({
+): THREE.ShaderMaterial => {
+  const material = new THREE.ShaderMaterial({
     name: 'world_sky',
     side: THREE.BackSide,
     depthTest: true,
@@ -18,6 +19,9 @@ export const createSkyMaterial = (
     vertexShader: threeAdapter().shaders.worldSkyVert,
     fragmentShader: threeAdapter().shaders.worldSkyFrag,
   });
+  material.onBeforeRender = bakeCloudNoise;
+  return material;
+};
 
 /** The sky dome: the sky material with its clouds read from the pass at a quarter of the size. */
 export const createSkyDomeMaterial = (
@@ -74,8 +78,8 @@ void main() {
   gl_FragColor = vec4(border || max(span.r, max(span.g, span.b)) > 8.0 / 255.0 ? 1.0 : 0.0);
 }`;
 
-export const createRayMaterial = (sky: THREE.ShaderMaterial['uniforms']): THREE.ShaderMaterial =>
-  new THREE.ShaderMaterial({
+export const createRayMaterial = (sky: THREE.ShaderMaterial['uniforms']): THREE.ShaderMaterial => {
+  const material = new THREE.ShaderMaterial({
     name: 'world_sky_cloud',
     glslVersion: THREE.GLSL3,
     defines: { ASHFOX_CLOUD_PASS: '' },
@@ -93,6 +97,9 @@ export const createRayMaterial = (sky: THREE.ShaderMaterial['uniforms']): THREE.
     vertexShader: SKY_CLOUD_VERT,
     fragmentShader: threeAdapter().shaders.worldSkyFrag,
   });
+  material.onBeforeRender = bakeCloudNoise;
+  return material;
+};
 
 export const createBlockMaterial = (): THREE.ShaderMaterial =>
   new THREE.ShaderMaterial({
@@ -224,6 +231,7 @@ export function createSkyDome(
       material.dispose();
       envMaterial.dispose();
       clouds.dispose();
+      cloudNoiseTarget().dispose();
     },
   };
 }

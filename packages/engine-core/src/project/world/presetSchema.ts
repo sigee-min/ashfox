@@ -56,7 +56,7 @@ export const presetSchemas = {
     fog_density = 0.0012;
     fog_height_falloff = 0.01;
     cloud_altitude = 220;
-    cloud_coverage = 0.32;
+    cloud_coverage = 0.12;
     exposure_ev = 0;
     grade_saturation = 1;
     grade_shadow_fade = 0;
@@ -90,7 +90,7 @@ export const presetSchemas = {
       fog_density: req(num(0, undefined, 'ratio'), 'Fog density.'),
       fog_height_falloff: req(num(0, undefined, 'ratio'), 'Fog height falloff.'),
       cloud_altitude: req(num(0, undefined, 'none', true), 'Cloud altitude.'),
-      cloud_coverage: req(num(0, 1, 'ratio'), 'Cloud coverage.'),
+      cloud_coverage: req(num(0, 1, 'ratio'), 'Share of the sky that holds cloud.'),
       cloud_density: def(num(0, undefined, 'ratio'), 1, 'Cloud optical density.'),
       cloud_contrast: def(num(0, undefined, 'ratio'), 1, 'Cloud luminance contrast.'),
       weather_rain: def(num(0, 1, 'ratio'), 0, 'Initial precipitation intensity.'),

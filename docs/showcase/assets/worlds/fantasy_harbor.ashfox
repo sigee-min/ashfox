@@ -31,7 +31,7 @@ world fantasy_harbor {
   }
   look {
     preset = sunlit_voxel; sun_elevation = 12deg; sun_azimuth = 42deg;
-    clouds { altitude = 178; coverage = 0.36; }
+    clouds { altitude = 178; coverage = 0.15; }
     valley_mist { altitude = 11; density = 0.09; }
   }
   preview harbor_panorama {
