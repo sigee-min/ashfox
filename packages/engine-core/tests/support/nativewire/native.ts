@@ -190,7 +190,13 @@ const checkBevyRealExport = (cargo: string | undefined): void => {
       wsDir,
       cargoEnv,
     );
-    assert.match(out, /Loaded world 'beacon_cove'/);
+    // The example stops at the first tiles it shows: all the roots of the index, at once.
+    const index = fs
+      .readdirSync(packDir, { recursive: true, encoding: 'utf8' })
+      .find((rel) => path.basename(rel) === 'index.jsonl')!;
+    const [head] = fs.readFileSync(path.join(packDir, index), 'utf8').split('\n');
+    const { roots } = JSON.parse(head!) as { roots: readonly unknown[] };
+    assert.match(out, new RegExp(`^Loaded ${roots.length} tiles$`, 'm'));
     assert.match(out, /Headless server completed cleanly/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
