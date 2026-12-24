@@ -132,7 +132,6 @@ class ObservationWorld {
   private readonly originalMeta: Readonly<Record<string, unknown>>;
   private activeState?: AshfoxWorldStateMeta;
   private attached = false;
-  private lastShadowView?: string;
 
   constructor(
     readonly manifestUrl: string,
@@ -180,12 +179,11 @@ class ObservationWorld {
       atmosphere: atmosphereFromLook(look),
       worldState: this.activeState,
     };
-    this.lastShadowView = undefined;
     if (this.attached) this.handle.atmosphere?.resetStage();
     return true;
   }
 
-  private applyStageAndWeather(payload: WorldObservationPayload, lookChanged: boolean): string {
+  private applyStageAndWeather(payload: WorldObservationPayload, lookChanged: boolean): void {
     const targetStage = payload.stage ?? this.activeState?.defaultStage ?? '';
     if (targetStage) {
       const stage = this.handle.setTimeStage(targetStage);
@@ -198,7 +196,6 @@ class ObservationWorld {
       rainIntensity: look.rain,
       puddleCoverage: puddleTargetFor(look.wetness),
     });
-    return targetStage;
   }
 
   async render(
@@ -217,7 +214,7 @@ class ObservationWorld {
       this.handle.attachAtmosphere(renderer, camera);
       this.attached = true;
     }
-    const stageName = this.applyStageAndWeather(payload, lookChanged);
+    this.applyStageAndWeather(payload, lookChanged);
     // A still holds the whole view or nothing: a tile that failed would leave a hole in it.
     const { failed, lastError } = await this.handle.streamAround(camera);
     if (failed > 0) throw new Error(`World view did not load: ${lastError}`);
@@ -232,12 +229,6 @@ class ObservationWorld {
     try {
       onPrepared?.({ worldRoot: this.handle.root, lifeGroup, weatherGroup, world: this.handle });
       if (first || onPrepared) pinWorldPrecision(this.handle.root);
-      const shadowView = JSON.stringify([
-        camera.matrixWorld.elements,
-        camera.projectionMatrix.elements,
-        stageName,
-      ]);
-      const viewChanged = shadowView !== this.lastShadowView;
       const wet = this.handle.getWetness();
       const waterEnv = this.handle.atmosphere?.getWaterEnv();
       const sky = payload.resolvedLook.sky;
@@ -269,11 +260,11 @@ class ObservationWorld {
         envStorm: waterEnv?.cloudStorm ?? 0,
         envCloudCover: waterEnv?.cloudCoverage ?? 0,
         envDaylight: waterEnv?.daylight ?? 1,
-        cameraCut: viewChanged,
+        // A still stands alone: no history of the one before goes into it, whatever its camera.
+        cameraCut: true,
         producers: this.handle.producers,
         ...hooks?.post,
       });
-      this.lastShadowView = shadowView;
     } finally {
       lifeGroup.visible = prevLifeVis;
       if (weatherGroup && prevWeatherVis !== undefined) weatherGroup.visible = prevWeatherVis;
