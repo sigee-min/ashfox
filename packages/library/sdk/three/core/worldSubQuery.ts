@@ -104,16 +104,14 @@ function readChunkSubCell(
   return sub.byCell.get(cellIndex(chunk, manifest, wx, wz, sub.subRes));
 }
 
-function pickLocalSubSpan(
-  chunk: AshfoxWorldChunkHandle | undefined,
-  manifest: AshfoxWorldManifest,
-  wx: number,
-  wz: number,
-  refY: number,
+/** The basement floor that answers for `refY`, if one fits it better than the surface. */
+export function pickAshfoxSubSpan(
+  records: readonly AshfoxSubSpanRecord[] | undefined,
   surfaceY: number | undefined,
+  refY: number,
   requireWalkable: boolean,
 ): AshfoxSubSpanRecord | undefined {
-  const sub = pickBestSubSpan(readChunkSubCell(chunk, manifest, wx, wz), refY, requireWalkable);
+  const sub = pickBestSubSpan(records, refY, requireWalkable);
   if (!sub) return undefined;
   const insideSub = refY >= sub.floorY - 0.8 && refY <= sub.ceilingY - 0.3;
   const closerSub =
@@ -131,7 +129,12 @@ export function sampleSubVerticalSpanAt(
   requireWalkable = false,
 ): AshfoxWorldVerticalSpan | undefined {
   const surfaceY = sampleChunkSurfaceHeight(chunk, manifest, wx, wz);
-  const sub = pickLocalSubSpan(chunk, manifest, wx, wz, refY, surfaceY, requireWalkable);
+  const sub = pickAshfoxSubSpan(
+    readChunkSubCell(chunk, manifest, wx, wz),
+    surfaceY,
+    refY,
+    requireWalkable,
+  );
   if (sub) {
     return {
       floorY: sub.floorY,
@@ -166,13 +169,10 @@ export function queryChunkWalkableAt(
 ): boolean | undefined {
   if (!chunk) return undefined;
   if (refY !== undefined) {
-    const sub = pickLocalSubSpan(
-      chunk,
-      manifest,
-      wx,
-      wz,
-      refY,
+    const sub = pickAshfoxSubSpan(
+      readChunkSubCell(chunk, manifest, wx, wz),
       sampleChunkSurfaceHeight(chunk, manifest, wx, wz),
+      refY,
       false,
     );
     if (sub) return sub.walkable;
@@ -192,7 +192,7 @@ export function computeSubterraneanCameraFactor(
   z: number,
 ): number {
   const surfaceY = sampleChunkSurfaceHeight(chunk, manifest, x, z);
-  const span = pickLocalSubSpan(chunk, manifest, x, z, y, surfaceY, false);
+  const span = pickAshfoxSubSpan(readChunkSubCell(chunk, manifest, x, z), surfaceY, y, false);
   if (!span || y > span.ceilingY + 0.5) return 0;
   return Math.max(0, Math.min(1, 1 - span.skyAccess));
 }

@@ -186,13 +186,21 @@ export interface AshfoxWorldWaterEnv {
   readonly rippleRate?: number;
 }
 
+/** Per column the height of the nearest water and how near it is, as the wet ground shader reads it. */
+export interface AshfoxShoreMap {
+  texture: THREE.DataTexture;
+  readonly bounds: THREE.Vector4;
+  readonly range: THREE.Vector4;
+}
+
 export interface AshfoxWorldAtmosphere {
   attach(root: THREE.Object3D, camera?: THREE.Camera): void;
   prepareRoot(root: THREE.Object3D, meshes?: readonly THREE.Mesh[]): void;
   releaseRoot(root: THREE.Object3D): void;
   detach(): void;
   setEnabled(next: boolean): boolean;
-  update(camera?: THREE.Camera, delta?: number): void;
+  /** True when a stage set earlier took effect in this update. */
+  update(camera?: THREE.Camera, delta?: number): boolean;
   /** Position lighting for an independent still rather than a temporally smoothed frame. */
   updateStill(camera: THREE.Camera): void;
   setStage(
@@ -207,6 +215,8 @@ export interface AshfoxWorldAtmosphere {
   setWetness(partial: Partial<AshfoxWetnessState>): AshfoxWetnessState;
   getWetness(): AshfoxWetnessState;
   setShoreGrid(grid: AshfoxWaterElevationGrid | null): void;
+  /** The shore map a regional world keeps itself. */
+  setShoreMap(map: AshfoxShoreMap): void;
   syncWetness(): void;
   getWetnessUniforms(): AshfoxWetnessUniforms;
   getWaterEnv(): AshfoxWorldWaterEnv;

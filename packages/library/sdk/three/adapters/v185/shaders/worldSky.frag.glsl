@@ -20,20 +20,55 @@ uniform float uAerialHeightFalloff;
 uniform float uAerialRefY;
 uniform float uAshfoxUnderwater;
 uniform vec3 uAshfoxUnderwaterTint;
-uniform vec3 uSkyDiffuse;
 uniform vec3 uCloudSunLo;
 uniform vec3 uCloudSunMid;
 uniform vec3 uCloudSunHi;
 uniform vec3 uCloudSunVis;
+#ifdef ASHFOX_CLOUD_PASS
+varying vec3 vNear;
+varying vec3 vFar;
+uniform float uCloudRadius;
+layout(location = 0) out highp vec4 ashfoxCloudOut;
+layout(location = 1) out highp vec4 ashfoxCodeOut;
+#include <tonemapping_pars_fragment>
+#else
 varying vec3 vDir;
+#endif
+#ifdef ASHFOX_CLOUD_BLOCKS
+uniform sampler2D uCloudLow;
+uniform sampler2D uCloudMask;
+uniform vec2 uCloudOrigin;
+
+// The quarter-size clouds at a pixel, by Catmull-Rom over the block centres in nine bilinear reads.
+vec4 ashfoxCloudUpsample(vec2 pixel) {
+  vec2 size = vec2(textureSize(uCloudLow, 0));
+  vec2 pos = pixel / 4.0;
+  vec2 base = floor(pos - 0.5) + 0.5;
+  vec2 f = pos - base;
+  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+  vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+  vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+  vec2 w3 = f * f * (-0.5 + 0.5 * f);
+  vec2 w12 = w1 + w2;
+  vec2 a = (base - 1.0) / size;
+  vec2 b = (base + w2 / w12) / size;
+  vec2 c = (base + 2.0) / size;
+  vec4 sum = texture2D(uCloudLow, vec2(a.x, a.y)) * (w0.x * w0.y) + texture2D(uCloudLow, vec2(b.x, a.y)) * (w12.x * w0.y)
+    + texture2D(uCloudLow, vec2(c.x, a.y)) * (w3.x * w0.y) + texture2D(uCloudLow, vec2(a.x, b.y)) * (w0.x * w12.y)
+    + texture2D(uCloudLow, vec2(b.x, b.y)) * (w12.x * w12.y) + texture2D(uCloudLow, vec2(c.x, b.y)) * (w3.x * w12.y)
+    + texture2D(uCloudLow, vec2(a.x, c.y)) * (w0.x * w3.y) + texture2D(uCloudLow, vec2(b.x, c.y)) * (w12.x * w3.y)
+    + texture2D(uCloudLow, vec2(c.x, c.y)) * (w3.x * w3.y);
+  return vec4(max(sum.rgb, vec3(0.0)), clamp(sum.a, 0.0, 1.0));
+}
+#endif
 
 uniform sampler2D uSkyLut;
 // The sky table: elevation along x, even in the square root of the view cosine; along y the three
-// sky terms and what the sun disc takes from the sun path.
+// sky terms, what the sun disc takes from the sun path, and what a stage reads once.
 vec4 ashfoxSkyTable(float dirY, float column) {
   float rows = float(textureSize(uSkyLut, 0).x);
   float s = sqrt(clamp((dirY - 0.001) / 0.999, 0.0, 1.0));
-  return texture2D(uSkyLut, vec2((s * (rows - 1.0) + 0.5) / rows, (column + 0.5) / 4.0));
+  return texture2D(uSkyLut, vec2((s * (rows - 1.0) + 0.5) / rows, (column + 0.5) / float(textureSize(uSkyLut, 0).y)));
 }
 
 // @ashfox:generated-start noise
@@ -782,6 +817,11 @@ vec4 ashfoxEvalCloudLayers(
 // @ashfox:generated-end skyClouds
 
 void main() {
+#ifdef ASHFOX_CLOUD_PASS
+  vec3 along = normalize(vFar - vNear);
+  float back = dot(vNear, along);
+  vec3 vDir = vNear + along * (sqrt(max(back * back - dot(vNear, vNear) + uCloudRadius * uCloudRadius, 0.0)) - back);
+#endif
   vec3 dir = normalize(vDir);
   float h = dir.y;
   float storm = clamp(uRainHaze, 0.0, 1.0);
@@ -804,8 +844,16 @@ void main() {
   }
   vec3 sunDisc = ashfoxEvalSunDisc(dir, uSunDir, effSunColor, ashfoxSkyTable(h, 3.0));
   vec4 cloud = vec4(0.0);
+#ifdef ASHFOX_CLOUD_BLOCKS
+  // March only the blocks the pass chose; elsewhere its quarter-size clouds stand for the pixel.
+  vec2 pixel = gl_FragCoord.xy - uCloudOrigin;
+  bool marched = texelFetch(uCloudMask, ivec2(pixel) / 4, 0).r > 0.5;
+  if (!marched && traceClouds) cloud = ashfoxCloudUpsample(pixel);
+  if (marched && traceClouds) {
+#else
   if (traceClouds) {
-    vec3 skyDiff = uSkyDiffuse;
+#endif
+    vec3 skyDiff = texelFetch(uSkyLut, ivec2(4, 4), 0).rgb;
     vec2 wDir = length(uCloudWindDir) > 0.001 ? normalize(uCloudWindDir) : vec2(0.9207, 0.3902);
     cloud = ashfoxEvalCloudTransportSlab(
       uCloudSteps,
@@ -834,6 +882,12 @@ void main() {
     );
   }
 
+#ifdef ASHFOX_CLOUD_PASS
+  // The clouds, and the display codes of the sky with them, by which the blocks are chosen.
+  vec3 shown = AgXToneMapping((scatter + sunDisc) * (1.0 - cloud.a) + cloud.rgb);
+  ashfoxCloudOut = cloud;
+  ashfoxCodeOut = vec4(sRGBTransferOETF(vec4(shown, 1.0)).rgb, 1.0);
+#else
   float nightHor = mix(0.0006, 0.0018, storm);
   vec3 col = mix(scatter, mix(effHaze * mix(nightHor, 1.0, dayHaze), effGround, 0.45), 1.0 - smoothstep(-0.04, 0.0, h));
   col = col * (1.0 - cloud.a) + cloud.rgb;
@@ -855,4 +909,5 @@ void main() {
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
+#endif
 }

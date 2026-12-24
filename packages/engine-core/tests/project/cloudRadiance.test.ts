@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { SKY_SAMPLES, solarHorizonVisibility } from '../../../library/sdk/three/core/worldAtmoMath';
+import { SKY_SAMPLES } from '../../../library/sdk/three/core/worldAtmo';
+import { solarHorizonVisibility } from '../../../library/sdk/three/core/worldAtmoMath';
 import { WORLD_SKY_FRAGMENT_GLSL } from '../../src/exports/worldSdk';
 import { gf, probeSwitch, runBrowserModule, runWebgl2Probes } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
@@ -88,6 +89,7 @@ const run = async (): Promise<void> => {
   const p = await runBrowserModule<{
     readonly maxDiff: number;
     readonly glErr: number;
+    readonly blocks: number;
   }>(`
     import * as THREE from 'three';
     import { createAshfoxWorldAtmosphere } from './packages/library/sdk/three/adapters/v185';
@@ -103,7 +105,7 @@ const run = async (): Promise<void> => {
       a.attach(rt, cam); a.setEnabled(true); a.updateStill(cam);
       const u = ((s.getObjectByName('ashfoxWorldSky') as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
       const grab = () => { r.render(s, cam); const px = new Uint8Array(4096); gl.readPixels(0, 0, 32, 32, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
-      const pL = grab(), m = (s.getObjectByName('ashfoxWorldSky') as THREE.Mesh).material as THREE.ShaderMaterial;
+      const pL = grab(), m = (s.getObjectByName('ashfoxWorldSky') as THREE.Mesh).material as THREE.ShaderMaterial, full = m.fragmentShader;
       m.fragmentShader = m.fragmentShader
         .replace(/mat3 terms = mat3[^;]+;/, 'mat3 terms = ashfoxSkyTerms(h, uSunDir.y, uSunColor, uZenith, uHorizon, uMieHalo, ${SKY_SAMPLES.view}, ${SKY_SAMPLES.sun});')
         .replace('ashfoxSkyTable(h, 3.0)', 'ashfoxSunDiscTerms(uSunDir, uMieHalo, ${SKY_SAMPLES.sun})')
@@ -112,11 +114,19 @@ const run = async (): Promise<void> => {
       const pA = grab();
       let maxDiff = 0;
       for (let i = 0; i < pL.length; i += 4) for (let c = 0; c < 3; c++) maxDiff = Math.max(maxDiff, Math.abs(pL[i + c]! - pA[i + c]!));
+      // The dome composites a quarter-size pass; against the same sky marched per pixel.
+      r.setSize(128, 128, false); m.fragmentShader = full; m.needsUpdate = true;
+      const each = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: m.uniforms, vertexShader: m.vertexShader, fragmentShader: full });
+      const dome = s.getObjectByName('ashfoxWorldSky') as THREE.Mesh, big = () => { r.render(s, cam); const px = new Uint8Array(65536); gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
+      const quarter = big(); dome.material = each; const marched = big(); dome.material = m; each.dispose();
+      const off = Array.from({ length: 16384 }, (_, i) => Math.max(...[0, 1, 2].map((c) => Math.abs(quarter[i * 4 + c]! - marched[i * 4 + c]!)))).sort((x, y) => x - y);
       const glErr = gl.getError(); a.dispose(); r.dispose(); r.forceContextLoss();
-      return { maxDiff, glErr };
+      return { maxDiff, glErr, blocks: off[16220]! };
     }
   `);
   assert.ok(p.glErr === 0 && p.maxDiff <= 1, `table/per-pixel ${p.maxDiff} err=${p.glErr}`);
+  // 99 of 100 pixels: the choice of blocks reads as the per-pixel march (13 codes off without it).
+  assert.ok(p.blocks <= 2, `quarter pass against per pixel: ${p.blocks} codes`);
   console.log(`cloudRadiance: ok (lutAnaDiff=${p.maxDiff}, nStormLuma=${lum(nS!).toFixed(4)})`);
 };
 

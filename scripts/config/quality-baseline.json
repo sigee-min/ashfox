@@ -457,9 +457,6 @@
     "packages/library/sdk/spec/worldManifest.ts::assertWorldManifest": {
       "cognitive": 83
     },
-    "packages/library/sdk/three/adapters/v185/pointShadowFace.ts::createPointShadowRenderer": {
-      "cognitive": 43
-    },
     "packages/library/sdk/three/core/actor.ts::createActorInstance": {
       "lines": 484,
       "cognitive": 195
@@ -487,8 +484,8 @@
       "cognitive": 32
     },
     "packages/library/sdk/three/core/temporalCamera/frameBindings.ts::createPhase2FrameController": {
-      "lines": 250,
-      "cognitive": 83
+      "lines": 247,
+      "cognitive": 70
     },
     "packages/library/sdk/three/core/vfx.ts::createVfxService": {
       "cognitive": 64
@@ -507,7 +504,7 @@
       "cognitive": 29
     },
     "packages/library/sdk/three/core/worldAtmo.ts::createAshfoxWorldAtmosphere": {
-      "lines": 633,
+      "lines": 627,
       "cognitive": 170
     },
     "packages/library/sdk/three/core/worldAtmoMaterials.ts::bindAerialWorldMaterial": {
@@ -535,8 +532,8 @@
       "cognitive": 51
     },
     "packages/library/sdk/three/core/worldLights.ts::createWorldLighting": {
-      "lines": 256,
-      "cognitive": 153
+      "lines": 255,
+      "cognitive": 143
     },
     "packages/library/sdk/three/core/worldParticles.ts::createWorldParticlesController": {
       "lines": 342,

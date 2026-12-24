@@ -207,7 +207,11 @@ function prepareFixtures(
   return batch;
 }
 
-export function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
+/** `keys` carries the slot key of each light over to the next index of a world that changes. */
+export function binWorldLights(
+  state: AshfoxWorldStateMeta | undefined,
+  keys = new Map<string, number>(),
+) {
   const bins = new Map<number, Map<number, RankedLight[]>>();
   let binCount = 0;
   let insertedCount = 0;
@@ -227,7 +231,7 @@ export function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
     const bx = Math.floor(x / LIGHT_BIN_METRES);
     const bz = Math.floor(z / LIGHT_BIN_METRES);
     const candidate: RankedLight = {
-      key: insertedCount,
+      key: keys.get(data.id) ?? keys.size,
       source: {
         data,
         outdoor,
@@ -252,6 +256,7 @@ export function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
       binCount += 1;
     }
     bin.push(candidate);
+    keys.set(data.id, candidate.key);
     insertedCount += 1;
     if ((data.shadow ?? WORLD_POINT_LIGHT.shadow) === true) shadowEligibleCount += 1;
   };

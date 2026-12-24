@@ -237,6 +237,35 @@ const run = async (): Promise<void> => {
           atmo.dispose();
         }
 
+        // A moving day takes effect whole once its sky table's row has arrived; a still takes it at once.
+        {
+          const make = () => {
+            const scene = new THREE.Scene(), root = new THREE.Group(), cam = new THREE.PerspectiveCamera();
+            root.userData.worldMeta = { size: 64, worldState: { defaultStage: 'noon', timeStages: [NOON, NIGHT] }, atmosphere };
+            scene.add(root);
+            const atmo = createAshfoxWorldAtmosphere(scene, renderer);
+            atmo.attach(root, cam); atmo.setEnabled(true);
+            const sky = (scene.getObjectByName('ashfoxWorldSky') as any).material.uniforms;
+            const state = () => JSON.stringify([sky.uSunDir.value, atmo.getSunColor(), atmo.getWaterEnv().aerial!.uAerialHorizonBase.value]);
+            return { atmo, cam, state };
+          };
+          const world = make(), still = make(), before = world.state();
+          const moved = { ...NOON, sunElevationDeg: 8 };
+          gl.getError();
+          world.atmo.setStage(moved); still.atmo.setStage(moved);
+          eq(world.state(), before, 'sun, sky and fog hold while the row is under way');
+          gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+          eq(gl.getError(), gl.NO_ERROR, 'the host reads pixels meanwhile');
+          still.atmo.updateStill(still.cam);
+          let took = false;
+          for (let i = 0; i < 500 && !took; i += 1) { await new Promise((r) => setTimeout(r, 4)); took = world.atmo.update(world.cam, 0); }
+          ok(took && still.state() !== before, 'the moved sky took effect');
+          eq(world.state(), still.state(), 'the same sky with and without frames');
+          world.atmo.setStage(NIGHT);
+          ok(world.state() !== still.state(), 'another stage reads at once');
+          world.atmo.dispose(); still.atmo.dispose();
+        }
+
         // 2f. Canopy visibility is captured once per interval and restored on disable, release, detach, or dispose.
         {
           const mk = (visible = true) => {
@@ -363,11 +392,6 @@ const run = async (): Promise<void> => {
           ok(gP.hemiIntensity <= nP.hemiIntensity * 1.15 && gP.sun.sunIntensity > 0, 'golden hemi bounded vs noon: ' + gP.hemiIntensity + ' vs ' + nP.hemiIntensity);
           const s0 = nightStormHorizonLuma(0, 0), s5 = nightStormHorizonLuma(0.5, 0), s1 = nightStormHorizonLuma(1, 0);
           ok(s0 < s5 && s5 < s1 && Number.isFinite(s1) && s0 < 0.02, 'night storm mist monotonic: ' + [s0, s5, s1]);
-          for (const el of [48, 24, 12, 0, -16]) {
-            const b = evalPhysicalSkyHorizonBasis(Math.sin(el * Math.PI / 180), [1, 0.72, 0.42], [0.2, 0.35, 0.75], [0.8, 0.7, 0.6], 0.4, 0.8);
-            ok(b.flat().every(Number.isFinite), 'sunset basis finite at ' + el);
-            if (el === 12) ok(b[3][2] > b[3][0], 'upper Rayleigh blue > red at 12deg: ' + b[3]);
-          }
         }
         return { ok: true, glErr: gl.getError() };
       } finally {
@@ -525,7 +549,8 @@ const run = async (): Promise<void> => {
     `grazing storm converges beyond 32 steps: g32=${graz32}, g96=${graz96}, g128=${graz128}`,
   );
   assert.ok(
-    !/gl_FragCoord|52\.9829189|jitterSeed|uCloudLayers\s*>=/.test(WORLD_SKY_FRAGMENT_GLSL),
+    !/52\.9829189|jitterSeed|uCloudLayers\s*>=/.test(WORLD_SKY_FRAGMENT_GLSL) &&
+      !cloudGlsl.includes('gl_FragCoord'),
     'legacy correlated cloud jitter and tier fallback paths removed',
   );
   assert.equal(

@@ -15,7 +15,11 @@ const put = (path: string, source: string) => files.set(path, { path, source });
 for (const [spec, source] of loadStdLibsCached()) put(virtualLibraryLogicalPath(spec), source);
 const showcase = (path: string) =>
   readFileSync(require.resolve(`../../../../docs/showcase/assets/${path}.ashfox`), 'utf8');
-put('a/inn.ashfox', showcase('structures/harbor/harbor_inn'));
+// The inn also has a back door, with a step down to the ground.
+const back = `facade hall.north { door { at = center; size = (1b, 2b); block = door; hinge = left;
+  porch { depth = 1; floor = base; steps = step; } } } facade windows {`;
+const inn = showcase('structures/harbor/harbor_inn').replace('facade windows {', back);
+put('a/inn.ashfox', inn.replace('hall.east, hall.north]', 'hall.east]'));
 // The hall has a cellar; walled is the same hall with a block before its only door.
 const cellar = `floor vault { at = -3b; height = 3b;
   room pit { from = (2b, 2b); size = (13b, 9b); kind = storage; } }
@@ -66,7 +70,7 @@ const inputOf = (seed: number, blocks: string): regional.RegionalInput => {
   const source = `ashfox 1 world w {
   import "./kit.ashfox" as k; import "./more.ashfox" as m; seed = ${seed}; block = 1m;
   terrain ground { preset = k.coast; size = (192m, 192m); }
-  zone core { on = ground; scale = medium; density = 0.6; }
+  zone core { on = ground; scale = medium; density = 0.6; walk_width = 2; walk_surface = k.paving; }
   path main { in = core; rank = local; surface = k.paving; } ${blocks} }`;
   put('a/world.ashfox', source);
   const { draft } = wi.parseWorldIntent(source, 'a/world.ashfox');
@@ -76,7 +80,7 @@ const inputOf = (seed: number, blocks: string): regional.RegionalInput => {
 };
 
 const TOWN = `place homes { in = core; use = [k.unit, k.hall]; count = 5; front = main; }
-  place wharf { in = core; use = k.unit; count = 1; support = shore; }
+  place wharf { in = core; use = [k.unit, m.unit]; count = 1; support = shore; }
   place other { in = core; use = m.unit; count = 1; }
   populate lamps { along = main; use = k.post; spacing = 10b; }
   populate buoys { in = core; use = k.spare; count = 4; support = water; }
@@ -98,11 +102,13 @@ const check = (input: regional.RegionalInput, plan: regional.RegionalPlan): void
   const ground = new Map(tiles.flatMap((t) => t.ground).map((c) => [`${c.x},${c.z}`, c]));
   assert.equal(ground.size, plan.zones.flatMap((zone) => zone.ground).length);
   assert.ok([...ground.values()].some((cell) => cell.paving === 'kit.paving' && cell.material));
-  assert.ok([...ground.values()].every((cell) => cell.paving || cell.surface !== 'street'));
+  assert.ok([...ground.values()].every((c) => c.paving || !/street|walk/.test(c.surface)));
   assert.equal(new Set(houses.map(({ id }) => id)).size, houses.length);
   for (const block of input.intent.places) {
     const own = houses.filter((house) => house.blockSymbol === block.symbol);
-    const wanted = Array.from({ length: block.count }, (_, i) => block.use[i % block.use.length]!);
+    // The wharf's first house has a back door that faces water on every shore lot.
+    const use = block.name === 'wharf' ? block.use.slice(1) : block.use;
+    const wanted = Array.from({ length: block.count }, (_, i) => use[i % use.length]!);
     assert.equal(own.map((h) => h.packId).join(), wanted.map((w) => w.id).join(), block.name);
   }
   const taken = new Set<string>();
@@ -111,9 +117,53 @@ const check = (input: regional.RegionalInput, plan: regional.RegionalPlan): void
       assert.ok(!taken.has(cell), `${id} overlaps`);
       taken.add(cell);
     }
-  for (const cell of houses.flatMap((house) => cellsOf(house.lot))) taken.add(String(cell));
-  for (const { id, door } of houses) {
-    const open = [door!.threshold];
+  const porches = houses.flatMap(({ footprint, origin }) =>
+    cellsOf(footprint).flatMap((at) => (ground.has(String(at)) ? [[at, origin.y] as const] : [])),
+  );
+  assert.ok(porches.length > 0, 'no path goes on under the eaves to a doorway');
+  for (const [at, floor] of porches) assert.equal(ground.get(String(at))!.y, floor, String(at));
+  // A lot reserves its place and changes no ground: under a house it is filled to the floor,
+  // beside the walls it is only cut back.
+  const under = new Set(houses.flatMap(({ footprint }) => cellsOf(footprint).map(String)));
+  const floors = new Map(
+    houses
+      .filter((house) => house.support !== 'water')
+      .flatMap((h) => cellsOf(h.footprint, 1).map((at) => [String(at), h.origin.y] as const)),
+  );
+  const landings = new Set(houses.flatMap((h) => cellsOf(h.footprint, 2).map(String)));
+  // The zone states walks two cells wide: each walk cell lies in such a square of ground.
+  for (const { x, z, surface } of ground.values())
+    if (surface === 'walk' && !under.has(String([x, z])))
+      assert.ok(
+        cellsOf({ minX: x - 1, minZ: z - 1, maxX: x, maxZ: z }).some(([i, j]) =>
+          cellsOf({ minX: i, minZ: j, maxX: i + 1, maxZ: j + 1 }).every((c) =>
+            ground.has(String(c)),
+          ),
+        ),
+        `the walk is one cell wide at ${x},${z}`,
+      );
+  let filled = 0;
+  let cut = 0;
+  for (const { terrain: t, heights } of tiles)
+    heights.forEach((y, at) => {
+      const key = String([t.minX + (at % t.tileBlocks), t.minZ + Math.floor(at / t.tileBlocks)]);
+      const land = t.heights[at]!;
+      // A walk lies in the ground; only on its landing, as deep as it is wide, is it fitted.
+      if (ground.get(key)?.surface === 'walk' && !landings.has(key))
+        assert.ok(Math.abs(y - land) <= 1, `the walk leaves the ground at ${key}: ${land} to ${y}`);
+      if (ground.has(key) || t.waterKind[at]) return;
+      const floor = floors.get(key);
+      if (floor === undefined) return assert.equal(y, land, `the land changed at ${key}`);
+      const kept = under.has(key) ? y <= floor : y === land || (y === floor && land > floor);
+      assert.ok(kept, `the contact at ${key}: ${land} to ${y} beside floor ${floor}`);
+      cut += Number(y < land);
+      filled += Number(y > land);
+    });
+  assert.ok(filled > 0 && cut > 0, 'no house was held or cut on a slope');
+  for (const { id, packId, doors } of houses)
+    assert.equal(doors.length, packId === 'kit.unit' ? 2 : 1, `the entrances of ${id}`);
+  for (const { id, door } of houses.flatMap((h) => h.doors.map((door) => ({ ...h, door })))) {
+    const open = [door.threshold];
     const seen = new Set<string>();
     let street = false;
     for (let cell = open.pop(); cell && !street; cell = open.pop()) {
@@ -149,7 +199,8 @@ const check = (input: regional.RegionalInput, plan: regional.RegionalPlan): void
       let near = t.waterKind[at] ? 'bed' : 'shore';
       if (t.waterDistance[at]! > 3) near = t.slope[at]! >= 0.8 ? 'rock' : 'top';
       assert.equal(regional.GROUND_ROLES[role], ground.has(key) ? 'built' : near, key);
-      assert.equal(small.has(at), !taken.has(key) && !ground.has(key) && !t.waterKind[at], key);
+      const free = !taken.has(key) && !ground.has(key) && !t.waterKind[at];
+      if (!under.has(key)) assert.equal(small.has(at), free, key);
     });
   }
   for (const { id, footprint, facing } of things.filter((thing) => thing.waterline)) {
@@ -198,7 +249,8 @@ const run = async (): Promise<void> => {
     assert.throws(() => tiles.next());
   }
   for (const [blocks, code] of [
-    ['place x { in = core; use = [k.unit, k.walled]; count = 2; }', 'no-front-port'],
+    ['place x { in = core; use = [k.unit, k.walled]; count = 2; }', 'unreachable-door'],
+    ['place x { in = core; use = k.unit; count = 1; support = shore; }', 'unreachable-door'],
     ['place x { in = core; use = [k.unit, k.hall]; count = 99; }', 'unsatisfied_lot'],
     ['populate x { in = core; use = k.post; count = 99999; }', 'no-room'],
     ['populate x { in = core; use = k.post; count = 9999; support = water; }', 'no-room'],

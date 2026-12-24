@@ -479,3 +479,20 @@ export const texSamplerSig = (t: THREE.Texture): string =>
 /** Canonical view equivalence key: sampler, UV channel, transform, matrix behavior and color space. */
 export const texViewSig = (t: THREE.Texture): string =>
   `${t.magFilter},${t.minFilter},${t.wrapS},${t.wrapT},${t.flipY ? 1 : 0},${t.anisotropy},${t.generateMipmaps ? 1 : 0},${t.premultiplyAlpha ? 1 : 0},${t.unpackAlignment}|${t.channel}|${t.repeat.x},${t.repeat.y},${t.offset.x},${t.offset.y},${t.center.x},${t.center.y},${t.rotation}|${t.matrixAutoUpdate ? '1' : `0:${t.matrix.elements.join(',')}`}|${t.colorSpace}`;
+
+/**
+ * A clone that compiles like its source. Three resets `defines` on a standard material, and copies
+ * `userData` as JSON, which would serialize the textures held there.
+ */
+export const cloneSharingUserData = <T extends THREE.Material>(source: T): T => {
+  const held = source.userData;
+  source.userData = {};
+  try {
+    const copy = source.clone() as T;
+    copy.userData = { ...held };
+    if (source.defines) copy.defines = { ...source.defines };
+    return copy;
+  } finally {
+    source.userData = held;
+  }
+};
