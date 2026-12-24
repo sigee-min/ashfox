@@ -54,6 +54,17 @@ const observerBundle = () =>
     minify: true,
   }).outputFiles[0].text;
 
+/** The Basis transcoder of the installed Three.js, with its notice. */
+const threeTranscoderFiles = () => {
+  const root = path.join(repoRoot, 'node_modules/three/examples/jsm/libs/basis');
+  const read = (name, encoding) => fs.readFileSync(path.join(root, name), encoding);
+  return [
+    { fileName: 'basis_transcoder.js', content: read('basis_transcoder.js', 'utf8') },
+    { fileName: 'basis_transcoder.wasm', content: read('basis_transcoder.wasm') },
+    { fileName: 'THIRD_PARTY_NOTICES.basis-transcoder.md', content: read('README.md', 'utf8') },
+  ];
+};
+
 const loadKtx2EncoderBundle = () => {
   const pkgRoot = path.join(repoRoot, 'node_modules/ktx2-encoder');
   const pkg = JSON.parse(fs.readFileSync(path.join(pkgRoot, 'package.json'), 'utf8'));
@@ -87,19 +98,13 @@ const loadKtx2EncoderBundle = () => {
     `jsText: z.inflateRawSync(Buffer.from(${JSON.stringify(jsB64)}, 'base64')).toString('utf8'), ` +
     `wasmBinary: new Uint8Array(z.inflateRawSync(Buffer.from(${JSON.stringify(wasmB64)}, 'base64'))), ` +
     `notice: ${JSON.stringify(notice)} }; })`;
-  const threeBasisRoot = path.join(repoRoot, 'node_modules/three/examples/jsm/libs/basis');
-  const tcJs = fs.readFileSync(path.join(threeBasisRoot, 'basis_transcoder.js'), 'utf8');
-  const tcWasmB64 = zlib
-    .deflateRawSync(fs.readFileSync(path.join(threeBasisRoot, 'basis_transcoder.wasm')), {
-      level: 9,
-    })
-    .toString('base64');
-  const tcNotice = fs.readFileSync(path.join(threeBasisRoot, 'README.md'), 'utf8');
+  const [tcJs, tcWasm, tcNotice] = threeTranscoderFiles();
+  const tcWasmB64 = zlib.deflateRawSync(tcWasm.content, { level: 9 }).toString('base64');
   const lazyTranscoderExpr =
     `(() => { const z = require('node:zlib'); return [ ` +
-    `{ fileName: 'basis_transcoder.js', content: ${JSON.stringify(tcJs)} }, ` +
-    `{ fileName: 'basis_transcoder.wasm', content: new Uint8Array(z.inflateRawSync(Buffer.from(${JSON.stringify(tcWasmB64)}, 'base64'))) }, ` +
-    `{ fileName: 'THIRD_PARTY_NOTICES.basis-transcoder.md', content: ${JSON.stringify(tcNotice)} } ]; })`;
+    `{ fileName: ${JSON.stringify(tcJs.fileName)}, content: ${JSON.stringify(tcJs.content)} }, ` +
+    `{ fileName: ${JSON.stringify(tcWasm.fileName)}, content: new Uint8Array(z.inflateRawSync(Buffer.from(${JSON.stringify(tcWasmB64)}, 'base64'))) }, ` +
+    `{ fileName: ${JSON.stringify(tcNotice.fileName)}, content: ${JSON.stringify(tcNotice.content)} } ]; })`;
   return { workerBundle, lazyLoaderExpr, lazyTranscoderExpr, notice };
 };
 
@@ -156,4 +161,4 @@ const buildCli = () => {
 };
 
 if (require.main === module) buildCli();
-module.exports = Object.freeze({ buildCli, commandGlobals, observerBundle });
+module.exports = Object.freeze({ buildCli, commandGlobals, observerBundle, threeTranscoderFiles });

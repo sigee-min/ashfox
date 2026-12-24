@@ -1,41 +1,30 @@
-import type { WorldGltfBundle } from '@ashfox/engine-core';
-import { visitWorldChunkArtifacts } from '@ashfox/engine-core/exports/world';
+/** Serves one published world generation over loopback HTTP, as a host of a built world does. */
+import { threeTranscoderFiles } from '@ashfox/asset-build';
 import { mimeTypeForPath } from '@ashfox/internal-contracts';
+import type { WorldObservationPayload } from '@ashfox/render-core/observation/contract';
 import { startLoopbackServer } from '../shared/loopback';
 
 export interface WorldAssetServer {
+  /** An empty page on the same origin, to observe the world from. */
+  readonly pageUrl: string;
+  /** `current.json`, the entry a runtime loads a world by. */
   readonly manifestUrl: string;
-  readonly structures: Readonly<Record<string, string>>;
+  readonly transcoder: WorldObservationPayload['transcoder'];
   readonly close: () => Promise<void>;
 }
 
-const structureGlbPath = (id: string): string => `structures/${id}.glb`;
-
-/** The single loopback serving adapter for prepared world assets and compiled sidecars. */
-export const startPreparedWorldAssetServer = async (
-  bundle: WorldGltfBundle,
-  structureGlbs: ReadonlyMap<string, Uint8Array>,
-  npcs: readonly { readonly path: string; readonly bytes: Uint8Array }[],
+export const startWorldAssetServer = async (
+  files: ReadonlyMap<string, Uint8Array>,
 ): Promise<WorldAssetServer> => {
-  const files = new Map<string, Uint8Array>();
-  files.set(bundle.manifestPath, Buffer.from(bundle.manifestJson, 'utf8'));
-  files.set(bundle.horizonGlbPath, bundle.horizonGlbBytes);
-  if (bundle.canopyGlbPath && bundle.canopyGlbBytes) {
-    files.set(bundle.canopyGlbPath, bundle.canopyGlbBytes);
+  const served = new Map(files);
+  for (const { fileName, content } of threeTranscoderFiles()) {
+    served.set(fileName, Buffer.from(content));
   }
-  for (const tex of bundle.textures) files.set(tex.path, tex.bytes);
-  for (const chunk of bundle.chunks) {
-    visitWorldChunkArtifacts(chunk, (path, bytes) => files.set(path, bytes));
-  }
-
-  for (const [id, bytes] of structureGlbs) files.set(structureGlbPath(id), bytes);
-  for (const npc of npcs) files.set(npc.path, npc.bytes);
-
   const handle = await startLoopbackServer({
     requireCapability: true,
     onRequest: (_req, res, url, cors) => {
       const rawPath = url.pathname.replace(/^\/+/, '');
-      const bytes = files.get(rawPath);
+      const bytes = rawPath ? served.get(rawPath) : Buffer.from('<!doctype html>');
       if (!bytes) {
         res.writeHead(404, { ...cors, Connection: 'close' });
         res.end();
@@ -44,18 +33,19 @@ export const startPreparedWorldAssetServer = async (
       res.writeHead(200, {
         ...cors,
         Connection: 'close',
-        'Content-Type': mimeTypeForPath(rawPath),
+        'Content-Type': rawPath ? mimeTypeForPath(rawPath) : 'text/html',
       });
       res.end(bytes);
     },
   });
-  const structures: Record<string, string> = {};
-  for (const id of structureGlbs.keys()) {
-    structures[id] = `${handle.baseUrl}/${structureGlbPath(id)}`;
-  }
+  const { baseUrl, close } = handle;
   return {
-    manifestUrl: `${handle.baseUrl}/${bundle.manifestPath}`,
-    structures,
-    close: handle.close,
+    pageUrl: `${baseUrl}/`,
+    manifestUrl: `${baseUrl}/current.json`,
+    transcoder: {
+      jsUrl: `${baseUrl}/basis_transcoder.js`,
+      wasmUrl: `${baseUrl}/basis_transcoder.wasm`,
+    },
+    close,
   };
 };

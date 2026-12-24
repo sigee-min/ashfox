@@ -8,7 +8,6 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { BuildFailure } from '@ashfox/asset-build';
-import type { WorldGltfBundle } from '@ashfox/engine-core';
 import type { WorldAssetServer } from './worldAssets';
 declare const ASHFOX_OBSERVER_BUNDLE: string;
 
@@ -48,7 +47,7 @@ interface Waiter<T> {
 }
 
 const OBSERVER_CSP =
-  "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; connect-src data: blob: http://127.0.0.1:*; img-src data: blob: http://127.0.0.1:*; media-src data: blob:; style-src 'unsafe-inline'\">";
+  "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; worker-src blob:; connect-src data: blob: http://127.0.0.1:*; img-src data: blob: http://127.0.0.1:*; media-src data: blob:; style-src 'unsafe-inline'\">";
 const SET_CSP_EXPRESSION = 'document.head.innerHTML = ' + JSON.stringify(OBSERVER_CSP);
 
 const rejectWaiters = <K, T>(map: Map<K, Waiter<T>>, error: Error): void => {
@@ -71,24 +70,28 @@ export class ChromeRenderer {
   private readonly frameBuffer = new CdpFrameBuffer();
   private session?: string;
   private world?: {
-    readonly bundle: WorldGltfBundle;
-    readonly structures: string;
+    readonly files: ReadonlyMap<string, Uint8Array>;
     readonly server: WorldAssetServer;
   };
   private readonly pending = new Map<number, Waiter<Record<string, unknown>>>();
   private readonly eventWaiters = new Map<string, Waiter<void>>();
 
+  /** The server of the last world, kept while the views of one generation are captured. */
   async worldAssets(
-    bundle: WorldGltfBundle,
-    structures: ReadonlySet<string>,
+    files: ReadonlyMap<string, Uint8Array>,
     start: () => Promise<WorldAssetServer>,
   ): Promise<WorldAssetServer> {
-    const key = JSON.stringify([...structures].sort());
-    if (this.world?.bundle === bundle && this.world.structures === key) return this.world.server;
+    if (this.world?.files === files) return this.world.server;
     await this.closeWorldAssets();
     const server = await start();
-    this.world = { bundle, structures: key, server };
+    this.world = { files, server };
     void traceRender('world asset server up');
+    // A runtime checks digests, which a page can only do on a secure origin; loopback is one.
+    await this.start();
+    if (this.options?.observerBundle !== null) {
+      await this.navigateIn(this.session!, server.pageUrl);
+      await this.installObserver();
+    }
     return server;
   }
   private async closeWorldAssets(): Promise<void> {
@@ -170,18 +173,59 @@ export class ChromeRenderer {
         );
         this.session = String(attached.sessionId);
         await this.call('Runtime.enable', {}, this.session, 'start');
-        await this.evaluateIn(this.session, SET_CSP_EXPRESSION, 'csp');
-        await this.evaluateIn(
-          this.session,
-          this.options?.observerBundle ?? ASHFOX_OBSERVER_BUNDLE,
-          'observer',
-        );
+        await this.installObserver();
       }
       void traceRender('browser ready');
     } catch (error) {
       await this.close();
       throw error;
     }
+  }
+  private async installObserver(): Promise<void> {
+    await this.evaluateIn(this.session, SET_CSP_EXPRESSION, 'csp');
+    await this.evaluateIn(
+      this.session,
+      this.options?.observerBundle ?? ASHFOX_OBSERVER_BUNDLE,
+      'observer',
+    );
+  }
+  private async navigateIn(sessionId: string, url: string): Promise<void> {
+    await this.call('Page.enable', {}, sessionId, 'navigate');
+    const key = `${sessionId}:Page.loadEventFired`;
+    let clearEvent = (): void => {};
+    const loaded = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.eventWaiters.delete(key);
+        reject(
+          new BuildFailure(
+            'capture.timeout',
+            `Chrome event Page.loadEventFired (navigate) exceeded ${CHROME_COMMAND_TIMEOUT_SECONDS} seconds`,
+            3,
+          ),
+        );
+        void this.close();
+      }, CHROME_COMMAND_TIMEOUT_SECONDS * 1000);
+      clearEvent = () => {
+        clearTimeout(timer);
+        this.eventWaiters.delete(key);
+      };
+      this.eventWaiters.set(key, { resolve, reject, timer });
+    });
+    loaded.catch(() => {});
+    try {
+      const result = await this.call('Page.navigate', { url }, sessionId, 'navigate');
+      if (typeof result.errorText === 'string' && result.errorText.length > 0) {
+        throw new BuildFailure(
+          'capture.render',
+          'Chrome command Page.navigate (navigate) failed',
+          3,
+        );
+      }
+    } catch (error) {
+      clearEvent();
+      throw error;
+    }
+    await loaded;
   }
   private handleFrame(data: string): void {
     let parsed: unknown;
@@ -291,44 +335,7 @@ export class ChromeRenderer {
           this.evaluateIn(sessionId, expression) as Promise<R>,
         cdp: (method: string, params: Record<string, unknown> = {}) =>
           this.call(method, params, sessionId),
-        navigate: async (url: string) => {
-          await this.call('Page.enable', {}, sessionId, 'navigate');
-          const key = `${sessionId}:Page.loadEventFired`;
-          let clearEvent = (): void => {};
-          const loaded = new Promise<void>((resolve, reject) => {
-            const timer = setTimeout(() => {
-              this.eventWaiters.delete(key);
-              reject(
-                new BuildFailure(
-                  'capture.timeout',
-                  `Chrome event Page.loadEventFired (navigate) exceeded ${CHROME_COMMAND_TIMEOUT_SECONDS} seconds`,
-                  3,
-                ),
-              );
-              void this.close();
-            }, CHROME_COMMAND_TIMEOUT_SECONDS * 1000);
-            clearEvent = () => {
-              clearTimeout(timer);
-              this.eventWaiters.delete(key);
-            };
-            this.eventWaiters.set(key, { resolve, reject, timer });
-          });
-          loaded.catch(() => {});
-          try {
-            const result = await this.call('Page.navigate', { url }, sessionId, 'navigate');
-            if (typeof result.errorText === 'string' && result.errorText.length > 0) {
-              throw new BuildFailure(
-                'capture.render',
-                'Chrome command Page.navigate (navigate) failed',
-                3,
-              );
-            }
-          } catch (error) {
-            clearEvent();
-            throw error;
-          }
-          await loaded;
-        },
+        navigate: (url: string) => this.navigateIn(sessionId, url),
       };
       return await fn(page);
     } finally {

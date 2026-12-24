@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { WORLD } from './support/multiviewworld';
+import { KIT, WORLD } from './support/multiviewworld';
 import { commandOutput } from './support/observecheck';
 import { assertWorldPng } from './support/worldframe';
 
@@ -42,6 +42,7 @@ const runTests = async (): Promise<void> => {
   try {
     const world = path.join(root, 'multiview_probe.ashfox');
     fs.writeFileSync(world, WORLD);
+    fs.writeFileSync(path.join(root, 'kit.ashfox'), KIT);
     const rejected = path.join(root, 'rejected');
     const sprite = path.resolve(
       __dirname,

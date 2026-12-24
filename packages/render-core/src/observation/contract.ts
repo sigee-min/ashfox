@@ -106,7 +106,8 @@ export interface WorldObservationLook {
 
 export interface WorldObservationPayload {
   readonly manifestUrl: string;
-  readonly structures?: Readonly<Record<string, string>>;
+  /** Where the page finds the KTX2 transcoder, which a bundled observer cannot resolve. */
+  readonly transcoder?: { readonly jsUrl: string; readonly wasmUrl: string };
   readonly camPos: readonly [number, number, number];
   readonly lookAt: readonly [number, number, number];
   readonly resolvedCamera: ResolvedCamera;

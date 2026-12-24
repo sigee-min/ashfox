@@ -58,7 +58,8 @@ export interface WorldViewContext {
 }
 
 export interface WorldPreviewRequest {
-  readonly onPerspectiveView?: () => void;
+  /** Once per named view that exists, in order: each is drawn by the renderer. */
+  readonly onView?: () => void;
   readonly previewViews: readonly string[];
   readonly controls?: Pick<DeclaredPreviewSpec, 'quality' | 'look'> & {
     readonly cameraOverrides?: CameraOverrides;
@@ -219,7 +220,7 @@ export function resolveWorldPreviews(
     const spec = byName.get(name);
     const failure = previewRequestFailure(declarations, name, spec, true, Boolean(cameraOverrides));
     if (failure) throw new SourceFailureError([{ ...failure, file }]);
-    if (spec?.camera !== 'top') request.onPerspectiveView?.();
+    request.onView?.();
   }
   const raw = new Map(unit.previews.map((p) => [p.name, p.camera]));
   const views = [...declarations.previews];
@@ -227,7 +228,6 @@ export function resolveWorldPreviews(
   const previews = views.map((spec) => {
     if (!selected.has(spec.name)) return spec;
     const view = { ...spec, ...controls };
-    if (view.camera === 'top') return view;
     return Object.freeze({
       ...view,
       ...resolveWorldView(context, unit.camera, view, raw.get(view.name), cameraOverrides),
