@@ -470,16 +470,16 @@ const syncProxyNormals = (
   resetMotion: boolean,
   fallbackTex: THREE.DataTexture,
 ): void => {
-  const waveHeight = Math.max(0, readUniformFloat(src, 'uWaveHeight', 0));
-  const chop = Math.max(0.25, Math.min(2.5, readUniformFloat(src, 'uChoppiness', 0.35) / 0.35));
-  const rippleGain = isWater ? Math.min(0.45, Math.max(0.08, waveHeight * chop * 0.42)) : 0;
+  const waveAmplitude = Math.max(0, readUniformFloat(src, 'uWaveAmplitude', 0));
+  const ripple = Math.max(0, readUniformFloat(src, 'uRippleSlope', 0));
+  const rippleGain = isWater ? Math.min(0.45, Math.max(0.08, ripple * (0.42 / 0.065))) : 0;
   (u.uRippleParams!.value as THREE.Vector3).set(rippleGain, 0, 0);
   const matWaveTime = readUniformFloat(src, 'uTime', waveTime);
-  u.uWaveHeight!.value = waveHeight;
+  u.uWaveAmplitude!.value = waveAmplitude;
   u.uWaveTime!.value = matWaveTime;
   u.uWavePrevTime!.value = resetMotion ? matWaveTime : prevWaveTime;
   u.uRippleTime!.value = isWater
-    ? matWaveTime * Math.max(0, readUniformFloat(src, 'uFlowSpeed', 1))
+    ? matWaveTime * Math.max(0, readUniformFloat(src, 'uMotionSpeed', 1))
     : readUniformFloat(src, 'uAshfoxRippleTime', rippleTime);
   u.uHasBasinNormal!.value = basinNorm ? 1 : 0;
   setTexUniform(u, 'uHasNormalMap', 'uNormalMap', basinNorm, fallbackTex);
@@ -705,7 +705,7 @@ export class PostGbufferPass {
         uWindTime: { value: 0 },
         uWindPrevTime: { value: 0 },
         uWindAmp: { value: 0 },
-        uWaveHeight: { value: 0 },
+        uWaveAmplitude: { value: 0 },
         uWaveTime: { value: 0 },
         uWavePrevTime: { value: 0 },
         uIsWater: { value: isWater ? 1 : 0 },

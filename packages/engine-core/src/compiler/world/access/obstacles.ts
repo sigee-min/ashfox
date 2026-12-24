@@ -222,7 +222,7 @@ export const checkWalkCell = (
   if (s.waterY !== null && (isGoal ? y <= s.waterY : s.groundY <= s.waterY || y <= s.waterY)) {
     return { x, z, y, reason: 'water-blocked' };
   }
-  if (!isGoal && (y < s.groundY || y - s.groundY > index.maxSupportTicks)) {
+  if (!isGoal && Math.abs(y - s.groundY) > index.maxSupportTicks) {
     return { x, z, y, reason: 'cliff-blocked' };
   }
   const under = y > s.groundY ? findSpan(index, colIndex(index, x, z), s.groundY, y) : null;

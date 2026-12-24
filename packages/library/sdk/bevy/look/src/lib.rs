@@ -21,6 +21,8 @@ pub mod art_direction;
 pub mod atmosphere;
 #[cfg(feature = "render")]
 pub mod glass_material;
+#[cfg(feature = "render")]
+pub mod layers;
 pub mod materials;
 #[cfg(feature = "render")]
 pub mod post;
@@ -43,7 +45,7 @@ pub use art_direction::{
     validate_art_direction_contract,
 };
 pub use atmosphere::{
-    ASHFOX_ATMOSPHERE_WGSL, SkyParams, eval_physical_sky, eval_sky_sphere, eval_sun_disc,
+    ASHFOX_ATMOSPHERE_WGSL, SkyParams, SkyTable, eval_physical_sky, eval_sky_sphere, eval_sun_disc,
     sun_od_trans_at,
 };
 #[cfg(feature = "render")]
@@ -524,6 +526,10 @@ pub struct AshfoxWaterBody {
     pub shore_extinction_per_meter: [f32; 3],
     /// Single-scattering albedo: scattering divided by extinction, linear RGB.
     pub scatter_albedo: [f32; 3],
+    /// Slope of the small ripples.
+    pub ripple_slope: f32,
+    /// Drift of the surface along the current, metres per second.
+    pub flow_speed_mps: f32,
 }
 
 #[derive(Deserialize, Default)]
@@ -594,6 +600,10 @@ impl LookManifestSection {
             ] {
                 check_vec3_nonneg(rgb.map(f64::from), field)?;
             }
+            check_vec3_nonneg(
+                [body.ripple_slope, body.flow_speed_mps, 0.0].map(f64::from),
+                "water.rippleSlope and water.flowSpeedMps",
+            )?;
         }
         if let Some(ref contract) = self.art_direction {
             validate_art_direction_contract(contract)?;
@@ -1035,6 +1045,9 @@ pub struct AshfoxLookPlan {
     pub grade: GradePlan,
     /// Canonical physical sky parameters shared by background, aerial fog, and IBL cubemaps.
     pub sky: SkyParams,
+    /// [`eval_physical_sky`] toward the horizon and the zenith, which water, glass and wet surfaces
+    /// reflect. Integrated once when the plan is resolved, because materials read it every frame.
+    pub sky_reflection: [[f32; 3]; 2],
     /// Resolved local point lights for the active stage schedule.
     pub lights: Vec<LookLightPlan>,
     /// Active point-light budget from `LOOK_QUALITY_TIERS` (`spec/look.ts`).
@@ -1748,6 +1761,7 @@ fn build_plan(
         },
         bloom: BloomPlan::default(),
         grade: inputs.grade,
+        sky_reflection: [[0.0, 0.08, -1.0], [0.0, 1.0, 0.0]].map(|d| eval_physical_sky(d, &sky)),
         sky,
         lights,
         max_point_lights: BALANCED_MAX_POINT_LIGHTS,

@@ -3,7 +3,6 @@
 //! Uses `ExtendedMaterial<StandardMaterial, AshfoxGlassExtension>` wrapping the single
 //! canonical dielectric glass kernels (`glass.wgsl`, IOR 1.5, zero unlit amber defaults).
 
-use crate::atmosphere::eval_physical_sky;
 use crate::materials::{GLASS_ROUGHNESS, GLASS_SHADER_WGSL};
 use crate::{AshfoxLookPlan, LookStage};
 use bevy::asset::{Asset, Handle, uuid_handle};
@@ -79,8 +78,7 @@ impl AshfoxGlassParams {
             LookStage::Night => 0.0,
         };
         // Live physical sky radiance in the exact same linear scale as `aerial_agx.wgsl`.
-        self.sky_horizon = Vec3::from_array(eval_physical_sky([0.0, 0.08, -1.0], &plan.sky));
-        self.sky_zenith = Vec3::from_array(eval_physical_sky([0.0, 1.0, 0.0], &plan.sky));
+        [self.sky_horizon, self.sky_zenith] = plan.sky_reflection.map(Vec3::from_array);
         self.rain_intensity = rain_intensity.clamp(0.0, 1.0);
     }
 }

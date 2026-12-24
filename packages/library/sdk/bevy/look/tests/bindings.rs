@@ -48,6 +48,13 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
         (n.bloom.intensity + n.bloom.low_frequency_boost - 0.5616).abs() < 1e-4
             && n.bloom.low_frequency_boost_curvature == 0.0
     );
+    // The sky at 384 view and 48 sun samples: what the table and the reflected horizon both read.
+    let (dir, fine) = ([0.0, 0.08, -1.0], [0.59854, 1.03413, 1.57544]);
+    let both = [SkyTable::new(&n.sky).scatter(dir), n.sky_reflection[0]];
+    assert!(
+        (0..6).all(|i| (both[i / 3][i % 3] / fine[i % 3] - 1.0).abs() < 0.005),
+        "{both:?}"
+    );
     let (dn, gp) = (
         GradePlan::default(),
         pr("w", sub(GR).as_bytes(), Some(Noon)).unwrap().grade,
@@ -154,7 +161,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         .init_state::<AshfoxWorldPhase>();
     a.world_mut().resource_mut::<NextState<_>>().set(Active);
     a.update();
-    const TWO: &str = r#"{"water":[{"extinctionPerMeter":[#,#,#],"shoreExtinctionPerMeter":[#,#,#],"scatterAlbedo":[#,#,#]},{"extinctionPerMeter":[$,$,$],"shoreExtinctionPerMeter":[$,$,$],"scatterAlbedo":[$,$,$]}],"#;
+    const TWO: &str = r#"{"water":[{"extinctionPerMeter":[#,#,#],"shoreExtinctionPerMeter":[#,#,#],"scatterAlbedo":[#,#,#],"rippleSlope":#,"flowSpeedMps":#},{"extinctionPerMeter":[$,$,$],"shoreExtinctionPerMeter":[$,$,$],"scatterAlbedo":[$,$,$],"rippleSlope":$,"flowSpeedMps":$}],"#;
     let bodies = |p, q| TWO.replace('#', p).replace('$', q) + &ATMO[1..];
     let set = |x: &mut App, s, e| {
         let json = bodies("0.1", "0.4");
@@ -256,6 +263,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         assert!(fog.fog_color.to_array() == [r, g, b, 1.0] && w.get::<DistanceFog>(cam).is_none());
         assert!((fog.fog_params.x - pf.density).abs() < 1e-6);
         assert!((fog.view_params.y - AERIAL_CLEAR_AIR_M).abs() < 1e-6);
+        assert!(fog.sky_table[0].x > 0.0 && fog.sky_table[192].w > 0.0);
         let (ld, tr) = (w.get::<Dir>(sun).unwrap(), w.get::<Transform>(sun).unwrap());
         assert!((ld.illuminance - pl.illuminance_lux).abs() < 1e-3);
         assert!((tr.forward().as_vec3() - pl.light_forward.as_vec3()).length() < 1e-4);
@@ -446,9 +454,10 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         let h = &w.get::<Mm<AshfoxWaterMaterial>>(e).unwrap().0;
         let m = mats.get(h).unwrap().extension.params;
         let o = [m.extinction_rgb, m.shore_extinction_rgb, m.scatter_albedo];
-        (o, m.rain_intensity)
+        let drift = (m.flow.length() * 1e4).round() / 1e4;
+        (o, [m.ripple_slope, drift], m.rain_intensity)
     });
-    assert!(bound == [0.1, 0.4, 0.4].map(|c| ([bevy::math::Vec3::splat(c); 3], 1.0)));
+    assert!(bound == [0.1, 0.4, 0.4].map(|c| ([bevy::math::Vec3::splat(c); 3], [c; 2], 1.0)));
     let mut bare = a.world_mut().entity_mut(cam2);
     bare.remove::<(Sst, DepthPrepass)>();
     a.update();

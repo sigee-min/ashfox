@@ -16,7 +16,7 @@ export interface AshfoxBlockSettings {
 export interface AshfoxWaterSettings {
   readonly flowSpeed: number;
   readonly clarity: number;
-  readonly waveHeight: number;
+  readonly waveAmplitude: number;
   readonly refraction: number;
   readonly foamStrength: number;
   readonly causticsStrength: number;

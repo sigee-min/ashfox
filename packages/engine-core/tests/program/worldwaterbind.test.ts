@@ -61,7 +61,7 @@ const manifestFor = (prod: typeof baseProd, settings?: AshfoxSettingsOverride) =
   const tuned = compileWithStdLook(
     parseWorldSource(
       multiBodyWorld(
-        `  water sea { preset = deep_ocean; foam_style = surf; choppiness = 0.85; }\n` +
+        `  water sea { preset = deep_ocean; foam_style = surf; wave_steepness = 0.85; }\n` +
           `  water ${riverBody.id} { preset = swamp; clarity = 0.25; foam_strength = 0.75; }\n` +
           `  water ${fallBody.id} { preset = alpine_stream; foam_style = rapids; foam_strength = 0.9; }\n`,
       ),
@@ -99,7 +99,7 @@ const manifestFor = (prod: typeof baseProd, settings?: AshfoxSettingsOverride) =
   const mounted = mountAshfoxWorldWater(root);
   assert.equal((seaMesh.material as THREE.ShaderMaterial).uniforms.uFoamStyle!.value, 2);
   assert.equal((fallMesh.material as THREE.ShaderMaterial).uniforms.uFoamStyle!.value, 3);
-  assert.equal((seaMesh.material as THREE.ShaderMaterial).uniforms.uFlowSpeed!.value, 0);
+  assert.equal((seaMesh.material as THREE.ShaderMaterial).uniforms.uMotionSpeed!.value, 0);
   assert.equal(seaPrim.material.extras?.ashfoxWater?.flowSpeed, 0);
   mounted.dispose();
 }
@@ -442,7 +442,7 @@ const manifestFor = (prod: typeof baseProd, settings?: AshfoxSettingsOverride) =
 
   const isolatedCases = [
     ['clarity', 0.99, 'clarity'],
-    ['waveHeight', 3, 'waveScale'],
+    ['waveAmplitude', 3, 'waveAmplitudeM'],
     ['refraction', 2, 'refractionStrength'],
     ['foamStrength', 2, 'foamStrength'],
     ['causticsStrength', 2, 'causticStrength'],
@@ -466,16 +466,16 @@ const manifestFor = (prod: typeof baseProd, settings?: AshfoxSettingsOverride) =
         assert.deepEqual(actual.extinctionPerMeter, expected.extinctionPerMeter);
       }
     }
-    if (settingKey === 'waveHeight') {
+    if (settingKey === 'waveAmplitude') {
       const verts = readGlbWaterVertices(buildWorldHorizonGlb(baseProd, opts), '_horizon_water');
-      assert.ok(verts.some((v) => v.motion?.[0] === 3));
+      assert.ok(verts.some((v) => v.motion[1] === 3));
     }
   }
 
   const zeroSettings: AshfoxSettingsOverride = {
     water: {
       clarity: 0,
-      waveHeight: 0,
+      waveAmplitude: 0,
       refraction: 0,
       foamStrength: 0,
       causticsStrength: 0,
@@ -488,7 +488,7 @@ const manifestFor = (prod: typeof baseProd, settings?: AshfoxSettingsOverride) =
   assert.equal(zeroManifest.waterFlowSpeed, 0);
   for (const w of zeroManifest.water!) {
     assert.equal(w.clarity, 0);
-    assert.equal(w.waveScale, 0);
+    assert.equal(w.waveAmplitudeM, 0);
     assert.equal(w.refractionStrength, 0);
     assert.equal(w.foamStrength, 0);
     assert.equal(w.causticStrength, 0);
@@ -507,7 +507,7 @@ const manifestFor = (prod: typeof baseProd, settings?: AshfoxSettingsOverride) =
   const precSettings: AshfoxSettingsOverride = {
     water: {
       clarity: 0.99,
-      waveHeight: 3,
+      waveAmplitude: 3,
       refraction: 2,
       foamStrength: 2,
       causticsStrength: 2,
@@ -524,13 +524,13 @@ const manifestFor = (prod: typeof baseProd, settings?: AshfoxSettingsOverride) =
   const river = precManifest.water![riverIdx]!;
   assert.equal(sea.clarity, 0.99);
   assert.equal(sea.refractionStrength, 0.3);
-  assert.equal(sea.waveScale, 3);
+  assert.equal(sea.waveAmplitudeM, 3);
   assert.equal(sea.foamStrength, 2);
   assert.equal(sea.causticStrength, 2);
   assert.equal(river.clarity, 0.25);
   assert.equal(river.refractionStrength, 0.3);
   assert.equal(river.foamStrength, 0);
-  assert.equal(river.waveScale, 3);
+  assert.equal(river.waveAmplitudeM, 3);
   assert.equal(river.causticStrength, 2);
   const precHorizon = waterPrimitives(
     parseGlbJson(buildWorldHorizonGlb(srcProd, precSettings)),
@@ -557,9 +557,10 @@ const manifestFor = (prod: typeof baseProd, settings?: AshfoxSettingsOverride) =
   ] as const) {
     const u = (mesh.material as THREE.ShaderMaterial).uniforms;
     assert.equal(u.uMotionSpeed!.value, 5);
-    assert.equal(u.uFlowSpeed!.value, 5 * body.flowSpeedScale);
+    assert.equal(u.uFlowSpeed!.value, body.flowSpeedMps);
+    assert.equal(u.uRippleSlope!.value, body.rippleSlope);
     assert.equal(u.uClarity!.value, body.clarity);
-    assert.equal(u.uWaveHeight!.value, body.waveScale);
+    assert.equal(u.uWaveAmplitude!.value, body.waveAmplitudeM);
     assert.equal(u.uRefraction!.value, body.refractionStrength);
     assert.equal(u.uFoamStrength!.value, body.foamStrength);
     assert.equal(u.uCausticsStrength!.value, body.causticStrength);
@@ -574,7 +575,7 @@ const manifestFor = (prod: typeof baseProd, settings?: AshfoxSettingsOverride) =
   for (const [key, bad] of [
     ['clarity', 1.1],
     ['clarity', -0.1],
-    ['waveHeight', 3.5],
+    ['waveAmplitude', 3.5],
     ['refraction', 2.5],
     ['foamStrength', -0.5],
     ['causticsStrength', 2.1],
@@ -601,8 +602,6 @@ registerTest(
       id: 'sea',
       kind: 'ocean',
       ...lib.presets.murky_pond,
-      godRayStrength: WORLD_WATER_TUNING.defaultGodRayStrength,
-      underwaterClarity: WORLD_WATER_TUNING.defaultUnderwaterClarity,
     };
     const mat = createAshfoxWaterMaterial(new Set(), undefined, { resolved: murky });
     assert.deepEqual((mat.uniforms.uWaterAbsorbCoeff!.value as THREE.Vector3).toArray(), [
@@ -613,10 +612,10 @@ registerTest(
     const glsl = emitGlslCore('noise', 'waterMotion', 'waterOptics', 'waterSurface');
     const marExt = WORLD_WATER_TUNING.marineExtinctionPerMeter;
     const clearSea = manifestFor(baseProd, {
-      water: { clarity: 0.99, waveHeight: 3, refraction: 2, foamStrength: 2 },
+      water: { clarity: 0.99, waveAmplitude: 3, refraction: 2, foamStrength: 2 },
     }).water!.find((w) => w.id === 'sea')!;
     const zeroSea = manifestFor(baseProd, {
-      water: { clarity: 0, waveHeight: 0, refraction: 0, foamStrength: 0 },
+      water: { clarity: 0, waveAmplitude: 0, refraction: 0, foamStrength: 0 },
     }).water!.find((w) => w.id === 'sea')!;
     const probes = [
       `vec4(ashfoxBeerLambert(${gv(murky.extinctionPerMeter)}, 2.0), 1.0)`,
@@ -625,7 +624,7 @@ registerTest(
       `vec4(ashfoxBeerLambert(${gv(clearSea.extinctionPerMeter)}, 2.0), ashfoxWaterFoam(0.03, vec2(1.2, 0.7), 0.5, 0.0, 1.0, ${gf(clearSea.foamStrength)}, 0.38, 1.8))`,
       `vec4(ashfoxBeerLambert(${gv(zeroSea.extinctionPerMeter)}, 2.0), ashfoxWaterFoam(0.03, vec2(1.2, 0.7), 0.5, 0.0, 1.0, ${gf(zeroSea.foamStrength)}, 0.38, 1.8))`,
       `vec4(ashfoxWaterRefractOffset(vec3(0.5, 0.2, 0.8), 1.0, ${gf(clearSea.refractionStrength)}, 24.0), ashfoxWaterRefractOffset(vec3(0.5, 0.2, 0.8), 1.0, ${gf(zeroSea.refractionStrength)}, 24.0))`,
-      `vec4(ashfoxWaterMotion(vec2(2.0, 1.0), vec2(1.0, 0.0), 128.5, vec2(0.0), vec3(${gf(clearSea.waveScale)}, 0.5, 1.0), 1.2, vec3(1.0, 0.0, 0.0)), ashfoxWaterMotion(vec2(2.0, 1.0), vec2(1.0, 0.0), 128.5, vec2(0.0), vec3(${gf(zeroSea.waveScale)}, 0.5, 1.0), 1.2, vec3(1.0, 0.0, 0.0)).y)`,
+      `vec4(ashfoxWaterMotion(vec2(2.0, 1.0), vec2(0.0), 128.5, vec2(0.0), vec4(13.5, ${gf(clearSea.waveAmplitudeM)}, 0.5, 0.065), 1.2, vec3(1.0, 0.0, 0.0)), ashfoxWaterMotion(vec2(2.0, 1.0), vec2(0.0), 128.5, vec2(0.0), vec4(13.5, ${gf(zeroSea.waveAmplitudeM)}, 0.5, 0.065), 1.2, vec3(1.0, 0.0, 0.0)).y)`,
     ];
     const dsProbes = [
       'vec4(ashfoxPomEffectiveSteps(0.0),ashfoxPomEffectiveSteps(6.0),ashfoxPomEffectiveSteps(8.0),ashfoxPomEffectiveSteps(16.0))',
@@ -685,7 +684,10 @@ registerTest(
     assert.ok(rows![3]![0] > rows![4]![0], 'higher clarity transmits more light');
     assert.ok(rows![3]![3] > 0 && rows![4]![3] === 0, 'foamStrength 0 disables foam');
     assert.ok(Math.abs(rows![5]![0]) > 0 && rows![5]![2] === 0, 'refraction 0 disables offset');
-    assert.ok(Math.abs(rows![6]![1]) > 0 && rows![6]![3] === 0, 'waveHeight 0 flattens wave');
+    assert.ok(
+      Math.abs(rows![6]![1]) > 0 && rows![6]![3] === 0,
+      'waveAmplitude 0 flattens the swell',
+    );
     const dsIn: ds.DepthSurfaceFrameInput = {
       version: 1,
       tier: 'high',
@@ -1154,7 +1156,7 @@ export async function run() {
       const frag = sec.postCore! + '\\n' + sec.gbufferFrag!;
       const gbS = new PostGbufferPass(renderer, sec.gbufferVert!, frag, fb, vp, vp);
       const gbI = new PostGbufferPass(renderer, sec.gbufferVert!, frag, fb, vp, vp);
-      const mkMat = (opacity: number) => Object.assign(new THREE.MeshStandardMaterial({ roughness: 0.8, transparent: true, opacity }), { uniforms: { uWaveHeight: { value: 0.6 } } });
+      const mkMat = (opacity: number) => Object.assign(new THREE.MeshStandardMaterial({ roughness: 0.8, transparent: true, opacity }), { uniforms: { uWaveAmplitude: { value: 0.6 } } });
       const shared = mkMat(1), indMats = [mkMat(1), mkMat(1), mkMat(1)], geo = new THREE.PlaneGeometry(1.6, 1.6);
       const mU = new Uint8Array(4), vU = new Uint16Array(4), drawn = new Set<THREE.Material>();
       const pairS = [new THREE.Mesh(geo, shared), new THREE.Mesh(geo, shared)], singleS = [new THREE.Mesh(geo, shared)];

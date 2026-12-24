@@ -663,7 +663,7 @@ registerTest(
       },
       {
         label: 'sdkparity-water-deform',
-        glsl: `const float uWindAmp = 0.0;\nconst float uIsWater = 1.0;\nconst float uWaveHeight = 1.0;\n${deformFn}`,
+        glsl: `const float uWindAmp = 0.0;\nconst float uIsWater = 1.0;\nconst float uWaveAmplitude = 1.0;\n${deformFn}`,
         main: probeSwitch([
           'vec4(ashfoxDeformOffset(vec3(1.0, 0.0, 1.0), vec2(0.5), 5.0, 2.0).y - ashfoxDeformOffset(vec3(1.0, 0.0, 1.0), vec2(0.5), 5.0, 0.0).y, 0.0, 0.0, 1.0)',
         ]),

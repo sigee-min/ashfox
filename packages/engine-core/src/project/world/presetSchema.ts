@@ -149,9 +149,16 @@ export const presetSchemas = {
     foam_strength = 0.75;
     foam_band_width_m = 0.42;
     foam_persistence_s = 2.2;
-    wave_scale = 0.85;
-    choppiness = 0.45;
-    flow_speed_scale = 1.35;
+    wave_length_m = 13.5;
+    wave_amplitude_m = 0.0272;
+    wave_steepness = 0.54;
+    ripple_slope = 0.071;
+    flow_speed_m_s = 0.6075;
+    foam_r = 0.88;
+    foam_g = 0.94;
+    foam_b = 0.98;
+    god_rays = 0.35;
+    underwater_clarity = 0.75;
     clarity = 0.88;
   } }`,
     fields: {
@@ -176,10 +183,17 @@ export const presetSchemas = {
       foam_strength: rf('Foam strength.'),
       foam_band_width_m: rf('Foam band width m.'),
       foam_persistence_s: rf('Foam persistence s.'),
-      wave_scale: rf('Wave scale.'),
-      choppiness: rf('Choppiness.'),
-      flow_speed_scale: rf('Flow speed scale.'),
+      wave_length_m: req(num(0.1, 1000, 'ratio'), 'Length of the longest swell, metres.'),
+      wave_amplitude_m: req(num(0, 3, 'ratio'), 'Height of the swells above still water, metres.'),
+      wave_steepness: req(num(0, 1, 'ratio'), 'Steepness of the swells; 1 folds their crests.'),
+      ripple_slope: req(num(0, 1, 'ratio'), 'Slope of the small ripples on the swell.'),
+      flow_speed_m_s: req(num(0, 10, 'ratio'), 'Drift of the surface along the current, m/s.'),
       clarity: rf('Clarity.'),
+      foam_r: rf('Foam colour, linear red.'),
+      foam_g: rf('Foam colour, linear green.'),
+      foam_b: rf('Foam colour, linear blue.'),
+      god_rays: req(num(0, 2, 'ratio'), 'Strength of light shafts seen under water.'),
+      underwater_clarity: req(num(0, 1, 'ratio'), 'Clarity of the view under water, 0 to 1.'),
       shore_extinction_r: opt(ratio, 'Shore extinction r.'),
       shore_extinction_g: opt(ratio, 'Shore extinction g.'),
       shore_extinction_b: opt(ratio, 'Shore extinction b.'),

@@ -4,15 +4,22 @@
 //! Shares [`WET_SHADER_WGSL`] so PR #3672's reserved `AshfoxTerrainArrayExtension` can call
 //! `ashfox_eval_wet_surface(...)` directly before `apply_pbr_lighting(pbr_input)`.
 
-use crate::atmosphere::{NIGHT_STORM_GLOW_HORIZON, NIGHT_STORM_GLOW_ZENITH, eval_physical_sky};
+use crate::atmosphere::{NIGHT_STORM_GLOW_HORIZON, NIGHT_STORM_GLOW_ZENITH};
 use crate::materials::WET_SHADER_WGSL;
 use crate::{AshfoxLookPlan, LookStage};
 use bevy::asset::{Asset, Handle, uuid_handle};
 use bevy::ecs::resource::Resource;
-use bevy::math::Vec3;
-use bevy::pbr::{ExtendedMaterial, MaterialExtension, StandardMaterial};
+use bevy::image::Image;
+use bevy::math::{UVec4, Vec3};
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{
+    ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
+    StandardMaterial,
+};
 use bevy::reflect::TypePath;
-use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::render::render_resource::{
+    AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+};
 use bevy::shader::{Shader, ShaderRef};
 
 /// Fixed internal handle for the Bevy `MaterialExtension` shader built from `wet.wgsl`.
@@ -122,9 +129,9 @@ impl AshfoxWetParams {
         } else {
             1.0
         };
-        self.env_horizon =
-            Vec3::from_array(eval_physical_sky([0.0, 0.08, -1.0], &plan.sky)) * inv_exp;
-        self.env_zenith = Vec3::from_array(eval_physical_sky([0.0, 1.0, 0.0], &plan.sky)) * inv_exp;
+        [self.env_horizon, self.env_zenith] = plan
+            .sky_reflection
+            .map(|radiance| Vec3::from_array(radiance) * inv_exp);
         self.storm = self.rain_intensity;
         self.cloud_cover = plan.sky.cloud_coverage.max(if self.rain_intensity > 0.05 {
             0.85
@@ -136,17 +143,149 @@ impl AshfoxWetParams {
 
 /// Bevy 0.20.1 `MaterialExtension` carrying runtime wetness parameters for solid materials.
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone, Default)]
+#[bind_group_data(AshfoxWetKey)]
 pub struct AshfoxWetExtension {
     /// Wetness and sky-miss parameters bound at `@group(3) @binding(100)`.
     #[uniform(100)]
     pub params: AshfoxWetParams,
+    /// Tile arrays of regional archetypes; a vertex names its layer in the alpha of its colour.
+    #[texture(101, dimension = "2d_array")]
+    #[sampler(102)]
+    pub layer_base: Option<Handle<Image>>,
+    /// Occlusion, roughness, metal and height of each layer.
+    #[texture(103, dimension = "2d_array")]
+    pub layer_mr: Option<Handle<Image>>,
+    /// Tangent normals of each layer.
+    #[texture(104, dimension = "2d_array")]
+    pub layer_normal: Option<Handle<Image>>,
+    /// What the arrays are.
+    #[uniform(105)]
+    pub layers: AshfoxLayerParams,
+}
+
+/// What a material knows of the arrays it samples.
+#[derive(ShaderType, Debug, Clone, Copy, Default)]
+pub struct AshfoxLayerParams {
+    /// TEXCOORD_0 times this counts blocks; 0 where the material samples no array.
+    pub uv_scale: f32,
+    /// Layers from here on give off.
+    pub glow_from: u32,
+    /// Gain of what they give off, by the stage.
+    pub glow_gain: f32,
+    /// A bit per layer that rain does not wet.
+    pub dry: [UVec4; 2],
 }
 
 impl MaterialExtension for AshfoxWetExtension {
     fn fragment_shader() -> ShaderRef {
         ShaderRef::Handle(WET_EXT_SHADER_HANDLE.clone())
     }
+    // An array material needs another alpha test in every pass that writes depth, normals or
+    // motion. Deferred passes and every other material keep the prepass of Bevy.
+    fn specialize(
+        _pipeline: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &MeshVertexBufferLayoutRef,
+        key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        let prepass = descriptor
+            .vertex
+            .shader_defs
+            .contains(&"PREPASS_PIPELINE".into());
+        if let Some(fragment) = &mut descriptor.fragment
+            && prepass
+            && key.bind_group_data.layered
+            && !descriptor
+                .vertex
+                .shader_defs
+                .contains(&"DEFERRED_PREPASS".into())
+        {
+            fragment.shader = WET_PREPASS_SHADER_HANDLE;
+        }
+        Ok(())
+    }
 }
+
+/// What of the extension picks a pipeline.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct AshfoxWetKey {
+    layered: bool,
+}
+
+impl From<&AshfoxWetExtension> for AshfoxWetKey {
+    fn from(extension: &AshfoxWetExtension) -> Self {
+        Self {
+            layered: extension.layers.uv_scale > 0.0,
+        }
+    }
+}
+
+/// Prepass of an array material: cut-outs of its layers.
+pub const WET_PREPASS_SHADER_HANDLE: Handle<Shader> =
+    uuid_handle!("7b1e5c02-9a4d-4d2f-8c11-2f6a9d3b7e55");
+
+/// Builds the prepass shader of the wet material.
+pub fn build_wet_prepass_shader() -> Shader {
+    let source = WET_PREPASS_SOURCE.replace("{LAYERS}", LAYER_BINDINGS);
+    Shader::from_wesl(source, "ashfox://look/wet_prepass.wgsl")
+}
+
+const LAYER_BINDINGS: &str = r#"
+struct AshfoxLayerParams {
+    uv_scale: f32,
+    glow_from: u32,
+    glow_gain: f32,
+    dry: array<vec4<u32>, 2>,
+}
+
+@group(3) @binding(101) var layer_base: texture_2d_array<f32>;
+@group(3) @binding(102) var layer_sampler: sampler;
+@group(3) @binding(103) var layer_mr: texture_2d_array<f32>;
+@group(3) @binding(104) var layer_normal: texture_2d_array<f32>;
+@group(3) @binding(105) var<uniform> layers: AshfoxLayerParams;
+"#;
+
+const WET_PREPASS_SOURCE: &str = r#"
+import bevy_pbr::prepass::io::VertexOutput;
+@if(PREPASS_FRAGMENT)
+import bevy_pbr::prepass::io::FragmentOutput;
+@if(MOTION_VECTOR_PREPASS)
+import bevy_pbr::render::pbr_prepass_functions::calculate_motion_vector;
+import bevy_pbr::render::pbr_bindings::material;
+{LAYERS}
+// COLOR_0.a names the layer and is no opacity.
+fn cut(in: VertexOutput) {
+    @if(MAY_DISCARD && VERTEX_UVS_A && VERTEX_COLORS) {
+        let layer = u32(in.color.a * 255.0 + 0.5);
+        let uv = in.uv * layers.uv_scale;
+        if textureSample(layer_base, layer_sampler, uv, layer).a < material.alpha_cutoff {
+            discard;
+        }
+    }
+}
+
+@if(PREPASS_FRAGMENT)
+@fragment
+fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
+    cut(in);
+    var out: FragmentOutput;
+    @if(UNCLIPPED_DEPTH_ORTHO_EMULATION)
+    out.frag_depth = in.unclipped_depth;
+    @if(NORMAL_PREPASS) {
+        let normal = select(-in.world_normal, in.world_normal, is_front);
+        out.normal = vec4<f32>(normalize(normal) * 0.5 + vec3<f32>(0.5), 1.0);
+    }
+    @if(MOTION_VECTOR_PREPASS)
+    out.motion_vector = calculate_motion_vector(in.world_position, in.previous_world_position);
+    return out;
+}
+
+@if(!PREPASS_FRAGMENT)
+@fragment
+fn fragment(in: VertexOutput) {
+    cut(in);
+}
+"#;
 
 /// Public extended material alias bound to solid wettable world and prop meshes.
 pub type AshfoxWetMaterial = ExtendedMaterial<StandardMaterial, AshfoxWetExtension>;
@@ -172,6 +311,33 @@ fn fragment(
 ) -> FragmentOutput {
     let in = vertex_output;
     var pbr_input = pbr_input_from_standard_material(in, is_front);
+    var here = wet;
+    @if(VERTEX_UVS_A && VERTEX_COLORS && VERTEX_TANGENTS) {
+        if layers.uv_scale > 0.0 {
+            // COLOR_0.a names the layer and is no opacity; factors apply as in glTF.
+            let layer = u32(in.color.a * 255.0 + 0.5);
+            let uv = in.uv * layers.uv_scale;
+            let base = textureSample(layer_base, layer_sampler, uv, layer);
+            let mr = textureSample(layer_mr, layer_sampler, uv, layer);
+            let n = textureSample(layer_normal, layer_sampler, uv, layer).xyz * 2.0 - vec3<f32>(1.0);
+            let factor = pbr_input.material.base_color.rgb;
+            pbr_input.material.base_color = vec4<f32>(base.rgb * factor, base.a);
+            pbr_input.material.perceptual_roughness *= mr.g;
+            pbr_input.material.metallic *= mr.b;
+            pbr_input.diffuse_occlusion *= mr.r;
+            let wn = pbr_input.world_normal;
+            let t = normalize(in.world_tangent.xyz);
+            pbr_input.N = normalize(t * n.x + cross(wn, t) * in.world_tangent.w * n.y + wn * n.z);
+            let gain = select(0.0, layers.glow_gain, layer >= layers.glow_from);
+            let glow = pbr_input.material.emissive.rgb * base.rgb * gain;
+            pbr_input.material.emissive = vec4<f32>(glow, 0.0);
+            if ((layers.dry[layer / 128u][(layer / 32u) % 4u] >> (layer % 32u)) & 1u) != 0u {
+                here.surface_wetness = 0.0;
+                here.puddle_coverage = 0.0;
+                here.rain_intensity = 0.0;
+            }
+        }
+    }
     pbr_input.material.base_color = alpha_discard(
         pbr_input.material.flags,
         pbr_input.material.alpha_cutoff,
@@ -188,7 +354,7 @@ fn fragment(
         geom_n,
         in.world_position.xyz,
         0.5,
-        wet,
+        here,
     );
     pbr_input.material.base_color = vec4<f32>(wet_res.base_color, pbr_input.material.base_color.a);
     pbr_input.material.perceptual_roughness = wet_res.perceptual_roughness;
@@ -246,7 +412,7 @@ pub fn build_wet_kernel_wgsl() -> String {
 /// Builds the Bevy 0.20.1 WESL shader asset wrapping `wet.wgsl` as the single kernel source.
 pub fn build_wet_extension_shader() -> Shader {
     let source = format!(
-        "{WET_EXT_HEADER}\n{}\n{WET_EXT_ENTRY}",
+        "{WET_EXT_HEADER}\n{LAYER_BINDINGS}\n{}\n{WET_EXT_ENTRY}",
         build_wet_kernel_wgsl()
     );
     Shader::from_wesl(source, "ashfox://look/wet.wgsl")

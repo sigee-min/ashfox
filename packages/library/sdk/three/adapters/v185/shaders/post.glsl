@@ -494,7 +494,7 @@ uniform mat4 uPrevViewProj;
 uniform float uWindTime;
 uniform float uWindPrevTime;
 uniform float uWindAmp;
-uniform float uWaveHeight;
+uniform float uWaveAmplitude;
 uniform float uWaveTime;
 uniform float uWavePrevTime;
 uniform float uIsWater;
@@ -542,9 +542,9 @@ vec3 ashfoxDeformOffset(vec3 localPos, vec2 uvCoord, float windTime, float waveT
     d.x += sway * uWindAmp * weight;
     d.z += cos(windTime * 1.5 + phase * 0.9) * uWindAmp * 0.55 * weight;
   }
-  if (uIsWater > 0.5 && uWaveHeight > 0.0001) {
+  if (uIsWater > 0.5 && uWaveAmplitude > 0.0001) {
     float wp = localPos.x * 0.45 + localPos.z * 0.37;
-    d.y += sin(waveTime * 1.6 + wp) * uWaveHeight * 0.35;
+    d.y += sin(waveTime * 1.6 + wp) * uWaveAmplitude;
   }
   return d;
 }

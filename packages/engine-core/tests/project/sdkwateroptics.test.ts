@@ -73,14 +73,14 @@ registerTest(
     ] as const;
     const p3 = motionCases.map(
       ([v, t]) =>
-        `vec4(ashfoxWaterMotion(vec2(${gf(v.x)}, ${gf(v.z)}), vec2(${gf(v.fx)}, ${gf(v.fz)}), ${gf(v.depth * 64 + v.marine)}, vec2(${gf(v.cascX)}, ${gf(v.cascY)}), ${gv(v.motion!)}, ${gf(t)}, vec3(1.0, 0.0, 0.0)), 1.0)`,
+        `vec4(ashfoxWaterMotion(vec2(${gf(v.x)}, ${gf(v.z)}), vec2(${gf(v.fx)}, ${gf(v.fz)}), ${gf(v.depth * 64 + v.marine)}, vec2(${gf(v.cascX)}, ${gf(v.cascY)}), ${gv(v.motion)}, ${gf(t)}, vec3(1.0, 0.0, 0.0)), 1.0)`,
     );
 
     const p4Glsl = `
 vec4 ashfoxTestWaveSurface() {
   vec3 d;
   vec3 n;
-  ashfoxWaterSurface(vec2(${gf(ref.x)}, ${gf(ref.z)}), vec2(${gf(ref.fx)}, ${gf(ref.fz)}), ${gf(ref.depth * 64 + ref.marine)}, vec2(${gf(ref.cascX)}, ${gf(ref.cascY)}), ${gv(ref.motion!)}, ${gf(0.73)}, vec3(0.0, 1.0, 0.0), d, n);
+  ashfoxWaterSurface(vec2(${gf(ref.x)}, ${gf(ref.z)}), vec2(${gf(ref.fx)}, ${gf(ref.fz)}), ${gf(ref.depth * 64 + ref.marine)}, vec2(${gf(ref.cascX)}, ${gf(ref.cascY)}), ${gv(ref.motion)}, ${gf(0.73)}, vec3(0.0, 1.0, 0.0), d, n);
   return vec4(d, n.y);
 }`;
     const p4Exprs = [

@@ -1565,10 +1565,17 @@ Water
 | `foam_strength` | `{"kind":"number","unit":"ratio"}` | false | — | Foam strength. |
 | `foam_band_width_m` | `{"kind":"number","unit":"ratio"}` | false | — | Foam band width m. |
 | `foam_persistence_s` | `{"kind":"number","unit":"ratio"}` | false | — | Foam persistence s. |
-| `wave_scale` | `{"kind":"number","unit":"ratio"}` | false | — | Wave scale. |
-| `choppiness` | `{"kind":"number","unit":"ratio"}` | false | — | Choppiness. |
-| `flow_speed_scale` | `{"kind":"number","unit":"ratio"}` | false | — | Flow speed scale. |
+| `wave_length_m` | `{"kind":"number","unit":"ratio","min":0.1,"max":1000}` | false | — | Length of the longest swell, metres. |
+| `wave_amplitude_m` | `{"kind":"number","unit":"ratio","min":0,"max":3}` | false | — | Height of the swells above still water, metres. |
+| `wave_steepness` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | false | — | Steepness of the swells; 1 folds their crests. |
+| `ripple_slope` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | false | — | Slope of the small ripples on the swell. |
+| `flow_speed_m_s` | `{"kind":"number","unit":"ratio","min":0,"max":10}` | false | — | Drift of the surface along the current, m/s. |
 | `clarity` | `{"kind":"number","unit":"ratio"}` | false | — | Clarity. |
+| `foam_r` | `{"kind":"number","unit":"ratio"}` | false | — | Foam colour, linear red. |
+| `foam_g` | `{"kind":"number","unit":"ratio"}` | false | — | Foam colour, linear green. |
+| `foam_b` | `{"kind":"number","unit":"ratio"}` | false | — | Foam colour, linear blue. |
+| `god_rays` | `{"kind":"number","unit":"ratio","min":0,"max":2}` | false | — | Strength of light shafts seen under water. |
+| `underwater_clarity` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | false | — | Clarity of the view under water, 0 to 1. |
 | `shore_extinction_r` | `{"kind":"number","unit":"ratio"}` | true | — | Shore extinction r. |
 | `shore_extinction_g` | `{"kind":"number","unit":"ratio"}` | true | — | Shore extinction g. |
 | `shore_extinction_b` | `{"kind":"number","unit":"ratio"}` | true | — | Shore extinction b. |
