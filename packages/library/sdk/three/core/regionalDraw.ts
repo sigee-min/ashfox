@@ -700,7 +700,10 @@ class RegionalDraw {
     lit(deps, set.holder, all);
     for (const [at, part] of model.parts.entries()) {
       for (const mesh of [set.meshes[at], set.far[at]]) {
-        if (mesh) mesh.castShadow = part.castShadow;
+        if (!mesh) continue;
+        mesh.castShadow = part.castShadow;
+        // Said on the mesh too: an atmosphere that comes later reads it there.
+        if (!part.castShadow) mesh.userData.ashfoxCastShadow = false;
       }
     }
     deps.compile(set.holder);
