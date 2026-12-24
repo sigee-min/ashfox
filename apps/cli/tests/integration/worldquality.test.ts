@@ -22,6 +22,7 @@ const lens = 'preset = portrait_subject; focus = subject;';
 
 const source = `ashfox 1
 world tidal_glass { import "std/world/terrain/landscapes" as lands; seed = 7; block = 1m;
+  eye_above = 32m; travel = (128m, 128m); projection_scale = 69;
   terrain ground { preset = lands.green_coast; size = (128m, 128m); }
   ${preview('lagoon', 'quality = high;')}
   ${preview('reef', 'quality = balanced;')}
