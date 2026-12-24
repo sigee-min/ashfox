@@ -30,7 +30,7 @@ put('a/kiln.ashfox', kiln.replace('floor ground {', cellar));
 const walled = 'set { at = (8b, 1b, 11b); block = highlight; } set {';
 put('a/walled.ashfox', kiln.replace('set {', walled));
 put('a/quay/quay.ashfox', showcase('module/quay/quay'));
-for (const name of ['gull', 'post', 'spare', 'aside', 'pier'])
+for (const name of ['gull', 'post', 'spare', 'aside', 'pier', 'tree'])
   put(`a/${name}.ashfox`, `ashfox 1 model ${name} {}`);
 put(
   'a/kit.ashfox',
@@ -50,6 +50,7 @@ put(
   export structure unit = "./inn.ashfox"; export structure hall = "./kiln.ashfox";
   export structure walled = "./walled.ashfox"; export prop pier = "./pier.ashfox";
   export prop post = "./post.ashfox"; export prop spare = "./spare.ashfox";
+  export prop tree = "./tree.ashfox";
   export audio calm {
     rule shore { preset = beds.OceanSurf; near_water = 12m; space = outside; }
     rule hearth { preset = beds.OceanSurf; space = inside; }
@@ -67,6 +68,9 @@ const modules = packs.map((pack) => pack.module);
 const sizes: Record<string, number[]> = { spare: [3, 2, 3, -1], pier: [3, 3, 8, -2] };
 const grid = ([w = 1, h = 2, d = 1, originY = 0]: number[]) =>
   ({ size: [w, h, d], originY, voxels: new Uint16Array(w * h * d).fill(1), states: [] }) as never;
+// A trunk of one block under a top of five: it stands on one cell and its crown reaches two more.
+const tree = grid([5, 3, 5]) as unknown as { voxels: Uint16Array };
+for (let at = 0; at < 50; at += 1) tree.voxels[at] = Number(at % 25 === 12);
 const cellsOf = ({ minX, minZ, maxX, maxZ }: regional.PlacedObject['footprint'], r = 0) =>
   [...Array(maxX - minX + 1 + 2 * r).keys()].flatMap((x) =>
     [...Array(maxZ - minZ + 1 + 2 * r).keys()].map((z) => [x + minX - r, z + minZ - r] as const),
@@ -83,7 +87,12 @@ const inputOf = (seed: number, blocks: string): regional.RegionalInput => {
   const { draft } = wi.parseWorldIntent(source, 'a/world.ashfox');
   const { intent, diagnostics } = wi.resolveWorldIntent(draft!, modules);
   assert.ok(intent, JSON.stringify(diagnostics));
-  return { intent, packs, objectOf: (path: string) => grid(sizes[path.slice(2, -7)] ?? []) };
+  return {
+    intent,
+    packs,
+    objectOf: (path: string) =>
+      path === 'a/tree.ashfox' ? (tree as never) : grid(sizes[path.slice(2, -7)] ?? []),
+  };
 };
 
 const TOWN = `place homes { in = core; use = [k.unit, k.hall]; count = 5; front = main; }
@@ -94,6 +103,7 @@ const TOWN = `place homes { in = core; use = [k.unit, k.hall]; count = 5; front 
   populate birds { in = core; use = k.gulls; count = 7; }
   populate flags { along = main; use = k.post; count = 3; }
   populate piers { in = core; use = k.pier; count = 2; support = shore; }
+  populate trees { in = core; use = k.tree; count = 9; }
   zone w { on = ground; scale = small; density = 0.4; size = (56b, 56b); at = (-55b, 40b);
     frame = terrain; }
   plaza a { in = w; size = (5b, 5b); at = (-18b,-8b); frame = zone; links = [b]; surface=k.paving; }
@@ -106,6 +116,57 @@ const tilesOf = (plan: regional.RegionalPlan): regional.RegionalTile[] => {
     const tile = { tx: minTx + (i % (maxTx - minTx)), tz: minTz + Math.floor(i / (maxTx - minTx)) };
     return regional.regionalTile(plan, tile);
   });
+};
+
+/** Nothing stands where people pass or look out of a door, no crown is over them, gaps hold. */
+const room = (tiles: readonly regional.RegionalTile[]): void => {
+  const houses = tiles.flatMap((tile) => tile.structures);
+  const things = tiles.flatMap((tile) => tile.objects);
+  const ground = new Map(tiles.flatMap((t) => t.ground).map((c) => [`${c.x},${c.z}`, c]));
+  const doorways = new Set(
+    houses
+      .flatMap((house) => house.doors)
+      .flatMap(({ threshold: { x, z }, outward: { dx, dz }, width }) =>
+        [1, 2, 3].flatMap((step) =>
+          [...Array(width).keys()].map(
+            (n) => `${x + dx * step - dz * n},${z + dz * step + dx * n}`,
+          ),
+        ),
+      ),
+  );
+  const built = new Set(houses.flatMap(({ footprint }) => cellsOf(footprint).map(String)));
+  const hedges = new Set(
+    houses.flatMap(({ lot }) =>
+      cellsOf(lot)
+        .filter(([x, z]) => x === lot.minX || x === lot.maxX || z === lot.minZ || z === lot.maxZ)
+        .map(String),
+    ),
+  );
+  const owner = new Map(
+    things.flatMap(({ id, footprint }) => cellsOf(footprint).map((c) => [String(c), id] as const)),
+  );
+  for (const { id, kind, footprint } of things) {
+    if (kind === 'actor') continue;
+    const line = /lamps|flags/.test(id);
+    for (const cell of cellsOf(footprint).map(String)) {
+      const stands = ground.get(cell)?.surface;
+      assert.ok(!stands || (stands === 'shoulder' && line), `${id}: ${stands}`);
+      assert.ok(!doorways.has(cell), `${id} stands in a doorway`);
+      assert.ok(line || !hedges.has(cell), `${id} stands on a hedge line`);
+    }
+    for (const cell of cellsOf(footprint, id.includes('trees') ? 2 : 0).map(String)) {
+      const under = built.has(cell) || doorways.has(cell) || ground.get(cell)?.surface === 'walk';
+      assert.ok(!under, `the crown of ${id} is over ${cell}`);
+      assert.ok(!owner.get(cell)?.includes('lamps') || line, `the crown of ${id} is on a lamp`);
+    }
+    // What a zone places keeps a free cell around it; a line keeps at least half its spacing.
+    for (const cell of line ? [] : cellsOf(footprint, 1))
+      assert.equal(owner.get(String(cell)) ?? id, id, `${id} touches at ${cell}`);
+  }
+  const lamps = things.filter((thing) => thing.id.includes('lamps')).map((thing) => thing.origin);
+  for (const [at, a] of lamps.entries())
+    for (const b of lamps.slice(at + 1))
+      assert.ok(Math.abs(a.x - b.x) + Math.abs(a.z - b.z) >= 5, `lamps at ${a.x},${a.z}`);
 };
 
 const check = (input: regional.RegionalInput, plan: regional.RegionalPlan): void => {
@@ -206,6 +267,10 @@ const check = (input: regional.RegionalInput, plan: regional.RegionalPlan): void
   }
   assert.equal(things.length, plan.zones.flatMap((zone) => zone.objects).length);
   assert.equal(things.filter((thing) => thing.id.includes('flags')).length, 3);
+  for (const { symbol, use } of input.intent.populates)
+    for (const thing of things.filter((thing) => thing.blockSymbol === symbol))
+      assert.equal(thing.packId, use.id, thing.id);
+  room(tiles);
   const wet = new Set<string>();
   for (const { terrain: t, columns, decorations } of tiles) {
     const small = new Set(decorations.flatMap((group) => [...group.cells]));
@@ -259,6 +324,12 @@ const run = async (): Promise<void> => {
     assert.ok(result.ok, result.ok ? '' : result.error.message);
     check(input, result.plan);
   }
+  const crowd = `populate woodtrees { in = core; use = k.tree; density = 0.2; }
+  populate crowd { in = core; use = k.post; density = 1; }`;
+  const core = TOWN.slice(0, TOWN.indexOf('  zone w'));
+  const full = regional.planRegionalWorld(inputOf(7, `${core} ${crowd}`));
+  assert.ok(full.ok);
+  room(tilesOf(full.plan));
   // The factor on ground plants thins them and nothing else; unstated is 1.
   const planted = (floraDensity?: number) => {
     const result = regional.planRegionalWorld({ ...inputOf(1, TOWN), floraDensity });
@@ -272,6 +343,14 @@ const run = async (): Promise<void> => {
   assert.equal(planted(2).plants, usual.plants, 'a chance is at most 1');
   assert.ok(none.plants === 0 && half.plants > 0 && half.plants < usual.plants);
   assert.deepEqual(none.objects, usual.objects);
+  const grown = (density: number) => {
+    const asked = `populate trees { in = core; use = k.tree; density = ${density}; }`;
+    const result = regional.planRegionalWorld(inputOf(1, asked));
+    assert.ok(result.ok);
+    return result.plan.zones.flatMap((zone) => zone.objects).length;
+  };
+  const [thin, thick] = [grown(0.001), grown(0.002)];
+  assert.ok(thin > 0 && thick > 1.8 * thin && thick < 2.2 * thin, `${thin} and ${thick} trees`);
   for (const [blocks, code] of [
     ['place x { in = core; use = [k.unit, k.walled]; count = 2; }', 'unreachable-door'],
     ['place x { in = core; use = k.unit; count = 1; support = shore; }', 'unreachable-door'],
@@ -280,7 +359,10 @@ const run = async (): Promise<void> => {
     ['populate x { in = core; use = k.post; count = 9999; support = water; }', 'no-room'],
   ] as const) {
     const result = regional.planRegionalWorld(inputOf(1, blocks));
-    assert.equal(result.ok ? 'ok' : result.error.code, `world.${code}`, blocks);
+    assert.ok(!result.ok, blocks);
+    assert.equal(result.error.code, `world.${code}`, blocks);
+    const marked = read('a/world.ashfox')!.slice(result.error.span.start.offset);
+    assert.ok(marked.startsWith(blocks.slice(0, 7)), `${code} marks ${marked.slice(0, 20)}`);
   }
   for (const id of ['3 1', '1 1', '1 5']) {
     const [weight, edge] = id.split(' ').map(Number) as [number, number];
