@@ -14,8 +14,6 @@ import {
   joinRegionalFile,
   readRegionalHeader,
   readRegionalLine,
-  readRegionalIndex,
-  regionalGenerationFiles,
   regionalHeaderFiles,
   regionalPartPaths,
   regionalTileKey,
@@ -26,16 +24,13 @@ import type {
   RegionalPointer,
   RegionalTileRecord,
 } from '../../../../library/sdk/spec/regionalIndex';
+import { refuse } from './files';
 import { assertGrounds, checkGroundHere, createWorldGate } from './gate';
 import type { CheckGround, Built, GroundTask } from './gate';
 
 /** As the engine names a digest. */
 const sha256Of = (bytes: Uint8Array): string =>
   `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
-
-const refuse = (message: string): never => {
-  throw new Error(`Regional output refused: ${message}`);
-};
 
 /** One file on disk, against its own digest where it is a part. */
 const readPiece = (directory: string, path: string, digest: string | undefined): Buffer => {
@@ -157,35 +152,4 @@ export const verifyGeneration = async (
   const tasks = grounds.map((ground) => ({ ...ground, built }));
   assertGrounds(tasks, await checkGround(tasks));
   return files;
-};
-
-/**
- * A world directory holds `current.json` and exactly the files the index of its generation names,
- * in parts where they lie so.
- * `files` are its paths from that directory; contents and digests are not read here.
- */
-export const checkWorldFiles = (
-  files: readonly string[],
-  read: (path: string) => Uint8Array,
-): void => {
-  const textOf = (path: string): string => {
-    if (!files.includes(path)) refuse(`${path} is missing`);
-    return Buffer.from(read(path)).toString('utf8');
-  };
-  const { generation, indexParts } = JSON.parse(textOf('current.json')) as RegionalPointer;
-  if (typeof generation !== 'string') refuse('current.json names no generation');
-  const under = `generations/${generation}/`;
-  const index = { path: REGIONAL_INDEX_FILE, parts: indexParts };
-  const joined = joinRegionalFile(index, (path) => {
-    if (!files.includes(under + path)) refuse(`${under}${path} is missing`);
-    return read(under + path);
-  });
-  const listed = readRegionalIndex(new TextDecoder().decode(joined));
-  const named = regionalGenerationFiles(listed, indexParts);
-  const expected = new Set(['current.json', ...named.map((path) => under + path)]);
-  const actual = new Set(files);
-  const missing = [...expected].find((path) => !actual.has(path));
-  if (missing) refuse(`${missing} is missing`);
-  const unlisted = files.find((path) => !expected.has(path));
-  if (unlisted) refuse(`${unlisted} is not listed by the index`);
 };

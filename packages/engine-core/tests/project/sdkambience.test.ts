@@ -297,6 +297,7 @@ const runAudioChecks = async (): Promise<void> => {
           'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
             export terrain flat { base = 7m; relief = 4m; sea = 4m; top = ground.GrassTopSurface; } }`,
           'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 43; block = 1m;
+            eye_above = 32m; travel = (64m, 64m); projection_scale = 424;
             terrain ground { preset = k.flat; size = (64m, 64m); }
             preview gate { at = (16m, 20m, 16m); target = (0m, 10m, 0m); } }`,
         },
