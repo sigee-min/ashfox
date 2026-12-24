@@ -7,8 +7,14 @@ import type {
   RegionalSide,
   RegionalTileRecord,
 } from '../../../../../../../library/sdk/spec/regionalIndex';
-import { createTerrainMeshBuffers, pushQuadDepth, pushQuadFlat } from '../worldBuffer';
+import {
+  createTerrainMeshBuffers,
+  packWaterDepth,
+  pushQuadDepth,
+  pushQuadFlat,
+} from '../worldBuffer';
 import { pushTerrainQuad } from '../worldBuffer';
+import { WATER_OCEAN } from '../../../../../compiler/world/regions';
 import type { GreedyMeshBuffers, TerrainMeshBuffers } from '../worldBuffer';
 import { aoQuadUv1 } from '../worldTerrainAo';
 import type { Bake } from './bake';
@@ -26,6 +32,7 @@ export interface MeshSpec {
   readonly layers: RegionalLayers;
   /** Corner contact shade, which needs columns around the tile. */
   readonly contact: boolean;
+  readonly waterKinds: readonly number[];
 }
 
 export interface TileMesh {
@@ -34,7 +41,8 @@ export interface TileMesh {
   readonly side: number;
   readonly bake: Bake;
   readonly terrain: TerrainMeshBuffers;
-  readonly water: GreedyMeshBuffers;
+  /** One buffer per water body of the scene. */
+  readonly water: readonly GreedyMeshBuffers[];
   /** Ground faces that are held back, to end the index list side by side. */
   readonly closing: Readonly<Record<RegionalSide, Closing[]>>;
 }
@@ -55,7 +63,7 @@ export const createTileMesh = (spec: MeshSpec, side: number, bake: Bake): TileMe
   side,
   bake,
   terrain: createTerrainMeshBuffers(),
-  water: {
+  water: spec.waterKinds.map(() => ({
     positions: [],
     normals: [],
     uvs: [],
@@ -64,7 +72,7 @@ export const createTileMesh = (spec: MeshSpec, side: number, bake: Bake): TileMe
     colors: [],
     skipColors: true,
     indices: [],
-  },
+  })),
   closing: { east: [], west: [], south: [], north: [] },
 });
 
@@ -170,12 +178,15 @@ export const solidFace = (
   pushTerrainQuad(terrain, corners, normal, uvs, uv1, flip, sky, rain);
 };
 
-/** A face of water; `packed` is its depth and whether it is sea. */
-export const waterFace = (mesh: TileMesh, face: Face, packed: number): void => {
+/** A face of water `depth` metres deep, in the body of its kind: the one place bodies are told apart. */
+export const waterFace = (mesh: TileMesh, face: Face, depth: number, kind: number): void => {
+  const water = mesh.water[mesh.spec.waterKinds.indexOf(kind)];
+  if (!water) throw new Error(`Water of kind ${kind} has no body in the scene.`);
   const { corners, uvs } = quadOf(mesh, face);
-  pushQuadFlat(mesh.water, corners, NORMALS[face.facing], uvs);
-  mesh.water.uv1!.push(0, 0, 0, 0, 0, 0, 0, 0);
-  pushQuadDepth(mesh.water, packed, packed, packed, packed);
+  const packed = packWaterDepth(depth, Number(kind === WATER_OCEAN));
+  pushQuadFlat(water, corners, NORMALS[face.facing], uvs);
+  water.uv1!.push(0, 0, 0, 0, 0, 0, 0, 0);
+  pushQuadDepth(water, packed, packed, packed, packed);
 };
 
 /** Appends the closing walls after all other ground, and says where each side of them stands. */

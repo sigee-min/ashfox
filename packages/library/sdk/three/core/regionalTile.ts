@@ -20,7 +20,7 @@ import { decodeAshfoxSubSpans, type AshfoxSubChunkData } from './worldSubQuery';
 /** Sections a tile needs to be drawn and asked; light bricks follow for the near ones. */
 const TILE_SECTIONS = ['mesh', 'height', 'nav', 'sub', 'placements', 'decoration'] as const;
 
-export const regionalTileSections = (tile: RegionalTileRecord): string[] =>
+const regionalTileSections = (tile: RegionalTileRecord): string[] =>
   TILE_SECTIONS.filter((name) => tile.sections[name]);
 
 export const regionalTileBytes = (tile: RegionalTileRecord): number =>

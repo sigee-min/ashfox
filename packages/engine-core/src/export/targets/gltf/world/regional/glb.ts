@@ -1,5 +1,5 @@
 /**
- * The GLB of one tile: at most one ground primitive and one water primitive, on positions that are
+ * The GLB of one tile: at most one ground primitive and one water primitive per body, on positions
  * exact on the half-block grid. It names the arrays of the header and holds no image.
  */
 import { GltfBinaryWriter } from '../../mesh/binary';
@@ -58,15 +58,18 @@ export const tileGlb = (name: string, mesh: TileMesh, context: RegionalContext):
       ),
     );
   }
-  if (water.indices.length > 0) {
-    const slot = new Map([[0, { surface: WATER_MATERIAL, cascade: -1 }]]);
-    const slice = {
-      bodyIndex: 0,
-      isCascade: false,
-      buf: water,
-    };
+  const slices = water.flatMap((buf, bodyIndex) =>
+    buf.indices.length > 0 ? [{ bodyIndex, isCascade: false, buf }] : [],
+  );
+  if (slices.length > 0) {
+    const slots = new Map(
+      slices.map(({ bodyIndex }) => [
+        bodyIndex,
+        { surface: WATER_MATERIAL + bodyIndex, cascade: -1 },
+      ]),
+    );
     primitives.push(
-      ...compileWaterBodyPrimitives(writer, [slice], slot, bounds, materials, new Map()),
+      ...compileWaterBodyPrimitives(writer, slices, slots, bounds, materials, new Map()),
     );
   }
   const half = (mesh.side * cell * blockMeters) / 2;
@@ -90,6 +93,6 @@ export const tileGlb = (name: string, mesh: TileMesh, context: RegionalContext):
   return {
     glb: finalizeGlbSync(document),
     closing,
-    triangles: (terrain.indices.length + water.indices.length) / 3,
+    triangles: water.reduce((all, { indices }) => all + indices.length, terrain.indices.length) / 3,
   };
 };

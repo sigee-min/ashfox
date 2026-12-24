@@ -52,7 +52,7 @@ const skinNames = (
 };
 
 /** The materials of a tile. What the ground shows is in the terrain array of the header. */
-const tileMaterials = (): GltfMaterial[] => {
+const tileMaterials = (bodies: number): GltfMaterial[] => {
   const extras = { ashfoxArray: 'terrain' } satisfies RegionalMaterialExtras;
   const materials: GltfMaterial[] = [
     {
@@ -61,7 +61,11 @@ const tileMaterials = (): GltfMaterial[] => {
       extras,
     },
   ];
-  const water = [{ bodyIndex: 0, hasSurface: true, hasCascade: false }];
+  const water = Array.from({ length: bodies }, (_, bodyIndex) => ({
+    bodyIndex,
+    hasSurface: true,
+    hasCascade: false,
+  }));
   appendWaterMaterialIndices(materials, buildWaterMaterialSlots(undefined, false, [], water));
   return materials;
 };
@@ -69,7 +73,7 @@ const tileMaterials = (): GltfMaterial[] => {
 export const shareSurfaces = (
   id: string,
   surfaces: RegionalSurfaces,
-  plan: Pick<RegionalPlan, 'surfaces' | 'ground'>,
+  plan: Pick<RegionalPlan, 'surfaces' | 'ground' | 'waterKinds'>,
   blocks?: AshfoxSettings['blocks'],
 ): SharedSurfaces => {
   const { records, bridge, lamp } = surfaces;
@@ -118,7 +122,7 @@ export const shareSurfaces = (
       bridge: layerOf(bridge),
       lamp: layerOf(lamp),
     },
-    materials: tileMaterials(),
+    materials: tileMaterials(plan.waterKinds.length),
     terrain: terrainArray(registry, blocks),
   };
 };

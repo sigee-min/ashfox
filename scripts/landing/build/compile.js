@@ -159,6 +159,5 @@ const compileAllAssets = async (root, temp) => {
 
 module.exports = {
   catalogFileStem,
-  collectWorldPackage,
   compileAllAssets,
 };

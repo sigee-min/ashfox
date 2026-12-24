@@ -8,7 +8,7 @@ import { combine, FULL } from './spans';
 import { COLUMN_FLAG, NO_WATER } from './types';
 import type { Columns, Light } from './types';
 
-const { paved, marine, bridge, empty, walk } = COLUMN_FLAG;
+const { paved, bridge, empty, walk } = COLUMN_FLAG;
 
 /** One child column seen from the parent: its columns and its index in them. */
 interface Cell {
@@ -70,8 +70,12 @@ const reduceGround = (cells: readonly Cell[], level: number, out: Columns, at: n
   for (const skin of ['surface', 'lip', 'soil', 'rock'] as const) {
     out[skin][at] = mostCommon(pick.map((cell) => cell.from[skin][cell.at]!));
   }
-  out.flags[at] = flags | (flagged(cells, marine).length > 0 ? marine : 0);
-  if (wet.length > 0) out.water[at] = Math.max(...wet.map((cell) => cell.from.water[cell.at]!));
+  out.flags[at] = flags;
+  if (wet.length > 0) {
+    out.water[at] = Math.max(...wet.map((cell) => cell.from.water[cell.at]!));
+    // Where kinds meet in one column the sea wins over a lake, and a lake over a stream.
+    out.waterKind[at] = Math.max(...wet.map((cell) => cell.from.waterKind[cell.at]!));
+  }
   return Math.max(...cells.map((cell) => Math.abs(cell.from.ground[cell.at]! - ground)));
 };
 

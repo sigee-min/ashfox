@@ -13,8 +13,6 @@ import type { Columns, Decoration, LeafInput, Placement, RegionalContext } from 
 /** Columns around a tile that the baked data of the tile reads. */
 const LEAF_PAD = 16;
 
-const WATER_OCEAN = 3;
-
 export interface TileSlice {
   readonly tx: number;
   readonly tz: number;
@@ -112,7 +110,7 @@ export const sliceOf = (tile: RegionalTile, context: RegionalContext): TileSlice
     columns.ground[at] = height;
     if (!(waterKind[at]! > 0 && waterLevelTicks[at]! > height)) continue;
     columns.water[at] = waterLevelTicks[at]!;
-    if (waterKind[at] === WATER_OCEAN) columns.flags[at] = COLUMN_FLAG.marine;
+    columns.waterKind[at] = waterKind[at]!;
   }
   skin(columns, tile, context);
   build(columns, tile, context);
