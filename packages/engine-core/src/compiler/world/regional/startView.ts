@@ -5,12 +5,7 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { WalkCell } from '../access';
 import type { PublicCell } from '../frontage';
-import type { PlacedStructure } from './types';
-
-export interface PlazaView {
-  readonly eye: WalkCell;
-  readonly middle: WalkCell;
-}
+import type { PlacedStructure, PlazaView } from './types';
 
 export const plazaView = (
   cells: readonly PublicCell[],

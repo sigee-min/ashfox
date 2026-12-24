@@ -20,7 +20,6 @@ import type { AccessFailureReason, CardinalDir, WalkCell, WalkSurfaceKind } from
 import type { Bounds2, PublicCell, QuarterTurn } from '../frontage';
 import type { CatchmentSummary, RegionTerrainSpec, RegionTile, SignedTile } from '../regions';
 import type { StructureGrid } from '../../structure/contract';
-import type { PlazaView } from './startView';
 
 export type StructureShapeGrid = Pick<
   StructureGrid,
@@ -175,6 +174,12 @@ export interface FlightGroup {
   /** The swept area. */
   readonly bounds: Bounds2;
   readonly behaviour?: WorldActorBehaviour;
+}
+
+/** Where a visitor stands on a street and the middle of the plaza they look at. */
+export interface PlazaView {
+  readonly eye: WalkCell;
+  readonly middle: WalkCell;
 }
 
 export interface ZonePlan {
