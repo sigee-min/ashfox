@@ -161,6 +161,8 @@ vec4 ashfoxTestWaveSurface() {
       soloValid: number[];
       envValid: [number, number, number];
       poseWeather: number;
+      underground: number;
+      poseCellar: number[];
       poseParentIn: number[];
       poseDirectIn: number[];
       poseStillIn: number[];
@@ -409,14 +411,21 @@ vec4 ashfoxTestWaveSurface() {
           return [[body, pScene.fog!.density.toFixed(5), (0.075 - meta.water[body].underwaterClarity * 0.045).toFixed(5)]];
         });
         dCam.position.copy(open); pWorld.update(0.016, dCam);
-        const pu = waterOf(pWorld.root)[0];
-        const snap = () => [Number((pScene.fog!.density / noon.fogDensity).toFixed(4)), pu.uCameraSubterraneanFactor.value];
+        // Read anew each time: which water stands follows the eye.
+        const snap = () => [Number((pScene.fog!.density / noon.fogDensity).toFixed(4)), Number(waterOf(pWorld.root)[0].uCameraSubterraneanFactor.value.toFixed(4))];
         const rigAt = (target: THREE.Vector3) => { pRig.position.copy(target); pRig.rotation.y = Math.PI / 2; pCam.position.set(10, 0, 0); pRig.position.z += 10; };
         pCam.position.set(0, 0, 0); pRig.position.copy(open);
         pWorld.setWeather('fog'); const poseWeather = Number((pScene.fog!.density / noon.fogDensity).toFixed(4));
-        rigAt(cellar); pWorld.update(0.016, pCam); const poseParentIn = snap();
-        dCam.position.copy(cellar); pWorld.update(0.016, dCam); const poseDirectIn = snap();
+        // Looking elsewhere let the cellar's ground go, so it is streamed again.
+        await pWorld.streamAround(cellar.toArray());
+        // What the public query says of the cellar's sky is what the water is told. The producer keeps
+        // some sky in any cellar, so the fog is asked for over it, under the roof.
+        const span = pWorld.sampleVerticalSpanAt(cellar.x, cellar.z, cellar.y)!;
+        const underground = Number((1 - span.skyAccess).toFixed(4)), roofed = cellar.clone().setY(span.ceilingY + 1.5);
+        rigAt(roofed); pWorld.update(0.016, pCam); const poseParentIn = snap();
+        dCam.position.copy(roofed); pWorld.update(0.016, dCam); const poseDirectIn = snap();
         pWorld.updateStill(pCam, 1); const poseStillIn = snap();
+        dCam.position.copy(cellar); pWorld.update(0.016, dCam); const poseCellar = snap();
         rigAt(open); pWorld.update(0.016, pCam); const poseParentOut = snap();
         pWorld.updateStill(pCam, 1); const poseStillOut = snap();
         pWorld.dispose(); pRt.dispose();
@@ -450,7 +459,7 @@ vec4 ashfoxTestWaveSurface() {
         bed.geometry.dispose(); (bed.material as THREE.Material).dispose(); post.geometry.dispose(); (post.material as THREE.Material).dispose();
         for (const v of oVariants.values()) v.dispose(); oGeo.dispose();
         rt.dispose(); mat.dispose(); geo.dispose(); renderer.dispose();
-        return { day, night, clearMiss, ash, ashReplay, glint, ssrFallback, ssrCut, ssrCut2, ssrSettled, ssrDepth, worldValid, soloValid, envValid: [vClear1, vOvercast, vClear2], poseWeather, poseParentIn, poseDirectIn, poseStillIn, poseParentOut, poseStillOut, under, aer, cloudOpt, cloudDetach, glsl3Out };
+        return { underground, poseCellar, day, night, clearMiss, ash, ashReplay, glint, ssrFallback, ssrCut, ssrCut2, ssrSettled, ssrDepth, worldValid, soloValid, envValid: [vClear1, vOvercast, vClear2], poseWeather, poseParentIn, poseDirectIn, poseStillIn, poseParentOut, poseStillOut, under, aer, cloudOpt, cloudDetach, glsl3Out };
       }
     `,
       await regionalFixture(),
@@ -474,14 +483,16 @@ vec4 ashfoxTestWaveSurface() {
       pixels.envValid[0] > 0.9 && pixels.envValid[1] < 0.2 && pixels.envValid[2] > 0.9,
       `env validity clear->overcast->clear: ${pixels.envValid}`,
     );
-    const inPose = [1, 1];
+    assert.ok(pixels.underground > 0.5, `a cellar is mostly without sky: ${pixels.underground}`);
+    assert.deepEqual(pixels.poseCellar, [4, pixels.underground], 'the camera in a cellar');
+    const inPose = [1, 0];
     const outPose = [4, 0];
     assert.equal(pixels.poseWeather, 4, 'standalone setWeather uses world camera pose');
-    assert.deepEqual(pixels.poseDirectIn, inPose, 'direct camera in a cellar');
-    assert.deepEqual(pixels.poseParentIn, inPose, 'rotated parent live update in a cellar');
-    assert.deepEqual(pixels.poseStillIn, inPose, 'rotated parent still update in a cellar');
-    assert.deepEqual(pixels.poseParentOut, outPose, 'parent-only move live out of the cellar');
-    assert.deepEqual(pixels.poseStillOut, outPose, 'parent-only move still out of the cellar');
+    assert.deepEqual(pixels.poseDirectIn, inPose, 'direct camera under a roof');
+    assert.deepEqual(pixels.poseParentIn, inPose, 'rotated parent live update under a roof');
+    assert.deepEqual(pixels.poseStillIn, inPose, 'rotated parent still update under a roof');
+    assert.deepEqual(pixels.poseParentOut, outPose, 'parent-only move live out into the open');
+    assert.deepEqual(pixels.poseStillOut, outPose, 'parent-only move still out in the open');
     assert.ok(new Set(pixels.under.map((u) => u[2])).size >= 2, `two clarities: ${pixels.under}`);
     for (const [body, fog, own] of pixels.under) assert.equal(fog, own, `under body ${body}`);
     const a = pixels.aer as Record<string, unknown>;

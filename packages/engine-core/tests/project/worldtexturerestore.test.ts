@@ -30,11 +30,13 @@ const run = async (): Promise<void> => {
           const s = new THREE.Scene(), c = new THREE.PerspectiveCamera(50, 1, 0.25, 4000); c.position.set(48, 30, 60); c.lookAt(0, 10, 0);
           const draw = () => { const px = new Uint8Array(S * S * 4); return (r.render(s, c), gl.readPixels(0, 0, S, S, gl.RGBA, gl.UNSIGNED_BYTE, px), px); };
           const rt = createAshfoxRuntime({ scene: s, renderer: r, fetchFn });
-          const w = await rt.loadWorld('current.json', { camera: c, quality: 'balanced', transcoder });
+          // Two lamp lights light the receiver and keep the shaders, which every restore compiles anew, short.
+          const w = await rt.loadWorld('current.json', { camera: c, quality: 'balanced', transcoder, lighting: { maxLights: 2 } });
           await w.streamAround(c);
           // The camera looks down on a floating receiver under a night lamp of the world.
           w.setTimeStage('night');
-          const lamp = new THREE.Vector3(...w.getActiveNightLights()[0]!.position);
+          // The highest lamp, so that the receiver under it stands clear of the ground.
+          const lamp = new THREE.Vector3(...w.getActiveNightLights().map((l: any) => l.position).sort((a: number[], b: number[]) => b[1]! - a[1]!)[0]);
           c.position.set(lamp.x, lamp.y + 4, lamp.z + 5); c.lookAt(lamp.x, lamp.y - 2, lamp.z); c.updateMatrixWorld(true);
           await w.streamAround(c);
           const props = new THREE.Group(), tP = tex([200,90,40,255,220,120,60,255,190,80,30,255,210,110,50,255]), tL = tex([40,160,50,255,40,160,50,255,40,160,50,255,40,160,50,255]);
