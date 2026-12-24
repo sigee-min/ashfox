@@ -6,12 +6,14 @@
 import { LIGHT_SOLID, propagateBlockLight } from '../../../../../lighting/voxelLight';
 import { cellOf, columnAt, eachDug, turnFaces } from './columns';
 import { CELL_FLAG, COLUMN_FLAG } from './types';
-import type { LeafInput, Placement, RegionalContext, Solid } from './types';
+import type { Columns, LeafInput, Placement, RegionalContext, Solid } from './types';
 
 /** Block-light levels a cell of sky loses per block sideways under cover. */
 export const SKY_STEP = 2;
 /** Sky kept deep under cover, of 255. */
 export const SKY_FLOOR = 56;
+/** What is left of it below the ground, where neither weather nor daylight goes: 3 percent. */
+const SKY_BELOW_GROUND = 8;
 const AIR_ABOVE = 2;
 /** Layers under the lowest content, so that whatever lies below the volume is rock. */
 const ROCK_BELOW = 4;
@@ -126,8 +128,8 @@ const fillPlacement = (cells: Cells, placement: Placement, solid: Solid): void =
 };
 
 /** Open cells see all of the sky; it floods sideways under what covers the rest. */
-const seeSky = (volume: LocalVolume): void => {
-  const { size, height, codes, flags, sky, open } = volume;
+const seeSky = (volume: LocalVolume, columns: Columns): void => {
+  const { size, pad, height, y0, codes, flags, sky, open } = volume;
   // Light only has to travel under what covers: the flood is shut out of open cells too, and
   // starts at those of them that are beside covered ones.
   const shut = new Uint8Array(codes.length);
@@ -155,9 +157,15 @@ const seeSky = (volume: LocalVolume): void => {
     }
   }
   const level = propagateBlockLight([size, height, size], shut, seeds, SKY_STEP, ROWS);
-  for (let at = 0; at < sky.length; at += 1) {
-    if (open[at]) sky[at] = 255;
-    else if (!shut[at]) sky[at] = SKY_FLOOR + Math.round((level[at]! * (255 - SKY_FLOOR)) / 15);
+  for (let column = 0; column < size * size; column += 1) {
+    const [x, z] = [(column % size) - pad, Math.floor(column / size) - pad];
+    const ground = columns.ground[columnAt(columns, x, z)]! - y0;
+    for (let y = 0; y < height; y += 1) {
+      const at = column * height + y;
+      const kept = y < ground ? SKY_BELOW_GROUND : SKY_FLOOR;
+      if (open[at]) sky[at] = 255;
+      else if (!shut[at]) sky[at] = kept + Math.round((level[at]! * (255 - kept)) / 15);
+    }
   }
 };
 
@@ -182,7 +190,7 @@ export const buildVolume = (input: LeafInput, context: RegionalContext): LocalVo
   for (const placement of input.placements) {
     fillPlacement(cells, placement, context.solids.get(placement.packId)!);
   }
-  seeSky(volume);
+  seeSky(volume, input.columns);
   return volume;
 };
 

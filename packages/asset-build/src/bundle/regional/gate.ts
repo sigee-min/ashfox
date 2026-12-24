@@ -20,7 +20,10 @@ const MAX_TERRAIN_VERTICES = 262144;
 /** A GLB of this size or more is meshopt-compressed. */
 const MESHOPT_BYTES = 2048;
 const FLOAT32 = 5126;
-/** Streams that hold no float32: in every GLB, and in a tile mesh its texture coordinates too. */
+/**
+ * Streams that hold no float32: in every GLB, and in a tile mesh and a model that samples the
+ * shared arrays, as buildings do, their texture coordinates too.
+ */
 const MODEL_STREAMS = ['POSITION', 'NORMAL', 'TANGENT'];
 const TILE_STREAMS = [...MODEL_STREAMS, 'TEXCOORD_0'];
 /** A column this far from the mean of its neighbours is a spike: 45 m, or 12 columns. */
@@ -30,7 +33,9 @@ const SPIKE_COLUMNS = 12;
 interface Glb {
   readonly accessors?: readonly { readonly componentType: number; readonly count: number }[];
   readonly extensionsUsed?: readonly string[];
-  readonly materials?: readonly { readonly extras?: { readonly ashfoxWater?: unknown } }[];
+  readonly materials?: readonly {
+    readonly extras?: { readonly ashfoxWater?: unknown; readonly ashfoxArray?: unknown };
+  }[];
   readonly meshes?: readonly {
     readonly primitives: readonly {
       readonly attributes: Readonly<Record<string, number>>;
@@ -47,7 +52,7 @@ const refuseWorld = (message: string): never => {
 };
 
 /** A GLB whose vertex streams hold the rules, and its primitives. */
-const readGlb = (name: string, bytes: Uint8Array, streams: readonly string[]) => {
+const readGlb = (name: string, bytes: Uint8Array, tileMesh = false) => {
   const { gltf } = parseGlbContainer<Glb>(bytes) ?? refuseWorld(`${name} is no GLB`);
   const primitives = (gltf.meshes ?? []).flatMap((mesh) => mesh.primitives);
   if (primitives.length > 0) {
@@ -56,6 +61,8 @@ const readGlb = (name: string, bytes: Uint8Array, streams: readonly string[]) =>
     if (bytes.length >= MESHOPT_BYTES && !used.includes('EXT_meshopt_compression')) {
       refuseWorld(`${name} is not meshopt-compressed`);
     }
+    const sampled = gltf.materials?.some(({ extras }) => extras?.ashfoxArray !== undefined);
+    const streams = tileMesh || sampled ? TILE_STREAMS : MODEL_STREAMS;
     const float = primitives.some(({ attributes }) =>
       streams.some(
         (key) =>
@@ -70,7 +77,7 @@ const readGlb = (name: string, bytes: Uint8Array, streams: readonly string[]) =>
 
 /** At most one ground and one water draw; returns how many there are. */
 const terrainDraws = (name: string, bytes: Uint8Array): number => {
-  const { gltf, primitives } = readGlb(name, bytes, TILE_STREAMS);
+  const { gltf, primitives } = readGlb(name, bytes, true);
   const water = primitives.filter((p) => gltf.materials?.[p.material!]?.extras?.ashfoxWater);
   if (water.length > 1 || primitives.length - water.length > 1) {
     refuseWorld(`${name} draws more than one ground and one water`);
@@ -109,7 +116,7 @@ const checkHeights = (name: string, section: Uint8Array, header: RegionalHeader)
 export const createWorldGate = (header: RegionalHeader, read: (path: string) => Uint8Array) => {
   const parts = header.archetypes.map(({ files }) => {
     const counts = files.map(({ role, path }) =>
-      role.endsWith('.glb') ? readGlb(path, read(path), MODEL_STREAMS).primitives.length : 0,
+      role.endsWith('.glb') ? readGlb(path, read(path)).primitives.length : 0,
     );
     return counts[files.findIndex(({ role }) => role === 'exterior.glb')]!;
   });

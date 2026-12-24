@@ -144,6 +144,8 @@ const check = (directory: string, plan: regional.RegionalPlan): Map<string, stri
         const inside = Array.from({ length: top - floor - 1 }, (_, i) => floor + 1 + i);
         const clear = top - floor >= 4 && !inside.some((y) => on(column(cell), y));
         assert.ok(on(column(cell), floor) && clear, `no standing room in ${key} at ${cell}`);
+        const lit = sub.readUInt8(at + ASUB_WIRE.skyOff);
+        assert.ok(lit <= 8, `the cellar at ${column(cell)} in ${key} sees ${lit} of the sky`);
         cellars.push([...column(cell), top]);
         dug.add(cell);
       }
