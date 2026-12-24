@@ -728,7 +728,8 @@ const inParts = async (world: delivery.RegionalWrite, whole: string, root: strin
     const [first, second] = ['000', '001'].map((at) => `scene.json.part-${at}.bin`);
     const parts = currentOf(out)!.indexParts;
     writeFileSync(join(directory, first!), 'x');
-    await assert.rejects(verifyGeneration(directory, parts), /part-000\.bin does not match/);
+    const pointer = { generation: currentOf(out)!.generation, indexParts: parts };
+    await assert.rejects(verifyGeneration(directory, pointer), /part-000\.bin does not match/);
     rmSync(join(directory, second!));
     const rest = Object.keys(read).filter((path) => !path.endsWith(second!));
     assert.throws(() => checkWorldFiles(rest, (path) => read[path]!), /part-001\.bin is missing/);
@@ -870,12 +871,30 @@ const limits = async (published: string, root: string): Promise<void> => {
     [/over 2097152 bytes/, tile, 'nav', (b) => Buffer.concat([b, Buffer.alloc(2 ** 21)])],
     [/draws \d+ times/, model, '', inGlb((g, p) => (g.meshes[0].primitives = Array(17).fill(p)))],
   ];
-  for (const [message, path, section, edit] of rows) {
+  const changed = (path: string, section: string, edit: Edit): string => {
     const copy = mkdtempSync(join(root, 'limit-'));
     cpSync(published, copy, { recursive: true });
     tamper(copy, path, section, edit);
-    await assert.rejects(verifyGeneration(copy), { code: 'quality.gate', message }, `${message}`);
+    return copy;
+  };
+  const nameOf = (directory: string) =>
+    named(readFileSync(join(directory, spec.REGIONAL_INDEX_FILE))).sha256.slice('sha256:'.length);
+  for (const [message, path, section, edit] of rows) {
+    const copy = changed(path, section, edit);
+    const refused = { code: 'quality.gate', message };
+    await assert.rejects(
+      verifyGeneration(copy, { generation: nameOf(copy) }),
+      refused,
+      `${message}`,
+    );
   }
+  // A tile and its line changed together pass every digest and every limit, but not the name.
+  const unfit = changed(tile, 'nav', (bytes) => Buffer.alloc(bytes.length));
+  await assert.rejects(
+    verifyGeneration(unfit, { generation: nameOf(published) }),
+    /not the one its generation names/,
+  );
+  await verifyGeneration(unfit, { generation: nameOf(unfit) });
 };
 
 /** Every name a world and its pack give, changed; strings keep their paths. */
