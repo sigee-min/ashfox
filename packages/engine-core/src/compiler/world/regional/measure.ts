@@ -6,12 +6,22 @@
 import { measureModelParts } from '../../../model/collider';
 import type { CardinalDir } from '../access';
 import type { Waterline } from '../frontage';
-import type { ObjectSource, StructureShapeGrid } from './types';
+import type { Hanging, ObjectSource, StructureShapeGrid } from './types';
 
 /** Height above the lowest point, in blocks, that still counts as standing on the ground. */
 const BASE_HEIGHT = 1;
 /** Overhang in blocks that is a detail of the thing and not a crown. */
 const DETAIL = 0.25;
+
+/** A part that stands out of the footprint, about the point that lands on the middle of it. */
+interface Outlier {
+  readonly x0: number;
+  readonly x1: number;
+  readonly z0: number;
+  readonly z1: number;
+  /** Its underside above the base. */
+  readonly ticks: number;
+}
 
 export interface ObjectSize {
   readonly sizeX: number;
@@ -20,10 +30,10 @@ export interface ObjectSize {
   /** Below the source origin; what a floating thing needs under the water line. */
   readonly draftTicks: number;
   readonly crown: number;
+  readonly outliers: readonly Outlier[];
   /** Half of the larger side of the whole bounds; what a flying thing sweeps to each side. */
   readonly reach: number;
-  /** The forward of the source runs along X, so it is turned by a quarter against Z. */
-  readonly forwardX: boolean;
+  readonly forward: CardinalDir;
 }
 
 type Point = readonly [number, number, number];
@@ -78,11 +88,12 @@ const forwardOf = (source: ObjectSource): CardinalDir => {
 };
 
 export const measureObject = (source: ObjectSource, blockMeters: number): ObjectSize => {
-  const points = solidsOf(source, blockMeters).flat();
-  const forwardX = forwardOf(source).dx !== 0;
+  const solids = solidsOf(source, blockMeters);
+  const points = solids.flat();
+  const forward = forwardOf(source);
   if (points.length === 0) {
-    const empty = { sizeX: 1, sizeZ: 1, heightTicks: 2, draftTicks: 0, crown: 0, reach: 1 };
-    return { ...empty, forwardX };
+    const flat = { crown: 0, outliers: [], reach: 1 };
+    return { sizeX: 1, sizeZ: 1, heightTicks: 2, draftTicks: 0, ...flat, forward };
   }
   const height = span(points, 1);
   const base = points.filter((point) => point[1] < height.low + BASE_HEIGHT - 1e-6);
@@ -95,20 +106,77 @@ export const measureObject = (source: ObjectSource, blockMeters: number): Object
     return Math.max(middle - all.low, all.high - middle) - base.size / 2;
   };
   const overhang = Math.max(beyond(baseX, allX), beyond(baseZ, allZ));
+  // Delivery puts the middle of a grid's ground cells, or of a model's bounds, on the footprint's.
+  const [onX, onZ] = 'voxels' in source ? [baseX, baseZ] : [allX, allZ];
+  const about = (part: ReturnType<typeof span>, on: ReturnType<typeof span>) => {
+    const middle = (on.low + on.high) / 2;
+    return [part.low - middle, part.high - middle] as const;
+  };
+  const outliers = solids.flatMap((solid): Outlier[] => {
+    const [x0, x1] = about(span(solid, 0), onX);
+    const [z0, z1] = about(span(solid, 2), onZ);
+    const out = (low: number, high: number, side: number) =>
+      Math.max(-low, high) > side / 2 + DETAIL;
+    if (!out(x0, x1, baseX.size) && !out(z0, z1, baseZ.size)) return [];
+    const ticks = Math.floor(2 * (span(solid, 1).low - height.low) + 1e-6);
+    return [{ x0, x1, z0, z1, ticks }];
+  });
   return {
     sizeX: baseX.size,
     sizeZ: baseZ.size,
     heightTicks: Math.ceil(2 * (height.high - height.low) - 1e-6),
     draftTicks: Math.max(0, Math.ceil(-2 * height.low - 1e-6)),
     crown: Math.max(0, Math.ceil(overhang - DETAIL)),
+    outliers,
     reach: Math.ceil(Math.max(allX.size, allZ.size) / 2),
-    forwardX,
+    forward,
   };
 };
 
 /** The footprint sides of a source that looks along `facing`. */
 export const turned = (size: ObjectSize, facing: CardinalDir): ObjectSize =>
-  (facing.dx !== 0) === size.forwardX ? size : { ...size, sizeX: size.sizeZ, sizeZ: size.sizeX };
+  (facing.dx !== 0) === (size.forward.dx !== 0)
+    ? size
+    : { ...size, sizeX: size.sizeZ, sizeZ: size.sizeX };
+
+/** Quarter turns from south. */
+const quarterOf = ({ dx, dz }: CardinalDir): number => (dz > 0 ? 0 : dx > 0 ? 1 : dz < 0 ? 2 : 3);
+
+const hangings = new WeakMap<readonly Outlier[], Map<string, readonly Hanging[]>>();
+
+/** The cells beside a footprint of these sides that a source looking along `facing` reaches over. */
+export const hangingOf = (
+  { outliers, forward }: ObjectSize,
+  facing: CardinalDir,
+  { sizeX, sizeZ }: Pick<ObjectSize, 'sizeX' | 'sizeZ'>,
+): readonly Hanging[] => {
+  const turns = (quarterOf(facing) - quarterOf(forward) + 4) % 4;
+  const key = `${turns}:${sizeX}:${sizeZ}`;
+  const known = hangings.get(outliers) ?? new Map<string, readonly Hanging[]>();
+  hangings.set(outliers, known);
+  const found = known.get(key);
+  if (found) return found;
+  const cells = new Map<string, Hanging>();
+  const over = (low: number, high: number, side: number) => {
+    const first = Math.floor(low + side / 2 + DETAIL);
+    const last = Math.ceil(high + side / 2 - DETAIL) - 1;
+    return Array.from({ length: Math.max(0, last - first + 1) }, (_, at) => first + at);
+  };
+  for (const { x0, x1, z0, z1, ticks } of outliers) {
+    let [a, b, c, d] = [x0, x1, z0, z1];
+    for (let turn = 0; turn < turns; turn += 1) [a, b, c, d] = [c, d, -b, -a];
+    for (const x of over(a, b, sizeX)) {
+      for (const z of over(c, d, sizeZ)) {
+        if (x >= 0 && x < sizeX && z >= 0 && z < sizeZ) continue;
+        const cell = `${x},${z}`;
+        cells.set(cell, [x, z, Math.min(ticks, cells.get(cell)?.[2] ?? ticks)]);
+      }
+    }
+  }
+  const hanging = [...cells.values()];
+  known.set(key, hanging);
+  return hanging;
+};
 
 /** The hull of a thing on water: the envelope of all its parts, overhangs included. */
 export interface Hull {

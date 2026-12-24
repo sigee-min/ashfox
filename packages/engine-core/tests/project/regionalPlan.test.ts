@@ -30,13 +30,13 @@ put('a/kiln.ashfox', kiln.replace('floor ground {', cellar));
 const walled = 'set { at = (8b, 1b, 11b); block = highlight; } set {';
 put('a/walled.ashfox', kiln.replace('set {', walled));
 put('a/quay/quay.ashfox', showcase('module/quay/quay'));
-for (const name of ['gull', 'post', 'spare', 'aside', 'pier', 'tree'])
+for (const name of ['gull', 'post', 'spare', 'aside', 'pier', 'tree', 'lowtree', 'arm', 'cat'])
   put(`a/${name}.ashfox`, `ashfox 1 model ${name} {}`);
 put(
   'a/kit.ashfox',
   `ashfox 1 module kit {
   import "std/structure/block/solids" as solids;
-  import "./gull.ashfox" as gull;
+  import "./gull.ashfox" as gull; import "./cat.ashfox" as cat;
   import "std/world/surface/terrain" as ground;
   import "std/core/ambience/presets" as beds;
   export terrain coast { base = 7m; relief = 10m; sea = 4m; top = sward; rock = sward;
@@ -50,7 +50,9 @@ put(
   export structure unit = "./inn.ashfox"; export structure hall = "./kiln.ashfox";
   export structure walled = "./walled.ashfox"; export prop pier = "./pier.ashfox";
   export prop post = "./post.ashfox"; export prop spare = "./spare.ashfox";
-  export prop tree = "./tree.ashfox";
+  export prop tree = "./tree.ashfox"; export prop lowtree = "./lowtree.ashfox";
+  export prop arm = "./arm.ashfox";
+  export design cats : animal { model = cat; habitat = settlement; herd = 1; dwell = 2; speed = 1; }
   export audio calm {
     rule shore { preset = beds.OceanSurf; near_water = 12m; space = outside; }
     rule hearth { preset = beds.OceanSurf; space = inside; }
@@ -68,9 +70,19 @@ const modules = packs.map((pack) => pack.module);
 const sizes: Record<string, number[]> = { spare: [3, 2, 3, -1], pier: [3, 3, 8, -2] };
 const grid = ([w = 1, h = 2, d = 1, originY = 0]: number[]) =>
   ({ size: [w, h, d], originY, voxels: new Uint16Array(w * h * d).fill(1), states: [] }) as never;
-// A trunk of one block under a top of five: it stands on one cell and its crown reaches two more.
-const tree = grid([5, 3, 5]) as unknown as { voxels: Uint16Array };
-for (let at = 0; at < 50; at += 1) tree.voxels[at] = Number(at % 25 === 12);
+// A trunk of one block under a top of five: it stands on one cell and its crown reaches two more,
+// with its underside two blocks up, or one block up.
+const crowned = (height: number) => {
+  const made = grid([5, height, 5]) as unknown as { voxels: Uint16Array };
+  for (let at = 0; at < 25 * (height - 1); at += 1) made.voxels[at] = Number(at % 25 === 12);
+  return made as never;
+};
+const trees: Record<string, never> = {
+  'a/tree.ashfox': crowned(3),
+  'a/lowtree.ashfox': crowned(2),
+  // A post with an arm one block up, on one side only.
+  'a/arm.ashfox': Object.assign(grid([3, 2, 1]), { voxels: Uint16Array.of(1, 0, 0, 1, 1, 1) }),
+};
 const cellsOf = ({ minX, minZ, maxX, maxZ }: regional.PlacedObject['footprint'], r = 0) =>
   [...Array(maxX - minX + 1 + 2 * r).keys()].flatMap((x) =>
     [...Array(maxZ - minZ + 1 + 2 * r).keys()].map((z) => [x + minX - r, z + minZ - r] as const),
@@ -90,8 +102,7 @@ const inputOf = (seed: number, blocks: string): regional.RegionalInput => {
   return {
     intent,
     packs,
-    objectOf: (path: string) =>
-      path === 'a/tree.ashfox' ? (tree as never) : grid(sizes[path.slice(2, -7)] ?? []),
+    objectOf: (path: string) => trees[path] ?? grid(sizes[path.slice(2, -7)] ?? []),
   };
 };
 
@@ -107,7 +118,8 @@ const TOWN = `place homes { in = core; use = [k.unit, k.hall]; count = 5; front 
   zone w { on = ground; scale = small; density = 0.4; size = (56b, 56b); at = (-55b, 40b);
     frame = terrain; }
   plaza a { in = w; size = (5b, 5b); at = (-18b,-8b); frame = zone; links = [b]; surface=k.paving; }
-  plaza b { in = w; size = (5b, 5b); at = (18b, 8b); frame = zone; surface = k.paving; }`;
+  plaza b { in = w; size = (5b, 5b); at = (18b, 8b); frame = zone; surface = k.paving; }
+  populate w_lowtrees { in = w; use = k.lowtree; density = 0.2; }`;
 
 /** Every tile of the domain, row by row. */
 const tilesOf = (plan: regional.RegionalPlan): regional.RegionalTile[] => {
@@ -162,6 +174,16 @@ const room = (tiles: readonly regional.RegionalTile[]): void => {
     // What a zone places keeps a free cell around it; a line keeps at least half its spacing.
     for (const cell of line ? [] : cellsOf(footprint, 1))
       assert.equal(owner.get(String(cell)) ?? id, id, `${id} touches at ${cell}`);
+  }
+  // Headroom: a walker is two blocks high, and no crown is lower than that over its ground.
+  for (const { id, footprint, origin } of things.filter((thing) => thing.id.includes('trees'))) {
+    const underside = origin.y + (id.includes('lowtrees') ? 2 : 4);
+    for (const cell of cellsOf(footprint, 2).map(String)) {
+      const open = ground.get(cell);
+      assert.ok(!open || underside - open.y >= 4, `${id} hangs low over ${cell}`);
+      const inside = things.find((other) => other.id === owner.get(cell) && other.id !== id);
+      if (inside) assert.ok(underside - inside.origin.y >= inside.heightTicks, `${inside.id}`);
+    }
   }
   const lamps = things.filter((thing) => thing.id.includes('lamps')).map((thing) => thing.origin);
   for (const [at, a] of lamps.entries())
@@ -325,11 +347,46 @@ const run = async (): Promise<void> => {
     check(input, result.plan);
   }
   const crowd = `populate woodtrees { in = core; use = k.tree; density = 0.2; }
+  populate zlowtrees { in = core; use = k.lowtree; density = 0.2; }
+  populate cats { in = core; use = k.cats; density = 0.05; }
   populate crowd { in = core; use = k.post; density = 1; }`;
   const core = TOWN.slice(0, TOWN.indexOf('  zone w'));
   const full = regional.planRegionalWorld(inputOf(7, `${core} ${crowd}`));
   assert.ok(full.ok);
-  room(tilesOf(full.plan));
+  const dense = tilesOf(full.plan);
+  room(dense);
+  // A crown high enough stays over a street, also across the border of its tile.
+  const open = new Set(dense.flatMap((t) => t.ground).map((c) => `${c.x},${c.z}`));
+  const tileOf = (x: number, z: number) => `${Math.floor(x / 32)},${Math.floor(z / 32)}`;
+  const across = dense
+    .flatMap((t) => t.objects)
+    .filter(({ id, origin, footprint }) => {
+      const reaches = cellsOf(footprint, 2).filter((c) => open.has(String(c)));
+      const anchor = tileOf(origin.x, origin.z);
+      return id.includes('woodtrees') && reaches.some(([x, z]) => tileOf(x, z) !== anchor);
+    });
+  assert.ok(across.length > 0, 'no high crown reaches over a street of the next tile');
+  // Where the arm of a turned thing points: it is never over a street, though the thing is by one.
+  const arm: Record<string, number[]> = { '0,1': [1, 0], '1,0': [0, -1], '0,-1': [-1, 0] };
+  const arms = `populate zarms { in = core; use = k.arm; density = 1; }`;
+  const armed = regional.planRegionalWorld(inputOf(7, `${core} ${arms}`));
+  assert.ok(armed.ok);
+  const streets = new Map(
+    tilesOf(armed.plan)
+      .flatMap((t) => t.ground)
+      .map((c) => [`${c.x},${c.z}`, c.y]),
+  );
+  let by = 0;
+  for (const { id, facing, origin } of tilesOf(armed.plan).flatMap((t) => t.objects)) {
+    if (!id.includes('zarms')) continue;
+    const [ax = 0, az = 1] = arm[`${facing.dx},${facing.dz}`] ?? [];
+    // Too low for a walker on the street at a cell beside the thing.
+    const low = (x: number, z: number) =>
+      origin.y + 2 - (streets.get(`${origin.x + x},${origin.z + z}`) ?? -Infinity) < 4;
+    assert.ok(!low(ax, az) && !low(2 * ax, 2 * az), `the arm of ${id} is over a street`);
+    by += Number(low(-ax, -az) || low(az, ax) || low(-az, -ax));
+  }
+  assert.ok(by > 0, 'nothing with an arm stands by a street');
   // The factor on ground plants thins them and nothing else; unstated is 1.
   const planted = (floraDensity?: number) => {
     const result = regional.planRegionalWorld({ ...inputOf(1, TOWN), floraDensity });

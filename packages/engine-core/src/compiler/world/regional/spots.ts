@@ -1,11 +1,12 @@
 /** Whether a prop or actor fits at a place, and putting it there. */
 import type { WorldBlockIntent } from '../../../project/world/intent';
+import { MIN_VANILLA_HEADROOM_BLOCKS } from '../../structure/interior/contract';
 import type { WorldActorBehaviour } from '../../../project/world/intent';
 import type { CardinalDir } from '../access';
 import type { Bounds2 } from '../frontage';
 import { berthLevel, hullOf, type Spot } from './berths';
-import { turned, type Hull, type ObjectSize } from './measure';
-import { RESERVED, surfaceAt, waterSide, type Reservations } from './reserve';
+import { hangingOf, turned, type Hull, type ObjectSize } from './measure';
+import { hang, RESERVED, surfaceAt, waterSide, type Reservations } from './reserve';
 import type { PlacedObject, Support } from './types';
 
 export interface PopulateItem {
@@ -20,6 +21,10 @@ export interface PopulateItem {
   readonly hulls?: readonly Hull[];
 }
 
+/** The height a walker needs, the one the interiors are held to. */
+const WALKER_TICKS = 2 * MIN_VANILLA_HEADROOM_BLOCKS;
+/** Where walkers go that a crown may reach over, when it is high enough. */
+const OPEN_TO_A_CROWN = RESERVED.street | RESERVED.shoulder;
 const NEVER_UNDER_A_CROWN = RESERVED.house | RESERVED.walk | RESERVED.sight | RESERVED.taken;
 
 type Sides = Pick<ObjectSize, 'sizeX' | 'sizeZ'>;
@@ -45,6 +50,7 @@ export const beside = (item: PopulateItem, x: number, z: number, away: CardinalD
 /** The record of an item with its footprint from a spot on, at height `y`. */
 const placed = (item: PopulateItem, spot: Spot, y: number, size: Sides): PlacedObject => {
   const { x, z, facing } = spot;
+  const hanging = item.hulls ? [] : hangingOf(item.size, facing, size);
   return {
     id: `${item.block.symbol}:${x}:${z}`,
     kind: item.kind,
@@ -54,14 +60,20 @@ const placed = (item: PopulateItem, spot: Spot, y: number, size: Sides): PlacedO
     facing,
     footprint: boxAt(size, x, z),
     heightTicks: item.size.heightTicks,
+    ...(hanging.length > 0 && { hanging }),
     behaviour: item.behaviour,
   };
 };
 
+/** Whether a crown with its underside at this tick leaves a walker room over a cell it reaches. */
+const roomUnder = ({ mask, level }: Reservations, at: number, underside: number): boolean =>
+  at < 0 || !(mask[at]! & OPEN_TO_A_CROWN) || underside - level[at]! >= WALKER_TICKS;
+
 /**
  * The object at a spot if it may stand there: every cell of its footprint free for its support
- * and on one level, and its crown clear of houses, walks and doors. `open` names the claims that
- * it may share. What floats or spans the bank is checked by its hull instead.
+ * and on one level with room under what hangs there, its crown clear of houses, walks and doors,
+ * and what reaches over a street high enough for a walker. `open` names the claims that it may
+ * share. What floats or spans the bank is checked by its hull instead.
  */
 export const objectAt = (
   reserved: Reservations,
@@ -78,18 +90,24 @@ export const objectAt = (
   const size = turned(item.size, facing);
   const y = surfaceAt(reserved, x, z, item.support, open);
   if (y === null) return null;
+  const needs = item.kind === 'actor' ? Math.max(WALKER_TICKS, size.heightTicks) : size.heightTicks;
   for (let dz = -size.crown; dz < size.sizeZ + size.crown; dz += 1) {
     for (let dx = -size.crown; dx < size.sizeX + size.crown; dx += 1) {
       const at = reserved.index(x + dx, z + dz);
       if (size.crown > 0 && at >= 0 && reserved.mask[at]! & NEVER_UNDER_A_CROWN) return null;
       if (dx < 0 || dx >= size.sizeX || dz < 0 || dz >= size.sizeZ) continue;
       if (surfaceAt(reserved, x + dx, z + dz, item.support, open) !== y) return null;
+      if (reserved.overhead[at]! - y < needs) return null;
     }
   }
-  const object = placed(item, spot, y, size);
-  if (item.support !== 'shore') return object;
-  const side = waterSide(reserved, object.footprint);
-  return side && { ...object, facing: side };
+  // A thing of the shore is delivered facing the water, whatever way it was tried.
+  const side = item.support === 'shore' ? waterSide(reserved, boxAt(size, x, z)) : facing;
+  if (!side) return null;
+  const object = placed(item, { x, z, facing: side }, y, size);
+  const room = object.hanging?.every(([dx, dz, ticks]) =>
+    roomUnder(reserved, reserved.index(x + dx, z + dz), y + ticks),
+  );
+  return room === false ? null : object;
 };
 
 export const take = (reserved: Reservations, object: PlacedObject): PlacedObject => {
@@ -97,6 +115,7 @@ export const take = (reserved: Reservations, object: PlacedObject): PlacedObject
   for (let z = minZ; z <= maxZ; z += 1) {
     for (let x = minX; x <= maxX; x += 1) reserved.mask[reserved.index(x, z)]! |= RESERVED.taken;
   }
+  hang(reserved, object);
   return object;
 };
 
