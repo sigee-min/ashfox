@@ -158,15 +158,17 @@ const testWeatherFixGpu = async (): Promise<void> => {
           const smoke = world.root.getObjectByName('ashfoxWorldParticles')?.getObjectByName('ashfoxWorldParticles_puff_alpha') as THREE.Mesh;
           ok((smoke.geometry as THREE.InstancedBufferGeometry).instanceCount > 0, 'chimney smoke of a placed hall');
           world.setWeather('rain');
-          const rig = new THREE.Group(); rig.position.set(110, 32, -40);
+          const rig = new THREE.Group(); rig.position.set(mid.x + 6, 32, mid.z + 6);
           const rigCam = new THREE.PerspectiveCamera(60, 1, 0.1, 4000);
           rigCam.position.set(4, 1, 4); rig.add(rigCam); scene.add(rig);
           world.update(10, rigCam);
           const u = ((world.weather!.group.getObjectByName('ashfoxWorldWeather_precip') as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
           const vol = u.uVolumeOrigin!.value as THREE.Vector3;
           const occB = u.uOcclusionBounds!.value as THREE.Vector4;
-          ok(Math.abs(vol.x - -1) < 0.01 && Math.abs(vol.y - 17) < 0.01 && Math.abs(vol.z - -1) < 0.01, 'volOrigin');
-          ok(Math.abs(occB.x - -2) < 0.6 && Math.abs(occB.y - -2) < 0.6, 'occBounds');
+          // Both stand around the camera as the parent sees it, not as the scene does.
+          const eye = worldParent.worldToLocal(rigCam.getWorldPosition(new THREE.Vector3()));
+          ok(Math.abs(vol.x - (eye.x - 15)) < 0.01 && Math.abs(vol.y - (eye.y - 6)) < 0.01 && Math.abs(vol.z - (eye.z - 15)) < 0.01, 'volOrigin');
+          ok(Math.abs(occB.x - (eye.x - 16)) < 0.6 && Math.abs(occB.y - (eye.z - 16)) < 0.6, 'occBounds');
           const moved = hallBox(world.root), at = moved.getCenter(new THREE.Vector3());
           eq(world.weather!.isOccludedAt(at.x, moved.max.y - 1, at.z), true, 'shifted roof occluded');
           eq(world.weather!.isOccludedAt(at.x, moved.max.y + 1, at.z), false, 'shifted sky wet');

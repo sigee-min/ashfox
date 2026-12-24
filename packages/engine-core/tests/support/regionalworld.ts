@@ -13,10 +13,23 @@ import { openRegionalWorld } from '../../src/export/targets/gltf/world/regional/
 const STRUCTURES = join(__dirname, '../../../../docs/showcase/assets');
 const BASIS = join(__dirname, '../../../../node_modules/three/examples/jsm/libs/basis');
 
+// Every std preset has one underwater clarity; the lake's own shows which body the eye is in.
+const library = (): ReadonlyMap<string, string> =>
+  new Map(
+    [...loadBundledStdLibrary()].map(([path, text]) => [
+      path,
+      text.replace(/(design ClearLake [\s\S]*?underwater_clarity = )0\.75/, '$10.5'),
+    ]),
+  );
+
 const source = (): Parameters<typeof openRegionalWorld>[0] => {
   const hall = readFileSync(join(STRUCTURES, 'structures/kiln_hall.ashfox'), 'utf8');
+  // A floor below the ground gives the hall a cellar.
+  const dug = hall
+    .replace('size = (17b, 24b, 14b);', 'size = (17b, 27b, 14b); origin_y = -3b;')
+    .replace(/\}\s*$/, 'box { from = (4b, -3b, 4b); to = (12b, -3b, 8b); block = base; } }');
   const files = {
-    'a/kiln.ashfox': hall.replace('"../module/quay/', '"./'),
+    'a/kiln.ashfox': dug.replace('"../module/quay/', '"./'),
     'a/quay.ashfox': readFileSync(join(STRUCTURES, 'module/quay/quay.ashfox'), 'utf8'),
     'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
       export terrain coast { base = 7m; relief = 10m; sea = 4m; top = ground.GrassTopSurface;
@@ -54,7 +67,7 @@ const source = (): Parameters<typeof openRegionalWorld>[0] => {
   return {
     configuration,
     files: Object.entries(files).map(([path, text]) => ({ path, source: text })),
-    virtualLibraries: loadBundledStdLibrary(),
+    virtualLibraries: library(),
     entryPath: 'a/w.ashfox',
     evaluateStructureAudit: evaluateStructureQuality,
   };
