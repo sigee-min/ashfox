@@ -1,25 +1,26 @@
-//! Follows the steps of the stream with entities, one root per uploaded tile, and builds the
+//! Follows the steps of each open world with what its tile entities draw, and builds the
 //! materials the tiles of a world share.
 
+use super::actors::Actors;
 use super::closing::Closing;
+use super::interiors::Interiors;
 use super::lamps;
 use super::material::{RegionalTerrainMaterial, terrain_material, water_material};
 use super::models::{Models, Raising};
 use super::ready::{Uploads, Waiting};
 use super::textures::{ArrayFiles, decode_array, layer_arrays, read_arrays};
-use crate::regional::plugin::{AshfoxRegionalState, AshfoxRegionalWorldFailed, RegionalFrame};
+use crate::regional::plugin::AshfoxRegionalState;
+use crate::regional::world::OpenWorld;
 use ashfox_bevy_foundation::regional::{RegionalHeader, RegionalPlacement, TileKey};
 use ashfox_bevy_foundation::{
-    AshfoxOriginConfig, AshfoxWorldPhase, CellLocalOffset, FloatingOriginRoot, GridCell,
-    OriginAnchor, normalize_cell_local, relative_f32,
+    AshfoxOriginConfig, CellLocalOffset, FloatingOriginRoot, GridCell, OriginAnchor,
+    normalize_cell_local, relative_f32,
 };
 use ashfox_bevy_look::AshfoxWaterMaterial;
 use ashfox_bevy_look::layers::AshfoxLayerArrays;
 use bevy::asset::{Assets, Handle};
 use bevy::camera::visibility::Visibility;
-use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::ChildOf;
-use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Commands, Res, ResMut, SystemParam};
 use bevy::image::{CompressedImageFormats, Image};
 use bevy::light::NotShadowCaster;
@@ -27,13 +28,12 @@ use bevy::math::{DVec3, Quat, Vec3};
 use bevy::mesh::{Mesh, Mesh3d};
 use bevy::pbr::MeshMaterial3d;
 use bevy::render::renderer::RenderDevice;
-use bevy::state::state_scoped::DespawnOnExit;
 use bevy::tasks::{IoTaskPool, Task, block_on, poll_once};
 use bevy::transform::components::Transform;
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::FRAC_PI_2;
 
-/// The materials all tiles of the open world share. The terrain one holds its handle before its
+/// The materials all tiles of a world share. The terrain one holds its handle before its
 /// textures have arrived; a tile is not ready until it is prepared, and models wait for the
 /// textures of theirs.
 pub(crate) struct Surfaces {
@@ -41,33 +41,34 @@ pub(crate) struct Surfaces {
     pub(crate) water: Handle<AshfoxWaterMaterial>,
 }
 
-#[derive(Resource, Default)]
-pub(crate) struct RegionalDraw {
-    generation: String,
+/// What a renderer holds of one open world, beside its tile entities.
+#[derive(Default)]
+pub(crate) struct WorldPicture {
     surfaces: Option<Surfaces>,
     reading: Option<Task<Result<ArrayFiles, String>>>,
     built: bool,
     /// The array of buildings and trees, in a world that has one.
     pub(crate) arrays: Option<AshfoxLayerArrays>,
-    tiles: HashMap<TileKey, Entity>,
     /// Tiles on screen.
     pub(crate) shown: HashSet<TileKey>,
     pub(crate) models: Models,
     pub(crate) raising: HashMap<TileKey, Raising>,
+    /// Who moves on the shown tiles.
+    pub(crate) actors: Actors,
+    /// Where the root of each uploaded tile stands, in metres.
+    pub(crate) origins: HashMap<TileKey, DVec3>,
+    /// The buildings that are furnished.
+    pub(crate) interiors: Interiors,
 }
 
-impl RegionalDraw {
+impl WorldPicture {
     pub(crate) fn surfaces(&self) -> Option<&Surfaces> {
         self.surfaces.as_ref().filter(|_| self.built)
     }
 
-    fn reset(&mut self, commands: &mut Commands, uploads: &Uploads) {
-        for (key, root) in self.tiles.drain() {
-            uploads.forget(key);
-            commands.entity(root).try_despawn();
-        }
+    pub(crate) fn close(mut self, commands: &mut Commands) {
         self.models.clear(commands);
-        *self = Self::default();
+        self.actors.clear(commands);
     }
 }
 
@@ -79,42 +80,41 @@ pub(crate) struct DrawAssets<'w> {
     device: Res<'w, RenderDevice>,
 }
 
-/// Starts over for a new generation and builds its materials as their inputs arrive.
+/// Builds the materials of each open world as their inputs arrive.
 pub(crate) fn open_surfaces(
     mut commands: Commands,
-    state: Res<AshfoxRegionalState>,
-    uploads: Res<Uploads>,
-    mut draw: ResMut<RegionalDraw>,
+    mut state: ResMut<AshfoxRegionalState>,
     mut assets: DrawAssets,
 ) {
-    let Some(open) = state.open.as_ref() else {
-        draw.reset(&mut commands, &uploads);
-        return;
-    };
-    if draw.generation != open.source.generation {
-        draw.reset(&mut commands, &uploads);
-        draw.generation.clone_from(&open.source.generation);
-        draw.surfaces = Some(Surfaces {
-            terrain: assets.terrain.reserve_handle(),
-            water: assets.water.add(water_material()),
-        });
-        let arrays = open.index.header.arrays.clone();
-        let source = open.source.clone();
-        draw.reading = Some(IoTaskPool::get().spawn(read_arrays(source, arrays)));
-    }
-    if let Some(result) = draw.reading.as_mut().and_then(|t| block_on(poll_once(t))) {
-        draw.reading = None;
-        let header = &open.index.header;
-        if let Err(message) = result.and_then(|files| dress(&mut draw, header, &files, &mut assets))
-        {
-            commands.trigger(AshfoxRegionalWorldFailed { message });
+    let state = &mut *state;
+    let mut failed = None;
+    for open in state.open.iter_mut().chain(&mut state.next) {
+        let picture = &mut open.picture;
+        if picture.surfaces.is_none() {
+            picture.surfaces = Some(Surfaces {
+                terrain: assets.terrain.reserve_handle(),
+                water: assets.water.add(water_material()),
+            });
+            let arrays = open.index.header.arrays.clone();
+            let read = read_arrays(open.source.clone(), arrays);
+            picture.reading = Some(IoTaskPool::get().spawn(read));
         }
+        let reading = picture.reading.as_mut();
+        if let Some(result) = reading.and_then(|t| block_on(poll_once(t))) {
+            picture.reading = None;
+            let header = &open.index.header;
+            let built = result.and_then(|files| dress(picture, header, &files, &mut assets));
+            failed = built.err().or(failed);
+        }
+    }
+    if let Some(message) = failed {
+        state.fail(&mut commands, message);
     }
 }
 
 /// Builds the materials from the files of the arrays.
 fn dress(
-    draw: &mut RegionalDraw,
+    picture: &mut WorldPicture,
     header: &RegionalHeader,
     files: &ArrayFiles,
     assets: &mut DrawAssets<'_>,
@@ -124,20 +124,20 @@ fn dress(
         .iter()
         .map(|f| decode_array(f, supported, &mut assets.images));
     let ground = arrays.next().ok_or("a world has a ground array")??;
-    draw.arrays = match (&header.arrays.archetype, arrays.next()) {
+    picture.arrays = match (&header.arrays.archetype, arrays.next()) {
         (Some(record), Some(images)) => Some(layer_arrays(record, images?)),
         _ => None,
     };
     let terrain = terrain_material(&header.arrays.terrain, header.block_meters, ground);
-    if let Some(surfaces) = &draw.surfaces {
+    if let Some(surfaces) = &picture.surfaces {
         let _ = assets.terrain.insert(surfaces.terrain.id(), terrain);
-        draw.built = true;
+        picture.built = true;
     }
     Ok(())
 }
 
 /// Where a point of the world stands for the floating origin.
-fn place(
+pub(crate) fn place(
     at: DVec3,
     origin: &AshfoxOriginConfig,
     anchor: GridCell,
@@ -167,8 +167,26 @@ pub(crate) struct Origin<'w> {
     anchor: Option<Res<'w, OriginAnchor>>,
 }
 
+impl Origin<'_> {
+    pub(crate) fn config(&self) -> &AshfoxOriginConfig {
+        &self.config
+    }
+
+    /// The cell that entities are placed from.
+    pub(crate) fn anchor_cell(&self) -> GridCell {
+        self.anchor
+            .as_ref()
+            .map_or_else(GridCell::default, |a| a.cell)
+    }
+}
+
 /// The place of a model from the origin of its tile: its pivot lands on the anchor.
-fn stand(header: &RegionalHeader, archetype: usize, anchor: Vec3, turn: u8) -> Transform {
+pub(crate) fn stand(
+    header: &RegionalHeader,
+    archetype: usize,
+    anchor: Vec3,
+    turn: u8,
+) -> Transform {
     let turn = quarter(turn);
     let [x, z] = header.archetypes[archetype]
         .pivot
@@ -177,44 +195,65 @@ fn stand(header: &RegionalHeader, archetype: usize, anchor: Vec3, turn: u8) -> T
     Transform::from_translation(at).with_rotation(turn)
 }
 
-/// Uploads, shows, hides and releases tiles as the last step of the stream says.
+/// Uploads, shows, hides and releases tiles as the last step of each open world says.
 pub(crate) fn draw_tiles(
     mut commands: Commands,
-    frame: Res<RegionalFrame>,
     origin: Origin,
     uploads: Res<Uploads>,
     mut state: ResMut<AshfoxRegionalState>,
-    mut draw: ResMut<RegionalDraw>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
-    let step = &frame.0;
-    for key in &step.release {
-        uploads.forget(*key);
-        draw.shown.remove(key);
-        draw.raising.remove(key);
-        if let Some(root) = draw.tiles.remove(key) {
-            commands.entity(root).try_despawn();
+    let anchor = origin.anchor_cell();
+    let state = &mut *state;
+    for open in state.open.iter_mut().chain(&mut state.next) {
+        follow(
+            open,
+            &mut commands,
+            &origin.config,
+            anchor,
+            &uploads,
+            &mut meshes,
+        );
+    }
+    for (serial, key) in uploads.take() {
+        let mut worlds = state.open.iter_mut().chain(&mut state.next);
+        if let Some(open) = worlds.find(|o| o.serial == serial) {
+            open.stream.ready(key);
         }
     }
-    let Some(open) = state.open.as_mut() else {
-        return;
-    };
-    let anchor = origin.anchor.map_or_else(GridCell::default, |a| a.cell);
-    let draw = &mut *draw;
-    for &key in &step.upload {
-        let Some(tile) = open.tiles.get_mut(&key) else {
+    let worlds = [&state.open, &state.next];
+    uploads.keep(|serial| worlds.iter().copied().flatten().any(|o| o.serial == serial));
+}
+
+fn follow(
+    open: &mut OpenWorld,
+    commands: &mut Commands,
+    origin: &AshfoxOriginConfig,
+    anchor: GridCell,
+    uploads: &Uploads,
+    meshes: &mut Assets<Mesh>,
+) {
+    let draw = &mut open.picture;
+    for key in &open.step.release {
+        uploads.forget((open.serial, *key));
+        draw.shown.remove(key);
+        draw.raising.remove(key);
+        draw.origins.remove(key);
+    }
+    for &key in &open.step.upload {
+        let (Some(tile), Some(&root)) = (open.tiles.get_mut(&key), open.entities.get(&key)) else {
             continue;
         };
         let (Some(picture), Some(surfaces)) = (tile.picture.take(), &draw.surfaces) else {
             continue;
         };
-        let Some(placed) = place(picture.origin, &origin.config, anchor) else {
+        let Some(placed) = place(picture.origin, origin, anchor) else {
             continue;
         };
-        let scope = DespawnOnExit(AshfoxWorldPhase::Active);
-        let root = commands
-            .spawn((placed, Visibility::Hidden, FloatingOriginRoot, scope))
-            .id();
+        commands
+            .entity(root)
+            .insert((placed, Visibility::Hidden, FloatingOriginRoot));
+        draw.origins.insert(key, picture.origin);
         let mut assets = Waiting {
             meshes: Vec::new(),
             materials: Vec::new(),
@@ -243,9 +282,12 @@ pub(crate) fn draw_tiles(
         }
         let header = &open.index.header;
         for p in &tile.ground.placements {
-            lamps::hang(&mut commands, root, header, p, picture.origin);
+            lamps::hang(commands, root, header, p, picture.origin);
         }
-        let wanted = tile.ground.placements.iter().map(|p| {
+        // Those that move are drawn where they are, not with their tile.
+        let still = tile.ground.placements.iter();
+        let still = still.filter(|p| header.archetypes[p.archetype].behaviour.is_none());
+        let wanted = still.map(|p| {
             draw.models
                 .request(&open.source, &header.archetypes, p.archetype);
             let anchor = anchor_of(header, p, picture.origin);
@@ -283,21 +325,17 @@ pub(crate) fn draw_tiles(
             stood: false,
         };
         draw.raising.insert(key, raising);
-        draw.tiles.insert(key, root);
     }
-    for key in &step.hide {
+    for key in &open.step.hide {
         draw.shown.remove(key);
     }
-    draw.shown.extend(&step.show);
+    draw.shown.extend(&open.step.show);
     for (keys, visibility) in [
-        (&step.hide, Visibility::Hidden),
-        (&step.show, Visibility::Inherited),
+        (&open.step.hide, Visibility::Hidden),
+        (&open.step.show, Visibility::Inherited),
     ] {
-        for root in keys.iter().filter_map(|key| draw.tiles.get(key)) {
+        for root in keys.iter().filter_map(|key| open.entities.get(key)) {
             commands.entity(*root).insert(visibility);
         }
-    }
-    for key in uploads.take() {
-        open.stream.ready(key);
     }
 }

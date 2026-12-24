@@ -1,7 +1,7 @@
 //! The closing walls of finest tiles. A side of them stands behind the column of the neighbour, so
 //! it is drawn only while that neighbour is not on screen at the same level.
 
-use super::spawn::RegionalDraw;
+use crate::regional::plugin::AshfoxRegionalState;
 use ashfox_bevy_foundation::regional::TileKey;
 use bevy::camera::visibility::Visibility;
 use bevy::ecs::change_detection::DetectChangesMut;
@@ -40,9 +40,15 @@ pub(crate) fn cut(mesh: &Mesh, run: &[u32]) -> Option<Mesh> {
     Some(part)
 }
 
-pub(crate) fn close_sides(draw: Res<RegionalDraw>, mut sides: Query<(&Closing, &mut Visibility)>) {
+pub(crate) fn close_sides(
+    state: Res<AshfoxRegionalState>,
+    mut sides: Query<(&Closing, &mut Visibility)>,
+) {
+    let Some(open) = &state.open else {
+        return;
+    };
     for (side, mut visibility) in &mut sides {
-        let wanted = if draw.shown.contains(&side.0) {
+        let wanted = if open.picture.shown.contains(&side.0) {
             Visibility::Hidden
         } else {
             Visibility::Inherited

@@ -131,10 +131,11 @@ pub(crate) fn sync_surfaces(
     time: Option<Res<Time>>,
     terrain: Option<ResMut<Assets<RegionalTerrainMaterial>>>,
     water: Option<ResMut<Assets<AshfoxWaterMaterial>>>,
-    draw: Res<super::RegionalDraw>,
+    state: Res<crate::regional::plugin::AshfoxRegionalState>,
 ) {
     let plan = registry.as_ref().and_then(|r| r.get(&look.key));
-    let (Some(plan), Some(surfaces)) = (plan, draw.surfaces()) else {
+    let surfaces = state.open.as_ref().and_then(|o| o.picture.surfaces());
+    let (Some(plan), Some(surfaces)) = (plan, surfaces) else {
         return;
     };
     let seconds = time.map_or(0.0, |t| t.elapsed_secs());

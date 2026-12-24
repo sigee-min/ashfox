@@ -10,7 +10,7 @@
 use super::look::AshfoxRegionalLook;
 use super::maps::{MapAssets, MapFiles, read_maps};
 use super::ready::{Uploads, Waiting};
-use super::spawn::RegionalDraw;
+use super::spawn::WorldPicture;
 use crate::regional::plugin::AshfoxRegionalState;
 use crate::regional::source::RegionalSource;
 use ashfox_bevy_foundation::regional::{RegionalArchetype, RegionalFileRef, RegionalMaps, TileKey};
@@ -23,25 +23,27 @@ use bevy::camera::visibility::Visibility;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::{ChildOf, Children};
 use bevy::ecs::system::{Commands, EntityCommands, Query, Res, ResMut, SystemParam};
-use bevy::gltf::GltfAssetLabel;
+use bevy::gltf::{Gltf, GltfAssetLabel};
 use bevy::log::error;
 use bevy::mesh::{Mesh, Mesh3d};
 use bevy::state::state_scoped::DespawnOnExit;
 use bevy::tasks::{AsyncComputeTaskPool, IoTaskPool, Task, block_on, poll_once};
 use bevy::transform::components::Transform;
 use bevy::world_serialization::{WorldAsset, WorldAssetRoot, WorldInstance, WorldInstanceSpawner};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// The bytes of a model and of its textures.
 type ModelFiles = (Vec<u8>, Vec<MapFiles>);
 
 enum Model {
-    Reading(Task<Result<ModelFiles, String>>),
-    Loading(Handle<WorldAsset>, String, Vec<MapFiles>),
-    Ready(Handle<WorldAsset>),
-    /// Failed for good; its placements stay empty.
-    Missing,
+    /// The files on their way and the path they will be handed to Bevy under.
+    Reading(Task<Result<ModelFiles, String>>, String),
+    Loading(Handle<WorldAsset>, Handle<Gltf>, String, Vec<MapFiles>),
+    /// The scene that is placed and the file it came from, which names its clips.
+    Ready(Handle<WorldAsset>, Handle<Gltf>),
+    /// Failed for good, and why; its placements stay empty.
+    Missing(String),
 }
 
 /// A hidden scene of one kind of plant and, once it stands, the mesh entities it shows with their
@@ -52,13 +54,13 @@ struct Template {
 }
 
 /// What every scene of a model is given for the look to dress it.
-struct Dress {
-    key: AssetKey,
-    arrays: Option<AshfoxLayerArrays>,
+pub(crate) struct Dress {
+    pub(crate) key: AssetKey,
+    pub(crate) arrays: Option<AshfoxLayerArrays>,
 }
 
 impl Dress {
-    fn apply(&self, scene: &mut EntityCommands) {
+    pub(crate) fn apply(&self, scene: &mut EntityCommands) {
         let key = self.key.clone();
         scene.insert(AshfoxLookSceneRoot { key });
         if let Some(arrays) = &self.arrays {
@@ -71,7 +73,11 @@ impl Dress {
 #[derive(Default)]
 pub(crate) struct Models {
     models: HashMap<usize, Model>,
+    /// The `interior.glb` of the buildings near the eye, by archetype.
+    insides: HashMap<usize, Model>,
     templates: HashMap<usize, Template>,
+    /// Archetypes that stand outdoors, whose models stay.
+    placed: HashSet<usize>,
 }
 
 /// A tile whose meshes exist and whose models are still on their way.
@@ -103,29 +109,93 @@ async fn read_model(
     Ok((glb.bytes, maps))
 }
 
+/// Starts on one GLB of an archetype, to be handed to Bevy under `name`.
+fn start(
+    source: &RegionalSource,
+    archetype: Option<&RegionalArchetype>,
+    role: &str,
+    maps: &[RegionalMaps],
+    name: String,
+) -> Model {
+    let file = archetype.and_then(|a| a.files.iter().find(|f| f.role == role));
+    let Some(file) = file else {
+        return Model::Missing(format!("has no {role}"));
+    };
+    let file = RegionalFileRef {
+        path: file.path.clone(),
+        bytes: file.bytes,
+        sha256: file.sha256.clone(),
+    };
+    let read = read_model(source.clone(), file, maps.to_vec());
+    let path = format!("ashfox/regional/{}/{name}.glb", source.generation);
+    Model::Reading(IoTaskPool::get().spawn(read), path)
+}
+
+/// Takes the bytes of a model that will not be loaded out of memory.
+fn forget(model: Option<Model>, memory: &EmbeddedAssetRegistry) {
+    if let Some(Model::Loading(_, _, path, _)) = model {
+        memory.remove_asset(Path::new(&path));
+    }
+}
+
 impl Models {
+    /// The model of something that stands outdoors.
     pub(crate) fn request(
         &mut self,
         source: &RegionalSource,
         archetypes: &[RegionalArchetype],
         at: usize,
     ) {
+        self.placed.insert(at);
+        self.request_prop(source, archetypes, at);
+    }
+
+    /// The model of something that stands in a building, until [`Self::drop_prop`].
+    pub(crate) fn request_prop(
+        &mut self,
+        source: &RegionalSource,
+        archetypes: &[RegionalArchetype],
+        at: usize,
+    ) {
         self.models.entry(at).or_insert_with(|| {
-            let Some(archetype) = archetypes.get(at) else {
-                return Model::Missing;
-            };
-            let exterior = archetype.files.iter().find(|f| f.role == "exterior.glb");
-            let Some(file) = exterior else {
-                return Model::Missing;
-            };
-            let file = RegionalFileRef {
-                path: file.path.clone(),
-                bytes: file.bytes,
-                sha256: file.sha256.clone(),
-            };
-            let read = read_model(source.clone(), file, archetype.maps.clone());
-            Model::Reading(IoTaskPool::get().spawn(read))
+            let archetype = archetypes.get(at);
+            let maps = archetype.map_or(&[][..], |a| &a.maps);
+            start(source, archetype, "exterior.glb", maps, at.to_string())
         });
+    }
+
+    /// The interior batches sample the arrays of the world, so they bring no maps.
+    pub(crate) fn request_inside(
+        &mut self,
+        source: &RegionalSource,
+        archetypes: &[RegionalArchetype],
+        at: usize,
+    ) {
+        self.insides.entry(at).or_insert_with(|| {
+            let name = format!("{at}.interior");
+            start(source, archetypes.get(at), "interior.glb", &[], name)
+        });
+    }
+
+    pub(crate) fn drop_inside(&mut self, at: usize, memory: &EmbeddedAssetRegistry) {
+        forget(self.insides.remove(&at), memory);
+    }
+
+    /// Lets a model go that no building needs, unless it also stands outdoors.
+    pub(crate) fn drop_prop(&mut self, at: usize, memory: &EmbeddedAssetRegistry) {
+        if !self.placed.contains(&at) {
+            forget(self.models.remove(&at), memory);
+        }
+    }
+
+    /// The scene of a model once it is ready, or why there is none; `None` while it is on its way.
+    pub(crate) fn settled(&self, at: usize) -> Option<Result<&Handle<WorldAsset>, &str>> {
+        outcome(self.models.get(&at)?)
+    }
+
+    /// As [`Self::settled`], for the interior batches of an archetype.
+    pub(crate) fn settled_inside(&self, at: usize) -> Option<Result<&Handle<WorldAsset>, &str>> {
+        outcome(self.insides.get(&at)?)
     }
 
     pub(crate) fn clear(&mut self, commands: &mut Commands) {
@@ -169,23 +239,24 @@ impl Models {
         memory: &EmbeddedAssetRegistry,
         assets: &mut MapAssets,
     ) {
-        for (&at, model) in &mut self.models {
+        for (&at, model) in self.models.iter_mut().chain(&mut self.insides) {
             match model {
-                Model::Reading(task) => match block_on(poll_once(task)) {
+                Model::Reading(task, path) => match block_on(poll_once(task)) {
                     Some(Ok((bytes, maps))) => {
-                        let path = format!("ashfox/regional/{at}_{}.glb", bytes.len());
+                        let path = std::mem::take(path);
                         memory.insert_asset(PathBuf::from(&path), Path::new(&path), bytes);
                         let scene = GltfAssetLabel::Scene(0);
                         let handle = server.load(scene.from_asset(format!("embedded://{path}")));
-                        *model = Model::Loading(handle, path, maps);
+                        let file = server.load(format!("embedded://{path}"));
+                        *model = Model::Loading(handle, file, path, maps);
                     }
                     Some(Err(message)) => {
                         error!("[ashfox-bevy] regional model {at}: {message}");
-                        *model = Model::Missing;
+                        *model = Model::Missing(message);
                     }
                     None => {}
                 },
-                Model::Loading(handle, path, maps) => {
+                Model::Loading(handle, file, path, maps) => {
                     let failed = matches!(server.load_state(handle.id()), LoadState::Failed(_));
                     if failed || server.is_loaded_with_dependencies(handle.id()) {
                         memory.remove_asset(Path::new(path));
@@ -195,35 +266,51 @@ impl Models {
                             assets.bind(server, &format!("embedded://{path}"), maps)
                         };
                         *model = match bound {
-                            Ok(()) => Model::Ready(handle.clone()),
+                            Ok(()) => Model::Ready(handle.clone(), file.clone()),
                             Err(message) => {
                                 error!("[ashfox-bevy] regional model {at}: {message}");
-                                Model::Missing
+                                Model::Missing(message)
                             }
                         };
                     }
                 }
-                Model::Ready(_) | Model::Missing => {}
+                Model::Ready(..) | Model::Missing(_) => {}
             }
+        }
+    }
+
+    /// The scene and the file of a model, once it is ready.
+    pub(crate) fn scene_and_file(&self, at: usize) -> Option<(Handle<WorldAsset>, Handle<Gltf>)> {
+        match self.models.get(&at)? {
+            Model::Ready(scene, file) => Some((scene.clone(), file.clone())),
+            _ => None,
         }
     }
 
     /// `None` while the model is on its way.
     fn get(&self, at: usize) -> Option<Option<&Handle<WorldAsset>>> {
         match self.models.get(&at)? {
-            Model::Ready(handle) => Some(Some(handle)),
-            Model::Missing => Some(None),
-            Model::Reading(_) | Model::Loading(..) => None,
+            Model::Ready(handle, _) => Some(Some(handle)),
+            Model::Missing(_) => Some(None),
+            Model::Reading(..) | Model::Loading(..) => None,
         }
+    }
+}
+
+fn outcome(model: &Model) -> Option<Result<&Handle<WorldAsset>, &str>> {
+    match model {
+        Model::Ready(handle, _) => Some(Ok(handle)),
+        Model::Missing(message) => Some(Err(message)),
+        Model::Reading(..) | Model::Loading(..) => None,
     }
 }
 
 #[derive(SystemParam)]
 pub(crate) struct Scenes<'w, 's> {
     server: Res<'w, AssetServer>,
-    memory: Res<'w, EmbeddedAssetRegistry>,
+    pub(crate) memory: Res<'w, EmbeddedAssetRegistry>,
     spawner: Res<'w, WorldInstanceSpawner>,
-    look: Res<'w, AshfoxRegionalLook>,
+    pub(crate) look: Res<'w, AshfoxRegionalLook>,
     instances: Query<'w, 's, &'static WorldInstance>,
     children: Query<'w, 's, &'static Children>,
     meshes: Query<'w, 's, &'static Mesh3d>,
@@ -281,28 +368,42 @@ fn gathered(part: &Mesh, from: Transform, places: &[Transform]) -> Option<Mesh> 
 pub(crate) fn raise_models(
     mut commands: Commands,
     scenes: Scenes,
-    state: Res<AshfoxRegionalState>,
+    mut state: ResMut<AshfoxRegionalState>,
     uploads: Res<Uploads>,
-    mut draw: ResMut<RegionalDraw>,
     mut shapes: ResMut<Assets<Mesh>>,
     mut maps: MapAssets,
 ) {
-    if state.open.is_none() {
-        return;
+    let state = &mut *state;
+    for open in state.open.iter_mut().chain(&mut state.next) {
+        let serial = open.serial;
+        let picture = &mut open.picture;
+        picture
+            .models
+            .advance(&scenes.server, &scenes.memory, &mut maps);
+        // A scene is dressed once, so it waits for the arrays.
+        if picture.surfaces().is_none() {
+            continue;
+        }
+        let look = Dress {
+            key: scenes.look.key.clone(),
+            arrays: picture.arrays.clone(),
+        };
+        for (key, tile) in raise(picture, &mut commands, &scenes, &look, &mut shapes) {
+            uploads.wait((serial, key), tile);
+        }
     }
-    let draw = &mut *draw;
-    draw.models
-        .advance(&scenes.server, &scenes.memory, &mut maps);
-    // A scene is dressed once, so it waits for the arrays.
-    if draw.surfaces().is_none() {
-        return;
-    }
-    let look = Dress {
-        key: scenes.look.key.clone(),
-        arrays: draw.arrays.clone(),
-    };
+}
+
+/// Stands what has its models and answers the tiles that are complete.
+fn raise(
+    picture: &mut WorldPicture,
+    commands: &mut Commands,
+    scenes: &Scenes,
+    look: &Dress,
+    shapes: &mut Assets<Mesh>,
+) -> Vec<(TileKey, Waiting)> {
     let mut complete: Vec<TileKey> = Vec::new();
-    for (&key, tile) in &mut draw.raising {
+    for (&key, tile) in &mut picture.raising {
         if tile.stood {
             if tile.raised.iter().all(|&e| scenes.stands(e)) {
                 complete.push(key);
@@ -311,18 +412,18 @@ pub(crate) fn raise_models(
         }
         let placed = tile.wanted.iter().map(|w| w.0);
         let mut kinds = placed.chain(tile.plants.iter().map(|p| p.0));
-        if kinds.any(|at| draw.models.get(at).is_none()) {
+        if kinds.any(|at| picture.models.get(at).is_none()) {
             continue;
         }
         let mut grown = true;
         for &(at, _) in &tile.plants {
-            grown &= draw.models.template(at, &mut commands, &scenes, &look);
+            grown &= picture.models.template(at, commands, scenes, look);
         }
         if !grown {
             continue;
         }
         for (at, place) in tile.wanted.drain(..) {
-            let Some(Some(model)) = draw.models.get(at) else {
+            let Some(Some(model)) = picture.models.get(at) else {
                 continue;
             };
             let model = WorldAssetRoot(model.clone());
@@ -331,7 +432,7 @@ pub(crate) fn raise_models(
             tile.raised.push(entity.id());
         }
         for (at, places) in tile.plants.drain(..) {
-            let template = draw.models.templates.get(&at);
+            let template = picture.models.templates.get(&at);
             for &(part, from) in template
                 .and_then(|t| t.parts.as_ref())
                 .into_iter()
@@ -357,12 +458,14 @@ pub(crate) fn raise_models(
         }
         tile.stood = true;
     }
+    let mut stood = Vec::new();
     for key in complete {
-        if let Some(mut tile) = draw.raising.remove(&key) {
+        if let Some(mut tile) = picture.raising.remove(&key) {
             for &entity in &tile.raised {
                 scenes.meshes_under(entity, &mut tile.assets);
             }
-            uploads.wait(key, tile.assets);
+            stood.push((key, tile.assets));
         }
     }
+    stood
 }

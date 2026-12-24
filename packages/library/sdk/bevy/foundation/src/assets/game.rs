@@ -1,12 +1,11 @@
 //! Game asset catalog (`manifest.json`) schema, validation, and async `AssetLoader`.
 
-use super::world::AshfoxWorldManifest;
 use super::{
     AshfoxManifestError, check_non_empty, check_positive_finite, invalid, resolve_manifest_relative,
 };
 use crate::AssetKey;
 use bevy::asset::io::Reader;
-use bevy::asset::{Asset, AssetLoader, AssetPath, Handle, LoadContext};
+use bevy::asset::{Asset, AssetLoader, AssetPath, LoadContext};
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::reflect::TypePath;
 use serde::Deserialize;
@@ -175,23 +174,18 @@ pub enum GameAssetEntry {
         /// Duration in seconds (`> 0`).
         duration_seconds: f64,
     },
-    /// Exported world asset referencing a `.world.json` manifest.
+    /// A published regional world.
     #[serde(rename_all = "camelCase")]
     World {
         /// Unique asset identifier.
         id: AssetKey,
-        /// Owned file records.
+        /// The one record of the world's `current.json`; the index of the generation it names
+        /// lists every other file.
         files: Vec<GameFileRecord>,
-        /// Relative `.world.json` path.
+        /// Relative path of `current.json`.
         meta: String,
         /// Must be `"gltf2"`.
         coordinate_system: String,
-        /// Total world edge length in meters (`> 0`).
-        size: f64,
-        /// Chunk edge length in meters (`> 0`).
-        chunk_size: f64,
-        /// Total chunk count (`>= 1`).
-        chunk_count: u32,
     },
     /// Exported sound asset.
     #[serde(rename_all = "camelCase")]
@@ -245,7 +239,16 @@ struct GameAssetsWire {
     assets: Vec<GameAssetEntry>,
 }
 
-/// Validated `manifest.json` (`ashfox-game-assets`) asset with resolved dependency handles.
+/// Where the manifest says a regional world is published.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AshfoxWorldEntry {
+    /// The world's `current.json`.
+    pub current: AssetPath<'static>,
+    /// Digest the manifest records for it; other bytes are a newer or a broken world.
+    pub sha256: String,
+}
+
+/// Validated `manifest.json` (`ashfox-game-assets`) asset with resolved dependency paths.
 #[derive(Asset, TypePath, Debug, Clone)]
 pub struct AshfoxGameManifest {
     /// Owning manifest format discriminator (`"ashfox-game-assets"`).
@@ -258,8 +261,8 @@ pub struct AshfoxGameManifest {
     pub shared_texture_paths: Vec<AssetPath<'static>>,
     /// All asset dependency paths resolved relative to the owning manifest.
     pub resolved_dependencies: HashMap<AssetKey, Vec<AssetPath<'static>>>,
-    /// Strong handles to nested `.world.json` manifests queued via `LoadContext::load`.
-    pub world_handles: HashMap<AssetKey, Handle<AshfoxWorldManifest>>,
+    /// The regional worlds of the pack; loading the manifest loads none of them.
+    pub worlds: HashMap<AssetKey, AshfoxWorldEntry>,
 }
 
 fn validate_files(
@@ -401,8 +404,7 @@ fn validate_entry(
     owner: &AssetPath<'_>,
     entry: &GameAssetEntry,
     label: &str,
-    load_world: &mut impl FnMut(AssetPath<'static>) -> Handle<AshfoxWorldManifest>,
-    world_handles: &mut HashMap<AssetKey, Handle<AshfoxWorldManifest>>,
+    worlds: &mut HashMap<AssetKey, AshfoxWorldEntry>,
 ) -> Result<(), AshfoxManifestError> {
     match entry {
         GameAssetEntry::Model {
@@ -489,22 +491,24 @@ fn validate_entry(
         }
         GameAssetEntry::World {
             id,
+            files,
             meta,
             coordinate_system,
-            size,
-            chunk_size,
-            chunk_count,
-            ..
         } => {
-            if coordinate_system != "gltf2" || *chunk_count == 0 {
+            if coordinate_system != "gltf2" {
+                return Err(invalid(format!("{label}.coordinateSystem must be 'gltf2'")));
+            }
+            let [record] = files.as_slice() else {
+                return Err(invalid(format!("{label}.files must record meta alone")));
+            };
+            if record.path != *meta || !meta.ends_with("current.json") {
                 return Err(invalid(format!(
-                    "{label} invalid world coordinateSystem or chunkCount"
+                    "{label}.meta must be its recorded current.json"
                 )));
             }
-            check_positive_finite(*size, &format!("{label}.size"))?;
-            check_positive_finite(*chunk_size, &format!("{label}.chunkSize"))?;
-            let meta_path = resolve_manifest_relative(owner, meta)?;
-            world_handles.insert(id.clone(), load_world(meta_path));
+            let current = resolve_manifest_relative(owner, meta)?;
+            let sha256 = record.sha256.clone();
+            worlds.insert(id.clone(), AshfoxWorldEntry { current, sha256 });
         }
         GameAssetEntry::Sound {
             codec, variants, ..
@@ -516,7 +520,6 @@ fn validate_entry(
 fn parse_game_manifest(
     bytes: &[u8],
     owner: &AssetPath<'_>,
-    mut load_world: impl FnMut(AssetPath<'static>) -> Handle<AshfoxWorldManifest>,
 ) -> Result<AshfoxGameManifest, AshfoxManifestError> {
     if owner.path().file_name().and_then(|n| n.to_str()) != Some("manifest.json") {
         return Err(invalid(format!(
@@ -552,7 +555,7 @@ fn parse_game_manifest(
     }
     let mut seen_ids = HashSet::new();
     let mut resolved_dependencies = HashMap::new();
-    let mut world_handles = HashMap::new();
+    let mut worlds = HashMap::new();
     for (i, entry) in wire.assets.iter().enumerate() {
         let label = format!("assets[{i}]");
         let id = entry.id();
@@ -560,7 +563,7 @@ fn parse_game_manifest(
             return Err(invalid(format!("{label} duplicates asset id '{id}'")));
         }
         let deps = validate_files(owner, entry.files(), &format!("{label}.files"))?;
-        validate_entry(owner, entry, &label, &mut load_world, &mut world_handles)?;
+        validate_entry(owner, entry, &label, &mut worlds)?;
         resolved_dependencies.insert(id.clone(), deps);
     }
     Ok(AshfoxGameManifest {
@@ -569,7 +572,7 @@ fn parse_game_manifest(
         assets: wire.assets,
         shared_texture_paths,
         resolved_dependencies,
-        world_handles,
+        worlds,
     })
 }
 
@@ -592,10 +595,7 @@ impl AssetLoader for AshfoxGameManifestLoader {
     ) -> Result<Self::Asset, Self::Error> {
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes).await?;
-        let owner = load_context.path().clone_owned();
-        parse_game_manifest(&bytes, &owner, |dep| {
-            load_context.load::<AshfoxWorldManifest>(dep)
-        })
+        parse_game_manifest(&bytes, &load_context.path().clone_owned())
     }
 
     fn extensions(&self) -> &[&str] {
