@@ -867,6 +867,7 @@ const limits = async (published: string, root: string): Promise<void> => {
       'mesh',
       inGlb((g, p) => (g.accessors[p.attributes.POSITION].componentType = 5126)),
     ],
+    [/not quantized/, tile, 'mesh', inGlb((g) => (g.extensionsUsed = []))],
     [/not meshopt/, tile, 'mesh', inGlb((g) => (g.extensionsUsed = ['KHR_mesh_quantization']))],
     [/spike/, tile, 'height', heights((at) => (at === 0 ? 1000 : 0))],
     [/feet stand off/, tile, 'height', heights(() => 1)],
