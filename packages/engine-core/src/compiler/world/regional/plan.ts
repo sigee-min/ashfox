@@ -3,6 +3,7 @@ import { STREAM_FLOW_THRESHOLD_M2 } from '../regions';
 import { planGround } from './columns';
 import { planFlights, type Flyer } from './flights';
 import { contentOf } from './lookup';
+import { planStart } from './startView';
 import { resolveTerrain } from './terrain';
 import { indexTiles } from './tiles';
 import {
@@ -81,6 +82,7 @@ export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
       ...facts,
       surfaces: scaledPlants(facts.surfaces, input.floraDensity),
       zones,
+      start: planStart(input.intent, zones),
       flights,
       tiles: indexTiles(zones, flights, terrain.tileBlocks),
       stats,

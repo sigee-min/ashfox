@@ -22,12 +22,12 @@ import {
 } from '../../../../../compiler/world/ambienceDesign';
 import { deriveTimeStages } from '../../../../../compiler/world/atmoLook';
 import type { StructureGrid } from '../../../../../compiler/structure/contract';
+import type { WalkCell } from '../../../../../compiler/world/access';
 import type { RegionalInput, RegionalPlan } from '../../../../../compiler/world/regional';
 import { contentOf } from '../../../../../compiler/world/regional/lookup';
 import { resolveWorldWaterModule } from '../../../../../compiler/world/waterLibrary';
 import { applyBodyWaterSettings } from '../../../../../compiler/world/waterLook';
 import { bindLookBlock } from '../../../../../project/directory/lookDecl';
-import { SourceFailureError, sourceLocation } from '../../../../../project/source/failure';
 import { standardPath } from '../../../../../project/stdlib/defaults';
 import type { RecordScope } from '../../../../../project/stdlib/records';
 import { failWorld } from '../../../../../project/world/failure';
@@ -102,47 +102,24 @@ export const regionalViewContext = (input: RegionalInput, read: RegionalSources[
 /** The height of the eye of a standing viewer. */
 const EYE_METRES = 1.6;
 
-/**
- * Where a visitor starts: the first authored perspective preview that states `at` and `target`,
- * else the first plaza as seen from a street that enters it.
- */
+/** The start of the plan with its camera, in blocks. */
 const startOf = (
   input: RegionalInput,
-  plan: RegionalPlan,
+  { start, terrain }: RegionalPlan,
   { read }: RegionalSources,
   previews: RegionalScene['previews'],
 ): RegionalScene['start'] => {
-  const { intent } = input;
   const point = (value: unknown) => value as RegionalScene['start']['position'];
-  // The resolved blocks come in name order; their spans keep the order of the source.
-  const offset = (preview: (typeof intent.previews)[number]) =>
-    preview.fieldSpans?.['']?.start.offset ?? 0;
-  const authored = [...intent.previews]
-    .sort((a, b) => offset(a) - offset(b))
-    .find(
-      ({ properties: { at, target, camera = 'perspective' } }) =>
-        at && target && camera === 'perspective',
-    );
-  if (authored) {
-    const { at, target } = authored.properties;
-    const { camera } = previews.find((preview) => preview.name === authored.name)!;
-    return { position: point(at), target: point(target), camera };
+  if ('preview' in start) {
+    const { properties } = input.intent.previews.find(({ name }) => name === start.preview)!;
+    const { camera } = previews.find(({ name }) => name === start.preview)!;
+    return { position: point(properties.at), target: point(properties.target), camera };
   }
-  const view = [...intent.plazas]
-    .sort((a, b) => a.span.start.offset - b.span.start.offset)
-    .map((plaza) => plan.zones.find((zone) => zone.id === plaza.in)?.view)
-    .find((found) => found !== undefined);
-  if (!view) {
-    const message = 'No start view: the world has no plaza and no preview with at and target.';
-    const file = intent.sourcePath;
-    const location = sourceLocation(file, intent.span);
-    throw new SourceFailureError([{ code: 'world.no-start-view', file, message, location }]);
-  }
-  const eye = EYE_METRES / plan.terrain.blockMeters;
-  const above = ({ x, y, z }: typeof view.eye) => [x + 0.5, y / 2 + eye, z + 0.5] as const;
+  const eye = EYE_METRES / terrain.blockMeters;
+  const above = ({ x, y, z }: WalkCell) => [x + 0.5, y / 2 + eye, z + 0.5] as const;
   const { cameraResolver, look, file } = regionalViewContext(input, read);
   const camera = cameraResolver.resolve('world_spawn', look.exposureEv, undefined, file);
-  return { position: above(view.eye), target: above(view.middle), camera };
+  return { position: above(start.view.eye), target: above(start.view.middle), camera };
 };
 
 const previewsOf = (input: RegionalInput, { read }: RegionalSources) => {

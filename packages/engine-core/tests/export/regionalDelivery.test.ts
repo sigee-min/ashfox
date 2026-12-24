@@ -322,7 +322,7 @@ const startViews = (
     const { intent } = wi.resolveWorldIntent(draft!, [pack!.module]);
     const input = { intent: intent!, packs: [pack!, load(ground).pack!], objectOf: () => post };
     const planned = regional.planRegionalWorld(input);
-    assert.ok(planned.ok, JSON.stringify(planned));
+    assert.ok(planned.ok, planned.ok ? '' : planned.error.message);
     const sources = { scope, read: access.read, gridOf };
     const { file } = delivery.resolveRegionalScene(input, planned.plan, sources);
     return { start: file.start, plan: planned.plan };
