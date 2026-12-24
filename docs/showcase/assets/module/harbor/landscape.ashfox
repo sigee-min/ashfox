@@ -7,7 +7,7 @@ module landscape {
   export terrain harbor_coast {
     base = 6m; relief = 1m; sea = 4m;
     top = coast.meadow; soil = coast.earth; soil_depth = 1.5m;
-    rock = coast.rock; rock_slope = 0.8;
+    rock = coast.rock; rock_slope = 1.2;
     shore = coast.beach; shore_width = 3b; bed = coast.pebble_bed;
     landform bay { kind = basin; at = (0m, 170m); radius = 180m; delta = 16m; }
     // A dredged channel along the north shore: deep enough for a boat one block off the bank.
