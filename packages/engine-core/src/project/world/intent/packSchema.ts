@@ -88,6 +88,7 @@ export const WORLD_PACK_BODIES = deepFreeze({
   audio: { rule: 'some' },
   curve: {},
   street: {
+    shoulder: 'optional',
     verge: 'optional',
     sidewalk: 'optional',
     steps: 'one',
@@ -275,7 +276,7 @@ export const WORLD_PACK_TABLE = deepFreeze({
     width: count(1, 64, 'Width of the travel way.'),
     bend: count(1, 64, 'Shortest straight run between two turns.'),
     grade: {
-      ...ratio(0, 2, 'Steepest climb, rise over run; 0.5 is half a block in each block.'),
+      ...ratio(0, 1, 'Steepest climb, rise over run: 0.5 is a half step in each block, 1 a stair.'),
       minExclusive: true,
     },
     headroom: count(2, 32, 'Height kept free over the way.'),
@@ -291,7 +292,6 @@ export const WORLD_PACK_TABLE = deepFreeze({
       ),
       required: false,
     },
-    shoulder: paved('Surface of the cells beside the travel way.'),
     junction: paved('Surface where streets meet.'),
     crossing: paved('Surface of crossings.'),
     stair: paved('Surface of stairs and half steps.'),
@@ -304,6 +304,10 @@ export const WORLD_PACK_TABLE = deepFreeze({
     },
     lot_edge: linked('edge', 'What closes the front of a lot, such as a hedge or a wall.', false),
   },
+  shoulder: {
+    width: count(1, 8, 'Width of the shoulder on each side of the travel way.'),
+    surface: paved('Surface of the shoulder.'),
+  },
   verge: {
     width: count(1, 16, 'Width of the planted strip on each side.'),
     surface: paved('Surface of the strip.'),
@@ -311,7 +315,7 @@ export const WORLD_PACK_TABLE = deepFreeze({
   sidewalk: {
     width: count(1, 16, 'Width of the sidewalk on each side.'),
     surface: paved('Surface of the sidewalk.'),
-    curb: linked('surface', 'Surface of the curb between sidewalk and travel way.', false),
+    curb: linked('surface', 'Surface of a curb, a line of its own beside the travel way.', false),
   },
   steps: {
     landing: span(1, 64, 'Length of a landing between steps.'),

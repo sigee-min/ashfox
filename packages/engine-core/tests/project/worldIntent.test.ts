@@ -40,7 +40,7 @@ module ${id} {
     near_water = 12m; above = -2m; below = 30m; stages = [dusk, night]; space = outside; } }
   export curve bands { distance = [0b, 40b]; cover = [1, 0.3]; between = step; }
   export street village_lane { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 2b);
-    shore_limit = 1b; shore_wish = 6b; turn_cost = 7b; crossing_every = 40b; shoulder = lane;
+    shore_limit = 1b; shore_wish = 6b; turn_cost = 7b; crossing_every = 40b; shoulder { width = 1b; surface = lane; }
     junction = lane; crossing = lane; stair = lane; bridge = lane; threshold = lane; lot_edge = hedge;
     edges = [lamps, hedge]; verge { width = 1b; surface = lawn; } sidewalk { width = 1b; surface = paving; }
     steps { landing = (3b, 7b); jag = 2b; bank = lawn; } end { square = nook; size = (7b, 7b); }
