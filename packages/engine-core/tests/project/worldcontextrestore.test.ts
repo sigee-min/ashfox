@@ -42,7 +42,8 @@ const run = async (): Promise<void> => {
           c.position.set(lamp.x, lamp.y + 4, lamp.z + 5); c.lookAt(lamp.x, lamp.y - 2, lamp.z); c.updateMatrixWorld(true);
           await w.streamAround(c);
           // Every restore compiles each program anew, so of the world only its ground is drawn.
-          w.root.traverse((o: any) => { if (o.isMesh && !o.name.startsWith('ashfox') && o.material.name !== 'world_voxel_terrain_pbr') o.visible = false; });
+          const hidden: any[] = [];
+          w.root.traverse((o: any) => { if (o.isMesh && !o.name.startsWith('ashfox') && o.material.name !== 'world_voxel_terrain_pbr') { o.visible = false; hidden.push(o); } });
           const props = new THREE.Group(), tP = tex([220,180,140,255,235,200,160,255,210,170,130,255,225,190,150,255]), tL = tex([40,160,50,255,40,160,50,255,40,160,50,255,40,160,50,255]);
           const add = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, cs = false, rs = false, rx = 0) => { const o = new THREE.Mesh(g, m); o.position.set(lamp.x + x, lamp.y + y, lamp.z + z); o.rotation.x = rx; o.castShadow = cs; o.receiveShadow = rs; props.add(o); };
           add(new THREE.PlaneGeometry(6, 6), new THREE.MeshStandardMaterial({ color: 0xffffff, map: tP, roughness: 0.9 }), 0, -2.5, 0, false, true, -Math.PI / 2);
@@ -58,7 +59,7 @@ const run = async (): Promise<void> => {
           });
           settle(w, c, draw);
           const ref = draw(), refP = spots.map((at) => patch(ref, at)); if (night) ok(refP[0]! > refP[1]! + 10, id + ' ref occ ' + refP[0] + ' vs ' + refP[1]);
-          mounted.push({ id, dis, env, night, c, draw, rt, w, props, tP, tL, refP, spots });
+          mounted.push({ id, dis, env, night, c, draw, rt, w, props, tP, tL, refP, spots, hidden });
         }
         let cSnap: ReturnType<typeof snap> | null = null;
         for (let cyc = 1; cyc <= 2; cyc++) {
@@ -77,6 +78,15 @@ const run = async (): Promise<void> => {
           }
           const cur = snap(); if (!cSnap) cSnap = cur; else { eq(cur.t, cSnap.t, 'c' + cyc + ' textures'); eq(cur.g, cSnap.g, 'c' + cyc + ' geometries'); eq(cur.p, cSnap.p, 'c' + cyc + ' programs'); }
         }
+        // One mesh of each kind left out above, drawn once in a restored context: a building of the shared
+        // texture arrays, water with its body index and a model placed by instance.
+        const [first] = mounted, drawn = new Set<number>();
+        [(o: any) => o.material.name === 'kiln_hall_opaque', (o: any) => o.material.name === 'world_water', (o: any) => o.isInstancedMesh && o.count > 0 && o.material.type === 'MeshStandardMaterial'].forEach((kind, i) => {
+          const mesh = first.hidden.find(kind); ok(mesh, 'no mesh of kind ' + i);
+          for (let at = mesh; at; at = at.parent) at.visible = true;
+          mesh.frustumCulled = false; mesh.onBeforeRender = () => drawn.add(i);
+        });
+        first.draw(); eq(gl.getError(), 0, 'restored draw of the rest'); eq(drawn.size, 3, 'kinds drawn after restore');
         for (const m of mounted) { m.tP.dispose(); m.tL.dispose(); m.props.traverse((o: any) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); m.w.dispose(); m.rt.dispose(); }
         eq(snap().g, base.g, 'geometries released'); ok((r.info.programs ?? []).every((pr: any) => String(pr.cacheKey).startsWith('depth,')), 'no ashfox programs leaked');
         return { ok: mounted.length };
