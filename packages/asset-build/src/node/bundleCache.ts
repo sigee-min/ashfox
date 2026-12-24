@@ -22,7 +22,7 @@ import { buildSoundMetadata, compileSoundArtifacts } from '../bundle/delivery/so
 import { SPRITE_ARTIFACT_SUFFIXES, type SpriteArtifactSuffix } from '../bundle/delivery/sprite';
 import { structureArtifactPaths } from '../bundle/delivery/structure';
 import { hasVfxArtifacts } from '../bundle/delivery/vfx';
-import { checkWorldFiles } from '../bundle/regional/verify';
+import { checkWorldFiles } from '../bundle/regional/files';
 import type { WorldAmbienceAdapter } from '../packs/game/contract';
 import { assertJavaSoundNoLoop } from '../packs/minecraft/compile';
 import { digest, json } from '../shared/digest';

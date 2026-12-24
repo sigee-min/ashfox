@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import { assertBundleFileSize, assertReceiptFileCount } from '../bundle/budget';
 import { measureVerifiedPcm, verifyPcm } from '../bundle/audio';
 import type { MetadataByKind, CatalogAsset, FileRecord } from '../bundle/contract';
-import { checkWorldFiles } from '../bundle/regional/verify';
+import { checkWorldFiles } from '../bundle/regional/files';
 import { readGameAssetManifest } from '../packs/game/read';
 import { digest } from '../shared/digest';
 import { contained, listFiles, noLinks } from './paths';

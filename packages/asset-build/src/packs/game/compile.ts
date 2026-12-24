@@ -21,7 +21,7 @@ import type {
   RuntimeAsset,
 } from './contract';
 import { assertBundleFileSize } from '../../bundle/budget';
-import { checkWorldFiles } from '../../bundle/regional/verify';
+import { checkWorldFiles } from '../../bundle/regional/files';
 import { digest, json } from '../../shared/digest';
 import { archivePack } from '../archive';
 import { createPackBuilder, type PackBuilder } from '../builder';
