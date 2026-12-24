@@ -250,7 +250,17 @@ export interface RegionalScene {
   /** Metres. */
   readonly seaLevel: number;
   readonly water: readonly RegionalWater[];
+  /** The named views of the world, each by its lens alone; a top map has no eye. */
   readonly previews: NonNullable<WorldManifestWire['previews']>;
+  /**
+   * Where a visitor starts, in blocks from the terrain centre, y up: the first authored
+   * perspective view that states where it stands, else the first plaza from a street into it.
+   */
+  readonly start: {
+    readonly position: RegionalPoint;
+    readonly target: RegionalPoint;
+    readonly camera: NonNullable<WorldManifestWire['previews']>[number]['camera'];
+  };
   readonly worldState: {
     readonly urbanStageLighting: boolean;
     readonly defaultStage: WorldTimeStage;

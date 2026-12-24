@@ -20,6 +20,7 @@ import type { AccessFailureReason, CardinalDir, WalkCell, WalkSurfaceKind } from
 import type { Bounds2, PublicCell, QuarterTurn } from '../frontage';
 import type { CatchmentSummary, RegionTerrainSpec, RegionTile, SignedTile } from '../regions';
 import type { StructureGrid } from '../../structure/contract';
+import type { PlazaView } from './startView';
 
 export type StructureShapeGrid = Pick<
   StructureGrid,
@@ -182,6 +183,8 @@ export interface ZonePlan {
   readonly contacts: readonly ContactCell[];
   readonly structures: readonly PlacedStructure[];
   readonly objects: readonly PlacedObject[];
+  /** Of the first plaza of this zone, in source order. */
+  readonly view?: PlazaView;
 }
 
 export interface RegionalStats {

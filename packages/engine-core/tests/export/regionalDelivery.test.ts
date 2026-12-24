@@ -54,7 +54,8 @@ const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 
   zone core { on = ground; scale = medium; density = 0.6; walk_width = 2; walk_surface = k.gravel; }
   path main { in = core; rank = local; }
   place homes { in = core; use = k.hall; count = 4; front = main; }
-  populate lamps { along = main; use = k.post; spacing = 10b; } }`;
+  populate lamps { along = main; use = k.post; spacing = 10b; }
+  preview gate { at = (48m, 30m, 60m); target = (0m, 10m, 0m); } }`;
 const compiled = (path: string) =>
   compileDirectoryStructure(files, path, evaluateStructureQuality, []).structure;
 const solveStructure = (path: string) => compiled(path).grid;
@@ -290,6 +291,40 @@ const streamed = async (index: spec.RegionalIndex): Promise<void> => {
     assert.deepEqual(shown, spec.selectRegionalTiles(index, [x, 0], reach).sort(), `eye ${x}`);
   }
 };
+/** A visitor starts at an authored view, else on a street into the first plaza, else nowhere. */
+const startViews = (
+  pack: ReturnType<typeof load>['pack'],
+  authored: spec.RegionalScene['start'],
+) => {
+  const startOf = (world: string) => {
+    const { draft } = wi.parseWorldIntent(world, 'a/world.ashfox');
+    const { intent } = wi.resolveWorldIntent(draft!, [pack!.module]);
+    const input = { intent: intent!, packs: [pack!, load(ground).pack!], objectOf: () => post };
+    const planned = regional.planRegionalWorld(input);
+    assert.ok(planned.ok, JSON.stringify(planned));
+    const sources = { scope, read: access.read, gridOf: solveStructure };
+    const { file } = delivery.resolveRegionalScene(input, planned.plan, sources);
+    return { start: file.start, plan: planned.plan };
+  };
+  const stated = [
+    [48, 30, 60],
+    [0, 10, 0],
+  ];
+  assert.deepEqual([authored.position, authored.target], stated);
+  const bare = WORLD.replace(/\n {2}preview gate[^}]*}/, '');
+  assert.throws(() => startOf(bare), /No start view/);
+  const square = bare.replace(
+    '  path main',
+    '  plaza square { in = core; size = (12b, 12b); }\n  path main',
+  );
+  const { start, plan } = startOf(square);
+  const cellAt = ([x, , z]: readonly number[]) =>
+    plan.zones[0]!.ground.find((cell) => cell.x === x! - 0.5 && cell.z === z! - 0.5)!;
+  const [eye, middle] = [cellAt(start.position), cellAt(start.target)];
+  assert.deepEqual([eye.surface, middle.surface], ['street', 'plaza']);
+  assert.equal(start.position[1], eye.y / 2 + 1.6);
+};
+
 /** Reads end before the next step; a lower rank `z` is nearer, and the budget holds one child set. */
 const residency = async (
   { header, tiles, tileBytes, ...given }: typeof vectors.residency,
@@ -471,6 +506,7 @@ const run = async (): Promise<void> => {
   const [still] = delivery.resolveRegionalScene(calm, plan, { scope, read: access.read, gridOf })
     .file.water;
   assert.deepEqual([still!.flowSpeedMps, still!.waveClock, preset!.waveClock], [0, 0, undefined]);
+  startViews(pack, scene.file.start);
   const world = { input, plan, surfaces: skin, scene, revision: 'test', ...kinds };
   const root = mkdtempSync(join(tmpdir(), 'ashfox-regional-'));
   try {
