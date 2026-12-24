@@ -6,6 +6,7 @@ structure harbor_pier {
   import "std/structure/block/trees" as trees;
   import "std/structure/surface/materials" as styles;
   import "std/asset/furniture/barrel" as f_barrel;
+  import "std/asset/furniture/candle" as f_candle;
   import "std/asset/furniture/linen_basket" as f_basket;
   import "std/asset/furniture/oak_sconce" as f_sconce;
   import "std/asset/furniture/tap_stool" as f_stool;
@@ -51,6 +52,7 @@ structure harbor_pier {
         architecture { ceiling = open_truss; }
         place bench { asset = f_bench; at = (3, 1, 3); facing = south; }
         place stool { asset = f_stool; at = (3, 1, 4); facing = north; }
+        scatter taper { query = { all = [candle]; }; on = bench; count = 1; }
         place bait { asset = f_barrel; at = (5, 1, 5); facing = west; }
         place nets { asset = f_basket; at = (3, 1, 5); facing = east; }
         place tools { asset = f_tool_rack; at = (3, 3, 5); facing = north; }
