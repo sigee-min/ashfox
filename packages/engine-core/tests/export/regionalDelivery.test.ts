@@ -22,7 +22,7 @@ import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { createRecordScope } from '../../src/project/stdlib/records';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import * as wi from '../../src/project/world/intent';
-import { decodePrimitive, glbDecoderReady, parseGlb } from '../support/glb';
+import { decodePrimitive, glbDecoderReady, parseGlb, readAccessor } from '../support/glb';
 import { registerTest } from '../support/pending';
 import { loadStdLibsCached } from '../support/stdlibs';
 
@@ -69,7 +69,7 @@ const voxels = new Uint16Array([lamp, lamp]);
 const cells = { size: [1, 2, 1], originY: 0, voxels, states, rooms: [], customTags: [] };
 const post = cells as unknown as ReturnType<typeof solveStructure>;
 const scope = createRecordScope(files.keys(), access.read);
-const skin = { records: scope.records, bridge: 'oak_planks', foliage: 'leaves', lamp: 'glowstone' };
+const skin = { records: scope.records, bridge: 'oak_planks', lamp: 'glowstone' };
 const built = delivery.structureArchetype(compiled('a/kiln.ashfox'));
 // Every block is drawn, also one tagged for interiors such as the lantern on this post.
 const { bounds: lit } = delivery.structureArchetype(compiled('a/beacon.ashfox'));
@@ -93,6 +93,7 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
   const text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8');
   const { header, tiles } = spec.readRegionalIndex(text);
   const delivered: string[] = [];
+  const byTile = new Map<string, spec.RegionalPlacement[]>();
   /** Each cell of a finest border plane: for each tile that walls it, whether it holds it back. */
   const cells = new Map<string, boolean[]>();
   /** Half-metre squares of the finest level faces, `x/z/y`. */
@@ -106,26 +107,26 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
     heights.forEach((y, i) =>
       land.set(`${t.minX + (i % t.tileBlocks)},${t.minZ + Math.floor(i / t.tileBlocks)}`, y),
     );
-  /** Columns under a planned thing, where a coarse level draws it instead of the ground. */
-  const covered = new Set<string>();
-  for (const { footprint: f } of planned.flatMap((t) => [...t.structures, ...t.objects]))
-    for (let z = f.minZ; z <= f.maxZ; z += 1)
-      for (let x = f.minX; x <= f.maxX; x += 1) covered.add(`${x},${z}`);
   for (const [key, tile] of tiles) {
     const pack = readFileSync(join(directory, tile.pack.path));
     const cut = (name: string) =>
       pack.subarray(tile.sections[name]!.offset).subarray(0, tile.sections[name]!.length);
-    if (tile.sections.placements) {
-      const placed = JSON.parse(cut('placements').toString()) as spec.RegionalPlacement[];
+    const json = tile.sections.placements ? cut('placements').toString() : '[]';
+    const placed = JSON.parse(json) as spec.RegionalPlacement[];
+    if (!tile.level) {
       delivered.push(...placed.map(({ id }) => id));
       halls.push(...placed.filter((p) => header.archetypes[p.archetype]!.id === 'kit.hall'));
     }
     const { doc, bin } = parseGlb(cut('mesh'));
     const { positions, indices } = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
+    byTile.set(key, placed);
+    const { _SKY_EDGE } = doc.meshes![0]!.primitives[0]!.attributes;
+    const sky = readAccessor(doc, bin, _SKY_EDGE!, new Map());
     // Six indices to a face of the voxel grid, in the order the index list holds them.
     const faces = Array.from({ length: indices.length / 6 }, (_, i) => {
       const corners = [...indices.subarray(i * 6, i * 6 + 6)];
-      return [0, 1, 2].map((axis) => corners.map((at) => positions[at * 3 + axis]!));
+      const at = [0, 1, 2].map((axis) => corners.map((c) => positions[c * 3 + axis]!));
+      return [...at, corners.map((c) => sky[c * 4]!)];
     });
     // Feet by the meshes a runtime draws: ground and cellar floors lie on a level face.
     if (!tile.level) {
@@ -176,10 +177,7 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
       const under = columns.flatMap((at) => land.get(at) ?? []);
       const low = Math.min(...under);
       const stands = Array.from({ length: Math.max(...under) - low + 1 }, (_, i) => low + i);
-      const drawn =
-        !under.length ||
-        columns.some((at) => covered.has(at)) ||
-        stands.some((y) => flat.has(`${2 * u},${2 * v},${y}`));
+      const drawn = !under.length || stands.some((y) => flat.has(`${2 * u},${2 * v},${y}`));
       assert.ok(drawn, `no planned ground in ${key} at ${u}, ${v}`);
     }
     const span = header.tileBlocks * 2 ** tile.level * header.blockMeters;
@@ -194,6 +192,11 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
       assert.ok(placed, `closing walls out of place at ${name} of ${key}`);
       drawn += count;
       const walls = faces.filter(onPlane);
+      // Walls to the world's edge go on below the light volume, into the open air past the world.
+      const [x, z] = [tile.x + (axis ? 0 : 2 * end - 1), tile.z + (axis ? 2 * end - 1 : 0)];
+      const atEdge = !tile.level && !tiles.has(spec.regionalTileKey(0, x, z));
+      const unlit = atEdge && walls.some((w) => w[3]!.includes(0));
+      assert.ok(!unlit, `unlit wall at the world's edge, ${name} of ${key}`);
       const floored = walls.filter((w) => range(w, 1).includes(header.floorTick));
       const shut = new Set(floored.flatMap((w) => range(w, 2 - axis)));
       const inward = Math.round((plane + (end ? -1 : 1) * (span / header.tileBlocks / 2)) * 2);
@@ -215,6 +218,15 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
     );
   }
   assert.ok([...cells.values()].flat().includes(true), 'no closing wall');
+  // A parent holds every placement of its children.
+  for (const [key, { level, x, z }] of [...tiles].filter(([, tile]) => tile.level)) {
+    const under = [0, 1, 2, 3].flatMap((c) => {
+      const child = spec.regionalTileKey(level - 1, 2 * x + (c & 1), 2 * z + (c >> 1));
+      return byTile.get(child) ?? [];
+    });
+    under.sort((a, b) => (a.id < b.id ? -1 : 1));
+    assert.deepEqual(byTile.get(key), under, `placements of ${key}`);
+  }
   const ids = planned.flatMap((tile) => [...tile.structures, ...tile.objects].map(({ id }) => id));
   assert.deepEqual(delivered.sort(), ids.sort(), 'delivered ids');
   const lamps = header.archetypes.flatMap((a) => (a.lights ?? []).map((l) => `${a.id} ${l.when}`));

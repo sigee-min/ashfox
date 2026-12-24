@@ -1,18 +1,18 @@
 /**
  * Builds one tile. A finest tile is built from its leaf input alone: structures and props stand as
  * placements beside its mesh, and only ground, water and bridges are meshed. A parent is built
- * from what its four children return, without the plan and without noise, and draws what stands
- * on the ground as blocks.
+ * from what its four children return, without the plan and without noise: the walk hands it every
+ * placement under it, so its mesh too holds only ground, water and bridges.
  */
 import { blockReach } from '../../../../../lighting/voxelLight';
 import { bakeTile, type Bake } from './bake';
 import { columnAt, copyRun, coreOf, createColumns } from './columns';
 import { digBasement, lightsOf, stampCover } from './columns';
-import { createTileMesh, solidFace } from './faces';
-import type { Face, MeshSpec, TileMesh } from './faces';
+import { createTileMesh } from './faces';
+import type { MeshSpec, TileMesh } from './faces';
 import { meshFlats } from './flats';
 import { tileGlb } from './glb';
-import { mergeLights, reduceColumns, shownColumns } from './reduce';
+import { mergeLights, reduceColumns } from './reduce';
 import { reducedBake } from './reducedLight';
 import { buildSidecars } from './sidecars';
 import { COLUMN_FLAG } from './types';
@@ -80,25 +80,12 @@ const buildLeaf = (input: LeafInput, context: RegionalContext): BuiltTile => {
   };
 };
 
-/** One lamp of a parent: a block of the lamp surface where the first merged lamp stands. */
-const meshLight = (mesh: TileMesh, light: Light): void => {
-  const { cell, originX, originZ, layers } = mesh.spec;
-  const x0 = (light.x - originX) / cell;
-  const z0 = (light.z - originZ) / cell;
-  const x1 = x0 + 1 / cell;
-  const z1 = z0 + 1 / cell;
-  const y0 = light.y;
-  const y1 = light.y + 2;
-  const faces: readonly Face[] = [
-    { facing: 'up', at: y1, a0: x0, a1: x1, b0: z0, b1: z1 },
-    { facing: 'down', at: y0, a0: x0, a1: x1, b0: z0, b1: z1 },
-    { facing: 'east', at: x1, a0: z0, a1: z1, b0: y0, b1: y1 },
-    { facing: 'west', at: x0, a0: z0, a1: z1, b0: y0, b1: y1 },
-    { facing: 'south', at: z1, a0: x0, a1: x1, b0: y0, b1: y1 },
-    { facing: 'north', at: z0, a0: x0, a1: x1, b0: y0, b1: y1 },
-  ];
-  for (const face of faces) solidFace(mesh, face, layers.lamp);
-};
+/** What stands on a parent is its placements; only the decks of its columns are drawn. */
+const decksOf = ({ cover, flags, ...columns }: Columns): Columns => ({
+  ...columns,
+  flags,
+  cover: cover.map((share, at) => (flags[at]! & COLUMN_FLAG.bridge ? share : 0)),
+});
 
 const buildParent = (
   job: Extract<RegionalJob, { readonly kind: 'parent' }>,
@@ -128,13 +115,7 @@ const buildParent = (
     layers: context.layers,
     contact: false,
   };
-  const shown = shownColumns(columns);
-  const mesh = meshColumns(spec, shown, reducedBake(spec, shown, lights));
-  const span = side * cell;
-  for (const light of lights) {
-    const own = light.x >= originX && light.x < originX + span;
-    if (own && light.z >= originZ && light.z < originZ + span) meshLight(mesh, light);
-  }
+  const mesh = meshColumns(spec, decksOf(columns), reducedBake(spec, columns, lights));
   const below = Math.max(...children.map((child) => child?.errorTicks ?? 0));
   return {
     columns,

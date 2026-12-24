@@ -139,6 +139,13 @@ const run = async (): Promise<void> => {
   const S = card.split('\nExample:\n')[1]!.split('\n\nashfox 1 world packs')[0]!;
   assert.ok(!go(S, [pack('kit.ashfox', card.split('Example pack:\n')[1]!)]).diagnostics.length);
   const [P, A] = [pack('kit.ashfox', kit('s')), pack('alt.ashfox', kit('a'))];
+  // The guide's own pack with a world that uses it; the guide gate compiles each block alone.
+  const page = readFileSync(require.resolve('../../../../docs/language/worlds.md'), 'utf8');
+  const shore = pack('shore.ashfox', /^ashfox 1\nmodule shore [^`]+/m.exec(page)![0]);
+  const uses = `ashfox 1 world w { import "./shore.ashfox" as s; seed = 1; block = 1m; look = s.sky; audio = s.tide;
+    terrain g { preset = s.cove; size = (256m, 256m); } zone z { on = g; scale = small; density = 0.5; } path p { in = z; rank = local; }
+    populate l { along = p; use = s.lantern; spacing = 9b; } populate h { in = z; use = s.grazer; count = 2; } }`;
+  assert.deepEqual(go(uses, [shore]).diagnostics, []);
   const door = '{"id":"hall_south_door_0","cell":[6,2,8],"outward":{"dx":0,"dz":1},';
   const ports = JSON.parse(`[${door}"widthBlocks":2,"heightTicks":4,"exterior":true}]`);
   assert.deepEqual(P.exports.find((e) => e.name === 'unit')!.ports, ports);

@@ -7,7 +7,7 @@ import { sourcesOf } from './context';
 import { resolveRegionalScene } from './scene';
 
 /** Ground of the things a plan builds that no pack states: blocks of the std library. */
-const SURFACE_BLOCKS = { bridge: 'oak_planks', foliage: 'leaves', lamp: 'glowstone' } as const;
+const SURFACE_BLOCKS = { bridge: 'oak_planks', lamp: 'glowstone' } as const;
 
 export const openRegionalWorld = (source: RegionalWorldSource) => {
   const world = readRegionalWorld(source);
