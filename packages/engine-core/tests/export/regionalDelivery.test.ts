@@ -35,15 +35,23 @@ const hall = readFileSync(kiln, 'utf8').replace('"../module/', '"./');
 put('a/kiln.ashfox', hall.replace('floor ground {', cellar));
 put('a/quay/quay.ashfox', readFileSync(join(kiln, '../../module/quay/quay.ashfox'), 'utf8'));
 put('a/post.ashfox', 'ashfox 1 model post {}');
+/** What a kit states for the density of its zones, its streets and its squares. */
+const STREETS = `
+  export curve inner { distance = [0b]; cover = [0.6]; between = step; }
+  export street lane { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 2b);
+    shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; shoulder = gravel; junction = gravel; crossing = gravel; stair = gravel; bridge = gravel; threshold = gravel;
+    steps { landing = (3b, 7b); jag = 2b; bank = gravel; } end { square = yard; size = (7b, 7b); } }
+  export square yard { field = gravel; }`;
 const KIT = `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
   export terrain coast { base = 7m; relief = 10m; sea = 4m; top = ground.GrassTopSurface;
     landform bay { kind = basin; at = (90m, 0m); radius = 100m; delta = 16m; } }
   export surface gravel { layer a { block = ground.GrassTopSurface; weight = 1; } }
-  export structure hall = "./kiln.ashfox"; export prop post = "./post.ashfox"; }`;
+  export structure hall = "./kiln.ashfox" { plinth = 0b; vines = []; }
+  export prop post = "./post.ashfox"; ${STREETS} }`;
 const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 1m;
   terrain ground { preset = k.coast; size = (192m, 192m); }
-  zone core { on = ground; scale = medium; density = 0.6; walk_width = 2; walk_surface = k.gravel; }
-  path main { in = core; rank = local; }
+  zone core { on = ground; scale = medium; density = k.inner; loops = 0; walk_width = 2; walk_surface = k.gravel; }
+  path main { in = core; rank = local; street = k.lane; surface = k.gravel; }
   place homes { in = core; use = k.hall; count = 4; front = main; }
   populate lamps { along = main; use = k.post; spacing = 10b; } }`;
 const compiled = (path: string) =>
@@ -332,14 +340,15 @@ const workspace = async (root: string) => {
     'a/kit.ashfox',
     `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
     export terrain land { base = 7m; relief = 2m; sea = 0m; top = ground.GrassTopSurface; }
-    export prop lamp = "./lamp.ashfox"; export prop tree = "std/asset/tree/orchard_tree"; }`,
+    export prop lamp = "./lamp.ashfox"; export prop tree = "std/asset/tree/orchard_tree";
+    export curve thin { distance = [0b]; cover = [0.3]; between = step; } }`,
   );
   const world = (seed: number) =>
     write(
       'a/w.ashfox',
       `ashfox 1 world w { import "./kit.ashfox" as k; seed = ${seed}; block = 1m;
       terrain ground { preset = k.land; size = (128m, 128m); }
-      zone core { on = ground; scale = small; density = 0.3; }
+      zone core { on = ground; scale = small; density = k.thin; }
       populate lamps { in = core; use = k.lamp; count = 3; }
       populate trees { in = core; use = k.tree; count = 3; } }`,
     );

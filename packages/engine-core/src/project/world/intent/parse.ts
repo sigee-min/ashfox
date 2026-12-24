@@ -299,6 +299,12 @@ const parseValue = (
       return parseTuple(cursor, 2, name, spec);
     case 'coord3':
       return parseTuple(cursor, 3, name, spec);
+    case 'range':
+      return parseTuple(cursor, 2, name, spec);
+    case 'numberList': {
+      const list = parseSequence(cursor, '[', ']', () => parseNumber(cursor, spec.units ?? []));
+      return list ? { kind: 'numbers', ...list } : null;
+    }
     case 'refOrList': {
       if (!isSymbol(cursor, '[')) return parseValue(cursor, name, { ...spec, valueKind: 'ref' });
       const list = parseSequence(cursor, '[', ']', () => readRef(cursor));

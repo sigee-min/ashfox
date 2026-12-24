@@ -16,7 +16,7 @@ import { lexProgramSource, programTopKind, type ProgramToken } from '../../progr
 import type { SourceSpan } from '../../source/contract';
 import { sourceFailures } from '../../source/failure';
 import { resolveImportPath } from '../../stdlib/resolve';
-import { WORLD_PACK_KINDS, WORLD_PACK_TABLE } from './packSchema';
+import { WORLD_PACK_BODIES, WORLD_PACK_KINDS, WORLD_PACK_TABLE } from './packSchema';
 import {
   consume,
   createDiagSink,
@@ -51,6 +51,7 @@ import type {
   WorldPackContent,
   WorldPackExport,
   WorldPackKind,
+  WorldPropRef,
   WorldSolvedStructure,
   WorldTerrainPreset,
   WorldThreshold,
@@ -74,16 +75,14 @@ interface ParsedBlock {
   readonly span: SourceSpan;
 }
 
-type ChildWord = 'landform' | 'layer' | 'decoration' | 'rule';
-type BodyKind = 'terrain' | 'surface' | 'audio';
+type Bodies = typeof WORLD_PACK_BODIES;
+type ChildWord = { [K in keyof Bodies]: keyof Bodies[K] }[keyof Bodies];
 
-/** The exports with a body, and its child blocks; `false` marks a block without a name, one only. */
-const CHILD_BLOCKS: Readonly<Record<string, Readonly<Partial<Record<ChildWord, boolean>>>>> =
-  deepFreeze({
-    terrain: { landform: true },
-    surface: { layer: true, decoration: false },
-    audio: { rule: true },
-  });
+type BlockCount = 'any' | 'some' | 'one' | 'optional';
+/** The exports that may open a body, and the blocks each holds. */
+const BODIES: Readonly<Record<string, Readonly<Partial<Record<ChildWord, BlockCount>>>>> =
+  WORLD_PACK_BODIES;
+const isNamed = (many: BlockCount | undefined) => many === 'any' || many === 'some';
 
 interface ParsedChild extends ParsedBlock {
   readonly word: ChildWord;
@@ -132,17 +131,18 @@ const startsOwnExport = (tokens: readonly ProgramToken[], at: number): boolean =
   tokens[at]!.value === 'export' &&
   tokens[at + 1]?.kind === 'identifier' &&
   tokens[at + 2]?.kind === 'identifier' &&
-  (tokens[at + 3]?.value === '=' || Object.hasOwn(CHILD_BLOCKS, tokens[at + 1]!.value));
+  (tokens[at + 3]?.value === '=' || Object.hasOwn(BODIES, tokens[at + 1]!.value));
 
 const readBody = (cursor: Cursor, kind: string, name: string, start: SourceSpan): ParsedBody => {
-  const words = CHILD_BLOCKS[kind]!;
+  const words = BODIES[kind] ?? {};
   const children: ParsedChild[] = [];
   const labels = new Set<string>();
-  const table = WORLD_PACK_TABLE[kind as BodyKind];
+  const table = WORLD_PACK_TABLE[kind as keyof typeof WORLD_PACK_TABLE];
   const { fields, close } = parseFields(cursor, table, kind, name, (key) => {
     const word = key.value as ChildWord;
-    const named = Object.hasOwn(words, word) ? words[word] : undefined;
-    const child = named ? expectIdentifier(cursor, `a ${word} name`) : named === false && key;
+    const many = Object.hasOwn(words, word) ? words[word] : undefined;
+    const named = isNamed(many);
+    const child = named ? expectIdentifier(cursor, `a ${word} name`) : many && key;
     if (!child || !expectSymbol(cursor, '{', `Open the ${word} with "{".`)) {
       const allowed = Object.keys(words).join(' and ');
       const msg = `Export "${name}" holds only fields and ${allowed} blocks, not "${key.value}".`;
@@ -159,14 +159,20 @@ const readBody = (cursor: Cursor, kind: string, name: string, start: SourceSpan)
     labels.add(label);
     children.push({ word, name: child.value, fields: body.fields, span });
   });
-  return { name, fields, children, span: joinSpans(start, close?.span ?? start) };
+  const span = joinSpans(start, close?.span ?? start);
+  for (const [word, many] of Object.entries(words)) {
+    if (many !== 'one' || children.some((child) => child.word === word)) continue;
+    const msg = `Export "${name}" has no ${word} block.`;
+    cursor.fail('world.missing-block', msg, span, `Add ${word} { ... }.`);
+  }
+  return { name, fields, children, span };
 };
 
 const readOwnExport = (cursor: Cursor): OwnExport | null => {
   const start = consume(cursor).span;
   const kind = consume(cursor);
   const name = consume(cursor).value;
-  if (Object.hasOwn(CHILD_BLOCKS, kind.value) && isSymbol(cursor, '{')) {
+  if (Object.hasOwn(BODIES, kind.value) && isSymbol(cursor, '{')) {
     consume(cursor);
     const body = readBody(cursor, kind.value, name, start);
     return { kind, name, span: body.span, body };
@@ -177,6 +183,12 @@ const readOwnExport = (cursor: Cursor): OwnExport | null => {
   }
   const file = current(cursor).kind === 'string' ? consume(cursor).value : undefined;
   const ref = file === undefined ? readRef(cursor) : null;
+  // A structure states facts of its building after the file it names.
+  if (file !== undefined && kind.value === 'structure' && isSymbol(cursor, '{')) {
+    consume(cursor);
+    const body = readBody(cursor, kind.value, name, start);
+    return { kind, name, span: body.span, file, body };
+  }
   const end = expectSymbol(cursor, ';', `End export "${name}" with ";".`);
   if (!end || (file === undefined && !ref)) {
     skipStatement(cursor);
@@ -235,6 +247,7 @@ interface ReadState<G extends WorldSolvedStructure> {
   readonly exports: { readonly entry: WorldPackExport; readonly offset: number }[];
   readonly content: Record<string, WorldPackContent<G>>;
   readonly names: Set<string>;
+  readonly refers: Set<string>;
   readonly diags: WorldIntentDiagnostic[];
   readonly fail: DiagSink;
 }
@@ -446,6 +459,7 @@ const followExport = <G extends WorldSolvedStructure>(
   if (!opened) return null;
   const { path, name, written, own, top } = opened;
   const { span } = ref;
+  state.refers.add(path);
   const entry = own.find((candidate) => candidate.name === name);
   let kind = entry?.kind.value;
   for (const stmt of top.block.statements) {
@@ -474,21 +488,38 @@ const followExport = <G extends WorldSolvedStructure>(
   return null;
 };
 
-/** Follows the pack references among the fields of a block, one entry per row of its table. */
-const readRefs = <G extends WorldSolvedStructure>(
+/**
+ * Follows the pack references among the fields of a block, one entry per row of its table. A row
+ * that names files gives the file of each export too; every path used joins `sources`.
+ */
+const followRefs = <G extends WorldSolvedStructure>(
   state: ReadState<G>,
   table: keyof typeof WORLD_PACK_TABLE,
   values: Readonly<Record<string, unknown>>,
+  sources: Set<string>,
 ) => {
   // An inherited field holds the same parsed reference, which is followed and reported once.
-  const followed = new Map<unknown, ReturnType<typeof followExport>>();
+  const followed = new Map<unknown, (WorldContentRef & { readonly source?: string }) | null>();
+  const follow = (ref: ParsedWorldRef, { packRefs, files }: WorldFieldSpec) => {
+    const known = followed.get(ref);
+    if (known !== undefined) return known;
+    const found = followExport(state, ref, packRefs!);
+    const at = found && { ...state, path: found.path };
+    const source = at && files ? readTarget(at, found.file!, files, ref.span) : undefined;
+    const kept = !found || source === null ? null : { path: found.path, name: found.name };
+    const result = kept && { ...kept, ...(source && { source }) };
+    if (result) for (const path of [result.path, source]) if (path) sources.add(path);
+    followed.set(ref, result);
+    return result;
+  };
   const rows: Readonly<Record<string, WorldFieldSpec>> = WORLD_PACK_TABLE[table];
   return Object.fromEntries(
-    Object.entries(rows).flatMap(([field, { packRefs }]) => {
-      const ref = values[field] as ParsedWorldRef | undefined;
-      if (!packRefs || !ref) return [];
-      if (!followed.has(ref)) followed.set(ref, followExport(state, ref, packRefs));
-      const found = followed.get(ref);
+    Object.entries(rows).flatMap(([field, spec]) => {
+      const written = values[field] as ParsedWorldRef | readonly ParsedWorldRef[] | undefined;
+      if (!spec.packRefs || !written) return [];
+      const found = Array.isArray(written)
+        ? written.flatMap((ref) => follow(ref, spec) ?? [])
+        : follow(written as ParsedWorldRef, spec);
       return found ? [[field, found]] : [];
     }),
   );
@@ -497,12 +528,8 @@ const readRefs = <G extends WorldSolvedStructure>(
 const addTerrain = <G extends WorldSolvedStructure>(state: ReadState<G>, body: ParsedBody) => {
   const values = readTableFields(state, 'terrain', body);
   const preset = terrainPreset(state, values, body.children);
-  const ground = Object.fromEntries(
-    Object.entries(readRefs(state, 'terrain', values)).map(([role, { path, name }]) => [
-      role,
-      { path, name },
-    ]),
-  ) as WorldGround;
+  const used = new Set([state.path]);
+  const ground = followRefs(state, 'terrain', values, used) as unknown as WorldGround;
   const needed = Object.values(WORLD_PACK_TABLE.terrain).flatMap((spec: WorldFieldSpec) =>
     (spec.needs ?? []).map((name) => name as WorldThreshold),
   );
@@ -510,8 +537,7 @@ const addTerrain = <G extends WorldSolvedStructure>(state: ReadState<G>, body: P
     const value = body.fields[name]?.value;
     return value ? [[name, value] as const] : [];
   });
-  const sources = [...new Set([state.path, ...Object.values(ground).map((ref) => ref.path)])];
-  const content = { kind: 'terrain' as const, sources, preset, ground };
+  const content = { kind: 'terrain' as const, sources: [...used], preset, ground };
   const thresholds = Object.fromEntries(written) as WorldPackExport['thresholds'];
   const extra = written.length ? { thresholds } : undefined;
   addExport(state, 'terrain', body.name, body.span, content, extra);
@@ -520,16 +546,13 @@ const addTerrain = <G extends WorldSolvedStructure>(state: ReadState<G>, body: P
 const readDecoration = <G extends WorldSolvedStructure>(
   state: ReadState<G>,
   block: ParsedChild,
+  sources: Set<string>,
 ): WorldDecoration | undefined => {
   const values = readTableFields(state, 'decoration', block);
-  const prop = readRefs(state, 'decoration', values).use;
+  const prop = followRefs(state, 'decoration', values, sources).use as WorldPropRef | undefined;
   if (!prop) return undefined;
-  const { path, name, file } = prop;
-  const { span } = values.use as ParsedWorldRef;
-  const { files } = WORLD_PACK_TABLE.decoration.use;
-  const source = readTarget({ ...state, path }, file!, files, span);
-  const density = values.density as number;
-  return source === null ? undefined : { use: { path, name }, source, density };
+  const { path, name, source } = prop;
+  return { use: { path, name }, source, density: values.density as number };
 };
 
 const addSurface = <G extends WorldSolvedStructure>(state: ReadState<G>, body: ParsedBody) => {
@@ -554,13 +577,69 @@ const addSurface = <G extends WorldSolvedStructure>(state: ReadState<G>, body: P
   }
   const patchBlocks = readTableFields(state, 'surface', body).patch as number;
   const block = body.children.find((child) => child.word === 'decoration');
-  const decoration = block && readDecoration(state, block);
-  const propPaths = decoration ? [decoration.use.path, decoration.source] : [];
-  const blockPaths = layers.map((layer) => layer.block.path);
-  const sources = [...new Set([state.path, ...blockPaths, ...propPaths])];
+  const used = new Set([state.path, ...layers.map((layer) => layer.block.path)]);
+  const decoration = block && readDecoration(state, block, used);
+  const sources = [...used];
   const kind = 'surface' as const;
   const content = { kind, sources, patchBlocks, layers, ...(decoration && { decoration }) };
   addExport(state, 'surface', body.name, body.span, content);
+};
+
+type KitKind = 'curve' | 'street' | 'edge' | 'square';
+
+/** What a table cannot say of one record: how its values must agree with each other. */
+const KIT_CHECKS: Readonly<
+  Record<KitKind, (values: Readonly<Record<string, unknown>>) => string | undefined>
+> = {
+  curve: (values) => {
+    const distance = (values.distance ?? []) as readonly number[];
+    const cover = (values.cover ?? []) as readonly number[];
+    if (distance.length === 0 || distance.length !== cover.length)
+      return 'needs one cover for each distance, and at least one';
+    if (distance.some((at, index) => index > 0 && at <= distance[index - 1]!))
+      return 'has distances that do not rise';
+    return undefined;
+  },
+  street: ({ shore_limit, shore_wish }) =>
+    (shore_wish as number) < (shore_limit as number)
+      ? 'wishes to be nearer to the shore than its limit'
+      : undefined,
+  edge: ({ spacing, density }) =>
+    (spacing === undefined) === (density === undefined)
+      ? 'needs spacing or density, one of them'
+      : undefined,
+  square: () => undefined,
+};
+
+/** A curve, street, edge or square: its fields and blocks, with the references followed. */
+const addKit = <G extends WorldSolvedStructure>(
+  state: ReadState<G>,
+  kind: KitKind,
+  body: ParsedBody,
+) => {
+  const used = new Set([state.path]);
+  const record = (table: keyof typeof WORLD_PACK_TABLE, block: ParsedBlock) => {
+    const values = readTableFields(state, table, block);
+    return { ...values, ...followRefs(state, table, values, used) };
+  };
+  const values: Record<string, unknown> = record(kind, body);
+  const fault = KIT_CHECKS[kind](values);
+  if (fault) {
+    const msg = `The ${kind} "${body.name}" ${fault}.`;
+    state.fail(`world.invalid-${kind}`, msg, body.span, 'Make the values of the block agree.');
+  }
+  for (const [word, many] of Object.entries(BODIES[kind]!)) {
+    const found = body.children.filter((child) => child.word === word);
+    const records = found.map((child) => ({
+      ...(isNamed(many) && { name: child.name }),
+      ...record(child.word, child),
+    }));
+    if (isNamed(many)) values[`${word}s`] = records;
+    else if (records[0]) values[word] = records[0];
+  }
+  if (kind === 'edge') values.over_walk = values.over_walk === 'true';
+  const content = { kind, sources: [...used], ...values } as unknown as WorldPackContent<G>;
+  addExport(state, kind, body.name, body.span, content);
 };
 
 const readOwn = <G extends WorldSolvedStructure>(state: ReadState<G>, own: OwnExport) => {
@@ -577,9 +656,14 @@ const readOwn = <G extends WorldSolvedStructure>(state: ReadState<G>, own: OwnEx
     addSurface(state, body);
   } else if (body && kind === 'audio') {
     addAudio(state, body);
-  } else if (body) {
+  } else if (body && kind === 'terrain') {
     addTerrain(state, body);
+  } else if (body && file === undefined) {
+    addKit(state, kind as KitKind, body);
   } else if (ref !== undefined) {
+    const [alias, target] = ref.split('.');
+    const path = target === undefined ? undefined : state.imports[alias!];
+    if (path !== undefined) state.refers.add(path);
     addExport(state, kind, name, span, null, { ref });
   } else if (!rule.files) {
     const msg = `A ${kind} export cannot name a file.`;
@@ -592,10 +676,12 @@ const readOwn = <G extends WorldSolvedStructure>(state: ReadState<G>, own: OwnEx
       addExport(state, kind, name, span, { kind: kind as 'prop' | 'actor', sources });
       return;
     }
+    const facts = readTableFields(state, 'structure', body ?? { fields: {}, span });
     const grid = solve(state, target, span);
     if (grid) {
       const ports = doorPorts(grid);
-      addExport(state, kind, name, span, { kind, sources, grid }, { ports });
+      const { plinth, vines } = facts as { plinth: number; vines: readonly string[] };
+      addExport(state, kind, name, span, { kind, sources, grid, plinth, vines }, { ports });
     }
   }
 };
@@ -691,6 +777,7 @@ export const readWorldPack = <G extends WorldSolvedStructure>(
     exports: [],
     content: {},
     names: new Set(),
+    refers: new Set(),
     diags,
     fail,
   };
@@ -720,5 +807,6 @@ export const readWorldPack = <G extends WorldSolvedStructure>(
   if (diags.length > 0) return failed();
   const exports = state.exports.sort((a, b) => a.offset - b.offset).map(({ entry }) => entry);
   const module = { path, imports: state.imports, exports };
-  return deepFreeze({ pack: { module, content: state.content }, diagnostics: diags });
+  const refers = [...state.refers].filter((other) => other !== path);
+  return deepFreeze({ pack: { module, content: state.content, refers }, diagnostics: diags });
 };

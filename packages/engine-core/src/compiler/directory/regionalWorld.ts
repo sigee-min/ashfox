@@ -75,18 +75,6 @@ const reject = (file: string, diagnostics: readonly WorldIntentDiagnostic[]): ne
 };
 
 /** The modules whose exports a pack names beyond its own. */
-const namedBy = ({ module, content }: RegionalPack): readonly string[] => [
-  ...module.exports.flatMap(({ ref }) => {
-    const [alias, name] = ref?.split('.') ?? [];
-    const path = name === undefined ? undefined : module.imports?.[alias!];
-    return path === undefined ? [] : [path];
-  }),
-  ...Object.values(content).flatMap((entry) => {
-    if (entry.kind === 'terrain') return Object.values(entry.ground).map(({ path }) => path);
-    return entry.kind === 'surface' && entry.decoration ? [entry.decoration.use.path] : [];
-  }),
-];
-
 /** The modules whose records the surfaces and sounds of the packs name. */
 const recordModulesOf = (packs: readonly RegionalPack[]): readonly string[] =>
   packs.flatMap(({ content }) =>
@@ -170,7 +158,7 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
     const loaded = readWorldPack(text, path, { read, solveStructure: gridOf });
     const pack = loaded.pack ?? reject(path, loaded.diagnostics);
     packs.set(path, pack);
-    queue.push(...namedBy(pack));
+    queue.push(...pack.refers);
   }
   const loaded = [...packs.values()];
   const resolved = resolveWorldIntent(

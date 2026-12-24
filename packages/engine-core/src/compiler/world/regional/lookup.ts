@@ -1,6 +1,7 @@
 /** The content a resolved pack reference stands for. */
 import type { SourceSpan } from '../../../project/source/contract';
 import type {
+  WorldBlockIntent,
   WorldContentRef,
   WorldPackContent,
   WorldResolvedRef,
@@ -28,6 +29,12 @@ export const contentOf = <K extends Content['kind']>(
   }
   return content as Extract<Content, { readonly kind: K }>;
 };
+
+/** The surface that paves a plaza: the field of the square of its style. */
+export const plazaSurfaceOf = (
+  packs: readonly RegionalPack[],
+  { style, span }: WorldBlockIntent<'plaza'>,
+): PlanSurface => surfaceOf(packs, contentOf(packs, style, 'square', span).field, span);
 
 /** A surface that a pack names by the module that defines it, as the ground roles do. */
 export const surfaceOf = (

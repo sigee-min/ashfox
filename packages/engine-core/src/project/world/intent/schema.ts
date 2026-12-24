@@ -95,9 +95,14 @@ export const WORLD_FIELD_TABLE = deepFreeze({
   zone: {
     on: localRef(['terrain'], 'Local terrain block that hosts this zone.', true),
     scale: enumField(['small', 'medium', 'large'], 'Zone size class; central needs medium+.', true),
-    density: field(
-      { valueKind: 'number', units: PLAIN, min: 0, minExclusive: true, max: 1, required: true },
-      'Share of each lot that the building covers, above 0 up to 1; 0.35 leaves a garden, 1 gives row houses.',
+    density: packRef(
+      ['curve'],
+      'Pack curve of the share of street frontage that is built on, by distance along the streets.',
+      true,
+    ),
+    loops: field(
+      { valueKind: 'number', units: PLAIN, min: 0, max: 1 },
+      'Share of street ends that join another street, 0 for none; required with a path block in the zone.',
     ),
     walk_width: field(
       { valueKind: 'int', units: PLAIN, min: 1, max: 16 },
@@ -123,7 +128,8 @@ export const WORLD_FIELD_TABLE = deepFreeze({
     from: localRef(['path', 'plaza'], 'Optional local path or plaza where this path starts.'),
     to: localRef(['path', 'plaza'], 'Optional local path or plaza where this path ends.'),
     links: localList(['path', 'plaza'], 'Optional connected paths or plazas, written as [a, b].'),
-    surface: packRef(['surface'], 'Optional pack export defining path paving material.'),
+    street: packRef(['street'], 'Pack street class: width, section, steps, ends and edges.', true),
+    surface: packRef(['surface'], 'Pack surface of the travel way.', true),
   },
   plaza: {
     in: localRef(['zone'], 'Local zone block that contains this plaza.', true),
@@ -155,7 +161,7 @@ export const WORLD_FIELD_TABLE = deepFreeze({
       'How far from at the plaza may be moved to fit the ground.',
     ),
     links: localList(['path', 'plaza'], 'Optional connected paths or plazas, written as [a, b].'),
-    surface: packRef(['surface'], 'Optional pack export defining plaza paving material.'),
+    style: packRef(['square'], 'Pack square: its field, rings, centre and surroundings.', true),
   },
   place: {
     in: localRef(['zone'], 'Local zone block where structures are placed.', true),
@@ -364,19 +370,23 @@ const centralNeedsLargeZone: WorldBlockRule = {
   },
 };
 
-const placeNeedsWalk: WorldBlockRule = {
-  kind: 'place',
-  help: 'A zone that places structures states walk_width and walk_surface.',
+const zoneStates = (
+  kind: 'place' | 'path',
+  keys: readonly string[],
+  help: string,
+): WorldBlockRule => ({
+  kind,
+  help,
   check: ({ name, fields, resolved, bySymbol, fail }) => {
     const zone = typeof resolved.in === 'string' ? bySymbol.get(resolved.in) : undefined;
     if (!zone) return;
-    for (const key of ['walk_width', 'walk_surface']) {
+    for (const key of keys) {
       if (zone[key] !== undefined) continue;
-      const msg = `Place "${name}" stands in a zone that states no ${key}.`;
+      const msg = `The ${kind} "${name}" stands in a zone that states no ${key}.`;
       fail('world.missing-field', msg, fields.in!.span, `Add ${key} to the zone.`);
     }
   },
-};
+});
 
 const placeNeedsPort: WorldBlockRule = {
   kind: 'place',
@@ -489,7 +499,12 @@ export const WORLD_BLOCK_RULES: readonly WorldBlockRule[] = deepFreeze([
   atNeedsFrame('zone', 'terrain', '(0b, 0b)'),
   atNeedsFrame('plaza', 'zone', '(0b, 0b)'),
   centralNeedsLargeZone,
-  placeNeedsWalk,
+  zoneStates(
+    'place',
+    ['walk_width', 'walk_surface'],
+    'A zone that places structures states walk_width and walk_surface.',
+  ),
+  zoneStates('path', ['loops'], 'A zone with paths states loops.'),
   placeNeedsPort,
   placeOnWater,
   populateTargets,
@@ -504,8 +519,9 @@ const WORLD_GRAMMAR_SAMPLE = [
   '  seed = 17;',
   '  block = 1m;',
   '  terrain ground { preset = kit.surface; size = (512m, 512m); }',
-  '  zone core { on = ground; scale = small; density = 0.35; walk_width = 2; walk_surface = kit.lane; }',
-  '  path spine { in = core; rank = local; }',
+  '  zone core { on = ground; scale = small; density = kit.bands; loops = 0.25; walk_width = 2; walk_surface = kit.lane; }',
+  '  path spine { in = core; rank = local; street = kit.village_lane; surface = kit.lane; }',
+  '  plaza market { in = core; size = (9b, 9b); style = kit.nook; }',
   '  place homes { in = core; use = kit.unit; count = 8; front = spine; connect = nearest; }',
   '  populate lights { along = spine; use = kit.light; spacing = 12b; }',
   '  preview street { camera = perspective; at = (48m, 30m, 60m); target = (0m, 10m, 0m); }',

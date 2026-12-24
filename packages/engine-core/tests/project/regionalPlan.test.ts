@@ -31,6 +31,13 @@ put('a/walled.ashfox', kiln.replace('set {', walled));
 put('a/quay/quay.ashfox', showcase('module/quay/quay'));
 for (const name of ['gull', 'post', 'spare', 'aside', 'pier'])
   put(`a/${name}.ashfox`, `ashfox 1 model ${name} {}`);
+/** What a kit states for the density of its zones, its streets and its squares. */
+const STREETS = `
+  export curve inner { distance = [0b]; cover = [0.6]; between = step; } export curve outer { distance = [0b]; cover = [0.4]; between = step; }
+  export street lane { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 2b);
+    shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; shoulder = paving; junction = paving; crossing = paving; stair = paving; bridge = paving; threshold = paving;
+    steps { landing = (3b, 7b); jag = 2b; bank = paving; } end { square = yard; size = (7b, 7b); } }
+  export square yard { field = paving; }`;
 put(
   'a/kit.ashfox',
   `ashfox 1 module kit {
@@ -44,9 +51,11 @@ put(
     decoration { use = post; density = 1; } }
   export surface paving {
     layer cobble { block = solids.block_cobblestone; weight = 6; edge = 1; }
-    layer gravel { block = solids.block_gravel; weight = 1; edge = 6; } }
-  export structure unit = "./inn.ashfox"; export structure hall = "./kiln.ashfox";
-  export structure walled = "./walled.ashfox"; export prop pier = "./pier.ashfox";
+    layer gravel { block = solids.block_gravel; weight = 1; edge = 6; } } ${STREETS}
+  export structure unit = "./inn.ashfox" { plinth = 0b; vines = []; }
+  export structure hall = "./kiln.ashfox" { plinth = 0b; vines = []; }
+  export structure walled = "./walled.ashfox" { plinth = 0b; vines = []; }
+  export prop pier = "./pier.ashfox";
   export prop post = "./post.ashfox"; export prop spare = "./spare.ashfox";
   export design gulls : animal {
     model = gull; habitat = sea; herd = 3; dwell = 2; speed = 1; flight_clearance = 4b; } }`,
@@ -55,7 +64,10 @@ const solveStructure = (path: string) =>
   compileDirectoryStructure(files, path, evaluateStructureQuality, []).structure.grid;
 const read = (path: string) => files.get(path)?.source;
 const load = (path: string) => wi.readWorldPack(read(path)!, path, { read, solveStructure }).pack!;
-put('a/more.ashfox', 'ashfox 1 module more { export structure unit = "./kiln.ashfox"; }');
+put(
+  'a/more.ashfox',
+  'ashfox 1 module more { export structure unit = "./kiln.ashfox" { plinth = 0b; vines = []; } }',
+);
 const packs = [load('a/kit.ashfox'), load('a/more.ashfox')];
 const modules = packs.map((pack) => pack.module);
 const sizes: Record<string, number[]> = { spare: [3, 2, 3, -1], pier: [3, 3, 8, -2] };
@@ -70,8 +82,8 @@ const inputOf = (seed: number, blocks: string): regional.RegionalInput => {
   const source = `ashfox 1 world w {
   import "./kit.ashfox" as k; import "./more.ashfox" as m; seed = ${seed}; block = 1m;
   terrain ground { preset = k.coast; size = (192m, 192m); }
-  zone core { on = ground; scale = medium; density = 0.6; walk_width = 2; walk_surface = k.paving; }
-  path main { in = core; rank = local; surface = k.paving; } ${blocks} }`;
+  zone core { on = ground; scale = medium; density = k.inner; loops = 0; walk_width = 2; walk_surface = k.paving; }
+  path main { in = core; rank = local; street = k.lane; surface = k.paving; } ${blocks} }`;
   put('a/world.ashfox', source);
   const { draft } = wi.parseWorldIntent(source, 'a/world.ashfox');
   const { intent, diagnostics } = wi.resolveWorldIntent(draft!, modules);
@@ -87,10 +99,10 @@ const TOWN = `place homes { in = core; use = [k.unit, k.hall]; count = 5; front 
   populate birds { in = core; use = k.gulls; count = 7; }
   populate flags { along = main; use = k.post; count = 3; }
   populate piers { in = core; use = k.pier; count = 2; support = shore; }
-  zone w { on = ground; scale = small; density = 0.4; size = (56b, 56b); at = (-55b, 40b);
+  zone w { on = ground; scale = small; density = k.outer; size = (56b, 56b); at = (-55b, 40b);
     frame = terrain; }
-  plaza a { in = w; size = (5b, 5b); at = (-18b,-8b); frame = zone; links = [b]; surface=k.paving; }
-  plaza b { in = w; size = (5b, 5b); at = (18b, 8b); frame = zone; surface = k.paving; }`;
+  plaza a { in = w; size = (5b, 5b); at = (-18b,-8b); frame = zone; links = [b]; style = k.yard; }
+  plaza b { in = w; size = (5b, 5b); at = (18b, 8b); frame = zone; style = k.yard; }`;
 
 const check = (input: regional.RegionalInput, plan: regional.RegionalPlan): void => {
   const tiles = [...regional.iterateRegionalTiles(plan)];
