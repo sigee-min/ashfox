@@ -34,6 +34,7 @@ const compilerSourceHash = (root) => {
   hash.update('\0');
   for (const rel of [
     'packages/engine-core/src',
+    'packages/asset-build/src',
     'packages/audio-core/src',
     'packages/internal-contracts/src',
     'packages/library/std',

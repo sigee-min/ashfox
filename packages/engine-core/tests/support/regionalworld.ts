@@ -2,6 +2,7 @@
  * The one small regional world of the Chrome tests of the SDK, published by the real writer and
  * encoder, and what a page needs to load it through the public `loadWorld`.
  */
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -9,6 +10,7 @@ import { worldGenerationFiles } from '../../../asset-build/src/node/regionalBuil
 import { loadBundledStdLibrary } from '../../../asset-build/src/node/stdlib';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { openRegionalWorld } from '../../src/export/targets/gltf/world/regional/open';
+import { fixtureCompilerHash, fixtureKey, sharedFixtureAsync } from './fixturecache';
 
 const STRUCTURES = join(__dirname, '../../../../docs/showcase/assets');
 const BASIS = join(__dirname, '../../../../node_modules/three/examples/jsm/libs/basis');
@@ -89,21 +91,37 @@ export interface RegionalFixture {
   readonly transcoder: { readonly js: string; readonly wasm: string };
 }
 
+const publish = async (
+  input: Parameters<typeof openRegionalWorld>[0],
+): Promise<RegionalFixture> => {
+  const { files } = await worldGenerationFiles(openRegionalWorld(input), { jobs: 1 });
+  const base64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64');
+  return {
+    files: files.map(({ path, bytes }) => [path, bytes.length] as const),
+    gzip: base64(gzipSync(Buffer.concat(files.map(({ bytes }) => bytes)))),
+    transcoder: {
+      js: base64(readFileSync(join(BASIS, 'basis_transcoder.js'))),
+      wasm: base64(readFileSync(join(BASIS, 'basis_transcoder.wasm'))),
+    },
+  };
+};
+
 let made: Promise<RegionalFixture> | undefined;
 
+/** Published once per CI job and read by every suite of it (`fixturecache.ts`). */
 export const regionalFixture = (): Promise<RegionalFixture> =>
   (made ??= (async () => {
-    const world = openRegionalWorld(source());
-    const { files } = await worldGenerationFiles(world, { jobs: 1 });
-    const base64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64');
-    return {
-      files: files.map(({ path, bytes }) => [path, bytes.length] as const),
-      gzip: base64(gzipSync(Buffer.concat(files.map(({ bytes }) => bytes)))),
-      transcoder: {
-        js: base64(readFileSync(join(BASIS, 'basis_transcoder.js'))),
-        wasm: base64(readFileSync(join(BASIS, 'basis_transcoder.wasm'))),
-      },
-    };
+    const input = source();
+    const read = [input.configuration, input.files, [...input.virtualLibraries!]];
+    const key = fixtureKey({
+      content: createHash('sha256').update(JSON.stringify(read)).digest('hex'),
+      compiler: fixtureCompilerHash(),
+      flags: { publish: 'regionalFixture' },
+    });
+    return sharedFixtureAsync(key, () => publish(input), {
+      encode: (fixture) => Buffer.from(JSON.stringify(fixture)),
+      decode: (bytes) => JSON.parse(bytes.toString()) as RegionalFixture,
+    });
   })());
 
 /**
