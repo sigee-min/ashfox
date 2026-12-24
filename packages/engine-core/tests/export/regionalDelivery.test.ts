@@ -159,25 +159,14 @@ const glazing = async (): Promise<void> => {
   assert.deepEqual(facesOf(await hall.interior!(layers)), [
     'kiln_hall_interior_opaque OPAQUE ashfoxArray',
   ]);
-  // Placed, a window pane carries no shade of the room it was made in.
+  // Placed, no pane carries shade, in a window or in a door.
   const { doc, bin } = parseGlb(await hall.glb(layers));
-  const node = doc.nodes.find(({ mesh }) => mesh !== undefined)!;
-  const { primitives } = doc.meshes![node.mesh!]!;
-  const at = primitives.findIndex((p) => doc.materials![p.material!]!.name === 'kiln_hall_pane');
-  const { positions } = decodePrimitive(doc, bin, node, at);
-  const colors = readAccessor(doc, bin, primitives[at]!.attributes.COLOR_0!);
-  const [w, , d] = structure.grid.size;
-  const shades = structure.grid
-    .interiors!.flatMap((room) => room.window_panes)
-    .flatMap(({ box: { from_16, to_16 } }) => {
-      const within = (value: number, axis: number, half: number) =>
-        value > from_16[axis]! / 16 - half - 0.01 && value < to_16[axis]! / 16 - half + 0.01;
-      return Array.from({ length: positions.length / 3 }, (_, vertex) => vertex)
-        .filter(
-          (v) => within(positions[v * 3]!, 0, w / 2) && within(positions[v * 3 + 2]!, 2, d / 2),
-        )
-        .map((v) => String(colors.subarray(v * 4, v * 4 + 3)));
-    });
+  const { primitives } = doc.meshes![0]!;
+  const pane = primitives.find((p) => doc.materials![p.material!]!.name === 'kiln_hall_pane')!;
+  const colors = readAccessor(doc, bin, pane.attributes.COLOR_0!);
+  const shades = Array.from({ length: colors.length / 4 }, (_, v) =>
+    String(colors.subarray(v * 4, v * 4 + 3)),
+  );
   assert.deepEqual([...new Set(shades)], ['1,1,1'], 'a shaded pane');
   // Delivered alone, its pane joins no atlas and draws no map.
   const alone = parseGlb(buildStructureGlbBytes(structure)).doc.materials!;
