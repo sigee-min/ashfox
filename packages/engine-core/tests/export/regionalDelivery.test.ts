@@ -627,6 +627,7 @@ const inParts = async (world: delivery.RegionalWrite, whole: string, root: strin
       expected,
     );
     if (!cut) continue;
+    await hosted(out);
     const [first, second] = ['000', '001'].map((at) => `scene.json.part-${at}.bin`);
     const parts = currentOf(out)!.indexParts;
     writeFileSync(join(directory, first!), 'x');
@@ -648,9 +649,15 @@ const hosted = async (root: string): Promise<void> => {
   bindKtx2Reader(() => ({ read: async () => texture(), dispose() {} }));
   const renderer = { initTexture() {}, properties: { get: () => ({}) } } as object;
   const scene = new THREE.Scene();
+  const broken = new Set<string>();
   const load = (cancel?: AbortController) => {
     const fetchFn = (async (url: string) => {
       if (url.includes('tiles/')) cancel?.abort();
+      // The first part of a file comes broken once.
+      if (url.endsWith('.part-000.bin') && !broken.has(url)) {
+        broken.add(url);
+        return new Response('broken');
+      }
       return new Response(readFileSync(join(root, url)));
     }) as typeof fetch;
     const runtime = createAshfoxRuntime({ scene, fetchFn });
