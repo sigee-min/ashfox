@@ -85,15 +85,15 @@ export const waterSide = (reserved: Reservations, box: Bounds2) => {
 
 type Claim = (x: number, z: number, flag: number, y?: number) => void;
 
-/** Houses, their hedge lines and the level of every lot. */
+/** Houses and the hedge line of every lot. */
 const claimLots = (lots: LotPlan, claim: Claim, inLot: (x: number, z: number) => void) => {
-  for (const { origin, lot, footprint } of lots.structures) {
+  for (const { lot, footprint } of lots.structures) {
     for (let z = lot.minZ; z <= lot.maxZ; z += 1) {
       for (let x = lot.minX; x <= lot.maxX; x += 1) {
         const ring = x === lot.minX || x === lot.maxX || z === lot.minZ || z === lot.maxZ;
         const inHouse =
           x >= footprint.minX && x <= footprint.maxX && z >= footprint.minZ && z <= footprint.maxZ;
-        claim(x, z, inHouse ? RESERVED.house : ring ? RESERVED.hedge : 0, origin.y);
+        claim(x, z, inHouse ? RESERVED.house : ring ? RESERVED.hedge : 0);
         inLot(x, z);
       }
     }
@@ -155,6 +155,7 @@ export const reserveZone = (
     const at = index(x, z);
     if (at >= 0) yard[at] = 1;
   });
+  for (const { x, z, y } of lots.contacts) claim(x, z, 0, y);
   claimStreets(lots, claim);
   claimDoorSights(lots, claim);
   return { ground, mask, level, yard, index };

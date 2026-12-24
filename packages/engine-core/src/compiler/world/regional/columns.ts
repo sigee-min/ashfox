@@ -116,7 +116,7 @@ export const tileColumns = (
 };
 
 /**
- * The decoration of the free columns: dry, unpaved, outside every lot and footprint. Each has its
+ * The decoration of the free columns: dry, unpaved, no bearing column of a house. Each has its
  * own number from the seed and its signed world cell; below the density it carries one.
  */
 export const tileDecorations = (
@@ -128,8 +128,10 @@ export const tileDecorations = (
   const { minX, minZ, tileBlocks, waterKind } = terrain;
   const taken = Uint8Array.from(waterKind);
   for (const box of [
-    ...(content?.ground ?? []).map(({ x, z }) => ({ minX: x, minZ: z, maxX: x, maxZ: z })),
-    ...(content?.structures ?? []).map((structure) => structure.lot),
+    ...[
+      ...(content?.ground ?? []),
+      ...(content?.contacts ?? []).filter((cell) => cell.bearing),
+    ].map(({ x, z }) => ({ minX: x, minZ: z, maxX: x, maxZ: z })),
     ...(content?.objects ?? []).map((object) => object.footprint),
   ]) {
     for (let z = box.minZ; z <= box.maxZ; z += 1) {

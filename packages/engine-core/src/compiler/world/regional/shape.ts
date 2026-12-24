@@ -4,9 +4,9 @@
  * street starts.
  */
 import type { WorldExteriorPort } from '../../../project/world/intent';
-import type { CardinalDir, WalkCell } from '../access';
-import type { FootprintEnvelope } from '../frontage';
-import type { StructureShapeGrid } from './types';
+import { CARDINAL_DIRS, transformExteriorPort, type CardinalDir, type WalkCell } from '../access';
+import type { FootprintEnvelope, QuarterTurn } from '../frontage';
+import type { PlacedStructure, StructureShapeGrid } from './types';
 
 /** Cells from the street to the footprint: one stoop and one step of climb. */
 const APPROACH_DEPTH = 2;
@@ -20,6 +20,8 @@ export interface ShapePort {
   readonly headroomTicks: number;
   /** Cells between the doorway and the edge; 0 when the door swings over the open ground. */
   readonly porchDepth: number;
+  /** Cells of that walk with nothing to stand on but the ground, in structure cells. */
+  readonly porch: readonly { readonly x: number; readonly z: number }[];
   /** The cell that `footprint.entryOffset` puts on the middle of the approach. */
   readonly entry: { readonly x: number; readonly z: number };
   readonly footprint: FootprintEnvelope;
@@ -31,7 +33,67 @@ export interface StructureShape {
   readonly minTick: number;
   readonly maxTick: number;
   readonly ports: readonly ShapePort[];
+  /** Columns that rest on the ground, in structure cells. */
+  readonly bearing: readonly { readonly x: number; readonly z: number }[];
 }
+
+/** Where structure cell (x, z) lies from cell (0, 0) of the turned structure. */
+export const turnedCell = (rotation: QuarterTurn, x: number, z: number) =>
+  transformExteriorPort(
+    { origin: { x: 0, y: 0, z: 0 }, rotation },
+    {
+      portId: '',
+      sourceId: '',
+      localThreshold: { x, y: 0, z },
+      localOutward: { dx: 0, dz: 1 },
+      width: 1,
+      headroomTicks: 1,
+      swingDepth: 0,
+      stoopDepth: 1,
+    },
+  ).threshold;
+
+/** The world column of a structure cell of a placed structure. */
+export const worldCell = (
+  { origin, rotation }: Pick<PlacedStructure, 'origin' | 'rotation'>,
+  { x, z }: { readonly x: number; readonly z: number },
+) => {
+  const at = turnedCell(rotation, x, z);
+  return { x: origin.x + at.x, z: origin.z + at.z };
+};
+
+/** Columns with a block at or below the ground layer, and those that such columns wall in. */
+const bearingOf = (grid: StructureShapeGrid): StructureShape['bearing'] => {
+  const [sizeX, sizeY, sizeZ] = grid.size;
+  const size = sizeX * sizeZ;
+  const layers = Math.min(sizeY, 1 - (grid.originY ?? 0));
+  const held = new Uint8Array(size);
+  for (let index = 0; index < layers * size; index += 1) {
+    if (grid.voxels[index]! > 0) held[index % size] = 1;
+  }
+  // What can be left from the edge over columns that hold nothing lies open to the land.
+  const open = new Uint8Array(size);
+  const next: number[] = [];
+  const reach = (x: number, z: number) => {
+    const at = z * sizeX + x;
+    if (x < 0 || x >= sizeX || z < 0 || z >= sizeZ || held[at] || open[at]) return;
+    open[at] = 1;
+    next.push(at);
+  };
+  for (let at = 0; at < size; at += 1) {
+    const x = at % sizeX;
+    const z = Math.floor(at / sizeX);
+    if (x === 0 || z === 0 || x === sizeX - 1 || z === sizeZ - 1) reach(x, z);
+  }
+  for (let at = next.pop(); at !== undefined; at = next.pop()) {
+    const x = at % sizeX;
+    const z = Math.floor(at / sizeX);
+    for (const { dx, dz } of CARDINAL_DIRS) reach(x + dx, z + dz);
+  }
+  return [...open.keys()].flatMap((at) =>
+    open[at] ? [] : [{ x: at % sizeX, z: Math.floor(at / sizeX) }],
+  );
+};
 
 type Ticks = readonly [number, number];
 
@@ -107,12 +169,15 @@ const shapePort = (grid: StructureShapeGrid, port: WorldExteriorPort): ShapePort
   const [x, tick, z] = port.cell;
   const porchDepth = toEdge(grid, x, z, outward);
   let surface = 2 * (grid.originY ?? 0) + tick;
+  const porch: ShapePort['porch'][number][] = [];
   for (let step = 1; step <= porchDepth; step += 1) {
     const lanes = new Set<number | null>();
     for (let lane = 0; lane < port.widthBlocks; lane += 1) {
       const atX = x + outward.dx * step - outward.dz * lane;
       const atZ = z + outward.dz * step + outward.dx * lane;
-      lanes.add(stepTo(grid, atX, atZ, surface, port.heightTicks));
+      const reached = stepTo(grid, atX, atZ, surface, port.heightTicks);
+      lanes.add(reached);
+      if (reached === 0) porch.push({ x: atX, z: atZ });
     }
     const [next] = lanes;
     if (lanes.size > 1 || next === null || next === undefined) return null;
@@ -126,6 +191,7 @@ const shapePort = (grid: StructureShapeGrid, port: WorldExteriorPort): ShapePort
     width: port.widthBlocks,
     headroomTicks: port.heightTicks,
     porchDepth,
+    porch,
     ...envelope(grid, edge, outward, port.widthBlocks),
   };
 };
@@ -144,6 +210,7 @@ export const shapeOf = (
     sizeZ: grid.size[2],
     minTick: 2 * originY,
     maxTick: 2 * (originY + grid.size[1]),
+    bearing: bearingOf(grid),
     ports: [...ports]
       .filter((port) => port.exterior)
       .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
@@ -163,6 +230,7 @@ export const closedPort = (grid: StructureShapeGrid): ShapePort => {
     width: 1,
     headroomTicks: 0,
     porchDepth: 0,
+    porch: [],
     ...envelope(grid, edge, outward, 1),
   };
 };

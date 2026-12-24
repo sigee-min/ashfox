@@ -8,9 +8,9 @@ import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldBlockIntent } from '../../../project/world/intent';
 import {
   resolveAccessBatch,
-  transformExteriorPort,
   type AccessBatchResult,
   type AccessRequest,
+  type WalkCell,
 } from '../access';
 import {
   solveFrontage,
@@ -23,11 +23,24 @@ import {
   type QuarterTurn,
   type LotRequest,
 } from '../frontage';
+import { contactCells } from './contact';
 import { contentOf } from './lookup';
 import { gridWaterline } from './measure';
-import { closedPort, shapeOf, type ShapePort, type StructureShape } from './shape';
+import {
+  closedPort,
+  shapeOf,
+  turnedCell,
+  worldCell,
+  type ShapePort,
+  type StructureShape,
+} from './shape';
 import type { ZoneGround } from './terrain';
-import { RegionalFailure, type PlacedStructure, type RegionalPack } from './types';
+import {
+  RegionalFailure,
+  type ContactCell,
+  type PlacedStructure,
+  type RegionalPack,
+} from './types';
 import { walkGround, wetCell, type DoorObstacle, type StandingLot } from './walkGround';
 
 /** Each bar solves the zone again (about 0.1 s for 60 houses); a few blocked doors need few. */
@@ -77,6 +90,9 @@ export interface LotPlan {
   readonly frontage: Extract<FrontageResult, { readonly ok: true }>;
   readonly structures: readonly PlacedStructure[];
   readonly walk: AccessBatchResult['reservedWalk'];
+  /** Under the eaves, from each footprint edge to its doorway. */
+  readonly porches: readonly (WalkCell & { readonly doorId: string })[];
+  readonly contacts: readonly ContactCell[];
 }
 
 interface LotContext {
@@ -131,22 +147,8 @@ const requestsOf = (state: BlockState): LotRequest[] =>
 
 /** Where cell (0, 0) of a turned structure stands when its footprint fills `box`. */
 const originOf = (shape: StructureShape, rotation: QuarterTurn, box: Bounds2) => {
-  const turned = (x: number, z: number) =>
-    transformExteriorPort(
-      { origin: { x: 0, y: 0, z: 0 }, rotation },
-      {
-        portId: '',
-        sourceId: '',
-        localThreshold: { x, y: 0, z },
-        localOutward: { dx: 0, dz: 1 },
-        width: 1,
-        headroomTicks: 1,
-        swingDepth: 0,
-        stoopDepth: 1,
-      },
-    ).threshold;
-  const first = turned(0, 0);
-  const last = turned(shape.sizeX - 1, shape.sizeZ - 1);
+  const first = turnedCell(rotation, 0, 0);
+  const last = turnedCell(rotation, shape.sizeX - 1, shape.sizeZ - 1);
   return { x: box.minX - Math.min(first.x, last.x), z: box.minZ - Math.min(first.z, last.z) };
 };
 
@@ -192,11 +194,12 @@ const connectDoors = (
   context: LotContext,
   frontage: LotPlan['frontage'],
   sites: readonly SitedLot[],
+  contacts: readonly ContactCell[],
 ) => {
   const open = sites.filter((site) => site.state.block.connect === 'nearest');
   if (open.length === 0) return null;
   context.stats.accessBatches += 1;
-  const { terrain, volumes } = walkGround(context.ground, frontage, sites);
+  const { terrain, volumes } = walkGround(context.ground, frontage, sites, contacts);
   const targets = frontage.publicCells.map((cell) => ({
     targetId: cell.id,
     x: cell.x,
@@ -303,6 +306,14 @@ const withDoor = (site: SitedLot, results: Results): PlacedStructure => {
   return { ...site.structure, door };
 };
 
+const porchesOf = (sites: readonly SitedLot[], results: Results): LotPlan['porches'] =>
+  sites.flatMap(({ structure, port }) => {
+    const result = results.get(structure.id);
+    if (!result?.ok) return [];
+    const cell = { y: structure.origin.y, doorId: result.portId };
+    return port.porch.map((at) => ({ ...worldCell(structure, at), ...cell }));
+  });
+
 /** Bars used up the frontage: the block that was barred turns to its next port. */
 const retreat = (
   context: LotContext,
@@ -333,7 +344,8 @@ export const solveLotsAndDoors = (context: LotContext): LotPlan => {
       const state = states.find((entry) => entry.block.symbol === symbol)!;
       return siteLot(context.input.seed, state, place, lot);
     });
-    const batch = connectDoors(context, frontage, sites);
+    const contacts = contactCells(context.ground, sites);
+    const batch = connectDoors(context, frontage, sites, contacts);
     const results: Results = new Map(batch?.results.map((result) => [result.sourceId, result]));
     const blocked = blockedLots(context, sites, results);
     if (blocked.length > 0) {
@@ -341,6 +353,7 @@ export const solveLotsAndDoors = (context: LotContext): LotPlan => {
       continue;
     }
     const structures = sites.map((site) => withDoor(site, results));
-    return { frontage, structures, walk: batch?.reservedWalk ?? [] };
+    const walk = batch?.reservedWalk ?? [];
+    return { frontage, structures, walk, porches: porchesOf(sites, results), contacts };
   }
 };

@@ -131,6 +131,8 @@ const EMPTY: LotPlan = {
   },
   structures: [],
   walk: [],
+  porches: [],
+  contacts: [],
 };
 
 interface PlannedZone {
@@ -199,5 +201,9 @@ export const planZone = (
     .filter((item) => item.flightTicks !== undefined)
     .map((item) => ({ item, zoneId: zone.symbol, bounds: over }));
   const structures = lots.structures;
-  return { zone: { id: zone.symbol, bounds, ground: cells, structures, objects }, flyers };
+  const { contacts } = lots;
+  return {
+    zone: { id: zone.symbol, bounds, ground: cells, contacts, structures, objects },
+    flyers,
+  };
 };

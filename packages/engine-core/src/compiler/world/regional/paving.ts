@@ -1,7 +1,7 @@
 /**
  * The ground cells of a zone, one per column, and their paving. A walk over a shoulder replaces
  * it; a street stays as it is. Where routes overlap, one of them decides both the paving and how
- * far across a cell lies. Crossings, bridges and walks keep their own material. A street that a
+ * far across a cell lies. Crossings and bridges keep their own material. A street that a
  * link adds takes the surface of the block that declares the link, else that of its other end.
  */
 import { compareText } from '@ashfox/internal-contracts';
@@ -66,8 +66,18 @@ export const groundCells = (
   for (const { x, z, y, routeId } of lots.frontage.shoulders) {
     put(paved({ x, z, y, surface: 'shoulder', ...level(y) }, routeId, 1));
   }
-  for (const { x, z, y, kind, facing } of lots.walk) {
-    put({ x, z, y, surface: 'walk', shape: kind, facing });
+  // The walk to a door takes the paving of the street it reaches.
+  const targets = new Map(lots.frontage.publicCells.map((cell) => [cell.id, cell]));
+  const reached = new Map(
+    lots.structures.flatMap(({ door }) => (door ? [[door.id, targets.get(door.targetId)!]] : [])),
+  );
+  const walk = (cell: Omit<GroundCell, 'surface'>, doorId: string) => {
+    const to = reached.get(doorId)!;
+    const { route } = across.get(cellKey(to.x, to.z))!;
+    put(paved({ ...cell, surface: 'walk' }, route, 0));
+  };
+  for (const { x, z, y, kind, facing, portIds } of lots.walk) {
+    walk({ x, z, y, shape: kind, facing }, portIds[0]!);
   }
   for (const { x, z, y, surface } of lots.frontage.publicCells) {
     const cell = { x, z, y, surface, ...level(y) };
@@ -81,5 +91,7 @@ export const groundCells = (
       for (let x = footprint.minX; x <= footprint.maxX; x += 1) cells.delete(cellKey(x, z));
     }
   }
+  // But its porch is open ground, and the walk goes on over it to the doorway.
+  for (const { x, z, y, doorId } of lots.porches) walk({ x, z, y, ...level(y) }, doorId);
   return [...cells.values()].sort((a, b) => a.x - b.x || a.z - b.z);
 };

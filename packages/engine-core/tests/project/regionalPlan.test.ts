@@ -98,7 +98,7 @@ const check = (input: regional.RegionalInput, plan: regional.RegionalPlan): void
   const ground = new Map(tiles.flatMap((t) => t.ground).map((c) => [`${c.x},${c.z}`, c]));
   assert.equal(ground.size, plan.zones.flatMap((zone) => zone.ground).length);
   assert.ok([...ground.values()].some((cell) => cell.paving === 'kit.paving' && cell.material));
-  assert.ok([...ground.values()].every((cell) => cell.paving || cell.surface !== 'street'));
+  assert.ok([...ground.values()].every((c) => c.paving || !/street|walk/.test(c.surface)));
   assert.equal(new Set(houses.map(({ id }) => id)).size, houses.length);
   for (const block of input.intent.places) {
     const own = houses.filter((house) => house.blockSymbol === block.symbol);
@@ -111,7 +111,34 @@ const check = (input: regional.RegionalInput, plan: regional.RegionalPlan): void
       assert.ok(!taken.has(cell), `${id} overlaps`);
       taken.add(cell);
     }
-  for (const cell of houses.flatMap((house) => cellsOf(house.lot))) taken.add(String(cell));
+  const porches = houses.flatMap(({ footprint, origin }) =>
+    cellsOf(footprint).flatMap((at) => (ground.has(String(at)) ? [[at, origin.y] as const] : [])),
+  );
+  assert.ok(porches.length > 0, 'no path goes on under the eaves to a doorway');
+  for (const [at, floor] of porches) assert.equal(ground.get(String(at))!.y, floor, String(at));
+  // A lot reserves its place and changes no ground: under a house it is filled to the floor,
+  // beside the walls it is only cut back.
+  const under = new Set(houses.flatMap(({ footprint }) => cellsOf(footprint).map(String)));
+  const floors = new Map(
+    houses
+      .filter((house) => house.support !== 'water')
+      .flatMap((h) => cellsOf(h.footprint, 1).map((at) => [String(at), h.origin.y] as const)),
+  );
+  let filled = 0;
+  let cut = 0;
+  for (const { terrain: t, heights } of tiles)
+    heights.forEach((y, at) => {
+      const key = String([t.minX + (at % t.tileBlocks), t.minZ + Math.floor(at / t.tileBlocks)]);
+      const land = t.heights[at]!;
+      if (ground.has(key) || t.waterKind[at]) return;
+      const floor = floors.get(key);
+      if (floor === undefined) return assert.equal(y, land, `the land changed at ${key}`);
+      const kept = under.has(key) ? y <= floor : y === land || (y === floor && land > floor);
+      assert.ok(kept, `the contact at ${key}: ${land} to ${y} beside floor ${floor}`);
+      cut += Number(y < land);
+      filled += Number(y > land);
+    });
+  assert.ok(filled > 0 && cut > 0, 'no house was held or cut on a slope');
   for (const { id, door } of houses) {
     const open = [door!.threshold];
     const seen = new Set<string>();
@@ -149,7 +176,8 @@ const check = (input: regional.RegionalInput, plan: regional.RegionalPlan): void
       let near = t.waterKind[at] ? 'bed' : 'shore';
       if (t.waterDistance[at]! > 3) near = t.slope[at]! >= 0.8 ? 'rock' : 'top';
       assert.equal(regional.GROUND_ROLES[role], ground.has(key) ? 'built' : near, key);
-      assert.equal(small.has(at), !taken.has(key) && !ground.has(key) && !t.waterKind[at], key);
+      const free = !taken.has(key) && !ground.has(key) && !t.waterKind[at];
+      if (!under.has(key)) assert.equal(small.has(at), free, key);
     });
   }
   for (const { id, footprint, facing } of things.filter((thing) => thing.waterline)) {

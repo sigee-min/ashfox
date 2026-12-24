@@ -1,13 +1,13 @@
 /**
- * What the access solver walks on in one zone: streets and shoulders at their height, the dry
- * cells of lots cut to the level of the street or of the pad, structures as solid volumes. Also
- * the water check of a lot.
+ * What the access solver walks on in one zone: the terrain with the contact of each building,
+ * streets and shoulders at their height, structures as solid volumes. Also the water check of a
+ * lot.
  */
 import type { AccessFailureReason, AccessTerrain, AccessVolume, WalkCell } from '../access';
 import type { LotBoundary, PublicCell } from '../frontage';
 import type { ShapePort, StructureShape } from './shape';
 import type { ZoneGround } from './terrain';
-import type { PlacedStructure } from './types';
+import type { ContactCell, PlacedStructure } from './types';
 
 /** A lot with what stands on it. */
 export interface StandingLot {
@@ -71,27 +71,30 @@ export const walkGround = (
     readonly shoulders: readonly WalkCell[];
   },
   sites: readonly StandingLot[],
+  contacts: readonly ContactCell[],
 ): { readonly terrain: AccessTerrain; readonly volumes: readonly AccessVolume[] } => {
   const { minX, minZ, sizeX, sizeZ, water, heightTicks, waterLevelTicks } = ground.grid;
   const heights = Int32Array.from(heightTicks);
-  const set = (x: number, z: number, y: number) => {
-    heights[(z - minZ) * sizeX + (x - minX)] = y;
-  };
+  const at = (x: number, z: number) => (z - minZ) * sizeX + (x - minX);
+  for (const { x, z, y } of contacts) heights[at(x, z)] = y;
   const streetLevel = new Map(streets.publicCells.map((cell) => [cell.id, cell.y]));
+  // A walk may cut through its own lot down to the level of its ends; only its cells change.
   for (const { lot } of sites) {
     if (lot.support === 'water') continue;
     const low = Math.min(lot.padTick, streetLevel.get(lot.frontageId) ?? lot.padTick);
     for (let z = lot.bounds.minZ; z <= lot.bounds.maxZ; z += 1) {
       for (let x = lot.bounds.minX; x <= lot.bounds.maxX; x += 1) {
-        if (!water[(z - minZ) * sizeX + (x - minX)]) set(x, z, low);
+        if (!water[at(x, z)]) heights[at(x, z)] = Math.min(heights[at(x, z)]!, low);
       }
     }
   }
-  for (const cell of [...streets.shoulders, ...streets.publicCells]) set(cell.x, cell.z, cell.y);
+  for (const cell of [...streets.shoulders, ...streets.publicCells]) {
+    heights[at(cell.x, cell.z)] = cell.y;
+  }
   const bounds = { minX, minZ, maxX: minX + sizeX - 1, maxZ: minZ + sizeZ - 1 };
   const sample = (x: number, z: number) => {
     if (x < bounds.minX || x > bounds.maxX || z < bounds.minZ || z > bounds.maxZ) return null;
-    const index = (z - minZ) * sizeX + (x - minX);
+    const index = at(x, z);
     return {
       groundY: heights[index]!,
       waterY: water[index] ? waterLevelTicks[index]! : null,
