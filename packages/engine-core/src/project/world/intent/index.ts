@@ -9,12 +9,7 @@ export { WORLD_PACK_KINDS, WORLD_PACK_TABLE } from './packSchema';
 export type { WorldPackKindRule } from './packSchema';
 export { worldGeometrySource } from './preview';
 export { resolveWorldIntent } from './resolve';
-export {
-  WORLD_BLOCK_KINDS,
-  WORLD_BLOCK_RULES,
-  WORLD_LENS_TABLE,
-  formatWorldGrammarCard,
-} from './schema';
+export { WORLD_BLOCK_KINDS, WORLD_BLOCK_RULES, WORLD_LENS_TABLE } from './schema';
 export type {
   WorldBlockFields,
   WorldBlockIntent,

@@ -1,0 +1,30 @@
+ashfox 1
+// Four posts, a counter of barrels and a striped awning; the counter faces +z. The structure that
+// places it names the color of its stripes `stripe`.
+module market_stall {
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/shapes" as shapes;
+  palette {
+    post = shapes.block_spruce_fence;
+    cloth = solids.block_white_wool;
+    barrel = solids.block_barrel;
+    board = shapes.block_spruce_slab(type = top);
+    hay = solids.block_hay_block;
+  }
+  export prefab MarketStall {
+    box { from = (0b, 0b, 0b); to = (0b, 2b, 0b); block = post; }
+    box { from = (4b, 0b, 0b); to = (4b, 2b, 0b); block = post; }
+    box { from = (0b, 0b, 2b); to = (0b, 2b, 2b); block = post; }
+    box { from = (4b, 0b, 2b); to = (4b, 2b, 2b); block = post; }
+    set { at = (1b, 0b, 2b); block = barrel; }
+    set { at = (2b, 0b, 2b); block = board; }
+    set { at = (3b, 0b, 2b); block = barrel; }
+    set { at = (1b, 0b, 0b); block = hay; }
+    set { at = (3b, 0b, 0b); block = barrel; }
+    box { from = (0b, 3b, 0b); to = (0b, 3b, 2b); block = stripe; }
+    box { from = (1b, 3b, 0b); to = (1b, 3b, 2b); block = cloth; }
+    box { from = (2b, 3b, 0b); to = (2b, 3b, 2b); block = stripe; }
+    box { from = (3b, 3b, 0b); to = (3b, 3b, 2b); block = cloth; }
+    box { from = (4b, 3b, 0b); to = (4b, 3b, 2b); block = stripe; }
+  }
+}

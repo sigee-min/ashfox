@@ -296,6 +296,19 @@ Placement facts declared on a model or structure.
 | `join` | `{"kind":"enum","values":["none","run","corner"]}` | true | `"none"` | Permitted joining mode. |
 | `activities` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Open activity tags. |
 
+### `audio_rule`
+
+rule name { } in an export audio.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `preset` | `{"kind":"ref","target":"export"}` | false | — | A design : ambience_preset. |
+| `near_water` | `{"kind":"number","unit":"metre","min":0,"max":256}` | true | — | Only within this distance of water. |
+| `above` | `{"kind":"number","unit":"metre","min":-1024,"max":1024}` | true | — | Only at this height above sea level or higher. |
+| `below` | `{"kind":"number","unit":"metre","min":-1024,"max":1024}` | true | — | Only lower than this height above sea level. |
+| `stages` | `{"kind":"list","of":{"kind":"enum","values":["dawn","noon","golden_hour","night","day","dusk"]},"maxItems":6}` | true | — | Only at these times of day. |
+| `space` | `{"kind":"enum","values":["inside","outside"]}` | true | — | Only inside buildings, or only outside them. |
+
 ### `biome`
 
 Terrain cover
@@ -438,6 +451,18 @@ Building audio
 | `preset` | `{"kind":"tag"}` | false | — | Sound preset label. |
 | `exclusive` | `{"kind":"bool"}` | true | `false` | Suppress light sounds. |
 
+### `camera`
+
+camera { } in a preview: at most one, not with camera = top.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `preset` | `{"kind":"tag"}` | true | — | A camera preset by its name, such as natural_eye. |
+| `fov` | `{"kind":"number","unit":"plain"}` | true | — | Field of view in degrees, 15 to 110. |
+| `focus` | `{"kind":"enum","values":["auto_center","subject","distance"]}` | true | — | What the lens focuses on. |
+| `distance` | `{"kind":"number","unit":"plain"}` | true | — | Focus distance. |
+| `ev_compensation` | `{"kind":"number","unit":"plain"}` | true | — | Exposure in stops above or below the look. |
+
 ### `camera_preset`
 
 View
@@ -494,6 +519,15 @@ First matching ground cover
 | `sediment_max` | `{"kind":"number","unit":"none"}` | true | — | Maximum sediment. |
 | `sediment_above` | `{"kind":"number","unit":"none"}` | true | — | Exclusive lower sediment bound. |
 | `fertility_above` | `{"kind":"number","unit":"none"}` | true | — | Exclusive lower moisture bound after sediment enrichment. |
+
+### `decoration`
+
+decoration { } in an export surface: small detail.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `use` | `{"kind":"ref","target":"export"}` | false | — | A prop with a model file: small detail on one cell that blocks nothing. Large, solid or moving things go through populate. |
+| `density` | `{"kind":"number","unit":"plain","min":0,"max":1}` | false | — | Share of the free cells of the surface that carry one. |
 
 ### `dressing_budget`
 
@@ -560,6 +594,68 @@ Physical linear emission
 | `intensity` | `{"kind":"number","unit":"none","min":0}` | false | — | Emission intensity in linear scene units. |
 | `color` | `{"kind":"vec3","unit":"none","min":0}` | false | — | Linear nonnegative RGB emission colour. |
 | `radius` | `{"kind":"number","unit":"metre","min":0}` | false | — | Emission radius in metres. |
+
+### `export_actor`
+
+export actor <name> = "./bird.ashfox"; or export design <name> : resident|vehicle|animal { model = <import alias>; ... } Moving thing for populate.use; a design adds behaviour, and flight_clearance = 4b; (b or m) makes it fly.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+
+### `export_audio`
+
+export audio <name> { rule <name> { preset = alias.name; near_water = 12m; } } Ambient sound for world audio: every rule whose facts all hold plays.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+
+### `export_look`
+
+export look <name> { preset = sunlit_voxel; ... } A look block (preset, sun, fog, clouds, weather) for world look.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+
+### `export_prop`
+
+export prop <name> = "./lamp.ashfox"; Still object for populate.use.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+
+### `export_structure`
+
+export structure <name> = "./house.ashfox"; Building for place.use. Its doors become the entrances.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+
+### `export_surface`
+
+Ground of a terrain or paving of path.surface and plaza.surface: one material, or a mix.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `patch` | `{"kind":"number","integer":true,"unit":"block","min":1,"max":64}` | true | `"3b"` | Size of the noise patches in whole blocks. |
+
+### `export_terrain`
+
+Heights, sea level, landforms, and ground surfaces for terrain.preset.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `base` | `{"kind":"number","unit":"metre","min":-1024,"max":1024}` | false | — | Ground height before relief and landforms. |
+| `relief` | `{"kind":"number","unit":"metre","min":0,"max":512}` | false | — | Height of the rolling noise added to the base; 0m is flat. |
+| `sea` | `{"kind":"number","unit":"metre","min":-1024,"max":1024}` | false | — | Sea level; ground below it is under water. |
+| `max_slope` | `{"kind":"number","integer":true,"unit":"plain","min":0,"max":64}` | true | `"2"` | Largest step to a neighbour cell, in half blocks, that still takes a building. |
+| `top` | `{"kind":"ref","target":"export"}` | false | — | Surface of the ground where no other role applies. |
+| `soil` | `{"kind":"ref","target":"export"}` | true | `"top"` | Surface below the skin, down to soil_depth. When written, needs soil_depth. |
+| `rock` | `{"kind":"ref","target":"export"}` | true | `"top"` | Surface of steep cells, and of the ground below soil_depth. When written, needs rock_slope and soil_depth. |
+| `shore` | `{"kind":"ref","target":"export"}` | true | `"top"` | Surface of dry cells within shore_width of water. When written, needs shore_width. |
+| `bed` | `{"kind":"ref","target":"export"}` | true | `"top"` | Surface of the ground under water. |
+| `soil_depth` | `{"kind":"number","unit":"block","min":0,"max":64}` | true | — | Depth of the soil under the skin. |
+| `rock_slope` | `{"kind":"number","unit":"plain","min":0,"max":64}` | true | — | Rise over run from which a dry cell is steep; 1 is 45 degrees. |
+| `shore_width` | `{"kind":"number","unit":"block","min":0,"max":64}` | true | — | Width of the shore from the water, in whole blocks. |
 
 ### `fixture_light`
 
@@ -680,6 +776,28 @@ Interior profile
 | `block` | `{"kind":"tag"}` | true | — | Block default role for block exports. |
 | `audio` | `{"kind":"record","schema":"vignette_audio"}` | true | — | Sound at the profile. |
 
+### `landform`
+
+landform name { } in an export terrain.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `kind` | `{"kind":"enum","values":["basin","ridge"]}` | false | — | A basin lowers the ground, a ridge raises it. |
+| `at` | `{"kind":"vec2","unit":"metre","min":-32768,"max":32768}` | false | — | Centre (x, z) from the terrain centre. |
+| `radius` | `{"kind":"number","unit":"metre","min":0,"max":32768}` | false | — | Distance at which the landform fades out. |
+| `delta` | `{"kind":"number","unit":"metre","min":0,"max":1024}` | false | — | Depth of a basin or height of a ridge. |
+| `retain_water` | `{"kind":"enum","values":["true","false"]}` | true | `"true"` | Of a basin: false lets its water out, so no lake stands in it above sea level. |
+
+### `layer`
+
+layer name { } in an export surface: one material.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `block` | `{"kind":"ref","target":"export"}` | false | — | A surface, or a form = full block. |
+| `weight` | `{"kind":"number","unit":"plain","min":0,"max":1000}` | false | — | Relative share in the middle of a paving and on the ground; some layer must be above 0. |
+| `edge` | `{"kind":"number","unit":"plain","min":0,"max":1000}` | true | — | Relative share at the border, the weight when left out; some layer must be above 0. |
+
 ### `leaf_cluster`
 
 Species leaf cluster maps
@@ -780,6 +898,78 @@ Emitter anchors
 | `light` | `{"kind":"tag"}` | false | — | Light type that produces smoke. |
 | `boosted` | `{"kind":"record","schema":"asset_query"}` | false | — | Building tag query. |
 | `rate` | `{"kind":"number","unit":"none","min":5e-324}` | false | — | Multiplier for increased smoke. |
+
+### `path`
+
+A street or track through a zone. Paths with rank central are allowed only in medium or large zones.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `in` | `{"kind":"ref","target":"local"}` | false | — | Local zone block that contains this path. |
+| `rank` | `{"kind":"enum","values":["access","local","central"]}` | false | — | Network tier; central forbids small. |
+| `from` | `{"kind":"ref","target":"local"}` | true | — | Optional local path or plaza where this path starts. |
+| `to` | `{"kind":"ref","target":"local"}` | true | — | Optional local path or plaza where this path ends. |
+| `links` | `{"kind":"list","of":{"kind":"ref","target":"local"},"maxItems":9007199254740991}` | true | `"[]"` | Optional connected paths or plazas, written as [a, b]. |
+| `surface` | `{"kind":"ref","target":"export"}` | true | — | Optional pack export defining path paving material. |
+
+### `place`
+
+Buildings on the lots of a zone. A zone that places structures states walk_width and walk_surface. With connect = nearest, every structure in use needs an exterior door. support = water needs connect = none, because nobody walks across bare water.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `in` | `{"kind":"ref","target":"local"}` | false | — | Local zone block where structures are placed. |
+| `use` | `{"kind":"ref","target":"export"}` | false | — | Structure to place, or [a, b, ...] with at least two that alternate in that order. |
+| `count` | `{"kind":"number","integer":true,"unit":"plain","min":1,"max":10000}` | false | — | Exact whole number of structures to place, from 1 to 10000. |
+| `front` | `{"kind":"ref","target":"local"}` | true | — | Optional local path or plaza that lots should face. |
+| `connect` | `{"kind":"enum","values":["nearest","none"]}` | true | `"nearest"` | nearest requires a valid exterior port; none skips connection. |
+| `support` | `{"kind":"enum","values":["land","shore","water"]}` | true | `"land"` | land stands on dry ground; shore stands across the bank, entry and approach dry and the rest over water; water stands on the water surface. |
+
+### `plaza`
+
+An open paved square in a zone. Set at and frame together so the plaza origin has an explicit coordinate space.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `in` | `{"kind":"ref","target":"local"}` | false | — | Local zone block that contains this plaza. |
+| `size` | `{"kind":"vec2","unit":"block","min":0,"max":4096}` | false | — | Plaza width and depth (w, d) in blocks or metres. |
+| `at` | `{"kind":"vec2","unit":"block","min":-32768,"max":32768}` | true | — | Optional 2D plaza center (x, z) in blocks or metres; requires frame. |
+| `frame` | `{"kind":"enum","values":["zone","terrain","world"]}` | true | — | Coordinate space for plaza at. |
+| `tolerance` | `{"kind":"number","unit":"block","min":0,"max":4096}` | true | `"0b"` | How far from at the plaza may be moved to fit the ground. When written, needs at and frame. |
+| `links` | `{"kind":"list","of":{"kind":"ref","target":"local"},"maxItems":9007199254740991}` | true | `"[]"` | Optional connected paths or plazas, written as [a, b]. |
+| `surface` | `{"kind":"ref","target":"export"}` | true | — | Optional pack export defining plaza paving material. |
+
+### `populate`
+
+Props or actors along a path or over a zone. Choose along with exactly one of spacing or count, or in with exactly one of density or count. An actor with flight_clearance flies: leave support out.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `along` | `{"kind":"ref","target":"local"}` | true | — | Linear target path or plaza; pair with spacing or count. |
+| `in` | `{"kind":"ref","target":"local"}` | true | — | Area target zone; pair with density or count. |
+| `use` | `{"kind":"ref","target":"export"}` | false | — | Pack prop or actor export to scatter or spawn. |
+| `spacing` | `{"kind":"number","unit":"block","min":1,"max":4096}` | true | — | Distance between items in blocks or metres; use only with along. |
+| `density` | `{"kind":"number","unit":"plain","min":0,"max":1}` | true | — | Share of area to fill, above 0 up to 1; use only with in. |
+| `count` | `{"kind":"number","integer":true,"unit":"plain","min":1,"max":100000}` | true | — | Exact whole number of items, from 1 to 100000. |
+| `support` | `{"kind":"enum","values":["land","shore","water"]}` | true | `"land"` | land is dry ground; shore is dry ground beside water; water is the water surface. Leave it out for a flying actor. |
+
+### `preview`
+
+A named camera view. at and target come together and are two different points.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `camera` | `{"kind":"enum","values":["perspective","top","front","back","left","right"]}` | true | — | Projection: top is a map from above. |
+| `at` | `{"kind":"vec3","unit":"block"}` | true | — | Camera point (x, y, z) from the terrain centre, y up. |
+| `target` | `{"kind":"vec3","unit":"block"}` | true | — | Point (x, y, z) that the camera looks at. |
+| `size` | `{"kind":"vec2","unit":"plain"}` | true | — | Picture (width, height) in pixels, 16 to 2048. |
+| `stage` | `{"kind":"enum","values":["dawn","noon","golden_hour","night"]}` | true | — | Time of day. |
+| `weather` | `{"kind":"enum","values":["clear","rain","snowstorm","ashfall"]}` | true | — | Replaces that of the look. |
+| `rain` | `{"kind":"number","unit":"plain"}` | true | — | Rain, 0 to 1; replaces that of the look. |
+| `wetness` | `{"kind":"number","unit":"plain"}` | true | — | Wetness, 0 to 1; replaces that of the look. |
+| `look` | `{"kind":"tag"}` | true | — | A look preset such as golden_hour; replaces that of the world. |
+| `quality` | `{"kind":"enum","values":["ultra","high","balanced","mobile"]}` | true | — | Quality tier. |
+| `background` | `{"kind":"enum","values":["environment","transparent"]}` | true | — | transparent leaves out the sky and keeps its light. |
 
 ### `profile_part`
 
@@ -1192,6 +1382,18 @@ Seamless maps
 | `contrast` | `{"kind":"number","unit":"none","min":0.1,"max":8,"integer":false}` | true | `1` | Height contrast around the midpoint. |
 | `relief` | `{"kind":"number","unit":"none","min":0.0001,"max":0.05,"integer":false}` | true | `0.02` | Relief in metres. |
 | `metallic` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0` | Metal fraction. |
+
+### `terrain`
+
+Ground and water from a terrain export. Set at and frame together so the terrain origin has an explicit coordinate space.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `preset` | `{"kind":"ref","target":"export"}` | false | — | Pack export defining heights, sea level, and landforms. |
+| `size` | `{"kind":"vec2","unit":"metre","min":0,"max":65536}` | false | — | Terrain width and depth in metres, written as (w, d). |
+| `datum` | `{"kind":"number","unit":"metre","min":-1024,"max":1024}` | true | `"0m"` | Vertical reference height in metres on half-block ticks; defaults to 0m. |
+| `at` | `{"kind":"vec3","unit":"metre","min":-32768,"max":32768}` | true | — | Optional 3D terrain origin offset (x, y, z) in metres; requires frame. |
+| `frame` | `{"kind":"enum","values":["world","local"]}` | true | — | Coordinate space for terrain at (world or local). |
 
 ### `terrain_catalog`
 
@@ -1616,6 +1818,17 @@ Win
 | `ground` | `{"kind":"list","of":{"kind":"record","schema":"window_light"},"minItems":1,"maxItems":16}` | false | — | Ground floor light colours. |
 | `upper` | `{"kind":"list","of":{"kind":"record","schema":"window_light"},"minItems":1,"maxItems":16}` | false | — | Upper floor light colours. |
 
+### `world`
+
+The world itself: seed, block size, sky and sound. World block size must evenly divide the 64m region tile (for example 0.5m, 1m, 2m, or 4m).
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `seed` | `{"kind":"number","integer":true,"unit":"plain","min":0,"max":2147483647}` | false | — | Non-negative integer that makes terrain, placement, and ids reproducible. |
+| `block` | `{"kind":"number","unit":"metre","min":0,"max":64}` | false | — | Side length of one voxel block in metres; must evenly divide a 64m tile. |
+| `look` | `{"kind":"ref","target":"export"}` | true | — | Optional pack export for sky, sun, fog, clouds, and weather. |
+| `audio` | `{"kind":"ref","target":"export"}` | true | — | Optional pack export for ambient sound. |
+
 ### `world_fixture`
 
 Placement rules
@@ -1645,5 +1858,20 @@ Yard planting elevations
 | --- | --- | --- | --- | --- |
 | `min` | `{"kind":"number","unit":"none"}` | true | — | Inclusive lower bound. |
 | `below` | `{"kind":"number","unit":"none"}` | true | — | Exclusive upper bound. |
+
+### `zone`
+
+A district of a terrain. Set at and frame together so the zone origin has an explicit coordinate space.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `on` | `{"kind":"ref","target":"local"}` | false | — | Local terrain block that hosts this zone. |
+| `scale` | `{"kind":"enum","values":["small","medium","large"]}` | false | — | Zone size class; central needs medium+. |
+| `density` | `{"kind":"number","unit":"plain","min":0,"max":1}` | false | — | Share of each lot that the building covers, above 0 up to 1; 0.35 leaves a garden, 1 gives row houses. |
+| `walk_width` | `{"kind":"number","integer":true,"unit":"plain","min":1,"max":16}` | true | — | Width in whole blocks of the walk to each door; required with a place block in the zone. |
+| `walk_surface` | `{"kind":"ref","target":"export"}` | true | — | Pack surface of the walk to each door; required with a place block in the zone. |
+| `size` | `{"kind":"vec2","unit":"block","min":0,"max":65536}` | true | — | Optional width and depth (w, d); omit size and at to cover the terrain. |
+| `at` | `{"kind":"vec2","unit":"block","min":-32768,"max":32768}` | true | — | Optional 2D zone center (x, z) in blocks or metres; requires frame. |
+| `frame` | `{"kind":"enum","values":["terrain","world"]}` | true | — | Coordinate space for zone at (terrain or world). |
 
 <!-- ashfox:schema:end -->

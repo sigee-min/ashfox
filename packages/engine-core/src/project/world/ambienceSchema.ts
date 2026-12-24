@@ -20,7 +20,7 @@ const stageList = lst(enm(stages), stages.length);
 
 export const ambienceLayer = {
   id: 'ambience_layer',
-  kinds: ['module', 'world'],
+  kinds: ['module'],
   example: layerExample('ambience_layer'),
   since: 1,
   doc: 'Spatial sound',
@@ -36,7 +36,7 @@ export const ambienceLayer = {
 
 export const ambiencePreset = {
   id: 'ambience_preset',
-  kinds: ['module', 'world'],
+  kinds: ['module'],
   example: presetExample('ambience_preset'),
   since: 1,
   doc: 'Layer mix',

@@ -181,16 +181,3 @@ export type RegionGround = Pick<
   /** Blocks from one column to the next; 1 when left out. */
   readonly stride?: number;
 };
-
-export interface RegionRangeStats {
-  readonly haloCells: number;
-  readonly nodeCount: number;
-}
-
-export interface RegionRangeOptions {
-  readonly signal?: AbortSignal;
-  readonly catchment?: CatchmentSummary;
-  /** How far `waterDistance` looks for water; 0 when left out. */
-  readonly shoreBandBlocks?: number;
-  readonly onStats?: (stats: RegionRangeStats) => void;
-}

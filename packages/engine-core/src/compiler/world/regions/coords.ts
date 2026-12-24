@@ -12,8 +12,6 @@ import {
 } from './types';
 
 const EPS = 1e-9;
-const KEY_OFFSET = 0x2000000;
-const KEY_STRIDE = 0x4000000;
 const FNV_LO = 0x84222325;
 const FNV_HI = 0xcbf29ce4;
 const FNV_PRIME = 0x01000193;
@@ -25,14 +23,6 @@ export const tileOfBlock = (x: number, z: number, tileBlocks: number): SignedTil
   tz: floorDiv(z, tileBlocks),
 });
 export const compareTiles = (a: SignedTile, b: SignedTile): number => a.tx - b.tx || a.tz - b.tz;
-
-/** Bijective safe-integer key for signed block coordinates within +-33,554,431 blocks. */
-export const packCellKey = (x: number, z: number): number => {
-  if (x < -KEY_OFFSET || x >= KEY_OFFSET || z < -KEY_OFFSET || z >= KEY_OFFSET) {
-    throw new RangeError(`cell (${x}, ${z}) exceeds safe-integer key range`);
-  }
-  return (x + KEY_OFFSET) * KEY_STRIDE + (z + KEY_OFFSET);
-};
 
 const requireFinite = (name: string, value: number): number => {
   if (!Number.isFinite(value)) throw new RangeError(`${name} must be finite`);
@@ -54,7 +44,7 @@ const toTicks = (name: string, meters: number, blockMeters: number): number =>
   normalizeZero(Math.round((requireFinite(name, meters) * 2) / blockMeters));
 
 /** Validates block size divides 64 m evenly and returns blocks per tile. */
-export const checkedTileBlocks = (bm: number): number => {
+const checkedTileBlocks = (bm: number): number => {
   if (requireFinite('blockMeters', bm) <= 0) throw new RangeError('blockMeters must be positive');
   const blocks = toWholeBlocks('tile', REGION_TILE_METERS, bm);
   if (blocks < 1) throw new RangeError(`blockMeters (${bm}) must divide ${REGION_TILE_METERS}m`);

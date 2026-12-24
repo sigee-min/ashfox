@@ -316,6 +316,10 @@
           {
             "subpath": "./theme",
             "path": "theme.ashfox"
+          },
+          {
+            "subpath": "./market_stall",
+            "path": "market_stall.ashfox"
           }
         ],
         "dependencies": []
