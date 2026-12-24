@@ -33,8 +33,17 @@ interface MeshStamp {
   readonly matrix: THREE.Matrix4;
   readonly cells: Int32Array;
   readonly ys: Float32Array;
-  readonly skirtY: number;
+  readonly ids: Uint8Array;
+  readonly skirt: Skirt;
 }
+
+/** The highest water that the grid does not place. */
+interface Skirt {
+  readonly y: number;
+  readonly body: number;
+}
+
+const DRY: Skirt = { y: -Infinity, body: 0 };
 
 interface UnderwaterAerial {
   readonly uAshfoxUnderwater?: { value: number };
@@ -81,17 +90,21 @@ function rasterizeMeshTriangles(
   grid: AshfoxWaterElevationGrid,
   mesh: THREE.Mesh,
   touched?: number[],
-): number {
+): Skirt {
   const pos = mesh.geometry?.getAttribute('position');
-  if (!pos) return -Infinity;
+  if (!pos) return DRY;
+  // A material that names a body holds it for the whole mesh; otherwise each vertex names its own.
+  const named = (mesh.userData as { ashfoxWaterConfig?: { bodyIndex?: number } }).ashfoxWaterConfig;
+  const uv1 = mesh.geometry.getAttribute('uv1');
   const mw = mesh.matrixWorld;
   const idx = mesh.geometry.index;
   const triCount = Math.floor((idx ? idx.count : pos.count) / 3);
   const gMaxX = grid.minX + grid.cols * grid.cellSize;
   const gMaxZ = grid.minZ + grid.rows * grid.cellSize;
-  let skirtY = -Infinity;
+  let skirt = DRY;
   for (let t = 0; t < triCount; t += 1) {
     const o = t * 3;
+    const body = named?.bodyIndex ?? Math.round((uv1?.getY(idx ? idx.getX(o) : o) ?? 0) * 255);
     V0.fromBufferAttribute(pos, idx ? idx.getX(o) : o).applyMatrix4(mw);
     V1.fromBufferAttribute(pos, idx ? idx.getX(o + 1) : o + 1).applyMatrix4(mw);
     V2.fromBufferAttribute(pos, idx ? idx.getX(o + 2) : o + 2).applyMatrix4(mw);
@@ -110,10 +123,10 @@ function rasterizeMeshTriangles(
       hiZ < grid.minZ ||
       loZ > gMaxZ
     ) {
-      if (y > skirtY) skirtY = y;
-    } else stampWaterTriCells(grid, V0.x, V0.z, V1.x, V1.z, V2.x, V2.z, y, touched);
+      if (y > skirt.y) skirt = { y, body };
+    } else stampWaterTriCells(grid, V0.x, V0.z, V1.x, V1.z, V2.x, V2.z, y, body, touched);
   }
-  return skirtY;
+  return skirt;
 }
 
 function collectLod0Meshes(
@@ -158,9 +171,12 @@ export function buildWaterElevationGrid(
 ): { readonly grid: AshfoxWaterElevationGrid } {
   const { lod0, bounds } = collectLod0Meshes(meshes, fixedBounds);
   const grid = createEmptyElevationGrid(bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ);
-  let skirtY = -Infinity;
-  for (const mesh of lod0) skirtY = Math.max(skirtY, rasterizeMeshTriangles(grid, mesh));
-  return { grid: skirtY > -Infinity ? { ...grid, skirtY } : grid };
+  let skirt = DRY;
+  for (const mesh of lod0) {
+    const own = rasterizeMeshTriangles(grid, mesh);
+    if (own.y > skirt.y) skirt = own;
+  }
+  return { grid: { ...grid, skirtY: skirt.y, skirtBody: skirt.body } };
 }
 
 const isInterleaved = (pos: PositionAttr | null): pos is THREE.InterleavedBufferAttribute =>
@@ -194,7 +210,7 @@ export function createAshfoxUnderwaterController(
   const uwColor = new THREE.Color(...waterTuning.underwaterTint);
   let owner: UnderwaterOwner | null = null;
   const uwFog = new THREE.FogExp2(uwColor.clone(), 0);
-  const sample = { waterY: 0, submerged: false, uwY: 0 };
+  const sample = { waterY: 0, submerged: false, uwY: 0, body: 0 };
   const lastCamWorld = new THREE.Matrix4();
   let sampleValid = false;
   let uwBlend = 0;
@@ -233,18 +249,20 @@ export function createAshfoxUnderwaterController(
         grid.wetMask.fill(0);
         grid.maxWaterY.fill(-Infinity);
       }
-      let skirtY = -Infinity;
+      let skirt = DRY;
       for (const m of lod0) {
         let stamp = meshCache.get(m);
         if (!stampValid(stamp, m)) {
           touched.length = 0;
           const meshSkirt = rasterizeMeshTriangles(scratch!, m, touched);
+          const ids = new Uint8Array(touched.length);
           const cells = new Int32Array(touched.length);
           const ys = new Float32Array(touched.length);
           for (let i = 0; i < touched.length; i += 1) {
             const c = touched[i]!;
             cells[i] = c;
             ys[i] = scratch!.maxWaterY[c]!;
+            ids[i] = scratch!.bodies[c]!;
             scratch!.wetMask[c] = 0;
             scratch!.maxWaterY[c] = -Infinity;
           }
@@ -261,18 +279,22 @@ export function createAshfoxUnderwaterController(
             matrix: m.matrixWorld.clone(),
             cells,
             ys,
-            skirtY: meshSkirt,
+            ids,
+            skirt: meshSkirt,
           };
           meshCache.set(m, stamp);
         }
-        if (stamp.skirtY > skirtY) skirtY = stamp.skirtY;
+        if (stamp.skirt.y > skirt.y) skirt = stamp.skirt;
         for (let i = 0; i < stamp.cells.length; i += 1) {
           const c = stamp.cells[i]!;
           grid.wetMask[c] = 1;
-          if (stamp.ys[i]! > grid.maxWaterY[c]!) grid.maxWaterY[c] = stamp.ys[i]!;
+          if (stamp.ys[i]! > grid.maxWaterY[c]!) {
+            grid.maxWaterY[c] = stamp.ys[i]!;
+            grid.bodies[c] = stamp.ids[i]!;
+          }
         }
       }
-      grid = { ...grid, skirtY };
+      grid = { ...grid, skirtY: skirt.y, skirtBody: skirt.body };
       sampleValid = false;
       return true;
     },
@@ -281,7 +303,7 @@ export function createAshfoxUnderwaterController(
       scene: THREE.Scene | null,
       camera: THREE.Camera | undefined,
       mats: Set<THREE.ShaderMaterial>,
-      uwClarity: number,
+      clarityOf: (body: number) => number,
     ) {
       if (!scene || !camera) {
         if (owner && owner.scene !== scene) releaseOwner(mats);
@@ -306,6 +328,7 @@ export function createAshfoxUnderwaterController(
         }
         const baseCol = owner.fog && 'color' in owner.fog ? owner.fog.color : uwColor;
         const baseDen = owner.fog instanceof THREE.FogExp2 ? owner.fog.density : 0.0012;
+        const uwClarity = clarityOf(sample.body);
         uwFog.color.copy(baseCol).lerp(uwColor, uwBlend);
         uwFog.density =
           baseDen + (0.075 - Math.max(0, Math.min(1, uwClarity)) * 0.045 - baseDen) * uwBlend;

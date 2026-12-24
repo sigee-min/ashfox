@@ -447,7 +447,7 @@ const residency = async (
   const keyed = new Map(tiles.map((tile) => [tile.key, tile]));
   const index = { header, tiles: keyed } as unknown as spec.RegionalIndex;
   const uploads: string[] = [];
-  let released = 0;
+  const gone: string[] = [];
   const host = {
     requestBytes: () => tileBytes,
     load: async (tile: spec.RegionalTileRecord) => {
@@ -458,7 +458,7 @@ const residency = async (
     mount: ({ level, x, z }: spec.RegionalTileRecord) =>
       uploads.push(spec.regionalTileKey(level, x, z)),
     show: () => undefined,
-    release: () => void (released += 1),
+    release: (at: number) => void gone.push(uploads[at - 1]!),
   };
   const stream = createRegionalStream(index, host, given.budget);
   stream.retarget([given.eye[0]!, given.eye[1]!], given.reach);
@@ -466,14 +466,22 @@ const residency = async (
     stream.step((tile) => tile.z);
     await new Promise((done) => setImmediate(done));
   }
+  if (!lost) {
+    // From afar the finest tiles are hidden: they give way to what is held, the farthest first.
+    stream.retarget([5000, 0], given.reach);
+    stream.step((tile) => tile.z);
+    assert.ok(stream.hold(2 * tileBytes), 'hidden tiles keep room from what is held');
+    assert.ok(!stream.hold(3 * tileBytes), 'shown tiles gave way');
+    assert.deepEqual(gone, ['0/0/1', '0/1/1']);
+  }
   stream.dispose();
-  assert.equal(released, uploads.length, 'dispose releases every tile it mounted');
+  assert.equal(gone.length, uploads.length, 'dispose releases every tile it mounted');
   const late = createRegionalStream(index, host, given.budget);
   late.retarget([given.eye[0]!, given.eye[1]!], given.reach);
   late.step((tile) => tile.z);
   late.dispose();
   await new Promise((done) => setImmediate(done));
-  assert.equal(uploads.length, released, 'a load that ends after dispose is mounted');
+  assert.equal(uploads.length, gone.length, 'a load that ends after dispose is mounted');
   if (!lost) assert.deepEqual(uploads, given.uploads, 'tiles take memory in another order');
   else {
     // The other set of children gets the room that the set of the lost tile cannot use.

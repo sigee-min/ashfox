@@ -8,18 +8,15 @@
  */
 import * as THREE from 'three';
 
-import type {
-  RegionalHeader,
-  RegionalPlacement,
-  RegionalTileRecord,
-} from '../../spec/regionalIndex';
-import { insideKey, regionalPlacementMatrix, type createRegionalModels } from './regionalDraw';
 import {
   REGIONAL_INTERIOR_HYSTERESIS_METERS,
   REGIONAL_INTERIOR_LOAD_METERS,
-  type AshfoxTileEvent,
-  type RegionalFurnished,
-} from './regionalTypes';
+  type RegionalHeader,
+  type RegionalPlacement,
+  type RegionalTileRecord,
+} from '../../spec/regionalIndex';
+import { insideKey, regionalPlacementMatrix, type createRegionalModels } from './regionalDraw';
+import type { AshfoxTileEvent } from './regionalTypes';
 
 /** The shown tiles, with the placements each has. */
 type RegionalShown = readonly {
@@ -50,7 +47,7 @@ interface Near {
   readonly away: number;
 }
 
-type Archetypes = readonly RegionalFurnished[];
+type Archetypes = RegionalHeader['archetypes'];
 
 /** The shell and each prop model of an archetype, with the bytes of its files. */
 const partsOf = (archetypes: Archetypes, archetype: number): Map<number, number> => {
@@ -77,7 +74,7 @@ const partsOf = (archetypes: Archetypes, archetype: number): Map<number, number>
 /** What is near: a held room is kept a little past the reach that loads one. */
 const createReach = (header: RegionalHeader, rooms: ReadonlySet<string>) => {
   const { blockMeters: bm } = header;
-  const archetypes = header.archetypes as Archetypes;
+  const archetypes = header.archetypes;
   const box = new THREE.Box3();
   const matrix = new THREE.Matrix4();
   const awayFrom = (at: RegionalPlacement, eye: THREE.Vector3): number => {
@@ -107,7 +104,7 @@ const createReach = (header: RegionalHeader, rooms: ReadonlySet<string>) => {
 /** Where the shell and the props of each room stand. */
 const spotsOf = (header: RegionalHeader, rooms: readonly Near[]) => {
   const { blockMeters: bm } = header;
-  const archetypes = header.archetypes as Archetypes;
+  const archetypes = header.archetypes;
   const matrix = new THREE.Matrix4();
   const spots = new Map<number, THREE.Matrix4[]>();
   const stand = (key: number, spot: THREE.Matrix4) => {
@@ -210,7 +207,7 @@ export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalIn
   /** Placements whose interior is held, by id. */
   const rooms = new Set<string>();
   const nearOf = createReach(header, rooms);
-  const held = createHeldModels(header.archetypes as Archetypes, deps);
+  const held = createHeldModels(header.archetypes, deps);
   const reports = createReports();
   const stand = createStanding(header, draw);
 

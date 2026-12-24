@@ -9,6 +9,8 @@
  * - A failed tile stays visible through what covers it and is tried again, later each time.
  * - A budget too small for all that is wanted completes one swap after another.
  * - Requests, bytes in flight, uploads per step and resident bytes are bounded.
+ * - What is held beside the tiles takes the room of hidden tiles that no swap waits for, the
+ *   farthest and longest unseen first, before it is refused.
  */
 import {
   regionalTileKey,
@@ -105,6 +107,7 @@ class RegionalStream<Loaded, Mounted> {
   private uploads = 0;
   private lastError: string | null = null;
   private disposed = false;
+  private rank: (tile: RegionalTileRecord) => number = () => 0;
 
   constructor(
     private readonly index: RegionalIndex,
@@ -129,6 +132,7 @@ class RegionalStream<Loaded, Mounted> {
   /** One frame of work. `flush` lifts the upload bounds, for a still picture. */
   step(rank: (tile: RegionalTileRecord) => number, flush = false): void {
     if (this.disposed) return;
+    this.rank = rank;
     const keys = this.wants();
     // Equal ranks go by level, x and z, so that both loaders decide alike.
     this.wanted = [...keys]
@@ -181,7 +185,7 @@ class RegionalStream<Loaded, Mounted> {
 
   /** Takes bytes for something that is not a tile, if that leaves what a refinement leaves. */
   hold(bytes: number): boolean {
-    const fits = this.resident + this.held + bytes <= this.budget.residentBytes * REFINE_SHARE;
+    const fits = this.makeRoom(bytes);
     if (fits) this.held += bytes;
     return fits;
   }
@@ -193,7 +197,30 @@ class RegionalStream<Loaded, Mounted> {
 
   /** Whether tiles have since taken room that `hold` gave, so that something held has to go. */
   squeezed(): boolean {
-    return this.held > 0 && this.resident + this.held > this.budget.residentBytes * REFINE_SHARE;
+    return this.held > 0 && !this.makeRoom(0);
+  }
+
+  /** A mounted tile that nothing on screen needs. */
+  private spare({ key, tile, mounted }: Node<Loaded, Mounted>): boolean {
+    return Boolean(mounted) && !this.visible.has(key) && tile.level !== this.index.header.rootLevel;
+  }
+
+  /** Whether `bytes` more can be held, once enough hidden tiles are released for them. */
+  private makeRoom(bytes: number): boolean {
+    let over = this.resident + this.held + bytes - this.budget.residentBytes * REFINE_SHARE;
+    if (over <= 0) return true;
+    const wanted = new Set(this.wanted.map((node) => node.key));
+    const spares = [...this.nodes.values()]
+      .filter((node) => !wanted.has(node.key) && this.spare(node))
+      .sort((a, b) => this.rank(b.tile) - this.rank(a.tile) || a.used - b.used);
+    if (spares.reduce((sum, node) => sum + node.mounted!.bytes, 0) < over) return false;
+    for (const node of spares) {
+      if (over <= 0) break;
+      over -= node.mounted!.bytes;
+      this.drop(node);
+      this.nodes.delete(node.key);
+    }
+    return true;
   }
 
   dispose(): void {
@@ -345,17 +372,13 @@ class RegionalStream<Loaded, Mounted> {
    * ones `behind` the tile that needs the room. False when there is none.
    */
   private evict(keep: ReadonlySet<string>, behind: readonly Upload<Loaded, Mounted>[]): boolean {
-    const spare = (node: Node<Loaded, Mounted>): boolean =>
-      Boolean(node.mounted) &&
-      !this.visible.has(node.key) &&
-      node.tile.level !== this.index.header.rootLevel;
     let victim: Node<Loaded, Mounted> | undefined;
     for (const node of this.nodes.values()) {
-      if (keep.has(node.key) || !spare(node)) continue;
+      if (keep.has(node.key) || !this.spare(node)) continue;
       if (!victim || node.used < victim.used) victim = node;
     }
     for (let at = behind.length - 1; !victim && at >= 0; at -= 1) {
-      if (spare(behind[at]!.node)) victim = behind[at]!.node;
+      if (this.spare(behind[at]!.node)) victim = behind[at]!.node;
     }
     if (!victim) return false;
     this.drop(victim);

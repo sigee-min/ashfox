@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { generateRuntimeSdk, parseWorldSource } from '../../src';
+import { parseWorldSource } from '../../src';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { prepareAshfoxTemplate } from '../../../../packages/library/sdk/three/adapters/v185';
 import { runBrowserModule } from '../support/chromeHarness';
-import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 import { registerTest } from '../support/pending';
+import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
 import { villageFiles } from '../support/sealvillages';
 import { VILLAGE_SRC } from '../support/sealworlds';
 import { compileTestWorld } from '../support/world';
@@ -103,159 +103,74 @@ assert.ok(coalescedScatter > 0 && leafShells > 0 && floraInLod0 > 0);
   );
 }
 
-// 3. Real Chrome WebGL2 + real requestAnimationFrame: generated Three SDK streaming, decode cap,
-//    real WebGL2 texture upload, batched rAF commit, forward priority, findPath & dispose settlement.
-const runSdkStreamingCheck = async (): Promise<void> => {
-  const manifestInput: RuntimeManifestFixture = {
-    name: 'perf_sdk_test',
-    assets: [{ id: 'world.vale', kind: 'world', meta: 'worlds/vale.world.json' }],
-  };
-  const threeFile = generateRuntimeSdk(
-    'three',
-    manifestInput.assets.map((a) => a.id),
-  )[0]!;
-  const chunks = [0, 1, 2].flatMap((cz) =>
-    [0, 1, 2].map((cx) => ({
-      cx,
-      cz,
-      boundsMin: [-48 + cx * 32, 0, -48 + cz * 32],
-      boundsMax: [-16 + cx * 32, 10, -16 + cz * 32],
-      heightMin: 0,
-      heightMax: 10,
-    })),
-  );
-  const worldManifest = {
-    schemaVersion: 1,
-    id: 'vale',
-    streaming: true,
-    size: 96,
-    chunkSize: 32,
-    chunksPerAxis: 3,
-    seaLevel: 0,
-    heightMin: 0,
-    heightMax: 10,
-    horizonFile: 'horizon.glb',
-    heightBin: {
-      layout: 'column_top_u16',
-      samplesPerAxis: 4,
-      spacing: 8,
-      decodeMin: 0,
-      decodeMax: 10,
-    },
-    navGraph: {
-      nodes: [
-        { id: 'n0', kind: 'road', position: [0, 0, 0] },
-        { id: 'n1', kind: 'road', position: [10, 0, 0] },
-        { id: 'n2', kind: 'road', position: [20, 0, 0] },
-      ],
-      edges: [
-        { from: 'n0', to: 'n2', cost: 25, kind: 'road' },
-        { from: 'n0', to: 'n1', cost: 4, kind: 'road' },
-        { from: 'n1', to: 'n2', cost: 5, kind: 'road' },
-      ],
-    },
-    chunks,
-  };
-
+// 3. Real Chrome WebGL2: a regional world streams through the public loader with bounded requests,
+//    the tiles in view first, a path over its own ground and a dispose that settles what is pending.
+const runStreamingCheck = async (): Promise<void> => {
   const result = await runBrowserModule<
     {
-      navPath: {
-        found: boolean;
-        totalCost: number;
-        nodeIds: readonly string[];
-      };
-      loaded1: number;
-      loaded2: number;
-      decodeOrder: readonly string[];
-      peakDecodes: number;
-      gpuTextures: number;
-      setDrawRangeCount: number;
-      disposeSettled: boolean;
+      requests: number;
+      peak: number;
+      ahead: number;
+      behind: number;
+      path: string;
+      settled: boolean;
       glErr: number;
     },
-    {
-      manifest: ReturnType<typeof gameWireFixture>;
-      worldManifest: typeof worldManifest;
-    }
+    unknown
   >(
-    `${threeFile.content}
-    export async function run(payload: { manifest: any; worldManifest: any }) {
+    `
+    import * as THREE from 'three';
+    import { createAshfoxRuntime } from './packages/library/sdk/three/adapters/v185';
+    ${REGIONAL_PAGE}
+    export async function run(fixture: any) {
+      const { fetchFn, transcoder } = await regionalPage(fixture);
       const renderer = new THREE.WebGLRenderer({ antialias: false });
       renderer.setSize(16, 16, false);
-      const makeHorizonGroup = () => {
-        const g = new THREE.Group(), geom = new THREE.BufferGeometry(), verts: number[] = [], idx: number[] = [];
-        let v = 0;
-        for (let cz = 0; cz < 3; cz += 1) for (let cx = 0; cx < 3; cx += 1) {
-          const x0 = -48 + cx * 32, z0 = -48 + cz * 32;
-          verts.push(x0 + 1, 0, z0 + 1, x0 + 31, 0, z0 + 1, x0 + 31, 0, z0 + 31);
-          idx.push(v, v + 1, v + 2); v += 3;
-        }
-        geom.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-        geom.setIndex(idx);
-        g.add(new THREE.Mesh(geom, new THREE.MeshBasicMaterial()));
-        return g;
-      };
-      let activeDecodes = 0, peakDecodes = 0;
-      const decodeOrder: string[] = [];
-      const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
-      cam.position.set(16, 10, 16); cam.lookAt(64, 0, 16); cam.updateMatrixWorld(true);
-      const runtime = createAshfoxRuntime({
-        scene: new THREE.Scene(), renderer, camera: cam, manifest: payload.manifest,
-        fetchFn: (async () => ({ ok: true, json: async () => payload.worldManifest, arrayBuffer: async () => new ArrayBuffer(32) }) as Response) as typeof fetch,
-        loader: {
-          loadAsync: async (url: string) => {
-            if (url.includes('horizon.glb')) return { scene: makeHorizonGroup(), animations: [] };
-            decodeOrder.push(url); activeDecodes += 1; peakDecodes = Math.max(peakDecodes, activeDecodes);
-            await new Promise((r) => setTimeout(r, 5)); activeDecodes -= 1;
-            const g = new THREE.Group();
-            const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); tex.needsUpdate = true;
-            g.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ map: tex })));
-            return { scene: g, animations: [] };
-          },
-        },
-      });
+      const order: string[] = [];
+      let active = 0, peak = 0;
+      const counted = (async (url: string, init?: RequestInit) => {
+        if (!url.includes('/tiles/')) return fetchFn(url, init);
+        order.push(url); active += 1; peak = Math.max(peak, active);
+        await new Promise((r) => setTimeout(r, 5));
+        active -= 1;
+        return fetchFn(url, init);
+      }) as typeof fetch;
+      const cam = new THREE.PerspectiveCamera(50, 1, 0.5, 4000);
+      cam.position.set(0, 30, 0); cam.lookAt(100, 10, 0); cam.updateMatrixWorld(true);
+      const runtime = createAshfoxRuntime({ scene: new THREE.Scene(), renderer, camera: cam, fetchFn: counted });
+      const load = () => runtime.loadWorld('current.json', { transcoder, enableAtmosphere: false });
       try {
-        const world = await runtime.loadWorld('world.vale', { renderer, camera: cam, enableAtmosphere: false });
-        const navPath = world.findPath([0, 0], [20, 0]);
-        let setDrawRangeCount = 0;
-        let hzMesh: THREE.Mesh | undefined;
-        world.horizon.traverse((o) => { if ((o as THREE.Mesh).isMesh) hzMesh = o as THREE.Mesh; });
-        const orig = hzMesh!.geometry.setDrawRange.bind(hzMesh!.geometry);
-        hzMesh!.geometry.setDrawRange = (s: number, c: number) => { setDrawRangeCount += 1; orig(s, c); };
-        const p1 = world.streamAround(cam, 200);
-        await new Promise((r) => setTimeout(r, 8));
-        const [l1, l2] = await Promise.all([p1, world.streamAround(cam, 200)]);
-        const gpuTextures = renderer.info.memory.textures;
-        const world2 = await runtime.loadWorld('world.vale', { renderer, camera: cam, enableAtmosphere: false });
-        const pending = world2.streamAround(cam, 200);
-        world2.dispose();
-        const timedOut = Symbol('timeout');
-        const settled = await Promise.race([pending, new Promise((r) => setTimeout(() => r(timedOut), 400))]);
+        const world = await load();
+        order.length = 0; peak = 0;
+        await world.streamAround(cam);
+        const first = (name: string) => order.findIndex((url) => url.endsWith('/tiles/' + name + '.pack'));
+        const out = { requests: order.length, peak, ahead: first('0_1_0'), behind: first('0_-2_0') };
+        // Two points a few blocks apart on the open ground.
+        let path = 'none';
+        for (let x = -80; x < 80 && path !== 'found'; x += 4) {
+          if (world.isWalkableAt(x, 8) && world.isWalkableAt(x + 6, 8)) path = world.findPath([x, 8], [x + 6, 8]).status;
+        }
+        const second = await load();
+        const pending = second.streamAround(cam);
+        second.dispose();
+        const late = Symbol('late');
+        const settled = (await Promise.race([pending, new Promise((r) => setTimeout(() => r(late), 2000))])) !== late;
         world.dispose();
-        return {
-          navPath, loaded1: l1.length, loaded2: l2.length, decodeOrder, peakDecodes,
-          gpuTextures, setDrawRangeCount, disposeSettled: settled !== timedOut, glErr: renderer.getContext().getError(),
-        };
+        return { ...out, path, settled, glErr: renderer.getContext().getError() };
       } finally { runtime.dispose(); renderer.dispose(); renderer.forceContextLoss(); }
     }
     `,
-    { manifest: gameWireFixture(manifestInput.assets), worldManifest },
+    await regionalFixture(),
   );
   assert.equal(result.glErr, 0);
-  assert.deepEqual(
-    [result.navPath.found, result.navPath.totalCost, result.navPath.nodeIds],
-    [true, 9, ['n0', 'n1', 'n2']],
+  assert.ok(result.requests > 8 && result.peak > 1 && result.peak <= 6, `requests ${result.peak}`);
+  assert.ok(
+    result.ahead >= 0 && result.behind > result.ahead,
+    `in view first ${result.ahead}/${result.behind}`,
   );
-  assert.deepEqual([result.loaded1, result.loaded2, result.decodeOrder.length], [9, 9, 9]);
-  assert.ok(result.peakDecodes <= 4 && result.gpuTextures >= 9);
-  assert.ok(result.setDrawRangeCount >= 4 && result.setDrawRangeCount <= 9);
-  const [ahead, behind] = [
-    result.decodeOrder.findIndex((u) => u.includes('c_2_1')),
-    result.decodeOrder.findIndex((u) => u.includes('c_0_1')),
-  ];
-  assert.ok(ahead >= 0 && behind >= 0 && ahead < behind);
-  assert.equal(result.disposeSettled, true);
-  console.log('perfhardcut: world audit + real Chrome WebGL2/rAF SDK streaming verified');
+  assert.equal(result.path, 'found');
+  assert.equal(result.settled, true);
+  console.log('perfhardcut: world audit + real Chrome WebGL2 regional streaming verified');
 };
 
-registerTest(runSdkStreamingCheck());
+registerTest(runStreamingCheck());

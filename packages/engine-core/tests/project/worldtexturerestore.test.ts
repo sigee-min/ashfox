@@ -1,17 +1,11 @@
 import assert from 'node:assert/strict';
 import { generateAllRuntimeSdks } from '../../src';
-import { NIGHT, NOON, compileWorldBundlePayload } from '../support/worldatmo';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
+import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
 
 const run = async (): Promise<void> => {
   const threeTs = generateAllRuntimeSdks(['world.restore_fx']).three[0]!.content;
-  const compiled = compileWorldBundlePayload(
-    'restore_fx',
-    'ashfox 1\nworld restore_fx { terrain { size = 64u; chunk_size = 64u; seed = 11; edge = ocean; hydrology { rivers = 0; lakes = false; } } region core { landform = continent; at = (0, 0); radius = 32; elevation = 4; climate = temperate; blend = 2; } }',
-    true,
-    true,
-  );
   // [id, isNight, disableAtmo, checkEnv] — point-shadow cubes (active+idle), sunVis, GI, uploads, disposal
   const rows = [
     ['disabled_lit', 1, 1, 0],
@@ -20,16 +14,12 @@ const run = async (): Promise<void> => {
   ] as const;
   const t0 = Date.now();
   const res = await runBrowserModule<{ readonly ok: number }>(
-    `import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-    import { MeshoptDecoder } from 'meshoptimizer';
-    ${threeTs}\n${THREE_TEST_PRELUDE}
+    `${threeTs}\n${THREE_TEST_PRELUDE}\n${REGIONAL_PAGE}
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     export async function run(p: any) {
-      await MeshoptDecoder.ready;
-      const S = 32, loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), hUrl = b64Blob(p.compiled.horizonB64);
-      const urls = new Map<string, string>([['chunks/c_0_0.glb', b64Blob(p.compiled.chunkB64)], ...p.compiled.textures.map(([k, b]: [string, string]) => [k, b64Blob(b, 'image/png')] as const)]);
-      loader.manager.setURLModifier((u) => urls.get(u) ?? urls.get(u.replace(/^.*?(chunks\\/|textures\\/)/, '$1')) ?? u);
-      const patch = (px: Uint8Array, x0: number, y0: number) => { let a = 0; for (let y = y0; y < y0 + 3; y++) for (let x = x0; x < x0 + 3; x++) { const i = (y * S + x) * 4; a += px[i] + px[i + 1] + px[i + 2]; } return a / 27; };
+      const { fetchFn, transcoder } = await regionalPage(p.fixture);
+      const S = 32;
+      const patch = (px: Uint8Array, [x0, y0]: number[]) => { let a = 0; for (let y = y0! - 1; y <= y0! + 1; y++) for (let x = x0! - 1; x <= x0! + 1; x++) { const i = (y * S + x) * 4; a += px[i]! + px[i + 1]! + px[i + 2]!; } return a / 27; };
       const tex = (rgba: number[]) => { const t = new THREE.DataTexture(new Uint8Array(rgba), 2, 2, THREE.RGBAFormat); return ((t.colorSpace = THREE.SRGBColorSpace), (t.needsUpdate = true), t); };
       const ev = (el: EventTarget, t: string) => new Promise<void>((res) => el.addEventListener(t, (e) => { if (t === 'webglcontextlost') e.preventDefault(); res(); }, { once: true }));
       const r = new THREE.WebGLRenderer({ alpha: false, antialias: false, preserveDrawingBuffer: true }), gl = r.getContext() as WebGL2RenderingContext;
@@ -37,24 +27,37 @@ const run = async (): Promise<void> => {
       const snap = () => ({ t: r.info.memory.textures, g: r.info.memory.geometries, p: r.info.programs?.length ?? 0 }), base = snap(), delFns = ['deleteFramebuffer', 'deleteTexture', 'deleteBuffer', 'deleteVertexArray'] as const, mounted: any[] = [];
       try {
         for (const [id, night, dis, env] of p.rows) {
-          const stage = night ? p.NIGHT : p.NOON, s = new THREE.Scene(), c = new THREE.PerspectiveCamera(50, 1, 0.25, 4000); c.position.set(0, 14, 18); c.lookAt(0, 8, 0);
+          const s = new THREE.Scene(), c = new THREE.PerspectiveCamera(50, 1, 0.25, 4000); c.position.set(48, 30, 60); c.lookAt(0, 10, 0);
           const draw = () => { const px = new Uint8Array(S * S * 4); return (r.render(s, c), gl.readPixels(0, 0, S, S, gl.RGBA, gl.UNSIGNED_BYTE, px), px); };
-          const manifest = { ...p.compiled.manifest, horizonFile: hUrl, chunks: [p.compiled.manifest.chunks[0]], worldState: { ...p.compiled.manifest.worldState, defaultStage: stage.stage, timeStages: [p.NOON, p.NIGHT], weatherPresets: [], nightLights: [{ id: 'lamp0', sourceKind: 'poi', fixture: 'street_lamp', position: [-2.5, 9, 0], color: '#ffbb66', radius: 22, intensity: 95, shadow: true }] } };
-          const rt = createAshfoxRuntime({ scene: s, loader, renderer: r, manifest: { name: id, assets: [] } });
-          const w = await rt.loadWorld('restore_fx', { camera: c, manifest, quality: 'balanced', streamSidecars: false, fetchFn: async () => new Response(new Uint8Array()) }); await w.loadChunk(0, 0);
+          const rt = createAshfoxRuntime({ scene: s, renderer: r, fetchFn });
+          const w = await rt.loadWorld('current.json', { camera: c, quality: 'balanced', transcoder });
+          await w.streamAround(c);
+          // The camera looks down on a floating receiver under a night lamp of the world.
+          w.setTimeStage('night');
+          const lamp = new THREE.Vector3(...w.getActiveNightLights()[0]!.position);
+          c.position.set(lamp.x, lamp.y + 4, lamp.z + 5); c.lookAt(lamp.x, lamp.y - 2, lamp.z); c.updateMatrixWorld(true);
+          await w.streamAround(c);
           const props = new THREE.Group(), tP = tex([200,90,40,255,220,120,60,255,190,80,30,255,210,110,50,255]), tL = tex([40,160,50,255,40,160,50,255,40,160,50,255,40,160,50,255]);
-          const add = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, cs = false, rs = false, rx = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.rotation.x = rx; o.castShadow = cs; o.receiveShadow = rs; props.add(o); };
-          add(new THREE.PlaneGeometry(18, 18), new THREE.MeshStandardMaterial({ color: 0xffffff, map: tP, roughness: 0.9 }), 0, 6, 0, false, true, -Math.PI / 2); add(new THREE.BoxGeometry(1.5, 4.5, 8), new THREE.MeshStandardMaterial({ color: 0x222222 }), 1.5, 8.2, 0, true, true);
-          add(new THREE.PlaneGeometry(3, 3), new THREE.MeshStandardMaterial({ map: tL, alphaTest: 0.5, side: THREE.DoubleSide }), -5, 9, -2); add(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xffaa33, emissiveIntensity: 3 }), 5, 9, -2);
-          w.root.add(props); w.setTimeStage(stage.stage); for (let i = 0; i < (night ? 3 : 1); i++) { w.updateStill(c, 1); draw(); }
-          const ref = draw(), refP = [patch(ref, 10, 11), patch(ref, 20, 11), patch(ref, 5, 16), patch(ref, 22, 16)]; if (night) ok(refP[0]! > refP[1]! + 10, id + ' ref occ ' + refP[0] + ' vs ' + refP[1]);
-          mounted.push({ id, dis, env, night, c, draw, rt, w, props, tP, tL, refP });
+          const add = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, cs = false, rs = false, rx = 0) => { const o = new THREE.Mesh(g, m); o.position.set(lamp.x + x, lamp.y + y, lamp.z + z); o.rotation.x = rx; o.castShadow = cs; o.receiveShadow = rs; props.add(o); };
+          add(new THREE.PlaneGeometry(6, 6), new THREE.MeshStandardMaterial({ color: 0xffffff, map: tP, roughness: 0.9 }), 0, -2.5, 0, false, true, -Math.PI / 2);
+          add(new THREE.BoxGeometry(0.8, 0.3, 2), new THREE.MeshStandardMaterial({ color: 0x222222 }), 0.9, -1.2, 0, true);
+          add(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ map: tL, alphaTest: 0.5, side: THREE.DoubleSide }), -2.2, -1.8, 1);
+          add(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xffaa33, emissiveIntensity: 2 }), 0, -2, 2);
+          w.root.add(props);
+          w.setTimeStage(night ? 'night' : 'noon');
+          // Screen places of a lit and a shadowed point of the receiver, the leaf and the glow.
+          const spots = [[-1.2, -2.5, 0], [1.9, -2.5, 0], [-2.2, -1.8, 1], [0, -1.75, 2]].map(([x, y, z]) => {
+            const at = new THREE.Vector3(lamp.x + x!, lamp.y + y!, lamp.z + z!).project(c);
+            return [Math.round((at.x * 0.5 + 0.5) * (S - 1)), Math.round((at.y * 0.5 + 0.5) * (S - 1))];
+          });
+          for (let i = 0; i < (night ? 3 : 1); i++) { w.updateStill(c, 1); draw(); }
+          const ref = draw(), refP = spots.map((at) => patch(ref, at)); if (night) ok(refP[0]! > refP[1]! + 10, id + ' ref occ ' + refP[0] + ' vs ' + refP[1]);
+          mounted.push({ id, dis, env, night, c, draw, rt, w, props, tP, tL, refP, spots });
         }
         let cSnap: ReturnType<typeof snap> | null = null;
         for (let cyc = 1; cyc <= 2; cyc++) {
           const lost = ev(r.domElement, 'webglcontextlost'), restored = ev(r.domElement, 'webglcontextrestored'), ext = gl.getExtension('WEBGL_lose_context')!;
           for (const m of mounted) if (m.dis) m.w.atmosphere?.setEnabled(false); ext.loseContext(); await lost; await wait(10); ext.restoreContext(); await restored; await wait(10); for (const m of mounted) if (m.dis) m.w.atmosphere?.setEnabled(true);
-          for (let w = 0; w < 200 && mounted.some((m) => Array.from((m.w.root.userData.__ashfoxArrCache?.values() ?? []) as Iterable<THREE.Texture>).some((t) => !(r.properties.get(t) as { __webglTexture?: WebGLTexture }).__webglTexture)); w++) await wait(10);
           for (const m of mounted) {
             while (gl.getError() !== 0) {} let drawErrs = 0, tdErrs = 0, uploads = 0;
             const oDraw = gl.drawElements.bind(gl), oDel = delFns.map((k) => [k, (gl as any)[k].bind(gl)] as const);
@@ -63,8 +66,8 @@ const run = async (): Promise<void> => {
             eq(drawErrs, 0, m.id + ' c' + cyc + ' drawErrs (td=' + tdErrs + ')'); eq(gl.getError(), 0, m.id + ' c' + cyc + ' postErr');
             const oS2 = gl.texSubImage2D.bind(gl), oS3 = gl.texSubImage3D.bind(gl); gl.texSubImage2D = (...a: any[]) => (uploads++, oS2(...a)); gl.texSubImage3D = (...a: any[]) => (uploads++, oS3(...a));
             const px2 = m.draw(); gl.texSubImage2D = oS2; gl.texSubImage3D = oS3; eq(uploads, 0, m.id + ' c' + cyc + ' uploads'); eq(gl.getError(), 0, m.id + ' c' + cyc + ' nextErr');
-            if (m.env) for (const [l, g, e] of [['lit', patch(px, 10, 11), m.refP[0]], ['occ', patch(px, 20, 11), m.refP[1]], ['leaf', patch(px, 5, 16), m.refP[2]], ['glow', patch(px, 22, 16), m.refP[3]], ['next', patch(px2, 10, 11), m.refP[0]]] as const) ok(Math.abs(g - e) < 18, m.id + ' c' + cyc + ' ' + l + ' ' + g + ' vs ' + e);
-            if (m.night) ok(patch(px, 10, 11) > patch(px, 20, 11) + 10, m.id + ' c' + cyc + ' restored occ');
+            if (m.env) for (const [l, g, e] of [...m.spots.map((at: number[], i: number) => ['spot ' + i, patch(px, at), m.refP[i]] as const), ['next', patch(px2, m.spots[0]), m.refP[0]] as const]) ok(Math.abs(g - e) < 18, m.id + ' c' + cyc + ' ' + l + ' ' + g + ' vs ' + e);
+            if (m.night) ok(patch(px, m.spots[0]) > patch(px, m.spots[1]) + 10, m.id + ' c' + cyc + ' restored occ');
           }
           const cur = snap(); if (!cSnap) cSnap = cur; else { eq(cur.t, cSnap.t, 'c' + cyc + ' textures'); eq(cur.g, cSnap.g, 'c' + cyc + ' geometries'); eq(cur.p, cSnap.p, 'c' + cyc + ' programs'); }
         }
@@ -219,9 +222,9 @@ const run = async (): Promise<void> => {
           dual.dispose(); r2.dispose(); r2.forceContextLoss(); r1.forceContextLoss(); eq(bmpClosed, bmpOpen, 'balanced reloaded bitmap closes');
         } finally { globalThis.fetch = oFetch; globalThis.createImageBitmap = oCib; THREE.Cache.enabled = prevCache; }
         return { ok: mounted.length };
-      } finally { URL.revokeObjectURL(hUrl); for (const u of urls.values()) URL.revokeObjectURL(u); r.dispose(); r.forceContextLoss(); }
+      } finally { r.dispose(); r.forceContextLoss(); }
     }`,
-    { NOON, NIGHT, compiled, rows },
+    { fixture: await regionalFixture(), rows },
   );
   const split = await runBrowserModule<{ readonly ok: number }>(
     `import * as THREE from 'three';
