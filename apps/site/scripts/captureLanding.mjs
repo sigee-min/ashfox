@@ -29,12 +29,13 @@ const TIMES = {
   low: { light: 'stage = golden_hour; look = golden_hour;', ev: 0 },
   dusk: { light: 'stage = night; look = moonlit_lantern;', ev: 3 },
 };
+const metres = (point) => `(${point.map((value) => `${value}m`).join(', ')})`;
 const harborShot = ({ at, target, fov, size, widths }, { light, ev }) => ({
   source: HARBOR,
   widths,
   size,
   pose: [at, target],
-  preview: `camera = perspective; at = (${at.join(', ')}); target = (${target.join(', ')}); camera { fov = ${fov}; ev_compensation = ${ev}; } ${light} weather = clear;`,
+  preview: `camera = perspective; at = ${metres(at)}; target = ${metres(target)}; camera { fov = ${fov}; ev_compensation = ${ev}; } ${light} weather = clear;`,
 });
 // The 3D view has a lens of 46 degrees, so the wide still and the 3D view show the same picture.
 const HARBOR_CAMERAS = {
