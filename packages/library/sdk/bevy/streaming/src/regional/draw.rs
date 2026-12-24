@@ -1,7 +1,8 @@
 //! Owner of the pictures of regional tiles. Guarantees: a tile is uploaded hidden, reported ready
 //! only once the GPU holds it, shown and hidden exactly when the stream says so, and gone with its
-//! release or its world.
+//! release or its world. Who moves is drawn where it is, not with its tile.
 
+mod actors;
 mod closing;
 mod lamps;
 mod look;
@@ -19,6 +20,7 @@ use super::tile::{RegionalTile, read_list};
 use ashfox_bevy_foundation::regional::{RegionalDecoration, RegionalHeader, RegionalTileRecord};
 use ashfox_bevy_foundation::{AshfoxSet, configure_ashfox_sets};
 use ashfox_bevy_look::AshfoxWaterMaterial;
+use bevy::animation::AnimationPlugin;
 use bevy::app::{App, Plugin, Update};
 use bevy::asset::Assets;
 use bevy::ecs::schedule::IntoScheduleConfigs;
@@ -126,6 +128,9 @@ impl Plugin for RegionalDrawPlugin {
         {
             app.add_plugins(MaterialPlugin::<AshfoxWaterMaterial>::default());
         }
+        if !app.is_plugin_added::<AnimationPlugin>() {
+            Plugin::build(&AnimationPlugin, app);
+        }
         configure_ashfox_sets(app);
         app.insert_resource(RegionalRenderer)
             .insert_resource(uploads)
@@ -138,6 +143,7 @@ impl Plugin for RegionalDrawPlugin {
                         spawn::open_surfaces,
                         spawn::draw_tiles,
                         models::raise_models,
+                        actors::move_actors,
                         closing::close_sides,
                     )
                         .chain()

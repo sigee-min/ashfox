@@ -1,6 +1,7 @@
 //! Follows the steps of each open world with what its tile entities draw, and builds the
 //! materials the tiles of a world share.
 
+use super::actors::Actors;
 use super::closing::Closing;
 use super::lamps;
 use super::material::{RegionalTerrainMaterial, terrain_material, water_material};
@@ -51,6 +52,8 @@ pub(crate) struct WorldPicture {
     pub(crate) shown: HashSet<TileKey>,
     pub(crate) models: Models,
     pub(crate) raising: HashMap<TileKey, Raising>,
+    /// Who moves on the shown tiles.
+    pub(crate) actors: Actors,
 }
 
 impl WorldPicture {
@@ -60,6 +63,7 @@ impl WorldPicture {
 
     pub(crate) fn close(mut self, commands: &mut Commands) {
         self.models.clear(commands);
+        self.actors.clear(commands);
     }
 }
 
@@ -128,7 +132,7 @@ fn dress(
 }
 
 /// Where a point of the world stands for the floating origin.
-fn place(
+pub(crate) fn place(
     at: DVec3,
     origin: &AshfoxOriginConfig,
     anchor: GridCell,
@@ -158,6 +162,19 @@ pub(crate) struct Origin<'w> {
     anchor: Option<Res<'w, OriginAnchor>>,
 }
 
+impl Origin<'_> {
+    pub(crate) fn config(&self) -> &AshfoxOriginConfig {
+        &self.config
+    }
+
+    /// The cell that entities are placed from.
+    pub(crate) fn anchor_cell(&self) -> GridCell {
+        self.anchor
+            .as_ref()
+            .map_or_else(GridCell::default, |a| a.cell)
+    }
+}
+
 /// The place of a model from the origin of its tile: its pivot lands on the anchor.
 fn stand(header: &RegionalHeader, archetype: usize, anchor: Vec3, turn: u8) -> Transform {
     let turn = quarter(turn);
@@ -176,7 +193,7 @@ pub(crate) fn draw_tiles(
     mut state: ResMut<AshfoxRegionalState>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
-    let anchor = origin.anchor.map_or_else(GridCell::default, |a| a.cell);
+    let anchor = origin.anchor_cell();
     let state = &mut *state;
     for open in state.open.iter_mut().chain(&mut state.next) {
         follow(
@@ -255,7 +272,10 @@ fn follow(
         for p in &tile.ground.placements {
             lamps::hang(commands, root, header, p, picture.origin);
         }
-        let wanted = tile.ground.placements.iter().map(|p| {
+        // Those that move are drawn where they are, not with their tile.
+        let still = tile.ground.placements.iter();
+        let still = still.filter(|p| header.archetypes[p.archetype].behaviour.is_none());
+        let wanted = still.map(|p| {
             draw.models
                 .request(&open.source, &header.archetypes, p.archetype);
             let anchor = anchor_of(header, p, picture.origin);

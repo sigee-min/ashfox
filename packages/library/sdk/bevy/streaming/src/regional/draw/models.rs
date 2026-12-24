@@ -23,7 +23,7 @@ use bevy::camera::visibility::Visibility;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::{ChildOf, Children};
 use bevy::ecs::system::{Commands, EntityCommands, Query, Res, ResMut, SystemParam};
-use bevy::gltf::GltfAssetLabel;
+use bevy::gltf::{Gltf, GltfAssetLabel};
 use bevy::log::error;
 use bevy::mesh::{Mesh, Mesh3d};
 use bevy::state::state_scoped::DespawnOnExit;
@@ -39,8 +39,9 @@ type ModelFiles = (Vec<u8>, Vec<MapFiles>);
 enum Model {
     /// The files on their way and the path they will be handed to Bevy under.
     Reading(Task<Result<ModelFiles, String>>, String),
-    Loading(Handle<WorldAsset>, String, Vec<MapFiles>),
-    Ready(Handle<WorldAsset>),
+    Loading(Handle<WorldAsset>, Handle<Gltf>, String, Vec<MapFiles>),
+    /// The scene that is placed and the file it came from, which names its clips.
+    Ready(Handle<WorldAsset>, Handle<Gltf>),
     /// Failed for good; its placements stay empty.
     Missing,
 }
@@ -53,13 +54,13 @@ struct Template {
 }
 
 /// What every scene of a model is given for the look to dress it.
-struct Dress {
-    key: AssetKey,
-    arrays: Option<AshfoxLayerArrays>,
+pub(crate) struct Dress {
+    pub(crate) key: AssetKey,
+    pub(crate) arrays: Option<AshfoxLayerArrays>,
 }
 
 impl Dress {
-    fn apply(&self, scene: &mut EntityCommands) {
+    pub(crate) fn apply(&self, scene: &mut EntityCommands) {
         let key = self.key.clone();
         scene.insert(AshfoxLookSceneRoot { key });
         if let Some(arrays) = &self.arrays {
@@ -179,7 +180,8 @@ impl Models {
                         memory.insert_asset(PathBuf::from(&path), Path::new(&path), bytes);
                         let scene = GltfAssetLabel::Scene(0);
                         let handle = server.load(scene.from_asset(format!("embedded://{path}")));
-                        *model = Model::Loading(handle, path, maps);
+                        let file = server.load(format!("embedded://{path}"));
+                        *model = Model::Loading(handle, file, path, maps);
                     }
                     Some(Err(message)) => {
                         error!("[ashfox-bevy] regional model {at}: {message}");
@@ -187,7 +189,7 @@ impl Models {
                     }
                     None => {}
                 },
-                Model::Loading(handle, path, maps) => {
+                Model::Loading(handle, file, path, maps) => {
                     let failed = matches!(server.load_state(handle.id()), LoadState::Failed(_));
                     if failed || server.is_loaded_with_dependencies(handle.id()) {
                         memory.remove_asset(Path::new(path));
@@ -197,7 +199,7 @@ impl Models {
                             assets.bind(server, &format!("embedded://{path}"), maps)
                         };
                         *model = match bound {
-                            Ok(()) => Model::Ready(handle.clone()),
+                            Ok(()) => Model::Ready(handle.clone(), file.clone()),
                             Err(message) => {
                                 error!("[ashfox-bevy] regional model {at}: {message}");
                                 Model::Missing
@@ -205,15 +207,23 @@ impl Models {
                         };
                     }
                 }
-                Model::Ready(_) | Model::Missing => {}
+                Model::Ready(..) | Model::Missing => {}
             }
+        }
+    }
+
+    /// The scene and the file of a model, once it is ready.
+    pub(crate) fn scene_and_file(&self, at: usize) -> Option<(Handle<WorldAsset>, Handle<Gltf>)> {
+        match self.models.get(&at)? {
+            Model::Ready(scene, file) => Some((scene.clone(), file.clone())),
+            _ => None,
         }
     }
 
     /// `None` while the model is on its way.
     fn get(&self, at: usize) -> Option<Option<&Handle<WorldAsset>>> {
         match self.models.get(&at)? {
-            Model::Ready(handle) => Some(Some(handle)),
+            Model::Ready(handle, _) => Some(Some(handle)),
             Model::Missing => Some(None),
             Model::Reading(..) | Model::Loading(..) => None,
         }

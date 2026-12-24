@@ -16,6 +16,8 @@ render = [
     "bevy/bevy_color",
     "bevy/bevy_mesh",
     "bevy/bevy_gltf",
+    "bevy/bevy_animation",
+    "bevy/gltf_animation",
     "bevy/bevy_shader",
     "bevy/bevy_log",
     "bevy/bevy_world_serialization",

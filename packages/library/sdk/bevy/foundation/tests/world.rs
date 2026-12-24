@@ -417,4 +417,18 @@ fn regional_vectors_select_and_walk_alike() {
         };
         assert_eq!(answer, case["expect"], "{}", case["name"]);
     }
+    // Flocks have no shared case: these are poses of the TypeScript rule, in thousandths.
+    let flock: RegionalFlight = from_value(json!({ "id": "w:1:w/populate:gulls:flock",
+        "archetype": 4, "count": 6, "home": { "x": -40, "z": -20 }, "radius": 12, "reach": 1,
+        "altitude": 69, "extent": { "down": 2, "up": 3 } }))
+    .unwrap();
+    for (member, seconds, at, flapping) in [
+        (0, 0.0, [-22872, 16838, -14173, -968], false),
+        (5, 17.5, [-20075, 17706, -4567, 1557], true),
+    ] {
+        let pose = regional_flight_at(&flock, member, 3.0, 0.5, seconds);
+        let [x, y, z] = pose.at;
+        let got = [x, y, z, pose.yaw].map(|v| (v * 1000.0).round() as i64);
+        assert_eq!((got, pose.flapping), (at, flapping), "member {member}");
+    }
 }

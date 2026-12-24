@@ -17,7 +17,8 @@ pub use index::{
     RegionalTileRecord, TileKey, read_regional_index,
 };
 pub use movement::{
-    REGIONAL_WALK_RADIUS, RegionalCell, RegionalGroundFn, RegionalPose, RegionalWay,
-    find_regional_way, plan_regional_walk, regional_pose_at,
+    REGIONAL_WALK_RADIUS, RegionalCell, RegionalFlightPose, RegionalGroundFn, RegionalPose,
+    RegionalWay, find_regional_way, plan_regional_walk, regional_flight_at, regional_life_share,
+    regional_pose_at,
 };
 pub use select::{RegionalRoots, select_regional_tiles};
