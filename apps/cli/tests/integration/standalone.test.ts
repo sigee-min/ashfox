@@ -11,7 +11,6 @@ import {
   writeFiles,
   writeWorkspace,
 } from './support/observecheck';
-import { decodePngBytesRgba } from '@ashfox/engine-core';
 import {
   BuildFailure,
   narrowSnapshotToEntries,
@@ -120,19 +119,14 @@ withTempDir('ashfox-standalone-', async (temp) => {
     fs.readFileSync(path.join(REPO_ROOT, 'docs/showcase/assets', rel), 'utf8');
   const saltPanWorld = `ashfox 1
 world salt_pan_fixture {
-  terrain {
-    seed = 417; size = 64u; chunk_size = 64u; chunk_quads = 8; streaming = true;
-    sea_level = 0; ocean_floor = -9; edge = landlocked;
-    hydrology { rivers = 0; lakes = false; }
-  }
-  region salt_pan {
-    landform = basin; at = (0, 0); radius = 30; elevation = 9;
-    climate = arid; blend = 8; ruggedness = 0.05;
-  }
-  region ridge {
-    landform = ridged_spire; at = (-18, -14); radius = 14; elevation = 24;
-    climate = tundra; blend = 8; ruggedness = 0.4;
-  }
+  import "std/world/terrain/landscapes" as land;
+  seed = 417;
+  block = 1m;
+  eye_above = 32m;
+  travel = (80m, 80m);
+  projection_scale = 424;
+  terrain ground { preset = land.green_coast; size = (64m, 64m); }
+  preview flats { camera = perspective; at = (0m, 30m, 40m); target = (0m, 8m, 0m); }
 }
 `;
   writeFiles(cfgDir, {
@@ -177,14 +171,9 @@ world salt_pan_fixture {
     const receipt = JSON.parse(fs.readFileSync(path.join(bundlePath, 'receipt.json'), 'utf8')) as {
       files: { path: string }[];
     };
-    const rel = receipt.files.find((f) => f.path.endsWith('terrain_base.png'))?.path;
+    const rel = receipt.files.find((f) => f.path.endsWith('textures/terrain_base.ktx2'))?.path;
     assert.ok(rel);
-    const bytes = fs.readFileSync(path.join(bundlePath, rel));
-    const decoded = decodePngBytesRgba(bytes)!;
-    const colors = new Set<number>();
-    for (let i = 0; i < decoded.rgba.length; i += 4)
-      colors.add((decoded.rgba[i]! << 16) | (decoded.rgba[i + 1]! << 8) | decoded.rgba[i + 2]!);
-    return { bytes, exactColors: colors.size };
+    return fs.readFileSync(path.join(bundlePath, rel));
   };
 
   writeWs();
@@ -197,8 +186,7 @@ world salt_pan_fixture {
   const max2 = cliBuild(['--set', 'blocks.maxColors=2']);
   assert.equal(max2.status, 0);
   const max2Terrain = readTerrainBase(max2.report.result.bundlePath);
-  assert.notEqual(Buffer.compare(defTerrain.bytes, max2Terrain.bytes), 0);
-  assert.ok(max2Terrain.exactColors < defTerrain.exactColors);
+  assert.notEqual(Buffer.compare(defTerrain, max2Terrain), 0);
 
   // Layered audit precedence: workspace (fail) < env (pass) < --set (fail).
   writeWs({ audit: { maxGroundLuminanceSpread: 1.8 } });

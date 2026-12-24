@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { unzipSync } from 'fflate';
 import { currentOf, publishRegional } from '../../../asset-build/src/bundle/regional/publish';
 import { checkWorldFiles, verifyGeneration } from '../../../asset-build/src/bundle/regional/verify';
+import { createWorldGate } from '../../../asset-build/src/bundle/regional/gate';
 import { buildRegionalWorld } from '../../../asset-build/src/node/regionalBuild';
 import { readSnapshot } from '../../../asset-build/src/node/snapshot';
 import { archivePack } from '../../../asset-build/src/packs/archive';
@@ -34,7 +36,9 @@ import { compileDirectoryStructure } from '../../src/compiler/directory/structur
 import * as regional from '../../src/compiler/world/regional';
 import { exteriorSampler, normalizeTerrain } from '../../src/compiler/world/regions';
 import { sampleBaseTicks } from '../../src/compiler/world/regions/catchment';
-import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
+import { encodeGlbContainer, parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
+import { checkRegionalGround } from '../../src/export/targets/gltf/world/regional/check';
+import { exteriorOf } from '../../src/export/targets/gltf/world/regional/exterior';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { propagateBlockLight } from '../../src/lighting/voxelLight';
 import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
@@ -71,6 +75,7 @@ const KIT = `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
   export design grit : surface { tiles = [grit]; texture = ink; flags = { natural = true; }; }
   export structure hall = "./kiln.ashfox"; export prop post = "./post.ashfox"; }`;
 const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 1m;
+  eye_above = 32m; travel = (192m, 192m); projection_scale = 107;
   terrain ground { preset = k.coast; size = (192m, 192m); }
   zone core { on = ground; scale = medium; density = 0.6; walk_width = 2; walk_surface = k.gravel; }
   path main { in = core; rank = local; }
@@ -111,10 +116,12 @@ const encode = async ({ layers, width }: delivery.RegionalImage) => {
 /** A model of one cube of `side` blocks, as the GLB it ships. */
 const cube = (side: number) => {
   const box = { min: [0, 0, 0], max: [side, side, side] };
-  const accessors = [{ componentType: 5126, count: 8, type: 'VEC3', ...box }];
+  const accessors = [{ componentType: 5122, count: 8, type: 'VEC3', ...box }];
   const meshes = [{ primitives: [{ attributes: { POSITION: 0 } }] }];
   const scene = { scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes, accessors };
-  const bytes = encodeGlbContainer({ asset: { version: '2.0' }, ...scene }, new Uint8Array(0));
+  const asset = { version: '2.0' };
+  const quantized = { asset, extensionsUsed: ['KHR_mesh_quantization'], ...scene };
+  const bytes = encodeGlbContainer(quantized, new Uint8Array(0));
   return { files: [{ role: 'exterior.glb', bytes }] };
 };
 /** The hearth of a hall is one model and the rest of its furniture another. */
@@ -360,8 +367,8 @@ const check = (directory: string, plan: regional.RegionalPlan): Map<string, stri
   const hemmed = [...tiles.values()].filter((t) => !t.level && t.neighbours === 255);
   const within = hemmed.filter((t) => t.x >= minTx && t.x < maxTx && t.z >= minTz && t.z < maxTz);
   assert.equal(within.length, (maxTx - minTx) * (maxTz - minTz), 'the bounds meet a parent');
-  const reach = (2 ** header.rootLevel - maxTx) * header.tileBlocks * header.blockMeters;
-  assert.ok(reach >= 1 / scene.atmosphere.fogDensity, 'the edge stands too near');
+  // 96 m of travel and 107 pixels per unit over a rise of 52 m reach 5660 m, so level 7.
+  assert.equal(header.rootLevel, 7, 'the ground does not end where the coverage says');
   assert.ok(lowest < 0, 'no ground below zero');
   // Each hall has its cellar under its own ground, at a whole or a half block.
   for (const p of halls) {
@@ -581,9 +588,13 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
     const present = new Map<number, never>();
     const errors = new Map<number, string>();
     let spots: ReadonlyMap<number, readonly { elements: number[] }[]> = new Map();
+    let standing: readonly string[] = [];
     const interiors = createRegionalInteriors(world, {
       stream,
-      draw: { furnish: (next) => (spots = next), forget: () => undefined },
+      draw: {
+        furnish: (next, rooms) => ((spots = next), (standing = [...rooms])),
+        forget: () => undefined,
+      },
       models: {
         models: present,
         errors,
@@ -601,17 +612,20 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
       await interiors.loading();
       return [...spots.keys()].sort();
     };
-    return { stream, see, events, spot: () => spots.get(1)![0]!.elements };
+    const standingNow = () => standing;
+    return { stream, see, events, standingNow, spot: () => spots.get(1)![0]!.elements };
   };
-  const { stream, see, events, spot } = await run();
+  const { stream, see, events, standingNow, spot } = await run();
   assert.deepEqual(await see(73.5), [], 'loads past 72 m');
   assert.deepEqual(await see(73), [-1, 1]);
+  assert.deepEqual(standingNow(), ['h'], 'its windows lose their backing');
   // Turned a quarter, a point a block toward +Z from the pivot of the chair stands toward +X.
   const [m0, m1, m2, , , , , , m8, m9, m10, , m12, m13, m14] = spot();
   const at = [m0! + m8! + m12!, m1! + m9! + m13!, m2! + m10! + m14!].map(Math.round);
   assert.deepEqual(at, [2, 1, 0]);
   assert.deepEqual(await see(89), [-1, 1], 'kept for 16 m more');
   assert.deepEqual(await see(90), []);
+  assert.deepEqual(standingNow(), [], 'and have it again');
   await see(10);
   for (let frame = 0; frame < 20; frame += 1) {
     stream.step((tile) => tile.z);
@@ -632,6 +646,11 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
     ],
   );
   assert.equal(broken.events.length, 1, 'a failed file is told once');
+  assert.deepEqual(broken.standingNow(), ['h'], 'a lost chair leaves the room standing');
+  const shut = await run(-1);
+  await shut.see(10);
+  await shut.see(10);
+  assert.deepEqual(shut.standingNow(), [], 'an interior that fails keeps its backing');
 };
 const ANCHOR = { x: 0, y: 0, z: 0, turn: 0 } as const;
 const lose = (start: string) => (o: spec.RegionalOutput) =>
@@ -673,6 +692,7 @@ const workspace = async (root: string) => {
     write(
       'a/w.ashfox',
       `ashfox 1 world w { import "./kit.ashfox" as k; seed = ${seed}; block = 1m;
+      eye_above = 32m; travel = (128m, 128m); projection_scale = 107;
       terrain ground { preset = k.land; size = (128m, 128m); }
       zone core { on = ground; scale = small; density = 0.3; }
       populate lamps { in = core; use = k.lamp; count = 3; }
@@ -698,7 +718,7 @@ const workspace = async (root: string) => {
   declare(false);
   const first = await build();
   const read = (path: string) => readFileSync(join(first.directory, path));
-  const { header } = spec.readRegionalIndex(read(spec.REGIONAL_INDEX_FILE).toString());
+  const { header, tiles } = spec.readRegionalIndex(read(spec.REGIONAL_INDEX_FILE).toString());
   for (const array of Object.values(header.arrays))
     for (const { path } of [array.base, array.mr, array.normal])
       spec.checkRegionalArrayFile(read(path), array, path);
@@ -712,6 +732,22 @@ const workspace = async (root: string) => {
     }
   }
   assert.ok(header.arrays.archetype && header.archetypes.some((a) => a.maps?.length), 'maps');
+  // Every placed tree is drawn by an archetype that still has its leaves.
+  const kind = header.archetypes.findIndex(({ id }) => id === 'kit.tree');
+  const standing = [...tiles.values()]
+    .flatMap((tile) => (tile.level ? [] : placementsOf(first.directory, tile)))
+    .filter((placed) => placed.archetype === kind);
+  assert.equal(standing.length, 3, 'trees placed');
+  const tree = parseGlb(read(header.archetypes[kind]!.files[0]!.path)).doc;
+  const leaves = tree.materials!.findIndex(
+    (m) => m.name === 'world_leaf_block' && m.alphaMode === 'MASK',
+  );
+  const leafy = tree.nodes.some(({ mesh }) =>
+    tree.meshes[mesh ?? -1]?.primitives.some(
+      (part) => part.material === leaves && tree.accessors[part.indices!]!.count > 0,
+    ),
+  );
+  assert.ok(leaves >= 0 && leafy, 'a placed tree without leaves');
   const { generation, written, linked } = await build();
   assert.deepEqual([generation, written, linked], [first.generation, 0, 0], 'kept');
   const output = join(root, 'dist/worlds/w');
@@ -772,7 +808,8 @@ const inParts = async (world: delivery.RegionalWrite, whole: string, root: strin
     const [first, second] = ['000', '001'].map((at) => `scene.json.part-${at}.bin`);
     const parts = currentOf(out)!.indexParts;
     writeFileSync(join(directory, first!), 'x');
-    await assert.rejects(verifyGeneration(directory, parts), /part-000\.bin does not match/);
+    const pointer = { generation: currentOf(out)!.generation, indexParts: parts };
+    await assert.rejects(verifyGeneration(directory, pointer), /part-000\.bin does not match/);
     rmSync(join(directory, second!));
     const rest = Object.keys(read).filter((path) => !path.endsWith(second!));
     assert.throws(() => checkWorldFiles(rest, (path) => read[path]!), /part-001\.bin is missing/);
@@ -823,6 +860,188 @@ const hosted = async (root: string): Promise<void> => {
   await assert.rejects(load(new AbortController()), { name: 'AbortError' });
   const left = [scene.children.length, scene.userData.__ashfoxBeforeRender.length, held.size];
   assert.deepEqual(left, [0, 0, 0], 'a cancelled load leaves something behind');
+};
+
+type Edit = (bytes: Buffer) => Uint8Array;
+const inGlb = (edit: (gltf: any, ground: any) => void): Edit => {
+  return (bytes) => {
+    const { gltf, binChunk } = parseGlbContainer<any>(bytes)!;
+    edit(gltf, gltf.meshes[0].primitives[0]);
+    return encodeGlbContainer(gltf, binChunk!);
+  };
+};
+const heights = (by: (at: number) => number): Edit => {
+  return (bytes) => {
+    const next = Buffer.from(bytes);
+    for (let at = 0; at < next.length / 2; at += 1) {
+      next.writeInt16LE(next.readInt16LE(at * 2) + by(at), at * 2);
+    }
+    return next;
+  };
+};
+const named = (bytes: Uint8Array) => ({
+  bytes: bytes.length,
+  sha256: `sha256:${createHash('sha256').update(bytes).digest('hex')}`,
+});
+/** One section of a tile, or a whole model file, changed and named again in the index. */
+const tamper = (directory: string, path: string, section: string, edit: Edit): void => {
+  const index = join(directory, spec.REGIONAL_INDEX_FILE);
+  const lines = readFileSync(index, 'utf8').split('\n');
+  const at = lines.findIndex((line) => line.includes(`"${path}"`));
+  const record = JSON.parse(lines[at]!);
+  let next = readFileSync(join(directory, path));
+  if (record.sections) {
+    let offset = 0;
+    const parts = Object.entries<spec.RegionalRange>(record.sections).map(([name, range]) => {
+      const old = next.subarray(range.offset, range.offset + range.length);
+      const part = name === section ? edit(old) : old;
+      const { bytes: length, sha256 } = named(part);
+      record.sections[name] = { offset, length, sha256 };
+      offset += length;
+      return part;
+    });
+    next = Buffer.concat(parts);
+    Object.assign(record.pack, named(next));
+  } else {
+    next = Buffer.from(edit(next));
+    const files = record.archetypes.flatMap((a: spec.RegionalArchetype) => a.files);
+    for (const file of files) if (file.path === path) Object.assign(file, named(next));
+  }
+  lines[at] = JSON.stringify(record);
+  writeFileSync(join(directory, path), next);
+  writeFileSync(index, lines.join('\n'));
+};
+/** Each hard limit of a finished world refuses bytes that pass it by. */
+const limits = async (published: string, root: string): Promise<void> => {
+  const read = readFileSync(join(published, spec.REGIONAL_INDEX_FILE), 'utf8');
+  const { header } = spec.readRegionalIndex(read);
+  const model = header.archetypes.find(({ id }) => id === 'kit.post')!.files[0]!.path;
+  const tile = 'tiles/0_0_0.pack';
+  const rows: readonly (readonly [RegExp, string, string, Edit])[] = [
+    [
+      /wall|level faces|without a top/,
+      tile,
+      'mesh',
+      inGlb((g, p) => {
+        g.accessors[p.indices].count -= 6;
+      }),
+    ],
+    [
+      /turned away/,
+      tile,
+      'mesh',
+      inGlb((g, p) => (g.accessors[p.attributes.NORMAL].componentType += 1)),
+    ],
+    [/one ground and one water/, tile, 'mesh', inGlb((g, p) => g.meshes[0].primitives.push(p))],
+    [
+      /262144 vertices/,
+      tile,
+      'mesh',
+      inGlb((g, p) => (g.accessors[p.attributes.POSITION].count = 262145)),
+    ],
+    [
+      /float32/,
+      tile,
+      'mesh',
+      inGlb((g, p) => (g.accessors[p.attributes.POSITION].componentType = 5126)),
+    ],
+    [/not quantized/, tile, 'mesh', inGlb((g) => (g.extensionsUsed = []))],
+    [/not meshopt/, tile, 'mesh', inGlb((g) => (g.extensionsUsed = ['KHR_mesh_quantization']))],
+    [/spike/, tile, 'height', heights((at) => (at === 0 ? 1000 : 0))],
+    [/feet stand off/, tile, 'height', heights(() => 1)],
+    [/over 2097152 bytes/, tile, 'nav', (b) => Buffer.concat([b, Buffer.alloc(2 ** 21)])],
+    [/draws \d+ times/, model, '', inGlb((g, p) => (g.meshes[0].primitives = Array(17).fill(p)))],
+  ];
+  const changed = (path: string, section: string, edit: Edit): string => {
+    const copy = mkdtempSync(join(root, 'limit-'));
+    cpSync(published, copy, { recursive: true });
+    tamper(copy, path, section, edit);
+    return copy;
+  };
+  const nameOf = (directory: string) =>
+    named(readFileSync(join(directory, spec.REGIONAL_INDEX_FILE))).sha256.slice('sha256:'.length);
+  for (const [message, path, section, edit] of rows) {
+    const copy = changed(path, section, edit);
+    const refused = { code: 'quality.gate', message };
+    await assert.rejects(
+      verifyGeneration(copy, { generation: nameOf(copy) }),
+      refused,
+      `${message}`,
+    );
+  }
+  // A tile and its line changed together pass every digest and every limit, but not the name.
+  const unfit = changed(tile, 'nav', (bytes) => Buffer.alloc(bytes.length));
+  await assert.rejects(
+    verifyGeneration(unfit, { generation: nameOf(published) }),
+    /not the one its generation names/,
+  );
+  await verifyGeneration(unfit, { generation: nameOf(unfit) });
+};
+
+/** Every name a world and its pack give, changed; strings keep their paths. */
+/**
+ * A ring tile beyond the border at level 9, the first where half a tile is more half blocks than
+ * int16 holds: it passes the gate, and every column is drawn on ground the ring read for it.
+ */
+const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext): void => {
+  const terrain = normalizeTerrain(plan.terrain);
+  const [side, cell, bm] = [terrain.tileBlocks, 2 ** 9, terrain.blockMeters];
+  const ring = exteriorOf(plan, context, 2 * side * cell);
+  const { glb } = delivery.runRegionalJob(ring.jobOf(9, 1, 1), context);
+  const header = { archetypes: [] } as unknown as spec.RegionalHeader;
+  const tile = { pack: { path: 'wide' }, sections: { mesh: { offset: 0, length: glb.length } } };
+  createWorldGate(header, () => glb)(tile as unknown as spec.RegionalTileRecord, glb, false);
+  const closed = checkRegionalGround({ mesh: glb, side, cell });
+  assert.ok('floor' in closed, JSON.stringify(closed));
+  const { doc, bin } = parseGlb(glb);
+  const { positions, indices } = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
+  const tops = new Map<string, number>();
+  for (let at = 0; at < indices.length; at += 6) {
+    const face = [0, 1, 2].map((axis) =>
+      [...indices.subarray(at, at + 6)].map((corner) => positions[corner * 3 + axis]!),
+    );
+    const [low, high] = [face.map((v) => Math.min(...v)), face.map((v) => Math.max(...v))];
+    if (low[1] !== high[1]) continue;
+    for (let x = low[0]! / bm; x < high[0]! / bm; x += cell) {
+      for (let z = low[2]! / bm; z < high[2]! / bm; z += cell) {
+        tops.set(`${x},${z}`, Math.max(tops.get(`${x},${z}`) ?? -Infinity, (low[1]! * 2) / bm));
+      }
+    }
+  }
+  assert.equal(tops.size, side * side, 'a column without its ground');
+  const sea = terrain.seaLevelTicks;
+  for (const [key, y] of tops) {
+    const [u, v] = key.split(',').map(Number) as [number, number];
+    // Four reads to a column, half a column apart, each in the middle of its step.
+    const reads = [1, 3].flatMap((i) =>
+      [1, 3].map((j) => {
+        const [x, z] = [u + (i * cell) / 4, v + (j * cell) / 4];
+        return sampleBaseTicks(x, z, plan.seed, terrain, [], cell);
+      }),
+    );
+    const read = reads.some((b) => [b, Math.min(b, sea - 1), Math.max(b, sea)].includes(y));
+    assert.ok(read, `other ground at ${key}: ${y} of ${reads}`);
+  }
+};
+
+const renamed = (text: string): string => {
+  const names =
+    /"[^"]*"|\b(w|k|ground|core|main|homes|lamps|gate|coast|bay|gravel|a|ink|grit|hall|post)\b/g;
+  return text.replace(names, (match, name) => (name ? `${name}_x` : match));
+};
+/** The things a tile lists as standing on it. */
+const placementsOf = (directory: string, { pack, sections }: spec.RegionalTileRecord) => {
+  const { offset, length } = sections.placements ?? { offset: 0, length: 0 };
+  const listed = readFileSync(join(directory, pack.path)).subarray(offset, offset + length);
+  return JSON.parse(listed.toString() || '[]') as spec.RegionalPlacement[];
+};
+/** What every tile draws, without the names its objects carry. */
+const shapesOf = (directory: string) => {
+  const text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8');
+  return [...spec.readRegionalIndex(text).tiles.values()].map((tile) => {
+    const placed = placementsOf(directory, tile).map(({ id, ...at }) => at);
+    return [tile.pack.path, tile.sections.mesh?.sha256, tile.sections.height?.sha256, placed];
+  });
 };
 
 const run = async (): Promise<void> => {
@@ -886,6 +1105,17 @@ const run = async (): Promise<void> => {
     .file.water;
   assert.deepEqual([still!.flowSpeedMps, still!.waveClock, preset!.waveClock], [0, 0, undefined]);
   startViews(pack, scene.file.start);
+  const refusal = (edit: object, fogDensity = 0) => {
+    const atmosphere = { ...scene.file.atmosphere, fogDensity };
+    const seen = { ...scene, file: { ...scene.file, atmosphere } };
+    const asked = { ...input, intent: { ...input.intent, ...edit } };
+    return delivery.coverageRefusal(asked, plan, seen)?.message;
+  };
+  assert.equal(refusal({}), undefined, 'a covered clear world is refused');
+  assert.match(refusal({ eye_above: undefined })!, /has no haze and declares no coverage/);
+  assert.match(refusal({ eye_above: undefined }, 1e-4)!, /haze never hides the ground/);
+  // The reader states a length in millimetres.
+  assert.match(refusal({ eye_above: 4000 })!, /Preview "gate" stands .* over eye_above = 4m/);
   const world = { input, plan, surfaces: skin, scene, revision: 'test', ...kinds };
   const root = mkdtempSync(join(tmpdir(), 'ashfox-regional-'));
   try {
@@ -913,6 +1143,28 @@ const run = async (): Promise<void> => {
     const text = delivery.writeRegional({ ...world, archetypeOf: async () => ({ files }) });
     await assert.rejects(publishRegional(root, text), /"kit\.hall" has no exterior\.glb model/);
     check(first.directory, plan);
+    await limits(first.directory, root);
+    const mine = load('a/kit.ashfox', renamed(KIT)).pack!;
+    const draftOf = wi.parseWorldIntent(renamed(WORLD), 'a/world.ashfox').draft!;
+    const namedIntent = wi.resolveWorldIntent(draftOf, [mine.module]).intent!;
+    const named = { ...input, intent: namedIntent, packs: [mine, load(ground).pack!] };
+    const replanned = regional.planRegionalWorld(named);
+    assert.ok(replanned.ok, JSON.stringify(replanned));
+    const twin = await publishRegional(
+      mkdtempSync(join(root, 'named-')),
+      delivery.writeRegional({
+        ...world,
+        input: named,
+        plan: replanned.plan,
+        scene: delivery.resolveRegionalScene(named, replanned.plan, {
+          scope,
+          read: access.read,
+          gridOf,
+        }),
+      }),
+    );
+    assert.notEqual(twin.generation, first.generation, 'nothing was renamed');
+    assert.deepEqual(shapesOf(twin.directory), shapesOf(first.directory), 'a name shaped a tile');
     const [terrain, far] = [normalizeTerrain(plan.terrain), 4096];
     const sample = exteriorSampler(terrain, plan.summary, 2 * far);
     const at = (n: number, g = sample(far, far, Math.ceil(2 ** n / 2), 0, 2 ** n)) =>
@@ -945,8 +1197,11 @@ const run = async (): Promise<void> => {
     };
     const few = { ...DEFAULT_ASHFOX_SETTINGS.blocks, maxColors: 3 };
     assert.notEqual((await groundOf(few)).base.sha256, (await groundOf()).base.sha256);
-    const fourWorkers = delivery.writeRegional({ ...world, poolOf: poolOf(Infinity) });
+    let context: delivery.RegionalContext | undefined;
+    const counted = (given: delivery.RegionalContext) => poolOf(Infinity)((context = given));
+    const fourWorkers = delivery.writeRegional({ ...world, poolOf: counted });
     const again = await publishRegional(root, fourWorkers);
+    wideTile(plan, context!);
     assert.equal(again.generation, first.generation, 'four workers wrote other bytes');
     assert.equal(again.written, 0, 'an unchanged file was written again');
     // Another order of the bodies gives other indices and the same water.

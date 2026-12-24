@@ -260,6 +260,7 @@ const main = async () => {
     const worldFiles = {
       'assets/worlds/mini.ashfox': `ashfox 1 world mini { import "./sky.ashfox" as sky; seed = 9;
         block = 1m; terrain ground { preset = sky.land; size = (64m, 64m); }
+        eye_above = 32m; travel = (64m, 64m); projection_scale = 107;
         preview gate { at = (20m, 20m, 20m); target = (0m, 8m, 0m); } }`,
       'assets/worlds/sky.ashfox': `ashfox 1 module sky { import "std/world/surface/terrain" as g;
         export terrain land { base = 7m; relief = 2m; sea = 0m; top = g.GrassTopSurface; } }`,

@@ -25,3 +25,7 @@ export {
   type RegionalWrite,
 } from '../export/targets/gltf/world/regional';
 export { waitForMeshoptEncoder } from '../export/targets/gltf/mesh/meshopt';
+export {
+  checkRegionalGround,
+  type RegionalGroundCheck,
+} from '../export/targets/gltf/world/regional/check';

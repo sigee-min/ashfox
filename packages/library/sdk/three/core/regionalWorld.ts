@@ -568,6 +568,8 @@ class RegionalWorld {
       await loading;
     }
     this.afterSwap();
+    // A still of this view has its light only once the bricks of the shown tiles are in.
+    await this.bricks.loaded();
     return this.stats();
   }
 

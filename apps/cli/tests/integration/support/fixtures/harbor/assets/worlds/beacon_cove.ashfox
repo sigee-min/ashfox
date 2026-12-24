@@ -7,6 +7,9 @@ world beacon_cove {
   block = 1m;
   look = colony.sky;
   audio = colony.tide;
+  eye_above = 40m;
+  travel = (192m, 192m);
+  projection_scale = 566;
 
   terrain ground { preset = colony.cove; size = (192m, 192m); }
 

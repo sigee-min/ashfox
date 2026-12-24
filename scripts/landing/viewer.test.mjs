@@ -315,6 +315,7 @@ try {
     `ashfox 1 world hamlet {
       import "std/world/terrain/landscapes" as land; import "std/world/surface/paths" as paths;
       seed = 7; block = 1m;
+      eye_above = 16m; travel = (64m, 64m); projection_scale = 107;
       terrain ground { preset = land.open_plain; size = (64m, 64m); }
       zone core { on = ground; scale = small; density = 0.6; }
       path spine { in = core; rank = local; surface = paths.country_lane; }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { KIT } from './multiviewworld';
 import { commandOutput } from './observecheck';
 
 const WIDTH = 96;
@@ -11,8 +12,8 @@ const HEIGHT = 60;
 const perspective = (name: string, options: string): string => `
   preview ${name} {
     camera = perspective;
-    at = (40, 32, 64);
-    target = (0, 18, 0);
+    at = (40m, 32m, 64m);
+    target = (0m, 4m, 0m);
     size = (${WIDTH}, ${HEIGHT});
     ${options}
   }`;
@@ -22,29 +23,16 @@ const TRANSPARENT_DRY = 'background = transparent; wetness = 0; rain = 0;';
 
 const WEATHER_WORLD = `ashfox 1
 world weather_probe {
-  terrain {
-    size = 64u;
-    chunk_size = 32u;
-    seed = 11;
-    edge = landlocked;
-    sea_level = -40;
-    hydrology { rivers = 0; lakes = false; }
-  }
+  import "./kit.ashfox" as k;
+  seed = 11;
+  block = 1m;
+  eye_above = 32m;
+  travel = (128m, 128m);
+  projection_scale = 424;
+  terrain ground { preset = k.land; size = (64m, 64m); }
   ${perspective('wet_view', `${WET_LOOK} background = transparent;`)}
   ${perspective('clear_transparent', `${TRANSPARENT_DRY} weather = clear;`)}
   ${perspective('snow_transparent', `${TRANSPARENT_DRY} weather = snowstorm;`)}
-  preview top_rain {
-    camera = top;
-    size = (160, 100);
-    weather = rain;
-  }
-  region valley {
-    landform = continent;
-    at = (0, 0);
-    radius = 30;
-    elevation = 18;
-    climate = temperate;
-  }
 }
 `;
 
@@ -56,6 +44,7 @@ export const withWeatherWorld = async (
     const worldPath = path.join(temp, 'assets/worlds/weather_probe.ashfox');
     fs.mkdirSync(path.dirname(worldPath), { recursive: true });
     fs.writeFileSync(worldPath, WEATHER_WORLD, 'utf8');
+    fs.writeFileSync(path.join(path.dirname(worldPath), 'kit.ashfox'), KIT);
     await run(worldPath);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });

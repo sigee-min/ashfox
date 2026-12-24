@@ -11,6 +11,7 @@
  * - Memory held does not grow with the area beyond one path to a root.
  */
 export { runRegionalJob } from './tile';
+export { coverageRefusal } from './coverage';
 export { resolveRegionalScene } from './scene';
 export type { ResolvedRegionalScene } from './scene';
 export { writeRegional } from './write';

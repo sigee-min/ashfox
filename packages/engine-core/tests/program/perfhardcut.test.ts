@@ -111,7 +111,7 @@ const runStreamingCheck = async (): Promise<void> => {
       requests: number;
       peak: number;
       ahead: number;
-      behind: number;
+      beside: number;
       path: string;
       settled: boolean;
       glErr: number;
@@ -129,7 +129,9 @@ const runStreamingCheck = async (): Promise<void> => {
       const order: string[] = [];
       let active = 0, peak = 0;
       const counted = (async (url: string, init?: RequestInit) => {
-        if (!url.includes('/tiles/')) return fetchFn(url, init);
+        // A tile is read from the front of its pack; its light bricks follow from further back.
+        const range = new Headers(init?.headers).get('Range');
+        if (!url.includes('/tiles/') || !range?.startsWith('bytes=0-')) return fetchFn(url, init);
         order.push(url); active += 1; peak = Math.max(peak, active);
         await new Promise((r) => setTimeout(r, 5));
         active -= 1;
@@ -144,11 +146,11 @@ const runStreamingCheck = async (): Promise<void> => {
         order.length = 0; peak = 0;
         await world.streamAround(cam);
         const first = (name: string) => order.findIndex((url) => url.endsWith('/tiles/' + name + '.pack'));
-        const out = { requests: order.length, peak, ahead: first('0_1_0'), behind: first('0_-2_0') };
-        // Two points a few blocks apart on the open ground.
+        const out = { requests: order.length, peak, ahead: first('0_1_0'), beside: first('0_0_1') };
+        // Two points a few blocks apart on the open ground; the middle of the fixture is sea.
         let path = 'none';
         for (let x = -80; x < 80 && path !== 'found'; x += 4) {
-          if (world.isWalkableAt(x, 8) && world.isWalkableAt(x + 6, 8)) path = world.findPath([x, 8], [x + 6, 8]).status;
+          if (world.isWalkableAt(x, 64) && world.isWalkableAt(x + 6, 64)) path = world.findPath([x, 64], [x + 6, 64]).status;
         }
         const second = await load();
         const pending = second.streamAround(cam);
@@ -164,9 +166,10 @@ const runStreamingCheck = async (): Promise<void> => {
   );
   assert.equal(result.glErr, 0);
   assert.ok(result.requests > 8 && result.peak > 1 && result.peak <= 6, `requests ${result.peak}`);
+  // Both are as far; without the view the one beside the eye would go first, by its x.
   assert.ok(
-    result.ahead >= 0 && result.behind > result.ahead,
-    `in view first ${result.ahead}/${result.behind}`,
+    result.ahead >= 0 && result.beside > result.ahead,
+    `in view first ${result.ahead}/${result.beside}`,
   );
   assert.equal(result.path, 'found');
   assert.equal(result.settled, true);

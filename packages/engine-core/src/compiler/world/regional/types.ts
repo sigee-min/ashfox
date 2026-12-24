@@ -100,6 +100,9 @@ export interface PlacedStructure {
   readonly doors: readonly PlacedDoor[];
 }
 
+/** A cell beside a footprint, counted from its least corner, and the lowest tick reached over it. */
+export type Hanging = readonly [x: number, z: number, ticks: number];
+
 export interface PlacedObject {
   readonly id: string;
   readonly kind: 'prop' | 'actor';
@@ -110,6 +113,8 @@ export interface PlacedObject {
   readonly facing: CardinalDir;
   readonly footprint: Bounds2;
   readonly heightTicks: number;
+  /** Set for a thing that reaches beyond its footprint. */
+  readonly hanging?: readonly Hanging[];
   readonly behaviour?: WorldActorBehaviour;
   /**
    * A floating thing or a span: `origin.y` is the water surface, where y = 0 of the source goes,

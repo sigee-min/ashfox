@@ -42,24 +42,6 @@
     "apps/cli/tests/integration/worldweatherframes.test.ts": [
       "apps/cli/tests/integration/worldshot.test.ts"
     ],
-    "packages/engine-core/tests/audit/chunkperf.test.ts": [
-      "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
-    ],
-    "packages/engine-core/tests/audit/chunkperfbasin.test.ts": [
-      "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
-    ],
-    "packages/engine-core/tests/audit/chunkperfinline.test.ts": [
-      "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
-    ],
-    "packages/engine-core/tests/audit/chunkperflayouts.test.ts": [
-      "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
-    ],
-    "packages/engine-core/tests/audit/chunkperfplans.test.ts": [
-      "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
-    ],
-    "packages/engine-core/tests/audit/chunkperftown.test.ts": [
-      "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
-    ],
     "packages/engine-core/tests/export/structinterior.test.ts": [
       "packages/engine-core/tests/export/interiortavern.test.ts"
     ],
@@ -71,9 +53,6 @@
     ],
     "packages/engine-core/tests/program/villagetreesdensity.test.ts": [
       "packages/engine-core/tests/program/villagetrees.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldcivil.test.ts": [
-      "packages/engine-core/tests/program/metrogrid.test.ts"
     ],
     "packages/engine-core/tests/program/streetwallscale.test.ts": [
       "packages/engine-core/tests/program/streetwall.test.ts"
@@ -146,7 +125,6 @@
       "apps/cli/tests/integration/hotreload.test.ts",
       "apps/cli/tests/integration/multiview.test.ts",
       "apps/cli/tests/integration/observe.test.ts",
-      "apps/cli/tests/integration/outpost.test.ts",
       "apps/cli/tests/integration/schema.test.ts",
       "apps/cli/tests/integration/standalone.test.ts",
       "apps/cli/tests/integration/visual.test.ts",
@@ -173,7 +151,6 @@
     "apps/cli/tests/integration/hotreload.test.ts": 11,
     "apps/cli/tests/integration/multiview.test.ts": 69,
     "apps/cli/tests/integration/observe.test.ts": 21,
-    "apps/cli/tests/integration/outpost.test.ts": 97,
     "apps/cli/tests/integration/packaudio.test.ts": 7,
     "apps/cli/tests/integration/packs.test.ts": 5,
     "apps/cli/tests/integration/perfcaching.test.ts": 10,
@@ -188,7 +165,6 @@
     "packages/asset-build/tests/integration/w19a3.test.ts": 19,
     "packages/asset-build/tests/integration/worldambpack.test.ts": 48,
     "packages/asset-build/tests/integration/worldatlasreal.test.ts": 7,
-    "packages/engine-core/tests/audit/chunkperfwalled.test.ts": 18,
     "packages/engine-core/tests/audit/threshold.test.ts": 46,
     "packages/engine-core/tests/export/atlasbounds.test.ts": 21,
     "packages/engine-core/tests/export/contactLighting.test.ts": 14,
