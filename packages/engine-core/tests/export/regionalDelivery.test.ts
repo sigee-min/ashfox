@@ -39,6 +39,9 @@ const KIT = `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
   export terrain coast { base = 7m; relief = 10m; sea = 4m; top = ground.GrassTopSurface;
     landform bay { kind = basin; at = (90m, 0m); radius = 100m; delta = 16m; } }
   export surface gravel { layer a { block = ground.GrassTopSurface; weight = 1; } }
+  export design ink : surface_texture { size = 16px; seed = 7; ramp = [#602942, #d9855a];
+    layers = [{ kernel = fbm; scale = 4; }]; roughness = { base = 0.9; }; }
+  export design grit : surface { tiles = [grit]; texture = ink; flags = { natural = true; }; }
   export structure hall = "./kiln.ashfox"; export prop post = "./post.ashfox"; }`;
 const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 1m;
   terrain ground { preset = k.coast; size = (192m, 192m); }
@@ -425,6 +428,8 @@ const run = async (): Promise<void> => {
   await residency(vectors.residency);
   await residency(vectors.residency, '0/0/0');
   const pack = load('a/kit.ashfox', KIT).pack!;
+  // One module may hold records beside forwarded exports.
+  assert.equal(createRecordScope(['a/kit.ashfox'], () => KIT).records.all('surface').length, 1);
   const { draft } = wi.parseWorldIntent(WORLD, 'a/world.ashfox');
   const { intent } = wi.resolveWorldIntent(draft!, [pack.module]);
   const input = { intent: intent!, packs: [pack, load(ground).pack!], objectOf: () => post };
