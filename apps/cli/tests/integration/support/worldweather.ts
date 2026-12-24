@@ -28,7 +28,7 @@ world weather_probe {
   block = 1m;
   eye_above = 32m;
   travel = (128m, 128m);
-  projection_scale = 424;
+  projection_scale = 107;
   terrain ground { preset = k.land; size = (64m, 64m); }
   ${perspective('wet_view', `${WET_LOOK} background = transparent;`)}
   ${perspective('clear_transparent', `${TRANSPARENT_DRY} weather = clear;`)}
