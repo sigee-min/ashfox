@@ -608,35 +608,35 @@ Physical linear emission
 
 ### `export_actor`
 
-export actor <name> = "./bird.ashfox"; or export design <name> : resident|vehicle|animal { model = <import alias>; ... } Moving thing for populate.use; a design adds behaviour, and flight_clearance = 4b; (b or m) makes it fly.
+export actor name = "./bird.ashfox"; or export design name : resident|vehicle|animal { model = import alias; ... }. Moving thing for populate.use; a design adds behaviour, and flight_clearance = 4b; (b or m) makes it fly.
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
 
 ### `export_audio`
 
-export audio <name> { rule <name> { preset = alias.name; near_water = 12m; } } Ambient sound for world audio: every rule whose facts all hold plays.
+export audio name { rule name { preset = alias.name; near_water = 12m; } }. Ambient sound for world audio: every rule whose facts all hold plays.
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
 
 ### `export_look`
 
-export look <name> { preset = sunlit_voxel; ... } A look block (preset, sun, fog, clouds, weather) for world look.
+export look name { preset = sunlit_voxel; ... }. A look block (preset, sun, fog, clouds, weather) for world look.
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
 
 ### `export_prop`
 
-export prop <name> = "./lamp.ashfox"; Still object for populate.use.
+export prop name = "./lamp.ashfox";. Still object for populate.use.
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
 
 ### `export_structure`
 
-export structure <name> = "./house.ashfox"; Building for place.use. Its doors become the entrances.
+export structure name = "./house.ashfox";. Building for place.use. Its doors become the entrances.
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |

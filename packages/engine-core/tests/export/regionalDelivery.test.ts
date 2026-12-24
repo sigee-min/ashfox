@@ -28,6 +28,7 @@ import { createRegionalTileReader } from '../../../library/sdk/three/core/region
 import { assembleRegionalZip } from '../../../library/sdk/three/core/regionalZip';
 import { createRegionalStream } from '../../../library/sdk/three/core/regionalStream';
 import { regionalFacts } from '../../src/export/regionalFacts';
+import { buildStructureGlbBytes } from '../../src/export/targets/gltf/structure/structureGltf';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import * as regional from '../../src/compiler/world/regional';
@@ -119,6 +120,47 @@ const cube = (side: number) => {
 /** The hearth of a hall is one model and the rest of its furniture another. */
 const propOf = async (file: string) => cube(file.includes('fireplace') ? 2 : 1);
 const kinds = { encode, propOf, archetypeOf: async () => ({ structure: built }) };
+/** The materials of the faces of a GLB, with the quads of a backing. */
+const facesOf = (glb: Uint8Array): string[] => {
+  const { doc } = parseGlb(glb);
+  return doc.meshes!.flatMap((mesh) =>
+    mesh.primitives.map(({ material, indices }) => {
+      const { name, alphaMode = 'OPAQUE', extras } = doc.materials![material!]!;
+      const quads = name!.includes('backing') ? [doc.accessors![indices!]!.count / 6] : [];
+      return [name, alphaMode, ...Object.keys(extras ?? {}), ...quads].join(' ');
+    }),
+  );
+};
+/**
+ * Glass stands outside at every distance, once. While the inside is away a backing per window
+ * room stands behind it: the runtime schedules the glow of a lamp, and a room without one is dark.
+ */
+const glazing = async (): Promise<void> => {
+  const { structure, modelSources } = compiled('a/kiln.ashfox');
+  const { openings } = structure.grid;
+  // A window of a second room, which has no lamp.
+  const store = { ...openings.find(({ kind }) => kind === 'window')!, room: 'store' };
+  const grid = { ...structure.grid, openings: [...openings, store] };
+  const hall = delivery.structureArchetype({ ...structure, grid }, modelSources);
+  const layers = hall.tiles.map((_, at) => at);
+  assert.deepEqual(facesOf(await hall.glb(layers)), [
+    'kiln_hall_pane BLEND',
+    'kiln_hall_opaque OPAQUE ashfoxArray',
+    'kiln_hall_backing_gallery OPAQUE ashfoxWindowGlow 3',
+    'kiln_hall_backing_store OPAQUE 1',
+  ]);
+  assert.deepEqual(facesOf(await hall.interior!(layers)), [
+    'kiln_hall_interior_opaque OPAQUE ashfoxArray',
+  ]);
+  // Delivered alone, its pane joins no atlas and draws no map.
+  const alone = parseGlb(buildStructureGlbBytes(structure)).doc.materials!;
+  const panes = alone.filter(({ alphaMode }) => alphaMode === 'BLEND');
+  assert.ok(panes.length > 0, 'no pane');
+  assert.ok(
+    panes.every((pane) => !pane.pbrMetallicRoughness?.baseColorTexture),
+    'a mapped pane',
+  );
+};
 /** The half metres a face covers on one axis. */
 const range = (face: number[][], axis: number): number[] => {
   const low = Math.round(Math.min(...face[axis]!) * 2);
@@ -660,9 +702,14 @@ const workspace = async (root: string) => {
   for (const array of Object.values(header.arrays))
     for (const { path } of [array.base, array.mr, array.normal])
       spec.checkRegionalArrayFile(read(path), array, path);
-  for (const { id, files: own } of header.archetypes) {
+  assert.equal(header.arrays.archetype?.uvScale, 65535 / 256, 'a UV step is 1/256 of a tile');
+  for (const { id, maps, files: own } of header.archetypes) {
     const { doc } = parseGlb(read(own[0]!.path));
     assert.ok(!('images' in doc) && !('textures' in doc), `${id} holds an image`);
+    for (const { attributes } of maps ? [] : doc.meshes!.flatMap((mesh) => mesh.primitives)) {
+      const uv = doc.accessors![attributes.TEXCOORD_0!]!;
+      assert.deepEqual([uv.componentType, uv.normalized], [5123, true], `${id} has float UVs`);
+    }
   }
   assert.ok(header.arrays.archetype && header.archetypes.some((a) => a.maps?.length), 'maps');
   const { generation, written, linked } = await build();
@@ -814,6 +861,7 @@ const run = async (): Promise<void> => {
   await residency(vectors.residency);
   await residency(vectors.residency, '0/0/0');
   await furnishing(vectors.residency);
+  await glazing();
   banked();
   const pack = load('a/kit.ashfox', KIT).pack!;
   // One module may hold records beside forwarded exports.

@@ -597,35 +597,35 @@ Physical linear emission
 
 ### `export_actor`
 
-export actor <name> = "./bird.ashfox"; or export design <name> : resident|vehicle|animal { model = <import alias>; ... } Moving thing for populate.use; a design adds behaviour, and flight_clearance = 4b; (b or m) makes it fly.
+export actor name = "./bird.ashfox"; or export design name : resident|vehicle|animal { model = import alias; ... }. Moving thing for populate.use; a design adds behaviour, and flight_clearance = 4b; (b or m) makes it fly.
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
 
 ### `export_audio`
 
-export audio <name> { rule <name> { preset = alias.name; near_water = 12m; } } Ambient sound for world audio: every rule whose facts all hold plays.
+export audio name { rule name { preset = alias.name; near_water = 12m; } }. Ambient sound for world audio: every rule whose facts all hold plays.
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
 
 ### `export_look`
 
-export look <name> { preset = sunlit_voxel; ... } A look block (preset, sun, fog, clouds, weather) for world look.
+export look name { preset = sunlit_voxel; ... }. A look block (preset, sun, fog, clouds, weather) for world look.
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
 
 ### `export_prop`
 
-export prop <name> = "./lamp.ashfox"; Still object for populate.use.
+export prop name = "./lamp.ashfox";. Still object for populate.use.
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
 
 ### `export_structure`
 
-export structure <name> = "./house.ashfox"; Building for place.use. Its doors become the entrances.
+export structure name = "./house.ashfox";. Building for place.use. Its doors become the entrances.
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |

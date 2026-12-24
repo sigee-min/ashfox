@@ -637,18 +637,18 @@ structure mini_oak {
             const mat = doc.materials![prim.material!]!;
             if (glb === complete) alphaByMaterial.set(mat.name!, mat.alphaMode);
             else assert.equal(mat.alphaMode, alphaByMaterial.get(mat.name!), mat.name);
+            // A pane of glass is one plain dielectric: it shows no map.
+            if (mat.alphaMode === 'BLEND') {
+              const { baseColorTexture } = mat.pbrMetallicRoughness ?? {};
+              assert.deepEqual([mat.normalTexture, baseColorTexture], [undefined, undefined]);
+              continue;
+            }
             assert.ok(mat.normalTexture && mat.pbrMetallicRoughness?.metallicRoughnessTexture);
             const image = readImage(
               doc,
               binBytes,
               mat.pbrMetallicRoughness.baseColorTexture!.index,
             );
-            if (mat.alphaMode === 'BLEND') {
-              const off = image.rgba.filter(
-                (v, i) => i % 4 < 2 && Math.abs(v - image.rgba[i + 1]!) > 2,
-              );
-              assert.equal(off.length, 0, `${family}: ${mat.name} texture stays color neutral`);
-            }
             const cache: BufferViewCache = new Map();
             const pos = applyNodeTransform(
               readAccessor(doc, bin, prim.attributes.POSITION!, cache),
@@ -704,7 +704,11 @@ structure mini_oak {
         if (glb === complete) assert.equal([...seen].sort().join(), tiles, family);
       }
       const clear = [...alphaByMaterial.values()].includes('BLEND');
-      assert.equal(clear, family === 'furniture', `${family}: clear pane apart from solids`);
+      assert.equal(
+        clear,
+        ['frame', 'furniture'].includes(family),
+        `${family}: a pane for its glass`,
+      );
       const casks = [...alphaByMaterial.keys()].filter((name) => name.includes('furniture'));
       assert.equal(casks.length > 0, family === 'furniture', `${family}: furniture presence`);
     }
