@@ -32,6 +32,12 @@ import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
 import { collectUsedTextures } from './structureMat';
 
+/**
+ * The `uvScale` of the array: TEXCOORD_0 is a normalized uint16 whose step is 1/256 of a tile.
+ * Normalized, because a glTF loader reads no other uint16 as a UV.
+ */
+export const ARCHETYPE_UV_UNIT_SCALE = 65535 / 256;
+
 /** One layer of a texture array before the array has placed it. */
 export interface ArrayTile {
   /** Name of the surface it was baked from. */
@@ -222,6 +228,16 @@ const quadsByTile = (batch: StructureBakedBatch, texture: TextureAsset) => {
   return { uvs, byTile };
 };
 
+/** Each quad moved by whole tiles to count from zero; a tile repeats, so it shows the same. */
+const fromZero = (uvs: readonly number[]): number[] => {
+  const base = [0, 0];
+  return uvs.map((count, i) => {
+    const at = i % 8;
+    if (at < 2) base[at] = Math.floor(Math.min(count, uvs[i + 2]!, uvs[i + 4]!, uvs[i + 6]!));
+    return count - base[at % 2]!;
+  });
+};
+
 /** Some quads of a batch as a batch of their own. */
 const select = (
   batch: StructureBakedBatch,
@@ -347,13 +363,14 @@ const collectFaces = (product: StructureProduct) => {
       const tile = tiles.tileOf(texture, at, look);
       const faces = facesOf(materials, policy, foliage);
       faces.glows ||= look.glows;
+      const uvs = fromZero(part.uvs);
       // Relief may not leave its face, however many times the face repeats the tile.
-      if (tiles.tiles[tile]!.layer.reliefDepthM) appendRepeatBounds(faces.bounds, part.uvs);
+      if (tiles.tiles[tile]!.layer.reliefDepthM) appendRepeatBounds(faces.bounds, uvs);
       const base = faces.positions.length / 3;
       for (const index of part.indices) faces.indices.push(index + base);
       append(faces.positions, part.positions);
       append(faces.normals, part.normals);
-      append(faces.uvs, part.uvs);
+      append(faces.uvs, uvs);
       append(faces.uv1, part.uv1);
       append(faces.colors, part.colors);
       for (let i = 0; i < part.positions.length / 3; i += 1) faces.tiles.push(tile);
@@ -390,6 +407,14 @@ const materialOf = (name: string, faces: MaterialFaces): GltfMaterial => {
   };
 };
 
+/** Tile counts as the fractions of `ARCHETYPE_UV_UNIT_SCALE` that the writer quantizes. */
+const inUvUnits = (id: string, counts: readonly number[]): number[] =>
+  counts.map((count) => {
+    const unit = count / ARCHETYPE_UV_UNIT_SCALE;
+    if (unit > 1) throw new Error(`A face of structure "${id}" spans over 255 tiles`);
+    return unit;
+  });
+
 const writeGlb = async (
   { id, hooks }: Pick<StructureProduct, 'id' | 'hooks'>,
   materials: readonly MaterialFaces[],
@@ -421,7 +446,7 @@ const writeGlb = async (
         writer,
         normalizePositionsWithBounds(faces.positions, bounds),
         faces.normals,
-        faces.uvs,
+        inUvUnits(id, faces.uvs),
         undefined,
         material,
         faces.indices,
@@ -433,7 +458,7 @@ const writeGlb = async (
         undefined,
         faces.exposure.length ? faces.exposure : undefined,
         faces.light,
-        faces.bounds.length ? faces.bounds : undefined,
+        faces.bounds.length ? inUvUnits(id, faces.bounds) : undefined,
         faces.faceEdge.length ? faces.faceEdge : undefined,
         faces.faceSt.length ? faces.faceSt : undefined,
       );
