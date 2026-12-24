@@ -1,0 +1,18 @@
+ashfox 1
+// A plated silo with cobalt rings.
+structure fuel_silo {
+  import "std/structure/orbital/crust" as crust;
+  traits { tags = [prop, coastal_station]; }
+  size = (5b, 8b, 5b);
+  palette {
+    plate = crust.pearl_panel(type = double);
+    ring = crust.cobalt_beam;
+  }
+  box { from = (1b, 0b, 0b); to = (3b, 6b, 4b); block = plate; }
+  box { from = (0b, 0b, 1b); to = (4b, 6b, 3b); block = plate; }
+  box { from = (1b, 2b, 0b); to = (3b, 2b, 4b); block = ring; }
+  box { from = (0b, 2b, 1b); to = (4b, 2b, 3b); block = ring; }
+  box { from = (1b, 5b, 0b); to = (3b, 5b, 4b); block = ring; }
+  box { from = (0b, 5b, 1b); to = (4b, 5b, 3b); block = ring; }
+  box { from = (1b, 7b, 1b); to = (3b, 7b, 3b); block = ring; }
+}

@@ -156,6 +156,13 @@ const mountStructureContent = async (
   );
 };
 
+const appendFacts = (preview: HTMLElement, facts: DevViewerState['facts']): void => {
+  if (!facts) return;
+  const text = el('pre', undefined, { maxHeight: '100%', overflow: 'auto', color: '#d7dde7' });
+  text.textContent = JSON.stringify(facts, null, 2);
+  preview.appendChild(text);
+};
+
 const applyViewerState = async (
   ctx: ViewerContext,
   state: DevViewerState,
@@ -247,6 +254,7 @@ const applyViewerState = async (
   } else if (soundPreview) {
     ctx.dom.preview2d.appendChild(soundPreview.element);
   }
+  appendFacts(ctx.dom.preview2d, state.facts);
 };
 
 /** Creates a monotonic generation-guarded refresh runner shared by initial load and SSE updates. */

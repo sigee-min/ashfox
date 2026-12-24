@@ -58,6 +58,8 @@ export interface DevViewerState {
   readonly structure?: StructureObservationPayload;
   readonly vfx?: VfxObservationPayload;
   readonly png?: string;
+  /** What a published world holds, shown as text beside its picture. */
+  readonly facts?: object;
   readonly spriteFilter?: 'nearest' | 'linear';
   readonly sounds?: readonly DevSoundPreview[];
 }

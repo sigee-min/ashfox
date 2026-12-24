@@ -1,0 +1,14 @@
+ashfox 1
+// The darker drifts of the cove's flats.
+module drift {
+  export design drift_ink : surface_texture {
+    size = 128px; seed = 71; relief = 0.03;
+    ramp = [#602942, #9d4b43, #d9855a];
+    layers = [{ kernel = fbm; scale = 19; octaves = 3; amount = 0.7; }];
+    roughness = { base = 0.9; from_height = -0.1; };
+  }
+  export design drift_surface : surface {
+    tiles = [cove_drift]; texture = drift_ink; material = soil; variation = rot4;
+    flags = { natural = true; };
+  }
+}

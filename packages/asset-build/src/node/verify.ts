@@ -82,7 +82,7 @@ export const verifyBundle = (
   const ids = new Set<string>(),
     referenced: string[] = [];
   const assets = (c.assets as unknown[]).map((raw) =>
-    verifyCatalogAsset(directory, raw, fileByPath, ids, referenced, fileCache, expectedLayout),
+    verifyCatalogAsset(directory, raw, fileByPath, ids, referenced, fileCache),
   );
   if (
     !sameTextList(

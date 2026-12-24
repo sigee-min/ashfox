@@ -1,0 +1,27 @@
+ashfox 1
+// The loading crane of the yard: a gantry with a hanging tub and a work light.
+structure salt_loader {
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/orbital/crust" as crust;
+  traits { tags = [prop, coastal_station]; }
+  size = (9b, 9b, 5b);
+  palette {
+    beam = crust.cobalt_beam;
+    cable = shapes.block_iron_bars;
+    tub = solids.block_barrel;
+    salt = solids.block_white_concrete;
+    lamp = solids.block_sea_lantern;
+  }
+  box { from = (0b, 0b, 0b); to = (0b, 7b, 0b); block = beam; }
+  box { from = (0b, 0b, 4b); to = (0b, 7b, 4b); block = beam; }
+  box { from = (4b, 0b, 0b); to = (4b, 7b, 0b); block = beam; }
+  box { from = (4b, 0b, 4b); to = (4b, 7b, 4b); block = beam; }
+  box { from = (0b, 8b, 0b); to = (4b, 8b, 4b); block = beam; }
+  box { from = (5b, 8b, 2b); to = (8b, 8b, 2b); block = beam; }
+  box { from = (7b, 4b, 2b); to = (7b, 7b, 2b); block = cable; }
+  set { at = (7b, 3b, 2b); block = tub; }
+  set { at = (2b, 7b, 2b); block = lamp; }
+  box { from = (1b, 0b, 1b); to = (3b, 0b, 3b); block = salt; }
+  set { at = (2b, 1b, 2b); block = salt; }
+}

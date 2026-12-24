@@ -37,6 +37,7 @@ structure beacon_hall {
   box { from = (2b, 6b, 2b); to = (16b, 6b, 8b); block = beam; }
   box { from = (5b, 7b, 4b); to = (12b, 7b, 6b); block = beam; }
   box { from = (8b, 8b, 5b); to = (9b, 8b, 5b); block = liner; }
+  box { from = (0b, 0b, 10b); to = (18b, 0b, 10b); block = liner; }
   place Repeater { at = (2b,7b,2b); }
   place Repeater { at = (2b,7b,8b); }
   place Repeater { at = (15b,7b,2b); }

@@ -10,11 +10,7 @@ import type {
   ModelRigMeta,
   SpriteNineSlice,
 } from '@ashfox/engine-core/exports/nonWorld';
-import type {
-  WorldAmbienceWire,
-  compileAmbienceSoundAssets,
-  resolveWorldAmbience,
-} from '@ashfox/engine-core';
+import type { compileAmbienceSoundAssets, resolveWorldAmbience } from '@ashfox/engine-core';
 import type { Artifact, FileRecord } from '../../bundle/contract';
 interface RuntimeAssetBase {
   readonly id: string;
@@ -92,7 +88,6 @@ export type GameGlbStageTransform = (
 ) => GameGlbStageResult;
 
 export interface WorldAmbienceAdapter {
-  readonly readManifestAmbience: (manifest: unknown) => WorldAmbienceWire | undefined;
   readonly resolveWorldAmbience: typeof resolveWorldAmbience;
   readonly compileAmbienceSoundAssets: typeof compileAmbienceSoundAssets;
 }

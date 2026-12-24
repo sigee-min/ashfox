@@ -293,7 +293,7 @@ const collectFaces = (product: StructureProduct) => {
   const sampleFaces = structureFaceSampler(product);
   const sampleLight = prepareStructureLightBake(product);
   for (const batch of product.bakedMesh.batches) {
-    if (batch.role === 'interior' || batch.indices.length === 0) continue;
+    if (batch.indices.length === 0) continue;
     const texture = textures[batch.textureId];
     if (!texture) throw new Error(`Missing structure texture ${batch.textureId}`);
     const { policy, look } = lookOf(batch, texture);
@@ -419,7 +419,7 @@ const writeGlb = async (
   return finalizeGlbSync(await compressGltfWithMeshopt({ ...compiled, document }));
 };
 
-/** The exterior of a structure and the surface tiles it shows. */
+/** The blocks of a structure, those tagged for interiors too, and the surface tiles they show. */
 export const structureArchetype = (product: StructureProduct): StructureArchetype => {
   const { tiles, materials } = collectFaces(product);
   const { center, halfExtent } = computePositionsBounds(materials.map((faces) => faces.positions));

@@ -7,6 +7,8 @@ export { evaluateStructureQuality } from '../audit/structure/evaluate';
 export type { ModelCompileProduct } from '../compiler/directory/models';
 export type { CompiledObject, RegionalWorldSource } from '../compiler/directory/regionalWorld';
 export { openRegionalWorld, type RegionalWorld } from '../export/targets/gltf/world/regional/open';
+export { regionalFacts, type RegionalFacts } from '../export/regionalFacts';
+export { resolveRegionalViews } from '../export/regionalViews';
 export {
   layerMips,
   runRegionalJob,

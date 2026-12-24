@@ -1,0 +1,12 @@
+ashfox 1
+// Raked salt, waiting for a boat.
+structure salt_heap {
+  import "std/structure/block/solids" as solids;
+  traits { tags = [prop, coastal_station]; }
+  size = (5b, 3b, 5b);
+  palette { salt = solids.block_white_concrete; wet = solids.block_calcite; }
+  box { from = (1b, 0b, 0b); to = (3b, 0b, 4b); block = wet; }
+  box { from = (0b, 0b, 1b); to = (4b, 0b, 3b); block = wet; }
+  box { from = (1b, 1b, 1b); to = (3b, 1b, 3b); block = salt; }
+  set { at = (2b, 2b, 2b); block = salt; }
+}

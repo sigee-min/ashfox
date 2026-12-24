@@ -155,6 +155,7 @@ class ObservationWorld {
     const handle = await host.runtime.loadWorld(payload.manifestUrl, {
       quality: host.quality,
       enableAtmosphere: false,
+      transcoder: payload.transcoder,
     });
     try {
       return new ObservationWorld(payload.manifestUrl, host, handle);

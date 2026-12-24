@@ -294,7 +294,7 @@ const BROWSER_MODULE = `
   );
   const snapshot = sealObservation({ name: modelFile, source });
   const prepared = prepare(snapshot);
-  const devView = buildDevView(modelFile, snapshot);
+  const devView = await buildDevView(modelFile, snapshot, new AbortController().signal);
   assert.ok(
     devView.kind === 'model' &&
       devView.document &&

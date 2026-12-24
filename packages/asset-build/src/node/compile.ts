@@ -6,7 +6,12 @@ import type {
 } from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
 import { generateBundleRuntimeSdk, normalizeSdkTargets } from '../bundle/sdk';
-import type { CompiledBundle, FailureDiagnostic, Snapshot } from '../bundle/contract';
+import type {
+  CompiledBundle,
+  FailureDiagnostic,
+  Snapshot,
+  DiskCacheContext,
+} from '../bundle/contract';
 import type { WorldAmbienceAdapter } from '../packs/game/contract';
 import {
   assertNoLoopPackBindings,
@@ -20,7 +25,6 @@ import {
   pruneDiskCache,
   readCacheJson,
   writeCacheJson,
-  type DiskCacheContext,
   type NodeBuildOptions,
 } from './diskCache';
 import {

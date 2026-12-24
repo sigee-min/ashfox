@@ -117,3 +117,35 @@ export const verifyGeneration = async (directory: string): Promise<number> => {
   }
   return files;
 };
+
+/**
+ * A world directory holds `current.json` and exactly the files the index of its generation names.
+ * `files` are its paths from that directory; contents and digests are not read here.
+ */
+export const checkWorldFiles = (
+  files: readonly string[],
+  read: (path: string) => Uint8Array,
+): void => {
+  const textOf = (path: string): string => {
+    if (!files.includes(path)) refuse(`${path} is missing`);
+    return Buffer.from(read(path)).toString('utf8');
+  };
+  const { generation } = JSON.parse(textOf('current.json')) as { generation?: unknown };
+  if (typeof generation !== 'string') refuse('current.json names no generation');
+  const under = `generations/${generation}/`;
+  const [head, ...records] = textOf(under + REGIONAL_INDEX_FILE)
+    .trimEnd()
+    .split('\n');
+  const packs = records.flatMap((line) => {
+    const record = readRegionalLine(line);
+    return 'tile' in record ? [record.tile.pack] : [];
+  });
+  const refs = [...headerFiles(readRegionalHeader(head!)), ...packs];
+  const named = new Set([REGIONAL_INDEX_FILE, ...refs.map(({ path }) => path)]);
+  const expected = new Set(['current.json', ...[...named].map((path) => under + path)]);
+  const actual = new Set(files);
+  const missing = [...expected].find((path) => !actual.has(path));
+  if (missing) refuse(`${missing} is missing`);
+  const unlisted = files.find((path) => !expected.has(path));
+  if (unlisted) refuse(`${unlisted} is not listed by the index`);
+};

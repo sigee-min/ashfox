@@ -21,12 +21,14 @@ import {
 } from '@ashfox/engine-core/exports/nonWorld';
 import {
   compileDirectoryWorkspace,
+  type DirectoryProduct,
   exportStructureGlbParts,
   type WorldProduct,
 } from '@ashfox/engine-core/exports/world';
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type Artifact } from '../bundle/contract';
-import { deliverProductTarget, type CompiledProduct } from '../bundle/delivery/registry';
+import { deliverNonWorldTarget, prepareNonWorldDelivery } from '../bundle/delivery/nonWorld';
+import type { NonWorldCompiledProduct } from '../bundle/delivery/contract';
 import { digest, json } from '../shared/digest';
 import { loadBundledStdLibrary } from './stdlib';
 import { assertNotAborted } from './workerPool';
@@ -266,7 +268,7 @@ const compileWorldImportEntries = (
   resolved: WorldImportEntries,
   workspace: DirectoryWorkspace,
   settings?: AshfoxSettingsOverride,
-): readonly CompiledProduct[] => {
+): readonly DirectoryProduct[] => {
   if (resolved.entries.length === 0) return [];
   const configJson = buildWorldImportWorkspace(resolved, workspace);
   const compiled = compileDirectoryWorkspace(
@@ -473,15 +475,20 @@ const canonicalClips = (clips: readonly string[]): readonly string[] =>
 
 const deliverNpcSidecars = async (
   model: WorldModelBinding,
-  product: CompiledProduct,
+  product: NonWorldCompiledProduct,
   buildKey: string,
   requiredClips: readonly string[],
 ): Promise<readonly Artifact[]> => {
   const archetype = model.id;
-  const delivered = await deliverProductTarget({ name: archetype, format: 'glb' }, product, {
-    buildKey,
-    ...(requiredClips.length ? { requiredClips } : {}),
-  });
+  const audited = prepareNonWorldDelivery(product, archetype);
+  const delivered = await deliverNonWorldTarget(
+    audited,
+    { name: archetype, format: 'glb' },
+    {
+      buildKey,
+      ...(requiredClips.length ? { requiredClips } : {}),
+    },
+  );
   return worldModelFiles(model).map((kind) => {
     const file = delivered.files.find((f) => f.path === `${archetype}${NPC_FILE_SUFFIXES[kind]}`);
     if (!file) {

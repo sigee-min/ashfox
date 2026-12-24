@@ -21,7 +21,8 @@ export const normalizeSdkTargets = (targets: readonly SdkTarget[]): readonly Sdk
   return SDK_TARGETS.filter((target) => chosen.has(target));
 };
 
-const threeTranscoderFiles = (): readonly BundleSdkFile[] => {
+/** The Basis transcoder a Three.js page reads KTX2 textures with, where this build carries it. */
+export const threeTranscoderFiles = (): readonly BundleSdkFile[] => {
   if (typeof ASHFOX_LOAD_THREE_TRANSCODER !== 'function') return [];
   return ASHFOX_LOAD_THREE_TRANSCODER().map((file) => ({
     target: 'three' as const,

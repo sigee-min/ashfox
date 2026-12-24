@@ -1,60 +1,89 @@
 ashfox 1
 module colony {
   import "std/structure/orbital/crust" as ground;
-  import "./basin.ashfox" as climate;
-  export design dock_joint : stamp_kit {
-    style = tube;
-    slots = [
-      { name = deck; asset = joint_plate; repeat = cell; },
-      { name = end; asset = joint_plate; repeat = column; }
-    ];
+  import "./basin.ashfox" as rock;
+  import "./drift.ashfox" as drift;
+  import "./haze.ashfox" as light;
+  import "./surf.ashfox" as surf;
+  import "../../models/signal_post.ashfox" as signal_post;
+  import "../../models/air_tank.ashfox" as air_tank;
+  import "../../models/harbor_pilot.ashfox" as harbor_pilot;
+  import "../../models/harbor_medic.ashfox" as harbor_medic;
+  import "../../models/gull_drone.ashfox" as gull_drone;
+
+  // Rust flats with darker drifts and needles of salt, plated cliffs and a pale shore.
+  export surface flats {
+    patch = 5b;
+    layer rust { block = rock.basalt_surface; weight = 4; edge = 1; }
+    layer drift { block = drift.drift_surface; weight = 1; edge = 1; }
+    decoration { use = sprig; density = 0.012; }
   }
-  export design pier_span : bridge_profile {
-    kit = dock_joint; clearance = 2m; thickness = 0.6m; supports = [];
+  export surface seabed {
+    layer plate { block = ground.cobalt_surface; weight = 1; edge = 1; }
   }
-  export design skiff_crossings : bridge_rules {
-    automatic = [{ profile = pier_span; }];
+  export surface cliffs {
+    patch = 2b;
+    layer plate { block = ground.cobalt_surface; weight = 5; edge = 1; }
+    layer rust { block = rock.basalt_surface; weight = 2; edge = 1; }
   }
-  export design helm_glass : window_style {
-    grid = (3,1); frame = ion_plate; glass = source; lit_share = [0.9];
-    ground = [{tone = cyan; weight = 1;}]; upper = [{tone = cool; weight = 1;}];
+  export surface salt_shore {
+    patch = 2b;
+    layer salt { block = ground.pearl_surface; weight = 3; edge = 1; }
+    layer rust { block = rock.basalt_surface; weight = 2; edge = 1; }
   }
-  export design beacon_scale : settlement_scale {
-    hamlet = { branches = 1; infill = 0; gap = 4; fields = 0; fortified = false; };
-    village = { branches = 2; infill = 2; gap = 4; fields = 0; fortified = false; };
-    town = { branches = 4; infill = 6; gap = 3; fields = 0; fortified = false; };
-    walled_city = { branches = 6; infill = 8; gap = 2; fields = 0; fortified = false; };
-    metropolis = { branches = 8; infill = 12; gap = 1; fields = 0; fortified = false; };
+
+  export terrain cove {
+    base = 7m; relief = 1m; sea = 4m;
+    top = flats; rock = cliffs; rock_slope = 1.5; soil_depth = 2m;
+    shore = salt_shore; shore_width = 2b; bed = seabed;
+    landform bay { kind = basin; at = (0m, 84m); radius = 100m; delta = 10m; }
+    // A dredged channel by the quay: barges lie close to it.
+    landform dredge_west { kind = basin; at = (-20m, 27m); radius = 10m; delta = 3m; }
+    landform dredge_inner { kind = basin; at = (-12m, 27m); radius = 10m; delta = 3m; }
+    landform dredge_middle { kind = basin; at = (-4m, 27m); radius = 10m; delta = 3m; }
+    landform dredge_east { kind = basin; at = (20m, 27m); radius = 10m; delta = 3m; }
+    landform west_head { kind = ridge; at = (-58m, 30m); radius = 34m; delta = 8m; }
+    landform east_head { kind = ridge; at = (58m, 28m); radius = 32m; delta = 9m; }
+    landform north_ridge { kind = ridge; at = (0m, -96m); radius = 60m; delta = 9m; }
+    landform crag { kind = ridge; at = (64m, -56m); radius = 22m; delta = 22m; }
   }
-  export design pier_strip : road_profile {
-    lanes = [
-      {use = walk; width = 1m; surface = ground.pearl_surface;},
-      {use = drive; width = 4m; surface = ground.cobalt_surface;},
-      {use = walk; width = 1m; surface = ground.pearl_surface;}
-    ];
-    edge = { kind = curb; height = 0.12m; surface = ground.pearl_surface; };
-    wear = 0.08;
+
+  // Pale plates for the squares, dark plates for the roads.
+  export surface deck {
+    layer pearl { block = ground.pearl_surface; weight = 1; edge = 1; }
   }
-  export design nav_beacon : world_fixture { asset = signal_post; role = ion_marker; half = (0.4,0.4); solid = 1.2; }
-  export design tank_rack : world_fixture { asset = air_tank; role = refill_rack; half = (0.5,0.5); solid = 0.9; }
-  export design signal_ring : dressing_kit {
-    zone = plaza; items = [{asset = signal_post; at = center;}];
+  export surface track {
+    layer cobalt { block = ground.cobalt_surface; weight = 1; edge = 1; }
   }
-  export design gear_stop : dressing_kit {
-    zone = yard; items = [{asset = air_tank; at = side; alternatives = [back];}];
+
+  export structure hall = "../../structures/beacon_hall.ashfox";
+  export structure silo = "../../structures/fuel_silo.ashfox";
+  export structure beacon = "../../structures/beacon_tower.ashfox";
+
+  // The salt works: brine comes up from the cove, dries in the pans and leaves by boat.
+  export structure pump = "../../structures/brine_pump.ashfox";
+  export structure brine_pan = "../../structures/brine_pan.ashfox";
+  export structure salt_pan = "../../structures/salt_pan.ashfox";
+  export structure loader = "../../structures/salt_loader.ashfox";
+  export structure store = "../../structures/salt_store.ashfox";
+
+  export prop post = "../../models/signal_post.ashfox";
+  export prop lamp = "../../structures/yard_lamp.ashfox";
+  export prop heap = "../../structures/salt_heap.ashfox";
+  export prop tank = "../../models/air_tank.ashfox";
+  export prop boat = "../../structures/salt_barge.ashfox";
+  export prop sprig = "../../models/salt_sprig.ashfox";
+  export prop spindle = "../../structures/trees/salt_spindle.ashfox";
+
+  export design pilot : resident { model = harbor_pilot; trade = navigator; }
+  export design medic : resident { model = harbor_medic; trade = surgeon; }
+  export design raker : resident { model = harbor_pilot; trade = farmer; carry = dusk; }
+  export design gull : animal { model = gull_drone; habitat = shore; herd = 4; dwell = 6; speed = 3; flight_clearance = 4b; }
+
+  export look sky {
+    preset = light.HarborMist; sun_elevation = 38deg; sun_azimuth = 215deg;
   }
-  export design deck_pilot : resident { model = harbor_pilot; trade = navigator; route = commute; share = 0.5; }
-  export design deck_medic : resident { model = harbor_medic; trade = surgeon; route = commute; share = 0.5; }
-  export design skiff_cart : vehicle { model = dock_skiff; kind = skimmer; lane = drive; speed = 4; colors = [#d96b38,#48cdd4]; }
-  export design station_theme : settlement_theme {
-    tag = coastal_station; palette = modular_alloy; scale = beacon_scale; windows = helm_glass;
-    flock = gull_drone;
-    crossings = skiff_crossings;
-    road = pier_strip; plaza = concrete; grade = 0.18; slope = 0.22;
-    dressing = [signal_ring, gear_stop]; population = [deck_pilot, deck_medic]; vehicles = [skiff_cart];
-    features = { sidewalks = true; };
-    plaza_trees = { counts = (0,0); coverage = (0,0); };
-    alley_trees = { counts = (0,0); coverage = (0,0); };
-    yard_trees = { counts = (0,0); coverage = (0,0); };
+  export audio tide {
+    rule wash { preset = surf.SurfBed; near_water = 24m; }
   }
 }

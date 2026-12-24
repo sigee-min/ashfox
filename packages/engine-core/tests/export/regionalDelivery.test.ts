@@ -35,10 +35,19 @@ const hall = readFileSync(kiln, 'utf8').replace('"../module/', '"./');
 put('a/kiln.ashfox', hall.replace('floor ground {', cellar));
 put('a/quay/quay.ashfox', readFileSync(join(kiln, '../../module/quay/quay.ashfox'), 'utf8'));
 put('a/post.ashfox', 'ashfox 1 model post {}');
+put(
+  'a/beacon.ashfox',
+  `ashfox 1 structure beacon { import "std/structure/block/solids" as solids; size = (1b, 2b, 1b);
+  palette { lamp = solids.block_sea_lantern; post = solids.block_oak_planks; }
+  set { at = (0b, 0b, 0b); block = post; } set { at = (0b, 1b, 0b); block = lamp; } }`,
+);
 const KIT = `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
   export terrain coast { base = 7m; relief = 10m; sea = 4m; top = ground.GrassTopSurface;
     landform bay { kind = basin; at = (90m, 0m); radius = 100m; delta = 16m; } }
   export surface gravel { layer a { block = ground.GrassTopSurface; weight = 1; } }
+  export design ink : surface_texture { size = 16px; seed = 7; ramp = [#602942, #d9855a];
+    layers = [{ kernel = fbm; scale = 4; }]; roughness = { base = 0.9; }; }
+  export design grit : surface { tiles = [grit]; texture = ink; flags = { natural = true; }; }
   export structure hall = "./kiln.ashfox"; export prop post = "./post.ashfox"; }`;
 const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 1m;
   terrain ground { preset = k.coast; size = (192m, 192m); }
@@ -61,6 +70,9 @@ const post = cells as unknown as ReturnType<typeof solveStructure>;
 const scope = createRecordScope(files.keys(), access.read);
 const skin = { records: scope.records, bridge: 'oak_planks', foliage: 'leaves', lamp: 'glowstone' };
 const built = delivery.structureArchetype(compiled('a/kiln.ashfox'));
+// Every block is drawn, also one tagged for interiors such as the lantern on this post.
+const { bounds: lit } = delivery.structureArchetype(compiled('a/beacon.ashfox'));
+assert.equal(lit.max[1] - lit.min[1], 2);
 const unread = encodeGlbContainer({}, new Uint8Array(0)).subarray(1);
 /** Publication does not read texture bytes, so none are encoded. */
 const encode = async ({ layers }: delivery.RegionalImage) => layers[0]!.slice(0, 8);
@@ -425,6 +437,8 @@ const run = async (): Promise<void> => {
   await residency(vectors.residency);
   await residency(vectors.residency, '0/0/0');
   const pack = load('a/kit.ashfox', KIT).pack!;
+  // One module may hold records beside forwarded exports.
+  assert.equal(createRecordScope(['a/kit.ashfox'], () => KIT).records.all('surface').length, 1);
   const { draft } = wi.parseWorldIntent(WORLD, 'a/world.ashfox');
   const { intent } = wi.resolveWorldIntent(draft!, [pack.module]);
   const input = { intent: intent!, packs: [pack, load(ground).pack!], objectOf: () => post };
