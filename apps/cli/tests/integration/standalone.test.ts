@@ -106,6 +106,14 @@ withTempDir('ashfox-standalone-', async (temp) => {
   ]);
   assert.equal(readObservationFileSnapshot(pkgOkEntry).hash, expectedNarrowed.hash);
 
+  // A std pack module that a one-file world imports may export structure files.
+  const loneDir = path.join(temp, 'lone');
+  writeFiles(loneDir, {
+    'assets/worlds/lone.ashfox':
+      'ashfox 1 world lone { import "std/world/prop/countryside" as plants; }',
+  });
+  readObservationFileSnapshot(path.join(loneDir, 'assets/worlds/lone.ashfox'));
+
   // 2. Real CLI build with layered settings precedence: workspace < env < --set + warm cache parity.
   const cfgDir = path.join(temp, 'cfg');
   const showcase = (rel: string) =>

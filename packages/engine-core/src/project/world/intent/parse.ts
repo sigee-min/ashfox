@@ -5,6 +5,7 @@
  */
 import { SHORT_TO_DESIGN_UNIT, suggestClosest } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
+import { ASHFOX_GRAMMAR } from '../../program/syntax/blockAst';
 import { lexProgramSource, type ProgramToken } from '../../program/syntax/lex';
 import type { SourceSpan } from '../../source/contract';
 import { formatAllowedUnits, formatUnitSuffix } from './packSchema';
@@ -490,7 +491,11 @@ const parseHeader = (cursor: Cursor) => {
       consume(cursor);
       return true;
     }
-    const msg = `Expected "${expected}" in the world header, but found ${describe(token)}.`;
+    // The language and its version are refused with the message every source header has.
+    const msg =
+      expected === 'world'
+        ? `Expected "world" in the world header, but found ${describe(token)}.`
+        : `Expected "${ASHFOX_GRAMMAR}".`;
     cursor.fail(code, msg, token.span, 'Start with: ashfox 1 world delta {');
     return false;
   };
