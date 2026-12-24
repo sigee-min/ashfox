@@ -21,7 +21,7 @@
           { "name": "cot_couch", "path": "cot_couch.ashfox" },
           { "name": "gull_drone", "path": "gull_drone.ashfox" }
         ],
-        "modules": [],
+        "modules": [{ "subpath": "./salt_sprig", "path": "salt_sprig.ashfox" }],
         "dependencies": [{ "name": "hull" }]
       }
     },
@@ -32,7 +32,19 @@
         "format": "ashfox-package",
         "version": 1,
         "entries": [{ "name": "beacon_hall", "path": "beacon_hall.ashfox" }],
-        "modules": [{ "subpath": "./salt_spindle", "path": "trees/salt_spindle.ashfox" }],
+        "modules": [
+          { "subpath": "./salt_spindle", "path": "trees/salt_spindle.ashfox" },
+          { "subpath": "./beacon_tower", "path": "beacon_tower.ashfox" },
+          { "subpath": "./brine_pan", "path": "brine_pan.ashfox" },
+          { "subpath": "./brine_pump", "path": "brine_pump.ashfox" },
+          { "subpath": "./fuel_silo", "path": "fuel_silo.ashfox" },
+          { "subpath": "./salt_barge", "path": "salt_barge.ashfox" },
+          { "subpath": "./salt_heap", "path": "salt_heap.ashfox" },
+          { "subpath": "./salt_loader", "path": "salt_loader.ashfox" },
+          { "subpath": "./salt_pan", "path": "salt_pan.ashfox" },
+          { "subpath": "./salt_store", "path": "salt_store.ashfox" },
+          { "subpath": "./yard_lamp", "path": "yard_lamp.ashfox" }
+        ],
         "dependencies": []
       }
     },
@@ -71,6 +83,7 @@
         "modules": [
           { "subpath": "./basin", "path": "basin.ashfox" },
           { "subpath": "./colony", "path": "colony.ashfox" },
+          { "subpath": "./drift", "path": "drift.ashfox" },
           { "subpath": "./haze", "path": "haze.ashfox" },
           { "subpath": "./orbitals", "path": "orbitals.ashfox" },
           { "subpath": "./surf", "path": "surf.ashfox" }

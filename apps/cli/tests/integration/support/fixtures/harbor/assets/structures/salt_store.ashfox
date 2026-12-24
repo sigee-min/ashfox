@@ -1,0 +1,29 @@
+ashfox 1
+// An open store: sacks of salt under a plated roof.
+structure salt_store {
+  import "std/structure/block/solids" as solids;
+  import "std/structure/orbital/crust" as crust;
+  traits { tags = [prop, coastal_station]; }
+  size = (13b, 6b, 7b);
+  palette {
+    beam = crust.cobalt_beam;
+    roof = crust.pearl_panel(type = double);
+    eave = crust.pearl_panel(type = bottom);
+    sack = solids.block_white_wool;
+    tub = solids.block_barrel;
+    lamp = solids.block_sea_lantern;
+  }
+  box { from = (0b, 0b, 0b); to = (12b, 3b, 0b); block = beam; }
+  box { from = (0b, 0b, 6b); to = (0b, 3b, 6b); block = beam; }
+  box { from = (6b, 0b, 6b); to = (6b, 3b, 6b); block = beam; }
+  box { from = (12b, 0b, 6b); to = (12b, 3b, 6b); block = beam; }
+  box { from = (0b, 4b, 0b); to = (12b, 4b, 6b); block = roof; }
+  box { from = (1b, 5b, 1b); to = (11b, 5b, 5b); block = eave; }
+  box { from = (1b, 0b, 1b); to = (4b, 0b, 3b); block = sack; }
+  box { from = (1b, 1b, 1b); to = (3b, 1b, 2b); block = sack; }
+  box { from = (8b, 0b, 1b); to = (11b, 0b, 2b); block = sack; }
+  box { from = (9b, 1b, 1b); to = (10b, 1b, 1b); block = sack; }
+  set { at = (6b, 0b, 1b); block = tub; }
+  set { at = (11b, 0b, 4b); block = tub; }
+  set { at = (6b, 3b, 3b); block = lamp; }
+}
