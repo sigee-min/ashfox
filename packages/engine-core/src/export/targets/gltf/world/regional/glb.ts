@@ -1,6 +1,7 @@
 /**
  * The GLB of one tile: at most one ground primitive and one water primitive, on positions
- * exact on the half-block grid. It names the arrays of the header and holds no image.
+ * exact on the grid of half columns across and half blocks in height. It names the arrays of the
+ * header and holds no image.
  */
 import { GltfBinaryWriter } from '../../mesh/binary';
 import { finalizeGlbSync } from '../../mesh/glb';
@@ -25,10 +26,12 @@ interface TileGlb {
 
 export const tileGlb = (name: string, mesh: TileMesh, context: RegionalContext): TileGlb => {
   const { cell, blockMeters, originX, originZ } = mesh.spec;
-  const extent = (STEPS * blockMeters) / 2;
+  // One step of a position is half a column across and half a block up: int16 then holds a tile of
+  // any level, and a finest tile counts half blocks all three ways.
+  const up = (STEPS * blockMeters) / 2;
   const bounds = {
     center: [0, 0, 0] as [number, number, number],
-    halfExtent: [extent, extent, extent] as [number, number, number],
+    halfExtent: [up * cell, up, up * cell] as [number, number, number],
   };
   const writer = new GltfBinaryWriter({ deferVertexCache: true });
   const materials = [...context.materials];

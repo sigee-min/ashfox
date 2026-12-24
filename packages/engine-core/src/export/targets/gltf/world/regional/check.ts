@@ -7,6 +7,8 @@ import { MeshoptDecoder } from 'meshoptimizer';
 import { parseGlbContainer } from '../../mesh/glb';
 
 interface Glb {
+  /** The one node, whose scale says how long one step of a position is. */
+  readonly nodes: readonly { readonly scale: readonly [number, number, number] }[];
   readonly accessors: readonly {
     readonly bufferView: number;
     readonly byteOffset?: number;
@@ -133,8 +135,10 @@ const facesOf = (gltf: Glb, bin: Uint8Array, side: number, cell: number): Faces 
   const level: [number, boolean][][] = Array.from({ length: side * side }, () => []);
   const walls = new Map<number, [Span[], Span[]]>();
   let floor = Infinity;
-  // Positions count half blocks from the middle of the tile.
-  const columnOf = (value: number) => (value + side * cell) / (2 * cell);
+  // Positions count from the middle of the tile, heights in half blocks and across in what the
+  // scale of the node makes of one step.
+  const [across, up] = gltf.nodes[0]!.scale;
+  const columnOf = (value: number) => (value * (across / up) + side * cell) / (2 * cell);
   for (let face = 0; face < indices.length; face += 6) {
     const quad = quadOf(positions, normals, indices.subarray(face, face + 6));
     if (typeof quad === 'string') return quad;
