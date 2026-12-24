@@ -679,7 +679,7 @@ class RegionalWorld {
     const { atmosphere } = this;
     if (atmosphere?.isActive()) {
       if (still && camera) atmosphere.updateStill(camera);
-      else atmosphere.update(camera, dt);
+      else if (atmosphere.update(camera, dt)) this.syncWaterAtmo();
     } else {
       atmosphere?.syncWetness();
       this.lighting.update(camera, still ? 0 : dt);

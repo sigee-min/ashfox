@@ -1444,7 +1444,7 @@ function createWorldHandle(
     if (!still) wetness.update(dt);
     if (atmosphere?.isActive()) {
       if (still && camera) atmosphere.updateStill(camera);
-      else atmosphere.update(camera, dt);
+      else if (atmosphere.update(camera, dt)) syncWaterAtmo();
     } else {
       atmosphere?.syncWetness();
       lighting.update(camera, still ? 0 : dt);

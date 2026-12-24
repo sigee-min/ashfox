@@ -199,7 +199,8 @@ export interface AshfoxWorldAtmosphere {
   releaseRoot(root: THREE.Object3D): void;
   detach(): void;
   setEnabled(next: boolean): boolean;
-  update(camera?: THREE.Camera, delta?: number): void;
+  /** True when a stage set earlier took effect in this update. */
+  update(camera?: THREE.Camera, delta?: number): boolean;
   /** Position lighting for an independent still rather than a temporally smoothed frame. */
   updateStill(camera: THREE.Camera): void;
   setStage(

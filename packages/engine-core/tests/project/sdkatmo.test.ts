@@ -237,6 +237,35 @@ const run = async (): Promise<void> => {
           atmo.dispose();
         }
 
+        // A moving day takes effect whole once its sky table's row has arrived; a still takes it at once.
+        {
+          const make = () => {
+            const scene = new THREE.Scene(), root = new THREE.Group(), cam = new THREE.PerspectiveCamera();
+            root.userData.worldMeta = { size: 64, worldState: { defaultStage: 'noon', timeStages: [NOON, NIGHT] }, atmosphere };
+            scene.add(root);
+            const atmo = createAshfoxWorldAtmosphere(scene, renderer);
+            atmo.attach(root, cam); atmo.setEnabled(true);
+            const sky = (scene.getObjectByName('ashfoxWorldSky') as any).material.uniforms;
+            const state = () => JSON.stringify([sky.uSunDir.value, atmo.getSunColor(), atmo.getWaterEnv().aerial!.uAerialHorizonBase.value]);
+            return { atmo, cam, state };
+          };
+          const world = make(), still = make(), before = world.state();
+          const moved = { ...NOON, sunElevationDeg: 8 };
+          gl.getError();
+          world.atmo.setStage(moved); still.atmo.setStage(moved);
+          eq(world.state(), before, 'sun, sky and fog hold while the row is under way');
+          gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+          eq(gl.getError(), gl.NO_ERROR, 'the host reads pixels meanwhile');
+          still.atmo.updateStill(still.cam);
+          let took = false;
+          for (let i = 0; i < 500 && !took; i += 1) { await new Promise((r) => setTimeout(r, 4)); took = world.atmo.update(world.cam, 0); }
+          ok(took && still.state() !== before, 'the moved sky took effect');
+          eq(world.state(), still.state(), 'the same sky with and without frames');
+          world.atmo.setStage(NIGHT);
+          ok(world.state() !== still.state(), 'another stage reads at once');
+          world.atmo.dispose(); still.atmo.dispose();
+        }
+
         // 2f. Canopy visibility is captured once per interval and restored on disable, release, detach, or dispose.
         {
           const mk = (visible = true) => {
