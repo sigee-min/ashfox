@@ -752,6 +752,20 @@ export const regionalGenerationFiles = (
   return [index, ...regionalHeaderFiles(header), ...packs].flatMap(regionalPartPaths);
 };
 
+/**
+ * The top tick of the authored world, from the finest tiles of its bounds: the roots reach past
+ * the bounds, and their reductions are too coarse to keep a roof.
+ */
+export const regionalTopTick = ({ header, tiles }: RegionalIndex): number => {
+  const { bounds, floorTick } = header;
+  let top = floorTick + 1;
+  for (const { level, x, z, maxTick } of tiles.values()) {
+    const inside = x >= bounds.minTx && x < bounds.maxTx && z >= bounds.minTz && z < bounds.maxTz;
+    if (level === 0 && inside) top = Math.max(top, maxTick);
+  }
+  return top;
+};
+
 /** Blocks from `eye` to the square of a tile, along the longer axis. */
 const gap = (
   tileBlocks: number,

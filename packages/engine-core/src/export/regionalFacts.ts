@@ -6,7 +6,7 @@ import {
   REGIONAL_INDEX_FILE,
   joinRegionalFile,
   readRegionalIndex,
-  regionalTileKey,
+  regionalTopTick,
   type RegionalPlacement,
   type RegionalPointer,
 } from '../../../library/sdk/spec/regionalIndex';
@@ -74,11 +74,8 @@ export const regionalFacts = (read: (path: string) => Uint8Array): RegionalFacts
   }
   const side = header.tileBlocks * header.blockMeters;
   const half = 0.5 * header.blockMeters;
-  const { bounds, floorTick, rootLevel, roots } = header;
-  const top = Math.max(
-    floorTick + 1,
-    ...roots.map(([x, z]) => tiles.get(regionalTileKey(rootLevel, x, z))!.maxTick),
-  );
+  const { bounds, floorTick } = header;
+  const top = regionalTopTick({ header, tiles });
   return {
     generation,
     extent: {
