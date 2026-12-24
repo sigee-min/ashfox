@@ -4,7 +4,9 @@
 //! (`StandardMaterial`) dependencies. Never mutates shared host materials, cameras,
 //! or lights outside an explicitly marked Ashfox instance.
 
-use crate::atmosphere::build_sky_cubemap_images;
+use std::cell::LazyCell;
+
+use crate::atmosphere::{SkyTable, build_sky_cubemap_images};
 use crate::glass_material::{
     AshfoxGlassExtension, AshfoxGlassMaterial, AshfoxGlassParams, GLASS_EXT_SHADER_HANDLE,
     build_glass_extension_shader,
@@ -761,18 +763,19 @@ impl AshfoxMaterialCache {
         &mut self,
         key: &AssetKey,
         plan: &AshfoxLookPlan,
+        sky: &LazyCell<SkyTable, impl FnOnce() -> SkyTable>,
         images: &mut Assets<Image>,
     ) -> (Handle<Image>, Handle<Image>) {
         if let Some((diff, spec, rev)) = self.sky_cubemaps.get_mut(key) {
             if *rev != plan.revision {
-                let (d_img, s_img) = build_sky_cubemap_images(&plan.sky, 64, 16);
+                let (d_img, s_img) = build_sky_cubemap_images(sky, 64, 16);
                 let _ = images.insert(diff.id(), d_img);
                 let _ = images.insert(spec.id(), s_img);
                 *rev = plan.revision;
             }
             return (diff.clone(), spec.clone());
         }
-        let (d_img, s_img) = build_sky_cubemap_images(&plan.sky, 64, 16);
+        let (d_img, s_img) = build_sky_cubemap_images(sky, 64, 16);
         let diff = images.add(d_img);
         let spec = images.add(s_img);
         self.sky_cubemaps
@@ -1023,6 +1026,8 @@ fn sync_look_cameras(
         let plan_unchanged =
             last_binding.is_some_and(|b| b.key == binding.key && b.revision == binding.revision);
         let mut cmd = commands.entity(entity);
+        // Integrated only when this binding needs it, and once for the pass and the cubemaps.
+        let sky = LazyCell::new(|| SkyTable::new(&plan.sky));
         if !plan_unchanged {
             if let Some(mut cam) = cam_opt {
                 cam.clear_color = ClearColorConfig::Custom(Color::BLACK);
@@ -1074,6 +1079,7 @@ fn sync_look_cameras(
                     s.cloud_contrast,
                 ),
                 sky_extra: Vec4::new(s.cloud_altitude, 1.0, s.daylight, 0.0),
+                sky_table: sky.texels().map(Vec4::from_array),
                 grade_params: Vec4::new(
                     plan.grade.saturation,
                     plan.grade.shadow_fade,
@@ -1116,7 +1122,7 @@ fn sync_look_cameras(
         match plan.environment.source {
             EnvironmentEnergySource::AtmosphereIbl { .. } => {
                 let (diffuse_map, specular_map) =
-                    cache.ensure_sky_cubemaps(&marker.key, plan, &mut images);
+                    cache.ensure_sky_cubemaps(&marker.key, plan, &sky, &mut images);
                 // Cancel Bevy's `view.exposure` multiply so cubemap radiance lands 1:1 with Three.js.
                 let inv_exp = if plan.exposure.linear_scale > 1e-6 {
                     1.0 / plan.exposure.linear_scale

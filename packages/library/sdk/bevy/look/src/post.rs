@@ -2,6 +2,7 @@
 //! applies the shared 40 m clear-air height-dependent aerial fog followed by `agx.wgsl`.
 
 use crate::AERIAL_CLEAR_AIR_M;
+use crate::atmosphere::SKY_TABLE_TEXELS;
 use bevy::app::App;
 use bevy::asset::{Assets, Handle};
 use bevy::core_pipeline::FullscreenShader;
@@ -76,6 +77,8 @@ pub struct AshfoxAerialAgxSettings {
     pub sky_extra: Vec4,
     /// `x` = saturation (`1.0` neutral), `y` = shadow fade (`0.0` neutral), `z` = highlight fade (`0.0` neutral), `w` = contrast (`1.0` neutral).
     pub grade_params: Vec4,
+    /// The sky table of [`SkyTable`](crate::SkyTable): three terms by elevation, then the sun disc.
+    pub sky_table: [Vec4; SKY_TABLE_TEXELS],
 }
 
 impl Default for AshfoxAerialAgxSettings {
@@ -92,6 +95,7 @@ impl Default for AshfoxAerialAgxSettings {
             sky_ground: Vec4::ZERO,
             sky_extra: Vec4::ZERO,
             grade_params: Vec4::new(1.0, 0.0, 0.0, 1.0),
+            sky_table: [Vec4::ZERO; SKY_TABLE_TEXELS],
         }
     }
 }

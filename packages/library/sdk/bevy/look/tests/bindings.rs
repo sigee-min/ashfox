@@ -48,6 +48,16 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
         (n.bloom.intensity + n.bloom.low_frequency_boost - 0.5616).abs() < 1e-4
             && n.bloom.low_frequency_boost_curvature == 0.0
     );
+    // The sky at 384 view and 48 sun samples, which the table and the direct integral both reach.
+    let (dir, fine) = ([0.0, 0.08, -1.0], [0.59854, 1.03413, 1.57544]);
+    let both = [
+        SkyTable::new(&n.sky).scatter(dir),
+        eval_physical_sky(dir, &n.sky),
+    ];
+    assert!(
+        (0..6).all(|i| (both[i / 3][i % 3] / fine[i % 3] - 1.0).abs() < 0.005),
+        "{both:?}"
+    );
     let (dn, gp) = (
         GradePlan::default(),
         pr("w", sub(GR).as_bytes(), Some(Noon)).unwrap().grade,
@@ -256,6 +266,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         assert!(fog.fog_color.to_array() == [r, g, b, 1.0] && w.get::<DistanceFog>(cam).is_none());
         assert!((fog.fog_params.x - pf.density).abs() < 1e-6);
         assert!((fog.view_params.y - AERIAL_CLEAR_AIR_M).abs() < 1e-6);
+        assert!(fog.sky_table[0].x > 0.0 && fog.sky_table[192].w > 0.0);
         let (ld, tr) = (w.get::<Dir>(sun).unwrap(), w.get::<Transform>(sun).unwrap());
         assert!((ld.illuminance - pl.illuminance_lux).abs() < 1e-3);
         assert!((tr.forward().as_vec3() - pl.light_forward.as_vec3()).length() < 1e-4);

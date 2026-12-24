@@ -45,7 +45,7 @@ pub use art_direction::{
     validate_art_direction_contract,
 };
 pub use atmosphere::{
-    ASHFOX_ATMOSPHERE_WGSL, SkyParams, eval_physical_sky, eval_sky_sphere, eval_sun_disc,
+    ASHFOX_ATMOSPHERE_WGSL, SkyParams, SkyTable, eval_physical_sky, eval_sky_sphere, eval_sun_disc,
     sun_od_trans_at,
 };
 #[cfg(feature = "render")]
