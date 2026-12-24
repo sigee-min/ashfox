@@ -10,54 +10,57 @@ const {
 } = require('../workspaces.js');
 const { inspectGlbMeta } = require('./inspect');
 const { galleryDomain } = require('../domains');
+const {
+  REGIONAL_INDEX_FILE,
+  readRegionalIndex,
+} = require('../../../packages/library/sdk/spec/regionalIndex.ts');
+const POINTER = 'current.json';
 const catalogFileStem = (id) => id.replaceAll('_', '-');
 
-// The CLI verifies the complete world inventory before publishing its export mirror.
+/**
+ * The files of a published world as they stand: `current.json` and the generation it names, which
+ * the build verified before it named it.
+ */
 const collectWorldPackage = ({ directory, files }, outputRelDir) => {
-  const manifestRel = files.find((file) => file.endsWith('.world.json'));
-  if (!manifestRel) throw new Error(`Missing world manifest in ${directory}`);
-  const manifestBytes = fs.readFileSync(path.join(directory, manifestRel));
-  const manifest = JSON.parse(manifestBytes.toString('utf8'));
-  const extraFiles = [];
-  const interiorFiles = [];
-  const structureInteriors = {};
-  const lodSet = new Set();
+  const read = (file) => fs.readFileSync(path.join(directory, file));
+  const pointer = read(POINTER);
+  const under = `generations/${JSON.parse(pointer.toString('utf8')).generation}/`;
+  const index = readRegionalIndex(read(under + REGIONAL_INDEX_FILE).toString('utf8'));
+  const { bounds, tileBlocks, blockMeters } = index.header;
+  let byteLength = pointer.byteLength;
   let triangles = 0;
   let vertices = 0;
-  let byteLength = manifestBytes.byteLength;
-  for (const file of files) {
-    if (file === manifestRel) continue;
-    const bytes = fs.readFileSync(path.join(directory, file));
-    const outPath = path.posix.join(outputRelDir, file);
-    if (file.startsWith('interiors/') && file.endsWith('.glb')) {
-      const id = path.posix.basename(file, '.glb');
-      interiorFiles.push({ outPath, bytes });
-      structureInteriors[id] = { outPath, bytes };
-      continue;
-    }
-    extraFiles.push({ outPath, bytes });
-    byteLength += bytes.byteLength;
-    if (!file.endsWith('.glb')) continue;
-    const meta = inspectGlbMeta(bytes);
+  const count = (glb) => {
+    const meta = inspectGlbMeta(glb);
     triangles += meta.triangles;
     vertices += meta.vertices;
-    for (const lod of meta.lods) lodSet.add(lod);
+  };
+  const extraFiles = files
+    .filter((file) => file !== POINTER)
+    .map((file) => {
+      const bytes = read(file);
+      byteLength += bytes.byteLength;
+      if (file.endsWith('.glb')) count(bytes);
+      return { outPath: path.posix.join(outputRelDir, file), bytes };
+    });
+  // The ground of the finest tiles is drawn from sections of their packs.
+  for (const { level, pack, sections } of index.tiles.values()) {
+    if (level !== 0) continue;
+    const { offset, length } = sections.mesh;
+    count(read(under + pack.path).subarray(offset, offset + length));
   }
-  const lods = ['LOD0', 'LOD1', 'LOD2'].filter((tier) => lodSet.has(tier));
+  const across = Math.max(bounds.maxTx - bounds.minTx, bounds.maxTz - bounds.minTz);
   return {
-    outputFile: path.posix.join(outputRelDir, manifestRel),
-    bytes: manifestBytes,
+    outputFile: path.posix.join(outputRelDir, POINTER),
+    bytes: pointer,
     extraFiles,
-    ...(interiorFiles.length > 0 ? { interiorFiles, structureInteriors } : {}),
     worldMeta: {
       triangles,
       vertices,
-      lods,
+      lods: [],
       clips: [],
-      chunks: (manifest.chunks || []).length,
-      worldSize: manifest.size,
+      worldSize: across * tileBlocks * blockMeters,
       byteLength,
-      ...(manifest.edge ? { edge: manifest.edge } : {}),
     },
   };
 };

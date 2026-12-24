@@ -7,7 +7,10 @@ import {
 } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
 import { loadGlbFromCache } from '../../../packages/render-core/src/glbCache.ts';
 import { poseAssetForThumbnail } from '../../../packages/render-core/src/viewer/playback.ts';
-import { runWithSharedRenderer } from '../../../packages/render-core/src/viewer/viewportHost.ts';
+import {
+  createViewportHost,
+  runWithSharedRenderer,
+} from '../../../packages/render-core/src/viewer/viewportHost.ts';
 import {
   configureStudioRenderer,
   createStudioEnvironment,
@@ -65,34 +68,28 @@ const captureInto2d = (captureCanvas, ctx2d, glCanvas, fillBg) => {
 const renderWorldThumb = async (captureCanvas, ctx2d, spec, asDataUrl) => {
   const worldScene = new THREE.Scene();
   const frustumCam = new THREE.PerspectiveCamera(46, THUMB_WIDTH / THUMB_HEIGHT, 0.25, 4000);
-  // Acquire manifest/chunks outside the shared renderer borrow lock so frames stay responsive.
+  // A world loads against the shared renderer, which a host that never draws keeps alive. The load
+  // stays outside the borrow lock so frames stay responsive.
+  const keeper = createViewportHost(document.createElement('div'), { canDraw: () => false });
   let prepared = null;
   try {
     const { runtime, world } = await loadWorldRuntime({
       scene: worldScene,
+      renderer: keeper.renderer,
       camera: frustumCam,
       src: spec.src,
-      structures: spec.structures,
     });
     prepared = { runtime, world };
-    await Promise.all(world.manifest.chunks.map((c) => world.loadChunk(c.cx, c.cz)));
+    const spawn = world.root.userData.worldMeta.cameraSpawn;
     const frustum = computeWorldFrustumPlanes(world.root);
-    const spawn = world.manifest.cameraSpawn;
-    frustumCam.fov = spawn?.fovDeg ?? 46;
     frustumCam.near = frustum.near;
     frustumCam.far = frustum.far;
-    if (spawn) {
-      frustumCam.position.set(...spawn.position);
-      frustumCam.lookAt(...spawn.target);
-      frustumCam.updateMatrixWorld(true);
-      frustumCam.updateProjectionMatrix();
-    } else {
-      framePerspectiveOptically(
-        frustumCam,
-        computeRenderedSceneBounds(world.root, { excludeHorizon: true }),
-        { azimuth: 0.66, elevation: 0.34, padding: 1.14 },
-      );
-    }
+    frustumCam.position.set(...spawn.position);
+    frustumCam.lookAt(...spawn.target);
+    frustumCam.updateMatrixWorld(true);
+    frustumCam.updateProjectionMatrix();
+    const { failed, lastError } = await world.streamAround(frustumCam);
+    if (failed) throw new Error(`World ${spec.src} did not load: ${lastError}`);
     await runWithSharedRenderer((renderer) => {
       try {
         configureStudioRenderer(renderer);
@@ -113,6 +110,7 @@ const renderWorldThumb = async (captureCanvas, ctx2d, spec, asDataUrl) => {
     return await snapCanvasOutput(captureCanvas, asDataUrl);
   } finally {
     prepared?.runtime.dispose();
+    keeper.dispose();
   }
 };
 

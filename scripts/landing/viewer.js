@@ -12,8 +12,6 @@ import {
   previewAssetLabel as defaultPreviewAssetLabel,
 } from '../../apps/site/src/messages/en.json';
 import {
-  assertValidChunkSpec,
-  assertValidWorldHandle,
   createStudioStage,
   disposeWorldSessions,
   getWorldAcquisitionStats,
@@ -31,7 +29,7 @@ const nextFrame = () =>
     : Promise.resolve();
 
 const isWorldManifestUrl = (url) =>
-  typeof url === 'string' && url.split('?')[0].endsWith('.world.json');
+  typeof url === 'string' && url.split('?')[0].endsWith('/current.json');
 
 const siteCopy = (() => {
   try {
@@ -78,7 +76,7 @@ const createStudioController = (host, initialOptions = {}) => {
   let stateEmitSeq = 0;
   let activeWorld = null;
   let lastStreamPos = null;
-  let loadedChunkCount = 0;
+  let shownTileCount = 0;
   let lodChanged = false;
   let stage = null;
   let parkedWorldSpec = null;
@@ -128,9 +126,9 @@ const createStudioController = (host, initialOptions = {}) => {
         lastStreamPos = (lastStreamPos ?? new THREE.Vector3()).copy(cam.position);
         void streamingWorld.streamAround(cam).then(() => {
           if (streamingWorld !== activeWorld || viewer.disposed) return;
-          const next = streamingWorld.getLoadedChunks().length;
-          if (next === loadedChunkCount) return;
-          loadedChunkCount = next;
+          const next = streamingWorld.shownTiles().length;
+          if (next === shownTileCount) return;
+          shownTileCount = next;
           lod.attachModel(
             streamingWorld.root,
             computeAssetBounds(streamingWorld.root, 'world'),
@@ -232,7 +230,7 @@ const createStudioController = (host, initialOptions = {}) => {
   const resetHostState = () => {
     viewer.clearContent();
     activeWorld = lastStreamPos = null;
-    loadedChunkCount = 0;
+    shownTileCount = 0;
     lod.reset();
     attachSection(null);
     viewer.viewport.setLocalClipping(false);
@@ -286,9 +284,7 @@ const createStudioController = (host, initialOptions = {}) => {
               camera: viewer.camera,
               src,
               signal,
-              structures: opts.structures,
             });
-            assertValidWorldHandle(world, src);
             return {
               runtime,
               world,
@@ -307,23 +303,6 @@ const createStudioController = (host, initialOptions = {}) => {
       };
       if (!isCurrent()) return (releaseUncommitted(), null);
       const isDiorama = Boolean(loaded.world && domain !== 'world');
-      if (isDiorama) {
-        const chunks = loaded.world.manifest?.chunks;
-        if (!Array.isArray(chunks)) throw new Error(`World ${src} is missing manifest.chunks`);
-        for (const c of chunks) assertValidChunkSpec(c, src);
-        if (loaded.world.horizon) loaded.world.horizon.visible = false;
-        if (loaded.world.canopy) loaded.world.canopy.visible = false;
-        onProgress?.(0.35);
-        for (let i = 0; i < chunks.length; i += 1) {
-          if (!isCurrent()) return (releaseUncommitted(), null);
-          const c = chunks[i];
-          await loaded.world.loadChunk(c.cx, c.cz);
-          if (!isCurrent()) return (releaseUncommitted(), null);
-          onProgress?.(0.35 + ((i + 1) / Math.max(1, chunks.length)) * 0.55);
-          await nextFrame();
-        }
-        if (!isCurrent()) return (releaseUncommitted(), null);
-      }
       const root = loaded.gltf.scene;
       const bounds = computeAssetBounds(root, domain);
       viewer.orbit.frameBounds(bounds, {
@@ -336,18 +315,16 @@ const createStudioController = (host, initialOptions = {}) => {
       });
       const dims = viewer.orbit.resize();
       const spawn = isDiorama ? root.userData?.worldMeta?.cameraSpawn : null;
-      if (spawn?.position && spawn?.target) {
+      if (spawn) {
         viewer.orbit.setPose(spawn.position, spawn.target);
       }
       if (loaded.world) {
-        if (!isDiorama) {
-          onProgress?.(0.35);
-          await loaded.world.streamAround(viewer.camera);
-          if (!isCurrent()) return (releaseUncommitted(), null);
-        }
+        onProgress?.(0.35);
+        await loaded.world.streamAround(viewer.camera);
+        if (!isCurrent()) return (releaseUncommitted(), null);
         activeWorld = loaded.world;
         lastStreamPos = viewer.camera.position.clone();
-        loadedChunkCount = loaded.world.getLoadedChunks().length;
+        shownTileCount = loaded.world.shownTiles().length;
         onProgress?.(1);
         await nextFrame();
         if (!isCurrent()) return (releaseUncommitted(), null);

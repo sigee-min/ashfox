@@ -85,7 +85,7 @@ for (const entry of builtCatalog) {
       readFileSync(path.join(repoRoot, 'dist/landing', file)),
     );
     assert.ok(snippets.three.includes(`runtime.loadWorld('/${file}')`));
-    assert.ok(snippets.bevy.includes(`asset_server.load::<AshfoxWorldManifest>("${file}")`));
+    assert.ok(snippets.bevy.includes(`current: "${file}".into()`));
   } else {
     assert.equal(entry.downloadHref, entry.outputHref);
   }

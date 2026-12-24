@@ -1,5 +1,5 @@
-/** The world on the first screen: its stills, and the chunk window that its 3D view loads. */
-export const HERO_WORLD = { id: 'fantasy_harbor', chunkSpan: 2 };
+/** The world on the first screen: its stills and its 3D view. */
+export const HERO_WORLD = { id: 'fantasy_harbor' };
 export const WINDOWED_WORLDS = [HERO_WORLD];
 export const HERO_TIMES = [
   { id: 'day', label: 'timeDay' },

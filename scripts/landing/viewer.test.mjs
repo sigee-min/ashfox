@@ -197,19 +197,18 @@ try {
     import * as THREE from 'three';
     import { createViewportHost, getViewportLifecycleStats, runWithSharedRenderer } from './packages/render-core/src/viewer/viewportHost';
     import { createStudioEnvironment } from './packages/render-core/src/viewportEnvironment';
-    import { assertValidChunkSpec, assertValidWorldHandle, createStudioStage } from './scripts/landing/viewer/scene.js';
+    import { assertValidWorldHandle, createStudioStage } from './scripts/landing/viewer/scene.js';
     declare const ASHFOX_DEFAULT_LOOK: any;
     const eq = (a: unknown, b: unknown, m: string) => { if (a !== b) throw new Error(m + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
     const ok = (c: unknown, m: string) => { if (!c) throw new Error(m); };
     const throws = (fn: () => void, re: RegExp, m: string) => { try { fn(); throw new Error(m + ': did not throw'); } catch (e) { ok(re.test(String(e)), m + ': ' + e); } };
     const mkHost = () => Object.assign(document.body.appendChild(document.createElement('div')), { style: 'position:fixed;left:0;top:0;width:64px;height:64px;' });
     export async function run() {
-      throws(() => assertValidWorldHandle({}, 'w.world.json'), /root\\/userData/, 'missing root');
-      throws(() => assertValidWorldHandle({ root: new THREE.Group(), streamAround: () => {}, getLoadedChunks: () => [] }, 'w.world.json'), /worldMeta/, 'missing worldMeta');
-      const okWorld = { root: Object.assign(new THREE.Group(), { userData: { worldMeta: { size: 64 } } }), streamAround: () => {}, getLoadedChunks: () => [] };
-      throws(() => assertValidWorldHandle(okWorld, 'w.world.json', { requireSpawnTarget: true }), /cameraSpawn\\.target/, 'missing spawn');
-      throws(() => assertValidChunkSpec({ cx: 1.5, cz: 0 }, 'w.world.json'), /invalid chunk/, 'bad chunk coord');
-      throws(() => assertValidChunkSpec({ cx: 0, cz: 0, boundsMin: [2, 0, 0], boundsMax: [1, 0, 0] }, 'w.world.json'), /inverted bounds/, 'inverted chunk bounds');
+      throws(() => assertValidWorldHandle({}, 'w'), /root\\/userData/, 'missing root');
+      throws(() => assertValidWorldHandle({ root: new THREE.Group() }, 'w'), /worldMeta/, 'missing worldMeta');
+      const sized = Object.assign(new THREE.Group(), { userData: { worldMeta: { size: 64 } } });
+      throws(() => assertValidWorldHandle({ root: sized, streamAround: () => {} }, 'w'), /streaming API/, 'missing stream');
+      throws(() => assertValidWorldHandle({ root: sized, streamAround: () => {}, shownTiles: () => [], world: {} }, 'w'), /start view/, 'missing start');
       const badR = new THREE.WebGLRenderer({ antialias: false });
       let badDisposed = false, threw = false;
       const origDispose = badR.dispose.bind(badR);

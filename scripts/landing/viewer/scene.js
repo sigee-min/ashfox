@@ -1,9 +1,5 @@
 import * as THREE from 'three';
-import {
-  createAshfoxRuntime,
-  openWorldDelivery,
-} from '../../../packages/library/sdk/three/adapters/v185/index.ts';
-import { loadGlbFromCache } from '../../../packages/render-core/src/glbCache.ts';
+import { createAshfoxRuntime } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
 import { disposeGlbTree as disposeObjectResources } from '../../../packages/render-core/src/glbLoad.ts';
 import { computeAssetBounds } from '../../../packages/render-core/src/viewer/assetViewer.ts';
 import {
@@ -28,47 +24,11 @@ export const renderSceneWithLayers = (scene, camera, renderer) => {
 
 const abortError = () => new DOMException('Aborted', 'AbortError');
 
-const canonicalWorldKey = (src, structures) => {
-  const url = String(src || '');
-  const sorted = structures
-    ? JSON.stringify(Object.entries(structures).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-    : '';
-  return `${url}|${sorted}`;
-};
-
-const isImmutableSidecarUrl = (url) => {
-  const clean = String(url).split(/[?#]/u)[0].toLowerCase();
-  return clean.endsWith('.json') || clean.endsWith('.bin');
-};
-
 const isFiniteVec3 = (v) =>
-  Array.isArray(v) && v.length >= 3 && v.slice(0, 3).every(Number.isFinite);
-
-/** Validates a world manifest chunk entry before starting its fetch/decode. */
-export const assertValidChunkSpec = (chunk, src) => {
-  if (
-    !chunk ||
-    typeof chunk !== 'object' ||
-    !Number.isSafeInteger(chunk.cx) ||
-    !Number.isSafeInteger(chunk.cz)
-  ) {
-    throw new Error(`World ${src} contains invalid chunk coordinates`);
-  }
-  if (chunk.boundsMin !== undefined || chunk.boundsMax !== undefined) {
-    if (!isFiniteVec3(chunk.boundsMin) || !isFiniteVec3(chunk.boundsMax)) {
-      throw new Error(`World ${src} chunk ${chunk.cx},${chunk.cz} has invalid bounds`);
-    }
-    for (let i = 0; i < 3; i += 1) {
-      if (chunk.boundsMin[i] > chunk.boundsMax[i]) {
-        throw new Error(`World ${src} chunk ${chunk.cx},${chunk.cz} has inverted bounds`);
-      }
-    }
-  }
-  return chunk;
-};
+  Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
 
 /** Validates the canonical world handle/root/metadata contract before consumers dereference it. */
-export const assertValidWorldHandle = (world, src, { requireSpawnTarget = false } = {}) => {
+export const assertValidWorldHandle = (world, src) => {
   if (!world || typeof world !== 'object') {
     throw new Error(`World ${src} returned invalid handle`);
   }
@@ -80,16 +40,21 @@ export const assertValidWorldHandle = (world, src, { requireSpawnTarget = false 
   if (!meta || typeof meta !== 'object' || !(typeof meta.size === 'number' && meta.size > 0)) {
     throw new Error(`World ${src} is missing valid worldMeta`);
   }
-  if (typeof world.streamAround !== 'function' || typeof world.getLoadedChunks !== 'function') {
+  if (typeof world.streamAround !== 'function' || typeof world.shownTiles !== 'function') {
     throw new Error(`World ${src} is missing required streaming API`);
   }
-  if (requireSpawnTarget) {
-    const target = meta.cameraSpawn?.target;
-    if (!Array.isArray(target) || target.length < 3 || !target.slice(0, 3).every(Number.isFinite)) {
-      throw new Error(`World manifest ${src} is missing required cameraSpawn.target`);
-    }
+  const start = world.world?.start;
+  if (!isFiniteVec3(start?.position) || !isFiniteVec3(start?.target)) {
+    throw new Error(`World ${src} is missing its start view`);
   }
   return world;
+};
+
+/** The root states the start view of the scene as its spawn, and the world takes its lens. */
+const applyStartView = (world) => {
+  const { position, target, camera } = world.world.start;
+  world.root.userData.worldMeta.cameraSpawn = { position, target };
+  world.setCamera(camera);
 };
 
 const MAX_WARM_SESSIONS = 2;
@@ -133,11 +98,9 @@ const waitOnShared = (session, promise, signal) => {
 const destroyWorldSession = (session) => {
   if (session.disposed) return;
   session.disposed = true;
-  if (worldSessions.get(session.key) === session) worldSessions.delete(session.key);
+  if (worldSessions.get(session.src) === session) worldSessions.delete(session.src);
   session.controller.abort();
-  session.sidecarCache.clear();
-  session.delivery?.dispose();
-  session.delivery = null;
+  session.files.clear();
 };
 
 const evictIdleSessions = () => {
@@ -158,128 +121,76 @@ const releaseWorldSession = (session) => {
   session.refs = Math.max(0, session.refs - 1);
   activeWorldLeases = Math.max(0, activeWorldLeases - 1);
   if (session.disposed || session.refs > 0) return;
-  // Keep resolved delivery/sidecar caches warm across same-page scroll-outs so re-entry does
-  // not re-fetch or re-mint Blob URLs (which defeats texture reuse and leaks ImageBitmaps).
-  // Navigation (pagehide) calls disposeWorldSessions() to revoke everything immediately.
+  // The files of a world that loaded stay warm across same-page scroll-outs, so re-entry does not
+  // fetch them again. Navigation (pagehide) calls disposeWorldSessions() to drop everything.
   if (!session.ready) destroyWorldSession(session);
   else evictIdleSessions();
 };
 
-const createWorldSession = (key, src) => {
-  const controller = new AbortController();
-  const session = {
-    key,
-    src,
-    controller,
-    refs: 0,
-    ready: false,
-    disposed: false,
-    delivery: null,
-    sidecarCache: new Map(),
-    initPromise: null,
-  };
-  session.initPromise = openWorldDelivery(src, {
-    signal: controller.signal,
-    loadGlbImpl: loadGlbFromCache,
-  })
-    .then((delivery) => {
-      if (session.disposed) {
-        delivery.dispose();
-        throw abortError();
-      }
-      session.delivery = delivery;
-      session.ready = true;
-      return delivery;
-    })
-    .catch((err) => {
-      if (worldSessions.get(key) === session) worldSessions.delete(key);
-      throw err;
-    });
-  return session;
-};
-
+/**
+ * Keeps each whole file of a world once. A range of a tile pack and the answer of a failed request
+ * are not kept, so a retry asks the server again.
+ */
 const createSessionFetch =
-  (session, delivery) =>
+  (session) =>
   async (input, init = {}) => {
-    const rawUrl = typeof input === 'string' ? input : input.url;
-    const reqSignal = init.signal;
-    if (!isImmutableSidecarUrl(rawUrl)) {
-      return delivery.fetchFn(input, init);
+    const url = String(input);
+    const own = session.controller.signal;
+    if (init.headers?.Range) {
+      return fetch(url, { ...init, signal: AbortSignal.any([own, init.signal].filter(Boolean)) });
     }
-    const cacheKey = String(rawUrl).split('#')[0];
-    let entry = session.sidecarCache.get(cacheKey);
+    let entry = session.files.get(url);
     if (!entry) {
-      if (cacheKey.split('?')[0].endsWith('.world.json')) manifestFetches += 1;
-      entry = delivery
-        .fetchFn(input, { ...init, signal: session.controller.signal })
+      if (url.split('?')[0].endsWith('/current.json')) manifestFetches += 1;
+      entry = fetch(url, { signal: own })
         .then(async (res) => {
-          if (!res.ok)
-            return {
-              ok: false,
-              status: res.status,
-              statusText: res.statusText,
-              bytes: null,
-              contentType: '',
-            };
-          const bytes = new Uint8Array(await res.arrayBuffer());
-          return {
-            ok: true,
-            status: res.status,
-            statusText: res.statusText,
-            bytes,
-            contentType: res.headers.get('Content-Type') || 'application/octet-stream',
-          };
+          if (res.ok) return { status: 200, bytes: await res.arrayBuffer() };
+          session.files.delete(url);
+          return { status: res.status, bytes: null };
         })
         .catch((err) => {
-          session.sidecarCache.delete(cacheKey);
+          session.files.delete(url);
           throw err;
         });
-      session.sidecarCache.set(cacheKey, entry);
+      session.files.set(url, entry);
     }
-    const cached = await waitOnShared(session, entry, reqSignal);
-    if (!cached.ok) {
-      return new Response(null, { status: cached.status, statusText: cached.statusText });
-    }
-    return new Response(cached.bytes.slice(), {
-      status: cached.status,
-      statusText: cached.statusText,
-      headers: {
-        'Content-Type': cached.contentType,
-        'Content-Length': String(cached.bytes.byteLength),
-      },
-    });
+    const { status, bytes } = await waitOnShared(session, entry, init.signal);
+    return new Response(bytes, { status });
   };
 
-export const acquireWorldSession = async (src, { signal, structures } = {}) => {
+export const acquireWorldSession = async (src, { signal } = {}) => {
   if (signal?.aborted) throw abortError();
-  const key = canonicalWorldKey(src, structures);
-  let session = worldSessions.get(key);
+  let session = worldSessions.get(src);
   if (session && !session.disposed) {
     sessionReused += 1;
   } else {
     sessionCreated += 1;
-    session = createWorldSession(key, src);
-    worldSessions.set(key, session);
+    session = {
+      src,
+      controller: new AbortController(),
+      refs: 0,
+      ready: false,
+      disposed: false,
+      files: new Map(),
+    };
   }
   session.refs += 1;
   activeWorldLeases += 1;
   // Touch LRU order.
-  worldSessions.delete(key);
-  worldSessions.set(key, session);
+  worldSessions.delete(src);
+  worldSessions.set(src, session);
   let released = false;
-  const release = () => {
-    if (released) return;
-    released = true;
-    releaseWorldSession(session);
+  return {
+    fetchFn: createSessionFetch(session),
+    loaded: () => {
+      session.ready = true;
+    },
+    release: () => {
+      if (released) return;
+      released = true;
+      releaseWorldSession(session);
+    },
   };
-  try {
-    const delivery = await waitOnShared(session, session.initPromise, signal);
-    const fetchFn = createSessionFetch(session, delivery);
-    return { delivery, fetchFn, release };
-  } catch (err) {
-    release();
-    throw err;
-  }
 };
 
 export const loadWorldRuntime = async ({
@@ -288,12 +199,10 @@ export const loadWorldRuntime = async ({
   camera,
   src,
   signal,
-  structures,
-  requireSpawnTarget = false,
   session: heldSession = null,
 }) => {
   const ownsSession = !heldSession;
-  const session = heldSession ?? (await acquireWorldSession(src, { signal, structures }));
+  const session = heldSession ?? (await acquireWorldSession(src, { signal }));
   let runtime;
   try {
     runtime = createAshfoxRuntime({
@@ -301,7 +210,6 @@ export const loadWorldRuntime = async ({
       renderer,
       camera,
       quality: 'balanced',
-      loader: { loadAsync: (url) => session.delivery.loadGlb(url, { signal }) },
       fetchFn: session.fetchFn,
     });
     const disposeRuntime = runtime.dispose.bind(runtime);
@@ -314,14 +222,10 @@ export const loadWorldRuntime = async ({
     throw err;
   }
   try {
-    const world = await runtime.loadWorld(src, {
-      signal,
-      structures,
-      delivery: session.delivery,
-      enableAtmosphere: false,
-      streamSidecars: true,
-    });
-    assertValidWorldHandle(world, src, { requireSpawnTarget });
+    const world = await runtime.loadWorld(src, { signal, enableAtmosphere: false });
+    assertValidWorldHandle(world, src);
+    applyStartView(world);
+    session.loaded();
     return { runtime, world };
   } catch (err) {
     runtime.dispose();
