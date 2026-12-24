@@ -1,23 +1,20 @@
-import type { StructureAuditEvaluator } from '../compiler/structure/contract';
-import type { DirectoryFile } from '../project/directory/contract';
-import { evaluateWorldAudit, type WorldAuditReport } from '../audit/world/evaluate';
-import { compileDirectoryWorkspace } from '../compiler/directory/compileWorld';
-import type { DirectoryCompilationOf } from '../compiler/directory/workspace';
-import type { WorldDirectoryProduct } from '../compiler/directory/compileWorld';
+import { compileDirectoryPipeline, validateEntryDeclarations } from '../compiler/directory/compile';
+import { compileModels } from '../compiler/directory/models';
+import { readRegionalWorld } from '../compiler/directory/regionalWorld';
 import {
-  hasSettingsOverride,
-  mergeSettingsOverrides,
-  validateSettingsLayer,
-  type AshfoxSettingsOverride,
-} from '../settings';
+  compileFailure,
+  type DirectoryCompilationOf,
+  type EntryProductBase,
+} from '../compiler/directory/workspace';
+import type { StructureAuditEvaluator } from '../compiler/structure/contract';
+import type { RegionalPlan } from '../compiler/world/regional';
+import type { DirectoryFile } from '../project/directory/contract';
+import type { AshfoxSettingsOverride } from '../settings';
 import { exportProducts, type NonWorldExportProduct } from './directoryCore';
-import { buildWorldGltfBundle, type WorldGltfBundle } from './targets/gltf/world/worldGltf';
 
-type ExportedWorld = WorldDirectoryProduct & {
-  readonly bundle: WorldGltfBundle;
-  readonly audit: WorldAuditReport;
-};
-export type DirectoryProduct = NonWorldExportProduct | ExportedWorld;
+/** A world entry as read and laid out; its files are published separately, tile by tile. */
+type PlannedWorld = EntryProductBase & { readonly kind: 'world'; readonly plan: RegionalPlan };
+export type DirectoryProduct = NonWorldExportProduct | PlannedWorld;
 export type DirectoryCompilation = DirectoryCompilationOf<DirectoryProduct>;
 
 export const exportDirectoryWorkspace = (
@@ -26,26 +23,46 @@ export const exportDirectoryWorkspace = (
   evaluateStructureAudit: StructureAuditEvaluator,
   useCache = true,
   virtualLibraries?: ReadonlyMap<string, string>,
-  override?: AshfoxSettingsOverride,
+  settings?: AshfoxSettingsOverride,
 ): DirectoryCompilation => {
-  const compiled = compileDirectoryWorkspace(
-    configuration,
-    files,
-    evaluateStructureAudit,
-    useCache,
-    virtualLibraries,
-    override,
-  );
-  const merged =
-    compiled.ok && (compiled.config.settings || override)
-      ? mergeSettingsOverrides(
-          validateSettingsLayer(compiled.config.settings, 'workspace.settings'),
-          validateSettingsLayer(override, 'settings'),
-        )
-      : undefined;
-  const settings = hasSettingsOverride(merged) ? merged : undefined;
-  return exportProducts(compiled, (product: WorldDirectoryProduct) => {
-    const bundle = buildWorldGltfBundle(product.world, settings);
-    return { ...product, bundle, audit: evaluateWorldAudit(product.world, bundle) };
-  });
+  try {
+    const compiled = compileDirectoryPipeline<PlannedWorld>(
+      configuration,
+      files,
+      evaluateStructureAudit,
+      useCache,
+      {
+        planEntry: ({ entry, path }, prep) => {
+          const world = readRegionalWorld({
+            configuration,
+            files,
+            virtualLibraries: virtualLibraries ?? new Map(),
+            entryPath: path,
+            evaluateStructureAudit,
+            settings,
+          });
+          const { name, previews } = world.intent;
+          const declarations = validateEntryDeclarations(
+            'world',
+            name,
+            [],
+            previews,
+            { entry, path },
+            prep.filesByPath,
+          );
+          const plan = world.layOut();
+          return {
+            product: { kind: 'world', entry, sourcePath: path, declarations, plan },
+            paths: new Set(world.dependencies.sources),
+          };
+        },
+        compileModelsWithWorlds: compileModels,
+      },
+      virtualLibraries,
+      settings,
+    );
+    return exportProducts(compiled, (world: PlannedWorld) => world);
+  } catch (error) {
+    return compileFailure(error);
+  }
 };

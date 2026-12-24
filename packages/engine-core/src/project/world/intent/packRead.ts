@@ -133,10 +133,12 @@ const doorPorts = ({ openings }: WorldSolvedStructure): WorldExteriorPort[] =>
       };
     });
 
+/** "export surface name : type" is a design of an asset module, not an export of a pack. */
 const startsOwnExport = (tokens: readonly ProgramToken[], at: number): boolean =>
   startsForwardExport(tokens, at) ||
   (tokens[at]!.value === 'export' &&
     tokens[at + 2]?.kind === 'identifier' &&
+    tokens[at + 3]?.value !== ':' &&
     Object.hasOwn(CHILD_BLOCKS, tokens[at + 1]!.value));
 
 const readBody = (cursor: Cursor, kind: string, name: string, start: SourceSpan): ParsedBody => {
