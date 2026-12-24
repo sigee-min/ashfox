@@ -117,10 +117,7 @@ export interface AshfoxWorldLifeMeta {
     readonly color: number;
     readonly speedMps: number;
     readonly phase?: number;
-    readonly holds?: readonly {
-      readonly at: number;
-      readonly dwellS: number;
-    }[];
+    readonly holds?: readonly { readonly at: number; readonly dwellS: number }[];
     readonly points: readonly LifeVector[];
     readonly closed?: boolean;
     readonly stages: readonly string[];

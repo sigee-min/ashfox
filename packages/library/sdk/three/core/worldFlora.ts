@@ -15,10 +15,9 @@ import {
   type LeafArrayBinding,
 } from './worldWaterPom';
 import {
+  copyArraySurface,
   getArrayCutout,
-  getArraySurface,
   patchArrayCutout,
-  setArraySurface,
   type ArraySurface,
 } from './arraySurface';
 import {
@@ -368,8 +367,7 @@ function prepareFloraMaterialClone(
   const existing = clones.get(mat);
   if (existing) return existing;
   const cloned = cloneSharingUserData(mat);
-  const surface = getArraySurface(mat);
-  if (surface) setArraySurface(cloned, surface);
+  copyArraySurface(mat, cloned);
   const { leafArr, body: leafSssBody } = resolveLeafSssBody(mat, cloned);
   const isGroundMat = mat.name === 'world_flora_mask';
   const isLeafBlock = mat.name === 'world_leaf_block';

@@ -154,9 +154,7 @@ const createSkyUniformStubs = (uniforms: SkyUniformMap): SkyUniformMap => {
   const stubs: SkyUniformMap = {};
   for (const [k, u] of Object.entries(uniforms)) {
     const v = u.value;
-    stubs[k] = {
-      value: typeof v === 'object' && v && 'isTexture' in v ? null : v,
-    };
+    stubs[k] = { value: typeof v === 'object' && v && 'isTexture' in v ? null : v };
   }
   return stubs;
 };
@@ -1193,11 +1191,7 @@ export function createAshfoxWorldAtmosphere(
   const sunVisUniforms = createSunVisUniforms(SUN_VISIBILITY_TIERS[tier]);
   const lampHazeUniforms = createLampHazeUniforms();
   const cloudVolumeUniforms = createCloudVolumeUniforms(tier);
-  const worldMaterialAerial = {
-    ...aerial,
-    ...sunVisUniforms,
-    ...lampHazeUniforms,
-  };
+  const worldMaterialAerial = { ...aerial, ...sunVisUniforms, ...lampHazeUniforms };
   const resolveSunVis = (createIfMissing = false): SunVisibilityPass | null => {
     const registered = worldRoot ? getWorldSunVisibilityPass(worldRoot) : undefined;
     if (registered) {
@@ -1484,17 +1478,11 @@ export function createAshfoxWorldAtmosphere(
   const applyStage = (
     plain?: AshfoxWorldTimeStage,
     weatherMult = 1,
-  ): {
-    readonly resolved: ResolvedWorldAtmoStage;
-    readonly schedule: ResolvedLightSchedule;
-  } => {
+  ): { readonly resolved: ResolvedWorldAtmoStage; readonly schedule: ResolvedLightSchedule } => {
     const meta = readMeta();
     const resolved = resolveWorldAtmoStage(
       plain
-        ? {
-            timeStages: [plain],
-            defaultStage: meta?.worldState?.defaultStage ?? plain.stage,
-          }
+        ? { timeStages: [plain], defaultStage: meta?.worldState?.defaultStage ?? plain.stage }
         : meta?.worldState,
       plain?.stage,
       tuning,

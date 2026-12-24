@@ -1621,6 +1621,24 @@ function resolveTerrainArrayTriple(
   return { base, ormhTex, normTex };
 }
 
+/** Binds a material to the array its extras name, which the world registered. */
+function bindNamedArray(
+  std: THREE.MeshStandardMaterial,
+  name: string,
+  worldRoot: THREE.Object3D | null,
+  options: BindWorldPomOptions | undefined,
+): THREE.Material {
+  // A clone of a bound material carries its program; patching that again would not compile.
+  if ((std.userData as { __ashfoxPomBound?: boolean }).__ashfoxPomBound) return std;
+  const held = worldRoot && arrayMaterials.get(worldRoot)?.get(name);
+  if (!held) throw new Error(`Regional world: no ${name} array for the material ${std.name}`);
+  const physical = terrainPhysicalMaterial(std);
+  physical.defines = { ...physical.defines, ...held.defines };
+  setArraySurface(physical, held.surface);
+  installTerrainBundleHooks(physical, worldRoot, held.bundle, options);
+  return physical;
+}
+
 function bindWorldMaterialPom(
   mat: THREE.Material,
   worldRoot: THREE.Object3D | null,
@@ -1638,17 +1656,7 @@ function bindWorldMaterialPom(
     return std;
   }
   const name = (std.userData as { ashfoxArray?: string }).ashfoxArray;
-  if (name) {
-    // A clone of a bound material carries its program; patching that again would not compile.
-    if ((std.userData as { __ashfoxPomBound?: boolean }).__ashfoxPomBound) return std;
-    const held = worldRoot && arrayMaterials.get(worldRoot)?.get(name);
-    if (!held) throw new Error(`Regional world: no ${name} array for the material ${std.name}`);
-    const physical = terrainPhysicalMaterial(std);
-    physical.defines = { ...physical.defines, ...held.defines };
-    setArraySurface(physical, held.surface);
-    installTerrainBundleHooks(physical, worldRoot, held.bundle, options);
-    return physical;
-  }
+  if (name) return bindNamedArray(std, name, worldRoot, options);
   const meta = (
     std.userData as {
       ashfoxTerrainArray?: AshfoxTerrainArrayMeta & {
@@ -1742,6 +1750,11 @@ function bindDeferredArrayConsumers(
   }
 }
 
+const asksForTerrainArray = (mat: THREE.Material): boolean => {
+  const extras = mat.userData as { ashfoxArray?: string; ashfoxTerrainArray?: unknown };
+  return Boolean(extras.ashfoxTerrainArray || extras.ashfoxArray);
+};
+
 /** Binds atlas relief, terrain array POM and physical surface optics, excluding horizon nodes. */
 export function bindWorldRootPom(
   root: THREE.Object3D,
@@ -1759,8 +1772,7 @@ export function bindWorldRootPom(
     for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
       if (!mat) continue;
       const surface = atlasSurface(mat);
-      const meta = mat.userData as { ashfoxArray?: string; ashfoxTerrainArray?: unknown };
-      const isTerrain = !surface && Boolean(meta.ashfoxTerrainArray || meta.ashfoxArray);
+      const isTerrain = !surface && asksForTerrainArray(mat);
       if (isExcl || !isTerrain) {
         const std = mat as THREE.MeshStandardMaterial;
         for (const slot of TERRAIN_ATLAS_SLOTS) {

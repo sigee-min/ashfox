@@ -36,6 +36,12 @@ export const setArraySurface = (material: THREE.Material, surface: ArraySurface)
 export const getArraySurface = (material: THREE.Material): ArraySurface | undefined =>
   surfaces.get(material);
 
+/** A clone of an array material samples the same arrays. */
+export const copyArraySurface = (from: THREE.Material, to: THREE.Material): void => {
+  const surface = surfaces.get(from);
+  if (surface) surfaces.set(to, surface);
+};
+
 /** The surface of a see-through material, which a depth or distance program has to cut. */
 export const getArrayCutout = (material: THREE.Material): ArraySurface | undefined =>
   material.alphaTest > 0 ? surfaces.get(material) : undefined;

@@ -481,6 +481,35 @@ const setU = (u: Record<string, THREE.IUniform>, k: string, v: unknown): void =>
   if (u[k]) u[k].value = v;
 };
 
+/** What blends among the visible meshes, and whether a mesh that has it casts a shadow. */
+const collectBlended = (
+  scene: THREE.Scene,
+  water: readonly THREE.Object3D[],
+  blended: Map<THREE.Material, boolean>,
+): void => {
+  blended.clear();
+  scene.traverseVisible((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.material || water.includes(mesh)) return;
+    for (const m of [mesh.material].flat())
+      if (m.transparent && m.visible) blended.set(m, mesh.castShadow || (blended.get(m) ?? false));
+  });
+};
+
+/**
+ * Keeps what blends out of a picture and returns what restores it. The shadow pass reads material
+ * visibility, so a caster is silenced by its writes instead.
+ */
+const silenceBlended = (blended: ReadonlyMap<THREE.Material, boolean>): (() => void) => {
+  const held = [...blended].map(([material, casts]) => {
+    const { colorWrite, depthWrite } = material;
+    if (casts) material.colorWrite = material.depthWrite = false;
+    else material.visible = false;
+    return () => Object.assign(material, casts ? { colorWrite, depthWrite } : { visible: true });
+  });
+  return () => held.forEach((restore) => restore());
+};
+
 export class ThreeWaterSnapshotPool {
   private readonly pomState = createPomPassState();
   private target?: THREE.WebGLRenderTarget;
@@ -570,19 +599,9 @@ export class ThreeWaterSnapshotPool {
     const prevShadowNeedsUpdate = renderer.shadowMap.needsUpdate;
     let hiddenWaterCount = 0;
     this.view = undefined;
-    this.blended.clear();
-    scene.traverseVisible((obj) => {
-      const mesh = obj as THREE.Mesh;
-      for (const m of mesh.material ? [mesh.material].flat() : [])
-        if (m.transparent && m.visible && !waterMeshes.includes(mesh))
-          this.blended.set(m, mesh.castShadow || (this.blended.get(m) ?? false));
-    });
-    // The shadow pass reads material visibility, so a caster is silenced by its writes instead.
-    const writes = [...this.blended].map(([m, casts]) => [m, casts, m.colorWrite, m.depthWrite]);
+    collectBlended(scene, waterMeshes, this.blended);
+    const restoreBlended = silenceBlended(this.blended);
     try {
-      for (const [m, casts] of this.blended)
-        if (casts) m.colorWrite = m.depthWrite = false;
-        else m.visible = false;
       withRenderPassState(
         renderer,
         () => {
@@ -624,14 +643,7 @@ export class ThreeWaterSnapshotPool {
       );
       if (this.blended.size > 0) this.view = { scene, camera, water: waterMeshes };
     } finally {
-      for (const [m, casts, color, depth] of writes as [
-        THREE.Material,
-        boolean,
-        boolean,
-        boolean,
-      ][])
-        if (casts) Object.assign(m, { colorWrite: color, depthWrite: depth });
-        else m.visible = true;
+      restoreBlended();
       restorePomState(this.pomState);
       renderer.shadowMap.autoUpdate = prevShadowAutoUpdate;
       renderer.shadowMap.needsUpdate = prevShadowNeedsUpdate;

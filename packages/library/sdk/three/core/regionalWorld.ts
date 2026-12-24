@@ -26,7 +26,7 @@ import { createRegionalQueries, type RegionalPathResult } from './regionalQuery'
 import { createRegionalBricks } from './regionalBricks';
 import { createRegionalShore } from './regionalShore';
 import { createRegionalSound } from './regionalSound';
-import { openRegionalSource } from './regionalSource';
+import { openRegionalSource, type RegionalSource } from './regionalSource';
 import { createRegionalTextures } from './regionalTextures';
 import { createRegionalStream, type RegionalStreamStats } from './regionalStream';
 import { createRegionalTileReader, regionalTileBytes, type RegionalTileData } from './regionalTile';
@@ -50,6 +50,8 @@ import type {
   AshfoxWorldHandle,
   AshfoxWorldLoadOptions,
   AshfoxWorldStateMeta,
+  AshfoxWorldTimeStage,
+  AshfoxWorldWeatherPreset,
 } from './worldTypes';
 import { createWaterSurfaceRegistry } from './worldWaterMount';
 import { createWorldWeatherController } from './worldWeather';
@@ -126,20 +128,8 @@ const STREAM_BUDGET = {
 };
 const ENTITY_OWNERS = new WeakMap<THREE.Object3D, AshfoxRegionalWorldHandle>();
 
-export async function loadRegionalWorld(
-  options: AshfoxRegionalWorldOptions,
-): Promise<AshfoxRegionalWorldHandle> {
-  const { scene, signal } = options;
-  let quality = readWorldQuality(options.quality ?? 'balanced');
-  const fetchFn = options.fetchFn ?? fetch;
-  const life = new AbortController();
-  const stop = (): void => life.abort();
-  signal?.addEventListener('abort', stop, { once: true });
-  const source = await openRegionalSource(options.url, { fetchFn, signal });
-  const { header, tiles } = source.index;
-  const sceneFile = await source.file(header.scene, signal);
-  const world = JSON.parse(new TextDecoder().decode(sceneFile)) as RegionalScene;
-
+/** Metres a world spans, from its header. */
+const extentOf = ({ header, tiles }: RegionalSource['index']) => {
   const bm = header.blockMeters;
   const side = header.tileBlocks * bm;
   const { bounds } = header;
@@ -153,284 +143,436 @@ export async function loadRegionalWorld(
     bm;
   const min = [bounds.minTx * side, heightMin, bounds.minTz * side] as const;
   const max = [bounds.maxTx * side, heightMax, bounds.maxTz * side] as const;
+  return { bm, side, heightMin, heightMax, min, max };
+};
 
-  const root = new THREE.Group();
-  root.name = `world_${world.id}`;
-  const worldState = {
-    ...world.worldState,
-    life: undefined,
-    nightLights: [],
-  } as unknown as AshfoxWorldStateMeta;
-  root.userData.worldMeta = {
-    size: Math.max(max[0] - min[0], max[2] - min[2]),
-    heightMin,
-    heightMax,
-    playableBounds: { min, max },
-    atmosphere: world.atmosphere,
-    water: world.water,
-    seaLevel: world.seaLevel,
-    quality,
-    worldState,
-  };
-
-  const particleBudget = createWorldParticleBudget(quality);
-  const wetness = new WetnessController(DEFAULT_WETNESS_STATE);
-  const lighting = createWorldLighting(root, worldState, {
-    quality,
-    reserve: true,
-    maxLights: options.lighting?.maxLights,
-    shadowLights: options.lighting?.shadowLights,
-  });
-  const weather = createWorldWeatherController(root, {
-    quality,
-    wetness,
-    particleBudget,
-    worldState,
-    heightRange: [heightMin, Math.max(heightMin + 1, heightMax)],
-  });
-
-  let atmosphere: AshfoxWorldAtmosphere | undefined;
-  let renderer = options.renderer;
-  let attachedCamera = options.camera;
-  let activeCamera: ResolvedCamera | undefined;
-  let disposed = false;
-  const water = createWaterSurfaceRegistry({
-    seaLevel: world.seaLevel,
-    waterBodies: world.water,
-    quality,
-    gridBounds: { minX: min[0], minZ: min[2], maxX: max[0], maxZ: max[2] },
-  });
-  const shore = createRegionalShore(bm, [heightMin, heightMax]);
-
-  const presets = () => worldState.weatherPresets;
-  const stages = () => worldState.timeStages;
-  let activeTime: string = worldState.defaultStage;
-  let profile = presets()[0];
-  const clock = new WorldFrameClock();
-  const sunElevation = { value: activeTime === 'night' ? 0 : 0.78 };
-  const wind = { x: 0, z: 0 };
-  const applyWind = (): void => {
-    const speed = profile?.windSpeed ?? 0;
-    wind.x = speed * 0.9;
-    wind.z = speed * 0.35;
-  };
-  applyWind();
-
-  const failures: { label: string; error: unknown }[] = [];
-  let reader: ReturnType<typeof createRegionalTileReader> | undefined;
-  let ambience: Awaited<ReturnType<typeof createWorldAmbience>>;
-  const textures = createRegionalTextures(
-    source,
-    options.renderer,
-    options.transcoder,
-    life.signal,
-  );
-  const models = createRegionalModels(
-    source,
-    textures,
-    (archetype, error) => failures.push({ label: archetype.id, error }),
-    life.signal,
-    (texture) => renderer?.initTexture(texture),
-  );
-  /** Starts the programs of new objects before the frame that first draws them. */
-  const compile = (holder: THREE.Object3D): void => {
-    if (!attachedCamera) return;
-    producers?.hookGi(holder);
-    options.renderer.compile(holder, attachedCamera, scene);
-    lighting.compilePointShadows(options.renderer, holder, attachedCamera);
-  };
-  const draw = createRegionalDraw(
+const createStream = (
+  source: RegionalSource,
+  models: ReturnType<typeof createRegionalModels>,
+  draw: ReturnType<typeof createRegionalDraw>,
+  reader: () => ReturnType<typeof createRegionalTileReader>,
+  residentBytes: number,
+) =>
+  createRegionalStream<RegionalTileData, RegionalTileData>(
+    source.index,
     {
-      root,
-      waterMeshes: water.meshes,
-      adoptWaterConfig: water.adoptExportedConfig,
-      atmosphere: () => atmosphere,
-      pomOptions: () => ({ quality, sunElevation }),
-      bindWindows: lighting.bindWindows,
-      bindFlora: (holder, meshes) =>
-        bindChunkFloraMeshes(holder, clock, floraClones, floraSun, floraEnvironment, meshes),
-      compile,
-      uniformsOf: (material) =>
-        (
-          options.renderer.properties?.get(material) as {
-            uniforms?: Record<string, THREE.IUniform>;
-          }
-        )?.uniforms,
-    },
-    header,
-    models.models,
-  );
-  const createStream = () =>
-    createRegionalStream<RegionalTileData, RegionalTileData>(
-      source.index,
-      {
-        requestBytes: regionalTileBytes,
-        load: async (tile, loading) => {
-          const data = await reader!.read(tile, loading);
-          const placed = [...data.placements, ...data.plants];
-          await Promise.all(placed.map(({ archetype }) => models.load(archetype)));
-          loading.throwIfAborted();
-          for (const { archetype } of placed) draw.prepare(archetype);
-          return data;
-        },
-        residentBytes: (data) => data.bytes,
-        mount: (_tile, data) => (draw.mount(data), data),
-        show: draw.show,
-        release: draw.release,
+      requestBytes: regionalTileBytes,
+      load: async (tile, loading) => {
+        const data = await reader().read(tile, loading);
+        const placed = [...data.placements, ...data.plants];
+        await Promise.all(placed.map(({ archetype }) => models.load(archetype)));
+        loading.throwIfAborted();
+        for (const { archetype } of placed) draw.prepare(archetype);
+        return data;
       },
-      { ...STREAM_BUDGET, residentBytes: RESIDENT_MB[quality] << 20 },
-    );
-  let stream = createStream();
-
-  const queries = createRegionalQueries(header, (tx, tz) => {
-    const key = regionalTileKey(0, tx, tz);
-    return tiles.has(key) ? stream.mountedOf(key) : null;
-  });
-
-  const eye: [number, number] = [0, 0];
-  const eyePoint = new THREE.Vector3();
-  const boxScratch = new THREE.Box3();
-  const frustum = new THREE.Frustum();
-  const projection = new THREE.Matrix4();
-  let viewed: THREE.Camera | undefined;
-  const lookFrom = (target: THREE.Camera | readonly [number, number, number]): void => {
-    if (Array.isArray(target)) {
-      viewed = undefined;
-      eyePoint.fromArray(target);
-    } else {
-      viewed = target as THREE.Camera;
-      resolveCameraWorldPosition(viewed, eyePoint);
-      projection.multiplyMatrices(viewed.projectionMatrix, viewed.matrixWorldInverse);
-      frustum.setFromProjectionMatrix(projection);
-    }
-    draw.reach(eyePoint);
-    root.worldToLocal(eyePoint);
-    eye[0] = Math.floor(eyePoint.x / bm);
-    eye[1] = Math.floor(eyePoint.z / bm);
-  };
-  /** Nearer tiles first, those out of view half as urgent. */
-  const rank = (tile: RegionalTileRecord): number => {
-    const span = side * 2 ** tile.level;
-    boxScratch.min.set(tile.x * span, tile.minTick * 0.5 * bm, tile.z * span);
-    boxScratch.max.set((tile.x + 1) * span, tile.maxTick * 0.5 * bm, (tile.z + 1) * span);
-    const away = boxScratch.distanceToPoint(eyePoint);
-    boxScratch.applyMatrix4(root.matrixWorld);
-    return viewed && !frustum.intersectsBox(boxScratch) ? away * 2 + side : away;
-  };
-
-  let producers: Phase2ProducerBundle | undefined;
-  const bricks = createRegionalBricks(
-    source,
-    root,
-    () => producers,
-    (error) => failures.push({ label: 'light bricks', error }),
+      residentBytes: (data) => data.bytes,
+      mount: (_tile, data) => (draw.mount(data), data),
+      show: (data, shown) => draw.show(data, shown),
+      release: (data) => draw.release(data),
+    },
+    { ...STREAM_BUDGET, residentBytes },
   );
-  const sceneData = scene.userData as {
-    __ashfoxBeforeRender?: (typeof beforeRender)[];
-    __ashfoxPhase2Producers?: Phase2ProducerBundle;
-  };
-  const ensureProducers = (): void => {
-    if (producers) return;
-    producers = createPhase2FrameController({
-      root,
-      renderer,
-      tier: quality,
-      getResidentChunks: bricks.resident,
+
+class RegionalWorld {
+  private readonly extent: ReturnType<typeof extentOf>;
+  private readonly root = new THREE.Group();
+  private readonly worldState: AshfoxWorldStateMeta;
+  private readonly particleBudget: ReturnType<typeof createWorldParticleBudget>;
+  private readonly wetness = new WetnessController(DEFAULT_WETNESS_STATE);
+  private readonly lighting: ReturnType<typeof createWorldLighting>;
+  private readonly weather: ReturnType<typeof createWorldWeatherController>;
+  private readonly water: ReturnType<typeof createWaterSurfaceRegistry>;
+  private readonly shore: ReturnType<typeof createRegionalShore>;
+  private readonly textures: ReturnType<typeof createRegionalTextures>;
+  private readonly models: ReturnType<typeof createRegionalModels>;
+  private readonly draw: ReturnType<typeof createRegionalDraw>;
+  private readonly stream: ReturnType<typeof createStream>;
+  private readonly queries: ReturnType<typeof createRegionalQueries>;
+  private readonly bricks: ReturnType<typeof createRegionalBricks>;
+  private readonly actors: ReturnType<typeof createRegionalActors>;
+  private readonly handle: AshfoxRegionalWorldHandle;
+
+  private atmosphere: AshfoxWorldAtmosphere | undefined;
+  private producers: Phase2ProducerBundle | undefined;
+  private particles: AshfoxWorldParticlesController | undefined;
+  private reader: ReturnType<typeof createRegionalTileReader> | undefined;
+  private ambience: Awaited<ReturnType<typeof createWorldAmbience>> | undefined;
+  private renderer: THREE.WebGLRenderer;
+  private attachedCamera: THREE.Camera | undefined;
+  private activeCamera: ResolvedCamera | undefined;
+  private disposed = false;
+
+  private activeTime: string;
+  private profile: AshfoxWorldStateMeta['weatherPresets'][number] | undefined;
+  private readonly clock = new WorldFrameClock();
+  private readonly sunElevation: { value: number };
+  private readonly wind = { x: 0, z: 0 };
+  private readonly failures: { label: string; error: unknown }[] = [];
+
+  private readonly eye: [number, number] = [0, 0];
+  private readonly eyePoint = new THREE.Vector3();
+  private readonly boxScratch = new THREE.Box3();
+  private readonly frustum = new THREE.Frustum();
+  private readonly projection = new THREE.Matrix4();
+  private viewed: THREE.Camera | undefined;
+
+  private readonly areaLights: Phase2AreaLightInput[] = [];
+  private readonly sun = new THREE.Vector3(0.45, 0.78, -0.42).normalize();
+  private readonly floraSun = { value: this.sun };
+  private readonly floraClones = new Map<THREE.Material, THREE.Material>();
+  private readonly floraEnvironment;
+  private fixtures: RegionalFixtures;
+  private emitted = '';
+  private appliedFogMult: number;
+  private readonly cameraPosition = new THREE.Vector3();
+  private readonly exposurePoint = new THREE.Vector3();
+  private readonly dynamicEntities = new Set<THREE.Object3D>();
+
+  constructor(
+    private readonly options: AshfoxRegionalWorldOptions,
+    private quality: LookQualityTier,
+    private readonly source: RegionalSource,
+    private readonly world: RegionalScene,
+    private readonly life: AbortController,
+    private readonly stop: () => void,
+  ) {
+    const { header, tiles } = source.index;
+    this.extent = extentOf(source.index);
+    const { bm, heightMin, heightMax, min, max } = this.extent;
+    this.root.name = `world_${world.id}`;
+    // The contract names only what selects a stage or a weather; the file holds them whole.
+    const { timeStages, weatherPresets } = world.worldState;
+    this.worldState = {
+      ...world.worldState,
+      timeStages: timeStages as readonly (AshfoxWorldTimeStage & (typeof timeStages)[number])[],
+      weatherPresets: weatherPresets as readonly AshfoxWorldWeatherPreset[],
+      life: undefined,
+      nightLights: [],
+    };
+    this.root.userData.worldMeta = {
+      size: Math.max(max[0] - min[0], max[2] - min[2]),
+      heightMin,
+      heightMax,
+      playableBounds: { min, max },
+      atmosphere: world.atmosphere,
+      water: world.water,
+      seaLevel: world.seaLevel,
+      quality,
+      worldState: this.worldState,
+    };
+
+    this.particleBudget = createWorldParticleBudget(quality);
+    this.lighting = createWorldLighting(this.root, this.worldState, {
+      quality,
+      reserve: true,
+      maxLights: options.lighting?.maxLights,
+      shadowLights: options.lighting?.shadowLights,
     });
-    sceneData.__ashfoxPhase2Producers = producers;
-    bricks.sync(stream.shown());
-  };
-  const areaLights: Phase2AreaLightInput[] = [];
-  const syncRayState = (): void =>
-    syncWorldRayState(producers, world, lighting, water.meshes, areaLights, atmosphere);
+    this.weather = createWorldWeatherController(this.root, {
+      quality,
+      wetness: this.wetness,
+      particleBudget: this.particleBudget,
+      worldState: this.worldState,
+      heightRange: [heightMin, Math.max(heightMin + 1, heightMax)],
+    });
+    this.renderer = options.renderer;
+    this.attachedCamera = options.camera;
+    this.water = createWaterSurfaceRegistry({
+      seaLevel: world.seaLevel,
+      waterBodies: world.water,
+      quality,
+      gridBounds: { minX: min[0], minZ: min[2], maxX: max[0], maxZ: max[2] },
+    });
+    this.shore = createRegionalShore(bm, [heightMin, heightMax]);
 
-  const sun = new THREE.Vector3(0.45, 0.78, -0.42).normalize();
-  const floraSun = { value: sun };
-  const floraClones = new Map<THREE.Material, THREE.Material>();
-  const floraEnvironment = {
-    get windSpeed() {
-      return profile?.windSpeed ?? 0;
-    },
-    sunColor: { value: new THREE.Color(1, 1, 1) },
-    alphaToCoverage: false,
-  };
-  const syncWaterAtmo = (wetOnly = false): void => {
-    const wet = wetness.getState();
-    water.syncWetness(wet.rainIntensity, wet.surfaceWetness, wetness.getRippleTime());
-    syncRayState();
-    if (wetOnly || !atmosphere) return;
-    sun.copy(atmosphere.getSunDirection());
-    sunElevation.value = activeTime === 'night' ? 0 : sun.y;
-    floraEnvironment.sunColor.value.copy(atmosphere.getSunColor());
-    water.syncEnv(atmosphere.getWaterEnv());
-  };
-  const actors = createRegionalActors(
-    {
-      root,
-      ground: queries.ground,
-      added: (holder, meshes) => {
-        atmosphere?.prepareRoot(holder, meshes);
-        compile(holder);
+    this.activeTime = this.worldState.defaultStage;
+    this.profile = this.worldState.weatherPresets[0];
+    this.sunElevation = { value: this.activeTime === 'night' ? 0 : 0.78 };
+    this.appliedFogMult = this.profile?.fogMultiplier ?? 1;
+    this.applyWind();
+    this.floraEnvironment = this.createFloraEnvironment();
+
+    this.textures = createRegionalTextures(
+      source,
+      options.renderer,
+      options.transcoder,
+      life.signal,
+    );
+    this.models = createRegionalModels(
+      source,
+      this.textures,
+      (archetype, error) => this.failures.push({ label: archetype.id, error }),
+      life.signal,
+      (texture) => this.renderer?.initTexture(texture),
+    );
+    this.draw = this.createDraw();
+    this.stream = createStream(
+      source,
+      this.models,
+      this.draw,
+      () => this.reader!,
+      RESIDENT_MB[quality] << 20,
+    );
+    this.queries = createRegionalQueries(header, (tx, tz) => {
+      const key = regionalTileKey(0, tx, tz);
+      return tiles.has(key) ? this.stream.mountedOf(key) : null;
+    });
+    this.bricks = createRegionalBricks(
+      source,
+      this.root,
+      () => this.producers,
+      (error) => this.failures.push({ label: 'light bricks', error }),
+    );
+    this.actors = createRegionalActors(
+      {
+        root: this.root,
+        ground: this.queries.ground,
+        added: (holder, meshes) => {
+          this.atmosphere?.prepareRoot(holder, meshes);
+          this.compile(holder);
+        },
+        removed: (holder) => this.atmosphere?.releaseRoot(holder),
       },
-      removed: (holder) => atmosphere?.releaseRoot(holder),
-    },
-    header,
-    models.models,
-  );
-  let fixtures: RegionalFixtures = regionalFixtures(header, []);
-  let particles: AshfoxWorldParticlesController | undefined;
-  let emitted = '';
+      header,
+      this.models.models,
+    );
+    this.fixtures = regionalFixtures(header, []);
+    this.handle = this.createHandle();
+  }
+
+  /** Hands the world out once its roots are drawn; a failure releases everything made. */
+  async open(): Promise<AshfoxRegionalWorldHandle> {
+    const { options, source, root, handle } = this;
+    const { scene, signal } = options;
+    const { header } = source.index;
+    const { min, max } = this.extent;
+    try {
+      this.weather.setOcclusionQuery((wx, wz) =>
+        Math.max(this.roofAt(wx, wz), this.queries.heightAt(wx, wz) ?? -Infinity),
+      );
+      (options.parent ?? scene).add(root);
+      this.lighting.attachPointShadows(scene);
+      (this.sceneData().__ashfoxBeforeRender ??= []).push(this.beforeRender);
+      this.ensureProducers();
+      this.ambience = await createRegionalSound(options.ambiencePool, this.world, this.quality, {
+        bounds: { min, max },
+        water: this.water.meshes,
+        inside: ({ x, y, z }) => this.wetExposureAt(x, y, z) <= 0,
+      });
+      await this.textures.arrays(root);
+      this.reader = createRegionalTileReader(source);
+      await Promise.all(header.flights.map(({ archetype }) => this.models.load(archetype)));
+      this.lookFrom(options.camera ?? [0, 0, 0]);
+      // The coarsest tiles first: without them there is no world to hand out.
+      this.stream.retarget(this.eye, 0);
+      await this.stream.settle(this.rank);
+      signal?.throwIfAborted();
+      if (this.stream.shown().length < header.roots.length) {
+        throw new Error(`Regional world did not load: ${this.stream.stats().lastError}`);
+      }
+      this.afterSwap();
+      if (options.enableAtmosphere ?? Boolean(this.renderer)) {
+        this.attachAtmosphere(this.renderer, options.camera);
+      }
+      return handle;
+    } catch (error) {
+      this.dispose();
+      throw error;
+    }
+  }
+
+  private createDraw() {
+    const { options, water } = this;
+    return createRegionalDraw(
+      {
+        root: this.root,
+        waterMeshes: water.meshes,
+        adoptWaterConfig: water.adoptExportedConfig,
+        atmosphere: () => this.atmosphere,
+        pomOptions: () => ({ quality: this.quality, sunElevation: this.sunElevation }),
+        bindWindows: this.lighting.bindWindows,
+        bindFlora: (holder, meshes) =>
+          bindChunkFloraMeshes(
+            holder,
+            this.clock,
+            this.floraClones,
+            this.floraSun,
+            this.floraEnvironment,
+            meshes,
+          ),
+        compile: (holder) => this.compile(holder),
+        uniformsOf: (material) =>
+          (
+            options.renderer.properties?.get(material) as {
+              uniforms?: Record<string, THREE.IUniform>;
+            }
+          )?.uniforms,
+      },
+      this.source.index.header,
+      this.models.models,
+    );
+  }
+
+  private createFloraEnvironment() {
+    const windSpeed = () => this.profile?.windSpeed ?? 0;
+    return {
+      get windSpeed() {
+        return windSpeed();
+      },
+      sunColor: { value: new THREE.Color(1, 1, 1) },
+      alphaToCoverage: false,
+    };
+  }
+
+  private sceneData() {
+    return this.options.scene.userData as {
+      __ashfoxBeforeRender?: RegionalWorld['beforeRender'][];
+      __ashfoxPhase2Producers?: Phase2ProducerBundle;
+    };
+  }
+
+  private applyWind(): void {
+    const speed = this.profile?.windSpeed ?? 0;
+    this.wind.x = speed * 0.9;
+    this.wind.z = speed * 0.35;
+  }
+
+  /** Starts the programs of new objects before the frame that first draws them. */
+  private compile(holder: THREE.Object3D): void {
+    const { renderer, scene } = this.options;
+    if (!this.attachedCamera) return;
+    this.producers?.hookGi(holder);
+    renderer.compile(holder, this.attachedCamera, scene);
+    this.lighting.compilePointShadows(renderer, holder, this.attachedCamera);
+  }
+
+  private lookFrom(target: THREE.Camera | readonly [number, number, number]): void {
+    if (Array.isArray(target)) {
+      this.viewed = undefined;
+      this.eyePoint.fromArray(target);
+    } else {
+      const viewed = (this.viewed = target as THREE.Camera);
+      resolveCameraWorldPosition(viewed, this.eyePoint);
+      this.projection.multiplyMatrices(viewed.projectionMatrix, viewed.matrixWorldInverse);
+      this.frustum.setFromProjectionMatrix(this.projection);
+    }
+    this.draw.reach(this.eyePoint);
+    this.root.worldToLocal(this.eyePoint);
+    this.eye[0] = Math.floor(this.eyePoint.x / this.extent.bm);
+    this.eye[1] = Math.floor(this.eyePoint.z / this.extent.bm);
+  }
+
+  /** Nearer tiles first, those out of view half as urgent. */
+  private readonly rank = (tile: RegionalTileRecord): number => {
+    const { bm, side } = this.extent;
+    const span = side * 2 ** tile.level;
+    const box = this.boxScratch;
+    box.min.set(tile.x * span, tile.minTick * 0.5 * bm, tile.z * span);
+    box.max.set((tile.x + 1) * span, tile.maxTick * 0.5 * bm, (tile.z + 1) * span);
+    const away = box.distanceToPoint(this.eyePoint);
+    box.applyMatrix4(this.root.matrixWorld);
+    return this.viewed && !this.frustum.intersectsBox(box) ? away * 2 + side : away;
+  };
+
+  private ensureProducers(): void {
+    if (this.producers) return;
+    this.producers = createPhase2FrameController({
+      root: this.root,
+      renderer: this.renderer,
+      tier: this.quality,
+      getResidentChunks: this.bricks.resident,
+    });
+    this.sceneData().__ashfoxPhase2Producers = this.producers;
+    this.bricks.sync(this.stream.shown());
+  }
+
+  private syncRayState(): void {
+    syncWorldRayState(
+      this.producers,
+      this.world,
+      this.lighting,
+      this.water.meshes,
+      this.areaLights,
+      this.atmosphere,
+    );
+  }
+
+  private syncWaterAtmo(wetOnly = false): void {
+    const wet = this.wetness.getState();
+    this.water.syncWetness(wet.rainIntensity, wet.surfaceWetness, this.wetness.getRippleTime());
+    this.syncRayState();
+    const { atmosphere } = this;
+    if (wetOnly || !atmosphere) return;
+    this.sun.copy(atmosphere.getSunDirection());
+    this.sunElevation.value = this.activeTime === 'night' ? 0 : this.sun.y;
+    this.floraEnvironment.sunColor.value.copy(atmosphere.getSunColor());
+    this.water.syncEnv(atmosphere.getWaterEnv());
+  }
+
   /** Hands the lamps, emitters and actors of what is shown now to their owners. */
-  const syncFixtures = (): void => {
-    const placements = draw.placements();
-    actors.place(placements);
-    fixtures = regionalFixtures(header, placements);
-    lighting.setLights({ ...worldState, ...fixtures });
-    const { emitters } = fixtures;
+  private syncFixtures(): void {
+    const placements = this.draw.placements();
+    this.actors.place(placements);
+    this.fixtures = regionalFixtures(this.source.index.header, placements);
+    this.lighting.setLights({ ...this.worldState, ...this.fixtures });
+    const { emitters } = this.fixtures;
     const ids = emitters.map(({ seed, preset }) => `${seed} ${preset}`).sort();
-    if (ids.join() === emitted) return;
-    emitted = ids.join();
+    if (ids.join() === this.emitted) return;
+    this.emitted = ids.join();
     // The old controller goes last: disposing it first would release the program both use.
-    const previous = particles;
-    particles =
+    const previous = this.particles;
+    this.particles =
       emitters.length === 0
         ? undefined
-        : createWorldParticlesController(root, emitters, {
-            quality,
-            particleBudget,
-            presets: world.worldState.life.ambientPresets,
+        : createWorldParticlesController(this.root, emitters, {
+            quality: this.quality,
+            particleBudget: this.particleBudget,
+            presets: this.world.worldState.life.ambientPresets,
           });
-    if (particles) compile(particles.group);
+    if (this.particles) this.compile(this.particles.group);
     previous?.dispose();
-  };
-  const afterSwap = (): void => {
-    if (!draw.flush()) return;
-    syncFixtures();
-    bricks.sync(stream.shown());
-    water.syncBinding();
-    if (shore.sync(water.meshes)) atmosphere?.setShoreMap(shore.map);
-    syncWaterAtmo();
-    weather.markOcclusionDirty();
-  };
-  const streamFrame = (camera: THREE.Camera | undefined, still: boolean): void => {
-    if (camera) lookFrom(camera);
-    stream.retarget(eye, REACH[quality]);
-    stream.step(rank, still);
-    afterSwap();
-  };
-  const settle = async (): Promise<void> => {
-    stream.retarget(eye, REACH[quality]);
-    await stream.settle(rank);
-    afterSwap();
-  };
+  }
+
+  private afterSwap(): void {
+    if (!this.draw.flush()) return;
+    this.syncFixtures();
+    this.bricks.sync(this.stream.shown());
+    this.water.syncBinding();
+    if (this.shore.sync(this.water.meshes)) this.atmosphere?.setShoreMap(this.shore.map);
+    this.syncWaterAtmo();
+    this.weather.markOcclusionDirty();
+  }
+
+  private async streamAround(
+    target: THREE.Camera | readonly [number, number, number],
+  ): Promise<RegionalStreamStats> {
+    if (this.disposed) return this.stats();
+    this.lookFrom(target);
+    this.stream.retarget(this.eye, REACH[this.quality]);
+    await this.stream.settle(this.rank);
+    this.afterSwap();
+    return this.stats();
+  }
+
+  private stats(): RegionalStreamStats {
+    const stats = this.stream.stats();
+    const failed = this.failures[0];
+    if (!failed) return stats;
+    return {
+      ...stats,
+      failed: stats.failed + this.failures.length,
+      lastError: stats.lastError ?? `${failed.label}: ${String(failed.error)}`,
+    };
+  }
 
   /** Top of the highest placed archetype over the point, as a shelter against rain and sky. */
-  const roofAt = (x: number, z: number): number => {
+  private roofAt(x: number, z: number): number {
     let top = -Infinity;
+    const { header } = this.source.index;
     const placed = new THREE.Matrix4();
     const box = new THREE.Box3();
-    for (const placement of draw.placements()) {
-      const model = models.models.get(placement.archetype);
+    for (const placement of this.draw.placements()) {
+      const model = this.models.models.get(placement.archetype);
       if (!model || model.crowd) continue;
       regionalPlacementMatrix(header, header.archetypes[placement.archetype]!, placement, placed);
       box.copy(model.bounds).applyMatrix4(placed);
@@ -439,331 +581,365 @@ export async function loadRegionalWorld(
       }
     }
     return top;
-  };
+  }
 
-  const dynamicEntities = new Set<THREE.Object3D>();
-  const exposurePoint = new THREE.Vector3();
-  let appliedFogMult = profile?.fogMultiplier ?? 1;
-  const cameraPosition = new THREE.Vector3();
-  const fogMultAt = (camera?: THREE.Camera): number => {
-    const mult = profile?.fogMultiplier ?? 1;
+  private wetExposureAt(wx: number, wy: number, wz: number): number {
+    const at = this.root.worldToLocal(this.exposurePoint.set(wx, wy, wz));
+    const span = this.queries.sampleVerticalSpanAt(at.x, at.z, at.y);
+    if (span?.subterranean && at.y <= span.ceilingY) return span.skyAccess;
+    return at.y < this.roofAt(at.x, at.z) - 0.5 ? 0 : 1;
+  }
+
+  private fogMultAt(camera?: THREE.Camera): number {
+    const mult = this.profile?.fogMultiplier ?? 1;
     if (mult === 1 || !camera) return mult;
-    const at = resolveCameraWorldPosition(camera, cameraPosition);
-    return handle.queryWetExposureAt(at.x, at.y, at.z) <= 0 ? 1 : mult;
-  };
-  const applyAtmo = (bake = false, camera = attachedCamera): void => {
-    const stage = stages().find((s) => s.stage === activeTime);
+    const at = resolveCameraWorldPosition(camera, this.cameraPosition);
+    return this.wetExposureAt(at.x, at.y, at.z) <= 0 ? 1 : mult;
+  }
+
+  private stageNamed(stage: string) {
+    return this.worldState.timeStages.find((s) => s.stage === stage);
+  }
+
+  private applyAtmo(bake = false, camera = this.attachedCamera): void {
+    const stage = this.stageNamed(this.activeTime);
     if (!stage) return;
-    appliedFogMult = fogMultAt(camera);
-    if (atmosphere) {
-      atmosphere.setStage(stage, { weatherMultiplier: appliedFogMult, bake });
-      syncWaterAtmo();
+    this.appliedFogMult = this.fogMultAt(camera);
+    if (this.atmosphere) {
+      this.atmosphere.setStage(stage, { weatherMultiplier: this.appliedFogMult, bake });
+      this.syncWaterAtmo();
       return;
     }
-    scene.fog = new THREE.FogExp2(stage.fogColor, stage.fogDensity * appliedFogMult);
-  };
-  const attachAtmosphere = (
+    const density = stage.fogDensity * this.appliedFogMult;
+    this.options.scene.fog = new THREE.FogExp2(stage.fogColor, density);
+  }
+
+  private attachAtmosphere(
     nextRenderer?: THREE.WebGLRenderer,
     camera?: THREE.Camera,
     enabled = true,
-  ): AshfoxWorldAtmosphere => {
-    renderer = nextRenderer ?? renderer;
-    attachedCamera = camera ?? attachedCamera;
-    if (activeCamera) applyWorldLens(attachedCamera, activeCamera);
-    ensureProducers();
-    if (!atmosphere) {
-      atmosphere = createAshfoxWorldAtmosphere(scene, renderer, {
-        quality,
-        wetnessController: wetness,
-      });
-      atmosphere.attach(root, camera);
-      atmosphere.setEnabled(enabled);
-      atmosphere.setShoreMap(shore.map);
-      draw.prepareAll();
-      for (const entity of dynamicEntities) {
-        prepareDynamicEntityWetExposure(entity);
-        atmosphere.prepareRoot(entity);
-      }
-      applyAtmo(true);
-      compile(root);
-      if (particles) compile(particles.group);
-    }
-    syncWaterAtmo();
+  ): AshfoxWorldAtmosphere {
+    this.renderer = nextRenderer ?? this.renderer;
+    this.attachedCamera = camera ?? this.attachedCamera;
+    if (this.activeCamera) applyWorldLens(this.attachedCamera, this.activeCamera);
+    this.ensureProducers();
+    const atmosphere = this.atmosphere ?? this.createAtmosphere(camera, enabled);
+    this.syncWaterAtmo();
     return atmosphere;
-  };
+  }
 
-  const frame = (dt: number, camera: THREE.Camera | undefined, still: boolean): void => {
-    if (activeCamera) applyWorldLens(camera, activeCamera);
-    streamFrame(camera, still);
+  private createAtmosphere(camera: THREE.Camera | undefined, enabled: boolean) {
+    const atmosphere = createAshfoxWorldAtmosphere(this.options.scene, this.renderer, {
+      quality: this.quality,
+      wetnessController: this.wetness,
+    });
+    this.atmosphere = atmosphere;
+    atmosphere.attach(this.root, camera);
+    atmosphere.setEnabled(enabled);
+    atmosphere.setShoreMap(this.shore.map);
+    this.draw.prepareAll();
+    for (const entity of this.dynamicEntities) {
+      prepareDynamicEntityWetExposure(entity);
+      atmosphere.prepareRoot(entity);
+    }
+    this.applyAtmo(true);
+    this.compile(this.root);
+    if (this.particles) this.compile(this.particles.group);
+    return atmosphere;
+  }
+
+  private frame(dt: number, camera: THREE.Camera | undefined, still: boolean): void {
+    if (this.activeCamera) applyWorldLens(camera, this.activeCamera);
+    if (camera) this.lookFrom(camera);
+    this.stream.retarget(this.eye, REACH[this.quality]);
+    this.stream.step(this.rank, still);
+    this.afterSwap();
     if (dt > 0) {
-      water.advanceTime(dt);
-      clock.advance(dt);
+      this.water.advanceTime(dt);
+      this.clock.advance(dt);
     }
-    water.updateUnderwater(scene, camera, false, still, dt > 0);
-    if (camera) {
-      const at = resolveCameraWorldPosition(camera, cameraPosition);
-      if (fogMultAt(camera) !== appliedFogMult) applyAtmo(false, camera);
-      const local = root.worldToLocal(exposurePoint.copy(at));
-      const underground = queries.subterraneanFactor(local.x, local.y, local.z);
-      atmosphere?.setSubterraneanFactor(underground);
-      water.setSubterraneanFactor(underground);
-    }
-    if (!still) wetness.update(dt);
+    this.water.updateUnderwater(this.options.scene, camera, false, still, dt > 0);
+    if (camera) this.shelter(camera);
+    if (!still) this.wetness.update(dt);
+    this.updateSky(dt, camera, still);
+    this.updateLife(dt, camera, still);
+  }
+
+  /** What the camera being under a roof or the ground changes. */
+  private shelter(camera: THREE.Camera): void {
+    const at = resolveCameraWorldPosition(camera, this.cameraPosition);
+    if (this.fogMultAt(camera) !== this.appliedFogMult) this.applyAtmo(false, camera);
+    const local = this.root.worldToLocal(this.exposurePoint.copy(at));
+    const underground = this.queries.subterraneanFactor(local.x, local.y, local.z);
+    this.atmosphere?.setSubterraneanFactor(underground);
+    this.water.setSubterraneanFactor(underground);
+  }
+
+  private updateSky(dt: number, camera: THREE.Camera | undefined, still: boolean): void {
+    const { atmosphere } = this;
     if (atmosphere?.isActive()) {
       if (still && camera) atmosphere.updateStill(camera);
       else atmosphere.update(camera, dt);
     } else {
       atmosphere?.syncWetness();
-      lighting.update(camera, still ? 0 : dt);
+      this.lighting.update(camera, still ? 0 : dt);
     }
-    weather.update(dt, activeTime, wind, camera, atmosphere?.getSkyColor(), profile?.precipKind);
-    actors.update(still ? 0 : dt, activeTime);
-    if (particles) {
-      const at = camera && root.worldToLocal(resolveCameraWorldPosition(camera, cameraPosition));
-      const sky = atmosphere?.getSkyColor();
-      particles.update(dt, activeTime, wind, at, camera, sky, profile?.preset);
-    }
-    syncWaterAtmo(!still);
-    if (!still && ambience) {
-      let strongest = 1;
-      for (const preset of presets()) strongest = Math.max(strongest, preset.windSpeed);
-      ambience.update(
-        camera ?? options.camera,
-        activeTime,
-        wetness.getState().rainIntensity,
-        (profile?.windSpeed ?? 0) / strongest,
-      );
-    }
-    for (const entity of dynamicEntities) {
-      syncDynamicEntityWetExposure(entity, handle.queryWetExposureAt);
-    }
-  };
-
-  const beforeRender = (r: THREE.WebGLRenderer, s: THREE.Scene, c: THREE.Camera): void => {
-    if (disposed) return;
-    lighting.renderPointShadows(r, s, c);
-    water.updateUnderwater(s, c, true);
-  };
-  const handle: AshfoxRegionalWorldHandle = {
-    id: world.id,
-    world,
-    root,
-    get activeTimeStage() {
-      return activeTime;
-    },
-    get activeWeather() {
-      return profile?.preset ?? '';
-    },
-    get atmosphere() {
-      return atmosphere;
-    },
-    get weather() {
-      return weather;
-    },
-    get producers() {
-      return producers;
-    },
-    stats: () => {
-      const stats = stream.stats();
-      const failed = failures[0];
-      return failed
-        ? {
-            ...stats,
-            failed: stats.failed + failures.length,
-            lastError: stats.lastError ?? `${failed.label}: ${String(failed.error)}`,
-          }
-        : stats;
-    },
-    shownTiles: () => stream.shown(),
-    async streamAround(target) {
-      if (disposed) return handle.stats();
-      lookFrom(target);
-      await settle();
-      return handle.stats();
-    },
-    setCamera(intent) {
-      if (disposed) return;
-      setWorldCamera(root, intent, attachedCamera);
-      activeCamera = intent;
-    },
-    setQuality(tier) {
-      if (disposed || quality === tier) return;
-      quality = readWorldQuality(tier);
-      (root.userData.worldMeta as { quality?: LookQualityTier }).quality = quality;
-      weather.setQuality(quality);
-      lighting.setQuality(quality, scene);
-      updateWorldPomQuality(root, quality);
-      ambience?.setQuality(quality);
-      particles?.setQuality(quality);
-      const attached = atmosphere?.isAttached();
-      const enabled = atmosphere?.isActive();
-      atmosphere?.dispose();
-      atmosphere = undefined;
-      water.setQuality(quality);
-      producers?.setTier(quality);
-      if (attached) attachAtmosphere(renderer, attachedCamera, enabled);
-    },
-    setTimeStage(stage) {
-      const hit = stages().find((s) => s.stage === stage);
-      if (!hit || activeTime === stage) return hit;
-      activeTime = stage;
-      sunElevation.value = stage === 'night' ? 0 : sun.y;
-      lighting.setStage(stage);
-      applyAtmo(true);
-      return hit;
-    },
-    setWeather(preset) {
-      const hit = presets().find((w) => w.preset === preset);
-      if (!hit) return undefined;
-      profile = hit;
-      weather.setProfile(hit);
-      applyWind();
-      atmosphere?.syncWetness();
-      applyAtmo();
-      syncWaterAtmo(true);
-      return hit;
-    },
-    setWetness(partial) {
-      const next = wetness.setWetness(partial);
-      atmosphere?.syncWetness();
-      syncWaterAtmo(true);
-      return next;
-    },
-    getWetness: () => wetness.getState(),
-    queryWetExposureAt(wx, wy, wz) {
-      const at = root.worldToLocal(exposurePoint.set(wx, wy, wz));
-      const span = queries.sampleVerticalSpanAt(at.x, at.z, at.y);
-      if (span?.subterranean && at.y <= span.ceilingY) return span.skyAccess;
-      return at.y < roofAt(at.x, at.z) - 0.5 ? 0 : 1;
-    },
-    bindDynamicEntity(entity) {
-      if (disposed) throw new Error('Owning world is disposed');
-      if (ENTITY_OWNERS.has(entity)) throw new Error('Entity already has an owning world');
-      ENTITY_OWNERS.set(entity, handle);
-      const detach = (): void => {
-        dynamicEntities.delete(entity);
-        if (ENTITY_OWNERS.get(entity) === handle) ENTITY_OWNERS.delete(entity);
-        atmosphere?.releaseRoot(entity);
-      };
-      try {
-        prepareDynamicEntityWetExposure(entity);
-        dynamicEntities.add(entity);
-        atmosphere?.prepareRoot(entity);
-        syncDynamicEntityWetExposure(entity, handle.queryWetExposureAt);
-      } catch (error) {
-        detach();
-        throw error;
-      }
-      return () => {
-        if (dynamicEntities.has(entity)) detach();
-      };
-    },
-    getActiveNightLights: () => (activeTime === 'night' ? fixtures.nightLights : []),
-    getActiveSubterraneanLights: () => fixtures.subterraneanLights,
-    setWaterMaterial: water.setCustomMaterial,
-    updateWater(dt) {
-      if (disposed || !(dt > 0)) return;
-      water.advanceTime(dt);
-      clock.advance(dt);
-    },
-    updateFlora(dt) {
-      if (!disposed && dt > 0) clock.advance(dt);
-    },
-    attachAtmosphere: (nextRenderer, camera) => attachAtmosphere(nextRenderer, camera),
-    render(camera) {
-      if (activeCamera) applyWorldLens(camera, activeCamera);
-      if (renderer && !disposed) {
-        beforeRender(renderer, scene, camera);
-        if (producers && !producers.isDisposed()) {
-          syncRayState();
-          producers.syncGi(scene);
-          producers.syncSun(renderer, scene, null);
-        }
-      }
-      return false;
-    },
-    update(dt, camera) {
-      if (!disposed) frame(dt, camera, false);
-    },
-    updateStill(camera, time = 1) {
-      if (disposed) return;
-      water.time.value = 0;
-      clock.value = 0;
-      weather.reset();
-      lighting.reset();
-      actors.reset();
-      particles?.reset();
-      frame(time, camera, true);
-    },
-    findPath: queries.findPath,
-    heightAt: (wx, wz, refY) => queries.heightAt(wx, wz, refY),
-    sampleVerticalSpanAt: (wx, wz, refY) => queries.sampleVerticalSpanAt(wx, wz, refY),
-    isWalkableAt: (wx, wz, refY) => queries.isWalkableAt(wx, wz, refY),
-    dispose() {
-      if (disposed) return;
-      disposed = true;
-      signal?.removeEventListener('abort', stop);
-      life.abort();
-      ambience?.dispose();
-      bricks.dispose();
-      if (producers && sceneData.__ashfoxPhase2Producers === producers) {
-        delete sceneData.__ashfoxPhase2Producers;
-      }
-      producers?.dispose();
-      producers = undefined;
-      stream.dispose();
-      actors.dispose();
-      particles?.dispose();
-      draw.dispose();
-      models.dispose();
-      for (const material of reader?.materials.values() ?? []) disposeRegionalMaterial(material);
-      textures.dispose();
-      lighting.dispose();
-      weather.dispose();
-      const hooks = sceneData.__ashfoxBeforeRender;
-      const at = hooks?.indexOf(beforeRender) ?? -1;
-      if (at >= 0) hooks!.splice(at, 1);
-      water.dispose(scene);
-      shore.dispose();
-      for (const entity of dynamicEntities) ENTITY_OWNERS.delete(entity);
-      dynamicEntities.clear();
-      atmosphere?.dispose();
-      atmosphere = undefined;
-      for (const clone of floraClones.values()) clone.dispose();
-      releaseFloraDepthMaterials(clock);
-      root.removeFromParent();
-    },
-  };
-
-  try {
-    weather.setOcclusionQuery((wx, wz) =>
-      Math.max(roofAt(wx, wz), queries.heightAt(wx, wz) ?? -Infinity),
-    );
-    (options.parent ?? scene).add(root);
-    lighting.attachPointShadows(scene);
-    (sceneData.__ashfoxBeforeRender ??= []).push(beforeRender);
-    ensureProducers();
-    ambience = await createRegionalSound(options.ambiencePool, world, quality, {
-      bounds: { min, max },
-      water: water.meshes,
-      inside: ({ x, y, z }) => handle.queryWetExposureAt(x, y, z) <= 0,
-    });
-    await textures.arrays(root);
-    reader = createRegionalTileReader(source);
-    await Promise.all(header.flights.map(({ archetype }) => models.load(archetype)));
-    lookFrom(options.camera ?? [0, 0, 0]);
-    // The coarsest tiles first: without them there is no world to hand out.
-    stream.retarget(eye, 0);
-    await stream.settle(rank);
-    signal?.throwIfAborted();
-    if (stream.shown().length < header.roots.length) {
-      throw new Error(`Regional world did not load: ${stream.stats().lastError}`);
-    }
-    afterSwap();
-    if (options.enableAtmosphere ?? Boolean(renderer)) attachAtmosphere(renderer, options.camera);
-    return handle;
-  } catch (error) {
-    handle.dispose();
-    throw error;
   }
+
+  private updateLife(dt: number, camera: THREE.Camera | undefined, still: boolean): void {
+    const { activeTime, wind, profile } = this;
+    const sky = () => this.atmosphere?.getSkyColor();
+    this.weather.update(dt, activeTime, wind, camera, sky(), profile?.precipKind);
+    this.actors.update(still ? 0 : dt, activeTime);
+    if (this.particles) {
+      const at =
+        camera && this.root.worldToLocal(resolveCameraWorldPosition(camera, this.cameraPosition));
+      this.particles.update(dt, activeTime, wind, at, camera, sky(), profile?.preset);
+    }
+    this.syncWaterAtmo(!still);
+    if (!still) this.updateSound(camera);
+    for (const entity of this.dynamicEntities) {
+      syncDynamicEntityWetExposure(entity, this.handle.queryWetExposureAt);
+    }
+  }
+
+  private updateSound(camera: THREE.Camera | undefined): void {
+    if (!this.ambience) return;
+    let strongest = 1;
+    for (const preset of this.worldState.weatherPresets) {
+      strongest = Math.max(strongest, preset.windSpeed);
+    }
+    this.ambience.update(
+      camera ?? this.options.camera,
+      this.activeTime,
+      this.wetness.getState().rainIntensity,
+      (this.profile?.windSpeed ?? 0) / strongest,
+    );
+  }
+
+  private readonly beforeRender = (
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+  ): void => {
+    if (this.disposed) return;
+    this.lighting.renderPointShadows(renderer, scene, camera);
+    this.water.updateUnderwater(scene, camera, true);
+  };
+
+  private setQuality(tier: LookQualityTier): void {
+    if (this.disposed || this.quality === tier) return;
+    const quality = (this.quality = readWorldQuality(tier));
+    (this.root.userData.worldMeta as { quality?: LookQualityTier }).quality = quality;
+    this.weather.setQuality(quality);
+    this.lighting.setQuality(quality, this.options.scene);
+    updateWorldPomQuality(this.root, quality);
+    this.ambience?.setQuality(quality);
+    this.particles?.setQuality(quality);
+    const attached = this.atmosphere?.isAttached();
+    const enabled = this.atmosphere?.isActive();
+    this.atmosphere?.dispose();
+    this.atmosphere = undefined;
+    this.water.setQuality(quality);
+    this.producers?.setTier(quality);
+    if (attached) this.attachAtmosphere(this.renderer, this.attachedCamera, enabled);
+  }
+
+  private setTimeStage(stage: Parameters<AshfoxRegionalWorldHandle['setTimeStage']>[0]) {
+    const hit = this.stageNamed(stage);
+    if (!hit || this.activeTime === stage) return hit;
+    this.activeTime = stage;
+    this.sunElevation.value = stage === 'night' ? 0 : this.sun.y;
+    this.lighting.setStage(stage);
+    this.applyAtmo(true);
+    return hit;
+  }
+
+  private setWeather(preset: string) {
+    const hit = this.worldState.weatherPresets.find((w) => w.preset === preset);
+    if (!hit) return undefined;
+    this.profile = hit;
+    this.weather.setProfile(hit);
+    this.applyWind();
+    this.atmosphere?.syncWetness();
+    this.applyAtmo();
+    this.syncWaterAtmo(true);
+    return hit;
+  }
+
+  private setWetness(partial: Parameters<WetnessController['setWetness']>[0]) {
+    const next = this.wetness.setWetness(partial);
+    this.atmosphere?.syncWetness();
+    this.syncWaterAtmo(true);
+    return next;
+  }
+
+  private bindDynamicEntity(entity: THREE.Object3D): () => void {
+    const { handle, dynamicEntities } = this;
+    if (this.disposed) throw new Error('Owning world is disposed');
+    if (ENTITY_OWNERS.has(entity)) throw new Error('Entity already has an owning world');
+    ENTITY_OWNERS.set(entity, handle);
+    const detach = (): void => {
+      dynamicEntities.delete(entity);
+      if (ENTITY_OWNERS.get(entity) === handle) ENTITY_OWNERS.delete(entity);
+      this.atmosphere?.releaseRoot(entity);
+    };
+    try {
+      prepareDynamicEntityWetExposure(entity);
+      dynamicEntities.add(entity);
+      this.atmosphere?.prepareRoot(entity);
+      syncDynamicEntityWetExposure(entity, handle.queryWetExposureAt);
+    } catch (error) {
+      detach();
+      throw error;
+    }
+    return () => {
+      if (dynamicEntities.has(entity)) detach();
+    };
+  }
+
+  private render(camera: THREE.Camera): boolean {
+    if (this.activeCamera) applyWorldLens(camera, this.activeCamera);
+    if (this.renderer && !this.disposed) {
+      const { scene } = this.options;
+      this.beforeRender(this.renderer, scene, camera);
+      if (this.producers && !this.producers.isDisposed()) {
+        this.syncRayState();
+        this.producers.syncGi(scene);
+        this.producers.syncSun(this.renderer, scene, null);
+      }
+    }
+    return false;
+  }
+
+  private updateStill(camera: THREE.Camera, time: number): void {
+    if (this.disposed) return;
+    this.water.time.value = 0;
+    this.clock.value = 0;
+    this.weather.reset();
+    this.lighting.reset();
+    this.actors.reset();
+    this.particles?.reset();
+    this.frame(time, camera, true);
+  }
+
+  private dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.options.signal?.removeEventListener('abort', this.stop);
+    this.life.abort();
+    this.ambience?.dispose();
+    this.bricks.dispose();
+    const sceneData = this.sceneData();
+    if (this.producers && sceneData.__ashfoxPhase2Producers === this.producers) {
+      delete sceneData.__ashfoxPhase2Producers;
+    }
+    this.producers?.dispose();
+    this.producers = undefined;
+    this.stream.dispose();
+    this.actors.dispose();
+    this.particles?.dispose();
+    this.draw.dispose();
+    this.models.dispose();
+    for (const material of this.reader?.materials.values() ?? []) {
+      disposeRegionalMaterial(material);
+    }
+    this.textures.dispose();
+    this.lighting.dispose();
+    this.weather.dispose();
+    const hooks = sceneData.__ashfoxBeforeRender;
+    const at = hooks?.indexOf(this.beforeRender) ?? -1;
+    if (at >= 0) hooks!.splice(at, 1);
+    this.water.dispose(this.options.scene);
+    this.shore.dispose();
+    for (const entity of this.dynamicEntities) ENTITY_OWNERS.delete(entity);
+    this.dynamicEntities.clear();
+    this.atmosphere?.dispose();
+    this.atmosphere = undefined;
+    for (const clone of this.floraClones.values()) clone.dispose();
+    releaseFloraDepthMaterials(this.clock);
+    this.root.removeFromParent();
+  }
+
+  private createHandle(): AshfoxRegionalWorldHandle {
+    const { world, root, queries, water, weather, clock } = this;
+    const state = {
+      time: () => this.activeTime,
+      weather: () => this.profile?.preset ?? '',
+      atmosphere: () => this.atmosphere,
+      producers: () => this.producers,
+    };
+    return {
+      id: world.id,
+      world,
+      root,
+      get activeTimeStage() {
+        return state.time();
+      },
+      get activeWeather() {
+        return state.weather();
+      },
+      get atmosphere() {
+        return state.atmosphere();
+      },
+      get weather() {
+        return weather;
+      },
+      get producers() {
+        return state.producers();
+      },
+      stats: () => this.stats(),
+      shownTiles: () => this.stream.shown(),
+      streamAround: (target) => this.streamAround(target),
+      setCamera: (intent) => {
+        if (this.disposed) return;
+        setWorldCamera(root, intent, this.attachedCamera);
+        this.activeCamera = intent;
+      },
+      setQuality: (tier) => this.setQuality(tier),
+      setTimeStage: (stage) => this.setTimeStage(stage),
+      setWeather: (preset) => this.setWeather(preset),
+      setWetness: (partial) => this.setWetness(partial),
+      getWetness: () => this.wetness.getState(),
+      queryWetExposureAt: (wx, wy, wz) => this.wetExposureAt(wx, wy, wz),
+      bindDynamicEntity: (entity) => this.bindDynamicEntity(entity),
+      getActiveNightLights: () => (this.activeTime === 'night' ? this.fixtures.nightLights : []),
+      getActiveSubterraneanLights: () => this.fixtures.subterraneanLights,
+      setWaterMaterial: water.setCustomMaterial,
+      updateWater: (dt) => {
+        if (this.disposed || !(dt > 0)) return;
+        water.advanceTime(dt);
+        clock.advance(dt);
+      },
+      updateFlora: (dt) => {
+        if (!this.disposed && dt > 0) clock.advance(dt);
+      },
+      attachAtmosphere: (nextRenderer, camera) => this.attachAtmosphere(nextRenderer, camera),
+      render: (camera) => this.render(camera),
+      update: (dt, camera) => {
+        if (!this.disposed) this.frame(dt, camera, false);
+      },
+      updateStill: (camera, time = 1) => this.updateStill(camera, time),
+      findPath: queries.findPath,
+      heightAt: (wx, wz, refY) => queries.heightAt(wx, wz, refY),
+      sampleVerticalSpanAt: (wx, wz, refY) => queries.sampleVerticalSpanAt(wx, wz, refY),
+      isWalkableAt: (wx, wz, refY) => queries.isWalkableAt(wx, wz, refY),
+      dispose: () => this.dispose(),
+    };
+  }
+}
+
+export async function loadRegionalWorld(
+  options: AshfoxRegionalWorldOptions,
+): Promise<AshfoxRegionalWorldHandle> {
+  const { signal } = options;
+  const quality = readWorldQuality(options.quality ?? 'balanced');
+  const fetchFn = options.fetchFn ?? fetch;
+  const life = new AbortController();
+  const stop = (): void => life.abort();
+  signal?.addEventListener('abort', stop, { once: true });
+  const source = await openRegionalSource(options.url, { fetchFn, signal });
+  const sceneFile = await source.file(source.index.header.scene, signal);
+  const world = JSON.parse(new TextDecoder().decode(sceneFile)) as RegionalScene;
+  return new RegionalWorld(options, quality, source, world, life, stop).open();
 }

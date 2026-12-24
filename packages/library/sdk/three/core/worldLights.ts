@@ -416,6 +416,29 @@ const bindChunkWindowMaterials = (
   return originals;
 };
 
+const retireSlots = (slots: readonly PointSlot[]): void => {
+  for (const slot of slots) {
+    slot.light.removeFromParent();
+    slot.light.dispose();
+  }
+};
+
+/** Gives back the window materials a chunk took, and disposes those no other chunk holds. */
+const releaseChunkWindows = (
+  part: THREE.Object3D,
+  chunks: Map<THREE.Object3D, Set<THREE.Material>>,
+  windows: Map<THREE.Material, StagedMaterial>,
+): void => {
+  for (const material of chunks.get(part) ?? []) {
+    const w = windows.get(material)!;
+    if (--w.refs <= 0) {
+      w.material.dispose();
+      windows.delete(material);
+    }
+  }
+  chunks.delete(part);
+};
+
 export function createWorldLighting(
   root: THREE.Object3D,
   state?: AshfoxWorldStateMeta,
@@ -461,10 +484,7 @@ export function createWorldLighting(
     if (budget.count === count && budget.shadows === shadows && budget.faceBudget === faceBudget)
       return;
     pointShadows.dispose();
-    for (const slot of slots) {
-      slot.light.removeFromParent();
-      slot.light.dispose();
-    }
+    retireSlots(slots);
     ({ count, shadows, faceBudget } = budget);
     pointShadows = createWorldPointShadows(faceBudget);
     if (attachedScene) pointShadows.attach(attachedScene);
@@ -660,20 +680,13 @@ export function createWorldLighting(
       return () => controller.unbindWindows(part);
     },
     unbindWindows(part: THREE.Object3D) {
-      for (const material of chunks.get(part) ?? []) {
-        const w = windows.get(material)!;
-        if (--w.refs <= 0) {
-          w.material.dispose();
-          windows.delete(material);
-        }
-      }
-      chunks.delete(part);
+      releaseChunkWindows(part, chunks, windows);
     },
     dispose() {
       for (const part of chunks.keys()) controller.unbindWindows(part);
       lightKeyClear(slotMap);
       pointShadows.dispose();
-      for (const slot of slots) slot.light.dispose();
+      retireSlots(slots);
       group.removeFromParent();
       worldLights.delete(root);
     },

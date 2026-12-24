@@ -54,7 +54,7 @@ export const createKtx2Reader = (
       );
       const { width, height } = levels[0]!;
       const format = GPU_FORMATS[target.id] as THREE.CompressedPixelFormat;
-      const mipmaps = levels as unknown as THREE.CompressedTextureMipmap[];
+      const mipmaps = levels as THREE.CompressedTextureMipmap[];
       const texture = layers
         ? new THREE.CompressedArrayTexture(mipmaps, width, height, layers, format)
         : new THREE.CompressedTexture(mipmaps, width, height, format);

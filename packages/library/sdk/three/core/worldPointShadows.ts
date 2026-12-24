@@ -470,6 +470,26 @@ function setPointShadowPrewarmHook(
   }
 }
 
+/** Compiles the face programs of new casters before a lamp first shadows one. */
+const compileNewCasters = (
+  faceRenderer: ReturnType<
+    ReturnType<typeof threeAdapter>['renderer']['createPointShadowRenderer']
+  >,
+  light: THREE.PointLight | undefined,
+  renderer: THREE.WebGLRenderer,
+  root: THREE.Object3D,
+  camera: THREE.Camera,
+): void => {
+  if (!light || !renderer.shadowMap.enabled) return;
+  const casters: ThreePointShadowCaster[] = [];
+  root.traverse((object) => {
+    if (isPointCaster(object)) casters.push(object);
+  });
+  if (casters.length === 0) return;
+  if (!light.shadow.map) faceRenderer.prepareCube(renderer, light);
+  faceRenderer.compileCasters(renderer, light, casters, camera);
+};
+
 export function createWorldPointShadows(budget: number) {
   const schedule = createPointShadowSchedule();
   const index = createPointCasterIndex();
@@ -633,17 +653,8 @@ export function createWorldPointShadows(budget: number) {
       retire(light);
     },
     renderShadows,
-    /** Compiles the face programs of new casters before a lamp first shadows one. */
     compile(renderer: THREE.WebGLRenderer, root: THREE.Object3D, camera: THREE.Camera): void {
-      const light = pooledSlots.values().next().value;
-      if (!light || !renderer.shadowMap.enabled) return;
-      const casters: ThreePointShadowCaster[] = [];
-      root.traverse((object) => {
-        if (isPointCaster(object)) casters.push(object);
-      });
-      if (casters.length === 0) return;
-      if (!light.shadow.map) faceRenderer.prepareCube(renderer, light);
-      faceRenderer.compileCasters(renderer, light, casters, camera);
+      compileNewCasters(faceRenderer, pooledSlots.values().next().value, renderer, root, camera);
     },
     attach(scene: THREE.Scene) {
       if (attachedScene === scene) return;

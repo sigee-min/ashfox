@@ -65,185 +65,231 @@ const outermost = (areas: readonly Area[]): Area[] => {
   return kept;
 };
 
-export const createRegionalShore = (block: number, [low, high]: readonly [number, number]) => {
-  const areas = new Map<THREE.Mesh, Area>();
-  const corners = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] as const;
-  const face = new THREE.Triangle();
-  const up = new THREE.Vector3();
-  const span = Math.max(1, high - low);
-  let held: Area = { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity };
-  let uploaded = false;
-  const textureOf = (data: Uint8Array, width: number, height: number): THREE.DataTexture => {
-    const texture = new THREE.DataTexture(data, width, height);
-    texture.onUpdate = () => void (uploaded = true);
-    texture.needsUpdate = true;
-    uploaded = false;
-    return texture;
-  };
-  const map: AshfoxShoreMap = {
-    texture: textureOf(new Uint8Array(4), 1, 1),
-    bounds: new THREE.Vector4(),
-    range: new THREE.Vector4(low, span, 0, 0),
-  };
+/** Only a bank reaches dry ground: water with water on all four sides is skipped. */
+const enclosed = (data: Uint8Array, held: Area, x: number, z: number, o: number): boolean => {
+  const row = (held.x1 - held.x0) * 4;
+  return (
+    x > held.x0 &&
+    x < held.x1 - 1 &&
+    z > held.z0 &&
+    z < held.z1 - 1 &&
+    data[o - 2] === WATER &&
+    data[o + 6] === WATER &&
+    data[o - row + 2] === WATER &&
+    data[o + row + 2] === WATER
+  );
+};
 
-  const areaOf = (mesh: THREE.Mesh): Area => {
+class RegionalShore {
+  readonly map: AshfoxShoreMap;
+  private readonly areas = new Map<THREE.Mesh, Area>();
+  private readonly corners = [
+    new THREE.Vector3(),
+    new THREE.Vector3(),
+    new THREE.Vector3(),
+  ] as const;
+  private readonly face = new THREE.Triangle();
+  private readonly up = new THREE.Vector3();
+  private readonly span: number;
+  private held: Area = { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity };
+  private uploaded = false;
+
+  constructor(
+    private readonly block: number,
+    private readonly low: number,
+    high: number,
+  ) {
+    this.span = Math.max(1, high - low);
+    this.map = {
+      texture: this.textureOf(new Uint8Array(4), 1, 1),
+      bounds: new THREE.Vector4(),
+      range: new THREE.Vector4(low, this.span, 0, 0),
+    };
+  }
+
+  /** Follows the water meshes that are shown; answers whether anything changed. */
+  sync(meshes: ReadonlySet<THREE.Mesh>): boolean {
+    const changed: Area[] = [];
+    for (const [mesh, area] of this.areas) {
+      if (meshes.has(mesh)) continue;
+      this.areas.delete(mesh);
+      changed.push(area);
+    }
+    let needed = this.held;
+    for (const mesh of meshes) {
+      if (this.areas.has(mesh)) continue;
+      const area = this.areaOf(mesh);
+      this.areas.set(mesh, area);
+      changed.push(area);
+      needed = covering(needed, grown(area, REACH));
+    }
+    if (changed.length === 0) return false;
+    this.map.range.z = this.areas.size > 0 ? 1 : 0;
+    if (this.resize(needed)) this.redo(this.held);
+    else for (const area of outermost(changed)) this.redo(area);
+    return true;
+  }
+
+  dispose(): void {
+    this.map.texture.dispose();
+    this.areas.clear();
+  }
+
+  private textureOf(data: Uint8Array, width: number, height: number): THREE.DataTexture {
+    const texture = new THREE.DataTexture(data, width, height);
+    texture.onUpdate = () => void (this.uploaded = true);
+    texture.needsUpdate = true;
+    this.uploaded = false;
+    return texture;
+  }
+
+  /** Takes a larger texture when the columns to hold have grown; answers whether it did. */
+  private resize(needed: Area): boolean {
+    const { held, block, map } = this;
+    const same =
+      needed.x0 === held.x0 &&
+      needed.z0 === held.z0 &&
+      needed.x1 === held.x1 &&
+      needed.z1 === held.z1;
+    if (same) return false;
+    this.held = needed;
+    const [width, height] = [needed.x1 - needed.x0, needed.z1 - needed.z0];
+    map.texture.dispose();
+    map.texture = this.textureOf(new Uint8Array(width * height * 4), width, height);
+    map.bounds.set(needed.x0 * block, needed.z0 * block, 1 / (width * block), 1 / (height * block));
+    return true;
+  }
+
+  private areaOf(mesh: THREE.Mesh): Area {
     mesh.updateWorldMatrix(true, false);
     mesh.geometry.boundingBox ?? mesh.geometry.computeBoundingBox();
     const { min, max } = mesh.geometry.boundingBox!.clone().applyMatrix4(mesh.matrixWorld);
     return {
-      x0: Math.floor(min.x / block),
-      z0: Math.floor(min.z / block),
-      x1: Math.ceil(max.x / block),
-      z1: Math.ceil(max.z / block),
+      x0: Math.floor(min.x / this.block),
+      z0: Math.floor(min.z / this.block),
+      x1: Math.ceil(max.x / this.block),
+      z1: Math.ceil(max.z / this.block),
     };
-  };
+  }
 
   /** Offset of a column in the texture. */
-  const at = (x: number, z: number): number =>
-    ((z - held.z0) * (held.x1 - held.x0) + x - held.x0) * 4;
+  private at(x: number, z: number): number {
+    const { held } = this;
+    return ((z - held.z0) * (held.x1 - held.x0) + x - held.x0) * 4;
+  }
 
   /** Where the face in `corners` starts and ends along the line at `z`. */
-  const crossing = (z: number): readonly [number, number] => {
+  private crossing(z: number): readonly [number, number] {
     let [from, to] = [Infinity, -Infinity];
-    corners.forEach((p, i) => {
-      const q = corners[(i + 1) % 3]!;
+    this.corners.forEach((p, i) => {
+      const q = this.corners[(i + 1) % 3]!;
       if (p.z <= z === q.z <= z) return;
       const x = p.x + ((z - p.z) * (q.x - p.x)) / (q.z - p.z);
       [from, to] = [Math.min(from, x), Math.max(to, x)];
     });
     return [from, to];
-  };
+  }
 
   /** Writes the columns of `within` whose middle lies under a level face of the mesh. */
-  const stamp = (data: Uint8Array, mesh: THREE.Mesh, within: Area): void => {
+  private stamp(data: Uint8Array, mesh: THREE.Mesh, within: Area): void {
     const position = mesh.geometry.getAttribute('position');
     const index = mesh.geometry.index;
     const count = index ? index.count : position.count;
     for (let first = 0; first + 2 < count; first += 3) {
-      corners.forEach((corner, i) => {
+      this.corners.forEach((corner, i) => {
         corner
           .fromBufferAttribute(position, index ? index.getX(first + i) : first + i)
           .applyMatrix4(mesh.matrixWorld);
       });
-      const [a, b, c] = corners;
-      if (Math.abs(face.set(a, b, c).getNormal(up).y) < 0.75) continue;
-      if (Math.max(a.x, b.x, c.x) - Math.min(a.x, b.x, c.x) > WATER_SKIRT_SPAN_M) continue;
-      if (Math.max(a.z, b.z, c.z) - Math.min(a.z, b.z, c.z) > WATER_SKIRT_SPAN_M) continue;
-      const q = Math.round(
-        THREE.MathUtils.clamp(((a.y + b.y + c.y) / 3 - low) / span, 0, 1) * 65535,
-      );
-      const z1 = Math.min(within.z1, Math.floor(Math.max(a.z, b.z, c.z) / block - 0.5) + 1);
-      const z0 = Math.max(within.z0, Math.ceil(Math.min(a.z, b.z, c.z) / block - 0.5));
-      for (let z = z0; z < z1; z += 1) {
-        const [from, to] = crossing((z + 0.5) * block);
-        const x1 = Math.min(within.x1, Math.floor(to / block - 0.5) + 1);
-        const x0 = Math.max(within.x0, Math.ceil(from / block - 0.5));
-        for (let x = x0, o = at(x0, z); x < x1; x += 1, o += 4) {
-          if (data[o + 2] === WATER && data[o]! * 256 + data[o + 1]! >= q) continue;
-          data[o] = q >> 8;
-          data[o + 1] = q & 255;
-          data[o + 2] = WATER;
-        }
+      this.stampFace(data, within);
+    }
+  }
+
+  private stampFace(data: Uint8Array, within: Area): void {
+    const { block } = this;
+    const [a, b, c] = this.corners;
+    if (Math.abs(this.face.set(a, b, c).getNormal(this.up).y) < 0.75) return;
+    if (Math.max(a.x, b.x, c.x) - Math.min(a.x, b.x, c.x) > WATER_SKIRT_SPAN_M) return;
+    if (Math.max(a.z, b.z, c.z) - Math.min(a.z, b.z, c.z) > WATER_SKIRT_SPAN_M) return;
+    const height = ((a.y + b.y + c.y) / 3 - this.low) / this.span;
+    const q = Math.round(THREE.MathUtils.clamp(height, 0, 1) * 65535);
+    const z1 = Math.min(within.z1, Math.floor(Math.max(a.z, b.z, c.z) / block - 0.5) + 1);
+    const z0 = Math.max(within.z0, Math.ceil(Math.min(a.z, b.z, c.z) / block - 0.5));
+    for (let z = z0; z < z1; z += 1) {
+      const [from, to] = this.crossing((z + 0.5) * block);
+      const x1 = Math.min(within.x1, Math.floor(to / block - 0.5) + 1);
+      const x0 = Math.max(within.x0, Math.ceil(from / block - 0.5));
+      for (let x = x0, o = this.at(x0, z); x < x1; x += 1, o += 4) {
+        if (data[o + 2] === WATER && data[o]! * 256 + data[o + 1]! >= q) continue;
+        data[o] = q >> 8;
+        data[o + 1] = q & 255;
+        data[o + 2] = WATER;
       }
     }
-  };
+  }
 
   /** Damps the dry columns of `damp` from the banks of the water within reach of it. */
-  const spread = (data: Uint8Array, damp: Area): void => {
-    const row = (held.x1 - held.x0) * 4;
+  private spread(data: Uint8Array, damp: Area): void {
+    const { held } = this;
     const from = shared(grown(damp, REACH), held);
     for (let z = from.z0; z < from.z1; z += 1) {
-      for (let x = from.x0, o = at(x, z); x < from.x1; x += 1, o += 4) {
-        if (data[o + 2] !== WATER) continue;
-        // Only a bank reaches dry ground: water with water on all four sides is skipped.
-        const enclosed =
-          x > held.x0 &&
-          x < held.x1 - 1 &&
-          z > held.z0 &&
-          z < held.z1 - 1 &&
-          data[o - 2] === WATER &&
-          data[o + 6] === WATER &&
-          data[o - row + 2] === WATER &&
-          data[o + row + 2] === WATER;
-        if (enclosed) continue;
-        const height = data[o]! * 256 + data[o + 1]!;
-        for (const [dx, dz, weight] of BAND) {
-          const [bx, bz] = [x + dx, z + dz];
-          if (bx < damp.x0 || bx >= damp.x1 || bz < damp.z0 || bz >= damp.z1) continue;
-          const t = o + dz * row + dx * 4;
-          const kept = data[t + 2]!;
-          if (kept > weight || (kept === weight && data[t]! * 256 + data[t + 1]! >= height)) {
-            continue;
-          }
-          data[t] = data[o]!;
-          data[t + 1] = data[o + 1]!;
-          data[t + 2] = weight;
-        }
+      for (let x = from.x0, o = this.at(x, z); x < from.x1; x += 1, o += 4) {
+        if (data[o + 2] !== WATER || enclosed(data, held, x, z, o)) continue;
+        this.spreadFrom(data, damp, x, z);
       }
     }
-  };
+  }
+
+  /** Gives the columns around one bank column its height, as far as no nearer water has. */
+  private spreadFrom(data: Uint8Array, damp: Area, x: number, z: number): void {
+    const o = this.at(x, z);
+    const height = data[o]! * 256 + data[o + 1]!;
+    for (const [dx, dz, weight] of BAND) {
+      const [bx, bz] = [x + dx, z + dz];
+      if (bx < damp.x0 || bx >= damp.x1 || bz < damp.z0 || bz >= damp.z1) continue;
+      const t = this.at(bx, bz);
+      const kept = data[t + 2]!;
+      if (kept > weight || (kept === weight && data[t]! * 256 + data[t + 1]! >= height)) continue;
+      data[t] = data[o]!;
+      data[t + 1] = data[o + 1]!;
+      data[t + 2] = weight;
+    }
+  }
 
   /** Redoes the water of the columns in `changed` and the damp ground around them. */
-  const redo = (changed: Area): void => {
-    const data = map.texture.image.data as Uint8Array;
-    const water = shared(changed, held);
-    for (let z = water.z0; z < water.z1; z += 1) data.fill(0, at(water.x0, z), at(water.x1, z));
-    for (const [mesh, area] of areas) {
-      const within = shared(area, water);
-      if (within.x0 < within.x1 && within.z0 < within.z1) stamp(data, mesh, within);
+  private redo(changed: Area): void {
+    const data = this.map.texture.image.data as Uint8Array;
+    const water = shared(changed, this.held);
+    for (let z = water.z0; z < water.z1; z += 1) {
+      data.fill(0, this.at(water.x0, z), this.at(water.x1, z));
     }
-    const damp = shared(grown(water, REACH), held);
-    for (let z = damp.z0; z < damp.z1; z += 1) {
-      for (let o = at(damp.x0, z), end = at(damp.x1, z); o < end; o += 4) {
+    for (const [mesh, area] of this.areas) {
+      const within = shared(area, water);
+      if (within.x0 < within.x1 && within.z0 < within.z1) this.stamp(data, mesh, within);
+    }
+    const damp = shared(grown(water, REACH), this.held);
+    this.dry(data, damp);
+    this.spread(data, damp);
+    this.upload(damp);
+  }
+
+  private dry(data: Uint8Array, area: Area): void {
+    for (let z = area.z0; z < area.z1; z += 1) {
+      for (let o = this.at(area.x0, z), end = this.at(area.x1, z); o < end; o += 4) {
         if (data[o + 2] !== WATER) data[o] = data[o + 1] = data[o + 2] = 0;
       }
     }
-    spread(data, damp);
-    if (!uploaded) return;
-    for (let z = damp.z0; z < damp.z1; z += 1) {
-      map.texture.addUpdateRange(at(damp.x0, z), (damp.x1 - damp.x0) * 4);
-    }
-    map.texture.needsUpdate = true;
-  };
+  }
 
-  return {
-    map,
-    /** Follows the water meshes that are shown; answers whether anything changed. */
-    sync(meshes: ReadonlySet<THREE.Mesh>): boolean {
-      const changed: Area[] = [];
-      for (const [mesh, area] of areas) {
-        if (meshes.has(mesh)) continue;
-        areas.delete(mesh);
-        changed.push(area);
-      }
-      let needed = held;
-      for (const mesh of meshes) {
-        if (areas.has(mesh)) continue;
-        const area = areaOf(mesh);
-        areas.set(mesh, area);
-        changed.push(area);
-        needed = covering(needed, grown(area, REACH));
-      }
-      if (changed.length === 0) return false;
-      map.range.z = areas.size > 0 ? 1 : 0;
-      const resized =
-        needed.x0 !== held.x0 ||
-        needed.z0 !== held.z0 ||
-        needed.x1 !== held.x1 ||
-        needed.z1 !== held.z1;
-      if (resized) {
-        held = needed;
-        const [width, height] = [held.x1 - held.x0, held.z1 - held.z0];
-        map.texture.dispose();
-        map.texture = textureOf(new Uint8Array(width * height * 4), width, height);
-        map.bounds.set(held.x0 * block, held.z0 * block, 1 / (width * block), 1 / (height * block));
-        redo(held);
-      } else outermost(changed).forEach(redo);
-      return true;
-    },
-    dispose(): void {
-      map.texture.dispose();
-      areas.clear();
-    },
-  };
-};
+  private upload(area: Area): void {
+    const { texture } = this.map;
+    if (!this.uploaded) return;
+    for (let z = area.z0; z < area.z1; z += 1) {
+      texture.addUpdateRange(this.at(area.x0, z), (area.x1 - area.x0) * 4);
+    }
+    texture.needsUpdate = true;
+  }
+}
+
+export const createRegionalShore = (block: number, [low, high]: readonly [number, number]) =>
+  new RegionalShore(block, low, high);

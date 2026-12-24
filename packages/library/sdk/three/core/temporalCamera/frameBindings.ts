@@ -447,6 +447,39 @@ const createRayTracker = (
   };
 };
 
+/** Waits for every decode in flight, drains what arrived, then binds once through `sync`. */
+const settleGi = async (
+  giState: {
+    readonly resolveActiveGi: () => Phase2VoxelGiProducer | undefined;
+    readonly syncActiveGiChange: (gi: Phase2VoxelGiProducer) => void;
+    readonly residency: GiResidencyStore;
+    readonly rayTracker: ReturnType<typeof createRayTracker>;
+    readonly markGiDirty: () => void;
+  },
+  hasRenderer: boolean,
+  sync: () => void,
+): Promise<void> => {
+  const { resolveActiveGi, syncActiveGiChange, residency, rayTracker, markGiDirty } = giState;
+  while (true) {
+    const gi = resolveActiveGi();
+    if (!gi) return sync();
+    syncActiveGiChange(gi);
+    if (residency.hasInFlight(gi)) {
+      await residency.wait();
+      continue;
+    }
+    if (rayTracker.hasInFlight()) {
+      await rayTracker.wait();
+      continue;
+    }
+    rayTracker.throwIfFailed();
+    residency.throwIfFailed(gi);
+    if (hasRenderer && residency.drainAll(gi)) markGiDirty();
+    rayTracker.drainAll(gi);
+    return sync();
+  }
+};
+
 /** Creates the single world-owned Phase 2 producer lifecycle controller. */
 export function createPhase2FrameController(
   ctx: Phase2ProducerFactoryContext,
@@ -574,26 +607,18 @@ export function createPhase2FrameController(
     giNeedsBind = false;
     bindGiSceneMaterials(scene, giUniforms, boundGiShaderMats, hookedGiMats);
   };
-  const whenGiSettled = async (scene: THREE.Scene): Promise<void> => {
-    while (true) {
-      const gi = resolveActiveGi();
-      if (!gi) return syncGi(scene);
-      syncActiveGiChange(gi);
-      if (residency.hasInFlight(gi)) {
-        await residency.wait();
-        continue;
-      }
-      if (rayTracker.hasInFlight()) {
-        await rayTracker.wait();
-        continue;
-      }
-      rayTracker.throwIfFailed();
-      residency.throwIfFailed(gi);
-      if (ctx.renderer && residency.drainAll(gi)) giDirty = true;
-      rayTracker.drainAll(gi);
-      return syncGi(scene);
-    }
-  };
+  const whenGiSettled = (scene: THREE.Scene): Promise<void> =>
+    settleGi(
+      {
+        resolveActiveGi,
+        syncActiveGiChange,
+        residency,
+        rayTracker,
+        markGiDirty,
+      },
+      !!ctx.renderer,
+      () => syncGi(scene),
+    );
   const syncSun = (renderer: THREE.WebGLRenderer, scene: THREE.Scene, csm: ThreeCsm | null) => {
     const sun = runtime.sunVisibility;
     if (!sun || disposed) return;
