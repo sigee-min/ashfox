@@ -3,6 +3,7 @@
 
 use super::actors::Actors;
 use super::closing::Closing;
+use super::interiors::Interiors;
 use super::lamps;
 use super::material::{RegionalTerrainMaterial, terrain_material, water_material};
 use super::models::{Models, Raising};
@@ -54,6 +55,10 @@ pub(crate) struct WorldPicture {
     pub(crate) raising: HashMap<TileKey, Raising>,
     /// Who moves on the shown tiles.
     pub(crate) actors: Actors,
+    /// Where the root of each uploaded tile stands, in metres.
+    pub(crate) origins: HashMap<TileKey, DVec3>,
+    /// The buildings that are furnished.
+    pub(crate) interiors: Interiors,
 }
 
 impl WorldPicture {
@@ -176,7 +181,12 @@ impl Origin<'_> {
 }
 
 /// The place of a model from the origin of its tile: its pivot lands on the anchor.
-fn stand(header: &RegionalHeader, archetype: usize, anchor: Vec3, turn: u8) -> Transform {
+pub(crate) fn stand(
+    header: &RegionalHeader,
+    archetype: usize,
+    anchor: Vec3,
+    turn: u8,
+) -> Transform {
     let turn = quarter(turn);
     let [x, z] = header.archetypes[archetype]
         .pivot
@@ -228,6 +238,7 @@ fn follow(
         uploads.forget((open.serial, *key));
         draw.shown.remove(key);
         draw.raising.remove(key);
+        draw.origins.remove(key);
     }
     for &key in &open.step.upload {
         let (Some(tile), Some(&root)) = (open.tiles.get_mut(&key), open.entities.get(&key)) else {
@@ -242,6 +253,7 @@ fn follow(
         commands
             .entity(root)
             .insert((placed, Visibility::Hidden, FloatingOriginRoot));
+        draw.origins.insert(key, picture.origin);
         let mut assets = Waiting {
             meshes: Vec::new(),
             materials: Vec::new(),

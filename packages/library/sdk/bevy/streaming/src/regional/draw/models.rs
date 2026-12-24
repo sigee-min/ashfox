@@ -42,8 +42,8 @@ enum Model {
     Loading(Handle<WorldAsset>, Handle<Gltf>, String, Vec<MapFiles>),
     /// The scene that is placed and the file it came from, which names its clips.
     Ready(Handle<WorldAsset>, Handle<Gltf>),
-    /// Failed for good; its placements stay empty.
-    Missing,
+    /// Failed for good, and why; its placements stay empty.
+    Missing(String),
 }
 
 /// A hidden scene of one kind of plant and, once it stands, the mesh entities it shows with their
@@ -73,6 +73,8 @@ impl Dress {
 #[derive(Default)]
 pub(crate) struct Models {
     models: HashMap<usize, Model>,
+    /// The `interior.glb` of the buildings near the eye, by archetype.
+    insides: HashMap<usize, Model>,
     templates: HashMap<usize, Template>,
 }
 
@@ -105,6 +107,28 @@ async fn read_model(
     Ok((glb.bytes, maps))
 }
 
+/// Starts on one GLB of an archetype, to be handed to Bevy under `name`.
+fn start(
+    source: &RegionalSource,
+    archetype: Option<&RegionalArchetype>,
+    role: &str,
+    maps: &[RegionalMaps],
+    name: String,
+) -> Model {
+    let file = archetype.and_then(|a| a.files.iter().find(|f| f.role == role));
+    let Some(file) = file else {
+        return Model::Missing(format!("has no {role}"));
+    };
+    let file = RegionalFileRef {
+        path: file.path.clone(),
+        bytes: file.bytes,
+        sha256: file.sha256.clone(),
+    };
+    let read = read_model(source.clone(), file, maps.to_vec());
+    let path = format!("ashfox/regional/{}/{name}.glb", source.generation);
+    Model::Reading(IoTaskPool::get().spawn(read), path)
+}
+
 impl Models {
     pub(crate) fn request(
         &mut self,
@@ -113,22 +137,39 @@ impl Models {
         at: usize,
     ) {
         self.models.entry(at).or_insert_with(|| {
-            let Some(archetype) = archetypes.get(at) else {
-                return Model::Missing;
-            };
-            let exterior = archetype.files.iter().find(|f| f.role == "exterior.glb");
-            let Some(file) = exterior else {
-                return Model::Missing;
-            };
-            let file = RegionalFileRef {
-                path: file.path.clone(),
-                bytes: file.bytes,
-                sha256: file.sha256.clone(),
-            };
-            let read = read_model(source.clone(), file, archetype.maps.clone());
-            let path = format!("ashfox/regional/{}/{at}.glb", source.generation);
-            Model::Reading(IoTaskPool::get().spawn(read), path)
+            let archetype = archetypes.get(at);
+            let maps = archetype.map_or(&[][..], |a| &a.maps);
+            start(source, archetype, "exterior.glb", maps, at.to_string())
         });
+    }
+
+    /// The interior batches sample the arrays of the world, so they bring no maps.
+    pub(crate) fn request_inside(
+        &mut self,
+        source: &RegionalSource,
+        archetypes: &[RegionalArchetype],
+        at: usize,
+    ) {
+        self.insides.entry(at).or_insert_with(|| {
+            let name = format!("{at}.interior");
+            start(source, archetypes.get(at), "interior.glb", &[], name)
+        });
+    }
+
+    pub(crate) fn drop_inside(&mut self, at: usize, memory: &EmbeddedAssetRegistry) {
+        if let Some(Model::Loading(_, _, path, _)) = self.insides.remove(&at) {
+            memory.remove_asset(Path::new(&path));
+        }
+    }
+
+    /// The scene of a model once it is ready, or why there is none; `None` while it is on its way.
+    pub(crate) fn settled(&self, at: usize) -> Option<Result<&Handle<WorldAsset>, &str>> {
+        outcome(self.models.get(&at)?)
+    }
+
+    /// As [`Self::settled`], for the interior batches of an archetype.
+    pub(crate) fn settled_inside(&self, at: usize) -> Option<Result<&Handle<WorldAsset>, &str>> {
+        outcome(self.insides.get(&at)?)
     }
 
     pub(crate) fn clear(&mut self, commands: &mut Commands) {
@@ -172,7 +213,7 @@ impl Models {
         memory: &EmbeddedAssetRegistry,
         assets: &mut MapAssets,
     ) {
-        for (&at, model) in &mut self.models {
+        for (&at, model) in self.models.iter_mut().chain(&mut self.insides) {
             match model {
                 Model::Reading(task, path) => match block_on(poll_once(task)) {
                     Some(Ok((bytes, maps))) => {
@@ -185,7 +226,7 @@ impl Models {
                     }
                     Some(Err(message)) => {
                         error!("[ashfox-bevy] regional model {at}: {message}");
-                        *model = Model::Missing;
+                        *model = Model::Missing(message);
                     }
                     None => {}
                 },
@@ -202,12 +243,12 @@ impl Models {
                             Ok(()) => Model::Ready(handle.clone(), file.clone()),
                             Err(message) => {
                                 error!("[ashfox-bevy] regional model {at}: {message}");
-                                Model::Missing
+                                Model::Missing(message)
                             }
                         };
                     }
                 }
-                Model::Ready(..) | Model::Missing => {}
+                Model::Ready(..) | Model::Missing(_) => {}
             }
         }
     }
@@ -224,18 +265,26 @@ impl Models {
     fn get(&self, at: usize) -> Option<Option<&Handle<WorldAsset>>> {
         match self.models.get(&at)? {
             Model::Ready(handle, _) => Some(Some(handle)),
-            Model::Missing => Some(None),
+            Model::Missing(_) => Some(None),
             Model::Reading(..) | Model::Loading(..) => None,
         }
+    }
+}
+
+fn outcome(model: &Model) -> Option<Result<&Handle<WorldAsset>, &str>> {
+    match model {
+        Model::Ready(handle, _) => Some(Ok(handle)),
+        Model::Missing(message) => Some(Err(message)),
+        Model::Reading(..) | Model::Loading(..) => None,
     }
 }
 
 #[derive(SystemParam)]
 pub(crate) struct Scenes<'w, 's> {
     server: Res<'w, AssetServer>,
-    memory: Res<'w, EmbeddedAssetRegistry>,
+    pub(crate) memory: Res<'w, EmbeddedAssetRegistry>,
     spawner: Res<'w, WorldInstanceSpawner>,
-    look: Res<'w, AshfoxRegionalLook>,
+    pub(crate) look: Res<'w, AshfoxRegionalLook>,
     instances: Query<'w, 's, &'static WorldInstance>,
     children: Query<'w, 's, &'static Children>,
     meshes: Query<'w, 's, &'static Mesh3d>,

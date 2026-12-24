@@ -70,6 +70,9 @@ pub(crate) struct OpenWorld {
     pub(crate) index: Arc<RegionalIndex>,
     pub(crate) scene: Arc<[u8]>,
     pub(crate) stream: RegionalStream,
+    /// The eye of the last step, in blocks.
+    #[cfg(feature = "render")]
+    pub(crate) eye: DVec3,
     pub(crate) tiles: HashMap<TileKey, RegionalTile>,
     pub(crate) entities: HashMap<TileKey, Entity>,
     /// What this frame changed, for a renderer to follow.
@@ -106,6 +109,8 @@ impl OpenWorld {
             index: generation.index.clone(),
             scene: generation.scene.clone(),
             stream: RegionalStream::new(generation.index.clone(), budget),
+            #[cfg(feature = "render")]
+            eye: DVec3::ZERO,
             tiles: HashMap::new(),
             entities: HashMap::new(),
             step: RegionalStep::default(),
@@ -162,6 +167,10 @@ impl OpenWorld {
                 Ok(tile) => _ = self.tiles.insert(key, tile),
                 Err(message) => failed.push((key, message)),
             }
+        }
+        #[cfg(feature = "render")]
+        {
+            self.eye = by.eye.at;
         }
         let block = |v: f64| v.floor() as i64;
         self.stream

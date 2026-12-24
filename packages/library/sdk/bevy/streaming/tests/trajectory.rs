@@ -582,6 +582,17 @@ fn regional_vectors_take_memory_in_one_order() {
     slots[40] = 2;
     let cut = index.header.arrays.terrain.check_file(&slots);
     assert!(cut.is_err(), "a mip chain cut short");
+    // A building names what stands in it by the number of an archetype.
+    for (prop, held) in [(0, true), (1, false)] {
+        let inside = serde_json::json!({ "props": [{ "archetype": prop, "position": [1, 0, 1],
+            "rotation": 90 }] });
+        let mut furnished = header.clone();
+        furnished["archetypes"] = serde_json::json!([{ "id": "house", "pivot": [0, 0],
+            "bounds": { "min": [0, 0, 0], "max": [1, 1, 1] }, "files": [], "interior": inside }]);
+        let lines = [&[furnished.to_string()], &lines[1..]].concat();
+        let read = read_regional_index(&lines.join("\n"));
+        assert_eq!(read.is_ok(), held, "a prop of archetype {prop}");
+    }
     let number = |name: &str| case["budget"][name].as_u64().unwrap();
     let budget = RegionalBudget {
         requests: number("requests") as usize,
@@ -590,6 +601,13 @@ fn regional_vectors_take_memory_in_one_order() {
         upload_bytes: number("uploadBytes"),
         resident_bytes: number("residentBytes"),
     };
+    // An interior takes its bytes of the same budget, up to the quarter left free.
+    let mut stream = RegionalStream::new(index.clone(), budget);
+    let room = budget.resident_bytes / 4 * 3;
+    assert!(!stream.hold(room + 1) && stream.hold(room));
+    assert_eq!(stream.stats().resident_bytes, room);
+    stream.free(room);
+    assert_eq!(stream.stats().resident_bytes, 0);
     let bytes = case["tileBytes"].as_u64().unwrap();
     let eye = [0, 1].map(|at| case["eye"][at].as_i64().unwrap());
     // The case ends every read before the next step. One read a step, a child of each root in

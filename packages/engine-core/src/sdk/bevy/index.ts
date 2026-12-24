@@ -67,6 +67,7 @@ export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   'streaming/src/regional/draw.rs',
   'streaming/src/regional/draw/actors.rs',
   'streaming/src/regional/draw/closing.rs',
+  'streaming/src/regional/draw/interiors.rs',
   'streaming/src/regional/draw/lamps.rs',
   'streaming/src/regional/draw/look.rs',
   'streaming/src/regional/draw/maps.rs',

@@ -29,8 +29,8 @@ pub struct RegionalBudget {
     pub uploads: usize,
     /// Bytes uploaded in one step, checked before each tile.
     pub upload_bytes: u64,
-    /// Bytes of uploaded tiles. A refinement leaves a quarter of it free, so that moving away
-    /// never runs out of room.
+    /// Bytes of uploaded tiles and interiors. A refinement or an interior leaves a quarter of it
+    /// free, so that moving away never runs out of room.
     pub resident_bytes: u64,
 }
 
@@ -49,7 +49,7 @@ pub struct RegionalStreamStats {
     pub last_error: Option<String>,
     /// Bytes being read.
     pub request_bytes: u64,
-    /// Bytes of uploaded tiles.
+    /// Bytes of uploaded tiles and of what else is held.
     pub resident_bytes: u64,
     /// Tiles uploaded by the last step.
     pub uploads: usize,
@@ -465,6 +465,21 @@ impl RegionalStream {
         {
             *ready = true;
         }
+    }
+
+    /// Takes `bytes` of the resident bytes for something that is not a tile, as long as that
+    /// leaves the quarter a refinement leaves. False when there is no such room.
+    pub fn hold(&mut self, bytes: u64) -> bool {
+        let fits = self.resident + bytes <= self.budget.resident_bytes / 4 * 3;
+        if fits {
+            self.resident += bytes;
+        }
+        fits
+    }
+
+    /// Gives back what [`Self::hold`] took.
+    pub fn free(&mut self, bytes: u64) {
+        self.resident -= bytes;
     }
 
     /// The tiles on screen, in order.

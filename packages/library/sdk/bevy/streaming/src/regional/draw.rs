@@ -4,6 +4,7 @@
 
 mod actors;
 mod closing;
+mod interiors;
 mod lamps;
 mod look;
 mod maps;
@@ -143,6 +144,7 @@ impl Plugin for RegionalDrawPlugin {
                         spawn::open_surfaces,
                         spawn::draw_tiles,
                         models::raise_models,
+                        interiors::furnish,
                         actors::move_actors,
                         closing::close_sides,
                     )

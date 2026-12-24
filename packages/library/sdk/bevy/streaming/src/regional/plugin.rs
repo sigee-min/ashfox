@@ -104,7 +104,8 @@ pub struct AshfoxTileLeft {
     pub key: TileKey,
 }
 
-/// A tile could not be read; what covers it stays and it is tried again.
+/// A tile could not be read, so what covers it stays and it is tried again; or the interior of a
+/// building on it could not be stood, so its exterior stays.
 #[derive(Event, Debug, Clone, PartialEq, Eq)]
 pub struct AshfoxTileFailed {
     /// The tile.
