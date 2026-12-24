@@ -65,6 +65,15 @@ const placed = (item: PopulateItem, spot: Spot, y: number, size: Sides): PlacedO
   };
 };
 
+/** Whether a cell of a footprint has room above for the thing, and no rock under a crown. */
+const clear = (
+  { overhead, ground }: Reservations,
+  at: number,
+  y: number,
+  needs: number,
+  crown: number,
+): boolean => overhead[at]! - y >= needs && !(crown > 0 && ground.grid.rocky?.[at]);
+
 /** Whether a crown with its underside at this tick leaves a walker room over a cell it reaches. */
 const roomUnder = ({ mask, level }: Reservations, at: number, underside: number): boolean =>
   at < 0 || !(mask[at]! & OPEN_TO_A_CROWN) || underside - level[at]! >= WALKER_TICKS;
@@ -97,7 +106,7 @@ export const objectAt = (
       if (size.crown > 0 && at >= 0 && reserved.mask[at]! & NEVER_UNDER_A_CROWN) return null;
       if (dx < 0 || dx >= size.sizeX || dz < 0 || dz >= size.sizeZ) continue;
       if (surfaceAt(reserved, x + dx, z + dz, item.support, open) !== y) return null;
-      if (reserved.overhead[at]! - y < needs) return null;
+      if (!clear(reserved, at, y, needs, size.crown)) return null;
     }
   }
   // A thing of the shore is delivered facing the water, whatever way it was tried.

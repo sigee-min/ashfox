@@ -13,11 +13,11 @@ import { contentOf, surfaceOf } from './lookup';
 import { measureObject } from './measure';
 import { blockSalt } from './populate';
 import { mixLayer } from './surfaceMix';
+import { groundRole } from './terrain';
 import {
   GROUND_ROLES,
   RegionalFailure,
   type DecorationGroup,
-  type GroundRole,
   type PlanGround,
   type PlanSurface,
   type RegionalInput,
@@ -77,7 +77,7 @@ export const tileColumns = (
   content: TileContent | undefined,
 ): TileColumns => {
   const { minX, minZ, tileBlocks, waterKind, waterDistance, slope, stride = 1 } = terrain;
-  const { surfaceOf, shoreBlocks, rockSlope } = plan.ground;
+  const { surfaceOf } = plan.ground;
   const size = tileBlocks * tileBlocks;
   const columns = {
     role: new Uint8Array(size),
@@ -93,11 +93,7 @@ export const tileColumns = (
       const mix = plan.surfaces[surface]!;
       return mix.layers.length > 1 ? mixLayer(plan.seed, mix, x, z, 0) : 0;
     };
-    // A slope is in ticks of half a block per block.
-    const steep = rockSlope !== undefined && slope[at]! / 2 >= rockSlope;
-    let role: GroundRole = steep ? 'rock' : 'top';
-    if (waterDistance[at]! <= shoreBlocks) role = 'shore';
-    if (waterKind[at]) role = 'bed';
+    const role = groundRole(slope[at]!, waterDistance[at]!, waterKind[at]!, plan.ground);
     columns.role[at] = GROUND_ROLES.indexOf(role);
     columns.surface[at] = surfaceOf[role];
     columns.layer[at] = pick(surfaceOf[role]);

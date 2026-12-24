@@ -294,6 +294,8 @@ const check = (input: regional.RegionalInput, plan: regional.RegionalPlan): void
       assert.equal(thing.packId, use.id, thing.id);
   room(tiles);
   const wet = new Set<string>();
+  const crowns = things.filter(({ id }) => id.includes('trees'));
+  const rooted = new Set(crowns.flatMap(({ footprint }) => cellsOf(footprint).map(String)));
   for (const { terrain: t, columns, decorations } of tiles) {
     const small = new Set(decorations.flatMap((group) => [...group.cells]));
     columns.role.forEach((role, at) => {
@@ -302,6 +304,7 @@ const check = (input: regional.RegionalInput, plan: regional.RegionalPlan): void
       let near = t.waterKind[at] ? 'bed' : 'shore';
       if (t.waterDistance[at]! > 3) near = t.slope[at]! >= 0.8 ? 'rock' : 'top';
       assert.equal(regional.GROUND_ROLES[role], ground.has(key) ? 'built' : near, key);
+      assert.ok(near !== 'rock' || !rooted.has(key), `a crown stands on rock at ${key}`);
       const free = !taken.has(key) && !ground.has(key) && !t.waterKind[at];
       if (!under.has(key)) assert.equal(small.has(at), free, key);
     });
