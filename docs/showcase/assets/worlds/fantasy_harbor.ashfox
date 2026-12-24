@@ -2,12 +2,12 @@ ashfox 1
 // A market town on a green coast: a stone quay with a loading pier, a street up the hill and a
 // lighthouse.
 world fantasy_harbor {
-  import "std/world/terrain/landscapes" as land;
   import "std/world/surface/paths" as paths;
   import "std/world/prop/countryside" as country;
   import "std/world/actor/folk" as folk;
   import "std/world/audio/beds" as beds;
   import "../module/harbor/theme.ashfox" as harbor;
+  import "../module/harbor/landscape.ashfox" as landscape;
   seed = 714;
   block = 1m;
   look = harbor.sky;
@@ -16,7 +16,7 @@ world fantasy_harbor {
   travel = (256m, 256m);
   projection_scale = 2121;
 
-  terrain ground { preset = land.green_coast; size = (256m, 256m); }
+  terrain ground { preset = landscape.harbor_coast; size = (256m, 256m); }
 
   zone town { on = ground; walk_width = 2; walk_surface = paths.country_lane; scale = medium; density = 0.65; size = (156b, 144b); at = (-4b, -2b); frame = terrain; }
   plaza market { in = town; size = (15b, 11b); at = (22b, 12b); frame = terrain; tolerance = 6b; surface = paths.stone_quay; links = [quay]; }

@@ -42,17 +42,10 @@ module landscapes {
     rock = rock; rock_slope = 1;
     shore = beach; shore_width = 3b; bed = pebble_bed;
     landform bay { kind = basin; at = (0m, 170m); radius = 180m; delta = 16m; }
-    // A dredged channel along the north shore: deep enough for a boat one block off the bank.
-    landform dredge_west { kind = basin; at = (-12m, 28m); radius = 9m; delta = 2.5m; }
-    landform dredge_inner { kind = basin; at = (-4m, 28m); radius = 9m; delta = 2.5m; }
-    landform dredge_middle { kind = basin; at = (4m, 28m); radius = 9m; delta = 2.5m; }
-    landform dredge_outer { kind = basin; at = (12m, 28m); radius = 9m; delta = 2.5m; }
-    landform dredge_east { kind = basin; at = (20m, 28m); radius = 9m; delta = 2.5m; }
     landform west_hill { kind = ridge; at = (-56m, -104m); radius = 80m; delta = 10m; }
     landform east_hill { kind = ridge; at = (48m, -104m); radius = 56m; delta = 8m; }
     landform point { kind = ridge; at = (58m, 46m); radius = 40m; delta = 9m; }
     landform head { kind = ridge; at = (48m, 70m); radius = 26m; delta = 9m; }
-    landform crag { kind = ridge; at = (-104m, -84m); radius = 20m; delta = 16m; }
     // A low hill behind the shore, for a street that climbs.
     landform rise { kind = ridge; at = (-4m, -52m); radius = 56m; delta = 6m; }
     // A shallow combe west of the middle gathers the stream that runs into the bay.
