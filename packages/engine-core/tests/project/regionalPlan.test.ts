@@ -28,6 +28,19 @@ const cellar = `floor vault { at = -3b; height = 3b;
 const kiln = showcase('structures/kiln_hall').replace('"../module/', '"./');
 put('a/kiln.ashfox', kiln.replace('floor ground {', cellar));
 const walled = 'set { at = (8b, 1b, 11b); block = highlight; } set {';
+// Its only door is one floor up, with nothing to walk from it.
+put(
+  'a/attic.ashfox',
+  `ashfox 1 structure attic { import "std/structure/block/solids" as solids;
+  import "std/structure/block/shapes" as shapes; size = (7b, 9b, 7b);
+  palette { wall = solids.block_cobblestone;
+    door = shapes.block_oak_door(facing = north, half = lower, hinge = left, open = false); }
+  floor ground { at = 0b; height = 4b;
+    room base { from = (1b, 1b); size = (5b, 5b); wall = wall; floor = wall; ceiling = wall; } }
+  floor upper { at = 4b; height = 4b;
+    room loft { from = (1b, 1b); size = (5b, 5b); wall = wall; floor = wall; ceiling = wall; }
+    facade loft.south { door { at = center; size = (1b, 2b); block = door; hinge = left; } } } }`,
+);
 put('a/walled.ashfox', kiln.replace('set {', walled));
 put('a/quay/quay.ashfox', showcase('module/quay/quay'));
 for (const name of ['gull', 'post', 'spare', 'aside', 'pier', 'tree', 'lowtree', 'arm', 'cat'])
@@ -48,7 +61,7 @@ put(
     layer cobble { block = solids.block_cobblestone; weight = 6; edge = 1; }
     layer gravel { block = solids.block_gravel; weight = 1; edge = 6; } }
   export structure unit = "./inn.ashfox"; export structure hall = "./kiln.ashfox";
-  export structure walled = "./walled.ashfox"; export prop pier = "./pier.ashfox";
+  export structure walled = "./walled.ashfox"; export structure attic = "./attic.ashfox"; export prop pier = "./pier.ashfox";
   export prop post = "./post.ashfox"; export prop spare = "./spare.ashfox";
   export prop tree = "./tree.ashfox"; export prop lowtree = "./lowtree.ashfox";
   export prop arm = "./arm.ashfox";
@@ -243,9 +256,11 @@ const check = (input: regional.RegionalInput, plan: regional.RegionalPlan): void
       );
   let filled = 0;
   let cut = 0;
+  const drawn = new Map<string, number>();
   for (const { terrain: t, heights } of tiles)
     heights.forEach((y, at) => {
       const key = String([t.minX + (at % t.tileBlocks), t.minZ + Math.floor(at / t.tileBlocks)]);
+      drawn.set(key, y);
       const land = t.heights[at]!;
       // A walk lies in the ground; only on its landing, as deep as it is wide, is it fitted.
       if (ground.get(key)?.surface === 'walk' && !landings.has(key))
@@ -259,6 +274,10 @@ const check = (input: regional.RegionalInput, plan: regional.RegionalPlan): void
       filled += Number(y > land);
     });
   assert.ok(filled > 0 && cut > 0, 'no house was held or cut on a slope');
+  // What stands on land has the ground of its tile at its foot, under every cell.
+  for (const { id, origin, footprint, waterline } of things)
+    for (const cell of waterline ? [] : cellsOf(footprint).map(String))
+      assert.equal(drawn.get(cell), origin.y, `${id} does not stand on the ground at ${cell}`);
   for (const { id, packId, doors } of houses)
     assert.equal(doors.length, packId === 'kit.unit' ? 2 : 1, `the entrances of ${id}`);
   for (const { id, door } of houses.flatMap((h) => h.doors.map((door) => ({ ...h, door })))) {
@@ -411,6 +430,7 @@ const run = async (): Promise<void> => {
   for (const [blocks, code] of [
     ['place x { in = core; use = [k.unit, k.walled]; count = 2; }', 'unreachable-door'],
     ['place x { in = core; use = k.unit; count = 1; support = shore; }', 'unreachable-door'],
+    ['place x { in = core; use = k.attic; count = 1; }', 'no-front-port'],
     ['place x { in = core; use = [k.unit, k.hall]; count = 99; }', 'unsatisfied_lot'],
     ['populate x { in = core; use = k.post; count = 99999; }', 'no-room'],
     ['populate x { in = core; use = k.post; count = 9999; support = water; }', 'no-room'],

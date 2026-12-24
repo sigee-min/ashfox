@@ -73,7 +73,9 @@ const tamper = (directory: string, path: string, section: string, edit: Edit): v
 const limits = async (published: string, root: string): Promise<void> => {
   const read = readFileSync(join(published, spec.REGIONAL_INDEX_FILE), 'utf8');
   const { header } = spec.readRegionalIndex(read);
-  const model = header.archetypes.find(({ id }) => id === 'kit.post')!.files[0]!.path;
+  const fileOf = (kind: string, role: string) =>
+    header.archetypes.find(({ id }) => id === kind)!.files.find((file) => file.role === role)!.path;
+  const model = fileOf('kit.post', 'exterior.glb');
   const tile = 'tiles/0_0_0.pack';
   const rows: readonly (readonly [RegExp, string, string, Edit])[] = [
     [
@@ -105,6 +107,15 @@ const limits = async (published: string, root: string): Promise<void> => {
     ],
     [/not quantized/, tile, 'mesh', inGlb((g) => (g.extensionsUsed = []))],
     [/not meshopt/, tile, 'mesh', inGlb((g) => (g.extensionsUsed = ['KHR_mesh_quantization']))],
+    ...['exterior.glb', 'interior.glb'].map(
+      (role) =>
+        [
+          /float32/,
+          fileOf('kit.hall', role),
+          '',
+          inGlb((g, p) => (g.accessors[p.attributes.TEXCOORD_0].componentType = 5126)),
+        ] as const,
+    ),
     [/spike/, tile, 'height', heights((at) => (at === 0 ? 1000 : 0))],
     [/feet stand off/, tile, 'height', heights(() => 1)],
     [/over 2097152 bytes/, tile, 'nav', (b) => Buffer.concat([b, Buffer.alloc(2 ** 21)])],
@@ -127,6 +138,12 @@ const limits = async (published: string, root: string): Promise<void> => {
       `${message}`,
     );
   }
+  await assert.rejects(
+    verifyGeneration(published, { generation: nameOf(published) }, async (tasks) =>
+      tasks.map((_, at) => ({ kind: 'check-regional-ground', result: { floor: at && 1 } })),
+    ),
+    { code: 'quality.gate', message: /another floor/ },
+  );
   // A tile and its line changed together pass every digest and every limit, but not the name.
   const unfit = changed(tile, 'nav', (bytes) => Buffer.alloc(bytes.length));
   await assert.rejects(
