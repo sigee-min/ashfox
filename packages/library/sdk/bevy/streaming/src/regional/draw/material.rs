@@ -154,6 +154,10 @@ pub(crate) fn sync_surfaces(
         && let Some(mut material) = materials.get_mut(&surfaces.water)
     {
         let params = &mut material.extension.params;
+        // A regional world has one water body, and every tile's water is of it.
+        if let Some(body) = plan.water.first() {
+            params.apply_body(body);
+        }
         params.apply_plan(plan, seconds, weather.rain_intensity);
     }
 }
