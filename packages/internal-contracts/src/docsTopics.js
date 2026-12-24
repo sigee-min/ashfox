@@ -73,7 +73,7 @@ const DOCS_TOPICS = Object.freeze(
       topic: 'world',
       title: 'World Syntax',
       description:
-        'Multi-region geomorphology, hydraulic erosion, rivers, settlements, roads, scatter, and chunked GLB export',
+        'Terrain, zones, paths, plazas, structures, props and actors planned from a seed, and world packs',
       source: 'language/worlds.md',
     },
     {
