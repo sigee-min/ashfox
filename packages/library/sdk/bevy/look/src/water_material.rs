@@ -4,7 +4,6 @@
 //! ripples (zero legacy normal-map texture), IOR-1.333 Fresnel (grazing limit 1.0), and
 //! Beer-Lambert optical absorption driven by [`AshfoxLookPlan`].
 
-use crate::atmosphere::eval_physical_sky;
 use crate::materials::{WATER_IOR, WATER_SHADER_WGSL, bevy_reflectance_from_ior};
 use crate::{AshfoxLookPlan, AshfoxWaterBody, LookStage};
 use bevy::asset::{Asset, Handle, uuid_handle};
@@ -112,8 +111,7 @@ impl AshfoxWaterParams {
         // linear units matching `aerial_agx.wgsl` directly.
         let sun_lux = plan.sun.illuminance_lux.max(0.0);
         self.sun_color = Vec3::new(sr, sg, sb) * sun_lux;
-        self.horizon_color = Vec3::from_array(eval_physical_sky([0.0, 0.08, -1.0], &plan.sky));
-        self.sky_color = Vec3::from_array(eval_physical_sky([0.0, 1.0, 0.0], &plan.sky));
+        [self.horizon_color, self.sky_color] = plan.sky_reflection.map(Vec3::from_array);
         self.rain_intensity = rain_intensity.clamp(0.0, 1.0);
     }
 }

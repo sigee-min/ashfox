@@ -1037,6 +1037,9 @@ pub struct AshfoxLookPlan {
     pub grade: GradePlan,
     /// Canonical physical sky parameters shared by background, aerial fog, and IBL cubemaps.
     pub sky: SkyParams,
+    /// [`eval_physical_sky`] toward the horizon and the zenith, which water, glass and wet surfaces
+    /// reflect. Integrated once when the plan is resolved, because materials read it every frame.
+    pub sky_reflection: [[f32; 3]; 2],
     /// Resolved local point lights for the active stage schedule.
     pub lights: Vec<LookLightPlan>,
     /// Active point-light budget from `LOOK_QUALITY_TIERS` (`spec/look.ts`).
@@ -1750,6 +1753,7 @@ fn build_plan(
         },
         bloom: BloomPlan::default(),
         grade: inputs.grade,
+        sky_reflection: [[0.0, 0.08, -1.0], [0.0, 1.0, 0.0]].map(|d| eval_physical_sky(d, &sky)),
         sky,
         lights,
         max_point_lights: BALANCED_MAX_POINT_LIGHTS,

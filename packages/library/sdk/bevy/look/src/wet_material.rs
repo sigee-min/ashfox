@@ -4,7 +4,7 @@
 //! Shares [`WET_SHADER_WGSL`] so PR #3672's reserved `AshfoxTerrainArrayExtension` can call
 //! `ashfox_eval_wet_surface(...)` directly before `apply_pbr_lighting(pbr_input)`.
 
-use crate::atmosphere::{NIGHT_STORM_GLOW_HORIZON, NIGHT_STORM_GLOW_ZENITH, eval_physical_sky};
+use crate::atmosphere::{NIGHT_STORM_GLOW_HORIZON, NIGHT_STORM_GLOW_ZENITH};
 use crate::materials::WET_SHADER_WGSL;
 use crate::{AshfoxLookPlan, LookStage};
 use bevy::asset::{Asset, Handle, uuid_handle};
@@ -129,9 +129,9 @@ impl AshfoxWetParams {
         } else {
             1.0
         };
-        self.env_horizon =
-            Vec3::from_array(eval_physical_sky([0.0, 0.08, -1.0], &plan.sky)) * inv_exp;
-        self.env_zenith = Vec3::from_array(eval_physical_sky([0.0, 1.0, 0.0], &plan.sky)) * inv_exp;
+        [self.env_horizon, self.env_zenith] = plan
+            .sky_reflection
+            .map(|radiance| Vec3::from_array(radiance) * inv_exp);
         self.storm = self.rain_intensity;
         self.cloud_cover = plan.sky.cloud_coverage.max(if self.rain_intensity > 0.05 {
             0.85
