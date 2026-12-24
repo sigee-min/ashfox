@@ -746,17 +746,15 @@ function createWaterRegistryInternal(opts: {
   let exportedCfg: AshfoxExportedWaterConfig | undefined;
   const bodies = opts.waterBodies ?? [];
   checkBodyCount(bodies);
-  let underwaterClarity =
-    opts.waterBodies?.[0]?.underwaterClarity ?? WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity;
   const envState = createWaterEnvState(bodyMats, camTemporal);
 
   const adoptExportedConfig = (cfg: AshfoxExportedWaterConfig): void => {
     exportedCfg = cfg;
-    underwaterClarity =
-      resolveWaterBody(opts.waterBodies, cfg)?.underwaterClarity ??
-      cfg.underwaterClarity ??
-      WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity;
   };
+  const clarityOf = (body: number): number =>
+    (bodies[body] ?? bodies[0])?.underwaterClarity ??
+    exportedCfg?.underwaterClarity ??
+    WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity;
 
   const syncBinding = (): void => {
     const hasMeshes = meshes.size > 0;
@@ -832,7 +830,7 @@ function createWaterRegistryInternal(opts: {
       advanceFrame = false,
     ): number {
       syncBodyTemporal(bodyMats, camTemporal, camera, forceCut, advanceFrame);
-      const uw = underwater.updateUnderwater(scene, camera, activeMats, underwaterClarity);
+      const uw = underwater.updateUnderwater(scene, camera, activeMats, clarityOf);
       if (camera) {
         const ud = scene.userData as {
           __ashfoxUnderwater?: number;
@@ -860,7 +858,7 @@ function createWaterRegistryInternal(opts: {
     api,
     openTemporalFrame: (dt: number) => markTemporalFrame(camTemporal, dt),
     releaseUnderwater: (next: THREE.Scene | null) => {
-      underwater.updateUnderwater(next, undefined, activeMats, underwaterClarity);
+      underwater.updateUnderwater(next, undefined, activeMats, clarityOf);
     },
   };
 }

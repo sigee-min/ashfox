@@ -395,7 +395,7 @@ const testManifestParity = async (): Promise<void> => {
   {
     const grid = createEmptyElevationGrid(-32, -32, 32, 32);
     assert.equal(resolveCameraWaterSample(grid, { x: 0, y: -5, z: 0 }, 2).submerged, false);
-    stampWaterTriCells(grid, 0, 0, 3.5, 0, 0, 3.5, 2);
+    stampWaterTriCells(grid, 0, 0, 3.5, 0, 0, 3.5, 2, 0);
     assert.deepEqual(
       [
         [1, 1, 1],
