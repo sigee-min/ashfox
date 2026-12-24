@@ -74,8 +74,12 @@ const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 
   populate lamps { along = main; use = k.post; spacing = 10b; }
   preview gate { at = (48m, 30m, 60m); target = (0m, 10m, 0m); } }`;
 const compiled = (path: string) =>
-  compileDirectoryStructure(files, path, evaluateStructureQuality, []).structure;
-const solveStructure = (path: string) => compiled(path).grid;
+  compileDirectoryStructure(files, path, evaluateStructureQuality, []);
+const solveStructure = (path: string) => compiled(path).structure.grid;
+const structureOf = (path: string) => {
+  const { structure, modelSources } = compiled(path);
+  return delivery.structureArchetype(structure, modelSources);
+};
 const access = { read: (path: string) => files.get(path)?.source, solveStructure };
 const ground = virtualLibraryLogicalPath('std/world/surface/terrain');
 const load = (path: string, text = files.get(path)!.source) => wi.readWorldPack(text, path, access);
@@ -88,10 +92,11 @@ const post = cells as unknown as ReturnType<typeof solveStructure>;
 const gridOf = (file: string) => (file === 'a/post.ashfox' ? post : solveStructure(file));
 const scope = createRecordScope(files.keys(), access.read);
 const skin = { records: scope.records, bridge: 'oak_planks', lamp: 'glowstone' };
-const built = delivery.structureArchetype(compiled('a/kiln.ashfox'));
+const built = structureOf('a/kiln.ashfox');
 // Every block is drawn, also one tagged for interiors such as the lantern on this post.
-const { bounds: lit } = delivery.structureArchetype(compiled('a/beacon.ashfox'));
+const { bounds: lit, interior: outdoors } = structureOf('a/beacon.ashfox');
 assert.equal(lit.max[1] - lit.min[1], 2);
+assert.ok(!outdoors, 'a lamp out of doors loads as an inside');
 const unread = encodeGlbContainer({}, new Uint8Array(0)).subarray(1);
 /** No test reads a texel: the KTX2 header of the image, which a loader checks. */
 const encode = async ({ layers, width }: delivery.RegionalImage) => {
@@ -99,7 +104,18 @@ const encode = async ({ layers, width }: delivery.RegionalImage) => {
   const words = new Uint32Array([...head, Math.log2(width) + 1, 0]);
   return Buffer.concat([Buffer.from(words.buffer), layers[0]!.slice(0, 8)]);
 };
-const kinds = { encode, archetypeOf: async () => ({ structure: built }) };
+/** A model of one cube of `side` blocks, as the GLB it ships. */
+const cube = (side: number) => {
+  const box = { min: [0, 0, 0], max: [side, side, side] };
+  const accessors = [{ componentType: 5126, count: 8, type: 'VEC3', ...box }];
+  const meshes = [{ primitives: [{ attributes: { POSITION: 0 } }] }];
+  const scene = { scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes, accessors };
+  const bytes = encodeGlbContainer({ asset: { version: '2.0' }, ...scene }, new Uint8Array(0));
+  return { files: [{ role: 'exterior.glb', bytes }] };
+};
+/** The hearth of a hall is one model and the rest of its furniture another. */
+const propOf = async (file: string) => cube(file.includes('fireplace') ? 2 : 1);
+const kinds = { encode, propOf, archetypeOf: async () => ({ structure: built }) };
 /** The half metres a face covers on one axis. */
 const range = (face: number[][], axis: number): number[] => {
   const low = Math.round(Math.min(...face[axis]!) * 2);
@@ -327,6 +343,26 @@ const streamed = async (index: spec.RegionalIndex): Promise<void> => {
     assert.deepEqual(shown, spec.selectRegionalTiles(index, [x, 0], reach).sort(), `eye ${x}`);
   }
 };
+/** The inside of a hall is a file and a list of models, and one model is stored once. */
+const insides = (directory: string): readonly spec.RegionalArchetype[] => {
+  const text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8');
+  const { header } = spec.readRegionalIndex(text);
+  const hall = header.archetypes.find(({ id }) => id === 'kit.hall')!;
+  const roles = hall.files.map(({ role }) => role);
+  assert.deepEqual(roles, ['exterior.glb', 'interior.glb']);
+  const { props } = hall.interior!;
+  const [x, z] = hall.pivot;
+  assert.deepEqual(
+    props.map(({ position }) => position.join()).sort(),
+    built.props.map(({ position: [px, py, pz] }) => [px - x, py, pz - z].join()).sort(),
+  );
+  const models = [...new Set(props.map((prop) => prop.archetype))];
+  assert.equal(models.length, 2, 'one archetype for one model');
+  const [named, none] = [models[0], header.archetypes.length].map((at) => `"archetype":${at}`);
+  assert.throws(() => spec.readRegionalIndex(text.replace(named!, none!)), /names no archetype/);
+  return models.map((at) => header.archetypes[at]!);
+};
+
 /** A visitor starts at an authored view, else on a street into the first plaza, else nowhere. */
 const startViews = (
   pack: ReturnType<typeof load>['pack'],
@@ -779,6 +815,18 @@ const run = async (): Promise<void> => {
     const text = delivery.writeRegional({ ...world, archetypeOf: async () => ({ files }) });
     await assert.rejects(publishRegional(root, text), /"kit\.hall" has no exterior\.glb model/);
     check(first.directory, plan);
+    for (const { files: own, lights } of insides(first.directory))
+      assert.deepEqual([own.map(({ role }) => role), lights], [['exterior.glb'], undefined]);
+    // The order in which a structure names its models does not reach the index.
+    const turned = { structure: { ...built, props: [...built.props].reverse() } };
+    const reversed = delivery.writeRegional({ ...world, archetypeOf: async () => turned });
+    assert.equal((await publishRegional(root, reversed)).generation, first.generation);
+    // A model that the world places anyway is not stored a second time for the hall.
+    const archetypeOf = async (id: string) => (id === 'kit.post' ? cube(1) : { structure: built });
+    const placed = delivery.writeRegional({ ...world, archetypeOf });
+    const shared = await publishRegional(mkdtempSync(join(root, 'shared-')), placed);
+    const reused = insides(shared.directory).some(({ id }) => id === 'kit.post');
+    assert.ok(reused, 'the placed model is stored twice');
     await readBack(root);
     await hosted(root);
     await inParts(world, root, mkdtempSync(join(root, 'split-')));

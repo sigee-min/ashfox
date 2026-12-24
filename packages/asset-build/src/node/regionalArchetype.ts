@@ -31,9 +31,9 @@ export const regionalModel = async (
   delivered: boolean,
 ): Promise<RegionalModel> => {
   if (object.kind === 'structure') {
-    const { product } = object;
+    const { product, modelSources } = object;
     if (delivered) assertStructureGate(product.id, product);
-    return { structure: structureArchetype(product) };
+    return { structure: structureArchetype(product, modelSources) };
   }
   const { product } = object;
   const name = product.entry.entryName;
