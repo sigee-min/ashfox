@@ -1,25 +1,91 @@
 /**
  * The light of a parent mesh, reduced from that of the finest tiles: lamps fall off with distance
- * as block light does and stop at higher columns, and ground under a cover sees less sky.
+ * as block light does and stop at the ground and at what stands on it, and sky is sampled as the
+ * finest tiles sample it, from the cells of one block around a corner.
  */
 import { createCornerPacking } from '../../../../../lighting/cornerPacking';
 import { WORLD_LIGHT_BAKE } from '../../../../../../../library/sdk/spec/worldManifest';
 import { createBake, type Bake } from './bake';
 import type { MeshSpec } from './faces';
+import { standing, type Stack } from './spans';
 import type { Columns, Light } from './types';
-import { SKY_FLOOR } from './volume';
+import { SKY_FLOOR, SKY_STEP } from './volume';
 
 const { blockLightLevels: LEVELS, blockLightSubdivisions: SUBDIVISIONS } = WORLD_LIGHT_BAKE;
 const packing = createCornerPacking(WORLD_LIGHT_BAKE);
 
-/** `columns` as the mesh shows them; `lights` are all that reach into the tile. */
+type Normal = readonly [number, number, number];
+
+/** Sky kept under cover: it floods in from the nearest column of this layer that `open` names. */
+const floodedSky = (cell: number, side: number, open: (at: number, y: number) => boolean) => {
+  /** Columns a covered cell can be away from the open air that still lights it. */
+  const reach = Math.ceil(LEVELS / SKY_STEP / cell);
+  const gap = (block: number, at: number) =>
+    Math.max(at * cell - block, block - (at * cell + cell - 1), 0);
+  return (bx: number, y: number, bz: number): number => {
+    let away = Infinity;
+    const [cx, cz] = [Math.floor(bx / cell), Math.floor(bz / cell)];
+    for (let z = Math.max(0, cz - reach); z <= Math.min(side - 1, cz + reach); z += 1) {
+      for (let x = Math.max(0, cx - reach); x <= Math.min(side - 1, cx + reach); x += 1) {
+        if (open(z * side + x, y)) away = Math.min(away, gap(bx, x) + gap(bz, z));
+      }
+    }
+    const level = Math.max(0, LEVELS - SKY_STEP * away);
+    return SKY_FLOOR + Math.round((level * (255 - SKY_FLOOR)) / LEVELS);
+  };
+};
+
+/** Sky access and rain cover at a corner, in blocks from the tile centre along X and Z. */
+const skySampler = (cell: number, { side, ground }: Columns, spans: readonly Stack[]) => {
+  const half = (side * cell) / 2;
+  const known = new Map<number, number>();
+  /** Ground fills whole block layers, as in the volume of a finest tile. */
+  const buried = (at: number, y: number): boolean => ground[at]! >> 1 > y;
+  /** Whether nothing stands in the column at or above the block layer `y`. */
+  const open = (at: number, y: number): boolean =>
+    !buried(at, y) && !spans[at]!.some(({ high }) => high > 2 * y);
+  const flooded = floodedSky(cell, side, open);
+  /** The sky of the cell of one block, or -1 where it is filled. Past the tile the sky is open. */
+  const cellSky = (bx: number, y: number, bz: number): number => {
+    const [x, z] = [Math.floor(bx / cell), Math.floor(bz / cell)];
+    if (x < 0 || x >= side || z < 0 || z >= side) return 255;
+    const at = z * side + x;
+    if (open(at, y)) return 255;
+    if (buried(at, y)) return -1;
+    if (spans[at]!.some(({ low, high }) => low < 2 * y + 2 && high > 2 * y)) return -1;
+    const key = ((y + 32768) * side * cell + bz) * side * cell + bx;
+    let sky = known.get(key);
+    if (sky === undefined) known.set(key, (sky = flooded(bx, y, bz)));
+    return sky;
+  };
+  return (x: number, y: number, z: number, normal: Normal) => {
+    const p = [x + half, y, z + half];
+    let [access, rain, count] = [0, 0, 0];
+    for (let corner = 0; corner < 8; corner += 1) {
+      const [cx, cy, cz] = [0, 1, 2].map((axis) =>
+        Math.floor(p[axis]! + (normal[axis] || (corner & (1 << axis) ? 1 : -1)) * 0.25),
+      ) as [number, number, number];
+      const sky = cellSky(cx, cy, cz);
+      if (sky < 0) continue;
+      access += sky;
+      rain += Number(sky === 255);
+      count += 1;
+    }
+    if (count === 0) return { sky: 0, rain: 0 };
+    return { sky: Math.round(access / count) / 255, rain: Number(rain * 2 >= count) };
+  };
+};
+
+/** `columns` carry what stands on the parent; `lights` are all that reach into the tile. */
 export const reducedBake = (spec: MeshSpec, columns: Columns, lights: readonly Light[]): Bake => {
   const { cell, blockMeters, originX, originZ } = spec;
   const { side } = columns;
   const half = (side * cell) / 2;
   const decay = Math.max(1, Math.round(blockMeters));
+  const spans = columns.spans.map(standing);
+  const skyAt = skySampler(cell, columns, spans);
   const column = (from: number, at: number) => Math.floor((at - from) / cell);
-  /** Whether no column between a lamp and a point stands up into the straight way between them. */
+  /** Whether nothing of a column between a lamp and a point stands into the straight way. */
   const sees = (light: Light, x: number, y: number, z: number): boolean => {
     const [dx, dz] = [x - light.x - 0.5, z - light.z - 0.5];
     const dy = 2 * y - light.y - 1;
@@ -32,8 +98,8 @@ export const reducedBake = (spec: MeshSpec, columns: Columns, lights: readonly L
       if (cx < 0 || cx >= side || cz < 0 || cz >= side || (cx === ownX && cz === ownZ)) continue;
       const at = cz * side + cx;
       const height = light.y + 1 + dy * share;
-      const covered = columns.cover[at]! >= 128 && height >= columns.base[at]!;
-      if (height < columns.ground[at]! || (covered && height < columns.top[at]!)) return false;
+      const filled = spans[at]!.some(({ low, high }) => height >= low && height < high);
+      if (height < columns.ground[at]! || filled) return false;
     }
     return true;
   };
@@ -48,17 +114,10 @@ export const reducedBake = (spec: MeshSpec, columns: Columns, lights: readonly L
     }, 0);
   return createBake((corners, at, normal) => {
     const [x, y, z] = [0, 1, 2].map((axis) => corners[at + axis]! / blockMeters);
-    // The column the face looks into, and whether a cover hangs over this height there.
-    const facing = (axis: number, p: number) => Math.floor((p + half + normal[axis]! * 0.5) / cell);
-    const [cx, cz] = [facing(0, x!), facing(2, z!)];
-    const inside = cx >= 0 && cx < side && cz >= 0 && cz < side;
-    const under = inside && 2 * y! < columns.top[cz * side + cx]!;
-    const share = under ? columns.cover[cz * side + cx]! : 0;
     const level = lampsAt(originX + half + x!, y!, originZ + half + z!, normal);
     return {
       light: packing.decode(packing.encode(0, 0, 0, Math.round(level * SUBDIVISIONS))),
-      sky: 1 - (share / 255) * (1 - SKY_FLOOR / 255),
-      rain: Number(share < 128),
+      ...skyAt(x!, y!, z!, normal),
     };
   });
 };

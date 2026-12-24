@@ -15,6 +15,7 @@ import type { CompiledModel } from '../../../../../model/compiled';
 import type { WorldAtmosphereWire } from '../../../../../../../library/sdk/spec/worldManifest';
 import { blockKind, createCellTable, LAMP_EXTENT_M } from './cells';
 import type { ArrayPixels } from './arrays';
+import { gridStacks } from './spans';
 import { shareSurfaces } from './surfaces';
 import { CELL_FLAG } from './types';
 import { ROWS } from './volume';
@@ -83,11 +84,11 @@ const middleOf = (grid: StructureShapeGrid): readonly [number, number] => {
 };
 
 /**
- * A model has no cells: its footprint and crown stand as one box of foliage, with the cells that
- * hold its lamp heads. Its pivot is the middle of its bounds.
+ * A model has no cells: its footprint and crown stand as one box, with the cells that hold its
+ * lamp heads. Its pivot is the middle of its bounds.
  */
 const boxSolid = (model: CompiledModel, shading: Shading): Solid => {
-  const { blockMeters, foliage, lamp } = shading;
+  const { blockMeters, lamp } = shading;
   const { sizeX, sizeZ, heightTicks, crown } = measureObject(model, blockMeters);
   const [width, height, depth] = [sizeX + 2 * crown, Math.ceil(heightTicks / 2), sizeZ + 2 * crown];
   const { bounds, lightSockets } = modelFrame(model);
@@ -100,15 +101,14 @@ const boxSolid = (model: CompiledModel, shading: Shading): Solid => {
     const sz = cell(z / blockMeters + depth / 2 - middle[1], depth);
     voxels[(cell(y / blockMeters, height) * depth + sz) * width + sx] = 2;
   }
+  const size = [width, height, depth] as const;
   return {
-    size: [width, height, depth],
+    size,
     originY: 0,
     voxels,
     dig: new Int16Array(width * depth),
-    top: Uint8Array.of(0, foliage, foliage),
-    side: Uint8Array.of(0, foliage, foliage),
+    stacks: gridStacks({ size, ground: 0, voxels }),
     light: Uint8Array.of(0, 0, 1),
-    foliage: Uint8Array.of(0, 1, 0),
     code: Uint16Array.of(0, 0, 0, 0, lamp, lamp),
     closed: new Uint8Array(3 * ROWS),
     pivot,
@@ -120,10 +120,8 @@ const boxSolid = (model: CompiledModel, shading: Shading): Solid => {
 
 interface Shading {
   readonly blockMeters: number;
-  readonly layerOf: (name: string) => number;
   readonly codeOf: (descriptor: Descriptor) => number;
-  /** The layer of leaves and the code of a lamp head, which stand in for models. */
-  readonly foliage: number;
+  /** The code of a lamp head, which stands in for a model. */
   readonly lamp: number;
 }
 
@@ -140,13 +138,10 @@ const digOf = (grid: StructureShapeGrid): Int16Array => {
 };
 
 const gridSolid = (grid: StructureShapeGrid, shading: Shading): Solid => {
-  const { blockMeters, layerOf } = shading;
+  const { blockMeters } = shading;
   const code = new Uint16Array(grid.states.length * ROWS);
   const states = usedStates(grid);
-  const top = new Uint8Array(grid.states.length);
-  const side = new Uint8Array(grid.states.length);
   const light = new Uint8Array(grid.states.length);
-  const foliage = new Uint8Array(grid.states.length);
   const closed = new Uint8Array(grid.states.length * ROWS);
   for (const [state, descriptor] of states) {
     const own = shading.codeOf(descriptor);
@@ -154,20 +149,17 @@ const gridSolid = (grid: StructureShapeGrid, shading: Shading): Solid => {
       code[ROWS * state + at] = half.holds ? own : 0;
       closed[ROWS * state + at] = half.closed;
     });
-    top[state] = layerOf(descriptor.top);
-    side[state] = layerOf(descriptor.side);
     light[state] = Number(descriptor.light || descriptor.emissive !== null);
-    foliage[state] = Number(descriptor.foliage);
   }
+  const originY = grid.originY ?? 0;
+  const voxels = Int32Array.from(grid.voxels);
   return {
     size: grid.size,
-    originY: grid.originY ?? 0,
-    voxels: Int32Array.from(grid.voxels),
+    originY,
+    voxels,
     dig: digOf(grid),
-    top,
-    side,
+    stacks: gridStacks({ size: grid.size, ground: Math.max(0, -originY), voxels }),
     light,
-    foliage,
     code,
     closed,
     pivot: pivotOf(grid),
@@ -243,24 +235,15 @@ export const buildContext = (
 } => {
   const { blockMeters } = plan.terrain;
   const sources = [...sourcesOf(input, plan)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  const names = sources.flatMap(([, { object }]) =>
-    'voxels' in object
-      ? [...usedStates(object).values()].flatMap(({ top, side }) => [top, side])
-      : [],
-  );
   const id = input.intent.sourcePath;
-  const shared = shareSurfaces(id, surfaces, plan, names);
-  const { layers, ground, layerOf, materials, kinds } = shared;
+  const shared = shareSurfaces(id, surfaces, plan);
+  const { layers, ground, albedoOf, materials, kinds } = shared;
   const table = createCellTable(kinds);
   const lamp = kinds[layers.lamp]!;
   const shading: Shading = {
     blockMeters,
-    layerOf,
-    codeOf: (descriptor) => {
-      const { albedo } = kinds[layerOf(descriptor.side)]!;
-      return table.codeOf(blockKind(descriptor, albedo, lamp.emissive));
-    },
-    foliage: layers.foliage,
+    codeOf: (descriptor) =>
+      table.codeOf(blockKind(descriptor, albedoOf(descriptor.side), lamp.emissive)),
     lamp: table.codeOf({
       ...lamp,
       flags: CELL_FLAG.light,

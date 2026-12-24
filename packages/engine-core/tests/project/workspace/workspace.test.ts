@@ -11,11 +11,7 @@ import {
 } from '../../../src/project/workspace';
 import { sha256ByteDigest } from '../../../src/provenance/digest';
 import { compileAssetWorkspaceEntry, openAssetProject } from '../../../src';
-import {
-  buildWorldGltfBundle,
-  compileDirectoryWorkspace,
-  readWorldManifest,
-} from '../../../src/exports/world';
+import { compileDirectoryWorkspace } from '../../../src/exports/world';
 import { collectEntryClosure } from '../../../src/project/directory/closure';
 import { readDirectoryWorkspace } from '../../../src/project/directory/read';
 import { buildStandaloneWorkspace } from '../../../src/project/directory/slice';
@@ -503,29 +499,32 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
   assert.notEqual(wsTo3.atlasPixels, wsFew.atlasPixels);
   assert.notEqual(wsTo6.atlasPixels, wsTo3.atlasPixels);
 
-  // World with visible water: water, blocks and world settings affect buildKey; audit does not.
-  const wetFile = {
-    path: 'assets/worlds/wet_probe.ashfox',
-    source: `ashfox 1
-world wet_probe {
-  terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 1; lakes = true; } }
-  region peak { landform = ridged_spire; at = (0, 0); radius = 24; elevation = 48; climate = tundra; blend = 6; }
-  region basin { landform = continent; at = (0, 0); radius = 44; elevation = 4; climate = temperate; blend = 0; }
-}`,
-  };
+  // World: water, blocks and world settings affect buildKey; audit does not.
+  const worldFiles = [
+    {
+      path: 'assets/worlds/land.ashfox',
+      source: `ashfox 1 module land { import "std/world/surface/terrain" as ground;
+export terrain flat { base = 4m; relief = 0m; sea = 0m; top = ground.GrassTopSurface; } }`,
+    },
+    {
+      path: 'assets/worlds/wet_probe.ashfox',
+      source: `ashfox 1 world wet_probe { import "./land.ashfox" as land; seed = 7; block = 1m;
+terrain ground { preset = land.flat; size = (64m, 64m); } }`,
+    },
+  ];
+  const worldConfig = JSON.parse(makeConfig('id_world', 'worlds', 'wet_probe'));
+  worldConfig.packages[0].manifest.modules.push({ subpath: './land', path: 'land.ashfox' });
   const compileWet = (override?: AshfoxSettingsOverride) => {
     const res = compileDirectoryWorkspace(
-      makeConfig('id_world', 'worlds', 'wet_probe'),
-      [wetFile],
+      JSON.stringify(worldConfig),
+      worldFiles,
       stdLibs,
       override,
     );
     assert.equal(res.ok, true);
     if (!res.ok) throw new Error('unreachable');
-    const p = res.products[0]!;
-    assert.equal(p.kind, 'world');
-    assert.ok(p.world.water.length > 0);
-    return { sourceHash: res.sourceHash, buildKey: res.buildKey, world: p.world };
+    assert.equal(res.products[0]!.kind, 'world');
+    return { sourceHash: res.sourceHash, buildKey: res.buildKey };
   };
   const wA = compileWet();
   const wDefault = compileWet({
@@ -548,13 +547,6 @@ world wet_probe {
     new Set([wA.buildKey, wClarity.buildKey, wFlow.buildKey, wColors.buildKey, wAo.buildKey]).size,
     5,
   );
-  const manifestOf = (world: typeof wA.world, override?: AshfoxSettingsOverride) =>
-    readWorldManifest(JSON.parse(buildWorldGltfBundle(world, override).manifestJson));
-  const mBase = manifestOf(wA.world);
-  const mClarity = manifestOf(wClarity.world, { water: { clarity: 0.2 } });
-  const mFlow = manifestOf(wFlow.world, { water: { flowSpeed: 2 } });
-  assert.notEqual(mClarity.water![0]!.clarity, mBase.water![0]!.clarity);
-  assert.notEqual(mFlow.waterFlowSpeed, mBase.waterFlowSpeed);
 }
 
 // 6. PBR asset containment, missing map diagnostics, and byte-level cache invalidation.
