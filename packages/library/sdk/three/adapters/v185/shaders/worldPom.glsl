@@ -1,4 +1,19 @@
 // @section arr_vert_pars
+#ifdef ASHFOX_GROUND_ARRAY
+// TEXCOORD_1 is the contact ramp and the layer; no map of the material asks for it.
+#ifndef USE_UV1
+attribute vec2 uv1;
+#endif
+#endif
+#ifdef ASHFOX_ARCHETYPE_ARRAY
+// COLOR_0.a, kept apart from the tint so that no pass takes it for opacity.
+attribute float ashfoxLayer;
+attribute vec4 _pom_bounds;
+flat varying vec4 vAshfoxBounds;
+#ifndef USE_TANGENT
+attribute vec4 tangent;
+#endif
+#endif
 #ifdef ASHFOX_ATLAS_COUNT
 attribute float ashfoxAtlasLayer;
 attribute vec4 _pom_bounds;
@@ -70,7 +85,10 @@ vAshfoxFace = vec4(_light_st.zw, faceState, _sky_edge.y);
   vec2 cell = floor(uv * grid);
   vAshfoxTerrainUv1 = vec2(1.,dot(cell,vec2(1.,grid.x))/255.);
   vAshfoxTerrainUv = uv * grid - cell;
-#elif defined(USE_UV1)
+#elif defined(ASHFOX_ARCHETYPE_ARRAY)
+  vAshfoxTerrainUv1 = vec2(1.0, ashfoxLayer);
+  vAshfoxBounds = _pom_bounds * uAshfoxTerrainUvScale;
+#elif defined(USE_UV1) || defined(ASHFOX_GROUND_ARRAY)
   vAshfoxTerrainUv1 = uv1;
 #else
   vAshfoxTerrainUv1 = vec2( 1.0, 0.0 );
@@ -93,6 +111,14 @@ if (ashfoxAbsN.y >= ashfoxAbsN.x && ashfoxAbsN.y >= ashfoxAbsN.z) {
   ashfoxVoxelT = inverseTransformDirection(transformedTangent, viewMatrix);
   ashfoxVoxelB = normalize(cross(ashfoxWorldN, ashfoxVoxelT)) * tangent.w;
 #endif
+#ifdef ASHFOX_ARCHETYPE_ARRAY
+  vec3 ashfoxMeshT = tangent.xyz;
+  #ifdef USE_INSTANCING
+    ashfoxMeshT = mat3(instanceMatrix) * ashfoxMeshT;
+  #endif
+  ashfoxVoxelT = normalize(mat3(modelMatrix) * ashfoxMeshT);
+  ashfoxVoxelB = normalize(cross(ashfoxWorldN, ashfoxVoxelT)) * tangent.w;
+#endif
 vec3 ashfoxCamVec = cameraPosition - ashfoxArrWp.xyz;
 vAshfoxTView = vec3(dot(ashfoxCamVec, ashfoxVoxelT), dot(ashfoxCamVec, ashfoxVoxelB), dot(ashfoxCamVec, ashfoxWorldN));
 vAshfoxViewT = normalize((viewMatrix * vec4(ashfoxVoxelT, 0.0)).xyz);
@@ -113,9 +139,9 @@ uniform float uAshfoxSunElevation;
 uniform float uAshfoxPomFadeStart;
 uniform float uAshfoxPomFadeEnd;
 uniform float uAshfoxPomProjScale;
-uniform int uAshfoxEmissiveCount;
-uniform float uAshfoxEmissiveLayers[8];
-uniform vec3 uAshfoxEmissiveColors[8];
+#ifndef ASHFOX_ATLAS_COUNT
+uniform vec3 uAshfoxLayerEmission[ASHFOX_SURFACE_LAYER_CAPACITY];
+#endif
 uniform vec4 uAshfoxSurfaceLayers[ASHFOX_SURFACE_LAYER_CAPACITY];
 uniform vec4 uAshfoxSurfaceClasses[ASHFOX_SURFACE_CLASS_COUNT];
 varying vec3 vAshfoxWorldPos;
@@ -130,6 +156,9 @@ varying vec3 vAshfoxTView;
 varying vec3 vAshfoxViewT;
 varying vec3 vAshfoxViewB;
 flat varying vec2 vAshfoxProjZ;
+#ifdef ASHFOX_ARCHETYPE_ARRAY
+flat varying vec4 vAshfoxBounds;
+#endif
 
 // @section terrain_surface
 vec4 ashfoxSampleOrmhTap(vec2 uv, float layer, vec2 gradX, vec2 gradY) {
@@ -392,6 +421,11 @@ float ashfoxPomFade = ashfoxPomBaseFade * (hasFace ? smoothstep(1.0, 2.0, ashfox
 #else
 float ashfoxPomFade = ashfoxPomBaseFade;
 #endif
+#ifdef ASHFOX_ARCHETYPE_ARRAY
+// On the unwrapped UV: a face smaller than a tile must not reach into the repeated neighbour.
+vec2 ashfoxFaceEdge = min(vAshfoxTerrainUv - vAshfoxBounds.xy, vAshfoxBounds.zw - vAshfoxTerrainUv) * ashfoxTileSize;
+ashfoxPomFade *= smoothstep(1.0, 2.0, min(ashfoxFaceEdge.x, ashfoxFaceEdge.y));
+#endif
 #endif
 ashfoxPomActiveFade = ashfoxPomFade;
 ashfoxPomDepthM = ashfoxLayerDepth;
@@ -433,7 +467,7 @@ if (ashfoxPomScale > 0.0 || ashfoxPomBaseFade > 0.02) {
   }
 }
 // @ashfox:frag-depth-start
-#if defined(ASHFOX_POM_DEPTH_WRITE) && ASHFOX_POM_DEPTH_WRITE && !defined(USE_LOGDEPTHBUF)
+#if defined(ASHFOX_POM_DEPTH_WRITE) && ASHFOX_POM_DEPTH_WRITE && !defined(USE_LOGDEPTHBUF) && !defined(ASHFOX_POM_BEYOND_FADE)
 float ashfoxOutDepth = gl_FragCoord.z;
 if (ashfoxPomRayOffsetM > 0.0) {
   #ifdef USE_REVERSED_DEPTH_BUFFER
@@ -709,6 +743,13 @@ if (ashfoxArrLayer >= 0.0 && ashfoxClassOptics.x >= 0.0) {
 #ifndef ASHFOX_ATLAS_COUNT
 #include <aomap_fragment>
 #endif
+#ifdef ASHFOX_GROUND_ARRAY
+// The contact ramp of the ground, on indirect light as an occlusion map would be.
+float ashfoxRamp = clamp((vAshfoxTerrainUv1.x * ASHFOX_GROUND_ARRAY.x - 0.5) / (ASHFOX_GROUND_ARRAY.x - 1.0), 0.0, 1.0);
+float ashfoxContactAo = 1.0 - ASHFOX_GROUND_ARRAY.y * (1.0 - ashfoxRamp);
+reflectedLight.indirectDiffuse *= ashfoxContactAo;
+reflectedLight.indirectSpecular *= computeSpecularOcclusion(saturate(dot(geometryNormal, geometryViewDir)), ashfoxContactAo, material.roughness);
+#endif
 // Terrain USE_AOMAP binds macro block-corner terrain_ao_lut (uv1), distinct from per-texel ashfoxOrmh.r.
 if (uAshfoxHasOrmhArr > 0.5) {
   float ashfoxJointAo = ashfoxPomCavityAmbient(ashfoxOrmh.r, ashfoxOrmh.a, ashfoxSunTransmission);
@@ -730,15 +771,15 @@ if (ashfoxCoat.x > 0.0) {
 // @section arr_emissive_frag
 #ifdef ASHFOX_ATLAS_COUNT
 #ifdef USE_EMISSIVEMAP
-  totalEmissiveRadiance *= sampledDiffuseColor.rgb;
+  totalEmissiveRadiance *= ashfoxAtlasSample(emissiveMap, ashfoxSampleUv, ashfoxArrLayer, ashfoxUvDx, ashfoxUvDy).rgb;
 #endif
 #else
 #include <emissivemap_fragment>
-for (int i = 0; i < 8; i++) {
-  if (i >= uAshfoxEmissiveCount) break;
-  if (abs(ashfoxArrLayer - uAshfoxEmissiveLayers[i]) < 0.25) {
-    totalEmissiveRadiance += uAshfoxEmissiveColors[i] * diffuseColor.rgb;
-    break;
-  }
-}
+#ifdef ASHFOX_ARCHETYPE_ARRAY
+  // Layers from ASHFOX_ARCHETYPE_ARRAY on give off the emissive factor times their own texel.
+  totalEmissiveRadiance *= ashfoxArrLayer > float(ASHFOX_ARCHETYPE_ARRAY) - 0.5
+    ? textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxSampleUv, ashfoxArrLayer), ashfoxUvDx, ashfoxUvDy).rgb
+    : vec3(0.0);
+#endif
+totalEmissiveRadiance += uAshfoxLayerEmission[ashfoxLayerIdx] * diffuseColor.rgb;
 #endif

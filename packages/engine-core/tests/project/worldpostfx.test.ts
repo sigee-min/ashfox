@@ -33,6 +33,7 @@ import { registerTest } from '../support/pending';
 const BROWSER_SKY = `
 import * as THREE from 'three';
 import { renderSky, skyModes } from './skypixels';
+import { ThreeWaterSnapshotPool } from '../../../library/sdk/three/core/depthSurface';
 import { AshfoxPostGraph, createWorldLighting, createWorldWeatherController, withRenderState } from '../../../library/sdk/three/adapters/v185';
 import { createWorldPointShadows } from '../../../library/sdk/three/core/worldPointShadows';
 import { WetnessController } from '../../../library/sdk/spec/wetness';
@@ -189,6 +190,46 @@ export async function run() {
   graph.render(dsScene, cam, { producers: dsProducers as never, passes: { gtao: false, ssr: false, bloom: false, agx: false }, transparent: true, cameraCut: true });
   const dsReusePx = new Uint8Array(4); gl.readPixels(16, 12, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dsReusePx);
   dsWaterMat.dispose();
+  // The water shows its snapshot unchanged, so the frame with water hidden, one draw of everything,
+  // is the reference for the real capture plus continuation.
+  const oSc = new THREE.Scene(), oCam = new THREE.PerspectiveCamera(60, 4 / 3, 0.1, 50), oPool = new ThreeWaterSnapshotPool();
+  oCam.position.set(0, 1.5, 3); oCam.lookAt(0, 0.3, 0);
+  const oPut = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); oSc.add(o); return o; };
+  const oFlat = (color: number, more: THREE.MeshBasicMaterialParameters = {}) => new THREE.MeshBasicMaterial({ color, ...more });
+  const oHalf = { transparent: true, opacity: 0.5, depthWrite: false };
+  const oSky = oPut(new THREE.SphereGeometry(20), oFlat(0x335577, { side: THREE.BackSide, depthWrite: false }), 0, 0, 0);
+  oPut(new THREE.PlaneGeometry(8, 8).rotateX(-Math.PI / 2), oFlat(0x886633), 0, -1, 0);
+  oPut(new THREE.BoxGeometry(1.5, 1.5, 0.2), oFlat(0x448844), 1.2, 0.4, 0);
+  oPut(new THREE.PlaneGeometry(0.8, 0.8), oFlat(0xff0000, oHalf), 1.2, 0.4, 0.5);
+  oPut(new THREE.PlaneGeometry(1.5, 1), oFlat(0x404040, { ...oHalf, blending: THREE.AdditiveBlending }), 0.8, 1.6, 0);
+  oPut(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), oFlat(0xffff00, oHalf), -1.2, -0.5, 0.5);
+  const oWater = oPut(new THREE.PlaneGeometry(3, 8).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+    uniforms: { uSceneColorMap: { value: null }, uResolution: { value: new THREE.Vector2() } },
+    vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform sampler2D uSceneColorMap; uniform vec2 uResolution; void main() { gl_FragColor = texture(uSceneColorMap, gl_FragCoord.xy / uResolution); }',
+    transparent: true, depthWrite: false,
+  }), -1.5, 0, 0);
+  oWater.userData.ashfoxRole = 'water';
+  let oSkyDraws = 0; oSky.onBeforeRender = () => { oSkyDraws += 1; };
+  const oFrame = () => {
+    oSkyDraws = 0;
+    graph.render(oSc, oCam, { producers: { ...dsProducers, depthSurface: oPool } as never, passes: { gtao: false, ssr: false, bloom: false, agx: false }, taa: false, exposureEv: 0, cameraCut: true });
+    const px = new Uint8Array(32 * 24 * 4); gl.readPixels(0, 0, 32, 24, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return { px, sky: oSkyDraws };
+  };
+  const oOff = (a: Uint8Array, b: Uint8Array) => a.reduce((n, v, i) => Math.max(n, Math.abs(v - b[i]!)), 0);
+  const oWith = oFrame(); oWater.visible = false; const oRef = oFrame(); oWater.visible = true;
+  // Again with a near parallax surface, which the capture draws in its own split passes.
+  const oOrmh = new THREE.DataArrayTexture(new Uint8Array([255, 128, 0, 128]), 1, 1, 1); oOrmh.needsUpdate = true;
+  const oPomGeo = new THREE.PlaneGeometry(2, 4, 4, 4).rotateX(-Math.PI / 2);
+  oPomGeo.setAttribute('uv1', new THREE.Float32BufferAttribute(new Float32Array(50), 2)); oPomGeo.setDrawRange(0, oPomGeo.index!.count);
+  const oPomMat = new THREE.MeshStandardMaterial({ color: 0x887766, userData: { ashfoxTerrainArray: { pomDepthM: [0.08] } } });
+  oPomMat.customProgramCacheKey = () => 'once|pom:8';
+  oPomMat.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, { uAshfoxTerrainOrmhArr: { value: oOrmh }, uAshfoxHasOrmhArr: { value: 1 }, uAshfoxPomDepth: { value: Array.from({ length: 64 }, () => new THREE.Vector4(0.08, 0, 0, 0)) }, uAshfoxTerrainUvScale: { value: 1 } }); sh.fragmentShader += '\\n#define ASHFOX_POM_STEPS 8\\n#define ASHFOX_POM_SHADOW_STEPS 0\\n#define ASHFOX_POM_DEPTH_WRITE 1\\n// @ashfox:frag-depth-start\\n// @ashfox:frag-depth-end\\n'; };
+  const oPom = oPut(oPomGeo, oPomMat, 1.5, -0.3, 1); let oPomDraws = 0; oPom.onBeforeRender = () => { oPomDraws += 1; };
+  oFrame(); const oNear = oFrame(); oPomDraws = 0; const oNext = oFrame();
+  const once = { off: oOff(oWith.px, oRef.px), sky: [oWith.sky, oRef.sky, oNext.sky], repeat: oOff(oNear.px, oNext.px), pomDraws: oPomDraws };
+  oPool.dispose(); oOrmh.dispose(); oSc.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
   const shaftData = new Uint16Array([0, THREE.DataUtils.toHalfFloat(1), 0, THREE.DataUtils.toHalfFloat(10)]);
   const shaftRt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false });
   const shaftTex = new THREE.DataTexture(shaftData, 1, 1, THREE.RGBAFormat, THREE.HalfFloatType);
@@ -630,7 +671,7 @@ export async function run() {
   const bOwnerMat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, userData: { ashfoxTerrainArray: bMeta } });
   const bRoot = new THREE.Group(); bRoot.userData.__ashfoxArrCache = new Map([['terrain_normal|2|2|2|0', bArrN], ['terrain_ormh|2|2|2|0', bArrO]]);
   const bArr = bReadMat(new THREE.Mesh(bGeo(0, 1), bOwnerMat), 0.9, 0.9, bRoot);
-  const bWatMat = new THREE.ShaderMaterial({ uniforms: { uWaveHeight: { value: 0.2 } }, vertexShader: 'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'void main(){gl_FragColor=vec4(0.);}' });
+  const bWatMat = new THREE.ShaderMaterial({ uniforms: { uWaveAmplitude: { value: 0.2 } }, vertexShader: 'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'void main(){gl_FragColor=vec4(0.);}' });
   const bWatM = new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), bWatMat); bWatM.userData.ashfoxRole = 'water';
   const bWat = bReadMat(bWatM, 0.9, 0.9)[0]!;
   const bOrd = bReadMat(new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 0.9, normalMap: bNorm })), 0.9, 0)[0]!;
@@ -799,7 +840,7 @@ export async function run() {
     dsBindCalls,
     dsUnbindCalls,
   ];
-  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, projCheck, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, vigCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes, lRes, aeBnd, aeLive, aeMan, wgRough, aoRes, hbRes, basinRes, filmRes, wetFloors, v1Samplers, a1Probe, pwRes };
+  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, projCheck, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], once, shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, vigCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes, lRes, aeBnd, aeLive, aeMan, wgRough, aoRes, hbRes, basinRes, filmRes, wetFloors, v1Samplers, a1Probe, pwRes };
 }
 `;
 
@@ -833,6 +874,7 @@ const runSkyWebgl = async (): Promise<void> => {
     dsAutoClearAfter: boolean;
     dsState: [number, boolean, number, boolean, number, number];
     dsReusePx: number[];
+    once: { off: number; sky: number[]; repeat: number; pomDraws: number };
     shaftCompositeCalls: number;
     svNoTaa: number[];
     svTaa: number[];
@@ -974,6 +1016,9 @@ const runSkyWebgl = async (): Promise<void> => {
   assert.equal(r.dsAutoClearAfter, true, 'depthSurface continuation restores autoClear');
   assert.deepEqual(r.dsState, [0, true, 0, true, 2, 2], 'depthSurface unbinds on exit and throw');
   assert.ok(r.dsReusePx[0] === 0 && r.dsReusePx[2]! > 100 && r.dsReusePx[3]! < 200);
+  assert.ok(r.once.off <= 1, `blended once over sky, wall and under water: off by ${r.once.off}`);
+  assert.deepEqual(r.once.sky, [1, 1, 1], 'the sky is drawn once with and without water');
+  assert.ok(r.once.repeat === 0 && r.once.pomDraws === 2, 'split near parallax frames repeat');
   assert.ok(
     r.shaftCompositeCalls === 0 && r.svNoTaa[1]! > 200 && r.svTaa[1]! > 200,
     `direct half-res shaft sampling: calls=${r.shaftCompositeCalls} noTaa=${r.svNoTaa} taa=${r.svTaa}`,

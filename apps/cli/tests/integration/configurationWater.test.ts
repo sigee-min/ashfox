@@ -25,7 +25,7 @@ void (async () => {
     assert.equal(Buffer.compare(outA.horizon, outB.horizon), 0);
     assert.equal(Buffer.compare(outA.chunk, outB.chunk), 0);
 
-    const blocksRes = await buildWater(['--set', 'blocks.tilePx=64'], {}, true);
+    const blocksRes = await buildWater(['--set', 'blocks.maxColors=3'], {}, true);
     assert.equal(blocksRes.status, 0, JSON.stringify(blocksRes.report));
     const blocksOut = readWaterOut(blocksRes.report);
     assert.deepEqual(blocksOut.manifest.water, outA.manifest.water);
@@ -39,7 +39,7 @@ void (async () => {
     assert.equal(eqRiver.clarity, 0.7);
 
     fs.writeFileSync(waterSourcePath, waterSource(`  water ${riverId} { clarity = 0.25; }\n`));
-    writeWaterCfg({ water: { clarity: 0.4, waveHeight: 2.0, foamStrength: 1.2 } });
+    writeWaterCfg({ water: { clarity: 0.4, waveAmplitude: 2.0, foamStrength: 1.2 } });
     const precRes = await buildWater(
       [
         '--set',
@@ -50,7 +50,7 @@ void (async () => {
         'water.flowSpeed=4',
       ],
       {
-        ASHFOX_WATER_WAVE_HEIGHT: '2.5',
+        ASHFOX_WATER_WAVE_AMPLITUDE: '2.5',
         ASHFOX_WATER_FOAM_STRENGTH: '1.5',
         ASHFOX_WATER_REFRACTION: '1.4',
       },
@@ -66,7 +66,7 @@ void (async () => {
     assert.equal(sea.clarity, 0.4);
     assert.equal(river.clarity, 0.25);
     for (const body of [sea, river]) {
-      assert.equal(body.waveScale, 2.5);
+      assert.equal(body.waveAmplitudeM, 2.5);
       assert.equal(body.refractionStrength, 1.4);
       assert.equal(body.foamStrength, 0);
       assert.equal(body.causticStrength, 1.8);
@@ -94,14 +94,14 @@ void (async () => {
     assert.equal(uSea.uMotionSpeed!.value, 4);
     assert.equal(uSea.uClarity!.value, 0.4);
     assert.equal(uRiver.uClarity!.value, 0.25);
-    assert.equal(uSea.uWaveHeight!.value, 2.5);
+    assert.equal(uSea.uWaveAmplitude!.value, 2.5);
     assert.equal(uSea.uRefraction!.value, 1.4);
     assert.equal(uSea.uFoamStrength!.value, 0);
     assert.equal(uSea.uCausticsStrength!.value, 1.8);
     mounted.dispose();
 
     for (const [args, env] of [
-      [['--set', 'water.waveHeight=4'], {}],
+      [['--set', 'water.waveAmplitude=4'], {}],
       [[], { ASHFOX_WATER_CLARITY: '1.5' }],
     ] as const) {
       const bad = await buildWater([...args], env, true);

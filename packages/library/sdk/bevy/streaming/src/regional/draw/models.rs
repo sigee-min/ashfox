@@ -1,0 +1,368 @@
+//! What stands on the finest tiles. Each kind of model is read and verified once, handed to Bevy
+//! through its in-memory asset source and shared by every placement; the look dresses its
+//! materials, over the arrays of the world or the textures of the model itself. A tile waits for
+//! its models, so it never comes on screen half built.
+//!
+//! A placement is a scene of its own. Small plants are too many for that, and too many for an
+//! entity each: one hidden template per kind is dressed once, and a tile gathers its plants of a
+//! kind into one mesh for each part the template shows.
+
+use super::look::AshfoxRegionalLook;
+use super::maps::{MapAssets, MapFiles, read_maps};
+use super::ready::{Uploads, Waiting};
+use super::spawn::RegionalDraw;
+use crate::regional::plugin::AshfoxRegionalState;
+use crate::regional::source::RegionalSource;
+use ashfox_bevy_foundation::regional::{RegionalArchetype, RegionalFileRef, RegionalMaps, TileKey};
+use ashfox_bevy_foundation::{AshfoxWorldPhase, AssetKey, GlbDecodeLimits, normalize_glb};
+use ashfox_bevy_look::layers::AshfoxLayerArrays;
+use ashfox_bevy_look::render::AshfoxLookSceneRoot;
+use bevy::asset::io::embedded::EmbeddedAssetRegistry;
+use bevy::asset::{AssetServer, Assets, Handle, LoadState, RenderAssetUsages};
+use bevy::camera::visibility::Visibility;
+use bevy::ecs::entity::Entity;
+use bevy::ecs::hierarchy::{ChildOf, Children};
+use bevy::ecs::system::{Commands, EntityCommands, Query, Res, ResMut, SystemParam};
+use bevy::gltf::GltfAssetLabel;
+use bevy::log::error;
+use bevy::mesh::{Mesh, Mesh3d};
+use bevy::state::state_scoped::DespawnOnExit;
+use bevy::tasks::{AsyncComputeTaskPool, IoTaskPool, Task, block_on, poll_once};
+use bevy::transform::components::Transform;
+use bevy::world_serialization::{WorldAsset, WorldAssetRoot, WorldInstance, WorldInstanceSpawner};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+/// The bytes of a model and of its textures.
+type ModelFiles = (Vec<u8>, Vec<MapFiles>);
+
+enum Model {
+    Reading(Task<Result<ModelFiles, String>>),
+    Loading(Handle<WorldAsset>, String, Vec<MapFiles>),
+    Ready(Handle<WorldAsset>),
+    /// Failed for good; its placements stay empty.
+    Missing,
+}
+
+/// A hidden scene of one kind of plant and, once it stands, the mesh entities it shows with their
+/// places.
+struct Template {
+    scene: Entity,
+    parts: Option<Vec<(Entity, Transform)>>,
+}
+
+/// What every scene of a model is given for the look to dress it.
+struct Dress {
+    key: AssetKey,
+    arrays: Option<AshfoxLayerArrays>,
+}
+
+impl Dress {
+    fn apply(&self, scene: &mut EntityCommands) {
+        let key = self.key.clone();
+        scene.insert(AshfoxLookSceneRoot { key });
+        if let Some(arrays) = &self.arrays {
+            scene.insert(arrays.clone());
+        }
+    }
+}
+
+/// The models of the open world, by archetype.
+#[derive(Default)]
+pub(crate) struct Models {
+    models: HashMap<usize, Model>,
+    templates: HashMap<usize, Template>,
+}
+
+/// A tile whose meshes exist and whose models are still on their way.
+pub(crate) struct Raising {
+    pub(crate) root: Entity,
+    pub(crate) assets: Waiting,
+    /// Archetype and place of each model, from the root.
+    pub(crate) wanted: Vec<(usize, Transform)>,
+    /// Archetype of each kind of small plant and the places of its plants, from the root.
+    pub(crate) plants: Vec<(usize, Vec<Transform>)>,
+    pub(crate) raised: Vec<Entity>,
+    /// Whether everything wanted has been spawned.
+    pub(crate) stood: bool,
+}
+
+async fn read_model(
+    source: RegionalSource,
+    file: RegionalFileRef,
+    maps: Vec<RegionalMaps>,
+) -> Result<ModelFiles, String> {
+    let bytes = source.file(&file).await?;
+    let maps = read_maps(source, maps).await?;
+    let glb = AsyncComputeTaskPool::get()
+        .spawn(async move {
+            let limits = GlbDecodeLimits::default();
+            normalize_glb(&bytes, &file.path, &limits).map_err(|e| e.to_string())
+        })
+        .await?;
+    Ok((glb.bytes, maps))
+}
+
+impl Models {
+    pub(crate) fn request(
+        &mut self,
+        source: &RegionalSource,
+        archetypes: &[RegionalArchetype],
+        at: usize,
+    ) {
+        self.models.entry(at).or_insert_with(|| {
+            let Some(archetype) = archetypes.get(at) else {
+                return Model::Missing;
+            };
+            let exterior = archetype.files.iter().find(|f| f.role == "exterior.glb");
+            let Some(file) = exterior else {
+                return Model::Missing;
+            };
+            let file = RegionalFileRef {
+                path: file.path.clone(),
+                bytes: file.bytes,
+                sha256: file.sha256.clone(),
+            };
+            let read = read_model(source.clone(), file, archetype.maps.clone());
+            Model::Reading(IoTaskPool::get().spawn(read))
+        });
+    }
+
+    pub(crate) fn clear(&mut self, commands: &mut Commands) {
+        for template in self.templates.values() {
+            commands.entity(template.scene).try_despawn();
+        }
+        *self = Self::default();
+    }
+
+    /// Whether the template of a kind that has a model is ready to be copied; the first call
+    /// spawns it.
+    fn template(
+        &mut self,
+        at: usize,
+        commands: &mut Commands,
+        scenes: &Scenes,
+        look: &Dress,
+    ) -> bool {
+        let Some(Some(model)) = self.get(at) else {
+            return true;
+        };
+        let model = WorldAssetRoot(model.clone());
+        let template = self.templates.entry(at).or_insert_with(|| {
+            let mut scene = commands.spawn((model, Transform::IDENTITY, Visibility::Hidden));
+            scene.insert(DespawnOnExit(AshfoxWorldPhase::Active));
+            look.apply(&mut scene);
+            Template {
+                scene: scene.id(),
+                parts: None,
+            }
+        });
+        if template.parts.is_none() && scenes.stands(template.scene) {
+            template.parts = Some(scenes.parts_under(template.scene));
+        }
+        template.parts.is_some()
+    }
+
+    fn advance(
+        &mut self,
+        server: &AssetServer,
+        memory: &EmbeddedAssetRegistry,
+        assets: &mut MapAssets,
+    ) {
+        for (&at, model) in &mut self.models {
+            match model {
+                Model::Reading(task) => match block_on(poll_once(task)) {
+                    Some(Ok((bytes, maps))) => {
+                        let path = format!("ashfox/regional/{at}_{}.glb", bytes.len());
+                        memory.insert_asset(PathBuf::from(&path), Path::new(&path), bytes);
+                        let scene = GltfAssetLabel::Scene(0);
+                        let handle = server.load(scene.from_asset(format!("embedded://{path}")));
+                        *model = Model::Loading(handle, path, maps);
+                    }
+                    Some(Err(message)) => {
+                        error!("[ashfox-bevy] regional model {at}: {message}");
+                        *model = Model::Missing;
+                    }
+                    None => {}
+                },
+                Model::Loading(handle, path, maps) => {
+                    let failed = matches!(server.load_state(handle.id()), LoadState::Failed(_));
+                    if failed || server.is_loaded_with_dependencies(handle.id()) {
+                        memory.remove_asset(Path::new(path));
+                        let bound = if failed {
+                            Err("Bevy cannot load it".to_owned())
+                        } else {
+                            assets.bind(server, &format!("embedded://{path}"), maps)
+                        };
+                        *model = match bound {
+                            Ok(()) => Model::Ready(handle.clone()),
+                            Err(message) => {
+                                error!("[ashfox-bevy] regional model {at}: {message}");
+                                Model::Missing
+                            }
+                        };
+                    }
+                }
+                Model::Ready(_) | Model::Missing => {}
+            }
+        }
+    }
+
+    /// `None` while the model is on its way.
+    fn get(&self, at: usize) -> Option<Option<&Handle<WorldAsset>>> {
+        match self.models.get(&at)? {
+            Model::Ready(handle) => Some(Some(handle)),
+            Model::Missing => Some(None),
+            Model::Reading(_) | Model::Loading(..) => None,
+        }
+    }
+}
+
+#[derive(SystemParam)]
+pub(crate) struct Scenes<'w, 's> {
+    server: Res<'w, AssetServer>,
+    memory: Res<'w, EmbeddedAssetRegistry>,
+    spawner: Res<'w, WorldInstanceSpawner>,
+    look: Res<'w, AshfoxRegionalLook>,
+    instances: Query<'w, 's, &'static WorldInstance>,
+    children: Query<'w, 's, &'static Children>,
+    meshes: Query<'w, 's, &'static Mesh3d>,
+    places: Query<'w, 's, &'static Transform>,
+}
+
+impl Scenes<'_, '_> {
+    fn meshes_under(&self, root: Entity, waiting: &mut Waiting) {
+        let held = self.parts_under(root).into_iter();
+        waiting
+            .meshes
+            .extend(held.filter_map(|(e, _)| self.meshes.get(e).ok().map(|m| m.id())));
+    }
+
+    fn stands(&self, entity: Entity) -> bool {
+        self.instances
+            .get(entity)
+            .is_ok_and(|instance| self.spawner.instance_is_ready(**instance))
+    }
+
+    /// The mesh entities of a scene, each with its place from the root of the scene.
+    fn parts_under(&self, root: Entity) -> Vec<(Entity, Transform)> {
+        let mut parts = Vec::new();
+        let mut open = vec![(root, Transform::IDENTITY)];
+        while let Some((entity, above)) = open.pop() {
+            let at = match self.places.get(entity) {
+                Ok(place) if entity != root => above * *place,
+                _ => above,
+            };
+            if self.meshes.contains(entity) {
+                parts.push((entity, at));
+            }
+            if let Ok(children) = self.children.get(entity) {
+                open.extend(children.iter().map(|&child| (child, at)));
+            }
+        }
+        parts
+    }
+}
+
+/// One mesh for the plants that show the same part of their model, each in its place.
+fn gathered(part: &Mesh, from: Transform, places: &[Transform]) -> Option<Mesh> {
+    let mut pieces = places
+        .iter()
+        .map(|&place| part.clone().try_transformed_by(place * from));
+    let mut all = pieces.next()?.ok()?;
+    for piece in pieces {
+        all.merge(&piece.ok()?).ok()?;
+    }
+    all.asset_usage = RenderAssetUsages::RENDER_WORLD;
+    Some(all)
+}
+
+/// Stands the models of waiting tiles and hands the complete ones to the GPU check.
+pub(crate) fn raise_models(
+    mut commands: Commands,
+    scenes: Scenes,
+    state: Res<AshfoxRegionalState>,
+    uploads: Res<Uploads>,
+    mut draw: ResMut<RegionalDraw>,
+    mut shapes: ResMut<Assets<Mesh>>,
+    mut maps: MapAssets,
+) {
+    if state.open.is_none() {
+        return;
+    }
+    let draw = &mut *draw;
+    draw.models
+        .advance(&scenes.server, &scenes.memory, &mut maps);
+    // A scene is dressed once, so it waits for the arrays.
+    if draw.surfaces().is_none() {
+        return;
+    }
+    let look = Dress {
+        key: scenes.look.key.clone(),
+        arrays: draw.arrays.clone(),
+    };
+    let mut complete: Vec<TileKey> = Vec::new();
+    for (&key, tile) in &mut draw.raising {
+        if tile.stood {
+            if tile.raised.iter().all(|&e| scenes.stands(e)) {
+                complete.push(key);
+            }
+            continue;
+        }
+        let placed = tile.wanted.iter().map(|w| w.0);
+        let mut kinds = placed.chain(tile.plants.iter().map(|p| p.0));
+        if kinds.any(|at| draw.models.get(at).is_none()) {
+            continue;
+        }
+        let mut grown = true;
+        for &(at, _) in &tile.plants {
+            grown &= draw.models.template(at, &mut commands, &scenes, &look);
+        }
+        if !grown {
+            continue;
+        }
+        for (at, place) in tile.wanted.drain(..) {
+            let Some(Some(model)) = draw.models.get(at) else {
+                continue;
+            };
+            let model = WorldAssetRoot(model.clone());
+            let mut entity = commands.spawn((model, place, ChildOf(tile.root)));
+            look.apply(&mut entity);
+            tile.raised.push(entity.id());
+        }
+        for (at, places) in tile.plants.drain(..) {
+            let template = draw.models.templates.get(&at);
+            for &(part, from) in template
+                .and_then(|t| t.parts.as_ref())
+                .into_iter()
+                .flatten()
+            {
+                let shape = scenes
+                    .meshes
+                    .get(part)
+                    .ok()
+                    .and_then(|m| shapes.get(m.id()));
+                let Some(mesh) = shape.and_then(|m| gathered(m, from, &places)) else {
+                    error!("[ashfox-bevy] regional model {at}: its plants cannot be gathered");
+                    continue;
+                };
+                let mesh = shapes.add(mesh);
+                tile.assets.meshes.push(mesh.id());
+                // The copy keeps the material and the shadow rule the look gave the part.
+                let mut original = commands.entity(part);
+                let mut copy = original.clone_and_spawn();
+                let held = (Mesh3d(mesh), Transform::IDENTITY, Visibility::Inherited);
+                copy.insert((held, ChildOf(tile.root)));
+            }
+        }
+        tile.stood = true;
+    }
+    for key in complete {
+        if let Some(mut tile) = draw.raising.remove(&key) {
+            for &entity in &tile.raised {
+                scenes.meshes_under(entity, &mut tile.assets);
+            }
+            uploads.wait(key, tile.assets);
+        }
+    }
+}

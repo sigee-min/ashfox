@@ -6,13 +6,17 @@ import { currentOf, publishRegional } from '../../../asset-build/src/bundle/regi
 import { buildRegionalWorld } from '../../../asset-build/src/node/regionalBuild';
 import { readSnapshot } from '../../../asset-build/src/node/snapshot';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
+import { ASUB_WIRE } from '../../../library/sdk/spec/worldWire';
 import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
+import { openRegionalSource } from '../../../library/sdk/three/core/regionalSource';
+import { createRegionalStream } from '../../../library/sdk/three/core/regionalStream';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import * as regional from '../../src/compiler/world/regional';
 import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
+import { propagateBlockLight } from '../../src/lighting/voxelLight';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { createRecordScope } from '../../src/project/stdlib/records';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
@@ -34,10 +38,11 @@ put('a/post.ashfox', 'ashfox 1 model post {}');
 const KIT = `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
   export terrain coast { base = 7m; relief = 10m; sea = 4m; top = ground.GrassTopSurface;
     landform bay { kind = basin; at = (90m, 0m); radius = 100m; delta = 16m; } }
+  export surface gravel { layer a { block = ground.GrassTopSurface; weight = 1; } }
   export structure hall = "./kiln.ashfox"; export prop post = "./post.ashfox"; }`;
 const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 1m;
   terrain ground { preset = k.coast; size = (192m, 192m); }
-  zone core { on = ground; scale = medium; density = 0.6; }
+  zone core { on = ground; scale = medium; density = 0.6; walk_width = 2; walk_surface = k.gravel; }
   path main { in = core; rank = local; }
   place homes { in = core; use = k.hall; count = 4; front = main; }
   populate lamps { along = main; use = k.post; spacing = 10b; } }`;
@@ -76,25 +81,99 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
   const { header, tiles } = spec.readRegionalIndex(text);
   const delivered: string[] = [];
   /** The placements and the highest point of the mesh of each tile. */
-  const stands = new Map<string, { placed: spec.RegionalPlacement[]; top: number }>();
+  const byTile = new Map<string, { placed: spec.RegionalPlacement[]; top: number }>();
   /** Each cell of a finest border plane: for each tile that walls it, whether it holds it back. */
   const cells = new Map<string, boolean[]>();
+  /** Half-metre squares of the finest level faces, `x/z/y`. */
+  const level = new Set<string>();
+  const halls: spec.RegionalPlacement[] = [];
+  const cellars: number[][] = [];
+  let lowest = Infinity;
+  const planned = [...regional.iterateRegionalTiles(plan)];
+  const land = new Map<string, number>();
+  for (const { terrain: t, heights } of planned)
+    heights.forEach((y, i) =>
+      land.set(`${t.minX + (i % t.tileBlocks)},${t.minZ + Math.floor(i / t.tileBlocks)}`, y),
+    );
+  /** Columns under a planned thing, where a coarse level draws it instead of the ground. */
+  const covered = new Set<string>();
+  for (const { footprint: f } of planned.flatMap((t) => [...t.structures, ...t.objects]))
+    for (let z = f.minZ; z <= f.maxZ; z += 1)
+      for (let x = f.minX; x <= f.maxX; x += 1) covered.add(`${x},${z}`);
   for (const [key, tile] of tiles) {
     const pack = readFileSync(join(directory, tile.pack.path));
     const cut = (name: string) =>
       pack.subarray(tile.sections[name]!.offset).subarray(0, tile.sections[name]!.length);
     const json = tile.sections.placements ? cut('placements').toString() : '[]';
     const placed = JSON.parse(json) as spec.RegionalPlacement[];
-    if (!tile.level) delivered.push(...placed.map(({ id }) => id));
+    if (!tile.level) {
+      delivered.push(...placed.map(({ id }) => id));
+      halls.push(...placed.filter((p) => header.archetypes[p.archetype]!.id === 'kit.hall'));
+    }
     const { doc, bin } = parseGlb(cut('mesh'));
     const { positions, indices } = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
     const heights = positions.filter((_, i) => i % 3 === 1);
-    stands.set(key, { placed, top: Math.max(...heights) });
+    byTile.set(key, { placed, top: Math.max(...heights) });
     // Six indices to a face of the voxel grid, in the order the index list holds them.
     const faces = Array.from({ length: indices.length / 6 }, (_, i) => {
       const corners = [...indices.subarray(i * 6, i * 6 + 6)];
       return [0, 1, 2].map((axis) => corners.map((at) => positions[at * 3 + axis]!));
     });
+    // Feet by the meshes a runtime draws: ground and cellar floors lie on a level face.
+    if (!tile.level) {
+      for (const face of faces.filter((f) => !range(f, 1).length)) {
+        const y = Math.round(face[1]![0]! * 2);
+        for (const x of range(face, 0)) for (const z of range(face, 2)) level.add(`${x}/${z}/${y}`);
+      }
+      const side = header.tileBlocks;
+      const column = (cell: number) =>
+        [tile.x * side + (cell % side), tile.z * side + Math.floor(cell / side)] as const;
+      const on = ([x, z]: readonly [number, number], y: number) =>
+        level.has(`${2 * x}/${2 * z}/${y}`);
+      const sub = tile.sections.sub ? cut('sub') : pack.subarray(0, 0);
+      const dug = new Set<number>();
+      for (let at = ASUB_WIRE.headerBytes; at < sub.length; at += ASUB_WIRE.recordBytes) {
+        const cell = sub.readUInt16LE(at + ASUB_WIRE.cellOff);
+        const floor = sub.readFloatLE(at + ASUB_WIRE.floorOff) * 2;
+        const top = sub.readFloatLE(at + ASUB_WIRE.ceilingOff) * 2;
+        const inside = Array.from({ length: top - floor - 1 }, (_, i) => floor + 1 + i);
+        const clear = top - floor >= 4 && !inside.some((y) => on(column(cell), y));
+        assert.ok(on(column(cell), floor) && clear, `no standing room in ${key} at ${cell}`);
+        cellars.push([...column(cell), top]);
+        dug.add(cell);
+      }
+      for (let cell = 0; cell < side * side; cell += 1) {
+        const y = cut('height').readInt16LE(cell * 2);
+        const planned = land.get(String(column(cell)));
+        assert.ok(dug.has(cell) || y === planned, `other ground in ${key} at ${cell}`);
+        assert.ok(dug.has(cell) || on(column(cell), y), `no ground in ${key} at ${cell}`);
+        lowest = Math.min(lowest, y);
+      }
+    }
+    // Coarse levels too: the ground drawn lies within the planned ground it covers.
+    const flat = new Set(
+      faces
+        .filter((f) => tile.level && !range(f, 1).length)
+        .flatMap((f) => range(f, 0).flatMap((x) => range(f, 2).map((z) => [x, z, f] as const)))
+        .map(([x, z, f]) => `${x},${z},${Math.round(f[1]![0]! * 2)}`),
+    );
+    const [side, wide] = [header.tileBlocks, 2 ** tile.level];
+    for (let cell = 0; cell < (tile.level ? side * side : 0); cell += 1) {
+      const u = (tile.x * side + (cell % side)) * wide;
+      const v = (tile.z * side + Math.floor(cell / side)) * wide;
+      const columns = Array.from(
+        { length: wide * wide },
+        (_, i) => `${u + (i % wide)},${v + Math.floor(i / wide)}`,
+      );
+      const under = columns.flatMap((at) => land.get(at) ?? []);
+      const low = Math.min(...under);
+      const stands = Array.from({ length: Math.max(...under) - low + 1 }, (_, i) => low + i);
+      const drawn =
+        !under.length ||
+        columns.some((at) => covered.has(at)) ||
+        stands.some((y) => flat.has(`${2 * u},${2 * v},${y}`));
+      assert.ok(drawn, `no planned ground in ${key} at ${u}, ${v}`);
+    }
     const span = header.tileBlocks * 2 ** tile.level * header.blockMeters;
     let drawn = tile.closing.east.first;
     spec.REGIONAL_SIDES.forEach((name, side) => {
@@ -132,22 +211,109 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
   for (const [key, { level, x, z }] of [...tiles].filter(([, tile]) => tile.level)) {
     const under = [0, 1, 2, 3].flatMap((c) => {
       const child = spec.regionalTileKey(level - 1, 2 * x + (c & 1), 2 * z + (c >> 1));
-      return stands.get(child) ?? [];
+      return byTile.get(child) ?? [];
     });
     const union = under.flatMap((t) => t.placed).sort((a, b) => (a.id < b.id ? -1 : 1));
-    const { placed, top } = stands.get(key)!;
+    const { placed, top } = byTile.get(key)!;
     assert.deepEqual(placed, union, `placements of ${key}`);
     assert.ok(top < Math.max(...under.map((t) => t.top)) + 0.1, `${key} stands above its children`);
   }
-  const planned = [...regional.iterateRegionalTiles(plan)].flatMap((tile) =>
-    [...tile.structures, ...tile.objects].map(({ id }) => id),
-  );
-  assert.deepEqual(delivered.sort(), planned.sort(), 'delivered ids');
+  const ids = planned.flatMap((tile) => [...tile.structures, ...tile.objects].map(({ id }) => id));
+  assert.deepEqual(delivered.sort(), ids.sort(), 'delivered ids');
   const lamps = header.archetypes.flatMap((a) => (a.lights ?? []).map((l) => `${a.id} ${l.when}`));
   const lit = ['kit.hall interior', 'kit.hall night', 'kit.post night'];
   assert.deepEqual([...new Set(lamps)].sort(), lit, 'lamps');
   const floored = [...tiles.values()].some((t) => t.sections.sub);
   assert.ok(header.rootLevel && floored, 'no parent or cellar floor');
+  assert.ok(lowest < 0, 'no ground below zero');
+  // Each hall has its cellar under its own ground, at a whole or a half block.
+  for (const p of halls) {
+    const own = cellars.some(([x, z, top]) => Math.hypot(x! - p.x, z! - p.z) < 8 && top === p.y);
+    assert.ok(own, `no cellar under the hall at ${p.x},${p.y / 2},${p.z}`);
+  }
+};
+const readBack = async (root: string): Promise<void> => {
+  let flip = false;
+  for (const ranges of [true, false]) {
+    const fetchFn = (async (url: string, init?: RequestInit) => {
+      const file = readFileSync(join(root, url));
+      const range = new Headers(init?.headers).get('Range')?.match(/(\d+)-(\d+)/);
+      const body = range && ranges ? file.subarray(Number(range[1]), Number(range[2]) + 1) : file;
+      if (flip) body[0]! ^= 1;
+      return new Response(body, { status: body === file ? 200 : 206 });
+    }) as typeof fetch;
+    const source = await openRegionalSource('current.json', { fetchFn });
+    if (ranges) await streamed(source.index);
+    for (const tile of source.index.tiles.values()) {
+      await source.sections(tile, Object.keys(tile.sections));
+    }
+    flip = true;
+    const [first] = source.index.tiles.values();
+    await assert.rejects(source.sections(first!, ['mesh']), /not the bytes/, 'a changed byte');
+    flip = false;
+  }
+};
+const streamed = async (index: spec.RegionalIndex): Promise<void> => {
+  const drawn = new Set<spec.RegionalTileRecord>();
+  let [loads, clock] = [0, 0];
+  const host = {
+    requestBytes: () => 1,
+    load: async (tile: spec.RegionalTileRecord) => ((loads += 1) % 3 ? tile : assert.fail('lost')),
+    residentBytes: () => 1,
+    mount: (tile: spec.RegionalTileRecord) => tile,
+    show: (tile: spec.RegionalTileRecord, on: boolean) => void drawn[on ? 'add' : 'delete'](tile),
+    release: (tile: spec.RegionalTileRecord) => assert.ok(!drawn.has(tile), 'released in view'),
+  };
+  const bounds = { requests: 2, requestBytes: 1, uploads: 1, uploadBytes: 1, residentBytes: 99 };
+  const stream = createRegionalStream(index, host, bounds, () => (clock += 1000));
+  const finest = [...index.tiles.values()].filter((tile) => tile.level === 0);
+  for (const x of [0, -96, 96, 5000, 0]) {
+    const reach = x === 0 ? 999 : 3;
+    stream.retarget([x, 0], reach);
+    for (let frame = 0; frame < 60; frame += 1) {
+      stream.step(() => 0);
+      for (const { x: tx, z } of drawn.size > 0 ? finest : []) {
+        const over = [...drawn].filter((t) => t.x === tx >> t.level && t.z === z >> t.level);
+        assert.equal(over.length, 1, `${tx}/${z} is drawn ${over.length} times`);
+      }
+      await new Promise((done) => setImmediate(done));
+    }
+    const shown = [...drawn].map((t) => spec.regionalTileKey(t.level, t.x, t.z)).sort();
+    assert.deepEqual(shown, spec.selectRegionalTiles(index, [x, 0], reach).sort(), `eye ${x}`);
+  }
+};
+/** Reads end before the next step; a lower rank `z` is nearer, and the budget holds one child set. */
+const residency = async (
+  { header, tiles, tileBytes, ...given }: typeof vectors.residency,
+  lost?: string,
+) => {
+  const keyed = new Map(tiles.map((tile) => [tile.key, tile]));
+  const index = { header, tiles: keyed } as unknown as spec.RegionalIndex;
+  const uploads: string[] = [];
+  const host = {
+    requestBytes: () => tileBytes,
+    load: async (tile: spec.RegionalTileRecord) => {
+      assert.notEqual(spec.regionalTileKey(tile.level, tile.x, tile.z), lost, 'lost tile');
+      return tile;
+    },
+    residentBytes: () => tileBytes,
+    mount: ({ level, x, z }: spec.RegionalTileRecord) =>
+      uploads.push(spec.regionalTileKey(level, x, z)),
+    show: () => undefined,
+    release: () => undefined,
+  };
+  const stream = createRegionalStream(index, host, given.budget);
+  stream.retarget([given.eye[0]!, given.eye[1]!], given.reach);
+  for (let frame = 0; frame < 20; frame += 1) {
+    stream.step((tile) => tile.z);
+    await new Promise((done) => setImmediate(done));
+  }
+  if (!lost) assert.deepEqual(uploads, given.uploads, 'tiles take memory in another order');
+  else {
+    // The other set of children gets the room that the set of the lost tile cannot use.
+    const others = ['0/2/0', '0/3/0', '0/2/1', '0/3/1'].filter((key) => !uploads.includes(key));
+    assert.deepEqual(others, [], `a lost tile keeps room from the others: ${uploads}`);
+  }
 };
 const lose = (start: string) => (o: spec.RegionalOutput) =>
   o.kind === 'index' && Buffer.from(o.bytes).toString().startsWith(start) ? [] : [o];
@@ -241,10 +407,10 @@ const workspace = async (root: string) => {
 
 const run = async (): Promise<void> => {
   await Promise.all([waitForMeshoptEncoder(), glbDecoderReady]);
-  const { header, tiles, cases } = vectors.selection;
-  const keyed = new Map(tiles.map((tile) => [tile.key, tile]));
-  const index = { header: header as unknown as spec.RegionalHeader, tiles: keyed };
-  for (const { eye, reach, shown, name } of cases) {
+  const { selection, movement } = vectors;
+  const tiles = new Map(selection.tiles.map((tile) => [tile.key, tile]));
+  const index = { header: selection.header as unknown as spec.RegionalHeader, tiles };
+  for (const { eye, reach, shown, name } of selection.cases) {
     assert.deepEqual(spec.selectRegionalTiles(index, [eye[0]!, eye[1]!], reach), shown, name);
   }
   // One opaque texel in two quads of a cut-out: a plain average would cut both away.
@@ -255,9 +421,25 @@ const run = async (): Promise<void> => {
     .layerMips(image, 0)
     .map(({ data }) => data.filter((alpha, i) => i % 4 === 3 && alpha >= 128).length);
   assert.deepEqual(passing, [2, 1, 0], 'cut-out coverage');
-  for (const step of [...vectors.movement.ways, ...vectors.movement.poses]) {
-    assert.deepEqual(answerRegionalCase(vectors.movement.actor, step), step.expect, step.name);
+  // A block of light reaches as far in half block rows as in whole blocks.
+  const flood = (rows: number) => {
+    const source = Array.from({ length: rows }, (_, row) => 84 * rows + row);
+    return [...propagateBlockLight([9, 20 * rows, 1], new Uint8Array(180 * rows), source, 1, rows)];
+  };
+  assert.deepEqual(
+    flood(2),
+    flood(1).flatMap((level) => [level, level]),
+    'reach in half rows',
+  );
+  for (const step of [...movement.ways, ...movement.poses]) {
+    assert.deepEqual(answerRegionalCase(movement.actor, step), step.expect, step.name);
   }
+  const { rule, cases } = vectors.sound;
+  for (const { name, heard, plays } of cases) {
+    assert.equal(spec.regionalSoundHolds(rule as spec.RegionalSoundRule, heard), plays, name);
+  }
+  await residency(vectors.residency);
+  await residency(vectors.residency, '0/0/0');
   const pack = load('a/kit.ashfox', KIT).pack!;
   const { draft } = wi.parseWorldIntent(WORLD, 'a/world.ashfox');
   const { intent } = wi.resolveWorldIntent(draft!, [pack.module]);
@@ -290,6 +472,7 @@ const run = async (): Promise<void> => {
     const text = delivery.writeRegional({ ...world, archetypeOf: async () => ({ files }) });
     await assert.rejects(publishRegional(root, text), /"kit\.hall" has no exterior\.glb model/);
     check(first.directory, plan);
+    await readBack(root);
     const fourWorkers = delivery.writeRegional({ ...world, poolOf: poolOf(Infinity) });
     const again = await publishRegional(root, fourWorkers);
     assert.equal(again.generation, first.generation, 'four workers wrote other bytes');

@@ -8,7 +8,7 @@ ashfox 1
 //   palette { crown = pal.my_leaf_block; }
 module canopy {
   export design crown_oak : leaf_cluster {
-    seed = 101;
+    size = 32px; seed = 101;
     shape = lobed;
     density = 0.84;
     leaf_scale = 0.96;
@@ -19,7 +19,7 @@ module canopy {
     translucency = 0.34;
   }
   export design crown_birch : leaf_cluster {
-    seed = 202;
+    size = 32px; seed = 202;
     shape = ovate;
     density = 0.72;
     leaf_scale = 0.78;
@@ -30,7 +30,7 @@ module canopy {
     translucency = 0.42;
   }
   export design crown_conifer : leaf_cluster {
-    seed = 303;
+    size = 32px; seed = 303;
     shape = needle;
     density = 0.90;
     leaf_scale = 0.90;
@@ -41,7 +41,7 @@ module canopy {
     translucency = 0.24;
   }
   export design crown_palm : leaf_cluster {
-    seed = 404;
+    size = 32px; seed = 404;
     shape = frond;
     density = 0.72;
     leaf_scale = 0.96;
@@ -52,7 +52,7 @@ module canopy {
     translucency = 0.38;
   }
   export design crown_shrub : leaf_cluster {
-    seed = 505;
+    size = 32px; seed = 505;
     shape = ovate;
     density = 0.80;
     leaf_scale = 0.76;
@@ -63,7 +63,7 @@ module canopy {
     translucency = 0.30;
   }
   export design crown_berry : leaf_cluster {
-    seed = 606;
+    size = 32px; seed = 606;
     shape = ovate;
     accent = berry;
     accent_ramp = [#8c2b35, #b33f4a, #cf626c];
@@ -76,7 +76,7 @@ module canopy {
     translucency = 0.34;
   }
   export design crown_willow : leaf_cluster {
-    seed = 707;
+    size = 32px; seed = 707;
     shape = lanceolate;
     density = 0.72;
     leaf_scale = 0.96;
@@ -87,7 +87,7 @@ module canopy {
     translucency = 0.40;
   }
   export design crown_sakura : leaf_cluster {
-    seed = 808;
+    size = 32px; seed = 808;
     shape = blossom;
     accent_ramp = [#f2e4e8, #e5c1cd, #bc788e];
     density = 0.82;
@@ -99,7 +99,7 @@ module canopy {
     translucency = 0.48;
   }
   export design crown_maple_autumn : leaf_cluster {
-    seed = 909;
+    size = 32px; seed = 909;
     shape = palmate;
     density = 0.80;
     leaf_scale = 0.96;
@@ -110,7 +110,7 @@ module canopy {
     translucency = 0.40;
   }
   export design crown_spruce_snow : leaf_cluster {
-    seed = 1010;
+    size = 32px; seed = 1010;
     shape = needle;
     accent = snow;
     accent_ramp = [#b9c6d0, #cfdbe3, #e0e8ee];
@@ -123,7 +123,7 @@ module canopy {
     translucency = 0.22;
   }
   export design crown_larch_gold : leaf_cluster {
-    seed = 1111;
+    size = 32px; seed = 1111;
     shape = needle;
     density = 0.74;
     leaf_scale = 0.88;
@@ -134,7 +134,7 @@ module canopy {
     translucency = 0.36;
   }
   export design crown_linden_urban : leaf_cluster {
-    seed = 1212;
+    size = 32px; seed = 1212;
     shape = cordate;
     density = 0.78;
     leaf_scale = 0.98;
@@ -145,7 +145,7 @@ module canopy {
     translucency = 0.36;
   }
   export design crown_cypress : leaf_cluster {
-    seed = 1313;
+    size = 32px; seed = 1313;
     shape = scale;
     density = 0.84;
     leaf_scale = 0.88;
@@ -156,7 +156,7 @@ module canopy {
     translucency = 0.20;
   }
   export design crown_acacia : leaf_cluster {
-    seed = 1414;
+    size = 32px; seed = 1414;
     shape = bipinnate;
     density = 0.68;
     leaf_scale = 0.90;
@@ -167,7 +167,7 @@ module canopy {
     translucency = 0.38;
   }
   export design crown_moss_vine : leaf_cluster {
-    seed = 1515;
+    size = 32px; seed = 1515;
     shape = vine;
     density = 0.72;
     leaf_scale = 0.86;
@@ -178,7 +178,7 @@ module canopy {
     translucency = 0.34;
   }
   export design crown_ginkgo_gold : leaf_cluster {
-    seed = 1616;
+    size = 32px; seed = 1616;
     shape = fan;
     density = 0.74;
     leaf_scale = 0.96;

@@ -11,7 +11,6 @@ import {
   type VfxEmitterSpec,
   type VfxPalette,
   type VfxRecipe,
-  type VfxTextureSpec,
 } from '../../vfx/contract';
 import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarations';
 import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
@@ -40,17 +39,17 @@ import {
   asPaletteRole,
   asRange,
   asVec3,
-  asSize,
   failVfx,
   type VfxParamEnv,
 } from './expr';
 import {
   readVfxAssignments,
-  readTextureKind,
   readDissolveMode,
   readVfxBlock,
+  type AuthoredBlock,
   type VfxDeclaration,
 } from './declarations';
+import { lowerVfxTexture, readVfxTextureBody, type VfxTextureLookup } from './texture';
 
 const hasPathPaletteColor = (props: ReadonlyMap<string, AshfoxExpr>): boolean =>
   ['core', 'mid', 'edge', 'smoke'].some((k) => props.get(k)?.kind === 'path');
@@ -85,44 +84,6 @@ export const readPaletteBlockWithEnv = (
 const readPaletteBlock = (stmt: AshfoxNamedBlock, file: string): VfxPalette =>
   readPaletteBlockWithEnv(stmt, file);
 
-const defaultTexture: Record<(typeof VFX_PRIMITIVES)[number], VfxTextureSpec['kind']> = {
-  slash_arc: 'slash_streak',
-  ribbon: 'slash_streak',
-  beam: 'slash_streak',
-  ring: 'ring_wave',
-  dome: 'radial_flare',
-};
-const readElementTexture = (
-  primitive: (typeof VFX_PRIMITIVES)[number],
-  stmt: AshfoxNamedBlock | undefined,
-  blendMode: VfxBlendMode,
-  file: string,
-  env?: VfxParamEnv,
-): VfxTextureSpec => {
-  if (!stmt) {
-    return { kind: defaultTexture[primitive], width: 64, height: 64, blendMode, seed: 1 };
-  }
-  const kind = readTextureKind(stmt, file);
-  const { props } = readVfxBlock(stmt.block, file, ['texture']);
-  const [width, height] = props.has('size') ? asSize(props.get('size')!, file, env) : [64, 64];
-  return {
-    kind,
-    width,
-    height,
-    blendMode,
-    seed: props.has('seed') ? asNumber(props.get('seed')!, file, env) : 7,
-    ...(props.has('posterize') ? { posterize: asNumber(props.get('posterize')!, file, env) } : {}),
-    ...(props.has('bristles') ? { bristles: asNumber(props.get('bristles')!, file, env) } : {}),
-    ...(props.has('spikes') ? { spikes: asNumber(props.get('spikes')!, file, env) } : {}),
-    ...(props.has('runes') ? { runes: asNumber(props.get('runes')!, file, env) } : {}),
-    ...(props.has('rings') ? { rings: asNumber(props.get('rings')!, file, env) } : {}),
-    ...(props.has('curl_scale')
-      ? { curlScale: asNumber(props.get('curl_scale')!, file, env) }
-      : {}),
-    ...(props.has('tint') ? { tintRole: asPaletteRole(props.get('tint')!, file, env) } : {}),
-  };
-};
-
 const readElementDissolve = (
   stmt: AshfoxNamedBlock | undefined,
   file: string,
@@ -145,11 +106,39 @@ const readElementDissolve = (
   };
 };
 
+/** Lowers the authored texture, or the record named after the primitive when none is written. */
+const readElementTexture = (
+  primitive: string,
+  authored: readonly AuthoredBlock[],
+  blendMode: VfxBlendMode,
+  site: { readonly stmt: VfxDeclaration; readonly file: string },
+  scope: { readonly env?: VfxParamEnv; readonly textures: VfxTextureLookup },
+) => {
+  const owner = site.stmt.block.kind === 'inherited' ? site.stmt.block.ownerPath : site.file;
+  const lower = (block?: AuthoredBlock) =>
+    lowerVfxTexture(
+      {
+        ref: block ? (block.stmt.name ?? '') : primitive,
+        span: block?.stmt.span ?? site.stmt.span,
+        stmt: block?.stmt,
+        file: block?.file ?? owner,
+        env: scope.env,
+        lookup: scope.textures,
+      },
+      blendMode,
+    );
+  // A replaced texture never reaches the element. Lower it too, so its errors are reported.
+  for (const replaced of authored.slice(0, -1)) lower(replaced);
+  return lower(authored.at(-1));
+};
+
+/** `null` when the texture lookup deferred the element to the workspace compile. */
 export const readVfxElement = (
   stmt: VfxDeclaration,
   file: string,
+  textures: VfxTextureLookup,
   env?: VfxParamEnv,
-): VfxElementSpec => {
+): VfxElementSpec | null => {
   const id = stmt.name ?? failVfx(file, stmt.span, 'element id', 'anonymous');
   const primitive = assertClosedChoice(
     stmt.typeRef ?? '',
@@ -165,8 +154,7 @@ export const readVfxElement = (
     ['element', primitive],
     ['texture', 'dissolve'],
   );
-  const textureBlock = blocks.get('texture');
-  const dissolveBlock = blocks.get('dissolve');
+  const dissolveBlock = blocks.get('dissolve')?.at(-1);
   const [startTime, endTime] = props.has('time')
     ? asRange(props.get('time')!, file, env)
     : [0, 0.5];
@@ -175,14 +163,22 @@ export const readVfxElement = (
     : 'additive';
   const scaleExpr = props.get('scale');
   const alphaExpr = props.get('alpha');
-  return {
+  const texture = readElementTexture(
+    primitive,
+    blocks.get('texture') ?? [],
+    blendMode,
+    { stmt, file },
+    { env, textures },
+  );
+  const element = {
     id,
     startTime,
     endTime,
     blendMode,
     primitive: readVfxPrimitive(primitive, props, file, env),
-    texture: readElementTexture(primitive, textureBlock, blendMode, file, env),
-    ...(dissolveBlock ? { dissolve: readElementDissolve(dissolveBlock, file, env) } : {}),
+    ...(dissolveBlock
+      ? { dissolve: readElementDissolve(dissolveBlock.stmt, dissolveBlock.file, env) }
+      : {}),
     colorRole: props.has('color') ? asPaletteRole(props.get('color')!, file, env) : 'core',
     ...(props.has('at') ? { position: asVec3(props.get('at')!, file, env) } : {}),
     ...(props.has('rotate') ? { rotationDeg: asVec3(props.get('rotate')!, file, env) } : {}),
@@ -190,6 +186,7 @@ export const readVfxElement = (
     scaleCurve: scaleExpr ? asNumberCurve(scaleExpr, file, env) : DEFAULT_VFX_SCALE_CURVE,
     ...(alphaExpr ? { alphaCurve: asNumberCurve(alphaExpr, file, env) } : {}),
   };
+  return texture && { ...element, texture };
 };
 
 interface CollectedVfx {
@@ -204,6 +201,7 @@ interface CollectedVfx {
   readonly elementBlocks: Map<string, AshfoxNamedBlock>;
   readonly emitterBlocks: Map<string, AshfoxNamedBlock>;
   readonly recipeBlocks: Map<string, AshfoxNamedBlock>;
+  readonly textureBlocks: Map<string, AshfoxNamedBlock>;
   readonly entryElements: AshfoxNamedBlock[];
   readonly entryEmitters: AshfoxNamedBlock[];
   readonly uses: (AshfoxBareStmt | AshfoxNamedBlock)[];
@@ -248,13 +246,21 @@ const collectVfxParams = (stmt: AshfoxNamedBlock, file: string, acc: CollectedVf
   }
 };
 
+const collectVfxTexture = (stmt: AshfoxNamedBlock, file: string, acc: CollectedVfx): void => {
+  const name = stmt.name ?? failVfx(file, stmt.span, 'texture name', 'anonymous');
+  if (!stmt.typeRef) failVfx(file, stmt.span, 'resource name : texture', name);
+  readVfxTextureBody(stmt, file);
+  setUniqueEntry(acc.textureBlocks, name, stmt, file, stmt.span, 'unique texture name');
+};
+
 const collectExportedVfxDecl = (decl: AshfoxNamedBlock, file: string, acc: CollectedVfx): void => {
   if (decl.blockKind === 'design') {
     if (decl.typedDesign?.schema === 'vfx_palette') collectVfxPalette(decl, file, acc);
     return;
   }
-  if (decl.blockKind === 'resource' && decl.typeRef === 'palette')
-    return collectVfxPalette(decl, file, acc);
+  if (decl.blockKind === 'resource') {
+    return (decl.typeRef === 'palette' ? collectVfxPalette : collectVfxTexture)(decl, file, acc);
+  }
   const id = decl.name ?? failVfx(file, decl.span, `exported ${decl.blockKind} name`, 'anonymous');
   if (decl.blockKind === 'element') {
     setUniqueEntry(acc.elementBlocks, id, decl, file, decl.span, 'unique exported element name');
@@ -273,6 +279,7 @@ const collectNamedVfxStmt = (stmt: AshfoxNamedBlock, file: string, acc: Collecte
   else if (stmt.blockKind === 'preview') acc.previews.push(lowerPreviewFromBlock(stmt, file));
   else if (stmt.blockKind === 'params') collectVfxParams(stmt, file, acc);
   else if (stmt.blockKind === 'palette') collectVfxPalette(stmt, file, acc);
+  else if (stmt.blockKind === 'resource') collectVfxTexture(stmt, file, acc);
   else if (stmt.blockKind === 'element') acc.entryElements.push(stmt);
   else if (stmt.blockKind === 'emitter') acc.entryEmitters.push(stmt);
   else
@@ -302,6 +309,7 @@ const collectVfxStatements = (
     elementBlocks: new Map(),
     emitterBlocks: new Map(),
     recipeBlocks: new Map(),
+    textureBlocks: new Map(),
     entryElements: [],
     entryEmitters: [],
     uses: [],
@@ -406,18 +414,26 @@ const readVfxSource = (source: string, file: string): VfxSourceUnit => {
     const palette = props.get('palette');
     if (palette) paletteRef = asName(palette, file, env);
   };
+  // A standalone parse sees only this unit; other texture names wait for the workspace.
+  const local: VfxTextureLookup = (ref) => {
+    const block = acc.textureBlocks.get(ref);
+    return block ? { block, file, params: Object.fromEntries(acc.params) } : 'deferred';
+  };
   let standalone = false;
   const readEntries = () => {
     standalone = top.kind === 'vfx' && !needsDirectoryGraph(acc, paletteRef);
     if (!standalone) return;
     SourceFailureError.readStatements([...acc.entryElements, ...acc.entryEmitters], (stmt) => {
-      if (stmt.blockKind === 'element') elements.push(readVfxElement(stmt, file, env));
-      else emitters.push(readVfxEmitter(stmt, file, env));
+      if (stmt.blockKind !== 'element') emitters.push(readVfxEmitter(stmt, file, env));
+      else {
+        const element = readVfxElement(stmt, file, local, env);
+        if (element) elements.push(element);
+      }
     });
   };
   SourceFailureError.readStatements([readRoot, readEntries], (read) => read());
   let recipe: VfxRecipe | null = null;
-  if (standalone) {
+  if (standalone && elements.length === acc.entryElements.length) {
     const palette = resolveVfxPalette(paletteRef, props, acc.palettes, file);
     recipe = buildVfxRecipe(top.name, props, palette, elements, emitters, file, env);
   }
@@ -437,6 +453,7 @@ const readVfxSource = (source: string, file: string): VfxSourceUnit => {
     elementBlocks: Object.fromEntries(acc.elementBlocks.entries()),
     emitterBlocks: Object.fromEntries(acc.emitterBlocks.entries()),
     recipeBlocks: Object.fromEntries(acc.recipeBlocks.entries()),
+    textureBlocks: Object.fromEntries(acc.textureBlocks.entries()),
     entryElements: acc.entryElements,
     entryEmitters: acc.entryEmitters,
     uses: acc.uses,
@@ -451,7 +468,10 @@ export const parseVfxSource = (source: string, file: string): VfxSourceUnit => {
     return readVfxSource(source, file);
   } catch (error) {
     if (error instanceof SourceFailureError)
-      error.verifyFixes(source, (repaired) => readVfxSource(repaired, file).recipe !== null);
+      error.verifyFixes(source, (repaired) => {
+        const unit = readVfxSource(repaired, file);
+        return unit.kind === 'vfx' && !unit.imports.length && !unit.uses.length;
+      });
     throw error;
   }
 };

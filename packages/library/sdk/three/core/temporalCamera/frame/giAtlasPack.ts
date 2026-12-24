@@ -175,7 +175,7 @@ const installGiHook = (
 };
 
 export const bindGiSceneMaterials = (
-  scene: THREE.Scene,
+  scene: THREE.Object3D,
   uniforms: Phase2GiUniforms,
   boundShaders: Set<THREE.ShaderMaterial>,
   hooked: Map<THREE.MeshStandardMaterial, ThreeProgramHook>,

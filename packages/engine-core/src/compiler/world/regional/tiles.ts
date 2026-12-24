@@ -18,7 +18,13 @@ export const indexTiles = (
     const key = `${tx},${tz}`;
     const known = tiles.get(key);
     if (known) return known;
-    const content: TileContent = { ground: [], structures: [], objects: [], flights: [] };
+    const content: TileContent = {
+      ground: [],
+      contacts: [],
+      structures: [],
+      objects: [],
+      flights: [],
+    };
     tiles.set(key, content);
     return content;
   };
@@ -34,6 +40,9 @@ export const indexTiles = (
   for (const zone of zones) {
     for (const cell of zone.ground) {
       at(floorDiv(cell.x, tileBlocks), floorDiv(cell.z, tileBlocks)).ground.push(cell);
+    }
+    for (const cell of zone.contacts) {
+      at(floorDiv(cell.x, tileBlocks), floorDiv(cell.z, tileBlocks)).contacts.push(cell);
     }
     for (const structure of zone.structures) {
       for (const content of reached(structure.lot)) content.structures.push(structure);
@@ -60,15 +69,7 @@ export const regionalTile = (plan: RegionalPlan, tile: SignedTile): RegionalTile
     const inside = dx >= 0 && dx < tileBlocks && dz >= 0 && dz < tileBlocks;
     if (inside) heights[dz * tileBlocks + dx] = y;
   };
-  // Water inside a lot across a bank stays; a lot afloat levels nothing.
-  for (const { lot, origin } of content?.structures ?? []) {
-    for (let z = lot.minZ; z <= lot.maxZ; z += 1) {
-      for (let x = lot.minX; x <= lot.maxX; x += 1) {
-        const at = (z - minZ) * tileBlocks + (x - minX);
-        if (!terrain.waterKind[at]) set(x, z, origin.y);
-      }
-    }
-  }
+  for (const cell of content?.contacts ?? []) set(cell.x, cell.z, cell.y);
   // A bridge deck stands over the water; the ground under it stays.
   for (const cell of content?.ground ?? []) {
     if (cell.surface !== 'bridge') set(cell.x, cell.z, cell.y);

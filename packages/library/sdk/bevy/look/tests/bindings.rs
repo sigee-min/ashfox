@@ -11,7 +11,7 @@ use serde_json::Value;
 use std::{fs::read, path::Path};
 
 const ATMO: &str = r##"{"atmosphere":{"preset":"clear_day","sunElevationDeg":52,"sunAzimuthDeg":210,"sunKeyRgb":[1.0,1.01,1.04],"skyBounceRgb":[0.36,0.4,0.46],"groundBounceRgb":[125,128,120],"fogColor":"#d8e2ec","fogDensity":0.0024,"fogHeightFalloff":0.01,"clouds":{"altitude":220,"coverage":0.32,"density":1,"contrast":1},"valleyMist":{"altitude":20,"density":0.2},"weather":{"rain":0,"wetness":0,"puddleLevel":0,"rippleRate":0},"alpenglow":0.04,"mieHalo":0.36,"exposureEv":0.5,"grade":{"saturation":1.05},"blockLightRgb":[255,194,122],"nightEmissiveGain":1.0},"worldState":{"defaultStage":"noon","timeStages":[{"stage":"dawn","sunElevationDeg":8,"fogDensity":0.004},{"stage":"noon","sunElevationDeg":52},{"stage":"golden_hour","sunElevationDeg":12},{"stage":"night","sunElevationDeg":-16,"fogDensity":0.005}]}}"##;
-const BAD: &str = r#""preset":"clear_day"|"preset":"clear_day","x":1;#d8e2ec|blue;"coverage":0.32|"coverage":1.5;0.0024|-0.01;"nightEmissiveGain":1.0|"nightEmissiveGain":-1;"rain":0|"rain":2;"defaultStage":"noon"|"defaultStage":"midnight";[125,128,120]|[300,0,0];"exposureEv":0.5|"exposureEv":200;"sunElevationDeg":52|"sunElevationDeg":"NaN";"saturation":1.05|"saturation":1.05,"warmRgb":[255,255,255];"saturation":1.05|"saturation":1.05,"coolRgb":[255,255,255]"#;
+const BAD: &str = r#""preset":"clear_day"|"preset":"clear_day","x":1;#d8e2ec|blue;"coverage":0.32|"coverage":1.5;0.0024|-0.01;"nightEmissiveGain":1.0|"nightEmissiveGain":-1;"rain":0|"rain":2;"defaultStage":"noon"|"defaultStage":"midnight";[125,128,120]|[300,0,0];"exposureEv":0.5|"exposureEv":200;"sunElevationDeg":52|"sunElevationDeg":"NaN";"saturation":1.05|"saturation":1.05,"warmRgb":[255,255,255];"saturation":1.05|"saturation":1.05,"coolRgb":[255,255,255];"saturation":1.05|"contrast":0.49;"saturation":1.05|"contrast":2.01;{"atmosphere"|{"water":[{"extinctionPerMeter":[0,0,0],"shoreExtinctionPerMeter":[0,0,0],"scatterAlbedo":[-1,0,0]}],"atmosphere""#;
 const ZERO: &str = r#"[1.0,1.01,1.04]|[0,0,0];0.0024|0;"exposureEv":0.5|"exposureEv":0;"nightEmissiveGain":1.0|"nightEmissiveGain":0"#;
 const GR: &str = r#""saturation":1.05|"saturation":0.5,"shadowFade":0.65,"highlightFade":0.55"#;
 
@@ -48,6 +48,13 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
         (n.bloom.intensity + n.bloom.low_frequency_boost - 0.5616).abs() < 1e-4
             && n.bloom.low_frequency_boost_curvature == 0.0
     );
+    // The sky at 384 view and 48 sun samples: what the table and the reflected horizon both read.
+    let (dir, fine) = ([0.0, 0.08, -1.0], [0.59854, 1.03413, 1.57544]);
+    let both = [SkyTable::new(&n.sky).scatter(dir), n.sky_reflection[0]];
+    assert!(
+        (0..6).all(|i| (both[i / 3][i % 3] / fine[i % 3] - 1.0).abs() < 0.005),
+        "{both:?}"
+    );
     let (dn, gp) = (
         GradePlan::default(),
         pr("w", sub(GR).as_bytes(), Some(Noon)).unwrap().grade,
@@ -68,6 +75,22 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
         let got = film_grade(agx_linear(input, 1.0), gr);
         assert!((0..3).all(|c| (got[c] - exp[c]).abs() < 2e-4), "{got:?}");
     }
+    let graded = |k, c| film_grade(c, GradePlan { contrast: k, ..dn });
+    // Black, a fine shadow ramp up to white; then sky blue, a bright window and fire keep their hue.
+    let ramp = [0.0, 0.001, 0.002, 0.004, 0.02, 0.18, 0.5, 0.9, 1.0];
+    for k in [0.5, 2.0] {
+        let y = ramp.map(|v| graded(k, [v; 3])[0]);
+        assert!(y[0] == 0.0 && y.windows(2).all(|w| w[1] > w[0]), "{y:?}");
+        for c in [[0.02, 0.1, 0.9], [0.98, 0.7, 0.4], [1.0, 0.3, 0.02]] {
+            let o = graded(k, c);
+            let x = (o[0] - o[1]) * (c[1] - c[2]) - (o[1] - o[2]) * (c[0] - c[1]);
+            assert!(x.abs() < 1e-4 && o.iter().all(|v| (0.0..=1.0).contains(v)));
+        }
+        let j = sub(&format!(r#""saturation":1.05|"contrast":{k}"#));
+        assert_eq!(pr("w", j.as_bytes(), None).unwrap().grade.contrast, k);
+    }
+    let pin = graded(2.0, [0.0625; 3])[0] - 0.047852;
+    assert!(pin.abs() < 1e-5 && graded(1.0, [0.3; 3]) == [0.3; 3]);
     let rf = !cfg!(feature = "render");
     for (d, cy, wy, ea) in [
         (0.0_f32, 10.0, 10.0, 0.0_f32),
@@ -123,10 +146,11 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     use ashfox_bevy_look::render::*;
     use bevy::core_pipeline::prepass::DepthPrepass;
     use bevy::core_pipeline::tonemapping::Tonemapping as Tm;
+    use bevy::gltf::{GltfMaterialExtras as Extras, GltfMaterialName as MatName};
     use bevy::light::{Atmosphere as Atmo, AtmosphereEnvironmentMapLight as AEnv};
     use bevy::light::{DirectionalLight as Dir, EnvironmentMapLight as EMap, GlobalAmbientLight};
     use bevy::pbr::{DistanceFog, MaterialExtension as _};
-    use bevy::pbr::{MeshMaterial3d as Mm, StandardMaterial as Sm};
+    use bevy::pbr::{MeshMaterial3d as Mm, ScreenSpaceTransmission as Sst, StandardMaterial as Sm};
     use bevy::state::{app::*, state::NextState, state_scoped::DespawnOnExit};
     use bevy::{MinimalPlugins, app::*, asset::*, camera::Exposure, color::*, ecs::*};
     use bevy::{gltf::GltfMaterial as Gm, image::Image, material::AlphaMode as Am};
@@ -137,8 +161,11 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         .init_state::<AshfoxWorldPhase>();
     a.world_mut().resource_mut::<NextState<_>>().set(Active);
     a.update();
+    const TWO: &str = r#"{"water":[{"extinctionPerMeter":[#,#,#],"shoreExtinctionPerMeter":[#,#,#],"scatterAlbedo":[#,#,#],"rippleSlope":#,"flowSpeedMps":#},{"extinctionPerMeter":[$,$,$],"shoreExtinctionPerMeter":[$,$,$],"scatterAlbedo":[$,$,$],"rippleSlope":$,"flowSpeedMps":$}],"#;
+    let bodies = |p, q| TWO.replace('#', p).replace('$', q) + &ATMO[1..];
     let set = |x: &mut App, s, e| {
-        let p = plan_world_look_from_json(hk.clone(), ATMO.as_bytes(), Some(s), e).unwrap();
+        let json = bodies("0.1", "0.4");
+        let p = plan_world_look_from_json(hk.clone(), json.as_bytes(), Some(s), e).unwrap();
         x.world_mut().resource_mut::<AshfoxLookRegistry>().set(p);
     };
     let emap = |intensity_cd_m2| EnvironmentEnergySource::EnvironmentMap { intensity_cd_m2 };
@@ -167,21 +194,32 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     };
     let wh = w.resource_mut::<Assets<WorldAsset>>().add(wa);
     let (on, lc) = (DespawnOnExit(Active), AshfoxLookCamera { key: hk.clone() });
-    let cam = w.spawn((lc.clone(), on.clone())).id();
+    let cam = w.spawn((lc.clone(), on.clone(), Sst::default())).id();
     let mk = |diffuse, specular| AshfoxLookEnvironmentMaps { diffuse, specular };
-    let cam2 = w
-        .spawn((lc, on.clone(), mk(Some(norm.clone()), Some(mr.clone()))))
-        .id();
     let ls = AshfoxLookSun { key: hk.clone() };
     let sun = w
         .spawn((ls, Dir::default(), Transform::default(), on.clone()))
         .id();
     let lr = AshfoxLookSceneRoot { key: hk.clone() };
-    let root = w.spawn((WorldAssetRoot(wh.clone()), lr, on)).id();
+    let root = w.spawn((WorldAssetRoot(wh.clone()), lr, on.clone())).id();
     let kid = || hierarchy::ChildOf(root);
     let m1 = w.spawn((AshfoxGltfMaterialSource(gm.clone()), kid())).id();
-    let m2 = w.spawn((AshfoxGltfMaterialSource(gm), kid())).id();
+    let m2 = w.spawn((AshfoxGltfMaterialSource(gm.clone()), kid())).id();
     let m3 = w.spawn((Mm(hm.clone()), kid())).id();
+    let other = w.resource_mut::<Assets<Gm>>().add(Gm::default());
+    let wet = [(gm.clone(), 1), (gm.clone(), 0), (other, 0)].map(|(src, i)| {
+        let value = format!(r#"{{"ashfoxWater":{{"bodyIndex":{i}}}}}"#);
+        let sheet = (MatName("world_water".into()), Extras { value }, kid());
+        w.spawn((AshfoxGltfMaterialSource(src), sheet)).id()
+    });
+    let lost = ["{}", r#"{"ashfoxWater":{"bodyIndex":2}}"#].map(|v| {
+        let named = (MatName("world_water".into()), Extras { value: v.into() });
+        let sheet = (named, Mm(hm.clone()), kid());
+        w.spawn((AshfoxGltfMaterialSource(gm.clone()), sheet)).id()
+    });
+    a.update();
+    let late = (lc, on.clone(), mk(Some(norm.clone()), Some(mr.clone())));
+    let cam2 = a.world_mut().spawn(late).id();
     a.update();
     let w = a.world();
     assert!(w.get::<Atmo>(cam).is_none() && w.get::<DistanceFog>(cam).is_none());
@@ -193,6 +231,8 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     assert!(w.get::<Tm>(cam) == Some(&Tm::None));
     assert!(w.resource::<GlobalAmbientLight>().brightness == 0.0);
     assert!(w.get::<Exposure>(hcam).unwrap().ev100 == Exposure::INDOOR.ev100);
+    let [host, own, not] = [cam, cam2, hcam].map(|e| w.get::<Sst>(e).map(|t| t.quality));
+    assert!(host == Some(Sst::default().quality) && own.is_some() && own != host && not.is_none());
     assert!(w.get::<Dir>(hsun).unwrap().illuminance == 42.0);
     assert!(w.get::<Dir>(sun).unwrap().illuminance > 1000.0);
     let sc0 = w.resource::<AshfoxLookRenderStats>().camera_syncs;
@@ -208,7 +248,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         w.entity_mut(sun).remove::<AshfoxLookSun>();
         a.update();
         let w = a.world_mut();
-        w.entity_mut(cam).remove::<AshfoxAerialAgxSettings>();
+        w.entity_mut(cam).remove::<(AshfoxAerialAgxSettings, Sst)>();
         w.entity_mut(sun).get_mut::<Dir>().unwrap().illuminance = 17.0;
         *w.entity_mut(sun).get_mut::<Transform>().unwrap() = Transform::IDENTITY;
         w.entity_mut(cam)
@@ -223,10 +263,12 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         assert!(fog.fog_color.to_array() == [r, g, b, 1.0] && w.get::<DistanceFog>(cam).is_none());
         assert!((fog.fog_params.x - pf.density).abs() < 1e-6);
         assert!((fog.view_params.y - AERIAL_CLEAR_AIR_M).abs() < 1e-6);
+        assert!(fog.sky_table[0].x > 0.0 && fog.sky_table[192].w > 0.0);
         let (ld, tr) = (w.get::<Dir>(sun).unwrap(), w.get::<Transform>(sun).unwrap());
         assert!((ld.illuminance - pl.illuminance_lux).abs() < 1e-3);
         assert!((tr.forward().as_vec3() - pl.light_forward.as_vec3()).length() < 1e-4);
         assert!(s1.camera_syncs == s0.camera_syncs + 1 && s1.sun_syncs == s0.sun_syncs + 1);
+        assert!(w.get::<Sst>(cam).map(|t| t.steps) == Some(1));
         let (cs, ss, sk) = (s1.camera_syncs, s1.sun_syncs, s1.skipped_unchanged);
         a.update();
         let s2 = a.world().resource::<AshfoxLookRenderStats>();
@@ -248,7 +290,10 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     assert!(sm.metallic_roughness_texture.as_ref().map(Handle::id) == Some(mr.id()));
     assert!(mats.get(&hm).unwrap().emissive == em0);
     let st = w.resource::<AshfoxLookRenderStats>();
-    assert!(st.materials_created == 2 && st.materials_reused >= 3 && st.readiness_events == 2);
+    assert!(st.materials_created == 4 && st.materials_reused >= 3 && st.readiness_events == 2);
+    let none = |e| w.get::<Mm<Sm>>(e).is_none() && w.get::<Mm<AshfoxWaterMaterial>>(e).is_none();
+    let told = format!("{:?}", w.resource::<AshfoxLookDiagnostics>().entries);
+    assert!(lost.into_iter().all(none) && told.contains("missing_body: true"));
     let miss_e = |missing_diffuse, missing_specular| Miss {
         key: hk.clone(),
         missing_diffuse,
@@ -334,8 +379,12 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     let w = a.world();
     assert!(w.get::<EMap>(cam).is_none() && w.get::<AEnv>(cam).is_none());
     for (b, e) in [
-        (sub(GR), [0.5, 0.65, 0.55, 0.0]),
-        ("{}".into(), [1.0, 0.0, 0.0, 0.0]),
+        (sub(GR), [0.5, 0.65, 0.55, 1.0]),
+        (
+            sub(r#""saturation":1.05|"contrast":1.5"#),
+            [1.0, 0.0, 0.0, 1.5],
+        ),
+        ("{}".into(), [1.0, 0.0, 0.0, 1.0]),
     ] {
         let p = pr("harbor", b.as_bytes(), Some(Noon)).unwrap();
         a.world_mut().resource_mut::<AshfoxLookRegistry>().set(p);
@@ -394,11 +443,31 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     let (s, d) = (0.8 * f + 1.2 * al, 0.3 * (1.0 - al));
     let m = (AshfoxGlassExtension::alpha_mode() == Some(Am::Premultiplied)) as u8 as f32;
     assert!(ok && (s * (m + (1.0 - m) * al) + d - (s + d)).abs() < 1e-6);
+    let plan = pr("harbor", bodies("0.4", "0.1").as_bytes(), Some(Noon)).unwrap();
+    let w = a.world_mut();
+    w.resource_mut::<AshfoxLookRegistry>().set(plan);
+    w.resource_mut::<AshfoxWetnessState>().rain_intensity = 1.0;
+    a.update();
+    let w = a.world();
+    let mats = w.resource::<Assets<AshfoxWaterMaterial>>();
+    let bound = wet.map(|e| {
+        let h = &w.get::<Mm<AshfoxWaterMaterial>>(e).unwrap().0;
+        let m = mats.get(h).unwrap().extension.params;
+        let o = [m.extinction_rgb, m.shore_extinction_rgb, m.scatter_albedo];
+        let drift = (m.flow.length() * 1e4).round() / 1e4;
+        (o, [m.ripple_slope, drift], m.rain_intensity)
+    });
+    assert!(bound == [0.1, 0.4, 0.4].map(|c| ([bevy::math::Vec3::splat(c); 3], [c; 2], 1.0)));
+    let mut bare = a.world_mut().entity_mut(cam2);
+    bare.remove::<(Sst, DepthPrepass)>();
+    a.update();
+    let told = a.world().resource::<AshfoxLookDiagnostics>().entries.last();
+    assert!(format!("{told:?}").contains("missing_depth: true, missing_transmission: true"));
     a.world_mut().resource_mut::<NextState<_>>().set(Idle);
     a.update();
     a.update();
     let c = a.world().resource::<AshfoxMaterialCache>();
-    assert!(c.material_count() == 0);
+    assert!(c.material_count() == 0 && c.water_material_count() == 0);
 }
 
 #[test]
@@ -421,4 +490,58 @@ fn real_cli_export() {
         }
     }
     assert!(n > 0, "expected at least one exported world");
+}
+
+#[cfg(feature = "render")]
+#[test]
+fn water_attenuates_the_bed_once_per_channel() {
+    use ashfox_bevy_look::{AshfoxWaterExtension as Ext, AshfoxWaterMaterial as Water};
+    use bevy::render::{RenderPlugin, render_resource::TextureFormat, view::screenshot::*};
+    use bevy::{camera::RenderTarget, core_pipeline::prepass::DepthPrepass, prelude::*};
+    use bevy::{core_pipeline::tonemapping::Tonemapping, pbr::ScreenSpaceTransmission as Sst};
+    let (mut a, mut render) = (App::new(), RenderPlugin::default());
+    render.synchronous_pipeline_compilation = true;
+    a.add_plugins((DefaultPlugins.set(render), AshfoxLookPlugin::new()));
+    a.finish();
+    a.cleanup();
+    let w = a.world_mut();
+    let image = Image::new_target_texture(4, 4, TextureFormat::Rgba8UnormSrgb, None);
+    let image: Handle<Image> = w.add_asset(image);
+    let at = Transform::from_xyz(0.0, 5.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z);
+    let into = (RenderTarget::from(image.clone()), at, Tonemapping::None);
+    let eye = (Camera3d::default(), DepthPrepass, Sst::default(), into);
+    let eye = w.spawn(eye).id();
+    let mut bed = StandardMaterial::from_color(Color::linear_rgb(0.5, 0.5, 0.5));
+    bed.unlit = true;
+    let bed: Handle<StandardMaterial> = w.add_asset(bed);
+    let mut clear = Ext::material(default(), default());
+    let p = &mut clear.extension.params;
+    (p.sky_color, p.horizon_color, p.sun_color) = default();
+    let mut water = clear.clone();
+    let (k, p) = (Vec3::new(0.62, 0.28, 0.24), &mut water.extension.params);
+    (p.extinction_rgb, p.shore_extinction_rgb) = (k, k);
+    let [water, clear]: [Handle<Water>; 2] = [water, clear].map(|m| w.add_asset(m));
+    let plane = w.add_asset(Mesh::from(Plane3d::new(Vec3::Y, Vec2::splat(9.0))));
+    let below = Transform::from_xyz(0.0, -1.0, 0.0);
+    w.spawn((Mesh3d(plane.clone()), MeshMaterial3d(bed), below));
+    let top = w.spawn((Mesh3d(plane), MeshMaterial3d(water))).id();
+    let shot = |a: &mut App| {
+        (0..8).for_each(|_| a.update());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut shot = a.world_mut().spawn(Screenshot::image(image.clone()));
+        shot.observe(move |s: On<ScreenshotCaptured>| {
+            let _ = tx.send(s.image.get_color_at(2, 2).unwrap().to_linear().to_vec3());
+        });
+        let mut frames = std::iter::repeat_with(|| a.update());
+        frames.find_map(|_| rx.try_recv().ok()).unwrap()
+    };
+    let c = shot(&mut a);
+    assert!(c.x < 0.7 * c.y && c.y < c.z, "{c}");
+    a.world_mut().entity_mut(top).insert(MeshMaterial3d(clear));
+    let clear = shot(&mut a);
+    a.world_mut().entity_mut(eye).remove::<Sst>();
+    let no_input = shot(&mut a);
+    a.world_mut().entity_mut(top).insert(Visibility::Hidden);
+    let dry = shot(&mut a);
+    assert!((clear - dry * 0.98).abs().max_element() < 0.01 && no_input == dry);
 }

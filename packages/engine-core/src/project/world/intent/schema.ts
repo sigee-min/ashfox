@@ -99,6 +99,14 @@ export const WORLD_FIELD_TABLE = deepFreeze({
       { valueKind: 'number', units: PLAIN, min: 0, minExclusive: true, max: 1, required: true },
       'Share of each lot that the building covers, above 0 up to 1; 0.35 leaves a garden, 1 gives row houses.',
     ),
+    walk_width: field(
+      { valueKind: 'int', units: PLAIN, min: 1, max: 16 },
+      'Width in whole blocks of the walk to each door; required with a place block in the zone.',
+    ),
+    walk_surface: packRef(
+      ['surface'],
+      'Pack surface of the walk to each door; required with a place block in the zone.',
+    ),
     size: field(
       { valueKind: 'size2', units: BLOCK_OR_METRE, min: 0, minExclusive: true, max: 65536 },
       'Optional width and depth (w, d); omit size and at to cover the terrain.',
@@ -356,6 +364,20 @@ const centralNeedsLargeZone: WorldBlockRule = {
   },
 };
 
+const placeNeedsWalk: WorldBlockRule = {
+  kind: 'place',
+  help: 'A zone that places structures states walk_width and walk_surface.',
+  check: ({ name, fields, resolved, bySymbol, fail }) => {
+    const zone = typeof resolved.in === 'string' ? bySymbol.get(resolved.in) : undefined;
+    if (!zone) return;
+    for (const key of ['walk_width', 'walk_surface']) {
+      if (zone[key] !== undefined) continue;
+      const msg = `Place "${name}" stands in a zone that states no ${key}.`;
+      fail('world.missing-field', msg, fields.in!.span, `Add ${key} to the zone.`);
+    }
+  },
+};
+
 const placeNeedsPort: WorldBlockRule = {
   kind: 'place',
   help: 'With connect = nearest, every structure in use needs an exterior door.',
@@ -467,6 +489,7 @@ export const WORLD_BLOCK_RULES: readonly WorldBlockRule[] = deepFreeze([
   atNeedsFrame('zone', 'terrain', '(0b, 0b)'),
   atNeedsFrame('plaza', 'zone', '(0b, 0b)'),
   centralNeedsLargeZone,
+  placeNeedsWalk,
   placeNeedsPort,
   placeOnWater,
   populateTargets,
@@ -481,7 +504,7 @@ const WORLD_GRAMMAR_SAMPLE = [
   '  seed = 17;',
   '  block = 1m;',
   '  terrain ground { preset = kit.surface; size = (512m, 512m); }',
-  '  zone core { on = ground; scale = small; density = 0.35; }',
+  '  zone core { on = ground; scale = small; density = 0.35; walk_width = 2; walk_surface = kit.lane; }',
   '  path spine { in = core; rank = local; }',
   '  place homes { in = core; use = kit.unit; count = 8; front = spine; connect = nearest; }',
   '  populate lights { along = spine; use = kit.light; spacing = 12b; }',

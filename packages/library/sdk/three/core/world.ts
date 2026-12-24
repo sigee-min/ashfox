@@ -32,6 +32,7 @@ import { createWorldParticleBudget } from './worldParticles';
 import { resolveCameraWorldPosition, WorldFrameClock } from './worldFrame';
 import { loadWorldNpcKit, type AshfoxWorldNpcKit } from './worldLifeNpcs';
 import { createWorldLighting } from './worldLights';
+import { syncWorldRayState } from './worldRayState';
 import { bindHorizonTiles, rollWorldEncounterFromManifest } from './worldQuery';
 import {
   computeSubterraneanCameraFactor,
@@ -48,7 +49,6 @@ import {
 } from './worldWetExposure';
 import { createWorldStreamer, estimateObjectBytes, releaseEvictedTemplate } from './worldStream';
 import { refreshChunkLod } from './lodTransition';
-import { applyWaterRayUniforms } from './worldWater';
 import { createWorldWeatherController } from './worldWeather';
 import type {
   AshfoxWorldAtmosphere,
@@ -76,11 +76,6 @@ import {
   type Phase2VoxelGiChunkInput,
 } from './temporalCamera/frameBindings';
 
-const srgbByteToLinear = (c: number): number => {
-  const s = Math.max(0, Math.min(1, c / 255));
-  return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-};
-
 const buildGiChunkInput = (
   chunk: AshfoxWorldChunkHandle,
   readBytes: (relPath: string) => Promise<Uint8Array | undefined>,
@@ -106,58 +101,6 @@ const buildGiChunkInput = (
     ...(fetchFn ? { fetchFn } : {}),
     ...(signal ? { signal } : {}),
   };
-};
-
-const syncWorldRayState = (
-  producers: Phase2ProducerBundle | undefined,
-  manifest: AshfoxWorldManifest,
-  lighting: ReturnType<typeof createWorldLighting>,
-  waterMeshes: ReadonlySet<THREE.Mesh>,
-  scratch: Phase2AreaLightInput[],
-  atmosphere: AshfoxWorldAtmosphere | undefined,
-): void => {
-  if (!producers || producers.isDisposed()) return;
-  const atmoMeta = manifest.atmosphere;
-  if (atmoMeta) {
-    const daylight = atmosphere ? atmosphere.getWaterEnv().daylight : 1;
-    // Scale bounce irradiance across day/twilight/night while preserving authored look hues.
-    const skyScale = 0.08 + 0.92 * daylight;
-    const groundScale = 0.06 + 0.94 * daylight;
-    const [sr, sg, sb] = atmoMeta.skyBounceRgb;
-    const gb = atmoMeta.groundBounceRgb;
-    producers.setRayBounce(
-      [sr * skyScale, sg * skyScale, sb * skyScale],
-      [
-        srgbByteToLinear(gb[0]) * groundScale,
-        srgbByteToLinear(gb[1]) * groundScale,
-        srgbByteToLinear(gb[2]) * groundScale,
-      ],
-    );
-  }
-  scratch.length = 0;
-  lighting.forEachAreaLight((light, meta) => {
-    scratch.push({
-      x: light.position.x,
-      y: light.position.y,
-      z: light.position.z,
-      r: light.color.r,
-      g: light.color.g,
-      b: light.color.b,
-      intensity: light.intensity,
-      radiusM: meta.radiusM,
-      extentM: meta.extentM,
-      shadow: meta.shadow,
-    });
-  });
-  producers.setAreaLights(scratch);
-  for (const mesh of waterMeshes) {
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    for (const m of mats) {
-      if (m instanceof THREE.ShaderMaterial) {
-        applyWaterRayUniforms(m.uniforms, producers.rayUniforms);
-      }
-    }
-  }
 };
 
 const ENTITY_WORLD_OWNERS = new WeakMap<THREE.Object3D, AshfoxWorldHandle>();
@@ -1501,7 +1444,7 @@ function createWorldHandle(
     if (!still) wetness.update(dt);
     if (atmosphere?.isActive()) {
       if (still && camera) atmosphere.updateStill(camera);
-      else atmosphere.update(camera, dt);
+      else if (atmosphere.update(camera, dt)) syncWaterAtmo();
     } else {
       atmosphere?.syncWetness();
       lighting.update(camera, still ? 0 : dt);

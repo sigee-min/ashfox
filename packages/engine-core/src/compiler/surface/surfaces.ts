@@ -6,6 +6,7 @@ import {
   type WorkspacePbrAsset,
 } from '../../project/workspace/pbrAssets';
 import {
+  assertSurfaceTilePx,
   PbrPackValidationError,
   resolvePbrMapPack,
   type ResolvedPbrMapSet,
@@ -16,20 +17,27 @@ import type { WorldSurface } from './surfaceLookup';
 export type { WorldSurface };
 export { resolveSurfaceDescriptor };
 
-const resolvePbrRecipeMaps = (
-  record: RecordEntry<'surface_texture'>,
-  pbrAssets: ReadonlyMap<string, WorkspacePbrAsset> | undefined,
-): ResolvedPbrMapSet => {
-  const { file, id, value } = record;
+const assertTexelGrid = ({
+  file,
+  id,
+  value,
+}: RecordEntry<'surface_texture' | 'leaf_cluster'>): void => {
   if (!isSurfaceTilePx(value.size)) {
     throw new SourceFailureError([
       {
         file,
         code: 'surface.resolution',
-        message: `${id}.size must be one of 16 | 32 | 64 | 128 | 256 | 512 for pbr_maps, received ${value.size}.`,
+        message: `${id}.size must be one of 16 | 32 | 64 | 128 | 256 | 512, received ${value.size}.`,
       },
     ]);
   }
+};
+
+const resolvePbrRecipeMaps = (
+  record: RecordEntry<'surface_texture'>,
+  pbrAssets: ReadonlyMap<string, WorkspacePbrAsset> | undefined,
+): ResolvedPbrMapSet => {
+  const { file, id, value } = record;
   if (!value.maps) {
     throw new SourceFailureError([
       {
@@ -80,7 +88,7 @@ const resolvePbrRecipeMaps = (
     digests[field] = asset.sha256;
   }
   try {
-    resolvePbrMapPack(bytes, value.size, value.relief, 1);
+    resolvePbrMapPack(bytes, assertSurfaceTilePx(value.size), value.relief, 1);
   } catch (error) {
     if (error instanceof PbrPackValidationError) {
       throw new SourceFailureError([
@@ -133,6 +141,7 @@ export const resolveSurfaces = (
 ): readonly WorldSurface[] => {
   const resolvedMapsByTex = new Map<string, ResolvedPbrMapSet>();
   for (const rec of records.all('surface_texture')) {
+    assertTexelGrid(rec);
     if (rec.value.source === 'pbr_maps') {
       resolvedMapsByTex.set(`${rec.file}#${rec.id}`, resolvePbrRecipeMaps(rec, pbrAssets));
     } else {
@@ -141,7 +150,9 @@ export const resolveSurfaces = (
   }
   const leaves = new Set<string>();
   const textures = new Map(records.all('surface_texture').map((r) => [r.id, r.file]));
-  for (const { file, id, value } of records.all('leaf_cluster')) {
+  for (const record of records.all('leaf_cluster')) {
+    const { file, id, value } = record;
+    assertTexelGrid(record);
     if (textures.has(id))
       throw new SourceFailureError([
         {

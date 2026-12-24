@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { atmosphereFromLook } from '../../../../packages/library/sdk/spec/lookAtmosphere';
+import * as lookWire from '../../../../packages/library/sdk/spec/lookWire';
 import { POST_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/post';
+import { resolveLook } from '../../src/compiler/look/resolve';
+import { presetSchemas } from '../../src/project/world/presetSchema';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 
@@ -59,7 +63,7 @@ export async function run(p: { postGlsl: string }) {
     uVelocityTex: { value: zero4 }, uTaaTex: { value: zero4 }, uExposureTex: { value: zero4 }, uShaftTex: { value: zero4 },
     uShaftHalfTexel: { value: half }, uShaftSigmaM: { value: 1 }, uShaftIntensity: { value: 0 }, uCameraFar: { value: 200 },
     uExposureMul: { value: 1 }, uBloomIntensity: { value: 0.82 }, uIndirectShare: { value: 0.9 }, uVignetteStrength: { value: 0 },
-    uGradeSaturation: { value: 1 }, uGradeShadowFade: { value: 0 }, uGradeHighlightFade: { value: 0 },
+    uGradeSaturation: { value: 1 }, uGradeShadowFade: { value: 0 }, uGradeHighlightFade: { value: 0 }, uGradeContrast: { value: 1 },
     uUseGtao: { value: 1 }, uUseSsr: { value: 0 }, uUseBloom: { value: 1 }, uUseAgx: { value: 1 }, uUseTaa: { value: 0 },
     uUseAutoExposure: { value: 0 }, uUseShafts: { value: 0 }, uDebugView: { value: 0 },
   });
@@ -97,5 +101,80 @@ registerTest(
     assert.ok(bL![0]! > bL![1]! && bL![1]! > bL![2]! && bL![0]! > 1, `lamp bloom ${bL}`);
     assert.ok(bW![0]! < 0.001 && bS![0]! > 0.5 && bS![0]! > bS![2]!, `wall/sun ${bW} ${bS}`);
     console.log('filmResponse: single neutral AgX film and bloom separation verified');
+  }),
+);
+
+// grade_contrast from the look source, over the wire, into a real post-graph frame.
+const at = { offset: 0, line: 1, column: 1 };
+const preset = { kind: 'design' as const, alias: 'ex', path: './ex.ashfox', design: 'Example' };
+const look = (value: string) => {
+  const source = presetSchemas.look_preset.example.replace(/grade_contrast = 1;/, value);
+  return resolveLook({ preset, span: { start: at, end: at } }, 'w', () => source).look;
+};
+const rows = { '': 1, 'grade_contrast = 0.5;': 0.5, 'grade_contrast = 2;': 2 };
+for (const [value, contrast] of Object.entries(rows))
+  assert.equal(lookWire.readResolvedLook(look(value)).grade.contrast, contrast);
+for (const bad of [0.49, 2.01]) {
+  assert.throws(
+    () => look(`grade_contrast = ${bad};`),
+    (e: { diagnostics: { message: string; location: { file: string; line: number } }[] }) => {
+      const [{ message, location: l }] = e.diagnostics as [(typeof e.diagnostics)[number]];
+      return l.file === 'ex.ashfox' && l.line === 29 && /grade_contrast/.test(message);
+    },
+  );
+  const wire = atmosphereFromLook(look(''));
+  const grade = { ...wire.grade, contrast: bad };
+  assert.throws(() => lookWire.checkWorldAtmosphere({ ...wire, grade }), /contrast/);
+}
+
+const FRAME_PROBE = `
+import * as THREE from 'three';
+import { AshfoxPostGraph } from '../../../../packages/library/sdk/three/adapters/v185';
+${THREE_TEST_PRELUDE}
+export async function run(colors: number[][]) {
+  const r = new THREE.WebGLRenderer(); r.setSize(8, 8); failOnShaderError(r);
+  const graph = new AshfoxPostGraph(r, 'high'), cam = new THREE.PerspectiveCamera(50, 1, 0.1, 20);
+  const mat = new THREE.MeshBasicMaterial(), quad = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), mat);
+  const scene = new THREE.Scene().add(quad), px = new Uint8Array(4), gl = r.getContext();
+  cam.position.z = 1;
+  const passes = { gtao: false, ssr: false, bloom: false, agx: true };
+  return [undefined, 1, 0.5, 2, undefined].map((contrast) => colors.map((c) => {
+    mat.color.setRGB(c[0]!, c[1]!, c[2]!);
+    const filmGrade = contrast === undefined ? undefined : { contrast };
+    graph.render(scene, cam, { cameraCut: true, taa: false, passes, filmGrade });
+    gl.readPixels(4, 4, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return [px[0]!, px[1]!, px[2]!];
+  }));
+}`;
+const ramp = [0, 0.02, 0.03, 0.045, 0.07, 0.18, 1, 4, 16].map((v) => [v, v, v]);
+// The gray ramp, then saturated sky blue, a bright window and fire.
+const probes = [...ramp, [0.03, 0.2, 2], [3, 2.4, 1.4], [16, 5, 0.6]];
+const hue = (rgb: number[]) => {
+  const [r, g, b] = rgb.map((v) => ((v / 255 + 0.055) / 1.055) ** 2.4) as [number, number, number];
+  return (Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b) * 180) / Math.PI;
+};
+
+registerTest(
+  runBrowserModule<number[][][], number[][]>(
+    FRAME_PROBE,
+    probes,
+    path.resolve(__dirname, '../support'),
+  ).then(([omitted, neutral, soft, hard, reset]) => {
+    assert.deepEqual(neutral, omitted, 'contrast 1 is the identity');
+    assert.deepEqual(reset, omitted, 'a look without contrast resets the last one');
+    for (const frame of [soft!, hard!]) {
+      assert.deepEqual(frame[0], [0, 0, 0], 'black stays black');
+      const grays = frame.slice(0, ramp.length).map((c) => c[0]!);
+      assert.ok(grays.every((v, i) => !i || v > grays[i - 1]!));
+      frame.slice(ramp.length).forEach((after, i) => {
+        const before = omitted![ramp.length + i]!;
+        assert.ok(Math.abs(hue(after) - hue(before)) < 5, `hue ${before} -> ${after}`);
+        assert.ok(after[2]! < 255, `highlight keeps detail ${after}`);
+      });
+    }
+    const [shadow, bright] = [4, 6];
+    assert.ok(hard![shadow]![0]! < omitted![shadow]![0]!, 'deeper shadow');
+    assert.ok(hard![bright]![0]! > omitted![bright]![0]!, 'brighter highlight');
+    assert.ok(soft![shadow]![0]! > omitted![shadow]![0]!, 'lifted shadow');
   }),
 );

@@ -25,10 +25,15 @@ export interface WaterPresetFields {
   readonly foamStrength: number;
   readonly foamBandWidthM: number;
   readonly foamPersistenceS: number;
-  readonly waveScale: number;
-  readonly choppiness: number;
-  readonly flowSpeedScale: number;
+  readonly waveLengthM: number;
+  readonly waveAmplitudeM: number;
+  readonly waveSteepness: number;
+  readonly rippleSlope: number;
+  readonly flowSpeedMps: number;
   readonly clarity: number;
+  readonly foamColor: readonly [number, number, number];
+  readonly godRayStrength: number;
+  readonly underwaterClarity: number;
 }
 
 export interface ResolvedWorldWaterLibrary {
@@ -71,10 +76,15 @@ const projectWater = ({ id: design, value: v }: RecordEntry<'water_preset'>): Wa
     foamStrength: v.foam_strength,
     foamBandWidthM: v.foam_band_width_m,
     foamPersistenceS: v.foam_persistence_s,
-    waveScale: v.wave_scale,
-    choppiness: v.choppiness,
-    flowSpeedScale: v.flow_speed_scale,
+    waveLengthM: v.wave_length_m,
+    waveAmplitudeM: v.wave_amplitude_m,
+    waveSteepness: v.wave_steepness,
+    rippleSlope: v.ripple_slope,
+    flowSpeedMps: v.flow_speed_m_s,
     clarity: v.clarity,
+    foamColor: Object.freeze([v.foam_r, v.foam_g, v.foam_b] as const),
+    godRayStrength: v.god_rays,
+    underwaterClarity: v.underwater_clarity,
   });
 };
 

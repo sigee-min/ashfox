@@ -3,7 +3,7 @@
  * as a voxel solid.
  */
 import type { StructureGrid } from '../../../../../compiler/structure/contract';
-import { closedFaces } from '../../../../../compiler/structure/mesh/occluder';
+import { closedHalves } from '../../../../../compiler/structure/mesh/occluder';
 import { modelFrame } from '../../../../../compiler/world/modelFrame';
 import { normalizeTerrain, type RegionTerrainSpec } from '../../../../../compiler/world/regions';
 import type { RegionalPlan } from '../../../../../compiler/world/regional';
@@ -18,6 +18,7 @@ import type { ArrayPixels } from './arrays';
 import { gridStacks } from './spans';
 import { shareSurfaces } from './surfaces';
 import { CELL_FLAG } from './types';
+import { ROWS } from './volume';
 import type { RegionalContext, RegionalSun, RegionalSurfaces, Solid } from './types';
 
 /** Room below the lowest natural ground for stream beds and cellars. */
@@ -108,8 +109,8 @@ const boxSolid = (model: CompiledModel, shading: Shading): Solid => {
     dig: new Int16Array(width * depth),
     stacks: gridStacks({ size, ground: 0, voxels }),
     light: Uint8Array.of(0, 0, 1),
-    code: Uint16Array.of(0, 0, lamp),
-    closed: new Uint8Array(3),
+    code: Uint16Array.of(0, 0, 0, 0, lamp, lamp),
+    closed: new Uint8Array(3 * ROWS),
     pivot,
     middle: pivot,
     forward: FORWARD_TURNS[model.forward ?? 'north'],
@@ -138,14 +139,17 @@ const digOf = (grid: StructureShapeGrid): Int16Array => {
 
 const gridSolid = (grid: StructureShapeGrid, shading: Shading): Solid => {
   const { blockMeters } = shading;
-  const code = new Uint16Array(grid.states.length);
+  const code = new Uint16Array(grid.states.length * ROWS);
   const states = usedStates(grid);
   const light = new Uint8Array(grid.states.length);
-  const closed = new Uint8Array(grid.states.length);
+  const closed = new Uint8Array(grid.states.length * ROWS);
   for (const [state, descriptor] of states) {
-    closed[state] = closedFaces(grid.states[state]!);
+    const own = shading.codeOf(descriptor);
+    closedHalves(grid.states[state]!).forEach((half, at) => {
+      code[ROWS * state + at] = half.holds ? own : 0;
+      closed[ROWS * state + at] = half.closed;
+    });
     light[state] = Number(descriptor.light || descriptor.emissive !== null);
-    code[state] = shading.codeOf(descriptor);
   }
   const originY = grid.originY ?? 0;
   const voxels = Int32Array.from(grid.voxels);

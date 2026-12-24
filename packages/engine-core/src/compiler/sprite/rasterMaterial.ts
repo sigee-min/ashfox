@@ -488,6 +488,28 @@ export const prepareShade = (
   };
 };
 
+/**
+ * A level core, then eight flats. A cylinder counts them from its authored axis and keeps only
+ * each flat's lean across it.
+ */
+const setFacetNormal = (
+  out: PixelScratch,
+  s: PreparedShade,
+  r: number,
+  gx: number,
+  gy: number,
+): void => {
+  if (r <= (s.finish.facet ?? FACET_CORE)) return setNormal(out, 0, 0, 1);
+  const cylinder = s.form === 'cylinder';
+  const heading = cylinder
+    ? Math.atan2(s.axisDirX * gy - s.axisDirY * gx, s.axisDirX * gx + s.axisDirY * gy)
+    : Math.atan2(gy, gx);
+  const angle = (Math.round((heading * 4) / Math.PI) * Math.PI) / 4;
+  const lean = Math.cos(angle);
+  if (cylinder) setNormal(out, s.axisDirX * lean, s.axisDirY * lean, 0.72);
+  else setNormal(out, lean, Math.sin(angle), 0.72);
+};
+
 const setShapeNormal = (
   out: PixelScratch,
   s: PreparedShade,
@@ -502,12 +524,14 @@ const setShapeNormal = (
 ): number => {
   const { bevelW } = s;
   const { spine, bevel, facet } = s.finish;
-  if (s.form === 'cylinder' && s.hasAxis) {
+  const cylinder = s.form === 'cylinder' && s.hasAxis;
+  const faceted = s.form === 'facet' || (facet !== undefined && s.form !== 'bevel');
+  if (cylinder && !faceted) {
     const rad = (s.axisDirX * gx + s.axisDirY * gy) * r;
     setNormal(out, s.axisDirX * rad, s.axisDirY * rad, Math.sqrt(Math.max(0.08, 1 - rad * rad)));
     return 0;
   }
-  if (spine && (hasSpine || s.hasAxis)) {
+  if (!cylinder && spine && (hasSpine || s.hasAxis)) {
     const px = s.hasPartSpace ? (x + 0.5 - s.partAtX) / s.partScale - 0.5 : x;
     const py = s.hasPartSpace ? (y + 0.5 - s.partAtY) / s.partScale - 0.5 : y;
     const perp = hasSpine
@@ -518,15 +542,8 @@ const setShapeNormal = (
     setNormal(out, s.bladePerpX * lean, s.bladePerpY * lean, 0.65);
     return Math.exp(-((perp / s.ridgeW) ** 2)) * spine.glint;
   }
-  if (s.form === 'facet' || (facet !== undefined && s.form !== 'bevel')) {
-    if (r <= (facet ?? FACET_CORE)) {
-      out.nx = 0;
-      out.ny = 0;
-      out.nz = 1;
-      return 0;
-    }
-    const angle = (Math.round((Math.atan2(gy, gx) * 4) / Math.PI) * Math.PI) / 4;
-    setNormal(out, Math.cos(angle), Math.sin(angle), 0.72);
+  if (faceted) {
+    setFacetNormal(out, s, r, gx, gy);
     return 0;
   }
   if (s.form === 'bevel' || bevel) {

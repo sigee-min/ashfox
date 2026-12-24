@@ -35,7 +35,6 @@ import {
   createPostPassMaterials,
   createQuadGeometry,
   createSolidTex,
-  isOpaqueMesh,
   makePostStats,
   passFlag,
   uniformsOf,
@@ -174,6 +173,9 @@ export function renderWaterDepthPass(
   }
 }
 
+/** What blends is not in the presented base, so it is drawn here; the rest, the sky too, is there. */
+const blends = (mesh: THREE.Mesh): boolean => [mesh.material].flat().some((m) => m.transparent);
+
 export function renderContinuationPass(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
@@ -183,7 +185,6 @@ export function renderContinuationPass(
   waterSet: ReadonlySet<THREE.Object3D>,
   savedObjs: THREE.Object3D[],
   savedMasks: number[],
-  skipWater = false,
 ): void {
   const [prevBg, prevAuto, prevShadowAuto, prevShadowNeeds, prevCamMask] = [
     scene.background,
@@ -202,11 +203,7 @@ export function renderContinuationPass(
       obj instanceof THREE.Points;
     const keep =
       (obj.layers.mask & prevCamMask) !== 0 &&
-      (!isDrawable ||
-        (uiOnly
-          ? nextInUi
-          : (!skipWater && waterSet.has(obj)) ||
-            (!waterSet.has(obj) && (!(obj instanceof THREE.Mesh) || !isOpaqueMesh(obj)))));
+      (!isDrawable || (uiOnly ? nextInUi : !waterSet.has(obj) && blends(obj as THREE.Mesh)));
     const prev = obj.layers.mask;
     const next = keep ? prev | CONTINUATION_LAYER_BIT : prev & ~CONTINUATION_LAYER_BIT;
     if (next !== prev) {

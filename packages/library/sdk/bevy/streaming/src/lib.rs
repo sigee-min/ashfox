@@ -12,6 +12,7 @@
 
 pub mod collision;
 pub mod grid;
+pub mod regional;
 pub mod terrain;
 
 #[cfg(feature = "render")]

@@ -425,9 +425,11 @@ export interface WorldWaterOverrideSpec {
   readonly foamStrength?: number;
   readonly foamBandWidthM?: number;
   readonly foamPersistenceS?: number;
-  readonly waveScale?: number;
-  readonly choppiness?: number;
-  readonly flowSpeedScale?: number;
+  readonly waveLengthM?: number;
+  readonly waveAmplitudeM?: number;
+  readonly waveSteepness?: number;
+  readonly rippleSlope?: number;
+  readonly flowSpeedMps?: number;
   readonly ggxRoughness?: number;
   readonly minSurfaceAlpha?: number;
   readonly span: SourceSpan;

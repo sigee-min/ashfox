@@ -49,6 +49,11 @@ export interface GroundCell extends WalkCell {
   readonly material?: number;
 }
 
+/** A cell whose ground a building sets: a `bearing` one carries it, the others are cut back. */
+export interface ContactCell extends WalkCell {
+  readonly bearing: boolean;
+}
+
 export interface PlacedDoor {
   /** `${structure id}/${port id}`. */
   readonly id: string;
@@ -72,7 +77,7 @@ export interface PlacedStructure {
   readonly origin: WalkCell;
   readonly rotation: QuarterTurn;
   readonly footprint: Bounds2;
-  /** The level yard at `origin.y` around the footprint. */
+  /** The place reserved for it: the footprint and what belongs to it. */
   readonly lot: Bounds2;
   /** Absent afloat. */
   readonly frontPathId?: string;
@@ -80,8 +85,8 @@ export interface PlacedStructure {
   readonly bottomTick: number;
   /** Upper face of its highest block. */
   readonly topTick: number;
-  /** Null with `connect = none`. */
-  readonly door: PlacedDoor | null;
+  /** One per entrance; none with `connect = none`. */
+  readonly doors: readonly PlacedDoor[];
 }
 
 export interface PlacedObject {
@@ -170,6 +175,7 @@ export interface ZonePlan {
   readonly id: string;
   readonly bounds: Bounds2;
   readonly ground: readonly GroundCell[];
+  readonly contacts: readonly ContactCell[];
   readonly structures: readonly PlacedStructure[];
   readonly objects: readonly PlacedObject[];
 }
@@ -191,6 +197,7 @@ export interface RegionalStats {
 /** What one region tile holds or is reached by. */
 export interface TileContent {
   readonly ground: GroundCell[];
+  readonly contacts: ContactCell[];
   readonly structures: PlacedStructure[];
   readonly objects: PlacedObject[];
   readonly flights: FlightGroup[];
@@ -238,7 +245,7 @@ export type RegionalResult =
 export interface RegionalTile {
   readonly tile: SignedTile;
   readonly terrain: RegionTile;
-  /** Terrain heights with the ground and the level lots of the plan. */
+  /** Terrain heights with the ground and the building contacts of the plan. */
   readonly heights: Int32Array;
   readonly columns: TileColumns;
   readonly decorations: readonly DecorationGroup[];

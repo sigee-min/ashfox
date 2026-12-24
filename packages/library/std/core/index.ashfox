@@ -6,6 +6,7 @@ module index {
   import "std/core/camera/presets" as camera;
   import "std/core/water/presets" as water;
   import "std/core/ambience/presets" as ambience;
+  import "std/vfx/textures" as vfx_textures;
 
   import "std/world/flora/plants" as flora;
   import "std/world/tree/species" as trees;

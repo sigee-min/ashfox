@@ -219,6 +219,24 @@ export interface RegionalSoundRule {
   readonly space?: 'inside' | 'outside';
 }
 
+/** Whether a sound plays for a listener: each condition that its rule writes holds. */
+export const regionalSoundHolds = (
+  { nearWaterMeters, aboveMeters, belowMeters, stages, space }: RegionalSoundRule,
+  heard: {
+    /** Metres to the nearest water surface that is shown. */
+    readonly waterMeters: number;
+    readonly metersAboveSea: number;
+    readonly stage: string;
+    /** Under a roof or under ground. */
+    readonly inside: boolean;
+  },
+): boolean =>
+  (nearWaterMeters === undefined || heard.waterMeters <= nearWaterMeters) &&
+  (aboveMeters === undefined || heard.metersAboveSea >= aboveMeters) &&
+  (belowMeters === undefined || heard.metersAboveSea < belowMeters) &&
+  (stages === undefined || stages.includes(heard.stage)) &&
+  (space === undefined || (space === 'inside') === heard.inside);
+
 /** The scene file of a generation: what holds for the whole world. */
 export interface RegionalScene {
   readonly id: string;
