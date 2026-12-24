@@ -20,7 +20,6 @@ structure harbor_warehouse {
   import "std/asset/furniture/shelving" as f_shelving;
   import "std/asset/furniture/writing_desk" as f_desk;
   import "std/structure/room/programs" as rooms;
-  import "../../module/quay/quay.ashfox" as quay;
   seed = 1411; density = 2; traits { tags = [warehouse, coastal]; }
   style = styles.RusticInterior;
   size = (13b, 24b, 12b);
@@ -45,8 +44,6 @@ structure harbor_warehouse {
     step = shapes.block_stone_brick_stairs(facing = north, half = bottom);
     stair_wood = shapes.block_spruce_stairs;
   }
-  place quay.QuayBeacon { at = (1b, 0b, 10b); rotate = 0; }
-  place quay.QuayBeacon { at = (11b, 0b, 10b); rotate = 0; }
   floor ground {
     at = 0b; height = 4b;
     room cargo {

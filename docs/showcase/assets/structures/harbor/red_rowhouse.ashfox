@@ -14,7 +14,6 @@ structure red_rowhouse {
   import "std/asset/furniture/spruce_dining_table" as f_table;
   import "std/asset/furniture/wardrobe" as f_wardrobe;
   import "std/structure/room/programs" as rooms;
-  import "../../module/quay/quay.ashfox" as quay;
   seed = 1403; density = 2; traits { tags = [row_house, coastal]; }
   style = styles.RusticInterior;
   size = (9b, 22b, 10b);
@@ -38,8 +37,6 @@ structure red_rowhouse {
     stair_wood = shapes.block_spruce_stairs;
     flue = solids.block_cobblestone;
   }
-  place quay.QuayBeacon { at = (2b, 0b, 8b); rotate = 0; }
-  place quay.QuayBeacon { at = (6b, 0b, 8b); rotate = 0; }
   floor ground {
     at = 0b; height = 4b;
     room home {

@@ -23,7 +23,6 @@ structure port_watchhall {
   import "std/asset/furniture/writing_desk" as f_desk;
   import "std/asset/furniture/woodpile" as f_woodpile;
   import "std/structure/room/programs" as rooms;
-  import "../../module/quay/quay.ashfox" as quay;
   seed = 1412; density = 2; traits { tags = [hall, coastal]; }
   style = styles.NordicInterior;
   size = (13b, 26b, 13b);
@@ -49,8 +48,6 @@ structure port_watchhall {
     stair_wood = shapes.block_spruce_stairs;
     flue = solids.block_bricks;
   }
-  place quay.QuayBeacon { at = (1b, 0b, 11b); rotate = 0; }
-  place quay.QuayBeacon { at = (11b, 0b, 11b); rotate = 0; }
   floor ground {
     at = 0b; height = 5b;
     room hall {

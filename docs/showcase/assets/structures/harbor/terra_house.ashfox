@@ -18,7 +18,6 @@ structure terra_house {
   import "std/asset/furniture/wardrobe" as f_wardrobe;
   import "std/asset/furniture/washstand" as f_washstand;
   import "std/structure/room/programs" as rooms;
-  import "../../module/quay/quay.ashfox" as quay;
   seed = 1405; density = 2; traits { tags = [dwelling, coastal]; }
   style = styles.RusticInterior;
   size = (9b, 18b, 10b);
@@ -42,8 +41,6 @@ structure terra_house {
     lamp_hang = lighting.block_lantern(hanging = true);
     step = shapes.block_cobblestone_stairs(facing = north, half = bottom);
   }
-  place quay.QuayBeacon { at = (2b, 0b, 8b); rotate = 0; }
-  place quay.QuayBeacon { at = (6b, 0b, 8b); rotate = 0; }
   floor ground {
     at = 0b; height = 4b;
     room home {

@@ -16,7 +16,6 @@ structure harbor_lighthouse {
   import "std/asset/furniture/pendant" as f_pendant;
   import "std/asset/furniture/side_table" as f_side_table;
   import "std/asset/furniture/spruce_crate" as f_crate;
-  import "../../module/quay/quay.ashfox" as quay;
   seed = 1409; density = 2; traits { tags = [watchtower, coastal]; }
   style = styles.NordicInterior;
   size = (9b, 26b, 9b);
@@ -39,8 +38,6 @@ structure harbor_lighthouse {
     post = trees.block_spruce_log(axis = y);
     lamp = lighting.block_lantern(hanging = false);
   }
-  place quay.QuayBeacon { at = (2b, 0b, 7b); rotate = 0; }
-  place quay.QuayBeacon { at = (6b, 0b, 7b); rotate = 0; }
   floor ground {
     at = 0b; height = 5b;
     room base_room {

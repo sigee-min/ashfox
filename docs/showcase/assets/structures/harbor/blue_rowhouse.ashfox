@@ -17,7 +17,6 @@ structure blue_rowhouse {
   import "std/asset/furniture/tap_stool" as f_stool;
   import "std/asset/furniture/tool_rack" as f_tool_rack;
   import "std/structure/room/programs" as rooms;
-  import "../../module/quay/quay.ashfox" as quay;
   seed = 1404; density = 2; traits { tags = [row_house, coastal]; }
   style = styles.NordicInterior;
   size = (9b, 22b, 10b);
@@ -41,8 +40,6 @@ structure blue_rowhouse {
     lamp_hang = lighting.block_lantern(hanging = true);
     step = shapes.block_cobblestone_stairs(facing = north, half = bottom);
   }
-  place quay.QuayBeacon { at = (2b, 0b, 8b); rotate = 0; }
-  place quay.QuayBeacon { at = (6b, 0b, 8b); rotate = 0; }
   floor ground {
     at = 0b; height = 4b;
     room home {
