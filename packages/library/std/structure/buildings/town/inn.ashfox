@@ -1,10 +1,9 @@
 ashfox 1
 // Town inn: taproom, bar and hearth below; bunk rooms above.
-structure inn {
+module inn {
   import "std/structure/block/shapes" as shapes;
   import "std/structure/block/solids" as solids;
   import "std/structure/block/trees" as trees;
-  import "std/structure/surface/materials" as styles;
   import "std/asset/furniture/barrel_rack" as f_barrel_rack;
   import "std/asset/furniture/brass_tankard" as f_brass_tankard;
   import "std/asset/furniture/bunk_bed" as f_bunk_bed;
@@ -21,10 +20,6 @@ structure inn {
   import "std/asset/furniture/washstand" as f_washstand;
   import "std/structure/block/lighting" as lighting;
   import "std/structure/room/programs" as rooms;
-  seed = 2204; density = 2; traits { tags = [inn, town]; }
-  style = styles.RusticInterior;
-  size = (13b, 24b, 12b);
-  outputs = [java_structure, glb];
   palette {
     stair_wood = shapes.block_spruce_stairs;
     flue = solids.block_bricks;
@@ -42,77 +37,81 @@ structure inn {
     lamp = lighting.block_lantern(hanging = false);
     step = shapes.block_cobblestone_stairs(facing = north, half = bottom);
   }
-  floor ground {
-    at = 0b; height = 5b;
-    room taproom {
-      from = (2b, 2b); size = (9b, 7b); kind = inn;
-      plinth = base; wall = wall; floor = boards; ceiling = boards; frame = post;
-      program = rooms.Tavern;
-      interior {
-        dna { arch = rustic; mood = warm_hearth; }
-        architecture { baseboard = trim; }
-        place hearth { asset = f_fireplace; at = (9, 1, 6); facing = west; against = wall; }
-        place bar { asset = f_counter; at = (3, 1, 5); facing = east; }
-        scatter tankard { query = { all = [tankard]; }; on = bar; count = 1; }
-        scatter jug { query = { all = [jug]; }; on = bar; count = 1; }
-        place cask { asset = f_barrel_rack; at = (3, 1, 7); facing = north; against = wall; }
-        place table { asset = f_spruce_dining_table; at = (7, 1, 5); facing = north; }
-        place guest { asset = f_oak_chair; at = (7, 1, 6); facing = north; }
-        scatter loaf { query = { all = [bread]; }; on = table; count = 1; }
-        scatter table_candle { query = { all = [candle]; }; on = table; count = 1; }
-        place wall_lamp { asset = f_oak_sconce; at = (5, 3, 7); facing = north; }
-        place light { asset = f_pendant; }
-        lighting { contact_ao_strength = 0.42; }
+
+  // 13 x 24 x 12 blocks, street door on the south wall.
+  export prefab Inn {
+    floor ground {
+      at = 0b; height = 5b;
+      room taproom {
+        from = (2b, 2b); size = (9b, 7b); kind = inn;
+        plinth = base; wall = wall; floor = boards; ceiling = boards; frame = post;
+        program = rooms.Tavern;
+        interior {
+          dna { arch = rustic; mood = warm_hearth; }
+          architecture { baseboard = trim; }
+          place hearth { asset = f_fireplace; at = (9, 1, 6); facing = west; against = wall; }
+          place bar { asset = f_counter; at = (3, 1, 5); facing = east; }
+          scatter tankard { query = { all = [tankard]; }; on = bar; count = 1; }
+          scatter jug { query = { all = [jug]; }; on = bar; count = 1; }
+          place cask { asset = f_barrel_rack; at = (3, 1, 7); facing = north; against = wall; }
+          place table { asset = f_spruce_dining_table; at = (7, 1, 5); facing = north; }
+          place guest { asset = f_oak_chair; at = (7, 1, 6); facing = north; }
+          scatter loaf { query = { all = [bread]; }; on = table; count = 1; }
+          scatter table_candle { query = { all = [candle]; }; on = table; count = 1; }
+          place wall_lamp { asset = f_oak_sconce; at = (5, 3, 7); facing = north; }
+          place light { asset = f_pendant; }
+          lighting { contact_ao_strength = 0.42; }
+        }
+      }
+      facade taproom.south {
+        door {
+          at = center; size = (1b, 2b); block = door; hinge = right; frame = post; lintel = beam;
+          porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
+        }
+        window { at = 0b; size = (2b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
+        window { at = 5b; size = (2b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
+      }
+      facade taproom_win {
+        on = [taproom.north, taproom.west];
+        window { at = center; size = (3b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
       }
     }
-    facade taproom.south {
-      door {
-        at = center; size = (1b, 2b); block = door; hinge = right; frame = post; lintel = beam;
-        porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
+    floor upper {
+      at = 5b; height = 4b;
+      room bunks {
+        from = (2b, 2b); size = (9b, 7b); kind = bedroom;
+        wall = wall; floor = boards; ceiling = boards; frame = post;
+        program = rooms.Bedroom;
+        interior {
+          dna { arch = rustic; mood = warm_hearth; }
+          architecture { ceiling = open_truss; baseboard = trim; }
+          place bunk_a { asset = f_bunk_bed; at = (3, 6, 6); facing = north; against = wall; }
+          place bunk_b { asset = f_bunk_bed; at = (9, 6, 6); facing = north; against = wall; }
+          place press { asset = f_wardrobe; at = (5, 6, 7); facing = north; against = wall; }
+          place wash { asset = f_washstand; at = (9, 6, 3); facing = south; }
+          place light { asset = f_pendant; }
+          place night_lamp { asset = f_oak_sconce; at = (7, 8, 7); facing = north; }
+          lighting { contact_ao_strength = 0.42; }
+        }
       }
-      window { at = 0b; size = (2b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
-      window { at = 5b; size = (2b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
-    }
-    facade taproom_win {
-      on = [taproom.north, taproom.west];
-      window { at = center; size = (3b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
-    }
-  }
-  floor upper {
-    at = 5b; height = 4b;
-    room bunks {
-      from = (2b, 2b); size = (9b, 7b); kind = bedroom;
-      wall = wall; floor = boards; ceiling = boards; frame = post;
-      program = rooms.Bedroom;
-      interior {
-        dna { arch = rustic; mood = warm_hearth; }
-        architecture { ceiling = open_truss; baseboard = trim; }
-        place bunk_a { asset = f_bunk_bed; at = (3, 6, 6); facing = north; against = wall; }
-        place bunk_b { asset = f_bunk_bed; at = (9, 6, 6); facing = north; against = wall; }
-        place press { asset = f_wardrobe; at = (5, 6, 7); facing = north; against = wall; }
-        place wash { asset = f_washstand; at = (9, 6, 3); facing = south; }
-        place light { asset = f_pendant; }
-        place night_lamp { asset = f_oak_sconce; at = (7, 8, 7); facing = north; }
-        lighting { contact_ao_strength = 0.42; }
+      facade bunks.south {
+        window { at = 0b; size = (2b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
+        window { at = 5b; size = (2b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
+      }
+      facade bunks_win {
+        on = [bunks.east, bunks.north, bunks.west];
+        window { at = center; size = (1b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
       }
     }
-    facade bunks.south {
-      window { at = 0b; size = (2b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
-      window { at = 5b; size = (2b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
+    staircase {
+      in_room = taproom; style = u_turn; at = (6b, 3b); facing = east; y_from = 0b; y_to = 5b; width = 1b; stair = stair_wood; landing = boards; headroom = 3b;
     }
-    facade bunks_win {
-      on = [bunks.east, bunks.north, bunks.west];
-      window { at = center; size = (1b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
+    roof {
+      on = bunks; style = hip; axis = x; pitch = standard; overhang = 1b;
+      stair = tile; trim = trim; ridge = ridge; gable = wall; under_eave = true;
+      chimney { room = taproom; corner = nw; offset = (7b, 3b); width = 1b; rise = 1b; block = flue; cap = true; }
+      chimney { room = taproom; corner = nw; offset = (7b, 4b); width = 1b; rise = 1b; block = flue; cap = true; }
     }
+    anchor entrance : std.entry { room = taproom; wall = south; normal = south; pool = "ashfox:streets"; target = "road_join"; }
   }
-  staircase {
-    in_room = taproom; style = u_turn; at = (6b, 3b); facing = east; y_from = 0b; y_to = 5b; width = 1b; stair = stair_wood; landing = boards; headroom = 3b;
-  }
-  roof {
-    on = bunks; style = hip; axis = x; pitch = standard; overhang = 1b;
-    stair = tile; trim = trim; ridge = ridge; gable = wall; under_eave = true;
-    chimney { room = taproom; corner = nw; offset = (7b, 3b); width = 1b; rise = 1b; block = flue; cap = true; }
-    chimney { room = taproom; corner = nw; offset = (7b, 4b); width = 1b; rise = 1b; block = flue; cap = true; }
-  }
-  anchor entrance : std.entry { room = taproom; wall = south; normal = south; pool = "ashfox:streets"; target = "road_join"; }
 }
