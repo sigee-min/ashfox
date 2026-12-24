@@ -76,7 +76,8 @@ const run = async (root: string): Promise<void> => {
   assert.equal(stats.generation, built.generation);
   const { min, max } = stats.extent;
   assert.deepEqual([min[0], min[2], max[0], max[2]], [-128, -64, 128, 64]);
-  assert.ok(stats.levels[0]!.tiles === 8 && stats.levels[0]!.triangles > 0);
+  // Eight tiles inside the bounds and the bare ring around them.
+  assert.ok(stats.levels[0]!.tiles === 32 && stats.levels[0]!.triangles > 0);
   assert.ok(stats.sectionBytes.mesh! > 0 && stats.arrays.terrain!.layers > 0);
 
   // Named views carry the authored lens; a capture override changes them and not the world.
