@@ -47,6 +47,13 @@ const FILES = {
   'assets/worlds/coves.ashfox': WORLD,
 };
 
+// The refusal rows build their world six times and read no pixel: the ground beyond the bounds is
+// left out.
+const UNSEEN = WORLD.replace('projection_scale = 76', 'projection_scale = 1').replace(
+  ' size = (96, 64); camera {',
+  ' camera {',
+);
+
 /** The corners of the world, on the screen of a capture camera. */
 const framed = (
   { min, max }: { readonly min: readonly number[]; readonly max: readonly number[] },
@@ -125,7 +132,7 @@ const run = async (root: string): Promise<void> => {
     'assets/worlds/kit.ashfox': `${KIT.slice(0, -1)} ${names
       .map((n) => `export prop p${n} = "./p${n}.ashfox";`)
       .join(' ')} }`,
-    'assets/worlds/coves.ashfox': `${WORLD.slice(0, -1)} zone camp { on = ground; scale = small;
+    'assets/worlds/coves.ashfox': `${UNSEEN.slice(0, -1)} zone camp { on = ground; scale = small;
       density = 0.4; size = (24b, 24b); at = (16b, 16b); frame = terrain; }
       ${names.map((n) => `populate p${n} { in = camp; use = k.p${n}; count = 1; }`).join(' ')} }`,
   };
@@ -143,16 +150,20 @@ const run = async (root: string): Promise<void> => {
       .filter((name) => name.endsWith('current.json'))
       .sort()
       .map((name) => `${name} ${fs.readFileSync(path.join(under, name), 'utf8')}`);
-  for (const target of ['.ashfoxworkspace', 'assets/worlds/coves.ashfox']) {
-    const [built, fresh] = ['built', 'fresh'].map((name) => path.join(root, name, target));
+  // Each target has its own directories, so that both run at once.
+  const refuses = async (target: string, at: number): Promise<void> => {
+    const [built, fresh] = ['built', 'fresh'].map((name) =>
+      path.join(root, `${name}-${at}`, target),
+    );
     const [held, empty] = [built!, fresh!].map((file) => file.slice(0, -target.length));
-    writeFiles(held!, FILES);
+    const open = { ...FILES, 'assets/worlds/coves.ashfox': UNSEEN };
+    writeFiles(held!, open);
     const made = await build(built!);
     assert.equal(made.status, 0, JSON.stringify(made));
     const before = pointers(held!);
     assert.ok(before.length > 0, target);
     writeFiles(held!, crowded);
-    writeFiles(empty!, { ...FILES, ...crowded });
+    writeFiles(empty!, { ...open, ...crowded });
     for (const file of [built!, fresh!]) {
       const refused = await build(file);
       assert.equal(refused.status, 3, JSON.stringify(refused));
@@ -162,7 +173,8 @@ const run = async (root: string): Promise<void> => {
     assert.deepEqual(pointers(held!), before);
     assert.deepEqual(pointers(empty!), []);
     for (const directory of [held!, empty!]) fs.rmSync(directory, { recursive: true });
-  }
+  };
+  await Promise.all(['.ashfoxworkspace', 'assets/worlds/coves.ashfox'].map(refuses));
 };
 
 withTempDir('ashfox-worldshot-', run).catch((error) => {

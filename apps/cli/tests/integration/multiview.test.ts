@@ -7,6 +7,12 @@ import path from 'node:path';
 import { KIT, WORLD } from './support/multiviewworld';
 
 const CLI = path.resolve(__dirname, '../../dist/ashfox.cjs');
+// Nothing here reads a pixel of the worlds its commands build: the ground beyond the bounds is left
+// out.
+const UNSEEN = WORLD.replace('projection_scale = 76', 'projection_scale = 1').replace(
+  /(camera = perspective;[^\n]*?) size = \(96, 64\);/g,
+  '$1',
+);
 
 const parseLastErrorJson = (text: string) => {
   const line = text
@@ -176,23 +182,13 @@ const checkSigint = async (
 };
 
 const checkDestinationCollisions = async (world: string, root: string): Promise<void> => {
-  const directory = path.join(root, 'existing-views');
-  fs.mkdirSync(directory);
-  const occupied = path.join(directory, 'second_map.png');
-  const args = [
-    'render',
-    world,
-    '--view',
-    'top_map',
-    '--view',
-    'second_map',
-    '--output',
-    directory,
-  ];
-  for (const kind of ['file', 'dangling link'] as const) {
+  const views = ['render', world, '--view', 'top_map', '--view', 'second_map', '--output'];
+  const refusedBy = async (kind: 'file' | 'dangling link'): Promise<string> => {
+    const directory = fs.mkdtempSync(path.join(root, 'existing-views-'));
+    const occupied = path.join(directory, 'second_map.png');
     if (kind === 'file') fs.writeFileSync(occupied, 'keep');
     else fs.symlinkSync('absent.png', occupied);
-    const reply = await commandOutput(args, {
+    const reply = await commandOutput([...views, directory], {
       env: { ...process.env, ASHFOX_RENDER_TRACE: '1' },
     });
     assert.equal(reply.status, 3, reply.stderr);
@@ -203,8 +199,10 @@ const checkDestinationCollisions = async (world: string, root: string): Promise<
     if (kind === 'file') assert.equal(fs.readFileSync(occupied, 'utf8'), 'keep');
     else assert.equal(fs.readlinkSync(occupied), 'absent.png');
     fs.unlinkSync(occupied);
-  }
-  const retry = await commandOutput(args);
+    return directory;
+  };
+  const [directory] = await Promise.all((['file', 'dangling link'] as const).map(refusedBy));
+  const retry = await commandOutput([...views, directory!]);
   assert.equal(retry.status, 0, retry.stderr);
   assert.deepEqual(fs.readdirSync(directory).sort(), ['second_map.png', 'top_map.png']);
 };
@@ -216,18 +214,22 @@ const runTests = async (): Promise<void> => {
     fs.writeFileSync(path.join(root, 'kit.ashfox'), KIT);
     fs.writeFileSync(
       world,
-      WORLD.replace(
+      UNSEEN.replace(
         'preview top_map {',
-        'preview second_map { camera = top; }\n  preview top_map {',
+        'preview second_map { camera = top; size = (96, 64); }\n  preview top_map {',
       ),
     );
     const fakeChrome = writeStallingChromeScript(root);
-    const warmupCancellation = await checkSigint(world, fakeChrome, 'warmup');
-    const captureCancellation = await checkSigint(world, fakeChrome, 'capture');
+    // The stages share no output, so they run beside each other.
+    const [warmupCancellation, captureCancellation] = await Promise.all(
+      (['warmup', 'capture'] as const).map((stage) => checkSigint(world, fakeChrome, stage)),
+    );
     assert.deepEqual(warmupCancellation, captureCancellation);
     if (process.argv.includes('--sigint-only')) return;
-    await checkChromeUnavailableAndPrecedence(world, root);
-    await checkDestinationCollisions(world, root);
+    await Promise.all([
+      checkChromeUnavailableAndPrecedence(world, root),
+      checkDestinationCollisions(world, root),
+    ]);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
