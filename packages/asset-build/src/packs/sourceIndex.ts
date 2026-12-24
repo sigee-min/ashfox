@@ -34,7 +34,7 @@ export const indexCatalogAssetFiles = (asset: CatalogAsset): IndexedCatalogAsset
     pngPath: findBySuffix(asset.files, '.png'),
     spriteMetaPath: findBySuffix(asset.files, '.sprite.json'),
     vfxSpecPath: findBySuffix(asset.files, '.vfx.json'),
-    worldMetaPath: findBySuffix(asset.files, '.world.json'),
+    worldMetaPath: findBySuffix(asset.files, '/current.json'),
     wavPaths,
   };
 };

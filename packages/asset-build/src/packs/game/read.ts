@@ -68,21 +68,6 @@ const validateSoundPackRefs = (
   }
 };
 
-/** Pack-only world sidecar directory containment check. */
-const validateWorldPackRefs = (
-  a: Readonly<Record<string, unknown>>,
-  reference: Reference,
-  paths: ReadonlyMap<string, number>,
-): void => {
-  reference(a.meta, '.world.json');
-  const root = String(a.meta).slice(0, String(a.meta).lastIndexOf('/') + 1);
-  for (const filePath of paths.keys()) {
-    if (filePath === a.meta) continue;
-    if (!filePath.startsWith(root)) fail('World sidecar outside the world directory');
-    reference(filePath, '');
-  }
-};
-
 /** Pack-only file reference checks per asset kind; all schema and semantic checks live in spec/gameManifest.ts. */
 const validateKindPackRefs = (
   a: Readonly<Record<string, unknown>>,
@@ -105,7 +90,7 @@ const validateKindPackRefs = (
     reference(a.model, '.glb');
     reference(a.vfxSpec, '.vfx.json');
   } else if (kind === 'world') {
-    validateWorldPackRefs(a, reference, paths);
+    reference(a.meta, '/current.json');
   } else {
     validateSoundPackRefs(a, reference, paths);
   }
