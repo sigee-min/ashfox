@@ -23,7 +23,8 @@ export const workspace = (check: 'inputs' | 'files') =>
       'a/kit.ashfox',
       `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
     export terrain land { base = 7m; relief = 2m; sea = 0m; top = ground.GrassTopSurface; }
-    export prop lamp = "./lamp.ashfox"; export prop tree = "std/asset/tree/orchard_tree"; }`,
+    export prop lamp = "./lamp.ashfox"; export prop tree = "std/asset/tree/orchard_tree";
+    export curve thin { distance = [0b]; cover = [0.3]; between = step; } }`,
     );
     const world = (seed: number) =>
       write(
@@ -31,7 +32,7 @@ export const workspace = (check: 'inputs' | 'files') =>
         `ashfox 1 world w { import "./kit.ashfox" as k; seed = ${seed}; block = 1m;
       eye_above = 32m; travel = (128m, 128m); projection_scale = 1;
       terrain ground { preset = k.land; size = (64m, 64m); }
-      zone core { on = ground; scale = small; density = 0.3; }
+      zone core { on = ground; scale = small; density = k.thin; }
       populate lamps { in = core; use = k.lamp; count = 3; }
       populate trees { in = core; use = k.tree; count = 3; }
       preview gate { at = (40m, 30m, 40m); target = (0m, 8m, 0m); } }`,

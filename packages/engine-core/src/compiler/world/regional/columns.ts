@@ -8,8 +8,8 @@
 import { worldBlockHash } from '../../../math/blockHash';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldDecoration } from '../../../project/world/intent';
-import type { RegionGround } from '../regions';
-import { contentOf, surfaceOf } from './lookup';
+import type { RegionGround, RegionTile } from '../regions';
+import { contentOf, surfaceOf, plazaSurfaceOf } from './lookup';
 import { measureObject } from './measure';
 import { blockSalt } from './populate';
 import { mixLayer } from './surfaceMix';
@@ -56,9 +56,10 @@ export const planGround = (
     return [role, indexOf(surface)] as const;
   });
   const walks = intent.zones.map((zone) => ({ surface: zone.walk_surface, span: zone.span }));
-  for (const { surface: ref, span } of [...intent.paths, ...intent.plazas, ...walks]) {
+  for (const { surface: ref, span } of [...intent.paths, ...walks]) {
     if (ref) indexOf(surfaceOf(packs, { path: ref.packPath, name: ref.name }, span));
   }
+  for (const plaza of intent.plazas) indexOf(plazaSurfaceOf(packs, plaza));
   const thresholds = block.preset.thresholds ?? {};
   return {
     surfaces: [...surfaces.values()],

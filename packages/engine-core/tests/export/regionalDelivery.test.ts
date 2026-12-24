@@ -300,7 +300,7 @@ const startViews = (
   assert.throws(() => startOf(bare), /No start view/);
   const square = bare.replace(
     '  path main',
-    '  plaza square { in = core; size = (12b, 12b); }\n  path main',
+    '  plaza square { in = core; size = (12b, 12b); style = k.yard; }\n  path main',
   );
   const { start, plan } = startOf(square);
   const cellAt = ([x, , z]: readonly number[]) =>

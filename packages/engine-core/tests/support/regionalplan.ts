@@ -43,6 +43,13 @@ put('a/walled.ashfox', kiln.replace('set {', walled));
 put('a/quay/quay.ashfox', showcase('module/quay/quay'));
 for (const name of ['gull', 'post', 'spare', 'aside', 'pier', 'tree', 'lowtree', 'arm', 'cat'])
   put(`a/${name}.ashfox`, `ashfox 1 model ${name} {}`);
+/** What a kit states for the density of its zones, its streets and its squares. */
+const STREETS = `
+  export curve inner { distance = [0b]; cover = [0.6]; between = step; } export curve outer { distance = [0b]; cover = [0.4]; between = step; }
+  export street lane { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 2b);
+    shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; shoulder = paving; junction = paving; crossing = paving; stair = paving; bridge = paving; threshold = paving;
+    steps { landing = (3b, 7b); jag = 2b; bank = paving; } end { square = yard; size = (7b, 7b); } }
+  export square yard { field = paving; }`;
 put(
   'a/kit.ashfox',
   `ashfox 1 module kit {
@@ -57,9 +64,12 @@ put(
     decoration { use = post; density = 1; } }
   export surface paving {
     layer cobble { block = solids.block_cobblestone; weight = 6; edge = 1; }
-    layer gravel { block = solids.block_gravel; weight = 1; edge = 6; } }
-  export structure unit = "./inn.ashfox"; export structure hall = "./kiln.ashfox";
-  export structure walled = "./walled.ashfox"; export structure attic = "./attic.ashfox"; export prop pier = "./pier.ashfox";
+    layer gravel { block = solids.block_gravel; weight = 1; edge = 6; } } ${STREETS}
+  export structure unit = "./inn.ashfox" { plinth = 0b; vines = []; }
+  export structure hall = "./kiln.ashfox" { plinth = 0b; vines = []; }
+  export structure walled = "./walled.ashfox" { plinth = 0b; vines = []; }
+  export structure attic = "./attic.ashfox" { plinth = 0b; vines = []; }
+  export prop pier = "./pier.ashfox";
   export prop post = "./post.ashfox"; export prop spare = "./spare.ashfox";
   export prop tree = "./tree.ashfox"; export prop lowtree = "./lowtree.ashfox";
   export prop arm = "./arm.ashfox";
@@ -77,7 +87,10 @@ const kilnGrid = compile('a/kiln.ashfox');
 const solveStructure = (path: string) => (path === 'a/kiln.ashfox' ? kilnGrid : compile(path));
 const read = (path: string) => files.get(path)?.source;
 const load = (path: string) => wi.readWorldPack(read(path)!, path, { read, solveStructure }).pack!;
-put('a/more.ashfox', 'ashfox 1 module more { export structure unit = "./kiln.ashfox"; }');
+put(
+  'a/more.ashfox',
+  'ashfox 1 module more { export structure unit = "./kiln.ashfox" { plinth = 0b; vines = []; } }',
+);
 const packs = [load('a/kit.ashfox'), load('a/more.ashfox')];
 const modules = packs.map((pack) => pack.module);
 const sizes: Record<string, number[]> = { spare: [3, 2, 3, -1], pier: [3, 3, 8, -2] };
@@ -105,8 +118,8 @@ const inputOf = (seed: number, blocks: string): regional.RegionalInput => {
   const source = `ashfox 1 world w {
   import "./kit.ashfox" as k; import "./more.ashfox" as m; seed = ${seed}; block = 1m;
   terrain ground { preset = k.coast; size = (192m, 192m); }
-  zone core { on = ground; scale = medium; density = 0.6; walk_width = 2; walk_surface = k.paving; }
-  path main { in = core; rank = local; surface = k.paving; }
+  zone core { on = ground; scale = medium; density = k.inner; loops = 0; walk_width = 2; walk_surface = k.paving; }
+  path main { in = core; rank = local; street = k.lane; surface = k.paving; }
   preview gate { at = (0m, 30m, 90m); target = (0m, 8m, 0m); } ${blocks} }`;
   put('a/world.ashfox', source);
   const { draft } = wi.parseWorldIntent(source, 'a/world.ashfox');
@@ -128,10 +141,10 @@ const TOWN = `place homes { in = core; use = [k.unit, k.hall]; count = 5; front 
   populate flags { along = main; use = k.post; count = 3; }
   populate piers { in = core; use = k.pier; count = 2; support = shore; }
   populate trees { in = core; use = k.tree; count = 9; }
-  zone w { on = ground; scale = small; density = 0.4; size = (56b, 56b); at = (-55b, 40b);
+  zone w { on = ground; scale = small; density = k.outer; size = (56b, 56b); at = (-55b, 40b);
     frame = terrain; }
-  plaza a { in = w; size = (5b, 5b); at = (-18b,-8b); frame = zone; links = [b]; surface=k.paving; }
-  plaza b { in = w; size = (5b, 5b); at = (18b, 8b); frame = zone; surface = k.paving; }
+  plaza a { in = w; size = (5b, 5b); at = (-18b,-8b); frame = zone; links = [b]; style = k.yard; }
+  plaza b { in = w; size = (5b, 5b); at = (18b, 8b); frame = zone; style = k.yard; }
   populate w_lowtrees { in = w; use = k.lowtree; density = 0.2; }`;
 
 /** Every tile of the domain, row by row. */

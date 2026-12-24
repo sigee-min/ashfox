@@ -7,7 +7,7 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldBlockIntent, WorldResolvedRef } from '../../../project/world/intent';
-import { contentOf } from './lookup';
+import { contentOf, plazaSurfaceOf } from './lookup';
 import type { LotPlan } from './lots';
 import { acrossOf, cellKey, mixLayer, type SurfaceMix } from './surfaceMix';
 import type { GroundCell, RegionalInput } from './types';
@@ -38,13 +38,16 @@ const mixOf = (input: RegionalInput, ref: WorldResolvedRef, span: SourceSpan): S
 
 const mixesOf = (
   input: RegionalInput,
-  blocks: readonly (Path | Plaza)[],
+  paths: readonly Path[],
+  plazas: readonly Plaza[],
 ): Map<string, SurfaceMix> =>
-  new Map(
-    blocks.flatMap(({ symbol, surface, span }) =>
-      surface ? [[symbol, mixOf(input, surface, span)] as const] : [],
-    ),
-  );
+  new Map([
+    ...paths.map(({ symbol, surface, span }) => [symbol, mixOf(input, surface, span)] as const),
+    ...plazas.map((plaza) => {
+      const { id, patchBlocks, layers } = plazaSurfaceOf(input.packs, plaza);
+      return [plaza.symbol, { id, patchBlocks, layers }] as const;
+    }),
+  ]);
 
 export const groundCells = (
   input: RegionalInput,
@@ -52,7 +55,7 @@ export const groundCells = (
   { paths, plazas }: { readonly paths: readonly Path[]; readonly plazas: readonly Plaza[] },
   lots: LotPlan,
 ): GroundCell[] => {
-  const mixes = withLinks(mixesOf(input, [...paths, ...plazas]), [...plazas, ...paths]);
+  const mixes = withLinks(mixesOf(input, paths, plazas), [...plazas, ...paths]);
   const across = acrossOf(lots.frontage.publicCells, lots.frontage.edges);
   const paved = (cell: GroundCell, route: string, share: number): GroundCell => {
     const mix = mixes.get(route);

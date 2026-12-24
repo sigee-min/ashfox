@@ -57,6 +57,13 @@ put(
   box { from = (0b, 0b, 0b); to = (0b, 17b, 0b); block = post; }
   ${MAST_LAMPS.map((y) => `set { at = (0b, ${y}b, 0b); block = lamp; }`).join(' ')} }`,
 );
+/** What a kit states for the density of its zones, its streets and its squares. */
+const STREETS = `
+  export curve inner { distance = [0b]; cover = [0.6]; between = step; }
+  export street lane { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 2b);
+    shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; shoulder = gravel; junction = gravel; crossing = gravel; stair = gravel; bridge = gravel; threshold = gravel;
+    steps { landing = (3b, 7b); jag = 2b; bank = gravel; } end { square = yard; size = (7b, 7b); } }
+  export square yard { field = gravel; }`;
 export const KIT = `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
   export terrain coast { base = 7m; relief = 10m; sea = 4m; top = ground.GrassTopSurface;
     landform bay { kind = basin; at = (90m, 0m); radius = 100m; delta = 16m; } }
@@ -64,12 +71,13 @@ export const KIT = `ashfox 1 module kit { import "std/world/surface/terrain" as 
   export design ink : surface_texture { size = 16px; seed = 7; ramp = [#602942, #d9855a];
     layers = [{ kernel = fbm; scale = 4; }]; roughness = { base = 0.9; }; }
   export design grit : surface { tiles = [grit]; texture = ink; flags = { natural = true; }; }
-  export structure hall = "./kiln.ashfox"; export prop post = "./post.ashfox"; }`;
+  export structure hall = "./kiln.ashfox" { plinth = 0b; vines = []; }
+  export prop post = "./post.ashfox"; ${STREETS} }`;
 export const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 1m;
   eye_above = 32m; travel = (192m, 192m); projection_scale = 107;
   terrain ground { preset = k.coast; size = (192m, 192m); }
-  zone core { on = ground; scale = medium; density = 0.6; walk_width = 2; walk_surface = k.gravel; }
-  path main { in = core; rank = local; }
+  zone core { on = ground; scale = medium; density = k.inner; loops = 0; walk_width = 2; walk_surface = k.gravel; }
+  path main { in = core; rank = local; street = k.lane; surface = k.gravel; }
   place homes { in = core; use = k.hall; count = 4; front = main; }
   populate lamps { along = main; use = k.post; spacing = 10b; }
   preview gate { at = (48m, 30m, 60m); target = (0m, 10m, 0m); } }`;

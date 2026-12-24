@@ -31,11 +31,11 @@ export const WORLD_PACK_KINDS: Readonly<Record<WorldPackKind, WorldPackKindRule>
       'export surface <name> { patch = 3b; layer <name> { block = alias.name; weight = 1; } }',
       'export design <name> : surface { ... }',
     ],
-    help: 'Ground of a terrain or paving of path.surface and plaza.surface: one material, or a mix.',
+    help: 'Ground of a terrain, or paving of a path, street or square: one material, or a mix.',
   },
   structure: {
     files: ['structure'],
-    forms: ['export structure <name> = "./house.ashfox";'],
+    forms: ['export structure <name> = "./house.ashfox" { plinth = 2b; vines = [east, west]; }'],
     help: 'Building for place.use. Its doors become the entrances.',
   },
   prop: {
@@ -60,7 +60,43 @@ export const WORLD_PACK_KINDS: Readonly<Record<WorldPackKind, WorldPackKindRule>
     forms: ['export audio <name> { rule <name> { preset = alias.name; near_water = 12m; } }'],
     help: 'Ambient sound for world audio: every rule whose facts all hold plays.',
   },
+  curve: {
+    forms: ['export curve <name> { distance = [0b, 40b]; cover = [1, 0.3]; between = linear; }'],
+    help: 'Share of street frontage that is built on by distance, for zone.density.',
+  },
+  street: {
+    forms: ['export street <name> { ... }'],
+    help: 'A class of streets for path.street: widths, section, steps, ends and edges.',
+  },
+  edge: {
+    forms: ['export edge <name> { ... }'],
+    help: 'What stands along a street: slots, spacing, clearance and props.',
+  },
+  square: {
+    forms: ['export square <name> { ... }'],
+    help: 'The frame of a square for plaza.style and for the ends and junctions of streets.',
+  },
 });
+
+/**
+ * The blocks inside the body of an export: `any` and `some` are named blocks, any number or at
+ * least one; `one` and `optional` are a single block without a name.
+ */
+export const WORLD_PACK_BODIES = deepFreeze({
+  terrain: { landform: 'any' },
+  surface: { layer: 'some', decoration: 'optional' },
+  audio: { rule: 'some' },
+  curve: {},
+  street: {
+    verge: 'optional',
+    sidewalk: 'optional',
+    steps: 'one',
+    end: 'one',
+    junction_square: 'optional',
+  },
+  edge: {},
+  square: { ring: 'any' },
+} as const);
 
 const metres = (min: number, max: number, help: string) =>
   ({ valueKind: 'number', units: ['metre'], min, max, required: true, help }) as const;
@@ -70,6 +106,25 @@ const groundRef = (
 ) => ({ valueKind: 'ref' as const, packRefs: ['surface' as const], ...rule, help });
 const fact = (min: number, max: number, help: string) =>
   ({ valueKind: 'number', units: ['metre'], min, max, help }) as const;
+const count = (min: number, max: number, help: string) =>
+  ({ valueKind: 'int', units: ['block'], min, max, required: true, help }) as const;
+const span = (min: number, max: number, help: string) =>
+  ({ valueKind: 'range', units: ['block'], min, max, required: true, help }) as const;
+const ratio = (min: number, max: number, help: string) =>
+  ({ valueKind: 'number', units: ['plain'], min, max, required: true, help }) as const;
+const choice = <const E extends readonly string[]>(enumValues: E, help: string) =>
+  ({ valueKind: 'enum', enumValues, required: true, help }) as const;
+const linked = <K extends WorldPackKind>(kind: K, help: string, required = true) =>
+  ({ valueKind: 'ref', packRefs: [kind], required, help }) as const;
+const paved = (help: string) => linked('surface', help);
+const squareSize = {
+  valueKind: 'size2',
+  units: ['block'],
+  min: 1,
+  max: 256,
+  required: true,
+  help: 'Width and depth of the square.',
+} as const;
 const AMBIENCE_STAGES = Object.keys(AMBIENT_STAGE_BITS).filter((stage) => stage !== 'all');
 const length = (valueKind: 'height' | 'dist', help: string) =>
   ({ valueKind, units: ['block', 'metre'], min: 0, max: 64, help }) as const;
@@ -186,6 +241,147 @@ export const WORLD_PACK_TABLE = deepFreeze({
       defaultText: 'true',
       help: 'Of a basin: false lets its water out, so no lake stands in it above sea level.',
     },
+  },
+  structure: {
+    plinth: count(0, 16, 'Deepest plinth under the floor; 0b stands on level ground only.'),
+    vines: {
+      valueKind: 'enumList',
+      enumValues: ['north', 'south', 'east', 'west'],
+      required: true,
+      help: 'Outer faces that may carry vines; [] for none.',
+    },
+  },
+  curve: {
+    distance: {
+      valueKind: 'numberList',
+      units: ['block'],
+      min: 0,
+      max: 65536,
+      required: true,
+      help: 'Distances along the streets from their centre, rising from the first.',
+    },
+    cover: {
+      valueKind: 'numberList',
+      units: ['plain'],
+      min: 0,
+      minExclusive: true,
+      max: 1,
+      required: true,
+      help: 'Share of the frontage built on at each distance, above 0 up to 1.',
+    },
+    between: choice(['linear', 'step'], 'How the cover runs from one distance to the next.'),
+  },
+  street: {
+    width: count(1, 64, 'Width of the travel way.'),
+    bend: count(1, 64, 'Shortest straight run between two turns.'),
+    grade: {
+      ...ratio(0, 2, 'Steepest climb, rise over run; 0.5 is half a block in each block.'),
+      minExclusive: true,
+    },
+    headroom: count(2, 32, 'Height kept free over the way.'),
+    setback: span(0, 64, 'Distance from the edge of the street to a facade.'),
+    shore_limit: count(0, 64, 'Nearest the street may come to water; never given up.'),
+    shore_wish: count(0, 256, 'Distance to water the street seeks; being off it costs length.'),
+    turn_cost: count(0, 256, 'Length of street that one turn counts as when routes are compared.'),
+    crossing_every: {
+      ...count(
+        1,
+        4096,
+        'Distance between crossings; crossings stand at junctions only without it.',
+      ),
+      required: false,
+    },
+    shoulder: paved('Surface of the cells beside the travel way.'),
+    junction: paved('Surface where streets meet.'),
+    crossing: paved('Surface of crossings.'),
+    stair: paved('Surface of stairs and half steps.'),
+    bridge: paved('Surface of bridge decks.'),
+    threshold: paved('Surface of the cell before a door.'),
+    edges: {
+      valueKind: 'refOrList',
+      packRefs: ['edge'],
+      help: 'What stands along the street.',
+    },
+    lot_edge: linked('edge', 'What closes the front of a lot, such as a hedge or a wall.', false),
+  },
+  verge: {
+    width: count(1, 16, 'Width of the planted strip on each side.'),
+    surface: paved('Surface of the strip.'),
+  },
+  sidewalk: {
+    width: count(1, 16, 'Width of the sidewalk on each side.'),
+    surface: paved('Surface of the sidewalk.'),
+    curb: linked('surface', 'Surface of the curb between sidewalk and travel way.', false),
+  },
+  steps: {
+    landing: span(1, 64, 'Length of a landing between steps.'),
+    jag: count(0, 16, 'How far the edge of a step runs forward and back across the way.'),
+    bank: paved('Surface of the bank or low wall beside a step.'),
+  },
+  end: { square: linked('square', 'Square in which the street ends.'), size: squareSize },
+  junction_square: {
+    square: linked('square', 'Square that a great junction becomes.'),
+    size: squareSize,
+    rank: choice(['access', 'local', 'central'], 'Lowest rank one of the streets must have.'),
+    arms: {
+      valueKind: 'int',
+      units: ['plain'],
+      min: 3,
+      max: 8,
+      required: true,
+      help: 'Fewest arms that make the junction a square.',
+    },
+  },
+  edge: {
+    at: {
+      valueKind: 'enumList',
+      enumValues: ['drop', 'stair', 'verge', 'stair_foot', 'wall_foot', 'lot'],
+      required: true,
+      help: 'Slots that take one: the drop side, stairs, the verge, the foot of stairs or walls, lots.',
+    },
+    side: choice(['both', 'alternate'], 'Both sides at once, or left and right in turn.'),
+    spacing: {
+      ...span(1, 256, 'Distance from one to the next; write this or density.'),
+      required: false,
+    },
+    density: { ...ratio(0, 1, 'Share of the slot cells that carry one.'), required: false },
+    group: {
+      valueKind: 'range',
+      units: ['plain'],
+      min: 1,
+      max: 64,
+      defaultText: '(1, 1)',
+      help: 'How many stand together.',
+    },
+    use: {
+      valueKind: 'refOrList',
+      packRefs: ['prop'],
+      files: ['model', 'structure'],
+      required: true,
+      help: 'Props to set, alternating in that order.',
+    },
+    attach: choice(['ground', 'wall', 'overhead'], 'What holds it.'),
+    clear: count(0, 16, 'Free distance to doors, windows and other things along the edge.'),
+    over_walk: {
+      valueKind: 'enum',
+      enumValues: ['true', 'false'],
+      defaultText: 'false',
+      help: 'true lets it reach over the way, above headroom.',
+    },
+  },
+  square: {
+    field: paved('Surface inside the rings.'),
+    center: {
+      valueKind: 'ref',
+      packRefs: ['prop'],
+      files: ['model', 'structure'],
+      help: 'One object in the middle.',
+    },
+    outside: { valueKind: 'refOrList', packRefs: ['edge'], help: 'What borders the square.' },
+  },
+  ring: {
+    width: count(1, 16, 'Width of the ring; rings are written from outside to inside.'),
+    surface: paved('Surface of the ring.'),
   },
   audio: {},
   rule: {

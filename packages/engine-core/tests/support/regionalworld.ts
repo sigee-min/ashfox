@@ -15,6 +15,13 @@ import { openRegionalWorld } from '../../src/export/targets/gltf/world/regional/
 import { runBrowserModule, THREE_TEST_PRELUDE } from './chromeHarness';
 import { fixtureCompilerHash, fixtureKey, sharedFixtureAsync } from './fixturecache';
 
+/** What a kit states for the density of its zones, its streets and its squares. */
+const STREETS = `
+  export curve inner { distance = [0b]; cover = [0.6]; between = step; }
+  export street lane { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 2b);
+    shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; shoulder = gravel; junction = gravel; crossing = gravel; stair = gravel; bridge = gravel; threshold = gravel;
+    steps { landing = (3b, 7b); jag = 2b; bank = gravel; } end { square = yard; size = (7b, 7b); } }
+  export square yard { field = gravel; }`;
 const STRUCTURES = join(__dirname, '../../../../docs/showcase/assets');
 const BASIS = join(__dirname, '../../../../node_modules/three/examples/jsm/libs/basis');
 
@@ -41,12 +48,12 @@ const source = (lanterns = ''): Parameters<typeof openRegionalWorld>[0] => {
       export terrain coast { base = 7m; relief = 10m; sea = 4m; top = ground.GrassTopSurface;
         landform bay { kind = basin; at = (90m, 0m); radius = 100m; delta = 16m; } }
       export surface gravel { layer a { block = ground.GrassTopSurface; weight = 1; } }
-      export structure hall = "./kiln.ashfox"; }`,
+      export structure hall = "./kiln.ashfox" { plinth = 0b; vines = []; } ${STREETS} }`,
     'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 1m;
       eye_above = 32m; travel = (192m, 192m); projection_scale = 16;
       terrain ground { preset = k.coast; size = (192m, 192m); }
-      zone core { on = ground; scale = medium; density = 0.6; walk_width = 2; walk_surface = k.gravel; }
-      path main { in = core; rank = local; }
+      zone core { on = ground; scale = medium; density = k.inner; loops = 0; walk_width = 2; walk_surface = k.gravel; }
+      path main { in = core; rank = local; street = k.lane; surface = k.gravel; }
       place homes { in = core; use = k.hall; count = 2; front = main; }
       preview gate { at = (48m, 30m, 60m); target = (0m, 10m, 0m); } }`,
   };

@@ -114,6 +114,12 @@ const toScaled = (
 };
 
 const asWritten: NumberConverter = (_, value) => toFloat(value);
+const asWhole: NumberConverter = (ctx, value, label) => {
+  if (value.numerator % value.denominator === 0n) return toFloat(value);
+  const msg = `Field ${label} is ${toFloat(value)}, but a whole integer is required.`;
+  const hint = `Use a whole number for ${label}, for example 8.`;
+  return failNull(ctx, 'world.invalid-int', msg, value.span, hint);
+};
 const toBlocks: NumberConverter = (ctx, value, label) => toScaled(ctx, value, label, false);
 const toTicks: NumberConverter = (ctx, value, label) => toScaled(ctx, value, label, true);
 
@@ -273,19 +279,19 @@ const readTuple = (
 };
 
 const READERS: Record<WorldFieldValueKind, Reader> = {
-  int: (ctx, value, spec, label) => {
-    if (value.kind !== 'number') return undefined;
-    if (value.numerator % value.denominator !== 0n) {
-      const msg = `Field ${label} is ${toFloat(value)}, but a whole integer is required.`;
-      ctx.fail(
-        'world.invalid-int',
-        msg,
-        value.span,
-        `Use a whole number for ${label}, for example 8.`,
-      );
-      return undefined;
-    }
-    return readNumber(ctx, value, spec, label);
+  int: numberReader(asWhole),
+  range: (ctx, value, spec, label) => {
+    const range = readTuple(ctx, value, spec, label, [asWhole, asWhole]);
+    if (!range || range[0]! <= range[1]!) return range;
+    const msg = `Field ${label} runs from ${range[0]} down to ${range[1]}.`;
+    ctx.fail('world.out-of-range', msg, value.span, 'Write the least first, then the most.');
+    return undefined;
+  },
+  numberList: (ctx, value, spec, label) => {
+    if (value.kind !== 'numbers') return undefined;
+    const convert = spec.units?.includes('block') ? asWhole : undefined;
+    const items = value.items.map((item) => readNumber(ctx, item, spec, label, convert));
+    return items.every((item) => item !== undefined) ? items : undefined;
   },
   number: numberReader(),
   length: numberReader(toMillimetres),
@@ -384,6 +390,8 @@ const resolveFields = (
 const PACK_READERS: Readonly<Record<WorldFieldValueKind, Reader>> = {
   ...READERS,
   ref: (_, value) => (value.kind === 'ref' ? value : undefined),
+  refOrList: (_, value) =>
+    value.kind === 'list' ? value.items : value.kind === 'ref' ? [value] : undefined,
   height: numberReader(),
   dist: numberReader(),
   coord2: (ctx, value, spec, label) => readTuple(ctx, value, spec, label, [asWritten, asWritten]),

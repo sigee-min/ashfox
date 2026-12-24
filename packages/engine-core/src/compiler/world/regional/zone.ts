@@ -168,7 +168,12 @@ export const planZone = (
   const frontageInput: FrontageInput = {
     seed: intent.seed,
     tileBlocks: terrain.tileBlocks,
-    zone: { id: zone.symbol, scale: zone.scale, density: zone.density },
+    // The curve's value at the centre; the street network will read it by distance.
+    zone: {
+      id: zone.symbol,
+      scale: zone.scale,
+      density: contentOf(packs, zone.density, 'curve', zone.span).cover[0]!,
+    },
     grid: keepOff(ground, earlier),
     paths,
     plazas,
