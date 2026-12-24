@@ -31,7 +31,7 @@ import { bindChunkWaterMeshes } from './worldWaterMount';
 import type { BindWorldPomOptions } from './worldPomTier';
 import { bindWorldRootPom } from './worldWaterPom';
 
-export interface RegionalDrawDeps {
+interface RegionalDrawDeps {
   /** The world root; tiles and archetypes hang below it. */
   readonly root: THREE.Group;
   readonly waterMeshes: Set<THREE.Mesh>;
