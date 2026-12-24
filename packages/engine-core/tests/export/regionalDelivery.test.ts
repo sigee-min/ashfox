@@ -9,6 +9,7 @@ import * as spec from '../../../library/sdk/spec/regionalIndex';
 import { ASUB_WIRE } from '../../../library/sdk/spec/worldWire';
 import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
+import { createRegionalInteriors } from '../../../library/sdk/three/core/regionalInteriors';
 import { openRegionalSource } from '../../../library/sdk/three/core/regionalSource';
 import { createRegionalStream } from '../../../library/sdk/three/core/regionalStream';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
@@ -311,6 +312,87 @@ const residency = async (
     assert.deepEqual(others, [], `a lost tile keeps room from the others: ${uploads}`);
   }
 };
+/** A hall with one chair in it, held against the budget of a real stream of the vector tiles. */
+const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) => {
+  const file = (role: string, bytes: number) => ({ role, path: role, bytes, sha256: '' });
+  const bounds = { min: [-1, 0, -1], max: [1, 2, 1] };
+  const room = budget.residentBytes * 0.75;
+  const chair = { archetype: 1, position: [1, 1, 0], rotation: 90 };
+  const hall = { id: 'hall', pivot: [2, 0], bounds, files: [file('interior.glb', room - 5)] };
+  const world = {
+    blockMeters: 1,
+    archetypes: [
+      { ...hall, interior: { props: [chair] } },
+      { id: 'chair', pivot: [1, 0], bounds, files: [file('exterior.glb', 5)] },
+    ],
+  } as unknown as spec.RegionalHeader;
+  const index = { header, tiles: new Map(tiles.map((tile) => [tile.key, tile])) };
+  const host = {
+    requestBytes: () => 1,
+    load: async (tile: spec.RegionalTileRecord) => tile,
+    residentBytes: () => 10,
+    mount: (tile: spec.RegionalTileRecord) => tile,
+    show: () => undefined,
+    release: () => undefined,
+  };
+  const run = async (lost?: number) => {
+    const stream = createRegionalStream(index as unknown as spec.RegionalIndex, host, budget);
+    const present = new Map<number, never>();
+    const errors = new Map<number, string>();
+    let spots: ReadonlyMap<number, readonly { elements: number[] }[]> = new Map();
+    const interiors = createRegionalInteriors(world, {
+      stream,
+      draw: { furnish: (next) => (spots = next), forget: () => undefined },
+      models: {
+        models: present,
+        errors,
+        loadInside: async (key) =>
+          void (key === lost ? errors.set(key, 'lost') : present.set(key, null as never)),
+        drop: (key) => present.delete(key),
+      },
+    });
+    const events: Parameters<typeof interiors.update>[2] = [];
+    const placements = [{ id: 'h', archetype: 0, ...ANCHOR }];
+    const ground = [{ tile: tiles[0] as unknown as spec.RegionalTileRecord, placements }];
+    const eye = (x: number) => ({ x, y: 0, z: 0 }) as Parameters<typeof interiors.update>[1];
+    const see = async (x: number) => {
+      interiors.update(ground, eye(x), events);
+      await interiors.loading();
+      return [...spots.keys()].sort();
+    };
+    return { stream, see, events, spot: () => spots.get(1)![0]!.elements };
+  };
+  const { stream, see, events, spot } = await run();
+  assert.deepEqual(await see(73.5), [], 'loads past 72 m');
+  assert.deepEqual(await see(73), [-1, 1]);
+  // Turned a quarter, a point a block toward +Z from the pivot of the chair stands toward +X.
+  const [m0, m1, m2, , , , , , m8, m9, m10, , m12, m13, m14] = spot();
+  const at = [m0! + m8! + m12!, m1! + m9! + m13!, m2! + m10! + m14!].map(Math.round);
+  assert.deepEqual(at, [2, 1, 0]);
+  assert.deepEqual(await see(89), [-1, 1], 'kept for 16 m more');
+  assert.deepEqual(await see(90), []);
+  await see(10);
+  for (let frame = 0; frame < 20; frame += 1) {
+    stream.step((tile) => tile.z);
+    await new Promise((done) => setImmediate(done));
+  }
+  assert.ok(stream.stats().ready > 0, 'a tile waits for an interior');
+  assert.deepEqual([await see(10), await see(10)], [[], []], 'tiles come first');
+  assert.deepEqual(
+    events.map((event) => event.type === 'failed' && event.reason),
+    ['interior of h: the memory budget has no room for it'],
+  );
+  const broken = await run(1);
+  assert.deepEqual(
+    [await broken.see(10), await broken.see(10)],
+    [
+      [-1, 1],
+      [-1, 1],
+    ],
+  );
+  assert.equal(broken.events.length, 1, 'a failed file is told once');
+};
+const ANCHOR = { x: 0, y: 0, z: 0, turn: 0 } as const;
 const lose = (start: string) => (o: spec.RegionalOutput) =>
   o.kind === 'index' && Buffer.from(o.bytes).toString().startsWith(start) ? [] : [o];
 const truncate = (o: spec.RegionalOutput) =>
@@ -436,6 +518,7 @@ const run = async (): Promise<void> => {
   }
   await residency(vectors.residency);
   await residency(vectors.residency, '0/0/0');
+  await furnishing(vectors.residency);
   const pack = load('a/kit.ashfox', KIT).pack!;
   // One module may hold records beside forwarded exports.
   assert.equal(createRecordScope(['a/kit.ashfox'], () => KIT).records.all('surface').length, 1);

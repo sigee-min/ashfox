@@ -1011,7 +1011,6 @@ const applySkyFrameUniforms = (f: SkyFrameState, rain: number, daylight: number)
 
 const updateStageHemiAndSun = (
   hemi: THREE.HemisphereLight,
-  sunColor: THREE.Color,
   skyZenith: THREE.Color,
   skyHaze: THREE.Color,
   skyBounceColor: THREE.Color,
@@ -1687,7 +1686,6 @@ export function createAshfoxWorldAtmosphere(
     lightBake.uAshfoxStageLightScale.value = sun.stageLightScale;
     updateStageHemiAndSun(
       hemi,
-      sunColor,
       skyU.uZenith.value,
       skyU.uHaze.value,
       skyBounceColor,

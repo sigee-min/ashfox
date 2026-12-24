@@ -22,6 +22,7 @@ import {
 } from './regionalDraw';
 import { createRegionalActors } from './regionalActors';
 import { regionalFixtures, type RegionalFixtures } from './regionalFixtures';
+import { createRegionalInteriors } from './regionalInteriors';
 import { createRegionalQueries } from './regionalQuery';
 import { createRegionalBricks } from './regionalBricks';
 import { createRegionalShore } from './regionalShore';
@@ -165,6 +166,7 @@ class RegionalWorld {
   private readonly queries: ReturnType<typeof createRegionalQueries>;
   private readonly bricks: ReturnType<typeof createRegionalBricks>;
   private readonly actors: ReturnType<typeof createRegionalActors>;
+  private readonly interiors: ReturnType<typeof createRegionalInteriors>;
   private readonly handle: AshfoxRegionalWorldHandle;
 
   private atmosphere: AshfoxWorldAtmosphere | undefined;
@@ -294,6 +296,11 @@ class RegionalWorld {
       RESIDENT_MB[quality] << 20,
       this.events,
     );
+    this.interiors = createRegionalInteriors(header, {
+      stream: this.stream,
+      models: this.models,
+      draw: this.draw,
+    });
     this.queries = createRegionalQueries(header, (tx, tz) => {
       const key = regionalTileKey(0, tx, tz);
       return tiles.has(key) ? this.stream.mountedOf(key) : null;
@@ -544,8 +551,26 @@ class RegionalWorld {
     this.lookFrom(target);
     this.stream.retarget(this.eye, REACH[this.quality]);
     await this.stream.settle(this.rank);
+    for (;;) {
+      this.furnish();
+      const loading = this.interiors.loading();
+      if (!loading || this.disposed) break;
+      await loading;
+    }
     this.afterSwap();
     return this.stats();
+  }
+
+  /** Follows the eye with the interiors, over the finest tiles that are shown. */
+  private furnish(): void {
+    const ground = this.stream
+      .shown()
+      .filter(({ level }) => level === 0)
+      .map((tile) => {
+        const data = this.stream.mountedOf(regionalTileKey(0, tile.x, tile.z))!;
+        return { tile, placements: data.placements };
+      });
+    this.interiors.update(ground, this.eyePoint, this.events);
   }
 
   private stats(): RegionalStreamStats {
@@ -655,6 +680,7 @@ class RegionalWorld {
     if (camera) this.lookFrom(camera);
     this.stream.retarget(this.eye, REACH[this.quality]);
     this.stream.step(this.rank, still);
+    this.furnish();
     this.afterSwap();
     if (dt > 0) {
       this.water.advanceTime(dt);
