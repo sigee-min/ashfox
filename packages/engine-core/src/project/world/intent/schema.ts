@@ -1,7 +1,7 @@
 /**
  * Owner: #3715 (single world intent field table, derived types, and cross-field rules).
  * Guarantees: adding a field requires one row in WORLD_FIELD_TABLE; block types, parsing,
- * defaults, validation, and the generated grammar card all derive from it.
+ * defaults, validation, and the language description all derive from it.
  */
 import { CAMERA_FOCUS_MODES } from '../../../../../library/sdk/spec/camera';
 import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../../../library/sdk/spec/look';
@@ -9,7 +9,6 @@ import { WORLD_TIME_STAGES } from '../../../../../library/sdk/spec/timeStages';
 import { deepFreeze } from '../../../immutable';
 import { WORLD_BACKGROUNDS, type RawDeclaredPreview } from '../../directory/previewDecl';
 import type { SourceSpan } from '../../source/contract';
-import { formatFieldLines, formatWorldPackCard } from './packSchema';
 import { hasValidExteriorPort } from './packs';
 import type {
   DiagSink,
@@ -503,37 +502,3 @@ export const WORLD_BLOCK_RULES: readonly WorldBlockRule[] = deepFreeze([
   flyerHasNoSupport,
   previewLooksSomewhere,
 ]);
-
-const WORLD_GRAMMAR_SAMPLE = [
-  'ashfox 1',
-  'world delta {',
-  '  import "./kit.ashfox" as kit;',
-  '  seed = 17;',
-  '  block = 1m;',
-  '  terrain ground { preset = kit.surface; size = (512m, 512m); }',
-  '  zone core { on = ground; scale = small; density = 0.35; walk_width = 2; walk_surface = kit.lane; }',
-  '  path spine { in = core; rank = local; }',
-  '  place homes { in = core; use = kit.unit; count = 8; front = spine; connect = nearest; }',
-  '  populate lights { along = spine; use = kit.light; spacing = 12b; }',
-  '  preview street { camera = perspective; at = (48m, 30m, 60m); target = (0m, 10m, 0m); }',
-  '  preview map { camera = top; size = (1024, 1024); }',
-  '}',
-].join('\n');
-
-/** The grammar card of worlds and packs, straight from the field tables and rules. */
-export const formatWorldGrammarCard = (): string => {
-  const lines = ['ashfox 1 world grammar'];
-  for (const kind of ['world', ...WORLD_BLOCK_KINDS] as const) {
-    lines.push('', `${kind} <name> { ... }`);
-    lines.push(...formatFieldLines(fieldsForBlock(kind), '  '));
-    if (kind === 'preview') {
-      lines.push('  camera { ... } (at most one; not with camera = top)');
-      lines.push(...formatFieldLines(WORLD_LENS_TABLE, '    '));
-    }
-    for (const rule of WORLD_BLOCK_RULES) {
-      if (rule.kind === kind) lines.push(`  Rule: ${rule.help}`);
-    }
-  }
-  lines.push('', 'Example:', WORLD_GRAMMAR_SAMPLE, '', ...formatWorldPackCard());
-  return lines.join('\n');
-};

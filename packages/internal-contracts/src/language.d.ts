@@ -15,7 +15,8 @@ export type DesignUnit =
   | 'cent'
   | 'ratio';
 
-export type RefTarget = 'import' | 'export';
+/** `local`: a block of the same source, named without an import. */
+export type RefTarget = 'import' | 'export' | 'local';
 // These names are also serialized in hook schema documents.
 export type HookLiteralType =
   | {

@@ -107,6 +107,19 @@ const PLACED_BAD: [string, string, string][] = [
   ['target = (0m, 10m, 0m);', '', 'declaration.contract'],
 ];
 const B = `ashfox 1\nworld w { import "./kit.ashfox" as k; import "./alt.ashfox" as a; seed = 1; block = 1m;\n look = k.look; audio = k.audio;\n terrain g { preset = k.surface; size = (128m, 128m); datum = 0m; at = (0m, 0m, 0m); frame = world; } terrain g2 { preset = k.surface; size = (128m, 128m); }\n zone z { on = g; scale = medium; density = 0.5; walk_width = 2; walk_surface = k.paving; size = (64m, 64m); at = (0b, 0b); frame = terrain; } zone z2 { on = g; scale = medium; density = 0.5; walk_width = 1; walk_surface = k.paving; }\n plaza q { in = z; size = (16b, 16b); at = (0b, 0b); frame = zone; tolerance = 6b; links = [p]; surface = k.paving; } plaza q2 { in = z; size = (16b, 16b); }\n path p { in = z; rank = local; from = q; to = q; links = [q]; surface = k.paving; } path p2 { in = z; rank = local; }\n preview v { camera = front; at = (48m, 30m, 60m); target = (0b, 10b, 0b); size = (640, 360); stage = noon; weather = rain; rain = 0.5; wetness = 0.5; look = golden_hour; quality = mobile; background = transparent; camera { fov = 60; ev_compensation = -1; } }\n place h { in = z; use = k.unit; count = 2; front = p; connect = nearest; support = land; }\n populate d { along = p; use = k.prop; spacing = 8b; support = land; } populate d2 { in = z; use = k.prop; density = 0.2; } populate d3 { in = z; use = k.flyer; count = 4; } }`;
+const S = `ashfox 1
+world delta {
+  import "./kit.ashfox" as kit;
+  seed = 17;
+  block = 1m;
+  terrain ground { preset = kit.surface; size = (512m, 512m); }
+  zone core { on = ground; scale = small; density = 0.35; walk_width = 2; walk_surface = kit.lane; }
+  path spine { in = core; rank = local; }
+  place homes { in = core; use = kit.unit; count = 8; front = spine; connect = nearest; }
+  populate lights { along = spine; use = kit.light; spacing = 12b; }
+  preview street { camera = perspective; at = (48m, 30m, 60m); target = (0m, 10m, 0m); }
+  preview map { camera = top; size = (1024, 1024); }
+}`;
 const LK = new Set('symbol on in front along from to'.split(' '));
 const DK = new Set('span fieldSpans name alias packPath id'.split(' '));
 const go = (src: string, ps: readonly wi.WorldPackModule[], path = 't.ashfox') => {
@@ -136,10 +149,8 @@ const BAD =
     .map((r) => r.split('~') as [string, string, string]);
 const G = 'medieval_harbor modern_city desert_outpost orbital_base forest unseen'.split(' ');
 const run = async (): Promise<void> => {
-  const card = wi.formatWorldGrammarCard();
-  const S = card.split('\nExample:\n')[1]!.split('\n\nashfox 1 world packs')[0]!;
-  assert.ok(!go(S, [pack('kit.ashfox', card.split('Example pack:\n')[1]!)]).diagnostics.length);
   const [P, A] = [pack('kit.ashfox', kit('s')), pack('alt.ashfox', kit('a'))];
+  assert.deepEqual(go(S, [P]).diagnostics, []);
   // The guide's own pack with a world that uses it; the guide gate compiles each block alone.
   const page = readFileSync(require.resolve('../../../../docs/language/worlds.md'), 'utf8');
   const shore = pack('shore.ashfox', /^ashfox 1\nmodule shore [^`]+/m.exec(page)![0]);
@@ -212,7 +223,7 @@ const run = async (): Promise<void> => {
         ? B.replace(new RegExp(`\\b${n} = k\\.`), `${n} = a.`)
         : B.replace(re, `$1${alt(sp, B.match(re)![2]!.trim())}$3`);
       const r = go(nx, [P, A]);
-      assert.ok(card.includes(n) && !r.diagnostics.length && JSON.stringify(r.intent) !== fj);
+      assert.ok(!r.diagnostics.length && JSON.stringify(r.intent) !== fj, n);
     }
   }
   assert.ok(go(S.replace('seed', 'sead'), [P]).diagnostics.some((d) => d.hint?.includes('seed')));

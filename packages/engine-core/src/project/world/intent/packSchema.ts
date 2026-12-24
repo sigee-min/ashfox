@@ -1,6 +1,6 @@
 /**
  * Owner: #3715 (what a world pack can export, and the field table of the terrain block).
- * Guarantees: the reader, its checks, and the grammar card all derive from these two tables.
+ * Guarantees: the reader, its checks, and the language description derive from these two tables.
  */
 import { AMBIENT_STAGE_BITS } from '../../../../../library/sdk/spec/ambient';
 import { deepFreeze } from '../../../immutable';
@@ -209,78 +209,3 @@ export const WORLD_PACK_TABLE = deepFreeze({
     },
   },
 } satisfies Readonly<Record<string, Readonly<Record<string, WorldFieldSpec>>>>);
-
-export const formatFieldLines = (
-  table: Readonly<Record<string, WorldFieldSpec>>,
-  indent: string,
-): string[] =>
-  Object.entries(table).map(([name, spec]) => {
-    const packRefs = (spec.packRefs ?? []).map((ref) => `pack:${ref}`);
-    const localRefs = (spec.localRefs ?? []).map((ref) => `local:${ref}`);
-    const refs = [...packRefs, ...localRefs].join('|');
-    const free = spec.valueKind === 'ref' ? 'alias.name' : spec.valueKind;
-    const type = spec.enumValues?.join('|') || refs || free;
-    const list = spec.valueKind === 'refOrList' ? ` or [${type}, ${type}, ...]` : '';
-    const written = spec.valueKind === 'enumList' ? `[${type}, ...]` : `${type}${list}`;
-    const units = spec.units?.length ? ` [${formatAllowedUnits(spec.units)}]` : '';
-    const requirement = spec.required
-      ? 'required'
-      : spec.defaultText
-        ? `default=${spec.defaultText}`
-        : 'optional';
-    const needs = spec.needs ? `, when written needs ${spec.needs.join(' and ')}` : '';
-    return `${indent}${name}: ${written}${units} (${requirement}${needs}) — ${spec.help}`;
-  });
-
-const WORLD_PACK_SAMPLE = [
-  'ashfox 1',
-  'module kit {',
-  '  import "std/world/surface/terrain" as ground;',
-  '  import "std/core/ambience/presets" as beds;',
-  '  export terrain surface {',
-  '    base = 8m; relief = 6m; sea = 4m;',
-  '    top = ground.GrassTopSurface; soil = ground.DirtSurface; soil_depth = 1.5m;',
-  '    rock = ground.AlpineRockSurface; rock_slope = 1;',
-  '    shore = ground.BeachSandSurface; shore_width = 4b; bed = ground.RiverbedPebbleSurface;',
-  '    landform cove { kind = basin; at = (0m, 0m); radius = 60m; delta = 8m; }',
-  '  }',
-  '  export surface lane {',
-  '    layer dirt { block = ground.DirtPathSurface; weight = 6; edge = 2; }',
-  '    layer grass { block = ground.GrassTopSurface; weight = 1; edge = 6; }',
-  '  }',
-  '  export structure unit = "./house.ashfox";',
-  '  export prop light = "./lamp.ashfox";',
-  '  export audio calm { rule shore { preset = beds.OceanSurf; near_water = 12m; } }',
-  '}',
-].join('\n');
-
-export const formatWorldPackCard = (): string[] => [
-  'ashfox 1 world packs',
-  'A pack is one module with one named export per definition.',
-  'Any kind can also forward another pack: export <kind> <name> = alias.name;',
-  'In a pack, alias.name is of an import and a bare name is of the same module: top = meadow;',
-  ...Object.entries(WORLD_PACK_KINDS).flatMap(([kind, rule]) => [
-    '',
-    `${kind} — ${rule.help}`,
-    ...rule.forms.map((form) => `  ${form}`),
-  ]),
-  '',
-  'export terrain <name> { ... }',
-  ...formatFieldLines(WORLD_PACK_TABLE.terrain, '  '),
-  '  landform <name> { ... } (any number)',
-  ...formatFieldLines(WORLD_PACK_TABLE.landform, '    '),
-  '',
-  'export surface <name> { ... }',
-  ...formatFieldLines(WORLD_PACK_TABLE.surface, '  '),
-  '  layer <name> { ... } (at least one)',
-  ...formatFieldLines(WORLD_PACK_TABLE.layer, '    '),
-  '  decoration { ... } (at most one)',
-  ...formatFieldLines(WORLD_PACK_TABLE.decoration, '    '),
-  '',
-  'export audio <name> { ... }',
-  '  rule <name> { ... } (at least one)',
-  ...formatFieldLines(WORLD_PACK_TABLE.rule, '    '),
-  '',
-  'Example pack:',
-  WORLD_PACK_SAMPLE,
-];

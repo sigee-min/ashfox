@@ -92,5 +92,5 @@ export const surface = modSchema(
     ),
     border: opt(T_TAG, 'Adjacent edge material.'),
   },
-  { kinds: ['module', 'world'] as const, name: 'Basalt' },
+  { name: 'Basalt' },
 ) satisfies RegisteredSchema;
