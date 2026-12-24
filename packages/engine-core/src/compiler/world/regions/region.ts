@@ -215,6 +215,10 @@ export const stampLine = (
     z0 < z1 ? 1 : -1,
     Math.floor(streamHalfWidth(flowM2) / stride),
   ];
+  // A segment whose box misses the buffer stamps nothing, so it is not walked.
+  const misses = (a: number, b: number): boolean =>
+    Math.max(a, b) < -hw || Math.min(a, b) >= buffer.size + hw;
+  if (misses(x0, x1) || misses(z0, z1)) return;
   const total = dx + dz;
   let [x, z, err, step] = [x0, z0, dx - dz, 0];
   while (true) {
