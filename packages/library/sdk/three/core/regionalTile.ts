@@ -129,7 +129,19 @@ const plantsOf = (
 const decoded = <T>(bytes: Uint8Array | undefined): T[] =>
   bytes ? JSON.parse(new TextDecoder().decode(bytes)) : [];
 
-export const createRegionalTileReader = (source: RegionalSource) => {
+/** Refuses water that names a body the scene does not have. */
+const checkWaterBodies = (mesh: THREE.Mesh, bodies: number, tile: string): void => {
+  if ((mesh.material as THREE.Material).name !== 'world_water') return;
+  const index = mesh.geometry.getAttribute('uv1');
+  for (let vertex = 0; vertex < index.count; vertex += 1) {
+    const body = Math.floor(index.getY(vertex) * 255 + 0.5);
+    if (body >= bodies) {
+      throw new Error(`Regional ${tile}: water body ${body}, the scene has ${bodies}.`);
+    }
+  }
+};
+
+export const createRegionalTileReader = (source: RegionalSource, waterBodies: number) => {
   const materials = new Map<string, THREE.Material>();
   const bridge = threeAdapter().loader;
   const loader = bridge.createGltfLoader();
@@ -161,6 +173,7 @@ export const createRegionalTileReader = (source: RegionalSource) => {
       if (!materials.has(material.name)) materials.set(material.name, material);
       part.material = materials.get(material.name)!;
       separateAttributes(part.geometry);
+      checkWaterBodies(part, waterBodies, root.name);
       bytes += geometryBytes(part.geometry);
       root.add(part);
     }

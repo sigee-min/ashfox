@@ -22,7 +22,7 @@ import {
 } from './regionalTypes';
 
 /** The shown tiles, with the placements each has. */
-type RegionalGround = readonly {
+type RegionalShown = readonly {
   readonly tile: RegionalTileRecord;
   readonly placements: readonly RegionalPlacement[];
 }[];
@@ -90,7 +90,7 @@ const createReach = (header: RegionalHeader, rooms: ReadonlySet<string>) => {
       .applyMatrix4(regionalPlacementMatrix(header, archetype, at, matrix))
       .distanceToPoint(eye);
   };
-  return (ground: RegionalGround, eye: THREE.Vector3): Near[] => {
+  return (ground: RegionalShown, eye: THREE.Vector3): Near[] => {
     const near: Near[] = [];
     for (const { tile, placements } of ground) {
       for (const at of placements) {
@@ -244,7 +244,7 @@ export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalIn
 
   return {
     /** Follows the eye, in the frame of the world root; failures join `events`. */
-    update(ground: RegionalGround, eye: THREE.Vector3, events: AshfoxTileEvent[]): void {
+    update(ground: RegionalShown, eye: THREE.Vector3, events: AshfoxTileEvent[]): void {
       const near = nearOf(ground, eye);
       giveWay(near);
       for (const room of near) take(room, events);

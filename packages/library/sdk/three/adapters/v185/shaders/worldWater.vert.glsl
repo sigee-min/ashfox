@@ -5,7 +5,11 @@ attribute float _water_depth;
 attribute vec3 _water_cascade;
 attribute vec4 _sky_edge;
 uniform float uTime;
-uniform float uMotionSpeed;
+uniform vec4 uBodyMotion[ASHFOX_WATER_BODIES];
+// 1 when TEXCOORD_1.y names the body of the vertex; else the draw has one body and TEXCOORD_1 is
+// the flow.
+uniform float uHasBodyIndex;
+flat varying int vWaterBody;
 attribute vec4 _water_motion;
 uniform float uHasSkyAccess;
 uniform float uHasSkyExposure;
@@ -136,13 +140,15 @@ float waveFade(float meters) {
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vec3 wn = normalize(mat3(modelMatrix) * normal);
-  float seconds = uTime * uMotionSpeed;
+  vWaterBody = uHasBodyIndex > 0.5 ? int(floor(uv1.y * 255.0 + 0.5)) : 0;
+  vec2 flow = uHasBodyIndex > 0.5 ? vec2(uv1.x, 0.0) : uv1;
+  float seconds = uTime * uBodyMotion[vWaterBody].x;
   float fade = waveFade(distance(cameraPosition, wp.xyz));
   vec3 disp = vec3(0.0);
   if (fade > 0.0) {
     vec3 waveDisp;
     vec3 waveNormal;
-    ashfoxWaterSurface(wp.xz, uv1, _water_depth, _water_cascade.xy, _water_motion, seconds, wn, waveDisp, waveNormal);
+    ashfoxWaterSurface(wp.xz, flow, _water_depth, _water_cascade.xy, _water_motion, seconds, wn, waveDisp, waveNormal);
     disp = fade * waveDisp;
     wn = normalize(mix(wn, waveNormal, fade));
     wp.xyz += disp;
@@ -151,7 +157,7 @@ void main() {
   vWorldPos = wp.xyz;
   vWorldNormal = wn;
   vUv = uv;
-  vFlow = uv1;
+  vFlow = flow;
   vDepth = floor(_water_depth) / 64.0;
   vMarine = fract(_water_depth);
   vCascade = _water_cascade;

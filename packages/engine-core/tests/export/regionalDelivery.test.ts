@@ -24,6 +24,7 @@ import {
 } from '../../../library/sdk/three/adapters/v185';
 import { bindKtx2Reader } from '../../../library/sdk/three/core/regionalTextures';
 import { openRegionalSource } from '../../../library/sdk/three/core/regionalSource';
+import { createRegionalTileReader } from '../../../library/sdk/three/core/regionalTile';
 import { assembleRegionalZip } from '../../../library/sdk/three/core/regionalZip';
 import { createRegionalStream } from '../../../library/sdk/three/core/regionalStream';
 import { regionalFacts } from '../../src/export/regionalFacts';
@@ -320,6 +321,12 @@ const readBack = async (root: string): Promise<void> => {
     for (const tile of source.index.tiles.values()) {
       await source.sections(tile, Object.keys(tile.sections));
     }
+    // Water that names a body the scene does not have is refused by name.
+    await assert.rejects(async () => {
+      const { read } = createRegionalTileReader(source, 0);
+      for (const tile of source.index.tiles.values())
+        await read(tile, new AbortController().signal);
+    }, /Regional tile_[0-9_-]+: water body 0, the scene has 0/);
     flip = true;
     const [first] = source.index.tiles.values();
     await assert.rejects(source.sections(first!, ['mesh']), /not the bytes/, 'a changed byte');

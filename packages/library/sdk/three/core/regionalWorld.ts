@@ -363,7 +363,7 @@ class RegionalWorld {
         inside: ({ x, y, z }) => this.wetExposureAt(x, y, z) <= 0,
       });
       await this.textures.arrays(root);
-      this.reader = createRegionalTileReader(source);
+      this.reader = createRegionalTileReader(source, this.world.water.length);
       await Promise.all(header.flights.map(({ archetype }) => this.models.load(archetype)));
       this.lookFrom(options.camera ?? [0, 0, 0]);
       // The coarsest tiles first: without them there is no world to hand out.
