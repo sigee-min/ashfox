@@ -27,6 +27,7 @@ export interface RegionalHost<Loaded, Mounted> {
   readonly mount: (tile: RegionalTileRecord, loaded: Loaded) => Mounted | null;
   readonly show: (mounted: Mounted, shown: boolean) => void;
   readonly release: (mounted: Mounted) => void;
+  readonly failed?: (tile: RegionalTileRecord, reason: string) => void;
 }
 
 export interface RegionalBudget {
@@ -405,6 +406,7 @@ class RegionalStream<Loaded, Mounted> {
     node.failures += 1;
     node.retryAt = this.now() + Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (node.failures - 1));
     this.lastError = error instanceof Error ? error.message : String(error);
+    this.host.failed?.(node.tile, this.lastError);
   }
 }
 

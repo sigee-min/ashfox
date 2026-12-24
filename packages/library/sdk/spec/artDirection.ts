@@ -506,7 +506,7 @@ const STAGE_WIRE = {
   sunElevationDeg: wireRequired('finite'),
   sunAzimuthDeg: wireRequired('finite'),
 } as const;
-const LAYER_WIRE = {
+const ATMOSPHERE_LAYER_WIRE = {
   id: wireRequired('text'),
   baseHeightM: wireRequired('nonneg'),
   topHeightM: wireRequired('positive'),
@@ -624,7 +624,7 @@ const PALETTE_BY_ID = new Map<string, ArtDirectionMaterialSpec>(
   ART_DIRECTION_PALETTE.map((entry) => [entry.id, entry]),
 );
 
-const fail = (message: string): never => {
+const failLook = (message: string): never => {
   throw new Error(`ArtDirection: ${message}`);
 };
 
@@ -634,14 +634,14 @@ export const isArtDirectionMaterialId = (id: string): id is ArtDirectionMaterial
 
 /** Fail-closed canonical material spec lookup (zero fallback ID or literal). */
 export const getArtDirectionMaterial = (id: string): ArtDirectionMaterialSpec =>
-  PALETTE_BY_ID.get(id) ?? fail(`unknown material id '${id}'`);
+  PALETTE_BY_ID.get(id) ?? failLook(`unknown material id '${id}'`);
 
 /** Fail-closed bake-only micro-relief profile lookup (zero fallback ID or literal). */
 export const getArtDirectionMicroRelief = (id: string): ArtDirectionMicroReliefProfile =>
-  MICRO_RELIEF_BY_ID.get(id) ?? fail(`unknown material id '${id}'`);
+  MICRO_RELIEF_BY_ID.get(id) ?? failLook(`unknown material id '${id}'`);
 
 const requireRecord = (value: unknown, label: string): Readonly<Record<string, unknown>> =>
-  isWireRecord(value) ? value : fail(`${label} must be an object`);
+  isWireRecord(value) ? value : failLook(`${label} must be an object`);
 
 const checkRecord = (
   value: unknown,
@@ -649,22 +649,22 @@ const checkRecord = (
   label: string,
 ): Readonly<Record<string, unknown>> => {
   const err = wireRecordError(value, wire, label, true);
-  if (err !== null) fail(err);
+  if (err !== null) failLook(err);
   return requireRecord(value, label);
 };
 
 const asVec3 = (value: unknown, label: string): ArtDirectionRgb => {
-  if (!Array.isArray(value) || value.length !== 3) fail(`${label} must contain 3 values`);
+  if (!Array.isArray(value) || value.length !== 3) failLook(`${label} must contain 3 values`);
   const [a, b, c] = value as readonly unknown[];
   return [Number(a), Number(b), Number(c)];
 };
 
 const checkRange = (v: number, lo: number, hi: number, label: string): void => {
-  if (!Number.isFinite(v) || v < lo || v > hi) fail(`${label} must be in [${lo}, ${hi}]`);
+  if (!Number.isFinite(v) || v < lo || v > hi) failLook(`${label} must be in [${lo}, ${hi}]`);
 };
 
 const checkVec3Range = (v: readonly unknown[], lo: number, hi: number, label: string): void => {
-  if (v.length !== 3) fail(`${label} must contain 3 values`);
+  if (v.length !== 3) failLook(`${label} must contain 3 values`);
   v.forEach((c, i) => checkRange(Number(c), lo, hi, `${label}[${i}]`));
 };
 
@@ -686,14 +686,14 @@ const checkOptics = (
       state === 'glass' ? b.glassRoughnessMax : b.waterRoughnessMax,
       `${id}.roughness`,
     );
-    if (transmission <= 0) fail(`${id}.transmission must be > 0`);
+    if (transmission <= 0) failLook(`${id}.transmission must be > 0`);
     return;
   }
   if (metallic === 0) {
     checkVec3Range(albedo, b.nonmetalAlbedoMin, b.nonmetalAlbedoMax, `${id}.albedoLinear`);
     const minR = state === 'dry' ? b.dryRoughnessMin : b.wetRoughnessMin;
     checkRange(roughness, minR, b.dryRoughnessMax, `${id}.roughness`);
-    if (state === 'dry' && coat > b.dryCoatMax) fail(`${id}.coat must be 0 on dry nonmetal`);
+    if (state === 'dry' && coat > b.dryCoatMax) failLook(`${id}.coat must be 0 on dry nonmetal`);
     return;
   }
   checkVec3Range(albedo, b.nonmetalAlbedoMin, 1, `${id}.albedoLinear`);
@@ -705,7 +705,7 @@ const checkOptics = (
       b.nonmetalAlbedoMax,
       `${id}.dielectricDiffuse`,
     );
-    if (state === 'dry' && coat > b.dryCoatMax) fail(`${id}.coat must be 0 on dry mixed metal`);
+    if (state === 'dry' && coat > b.dryCoatMax) failLook(`${id}.coat must be 0 on dry mixed metal`);
   }
 };
 
@@ -729,7 +729,8 @@ const AREA_SECONDARY_END =
 
 /** Deterministic 70/20/10 mask class derived from `ART_DIRECTION_AREA_MASKS` (zero seed/RNG). */
 export const artDirectionAreaMaskAt = (x: number, y: number): ArtDirectionAreaClass => {
-  if (!Number.isInteger(x) || !Number.isInteger(y)) fail('area mask coordinates must be integers');
+  if (!Number.isInteger(x) || !Number.isInteger(y))
+    failLook('area mask coordinates must be integers');
   const span = ART_DIRECTION_AREA_MASKS.tileSpan;
   const slot = (((y * span + x) % AREA_SLOTS) + AREA_SLOTS) % AREA_SLOTS;
   return slot < AREA_PRIMARY_END ? 'primary' : slot < AREA_SECONDARY_END ? 'secondary' : 'accent';
@@ -775,7 +776,7 @@ export const evaluateAtmosphereSegment = (
 ): ArtDirectionAtmosphereSample => {
   checkRange(distanceM, 0, Number.MAX_VALUE, 'distanceM');
   if (!Number.isFinite(startHeightM) || !Number.isFinite(endHeightM)) {
-    fail('heights must be finite');
+    failLook('heights must be finite');
   }
   checkRange(cosTheta, -1, 1, 'cosTheta');
   if (atmo.mediaKind === 'clear' || distanceM <= atmo.clearAirM) {
@@ -807,7 +808,7 @@ export const evaluateContactVisibility = (
   scaleM: number,
 ): number => {
   checkRange(distanceM, 0, Number.MAX_VALUE, 'distanceM');
-  if (!Number.isFinite(scaleM) || scaleM <= 0) fail('scaleM must be finite and > 0');
+  if (!Number.isFinite(scaleM) || scaleM <= 0) failLook('scaleM must be finite and > 0');
   const distFade = 1 - smoothstep01(distanceM / contact.maxDistanceM);
   const scaleSpan = contact.referenceScaleM - contact.minScaleM;
   const scaleWeight = smoothstep01((scaleM - contact.minScaleM) / scaleSpan);
@@ -868,33 +869,33 @@ const checkExactTable = (
 ): void => {
   const rec = requireRecord(value, label);
   const keys = Object.keys(expected);
-  if (Object.keys(rec).length !== keys.length) fail(`${label} key set mismatch`);
+  if (Object.keys(rec).length !== keys.length) failLook(`${label} key set mismatch`);
   for (const key of keys) {
-    if (!Object.hasOwn(rec, key)) fail(`${label} is missing required field '${key}'`);
+    if (!Object.hasOwn(rec, key)) failLook(`${label} is missing required field '${key}'`);
     const exp = expected[key];
     const got = rec[key];
     const ok = Array.isArray(exp)
       ? Array.isArray(got) && got.length === exp.length && exp.every((v, i) => got[i] === v)
       : got === exp;
-    if (!ok) fail(`${label}.${key} mismatch: expected ${String(exp)}, got ${String(got)}`);
+    if (!ok) failLook(`${label}.${key} mismatch: expected ${String(exp)}, got ${String(got)}`);
   }
 };
 
 const checkBands = (value: unknown): Readonly<Record<ArtDirectionBandId, ArtDirectionBand>> => {
   const rec = requireRecord(value, 'luminanceBands');
   if (Object.keys(rec).length !== ART_DIRECTION_BAND_ORDER.length) {
-    fail('luminanceBands key set mismatch');
+    failLook('luminanceBands key set mismatch');
   }
   const out: Partial<Record<ArtDirectionBandId, ArtDirectionBand>> = {};
   let prevMax = -Infinity;
   for (const id of ART_DIRECTION_BAND_ORDER) {
-    if (!Object.hasOwn(rec, id)) fail(`luminanceBands missing '${id}'`);
+    if (!Object.hasOwn(rec, id)) failLook(`luminanceBands missing '${id}'`);
     const b = checkRecord(rec[id], BAND_WIRE, `luminanceBands.${id}`);
     const lo = Number(b.min);
     const hi = Number(b.max);
     checkRange(lo, 0, 1, `luminanceBands.${id}.min`);
     checkRange(hi, 0, 1, `luminanceBands.${id}.max`);
-    if (hi <= lo || lo < prevMax) fail(`luminanceBands.${id} is inverted or overlaps`);
+    if (hi <= lo || lo < prevMax) failLook(`luminanceBands.${id} is inverted or overlaps`);
     prevMax = hi;
     out[id] = { min: lo, max: hi };
   }
@@ -917,8 +918,8 @@ export const validateArtDirectionMaterial = (
   const normalized = rawBand === null ? { ...rec, band: 'roofs' } : rec;
   checkRecord(normalized, MATERIAL_WIRE, 'material');
   const id = String(rec.id);
-  const canonical = PALETTE_BY_ID.get(id) ?? fail(`unknown material id '${id}'`);
-  if (rawBand !== canonical.band) fail(`${id}.band must be ${String(canonical.band)}`);
+  const canonical = PALETTE_BY_ID.get(id) ?? failLook(`unknown material id '${id}'`);
+  if (rawBand !== canonical.band) failLook(`${id}.band must be ${String(canonical.band)}`);
   const state = String(rec.surfaceState) as ArtDirectionSurfaceState;
   const areaClass = String(rec.areaClass) as ArtDirectionAreaClass;
   const albedo = asVec3(rec.albedoLinear, `${id}.albedoLinear`);
@@ -940,7 +941,7 @@ export const validateArtDirectionMaterial = (
     const band = bands[canonical.band];
     const y = linearLuminance(albedo);
     if (y < band.min * (1 - tolerance) || y > band.max * (1 + tolerance)) {
-      fail(`${id} luminance ${y.toFixed(4)} outside band ${canonical.band}`);
+      failLook(`${id} luminance ${y.toFixed(4)} outside band ${canonical.band}`);
     }
   }
   return {
@@ -963,7 +964,7 @@ export const validateArtDirectionMaterial = (
 const checkExactStringList = (got: unknown, expected: readonly string[], label: string): void => {
   const list = got as readonly unknown[];
   if (list.length !== expected.length || expected.some((item, i) => list[i] !== item)) {
-    fail(`${label} mismatch`);
+    failLook(`${label} mismatch`);
   }
 };
 
@@ -975,16 +976,17 @@ const checkSpectralRatio = (
   checkVec3Range(vec, 0, 1, label);
   const maxC = Math.max(vec[0], vec[1], vec[2]);
   if (source === null) {
-    if (maxC !== 0 && Math.abs(maxC - 1) > 1e-6) fail(`${label} must normalize max channel to 1`);
+    if (maxC !== 0 && Math.abs(maxC - 1) > 1e-6)
+      failLook(`${label} must normalize max channel to 1`);
     return;
   }
   const srcMax = Math.max(source[0], source[1], source[2]);
   if (srcMax === 0) {
-    if (maxC !== 0) fail(`${label} must be [0, 0, 0] when source is zero`);
+    if (maxC !== 0) failLook(`${label} must be [0, 0, 0] when source is zero`);
     return;
   }
   for (let i = 0; i < 3; i += 1) {
-    if (Math.abs(vec[i] - source[i] / srcMax) > 1e-6) fail(`${label} mismatch with irradiance`);
+    if (Math.abs(vec[i] - source[i] / srcMax) > 1e-6) failLook(`${label} mismatch with irradiance`);
   }
 };
 
@@ -1027,9 +1029,9 @@ const readStage = (raw: unknown, stage: WorldTimeStage): ArtDirectionStageSpec =
 
 const readStages = (value: unknown): Readonly<Record<WorldTimeStage, ArtDirectionStageSpec>> => {
   const rec = requireRecord(value, 'stages');
-  if (Object.keys(rec).length !== WORLD_TIME_STAGES.length) fail('stages key set mismatch');
+  if (Object.keys(rec).length !== WORLD_TIME_STAGES.length) failLook('stages key set mismatch');
   for (const stage of WORLD_TIME_STAGES) {
-    if (!Object.hasOwn(rec, stage)) fail(`stages missing '${stage}'`);
+    if (!Object.hasOwn(rec, stage)) failLook(`stages missing '${stage}'`);
   }
   return {
     dawn: readStage(rec.dawn, 'dawn'),
@@ -1043,26 +1045,26 @@ const readAtmosphere = (value: unknown): ArtDirectionAtmosphere => {
   const a = checkRecord(value, ATMOSPHERE_WIRE, 'atmosphere');
   const clearAirM = Number(a.clearAirM);
   if (clearAirM < ART_DIRECTION_BOUNDS.clearAirMinM) {
-    fail(`atmosphere.clearAirM must be >= ${ART_DIRECTION_BOUNDS.clearAirMinM}`);
+    failLook(`atmosphere.clearAirM must be >= ${ART_DIRECTION_BOUNDS.clearAirMinM}`);
   }
   const mediaKind = String(a.mediaKind) as ArtDirectionMediaKind;
   const rawLayers = a.layers as readonly unknown[];
   if (mediaKind === 'clear') {
-    if (rawLayers.length !== 0) fail('atmosphere.layers must be empty when mediaKind is clear');
+    if (rawLayers.length !== 0) failLook('atmosphere.layers must be empty when mediaKind is clear');
     return { clearAirM, mediaKind, layers: [] };
   }
   if (rawLayers.length === 0)
-    fail('atmosphere.layers must be non-empty when mediaKind is authored');
+    failLook('atmosphere.layers must be non-empty when mediaKind is authored');
   let prevTop = 0;
   const layers = rawLayers.map((raw, i) => {
-    const l = checkRecord(raw, LAYER_WIRE, `atmosphere.layers[${i}]`);
+    const l = checkRecord(raw, ATMOSPHERE_LAYER_WIRE, `atmosphere.layers[${i}]`);
     const baseHeightM = Number(l.baseHeightM);
     const topHeightM = Number(l.topHeightM);
     const scatterAlbedo = Number(l.scatterAlbedo);
     const phaseG = Number(l.phaseG);
     if (topHeightM <= baseHeightM)
-      fail(`atmosphere.layers[${i}] topHeightM must exceed baseHeightM`);
-    if (i > 0 && baseHeightM > prevTop) fail(`atmosphere.layers[${i}] leaves a vertical gap`);
+      failLook(`atmosphere.layers[${i}] topHeightM must exceed baseHeightM`);
+    if (i > 0 && baseHeightM > prevTop) failLook(`atmosphere.layers[${i}] leaves a vertical gap`);
     checkRange(scatterAlbedo, 0, 1, `atmosphere.layers[${i}].scatterAlbedo`);
     checkRange(
       phaseG,
@@ -1090,7 +1092,7 @@ const readContact = (value: unknown): ArtDirectionContact => {
   const minScaleM = Number(c.minScaleM);
   const referenceScaleM = Number(c.referenceScaleM);
   checkRange(minVisibility, 0, 1, 'contact.minVisibility');
-  if (referenceScaleM <= minScaleM) fail('contact.referenceScaleM must exceed minScaleM');
+  if (referenceScaleM <= minScaleM) failLook('contact.referenceScaleM must exceed minScaleM');
   return { minVisibility, maxDistanceM: Number(c.maxDistanceM), minScaleM, referenceScaleM };
 };
 
@@ -1105,7 +1107,7 @@ const readMoisture = (value: unknown): ArtDirectionMoisture => {
   checkRange(roughnessDrop, 0, 1, 'moisture.roughnessDrop');
   checkRange(wetRoughnessFloor, 0, 1, 'moisture.wetRoughnessFloor');
   checkRange(wetCoatMax, 0, 1, 'moisture.wetCoatMax');
-  if (shelterDryCutoff >= 1) fail('moisture.shelterDryCutoff must be < 1');
+  if (shelterDryCutoff >= 1) failLook('moisture.shelterDryCutoff must be < 1');
   return { albedoDarkening, roughnessDrop, wetRoughnessFloor, wetCoatMax, shelterDryCutoff };
 };
 
@@ -1136,11 +1138,12 @@ export const readArtDirectionContract = (value: unknown): ArtDirectionContract =
   );
   const rawPalette = doc.palette as readonly unknown[];
   if (rawPalette.length !== ART_DIRECTION_PALETTE.length)
-    fail('artDirection.palette length mismatch');
+    failLook('artDirection.palette length mismatch');
   const seen = new Set<string>();
   const palette = rawPalette.map((m, i) => {
     const spec = validateArtDirectionMaterial(m, bands, tol);
-    if (spec.index !== i || seen.has(spec.id)) fail(`artDirection.palette index/id error at ${i}`);
+    if (spec.index !== i || seen.has(spec.id))
+      failLook(`artDirection.palette index/id error at ${i}`);
     seen.add(spec.id);
     return spec;
   });
@@ -1169,7 +1172,8 @@ const canonicalize = (value: unknown): unknown => {
     for (const key of Object.keys(value).sort()) out[key] = canonicalize(value[key]);
     return out;
   }
-  if (typeof value === 'number' && !Number.isFinite(value)) fail('nonfinite number in wire output');
+  if (typeof value === 'number' && !Number.isFinite(value))
+    failLook('nonfinite number in wire output');
   return Object.is(value, -0) ? 0 : value;
 };
 

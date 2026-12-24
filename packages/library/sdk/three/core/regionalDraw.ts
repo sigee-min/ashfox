@@ -585,6 +585,7 @@ class RegionalDraw {
       const mesh = new THREE.InstancedMesh(geometry, material, set.capacity);
       mesh.count = 0;
       mesh.visible = false;
+      mesh.userData.ashfoxStillInstances = true;
       set.holder.add(mesh);
       return mesh;
     };

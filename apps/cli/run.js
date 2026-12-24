@@ -132,8 +132,9 @@ const runWorkerTestFile = (file) =>
 const runChildWorker = () => {
   process.chdir(__dirname);
   register();
-  const { commandGlobals, observerBundle } = require('./build');
+  const { commandGlobals, observerBundle, threeTranscoderFiles } = require('./build');
   Object.assign(globalThis, commandGlobals());
+  globalThis.ASHFOX_LOAD_THREE_TRANSCODER = threeTranscoderFiles;
   let browser;
   Object.defineProperty(globalThis, 'ASHFOX_OBSERVER_BUNDLE', {
     configurable: true,

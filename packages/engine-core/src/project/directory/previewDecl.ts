@@ -112,6 +112,9 @@ export const previewCameraAliases = (previews: readonly RawDeclaredPreview[]) =>
 
 const SPRITE_PREVIEW_STAGES = ['final', 'silhouette', 'shade', 'grain'] as const;
 
+/** The backgrounds that a world can be captured on. */
+export const WORLD_BACKGROUNDS = ['environment', 'transparent'] as const;
+
 const PREVIEW_ENUMS = {
   kind: ['still', 'gif'],
   camera: ['perspective', 'native', 'front', 'back', 'left', 'right', 'top', 'bottom'],
@@ -318,7 +321,7 @@ type MutablePreview = {
 };
 
 const WORLD_SUPPORTED_CAMERAS = new Set(['perspective', 'top', 'front', 'back', 'left', 'right']);
-const WORLD_SUPPORTED_BACKGROUNDS = new Set(['environment', 'transparent']);
+const WORLD_SUPPORTED_BACKGROUNDS = new Set<string>(WORLD_BACKGROUNDS);
 
 type CapturePreviewOptions = Pick<
   DeclaredPreviewSpec,

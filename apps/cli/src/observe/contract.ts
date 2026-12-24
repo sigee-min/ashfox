@@ -6,11 +6,8 @@ import type {
   ProjectDocument,
   DirectoryProduct,
   DirectoryFile,
-  DirectoryWorkspace,
   SpriteProfile,
   SpriteProduct,
-  WorldGltfBundle,
-  WorldProduct,
   evaluateSpriteQuality,
 } from '@ashfox/engine-core';
 import type { ModelEquipmentInput } from '@ashfox/render-core';
@@ -78,13 +75,9 @@ interface WorldViewPrepared {
       readonly gif: boolean;
     }
   >;
-  readonly world: WorldProduct;
-  readonly bundles: ReadonlyMap<string, WorldGltfBundle>;
-  readonly sourcePath: string;
-  /** Workspace the world's imported structures and resident models resolve their imports in. */
-  readonly workspace: DirectoryWorkspace;
-  /** Resolved workspace and caller settings overrides for world sidecar compilation. */
-  readonly settings?: AshfoxSettingsOverride;
+  /** The published generation by path: `current.json` and what it names. */
+  readonly files: ReadonlyMap<string, Uint8Array>;
+  readonly facts: import('@ashfox/engine-core/exports/regional').RegionalFacts;
 }
 export interface Prepared {
   readonly kind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';

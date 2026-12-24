@@ -4,9 +4,10 @@
  * defaults, validation, and the generated grammar card all derive from it.
  */
 import { CAMERA_FOCUS_MODES } from '../../../../../library/sdk/spec/camera';
+import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../../../library/sdk/spec/look';
 import { WORLD_TIME_STAGES } from '../../../../../library/sdk/spec/timeStages';
 import { deepFreeze } from '../../../immutable';
-import type { RawDeclaredPreview } from '../../directory/previewDecl';
+import { WORLD_BACKGROUNDS, type RawDeclaredPreview } from '../../directory/previewDecl';
 import type { SourceSpan } from '../../source/contract';
 import { formatFieldLines, formatWorldPackCard } from './packSchema';
 import { hasValidExteriorPort } from './packs';
@@ -211,6 +212,12 @@ export const WORLD_FIELD_TABLE = deepFreeze({
     weather: enumField(['clear', 'rain', 'snowstorm', 'ashfall'], 'Replaces that of the look.'),
     rain: lensNumber('Rain, 0 to 1; replaces that of the look.'),
     wetness: lensNumber('Wetness, 0 to 1; replaces that of the look.'),
+    look: field(
+      { valueKind: 'ref' },
+      'A look preset such as golden_hour; replaces that of the world.',
+    ),
+    quality: enumField(Object.keys(LOOK_QUALITY_TIERS) as LookQualityTier[], 'Quality tier.'),
+    background: enumField(WORLD_BACKGROUNDS, 'transparent leaves out the sky and keeps its light.'),
   },
 } as const satisfies WorldSchema);
 

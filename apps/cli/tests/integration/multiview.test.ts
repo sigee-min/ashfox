@@ -4,8 +4,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { decodePngBytesRgba } from '@ashfox/engine-core';
-import { WORLD } from './support/multiviewworld';
+import { KIT, WORLD } from './support/multiviewworld';
 
 const CLI = path.resolve(__dirname, '../../dist/ashfox.cjs');
 
@@ -64,31 +63,14 @@ const checkChromeUnavailableAndPrecedence = async (world: string, root: string):
     expectErr(equipRes!, 2, 'observe.option', equipOut).message,
     'equipment requires a model source',
   );
-  const unknownErr = expectErr(unknownRes!, 2, 'observe.view', unknownOut);
+  expectErr(unknownRes!, 2, 'observe.view', unknownOut);
   expectErr(weatherRes!, 2, 'observe.option', weatherOut);
   const browserErr = expectErr(browserRes!, 3, 'capture.browser', browserOut);
   assert.match(browserErr.message, /Chrome\/Chromium is required for rendering/);
-  assert.equal(topRes!.status, 0, topRes!.stdout + topRes!.stderr);
-  assert.ok(decodePngBytesRgba(fs.readFileSync(topOut!)), 'top_map renders without Chrome');
+  // A top view is drawn by the renderer of every other view, so it needs Chrome too.
+  assert.deepEqual(expectErr(topRes!, 3, 'capture.browser', topOut), browserErr);
   assert.deepEqual(expectErr(multiRes!, 3, 'capture.browser', multiOut), browserErr);
-  const cpuFirst = await commandOutput(
-    ['render', world, '--view', 'top_map', '--view', 'missing_view', '--output', multiOut!],
-    options,
-  );
-  assert.deepEqual(expectErr(cpuFirst, 2, 'observe.view', multiOut), unknownErr);
   expectErr(argsRes!, 2, 'observe.arguments');
-};
-
-const checkCpuBeforeBrowserFailure = async (world: string, root: string): Promise<void> => {
-  const output = path.join(root, 'cpu-first-no-chrome');
-  const result = await commandOutput(
-    ['render', world, '--view', 'top_map', '--view', 'east', '--output', output],
-    { env: { ...process.env, ASHFOX_CHROME_PATH: path.join(root, 'missing-chrome') } },
-  );
-  assert.equal(result.status, 3, result.stdout + result.stderr);
-  assert.equal(parseLastErrorJson(result.stderr).error.code, 'capture.browser');
-  assert.deepEqual(fs.readdirSync(output), ['top_map.png']);
-  assert.ok(decodePngBytesRgba(fs.readFileSync(path.join(output, 'top_map.png'))));
 };
 
 type BlockedStage = 'warmup' | 'capture';
@@ -126,6 +108,11 @@ input.on('data', (chunk) => {
       send({ id: msg.id, result: { targetId: 'target-1' } });
     } else if (msg.method === 'Target.attachToTarget') {
       send({ id: msg.id, result: { sessionId: 'session-1' } });
+    } else if (msg.method === 'Page.enable') {
+      send({ id: msg.id, result: {} });
+    } else if (msg.method === 'Page.navigate') {
+      send({ id: msg.id, result: {} });
+      send({ method: 'Page.loadEventFired', sessionId: 'session-1' });
     } else if (msg.method === 'Runtime.enable') {
       send({ id: msg.id, result: {} });
     } else if (msg.method === 'Runtime.evaluate') {
@@ -226,6 +213,7 @@ const runTests = async (): Promise<void> => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-multiview-'));
   try {
     const world = path.join(root, 'multiview_probe.ashfox');
+    fs.writeFileSync(path.join(root, 'kit.ashfox'), KIT);
     fs.writeFileSync(
       world,
       WORLD.replace(
@@ -240,7 +228,6 @@ const runTests = async (): Promise<void> => {
     if (process.argv.includes('--sigint-only')) return;
     await checkChromeUnavailableAndPrecedence(world, root);
     await checkDestinationCollisions(world, root);
-    await checkCpuBeforeBrowserFailure(world, root);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

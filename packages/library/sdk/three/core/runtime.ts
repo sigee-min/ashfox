@@ -20,10 +20,10 @@ import type {
   AshfoxSpawnOptions,
 } from './types';
 import { createServices } from './vfx';
-import { createWorldLoader } from './world';
-import { syncDynamicEntityWetExposure, trackWetWorld, trackWetCrowd } from './worldWetExposure';
+import { syncDynamicEntityWetExposure, trackWetCrowd } from './worldWetExposure';
 import { readGameAssetsManifest } from '../../spec/gameManifest';
-import type { AshfoxWorldHandle } from './worldTypes';
+import type { AshfoxRegionalWorldHandle } from './regionalTypes';
+import { loadRegionalWorld, type AshfoxRegionalWorldOptions } from './regionalWorld';
 
 /**
  * Validates a game asset manifest (envelope and all closed nested kind
@@ -40,6 +40,62 @@ function readAshfoxManifest(doc: unknown, supplied: boolean): AshfoxManifest {
   }
   return readGameAssetsManifest(doc);
 }
+interface RuntimeWorldDeps {
+  readonly getManifest: () => Promise<AshfoxManifest>;
+  readonly fetchFn: typeof fetch | undefined;
+  readonly ambiencePool: AshfoxRegionalWorldOptions['ambiencePool'];
+  readonly worlds: Set<AshfoxRegionalWorldHandle>;
+  readonly isDisposed: () => boolean;
+  /** Disposes the actors and crowds that the world owns. */
+  readonly disposeEntities: (world: AshfoxRegionalWorldHandle) => void;
+}
+
+/** The world a manifest names by this id, else the id as the URL of its `current.json`. */
+async function findWorld(
+  opts: AshfoxRuntimeOptions,
+  getManifest: RuntimeWorldDeps['getManifest'],
+  idOrUrl: string,
+) {
+  const manifest = opts.manifest || opts.manifestUrl ? await getManifest() : null;
+  const entry = manifest?.assets.find(
+    (a) => a.kind === 'world' && (a.id === idOrUrl || a.id === `world.${idOrUrl}`),
+  );
+  if (!entry) return { url: idOrUrl };
+  const base = manifest!.baseUrl ?? opts.manifestUrl;
+  return { url: resolveRelUrl(entry.meta!, base), sha256: entry.files[0]!.sha256 };
+}
+
+function createRuntimeWorldLoader(
+  opts: AshfoxRuntimeOptions,
+  deps: RuntimeWorldDeps,
+): AshfoxRuntime['loadWorld'] {
+  return async (idOrUrl, worldOpts = {}) => {
+    if (deps.isDisposed()) throw new Error('Ashfox runtime disposed');
+    const { renderer = opts.renderer, camera = opts.camera, quality = opts.quality } = worldOpts;
+    if (!renderer) throw new Error('A world needs a renderer');
+    const world = await loadRegionalWorld({
+      ...worldOpts,
+      ...(await findWorld(opts, deps.getManifest, idOrUrl)),
+      scene: opts.scene,
+      renderer,
+      camera,
+      quality,
+      fetchFn: deps.fetchFn,
+      ambiencePool: deps.ambiencePool,
+    });
+    const release = world.dispose;
+    (world as { dispose: () => void }).dispose = () => {
+      deps.worlds.delete(world);
+      deps.disposeEntities(world);
+      release();
+    };
+    deps.worlds.add(world);
+    if (!deps.isDisposed()) return world;
+    world.dispose();
+    throw new Error('Ashfox runtime disposed');
+  };
+}
+
 export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
   const loaderBridge = threeAdapter().loader;
   const gltfLoader: AshfoxGltfLoaderLike = opts.loader ?? loaderBridge.createGltfLoader();
@@ -75,7 +131,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
   const actors = new Set<AshfoxActor>();
   const instancedGroups = new Set<AshfoxInstancedGroup>();
   const crowds = new Set<AshfoxCrowdHandle>();
-  const worlds = new Set<AshfoxWorldHandle>();
+  const worlds = new Set<AshfoxRegionalWorldHandle>();
   const entityBindings = new Map<
     THREE.Object3D,
     { world: AshfoxEntityWorld; unbind: () => void }
@@ -90,7 +146,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     entityBindings.get(root)?.unbind();
     entityBindings.delete(root);
   };
-  const disposeWorldEntities = (world: AshfoxWorldHandle): void => {
+  const disposeWorldEntities = (world: AshfoxRegionalWorldHandle): void => {
     for (const actor of [...actors]) {
       if (entityBindings.get(actor.root)?.world === world) actor.dispose();
     }
@@ -185,26 +241,14 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
   };
 
   const { loadSprite, loadSpriteAtlas } = createSpriteHandlers(opts, getManifest, fetchFn);
-  const rawLoadWorld = createWorldLoader(
-    services.ambience,
-    opts,
+  const loadWorld = createRuntimeWorldLoader(opts, {
     getManifest,
-    templates,
     fetchFn,
+    ambiencePool: services.ambience,
     worlds,
-    () => disposed,
-  );
-  const loadWorld: AshfoxRuntime['loadWorld'] = async (idOrUrl, worldOpts) => {
-    const world = await rawLoadWorld(idOrUrl, worldOpts);
-    const origDispose = world.dispose.bind(world);
-    const releaseWetWorld = trackWetWorld(world);
-    (world as { dispose: () => void }).dispose = () => {
-      disposeWorldEntities(world);
-      releaseWetWorld();
-      origDispose();
-    };
-    return world;
-  };
+    isDisposed: () => disposed,
+    disposeEntities: disposeWorldEntities,
+  });
 
   const enableHotReload: AshfoxRuntime['enableHotReload'] = (hrOpts) =>
     createHotReloadHandle(

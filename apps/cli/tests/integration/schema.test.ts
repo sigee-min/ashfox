@@ -37,6 +37,11 @@ const checkContext = (card: string, example: string) => {
   assert.ok(bytes <= 16_000, `${bytes} bytes exceed the 16 KB context budget`);
 };
 
+const unfold = (keys: string) =>
+  keys.replace(/(\w+_)\{([^}]+)\}(\??)/gu, (_, stem: string, tails: string, mark: string) =>
+    tails.replace(/[^,]+/gu, `${stem}$&${mark}`).replaceAll(',', ', '),
+  );
+
 const language: LanguageDescription = describeLanguage();
 const sdk = 'process.stdout.write(JSON.stringify(require("@ashfox/cli").describeLanguage()))';
 assert.equal(run(['-e', sdk]), JSON.stringify(language));
@@ -87,7 +92,7 @@ void (async () => {
     for (const decl of language.declarations.filter((d) => d.kinds.includes(unit.id))) {
       const section = card.split(decl.id + ' — ' + decl.doc + '\n')[1]!.split('\n\n')[0]!;
       const fieldLine = unit.id === 'module' ? /^  (.+)$/gmu : /^  [^:]+: (.+)$/gmu;
-      const shown = [...section.matchAll(fieldLine)].flatMap((m) => m[1]!.split(', '));
+      const shown = [...section.matchAll(fieldLine)].flatMap((m) => unfold(m[1]!).split(', '));
       const fields = Object.entries(decl.fields).map(([id, field]) =>
         field.optional ? id + '?' : id,
       );

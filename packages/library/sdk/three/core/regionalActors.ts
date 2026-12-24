@@ -19,10 +19,17 @@ import { createCrowdGroup } from './crowd';
 import { regionalPlacementMatrix, type RegionalArchetypeModel } from './regionalDraw';
 import type { AshfoxCrowdHandle } from './types';
 import { lifeHash } from './worldLifeWalk';
+import {
+  prepareDynamicLifeWetExposure,
+  syncDynamicLifeWetExposure,
+  type WorldWetExposureQuery,
+} from './worldWetExposure';
 
 export interface RegionalActorDeps {
   readonly root: THREE.Group;
   readonly ground: RegionalGround;
+  /** How open to the sky a point is, so that whoever stands under a roof stays dry. */
+  readonly exposure: WorldWetExposureQuery;
   /** Lets the atmosphere and the shadows take the meshes of a new crowd. */
   readonly added: (holder: THREE.Object3D, meshes: readonly THREE.Mesh[]) => void;
   readonly removed: (holder: THREE.Object3D) => void;
@@ -80,6 +87,7 @@ class RegionalActors {
       if (!crowd) continue;
       this.move(archetype, herd, stage);
       crowd.update(dt);
+      syncDynamicLifeWetExposure(crowd.root, this.deps.exposure);
     }
   }
 
@@ -129,6 +137,7 @@ class RegionalActors {
       this.deps.root,
     );
     for (const mesh of crowd.meshes) mesh.castShadow = mesh.receiveShadow = true;
+    prepareDynamicLifeWetExposure(crowd.root);
     this.deps.added(crowd.root, crowd.meshes);
     herd.crowd = crowd;
     return crowd;

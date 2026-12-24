@@ -1,6 +1,9 @@
 /**
  * Builds one world of a workspace into a published regional generation (#3721), for a build of the
- * world alone and for a world entry of a bundle.
+ * world alone, for a world entry of a bundle and for an observation.
+ *
+ * The world audit that gated the old world delivery does not run on this path: its successor is
+ * part of the regional verification and is not built yet (#3720).
  *
  * Owner: asset-build/node.
  * Guarantees:
@@ -10,6 +13,8 @@
  * - The caller holds the output lock of the root it publishes into.
  */
 import { randomUUID } from 'node:crypto';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { serialize } from 'node:v8';
 import {
@@ -24,10 +29,17 @@ import {
   type RegionalPool,
   type RegionalReport,
   type RegionalWorld,
+  type RegionalWorldSource,
 } from '@ashfox/engine-core/exports/regional';
-import { BuildFailure, type Snapshot, type DiskCacheContext } from '../bundle/contract';
+import {
+  BuildFailure,
+  type Artifact,
+  type Snapshot,
+  type DiskCacheContext,
+} from '../bundle/contract';
 import { currentOf, publishRegional } from '../bundle/regional/publish';
 import { verifyGeneration } from '../bundle/regional/verify';
+import { compareText } from '@ashfox/internal-contracts';
 import { digest, json } from '../shared/digest';
 import { createDiskCache, readCacheJson, writeCacheJson, type NodeBuildOptions } from './diskCache';
 import { contained } from './paths';
@@ -141,6 +153,62 @@ export const publishWorld = async (
   }
 };
 
+const filesUnder = (root: string, directory = ''): readonly Artifact[] =>
+  fs
+    .readdirSync(path.join(root, directory), { withFileTypes: true })
+    .sort((a, b) => compareText(a.name, b.name))
+    .flatMap((entry) => {
+      const name = directory ? `${directory}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) return filesUnder(root, name);
+      // A small file is read into a shared pool; a copy owns its bytes and can be handed over.
+      return [{ path: name, bytes: new Uint8Array(fs.readFileSync(path.join(root, name))) }];
+    });
+
+/**
+ * Publishes a world into memory: the files a build of it would write under its directory. Placed
+ * files are not gated here, since each delivered one is checked as an entry of its own. Without a
+ * cache nothing is kept on disk.
+ */
+export const worldGenerationFiles = async (
+  world: RegionalWorld,
+  {
+    cache,
+    jobs = resolveWorkerCount(Number.MAX_SAFE_INTEGER),
+    signal,
+  }: {
+    readonly cache?: DiskCacheContext;
+    readonly jobs?: number;
+    readonly signal?: AbortSignal;
+  },
+): Promise<readonly Artifact[]> => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-'));
+  try {
+    await publishWorld(root, world, {
+      delivered: new Set(),
+      cache: cache ?? createDiskCache(root, 'memory', { noCache: true }),
+      jobs,
+      signal,
+    });
+    return filesUnder(root);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+};
+
+/** The world at `entryPath` of a snapshot, as the planner, its views and its build read it. */
+export const regionalSourceOf = (
+  snapshot: Snapshot,
+  entryPath: string,
+  settings?: NodeBuildOptions['settings'],
+): RegionalWorldSource => ({
+  settings,
+  configuration: snapshot.configuration,
+  files: snapshot.files,
+  virtualLibraries: loadBundledStdLibrary(),
+  entryPath,
+  evaluateStructureAudit: evaluateStructureQuality,
+});
+
 export const buildRegionalWorld = async (
   snapshot: Snapshot,
   toolchain: string,
@@ -148,14 +216,7 @@ export const buildRegionalWorld = async (
   options?: NodeBuildOptions,
 ): Promise<RegionalBuildResult> => {
   const entryPath = path.relative(snapshot.root, snapshot.input).split(path.sep).join('/');
-  const world = openRegionalWorld({
-    settings: options?.settings,
-    configuration: snapshot.configuration,
-    files: snapshot.files,
-    virtualLibraries: loadBundledStdLibrary(),
-    entryPath,
-    evaluateStructureAudit: evaluateStructureQuality,
-  });
+  const world = openRegionalWorld(regionalSourceOf(snapshot, entryPath, options?.settings));
   const { name } = world;
   const output = `${snapshot.config.build.directory}/worlds/${name}`;
   const root = contained(snapshot.root, output);

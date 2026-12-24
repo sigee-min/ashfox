@@ -25,9 +25,13 @@ const runObserveWorker = async (
   }
 };
 
-const runDevViewWorker = (job: { readonly input: string; readonly snapshot: Snapshot }): void => {
+const runDevViewWorker = async (
+  job: { readonly input: string; readonly snapshot: Snapshot },
+  signal: AbortSignal,
+): Promise<void> => {
   try {
-    parentPort!.postMessage({ ok: true, value: buildDevView(job.input, job.snapshot) });
+    const value = await buildDevView(job.input, job.snapshot, signal);
+    parentPort!.postMessage({ ok: true, value });
   } catch (error) {
     postWorkerFailure(error, 'dev.compile', 1);
   }
@@ -50,7 +54,7 @@ export const executeWorker = async (signal: AbortSignal): Promise<void> => {
     return;
   }
   if (workerData.devView) {
-    runDevViewWorker(workerData.devView);
+    await runDevViewWorker(workerData.devView, signal);
     return;
   }
   postWorkerFailure(new Error('Unknown worker task payload'), 'build.worker', 3);

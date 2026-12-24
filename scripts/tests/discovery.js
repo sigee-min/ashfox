@@ -54,6 +54,7 @@ const resolveShard = (shard) => {
 const POOL_SUBJECT_TESTS = new Set([
   'build.test.ts',
   'perfcaching.test.ts',
+  'worldbundle.test.ts',
   'showcasecache.test.ts',
   'studiorig.test.ts',
   'worldshot.test.ts',

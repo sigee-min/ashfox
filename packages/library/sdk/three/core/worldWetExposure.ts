@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { AshfoxCrowdHandle } from './types';
-import type { AshfoxWorldHandle } from './worldTypes';
 import { SCATTER_WET_PROBE_Y } from '../../spec/wetness';
 
 /** Samples sky-exposure in `[0, 1]` at world position `(x, y, z)` (`0` sheltered, `1` open sky). */
@@ -159,19 +158,13 @@ interface WetWorld {
 
 const wetWorlds = new WeakMap<WorldWetExposureQuery, WetWorld>();
 
-// Roof boxes are immutable manifest data. Streaming changes the cave sidecars
-// when a chunk joins or leaves the world. Moving the world moves both layers.
-export function trackWetWorld(world: AshfoxWorldHandle): () => void {
-  const { root, queryWetExposureAt } = world;
+/** The world calls `invalidate` when what shelters changes; moving the world is seen by itself. */
+export function trackWetWorld(root: THREE.Object3D, query: WorldWetExposureQuery) {
   const state = { root, revision: 0 };
-  wetWorlds.set(queryWetExposureAt, state);
-  const invalidate = () => state.revision++;
-  root.addEventListener('childadded', invalidate);
-  root.addEventListener('childremoved', invalidate);
-  return () => {
-    root.removeEventListener('childadded', invalidate);
-    root.removeEventListener('childremoved', invalidate);
-    wetWorlds.delete(queryWetExposureAt);
+  wetWorlds.set(query, state);
+  return {
+    invalidate: () => state.revision++,
+    dispose: () => wetWorlds.delete(query),
   };
 }
 

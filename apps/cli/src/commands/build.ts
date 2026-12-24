@@ -1,6 +1,7 @@
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
+import * as path from 'node:path';
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import {
   buildRegionalWorld,
@@ -9,8 +10,14 @@ import {
   publishBundle,
   readSnapshot,
   withOutputLocks,
+  type Snapshot,
 } from '@ashfox/asset-build';
-import { hasSettingsOverride, SDK_TARGETS, type SdkTarget } from '@ashfox/engine-core';
+import {
+  hasSettingsOverride,
+  inspectNativeSource,
+  SDK_TARGETS,
+  type SdkTarget,
+} from '@ashfox/engine-core';
 import { assertNoStrictWarnings, writeCliSuccess } from '../diagnostics';
 import { parseCliSettings } from '../settings/env';
 import { CLI_USAGE } from './usage';
@@ -107,29 +114,11 @@ const toolchainOf = (executable: string): string =>
     arch: os.arch(),
   });
 
-/** `ashfox build <world>.ashfox` as a regional world. */
-export const runBuildWorldCommand = async (
-  args: readonly string[],
-  executable: string,
-  signal: AbortSignal,
-): Promise<void> => {
-  const { input, noCache, sdk, setValues } = parseBuildArgs(args);
-  if (sdk || !input.endsWith('.ashfox'))
-    throw new BuildFailure(
-      'cli.arguments',
-      'A world builds from its .ashfox file, without --sdk',
-      2,
-    );
-  const parsedSettings = parseCliSettings(process.env, setValues);
-  const settings = hasSettingsOverride(parsedSettings) ? parsedSettings : undefined;
-  const snapshot = readSnapshot(input);
-  const result = await withOutputLocks(snapshot, () =>
-    buildRegionalWorld(snapshot, toolchainOf(executable), signal, {
-      noCache,
-      ...(settings ? { settings } : {}),
-    }),
-  );
-  writeCliSuccess('build', args, result, []);
+/** A build of one world file publishes its generation; no bundle is made around it. */
+const isWorldFile = (snapshot: Snapshot): boolean => {
+  const file = path.relative(snapshot.root, snapshot.input).split(path.sep).join('/');
+  const source = snapshot.files.find((entry) => entry.path === file)?.source;
+  return source !== undefined && inspectNativeSource(source, file).kind === 'world';
 };
 
 /** Executes `ashfox build` in-process using the worker-pooled compiler under output locks and publishes artifacts. */
@@ -143,6 +132,16 @@ export const runBuildCommand = async (
   const settings = hasSettingsOverride(parsedSettings) ? parsedSettings : undefined;
   const snapshot = readSnapshot(input);
   const toolchain = toolchainOf(executable);
+  if (!sdk && input.endsWith('.ashfox') && isWorldFile(snapshot)) {
+    const result = await withOutputLocks(snapshot, () =>
+      buildRegionalWorld(snapshot, toolchain, signal, {
+        noCache,
+        ...(settings ? { settings } : {}),
+      }),
+    );
+    writeCliSuccess('build', args, result, []);
+    return;
+  }
   const { warnings, ...bundleRest } = await withOutputLocks(snapshot, async () => {
     const bundle = await compileNodeBundle(snapshot, toolchain, signal, {
       noCache,
