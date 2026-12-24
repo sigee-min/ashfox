@@ -96,6 +96,8 @@ export interface RegionalContext {
   /** The pack id of each decoration, by its model file. */
   readonly decorations: ReadonlyMap<string, string>;
   readonly materials: readonly GltfMaterial[];
+  /** Column water kinds in the order of the water bodies of the scene. */
+  readonly waterKinds: readonly number[];
 }
 
 export const NO_WATER = -32768;
@@ -103,7 +105,6 @@ export const NO_WATER = -32768;
 /** `empty`: a column of a parent outside the world. */
 export const COLUMN_FLAG = {
   paved: 1,
-  marine: 2,
   bridge: 4,
   empty: 8,
   walk: 16,
@@ -141,6 +142,8 @@ export interface Columns {
   readonly soil: Uint8Array;
   readonly rock: Uint8Array;
   readonly water: Int16Array;
+  /** The water kind of a wet column; it names the body of the water above it. */
+  readonly waterKind: Uint8Array;
   readonly flags: Uint8Array;
   /** By column, decks included; free air between and under them stays. */
   readonly spans: Stack[];

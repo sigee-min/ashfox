@@ -24,6 +24,7 @@ import { deriveTimeStages } from '../../../../../compiler/world/atmoLook';
 import type { StructureGrid } from '../../../../../compiler/structure/contract';
 import type { WalkCell } from '../../../../../compiler/world/access';
 import type { RegionalInput, RegionalPlan } from '../../../../../compiler/world/regional';
+import { WATER_LAKE, WATER_OCEAN, WATER_STREAM } from '../../../../../compiler/world/regions';
 import { contentOf } from '../../../../../compiler/world/regional/lookup';
 import { resolveWorldWaterModule } from '../../../../../compiler/world/waterLibrary';
 import { applyBodyWaterSettings } from '../../../../../compiler/world/waterLook';
@@ -63,16 +64,25 @@ const lookOf = ({ intent, packs }: RegionalInput, read: RegionalSources['read'])
   return resolveLook(content.look, content.sources[0]!, read).look;
 };
 
+/** The body kind of each column water kind; a stream has the look of a river. */
+const BODY_KINDS = {
+  [WATER_OCEAN]: 'ocean',
+  [WATER_LAKE]: 'lake',
+  [WATER_STREAM]: 'river',
+} as const;
+
 const waterOf = (input: RegionalInput, plan: RegionalPlan, sources: RegionalSources) => {
   const { water } = resolveWorldWaterModule(input.intent.sourcePath, sources.read, sources.scope);
-  const kind = plan.terrain.seaLevelMeters > 0 ? ('ocean' as const) : ('river' as const);
-  const preset = water.rules.get(`${kind}__any__any`)!;
   const stated = input.water ?? {};
-  const body = applyBodyWaterSettings({ id: 'water', kind, ...water.presets[preset]! }, stated);
   // A stated speed is a factor on the flow of the preset and on the clock of its waves.
   const speed = stated.flowSpeed ?? 1;
   const clock = speed === 1 ? {} : { waveClock: speed };
-  return [{ ...body, flowSpeedMps: body.flowSpeedMps * speed, ...clock }];
+  return plan.waterKinds.map((column) => {
+    const kind = BODY_KINDS[column as keyof typeof BODY_KINDS];
+    const preset = water.rules.get(`${kind}__any__any`)!;
+    const body = applyBodyWaterSettings({ id: kind, kind, ...water.presets[preset]! }, stated);
+    return { ...body, flowSpeedMps: body.flowSpeedMps * speed, ...clock };
+  });
 };
 
 const soundscapeOf = (input: RegionalInput, plan: RegionalPlan, sources: RegionalSources) => {
