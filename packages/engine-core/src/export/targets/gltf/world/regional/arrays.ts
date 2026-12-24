@@ -11,7 +11,7 @@ import type {
 import { SourceFailureError } from '../../../../../project/source/failure';
 import type { AshfoxSettings } from '../../../../../settings';
 import { sha256ByteDigest } from '../../../../../provenance/digest';
-import type { ArrayTile } from '../../structure/structureArchetype';
+import { ARCHETYPE_UV_UNIT_SCALE, type ArrayTile } from '../../structure/structureArchetype';
 import { TERRAIN_UV_UNIT_SCALE } from '../terrainMaterial';
 import type { SurfaceRegistry } from '../surfaceRegistry';
 import { buildTerrainMipChain, type TerrainMipLevel } from '../terrainLayers';
@@ -182,7 +182,7 @@ export const archetypeArray = (tiles: readonly ArrayTile[], file: string): Arche
     ordered.map((tile) => enlarge(tile[slot], tile.size, tilePx));
   return {
     tilePx,
-    uvScale: 1,
+    uvScale: ARCHETYPE_UV_UNIT_SCALE,
     layers: ordered.map((tile) => ({
       ...tile.layer,
       borderLayer: tile.border ? places.get(keyOf(tile.border))! : -1,

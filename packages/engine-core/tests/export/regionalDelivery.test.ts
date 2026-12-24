@@ -660,9 +660,14 @@ const workspace = async (root: string) => {
   for (const array of Object.values(header.arrays))
     for (const { path } of [array.base, array.mr, array.normal])
       spec.checkRegionalArrayFile(read(path), array, path);
-  for (const { id, files: own } of header.archetypes) {
+  assert.equal(header.arrays.archetype?.uvScale, 65535 / 256, 'a UV step is 1/256 of a tile');
+  for (const { id, maps, files: own } of header.archetypes) {
     const { doc } = parseGlb(read(own[0]!.path));
     assert.ok(!('images' in doc) && !('textures' in doc), `${id} holds an image`);
+    for (const { attributes } of maps ? [] : doc.meshes!.flatMap((mesh) => mesh.primitives)) {
+      const uv = doc.accessors![attributes.TEXCOORD_0!]!;
+      assert.deepEqual([uv.componentType, uv.normalized], [5123, true], `${id} has float UVs`);
+    }
   }
   assert.ok(header.arrays.archetype && header.archetypes.some((a) => a.maps?.length), 'maps');
   const { generation, written, linked } = await build();
