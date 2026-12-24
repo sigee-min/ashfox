@@ -26,7 +26,9 @@ const run = async (): Promise<void> => {
       glA.attachShader = (pr: any, s: any) => (prSrc.set(pr, (prSrc.get(pr) || '') + (shSrc.get(s) || '')), oAS(pr, s));
       glA.linkProgram = (pr: any) => (/ashfoxEval(CloudVolume|PhysicalSky)|PMREMGGX/.test(prSrc.get(pr) || '') && skyCompiles++, oLP(pr));
       const snap = (r: THREE.WebGLRenderer) => ({ t: r.info.memory.textures, g: r.info.memory.geometries, p: r.info.programs?.length ?? 0 });
-      const draw = (r: THREE.WebGLRenderer, gl: WebGLRenderingContext, s: THREE.Scene, c: THREE.Camera) => { const px = new Uint8Array(4096); return (r.render(s, c), gl.readPixels(0, 0, 32, 32, gl.RGBA, gl.UNSIGNED_BYTE, px), px); };
+      // Every mount and restore compiles the world's programs anew: of the world only its ground is drawn.
+      const ground = (o: any) => { if (o.isMesh && /^(world_water|kiln_)/.test(o.material.name)) o.visible = false; };
+      const draw = (r: THREE.WebGLRenderer, gl: WebGLRenderingContext, s: THREE.Scene, c: THREE.Camera) => { s.traverse(ground); const px = new Uint8Array(4096); return (r.render(s, c), gl.readPixels(0, 0, 32, 32, gl.RGBA, gl.UNSIGNED_BYTE, px), px); };
       const luma = (px: Uint8Array) => px.reduce((a, v, i) => (i % 4 < 3 ? a + v : a), 0) / 1024;
       const baseA = snap(rA), baseB = snap(rB);
       let envBakes = 0;
@@ -44,7 +46,7 @@ const run = async (): Promise<void> => {
       try {
         const [sA, sB] = [new THREE.Scene(), new THREE.Scene()];
         const [cA, cB] = [new THREE.PerspectiveCamera(46, 1, 0.25, 4000), new THREE.PerspectiveCamera(46, 1, 0.25, 4000)];
-        // Only the sky is in view: what is under test, and all a software GL draws in time.
+        // Only the sky is under test, with what ground the bounds of the coarse tiles bring into view.
         cA.position.set(48, 30, 60); cA.lookAt(0, 200, 0);
         cB.position.copy(cA.position); cB.lookAt(0, 200, 0);
         const rtA = createAshfoxRuntime({ scene: sA, renderer: rA, fetchFn });
