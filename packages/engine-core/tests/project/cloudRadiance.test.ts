@@ -37,11 +37,33 @@ const run = async (): Promise<void> => {
     v(el(52), 0.6, 0.0, hi, hi, 0.0024),
     v(el(52), 0.9, 1.8, hi, ns, 0.0),
     v(el(52), 0.9, 1.8, hi, ns, 100.0),
+    ...[0.2, 1.7, 3.9, 6.4].map((z) => `vec4(edgeRise(vec3(0.3,0.0,${gf(z)})),0.0,1.0)`),
   ];
+  // The largest change of density between points 1/2000 noise units apart, and the cloud edges crossed.
+  const edgeRise = `vec2 edgeRise(vec3 from_) {
+    float worst = 0.0, edges = 0.0, prev = ashfoxSampleCloudDensity(from_, 0.5, 0.6, 1.0, 0.0, 1.0);
+    for (int i = 1; i < 6000; i++) {
+      float d = ashfoxSampleCloudDensity(from_ + vec3(float(i) * 0.0005, 0.0, 0.0), 0.5, 0.6, 1.0, 0.0, 1.0);
+      worst = max(worst, abs(d - prev));
+      if ((d > 0.0) != (prev > 0.0)) edges += 1.0;
+      prev = d;
+    }
+    return vec2(worst, edges);
+  }`;
   const [rows] = await runWebgl2Probes([
-    { label: 'cloud-radiance-3435', glsl: skyGlsl, main: probeSwitch(exprs), count: exprs.length },
+    {
+      label: 'cloud-radiance-3435',
+      glsl: `${skyGlsl}\n${edgeRise}`,
+      main: probeSwitch(exprs),
+      count: exprs.length,
+    },
   ]);
-  const [t1, t2, t9, t2k, m2L, m2H, m3, m16, p3, p0, cLo, cHi, nS, zD, a0, aF] = rows!;
+  const [t1, t2, t9, t2k, m2L, m2H, m3, m16, p3, p0, cLo, cHi, nS, zD, a0, aF, ...rise] = rows!;
+  // Every line crosses a cloud edge, and the density rises from zero there without a jump.
+  assert.ok(
+    rise.every((r) => r[0]! < 0.01 && r[1]! > 0),
+    `edge rise ${rise.map((r) => `${r[0]}/${r[1]}`).join(' ')}`,
+  );
   const lum = (c: readonly number[]) => 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
   assert.ok(t1![0]! < t2![0]! && t2![0]! < t9![0]! && t9![0]! < t2k![0]!, 'alt monotonic');
   assert.ok(p3![0]! > p0![0]! && p0![0]! > t2![0]! && t2![0]! > 0, 'twilight ramp');
@@ -63,7 +85,10 @@ const run = async (): Promise<void> => {
     [0.1, 0.2, 0.4].every((k, i) => Math.abs(aF![i]! - k * aF![3]!) < 1e-4),
     'scatter',
   );
-  const p = await runBrowserModule<{ readonly maxDiff: number; readonly glErr: number }>(`
+  const p = await runBrowserModule<{
+    readonly maxDiff: number;
+    readonly glErr: number;
+  }>(`
     import * as THREE from 'three';
     import { createAshfoxWorldAtmosphere } from './packages/library/sdk/three/adapters/v185';
     export async function run() {

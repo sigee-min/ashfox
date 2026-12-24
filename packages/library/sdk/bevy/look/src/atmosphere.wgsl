@@ -144,8 +144,9 @@ fn ashfoxSampleCloudDensity(p: vec3<f32>, h01: f32, coverage: f32, optDensity: f
   var baseD: f32 = clamp(ashfoxCloudRemap(shape * profScale, covLo, 1.0, 0.0, 1.0), 0.0, 1.0);
   baseD *= smoothstep(0.0, 0.14, profile);
   if (baseD <= 0.002) { return 0.0; }
-  // Dense cores stay solid; open sky already returned early; only the boundary shell erodes.
-  var edgeBand: f32 = 1.0 - smoothstep(0.16, 0.84, baseD);
+  // Dense cores stay solid; open sky already returned early; only the boundary shell erodes. Erosion
+  // fades out toward the edge, so the density rises from zero there without a jump.
+  var edgeBand: f32 = (1.0 - smoothstep(0.16, 0.84, baseD)) * smoothstep(0.0, 0.16, baseD);
   var effDetail: f32 = clamp(detailWeight, 0.0, 1.0) * edgeBand;
   if (effDetail > 0.01) {
     var warp: f32 = ashfoxPerlin3(ps * 2.3 + vec3<f32>(9.4, -3.1, 1.8));
