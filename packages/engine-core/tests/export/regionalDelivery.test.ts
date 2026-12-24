@@ -74,6 +74,7 @@ const lamp = states.findIndex((state) => state?.descriptor.light);
 const voxels = new Uint16Array([lamp, lamp]);
 const cells = { size: [1, 2, 1], originY: 0, voxels, states, rooms: [], customTags: [] };
 const post = cells as unknown as ReturnType<typeof solveStructure>;
+const gridOf = (file: string) => (file === 'a/post.ashfox' ? post : solveStructure(file));
 const scope = createRecordScope(files.keys(), access.read);
 const skin = { records: scope.records, bridge: 'oak_planks', lamp: 'glowstone' };
 const built = delivery.structureArchetype(compiled('a/kiln.ashfox'));
@@ -308,7 +309,7 @@ const startViews = (
     const input = { intent: intent!, packs: [pack!, load(ground).pack!], objectOf: () => post };
     const planned = regional.planRegionalWorld(input);
     assert.ok(planned.ok, JSON.stringify(planned));
-    const sources = { scope, read: access.read, gridOf: solveStructure };
+    const sources = { scope, read: access.read, gridOf };
     const { file } = delivery.resolveRegionalScene(input, planned.plan, sources);
     return { start: file.start, plan: planned.plan };
   };
@@ -406,7 +407,8 @@ const workspace = async (root: string) => {
       terrain ground { preset = k.land; size = (128m, 128m); }
       zone core { on = ground; scale = small; density = 0.3; }
       populate lamps { in = core; use = k.lamp; count = 3; }
-      populate trees { in = core; use = k.tree; count = 3; } }`,
+      populate trees { in = core; use = k.tree; count = 3; }
+      preview gate { at = (40m, 30m, 40m); target = (0m, 8m, 0m); } }`,
     );
   const declare = (delivered: boolean) => {
     const own = { name: 'village_lantern', path: 'lamp.ashfox' };
@@ -456,9 +458,10 @@ const workspace = async (root: string) => {
 
 /** A file over the cap lies in parts; tried below, at and above the size of the scene file. */
 const inParts = async (world: delivery.RegionalWrite, whole: string, root: string) => {
-  const size = readFileSync(
-    join(whole, 'generations', currentOf(whole)!.generation, 'scene.json'),
-  ).length;
+  const kept = join(whole, 'generations', currentOf(whole)!.generation);
+  const [size, indexSize] = ['scene.json', spec.REGIONAL_INDEX_FILE].map(
+    (name) => statSync(join(kept, name)).size,
+  ) as [number, number];
   const factsOf = (read: (path: string) => Uint8Array) => {
     const { generation, ...facts } = regionalFacts(read);
     assert.ok(generation);
@@ -471,7 +474,7 @@ const inParts = async (world: delivery.RegionalWrite, whole: string, root: strin
     const { directory } = await publishRegional(out, outputs, { partBytes });
     const cut = partBytes < size;
     assert.equal(existsSync(join(directory, 'scene.json')), !cut);
-    assert.equal(Boolean(currentOf(out)!.indexParts), cut);
+    assert.equal(Boolean(currentOf(out)!.indexParts), indexSize > partBytes);
     const names = readdirSync(out, { recursive: true, encoding: 'utf8' }).filter((name) =>
       statSync(join(out, name)).isFile(),
     );
@@ -538,7 +541,6 @@ const run = async (): Promise<void> => {
   const planned = regional.planRegionalWorld(input);
   assert.ok(planned.ok, JSON.stringify(planned));
   const { plan } = planned;
-  const gridOf = (file: string) => (file === 'a/post.ashfox' ? post : solveStructure(file));
   const scene = delivery.resolveRegionalScene(input, plan, { scope, read: access.read, gridOf });
   // A stated water setting overrides the preset of the body; an unstated one leaves it.
   const clear = { ...input, water: { clarity: 0.2, flowSpeed: 2 } };
