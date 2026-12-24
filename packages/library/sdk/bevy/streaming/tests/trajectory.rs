@@ -615,6 +615,8 @@ fn regional_vectors_take_memory_in_one_order() {
     // leaves its root in place.
     for (one_a_step, broken) in [(false, false), (true, false), (false, true)] {
         let mut stream = RegionalStream::new(index.clone(), budget);
+        // Tiles never wait for an interior; it is the interior that has to give way.
+        assert!(stream.hold(room));
         stream.retarget(eye, case["reach"].as_u64().unwrap() as u32);
         let mut reads: Vec<(TileKey, u64)> = Vec::new();
         let mut uploads = Vec::new();
@@ -634,6 +636,7 @@ fn regional_vectors_take_memory_in_one_order() {
                 stream.loaded(now, read, result);
             }
         }
+        assert!(stream.squeezed());
         let finest = stream.shown().filter(|key| key.level == 0).count();
         assert_eq!(finest, 4);
         let root = stream.shown().any(|key| (key.level, key.x) == (1, 0));

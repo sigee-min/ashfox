@@ -30,7 +30,7 @@ use bevy::state::state_scoped::DespawnOnExit;
 use bevy::tasks::{AsyncComputeTaskPool, IoTaskPool, Task, block_on, poll_once};
 use bevy::transform::components::Transform;
 use bevy::world_serialization::{WorldAsset, WorldAssetRoot, WorldInstance, WorldInstanceSpawner};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// The bytes of a model and of its textures.
@@ -76,6 +76,8 @@ pub(crate) struct Models {
     /// The `interior.glb` of the buildings near the eye, by archetype.
     insides: HashMap<usize, Model>,
     templates: HashMap<usize, Template>,
+    /// Archetypes that stand outdoors, whose models stay.
+    placed: HashSet<usize>,
 }
 
 /// A tile whose meshes exist and whose models are still on their way.
@@ -129,8 +131,27 @@ fn start(
     Model::Reading(IoTaskPool::get().spawn(read), path)
 }
 
+/// Takes the bytes of a model that will not be loaded out of memory.
+fn forget(model: Option<Model>, memory: &EmbeddedAssetRegistry) {
+    if let Some(Model::Loading(_, _, path, _)) = model {
+        memory.remove_asset(Path::new(&path));
+    }
+}
+
 impl Models {
+    /// The model of something that stands outdoors.
     pub(crate) fn request(
+        &mut self,
+        source: &RegionalSource,
+        archetypes: &[RegionalArchetype],
+        at: usize,
+    ) {
+        self.placed.insert(at);
+        self.request_prop(source, archetypes, at);
+    }
+
+    /// The model of something that stands in a building, until [`Self::drop_prop`].
+    pub(crate) fn request_prop(
         &mut self,
         source: &RegionalSource,
         archetypes: &[RegionalArchetype],
@@ -157,8 +178,13 @@ impl Models {
     }
 
     pub(crate) fn drop_inside(&mut self, at: usize, memory: &EmbeddedAssetRegistry) {
-        if let Some(Model::Loading(_, _, path, _)) = self.insides.remove(&at) {
-            memory.remove_asset(Path::new(&path));
+        forget(self.insides.remove(&at), memory);
+    }
+
+    /// Lets a model go that no building needs, unless it also stands outdoors.
+    pub(crate) fn drop_prop(&mut self, at: usize, memory: &EmbeddedAssetRegistry) {
+        if !self.placed.contains(&at) {
+            forget(self.models.remove(&at), memory);
         }
     }
 
