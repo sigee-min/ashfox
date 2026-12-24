@@ -22,7 +22,6 @@ use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::system::{Commands, Query, Res, ResMut, SystemParam};
 use bevy::math::Vec3;
-use bevy::state::app::{AppExtStates, StatesPlugin};
 use bevy::state::condition::in_state;
 use bevy::state::state::OnExit;
 use bevy::transform::components::Transform;
@@ -400,14 +399,10 @@ pub struct AshfoxRegionalPlugin;
 
 impl Plugin for AshfoxRegionalPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<StatesPlugin>() {
-            app.add_plugins(StatesPlugin);
-        }
         if !app.is_plugin_added::<AshfoxAssetsPlugin>() {
             app.add_plugins(AshfoxAssetsPlugin);
         }
-        app.init_state::<AshfoxWorldPhase>()
-            .init_resource::<AshfoxOriginConfig>()
+        app.init_resource::<AshfoxOriginConfig>()
             .init_resource::<AshfoxRegionalConfig>()
             .init_resource::<AshfoxRegionalState>()
             .init_resource::<AshfoxRegionalGround>();
