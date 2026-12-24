@@ -85,7 +85,7 @@ import { STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles'
 
   // N3: omission, explicit zero, bounds/wire diagnostics, round-trip & native emitters.
   const ex = presetSchemas.look_preset.example;
-  const base = ex.replace(/^\s*grade_(sat|shadow|highlight)\w* = .*;\n/gm, '');
+  const base = ex.replace(/^\s*grade_(sat|shadow|highlight|contrast)\w* = .*;\n/gm, '');
   const p = { offset: 0, line: 1, column: 1 };
   const ref = {
     preset: { kind: 'design' as const, alias: 'ex', path: './ex.ashfox', design: 'Example' },
@@ -93,10 +93,11 @@ import { STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles'
   };
   const ld = (s: string) =>
     resolveLook(ref, 'w', (f) => (f.endsWith('ex.ashfox') ? s : undefined)).look;
-  const [om, zr] = [ld(base), ld(ex.replace(/= (1|0\.65|0\.55);/g, '= 0;'))];
+  const zeroed = ex.replace(/(grade_(?:saturation|\w+_fade)) = [\d.]+;/g, '$1 = 0;');
+  const [om, zr] = [ld(base), ld(zeroed)];
   const at = atmosphereFromLook(zr);
   lookWire.checkWorldAtmosphere(at);
-  const zG = { saturation: 0, shadowFade: 0, highlightFade: 0 };
+  const zG = { saturation: 0, shadowFade: 0, highlightFade: 0, contrast: 1 };
   const oG = { ...DEFAULT_POST_FILM_GRADE };
   assert.deepEqual([om.grade, zr.grade, lookWire.readResolvedLook(zr).grade], [oG, zG, zG]);
   assert.equal(lookWire.readResolvedLook({ ...om, grade: {} }).grade.saturation, undefined);

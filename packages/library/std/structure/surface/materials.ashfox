@@ -282,6 +282,30 @@ module materials {
     finish = emissive_glass; relief_pattern = none; contact = glass; pane_lod = window_glow; texture = fixtures.block_stained_glass; material = glass;
     flags = { wet = true; snow = true; architecture = true; };
   }
+  export design Block_cyan_stained_glass : surface {
+    tiles = [cyan_stained_glass];
+    finish = glass; relief_pattern = none; contact = glass; opaque = arch_iron; pane_lod = window_glow;
+    texture = fixtures.block_cyan_stained_glass; material = glass; connect = 4;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_light_blue_stained_glass : surface {
+    tiles = [light_blue_stained_glass];
+    finish = glass; relief_pattern = none; contact = glass; opaque = arch_iron; pane_lod = window_glow;
+    texture = fixtures.block_light_blue_stained_glass; material = glass; connect = 4;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_light_gray_stained_glass : surface {
+    tiles = [light_gray_stained_glass];
+    finish = glass; relief_pattern = none; contact = glass; opaque = arch_iron; pane_lod = window_glow;
+    texture = fixtures.block_light_gray_stained_glass; material = glass; connect = 4;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_yellow_stained_glass : surface {
+    tiles = [yellow_stained_glass];
+    finish = glass; relief_pattern = none; contact = glass; opaque = arch_iron; pane_lod = window_glow;
+    texture = fixtures.block_yellow_stained_glass; material = glass; connect = 4;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
   export design Block_emissive_glass : surface {
     tiles = [emissive_glass];
     finish = emissive_glass; relief_pattern = none; contact = glass; texture = fixtures.block_emissive_glass; material = glass;

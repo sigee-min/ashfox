@@ -55,16 +55,35 @@ fn ashfox_agx_linear(color_linear: vec3<f32>, exposure_mul: f32) -> vec3<f32> {
 
 // @ashfox:generated-start filmGrade
 // Generated from packages/library/sdk/shader-core/filmGrade.core.glsl (wgsl); do not edit.
-// Luminance-dependent display-linear film grade (saturation, shadow fade, highlight fade).
-fn ashfoxFilmGrade(colorLinear: vec3<f32>, saturation: f32, shadowFade: f32, highlightFade: f32) -> vec3<f32> {
+// Luminance-dependent display-linear film grade (contrast, saturation, shadow and highlight fade).
+// Contrast is a quartic toe on the square-root encoding, mirrored about linear 0.25: its slope is
+// the contrast value at the pivot and 1 at black and white, so both ends and dim night light keep
+// detail. A color that would leave the gamut moves toward the neutral of its new luminance.
+fn ashfoxFilmGrade(colorLinear: vec3<f32>, saturation: f32, shadowFade: f32, highlightFade: f32, contrast: f32) -> vec3<f32> {
   var c: vec3<f32> = max(colorLinear, vec3<f32>(0.0));
   var sat: f32 = clamp(saturation, 0.0, 2.0);
   var shFade: f32 = clamp(shadowFade, 0.0, 1.0);
   var hiFade: f32 = clamp(highlightFade, 0.0, 1.0);
-  if (sat == 1.0 && shFade == 0.0 && hiFade == 0.0) {
+  var k: f32 = clamp(contrast, 0.5, 2.0);
+  if (sat == 1.0 && shFade == 0.0 && hiFade == 0.0 && k == 1.0) {
     return c;
   }
   var lum: f32 = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+  if (k != 1.0) {
+    var encoded: f32 = sqrt(min(lum, 1.0));
+    var t: f32 = 2.0 * min(encoded, 1.0 - encoded);
+    t = 0.5 * (t + (k - 1.0) * t * t * t * (t - 1.0));
+    if (encoded > 0.5) {
+      t = 1.0 - t;
+    }
+    var toned: f32 = t * t;
+    c = c * (toned / max(lum, 0.000001));
+    var peak: f32 = max(c.r, max(c.g, c.b));
+    if (peak > 1.0) {
+      c = mix(vec3<f32>(toned), c, (1.0 - toned) / (peak - toned));
+    }
+    lum = toned;
+  }
   var shadowMask: f32 = 1.0 - smoothstep(0.015, 0.20, lum);
   var hiMask: f32 = smoothstep(0.50, 0.94, lum);
   sat *= mix(1.0, 1.0 - shFade * 0.85, shadowMask);

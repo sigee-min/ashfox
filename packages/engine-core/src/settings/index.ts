@@ -7,7 +7,6 @@ export {
   type AshfoxSettingsOverride,
   type AshfoxWaterSettings,
   type AshfoxWorldSettings,
-  type BlockTilePx,
   type DeepPartial,
   type TerrainTilePx,
 } from './contract';

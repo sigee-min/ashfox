@@ -102,7 +102,6 @@ export {
   type AshfoxSettings,
   type AshfoxSettingsOverride,
   type AshfoxWorldSettings,
-  type BlockTilePx,
   type TerrainTilePx,
 } from '../settings';
 export { prepareDirectorySound } from '../compiler/directory/sound';

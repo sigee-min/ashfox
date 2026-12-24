@@ -11,10 +11,7 @@ import {
 import { createObservationDiorama } from './diorama';
 import { disposeGlbTree, parseGlbBytes } from './glbLoad';
 import { glbLook } from './viewportEnvironment';
-import { isThreeMesh, isThreeStandardMaterial } from './threeGuards';
-
-const TWILIGHT_EMISSIVE_BOOST = 2.75;
-const MAX_POINT_LIGHTS = 16;
+import { isThreeMesh } from './threeGuards';
 
 export interface StructureObservationSlice {
   readonly label: string;
@@ -40,7 +37,6 @@ export interface StructureSceneBuildOptions {
   readonly glb?: Uint8Array;
   readonly bakedCutawayY?: number;
   readonly twilight?: boolean;
-  readonly interiorFill?: boolean;
   readonly clipY?: number;
   readonly dioramaBase?: boolean;
 }
@@ -60,11 +56,7 @@ const hasNoShadowAncestor = (obj: THREE.Object3D): boolean => {
   return false;
 };
 
-const configureStructureScene = (
-  scene: THREE.Object3D,
-  twilight: boolean,
-  clipPlanes: THREE.Plane[] | null,
-): void => {
+const configureStructureScene = (scene: THREE.Object3D, clipPlanes: THREE.Plane[] | null): void => {
   scene.traverse((obj) => {
     if (!isThreeMesh(obj)) return;
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -73,11 +65,9 @@ const configureStructureScene = (
     obj.receiveShadow = true;
     if (anyTransparent) obj.renderOrder = 2;
     for (const mat of mats) {
-      if (clipPlanes) mat.clippingPlanes = clipPlanes;
-      if (twilight && isThreeStandardMaterial(mat)) {
-        const e = mat.emissive;
-        if (e.r + e.g + e.b > 0) mat.emissiveIntensity = TWILIGHT_EMISSIVE_BOOST;
-      }
+      if (!clipPlanes) continue;
+      mat.clippingPlanes = clipPlanes;
+      mat.clipShadows = true;
     }
   });
 };
@@ -122,7 +112,7 @@ export const buildStructureScene = async (
   const clipPlanes = needsStructureClipPlane(source)
     ? [new THREE.Plane(new THREE.Vector3(0, -1, 0), source.clipY! - 0.05)]
     : null;
-  configureStructureScene(gltf.scene, twilight, clipPlanes);
+  configureStructureScene(gltf.scene, clipPlanes);
   const floraTimeUniform = { value: 0 };
   const floraClones = new Map<THREE.Material, THREE.Material>();
   bindChunkFloraMeshes(gltf.scene, floraTimeUniform, floraClones);
@@ -137,26 +127,23 @@ export const buildStructureScene = async (
       disposeGlbTree(gltf.scene);
     },
   ];
-  const scale = twilight ? 2.8 : options.interiorFill ? 1.65 : 1.15;
-  for (const light of payload.playableMeta.lights
-    .filter((l) => source.clipY === undefined || l.position[1] < source.clipY + 0.5)
-    .slice(0, MAX_POINT_LIGHTS)) {
-    const point = new THREE.PointLight(
-      light.color,
-      Math.max(1.5, light.intensity) * scale,
-      Math.max(6, light.radius),
-      1.4,
-    );
+  // A section opens rooms to look into, so the rooms it cuts through keep all their lamps.
+  const ceiling = payload.rooms
+    .filter((room) => room.from[1] < (source.clipY ?? Infinity))
+    .reduce((top, room) => Math.max(top, room.to[1]), source.clipY ?? Infinity);
+  for (const light of payload.playableMeta.lights) {
+    if (light.position[1] >= ceiling) continue;
+    const point = new THREE.PointLight(light.color, light.intensity, light.radius);
     point.position.set(light.position[0], light.position[1], light.position[2]);
     root.add(point);
   }
-  if (options.interiorFill) root.add(new THREE.HemisphereLight('#ffe5c2', '#4c3e34', 0.95));
   const [w, h, d] = payload.size;
+  root.userData.ashfoxBlockOrigin = [-w / 2, 0, -d / 2];
   const bounds = computeRenderedSceneBounds(root);
   if (bounds.isEmpty()) {
     bounds.set(new THREE.Vector3(-w / 2, 0, -d / 2), new THREE.Vector3(w / 2, h, d / 2));
   }
-  if (options.dioramaBase ?? (source.clipY === undefined && !options.interiorFill)) {
+  if (options.dioramaBase ?? source.clipY === undefined) {
     root.add(
       createObservationDiorama(
         payload.surfaces,

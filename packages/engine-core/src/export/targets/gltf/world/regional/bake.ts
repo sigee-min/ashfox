@@ -75,24 +75,19 @@ const blockLight = (volume: LocalVolume, blockMeters: number): Uint8Array => {
 const skySampler = (volume: LocalVolume, blockMeters: number) => {
   const { size, height, y0, sky, open, pad } = volume;
   const half = size / 2 - pad;
-  const rows = [1, ROWS, 1];
   return (x: number, y: number, z: number, normal: readonly [number, number, number]) => {
     // The open cells around the corner on the side the face looks to.
-    const p = [
-      x / blockMeters + half + pad,
-      (y / blockMeters) * ROWS - y0,
-      z / blockMeters + half + pad,
-    ];
+    const px = x / blockMeters + half + pad;
+    const py = (y / blockMeters) * ROWS - y0;
+    const pz = z / blockMeters + half + pad;
+    const [nx, ny, nz] = normal;
     let access = 0;
     let rain = 0;
     let count = 0;
     for (let corner = 0; corner < 8; corner += 1) {
-      const c = [0, 1, 2].map((axis) =>
-        Math.floor(
-          p[axis]! + (normal[axis] || (corner & (1 << axis) ? 1 : -1)) * 0.25 * rows[axis]!,
-        ),
-      );
-      const [cx, cy, cz] = c as [number, number, number];
+      const cx = Math.floor(px + (nx || (corner & 1 ? 1 : -1)) * 0.25);
+      const cy = Math.floor(py + (ny || (corner & 2 ? 1 : -1)) * 0.25 * ROWS);
+      const cz = Math.floor(pz + (nz || (corner & 4 ? 1 : -1)) * 0.25);
       if (cx < 0 || cx >= size || cz < 0 || cz >= size || cy < 0 || cy >= height) continue;
       const at = (cz * size + cx) * height + cy;
       if (sky[at] === 0) continue;

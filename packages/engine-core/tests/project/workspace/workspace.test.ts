@@ -256,12 +256,13 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
   };
   for (const leaf of [{ toString: 0 }, Object.create(null), hostile]) {
     assert.throws(
-      () => validateSettingsLayer({ blocks: { tilePx: leaf } }),
-      (error: unknown) => error instanceof SettingsInputError && error.pointer === '/blocks/tilePx',
+      () => validateSettingsLayer({ blocks: { maxColors: leaf } }),
+      (error: unknown) =>
+        error instanceof SettingsInputError && error.pointer === '/blocks/maxColors',
     );
   }
   assert.equal(conversions, 0);
-  assert.equal(resolveSettings({ blocks: { tilePx: 32 } }).blocks.tilePx, 32);
+  assert.equal(resolveSettings({ blocks: { maxColors: 4 } }).blocks.maxColors, 4);
   assert.equal(DEFAULT_ASHFOX_SETTINGS.world.terrainTilePx, 512);
   for (const bad of [8, 96, 1024, '128', {}]) {
     assert.throws(
@@ -283,7 +284,7 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
   assert.throws(
     () =>
       readDirectoryWorkspace(
-        JSON.stringify({ ...showcaseConfig, settings: { blocks: { tilePx: {} } } }),
+        JSON.stringify({ ...showcaseConfig, settings: { blocks: { maxColors: {} } } }),
       ),
     (error: unknown) =>
       error instanceof SpriteInputError && error.diagnostics[0]?.code === 'workspace.config',
@@ -465,42 +466,42 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
     return {
       sourceHash: res.sourceHash,
       buildKey: res.buildKey,
-      atlasDims: `${atlas.width}x${atlas.height}`,
+      atlasPixels: atlas.source.contentHash,
     };
   };
 
   // Structure: repeatability, explicit defaults, normalized equivalents, irrelevant overrides, and atlas diff.
   const sA = compileStruct(undefined);
   const sARepeat = compileStruct(undefined);
-  const sDefault = compileStruct(undefined, { blocks: { tilePx: 128 } });
-  const s32 = compileStruct(undefined, { blocks: { tilePx: 32 } });
-  const s32Equiv = compileStruct(undefined, {
-    blocks: { tilePx: 32, maxColors: DEFAULT_ASHFOX_SETTINGS.blocks.maxColors },
+  const sDefault = compileStruct(undefined, { blocks: { maxColors: 6 } });
+  const sFew = compileStruct(undefined, { blocks: { maxColors: 4 } });
+  const sFewEquiv = compileStruct(undefined, {
+    blocks: { maxColors: 4, noiseStrength: DEFAULT_ASHFOX_SETTINGS.blocks.noiseStrength },
   });
   const sWater = compileStruct(undefined, { water: { flowSpeed: 2 } });
   const sWorld = compileStruct(undefined, { world: { aoStrength: 0.2, terrainTilePx: 16 } });
   const sAudit = compileStruct(undefined, { audit: { maxConfettiRatio: 0 } });
   assert.deepEqual(sARepeat, sA);
   assert.deepEqual(sDefault, sA);
-  assert.deepEqual(s32Equiv, s32);
+  assert.deepEqual(sFewEquiv, sFew);
   assert.deepEqual(sWater, sA);
   assert.deepEqual(sWorld, sA);
   assert.deepEqual(sAudit, sA);
-  assert.equal(s32.sourceHash, sA.sourceHash);
-  assert.notEqual(s32.atlasDims, sA.atlasDims);
-  assert.notEqual(s32.buildKey, sA.buildKey);
+  assert.equal(sFew.sourceHash, sA.sourceHash);
+  assert.notEqual(sFew.atlasPixels, sA.atlasPixels);
+  assert.notEqual(sFew.buildKey, sA.buildKey);
 
   // Workspace vs caller precedence on unchanged workspace config and sources.
-  const ws32 = compileStruct({ blocks: { tilePx: 32 } });
-  const ws32Same = compileStruct({ blocks: { tilePx: 32 } }, { blocks: { tilePx: 32 } });
-  const ws32To64 = compileStruct({ blocks: { tilePx: 32 } }, { blocks: { tilePx: 64 } });
-  const ws32To128 = compileStruct({ blocks: { tilePx: 32 } }, { blocks: { tilePx: 128 } });
-  assert.equal(ws32Same.buildKey, ws32.buildKey);
-  assert.equal(ws32To64.sourceHash, ws32.sourceHash);
-  assert.equal(ws32To128.sourceHash, ws32.sourceHash);
-  assert.equal(new Set([ws32.buildKey, ws32To64.buildKey, ws32To128.buildKey]).size, 3);
-  assert.notEqual(ws32To64.atlasDims, ws32.atlasDims);
-  assert.notEqual(ws32To128.atlasDims, ws32To64.atlasDims);
+  const wsFew = compileStruct({ blocks: { maxColors: 4 } });
+  const wsFewSame = compileStruct({ blocks: { maxColors: 4 } }, { blocks: { maxColors: 4 } });
+  const wsTo3 = compileStruct({ blocks: { maxColors: 4 } }, { blocks: { maxColors: 3 } });
+  const wsTo6 = compileStruct({ blocks: { maxColors: 4 } }, { blocks: { maxColors: 6 } });
+  assert.equal(wsFewSame.buildKey, wsFew.buildKey);
+  assert.equal(wsTo3.sourceHash, wsFew.sourceHash);
+  assert.equal(wsTo6.sourceHash, wsFew.sourceHash);
+  assert.equal(new Set([wsFew.buildKey, wsTo3.buildKey, wsTo6.buildKey]).size, 3);
+  assert.notEqual(wsTo3.atlasPixels, wsFew.atlasPixels);
+  assert.notEqual(wsTo6.atlasPixels, wsTo3.atlasPixels);
 
   // World with visible water: water, blocks and world settings affect buildKey; audit does not.
   const wetFile = {
@@ -528,23 +529,23 @@ world wet_probe {
   };
   const wA = compileWet();
   const wDefault = compileWet({
-    blocks: { tilePx: 128 },
+    blocks: { maxColors: 6 },
     water: { flowSpeed: DEFAULT_ASHFOX_SETTINGS.water.flowSpeed },
     world: { aoStrength: DEFAULT_ASHFOX_SETTINGS.world.aoStrength },
   });
   const wAudit = compileWet({ audit: { maxConfettiRatio: 0 } });
   const wClarity = compileWet({ water: { clarity: 0.2 } });
   const wFlow = compileWet({ water: { flowSpeed: 2 } });
-  const wTile = compileWet({ blocks: { tilePx: 32 } });
+  const wColors = compileWet({ blocks: { maxColors: 4 } });
   const wAo = compileWet({ world: { aoStrength: 0.2 } });
   assert.equal(wDefault.buildKey, wA.buildKey);
   assert.equal(wAudit.buildKey, wA.buildKey);
   assert.equal(wClarity.sourceHash, wA.sourceHash);
   assert.equal(wFlow.sourceHash, wA.sourceHash);
-  assert.equal(wTile.sourceHash, wA.sourceHash);
+  assert.equal(wColors.sourceHash, wA.sourceHash);
   assert.equal(wAo.sourceHash, wA.sourceHash);
   assert.equal(
-    new Set([wA.buildKey, wClarity.buildKey, wFlow.buildKey, wTile.buildKey, wAo.buildKey]).size,
+    new Set([wA.buildKey, wClarity.buildKey, wFlow.buildKey, wColors.buildKey, wAo.buildKey]).size,
     5,
   );
   const manifestOf = (world: typeof wA.world, override?: AshfoxSettingsOverride) =>

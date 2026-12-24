@@ -296,23 +296,27 @@ export function atlasSurface(mat: THREE.Material): AtlasSurface | undefined {
   const meta = mat.userData.ashfoxTerrainArray as AtlasSurface | undefined;
   return meta?.rects ? meta : undefined;
 }
-// Uniform source tiles stay the same size through the shelf pack. Index their
-// centres by tile-sized bins so a sub-face never needs to scan the layer table.
+// Packs may mix tile sizes. Bin by the smallest tile and list each tile in every
+// bin it covers, so a sub-face never needs to scan the layer table.
 function tileIndex(tiles: AtlasSurface['rects']) {
-  const [, , w, h] = tiles[0]!;
+  const w = Math.min(...tiles.map((rect) => rect[2]));
+  const h = Math.min(...tiles.map((rect) => rect[3]));
   const bins = new Map<number, number[]>();
   const key = (x: number, y: number) => Math.floor(x / w) + 65536 * Math.floor(y / h);
-  for (const [i, [x, y]] of tiles.entries()) {
-    for (const k of new Set([key(x, y), key(x + w, y), key(x, y + h), key(x + w, y + h)])) {
-      const list = bins.get(k) ?? [];
-      list.push(i);
-      bins.set(k, list);
+  for (const [i, [x, y, tw, th]] of tiles.entries()) {
+    for (let by = y; by < y + th + h; by += h) {
+      for (let bx = x; bx < x + tw + w; bx += w) {
+        const k = key(Math.min(bx, x + tw), Math.min(by, y + th));
+        const list = bins.get(k) ?? [];
+        if (!list.includes(i)) list.push(i);
+        bins.set(k, list);
+      }
     }
   }
   return (u: number, v: number) =>
     bins.get(key(u, v))?.find((i) => {
-      const [x, y] = tiles[i]!;
-      return u >= x && v >= y && u <= x + w && v <= y + h;
+      const [x, y, tw, th] = tiles[i]!;
+      return u >= x && v >= y && u <= x + tw && v <= y + th;
     }) ?? -1;
 }
 

@@ -250,19 +250,19 @@ const verifyStdAssetWorldNpcs = async (): Promise<void> => {
       const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
         settings?: AshfoxSettingsOverride;
       };
-      cfg.settings = { blocks: { tilePx: 128 } };
+      cfg.settings = { blocks: { maxColors: 6 } };
       fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
     });
     const { result: overridden, calls: overrideCalls } = await observeNpcCompilerCalls(() =>
       compileNodeBundle(readWorldOnlySnapshot(overrideCfg), 'worldshot-npc', undefined, {
         cacheDir,
         offloadSingleTask: true,
-        settings: { blocks: { tilePx: 64 } },
+        settings: { blocks: { maxColors: 3 } },
       }),
     );
     assert.deepEqual(inspectWorldNpcs(overridden).actual, coldInfo.actual);
     assert.equal(overrideCalls.length, 1);
-    assert.deepEqual(overrideCalls[0]!.settings, { blocks: { tilePx: 64 } });
+    assert.deepEqual(overrideCalls[0]!.settings, { blocks: { maxColors: 3 } });
     assert.notEqual(overridden.receipt.requestKey, cold.receipt.requestKey);
     assert.notEqual(overridden.bundleHash, cold.bundleHash);
   } finally {

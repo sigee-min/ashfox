@@ -5,6 +5,7 @@ import {
   compileVfxRecipe,
   emitVfxGlb,
   evalScalarLifeCurve,
+  parseVfxSource,
   VFX_RUNTIME_BLEND,
   vfxParticleLifeAt,
   type VfxBlendMode,
@@ -37,14 +38,12 @@ const base: VfxRecipe = {
         pitchTwistDeg: 16,
         crossed: true,
       },
-      texture: {
-        kind: 'slash_streak',
-        width: 64,
-        height: 64,
-        blendMode: 'additive',
-        seed: 11,
-        posterize: 4,
-      },
+      texture: parseVfxSource(
+        'ashfox 1 vfx flat { palette { core = #ffffff; mid = #ffffff; edge = #ffffff;' +
+          ' smoke = #ffffff; } resource flat : texture { color = core; alpha = u; }' +
+          ' element e : ring { texture flat {} } }',
+        'flat.ashfox',
+      ).recipe!.elements[0]!.texture,
       colorRole: 'core',
       scaleCurve: [
         { t: 0, value: 0.7 },

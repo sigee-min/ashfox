@@ -253,6 +253,17 @@ pub enum LookDiagnostic {
         /// Whether the specular map was absent.
         missing_specular: bool,
     },
+    /// Water lacks an input, so it is not drawn.
+    MissingWaterInput {
+        /// Instance asset key.
+        key: AssetKey,
+        /// Whether a bound camera has no `DepthPrepass`.
+        missing_depth: bool,
+        /// Whether a bound camera has no `ScreenSpaceTransmission`, or one with zero steps.
+        missing_transmission: bool,
+        /// Whether a water mesh names no `water[]` record of its world.
+        missing_body: bool,
+    },
     /// Authored field has no 1:1 native Bevy 0.20.1 `Atmosphere`/`DistanceFog` parameter.
     UnsupportedField {
         /// Canonical manifest field name.
@@ -349,6 +360,9 @@ pub struct LookGradeInput {
     /// Optional highlight fade (`>= 0`).
     #[serde(default)]
     pub highlight_fade: Option<f64>,
+    /// Optional midtone contrast (`[0.5, 2]`).
+    #[serde(default)]
+    pub contrast: Option<f64>,
 }
 
 /// Closed `atmosphere` input matching `WORLD_ATMOSPHERE_WIRE` (`spec/lookWire.ts`).
@@ -498,6 +512,20 @@ pub struct LookManifestSection {
     pub art_direction: Option<ArtDirectionContract>,
     /// Optional `worldState` look overrides.
     pub world_state: LookWorldStateInput,
+    /// Resolved `water[]` bodies in manifest order.
+    pub water: Vec<AshfoxWaterBody>,
+}
+
+/// Authored optics of one `water[]` body: the value its water material takes as input.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AshfoxWaterBody {
+    /// Total extinction of open water per metre, linear RGB.
+    pub extinction_per_meter: [f32; 3],
+    /// Total extinction near the shore per metre, linear RGB.
+    pub shore_extinction_per_meter: [f32; 3],
+    /// Single-scattering albedo: scattering divided by extinction, linear RGB.
+    pub scatter_albedo: [f32; 3],
 }
 
 #[derive(Deserialize, Default)]
@@ -522,16 +550,20 @@ struct RawWorldLook {
     art_direction: Option<ArtDirectionContract>,
     #[serde(default)]
     world_state: RawWorldState,
+    #[serde(default)]
+    water: Vec<AshfoxWaterBody>,
 }
 
 impl LookManifestSection {
-    /// Parses and validates `atmosphere`, `artDirection`, and `worldState` from `.world.json` bytes.
+    /// Parses and validates `atmosphere`, `artDirection`, `worldState`, and `water` from
+    /// `.world.json` bytes.
     ///
     /// Non-look top-level keys are ignored; `atmosphere`, `artDirection`, and `timeStages` use closed schemas.
     pub fn from_world_json(bytes: &[u8]) -> Result<Self, LookError> {
         let raw: RawWorldLook = serde_json::from_slice(bytes)?;
         let ws = raw.world_state;
         let section = Self {
+            water: raw.water,
             atmosphere: raw.atmosphere,
             art_direction: raw.art_direction,
             world_state: LookWorldStateInput {
@@ -550,8 +582,21 @@ impl LookManifestSection {
         Ok(section)
     }
 
-    /// Runs strict semantic validation across `atmosphere`, `art_direction`, and `world_state`.
+    /// Runs strict semantic validation across `atmosphere`, `art_direction`, `world_state`,
+    /// and `water`.
     pub fn validate(&self) -> Result<(), LookError> {
+        for body in &self.water {
+            for (rgb, field) in [
+                (body.extinction_per_meter, "water.extinctionPerMeter"),
+                (
+                    body.shore_extinction_per_meter,
+                    "water.shoreExtinctionPerMeter",
+                ),
+                (body.scatter_albedo, "water.scatterAlbedo"),
+            ] {
+                check_vec3_nonneg(rgb.map(f64::from), field)?;
+            }
+        }
         if let Some(ref contract) = self.art_direction {
             validate_art_direction_contract(contract)?;
         }
@@ -616,6 +661,7 @@ impl LookManifestSection {
                     1.0,
                     "atmosphere.grade.highlightFade",
                 ),
+                (a.grade.contrast, 0.5, 2.0, "atmosphere.grade.contrast"),
             ] {
                 if let Some(x) = opt {
                     check_range(x, min, max, f)?;
@@ -684,6 +730,8 @@ pub struct GradePlan {
     pub shadow_fade: f32,
     /// Bright-shoulder chroma neutralization in `[0, 1]` (`0.0` neutral).
     pub highlight_fade: f32,
+    /// Black- and white-preserving midtone contrast in `[0.5, 2]` (`1.0` neutral).
+    pub contrast: f32,
 }
 
 impl Default for GradePlan {
@@ -692,20 +740,38 @@ impl Default for GradePlan {
             saturation: 1.0,
             shadow_fade: 0.0,
             highlight_fade: 0.0,
+            contrast: 1.0,
         }
     }
 }
 
 /// Applies the canonical display-linear film grade matching `shader-core/filmGrade.core.glsl`.
 pub fn film_grade(color_linear: [f32; 3], grade: GradePlan) -> [f32; 3] {
-    let c = color_linear.map(|v| v.max(0.0));
+    let mut c = color_linear.map(|v| v.max(0.0));
     let mut sat = grade.saturation.clamp(0.0, 2.0);
     let sh = grade.shadow_fade.clamp(0.0, 1.0);
     let hi = grade.highlight_fade.clamp(0.0, 1.0);
-    if sat == 1.0 && sh == 0.0 && hi == 0.0 {
+    let k = grade.contrast.clamp(0.5, 2.0);
+    if sat == 1.0 && sh == 0.0 && hi == 0.0 && k == 1.0 {
         return c;
     }
-    let lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let mut lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    if k != 1.0 {
+        let encoded = lum.min(1.0).sqrt();
+        let mut t = 2.0 * encoded.min(1.0 - encoded);
+        t = 0.5 * (t + (k - 1.0) * t * t * t * (t - 1.0));
+        if encoded > 0.5 {
+            t = 1.0 - t;
+        }
+        let toned = t * t;
+        c = c.map(|v| v * (toned / lum.max(0.000001)));
+        let peak = c[0].max(c[1]).max(c[2]);
+        if peak > 1.0 {
+            let w = (1.0 - toned) / (peak - toned);
+            c = c.map(|v| toned + (v - toned) * w);
+        }
+        lum = toned;
+    }
     let sm = |e0: f32, e1: f32, x: f32| {
         let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
@@ -979,6 +1045,8 @@ pub struct AshfoxLookPlan {
     pub shadowed_point_lights: usize,
     /// Camera tonemapping mode.
     pub tonemapping: TonemappingPlan,
+    /// Authored water bodies, indexed by the `bodyIndex` of their water materials.
+    pub water: Vec<AshfoxWaterBody>,
     /// Non-fatal diagnostics recorded during planning.
     pub diagnostics: Vec<LookDiagnostic>,
 }
@@ -1208,6 +1276,7 @@ impl<'a> LookInputs<'a> {
                 saturation: a.grade.saturation.unwrap_or(1.0) as f32,
                 shadow_fade: a.grade.shadow_fade.unwrap_or(0.0) as f32,
                 highlight_fade: a.grade.highlight_fade.unwrap_or(0.0) as f32,
+                contrast: a.grade.contrast.unwrap_or(1.0) as f32,
             },
             block_light_rgb: a.block_light_rgb,
             night_emissive_gain: a.night_emissive_gain,
@@ -1265,7 +1334,7 @@ pub fn plan_world_look(
             LookInputs::default()
         }
     };
-    build_plan(
+    let plan = build_plan(
         key,
         stage,
         inputs,
@@ -1273,7 +1342,11 @@ pub fn plan_world_look(
         &section.world_state,
         env_source,
         diagnostics,
-    )
+    )?;
+    Ok(AshfoxLookPlan {
+        water: section.water.clone(),
+        ..plan
+    })
 }
 
 fn mix_linear_rgb(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
@@ -1682,6 +1755,7 @@ fn build_plan(
         max_point_lights: BALANCED_MAX_POINT_LIGHTS,
         shadowed_point_lights: BALANCED_SHADOWED_POINT_LIGHTS,
         tonemapping: TonemappingPlan::AgX,
+        water: Vec::new(),
         diagnostics,
     })
 }
