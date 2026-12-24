@@ -33,9 +33,6 @@ import {
   computeWorldFogDensity,
   computeWorldStageParams,
   evalCloudSolarSlab,
-  evalPhysicalSkyDiffuse,
-  evalPhysicalSkyHorizonBasis,
-  SKY_SAMPLES,
   nightStormHorizonLuma,
   resolveWorldAtmoStage,
   type ResolvedLightSchedule,
@@ -60,8 +57,13 @@ import { parseGlslSections } from './glslSections';
 
 /** Elevations of the sky table: 64 stay within 0.23 display codes, and 32 to 256 give nearly the same. */
 const SKY_LUT_ROWS = 64;
-/** Three columns of sky terms and one of the sun disc. */
-const SKY_LUT_COLUMNS = 4;
+/** Three columns of sky terms, one of the sun disc, and one of what a stage reads once. */
+const SKY_LUT_COLUMNS = 5;
+/**
+ * Samples of the sky integral in Three.js, along the view and toward the sun: those of the converged
+ * reference, which differs from 384 and 48 by at most 0.15 display codes.
+ */
+export const SKY_SAMPLES = Object.freeze({ view: 256, sun: 32 });
 const SKY_LUT_VERT = 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
 const LUT_UNIFORMS = [
@@ -70,24 +72,51 @@ const LUT_UNIFORMS = [
   'uniform vec3 uZenith;',
   'uniform vec3 uHorizon;',
   'uniform float uMieHalo;',
+  'uniform float uAlpenglow;',
 ].join('\n');
+
+// The fourth column: the four fog vectors (horizon base with its alpenglow, horizon Rayleigh,
+// horizon Mie, upper Rayleigh) and the sky light on clouds.
+const LUT_STAGE = `mat3 stageTerms(float mu) {
+  return ashfoxSkyTerms(mu, uSunDir.y, uSunColor, uZenith, uHorizon, uMieHalo, ${SKY_SAMPLES.view}, ${SKY_SAMPLES.sun});
+}
+vec3 stageSky(vec3 dir) {
+  return ashfoxEvalPhysicalSky(dir, uSunDir, uSunColor, uZenith, uHorizon, uMieHalo, uAlpenglow, ${SKY_SAMPLES.view}, ${SKY_SAMPLES.sun});
+}
+vec3 stageValue(int which) {
+  if (which == 4) {
+    vec2 toSun = length(uSunDir.xz) > 0.001 ? normalize(uSunDir.xz) : vec2(1.0, 0.0);
+    return stageSky(vec3(0.0, 1.0, 0.0)) * 0.45
+      + stageSky(normalize(vec3(toSun.x, 0.08, toSun.y))) * 0.3
+      + stageSky(normalize(vec3(-toSun.x, 0.08, -toSun.y))) * 0.25;
+  }
+  mat3 terms = stageTerms(which == 3 ? 0.14 : 0.001);
+  if (which == 1 || which == 3) return terms[0];
+  if (which == 2) return terms[1];
+  float glow = 0.25 * exp(-0.001 * 5.5) * smoothstep(-0.08, 0.04, uSunDir.y)
+    * (1.0 - smoothstep(0.1, 0.38, uSunDir.y)) * clamp(uAlpenglow, 0.0, 1.5);
+  return terms[2] + uSunColor * vec3(0.24, 0.11, 0.03) * glow;
+}`;
 
 const LUT_MAIN = `void main() {
   float s = floor(gl_FragCoord.x) / ${SKY_LUT_ROWS - 1}.0;
   float mu = 0.001 + 0.999 * s * s;
   int column = int(gl_FragCoord.y);
+  if (column == 4) {
+    gl_FragColor = vec4(stageValue(int(gl_FragCoord.x)), 1.0);
+    return;
+  }
   if (column == 3) {
     gl_FragColor = ashfoxSunDiscTerms(uSunDir, uMieHalo, ${SKY_SAMPLES.sun});
     return;
   }
-  mat3 terms = ashfoxSkyTerms(mu, uSunDir.y, uSunColor, uZenith, uHorizon, uMieHalo, ${SKY_SAMPLES.view}, ${SKY_SAMPLES.sun});
-  gl_FragColor = vec4(terms[column], 1.0);
+  gl_FragColor = vec4(stageTerms(mu)[column], 1.0);
 }`;
 
 function buildSkyLutFragmentShader(worldSkyFrag: string): string {
   const physical = parseGlslSections(worldSkyFrag).physical;
   if (!physical) throw new Error('worldSkyFrag is missing // @section physical');
-  return `${LUT_UNIFORMS}\n${physical}\n${LUT_MAIN}\n`;
+  return `${LUT_UNIFORMS}\n${physical}\n${LUT_STAGE}\n${LUT_MAIN}\n`;
 }
 
 interface SkyBakeLease<T> {
@@ -363,6 +392,7 @@ interface SkyLutUniformSource {
   readonly uZenith: { value: THREE.Color };
   readonly uHorizon: { value: THREE.Color };
   readonly uMieHalo: { value: number };
+  readonly uAlpenglow: { value: number };
   readonly uSkyLut: { value: THREE.Texture | null };
 }
 
@@ -371,7 +401,21 @@ function skyLutOpticalKey(u: SkyLutUniformSource): string {
   const sc = u.uSunColor.value;
   const z = u.uZenith.value;
   const h = u.uHorizon.value;
-  return `${s.x},${s.y},${s.z}|${sc.r},${sc.g},${sc.b}|${z.r},${z.g},${z.b}|${h.r},${h.g},${h.b}|${u.uMieHalo.value}`;
+  return `${s.x},${s.y},${s.z}|${sc.r},${sc.g},${sc.b}|${z.r},${z.g},${z.b}|${h.r},${h.g},${h.b}|${u.uMieHalo.value}|${u.uAlpenglow.value}`;
+}
+
+/** Writes the four fog vectors read from the last column of the sky table. */
+function writeFogVectors(texels: Uint16Array, aerial: AshfoxAerialUniforms): void {
+  const vectors = [
+    aerial.uAerialHorizonBase,
+    aerial.uAerialHorizonRayleigh,
+    aerial.uAerialHorizonMie,
+    aerial.uAerialUpperRayleigh,
+  ];
+  vectors.forEach(({ value }, texel) => {
+    const at = (channel: number) => THREE.DataUtils.fromHalfFloat(texels[texel * 4 + channel]!);
+    value.set(at(0), at(1), at(2));
+  });
 }
 
 /** Reusable sky table by elevation; re-bakes only on input/stage change or context restore. */
@@ -385,6 +429,10 @@ function createWorldSkyLut(skyU: SkyLutUniformSource, onRestored?: () => void) {
   let boundGen = 0;
   let lastKey: string | null = null;
   let contextDirty = false;
+  let dueFog: ((drawing: THREE.WebGLRenderer) => void) | null = null;
+  // A readback waits for the GPU, so it happens only when the table holds other inputs.
+  const fogTexels = new Uint16Array(16);
+  let fogKey: string | null = null;
   const onContextRestored = (): void => {
     contextDirty = true;
     lastKey = null;
@@ -432,6 +480,7 @@ function createWorldSkyLut(skyU: SkyLutUniformSource, onRestored?: () => void) {
       uZenith: skyU.uZenith,
       uHorizon: skyU.uHorizon,
       uMieHalo: skyU.uMieHalo,
+      uAlpenglow: skyU.uAlpenglow,
     });
     const quad = new THREE.Mesh(geo, lutMat);
     quad.frustumCulled = false;
@@ -481,7 +530,32 @@ function createWorldSkyLut(skyU: SkyLutUniformSource, onRestored?: () => void) {
         contextDirty || (boundRenderer !== null && getSkyBakeGeneration(boundRenderer) !== boundGen)
       );
     },
-    ensureBaked: (renderer: THREE.WebGLRenderer, force = false): void => bake(renderer, force),
+    ensureBaked(renderer: THREE.WebGLRenderer, force = false): void {
+      bake(renderer, force);
+      dueFog?.(renderer);
+    },
+    /**
+     * The fog colour is the sky's own, read back from the table and greyed by rain mist. Without a
+     * renderer it is read at the first draw of the sky.
+     */
+    setFog(
+      aerial: AshfoxAerialUniforms,
+      rainHaze: number,
+      daylight: number,
+      renderer?: THREE.WebGLRenderer,
+    ): void {
+      dueFog = (drawing) => {
+        dueFog = null;
+        bake(drawing);
+        if (fogKey !== lastKey) {
+          drawing.readRenderTargetPixels(target!, 0, SKY_LUT_COLUMNS - 1, 4, 1, fogTexels);
+          fogKey = lastKey;
+        }
+        writeFogVectors(fogTexels, aerial);
+        syncRainMistAerial(aerial, rainHaze, daylight);
+      };
+      if (renderer) dueFog(renderer);
+    },
     invalidate: (): void => {
       lastKey = null;
     },
@@ -649,40 +723,18 @@ interface AshfoxLightBakeUniforms {
   readonly uAshfoxStageLightScale: { value: number };
 }
 
-function syncAerialHorizonBasis(
-  a: AshfoxAerialUniforms,
-  sunY: number,
-  sun: THREE.Color,
-  zen: THREE.Color,
-  hor: THREE.Color,
-  mie: number,
-  alp: number,
-): void {
-  const b = evalPhysicalSkyHorizonBasis(
-    sunY,
-    [sun.r, sun.g, sun.b],
-    [zen.r, zen.g, zen.b],
-    [hor.r, hor.g, hor.b],
-    mie,
-    alp,
-  );
-  a.uAerialHorizonBase.value.set(...b[0]);
-  a.uAerialHorizonRayleigh.value.set(...b[1]);
-  a.uAerialHorizonMie.value.set(...b[2]);
-  a.uAerialUpperRayleigh.value.set(...b[3]);
-}
-
 const uVal = <T>(value: T): { value: T } => ({ value });
 
 export function createAerialUniforms(t: AtmoTuningSpec): AshfoxAerialUniforms {
   const sunDir = new THREE.Vector3(0.45, 0.78, -0.42).normalize();
+  // No air until a stage is applied: the fog colour comes from that stage's sky table.
   const a: AshfoxAerialUniforms = {
     uAerialHorizonBase: uVal(new THREE.Vector3()),
     uAerialHorizonRayleigh: uVal(new THREE.Vector3()),
     uAerialHorizonMie: uVal(new THREE.Vector3()),
     uAerialUpperRayleigh: uVal(new THREE.Vector3()),
     uAerialSunDir: uVal(sunDir),
-    uAerialFogDensity: uVal(t.fallbackFogDensity),
+    uAerialFogDensity: uVal(0),
     uAerialHeightFalloff: uVal(t.defaultFogHeightFalloff),
     uAerialRefY: uVal(0),
     uAerialMistAltitude: uVal(0),
@@ -692,15 +744,6 @@ export function createAerialUniforms(t: AtmoTuningSpec): AshfoxAerialUniforms {
     uAshfoxUnderwaterDensity: uVal(0),
     uAshfoxUnderwaterTint: uVal(new THREE.Vector3(...WORLD_WATER_TUNING.underwaterTint)),
   };
-  syncAerialHorizonBasis(
-    a,
-    sunDir.y,
-    new THREE.Color(1, 0.96, 0.88),
-    new THREE.Color(t.fallbackSkyColor),
-    new THREE.Color(t.fallbackHorizonColor),
-    t.defaultMieHalo,
-    t.defaultAlpenglow,
-  );
   return a;
 }
 
@@ -762,7 +805,6 @@ const envBakeKey = (
           name !== 'uAerialFogDensity' &&
           name !== 'uAerialHeightFalloff' &&
           name !== 'uAerialRefY' &&
-          name !== 'uSkyDiffuse' &&
           name !== 'uCloudSunLo' &&
           name !== 'uCloudSunMid' &&
           name !== 'uCloudSunHi' &&
@@ -928,7 +970,6 @@ interface SkyPrecomputedUniforms {
   readonly uRainHaze: { value: number };
   readonly uCloudCover: { value: number };
   readonly uCloudAltitude: { value: number };
-  readonly uSkyDiffuse: { value: THREE.Vector3 };
   readonly uCloudSunLo: { value: THREE.Vector3 };
   readonly uCloudSunMid: { value: THREE.Vector3 };
   readonly uCloudSunHi: { value: THREE.Vector3 };
@@ -937,18 +978,6 @@ interface SkyPrecomputedUniforms {
 
 const syncSkyPrecomputed = (skyU: SkyPrecomputedUniforms): void => {
   const s = skyU.uSunDir.value;
-  const sc = skyU.uSunColor.value;
-  const z = skyU.uZenith.value;
-  const h = skyU.uHorizon.value;
-  const diff = evalPhysicalSkyDiffuse(
-    [s.x, s.y, s.z],
-    [sc.r, sc.g, sc.b],
-    [z.r, z.g, z.b],
-    [h.r, h.g, h.b],
-    skyU.uMieHalo.value,
-    skyU.uAlpenglow.value,
-  );
-  skyU.uSkyDiffuse.value.set(diff[0], diff[1], diff[2]);
   const storm = clamp01(skyU.uRainHaze.value);
   const cov0 = clamp01(skyU.uCloudCover.value);
   const effCover = cov0 + (Math.max(cov0, 0.88) - cov0) * storm;
@@ -972,8 +1001,7 @@ const withDrySkyBakeUniforms = <T>(
 ): T => {
   const [sTime, sRain] = [skyU.uTime.value, skyU.uRainHaze.value];
   const [sZen, sGnd] = [skyU.uZenith.value.clone(), skyU.uGround.value.clone()];
-  const [sDiff, sLo, sMid, sHi, sVis] = [
-    skyU.uSkyDiffuse.value.clone(),
+  const [sLo, sMid, sHi, sVis] = [
     skyU.uCloudSunLo.value.clone(),
     skyU.uCloudSunMid.value.clone(),
     skyU.uCloudSunHi.value.clone(),
@@ -990,7 +1018,6 @@ const withDrySkyBakeUniforms = <T>(
     skyU.uRainHaze.value = sRain;
     skyU.uZenith.value.copy(sZen);
     skyU.uGround.value.copy(sGnd);
-    skyU.uSkyDiffuse.value.copy(sDiff);
     skyU.uCloudSunLo.value.copy(sLo);
     skyU.uCloudSunMid.value.copy(sMid);
     skyU.uCloudSunHi.value.copy(sHi);
@@ -1116,7 +1143,6 @@ interface WorldAtmoMeta {
 
 const createSkyPrecomputedUniforms = () => ({
   uSkyLut: uVal<THREE.Texture | null>(null),
-  uSkyDiffuse: uVal(new THREE.Vector3()),
   uCloudSunLo: uVal(new THREE.Vector3()),
   uCloudSunMid: uVal(new THREE.Vector3()),
   uCloudSunHi: uVal(new THREE.Vector3()),
@@ -1533,19 +1559,10 @@ export function createAshfoxWorldAtmosphere(
       .lerp(groundBounceColor, p.groundBounceMix);
     skyU.uSunDir.value.copy(sunDir);
     skyU.uSunColor.value.copy(sunColor).multiplyScalar(p.skySunScale);
-    syncAerialHorizonBasis(
-      aerial,
-      sunDir.y,
-      skyU.uSunColor.value,
-      skyU.uZenith.value,
-      skyU.uHorizon.value,
-      resolved.mieHalo,
-      resolved.alpenglow,
-    );
     skyU.uRainHaze.value = p.rainHaze;
     skyU.uAerialFogDensity.value = resolveDryFogDensity(resolved, metaProfile);
     syncSkyPrecomputed(skyU);
-    syncRainMistAerial(aerial, p.rainHaze, p.horizonDaylight);
+    skyLut.setFog(aerial, p.rainHaze, p.horizonDaylight, renderer);
     syncAerialMeta(
       aerial,
       p.fogDensity,

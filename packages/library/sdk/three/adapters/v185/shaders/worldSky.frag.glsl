@@ -20,7 +20,6 @@ uniform float uAerialHeightFalloff;
 uniform float uAerialRefY;
 uniform float uAshfoxUnderwater;
 uniform vec3 uAshfoxUnderwaterTint;
-uniform vec3 uSkyDiffuse;
 uniform vec3 uCloudSunLo;
 uniform vec3 uCloudSunMid;
 uniform vec3 uCloudSunHi;
@@ -29,11 +28,11 @@ varying vec3 vDir;
 
 uniform sampler2D uSkyLut;
 // The sky table: elevation along x, even in the square root of the view cosine; along y the three
-// sky terms and what the sun disc takes from the sun path.
+// sky terms, what the sun disc takes from the sun path, and what a stage reads once.
 vec4 ashfoxSkyTable(float dirY, float column) {
   float rows = float(textureSize(uSkyLut, 0).x);
   float s = sqrt(clamp((dirY - 0.001) / 0.999, 0.0, 1.0));
-  return texture2D(uSkyLut, vec2((s * (rows - 1.0) + 0.5) / rows, (column + 0.5) / 4.0));
+  return texture2D(uSkyLut, vec2((s * (rows - 1.0) + 0.5) / rows, (column + 0.5) / float(textureSize(uSkyLut, 0).y)));
 }
 
 // @ashfox:generated-start noise
@@ -786,7 +785,7 @@ void main() {
   }
   vec4 cloud = vec4(0.0);
   if (traceClouds) {
-    vec3 skyDiff = uSkyDiffuse;
+    vec3 skyDiff = texelFetch(uSkyLut, ivec2(4, 4), 0).rgb;
     vec2 wDir = length(uCloudWindDir) > 0.001 ? normalize(uCloudWindDir) : vec2(0.9207, 0.3902);
     cloud = ashfoxEvalCloudTransportSlab(
       uCloudSteps,

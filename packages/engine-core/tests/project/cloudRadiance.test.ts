@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { SKY_SAMPLES, solarHorizonVisibility } from '../../../library/sdk/three/core/worldAtmoMath';
+import { SKY_SAMPLES } from '../../../library/sdk/three/core/worldAtmo';
+import { solarHorizonVisibility } from '../../../library/sdk/three/core/worldAtmoMath';
 import { WORLD_SKY_FRAGMENT_GLSL } from '../../src/exports/worldSdk';
 import { gf, probeSwitch, runBrowserModule, runWebgl2Probes } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';

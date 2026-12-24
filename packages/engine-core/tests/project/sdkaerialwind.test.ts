@@ -1,87 +1,87 @@
 import assert from 'node:assert/strict';
 import { WEATHER_TUNING } from '../../../../packages/library/sdk/spec/ambient';
 import { evalAerialFog } from '../../../../packages/library/sdk/spec/lookAtmosphere';
-import {
-  blendRainMistInto,
-  evalPhysicalSkyHorizonBasis,
-  SKY_SAMPLES,
-} from '../../../../packages/library/sdk/three/core/worldAtmoMath';
+import { SKY_SAMPLES } from '../../../../packages/library/sdk/three/core/worldAtmo';
+import { blendRainMistInto } from '../../../../packages/library/sdk/three/core/worldAtmoMath';
 import { WORLD_SKY_FRAGMENT_GLSL } from '../../src/exports/worldSdk';
-import { emitGlslCore, gf, gv, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
+import {
+  emitGlslCore,
+  gf,
+  gv,
+  probeSwitch,
+  runBrowserModule,
+  runWebgl2Probes,
+} from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
+import { GOLDEN, NIGHT, NOON } from '../support/worldatmo';
 
 // Real Chrome WebGL2 execution of shipped aerial, sky, clouds, and flora GLSL kernels.
 registerTest(
   (async () => {
     type V3 = readonly [number, number, number];
-    const stages = [
+    // Sky inputs and fog vectors as the product sets them; air density is the row's own.
+    const air = [
+      { name: 'noon', stage: NOON, density: 0.0012, falloff: 0.01, refY: 0, mist: [0, 0] },
       {
-        name: 'noon',
-        z: [0.06, 0.21, 0.56] as V3,
-        h: [0.62, 0.78, 0.93] as V3,
-        sunDir: [0.35, 0.78, 0.52] as V3,
-        sunCol: [1, 0.96, 0.88] as V3,
-        mie: 0.34,
-        alp: 0.25,
-        density: 0.0012,
-        falloff: 0.01,
-        refY: 0,
-        mist: [0, 0] as const,
-      },
-      {
-        name: 'dusk',
-        z: [0.08, 0.12, 0.26] as V3,
-        h: [0.95, 0.55, 0.28] as V3,
-        sunDir: [0.94, 0.14, 0.31] as V3,
-        sunCol: [1, 0.62, 0.32] as V3,
-        mie: 0.5,
-        alp: 0.6,
+        name: 'low',
+        stage: { ...GOLDEN, sunElevationDeg: 12 },
         density: 0.0018,
         falloff: 0.014,
         refY: 12,
-        mist: [8, 0.002] as const,
+        mist: [8, 0.002],
       },
       {
         name: 'night',
-        z: [0.006, 0.01, 0.025] as V3,
-        h: [0.018, 0.03, 0.084] as V3,
-        sunDir: [-0.86, 0.225, -0.46] as V3,
-        sunCol: [0.45, 0.52, 0.78] as V3,
-        mie: 0.2,
-        alp: 0.1,
+        stage: NIGHT,
         density: 0.0028,
         falloff: 0.014,
         refY: 0,
-        mist: [12, 0.00048] as const,
-      },
-      {
-        name: 'rain',
-        z: [0.14, 0.18, 0.24] as V3,
-        h: [0.35, 0.4, 0.48] as V3,
-        sunDir: [0.35, 0.62, 0.7] as V3,
-        sunCol: [0.65, 0.68, 0.72] as V3,
-        mie: 0.85,
-        alp: 0.05,
-        density: 0.0042,
-        falloff: 0.016,
-        refY: 0,
-        mist: [10, 0.004] as const,
+        mist: [12, 0.00048],
       },
     ];
+    const lit = await runBrowserModule<
+      { z: V3; h: V3; sunDir: V3; sunCol: V3; mie: number; alp: number; basis: V3[] }[]
+    >(
+      `
+      import * as THREE from 'three';
+      import { createAshfoxWorldAtmosphere } from './packages/library/sdk/three/adapters/v185';
+      export async function run(timeStages) {
+        const renderer = new THREE.WebGLRenderer(), scene = new THREE.Scene(), root = new THREE.Group();
+        root.userData.worldMeta = { size: 64, worldState: { defaultStage: 'noon', timeStages } };
+        const air = createAshfoxWorldAtmosphere(scene, renderer);
+        air.attach(root, new THREE.PerspectiveCamera());
+        air.setEnabled(true);
+        const u = (scene.getObjectByName('ashfoxWorldSky') as any).material.uniforms;
+        const out = timeStages.map((stage) => {
+          air.setStage(stage);
+          const a = air.getWaterEnv().aerial!;
+          const basis = [a.uAerialHorizonBase, a.uAerialHorizonRayleigh, a.uAerialHorizonMie, a.uAerialUpperRayleigh];
+          return {
+            z: u.uZenith.value.toArray(), h: u.uHorizon.value.toArray(), sunDir: u.uSunDir.value.toArray(),
+            sunCol: u.uSunColor.value.toArray(), mie: u.uMieHalo.value, alp: u.uAlpenglow.value,
+            basis: basis.map((v) => v.value.toArray()),
+          };
+        });
+        air.dispose(); renderer.dispose(); renderer.forceContextLoss();
+        return out;
+      }
+    `,
+      air.map((row) => row.stage),
+    );
+    const stages = air.map((row, i) => ({ ...row, ...lit[i]! }));
+    const low = stages[1]!.basis[3]!;
+    assert.ok(low[2]! > low[0]!, `upper Rayleigh blue > red at 12deg: ${low}`);
 
     const aerialExprs: string[] = [];
     const horizonPairs: { name: string; fogIdx: number; skyIdx: number }[] = [];
     for (const s of stages) {
-      const sl = Math.hypot(...s.sunDir);
-      const sunN: [number, number, number] = [s.sunDir[0] / sl, s.sunDir[1] / sl, s.sunDir[2] / sl];
-      const b = evalPhysicalSkyHorizonBasis(sunN[1], s.sunCol, s.z, s.h, s.mie, s.alp);
       const fogIdx = aerialExprs.length;
       aerialExprs.push(
-        `ashfoxEvalNativeAerial(vec3(0.0,20.0,0.0), vec3(2000.0,20.0,0.0), ${gf(s.refY)}, ${gf(s.density)}, ${gf(s.falloff)}, ${gv(s.mist)}, ${b.map(gv).join(', ')}, ${gv(sunN)}, 1.0, 0.0)`,
+        `ashfoxEvalNativeAerial(vec3(0.0,20.0,0.0), vec3(2000.0,20.0,0.0), ${gf(s.refY)}, ${gf(s.density)}, ${gf(s.falloff)}, ${gv(s.mist)}, ${s.basis.map(gv).join(', ')}, ${gv(s.sunDir)}, 1.0, 0.0)`,
       );
       const skyIdx = aerialExprs.length;
       aerialExprs.push(
-        `vec4(ashfoxEvalPhysicalSky(vec3(1.0,0.0,0.0), ${gv(sunN)}, ${gv(s.sunCol)}, ${gv(s.z)}, ${gv(s.h)}, ${gf(s.mie)}, ${gf(s.alp)}, ${SKY_SAMPLES.view}, ${SKY_SAMPLES.sun}), 1.0)`,
+        `vec4(ashfoxEvalPhysicalSky(vec3(1.0,0.0,0.0), ${gv(s.sunDir)}, ${gv(s.sunCol)}, ${gv(s.z)}, ${gv(s.h)}, ${gf(s.mie)}, ${gf(s.alp)}, ${SKY_SAMPLES.view}, ${SKY_SAMPLES.sun}), 1.0)`,
       );
       horizonPairs.push({ name: s.name, fogIdx, skyIdx });
     }
