@@ -106,6 +106,22 @@ const leafCutter = ({ plan, context, bounds, marks }: WalkInput) => {
 /** What a parent takes from a child. */
 type Visited = Pick<WalkedTile, 'built' | 'placements'>;
 
+/** What a parent is built from and holds: every placement of its children, by id. */
+const gathered = (visited: readonly (Visited | null)[]) => ({
+  children: visited.map(
+    (child) =>
+      child && {
+        columns: child.built.columns,
+        lights: child.built.lights,
+        errorTicks: child.built.errorTicks,
+      },
+  ),
+  placements: visited
+    .flatMap((child) => child?.placements ?? [])
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
+  mask: visited.reduce((all, child, at) => all | (child ? 1 << at : 0), 0),
+});
+
 type Pending = Pick<WalkedTile, 'placements' | 'decorations'> & {
   readonly built: Promise<BuiltTile>;
 };
@@ -157,33 +173,15 @@ export async function* walkTiles(
       yield { level, x, z, built, children: 0, placements, decorations };
       return { built, placements };
     }
-    const children: (BuiltTile | null)[] = [];
-    const placements: Placement[] = [];
+    const visited: (Visited | null)[] = [];
     for (let child = 0; child < 4; child += 1) {
-      const visited = yield* visit(level - 1, ...childAt(x, z, child));
-      children.push(visited?.built ?? null);
-      if (!visited) continue;
-      waiting += 1;
-      placements.push(...visited.placements);
+      const found = yield* visit(level - 1, ...childAt(x, z, child));
+      visited.push(found);
+      if (found) waiting += 1;
     }
-    placements.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    const built = await pool.run({
-      kind: 'parent',
-      level,
-      x,
-      z,
-      children: children.map((child) =>
-        child
-          ? {
-              columns: child.columns,
-              lights: child.lights,
-              errorTicks: child.errorTicks,
-            }
-          : null,
-      ),
-    });
-    waiting -= children.filter(Boolean).length;
-    const mask = children.reduce((all, child, at) => all | (child ? 1 << at : 0), 0);
+    const { children, placements, mask } = gathered(visited);
+    const built = await pool.run({ kind: 'parent', level, x, z, children });
+    waiting -= visited.filter(Boolean).length;
     yield { level, x, z, built, children: mask, placements, decorations: [] };
     return { built, placements };
   }

@@ -16,23 +16,15 @@ const packing = createCornerPacking(WORLD_LIGHT_BAKE);
 
 type Normal = readonly [number, number, number];
 
-/** Sky access and rain cover at a corner, in blocks from the tile centre along X and Z. */
-const skySampler = (cell: number, { side, ground }: Columns, spans: readonly Stack[]) => {
-  const half = (side * cell) / 2;
+/** Sky kept under cover: it floods in from the nearest column of this layer that `open` names. */
+const floodedSky = (cell: number, side: number, open: (at: number, y: number) => boolean) => {
   /** Columns a covered cell can be away from the open air that still lights it. */
   const reach = Math.ceil(LEVELS / SKY_STEP / cell);
-  const known = new Map<number, number>();
-  /** Ground fills whole block layers, as in the volume of a finest tile. */
-  const buried = (at: number, y: number): boolean => ground[at]! >> 1 > y;
-  /** Whether nothing stands in the column at or above the block layer `y`. */
-  const open = (at: number, y: number): boolean =>
-    !buried(at, y) && !spans[at]!.some(({ high }) => high > 2 * y);
-  /** Sky kept under cover: it floods in from the nearest open column of this layer. */
-  const flooded = (bx: number, y: number, bz: number): number => {
+  const gap = (block: number, at: number) =>
+    Math.max(at * cell - block, block - (at * cell + cell - 1), 0);
+  return (bx: number, y: number, bz: number): number => {
     let away = Infinity;
     const [cx, cz] = [Math.floor(bx / cell), Math.floor(bz / cell)];
-    const gap = (block: number, at: number) =>
-      Math.max(at * cell - block, block - (at * cell + cell - 1), 0);
     for (let z = Math.max(0, cz - reach); z <= Math.min(side - 1, cz + reach); z += 1) {
       for (let x = Math.max(0, cx - reach); x <= Math.min(side - 1, cx + reach); x += 1) {
         if (open(z * side + x, y)) away = Math.min(away, gap(bx, x) + gap(bz, z));
@@ -41,6 +33,18 @@ const skySampler = (cell: number, { side, ground }: Columns, spans: readonly Sta
     const level = Math.max(0, LEVELS - SKY_STEP * away);
     return SKY_FLOOR + Math.round((level * (255 - SKY_FLOOR)) / LEVELS);
   };
+};
+
+/** Sky access and rain cover at a corner, in blocks from the tile centre along X and Z. */
+const skySampler = (cell: number, { side, ground }: Columns, spans: readonly Stack[]) => {
+  const half = (side * cell) / 2;
+  const known = new Map<number, number>();
+  /** Ground fills whole block layers, as in the volume of a finest tile. */
+  const buried = (at: number, y: number): boolean => ground[at]! >> 1 > y;
+  /** Whether nothing stands in the column at or above the block layer `y`. */
+  const open = (at: number, y: number): boolean =>
+    !buried(at, y) && !spans[at]!.some(({ high }) => high > 2 * y);
+  const flooded = floodedSky(cell, side, open);
   /** The sky of the cell of one block, or -1 where it is filled. Past the tile the sky is open. */
   const cellSky = (bx: number, y: number, bz: number): number => {
     const [x, z] = [Math.floor(bx / cell), Math.floor(bz / cell)];
