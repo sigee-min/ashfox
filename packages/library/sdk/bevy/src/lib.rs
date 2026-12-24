@@ -31,7 +31,7 @@ pub use ashfox_bevy_streaming::regional::AshfoxRegionalLook;
 pub use ashfox_bevy_streaming::regional::{
     AshfoxRegionalConfig, AshfoxRegionalGround, AshfoxRegionalPlugin, AshfoxRegionalState,
     AshfoxRegionalWorld, AshfoxRegionalWorldFailed, AshfoxRegionalWorldReady, AshfoxTile,
-    AshfoxTileFailed, AshfoxTileHidden, AshfoxTileShown,
+    AshfoxTileFailed, AshfoxTileLeft, AshfoxTileShown,
 };
 
 pub use ashfox_bevy_foundation::{

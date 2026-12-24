@@ -98,9 +98,9 @@ pub struct AshfoxTileShown {
     pub key: TileKey,
 }
 
-/// A tile left the screen.
+/// A tile is no longer drawn.
 #[derive(Event, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AshfoxTileHidden {
+pub struct AshfoxTileLeft {
     /// The tile.
     pub key: TileKey,
 }
@@ -184,7 +184,7 @@ impl AshfoxRegionalState {
     fn drop_open(&mut self, commands: &mut Commands) {
         if let Some(open) = self.open.take() {
             for key in open.stream.shown() {
-                commands.trigger(AshfoxTileHidden { key });
+                commands.trigger(AshfoxTileLeft { key });
             }
             open.close(commands);
         }
@@ -369,7 +369,7 @@ fn drive_regional_world(
     }
     for &key in &open.step.hide {
         ground.hide(key);
-        commands.trigger(AshfoxTileHidden { key });
+        commands.trigger(AshfoxTileLeft { key });
     }
     for &key in &open.step.show {
         if let Some(tile) = open.tiles.get(&key) {

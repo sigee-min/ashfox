@@ -14,7 +14,7 @@ mod world;
 pub use draw::AshfoxRegionalLook;
 pub use plugin::{
     AshfoxRegionalConfig, AshfoxRegionalPlugin, AshfoxRegionalState, AshfoxRegionalWorld,
-    AshfoxRegionalWorldFailed, AshfoxRegionalWorldReady, AshfoxTileFailed, AshfoxTileHidden,
+    AshfoxRegionalWorldFailed, AshfoxRegionalWorldReady, AshfoxTileFailed, AshfoxTileLeft,
     AshfoxTileShown,
 };
 pub use query::{
