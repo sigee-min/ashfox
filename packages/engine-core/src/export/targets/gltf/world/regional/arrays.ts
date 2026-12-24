@@ -15,7 +15,7 @@ import { TERRAIN_UV_UNIT_SCALE } from '../terrainMaterial';
 import type { SurfaceRegistry } from '../surfaceRegistry';
 import { buildTerrainMipChain, type TerrainMipLevel } from '../terrainLayers';
 import { rasterSurfaceAtlas } from '../worldAtlasCustom';
-import { fileRef } from './pack';
+import { output } from './pack';
 
 /** What a runtime can hold in one array. */
 const MAX_LAYERS = 255;
@@ -210,6 +210,7 @@ export async function* writeArray(
   name: string,
   { tilePx, uvScale, layers, texels, cutoffs }: ArrayPixels,
   encode: RegionalEncoder,
+  partBytes?: number,
 ): AsyncGenerator<RegionalOutput, RegionalTextureArray> {
   const refs = [];
   for (const slot of SLOTS) {
@@ -220,9 +221,7 @@ export async function* writeArray(
       layers: texels[slot],
       ...(slot === 'base' && cutoffs ? { cutoffs } : {}),
     });
-    const file = { path: `textures/${name}_${slot}.ktx2`, bytes };
-    yield { kind: 'file', ...file };
-    refs.push(fileRef(file));
+    refs.push(yield* output(`textures/${name}_${slot}.ktx2`, bytes, partBytes));
   }
   const [base, mr, normal] = refs;
   return { tilePx, uvScale, base: base!, mr: mr!, normal: normal!, layers };

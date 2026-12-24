@@ -9,6 +9,11 @@
  * blocks, lands on `anchor + turn(p - pivot)` at the height of its placement; quarter turn 1
  * carries +Z to +X.
  *
+ * A file over `WORLD_PART_MAX_BYTES` lies on disk as its parts and not as one file, the index
+ * too: its record, or `current.json` for the index, holds the digest of each part.
+ * `regionalPartPaths` names them. A tile pack is read by byte ranges, stays far below that size
+ * and is never split.
+ *
  * Files are named by place, not by content, and a change in one tile can rewrite its neighbours
  * too: the light of a finest tile reads 16 blocks past its border. A cache goes by the digests.
  *
@@ -19,7 +24,7 @@
  * arrays of the header for the ground, buildings and trees, and the maps of an archetype for its
  * models. They are sampled nearest when magnified.
  *
- * Module runs only the shared wire rules, so every host loads it as-is.
+ * Module runs only the shared wire and part rules, so every host loads it as-is.
  */
 import type { AmbientPresetId, WorldAmbientPresetMap } from './ambient.ts';
 import type { WorldTimeStage } from './timeStages.ts';
@@ -32,6 +37,7 @@ import {
   type SurfaceVariation,
 } from './surface.ts';
 import { wireOptional, wireRecordError, wireRequired, type WireTable } from './wire.ts';
+import { WORLD_PART_MAX_BYTES, worldDeliveryPartPath } from './worldDelivery.ts';
 import type { WorldAtmosphereWire, WorldManifestWire } from './worldManifest.ts';
 
 export const REGIONAL_INDEX_FORMAT = 'ashfox-regional';
@@ -69,9 +75,54 @@ export type RegionalOutput =
 
 export interface RegionalFileRef {
   readonly path: string;
+  /** Of the whole file, also where it is in parts; a reader checks it after joining them. */
   readonly bytes: number;
   readonly sha256: string;
+  /** The digest of each part, in order, of a file that lies in parts. */
+  readonly parts?: readonly string[];
 }
+
+/** `current.json` of a world directory. */
+export interface RegionalPointer {
+  readonly generation: string;
+  readonly indexParts?: readonly string[];
+}
+
+/** The files on disk that hold a file, in order. */
+export const regionalPartPaths = ({
+  path,
+  parts,
+}: Pick<RegionalFileRef, 'path' | 'parts'>): readonly string[] =>
+  parts ? parts.map((_, at) => worldDeliveryPartPath(path, at)) : [path];
+
+/** A file as it lies on disk: whole, or cut into parts of at most `max` bytes. */
+export const splitRegionalFile = (
+  path: string,
+  bytes: Uint8Array,
+  max: number = WORLD_PART_MAX_BYTES,
+): readonly { readonly path: string; readonly bytes: Uint8Array }[] =>
+  bytes.length <= max
+    ? [{ path, bytes }]
+    : Array.from({ length: Math.ceil(bytes.length / max) }, (_, at) => ({
+        path: worldDeliveryPartPath(path, at),
+        bytes: bytes.subarray(at * max, (at + 1) * max),
+      }));
+
+/** The bytes of a file from what lies on disk; `read` takes each path of `regionalPartPaths`. */
+export const joinRegionalFile = (
+  file: Pick<RegionalFileRef, 'path' | 'parts'>,
+  read: (path: string, at: number) => Uint8Array,
+): Uint8Array => {
+  const pieces = regionalPartPaths(file).map(read);
+  if (pieces.length === 1) return pieces[0]!;
+  const bytes = new Uint8Array(pieces.reduce((sum, piece) => sum + piece.length, 0));
+  let offset = 0;
+  for (const piece of pieces) {
+    bytes.set(piece, offset);
+    offset += piece.length;
+  }
+  return bytes;
+};
 
 export interface RegionalRange {
   readonly offset: number;
@@ -440,6 +491,7 @@ const FILE_WIRE: WireTable = {
   path: wireRequired('text'),
   bytes: wireRequired('index'),
   sha256: wireRequired('text'),
+  parts: wireOptional('list'),
 };
 
 const LAYER_WIRE: WireTable = {
@@ -493,6 +545,7 @@ const checkFile = (value: unknown, label: string, closed = true): RegionalFileRe
   if (parts.some((part) => !/^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(part))) {
     fail(`${label} leaves its generation: ${file.path}`);
   }
+  if (file.parts?.some((digest) => typeof digest !== 'string')) fail(`${label}.parts is no digest`);
   return file;
 };
 
@@ -559,6 +612,7 @@ export const readRegionalHeader = (line: string): RegionalHeader => {
 const readTile = (value: unknown): RegionalTileRecord => {
   const tile = checked<RegionalTileRecord>(value, TILE_WIRE, 'tile');
   const pack = checkFile(tile.pack, 'pack');
+  if (pack.parts) fail(`${pack.path} is read by ranges and cannot lie in parts`);
   const label = `tile ${tile.level}/${tile.x}/${tile.z}`;
   for (const side of REGIONAL_SIDES) {
     checked<RegionalDrawRange>(tile.closing[side], DRAW_WIRE, `${label}.closing.${side}`);
@@ -612,6 +666,36 @@ export const readRegionalIndex = (text: string): RegionalIndex => {
   }
   if (!end || end.tiles !== tiles.size) fail('is cut off');
   return { header, tiles };
+};
+
+/** The files the header names, each once; materials of a model may share a map. */
+export const regionalHeaderFiles = ({
+  scene,
+  arrays,
+  archetypes,
+}: RegionalHeader): readonly RegionalFileRef[] => {
+  const refs = [
+    scene,
+    ...Object.values(arrays).flatMap(({ base, mr, normal }) => [base, mr, normal]),
+    ...archetypes.flatMap(({ files, maps = [] }) => [
+      ...files,
+      ...maps.flatMap((map) => Object.values(map) as RegionalFileRef[]),
+    ]),
+  ];
+  return [...new Map(refs.map((ref) => [ref.path, ref])).values()];
+};
+
+/**
+ * Every file of a generation as it lies on disk, by its path in it: the index, what the header
+ * names and the tile packs. Whoever copies, packs or checks a generation takes this list.
+ */
+export const regionalGenerationFiles = (
+  { header, tiles }: RegionalIndex,
+  indexParts?: readonly string[],
+): readonly string[] => {
+  const index = { path: REGIONAL_INDEX_FILE, parts: indexParts };
+  const packs = Array.from(tiles.values(), ({ pack }) => pack);
+  return [index, ...regionalHeaderFiles(header), ...packs].flatMap(regionalPartPaths);
 };
 
 /** Blocks from `eye` to the square of a tile, along the longer axis. */

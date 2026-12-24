@@ -9,7 +9,9 @@ import type { GameAssetPack } from '@ashfox/engine-core/exports/nonWorld';
 import { decodeUtf8 } from '@ashfox/internal-contracts';
 import {
   REGIONAL_INDEX_FILE,
+  joinRegionalFile,
   readRegionalHeader,
+  type RegionalPointer,
   type RegionalScene,
 } from '../../../../library/sdk/spec/regionalIndex';
 import { BuildFailure, type Artifact, type LoopAudioMetadata } from '../../bundle/contract';
@@ -66,12 +68,15 @@ const mergeWorldAmbience = (
 
 /** What a world plays, from the scene file of the generation its pointer names. */
 const soundscapeOf = (pointer: string, builder: PackBuilder): RegionalScene['soundscape'] => {
-  const text = (path: string): string => decodeUtf8(builder.bytes(path));
-  const { generation } = JSON.parse(text(pointer)) as { generation: string };
+  const { generation, indexParts } = JSON.parse(
+    decodeUtf8(builder.bytes(pointer)),
+  ) as RegionalPointer;
   const under = `${pointer.slice(0, pointer.lastIndexOf('/'))}/generations/${generation}/`;
-  const index = text(under + REGIONAL_INDEX_FILE);
+  const text = (file: Parameters<typeof joinRegionalFile>[0]): string =>
+    decodeUtf8(joinRegionalFile(file, (path) => builder.bytes(under + path)));
+  const index = text({ path: REGIONAL_INDEX_FILE, parts: indexParts });
   const { scene } = readRegionalHeader(index.slice(0, index.indexOf('\n')));
-  return (JSON.parse(text(under + scene.path)) as RegionalScene).soundscape;
+  return (JSON.parse(text(scene)) as RegionalScene).soundscape;
 };
 
 const collectMergedWorldAmbience = (

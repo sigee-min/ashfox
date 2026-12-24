@@ -1,16 +1,21 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { unzipSync } from 'fflate';
 import { currentOf, publishRegional } from '../../../asset-build/src/bundle/regional/publish';
+import { checkWorldFiles, verifyGeneration } from '../../../asset-build/src/bundle/regional/verify';
 import { buildRegionalWorld } from '../../../asset-build/src/node/regionalBuild';
 import { readSnapshot } from '../../../asset-build/src/node/snapshot';
+import { archivePack } from '../../../asset-build/src/packs/archive';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 import { ASUB_WIRE } from '../../../library/sdk/spec/worldWire';
 import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
 import { openRegionalSource } from '../../../library/sdk/three/core/regionalSource';
 import { createRegionalStream } from '../../../library/sdk/three/core/regionalStream';
+import { regionalFacts } from '../../src/export/regionalFacts';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import * as regional from '../../src/compiler/world/regional';
@@ -434,7 +439,7 @@ const workspace = async (root: string) => {
   assert.deepEqual([generation, written, linked], [first.generation, 0, 0], 'kept');
   const output = join(root, 'dist/worlds/w');
   const unmoved = (name: string) => {
-    assert.equal(currentOf(output), first.generation, `${name} moved the current generation`);
+    assert.equal(currentOf(output)?.generation, first.generation, `${name} moved the generation`);
     assert.ok(!readdirSync(output).some((f) => f.startsWith('.staging-')), `${name} left staging`);
   };
   declare(true);
@@ -446,6 +451,46 @@ const workspace = async (root: string) => {
   setImmediate(() => cancel.abort());
   await assert.rejects(build(cancel.signal), { code: 'build.cancelled' });
   unmoved('a cancelled build');
+};
+
+/** A file over the cap lies in parts; tried below, at and above the size of the scene file. */
+const inParts = async (world: delivery.RegionalWrite, whole: string, root: string) => {
+  const size = readFileSync(
+    join(whole, 'generations', currentOf(whole)!.generation, 'scene.json'),
+  ).length;
+  const factsOf = (read: (path: string) => Uint8Array) => {
+    const { generation, ...facts } = regionalFacts(read);
+    assert.ok(generation);
+    return facts;
+  };
+  const expected = factsOf((path) => readFileSync(join(whole, path)));
+  for (const partBytes of [size + 1, size, size - 1]) {
+    const out = mkdtempSync(join(root, 'parts-'));
+    const outputs = delivery.writeRegional({ ...world, partBytes });
+    const { directory } = await publishRegional(out, outputs, { partBytes });
+    const cut = partBytes < size;
+    assert.equal(existsSync(join(directory, 'scene.json')), !cut);
+    assert.equal(Boolean(currentOf(out)!.indexParts), cut);
+    const names = readdirSync(out, { recursive: true, encoding: 'utf8' }).filter((name) =>
+      statSync(join(out, name)).isFile(),
+    );
+    const files = names.map((path) => ({ path, bytes: readFileSync(join(out, path)) }));
+    const zip = archivePack('world', 'world', true, files, 0).at(-1)!;
+    const read = unzipSync(zip.bytes);
+    checkWorldFiles(Object.keys(read), (path) => read[path]!);
+    assert.deepEqual(
+      factsOf((path) => read[path]!),
+      expected,
+    );
+    if (!cut) continue;
+    const [first, second] = ['000', '001'].map((at) => `scene.json.part-${at}.bin`);
+    const parts = currentOf(out)!.indexParts;
+    writeFileSync(join(directory, first!), 'x');
+    await assert.rejects(verifyGeneration(directory, parts), /part-000\.bin does not match/);
+    rmSync(join(directory, second!));
+    const rest = Object.keys(read).filter((path) => !path.endsWith(second!));
+    assert.throws(() => checkWorldFiles(rest, (path) => read[path]!), /part-001\.bin is missing/);
+  }
 };
 
 const run = async (): Promise<void> => {
@@ -522,7 +567,11 @@ const run = async (): Promise<void> => {
           yield* change ? change(output) : [output];
         }
       }
-      await assert.rejects(publishRegional(root, outputs(), cancel.signal), refused, name);
+      await assert.rejects(
+        publishRegional(root, outputs(), { signal: cancel.signal }),
+        refused,
+        name,
+      );
       const current = JSON.parse(readFileSync(join(root, 'current.json'), 'utf8'));
       assert.equal(current.generation, first.generation, `${name} moved the current generation`);
     }
@@ -531,6 +580,7 @@ const run = async (): Promise<void> => {
     await assert.rejects(publishRegional(root, text), /"kit\.hall" has no exterior\.glb model/);
     check(first.directory, plan);
     await readBack(root);
+    await inParts(world, root, mkdtempSync(join(root, 'split-')));
     const fourWorkers = delivery.writeRegional({ ...world, poolOf: poolOf(Infinity) });
     const again = await publishRegional(root, fourWorkers);
     assert.equal(again.generation, first.generation, 'four workers wrote other bytes');
