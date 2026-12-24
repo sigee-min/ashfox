@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { unzipSync } from 'fflate';
@@ -33,7 +34,7 @@ import { compileDirectoryStructure } from '../../src/compiler/directory/structur
 import * as regional from '../../src/compiler/world/regional';
 import { exteriorSampler, normalizeTerrain } from '../../src/compiler/world/regions';
 import { sampleBaseTicks } from '../../src/compiler/world/regions/catchment';
-import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
+import { encodeGlbContainer, parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { propagateBlockLight } from '../../src/lighting/voxelLight';
 import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
@@ -110,10 +111,12 @@ const encode = async ({ layers, width }: delivery.RegionalImage) => {
 /** A model of one cube of `side` blocks, as the GLB it ships. */
 const cube = (side: number) => {
   const box = { min: [0, 0, 0], max: [side, side, side] };
-  const accessors = [{ componentType: 5126, count: 8, type: 'VEC3', ...box }];
+  const accessors = [{ componentType: 5122, count: 8, type: 'VEC3', ...box }];
   const meshes = [{ primitives: [{ attributes: { POSITION: 0 } }] }];
   const scene = { scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes, accessors };
-  const bytes = encodeGlbContainer({ asset: { version: '2.0' }, ...scene }, new Uint8Array(0));
+  const asset = { version: '2.0' };
+  const quantized = { asset, extensionsUsed: ['KHR_mesh_quantization'], ...scene };
+  const bytes = encodeGlbContainer(quantized, new Uint8Array(0));
   return { files: [{ role: 'exterior.glb', bytes }] };
 };
 /** The hearth of a hall is one model and the rest of its furniture another. */
@@ -770,6 +773,121 @@ const hosted = async (root: string): Promise<void> => {
   assert.deepEqual(left, [0, 0, 0], 'a cancelled load leaves something behind');
 };
 
+type Edit = (bytes: Buffer) => Uint8Array;
+const inGlb = (edit: (gltf: any, ground: any) => void): Edit => {
+  return (bytes) => {
+    const { gltf, binChunk } = parseGlbContainer<any>(bytes)!;
+    edit(gltf, gltf.meshes[0].primitives[0]);
+    return encodeGlbContainer(gltf, binChunk!);
+  };
+};
+const heights = (by: (at: number) => number): Edit => {
+  return (bytes) => {
+    const next = Buffer.from(bytes);
+    for (let at = 0; at < next.length / 2; at += 1) {
+      next.writeInt16LE(next.readInt16LE(at * 2) + by(at), at * 2);
+    }
+    return next;
+  };
+};
+const named = (bytes: Uint8Array) => ({
+  bytes: bytes.length,
+  sha256: `sha256:${createHash('sha256').update(bytes).digest('hex')}`,
+});
+/** One section of a tile, or a whole model file, changed and named again in the index. */
+const tamper = (directory: string, path: string, section: string, edit: Edit): void => {
+  const index = join(directory, spec.REGIONAL_INDEX_FILE);
+  const lines = readFileSync(index, 'utf8').split('\n');
+  const at = lines.findIndex((line) => line.includes(`"${path}"`));
+  const record = JSON.parse(lines[at]!);
+  let next = readFileSync(join(directory, path));
+  if (record.sections) {
+    let offset = 0;
+    const parts = Object.entries<spec.RegionalRange>(record.sections).map(([name, range]) => {
+      const old = next.subarray(range.offset, range.offset + range.length);
+      const part = name === section ? edit(old) : old;
+      const { bytes: length, sha256 } = named(part);
+      record.sections[name] = { offset, length, sha256 };
+      offset += length;
+      return part;
+    });
+    next = Buffer.concat(parts);
+    Object.assign(record.pack, named(next));
+  } else {
+    next = Buffer.from(edit(next));
+    const files = record.archetypes.flatMap((a: spec.RegionalArchetype) => a.files);
+    for (const file of files) if (file.path === path) Object.assign(file, named(next));
+  }
+  lines[at] = JSON.stringify(record);
+  writeFileSync(join(directory, path), next);
+  writeFileSync(index, lines.join('\n'));
+};
+/** Each hard limit of a finished world refuses bytes that pass it by. */
+const limits = async (published: string, root: string): Promise<void> => {
+  const read = readFileSync(join(published, spec.REGIONAL_INDEX_FILE), 'utf8');
+  const { header } = spec.readRegionalIndex(read);
+  const model = header.archetypes.find(({ id }) => id === 'kit.post')!.files[0]!.path;
+  const tile = 'tiles/0_0_0.pack';
+  const rows: readonly (readonly [RegExp, string, string, Edit])[] = [
+    [
+      /wall|level faces|without a top/,
+      tile,
+      'mesh',
+      inGlb((g, p) => {
+        g.accessors[p.indices].count -= 6;
+      }),
+    ],
+    [
+      /turned away/,
+      tile,
+      'mesh',
+      inGlb((g, p) => (g.accessors[p.attributes.NORMAL].componentType += 1)),
+    ],
+    [/one ground and one water/, tile, 'mesh', inGlb((g, p) => g.meshes[0].primitives.push(p))],
+    [
+      /262144 vertices/,
+      tile,
+      'mesh',
+      inGlb((g, p) => (g.accessors[p.attributes.POSITION].count = 262145)),
+    ],
+    [
+      /float32/,
+      tile,
+      'mesh',
+      inGlb((g, p) => (g.accessors[p.attributes.POSITION].componentType = 5126)),
+    ],
+    [/not meshopt/, tile, 'mesh', inGlb((g) => (g.extensionsUsed = ['KHR_mesh_quantization']))],
+    [/spike/, tile, 'height', heights((at) => (at === 0 ? 1000 : 0))],
+    [/feet stand off/, tile, 'height', heights(() => 1)],
+    [/over 2097152 bytes/, tile, 'nav', (b) => Buffer.concat([b, Buffer.alloc(2 ** 21)])],
+    [/draws \d+ times/, model, '', inGlb((g, p) => (g.meshes[0].primitives = Array(17).fill(p)))],
+  ];
+  for (const [message, path, section, edit] of rows) {
+    const copy = mkdtempSync(join(root, 'limit-'));
+    cpSync(published, copy, { recursive: true });
+    tamper(copy, path, section, edit);
+    await assert.rejects(verifyGeneration(copy), { code: 'quality.gate', message }, `${message}`);
+  }
+};
+
+/** Every name a world and its pack give, changed; strings keep their paths. */
+const renamed = (text: string): string => {
+  const names =
+    /"[^"]*"|\b(w|k|ground|core|main|homes|lamps|gate|coast|bay|gravel|a|ink|grit|hall|post)\b/g;
+  return text.replace(names, (match, name) => (name ? `${name}_x` : match));
+};
+/** What every tile draws, without the names its objects carry. */
+const shapesOf = (directory: string) => {
+  const text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8');
+  return [...spec.readRegionalIndex(text).tiles.values()].map(({ pack, sections }) => {
+    const bytes = readFileSync(join(directory, pack.path));
+    const { offset, length } = sections.placements ?? { offset: 0, length: 0 };
+    const listed = bytes.subarray(offset, offset + length).toString() || '[]';
+    const placed = JSON.parse(listed).map(({ id, ...at }: spec.RegionalPlacement) => at);
+    return [pack.path, sections.mesh?.sha256, sections.height?.sha256, placed];
+  });
+};
+
 const run = async (): Promise<void> => {
   await Promise.all([waitForMeshoptEncoder(), glbDecoderReady]);
   const { selection, movement } = vectors;
@@ -857,6 +975,28 @@ const run = async (): Promise<void> => {
     const text = delivery.writeRegional({ ...world, archetypeOf: async () => ({ files }) });
     await assert.rejects(publishRegional(root, text), /"kit\.hall" has no exterior\.glb model/);
     check(first.directory, plan);
+    await limits(first.directory, root);
+    const mine = load('a/kit.ashfox', renamed(KIT)).pack!;
+    const draftOf = wi.parseWorldIntent(renamed(WORLD), 'a/world.ashfox').draft!;
+    const namedIntent = wi.resolveWorldIntent(draftOf, [mine.module]).intent!;
+    const named = { ...input, intent: namedIntent, packs: [mine, load(ground).pack!] };
+    const replanned = regional.planRegionalWorld(named);
+    assert.ok(replanned.ok, JSON.stringify(replanned));
+    const twin = await publishRegional(
+      mkdtempSync(join(root, 'named-')),
+      delivery.writeRegional({
+        ...world,
+        input: named,
+        plan: replanned.plan,
+        scene: delivery.resolveRegionalScene(named, replanned.plan, {
+          scope,
+          read: access.read,
+          gridOf,
+        }),
+      }),
+    );
+    assert.notEqual(twin.generation, first.generation, 'nothing was renamed');
+    assert.deepEqual(shapesOf(twin.directory), shapesOf(first.directory), 'a name shaped a tile');
     const [terrain, far] = [normalizeTerrain(plan.terrain), 4096];
     const sample = exteriorSampler(terrain, plan.summary, 2 * far);
     const at = (n: number, g = sample(far, far, Math.ceil(2 ** n / 2), 0, 2 ** n)) =>

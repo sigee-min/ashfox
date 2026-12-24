@@ -38,6 +38,8 @@ import {
   type DiskCacheContext,
 } from '../bundle/contract';
 import { currentOf, publishRegional } from '../bundle/regional/publish';
+import { checkGroundHere, runGroundTask } from '../bundle/regional/gate';
+import type { CheckGround } from '../bundle/regional/gate';
 import { verifyGeneration } from '../bundle/regional/verify';
 import { compareText } from '@ashfox/internal-contracts';
 import { digest, json } from '../shared/digest';
@@ -109,6 +111,19 @@ const tilePool =
     };
   };
 
+/** The geometry checks of a generation, on workers where there are more than one. */
+const groundPool =
+  (size: number, signal?: AbortSignal): CheckGround =>
+  async (tasks) => {
+    if (size <= 1) return checkGroundHere(tasks);
+    const pool = createWorkerPool(getPoolWorkerPath(), size, signal, size);
+    try {
+      return await pool.run(tasks, runGroundTask);
+    } finally {
+      await pool.close();
+    }
+  };
+
 interface Publication {
   /** Files the workspace delivers on their own: each passes the gate of its kind here too. */
   readonly delivered: ReadonlySet<string>;
@@ -156,7 +171,8 @@ const publishWorld = async (
     check?.(plan.warnings);
   };
   try {
-    const published = await publishRegional(root, checked(), { signal });
+    const checkGround = groundPool(jobs, signal);
+    const published = await publishRegional(root, checked(), { signal, checkGround });
     return { ...published, arrays: report!.arrays, warnings: plan.warnings };
   } catch (error) {
     assertNotAborted(signal);
@@ -249,7 +265,8 @@ export const buildRegionalWorld = async (
   const current = currentOf(root);
   if (kept && current?.generation === kept.generation) {
     const directory = path.join(root, 'generations', kept.generation);
-    const intact = await verifyGeneration(directory, current.indexParts).then(
+    const checkGround = groundPool(resolveWorkerCount(Number.MAX_SAFE_INTEGER), signal);
+    const intact = await verifyGeneration(directory, current.indexParts, checkGround).then(
       () => true,
       () => false,
     );

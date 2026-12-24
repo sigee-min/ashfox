@@ -26,6 +26,8 @@ import type {
   RegionalPointer,
   RegionalTileRecord,
 } from '../../../../library/sdk/spec/regionalIndex';
+import { assertGrounds, checkGroundHere, createWorldGate } from './gate';
+import type { CheckGround, Built, GroundTask } from './gate';
 
 /** As the engine names a digest. */
 const sha256Of = (bytes: Uint8Array): string =>
@@ -66,7 +68,8 @@ const checkTile = (
   directory: string,
   tile: RegionalTileRecord,
   { minTx, minTz, maxTx, maxTz }: RegionalHeader['bounds'],
-): void => {
+  gate: ReturnType<typeof createWorldGate>,
+): Built[] => {
   const pack = readChecked(directory, tile.pack);
   const order: readonly string[] = REGIONAL_SECTION_ORDER;
   let end = 0;
@@ -87,12 +90,14 @@ const checkTile = (
   if (tile.placements > 0) needed.push('placements');
   const missing = needed.find((name) => !tile.sections[name]);
   if (missing) refuse(`${tile.pack.path} lacks its ${missing} section`);
+  return gate(tile, pack, tile.level === 0 && inside);
 };
 
 /** Checks every file and tile; returns how many files the index names, itself included. */
 export const verifyGeneration = async (
   directory: string,
   indexParts?: readonly string[],
+  checkGround: CheckGround = checkGroundHere,
 ): Promise<number> => {
   const index = regionalPartPaths({ path: REGIONAL_INDEX_FILE, parts: indexParts });
   const pieces = function* () {
@@ -107,14 +112,19 @@ export const verifyGeneration = async (
   let files = index.length;
   let ended = false;
   const waiting = new Set<string>();
+  let gate: ReturnType<typeof createWorldGate> | undefined;
+  const grounds: Omit<GroundTask, 'built'>[] = [];
+  const built: Built[] = [];
   for await (const line of lines) {
     if (ended) refuse('the index goes on after its end record');
     if (!header) {
       header = readRegionalHeader(line);
+      const named = new Map<string, Uint8Array>();
       for (const file of regionalHeaderFiles(header)) {
-        readChecked(directory, file);
+        named.set(file.path, readChecked(directory, file));
         files += regionalPartPaths(file).length;
       }
+      gate = createWorldGate(header, (path) => named.get(path)!);
       continue;
     }
     const record = readRegionalLine(line);
@@ -123,8 +133,11 @@ export const verifyGeneration = async (
       ended = true;
       continue;
     }
-    checkTile(directory, record.tile, header.bounds);
+    built.push(...checkTile(directory, record.tile, header.bounds, gate!));
     claim(waiting, record.tile);
+    const file = join(directory, record.tile.pack.path);
+    const side = header.tileBlocks;
+    grounds.push({ kind: 'check-regional-ground', file, tile: record.tile, side });
     tiles += 1;
     files += 1;
   }
@@ -134,6 +147,8 @@ export const verifyGeneration = async (
   if (waiting.size !== expected.length || !expected.every((key) => waiting.has(key))) {
     refuse('the tiles do not add up to the roots');
   }
+  const tasks = grounds.map((ground) => ({ ...ground, built }));
+  assertGrounds(tasks, await checkGround(tasks));
   return files;
 };
 
