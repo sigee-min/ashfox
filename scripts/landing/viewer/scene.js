@@ -49,13 +49,6 @@ export const assertValidWorldHandle = (world, src) => {
   return world;
 };
 
-/** The root states the start view of the scene as its spawn, and the world takes its lens. */
-const applyStartView = (world) => {
-  const { position, target, camera } = world.world.start;
-  world.root.userData.worldMeta.cameraSpawn = { position, target };
-  world.setCamera(camera);
-};
-
 const MAX_WARM_SESSIONS = 2;
 const worldSessions = new Map();
 let activeWorldLeases = 0;
@@ -138,7 +131,7 @@ const createSessionFetch =
     if (init.headers?.Range) {
       return fetch(url, { ...init, signal: AbortSignal.any([own, init.signal].filter(Boolean)) });
     }
-    let entry = session.files.get(url);
+    let entry = init.cache === 'reload' ? undefined : session.files.get(url);
     if (!entry) {
       if (url.split('?')[0].endsWith('/current.json')) manifestFetches += 1;
       entry = fetch(url, { signal: own })
@@ -223,7 +216,8 @@ export const loadWorldRuntime = async ({
   try {
     const world = await runtime.loadWorld(src, { signal, enableAtmosphere: false });
     assertValidWorldHandle(world, src);
-    applyStartView(world);
+    // The root states where the start view stands; the world takes its lens.
+    world.setCamera(world.world.start.camera);
     session.loaded();
     return { runtime, world };
   } catch (err) {
