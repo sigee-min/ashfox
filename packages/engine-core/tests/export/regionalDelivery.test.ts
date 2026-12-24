@@ -24,6 +24,7 @@ import {
 } from '../../../library/sdk/three/adapters/v185';
 import { bindKtx2Reader } from '../../../library/sdk/three/core/regionalTextures';
 import { openRegionalSource } from '../../../library/sdk/three/core/regionalSource';
+import { assembleRegionalZip } from '../../../library/sdk/three/core/regionalZip';
 import { createRegionalStream } from '../../../library/sdk/three/core/regionalStream';
 import { regionalFacts } from '../../src/export/regionalFacts';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
@@ -628,6 +629,13 @@ const inParts = async (world: delivery.RegionalWrite, whole: string, root: strin
     );
     if (!cut) continue;
     await hosted(out);
+    // The ZIP of the SDK holds the directory as it lies.
+    const fetchFn = (async (url: string) =>
+      new Response(readFileSync(join(out, url)))) as typeof fetch;
+    const packed = await assembleRegionalZip('current.json', { fetchFn, prefix: 'w' });
+    const entries = unzipSync(new Uint8Array(await packed.arrayBuffer()));
+    assert.deepEqual(Object.keys(entries).sort(), names.map((name) => `w/${name}`).sort());
+    assert.ok(names.every((name) => readFileSync(join(out, name)).equals(entries[`w/${name}`]!)));
     const [first, second] = ['000', '001'].map((at) => `scene.json.part-${at}.bin`);
     const parts = currentOf(out)!.indexParts;
     writeFileSync(join(directory, first!), 'x');
