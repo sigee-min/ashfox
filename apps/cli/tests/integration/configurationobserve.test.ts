@@ -9,7 +9,8 @@ void runObservationParity('ashfox-config-observe-', [
     caller: undefined,
     views: ['default'],
     buildArgs: [],
-    expected: { hasFlora: false, flowSpeed: 2.5 },
+    flowSpeed: 2.5,
+    bare: true,
   },
   {
     name: 'caller-only',
@@ -17,6 +18,7 @@ void runObservationParity('ashfox-config-observe-', [
     caller: { world: { floraDensity: 0 }, water: { flowSpeed: 2.5 } },
     views: ['default'],
     buildArgs: ['--set', 'world.floraDensity=0', '--set', 'water.flowSpeed=2.5'],
-    expected: { hasFlora: false, flowSpeed: 2.5 },
+    flowSpeed: 2.5,
+    bare: true,
   },
 ]);
