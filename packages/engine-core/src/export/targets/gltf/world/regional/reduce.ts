@@ -50,10 +50,20 @@ const turnsThrough = ({ from, at }: Cell): boolean => {
   );
 };
 
+/** Where kinds meet in one column the sea wins over a lake, and a lake over a stream. */
+const bodyOf = (wet: readonly Cell[]): Cell[] => {
+  const kind = Math.max(...wet.map(({ from, at }) => from.waterKind[at]!));
+  return wet.filter(({ from, at }) => from.waterKind[at] === kind);
+};
+
 /** The children that decide the ground of a parent column. */
 const groundOf = (cells: readonly Cell[], level: number) => {
   const wet = cells.filter(isWet);
-  if (wet.length >= 2 || wet.some(turnsThrough)) return { pick: wet, wet, flags: 0 };
+  if (wet.length >= 2 || wet.some(turnsThrough)) {
+    // The column is one body's: its kind, its height and its bed come from that body's cells.
+    const body = bodyOf(wet);
+    return { pick: body, wet: body, flags: 0 };
+  }
   const dry = cells.filter((cell) => !wet.includes(cell));
   const pick = dry.length > 0 ? dry : [...cells];
   const streets = flagged(pick, paved);
@@ -73,7 +83,6 @@ const reduceGround = (cells: readonly Cell[], level: number, out: Columns, at: n
   out.flags[at] = flags;
   if (wet.length > 0) {
     out.water[at] = Math.max(...wet.map((cell) => cell.from.water[cell.at]!));
-    // Where kinds meet in one column the sea wins over a lake, and a lake over a stream.
     out.waterKind[at] = Math.max(...wet.map((cell) => cell.from.waterKind[cell.at]!));
   }
   return Math.max(...cells.map((cell) => Math.abs(cell.from.ground[cell.at]! - ground)));
