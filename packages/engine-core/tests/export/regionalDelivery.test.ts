@@ -13,6 +13,7 @@ import { buildRegionalWorld } from '../../../asset-build/src/node/regionalBuild'
 import { readSnapshot } from '../../../asset-build/src/node/snapshot';
 import { archivePack } from '../../../asset-build/src/packs/archive';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
+import { decodeVoxelRayPayload } from '../../../library/sdk/spec/voxelGi';
 import { ASUB_WIRE } from '../../../library/sdk/spec/worldWire';
 import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
@@ -42,6 +43,8 @@ import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshop
 import { propagateBlockLight } from '../../src/lighting/voxelLight';
 import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
+import { buildRayPayload } from '../../src/export/targets/gltf/world/regional/bricks';
+import { CELL_FLAG } from '../../src/export/targets/gltf/world/regional/types';
 import { createRecordScope } from '../../src/project/stdlib/records';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import * as wi from '../../src/project/world/intent';
@@ -497,6 +500,33 @@ const residency = async (
   }
 };
 /** Only a finest tile has banks: the water of a coarse one does not grow the damp ground. */
+/** A ray brick that no ray can enter is not sent; one open half row against a face keeps it. */
+const buried = (): void => {
+  const [pad, height] = [1, 48];
+  const size = 8 + 2 * pad;
+  // Matter up to the seventeenth block of three bricks of eight.
+  const codes = new Uint16Array(size * size * height).map((_, at) => Number(at % height < 34));
+  const volume = { size, pad, y0: 0, height, codes } as Parameters<typeof buildRayPayload>[0];
+  const cells = {
+    flags: Uint8Array.of(0, CELL_FLAG.opaque),
+    albedo: new Float32Array(3),
+    emissive: new Float32Array(6),
+    extent: new Float32Array(2),
+  };
+  const sent = () =>
+    decodeVoxelRayPayload(
+      buildRayPayload(
+        volume,
+        { tx: 0, tz: 0, columns: { side: 8 } } as Parameters<typeof buildRayPayload>[1],
+        { blockMeters: 1, cells } as unknown as Parameters<typeof buildRayPayload>[2],
+      ),
+    ).bricks.map(({ by }) => by);
+  assert.deepEqual(sent(), [2]);
+  // The upper half of the block west of the face of the lowest brick.
+  codes[(3 + pad) * size * height + 3 * 2 + 1] = 0;
+  assert.deepEqual(sent(), [0, 2]);
+};
+
 const banked = (): void => {
   const waterMeshes = new Set<THREE.Mesh>();
   const deps = { waterMeshes, adoptWaterConfig: () => undefined } as object;
@@ -1027,6 +1057,7 @@ const run = async (): Promise<void> => {
   await residency(vectors.residency, '0/0/0');
   await furnishing(vectors.residency);
   banked();
+  buried();
   const pack = load('a/kit.ashfox', KIT).pack!;
   // One module may hold records beside forwarded exports.
   assert.equal(createRecordScope(['a/kit.ashfox'], () => KIT).records.all('surface').length, 1);
