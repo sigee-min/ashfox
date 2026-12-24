@@ -18,7 +18,13 @@ import type {
 } from '../../../project/world/intent';
 import type { AccessFailureReason, CardinalDir, WalkCell, WalkSurfaceKind } from '../access';
 import type { Bounds2, PublicCell, QuarterTurn } from '../frontage';
-import type { CatchmentSummary, RegionGround, RegionTerrainSpec, SignedTile } from '../regions';
+import type {
+  CatchmentSummary,
+  RegionGround,
+  RegionTerrainSpec,
+  SignedTile,
+  WaterKind,
+} from '../regions';
 import type { StructureGrid } from '../../structure/contract';
 
 export type StructureShapeGrid = Pick<
@@ -182,6 +188,9 @@ export interface PlazaView {
   readonly middle: WalkCell;
 }
 
+/** An authored preview with `at` and `target` by name, else the view of the first plaza. */
+export type PlanStart = { readonly preview: string } | { readonly view: PlazaView };
+
 export interface ZonePlan {
   readonly id: string;
   readonly bounds: Bounds2;
@@ -234,6 +243,9 @@ export interface RegionalPlan {
     readonly message: string;
   }[];
   readonly zones: readonly ZonePlan[];
+  readonly start: PlanStart;
+  /** The kinds of water the world can show, in the order of the bodies of its scene. */
+  readonly waterKinds: readonly WaterKind[];
   readonly flights: readonly FlightGroup[];
   /** By `tx,tz`. */
   readonly tiles: ReadonlyMap<string, TileContent>;

@@ -1,5 +1,4 @@
 /** The level faces of a tile, merged into rectangles of equal faces: ground, roofs and water. */
-import { packWaterDepth } from '../worldBuffer';
 import { CLASSES } from './bake';
 import { columnAt } from './columns';
 import { lightClass, maxRunOf, solidFace, waterFace } from './faces';
@@ -160,15 +159,14 @@ const emitWater = (mesh: TileMesh, columns: Columns): void => {
       const water = columns.water[at]!;
       if (water === NO_WATER || water <= columns.ground[at]!) continue;
       const depth = water - columns.ground[at]!;
-      const marine = Number((columns.flags[at]! & COLUMN_FLAG.marine) > 0);
-      keys[z * side + x] = ((water + 32768) * 65536 + depth) * 2 + marine;
+      keys[z * side + x] = ((water + 32768) * 65536 + depth) * 4 + columns.waterKind[at]!;
     }
   }
   rectangles(side, keys, maxRunOf(mesh.spec), ({ x0, x1, z0, z1, key }) => {
-    const depth = (Math.floor(key / 2) % 65536) * mesh.spec.blockMeters * 0.5;
-    const at = Math.floor(key / 131072) - 32768;
+    const depth = (Math.floor(key / 4) % 65536) * mesh.spec.blockMeters * 0.5;
+    const at = Math.floor(key / 262144) - 32768;
     const face = { facing: 'up' as const, at, a0: x0, a1: x1, b0: z0, b1: z1 };
-    waterFace(mesh, face, packWaterDepth(depth, key % 2));
+    waterFace(mesh, face, depth, key % 4);
   });
 };
 

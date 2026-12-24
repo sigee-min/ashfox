@@ -1,8 +1,16 @@
 /** The macro plan of a world: its terrain, surfaces and every zone, solved once. */
-import { STREAM_FLOW_THRESHOLD_M2 } from '../regions';
+import {
+  normalizeTerrain,
+  STREAM_FLOW_THRESHOLD_M2,
+  WATER_LAKE,
+  WATER_OCEAN,
+  WATER_STREAM,
+  type WaterKind,
+} from '../regions';
 import { planGround } from './columns';
 import { planFlights, type Flyer } from './flights';
 import { contentOf } from './lookup';
+import { planStart } from './startView';
 import { resolveTerrain } from './terrain';
 import { indexTiles } from './tiles';
 import {
@@ -20,21 +28,35 @@ const factsOf = ({ intent: { look, audio, span }, packs }: RegionalInput) => ({
   ambience: audio ? contentOf(packs, audio, 'audio', span).rules : [],
 });
 
+/**
+ * The sea where ground can lie under its level, also beyond the grid, a lake where the catchment
+ * holds one and a stream where enough water gathers.
+ */
+const waterKindsOf = ({ spec, summary }: ReturnType<typeof resolveTerrain>): WaterKind[] => {
+  const terrain = normalizeTerrain(spec);
+  const basins = terrain.landforms
+    .filter((landform) => landform.kind === 'basin')
+    .reduce((sum, landform) => sum + Math.abs(landform.deltaTicks), 0);
+  const lowest = terrain.baseElevationTicks - terrain.reliefTicks - basins;
+  const found: [WaterKind, boolean][] = [
+    [WATER_OCEAN, lowest < terrain.seaLevelTicks || summary.isSea.some((sea) => sea === 1)],
+    [WATER_LAKE, summary.lakes.length > 0],
+    [WATER_STREAM, summary.flowM2.some((flow) => flow >= STREAM_FLOW_THRESHOLD_M2)],
+  ];
+  return found.flatMap(([kind, present]) => (present ? [kind] : []));
+};
+
 /** Sound rules that no listener of this world can satisfy, at whatever height it is. */
 const unheardRules = (
   { intent }: RegionalInput,
-  { ambience, summary, tiles }: Pick<RegionalPlan, 'ambience' | 'summary' | 'tiles'>,
+  { ambience, waterKinds, tiles }: Pick<RegionalPlan, 'ambience' | 'waterKinds' | 'tiles'>,
 ): RegionalPlan['warnings'] => {
-  const wet = () =>
-    summary.lakes.length > 0 ||
-    summary.isSea.some((sea) => sea === 1) ||
-    summary.flowM2.some((flow) => flow >= STREAM_FLOW_THRESHOLD_M2);
   const built = () => [...tiles.values()].some((tile) => tile.structures.length > 0);
   return ambience.flatMap((rule) => {
     const { nearWaterMeters: near, aboveMeters = -Infinity, belowMeters = Infinity } = rule;
     const lacking =
       (aboveMeters >= belowMeters && 'height') ||
-      (near !== undefined && !wet() && 'water') ||
+      (near !== undefined && waterKinds.length === 0 && 'water') ||
       (rule.space === 'inside' && !built() && 'building');
     if (!lacking) return [];
     const message = `${rule.name} matches no ${lacking} in ${intent.name}`;
@@ -81,6 +103,8 @@ export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
       ...facts,
       surfaces: scaledPlants(facts.surfaces, input.floraDensity),
       zones,
+      start: planStart(input.intent, zones),
+      waterKinds: waterKindsOf(terrain),
       flights,
       tiles: indexTiles(zones, flights, terrain.tileBlocks),
       stats,

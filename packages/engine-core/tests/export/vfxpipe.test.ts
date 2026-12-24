@@ -140,7 +140,8 @@ export terrain flat { base = 4m; relief = 0m; sea = 0m; top = ground.GrassTopSur
   {
     path: 'assets/worlds/island.ashfox',
     source: `ashfox 1 world island { import "./land.ashfox" as land; seed = 2; block = 1m;
-terrain ground { preset = land.flat; size = (64m, 64m); } }`,
+terrain ground { preset = land.flat; size = (64m, 64m); }
+preview gate { at = (20m, 20m, 20m); target = (0m, 8m, 0m); } }`,
   },
 ];
 const rejected = compileNonWorldDirectory(JSON.stringify(mixed), worldFiles, loadStdLibsCached());

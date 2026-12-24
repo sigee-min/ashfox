@@ -76,7 +76,8 @@ const inputOf = (seed: number, blocks: string): regional.RegionalInput => {
   import "./kit.ashfox" as k; import "./more.ashfox" as m; seed = ${seed}; block = 1m;
   terrain ground { preset = k.coast; size = (192m, 192m); }
   zone core { on = ground; scale = medium; density = 0.6; walk_width = 2; walk_surface = k.paving; }
-  path main { in = core; rank = local; surface = k.paving; } ${blocks} }`;
+  path main { in = core; rank = local; surface = k.paving; }
+  preview gate { at = (0m, 30m, 90m); target = (0m, 8m, 0m); } ${blocks} }`;
   put('a/world.ashfox', source);
   const { draft } = wi.parseWorldIntent(source, 'a/world.ashfox');
   const { intent, diagnostics } = wi.resolveWorldIntent(draft!, modules);

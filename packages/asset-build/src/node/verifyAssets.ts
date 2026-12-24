@@ -122,6 +122,23 @@ const verifyGameSoundAssets = (
   }
 };
 
+/** The files under `prefix` are one world: its pointer and what the index of its generation names. */
+const verifyWorldFiles = (
+  directory: string,
+  prefix: string,
+  files: readonly FileRecord[],
+  cache: Map<string, Buffer>,
+): void => {
+  try {
+    checkWorldFiles(
+      files.map((file) => file.path.slice(prefix.length)),
+      (path) => readCachedBytes(contained(directory, prefix + path), cache),
+    );
+  } catch (error) {
+    fail(`${prefix} ${error instanceof Error ? error.message : 'Invalid world'}`);
+  }
+};
+
 const verifyGameManifestAssets = (
   directory: string,
   root: string,
@@ -139,8 +156,18 @@ const verifyGameManifestAssets = (
   ]
     .map((f) => ({ ...f, path: root + f.path }))
     .sort((a, b) => compareText(a.path, b.path));
+  // The manifest names the pointer of a world; the index of its generation names the rest.
+  const indexed = new Set<string>();
+  for (const asset of manifest.assets) {
+    if (asset.kind !== 'world') continue;
+    const under = root + asset.meta.slice(0, asset.meta.lastIndexOf('/') + 1);
+    const files = assetFiles.filter((f) => f.path.startsWith(under));
+    verifyWorldFiles(directory, under, files, cache);
+    for (const { path } of files) if (path !== root + asset.meta) indexed.add(path);
+  }
   const actual = assetFiles
     .filter((f) => f.path.startsWith(root) && f.path !== root + manifestFile)
+    .filter((f) => !indexed.has(f.path))
     .sort((a, b) => compareText(a.path, b.path));
   if (!sameFileRecords(references, actual)) fail('Game manifest lineage mismatch');
   verifyGameSoundAssets(directory, root, manifest.assets, cache);
@@ -164,23 +191,6 @@ const verifyPackCoverage = (
     fail('Invalid pack file coverage');
   if (details.resourceRoot === 'game-assets')
     verifyGameManifestAssets(directory, root, details.manifest, assetFiles, cache);
-};
-
-const verifyWorldCoverage = (
-  directory: string,
-  assetId: string,
-  assetFiles: readonly FileRecord[],
-  cache: Map<string, Buffer>,
-): void => {
-  const prefix = `assets/${assetId}/`;
-  try {
-    checkWorldFiles(
-      assetFiles.map((file) => file.path.slice(prefix.length)),
-      (path) => readCachedBytes(contained(directory, prefix + path), cache),
-    );
-  } catch (error) {
-    fail(error instanceof Error ? error.message : 'Invalid world');
-  }
 };
 
 /** Validate one catalog asset entry, its file lineage, and domain-specific coverage. */
@@ -219,7 +229,7 @@ export const verifyCatalogAsset = (
   const details = verifyAssetMetadata(asset.kind, asset.metadata);
   if (details.kind === 'sound') verifySoundCoverage(directory, details.metadata, assetFiles, cache);
   if (details.kind === 'world')
-    verifyWorldCoverage(directory, asset.id as string, assetFiles, cache);
+    verifyWorldFiles(directory, `assets/${asset.id}/`, assetFiles, cache);
   if (details.kind === 'pack')
     verifyPackCoverage(directory, asset.id as string, details.metadata, assetFiles, cache);
   return {
