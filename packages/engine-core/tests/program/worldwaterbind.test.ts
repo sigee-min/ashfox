@@ -529,7 +529,9 @@ const manifestFor = (prod: typeof baseProd, settings?: AshfoxSettingsOverride) =
   assert.equal(findMat(seaIdx).extras?.ashfoxWater?.flowSpeed, 5);
 
   const root = new THREE.Group();
-  root.userData.worldMeta = precManifest;
+  // A body that states a clock for its waves goes by it.
+  const clocked = precManifest.water!.map((b) => (b.id === river.id ? { ...b, waveClock: 0 } : b));
+  root.userData.worldMeta = { ...precManifest, water: clocked };
   const meshes: THREE.Mesh[] = [seaIdx, riverIdx].map((idx) => {
     const mat = new THREE.MeshStandardMaterial({ name: 'world_water' });
     mat.userData.ashfoxWater = findMat(idx).extras!.ashfoxWater;
@@ -537,12 +539,12 @@ const manifestFor = (prod: typeof baseProd, settings?: AshfoxSettingsOverride) =
   });
   root.add(...meshes);
   const mounted = mountAshfoxWorldWater(root);
-  for (const [mesh, body] of [
-    [meshes[0]!, sea],
-    [meshes[1]!, river],
+  for (const [mesh, body, clock] of [
+    [meshes[0]!, sea, 5],
+    [meshes[1]!, river, 0],
   ] as const) {
     const u = (mesh.material as THREE.ShaderMaterial).uniforms;
-    assert.equal(u.uMotionSpeed!.value, 5);
+    assert.equal(u.uMotionSpeed!.value, clock);
     assert.equal(u.uFlowSpeed!.value, body.flowSpeedMps);
     assert.equal(u.uRippleSlope!.value, body.rippleSlope);
     assert.equal(u.uClarity!.value, body.clarity);

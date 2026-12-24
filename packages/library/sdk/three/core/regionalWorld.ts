@@ -22,6 +22,7 @@ import {
 } from './regionalDraw';
 import { createRegionalActors } from './regionalActors';
 import { regionalFixtures, type RegionalFixtures } from './regionalFixtures';
+import { createRegionalInteriors } from './regionalInteriors';
 import { createRegionalQueries } from './regionalQuery';
 import { createRegionalBricks } from './regionalBricks';
 import { createRegionalShore } from './regionalShore';
@@ -113,7 +114,11 @@ const extentOf = ({ header, tiles }: RegionalSource['index']) => {
     bm;
   const min = [bounds.minTx * side, heightMin, bounds.minTz * side] as const;
   const max = [bounds.maxTx * side, heightMax, bounds.maxTz * side] as const;
-  return { bm, side, heightMin, heightMax, min, max };
+  const span = side * 2 ** header.rootLevel;
+  const far = (at: number): number => Math.max(Math.abs(at), Math.abs(at + 1)) * span;
+  // The roots reach past the bounds; a far plane has to reach their farthest corner.
+  const reach = Math.max(...header.roots.map(([x, z]) => Math.hypot(far(x), far(z))));
+  return { bm, side, heightMin, heightMax, min, max, reach };
 };
 
 const createStream = (
@@ -165,6 +170,7 @@ class RegionalWorld {
   private readonly queries: ReturnType<typeof createRegionalQueries>;
   private readonly bricks: ReturnType<typeof createRegionalBricks>;
   private readonly actors: ReturnType<typeof createRegionalActors>;
+  private readonly interiors: ReturnType<typeof createRegionalInteriors>;
   private readonly handle: AshfoxRegionalWorldHandle;
 
   private atmosphere: AshfoxWorldAtmosphere | undefined;
@@ -229,11 +235,16 @@ class RegionalWorld {
       life: undefined,
       nightLights: [],
     };
+    // The file states the start in blocks; the root and its readers go by metres.
+    const { start } = world;
+    const [position, target] = [start.position, start.target].map((at) => at.map((v) => v * bm));
     this.root.userData.worldMeta = {
+      cameraSpawn: { position, target, fovDeg: start.camera.fov, camera: start.camera },
       size: Math.max(max[0] - min[0], max[2] - min[2]),
       heightMin,
       heightMax,
       playableBounds: { min, max },
+      reach: this.extent.reach,
       atmosphere: world.atmosphere,
       water: world.water,
       seaLevel: world.seaLevel,
@@ -294,9 +305,15 @@ class RegionalWorld {
       RESIDENT_MB[quality] << 20,
       this.events,
     );
+    this.interiors = createRegionalInteriors(header, {
+      stream: this.stream,
+      models: this.models,
+      draw: this.draw,
+    });
     this.queries = createRegionalQueries(header, (tx, tz) => {
       const key = regionalTileKey(0, tx, tz);
-      return tiles.has(key) ? this.stream.mountedOf(key) : null;
+      // A tile beyond the bounds has no height: there is no ground to ask about.
+      return tiles.get(key)?.sections.height ? this.stream.mountedOf(key) : null;
     });
     this.bricks = createRegionalBricks(
       source,
@@ -532,7 +549,7 @@ class RegionalWorld {
     this.syncFixtures();
     this.bricks.sync(this.stream.shown());
     this.water.syncBinding();
-    if (this.shore.sync(this.water.meshes)) this.atmosphere?.setShoreMap(this.shore.map);
+    if (this.shore.sync(this.draw.banks)) this.atmosphere?.setShoreMap(this.shore.map);
     this.syncWaterAtmo();
     this.weather.markOcclusionDirty();
   }
@@ -544,8 +561,23 @@ class RegionalWorld {
     this.lookFrom(target);
     this.stream.retarget(this.eye, REACH[this.quality]);
     await this.stream.settle(this.rank);
+    for (;;) {
+      this.furnish();
+      const loading = this.interiors.loading();
+      if (!loading || this.disposed) break;
+      await loading;
+    }
     this.afterSwap();
     return this.stats();
+  }
+
+  /** Follows the eye with the interiors; of the shown tiles exactly one has each placement. */
+  private furnish(): void {
+    const ground = this.stream.shown().map((tile) => {
+      const key = regionalTileKey(tile.level, tile.x, tile.z);
+      return { tile, placements: this.stream.mountedOf(key)!.placements };
+    });
+    this.interiors.update(ground, this.eyePoint, this.events);
   }
 
   private stats(): RegionalStreamStats {
@@ -655,6 +687,7 @@ class RegionalWorld {
     if (camera) this.lookFrom(camera);
     this.stream.retarget(this.eye, REACH[this.quality]);
     this.stream.step(this.rank, still);
+    this.furnish();
     this.afterSwap();
     if (dt > 0) {
       this.water.advanceTime(dt);

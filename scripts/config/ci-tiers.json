@@ -267,7 +267,6 @@
     "packages/engine-core/tests/project/sdkwateroptics.test.ts": 12,
     "packages/engine-core/tests/project/sdkwetness.test.ts": 52,
     "packages/engine-core/tests/project/skyremount.test.ts": 65,
-    "packages/engine-core/tests/project/streamresidency.test.ts": 2,
     "packages/engine-core/tests/project/surfacepalette.test.ts": 23,
     "packages/engine-core/tests/project/temporalMotion.test.ts": 5,
     "packages/engine-core/tests/project/workspace/workspace.test.ts": 50,

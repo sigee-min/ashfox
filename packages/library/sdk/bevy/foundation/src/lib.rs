@@ -25,10 +25,12 @@ use thiserror::Error;
 pub use assets::{
     AshfoxAssetRequest, AshfoxAssetState, AshfoxAssetStatusEvent, AshfoxAssetTracker,
     AshfoxAssetsPlugin, AshfoxChunkMeta, AshfoxChunkMetaLoader, AshfoxGameManifest,
-    AshfoxGameManifestLoader, AshfoxManifestError, AshfoxWorldManifest, AshfoxWorldManifestLoader,
-    GAME_ASSETS_FORMAT, GAME_ASSETS_VERSION, GameAssetEntry, GameFileRecord,
-    WORLD_HEIGHT_BIN_LAYOUT, WORLD_MANIFEST_SCHEMA_VERSION, WORLD_TIME_STAGES, WorldChunkRef,
-    WorldHeightBinFormat, resolve_manifest_relative,
+    AshfoxGameManifestLoader, AshfoxManifestError, AshfoxRegionalGeneration,
+    AshfoxRegionalGenerationLoader, AshfoxWorldEntry, AshfoxWorldManifest,
+    AshfoxWorldManifestLoader, GAME_ASSETS_FORMAT, GAME_ASSETS_VERSION, GameAssetEntry,
+    GameFileRecord, WORLD_HEIGHT_BIN_LAYOUT, WORLD_MANIFEST_SCHEMA_VERSION, WORLD_TIME_STAGES,
+    WorldChunkRef, WorldHeightBinFormat, regional_file_path, resolve_manifest_relative,
+    verify_regional_bytes,
 };
 pub use delivery::{
     AshfoxWorldDeliveryLoader, Ktx2HeaderInfo, Sha256Hasher, TerrainArrayProfile,

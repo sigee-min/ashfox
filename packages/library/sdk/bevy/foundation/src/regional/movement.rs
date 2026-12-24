@@ -1,10 +1,12 @@
-//! How residents and animals walk and how a way is found (`spec/regionalMovement.ts`).
+//! How residents and animals walk and fly and how a way is found (`spec/regionalMovement.ts`).
 //!
 //! A walk is a closed loop from the placement of an actor, so where it stands follows from its id,
 //! the ground around its home and the time alone. Positions are blocks in X and Z and half-block
 //! ticks in Y. Neighbours are taken in the order +X, +Z, -X, -Z.
 
+use super::index::RegionalFlight;
 use std::collections::HashMap;
+use std::f64::consts::TAU;
 
 /// Blocks around its home that an actor walks in.
 pub const REGIONAL_WALK_RADIUS: i64 = 8;
@@ -207,4 +209,55 @@ pub fn regional_pose_at(
         turn,
         walking: along < leg.len() as f64 - 1.0,
     })
+}
+
+/// The share in `[0, 1)` that sets one moving thing apart from the next: from its id and a salt,
+/// over the UTF-16 units of the id, as every host takes it.
+pub fn regional_life_share(id: &str, salt: i32) -> f64 {
+    let start = 2_166_136_261_u32 ^ salt.cast_unsigned();
+    let h = id.encode_utf16().fold(start, |h, unit| {
+        (h ^ u32::from(unit)).wrapping_mul(16_777_619)
+    });
+    let h = (h ^ (h >> 15)).wrapping_mul(2_246_822_507);
+    f64::from(h ^ (h >> 13)) / 4_294_967_296.0
+}
+
+/// Where a member of a flock is and what it does.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RegionalFlightPose {
+    /// Metres along X, Y and Z of the world.
+    pub at: [f64; 3],
+    /// Turn about +Y from +Z, in radians.
+    pub yaw: f64,
+    /// Whether it beats its wings or glides.
+    pub flapping: bool,
+}
+
+/// Where `member` of a flock wheels `seconds` into the simulation, at `speed` metres a second
+/// round home inside the envelope that the flight declares.
+pub fn regional_flight_at(
+    flight: &RegionalFlight,
+    member: u32,
+    speed: f64,
+    block_meters: f64,
+    seconds: f64,
+) -> RegionalFlightPose {
+    let share = regional_life_share(&flight.id, member.cast_signed() * 3);
+    let radius = flight.radius * block_meters * (0.55 + 0.45 * share);
+    let way = if regional_life_share(&flight.id, -1) < 0.5 {
+        -1.0
+    } else {
+        1.0
+    };
+    let angle = share * TAU + (seconds * way * speed) / radius.max(1.0);
+    let wave = (share * TAU + seconds * 0.5).sin();
+    RegionalFlightPose {
+        at: [
+            flight.home.x * block_meters + angle.cos() * radius,
+            (flight.altitude + wave * flight.extent.down) * 0.5 * block_meters,
+            flight.home.z * block_meters + angle.sin() * radius,
+        ],
+        yaw: (-angle.sin() * way).atan2(angle.cos() * way),
+        flapping: wave > 0.0,
+    }
 }

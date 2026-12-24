@@ -401,6 +401,8 @@ export function applyWorldInitialLod0(root: THREE.Object3D): void {
 export interface WorldMetaView {
   readonly size?: number;
   readonly edge?: string;
+  /** Metres from the origin of the world to the farthest ground it draws. */
+  readonly reach?: number;
   readonly playableBounds?: {
     readonly min: readonly [number, number, number];
     readonly max: readonly [number, number, number];
@@ -453,7 +455,8 @@ export function computeWorldFrustumPlanes(root?: THREE.Object3D | null): {
   const meta = (root?.userData as { worldMeta?: WorldMetaView } | undefined)?.worldMeta;
   const size = typeof meta?.size === 'number' && meta.size > 0 ? meta.size : 0;
   let horizonRadius =
-    meta?.edge === 'ocean' ? Math.max(4200, size * 0.5 + 2048) : Math.max(128, size * 1.5);
+    meta?.reach ??
+    (meta?.edge === 'ocean' ? Math.max(4200, size * 0.5 + 2048) : Math.max(128, size * 1.5));
   const horizon =
     root && typeof root.getObjectByName === 'function'
       ? root.getObjectByName('world_horizon')

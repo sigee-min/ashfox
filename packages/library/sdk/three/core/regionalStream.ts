@@ -36,7 +36,10 @@ export interface RegionalBudget {
   /** Tiles mounted in one step, and their bytes. */
   readonly uploads: number;
   readonly uploadBytes: number;
-  /** A refinement leaves a quarter of it free, so that moving away never runs out of room. */
+  /**
+   * Bytes of uploaded tiles and of what else is held. A refinement leaves a quarter of it free, so
+   * that moving away never runs out of room; tiles never wait for what is held.
+   */
   readonly residentBytes: number;
 }
 
@@ -98,6 +101,7 @@ class RegionalStream<Loaded, Mounted> {
   private clock = 0;
   private inBytes = 0;
   private resident = 0;
+  private held = 0;
   private uploads = 0;
   private lastError: string | null = null;
   private disposed = false;
@@ -170,9 +174,26 @@ class RegionalStream<Loaded, Mounted> {
       failed,
       lastError: this.lastError,
       requestBytes: this.inBytes,
-      residentBytes: this.resident,
+      residentBytes: this.resident + this.held,
       uploads: this.uploads,
     };
+  }
+
+  /** Takes bytes for something that is not a tile, if that leaves what a refinement leaves. */
+  hold(bytes: number): boolean {
+    const fits = this.resident + this.held + bytes <= this.budget.residentBytes * REFINE_SHARE;
+    if (fits) this.held += bytes;
+    return fits;
+  }
+
+  /** Gives back what `hold` took. */
+  free(bytes: number): void {
+    this.held -= bytes;
+  }
+
+  /** Whether tiles have since taken room that `hold` gave, so that something held has to go. */
+  squeezed(): boolean {
+    return this.held > 0 && this.resident + this.held > this.budget.residentBytes * REFINE_SHARE;
   }
 
   dispose(): void {

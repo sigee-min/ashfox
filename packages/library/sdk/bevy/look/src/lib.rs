@@ -65,7 +65,7 @@ pub use water_material::{
 };
 #[cfg(feature = "render")]
 pub use wet_material::{
-    AshfoxWetExtension, AshfoxWetMaterial, AshfoxWetParams, AshfoxWetnessState,
+    ASHFOX_SHELTER_TAG, AshfoxWetExtension, AshfoxWetMaterial, AshfoxWetParams, AshfoxWetnessState,
     WET_EXT_SHADER_HANDLE, terrain_wet_hook_wgsl,
 };
 

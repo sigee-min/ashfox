@@ -1,9 +1,0 @@
-ashfox 1
-structure stores {
-  import "../module/depot/materials.ashfox" as m;
-  size = (3b, 2b, 2b);
-  palette { crate = m.plank_block; drum = m.rust_block; }
-  box { from = (0b, 0b, 0b); to = (1b, 0b, 1b); block = crate; }
-  set { at = (2b, 0b, 0b); block = drum; }
-  set { at = (0b, 1b, 0b); block = crate; }
-}

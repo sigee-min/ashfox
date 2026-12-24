@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +14,17 @@ import * as spec from '../../../library/sdk/spec/regionalIndex';
 import { ASUB_WIRE } from '../../../library/sdk/spec/worldWire';
 import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
+import { createRegionalInteriors } from '../../../library/sdk/three/core/regionalInteriors';
+import { createRegionalDraw } from '../../../library/sdk/three/core/regionalDraw';
+import { createRegionalShore } from '../../../library/sdk/three/core/regionalShore';
+import type { WorldMetaView } from '../../../library/sdk/three/core/helpers';
+import {
+  computeWorldFrustumPlanes,
+  createAshfoxRuntime,
+} from '../../../library/sdk/three/adapters/v185';
+import { bindKtx2Reader } from '../../../library/sdk/three/core/regionalTextures';
 import { openRegionalSource } from '../../../library/sdk/three/core/regionalSource';
+import { assembleRegionalZip } from '../../../library/sdk/three/core/regionalZip';
 import { createRegionalStream } from '../../../library/sdk/three/core/regionalStream';
 import { regionalFacts } from '../../src/export/regionalFacts';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
@@ -82,8 +93,12 @@ const built = delivery.structureArchetype(compiled('a/kiln.ashfox'));
 const { bounds: lit } = delivery.structureArchetype(compiled('a/beacon.ashfox'));
 assert.equal(lit.max[1] - lit.min[1], 2);
 const unread = encodeGlbContainer({}, new Uint8Array(0)).subarray(1);
-/** Publication does not read texture bytes, so none are encoded. */
-const encode = async ({ layers }: delivery.RegionalImage) => layers[0]!.slice(0, 8);
+/** No test reads a texel: the KTX2 header of the image, which a loader checks. */
+const encode = async ({ layers, width }: delivery.RegionalImage) => {
+  const head = [0x58544bab, 0xbb303220, 0x0a1a0a0d, 0, 0, width, width, 0, layers.length, 1];
+  const words = new Uint32Array([...head, Math.log2(width) + 1, 0]);
+  return Buffer.concat([Buffer.from(words.buffer), layers[0]!.slice(0, 8)]);
+};
 const kinds = { encode, archetypeOf: async () => ({ structure: built }) };
 /** The half metres a face covers on one axis. */
 const range = (face: number[][], axis: number): number[] => {
@@ -362,6 +377,7 @@ const residency = async (
   const keyed = new Map(tiles.map((tile) => [tile.key, tile]));
   const index = { header, tiles: keyed } as unknown as spec.RegionalIndex;
   const uploads: string[] = [];
+  let released = 0;
   const host = {
     requestBytes: () => tileBytes,
     load: async (tile: spec.RegionalTileRecord) => {
@@ -372,7 +388,7 @@ const residency = async (
     mount: ({ level, x, z }: spec.RegionalTileRecord) =>
       uploads.push(spec.regionalTileKey(level, x, z)),
     show: () => undefined,
-    release: () => undefined,
+    release: () => void (released += 1),
   };
   const stream = createRegionalStream(index, host, given.budget);
   stream.retarget([given.eye[0]!, given.eye[1]!], given.reach);
@@ -380,6 +396,14 @@ const residency = async (
     stream.step((tile) => tile.z);
     await new Promise((done) => setImmediate(done));
   }
+  stream.dispose();
+  assert.equal(released, uploads.length, 'dispose releases every tile it mounted');
+  const late = createRegionalStream(index, host, given.budget);
+  late.retarget([given.eye[0]!, given.eye[1]!], given.reach);
+  late.step((tile) => tile.z);
+  late.dispose();
+  await new Promise((done) => setImmediate(done));
+  assert.equal(uploads.length, released, 'a load that ends after dispose is mounted');
   if (!lost) assert.deepEqual(uploads, given.uploads, 'tiles take memory in another order');
   else {
     // The other set of children gets the room that the set of the lost tile cannot use.
@@ -387,6 +411,109 @@ const residency = async (
     assert.deepEqual(others, [], `a lost tile keeps room from the others: ${uploads}`);
   }
 };
+/** Only a finest tile has banks: the water of a coarse one does not grow the damp ground. */
+const banked = (): void => {
+  const waterMeshes = new Set<THREE.Mesh>();
+  const deps = { waterMeshes, adoptWaterConfig: () => undefined } as object;
+  const header = {} as spec.RegionalHeader;
+  const draw = createRegionalDraw(
+    deps as Parameters<typeof createRegionalDraw>[0],
+    header,
+    new Map(),
+  );
+  for (const level of [0, 3]) {
+    const water = new THREE.PlaneGeometry(16, 16).rotateX(-Math.PI / 2).translate(level * 64, 0, 0);
+    const mesh = new THREE.Mesh(water);
+    mesh.userData.ashfoxRole = 'water';
+    const tile = { root: new THREE.Group().add(mesh), meshes: [mesh], tile: { level } };
+    const data = { ...tile, placements: [], plants: [] } as object;
+    draw.show(data as Parameters<typeof draw.show>[0], true);
+  }
+  const shore = createRegionalShore(1, [0, 1]);
+  shore.sync(draw.banks);
+  assert.deepEqual([waterMeshes.size, 1 / shore.map.bounds.z], [2, 32], 'coarse water is banked');
+};
+/** A hall with one chair in it, held against the budget of a real stream of the vector tiles. */
+const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) => {
+  const file = (role: string, bytes: number) => ({ role, path: role, bytes, sha256: '' });
+  const bounds = { min: [-1, 0, -1], max: [1, 2, 1] };
+  const room = budget.residentBytes * 0.75;
+  const chair = { archetype: 1, position: [1, 1, 0], rotation: 90 };
+  const hall = { id: 'hall', pivot: [2, 0], bounds, files: [file('interior.glb', room - 5)] };
+  const world = {
+    blockMeters: 1,
+    archetypes: [
+      { ...hall, interior: { props: [chair] } },
+      { id: 'chair', pivot: [1, 0], bounds, files: [file('exterior.glb', 5)] },
+    ],
+  } as unknown as spec.RegionalHeader;
+  const index = { header, tiles: new Map(tiles.map((tile) => [tile.key, tile])) };
+  const host = {
+    requestBytes: () => 1,
+    load: async (tile: spec.RegionalTileRecord) => tile,
+    residentBytes: () => 10,
+    mount: (tile: spec.RegionalTileRecord) => tile,
+    show: () => undefined,
+    release: () => undefined,
+  };
+  const run = async (lost?: number) => {
+    const stream = createRegionalStream(index as unknown as spec.RegionalIndex, host, budget);
+    const present = new Map<number, never>();
+    const errors = new Map<number, string>();
+    let spots: ReadonlyMap<number, readonly { elements: number[] }[]> = new Map();
+    const interiors = createRegionalInteriors(world, {
+      stream,
+      draw: { furnish: (next) => (spots = next), forget: () => undefined },
+      models: {
+        models: present,
+        errors,
+        loadInside: async (key) =>
+          void (key === lost ? errors.set(key, 'lost') : present.set(key, null as never)),
+        drop: (key) => present.delete(key),
+      },
+    });
+    const events: Parameters<typeof interiors.update>[2] = [];
+    const placements = [{ id: 'h', archetype: 0, ...ANCHOR }];
+    const ground = [{ tile: tiles[0] as unknown as spec.RegionalTileRecord, placements }];
+    const eye = (x: number) => ({ x, y: 0, z: 0 }) as Parameters<typeof interiors.update>[1];
+    const see = async (x: number) => {
+      interiors.update(ground, eye(x), events);
+      await interiors.loading();
+      return [...spots.keys()].sort();
+    };
+    return { stream, see, events, spot: () => spots.get(1)![0]!.elements };
+  };
+  const { stream, see, events, spot } = await run();
+  assert.deepEqual(await see(73.5), [], 'loads past 72 m');
+  assert.deepEqual(await see(73), [-1, 1]);
+  // Turned a quarter, a point a block toward +Z from the pivot of the chair stands toward +X.
+  const [m0, m1, m2, , , , , , m8, m9, m10, , m12, m13, m14] = spot();
+  const at = [m0! + m8! + m12!, m1! + m9! + m13!, m2! + m10! + m14!].map(Math.round);
+  assert.deepEqual(at, [2, 1, 0]);
+  assert.deepEqual(await see(89), [-1, 1], 'kept for 16 m more');
+  assert.deepEqual(await see(90), []);
+  await see(10);
+  for (let frame = 0; frame < 20; frame += 1) {
+    stream.step((tile) => tile.z);
+    await new Promise((done) => setImmediate(done));
+  }
+  assert.ok(stream.stats().ready > 0, 'a tile waits for an interior');
+  assert.deepEqual([await see(10), await see(10)], [[], []], 'tiles come first');
+  assert.deepEqual(
+    events.map((event) => event.type === 'failed' && event.reason),
+    ['interior of h: the memory budget has no room for it'],
+  );
+  const broken = await run(1);
+  assert.deepEqual(
+    [await broken.see(10), await broken.see(10)],
+    [
+      [-1, 1],
+      [-1, 1],
+    ],
+  );
+  assert.equal(broken.events.length, 1, 'a failed file is told once');
+};
+const ANCHOR = { x: 0, y: 0, z: 0, turn: 0 } as const;
 const lose = (start: string) => (o: spec.RegionalOutput) =>
   o.kind === 'index' && Buffer.from(o.bytes).toString().startsWith(start) ? [] : [o];
 const truncate = (o: spec.RegionalOutput) =>
@@ -509,6 +636,14 @@ const inParts = async (world: delivery.RegionalWrite, whole: string, root: strin
       expected,
     );
     if (!cut) continue;
+    await hosted(out);
+    // The ZIP of the SDK holds the directory as it lies.
+    const fetchFn = (async (url: string) =>
+      new Response(readFileSync(join(out, url)))) as typeof fetch;
+    const packed = await assembleRegionalZip('current.json', { fetchFn, prefix: 'w' });
+    const entries = unzipSync(new Uint8Array(await packed.arrayBuffer()));
+    assert.deepEqual(Object.keys(entries).sort(), names.map((name) => `w/${name}`).sort());
+    assert.ok(names.every((name) => readFileSync(join(out, name)).equals(entries[`w/${name}`]!)));
     const [first, second] = ['000', '001'].map((at) => `scene.json.part-${at}.bin`);
     const parts = currentOf(out)!.indexParts;
     writeFileSync(join(directory, first!), 'x');
@@ -517,6 +652,52 @@ const inParts = async (world: delivery.RegionalWrite, whole: string, root: strin
     const rest = Object.keys(read).filter((path) => !path.endsWith(second!));
     assert.throws(() => checkWorldFiles(rest, (path) => read[path]!), /part-001\.bin is missing/);
   }
+};
+/** The public loader over the published files; only the GPU and its texture reader are faked. */
+const hosted = async (root: string): Promise<void> => {
+  const held = new Set<THREE.Texture | THREE.BufferGeometry>();
+  const hold = <T extends THREE.Texture | THREE.BufferGeometry>(thing: T): T => {
+    thing.addEventListener('dispose', () => held.delete(thing));
+    held.add(thing);
+    return thing;
+  };
+  const texture = (): THREE.CompressedTexture => hold(new THREE.CompressedTexture([], 4, 4));
+  bindKtx2Reader(() => ({ read: async () => texture(), dispose() {} }));
+  const renderer = { initTexture() {}, properties: { get: () => ({}) } } as object;
+  const scene = new THREE.Scene();
+  const broken = new Set<string>();
+  const load = (cancel?: AbortController) => {
+    const fetchFn = (async (url: string) => {
+      if (url.includes('tiles/')) cancel?.abort();
+      // The first part of a file comes broken once.
+      if (url.endsWith('.part-000.bin') && !broken.has(url)) {
+        broken.add(url);
+        return new Response('broken');
+      }
+      return new Response(readFileSync(join(root, url)));
+    }) as typeof fetch;
+    const runtime = createAshfoxRuntime({ scene, fetchFn });
+    const options = { renderer: renderer as THREE.WebGLRenderer, enableAtmosphere: false };
+    return runtime.loadWorld('current.json', { ...options, signal: cancel?.signal });
+  };
+  const world = await load();
+  for (const tile of world.root.children.filter((child) => child.name.startsWith('tile_')))
+    for (const mesh of tile.children) hold((mesh as THREE.Mesh).geometry);
+  assert.ok(held.size > 3, 'nothing to release');
+  const drawn = new THREE.Box3().setFromObject(world.root);
+  const [x, z] = (['x', 'z'] as const).map((axis) => Math.max(-drawn.min[axis], drawn.max[axis]));
+  const { far } = computeWorldFrustumPlanes(world.root);
+  assert.ok(far >= Math.hypot(x!, z!), 'the far plane cuts off what is drawn');
+  const { playableBounds, cameraSpawn } = world.root.userData.worldMeta as WorldMetaView;
+  assert.deepEqual(cameraSpawn!.position, world.world.start.position, 'no start view in metres');
+  const [west, , north] = playableBounds!.min;
+  const out = world.findPath([west - 8, north - 8], [west - 24, north - 8]);
+  assert.equal(out.status, 'no-path', 'a tile beyond the bounds answers a query');
+  world.dispose();
+  assert.equal(held.size, 0, 'a released tile or its world holds on');
+  await assert.rejects(load(new AbortController()), { name: 'AbortError' });
+  const left = [scene.children.length, scene.userData.__ashfoxBeforeRender.length, held.size];
+  assert.deepEqual(left, [0, 0, 0], 'a cancelled load leaves something behind');
 };
 
 const run = async (): Promise<void> => {
@@ -554,6 +735,8 @@ const run = async (): Promise<void> => {
   }
   await residency(vectors.residency);
   await residency(vectors.residency, '0/0/0');
+  await furnishing(vectors.residency);
+  banked();
   const pack = load('a/kit.ashfox', KIT).pack!;
   // One module may hold records beside forwarded exports.
   assert.equal(createRecordScope(['a/kit.ashfox'], () => KIT).records.all('surface').length, 1);
@@ -605,6 +788,7 @@ const run = async (): Promise<void> => {
     await assert.rejects(publishRegional(root, text), /"kit\.hall" has no exterior\.glb model/);
     check(first.directory, plan);
     await readBack(root);
+    await hosted(root);
     await inParts(world, root, mkdtempSync(join(root, 'split-')));
     // Stated block settings reach the ground array, which the header names before any tile.
     const groundOf = async (blocks?: typeof DEFAULT_ASHFOX_SETTINGS.blocks) => {
