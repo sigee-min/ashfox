@@ -15,36 +15,11 @@
     "#horse-flipbook": ["apps/cli/tests/integration/visual.test.ts"],
     "#knight": ["apps/cli/tests/integration/visual.test.ts"],
     "#knight-flipbook": ["apps/cli/tests/integration/visual.test.ts"],
-    "#metro": ["apps/cli/tests/integration/visual.test.ts"],
-    "#metro-night": ["apps/cli/tests/integration/visual.test.ts"],
-    "#metro-npc-closeup": ["apps/cli/tests/integration/visual.test.ts"],
     "#model-sheet-encodes": [
       "apps/cli/tests/integration/replaytime.test.ts",
       "apps/cli/tests/integration/studiorig.test.ts"
     ],
-    "#optics-alpine": ["#optics-metrics"],
-    "#optics-avenue": ["#optics-metrics"],
-    "#optics-harbor": ["#optics-metrics"],
-    "#optics-neon": ["#optics-metrics"],
-    "#optics-plaza": ["#optics-metrics"],
-    "#optics-shelter": ["#optics-metrics"],
-    "#optics-tavern": ["#optics-metrics"],
-    "#showcase-1": ["apps/cli/tests/integration/worldshot.test.ts"],
-    "#showcase-2": ["apps/cli/tests/integration/worldshot.test.ts"],
-    "#showcase-3": ["apps/cli/tests/integration/worldshot.test.ts"],
-    "#showcase-4": ["apps/cli/tests/integration/worldshot.test.ts"],
-    "#showcase-5": ["apps/cli/tests/integration/worldshot.test.ts"],
     "#tree": ["apps/cli/tests/integration/visual.test.ts"],
-    "#world-atmo-day": ["apps/cli/tests/integration/visual.test.ts"],
-    "#world-atmo-night": ["apps/cli/tests/integration/visual.test.ts"],
-    "#world-barn": ["apps/cli/tests/integration/visual.test.ts"],
-    "#world-life-shadow": [
-      "packages/engine-core/tests/project/sdkcrowdshadow.test.ts",
-      "apps/cli/tests/integration/worldshot.test.ts"
-    ],
-    "#world-npc-closeup": ["apps/cli/tests/integration/visual.test.ts"],
-    "#world-road": ["apps/cli/tests/integration/visual.test.ts"],
-    "#world-tavern": ["apps/cli/tests/integration/visual.test.ts"],
     "apps/cli/tests/integration/multiviewrender.test.ts": [
       "apps/cli/tests/integration/worldshot.test.ts"
     ],
@@ -182,14 +157,12 @@
       "#horse-flipbook",
       "#knight",
       "#knight-flipbook",
-      "#metro",
       "#tree"
     ],
-    "headless": ["#optics-metrics"],
+    "headless": [],
     "native": ["packages/engine-core/tests/export/gamewire.test.ts"]
   },
   "weights": {
-    "#optics-metrics": 3,
     "apps/cli/tests/integration/build.test.ts": 8,
     "apps/cli/tests/integration/configuration.test.ts": 37,
     "apps/cli/tests/integration/configurationWater.test.ts": 57,
@@ -239,7 +212,6 @@
     "packages/engine-core/tests/program/sitegrading.test.ts": 10,
     "packages/engine-core/tests/program/speciesleaves.test.ts": 44,
     "packages/engine-core/tests/program/stdexport/compile.test.ts": 6,
-    "packages/engine-core/tests/program/streetFixtureScale.test.ts": 12,
     "packages/engine-core/tests/program/streetOccupancy.test.ts": 62,
     "packages/engine-core/tests/program/streetwall.test.ts": 90,
     "packages/engine-core/tests/program/towerbudget.test.ts": 17,

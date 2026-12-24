@@ -9,7 +9,8 @@ void runObservationParity('ashfox-config-observe-multiview-', [
     caller: { world: { floraDensity: 1 }, water: { flowSpeed: 0 } },
     views: ['default', 'alt', 'map'],
     buildArgs: ['--set', 'world.floraDensity=1', '--set', 'water.flowSpeed=0'],
-    expected: { hasFlora: true, flowSpeed: 0 },
+    flowSpeed: 0,
+    bare: false,
   },
   {
     name: 'no-overrides-after',
@@ -17,6 +18,7 @@ void runObservationParity('ashfox-config-observe-multiview-', [
     caller: undefined,
     views: ['default'],
     buildArgs: [],
-    expected: { hasFlora: true, flowSpeed: 1 },
+    flowSpeed: 1,
+    bare: false,
   },
 ]);
