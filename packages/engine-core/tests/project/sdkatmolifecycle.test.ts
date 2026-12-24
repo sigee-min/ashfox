@@ -1,37 +1,21 @@
 import assert from 'node:assert/strict';
 import { generateAllRuntimeSdks } from '../../src';
-import {
-  ATMO_PROBE_WORLD_SOURCE,
-  GOLDEN,
-  NIGHT,
-  NOON,
-  compileWorldBundlePayload,
-  testCamera,
-} from '../support/worldatmo';
+import { GOLDEN, NIGHT, NOON, testCamera } from '../support/worldatmo';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
+import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
 
 const run = async (): Promise<void> => {
   const threeTs = generateAllRuntimeSdks(['world.alpine']).three[0]!.content;
-  const compiled = compileWorldBundlePayload('atmo_probe', ATMO_PROBE_WORLD_SOURCE, false);
-  // Real Chrome WebGL2: compiled world GLB runtime intent, load failure propagation, remount & GPU teardown.
+  // Real Chrome WebGL2: regional world runtime intent, remount & GPU teardown.
   const gpu = await runBrowserModule<{ readonly ok: boolean; readonly glErr: number }, unknown>(
     `
-    import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-    import { MeshoptDecoder } from 'meshoptimizer';
     ${threeTs}
     ${THREE_TEST_PRELUDE}
+    ${REGIONAL_PAGE}
     export async function run(p: any) {
-      const { GOLDEN, NIGHT, NOON, compiled, cams } = p;
-      await MeshoptDecoder.ready;
-      const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-      const horizonUrl = b64Blob(compiled.horizonB64, 'model/gltf-binary');
-      const worldManifest = {
-        ...compiled.manifest,
-        horizonFile: horizonUrl,
-        chunks: [],
-        worldState: { ...compiled.manifest.worldState, defaultStage: 'noon', timeStages: [NOON, GOLDEN, NIGHT], weatherPresets: [] },
-      };
+      const { GOLDEN, NIGHT, NOON, cams } = p;
+      const { fetchFn, transcoder } = await regionalPage(p.fixture);
       const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, preserveDrawingBuffer: true });
       renderer.setSize(32, 32, false);
       const gl = renderer.getContext();
@@ -58,36 +42,30 @@ const run = async (): Promise<void> => {
           warmMesh.material.dispose();
         }
 
-        // 2d. Compiled world GLB runtime intent, load failure propagation, remount & GPU teardown.
+        // 2d. Runtime intent of a regional world, remount & GPU teardown.
         {
           renderer.shadowMap.enabled = false;
           const baseTex = renderer.info.memory.textures;
           const baseGeo = renderer.info.memory.geometries;
           const rtScene = new THREE.Scene();
-          const rt = createAshfoxRuntime({
-            scene: rtScene, loader: gltfLoader, renderer, manifest: { name: 'test', assets: [] },
-          });
-          let loadFailed = false;
-          try {
-            await rt.loadWorld('broken_world', {
-              manifest: { ...worldManifest, horizonFile: 'data:application/octet-stream;base64,bm90LWdsYg==' },
-              streamSidecars: false,
-            });
-          } catch { loadFailed = true; }
-          ok(loadFailed, 'corrupt world GLB failure propagates');
-          eq(rtScene.children.length, 0, 'failed world load leaves empty scene');
-
-          const lens = new THREE.PerspectiveCamera();
-          const unattached = await rt.loadWorld('atmo_probe', { camera: lens, manifest: worldManifest, enableAtmosphere: false, streamSidecars: false });
+          const rt = createAshfoxRuntime({ scene: rtScene, renderer, fetchFn });
+          const lens = new THREE.PerspectiveCamera(46, 1, 0.25, 4000);
+          const mount = async (over: Record<string, unknown>) => {
+            lens.position.set(48, 30, 60); lens.lookAt(0, 10, 0); lens.updateMatrixWorld(true);
+            const world = await rt.loadWorld('current.json', { camera: lens, transcoder, ...over });
+            await world.streamAround(lens);
+            return world;
+          };
+          const lights = () => rtScene.getObjectsByProperty('isPointLight', true).length;
+          const unattached = await mount({ enableAtmosphere: false });
           eq(unattached.atmosphere, undefined, 'unattached');
           for (const camSpec of cams) { unattached.setCamera(camSpec); eq(lens.fov, camSpec.fov, 'fov'); }
           for (const tier of ['mobile', 'high', 'mobile'] as const) {
             unattached.setQuality(tier);
             eq(unattached.atmosphere, undefined, 'no atmo');
-            const lights = rtScene.getObjectsByProperty('isPointLight', true);
-            eq(lights.length, 0, 'point lights fixed at min(budget, totalLights)=0');
+            const held = lights();
             unattached.setQuality(tier);
-            eq(rtScene.getObjectsByProperty('isPointLight', true).length, 0, 'stays zero lights');
+            eq(lights(), held, 'the same tier keeps its lights');
           }
           let threw = false;
           try { unattached.setQuality('constructor' as never); } catch (e) { threw = /Invalid quality/.test(String(e)); }
@@ -95,8 +73,7 @@ const run = async (): Promise<void> => {
           unattached.dispose(); unattached.setQuality('high'); unattached.dispose();
           eq(rtScene.children.length, 0, 'dispose empties scene');
 
-          const attached = await rt.loadWorld('atmo_probe', { camera: lens, manifest: worldManifest, quality: 'high', streamSidecars: false });
-          lens.position.set(0, 18, 36); lens.lookAt(0, 6, 0);
+          const attached = await mount({ quality: 'high' });
           attached.update(0.016, lens);
           const f1 = readFrame(rtScene, lens);
           for (const [tier, atmoOn] of [['high', true], ['mobile', true], ['high', false], ['mobile', false]] as const) {
@@ -114,7 +91,7 @@ const run = async (): Promise<void> => {
               eq(u.uHasRippleMap, undefined, 'no baked hasRipple');
               eq(u.uWaterCausticOctaves?.value, LOOK_QUALITY_TIERS[tier].waterCausticOctaves, 'caustics');
             });
-            ok(waterMeshes > 0, 'compiled world water bound');
+            ok(waterMeshes > 0, 'world water bound');
           }
           attached.atmosphere!.detach();
           attached.setQuality('high');
@@ -122,7 +99,7 @@ const run = async (): Promise<void> => {
           attached.dispose();
 
           // Remount after dispose reproduces identical frame & tears down cleanly.
-          const remounted = await rt.loadWorld('atmo_probe', { camera: lens, manifest: worldManifest, quality: 'high', streamSidecars: false });
+          const remounted = await mount({ quality: 'high' });
           remounted.update(0.016, lens);
           const f2 = readFrame(rtScene, lens);
           ok(samePixels(f1.px, f2.px), 'remounted world renders deterministic frame');
@@ -225,7 +202,6 @@ const run = async (): Promise<void> => {
         }
         return { ok: true, glErr: gl.getError() };
       } finally {
-        URL.revokeObjectURL(horizonUrl);
         renderer.dispose();
         renderer.forceContextLoss();
       }
@@ -235,15 +211,13 @@ const run = async (): Promise<void> => {
       GOLDEN,
       NIGHT,
       NOON,
-      compiled,
+      fixture: await regionalFixture(),
       cams: [testCamera(0, { fov: 33 }).camera, testCamera(0, { fov: 70 }).camera],
     },
   );
   assert.equal(gpu.ok, true);
   assert.equal(gpu.glErr, 0, 'zero WebGL2 errors in sdkatmolifecycle');
-  console.log(
-    'sdkatmolifecycle: real WebGL2 compiled GLB load failure, mount, remount & GPU teardown verified',
-  );
+  console.log('sdkatmolifecycle: real WebGL2 regional mount, remount & GPU teardown verified');
 };
 
 registerTest(run());

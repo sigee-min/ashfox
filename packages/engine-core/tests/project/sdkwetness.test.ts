@@ -11,15 +11,13 @@ import {
 import { DEFAULT_POST_FILM_GRADE } from '../../../../packages/library/sdk/spec/post';
 import { atmosphereFromLook } from '../../../../packages/library/sdk/spec/lookAtmosphere';
 import * as lookWire from '../../../../packages/library/sdk/spec/lookWire';
-import { queryChunkWetExposure } from '../../../../packages/library/sdk/spec/wetness';
 import {
   createAshfoxWorldAtmosphere,
-  type AshfoxWorldChunkHandle,
+  createEmptyElevationGrid,
 } from '../../../../packages/library/sdk/three/adapters/v185';
 import { resolveLook } from '../../src/compiler/look/resolve';
 import { presetSchemas } from '../../src/project/world/presetSchema';
 import { environment } from '../../src/compiler/world/weather';
-import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { sampleSandRipples } from '../../src/textures/surface/materials/architectural';
 import {
   calibrateDiffuse,
@@ -35,14 +33,12 @@ import {
   runWebgl2Probes,
   THREE_TEST_PRELUDE,
 } from '../support/chromeHarness';
-import { district } from '../support/district';
-import { parseGlb, readAccessor } from '../support/glb';
 import { testWorldAmbient } from '../support/look';
 import { registerTest } from '../support/pending';
-import { compileWorldBundlePayload } from '../support/worldatmo';
+import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
 import { STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles';
 
-// 1. WetnessController physics + _SKY_EDGE GLB attribute + roof occlusion lookup.
+// 1. WetnessController physics and the wetness a look and a weather preset state.
 {
   const ctrl = new WetnessController();
   assert.deepEqual(ctrl.getState(), DEFAULT_WETNESS_STATE);
@@ -54,34 +50,6 @@ import { STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles'
   assert.ok(drying.rainIntensity < 0.01 && drying.surfaceWetness < soaked.surfaceWetness);
   const cl = ctrl.setWetness({ rainIntensity: 9, surfaceWetness: -4, puddleCoverage: NaN });
   assert.deepEqual([cl.rainIntensity, cl.surfaceWetness], [1, 0]);
-
-  const prod = district();
-  const hf = prod.heightfield;
-  const toChunk = (v: number) => Math.floor((v + hf.size * 0.5) / hf.chunkSize);
-  const firstPlace = prod.settlements.flatMap((s) => s.placements)[0]!;
-  const settleChunk = buildWorldChunkArtifact(
-    prod,
-    toChunk(firstPlace.position[0]),
-    toChunk(firstPlace.position[2]),
-  );
-  const { doc, bin } = parseGlb(settleChunk.glbBytes);
-  const expAccIdx = doc.meshes.find((m) => m.primitives[0]?.attributes._SKY_EDGE !== undefined)!
-    .primitives[0]!.attributes._SKY_EDGE!;
-  const rawVec4 = readAccessor(doc, bin, expAccIdx);
-  const vals = Array.from({ length: rawVec4.length / 4 }, (_, i) =>
-    Math.round(rawVec4[i * 4 + 1]! * 255),
-  );
-  assert.ok(vals.includes(0) && vals.includes(255));
-
-  const chunk = {
-    cx: 1,
-    cz: 1,
-    boxColliders: [{ min: [2, 4, 2], max: [10, 5, 10], kind: 'structure' as const }],
-  } as unknown as AshfoxWorldChunkHandle;
-  const manifest = { size: 64, chunkSize: 32 };
-  assert.equal(queryChunkWetExposure(chunk, manifest, 6, 1.2, 6), 0);
-  assert.equal(queryChunkWetExposure(chunk, manifest, 6, 5.2, 6), 1);
-  assert.equal(queryChunkWetExposure(chunk, manifest, 13, 1.2, 13), 1);
 
   // N3: omission, explicit zero, bounds/wire diagnostics, round-trip & native emitters.
   const ex = presetSchemas.look_preset.example;
@@ -136,43 +104,56 @@ const pR = (i: string, m = pS) =>
 assert.deepEqual([pR('p_dry')?.puddleLevel, pR('p_high')?.puddleLevel], [0, 0.8]);
 assert.equal('puddleLevel' in pR('p_omit')!, false);
 assert.equal(pR('rain', pA(pK))?.puddleLevel, 0.321111111111111);
-const pW =
-  'ashfox 1\nworld p { terrain { size = 64u; chunk_size = 64u; seed = 7; hydrology { rivers = 0; lakes = false; } } region c { landform = continent; at = (0, 0); radius = 28; elevation = 8; climate = temperate; blend = 6; } }';
-const pB = compileWorldBundlePayload('p', pW, false);
-
 registerTest(
   (async () => {
     await runBrowserModule<void, unknown>(
-      `import * as THREE from 'three'; import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'; import { MeshoptDecoder } from 'meshoptimizer'; import { createAshfoxRuntime } from './packages/library/sdk/three/adapters/v185';
+      `import * as THREE from 'three'; import { createAshfoxRuntime } from './packages/library/sdk/three/adapters/v185';
       ${THREE_TEST_PRELUDE}
-      export async function run(p: { manifest: Record<string, unknown>; horizonB64: string; ps: unknown[] }) {
-        await MeshoptDecoder.ready;
-        const url = b64Blob(p.horizonB64), renderer = new THREE.WebGLRenderer({ antialias: false }), cam = new THREE.PerspectiveCamera(60, 1, 0.1, 200), loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-        const manifest = { ...p.manifest, horizonFile: url, chunks: [], worldState: { ...(p.manifest.worldState as object), weatherPresets: p.ps } } as never;
+      ${REGIONAL_PAGE}
+      export async function run(p: { fixture: any; ps: unknown[] }) {
+        const { fetchFn, transcoder } = await regionalPage(p.fixture);
+        const renderer = new THREE.WebGLRenderer({ antialias: false }), cam = new THREE.PerspectiveCamera(60, 1, 0.1, 4000);
+        cam.position.set(48, 30, 60); cam.lookAt(0, 10, 0);
         const seqs: [string, number, number][][] = [[['p_dry', 120, 0]], [['p_omit', 120, 0.6389423960552447]], [['rain', 240, 0.8210591040563714]], [['p_high', 120, 0.6917317734107099], ['p_dry', 60, 0.5387212468076324], ['p_omit', 60, 0.7354740766665852]]];
         try {
-          await Promise.all(seqs.map(async (seq) => {
-            const rt = createAshfoxRuntime({ scene: new THREE.Scene(), loader, renderer }), w = await rt.loadWorld('p', { manifest, enableAtmosphere: true, streamSidecars: false });
+          const rt = createAshfoxRuntime({ scene: new THREE.Scene(), renderer, fetchFn });
+          const w = await rt.loadWorld('current.json', { camera: cam, transcoder });
+          await w.streamAround(cam);
+          // The ground bakes its sky access per vertex, under roofs as under the open sky.
+          const access = new Set<number>();
+          w.root.traverse((o) => {
+            const at = (o as THREE.Mesh).geometry?.getAttribute('_sky_edge');
+            for (let i = 0; at && i < at.count; i += 1) access.add(Math.round(at.getY(i) * 255));
+          });
+          ok(access.has(0) && access.has(255), 'baked sky access ' + [...access].slice(0, 8));
+          // A point under a roof is sheltered, one above it is not.
+          const roof = new THREE.Box3();
+          w.root.updateMatrixWorld(true);
+          w.root.getObjectByName('kit.hall')!.traverse((o) => {
+            const mesh = o as THREE.InstancedMesh, at = new THREE.Matrix4();
+            if (!mesh.isInstancedMesh || !mesh.count) return;
+            mesh.geometry.computeBoundingBox();
+            mesh.getMatrixAt(0, at);
+            roof.union(mesh.geometry.boundingBox!.clone().applyMatrix4(at.premultiply(mesh.matrixWorld)));
+          });
+          const mid = roof.getCenter(new THREE.Vector3());
+          eq(w.queryWetExposureAt(mid.x, roof.max.y - 2, mid.z), 0, 'under the roof');
+          eq(w.queryWetExposureAt(mid.x, roof.max.y + 1, mid.z), 1, 'above the roof');
+          const meta = w.root.userData.worldMeta;
+          meta.worldState = { ...meta.worldState, weatherPresets: p.ps };
+          for (const seq of seqs) {
+            w.setWetness({ rainIntensity: 0, surfaceWetness: 0, puddleCoverage: 0 });
             for (const [id, dt, exp] of seq) { w.setWeather(id); w.update(dt, cam); const v = w.atmosphere!.getWetnessUniforms().uAshfoxPuddleCoverage.value; ok(exp === 0 ? v === 0 : Math.abs(v - exp) < 1e-12, id + ' ' + v); }
-            w.dispose(); rt.dispose();
-          }));
+          }
+          w.dispose(); rt.dispose();
           eq(renderer.getContext().getError(), 0, 'glErr');
-        } finally { URL.revokeObjectURL(url); renderer.dispose(); renderer.forceContextLoss(); }
+        } finally { renderer.dispose(); renderer.forceContextLoss(); }
       }`,
-      { ...pB, ps: [...pS.values()].map((r) => r.profile) },
+      { fixture: await regionalFixture(), ps: [...pS.values()].map((r) => r.profile) },
     );
     const scene = new THREE.Scene();
     const atmo = createAshfoxWorldAtmosphere(scene);
-    const grid = {
-      minX: -32,
-      minZ: -32,
-      cellSize: 4,
-      cols: 16,
-      rows: 16,
-      maxWaterY: new Float32Array(256).fill(-Infinity),
-      wetMask: new Uint8Array(256),
-      skirtY: -Infinity,
-    };
+    const grid = createEmptyElevationGrid(-32, -32, 32, 32);
     grid.wetMask[10 * 16 + 10] = 1;
     grid.maxWaterY[10 * 16 + 10] = 18.0;
     atmo.setShoreGrid(grid);
@@ -361,6 +342,6 @@ vec4 evalPbrSurface(float skyExp, float wetLevel, float puddleCov, float rainInt
         ),
       ) <= 0.83,
     );
-    console.log('sdkwetness: physics, _SKY_EDGE & real WebGL2 wetness/shore verified');
+    console.log('sdkwetness: physics and real WebGL2 wetness/shore of a regional world verified');
   })(),
 );

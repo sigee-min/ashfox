@@ -1,0 +1,117 @@
+/**
+ * The one small regional world of the Chrome tests of the SDK, published by the real writer and
+ * encoder, and what a page needs to load it through the public `loadWorld`.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { worldGenerationFiles } from '../../../asset-build/src/node/regionalBuild';
+import { loadBundledStdLibrary } from '../../../asset-build/src/node/stdlib';
+import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
+import { openRegionalWorld } from '../../src/export/targets/gltf/world/regional/open';
+
+const STRUCTURES = join(__dirname, '../../../../docs/showcase/assets');
+const BASIS = join(__dirname, '../../../../node_modules/three/examples/jsm/libs/basis');
+
+const source = (): Parameters<typeof openRegionalWorld>[0] => {
+  const hall = readFileSync(join(STRUCTURES, 'structures/kiln_hall.ashfox'), 'utf8');
+  const files = {
+    'a/kiln.ashfox': hall.replace('"../module/quay/', '"./'),
+    'a/quay.ashfox': readFileSync(join(STRUCTURES, 'module/quay/quay.ashfox'), 'utf8'),
+    'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
+      export terrain coast { base = 7m; relief = 10m; sea = 4m; top = ground.GrassTopSurface;
+        landform bay { kind = basin; at = (90m, 0m); radius = 100m; delta = 16m; } }
+      export surface gravel { layer a { block = ground.GrassTopSurface; weight = 1; } }
+      export structure hall = "./kiln.ashfox"; }`,
+    'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 1m;
+      terrain ground { preset = k.coast; size = (192m, 192m); }
+      zone core { on = ground; scale = medium; density = 0.6; walk_width = 2; walk_surface = k.gravel; }
+      path main { in = core; rank = local; }
+      place homes { in = core; use = k.hall; count = 2; front = main; }
+      preview gate { at = (48m, 30m, 60m); target = (0m, 10m, 0m); } }`,
+  };
+  const modules = ['kit', 'kiln', 'quay'].map((name) => ({
+    subpath: `./${name}`,
+    path: `${name}.ashfox`,
+  }));
+  const manifest = {
+    format: 'ashfox-package',
+    version: 1,
+    dependencies: [],
+    entries: [{ name: 'w', path: 'w.ashfox' }],
+    modules,
+  };
+  const configuration = JSON.stringify({
+    format: 'ashfox-workspace',
+    version: 1,
+    name: 'p',
+    packages: [{ name: 'p', root: 'a', manifest }],
+    exports: [],
+    include: ['a/*.ashfox'],
+    ignore: [],
+    build: { directory: 'dist' },
+  });
+  return {
+    configuration,
+    files: Object.entries(files).map(([path, text]) => ({ path, source: text })),
+    virtualLibraries: loadBundledStdLibrary(),
+    entryPath: 'a/w.ashfox',
+    evaluateStructureAudit: evaluateStructureQuality,
+  };
+};
+
+export interface RegionalFixture {
+  /** The published files by path and size; their bytes stand in that order in `gzip`. */
+  readonly files: readonly (readonly [string, number])[];
+  readonly gzip: string;
+  readonly transcoder: { readonly js: string; readonly wasm: string };
+}
+
+let made: Promise<RegionalFixture> | undefined;
+
+export const regionalFixture = (): Promise<RegionalFixture> =>
+  (made ??= (async () => {
+    const world = openRegionalWorld(source());
+    const { files } = await worldGenerationFiles(world, { jobs: 1 });
+    const base64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64');
+    return {
+      files: files.map(({ path, bytes }) => [path, bytes.length] as const),
+      gzip: base64(gzipSync(Buffer.concat(files.map(({ bytes }) => bytes)))),
+      transcoder: {
+        js: base64(readFileSync(join(BASIS, 'basis_transcoder.js'))),
+        wasm: base64(readFileSync(join(BASIS, 'basis_transcoder.wasm'))),
+      },
+    };
+  })());
+
+/**
+ * Page code that goes with a `RegionalFixture` payload: `await regionalPage(fixture)` gives the
+ * `fetchFn` a runtime reads the world with, the options every load takes and the files themselves.
+ */
+export const REGIONAL_PAGE = `
+import { sha256ByteDigest } from './packages/engine-core/src/provenance/digest';
+// The loader checks digests with SubtleCrypto, which a test page lacks: its origin is not secure.
+if (!crypto.subtle) {
+  const digest = async (_: string, data: Uint8Array) =>
+    Uint8Array.from(sha256ByteDigest(new Uint8Array(data)).slice(-64).match(/[0-9a-f]{2}/g)!, (hex) => parseInt(hex, 16));
+  Object.defineProperty(crypto, 'subtle', { value: { digest } });
+}
+const regionalPage = async (fixture: any) => {
+  const bytesOf = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const unzipped = new Blob([bytesOf(fixture.gzip)]).stream().pipeThrough(new DecompressionStream('gzip'));
+  const all = new Uint8Array(await new Response(unzipped).arrayBuffer());
+  const files = new Map<string, Uint8Array>();
+  let at = 0;
+  for (const [path, size] of fixture.files) files.set(path, all.subarray(at, (at += size)));
+  const blob = (b64: string, type: string) => URL.createObjectURL(new Blob([bytesOf(b64)], { type }));
+  const transcoder = {
+    jsUrl: blob(fixture.transcoder.js, 'text/javascript'),
+    wasmUrl: blob(fixture.transcoder.wasm, 'application/wasm'),
+  };
+  const fetchFn = (async (url: string) => {
+    const file = files.get(String(url));
+    return new Response(file ? file.slice() : null, { status: file ? 200 : 404 });
+  }) as typeof fetch;
+  return { fetchFn, transcoder, files };
+};
+`;

@@ -1,30 +1,18 @@
 import assert from 'node:assert/strict';
 import { generateAllRuntimeSdks } from '../../src';
-import { NOON, NIGHT, compileWorldBundlePayload } from '../support/worldatmo';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
+import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
 
 const run = async (): Promise<void> => {
   const threeTs = generateAllRuntimeSdks(['world.alpine']).three[0]!.content;
-  const compiled = compileWorldBundlePayload(
-    'sky_remount',
-    `ashfox 1
-world sky_remount {
-  terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 0; lakes = false; } }
-  region core { landform = continent; at = (0, 0); radius = 32; elevation = 6; climate = temperate; blend = 2; }
-}`,
-  );
   const res = await runBrowserModule<{ readonly ok: boolean; readonly glErr: number }, unknown>(
     `
-    import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-    import { MeshoptDecoder } from 'meshoptimizer';
     ${threeTs}
     ${THREE_TEST_PRELUDE}
+    ${REGIONAL_PAGE}
     export async function run(p: any) {
-      await MeshoptDecoder.ready;
-      const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-      const url = b64Blob(p.compiled.horizonB64, 'model/gltf-binary');
-      const manifest = { ...p.compiled.manifest, horizonFile: url, chunks: [], worldState: { ...p.compiled.manifest.worldState, defaultStage: 'noon', timeStages: [p.NOON, p.NIGHT], weatherPresets: [] } };
+      const { fetchFn, transcoder } = await regionalPage(p);
       const mk = () => { const r = new THREE.WebGLRenderer({ alpha: true, antialias: false, preserveDrawingBuffer: true }); return (r.setSize(32, 32, false), (r.shadowMap.enabled = false), r); };
       const [rA, rB] = [mk(), mk()], [glA, glB] = [rA.getContext(), rB.getContext()];
       const g2 = glB as WebGL2RenderingContext, dfgKey = g2.TEXTURE_2D + ':' + g2.RG16F + ':16x16', liveB = new Map<any, string>(); let curB: any = null;
@@ -56,15 +44,21 @@ world sky_remount {
       try {
         const [sA, sB] = [new THREE.Scene(), new THREE.Scene()];
         const [cA, cB] = [new THREE.PerspectiveCamera(46, 1, 0.25, 4000), new THREE.PerspectiveCamera(46, 1, 0.25, 4000)];
-        cA.position.set(0, 18, 36); cA.lookAt(0, 6, 0);
-        cB.position.set(0, 18, 36); cB.lookAt(0, 6, 0);
-        const rtA = createAshfoxRuntime({ scene: sA, loader, renderer: rA, manifest: { name: 'a', assets: [] } });
-        const rtB = createAshfoxRuntime({ scene: sB, loader, renderer: rB, manifest: { name: 'b', assets: [] } });
+        // Only the sky is in view: what is under test, and all a software GL draws in time.
+        cA.position.set(48, 30, 60); cA.lookAt(0, 200, 0);
+        cB.position.copy(cA.position); cB.lookAt(0, 200, 0);
+        const rtA = createAshfoxRuntime({ scene: sA, renderer: rA, fetchFn });
+        const rtB = createAshfoxRuntime({ scene: sB, renderer: rB, fetchFn });
+        const mount = async (rt: typeof rtA, camera: THREE.PerspectiveCamera) => {
+          // Two lamp lights are enough to tell a sky program of a lit scene from one of an unlit one.
+          const world = await rt.loadWorld('current.json', { camera, quality: 'high', transcoder, lighting: { maxLights: 2 } });
+          world.update(0.016, camera);
+          return world;
+        };
         let firstPx: Uint8Array | null = null, idleRef: ReturnType<typeof snap> | null = null;
         for (let i = 0; i < 4; i++) {
           if (i === 1) skyCompiles = 0;
-          const w = await rtA.loadWorld('sky_remount', { camera: cA, manifest, quality: 'high', streamSidecars: false });
-          w.update(0.016, cA);
+          const w = await mount(rtA, cA);
           const px = draw(rA, glA, sA, cA);
           if (!firstPx) firstPx = px;
           else ok(px.every((v, k) => v === firstPx![k]), 'cycle ' + i + ' pixel equality');
@@ -81,13 +75,13 @@ world sky_remount {
           else { eq(cur.t, idleRef.t, 'textures ' + i); eq(cur.g, idleRef.g, 'geometries ' + i); eq(cur.p, idleRef.p, 'programs ' + i); }
         }
         eq(skyCompiles, 0, 'remount reuses sky/LUT/PMREM programs');
-        const wB = await rtB.loadWorld('sky_remount', { camera: cB, manifest, quality: 'high', streamSidecars: false });
-        wB.update(0.016, cB); draw(rB, glB, sB, cB);
+        const wB = await mount(rtB, cB);
+        draw(rB, glB, sB, cB);
         const envB0 = sB.environment;
-        const wR = await rtA.loadWorld('sky_remount', { camera: cA, manifest, quality: 'high', streamSidecars: false });
-        wR.update(0.016, cA); draw(rA, glA, sA, cA);
+        const wR = await mount(rtA, cA);
+        draw(rA, glA, sA, cA);
         const probe = new THREE.Mesh(new THREE.SphereGeometry(4, 16, 12), new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.08 }));
-        probe.position.set(0, 12, 18); sA.add(probe);
+        probe.position.copy(cA.position).addScaledVector(cA.getWorldDirection(new THREE.Vector3()), 18); sA.add(probe);
         const probePx = draw(rA, glA, sA, cA), probeRef = luma(probePx), env0 = sA.environment;
         envBakes = 0;
         wR.atmosphere!.setEnabled(false); eq(sA.environment, null, 'disabled restores host env');
@@ -122,10 +116,10 @@ world sky_remount {
         while (glA.getError());
         draw(rB, glB, sB, cB);
         return { ok: true, glErr: glA.getError() || glB.getError() };
-      } finally { THREE.PMREMGenerator.prototype.fromCubemap = oFC; URL.revokeObjectURL(url); rA.dispose(); rA.forceContextLoss(); rB.dispose(); rB.forceContextLoss(); }
+      } finally { THREE.PMREMGenerator.prototype.fromCubemap = oFC; rA.dispose(); rA.forceContextLoss(); rB.dispose(); rB.forceContextLoss(); }
     }
     `,
-    { NOON, NIGHT, compiled },
+    await regionalFixture(),
   );
   assert.equal(res.ok, true);
   assert.equal(res.glErr, 0, 'zero WebGL2 errors in skyremount');

@@ -10,7 +10,6 @@ import {
 import * as sv from '../../../../packages/library/sdk/spec/sunVisibility/index';
 import sunVisVectors from '../../../../packages/library/sdk/spec/sunVisibility/vectors.json';
 import { emitSunVisibilityShader } from '../../../../packages/library/sdk/shader-core/sunVisibility/emit';
-import type { AshfoxWorldManifest } from '../../../../packages/library/sdk/three/core/worldTypes';
 import {
   configureChunkLod,
   refreshChunkLod,
@@ -23,60 +22,45 @@ import * as THREE from 'three';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 import { NOON, baseAtmosphere, makeStreetLamps, testCamera } from '../support/worldatmo';
-import { WORLD_WIRE_FIXTURE } from './worldwirefix';
+import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
 
 const noon = { ...NOON };
 const golden = { ...NOON, stage: 'golden_hour', sunElevationDeg: 16 };
 const night = { ...NOON, stage: 'night', sunElevationDeg: -14 };
-const manifest: AshfoxWorldManifest = {
-  ...WORLD_WIRE_FIXTURE,
-  id: 'csm_stream',
-  size: 192,
-  chunkSize: 64,
-  chunksPerAxis: 3,
-  horizonFile: 'horizon.glb',
-  chunks: [0, 1, 2].map((cx) => ({
-    cx,
-    cz: 0,
-    boundsMin: [cx * 64 - 96, 0, -96],
-    boundsMax: [cx * 64 - 32, 16, -32],
-    heightMin: 0,
-    heightMax: 16,
-  })),
-  worldState: {
-    defaultStage: 'golden_hour',
-    timeStages: [noon, golden, night],
-    weatherPresets: [],
-    nightLights: makeStreetLamps(40),
-    urbanStageLighting: true,
-    maxPointLights: 32,
-  },
-  atmosphere: baseAtmosphere({
-    preset: 'golden_hour',
-    sunElevationDeg: 16,
-    sunKeyRgb: [1.08, 0.837, 0.449],
-    groundBounceRgb: [138, 111, 79],
-    exposureEv: -0.5,
-  }),
+const worldState = {
+  defaultStage: 'golden_hour' as const,
+  timeStages: [noon, golden, night],
+  weatherPresets: [],
+  nightLights: makeStreetLamps(40),
+  urbanStageLighting: true,
+  maxPointLights: 32,
 };
+const atmosphere = baseAtmosphere({
+  preset: 'golden_hour',
+  sunElevationDeg: 16,
+  sunKeyRgb: [1.08, 0.837, 0.449],
+  groundBounceRgb: [138, 111, 79],
+  exposureEv: -0.5,
+});
 
 // Real Chrome WebGL2 execution: exposure persistence across stages + all 4 tiers shadow/post lifecycle.
 const BROWSER_CSM_STREAM = `
 import * as THREE from 'three';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../../packages/library/sdk/spec/look';
+import { LOOK_QUALITY_TIERS, type LookQualityTier } from './packages/library/sdk/spec/look';
 import {
   createAshfoxRuntime,
   createAshfoxWorldAtmosphere,
   createWorldLighting,
-} from '../../../../packages/library/sdk/three/adapters/v185';
+} from './packages/library/sdk/three/adapters/v185';
 import {
   SunVisibilityPass,
   getWorldSunVisibilityPass,
-} from '../../../../packages/library/sdk/three/core/sunVisibility/index';
-import type { AshfoxWorldManifest } from '../../../../packages/library/sdk/three/core/worldTypes';
+} from './packages/library/sdk/three/core/sunVisibility/index';
 
 ${THREE_TEST_PRELUDE}
-export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any }) {
+${REGIONAL_PAGE}
+export async function run(arg: { fixture: any; worldState: any; atmosphere: any; cameraSpawn: any }) {
+  const { fetchFn, transcoder } = await regionalPage(arg.fixture);
   const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
   renderer.setSize(64, 48);
   renderer.shadowMap.enabled = true;
@@ -85,24 +69,29 @@ export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any
 
   const expScene = new THREE.Scene();
   const expCam = new THREE.PerspectiveCamera(46, 64 / 48, 0.25, 500);
-  const mkLoader = (mat: THREE.Material) => ({
-    loadAsync: async () => ({
-      scene: Object.assign(new THREE.Group(), {
-        children: [new THREE.Mesh(new THREE.PlaneGeometry(8, 8), mat)],
-      }),
-      animations: [],
-    } as never),
-  });
-  const runtime = createAshfoxRuntime({
-    scene: expScene,
-    camera: expCam,
-    renderer,
-    loader: mkLoader(new THREE.MeshBasicMaterial()),
-  });
-  const world = await runtime.loadWorld(arg.manifest.id, {
-    manifest: { ...arg.manifest, cameraSpawn: arg.cameraSpawn },
-    streamSidecars: false,
-  });
+  expCam.position.set(48, 30, 60); expCam.lookAt(0, 10, 0); expCam.updateMatrixWorld(true);
+  // A world of its own runtime, its root meta overridden before the atmosphere reads it.
+  const mount = async (scene: THREE.Scene, over: Record<string, unknown>, device = renderer) => {
+    const rt = createAshfoxRuntime({ scene, camera: expCam, fetchFn });
+    const world = await rt.loadWorld('current.json', { renderer: device, transcoder, enableAtmosphere: false });
+    await world.streamAround(expCam);
+    Object.assign(world.root.userData.worldMeta, over);
+    return { rt, world };
+  };
+  // The uniforms a compiled material of the world holds for its sun visibility.
+  const mirrorOf = (world: { root: THREE.Object3D }, device = renderer) => {
+    let found: Record<string, { value: any }> | null = null;
+    world.root.traverse((o) => {
+      const material = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (!material?.isMeshStandardMaterial || !o.visible) return;
+      const uniforms = (device.properties.get(material) as any).uniforms;
+      if (uniforms?.uAshfoxSunVisDir) found ??= uniforms;
+    });
+    return found as Record<string, { value: any }> | null;
+  };
+  const exposed = await mount(expScene, { cameraSpawn: arg.cameraSpawn });
+  const world = exposed.world;
+  world.attachAtmosphere(renderer, expCam);
   const stageExposures: number[] = [];
   for (const stage of ['golden_hour', 'noon', 'night'] as const) {
     world.setTimeStage(stage);
@@ -111,7 +100,7 @@ export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any
   }
   world.dispose();
   const restoredExposure = renderer.toneMappingExposure;
-  runtime.dispose();
+  exposed.rt.dispose();
 
   const readSun = (s: THREE.Scene, p: SunVisibilityPass, m: Record<string, { value: any }> | null, wind: number) => {
     const skyU = (s.getObjectByName('ashfoxWorldSky') as THREE.Mesh & { material: THREE.ShaderMaterial }).material.uniforms;
@@ -129,39 +118,43 @@ export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any
       ],
     };
   };
-  const atmo = arg.manifest.atmosphere!, ws = arg.manifest.worldState!;
-  const matA = new THREE.MeshStandardMaterial(), matB = new THREE.MeshStandardMaterial();
-  let mirrorA: Record<string, { value: any }> | null = null, mirrorB: Record<string, { value: any }> | null = null;
-  matA.onBeforeCompile = (sh) => { mirrorA = sh.uniforms; };
-  matB.onBeforeCompile = (sh) => { mirrorB = sh.uniforms; };
+  const atmo = arg.atmosphere, ws = arg.worldState;
   const sceneA = new THREE.Scene(), sceneB = new THREE.Scene(), sceneC = new THREE.Scene();
-  const rtA = createAshfoxRuntime({ scene: sceneA, camera: expCam, renderer, loader: mkLoader(matA) });
-  const rtB = createAshfoxRuntime({ scene: sceneB, camera: expCam, loader: mkLoader(matB) });
-  const rtC = createAshfoxRuntime({ scene: sceneC, camera: expCam, renderer, loader: mkLoader(new THREE.MeshBasicMaterial()) });
-  const worldA = await rtA.loadWorld('a', { manifest: { ...arg.manifest, id: 'a', worldState: { ...ws, weatherPresets: [{ preset: 'rain', fogMultiplier: 2, precipKind: 'rain', precipIntensity: 0.35, windSpeed: 4 }] }, atmosphere: { ...atmo, clouds: { altitude: 420, coverage: 0.6 } } }, streamSidecars: false });
+  const a = await mount(sceneA, {
+    worldState: { ...ws, weatherPresets: [{ preset: 'rain', fogMultiplier: 2, precipKind: 'rain', precipIntensity: 0.35, windSpeed: 4 }] },
+    atmosphere: { ...atmo, clouds: { altitude: 420, coverage: 0.6 } },
+  });
+  const worldA = a.world;
+  worldA.attachAtmosphere(renderer, expCam);
   worldA.setWeather('rain'); worldA.setWetness({ rainIntensity: 1, surfaceWetness: 0.5 });
   worldA.update(0.75, expCam); worldA.updateFlora(3.5); worldA.update(0.5, expCam); renderer.render(sceneA, expCam);
   const passA = worldA.producers!.sunVisibility as SunVisibilityPass;
-  const afterUpdate = readSun(sceneA, passA, mirrorA, 3);
+  const afterUpdate = readSun(sceneA, passA, mirrorOf(worldA), 3);
   worldA.updateStill(expCam, 2.25);
-  const afterStill = readSun(sceneA, passA, mirrorA, 3);
+  const afterStill = readSun(sceneA, passA, mirrorOf(worldA), 3);
   worldA.setQuality('high'); worldA.update(0.25, expCam); renderer.render(sceneA, expCam);
   const passA2 = worldA.producers!.sunVisibility as SunVisibilityPass;
-  const afterTier = { ...readSun(sceneA, passA2, mirrorA, 3), swapped: passA2 !== passA };
-  const worldB = await rtB.loadWorld('b', { manifest: { ...arg.manifest, id: 'b', worldState: { ...ws, defaultStage: 'noon' }, atmosphere: { ...atmo, clouds: { altitude: 310, coverage: 0.25 } } }, streamSidecars: false, enableAtmosphere: false });
+  const afterTier = { ...readSun(sceneA, passA2, mirrorOf(worldA), 3), swapped: passA2 !== passA };
+  const b = await mount(sceneB, {
+    worldState: { ...ws, defaultStage: 'noon' },
+    atmosphere: { ...atmo, clouds: { altitude: 310, coverage: 0.25 } },
+  });
+  const worldB = b.world;
+  worldB.setTimeStage('noon');
   worldB.attachAtmosphere(renderer, expCam); renderer.render(sceneB, expCam);
   const passB = worldB.producers!.sunVisibility as SunVisibilityPass;
-  const lateAttach = readSun(sceneB, passB, mirrorB, 1);
+  const lateAttach = readSun(sceneB, passB, mirrorOf(worldB), 1);
   worldA.update(0.25, expCam);
-  const worldBAfterA = readSun(sceneB, passB, mirrorB, 1);
+  const worldBAfterA = readSun(sceneB, passB, mirrorOf(worldB), 1);
   worldA.dispose();
   const disposedCleared = getWorldSunVisibilityPass(worldA.root) === undefined && passA2.isDisposed();
-  worldB.dispose(); rtA.dispose(); rtB.dispose();
-  const worldC = await rtC.loadWorld('c', { manifest: { ...arg.manifest, id: 'c' }, streamSidecars: false, enableAtmosphere: false });
+  worldB.dispose(); a.rt.dispose(); b.rt.dispose();
+  const c = await mount(sceneC, {});
+  const worldC = c.world;
   worldC.producers!.updateAtmosphere(null, new THREE.Vector3(0, 1, 0), new THREE.Color(1, 0.5, 0.25), 2.5, { altitudeM: 512, coverage: 0.4, density: 0.5, storm: 0.2, clockS: 9, windScaleX: 2, windScaleZ: 4, cloudLayers: 3 }, renderer);
   const uC = (worldC.producers!.sunVisibility as SunVisibilityPass).uniforms;
   const standalone = [...uC.uAshfoxCloudShadow.value.toArray(), ...uC.uAshfoxCloudWind.value.toArray(), ...uC.uAshfoxSunVisSunColor.value.toArray()];
-  worldC.dispose(); rtC.dispose();
+  worldC.dispose(); c.rt.dispose();
 
   {
     const warmScene = new THREE.Scene(), warmRoot = new THREE.Group();
@@ -190,7 +183,7 @@ export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any
       mesh.position.set(i * 2, 3, 20); mesh.castShadow = true; mesh.frustumCulled = false;
       root.add(mesh); return mesh;
     });
-    const lighting = createWorldLighting(root, { ...arg.manifest.worldState!, defaultStage: 'night' }, { quality: tier });
+    const lighting = createWorldLighting(root, { ...arg.worldState, defaultStage: 'night' }, { quality: tier });
     const atmo = createAshfoxWorldAtmosphere(scene, renderer, { quality: tier });
     let incompleteZeroShadow = true, incompleteLit = true, completedFullShadow = true, reassignedSlot = true, activeMapsAfterMove = 0, sunVisOk = true;
     try {
@@ -280,7 +273,12 @@ registerTest(
           sunVisOk: boolean;
         }
       >;
-    }>(BROWSER_CSM_STREAM, { manifest, cameraSpawn }, path.resolve(__dirname, '../support'));
+    }>(BROWSER_CSM_STREAM, {
+      fixture: await regionalFixture(),
+      worldState,
+      atmosphere,
+      cameraSpawn,
+    });
     assert.deepEqual(res.stageExposures, [2 ** 127, 2 ** 127, 2 ** 127]);
     assert.equal(res.restoredExposure, 1);
     const { atmoSync: a } = res;
