@@ -123,6 +123,10 @@ export const createRegionalTextures = (
       );
       return { map: map!, mr: packed, normal: bent };
     },
+    /** Frees maps that no model samples any more. */
+    release(textures: readonly THREE.Texture[]): void {
+      for (const texture of textures) if (held.delete(texture)) texture.dispose();
+    },
     dispose(): void {
       for (const texture of held) texture.dispose();
       held.clear();
