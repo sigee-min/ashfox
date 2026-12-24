@@ -4,7 +4,6 @@ import {
   appendPackedBounds,
   propFaceBounds,
 } from '../../../../compiler/structure/mesh/atlasTiles';
-import { resolveStructureLayerMaterial } from '../../../../compiler/structure';
 import type { StructureBakedBatch, UvRemapRect } from '../../../../compiler/structure/contract';
 import {
   appendDemotedFullBatch,
@@ -435,23 +434,13 @@ const combinedLayer = (combine: boolean, layer: StructureBakedBatch['layer'], ma
 const isActiveBatch = (b: StructureBakedBatch): boolean =>
   b.indices.length > 0 && b.positions.length > 0;
 
-/** A pane draws by its own law, so its batch joins no atlas. */
-const drawsPane = (
-  b: StructureBakedBatch,
-  textures: Readonly<Record<string, TextureAsset>>,
-): boolean => {
-  const texture = textures[b.textureId];
-  return !!texture && !!resolveStructureLayerMaterial(b.layer, texture).color;
-};
-
 const appendPassThroughBatches = (
   batches: readonly StructureBakedBatch[],
-  textures: Readonly<Record<string, TextureAsset>>,
   out: StructureBakedBatch[],
 ): void => {
   for (const b of batches) {
     if (b.isFoliage && isActiveBatch(b)) out.push(b);
-    else if (drawsPane(b, textures) || !['opaque', 'cutout', 'emissive'].includes(b.layer)) {
+    else if (b.layer !== 'opaque' && b.layer !== 'cutout' && b.layer !== 'emissive') {
       out.push(standaloneBatch(b));
     }
   }
@@ -480,7 +469,6 @@ export const collapseStructureBatches = (
         (b) =>
           !b.isFoliage &&
           isActiveBatch(b) &&
-          !drawsPane(b, textures) &&
           combinedLayer(
             combineEmission,
             b.layer,
@@ -524,6 +512,6 @@ export const collapseStructureBatches = (
       );
     }
   }
-  appendPassThroughBatches(batches, textures, outBatches);
+  appendPassThroughBatches(batches, outBatches);
   return { batches: outBatches, textures: nextTextures, preEncoded };
 };

@@ -35,10 +35,7 @@ interface RegionalInteriorsDeps {
     'models' | 'errors' | 'loadInside' | 'drop'
   >;
   readonly draw: {
-    furnish(
-      spots: ReadonlyMap<number, readonly THREE.Matrix4[]>,
-      standing: ReadonlySet<string>,
-    ): void;
+    furnish(spots: ReadonlyMap<number, readonly THREE.Matrix4[]>): void;
     forget(key: number): void;
   };
 }
@@ -191,11 +188,8 @@ const createReports = () => {
   };
 };
 
-/**
- * Furnishes the rooms that have arrived, when they are others than before. A room whose own file
- * cannot be had does not stand: its building keeps the backings of its windows.
- */
-const createStanding = (header: RegionalHeader, { draw, models }: RegionalInteriorsDeps) => {
+/** Furnishes the rooms that have arrived, when they are others than before. */
+const createStanding = (header: RegionalHeader, draw: RegionalInteriorsDeps['draw']) => {
   let furnished = '';
   return (ready: readonly Near[]): void => {
     const stated = ready
@@ -204,19 +198,18 @@ const createStanding = (header: RegionalHeader, { draw, models }: RegionalInteri
       .join();
     if (stated === furnished) return;
     furnished = stated;
-    const standing = ready.filter(({ at }) => models.models.has(insideKey(at.archetype)));
-    draw.furnish(spotsOf(header, ready), new Set(standing.map(({ at }) => at.id)));
+    draw.furnish(spotsOf(header, ready));
   };
 };
 
 export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalInteriorsDeps) => {
-  const { stream, models } = deps;
+  const { stream, models, draw } = deps;
   /** Placements whose interior is held, by id. */
   const rooms = new Set<string>();
   const nearOf = createReach(header, rooms);
   const held = createHeldModels(header.archetypes, deps);
   const reports = createReports();
-  const stand = createStanding(header, deps);
+  const stand = createStanding(header, draw);
 
   const releaseUnused = (near: readonly Near[]): void =>
     held.keep(near.filter(({ at }) => rooms.has(at.id)).map(({ at }) => at.archetype));

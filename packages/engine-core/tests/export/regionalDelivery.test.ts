@@ -30,7 +30,6 @@ import { createRegionalTileReader } from '../../../library/sdk/three/core/region
 import { assembleRegionalZip } from '../../../library/sdk/three/core/regionalZip';
 import { createRegionalStream } from '../../../library/sdk/three/core/regionalStream';
 import { regionalFacts } from '../../src/export/regionalFacts';
-import { buildStructureGlbBytes } from '../../src/export/targets/gltf/structure/structureGltf';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import * as regional from '../../src/compiler/world/regional';
@@ -127,47 +126,6 @@ const cube = (side: number) => {
 /** The hearth of a hall is one model and the rest of its furniture another. */
 const propOf = async (file: string) => cube(file.includes('fireplace') ? 2 : 1);
 const kinds = { encode, propOf, archetypeOf: async () => ({ structure: built }) };
-/** The materials of the faces of a GLB, with the quads of a backing. */
-const facesOf = (glb: Uint8Array): string[] => {
-  const { doc } = parseGlb(glb);
-  return doc.meshes!.flatMap((mesh) =>
-    mesh.primitives.map(({ material, indices }) => {
-      const { name, alphaMode = 'OPAQUE', extras } = doc.materials![material!]!;
-      const quads = name!.includes('backing') ? [doc.accessors![indices!]!.count / 6] : [];
-      return [name, alphaMode, ...Object.keys(extras ?? {}), ...quads].join(' ');
-    }),
-  );
-};
-/**
- * Glass stands outside at every distance, once. While the inside is away a backing per window
- * room stands behind it: the runtime schedules the glow of a lamp, and a room without one is dark.
- */
-const glazing = async (): Promise<void> => {
-  const { structure, modelSources } = compiled('a/kiln.ashfox');
-  const { openings } = structure.grid;
-  // A window of a second room, which has no lamp.
-  const store = { ...openings.find(({ kind }) => kind === 'window')!, room: 'store' };
-  const grid = { ...structure.grid, openings: [...openings, store] };
-  const hall = delivery.structureArchetype({ ...structure, grid }, modelSources);
-  const layers = hall.tiles.map((_, at) => at);
-  assert.deepEqual(facesOf(await hall.glb(layers)), [
-    'kiln_hall_pane BLEND',
-    'kiln_hall_opaque OPAQUE ashfoxArray',
-    'kiln_hall_backing_gallery OPAQUE ashfoxWindowGlow 3',
-    'kiln_hall_backing_store OPAQUE 1',
-  ]);
-  assert.deepEqual(facesOf(await hall.interior!(layers)), [
-    'kiln_hall_interior_opaque OPAQUE ashfoxArray',
-  ]);
-  // Delivered alone, its pane joins no atlas and draws no map.
-  const alone = parseGlb(buildStructureGlbBytes(structure)).doc.materials!;
-  const panes = alone.filter(({ alphaMode }) => alphaMode === 'BLEND');
-  assert.ok(panes.length > 0, 'no pane');
-  assert.ok(
-    panes.every((pane) => !pane.pbrMetallicRoughness?.baseColorTexture),
-    'a mapped pane',
-  );
-};
 /** The half metres a face covers on one axis. */
 const range = (face: number[][], axis: number): number[] => {
   const low = Math.round(Math.min(...face[axis]!) * 2);
@@ -588,13 +546,9 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
     const present = new Map<number, never>();
     const errors = new Map<number, string>();
     let spots: ReadonlyMap<number, readonly { elements: number[] }[]> = new Map();
-    let standing: readonly string[] = [];
     const interiors = createRegionalInteriors(world, {
       stream,
-      draw: {
-        furnish: (next, rooms) => ((spots = next), (standing = [...rooms])),
-        forget: () => undefined,
-      },
+      draw: { furnish: (next) => (spots = next), forget: () => undefined },
       models: {
         models: present,
         errors,
@@ -612,20 +566,17 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
       await interiors.loading();
       return [...spots.keys()].sort();
     };
-    const standingNow = () => standing;
-    return { stream, see, events, standingNow, spot: () => spots.get(1)![0]!.elements };
+    return { stream, see, events, spot: () => spots.get(1)![0]!.elements };
   };
-  const { stream, see, events, standingNow, spot } = await run();
+  const { stream, see, events, spot } = await run();
   assert.deepEqual(await see(73.5), [], 'loads past 72 m');
   assert.deepEqual(await see(73), [-1, 1]);
-  assert.deepEqual(standingNow(), ['h'], 'its windows lose their backing');
   // Turned a quarter, a point a block toward +Z from the pivot of the chair stands toward +X.
   const [m0, m1, m2, , , , , , m8, m9, m10, , m12, m13, m14] = spot();
   const at = [m0! + m8! + m12!, m1! + m9! + m13!, m2! + m10! + m14!].map(Math.round);
   assert.deepEqual(at, [2, 1, 0]);
   assert.deepEqual(await see(89), [-1, 1], 'kept for 16 m more');
   assert.deepEqual(await see(90), []);
-  assert.deepEqual(standingNow(), [], 'and have it again');
   await see(10);
   for (let frame = 0; frame < 20; frame += 1) {
     stream.step((tile) => tile.z);
@@ -646,11 +597,6 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
     ],
   );
   assert.equal(broken.events.length, 1, 'a failed file is told once');
-  assert.deepEqual(broken.standingNow(), ['h'], 'a lost chair leaves the room standing');
-  const shut = await run(-1);
-  await shut.see(10);
-  await shut.see(10);
-  assert.deepEqual(shut.standingNow(), [], 'an interior that fails keeps its backing');
 };
 const ANCHOR = { x: 0, y: 0, z: 0, turn: 0 } as const;
 const lose = (start: string) => (o: spec.RegionalOutput) =>
@@ -1080,7 +1026,6 @@ const run = async (): Promise<void> => {
   await residency(vectors.residency);
   await residency(vectors.residency, '0/0/0');
   await furnishing(vectors.residency);
-  await glazing();
   banked();
   const pack = load('a/kit.ashfox', KIT).pack!;
   // One module may hold records beside forwarded exports.

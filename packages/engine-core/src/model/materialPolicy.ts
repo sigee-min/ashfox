@@ -1,4 +1,3 @@
-import { getArtDirectionMaterial } from '../../../library/sdk/spec/artDirection';
 import { resolveVfxBlendMode } from '../vfx/blendRuntime';
 import type { VfxBlendMode } from '../vfx/contract';
 import type { TextureAsset } from './texture';
@@ -11,7 +10,6 @@ type MaterialBlendMode = VfxBlendMode;
  * the glTF exporter and the Three.js preview read, so preview captures show what ships.
  * `metallic`/`roughness` are the scalar factors used when no metallic-roughness map exists.
  * `emissiveFactor` is present when the base color texture also drives emission.
- * `color` is present for a material of one linear colour, which draws no map of its texture.
  */
 export interface MaterialPolicy {
   readonly alphaMode: MaterialAlphaMode;
@@ -21,7 +19,6 @@ export interface MaterialPolicy {
   readonly unlit: boolean;
   readonly blendMode?: MaterialBlendMode;
   readonly emissiveFactor?: readonly [number, number, number];
-  readonly color?: readonly [number, number, number];
   readonly metallic: number;
   readonly roughness: number;
   readonly normalScale: number;
@@ -80,31 +77,5 @@ export const resolveMaterialPolicy = (
     roughness: texture.pbr?.roughness ?? DEFAULT_MATERIAL_ROUGHNESS,
     normalScale: texture.pbr?.normalScale ?? 1,
     ...(texture.pbr?.pomDepthM ? { pomDepthM: texture.pbr.pomDepthM } : {}),
-  };
-};
-
-const PANE_GLASS = getArtDirectionMaterial('glass_clear');
-const PANE_REFLECTANCE = ((PANE_GLASS.ior - 1) / (PANE_GLASS.ior + 1)) ** 2;
-/** Two air-glass Fresnel interfaces at normal incidence (IOR 1.5 -> ~7.84% reflectance). */
-const PANE_ALPHA = Number((1 - (1 - PANE_REFLECTANCE) ** 2).toFixed(4));
-
-/**
- * The one law of glass that does not emit, at every distance: clear glass, tinted by the hue of
- * its surface. Single sided, for a pane is a thin box and the alpha already counts both faces.
- */
-export const resolvePaneMaterialPolicy = (
-  tint: readonly [number, number, number],
-): MaterialPolicy => {
-  const peak = Math.max(...tint) || 1;
-  const [r, g, b] = PANE_GLASS.albedoLinear;
-  return {
-    alphaMode: 'BLEND',
-    opacity: PANE_ALPHA,
-    doubleSided: false,
-    unlit: false,
-    color: [(r * tint[0]) / peak, (g * tint[1]) / peak, (b * tint[2]) / peak],
-    metallic: 0,
-    roughness: PANE_GLASS.roughness,
-    normalScale: 1,
   };
 };

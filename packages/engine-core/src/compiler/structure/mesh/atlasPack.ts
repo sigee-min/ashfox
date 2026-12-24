@@ -9,7 +9,6 @@ import {
   type AtlasSubRect,
   buildPackedStructureAtlases,
   buildStructureTileTextures,
-  isPaneTile,
   tileLayerKey,
 } from './atlasSheet';
 import { appendQuadBounds } from './atlasTiles';
@@ -69,12 +68,11 @@ const tileEntry = (
 
 const routeDemotedBatch = (
   b: BatchDraft,
-  apart: (b: BatchDraft) => boolean,
   specialByKey: Map<string, BatchDraft>,
   atlasByTile: Map<string, AtlasTileEntry>,
 ): void => {
-  if (!apart(b)) {
-    tileEntry(atlasByTile, b.layer as BlockRenderLayer, b.tileId).demoted.push(b);
+  if (b.layer !== 'translucent') {
+    tileEntry(atlasByTile, b.layer, b.tileId).demoted.push(b);
     return;
   }
   const spKey = `${b.layer}:${b.textureId}`;
@@ -85,14 +83,13 @@ const routeDemotedBatch = (
 
 function collectNonRepeating(
   nonRepeatingBatches: Map<string, BatchDraft>,
-  apart: (b: BatchDraft) => boolean,
   specialByKey: Map<string, BatchDraft>,
   atlasByTile: Map<string, AtlasTileEntry>,
 ) {
   for (const b of nonRepeatingBatches.values()) {
     if (b.indices.length === 0) continue;
-    if (apart(b)) specialByKey.set(`${b.layer}:${b.textureId}`, b);
-    else tileEntry(atlasByTile, b.layer as BlockRenderLayer, b.tileId).nonRepeating = b;
+    if (b.layer === 'translucent') specialByKey.set(`${b.layer}:${b.textureId}`, b);
+    else tileEntry(atlasByTile, b.layer, b.tileId).nonRepeating = b;
   }
 }
 
@@ -100,23 +97,21 @@ const collectPackingPlan = (
   fullBatches: Map<string, BatchDraft>,
   promotedKeys: ReadonlySet<string>,
   bordered: (tile: string) => boolean,
-  /** Whether a batch keeps the texture of its own tile. */
-  apart: (b: BatchDraft) => boolean,
   nonRepeatingBatches: Map<string, BatchDraft>,
 ) => {
   const repeatingBatches: BatchDraft[] = [];
   const repeatingReqs: { readonly layer: BatchLayer; readonly tileId: string }[] = [];
   const specialByKey = new Map<string, BatchDraft>();
   const atlasByTile = new Map<string, AtlasTileEntry>();
-  collectNonRepeating(nonRepeatingBatches, apart, specialByKey, atlasByTile);
+  collectNonRepeating(nonRepeatingBatches, specialByKey, atlasByTile);
   for (const [key, b] of fullBatches) {
     if (b.indices.length === 0) continue;
     if (!promotedKeys.has(key)) {
-      routeDemotedBatch(b, apart, specialByKey, atlasByTile);
+      routeDemotedBatch(b, specialByKey, atlasByTile);
       continue;
     }
-    if (!apart(b) && bordered(b.tileId)) {
-      tileEntry(atlasByTile, b.layer as BlockRenderLayer, b.tileId).repeat = b;
+    if (b.layer !== 'translucent' && bordered(b.tileId)) {
+      tileEntry(atlasByTile, b.layer, b.tileId).repeat = b;
     } else {
       repeatingBatches.push(b);
       repeatingReqs.push({ layer: b.layer, tileId: b.tileId });
@@ -200,15 +195,10 @@ export const packStructureBatches = (
     return { batches: [], textures: {} };
   }
   const promotedKeys = selectRepeatingBatchKeys(fullBatches, repeatingKeys);
-  const sourceOf = (tile: string) => profiles?.tileSource(tile) ?? tile;
   const plan = collectPackingPlan(
     fullBatches,
     promotedKeys,
-    (tile) => !!surfaceOf(catalog, baseTileId(sourceOf(tile))).value.border,
-    // Translucent faces blend in an order, and a pane draws by a law of its own.
-    (b) =>
-      b.layer === 'translucent' ||
-      (b.layer !== 'emissive' && isPaneTile(catalog, sourceOf(b.tileId))),
+    (tile) => !!surfaceOf(catalog, baseTileId(profiles?.tileSource(tile) ?? tile)).value.border,
     nonRepeatingBatches,
   );
   const { atlasBatches, textures } = buildAtlasBatches(

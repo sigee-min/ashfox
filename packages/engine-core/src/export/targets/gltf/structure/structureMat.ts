@@ -131,8 +131,7 @@ export const collectUsedTextures = (product: StructureProduct) => {
 
 export function attachSurfaceLayers(mat: GltfMaterial, tex: TextureAsset) {
   const tiles = tex.surfaceTiles;
-  // A pane draws none of the maps of its texture.
-  if (!tiles?.length || tex.metadata?.ashfoxPane) return;
+  if (!tiles?.length) return;
   mat.extras = {
     ...mat.extras,
     ashfoxTerrainArray: { layers: tiles.map((t) => t.layer), rects: tiles.map((t) => t.rect) },
