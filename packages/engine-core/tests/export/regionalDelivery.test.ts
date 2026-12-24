@@ -10,6 +10,7 @@ import { decodeVoxelRayPayload } from '../../../library/sdk/spec/voxelGi';
 import { ASUB_WIRE } from '../../../library/sdk/spec/worldWire';
 import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
+import { createRegionalBricks } from '../../../library/sdk/three/core/regionalBricks';
 import { createRegionalInteriors } from '../../../library/sdk/three/core/regionalInteriors';
 import { createRegionalDraw } from '../../../library/sdk/three/core/regionalDraw';
 import { createRegionalShore } from '../../../library/sdk/three/core/regionalShore';
@@ -292,9 +293,22 @@ const readBack = async (root: string): Promise<void> => {
 const streamed = async (index: spec.RegionalIndex): Promise<void> => {
   const drawn = new Set<spec.RegionalTileRecord>();
   let [loads, clock] = [0, 0];
+  const asked: string[] = [];
+  const lit = new Set<string>();
+  const source = { index, sections: async () => (asked.push('bricks'), new Map()) };
+  const bricks = createRegionalBricks(
+    source as never,
+    new THREE.Group(),
+    () => ({ onChunkCommit: (c) => lit.add(c.key), onChunkUnload: (key) => lit.delete(key) }),
+    (error) => assert.fail(String(error)),
+  );
+  // Bricks that wait from the first step on.
+  bricks.sync([...index.tiles.values()].filter((tile) => tile.sections.gi).slice(0, 1));
   const host = {
+    behind: bricks.next,
     requestBytes: () => 1,
-    load: async (tile: spec.RegionalTileRecord) => ((loads += 1) % 3 ? tile : assert.fail('lost')),
+    load: async (tile: spec.RegionalTileRecord) =>
+      asked.push('tile') && (loads += 1) % 3 ? tile : assert.fail('lost'),
     residentBytes: () => 1,
     mount: (tile: spec.RegionalTileRecord) => tile,
     show: (tile: spec.RegionalTileRecord, on: boolean) => void drawn[on ? 'add' : 'delete'](tile),
@@ -317,7 +331,12 @@ const streamed = async (index: spec.RegionalIndex): Promise<void> => {
     }
     const shown = [...drawn].map((t) => spec.regionalTileKey(t.level, t.x, t.z)).sort();
     assert.deepEqual(shown, spec.selectRegionalTiles(index, [x, 0], reach).sort(), `eye ${x}`);
+    bricks.sync(stream.shown());
+    await stream.settle(() => 0);
+    const gi = shown.filter((key) => index.tiles.get(key)!.sections.gi);
+    assert.deepEqual([...lit].sort(), gi, `bricks at ${x}`);
   }
+  assert.ok(asked.indexOf('bricks') >= index.header.roots.length, 'bricks went before tiles');
 };
 /** The inside of a hall is a file and a list of models, and one model is stored once. */
 const insides = (directory: string): readonly spec.RegionalArchetype[] => {

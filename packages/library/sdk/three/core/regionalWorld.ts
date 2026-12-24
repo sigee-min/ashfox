@@ -124,6 +124,7 @@ const createStream = (
   reader: () => ReturnType<typeof createRegionalTileReader>,
   residentBytes: number,
   events: AshfoxTileEvent[],
+  behind: ReturnType<typeof createRegionalBricks>['next'],
 ) =>
   createRegionalStream<RegionalTileData, RegionalTileData>(
     source.index,
@@ -145,6 +146,7 @@ const createStream = (
       },
       release: (data) => draw.release(data),
       failed: (tile, reason) => events.push({ type: 'failed', tile, reason }),
+      behind,
     },
     { ...STREAM_BUDGET, residentBytes },
   );
@@ -293,6 +295,12 @@ class RegionalWorld {
       (texture) => this.renderer?.initTexture(texture),
     );
     this.draw = this.createDraw();
+    this.bricks = createRegionalBricks(
+      source,
+      this.root,
+      () => this.producers,
+      (error) => this.failures.push({ label: 'light bricks', error }),
+    );
     this.stream = createStream(
       source,
       this.models,
@@ -300,6 +308,7 @@ class RegionalWorld {
       () => this.reader!,
       RESIDENT_MB[quality] << 20,
       this.events,
+      this.bricks.next,
     );
     this.interiors = createRegionalInteriors(header, {
       stream: this.stream,
@@ -311,12 +320,6 @@ class RegionalWorld {
       // A tile beyond the bounds has no height: there is no ground to ask about.
       return tiles.get(key)?.sections.height ? this.stream.mountedOf(key) : null;
     });
-    this.bricks = createRegionalBricks(
-      source,
-      this.root,
-      () => this.producers,
-      (error) => this.failures.push({ label: 'light bricks', error }),
-    );
     const walkers = new THREE.Group();
     walkers.name = 'ashfoxWorldLife';
     this.root.add(walkers);
@@ -565,7 +568,8 @@ class RegionalWorld {
     }
     this.afterSwap();
     // A still of this view has its light only once the bricks of the shown tiles are in.
-    await this.bricks.loaded();
+    await this.stream.settle(this.rank);
+    this.afterSwap();
     return this.stats();
   }
 

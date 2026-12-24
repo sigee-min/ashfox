@@ -9,6 +9,7 @@
  * - A failed tile stays visible through what covers it and is tried again, later each time.
  * - A budget too small for all that is wanted completes one swap after another.
  * - Requests, bytes in flight, uploads per step and resident bytes are bounded.
+ * - What the host reads beside the tiles waits behind every tile, within the same bounds.
  * - What is held beside the tiles takes the room of hidden tiles that no swap waits for, the
  *   farthest and longest unseen first, before it is refused.
  */
@@ -18,6 +19,12 @@ import {
   type RegionalIndex,
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
+
+/** A read that is no tile. `start` takes it off what `behind` offers. */
+export interface RegionalRead {
+  readonly bytes: number;
+  readonly start: () => Promise<void>;
+}
 
 interface RegionalHost<Loaded, Mounted> {
   /** Bytes that loading the tile fetches. */
@@ -30,6 +37,8 @@ interface RegionalHost<Loaded, Mounted> {
   readonly show: (mounted: Mounted, shown: boolean) => void;
   readonly release: (mounted: Mounted) => void;
   readonly failed?: (tile: RegionalTileRecord, reason: string) => void;
+  /** The next read that waits behind the tiles. */
+  readonly behind?: () => RegionalRead | undefined;
 }
 
 interface RegionalBudget {
@@ -409,40 +418,53 @@ class RegionalStream<Loaded, Mounted> {
     return bytes;
   }
 
-  /** Starts the requests that the bounds allow, the most wanted first. */
+  /** Starts the reads that the bounds allow: the most wanted tiles first, then what waits. */
   private ask(): void {
     for (const node of this.wanted) {
       if (node.abort || node.loaded || node.mounted || this.now() < node.retryAt) continue;
       const size = this.host.requestBytes(node.tile);
-      if (this.pending.size >= this.budget.requests) break;
-      if (this.pending.size > 0 && this.inBytes + size > this.budget.requestBytes) break;
+      if (!this.admits(size)) return;
       this.request(node, size);
     }
+    for (let read = this.host.behind?.(); read && this.admits(read.bytes);) {
+      this.carry(read.bytes, read.start());
+      read = this.host.behind?.();
+    }
+  }
+
+  /** One read is always admitted, however large. */
+  private admits(bytes: number): boolean {
+    const { requests, requestBytes } = this.budget;
+    const { size } = this.pending;
+    return size < requests && (size === 0 || this.inBytes + bytes <= requestBytes);
+  }
+
+  /** Counts a read against the bounds until it ends. */
+  private carry(bytes: number, read: Promise<void>): void {
+    this.inBytes += bytes;
+    const task: Promise<void> = read.finally(() => {
+      this.inBytes -= bytes;
+      this.pending.delete(task);
+    });
+    this.pending.add(task);
   }
 
   private request(node: Node<Loaded, Mounted>, bytes: number): void {
     const abort = new AbortController();
     node.abort = abort;
-    this.inBytes += bytes;
     const current = () => !this.disposed && node.abort === abort;
-    const task: Promise<void> = this.host
-      .load(node.tile, abort.signal)
-      .then(
-        (value) => {
-          if (!current()) return;
-          node.loaded = { value };
-          node.failures = 0;
-          node.abort = undefined;
-        },
-        (error: unknown) => {
-          if (current()) this.fail(node, error);
-        },
-      )
-      .finally(() => {
-        this.inBytes -= bytes;
-        this.pending.delete(task);
-      });
-    this.pending.add(task);
+    const load = this.host.load(node.tile, abort.signal).then(
+      (value) => {
+        if (!current()) return;
+        node.loaded = { value };
+        node.failures = 0;
+        node.abort = undefined;
+      },
+      (error: unknown) => {
+        if (current()) this.fail(node, error);
+      },
+    );
+    this.carry(bytes, load);
   }
 
   private fail(node: Node<Loaded, Mounted>, error: unknown): void {
