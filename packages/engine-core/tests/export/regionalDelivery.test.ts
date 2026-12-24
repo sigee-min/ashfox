@@ -231,13 +231,19 @@ const streamed = async (index: spec.RegionalIndex): Promise<void> => {
   }
 };
 /** Reads end before the next step; a lower rank `z` is nearer, and the budget holds one child set. */
-const residency = async ({ header, tiles, tileBytes, ...given }: typeof vectors.residency) => {
+const residency = async (
+  { header, tiles, tileBytes, ...given }: typeof vectors.residency,
+  lost?: string,
+) => {
   const keyed = new Map(tiles.map((tile) => [tile.key, tile]));
   const index = { header, tiles: keyed } as unknown as spec.RegionalIndex;
   const uploads: string[] = [];
   const host = {
     requestBytes: () => tileBytes,
-    load: async (tile: spec.RegionalTileRecord) => tile,
+    load: async (tile: spec.RegionalTileRecord) => {
+      assert.notEqual(spec.regionalTileKey(tile.level, tile.x, tile.z), lost, 'lost tile');
+      return tile;
+    },
     residentBytes: () => tileBytes,
     mount: ({ level, x, z }: spec.RegionalTileRecord) =>
       uploads.push(spec.regionalTileKey(level, x, z)),
@@ -250,7 +256,12 @@ const residency = async ({ header, tiles, tileBytes, ...given }: typeof vectors.
     stream.step((tile) => tile.z);
     await new Promise((done) => setImmediate(done));
   }
-  assert.deepEqual(uploads, given.uploads, 'tiles take memory in another order');
+  if (!lost) assert.deepEqual(uploads, given.uploads, 'tiles take memory in another order');
+  else {
+    // The other set of children gets the room that the set of the lost tile cannot use.
+    const others = ['0/2/0', '0/3/0', '0/2/1', '0/3/1'].filter((key) => !uploads.includes(key));
+    assert.deepEqual(others, [], `a lost tile keeps room from the others: ${uploads}`);
+  }
 };
 const lose = (start: string) => (o: spec.RegionalOutput) =>
   o.kind === 'index' && Buffer.from(o.bytes).toString().startsWith(start) ? [] : [o];
@@ -376,6 +387,7 @@ const run = async (): Promise<void> => {
     assert.equal(spec.regionalSoundHolds(rule as spec.RegionalSoundRule, heard), plays, name);
   }
   await residency(vectors.residency);
+  await residency(vectors.residency, '0/0/0');
   const pack = load('a/kit.ashfox', KIT).pack!;
   const { draft } = wi.parseWorldIntent(WORLD, 'a/world.ashfox');
   const { intent } = wi.resolveWorldIntent(draft!, [pack.module]);

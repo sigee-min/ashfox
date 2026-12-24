@@ -173,17 +173,23 @@ export const createRegionalStream = <Loaded, Mounted>(
     }
   };
 
+  /** A tile whose last load failed and that is not in memory. */
+  const hasFailed = (node: Node<Loaded, Mounted>): boolean => node.failures > 0 && !node.mounted;
+
   /**
    * The wanted tiles as they take memory. Those that coarsen come first, as they free it; then the
    * children of one tile stay together, so a tight budget completes one swap after another instead
-   * of holding parts of many.
+   * of holding parts of many. Children of which one failed cannot swap and come last, so they give
+   * their room up.
    */
   const uploadOrder = () => {
     const groupOf = ({ tile }: Node<Loaded, Mounted>): string =>
       tile.level < header.rootLevel ? parentKey(tile) : '';
     const nearest = new Map<string, number>();
+    const blocked = new Set<string>();
     wanted.forEach((node, at) => {
       if (!nearest.has(groupOf(node))) nearest.set(groupOf(node), at);
+      if (hasFailed(node)) blocked.add(groupOf(node));
     });
     return wanted
       .map((node) => ({
@@ -193,6 +199,7 @@ export const createRegionalStream = <Loaded, Mounted>(
       .sort(
         (a, b) =>
           Number(a.refines) - Number(b.refines) ||
+          Number(blocked.has(groupOf(a.node))) - Number(blocked.has(groupOf(b.node))) ||
           nearest.get(groupOf(a.node))! - nearest.get(groupOf(b.node))!,
       );
   };
@@ -330,7 +337,7 @@ export const createRegionalStream = <Loaded, Mounted>(
     stats: (): RegionalStreamStats => {
       let [ready, failed] = [0, 0];
       for (const node of nodes.values()) if (node.mounted) ready += 1;
-      for (const node of wanted) if (node.failures > 0 && !node.mounted) failed += 1;
+      for (const node of wanted) if (hasFailed(node)) failed += 1;
       return {
         shown: shown.size,
         ready,
