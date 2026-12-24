@@ -34,7 +34,7 @@ import {
   type BuildWorldChunkInput,
   type BuildWorldChunkOutput,
 } from './worldChunkTask';
-import { runBuildWorldNpcSidecarTask, runBuildWorldStructureSidecarTask } from './worldImports';
+import { runBuildWorldNpcSidecarTask } from './worldImports';
 
 if (!isMainThread) {
   void waitForMeshoptEncoder();
@@ -61,7 +61,6 @@ const TASK_HANDLERS: Record<
   'build-world': runBuildWorldTask,
   'build-world-chunk': runBuildWorldChunkTask,
   'build-regional-tile': runRegionalTileTask,
-  'build-world-structure-sidecar': runBuildWorldStructureSidecarTask,
   'build-world-npc-sidecar': runBuildWorldNpcSidecarTask,
   [modelBuild.kind]: modelBuild.run,
 };

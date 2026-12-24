@@ -40,7 +40,7 @@ import type {
 import { resolveDesigns } from './designs';
 
 /** Where the sources are read from: the records of all the world reaches and of the std world. */
-export interface RegionalSources {
+interface RegionalSources {
   readonly scope: RecordScope;
   readonly read: (path: string) => string | undefined;
   /** The compiled grid of a voxel file, with the rooms and tags the plan does not keep. */

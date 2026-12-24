@@ -420,14 +420,14 @@ export const mergeKtx2ArrayBatches = (
   return out;
 };
 
-export interface PlannedTerrainArraySlot {
+interface PlannedTerrainArraySlot {
   readonly spec: TerrainArraySlotSpec;
   readonly sourceSha256: string;
   readonly sourceBytes: Uint8Array;
   readonly cacheKey: string;
 }
 
-export interface PlannedTerrainArrays {
+interface PlannedTerrainArrays {
   readonly layerIndex: TerrainLayerIndex;
   readonly slots: readonly PlannedTerrainArraySlot[];
 }

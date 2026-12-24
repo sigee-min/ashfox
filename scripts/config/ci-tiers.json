@@ -270,7 +270,6 @@
     "packages/engine-core/tests/project/surfacepalette.test.ts": 23,
     "packages/engine-core/tests/project/temporalMotion.test.ts": 5,
     "packages/engine-core/tests/project/workspace/workspace.test.ts": 50,
-    "packages/engine-core/tests/project/worldFixtureDependencies.test.ts": 95,
     "packages/engine-core/tests/project/worldlookibl.test.ts": 86,
     "packages/engine-core/tests/project/worldpostfx.test.ts": 31,
     "packages/engine-core/tests/project/worldtexturerestore.test.ts": 57,
