@@ -61,6 +61,13 @@ export const lexProgramSource = (source: string) => {
   };
 };
 // Discovery only needs the third token. Domain parsers still validate the complete source.
+/** `export kind name = target;`: a pack module forwards a whole export; it holds no record. */
+export const startsForwardExport = (tokens: readonly ProgramToken[], at: number): boolean =>
+  tokens[at]!.value === 'export' &&
+  tokens[at + 1]?.kind === 'identifier' &&
+  tokens[at + 2]?.kind === 'identifier' &&
+  tokens[at + 3]?.value === '=';
+
 export const programTopKind = (source: string) => scanProgram(source, 3).tokens[2]?.value;
 
 /** Unknown suffixes leave complete number tokens. Prefer the lexer's suffix span

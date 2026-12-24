@@ -12,7 +12,12 @@ import type {
   AshfoxTopDecl,
 } from '../../program/syntax/blockAst';
 import { parseAshfoxTokens } from '../../program/syntax/blockParser';
-import { lexProgramSource, programTopKind, type ProgramToken } from '../../program/syntax/lex';
+import {
+  lexProgramSource,
+  programTopKind,
+  type ProgramToken,
+  startsForwardExport,
+} from '../../program/syntax/lex';
 import type { SourceSpan } from '../../source/contract';
 import { sourceFailures } from '../../source/failure';
 import { resolveImportPath } from '../../stdlib/resolve';
@@ -129,10 +134,10 @@ const doorPorts = ({ openings }: WorldSolvedStructure): WorldExteriorPort[] =>
     });
 
 const startsOwnExport = (tokens: readonly ProgramToken[], at: number): boolean =>
-  tokens[at]!.value === 'export' &&
-  tokens[at + 1]?.kind === 'identifier' &&
-  tokens[at + 2]?.kind === 'identifier' &&
-  (tokens[at + 3]?.value === '=' || Object.hasOwn(CHILD_BLOCKS, tokens[at + 1]!.value));
+  startsForwardExport(tokens, at) ||
+  (tokens[at]!.value === 'export' &&
+    tokens[at + 2]?.kind === 'identifier' &&
+    Object.hasOwn(CHILD_BLOCKS, tokens[at + 1]!.value));
 
 const readBody = (cursor: Cursor, kind: string, name: string, start: SourceSpan): ParsedBody => {
   const words = CHILD_BLOCKS[kind]!;
