@@ -267,6 +267,7 @@ export const buildContext = (
       cells: table.seal(),
       sun: sunOf(atmosphere),
       materials,
+      waterKinds: plan.waterKinds,
     },
     terrain: shared.terrain,
   };

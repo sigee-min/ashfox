@@ -68,6 +68,7 @@ const buildLeaf = (input: LeafInput, context: RegionalContext): BuiltTile => {
     soilDepthTicks: context.ground.soilDepthTicks,
     layers: context.layers,
     contact: true,
+    waterKinds: context.waterKinds,
   };
   const volume = buildVolume(input, context);
   const mesh = meshColumns(spec, finestView(input, context), bakeTile(volume, context));
@@ -114,6 +115,7 @@ const buildParent = (
     soilDepthTicks: context.ground.soilDepthTicks,
     layers: context.layers,
     contact: false,
+    waterKinds: context.waterKinds,
   };
   const mesh = meshColumns(spec, decksOf(columns), reducedBake(spec, columns, lights));
   const below = Math.max(...children.map((child) => child.errorTicks));

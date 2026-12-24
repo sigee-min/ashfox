@@ -304,6 +304,7 @@ export interface RegionalScene {
   readonly atmosphere: WorldAtmosphereWire;
   /** Metres. */
   readonly seaLevel: number;
+  /** One body per water kind the world can show; the `bodyIndex` of a water material names its own. */
   readonly water: readonly RegionalWater[];
   /** The named views of the world, each by its lens alone; a top map has no eye. */
   readonly previews: NonNullable<WorldManifestWire['previews']>;

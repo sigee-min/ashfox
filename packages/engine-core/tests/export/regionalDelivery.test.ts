@@ -99,6 +99,9 @@ const cellsOf = (face: number[][], axis: number): string[] => {
 const check = (directory: string, plan: regional.RegionalPlan): void => {
   const text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8');
   const { header, tiles } = spec.readRegionalIndex(text);
+  const file = readFileSync(join(directory, header.scene.path), 'utf8');
+  const scene = JSON.parse(file) as spec.RegionalScene;
+  const bodies = new Set<string>();
   const { minTx, minTz, maxTx, maxTz } = header.bounds;
   const delivered: string[] = [];
   const byTile = new Map<string, spec.RegionalPlacement[]>();
@@ -127,6 +130,10 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
     }
     const { doc, bin } = parseGlb(cut('mesh'));
     const { positions, indices } = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
+    for (const { material } of doc.meshes?.[0]?.primitives ?? []) {
+      const body = doc.materials![material!]!.extras?.ashfoxWater?.bodyIndex;
+      if (body !== undefined) bodies.add(scene.water[body]!.kind);
+    }
     byTile.set(key, placed);
     // Six indices to a face of the voxel grid, in the order the index list holds them.
     const faces = Array.from({ length: indices.length / 6 }, (_, i) => {
@@ -238,6 +245,8 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
   }
   const ids = planned.flatMap((tile) => [...tile.structures, ...tile.objects].map(({ id }) => id));
   assert.deepEqual(delivered.sort(), ids.sort(), 'delivered ids');
+  // Every body of the scene has water that names it: this coast has a sea, a lake and a stream.
+  assert.deepEqual([...bodies].sort(), ['lake', 'ocean', 'river']);
   const lamps = header.archetypes.flatMap((a) => (a.lights ?? []).map((l) => `${a.id} ${l.when}`));
   const lit = ['kit.hall interior', 'kit.hall night', 'kit.post night'];
   assert.deepEqual([...new Set(lamps)].sort(), lit, 'lamps');
@@ -252,7 +261,6 @@ const check = (directory: string, plan: regional.RegionalPlan): void => {
   const within = hemmed.filter((t) => t.x >= minTx && t.x < maxTx && t.z >= minTz && t.z < maxTz);
   assert.equal(within.length, (maxTx - minTx) * (maxTz - minTz), 'the bounds meet a parent');
   const reach = (2 ** header.rootLevel - maxTx) * header.tileBlocks * header.blockMeters;
-  const scene = JSON.parse(readFileSync(join(directory, header.scene.path), 'utf8'));
   assert.ok(reach >= 1 / scene.atmosphere.fogDensity, 'the edge stands too near');
   assert.ok(lowest < 0, 'no ground below zero');
   // Each hall has its cellar under its own ground, at a whole or a half block.
