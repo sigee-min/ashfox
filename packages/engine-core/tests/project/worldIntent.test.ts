@@ -101,10 +101,11 @@ const PLACED_BAD: [string, string, string][] = [
   ['spacing = 12b;', 'spacing = 12b; count = 3;', 'world.invalid-populate'],
   ['preview map', 'preview street', 'world.duplicate-block'],
   ['camera = top;', 'camera { fov = 200; }', 'world.invalid-camera'],
+  ['camera = perspective;', 'camera = perspective; quality = cinema;', 'world.invalid-enum'],
   ['target = (0m, 10m, 0m);', 'target = (48m, 30m, 60m);', 'world.view-without-direction'],
   ['target = (0m, 10m, 0m);', '', 'declaration.contract'],
 ];
-const B = `ashfox 1\nworld w { import "./kit.ashfox" as k; import "./alt.ashfox" as a; seed = 1; block = 1m;\n look = k.look; audio = k.audio;\n terrain g { preset = k.surface; size = (128m, 128m); datum = 0m; at = (0m, 0m, 0m); frame = world; } terrain g2 { preset = k.surface; size = (128m, 128m); }\n zone z { on = g; scale = medium; density = 0.5; walk_width = 2; walk_surface = k.paving; size = (64m, 64m); at = (0b, 0b); frame = terrain; } zone z2 { on = g; scale = medium; density = 0.5; walk_width = 1; walk_surface = k.paving; }\n plaza q { in = z; size = (16b, 16b); at = (0b, 0b); frame = zone; tolerance = 6b; links = [p]; surface = k.paving; } plaza q2 { in = z; size = (16b, 16b); }\n path p { in = z; rank = local; from = q; to = q; links = [q]; surface = k.paving; } path p2 { in = z; rank = local; }\n preview v { camera = front; at = (48m, 30m, 60m); target = (0b, 10b, 0b); size = (640, 360); stage = noon; weather = rain; rain = 0.5; wetness = 0.5; camera { fov = 60; ev_compensation = -1; } }\n place h { in = z; use = k.unit; count = 2; front = p; connect = nearest; support = land; }\n populate d { along = p; use = k.prop; spacing = 8b; support = land; } populate d2 { in = z; use = k.prop; density = 0.2; } populate d3 { in = z; use = k.flyer; count = 4; } }`;
+const B = `ashfox 1\nworld w { import "./kit.ashfox" as k; import "./alt.ashfox" as a; seed = 1; block = 1m;\n look = k.look; audio = k.audio;\n terrain g { preset = k.surface; size = (128m, 128m); datum = 0m; at = (0m, 0m, 0m); frame = world; } terrain g2 { preset = k.surface; size = (128m, 128m); }\n zone z { on = g; scale = medium; density = 0.5; walk_width = 2; walk_surface = k.paving; size = (64m, 64m); at = (0b, 0b); frame = terrain; } zone z2 { on = g; scale = medium; density = 0.5; walk_width = 1; walk_surface = k.paving; }\n plaza q { in = z; size = (16b, 16b); at = (0b, 0b); frame = zone; tolerance = 6b; links = [p]; surface = k.paving; } plaza q2 { in = z; size = (16b, 16b); }\n path p { in = z; rank = local; from = q; to = q; links = [q]; surface = k.paving; } path p2 { in = z; rank = local; }\n preview v { camera = front; at = (48m, 30m, 60m); target = (0b, 10b, 0b); size = (640, 360); stage = noon; weather = rain; rain = 0.5; wetness = 0.5; look = golden_hour; quality = mobile; background = transparent; camera { fov = 60; ev_compensation = -1; } }\n place h { in = z; use = k.unit; count = 2; front = p; connect = nearest; support = land; }\n populate d { along = p; use = k.prop; spacing = 8b; support = land; } populate d2 { in = z; use = k.prop; density = 0.2; } populate d3 { in = z; use = k.flyer; count = 4; } }`;
 const LK = new Set('symbol on in front along from to'.split(' '));
 const DK = new Set('span fieldSpans name alias packPath id'.split(' '));
 const go = (src: string, ps: readonly wi.WorldPackModule[], path = 't.ashfox') => {
@@ -138,6 +139,13 @@ const run = async (): Promise<void> => {
   const S = card.split('\nExample:\n')[1]!.split('\n\nashfox 1 world packs')[0]!;
   assert.ok(!go(S, [pack('kit.ashfox', card.split('Example pack:\n')[1]!)]).diagnostics.length);
   const [P, A] = [pack('kit.ashfox', kit('s')), pack('alt.ashfox', kit('a'))];
+  // The guide's own pack with a world that uses it; the guide gate compiles each block alone.
+  const page = readFileSync(require.resolve('../../../../docs/language/worlds.md'), 'utf8');
+  const shore = pack('shore.ashfox', /^ashfox 1\nmodule shore [^`]+/m.exec(page)![0]);
+  const uses = `ashfox 1 world w { import "./shore.ashfox" as s; seed = 1; block = 1m; look = s.sky; audio = s.tide;
+    terrain g { preset = s.cove; size = (256m, 256m); } zone z { on = g; scale = small; density = 0.5; } path p { in = z; rank = local; }
+    populate l { along = p; use = s.lantern; spacing = 9b; } populate h { in = z; use = s.grazer; count = 2; } }`;
+  assert.deepEqual(go(uses, [shore]).diagnostics, []);
   const door = '{"id":"hall_south_door_0","cell":[6,2,8],"outward":{"dx":0,"dz":1},';
   const ports = JSON.parse(`[${door}"widthBlocks":2,"heightTicks":4,"exterior":true}]`);
   assert.deepEqual(P.exports.find((e) => e.name === 'unit')!.ports, ports);

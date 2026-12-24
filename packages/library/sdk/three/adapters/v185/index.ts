@@ -14,6 +14,8 @@ export * from '../../core/glslSections';
 export * from '../../core/helpers';
 export * from '../../core/hotReload';
 export * from '../../core/post';
+export * from '../../core/regionalTypes';
+export * from '../../core/regionalWorld';
 export * from '../../core/runtime';
 export * from '../../core/soundPool';
 export * from '../../core/sprite';

@@ -18,10 +18,9 @@ const fixtureSource = (group: string, name: string): string => {
   }
   if (name === 'mist_sky') {
     return `ashfox 1
-world mist_sky {
-  terrain { size = 64u; chunk_size = 64u; chunk_quads = 16; seed = 5; hydrology { rivers = 0; lakes = false; } }
-  region peak { landform = continent; at = (0, 0); radius = 96; elevation = 48; blend = 0; climate = temperate; }
-}`;
+world mist_sky { import "./sky.ashfox" as sky; seed = 5; block = 1m;
+  terrain ground { preset = sky.land; size = (64m, 64m); }
+  preview gate { at = (20m, 20m, 20m); target = (0m, 8m, 0m); } }`;
   }
   return showcaseSource(`${group}/${name}.ashfox`).replace(
     /  (?:import .* as quay;|place quay\.QuayBeacon .*})\n/g,
@@ -42,6 +41,11 @@ export const fixture = (directory: string, mode: 'build' | 'check') => {
   const files: Record<string, string> = {
     'assets/module/shared/tints.ashfox':
       'ashfox 1\nmodule tints { export design CacheTint { tint: color = #755033; } }\n',
+    ...(mode === 'build' && {
+      'assets/worlds/sky.ashfox': `ashfox 1
+module sky { import "std/world/surface/terrain" as ground;
+  export terrain land { base = 7m; relief = 2m; sea = 0m; top = ground.GrassTopSurface; } }`,
+    }),
   };
   for (const g of groups) {
     for (const name of g.names)
@@ -55,7 +59,13 @@ export const fixture = (directory: string, mode: 'build' | 'check') => {
   );
   const packages = [
     ...groups.map((g) =>
-      pkgSpec(g.name, `assets/${g.name}`, g.names, [], g.name === 'models' ? ['shared'] : []),
+      pkgSpec(
+        g.name,
+        `assets/${g.name}`,
+        g.names,
+        g.name === 'worlds' ? [{ subpath: './sky', path: 'sky.ashfox' }] : [],
+        g.name === 'models' ? ['shared'] : [],
+      ),
     ),
     pkgSpec('shared', 'assets/module/shared', [], [{ subpath: './tints', path: 'tints.ashfox' }]),
   ];

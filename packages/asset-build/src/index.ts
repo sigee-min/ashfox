@@ -21,6 +21,7 @@ export {
 } from './shared/exclusions';
 export { loadWorkspaceConfig, readSnapshot } from './node/snapshot';
 export { checkSnapshot, prepareWorldSnapshot } from './bundle/compile';
+export { threeTranscoderFiles } from './bundle/sdk';
 export { verifyBundle, verifyCurrent, type VerifyBundleOptions } from './node/verify';
 export { verifyWorkspaceCueLinks } from './node/verifyMeta';
 export { publishBundle, withOutputLocks } from './node/publish';
@@ -124,5 +125,10 @@ export { loadBundledStdLibrary } from './node/stdlib';
 export { runJob, WORKER_JOB_TIMEOUT_SECONDS } from './node/job';
 export { executeWorkerTask, startPoolWorker } from './node/workerTask';
 export { compileWorldBundleParallel } from './node/worldChunkPool';
-export { buildRegionalWorld, type RegionalBuildResult } from './node/regionalBuild';
+export {
+  buildRegionalWorld,
+  regionalSourceOf,
+  worldGenerationFiles,
+  type RegionalBuildResult,
+} from './node/regionalBuild';
 export { createVorbisEncoder, decodeVorbis, readVorbisComments } from './node/vorbis';

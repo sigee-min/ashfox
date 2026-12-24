@@ -1,212 +1,485 @@
-# World syntax reference
+# World syntax
 
-Native world files use `ashfox 1` followed by `world <name> { ... }` under `assets/worlds/` and compile into deterministic chunked pure-voxel `ℤ³` GLB terrain, per-column `.height.bin` ground heights, `.nav.bin` walkability masks, a `world_horizon.glb` (one terrain draw, plus one water draw when the world has water), an optional `world_canopy.glb`, and a `<name>.world.json` manifest. Terrain and horizon meshes carry no vertex colour or baked lighting: albedo comes from the terrain atlas (biome tints are baked into atlas tile variants), so shadows, ambient occlusion and global illumination are left to the rendering engine. Water is exported as a `<lod>_water` child node with its own mesh under each terrain LOD node (so canonical `ashfoxTier` / `ashfoxLod` tiers swap terrain and water together) and under the horizon node, where it sits 0.125 below its level so it never shares a plane with chunk water: no vertex colour, `TEXCOORD_0` world-space UVs, `TANGENT`, and a `world_water` material with metallic 0, `extras.ashfoxWater` parameters, alpha blending and a ripple normal map, so engines shade depth themselves. Every chunk GLB references one shared power-of-two terrain atlas (`chunks/textures/terrain_base.png`, `terrain_mr.png`, `terrain_normal.png`, listed in the manifest's `textureFiles`) instead of embedding a copy; ship those files next to the chunks. Each block's atlas variant and orientation come from a hash of its integer world coordinates and the world seed, so they never depend on the chunk or on neighbouring blocks. At LOD0 every visible block face is its own quad on the integer `ℤ³` voxel grid showing one whole atlas tile: tops one per block, side walls one per block and per 1 m world layer (surface cap, then dirt, then stone with depth), so faces always meet at shared corners. LOD1 and LOD2 are 2 m and 4 m super-voxels of that same block grid: each cell normally takes the highest block under it and rounds up to its own height step. To preserve a cave portal or skylight, the terrain cap rounds down from the lowest LOD0 opening column and takes its surface material from opening columns at that height. Structures above the cap still contribute to the coarse mesh. Their surfaces sample the shared terrain atlas array using the tile layer carried by each face. A wall on a chunk border reaches down to the neighbouring chunk's LOD0 top, which is the lowest top any of its LODs can show, so neighbours at different LODs never open a gap; the outer edge of the world is closed by a wall four blocks deep. The horizon takes the lowest block under each of its cells, so it never rises above the streamed terrain. A chunk switches LOD by the camera's distance to the nearest point of its bounding sphere: the manifest's `lodDistances` (`[0, 40, 80]` for 1 m blocks, scaled with the block size) and the canonical `extras.ashfoxLod` metadata on each chunk root express the same rings.
+A world says what you want. The planner decides where each thing goes.
 
-For textured streaming, use an Ashfox SDK world loader. It binds the terrain sheets as texture arrays and samples the layer carried by each face, including across LOD swaps. A generic glTF viewer shows a neutral stone material for chunk terrain. Props, foliage and structure meshes that already carry packed UVs continue to display their texture charts in glTF viewers. Grass terrain uses a blade-textured cap and a separate soil transition on exposed sides.
+You write a terrain, zones, paths, plazas, structures and things. You give a seed.
+The same source and seed always give the same world.
 
-## Root contract
+## Your first world
 
-Look colors, including `fog_color`, accept quoted or unquoted `#RRGGBB` and `#RRGGBBFF` in either case. Only opaque colors are valid. The compiler writes lowercase `#rrggbb`.
-
-| Block / field               | Contract                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `terrain { ... }`           | `size`, `chunk_size`, `streaming`, `sea_level`, `ocean_floor`, `seed`, `edge = landlocked \| ocean` (defaults to `landlocked` when any region uses `basin`/`alpine_valley`/`canyon`, else `ocean`), `erosion { hydraulic; thermal; }`, `hydrology { rivers; lakes; }`                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `look { ... }`              | `preset = sunlit_voxel \| golden_hour \| modern_daylight \| moonlit_lantern \| overcast_moody` (std `std/core/look/presets`) or an imported look design `alias.Design`; overrides `sun_elevation`, `sun_azimuth`, `fog_color`, `fog_density`, optional `clouds { altitude; coverage; }`, optional `valley_mist { altitude; density; }`. Without a `look` block a world uses `sunlit_voxel`                                                                                                                                                                                                                                                                                                                |
-| `region <name> { ... }`     | `landform = continent \| island \| archipelago \| basin \| alpine_valley \| canyon \| caldera \| ridged_spire`, `at = (x, z)`, `radius`, `elevation`, `climate = tundra \| temperate \| arid \| tropical \| volcanic`, `blend`, optional `[0, 1]` knobs: `coastal_plain` (`0.45`), `coast_warp` (`0.30`), `ruggedness` (`0.50`)                                                                                                                                                                                                                                                                                                                                                                           |
-| `settlement <name> { ... }` | `at`, `radius`, `safe_zone`, `tier = hamlet \| village \| town \| walled_city \| metropolis`, `fortified = true \| false`, `palette = timber_stone \| masonry_slate \| stucco_tile \| concrete_glass \| modular_alloy`, `districts = [...]`, `infill = true \| false`, `vista_target`, `plan = plaza_ring \| crossroads \| main_street \| hillside \| grid \| citadel`, `center = well \| fountain \| hearth \| market_square \| none`, `dressing = low \| medium \| high` (overrideable via `AshfoxSettings.world.village`), `flatten { elevation?; noise_damp?; smooth_radius?; falloff_radius?; retaining_threshold?; edge_blend?; }`, `buildings { <import> [as <alias>] [{ at \| offset; facing; foundation_rule?; entry_anchor?; clearance?; }]; tower <id> { podium; shaft; floors; crown; at \| offset; facing; foundation_rule?; entry_anchor?; clearance?; } ... }` |
-| `road <name> { ... }`       | `from`, `through = [...]`, `to`, `width`, `max_slope`, `surface = cobble \| dirt \| stone \| gravel \| sand \| asphalt \| concrete \| clay`, optional grading: `noise_damp`, `smooth_radius`, `falloff_radius`, `retaining_threshold`, `edge_blend = linear \| smoothstep \| quintic` |
-| `route <name> { ... }`      | `kind = trade \| patrol \| ferry \| trail \| caravan`, `from`, `through`, `to`, `width`, `max_slope`, `surface`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `boulevard <name> { ... }`  | `from = (x, z)`, `to = (x, z)` (straight axis, non-zero length), `lanes = 6 \| 8`, `lane_width` (2.5-4.5, default 3.25), `median = planted \| guardrail` (default `planted`), `median_width` (2-4, default 3), `sidewalk_width` (5-6, default 5.5), `tree_pitch` (8-10, default 9), `crossings = [<distance along axis>, ...]` (unique, inside the axis, at most 64), `frontage_setback` (0-3, default 0), `streetwall { podiums; variants; crown; floors; gap; }`; compiles a graded `modern_urban` cross-section with carriageways, median, curbs, sidewalks, tree pits, lane markings, zebra crossings and stop bars on the shared road atlas                                                          |
-| `bridge <name> { ... }`     | `on = <road>`, `at = (x, z)`, `span`, `width?`, `style = arch \| timber \| girder \| ford`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `cave <name> { ... }`       | `profile = karst_cavern \| timbered_mine \| masonry_vault \| bored_tunnel`, `entrance = (x, [y,] z)`, `exit? = (x, [y,] z)`, `path = [...]`, `radius`, `height?`, `connect_roads = true \| false`, `water_level?`, `lighting = torch \| lantern \| crystal \| strip \| none`, nested `chamber <id> { at; size; skylight?; pillars = natural \| timber \| masonry \| concrete \| none; }`, nested `branch <id> { from; exit?; path?; radius?; height?; }`                                                                                                                                                                                                                                                  |
-| `poi <name> { ... }`        | `asset`, `at = (x, [y,] z)`, `facing`, `scale`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `landmark <name> { ... }`   | `kind = spire_ruin \| citadel \| ancient_tree \| monolith \| lighthouse`, `at`, `elevation`, `visibility_from = [...]`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `zone <name> { ... }`       | `kind`, `bounds = ((minX, minZ), (maxX, maxZ))`, `danger`, `patrol_routes = [[(x, z), ...], ...]`, `encounter { cooldown; max_active; entry <model> { weight; count; time; crowd?; } }`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `scatter <name> { ... }`    | `asset`, `biome = any \| [<biome id>, ...]` (default `any`; exact ids, see below), `climate?`, `density`, `min_spacing`, `avoid = [settlements, roads, routes, water, cliffs]`, `scale`, `seed`, optional `cluster { radius; count; spacing; }`                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-
-Cave floor and ceiling clearance accounts for every branch exit before sampling the main passage or any branch. Reordering branches preserves clearance at the same location.
-
-Scatter `biome` ids are closed and matched exactly: `ocean_floor`, `beach_sand`, `temperate_grass`, `temperate_forest`, `alpine_rock`, `snow_peak`, `tundra`, `desert_sand`, `savanna`, `tropical_rainforest`, `volcanic_basalt`, `riverbed`, or `any`. Any other name (for example `forest` or `grassland`) fails with `world.syntax` and lists the valid ids.
-
-A scatter rule accepts `scale = <value>` for a fixed scale or `scale = (<min>, <max>)` for a range. Every scale value must be finite and greater than zero. The minimum may equal the maximum. Invalid values and reversed ranges fail with `world.syntax`.
-
-Build budgets are closed ranges checked at parse time with `world.syntax`: `terrain size` is `64u`..`2048u` (the horizon keeps at most 128 columns per axis), the heightfield is at most 1025 samples per axis (`size / chunk_size * chunk_quads + 1`), LOD0 terrain is at most 1024 columns per axis (a `chunk_size` of 64 or less meshes 1 m columns), a world declares at most 16 `region` blocks (every region is evaluated at every heightfield sample), and every authored height (`sea_level`, `ocean_floor`, region, world, settlement and landmark `elevation`, and the explicit `y` of every cave and branch coordinate and chamber `at`) is within `[-512, 512]`. A world's cave trunks and branches together evaluate at most 16,384 spline samples (one per metre of control-point span, including endpoints); a cave or branch that exceeds the remaining budget fails with `world.bounds`.
-
-The compiler reserves up to 2,101,250 terrain cell visits per world for cave portal aprons and skylights. It counts each clipped rectangle separately, including overlaps, and reports `world.bounds` before carving if the total exceeds the limit. Cave water is capped 1.5 m below each local ceiling. Each branch has its own lighting run.
-
-World `import` statements name relative structure sources (`import "../structures/tidal_observatory.ashfox" as observatory;`) and are consumed by settlement `buildings { ... }`; a non-relative, unresolved, size-less or unused import, or a building entry naming no import, fails with `world.import`. A placement's footprint is the imported structure's declared `size` (width x depth, rotated by `facing`); it is never authored. Overlapping placements fail with `world.layout`. Declarative settlements compile through a genre-agnostic `Street Graph -> Blocks -> Parcels` urban/rural solver supporting tiers (`hamlet`..`metropolis`), multi-district zoning (`citadel_acropolis`, `civic_plaza`, `market_ward`, `artisan_residential`, `harbor_quay`, `rural_homestead`, `outskirts_farmland`), stepped masonry retaining walls and walkable `stepped_alley` stone staircases, continuous fortified curtain walls with bastion towers and road-straddling gatehouses, harbor quays/piers, voxel-baked structure lots with masonry plinths and greedy `Box` colliders, skyline pyramid massing, and entrance-to-road nav connectivity; every authored coordinate must lie inside the terrain square `[-size/2, size/2)` or the source fails with `world.bounds`. Zone `rollEncounter` helpers in every runtime SDK share one xorshift32 roll.
-
-A district name selects its built-in behavior. You can also declare a new name and behavior together, for example `districts = [(fishers, shoreline), civic_plaza]`. Each name and behavior may appear once per settlement. Use `shoreline` for the same site protection and quay lots as `harbor_quay`. The other behaviors use their built-in names. Without a list, non-modern settlements with infill infer shoreline protection from the sea boundary before hydrology runs.
-
-Import the models used by a settlement from `assets/models/`. For example, use `import "../models/livestock/flock_bird.ashfox" as flock_bird;` for circling birds. The model ID determines its use, so the alias is up to you.
-
-- Residents use `npc_villager`, `npc_guard`, `npc_merchant`, `npc_smith`, `npc_farmer`, `npc_commuter_casual`, `npc_commuter_coat` or `npc_commuter_suit`.
-- Livestock use `chicken` (walk and peck), `cow` and `sheep` (walk and graze). Birds use `flock_bird` (glide and flap). These models and residents require baked crowd animation.
-- Traffic uses `parked_sedan`, `urban_taxi` and `parked_van` for sedan, taxi and van routes.
-
-A boulevard uses the theme selected by `settlement_defaults.boulevard`. Add `corridor = [dawn, noon, golden_hour, night];` to a `resident` record in its population to walk between subway exits, bus stops and streetwall entrances. The route follows the sidewalk and changes sides only at marked crossings. The planner requests one walker per 20 m of sidewalk. All sites using the same theme share its `resident_budget` across the world in planning order. The default is 24 and the standard city theme sets 64. Set it to zero to disable residents.
-
-Import the theme’s commuter and vehicle models even on boulevards without a streetwall. Each carriageway lane draws from vehicle records with `lane = drive`. Traffic follows the lane direction, waits two seconds at each stop bar and reappears at the start after leaving the far end. Vehicles in the same lane keep at least 6 m between centres.
-
-Missing, duplicate or unsupported model imports fail with `world.import`. The build writes each required model once to `npcs/<id>.glb` beside the manifest. Animated models also ship `.bat.bin` and `.bat.json`. Rebuild the world when an imported model changes. Three.js batches each species and vehicle kind into one draw. Bevy 0.20.1 loads the same glTF 2.0 files through the asset server and `spawn_gltf_instance`.
-
-A world can select its catalog prop model with a relative import such as `import "../models/props/village_bench.ashfox" as bench;`. The imported model's compiled id determines which prop it provides, so the alias is free and the placement still uses `asset = village_bench`. Without an explicit import, build and preview use the sole workspace provider for each placed catalog prop. If multiple sources provide the same prop, both report `world.import` and list the competing paths.
-
-A `tower <id> { podium = <import>; shaft = <import>; floors = <int>; crown = <import>; [at | offset;] [facing;] }` building stacks authored modules without raising the per-structure size caps. The podium is the placed building (lot, plinth, door and nav are the podium's), `floors` (at least 1) repeats of the shaft rise on it at the shaft's own height, and the crown caps the stack. A module may name an `export design` of its import as `<alias>.<design>`, so neighbouring towers can use different shaft variants. The shaft and crown share one footprint; the podium has the same depth and may be wider, in which case a stack anchor places the shaft inside it. A podium that does not contain the shaft, or a mismatched depth, fails with `world.layout`, and the stack must fit under the 512-block world height limit, otherwise the build fails with `world.layout`; an unknown module or design fails with `world.import`. Each module is stamped through the ordinary structure path with the existing chunk materials, so a tower adds no draw calls of its own.
-
-A boulevard `streetwall { podiums = [<import>, ...]; variants = [<import>, ...]; crown = <import>; floors = (min, max); gap = (min, max); }` (closed key set; `floors` defaults to `(20, 40)`, `gap` to `(4, 8)`) lines both frontages with a continuous office streetwall built from the same stacked towers. It reads the boulevard's frontage line and crossings only. Lots mix one or two podium widths (for example a 32x16-block base and a 16x16-block lobby) with podium-to-podium gaps inside `gap`. Plaza breaks appear only at crossings. The planner maximises podium continuity, cycles the shaft `variants` and cadences `floors` so that no two neighbouring towers share a height, and faces every podium at the boulevard axis. The layout is deterministic for a world seed. A streetwall needs an axis-aligned boulevard and towers under the height limit, otherwise the build fails with `world.layout`. The horizon export (`world_horizon.glb`) carries every stacked tower as a setback silhouette proxy of 20 triangles with an emissive window-band tint, merged into one mesh, one material and one draw call. Each proxy stays inside its tower's chunk footprint, so the runtime drops it as soon as that chunk streams in, and it shows only beyond the chunk LOD rings.
-
-Trees are canonical catalog structures under `std/asset/tree/<species>` and `std/asset/street/urban_street_tree`. Import a `traits { tags = [tree]; }` species under its own species id (`import "std/asset/tree/english_oak" as english_oak;`); such an import is consumed by world tree compilation instead of a settlement, and its structure id and own `design` names must match the species row of `TreeSpeciesMeta`, or it fails with `world.import`. A `poi` or `scatter` `asset` then names the species id; a scatter may also use `wild_tree`, a biome palette that draws one of the imported species per placement weighted by its biome weights (a biome no imported species grows in places nothing). Each placement derives its design, continuous yaw, bounded continuous scale, X mirror, and (for forest species only) a possible root embed deterministically from a hash of the world seed, placement coordinates, and species, so chunks, LOD0/1/2 tapered wood and attached crown clusters, colliders, and the horizon all share one `TreeHierarchy`. Non-street root flares conform continuously to terrain slopes, live trees never stamp solid bark blocks into terrain voxels, and canopy lobes project soft skylight shade onto terrain beneath them. A `poi` or `scatter` tree asset whose species the world does not import, any other `*_tree` id, a `wild_tree` POI, or a `wild_tree` scatter none of whose biomes an imported species grows in fails with `world.import` and names the missing import, so a tree rule never silently places nothing. The `TREE_SCALE_TIERS` registry limits settlements to small trees: `urban_street_tree` (street tier) in modern plazas, alleys and sidewalk grate pits; `orchard_tree` and `blossom_maple` (courtyard tier) in other plazas, alleys and yards. Every scatter that can resolve to a forest-tier species must declare `settlements` in its `avoid` list, or compilation fails with `world.import`. Forest crowns must clear settlement footprints, lanes and plazas; scatter candidates are excluded, and a fixed forest POI that intersects a settlement fails with `world.layout`. A settlement whose dressing plants a species the world does not import fails with `world.import` at that settlement.
-
-Settlement placement aligns each rotated footprint to the world voxel grid, so the shell and mounted interior share the same position for both odd and even dimensions. Chunk metadata carries every exact, greedily merged collider box for the placed architecture. The mounted structure's playable metadata keeps interior prop collision. Walk through an authored doorway to enter a village building. Portals can connect to dungeons and other separate spaces. The chunk performance audit enforces the GLB byte budget, and the chunk metadata reports the complete box array and its count.
-
-Farm plots and automatically placed buildings must stay outside each neighbouring settlement’s radius. A rotated edge may touch the boundary but cannot cross it.
-
-Road and route widths must be positive and at most 32 m. The compiler checks the network before routing and again after routing and bridge alignment. Grading and slab placement together allow 16,810,000 cell visits per world, counting overlaps. If a path exceeds the budget, shorten or narrow the network.
-
-Each road or route has its own waypoint clearances. If obstacles leave no path between waypoints, compilation reports `world.layout` on that declaration. Move the waypoint or open a gap in the obstruction.
-
-### Look
-
-A world's look comes from one preset design in the standard library module `std/core/look/presets`: sky, sun, sky and ground bounce, fog, clouds, exposure, grade, bloom, block light and the anchor time stage. `look { preset = golden_hour; }` selects the `GoldenHour` design; the other block fields override that preset's sun and fog, and `clouds` / `valley_mist` replace its cloud deck or add a valley mist band. A world that imports its own look module can use `preset = mylook.Dusk;`, where `Dusk` is an exported design that declares every field of the std presets. An unknown preset or field fails with a `world.syntax` diagnostic at its line. The resolved look is written to the `.world.json` `atmosphere` record and drives the runtime time stages.
-
-Preset fields and overrides accept plain numbers. Only angles accept `deg`, only altitudes accept `b` or `u`, and ratios accept percentages. For example, `coverage = 50%;` means `coverage = 0.5;`. Fog density must be nonnegative. Cloud coverage and valley mist density must be between 0 and 1 inclusive.
-
-```text
-look {
-  preset = golden_hour;
-  sun_elevation = 16deg;
-  sun_azimuth = 235deg;
-  clouds { altitude = 240; coverage = 0.42; }
-  valley_mist { altitude = 18; density = 0.28; }
-}
-```
-
-### Settlement layout
-
-`plan` chooses the street shape and `tier` chooses only how large and how dense it grows, so every plan works at every tier. Streets bend with the ground and meet at the plaza.
-
-- **Radius.** `radius` must be greater than zero and at most 2048 m. It is a hard limit for every building the compiler places, corners included. The open-ground search stays within the terrain. A requested building with no free site fails with `world.layout`, which names the building and what blocked it. Enlarge `radius` within the limit, drop a building, or author its `at`/`offset`. Positions you author are kept as written.
-- **Requested buildings.** Inns, chapels, halls and similar landmarks take sites facing the plaza. Houses follow the streets. Automatic placement checks clearance along the full street path, including between terrain samples. A lot is cut to fit each building and its yard.
-- **Plot queries.** `buildings { use home : house { alternatives = [lab]; query = { all = [cryo_bay]; }; } }` checks imported buildings in order, starting with `house`, then `lab`. Compilation fails when none match. Use `all`, `any` and `none` to constrain tags.
-- **Infill.** Remaining street fronts are filled from the structures the world imports. Only the [tags](structures.md#structure-tags) `dwelling`, `row_house`, `farmhouse` and `shop` repeat; a landmark stands only where `buildings` lists it. Import several houses to get variety. `infill = false` keeps only the listed buildings.
-- **Dressing.** Each site specifies its yard. A forge has coal and an anvil, an inn has barrels and a cart, a cottage has a garden, herb pots and a washing line. Inns, forges and shops hang a trade sign from their front wall, and a raised street door gets a stone step. The square holds different stalls, a notice board and an old tree. Farm plots grow drawn crops, orchard trees or pasture. `palette = timber_stone` fences its yards; the other palettes wall them.
-- **Streets.** Outside modern settlements, main streets are 4.5 to 5.5 m wide and side streets 3 to 4 m. A main street has a cobbled crown, flagged wheel tracks, a cobbled gutter and raised kerbs; side streets wear to earth at the edges, and grass, weeds and wildflowers grow in from the verge. The middle of every street stays paved. With `dressing = high`, barrels, sacks, firewood, planters, benches and ivy stand against the walls, clear of doors. With `medium` or `high`, houses hang lanterns under their eaves, and bunting or washing crosses a street at least 3.6 m up wherever two walls face each other.
-
-A `poi` or `scatter` `asset` must be one the compiler can draw: a tree, rock or other scatter asset, a `village_*` prop, or one of `stall_cloth`, `stall_bakery`, `notice_board`, `sign_tavern`, `sign_forge`, `sign_shop`, `herb_pots`, `laundry_line`, `wheelbarrow`, `hitching_rail`, `wall_lantern`, `barrel_stack`, `grain_sacks`, `split_firewood`, `stone_planter`, `flower_trough`, `wall_ivy`, `wall_moss`, `wall_weeds`, `kerb_stone`, `eave_lantern`, `bunting_short`, `bunting_long`, `laundry_span`, `town_signpost`, `war_banner`, `alarm_bell`, `goblin_war_totem` and `market_stall`. The compiler bakes these voxel props into the chunk. An unknown asset is not drawn and fails the audit.
-
-`ashfox check` runs these settlement gates along with the terrain and walkability gates:
-
-| Gate                  | Passes when                                                                                              |
-| --------------------- | -------------------------------------------------------------------------------------------------------- |
-| `lot_occupancy`       | At least 70% of buildable lots hold a building                                                           |
-| `unique_landmarks`    | No landmark was repeated as infill                                                                       |
-| `authored_radius`     | Every compiler-placed building lies inside `radius`                                                      |
-| `settlement_dressing` | One plaza centerpiece, no bare farm plots, and no prop kind requested six or more times with none placed |
-| `drawn_prop_assets`   | Every prop and POI asset has a drawn shape                                                               |
-
-## World props and kits
-
-Import natural props from `../structures/nature/` using the structure ID as the alias. Set a `poi` or `scatter` asset to one of the design names below. A missing family import fails with `world.import`.
-
-| Import alias      | Asset designs                                                           |
-| ----------------- | ----------------------------------------------------------------------- |
-| `natural_boulder` | `sandstone_rock`, `glacial_boulder`, `granite_boulder`, `mossy_outcrop` |
-| `deadfall`        | `oak_log`, `spruce_log`, `mossy_stump`                                  |
-| `shrub_hedge`     | `berry_bush`, `boxwood_bush`, `lilac_bush`, `field_hedge`               |
-
-Update a former fallen-log structure import to `import "../structures/nature/deadfall.ashfox" as deadfall;`. Existing asset design names still work. Natural props stamp the compiled structure's block grid onto the terrain.
-
-For a fortified settlement, import `fort_bastion_tower.ashfox` and `fort_gatehouse.ashfox` from `../structures/civil/` under their matching aliases. The world plans tower and gatehouse positions along the walls and roads, then stamps their blocks from the compiled kits.
-
-Import the kit for each bridge style used, from the same directory. For example, `style = arch` needs `import "../structures/civil/bridge_arch.ashfox" as bridge_arch;`. Use `bridge_timber`, `bridge_girder`, or `bridge_ford` for the other styles. The compiler repeats kit slices to fit the bridge span and width, and extends piers to the final terrain surface.
-
-Widened bridge spans and explicit bridge widths may each reach 2,048 blocks. Without an explicit width, a bridge inherits the road width rounded to the nearest block, with a minimum of one block. The combined limit is 65,536 kit stamps per world, including supports and railings.
-
-## Surface records and texture layers
-
-The compiler loads the default records through `std/core/index`. Import a module to add
-records to the world. Give each design a unique name within its schema, including across
-imports. If two modules define the same name, the diagnostic identifies both files.
-Standard assets under `std/asset/` are built when an import or a resolved record needs them.
-
-A `surface` design binds tile names to a texture design. For example,
-`AlpineCliffSurface` in `std/world/surface/terrain` binds `alpine_cliff` to
-`textures.alpine_cliff_texture`. The `textures` alias imports `std/world/surface/textures`.
-Use the surface flags to control responses such as wetness and snow. A missing tile
-binding fails compilation.
-
-- A `surface_texture` combines periodic height layers with a colour ramp and roughness.
-  Structure meshes and world chunks use the same texture design for a given surface.
-- A `leaf_cluster` generates a deterministic 128×128 species leaf cluster with albedo,
-  cutout alpha, tangent-space normal, cavity AO, and roughness from a botanical `shape`,
-  colour `ramp`, `twig_color`, `density`, `leaf_scale`, `seed`, optional `accent`
-  (`berry` or `snow`), and `translucency`. See `std/world/leaf/canopy` for complete designs.
-
-Each world packs its used surfaces and required border surfaces in sorted design ID
-order. The limit is 255 layers. Numeric layer indices can change between worlds or builds.
-Keep the chunk GLBs, texture files and manifest from the same build together.
-
-## Streaming outputs
-
-Village buildings use walk-in interiors in the same world space as roads and terrain. The finest chunk LOD carries the placed building's facade trim, window frames, and translucent glass. Coarser chunk LODs preserve a simple window surface that reflects daylight and glows amber after dusk.
-
-The Three.js world runtime uses compiled structure fixture positions and village lanterns. Hearths, pendant lights, and candles have different brightness and range. Interior fixtures stay lit through the day, while outdoor lanterns brighten at dusk and night. Authored POIs contribute night lighting when their asset represents a light fixture, such as a lantern, brazier, torch, fireplace, or watch beacon. `loadWorld(idOrUrl, { lighting: { maxLights: 8, shadowLights: 2 } })` configures the camera-proximity light pool. Changing the time stage updates window emission and environment reflections. The Three.js world post stack renders sun shafts through foliage and openings, with soft halos around lanterns and hearths. The effect runs at half resolution on `ultra` and `high`, at quarter resolution on `balanced`, and is disabled on `mobile`.
-
-The `<name>.world.json` manifest is the contract runtimes stream from. The Three.js and Bevy 0.20.1 SDKs, the render core and the site build all read it through one fail-closed wire schema (`schemaVersion: 1`). They reject a manifest that has a missing or malformed required field, an unknown top-level or `heightBin` field, a `chunkSize * chunksPerAxis` that differs from `size`, or a duplicate or out-of-grid chunk, before they load any file. A `.height.bin` whose byte length is not `samplesPerAxis^2 * 2` is rejected too:
-
-| Field                                  | Contract                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `heightBin`                            | Decode contract of every `chunks/c_<cx>_<cz>.height.bin`: `layout = "column_top_u16"`, `samplesPerAxis`, `spacing`, `decodeMin`, `decodeMax`. Each file holds `samplesPerAxis^2` little-endian u16 values, row-major with `z` outer, one per LOD0 voxel column at `chunkOrigin + (i + 0.5) * spacing`. A value `v` decodes to the rendered column top `decodeMin + v / 65535 * (decodeMax - decodeMin)`, river carving included, so ground snapping and physics stand on the visible voxel steps. Decode only with `heightBin.decodeMin`/`decodeMax`. The world and chunk `heightMin`/`heightMax` fields are elevation ranges, not decode ranges. |
-| `horizonFile`                          | `world_horizon.glb`, one draw call, meshed one chunk footprint at a time so no horizon triangle crosses a chunk border. A runtime drops the horizon triangles inside every streamed-in chunk footprint, so the coarse horizon never draws under loaded chunk terrain.                                                                                                                                                                                                                                                                                                                                                                             |
-| `worldState.life.smoke`                | One emitter for each chimney over a burning fire, or over an open campfire: `position` at the mouth, `radius`, `kind = forge \| hearth`, and `levels` from 0 to 1 for each time stage. A building without a compiled fire has none.                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `ambience`                             | Declarative world audio resolved from `std/core/ambience/presets`: `emitters` (`point`, `box`, or `polyline` volumes tagged with `preset`, `stageMask`, `gainScale`, and `enclosure` index or `-1`), `enclosures` (indoor room boxes with `space`, `openness`, and symmetric `adjacent` room indices), carved outdoor `beds` that never intersect enclosures, referenced `presets` with sound layers, and optional indoor `reverb` impulse response asset ids. Game packs emit every referenced preset layer and reverb IR as `kind: "sound"` entries.                                                                                            |
-| `worldState.life.residents`, `animals` | Closed walking `loops` for each time stage, starting at the resident's own door or inside the animal's own yard. Every step clears walls, fences and furniture. `stops[].at` indexes `points` and adds an `activity`, `facingDeg` and `dwellS`. A resident with no loop for a stage is indoors.                                                                                                                                                                                                                                                                                                                                                   |
-| `worldState.life.flocks`               | Birds circling above the tallest roof: `center`, `radius`, `count`, `stages`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `chunks[].lodDistances`                | The chunk's `[LOD0, LOD1, LOD2]` switch distances in metres, the same values the chunk GLB declares in its LOD metadata. Measure them from the camera to the chunk bounds (`boundsMin`/`boundsMax`), not to the chunk centre, so the chunk under the camera stays at LOD0 for any `chunk_size`.                                                                                                                                                                                                                                                                                                                                                   |
-
-Outdoor ambience beds cover points inside their `min` and `max` limits that satisfy every `clipPlanes` entry. Each entry is `[nx, ny, nz, offset]` and requires `nx*x + ny*y + nz*z <= offset`. Boulevard beds follow the compiled frontage lines and grade, including on diagonal roads.
-
-Plaza and settlement audio beds keep separate bounds and schedules even when they use the same preset. Repeated uses of one preset in a single area rule combine their time stages.
-
-The Three.js SDK animates smoke, birds, residents and animals when a world has life metadata. Residents are drawn from the world's `npcs/` sidecars as one baked-animation crowd per archetype, play `idle`, `walk`, `sit` and `work` clips by their stops, and can carry lanterns after dark. The world loader fetches those sidecars beside the manifest, and a resident world with a missing sidecar fails to load. A sit stop carries a world-space `seat` contact point. Its `at` index still identifies the walkable approach. Call the world handle’s `update(dt, camera)` each frame and `dispose()` when unloading it. Weather wind uses the positive world X axis. The web preview animates life at the world’s default time stage.
-
-Distant alpine cliffs use shaded rock strata, and the Three.js atmosphere blends distant ridges into the sky. At night, the sky takes on an indigo tint and village lanterns illuminate a wider patch of ground and nearby walls.
+This world uses std packs only, so one file is enough. Save it as `assets/worlds/hamlet.ashfox`.
 
 ```ashfox
 ashfox 1
-world greenvale {
-  terrain {
-    size = 256u;
-    chunk_size = 64u;
-    streaming = true;
-    sea_level = 0;
-    ocean_floor = -18;
-    seed = 7;
-    erosion { hydraulic = 0.5; thermal = 0.35; }
-    hydrology { rivers = 0; lakes = true; }
+world hamlet {
+  import "std/world/terrain/landscapes" as land;
+  import "std/world/surface/paths" as paths;
+  import "std/world/prop/countryside" as plants;
+  import "std/world/actor/folk" as folk;
+  seed = 7;
+  block = 1m;
+
+  terrain ground { preset = land.open_plain; size = (128m, 128m); }
+  zone core { on = ground; scale = small; density = 0.6; }
+  path spine { in = core; rank = local; surface = paths.country_lane; }
+  plaza green { in = core; size = (9b, 9b); surface = paths.stone_quay; links = [spine]; }
+  populate lamps { along = spine; use = plants.lantern; spacing = 12b; }
+  populate trees { in = core; use = plants.oak; count = 12; }
+  populate villagers { in = core; use = folk.villager; count = 6; }
+
+  preview map { camera = top; size = (1024, 1024); }
+}
+```
+
+Draw the map:
+
+```sh
+npx --no-install ashfox render assets/worlds/hamlet.ashfox --view map --output map.png
+```
+
+You see a lane with lamps, a stone square by a pond and oaks on a green plain.
+Now change `count`, `spacing` or `seed` and draw again.
+
+## Units
+
+- `b` is a block. `m` is a metre. `block = 1m;` sets the size of a block.
+- `x` points east. `z` points south. `(0, 0)` is the middle of the terrain.
+- Write `at` and `frame` together. `frame = terrain` measures from the middle of the terrain.
+
+## Blocks of a world
+
+A world needs `seed` and `block`. `block` must divide 64 m evenly.
+`look` and `audio` take a pack export each. Every block needs its own name.
+
+### terrain
+
+One terrain per world. `preset` and `size` are required.
+
+### zone
+
+A part of the terrain that is built on.
+
+- `on`: the terrain.
+- `scale`: `small`, `medium` or `large`.
+- `density`: the share of a lot that the structure covers. `0.35` leaves a garden. `1` gives row houses.
+- `walk_width`, `walk_surface`: the walk to each door. A zone with a `place` block needs both.
+- `size`, `at`, `frame`: leave them out to cover the whole terrain.
+
+### path
+
+A path is a street.
+
+- `in`: the zone.
+- `rank`: `access`, `local` or `central`. A `small` zone has no `central` path.
+- `from`, `to`: a path or plaza of the zone. Without them the planner chooses the ends.
+- `links`: paths or plazas that must connect. The street of a link takes this `surface`.
+- `surface`: a surface from a pack.
+
+### plaza
+
+A square. It needs level dry ground.
+
+- `in`: the zone.
+- `size`: width and depth.
+- `at`, `frame`: where it should be.
+- `tolerance`: how far it may move from `at` to fit the ground. See [Tolerance](#tolerance).
+- `links`, `surface`: as for a path.
+
+### place
+
+Structures.
+
+- `in`: the zone.
+- `use`: one structure, or a list that takes turns.
+- `count`: an exact number. The plan fails if they do not all fit.
+- `front`: the path or plaza the doors face.
+- `connect`: `nearest` needs an outside door. `none` needs no door.
+- `support`: `land`, `shore` or `water`. A `shore` structure stands partly over water.
+
+A door needs ground in front of it. Give the structure a floor or a step outside the door.
+
+### populate
+
+Props and actors.
+
+- `use`: a prop or an actor.
+- `along` a path or plaza, with `spacing` or `count`. A `count` is spread evenly over it.
+- `in` a zone, with `count` or `density`.
+- `support`: `land`, `shore` or `water`. Leave it out for a flying actor.
+  See [Boats](#boats) and [Piers](#piers).
+
+### preview
+
+A named view for pictures. It does not change the world.
+
+```text
+  preview harbor_view { camera = perspective; at = (30m, 40m, 110m); target = (0m, 8m, 0m); stage = golden_hour; }
+  preview map { camera = top; size = (1024, 1024); }
+```
+
+- `camera`: `perspective`, `top`, `front`, `back`, `left` or `right`.
+- `at`, `target`: where the camera stands and where it looks.
+- `stage`: `dawn`, `noon`, `golden_hour` or `night`.
+- `weather`: `clear`, `rain`, `snowstorm` or `ashfall`. `rain` and `wetness` go from 0 to 1.
+- `size`, `look`, `quality`, `background`: the picture.
+- A `camera { fov = 56; }` block sets the lens.
+
+A world needs a perspective preview with `at` and `target`, or a plaza that a street reaches; otherwise
+the build refuses it with `world.no-start-view`.
+
+## Packs
+
+A pack is a module with one named export per definition.
+A world writes a reference as `alias.name`.
+Inside a pack, `alias.name` is from an import and a bare name is from the same pack: `top = lawn;`.
+
+| Export      | What it is                                        | Used by                |
+| ----------- | ------------------------------------------------- | ---------------------- |
+| `terrain`   | ground height, sea, landforms and ground surfaces | `terrain.preset`       |
+| `surface`   | a mix of blocks for paving or ground              | paths, plazas, terrain |
+| `structure` | a voxel building                                  | `place.use`            |
+| `prop`      | a still object: a lamp, a boat, a tree            | `populate.use`         |
+| `actor`     | a moving thing: a person, an animal, a vehicle    | `populate.use`         |
+| `look`      | sky, sun, fog, clouds and weather                 | `world.look`           |
+| `audio`     | ambient sound rules                               | `world.audio`          |
+
+A pack can pass on an export of another pack: `export <kind> <name> = alias.name;`.
+
+The std packs are under `std/world/`.
+
+| Pack                 | Exports                                                                                                                      |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `terrain/landscapes` | `green_coast`, `open_plain`, `meadow`, `earth`, `rock`, `beach`, `pebble_bed`                                                |
+| `surface/paths`      | `country_lane`, `paved_street`, `stone_quay`                                                                                 |
+| `surface/terrain`    | ground textures such as `GrassTopSurface`, `DirtSurface`, `BeachSandSurface`                                                 |
+| `prop/countryside`   | `lantern`, `bench`, `crate`, `barrel`, `sacks`, `boulder`, `flowers`, `tuft`, `oak`, `birch`, `fruit_tree`, `pine`, `spruce` |
+| `actor/folk`         | `villager`, `sheep`, `seabirds`                                                                                              |
+| `audio/beds`         | `sea_coast`                                                                                                                  |
+
+## World props and kits
+
+A `structure` export is a building for `place`. Its doors become the entrances.
+A `prop` export names a `model` file or a `structure` file, and `populate` places it.
+
+```text
+  export prop lantern = "std/asset/prop/village_lantern";
+  export prop raft = "../structures/raft.ashfox";
+```
+
+A file is placed as a whole. Give each piece of a kit its own file.
+A structure file can reach below `y = 0`: see [Boats](#boats) and [Piers](#piers).
+
+## Write your own pack
+
+This pack has a ground, two surfaces, an animal, a sky and a sound.
+It passes on two std props. Save it as `assets/module/shore.ashfox`.
+
+```ashfox
+ashfox 1
+module shore {
+  import "std/world/surface/terrain" as natural;
+  import "std/world/prop/countryside" as plants;
+  import "std/asset/creature/sheep" as sheep_model;
+  import "std/core/ambience/presets" as sounds;
+
+  export prop flowers = plants.flowers;
+  export prop lantern = "std/asset/prop/village_lantern";
+
+  export surface lawn {
+    layer grass { block = natural.GrassTopSurface; weight = 1; }
+    decoration { use = flowers; density = 0.03; }
   }
-  region valley {
-    landform = alpine_valley;
-    at = (0, 0);
-    radius = 110;
-    elevation = 72;
-    climate = temperate;
-    blend = 24;
+  export surface sand {
+    patch = 1b;
+    layer sand { block = natural.BeachSandSurface; weight = 6; edge = 1; }
+    layer earth { block = natural.DirtSurface; weight = 1; edge = 5; }
   }
-  settlement town {
-    at = (-32, 24);
-    radius = 18;
-    safe_zone = 22;
-    flatten { falloff_radius = 12; }
+  export terrain cove {
+    base = 6m; relief = 1m; sea = 4m;
+    top = lawn; soil = sand; soil_depth = 1.5m; rock = sand; rock_slope = 1; shore = sand; shore_width = 3b; bed = sand;
+    landform bay { kind = basin; at = (0m, 170m); radius = 180m; delta = 16m; }
+    landform head { kind = ridge; at = (-58m, 30m); radius = 34m; delta = 8m; }
   }
-  road king_road {
-    from = town;
-    through = [(-10, -10)];
-    to = (42, -28);
-    width = 5;
-    max_slope = 0.28;
-    surface = cobble;
+
+  export design grazer : animal { model = sheep_model; habitat = pasture; herd = 3; dwell = 8; speed = 0.4; }
+
+  export look sky {
+    preset = sunlit_voxel; sun_elevation = 30deg; sun_azimuth = 215deg;
+    clouds { altitude = 150; coverage = 0.3; }
+  }
+  export audio tide {
+    rule wash { preset = sounds.OceanSurf; near_water = 24m; }
   }
 }
 ```
+
+A world imports it by its file: `import "../module/shore.ashfox" as shore;`.
+Then `terrain ground { preset = shore.cove; size = (256m, 256m); }` uses its terrain.
+
+### terrain
+
+- `base` is the ground height and `relief` adds rolling ground. Ground below `sea` is under water.
+- A `basin` landform lowers the ground. A `ridge` raises it.
+  `retain_water = false` lets a basin drain.
+- `top` is the ground. `soil` lies under it, down to `soil_depth`, and `rock` lies under that.
+- `shore` is the ground within `shore_width` of water. `bed` is the ground under water.
+- Dry ground as steep as `rock_slope` is `rock`. `1` is 45 degrees.
+
+### surface
+
+A surface mixes its layers in patches of `patch` blocks.
+`weight` is the share in the middle. `edge` is the share at the border.
+
+### actor
+
+A design gives a model its behaviour: `resident`, `animal` or `vehicle`.
+`flight_clearance` makes the actor fly.
+
+### look and audio
+
+A look starts from a `preset` and changes the sun, fog, clouds or weather.
+A sound rule plays where all of its conditions hold: `near_water`, `above`, `below`, `stages` and `space`.
+
+## Your own buildings
+
+A structure is one file. Save this house as `assets/structures/house.ashfox`.
+
+```ashfox
+ashfox 1
+structure house {
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/shapes" as shapes;
+  size = (7b, 6b, 7b);
+  palette {
+    wood = solids.block_oak_planks;
+    tile = solids.block_bricks;
+    stone = solids.block_cobblestone;
+    door = shapes.block_oak_door(facing = south, half = lower, hinge = left, open = false);
+  }
+  floor ground {
+    at = 0b; height = 4b;
+    room hall { from = (1b, 1b); size = (5b, 4b); floor = stone; wall = wood; ceiling = wood; }
+    facade hall.south {
+      door { at = center; size = (1b, 2b); block = door; hinge = left; }
+    }
+  }
+  box { from = (2b, 0b, 5b); to = (4b, 0b, 6b); block = stone; }
+  box { from = (0b, 4b, 0b); to = (6b, 4b, 5b); block = tile; }
+  box { from = (1b, 5b, 1b); to = (5b, 5b, 4b); block = tile; }
+}
+```
+
+A pack exports it. This is `assets/module/kit.ashfox`.
+
+```text
+ashfox 1
+module kit {
+  export structure house = "../structures/house.ashfox";
+}
+```
+
+To build six houses in `hamlet`, import the pack, give the zone its walks and add a `place` block.
+
+```text
+  import "../module/kit.ashfox" as kit;
+
+  zone core { on = ground; scale = small; density = 0.6; walk_width = 2; walk_surface = paths.country_lane; }
+  place homes { in = core; use = kit.house; count = 6; front = spine; }
+```
+
+## A shore with boats
+
+This world has a quay, a pier, rafts and flowers. It needs four files.
+
+`assets/worlds/landing.ashfox` is the world.
+
+```text
+ashfox 1
+world landing {
+  import "std/world/surface/paths" as paths;
+  import "../module/boats.ashfox" as boats;
+  seed = 7;
+  block = 1m;
+
+  terrain ground { preset = boats.coast; size = (256m, 256m); }
+  zone town { on = ground; scale = medium; density = 0.5; size = (80b, 48b); at = (4b, 14b); frame = terrain; }
+  plaza west { in = town; size = (7b, 7b); at = (-18b, 22b); frame = terrain; tolerance = 8b; surface = paths.stone_quay; }
+  plaza east { in = town; size = (7b, 7b); at = (26b, 22b); frame = terrain; tolerance = 8b; surface = paths.stone_quay; }
+  path quay { in = town; rank = central; from = west; to = east; surface = paths.stone_quay; }
+  populate pier { along = quay; use = boats.pier; count = 1; support = shore; }
+  populate rafts { along = quay; use = boats.raft; spacing = 9b; support = water; }
+
+  preview map { camera = top; size = (1024, 1024); }
+}
+```
+
+`assets/module/boats.ashfox` is its pack, with a terrain of its own.
+
+```text
+ashfox 1
+module boats {
+  import "std/world/surface/terrain" as natural;
+  import "std/world/prop/countryside" as plants;
+
+  export prop pier = "../structures/pier.ashfox";
+  export prop raft = "../structures/raft.ashfox";
+
+  export surface lawn {
+    layer grass { block = natural.GrassTopSurface; weight = 1; }
+    decoration { use = plants.flowers; density = 0.03; }
+  }
+  export surface sand {
+    layer sand { block = natural.BeachSandSurface; weight = 1; }
+  }
+  export terrain coast {
+    base = 6m; relief = 1m; sea = 4m;
+    top = lawn; soil = sand; soil_depth = 1.5m; rock = sand; rock_slope = 1; shore = sand; shore_width = 3b; bed = sand;
+    landform bay { kind = basin; at = (0m, 170m); radius = 180m; delta = 16m; }
+    // Small basins along the shore: deep water right at the quay.
+    landform berth_1 { kind = basin; at = (-12m, 27m); radius = 9m; delta = 3m; }
+    landform berth_2 { kind = basin; at = (-4m, 27m); radius = 9m; delta = 3m; }
+    landform berth_3 { kind = basin; at = (4m, 27m); radius = 9m; delta = 3m; }
+    landform berth_4 { kind = basin; at = (12m, 27m); radius = 9m; delta = 3m; }
+    landform berth_5 { kind = basin; at = (20m, 27m); radius = 9m; delta = 3m; }
+  }
+}
+```
+
+`assets/structures/raft.ashfox` floats. `assets/structures/pier.ashfox` is built out from the bank.
+
+```ashfox
+ashfox 1
+// y = 0 is the water line: the lower layer is under water.
+structure raft {
+  import "std/structure/block/solids" as solids;
+  size = (3b, 2b, 5b);
+  origin_y = -1b;
+  palette { log = solids.block_spruce_planks; deck = solids.block_oak_planks; cask = solids.block_barrel; }
+  box { from = (0b, -1b, 0b); to = (2b, -1b, 4b); block = log; }
+  box { from = (0b, 0b, 0b); to = (2b, 0b, 4b); block = deck; }
+  set { at = (1b, 1b, 2b); block = cask; }
+}
+```
+
+```ashfox
+ashfox 1
+// The landward end is at low z. The deck at y = 0 lies level with the bank.
+structure pier {
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/trees" as trees;
+  size = (3b, 2b, 12b);
+  origin_y = -3b;
+  palette { deck = solids.block_spruce_planks; pile = trees.block_dark_oak_log(axis = y); }
+  box { from = (0b, 0b, 0b); to = (2b, 0b, 11b); block = deck; }
+  box { from = (0b, -3b, 6b); to = (0b, -1b, 6b); block = pile; }
+  box { from = (2b, -3b, 6b); to = (2b, -1b, 6b); block = pile; }
+  box { from = (0b, -3b, 11b); to = (0b, 1b, 11b); block = pile; }
+  box { from = (2b, -3b, 11b); to = (2b, 1b, 11b); block = pile; }
+}
+```
+
+You see a stone quay with a pier and three rafts beside it, and flowers on the grass.
+
+### Tolerance
+
+A plaza needs level dry ground. `at` says where you want its middle.
+`tolerance` says how far the planner may move it: it takes the nearest site that fits.
+
+- Without `tolerance` the plaza stands exactly at `at`, or the plan fails with `plaza_unfit`.
+- If `tolerance` is too small, the message names the distance that is needed.
+
+Move `plaza east` into the water with `at = (26b, 30b); tolerance = 3b;` and the plan fails:
+
+```text
+plaza_no_room (needs a tolerance of 8 blocks, has 3)
+```
+
+### Boats
+
+```text
+  populate rafts { along = quay; use = boats.raft; spacing = 9b; support = water; }
+```
+
+- y = 0 of the source is the water line. What lies below it is the draft.
+  The water under the hull must be that deep.
+- The whole hull, overhangs included, lies on water of one level with a free cell around it.
+- All parts of the source must touch each other.
+- `along` lays a boat beside the bank, one free cell off, near each `spacing` step.
+  A step with no room is left out.
+- `count` must be met, or the plan fails: `Only 4 of 9 "rafts" fit.`
+- `in` a zone lays boats anywhere in it that fits, for boats at anchor.
+
+If boats do not fit, the water is too shallow. Deepen it in the terrain, as the `berth` basins do.
+
+### Piers
+
+```text
+  populate pier { along = quay; use = boats.pier; count = 1; support = shore; }
+```
+
+A prop on the shore that reaches a block or more below y = 0 is built out over the water.
+
+- y = 0 is the water line. A deck there lies level with a bank one block above the water.
+- The back of the source is its landward end. In a structure file the back is low z.
+- At most half of its length lies over land.
+- Boats keep a free cell from it.
+
+A `place` block with `support = shore` is different: it puts a building partly over water,
+and y = 0 of that structure is the ground of its lot.
+
+### Decoration
+
+```text
+  export surface lawn {
+    layer grass { block = natural.GrassTopSurface; weight = 1; }
+    decoration { use = plants.flowers; density = 0.03; }
+  }
+```
+
+A surface can carry one small prop. It grows on dry open ground of that surface,
+not on paving, under houses or where something stands. `density` is the share of those cells.
+The prop needs a model file, and it must fit into one cell without a crown.
+
+## Two worlds
+
+### A market town
+
+`fantasy_harbor` takes terrain, paths, small props and villagers from std,
+and its buildings, boats and pier from a pack of its own.
+
+```text
+  plaza market { in = town; size = (15b, 11b); at = (22b, 12b); frame = terrain; tolerance = 6b; surface = paths.stone_quay; links = [quay]; }
+  path quay { in = town; rank = central; from = west_end; to = east_end; surface = paths.stone_quay; }
+  place hill_homes { in = town; use = [harbor.red, harbor.blue, harbor.terra]; count = 8; front = hill_street; }
+  populate piers { along = quay; use = harbor.jetty; count = 1; support = shore; }
+  zone wharf { on = ground; scale = small; density = 0.4; size = (40b, 20b); at = (-4b, 66b); frame = terrain; }
+  populate wharf_skiff { in = wharf; use = harbor.skiff; count = 3; support = water; }
+```
+
+### A salt works with its own pack
+
+`beacon_cove` pumps brine from the cove and dries it in pans beside a road.
+The world imports one pack of its own and nothing else: std is a set of packs, not a part of the language.
+
+```text
+  path pan_road { in = station; rank = local; from = yard; to = pan_end; surface = colony.track; }
+  place pans { in = station; use = [colony.brine_pan, colony.salt_pan]; count = 3; front = pan_road; connect = none; }
+  place pump { in = station; use = colony.pump; count = 1; front = quay; support = shore; connect = none; }
+  populate moored { along = quay; use = colony.boat; spacing = 8b; support = water; }
+```
+
+## When a plan fails
+
+Structures are never dropped. The message names the block that does not fit.
+
+| Message                      | Try                                                             |
+| ---------------------------- | --------------------------------------------------------------- |
+| `plaza_unfit`                | Move the plaza to flat dry ground, or give it `tolerance`.      |
+| `plaza_no_room`              | Raise `tolerance` to the number in the message, or move `at`.   |
+| `no_non_overlapping_lot`     | Lower `count`, leave out `front`, or make the zone larger.      |
+| `no_legal_route`             | Move the ends of the path: the way is too steep or under water. |
+| `world.no-room`              | Lower the `count`, or make room. For boats, deepen the water.   |
+| `world.unfit-hull`           | Join the parts of the boat, and let it reach the water line.    |
+| `world.decoration-too-large` | Use a prop that fits into one cell.                             |
+| `world.no-front-port`        | Give the structure a door with ground in front of it.           |
+| `world.unreachable-door`     | Clear the walk from the door, or give it a step outside.        |

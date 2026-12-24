@@ -390,7 +390,8 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         a.world_mut().resource_mut::<AshfoxLookRegistry>().set(p);
         a.update();
         let g = a.world().get::<AshfoxAerialAgxSettings>(cam).unwrap();
-        assert!(g.grade_params.to_array() == e);
+        let now = a.world().resource::<bevy::time::Time>().elapsed_secs();
+        assert!(g.grade_params.to_array() == e && now > 0.0 && g.sky_extra.w == now);
     }
     let mut p0 = AshfoxWetParams::default();
     let (mut bad, d) = (Vec::new(), AshfoxWetnessState::default());

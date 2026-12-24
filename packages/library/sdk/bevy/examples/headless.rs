@@ -5,11 +5,12 @@
 
 use ashfox_bevy::{
     AshfoxAssetState, AshfoxAssetTracker, AshfoxChangeQueue, AshfoxGameManifest,
-    AshfoxStreamingAnchor, AshfoxWorldManifest, AshfoxWorldPhase, AssetKey, FloatingOriginObserver,
-    WorldGrid, build_server_app,
+    AshfoxRegionalState, AshfoxRegionalWorld, AshfoxWorldPhase, AssetKey, FloatingOriginObserver,
+    build_server_app,
 };
 use bevy::asset::{AssetPlugin, AssetServer, Assets};
 use bevy::state::state::NextState;
+use std::time::{Duration, Instant};
 
 fn main() {
     let export_dir = std::env::var("ASHFOX_REAL_EXPORT_DIR").ok();
@@ -24,8 +25,7 @@ fn main() {
     app.world_mut()
         .resource_mut::<NextState<AshfoxWorldPhase>>()
         .set(AshfoxWorldPhase::Active);
-    app.world_mut()
-        .spawn((FloatingOriginObserver, AshfoxStreamingAnchor::default()));
+    app.world_mut().spawn(FloatingOriginObserver);
 
     let key = AssetKey::new("demo_world").expect("valid key");
     app.world_mut()
@@ -48,26 +48,28 @@ fn main() {
                 break;
             }
         }
-        let world_meta = app
+        let world = app
             .world()
             .resource::<Assets<AshfoxGameManifest>>()
             .get(&mh)
-            .and_then(|m| m.world_handles.values().next().cloned())
-            .and_then(|wh| {
-                app.world()
-                    .resource::<Assets<AshfoxWorldManifest>>()
-                    .get(&wh)
-            })
-            .cloned();
-        if let Some(wm) = world_meta {
-            let grid = WorldGrid::from_world_manifest(&wm, 64 * 1024, 2).expect("valid grid");
-            println!(
-                "Loaded world '{}' ({:.0}m, {} chunks)",
-                wm.id,
-                wm.size,
-                grid.len()
-            );
-            app.insert_resource(grid);
+            .and_then(|m| m.worlds.iter().next())
+            .map(|(id, entry)| AshfoxRegionalWorld::of(id.clone(), entry));
+        if let Some(world) = world {
+            app.insert_resource(world);
+            let until = Instant::now() + Duration::from_secs(30);
+            while Instant::now() < until {
+                app.update();
+                let state = app.world().resource::<AshfoxRegionalState>();
+                if !state.shown_tiles().is_empty() || state.error().is_some() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let state = app.world().resource::<AshfoxRegionalState>();
+            match state.error() {
+                Some(error) => println!("The world did not load: {error}"),
+                None => println!("Loaded {} tiles", state.shown_tiles().len()),
+            }
         }
     }
 

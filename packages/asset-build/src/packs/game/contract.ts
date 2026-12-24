@@ -10,11 +10,7 @@ import type {
   ModelRigMeta,
   SpriteNineSlice,
 } from '@ashfox/engine-core/exports/nonWorld';
-import type {
-  WorldAmbienceWire,
-  compileAmbienceSoundAssets,
-  resolveWorldAmbience,
-} from '@ashfox/engine-core';
+import type { compileAmbienceSoundAssets, resolveWorldAmbience } from '@ashfox/engine-core';
 import type { Artifact, FileRecord } from '../../bundle/contract';
 interface RuntimeAssetBase {
   readonly id: string;
@@ -69,12 +65,9 @@ export type RuntimeAsset = RuntimeAssetBase &
       }>
     | Readonly<{
         kind: 'world';
-        /** The `.world.json`; every other file of the entry is a sidecar it references relative to its directory. */
+        /** The world's `current.json`, the one file of the entry; see `spec/gameManifest.ts`. */
         meta: string;
         coordinateSystem: 'gltf2';
-        size: number;
-        chunkSize: number;
-        chunkCount: number;
       }>
     | Readonly<{
         kind: 'sound';
@@ -95,7 +88,6 @@ export type GameGlbStageTransform = (
 ) => GameGlbStageResult;
 
 export interface WorldAmbienceAdapter {
-  readonly readManifestAmbience: (manifest: unknown) => WorldAmbienceWire | undefined;
   readonly resolveWorldAmbience: typeof resolveWorldAmbience;
   readonly compileAmbienceSoundAssets: typeof compileAmbienceSoundAssets;
 }

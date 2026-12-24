@@ -11,7 +11,8 @@ import { programTopKind } from '../program/syntax/lex';
 import { parseSpriteSource } from '../sprite/source';
 import { parseStructureSource } from '../structure/parse';
 import { parseVfxSource } from '../vfx/source';
-import { parseWorldSource, worldSourceImports } from '../world/parse';
+import { parseWorldSource } from '../world/parse';
+import { parseWorldIntent, readWorldPackImports } from '../world/intent';
 import { assertWellFormedSourceText } from '../workspace/path';
 import { parseFailureError } from '../source/failure';
 
@@ -62,6 +63,14 @@ const vfx = (input: SourceInput) => read(input, parseVfxSource, input.cache?.vfx
 
 const moduleReaders = [sprite, structure, sound, vfx] as const;
 
+const parsePackModule = ({ source, file }: SourceInput): NativeSourceMetadata | null => {
+  const pack = readWorldPackImports(source, file);
+  if (!pack) return null;
+  if (pack.diagnostics.length) throw parseFailureError(file, pack.diagnostics);
+  const imports = pack.imports.map((path) => ({ path }));
+  return freezeMeta('module', { id: pack.id, imports, outputs: [] });
+};
+
 const parseAnyModule = (input: SourceInput): NativeSourceMetadata | null => {
   for (const attempt of moduleReaders) {
     let unit;
@@ -105,15 +114,11 @@ const inspectFixedKind = (
   if (kind === 'structure') return freezeMeta('structure', structure(input));
   if (kind === 'vfx') return freezeMeta('vfx', vfx(input));
   if (kind === 'world') {
-    const world = read(input, parseWorldSource, input.cache?.worldUnits);
-    const meta = freezeMeta('world', {
-      id: world.id,
-      imports: worldSourceImports(world),
-      outputs: world.outputs,
-    });
-    return world.growthQueries
-      ? Object.freeze({ ...meta, growthQueries: world.growthQueries })
-      : meta;
+    const { draft, diagnostics } = parseWorldIntent(input.source, input.file);
+    if (!draft || diagnostics.length) throw parseFailureError(input.file, diagnostics);
+    const implicit = implicitStdModules('world').map((path) => ({ path }));
+    const imports = [...draft.imports, ...implicit];
+    return freezeMeta('world', { id: draft.name, imports, outputs: [] });
   }
   return null;
 };
@@ -149,7 +154,7 @@ export const inspectLayoutSource = (
     });
     return withModelVariants(base, model.unit);
   }
-  const mod = kind === 'module' ? parseAnyModule(input) : null;
+  const mod = kind === 'module' ? (parsePackModule(input) ?? parseAnyModule(input)) : null;
   if (mod) return mod;
   throw parseFailureError(file, model.diagnostics);
 };

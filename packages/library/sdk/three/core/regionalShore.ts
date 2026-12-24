@@ -11,12 +11,12 @@ import type { AshfoxShoreMap } from './worldTypes';
 import { WATER_SKIRT_SPAN_M } from './worldWaterMath';
 
 /** How damp a column is by its distance to water, in blocks: full at the bank, faint three out. */
-const REACH = 3;
+const SHORE_REACH = 3;
 const BAND: (readonly [number, number, number])[] = [];
-for (let dz = -REACH; dz <= REACH; dz += 1) {
-  for (let dx = -REACH; dx <= REACH; dx += 1) {
+for (let dz = -SHORE_REACH; dz <= SHORE_REACH; dz += 1) {
+  for (let dx = -SHORE_REACH; dx <= SHORE_REACH; dx += 1) {
     const d = Math.hypot(dx, dz);
-    if (d === 0 || d > REACH) continue;
+    if (d === 0 || d > SHORE_REACH) continue;
     const damp = d <= 2 ? 1 - 0.4 * Math.max(0, d - 1) : 0.6 - 0.35 * (d - 2);
     BAND.push([dx, dz, Math.min(254, Math.round(damp * 255))]);
   }
@@ -121,7 +121,7 @@ class RegionalShore {
       const area = this.areaOf(mesh);
       this.areas.set(mesh, area);
       changed.push(area);
-      needed = covering(needed, grown(area, REACH));
+      needed = covering(needed, grown(area, SHORE_REACH));
     }
     if (changed.length === 0) return false;
     this.map.range.z = this.areas.size > 0 ? 1 : 0;
@@ -231,7 +231,7 @@ class RegionalShore {
   /** Damps the dry columns of `damp` from the banks of the water within reach of it. */
   private spread(data: Uint8Array, damp: Area): void {
     const { held } = this;
-    const from = shared(grown(damp, REACH), held);
+    const from = shared(grown(damp, SHORE_REACH), held);
     for (let z = from.z0; z < from.z1; z += 1) {
       for (let x = from.x0, o = this.at(x, z); x < from.x1; x += 1, o += 4) {
         if (data[o + 2] !== WATER || enclosed(data, held, x, z, o)) continue;
@@ -267,7 +267,7 @@ class RegionalShore {
       const within = shared(area, water);
       if (within.x0 < within.x1 && within.z0 < within.z1) this.stamp(data, mesh, within);
     }
-    const damp = shared(grown(water, REACH), this.held);
+    const damp = shared(grown(water, SHORE_REACH), this.held);
     this.dry(data, damp);
     this.spread(data, damp);
     this.upload(damp);

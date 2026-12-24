@@ -1,12 +1,11 @@
 import type { SoundProduct } from '@ashfox/audio-core';
 import { compareText } from '@ashfox/internal-contracts';
-import { BuildFailure } from '../bundle/contract';
+import { BuildFailure, type DiskCacheContext } from '../bundle/contract';
 import {
   resolveSoundDeliveryEntry,
   writeCachedBuildEntry,
   type ResolvedBuildEntry,
 } from './bundleCache';
-import type { DiskCacheContext } from './diskCache';
 import type { PlannedEntry } from './entryPlan';
 import { entrySelectorKey } from './planLayout';
 import type { WorkerPoolHandle } from './workerPool';

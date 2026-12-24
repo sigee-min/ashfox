@@ -63,7 +63,6 @@ export interface VillageTerrainEnv {
   readonly chunkSize: number;
   readonly growth?: import('../growth').Growth;
   readonly fixtures?: FixtureCatalog;
-  readonly propDensity?: number;
   readonly kits?: import('../dressing/kits').DressingKits;
   readonly heights: Float32Array;
   readonly baseHeights: Float32Array;

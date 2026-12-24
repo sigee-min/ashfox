@@ -28,7 +28,7 @@ import { buildContext } from './context';
 import { fromPivot } from './designs';
 import { exteriorOf, type Exterior } from './exterior';
 import { externalModel } from './maps';
-import { fileRef, jsonLine, packTile } from './pack';
+import { jsonLine, output, packTile } from './pack';
 import type { ResolvedRegionalScene } from './scene';
 import { runRegionalJob } from './tile';
 import type { RegionalContext, RegionalSurfaces, Solid } from './types';
@@ -56,6 +56,8 @@ export interface RegionalWrite {
   /** Workers for this context; without it tiles are built here, one after the other. */
   readonly poolOf?: (context: RegionalContext) => RegionalPool;
   readonly signal?: AbortSignal;
+  /** The largest file the generation holds in one piece; `WORLD_PART_MAX_BYTES` unless tested. */
+  readonly partBytes?: number;
 }
 
 export interface RegionalReport {
@@ -107,12 +109,6 @@ const modelOf = async ({ archetypeOf }: RegionalWrite, id: string): Promise<Regi
   throw new Error(`Archetype "${id}" has no exterior.glb model`);
 };
 
-/** A file of the generation, and what the header says of it. */
-function* output(path: string, bytes: Uint8Array): Generator<RegionalOutput, RegionalFileRef> {
-  yield { kind: 'file', path, bytes };
-  return fileRef({ path, bytes });
-}
-
 /** The files of one kind, its box, and for a model with its own images the maps of its materials. */
 async function* writeModel(
   write: RegionalWrite,
@@ -123,7 +119,7 @@ async function* writeModel(
   const path = (name: string) => `archetypes/${at}_${name}`;
   if ('structure' in model) {
     const bytes = await model.structure.glb(layers());
-    const file = yield* output(path('exterior.glb'), bytes);
+    const file = yield* output(path('exterior.glb'), bytes, write.partBytes);
     return { files: [{ role: 'exterior.glb', ...file }], bounds: model.structure.bounds };
   }
   const files = [];
@@ -131,15 +127,17 @@ async function* writeModel(
   let bounds!: RegionalArchetype['bounds'];
   for (const { role, bytes } of model.files) {
     if (role !== 'exterior.glb') {
-      files.push({ role, ...(yield* output(path(role), bytes)) });
+      files.push({ role, ...(yield* output(path(role), bytes, write.partBytes)) });
       continue;
     }
     const external = await externalModel(bytes);
     bounds = external.bounds;
-    files.push({ role, ...(yield* output(path(role), external.glb)) });
+    files.push({ role, ...(yield* output(path(role), external.glb, write.partBytes)) });
     const refs: RegionalFileRef[] = [];
-    for (const [number, image] of external.images.entries())
-      refs.push(yield* output(path(`map${number}.ktx2`), await write.encode(image)));
+    for (const [number, image] of external.images.entries()) {
+      const ktx = await write.encode(image);
+      refs.push(yield* output(path(`map${number}.ktx2`), ktx, write.partBytes));
+    }
     for (const { base, mr, normal } of external.maps)
       maps.push({
         base: refs[base]!,
@@ -172,7 +170,7 @@ async function* writeArchetypes(
   const array = archetypeArray(tiles.flat(), write.input.intent.sourcePath);
   let shared: RegionalArrays['archetype'];
   if (array.layers.length > 0) {
-    const files = yield* writeArray('archetype', array, write.encode);
+    const files = yield* writeArray('archetype', array, write.encode, write.partBytes);
     shared = { ...files, glowFrom: array.glowFrom };
   }
   const archetypes: RegionalArchetype[] = [];
@@ -214,9 +212,9 @@ export async function* writeRegional(
   const { atmosphere } = write.scene.file;
   const built = buildContext(write.input, plan, write.surfaces, atmosphere);
   const { context } = built;
-  const scene = { path: 'scene.json', bytes: jsonLine(write.scene.file) };
-  yield { kind: 'file', ...scene };
-  const ground = yield* writeArray('terrain', built.terrain, write.encode);
+  const bytes = jsonLine(write.scene.file);
+  const scene = yield* output('scene.json', bytes, write.partBytes);
+  const ground = yield* writeArray('terrain', built.terrain, write.encode, write.partBytes);
   const { archetypes, shared, setBy } = yield* writeArchetypes(write, context);
   const numbers = new Map(archetypes.map((archetype, at) => [archetype.id, at]));
   const archetypeOf = (packId: string) => numbers.get(packId)!;
@@ -239,7 +237,7 @@ export async function* writeRegional(
     },
     rootLevel,
     roots,
-    scene: fileRef(scene),
+    scene,
     arrays: { terrain: ground, ...(shared ? { archetype: shared } : {}) },
     archetypes,
     flights: flightsOf(plan, archetypeOf),

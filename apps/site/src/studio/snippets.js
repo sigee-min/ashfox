@@ -16,10 +16,11 @@ const buildThreeSnippet = (entry, format) => {
   if (format === 'world') {
     return `import { createAshfoxRuntime } from './ashfox-runtime.js';
 
-const runtime = createAshfoxRuntime({ scene });
+const runtime = createAshfoxRuntime({ scene, renderer, camera });
 // Extract the world ZIP into the web root.
 const world = await runtime.loadWorld('/${catalogFilePath(entry)}');
-await world.streamAround([0, 24, 0], 192);`;
+await world.streamAround(camera);
+// Call world.update(deltaSeconds, camera) every frame in your existing render loop.`;
   }
   if (format === 'glb') {
     const clip = entry.meta?.clips?.[0];
@@ -71,8 +72,12 @@ const buildBevySnippet = (entry, format) => {
   const file = catalogFilePath(entry);
   if (format === 'world') {
     return `// Ashfox Bevy 0.20.1 SDK (ashfox build --sdk bevy)
-// Extract the world pack into assets/ and load its manifest.json.
-let handle = asset_server.load::<AshfoxWorldManifest>("${file}");`;
+// Extract the world ZIP into assets/ and stream it from its current.json.
+commands.insert_resource(AshfoxRegionalWorld {
+    key: AssetKey::new("${entry.id}")?,
+    current: "${file}".into(),
+    sha256: None,
+});`;
   }
   if (format === 'glb') {
     return `// Load the exported glTF 2.0 scene via Ashfox's Bevy 0.20.1 SDK.

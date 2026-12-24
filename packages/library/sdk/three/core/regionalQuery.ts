@@ -11,15 +11,12 @@ import {
 } from '../../spec/regionalMovement';
 import type { RegionalTileData } from './regionalTile';
 import { pickAshfoxSubSpan } from './worldSubQuery';
-import type { AshfoxWorldPathResult, AshfoxWorldVerticalSpan } from './worldTypes';
+import type { RegionalPathResult } from './regionalTypes';
+import type { AshfoxWorldVerticalSpan } from './worldTypes';
 
 export type RegionalColumnData = Pick<RegionalTileData, 'height' | 'nav' | 'sub'>;
 
 /** `unavailable`: the loaded ground does not tell whether there is a way. */
-export type RegionalPathResult = AshfoxWorldPathResult & {
-  readonly status: 'found' | 'no-path' | 'unavailable';
-};
-
 type Point = readonly [number, number] | readonly [number, number, number];
 
 const failed = (status: 'no-path' | 'unavailable'): RegionalPathResult => ({

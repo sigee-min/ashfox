@@ -1,23 +1,10 @@
 import { isDeliveryPath } from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
-import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
-import {
-  WORLD_DELIVERY_FILE,
-  WORLD_DELIVERY_MAX_FILE_BYTES,
-  WORLD_HOSTED_MAX_FILE_BYTES,
-  WORLD_TERRAIN_ARRAYS_FILE,
-  validateKtx2Header,
-  validateTerrainArraysDescriptor,
-  validateWorldDelivery,
-  worldDeliveryPhysicalPaths,
-  type WorldDeliveryFileRecord,
-  type WorldDeliveryLayout,
-} from '../../../library/sdk/spec/worldDelivery';
 import { assertBundleFileSize, assertReceiptFileCount } from '../bundle/budget';
 import { measureVerifiedPcm, verifyPcm } from '../bundle/audio';
 import type { MetadataByKind, CatalogAsset, FileRecord } from '../bundle/contract';
-import { terrainArraysGenerationOf, worldDeliveryGenerationOf } from '../bundle/receipt';
+import { checkWorldFiles } from '../bundle/regional/verify';
 import { readGameAssetManifest } from '../packs/game/read';
 import { digest } from '../shared/digest';
 import { contained, listFiles, noLinks } from './paths';
@@ -135,6 +122,23 @@ const verifyGameSoundAssets = (
   }
 };
 
+/** The files under `prefix` are one world: its pointer and what the index of its generation names. */
+const verifyWorldFiles = (
+  directory: string,
+  prefix: string,
+  files: readonly FileRecord[],
+  cache: Map<string, Buffer>,
+): void => {
+  try {
+    checkWorldFiles(
+      files.map((file) => file.path.slice(prefix.length)),
+      (path) => readCachedBytes(contained(directory, prefix + path), cache),
+    );
+  } catch (error) {
+    fail(`${prefix} ${error instanceof Error ? error.message : 'Invalid world'}`);
+  }
+};
+
 const verifyGameManifestAssets = (
   directory: string,
   root: string,
@@ -152,8 +156,18 @@ const verifyGameManifestAssets = (
   ]
     .map((f) => ({ ...f, path: root + f.path }))
     .sort((a, b) => compareText(a.path, b.path));
+  // The manifest names the pointer of a world; the index of its generation names the rest.
+  const indexed = new Set<string>();
+  for (const asset of manifest.assets) {
+    if (asset.kind !== 'world') continue;
+    const under = root + asset.meta.slice(0, asset.meta.lastIndexOf('/') + 1);
+    const files = assetFiles.filter((f) => f.path.startsWith(under));
+    verifyWorldFiles(directory, under, files, cache);
+    for (const { path } of files) if (path !== root + asset.meta) indexed.add(path);
+  }
   const actual = assetFiles
     .filter((f) => f.path.startsWith(root) && f.path !== root + manifestFile)
+    .filter((f) => !indexed.has(f.path))
     .sort((a, b) => compareText(a.path, b.path));
   if (!sameFileRecords(references, actual)) fail('Game manifest lineage mismatch');
   verifyGameSoundAssets(directory, root, manifest.assets, cache);
@@ -179,125 +193,6 @@ const verifyPackCoverage = (
     verifyGameManifestAssets(directory, root, details.manifest, assetFiles, cache);
 };
 
-const verifyWorldMultipart = (
-  directory: string,
-  prefix: string,
-  entry: WorldDeliveryFileRecord,
-  byRelPath: ReadonlyMap<string, FileRecord>,
-): void => {
-  const hash = crypto.createHash('sha256');
-  let totalBytes = 0;
-  for (const part of entry.parts!) {
-    const rec = byRelPath.get(part.path);
-    if (!rec || rec.byteLength !== part.size || rec.sha256 !== part.sha256) {
-      fail(`World delivery part mismatch: ${entry.path}[${part.index}]`);
-    }
-    const bytes = fs.readFileSync(contained(directory, prefix + part.path));
-    totalBytes += bytes.byteLength;
-    hash.update(bytes);
-  }
-  if (totalBytes !== entry.size || hash.digest('hex') !== entry.sha256) {
-    fail(`World delivery reassembly mismatch: ${entry.path}`);
-  }
-};
-
-const verifyWorldDeliveryCoverage = (
-  directory: string,
-  assetId: string,
-  assetFiles: readonly FileRecord[],
-  cache: Map<string, Buffer>,
-  expectedLayout: WorldDeliveryLayout = 'portable',
-): void => {
-  const prefix = `assets/${assetId}/`;
-  const byRelPath = new Map(assetFiles.map((file) => [file.path.slice(prefix.length), file]));
-  const manifestRec = byRelPath.get(WORLD_DELIVERY_FILE);
-  if (!manifestRec) fail('Missing world delivery manifest');
-  const raw = readJson(contained(directory, prefix + WORLD_DELIVERY_FILE), cache);
-  let manifest;
-  try {
-    manifest = validateWorldDelivery(raw, { expectedId: assetId, expectedLayout });
-  } catch (error) {
-    return fail(error instanceof Error ? error.message : 'Invalid world delivery manifest');
-  }
-  if (manifest.layout === 'hosted' && manifestRec!.byteLength > WORLD_HOSTED_MAX_FILE_BYTES) {
-    fail(`Hosted world delivery manifest exceeds Pages cap: ${manifestRec!.byteLength}`);
-  }
-  if (
-    worldDeliveryGenerationOf(manifest.id, manifest.layout, manifest.files) !== manifest.generation
-  ) {
-    fail('World delivery generation mismatch');
-  }
-  const expected = [...worldDeliveryPhysicalPaths(manifest), WORLD_DELIVERY_FILE].sort(compareText);
-  const actual = [...byRelPath.keys()].sort(compareText);
-  if (!sameTextList(expected, actual)) fail('World delivery coverage mismatch');
-  for (const entry of manifest.files) {
-    if (entry.parts) {
-      verifyWorldMultipart(directory, prefix, entry, byRelPath);
-      continue;
-    }
-    const rec = byRelPath.get(entry.path);
-    if (!rec || rec.byteLength !== entry.size || rec.sha256 !== entry.sha256) {
-      fail(`World delivery file mismatch: ${entry.path}`);
-    }
-  }
-  const terrainRec = byRelPath.get(WORLD_TERRAIN_ARRAYS_FILE);
-  if (terrainRec) {
-    verifyTerrainArraysDescriptor(directory, prefix, byRelPath, cache);
-  }
-};
-
-const verifyTerrainArraysDescriptor = (
-  directory: string,
-  prefix: string,
-  byRelPath: ReadonlyMap<string, FileRecord>,
-  cache: Map<string, Buffer>,
-): void => {
-  const raw = readJson(contained(directory, prefix + WORLD_TERRAIN_ARRAYS_FILE), cache);
-  let desc;
-  try {
-    desc = validateTerrainArraysDescriptor(raw);
-  } catch (error) {
-    return fail(error instanceof Error ? error.message : 'Invalid terrain arrays descriptor');
-  }
-  const expectedGen = terrainArraysGenerationOf({
-    format: desc.format,
-    version: desc.version,
-    encoder: desc.encoder,
-    profile: desc.profile,
-    sourceCols: desc.sourceCols,
-    sourceRows: desc.sourceRows,
-    tilePx: desc.tilePx,
-    layerCount: desc.layerCount,
-    mipLevels: desc.mipLevels,
-    layerMap: desc.layerMap,
-    slots: desc.slots,
-  });
-  if (desc.generation !== expectedGen) fail('Terrain arrays generation mismatch');
-  for (const slot of desc.slots) {
-    const rec = byRelPath.get(slot.path);
-    if (!rec || rec.byteLength !== slot.size || rec.sha256 !== slot.sha256) {
-      return fail(`Terrain array slot mismatch: ${slot.path}`);
-    }
-    const srcRec = byRelPath.get(slot.sourcePath);
-    if (!srcRec || srcRec.sha256 !== slot.sourceSha256) {
-      return fail(`Terrain array source mismatch: ${slot.sourcePath}`);
-    }
-    if (rec.byteLength > WORLD_DELIVERY_MAX_FILE_BYTES) {
-      return fail(`Terrain array exceeds ${WORLD_DELIVERY_MAX_FILE_BYTES} byte cap: ${slot.path}`);
-    }
-    const bytes = readCachedBytes(contained(directory, prefix + slot.path), cache);
-    try {
-      validateKtx2Header(bytes, {
-        tilePx: desc.tilePx,
-        layerCount: desc.layerCount,
-        mipLevels: desc.mipLevels,
-      });
-    } catch (error) {
-      return fail(error instanceof Error ? error.message : `Invalid KTX2: ${slot.path}`);
-    }
-  }
-};
-
 /** Validate one catalog asset entry, its file lineage, and domain-specific coverage. */
 export const verifyCatalogAsset = (
   directory: string,
@@ -306,7 +201,6 @@ export const verifyCatalogAsset = (
   ids: Set<string>,
   referenced: string[],
   cache: Map<string, Buffer>,
-  expectedWorldDeliveryLayout: WorldDeliveryLayout = 'portable',
 ): CatalogAsset => {
   const asset = record(rawAsset, ['id', 'kind', 'directory', 'files', 'metadata']);
   if (
@@ -335,13 +229,7 @@ export const verifyCatalogAsset = (
   const details = verifyAssetMetadata(asset.kind, asset.metadata);
   if (details.kind === 'sound') verifySoundCoverage(directory, details.metadata, assetFiles, cache);
   if (details.kind === 'world')
-    verifyWorldDeliveryCoverage(
-      directory,
-      asset.id as string,
-      assetFiles,
-      cache,
-      expectedWorldDeliveryLayout,
-    );
+    verifyWorldFiles(directory, `assets/${asset.id}/`, assetFiles, cache);
   if (details.kind === 'pack')
     verifyPackCoverage(directory, asset.id as string, details.metadata, assetFiles, cache);
   return {

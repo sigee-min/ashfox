@@ -16,9 +16,10 @@ import { compareText } from '@ashfox/internal-contracts';
 import { serializeHooksDocument } from '../bundle/delivery/contract';
 import { failureFromDiagnostics } from '../bundle/failure';
 import { digest, json } from '../shared/digest';
+import type { DiskCacheContext } from '../bundle/contract';
 import { cacheMetadata } from './cacheSchema';
 import { cacheShape, type Guard } from './cacheShape';
-import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
+import { readCacheJson, writeCacheJson } from './diskCache';
 
 const { record, array, literal, optional, union, tuple, text, number, boolean } = cacheShape;
 const vec3 = tuple(number, number, number);

@@ -1011,7 +1011,6 @@ const applySkyFrameUniforms = (f: SkyFrameState, rain: number, daylight: number)
 
 const updateStageHemiAndSun = (
   hemi: THREE.HemisphereLight,
-  sunColor: THREE.Color,
   skyZenith: THREE.Color,
   skyHaze: THREE.Color,
   skyBounceColor: THREE.Color,
@@ -1024,7 +1023,6 @@ const updateStageHemiAndSun = (
   p: ReturnType<typeof computeWorldStageParams>,
   tuning: AtmoTuningSpec,
 ): void => {
-  normalizeByLuma(sunColor, p.sun.daylight);
   const skyRayleighWeight = p.sun.daylight * (1 - p.rainHaze * 0.85) * 0.72;
   hemi.color
     .copy(skyZenith)
@@ -1340,6 +1338,8 @@ const resolveStageLook = (
   const tintedSun = new THREE.Color(p.sun.sunHex);
   if (p.nightness > tuning.nightKeyTintThreshold)
     tintedSun.lerp(nightSkyFill, p.nightness * tuning.nightKeyTintMix);
+  // The key light and the sky take this one colour.
+  normalizeByLuma(tintedSun, p.sun.daylight);
   const sky: SkyLutInputs = {
     uSunDir: uVal(new THREE.Vector3(...p.sun.sunDir).normalize()),
     uSunColor: uVal(tintedSun.clone().multiplyScalar(p.skySunScale)),
@@ -1686,7 +1686,6 @@ export function createAshfoxWorldAtmosphere(
     lightBake.uAshfoxStageLightScale.value = sun.stageLightScale;
     updateStageHemiAndSun(
       hemi,
-      sunColor,
       skyU.uZenith.value,
       skyU.uHaze.value,
       skyBounceColor,

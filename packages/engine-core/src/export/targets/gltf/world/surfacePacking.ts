@@ -1,5 +1,5 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { resolveSettings, type AshfoxSettingsOverride } from '../../../../settings';
+import { MAX_SURFACE_TILE_PX } from '../../../../../../../packages/library/sdk/spec/surface';
 import type { CompiledGltf } from '../contract';
 import type { GltfMaterial } from '../contract';
 
@@ -128,7 +128,6 @@ const bindSurfaceMaterial = (material: GltfMaterial, registry: SurfaceRegistry) 
 export const packWorldSurfaces = (
   product: WorldProduct,
   chunks: readonly { readonly draft: CompiledGltf }[],
-  settings?: AshfoxSettingsOverride,
 ) => {
   const channels = chunks.flatMap((chunk) => channelsOf(chunk.draft));
   const slots = new Set<number>();
@@ -139,7 +138,7 @@ export const packWorldSurfaces = (
   const registry = buildSurfaceRegistry(
     product,
     [...slots].map((slot) => sourceTable(product).id(slot)),
-    resolveSettings(settings).world.terrainTilePx,
+    MAX_SURFACE_TILE_PX,
   );
   applySurfaceRegistry(chunks, registry, channels);
   return registry;

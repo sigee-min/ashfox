@@ -9,6 +9,7 @@ import {
   type WaterTuningSpec,
 } from '../../spec/water';
 import type { ResolvedWater } from '../../spec/worldManifest';
+import type { RegionalWater } from '../../spec/regionalIndex';
 import { DEPTH_SURFACE_NEUTRAL_DEFAULTS } from '../../spec/depthSurface';
 import { threeAdapter } from './adapter';
 import { CLOUD_VOLUME_CONFIG } from './cloudVolume';
@@ -134,11 +135,11 @@ export function applyWaterSsrHandoff(
 export function applyWaterUniformConfig(
   uniforms: Record<string, THREE.IUniform>,
   cfg?: AshfoxExportedWaterConfig,
-  resolved?: ResolvedWater,
+  resolved?: RegionalWater,
   worldFlowSpeed?: number,
 ): void {
   const d = WORLD_WATER_DEFAULT_SETTINGS;
-  const speed = worldFlowSpeed ?? cfg?.flowSpeed ?? d.flowSpeed;
+  const speed = resolved?.waveClock ?? worldFlowSpeed ?? cfg?.flowSpeed ?? d.flowSpeed;
   uniforms.uMotionSpeed!.value = speed;
   uniforms.uFlowSpeed!.value = resolved?.flowSpeedMps ?? WORLD_WATER_TUNING.defaultFlowSpeedMps;
   uniforms.uClarity!.value = resolved?.clarity ?? d.clarity;

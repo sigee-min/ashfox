@@ -22,9 +22,11 @@ import {
 } from '../../../../../compiler/world/ambienceDesign';
 import { deriveTimeStages } from '../../../../../compiler/world/atmoLook';
 import type { StructureGrid } from '../../../../../compiler/structure/contract';
+import type { WalkCell } from '../../../../../compiler/world/access';
 import type { RegionalInput, RegionalPlan } from '../../../../../compiler/world/regional';
 import { contentOf } from '../../../../../compiler/world/regional/lookup';
 import { resolveWorldWaterModule } from '../../../../../compiler/world/waterLibrary';
+import { applyBodyWaterSettings } from '../../../../../compiler/world/waterLook';
 import { bindLookBlock } from '../../../../../project/directory/lookDecl';
 import { standardPath } from '../../../../../project/stdlib/defaults';
 import type { RecordScope } from '../../../../../project/stdlib/records';
@@ -51,7 +53,7 @@ export interface ResolvedRegionalScene {
 }
 
 /** The look of the world, or the std look when it names none. */
-const lookOf = ({ intent, packs }: RegionalInput, { read }: RegionalSources) => {
+const lookOf = ({ intent, packs }: RegionalInput, read: RegionalSources['read']) => {
   const { look, sourcePath, span } = intent;
   if (!look) {
     const spec = bindLookBlock(null, [], span, sourcePath, failWorld);
@@ -65,7 +67,12 @@ const waterOf = (input: RegionalInput, plan: RegionalPlan, sources: RegionalSour
   const { water } = resolveWorldWaterModule(input.intent.sourcePath, sources.read, sources.scope);
   const kind = plan.terrain.seaLevelMeters > 0 ? ('ocean' as const) : ('river' as const);
   const preset = water.rules.get(`${kind}__any__any`)!;
-  return [{ id: 'water', kind, ...water.presets[preset]! }];
+  const stated = input.water ?? {};
+  const body = applyBodyWaterSettings({ id: 'water', kind, ...water.presets[preset]! }, stated);
+  // A stated speed is a factor on the flow of the preset and on the clock of its waves.
+  const speed = stated.flowSpeed ?? 1;
+  const clock = speed === 1 ? {} : { waveClock: speed };
+  return [{ ...body, flowSpeedMps: body.flowSpeedMps * speed, ...clock }];
 };
 
 const soundscapeOf = (input: RegionalInput, plan: RegionalPlan, sources: RegionalSources) => {
@@ -84,14 +91,41 @@ const soundscapeOf = (input: RegionalInput, plan: RegionalPlan, sources: Regiona
   return { rules, presets, weather };
 };
 
-const previewsOf = (input: RegionalInput, sources: RegionalSources) => {
-  const { previews, sourcePath } = input.intent;
-  const { read } = sources;
-  if (previews.length === 0) return [];
+/** The look and the camera resolver that the named cameras of a world are resolved with. */
+export const regionalViewContext = (input: RegionalInput, read: RegionalSources['read']) => {
+  const { sourcePath } = input.intent;
   const cameraResolver = createCameraResolver(read(standardPath(read, 'camera'))!, sourcePath);
   const resolvePreset = createPresetLookResolver(sourcePath, read);
-  const context = { cameraResolver, look: lookOf(input, sources), file: sourcePath, resolvePreset };
-  return resolveWorldCameraViews({ previews }, context).previews;
+  return { cameraResolver, look: lookOf(input, read), file: sourcePath, resolvePreset };
+};
+
+/** The height of the eye of a standing viewer. */
+const EYE_METRES = 1.6;
+
+/** The start of the plan with its camera, in blocks. */
+const startOf = (
+  input: RegionalInput,
+  { start, terrain }: RegionalPlan,
+  { read }: RegionalSources,
+  previews: RegionalScene['previews'],
+): RegionalScene['start'] => {
+  const point = (value: unknown) => value as RegionalScene['start']['position'];
+  if ('preview' in start) {
+    const { properties } = input.intent.previews.find(({ name }) => name === start.preview)!;
+    const { camera } = previews.find(({ name }) => name === start.preview)!;
+    return { position: point(properties.at), target: point(properties.target), camera };
+  }
+  const eye = EYE_METRES / terrain.blockMeters;
+  const above = ({ x, y, z }: WalkCell) => [x + 0.5, y / 2 + eye, z + 0.5] as const;
+  const { cameraResolver, look, file } = regionalViewContext(input, read);
+  const camera = cameraResolver.resolve('world_spawn', look.exposureEv, undefined, file);
+  return { position: above(start.view.eye), target: above(start.view.middle), camera };
+};
+
+const previewsOf = (input: RegionalInput, { read }: RegionalSources) => {
+  const { previews } = input.intent;
+  if (previews.length === 0) return [];
+  return resolveWorldCameraViews({ previews }, regionalViewContext(input, read)).previews;
 };
 
 export const resolveRegionalScene = (
@@ -100,7 +134,7 @@ export const resolveRegionalScene = (
   sources: RegionalSources,
 ): ResolvedRegionalScene => {
   const { sourcePath, name } = input.intent;
-  const look = lookOf(input, sources);
+  const look = lookOf(input, sources.read);
   const { ambient } = resolveAmbientEffects(sourcePath, sources.read, sources.scope);
   const designs = resolveDesigns(input, plan, ambient, sources.gridOf);
   const weatherPresets = [...ambient.weather.values()].map(({ profile }) => profile);
@@ -111,12 +145,14 @@ export const resolveRegionalScene = (
     }),
   );
   const ambientPresets = pickWorldAmbientPresets(ambient, emitters, weatherPresets);
+  const previews = previewsOf(input, sources);
   const file: RegionalScene = {
     id: name,
     atmosphere: atmosphereFromLook(look),
     seaLevel: plan.terrain.seaLevelMeters,
     water: waterOf(input, plan, sources),
-    previews: previewsOf(input, sources),
+    previews,
+    start: startOf(input, plan, sources, previews),
     worldState: {
       urbanStageLighting: false,
       defaultStage: look.anchorStage,

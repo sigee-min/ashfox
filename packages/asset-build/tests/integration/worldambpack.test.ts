@@ -2,8 +2,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { compileNodeBundle, readGameAssetManifest, readSnapshot } from '@ashfox/asset-build';
-import { readWorldManifest } from '@ashfox/engine-core';
+import {
+  compileGamePack,
+  compileNodeBundle,
+  readGameAssetManifest,
+  readSnapshot,
+} from '@ashfox/asset-build';
 import { exportSpec, gamePackSpec, pkgSpec, workspaceConfig } from './support/workspace';
 
 const PRESET_PATH = 'library/std/core/ambience/presets.ashfox';
@@ -12,12 +16,25 @@ const WORLD_PATH = 'assets/worlds/gusts.ashfox';
 const SPRITE_PATH = 'assets/sprites/stitched_panel.ashfox';
 const PACK_ROOT = 'assets/world_pack/game-assets/';
 const OVERRIDE_ID = 'ambience/gusts/deep_gust';
+const WORLD_SOURCES = {
+  'assets/worlds/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
+    export terrain land { base = 7m; relief = 2m; sea = 0m; top = ground.GrassTopSurface; } }`,
+  [WORLD_PATH]: `ashfox 1 world gusts { import "./kit.ashfox" as k; seed = 7; block = 1m;
+    terrain ground { preset = k.land; size = (64m, 64m); }
+  preview gate { at = (20m, 20m, 20m); target = (0m, 8m, 0m); } }`,
+};
+
+const worldPack = (collision: boolean) =>
+  gamePackSpec('world_pack', [
+    { id: 'gusts', source: 'world', path: 'world' },
+    { id: collision ? OVERRIDE_ID : 'ui.panel', source: 'sprite', path: 'sprite' },
+  ]);
 
 const workspace = (collision: boolean) =>
   workspaceConfig(
     'world_ambience_pack',
     [
-      pkgSpec('worlds', 'assets/worlds', ['gusts']),
+      pkgSpec('worlds', 'assets/worlds', ['gusts'], [{ subpath: './kit', path: 'kit.ashfox' }]),
       pkgSpec('sprites', 'assets/sprites', ['stitched_panel']),
     ],
     {
@@ -25,12 +42,7 @@ const workspace = (collision: boolean) =>
         exportSpec('world', 'worlds', 'gusts', 'glb'),
         exportSpec('sprite', 'sprites', 'stitched_panel', 'png'),
       ],
-      packs: [
-        gamePackSpec('world_pack', [
-          { id: 'gusts', source: 'world', path: 'world' },
-          { id: collision ? OVERRIDE_ID : 'ui.panel', source: 'sprite', path: 'sprite' },
-        ]),
-      ],
+      packs: [worldPack(collision)],
     },
   );
 
@@ -44,22 +56,51 @@ const inspectPack = (bundle: Awaited<ReturnType<typeof compileNodeBundle>>) => {
   const pack = readGameAssetManifest(JSON.parse(file('manifest.json').toString('utf8')));
   const world = pack.assets.find((asset) => asset.kind === 'world');
   assert.ok(world?.kind === 'world');
-  const meta = file(world.meta);
-  const { ambience } = readWorldManifest(JSON.parse(meta.toString('utf8')));
-  assert.ok(ambience);
-  assert.ok(ambience.beds.some(({ region }) => region === 'weather:wind'));
+  const pointer = file(world.meta);
+  const { generation } = JSON.parse(pointer.toString('utf8')) as { generation: string };
+  const under = `${path.posix.dirname(world.meta)}/generations/${generation}/`;
+  const header = file(`${under}index.jsonl`).toString('utf8').split('\n')[0]!;
+  const scene = (JSON.parse(header) as { scene: { path: string } }).scene.path;
+  const { soundscape } = JSON.parse(file(under + scene).toString('utf8')) as {
+    soundscape: { presets: Record<string, { layers: readonly { sound: string }[] }> };
+  };
   const sounds = new Map(
     pack.assets.filter((asset) => asset.kind === 'sound').map((asset) => [asset.id, asset]),
   );
-  for (const preset of Object.values(ambience.presets)) {
+  for (const preset of Object.values(soundscape.presets)) {
     for (const { sound } of preset.layers) assert.ok(sounds.has(sound), sound);
   }
-  for (const reverb of Object.values(ambience.reverb ?? {})) assert.ok(sounds.has(reverb), reverb);
-  assert.ok(ambience.presets.wind_open?.layers.some(({ sound }) => sound === OVERRIDE_ID));
+  assert.ok(soundscape.presets.wind_open?.layers.some(({ sound }) => sound === OVERRIDE_ID));
   assert.ok(!sounds.has('ambience/wind/deep_gust'));
   const voice = sounds.get(OVERRIDE_ID);
   assert.ok(voice);
-  return { meta, audio: file(voice.variants[0]!.file) };
+  return { pointer, soundscape, audio: file(voice.variants[0]!.file) };
+};
+
+/** A generation is packed only as its index lists it. */
+const refusesPartWorld = async ({
+  catalog,
+  artifacts,
+}: Awaited<ReturnType<typeof compileNodeBundle>>) => {
+  const world = catalog.assets.find((asset) => asset.kind === 'world')!;
+  const pack = worldPack(false);
+  const tile = world.files.find(({ path }) => path.includes('/tiles/'))!;
+  const stray = { ...tile, path: tile.path.replace('/tiles/', '/tiles/stray_') };
+  const cases = [
+    { files: world.files.filter((file) => file !== tile), named: tile, state: 'is missing' },
+    { files: [...world.files, stray], named: stray, state: 'is not listed by the index' },
+  ];
+  for (const { files, named, state } of cases) {
+    const assets = catalog.assets.map((asset) => (asset === world ? { ...world, files } : asset));
+    const carried = [...artifacts, { path: stray.path, bytes: new Uint8Array(1) }];
+    const expected = `${named.path.slice('assets/gusts/'.length)} ${state}`;
+    await assert.rejects(
+      compileGamePack(pack, assets, carried),
+      (error: Error & { code?: string }) =>
+        error.code === 'pack.source' && error.message.includes(expected),
+      expected,
+    );
+  }
 };
 
 const run = async (): Promise<void> => {
@@ -77,25 +118,20 @@ const run = async (): Promise<void> => {
     );
   try {
     write('.ashfoxworkspace', JSON.stringify(workspace(false)));
-    write(
-      WORLD_PATH,
-      'ashfox 1\nworld gusts { terrain { size = 64u; chunk_size = 64u; seed = 7; } }',
-    );
+    for (const [relative, source] of Object.entries(WORLD_SOURCES)) write(relative, source);
     write(SPRITE_PATH, fs.readFileSync(path.join(repo, 'docs/showcase', SPRITE_PATH), 'utf8'));
     const presets = fs.readFileSync(path.join(repo, 'packages', PRESET_PATH), 'utf8');
     write(PRESET_PATH, presets.replace(' as wind;', ' as gusts;').replaceAll('wind.', 'gusts.'));
     const wind = fs.readFileSync(path.join(repo, 'packages', WIND_PATH), 'utf8');
     write(WIND_PATH, wind.replace('gust_peak = 420hz;', 'gust_peak = 650hz;'));
-    const first = inspectPack(await build());
+    const built = await build();
+    const first = inspectPack(built);
+    await refusesPartWorld(built);
     assert.deepEqual(inspectPack(await build()), first, 'warm pack preserves effective ambience');
 
     write(WIND_PATH, wind.replace('gust_peak = 420hz;', 'gust_peak = 900hz;'));
     const changed = inspectPack(await build());
-    assert.deepEqual(
-      changed.meta,
-      first.meta,
-      'a voice-only override leaves the world wire stable',
-    );
+    assert.deepEqual(changed.soundscape, first.soundscape, 'a voice override plays the same beds');
     assert.notDeepEqual(changed.audio, first.audio, 'a voice-only override invalidates the pack');
 
     write('.ashfoxworkspace', JSON.stringify(workspace(true)));

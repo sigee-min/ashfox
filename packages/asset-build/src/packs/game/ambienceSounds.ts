@@ -7,11 +7,18 @@ import type {
 } from '@ashfox/engine-core';
 import type { GameAssetPack } from '@ashfox/engine-core/exports/nonWorld';
 import { decodeUtf8 } from '@ashfox/internal-contracts';
+import {
+  REGIONAL_INDEX_FILE,
+  joinRegionalFile,
+  readRegionalHeader,
+  type RegionalPointer,
+  type RegionalScene,
+} from '../../../../library/sdk/spec/regionalIndex';
 import { BuildFailure, type Artifact, type LoopAudioMetadata } from '../../bundle/contract';
 import { json } from '../../shared/digest';
 import type { PackBuilder } from '../builder';
 import { planSoundVariantCodec } from '../runtimeProjector';
-import type { GamePackOptions, RuntimeAsset, WorldAmbienceAdapter } from './contract';
+import type { GamePackOptions, RuntimeAsset } from './contract';
 
 type SoundRuntimeDetail = Omit<Extract<RuntimeAsset, { kind: 'sound' }>, 'files'>;
 
@@ -59,10 +66,22 @@ const mergeWorldAmbience = (
   return merged;
 };
 
+/** What a world plays, from the scene file of the generation its pointer names. */
+const soundscapeOf = (pointer: string, builder: PackBuilder): RegionalScene['soundscape'] => {
+  const { generation, indexParts } = JSON.parse(
+    decodeUtf8(builder.bytes(pointer)),
+  ) as RegionalPointer;
+  const under = `${pointer.slice(0, pointer.lastIndexOf('/'))}/generations/${generation}/`;
+  const text = (file: Parameters<typeof joinRegionalFile>[0]): string =>
+    decodeUtf8(joinRegionalFile(file, (path) => builder.bytes(under + path)));
+  const index = text({ path: REGIONAL_INDEX_FILE, parts: indexParts });
+  const { scene } = readRegionalHeader(index.slice(0, index.indexOf('\n')));
+  return (JSON.parse(text(scene)) as RegionalScene).soundscape;
+};
+
 const collectMergedWorldAmbience = (
   bindings: readonly GameAssetPack['assets'][number][],
   builder: PackBuilder,
-  adapter: WorldAmbienceAdapter,
 ): WorldAmbienceWire | null => {
   const presets: Record<AmbiencePresetId, WorldAmbiencePresetWire> = {};
   const reverb: Partial<Record<AmbienceReverbSpace, string>> = {};
@@ -71,8 +90,9 @@ const collectMergedWorldAmbience = (
     if (builder.asset(binding.source).kind !== 'world') continue;
     const metaPath = builder.sourceFiles(binding.source).worldMetaPath;
     if (!metaPath) continue;
-    const ambience = adapter.readManifestAmbience(JSON.parse(decodeUtf8(builder.bytes(metaPath))));
-    if (ambience && mergeWorldAmbience(ambience, presets, reverb)) hasAny = true;
+    const { presets: played } = soundscapeOf(metaPath, builder);
+    const ambience = { emitters: [], enclosures: [], beds: [], presets: played };
+    if (mergeWorldAmbience(ambience, presets, reverb)) hasAny = true;
   }
   if (!hasAny) return null;
   const hasReverb = Object.keys(reverb).length > 0;
@@ -171,7 +191,7 @@ export const planWorldAmbienceSounds = (
       );
     return [];
   }
-  const merged = collectMergedWorldAmbience(bindings, builder, worldAmbience);
+  const merged = collectMergedWorldAmbience(bindings, builder);
   if (!merged) return [];
   assertAmbienceIdsAvailable(merged, bindings);
   if (!ambienceSources) {

@@ -96,7 +96,7 @@ const recordModulesOf = (packs: readonly RegionalPack[]): readonly string[] =>
     }),
   );
 
-const compilerOf = (source: RegionalWorldSource, filesByPath: FilesByPath) => {
+const compilerOf = (source: Omit<RegionalWorldSource, 'entryPath'>, filesByPath: FilesByPath) => {
   const config = readDirectoryWorkspace(source.configuration);
   const packages = withStandardAssets(config.packages, filesByPath.keys());
   const { blocks } = resolveSettings(config.settings, source.settings);
@@ -143,17 +143,37 @@ const compilerOf = (source: RegionalWorldSource, filesByPath: FilesByPath) => {
   return { packages, cache, compile };
 };
 
-export const readRegionalWorld = (source: RegionalWorldSource) => {
-  const { entryPath, virtualLibraries } = source;
+/** A pack module of a workspace and what compiles the files it names. */
+const openWorkspace = (source: Omit<RegionalWorldSource, 'entryPath'>) => {
   const config = readDirectoryWorkspace(source.configuration);
-  const filesByPath = declaredFiles(config, source.files, virtualLibraries);
+  const filesByPath = declaredFiles(config, source.files, source.virtualLibraries);
   const read = (path: string) => filesByPath.get(path)?.source;
-  const { packages, cache, compile } = compilerOf(source, filesByPath);
+  const compiler = compilerOf(source, filesByPath);
   const gridOf = (path: string) => {
-    const object = compile(path);
+    const object = compiler.compile(path);
     if (object.kind !== 'structure') throw new Error(`Not a structure: ${path}`);
     return object.product.grid;
   };
+  const loadPack = (text: string, path: string): RegionalPack => {
+    const loaded = readWorldPack(text, path, { read, solveStructure: gridOf });
+    return loaded.pack ?? reject(path, loaded.diagnostics);
+  };
+  return { ...compiler, config, filesByPath, read, gridOf, loadPack };
+};
+
+/** Reads one pack module on its own and fails with what the pack reader reports. */
+export const readPackModule = (
+  source: Omit<RegionalWorldSource, 'entryPath'>,
+  path: string,
+): RegionalPack => {
+  const { read, loadPack } = openWorkspace(source);
+  return loadPack(read(path)!, path);
+};
+
+export const readRegionalWorld = (source: RegionalWorldSource) => {
+  const { entryPath } = source;
+  const { config, filesByPath, read, gridOf, loadPack, packages, cache, compile } =
+    openWorkspace(source);
   const world = read(entryPath);
   if (world === undefined) throw new Error(`Missing world source: ${entryPath}`);
   const parsed = parseWorldIntent(world, entryPath);
@@ -167,8 +187,7 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
   for (const path of queue) {
     const text = read(path);
     if (packs.has(path) || text === undefined) continue;
-    const loaded = readWorldPack(text, path, { read, solveStructure: gridOf });
-    const pack = loaded.pack ?? reject(path, loaded.diagnostics);
+    const pack = loadPack(text, path);
     packs.set(path, pack);
     queue.push(...namedBy(pack));
   }
@@ -184,7 +203,11 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
     packages,
     readSource: read,
   });
+  const settings = resolveSettings(config.settings, source.settings);
   const input: RegionalInput = {
+    water: settings.water,
+    floraDensity: settings.world.floraDensity,
+    blocks: settings.blocks,
     intent,
     packs: loaded,
     objectOf: (path): ObjectSource => {
@@ -211,7 +234,7 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
   const inputDigest = sha256Digest(
     canonicalJsonString([
       dependencies.digest,
-      resolveSettings(config.settings, source.settings),
+      settings,
       whole.sort(compareText).map((path) => [path, sha256Digest(read(path)!)]),
     ]),
   );

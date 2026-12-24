@@ -19,10 +19,13 @@ pub(crate) struct Waiting {
     pub(crate) materials: Vec<UntypedAssetId>,
 }
 
+/// The serial of a world and a tile of it.
+pub(crate) type Upload = (u64, TileKey);
+
 #[derive(Default)]
 struct Queue {
-    waiting: HashMap<TileKey, Waiting>,
-    done: Vec<TileKey>,
+    waiting: HashMap<Upload, Waiting>,
+    done: Vec<Upload>,
 }
 
 /// Shared by the main and the render world.
@@ -34,19 +37,24 @@ impl Uploads {
         run(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
-    pub(crate) fn wait(&self, key: TileKey, assets: Waiting) {
-        self.queue(|q| q.waiting.insert(key, assets));
+    pub(crate) fn wait(&self, upload: Upload, assets: Waiting) {
+        self.queue(|q| q.waiting.insert(upload, assets));
     }
 
-    pub(crate) fn forget(&self, key: TileKey) {
+    pub(crate) fn forget(&self, upload: Upload) {
         self.queue(|q| {
-            q.waiting.remove(&key);
-            q.done.retain(|&done| done != key);
+            q.waiting.remove(&upload);
+            q.done.retain(|&done| done != upload);
         });
     }
 
+    /// Forgets what closed worlds still wait for.
+    pub(crate) fn keep(&self, open: impl Fn(u64) -> bool) {
+        self.queue(|q| q.waiting.retain(|&(serial, _), _| open(serial)));
+    }
+
     /// The tiles the GPU has taken since the last call.
-    pub(crate) fn take(&self) -> Vec<TileKey> {
+    pub(crate) fn take(&self) -> Vec<Upload> {
         self.queue(|q| std::mem::take(&mut q.done))
     }
 }

@@ -484,7 +484,7 @@ const SLOT_SEMANTICS: Readonly<
   normal: Object.freeze({ srgb: false, normalRenorm: true }),
 });
 
-const KTX2_MAGIC = [
+const TERRAIN_KTX2_MAGIC = [
   0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a,
 ] as const;
 
@@ -662,8 +662,8 @@ export const validateKtx2Header = (
   expected: { readonly tilePx: number; readonly layerCount: number; readonly mipLevels: number },
 ): void => {
   if (bytes.byteLength < 80) throw new Error('Truncated KTX2 header');
-  for (let i = 0; i < KTX2_MAGIC.length; i += 1) {
-    if (bytes[i] !== KTX2_MAGIC[i]) throw new Error('Invalid KTX2 magic identifier');
+  for (let i = 0; i < TERRAIN_KTX2_MAGIC.length; i += 1) {
+    if (bytes[i] !== TERRAIN_KTX2_MAGIC[i]) throw new Error('Invalid KTX2 magic identifier');
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const pixelWidth = view.getUint32(20, true);

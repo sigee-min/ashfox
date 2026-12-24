@@ -12,7 +12,12 @@ import type {
   AshfoxTopDecl,
 } from '../../program/syntax/blockAst';
 import { parseAshfoxTokens } from '../../program/syntax/blockParser';
-import { lexProgramSource, programTopKind, type ProgramToken } from '../../program/syntax/lex';
+import {
+  lexProgramSource,
+  programTopKind,
+  type ProgramToken,
+  startsForwardExport,
+} from '../../program/syntax/lex';
 import type { SourceSpan } from '../../source/contract';
 import { sourceFailures } from '../../source/failure';
 import { resolveImportPath } from '../../stdlib/resolve';
@@ -128,11 +133,13 @@ const doorPorts = ({ openings }: WorldSolvedStructure): WorldExteriorPort[] =>
       };
     });
 
+/** "export surface name : type" is a design of an asset module, not an export of a pack. */
 const startsOwnExport = (tokens: readonly ProgramToken[], at: number): boolean =>
-  tokens[at]!.value === 'export' &&
-  tokens[at + 1]?.kind === 'identifier' &&
-  tokens[at + 2]?.kind === 'identifier' &&
-  (tokens[at + 3]?.value === '=' || Object.hasOwn(CHILD_BLOCKS, tokens[at + 1]!.value));
+  startsForwardExport(tokens, at) ||
+  (tokens[at]!.value === 'export' &&
+    tokens[at + 2]?.kind === 'identifier' &&
+    tokens[at + 3]?.value !== ':' &&
+    Object.hasOwn(CHILD_BLOCKS, tokens[at + 1]!.value));
 
 const readBody = (cursor: Cursor, kind: string, name: string, start: SourceSpan): ParsedBody => {
   const words = CHILD_BLOCKS[kind]!;
@@ -721,4 +728,21 @@ export const readWorldPack = <G extends WorldSolvedStructure>(
   const exports = state.exports.sort((a, b) => a.offset - b.offset).map(({ entry }) => entry);
   const module = { path, imports: state.imports, exports };
   return deepFreeze({ pack: { module, content: state.content }, diagnostics: diags });
+};
+
+/**
+ * What a pack module names: the modules it imports and the files it exports. Null for a module that
+ * writes no export of a pack's own forms.
+ */
+export const readWorldPackImports = (source: string, path: string) => {
+  const { tokens } = lexProgramSource(source);
+  if (!tokens.some((_, at) => startsOwnExport(tokens, at))) return null;
+  const diagnostics: WorldIntentDiagnostic[] = [];
+  const opened = parseModule(source, path, diagnostics, createDiagSink(path, diagnostics));
+  const imports = opened?.top.block.statements.flatMap((stmt) =>
+    stmt.kind === 'import' ? [stmt.path] : [],
+  );
+  const files = opened?.own.flatMap(({ file }) => (file === undefined ? [] : [file]));
+  const named = [...(imports ?? []), ...(files ?? [])];
+  return { id: opened?.top.name ?? '', imports: [...new Set(named)], diagnostics };
 };

@@ -1,10 +1,6 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import {
-  DEFAULT_ASHFOX_SETTINGS,
-  resolveSettings,
-  type AshfoxSettingsOverride,
-  type TerrainTilePx,
-} from '../../../../settings';
+import { MAX_SURFACE_TILE_PX } from '../../../../../../../packages/library/sdk/spec/surface';
+import type { AshfoxSettingsOverride, TerrainTilePx } from '../../../../settings';
 import type { CompiledGltf, GltfMaterial, GltfMesh, GltfNode } from '../contract';
 import { buildLodDocumentMetadata, DEFAULT_LOD_HYSTERESIS } from '../lod/lodEmit';
 import { GltfBinaryWriter, relativeBoundsTransform } from '../mesh/binary';
@@ -223,7 +219,7 @@ const buildLodMeshes = (
       surface: slots.surface,
       solid: extra.scatterMatIdx,
       emissive: extra.emissiveMatIdx,
-      tilePx: slots.terrainTilePx,
+      tilePx: MAX_SURFACE_TILE_PX as TerrainTilePx,
     },
     usesTextureTransform: true,
   };
@@ -305,9 +301,7 @@ const encodeChunkGlbBytes = (
   props: readonly InstancedWorldProp[],
   night: number,
   waterOverride?: AshfoxSettingsOverride['water'],
-  aoStrength?: number,
   scatterExposure?: PointExposureSampler,
-  terrainTilePx?: TerrainTilePx,
 ) => {
   const [name, hasProps] = [`c_${cx}_${cz}`, props.length > 0];
   const writer = new GltfBinaryWriter({
@@ -318,14 +312,7 @@ const encodeChunkGlbBytes = (
   const includeNormal = hasProps;
   const waterSlicesByLod = chunkWaterSlices(lods, product);
   const waterPlans = collectWaterBodyMaterialPlans(waterSlicesByLod);
-  const slots = buildChunkMaterials(
-    product,
-    waterPlans,
-    waterOverride,
-    aoStrength,
-    includeNormal,
-    terrainTilePx,
-  );
+  const slots = buildChunkMaterials(product, waterPlans, waterOverride, includeNormal);
   const built = buildLodMeshes(
     writer,
     name,
@@ -389,7 +376,6 @@ export const prepareSingleChunkGlb = (
     [originX + chunkSize, heightMax, originZ + chunkSize],
     (min, max) => expandScatterBounds(props, min, max, product.models),
   );
-  const resolved = settings ? resolveSettings(settings) : DEFAULT_ASHFOX_SETTINGS;
   const { draft, lodVertices, drawCallsLod0 } = encodeChunkGlbBytes(
     product,
     cx,
@@ -399,9 +385,7 @@ export const prepareSingleChunkGlb = (
     props,
     worldWindowNight(product),
     settings?.water,
-    resolved.world.aoStrength,
     scatterExposure,
-    resolved.world.terrainTilePx,
   );
   return {
     draft,

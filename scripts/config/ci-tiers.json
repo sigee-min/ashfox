@@ -67,9 +67,6 @@
     "apps/cli/tests/integration/worldweatherframes.test.ts": [
       "apps/cli/tests/integration/worldshot.test.ts"
     ],
-    "packages/asset-build/tests/integration/worldbundle.test.ts": [
-      "packages/asset-build/tests/integration/worldsedanparity.test.ts"
-    ],
     "packages/engine-core/tests/audit/chunkperf.test.ts": [
       "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
     ],
@@ -214,14 +211,10 @@
     "apps/cli/tests/integration/studiorig.test.ts": 45,
     "apps/cli/tests/integration/visual.test.ts": 32,
     "apps/cli/tests/integration/worldshot.test.ts": 57,
-    "apps/cli/tests/integration/worldshotNpc.test.ts": 53,
     "packages/asset-build/tests/integration/cachemetadata.test.ts": 65,
-    "packages/asset-build/tests/integration/floracache.test.ts": 51,
     "packages/asset-build/tests/integration/w19a3.test.ts": 19,
     "packages/asset-build/tests/integration/worldambpack.test.ts": 48,
     "packages/asset-build/tests/integration/worldatlasreal.test.ts": 7,
-    "packages/asset-build/tests/integration/worldparallel.test.ts": 63,
-    "packages/asset-build/tests/integration/worldsedanparity.test.ts": 32,
     "packages/engine-core/tests/audit/chunkperfwalled.test.ts": 18,
     "packages/engine-core/tests/audit/threshold.test.ts": 46,
     "packages/engine-core/tests/export/atlasbounds.test.ts": 21,
@@ -274,7 +267,6 @@
     "packages/engine-core/tests/project/sdkwateroptics.test.ts": 12,
     "packages/engine-core/tests/project/sdkwetness.test.ts": 52,
     "packages/engine-core/tests/project/skyremount.test.ts": 65,
-    "packages/engine-core/tests/project/streamresidency.test.ts": 2,
     "packages/engine-core/tests/project/surfacepalette.test.ts": 23,
     "packages/engine-core/tests/project/temporalMotion.test.ts": 5,
     "packages/engine-core/tests/project/workspace/workspace.test.ts": 50,

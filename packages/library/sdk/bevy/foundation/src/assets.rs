@@ -7,13 +7,18 @@
 
 mod chunk;
 mod game;
+mod regional;
 mod tracker;
 mod world;
 
 pub use chunk::{AshfoxChunkMeta, AshfoxChunkMetaLoader};
 pub use game::{
-    AshfoxGameManifest, AshfoxGameManifestLoader, GAME_ASSETS_FORMAT, GAME_ASSETS_VERSION,
-    GameAssetEntry, GameFileRecord,
+    AshfoxGameManifest, AshfoxGameManifestLoader, AshfoxWorldEntry, GAME_ASSETS_FORMAT,
+    GAME_ASSETS_VERSION, GameAssetEntry, GameFileRecord,
+};
+pub use regional::{
+    AshfoxRegionalGeneration, AshfoxRegionalGenerationLoader, regional_file_path,
+    verify_regional_bytes,
 };
 pub use tracker::{
     AshfoxAssetRequest, AshfoxAssetState, AshfoxAssetStatusEvent, AshfoxAssetTracker,
@@ -139,6 +144,8 @@ impl Plugin for AshfoxAssetsPlugin {
         app.init_asset::<AshfoxGameManifest>()
             .init_asset::<AshfoxWorldManifest>()
             .init_asset::<AshfoxChunkMeta>()
+            .init_asset::<AshfoxRegionalGeneration>()
+            .register_asset_loader(AshfoxRegionalGenerationLoader)
             .register_asset_loader(AshfoxGameManifestLoader)
             .register_asset_loader(AshfoxWorldManifestLoader)
             .register_asset_loader(AshfoxChunkMetaLoader)
@@ -151,12 +158,14 @@ impl Plugin for AshfoxAssetsPlugin {
                 tracker::sync_asset_events::<AshfoxGameManifest>,
                 tracker::sync_asset_events::<AshfoxWorldManifest>,
                 tracker::sync_asset_events::<AshfoxChunkMeta>,
+                tracker::sync_asset_events::<AshfoxRegionalGeneration>,
                 tracker::sync_untyped_failures,
             )
                 .in_set(AshfoxSet::AssetSync),
         );
         app.add_observer(tracker::on_request_removed::<AshfoxGameManifest>)
             .add_observer(tracker::on_request_removed::<AshfoxWorldManifest>)
-            .add_observer(tracker::on_request_removed::<AshfoxChunkMeta>);
+            .add_observer(tracker::on_request_removed::<AshfoxChunkMeta>)
+            .add_observer(tracker::on_request_removed::<AshfoxRegionalGeneration>);
     }
 }

@@ -115,6 +115,31 @@ pub struct RegionalLight {
     pub when: RegionalLightWhen,
 }
 
+/// Metres from the box of a placement within which its interior is loaded.
+pub const REGIONAL_INTERIOR_LOAD_METERS: f64 = 72.0;
+/// Metres past that at which a loaded interior is still kept.
+pub const REGIONAL_INTERIOR_HYSTERESIS_METERS: f64 = 16.0;
+
+/// A model standing inside a building.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionalProp {
+    /// Number of its archetype in the header.
+    pub archetype: usize,
+    /// Where its pivot stands, in blocks from the pivot of the building.
+    pub position: [f64; 3],
+    /// Yaw in degrees about +Y, in the frame of the building.
+    pub rotation: f64,
+}
+
+/// What is inside a building besides the batches of its `interior.glb`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionalInterior {
+    /// The models standing in it.
+    pub props: Vec<RegionalProp>,
+}
+
 /// What placements and flights share.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct RegionalArchetype {
@@ -135,6 +160,9 @@ pub struct RegionalArchetype {
     /// What its actor design declares, for a host that moves it.
     #[serde(default)]
     pub behaviour: Option<serde_json::Value>,
+    /// Its inside, loaded only near a placement.
+    #[serde(default)]
+    pub interior: Option<RegionalInterior>,
 }
 
 /// A point in blocks of X and Z.
@@ -411,12 +439,13 @@ fn read_header(line: &str) -> Result<RegionalHeader, RegionalError> {
             file.map_or(Ok(()), |file| check_path(&file.path))?;
         }
     }
-    if header
-        .flights
-        .iter()
-        .any(|f| f.archetype >= header.archetypes.len())
-    {
+    let kinds = header.archetypes.len();
+    if header.flights.iter().any(|f| f.archetype >= kinds) {
         return fail("a flight names no archetype");
+    }
+    let insides = header.archetypes.iter().filter_map(|a| a.interior.as_ref());
+    if insides.flat_map(|i| &i.props).any(|p| p.archetype >= kinds) {
+        return fail("a prop names no archetype");
     }
     Ok(header)
 }

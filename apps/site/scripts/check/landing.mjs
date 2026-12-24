@@ -39,7 +39,7 @@ const REQUIRED_KO_MARKUP = [
 const VISUAL_MEDIA_PATTERNS = [
   /data-stage-model="\/media\/catalog\/tideline-heron\.glb\?v=[a-f0-9]{12}"/,
   /data-stage-model="\/media\/catalog\/tidal-observatory\.glb\?v=[a-f0-9]{12}"/,
-  /data-stage-model="\/media\/catalog\/worlds\/fantasy-harbor\/window\.world\.json\?v=[a-f0-9]{12}"/,
+  /data-stage-model="\/media\/catalog\/worlds\/fantasy-harbor\/current\.json\?v=[a-f0-9]{12}"/,
   /data-stage-model="\/media\/catalog\/spore-bloom\.glb\?v=[a-f0-9]{12}"/,
   /src="\/media\/catalog\/wayfinder-dial\.png\?v=[a-f0-9]{12}"/,
   /data-stage-audio="\/media\/catalog\/evening-marsh\.wav\?v=[a-f0-9]{12}"/,
@@ -95,13 +95,13 @@ export const checkLandingAndStudioPages = async ({
     }
   }
   for (const href of landingHtml.match(
-    /\/media\/catalog\/worlds\/[^"?]+\/window\.world\.json\?v=[a-f0-9]{12}/g,
+    /\/media\/catalog\/worlds\/[^"?]+\/current\.json\?v=[a-f0-9]{12}/g,
   ) ?? []) {
     const [file, version] = href.split('?v=');
     const filePath = path.join(outputRoot, file);
-    if (!(await exists(filePath))) failures.push(`Missing world window ${file}`);
+    if (!(await exists(filePath))) failures.push(`Missing world entry ${file}`);
     else if (shortDigest(await readFile(filePath)) !== version)
-      failures.push(`Stale world window ${file}`);
+      failures.push(`Stale world entry ${file}`);
   }
   if (/<audio[^>]*autoplay/u.test(landingHtml))
     failures.push('Landing sound must require an explicit play action');

@@ -14,6 +14,7 @@ import {
   type CatalogAsset,
   type CompiledBundle,
   type Snapshot,
+  type DiskCacheContext,
 } from '../bundle/contract';
 import type { ProductKind } from '../bundle/delivery/contract';
 import { BUNDLE_CATALOG, BUNDLE_RECEIPT, bundleHashOf } from '../bundle/receipt';
@@ -21,18 +22,11 @@ import { buildSoundMetadata, compileSoundArtifacts } from '../bundle/delivery/so
 import { SPRITE_ARTIFACT_SUFFIXES, type SpriteArtifactSuffix } from '../bundle/delivery/sprite';
 import { structureArtifactPaths } from '../bundle/delivery/structure';
 import { hasVfxArtifacts } from '../bundle/delivery/vfx';
-import { hasWorldArtifacts } from '../bundle/delivery/worldArtifacts';
-import { buildWorldDeliveryArtifacts } from '../bundle/delivery/worldDelivery';
+import { checkWorldFiles } from '../bundle/regional/verify';
 import type { WorldAmbienceAdapter } from '../packs/game/contract';
 import { assertJavaSoundNoLoop } from '../packs/minecraft/compile';
 import { digest, json } from '../shared/digest';
-import {
-  readCacheBinary,
-  readCacheJson,
-  writeCacheBinary,
-  writeCacheJson,
-  type DiskCacheContext,
-} from './diskCache';
+import { readCacheBinary, readCacheJson, writeCacheBinary, writeCacheJson } from './diskCache';
 import type { PlannedEntry, WorkspaceExecutionPlan } from './entryPlan';
 import {
   checkBuildEntry,
@@ -163,6 +157,15 @@ const readCachedCheckEntry = (
   );
   return hit ? { ...hit, entry, state: 'checked' } : null;
 };
+const isWholeWorld = (files: ReadonlyMap<string, Uint8Array>): boolean => {
+  try {
+    checkWorldFiles([...files.keys()], (path) => files.get(path)!);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const hasRequiredArtifacts = (
   entry: CachedBuildEntry,
   { name, format }: Pick<TargetExportSpec, 'name' | 'format'>,
@@ -180,7 +183,7 @@ const hasRequiredArtifacts = (
     case 'vfx':
       return format === 'glb' && hasVfxArtifacts(name, files);
     case 'world':
-      return format === 'glb' && hasWorldArtifacts(entry.metadata, name, files);
+      return format === 'glb' && isWholeWorld(files);
     default:
       return false;
   }
@@ -363,9 +366,6 @@ const assembleCatalogAndArtifacts = (
           modelWorkspaceHash,
         ),
       });
-    }
-    if (item.productKind === 'world') {
-      files = [...buildWorldDeliveryArtifacts(target.name, files).files];
     }
     assertAssetFileCount(artifacts.length + files.length, target.name);
     const records = recordAssetFiles(target.name, files, artifacts, hashesByPath, true);

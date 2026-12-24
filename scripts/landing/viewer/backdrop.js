@@ -121,7 +121,7 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
 
   const ensureSession = async (signal, mySeq) => {
     if (sharedSession) return sharedSession;
-    const session = await acquireWorldSession(src, { signal, structures: options.structures });
+    const session = await acquireWorldSession(src, { signal });
     if (disposed || parked || signal?.aborted || mySeq !== loadSeq || sharedSession) {
       session.release();
       return null;
@@ -145,8 +145,6 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
         camera,
         src,
         signal: myAbort.signal,
-        structures: options.structures,
-        requireSpawnTarget: true,
         session,
       });
       localRuntime = loaded.runtime;
@@ -188,7 +186,7 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
       dispose();
       host.dataset.failed = 'true';
       if (
-        /missing required cameraSpawn|missing valid worldMeta|missing required root/.test(
+        /missing its start view|missing valid worldMeta|missing required root/.test(
           error?.message || '',
         )
       ) {

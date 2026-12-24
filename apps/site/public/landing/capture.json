@@ -1,8 +1,8 @@
 {
   "cli": {
     "version": "2.0.1",
-    "revision": "30daea02a9fb97d8952711e9aa34c3be0cddbd53",
-    "sha256": "cdf5689a4a1ed95b7bddb4e3c68dd1d4746c8e3fd6f41131ad672bdf1eb97f98"
+    "revision": "7828b2d070a88dbd3abfe4538b24cd73e1d3a745",
+    "sha256": "d2f161f95f9dc2cca4904949f194969024736930c7f0b4d31a42ea7f68841061"
   },
   "renderer": "metal",
   "browser": "Chrome/159.0.0.0",
@@ -10,11 +10,11 @@
     "type": "image/webp",
     "quality": 0.82
   },
-  "sources": "e63098e891163bc3f6719cc67b582d9857d8e82ff09dbe54f31b0d0ecb5eb60a",
+  "sources": "f7547c614b1792d52066e043b5edb2da5c2b930abfcc9e8939571f949b3ea47d",
   "shots": {
     "harbor-wide-day": {
       "source": "docs/showcase/assets/worlds/fantasy_harbor.ashfox",
-      "preview": "camera = perspective; at = (-50, 15, 60); target = (6, 20.5, 18); camera { fov = 45; ev_compensation = 0; }  weather = clear;",
+      "preview": "camera = perspective; at = (-50m, 15m, 60m); target = (6m, 20.5m, 18m); camera { fov = 45; ev_compensation = 0; }  weather = clear;",
       "command": "ashfox render fantasy_harbor.ashfox --view landing_harbor_wide_day --output landing_harbor_wide_day.png",
       "size": [
         2048,
@@ -32,25 +32,25 @@
           18
         ]
       ],
-      "png": "3129638bb6528bd696c0be5a6ff0dc5f35b78d014728b9a2fd0a5744c36b3bb4",
+      "png": "489a8b9b656d0fb2f093fd2b2e3234f087cccfd71d5afea32be3fa5ce26a4a8e",
       "files": {
         "960": {
-          "bytes": 43566,
-          "sha256": "8aee17d788673b5ce40331150c10673edb1d05ba4d7d5c0b99340ad74459a1bc"
+          "bytes": 44488,
+          "sha256": "e2e1f855c235bf1f810eeebf03ab4d5a4943024c225ac671441c267a958c0338"
         },
         "1440": {
-          "bytes": 83544,
-          "sha256": "ea120814d0523f324b944182be18a624e877d7bb51edae094c8f8f4178864234"
+          "bytes": 86048,
+          "sha256": "588e5229061e83b4092f75218b18d30636292b1f5aa69aef90d79e90d6805013"
         },
         "2048": {
-          "bytes": 154244,
-          "sha256": "0c306e702a109a00ee5b6e3da677c9a059c7cc2472c16051dfd310eaf9a7e2fe"
+          "bytes": 155846,
+          "sha256": "01b5e6526cbc046e8587f8e44e6a895d7f1701ad48b0abd4d204392ad90826e7"
         }
       }
     },
     "harbor-wide-low": {
       "source": "docs/showcase/assets/worlds/fantasy_harbor.ashfox",
-      "preview": "camera = perspective; at = (-50, 15, 60); target = (6, 20.5, 18); camera { fov = 45; ev_compensation = 0; } stage = golden_hour; look = golden_hour; weather = clear;",
+      "preview": "camera = perspective; at = (-50m, 15m, 60m); target = (6m, 20.5m, 18m); camera { fov = 45; ev_compensation = 0; } stage = golden_hour; look = golden_hour; weather = clear;",
       "command": "ashfox render fantasy_harbor.ashfox --view landing_harbor_wide_low --output landing_harbor_wide_low.png",
       "size": [
         2048,
@@ -68,25 +68,25 @@
           18
         ]
       ],
-      "png": "86155f2f2e75658aa9dce998d427157d7466ef9e19c511bef656acad42df724c",
+      "png": "6dd5d1447ee3bccf2ea1802b2032fc05d8d0dcb193e5cea19e8d6a3dc7a65ad0",
       "files": {
         "960": {
-          "bytes": 41032,
-          "sha256": "f996ddfc43bb3caeac0cf8eb03689daa657024c1df2d726cc9ef2f1c110f3062"
+          "bytes": 48776,
+          "sha256": "1acd24b8e326222255ce039599856b7d71385069d7b4013f8758653565873d60"
         },
         "1440": {
-          "bytes": 77268,
-          "sha256": "f872fed119bb0d24bca6e1a7e094dd8b16f6b34796e6efcefb5e78d0c69402e1"
+          "bytes": 93602,
+          "sha256": "99a3a4f18424a88b69d75c4dee678911eda8544f8f7772c89243a40cd3a3df19"
         },
         "2048": {
-          "bytes": 138632,
-          "sha256": "e97870cec9e12f1a30e066f729016d81fcbd48b4dc1cb63e6b124a04b62f3dd5"
+          "bytes": 169698,
+          "sha256": "900c8ae4dbc2ca062954d5507f248133010f88cb0c890b970d610de2ac13b8d7"
         }
       }
     },
     "harbor-wide-dusk": {
       "source": "docs/showcase/assets/worlds/fantasy_harbor.ashfox",
-      "preview": "camera = perspective; at = (-50, 15, 60); target = (6, 20.5, 18); camera { fov = 45; ev_compensation = 3; } stage = night; look = moonlit_lantern; weather = clear;",
+      "preview": "camera = perspective; at = (-50m, 15m, 60m); target = (6m, 20.5m, 18m); camera { fov = 45; ev_compensation = 3; } stage = night; look = moonlit_lantern; weather = clear;",
       "command": "ashfox render fantasy_harbor.ashfox --view landing_harbor_wide_dusk --output landing_harbor_wide_dusk.png",
       "size": [
         2048,
@@ -104,25 +104,25 @@
           18
         ]
       ],
-      "png": "e183e2fa9e29f5dfa3442e536f0611e5fb45eaf06a2b2339b58d892f7609c008",
+      "png": "a58543f68ff240dea1252b5694c593eb56f4a7f88791310d23a907e678abe416",
       "files": {
         "960": {
-          "bytes": 26270,
-          "sha256": "6aa16ebec990306466bd36a24fb7046143950d9bd5164507d6e721e2cf0d9773"
+          "bytes": 20570,
+          "sha256": "518a29d9fdd2044bcd3be1adbf6f2744f93e0372e330128a6b34b986da195bbb"
         },
         "1440": {
-          "bytes": 48234,
-          "sha256": "872275a2185022b934ecf7e97f57bf567fc2adc6f6582dc0c65c121c30c3837f"
+          "bytes": 36878,
+          "sha256": "f3859ae34bc65fc5b01788191482d2d8db97b1c53c86d8eac06341f8f2896fdc"
         },
         "2048": {
-          "bytes": 84740,
-          "sha256": "6cb18da6b96564245368ba9ba3e5f3d4100a4a97e3628e7a522c4cc37a46d84a"
+          "bytes": 63634,
+          "sha256": "a82e11bf091ac2f2756f7d166a7efd4073f7723781758d5db6ebbff1b3535489"
         }
       }
     },
     "harbor-phone-day": {
       "source": "docs/showcase/assets/worlds/fantasy_harbor.ashfox",
-      "preview": "camera = perspective; at = (-46, 14, 64); target = (14, 16.5, 34); camera { fov = 40; ev_compensation = 0; }  weather = clear;",
+      "preview": "camera = perspective; at = (-46m, 14m, 64m); target = (14m, 16.5m, 34m); camera { fov = 40; ev_compensation = 0; }  weather = clear;",
       "command": "ashfox render fantasy_harbor.ashfox --view landing_harbor_phone_day --output landing_harbor_phone_day.png",
       "size": [
         1080,
@@ -140,25 +140,25 @@
           34
         ]
       ],
-      "png": "3be72bba3e6d8d12971e79edd6321dd63d93dba7f2702dadea173fe0386a2a2d",
+      "png": "fd556cae748413b982b91db4f5980a329e2409d58c11e0e25a6e1b75470aa63e",
       "files": {
         "480": {
-          "bytes": 19564,
-          "sha256": "cbb241b3d877154f6a05bfd6b9112bf3f3ec05413da8751a72cdf0809a2cdb32"
+          "bytes": 20792,
+          "sha256": "8fd48ac6d4dc2414178dae99219a21ed442b9e31b2c56b54f22aa01c7f937b99"
         },
         "780": {
-          "bytes": 39896,
-          "sha256": "e3d7f99ce5696a1d76961f022404c7bb4441e18cbef0f5de6c2024854527f792"
+          "bytes": 45214,
+          "sha256": "a3eedd23c7215202c48dadf24958cd0231eedaf5da367ab704aad7013b6e983d"
         },
         "1080": {
-          "bytes": 67190,
-          "sha256": "6b311906ad7a8a00557b193cc44a422719160ac5f475275d02e6e6b9dea5992b"
+          "bytes": 78624,
+          "sha256": "efa39e0e988470fc93ad4959065740b552eb5acc50db74a34749b1fd218d0769"
         }
       }
     },
     "harbor-phone-low": {
       "source": "docs/showcase/assets/worlds/fantasy_harbor.ashfox",
-      "preview": "camera = perspective; at = (-46, 14, 64); target = (14, 16.5, 34); camera { fov = 40; ev_compensation = 0; } stage = golden_hour; look = golden_hour; weather = clear;",
+      "preview": "camera = perspective; at = (-46m, 14m, 64m); target = (14m, 16.5m, 34m); camera { fov = 40; ev_compensation = 0; } stage = golden_hour; look = golden_hour; weather = clear;",
       "command": "ashfox render fantasy_harbor.ashfox --view landing_harbor_phone_low --output landing_harbor_phone_low.png",
       "size": [
         1080,
@@ -176,25 +176,25 @@
           34
         ]
       ],
-      "png": "17ddcf7e184df379cb5feafabe38ed6c88103d85f3c4f6814fb608b8d69814a7",
+      "png": "46d78fdf2ed5aa36c751a71e5dbf306778a4e4f563a9f10845b789d7986e2edb",
       "files": {
         "480": {
-          "bytes": 20062,
-          "sha256": "bf4c8dcb0aa62dcbf3f14549da2c07275ca88bbd83cd2b6a75d6f9aef9e35b00"
+          "bytes": 23178,
+          "sha256": "7e3595b8202e8d5d00a7b957156f7a5317441aaf0a02e7bcef3b18f65502bd58"
         },
         "780": {
-          "bytes": 40822,
-          "sha256": "c6f5641b72a49416cc3f68bf07a1fb7ebf82286798f23f574fa7794b35aad522"
+          "bytes": 49756,
+          "sha256": "cc86752d1a340096226523cca2565b8190f7ec8ba72922c14c555dfa4576af77"
         },
         "1080": {
-          "bytes": 70260,
-          "sha256": "9eec6b7c6bfc4ce90d0629544d7908d54d3b928f7799a5f53f46ac1155314b28"
+          "bytes": 87124,
+          "sha256": "6d46ae7e56e677cf7b75006019ba8205d0797e146719c648df14a7233ac00907"
         }
       }
     },
     "harbor-phone-dusk": {
       "source": "docs/showcase/assets/worlds/fantasy_harbor.ashfox",
-      "preview": "camera = perspective; at = (-46, 14, 64); target = (14, 16.5, 34); camera { fov = 40; ev_compensation = 3; } stage = night; look = moonlit_lantern; weather = clear;",
+      "preview": "camera = perspective; at = (-46m, 14m, 64m); target = (14m, 16.5m, 34m); camera { fov = 40; ev_compensation = 3; } stage = night; look = moonlit_lantern; weather = clear;",
       "command": "ashfox render fantasy_harbor.ashfox --view landing_harbor_phone_dusk --output landing_harbor_phone_dusk.png",
       "size": [
         1080,
@@ -212,19 +212,19 @@
           34
         ]
       ],
-      "png": "b7b4d5dde076415a962ee08e0e3d9ee6735ea4c3b1d2866cbf8acce92c4b2310",
+      "png": "a0129030c622bb9e11926c935c069dcac8988b549147466f6c47b00d7f5a1cd7",
       "files": {
         "480": {
-          "bytes": 8262,
-          "sha256": "23aaba714ec93ef99b254f6d336d33d573ac0383e2b9f71af16f31c5d5f76e7c"
+          "bytes": 11556,
+          "sha256": "4283d5485b7474df7f4386c8b982746c90d9fc6c9eca42aaccccb266717e045c"
         },
         "780": {
-          "bytes": 15326,
-          "sha256": "7c89a6f6c789435d5e16ed6c106f67af1d84ac415d9ab317bc0872f7af94f519"
+          "bytes": 23104,
+          "sha256": "04654486342b35dc83477ef147f9d9fbd0bcbe0d1ce02417a5a7e62432bdc68d"
         },
         "1080": {
-          "bytes": 23802,
-          "sha256": "3fe0e9087b4c837577bfedfadfdf95156efb0c5ac80bc4df3672ecfd0b4ff2cf"
+          "bytes": 37782,
+          "sha256": "a1531e39badb16dc740358391b615bf4a36879179d5b20f89610cc428baa39fa"
         }
       }
     },

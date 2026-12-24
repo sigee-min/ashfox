@@ -1,341 +1,112 @@
 import './groupedcamera';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { runInThisContext } from 'node:vm';
 import * as THREE from 'three';
-import { checkSnapshot, compileNodeBundle, prepareWorldSnapshot } from '@ashfox/asset-build';
-import { decodePngBytesRgba, readWorldManifest } from '@ashfox/engine-core';
-import type { AshfoxSettingsOverride } from '@ashfox/engine-core/exports/nonWorld';
-import { buildWorldGltfBundle } from '@ashfox/engine-core/exports/world';
+import { buildRegionalWorld, readSnapshot } from '@ashfox/asset-build';
 import { readRenderControls } from '@ashfox/render-core/observation/contract';
-import { buildWorldManifestJson } from '../../../../packages/engine-core/src/export/targets/gltf/world/worldChunk';
-import { WORLD_WIRE_FIXTURE } from '../../../../packages/engine-core/tests/project/worldwirefix';
-import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
-import type { createAshfoxRuntime } from '../../../../packages/library/sdk/three/adapters/v185';
-import { renderWorldTopMedia } from '../../src/observe/operations';
 import {
-  prepareObservation,
-  readObservationFileSnapshot,
-  sealObservation,
-} from '../../src/observe/prepare';
-import { buildPreviewView } from '../../src/observe/worldView';
-import { writeWorldPreview } from './support/cameraPanel';
-import { bundleWorldRender } from './support/worldcapture';
-import {
-  copyFixture,
-  inspectWorldNpcs,
-  readWorldOnlySnapshot,
-  replaceText,
-  shrinkBeaconTerrain,
-  trimToVehicle,
-} from './support/worldshot';
+  exportSpec,
+  pkgSpec,
+  withTempDir,
+  workspaceConfig,
+  writeFiles,
+} from '../../../../packages/asset-build/tests/integration/support/workspace';
+import { inspect } from '../../src/observe/inspect';
+import { prepareObservation, readObservationFileSnapshot } from '../../src/observe/prepare';
+import { resolveWorldViewCamera } from '../../src/observe/worldView';
 
-// 1. Browser bundle uses canonical SDK runtime with unified weather and life groups.
-const verifyBundledLifeUpdate = async (): Promise<void> => {
-  const source = await bundleWorldRender();
-  assert.equal(source.includes('createRainStreaks'), false, 'no CPU rain in browser bundle');
-  const observer = runInThisContext(`(() => { ${source}\nreturn WorldTextureTest; })()`) as {
-    readonly createAshfoxRuntime: typeof createAshfoxRuntime;
-  };
-  const runtime = observer.createAshfoxRuntime({
-    scene: new THREE.Scene(),
-    loader: { loadAsync: async () => ({ scene: new THREE.Group(), animations: [] }) as never },
-  });
-  try {
-    const world = await runtime.loadWorld('bundled_probe', {
-      manifest: {
-        ...WORLD_WIRE_FIXTURE,
-        id: 'bundled_probe',
-        size: 64,
-        chunkSize: 64,
-        chunksPerAxis: 1,
-        chunks: [{ cx: 0, cz: 0 }],
-      } as never,
-      streamSidecars: false,
-      enableAtmosphere: true,
-    });
-    world.updateStill(new THREE.PerspectiveCamera(), 1);
-    assert.ok(world.root.getObjectByName('ashfoxWorldLife')?.visible);
-    assert.equal(world.root.getObjectByName('ashfoxWorldWeather'), world.weather?.group);
-    assert.equal(world.root.getObjectByName('ashfoxWorldRain'), undefined);
-  } finally {
-    runtime.dispose();
-  }
-};
-
-// 2. Resolved camera / exposure transport & manifest parity.
-for (const viewKind of ['model', 'structure'] as const) {
-  assert.equal(
-    buildPreviewView({ name: 'asset', resolvedCamera: testCameraResolver().resolve(viewKind, 0) })
-      .resolvedCamera?.viewKind,
-    viewKind,
-  );
-}
-
-{
-  const source = `ashfox 1 world tidal_glass {
- terrain { size = 64u; chunk_size = 32u; chunk_quads = 4; seed = 11; edge = ocean; sea_level = 6; hydrology { rivers = 0; lakes = false; } }
- region island { landform = island; at = (0, 0); radius = 14; elevation = 10; climate = temperate; }
+const KIT = `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
+  export terrain land { base = 7m; relief = 2m; sea = 0m; top = ground.GrassTopSurface; } }`;
+const WORLD = `ashfox 1 world coves { import "./kit.ashfox" as k; seed = 7; block = 1m;
+  terrain ground { preset = k.land; size = (192m, 128m); }
+  preview lifted { camera = perspective; at = (40m, 30m, 50m); target = (0m, 8m, 0m); size = (96, 64); camera { ev_compensation = 0.25; } }
+  preview map { camera = top; size = (96, 64); }
 }`;
-  const authored = source.replace(
-    /}$/,
-    `\nlook {preset = sunlit_voxel;}\ncamera { preset = fixed_exposure; ev_compensation = 0; }\npreview moon { look = moonlit_lantern; }\npreview lifted { look = moonlit_lantern; camera { ev_compensation = 0.25; } }\n}`,
-  );
-  const snapshot = sealObservation({ source: authored, name: 'tidal_glass.ashfox' });
-  const plain = prepareWorldSnapshot(snapshot, undefined, { previewViews: ['moon', 'lifted'] });
-  const json = buildWorldManifestJson(plain.world, [], false, []);
-  const wire = readWorldManifest(JSON.parse(json));
-  assert.equal(wire.cameraSpawn?.camera.exposure.targetEv, 0);
-  assert.deepEqual(
-    wire.previews?.map((p) => p.camera.exposure.targetEv),
-    [0.6, 0.85],
-  );
-  const flagged = prepareWorldSnapshot(snapshot, undefined, {
-    previewViews: ['moon', 'lifted'],
-    controls: readRenderControls({ look: 'sunlit_voxel', cameraSet: ['ev=-0.5'] }),
-  });
-  assert.deepEqual(
-    flagged.declarations.previews.map((p) => p.resolvedCamera?.exposure.targetEv),
-    [-0.5, -0.5],
-  );
-  assert.equal(buildWorldManifestJson(flagged.world, [], false, []), json);
-
-  const defaultView = (text: string, controls?: ReturnType<typeof readRenderControls>) =>
-    prepareWorldSnapshot(sealObservation({ source: text, name: 'tidal_glass.ashfox' }), undefined, {
-      previewViews: ['default'],
-      controls,
-    }).declarations.previews.find((p) => p.name === 'default')!;
-  assert.equal(
-    JSON.stringify(
-      defaultView(
-        source,
-        readRenderControls({ cameraPreset: 'portrait_subject', quality: 'high' }),
-      ),
+const FILES = {
+  '.ashfoxworkspace': JSON.stringify(
+    workspaceConfig(
+      'coves',
+      [pkgSpec('worlds', 'assets/worlds', ['coves'], [{ subpath: './kit', path: 'kit.ashfox' }])],
+      { exports: [exportSpec('world', 'worlds', 'coves', 'glb')] },
     ),
-    JSON.stringify(
-      defaultView(
-        writeWorldPreview(
-          writeWorldPreview(source, 'default', 'preset', 'portrait_subject'),
-          'default',
-          'quality',
-          'high',
-        ),
-      ),
-    ),
-  );
-}
-
-// 3. Top-down CPU map honors exposure compensation while preserving alpha.
-{
-  const map = (ev: number) =>
-    `preview map { camera = top; size = (96, 64); background = transparent; camera { ev_compensation = ${ev}; } }`;
-  const source = `ashfox 1 world map_test {
- camera { fov = 35; focus = distance; }
- terrain { size = 64u; chunk_size = 32u; chunk_quads = 4; seed = 11; edge = ocean; sea_level = 6; hydrology { rivers = 0; lakes = false; } }
- region island { landform = island; at = (0, 0); radius = 14; elevation = 10; climate = temperate; }
- ${map(0)}
- ${map(-2).replace('preview map', 'preview dim')}
-}`;
-  const asset = prepareWorldSnapshot(
-    sealObservation({ source, name: 'map_test.ashfox' }),
-    undefined,
-    {
-      previewViews: ['map', 'dim'],
-    },
-  );
-  const capture = (name: string) =>
-    Buffer.from(
-      decodePngBytesRgba(
-        renderWorldTopMedia(
-          asset.world,
-          buildPreviewView(asset.declarations.previews.find((p) => p.name === name)),
-        ),
-      )!.rgba,
-    );
-  const normal = capture('map');
-  const dim = capture('dim');
-  assert.notDeepEqual(normal, dim);
-  assert.deepEqual(
-    normal.filter((_, i) => i % 4 === 3),
-    dim.filter((_, i) => i % 4 === 3),
-  );
-}
-
-// 4. Resolved std asset life model sidecars, effective overrides, cache, and controls.
-const observeNpcCompilerCalls = async <T>(run: () => Promise<T>) => {
-  const worldEntry = require(require.resolve('@ashfox/asset-build/entries/world')) as {
-    createWorldNpcCompiler: typeof import('../../../../packages/asset-build/src/node/worldImports').createWorldNpcCompiler;
-  };
-  const desc = Object.getOwnPropertyDescriptor(worldEntry, 'createWorldNpcCompiler')!;
-  const orig = worldEntry.createWorldNpcCompiler;
-  const calls: {
-    entryImports: readonly { readonly kind: string; readonly path: string }[];
-    settings: AshfoxSettingsOverride | undefined;
-  }[] = [];
-  Object.defineProperty(worldEntry, 'createWorldNpcCompiler', {
-    configurable: true,
-    enumerable: true,
-    value: (signal?: AbortSignal) => {
-      const compile = orig(signal);
-      return async (
-        world: Parameters<typeof compile>[0],
-        models: Parameters<typeof compile>[1],
-        sources: Parameters<typeof compile>[2],
-      ) => {
-        calls.push({ entryImports: world.source.entryImports, settings: sources.settings });
-        return compile(world, models, sources);
-      };
-    },
-  });
-  try {
-    return { result: await run(), calls };
-  } finally {
-    Object.defineProperty(worldEntry, 'createWorldNpcCompiler', desc);
-  }
+  ),
+  'assets/worlds/kit.ashfox': KIT,
+  'assets/worlds/coves.ashfox': WORLD,
 };
 
-const verifyStdAssetWorldNpcs = async (): Promise<void> => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-npc-')));
-  try {
-    const stdDir = path.join(dir, 'std');
-    const cacheDir = path.join(dir, 'cache');
-    const useStdBarrel = (root: string): void => {
-      trimToVehicle(root);
-      replaceText(
-        path.join(root, 'assets/worlds/beacon_cove.ashfox'),
-        'import "../models/dock_skiff.ashfox" as dock_skiff;',
-        'import "std/asset/furniture/barrel" as barrel;',
-      );
-      replaceText(
-        path.join(root, 'assets/module/port/colony.ashfox'),
-        'model = dock_skiff;',
-        'model = barrel;',
-      );
-    };
-    const stdCfg = copyFixture(stdDir, useStdBarrel);
-    const snap = readWorldOnlySnapshot(stdCfg);
-    const { result: cold, calls: coldCalls } = await observeNpcCompilerCalls(() =>
-      compileNodeBundle(snap, 'worldshot-npc', undefined, { cacheDir, offloadSingleTask: true }),
-    );
-    const coldInfo = inspectWorldNpcs(cold);
-    assert.ok(coldInfo.bindings.some((b) => b.id === 'barrel'));
-    assert.ok(!coldInfo.bindings.some((b) => b.id === 'dock_skiff'));
-    const barrelBytes = cold.artifacts.find((a) => a.path.endsWith('/npcs/barrel.glb'))!.bytes;
-    assert.equal(
-      new DataView(barrelBytes.buffer, barrelBytes.byteOffset, 4).getUint32(0, true),
-      0x46546c67,
-    );
-    assert.equal(coldCalls.length, 1);
-    assert.deepEqual(
-      coldCalls[0]!.entryImports.find((imp) => imp.path === 'std/asset/furniture/barrel'),
-      { kind: 'model', path: 'std/asset/furniture/barrel' },
-    );
-    assert.equal(coldCalls[0]!.settings, undefined);
-
-    const warm = await compileNodeBundle(snap, 'worldshot-npc', undefined, {
-      cacheDir,
-      offloadSingleTask: true,
-    });
-    assert.equal(warm.bundleHash, cold.bundleHash);
-    assert.equal(warm.receipt.requestKey, cold.receipt.requestKey);
-    assert.deepEqual(warm.receipt.files, cold.receipt.files);
-    assert.deepEqual(inspectWorldNpcs(warm), coldInfo);
-
-    const overrideDir = path.join(dir, 'override');
-    const overrideCfg = copyFixture(overrideDir, (root) => {
-      useStdBarrel(root);
-      const cfgPath = path.join(root, '.ashfoxworkspace');
-      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
-        settings?: AshfoxSettingsOverride;
-      };
-      cfg.settings = { blocks: { maxColors: 6 } };
-      fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
-    });
-    const { result: overridden, calls: overrideCalls } = await observeNpcCompilerCalls(() =>
-      compileNodeBundle(readWorldOnlySnapshot(overrideCfg), 'worldshot-npc', undefined, {
-        cacheDir,
-        offloadSingleTask: true,
-        settings: { blocks: { maxColors: 3 } },
-      }),
-    );
-    assert.deepEqual(inspectWorldNpcs(overridden).actual, coldInfo.actual);
-    assert.equal(overrideCalls.length, 1);
-    assert.deepEqual(overrideCalls[0]!.settings, { blocks: { maxColors: 3 } });
-    assert.notEqual(overridden.receipt.requestKey, cold.receipt.requestKey);
-    assert.notEqual(overridden.bundleHash, cold.bundleHash);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-};
-
-const verifyObservationFloraAtlas = async (): Promise<void> => {
-  const floraPng = (textures: readonly { readonly path: string; readonly bytes: Uint8Array }[]) =>
-    textures.find((t) => t.path === 'chunks/textures/flora_base.png')!.bytes;
-
-  // Custom flora world matches full build cells/slots/atlas bytes and strips raster methods for transfer.
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-flora-')));
-  try {
-    const cfgPath = copyFixture(dir, (root) => {
-      shrinkBeaconTerrain(root, true);
-      replaceText(
-        path.join(root, 'assets/worlds/beacon_cove.ashfox'),
-        '  preview approach {',
-        '  preview map { camera = top; size = (96, 64); }\n  preview approach {',
-      );
-    });
-    const beaconFile = path.join(dir, 'assets/worlds/beacon_cove.ashfox');
-    const fullCompiled = checkSnapshot(readWorldOnlySnapshot(cfgPath));
-    const fullWorld = fullCompiled.products.find((p) => p.kind === 'world')!.world;
-    const fullFloraPng = floraPng(buildWorldGltfBundle(fullWorld).textures);
-
-    const obsSnap = readObservationFileSnapshot(beaconFile);
-    const obs = await prepareObservation(obsSnap, { previewViews: ['approach'] });
-    const obsWorld = obs.worldView!.world;
-    const obsFloraPng = floraPng(obs.worldView!.bundles.get('approach')!.textures);
-    assert.deepEqual(obsWorld.flora.cells, fullWorld.flora.cells);
-    assert.ok(obsWorld.flora.cells.includes('kelp_fan'));
-    assert.equal(Buffer.compare(Buffer.from(obsFloraPng), Buffer.from(fullFloraPng)), 0);
-    assert.equal('floraSprites' in obsWorld, false);
-    const cloned = structuredClone(obs);
-    assert.equal('floraSprites' in cloned.worldView!.world, false);
-
-    // Top-only view on custom flora world keeps flora cells, skips bundles, and stays transferable.
-    const topObs = await prepareObservation(obsSnap, { previewViews: ['map'] });
-    assert.equal(topObs.worldView!.bundles.size, 0);
-    assert.deepEqual(topObs.worldView!.world.flora.cells, fullWorld.flora.cells);
-    assert.equal('floraSprites' in topObs.worldView!.world, false);
-    assert.equal('floraSprites' in structuredClone(topObs).worldView!.world, false);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-
-  // Standard-only world builds matching flora atlas and strips floraSprites.
-  const stdSource = `ashfox 1 world std_flora {
- terrain { size = 64u; chunk_size = 64u; chunk_quads = 4; seed = 11; edge = ocean; sea_level = 6; hydrology { rivers = 0; lakes = false; } }
- region island { landform = island; at = (0, 0); radius = 14; elevation = 10; climate = temperate; }
- preview approach { camera = perspective; at = (20, 14, 20); target = (0, 8, 0); size = (160, 120); }
-}`;
-  const stdSnap = sealObservation({ source: stdSource, name: 'std_flora.ashfox' });
-  const stdFull = prepareWorldSnapshot(stdSnap);
-  const stdObs = await prepareObservation(stdSnap, { previewViews: ['approach'] });
-  assert.deepEqual(stdObs.worldView!.world.flora.cells, stdFull.world.flora.cells);
-  assert.equal(
-    Buffer.compare(
-      Buffer.from(floraPng(stdObs.worldView!.bundles.get('approach')!.textures)),
-      Buffer.from(floraPng(buildWorldGltfBundle(stdFull.world).textures)),
-    ),
-    0,
+/** The corners of the world, on the screen of a capture camera. */
+const framed = (
+  { min, max }: { readonly min: readonly number[]; readonly max: readonly number[] },
+  { camPos, lookAt, resolvedCamera }: ReturnType<typeof resolveWorldViewCamera>,
+  aspect: number,
+): THREE.Vector3[] => {
+  // The far plane of the runtime: six times the longer side of the world.
+  const far = 6 * Math.max(max[0]! - min[0]!, max[2]! - min[2]!);
+  const camera = new THREE.PerspectiveCamera(resolvedCamera.fov, aspect, 0.25, far);
+  camera.position.set(...camPos);
+  camera.lookAt(...lookAt);
+  camera.updateMatrixWorld(true);
+  return [min[0]!, max[0]!].flatMap((x) =>
+    [min[2]!, max[2]!].map((z) => new THREE.Vector3(x, max[1]!, z).project(camera)),
   );
-  assert.equal('floraSprites' in stdObs.worldView!.world, false);
-  assert.equal('floraSprites' in structuredClone(stdObs).worldView!.world, false);
 };
 
-verifyBundledLifeUpdate()
-  .then(verifyStdAssetWorldNpcs)
-  .then(verifyObservationFloraAtlas)
-  .catch((error) => {
-    console.error(error);
-    process.exitCode = 1;
+const run = async (root: string): Promise<void> => {
+  writeFiles(root, FILES);
+  const file = path.join(root, 'assets/worlds/coves.ashfox');
+  const snapshot = readObservationFileSnapshot(file);
+  const views = ['default', 'lifted', 'map'] as const;
+  await assert.rejects(prepareObservation(snapshot, { previewViews: ['default', 'nope'] }), {
+    code: 'observe.view',
   });
+
+  // An observation publishes exactly what a build of the world writes.
+  const asset = structuredClone(await prepareObservation(snapshot, { previewViews: views }));
+  const { files, facts, selections } = asset.worldView!;
+  const built = await buildRegionalWorld(readSnapshot(file), 'worldshot', undefined, {
+    noCache: true,
+  });
+  const output = path.resolve(built.directory, '../..');
+  for (const [name, bytes] of files) {
+    assert.ok(fs.readFileSync(path.join(output, name)).equals(bytes), name);
+  }
+  assert.equal(facts.generation, built.generation);
+  const { stats } = (await inspect(asset)) as { stats: typeof facts };
+  assert.equal(stats.generation, built.generation);
+  const { min, max } = stats.extent;
+  assert.deepEqual([min[0], min[2], max[0], max[2]], [-128, -64, 128, 64]);
+  // Eight tiles inside the bounds and the bare ring around them.
+  assert.ok(stats.levels[0]!.tiles === 32 && stats.levels[0]!.triangles > 0);
+  assert.ok(stats.sectionBytes.mesh! > 0 && stats.arrays.terrain!.layers > 0);
+
+  // Named views carry the authored lens; a capture override changes them and not the world.
+  const exposure = (name: string, prepared = selections) =>
+    prepared.get(name)!.view.resolvedCamera!.exposure.targetEv;
+  assert.equal(exposure('lifted'), exposure('default') + 0.25);
+  const overridden = await prepareObservation(snapshot, {
+    previewViews: ['lifted'],
+    controls: readRenderControls({ cameraSet: ['ev=-0.5'] }),
+  });
+  assert.notEqual(exposure('lifted', overridden.worldView!.selections), exposure('lifted'));
+  assert.equal(overridden.worldView!.facts.generation, built.generation);
+
+  // The top view holds the whole area in a wide and a tall picture; the orbit stands above all.
+  for (const [width, height] of [
+    [96, 64],
+    [64, 96],
+  ] as const) {
+    const top = { ...selections.get('map')!.view, width, height };
+    const camera = resolveWorldViewCamera(facts.extent, top);
+    for (const { x, y, z } of framed(facts.extent, camera, width / height)) {
+      assert.ok(Math.abs(x) <= 1 && Math.abs(y) <= 1 && z < 1, `${x}, ${y}, ${z}`);
+    }
+  }
+  const orbit = resolveWorldViewCamera(facts.extent, selections.get('default')!.view);
+  assert.ok(orbit.camPos[1] > facts.extent.max[1]);
+};
+
+withTempDir('ashfox-worldshot-', run).catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -11,11 +11,7 @@ import {
 } from '../../../src/project/workspace';
 import { sha256ByteDigest } from '../../../src/provenance/digest';
 import { compileAssetWorkspaceEntry, openAssetProject } from '../../../src';
-import {
-  buildWorldGltfBundle,
-  compileDirectoryWorkspace,
-  readWorldManifest,
-} from '../../../src/exports/world';
+import { compileDirectoryWorkspace } from '../../../src/exports/world';
 import { collectEntryClosure } from '../../../src/project/directory/closure';
 import { readDirectoryWorkspace } from '../../../src/project/directory/read';
 import { buildStandaloneWorkspace } from '../../../src/project/directory/slice';
@@ -263,17 +259,6 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
   }
   assert.equal(conversions, 0);
   assert.equal(resolveSettings({ blocks: { maxColors: 4 } }).blocks.maxColors, 4);
-  assert.equal(DEFAULT_ASHFOX_SETTINGS.world.terrainTilePx, 512);
-  for (const bad of [8, 96, 1024, '128', {}]) {
-    assert.throws(
-      () => validateSettingsLayer({ world: { terrainTilePx: bad } }),
-      (error: unknown) =>
-        error instanceof SettingsInputError && error.pointer === '/world/terrainTilePx',
-    );
-  }
-  for (const px of [16, 32, 64, 128, 256, 512] as const) {
-    assert.equal(resolveSettings({ world: { terrainTilePx: px } }).world.terrainTilePx, px);
-  }
 
   const showcaseConfig = JSON.parse(
     fs.readFileSync(
@@ -479,7 +464,7 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
     blocks: { maxColors: 4, noiseStrength: DEFAULT_ASHFOX_SETTINGS.blocks.noiseStrength },
   });
   const sWater = compileStruct(undefined, { water: { flowSpeed: 2 } });
-  const sWorld = compileStruct(undefined, { world: { aoStrength: 0.2, terrainTilePx: 16 } });
+  const sWorld = compileStruct(undefined, { world: { floraDensity: 0.2 } });
   const sAudit = compileStruct(undefined, { audit: { maxConfettiRatio: 0 } });
   assert.deepEqual(sARepeat, sA);
   assert.deepEqual(sDefault, sA);
@@ -503,58 +488,57 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
   assert.notEqual(wsTo3.atlasPixels, wsFew.atlasPixels);
   assert.notEqual(wsTo6.atlasPixels, wsTo3.atlasPixels);
 
-  // World with visible water: water, blocks and world settings affect buildKey; audit does not.
-  const wetFile = {
-    path: 'assets/worlds/wet_probe.ashfox',
-    source: `ashfox 1
-world wet_probe {
-  terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 1; lakes = true; } }
-  region peak { landform = ridged_spire; at = (0, 0); radius = 24; elevation = 48; climate = tundra; blend = 6; }
-  region basin { landform = continent; at = (0, 0); radius = 44; elevation = 4; climate = temperate; blend = 0; }
-}`,
-  };
+  // World: water, blocks and world settings affect buildKey; audit does not.
+  const worldFiles = [
+    {
+      path: 'assets/worlds/land.ashfox',
+      source: `ashfox 1 module land { import "std/world/surface/terrain" as ground;
+export terrain flat { base = 4m; relief = 0m; sea = 0m; top = ground.GrassTopSurface; } }`,
+    },
+    {
+      path: 'assets/worlds/wet_probe.ashfox',
+      source: `ashfox 1 world wet_probe { import "./land.ashfox" as land; seed = 7; block = 1m;
+terrain ground { preset = land.flat; size = (64m, 64m); }
+preview gate { at = (20m, 20m, 20m); target = (0m, 8m, 0m); } }`,
+    },
+  ];
+  const worldConfig = JSON.parse(makeConfig('id_world', 'worlds', 'wet_probe'));
+  worldConfig.packages[0].manifest.modules.push({ subpath: './land', path: 'land.ashfox' });
   const compileWet = (override?: AshfoxSettingsOverride) => {
     const res = compileDirectoryWorkspace(
-      makeConfig('id_world', 'worlds', 'wet_probe'),
-      [wetFile],
+      JSON.stringify(worldConfig),
+      worldFiles,
       stdLibs,
       override,
     );
     assert.equal(res.ok, true);
     if (!res.ok) throw new Error('unreachable');
-    const p = res.products[0]!;
-    assert.equal(p.kind, 'world');
-    assert.ok(p.world.water.length > 0);
-    return { sourceHash: res.sourceHash, buildKey: res.buildKey, world: p.world };
+    assert.equal(res.products[0]!.kind, 'world');
+    return { sourceHash: res.sourceHash, buildKey: res.buildKey };
   };
   const wA = compileWet();
   const wDefault = compileWet({
     blocks: { maxColors: 6 },
-    water: { flowSpeed: DEFAULT_ASHFOX_SETTINGS.water.flowSpeed },
-    world: { aoStrength: DEFAULT_ASHFOX_SETTINGS.world.aoStrength },
+    world: { floraDensity: DEFAULT_ASHFOX_SETTINGS.world.floraDensity },
   });
   const wAudit = compileWet({ audit: { maxConfettiRatio: 0 } });
   const wClarity = compileWet({ water: { clarity: 0.2 } });
   const wFlow = compileWet({ water: { flowSpeed: 2 } });
   const wColors = compileWet({ blocks: { maxColors: 4 } });
-  const wAo = compileWet({ world: { aoStrength: 0.2 } });
+  const wFlora = compileWet({ world: { floraDensity: 0.2 } });
   assert.equal(wDefault.buildKey, wA.buildKey);
+  // A water field that is stated overrides the presets, so it counts even at its usual value.
+  assert.notEqual(compileWet({ water: { flowSpeed: 1 } }).buildKey, wA.buildKey);
   assert.equal(wAudit.buildKey, wA.buildKey);
   assert.equal(wClarity.sourceHash, wA.sourceHash);
   assert.equal(wFlow.sourceHash, wA.sourceHash);
   assert.equal(wColors.sourceHash, wA.sourceHash);
-  assert.equal(wAo.sourceHash, wA.sourceHash);
+  assert.equal(wFlora.sourceHash, wA.sourceHash);
   assert.equal(
-    new Set([wA.buildKey, wClarity.buildKey, wFlow.buildKey, wColors.buildKey, wAo.buildKey]).size,
+    new Set([wA.buildKey, wClarity.buildKey, wFlow.buildKey, wColors.buildKey, wFlora.buildKey])
+      .size,
     5,
   );
-  const manifestOf = (world: typeof wA.world, override?: AshfoxSettingsOverride) =>
-    readWorldManifest(JSON.parse(buildWorldGltfBundle(world, override).manifestJson));
-  const mBase = manifestOf(wA.world);
-  const mClarity = manifestOf(wClarity.world, { water: { clarity: 0.2 } });
-  const mFlow = manifestOf(wFlow.world, { water: { flowSpeed: 2 } });
-  assert.notEqual(mClarity.water![0]!.clarity, mBase.water![0]!.clarity);
-  assert.notEqual(mFlow.waterFlowSpeed, mBase.waterFlowSpeed);
 }
 
 // 6. PBR asset containment, missing map diagnostics, and byte-level cache invalidation.

@@ -260,6 +260,14 @@
           {
             "subpath": "./harbor/harbor_blossom_maple",
             "path": "harbor/harbor_blossom_maple.ashfox"
+          },
+          {
+            "subpath": "./market_stall_red",
+            "path": "market_stall_red.ashfox"
+          },
+          {
+            "subpath": "./market_stall_gold",
+            "path": "market_stall_gold.ashfox"
           }
         ],
         "dependencies": []

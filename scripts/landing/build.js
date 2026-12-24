@@ -7,11 +7,7 @@ const path = require('node:path');
 const { build } = require('esbuild');
 const { ASSET_CATALOG } = require('./catalog.js');
 const { SDK_TEXT_LOADERS } = require('../../scripts/shared/sdkLibrary');
-const {
-  applyRenderedThumbnails,
-  attachWorldStructures,
-  buildEntryRecord,
-} = require('./build/catalog');
+const { applyRenderedThumbnails, buildEntryRecord } = require('./build/catalog');
 const { compileAllAssets } = require('./build/compile');
 const { renderBuildTimeThumbs } = require('./build/thumbs');
 
@@ -61,7 +57,6 @@ const main = async () => {
   const tCompiled = performance.now();
 
   const catalog = ASSET_CATALOG.map((entry) => buildEntryRecord(entry, compiled, { outDir: out }));
-  attachWorldStructures(catalog, compiled);
   const tPackaged = performance.now();
   const thumbResult = await renderBuildTimeThumbs({ root, outDir: out, catalog });
   if (thumbResult.rendered > 0) applyRenderedThumbnails(catalog, out);

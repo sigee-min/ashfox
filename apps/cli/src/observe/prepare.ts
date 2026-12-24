@@ -7,15 +7,14 @@ import {
   readSnapshot,
   readStandalone,
   checkSnapshot,
-  compileWorldBundleParallel,
-  prepareWorldSnapshot,
+  regionalSourceOf,
   resolveBuildOptions,
+  worldGenerationFiles,
   type Snapshot,
 } from '@ashfox/asset-build';
 import {
   canonicalSourceNewlines,
   openCompiledModelProject,
-  selectVisibleWorldChunks,
   SourceFailureError,
   workspaceFailures,
   encodeCanonicalPng,
@@ -24,15 +23,25 @@ import {
   joinPackagePath,
   mergeSettingsOverrides,
   type SpriteProduct,
-  type WorldGltfBundle,
 } from '@ashfox/engine-core';
+import {
+  openRegionalWorld,
+  regionalFacts,
+  resolveRegionalViews,
+} from '@ashfox/engine-core/exports/regional';
+import type { RenderControls } from '@ashfox/render-core/observation/contract';
 import type { Prepared, PrepareOptions, SourceInput } from './contract';
 import { requireChromeExecutable } from './chrome';
 import { memoryKey } from './read';
 import { traceRender } from './trace';
 import { indexPreviews, resolveValidatedPreviewView } from './viewValidation';
 import { notifyRendererWarmup } from './warmup';
-import { buildPreviewView, resolveWorldViewCamera } from './worldView';
+import { buildPreviewView } from './worldView';
+
+interface ViewRequest {
+  readonly previewViews: readonly string[];
+  readonly controls?: RenderControls;
+}
 
 const isSafeMemoryPath = (value: string): boolean =>
   Boolean(value) &&
@@ -105,15 +114,18 @@ export const workspaceRelativePath = (snapshot: Snapshot, resolvedFile: string):
   return path.relative(realRoot, resolvedFile).split(path.sep).join('/');
 };
 
-const isSingleWorldSnapshot = (snapshot: Snapshot): boolean => {
+/** The only entry of a snapshot, when it is a world. */
+export const singleWorldEntry = (snapshot: Snapshot) => {
   const entries = snapshot.config.packages.flatMap((pkg) =>
-    pkg.manifest.entries.map((entry) => joinPackagePath(pkg.root, entry.path)),
+    pkg.manifest.entries.map((entry) => ({
+      packageName: pkg.name,
+      path: joinPackagePath(pkg.root, entry.path),
+    })),
   );
-  if (entries.length !== 1) return false;
-  const entryFile = snapshot.files.find((f) => f.path === entries[0]);
-  return (
-    entryFile !== undefined && inspectNativeSource(entryFile.source, entries[0]!).kind === 'world'
-  );
+  const [entry] = entries;
+  if (!entry || entries.length !== 1) return undefined;
+  const file = snapshot.files.find((f) => f.path === entry.path);
+  return file && inspectNativeSource(file.source, entry.path).kind === 'world' ? entry : undefined;
 };
 
 const selectWorkspaceEntry = (file: string, standalone?: Snapshot): Snapshot => {
@@ -134,7 +146,7 @@ export const readObservationFileSnapshot = (file: string): Snapshot => {
     if (!(error instanceof BuildFailure) || error.code !== 'source.import') throw error;
     return selectWorkspaceEntry(resolved);
   }
-  if (!isSingleWorldSnapshot(standalone)) return standalone;
+  if (!singleWorldEntry(standalone)) return standalone;
   try {
     return selectWorkspaceEntry(resolved, standalone);
   } catch (error) {
@@ -154,98 +166,81 @@ const spriteAudit = (sprite: SpriteProduct, snapshot: Snapshot, options?: Prepar
     settings: mergeSettingsOverrides(snapshot.config.settings, options?.settings),
   });
 
-const prepareWorldView = async (
-  snapshot: Snapshot,
-  {
-    previewViews,
-    controls,
-    warmupChannel,
-    settings,
-  }: Extract<PrepareOptions, { readonly previewViews: readonly string[] }>,
-  signal?: AbortSignal,
-): Promise<Prepared> => {
-  const { settings: effectiveSettings } = resolveBuildOptions(
-    snapshot,
-    settings ? { settings } : undefined,
-  );
-  let usesWebgl = false;
-  let prepared: ReturnType<typeof prepareWorldSnapshot>;
+/** The named views, resolved before the world is built so that a wrong one costs no build. */
+const resolveViews = (
+  source: ReturnType<typeof regionalSourceOf>,
+  { previewViews, controls }: ViewRequest,
+) => {
+  let usesChrome = false;
   try {
-    prepared = prepareWorldSnapshot(snapshot, effectiveSettings, {
+    const declarations = resolveRegionalViews(source, {
       previewViews,
       controls,
-      onPerspectiveView: () => {
-        usesWebgl = true;
+      onView: () => {
+        usesChrome = true;
       },
     });
+    const previews = indexPreviews(declarations);
+    const selections = new Map(
+      previewViews.map((name) => [
+        name,
+        resolveValidatedPreviewView('world', declarations, name, false, controls, previews),
+      ]),
+    );
+    return { declarations, selections, usesChrome };
   } catch (error) {
-    // An earlier WebGL view needs Chrome before a later unknown name is reached.
+    const failure = error instanceof SourceFailureError ? error.diagnostics[0] : undefined;
+    const code = failure?.code;
+    // An earlier view needs Chrome before a later unknown name is reached.
     // Probe only the executable so invalid batches never start the renderer.
-    if (usesWebgl && error instanceof BuildFailure && error.code === 'observe.view')
-      requireChromeExecutable();
+    const viewFailure = code === 'observe.view' || (error as BuildFailure).code === 'observe.view';
+    if (usesChrome && viewFailure) requireChromeExecutable();
+    if (code === 'observe.view' || code === 'observe.option')
+      throw new BuildFailure(code, failure!.message, 2);
     throw error;
   }
-  await traceRender('world compiled');
-  const previews = indexPreviews(prepared.declarations);
-  const selections = new Map<string, ReturnType<typeof resolveValidatedPreviewView>>();
-  for (const name of previewViews) {
-    selections.set(
-      name,
-      resolveValidatedPreviewView('world', prepared.declarations, name, false, controls, previews),
-    );
-  }
-  if (warmupChannel && usesWebgl) notifyRendererWarmup(warmupChannel);
-  const byChunks = new Map<string, WorldGltfBundle>();
-  const bundles = new Map<string, WorldGltfBundle>();
-  for (const [name, { view }] of selections) {
-    if (view.camera === 'top') continue;
-    const coords = selectVisibleWorldChunks(
-      prepared.world.heightfield,
-      resolveWorldViewCamera(prepared.world, view),
-    );
-    const key = JSON.stringify([...coords].sort(([ax, az], [bx, bz]) => az - bz || ax - bx));
-    let bundle = byChunks.get(key);
-    if (!bundle) {
-      bundle = await compileWorldBundleParallel(prepared.world, {
-        signal,
-        coordinates: coords,
-        ...(effectiveSettings ? { settings: effectiveSettings } : {}),
-      });
-      byChunks.set(key, bundle);
-      await traceRender(
-        `world chunks ${coords.length}/${prepared.world.heightfield.chunksPerAxis ** 2}`,
-      );
-    }
-    bundles.set(name, bundle);
-  }
-  // Bundles already own the atlas. Keep compiler-local sprite raster methods off the worker wire.
-  const { floraSprites: _sprites, ...world } = prepared.world;
+};
+
+const prepareWorld = async (
+  snapshot: Snapshot,
+  entry: NonNullable<ReturnType<typeof singleWorldEntry>>,
+  options: PrepareOptions | undefined,
+  signal?: AbortSignal,
+): Promise<Prepared> => {
+  const { settings } = resolveBuildOptions(
+    snapshot,
+    options?.settings ? { settings: options.settings } : undefined,
+  );
+  const source = regionalSourceOf(snapshot, entry.path, settings);
+  const request = options?.previewViews !== undefined ? options : { previewViews: [] };
+  const { declarations, selections, usesChrome } = resolveViews(source, request);
+  const world = openRegionalWorld(source);
+  if (options?.previewViews !== undefined && options.warmupChannel && usesChrome)
+    notifyRendererWarmup(options.warmupChannel);
+  const { files: artifacts, warnings } = await worldGenerationFiles(world, { signal });
+  await traceRender('world published');
+  const files = new Map(artifacts.map(({ path: name, bytes }) => [name, bytes]));
+  const facts = regionalFacts((name) => files.get(name)!);
   return {
     kind: 'world',
     revision: snapshot.hash,
-    declarations: prepared.declarations,
-    products: [{ kind: 'world', entry: prepared.entry }],
-    worldView: {
-      selections,
-      world,
-      bundles,
-      sourcePath: prepared.sourcePath,
-      workspace: snapshot.config,
-      ...(effectiveSettings ? { settings: effectiveSettings } : {}),
-    },
+    declarations,
+    products: [{ kind: 'world', entry: { packageName: entry.packageName, entryName: world.name } }],
+    worldView: { selections, files, facts },
     files: snapshot.files,
+    warnings,
   };
 };
 
-/** Async observation preparation that builds view-scoped world chunks in parallel across cores. */
+/** Async observation preparation: a world is published as a build of it would be. */
 export const prepareObservation = async (
   snapshot: Snapshot,
   options?: PrepareOptions,
   signal?: AbortSignal,
-): Promise<Prepared> =>
-  options?.previewViews !== undefined && isSingleWorldSnapshot(snapshot)
-    ? prepareWorldView(snapshot, options, signal)
-    : prepare(snapshot, options);
+): Promise<Prepared> => {
+  const world = singleWorldEntry(snapshot);
+  return world ? prepareWorld(snapshot, world, options, signal) : prepare(snapshot, options);
+};
 
 /** Compiles a single-entry observation snapshot; callers narrow the snapshot, never select here. */
 export const prepare = (snapshot: Snapshot, options?: PrepareOptions): Prepared => {

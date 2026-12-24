@@ -57,11 +57,11 @@
     },
     "fantasy_harbor": {
       "source": "docs/showcase/assets/worlds/fantasy_harbor.ashfox",
-      "sourceDigest": "a5724e463fcb670e06b00e4e1aab8e6ef4f538349a90f01430bf0a0b5e0a93eb",
-      "view": "camera = perspective; at = (92, 34, 96); target = (-2, 12, 6); camera { fov = 56; } stage = noon; weather = clear;",
+      "sourceDigest": "3caf95938e80f0ce20c3e5ecc5e886aacb9c1507fdbdf1637587474af3d446e2",
+      "view": "camera = perspective; at = (92m, 34m, 96m); target = (-2m, 12m, 6m); camera { fov = 56; } stage = noon; weather = clear;",
       "files": {
-        "/assets-previews/fantasy-harbor.webp": "833c893b69c72c7525fa9b4ce9bdcc0ac429720640b97f0f0f52d94a82fc67ed",
-        "/assets-previews/fantasy-harbor-thumb.webp": "93253213680cbaa811a52a98c8c066355a7719de24d3eed599fd248b5765cef4"
+        "/assets-previews/fantasy-harbor.webp": "3d879584275879cb44fab41a8308974bebf6972f80adaca9dcee045efb01313c",
+        "/assets-previews/fantasy-harbor-thumb.webp": "9bbd0fcd7796ae294fb848d7326944dc5f0c4485d4d33a9187649980ff3b092c"
       }
     },
     "firefly_spiral": {

@@ -1,8 +1,12 @@
 /** The pack of one tile, its index record and the other files of a generation. */
-import { REGIONAL_SECTION_ORDER } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
+import {
+  REGIONAL_SECTION_ORDER,
+  splitRegionalFile,
+} from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
 import type {
   RegionalDecoration,
   RegionalFileRef,
+  RegionalOutput,
   RegionalPlacement,
   RegionalRange,
   RegionalTileRecord,
@@ -17,11 +21,24 @@ interface RegionalFile {
   readonly bytes: Uint8Array;
 }
 
-export const fileRef = ({ path, bytes }: RegionalFile): RegionalFileRef => ({
+const fileRef = ({ path, bytes }: RegionalFile): RegionalFileRef => ({
   path,
   bytes: bytes.length,
   sha256: sha256ByteDigest(bytes),
 });
+
+/** A file of the generation, whole or in parts, and what the header says of it. */
+export function* output(
+  path: string,
+  bytes: Uint8Array,
+  partBytes?: number,
+): Generator<RegionalOutput, RegionalFileRef> {
+  const onDisk = splitRegionalFile(path, bytes, partBytes);
+  for (const file of onDisk) yield { kind: 'file', ...file };
+  const ref = fileRef({ path, bytes });
+  if (onDisk.length === 1) return ref;
+  return { ...ref, parts: onDisk.map((part) => sha256ByteDigest(part.bytes)) };
+}
 
 const encoder = new TextEncoder();
 

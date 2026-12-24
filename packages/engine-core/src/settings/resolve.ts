@@ -1,11 +1,9 @@
 import { deepFreeze } from '../immutable';
-import { SURFACE_TILE_SIZES } from '../../../../packages/library/sdk/spec/surface';
 import {
   DEFAULT_ASHFOX_SETTINGS,
   SettingsInputError,
   type AshfoxSettings,
   type AshfoxSettingsOverride,
-  type TerrainTilePx,
 } from './contract';
 
 type FieldValidator<T> = (val: unknown, sourceLabel: string, pointer: string) => T;
@@ -36,11 +34,6 @@ const numberField =
       ? (val as number)
       : fail(src, ptr, `${integer ? 'integer' : 'number'} in [${min}, ${max}]`, val);
   };
-
-const enumField =
-  <T extends string | number>(allowed: readonly T[], label: string): FieldValidator<T> =>
-  (val, src, ptr) =>
-    allowed.includes(val as T) ? (val as T) : fail(src, ptr, label, val);
 
 const descriptor = (
   path: string,
@@ -74,14 +67,7 @@ export const SETTINGS_DESCRIPTORS: readonly SettingsDescriptor[] = Object.freeze
     numberField(1.0, 5.0),
   ),
   descriptor('audit.maxTileNoiseRate', 'ASHFOX_AUDIT_MAX_TILE_NOISE_RATE', numberField(0, 1)),
-  descriptor('world.village.prop_density', 'ASHFOX_WORLD_VILLAGE_PROP_DENSITY', numberField(0, 2)),
   descriptor('world.floraDensity', 'ASHFOX_WORLD_FLORA_DENSITY', numberField(0, 2)),
-  descriptor('world.aoStrength', 'ASHFOX_WORLD_AO_STRENGTH', numberField(0, 1)),
-  descriptor(
-    'world.terrainTilePx',
-    'ASHFOX_WORLD_TERRAIN_TILE_PX',
-    enumField<TerrainTilePx>(SURFACE_TILE_SIZES, SURFACE_TILE_SIZES.join(' | ')),
-  ),
 ]);
 
 interface SchemaBranch {
@@ -197,9 +183,8 @@ export const resolveSettings = (
   const validated = layers.map((raw, i) =>
     raw === undefined ? undefined : validateSettingsLayer(raw, `settings[${i}]`),
   );
-  const settings = deepFreeze(
-    mergeSettingsOverrides(DEFAULT_ASHFOX_SETTINGS, ...validated),
-  ) as AshfoxSettings;
+  const merged = mergeSettingsOverrides(DEFAULT_ASHFOX_SETTINGS, ...validated);
+  const settings = deepFreeze({ ...merged, water: merged.water ?? {} }) as AshfoxSettings;
   resolvedSettings.add(settings);
   return settings;
 };
