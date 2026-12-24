@@ -105,7 +105,7 @@ impl Default for SkyParams {
             mie_halo: 0.36,
             alpenglow: 0.04,
             rain_haze: 0.0,
-            cloud_coverage: 0.32,
+            cloud_coverage: 0.12,
             cloud_density: 1.0,
             cloud_contrast: 1.0,
             cloud_altitude: 220.0,

@@ -3,6 +3,7 @@
 
 use crate::AERIAL_CLEAR_AIR_M;
 use crate::atmosphere::SKY_TABLE_TEXELS;
+use crate::clouds::{CloudField, bake_cloud_field};
 use bevy::app::App;
 use bevy::asset::{Assets, Handle};
 use bevy::core_pipeline::FullscreenShader;
@@ -42,13 +43,18 @@ use bevy::render::view::{
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::{Shader, ShaderDefVal};
 
-/// Combined canonical WGSL source (`agx.wgsl` + `atmosphere.wgsl` + 40 m aerial fog wrapper).
+/// Combined canonical WGSL source (`agx.wgsl`, `atmosphere.wgsl`, `cloud_field.wgsl`, the 40 m
+/// aerial fog wrapper and Bevy's side of the cloud field, `clouds.wgsl`).
 pub const ASHFOX_AERIAL_AGX_WGSL: &str = concat!(
     include_str!("agx.wgsl"),
     "\n",
     include_str!("atmosphere.wgsl"),
     "\n",
-    include_str!("aerial_agx.wgsl")
+    include_str!("cloud_field.wgsl"),
+    "\n",
+    include_str!("aerial_agx.wgsl"),
+    "\n",
+    include_str!("clouds.wgsl")
 );
 
 /// Per-camera uniform parameters for [`AshfoxAerialAgxPass`].
@@ -214,7 +220,8 @@ pub(crate) fn finish_post_plugin(app: &mut App) {
         )
         .add_systems(
             Core3d,
-            aerial_agx_pass
+            (bake_cloud_field, aerial_agx_pass)
+                .chain()
                 .in_set(Core3dSystems::PostProcess)
                 .after(bloom_pass)
                 .before(tonemapping),
@@ -222,23 +229,23 @@ pub(crate) fn finish_post_plugin(app: &mut App) {
 }
 
 fn make_layout(label: &'static str, multisampled: bool) -> BindGroupLayoutDescriptor {
-    BindGroupLayoutDescriptor::new(
-        label,
-        &BindGroupLayoutEntries::sequential(
-            ShaderStages::FRAGMENT,
-            (
-                texture_2d(TextureSampleType::Float { filterable: true }),
-                sampler(SamplerBindingType::Filtering),
-                uniform_buffer::<AshfoxAerialAgxSettings>(true),
-                if multisampled {
-                    texture_depth_2d_multisampled()
-                } else {
-                    texture_depth_2d()
-                },
-                uniform_buffer::<ViewUniform>(true),
-            ),
+    let pass = BindGroupLayoutEntries::sequential(
+        ShaderStages::FRAGMENT,
+        (
+            texture_2d(TextureSampleType::Float { filterable: true }),
+            sampler(SamplerBindingType::Filtering),
+            uniform_buffer::<AshfoxAerialAgxSettings>(true),
+            if multisampled {
+                texture_depth_2d_multisampled()
+            } else {
+                texture_depth_2d()
+            },
+            uniform_buffer::<ViewUniform>(true),
         ),
-    )
+    );
+    let mut entries = pass.to_vec();
+    entries.extend(CloudField::layout_entries());
+    BindGroupLayoutDescriptor::new(label, &entries)
 }
 
 fn init_aerial_agx_pipeline(
@@ -246,6 +253,7 @@ fn init_aerial_agx_pipeline(
     render_device: Res<RenderDevice>,
     fullscreen_shader: Res<FullscreenShader>,
     aerial_shader: Res<AerialAgxShader>,
+    pipeline_cache: Res<PipelineCache>,
 ) {
     let layout_single = make_layout("ashfox_aerial_agx_layout", false);
     let layout_msaa = make_layout("ashfox_aerial_agx_layout_msaa", true);
@@ -281,6 +289,11 @@ fn init_aerial_agx_pipeline(
         }),
         ..Default::default()
     };
+    commands.insert_resource(CloudField::new(
+        &aerial_shader.0,
+        &render_device,
+        &pipeline_cache,
+    ));
     commands.insert_resource(AerialAgxPipeline {
         layout_single: layout_single.clone(),
         layout_msaa: layout_msaa.clone(),
@@ -352,12 +365,15 @@ fn prepare_aerial_agx_bind_groups(
     mut commands: Commands,
     pipeline_cache: Res<PipelineCache>,
     aerial_pipeline: Option<Res<AerialAgxPipeline>>,
-    settings_uniforms: Res<ComponentUniforms<AshfoxAerialAgxSettings>>,
-    view_uniforms: Res<ViewUniforms>,
+    (settings_uniforms, view_uniforms): (
+        Res<ComponentUniforms<AshfoxAerialAgxSettings>>,
+        Res<ViewUniforms>,
+    ),
     render_device: Res<RenderDevice>,
+    field: Option<Res<CloudField>>,
     mut views: AerialAgxBindGroupQuery,
 ) {
-    let Some(aerial_pipeline) = aerial_pipeline else {
+    let (Some(aerial_pipeline), Some(field)) = (aerial_pipeline, field) else {
         return;
     };
     let Some(settings_binding) = settings_uniforms.uniforms().binding() else {
@@ -381,19 +397,18 @@ fn prepare_aerial_agx_bind_groups(
         };
         let layout = pipeline_cache.get_bind_group_layout(layout_desc);
         let builder = PostProcessBindGroupCacheBuilder::new(|texture: &TextureView| {
+            let pass = BindGroupEntries::sequential((
+                texture,
+                &aerial_pipeline.sampler,
+                settings_binding.clone(),
+                depth_view,
+                view_binding.clone(),
+            ));
+            let mut entries = pass.to_vec();
+            entries.extend(field.entries());
             (
                 texture.id(),
-                render_device.create_bind_group(
-                    "ashfox_aerial_agx_bind_group",
-                    &layout,
-                    &BindGroupEntries::sequential((
-                        texture,
-                        &aerial_pipeline.sampler,
-                        settings_binding.clone(),
-                        depth_view,
-                        view_binding.clone(),
-                    )),
-                ),
+                render_device.create_bind_group("ashfox_aerial_agx_bind_group", &layout, &entries),
             )
         });
         if let Some(bg) = &mut maybe_bg {

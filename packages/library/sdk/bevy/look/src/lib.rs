@@ -20,6 +20,8 @@
 pub mod art_direction;
 pub mod atmosphere;
 #[cfg(feature = "render")]
+mod clouds;
+#[cfg(feature = "render")]
 pub mod glass_material;
 #[cfg(feature = "render")]
 pub mod layers;
@@ -1244,7 +1246,7 @@ impl Default for LookInputs<'static> {
             valley_mist_altitude: 0.0,
             valley_mist_density: 0.0,
             rain: 0.0,
-            cloud_coverage: 0.32,
+            cloud_coverage: 0.12,
             cloud_altitude: 220.0,
             cloud_density: 1.0,
             cloud_contrast: 1.0,
