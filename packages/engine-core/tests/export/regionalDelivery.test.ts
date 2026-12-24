@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { unzipSync } from 'fflate';
 import { currentOf, publishRegional } from '../../../asset-build/src/bundle/regional/publish';
 import { checkWorldFiles, verifyGeneration } from '../../../asset-build/src/bundle/regional/verify';
+import { createWorldGate } from '../../../asset-build/src/bundle/regional/gate';
 import { buildRegionalWorld } from '../../../asset-build/src/node/regionalBuild';
 import { readSnapshot } from '../../../asset-build/src/node/snapshot';
 import { archivePack } from '../../../asset-build/src/packs/archive';
@@ -35,6 +36,8 @@ import * as regional from '../../src/compiler/world/regional';
 import { exteriorSampler, normalizeTerrain } from '../../src/compiler/world/regions';
 import { sampleBaseTicks } from '../../src/compiler/world/regions/catchment';
 import { encodeGlbContainer, parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
+import { checkRegionalGround } from '../../src/export/targets/gltf/world/regional/check';
+import { exteriorOf } from '../../src/export/targets/gltf/world/regional/exterior';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { propagateBlockLight } from '../../src/lighting/voxelLight';
 import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
@@ -901,6 +904,51 @@ const limits = async (published: string, root: string): Promise<void> => {
 };
 
 /** Every name a world and its pack give, changed; strings keep their paths. */
+/**
+ * A ring tile beyond the border at level 9, the first where half a tile is more half blocks than
+ * int16 holds: it passes the gate, and every column is drawn on ground the ring read for it.
+ */
+const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext): void => {
+  const terrain = normalizeTerrain(plan.terrain);
+  const [side, cell, bm] = [terrain.tileBlocks, 2 ** 9, terrain.blockMeters];
+  const ring = exteriorOf(plan, context, 2 * side * cell);
+  const { glb } = delivery.runRegionalJob(ring.jobOf(9, 1, 1), context);
+  const header = { archetypes: [] } as unknown as spec.RegionalHeader;
+  const tile = { pack: { path: 'wide' }, sections: { mesh: { offset: 0, length: glb.length } } };
+  createWorldGate(header, () => glb)(tile as unknown as spec.RegionalTileRecord, glb, false);
+  const closed = checkRegionalGround({ mesh: glb, side, cell });
+  assert.ok('floor' in closed, JSON.stringify(closed));
+  const { doc, bin } = parseGlb(glb);
+  const { positions, indices } = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
+  const tops = new Map<string, number>();
+  for (let at = 0; at < indices.length; at += 6) {
+    const face = [0, 1, 2].map((axis) =>
+      [...indices.subarray(at, at + 6)].map((corner) => positions[corner * 3 + axis]!),
+    );
+    const [low, high] = [face.map((v) => Math.min(...v)), face.map((v) => Math.max(...v))];
+    if (low[1] !== high[1]) continue;
+    for (let x = low[0]! / bm; x < high[0]! / bm; x += cell) {
+      for (let z = low[2]! / bm; z < high[2]! / bm; z += cell) {
+        tops.set(`${x},${z}`, Math.max(tops.get(`${x},${z}`) ?? -Infinity, (low[1]! * 2) / bm));
+      }
+    }
+  }
+  assert.equal(tops.size, side * side, 'a column without its ground');
+  const sea = terrain.seaLevelTicks;
+  for (const [key, y] of tops) {
+    const [u, v] = key.split(',').map(Number) as [number, number];
+    // Four reads to a column, half a column apart, each in the middle of its step.
+    const reads = [1, 3].flatMap((i) =>
+      [1, 3].map((j) => {
+        const [x, z] = [u + (i * cell) / 4, v + (j * cell) / 4];
+        return sampleBaseTicks(x, z, plan.seed, terrain, [], cell);
+      }),
+    );
+    const read = reads.some((b) => [b, Math.min(b, sea - 1), Math.max(b, sea)].includes(y));
+    assert.ok(read, `other ground at ${key}: ${y} of ${reads}`);
+  }
+};
+
 const renamed = (text: string): string => {
   const names =
     /"[^"]*"|\b(w|k|ground|core|main|homes|lamps|gate|coast|bay|gravel|a|ink|grit|hall|post)\b/g;
@@ -1070,8 +1118,11 @@ const run = async (): Promise<void> => {
     };
     const few = { ...DEFAULT_ASHFOX_SETTINGS.blocks, maxColors: 3 };
     assert.notEqual((await groundOf(few)).base.sha256, (await groundOf()).base.sha256);
-    const fourWorkers = delivery.writeRegional({ ...world, poolOf: poolOf(Infinity) });
+    let context: delivery.RegionalContext | undefined;
+    const counted = (given: delivery.RegionalContext) => poolOf(Infinity)((context = given));
+    const fourWorkers = delivery.writeRegional({ ...world, poolOf: counted });
     const again = await publishRegional(root, fourWorkers);
+    wideTile(plan, context!);
     assert.equal(again.generation, first.generation, 'four workers wrote other bytes');
     assert.equal(again.written, 0, 'an unchanged file was written again');
     // Another order of the bodies gives other indices and the same water.
