@@ -8,6 +8,14 @@ import { DOMAIN_IDS, galleryDomain, is3dDomain } from '../../../../scripts/landi
 import workspaces from '../../../../scripts/landing/workspaces.js';
 const require = createRequire(import.meta.url);
 const { WORLD_PART_MAX_BYTES } = require('../../../../packages/library/sdk/spec/worldDelivery.ts');
+const {
+  joinRegionalFile,
+  readRegionalIndex,
+  REGIONAL_INDEX_FILE,
+  regionalGenerationFiles,
+  regionalHeaderFiles,
+  regionalPartPaths,
+} = require('../../../../packages/library/sdk/spec/regionalIndex.ts');
 const { captions } = landingCatalog;
 const { listShowcaseWorkspaces } = workspaces;
 const PACKAGE_DOMAINS = {
@@ -49,10 +57,48 @@ const checkWorld = async (entry, outputRoot, failures) => {
   if (await exists(`${worldDir}.zip`)) {
     failures.push(`Forbidden monolithic world ZIP present: ${worldDirRel}.zip`);
   }
+  const sizes = new Map();
   for (const file of await walk(worldDir)) {
     const info = await stat(file);
+    sizes.set(path.relative(worldDir, file).split(path.sep).join('/'), info.size);
     if (info.size > WORLD_PART_MAX_BYTES) {
       failures.push(`Unsplit world file exceeds 16 MiB part cap (${info.size} B): ${file}`);
+    }
+  }
+  if (sizes.has('current.json')) await checkGeneration(entry, worldDir, sizes, failures);
+};
+
+/** The directory holds the files of the generation it names, each as long as its record says. */
+const checkGeneration = async (entry, worldDir, sizes, failures) => {
+  const pointer = JSON.parse(await readFile(path.join(worldDir, 'current.json'), 'utf8'));
+  const under = `generations/${pointer.generation}/`;
+  const indexFile = { path: REGIONAL_INDEX_FILE, parts: pointer.indexParts };
+  const paths = regionalPartPaths(indexFile);
+  if (paths.some((file) => !sizes.has(under + file))) {
+    failures.push(`Missing world index: ${entry.id}`);
+    return;
+  }
+  const pieces = await Promise.all(
+    paths.map((file) => readFile(path.join(worldDir, under + file))),
+  );
+  const joined = Buffer.from(joinRegionalFile(indexFile, (_, part) => pieces[part]));
+  const index = readRegionalIndex(joined.toString('utf8'));
+  const named = regionalGenerationFiles(index, pointer.indexParts).map((file) => under + file);
+  const expected = new Set(['current.json', ...named]);
+  for (const file of expected) {
+    if (!sizes.has(file)) failures.push(`Missing world file of ${entry.id}: ${file}`);
+  }
+  for (const file of sizes.keys()) {
+    if (!expected.has(file)) failures.push(`Unlisted world file of ${entry.id}: ${file}`);
+  }
+  const packs = Array.from(index.tiles.values(), ({ pack }) => pack);
+  for (const ref of [...regionalHeaderFiles(index.header), ...packs]) {
+    const bytes = regionalPartPaths(ref).reduce((sum, file) => sum + sizes.get(under + file), 0);
+    // A missing file is told above and adds no size here.
+    if (!Number.isNaN(bytes) && bytes !== ref.bytes) {
+      failures.push(
+        `World file size mismatch of ${entry.id}: ${ref.path} ${bytes} !== ${ref.bytes}`,
+      );
     }
   }
 };

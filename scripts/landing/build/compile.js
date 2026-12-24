@@ -11,8 +11,10 @@ const {
 const { inspectGlbMeta } = require('./inspect');
 const { galleryDomain } = require('../domains');
 const {
-  REGIONAL_INDEX_FILE,
+  joinRegionalFile,
   readRegionalIndex,
+  REGIONAL_INDEX_FILE,
+  regionalHeaderFiles,
 } = require('../../../packages/library/sdk/spec/regionalIndex.ts');
 const POINTER = 'current.json';
 const catalogFileStem = (id) => id.replaceAll('_', '-');
@@ -24,8 +26,11 @@ const catalogFileStem = (id) => id.replaceAll('_', '-');
 const collectWorldPackage = ({ directory, files }, outputRelDir) => {
   const read = (file) => fs.readFileSync(path.join(directory, file));
   const pointer = read(POINTER);
-  const under = `generations/${JSON.parse(pointer.toString('utf8')).generation}/`;
-  const index = readRegionalIndex(read(under + REGIONAL_INDEX_FILE).toString('utf8'));
+  const { generation, indexParts } = JSON.parse(pointer.toString('utf8'));
+  const under = `generations/${generation}/`;
+  const joined = (ref) => Buffer.from(joinRegionalFile(ref, (name) => read(under + name)));
+  const listed = joined({ path: REGIONAL_INDEX_FILE, parts: indexParts });
+  const index = readRegionalIndex(listed.toString('utf8'));
   const { bounds, tileBlocks, blockMeters } = index.header;
   let byteLength = pointer.byteLength;
   let triangles = 0;
@@ -40,9 +45,12 @@ const collectWorldPackage = ({ directory, files }, outputRelDir) => {
     .map((file) => {
       const bytes = read(file);
       byteLength += bytes.byteLength;
-      if (file.endsWith('.glb')) count(bytes);
       return { outPath: path.posix.join(outputRelDir, file), bytes };
     });
+  // A model may lie in parts, so it is counted from the whole the header names.
+  for (const ref of regionalHeaderFiles(index.header)) {
+    if (ref.path.endsWith('.glb')) count(joined(ref));
+  }
   // The ground of the finest tiles is drawn from sections of their packs.
   for (const { level, pack, sections } of index.tiles.values()) {
     if (level !== 0) continue;

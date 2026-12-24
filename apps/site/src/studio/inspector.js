@@ -1,6 +1,7 @@
+import { catalogFilePath } from './artifactPaths.js';
 import { createCameraPanel } from './camera.js';
 import { formatByteSize } from '../../../../scripts/landing/build/specs.js';
-import { downloadWorldZip } from '../../../../packages/library/sdk/three/core/worldDelivery.ts';
+import { downloadRegionalZip } from '../../../../packages/library/sdk/three/core/regionalZip.ts';
 import { galleryDomain } from '../../../../scripts/landing/domains.js';
 import { genreLabel } from './app/header.js';
 import { entryFacts, entryName } from './facts.js';
@@ -119,7 +120,9 @@ const createDownload = (link, copy) => {
     link.setAttribute('aria-busy', 'true');
     let failed = false;
     try {
-      await downloadWorldZip(entry.deliveryHref, {
+      // The entries lie where the snippets look for them: under the path of the live preview.
+      await downloadRegionalZip(entry.outputHref, {
+        prefix: catalogFilePath(entry).replace(/\/current\.json$/u, ''),
         filename: `${entry.id.replaceAll('_', '-')}.zip`,
         signal: controller.signal,
         onProgress: (ratio) => {
