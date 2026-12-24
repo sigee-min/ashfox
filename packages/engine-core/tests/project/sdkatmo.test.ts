@@ -510,7 +510,7 @@ const run = async (): Promise<void> => {
   assert.deepEqual([cOpt![0], cOpt![1], cOpt![2]], [0, 1, 1], 'zero od, zero density, night');
   assert.ok(cOpt![3]! >= 0 && cOpt![3]! < 1 && cDrift![3]! <= cDrift![2]!, 'bounded & contrast');
   assert.ok(Math.abs(cDrift![0]!) < 1e-4 && Math.abs(cDrift![1]!) < 1e-4, 'aligned wind offset');
-  // The march reads density down to a transmittance of 1e-5, so what lies behind still counts.
+  // Toward the sun the march reads on until what is left of the disc is within the stop error.
   assert.ok(deepOpt!.every(Number.isFinite) && 1 - deepOpt![3]! <= 2e-5, 'opaque cloud alpha');
   assert.ok(phaseSync![0]! > phaseSync![2]! && phaseSync![2]! > phaseSync![1]!, 'dual-HG lobes');
   assert.ok(Math.abs(phaseSync![3]!) < 1e-5, 'transmittance shares optical depth sigma');

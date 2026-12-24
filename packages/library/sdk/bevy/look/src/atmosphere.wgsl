@@ -584,8 +584,11 @@ fn ashfoxEvalCloudLit(baseSampleP: vec3<f32>, stepSampleP: vec3<f32>, relR2: f32
   return ambRad + sunRad * (ms * powder);
 }
 
+// The largest error the early end of the march may add, in linear scene radiance.
+const ASHFOX_CLOUD_STOP_ERROR: f32 = 0.004;
+
 // Shared volumetric cloud march using precomputed slab solar transmittance (zero per-sample sun OD).
-fn ashfoxEvalCloudTransportSlab(viewSteps: i32, lightSteps: i32, camPos: vec3<f32>, dir: vec3<f32>, sunDir: vec3<f32>, sunColor: vec3<f32>, skyDiffuse: vec3<f32>, skyScatter: vec3<f32>, coverage: f32, density: f32, contrast: f32, altitude: f32, time: f32, windDir: vec2<f32>, windSpeed: f32, aerialDensity: f32, aerialFalloff: f32, aerialRefY: f32, sunOdLo: vec3<f32>, sunOdMid: vec3<f32>, sunOdHi: vec3<f32>, sunVisParams: vec3<f32>) -> vec4<f32> {
+fn ashfoxEvalCloudTransportSlab(viewSteps: i32, lightSteps: i32, camPos: vec3<f32>, dir: vec3<f32>, sunDir: vec3<f32>, sunColor: vec3<f32>, skyDiffuse: vec3<f32>, skyScatter: vec3<f32>, coverage: f32, density: f32, contrast: f32, altitude: f32, time: f32, windDir: vec2<f32>, windSpeed: f32, aerialDensity: f32, aerialFalloff: f32, aerialRefY: f32, sunOdLo: vec3<f32>, sunOdMid: vec3<f32>, sunOdHi: vec3<f32>, sunVisParams: vec3<f32>, sunDisc: vec3<f32>) -> vec4<f32> {
   var optDensity: f32 = max(density, 0.0);
   if (dir.y <= 0.008 || coverage <= 0.001 || optDensity <= 0.001 || viewSteps <= 0) {
     return vec4<f32>(0.0);
@@ -664,7 +667,10 @@ fn ashfoxEvalCloudTransportSlab(viewSteps: i32, lightSteps: i32, camPos: vec3<f3
   // Single density and light call sites keep shader IR compact for software LLVM JIT without altering output.
   var trans: f32 = 1.0;
   // The transmittance at which light is no longer gathered; past it only the density is read, and
-  // what was gathered stands for the whole of the opacity. Stopping there would hide the sun.
+  // what was gathered stands for the whole of the opacity. The march ends once what is left of the
+  // radiance behind the ray is within the stop error, so only a ray at the sun reads far past it.
+  var behind: vec3<f32> = skyScatter + sunDisc;
+  var stopTrans: f32 = ASHFOX_CLOUD_STOP_ERROR / max(1.0, max(behind.r, max(behind.g, behind.b)));
   var cut: f32 = 1.0;
   var scatter: vec3<f32> = vec3<f32>(0.0);
   var prevD: f32 = 0.0;
@@ -676,7 +682,7 @@ fn ashfoxEvalCloudTransportSlab(viewSteps: i32, lightSteps: i32, camPos: vec3<f3
   var pendingT: f32 = 0.0;
   var pendingD: f32 = 0.0;
   for (var iter: i32 = 0; iter < 132; iter += 1) {
-    if (trans < 0.00001 || (phase == 0 && i >= steps)) { break; }
+    if (trans < stopTrans || (phase == 0 && i >= steps)) { break; }
     var t: f32 = select(select(span.x + (f32(i) + 0.5) * stepLen, 0.5 * (prevT + pendingT), phase == 1), pendingT, phase == 2);
     if (phase == 0) {
       i += 1;
@@ -731,7 +737,7 @@ fn ashfoxEvalCloudTransportSlab(viewSteps: i32, lightSteps: i32, camPos: vec3<f3
         scatter += trans * mix(skyScatter, segCol, tAtmo) * (1.0 - stepTrans);
       }
       trans *= stepTrans;
-      if (cut == 1.0 && trans < 0.004) {
+      if (cut == 1.0 && trans < ASHFOX_CLOUD_STOP_ERROR) {
         cut = trans;
       }
     }
@@ -740,7 +746,7 @@ fn ashfoxEvalCloudTransportSlab(viewSteps: i32, lightSteps: i32, camPos: vec3<f3
     prevT = t;
     hasPrev = true;
   }
-  if (trans >= 0.00001 && prevD > 0.002) {
+  if (trans >= stopTrans && prevD > 0.002) {
     var tailLen: f32 = max(span.y - prevT, 0.0);
     var tailTau: f32 = 0.5 * prevD * tailLen * sigmaEff;
     var tailTrans: f32 = exp(-tailTau);
@@ -808,7 +814,8 @@ fn ashfoxEvalCloudTransport(viewSteps: i32, lightSteps: i32, camPos: vec3<f32>, 
     odLo,
     odMid,
     odHi,
-    vec3<f32>(visLo, visHi, sunEl)
+    vec3<f32>(visLo, visHi, sunEl),
+    ashfoxEvalSunDisc(dir, sunDir, sunColor, ashfoxSunDiscTerms(sunDir, mieHalo, sunSamples))
   );
 }
 
