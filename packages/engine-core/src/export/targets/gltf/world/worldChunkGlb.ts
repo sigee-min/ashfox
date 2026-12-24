@@ -1,6 +1,6 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { MAX_SURFACE_TILE_PX } from '../../../../../../../packages/library/sdk/spec/surface';
-import type { AshfoxSettingsOverride } from '../../../../settings';
+import type { AshfoxSettingsOverride, TerrainTilePx } from '../../../../settings';
 import type { CompiledGltf, GltfMaterial, GltfMesh, GltfNode } from '../contract';
 import { buildLodDocumentMetadata, DEFAULT_LOD_HYSTERESIS } from '../lod/lodEmit';
 import { GltfBinaryWriter, relativeBoundsTransform } from '../mesh/binary';
@@ -219,7 +219,7 @@ const buildLodMeshes = (
       surface: slots.surface,
       solid: extra.scatterMatIdx,
       emissive: extra.emissiveMatIdx,
-      tilePx: MAX_SURFACE_TILE_PX,
+      tilePx: MAX_SURFACE_TILE_PX as TerrainTilePx,
     },
     usesTextureTransform: true,
   };

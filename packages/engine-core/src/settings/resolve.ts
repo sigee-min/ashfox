@@ -35,11 +35,6 @@ const numberField =
       : fail(src, ptr, `${integer ? 'integer' : 'number'} in [${min}, ${max}]`, val);
   };
 
-const enumField =
-  <T extends string | number>(allowed: readonly T[], label: string): FieldValidator<T> =>
-  (val, src, ptr) =>
-    allowed.includes(val as T) ? (val as T) : fail(src, ptr, label, val);
-
 const descriptor = (
   path: string,
   envVar: string,

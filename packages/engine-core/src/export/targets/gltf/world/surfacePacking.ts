@@ -1,6 +1,5 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { MAX_SURFACE_TILE_PX } from '../../../../../../../packages/library/sdk/spec/surface';
-import type { AshfoxSettingsOverride } from '../../../../settings';
 import type { CompiledGltf } from '../contract';
 import type { GltfMaterial } from '../contract';
 
@@ -129,7 +128,6 @@ const bindSurfaceMaterial = (material: GltfMaterial, registry: SurfaceRegistry) 
 export const packWorldSurfaces = (
   product: WorldProduct,
   chunks: readonly { readonly draft: CompiledGltf }[],
-  settings?: AshfoxSettingsOverride,
 ) => {
   const channels = chunks.flatMap((chunk) => channelsOf(chunk.draft));
   const slots = new Set<number>();

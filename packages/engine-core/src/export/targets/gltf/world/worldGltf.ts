@@ -353,7 +353,7 @@ export const buildWorldChunkArtifact = (
   ...args: Parameters<typeof prepareWorldChunk>
 ): WorldChunkArtifact & { readonly surfaceIds: readonly string[] } => {
   const { draft, ...chunk } = prepareWorldChunk(...args);
-  const { ids } = packWorldSurfaces(args[0], [{ draft }], args[3]);
+  const { ids } = packWorldSurfaces(args[0], [{ draft }]);
   return { ...chunk, surfaceIds: ids, glbBytes: encodeChunkDraft(draft) };
 };
 
@@ -389,7 +389,7 @@ export const assembleWorldGltfBundle = (
   const horizonGlbBytes = prebuiltHorizon ?? buildWorldHorizonGlb(resolvedProduct, settings);
   const canopyGlbBytes =
     prebuiltCanopy !== undefined ? prebuiltCanopy : buildDeclaredCanopyGlb(resolvedProduct);
-  const registry = packWorldSurfaces(resolvedProduct, drafts, settings);
+  const registry = packWorldSurfaces(resolvedProduct, drafts);
   const chunks = drafts.map(({ draft, ...chunk }) => ({
     ...chunk,
     glbBytes: encodeChunkDraft(draft),

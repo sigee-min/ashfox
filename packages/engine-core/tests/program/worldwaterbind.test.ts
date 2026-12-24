@@ -404,7 +404,7 @@ const manifestFor = (prod: typeof baseProd, settings?: AshfoxSettingsOverride) =
     AshfoxSettingsOverride | undefined
   )[]) {
     const drafts = [prepareWorldChunk(baseProd, 0, 0, emptySettings)];
-    packWorldSurfaces(baseProd, drafts, emptySettings);
+    packWorldSurfaces(baseProd, drafts);
     const glbs = drafts.map((d) => encodeChunkDraft(d.draft));
     const horizon = buildWorldHorizonGlb(baseProd, emptySettings);
     const manifestJson = buildWorldManifestJson(
