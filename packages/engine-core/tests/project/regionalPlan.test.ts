@@ -135,6 +135,13 @@ const room = (tiles: readonly regional.RegionalTile[]): void => {
       ),
   );
   const built = new Set(houses.flatMap(({ footprint }) => cellsOf(footprint).map(String)));
+  const hedges = new Set(
+    houses.flatMap(({ lot }) =>
+      cellsOf(lot)
+        .filter(([x, z]) => x === lot.minX || x === lot.maxX || z === lot.minZ || z === lot.maxZ)
+        .map(String),
+    ),
+  );
   const owner = new Map(
     things.flatMap(({ id, footprint }) => cellsOf(footprint).map((c) => [String(c), id] as const)),
   );
@@ -145,6 +152,7 @@ const room = (tiles: readonly regional.RegionalTile[]): void => {
       const stands = ground.get(cell)?.surface;
       assert.ok(!stands || (stands === 'shoulder' && line), `${id}: ${stands}`);
       assert.ok(!doorways.has(cell), `${id} stands in a doorway`);
+      assert.ok(line || !hedges.has(cell), `${id} stands on a hedge line`);
     }
     for (const cell of cellsOf(footprint, id.includes('trees') ? 2 : 0).map(String)) {
       const under = built.has(cell) || doorways.has(cell) || ground.get(cell)?.surface === 'walk';
