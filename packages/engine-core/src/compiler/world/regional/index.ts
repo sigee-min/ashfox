@@ -14,6 +14,6 @@
 export { collectWorldDependencies } from './dependencies';
 export type { DependencyInput, WorldDependencies } from './dependencies';
 export { planRegionalWorld } from './plan';
-export { iterateRegionalTiles, regionalTile } from './tiles';
+export { exteriorTile, iterateRegionalTiles, regionalTile } from './tiles';
 export type * from './types';
 export { GROUND_ROLES } from './types';

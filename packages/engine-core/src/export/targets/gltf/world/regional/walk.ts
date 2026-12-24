@@ -5,6 +5,7 @@
  */
 import { regionalTile, type RegionalPlan } from '../../../../../compiler/world/regional';
 import type { TileRange } from '../../../../../compiler/world/regions';
+import { inBounds, type Exterior } from './exterior';
 import { cutLeaf, sliceOf, type TileSlice } from './leafInput';
 import type { BuiltTile, Decoration, LeafInput, Placement } from './types';
 import type { RegionalContext, RegionalJob } from './types';
@@ -32,6 +33,7 @@ export interface WalkInput {
   readonly context: RegionalContext;
   readonly pool: RegionalPool;
   readonly bounds: TileRange;
+  readonly exterior: Exterior;
   readonly signal?: AbortSignal;
   readonly marks: RegionalMarks;
 }
@@ -48,17 +50,6 @@ export interface WalkedTile {
   readonly decorations: readonly Decoration[];
 }
 
-/** Whether the tile `(level, x, z)` covers a finest tile of the world. */
-export const inBounds = (bounds: TileRange, level: number, x: number, z: number): boolean => {
-  const side = 2 ** level;
-  return (
-    x * side < bounds.maxTx &&
-    (x + 1) * side > bounds.minTx &&
-    z * side < bounds.maxTz &&
-    (z + 1) * side > bounds.minTz
-  );
-};
-
 const childAt = (x: number, z: number, child: number): readonly [number, number] => [
   2 * x + (child & 1),
   2 * z + (child >> 1),
@@ -66,28 +57,29 @@ const childAt = (x: number, z: number, child: number): readonly [number, number]
 
 /** Finest tiles under `(level, x, z)` in the order the walk takes them. */
 function* mortonLeaves(
-  bounds: TileRange,
+  exterior: Exterior,
   level: number,
   x: number,
   z: number,
 ): Generator<readonly [number, number]> {
-  if (!inBounds(bounds, level, x, z)) return;
   if (level === 0) {
     yield [x, z];
     return;
   }
+  if (!exterior.split(level, x, z)) return;
   for (let child = 0; child < 4; child += 1) {
-    yield* mortonLeaves(bounds, level - 1, ...childAt(x, z, child));
+    yield* mortonLeaves(exterior, level - 1, ...childAt(x, z, child));
   }
 }
 
-const leafCutter = ({ plan, context, bounds, marks }: WalkInput) => {
+const leafCutter = ({ plan, context, bounds, exterior, marks }: WalkInput) => {
   const flights = new Set(plan.flights.map((flight) => flight.id));
   const kept = new Map<string, TileSlice>();
-  const slice = (tx: number, tz: number): TileSlice | null => {
-    if (!inBounds(bounds, 0, tx, tz)) return null;
+  const planned = (tx: number, tz: number) => sliceOf(regionalTile(plan, { tx, tz }), context);
+  const slice = (tx: number, tz: number): TileSlice => {
     const key = `${tx},${tz}`;
-    const found = kept.get(key) ?? sliceOf(regionalTile(plan, { tx, tz }), context);
+    const made = inBounds(bounds, 0, tx, tz) ? planned : exterior.slice;
+    const found = kept.get(key) ?? made(tx, tz);
     kept.delete(key);
     kept.set(key, found);
     if (kept.size > SLICES_KEPT) kept.delete(kept.keys().next().value!);
@@ -95,7 +87,7 @@ const leafCutter = ({ plan, context, bounds, marks }: WalkInput) => {
     return found;
   };
   return ([tx, tz]: readonly [number, number]): LeafInput => {
-    const around: (TileSlice | null)[] = [];
+    const around: TileSlice[] = [];
     for (let at = 0; at < 9; at += 1) {
       around.push(slice(tx + (at % 3) - 1, tz + Math.floor(at / 3) - 1));
     }
@@ -107,19 +99,15 @@ const leafCutter = ({ plan, context, bounds, marks }: WalkInput) => {
 type Visited = Pick<WalkedTile, 'built' | 'placements'>;
 
 /** What a parent is built from and holds: every placement of its children, by id. */
-const gathered = (visited: readonly (Visited | null)[]) => ({
-  children: visited.map(
-    (child) =>
-      child && {
-        columns: child.built.columns,
-        lights: child.built.lights,
-        errorTicks: child.built.errorTicks,
-      },
-  ),
+const gathered = (visited: readonly Visited[]) => ({
+  children: visited.map(({ built }) => ({
+    columns: built.columns,
+    lights: built.lights,
+    errorTicks: built.errorTicks,
+  })),
   placements: visited
-    .flatMap((child) => child?.placements ?? [])
+    .flatMap((child) => child.placements)
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
-  mask: visited.reduce((all, child, at) => all | (child ? 1 << at : 0), 0),
 });
 
 type Pending = Pick<WalkedTile, 'placements' | 'decorations'> & {
@@ -132,10 +120,10 @@ export async function* walkTiles(
   rootLevel: number,
   roots: readonly (readonly [number, number])[],
 ): AsyncGenerator<WalkedTile, void> {
-  const { pool, bounds, signal, marks } = input;
+  const { pool, exterior, signal, marks } = input;
   const cut = leafCutter(input);
   const leaves = (function* () {
-    for (const [x, z] of roots) yield* mortonLeaves(bounds, rootLevel, x, z);
+    for (const [x, z] of roots) yield* mortonLeaves(exterior, rootLevel, x, z);
   })();
   const inWork: Pending[] = [];
   let waiting = 0;
@@ -157,13 +145,13 @@ export async function* walkTiles(
       marks.tiles = Math.max(marks.tiles, inWork.length + waiting);
     }
   };
-  async function* visit(
-    level: number,
-    x: number,
-    z: number,
-  ): AsyncGenerator<WalkedTile, Visited | null> {
-    if (!inBounds(bounds, level, x, z)) return null;
+  async function* visit(level: number, x: number, z: number): AsyncGenerator<WalkedTile, Visited> {
     signal?.throwIfAborted();
+    if (level > 0 && !exterior.split(level, x, z)) {
+      const built = await pool.run(exterior.jobOf(level, x, z));
+      yield { level, x, z, built, children: 0, placements: [], decorations: [] };
+      return { built, placements: [] };
+    }
     if (level === 0) {
       submit();
       const next = inWork.shift()!;
@@ -173,16 +161,15 @@ export async function* walkTiles(
       yield { level, x, z, built, children: 0, placements, decorations };
       return { built, placements };
     }
-    const visited: (Visited | null)[] = [];
+    const visited: Visited[] = [];
     for (let child = 0; child < 4; child += 1) {
-      const found = yield* visit(level - 1, ...childAt(x, z, child));
-      visited.push(found);
-      if (found) waiting += 1;
+      visited.push(yield* visit(level - 1, ...childAt(x, z, child)));
+      waiting += 1;
     }
-    const { children, placements, mask } = gathered(visited);
+    const { children, placements } = gathered(visited);
     const built = await pool.run({ kind: 'parent', level, x, z, children });
-    waiting -= visited.filter(Boolean).length;
-    yield { level, x, z, built, children: mask, placements, decorations: [] };
+    waiting -= visited.length;
+    yield { level, x, z, built, children: 15, placements, decorations: [] };
     return { built, placements };
   }
   for (const [x, z] of roots) yield* visit(rootLevel, x, z);

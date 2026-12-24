@@ -27,6 +27,7 @@ export {
   type NormalizedTerrain,
   type RegionEdgeExit,
   type RegionEdit,
+  type RegionGround,
   type RegionLandform,
   type RegionRangeOptions,
   type RegionRangeStats,
@@ -41,5 +42,6 @@ export {
 export { checkedTileBlocks, floorDiv, normalizeTerrain, packCellKey, tileOfBlock } from './coords';
 export { buildCatchmentSummary } from './catchment';
 export { region } from './region';
+export { exteriorSampler } from './exterior';
 export { NO_WATER_IN_BAND } from './shore';
 export { invalidateRegionDependents, iterateRegionRange } from './range';

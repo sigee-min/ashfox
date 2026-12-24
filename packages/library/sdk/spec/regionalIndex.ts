@@ -12,6 +12,9 @@
  * Files are named by place, not by content, and a change in one tile can rewrite its neighbours
  * too: the light of a finest tile reads 16 blocks past its border. A cache goes by the digests.
  *
+ * The roots reach far beyond `bounds`. A tile wholly outside them is bare ground and water: it has
+ * its mesh only, whatever its level, and no query answers from it. Those that touch them are finest.
+ *
  * The header names one scene file, which holds what is true of the whole world. What a kind of
  * thing does, lights and gives off stands once in its archetype.
  *
@@ -38,8 +41,9 @@ export const REGIONAL_INDEX_FORMAT = 'ashfox-regional';
 /** The index file of a generation. */
 export const REGIONAL_INDEX_FILE = 'index.jsonl';
 /**
- * The sections every tile carries. A tile adds `placements` where anything stands under it, and a
- * finest tile `sub` where it has a basement and `decoration` where small plants grow.
+ * The sections of a finest tile within the bounds, and of every other tile. A tile adds
+ * `placements` where anything stands under it, and a finest one within the bounds `sub` where it has
+ * a basement and `decoration` where small plants grow.
  */
 export const REGIONAL_SECTIONS = {
   finest: ['mesh', 'height', 'nav', 'gi', 'ray'],
@@ -294,7 +298,7 @@ export interface RegionalHeader {
   /** No tile goes below it. */
   readonly floorTick: number;
   readonly tileBlocks: number;
-  /** Finest tiles of the world, upper bounds excluded. */
+  /** Finest tiles of the authored world, upper bounds excluded. */
   readonly bounds: {
     readonly minTx: number;
     readonly minTz: number;
@@ -302,6 +306,7 @@ export interface RegionalHeader {
     readonly maxTz: number;
   };
   readonly rootLevel: number;
+  /** At level `rootLevel`; a far plane reaches the farthest corner of them. */
   readonly roots: readonly (readonly [number, number])[];
   readonly scene: RegionalFileRef;
   readonly arrays: RegionalArrays;
@@ -353,7 +358,7 @@ export interface RegionalTileRecord {
   readonly z: number;
   /** Bit `dz * 2 + dx` for each child that exists. */
   readonly children: number;
-  /** Bit of each of the eight neighbours of the same level inside the world, row by row. */
+  /** Bit of each of the eight neighbours of the same level that the index holds, row by row. */
   readonly neighbours: number;
   readonly minTick: number;
   readonly maxTick: number;
