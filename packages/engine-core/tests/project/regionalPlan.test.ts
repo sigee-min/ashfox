@@ -70,7 +70,7 @@ const inputOf = (seed: number, blocks: string): regional.RegionalInput => {
   const source = `ashfox 1 world w {
   import "./kit.ashfox" as k; import "./more.ashfox" as m; seed = ${seed}; block = 1m;
   terrain ground { preset = k.coast; size = (192m, 192m); }
-  zone core { on = ground; scale = medium; density = 0.6; }
+  zone core { on = ground; scale = medium; density = 0.6; walk_width = 2; walk_surface = k.paving; }
   path main { in = core; rank = local; surface = k.paving; } ${blocks} }`;
   put('a/world.ashfox', source);
   const { draft } = wi.parseWorldIntent(source, 'a/world.ashfox');
@@ -128,14 +128,26 @@ const check = (input: regional.RegionalInput, plan: regional.RegionalPlan): void
       .filter((house) => house.support !== 'water')
       .flatMap((h) => cellsOf(h.footprint, 1).map((at) => [String(at), h.origin.y] as const)),
   );
+  const landings = new Set(houses.flatMap((h) => cellsOf(h.footprint, 2).map(String)));
+  // The zone states walks two cells wide: each walk cell lies in such a square of ground.
+  for (const { x, z, surface } of ground.values())
+    if (surface === 'walk' && !under.has(String([x, z])))
+      assert.ok(
+        cellsOf({ minX: x - 1, minZ: z - 1, maxX: x, maxZ: z }).some(([i, j]) =>
+          cellsOf({ minX: i, minZ: j, maxX: i + 1, maxZ: j + 1 }).every((c) =>
+            ground.has(String(c)),
+          ),
+        ),
+        `the walk is one cell wide at ${x},${z}`,
+      );
   let filled = 0;
   let cut = 0;
   for (const { terrain: t, heights } of tiles)
     heights.forEach((y, at) => {
       const key = String([t.minX + (at % t.tileBlocks), t.minZ + Math.floor(at / t.tileBlocks)]);
       const land = t.heights[at]!;
-      // A walk lies in the ground; only beside its house and at its street is it fitted.
-      if (ground.get(key)?.surface === 'walk' && !floors.has(key))
+      // A walk lies in the ground; only on its landing, as deep as it is wide, is it fitted.
+      if (ground.get(key)?.surface === 'walk' && !landings.has(key))
         assert.ok(Math.abs(y - land) <= 1, `the walk leaves the ground at ${key}: ${land} to ${y}`);
       if (ground.has(key) || t.waterKind[at]) return;
       const floor = floors.get(key);

@@ -36,10 +36,11 @@ put('a/post.ashfox', 'ashfox 1 model post {}');
 const KIT = `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
   export terrain coast { base = 7m; relief = 10m; sea = 4m; top = ground.GrassTopSurface;
     landform bay { kind = basin; at = (90m, 0m); radius = 100m; delta = 16m; } }
+  export surface gravel { layer a { block = ground.GrassTopSurface; weight = 1; } }
   export structure hall = "./kiln.ashfox"; export prop post = "./post.ashfox"; }`;
 const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 1m;
   terrain ground { preset = k.coast; size = (192m, 192m); }
-  zone core { on = ground; scale = medium; density = 0.6; }
+  zone core { on = ground; scale = medium; density = 0.6; walk_width = 2; walk_surface = k.gravel; }
   path main { in = core; rank = local; }
   place homes { in = core; use = k.hall; count = 4; front = main; }
   populate lamps { along = main; use = k.post; spacing = 10b; } }`;

@@ -14,6 +14,7 @@ import {
   compareBlocker,
   compareText,
   dirIndexOf,
+  type CardinalDir,
   makeAccessId,
   resolveSearchRadius,
   transformExteriorPort,
@@ -59,6 +60,7 @@ interface Ctx {
   readonly seed: number;
   readonly radius: number;
   readonly maxExpansions: number;
+  readonly width: number;
 }
 
 interface PortRun {
@@ -196,6 +198,21 @@ const packKey = (ci: number, originY: number, y: number, dir: number): number =>
   return (ci * Y_STRIDE + ly) * 4 + dir;
 };
 
+type Xz = readonly [number, number];
+
+/**
+ * A node is the square a walk `width` wide covers, named by its lowest corner (x, z). A step
+ * towards `dir` lays the front row of the square it reaches.
+ */
+const rowAt = (x: number, z: number, { dx, dz }: CardinalDir, width: number): Xz[] =>
+  Array.from({ length: width }, (_, i): Xz =>
+    dx !== 0 ? [dx > 0 ? x + width - 1 : x, z + i] : [x + i, dz > 0 ? z + width - 1 : z],
+  );
+
+/** The least steps from a corner to a street: the square reaches it before its corner does. */
+const stepsLeft = ({ index, width }: Ctx, ci: number): number =>
+  Math.max(0, index.targetDist[ci] - 2 * (width - 1));
+
 const streetRank = (b: AccessBlocker): number => (b.reason === 'street-blocked' ? 0 : 1);
 
 const fail = (
@@ -303,66 +320,92 @@ const isBetterGoal = (
   );
 };
 
+/** A walk has arrived when the whole front of its square is street. */
 const checkGoal = (run: PortRun, cur: number, cCol: number, cY: number): boolean => {
-  const here = run.ctx.index.publicTargets.get(cCol);
-  if (!here) return false;
+  const { index, arena, width } = run.ctx;
+  const dir = CARDINAL_DIRS[arena.d[cur * S + 2]];
+  const [head, ...rest] = rowAt(O.colX(index, cCol), O.colZ(index, cCol), dir, width);
+  const here = index.publicTargets.get(O.colIndex(index, head[0], head[1]));
+  const onStreet = ([x, z]: Xz) =>
+    O.inBounds(index.bounds, x, z) && O.hasPublicAt(index, O.colIndex(index, x, z), cY);
+  if (!here || !rest.every(onStreet)) return false;
   let matched = false;
   for (const t of here) {
     if (t.y !== cY) continue;
     matched = true;
-    if (!run.bestGoal || isBetterGoal(run.ctx.arena, cur, t.targetId, run.bestGoal)) {
+    if (!run.bestGoal || isBetterGoal(arena, cur, t.targetId, run.bestGoal)) {
       run.bestGoal = { id: cur, targetId: t.targetId };
     }
   }
   return matched;
 };
 
-const hasColumnAtOtherY = (a: Arena, cur: number, col: number, y: number): boolean => {
+/** Whether the walk up to `cur` has already laid (x, z) at another height. */
+const laidAtOtherY = (ctx: Ctx, cur: number, x: number, z: number, y: number): boolean => {
+  const { index, arena: a, width } = ctx;
+  let laid: number | undefined;
   for (let id = cur; id !== -1; id = a.d[id * S + 7]) {
-    const b = id * S;
-    if (a.d[b] === col && a.d[b + 1] !== y) return true;
+    const dx = x - O.colX(index, a.d[id * S]);
+    const dz = z - O.colZ(index, a.d[id * S]);
+    if (dx >= 0 && dx < width && dz >= 0 && dz < width) laid = a.d[id * S + 1];
   }
-  return false;
+  return laid !== undefined && laid !== y;
+};
+
+/**
+ * The half blocks by which laying (x, z) at `y` after node `cur` leaves the ground, or null when
+ * the walk cannot lie there.
+ */
+const layCell = (run: PortRun, cur: number, x: number, z: number, y: number): number | null => {
+  const { index } = run.ctx;
+  if (!O.inBounds(index.bounds, x, z)) return null;
+  const ci = O.colIndex(index, x, z);
+  if (run.thresholdCols.has(ci)) return null;
+  if (run.stoopCols.has(ci) && y !== run.port.threshold.y) return null;
+  if (cur !== -1 && laidAtOtherY(run.ctx, cur, x, z, y)) return null;
+  const isGoal = O.hasPublicAt(index, ci, y);
+  const blocker = O.checkWalkCell(index, x, z, y, run.port.headroomTicks, isGoal);
+  if (blocker) {
+    // The street is checked last, so it names a column better than a reason at another height.
+    if (!run.blockers.has(ci) || blocker.reason === 'street-blocked') {
+      run.blockers.set(ci, blocker);
+    }
+    return null;
+  }
+  const held = run.reserved.get(ci);
+  if (held && held.y !== y) {
+    if (!run.blockers.has(ci)) {
+      const sourceId = held.portIds[0];
+      run.blockers.set(ci, { x, z, y, reason: 'reservation-conflict', sourceId });
+    }
+    return null;
+  }
+  return held ? 0 : Math.abs(y - index.terrain.sample(x, z)!.groundY);
+};
+
+/** The cut of laying every cell, or null. */
+const layCells = (run: PortRun, cur: number, cells: readonly Xz[], y: number): number | null => {
+  let cut = 0;
+  for (const [x, z] of cells) {
+    const more = layCell(run, cur, x, z, y);
+    if (more === null) return null;
+    cut += more;
+  }
+  return cut;
 };
 
 const tryNeighbor = (run: PortRun, cur: number, cCol: number, dirIdx: number, dy: number): void => {
-  const { index, arena: a } = run.ctx;
+  const { index, arena: a, width } = run.ctx;
   const bc = cur * S;
+  // Until the walk is as long as it is wide, its square reaches back into the doorway.
+  if (a.d[bc + 3] < width - 1 && dirIdx !== a.d[bc + 2]) return;
   const dir = CARDINAL_DIRS[dirIdx];
   const nx = O.colX(index, cCol) + dir.dx;
   const nz = O.colZ(index, cCol) + dir.dz;
-  const nCol = O.colIndex(index, nx, nz);
   const ny = a.d[bc + 1] + dy;
-  if (run.stoopCols.has(nCol) && ny !== run.port.threshold.y) return;
-  if (hasColumnAtOtherY(a, cur, nCol, ny)) return;
-  const blocker = O.checkWalkCell(
-    index,
-    nx,
-    nz,
-    ny,
-    run.port.headroomTicks,
-    O.hasPublicAt(index, nCol, ny),
-  );
-  if (blocker) {
-    // The street is checked last, so it names a column better than a reason at another height.
-    if (!run.blockers.has(nCol) || blocker.reason === 'street-blocked') {
-      run.blockers.set(nCol, blocker);
-    }
-    return;
-  }
-  const nextRes = run.reserved.get(nCol);
-  if (nextRes && nextRes.y !== ny) {
-    if (!run.blockers.has(nCol)) {
-      run.blockers.set(nCol, {
-        x: nx,
-        z: nz,
-        y: ny,
-        reason: 'reservation-conflict',
-        sourceId: nextRes.portIds[0],
-      });
-    }
-    return;
-  }
+  const cut = layCells(run, cur, rowAt(nx, nz, dir, width), ny);
+  if (cut === null) return;
+  const nCol = O.colIndex(index, nx, nz);
   const dist = a.d[bc + 3] + 1;
   const bends = a.d[bc + 5] + (dirIdx === a.d[bc + 2] ? 0 : 1);
   pushNode(a, packKey(nCol, run.port.threshold.y, ny, dirIdx), [
@@ -372,9 +415,9 @@ const tryNeighbor = (run: PortRun, cur: number, cCol: number, dirIdx: number, dy
     dist,
     a.d[bc + 4] + Math.abs(dy),
     bends,
-    dist + index.targetDist[nCol],
+    dist + stepsLeft(run.ctx, nCol),
     cur,
-    a.d[bc + 8] + (nextRes ? 0 : Math.abs(ny - index.terrain.sample(nx, nz)!.groundY)),
+    a.d[bc + 8] + cut,
   ]);
 };
 
@@ -394,12 +437,30 @@ const expandNode = (run: PortRun, cur: number, cCol: number): void => {
     ) {
       continue;
     }
-    const nCol = O.colIndex(index, nx, nz);
-    if (run.thresholdCols.has(nCol)) continue;
-    const least = dist + index.targetDist[nCol];
+    const least = dist + stepsLeft(run.ctx, O.colIndex(index, nx, nz));
     if (run.bestGoal && beyond(a, run.bestGoal.id, a.d[cur * S + 8], least)) continue;
     for (let dy = -1; dy <= 1; dy += 1) tryNeighbor(run, cur, cCol, dirIdx, dy);
   }
+};
+
+/** The cells a found walk lays, in order: the row at the door, then one for every step. */
+const laidCells = (ctx: Ctx, goal: number) => {
+  const { index, arena: a, width } = ctx;
+  const path: number[] = [];
+  for (let id = goal; id !== -1; id = a.d[id * S + 7]) path.push(id);
+  const laid = new Map<number, WalkCell>();
+  const front = new Set<number>();
+  for (const id of path.reverse()) {
+    const [col, y, dirIdx] = [a.d[id * S], a.d[id * S + 1], a.d[id * S + 2]];
+    const [x, z] = [O.colX(index, col), O.colZ(index, col)];
+    const row = rowAt(x, z, CARDINAL_DIRS[dirIdx], width);
+    for (const [cx, cz] of row) {
+      const ci = O.colIndex(index, cx, cz);
+      if (!laid.has(ci)) laid.set(ci, { x: cx, z: cz, y });
+    }
+    if (id === goal) row.forEach(([cx, cz]) => front.add(O.colIndex(index, cx, cz)));
+  }
+  return { cells: [...laid.values()], front };
 };
 
 const commitSolution = (
@@ -409,30 +470,20 @@ const commitSolution = (
   env: ReturnType<typeof inspectDoorway>,
   goal: { id: number; targetId: string },
 ): AccessResult => {
-  const { index, arena: a } = ctx;
-  const cells: WalkCell[] = [];
-  for (let id = goal.id; id !== -1; id = a.d[id * S + 7]) {
-    const col = a.d[id * S];
-    cells.push({ x: O.colX(index, col), z: O.colZ(index, col), y: a.d[id * S + 1] });
-  }
-  cells.reverse();
-  const full = [
-    { x: cells[0].x - port.outward.dx, z: cells[0].z - port.outward.dz, y: port.threshold.y },
-    ...cells,
-  ];
+  const { index, arena: a, width } = ctx;
+  const { cells, front } = laidCells(ctx, goal.id);
+  // The walk leaves by the doorway cell that lies first behind its first row.
+  const { threshold: t, right } = port;
+  const across = cells.slice(0, width).map((c) => (c.x - t.x) * right.dx + (c.z - t.z) * right.dz);
+  const lane = Math.max(0, Math.min(...across));
+  const full = [{ x: t.x + lane * right.dx, z: t.z + lane * right.dz, y: t.y }, ...cells];
   const used = new Set<number>();
   const clearance: VoxelBox[] = [];
   const walk: WalkStep[] = full.map((cell, i) => {
     const base = index.terrain.sample(cell.x, cell.z)?.groundY ?? cell.y;
     const ci = O.colIndex(index, cell.x, cell.z);
     const role: WalkStepRole =
-      i === 0
-        ? 'threshold'
-        : i === full.length - 1
-          ? 'target'
-          : env.stoopCols.has(ci)
-            ? 'stoop'
-            : 'path';
+      i === 0 ? 'threshold' : front.has(ci) ? 'target' : env.stoopCols.has(ci) ? 'stoop' : 'path';
     const supportFromY = role === 'threshold' ? Math.min(cell.y, base) : base;
     used.add(ci);
     O.commitReservation(reserved, ci, port.portId, {
@@ -480,6 +531,35 @@ const commitSolution = (
   };
 };
 
+/**
+ * The first nodes of a search: the walk's row in front of the door, level with it, at every
+ * place across the doorway. A wider walk reaches past the door's sides.
+ */
+const seedWalks = (run: PortRun): void => {
+  const { ctx, port } = run;
+  const { index, arena: a, width } = ctx;
+  const { threshold: t, outward, right } = port;
+  const outIdx = dirIndexOf(outward);
+  const spare = port.width - width;
+  for (let lane = Math.min(0, spare); lane <= Math.max(0, spare); lane += 1) {
+    const far = lane + width - 1;
+    const x =
+      t.x +
+      Math.min(outward.dx, (2 - width) * outward.dx) +
+      Math.min(lane * right.dx, far * right.dx);
+    const z =
+      t.z +
+      Math.min(outward.dz, (2 - width) * outward.dz) +
+      Math.min(lane * right.dz, far * right.dz);
+    const cut = layCells(run, -1, rowAt(x, z, outward, width), t.y);
+    if (cut === null) continue;
+    const ci = O.colIndex(index, x, z);
+    if (index.targetDist[ci] >= O.INF_DIST) continue;
+    const node: Node = [ci, t.y, outIdx, 0, 0, 0, stepsLeft(ctx, ci), -1, cut];
+    pushNode(a, packKey(ci, t.y, t.y, outIdx), node);
+  }
+};
+
 const solvePort = (
   ctx: Ctx,
   reserved: Map<number, O.ReservationEntry>,
@@ -493,17 +573,6 @@ const solvePort = (
   a.heapSize = 0;
   a.best.clear();
   a.alt.clear();
-  const outIdx = dirIndexOf(port.outward);
-  for (let lat = 0; lat < port.width; lat += 1) {
-    const s = env.stoop[lat];
-    const ci = O.colIndex(index, s.x, s.z);
-    if (index.targetDist[ci] < O.INF_DIST) {
-      const ground = index.terrain.sample(s.x, s.z)?.groundY ?? s.y;
-      const cut = reserved.has(ci) ? 0 : Math.abs(s.y - ground);
-      const node: Node = [ci, s.y, outIdx, 0, 0, 0, index.targetDist[ci], -1, cut];
-      pushNode(a, packKey(ci, port.threshold.y, s.y, outIdx), node);
-    }
-  }
   const run: PortRun = {
     ctx,
     reserved,
@@ -513,6 +582,7 @@ const solvePort = (
     blockers: new Map(),
     bestGoal: null,
   };
+  seedWalks(run);
   let expansions = 0;
   let exhausted = false;
   while (a.heapSize > 0) {
@@ -600,7 +670,9 @@ export const resolveAccessBatch = (
         compareText(a.port.sourceId, b.port.sourceId),
     )
     .map((e) => e.port);
-  const ctx: Ctx = { index, arena: createArena(), seed, radius, maxExpansions };
+  const width = assertInt(options.walkWidth, 'options.walkWidth');
+  if (width < 1) throw new Error(`Expected options.walkWidth >= 1, got ${width}`);
+  const ctx: Ctx = { index, arena: createArena(), seed, radius, maxExpansions, width };
   let pass = solvePass(ctx, ordered);
   const ci = pass.raw.findIndex(isResConflict);
   if (ci > 0) {

@@ -93,7 +93,7 @@ export interface LotPlan {
   readonly structures: readonly PlacedStructure[];
   readonly walk: AccessBatchResult['reservedWalk'];
   /** Under the eaves, from each footprint edge to its doorway. */
-  readonly porches: readonly (WalkCell & { readonly doorId: string })[];
+  readonly porches: readonly WalkCell[];
   readonly contacts: readonly ContactCell[];
 }
 
@@ -102,6 +102,8 @@ interface LotContext {
   readonly ground: ZoneGround;
   readonly blocks: readonly WorldBlockIntent<'place'>[];
   readonly packs: readonly RegionalPack[];
+  /** Cells across the walks of the zone; stated by a zone that places structures. */
+  readonly walkWidth: number | undefined;
   readonly spanOf: (symbol: string) => SourceSpan;
   readonly stats: LotStats;
 }
@@ -199,7 +201,8 @@ const connectDoors = (
     z: cell.z,
     y: cell.y,
   }));
-  const options = { seed: context.input.seed, maxSearchRadius: 24 };
+  const walkWidth = context.walkWidth!;
+  const options = { seed: context.input.seed, maxSearchRadius: 24, walkWidth };
   // Every declared entrance has a walk of its own, not only the one that faces the lot's street.
   const requests = open.flatMap(({ structure, shape }) =>
     shape.ports.map((port) => accessRequest(structure, port)),
@@ -313,10 +316,9 @@ const withDoors = (site: SitedLot, results: Results): PlacedStructure => {
 
 const porchesOf = (sites: readonly SitedLot[], results: Results): LotPlan['porches'] =>
   sites.flatMap((site) =>
-    walksOf(site, results).flatMap(({ port, result }) => {
-      const cell = { y: site.structure.origin.y, doorId: result.portId };
-      return port.porch.map((at) => ({ ...worldCell(site.structure, at), ...cell }));
-    }),
+    walksOf(site, results).flatMap(({ port }) =>
+      port.porch.map((at) => ({ ...worldCell(site.structure, at), y: site.structure.origin.y })),
+    ),
   );
 
 /** Bars used up the frontage: the block that was barred turns to its next port. */

@@ -5,9 +5,10 @@
  * (cut, distance, risers, bends, stable target ID, packed cell/direction) voxel path with clear
  * headroom, where the cut is the half blocks cut or filled from the ground (at most
  * maxSupportTicks in one cell, nothing on an earlier walk), reserves the union of shared walks,
- * or returns
- * a typed infeasibility record. A column with public cells (a street or plaza) is entered,
- * by walk, stoop or doorway, only at the height of one of them.
+ * or returns a typed infeasibility record. A column with public cells (a street or plaza) is
+ * entered, by walk, stoop or doorway, only at the height of one of them.
+ * The walk is walkWidth cells wide: a row of that many cells at one height in front of the door,
+ * level with it, then one such row for every step; it arrives when a whole row is on a street.
  *
  * Step shape rule (#3720 and both SDKs must match), computed once on the union of all
  * walks, stoops and public cells (never per walk, never during search):

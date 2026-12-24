@@ -38,7 +38,7 @@ const checkSmall = (input: RegionalInput, decoration: WorldDecoration, span: Sou
   throw new RegionalFailure({ code: 'world.decoration-too-large', message, span });
 };
 
-/** The surfaces of a world, its ground roles first, then those of its paths and plazas. */
+/** The surfaces of a world, its ground roles first, then those of its paths, plazas and walks. */
 export const planGround = (
   input: RegionalInput,
 ): { readonly surfaces: readonly PlanSurface[]; readonly ground: PlanGround } => {
@@ -55,7 +55,8 @@ export const planGround = (
     if (surface.decoration) checkSmall(input, surface.decoration, block.span);
     return [role, indexOf(surface)] as const;
   });
-  for (const { surface: ref, span } of [...intent.paths, ...intent.plazas]) {
+  const walks = intent.zones.map((zone) => ({ surface: zone.walk_surface, span: zone.span }));
+  for (const { surface: ref, span } of [...intent.paths, ...intent.plazas, ...walks]) {
     if (ref) indexOf(surfaceOf(packs, { path: ref.packPath, name: ref.name }, span));
   }
   const thresholds = block.preset.thresholds ?? {};

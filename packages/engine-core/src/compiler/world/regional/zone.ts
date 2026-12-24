@@ -183,6 +183,7 @@ export const planZone = (
         ground,
         blocks: places,
         packs,
+        walkWidth: zone.walk_width,
         spanOf,
         stats,
       });
@@ -195,7 +196,8 @@ export const planZone = (
   const walking = items.filter((item) => item.flightTicks === undefined);
   const { objects, skippedSpacings } = populateZone(context, walking);
   stats.skippedSpacings += skippedSpacings;
-  const cells = groundCells(input, mine(intent.paths), mine(intent.plazas), lots);
+  const streets = { paths: mine(intent.paths), plazas: mine(intent.plazas) };
+  const cells = groundCells(input, zone, streets, lots);
   const over = builtBox(cells, lots) ?? bounds;
   const flyers = items
     .filter((item) => item.flightTicks !== undefined)
