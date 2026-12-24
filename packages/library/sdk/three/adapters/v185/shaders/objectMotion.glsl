@@ -147,6 +147,7 @@ uniform float uPuddleCoverage;
 uniform float uReflectMask;
 uniform float uStaticAo;
 uniform float uAlphaTest;
+uniform float uFoliage;
 uniform float uHasMap;
 uniform sampler2D uMap;
 uniform float uHasRoughnessMap;
@@ -185,7 +186,7 @@ void main() {
   }
   float puddle = 0.0;
   float reflectMask = clamp(max(uReflectMask, uIsTransparent), 0.0, 1.0);
-  if (uAlphaTest > 0.0) {
+  if (uFoliage > 0.5) {
     rough = max(rough, 0.78);
     reflectMask = 0.0;
   } else if (uIsWater > 0.5) {
@@ -208,7 +209,7 @@ void main() {
   float pw = abs(vPrevClip.w) > 1e-6 ? vPrevClip.w : 1.0;
   vec2 motionUv = ((vPrevClip.xy / pw) - (vCurrClip.xy / cw)) * 0.5;
   float reactive = uForceReactive;
-  if (uAlphaTest > 0.0) reactive = max(reactive, 0.65);
+  if (uFoliage > 0.5) reactive = max(reactive, 0.65);
   else if (uIsTransparent > 0.5 || reflectMask > 0.5 || puddle > 0.35) reactive = max(reactive, 0.6);
   else if (emMask > 0.5) reactive = max(reactive, 0.35);
 

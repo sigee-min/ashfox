@@ -47,6 +47,19 @@ const FLORA_MATS = new Set(['world_flora_mask', 'world_leaf_block', 'world_scatt
 const isFloraMaterial = (m?: THREE.Material | null): m is THREE.Material =>
   Boolean(m && FLORA_MATS.has(m.name));
 
+const PLANT_ROLES = new Set(['flora_ground', 'leaf_block']);
+/**
+ * Whether a surface is a plant: what the role of its mesh says and, where it carries none, the
+ * material of ground flora or of leaves. `world_scatter` is the material of every scattered prop.
+ */
+export const isFoliage = (object: THREE.Object3D, material: THREE.Material): boolean => {
+  for (let at: THREE.Object3D | null = object; at; at = at.parent) {
+    const role = at.userData.ashfoxRole;
+    if (typeof role === 'string') return PLANT_ROLES.has(role);
+  }
+  return material.name === 'world_flora_mask' || material.name === 'world_leaf_block';
+};
+
 interface FloraDepthEntry {
   readonly material: THREE.MeshDepthMaterial;
   readonly release: () => void;
