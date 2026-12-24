@@ -45,9 +45,11 @@ module ${id} {
     edges = [lamps, hedge]; verge { width = 1b; surface = lawn; } sidewalk { width = 1b; surface = paving; }
     steps { landing = (3b, 7b); jag = 2b; bank = lawn; } end { square = nook; size = (7b, 7b); }
     junction_square { square = nook; size = (9b, 9b); rank = central; arms = 3; } }
-  export edge lamps { at = [drop]; side = alternate; spacing = (5b, 9b); use = light; attach = ground; clear = 1b; }
-  export edge hedge { at = [lot]; side = both; density = 1; group = (2, 4); use = [light, prop];
-    attach = ground; clear = 0b; over_walk = true; }
+  export edge lamps { at = [curb]; side = alternate; spacing = (5b, 9b); order = even; attach = ground;
+    clear = 1b; item lamp { use = light; weight = 1; } }
+  export edge hedge { at = [lot]; side = both; density = 1; group = (2, 4); order = mixed;
+    attach = ground; clear = 0b; over_walk = true; item a { use = light; weight = 3; }
+    item b { use = prop; weight = 1; } }
   export square nook { field = boards; center = light; outside = hedge; ring curb { width = 1b; surface = paving; } }
 }`;
 const files = new Map<string, { path: string; source: string }>();
@@ -89,7 +91,7 @@ const PACK_BAD: [string, string, string][] = [
   ['= flora.moss', '= o', 'world.pack-cyclic-export'],
   ['solids.block_dirt;', 'solids.block_nothing;', 'world.pack-missing-export'],
   ['solids.block_dirt;', 'shapes.block_oak_stairs;', 'world.wrong-export-kind'],
-  ['export surface paved', 'export surface bare {} export surface paved', 'world.empty-surface'],
+  ['export surface paved', 'export surface bare {} export surface paved', 'world.missing-block'],
   ['_iron_block; weight = 1;', '_iron_block; weight = 0;', 'world.empty-share'],
   ['layer grass', 'layer dirt', 'world.duplicate-block'],
   ['top = flora.moss;', '', 'world.missing-field'],
@@ -206,9 +208,9 @@ const run = async (): Promise<void> => {
     outside![0]!.name,
     hedge.group,
     hedge.over_walk,
-    hedge.use.length,
+    hedge.items.map((item) => item.weight),
   ];
-  assert.equal(framed.join(), 'curb,hedge,2,4,true,2');
+  assert.equal(framed.join(), 'curb,hedge,2,4,true,3,1');
   const tuft = { path: 'flora.ashfox', name: 'tuft' };
   assert.deepEqual(lawn!.decoration, { use: tuft, source: 'gull.ashfox', density: 0.15 });
   const mixed = go(S.replace('kit.unit', '[kit.unit, kit.annex, kit.annex]'), [P]).intent!;

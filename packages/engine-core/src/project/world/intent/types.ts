@@ -247,12 +247,20 @@ export interface WorldStreet {
 /** Where along a street things stand, and how close. */
 export interface WorldEdge {
   readonly kind: 'edge';
-  readonly at: readonly ('drop' | 'stair' | 'verge' | 'stair_foot' | 'wall_foot' | 'lot')[];
+  readonly at: readonly (
+    'drop' | 'stair' | 'terrace' | 'verge' | 'curb' | 'stair_foot' | 'wall_foot' | 'corner' | 'lot'
+  )[];
   readonly side: 'both' | 'alternate';
   readonly spacing?: WorldRange;
   readonly density?: number;
   readonly group: WorldRange;
-  readonly use: readonly WorldPropRef[];
+  readonly order: 'even' | 'mixed';
+  /** What is set, each by its share. */
+  readonly items: readonly {
+    readonly name: string;
+    readonly use: WorldPropRef;
+    readonly weight: number;
+  }[];
   readonly attach: 'ground' | 'wall' | 'overhead';
   readonly clear: number;
   readonly over_walk: boolean;
