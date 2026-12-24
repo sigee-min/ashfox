@@ -133,13 +133,16 @@ export const runBuildCommand = async (
   const snapshot = readSnapshot(input);
   const toolchain = toolchainOf(executable);
   if (!sdk && input.endsWith('.ashfox') && isWorldFile(snapshot)) {
-    const result = await withOutputLocks(snapshot, () =>
-      buildRegionalWorld(snapshot, toolchain, signal, {
-        noCache,
-        ...(settings ? { settings } : {}),
-      }),
+    const { warnings, ...result } = await withOutputLocks(snapshot, () =>
+      buildRegionalWorld(
+        snapshot,
+        toolchain,
+        signal,
+        { noCache, ...(settings ? { settings } : {}) },
+        (found) => assertNoStrictWarnings(found, strict),
+      ),
     );
-    writeCliSuccess('build', args, result, []);
+    writeCliSuccess('build', args, result, warnings);
     return;
   }
   const { warnings, ...bundleRest } = await withOutputLocks(snapshot, async () => {

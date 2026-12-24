@@ -294,7 +294,7 @@ const buildVillagePlacementsAndInfra = (p: PlanStageInput): PlannedVillage => {
     safeZone: settlementSafeZone(p.spec, radius),
     theme: p.theme,
     center: v.center,
-    ...densityPlan(v.dressing, p.spec.village ? (p.env.propDensity ?? 1) : 0),
+    ...densityPlan(v.dressing, p.spec.village ? 1 : 0),
     tier: p.tier,
     fortified: p.fortified,
     palette: resolveDistrictPalette(p.spec, p.theme),

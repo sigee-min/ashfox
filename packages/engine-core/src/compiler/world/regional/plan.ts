@@ -1,10 +1,17 @@
 /** The macro plan of a world: its terrain, surfaces and every zone, solved once. */
+import { STREAM_FLOW_THRESHOLD_M2 } from '../regions';
 import { planGround } from './columns';
 import { planFlights, type Flyer } from './flights';
 import { contentOf } from './lookup';
 import { resolveTerrain } from './terrain';
 import { indexTiles } from './tiles';
-import { RegionalFailure, type RegionalInput, type RegionalResult, type ZonePlan } from './types';
+import {
+  RegionalFailure,
+  type RegionalInput,
+  type RegionalPlan,
+  type RegionalResult,
+  type ZonePlan,
+} from './types';
 import { planZone, type ZoneStats } from './zone';
 
 /** The weather of the look and the sound rules of the audio, where the world names them. */
@@ -12,6 +19,38 @@ const factsOf = ({ intent: { look, audio, span }, packs }: RegionalInput) => ({
   weather: look && contentOf(packs, look, 'look', span).look.weather,
   ambience: audio ? contentOf(packs, audio, 'audio', span).rules : [],
 });
+
+/** Sound rules that no listener of this world can satisfy, at whatever height it is. */
+const unheardRules = (
+  { intent }: RegionalInput,
+  { ambience, summary, tiles }: Pick<RegionalPlan, 'ambience' | 'summary' | 'tiles'>,
+): RegionalPlan['warnings'] => {
+  const wet = () =>
+    summary.lakes.length > 0 ||
+    summary.isSea.some((sea) => sea === 1) ||
+    summary.flowM2.some((flow) => flow >= STREAM_FLOW_THRESHOLD_M2);
+  const built = () => [...tiles.values()].some((tile) => tile.structures.length > 0);
+  return ambience.flatMap((rule) => {
+    const { nearWaterMeters: near, aboveMeters = -Infinity, belowMeters = Infinity } = rule;
+    const lacking =
+      (aboveMeters >= belowMeters && 'height') ||
+      (near !== undefined && !wet() && 'water') ||
+      (rule.space === 'inside' && !built() && 'building');
+    if (!lacking) return [];
+    const message = `${rule.name} matches no ${lacking} in ${intent.name}`;
+    const at = { code: 'ambience.unmatched', file: intent.sourcePath, message };
+    return [{ severity: 'warning' as const, ...at }];
+  });
+};
+
+/** The chance of the ground plants of every pack, times the factor of the author, at most 1. */
+const scaledPlants = (surfaces: RegionalPlan['surfaces'], factor = 1): RegionalPlan['surfaces'] =>
+  surfaces.map((surface) => {
+    const { decoration } = surface;
+    if (!decoration || factor === 1) return surface;
+    const density = Math.min(1, decoration.density * factor);
+    return { ...surface, decoration: { ...decoration, density } };
+  });
 
 export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
   try {
@@ -35,16 +74,18 @@ export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
       flyers.push(...planned.flyers);
     }
     const flights = planFlights(terrain, zones, flyers);
-    const plan = {
+    const laidOut = {
       seed: terrain.seed,
       terrain: terrain.spec,
       summary: terrain.summary,
       ...facts,
+      surfaces: scaledPlants(facts.surfaces, input.floraDensity),
       zones,
       flights,
       tiles: indexTiles(zones, flights, terrain.tileBlocks),
       stats,
     };
+    const plan = { ...laidOut, warnings: unheardRules(input, laidOut) };
     return { ok: true, plan };
   } catch (error) {
     // A failed build publishes nothing.

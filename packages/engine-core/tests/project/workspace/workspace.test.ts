@@ -259,17 +259,6 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
   }
   assert.equal(conversions, 0);
   assert.equal(resolveSettings({ blocks: { maxColors: 4 } }).blocks.maxColors, 4);
-  assert.equal(DEFAULT_ASHFOX_SETTINGS.world.terrainTilePx, 512);
-  for (const bad of [8, 96, 1024, '128', {}]) {
-    assert.throws(
-      () => validateSettingsLayer({ world: { terrainTilePx: bad } }),
-      (error: unknown) =>
-        error instanceof SettingsInputError && error.pointer === '/world/terrainTilePx',
-    );
-  }
-  for (const px of [16, 32, 64, 128, 256, 512] as const) {
-    assert.equal(resolveSettings({ world: { terrainTilePx: px } }).world.terrainTilePx, px);
-  }
 
   const showcaseConfig = JSON.parse(
     fs.readFileSync(
@@ -475,7 +464,7 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
     blocks: { maxColors: 4, noiseStrength: DEFAULT_ASHFOX_SETTINGS.blocks.noiseStrength },
   });
   const sWater = compileStruct(undefined, { water: { flowSpeed: 2 } });
-  const sWorld = compileStruct(undefined, { world: { aoStrength: 0.2, terrainTilePx: 16 } });
+  const sWorld = compileStruct(undefined, { world: { floraDensity: 0.2 } });
   const sAudit = compileStruct(undefined, { audit: { maxConfettiRatio: 0 } });
   assert.deepEqual(sARepeat, sA);
   assert.deepEqual(sDefault, sA);
@@ -529,22 +518,24 @@ terrain ground { preset = land.flat; size = (64m, 64m); } }`,
   const wA = compileWet();
   const wDefault = compileWet({
     blocks: { maxColors: 6 },
-    water: { flowSpeed: DEFAULT_ASHFOX_SETTINGS.water.flowSpeed },
-    world: { aoStrength: DEFAULT_ASHFOX_SETTINGS.world.aoStrength },
+    world: { floraDensity: DEFAULT_ASHFOX_SETTINGS.world.floraDensity },
   });
   const wAudit = compileWet({ audit: { maxConfettiRatio: 0 } });
   const wClarity = compileWet({ water: { clarity: 0.2 } });
   const wFlow = compileWet({ water: { flowSpeed: 2 } });
   const wColors = compileWet({ blocks: { maxColors: 4 } });
-  const wAo = compileWet({ world: { aoStrength: 0.2 } });
+  const wFlora = compileWet({ world: { floraDensity: 0.2 } });
   assert.equal(wDefault.buildKey, wA.buildKey);
+  // A water field that is stated overrides the presets, so it counts even at its usual value.
+  assert.notEqual(compileWet({ water: { flowSpeed: 1 } }).buildKey, wA.buildKey);
   assert.equal(wAudit.buildKey, wA.buildKey);
   assert.equal(wClarity.sourceHash, wA.sourceHash);
   assert.equal(wFlow.sourceHash, wA.sourceHash);
   assert.equal(wColors.sourceHash, wA.sourceHash);
-  assert.equal(wAo.sourceHash, wA.sourceHash);
+  assert.equal(wFlora.sourceHash, wA.sourceHash);
   assert.equal(
-    new Set([wA.buildKey, wClarity.buildKey, wFlow.buildKey, wColors.buildKey, wAo.buildKey]).size,
+    new Set([wA.buildKey, wClarity.buildKey, wFlow.buildKey, wColors.buildKey, wFlora.buildKey])
+      .size,
     5,
   );
 }

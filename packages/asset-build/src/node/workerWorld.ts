@@ -27,11 +27,12 @@ export const runBuildWorldTask = async (
     throw new BuildFailure('source.entry', `Entry name must match world id: ${entryPath}`, 1);
   }
   if (targets.length === 0) {
-    world.layOut();
-    return { kind: 'check-entry', productKind: 'world', entry };
+    const { warnings } = world.layOut().plan;
+    return { kind: 'check-entry', productKind: 'world', entry, warnings };
   }
-  const files = await worldGenerationFiles(world, { cache, jobs });
+  const { files, warnings } = await worldGenerationFiles(world, { cache, jobs });
   return {
+    warnings,
     kind: 'build-entry',
     productKind: 'world',
     metadata: {},

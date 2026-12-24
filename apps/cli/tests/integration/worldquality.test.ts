@@ -153,7 +153,7 @@ world bay {
 }`;
     fs.writeFileSync(cfgWorldFile, cfgWorldSource);
     const configured = {
-      world: { floraDensity: 0, aoStrength: 0 },
+      world: { floraDensity: 0 },
       water: { flowSpeed: 2.5 },
     };
     fs.writeFileSync(

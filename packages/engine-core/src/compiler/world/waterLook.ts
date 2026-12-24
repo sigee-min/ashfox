@@ -284,11 +284,12 @@ const hasWaterBodySettings = (w: AshfoxSettingsOverride['water'] | undefined): b
     w.godRayStrength !== undefined ||
     w.underwaterClarity !== undefined);
 
-const applyBodyWaterSettings = (
+/** One body with the settings an author states, except where its world wrote the field itself. */
+export const applyBodyWaterSettings = (
   body: ResolvedWater,
   ov: NonNullable<AshfoxSettingsOverride['water']>,
-  worldOv: WorldWaterOverrideSpec | undefined,
-  bodyOv: WorldWaterOverrideSpec | undefined,
+  worldOv?: WorldWaterOverrideSpec,
+  bodyOv?: WorldWaterOverrideSpec,
 ): ResolvedWater => {
   const isExplicit = (key: keyof WorldWaterOverrideSpec): boolean =>
     bodyOv?.[key] !== undefined || worldOv?.[key] !== undefined;

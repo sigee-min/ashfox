@@ -1,6 +1,7 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { ResolvedWater } from '../../../../../../../packages/library/sdk/spec/worldManifest';
-import { DEFAULT_ASHFOX_SETTINGS, WORLD_WATER_TUNING } from '../../../../settings';
+import { WORLD_WATER_TUNING } from '../../../../settings';
+import { WORLD_WATER_DEFAULT_SETTINGS } from '../../../../../../../packages/library/sdk/spec/water';
 import type { GltfMaterial, GltfPrimitive } from '../contract';
 import {
   applyUvTransformMaterial,
@@ -144,7 +145,7 @@ const buildWaterMaterial = (
   bodyIndex = 0,
 ): GltfMaterial => {
   const alphaClarity =
-    useBodyClarityAlpha && body ? body.clarity : DEFAULT_ASHFOX_SETTINGS.water.clarity;
+    useBodyClarityAlpha && body ? body.clarity : WORLD_WATER_DEFAULT_SETTINGS.clarity;
   return {
     name,
     pbrMetallicRoughness: {

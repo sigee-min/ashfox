@@ -217,7 +217,7 @@ const prepareWorld = async (
   const world = openRegionalWorld(source);
   if (options?.previewViews !== undefined && options.warmupChannel && usesChrome)
     notifyRendererWarmup(options.warmupChannel);
-  const artifacts = await worldGenerationFiles(world, { signal });
+  const { files: artifacts, warnings } = await worldGenerationFiles(world, { signal });
   await traceRender('world published');
   const files = new Map(artifacts.map(({ path: name, bytes }) => [name, bytes]));
   const facts = regionalFacts((name) => files.get(name)!);
@@ -228,6 +228,7 @@ const prepareWorld = async (
     products: [{ kind: 'world', entry: { packageName: entry.packageName, entryName: world.name } }],
     worldView: { selections, files, facts },
     files: snapshot.files,
+    warnings,
   };
 };
 

@@ -60,7 +60,8 @@ export const checkObservation = async (
   signal: AbortSignal,
 ): Promise<ObservationCheckResult> => {
   const asset = await prepareObservation(snapshot, { spriteAudit: true, settings }, signal);
-  const warnings = asset.product?.kind === 'vfx' ? vfxExportWarnings(asset.product) : [];
+  const warnings =
+    asset.product?.kind === 'vfx' ? vfxExportWarnings(asset.product) : (asset.warnings ?? []);
   // The model product's compiler seal is local to this worker.
   return { value: await inspect(asset), warnings };
 };

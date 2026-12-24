@@ -5,11 +5,9 @@ import { sourceTable } from './surfaceRegistry';
 import type { FloraCellId } from '../../../../project/directory/worldFlora';
 import { canonicalJsonString } from '../../../../canonicalJson';
 import { resolveProductWater } from '../../../../compiler/world/waterLook';
-import {
-  DEFAULT_ASHFOX_SETTINGS,
-  type AshfoxSettingsOverride,
-  type TerrainTilePx,
-} from '../../../../settings';
+import { WORLD_WATER_DEFAULT_SETTINGS } from '../../../../../../../packages/library/sdk/spec/water';
+import { REGIONAL_CONTACT_AO } from '../../../../../../../packages/library/sdk/spec/regionalIndex';
+import type { AshfoxSettingsOverride } from '../../../../settings';
 import type { GltfMaterial } from '../contract';
 import { compileWorkspaceSprite } from '../../../../compiler/directory/sprite';
 import { packSurfaceAtlas, type TerrainPbrAtlas, type WorldAtlasPng } from './worldAtlasCustom';
@@ -255,7 +253,7 @@ export const buildWorldManifestJson = (
   const playableBounds = computeWorldPlayableBounds(product, chunkMetas);
   const cameraSpawn = resolveWorldCameraSpawn(product);
   const resolvedProduct = resolveProductWater(product, settings);
-  const waterFlowSpeed = settings?.water?.flowSpeed ?? DEFAULT_ASHFOX_SETTINGS.water.flowSpeed;
+  const waterFlowSpeed = settings?.water?.flowSpeed ?? WORLD_WATER_DEFAULT_SETTINGS.flowSpeed;
   return canonicalJsonString({
     schemaVersion: WORLD_MANIFEST_SCHEMA_VERSION,
     id: product.id,
@@ -353,23 +351,20 @@ export const buildChunkMaterials = (
   world: WorldProduct,
   waterBodies: readonly WaterBodyMaterialPlan[],
   waterOverride: AshfoxSettingsOverride['water'] | undefined,
-  aoStrength: number = DEFAULT_ASHFOX_SETTINGS.world.aoStrength,
   includeNormal = true,
-  terrainTilePx: TerrainTilePx = DEFAULT_ASHFOX_SETTINGS.world.terrainTilePx,
 ): {
   materials: GltfMaterial[];
   surface: ReturnType<typeof sourceTable>;
-  terrainTilePx: TerrainTilePx;
   waterBodyMats: ReturnType<typeof appendWaterMaterialIndices>;
 } => {
   const slots = chunkTextureSlotLayout(includeNormal);
   const materials: GltfMaterial[] = [
-    buildTerrainPbrMaterial(world, aoStrength, true, undefined, slots.aoLut, terrainTilePx),
+    buildTerrainPbrMaterial(world, REGIONAL_CONTACT_AO.strength, true, undefined, slots.aoLut),
   ];
   const water =
     waterBodies.length > 0
       ? buildWaterMaterialSlots(
-          waterOverride?.flowSpeed ?? DEFAULT_ASHFOX_SETTINGS.water.flowSpeed,
+          waterOverride?.flowSpeed ?? WORLD_WATER_DEFAULT_SETTINGS.flowSpeed,
           waterOverride?.clarity !== undefined,
           world.water,
           waterBodies,
@@ -379,7 +374,6 @@ export const buildChunkMaterials = (
   return {
     materials,
     waterBodyMats,
-    terrainTilePx,
     surface: sourceTable(world),
   };
 };

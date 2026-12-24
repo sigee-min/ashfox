@@ -203,7 +203,11 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
     packages,
     readSource: read,
   });
+  const settings = resolveSettings(config.settings, source.settings);
   const input: RegionalInput = {
+    water: settings.water,
+    floraDensity: settings.world.floraDensity,
+    blocks: settings.blocks,
     intent,
     packs: loaded,
     objectOf: (path): ObjectSource => {
@@ -230,7 +234,7 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
   const inputDigest = sha256Digest(
     canonicalJsonString([
       dependencies.digest,
-      resolveSettings(config.settings, source.settings),
+      settings,
       whole.sort(compareText).map((path) => [path, sha256Digest(read(path)!)]),
     ]),
   );

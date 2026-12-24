@@ -2,6 +2,7 @@
  * Records of the regional plan (#3719): input, macro plan, failure and region tiles.
  * Positions are integer blocks in X and Z and half-block ticks in Y, from the terrain centre.
  */
+import type { AshfoxSettings } from '../../../settings';
 import type { CompiledModel } from '../../../model/compiled';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { LookWeatherSpec } from '../../../project/directory/lookDecl';
@@ -34,6 +35,10 @@ export interface RegionalInput {
   readonly packs: readonly RegionalPack[];
   /** The compiled file of a prop or actor; the build compiles these files anyway. */
   readonly objectOf: (source: string) => ObjectSource;
+  /** Stated settings: water fields, the factor on ground plants and the block textures. */
+  readonly water?: AshfoxSettings['water'];
+  readonly floraDensity?: number;
+  readonly blocks?: AshfoxSettings['blocks'];
 }
 
 export type GroundKind = PublicCell['surface'] | 'shoulder' | 'walk';
@@ -171,6 +176,12 @@ export interface FlightGroup {
   readonly behaviour?: WorldActorBehaviour;
 }
 
+/** Where a visitor stands on a street and the middle of the plaza they look at. */
+export interface PlazaView {
+  readonly eye: WalkCell;
+  readonly middle: WalkCell;
+}
+
 export interface ZonePlan {
   readonly id: string;
   readonly bounds: Bounds2;
@@ -178,6 +189,8 @@ export interface ZonePlan {
   readonly contacts: readonly ContactCell[];
   readonly structures: readonly PlacedStructure[];
   readonly objects: readonly PlacedObject[];
+  /** Of the first plaza of this zone, in source order. */
+  readonly view?: PlazaView;
 }
 
 export interface RegionalStats {
@@ -213,6 +226,13 @@ export interface RegionalPlan {
   readonly weather?: LookWeatherSpec;
   /** The rules of the world audio, as written there. */
   readonly ambience: readonly WorldAmbienceRule[];
+  /** What the author should hear about; none of it stops the build. */
+  readonly warnings: readonly {
+    readonly severity: 'warning';
+    readonly code: string;
+    readonly file: string;
+    readonly message: string;
+  }[];
   readonly zones: readonly ZonePlan[];
   readonly flights: readonly FlightGroup[];
   /** By `tx,tz`. */

@@ -9,7 +9,6 @@ import { PlacementResolver } from './placement';
 import { resolveWorldCameraViews } from '../camera/views';
 import { validateTerrain } from './biomeProfiles';
 import { type WorldSourceUnit } from '../../project/world/contract';
-import { resolveSettings } from '../../settings';
 import { compileBiomesAndSplatmap } from './biome';
 import { furnishBoulevards, compileBoulevards } from './boulevardStage';
 import { compileSubterraneanCaves } from './subterranean';
@@ -72,7 +71,6 @@ const compileSettlementAndRoadPass = (
       height: inputs.civilProfiles.themes.boulevard.curb,
       cells: {} as Record<number, number>,
     },
-    propDensity: resolveSettings(inputs.settings).world.village.prop_density,
     heights,
     baseHeights:
       source.settlements.length || source.roads.length || source.boulevards.length

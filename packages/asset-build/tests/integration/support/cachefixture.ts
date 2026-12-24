@@ -19,7 +19,8 @@ const fixtureSource = (group: string, name: string): string => {
   if (name === 'mist_sky') {
     return `ashfox 1
 world mist_sky { import "./sky.ashfox" as sky; seed = 5; block = 1m;
-  terrain ground { preset = sky.land; size = (64m, 64m); } }`;
+  terrain ground { preset = sky.land; size = (64m, 64m); }
+  preview gate { at = (20m, 20m, 20m); target = (0m, 8m, 0m); } }`;
   }
   return showcaseSource(`${group}/${name}.ashfox`).replace(
     /  (?:import .* as quay;|place quay\.QuayBeacon .*})\n/g,

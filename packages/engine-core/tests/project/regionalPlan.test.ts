@@ -37,6 +37,7 @@ put(
   import "std/structure/block/solids" as solids;
   import "./gull.ashfox" as gull;
   import "std/world/surface/terrain" as ground;
+  import "std/core/ambience/presets" as beds;
   export terrain coast { base = 7m; relief = 10m; sea = 4m; top = sward; rock = sward;
     soil_depth = 1m; rock_slope = 0.4; shore_width = 3b;
     landform bay { kind = basin; at = (90m, 0m); radius = 100m; delta = 16m; } }
@@ -48,6 +49,10 @@ put(
   export structure unit = "./inn.ashfox"; export structure hall = "./kiln.ashfox";
   export structure walled = "./walled.ashfox"; export prop pier = "./pier.ashfox";
   export prop post = "./post.ashfox"; export prop spare = "./spare.ashfox";
+  export audio calm {
+    rule shore { preset = beds.OceanSurf; near_water = 12m; space = outside; }
+    rule hearth { preset = beds.OceanSurf; space = inside; }
+    rule shelf { preset = beds.OceanSurf; above = 5m; below = 5m; } }
   export design gulls : animal {
     model = gull; habitat = sea; herd = 3; dwell = 2; speed = 1; flight_clearance = 4b; } }`,
 );
@@ -248,6 +253,19 @@ const run = async (): Promise<void> => {
     stop.abort();
     assert.throws(() => tiles.next());
   }
+  // The factor on ground plants thins them and nothing else; unstated is 1.
+  const planted = (floraDensity?: number) => {
+    const result = regional.planRegionalWorld({ ...inputOf(1, TOWN), floraDensity });
+    assert.ok(result.ok);
+    const tiles = [...regional.iterateRegionalTiles(result.plan)];
+    const plants = tiles.flatMap((tile) => tile.decorations.flatMap((group) => [...group.cells]));
+    return { tiles, plants: plants.length, objects: tiles.flatMap((tile) => tile.objects) };
+  };
+  const [usual, none, half] = [planted(), planted(0), planted(0.5)];
+  assert.deepEqual(planted(1).tiles, usual.tiles);
+  assert.equal(planted(2).plants, usual.plants, 'a chance is at most 1');
+  assert.ok(none.plants === 0 && half.plants > 0 && half.plants < usual.plants);
+  assert.deepEqual(none.objects, usual.objects);
   for (const [blocks, code] of [
     ['place x { in = core; use = [k.unit, k.walled]; count = 2; }', 'unreachable-door'],
     ['place x { in = core; use = k.unit; count = 1; support = shore; }', 'unreachable-door'],
@@ -270,6 +288,14 @@ const run = async (): Promise<void> => {
       assert.ok(Math.abs(hits / 72000 - share) < 0.04, `${id} at ${across}: ${hits}`);
     }
   }
+  const heard = (blocks: string) => {
+    const result = regional.planRegionalWorld(inputOf(1, `audio = k.calm; ${blocks}`));
+    assert.ok(result.ok, result.ok ? '' : result.error.message);
+    return result.plan.warnings.map((warning) => warning.message);
+  };
+  const shelf = 'shelf matches no height in w';
+  assert.deepEqual(heard(TOWN), [shelf], 'water and houses are there');
+  assert.deepEqual(heard(''), ['hearth matches no building in w', shelf]);
   const wide = regional.planRegionalWorld({ ...inputOf(1, ''), objectOf: () => grid([3, 1, 1]) });
   assert.equal(wide.ok || wide.error.code, 'world.decoration-too-large');
   const entry = { ...inputOf(1, TOWN), packages: [], readSource: read };

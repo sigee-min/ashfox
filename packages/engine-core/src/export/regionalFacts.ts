@@ -4,9 +4,11 @@
  */
 import {
   REGIONAL_INDEX_FILE,
+  joinRegionalFile,
   readRegionalIndex,
   regionalTileKey,
   type RegionalPlacement,
+  type RegionalPointer,
 } from '../../../library/sdk/spec/regionalIndex';
 
 export interface RegionalFacts {
@@ -37,10 +39,12 @@ export interface RegionalFacts {
 
 /** `read` takes a path below the directory that holds `current.json`. */
 export const regionalFacts = (read: (path: string) => Uint8Array): RegionalFacts => {
-  const text = (path: string): string => new TextDecoder().decode(read(path));
-  const { generation } = JSON.parse(text('current.json')) as { generation: string };
+  const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+  const { generation, indexParts } = JSON.parse(text(read('current.json'))) as RegionalPointer;
   const under = `generations/${generation}/`;
-  const { header, tiles } = readRegionalIndex(text(under + REGIONAL_INDEX_FILE));
+  const index = { path: REGIONAL_INDEX_FILE, parts: indexParts };
+  const lines = text(joinRegionalFile(index, (path) => read(under + path)));
+  const { header, tiles } = readRegionalIndex(lines);
   const levels = Array.from({ length: header.rootLevel + 1 }, (_, level) => ({
     level,
     tiles: 0,

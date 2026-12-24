@@ -6,6 +6,7 @@ import {
   resolveSettings,
   type AshfoxSettingsOverride,
 } from '../../../../settings';
+import { MAX_SURFACE_TILE_PX } from '../../../../../../../packages/library/sdk/spec/surface';
 import { assertSurfaceTilePx } from '../../../../textures/surface/pbrPack';
 import { baseTileId, isMasonryCapTile } from '../../../../textures/surface/materials/shared';
 import { tileSurfaceNormals, type TileSurface } from '../../../../textures/surface/normals';
@@ -272,9 +273,10 @@ const rasterAtlas = (
   records: readonly WorldSurface[],
   settings: AshfoxSettingsOverride | undefined,
   gutterPx: number,
+  maxTilePx: number,
 ) => {
-  const { blocks, world } = resolveSettings(settings);
-  const tilePx = assertSurfaceTilePx(world.terrainTilePx, 'world.terrainTilePx');
+  const { blocks } = resolveSettings(settings);
+  const tilePx = assertSurfaceTilePx(maxTilePx);
   const spec = terrainAtlasSpec(tilePx, records.length, gutterPx);
   const normalStrength = blocks.normalStrength / DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength;
   const descs = records.map(resolveSurfaceDescriptor);
@@ -335,8 +337,9 @@ const packAtlasWithGutter = (
   records: readonly WorldSurface[],
   settings: AshfoxSettingsOverride | undefined,
   gutterPx: number,
+  tilePx: number = MAX_SURFACE_TILE_PX,
 ): TerrainPbrAtlas => {
-  const sheets = rasterAtlas(records, settings, gutterPx);
+  const sheets = rasterAtlas(records, settings, gutterPx, tilePx);
   const { width, height } = sheets.spec;
   // Each sheet is let go once it is encoded: all three of a large atlas do not fit beside a PNG.
   const encode = (slot: 'base' | 'mr' | 'normal'): WorldAtlasPng => {
@@ -352,17 +355,21 @@ const packAtlasWithGutter = (
 };
 
 /** The texels of the atlas without a gutter, cell `i` of its grid holding record `i`. */
-export const rasterSurfaceAtlas = (records: readonly WorldSurface[]) =>
-  rasterAtlas(records, undefined, 0);
+export const rasterSurfaceAtlas = (
+  records: readonly WorldSurface[],
+  settings?: AshfoxSettingsOverride,
+) => rasterAtlas(records, settings, 0, MAX_SURFACE_TILE_PX);
 
 export const packSurfaceAtlas = (
   records: readonly WorldSurface[],
   settings?: AshfoxSettingsOverride,
-): TerrainPbrAtlas => packAtlasWithGutter(records, settings, 0);
+  tilePx?: number,
+): TerrainPbrAtlas => packAtlasWithGutter(records, settings, 0, tilePx);
 
 /** Packs both procedural and PBR-map surfaces into a mip-safe periodic-guttered 2D atlas. */
 export const packGutteredSurfaceAtlas = (
   records: readonly WorldSurface[],
   settings?: AshfoxSettingsOverride,
   gutterPx = 4,
-): TerrainPbrAtlas => packAtlasWithGutter(records, settings, gutterPx);
+  tilePx?: number,
+): TerrainPbrAtlas => packAtlasWithGutter(records, settings, gutterPx, tilePx);
