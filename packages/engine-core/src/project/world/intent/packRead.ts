@@ -83,6 +83,7 @@ type BlockCount = 'any' | 'some' | 'one' | 'optional';
 const BODIES: Readonly<Record<string, Readonly<Partial<Record<ChildWord, BlockCount>>>>> =
   WORLD_PACK_BODIES;
 const isNamed = (many: BlockCount | undefined) => many === 'any' || many === 'some';
+const isNeeded = (many: BlockCount) => many === 'one' || many === 'some';
 
 interface ParsedChild extends ParsedBlock {
   readonly word: ChildWord;
@@ -161,7 +162,7 @@ const readBody = (cursor: Cursor, kind: string, name: string, start: SourceSpan)
   });
   const span = joinSpans(start, close?.span ?? start);
   for (const [word, many] of Object.entries(words)) {
-    if (many !== 'one' || children.some((child) => child.word === word)) continue;
+    if (!isNeeded(many) || children.some((child) => child.word === word)) continue;
     const msg = `Export "${name}" has no ${word} block.`;
     cursor.fail('world.missing-block', msg, span, `Add ${word} { ... }.`);
   }
@@ -433,11 +434,6 @@ const addAudio = <G extends WorldSolvedStructure>(state: ReadState<G>, body: Par
     const written = Object.entries({ ...facts, stages, space }).filter(([, v]) => v !== undefined);
     return [{ name: child.name, preset, ...Object.fromEntries(written) } as WorldAmbienceRule];
   });
-  if (body.children.length === 0) {
-    const msg = `Audio "${body.name}" has no rule.`;
-    const hint = 'Add rule <name> { preset = alias.name; }.';
-    state.fail('world.empty-audio', msg, body.span, hint);
-  }
   readTableFields(state, 'audio', body);
   const sources = [...new Set([state.path, ...rules.map((rule) => rule.preset.path)])];
   addExport(state, 'audio', body.name, body.span, { kind: 'audio', sources, rules });
@@ -565,11 +561,6 @@ const addSurface = <G extends WorldSolvedStructure>(state: ReadState<G>, body: P
     const weight = layer.weight as number;
     return [{ name: child.name, block, weight, edge: (layer.edge ?? weight) as number }];
   });
-  if (blocks.length === 0) {
-    const msg = `Surface "${body.name}" has no layer.`;
-    const hint = 'Add layer <name> { block = alias.name; weight = 1; }.';
-    state.fail('world.empty-surface', msg, body.span, hint);
-  }
   for (const share of ['weight', 'edge'] as const) {
     if (layers.length === 0 || layers.some((layer) => layer[share] > 0)) continue;
     const msg = `Surface "${body.name}" has ${share} 0 on every layer.`;

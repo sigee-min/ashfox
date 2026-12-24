@@ -94,7 +94,7 @@ export const WORLD_PACK_BODIES = deepFreeze({
     end: 'one',
     junction_square: 'optional',
   },
-  edge: {},
+  edge: { item: 'some' },
   square: { ring: 'any' },
 } as const);
 
@@ -335,9 +335,19 @@ export const WORLD_PACK_TABLE = deepFreeze({
   edge: {
     at: {
       valueKind: 'enumList',
-      enumValues: ['drop', 'stair', 'verge', 'stair_foot', 'wall_foot', 'lot'],
+      enumValues: [
+        'drop',
+        'stair',
+        'terrace',
+        'verge',
+        'curb',
+        'stair_foot',
+        'wall_foot',
+        'corner',
+        'lot',
+      ],
       required: true,
-      help: 'Slots that take one: the drop side, stairs, the verge, the foot of stairs or walls, lots.',
+      help: 'Slots that take one: drop side, stairs, planted steps of a slope, verge, curb, foot of stairs or walls, corners of squares and junctions, lots.',
     },
     side: choice(['both', 'alternate'], 'Both sides at once, or left and right in turn.'),
     spacing: {
@@ -353,13 +363,10 @@ export const WORLD_PACK_TABLE = deepFreeze({
       defaultText: '(1, 1)',
       help: 'How many stand together.',
     },
-    use: {
-      valueKind: 'refOrList',
-      packRefs: ['prop'],
-      files: ['model', 'structure'],
-      required: true,
-      help: 'Props to set, alternating in that order.',
-    },
+    order: choice(
+      ['even', 'mixed'],
+      'even keeps the shares in one repeating order, mixed draws each from the seed of its place.',
+    ),
     attach: choice(['ground', 'wall', 'overhead'], 'What holds it.'),
     clear: count(0, 16, 'Free distance to doors, windows and other things along the edge.'),
     over_walk: {
@@ -367,6 +374,19 @@ export const WORLD_PACK_TABLE = deepFreeze({
       enumValues: ['true', 'false'],
       defaultText: 'false',
       help: 'true lets it reach over the way, above headroom.',
+    },
+  },
+  item: {
+    use: {
+      valueKind: 'ref',
+      packRefs: ['prop'],
+      files: ['model', 'structure'],
+      required: true,
+      help: 'The prop to set.',
+    },
+    weight: {
+      ...ratio(0, 1000, 'Relative share among the items of the edge rule.'),
+      minExclusive: true,
     },
   },
   square: {
@@ -467,9 +487,12 @@ const WORLD_PACK_SAMPLE = [
   '  }',
   '  export edge lanterns {',
   '    at = [drop, stair]; side = alternate; spacing = (5b, 9b);',
-  '    use = light; attach = ground; clear = 1b;',
+  '    order = even; attach = ground; clear = 1b; item lamp { use = light; weight = 1; }',
   '  }',
-  '  export edge hedge { at = [lot]; side = both; density = 1; use = shrub; attach = ground; clear = 1b; }',
+  '  export edge hedge {',
+  '    at = [lot]; side = both; density = 1; order = mixed; attach = ground; clear = 1b;',
+  '    item low { use = shrub; weight = 3; } item tall { use = light; weight = 1; }',
+  '  }',
   '  export square nook {',
   '    field = lane; center = light; outside = hedge;',
   '    ring curb { width = 1b; surface = flags; }',

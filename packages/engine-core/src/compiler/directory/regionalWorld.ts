@@ -74,7 +74,6 @@ const reject = (file: string, diagnostics: readonly WorldIntentDiagnostic[]): ne
   );
 };
 
-/** The modules whose exports a pack names beyond its own. */
 /** The modules whose records the surfaces and sounds of the packs name. */
 const recordModulesOf = (packs: readonly RegionalPack[]): readonly string[] =>
   packs.flatMap(({ content }) =>
