@@ -1,7 +1,8 @@
 /**
  * What a regional world draws: one mesh set per tile with shared materials, and one instanced mesh
  * per archetype part over the placements and plants of the shown tiles. An archetype with a crowd
- * file moves, and is drawn by the actors instead.
+ * file moves, and is drawn by the actors instead. A model key is the number of an archetype, or
+ * that of its `interior.glb` (`insideKey`).
  *
  * Owner: three/core. A tile is drawn hidden or shown; which one is the stream's decision.
  */
@@ -146,7 +147,13 @@ export interface RegionalArchetypeModel {
     readonly meta: AshfoxCrowdMeta;
     readonly words: Uint16Array;
   };
+  /** Its own maps; the arrays of the header are everyone's. */
+  readonly own: readonly THREE.Texture[];
 }
+
+/** The model key of the `interior.glb` of an archetype, and the archetype of a key. */
+export const insideKey = (archetype: number): number => -1 - archetype;
+const archetypeOf = (key: number): number => (key < 0 ? -1 - key : key);
 
 /**
  * COLOR_0.a of an array material is the layer of its vertex. Kept apart from the tint, no pass can
@@ -168,7 +175,7 @@ const dress = async (
   gltf: ThreeGltf,
   maps: NonNullable<RegionalArchetype['maps']>,
   textures: RegionalTextures,
-): Promise<void> => {
+): Promise<THREE.Texture[]> => {
   const sets = await Promise.all(maps.map((held) => textures.maps(held)));
   for (const mesh of meshesOf(gltf.scene)) {
     for (const material of [mesh.material].flat() as THREE.MeshStandardMaterial[]) {
@@ -184,6 +191,7 @@ const dress = async (
       if (!mesh.geometry.getAttribute('tangent')) material.normalScale.y = -1;
     }
   }
+  return sets.flatMap(({ map, mr, normal }) => [map, mr, normal].filter((t) => t !== undefined));
 };
 
 /** The header box of an archetype, which is from its pivot, in the frame of its file. */
@@ -215,24 +223,26 @@ const readModel = async (
   loader: ReturnType<ReturnType<typeof threeAdapter>['loader']['createGltfLoader']>,
   archetype: RegionalArchetype,
   signal: AbortSignal,
-): Promise<Pick<RegionalArchetypeModel, 'parts' | 'crowd'>> => {
-  const [exterior, meta, words] = await Promise.all(
-    ['exterior.glb', 'bat.json', 'bat.bin'].map((role) => {
+  inside: boolean,
+): Promise<Pick<RegionalArchetypeModel, 'parts' | 'crowd' | 'own'>> => {
+  const roles = inside ? ['interior.glb'] : ['exterior.glb', 'bat.json', 'bat.bin'];
+  const [model, meta, words] = await Promise.all(
+    roles.map((role) => {
       const file = archetype.files.find((held) => held.role === role);
       return file && source.file(file, signal);
     }),
   );
-  if (!exterior) return { parts: [] };
-  const gltf = await loader.parseAsync!(exterior.slice().buffer, '');
+  if (!model) return { parts: [], own: [] };
+  const gltf = await loader.parseAsync!(model.slice().buffer, '');
   gltf.scene.updateMatrixWorld(true);
-  if (archetype.maps) await dress(gltf, archetype.maps, textures);
-  if (!meta || !words) return { parts: meshesOf(gltf.scene).map(partOf) };
+  const own = !inside && archetype.maps ? await dress(gltf, archetype.maps, textures) : [];
+  if (!meta || !words) return { parts: meshesOf(gltf.scene).map(partOf), own };
   const crowd = {
     scene: gltf.scene,
     meta: { ...JSON.parse(new TextDecoder().decode(meta)), texture: 'bat.bin' },
     words: new Uint16Array(words.slice().buffer),
   };
-  return { parts: [], crowd };
+  return { parts: [], crowd, own };
 };
 
 /** One texture at a turn, before the tile that needs them shows: not all at the first draw. */
@@ -262,9 +272,20 @@ const disposeModel = ({ parts, crowd }: RegionalArchetypeModel): void => {
   }
 };
 
+/** Frees the parts of a model that stands nowhere; the arrays it samples stay. */
+const releaseModel = (model: RegionalArchetypeModel, textures: RegionalTextures): void => {
+  for (const { geometry, material, far } of model.parts) {
+    geometry.dispose();
+    material.dispose();
+    far?.dispose();
+  }
+  textures.release(model.own);
+};
+
 /**
- * The exterior files of the archetypes, each loaded once. A file that cannot be read leaves its
- * placements empty and is reported, so that the ground under it still streams.
+ * The files of the archetypes, each loaded once. A file that cannot be read leaves its placements
+ * empty and is reported, so that the ground under it still streams. What only stood in buildings
+ * can be dropped again.
  */
 export const createRegionalModels = (
   source: RegionalSource,
@@ -278,31 +299,60 @@ export const createRegionalModels = (
   bridge.attachMeshopt(loader);
   const loading = new Map<number, Promise<void>>();
   const models = new Map<number, RegionalArchetypeModel>();
+  /** Why a key has no model. */
+  const errors = new Map<number, string>();
+  /** Keys of what stands outdoors, whose models stay. */
+  const placed = new Set<number>();
   const { blockMeters } = source.index.header;
 
-  const read = async (archetype: RegionalArchetype): Promise<RegionalArchetypeModel> => {
-    const model = await readModel(source, textures, loader, archetype, signal);
+  const read = async (key: number): Promise<RegionalArchetypeModel> => {
+    const archetype = source.index.header.archetypes[archetypeOf(key)]!;
+    const model = await readModel(source, textures, loader, archetype, signal, key < 0);
     await uploadInTurns(model, signal, upload);
     return { ...model, bounds: boundsOf(archetype, blockMeters) };
   };
 
+  /** The model of something that stands in a building, until `drop`. */
+  const loadInside = (key: number): Promise<void> => {
+    let pending = loading.get(key);
+    if (!pending) {
+      const wanted: Promise<void> = read(key).then(
+        (model) => {
+          if (loading.get(key) === wanted) models.set(key, model);
+          else releaseModel(model, textures);
+        },
+        (error: unknown) => {
+          errors.set(key, error instanceof Error ? error.message : String(error));
+          onError(source.index.header.archetypes[archetypeOf(key)]!, error);
+        },
+      );
+      loading.set(key, (pending = wanted));
+    }
+    return pending;
+  };
+
   return {
     models,
-    load(index: number): Promise<void> {
-      let pending = loading.get(index);
-      if (!pending) {
-        const archetype = source.index.header.archetypes[index]!;
-        pending = read(archetype).then(
-          (model) => void models.set(index, model),
-          (error: unknown) => onError(archetype, error),
-        );
-        loading.set(index, pending);
-      }
-      return pending;
+    errors,
+    loadInside,
+    load(key: number): Promise<void> {
+      placed.add(key);
+      return loadInside(key);
+    },
+    /** Frees a model that only stood in buildings; answers whether it did. */
+    drop(key: number): boolean {
+      if (placed.has(key)) return false;
+      const model = models.get(key);
+      if (model) releaseModel(model, textures);
+      models.delete(key);
+      loading.delete(key);
+      errors.delete(key);
+      return true;
     },
     dispose(): void {
       for (const model of models.values()) disposeModel(model);
       models.clear();
+      loading.clear();
     },
   };
 };
@@ -313,7 +363,8 @@ interface InstanceSet {
   /** The stand-in of each mesh whose part has relief, in the same order. */
   far: (THREE.InstancedMesh | undefined)[];
   capacity: number;
-  placements: readonly RegionalPlacement[];
+  /** Where each instance stands, from the world root. */
+  spots: readonly THREE.Matrix4[];
   releaseWindows?: (() => void) | void;
 }
 
@@ -390,6 +441,8 @@ const createCutShadows = () => {
 
 class RegionalDraw {
   private readonly shownTiles = new Set<RegionalTileData>();
+  /** Water the damp ground follows: banks are of block columns, which only a finest tile has. */
+  readonly banks = new Set<THREE.Mesh>();
   /** Set by a swap: the closing walls of the shown tiles may stand elsewhere now. */
   private moved = false;
   private readonly sets = new Map<number, InstanceSet>();
@@ -397,12 +450,13 @@ class RegionalDraw {
   private readonly binder: ReturnType<typeof createTileBinder>;
   private readonly shadows = createCutShadows();
   private readonly pairsOf = new WeakMap<RegionalTileData, [THREE.Mesh, THREE.Mesh][]>();
-  /** Whether each placement was last drawn with depth written. */
-  private readonly reached = new WeakMap<RegionalPlacement, boolean>();
+  /** Whether each instance was last drawn with depth written. */
+  private readonly reached = new WeakMap<THREE.Matrix4, boolean>();
+  /** What stands inside the buildings, by model key. */
+  private furnished: ReadonlyMap<number, readonly THREE.Matrix4[]> = new Map();
   private readonly box = new THREE.Box3();
   private readonly worldPlaced = new THREE.Matrix4();
   private readonly dirty = new Set<number>();
-  private readonly placed = new THREE.Matrix4();
   private readonly instance = new THREE.Matrix4();
 
   constructor(
@@ -437,6 +491,7 @@ class RegionalDraw {
       data.meshes,
     );
     if (!shown) for (const mesh of water) this.deps.waterMeshes.delete(mesh);
+    for (const mesh of data.tile.level ? [] : water) this.banks[shown ? 'add' : 'delete'](mesh);
     if (shown) this.shownTiles.add(data);
     else this.shownTiles.delete(data);
     this.moved = true;
@@ -485,13 +540,29 @@ class RegionalDraw {
         far.visible = !near.visible;
       }
     }
-    for (const [archetype, set] of this.sets) {
-      const model = this.models.get(archetype)!;
+    for (const [key, set] of this.sets) {
+      const model = this.models.get(key)!;
       const moved =
         set.far.some((mesh) => mesh !== undefined) &&
-        set.placements.some((at) => this.reaches(archetype, model, at) !== this.reached.get(at));
-      if (moved) this.place(archetype, model, set);
+        set.spots.some((at) => this.reaches(model, at) !== this.reached.get(at));
+      if (moved) this.place(model, set);
     }
+  }
+
+  /** Stands what is inside buildings, in place of what stood there before. */
+  furnish(spots: ReadonlyMap<number, readonly THREE.Matrix4[]>): void {
+    const keys = new Set([...this.furnished.keys(), ...spots.keys()]);
+    this.furnished = spots;
+    for (const key of keys) this.rebuild(key);
+  }
+
+  /** Drops the instances of a model that is about to be released. */
+  forget(key: number): void {
+    const set = this.sets.get(key);
+    if (!set) return;
+    this.clearSet(set);
+    set.holder.removeFromParent();
+    this.sets.delete(key);
   }
 
   dispose(): void {
@@ -505,44 +576,39 @@ class RegionalDraw {
     this.shadows.dispose();
   }
 
-  private reaches(
-    archetype: number,
-    model: RegionalArchetypeModel,
-    placement: RegionalPlacement,
-  ): boolean {
-    const design = this.header.archetypes[archetype]!;
-    regionalPlacementMatrix(this.header, design, placement, this.placed);
-    this.worldPlaced.multiplyMatrices(this.deps.root.matrixWorld, this.placed);
+  private reaches(model: RegionalArchetypeModel, spot: THREE.Matrix4): boolean {
+    this.worldPlaced.multiplyMatrices(this.deps.root.matrixWorld, spot);
     return this.relief.near(this.box.copy(model.bounds).applyMatrix4(this.worldPlaced));
   }
 
-  /** Puts the placements of an archetype on its meshes, or on their stand-ins when far. */
-  private place(archetype: number, model: RegionalArchetypeModel, set: InstanceSet): void {
-    for (const placement of set.placements) {
-      this.reached.set(placement, this.reaches(archetype, model, placement));
-    }
-    const fill = (mesh: THREE.InstancedMesh, at: number, list: readonly RegionalPlacement[]) =>
-      this.fill(mesh, archetype, model.parts[at]!.matrix, list);
+  /** Puts the instances of a model on its meshes, or on their stand-ins when far. */
+  private place(model: RegionalArchetypeModel, set: InstanceSet): void {
+    for (const spot of set.spots) this.reached.set(spot, this.reaches(model, spot));
+    const fill = (mesh: THREE.InstancedMesh, at: number, list: readonly THREE.Matrix4[]) =>
+      this.fill(mesh, model.parts[at]!.matrix, list);
     set.meshes.forEach((mesh, at) => {
       const far = set.far[at];
-      if (!far) return fill(mesh, at, set.placements);
-      const near = set.placements.filter((placement) => this.reached.get(placement));
-      fill(mesh, at, near);
-      const rest = set.placements.filter((placement) => !this.reached.get(placement));
-      fill(far, at, rest);
+      if (!far) return fill(mesh, at, set.spots);
+      fill(
+        mesh,
+        at,
+        set.spots.filter((spot) => this.reached.get(spot)),
+      );
+      fill(
+        far,
+        at,
+        set.spots.filter((spot) => !this.reached.get(spot)),
+      );
     });
   }
 
   private fill(
     mesh: THREE.InstancedMesh,
-    archetype: number,
     part: THREE.Matrix4,
-    list: readonly RegionalPlacement[],
+    list: readonly THREE.Matrix4[],
   ): void {
-    const design = this.header.archetypes[archetype]!;
-    list.forEach((placement, slot) => {
-      regionalPlacementMatrix(this.header, design, placement, this.placed);
-      mesh.setMatrixAt(slot, this.instance.multiplyMatrices(this.placed, part));
+    list.forEach((spot, slot) => {
+      mesh.setMatrixAt(slot, this.instance.multiplyMatrices(spot, part));
     });
     mesh.count = list.length;
     mesh.visible = list.length > 0;
@@ -562,14 +628,15 @@ class RegionalDraw {
     set.capacity = 0;
   }
 
-  /** The set of an archetype with room for `count` instances; a new one starts its programs. */
-  private setFor(archetype: number, model: RegionalArchetypeModel, count: number): InstanceSet {
-    let set = this.sets.get(archetype);
+  /** The set of a model with room for `count` instances; a new one starts its programs. */
+  private setFor(key: number, model: RegionalArchetypeModel, count: number): InstanceSet {
+    let set = this.sets.get(key);
     if (!set) {
-      set = { holder: new THREE.Group(), meshes: [], far: [], capacity: 0, placements: [] };
-      set.holder.name = this.header.archetypes[archetype]!.id;
+      set = { holder: new THREE.Group(), meshes: [], far: [], capacity: 0, spots: [] };
+      const { id } = this.header.archetypes[archetypeOf(key)]!;
+      set.holder.name = key < 0 ? `${id}:interior` : id;
       this.deps.root.add(set.holder);
-      this.sets.set(archetype, set);
+      this.sets.set(key, set);
     }
     if (count <= set.capacity) return set;
     this.clearSet(set);
@@ -620,15 +687,18 @@ class RegionalDraw {
     deps.compile(set.holder);
   }
 
-  private rebuild(archetype: number): void {
-    const model = this.models.get(archetype);
+  private rebuild(key: number): void {
+    const model = this.models.get(key);
     if (!model || model.crowd) return;
-    const placements = [...this.shownTiles]
+    const design = this.header.archetypes[archetypeOf(key)]!;
+    const spots = [...this.shownTiles]
       .flatMap((data) => [...data.placements, ...data.plants])
-      .filter((placement) => placement.archetype === archetype);
-    const set = this.setFor(archetype, model, placements.length);
-    set.placements = placements;
-    this.place(archetype, model, set);
+      .filter((placement) => placement.archetype === key)
+      .map((at) => regionalPlacementMatrix(this.header, design, at, new THREE.Matrix4()))
+      .concat(this.furnished.get(key) ?? []);
+    const set = this.setFor(key, model, spots.length);
+    set.spots = spots;
+    this.place(model, set);
   }
 }
 

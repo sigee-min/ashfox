@@ -4,12 +4,16 @@
  * Owner: three/core.
  * Guarantees: every byte handed out matched its digest, from the index, whose digest names the
  * generation, down to one section of a tile pack. A missing, short or changed file is an error.
+ * A file that lies in parts is joined here; one that is not the file named is asked for again.
  */
 import {
-  REGIONAL_INDEX_FILE,
+  joinRegionalFile,
   readRegionalIndex,
+  REGIONAL_INDEX_FILE,
+  regionalPartPaths,
   type RegionalFileRef,
   type RegionalIndex,
+  type RegionalPointer,
   type RegionalRange,
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
@@ -19,6 +23,12 @@ type Bytes = Uint8Array<ArrayBuffer>;
 
 export interface RegionalSource {
   readonly index: RegionalIndex;
+  /** The bytes of `current.json`, the generation it names and the parts of its index. */
+  readonly pointer: Bytes;
+  readonly generation: string;
+  readonly indexParts?: readonly string[];
+  /** One file as it lies on disk, by its path in the generation. */
+  readonly stored: (path: string, sha256: string, signal?: AbortSignal) => Promise<Bytes>;
   /** A whole file of the generation: a texture or a file of an archetype. */
   readonly file: (ref: RegionalFileRef, signal?: AbortSignal) => Promise<Bytes>;
   /**
@@ -41,8 +51,11 @@ const hexDigest = async (bytes: Bytes): Promise<string> => {
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
 };
 
+const matches = async (bytes: Bytes, sha256: string): Promise<boolean> =>
+  `sha256:${await hexDigest(bytes)}` === sha256;
+
 const verified = async (bytes: Bytes, sha256: string, label: string): Promise<Bytes> =>
-  `sha256:${await hexDigest(bytes)}` === sha256
+  (await matches(bytes, sha256))
     ? bytes
     : failSource(`${label} is not the bytes that its index names`);
 
@@ -79,11 +92,16 @@ export const openRegionalSource = async (
   },
 ): Promise<RegionalSource> => {
   const { fetchFn } = options;
-  const get = async (from: string, signal?: AbortSignal, range?: Run): Promise<Bytes> => {
+  const get = async (
+    from: string,
+    signal?: AbortSignal,
+    range?: Run,
+    cache?: RequestCache,
+  ): Promise<Bytes> => {
     const headers = range && {
       Range: `bytes=${range.offset}-${range.offset + range.length - 1}`,
     };
-    const response = await fetchFn(from, { signal, headers });
+    const response = await fetchFn(from, { signal, headers, cache });
     if (!response.ok) failSource(`HTTP ${response.status} for ${from}`);
     const body = new Uint8Array(await response.arrayBuffer());
     signal?.throwIfAborted();
@@ -95,18 +113,40 @@ export const openRegionalSource = async (
   if (options.sha256 && (await hexDigest(pointer)) !== options.sha256) {
     failSource(`${url} is not the world that the manifest names`);
   }
-  const { generation } = JSON.parse(new TextDecoder().decode(pointer)) as {
-    generation: unknown;
-  };
+  const { generation, indexParts } = JSON.parse(
+    new TextDecoder().decode(pointer),
+  ) as RegionalPointer;
   if (typeof generation !== 'string' || !/^[0-9a-f]{64}$/.test(generation)) {
     failSource(`${url} names no generation`);
   }
   const at = (path: string): string => resolveRelUrl(`generations/${generation}/${path}`, url);
-  const bytes = await get(at(REGIONAL_INDEX_FILE), options.signal);
-  await verified(bytes, `sha256:${generation}`, REGIONAL_INDEX_FILE);
+  // A file that is not the one named is asked for once more, past what a cache holds.
+  const stored = async (path: string, sha256: string, signal?: AbortSignal): Promise<Bytes> => {
+    const bytes = await get(at(path), signal);
+    if (await matches(bytes, sha256)) return bytes;
+    return verified(await get(at(path), signal, undefined, 'reload'), sha256, path);
+  };
+  const whole = async (
+    file: Pick<RegionalFileRef, 'path' | 'sha256' | 'parts'>,
+    signal?: AbortSignal,
+  ): Promise<Bytes> => {
+    const pieces = await Promise.all(
+      regionalPartPaths(file).map((path, part) =>
+        stored(path, file.parts?.[part] ?? file.sha256, signal),
+      ),
+    );
+    if (!file.parts) return pieces[0]!;
+    const joined = joinRegionalFile(file, (_, part) => pieces[part]!) as Bytes;
+    return verified(joined, file.sha256, file.path);
+  };
+  const listed = { path: REGIONAL_INDEX_FILE, sha256: `sha256:${generation}`, parts: indexParts };
   return {
-    index: readRegionalIndex(new TextDecoder().decode(bytes)),
-    file: async (ref, signal) => verified(await get(at(ref.path), signal), ref.sha256, ref.path),
+    index: readRegionalIndex(new TextDecoder().decode(await whole(listed, options.signal))),
+    pointer,
+    generation: generation as string,
+    indexParts,
+    stored,
+    file: whole,
     sections: async (tile, names, signal) => {
       const found = new Map<string, Bytes>();
       await Promise.all(
