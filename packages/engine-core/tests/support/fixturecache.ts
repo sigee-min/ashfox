@@ -114,10 +114,12 @@ const reapDeadLock = (lockFile: string): void => {
 
 type Published<T> = { readonly value: T } | null;
 
-const readPublished = <T>(
-  files: { readonly done: string; readonly failed: string },
-  codec: FixtureCodec<T>,
-): Published<T> => {
+interface PublishFiles {
+  readonly done: string;
+  readonly failed: string;
+}
+
+const readPublished = <T>(files: PublishFiles, codec: FixtureCodec<T>): Published<T> => {
   if (fs.existsSync(files.failed)) {
     throw new Error(
       `Fixture compile failed in another unit: ${fs.readFileSync(files.failed, 'utf8')}`,
@@ -131,27 +133,30 @@ const readPublished = <T>(
   return { value };
 };
 
+const addCompile = (started: number, cpu: NodeJS.CpuUsage): void => {
+  const stats = unitStats();
+  if (!stats) return;
+  const used = process.cpuUsage(cpu);
+  stats.compileMs += performance.now() - started;
+  stats.compileCpuMs += (used.user + used.system) / 1000;
+};
+
 const measuredCompile = <T>(produce: () => T): T => {
-  const started = performance.now();
-  const cpu = process.cpuUsage();
+  const [started, cpu] = [performance.now(), process.cpuUsage()];
   try {
     return produce();
   } finally {
-    const stats = unitStats();
-    if (stats) {
-      const used = process.cpuUsage(cpu);
-      stats.compileMs += performance.now() - started;
-      stats.compileCpuMs += (used.user + used.system) / 1000;
-    }
+    addCompile(started, cpu);
   }
 };
 
+const publishFailure = (files: PublishFiles, error: unknown): void => {
+  const detail = error instanceof Error ? error.message : String(error);
+  writeAtomic(files.failed, `pid ${process.pid}: ${detail}`);
+};
+
 /** Compile and publish count as this unit's compile; a failure is published instead. */
-const produceAndPublish = <T>(
-  files: { readonly done: string; readonly failed: string },
-  produce: () => T,
-  codec: FixtureCodec<T>,
-): T => {
+const produceAndPublish = <T>(files: PublishFiles, produce: () => T, codec: FixtureCodec<T>): T => {
   try {
     return measuredCompile(() => {
       const value = produce();
@@ -159,8 +164,7 @@ const produceAndPublish = <T>(
       return value;
     });
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    writeAtomic(files.failed, `pid ${process.pid}: ${detail}`);
+    publishFailure(files, error);
     throw error;
   }
 };
@@ -176,25 +180,43 @@ const acquireLock = (lockFile: string): number | null => {
   }
 };
 
-const singleFlight = <T>(dir: string, key: string, produce: () => T, codec: FixtureCodec<T>): T => {
+/** The published fixture, or the lock under which this unit has to publish it. */
+const claim = <T>(
+  dir: string,
+  key: string,
+  codec: FixtureCodec<T>,
+): { readonly value: T } | { readonly files: PublishFiles; readonly release: () => void } => {
+  fs.mkdirSync(dir, { recursive: true });
   const files = { done: path.join(dir, `${key}.bin`), failed: path.join(dir, `${key}.failed`) };
   const lockFile = path.join(dir, `${key}.lock`);
   while (true) {
     const published = readPublished(files, codec);
-    if (published) return published.value;
+    if (published) return published;
     const fd = acquireLock(lockFile);
     if (fd === null) {
       reapDeadLock(lockFile);
       sleepMs(WAIT_POLL_MS);
       continue;
     }
-    try {
-      const raced = readPublished(files, codec);
-      return raced ? raced.value : produceAndPublish(files, produce, codec);
-    } finally {
+    const release = () => {
       fs.closeSync(fd);
       fs.rmSync(lockFile, { force: true });
-    }
+    };
+    // Another unit may have published between the look and the lock.
+    if (!fs.existsSync(files.done) && !fs.existsSync(files.failed)) return { files, release };
+    release();
+  }
+};
+
+/** Books the time in `run` that is neither this unit's compile nor its load as waiting. */
+const waiting = <T>(run: () => T): T => {
+  const stats = unitStats();
+  const own = () => (stats ? stats.compileMs + stats.loadMs : 0);
+  const [before, started] = [own(), performance.now()];
+  try {
+    return run();
+  } finally {
+    if (stats) stats.waitMs += Math.max(0, performance.now() - started - (own() - before));
   }
 };
 
@@ -205,16 +227,34 @@ const singleFlight = <T>(dir: string, key: string, produce: () => T, codec: Fixt
 export const sharedFixture = <T>(key: string, produce: () => T, codec: FixtureCodec<T>): T => {
   const dir = process.env[FIXTURE_CACHE_DIR_ENV];
   if (!dir) return measuredCompile(produce);
-  fs.mkdirSync(dir, { recursive: true });
-  const stats = unitStats();
-  const before = stats ? stats.compileMs + stats.loadMs : 0;
-  const started = performance.now();
+  const claimed = waiting(() => claim(dir, key, codec));
+  if ('value' in claimed) return claimed.value;
   try {
-    return singleFlight(dir, key, produce, codec);
+    return produceAndPublish(claimed.files, produce, codec);
   } finally {
-    if (stats) {
-      const own = stats.compileMs + stats.loadMs - before;
-      stats.waitMs += Math.max(0, performance.now() - started - own);
-    }
+    claimed.release();
+  }
+};
+
+/** `sharedFixture` for a fixture that takes awaiting to make; who waits for it blocks. */
+export const sharedFixtureAsync = async <T>(
+  key: string,
+  produce: () => Promise<T>,
+  codec: FixtureCodec<T>,
+): Promise<T> => {
+  const dir = process.env[FIXTURE_CACHE_DIR_ENV];
+  const claimed = dir ? waiting(() => claim(dir, key, codec)) : undefined;
+  if (claimed && 'value' in claimed) return claimed.value;
+  const [started, cpu] = [performance.now(), process.cpuUsage()];
+  try {
+    const value = await produce();
+    if (claimed) writeAtomic(claimed.files.done, codec.encode(value));
+    return value;
+  } catch (error) {
+    if (claimed) publishFailure(claimed.files, error);
+    throw error;
+  } finally {
+    addCompile(started, cpu);
+    claimed?.release();
   }
 };
