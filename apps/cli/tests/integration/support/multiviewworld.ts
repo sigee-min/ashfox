@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
 export const KIT = `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
   export terrain land { base = 7m; relief = 2m; sea = 0m; top = ground.GrassTopSurface; } }`;
 
@@ -18,3 +21,18 @@ world multiview_probe {
   preview invalid_weather { camera = top; wetness = 0; }
 }
 `;
+
+// Nothing that builds this world reads a pixel of it: the ground beyond the bounds is left out.
+const UNSEEN = WORLD.replace('projection_scale = 76', 'projection_scale = 1').replace(
+  /(camera = perspective;[^\n]*?) size = \(96, 64\);/g,
+  '$1',
+);
+
+/** The probe world with a second top view, and its kit, written under `root`. */
+export const writeProbeWorld = (root: string): string => {
+  const world = path.join(root, 'multiview_probe.ashfox');
+  fs.writeFileSync(path.join(root, 'kit.ashfox'), KIT);
+  const second = 'preview second_map { camera = top; size = (96, 64); }\n  preview top_map {';
+  fs.writeFileSync(world, UNSEEN.replace('preview top_map {', second));
+  return world;
+};
