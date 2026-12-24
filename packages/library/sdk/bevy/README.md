@@ -71,9 +71,9 @@ Consumers reading posed bone `GlobalTransform`s or socket attachments should sch
   `valleyMist`, `alpenglow`, and `mieHalo` (with `render`, `aerial_agx.wgsl` draws all four;
   `mieHalo` also reddens the low-sun plan); in all profiles, `weather` (manifest
   `wetness`/`puddleLevel`/`rippleRate` are not copied into `AshfoxLookPlan`; with `render` enabled,
-  set `AshfoxWetnessState` directly). `grade` (`saturation`, `shadowFade`, `highlightFade`; neutral
-  defaults `1`, `0`, `0`) is mapped right after AgX in `aerial_agx.wgsl` via shared
-  `filmGrade.core.glsl`.
+  set `AshfoxWetnessState` directly). `grade` (`saturation`, `shadowFade`, `highlightFade`,
+  `contrast`; neutral defaults `1`, `0`, `0`, `1`) is mapped right after AgX in `aerial_agx.wgsl`
+  via shared `filmGrade.core.glsl`.
 
 ## Commands
 
