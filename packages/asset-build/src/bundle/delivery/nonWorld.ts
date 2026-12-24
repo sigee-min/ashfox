@@ -32,7 +32,7 @@ export const NON_WORLD_DELIVERY_REGISTRY: NonWorldDeliveryRegistry = Object.free
   vfx: vfxDeliveryStrategy,
 });
 
-export interface DeliveredTargetResult {
+interface DeliveredTargetResult {
   readonly files: readonly Artifact[];
   readonly lineageTemplate?: Record<string, unknown>;
   readonly performance?: GlbPerformanceMetrics;
@@ -46,20 +46,20 @@ declare class AuditedProductDeliveryHandle {
   private readonly [auditedDeliveryBrand]: true;
 }
 
-export type AuditedProductDelivery = AuditedProductDeliveryHandle;
+type AuditedProductDelivery = AuditedProductDeliveryHandle;
 
 const auditedDeliveryProducts = new WeakMap<AuditedProductDelivery, DeliveryProductBase>();
 
-export const readAuditedProductDelivery = (
+const readAuditedProductDelivery = (
   handle: AuditedProductDelivery,
 ): DeliveryProductBase | undefined =>
   typeof handle === 'object' && handle !== null ? auditedDeliveryProducts.get(handle) : undefined;
 
-export type AuditedDeliveryCompileContext = Omit<DeliveryCompileContext, 'settings'> & {
+type AuditedDeliveryCompileContext = Omit<DeliveryCompileContext, 'settings'> & {
   readonly settings?: never;
 };
 
-export const prepareWithStrategy = <TProduct extends DeliveryProductBase>(
+const prepareWithStrategy = <TProduct extends DeliveryProductBase>(
   strategy: ProductDeliveryStrategy<TProduct>,
   product: TProduct,
   targetName: string,
@@ -71,7 +71,7 @@ export const prepareWithStrategy = <TProduct extends DeliveryProductBase>(
   return handle;
 };
 
-export const deliverWithStrategy = async <TProduct extends DeliveryProductBase>(
+const deliverWithStrategy = async <TProduct extends DeliveryProductBase>(
   strategy: ProductDeliveryStrategy<TProduct>,
   target: DeliveryTarget,
   product: TProduct,

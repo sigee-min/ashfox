@@ -124,6 +124,9 @@ A named view for pictures. It does not change the world.
 - `size`, `look`, `quality`, `background`: the picture.
 - A `camera { fov = 56; }` block sets the lens.
 
+A world needs a perspective preview with `at` and `target`, or a plaza that a street reaches; otherwise
+the build refuses it with `world.no-start-view`.
+
 ## Packs
 
 A pack is a module with one named export per definition.

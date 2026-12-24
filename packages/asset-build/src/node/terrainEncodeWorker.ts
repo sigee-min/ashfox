@@ -16,16 +16,6 @@ declare const ASHFOX_LOAD_KTX2_ENCODER:
     })
   | undefined;
 
-export interface TerrainBatchJob {
-  readonly width: number;
-  readonly height: number;
-  /** Lets the encoder make the mip chain; without it the file holds the layers as given. */
-  readonly mipGen: boolean;
-  readonly srgb: boolean;
-  readonly normalRenorm: boolean;
-  readonly layers: readonly Uint8Array[];
-}
-
 export type TerrainEncodeRequest =
   | {
       readonly id: number;
@@ -299,13 +289,23 @@ const startTerrainEncodeWorker = (): void => {
   });
 };
 
+/**
+ * This file. A pool worker runs an evaluated bundle that names only its entry, which lies in
+ * `src/node` or `src/entries`.
+ */
+const sourceFile = (): string => {
+  if (__filename !== '[worker eval]') return __filename;
+  const { workerModulePath } = workerData as { workerModulePath: string };
+  return path.join(path.dirname(workerModulePath), '../node/terrainEncodeWorker.ts');
+};
+
 let cachedSourceWorkerBundle: string | null = null;
 
 const compileSourceWorkerBundle = (): string => {
   if (cachedSourceWorkerBundle === null) {
-    const esbuild = createRequire(__filename)('esbuild') as typeof import('esbuild');
+    const esbuild = createRequire(sourceFile())('esbuild') as typeof import('esbuild');
     cachedSourceWorkerBundle = esbuild.buildSync({
-      entryPoints: [__filename],
+      entryPoints: [sourceFile()],
       bundle: true,
       platform: 'node',
       target: 'node24',

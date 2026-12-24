@@ -99,6 +99,9 @@ prop과 actor입니다.
 - `size`, `look`, `quality`, `background`: 그림 설정입니다.
 - `camera { fov = 56; }` 블록은 렌즈를 정합니다.
 
+월드에는 `at`과 `target`을 적은 perspective preview나 길이 닿는 plaza가 있어야 합니다. 둘 다 없으면 빌드가
+`world.no-start-view`로 거절합니다.
+
 ## 팩
 
 팩은 정의마다 이름을 붙여 내보내는 모듈입니다.

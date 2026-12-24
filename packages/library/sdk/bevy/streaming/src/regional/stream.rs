@@ -29,8 +29,9 @@ pub struct RegionalBudget {
     pub uploads: usize,
     /// Bytes uploaded in one step, checked before each tile.
     pub upload_bytes: u64,
-    /// Bytes of uploaded tiles. A refinement leaves a quarter of it free, so that moving away
-    /// never runs out of room.
+    /// Bytes of uploaded tiles and interiors. A refinement leaves a quarter of it free, so that
+    /// moving away never runs out of room. Tiles never wait for an interior: interiors fit into
+    /// what the tiles leave below that quarter and give way when the tiles grow.
     pub resident_bytes: u64,
 }
 
@@ -49,7 +50,7 @@ pub struct RegionalStreamStats {
     pub last_error: Option<String>,
     /// Bytes being read.
     pub request_bytes: u64,
-    /// Bytes of uploaded tiles.
+    /// Bytes of uploaded tiles and of what else is held.
     pub resident_bytes: u64,
     /// Tiles uploaded by the last step.
     pub uploads: usize,
@@ -109,7 +110,10 @@ pub struct RegionalStream {
     clock: u64,
     in_bytes: u64,
     loading: usize,
+    /// Bytes of uploaded tiles.
     resident: u64,
+    /// Bytes [`Self::hold`] gave out.
+    held: u64,
     uploads: usize,
     last_error: Option<String>,
 }
@@ -132,6 +136,7 @@ impl RegionalStream {
             in_bytes: 0,
             loading: 0,
             resident: 0,
+            held: 0,
             uploads: 0,
             last_error: None,
         }
@@ -467,6 +472,27 @@ impl RegionalStream {
         }
     }
 
+    /// Takes `bytes` of the resident bytes for something that is not a tile, as long as that
+    /// leaves the quarter a refinement leaves. False when there is no such room.
+    pub fn hold(&mut self, bytes: u64) -> bool {
+        let fits = self.resident + self.held + bytes <= self.budget.resident_bytes / 4 * 3;
+        if fits {
+            self.held += bytes;
+        }
+        fits
+    }
+
+    /// Gives back what [`Self::hold`] took.
+    pub fn free(&mut self, bytes: u64) {
+        self.held -= bytes;
+    }
+
+    /// Whether tiles have since taken room that [`Self::hold`] gave, so that something held has
+    /// to go.
+    pub fn squeezed(&self) -> bool {
+        self.held > 0 && self.resident + self.held > self.budget.resident_bytes / 4 * 3
+    }
+
     /// The tiles on screen, in order.
     pub fn shown(&self) -> impl Iterator<Item = TileKey> + use<'_> {
         self.shown.iter().copied()
@@ -487,7 +513,7 @@ impl RegionalStream {
             failed: self.wanted.iter().filter(|&&k| self.has_failed(k)).count(),
             last_error: self.last_error.clone(),
             request_bytes: self.in_bytes,
-            resident_bytes: self.resident,
+            resident_bytes: self.resident + self.held,
             uploads: self.uploads,
         }
     }

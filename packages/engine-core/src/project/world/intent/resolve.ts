@@ -36,7 +36,7 @@ import type {
   WorldThreshold,
 } from './types';
 
-export interface WorldResolveResult {
+interface WorldResolveResult {
   readonly intent: WorldIntent | null;
   readonly diagnostics: readonly WorldIntentDiagnostic[];
 }

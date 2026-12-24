@@ -4,10 +4,6 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 require('../../../scripts/tests/tsRegister.js').register();
-const {
-  WORLD_DELIVERY_FILE,
-  buildWorldDeliveryArtifacts,
-} = require('../../../packages/asset-build/src/index.ts');
 const { galleryDomain, is3dDomain } = require('../domains');
 const { catalogFileStem } = require('./compile');
 const { inspectGlbMeta, parsePngDimensions, parseWavInfo, writeWaveSvg } = require('./inspect');
@@ -15,33 +11,11 @@ const { formatGlbSpecs, formatPngSpecs, formatSoundSpecs } = require('./specs');
 
 const hashDigest = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 12);
 const withVersion = (href, bytes) => `${href}?v=${hashDigest(bytes)}`;
-const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 const writeFileBytes = (outDir, relPath, bytes) => {
   const dest = path.join(outDir, relPath);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.writeFileSync(dest, bytes);
-};
-
-const publishHostedWorld = (id, folder, files, outDir) => {
-  fs.rmSync(path.join(outDir, folder), { recursive: true, force: true });
-  const sourceFiles = files
-    .filter(([file]) => path.posix.relative(folder, file) !== WORLD_DELIVERY_FILE)
-    .map(([file, bytes]) => ({
-      path: path.posix.relative(folder, file),
-      bytes: bytes instanceof Uint8Array ? bytes : Buffer.from(bytes),
-    }));
-  const projected = buildWorldDeliveryArtifacts(id, sourceFiles, { layout: 'hosted' });
-  let deliveryBytes;
-  for (const file of projected.files) {
-    writeFileBytes(outDir, path.posix.join(folder, file.path), file.bytes);
-    if (file.path === WORLD_DELIVERY_FILE) deliveryBytes = file.bytes;
-  }
-  const version = hashDigest(deliveryBytes);
-  return {
-    version,
-    deliveryHref: `/media/catalog/${folder}/${WORLD_DELIVERY_FILE}?v=${version}`,
-  };
 };
 
 const buildSoundMetadata = (asset, outDir) => {
@@ -131,22 +105,13 @@ const buildEntryRecord = (entry, compiled, paths) => {
   const files = [[asset.outputFile, asset.bytes]];
   for (const extra of asset.extraFiles || []) files.push([extra.outPath, extra.bytes]);
   const isWorld = asset.domain === 'world';
-  let outputHref;
-  let downloadHref = null;
-  let deliveryHref = null;
+  // A world is many files under one folder, which holds nothing of an earlier build.
   if (isWorld) {
-    const folder = path.posix.dirname(asset.outputFile);
-    const delivery = publishHostedWorld(entry.id, folder, files, paths.outDir);
-    for (const interior of asset.interiorFiles || []) {
-      writeFileBytes(paths.outDir, interior.outPath, interior.bytes);
-    }
-    outputHref = `/media/catalog/${asset.outputFile}?v=${delivery.version}`;
-    deliveryHref = delivery.deliveryHref;
-  } else {
-    outputHref = withVersion(`/media/catalog/${asset.outputFile}`, asset.bytes);
-    downloadHref = outputHref;
-    for (const [file, bytes] of files) writeFileBytes(paths.outDir, file, bytes);
+    const folder = path.join(paths.outDir, path.posix.dirname(asset.outputFile));
+    fs.rmSync(folder, { recursive: true, force: true });
   }
+  for (const [file, bytes] of files) writeFileBytes(paths.outDir, file, bytes);
+  const outputHref = withVersion(`/media/catalog/${asset.outputFile}`, asset.bytes);
   const media = resolveEntryMedia(entry, asset, paths);
   return {
     id: entry.id,
@@ -164,25 +129,12 @@ const buildEntryRecord = (entry, compiled, paths) => {
     sourcePath: asset.sourcePath,
     sourceHref: `/${asset.sourcePath.replace(/^docs\//, '')}`,
     outputHref,
-    ...(isWorld ? { deliveryHref } : { downloadHref }),
+    ...(isWorld ? {} : { downloadHref: outputHref }),
     thumbHref: media.thumbHref,
     alternateHref: media.alternateHref,
     alternateWaveHref: media.alternateWaveHref,
     tags: entry.tags,
   };
-};
-
-const attachWorldStructures = (catalog, compiled) => {
-  for (const record of catalog) {
-    if (record.domain !== 'world') continue;
-    const interiors = compiled.get(record.id)?.structureInteriors;
-    if (!interiors) continue;
-    const entries = Object.entries(interiors)
-      .sort(([a], [b]) => compareText(a, b))
-      .map(([id, { outPath, bytes }]) => [id, withVersion(`/media/catalog/${outPath}`, bytes)]);
-    if (entries.length > 0) record.structures = Object.fromEntries(entries);
-    else delete record.structures;
-  }
 };
 
 const applyRenderedThumbnails = (catalog, outDir) => {
@@ -194,6 +146,5 @@ const applyRenderedThumbnails = (catalog, outDir) => {
 
 module.exports = {
   applyRenderedThumbnails,
-  attachWorldStructures,
   buildEntryRecord,
 };

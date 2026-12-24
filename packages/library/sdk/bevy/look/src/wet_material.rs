@@ -22,6 +22,10 @@ use bevy::render::render_resource::{
 };
 use bevy::shader::{Shader, ShaderRef};
 
+/// A `MeshTag` with this bit holds in its low byte how far a roof shelters the mesh, 255 for
+/// wholly; the wet material keeps that much of the weather off it.
+pub const ASHFOX_SHELTER_TAG: u32 = 1 << 31;
+
 /// Fixed internal handle for the Bevy `MaterialExtension` shader built from `wet.wgsl`.
 pub const WET_EXT_SHADER_HANDLE: Handle<Shader> =
     uuid_handle!("4a7d93c1-2e8b-4f10-b5d4-9e0c6a21f408");
@@ -293,6 +297,7 @@ pub type AshfoxWetMaterial = ExtendedMaterial<StandardMaterial, AshfoxWetExtensi
 const WET_EXT_HEADER: &str = r#"
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
+    mesh_functions::get_tag,
     mesh_view_bindings::view,
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
@@ -312,6 +317,13 @@ fn fragment(
     let in = vertex_output;
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     var here = wet;
+    let tag = get_tag(in.instance_index);
+    if (tag >> 31u) != 0u {
+        let open_to_sky = 1.0 - f32(tag & 255u) / 255.0;
+        here.surface_wetness *= open_to_sky;
+        here.puddle_coverage *= open_to_sky;
+        here.rain_intensity *= open_to_sky;
+    }
     @if(VERTEX_UVS_A && VERTEX_COLORS && VERTEX_TANGENTS) {
         if layers.uv_scale > 0.0 {
             // COLOR_0.a names the layer and is no opacity; factors apply as in glTF.

@@ -37,37 +37,22 @@ const extractImgDataset = (imgTag) =>
         .replaceAll('&amp;', '&'),
     ]),
   );
-const makeWorld = (id, structures) => ({
-  id,
+const world = {
+  id: 'fantasy_harbor',
   domain: 'world',
-  name: { en: id, ko: id },
-  specs: { en: 'World', ko: '월드' },
-  sourcePath: 'docs/showcase/assets/worlds/fantasy_harbor.ashfox',
-  sourceHref: '/docs/showcase/assets/worlds/fantasy_harbor.ashfox',
-  outputHref: `/media/catalog/worlds/${id}/world.json?v=abc123`,
-  ...(structures ? { structures } : {}),
-});
+  outputHref: '/media/catalog/worlds/fantasy_harbor/current.json?v=abc123',
+};
 
 for (const bad of ['all', 'unknown', '__proto__'])
   assert.throws(() => buildThumbItems([{ domain: bad }]), /Unknown gallery domain/u);
 
-const settled = makeWorld('fantasy_harbor', {
-  well: '/media/catalog/well.glb?v=2',
-  tidal_observatory: '/media/catalog/obs.glb?v=1',
-});
-const bare = makeWorld('alpine_barrens');
-const [buildSettled] = buildThumbItems([settled, bare]);
-const imgTag = `<img${formatThumbAttrs(settled, escapeHtml)}>`;
+const imgTag = `<img${formatThumbAttrs(world, escapeHtml)}>`;
 const domSpec = parseThumbSpec(extractImgDataset(imgTag));
-assert.deepEqual(domSpec.structures, buildSettled.structures);
-assert.deepEqual(Object.keys(domSpec.structures), ['tidal_observatory', 'well']);
-const base = { src: '/w.json?v=1', domain: 'world' };
-const withA = { ...base, structures: { a: '/a.glb?v=1', b: '/b.glb?v=2' } };
-assert.equal(
-  thumbSpecKey(withA),
-  thumbSpecKey({ ...base, structures: { b: '/b.glb?v=2', a: '/a.glb?v=1' } }),
-);
-assert.notEqual(thumbSpecKey(base), thumbSpecKey(withA));
+assert.deepEqual(domSpec, { src: world.outputHref, domain: 'world' });
+const [built] = buildThumbItems([world]);
+assert.deepEqual(built, { id: world.id, src: world.outputHref.split('?')[0], domain: 'world' });
+assert.equal(thumbSpecKey(domSpec), thumbSpecKey({ ...domSpec }));
+assert.notEqual(thumbSpecKey(domSpec), thumbSpecKey(built));
 assert.equal(parseThumbSpec({}), null);
 // Assets shows finished pictures only: every card has a local file of exactly the size it states.
 const publicRoot = path.join(repoRoot, 'apps/site/public');

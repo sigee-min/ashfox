@@ -61,14 +61,14 @@ import type {
   WorldThreshold,
 } from './types';
 
-export interface WorldPackHost<G extends WorldSolvedStructure> {
+interface WorldPackHost<G extends WorldSolvedStructure> {
   /** Source of a logical path, or undefined; the caller supplies the closure. */
   readonly read: (path: string) => string | undefined;
   /** Evaluates a structure file to its voxel grid; compiler code supplies it. */
   readonly solveStructure: (path: string) => G;
 }
 
-export interface WorldPackReadResult<G extends WorldSolvedStructure> {
+interface WorldPackReadResult<G extends WorldSolvedStructure> {
   readonly pack: WorldPack<G> | null;
   readonly diagnostics: readonly WorldIntentDiagnostic[];
 }

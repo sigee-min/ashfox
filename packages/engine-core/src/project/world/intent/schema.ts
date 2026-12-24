@@ -64,7 +64,7 @@ const supportField = (help: string) => ({
   help,
 });
 
-export const WORLD_FIELD_TABLE = deepFreeze({
+const WORLD_FIELD_TABLE = deepFreeze({
   world: {
     seed: field(
       { valueKind: 'int', units: PLAIN, min: 0, max: 2147483647, required: true },

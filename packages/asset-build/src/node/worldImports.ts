@@ -33,15 +33,6 @@ import { digest, json } from '../shared/digest';
 import { loadBundledStdLibrary } from './stdlib';
 import { assertNotAborted } from './workerPool';
 
-export interface BuildWorldStructureSidecarTaskInput {
-  readonly kind: 'build-world-structure-sidecar';
-  readonly configuration: string;
-  readonly files: readonly DirectoryFile[];
-  readonly entryPath: string;
-  readonly names: readonly string[];
-  readonly settings?: AshfoxSettingsOverride;
-}
-
 export interface BuildWorldNpcSidecarTaskInput {
   readonly kind: 'build-world-npc-sidecar';
   readonly configuration: string;
@@ -52,21 +43,18 @@ export interface BuildWorldNpcSidecarTaskInput {
   readonly settings?: AshfoxSettingsOverride;
 }
 
-export type BuildWorldSidecarTaskInput =
-  BuildWorldStructureSidecarTaskInput | BuildWorldNpcSidecarTaskInput;
-
 export interface BuildWorldSidecarReply {
   readonly kind: 'build-world-sidecar';
   readonly files: readonly Artifact[];
 }
 
-export type WorldSidecarTaskRunner = (
-  task: BuildWorldSidecarTaskInput,
+type WorldSidecarTaskRunner = (
+  task: BuildWorldNpcSidecarTaskInput,
   signal?: AbortSignal,
 ) => Promise<readonly Artifact[]>;
 
 type WorldImportKind = 'structure' | 'model';
-export type WorldImportOwner = {
+type WorldImportOwner = {
   readonly source: {
     readonly id: string;
     readonly entryImports: readonly Pick<
@@ -337,38 +325,6 @@ export const compileWorldSettlementStructureParts = async (
   return { exterior, interior };
 };
 
-const compileStructureSource = async (
-  config: string,
-  files: readonly DirectoryFile[],
-  settings?: AshfoxSettingsOverride,
-  signal?: AbortSignal,
-) => {
-  if (signal) await yieldToEventLoop();
-  assertNotAborted(signal);
-  const compiled = compileDirectoryWorkspace(config, files, loadBundledStdLibrary(), settings);
-  if (!compiled.ok) throw new Error(compiled.diagnostics.map((d) => d.message).join('; '));
-  const products = new Map(
-    compiled.products.flatMap((product) =>
-      product.kind === 'structure' ? [[product.structure.id, product] as const] : [],
-    ),
-  );
-  const deliveries = new Map<string, Promise<readonly Artifact[]>>();
-  return (id: string, path: string): Promise<readonly Artifact[]> => {
-    const cached = deliveries.get(id);
-    if (cached) return cached;
-    const product = products.get(id);
-    if (!product) throw new BuildFailure('export.world-structure', path);
-    const result = exportStructureGlbParts(product.structure, { includeLods: false }).then(
-      (parts): readonly Artifact[] => [
-        { path: `structures/${id}.glb`, bytes: parts.exterior },
-        ...(parts.interior ? [{ path: `interiors/${id}.glb`, bytes: parts.interior }] : []),
-      ],
-    );
-    deliveries.set(id, result);
-    return result;
-  };
-};
-
 const normalizeEffectiveSettings = (
   settings?: AshfoxSettingsOverride,
 ): AshfoxSettingsOverride | undefined => {
@@ -388,81 +344,6 @@ const importGroupCacheKey = (
       ...(effectiveSettings ? [effectiveSettings] : []),
     ]),
   );
-
-export const runBuildWorldStructureSidecarTask = async (
-  task: BuildWorldStructureSidecarTaskInput,
-): Promise<BuildWorldSidecarReply> => {
-  const deliver = await compileStructureSource(task.configuration, task.files, task.settings);
-  const groups = await Promise.all(task.names.map((name) => deliver(name, task.entryPath)));
-  return {
-    kind: 'build-world-sidecar',
-    files: groups.flat().sort((a, b) => compareText(a.path, b.path)),
-  };
-};
-
-/** Build-scoped promise cache: concurrent worlds join the same effective structure compilation. */
-export const createWorldStructureCompiler = (
-  signal?: AbortSignal,
-  runSidecar?: WorldSidecarTaskRunner,
-) => {
-  const pending = new Map<string, ReturnType<typeof compileStructureSource>>();
-  const pendingSidecars = new Map<string, Promise<readonly Artifact[]>>();
-  return async (
-    world: WorldImportOwner,
-    structureIds: readonly string[],
-    sources: WorldImportSources,
-  ): Promise<readonly Artifact[]> => {
-    assertNotAborted(signal);
-    const needed = new Set(structureIds);
-    if (needed.size === 0) return [];
-    const filesByPath = effectiveImportFiles(sources);
-    const entries = collectWorldImportEntries(
-      world,
-      'structure',
-      needed,
-      sources.sourcePath,
-      filesByPath,
-      sources.workspace.packages,
-    );
-    const effectiveSettings = normalizeEffectiveSettings(sources.settings);
-    const grouped = await Promise.all(
-      entries.map(async (entry) => {
-        const resolved = resolveImportClosure([entry], sources, filesByPath);
-        const config = buildWorldImportWorkspace(resolved, sources.workspace);
-        const key = importGroupCacheKey(config, resolved.files, effectiveSettings);
-        if (runSidecar) {
-          const names = [...entry.names].sort(compareText);
-          const taskKey = digest(json([key, names]));
-          let sidecar = pendingSidecars.get(taskKey);
-          if (!sidecar) {
-            sidecar = runSidecar(
-              {
-                kind: 'build-world-structure-sidecar',
-                configuration: config,
-                files: resolved.files,
-                entryPath: entry.path,
-                names,
-                ...(effectiveSettings ? { settings: effectiveSettings } : {}),
-              },
-              signal,
-            );
-            pendingSidecars.set(taskKey, sidecar);
-          }
-          return [await sidecar];
-        }
-        let source = pending.get(key);
-        if (!source) {
-          source = compileStructureSource(config, resolved.files, effectiveSettings, signal);
-          pending.set(key, source);
-        }
-        const deliver = await source;
-        return Promise.all(entry.names.map((name) => deliver(name, entry.path)));
-      }),
-    );
-    assertNotAborted(signal);
-    return grouped.flat(2).sort((a, b) => compareText(a.path, b.path));
-  };
-};
 
 const NPC_FILE_SUFFIXES: Readonly<Record<WorldNpcFileKind, string>> = {
   glb: '.glb',

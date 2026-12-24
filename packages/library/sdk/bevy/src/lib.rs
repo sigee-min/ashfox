@@ -26,13 +26,21 @@ pub use ashfox_bevy_animation::{
     CueAuthority, CueKind, CueRecord, GraphCacheKey, JointDef, JointRole, LimbKind, MotionPurpose,
     PlayOptions, SharedActorGraph, SkeletonSchema, shared_actor_graph_handle,
 };
+#[cfg(feature = "client")]
+pub use ashfox_bevy_streaming::regional::AshfoxRegionalLook;
+pub use ashfox_bevy_streaming::regional::{
+    AshfoxRegionalConfig, AshfoxRegionalGround, AshfoxRegionalPlugin, AshfoxRegionalState,
+    AshfoxRegionalWorld, AshfoxRegionalWorldFailed, AshfoxRegionalWorldReady, AshfoxTile,
+    AshfoxTileFailed, AshfoxTileLeft, AshfoxTileShown,
+};
+
 pub use ashfox_bevy_foundation::{
     AshfoxAssetRequest, AshfoxAssetState, AshfoxAssetStatusEvent, AshfoxAssetTracker,
     AshfoxAssetsPlugin, AshfoxChunkMeta, AshfoxGameManifest, AshfoxManifestError,
-    AshfoxOriginConfig, AshfoxOriginPlugin, AshfoxSet, AshfoxWorldManifest, AshfoxWorldPhase,
-    AssetKey, CellLocalOffset, ChunkCoord, FloatingOriginObserver, FloatingOriginRoot, GridCell,
-    InterpolationHistory, OriginAnchor, OriginShiftEvent, SocketId, WorldChunkFileKind,
-    configure_ashfox_sets,
+    AshfoxOriginConfig, AshfoxOriginPlugin, AshfoxRegionalGeneration, AshfoxSet, AshfoxWorldEntry,
+    AshfoxWorldManifest, AshfoxWorldPhase, AssetKey, CellLocalOffset, ChunkCoord,
+    FloatingOriginObserver, FloatingOriginRoot, GridCell, InterpolationHistory, OriginAnchor,
+    OriginShiftEvent, SocketId, WorldChunkFileKind, configure_ashfox_sets,
 };
 pub use ashfox_bevy_look::{
     AshfoxLookBinding, AshfoxLookPlan, AshfoxLookPlugin, AshfoxLookRegistry, BrdfSample,
@@ -408,7 +416,8 @@ impl Plugin for AshfoxRuntimePlugin {
 
 /// Canonical Bevy 0.20.1 plugin group composing all Ashfox domains exactly once.
 ///
-/// Includes Assets, Origin, Streaming, Collision, Look, Animation, and Runtime ordering/lifecycle.
+/// Includes Assets, Origin, Streaming, Regional world, Collision, Look, Animation, and Runtime
+/// ordering/lifecycle.
 #[derive(Default)]
 pub struct AshfoxPlugins;
 
@@ -418,6 +427,7 @@ impl PluginGroup for AshfoxPlugins {
             .add(AshfoxAssetsPlugin)
             .add(AshfoxOriginPlugin)
             .add(AshfoxStreamingPlugin)
+            .add(AshfoxRegionalPlugin)
             .add(AshfoxCollisionPlugin)
             .add(AshfoxLookPlugin::new())
             .add(AshfoxAnimationPlugin)

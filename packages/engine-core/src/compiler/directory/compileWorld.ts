@@ -3,31 +3,13 @@ import { validateAssetDeclarations } from '../../project/directory/declarations'
 import type { WorldSourceUnit } from '../../project/world';
 import type { AshfoxSettingsOverride } from '../../settings';
 import { attachPreviewCameras, type WorldPreviewRequest } from '../camera/views';
-import type { StructureAuditEvaluator } from '../structure/contract';
-import { unmatchedAmbienceRules } from '../world/ambienceRules';
-import {
-  compileDirectoryPipeline,
-  type NonWorldDirectoryProduct,
-  type WorldPipelineHooks,
-} from './compile';
-import {
-  compileFailure,
-  entryTopKind,
-  prepareWorkspaceInputs,
-  type DirectoryCompilationOf,
-} from './workspace';
+import { compileFailure, entryTopKind, prepareWorkspaceInputs } from './workspace';
 import { type DirectoryEntry } from './units';
 import { type DirectoryFailure } from './units';
 import { planDirectoryWorld, type WorldDirectoryProduct } from './world';
-import {
-  attachSingleWorldPropModels,
-  compileDirectoryModelsWithWorlds,
-  type PendingWorld,
-} from './worldModels';
+import { attachSingleWorldPropModels } from './worldModels';
 
 export type { WorldDirectoryProduct };
-
-type DirectoryProduct = NonWorldDirectoryProduct | WorldDirectoryProduct;
 
 const planValidatedWorldEntry = (
   entry: DirectoryEntry,
@@ -53,60 +35,6 @@ const planValidatedWorldEntry = (
       cameraViews,
     );
   return { plan, declarations };
-};
-
-const worldPipelineHooks: WorldPipelineHooks<PendingWorld> = {
-  planEntry: (entry, prep) => {
-    const { plan, declarations } = planValidatedWorldEntry(entry, prep);
-    return {
-      product: {
-        kind: 'world',
-        entry: entry.entry,
-        sourcePath: entry.path,
-        plan,
-        declarations: declarations(),
-      },
-      paths: plan.paths,
-    };
-  },
-  compileModelsWithWorlds: compileDirectoryModelsWithWorlds,
-};
-
-export const compileDirectoryWorkspace = (
-  configuration: string,
-  files: readonly DirectoryFile[],
-  evaluateStructureAudit: StructureAuditEvaluator,
-  useCache = true,
-  virtualLibraries?: ReadonlyMap<string, string>,
-  settings?: AshfoxSettingsOverride,
-): DirectoryCompilationOf<DirectoryProduct> => {
-  try {
-    const result = compileDirectoryPipeline(
-      configuration,
-      files,
-      evaluateStructureAudit,
-      useCache,
-      worldPipelineHooks,
-      virtualLibraries,
-      settings,
-    );
-    if (!result.ok) return result;
-    const warnings = [...(result.warnings ?? [])];
-    const products = result.products.map((p): DirectoryProduct => {
-      if (p.kind !== 'world') return p;
-      const { plan, bindings, ...entry } = p;
-      const world = plan.build(bindings);
-      warnings.push(...unmatchedAmbienceRules(plan.ambience, world));
-      return { ...entry, world, propModelSources: plan.propModelSources };
-    });
-    return {
-      ...result,
-      products: Object.freeze(products),
-      ...(warnings.length ? { warnings: Object.freeze(warnings) } : {}),
-    };
-  } catch (error) {
-    return compileFailure(error);
-  }
 };
 
 export const prepareWorldWorkspaceEntry = (

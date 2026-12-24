@@ -1,6 +1,7 @@
 import './ambientpacking';
 import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
+import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import prettier from 'prettier';
@@ -184,6 +185,17 @@ const producerSubsets: [string, string][] = [];
   const bevyAll = generateRuntimeSdk('bevy', ['m']);
   assert.ok(bevyAll.some((f) => f.fileName === 'bevy/Cargo.toml'));
   assert.ok(bevyAll.some((f) => f.fileName === 'bevy/src/hooks.rs'));
+  // A module of a crate that the list leaves out breaks the emitted workspace.
+  const emitted = new Set(bevyAll.map((f) => f.fileName));
+  const sources = fs.readdirSync('packages/library/sdk/bevy', {
+    recursive: true,
+    encoding: 'utf8',
+  });
+  const shipped = /^(?!target\/)(.*\/)?(src|examples)\/.*\.(rs|wgsl)$/;
+  assert.deepEqual(
+    sources.filter((f) => shipped.test(f) && !emitted.has(`bevy/${f}`)),
+    [],
+  );
   // 1c. Phase 2 producer inventory, nested shader aliases, execution, removal & fail-closed errors.
   const host = globalThis as { ASHFOX_SDK_LIBRARY?: Readonly<Record<string, string | undefined>> };
   const baseLib = host.ASHFOX_SDK_LIBRARY!;

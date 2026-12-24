@@ -9,7 +9,7 @@ import type {
   WorkspaceCueModelTarget,
   WorkspaceEntrySelector,
 } from '@ashfox/engine-core/exports/nonWorld';
-import type { BuildWorldSidecarReply, BuildWorldSidecarTaskInput } from './worldImports';
+import type { BuildWorldSidecarReply, BuildWorldNpcSidecarTaskInput } from './worldImports';
 import {
   BuildFailure,
   type Artifact,
@@ -74,7 +74,7 @@ export interface BuildWorldTaskInput extends TargetTaskBase {
 }
 
 export type EntryWorkerTaskInput =
-  NonWorldWorkerTaskInput | BuildWorldTaskInput | BuildWorldSidecarTaskInput;
+  NonWorldWorkerTaskInput | BuildWorldTaskInput | BuildWorldNpcSidecarTaskInput;
 
 type WorkerBuildKind = Exclude<ProductKind, 'sound'>;
 

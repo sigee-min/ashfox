@@ -107,7 +107,6 @@ export const createStage3dController = (els, hud, syncHud) => {
         autoRotate: hud.autoRotate,
         backdrop: hud.backdrop,
         maxPixelRatio: isWorld ? 1.5 : 2,
-        structures: isWorld ? entry.structures : undefined,
         signal,
         onProgress: (ratio) => seq === loadSeq && !controller && setProgress(ratio),
         onState: (next) => seq === loadSeq && controller && next && onState(next),

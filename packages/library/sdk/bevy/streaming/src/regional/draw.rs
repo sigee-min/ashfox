@@ -1,8 +1,10 @@
 //! Owner of the pictures of regional tiles. Guarantees: a tile is uploaded hidden, reported ready
 //! only once the GPU holds it, shown and hidden exactly when the stream says so, and gone with its
-//! release or its world.
+//! release or its world. Who moves is drawn where it is, not with its tile.
 
+mod actors;
 mod closing;
+mod interiors;
 mod lamps;
 mod look;
 mod maps;
@@ -19,6 +21,7 @@ use super::tile::{RegionalTile, read_list};
 use ashfox_bevy_foundation::regional::{RegionalDecoration, RegionalHeader, RegionalTileRecord};
 use ashfox_bevy_foundation::{AshfoxSet, configure_ashfox_sets};
 use ashfox_bevy_look::AshfoxWaterMaterial;
+use bevy::animation::AnimationPlugin;
 use bevy::app::{App, Plugin, Update};
 use bevy::asset::Assets;
 use bevy::ecs::schedule::IntoScheduleConfigs;
@@ -33,7 +36,7 @@ use std::any::TypeId;
 
 pub use look::AshfoxRegionalLook;
 pub(crate) use mesh::TileMeshes as TilePicture;
-pub(crate) use spawn::RegionalDraw;
+pub(crate) use spawn::WorldPicture;
 
 /// Sections only a picture needs.
 pub(crate) const PICTURE_SECTIONS: [&str; 2] = ["mesh", "decoration"];
@@ -126,10 +129,12 @@ impl Plugin for RegionalDrawPlugin {
         {
             app.add_plugins(MaterialPlugin::<AshfoxWaterMaterial>::default());
         }
+        if !app.is_plugin_added::<AnimationPlugin>() {
+            Plugin::build(&AnimationPlugin, app);
+        }
         configure_ashfox_sets(app);
         app.insert_resource(RegionalRenderer)
             .insert_resource(uploads)
-            .init_resource::<RegionalDraw>()
             .init_resource::<AshfoxRegionalLook>()
             .add_systems(
                 Update,
@@ -139,6 +144,8 @@ impl Plugin for RegionalDrawPlugin {
                         spawn::open_surfaces,
                         spawn::draw_tiles,
                         models::raise_models,
+                        interiors::furnish,
+                        actors::move_actors,
                         closing::close_sides,
                     )
                         .chain()
