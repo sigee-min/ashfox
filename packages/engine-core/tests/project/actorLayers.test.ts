@@ -57,13 +57,19 @@ const templates = { release() {}, instantiate: nop };
 const services = { templates, spawnVfx: nop, playSound: nop, retireOwner() {} };
 const ctx = { services, getManifest: nop, baseUrl: undefined, spawnChild: nop, onDispose() {} };
 const tpl = { root, template: { scene: root, animations: clips } };
-const actor = createActorInstance(
-  'b',
-  tpl as never,
-  { id: 'b', kind: 'model', files: [] },
-  undefined,
-  ctx as never,
-);
+const spawn = () =>
+  createActorInstance(
+    'b',
+    tpl as never,
+    { id: 'b', kind: 'model', files: [] },
+    undefined,
+    ctx as never,
+  );
+const duplicate = hand.clone();
+pivot.add(duplicate);
+assert.throws(spawn, /ambiguous anchor "grasp"/);
+duplicate.removeFromParent();
+const actor = spawn();
 const trace: string[] = [];
 actor.onCue('*', (e: AshfoxCueEvent) => {
   const target = e.name === 'footstep_l' ? pivot : hand;
