@@ -29,7 +29,14 @@ import {
   type PreparedLayer,
 } from './layerSample';
 import { flapComLiftAmp } from './wave';
-import { IDENTITY_QUAT, composeJointQuat, mulQuat, scaleQuatPower, slerpQuat } from './quat';
+import {
+  quatFromAxisAngle,
+  IDENTITY_QUAT,
+  composeJointQuat,
+  mulQuat,
+  scaleQuatPower,
+  slerpQuat,
+} from './quat';
 
 export interface EvaluatedJointTransform {
   readonly position: Vec3;
@@ -38,6 +45,7 @@ export interface EvaluatedJointTransform {
 }
 
 interface PreparedJointLayerBinding {
+  readonly lookAhead?: Quat;
   readonly weight: number;
   readonly additive: boolean;
   readonly tracks: PreparedJointTracks | undefined;
@@ -117,6 +125,7 @@ const evaluateBinding = (
   readonly scale: Vec3;
 } => {
   const raw = samplePreparedTracks(b.tracks, time);
+  if (b.lookAhead) raw.rotation = mulQuat(b.lookAhead, raw.rotation);
   if (b.pose) {
     if (b.pose.position) raw.position = add3(raw.position, b.pose.position(time));
     if (b.pose.scale) raw.scale = mul3(raw.scale, b.pose.scale(time));
@@ -178,6 +187,12 @@ export const deriveGaitRigMetrics = (rig: RigSpec): GaitRigMetrics | undefined =
 const resolveOptionalGaitMetrics = (clip: ClipSpec): GaitRigMetrics | undefined =>
   clip.layers.some((l) => l.gait) ? deriveGaitRigMetrics(clip.rig) : undefined;
 
+// Look a quarter-cycle into a turn, split across the torso and head.
+const turnLook = (gait: LayerSpec['gait'], joint: RigJoint) => {
+  if (!gait?.turn || (joint.id !== gait.joints.torso && joint.role !== 'head')) return;
+  return quatFromAxisAngle([0, 1, 0], (gait.turn * Math.PI) / 180 / 8);
+};
+
 /** Pre-compile gait tracks, prepared channel samplers, waves, and per-joint layer plans once. */
 export const prepareLayerEvaluator = (clip: ClipSpec) => {
   const jointsById = new Map(clip.rig.joints.map((j) => [j.id, j]));
@@ -224,6 +239,7 @@ export const prepareLayerEvaluator = (clip: ClipSpec) => {
       const touchesScale = layer.touched.has(trackKey(joint.id, 'scale'));
       if (!touchesPos && !touchesRot && !touchesScale) continue;
       bindings.push({
+        lookAhead: turnLook(layer.spec.gait, joint),
         weight: layer.weight,
         additive: layer.spec.mode === 'additive',
         tracks: layer.jointTracksById.get(joint.id),

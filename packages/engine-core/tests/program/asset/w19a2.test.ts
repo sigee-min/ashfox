@@ -5,7 +5,7 @@ import { evaluateWave } from '../../../src/animation/wave';
 
 import { evaluateFootLockGates } from '../../../src/audit/model/motionGates';
 import { loopClipTransformChannelsClose } from '../../../src/animation/loopClosure';
-import { bipedSource, compileActors } from '../../support/actors';
+import { bipedSource, compileActors, quadrupedSource } from '../../support/actors';
 import { compileDirectoryWorkspace } from '../../support/camera';
 import { loadStdLibsCached } from '../../support/stdlibs';
 import { makeDirectoryConfig } from '../../project/harness';
@@ -983,6 +983,25 @@ const budgetRes = checkAssetExpression(deep, emptyTypes);
 assert.equal(budgetRes.ok, false);
 assert.equal(budgetRes.diagnostics[0]?.code, 'asset.value.expression-limit');
 assert.deepEqual(budgetRes.diagnostics[0]?.span, sp);
+
+const [canine] = compileActors({
+  canine: quadrupedSource('canine', 'quadruped', 'CanineBody').replace(
+    'moves.quad_bite',
+    'moves.quad_gallop',
+  ),
+});
+for (const [name, rise, beats] of [
+  ['quad_run', 0.88, '1:right@0 0:right@0.18 1:left@0.18 0:left@0.37'],
+  ['quad_gallop', 0.98, '1:left@0 1:right@0.06 0:left@0.25 0:right@0.31'],
+] as const) {
+  const clip = Object.values(canine!.model.animations).find((c) => c.name === name)!;
+  assert.equal(clip.cues?.map((c) => `${c.foot}@${c.time}`).join(' '), beats);
+  const pelvis = Object.values(clip.channels).find(
+    (c) => c.targetNodeId === 'pelvis' && c.property === 'position',
+  )!;
+  const y = pelvis.keys.map((k) => Number(k.value[1]));
+  assert.ok(Math.abs(Math.max(...y) - Math.min(...y) - rise) < 0.001, name);
+}
 
 // Gait-driven biped locomotion (#3438): 14 states x 5 rigs, cues, neutrality, break-once checks.
 const GAIT_CLIPS =

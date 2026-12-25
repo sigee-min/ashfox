@@ -458,6 +458,26 @@ const blendRotation = (frame: IkSampledFrame, id: string, solved: Quat, weight: 
   };
 };
 
+const lowerBody = (
+  frame: IkSampledFrame,
+  parentJoint: RigJoint,
+  maxDrop: number,
+  worldBuf: Map<string, WorldPose>,
+  rigIndex: RigJointIndex,
+) => {
+  const grandPose = parentJoint.parentId
+    ? (worldBuf.get(parentJoint.parentId) ?? IDENTITY_WORLD)
+    : IDENTITY_WORLD;
+  const deltaLocal = localVectorOf(grandPose, [0, -maxDrop, 0]);
+  const curr = frame.pose[parentJoint.id]!;
+  frame.pose[parentJoint.id] = {
+    position: add3(curr.position, deltaLocal),
+    rotation: curr.rotation,
+    scale: curr.scale,
+  };
+  writeWorldTransforms(rigIndex, frame.pose, worldBuf);
+};
+
 const solveSharedPelvisForGroup = (
   frame: IkSampledFrame,
   frameIndex: number,
@@ -503,18 +523,8 @@ const solveSharedPelvisForGroup = (
         `IK unreachable (${dropCulprit.plan.geo.side}, limb=${dropCulprit.plan.entry.limb.id}, sample=${frameIndex}@${dropCulprit.sample.time.toFixed(4)}s): required pelvis drop=${maxDrop.toFixed(4)}u without position channel.`,
       );
     }
-    const grandPose = parentJoint.parentId
-      ? (worldBuf.get(parentJoint.parentId) ?? IDENTITY_WORLD)
-      : IDENTITY_WORLD;
-    const deltaLocal = localVectorOf(grandPose, [0, -maxDrop, 0]);
-    const curr = frame.pose[parentJoint.id]!;
-    frame.pose[parentJoint.id] = {
-      position: add3(curr.position, deltaLocal),
-      rotation: curr.rotation,
-      scale: curr.scale,
-    };
+    lowerBody(frame, parentJoint, maxDrop, worldBuf, rigIndex);
     lockedJoints.add(parentJoint.id);
-    writeWorldTransforms(rigIndex, frame.pose, worldBuf);
   }
   for (const item of active) {
     const hip = worldBuf.get(item.plan.geo.upperJoint.id)?.pos ?? item.sample.hipWorldPos;
@@ -982,6 +992,25 @@ const solvePlanAtFrame = (
   if (indexed) checkLimbLimits(frame, plan, frameIndex);
 };
 
+// Fit the complete authored vertical curve beneath every stance reach ceiling.
+// Moving the baseline once preserves bounce through support transfers and flight.
+const stanceDrop = (plans: readonly PreparedConstraintPlan[]) => {
+  let drop = 0;
+  for (const plan of plans) {
+    if (plan.constraint.kind !== 'gait' || !plan.constraint.bodyId || !plan.exactReach) continue;
+    plan.targets.forEach(({ target, weight }, i) => {
+      if (!weight) return;
+      const sample = plan.samples[i]!;
+      const { maxReach } = reachBoundsForSample(sample, plan.geo, plan.entry.limb.pole);
+      const [x, y, z] = sub3(sample.hipWorldPos, target);
+      const height = Math.sqrt(Math.max(0, maxReach ** 2 - x * x - z * z));
+      // Keep a small bend at maximum extension so interpolation stays well conditioned.
+      drop = Math.max(drop, y - height + maxReach * 0.015);
+    });
+  }
+  return drop;
+};
+
 const solveGroupAtFrame = (
   frame: IkSampledFrame,
   frameIndex: number,
@@ -1050,10 +1079,14 @@ export const applyIkPass = (
     else groups.set(pid, [plan]);
   }
 
+  const drops = new Map([...groups].map(([id, group]) => [id, stanceDrop(group)]));
   for (let i = 0; i < frames.length; i += 1) {
     const frame = frames[i]!;
     writeWorldTransforms(rigIndex, frame.pose, worldBuf);
     for (const [parentId, groupPlans] of groups) {
+      const drop = drops.get(parentId)!;
+      if (parentId && drop > 0)
+        lowerBody(frame, rigIndex.byId.get(parentId)!, drop, worldBuf, rigIndex);
       solveGroupAtFrame(frame, i, parentId, groupPlans, rigIndex, worldBuf, lockedJoints);
     }
   }
