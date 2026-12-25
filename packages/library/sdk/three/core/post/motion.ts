@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import objectMotionGlsl from '../../adapters/v185/shaders/objectMotion.glsl';
 import { parseGlslSections } from '../glslSections';
+import { isFoliage } from '../worldFlora';
 import { isWorldWaterMesh } from '../worldWaterMount';
 import { withRenderState } from '../adapter';
 
@@ -512,6 +513,7 @@ export class PostMotionPass {
         uReflectMask: { value: 0 },
         uStaticAo: { value: 1 },
         uAlphaTest: { value: 0 },
+        uFoliage: { value: 0 },
         uHasMap: { value: 0 },
         uMap: { value: this.fallbackTex },
         uHasRoughnessMap: { value: 0 },
@@ -610,6 +612,7 @@ export class PostMotionPass {
       b.puddleCoverage,
       this.fallbackTex,
     );
+    u.uFoliage!.value = isFoliage(mesh, src) ? 1 : 0;
     u.uForceReactive!.value = usePrev ? 0 : 1;
     syncPoseTextures(u, mesh, rec, usePrev, this.dummyInstTex, this.dummyBoneTex);
   }

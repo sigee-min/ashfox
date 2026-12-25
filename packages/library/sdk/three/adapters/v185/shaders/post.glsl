@@ -632,6 +632,7 @@ uniform sampler2D uLayerWetTex;
 uniform vec4 uTerrainAtlas;
 uniform vec2 uAtlasFlipY;
 uniform float uAlphaTest;
+uniform float uFoliage;
 uniform float uHasMap;
 uniform sampler2D uMap;
 uniform float uHasRoughnessMap;
@@ -737,7 +738,7 @@ void main() {
   if (uAlphaTest > 0.0 && surfaceBase.a < uAlphaTest) discard;
   #endif
   vec3 n = normalize(vViewNormal);
-  if (uRippleParams.x > 0.002 && uAlphaTest <= 0.0) {
+  if (uRippleParams.x > 0.002 && uFoliage < 0.5) {
     vec3 surfN = normalize(vWorldNormal);
     float distM = max(-vViewPos.z, 0.001);
     float fade = 1.0 - smoothstep(45.0, 160.0, distM);
@@ -849,8 +850,7 @@ void main() {
   // respect sky exposure shelter, per-layer wet/basin flags, porosity, mortar-first pooling, slope.
   float puddle = 0.0;
   float reflectMask = 0.0;
-  // Alpha-tested draws in exported worlds are strictly foliage/cutout masks (never pavement or glass).
-  if (uAlphaTest > 0.0) {
+  if (uFoliage > 0.5) {
     rough = max(rough, 0.78);
     puddle = 0.0;
     reflectMask = 0.0;
@@ -986,7 +986,7 @@ void main() {
     reliefWeight = clamp(length(reliefDelta) * 120.0, 0.0, 1.0);
   }
   float reactiveWeight = 0.0;
-  if (uAlphaTest > 0.0) {
+  if (uFoliage > 0.5) {
     reactiveWeight = 0.65;
   } else if (uIsTransparent > 0.5 || reflectMask > 0.5 || puddle > 0.35) {
     reactiveWeight = 0.6;

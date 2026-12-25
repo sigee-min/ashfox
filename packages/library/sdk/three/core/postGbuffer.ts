@@ -3,6 +3,7 @@ import { POST_MATERIAL_DEFAULTS } from '../../spec/post';
 import { TERRAIN_ATLAS_VERSION } from '../../spec/surface';
 import { WETNESS_TUNING } from '../../spec/wetness';
 import { threeAdapter, withRenderState } from './adapter';
+import { isFoliage } from './worldFlora';
 import { getArraySurface, type ArraySurface } from './arraySurface';
 import type { AshfoxEntityWetExposureRef } from './worldWetExposure';
 import { isWorldWaterMesh } from './worldWaterMount';
@@ -682,6 +683,7 @@ export class PostGbufferPass {
         uAtlasUvScale: { value: 1 },
         uAtlasFlipY: { value: new THREE.Vector2(0, 0) },
         uAlphaTest: { value: 0 },
+        uFoliage: { value: 0 },
         uHasMap: { value: 0 },
         uMap: { value: this.fallbackTex },
         uHasRoughnessMap: { value: 0 },
@@ -878,6 +880,7 @@ export class PostGbufferPass {
       params.prevWaveTime,
       params.resetMotion,
     );
+    proxy.uniforms.uFoliage!.value = isFoliage(obj, srcMat) ? 1 : 0;
     return proxy;
   }
 
