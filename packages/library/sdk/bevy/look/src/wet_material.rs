@@ -325,7 +325,7 @@ fn fragment(
 ) -> FragmentOutput {
     let in = vertex_output;
     var pbr_input = pbr_input_from_standard_material(in, is_front);
-    let room = room_at(in.world_position.xyz + in.world_normal*0.002);
+    let room = room_at(in.world_position.xyz, in.world_normal);
     var here = wet;
     let tag = get_tag(in.instance_index);
     if (tag >> 31u) != 0u {

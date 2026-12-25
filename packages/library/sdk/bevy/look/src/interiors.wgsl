@@ -6,11 +6,17 @@ fn record_at(i: u32) -> vec4<f32> {
     return textureLoad(room_records, vec2<u32>(i % 256u, i / 256u), 0);
 }
 
-fn room_at(p: vec3<f32>) -> u32 {
+// Quantized faces can extend past each other at a wall/floor junction.
+// Allow one shared edge tolerance tangentially, and use the geometric normal
+// to choose the lit side of a partition.
+const ROOM_EDGE: f32 = 0.002;
+fn room_at(position: vec3<f32>, normal: vec3<f32>) -> u32 {
+    let p = position + normal * ROOM_EDGE;
+    let edge = (vec3(1.0) - abs(normal)) * ROOM_EDGE;
     var i = 0u;
     while i < layers.room_end {
         let lo = record_at(i);
-        if all(p >= lo.xyz) && all(p < record_at(i+1u).xyz) { return i; }
+        if all(p >= lo.xyz-edge) && all(p < record_at(i+1u).xyz+edge) { return i; }
         let next = u32(lo.w);
         if next <= i { break; }
         i = next;
@@ -35,7 +41,7 @@ fn room_light(i: u32, surface: PbrInput) -> vec4<f32> {
     let lo = record_at(i);
     let hi = record_at(i+1u);
     let bounce = record_at(i+2u);
-    let p = surface.world_position.xyz + surface.world_normal * 0.002;
+    let p = surface.world_position.xyz + surface.world_normal * ROOM_EDGE;
     let n = surface.N;
     let m = surface.material;
     let size = hi.xyz-lo.xyz;
