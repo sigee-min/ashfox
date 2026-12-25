@@ -103,6 +103,8 @@ module joinery {
     texture atlas {
       density = 2; background = dark; background_alpha = 255;
       palette { dark = #342520; }
+      chart fore_beam : spruce {}
+      chart aft_beam : spruce {}
       chart keel : worn_steel {}
       chart bed : oak {}
       chart slat00 : teal {}

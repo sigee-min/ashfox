@@ -2,10 +2,12 @@ ashfox 1
 module wheeled_vehicle {
   export design Drive {
     half_base: unit = 11u;
-    radius: unit = 6u;
+    front_radius: unit = 5u;
+    rear_radius: unit = 6u;
     travel: unit = 18u;
     // Positive X rolling follows +Z. Convert travel / radius from radians to degrees.
-    roll: degree = 57.29578deg * (Drive.travel / Drive.radius);
+    front_roll: degree = 57.29578deg * (Drive.travel / 1u) / (Drive.front_radius / 1u);
+    rear_roll: degree = 57.29578deg * (Drive.travel / 1u) / (Drive.rear_radius / 1u);
   }
   export resource WheeledVehicleMount : socket_contract {}
   export resource WheeledVehicleRig : rig_contract {
@@ -28,10 +30,10 @@ module wheeled_vehicle {
   }
   export skeleton FreightFrame : WheeledVehicleRig {
     bind root { parent_origin = (0u, 0u, 0u); }
-    bind body { parent_origin = (0u, 10u, 0u); }
-    bind steer { parent_origin = (0u, Drive.radius, -Drive.half_base); }
+    bind body { parent_origin = (0u, 13u, 0u); }
+    bind steer { parent_origin = (0u, Drive.front_radius, -Drive.half_base); }
     bind front { parent_origin = (0u, 0u, 0u); }
-    bind rear { parent_origin = (0u, Drive.radius, Drive.half_base); }
+    bind rear { parent_origin = (0u, Drive.rear_radius, Drive.half_base); }
     bind front_wheels { parent_origin = (0u, 0u, 0u); }
     bind rear_wheels { parent_origin = (0u, 0u, 0u); }
     bind drawbar { parent_origin = (0u, 0u, -2u); }
@@ -44,11 +46,12 @@ module wheeled_vehicle {
     }
     track front_wheels.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;
-      key 2s = (Drive.roll, 0deg, 0deg) linear;
+      key 1s = (Drive.front_roll / 2, 0deg, 0deg) linear;
+      key 2s = (Drive.front_roll, 0deg, 0deg) linear;
     }
     track rear_wheels.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;
-      key 2s = (Drive.roll, 0deg, 0deg) linear;
+      key 2s = (Drive.rear_roll, 0deg, 0deg) linear;
     }
   }
   export motion steer : WheeledVehicleRig {

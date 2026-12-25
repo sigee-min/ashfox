@@ -12,28 +12,30 @@ model freight_cart {
     bind bone drawbar to frame.drawbar;
     geometry {
       bone root {
-        cube keel { at = (-2u, 8u, -13u); size = (4u, 2u, 26u); surface = skin.keel; }
+        cube fore_bolster { at = (-6u, 10u, -rig.Drive.half_base - 2u); size = (12u, 3u, 4u); surface = skin.fore_beam; }
+        cube aft_bolster { at = (-8u, 10u, rig.Drive.half_base - 2u); size = (16u, 3u, 4u); surface = skin.aft_beam; }
+        cube reach { at = (-2u, 10u, -9u); size = (4u, 2u, 18u); surface = skin.keel; }
       }
       bone body {
-        cube bed { at = (-8u, 10u, -16u); size = (16u, 3u, 32u); surface = skin.bed; }
-        cube slat00 { at = (-8u, 13u, -16u); size = (2u, 3u, 32u); surface = skin.slat00; }
-        cube slat01 { at = (-8u, 16u, -16u); size = (2u, 3u, 32u); surface = skin.slat00; }
-        cube slat02 { at = (-8u, 19u, -16u); size = (2u, 3u, 32u); surface = skin.slat02; }
-        cube post00 { at = (-9u, 13u, -16u); size = (1u, 10u, 2u); surface = skin.post00; }
-        cube post01 { at = (-9u, 13u, -1u); size = (1u, 10u, 2u); surface = skin.post00; }
-        cube post02 { at = (-9u, 13u, 14u); size = (1u, 10u, 2u); surface = skin.post00; }
-        cube slat10 { at = (6u, 13u, -16u); size = (2u, 3u, 32u); surface = skin.slat00; }
-        cube slat11 { at = (6u, 16u, -16u); size = (2u, 3u, 32u); surface = skin.slat00; }
-        cube slat12 { at = (6u, 19u, -16u); size = (2u, 3u, 32u); surface = skin.slat02; }
-        cube post10 { at = (8u, 13u, -16u); size = (1u, 10u, 2u); surface = skin.post00; }
-        cube post11 { at = (8u, 13u, -1u); size = (1u, 10u, 2u); surface = skin.post00; }
-        cube post12 { at = (8u, 13u, 14u); size = (1u, 10u, 2u); surface = skin.post00; }
-        cube gate0 { at = (-6u, 13u, -16u); size = (12u, 6u, 2u); surface = skin.gate0; }
-        cube gate1 { at = (-6u, 13u, 14u); size = (12u, 6u, 2u); surface = skin.gate0; }
+        cube bed { at = (-8u, 13u, -16u); size = (16u, 3u, 32u); surface = skin.bed; }
+        cube slat00 { at = (-8u, 16u, -16u); size = (2u, 3u, 32u); surface = skin.slat00; }
+        cube slat01 { at = (-8u, 19u, -16u); size = (2u, 3u, 32u); surface = skin.slat00; }
+        cube slat02 { at = (-8u, 22u, -16u); size = (2u, 3u, 32u); surface = skin.slat02; }
+        cube post00 { at = (-9u, 16u, -16u); size = (1u, 10u, 2u); surface = skin.post00; }
+        cube post01 { at = (-9u, 16u, -1u); size = (1u, 10u, 2u); surface = skin.post00; }
+        cube post02 { at = (-9u, 16u, 14u); size = (1u, 10u, 2u); surface = skin.post00; }
+        cube slat10 { at = (6u, 16u, -16u); size = (2u, 3u, 32u); surface = skin.slat00; }
+        cube slat11 { at = (6u, 19u, -16u); size = (2u, 3u, 32u); surface = skin.slat00; }
+        cube slat12 { at = (6u, 22u, -16u); size = (2u, 3u, 32u); surface = skin.slat02; }
+        cube post10 { at = (8u, 16u, -16u); size = (1u, 10u, 2u); surface = skin.post00; }
+        cube post11 { at = (8u, 16u, -1u); size = (1u, 10u, 2u); surface = skin.post00; }
+        cube post12 { at = (8u, 16u, 14u); size = (1u, 10u, 2u); surface = skin.post00; }
+        cube gate0 { at = (-6u, 16u, -16u); size = (12u, 6u, 2u); surface = skin.gate0; }
+        cube gate1 { at = (-6u, 16u, 14u); size = (12u, 6u, 2u); surface = skin.gate0; }
       }
       bone drawbar {
-        cube shaft { at = (-1u, 5u, -28u); size = (2u, 2u, 16u); surface = skin.shaft; }
-        cube grip { at = (-5u, 5u, -30u); size = (10u, 2u, 2u); surface = skin.grip; }
+        cube shaft { at = (-1u, 4u, -28u); size = (2u, 2u, 16u); surface = skin.shaft; }
+        cube grip { at = (-5u, 4u, -30u); size = (10u, 2u, 2u); surface = skin.grip; }
       }
     }
   }

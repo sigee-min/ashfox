@@ -6,16 +6,19 @@ module running_gear {
   export resource RunningGearSurface : surface_contract {
     material = opaque;
     chart axle { layout = box; }
-    chart spring { layout = box; }
+    chart turntable { layout = box; }
+    chart saddle { layout = box; }
     chart pin { layout = box; }
-    chart rim0 { layout = box; }
-    chart rim1 { layout = box; }
-    chart rim2 { layout = box; }
-    chart rim3 { layout = box; }
-    chart rim4 { layout = box; }
-    chart spoke0 { layout = box; }
-    chart spoke1 { layout = box; }
+    chart rim_1x4 { layout = box; }
+    chart rim_1x3 { layout = box; }
+    chart rim_1x1 { layout = box; }
+    chart rim_1x2 { layout = box; }
+    chart rim_2x1 { layout = box; }
+    chart front_wheels_upright { layout = box; }
+    chart front_wheels_spoke { layout = box; }
     chart hub { layout = box; }
+    chart rear_wheels_upright { layout = box; }
+    chart rear_wheels_spoke { layout = box; }
   }
   export surface RunningGearFinish : RunningGearSurface {
     material opaque { edge_wear = 0.16; }
@@ -23,16 +26,19 @@ module running_gear {
       density = 2; background = dark; background_alpha = 255;
       palette { dark = #342520; }
       chart axle : worn_steel {}
-      chart spring : worn_steel {}
+      chart turntable : oak {}
+      chart saddle : oak {}
       chart pin : brass {}
-      chart rim0 : spruce {}
-      chart rim1 : oak {}
-      chart rim2 : spruce {}
-      chart rim3 : oak {}
-      chart rim4 : spruce {}
-      chart spoke0 : birch {}
-      chart spoke1 : birch {}
+      chart rim_1x4 : spruce {}
+      chart rim_1x3 : spruce {}
+      chart rim_1x1 : spruce {}
+      chart rim_1x2 : spruce {}
+      chart rim_2x1 : spruce {}
+      chart front_wheels_upright : birch {}
+      chart front_wheels_spoke : birch {}
       chart hub : brass {}
+      chart rear_wheels_upright : birch {}
+      chart rear_wheels_spoke : birch {}
     }
   }
   export component RunningGear {
@@ -45,70 +51,107 @@ module running_gear {
     bind bone rear_wheels to frame.rear_wheels;
     geometry {
       bone front {
-        cube front_axle { at = (-12u, 5u, -rig.Drive.half_base - 1u); size = (24u, 2u, 2u); surface = skin.axle; }
+        cube front_axle { at = (-10u, 4u, -rig.Drive.half_base - 1u); size = (20u, 2u, 2u); surface = skin.axle; }
+        cube turntable { at = (-8u, 6u, -rig.Drive.half_base - 2u); size = (16u, 2u, 4u); surface = skin.turntable; }
       }
       bone rear {
-        cube spring { at = (-2u, 7u, rig.Drive.half_base - 2u); size = (4u, 1u, 4u); surface = skin.spring; }
-        cube rear_axle { at = (-12u, 5u, rig.Drive.half_base - 1u); size = (24u, 2u, 2u); surface = skin.axle; }
+        cube rear_axle { at = (-10u, 5u, rig.Drive.half_base - 1u); size = (20u, 2u, 2u); surface = skin.axle; }
+        cube rear_saddle { at = (-7u, 7u, rig.Drive.half_base - 2u); size = (14u, 3u, 4u); surface = skin.saddle; }
       }
       bone steer {
-        cube pin { at = (-1u, 7u, -rig.Drive.half_base - 1u); size = (2u, 1u, 2u); surface = skin.pin; }
+        cube kingpin { at = (-3u, 8u, -rig.Drive.half_base - 2u); size = (6u, 2u, 4u); surface = skin.pin; }
       }
       bone front_wheels {
-        cube front_left_rim0 { at = (-14u, 0u, -rig.Drive.half_base - 1u); size = (2u, 1u, 2u); surface = skin.rim0; }
-        cube front_left_rim1 { at = (-14u, 1u, -rig.Drive.half_base - 3u); size = (2u, 1u, 6u); surface = skin.rim1; }
-        cube front_left_rim2 { at = (-14u, 2u, -rig.Drive.half_base - 4u); size = (2u, 1u, 8u); surface = skin.rim2; }
-        cube front_left_rim3 { at = (-14u, 3u, -rig.Drive.half_base - 5u); size = (2u, 2u, 10u); surface = skin.rim3; }
-        cube front_left_rim4 { at = (-14u, 5u, -rig.Drive.half_base - 6u); size = (2u, 2u, 12u); surface = skin.rim4; }
-        cube front_left_rim5 { at = (-14u, 7u, -rig.Drive.half_base - 5u); size = (2u, 2u, 10u); surface = skin.rim3; }
-        cube front_left_rim6 { at = (-14u, 9u, -rig.Drive.half_base - 4u); size = (2u, 1u, 8u); surface = skin.rim2; }
-        cube front_left_rim7 { at = (-14u, 10u, -rig.Drive.half_base - 3u); size = (2u, 1u, 6u); surface = skin.rim1; }
-        cube front_left_rim8 { at = (-14u, 11u, -rig.Drive.half_base - 1u); size = (2u, 1u, 2u); surface = skin.rim0; }
-        cube front_left_spoke0 { at = (-15u, 1u, -rig.Drive.half_base - 1u); size = (1u, 10u, 2u); surface = skin.spoke0; }
-        cube front_left_spoke1 { at = (-15u, 5u, -rig.Drive.half_base - 5u); size = (1u, 2u, 4u); surface = skin.spoke1; }
-        cube front_left_spoke2 { at = (-15u, 5u, -rig.Drive.half_base + 1u); size = (1u, 2u, 4u); surface = skin.spoke1; }
-        cube front_left_hub { at = (-16u, 4u, -rig.Drive.half_base - 2u); size = (1u, 4u, 4u); surface = skin.hub; }
-        cube front_right_rim0 { at = (12u, 0u, -rig.Drive.half_base - 1u); size = (2u, 1u, 2u); surface = skin.rim0; }
-        cube front_right_rim1 { at = (12u, 1u, -rig.Drive.half_base - 3u); size = (2u, 1u, 6u); surface = skin.rim1; }
-        cube front_right_rim2 { at = (12u, 2u, -rig.Drive.half_base - 4u); size = (2u, 1u, 8u); surface = skin.rim2; }
-        cube front_right_rim3 { at = (12u, 3u, -rig.Drive.half_base - 5u); size = (2u, 2u, 10u); surface = skin.rim3; }
-        cube front_right_rim4 { at = (12u, 5u, -rig.Drive.half_base - 6u); size = (2u, 2u, 12u); surface = skin.rim4; }
-        cube front_right_rim5 { at = (12u, 7u, -rig.Drive.half_base - 5u); size = (2u, 2u, 10u); surface = skin.rim3; }
-        cube front_right_rim6 { at = (12u, 9u, -rig.Drive.half_base - 4u); size = (2u, 1u, 8u); surface = skin.rim2; }
-        cube front_right_rim7 { at = (12u, 10u, -rig.Drive.half_base - 3u); size = (2u, 1u, 6u); surface = skin.rim1; }
-        cube front_right_rim8 { at = (12u, 11u, -rig.Drive.half_base - 1u); size = (2u, 1u, 2u); surface = skin.rim0; }
-        cube front_right_spoke0 { at = (14u, 1u, -rig.Drive.half_base - 1u); size = (1u, 10u, 2u); surface = skin.spoke0; }
-        cube front_right_spoke1 { at = (14u, 5u, -rig.Drive.half_base - 5u); size = (1u, 2u, 4u); surface = skin.spoke1; }
-        cube front_right_spoke2 { at = (14u, 5u, -rig.Drive.half_base + 1u); size = (1u, 2u, 4u); surface = skin.spoke1; }
-        cube front_right_hub { at = (15u, 4u, -rig.Drive.half_base - 2u); size = (1u, 4u, 4u); surface = skin.hub; }
+        cube front_left_lower0 { at = (-12u, 0u, -rig.Drive.half_base - 2u); size = (2u, 1u, 4u); surface = skin.rim_1x4; }
+        cube front_left_upper0 { at = (-12u, 9u, -rig.Drive.half_base - 2u); size = (2u, 1u, 4u); surface = skin.rim_1x4; }
+        cube front_left_lower1a { at = (-12u, 1u, -rig.Drive.half_base - 4u); size = (2u, 1u, 3u); surface = skin.rim_1x3; }
+        cube front_left_lower1b { at = (-12u, 1u, -rig.Drive.half_base + 1u); size = (2u, 1u, 3u); surface = skin.rim_1x3; }
+        cube front_left_upper1a { at = (-12u, 8u, -rig.Drive.half_base - 4u); size = (2u, 1u, 3u); surface = skin.rim_1x3; }
+        cube front_left_upper1b { at = (-12u, 8u, -rig.Drive.half_base + 1u); size = (2u, 1u, 3u); surface = skin.rim_1x3; }
+        cube front_left_lower2a { at = (-12u, 2u, -rig.Drive.half_base - 4u); size = (2u, 1u, 1u); surface = skin.rim_1x1; }
+        cube front_left_lower2b { at = (-12u, 2u, -rig.Drive.half_base + 3u); size = (2u, 1u, 1u); surface = skin.rim_1x1; }
+        cube front_left_upper2a { at = (-12u, 7u, -rig.Drive.half_base - 4u); size = (2u, 1u, 1u); surface = skin.rim_1x1; }
+        cube front_left_upper2b { at = (-12u, 7u, -rig.Drive.half_base + 3u); size = (2u, 1u, 1u); surface = skin.rim_1x1; }
+        cube front_left_lower3a { at = (-12u, 3u, -rig.Drive.half_base - 5u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube front_left_lower3b { at = (-12u, 3u, -rig.Drive.half_base + 3u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube front_left_upper3a { at = (-12u, 6u, -rig.Drive.half_base - 5u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube front_left_upper3b { at = (-12u, 6u, -rig.Drive.half_base + 3u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube front_left_lower4a { at = (-12u, 4u, -rig.Drive.half_base - 5u); size = (2u, 2u, 1u); surface = skin.rim_2x1; }
+        cube front_left_lower4b { at = (-12u, 4u, -rig.Drive.half_base + 4u); size = (2u, 2u, 1u); surface = skin.rim_2x1; }
+        cube front_left_upright { at = (-12u, 1u, -rig.Drive.half_base - 1u); size = (2u, 8u, 2u); surface = skin.front_wheels_upright; }
+        cube front_left_spoke0 { at = (-12u, 4u, -rig.Drive.half_base + 1u); size = (2u, 2u, 3u); surface = skin.front_wheels_spoke; }
+        cube front_left_spoke1 { at = (-12u, 4u, -rig.Drive.half_base - 4u); size = (2u, 2u, 3u); surface = skin.front_wheels_spoke; }
+        cube front_left_hub { at = (-13u, 3u, -rig.Drive.half_base - 2u); size = (1u, 4u, 4u); surface = skin.hub; }
+        cube front_right_lower0 { at = (10u, 0u, -rig.Drive.half_base - 2u); size = (2u, 1u, 4u); surface = skin.rim_1x4; }
+        cube front_right_upper0 { at = (10u, 9u, -rig.Drive.half_base - 2u); size = (2u, 1u, 4u); surface = skin.rim_1x4; }
+        cube front_right_lower1a { at = (10u, 1u, -rig.Drive.half_base - 4u); size = (2u, 1u, 3u); surface = skin.rim_1x3; }
+        cube front_right_lower1b { at = (10u, 1u, -rig.Drive.half_base + 1u); size = (2u, 1u, 3u); surface = skin.rim_1x3; }
+        cube front_right_upper1a { at = (10u, 8u, -rig.Drive.half_base - 4u); size = (2u, 1u, 3u); surface = skin.rim_1x3; }
+        cube front_right_upper1b { at = (10u, 8u, -rig.Drive.half_base + 1u); size = (2u, 1u, 3u); surface = skin.rim_1x3; }
+        cube front_right_lower2a { at = (10u, 2u, -rig.Drive.half_base - 4u); size = (2u, 1u, 1u); surface = skin.rim_1x1; }
+        cube front_right_lower2b { at = (10u, 2u, -rig.Drive.half_base + 3u); size = (2u, 1u, 1u); surface = skin.rim_1x1; }
+        cube front_right_upper2a { at = (10u, 7u, -rig.Drive.half_base - 4u); size = (2u, 1u, 1u); surface = skin.rim_1x1; }
+        cube front_right_upper2b { at = (10u, 7u, -rig.Drive.half_base + 3u); size = (2u, 1u, 1u); surface = skin.rim_1x1; }
+        cube front_right_lower3a { at = (10u, 3u, -rig.Drive.half_base - 5u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube front_right_lower3b { at = (10u, 3u, -rig.Drive.half_base + 3u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube front_right_upper3a { at = (10u, 6u, -rig.Drive.half_base - 5u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube front_right_upper3b { at = (10u, 6u, -rig.Drive.half_base + 3u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube front_right_lower4a { at = (10u, 4u, -rig.Drive.half_base - 5u); size = (2u, 2u, 1u); surface = skin.rim_2x1; }
+        cube front_right_lower4b { at = (10u, 4u, -rig.Drive.half_base + 4u); size = (2u, 2u, 1u); surface = skin.rim_2x1; }
+        cube front_right_upright { at = (10u, 1u, -rig.Drive.half_base - 1u); size = (2u, 8u, 2u); surface = skin.front_wheels_upright; }
+        cube front_right_spoke0 { at = (10u, 4u, -rig.Drive.half_base + 1u); size = (2u, 2u, 3u); surface = skin.front_wheels_spoke; }
+        cube front_right_spoke1 { at = (10u, 4u, -rig.Drive.half_base - 4u); size = (2u, 2u, 3u); surface = skin.front_wheels_spoke; }
+        cube front_right_hub { at = (12u, 3u, -rig.Drive.half_base - 2u); size = (1u, 4u, 4u); surface = skin.hub; }
       }
       bone rear_wheels {
-        cube rear_left_rim0 { at = (-14u, 0u, rig.Drive.half_base - 1u); size = (2u, 1u, 2u); surface = skin.rim0; }
-        cube rear_left_rim1 { at = (-14u, 1u, rig.Drive.half_base - 3u); size = (2u, 1u, 6u); surface = skin.rim1; }
-        cube rear_left_rim2 { at = (-14u, 2u, rig.Drive.half_base - 4u); size = (2u, 1u, 8u); surface = skin.rim2; }
-        cube rear_left_rim3 { at = (-14u, 3u, rig.Drive.half_base - 5u); size = (2u, 2u, 10u); surface = skin.rim3; }
-        cube rear_left_rim4 { at = (-14u, 5u, rig.Drive.half_base - 6u); size = (2u, 2u, 12u); surface = skin.rim4; }
-        cube rear_left_rim5 { at = (-14u, 7u, rig.Drive.half_base - 5u); size = (2u, 2u, 10u); surface = skin.rim3; }
-        cube rear_left_rim6 { at = (-14u, 9u, rig.Drive.half_base - 4u); size = (2u, 1u, 8u); surface = skin.rim2; }
-        cube rear_left_rim7 { at = (-14u, 10u, rig.Drive.half_base - 3u); size = (2u, 1u, 6u); surface = skin.rim1; }
-        cube rear_left_rim8 { at = (-14u, 11u, rig.Drive.half_base - 1u); size = (2u, 1u, 2u); surface = skin.rim0; }
-        cube rear_left_spoke0 { at = (-15u, 1u, rig.Drive.half_base - 1u); size = (1u, 10u, 2u); surface = skin.spoke0; }
-        cube rear_left_spoke1 { at = (-15u, 5u, rig.Drive.half_base - 5u); size = (1u, 2u, 4u); surface = skin.spoke1; }
-        cube rear_left_spoke2 { at = (-15u, 5u, rig.Drive.half_base + 1u); size = (1u, 2u, 4u); surface = skin.spoke1; }
-        cube rear_left_hub { at = (-16u, 4u, rig.Drive.half_base - 2u); size = (1u, 4u, 4u); surface = skin.hub; }
-        cube rear_right_rim0 { at = (12u, 0u, rig.Drive.half_base - 1u); size = (2u, 1u, 2u); surface = skin.rim0; }
-        cube rear_right_rim1 { at = (12u, 1u, rig.Drive.half_base - 3u); size = (2u, 1u, 6u); surface = skin.rim1; }
-        cube rear_right_rim2 { at = (12u, 2u, rig.Drive.half_base - 4u); size = (2u, 1u, 8u); surface = skin.rim2; }
-        cube rear_right_rim3 { at = (12u, 3u, rig.Drive.half_base - 5u); size = (2u, 2u, 10u); surface = skin.rim3; }
-        cube rear_right_rim4 { at = (12u, 5u, rig.Drive.half_base - 6u); size = (2u, 2u, 12u); surface = skin.rim4; }
-        cube rear_right_rim5 { at = (12u, 7u, rig.Drive.half_base - 5u); size = (2u, 2u, 10u); surface = skin.rim3; }
-        cube rear_right_rim6 { at = (12u, 9u, rig.Drive.half_base - 4u); size = (2u, 1u, 8u); surface = skin.rim2; }
-        cube rear_right_rim7 { at = (12u, 10u, rig.Drive.half_base - 3u); size = (2u, 1u, 6u); surface = skin.rim1; }
-        cube rear_right_rim8 { at = (12u, 11u, rig.Drive.half_base - 1u); size = (2u, 1u, 2u); surface = skin.rim0; }
-        cube rear_right_spoke0 { at = (14u, 1u, rig.Drive.half_base - 1u); size = (1u, 10u, 2u); surface = skin.spoke0; }
-        cube rear_right_spoke1 { at = (14u, 5u, rig.Drive.half_base - 5u); size = (1u, 2u, 4u); surface = skin.spoke1; }
-        cube rear_right_spoke2 { at = (14u, 5u, rig.Drive.half_base + 1u); size = (1u, 2u, 4u); surface = skin.spoke1; }
-        cube rear_right_hub { at = (15u, 4u, rig.Drive.half_base - 2u); size = (1u, 4u, 4u); surface = skin.hub; }
+        cube rear_left_lower0 { at = (-12u, 0u, rig.Drive.half_base - 2u); size = (2u, 1u, 4u); surface = skin.rim_1x4; }
+        cube rear_left_upper0 { at = (-12u, 11u, rig.Drive.half_base - 2u); size = (2u, 1u, 4u); surface = skin.rim_1x4; }
+        cube rear_left_lower1a { at = (-12u, 1u, rig.Drive.half_base - 4u); size = (2u, 1u, 3u); surface = skin.rim_1x3; }
+        cube rear_left_lower1b { at = (-12u, 1u, rig.Drive.half_base + 1u); size = (2u, 1u, 3u); surface = skin.rim_1x3; }
+        cube rear_left_upper1a { at = (-12u, 10u, rig.Drive.half_base - 4u); size = (2u, 1u, 3u); surface = skin.rim_1x3; }
+        cube rear_left_upper1b { at = (-12u, 10u, rig.Drive.half_base + 1u); size = (2u, 1u, 3u); surface = skin.rim_1x3; }
+        cube rear_left_lower2a { at = (-12u, 2u, rig.Drive.half_base - 5u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube rear_left_lower2b { at = (-12u, 2u, rig.Drive.half_base + 3u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube rear_left_upper2a { at = (-12u, 9u, rig.Drive.half_base - 5u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube rear_left_upper2b { at = (-12u, 9u, rig.Drive.half_base + 3u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube rear_left_lower3a { at = (-12u, 3u, rig.Drive.half_base - 5u); size = (2u, 1u, 1u); surface = skin.rim_1x1; }
+        cube rear_left_lower3b { at = (-12u, 3u, rig.Drive.half_base + 4u); size = (2u, 1u, 1u); surface = skin.rim_1x1; }
+        cube rear_left_upper3a { at = (-12u, 8u, rig.Drive.half_base - 5u); size = (2u, 1u, 1u); surface = skin.rim_1x1; }
+        cube rear_left_upper3b { at = (-12u, 8u, rig.Drive.half_base + 4u); size = (2u, 1u, 1u); surface = skin.rim_1x1; }
+        cube rear_left_lower4a { at = (-12u, 4u, rig.Drive.half_base - 6u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube rear_left_lower4b { at = (-12u, 4u, rig.Drive.half_base + 4u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube rear_left_upper4a { at = (-12u, 7u, rig.Drive.half_base - 6u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube rear_left_upper4b { at = (-12u, 7u, rig.Drive.half_base + 4u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube rear_left_lower5a { at = (-12u, 5u, rig.Drive.half_base - 6u); size = (2u, 2u, 1u); surface = skin.rim_2x1; }
+        cube rear_left_lower5b { at = (-12u, 5u, rig.Drive.half_base + 5u); size = (2u, 2u, 1u); surface = skin.rim_2x1; }
+        cube rear_left_upright { at = (-12u, 1u, rig.Drive.half_base - 1u); size = (2u, 10u, 2u); surface = skin.rear_wheels_upright; }
+        cube rear_left_spoke0 { at = (-12u, 5u, rig.Drive.half_base + 1u); size = (2u, 2u, 4u); surface = skin.rear_wheels_spoke; }
+        cube rear_left_spoke1 { at = (-12u, 5u, rig.Drive.half_base - 5u); size = (2u, 2u, 4u); surface = skin.rear_wheels_spoke; }
+        cube rear_left_hub { at = (-13u, 4u, rig.Drive.half_base - 2u); size = (1u, 4u, 4u); surface = skin.hub; }
+        cube rear_right_lower0 { at = (10u, 0u, rig.Drive.half_base - 2u); size = (2u, 1u, 4u); surface = skin.rim_1x4; }
+        cube rear_right_upper0 { at = (10u, 11u, rig.Drive.half_base - 2u); size = (2u, 1u, 4u); surface = skin.rim_1x4; }
+        cube rear_right_lower1a { at = (10u, 1u, rig.Drive.half_base - 4u); size = (2u, 1u, 3u); surface = skin.rim_1x3; }
+        cube rear_right_lower1b { at = (10u, 1u, rig.Drive.half_base + 1u); size = (2u, 1u, 3u); surface = skin.rim_1x3; }
+        cube rear_right_upper1a { at = (10u, 10u, rig.Drive.half_base - 4u); size = (2u, 1u, 3u); surface = skin.rim_1x3; }
+        cube rear_right_upper1b { at = (10u, 10u, rig.Drive.half_base + 1u); size = (2u, 1u, 3u); surface = skin.rim_1x3; }
+        cube rear_right_lower2a { at = (10u, 2u, rig.Drive.half_base - 5u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube rear_right_lower2b { at = (10u, 2u, rig.Drive.half_base + 3u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube rear_right_upper2a { at = (10u, 9u, rig.Drive.half_base - 5u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube rear_right_upper2b { at = (10u, 9u, rig.Drive.half_base + 3u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube rear_right_lower3a { at = (10u, 3u, rig.Drive.half_base - 5u); size = (2u, 1u, 1u); surface = skin.rim_1x1; }
+        cube rear_right_lower3b { at = (10u, 3u, rig.Drive.half_base + 4u); size = (2u, 1u, 1u); surface = skin.rim_1x1; }
+        cube rear_right_upper3a { at = (10u, 8u, rig.Drive.half_base - 5u); size = (2u, 1u, 1u); surface = skin.rim_1x1; }
+        cube rear_right_upper3b { at = (10u, 8u, rig.Drive.half_base + 4u); size = (2u, 1u, 1u); surface = skin.rim_1x1; }
+        cube rear_right_lower4a { at = (10u, 4u, rig.Drive.half_base - 6u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube rear_right_lower4b { at = (10u, 4u, rig.Drive.half_base + 4u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube rear_right_upper4a { at = (10u, 7u, rig.Drive.half_base - 6u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube rear_right_upper4b { at = (10u, 7u, rig.Drive.half_base + 4u); size = (2u, 1u, 2u); surface = skin.rim_1x2; }
+        cube rear_right_lower5a { at = (10u, 5u, rig.Drive.half_base - 6u); size = (2u, 2u, 1u); surface = skin.rim_2x1; }
+        cube rear_right_lower5b { at = (10u, 5u, rig.Drive.half_base + 5u); size = (2u, 2u, 1u); surface = skin.rim_2x1; }
+        cube rear_right_upright { at = (10u, 1u, rig.Drive.half_base - 1u); size = (2u, 10u, 2u); surface = skin.rear_wheels_upright; }
+        cube rear_right_spoke0 { at = (10u, 5u, rig.Drive.half_base + 1u); size = (2u, 2u, 4u); surface = skin.rear_wheels_spoke; }
+        cube rear_right_spoke1 { at = (10u, 5u, rig.Drive.half_base - 5u); size = (2u, 2u, 4u); surface = skin.rear_wheels_spoke; }
+        cube rear_right_hub { at = (12u, 4u, rig.Drive.half_base - 2u); size = (1u, 4u, 4u); surface = skin.hub; }
       }
     }
   }

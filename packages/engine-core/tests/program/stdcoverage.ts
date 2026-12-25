@@ -160,10 +160,14 @@ const audit = ({ name, path, source }: (typeof furniture)[number]) => {
     if (motion === 'drive') {
       const tracks = Object.values(clip.channels);
       const travel = tracks.find((c) => c.property === 'position')!.keys.at(-1)!.value[2];
-      for (const axle of ['front_wheels', 'rear_wheels']) {
+      for (const [axle, radius] of [
+        ['front_wheels', 5],
+        ['rear_wheels', 6],
+      ] as const) {
         for (const key of tracks.find((c) => c.targetNodeId === axle)!.keys) {
           const distance = Number(travel) * (key.timeSeconds / clip.durationSeconds);
-          assert.ok(Math.abs((Number(key.value[0]) * Math.PI * 6) / 180 - distance) < 0.001, axle);
+          const degrees = (Number(key.value[0]) + 360) % 360;
+          assert.ok(Math.abs((degrees * Math.PI * radius) / 180 - distance) < 0.001, axle);
         }
       }
     }
