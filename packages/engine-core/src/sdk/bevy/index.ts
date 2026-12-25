@@ -77,6 +77,7 @@ export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   'streaming/src/regional/draw/ready.rs',
   'streaming/src/regional/draw/spawn.rs',
   'streaming/src/regional/draw/terrain.wgsl',
+  'streaming/src/regional/draw/terrain_vertex.wgsl',
   'streaming/src/regional/draw/textures.rs',
   'streaming/src/regional/plugin.rs',
   'streaming/src/regional/query.rs',
