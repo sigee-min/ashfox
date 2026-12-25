@@ -38,11 +38,13 @@ import type {
   AshfoxRegionalWorldHandle,
   AshfoxRegionalWorldLoadOptions,
   AshfoxTileEvent,
+  AshfoxWorldRenderOptions,
 } from './regionalTypes';
 import { createPhase2FrameController } from './temporalCamera/frameBindings';
 import type { Phase2AreaLightInput, Phase2ProducerBundle } from './temporalCamera/frame/contracts';
 import type { createWorldAmbience } from './worldAmbience';
-import { createAshfoxWorldAtmosphere } from './worldAtmo';
+import { AshfoxPostGraph } from './post';
+import { createAshfoxWorldAtmosphere, sceneExposure } from './worldAtmo';
 import { bindChunkFloraMeshes, releaseFloraDepthMaterials } from './worldFlora';
 import { resolveCameraWorldPosition, WorldFrameClock } from './worldFrame';
 import { applyWorldLens, readWorldQuality, setWorldCamera } from './worldIntent';
@@ -185,6 +187,8 @@ class RegionalWorld {
   private reader: ReturnType<typeof createRegionalTileReader> | undefined;
   private ambience: Awaited<ReturnType<typeof createWorldAmbience>> | undefined;
   private renderer: THREE.WebGLRenderer;
+  private post?: AshfoxPostGraph;
+  private frameDelta = 0;
   private attachedCamera: THREE.Camera | undefined;
   private activeCamera: ResolvedCamera | undefined;
   private disposed = false;
@@ -758,7 +762,10 @@ class RegionalWorld {
     camera?: THREE.Camera,
     enabled = true,
   ): AshfoxWorldAtmosphere {
-    this.renderer = nextRenderer ?? this.renderer;
+    if (nextRenderer && nextRenderer !== this.renderer) {
+      this.releasePost();
+      this.renderer = nextRenderer;
+    }
     this.attachedCamera = camera ?? this.attachedCamera;
     if (this.activeCamera) applyWorldLens(this.attachedCamera, this.activeCamera);
     this.ensureProducers();
@@ -798,6 +805,7 @@ class RegionalWorld {
 
   private frame(dt: number, camera: THREE.Camera | undefined, still: boolean): void {
     if (this.activeCamera) applyWorldLens(camera, this.activeCamera);
+    this.frameDelta = still ? 0 : dt;
     if (camera) this.lookFrom(camera);
     this.stream.retarget(this.eye, REACH[this.quality]);
     this.furnish(still);
@@ -893,6 +901,7 @@ class RegionalWorld {
     this.atmosphere = undefined;
     this.water.setQuality(quality);
     this.producers?.setTier(quality);
+    this.post?.setTier(quality);
     if (attached) this.attachAtmosphere(this.renderer, this.attachedCamera, enabled);
   }
 
@@ -900,6 +909,7 @@ class RegionalWorld {
     const hit = this.stageNamed(stage);
     if (!hit || this.activeTime === stage) return hit;
     this.activeTime = stage;
+    this.post?.resetHistory();
     this.sunElevation.value = stage === 'night' ? 0 : this.sun.y;
     this.lighting.setStage(stage);
     this.applyAtmo(true);
@@ -949,18 +959,52 @@ class RegionalWorld {
     };
   }
 
-  private render(camera: THREE.Camera): boolean {
+  // Tile eviction after restore must not delete buffers belonging to the previous context.
+  private readonly releaseBuffers = (): void => {
+    this.root.traverse((object) => {
+      if (object instanceof THREE.Mesh) object.geometry.dispose();
+    });
+  };
+
+  private releasePost(): void {
+    if (!this.post) return;
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.releaseBuffers);
+    this.post.dispose();
+    this.post = undefined;
+  }
+
+  private render(camera: THREE.Camera, options?: AshfoxWorldRenderOptions): boolean {
+    const { renderer, producers, root } = this;
+    if (this.disposed || !renderer || !(camera instanceof THREE.PerspectiveCamera)) return false;
+    const gl = renderer.getContext?.();
+    if (!gl || gl.isContextLost() || !producers || producers.isDisposed()) return false;
     if (this.activeCamera) applyWorldLens(camera, this.activeCamera);
-    if (this.renderer && !this.disposed) {
-      const { scene } = this.options;
-      this.beforeRender(this.renderer, scene, camera);
-      if (this.producers && !this.producers.isDisposed()) {
-        this.producers.syncGi(scene);
-        this.syncRayState();
-        this.producers.syncSun(this.renderer, scene, null);
-      }
+    const wet = this.wetness.getState();
+    const env = this.atmosphere?.getWaterEnv();
+    const meta = root.userData.worldMeta as Pick<RegionalScene, 'atmosphere'>;
+    if (!this.post) {
+      this.post = new AshfoxPostGraph(renderer, this.quality);
+      renderer.domElement.addEventListener('webglcontextlost', this.releaseBuffers);
     }
-    return false;
+    this.post.render(this.options.scene, camera, {
+      producers,
+      exposureEv: sceneExposure(root),
+      filmGrade: meta.atmosphere.grade,
+      dtSeconds: this.frameDelta,
+      windTime: this.clock.value,
+      waveTime: this.water.time.value,
+      surfaceWetness: wet.surfaceWetness,
+      puddleCoverage: wet.puddleCoverage,
+      rainIntensity: wet.rainIntensity,
+      rippleTime: env?.rippleTime,
+      envHorizon: env?.horizonColor,
+      envZenith: env?.skyColor,
+      envStorm: env?.cloudStorm,
+      envCloudCover: env?.cloudCoverage,
+      envDaylight: env?.daylight,
+      ...options,
+    });
+    return !gl.isContextLost();
   }
 
   private updateStill(camera: THREE.Camera, time: number): void {
@@ -985,6 +1029,7 @@ class RegionalWorld {
     if (this.producers && sceneData.__ashfoxPhase2Producers === this.producers) {
       delete sceneData.__ashfoxPhase2Producers;
     }
+    this.releasePost();
     this.producers?.dispose();
     this.producers = undefined;
     this.stream.dispose();
@@ -1054,6 +1099,7 @@ class RegionalWorld {
       setCamera: (intent) => {
         if (this.disposed) return;
         setWorldCamera(root, intent, this.attachedCamera);
+        this.post?.resetHistory();
         this.activeCamera = intent;
       },
       setQuality: (tier) => this.setQuality(tier),
@@ -1080,7 +1126,7 @@ class RegionalWorld {
         if (!this.disposed && dt > 0) clock.advance(dt);
       },
       attachAtmosphere: (nextRenderer, camera) => this.attachAtmosphere(nextRenderer, camera),
-      render: (camera) => this.render(camera),
+      render: (camera, options) => this.render(camera, options),
       update: (dt, camera) => {
         if (!this.disposed) this.frame(dt, camera, false);
       },

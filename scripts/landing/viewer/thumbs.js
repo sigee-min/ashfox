@@ -16,33 +16,12 @@ import {
   createStudioEnvironment,
   fitDirectionalShadowBounds,
 } from '../../../packages/render-core/src/viewportEnvironment.ts';
-import {
-  disposeObjectResources,
-  landingLook,
-  loadWorldRuntime,
-  renderSceneWithLayers,
-} from './scene.js';
-import { normalizeThumbSpec, parseThumbSpec, thumbSpecKey } from './thumbSpec.js';
+import { disposeObjectResources, landingLook, loadWorldRuntime, renderWorld } from './scene.js';
+import { normalizeThumbSpec, thumbSpecKey } from './thumbSpec.js';
 
 const THUMB_WIDTH = 640;
 const THUMB_HEIGHT = 480;
 const STUDIO_THUMB_BG = '#151a21';
-
-const applyThumbUrl = (img, url) => {
-  img.src = url;
-  img.dataset.thumbReady = 'true';
-  delete img.dataset.thumbPending;
-  img.classList.add('is-rendered');
-};
-
-const isSupersededStagePoster = (img) => {
-  const stageHost = img.closest?.('[data-stage-model]');
-  if (!stageHost) return false;
-  if (stageHost.dataset.phase === 'ready') return true;
-  return Boolean(
-    stageHost.closest?.('main.landing.has-live') && stageHost.dataset.phase !== 'failed',
-  );
-};
 
 const snapCanvasOutput = (canvas, asDataUrl) =>
   asDataUrl || typeof canvas.toBlob !== 'function'
@@ -100,7 +79,7 @@ const renderWorldThumb = async (captureCanvas, ctx2d, spec, asDataUrl) => {
         renderer.setScissorTest(false);
         world.attachAtmosphere(renderer, frustumCam);
         world.updateStill(frustumCam, 1.2);
-        if (!world.render(frustumCam)) renderSceneWithLayers(worldScene, frustumCam, renderer);
+        renderWorld(world, frustumCam);
         captureInto2d(captureCanvas, ctx2d, renderer.domElement, null);
       } finally {
         runtime.dispose();
@@ -167,9 +146,8 @@ export const createThumbnailController = () => {
   const cache = new Map();
   const inflight = new Map();
   const queue = [];
-  const targetsByKey = new Map();
-  let running = false;
-  let observer = null;
+  let pending = Promise.resolve();
+  let queueLength = 0;
 
   const ensureCapture2d = () => {
     if (captureCanvas && captureCtx) return { captureCanvas, captureCtx };
@@ -187,107 +165,33 @@ export const createThumbnailController = () => {
       ? renderWorldThumb(cap.captureCanvas, cap.captureCtx, spec, asDataUrl)
       : renderAssetThumb(cap.captureCanvas, cap.captureCtx, studioScene, camera, spec, asDataUrl);
   };
-  const pumpQueue = async () => {
-    if (running) return;
-    running = true;
-    try {
-      for (let head = 0; head < queue.length; head++) {
-        const job = queue[head];
-        const targets = targetsByKey.get(job.key);
-        const visible =
-          job.asDataUrl ||
-          (targets &&
-            [...targets].some(
-              (img) =>
-                img.isConnected &&
-                !img.hidden &&
-                !img.closest('[hidden]') &&
-                !isSupersededStagePoster(img),
-            ));
-        if (!visible) {
-          targetsByKey.delete(job.key);
-          inflight.delete(job.key);
-          job.resolve(null);
-          continue;
-        }
-        let url = null;
-        try {
-          url = await renderThumb(job.spec, job.asDataUrl);
-        } catch {
-          url = null;
-        }
-        if (url && !job.asDataUrl) cache.set(job.key, url);
-        if (url && targets) {
-          for (const img of targets) if (img.isConnected) applyThumbUrl(img, url);
-          targetsByKey.delete(job.key);
-        }
-        inflight.delete(job.key);
-        job.resolve(url);
-        if (head + 1 < queue.length && typeof setTimeout === 'function')
-          await new Promise((r) => setTimeout(r, 0));
-      }
-      queue.length = 0;
-    } finally {
-      running = false;
-    }
-  };
   const render = (spec, { asDataUrl = false } = {}) => {
     const normalized = normalizeThumbSpec(spec);
     if (!normalized) return Promise.resolve(null);
     const key = thumbSpecKey(normalized);
     if (!asDataUrl && cache.has(key)) return Promise.resolve(cache.get(key));
     if (!asDataUrl && inflight.has(key)) return inflight.get(key);
-    const promise = new Promise((resolve) => {
-      queue.push({ key, spec: normalized, asDataUrl, resolve });
-      void pumpQueue();
-    });
+    queueLength++;
+    const promise = pending.then(() => renderThumb(normalized, asDataUrl));
+    pending = promise
+      .then(
+        (url) => {
+          if (!asDataUrl && url) cache.set(key, url);
+        },
+        () => {},
+      )
+      .finally(() => {
+        queueLength--;
+        if (!asDataUrl) inflight.delete(key);
+      });
     if (!asDataUrl) inflight.set(key, promise);
     return promise;
   };
-  const scheduleImg = (img) => {
-    if (isSupersededStagePoster(img)) return;
-    const spec = parseThumbSpec(img?.dataset);
-    if (!spec) return;
-    const key = thumbSpecKey(spec);
-    if (cache.has(key)) return applyThumbUrl(img, cache.get(key));
-    if (!targetsByKey.has(key)) targetsByKey.set(key, new Set());
-    targetsByKey.get(key).add(img);
-    void render(spec);
-  };
-  const observe = (root = document) => {
-    if (!root?.querySelectorAll) return;
-    if (!observer && typeof IntersectionObserver !== 'undefined') {
-      observer = new IntersectionObserver(
-        (entries) => {
-          for (const entry of entries) {
-            if (!entry.isIntersecting || entry.target.closest('[hidden]')) continue;
-            observer.unobserve(entry.target);
-            scheduleImg(entry.target);
-          }
-        },
-        { rootMargin: '240px 0px' },
-      );
-    }
-    for (const img of root.querySelectorAll('img[data-thumb-src]')) {
-      if (
-        img.dataset.thumbReady === 'true' ||
-        isSupersededStagePoster(img) ||
-        /\.png(?:\?|$)/iu.test(img.getAttribute('src') || '')
-      )
-        continue;
-      const spec = parseThumbSpec(img.dataset);
-      if (spec && cache.has(thumbSpecKey(spec))) scheduleImg(img);
-      else if (!img.closest('[hidden]')) {
-        if (observer) observer.observe(img);
-        else scheduleImg(img);
-      }
-    }
-  };
   const getStats = () => ({
     cacheSize: cache.size,
-    queueLength: queue.length,
+    queueLength,
     inflightCount: inflight.size,
   });
 
-  return { observe, render, getStats };
+  return { render, getStats };
 };

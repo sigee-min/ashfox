@@ -469,7 +469,7 @@ const createSkyLutTarget = (): THREE.WebGLRenderTarget => {
 };
 
 /** The table's GPU side: two targets and the pass that draws one of them from a set of inputs. */
-function createSkyLutPass(onRestored: () => void, onDetach: () => void) {
+function createSkyLutPass(onLost: () => void, onDetach: () => void) {
   let targets: readonly THREE.WebGLRenderTarget[] = [];
   let lutScene: THREE.Scene | null = null;
   let lutCam: THREE.OrthographicCamera | null = null;
@@ -488,7 +488,7 @@ function createSkyLutPass(onRestored: () => void, onDetach: () => void) {
   };
   const detach = (): void => {
     onDetach();
-    boundRenderer?.domElement?.removeEventListener('webglcontextrestored', onRestored);
+    boundRenderer?.domElement?.removeEventListener('webglcontextlost', lose);
     boundRenderer = null;
     lutMat?.dispose();
     lutMat = null;
@@ -499,13 +499,18 @@ function createSkyLutPass(onRestored: () => void, onDetach: () => void) {
     geo?.dispose();
     geo = null;
   };
+  // Release the old context's handles before Three initializes its new WebGL state.
+  const lose = (): void => {
+    detach();
+    onLost();
+  };
   const ensure = (renderer: THREE.WebGLRenderer): void => {
     const gen = getSkyBakeGeneration(renderer);
     if (boundRenderer !== renderer || boundGen !== gen) {
       detach();
       boundRenderer = renderer;
       boundGen = gen;
-      renderer.domElement?.addEventListener('webglcontextrestored', onRestored);
+      renderer.domElement?.addEventListener('webglcontextlost', lose);
     }
     if (lutScene) return;
     targets = [createSkyLutTarget(), createSkyLutTarget()];
@@ -618,7 +623,7 @@ function createSkyLatch() {
 function createWorldSkyLut(
   skyU: SkyLutUniformSource,
   aerial: AshfoxAerialUniforms,
-  onRestored?: () => void,
+  onLost?: () => void,
 ) {
   let front = 0;
   let lastKey: string | null = null;
@@ -633,7 +638,7 @@ function createWorldSkyLut(
     () => {
       contextDirty = true;
       lastKey = null;
-      onRestored?.();
+      onLost?.();
     },
     () => {
       latch.lose();
@@ -1300,7 +1305,8 @@ interface WorldAtmoMeta {
   readonly worldState?: AshfoxWorldStateMeta;
 }
 
-const sceneExposure = (meta: WorldAtmoMeta | undefined, root: THREE.Object3D | null) => {
+export const sceneExposure = (root: THREE.Object3D | null) => {
+  const meta = root?.userData.worldMeta as WorldAtmoMeta | undefined;
   const base = meta?.cameraSpawn?.camera?.exposure.targetEv ?? meta?.atmosphere?.exposureEv;
   return base === undefined || !root ? base : base + (getWorldLighting(root)?.rooms.ev ?? 0);
 };
@@ -1448,6 +1454,7 @@ export function createAshfoxWorldAtmosphere(
   };
   let envContextDirty = false;
   const skyLut = createWorldSkyLut(skyU, aerial, () => {
+    clearEnvBake(true);
     envContextDirty = true;
   });
   // Fresh private materials per mount; the first disposed mount anchors the live runtime's programs.
@@ -1522,13 +1529,9 @@ export function createAshfoxWorldAtmosphere(
     fog: THREE.Scene['fog'];
     host: ReturnType<typeof readHostState> | null;
   } | null = null;
-  let lastAppliedEv: number | undefined;
   const syncExposure = (): void => {
-    const ev = sceneExposure(readMeta(), worldRoot);
-    if (renderer && ev !== undefined && ev !== lastAppliedEv) {
-      renderer.toneMappingExposure = 2 ** ev;
-      lastAppliedEv = ev;
-    }
+    const ev = sceneExposure(worldRoot);
+    if (renderer && ev !== undefined) renderer.toneMappingExposure = 2 ** ev;
   };
   let worldRoot: THREE.Object3D | null = null;
   let sunIntensity = tuning.sunKeyScale;
@@ -1788,7 +1791,6 @@ export function createAshfoxWorldAtmosphere(
       scene.background = null;
       scene.fog = fog;
       sceneUd.__ashfoxAerial = aerial;
-      lastAppliedEv = undefined;
       syncExposure();
       if (renderer && fog) renderer.setClearColor(fog.color, 1);
     } else if (savedState) {
@@ -1800,7 +1802,6 @@ export function createAshfoxWorldAtmosphere(
       scene.fog = savedState.fog;
       // Restore host exposure, clear color and alpha together once per active interval.
       if (renderer && savedState.host) restoreHostState(renderer, savedState.host);
-      lastAppliedEv = undefined;
       savedState = null;
     }
   };

@@ -120,7 +120,7 @@ const BROWSER_MODULE = `
       trackSky('B', baseScene);
       eq(disposals['A:geo'], 1, 'A sky geometry disposed once on B commit');
       eq(disposals['A:mat'], 1, 'A sky material disposed once on B commit');
-      eq(viewer.renderer.info.memory.textures, texA, 'A textures released on B commit');
+      const texB = viewer.renderer.info.memory.textures;
 
       viewer.renderNow(0.016);
       const rgbB = meanRgb(viewer.renderer);
@@ -128,6 +128,7 @@ const BROWSER_MODULE = `
       eq(baseScene.fog, fogB, 'fogB survives frame');
       ok(rgbDist(rgbA, rgbB) > 15, 'commit B lighting differs from A (' + rgbDist(rgbA, rgbB).toFixed(1) + ')');
 
+      const beforeFailure = viewer.renderer.info.memory.textures;
       const activeRendererB = '2.5,#aa2211,0.8';
       viewer.renderer.toneMappingExposure = 2.5;
       viewer.renderer.setClearColor(0xaa2211, 0.8);
@@ -147,7 +148,7 @@ const BROWSER_MODULE = `
       eq(readRenderer(viewer.renderer), activeRendererB, 'failed prepare preserves active renderer B');
       eq(JSON.stringify(readSun(baseScene)), sunB, 'failed prepare preserves sun lighting');
       eq(baseScene.children.length, childrenB, 'failed prepare leaves no extra children');
-      eq(viewer.renderer.info.memory.textures, texA, 'failed prepare leaks no textures');
+      eq(viewer.renderer.info.memory.textures, beforeFailure, 'failed prepare leaks no textures');
       viewer.renderNow(0.016);
       ok(rgbDist(rgbB, meanRgb(viewer.renderer)) < 2, 'B still renders identically after failed prepare');
 
@@ -188,10 +189,13 @@ const BROWSER_MODULE = `
       eq(counts.b, 1, 'B disposed once on fresh scene commit');
       eq(disposals['B:geo'], 1, 'B sky geometry disposed once on fresh scene commit');
       eq(disposals['B:mat'], 1, 'B sky material disposed once on fresh scene commit');
-      eq(viewer.renderer.info.memory.textures, texA, 'B textures released on fresh scene commit');
+      eq(viewer.renderer.info.memory.textures, texA, 'day texture count stable across night');
       const envFresh = freshScene.environment as THREE.Texture;
       ok(envFresh instanceof THREE.Texture && envFresh !== freshEnv && envFresh !== envB, 'fresh scene owns its env');
       trackSky('fresh', freshScene);
+      const night = mkBox();
+      viewer.commitContent({ root: night, look: payload.nightLook, dispose: () => { night.geometry.dispose(); night.material.dispose(); } });
+      eq(viewer.renderer.info.memory.textures, texB, 'night texture count stable across day');
 
       viewer.dispose();
       viewer.dispose();

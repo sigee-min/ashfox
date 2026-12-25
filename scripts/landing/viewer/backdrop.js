@@ -4,7 +4,7 @@ import {
   createViewportHost,
   wakeViewportScheduler,
 } from '../../../packages/render-core/src/viewer/viewportHost.ts';
-import { acquireWorldSession, loadWorldRuntime, renderSceneWithLayers } from './scene.js';
+import { acquireWorldSession, loadWorldRuntime, renderWorld } from './scene.js';
 
 /** Non-interactive world backdrop rendered through the shared Flyweight ViewportHost. */
 export const mountWorldBackdrop = async (host, src, options = {}) => {
@@ -104,7 +104,7 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
       if (shadowFrames++ % 30 === 0) renderer.shadowMap.needsUpdate = true;
       place();
       world.update(delta, camera);
-      if (!world.render(camera)) renderSceneWithLayers(scene, camera, renderer);
+      renderWorld(world, camera);
     },
   });
   parked = !vp.isVisible;

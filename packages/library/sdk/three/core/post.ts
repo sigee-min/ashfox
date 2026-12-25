@@ -85,6 +85,7 @@ export class AshfoxPostGraph {
   private historyResets = 0;
   private targetAllocations = 0;
   private lastScene?: THREE.Scene;
+  private lastCamera?: THREE.Camera;
   private lastWorldKey?: string;
   private lastProducers?: Phase2ProducerBundle;
   private disposed = false;
@@ -121,10 +122,12 @@ export class AshfoxPostGraph {
   private prewarmWeatherGroup?: THREE.Object3D;
   private readonly onPrewarmLost = (): void => {
     this.prewarmCtxLost = true;
+    this.pipe.targets.release();
     this.invalidatePrewarm(true);
   };
   private readonly onPrewarmRestored = (): void => {
     this.prewarmCtxLost = false;
+    this.resetHistory();
     this.invalidatePrewarm(true);
   };
   private stats: PostFrameStats;
@@ -147,6 +150,7 @@ export class AshfoxPostGraph {
       TEMPORAL_CAMERA_TIERS[tier].jitterFrames,
     );
     this.pipe = new PostPipeline(renderer);
+    this.syncPrewarmContext();
   }
 
   getStats(): PostFrameStats {
@@ -428,6 +432,25 @@ export class AshfoxPostGraph {
 
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, options?: PostRenderOptions): void {
     if (this.disposed) return;
+    const hooks = scene.userData.__ashfoxBeforeRender as
+      | ((renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) => void)[]
+      | undefined;
+    for (const hook of hooks ?? []) hook(this.renderer, scene, camera);
+    const sky = options?.transparent ? scene.getObjectByName('ashfoxWorldSky') : undefined;
+    const visible = sky?.visible;
+    if (sky) sky.visible = false;
+    try {
+      this.renderFrame(scene, camera, options);
+    } finally {
+      if (sky && visible !== undefined) sky.visible = visible;
+    }
+  }
+
+  private renderFrame(
+    scene: THREE.Scene,
+    camera: THREE.PerspectiveCamera,
+    options?: PostRenderOptions,
+  ): void {
     const size = this.renderer.getDrawingBufferSize(this.pipe.texelTmp);
     const [width, height, ev] = [
       Math.max(1, Math.floor(size.x)),
@@ -442,6 +465,7 @@ export class AshfoxPostGraph {
     const resized = this.pipe.targets.width !== width || this.pipe.targets.height !== height;
     const worldChanged =
       this.lastProducers !== producers ||
+      (this.lastCamera !== undefined && this.lastCamera !== camera) ||
       (this.lastScene !== undefined && this.lastScene !== scene) ||
       (this.lastWorldKey !== undefined &&
         options?.worldKey !== undefined &&
@@ -588,6 +612,7 @@ export class AshfoxPostGraph {
             precomputedSsrSwaps,
             hasWater,
           );
+          this.lastCamera = camera;
           this.lastScene = scene;
           this.lastWorldKey = options?.worldKey;
           this.lastProducers = producers;

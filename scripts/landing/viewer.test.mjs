@@ -357,14 +357,14 @@ try {
     )
       return void res.writeHead(404).end();
     if (p.startsWith('/test-assets/held/')) return void held.set(p.slice(18), res);
-    if (glbByPath.has(p) || (p.startsWith('/test-assets/') && p.endsWith('.glb')))
-      return void res
-        .writeHead(200, { 'content-type': 'model/gltf-binary' })
-        .end(glbByPath.get(p) ?? plainGlb);
     // Every `current.json` under the test assets names the one built world.
     const world = /^\/test-assets\/(?:[\w-]+\/)?(current\.json|generations\/.+)$/u.exec(p);
     if (world)
       return void serveStaticFile(req, res, { rootDir: worldDir, pathname: `/${world[1]}` });
+    if (glbByPath.has(p) || (p.startsWith('/test-assets/') && p.endsWith('.glb')))
+      return void res
+        .writeHead(200, { 'content-type': 'model/gltf-binary' })
+        .end(glbByPath.get(p) ?? plainGlb);
     serveStaticFile(req, res, { rootDir: siteDist, pathname: p });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -432,6 +432,24 @@ try {
           obs.disconnect();
           await ctrl.load('/test-assets/current.json', { domain: 'world', cameraMode: 'orbit' });
           const worldCanvasW = host.querySelector('canvas').width, worldHostW = host.clientWidth;
+          const gl = host.querySelector('canvas').getContext('webgl2');
+          const canvasDraws = [];
+          const methods = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced'];
+          for (const method of methods) {
+            const draw = gl[method].bind(gl);
+            gl[method] = (...args) => {
+              if (!gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)) canvasDraws.push(args[0]);
+              return draw(...args);
+            };
+          }
+          ctrl.setGrid(false);
+          for (const method of methods) delete gl[method];
+          eq(canvasDraws.length, 1, 'one world composite to canvas');
+          eq(canvasDraws[0], gl.TRIANGLES, 'full-screen output');
+          const creations = viewer.getLifecycleStats().rendererCreations;
+          const png = await viewer.renderThumbnail({ src: '/test-assets/current.json', domain: 'world' }, { asDataUrl: true });
+          ok(png?.startsWith('data:image/png'), 'world thumbnail');
+          eq(viewer.getLifecycleStats().rendererCreations, creations, 'mounted world shares its context');
           const sendKey = (t, key, code) => {
             const d = new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true });
             t.dispatchEvent(d); t.dispatchEvent(new KeyboardEvent('keyup', { key, code, bubbles: true, cancelable: true }));

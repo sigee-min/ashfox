@@ -16,10 +16,8 @@ export { disposeObjectResources };
 export const landingLook = (gltf, domain) =>
   glbLook(gltf) ?? (domain === 'vfx' ? ASHFOX_VFX_LOOK : ASHFOX_DEFAULT_LOOK);
 
-export const renderSceneWithLayers = (scene, camera, renderer) => {
-  camera.layers.enable(2);
-  renderer.render(scene, camera);
-  camera.layers.disable(2);
+export const renderWorld = (world, camera) => {
+  if (!world.render(camera)) throw new Error('World frame unavailable');
 };
 
 const abortError = () => new DOMException('Aborted', 'AbortError');
@@ -392,8 +390,10 @@ export const createStudioStage = (scene, renderer, host) => {
     setWireframe: applyWireframe,
     update: (camera, delta) => !parked && activeWorld?.update(delta, camera),
     rebakeAtmosphere: () => (studio ? studio.rebake() : activeWorld?.atmosphere?.rebake()),
-    render: (camera) =>
-      studio ? (studio.render(camera), true) : Boolean(activeWorld?.render(camera)),
+    render: (camera) => {
+      if (activeWorld) renderWorld(activeWorld, camera);
+      else studio?.render(camera);
+    },
     resize: () => {},
     get isParked() {
       return parked;

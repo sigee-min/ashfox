@@ -829,7 +829,7 @@ registerTest(
         r2: [number, number];
         implicit: [number, number];
         override: [number, number, number];
-        standalone: [number, number, string[]];
+        standalone: [boolean, boolean, string[]];
         csm: number;
         empty: number;
         disposed: [number, number, number];
@@ -931,7 +931,20 @@ registerTest(
           out.render(cam, { passes }); const implicit: [number, number] = [gi.__props, sunSyncs];
           const alt = { ...world.producers, isDisposed: () => false, syncGi() { altSync += 1; }, syncSun() { altSync += 1; }, onInvalidate() {} };
           out.render(cam, { producers: alt, passes }); const override: [number, number, number] = [gi.__props, sunSyncs, altSync];
-          order.length = 0; world.render(cam); const standalone: [number, number, string[]] = [gi.__props, sunSyncs, order.splice(0)];
+          // A transparent world has no water continuation. Only the final composite reaches the canvas.
+          order.length = 0;
+          renderer.render = (s, c) => {
+            const target = renderer.getRenderTarget();
+            if (!target) order.push('canvas');
+            else if (s === scene && target.textures.length === 1 && target.texture.type === THREE.HalfFloatType) order.push('linear');
+            return origRender(s, c);
+          };
+          const available = gl.isContextLost;
+          gl.isContextLost = () => true;
+          const lost = world.render(cam);
+          gl.isContextLost = available;
+          const standalone = [lost, world.render(cam, { transparent: true }), order.splice(0)];
+          renderer.render = origRender;
           const graph = new AshfoxPostGraph(renderer, 'high'); graph.render(scene, cam, { producers: world.producers, csm: {} as any, passes });
           const csm = sun.__cascades; const stale = world.producers;
           // The bricks of the shown finest tiles reach GI, and leave it with them.
@@ -1132,7 +1145,7 @@ registerTest(
       r2: [2, 2],
       implicit: [2, 3],
       override: [2, 3, 2],
-      standalone: [2, 4, ['uw', 'sun']],
+      standalone: [false, true, ['uw', 'sun', 'linear', 'canvas']],
       csm: 1,
       empty: 0,
       disposed: [0, 0, 0],

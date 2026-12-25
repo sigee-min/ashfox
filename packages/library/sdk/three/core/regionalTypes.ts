@@ -7,6 +7,12 @@ import type * as THREE from 'three';
 
 import type { LookQualityTier } from '../../spec/look';
 import type { RegionalScene, RegionalTileRecord } from '../../spec/regionalIndex';
+import type {
+  AutoExposureConfig,
+  ExposureMode,
+  PostDebugView,
+  PostPassFlags,
+} from '../../spec/post';
 import type { RegionalStreamStats } from './regionalStream';
 import type { ResolvedCamera } from '../../spec/camera';
 import type { AshfoxWetnessState } from '../../spec/wetness';
@@ -48,6 +54,21 @@ export type RegionalPathResult = AshfoxWorldPathResult & {
   readonly status: 'found' | 'no-path' | 'unavailable';
 };
 
+export interface AshfoxWorldRenderOptions {
+  readonly transparent?: boolean;
+  readonly passes?: Partial<PostPassFlags>;
+  readonly debugView?: PostDebugView;
+  readonly cameraCut?: boolean;
+  readonly historyValid?: boolean;
+  readonly exposureMode?: ExposureMode;
+  readonly autoExposure?: boolean | Partial<AutoExposureConfig>;
+  readonly taa?: boolean;
+  readonly dtSeconds?: number;
+  readonly invalidHistory?: boolean;
+  readonly windTime?: number;
+  readonly waveTime?: number;
+}
+
 export interface AshfoxRegionalWorldHandle {
   /** What holds for the whole world, from the scene file. */
   readonly world: RegionalScene;
@@ -74,7 +95,8 @@ export interface AshfoxRegionalWorldHandle {
   updateWater(dt: number): void;
   updateFlora(dt: number): void;
   attachAtmosphere(renderer?: THREE.WebGLRenderer, camera?: THREE.Camera): AshfoxWorldAtmosphere;
-  render(camera: THREE.Camera): boolean;
+  /** Draw one graded frame. Returns false if the output is unavailable. */
+  render(camera: THREE.Camera, options?: AshfoxWorldRenderOptions): boolean;
   update(dt: number, camera?: THREE.Camera): void;
   /** Reset world clocks and step to a deterministic still instant for capture. */
   updateStill(camera: THREE.Camera, time?: number): void;
