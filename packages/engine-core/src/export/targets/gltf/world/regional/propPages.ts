@@ -76,7 +76,7 @@ export class PropPages {
     ]);
     const held = this.stored.get(key);
     if (held) return held;
-    const size = Math.max(128, width, height);
+    const size = Math.max(256, width, height);
     let page = this.pages.findIndex((p) => p.size === size && p.patterns.length < 255);
     if (page < 0) page = this.pages.push({ size, patterns: [] }) - 1;
     const layer = this.pages[page]!.patterns.push(pattern) - 1;
