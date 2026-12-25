@@ -14,8 +14,11 @@ import {
   type AccessVolume,
   type CardinalDir,
   type CellBounds,
+  type HeldWalks,
+  type ReservationEntry,
   type PublicWalkCell,
   type TransformedPort,
+  type WalkCell,
   type WalkSurfaceKind,
 } from './types';
 
@@ -27,15 +30,7 @@ export interface ColumnSpan {
   readonly id: string;
 }
 
-export interface ReservationEntry {
-  readonly x: number;
-  readonly z: number;
-  readonly y: number;
-  supportFromY: number;
-  headroomTicks: number;
-  level: boolean;
-  readonly portIds: string[];
-}
+export const walkKey = (x: number, z: number): number => (x + 2 ** 25) * 2 ** 26 + z + 2 ** 25;
 
 interface StepShape {
   readonly kind: WalkSurfaceKind;
@@ -233,23 +228,24 @@ export const checkWalkCell = (
 
 export const commitReservation = (
   reserved: Map<number, ReservationEntry>,
-  ci: number,
   portId: string,
   entry: Omit<ReservationEntry, 'portIds'>,
 ): void => {
-  const ex = reserved.get(ci);
-  if (!ex) return void reserved.set(ci, { ...entry, portIds: [portId] });
-  if (entry.headroomTicks > ex.headroomTicks) ex.headroomTicks = entry.headroomTicks;
-  if (entry.supportFromY < ex.supportFromY) ex.supportFromY = entry.supportFromY;
-  ex.level = ex.level || entry.level;
-  if (!ex.portIds.includes(portId)) ex.portIds.push(portId);
+  const at = walkKey(entry.x, entry.z);
+  const ex = reserved.get(at);
+  if (!ex) return void reserved.set(at, { ...entry, portIds: [portId] });
+  reserved.set(at, {
+    ...ex,
+    headroomTicks: Math.max(ex.headroomTicks, entry.headroomTicks),
+    supportFromY: Math.min(ex.supportFromY, entry.supportFromY),
+    level: ex.level || entry.level,
+    portIds: ex.portIds.includes(portId) ? ex.portIds : [...ex.portIds, portId],
+  });
 };
 
-const computeShape = (
-  index: BatchIndex,
-  reserved: ReadonlyMap<number, ReservationEntry>,
-  e: ReservationEntry,
-): StepShape => {
+type PublicAt = (x: number, z: number, y: number) => boolean;
+
+const computeShape = (held: HeldWalks, publicAt: PublicAt, e: ReservationEntry): StepShape => {
   if (isOddTick(e.y)) return { kind: 'slab', facing: null };
   if (e.level) return { kind: 'block', facing: null };
   let count = 0;
@@ -257,37 +253,31 @@ const computeShape = (
   for (const d of CARDINAL_DIRS) {
     const nx = e.x + d.dx;
     const nz = e.z + d.dz;
-    if (!inBounds(index.bounds, nx, nz)) continue;
-    const nci = colIndex(index, nx, nz);
-    const res = reserved.get(nci);
-    if (!(res ? res.y === e.y - 1 : hasPublicAt(index, nci, e.y - 1))) continue;
+    const res = held.get(walkKey(nx, nz));
+    if (!(res ? res.y === e.y - 1 : publicAt(nx, nz, e.y - 1))) continue;
     count += 1;
     facing = toCardinal(-d.dx, -d.dz);
   }
   return count === 1 && facing ? { kind: 'stair', facing } : { kind: 'block', facing: null };
 };
 
-export const finalizeUnion = (
-  index: BatchIndex,
-  reserved: ReadonlyMap<number, ReservationEntry>,
-): { shapes: Map<number, StepShape>; reservedWalk: AccessReservation[] } => {
-  const shapes = new Map<number, StepShape>();
-  const reservedWalk: AccessReservation[] = [];
-  for (const [ci, e] of reserved) {
-    const shape = computeShape(index, reserved, e);
-    shapes.set(ci, shape);
-    reservedWalk.push({
+/** The step shapes of all held walks, over the public cells they join. */
+export const shapeWalks = (
+  held: HeldWalks,
+  publicCells: readonly WalkCell[],
+): AccessReservation[] => {
+  const open = new Set(publicCells.map((c) => `${c.x},${c.z},${c.y}`));
+  const publicAt: PublicAt = (x, z, y) => open.has(`${x},${z},${y}`);
+  return [...held.values()]
+    .map((e) => ({
       x: e.x,
       z: e.z,
       y: e.y,
-      kind: shape.kind,
-      facing: shape.facing,
+      ...computeShape(held, publicAt, e),
       supportFromY: e.supportFromY,
       supportToY: e.y,
       headroomTicks: e.headroomTicks,
       portIds: [...e.portIds].sort(compareText),
-    });
-  }
-  reservedWalk.sort((a, b) => a.x - b.x || a.z - b.z || a.y - b.y);
-  return { shapes, reservedWalk };
+    }))
+    .sort((a, b) => a.x - b.x || a.z - b.z || a.y - b.y);
 };

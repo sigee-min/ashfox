@@ -4,6 +4,8 @@
  * Guarantees: immutable plain records, integer block X/Z, half-block Y ticks, street sections as
  * their class states them without residual widening, level lot pads, no redundant fields.
  */
+import type { AccessFailureReason, AccessReservation } from '../access';
+
 export type ZoneScale = 'small' | 'medium' | 'large'; // source: #3715
 export type PathRank = 'access' | 'local' | 'central'; // source: #3715
 export type LotSupport = 'land' | 'shore' | 'water'; // source: #3715
@@ -95,14 +97,28 @@ export interface PathInput {
   readonly to?: string;
   readonly links?: readonly string[];
 }
+/** One entrance of a structure, in footprint cells before rotation. */
+export interface DoorSocket {
+  readonly portId: string;
+  /** The first doorway cell on the edge of the footprint; the width runs from it to the right. */
+  readonly x: number;
+  readonly z: number;
+  /** Half blocks of the doorway above the pad. */
+  readonly y: number;
+  readonly outward: Cardinal;
+  readonly width: number;
+  readonly headroomTicks: number;
+  /** The door swings out over the ground in front of it. */
+  readonly swings: boolean;
+}
 /** Footprint envelope before rotation (source: #3718). */
 export interface FootprintEnvelope {
   readonly sizeX: number;
   readonly sizeZ: number;
-  readonly entryNormal: Cardinal;
-  readonly entryWidth?: number;
-  readonly approachDepth: number;
-  readonly entryOffset?: number;
+  /** The side turned to the street. */
+  readonly face: Cardinal;
+  /** Every door that gets a walk; the first is on the side `face` and lines up with the street. */
+  readonly doors: readonly DoorSocket[];
   /** What lies at the water line, read for `shore` and `water` support (#3719). */
   readonly waterline?: Waterline;
 }
@@ -118,7 +134,7 @@ export interface Waterline {
   readonly sizeX: number;
   readonly sizeZ: number;
   readonly draftTicks: number;
-  /** Side of the footprint, before rotation, that a lot afloat turns to the bank; else its entry. */
+  /** Side of the footprint, before rotation, that a lot afloat turns to the bank; else `face`. */
   readonly bankSide?: Cardinal;
 }
 /** Exact-count lot request; front names a path or plaza, or omits for all (#3715, #3718). */
@@ -128,14 +144,14 @@ export interface LotRequest {
   readonly count: number;
   readonly footprint: FootprintEnvelope;
   readonly support?: LotSupport; // where the footprint stands; land when omitted (#3715)
-  /** Entry cells no lot of this request may use: a door there cannot be reached (#3719). */
-  readonly barred?: readonly Cell2[];
 }
 export interface FrontageInput {
   readonly seed: number;
   readonly tileBlocks: number;
   /** Half-block ticks a street or a pad may stand above or below its ground. */
   readonly maxCutFill: number;
+  /** Cells across the walk from a door to its street; read when a placement has doors. */
+  readonly walkWidth?: number;
   readonly zone: ZoneSpec;
   readonly grid: UsableGrid;
   readonly paths: readonly PathInput[];
@@ -182,14 +198,44 @@ interface LotBase {
   readonly bounds: Bounds2;
   readonly footprintBounds: Bounds2;
 }
-/** A lot entered from a street; on a shore it takes no yard, only its footprint and walk. */
+/** The stretch of a street or a square that a lot fronts; every door of the lot ends on it. */
+export interface FrontInterval {
+  /** A street edge, or the plaza. */
+  readonly edgeId: string;
+  /** Which side of the edge the lot is on, seen along `tangent`: 1 right, -1 left. */
+  readonly side: -1 | 1;
+  /** The way the frontage runs at the lot. */
+  readonly tangent: Cardinal;
+  /** First and last station along the edge, in cells. */
+  readonly from: number;
+  readonly to: number;
+}
+/** A door with the walk that was found for it before its lot was taken. */
+export interface LotDoor {
+  readonly portId: string;
+  /** The first doorway cell; `y` is its tick. */
+  readonly threshold: WalkCell;
+  readonly outward: Cardinal;
+  readonly width: number;
+  /** The public cell the walk arrives on, and its station along the frontage. */
+  readonly targetId: string;
+  readonly station: number;
+  /** Half blocks the door stands above that cell. */
+  readonly climb: number;
+  /** Steps of the walk. */
+  readonly length: number;
+}
+/** A lot entered from a street; on a shore it takes no yard, only its footprint and walks. */
 export interface StreetLot extends LotBase {
   readonly support?: 'shore';
+  /** The public cell the lot is set from. */
   readonly frontageId: string;
   readonly frontPathId: string;
   readonly entryNormal: Cardinal;
+  /** The footprint cell that faces the street, under the middle of the first door. */
   readonly entryCell: WalkCell;
-  readonly approachCells: readonly WalkCell[];
+  readonly interval: FrontInterval;
+  readonly doors: readonly LotDoor[];
 }
 /** A lot afloat: no street (`front` is not read), no entry; `rotation` turns it to the bank. */
 export type WaterLot = LotBase & { readonly support: 'water' };
@@ -208,12 +254,19 @@ export interface FailIds {
   readonly requestId?: string;
   readonly pathId?: string;
 }
+export interface DoorBlock extends WalkCell {
+  readonly portId: string;
+  readonly reason: AccessFailureReason;
+  readonly sourceId?: string;
+}
 export interface FrontageError extends FailIds {
   readonly code: FrontageErrorCode;
   readonly constraint: string;
   readonly required?: number;
   readonly available?: number;
   readonly bankDistance?: number; // no_shore_frontage: cardinal steps from a frontage to water
+  /** door_unreachable: the door that no walk reached, and what stood in its way. */
+  readonly door?: DoorBlock;
   /** search_exhausted: blocks of frontage the houses ask and blocks of both sides laid. */
   readonly frontage?: { readonly required: number; readonly available: number };
 }
@@ -225,6 +278,8 @@ export type FrontageResult =
       readonly squares: readonly StreetSquare[];
       readonly edges: readonly PublicEdge[];
       readonly lots: readonly LotBoundary[];
+      /** The walks of every door, shaped over the finished streets. */
+      readonly walk: readonly AccessReservation[];
       readonly rootCell: WalkCell;
       /** What the search spent: routes searched, cells expanded, street stretches kept. */
       readonly effort: {

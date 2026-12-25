@@ -104,6 +104,54 @@ const sound = (r: Ok, input: In, { water, minX, minZ, sizeX }: F.UsableGrid) => 
       b.minX <= o.maxX && b.maxX >= o.minX && b.minZ <= o.maxZ && b.maxZ >= o.minZ;
     assert.ok(!taken.some(hits), 'lot overlaps a lot or a street');
   }
+  walked(r, at);
+};
+/**
+ * Every door walks to the frontage of its own lot: over its own walk cells, a half block a step,
+ * through no footprint, to a cell of the lot's path within the lot's stations.
+ */
+const walked = (r: Ok, at: ReadonlyMap<string, F.PublicCell>) => {
+  const walk = new Map(r.walk.map((c) => [`${c.x},${c.z}`, c]));
+  for (const lot of r.lots.filter((l): l is F.StreetLot => l.support !== 'water')) {
+    for (const door of lot.doors) {
+      const target = r.publicCells.find((c) => c.id === door.targetId)!;
+      assert.ok(target.routeIds.includes(lot.frontPathId), `${door.portId} leaves its street`);
+      const { from, to } = lot.interval;
+      assert.ok(door.station >= from && door.station <= to, `${door.portId} off the interval`);
+      const first = {
+        x: door.threshold.x + door.outward.dx,
+        z: door.threshold.z + door.outward.dz,
+      };
+      const seen = new Set([`${first.x},${first.z}`]);
+      for (const key of seen) {
+        const here = walk.get(key)!;
+        for (const [dx, dz] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ] as const) {
+          const next = `${here.x + dx},${here.z + dz}`;
+          const cell = walk.get(next);
+          if (cell && Math.abs(cell.y - here.y) <= 1) seen.add(next);
+        }
+      }
+      assert.ok(seen.has(`${target.x},${target.z}`), `${door.portId} has no way to its street`);
+      assert.equal(walk.get(`${first.x},${first.z}`)!.y, door.threshold.y, 'level at the door');
+      assert.equal(door.climb, door.threshold.y - at.get(`${target.x},${target.z}`)!.y);
+    }
+    const b = lot.footprintBounds;
+    const doorways = new Set(lot.doors.map((d) => `${d.threshold.x},${d.threshold.z}`));
+    const inside = r.walk.filter(
+      (c) =>
+        c.x >= b.minX &&
+        c.x <= b.maxX &&
+        c.z >= b.minZ &&
+        c.z <= b.maxZ &&
+        !doorways.has(`${c.x},${c.z}`),
+    );
+    assert.equal(inside.length, 0, `a walk runs through ${lot.id}`);
+  }
 };
 
 const path = (id: string, rank: F.PathRank, from?: string, to?: string) => {
@@ -112,11 +160,23 @@ const path = (id: string, rank: F.PathRank, from?: string, to?: string) => {
 const curve = (cover: number) => ({ distance: [0], cover: [cover], between: 'step' as const });
 const of = (scale: F.ZoneScale, rest: Partial<In> & Pick<In, 'paths'>, cover = 0.5): In => {
   const zone = { id: 'z', scale, cover: curve(cover), loops: 0 };
-  return { seed: 7, tileBlocks: 64, maxCutFill: 2, zone, ...rest };
+  return { seed: 7, tileBlocks: 64, maxCutFill: 2, walkWidth: 1, zone, ...rest };
 };
 const sq = (id = 'h', x = 0, n = 7) => ({ id, size: [n, n] as const, center: { x, z: 0 } });
+const south = { dx: 0, dz: 1 } as const;
+/** A door in the middle of the south side, or in the north side behind it. */
+const gate = (sizeX: number, sizeZ: number, back = false): F.DoorSocket => ({
+  portId: back ? 'back' : 'front',
+  x: Math.floor((sizeX - 1) / 2),
+  z: back ? 0 : sizeZ - 1,
+  y: 0,
+  outward: back ? { dx: 0, dz: -1 } : south,
+  width: 1,
+  headroomTicks: 4,
+  swings: true,
+});
 const lots = (count: number, front?: string, sizeX = 4, sizeZ = 3) => {
-  const footprint = { sizeX, sizeZ, entryNormal: { dx: 0, dz: 1 } as const, approachDepth: 1 };
+  const footprint = { sizeX, sizeZ, face: south, doors: [gate(sizeX, sizeZ)] };
   return [{ sourceId: 'u', count, front, footprint }];
 };
 const main = path('m', 'central');
@@ -163,14 +223,13 @@ const apart = (r: Ok) => {
   return Math.min(...gaps);
 };
 const houses = (r: Ok) => r.lots as readonly F.StreetLot[];
-const door = (l: F.StreetLot) => `${l.entryCell.x},${l.entryCell.z}`;
-/** Pads are level, and a request moves off the entry cells it bars. */
-const level = (r: Ok, input: In) => {
-  const barred = houses(r).map((l) => l.entryCell);
-  const placements = input.placements!.map((p) => ({ ...p, barred }));
-  const next = F.solveFrontage({ ...input, grid: slope, placements });
-  const moved = next.ok && !houses(next).some((l) => houses(r).map(door).includes(door(l)));
-  return moved && houses(r).every((l) => l.padTick === l.entryCell.y);
+/** Pads are level: the door of each stands at its pad. */
+const level = (r: Ok) =>
+  houses(r).every((l) => l.padTick === l.entryCell.y && l.doors[0]!.threshold.y === l.padTick);
+/** Cells between the street a lot is set from and its footprint. */
+const off = (r: Ok, l: F.StreetLot) => {
+  const from = r.publicCells.find((c) => c.id === l.frontageId)!;
+  return Math.abs(from.x - l.entryCell.x) + Math.abs(from.z - l.entryCell.z) - 1;
 };
 const nearSquare = (r: Ok) =>
   new Set(houses(r).map((l) => l.entryNormal.dz)).size > 1 &&
@@ -197,8 +256,10 @@ const bank = g((_, z) => (z > 3 ? [0, 0, 1] : [z >= -4 ? 1 : 0, 0]));
 const ditch = g((_, z) => (z === 2 ? [0, 0, 1] : [z >= -4 && z <= 9 ? 1 : 0, 0]));
 const dots = g((x, z) => [z >= -4 ? 1 : 0, 0, z > 3 && (x + z) % 2 ? 1 : 0]);
 const far = g((_, z) => (z > 9 ? [0, 0, 1] : [z >= -9 ? 1 : 0, 0]));
+/** A lane whose houses may stand one or two cells off it. */
+const shoreLane = [{ ...path('s', 'access'), street: cls(2, { setback: [1, 2] }) }];
 const on = (support: F.LotRequest['support'], ask: In['placements'] = lots(3, undefined, 4, 5)) =>
-  of('small', { paths: lane, placements: ask.map((p) => ({ ...p, support })) });
+  of('small', { paths: shoreLane, placements: ask.map((p) => ({ ...p, support })) });
 const banked = (r: Ok) =>
   houses(r).every(({ bounds: b, footprintBounds: f, entryCell: e, padTick }) => {
     const size = (b.maxX - b.minX + 1) * (b.maxZ - b.minZ + 1);
@@ -209,7 +270,12 @@ const box = ({ minX, maxX, minZ, maxZ }: F.Bounds2) => `${minX},${maxX},${minZ},
 const floating = (r: Ok) => r.lots.every((l) => wet(l) && box(l.bounds) === box(l.footprintBounds));
 const above = (r: Ok) =>
   bridged(r) && r.publicCells.every((c) => c.y >= (c.surface === 'bridge' ? 11 : 10));
-const land = (i: In) => F.solveFrontage({ ...on('land', i.placements), grid: g0 });
+const land = (i: In) =>
+  F.solveFrontage({
+    ...i,
+    placements: i.placements!.map((p) => ({ ...p, support: 'land' })),
+    grid: g0,
+  });
 const dry = (r: Ok, input: In) => JSON.stringify(land(input)) === JSON.stringify(r);
 /** Water at tick 0 over a bed at the height given per cell. */
 const pool = (fn: (x: number, z: number) => number[]) => {
@@ -266,7 +332,7 @@ const cases: Case[] = [
       paths: [{ ...lane[0]!, street: cls(2, { setback: [3, 3] }) }],
       placements: lots(2),
     }),
-    (r) => houses(r).every((l) => l.approachCells.length === 4),
+    (r) => houses(r).every((l) => off(r, l) === 3),
   ],
   [
     'bands of a class',

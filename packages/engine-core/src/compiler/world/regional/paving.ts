@@ -121,13 +121,14 @@ export const groundCells = (
     put(paved({ x, z, y, surface: band, ...level(y) }, mix, share));
   }
   // Only a zone that places structures has walks, and it states their surface.
-  const paving = lots.walk.length > 0 && mixOf(input, zone.walk_surface!, zone.span);
+  const paving = lots.frontage.walk.length > 0 && mixOf(input, zone.walk_surface!, zone.span);
   const walk = (cell: Omit<GroundCell, 'surface'>) => {
     if (!paving) return;
     const material = mixLayer(input.intent.seed, paving, cell.x, cell.z, 0);
     put({ ...cell, surface: 'walk', paving: paving.id, material });
   };
-  for (const { x, z, y, kind, facing } of lots.walk) walk({ x, z, y, shape: kind, facing });
+  for (const { x, z, y, kind, facing } of lots.frontage.walk)
+    walk({ x, z, y, shape: kind, facing });
   for (const { x, z, y, surface } of publicCells) {
     const cell = { x, z, y, surface, ...level(y) };
     const { route, share } = across.get(cellKey(x, z))!;

@@ -3,12 +3,18 @@
  * ground, the ground is brought to its level; beside those columns and under what overhangs,
  * higher ground is cut back to it. Every other cell keeps the terrain, and water stays.
  */
-import type { Bounds2 } from '../frontage';
+import type { Bounds2, LotBoundary } from '../frontage';
 import { cellKey } from './surfaceMix';
-import { worldCell } from './shape';
+import { worldCell, type StructureShape } from './shape';
 import type { ZoneGround } from './terrain';
-import type { ContactCell } from './types';
-import type { StandingLot } from './walkGround';
+import type { ContactCell, PlacedStructure } from './types';
+
+/** A lot with what stands on it. */
+export interface StandingLot {
+  readonly structure: PlacedStructure;
+  readonly shape: StructureShape;
+  readonly lot: LotBoundary;
+}
 
 export const contactCells = (ground: ZoneGround, sites: readonly StandingLot[]): ContactCell[] => {
   const { minX, minZ, sizeX, sizeZ, water, heightTicks } = ground.grid;

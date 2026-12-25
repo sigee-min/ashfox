@@ -80,8 +80,6 @@ export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
     const facts = { ...planGround(input), ...factsOf(input) };
     const stats: ZoneStats = {
       frontageSolves: 0,
-      accessBatches: 0,
-      barredEntries: 0,
       portChanges: 0,
       terrainTiles: 0,
       largestZoneCells: 0,

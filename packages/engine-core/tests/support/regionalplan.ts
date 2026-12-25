@@ -46,7 +46,7 @@ for (const name of ['gull', 'post', 'spare', 'aside', 'pier', 'tree', 'lowtree',
 /** What a kit states for the density of its zones, its streets and its squares. */
 const STREETS = `
   export curve inner { distance = [0b]; cover = [0.6]; between = step; } export curve outer { distance = [0b]; cover = [0.4]; between = step; }
-  export street lane { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 2b);
+  export street lane { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 4b);
     shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; shoulder { width = 1b; surface = paving; } junction = paving; crossing = paving; stair = paving; bridge = paving; threshold = paving;
     steps { landing = (3b, 7b); jag = 2b; bank = paving; } end { square = yard; size = (7b, 7b); } }
   export square yard { field = paving; }`;

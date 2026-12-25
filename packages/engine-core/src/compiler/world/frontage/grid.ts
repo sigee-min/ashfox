@@ -42,7 +42,7 @@ const turnOf = (c: Cardinal): number => (c.dx !== 0 ? 1 - c.dx : 2 - c.dz); // i
 /** Where `part` of a footprint, in cells before rotation, lies once the footprint fills `at`. */
 export const turnedPart = (
   fp: FootprintEnvelope,
-  { minX: x, minZ: z, sizeX: w, sizeZ: d }: Waterline,
+  { minX: x, minZ: z, sizeX: w, sizeZ: d }: Omit<Waterline, 'draftTicks'>,
   r: QuarterTurn,
   at: Bounds2,
 ): Bounds2 => {

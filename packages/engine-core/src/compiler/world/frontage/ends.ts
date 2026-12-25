@@ -2,6 +2,7 @@
  * How streets end, once the lots stand: an open stretch stops behind its last house or junction
  * in the square its class states, and a junction of enough arms and rank becomes a square.
  */
+import type { HeldWalks } from '../access';
 import { meetingsOf, type Assembly } from './assemble';
 import {
   CARDINALS,
@@ -14,17 +15,10 @@ import {
   sideOf,
   stableId,
 } from './grid';
+import type { SolvedLot, TakenLot } from './lots';
 import type { Network, Street } from './network';
 import { shoreDistance, tooNear } from './router';
-import type {
-  Bounds2,
-  Cell2,
-  FrontageInput,
-  LotBoundary,
-  StreetLot,
-  StreetSquare,
-  WalkCell,
-} from './types';
+import type { Bounds2, Cell2, FrontageInput, StreetSquare, WalkCell } from './types';
 
 const overlaps = (a: Bounds2, b: Bounds2): boolean =>
   a.minX <= b.maxX && a.maxX >= b.minX && a.minZ <= b.maxZ && a.maxZ >= b.minZ;
@@ -34,13 +28,15 @@ const within = (b: Bounds2, c: Cell2, margin: number): boolean =>
   c.z >= b.minZ - margin &&
   c.z <= b.maxZ + margin;
 
+const apart = (a: Cell2, b: Cell2): number => Math.abs(a.x - b.x) + Math.abs(a.z - b.z);
+
 /** Whether a lot stands along the line cell `c` of a street, on either side. */
-const alongside = (lot: StreetLot, c: Cell2, s: Street): boolean => {
+const alongside = (lot: TakenLot, c: Cell2, s: Street): boolean => {
   const b = lot.bounds;
   const reach = crossOffsets(s.width).hi + sideOf(s.street) + s.street.setback[1] + 1;
   const dx = Math.max(b.minX - c.x, c.x - b.maxX);
   const dz = Math.max(b.minZ - c.z, c.z - b.maxZ);
-  return Math.min(dx, dz) <= 0 && Math.max(dx, dz) <= reach + lot.approachCells.length;
+  return Math.min(dx, dz) <= 0 && Math.max(dx, dz) <= reach;
 };
 
 /**
@@ -52,27 +48,23 @@ const cut = (
   input: FrontageInput,
   shore: Int32Array,
   net: Network,
-  lots: readonly StreetLot[],
+  lots: readonly TakenLot[],
   s: Street,
 ): Street | null => {
   if (!s.open) return s;
   const { grid } = input;
   const others = net.streets.filter((other) => other !== s);
   const reach = crossOffsets(s.width).hi + 1;
-  const apart = (a: Cell2, b: Cell2) => Math.abs(a.x - b.x) + Math.abs(a.z - b.z);
   const joined = (c: Cell2) =>
     net.plazas.some(({ bounds }) => within(bounds, c, 1)) ||
     others.some((o) => o.line.some((n) => apart(n, c) <= reach));
-  // Where a walk leaves the street, whichever stretch the lot names.
-  const doors = lots.map((lot) => ({
-    x: lot.approachCells[0]!.x + lot.entryNormal.dx,
-    z: lot.approachCells[0]!.z + lot.entryNormal.dz,
-  }));
+  // The frontage of a lot stays, with the cells its walks arrive on, whichever stretch it names.
+  const fronts = lots.flatMap((lot) => lot.front);
   const own = lots.filter((lot) => lot.frontPathId === s.pathId);
   const used = s.line.map(
     (c) =>
       joined(c) ||
-      doors.some((door) => apart(door, c) <= reach) ||
+      fronts.some((front) => apart(front, c) <= reach) ||
       own.some((lot) => alongside(lot, c, s)),
   );
   const first = used.indexOf(true);
@@ -102,9 +94,38 @@ const cut = (
 };
 
 /**
- * A square round `centre` if its ground is free, level with the street, as far from water as its
- * class keeps and clear of the lots.
+ * Whether cell (x, z) can be ground of a square level with `centre`: street there already, or dry
+ * land within cut or fill and as far from water as the class keeps. No street beside it may stand
+ * more than a step off.
  */
+const paveable = (
+  input: FrontageInput,
+  built: Assembly,
+  shore: Int32Array,
+  centre: WalkCell,
+  shoreLimit: number,
+  { x, z }: Cell2,
+): boolean => {
+  const { grid } = input;
+  if (!inGrid(grid, x, z)) return false;
+  const i = gridIndex(grid, x, z);
+  const paved = built.publicMap.get(i);
+  const level = paved
+    ? Math.abs(paved.y - centre.y) <= 1
+    : isLandCell(grid, i) &&
+      shore[i]! > shoreLimit &&
+      Math.abs(grid.heightTicks[i]! - centre.y) <= input.maxCutFill;
+  return (
+    level &&
+    CARDINALS.every(({ dx, dz }) => {
+      if (!inGrid(grid, x + dx, z + dz)) return true;
+      const beside = built.publicMap.get(gridIndex(grid, x + dx, z + dz));
+      return !beside || Math.abs(beside.y - centre.y) <= 1;
+    })
+  );
+};
+
+/** A square of `size` round `centre`, if its ground can be paved and it is clear of the lots. */
 const squareAt = (
   input: FrontageInput,
   built: Assembly,
@@ -114,24 +135,11 @@ const squareAt = (
   size: readonly [number, number],
   shoreLimit: number,
 ): Bounds2 | null => {
-  const { grid } = input;
   const bounds = plazaBoundsOf(centre, size);
   if (taken.some((other) => overlaps(bounds, other))) return null;
-  const cutFill = input.maxCutFill;
   for (let z = bounds.minZ; z <= bounds.maxZ; z += 1) {
     for (let x = bounds.minX; x <= bounds.maxX; x += 1) {
-      if (!inGrid(grid, x, z)) return null;
-      const i = gridIndex(grid, x, z);
-      const paved = built.publicMap.get(i);
-      if (paved ? Math.abs(paved.y - centre.y) > 1 : !isLandCell(grid, i)) return null;
-      if (!paved && shore[i]! <= shoreLimit) return null;
-      if (!paved && Math.abs(grid.heightTicks[i]! - centre.y) > cutFill) return null;
-      for (const d of CARDINALS) {
-        const n = inGrid(grid, x + d.dx, z + d.dz)
-          ? built.publicMap.get(gridIndex(grid, x + d.dx, z + d.dz))
-          : undefined;
-        if (n && Math.abs(n.y - centre.y) > 1) return null;
-      }
+      if (!paveable(input, built, shore, centre, shoreLimit, { x, z })) return null;
     }
   }
   return bounds;
@@ -143,9 +151,24 @@ const squaresOf = (
   built: Assembly,
   shore: Int32Array,
   net: Network,
-  lots: readonly LotBoundary[],
+  lots: readonly SolvedLot[],
+  held: HeldWalks,
 ): StreetSquare[] => {
-  const taken: Bounds2[] = [...lots.map((lot) => lot.bounds), ...net.plazas.map((p) => p.bounds)];
+  // A square takes no lot and no cell of a walk or of a frontage. A street is paved outwards from
+  // its line, so the line cells abreast of a frontage stay out of it too.
+  const fronts = lots.flatMap((lot) => ('front' in lot ? lot.front : []));
+  const abreast = net.streets.flatMap((s) => {
+    const reach = crossOffsets(s.width).hi + 1;
+    const paves = (c: Cell2, f: Cell2) => (c.x === f.x || c.z === f.z) && apart(c, f) <= reach;
+    return s.line.filter((c) => fronts.some((f) => paves(c, f)));
+  });
+  const taken: Bounds2[] = [
+    ...lots.map((lot) => lot.bounds),
+    ...net.plazas.map((p) => p.bounds),
+    ...[...held.values(), ...fronts, ...abreast].map(({ x, z }) => {
+      return { minX: x, maxX: x, minZ: z, maxZ: z };
+    }),
+  ];
   const out: StreetSquare[] = [];
   const add = (
     s: Street,
@@ -186,11 +209,12 @@ export const endStreets = (
   input: FrontageInput,
   built: Assembly,
   net: Network,
-  lots: readonly LotBoundary[],
+  lots: readonly SolvedLot[],
+  held: HeldWalks,
 ): { net: Network; squares: StreetSquare[] } => {
-  const walked = lots.filter((lot): lot is StreetLot => lot.support !== 'water');
+  const walked = lots.filter((lot): lot is TakenLot => lot.support !== 'water');
   const shore = shoreDistance(input.grid);
   const streets = net.streets.flatMap((s) => cut(input, shore, net, walked, s) ?? []);
   const cutNet = { ...net, streets };
-  return { net: cutNet, squares: squaresOf(input, built, shore, cutNet, lots) };
+  return { net: cutNet, squares: squaresOf(input, built, shore, cutNet, lots, held) };
 };

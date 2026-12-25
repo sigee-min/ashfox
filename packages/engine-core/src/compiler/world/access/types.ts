@@ -96,7 +96,8 @@ export interface AccessOptions {
   readonly maxSearchRadius?: number;
   readonly maxSearchMeters?: number;
   readonly blockMeters?: number;
-  readonly maxSupportTicks?: number;
+  /** Half blocks a walk may stand above or below its ground. */
+  readonly maxSupportTicks: number;
   readonly maxExpansions?: number;
 }
 
@@ -169,8 +170,23 @@ export interface AccessFailure {
 
 export type AccessResult = AccessSuccess | AccessFailure;
 
+export interface ReservationEntry {
+  readonly x: number;
+  readonly z: number;
+  readonly y: number;
+  readonly supportFromY: number;
+  readonly headroomTicks: number;
+  readonly level: boolean;
+  readonly portIds: readonly string[];
+}
+
+/** The cells that walks have taken, by `walkKey`. Entries never change, so a copy is cheap. */
+export type HeldWalks = ReadonlyMap<number, ReservationEntry>;
+
 export interface AccessBatchResult {
   readonly results: readonly AccessResult[];
+  /** The walks held before this batch and the ones it laid, to hand to the next. */
+  readonly held: HeldWalks;
   readonly reservedWalk: readonly AccessReservation[];
   readonly reservedClearance: readonly VoxelBox[];
 }

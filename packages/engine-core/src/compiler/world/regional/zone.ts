@@ -151,11 +151,11 @@ const EMPTY: LotPlan = {
     squares: [],
     edges: [],
     lots: [],
+    walk: [],
     rootCell: { x: 0, z: 0, y: 0 },
     effort: { routes: 0, expansions: 0, stretches: 0 },
   },
   structures: [],
-  walk: [],
   porches: [],
   contacts: [],
 };
@@ -190,6 +190,7 @@ export const planZone = (
     seed: intent.seed,
     tileBlocks: terrain.tileBlocks,
     maxCutFill: terrain.spec.maxBuildSlopeTicks,
+    walkWidth: zone.walk_width,
     zone: {
       id: zone.symbol,
       scale: zone.scale,
@@ -211,7 +212,6 @@ export const planZone = (
         ground,
         blocks: places,
         packs,
-        walkWidth: zone.walk_width,
         spanOf,
         stats,
       });

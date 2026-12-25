@@ -213,9 +213,6 @@ export interface ZonePlan {
 
 export interface RegionalStats {
   readonly frontageSolves: number;
-  readonly accessBatches: number;
-  /** Lot entries barred because their door could not be reached. */
-  readonly barredEntries: number;
   /** Times a place block had to turn to another front port. */
   readonly portChanges: number;
   /** Region tiles generated to lay out the zones. */

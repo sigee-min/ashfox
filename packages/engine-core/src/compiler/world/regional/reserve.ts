@@ -127,7 +127,7 @@ const claimStreets = (lots: LotPlan, claim: Claim) => {
     claim(cell.x, cell.z, RESERVED.street, cell.y);
     claimJunctionSight(cell, claim);
   }
-  for (const cell of lots.walk) claim(cell.x, cell.z, RESERVED.walk, cell.y);
+  for (const cell of lots.frontage.walk) claim(cell.x, cell.z, RESERVED.walk, cell.y);
 };
 
 /** How ground an earlier zone laid is claimed again; what is not named is the travel way. */
