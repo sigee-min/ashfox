@@ -63,62 +63,73 @@ const chunkInput = (
   };
 };
 
+class RegionalBricks {
+  private readonly feeds = new Map<string, Feed>();
+
+  constructor(
+    private readonly source: RegionalSource,
+    private readonly root: THREE.Object3D,
+    private readonly consumer: () => RegionalBrickConsumer | undefined,
+    private readonly onError: (error: unknown) => void,
+  ) {}
+
+  /** Makes the fed and waiting tiles exactly the shown finest ones. */
+  sync(shown: readonly RegionalTileRecord[]): void {
+    if (!this.consumer()) return;
+    const near = new Map(
+      shown
+        .filter((tile) => tile.sections.gi)
+        .map((tile) => [regionalTileKey(tile.level, tile.x, tile.z), tile]),
+    );
+    for (const key of [...this.feeds.keys()]) if (!near.has(key)) this.stop(key);
+    for (const [key, tile] of near) if (!this.feeds.has(key)) this.feeds.set(key, { tile });
+  }
+
+  /** The read that has waited longest. */
+  readonly next = (): RegionalRead | undefined => {
+    for (const [key, feed] of this.feeds) {
+      if (feed.abort) continue;
+      const { sections } = feed.tile;
+      const bytes = BRICKS.reduce((sum, name) => sum + (sections[name]?.length ?? 0), 0);
+      return { bytes, start: () => this.read(key, feed) };
+    }
+    return undefined;
+  };
+
+  readonly resident = (): readonly Phase2VoxelGiChunkInput[] =>
+    [...this.feeds.values()].flatMap((feed) => (feed.input ? [feed.input] : []));
+
+  dispose(): void {
+    for (const key of [...this.feeds.keys()]) this.stop(key);
+  }
+
+  private stop(key: string): void {
+    const feed = this.feeds.get(key);
+    if (!feed) return;
+    this.feeds.delete(key);
+    feed.abort?.abort();
+    if (feed.input) this.consumer()?.onChunkUnload(key);
+  }
+
+  /** Reads the bricks of a tile into its feed; a feed that left meanwhile takes nothing. */
+  private async read(key: string, feed: Feed): Promise<void> {
+    const { signal } = (feed.abort = new AbortController());
+    try {
+      const sections = await this.source.sections(feed.tile, BRICKS, signal);
+      if (this.feeds.get(key) !== feed) return;
+      feed.input = chunkInput(this.root, feed.tile, this.source.index.header, sections);
+      this.consumer()?.onChunkCommit(feed.input);
+    } catch (error) {
+      if (this.feeds.get(key) !== feed) return;
+      this.feeds.delete(key);
+      this.onError(error);
+    }
+  }
+}
+
 export const createRegionalBricks = (
   source: RegionalSource,
   root: THREE.Object3D,
   consumer: () => RegionalBrickConsumer | undefined,
   onError: (error: unknown) => void,
-) => {
-  const feeds = new Map<string, Feed>();
-
-  const stop = (key: string): void => {
-    const feed = feeds.get(key);
-    if (!feed) return;
-    feeds.delete(key);
-    feed.abort?.abort();
-    if (feed.input) consumer()?.onChunkUnload(key);
-  };
-  /** Reads the bricks of a tile into its feed; a feed that left meanwhile takes nothing. */
-  const read = async (key: string, feed: Feed): Promise<void> => {
-    const { signal } = (feed.abort = new AbortController());
-    try {
-      const sections = await source.sections(feed.tile, BRICKS, signal);
-      if (feeds.get(key) !== feed) return;
-      feed.input = chunkInput(root, feed.tile, source.index.header, sections);
-      consumer()?.onChunkCommit(feed.input);
-    } catch (error) {
-      if (feeds.get(key) !== feed) return;
-      feeds.delete(key);
-      onError(error);
-    }
-  };
-
-  return {
-    /** Makes the fed and waiting tiles exactly the shown finest ones. */
-    sync(shown: readonly RegionalTileRecord[]): void {
-      if (!consumer()) return;
-      const near = new Map(
-        shown
-          .filter((tile) => tile.sections.gi)
-          .map((tile) => [regionalTileKey(tile.level, tile.x, tile.z), tile]),
-      );
-      for (const key of [...feeds.keys()]) if (!near.has(key)) stop(key);
-      for (const [key, tile] of near) if (!feeds.has(key)) feeds.set(key, { tile });
-    },
-    /** The read that has waited longest. */
-    next(): RegionalRead | undefined {
-      for (const [key, feed] of feeds) {
-        if (feed.abort) continue;
-        const { sections } = feed.tile;
-        const bytes = BRICKS.reduce((sum, name) => sum + (sections[name]?.length ?? 0), 0);
-        return { bytes, start: () => read(key, feed) };
-      }
-      return undefined;
-    },
-    resident: (): readonly Phase2VoxelGiChunkInput[] =>
-      [...feeds.values()].flatMap((feed) => (feed.input ? [feed.input] : [])),
-    dispose(): void {
-      for (const key of [...feeds.keys()]) stop(key);
-    },
-  };
-};
+) => new RegionalBricks(source, root, consumer, onError);
