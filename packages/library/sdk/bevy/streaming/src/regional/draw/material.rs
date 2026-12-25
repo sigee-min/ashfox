@@ -2,11 +2,10 @@
 //! look. Both follow the look plan and the weather.
 
 use super::look::AshfoxRegionalLook;
-use ashfox_bevy_foundation::regional::{RegionalLayer, RegionalTextureArray};
+use ashfox_bevy_foundation::regional::{RegionalLayer, RegionalLightWhen, RegionalTextureArray};
 use ashfox_bevy_look::wet_material::{AshfoxWetParams, AshfoxWetnessState, build_wet_kernel_wgsl};
 use ashfox_bevy_look::{
     AshfoxLookRegistry, AshfoxWaterExtension, AshfoxWaterMaterial, AshfoxWaterParams,
-    BASE_EXPOSURE_LINEAR_SCALE,
 };
 use bevy::asset::{Asset, Assets, Handle, uuid_handle};
 use bevy::color::Color;
@@ -199,7 +198,8 @@ pub(crate) fn sync_surfaces(
         && let Some(mut material) = materials.get_mut(&surfaces.terrain)
     {
         // A full baked pool is lit as by one candela at one metre, in the units of the lamps.
-        let glow = plan.emissive.emission_level / (BASE_EXPOSURE_LINEAR_SCALE * PI);
+        let glow =
+            plan.emissive.emission_level * plan.emissive.candela(RegionalLightWhen::Interior) / PI;
         let [r, g, b] = plan.emissive.block_light_linear;
         material.extension.params.lamp = Vec4::new(r, g, b, glow);
         material.extension.params.tint.x = 1.0 - plan.emissive.emission_level;

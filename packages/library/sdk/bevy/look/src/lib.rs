@@ -487,7 +487,7 @@ pub struct LookLightPlan {
     pub position: [f32; 3],
     /// Linear RGB color decoded from `#RRGGBB`.
     pub color_linear: [f32; 3],
-    /// Luminous power in Bevy lumens (`4 * PI * candela * level / BASE_EXPOSURE_LINEAR_SCALE`).
+    /// Luminous power in Bevy lumens at the current daylight scale.
     pub intensity_lumens: f32,
     /// Cutoff range in meters.
     pub range_m: f32,
@@ -984,6 +984,8 @@ pub struct EmissivePlan {
     pub stage_gain: f32,
     /// Normalized emission schedule in `[0, 1]` matching `worldAtmoMath.ts: emissionLevel`.
     pub emission_level: f32,
+    /// Physical lux represented by one unit of scene irradiance.
+    pub lux_per_unit: f32,
     /// Street lamp schedule relative to one authored candela.
     pub outdoor_level: f32,
 }
@@ -993,11 +995,10 @@ impl EmissivePlan {
     pub fn candela(&self, when: ashfox_bevy_foundation::regional::RegionalLightWhen) -> f32 {
         use ashfox_bevy_foundation::regional::RegionalLightWhen;
         let level = match when {
-            RegionalLightWhen::Basement => 1.,
+            RegionalLightWhen::Basement | RegionalLightWhen::Interior => 1.,
             RegionalLightWhen::Night => self.outdoor_level,
-            RegionalLightWhen::Interior => self.emission_level,
         };
-        level / BASE_EXPOSURE_LINEAR_SCALE
+        level / (BASE_EXPOSURE_LINEAR_SCALE * self.lux_per_unit)
     }
 }
 
@@ -1700,18 +1701,27 @@ fn build_plan(
         specular_scale: env_intensity,
     };
 
-    // Convert Three.js candela point lights to Bevy lumens at BASE_EXPOSURE_EV100.
-    let lumens_per_cd = (4.0 * std::f64::consts::PI) / f64::from(BASE_EXPOSURE_LINEAR_SCALE);
+    let emissive = EmissivePlan {
+        lux_per_unit: BASE_EXPOSURE_LINEAR_SCALE
+            .recip()
+            .powf(materials::smoothstep(1. / 3., 1., daylight) as f32),
+        block_light_linear: srgb_bytes_to_linear(inputs.block_light_rgb),
+        night_emissive_gain: inputs.night_emissive_gain as f32,
+        stage_gain,
+        emission_level: emission_level as f32,
+        outdoor_level: outdoor_level as f32,
+    };
     let mut lights = Vec::new();
     for (outdoor, src) in [
         (true, &world_state.night_lights),
         (false, &world_state.interior_lights),
     ] {
-        let level = if outdoor {
-            outdoor_level
+        use ashfox_bevy_foundation::regional::RegionalLightWhen;
+        let level = emissive.candela(if outdoor {
+            RegionalLightWhen::Night
         } else {
-            emission_level
-        };
+            RegionalLightWhen::Interior
+        });
         for l in src {
             // Off lamps still delimit their sealed enclosure.
             if (level <= 0.0 && l.enclosure.is_none()) || l.intensity <= 0.0 || l.radius <= 0.0 {
@@ -1728,7 +1738,7 @@ fn build_plan(
                     l.position[2] as f32,
                 ],
                 color_linear: srgb_bytes_to_linear(bytes),
-                intensity_lumens: (l.intensity * level * lumens_per_cd) as f32,
+                intensity_lumens: l.intensity as f32 * level * 4. * std::f32::consts::PI,
                 range_m: l.radius as f32,
                 shadows_enabled: l.shadow.unwrap_or(true),
                 outdoor,
@@ -1781,13 +1791,7 @@ fn build_plan(
             ev100,
             linear_scale: (-ev100).exp2() / 1.2,
         },
-        emissive: EmissivePlan {
-            block_light_linear: srgb_bytes_to_linear(inputs.block_light_rgb),
-            night_emissive_gain: inputs.night_emissive_gain as f32,
-            stage_gain,
-            emission_level: emission_level as f32,
-            outdoor_level: outdoor_level as f32,
-        },
+        emissive,
         bloom: BloomPlan::default(),
         grade: inputs.grade,
         sky_reflection: [[0.0, 0.08, -1.0], [0.0, 1.0, 0.0]].map(|d| eval_physical_sky(d, &sky)),

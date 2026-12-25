@@ -2,8 +2,8 @@
 //! placement and floating origin have been resolved by Bevy.
 
 use crate::{
-    AshfoxLookPlan, AshfoxLookRegistry, parse_hex_srgb, render::AshfoxLookCamera,
-    srgb_bytes_to_linear,
+    AshfoxLookPlan, AshfoxLookRegistry, BASE_EXPOSURE_LINEAR_SCALE, linear_rgb_to_luma,
+    parse_hex_srgb, render::AshfoxLookCamera, srgb_bytes_to_linear,
 };
 use ashfox_bevy_foundation::{
     AssetKey,
@@ -30,6 +30,7 @@ use bevy::{
     time::Time,
     transform::components::GlobalTransform,
 };
+use std::f32::consts::PI;
 
 /// One furnished placement. Its emitters can be switched independently, even
 /// when the same archetype stands several times in the same tile.
@@ -126,7 +127,10 @@ impl RoomLighting {
             let ray = (a + b) * 0.5 - point;
             let normal = at.rotation() * Vec3::from_array(o.outward.map(|x| x as f32));
             let area = o.clear_area as f32 * self.scale * self.scale / 256.;
-            flux += sky(plan) * normal.dot(ray.normalize_or_zero()).max(0.) * area
+            flux += sky(plan)
+                * transmission(&o.kind)
+                * normal.dot(ray.normalize_or_zero()).max(0.)
+                * area
                 / (area + ray.length_squared());
         }
         for (p, power, l) in self.lamps(room, plan, at) {
@@ -139,8 +143,11 @@ impl RoomLighting {
     fn write(&self, at: &GlobalTransform, plan: &AshfoxLookPlan, rows: &mut Vec<Vec4>) {
         for room in &self.rooms {
             let [min, max] = self.bounds(at, room.clear);
+            let size = max - min;
+            let surfaces = 2. * (size.x * size.y + size.z * (size.x + size.y));
+            let mut incoming = Vec3::ZERO;
             let start = rows.len();
-            rows.extend([min.extend(0.), max.extend(0.), Vec4::ZERO]);
+            rows.extend([min.extend(0.), max.extend(0.), Vec4::ZERO, Vec4::ZERO]);
             for &b in &room.occluders {
                 rows.extend(self.bounds(at, b).map(|p| p.extend(0.)));
             }
@@ -160,18 +167,25 @@ impl RoomLighting {
                     let normal = if reverse { -dir } else { dir };
                     let area = o.clear_area as f32 * self.scale * self.scale / 256.;
                     let outside = other == "exterior";
+                    let tr = transmission(&o.kind);
                     let radiance = if outside {
-                        sky(plan)
+                        // Flux at the aperture plane. The direct beam also has to
+                        // pass the wall reveal and the native shadow map.
+                        let cos = normal.dot(plan.sun.direction_to_sun.as_vec3()).max(0.);
+                        incoming += Vec3::from_array(plan.sun.linear_rgb)
+                            * (plan.sun.illuminance_lux * tr * cos * area);
+                        sky(plan) * tr
                     } else {
                         let Some(next) = self.rooms.iter().find(|r| &r.id == other) else {
                             continue;
                         };
                         self.incident(next, at, (a + b) * 0.5, plan)
                     };
+                    incoming += radiance * (area * PI);
                     rows.extend([
                         a.extend(area),
                         b.extend(o.blockers.len() as f32),
-                        normal.round().extend(f32::from(outside)),
+                        normal.round().extend(if outside { tr } else { 0. }),
                         radiance.extend(0.),
                     ]);
                     for &block in &o.blockers {
@@ -179,25 +193,38 @@ impl RoomLighting {
                     }
                 }
             }
+            let indirect = incoming / (surfaces * PI);
             let lamps = rows.len();
             for (point, power, l) in self.lamps(room, plan, at) {
+                incoming += power * (4. * PI);
                 rows.extend([point.extend(l.radius), power.extend(l.flicker)]);
             }
+            // Meter the diffuse return, so a narrow beam or a flame in the
+            // frame cannot set exposure for the whole enclosure.
+            let albedo = Vec3::from_array(plan.environment.ground_bounce_linear);
+            let illuminance = linear_rgb_to_luma((incoming * albedo).to_array()) / surfaces;
             rows[start].w = rows.len() as f32;
+
+            rows[start + 3] = indirect.extend(illuminance);
             rows[start + 1].w = portals as f32;
-            rows[start + 2] =
-                Vec3::from_array(plan.environment.ground_bounce_linear).extend(lamps as f32);
+            rows[start + 2] = albedo.extend(lamps as f32);
         }
     }
 }
 
+fn transmission(kind: &OpeningKind) -> f32 {
+    // Two air/glass interfaces at normal incidence, IOR 1.5.
+    if matches!(kind, OpeningKind::Window | OpeningKind::BayWindow) {
+        0.96 * 0.96
+    } else {
+        1.
+    }
+}
+
 fn sky(plan: &AshfoxLookPlan) -> Vec3 {
-    let [h, z] = plan.sky_reflection.map(Vec3::from_array);
-    let reflected = Vec3::from_array(plan.environment.ground_bounce_linear)
-        * Vec3::from_array(plan.sun.linear_rgb)
-        * (plan.sun.illuminance_lux * plan.sun.direction_to_sun.y.max(0.) as f32
-            / std::f32::consts::PI);
-    ((h + z) * 0.5 / plan.exposure.linear_scale + reflected) * 0.5
+    // A diffuse hemisphere has irradiance PI times its radiance.
+    Vec3::from_array(plan.sky.hemi_sky_linear)
+        * (plan.sky.hemi_intensity / (PI * BASE_EXPOSURE_LINEAR_SCALE))
 }
 
 #[derive(Default)]
@@ -219,11 +246,12 @@ impl Field {
             }
             let [min, max] = [b.min, b.max].map(|v| Vec3::from_array(v.map(|x| x as f32)));
             let start = self.rows.len();
-            let first = (start + 3) as f32;
+            let first = (start + 4) as f32;
             self.rows.extend([
                 min.extend(0.),
                 max.extend(first),
                 Vec3::from_array(plan.environment.ground_bounce_linear).extend(first),
+                Vec4::ZERO,
             ]);
             for light in plan.lights[index..]
                 .iter()
@@ -268,16 +296,16 @@ impl Field {
         self.image = Some(images.add(image));
     }
 
-    fn inside(&self, eye: Vec3) -> bool {
+    fn meter(&self, eye: Vec3) -> Option<f32> {
         let mut row = 0;
         while row < self.rows.len() {
             let min = self.rows[row];
             if eye.cmpge(min.truncate()).all() && eye.cmplt(self.rows[row + 1].truncate()).all() {
-                return true;
+                return Some(self.rows[row + 3].w);
             }
             row = min.w as usize;
         }
-        false
+        None
     }
 }
 
@@ -333,17 +361,25 @@ impl RoomBindings<'_, '_> {
             }
         }
         for (entity, cam, at, mut ev, ao, msaa, normals, previous) in &mut self.cameras {
-            let inside = self
+            let meter = self
                 .fields
                 .get(&cam.key)
-                .is_some_and(|f| f.inside(at.translation()));
+                .and_then(|f| f.meter(at.translation()));
+            let inside = meter.is_some();
             if !inside && let Some(old) = previous {
                 old.restore(&mut self.commands, entity);
             }
             let Some(plan) = registry.get(&cam.key) else {
                 continue;
             };
-            let target = plan.exposure.ev100 - if inside { plan.sky.daylight * 1.5 } else { 0. };
+            // Incident-light meter (ISO 100, C=250). Limit adaptation to
+            // six stops with a soft shoulder to preserve exterior detail.
+            let ev_out = plan.exposure.ev100;
+            let shift = meter.map_or(0., |lux| {
+                let ratio = lux / (2.5 * ev_out.exp2());
+                -(ratio + (1. - ratio).max(0.) / 64.).min(1.).log2()
+            });
+            let target = ev_out - shift * plan.sky.daylight;
             let dt = time.map_or(0., Time::delta_secs);
             if ev.ev100 != target {
                 ev.ev100 += (target - ev.ev100) * (1. - (-dt * 4.).exp());

@@ -39,6 +39,17 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
     assert!((vis - (-0.05_f32.ln() / 0.0024)).abs() < 1e-3);
     let [d, n, g, t] =
         [Dawn, Noon, GoldenHour, Night].map(|s| pr("w", ATMO.as_bytes(), Some(s)).unwrap());
+    use ashfox_bevy_foundation::regional::RegionalLightWhen::Interior;
+    let dusk = pr(
+        "w",
+        ATMO.replace("Deg\":12", "Deg\":4").as_bytes(),
+        Some(GoldenHour),
+    )
+    .unwrap();
+    for (plan, units) in [(&n, 0.01842), (&g, 0.16370), (&dusk, 13.64668), (&t, 18.36)] {
+        let cd = plan.emissive.candela(Interior) * BASE_EXPOSURE_LINEAR_SCALE * 18.36;
+        assert!((cd - units).abs() < 0.0001);
+    }
     let [nl, gl, tl] = [&n, &g, &t].map(|p| p.sun.illuminance_lux);
     let [dg, gg, tg] = [&d, &g, &t].map(|p| p.emissive.stage_gain);
     assert!((n.sun.light_forward + n.sun.direction_to_sun).length() < 1e-12);

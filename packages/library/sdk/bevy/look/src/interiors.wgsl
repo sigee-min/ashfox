@@ -61,9 +61,9 @@ fn room_light(i: u32, surface: PbrInput) -> vec4<f32> {
     brdf.F0_dielectric = calculate_F0_dielectric(m.reflectance);
     brdf.F0_metallic = m.base_color.rgb;
     brdf.F_ab = lighting::F_AB(m.perceptual_roughness,nv);
-    var incident = vec3(0.0);
+    var incident = record_at(i+3u).xyz*bounce.xyz;
     var direct = vec3(0.0);
-    var sunlit = false;
+    var sunlit = 0.0;
     var j = u32(hi.w);
     while j < u32(bounce.w) {
         let a = record_at(j);
@@ -74,54 +74,43 @@ fn room_light(i: u32, surface: PbrInput) -> vec4<f32> {
         j = blockers + 2u*u32(b.w);
         let center = (a.xyz+b.xyz)*0.5;
         let ray = center-p;
-        // Project the outer face onto the inner face. Only their overlap
-        // can see the sky through the full thickness of a voxel wall.
-        let axis = abs(outward.xyz);
-        let depth = dot(b.xyz-a.xyz,axis)*0.5;
-        let dist = dot(ray,outward.xyz);
-        let ratio = saturate((dist-depth)/max(dist+depth,0.0001));
-        let inner = max(a.xyz,mix(p,a.xyz,ratio));
-        let upper = min(b.xyz,mix(p,b.xyz,ratio));
-        let span = max(upper-inner,vec3(0.0));
-        let visible = dot(span.yzx*span.zxy,axis)/max(ratio*ratio,0.000001);
-        let full = b.xyz-a.xyz;
-        let fraction = a.w / dot(full.yzx*full.zxy,axis);
-        let projected = min(visible*fraction,a.w);
-        let sample_ray = mix((inner+upper)*0.5-p,ray,axis);
-        let d = normalize(sample_ray);
-        let area = projected*max(dot(outward.xyz,d),0.0);
-        if !blocked(i+3u,u32(hi.w),p,sample_ray) {
-            // Projected solid angle and first diffuse reflection from the room surfaces.
-            let omega = area / (dot(sample_ray,sample_ray)+area/3.141593);
-            incident += source*(omega*max(dot(n,d),0.0)/3.141593 + bounce.xyz*area/walls);
+        // The recorded clear area already excludes opaque aperture cells.
+        let d2 = max(dot(ray,ray),0.000001);
+        let d = ray*inverseSqrt(d2);
+        let area = a.w*max(dot(outward.xyz,d),0.0);
+        if !blocked(i+4u,u32(hi.w),p,ray) {
+            let omega = area / (d2+area/3.141593);
+            incident += source*omega*max(dot(n,d),0.0)/3.141593;
         }
         if outward.w > 0.0 && lights.n_directional_lights > 0u {
             let l = lights.directional_lights[0].direction_to_light;
             let cos = dot(outward.xyz,l);
             if cos > 0.0 {
+                let depth = dot(b.xyz-a.xyz,abs(outward.xyz))*0.5;
+                let dist = dot(ray,outward.xyz);
                 let near = p+l*((dist-depth)/cos);
                 let far = p+l*((dist+depth)/cos);
                 let extent = (b.xyz-a.xyz)*0.5+vec3(0.0001);
                 if all(max(abs(near-center),abs(far-center)) <= extent)
-                    && !blocked(blockers,j,p,far-p+l*(2.0*depth/cos)) && !blocked(i+3u,u32(hi.w),p,far-p) {sunlit = true;}
+                    && !blocked(blockers,j,p,far-p+l*(2.0*depth/cos)) && !blocked(i+4u,u32(hi.w),p,far-p) {sunlit = outward.w;}
             }
         }
     }
-    if sunlit {
+    if sunlit > 0.0 {
         var shade = 1.0;
         if (surface.flags & MESH_FLAGS_SHADOW_RECEIVER_BIT) != 0u
             && (lights.directional_lights[0].flags & DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
             let z = (view.view_from_world * surface.world_position).z;
             shade = shadows::fetch_directional_shadow(0u,surface.world_position,surface.world_normal,z,surface.frag_coord.xy);
         }
-        direct += lighting::directional_light(0u,&brdf,true)*shade;
+        direct += lighting::directional_light(0u,&brdf,true)*shade*sunlit;
     }
     for (var k = u32(bounce.w); k < u32(lo.w); k += 2u) {
         let lamp = record_at(k);
         let power = record_at(k+1u);
         let ray = lamp.xyz-p;
         let d2 = dot(ray,ray);
-        if d2 >= lamp.w*lamp.w || blocked(i+3u,u32(hi.w),p,ray) {continue;}
+        if d2 >= lamp.w*lamp.w || blocked(i+4u,u32(hi.w),p,ray) {continue;}
         let phase = globals.time*7.0 + lamp.x + lamp.z*3.0;
         let intensity = power.xyz*(1.0-power.w*(0.5+0.25*(sin(phase)+sin(phase*2.3))));
         let falloff = lighting::getDistanceAttenuation(max(d2,0.04),1.0/(lamp.w*lamp.w));
@@ -129,7 +118,7 @@ fn room_light(i: u32, surface: PbrInput) -> vec4<f32> {
         let f = brdf.diffuse_color*lighting::Fd_Burley(&brdf,&angles)+lighting::specular(&brdf,&angles,rough,1.0);
         direct += f*intensity*(falloff*angles.NdotL);
         // Reflected flux also falls with distance, even inside a single room.
-        incident += intensity*bounce.xyz*(4.0/(walls+12.56637*d2));
+        incident += intensity*bounce.xyz*(falloff*d2*4.0/(3.141593*(walls+12.56637*d2)));
     }
     let reflected = (direct + incident*brdf.diffuse_color)*view.exposure;
     let emission = m.emissive.rgb*mix(1.0,view.exposure,m.emissive.a);
