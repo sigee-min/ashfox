@@ -508,8 +508,10 @@ const tryDir = (s: Seg, cur: readonly number[], cx: number, cz: number, nd: numb
   const run = (st % ws.runs) + 1;
   const turn = nd !== headingAt(ws, st);
   const lie = lieOf(nd);
+  // The run is counted no further than the class needs before a turn.
+  const enough = turnRun(s.street.bend);
   if (turn) {
-    if (run < turnRun(s.street.bend)) return;
+    if (run < enough) return;
     const cs = ensureStep(ws, cache, cx, cz, TURN);
     if (cache.state[cs] !== STEP_OK || cache.hi[cs]! < rLo || cache.lo[cs]! > rHi) return;
   }
@@ -536,7 +538,7 @@ const tryDir = (s: Seg, cur: readonly number[], cx: number, cz: number, nd: numb
   const length = nd % 2 === 0 ? 1 : DIAGONAL;
   const bed = br ? cache.bed[ns]! : undefined;
   const ng = g + stepCost(s, ni, length, deck, rise, turn ? 1 : 0, bed);
-  const next = stateOf(ws, ni, nd, turn ? 1 : Math.min(run + 1, ws.runs));
+  const next = stateOf(ws, ni, nd, turn ? 1 : Math.min(run + 1, enough));
   if (ws.stamp[next] === ws.curStamp && ng >= ws.bestDist[next]!) return;
   ws.stamp[next] = ws.curStamp;
   ws.bestDist[next] = ng;
@@ -637,7 +639,7 @@ const search = (s: Seg, startY?: number): number => {
     const sLo = startY !== undefined ? Math.max(cache.lo[slot]!, startY) : cache.lo[slot]!;
     const sHi = startY !== undefined ? Math.min(cache.hi[slot]!, startY) : cache.hi[slot]!;
     if (sLo > sHi) continue;
-    const st = stateOf(ws, sIdx, d, ws.runs);
+    const st = stateOf(ws, sIdx, d, turnRun(s.street.bend));
     ws.stamp[st] = ws.curStamp;
     ws.bestDist[st] = 0;
     ws.parent[st] = -1;

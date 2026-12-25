@@ -374,12 +374,12 @@ const walkLot = (
 /**
  * How far off a slot its house stands: `setback` past the bands, and where the edge of the street
  * slants or bulges across the front, `setback` past its nearest approach. A front follows that
- * edge no further than the class bends; null where it runs further into the ground.
+ * edge no further than the widest setback of the class; null where it runs further into the ground.
  */
 const reachOf = (ctx: LotCtx, slot: Slot, req: LotRequest, setback: number): number | null => {
   const { street } = slot;
   const bands = street ? sideOf(street) : 0;
-  const limit = bands + (street?.bend ?? 0);
+  const limit = bands + (street?.setback[1] ?? 0);
   const { span, loSpan } = seatOf(req, slot.dir);
   let covered = bands;
   for (let t = loSpan; t < loSpan + span; t += 1) {
