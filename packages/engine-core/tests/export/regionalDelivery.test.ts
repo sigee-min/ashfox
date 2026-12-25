@@ -20,6 +20,8 @@ import { exteriorSampler, normalizeTerrain } from '../../src/compiler/world/regi
 import { sampleBaseTicks } from '../../src/compiler/world/regions/catchment';
 import { propagateBlockLight } from '../../src/lighting/voxelLight';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
+import { createColumns } from '../../src/export/targets/gltf/world/regional/columns';
+import { reduceColumns } from '../../src/export/targets/gltf/world/regional/reduce';
 import { buildRayPayload } from '../../src/export/targets/gltf/world/regional/bricks';
 import { CELL_FLAG } from '../../src/export/targets/gltf/world/regional/types';
 import { createRecordScope } from '../../src/project/stdlib/records';
@@ -46,6 +48,44 @@ import {
 const { bounds: lit, interior: outdoors } = structureOf('a/beacon.ashfox');
 assert.equal(lit.max[1] - lit.min[1], 2);
 assert.ok(!outdoors, 'a lamp out of doors loads as an inside');
+// A coarse column is one body's: a stream mouth does not lift the sea beside it, at any level.
+/** Four columns of `[ground, water, kind]`; a water under its ground is dry. */
+const four = (cells: readonly (readonly number[])[]) => {
+  const columns = createColumns(2, 0);
+  cells.forEach(([ground, water, kind], at) => {
+    [columns.ground[at], columns.water[at], columns.waterKind[at]] = [ground!, water!, kind!];
+  });
+  return columns;
+};
+const [sea, mouth, bank] = [
+  [7, 8, 3],
+  [8, 9, 1],
+  [9, 0, 0],
+] as const;
+const near = [
+  [mouth, mouth, bank, sea],
+  [sea, sea, sea, sea],
+  [mouth, mouth, mouth, mouth],
+  [sea, bank, mouth, mouth],
+].map(four);
+const once = reduceColumns(near, 1).columns;
+const twice = reduceColumns([once, once, once, once], 2).columns;
+assert.deepEqual(
+  [once, twice].map(({ ground, water, waterKind }) => [[...ground], [...water], [...waterKind]]),
+  [
+    [
+      [7, 7, 8, 7],
+      [8, 8, 9, 8],
+      [3, 3, 1, 3],
+    ],
+    [
+      [7, 7, 7, 7],
+      [8, 8, 8, 8],
+      [3, 3, 3, 3],
+    ],
+  ],
+  'a coarse column mixes two bodies',
+);
 const readBack = async (root: string): Promise<void> => {
   let flip = false;
   for (const ranges of [true, false]) {

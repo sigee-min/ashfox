@@ -80,7 +80,8 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
     const primitives = doc.meshes?.[0]?.primitives ?? [];
     const water = primitives.filter((p) => doc.materials![p.material!]!.extras?.ashfoxWater);
     assert.ok(water.length <= 1 && primitives.length - water.length <= 1, `${key}: draws`);
-    for (const { attributes, material, indices: order } of water) {
+    for (const primitive of water) {
+      const { attributes, material, indices: order } = primitive;
       assert.equal(doc.materials![material!]!.extras!.ashfoxWater!.bodyIndex, undefined);
       const uv1 = readAccessor(doc, bin, attributes.TEXCOORD_1!);
       const named = [...readAccessor(doc, bin, order!)].map((vertex) =>
@@ -90,6 +91,13 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
         named.every((body, i) => body === named[i - (i % 3)]),
         `${key}: a face of two bodies`,
       );
+      // The coast states sea = 4m: no tile, fine or coarse, draws the sea above it.
+      const mesh = decodePrimitive(doc, bin, doc.nodes[0]!, primitives.indexOf(primitive));
+      const risen = mesh.indices.filter(
+        (vertex, i) =>
+          scene.water[named[i]!]!.kind === 'ocean' && mesh.positions[vertex * 3 + 1]! > 4.25,
+      );
+      assert.equal(risen.length, 0, `${key}: the sea stands above its level`);
       const kinds = [...new Set(named)].map((body) => scene.water[body]!.kind);
       wet.set(key, kinds.sort().join());
     }
