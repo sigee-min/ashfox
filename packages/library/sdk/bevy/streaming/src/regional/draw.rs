@@ -4,6 +4,8 @@
 
 mod actors;
 mod closing;
+mod cluster_shape;
+mod clusters;
 mod interiors;
 mod lamps;
 mod look;
@@ -102,6 +104,7 @@ impl Plugin for RegionalDrawPlugin {
         if app.get_sub_app(RenderApp).is_none() {
             return;
         }
+        clusters::install(app);
         let uploads = ready::Uploads::default();
         app.sub_app_mut(RenderApp)
             .insert_resource(uploads.clone())

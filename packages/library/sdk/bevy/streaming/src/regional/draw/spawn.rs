@@ -52,6 +52,7 @@ pub(crate) struct WorldPicture {
     /// Tiles on screen.
     pub(crate) shown: HashSet<TileKey>,
     pub(crate) models: Models,
+    pub(super) clusters: super::clusters::Clusters,
     pub(crate) raising: HashMap<TileKey, Raising>,
     /// Who moves on the shown tiles.
     pub(crate) actors: Actors,
@@ -96,7 +97,11 @@ pub(crate) fn open_surfaces(
                 water: assets.water.add(water_material()),
             });
             let arrays = open.index.header.arrays.clone();
-            let read = read_arrays(open.source.clone(), arrays);
+            let read = read_arrays(
+                open.source.clone(),
+                arrays,
+                open.index.header.prop_pages.clone(),
+            );
             picture.reading = Some(IoTaskPool::get().spawn(read));
         }
         let reading = picture.reading.as_mut();
@@ -124,10 +129,23 @@ fn dress(
         .iter()
         .map(|f| decode_array(f, supported, &mut assets.images));
     let ground = arrays.next().ok_or("a world has a ground array")??;
-    picture.arrays = match (&header.arrays.archetype, arrays.next()) {
-        (Some(record), Some(images)) => Some(layer_arrays(record, images?)),
-        _ => None,
-    };
+    if let Some(record) = &header.arrays.archetype {
+        picture.arrays = Some(layer_arrays(
+            record,
+            arrays.next().ok_or("missing archetype textures")??,
+        ));
+    }
+    for page in &header.prop_pages {
+        let [base, mr, normal] = arrays.next().ok_or("missing prop textures")??;
+        picture.clusters.pages.push(AshfoxLayerArrays {
+            base,
+            mr,
+            normal,
+            uv_scale: 1. / page.tile_px as f32,
+            glow_from: 0,
+            dry: Default::default(),
+        });
+    }
     let terrain = terrain_material(&header.arrays.terrain, header.block_meters, ground);
     if let Some(surfaces) = &picture.surfaces {
         let _ = assets.terrain.insert(surfaces.terrain.id(), terrain);

@@ -1,7 +1,7 @@
 //! The texture arrays and model maps of a regional world (`spec/regionalIndex.ts`): what a layer
 //! is beyond its pixels, and what an array file must hold before it is uploaded.
 
-use super::index::{RegionalError, RegionalFileRef, check_path, fail};
+use super::index::{RegionalError, RegionalFileRef, RegionalPropPage, check_path, fail};
 use serde::Deserialize;
 
 const KTX2_MAGIC: &[u8] = b"\xabKTX 20\xbb\r\n\x1a\n";
@@ -91,6 +91,32 @@ pub struct RegionalMaps {
     pub normal: Option<RegionalFileRef>,
 }
 
+fn check_file(bytes: &[u8], tile_px: u32, count: usize) -> Result<(), RegionalError> {
+    let word = |at: usize| {
+        let four = bytes.get(at..at + 4)?.try_into().ok()?;
+        Some(u32::from_le_bytes(four))
+    };
+    let size = Some(tile_px);
+    let fits = bytes.starts_with(KTX2_MAGIC)
+        && [word(20), word(24)] == [size, size]
+        && word(32).is_some_and(|layers| layers.max(1) as usize == count)
+        && word(40) == Some(tile_px.trailing_zeros() + 1);
+    if fits {
+        Ok(())
+    } else {
+        fail(format!(
+            "a KTX2 file does not fit {} layers of {} texels with full mips",
+            count, tile_px
+        ))
+    }
+}
+impl RegionalPropPage {
+    /// Check the complete mip chain before the array is decoded.
+    pub fn check_file(&self, bytes: &[u8]) -> Result<(), RegionalError> {
+        check_file(bytes, self.tile_px, self.layers as usize)
+    }
+}
+
 impl RegionalTextureArray {
     /// The files, the colour one first.
     pub fn files(&self) -> [&RegionalFileRef; 3] {
@@ -99,24 +125,7 @@ impl RegionalTextureArray {
 
     /// A file of this array against its record: after the digest and before the upload.
     pub fn check_file(&self, bytes: &[u8]) -> Result<(), RegionalError> {
-        let word = |at: usize| {
-            let four = bytes.get(at..at + 4)?.try_into().ok()?;
-            Some(u32::from_le_bytes(four))
-        };
-        let size = Some(self.tile_px);
-        let fits = bytes.starts_with(KTX2_MAGIC)
-            && [word(20), word(24)] == [size, size]
-            && word(32).is_some_and(|layers| layers.max(1) as usize == self.layers.len())
-            && word(40) == Some(self.tile_px.trailing_zeros() + 1);
-        if fits {
-            Ok(())
-        } else {
-            fail(format!(
-                "a KTX2 file does not fit {} layers of {} texels with full mips",
-                self.layers.len(),
-                self.tile_px
-            ))
-        }
+        check_file(bytes, self.tile_px, self.layers.len())
     }
 
     fn check(&self, glows: bool) -> Result<(), RegionalError> {
