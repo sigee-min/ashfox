@@ -4,7 +4,14 @@
  * footprint is ground for a walk, so a walk cannot end at a nearer street that is not its own.
  * A walk keeps to the ground of its lot: the footprint and its front, one walk width around them.
  */
-import { resolveAccessBatch, type AccessRequest, type HeldWalks } from '../access';
+import {
+  resolveAccessBatch,
+  walkKey,
+  type AccessRequest,
+  type AccessTerrain,
+  type HeldWalks,
+  type ReservationEntry,
+} from '../access';
 import { gridIndex, inGrid } from './grid';
 import type {
   Bounds2,
@@ -45,7 +52,20 @@ export interface WalkSite {
   /** Whether the cell is taken by a lot or a footprint, or is a street or square. */
   readonly taken: (i: number) => boolean;
   held: HeldWalks;
+  /** The walks found so far on this ground, in every round the streets grew by. */
+  readonly known: WalkMemo;
 }
+/** What the walks of a lot came to, by all that they were found from. */
+export type WalkMemo = Map<string, Known>;
+type Known =
+  | {
+      readonly ok: true;
+      /** The reservations these walks add or widen. */
+      readonly added: readonly (readonly [number, ReservationEntry])[];
+      readonly doors: readonly Walked[];
+      readonly cells: readonly Cell2[];
+    }
+  | { readonly ok: false; readonly block: DoorBlock };
 type Walks =
   | {
       readonly ok: true;
@@ -81,27 +101,33 @@ const groundOf = (footprint: Bounds2, front: readonly Cell2[]): Bounds2 => ({
   maxZ: Math.max(footprint.maxZ, ...front.map((c) => c.z)),
 });
 
-/**
- * Walks all `doors` of the lot of `owner` to `front`, off its `footprint`. `site.held` is not
- * changed; the result holds what it would become.
- */
-export const walkDoors = (
+/** All a lot's walks can see: its doors and front, and the ground and walks round them. */
+const seenBy = (
+  site: WalkSite,
+  asked: readonly unknown[],
+  { minX, minZ, maxX, maxZ }: Bounds2,
+  sample: AccessTerrain['sample'],
+): string => {
+  const seen = [...asked];
+  for (let z = minZ; z <= maxZ; z += 1) {
+    for (let x = minX; x <= maxX; x += 1) {
+      const ground = sample(x, z);
+      seen.push(ground ? `${ground.groundY}/${ground.waterY}` : 0);
+      const held = site.held.get(walkKey(x, z));
+      if (held) seen.push(held);
+    }
+  }
+  return JSON.stringify(seen);
+};
+const findWalks = (
   site: WalkSite,
   owner: string,
   doors: readonly PlacedDoor[],
   front: readonly PublicCell[],
-  footprint: Bounds2,
-): Walks => {
-  const { grid, heights, walkWidth } = site;
-  const goals = new Set(front.map((c) => gridIndex(grid, c.x, c.z)));
-  const own = groundOf(footprint, front);
-  const sample = (x: number, z: number) => {
-    if (!inGrid(grid, x, z) || !within(own, x, z, walkWidth)) return null;
-    if (within(footprint, x, z, 0)) return null;
-    const i = gridIndex(grid, x, z);
-    if (!goals.has(i) && site.taken(i)) return null;
-    return { groundY: heights[i]!, waterY: grid.water[i] ? grid.waterLevelTicks[i]! : null };
-  };
+  sample: AccessTerrain['sample'],
+  own: Bounds2,
+): Known => {
+  const { grid, walkWidth } = site;
   const { minX, minZ, sizeX, sizeZ } = grid;
   const bounds = { minX, minZ, maxX: minX + sizeX - 1, maxZ: minZ + sizeZ - 1 };
   const batch = resolveAccessBatch(
@@ -135,5 +161,45 @@ export const walkDoors = (
     found.push({ portId, threshold, outward, width, target, length });
     cells.push(...result.walk, ...result.stoop);
   }
-  return { ok: true, held: batch.held, doors: found, cells };
+  const added = [...batch.held].filter(([at, entry]) => site.held.get(at) !== entry);
+  return { ok: true, added, doors: found, cells };
+};
+
+/**
+ * Walks all `doors` of the lot of `owner` to `front`, off its `footprint`. `site.held` is not
+ * changed; the result holds what it would become.
+ */
+export const walkDoors = (
+  site: WalkSite,
+  owner: string,
+  doors: readonly PlacedDoor[],
+  front: readonly PublicCell[],
+  footprint: Bounds2,
+): Walks => {
+  const { grid, heights, walkWidth, maxCutFill } = site;
+  const goals = new Set(front.map((c) => gridIndex(grid, c.x, c.z)));
+  const own = groundOf(footprint, front);
+  const sample = (x: number, z: number) => {
+    if (!inGrid(grid, x, z) || !within(own, x, z, walkWidth)) return null;
+    if (within(footprint, x, z, 0)) return null;
+    const i = gridIndex(grid, x, z);
+    if (!goals.has(i) && site.taken(i)) return null;
+    return { groundY: heights[i]!, waterY: grid.water[i] ? grid.waterLevelTicks[i]! : null };
+  };
+  const around = {
+    minX: own.minX - walkWidth,
+    minZ: own.minZ - walkWidth,
+    maxX: own.maxX + walkWidth,
+    maxZ: own.maxZ + walkWidth,
+  };
+  const key = seenBy(site, [owner, maxCutFill, doors, front, footprint], around, sample);
+  let known = site.known.get(key);
+  if (!known) {
+    known = findWalks(site, owner, doors, front, sample, own);
+    site.known.set(key, known);
+  }
+  if (!known.ok) return known;
+  const held = new Map(site.held);
+  for (const [at, entry] of known.added) held.set(at, entry);
+  return { ok: true, held, doors: known.doors, cells: known.cells };
 };

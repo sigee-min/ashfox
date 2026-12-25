@@ -22,7 +22,7 @@
  */
 
 export { resolveAccessBatch } from './solver';
-export { shapeWalks } from './obstacles';
+export { shapeWalks, walkKey } from './obstacles';
 export {
   CARDINAL_DIRS,
   transformExteriorPort,
@@ -46,6 +46,7 @@ export {
   type PlacementTransform,
   type PublicWalkCell,
   type QuarterTurn,
+  type ReservationEntry,
   type TransformedPort,
   type VoxelBox,
   type WalkCell,

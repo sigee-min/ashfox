@@ -32,7 +32,7 @@ import {
 } from './grid';
 import type { HeldWalks } from '../access';
 import type { Assembly } from './assemble';
-import { walkDoors, type PlacedDoor, type Walked, type WalkSite } from './doors';
+import { walkDoors, type PlacedDoor, type Walked, type WalkSite, type WalkMemo } from './doors';
 import type { Network } from './network';
 import { toWater } from './waterfront';
 import type {
@@ -115,6 +115,7 @@ export interface DoorLog {
   readonly blocked: Map<string, DoorBlock>;
   /** The shapes that got a lot: their doors can be walked, so what else fails them is room. */
   readonly housed: Set<string>;
+  readonly walks: WalkMemo;
 }
 
 /** The door that keeps the house of `req` off every lot; none once one house of its shape stood. */
@@ -702,12 +703,13 @@ const walkSite = (
   maxCutFill: number,
   built: Assembly,
   occ: Uint8Array,
+  known: WalkMemo,
 ): WalkSite => {
   const { grid, seed, walkWidth = 0 } = input;
   const heights = Int32Array.from(grid.heightTicks);
   for (const c of [...built.sides, ...built.publicCells]) heights[gridIndex(grid, c.x, c.z)] = c.y;
   const taken = (i: number) => occ[i] !== OCC.free && occ[i] !== OCC.shoulder;
-  return { grid, seed, walkWidth, maxCutFill, heights, taken, held: new Map() };
+  return { grid, seed, walkWidth, maxCutFill, heights, taken, held: new Map(), known };
 };
 
 /** The largest footprint takes its place first, so the small fill what it leaves; then by ID. */
@@ -786,7 +788,7 @@ export const solveLots = (
   const bad = badRequest(input, requests, fronts);
   if (bad) return { ok: false, error: bad };
   const occ = initOcc(input.grid, built);
-  const walks = walkSite(input, maxCutFill, built, occ);
+  const walks = walkSite(input, maxCutFill, built, occ, doorLog.walks);
   const { publicMap } = built;
   const failed = new Map();
   const ctx: LotCtx = { g: input.grid, occ, maxCutFill, walks, publicMap, failed, doorLog };
