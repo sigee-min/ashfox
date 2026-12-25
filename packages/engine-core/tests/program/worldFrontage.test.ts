@@ -249,6 +249,23 @@ const off = (r: Ok, l: F.StreetLot) => {
   const from = r.publicCells.find((c) => c.id === l.frontageId)!;
   return Math.abs(from.x - l.entryCell.x) + Math.abs(from.z - l.entryCell.z) - 1;
 };
+/** The lots whose street is not one line across their front: it bends or slants there. */
+const across = (r: Ok) => {
+  const way = new Set(r.publicCells.map((c) => `${c.x},${c.z}`));
+  return houses(r).filter(({ entryNormal: { dx, dz }, footprintBounds: b }) => {
+    const reached = (t: number) => {
+      let d = 1;
+      const at = () =>
+        dz !== 0
+          ? `${t},${(dz > 0 ? b.maxZ : b.minZ) + dz * d}`
+          : `${(dx > 0 ? b.maxX : b.minX) + dx * d},${t}`;
+      while (d < 24 && !way.has(at())) d += 1;
+      return d;
+    };
+    const [from, to] = dz !== 0 ? [b.minX, b.maxX] : [b.minZ, b.maxZ];
+    return new Set(Array.from({ length: to - from + 1 }, (_, i) => reached(from + i))).size > 1;
+  }).length;
+};
 const nearSquare = (r: Ok) =>
   new Set(houses(r).map((l) => l.entryNormal.dz)).size > 1 &&
   houses(r).every((l) => Math.hypot(l.entryCell.x, l.entryCell.z) < 20);
@@ -481,6 +498,12 @@ const cases: Case[] = [
   ],
   ['afloat', bank, on('water'), floating],
   ['dry layout', g0, of('small', { paths: lane, placements: lots(3) }), dry],
+  [
+    'houses take the straight',
+    g0,
+    of('small', { paths: lane, placements: lots(3) }),
+    (r) => across(r) <= 1,
+  ],
   ['one place, two squares: north wins the tie', g0, rivals(8), shifted('a 0 -5')],
   ['no room north: west wins the tie', north, rivals(8), shifted('a -5 0')],
   ['square beyond its tolerance', g0, rivals(4), /^plaza_no_room a 5 4$/],

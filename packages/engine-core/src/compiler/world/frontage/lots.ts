@@ -361,23 +361,23 @@ const frontOf = (
     return [];
   });
 
+/** Whether the frontage keeps one line: a street that bends or slants in front of it does not. */
+const straight = (front: readonly PublicCell[], { dx, dz }: Cardinal): boolean =>
+  new Set(front.map((c) => c.x * dx + c.z * dz)).size <= 1;
+
 /** The lot with the walks of its doors, or why a door has none. */
 const walkLot = (
   ctx: LotCtx,
-  slot: Slot,
   req: LotRequest,
   seat: ReturnType<typeof seatOf>,
-  reach: number,
+  front: readonly PublicCell[],
   fpB: Bounds2,
-  cell: (d: number, t: number) => [number, number],
   padTick: number,
 ) => {
-  const lines = Array.from({ length: seat.span }, (_, k) => seat.loSpan + k);
-  const front = frontOf(ctx, cell, lines, reach, slot.owner!);
   const doors = placedDoors(req.footprint, seat.rotation, fpB, padTick);
-  if (doors.length === 0) return { front, walks: undefined };
+  if (doors.length === 0) return undefined;
   const site = { ...ctx.walks, maxCutFill: Math.max(ctx.walks.maxCutFill, req.footprint.plinth) };
-  return { front, walks: walkDoors(site, req.sourceId, doors, front, fpB) };
+  return walkDoors(site, req.sourceId, doors, front, fpB);
 };
 
 /**
@@ -454,9 +454,12 @@ const buildBase = (
   ctx: LotCtx,
   slot: Slot,
   req: LotRequest,
-  needGap: boolean,
+  { needGap, bent }: { readonly needGap: boolean; readonly bent: boolean },
   setback: number,
-): Res<Candidate & { readonly held?: HeldWalks; readonly walkCells?: readonly Cell2[] }> => {
+):
+  | Res<Candidate & { readonly held?: HeldWalks; readonly walkCells?: readonly Cell2[] }>
+  /** The slot holds a house only across a bend: it waits until the straight ones are taken. */
+  | { ok: false; r: typeof R_BANK; waits: true } => {
   const fp = req.footprint;
   const water = req.support === 'water';
   const reach = water ? 0 : reachOf(ctx, slot, req, setback);
@@ -475,7 +478,10 @@ const buildBase = (
   const climb = Math.abs(padTick + (fp.doors[0]?.y ?? 0) - slot.anchor.y);
   if (climb > reach + span) return { ok: false, r: R_SLOPE };
   if (flooded(ctx, fpB, padTick)) return { ok: false, r: R_UNUSABLE };
-  const { front, walks } = walkLot(ctx, slot, req, seat, reach, fpB, cell, padTick);
+  const lines = Array.from({ length: span }, (_, k) => seat.loSpan + k);
+  const front = frontOf(ctx, cell, lines, reach, slot.owner!);
+  if (!bent && !straight(front, slot.dir)) return { ok: false, r: R_BANK, waits: true };
+  const walks = walkLot(ctx, req, seat, front, fpB, padTick);
   if (walks && !walks.ok) {
     const shape = shapeKey(req);
     if (!ctx.doorLog.blocked.has(shape)) ctx.doorLog.blocked.set(shape, walks.block);
@@ -576,15 +582,17 @@ const tryLot = (
   input: FrontageInput,
   slot: Slot,
   req: LotRequest,
-  opt: { needGap: boolean; failed: Map<Slot, number> },
+  opt: { needGap: boolean; bent: boolean; failed: Map<Slot, number> },
 ): Res<Candidate> => {
   const { needGap, failed } = opt;
   const seen = failed.get(slot);
   if (seen !== undefined && (needGap || seen < WITH_GAP)) return { ok: false, r: seen % WITH_GAP };
   let worst: number | undefined;
+  let waits = false;
   for (const setback of setbacks(input.seed, slot)) {
-    const base = buildBase(ctx, slot, req, needGap, setback);
+    const base = buildBase(ctx, slot, req, opt, setback);
     if (!base.ok) {
+      waits ||= 'waits' in base;
       // A door without a walk says more than what another setback ran into; a missing bank less.
       if (base.r !== R_BANK && worst !== R_DOOR) worst = base.r;
       continue;
@@ -597,7 +605,7 @@ const tryLot = (
     return { ok: true, v: lot };
   }
   const r = worst ?? R_BANK;
-  failed.set(slot, r + (needGap ? WITH_GAP : 0));
+  if (!waits) failed.set(slot, r + (needGap ? WITH_GAP : 0));
   return { ok: false, r };
 };
 
@@ -611,7 +619,8 @@ const recordLot = (v: Candidate, slot: Slot, seed: number, sourceId: string): So
 
 /**
  * Outwards from the root: on land one house beside the last, gaps kept by the curve; a shore or
- * water lot with a free cell between houses.
+ * water lot with a free cell between houses. Rows stand beside straight frontage, and across a
+ * bend only when that is not enough.
  */
 const placeRequest = (
   ctx: LotCtx,
@@ -621,16 +630,20 @@ const placeRequest = (
 ): { ok: true; lots: SolvedLot[] } | { ok: false; error: FrontageError } => {
   const { seed } = input;
   const lots: SolvedLot[] = [];
-  const rejected = [0, 0, 0, 0, 0, 0];
   const needGap = !onLand(req);
   const shape = shapeKey(req);
   const failed = ctx.failed.get(shape) ?? new Map<Slot, number>();
   ctx.failed.set(shape, failed);
-  for (const slot of slots) {
-    if (lots.length === req.count) break;
-    const res = tryLot(ctx, input, slot, req, { needGap, failed });
-    if (res.ok) lots.push(recordLot(res.v, slot, seed, req.sourceId));
-    else if (res.r !== R_BANK) rejected[res.r]! += 1;
+  let rejected: number[] = [];
+  for (const bent of [false, true]) {
+    // The second round sees every slot, so it alone says why the rest found no place.
+    rejected = [0, 0, 0, 0, 0, 0];
+    for (const slot of slots) {
+      if (lots.length === req.count) break;
+      const res = tryLot(ctx, input, slot, req, { needGap, bent, failed });
+      if (res.ok) lots.push(recordLot(res.v, slot, seed, req.sourceId));
+      else if (res.r !== R_BANK) rejected[res.r]! += 1;
+    }
   }
   if (lots.length > 0) ctx.doorLog.housed.add(shape);
   if (lots.length === req.count) return { ok: true, lots };
