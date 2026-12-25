@@ -30,8 +30,9 @@ const table = (words: number[], stride = 1024) => {
 const addPoints = (part: RegionalArchetypePart, points: number[]) => {
   const { geometry, material, surface } = part;
   const attrs = geometry.attributes;
-  const start = points.length / 32;
-  const glow = material instanceof THREE.MeshStandardMaterial ? material.emissive.r : 0;
+  const start = points.length / 36;
+  const pbr = material instanceof THREE.MeshStandardMaterial ? material : undefined;
+  const glow = pbr?.emissive ?? new THREE.Color(0);
   const sx = surface ? surface.layer.width / surface.page.size : 1;
   const sy = surface ? surface.layer.height / surface.page.size : 1;
   const copy = (name: string, i: number, missing: number) => {
@@ -43,7 +44,7 @@ const addPoints = (part: RegionalArchetypePart, points: number[]) => {
     points[points.length - 1] = surface
       ? surface.layer.layer / 255
       : (attrs.ashfoxLayer?.getX(i) ?? 0);
-    copy('normal', i, glow);
+    copy('normal', i, pbr?.roughness ?? 1);
     copy('tangent', i, 0);
     points.push(
       attrs.uv!.getX(i) * sx,
@@ -52,9 +53,15 @@ const addPoints = (part: RegionalArchetypePart, points: number[]) => {
       attrs.uv1?.getY(i) ?? 0,
     );
     copy('color', i, 1);
+    if (surface && pbr) {
+      points[points.length - 4]! *= pbr.color.r;
+      points[points.length - 3]! *= pbr.color.g;
+      points[points.length - 2]! *= pbr.color.b;
+    }
     copy('_sky_edge', i, 1);
     copy('_light_st', i, 0);
     copy('_pom_bounds', i, 0);
+    points.push(glow.r, glow.g, glow.b, pbr?.metalness ?? 1);
   }
   return start;
 };
@@ -119,7 +126,7 @@ const buffers = (sources: ClusterSource[]) => {
     indices: table(indices),
     rows: table(rows),
     poses: table(poses),
-    visible: table(Array.from({ length: count }, (_, i) => i)),
+    visible: { value: null },
   };
   return { tables, spans, moving, count };
 };
@@ -152,6 +159,17 @@ export class ClusterDraw {
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry>;
   readonly data: ReturnType<typeof buffers>;
   private uploaded = false;
+  private readonly pending = new Set<number>();
+  // The main camera and each shadow view keep their own compact index list.
+  private readonly views = new Map<
+    THREE.Camera,
+    {
+      texture: THREE.DataTexture;
+      matrix: THREE.Matrix4;
+      count: number;
+      used: boolean;
+    }
+  >();
   private readonly matrix = new THREE.Matrix4();
   private readonly frustum = new THREE.Frustum();
   private readonly box = new THREE.Box3();
@@ -166,6 +184,7 @@ export class ClusterDraw {
     this.data = buffers(sources);
     this.data.tables.poses.onUpdate = () => {
       this.uploaded = true;
+      this.pending.clear();
     };
     const geometry = layout(part.geometry);
     geometry.instanceCount = this.data.count;
@@ -182,6 +201,7 @@ export class ClusterDraw {
         material.aoMap =
           null;
       material.emissive.set(0);
+      material.color.set(0xffffff);
       if (sources.some((s) => s.part.geometry.hasAttribute('tangent')))
         material.defines = { ...material.defines, USE_TANGENT: 1 };
     }
@@ -204,8 +224,24 @@ export class ClusterDraw {
     matrix
       .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
       .multiply(mesh.matrixWorld);
+    let view = this.views.get(camera);
+    if (!view) {
+      view = {
+        texture: table(new Array<number>(this.data.count).fill(0)),
+        matrix: new THREE.Matrix4(),
+        count: -1,
+        used: true,
+      };
+      this.views.set(camera, view);
+    }
+    view.used = true;
+    const visible = (this.data.tables.visible.value = view.texture);
+    if (view.count >= 0 && view.matrix.equals(matrix)) {
+      mesh.geometry.instanceCount = view.count;
+      return;
+    }
+    view.matrix.copy(matrix);
     frustum.setFromProjectionMatrix(matrix, camera.coordinateSystem, camera.reversedDepth);
-    const visible = this.data.tables.visible;
     const data = visible.image.data!;
     let count = 0,
       changed = false;
@@ -219,11 +255,18 @@ export class ClusterDraw {
         count++;
       }
     }
-    mesh.geometry.instanceCount = count;
+    view.count = mesh.geometry.instanceCount = count;
     if (changed) visible.needsUpdate = true;
   }
 
   animate(time: number | null, eye: THREE.Vector3) {
+    for (const [camera, view] of this.views) {
+      if (!view.used) {
+        view.texture.dispose();
+        this.views.delete(camera);
+      }
+      view.used = false;
+    }
     const poses = this.data.tables.poses;
     const data = poses.image.data!;
     let changed = false;
@@ -243,7 +286,9 @@ export class ClusterDraw {
         this.current.toArray(data, offset);
         (pose.live === live ? this.previous : this.current).toArray(data, offset + 16);
         pose.live = live;
-        if (this.uploaded) {
+        // An off-camera mesh can advance for many frames without an upload.
+        if (this.uploaded && !this.pending.has(offset)) {
+          this.pending.add(offset);
           poses.addUpdateRange(offset, 16);
           poses.addUpdateRange(offset + 16, 16);
         }
@@ -260,6 +305,9 @@ export class ClusterDraw {
     for (const material of [this.mesh.material].flat()) material.dispose();
     this.mesh.customDepthMaterial?.dispose();
     this.mesh.customDistanceMaterial?.dispose();
-    for (const texture of Object.values(this.data.tables)) texture.dispose();
+    for (const view of this.views.values()) view.texture.dispose();
+    this.views.clear();
+    const { points, indices, rows, poses } = this.data.tables;
+    for (const texture of [points, indices, rows, poses]) texture.dispose();
   }
 }

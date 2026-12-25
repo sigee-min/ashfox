@@ -351,16 +351,12 @@ function uncombined(
 /** The common refinement of both renderers' material keys. A single group
  * is one WebGL instanced draw and one native storage-buffer mesh bin. */
 function drawGroup(p: Primitive, m: GltfMaterial, page: number | undefined, cast: boolean) {
-  const material = m.pbrMetallicRoughness;
   return JSON.stringify([
     page,
     cast,
     m.doubleSided ?? false,
     m.alphaMode ?? 'OPAQUE',
     m.alphaCutoff ?? 0.5,
-    m.emissiveFactor ?? [0, 0, 0],
-    material?.metallicFactor ?? 1,
-    material?.roughnessFactor ?? 1,
     m.extras?.ashfoxFlora,
     m.extras?.ashfoxSss,
     m.extras?.ashfoxLampGlow,

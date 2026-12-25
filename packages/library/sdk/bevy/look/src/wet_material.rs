@@ -315,6 +315,10 @@ import bevy_pbr::render::{
 
 @group(3) @binding(100)
 var<uniform> wet: AshfoxWetParams;
+
+// A tagged material stores emissive RGB, roughness and metalness before its vertex data.
+@if(ASHFOX_INSTANCE_FACTORS)
+@group(3) @binding(107) var<storage, read> instance_factors: array<vec4<f32>>;
 "#;
 
 const WET_EXT_ENTRY: &str = r#"
@@ -329,6 +333,12 @@ fn fragment(
     var fixture = false;
     var here = wet;
     let tag = get_tag(in.instance_index);
+    @if(ASHFOX_INSTANCE_FACTORS) {
+        let factors = instance_factors[tag * 4u];
+        pbr_input.material.emissive = vec4<f32>(factors.xyz, 0.0);
+        pbr_input.material.perceptual_roughness = factors.w;
+        pbr_input.material.metallic = instance_factors[tag * 4u + 1u].x;
+    }
     if (tag >> 31u) != 0u {
         let open_to_sky = 1.0 - f32(tag & 255u) / 255.0;
         here.surface_wetness *= open_to_sky;

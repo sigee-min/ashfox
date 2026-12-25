@@ -1,4 +1,4 @@
-// Each native mesh instance holds one 48-corner cluster in the world buffer.
+// Each native mesh instance holds one 32-quad cluster in the world buffer.
 // The mesh tag survives CPU batching, GPU compaction and shadow-view culling.
 import bevy_pbr::render::{mesh_functions, view_transformations::position_world_to_clip};
 @if(PREPASS_PIPELINE)
@@ -16,7 +16,7 @@ struct Corner {
 
 @vertex
 fn vertex(@builtin(instance_index) instance: u32, @location(0) ordinal: vec3<f32>) -> VertexOutput {
-    let v = corners[mesh_functions::get_tag(instance) + u32(ordinal.x)];
+    let v = corners[mesh_functions::get_tag(instance) + 1u + u32(ordinal.x)];
     let model = mesh_functions::get_world_from_local(instance);
     let local = vec4<f32>(v.position.xyz, 1.0);
     var out: VertexOutput;

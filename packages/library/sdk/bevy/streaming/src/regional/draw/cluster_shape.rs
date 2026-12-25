@@ -9,14 +9,11 @@ use bevy::{
 };
 use std::collections::HashMap;
 
-pub(super) const CLUSTER: usize = 48;
+pub(super) const CLUSTER: usize = 32 * 6;
 type Corner = [[f32; 4]; 4];
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 pub(super) struct Surface {
     pub page: Option<usize>,
-    pub glow: [u32; 3],
-    pub rough: u32,
-    pub metal: u32,
     pub cutoff: u32,
     pub two_sided: bool,
 }
@@ -100,6 +97,7 @@ impl Scene {
 }
 
 struct Points {
+    factors: Corner,
     values: Vec<Corner>,
     indices: Vec<u32>,
     surface: Surface,
@@ -143,9 +141,6 @@ fn points(
     };
     let surface = Surface {
         page: map.map(|m| m.page),
-        glow: material.emissive_factor().map(f32::to_bits),
-        metal: pbr.metallic_factor().to_bits(),
-        rough: pbr.roughness_factor().to_bits(),
         cutoff: cutoff.to_bits(),
         two_sided: material.double_sided(),
     };
@@ -192,6 +187,14 @@ fn points(
         ]);
     }
     Some(Points {
+        factors: [
+            Vec3::from_array(material.emissive_factor())
+                .extend(pbr.roughness_factor())
+                .to_array(),
+            [pbr.metallic_factor(), 0., 0., 0.],
+            [0.; 4],
+            [0.; 4],
+        ],
         values,
         indices: read.read_indices()?.into_u32().collect(),
         surface,
@@ -209,6 +212,8 @@ impl Shape {
     ) -> Option<()> {
         for chunk in indices.chunks(CLUSTER) {
             let tag = u32::try_from(self.corners.len()).ok()?;
+            // The tagged header precedes the vertices and survives native reordering.
+            self.corners.push(points.factors);
             let mut min = Vec3::splat(f32::INFINITY);
             let mut max = Vec3::splat(f32::NEG_INFINITY);
             for &i in chunk {
@@ -226,7 +231,7 @@ impl Shape {
                 self.corners.push(c);
             }
             self.corners
-                .resize(tag as usize + CLUSTER, *self.corners.last()?);
+                .resize(tag as usize + 1 + CLUSTER, *self.corners.last()?);
             self.rows.push(Row {
                 tag,
                 driver,

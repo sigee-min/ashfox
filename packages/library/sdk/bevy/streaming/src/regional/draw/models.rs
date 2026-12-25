@@ -532,7 +532,6 @@ fn raise(
                 let mut root = commands.spawn((place, Visibility::Inherited, ChildOf(tile.root)));
                 if let Some(id) = id {
                     picture.models.play(at, &mut root, &id, 0);
-                    root.insert(Exterior(id));
                 }
                 picture.clusters.place(
                     at,

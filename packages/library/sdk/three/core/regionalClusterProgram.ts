@@ -14,7 +14,7 @@ export interface ClusterTables {
   indices: THREE.DataTexture;
   rows: THREE.DataTexture;
   poses: THREE.DataTexture;
-  visible: THREE.DataTexture;
+  visible: { value: THREE.DataTexture | null };
 }
 
 const declarations = `
@@ -37,7 +37,7 @@ const fetchVertex = `
 #endif
 int propSlot=propIndex(propVisible,gl_InstanceID);
 ivec4 propRow=ivec4(propRead(propRows,propSlot));
-int propVertex=propIndex(propIndices,propRow.x+min(gl_VertexID,propRow.y-1))*8;
+int propVertex=propIndex(propIndices,propRow.x+min(gl_VertexID,propRow.y-1))*9;
 mat4 instanceMatrix=propMatrix(propRow.z);
 vec4 propPoint=propRead(propPoints,propVertex);
 vec3 position=propPoint.xyz;
@@ -52,6 +52,7 @@ vec3 color=propRead(propPoints,propVertex+4).rgb;
 vec4 _sky_edge=propRead(propPoints,propVertex+5);
 vec4 _light_st=propRead(propPoints,propVertex+6);
 vec4 _pom_bounds=propRead(propPoints,propVertex+7);
+vec4 propFactors=propRead(propPoints,propVertex+8);
 `;
 
 const vertex = (program: Program, tables: ClusterTables) => {
@@ -61,7 +62,7 @@ const vertex = (program: Program, tables: ClusterTables) => {
     propIndices: { value: indices },
     propRows: { value: rows },
     propPoses: { value: poses },
-    propVisible: { value: visible },
+    propVisible: visible,
   });
   program.vertexShader =
     declarations +
@@ -75,20 +76,20 @@ const maps = (program: Program, page: PropTextures, shadow: boolean) => {
     propNormalMap: { value: page.normal },
   });
   program.vertexShader =
-    'varying vec3 propST; varying float propGlow;\n' +
+    'varying vec3 propST; varying vec4 propPbr; varying float propRough;\n' +
     program.vertexShader.replace(
       '#include <uv_vertex>',
       `
     #include <uv_vertex>
     propST=vec3(uv,round(ashfoxLayer*255.0));
-    propGlow=propNormal.w;
+    propPbr=propFactors; propRough=propNormal.w;
   `,
     );
   program.fragmentShader =
     `
     uniform highp sampler2DArray propBase, propPacked, propNormalMap;
     varying vec3 propST;
-    varying float propGlow;
+    varying vec4 propPbr; varying float propRough;
   ` +
     program.fragmentShader.replace(
       '#include <map_fragment>',
@@ -103,10 +104,10 @@ const maps = (program: Program, page: PropTextures, shadow: boolean) => {
       '#include <roughnessmap_fragment>',
       `
       vec3 propOrm=texture(propPacked,propST).rgb;
-      float roughnessFactor=roughness*propOrm.g;
+      float roughnessFactor=propRough*propOrm.g;
     `,
     )
-    .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=metalness*propOrm.b;')
+    .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=propPbr.w*propOrm.b;')
     .replace(
       '#include <normal_fragment_maps>',
       `
@@ -117,7 +118,7 @@ const maps = (program: Program, page: PropTextures, shadow: boolean) => {
       #endif
     `,
     )
-    .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=propColor.rgb*propGlow;')
+    .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=propColor.rgb*propPbr.rgb;')
     .replace(
       '#include <aomap_fragment>',
       `
@@ -167,14 +168,21 @@ export const bindCluster = (mesh: THREE.Mesh, tables: ClusterTables, page?: Prop
     );
     if (page) {
       proxy.vertexShader =
-        'flat out float propGlow;\n' +
-        proxy.vertexShader.replace('vUv = uv;', 'vUv = uv; propGlow=propNormal.w;');
-      proxy.fragmentShader =
-        'flat in float propGlow;\n' +
-        proxy.fragmentShader.replace(
-          'em += uSurfaceEmission[surfaceLayer] * surfaceBase.rgb;',
-          'em += propGlow * surfaceBase.rgb;',
+        'flat out vec4 propPbr; flat out float propRough;\n' +
+        proxy.vertexShader.replace(
+          'vUv = uv;',
+          'vUv = uv; propPbr=propFactors; propRough=propNormal.w;',
         );
+      proxy.fragmentShader =
+        'flat in vec4 propPbr; flat in float propRough;\n' +
+        proxy.fragmentShader
+          .replace('float rough = uRoughness;', 'float rough = propRough;')
+          .replaceAll('clamp(uMetalness,', 'clamp(propPbr.w,')
+          .replace('if (uMetalness <', 'if (propPbr.w <')
+          .replace(
+            'em += uSurfaceEmission[surfaceLayer] * surfaceBase.rgb;',
+            'em += propPbr.rgb * surfaceBase.rgb;',
+          );
     }
     const key = proxy.customProgramCacheKey();
     proxy.customProgramCacheKey = () => key + '|cluster:' + Number(!!page);

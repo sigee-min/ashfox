@@ -1,5 +1,5 @@
 //! One native mesh, one material per compatible page and state. A tag addresses
-//! 48 corners. Bevy owns per-view batching, culling and previous transforms.
+//! 32 quads. Bevy owns per-view batching, culling and previous transforms.
 use super::cluster_shape::{CLUSTER, Shape, Surface};
 use super::ready::Waiting;
 use ashfox_bevy_look::{
@@ -75,6 +75,7 @@ impl MaterialExtension for ClusterExtension {
             "VERTEX_UVS",
             "VERTEX_UVS_A",
             "VERTEX_COLORS",
+            "ASHFOX_INSTANCE_FACTORS",
         ] {
             descriptor.vertex.shader_defs.push(flag.into());
             if let Some(f) = &mut descriptor.fragment {
@@ -106,13 +107,8 @@ fn material(
     arrays: &AshfoxLayerArrays,
     corners: Handle<ShaderBuffer>,
 ) -> ClusterMaterial {
-    let glow = surface.glow.map(f32::from_bits);
-    let [r, g, b] = glow;
     let cutoff = f32::from_bits(surface.cutoff);
     let base = StandardMaterial {
-        metallic: f32::from_bits(surface.metal),
-        perceptual_roughness: f32::from_bits(surface.rough),
-        emissive: LinearRgba::rgb(r, g, b),
         double_sided: surface.two_sided,
         cull_mode: if surface.two_sided {
             None
@@ -157,6 +153,8 @@ impl Part {
             Mesh3d(self.mesh.clone()),
             MeshMaterial3d(self.material.clone()),
             MeshTag::new(tag),
+            // The shared mesh contains corner ordinals. Keep the bounds of the pulled vertices.
+            bevy::camera::visibility::NoAutoAabb,
             bounds,
             self.place,
             ChildOf(self.parent),
