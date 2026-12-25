@@ -150,10 +150,19 @@ const moor = (
   }
 };
 
+/**
+ * A building sets the ground inside its footprint. A quay under one stays built, at its floor, so
+ * that the wall at the water has no hole.
+ */
 const clear = (cells: Map<string, GroundCell>, structures: LotPlan['structures']): void => {
-  for (const { footprint } of structures) {
+  for (const { footprint, origin } of structures) {
     for (let z = footprint.minZ; z <= footprint.maxZ; z += 1) {
-      for (let x = footprint.minX; x <= footprint.maxX; x += 1) cells.delete(cellKey(x, z));
+      for (let x = footprint.minX; x <= footprint.maxX; x += 1) {
+        const cell = cells.get(cellKey(x, z));
+        if (!cell?.face) cells.delete(cellKey(x, z));
+        else
+          cells.set(cellKey(x, z), { ...cell, ...level(origin.y), surface: 'quay', y: origin.y });
+      }
     }
   }
 };
@@ -188,7 +197,8 @@ export const groundCells = (
   const walk = (cell: Omit<GroundCell, 'surface'>) => {
     if (!paving) return;
     const material = mixLayer(input.intent.seed, paving, cell.x, cell.z, 0);
-    put({ ...cell, surface: 'walk', paving: paving.id, material });
+    const face = cells.get(cellKey(cell.x, cell.z))?.face;
+    put({ ...cell, surface: 'walk', paving: paving.id, material, ...(face && { face }) });
   };
   for (const { x, z, y, kind, facing } of lots.frontage.walk)
     walk({ x, z, y, shape: kind, facing });

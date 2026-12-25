@@ -92,6 +92,18 @@ const run = async (): Promise<void> => {
   const atWater = ({ x, z }: { x: number; z: number }) =>
     [`${x + 1},${z}`, `${x - 1},${z}`, `${x},${z + 1}`, `${x},${z - 1}`].some((c) => wet.has(c));
   assert.ok(coped.size > 0 && quay.filter(atWater).every((c) => coped.has(`${c.x},${c.z}`)));
+  // Under a house at the water the quay stays, so the wall has no hole.
+  const built = new Set(quay.map((cell) => `${cell.x},${cell.z}`));
+  const under = wharfs
+    .flatMap((tile) => tile.structures)
+    .flatMap(({ footprint: { minX, minZ, maxX, maxZ } }) =>
+      Array.from({ length: (maxX - minX + 1) * (maxZ - minZ + 1) }, (_, at) => ({
+        x: minX + (at % (maxX - minX + 1)),
+        z: minZ + Math.floor(at / (maxX - minX + 1)),
+      })),
+    )
+    .filter(({ x, z }) => !wet.has(`${x},${z}`) && atWater({ x, z }));
+  assert.ok(under.length > 0 && under.every(({ x, z }) => built.has(`${x},${z}`)), 'a hole');
   for (const { id, origin, footprint } of wharfs.flatMap((tile) => tile.structures)) {
     const near = quay.filter(
       ({ x, z }) =>
