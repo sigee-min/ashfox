@@ -19,6 +19,8 @@ import {
   makeNearest3DTex,
   type Phase2RayUniforms,
   type Phase2VoxelGiChunkInput,
+  type VoxelRayEye,
+  type VoxelRayGridDiagnostics,
 } from '../temporalCamera/frame/contracts';
 
 const TIER_FALLBACK_ORDER: readonly VoxelRayTier[] = ['ultra', 'high', 'balanced', 'mobile'];
@@ -71,64 +73,27 @@ export const decodeVoxelRayChunk = async (
   return decodeVoxelRayPayload(bytes, { cx: input.cx, cz: input.cz });
 };
 
-interface RaySlotEntry {
-  readonly bx: number;
-  readonly by: number;
-  readonly bz: number;
-  readonly slot: number;
-  owner: string;
-}
+type Brick3 = readonly [number, number, number];
 
-interface PendingRayBrick {
-  readonly owner: string;
-  readonly gen: number;
-  readonly brick: VoxelRayBrick;
-}
-
-interface OwnedRayChunk {
-  readonly cx: number;
-  readonly cz: number;
-  readonly minBy: number;
-  readonly maxBy: number;
-  readonly minBx: number;
-  readonly maxBx: number;
-  readonly minBz: number;
-  readonly maxBz: number;
-  readonly occupiedKeys: string[];
-  pendingCount: number;
+/** A loaded tile: the bricks it states, and the box of bricks it speaks for, both ends in it. */
+interface RayChunk {
+  readonly bricks: readonly VoxelRayBrick[];
+  readonly occupied: ReadonlySet<string>;
+  readonly lo: Brick3;
+  readonly hi: Brick3;
 }
 
 const RAY_BRICK_PAYLOAD_BYTES = VOXEL_RAY_CELL_COUNT * 8;
 const DIRTY_INDIR = 1;
-const DIRTY_POOL = 6;
 const DIRTY_ALL = 7;
-
-export interface VoxelRayGridDiagnostics {
-  readonly tier: VoxelRayTier;
-  readonly enabled: boolean;
-  readonly maxSteps: number;
-  readonly maxReachM: number;
-  readonly giRays: number;
-  readonly areaShadowRays: number;
-  readonly maxBricks: number;
-  readonly activeBricks: number;
-  readonly emptyBricks: number;
-  readonly pendingBricks: number;
-  readonly droppedPendingBricks: number;
-  readonly pendingBytes: number;
-  readonly residentBytes: number;
-  readonly dirtyBricksPerFrame: number;
-  readonly lastFrameWrites: number;
-  readonly textureUploadBytes: number;
-  readonly lastTextureUploadBytes: number;
-  readonly originBrick: readonly [number, number, number];
-  readonly uploadCount: number;
-  readonly peakDirtyBatch: number;
-}
 
 /**
  * Bounded 3D sparse brick residency manager for 1 m voxel DDA tracing.
  * Maintains strict distinction between missing, loaded-empty, and occupied bricks.
+ *
+ * Which bricks have a place follows from the loaded tiles and the eye alone, never from the
+ * order they arrived in: of the bricks inside the window, those nearest the eye's brick, ties by
+ * y, z and x, up to the places of the tier. A brick outside the window takes none.
  */
 export class VoxelRayGridResidency {
   readonly tier: VoxelRayTier;
@@ -139,22 +104,25 @@ export class VoxelRayGridResidency {
   readonly indirectionTex: THREE.Data3DTexture;
   readonly geomTex: THREE.Data3DTexture;
   readonly emissiveTex: THREE.Data3DTexture;
-  private readonly entries = new Map<string, RaySlotEntry>();
-  private readonly emptyBricks = new Set<string>();
-  private readonly chunkOwners = new Map<string, OwnedRayChunk>();
-  private readonly ownerGen = new Map<string, number>();
-  private readonly pending: (PendingRayBrick | undefined)[] = [];
+  private readonly entries = new Map<
+    string,
+    { readonly brick: VoxelRayBrick; readonly slot: number }
+  >();
+  private readonly chunks = new Map<string, RayChunk>();
   private readonly freeSlots: number[] = [];
   private readonly originBrick: [number, number, number] = [0, 0, 0];
-  private pendingHead = 0;
-  private genCounter = 0;
-  private hasOrigin = false;
-  private frameWrites = 0;
+  private eyeBrick: Brick3 | undefined;
+  /** Chosen bricks still to be written, nearest first from `waitingHead` on. */
+  private waiting: VoxelRayBrick[] = [];
+  private waitingHead = 0;
+  private stale = false;
+  private emptyCount = 0;
+  private outsideBricks = 0;
+  private unplacedBricks = 0;
   private lastFrameWrites = 0;
   private frameTexMask = 0;
   private textureUploadBytes = 0;
   private lastTexUploadBytes = 0;
-  private droppedPendingBricks = 0;
   private uploadCount = 0;
   private peakDirtyBatch = 0;
   private disposed = false;
@@ -192,28 +160,16 @@ export class VoxelRayGridResidency {
     return ((rz * iy + ry) * ix + rx) * 4;
   }
 
-  private writeIndirCell(bx: number, by: number, bz: number, slot: number, state: 0 | 1 | 2): void {
+  private writeIndirCell(bx: number, by: number, bz: number, slot: number, state: 1 | 2): void {
     const idx = this.indirIdx(bx, by, bz);
     if (idx < 0) return;
-    if (state === 0) {
-      this.indirectionData[idx] = 0;
-      this.indirectionData[idx + 1] = 0;
-      this.indirectionData[idx + 2] = 0;
-      this.indirectionData[idx + 3] = 0;
-    } else if (state === 1) {
-      this.indirectionData[idx] = 0;
-      this.indirectionData[idx + 1] = 0;
-      this.indirectionData[idx + 2] = 0;
-      this.indirectionData[idx + 3] = 128;
-    } else {
-      this.indirectionData[idx] = slot & 255;
-      this.indirectionData[idx + 1] = (slot >>> 8) & 255;
-      this.indirectionData[idx + 2] = 0;
-      this.indirectionData[idx + 3] = 255;
-    }
+    this.indirectionData[idx] = slot & 255;
+    this.indirectionData[idx + 1] = (slot >>> 8) & 255;
+    this.indirectionData[idx + 2] = 0;
+    this.indirectionData[idx + 3] = state === 1 ? 128 : 255;
   }
 
-  private writePoolBrick(slot: number, brick: VoxelRayBrick | null): void {
+  private writePoolBrick(slot: number, brick: VoxelRayBrick): void {
     const [pxCount, pyCount] = this.cfg.poolBricks;
     const poolW = pxCount * VOXEL_RAY_BRICK_SIZE;
     const poolH = pyCount * VOXEL_RAY_BRICK_SIZE;
@@ -229,11 +185,6 @@ export class VoxelRayGridResidency {
       const dstZ = (z0 + lz) * poolH;
       for (let ly = 0; ly < VOXEL_RAY_BRICK_SIZE; ly += 1) {
         const dstOff = ((dstZ + y0 + ly) * poolW + x0) * 4;
-        if (!brick) {
-          this.geomData.fill(0, dstOff, dstOff + rowBytes);
-          this.emissiveData.fill(0, dstOff, dstOff + rowBytes);
-          continue;
-        }
         const srcOff = (lz * VOXEL_RAY_BRICK_SIZE + ly) * rowBytes;
         this.geomData.set(brick.albedoOcc.subarray(srcOff, srcOff + rowBytes), dstOff);
         this.emissiveData.set(brick.emissiveRad.subarray(srcOff, srcOff + rowBytes), dstOff);
@@ -241,92 +192,86 @@ export class VoxelRayGridResidency {
     }
   }
 
-  private rebuildIndirection(): void {
+  /**
+   * The window stands at the eye's brick, kept inside the bricks of the loaded tiles; on an axis
+   * they do not fill, and without an eye, it stands in their middle.
+   */
+  private placeWindow(): void {
+    for (const axis of [0, 1, 2] as const) {
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (const chunk of this.chunks.values()) {
+        lo = Math.min(lo, chunk.lo[axis]);
+        hi = Math.max(hi, chunk.hi[axis]);
+      }
+      const size = this.cfg.indirectionBricks[axis];
+      const eye = this.eyeBrick?.[axis];
+      this.originBrick[axis] =
+        eye === undefined || hi - lo < size
+          ? Math.floor((lo + hi - size + 1) / 2)
+          : Math.min(Math.max(eye - size / 2, lo), hi + 1 - size);
+    }
+  }
+
+  /** The bricks inside the window, those nearest the eye first. */
+  private ranked(): VoxelRayBrick[] {
+    const [ex, ey, ez] =
+      this.eyeBrick ?? this.originBrick.map((o, i) => o + (this.cfg.indirectionBricks[i]! >> 1));
+    const away = (b: VoxelRayBrick) => (b.bx - ex!) ** 2 + (b.by - ey!) ** 2 + (b.bz - ez!) ** 2;
+    const inside: VoxelRayBrick[] = [];
+    let stated = 0;
+    for (const { bricks } of this.chunks.values()) {
+      stated += bricks.length;
+      for (const b of bricks) if (this.indirIdx(b.bx, b.by, b.bz) >= 0) inside.push(b);
+    }
+    this.outsideBricks = stated - inside.length;
+    this.unplacedBricks = Math.max(0, inside.length - this.cfg.maxBricks);
+    return inside.sort((a, b) => away(a) - away(b) || a.by - b.by || a.bz - b.bz || a.bx - b.bx);
+  }
+
+  private markEmptyCells({ lo, hi, occupied }: RayChunk): void {
+    for (let bz = lo[2]; bz <= hi[2]; bz += 1) {
+      for (let by = lo[1]; by <= hi[1]; by += 1) {
+        for (let bx = lo[0]; bx <= hi[0]; bx += 1) {
+          if (occupied.has(voxelGiBrickKey(bx, by, bz)) || this.indirIdx(bx, by, bz) < 0) continue;
+          this.writeIndirCell(bx, by, bz, 0, 1);
+          this.emptyCount += 1;
+        }
+      }
+    }
+  }
+
+  /** Gives the places of the leavers free, queues the newcomers and states every cell anew. */
+  private select(): void {
+    this.stale = false;
+    if (this.chunks.size > 0) this.placeWindow();
+    const chosen = this.ranked().slice(0, this.cfg.maxBricks);
+    const held = new Map(this.entries);
+    this.entries.clear();
+    this.waiting = [];
+    this.waitingHead = 0;
+    for (const brick of chosen) {
+      const key = voxelGiBrickKey(brick.bx, brick.by, brick.bz);
+      const entry = held.get(key);
+      if (entry?.brick !== brick) {
+        this.waiting.push(brick);
+        continue;
+      }
+      this.entries.set(key, entry);
+      held.delete(key);
+    }
+    for (const { slot } of held.values()) this.freeSlots.push(slot);
     this.indirectionData.fill(0);
-    for (const key of this.emptyBricks) {
-      const [bx, by, bz] = key.split(':').map(Number);
-      this.writeIndirCell(bx!, by!, bz!, 0, 1);
+    this.emptyCount = 0;
+    for (const chunk of this.chunks.values()) this.markEmptyCells(chunk);
+    for (const { brick, slot } of this.entries.values()) {
+      this.writeIndirCell(brick.bx, brick.by, brick.bz, slot, 2);
     }
-    for (const entry of this.entries.values()) {
-      this.writeIndirCell(entry.bx, entry.by, entry.bz, entry.slot, 2);
-    }
-    this.indirectionTex.needsUpdate = true;
-  }
-
-  private liveBounds(
-    minBx = Infinity,
-    maxBx = -Infinity,
-    minBy = Infinity,
-    maxBy = -Infinity,
-    minBz = Infinity,
-    maxBz = -Infinity,
-  ): readonly [number, number, number, number, number, number] | null {
-    for (const c of this.chunkOwners.values()) {
-      minBx = Math.min(minBx, c.minBx);
-      maxBx = Math.max(maxBx, c.maxBx);
-      minBy = Math.min(minBy, c.minBy);
-      maxBy = Math.max(maxBy, c.maxBy);
-      minBz = Math.min(minBz, c.minBz);
-      maxBz = Math.max(maxBz, c.maxBz);
-    }
-    for (const e of this.entries.values()) {
-      minBx = Math.min(minBx, e.bx);
-      maxBx = Math.max(maxBx, e.bx);
-      minBy = Math.min(minBy, e.by);
-      maxBy = Math.max(maxBy, e.by);
-      minBz = Math.min(minBz, e.bz);
-      maxBz = Math.max(maxBz, e.bz);
-    }
-    return Number.isFinite(minBx) ? [minBx, maxBx, minBy, maxBy, minBz, maxBz] : null;
-  }
-
-  private recenterForBounds(
-    minBx?: number,
-    maxBx?: number,
-    minBy?: number,
-    maxBy?: number,
-    minBz?: number,
-    maxBz?: number,
-  ): boolean {
-    const bounds = this.liveBounds(minBx, maxBx, minBy, maxBy, minBz, maxBz);
-    if (!bounds) {
-      this.hasOrigin = false;
-      return false;
-    }
-    const [loX, hiX, loY, hiY, loZ, hiZ] = bounds;
-    if (this.hasOrigin && this.fitsWindow(loX, loY, loZ) && this.fitsWindow(hiX, hiY, hiZ)) {
-      return false;
-    }
-    const [ix, iy, iz] = this.cfg.indirectionBricks;
-    const nextX = Math.floor((loX + hiX - ix + 1) * 0.5);
-    const nextY = Math.floor((loY + hiY - iy + 1) * 0.5);
-    const nextZ = Math.floor((loZ + hiZ - iz + 1) * 0.5);
-    if (
-      this.hasOrigin &&
-      nextX === this.originBrick[0] &&
-      nextY === this.originBrick[1] &&
-      nextZ === this.originBrick[2]
-    ) {
-      return false;
-    }
-    this.originBrick[0] = nextX;
-    this.originBrick[1] = nextY;
-    this.originBrick[2] = nextZ;
-    this.hasOrigin = true;
-    this.rebuildIndirection();
-    return true;
-  }
-
-  private fitsWindow(bx: number, by: number, bz: number): boolean {
-    return this.indirIdx(bx, by, bz) >= 0;
+    this.markTexDirty(DIRTY_INDIR);
   }
 
   private pendingCount(): number {
-    return this.pending.length - this.pendingHead;
-  }
-
-  private remainingBudget(): number {
-    return Math.max(0, this.cfg.dirtyBricksPerFrame - this.frameWrites);
+    return this.waiting.length - this.waitingHead;
   }
 
   private markTexDirty(mask: number): void {
@@ -350,224 +295,72 @@ export class VoxelRayGridResidency {
     this.textureUploadBytes += bytes;
   }
 
-  private recordWrites(count: number): void {
-    if (count <= 0) return;
-    this.frameWrites += count;
-    this.lastFrameWrites += count;
-    this.uploadCount += count;
-    if (this.frameWrites > this.peakDirtyBatch) this.peakDirtyBatch = this.frameWrites;
+  private write(budget: number): number {
+    const count = Math.min(budget, this.pendingCount());
+    for (let i = 0; i < count; i += 1) {
+      const brick = this.waiting[this.waitingHead++]!;
+      const slot = this.freeSlots.pop()!;
+      this.entries.set(voxelGiBrickKey(brick.bx, brick.by, brick.bz), { brick, slot });
+      this.writePoolBrick(slot, brick);
+      this.writeIndirCell(brick.bx, brick.by, brick.bz, slot, 2);
+    }
+    if (count > 0) this.markTexDirty(DIRTY_ALL);
+    return count;
   }
 
-  private uploadBrick(owner: string, owned: OwnedRayChunk, brick: VoxelRayBrick): boolean {
-    const k = voxelGiBrickKey(brick.bx, brick.by, brick.bz);
-    let entry = this.entries.get(k);
-    if (!entry) {
-      const slot = this.freeSlots.pop();
-      if (slot === undefined) return false;
-      entry = { bx: brick.bx, by: brick.by, bz: brick.bz, slot, owner };
-      this.entries.set(k, entry);
-    } else {
-      entry.owner = owner;
-    }
-    this.emptyBricks.delete(k);
-    this.writePoolBrick(entry.slot, brick);
-    this.writeIndirCell(brick.bx, brick.by, brick.bz, entry.slot, 2);
-    owned.occupiedKeys.push(k);
-    return true;
-  }
-
-  private drainPending(budget: number): number {
-    let drained = 0;
-    while (
-      drained < budget &&
-      this.pendingHead < this.pending.length &&
-      this.freeSlots.length > 0
-    ) {
-      const item = this.pending[this.pendingHead];
-      this.pending[this.pendingHead] = undefined;
-      this.pendingHead += 1;
-      if (!item || this.ownerGen.get(item.owner) !== item.gen) continue;
-      const owned = this.chunkOwners.get(item.owner);
-      if (!owned) continue;
-      owned.pendingCount -= 1;
-      if (this.uploadBrick(item.owner, owned, item.brick)) drained += 1;
-    }
-    if (this.pendingHead >= this.pending.length) {
-      this.pending.length = 0;
-      this.pendingHead = 0;
-    }
-    if (drained > 0) {
-      this.recordWrites(drained);
-      this.markTexDirty(DIRTY_ALL);
-    }
-    return drained;
-  }
-
-  private compactPending(excludedOwner: string): void {
-    let write = 0;
-    for (let read = this.pendingHead; read < this.pending.length; read += 1) {
-      const item = this.pending[read];
-      if (!item || item.owner === excludedOwner) continue;
-      if (this.ownerGen.get(item.owner) !== item.gen) continue;
-      this.pending[write] = item;
-      write += 1;
-    }
-    this.pending.length = write;
-    this.pendingHead = 0;
-  }
-
-  private markEmptyCells(owned: OwnedRayChunk, occupiedSet: ReadonlySet<string>): boolean {
-    let changed = false;
-    for (let bz = owned.minBz; bz <= owned.maxBz; bz += 1) {
-      for (let by = owned.minBy; by <= owned.maxBy; by += 1) {
-        for (let bx = owned.minBx; bx <= owned.maxBx; bx += 1) {
-          const k = voxelGiBrickKey(bx, by, bz);
-          if (occupiedSet.has(k)) continue;
-          this.emptyBricks.add(k);
-          this.writeIndirCell(bx, by, bz, 0, 1);
-          changed = true;
-        }
-      }
-    }
-    return changed;
-  }
-
-  private stageBrick(
-    owner: string,
-    gen: number,
-    owned: OwnedRayChunk,
-    brick: VoxelRayBrick,
-    uploaded: number,
-  ): boolean {
-    this.emptyBricks.delete(voxelGiBrickKey(brick.bx, brick.by, brick.bz));
-    if (
-      this.pendingCount() === 0 &&
-      uploaded < this.remainingBudget() &&
-      this.freeSlots.length > 0 &&
-      this.uploadBrick(owner, owned, brick)
-    ) {
-      return true;
-    }
-    if (this.pendingCount() < this.cfg.maxBricks) {
-      this.pending.push({ owner, gen, brick });
-      owned.pendingCount += 1;
-    } else {
-      this.droppedPendingBricks += 1;
-    }
-    return false;
-  }
-
-  /**
-   * Commits a decoded chunk payload inside the current frame's aggregate write budget.
-   * Empty loaded bricks are marked immediately; deferred occupied bricks stay alpha=0 (unresolved)
-   * until a later frame's `flush()` uploads them when budget and pool slots allow.
-   */
+  /** Takes the decoded bricks of a tile; they get their places at the next `flush`. */
   commitChunk(
     owner: string,
     payload: VoxelRayChunkPayload,
     chunkSpanM: number,
     originX: number,
     originZ: number,
-  ): number {
-    if (this.disposed || !this.cfg.enabled) return 0;
-    this.removeChunk(owner, false);
+  ): void {
+    if (this.disposed || !this.cfg.enabled) return;
     const minBx = Math.floor(originX / VOXEL_RAY_BRICK_SIZE);
-    const maxBx = minBx + Math.max(1, Math.round(chunkSpanM / VOXEL_RAY_BRICK_SIZE)) - 1;
     const minBz = Math.floor(originZ / VOXEL_RAY_BRICK_SIZE);
-    const maxBz = minBz + Math.max(1, Math.round(chunkSpanM / VOXEL_RAY_BRICK_SIZE)) - 1;
-    const gen = (this.genCounter += 1);
-    this.ownerGen.set(owner, gen);
-    const occupiedSet = new Set<string>();
-    for (const b of payload.bricks) occupiedSet.add(voxelGiBrickKey(b.bx, b.by, b.bz));
-
-    let dirtyMask = 0;
-    if (this.recenterForBounds(minBx, maxBx, payload.minBy, payload.maxBy, minBz, maxBz)) {
-      dirtyMask |= DIRTY_INDIR;
-    }
-
-    const owned: OwnedRayChunk = {
-      cx: payload.cx,
-      cz: payload.cz,
-      minBy: payload.minBy,
-      maxBy: payload.maxBy,
-      minBx,
-      maxBx,
-      minBz,
-      maxBz,
-      occupiedKeys: [],
-      pendingCount: 0,
-    };
-    this.chunkOwners.set(owner, owned);
-    if (this.markEmptyCells(owned, occupiedSet)) dirtyMask |= DIRTY_INDIR;
-
-    let uploaded = 0;
-    for (const brick of payload.bricks) {
-      if (this.stageBrick(owner, gen, owned, brick, uploaded)) uploaded += 1;
-    }
-
-    if (uploaded > 0) {
-      this.recordWrites(uploaded);
-      dirtyMask |= DIRTY_INDIR | DIRTY_POOL;
-    }
-    if (dirtyMask !== 0) this.markTexDirty(dirtyMask);
-    if (this.pendingCount() > 0 && this.remainingBudget() > 0 && this.freeSlots.length > 0) {
-      uploaded += this.drainPending(this.remainingBudget());
-    }
-    return uploaded;
+    const span = Math.max(1, Math.round(chunkSpanM / VOXEL_RAY_BRICK_SIZE)) - 1;
+    this.chunks.set(owner, {
+      bricks: payload.bricks,
+      occupied: new Set(payload.bricks.map((b) => voxelGiBrickKey(b.bx, b.by, b.bz))),
+      lo: [minBx, payload.minBy, minBz],
+      hi: [minBx + span, payload.maxBy, minBz + span],
+    });
+    this.stale = true;
   }
 
-  /** Starts a fresh per-frame write window and drains deferred occupied bricks within tier budget. */
-  flush(budget?: number): number {
+  private follow({ x, y, z }: VoxelRayEye): void {
+    const bx = Math.floor(x / VOXEL_RAY_BRICK_SIZE);
+    const by = Math.floor(y / VOXEL_RAY_BRICK_SIZE);
+    const bz = Math.floor(z / VOXEL_RAY_BRICK_SIZE);
+    const at = this.eyeBrick;
+    if (at && bx === at[0] && by === at[1] && bz === at[2]) return;
+    this.eyeBrick = [bx, by, bz];
+    this.stale = true;
+  }
+
+  /**
+   * One frame of the grid, before its draw: follows the eye, chooses anew when the tiles or the
+   * eye's brick changed, and writes chosen bricks within the budget of the tier. Until written a
+   * brick is missing. Returns how many it wrote.
+   */
+  flush(eye?: VoxelRayEye): number {
     if (this.disposed || !this.cfg.enabled) return 0;
-    this.frameWrites = 0;
-    this.lastFrameWrites = 0;
     this.frameTexMask = 0;
     this.lastTexUploadBytes = 0;
-    if (this.pendingHead >= this.pending.length || this.freeSlots.length === 0) return 0;
-    const cap =
-      budget === undefined
-        ? this.cfg.dirtyBricksPerFrame
-        : Math.min(Math.max(0, Math.trunc(budget)), this.cfg.dirtyBricksPerFrame);
-    if (cap <= 0) return 0;
-    return this.drainPending(cap);
-  }
-
-  private removeChunk(owner: string, recenter: boolean): boolean {
-    const owned = this.chunkOwners.get(owner);
-    if (!owned) return false;
-    this.chunkOwners.delete(owner);
-    this.ownerGen.delete(owner);
-    if (owned.pendingCount > 0) this.compactPending(owner);
-    let dirtyMask = 0;
-    for (let bz = owned.minBz; bz <= owned.maxBz; bz += 1) {
-      for (let by = owned.minBy; by <= owned.maxBy; by += 1) {
-        for (let bx = owned.minBx; bx <= owned.maxBx; bx += 1) {
-          if (this.emptyBricks.delete(voxelGiBrickKey(bx, by, bz))) {
-            this.writeIndirCell(bx, by, bz, 0, 0);
-            dirtyMask |= DIRTY_INDIR;
-          }
-        }
-      }
-    }
-    for (const k of owned.occupiedKeys) {
-      const entry = this.entries.get(k);
-      if (!entry || entry.owner !== owner) continue;
-      this.entries.delete(k);
-      this.freeSlots.push(entry.slot);
-      this.writePoolBrick(entry.slot, null);
-      this.writeIndirCell(entry.bx, entry.by, entry.bz, 0, 0);
-      dirtyMask |= DIRTY_ALL;
-    }
-    if (recenter) {
-      if (this.chunkOwners.size === 0) this.hasOrigin = false;
-      else if (this.recenterForBounds()) dirtyMask |= DIRTY_INDIR;
-    }
-    if (dirtyMask !== 0) this.markTexDirty(dirtyMask);
-    return true;
+    if (eye) this.follow(eye);
+    if (this.stale) this.select();
+    const written = this.write(this.cfg.dirtyBricksPerFrame);
+    this.lastFrameWrites = written;
+    this.uploadCount += written;
+    this.peakDirtyBatch = Math.max(this.peakDirtyBatch, written);
+    return written;
   }
 
   unloadChunk(owner: string): boolean {
-    return this.removeChunk(owner, true);
+    if (!this.chunks.delete(owner)) return false;
+    this.stale = true;
+    return true;
   }
 
   /** Marks all resident 3D textures dirty for full replay after WebGL context restoration. */
@@ -578,7 +371,7 @@ export class VoxelRayGridResidency {
   }
 
   syncUniforms(u: Phase2RayUniforms): void {
-    const active = !this.disposed && this.cfg.enabled && this.chunkOwners.size > 0;
+    const active = !this.disposed && this.cfg.enabled && this.chunks.size > 0;
     u.uAshfoxRayIndirection3D.value = this.indirectionTex;
     u.uAshfoxRayGeom3D.value = this.geomTex;
     u.uAshfoxRayEmissive3D.value = this.emissiveTex;
@@ -615,9 +408,10 @@ export class VoxelRayGridResidency {
       areaShadowRays: this.cfg.areaShadowRays,
       maxBricks: this.cfg.maxBricks,
       activeBricks: this.entries.size,
-      emptyBricks: this.emptyBricks.size,
+      emptyBricks: this.emptyCount,
       pendingBricks,
-      droppedPendingBricks: this.droppedPendingBricks,
+      outsideBricks: this.outsideBricks,
+      unplacedBricks: this.unplacedBricks,
       pendingBytes: pendingBricks * RAY_BRICK_PAYLOAD_BYTES,
       residentBytes: this.cfg.residentBytes,
       dirtyBricksPerFrame: this.cfg.dirtyBricksPerFrame,
@@ -634,11 +428,9 @@ export class VoxelRayGridResidency {
     if (this.disposed) return;
     this.disposed = true;
     this.entries.clear();
-    this.emptyBricks.clear();
-    this.chunkOwners.clear();
-    this.ownerGen.clear();
-    this.pending.length = 0;
-    this.pendingHead = 0;
+    this.chunks.clear();
+    this.waiting = [];
+    this.waitingHead = 0;
     this.freeSlots.length = 0;
     this.indirectionTex.dispose();
     this.geomTex.dispose();

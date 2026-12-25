@@ -19,14 +19,11 @@ import type {
   Phase2VoxelGiChunkDecoder,
   Phase2VoxelGiProducer,
   VoxelGiVolumeDiagnostics,
+  VoxelRayEye,
+  VoxelRayGridDiagnostics,
 } from '../temporalCamera/frame/contracts';
 import { VoxelGiConeTracePass } from './coneTrace';
-import {
-  VoxelRayGridResidency,
-  decodeVoxelRayChunk,
-  selectVoxelRayTierConfig,
-  type VoxelRayGridDiagnostics,
-} from './rayGrid';
+import { VoxelRayGridResidency, decodeVoxelRayChunk, selectVoxelRayTierConfig } from './rayGrid';
 import { selectVoxelGiFormat, voxelGiFormatSupport } from './radianceVolume';
 import { VoxelGiVolumeResidency, decodeVoxelGiChunk } from './volumeUpload';
 
@@ -60,7 +57,8 @@ const EMPTY_RAY_DIAGNOSTICS = (tier: VoxelRayGridDiagnostics['tier']): VoxelRayG
   activeBricks: 0,
   emptyBricks: 0,
   pendingBricks: 0,
-  droppedPendingBricks: 0,
+  outsideBricks: 0,
+  unplacedBricks: 0,
   pendingBytes: 0,
   residentBytes: 0,
   dirtyBricksPerFrame: 0,
@@ -96,17 +94,10 @@ const createRayAccessors = (
   let rayGrid: VoxelRayGridResidency | null = makeRayGrid(raySel);
   return {
     decodeRayChunk: decodeVoxelRayChunk,
-    commitRayChunk: (
-      owner: string,
-      payload: Parameters<VoxelRayGridResidency['commitChunk']>[1],
-      chunkSpanM: number,
-      originX: number,
-      originZ: number,
-    ) =>
-      isDisposed() || !rayGrid
-        ? 0
-        : rayGrid.commitChunk(owner, payload, chunkSpanM, originX, originZ),
-    flushRayBricks: (budget?: number) => (isDisposed() || !rayGrid ? 0 : rayGrid.flush(budget)),
+    commitRayChunk: (...chunk: Parameters<VoxelRayGridResidency['commitChunk']>) => {
+      if (!isDisposed()) rayGrid?.commitChunk(...chunk);
+    },
+    flushRayBricks: (eye?: VoxelRayEye) => (isDisposed() || !rayGrid ? 0 : rayGrid.flush(eye)),
     unloadRayChunk: (owner: string) =>
       isDisposed() || !rayGrid ? false : rayGrid.unloadChunk(owner),
     markRayRestored: () => {
