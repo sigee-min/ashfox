@@ -185,7 +185,8 @@ vec4 ashfoxTestWaveSurface() {
     }>(
       `
       import * as THREE from 'three';
-      import { createAshfoxRuntime, createAshfoxWaterMaterial, mountAshfoxWorldWater, waterMaterialForGeometry } from './packages/library/sdk/three/adapters/v185';
+      import { mountWater } from './packages/engine-core/tests/support/watermount';
+      import { createAshfoxRuntime, createAshfoxWaterMaterial, waterMaterialForGeometry } from './packages/library/sdk/three/adapters/v185';
       ${REGIONAL_PAGE}
       export async function run(fixture: any) {
         const { fetchFn, transcoder } = await regionalPage(fixture);
@@ -280,7 +281,7 @@ vec4 ashfoxTestWaveSurface() {
         sCam.position.set(0, 3, 4); sCam.lookAt(0, 0, 0); sRig.add(sCam); sScene.add(sRig);
         const m2 = new THREE.Mesh(geo.clone(), new THREE.MeshStandardMaterial({ name: 'world_water', envMap: envTex }));
         root.add(m2); sScene.add(root);
-        const mounted = mountAshfoxWorldWater(root);
+        const mounted = mountWater(root);
         mounted.update(0, { envMap: envTex, cloudCoverage: 0.1, rainIntensity: 0, daylight: 1 });
         const vClear1 = m2.material.uniforms.uEnvMapValidity.value;
         mounted.update(0, { cloudCoverage: 0.95, rainIntensity: 0.7, daylight: 1 });
@@ -296,7 +297,7 @@ vec4 ashfoxTestWaveSurface() {
         const mkAer = (b: number[], d: number) => ({ uAerialHorizonBase: { value: new THREE.Vector3(...b) }, uAerialHorizonRayleigh: { value: new THREE.Vector3(6.6, 5.4, 3.7) }, uAerialHorizonMie: { value: new THREE.Vector3(2, 1, 1) }, uAerialUpperRayleigh: { value: new THREE.Vector3(4.2, 4.7, 4.2) }, uAerialSunDir: { value: new THREE.Vector3(0.3, 0.35, -0.8).normalize() }, uAerialFogDensity: { value: d }, uAerialHeightFalloff: { value: 0.04 }, uAerialRefY: { value: 2 }, uAerialMistAltitude: { value: 5 }, uAerialMistDensity: { value: 0.02 }, uCameraSubterraneanFactor: { value: 0.3 }, uAshfoxUnderwater: { value: 0.2 }, uAshfoxUnderwaterDensity: { value: 0.1 }, uAshfoxUnderwaterTint: { value: new THREE.Vector3(0.8, 0.1, 0.1) } });
         const snapAer = (u: any) => Object.fromEntries(Object.keys(prodA).map((k) => [k, u[k].value.isVector3 ? u[k].value.toArray() : u[k].value]));
         const rCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100); rCam.position.set(0, 0.85, 3.5); rCam.lookAt(0, 0, -1.5);
-        const mkWater = (g = geo.clone()) => { const r = new THREE.Group(), s = new THREE.Scene(), m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ name: 'world_water' })); r.add(m); s.add(r); return { r, s, m, ctl: mountAshfoxWorldWater(r) }; };
+        const mkWater = (g = geo.clone()) => { const r = new THREE.Group(), s = new THREE.Scene(), m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ name: 'world_water' })); r.add(m); s.add(r); return { r, s, m, ctl: mountWater(r) }; };
         const baseEnv = { sunDir: new THREE.Vector3(0, 0.168, -0.986).normalize(), sunColor: new THREE.Color(3.2, 2.8, 2.2), skyColor: new THREE.Color(0.047, 0.177, 0.543), horizonColor: new THREE.Color(0.624, 0.776, 0.93), cloudCoverage: 0, rainIntensity: 0, wetness: 0.4, daylight: 1, envMap: null };
         const prodA = mkAer([0.299, 0.288, 0.287], 0.0035), prodB = mkAer([0.6, 0.15, 0.1], 0.01), envTex2 = envTex.clone();
         envTex2.needsUpdate = true;
@@ -312,8 +313,8 @@ vec4 ashfoxTestWaveSurface() {
         relW.ctl.update(0, { envMap: null });
         const nullPx = readCenter(relW.s, rCam), nullAer = snapAer(relW.m.material.uniforms), wetKept = relW.m.material.uniforms.uWetness.value, skyKept = relW.m.material.uniforms.uSkyColor.value.toArray();
         const prodAAfter = prodA.uAerialHorizonBase.value.toArray();
-        const relM2 = new THREE.Mesh(geo.clone(), new THREE.MeshStandardMaterial({ name: 'world_water' })); relM2.position.x = 20; relM2.userData.ashfoxWaterConfig = { bodyIndex: 1 }; relW.r.add(relM2); relW.ctl.prepareCamera(relW.s, rCam);
-        const streamAer = snapAer(relM2.material.uniforms), indepVec = relM2.material.uniforms.uAerialHorizonBase.value !== relW.m.material.uniforms.uAerialHorizonBase.value;
+        const relM2 = new THREE.Mesh(geo.clone(), new THREE.MeshStandardMaterial({ name: 'world_water' })); relM2.position.x = 20; relW.r.add(relM2); relW.ctl.prepareCamera(relW.s, rCam);
+        const streamAer = snapAer(relM2.material.uniforms);
         prodA.uAerialHorizonBase.value.set(5, 5, 5); prodA.uAerialFogDensity.value = 0.5;
         const afterOldMut = snapAer(relW.m.material.uniforms), afterOldMut2 = snapAer(relM2.material.uniforms), afterOldMutPx = readCenter(relW.s, rCam);
         relW.ctl.update(0, { aerial: prodB }); prodB.uAerialHorizonBase.value.set(0.7, 0.2, 0.1);
@@ -322,7 +323,7 @@ vec4 ashfoxTestWaveSurface() {
         relW.ctl.update(0, { aerial: swapSame }); const idSwapValid = relW.m.material.uniforms.uEnvMapValidity.value;
         relW.ctl.update(0, { rainIntensity: 0, wetness: 0.4 }); const idSwapWetValid = relW.m.material.uniforms.uEnvMapValidity.value;
         relW.ctl.update(0, { envMap: envTex2 }); const idSwapNewMapValid = relW.m.material.uniforms.uEnvMapValidity.value;
-        const aer = { ctrlPx, nullPx, afterOldMutPx, ctrlAer, nullAer, streamAer, afterOldMut, afterOldMut2, prodABefore, prodAAfter, liveA, liveAScalar, wetKept, skyKept, indepVec, envValidAfterNull, hasEnvAfterNull, tempValidAfterNull, liveB1: relW.m.material.uniforms.uAerialHorizonBase.value.x, liveB2: relM2.material.uniforms.uAerialHorizonBase.value.x, idSwap: [idSwapValid, idSwapWetValid, idSwapNewMapValid] };
+        const aer = { ctrlPx, nullPx, afterOldMutPx, ctrlAer, nullAer, streamAer, afterOldMut, afterOldMut2, prodABefore, prodAAfter, liveA, liveAScalar, wetKept, skyKept, envValidAfterNull, hasEnvAfterNull, tempValidAfterNull, liveB1: relW.m.material.uniforms.uAerialHorizonBase.value.x, liveB2: relM2.material.uniforms.uAerialHorizonBase.value.x, idSwap: [idSwapValid, idSwapWetValid, idSwapNewMapValid] };
         // Cloud optical density & contrast: forced reflection miss, shallow bed, partial updates, stale env, streamed replay.
         const readMean = (s: THREE.Scene, c: THREE.Camera) => {
           renderer.setRenderTarget(rt); renderer.render(s, c);
@@ -332,7 +333,7 @@ vec4 ashfoxTestWaveSurface() {
         };
         const bedGeo = geo.clone(); bedGeo.setAttribute('_water_depth', new THREE.BufferAttribute(new Float32Array(bedGeo.attributes.position.count).fill(0.5), 1));
         const cwR = new THREE.Group(), cwS = new THREE.Scene(), cwM = new THREE.Mesh(bedGeo, new THREE.MeshStandardMaterial({ name: 'world_water' }));
-        cwR.add(cwM); cwS.add(cwR); const cw = mountAshfoxWorldWater(cwR);
+        cwR.add(cwM); cwS.add(cwR); const cw = mountWater(cwR);
         const skyCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100); skyCam.position.set(0, 0.65, 3.5); skyCam.lookAt(0, 0, -1.5);
         const bedCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100); bedCam.position.set(0, 4.5, 0.4); bedCam.lookAt(0, 0, 0);
         const clearAer = mkAer([0, 0, 0], 0); clearAer.uAerialMistDensity.value = 0;
@@ -348,8 +349,8 @@ vec4 ashfoxTestWaveSurface() {
         step({ cloudCoverage: 0.9, cloudDensity: 0, cloudContrast: 1, aerial: ashAer });
         const v: number[] = [];
         for (const e of [{ aerial: clearAer, cloudCoverage: 0.9, cloudDensity: 0, envMap: envTex }, { cloudDensity: 1 }, { cloudCoverage: 0.6, cloudDensity: 1, cloudContrast: 0, envMap: envTex2 }, { cloudContrast: 4 }]) { cw.update(0, e); v.push(cwM.material.uniforms.uEnvMapValidity.value); }
-        const addBody = (idx: number) => { const m = new THREE.Mesh(bedGeo, new THREE.MeshStandardMaterial({ name: 'world_water' })); m.userData.ashfoxWaterConfig = { bodyIndex: idx }; cwR.add(m); cw.prepareCamera(cwS, bedCam); return [m.material.uniforms.uCloudCoverage.value, m.material.uniforms.uCloudDensity.value, m.material.uniforms.uCloudContrast.value]; };
-        const s2 = addBody(1); cw.update(0, { cloudDensity: 0, cloudContrast: 0 }); const s3 = addBody(2);
+        const addBody = () => { const m = new THREE.Mesh(bedGeo, new THREE.MeshStandardMaterial({ name: 'world_water' })); cwR.add(m); cw.prepareCamera(cwS, bedCam); return [m.material.uniforms.uCloudCoverage.value, m.material.uniforms.uCloudDensity.value, m.material.uniforms.uCloudContrast.value]; };
+        const s2 = addBody(); cw.update(0, { cloudDensity: 0, cloudContrast: 0 }); const s3 = addBody();
         const cloudOpt = { p, u: cu, v, s: [s2, s3] };
         const cfTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); cfTex.needsUpdate = true;
         const cfTex2 = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1); cfTex2.needsUpdate = true;
@@ -364,7 +365,7 @@ vec4 ashfoxTestWaveSurface() {
         const cfLivePx = readMean(cfW.s, rCam), cfBefore = cfCalls;
         const snapCf = (m: THREE.Mesh) => { const u = (m.material as THREE.ShaderMaterial).uniforms; return [u.uCloudFieldTex.value === cfTex ? 'A' : u.uCloudFieldTex.value === cfTex2 ? 'B' : u.uCloudFieldTex.value, u.uCloudFieldReady.value, u.uCloudFieldWindow.value.z]; };
         cfW.ctl.update(0, { cloudFieldTex: null, readCloudEnv: null }); cfW.ctl.update(0, { rainIntensity: 0.2, wetness: 0.4 });
-        const cfLate = new THREE.Mesh(bedGeo, new THREE.MeshStandardMaterial({ name: 'world_water' })); cfLate.position.x = 20; cfLate.userData.ashfoxWaterConfig = { bodyIndex: 1 }; cfW.r.add(cfLate); cfW.ctl.prepareCamera(cfW.s, bedCam);
+        const cfLate = new THREE.Mesh(bedGeo, new THREE.MeshStandardMaterial({ name: 'world_water' })); cfLate.position.x = 20; cfW.r.add(cfLate); cfW.ctl.prepareCamera(cfW.s, bedCam);
         const cfDetState = [snapCf(cfW.m), snapCf(cfLate)], cfDetPx = readMean(cfW.s, rCam);
         cfW.ctl.update(0, { cloudFieldReady: 1 }); const cfResurrect = snapCf(cfW.m);
         cfW.ctl.update(0, { cloudFieldTex: cfTex, cloudFieldWindow: cfWin, cloudFieldReady: 1 }); cfW.ctl.update(0, { wetness: 0.6 }); const cfRestored = snapCf(cfW.m);
@@ -511,10 +512,17 @@ vec4 ashfoxTestWaveSurface() {
       'omitted sky color preserved',
     );
     assert.deepEqual(a.nullAer, a.ctrlAer, 'null restores fresh aerial uniforms');
-    assert.deepEqual(a.streamAer, a.ctrlAer, 'newly streamed body matches fresh aerial uniforms');
-    assert.equal(a.indepVec, true, 'bodies own independent aerial vectors');
-    assert.deepEqual(a.afterOldMut, a.ctrlAer, 'old producer mutation isolated from body 0');
-    assert.deepEqual(a.afterOldMut2, a.ctrlAer, 'old producer mutation isolated from body 1');
+    assert.deepEqual(a.streamAer, a.ctrlAer, 'newly streamed water matches fresh aerial uniforms');
+    assert.deepEqual(
+      a.afterOldMut,
+      a.ctrlAer,
+      'old producer mutation isolated from the standing water',
+    );
+    assert.deepEqual(
+      a.afterOldMut2,
+      a.ctrlAer,
+      'old producer mutation isolated from the streamed water',
+    );
     assert.deepEqual(a.nullPx, a.ctrlPx, 'miss and HDR glint match fresh disabled control');
     assert.deepEqual(
       a.afterOldMutPx,

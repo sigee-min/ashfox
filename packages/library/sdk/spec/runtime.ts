@@ -55,11 +55,6 @@ export const DEFAULT_LOD_DISTANCES: readonly [number, number, number] = Object.f
 
 export const ANIM_CULL_DISTANCE = 80;
 
-/** Seed mix XORed into the caller's encounter seed; also the state used when the mix yields 0. */
-export const ENCOUNTER_SEED_MIX = 0x9e3779b9;
-/** xorshift32 shift triple `(a, b, c)`: `s ^= s << a; s ^= s >>> b; s ^= s << c`. */
-export const ENCOUNTER_XORSHIFT: readonly [number, number, number] = Object.freeze([13, 17, 5]);
-
 /**
  * One two-bone offhand IK chain: while a two-handed weapon is equipped on `weaponSocket` and
  * `freeSocket` is empty, the free arm (`upperBone` -> `lowerBone`, effector `freeSocket` or

@@ -1,5 +1,5 @@
 /**
- * Typed self-contained Web Worker entry for Basis Universal KTX2 2D-array transcoding.
+ * Typed self-contained Web Worker entry for Basis Universal KTX2 transcoding, arrays included.
  *
  * Serialized into a Blob URL via `Function.prototype.toString()` so the worker stays
  * fully type-checked and linted as TypeScript while working identically inside native
@@ -18,9 +18,6 @@ interface TranscodeWorkerRequest {
   readonly wasmBytes: ArrayBuffer;
   readonly ktxBytes: ArrayBuffer;
   readonly basisFormat: number;
-  readonly expectedLayers?: number;
-  readonly expectedTilePx?: number;
-  readonly expectedMips?: number;
 }
 
 interface TranscodeWorkerResponse {
@@ -73,21 +70,12 @@ function transcodeKtx2File(
   const kf = new mod.KTX2File(new Uint8Array(data.ktxBytes));
   try {
     if (!kf.isValid() || !kf.startTranscoding()) {
-      throw new Error('Invalid KTX2 array payload');
+      throw new Error('Invalid KTX2 payload');
     }
     const layers = kf.getLayers() || 1;
     const width = kf.getWidth();
     const height = kf.getHeight();
     const mips = kf.getLevels();
-    if (
-      data.expectedLayers !== undefined &&
-      (layers !== data.expectedLayers ||
-        width !== data.expectedTilePx ||
-        height !== data.expectedTilePx ||
-        mips !== data.expectedMips)
-    ) {
-      throw new Error(`KTX2 payload mismatch: ${width}x${height}x${layers} mips=${mips}`);
-    }
     const levels: TranscodeWorkerLevel[] = [];
     const transfers: Transferable[] = [];
     for (let lv = 0; lv < mips; lv += 1) {
@@ -172,7 +160,7 @@ function transcodeKtx2WorkerEntry(scope: WorkerScopeLike): void {
 }
 
 /** Creates a revocable Blob URL running the typed KTX2 transcoder worker. */
-export const createTerrainTranscodeWorkerUrl = (): string =>
+export const createKtx2TranscodeWorkerUrl = (): string =>
   URL.createObjectURL(
     new Blob([`${transcodeKtx2File.toString()}\n(${transcodeKtx2WorkerEntry.toString()})(self)`], {
       type: 'application/javascript',

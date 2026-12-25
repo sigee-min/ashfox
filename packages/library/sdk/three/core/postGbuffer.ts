@@ -7,7 +7,6 @@ import { isFoliage } from './worldFlora';
 import { getArraySurface, type ArraySurface } from './arraySurface';
 import type { AshfoxEntityWetExposureRef } from './worldWetExposure';
 import { isWorldWaterMesh } from './worldWaterMount';
-import { makeRemapGlslHelper, type ExternalTerrainArraysBinding } from './worldWaterPom';
 
 export interface PostUniformValue {
   value:
@@ -132,15 +131,6 @@ const findAtlasEntry = (
     ? findAtlasEntryByKey(obj, mapKey, `${prefix}|${meta.cols}|${meta.layerCount}|${meta.tilePx}|0`)
     : null;
 
-const findExternalTerrainArrays = (obj: THREE.Object3D): ExternalTerrainArraysBinding | null => {
-  for (let cur: THREE.Object3D | null = obj; cur; cur = cur.parent) {
-    const ext = (cur.userData as { __ashfoxExtTerrainArr?: ExternalTerrainArraysBinding })
-      .__ashfoxExtTerrainArr;
-    if (ext) return ext;
-  }
-  return null;
-};
-
 const isArrayTex = (tex: THREE.Texture | null | undefined): tex is THREE.DataArrayTexture =>
   Boolean(tex && (tex as THREE.DataArrayTexture).isDataArrayTexture);
 
@@ -154,32 +144,7 @@ interface ResolvedTerrainSources {
   readonly arrOrmh: boolean;
   readonly arrNorm: boolean;
   readonly arrEmissive: boolean;
-  readonly remapOrmh: boolean;
-  readonly remapNorm: boolean;
-  readonly remapEmissive: boolean;
-  readonly remapTable: Float32Array | null;
 }
-
-const resolveTerrainRemap = (
-  ext: ExternalTerrainArraysBinding | null,
-  ormhTex: THREE.Texture | null,
-  basinNorm: THREE.Texture | null,
-  emissiveTex: THREE.Texture | null,
-  arrOrmh: boolean,
-  arrNorm: boolean,
-  arrEmissive: boolean,
-) => {
-  const table = ext?.remapTable ?? null;
-  const remapOrmh = Boolean(table && arrOrmh && ormhTex === ext!.mr);
-  const remapNorm = Boolean(table && arrNorm && basinNorm === ext!.normal);
-  const remapEmissive = Boolean(table && arrEmissive && emissiveTex === ext!.base);
-  return {
-    remapOrmh,
-    remapNorm,
-    remapEmissive,
-    remapTable: remapOrmh || remapNorm || remapEmissive ? table : null,
-  };
-};
 
 const resolveTerrainSources = (
   obj: THREE.Mesh,
@@ -199,31 +164,21 @@ const resolveTerrainSources = (
       arrOrmh: true,
       arrNorm: true,
       arrEmissive: false,
-      remapOrmh: false,
-      remapNorm: false,
-      remapEmissive: false,
-      remapTable: null,
     };
   }
   const meta = ud.ashfoxTerrainArray;
   const hasPackedAtlas = Boolean(meta);
   const gridAtlas = !isWater && isGridAtlas(meta) ? meta : null;
-  const ext =
-    !isWater && (hasPackedAtlas || ud.__ashfoxEmissiveArrGrid)
-      ? findExternalTerrainArrays(obj)
-      : null;
   const ormhTex = isWater
     ? null
     : hasPackedAtlas
       ? (findAtlasEntry(obj, '__ashfoxArrCache', 'terrain_ormh', gridAtlas) ??
-        ext?.mr ??
         std?.roughnessMap ??
         findAtlasEntry(obj, '__ashfoxArrOwners', 'terrain_ormh', gridAtlas))
       : (std?.roughnessMap ?? null);
   const basinNorm =
     !isWater && hasPackedAtlas
       ? (findAtlasEntry(obj, '__ashfoxArrCache', 'terrain_normal', gridAtlas) ??
-        ext?.normal ??
         std?.normalMap ??
         ud.__ashfoxNormalTex ??
         findAtlasEntry(obj, '__ashfoxArrOwners', 'terrain_normal', gridAtlas))
@@ -231,8 +186,7 @@ const resolveTerrainSources = (
   const emissiveTex = isWater
     ? null
     : (std?.emissiveMap ??
-      findAtlasEntryByKey(obj, '__ashfoxArrCache', ud.__ashfoxEmissiveArrSlot) ??
-      (ud.__ashfoxEmissiveArrGrid ? (ext?.base ?? null) : null));
+      findAtlasEntryByKey(obj, '__ashfoxArrCache', ud.__ashfoxEmissiveArrSlot));
   const arrOrmh = isArrayTex(ormhTex);
   const arrNorm = isArrayTex(basinNorm);
   const arrEmissive = isArrayTex(emissiveTex);
@@ -246,7 +200,6 @@ const resolveTerrainSources = (
     arrOrmh,
     arrNorm,
     arrEmissive,
-    ...resolveTerrainRemap(ext, ormhTex, basinNorm, emissiveTex, arrOrmh, arrNorm, arrEmissive),
   };
 };
 
@@ -381,9 +334,6 @@ const buildProxyDefines = (
   if (sources.arrOrmh) defines.ASHFOX_GBUF_ARR_ORMH = 1;
   if (sources.arrNorm) defines.ASHFOX_GBUF_ARR_NORM = 1;
   if (sources.arrEmissive) defines.ASHFOX_GBUF_ARR_EMISSIVE = 1;
-  if (sources.remapOrmh) defines.ASHFOX_GBUF_REMAP_ORMH = 1;
-  if (sources.remapNorm) defines.ASHFOX_GBUF_REMAP_NORM = 1;
-  if (sources.remapEmissive) defines.ASHFOX_GBUF_REMAP_EMISSIVE = 1;
   return defines;
 };
 
@@ -627,24 +577,16 @@ export class PostGbufferPass {
       this.trackSourceDispose(source);
     }
     const arrBits =
-      (sources.arrOrmh ? 1 : 0) |
-      (sources.arrNorm ? 2 : 0) |
-      (sources.arrEmissive ? 4 : 0) |
-      (sources.remapOrmh ? 8 : 0) |
-      (sources.remapNorm ? 16 : 0) |
-      (sources.remapEmissive ? 32 : 0);
+      (sources.arrOrmh ? 1 : 0) | (sources.arrNorm ? 2 : 0) | (sources.arrEmissive ? 4 : 0);
     const key = isWater ? 'w' : `${lampColor ? 1 : 0}|${wetMode}|${layerMode}|${arrBits}`;
     variants.byKey ??= new Map();
     const existing = variants.byKey.get(key);
     if (existing) return existing;
     const defines = buildProxyDefines(isWater, wetMode, layerMode, sources);
-    const hasRemap = Boolean(sources.remapTable);
     const mat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       vertexShader: this.vertShader,
-      fragmentShader: hasRemap
-        ? `${makeRemapGlslHelper('uLayerRemap', 'ashfoxMapGbufLayer')}\n${this.fragShader}`
-        : this.fragShader,
+      fragmentShader: this.fragShader,
       defines,
       side: source.side,
       vertexColors: lampColor,
@@ -653,7 +595,6 @@ export class PostGbufferPass {
       blending: THREE.NoBlending,
       toneMapped: false,
       uniforms: {
-        ...(hasRemap ? { uLayerRemap: { value: sources.remapTable! } } : {}),
         ...(sources.surface
           ? {
               uSurfaceBase: { value: sources.surface.base },
@@ -806,9 +747,6 @@ export class PostGbufferPass {
         sources.emissiveGrid[0],
         sources.emissiveGrid[1],
       );
-    }
-    if (sources.remapTable && u.uLayerRemap) {
-      u.uLayerRemap.value = sources.remapTable;
     }
     setTexUniform(u, 'uHasEmissiveMap', 'uEmissiveMap', sources.emissiveTex, this.fallbackTex);
     syncProxyEmissive(u, ud, std, lampColor);

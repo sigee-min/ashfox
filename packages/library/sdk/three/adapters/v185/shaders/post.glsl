@@ -809,11 +809,7 @@ void main() {
       surfAffinity = lp.b;
       if (uHasBasinNormal > 0.5) {
         #ifdef ASHFOX_GBUF_ARR_NORM
-          #ifdef ASHFOX_GBUF_REMAP_NORM
-            float arrLayer = ashfoxMapGbufLayer(vAtlasLayer);
-          #else
             float arrLayer = clamp(floor(vAtlasLayer + 0.5), 0.0, float(textureSize(uNormalMap, 0).z - 1));
-          #endif
           float rawBasin = textureGrad(uNormalMap, vec3(tileUv, arrLayer), tileDx, tileDy).a;
         #else
           float rawBasin = uTerrainAtlas.x > 0.5
@@ -830,11 +826,7 @@ void main() {
   float surfHeight = 0.5;
   if (uHasRoughnessMap > 0.5) {
     #ifdef ASHFOX_GBUF_ARR_ORMH
-      #ifdef ASHFOX_GBUF_REMAP_ORMH
-        float arrOrmhLayer = ashfoxMapGbufLayer(vAtlasLayer);
-      #else
         float arrOrmhLayer = clamp(floor(vAtlasLayer + 0.5), 0.0, float(textureSize(uRoughnessMap, 0).z - 1));
-      #endif
       vec4 orm = textureGrad(uRoughnessMap, vec3(tileUv, arrOrmhLayer), tileDx, tileDy);
     #else
       vec4 orm = uTerrainAtlas.x > 0.5
@@ -952,9 +944,6 @@ void main() {
       vec2 emScaled = fract(vUv) * emGrid;
       vec2 emCell = clamp(floor(emScaled), vec2(0.0), emGrid - 1.0);
       float emLayer = dot(emCell, vec2(1.0, emGrid.x));
-      #ifdef ASHFOX_GBUF_REMAP_EMISSIVE
-        emLayer = ashfoxMapGbufLayer(emLayer);
-      #endif
       vec2 emLocal = emScaled - emCell;
       vec2 emGrad = vUv * emGrid;
       em *= textureGrad(uEmissiveMap, vec3(emLocal, emLayer), dFdx(emGrad), dFdy(emGrad)).rgb;

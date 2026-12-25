@@ -93,8 +93,7 @@ function rasterizeMeshTriangles(
 ): Skirt {
   const pos = mesh.geometry?.getAttribute('position');
   if (!pos) return DRY;
-  // A material that names a body holds it for the whole mesh; otherwise each vertex names its own.
-  const named = (mesh.userData as { ashfoxWaterConfig?: { bodyIndex?: number } }).ashfoxWaterConfig;
+  // Each vertex names its water body.
   const uv1 = mesh.geometry.getAttribute('uv1');
   const mw = mesh.matrixWorld;
   const idx = mesh.geometry.index;
@@ -104,7 +103,7 @@ function rasterizeMeshTriangles(
   let skirt = DRY;
   for (let t = 0; t < triCount; t += 1) {
     const o = t * 3;
-    const body = named?.bodyIndex ?? Math.round((uv1?.getY(idx ? idx.getX(o) : o) ?? 0) * 255);
+    const body = Math.round((uv1?.getY(idx ? idx.getX(o) : o) ?? 0) * 255);
     V0.fromBufferAttribute(pos, idx ? idx.getX(o) : o).applyMatrix4(mw);
     V1.fromBufferAttribute(pos, idx ? idx.getX(o + 1) : o + 1).applyMatrix4(mw);
     V2.fromBufferAttribute(pos, idx ? idx.getX(o + 2) : o + 2).applyMatrix4(mw);

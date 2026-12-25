@@ -148,7 +148,7 @@ const WORKSTREAM_RULES = [
       /^packages\/engine-core\/src\/export\/targets\/gltf\/structure\/(structureAtlas|structureMat)\.ts$/,
       /^packages\/engine-core\/src\/export\/targets\/gltf\/world\/pcg\/(?!sidecars\.ts$)/,
       /^packages\/asset-build\/src\/(packs|bundle\/delivery)\//,
-      /^packages\/library\/sdk\/three\/adapters\/v185\/(previewAtlas|materialHookAdapter|terrainArrays)\.ts$/,
+      /^packages\/library\/sdk\/three\/adapters\/v185\/(previewAtlas|materialHookAdapter)\.ts$/,
       /^packages\/library\/sdk\/three\/core\/(assets|worldWaterPom|runtime|types|glbPrepare)\.ts$/,
       /^packages\/render-core\/src\/(glbLoad|diorama)\.ts$/,
       /^packages\/library\/sdk\/bevy\/foundation\//,

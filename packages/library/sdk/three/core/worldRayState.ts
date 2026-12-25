@@ -5,9 +5,10 @@
  */
 import * as THREE from 'three';
 
+import type { WorldAtmosphereWire } from '../../spec/lookWire';
 import type { Phase2AreaLightInput, Phase2ProducerBundle } from './temporalCamera/frame/contracts';
 import type { createWorldLighting } from './worldLights';
-import type { AshfoxWorldAtmosphere, AshfoxWorldManifest } from './worldTypes';
+import type { AshfoxWorldAtmosphere } from './worldTypes';
 import { applyWaterRayUniforms } from './worldWater';
 
 const srgbByteToLinear = (c: number): number => {
@@ -17,7 +18,7 @@ const srgbByteToLinear = (c: number): number => {
 
 export const syncWorldRayState = (
   producers: Phase2ProducerBundle | undefined,
-  { atmosphere: atmoMeta }: Pick<AshfoxWorldManifest, 'atmosphere'>,
+  { atmosphere: atmoMeta }: { readonly atmosphere?: WorldAtmosphereWire },
   lighting: ReturnType<typeof createWorldLighting>,
   waterMeshes: ReadonlySet<THREE.Mesh>,
   scratch: Phase2AreaLightInput[],

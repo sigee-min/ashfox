@@ -16,7 +16,7 @@ import {
 } from '../../spec/regionalIndex';
 import type { ThreeKtx2Reader, ThreeKtx2Transcoder } from './adapter';
 import type { RegionalSource } from './regionalSource';
-import type { AshfoxWorldLoadOptions } from './worldTypes';
+import type { AshfoxRegionalWorldLoadOptions } from './regionalTypes';
 import { packTerrainSurfaceLayerUniforms } from './worldSurface';
 import { registerArrayMaterials, type ArrayMaterialBinding } from './worldWaterPom';
 import { packTerrainLayerEmission } from './worldWaterMath';
@@ -80,7 +80,7 @@ const arrayBinding = (
 export const createRegionalTextures = (
   source: RegionalSource,
   renderer: THREE.WebGLRenderer,
-  transcoder: AshfoxWorldLoadOptions['transcoder'],
+  transcoder: AshfoxRegionalWorldLoadOptions['transcoder'],
   signal: AbortSignal,
 ) => {
   if (!createReader) throw new Error('Regional world: no KTX2 reader is bound');

@@ -3,61 +3,13 @@ import type {
   WorldAmbientPresetMap,
   WorldWeatherEffect,
 } from '../../spec/ambient';
-import type { ResolvedCamera } from '../../spec/camera';
 import type { WorldLightFixture, WorldLightEnclosure } from '../../spec/lightFixtures';
 import type { WorldStagePolicy } from '../../spec/timeStages';
 import type * as THREE from 'three';
 import type { AshfoxWorldLifeLoop, LifeVector } from './worldLifeWalk';
 import type { AshfoxWaterElevationGrid } from './worldWaterMath';
-import type { WorldHeightField, WorldManifestWire } from '../../spec/worldManifest';
 import type { LookQualityTier } from '../../spec/look';
 import type { AshfoxWetnessState, WorldPrecipKind } from '../../spec/wetness';
-import type { WorldDeliveryManifest } from '../../spec/worldDelivery';
-import type { Phase2ProducerBundle } from './temporalCamera/frame/contracts';
-
-export interface WorldDeliveryStats {
-  readonly fetchCalls: number;
-  readonly activeHolders: number;
-  readonly activeWaiters: number;
-  readonly activeLeases: number;
-  readonly activeBlobs: number;
-  readonly stagingBytes: number;
-  readonly peakStagingBytes: number;
-  readonly peakRetainedBytes: number;
-  readonly revokedUrls: number;
-}
-
-export interface WorldDeliveryLease {
-  readonly url: string;
-  readonly release: () => void;
-}
-
-export interface WorldDeliveryHandle {
-  readonly deliveryUrl: string;
-  readonly baseDirUrl: string;
-  readonly inventory: WorldDeliveryManifest;
-  readonly acquireBlobUrl: (
-    relPath: string,
-    opts?: { readonly signal?: AbortSignal },
-  ) => Promise<WorldDeliveryLease>;
-  readonly readEntryBytes: (
-    relPath: string,
-    opts?: { readonly signal?: AbortSignal },
-  ) => Promise<Uint8Array>;
-  readonly resolveBlobUrl: (url: string) => string;
-  readonly canLoadGlb: boolean;
-  readonly prepareBuffer: (
-    buffer: ArrayBufferLike | Uint8Array,
-    resourcePath: string,
-    signal?: AbortSignal,
-    isTextureLive?: (uri: string, samplerKey: string) => boolean,
-    skipTextureUrls?: readonly string[],
-  ) => Promise<() => void>;
-  readonly loadGlb: (url: string, opts?: Record<string, unknown>) => unknown;
-  readonly fetchFn: typeof fetch;
-  readonly stats: () => WorldDeliveryStats;
-  readonly dispose: () => void;
-}
 
 export type AshfoxCameraTarget = THREE.Object3D | THREE.Vector3 | readonly [number, number, number];
 
@@ -138,7 +90,6 @@ export interface AshfoxWetnessUniforms {
 }
 
 export interface AshfoxExportedWaterConfig {
-  readonly bodyIndex?: number;
   readonly flowSpeed?: number;
   readonly godRayStrength?: number;
   readonly underwaterClarity?: number;
@@ -317,28 +268,6 @@ export interface AshfoxWorldStateMeta extends Partial<WorldStagePolicy> {
   readonly maxPointLights?: number;
 }
 
-export interface AshfoxWorldBoxCollider {
-  readonly min: readonly [number, number, number];
-  readonly max: readonly [number, number, number];
-  readonly kind: 'structure' | 'overhang' | 'boulder' | 'bridge' | 'trunk';
-}
-
-export interface AshfoxWorldChunkMeta {
-  readonly cx: number;
-  readonly cz: number;
-  readonly boundsMin: readonly [number, number, number];
-  readonly boundsMax: readonly [number, number, number];
-  readonly heightMin: number;
-  readonly heightMax: number;
-  readonly lodErrors?: readonly [number, number, number];
-  readonly navRes?: number;
-  readonly zoneIds?: readonly string[];
-  readonly landmarkCount?: number;
-  readonly subBinPath?: string;
-  readonly subSpanCount?: number;
-  readonly boxColliders?: readonly AshfoxWorldBoxCollider[];
-}
-
 export interface AshfoxWorldVerticalSpan {
   readonly floorY: number;
   readonly ceilingY: number;
@@ -346,198 +275,9 @@ export interface AshfoxWorldVerticalSpan {
   readonly skyAccess: number;
 }
 
-export interface AshfoxWorldCaveOpening {
-  readonly kind: 'portal' | 'skylight' | 'branch';
-  readonly position: readonly [number, number, number];
-  readonly radius: number;
-}
-
-interface AshfoxWorldCaveMeta {
-  readonly name: string;
-  readonly profile: string;
-  readonly lighting: string;
-  readonly connectRoads: boolean;
-  readonly entrance: readonly [number, number, number];
-  readonly exit?: readonly [number, number, number];
-  readonly radius: number;
-  readonly openings: readonly AshfoxWorldCaveOpening[];
-}
-
-export interface AshfoxWorldNavNode {
-  readonly id: string;
-  readonly kind: string;
-  readonly position: readonly [number, number, number];
-}
-
-export interface AshfoxWorldNavEdge {
-  readonly from: string;
-  readonly to: string;
-  readonly cost: number;
-  readonly kind: string;
-}
-
-export interface AshfoxWorldNavGraph {
-  readonly nodes: readonly AshfoxWorldNavNode[];
-  readonly edges: readonly AshfoxWorldNavEdge[];
-}
-
-interface AshfoxWorldZoneEntry {
-  readonly model: string;
-  readonly weight: number;
-  readonly countMin: number;
-  readonly countMax: number;
-  readonly time: string;
-  readonly crowd?: number;
-}
-
-export interface AshfoxWorldZone {
-  readonly name: string;
-  readonly kind: string;
-  readonly bounds: {
-    readonly minX: number;
-    readonly minZ: number;
-    readonly maxX: number;
-    readonly maxZ: number;
-  };
-  readonly danger: number;
-  readonly spawnPoints?: readonly (readonly [number, number, number])[];
-  readonly encounter?: {
-    readonly cooldown: number;
-    readonly maxActive: number;
-    readonly entries: readonly AshfoxWorldZoneEntry[];
-  };
-}
-
-export interface AshfoxWorldPlayableBounds {
-  readonly min: readonly [number, number, number];
-  readonly max: readonly [number, number, number];
-}
-
-export type AshfoxWorldCameraSpawn = NonNullable<WorldManifestWire['cameraSpawn']>;
-
-export interface AshfoxWorldSettlementPlacement {
-  readonly structure: string;
-  readonly settlement?: string;
-  readonly alias?: string;
-  readonly position: readonly [number, number, number];
-  readonly facingDeg: number;
-}
-
-export interface AshfoxWorldSettlement {
-  readonly name?: string;
-  readonly placements?: readonly AshfoxWorldSettlementPlacement[];
-}
-
-/** Typed SDK view of a world manifest validated by `readWorldManifest` (`spec/worldManifest.ts`). */
-export interface AshfoxWorldManifest extends WorldManifestWire {
-  readonly playableBounds?: AshfoxWorldPlayableBounds;
-  readonly worldState?: AshfoxWorldStateMeta;
-  readonly settlements?: readonly AshfoxWorldSettlement[];
-  readonly navGraph?: AshfoxWorldNavGraph;
-  readonly caves?: readonly AshfoxWorldCaveMeta[];
-  readonly zones?: readonly AshfoxWorldZone[];
-  readonly chunks: readonly AshfoxWorldChunkMeta[];
-}
-
 export interface AshfoxWorldPathResult {
   readonly found: boolean;
   readonly totalCost: number;
   readonly nodeIds: readonly string[];
   readonly waypoints: readonly (readonly [number, number, number])[];
-}
-
-export interface AshfoxWorldEncounterRoll {
-  readonly model: string;
-  readonly count: number;
-  readonly position: readonly [number, number, number];
-}
-
-export interface AshfoxWorldChunkHandle {
-  readonly cx: number;
-  readonly cz: number;
-  readonly meta: AshfoxWorldChunkMeta;
-  readonly root: THREE.Object3D;
-  readonly lod?: THREE.LOD;
-  readonly navBytes?: Uint8Array;
-  readonly heightBytes?: Uint8Array;
-  readonly heightField?: WorldHeightField;
-  readonly subBytes?: Uint8Array;
-  readonly subData?: AshfoxSubChunkData;
-  readonly boxColliders: readonly AshfoxWorldBoxCollider[];
-}
-
-export interface AshfoxWorldLoadOptions {
-  readonly parent?: THREE.Object3D;
-  readonly manifest?: AshfoxWorldManifest;
-  readonly structures?: Readonly<Record<string, string>>;
-  readonly signal?: AbortSignal;
-  readonly now?: () => number;
-  /** Stream navigation, height and cave query data. Static scatter loads any cave masks it needs. */
-  readonly streamSidecars?: boolean;
-  readonly renderer?: THREE.WebGLRenderer;
-  readonly camera?: THREE.Camera;
-  readonly delivery?: WorldDeliveryHandle;
-  readonly transcoder?: {
-    readonly jsUrl?: string;
-    readonly wasmUrl?: string;
-    readonly maxWorkers?: number;
-  };
-  readonly enableAtmosphere?: boolean;
-  readonly quality?: LookQualityTier;
-  readonly lighting?: {
-    readonly maxLights?: number;
-    readonly shadowLights?: 0 | 1 | 2;
-  };
-}
-
-export interface AshfoxWorldHandle {
-  setCamera(camera: ResolvedCamera): void;
-  setQuality(tier: LookQualityTier): void;
-  readonly id: string;
-  readonly manifest: AshfoxWorldManifest;
-  readonly root: THREE.Group;
-  readonly horizon: THREE.Object3D;
-  readonly canopy?: THREE.Object3D;
-  readonly activeTimeStage: string;
-  readonly activeWeather: string;
-  readonly atmosphere?: AshfoxWorldAtmosphere;
-  readonly weather?: AshfoxWorldWeatherController;
-  readonly producers?: Phase2ProducerBundle;
-  loadChunk(cx: number, cz: number): Promise<AshfoxWorldChunkHandle | undefined>;
-  unloadChunk(cx: number, cz: number): boolean;
-  streamAround(
-    cameraOrPos: AshfoxCameraTarget,
-    viewRadius?: number,
-  ): Promise<readonly AshfoxWorldChunkHandle[]>;
-  getLoadedChunks(): readonly AshfoxWorldChunkHandle[];
-  setTimeStage(stage: string): AshfoxWorldTimeStage | undefined;
-  setWeather(preset: string): AshfoxWorldWeatherPreset | undefined;
-  setWetness(partial: Partial<AshfoxWetnessState>): AshfoxWetnessState;
-  getWetness(): AshfoxWetnessState;
-  queryWetExposureAt(wx: number, wy: number, wz: number): number;
-  bindDynamicEntity(entityRoot: THREE.Object3D): () => void;
-  getActiveNightLights(): readonly AshfoxWorldNightLight[];
-  getActiveSubterraneanLights(): readonly AshfoxWorldNightLight[];
-  setWaterMaterial(material: THREE.Material): void;
-  updateWater(dt: number): void;
-  updateFlora(dt: number): void;
-  attachAtmosphere(renderer?: THREE.WebGLRenderer, camera?: THREE.Camera): AshfoxWorldAtmosphere;
-  render(camera: THREE.Camera): boolean;
-  update(dt: number, camera?: THREE.Camera): void;
-  /** Reset world clocks and step to a deterministic still instant for capture. */
-  updateStill(camera: THREE.Camera, time?: number): void;
-  findPath(
-    fromPt: readonly [number, number] | readonly [number, number, number],
-    toPt: readonly [number, number] | readonly [number, number, number],
-  ): AshfoxWorldPathResult;
-  heightAt(wx: number, wz: number, refY?: number): number | undefined;
-  sampleVerticalSpanAt(wx: number, wz: number, refY: number): AshfoxWorldVerticalSpan | undefined;
-  isWalkableAt(wx: number, wz: number, refY?: number): boolean | undefined;
-  zonesAt(wx: number, wz: number): readonly AshfoxWorldZone[];
-  rollEncounter(
-    zoneName: string,
-    seed: number,
-    timeOfDay?: 'day' | 'night' | 'any',
-  ): AshfoxWorldEncounterRoll | null;
-  dispose(): void;
 }
