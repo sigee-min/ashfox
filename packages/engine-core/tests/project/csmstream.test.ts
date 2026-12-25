@@ -4,20 +4,12 @@ import path from 'node:path';
 import {
   LOD_REFERENCE_SCALE_PX,
   LOOK_QUALITY_TIERS,
-  projectLodReferenceDistance,
   type LookQualityTier,
 } from '../../../../packages/library/sdk/spec/look';
 import * as sv from '../../../../packages/library/sdk/spec/sunVisibility/index';
 import sunVisVectors from '../../../../packages/library/sdk/spec/sunVisibility/vectors.json';
 import { emitSunVisibilityShader } from '../../../../packages/library/sdk/shader-core/sunVisibility/emit';
-import {
-  configureChunkLod,
-  refreshChunkLod,
-  releaseLodTransition,
-  selectLodTierByProjectedError,
-  stepLodTransition,
-} from '../../../../packages/library/sdk/three/core/lodTransition';
-import { updateChunkLodByBounds } from '../../../../packages/library/sdk/three/core/worldQuery';
+import { selectLodTierByProjectedError } from '../../../../packages/library/sdk/three/core/lodSelect';
 import * as THREE from 'three';
 import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
@@ -217,13 +209,9 @@ registerTest(
         emitSunVisibilityShader(core, d),
         rel,
       );
-    // Projected-error LOD selection, hysteresis, delayed load hold, residency cap & live/still parity.
+    // Projected-error LOD selection, hysteresis and residency cap.
     {
-      const lod = new THREE.LOD();
-      const tiers = [new THREE.Group(), new THREE.Group(), new THREE.Group()];
       const errors = [0, 0.5, 1.0] as const;
-      const dists = [0, projectLodReferenceDistance(0.5, 1), projectLodReferenceDistance(1.0, 2)];
-      tiers.forEach((t, i) => ((t.visible = i === 0), lod.addLevel(t, dists[i]!, 0.15)));
       const box = { boundsMin: [-1, 0, -1] as const, boundsMax: [1, 2, 1] as const };
       const mkCam = (s: string): THREE.Camera => {
         const [k, a = '0', b = '1', d = '0.25', z = '1'] = s.split(':');
@@ -267,187 +255,6 @@ registerTest(
                 resident: fl === '101' ? [true, false, true] : undefined,
               };
         assert.equal(pick(errors, mkCam(cs!), box, o, +cur!, opt), exp, tok);
-      }
-      const [far, root] = [mkCam(`p:${1 + d2 * 1.3}:60`), new THREE.Group()];
-      const meta = { cx: 0, cz: 0, ...box, heightMin: 0, heightMax: 2, lodErrors: errors };
-      const opt = {
-        nowMs: 1000,
-        forceImmediate: true,
-        quality: 'high' as const,
-        viewportHeightPx: 720,
-      };
-      configureChunkLod(lod, box, dists, 0.15, (c, imm) =>
-        updateChunkLodByBounds(lod, meta, root, c, { ...opt, forceImmediate: imm }),
-      );
-      refreshChunkLod(lod, far, true);
-      assert.deepEqual(
-        [
-          tiers.map((t) => +t.visible).join(''),
-          updateChunkLodByBounds(lod, meta, root, far, opt)?.current,
-        ],
-        ['001', 2],
-      );
-      releaseLodTransition(lod);
-      tiers.forEach((t, i) => (t.visible = i === 0));
-      const released: number[] = [];
-      // Delayed LOD1 keeps LOD0 visible with zero gap until resident.
-      const wait = stepLodTransition(lod, 1, [true, false, false], {
-        nowMs: 0,
-        onRelease: (t) => released.push(t),
-      });
-      assert.deepEqual(
-        [wait.current, tiers[0]!.visible, tiers[1]!.visible, released.length],
-        [0, true, false, 0],
-      );
-      const start = stepLodTransition(lod, 1, [true, true, false], {
-        nowMs: 200,
-        durationMs: 180,
-        minDwellMs: 120,
-        onRelease: (t) => released.push(t),
-      });
-      assert.deepEqual([start.current, start.switching, released.length], [1, true, 0]);
-      const bounce = stepLodTransition(lod, 0, [true, true, false], {
-        nowMs: 250,
-        durationMs: 180,
-        minDwellMs: 120,
-        onRelease: (t) => released.push(t),
-      });
-      assert.equal(bounce.current, 1, 'dwell hold blocks 1-frame jump back');
-      const settled = stepLodTransition(lod, 1, [true, true, false], {
-        nowMs: 420,
-        durationMs: 180,
-        minDwellMs: 120,
-        onRelease: (t) => released.push(t),
-      });
-      assert.deepEqual(
-        [settled.switching, released],
-        [false, [0]],
-        'superseded tier released once',
-      );
-      releaseLodTransition(lod);
-      // Interrupted-transition matrix: traces 1-3, repeated crossings, pending targets & re-entry.
-      const cases = [
-        ['loss-dwell', '1@10:011', 1, '010', [0]],
-        ['force-jump', '1@150:111 2@170:111! 2@400:111', 2, '001', [0, 1]],
-        ['rev-160', '1@150:111 1@160:100 1@340:100', 0, '100', [1]],
-        ['rev-340', '1@150:111 1@340:100', 0, '100', [1]],
-        [
-          'repeat',
-          '2@10:100 1@150:111 1@340:111 0@500:111 0@700:111 1@900:111 1@1100:111',
-          1,
-          '010',
-          [0, 1, 0],
-        ],
-      ] as const;
-      for (const [label, seq, expCur, expVis, expRel] of cases) {
-        const log: number[] = [];
-        tiers.forEach((t, i) => (t.visible = i === 0));
-        let last = stepLodTransition(lod, 0, [true, true, true], { nowMs: 0 });
-        for (const tok of seq.split(' ')) {
-          const [want, now, mask] = tok.split(/[@:!]/);
-          const res = [...mask!].map((c) => c === '1');
-          last = stepLodTransition(lod, +want!, res, {
-            nowMs: +now!,
-            forceImmediate: tok.endsWith('!'),
-            onRelease: (t) => log.push(t),
-          });
-          assert.equal(last.target, +want!, `${label} target`);
-        }
-        const vis = tiers.map((t) => +t.visible).join('');
-        assert.deepEqual(
-          [last.current, vis, log, last.releasedCount],
-          [expCur, expVis, expRel, expRel.length],
-          label,
-        );
-        releaseLodTransition(lod);
-      }
-      const reLog: number[] = [];
-      tiers.forEach((t, i) => (t.visible = i === 0));
-      stepLodTransition(lod, 0, [true, true, true], { nowMs: 0 });
-      stepLodTransition(lod, 1, [false, true, true], {
-        nowMs: 10,
-        onRelease: (t) => {
-          reLog.push(t);
-          assert.equal(tiers.map((x) => +x.visible).join(''), '010');
-          stepLodTransition(lod, 1, [false, true, true], {
-            nowMs: 10,
-            onRelease: (x) => reLog.push(x),
-          });
-          releaseLodTransition(lod);
-        },
-      });
-      assert.deepEqual(
-        [reLog, stepLodTransition(lod, 0, [true, true, true], { nowMs: 20 }).releasedCount],
-        [[0], 0],
-      );
-      releaseLodTransition(lod);
-      const all = [true, true, true];
-      const step = (want: number, nowMs: number, onRelease?: (t: number) => void, force = true) =>
-        stepLodTransition(lod, want, all, { nowMs, forceImmediate: force, onRelease });
-      for (const [label, hook, expLog, expCur, expVis, expRel, expSw, expProg] of [
-        ['control', () => undefined, [0, 1], 2, '001', 2, 2, 1],
-        ['reselect', (cb: (t: number) => void) => step(1, 171, cb), [0, 2], 1, '010', 2, 3, 1],
-        ['teardown', () => (releaseLodTransition(lod), undefined), [0], 2, '001', 1, 2, 1],
-        ['reinit', () => (releaseLodTransition(lod), step(0, 171)), [0], 0, '100', 0, 0, 1],
-        [
-          'reinit-active',
-          () => {
-            releaseLodTransition(lod);
-            step(0, 171);
-            stepLodTransition(lod, 1, all, { nowMs: 300, durationMs: 100 });
-            return stepLodTransition(lod, 1, all, { nowMs: 350, durationMs: 100 });
-          },
-          [0],
-          1,
-          '010',
-          0,
-          1,
-          0.5,
-        ],
-      ] as const) {
-        const cbLog: [number, boolean][] = [];
-        let nested: ReturnType<typeof stepLodTransition> | undefined;
-        tiers.forEach((t, i) => (t.visible = i === 0));
-        step(0, 0);
-        step(1, 150, undefined, false);
-        const onRelease = (t: number) => {
-          cbLog.push([t, tiers[t]!.visible]);
-          if (t === 0) nested = hook(onRelease);
-        };
-        const out = step(2, 170, onRelease);
-        assert.deepEqual(
-          [
-            cbLog,
-            out.current,
-            tiers.map((t) => +t.visible).join(''),
-            out.releasedCount,
-            out.switches,
-            out.progress,
-            out.switching,
-          ],
-          [expLog.map((t) => [t, false]), expCur, expVis, expRel, expSw, expProg, expProg < 1],
-          label,
-        );
-        if (nested) assert.deepEqual(out, nested, `${label} matches nested`);
-        if (label === 'reselect') {
-          const away: [number, boolean][] = [];
-          const next = step(2, 400, (t) => away.push([t, tiers[t]!.visible]));
-          assert.deepEqual([away, next.current, next.releasedCount], [[[1, false]], 2, 3]);
-        } else if (label === 'teardown') {
-          const fresh = step(0, 172, onRelease);
-          assert.deepEqual(
-            [fresh.current, fresh.switches, fresh.releasedCount, cbLog.length],
-            [0, 0, 0, 1],
-          );
-        } else if (label === 'reinit-active') {
-          const readback = stepLodTransition(lod, 1, all, {
-            nowMs: 350,
-            durationMs: 100,
-            onRelease,
-          });
-          assert.deepEqual([readback, cbLog.length], [out, 1]);
-        }
-        releaseLodTransition(lod);
       }
     }
     console.log('csmstream: real WebGL2 multi-tier shadows & post verified');

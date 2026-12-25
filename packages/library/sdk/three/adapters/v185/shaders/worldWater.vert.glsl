@@ -8,7 +8,6 @@ uniform float uTime;
 uniform vec4 uBodyMotion[ASHFOX_WATER_BODIES];
 // 1 when TEXCOORD_1.y names the body of the vertex; else the draw has one body and TEXCOORD_1 is
 // the flow.
-uniform float uHasBodyIndex;
 flat varying int vWaterBody;
 attribute vec4 _water_motion;
 uniform float uHasSkyAccess;
@@ -140,8 +139,8 @@ float waveFade(float meters) {
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vec3 wn = normalize(mat3(modelMatrix) * normal);
-  vWaterBody = uHasBodyIndex > 0.5 ? int(floor(uv1.y * 255.0 + 0.5)) : 0;
-  vec2 flow = uHasBodyIndex > 0.5 ? vec2(uv1.x, 0.0) : uv1;
+  vWaterBody = int(floor(uv1.y * 255.0 + 0.5));
+  vec2 flow = vec2(uv1.x, 0.0);
   float seconds = uTime * uBodyMotion[vWaterBody].x;
   float fade = waveFade(distance(cameraPosition, wp.xyz));
   vec3 disp = vec3(0.0);

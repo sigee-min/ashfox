@@ -27,7 +27,7 @@ import type { RegionalTextures } from './regionalTextures';
 import { separateAttributes, type RegionalTileData } from './regionalTile';
 import type { AshfoxCrowdMeta } from './types';
 import type { AshfoxWorldAtmosphere } from './worldTypes';
-import { bindChunkWaterMeshes } from './worldWaterMount';
+import { bindWaterMeshes } from './worldWaterMount';
 import type { BindWorldPomOptions } from './worldPomTier';
 import { bindWorldRootPom } from './worldWaterPom';
 
@@ -35,7 +35,7 @@ interface RegionalDrawDeps {
   /** The world root; tiles and archetypes hang below it. */
   readonly root: THREE.Group;
   readonly waterMeshes: Set<THREE.Mesh>;
-  readonly adoptWaterConfig: Parameters<typeof bindChunkWaterMeshes>[3];
+  readonly adoptWaterConfig: Parameters<typeof bindWaterMeshes>[3];
   readonly atmosphere: () => AshfoxWorldAtmosphere | undefined;
   readonly pomOptions: () => BindWorldPomOptions;
   /** Clones window materials for the lighting; answers with their release. */
@@ -483,7 +483,7 @@ class RegionalDraw {
 
   show(data: RegionalTileData, shown: boolean): void {
     data.root.visible = shown;
-    const water = bindChunkWaterMeshes(
+    const water = bindWaterMeshes(
       data.root,
       this.deps.waterMeshes,
       null,

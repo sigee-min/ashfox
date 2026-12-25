@@ -8,7 +8,7 @@ import type {
   AshfoxTextureLoaderLike,
 } from './spriteTypes';
 import type { AshfoxRegionalWorldHandle, AshfoxRegionalWorldLoadOptions } from './regionalTypes';
-import type { AshfoxCameraTarget, AshfoxWorldHandle } from './worldTypes';
+import type { AshfoxCameraTarget } from './worldTypes';
 export type { AshfoxCameraTarget };
 import type { GameAssetsWire, GameFileWire, GameSoundVariant } from '../../spec/gameManifest';
 import type { GameCrowdClip, GameCrowdMeta } from '../../spec/gameNested';
@@ -277,7 +277,10 @@ interface AshfoxCrowdPlayOptions {
   readonly speed?: number;
 }
 
-export type AshfoxEntityWorld = Pick<AshfoxWorldHandle, 'bindDynamicEntity' | 'queryWetExposureAt'>;
+export type AshfoxEntityWorld = Pick<
+  AshfoxRegionalWorldHandle,
+  'bindDynamicEntity' | 'queryWetExposureAt'
+>;
 
 export interface AshfoxCrowdOptions {
   readonly world: AshfoxEntityWorld;

@@ -153,8 +153,8 @@ pub enum AshfoxSurfaceClass {
     Standard,
 }
 
-/// Optional playable-region XZ cutout applied to `world_horizon` and horizon water meshes
-/// (matching Three.js `bindHorizonTiles` so coarse horizon proxy boxes never overlap loaded chunks).
+/// Optional playable-region XZ cutout applied to `world_horizon` and horizon water meshes, so
+/// that coarse horizon proxy boxes never overlap loaded chunks.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct AshfoxHorizonClipBounds {
     /// Minimum playable world X (m).
