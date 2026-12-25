@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   computeAssetBounds,
+  loadStructureMeta,
   createAssetViewer,
 } from '../../packages/render-core/src/viewer/assetViewer.ts';
 import { getViewportLifecycleStats } from '../../packages/render-core/src/viewer/viewportHost.ts';
@@ -82,29 +83,6 @@ const createStudioController = (host, initialOptions = {}) => {
   let parkedWorldSpec = null;
   const externalLifecycle = Boolean(initialOptions.externalLifecycle);
   const isStudioHost = () => Boolean(host.closest?.('[data-studio-stage]'));
-  const sectionPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), Infinity);
-  let sectionBounds = null;
-  let sectionTarget = 1;
-  let sectionCurrent = 1;
-  const applySection = () => {
-    sectionPlane.constant =
-      sectionBounds && sectionCurrent < 0.999
-        ? sectionBounds.min.y + (sectionBounds.max.y - sectionBounds.min.y) * sectionCurrent
-        : Infinity;
-  };
-  const attachSection = (model, box) => {
-    sectionBounds = model && box ? box.clone() : null;
-    sectionTarget = sectionCurrent = 1;
-    applySection();
-    if (!model) return;
-    viewer.renderer.localClippingEnabled = true;
-    model.traverse((obj) => {
-      if (!obj.isMesh) return;
-      for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
-        if (mat) mat.clippingPlanes = [sectionPlane];
-      }
-    });
-  };
   const lod = createLodController();
 
   const viewer = createAssetViewer(host, {
@@ -116,11 +94,6 @@ const createStudioController = (host, initialOptions = {}) => {
       ownsStudioInput(host, event) && shortcutOwner(event, mode) === 'camera',
     onResize: (w, h) => stage?.resize(w, h),
     onBeforeRender: (animDelta, cam) => {
-      if (sectionCurrent !== sectionTarget) {
-        sectionCurrent += (sectionTarget - sectionCurrent) * Math.min(1, animDelta * 4);
-        if (Math.abs(sectionTarget - sectionCurrent) < 1e-3) sectionCurrent = sectionTarget;
-        applySection();
-      }
       if (activeWorld && (!lastStreamPos || lastStreamPos.distanceToSquared(cam.position) >= 16)) {
         const streamingWorld = activeWorld;
         lastStreamPos = (lastStreamPos ?? new THREE.Vector3()).copy(cam.position);
@@ -207,7 +180,6 @@ const createStudioController = (host, initialOptions = {}) => {
       loading,
       error: errorMsg,
       fullscreen: document.fullscreenElement === host,
-      sectionCut: sectionCurrent,
       ...stage.getState(),
       ...core,
       ...(core.ready
@@ -232,8 +204,6 @@ const createStudioController = (host, initialOptions = {}) => {
     activeWorld = lastStreamPos = null;
     shownTileCount = 0;
     lod.reset();
-    attachSection(null);
-    viewer.viewport.setLocalClipping(false);
     parkedControllers.delete(host);
   };
   const load = async (src, opts = {}) => {
@@ -302,6 +272,9 @@ const createStudioController = (host, initialOptions = {}) => {
         loaded.runtime?.dispose();
       };
       if (!isCurrent()) return (releaseUncommitted(), null);
+      const structure =
+        domain === 'structure' && !loaded.world ? await loadStructureMeta(src, signal) : undefined;
+      if (!isCurrent()) return (releaseUncommitted(), null);
       const isDiorama = Boolean(loaded.world && domain !== 'world');
       const root = loaded.gltf.scene;
       const bounds = computeAssetBounds(root, domain);
@@ -342,8 +315,6 @@ const createStudioController = (host, initialOptions = {}) => {
         if (!isCurrent()) return (releaseUncommitted(), null);
       }
       stage.resize(dims.w, dims.h);
-      viewer.viewport.setLocalClipping(domain === 'structure');
-      if (domain === 'structure') attachSection(root, bounds);
       lod.attachModel(root, bounds, viewer.camera, {
         renderer: viewer.renderer,
         quality: root.userData?.worldMeta?.quality,
@@ -358,6 +329,7 @@ const createStudioController = (host, initialOptions = {}) => {
       disposeUncommitted = null;
       viewer.commitContent({
         root,
+        structure,
         domain,
         bounds,
         addToScene: !loaded.world,
@@ -410,7 +382,7 @@ const createStudioController = (host, initialOptions = {}) => {
     setLod: emitAfter(lod.setLod),
     setClip: playClip,
     playClip,
-    setSection: (ratio) => (sectionTarget = ratio == null ? 1 : Math.min(1, Math.max(0, ratio))),
+    setStorey: viewer.setStorey,
     setPlaying: emitAfter((v) => viewer.playback.setPlaying(v)),
     setSpeed: emitAfter((v) => viewer.playback.setSpeed(v)),
     seek: emitAfter((v) => viewer.playback.seek(v)),

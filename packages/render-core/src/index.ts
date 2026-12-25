@@ -1,3 +1,9 @@
+export {
+  AssetViewer,
+  createAssetViewer,
+  loadStructureMeta,
+  type CommitAssetSpec,
+} from './viewer/assetViewer';
 export { loadModelGlbScene, type ModelEquipmentInput, type ModelGlbMetaOptions } from './glbModel';
 export { buildStructureScene } from './glbStruct';
 export { loadVfxGlbScene } from './glbVfx';

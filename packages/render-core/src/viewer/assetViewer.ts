@@ -1,3 +1,5 @@
+import type { StructureProduct } from '@ashfox/engine-core';
+import { computeSectionBounds } from './sectionBounds';
 import * as THREE from 'three';
 import {
   computePlayableWorldBounds,
@@ -49,7 +51,39 @@ type AssetViewerOptions = Partial<
     }) => void;
   };
 
+type StructureMeta = StructureProduct['playableMeta'];
+
+/** A standalone structure ships its playable metadata alongside its GLB. */
+export const loadStructureMeta = async (
+  src: string,
+  signal: AbortSignal,
+): Promise<StructureMeta> => {
+  const url = new URL(src, document.baseURI);
+  url.pathname = url.pathname.replace(/\.glb$/u, '.structure.json');
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw new Error(`Structure metadata unavailable (${response.status})`);
+  return response.json();
+};
+
+/** Navigation identifies slabs by elevation in the same block coordinates as the mesh. */
+const structureStoreys = (meta?: StructureMeta) => {
+  if (!meta) return [];
+  const storeys = meta.navigation.floorLevels.flatMap((id) => {
+    const rooms = meta.zones.filter(({ from }) => from[1] === id);
+    if (!rooms.length) return [];
+    // Keep a slab and two clear blocks above it, stopping below the lowest ceiling.
+    const cutY = Math.min(id + 3, ...rooms.map(({ to }) => to[1] - 1));
+    return cutY > id ? [{ id, cutY }] : [];
+  });
+  const ground = storeys.filter(({ id }) => id < 0).length;
+  return storeys.map((storey, index) => ({
+    ...storey,
+    label: index < ground ? `B${ground - index}` : String(index - ground + 1),
+  }));
+};
+
 export interface CommitAssetSpec {
+  readonly structure?: StructureMeta;
   readonly root: THREE.Object3D;
   readonly scene?: THREE.Scene;
   readonly addToScene?: boolean;
@@ -133,6 +167,13 @@ export class AssetViewer {
   private readonly rq: MediaQueryLike;
   scene = new THREE.Scene();
   disposed = false;
+  private storeys: ReturnType<typeof structureStoreys> = [];
+  private storeyId: number | null = null;
+  private readonly cut = new THREE.Plane(new THREE.Vector3(0, -1, 0));
+  private readonly clipped = new Map<
+    THREE.Material,
+    Pick<THREE.Material, 'clippingPlanes' | 'clipShadows'>
+  >();
   private activeRoot: THREE.Object3D | null = null;
   private environment: StudioEnvironment | null = null;
   private sceneBaseline: SceneSnapshot | null = null;
@@ -226,6 +267,9 @@ export class AssetViewer {
   }
 
   clearContent(nextScene?: THREE.Scene, nextDispose?: () => void): void {
+    this.storeys = [];
+    this.storeyId = null;
+    this.clearCut();
     this.playback.dispose();
     this.environment?.dispose();
     this.environment = null;
@@ -293,6 +337,7 @@ export class AssetViewer {
     }
     if (nextRendererActive) restoreRenderer(renderer, nextRendererActive);
     if (spec.addToScene !== false) scene.add((this.activeRoot = spec.root));
+    this.storeys = structureStoreys(spec.structure);
     if (!spec.framed) {
       this.orbit.frameBounds(bounds, { domain, ...spec.frameOptions });
       this.orbit.resize();
@@ -305,6 +350,41 @@ export class AssetViewer {
     this.viewport.renderNow(0);
     return bounds;
   }
+
+  private clearCut(): void {
+    for (const [material, previous] of this.clipped) Object.assign(material, previous);
+    this.clipped.clear();
+    this.viewport.setLocalClipping(false);
+  }
+
+  /** Select a published floor level, or restore the exterior camera with null. */
+  setStorey = (id: number | null): void => {
+    const root = this.activeRoot;
+    if (!root || id === this.storeyId) return;
+    const storey = this.storeys.find((floor) => floor.id === id);
+    if (id !== null && !storey) throw new RangeError('Unknown storey');
+    const bounds = storey ? computeSectionBounds(root, storey.id, storey.cutY) : null;
+    if (bounds?.isEmpty()) throw new RangeError('Empty storey');
+    if (storey) this.cut.constant = storey.cutY - 0.05;
+    if (!storey) this.clearCut();
+    else if (this.storeyId === null) {
+      root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+          if (this.clipped.has(mat)) continue;
+          const { clippingPlanes, clipShadows } = mat;
+          this.clipped.set(mat, { clippingPlanes, clipShadows });
+          mat.clippingPlanes = [...(clippingPlanes ?? []), this.cut];
+          mat.clipShadows = true;
+        }
+      });
+      this.viewport.setLocalClipping(true);
+    }
+    this.storeyId = id;
+    this.orbit.frameSection(bounds);
+    this.renderIfLive();
+    this.opts.onStateChange?.();
+  };
 
   private mutate<T>(fn: () => T): T {
     const res = fn();
@@ -320,6 +400,8 @@ export class AssetViewer {
   seekTime = (seconds: number): void => this.mutate(() => this.playback.seekTime(seconds));
 
   getState = () => ({
+    storeys: this.storeys,
+    storeyId: this.storeyId,
     ready: this.ready,
     visible: this.viewport.isVisible,
     contextLost: this.contextLost,

@@ -12,6 +12,13 @@ export const createStage3dController = (els, hud, syncHud) => {
   let pendingCommands = null;
   let resting = false;
   let flyHintSeen = false;
+  const storeyField = document.createElement('label');
+  storeyField.className = 'field';
+  const storeys = storeyField.appendChild(document.createElement('select'));
+  storeys.dataset.storeys = '';
+  storeys.addEventListener('change', () =>
+    controller.setStorey(storeys.value === '' ? null : Number(storeys.value)),
+  );
 
   /** One of: 'closed' (picture), 'loading' (picture and progress), 'failed' (picture and Retry), 'ready'. */
   const setPhase = (phase) => {
@@ -34,6 +41,7 @@ export const createStage3dController = (els, hud, syncHud) => {
   };
   const setVal = (method, field, value) => dispatch(method, [value], { [field]: value });
   const invalidate = () => {
+    storeyField.remove();
     loadSeq += 1;
     controller = null;
     pendingCommands = null;
@@ -115,6 +123,15 @@ export const createStage3dController = (els, hud, syncHud) => {
       const pending = pendingCommands;
       pendingCommands = null;
       controller = mounted;
+      const floors = mounted.getState().storeys;
+      if (floors.length) {
+        const copy = JSON.parse(document.body.dataset.siteCopy);
+        storeys.setAttribute('aria-label', copy.stageInterior);
+        storeys.replaceChildren(new Option(copy.stageExterior, ''));
+        for (const { id, label } of floors)
+          storeys.add(new Option(`${copy.stageInterior} ${label}`, id));
+        els.viewSelect.parentElement.after(storeyField);
+      }
       mounted.setSpeed(initialSpeed);
       for (const [method, args] of pending) mounted[method](...args);
       if (entry.peakTimeSec && !mounted.getState().playing) rest();

@@ -582,7 +582,27 @@ try {
         }
         eq(await viewer.mountScene(hosts[0], hosts[0].dataset.stageModel, { domain: 'model' }), null, '404 null');
         const sibling = await viewer.mountScene(hosts[1], hosts[1].dataset.stageModel, { domain: 'structure' });
-        ok(sibling?.getState().ready, 'sibling mounts'); sibling.dispose();
+        ok(sibling?.getState().ready, 'sibling mounts');
+        const exterior = sibling.getPose();
+        eq(sibling.getState().storeys.map(s => s.label).join(), '1', 'observatory floor');
+        sibling.setStorey(0);
+        const room = sibling.getPose();
+        ok(room.target[1] < exterior.target[1], 'discarded tower cannot pull focus up');
+        sibling.setCameraPreset('reset', true);
+        eq(sibling.getPose().target.join(), room.target.join(), 'reset keeps room centered');
+        sibling.setStorey(null);
+        ok(exterior.position.every((x, i) => Math.abs(x - sibling.getPose().position[i]) < 1e-6), 'restore exterior');
+        await sibling.load('/media/catalog/cliff-archive.glb', { domain: 'structure' });
+        eq(sibling.getState().storeys.map(s => s.label).join(), '1,2', 'number by floor, not height');
+        const outside = sibling.getPose();
+        for (const id of [0, 6, 0, 6]) {
+          sibling.setStorey(id);
+          const y = sibling.getPose().target[1];
+          ok(y > id && y < id + 3, 'focus inside selected floor');
+        }
+        sibling.setStorey(null);
+        eq(sibling.getPose().target.join(), outside.target.join(), 'switches preserve exterior');
+        sibling.dispose();
         const host = Object.assign(document.body.appendChild(document.createElement('div')), { style: 'position:fixed;left:0;top:0;width:160px;height:160px;z-index:9999;' });
         const snaps = [];
         const oneCtrl = await viewer.mountScene(host, '/test-assets/oneshot.glb', { domain: 'vfx', onState: (s) => snaps.push({ at: performance.now(), playing: s.playing, progress: s.progress }) });
