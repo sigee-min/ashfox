@@ -3,12 +3,13 @@
  * as block light does and stop at the ground and at what stands on it, and sky is sampled as the
  * finest tiles sample it, from the cells of one block around a corner.
  */
+import { appendLightRgba } from '../../../../../lighting/voxelBounce';
 import { createCornerPacking } from '../../../../../lighting/cornerPacking';
 import { WORLD_LIGHT_BAKE } from '../../../../../../../library/sdk/spec/lightBake';
 import { createBake, type Bake } from './bake';
 import type { MeshSpec } from './faces';
 import { standing, type Stack } from './spans';
-import type { Columns, Light } from './types';
+import { COLUMN_FLAG, type Columns, type Light } from './types';
 import { SKY_FLOOR, SKY_STEP } from './volume';
 
 const { blockLightLevels: LEVELS, blockLightSubdivisions: SUBDIVISIONS } = WORLD_LIGHT_BAKE;
@@ -58,26 +59,48 @@ const skySampler = (cell: number, { side, ground }: Columns, spans: readonly Sta
     if (sky === undefined) known.set(key, (sky = flooded(bx, y, bz)));
     return sky;
   };
-  return (x: number, y: number, z: number, normal: Normal) => {
-    const p = [x + half, y, z + half];
+  return cornerSky(half, cellSky);
+};
+
+const cornerSky =
+  (half: number, cellSky: (x: number, y: number, z: number) => number) =>
+  (x: number, y: number, z: number, normal: Normal) => {
+    const [nx, ny, nz] = normal;
+    // The normal fixes one axis. Coincident samples on a half-block edge have equal weight.
+    const x0 = Math.floor(x + half + (nx || -1) * 0.25);
+    const x1 = Math.floor(x + half + (nx || 1) * 0.25);
+    const y0 = Math.floor(y + (ny || -1) * 0.25);
+    const y1 = Math.floor(y + (ny || 1) * 0.25);
+    const z0 = Math.floor(z + half + (nz || -1) * 0.25);
+    const z1 = Math.floor(z + half + (nz || 1) * 0.25);
     let [access, rain, count] = [0, 0, 0];
-    for (let corner = 0; corner < 8; corner += 1) {
-      const [cx, cy, cz] = [0, 1, 2].map((axis) =>
-        Math.floor(p[axis]! + (normal[axis] || (corner & (1 << axis) ? 1 : -1)) * 0.25),
-      ) as [number, number, number];
-      const sky = cellSky(cx, cy, cz);
-      if (sky < 0) continue;
-      access += sky;
-      rain += Number(sky === 255);
-      count += 1;
+    for (let cz = z0; cz <= z1; cz += 1) {
+      for (let cy = y0; cy <= y1; cy += 1) {
+        for (let cx = x0; cx <= x1; cx += 1) {
+          const sky = cellSky(cx, cy, cz);
+          if (sky < 0) continue;
+          access += sky;
+          rain += Number(sky === 255);
+          count += 1;
+        }
+      }
     }
     if (count === 0) return { sky: 0, rain: 0 };
     return { sky: Math.round(access / count) / 255, rain: Number(rain * 2 >= count) };
   };
-};
+
+// On continuous bare terrain every exposed face touches air at each corner. Buried
+// samples are ignored and all remaining samples see open sky, including at tile edges.
+const daylight = { light: 0, sky: 1, rain: 1 };
+const bareBake: Bake = { corner: () => daylight, classOf: () => 1, append: appendLightRgba };
 
 /** `columns` carry what stands on the parent; `lights` are all that reach into the tile. */
 export const reducedBake = (spec: MeshSpec, columns: Columns, lights: readonly Light[]): Bake => {
+  if (
+    lights.length === 0 &&
+    columns.spans.every((stack, at) => !stack.length && !(columns.flags[at]! & COLUMN_FLAG.empty))
+  )
+    return bareBake;
   const { cell, blockMeters, originX, originZ } = spec;
   const { side } = columns;
   const half = (side * cell) / 2;
@@ -113,11 +136,13 @@ export const reducedBake = (spec: MeshSpec, columns: Columns, lights: readonly L
       return level > best && sees(light, ax, ay, az) ? level : best;
     }, 0);
   return createBake((corners, at, normal) => {
-    const [x, y, z] = [0, 1, 2].map((axis) => corners[at + axis]! / blockMeters);
-    const level = lampsAt(originX + half + x!, y!, originZ + half + z!, normal);
+    const x = corners[at]! / blockMeters;
+    const y = corners[at + 1]! / blockMeters;
+    const z = corners[at + 2]! / blockMeters;
+    const level = lampsAt(originX + half + x, y, originZ + half + z, normal);
     return {
       light: packing.decode(packing.encode(0, 0, 0, Math.round(level * SUBDIVISIONS))),
-      ...skyAt(x!, y!, z!, normal),
+      ...skyAt(x, y, z, normal),
     };
   });
 };

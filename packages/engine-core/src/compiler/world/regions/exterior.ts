@@ -105,10 +105,25 @@ const riversBeyond = (terrain: NormalizedTerrain, s: CatchmentSummary, reach: nu
 };
 
 /** Within the grid as the tiles see it; beyond it only the sea, on the bilinear node contour. */
-const contourOf =
-  (terrain: NormalizedTerrain): typeof evalSquareRim =>
-  (s: CatchmentSummary, wx: number, wz: number, out: SquareState): void => {
-    const S = s.stepBlocks;
+const contourOf = (
+  terrain: NormalizedTerrain,
+  summary: CatchmentSummary,
+  stride: number,
+): typeof evalSquareRim => {
+  const { stepBlocks: S, originX, originZ, seed } = summary;
+  // Neighbouring samples share grid nodes only while the stride fits a grid square.
+  const sample = (x: number, z: number) =>
+    sampleBaseTicks(originX + x * S, originZ + z * S, seed, terrain, []);
+  const rows = new Map<number, Map<number, number>>();
+  const node = (x: number, z: number) => {
+    if (stride > S) return sample(x, z);
+    let row = rows.get(z);
+    if (!row) rows.set(z, (row = new Map()));
+    let height = row.get(x);
+    if (height === undefined) row.set(x, (height = sample(x, z)));
+    return height;
+  };
+  return (s, wx, wz, out: SquareState) => {
     const [dx, dz] = [wx - s.originX, wz - s.originZ];
     if (dx >= 0 && dz >= 0 && dx < (s.nx - 1) * S && dz < (s.nz - 1) * S) {
       evalSquareRim(s, wx, wz, out);
@@ -117,27 +132,22 @@ const contourOf =
     const [gx, gz] = [floorDiv(dx, S), floorDiv(dz, S)];
     const [u, v] = [dx - gx * S, dz - gz * S];
     const sea = terrain.seaLevelTicks;
-    const raw = [0, 1, 2, 3].map((c) =>
-      sampleBaseTicks(
-        s.originX + (gx + (c & 1)) * S,
-        s.originZ + (gz + (c >> 1)) * S,
-        s.seed,
-        terrain,
-        [],
-      ),
-    );
+    const a = node(gx, gz);
+    const b = node(gx + 1, gz);
+    const c = node(gx, gz + 1);
+    const d = node(gx + 1, gz + 1);
     Object.assign(out, {
       kind: WATER_NONE,
       level: 0,
       root: -1,
       rim: -0x3fffffff,
     });
-    if (Math.min(...raw) >= sea) return;
-    const num =
-      raw[0]! * (S - u) * (S - v) + raw[1]! * u * (S - v) + raw[2]! * (S - u) * v + raw[3]! * u * v;
+    if (Math.min(a, b, c, d) >= sea) return;
+    const num = a * (S - u) * (S - v) + b * u * (S - v) + c * (S - u) * v + d * u * v;
     if (num * 2 < (sea * 2 - 1) * S * S) Object.assign(out, { kind: WATER_OCEAN, level: sea });
     else out.rim = sea;
   };
+};
 
 /**
  * A sampler of the ground out to `reach` blocks from the grid. A sample is a square of
@@ -147,7 +157,6 @@ const contourOf =
  */
 export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary, reach: number) => {
   const rivers = riversBeyond(terrain, s, reach);
-  const contour = contourOf(terrain);
   const side = terrain.tileBlocks;
   return (
     minX: number,
@@ -176,7 +185,14 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
             ceil: new Int32Array(open).fill(0x3fffffff),
           };
     const square = { minX: x0, minZ: z0, side, margin, column };
-    const padded = evalPadded(s, terrain, [], square, buffer, banks, contour);
+    // Include the padded samples and the grid nodes on both sides of each contour.
+    const edge = margin * stride + s.stepBlocks;
+    const landforms = terrain.landforms.filter(({ x, z, radiusBlocks }) => {
+      const reach = radiusBlocks + edge;
+      return x >= x0 - reach && x < x0 + span + reach && z >= z0 - reach && z < z0 + span + reach;
+    });
+    const local = { ...terrain, landforms };
+    const padded = evalPadded(s, local, [], square, buffer, banks, contourOf(local, s, stride));
     const cells = side * side;
     const [heights, waterLevelTicks] = [new Int32Array(cells), new Int32Array(cells)];
     const [waterKind, slope] = [new Uint8Array(cells), new Uint16Array(cells)];
