@@ -1,5 +1,7 @@
 /** Regional aperture geometry in the root frame, shared by the native light loops. */
 import * as THREE from 'three';
+import type { AshfoxWorldNightLight } from './worldTypes';
+import type { ResolvedLightSchedule } from './worldAtmoMath';
 import type { RankedLight } from './worldLightRank';
 import type { LampHazeUniforms } from './lampHaze';
 import type { Box16, RegionalInterior, RoomOpeningRecord } from '../../spec/regionalIndex';
@@ -17,6 +19,8 @@ interface Portal {
 }
 
 interface Room {
+  fixtures: string[];
+  flux: number;
   box: THREE.Box3;
   portals: Portal[];
   solids: THREE.Box3[];
@@ -72,7 +76,12 @@ const area = (box: THREE.Box3, normal: THREE.Vector3) => {
 const WALL_CEILING_REFLECTANCE = 0.45;
 const FLOOR_REFLECTANCE = 0.3;
 
-const place = ({ rooms, origin }: RegionalInterior, matrix: THREE.Matrix4, blockMeters: number) => {
+const place = (
+  id: string,
+  { rooms, origin }: RegionalInterior,
+  matrix: THREE.Matrix4,
+  blockMeters: number,
+) => {
   const frame = matrix
     .clone()
     .multiply(new THREE.Matrix4().makeTranslation(...origin))
@@ -93,6 +102,8 @@ const place = ({ rooms, origin }: RegionalInterior, matrix: THREE.Matrix4, block
       .clampScalar(1, 32);
     byId.set(r.id, {
       box,
+      fixtures: r.emitters.map((e) => id + '/' + e.id),
+      flux: 0,
       solids: r.occluders.map(moved),
       portals: [],
       offset: 0,
@@ -191,6 +202,7 @@ const pack = (rooms: Room[], cell: number) => {
   });
   let count = values.length / 4;
   for (const room of rooms) {
+    count += 2 * room.fixtures.length;
     room.start = count;
     values[room.offset * 4 + 10] = count;
     count += 1 + room.masks.length / 4;
@@ -321,9 +333,11 @@ const refresh = (
   slots: Sources,
   previous: (RankedLight | undefined)[],
 ) => {
+  let changed = previous.length !== slots.length;
   for (let i = 0; i < slots.length; i++) {
     const slot = slots[i]!;
     if (previous[i] === slot.entry) continue;
+    if (previous[i]?.source.data.room || slot.entry?.source.data.room) changed = true;
     previous[i] = slot.entry;
     for (const room of rooms)
       if (transfer(room, slot, i)) {
@@ -331,16 +345,53 @@ const refresh = (
         table.texture.needsUpdate = true;
       }
   }
+  previous.length = slots.length;
+  return changed;
 };
 const luma = (c: THREE.Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 
+// Enclosed sources belong to the receiver, independent of the camera's point
+// budget. Two texels per switch immediately precede the receiver grid.
+type Fixtures = ReadonlyMap<string, AshfoxWorldNightLight>;
+const writeFixtures = (
+  table: ReturnType<typeof pack>,
+  rooms: Room[],
+  fixtures: Fixtures,
+  slots: Sources,
+) => {
+  const { data, texture } = table;
+  const power = new THREE.Color();
+  for (const room of rooms) {
+    let count = 0;
+    room.flux = 0;
+    for (const id of room.fixtures) {
+      const source = fixtures.get(id);
+      if (!source) continue;
+      // Meter nominal power once, independent of flicker and point-slot ownership.
+      power.set(source.color).multiplyScalar(source.intensity);
+      room.flux += 4 * Math.PI * luma(power);
+      if (slots.some((slot) => slot.entry?.source.data.id === id)) continue;
+      const at = (room.start - 2 * ++count) * 4;
+      data.set(source.position, at);
+      data[at + 3] = source.radius;
+      power.toArray(data, at + 4);
+      data[at + 7] = source.flicker ?? 0;
+    }
+    data[room.start * 4 + 3] = count;
+  }
+  texture.needsUpdate = true;
+};
+
 // Average flux per wall area, metered before exposure. A still samples the
 // settled value. A moving eye adapts more slowly to the dark than to the sun.
-const meter = (room: Room | undefined, sky: THREE.Color | undefined, slots: Sources) => {
+const meter = (room: Room | undefined, lamps: LampHazeUniforms | undefined, slots: Sources) => {
   if (!room) return 0;
-  let energy = sky ? room.sky * luma(sky) : 0;
-  for (const { light } of slots)
-    if (light.visible && room.box.containsPoint(light.position))
+  const sky = lamps?.uAshfoxRoomSky.value;
+  let energy =
+    room.flux / (room.surface * (lamps?.uAshfoxRoomLight.value.x ?? 1)) +
+    (sky ? room.sky * luma(sky) : 0);
+  for (const { light, entry } of slots)
+    if (!entry?.source.data.room && light.visible && room.box.containsPoint(light.position))
       energy += (4 * Math.PI * light.intensity * luma(light.color)) / room.surface;
   // A Lambertian mid-grey card reflects irradiance divided by pi.
   return THREE.MathUtils.clamp(Math.log2(Math.PI / (energy * room.returnGain)), 0, 4);
@@ -366,7 +417,7 @@ const bind = (
   for (const { id, interior, matrix } of placements) {
     let binding = resident.get(id);
     if (!binding || binding.interior !== interior) {
-      binding = { interior, rooms: place(interior, matrix, blockMeters), cursor: 0 };
+      binding = { interior, rooms: place(id, interior, matrix, blockMeters), cursor: 0 };
       resident.set(id, binding);
     }
     // Complete the receiver cells before the window backing comes off.
@@ -387,6 +438,7 @@ const bind = (
 export const createRoomLight = (getSlots: () => Sources) => {
   const resident: Resident = new Map();
   let table: ReturnType<typeof pack> | undefined;
+  let fixtures: Fixtures | undefined;
   let rooms: Room[] = [];
   const previous: (RankedLight | undefined)[] = [];
   let cell = 0;
@@ -401,6 +453,7 @@ export const createRoomLight = (getSlots: () => Sources) => {
       cell = rooms.length ? 8 * blockMeters : 0;
       table?.texture.dispose();
       table = rooms.length ? pack(rooms, cell) : undefined;
+      fixtures = undefined;
       return true;
     },
     get texture() {
@@ -417,17 +470,24 @@ export const createRoomLight = (getSlots: () => Sources) => {
       eye: THREE.Vector3,
       dt: number,
       lamps: LampHazeUniforms | undefined,
-      slots: Sources,
+      { fixtures: next }: { fixtures: Fixtures },
+      schedule: ResolvedLightSchedule | undefined,
+      time: number,
     ) {
-      if (table) refresh(table, rooms, slots, previous);
+      const slots = getSlots();
+      if (table && (refresh(table, rooms, slots, previous) || fixtures !== next)) {
+        writeFixtures(table, rooms, next, slots);
+        fixtures = next;
+      }
       frame.copy(root.matrixWorld).invert();
       if (lamps) {
+        lamps.uAshfoxRoomLight.value.set(schedule?.luxPerUnit ?? 1, time);
         lamps.uAshfoxLampFrame.value = frame;
         lamps.uAshfoxRooms.value = table?.texture ?? null;
         lamps.uAshfoxRoomCell.value = cell;
       }
       const room = rooms.find((r) => r.box.containsPoint(eye));
-      const target = meter(room, lamps?.uAshfoxRoomSky.value, slots);
+      const target = meter(room, lamps, slots);
       if (dt > 0) ev = THREE.MathUtils.damp(ev, target, target > ev ? 2 : 4, dt);
       else if (dt === 0) ev = target;
       if (Math.abs(ev - target) < 1e-4) ev = target;

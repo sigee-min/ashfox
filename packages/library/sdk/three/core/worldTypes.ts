@@ -253,6 +253,8 @@ export interface AshfoxWorldNightLight {
   readonly intensity: number;
   readonly flicker?: number;
   readonly shadow?: boolean;
+  /** Indexed regional room that receives this fixture even outside the native point pool. */
+  readonly room?: string;
   /** Interior and cave lights only: the pool reserves them for a viewer inside this box. */
   readonly enclosure?: AshfoxWorldLightEnclosure;
 }

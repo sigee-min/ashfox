@@ -296,7 +296,7 @@ const POINT_GUARD = `
     ashfoxLampMask |= 1u << slot;
     vec3 ray = pointLight.position - geometryPosition;
     float d2 = dot(ray,ray);
-    ashfoxIndirect += directLight.color * uAshfoxRoomAlbedo * (4.0*d2*ashfoxRoomReturn.y / (ashfoxRoomReturn.x + 4.0*PI*d2));
+    ashfoxIndirect += ashfoxRoomBounce(directLight.color, d2, ashfoxRoomReturn.xy);
   } else if (!ashfoxInLampRoom(slot, ashfoxReceiver)) {
     #if defined(USE_SHADOWMAP) && NUM_POINT_LIGHT_SHADOWS > 0 && (defined(SHADOWMAP_TYPE_PCF) || defined(SHADOWMAP_TYPE_BASIC))
       if (slot >= NUM_POINT_LIGHT_SHADOWS || !receiveShadow || pointLightShadow.shadowIntensity < 1.0) continue;

@@ -255,7 +255,9 @@ function updatePointSlot(
       ? 0
       : 1 - THREE.MathUtils.smoothstep(distance, LIGHT_FADE_START_M, LIGHT_ACTIVE_RANGE_M);
   const target = fade * (source.outdoor ? outdoorLevel : 1);
-  slot.power += (target - slot.power) * blend;
+  // When a room source leaves the pool its receiver takes over at full power.
+  if (data.room) slot.power = slot.ranked ? 1 : 0;
+  else slot.power += (target - slot.power) * blend;
   if (slot.power < 0.002 && target === 0) {
     clearPointSlot(slot, slotMap);
     return;
@@ -572,7 +574,7 @@ export function createWorldLighting(
       root.worldToLocal(location);
       if (!index.hasLights() || count === 0) {
         clearSlots();
-        return rooms.update(root, location, dt, lamps, slots);
+        return rooms.update(root, location, dt, lamps, index, resolvedSchedule, lightTime.value);
       }
       root.worldToLocal(ahead).sub(location);
       const outdoor = activeOutdoorLevel(resolvedSchedule, stage, state?.urbanStageLighting);
@@ -697,7 +699,7 @@ export function createWorldLighting(
           );
         }
       }
-      rooms.update(root, location, dt, lamps, slots);
+      rooms.update(root, location, dt, lamps, index, resolvedSchedule, lightTime.value);
     },
     bindWindows(part: THREE.Object3D, meshes?: readonly THREE.Mesh[]): () => void {
       if (chunks.has(part)) return () => controller.unbindWindows(part);

@@ -615,9 +615,14 @@ uniform float uAshfoxRippleTime;
 uniform vec4 uAshfoxLampHazeParams;
 #define ASHFOX_ROOM_LIGHT
 uniform mat4 uAshfoxLampFrame;
+uniform vec2 uAshfoxRoomLight; // lux per scene unit, elapsed seconds
 uniform vec3 uAshfoxRoomSky;
 uniform vec3 uAshfoxRoomAlbedo;
 // Distance along a ray spent in the box. The receiver is biased into the air.
+vec3 ashfoxRoomBounce(vec3 incident, float d2, vec2 room) {
+  return incident * uAshfoxRoomAlbedo * (4.0*d2*room.y / (room.x + 4.0*PI*d2));
+}
+
 vec2 ashfoxRoomHit(vec3 p, vec3 d, vec3 lo, vec3 hi) {
   vec3 inv = 1.0 / mix(d, vec3(1e-7), lessThan(abs(d), vec3(1e-7)));
   vec3 a = (lo - p) * inv, b = (hi - p) * inv;
@@ -862,6 +867,7 @@ int ashfoxRoom = ashfoxReceiverRoom(ashfoxReceiver);
 #endif
 float ashfoxSkyAtten = vAshfoxSkyAccess;
 vec4 ashfoxRoomReturn = vec4(0.0);
+int ashfoxFixtureCount = 0;
 uint ashfoxVisible = 0u, ashfoxPane = 0u;
 vec3 ashfoxIndirect = vec3(0.0);
 vec3 ashfoxSunRay = vec3(0.0);
@@ -876,7 +882,9 @@ if (ashfoxRoom != 0) {
   int start = int(ashfoxRoomReturn.z);
   vec3 lower = ashfoxRoomData(ashfoxRoom).xyz;
   vec3 extent = ashfoxRoomData(ashfoxRoom + 1).xyz - lower;
-  ivec3 grid = ivec3(ashfoxRoomData(start).xyz);
+  ivec4 cells = ivec4(ashfoxRoomData(start));
+  ivec3 grid = cells.xyz;
+  ashfoxFixtureCount = cells.w;
   ivec3 idx = min(grid - 1,ivec3((ashfoxReceiver - lower)/extent*vec3(grid)));
   uvec4 mask = uvec4(ashfoxRoomData(start + 1 + idx.x + grid.x*(idx.y+grid.y*idx.z)));
   ashfoxVisible = mask.x | (mask.y << 16u);
@@ -1016,6 +1024,21 @@ if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
 
 // @section lights_body
 if (ashfoxRoom != 0) {
+  int gridAt = int(ashfoxRoomReturn.z);
+  for (int j = 1; j <= ashfoxFixtureCount; ++j) {
+    vec4 lamp = ashfoxRoomData(gridAt - 2*j);
+    vec3 ray = lamp.xyz - ashfoxReceiver;
+    float d2 = dot(ray, ray);
+    if (d2 >= lamp.w*lamp.w || ashfoxRoomBlocked(ashfoxRoom, ashfoxReceiver, ray)) continue;
+    vec4 power = ashfoxRoomData(gridAt - 2*j + 1);
+    float phase = uAshfoxRoomLight.y * 3.3 + lamp.y;
+    float flicker = 1.0 + power.w * (sin(phase)*0.7 + sin(phase*2.63)*0.3);
+    directLight.color = power.rgb * (flicker * getDistanceAttenuation(sqrt(d2), lamp.w, 2.0) / uAshfoxRoomLight.x);
+    directLight.direction = normalize(mat3(viewMatrix) * (ray * mat3(uAshfoxLampFrame)));
+    directLight.visible = true;
+    RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+    ashfoxIndirect += ashfoxRoomBounce(directLight.color, d2, ashfoxRoomReturn.xy);
+  }
   reflectedLight.indirectDiffuse = ashfoxIndirect * BRDF_Lambert(material.diffuseContribution);
 } else {
   reflectedLight.indirectDiffuse *= ashfoxSkyAtten;
