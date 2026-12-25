@@ -300,7 +300,7 @@ export class ClusterDraw {
     if (changed) visible.needsUpdate = true;
   }
 
-  animate(time: number | null, eye: THREE.Vector3) {
+  private pruneViews() {
     for (const views of this.views)
       for (const [camera, view] of views) {
         if (!view.used) {
@@ -309,6 +309,10 @@ export class ClusterDraw {
         }
         view.used = false;
       }
+  }
+
+  animate(time: number | null, eye: THREE.Vector3) {
+    this.pruneViews();
     const poses = this.data.tables.poses;
     const data = poses.image.data!;
     let changed = false;

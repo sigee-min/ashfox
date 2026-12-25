@@ -134,6 +134,33 @@ const modelDraws = (
   return refuseWorld(`${path} has inconsistent prop runs`);
 };
 
+const propDraws = (
+  parts: readonly ReturnType<typeof modelDraws>[],
+  entries: readonly (RegionalPlacement | RegionalDecoration)[],
+) => {
+  const groups = new Set<string>();
+  const split = new Set<string>();
+  const seen = new Set<number>();
+  let native = 0;
+  let web = 0;
+  for (const entry of entries) {
+    const { archetype } = entry;
+    const count = 'cells' in entry ? entry.cells.length : 1;
+    if (!count) continue;
+    const { instances, flat, groups: keys, relief } = parts[archetype]!;
+    for (const key of keys) {
+      if (relief.has(key) && (count > 1 || groups.has(key))) split.add(key);
+      groups.add(key);
+    }
+    // Native gathers the cells of each decoration. WebGL gathers all placements
+    // of a model across the tile but can split the relief parts by distance.
+    native += instances;
+    web += instances * Math.min(count, 2) - (seen.has(archetype) ? flat : 0);
+    seen.add(archetype);
+  }
+  return groups.size + Math.max(native, web + split.size);
+};
+
 /** Bound color submissions even without indirect or multi draw. Shared geometry
  * bins draw once. Independent scenes can split per placement and per joint. */
 export const createWorldGate = (header: RegionalHeader, read: (path: string) => Uint8Array) => {
@@ -158,28 +185,9 @@ export const createWorldGate = (header: RegionalHeader, read: (path: string) => 
     const scatter = placements.filter(
       ({ id, archetype }) => !id.startsWith('lot:') && !header.archetypes[archetype]!.behaviour,
     );
-    const groups = new Set<string>();
-    const split = new Set<string>();
-    const seen = new Set<number>();
-    let native = 0;
-    let web = 0;
-    for (const entry of [...scatter, ...list<RegionalDecoration>('decoration')]) {
-      const { archetype } = entry;
-      const count = 'cells' in entry ? entry.cells.length : 1;
-      if (!count) continue;
-      const { instances, flat, groups: keys, relief } = parts[archetype]!;
-      for (const key of keys) {
-        if (relief.has(key) && (count > 1 || groups.has(key))) split.add(key);
-        groups.add(key);
-      }
-      // Native gathers the cells of each decoration. WebGL gathers all placements
-      // of a model across the tile but can split the relief parts by distance.
-      native += instances;
-      web += instances * Math.min(count, 2) - (seen.has(archetype) ? flat : 0);
-      seen.add(archetype);
-    }
     const closing = Number(Object.values(tile.closing).some((side) => side.count > 0));
-    const draws = terrain + closing + groups.size + Math.max(native, web + split.size);
+    const draws =
+      terrain + closing + propDraws(parts, [...scatter, ...list<RegionalDecoration>('decoration')]);
 
     if (draws > MAX_TILE_DRAWS) {
       refuseWorld(`${name} draws ${draws} times without buildings and residents`);

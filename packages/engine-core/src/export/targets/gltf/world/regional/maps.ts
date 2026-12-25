@@ -382,6 +382,9 @@ function matchesRuns(actual: readonly RegionalClusterRun[] | undefined, batch: R
 
 const colorPasses = (m?: GltfMaterial) => (m?.doubleSided && m.alphaMode === 'BLEND' ? 2 : 1);
 
+const hasRelief = (extras?: GltfMaterial['extras']) =>
+  Boolean(extras?.ashfoxArray || extras?.ashfoxTerrainArray || extras?.pomDepthM);
+
 export const regionalModelDraws = (bytes: Uint8Array, batch?: RegionalBatch) => {
   const parsed = parseGlbContainer<ModelDocument>(bytes);
   if (!parsed) return;
@@ -400,21 +403,16 @@ export const regionalModelDraws = (bytes: Uint8Array, batch?: RegionalBatch) => 
     if (node.mesh === undefined) continue;
     for (const p of doc.meshes![node.mesh]!.primitives) {
       const m = doc.materials?.[p.material!];
-      const extras = m?.extras;
-      const depth = extras?.ashfoxArray || extras?.ashfoxTerrainArray || extras?.pomDepthM;
+      const depth = hasRelief(m?.extras);
       if (!batch) {
         // One flat primitive always shares at least one pass across placements on WebGL.
-        if (!depth) flat++;
+        flat += Number(!depth);
         const passes = colorPasses(m);
         instances += passes * uncombined(doc, bin, p, node.skin, driver);
         continue;
       }
       const surface = batch.surfaces[p.material!];
-      if (
-        !m ||
-        (surface ? m.extras?.ashfoxArray !== undefined : m.extras?.ashfoxArray !== 'archetype')
-      )
-        return;
+      if (!m || m.extras?.ashfoxArray !== (surface ? undefined : 'archetype')) return;
       const group = drawGroup(p, m, surface?.page, cast);
       groups.add(group);
       if (depth) relief.add(group);
