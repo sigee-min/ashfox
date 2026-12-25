@@ -9,6 +9,7 @@
 
 use super::look::AshfoxRegionalLook;
 use super::maps::{MapAssets, MapFiles, read_maps};
+use super::playback::{Clip, Timing};
 use super::ready::{Uploads, Waiting};
 use super::spawn::WorldPicture;
 use crate::regional::plugin::AshfoxRegionalState;
@@ -17,6 +18,7 @@ use ashfox_bevy_foundation::regional::{RegionalArchetype, RegionalFileRef, Regio
 use ashfox_bevy_foundation::{AshfoxWorldPhase, AssetKey, GlbDecodeLimits, normalize_glb};
 use ashfox_bevy_look::layers::AshfoxLayerArrays;
 use ashfox_bevy_look::render::AshfoxLookSceneRoot;
+use bevy::animation::graph::AnimationGraph;
 use bevy::asset::io::embedded::EmbeddedAssetRegistry;
 use bevy::asset::{AssetServer, Assets, Handle, LoadState, RenderAssetUsages};
 use bevy::camera::visibility::Visibility;
@@ -35,14 +37,14 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The bytes of a model and of its textures.
-type ModelFiles = (Vec<u8>, Vec<MapFiles>);
+type ModelFiles = (Vec<u8>, Vec<MapFiles>, Option<Timing>);
 
 enum Model {
     /// The files on their way and the path they will be handed to Bevy under.
     Reading(Task<Result<ModelFiles, String>>, String),
-    Loading(Handle<Gltf>, String, Vec<MapFiles>),
+    Loading(Handle<Gltf>, String, Vec<MapFiles>, Option<Timing>),
     /// The scene that is placed and the file it came from, which names its clips.
-    Ready(Handle<WorldAsset>, Handle<Gltf>),
+    Ready(Handle<WorldAsset>, Handle<Gltf>, Option<Clip>),
     /// Failed for good, and why; its placements stay empty.
     Missing(String),
 }
@@ -107,7 +109,8 @@ async fn read_model(
             normalize_glb(&bytes, &file.path, &limits).map_err(|e| e.to_string())
         })
         .await?;
-    Ok((glb.bytes, maps))
+    let timing = Timing::read(&glb.bytes);
+    Ok((glb.bytes, maps, timing))
 }
 
 /// Starts on one GLB of an archetype, to be handed to Bevy under `name`.
@@ -137,7 +140,7 @@ fn start(
 
 /// Takes the bytes of a model that will not be loaded out of memory.
 fn forget(model: Option<Model>, memory: &EmbeddedAssetRegistry) {
-    if let Some(Model::Loading(_, path, _)) = model {
+    if let Some(Model::Loading(_, path, ..)) = model {
         memory.remove_asset(Path::new(&path));
     }
 }
@@ -207,7 +210,7 @@ impl Models {
             commands.entity(template.scene).try_despawn();
         }
         for model in self.models.values().chain(self.insides.values()) {
-            if let Model::Loading(_, path, _) = model {
+            if let Model::Loading(_, path, ..) = model {
                 let path = PathBuf::from(path);
                 commands.queue(move |world: &mut bevy::ecs::world::World| {
                     world
@@ -253,15 +256,16 @@ impl Models {
         memory: &EmbeddedAssetRegistry,
         files: &Assets<Gltf>,
         assets: &mut MapAssets,
+        mut graphs: Option<&mut Assets<AnimationGraph>>,
     ) {
         for (&at, model) in self.models.iter_mut().chain(&mut self.insides) {
             match model {
                 Model::Reading(task, path) => match block_on(poll_once(task)) {
-                    Some(Ok((bytes, maps))) => {
+                    Some(Ok((bytes, maps, timing))) => {
                         let path = std::mem::take(path);
                         memory.insert_asset(PathBuf::from(&path), Path::new(&path), bytes);
                         let file = server.load(format!("embedded://{path}"));
-                        *model = Model::Loading(file, path, maps);
+                        *model = Model::Loading(file, path, maps, timing);
                     }
                     Some(Err(message)) => {
                         error!("[ashfox-bevy] regional model {at}: {message}");
@@ -269,7 +273,7 @@ impl Models {
                     }
                     None => {}
                 },
-                Model::Loading(file, path, maps) => {
+                Model::Loading(file, path, maps, timing) => {
                     let scene = match server.load_state(file.id()) {
                         LoadState::Failed(error) => Err(error.to_string()),
                         LoadState::Loaded => {
@@ -287,7 +291,12 @@ impl Models {
                         Err(message) => Err(message),
                         Ok(scene) if server.is_loaded_with_dependencies(scene.id()) => assets
                             .bind(server, &format!("embedded://{path}"), maps)
-                            .map(|()| Model::Ready(scene.clone(), file.clone())),
+                            .map(|()| {
+                                let clip = timing.and_then(|t| {
+                                    t.bind(files.get(file.id())?, graphs.as_deref_mut()?)
+                                });
+                                Model::Ready(scene.clone(), file.clone(), clip)
+                            }),
                         Ok(scene) => {
                             let Some((state, direct, deps)) = server.get_load_states(scene.id())
                             else {
@@ -312,15 +321,21 @@ impl Models {
     /// The scene and the file of a model, once it is ready.
     pub(crate) fn scene_and_file(&self, at: usize) -> Option<(Handle<WorldAsset>, Handle<Gltf>)> {
         match self.models.get(&at)? {
-            Model::Ready(scene, file) => Some((scene.clone(), file.clone())),
+            Model::Ready(scene, file, ..) => Some((scene.clone(), file.clone())),
             _ => None,
         }
     }
 
-    /// `None` while the model is on its way.
+    /// Binds motion only for a model with an authored clip.
+    pub(crate) fn play(&self, at: usize, entity: &mut EntityCommands, id: &str, slot: usize) {
+        if let Some(Model::Ready(_, _, Some(clip))) = self.models.get(&at) {
+            clip.place(entity, id, slot);
+        }
+    }
+
     fn get(&self, at: usize) -> Option<Option<&Handle<WorldAsset>>> {
         match self.models.get(&at)? {
-            Model::Ready(handle, _) => Some(Some(handle)),
+            Model::Ready(handle, ..) => Some(Some(handle)),
             Model::Missing(_) => Some(None),
             Model::Reading(..) | Model::Loading(..) => None,
         }
@@ -329,7 +344,7 @@ impl Models {
 
 fn outcome(model: &Model) -> Option<Result<&Handle<WorldAsset>, &str>> {
     match model {
-        Model::Ready(handle, _) => Some(Ok(handle)),
+        Model::Ready(handle, ..) => Some(Ok(handle)),
         Model::Missing(message) => Some(Err(message)),
         Model::Reading(..) | Model::Loading(..) => None,
     }
@@ -341,6 +356,7 @@ struct Exterior(String);
 #[derive(SystemParam)]
 pub(crate) struct Scenes<'w, 's> {
     server: Res<'w, AssetServer>,
+    files: Res<'w, Assets<Gltf>>,
     pub(crate) memory: Res<'w, EmbeddedAssetRegistry>,
     spawner: Res<'w, WorldInstanceSpawner>,
     pub(crate) look: Res<'w, AshfoxRegionalLook>,
@@ -429,16 +445,20 @@ pub(crate) fn raise_models(
     mut state: ResMut<AshfoxRegionalState>,
     uploads: Res<Uploads>,
     mut shapes: ResMut<Assets<Mesh>>,
-    files: Res<Assets<Gltf>>,
     mut maps: MapAssets,
+    mut graphs: Option<ResMut<Assets<AnimationGraph>>>,
 ) {
     let state = &mut *state;
     for open in state.open.iter_mut().chain(&mut state.next) {
         let serial = open.serial;
         let picture = &mut open.picture;
-        picture
-            .models
-            .advance(&scenes.server, &scenes.memory, &files, &mut maps);
+        picture.models.advance(
+            &scenes.server,
+            &scenes.memory,
+            &scenes.files,
+            &mut maps,
+            graphs.as_deref_mut(),
+        );
         // A scene is dressed once, so it waits for the arrays.
         if picture.surfaces().is_none() {
             continue;
@@ -489,6 +509,7 @@ fn raise(
             let mut entity = commands.spawn((model, place, ChildOf(tile.root)));
             look.apply(&mut entity);
             if let Some(id) = id {
+                picture.models.play(at, &mut entity, &id, 0);
                 entity.insert(Exterior(id));
             }
             tile.raised.push(entity.id());

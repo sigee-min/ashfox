@@ -39,7 +39,9 @@ import { exportValidatedGltf } from '../exporter';
 import type {
   BoundGltf,
   CompiledGltf,
+  GltfAnimation,
   GltfImage,
+  GltfSkin,
   GltfMesh,
   GltfNode,
   GltfSampler,
@@ -63,6 +65,8 @@ import {
 import { appendCustomInstances, partitionStructureProps } from './structureProps';
 
 interface GltfBuildCtx {
+  readonly animations: GltfAnimation[];
+  readonly skins: GltfSkin[];
   readonly textures: Readonly<Record<string, TextureAsset>>;
   readonly matReg: MaterialRegistry;
   readonly writer: GltfBinaryWriter;
@@ -142,6 +146,8 @@ const createGltfBuildCtx = (
   writer,
   sampleLight,
   sampleFaces,
+  animations: [],
+  skins: [],
   usesGpuInstancing: false,
 });
 
@@ -161,6 +167,8 @@ const finalizeBuiltStructureGltf = (
 ) => {
   const base = ctx.writer.assembleDocument({
     name: product.id,
+    animations: ctx.animations,
+    skins: ctx.skins,
     nodes,
     meshes,
     ...(ordered.length > 0
@@ -179,6 +187,10 @@ const finalizeBuiltStructureGltf = (
           deferVertexCache: ctx.writer.deferVertexCache,
         })
       : { ...base, additionalTextures: new Map<number, TextureAsset>() };
+  // Only joints inherit placement in glTF. Keep skinned meshes outside the LOD hierarchy.
+  withLod.document.nodes.forEach((node, i) => {
+    if (node.skin !== undefined) withLod.document.scenes[0]!.nodes.push(i);
+  });
   return {
     ...withLod,
     // Structure hooks are already in the centred structure frame (compiler/structure/meta/frame).

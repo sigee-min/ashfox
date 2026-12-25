@@ -814,6 +814,7 @@ class RegionalWorld {
     const { activeTime, wind, profile } = this;
     const sky = () => this.atmosphere?.getSkyColor();
     this.weather.update(dt, activeTime, wind, camera, sky(), profile?.precipKind);
+    this.draw.animate(still ? null : this.clock.value, this.eyePoint);
     this.actors.update(still ? 0 : dt, activeTime);
     if (this.particles) {
       const at =

@@ -23,10 +23,12 @@ import {
   type RegionalUniformsOf,
 } from './regionalRelief';
 import { RegionalLinkError } from './regionalPrograms';
+import { placementPhase } from './assets';
+import { isAshfoxLoopClip } from './glbPrepare';
 import type { RegionalSource } from './regionalSource';
 import type { RegionalTextures } from './regionalTextures';
 import { separateAttributes, type RegionalTileData } from './regionalTile';
-import type { AshfoxCrowdMeta } from './types';
+import type { AshfoxCrowdMeta, AshfoxHooksDoc } from './types';
 import type { AshfoxWorldAtmosphere } from './worldTypes';
 import { bindWaterMeshes } from './worldWaterMount';
 import type { BindWorldPomOptions } from './worldPomTier';
@@ -128,6 +130,7 @@ const disposeGeometries = (meshes: readonly THREE.Mesh[]): void => {
 };
 
 export interface RegionalArchetypePart {
+  readonly joint?: { driver: THREE.Object3D; local: THREE.Matrix4 };
   readonly geometry: THREE.BufferGeometry;
   /** Replaced by the bound material when the part is first drawn. */
   material: THREE.Material;
@@ -141,6 +144,7 @@ export interface RegionalArchetypePart {
 }
 
 export interface RegionalArchetypeModel {
+  readonly motion?: ReturnType<typeof propMotion>;
   readonly parts: readonly RegionalArchetypePart[];
   /** The box of the file, as the header gives it. */
   readonly bounds: THREE.Box3;
@@ -288,6 +292,71 @@ const partOf = (mesh: THREE.Mesh): RegionalArchetypePart => {
   return { backing, castShadow, geometry, material, matrix: mesh.matrixWorld.clone() };
 };
 
+/** One native mixer per model. The pose is consumed immediately, never cloned per placement. */
+function propMotion({ scene, animations, parser }: ThreeGltf) {
+  const clip = animations[0];
+  if (!clip || !clip.duration) return;
+  let enabled = true;
+  scene.traverse((node) => {
+    const hooks = (node.userData.ashfox as { hooks?: AshfoxHooksDoc } | undefined)?.hooks;
+    if (hooks?.anchors.some((a) => a.schema === 'std.toggle_light' && a.props.default_on === false))
+      enabled = false;
+  });
+  if (!enabled) return;
+  const source = parser.json.animations[0] as { channels: { target: { node: number } }[] };
+  const targets = new Set(source.channels.map((c) => c.target.node));
+  const mixer = new THREE.AnimationMixer(scene);
+  const action = mixer.clipAction(clip).play();
+  const loop = isAshfoxLoopClip(clip);
+  const duration = Number(clip.userData.ashfoxDurationSeconds ?? clip.duration);
+  return {
+    driver(bone: THREE.Object3D) {
+      for (let node: THREE.Object3D | null = bone; node; node = node.parent) {
+        if (targets.has(parser.associations.get(node)?.nodes ?? -1)) return node;
+      }
+      return null;
+    },
+    pose(spot: THREE.Matrix4, time: number) {
+      const phase = placementPhase(spot);
+      action.time = loop ? (time + duration * phase) % duration : Math.min(time, clip.duration);
+      mixer.update(0);
+      scene.updateMatrixWorld(true);
+    },
+  };
+}
+
+/** Ashfox skinning is rigid. Partition the index once, sharing the baked vertex attributes. */
+function jointParts(
+  mesh: THREE.SkinnedMesh,
+  part: RegionalArchetypePart,
+  motion: NonNullable<ReturnType<typeof propMotion>>,
+): RegionalArchetypePart[] {
+  const { index, attributes } = mesh.geometry;
+  const drivers = mesh.skeleton.bones.map(motion.driver);
+  const groups = new Map<THREE.Object3D | null, number[]>();
+  const count = index?.count ?? attributes.position!.count;
+  for (let i = 0; i < count; i++) {
+    const vertex = index ? index.getX(i) : i;
+    const driver = drivers[attributes.skinIndex!.getX(vertex)]!;
+    let indices = groups.get(driver);
+    if (!indices) groups.set(driver, (indices = []));
+    indices.push(vertex);
+  }
+  return [...groups].map(([driver, indices]) => {
+    const geometry = groups.size === 1 ? part.geometry : new THREE.BufferGeometry();
+    if (geometry !== part.geometry) {
+      for (const [name, attr] of Object.entries(part.geometry.attributes))
+        geometry.setAttribute(name, attr);
+      geometry.setIndex(indices);
+      geometry.boundingBox = part.geometry.boundingBox;
+      geometry.boundingSphere = part.geometry.boundingSphere;
+    }
+    if (!driver) return { ...part, geometry };
+    const local = driver.matrixWorld.clone().invert().multiply(part.matrix);
+    return { ...part, geometry, joint: { driver, local } };
+  });
+}
+
 /** The parts of an archetype, or the scene and clips of one that moves. */
 const readModel = async (
   source: RegionalSource,
@@ -296,7 +365,7 @@ const readModel = async (
   archetype: RegionalArchetype,
   signal: AbortSignal,
   inside: boolean,
-): Promise<Pick<RegionalArchetypeModel, 'parts' | 'crowd' | 'own'>> => {
+): Promise<Pick<RegionalArchetypeModel, 'parts' | 'crowd' | 'own' | 'motion'>> => {
   const roles = inside ? ['interior.glb'] : ['exterior.glb', 'bat.json', 'bat.bin'];
   const [model, meta, words] = await Promise.all(
     roles.map((role) => {
@@ -314,7 +383,15 @@ const readModel = async (
     gltf.scene.updateMatrixWorld(true);
     if (!inside && archetype.maps)
       await dress(gltf, archetype.maps, textures, AbortSignal.any([signal, pending.signal]), own);
-    if (!meta || !words) return { parts: meshesOf(gltf.scene).map(partOf), own };
+    if (!meta || !words) {
+      const motion = propMotion(gltf);
+      const parts = meshesOf(gltf.scene).flatMap((mesh) => {
+        const part = partOf(mesh);
+        const skin = mesh as THREE.SkinnedMesh;
+        return motion && skin.isSkinnedMesh ? jointParts(skin, part, motion) : [part];
+      });
+      return { parts, motion, own };
+    }
     const crowd = {
       scene: gltf.scene,
       meta: { ...JSON.parse(new TextDecoder().decode(meta)), texture: 'bat.bin' },
@@ -669,6 +746,44 @@ class RegionalDraw {
   /** What is placed on the shown tiles, plants aside. */
   placements(): readonly RegionalPlacement[] {
     return [...this.shownTiles].flatMap((data) => data.placements);
+  }
+
+  /** Update only the moving instances. The far bucket always holds the rest pose. */
+  animate(time: number | null, eye: THREE.Vector3): void {
+    for (const [key, set] of this.sets) {
+      const model = this.models.get(key);
+      if (!model?.motion || !set.spots.length) continue;
+      this.animateSet(model, model.motion, set, time, eye);
+    }
+  }
+
+  private animateSet(
+    model: RegionalArchetypeModel,
+    motion: NonNullable<RegionalArchetypeModel['motion']>,
+    set: InstanceSet,
+    time: number | null,
+    eye: THREE.Vector3,
+  ): void {
+    let near = 0;
+    for (const [slot, spot] of set.spots.entries()) {
+      const reached = this.reached.get(spot);
+      const live =
+        time !== null && this.box.copy(model.bounds).applyMatrix4(spot).distanceToPoint(eye) <= 32;
+      if (live) motion.pose(spot, time);
+      for (const [i, part] of model.parts.entries()) {
+        if (!part.joint || (set.far[i] && !reached)) continue;
+        const { driver, local } = part.joint;
+        if (live) this.instance.multiplyMatrices(spot, driver.matrixWorld).multiply(local);
+        else this.instance.multiplyMatrices(spot, part.matrix);
+        set.meshes[i]!.setMatrixAt(set.far[i] ? near : slot, this.instance);
+      }
+      if (reached) near++;
+    }
+    set.meshes.forEach((mesh, i) => {
+      if (!model.parts[i]!.joint) return;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+    });
   }
 
   /** Writes depth only for what relief can show on, seen from an eye in world space. */

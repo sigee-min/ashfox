@@ -5,7 +5,10 @@ import * as THREE from 'three';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 import '../../../library/sdk/three/adapters/v185';
-import { createRegionalModels } from '../../../library/sdk/three/core/regionalDraw';
+import {
+  createRegionalDraw,
+  createRegionalModels,
+} from '../../../library/sdk/three/core/regionalDraw';
 import { openRegionalSource } from '../../../library/sdk/three/core/regionalSource';
 import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
@@ -16,18 +19,21 @@ import { built, deliveryWorld, NEAR } from '../support/regionaldelivery';
 
 /** A cube of bind space 0..1 whose one joint stands it at x 1..3, y and z 0..2. */
 const jointed = () => {
-  const bin = new Uint8Array(288);
+  const bin = new Uint8Array(320);
   const view = new DataView(bin.buffer);
   for (let at = 0; at < 8; at += 1) {
     for (let c = 0; c < 3; c += 1) view.setInt16(at * 8 + c * 2, (at >> c) & 1, true);
     view.setFloat32(96 + at * 16, 1, true);
   }
   for (let c = 0; c < 4; c += 1) view.setFloat32(224 + c * 20, 1, true);
+  new Float32Array(bin.buffer, 288).set([0, 1, 1, 0, 0, 2, 0, 0]);
   const bufferViews = [
     { buffer: 0, byteOffset: 0, byteLength: 64, byteStride: 8 },
     { buffer: 0, byteOffset: 64, byteLength: 32 },
     { buffer: 0, byteOffset: 96, byteLength: 128 },
     { buffer: 0, byteOffset: 224, byteLength: 64 },
+    { buffer: 0, byteOffset: 288, byteLength: 8 },
+    { buffer: 0, byteOffset: 296, byteLength: 24 },
   ];
   const cube = { componentType: 5122, count: 8, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 1] };
   const accessors = [
@@ -35,6 +41,8 @@ const jointed = () => {
     { bufferView: 1, componentType: 5121, count: 8, type: 'VEC4' },
     { bufferView: 2, componentType: 5126, count: 8, type: 'VEC4' },
     { bufferView: 3, componentType: 5126, count: 1, type: 'MAT4' },
+    { bufferView: 4, componentType: 5126, count: 2, type: 'SCALAR', min: [0], max: [1] },
+    { bufferView: 5, componentType: 5126, count: 2, type: 'VEC3' },
   ];
   const attributes = { POSITION: 0, JOINTS_0: 1, WEIGHTS_0: 2 };
   const document = {
@@ -46,6 +54,13 @@ const jointed = () => {
       { translation: [1, 0, 0], scale: [2, 2, 2] },
     ],
     meshes: [{ primitives: [{ attributes }] }],
+    animations: [
+      {
+        extras: { ashfoxLoop: 'loop' },
+        samplers: [{ input: 4, output: 5 }],
+        channels: [{ sampler: 0, target: { node: 1, path: 'translation' } }],
+      },
+    ],
     skins: [{ joints: [1], inverseBindMatrices: 3 }],
     accessors,
     bufferViews,
@@ -67,11 +82,51 @@ const boxesOfProps = async (root: string) => {
   const models = createRegionalModels(source, textures, assert.fail, signal, skip, skip);
   const inside = source.index.header.archetypes.find((held) => held.interior)!.interior!;
   const [{ archetype }] = inside.props as [spec.RegionalProp];
-  await models.load(archetype);
+  await models.loadInside(archetype);
   const { parts, bounds } = models.models.get(archetype)!;
   const drawn = new THREE.Box3();
   for (const { geometry, matrix } of parts)
     drawn.union(geometry.boundingBox!.clone().applyMatrix4(matrix));
+  const scene = new THREE.Group();
+  const deps = {
+    root: scene,
+    atmosphere: skip,
+    bindWindows: skip,
+    bindFlora: skip,
+    pomOptions: () => ({}),
+    waterMeshes: new Set<THREE.Mesh>(),
+    adoptWaterConfig: skip,
+    uniformsOf: skip,
+    compile: skip,
+  };
+  const draw = createRegionalDraw(deps, source.index.header, models.models);
+  const spots = new Map([
+    [archetype, [new THREE.Matrix4(), new THREE.Matrix4().makeTranslation(0, 0, 3)]],
+  ]);
+  draw.furnish(spots, new Set());
+  const x = (time: number | null, from = 0) => {
+    draw.animate(time, new THREE.Vector3(from, 0, 0));
+    const mesh = scene.children[0]!.children[0] as THREE.InstancedMesh;
+    assert.equal(mesh.count, 2);
+    return [0, 1].map((i) => mesh.instanceMatrix.array[i * 16 + 12]);
+  };
+  const rest = x(null);
+  assert.notEqual(x(0)[0], x(0)[1]);
+  assert.notDeepEqual(x(0), x(0.5));
+  assert.deepEqual(x(0), x(1));
+  assert.deepEqual(x(0.5, 100), rest);
+  const sample = x(0.5);
+  for (let i = 0; i < 2; i++) {
+    draw.furnish(new Map(), new Set());
+    draw.forget(archetype);
+    assert.ok(models.drop(archetype));
+    assert.equal(scene.children.length, 0);
+    await models.loadInside(archetype);
+    draw.furnish(spots, new Set());
+    assert.equal(scene.children.length, 1);
+    assert.deepEqual(x(0.5), sample);
+  }
+  draw.dispose();
   models.dispose();
   return [drawn, bounds];
 };

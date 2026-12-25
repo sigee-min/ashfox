@@ -562,6 +562,7 @@ structure mini_oak {
       ['pack', 'pk.p_block', 'pk.p_block', 16, '16'],
       ['mixed', 'pk.p_block', 'solids.block_stone_bricks', 16, '16,32'],
       ['furniture', 'solids.block_stone_bricks', 'solids.block_cobblestone', 32, '32'],
+      ['motion', 'solids.block_stone_bricks', 'solids.block_cobblestone', 32, '32'],
       ['stained', 'shapes.block_oak_trapdoor', 'shapes.block_cyan_stained_glass_pane', 32, '32'],
     ] as const;
     // The panes of these rows by their glass tile, whatever their material says of itself.
@@ -578,6 +579,7 @@ structure mini_oak {
         .map(([as, dir]) => `import "${as === 'pk' ? './pack.ashfox' : `${dir}/${as}`}" as ${as};`)
         .join(' ');
     for (const [family, f, g, size, tiles] of texelRows) {
+      const furnished = family === 'furniture' || family === 'motion';
       const packed = `${f} ${g}`.includes('pk.');
       const compiled = exportNonWorldDirectoryWorkspace(
         JSON.stringify({
@@ -607,12 +609,24 @@ structure mini_oak {
           {
             path: 'assets/structures/t.ashfox',
             source: `ashfox 1 structure t {
-  ${uses(family === 'furniture' ? `${f} ${g} barrel. shapes.` : `${f} ${g}`)}
+  ${uses(furnished ? `${f} ${g} barrel. shapes.` : `${f} ${g}`)}
+  ${family === 'motion' ? 'import "std/asset/furniture/pendant" as wick;' : ''}
   size = (7b, 5b, 7b);
-  palette { f = ${f}; g = ${g}; ${family === 'furniture' ? 'pane = shapes.block_glass_pane;' : ''} }
+  palette { f = ${f}; g = ${g}; ${furnished ? 'pane = shapes.block_glass_pane;' : ''} }
   box { from = (0b, 1b, 0b); to = (1b, 2b, 0b); block = f; }
   box { from = (4b, 1b, 0b); to = (5b, 2b, 0b); block = g; }
-  ${family === 'furniture' ? cask : ''}
+  ${
+    family === 'furniture'
+      ? cask
+      : family === 'motion'
+        ? cask.replace(
+            'interior {',
+            `interior {
+    place left { asset = wick; }
+    place right { asset = wick; }`,
+          )
+        : ''
+  }
 }`,
           },
         ],
@@ -627,6 +641,29 @@ structure mini_oak {
       const alphaByMaterial = new Map<string, string | undefined>();
       {
         const { doc, bin, binBytes } = parseGlb(glb);
+        if (family === 'motion') {
+          const skins = doc.nodes.flatMap((node, i) => ('skin' in node ? [i] : []));
+          assert.ok(
+            skins.length &&
+              skins.every(
+                (i) =>
+                  doc.scenes?.[0]?.nodes?.includes(i) &&
+                  !doc.nodes.some((n) => n.children?.includes(i)),
+              ),
+          );
+          assert.equal(doc.animations?.length, 1);
+          const clip = doc.animations[0]!;
+          assert.equal(clip.channels.length, 2 * clip.samplers.length);
+          const targets = clip.channels.filter((c) => c.sampler === 0).map((c) => c.target.node);
+          assert.equal(new Set(targets).size, 2);
+          assert.ok(
+            clip.samplers.some(({ output }) => {
+              const values = readAccessor(doc, bin, output, new Map());
+              return values.some((v, i) => v !== values[i % 3]);
+            }),
+          );
+          continue;
+        }
         const axes = new Set<number>();
         const seen = new Set<number>();
         for (const node of doc.nodes.filter((n) => n.mesh !== undefined)) {
