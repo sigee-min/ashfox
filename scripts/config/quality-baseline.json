@@ -594,18 +594,6 @@
     "all": [
       {
         "members": [
-          "packages/library/sdk/spec/water.ts",
-          "packages/library/sdk/spec/waterWire.ts",
-          "packages/library/sdk/spec/worldManifest.ts"
-        ],
-        "edges": [
-          "packages/library/sdk/spec/water.ts -> packages/library/sdk/spec/worldManifest.ts [type]",
-          "packages/library/sdk/spec/waterWire.ts -> packages/library/sdk/spec/water.ts [runtime]",
-          "packages/library/sdk/spec/worldManifest.ts -> packages/library/sdk/spec/waterWire.ts [runtime]"
-        ]
-      },
-      {
-        "members": [
           "packages/library/sdk/three/core/temporalCamera/frameBindings.ts",
           "packages/library/sdk/three/core/temporalCamera/producers.ts"
         ],
