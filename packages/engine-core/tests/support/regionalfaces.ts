@@ -297,6 +297,12 @@ export const insides = (directory: string): readonly spec.RegionalArchetype[] =>
   const hall = header.archetypes.find(({ id }) => id === 'kit.hall')!;
   const roles = hall.files.map(({ role }) => role);
   assert.deepEqual(roles, ['exterior.glb', 'interior.glb']);
+  const { doc } = parseGlb(readFileSync(join(directory, hall.files[0]!.path)));
+  const panes = doc.materials!.filter((m) => m.alphaMode === 'BLEND');
+  assert.equal(panes.length, 1);
+  assert.ok(!panes[0]!.pbrMetallicRoughness?.baseColorTexture);
+  const backing = doc.materials!.find((m) => m.name?.includes('_backing_gallery'));
+  assert.ok(backing?.extras?.ashfoxWindowGlow);
   const { props } = hall.interior!;
   const [x, z] = hall.pivot;
   assert.deepEqual(

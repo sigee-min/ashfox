@@ -196,8 +196,9 @@ const recordLodTexture = (
   material: number | undefined,
 ): void => {
   if (!texture || material === undefined) return;
-  const index = st.materials[material]!.pbrMetallicRoughness.baseColorTexture!.index;
-  if (index >= initialCount) st.additionalTextures.set(index, texture);
+  // A pane shows no map of its texture.
+  const index = st.materials[material]!.pbrMetallicRoughness.baseColorTexture?.index;
+  if (index !== undefined && index >= initialCount) st.additionalTextures.set(index, texture);
 };
 
 const hasNormalTex = (st: LodEmitState) => (matIdx: number | undefined) =>

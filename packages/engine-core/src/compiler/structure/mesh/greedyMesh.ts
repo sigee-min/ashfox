@@ -1,6 +1,7 @@
 import { type BatchDraft,BatchStore,type MeshCtx,type NonFullScratch,pushQuad } from './batch';
 import { computeFaceShade,type MutableFaceShadeInfo } from './lightBake';
 import { packGreedyMesh } from './atlasPack';
+import { isPaneTile } from './atlasSheet';
 import {
 buildTileTable,
 collectPropInstances,
@@ -475,6 +476,13 @@ const initGreedyState = (
   };
 };
 
+/** Glass that does not emit carries no baked shade. The interior's boxes follow and bake their own. */
+const unshadePanes = (g: GreedyState, isPane: (tileId: string) => boolean): void => {
+  for (const store of [g.fullBatches, g.ctx.batches, g.intFullBatches, g.intBatches])
+    for (const batch of store.values())
+      if (batch.layer !== 'emissive' && isPane(batch.tileId)) batch.colors.subarray().fill(1);
+};
+
 type StructureDraftOptions = StructureTrimOptions & {
   readonly cutawayY?: number;
   readonly descriptors?: readonly BlockDescriptor[];
@@ -491,6 +499,7 @@ const draftWithCaps = (
   customModels: Readonly<Record<string, CompiledModel>>,
   options?: StructureDraftOptions,
   capTileFor?: (tileId: string) => string,
+  isPane?: (tileId: string) => boolean,
 ) => {
   const maxY = Math.min(grid.size[1], options?.cutawayY ?? grid.size[1]);
   const descriptors = options?.descriptors ?? grid.states.map(describeBlockState);
@@ -500,6 +509,7 @@ const draftWithCaps = (
   const nonFullCount = emitNonFullBlocks(g, baseProfile);
   const articulatedGables = new Set<GableCellKey>();
   const trimCount = emitArchitecturalTrims(g.ctx, g.scratch, baseProfile, articulatedGables);
+  if (isPane) unshadePanes(g, isPane);
   const interiorInstances = shiftInstanceOriginY(
     emitInteriorBakedMeshes(grid, g.intBatches, customModels, maxY, lighting),
     grid.originY ?? 0,
@@ -528,6 +538,7 @@ export const buildStructureBakedMesh = (
     customModels,
     options,
     masonryCapLookup(catalog),
+    (tile) => isPaneTile(catalog, options.trimProfiles?.tileSource(tile) ?? tile),
   );
   const { blockSettings } = options;
   const packed = packGreedyMesh(

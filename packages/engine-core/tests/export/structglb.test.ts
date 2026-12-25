@@ -33,6 +33,7 @@ import {
   type BufferViewCache,
   type GlbDoc,
 } from '../support/glb';
+import { getArtDirectionMaterial } from '../../../library/sdk/spec/artDirection';
 import { testStructureCatalog } from '../support/look';
 import { registerTest } from '../support/pending';
 import { loadStdLibsCached } from '../support/stdlibs';
@@ -549,7 +550,8 @@ structure mini_oak {
     const cask = `floor ground { at = 0b; height = 4b; room hall { from = (1b, 1b); size = (5b, 5b);
     kind = living; wall = f; floor = f; ceiling = f;
     interior { place cask { asset = barrel; at = (3, 1, 3); facing = south; } } }
-    facade hall.east { window { at = center; size = (2b, 2b); y_offset = 1b; glass = pane; } } }`;
+    facade hall.east { window { at = center; size = (2b, 2b); y_offset = 1b; glass = pane; } }
+    facade hall.west { window { at = center; size = (2b, 2b); y_offset = 1b; glass = pane; stained_glass_color = "#3366cc"; } } }`;
     type Relief = { reliefDepthM: number };
     const texelRows = [
       ['masonry', 'solids.block_stone_bricks', 'solids.block_cobblestone', 32, '32'],
@@ -560,7 +562,11 @@ structure mini_oak {
       ['pack', 'pk.p_block', 'pk.p_block', 16, '16'],
       ['mixed', 'pk.p_block', 'solids.block_stone_bricks', 16, '16,32'],
       ['furniture', 'solids.block_stone_bricks', 'solids.block_cobblestone', 32, '32'],
+      ['stained', 'shapes.block_oak_trapdoor', 'shapes.block_cyan_stained_glass_pane', 32, '32'],
     ] as const;
+    // The panes of these rows by their glass tile, whatever their material says of itself.
+    const isPane = (name = '') => /^struct_(cutout|translucent)_(\w+_stained_)?glass$/.test(name);
+    const clearGlass = getArtDirectionMaterial('glass_clear');
     const texelPack = (size: number) => `ashfox 1 module pack {
   export design p_tex : surface_texture { size = ${size}px; seed = 3; relief = 0.02; ramp = [#7a7d80, #94979a]; layers = [{ kernel = fbm; scale = 4; amount = 0.6; }]; roughness = { base = 0.8; from_height = 0; }; }
   export design p_face : surface { tiles = [p_tile]; finish = stone; relief_pattern = none; contact = stone; texture = p_tex; material = stone; flags = { architecture = true; }; }
@@ -627,6 +633,14 @@ structure mini_oak {
           for (const prim of doc.meshes[node.mesh!]!.primitives) {
             const mat = doc.materials![prim.material!]!;
             alphaByMaterial.set(mat.name!, mat.alphaMode);
+            if (isPane(mat.name)) {
+              assert.equal(mat.alphaMode, 'BLEND');
+              const pbr = mat.pbrMetallicRoughness!;
+              assert.ok(!pbr.baseColorTexture && !mat.normalTexture);
+              if (family !== 'stained')
+                assert.deepEqual(pbr.baseColorFactor, [...clearGlass.albedoLinear, 0.0784]);
+              continue;
+            }
             assert.ok(mat.normalTexture && mat.pbrMetallicRoughness?.metallicRoughnessTexture);
             const image = readImage(
               doc,
@@ -693,8 +707,8 @@ structure mini_oak {
         assert.equal(axes.size, 3, `${family}: faces in every direction`);
         assert.equal([...seen].sort().join(), tiles, family);
       }
-      const clear = [...alphaByMaterial.values()].includes('BLEND');
-      assert.equal(clear, family === 'furniture', `${family}: clear pane apart from solids`);
+      const panes = [...alphaByMaterial.keys()].filter(isPane);
+      assert.equal(panes.length > 0, ['frame', 'furniture', 'stained'].includes(family));
       const casks = [...alphaByMaterial.keys()].filter((name) => name.includes('furniture'));
       assert.equal(casks.length > 0, family === 'furniture', `${family}: furniture presence`);
     }
