@@ -326,6 +326,7 @@ fn fragment(
     let in = vertex_output;
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     let room = room_at(in.world_position.xyz, in.world_normal);
+    var fixture = false;
     var here = wet;
     let tag = get_tag(in.instance_index);
     if (tag >> 31u) != 0u {
@@ -351,7 +352,8 @@ fn fragment(
             let wn = pbr_input.world_normal;
             let t = normalize(in.world_tangent.xyz);
             pbr_input.N = normalize(t * n.x + cross(wn, t) * in.world_tangent.w * n.y + wn * n.z);
-            let gain = select(0.0, layers.glow_gain, layer >= layers.glow_from);
+            fixture = layer >= layers.glow_from;
+            let gain = select(0.0, layers.glow_gain, fixture && room == layers.room_end);
             let glow = pbr_input.material.emissive.rgb * base.rgb * gain;
             pbr_input.material.emissive = vec4<f32>(glow, 0.0);
             if ((layers.dry[layer / 128u][(layer / 32u) % 4u] >> (layer % 32u)) & 1u) != 0u {
@@ -397,7 +399,7 @@ fn fragment(
     var out: FragmentOutput;
     if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
         if room < layers.room_end {
-            out.color = room_light(room,pbr_input);
+            out.color = room_light(room,pbr_input,fixture);
         } else {
             out.color = apply_pbr_lighting(pbr_input);
         }
@@ -439,7 +441,8 @@ pub fn build_wet_kernel_wgsl() -> String {
 /// Builds the Bevy 0.20.1 WESL shader asset wrapping `wet.wgsl` as the single kernel source.
 pub fn build_wet_extension_shader() -> Shader {
     let source = format!(
-        "{WET_EXT_HEADER}\n{LAYER_BINDINGS}\n{}\n{}\n{WET_EXT_ENTRY}",
+        "{WET_EXT_HEADER}\n{LAYER_BINDINGS}\nconst BASE_EXPOSURE: f32 = {};\n{}\n{}\n{WET_EXT_ENTRY}",
+        crate::BASE_EXPOSURE_LINEAR_SCALE,
         build_wet_kernel_wgsl(),
         include_str!("interiors.wgsl")
     );
