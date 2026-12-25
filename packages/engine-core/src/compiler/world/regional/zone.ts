@@ -13,6 +13,7 @@ import { furnishZone } from './furnish';
 import { extensionNotes, solveLotsAndDoors, type LotPlan, type LotStats } from './lots';
 import { measureHull, measureObject, turnHull, type Hull } from './measure';
 import { populateZone } from './populate';
+import { setCentres } from './centres';
 import { quayOf } from './quay';
 import { cutSteps, type Berth } from './stairs';
 import { claimedBy, reserveZone } from './reserve';
@@ -266,12 +267,14 @@ export const planZone = (
   const built = quayOf(ground, lots.frontage, waterfrontsOf(input, streets.paths));
   const reserved = reserveZone(ground, lots, earlier, built.cells);
   const context = { seed: intent.seed, reserved, publicCells: lots.frontage.publicCells };
+  const dressing = { input, lots, ...streets, span: zone.span };
+  const centres = setCentres(dressing, reserved);
   const walking = items.filter((item) => item.flightTicks === undefined);
   const { objects: placed, skippedSpacings } = populateZone(context, walking);
   stats.skippedSpacings += skippedSpacings;
   const quay = cutSteps(built, reserved, berthsOf(input, streets.paths, walking, placed));
-  const furnished = furnishZone({ input, lots, reserved, quay, ...streets, span: zone.span });
-  const objects = [...placed, ...furnished.objects];
+  const furnished = furnishZone({ ...dressing, reserved, quay });
+  const objects = [...centres.objects, ...placed, ...furnished.objects];
   const cells = groundCells(input, zone, streets, lots, quay);
   const over = builtBox(cells, lots) ?? bounds;
   const flyers = items
@@ -290,16 +293,19 @@ export const planZone = (
     contacts,
     structures,
     objects,
-    kit: furnished.kit,
+    kit: new Map([...centres.kit, ...furnished.kit]),
   };
   return {
     zone: { ...solved, ...(view && { view }) },
     flyers,
-    warnings: extensionNotes(places, lots.frontage).map((message) => ({
+    warnings: [
+      ...extensionNotes(places, lots.frontage).map((message) => ['place.front_extended', message]),
+      ...centres.blocked.map((message) => ['square.centre_blocked', message]),
+    ].map(([code, message]) => ({
       severity: 'warning' as const,
-      code: 'place.front_extended',
+      code: code!,
       file: intent.sourcePath,
-      message,
+      message: message!,
     })),
   };
 };

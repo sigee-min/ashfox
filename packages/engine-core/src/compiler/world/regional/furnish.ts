@@ -9,17 +9,19 @@ import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldBlockIntent, WorldContentRef } from '../../../project/world/intent';
 import { worldBlockHash } from '../../../math/blockHash';
 import type { Bounds2, StreetLot } from '../frontage';
-import { edgeOf, propOf, sectionOf, squareOf } from './lookup';
+import { sectionsOf, squaresOf } from './centres';
+import { isFree, propsOf, settingOf, type Kit } from './kit';
+import { edgeOf, type sectionOf } from './lookup';
 import type { LotPlan } from './lots';
 import type { Quay } from './quay';
-import { measureObject, turned, type ObjectSize } from './measure';
+import { turned } from './measure';
 import { blockSalt } from './populate';
 import { RESERVED, type Reservations } from './reserve';
 import { lotLines, ringLines, rowBeyond, streetLines, type Line, type Slot } from './slots';
 import { wallsOf, type Walls } from './mounts';
-import { beside, objectAt, placed, take, type Setting } from './spots';
+import { beside, objectAt, placed, take } from './spots';
 import { cellKey } from './surfaceMix';
-import { RegionalFailure, type PlacedObject, type RegionalInput } from './types';
+import type { PlacedObject, RegionalInput } from './types';
 
 type Rule = ReturnType<typeof edgeOf>;
 type Section = ReturnType<typeof sectionOf>;
@@ -45,12 +47,6 @@ interface Job {
   readonly rule: Rule;
   readonly lines: readonly Line[];
   readonly open: number;
-}
-
-interface Kit {
-  readonly id: string;
-  readonly file: string;
-  readonly size: ObjectSize;
 }
 
 interface Setter {
@@ -105,40 +101,12 @@ const streetJobs = (context: FurnishContext, sections: ReadonlyMap<string, Secti
   });
 };
 
-/** Every plaza and street square with its frame and the box of its cells. */
-const squaresOf = (context: FurnishContext, sections: ReadonlyMap<string, Section>) => {
-  const { input, lots, plazas } = context;
-  const { publicCells, squares } = lots.frontage;
-  const styled = [
-    ...plazas.map(({ symbol, style, span }) => {
-      const ref = { path: style.packPath, name: style.name };
-      return [symbol, squareOf(input.packs, ref, span), span] as const;
-    }),
-    ...squares.map(({ id, pathId, kind }) => {
-      return [id, sections.get(pathId)![kind]!, context.span] as const;
-    }),
-  ];
-  return styled.flatMap(([id, frame, span]) => {
-    const own = publicCells.filter((c) => c.surface === 'plaza' && c.routeIds.includes(id));
-    if (own.length === 0) return [];
-    const xs = own.map((c) => c.x);
-    const zs = own.map((c) => c.z);
-    const box = {
-      minX: Math.min(...xs),
-      minZ: Math.min(...zs),
-      maxX: Math.max(...xs),
-      maxZ: Math.max(...zs),
-    };
-    return [{ id, frame, box, span }];
-  });
-};
-
-const squareJobs = (context: FurnishContext, sections: ReadonlyMap<string, Section>): Job[] => {
+const squareJobs = (context: FurnishContext): Job[] => {
   const { input, lots, span } = context;
   const { publicCells, walk } = lots.frontage;
   const ways = publicCells.filter((c) => c.surface !== 'plaza');
   const passed = new Set([...ways, ...walk].map((c) => cellKey(c.x, c.z)));
-  return squaresOf(context, sections).flatMap(({ id, frame, box }) => {
+  return squaresOf(context).flatMap(({ id, frame, box }) => {
     let inset = 0;
     const rings = frame.rings.flatMap(({ width, edges, opening }, at) => {
       const depth = inset;
@@ -197,33 +165,6 @@ const itemAt = (setter: Setter, slot: Slot): WorldContentRef => {
   const at = order === 'even' ? setter.set : hashAt(setter, slot, 1);
   return shares[at % shares.length]!;
 };
-
-/** Whether a footprint keeps a clearance from doors, walks and what others set. */
-const isFree = (
-  { mask, index }: Reservations,
-  f: Bounds2,
-  clear: number,
-  own?: ReadonlySet<string>,
-): boolean => {
-  for (let z = f.minZ - clear; z <= f.maxZ + clear; z += 1) {
-    for (let x = f.minX - clear; x <= f.maxX + clear; x += 1) {
-      const at = index(x, z);
-      const flags = at < 0 ? 0 : mask[at]!;
-      if (flags & (RESERVED.walk | RESERVED.sight)) return false;
-      if (flags & RESERVED.taken && !own?.has(cellKey(x, z))) return false;
-    }
-  }
-  return true;
-};
-
-/** A prop as a thing of this block symbol. */
-const settingOf = (symbol: string, { id, size }: Kit): Setting => ({
-  block: { symbol, use: { id } },
-  kind: 'prop',
-  support: 'land',
-  size,
-  behaviour: undefined,
-});
 
 /** A prop of the rule at a slot, facing the way it borders, if it may stand there. */
 const fitted = (setter: Setter, ref: WorldContentRef, slot: Slot): PlacedObject | null => {
@@ -432,50 +373,10 @@ const turns = (setter: Setter, wetness: (line: Line) => number) => {
   });
 };
 
-/**
- * The one object in the middle of each square that states one, set before what the rules set. It
- * keeps the bypass free inside the rings; where a door walk takes the middle it moves as little as
- * it must.
- */
-const setCentres = (
-  context: FurnishContext,
-  sections: ReadonlyMap<string, Section>,
-  prop: (ref: WorldContentRef) => Kit,
-): Setter['objects'] => {
-  const { reserved } = context;
-  return squaresOf(context, sections).flatMap(({ id, frame, box, span }) => {
-    const { center, bypass, rings } = frame;
-    if (!center) return [];
-    const found = prop(center);
-    const { size } = found;
-    const item = settingOf('edge:center', found);
-    const inset = bypass + rings.reduce((sum, ring) => sum + ring.width, 0);
-    const spare = {
-      x: box.maxX - box.minX + 1 - 2 * inset - size.sizeX,
-      z: box.maxZ - box.minZ + 1 - 2 * inset - size.sizeZ,
-    };
-    const spots = Array.from({ length: Math.max(0, spare.x + 1) }, (_, dx) =>
-      Array.from({ length: Math.max(0, spare.z + 1) }, (_, dz) => ({ dx, dz })),
-    ).flat();
-    const off = ({ dx, dz }: (typeof spots)[number]) =>
-      Math.abs(2 * dx - spare.x) + Math.abs(2 * dz - spare.z);
-    for (const spot of spots.sort((a, b) => off(a) - off(b))) {
-      const at = { x: box.minX + inset + spot.dx, z: box.minZ + inset + spot.dz };
-      const facing = { dx: 0, dz: 1 } as const;
-      const object = objectAt(reserved, item, { ...at, facing }, RESERVED.street);
-      if (object && isFree(reserved, object.footprint, 0)) return [take(reserved, object)];
-    }
-    const message = `Square "${id}" has no room for its centre with ${bypass} blocks round it.`;
-    throw new RegionalFailure({ code: 'world.no-room', message, span });
-  });
-};
-
 export const furnishZone = (context: FurnishContext): Furnishing => {
-  const { input, lots, reserved, paths, span } = context;
-  const sections = new Map(
-    paths.map((path) => [path.symbol, sectionOf(input.packs, path.street, path.span)]),
-  );
-  const jobs = [...streetJobs(context, sections), ...squareJobs(context, sections)]
+  const { input, lots, reserved, span } = context;
+  const sections = sectionsOf(context);
+  const jobs = [...streetJobs(context, sections), ...squareJobs(context)]
     // A face is where the ground drops and where a house stands behind its wall foot.
     .map((job) => {
       if (job.rule.attach !== 'wall') return job;
@@ -483,16 +384,7 @@ export const furnishZone = (context: FurnishContext): Furnishing => {
       return { ...job, lines };
     })
     .sort((a, b) => rankOf(a.rule) - rankOf(b.rule) || (a.rule.name < b.rule.name ? -1 : 1));
-  const kits = new Map<string, Kit>();
-  const prop = (ref: WorldContentRef): Kit => {
-    const { id, file } = propOf(input.packs, ref, span);
-    let found = kits.get(id);
-    if (!found) {
-      const size = measureObject(input.objectOf(file), input.intent.block / 1000);
-      kits.set(id, (found = { id, file, size }));
-    }
-    return found;
-  };
+  const prop = propsOf(input, span);
   const steps = waterSteps(reserved);
   const walls = wallsOf(reserved, lots.structures, lots.houses);
   const wetness = ({ stations }: Line): number => {
@@ -502,8 +394,8 @@ export const furnishZone = (context: FurnishContext): Furnishing => {
     }, 0);
     return Math.round(sum / stations.length);
   };
-  const objects = setCentres(context, sections, prop);
-  const kit = new Map([...kits.values()].map(({ id, file }) => [id, file]));
+  const objects: PlacedObject[] = [];
+  const kit = new Map<string, string>();
   for (const job of jobs) {
     const salt = blockSalt(job.rule.name, input.intent.seed);
     const own = new Set<string>();
