@@ -7,9 +7,9 @@ import {
 import {
   compileHooksForWorkspaceFile,
   hookSourceFailure,
-  prepareDirectorySound,
   validateAssetDeclarations,
   type DirectoryFile,
+  type BuildModuleGraph,
   type WorkspaceHookSourceReader,
 } from '@ashfox/engine-core/exports/nonWorld';
 import type { LineTableSpan } from '@ashfox/internal-contracts';
@@ -102,9 +102,10 @@ export const prepareNodeSound = (
   files: ReadonlyMap<string, DirectoryFile>,
   entryPath: string,
   entryName: string,
+  modules: BuildModuleGraph,
   readSource?: WorkspaceHookSourceReader,
 ): PreparedNodeSound => {
-  const prepared = prepareDirectorySound(files, entryPath);
+  const prepared = modules.sound(entryPath);
   if (prepared.unit.id !== entryName) {
     throw new Error('Entry name must match sound id: ' + entryPath);
   }

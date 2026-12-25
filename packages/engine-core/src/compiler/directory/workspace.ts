@@ -16,6 +16,7 @@ import {
   type NativeSourceMetadata,
 } from '../../project/directory/source';
 import { SourceFailureError, sourceFailures } from '../../project/source/failure';
+import type { VfxTextureCache } from '../../project/vfx/texture';
 import { SPRITE_POLICY } from '../../project/sprite/contract';
 import {
   ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
@@ -28,6 +29,7 @@ import {
   type AshfoxSettings,
   type AshfoxSettingsOverride,
 } from '../../settings';
+import type { SoundModuleCache } from './sound';
 import type { SpriteBuild } from '../sprite/contract';
 
 import { createCameraLookup, type ModelResources } from './cameraLookup';
@@ -42,6 +44,7 @@ import {
   type DirectoryFailure,
   type FilesByPath,
   type StructureCache,
+  type PreparedAssetModules,
 } from './units';
 
 export interface DirectoryWarning {
@@ -92,7 +95,8 @@ export interface SpriteWorkspaceCache {
 }
 
 export interface DirectoryWorkspaceCache
-  extends NativeSourceCache, SpriteWorkspaceCache, StructureCache {
+  extends NativeSourceCache, SpriteWorkspaceCache, StructureCache, SoundModuleCache {
+  readonly textures: VfxTextureCache;
   readonly inspected: Map<string, NativeSourceMetadata>;
 }
 
@@ -120,14 +124,19 @@ export const createSpriteWorkspaceCache = (): SpriteWorkspaceCache => ({
   spriteProducts: new Map(),
 });
 
-export const createDirectoryWorkspaceCache = (): DirectoryWorkspaceCache => ({
+export const createDirectoryWorkspaceCache = (
+  modules?: PreparedAssetModules,
+): DirectoryWorkspaceCache => ({
   readUnit,
   readTopKind,
   inspected: new Map(),
+  defaultBanks: new Map(),
+  textures: new WeakMap(),
   soundUnits: new Map(),
+  soundIndexes: new Map(),
   vfxUnits: new Map(),
   ...createSpriteWorkspaceCache(),
-  ...createStructureCache(),
+  ...createStructureCache(modules),
 });
 
 // --- Entry keys, source budgets and declared workspace closure ---

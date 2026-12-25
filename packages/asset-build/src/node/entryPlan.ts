@@ -1,6 +1,8 @@
 import { SoundError } from '@ashfox/audio-core';
 import {
   assertSoundWorkspaceBudget,
+  createBuildModuleGraph,
+  type BuildModuleGraph,
   checkWorkspaceModularity,
   computeDirectoryBuildIdentity,
   readDirectoryWorkspace,
@@ -80,6 +82,7 @@ const checkModularityIncremental = (
 };
 
 export interface PlannedEntry {
+  readonly modules: BuildModuleGraph;
   readonly kind: AssetEntryKind;
   readonly entry: WorkspaceEntrySelector;
   readonly sourcePath: string;
@@ -103,6 +106,7 @@ export interface WorkspaceExecutionPlan {
 }
 
 interface PlanningCaches {
+  readonly modules: BuildModuleGraph;
   readonly disk: DiskCacheContext;
   readonly hooks: HookSourceCache;
 }
@@ -125,6 +129,7 @@ const prepareEntrySound = (
       new Map(files.map((file) => [file.path, file])),
       entryPath,
       entryName,
+      caches.modules,
       caches.hooks.read,
     );
     writeCacheJson(cache, key, prepared);
@@ -228,6 +233,7 @@ const resolvePlannedEntry = (
   }
   return {
     kind,
+    modules: caches.modules,
     entry: item.entry,
     sourcePath: item.path,
     closurePaths,
@@ -243,6 +249,7 @@ const buildVariantPlannedEntry = (
   closurePaths: readonly string[],
   fileHashByPath: ReadonlyMap<string, string>,
   slice: VariantEntrySlice,
+  modules: BuildModuleGraph,
 ): PlannedEntry => {
   const { entry, variantPath, files, subConfigJson, damageState } = slice;
   const fileHashes = files.map((file) =>
@@ -250,6 +257,7 @@ const buildVariantPlannedEntry = (
   );
   return {
     kind: 'model',
+    modules,
     entry,
     sourcePath,
     closurePaths,
@@ -289,7 +297,7 @@ const resolvePlannedEntriesForItem = (
   const variants = sliceModelEntryVariants(config, item, base.closurePaths, filesByPath);
   if (variants.length === 0) return [base];
   return variants.map((v) =>
-    buildVariantPlannedEntry(item.path, base.closurePaths, fileHashByPath, v),
+    buildVariantPlannedEntry(item.path, base.closurePaths, fileHashByPath, v, caches.modules),
   );
 };
 
@@ -420,7 +428,8 @@ export const planWorkspaceExecution = (
       { severity: 'error', code: 'source.entry', message: 'Workspace must declare an entry' },
     ]);
   }
-  const metaByPath = loadSourceMetadata(files, cache);
+  const modules = createBuildModuleGraph(filesByPath, config.packages);
+  const metaByPath = loadSourceMetadata(files, cache, modules.inspect);
   assertWorkspaceLayout(
     config,
     metaByPath,
@@ -433,7 +442,7 @@ export const planWorkspaceExecution = (
     filesByPath,
     fileHashByPath,
     metaByPath,
-    { disk: cache, hooks },
+    { disk: cache, hooks, modules },
   );
   assertAllSourcesReachable(files, resolved.reachable);
   const byEntry = new Map(resolved.planned.map((e) => [entrySelectorKey(e.entry), e]));

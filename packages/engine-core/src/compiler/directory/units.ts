@@ -69,11 +69,18 @@ export interface StructureCache {
   readonly tileTextures: Map<string, TextureAsset>;
 }
 
-export const createStructureCache = (): StructureCache => ({
+export type PreparedAssetModules = readonly AssetSourceParseResult[];
+
+export const createStructureCache = (modules: PreparedAssetModules = []): StructureCache => ({
   recordModules: new Map(),
   topKinds: new Map(),
   structureUnits: new Map(),
-  assetUnits: new Map(),
+  assetUnits: new Map(
+    modules.map((unit) => {
+      unitSources.set(unit, unit.source);
+      return [unit.path, unit];
+    }),
+  ),
   measureProp: createPropMeasure(),
   customModels: new Map(),
   evaluatedGrids: new Map(),

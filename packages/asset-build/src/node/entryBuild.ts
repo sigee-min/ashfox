@@ -4,6 +4,7 @@ import {
   type WorkspaceCueModelTarget,
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core/exports/nonWorld';
+import { compileChecked } from '../bundle/compileCore';
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type FailureDiagnostic, type DiskCacheContext } from '../bundle/contract';
 import {
@@ -135,7 +136,17 @@ const buildEntryTask = (
   tileWorkers: number,
   settings?: AshfoxSettingsOverride,
 ): EntryWorkerTaskInput => {
-  const base = { configuration: entry.subConfigJson, files: entry.files };
+  if (entry.kind === 'vfx') {
+    const prepared = compileChecked(() =>
+      entry.modules.vfx({ entry: entry.entry, path: entry.sourcePath }),
+    );
+    return { kind: 'build-vfx', prepared, targets };
+  }
+  const base = {
+    configuration: entry.subConfigJson,
+    files: entry.files,
+    ...(entry.kind !== 'sprite' && { assetModules: entry.modules.assets(entry.files) }),
+  };
   if (entry.kind === 'world') {
     return {
       kind: 'build-world',
@@ -153,7 +164,6 @@ const buildEntryTask = (
     return { kind: 'build-sprite', ...base, targets, ...(settings && { settings }) };
   if (entry.kind === 'structure')
     return { kind: 'build-structure', ...base, targets, ...(settings && { settings }) };
-  if (entry.kind === 'vfx') return { kind: 'build-vfx', ...base, targets };
   return {
     kind: 'build-model',
     ...base,
@@ -309,36 +319,39 @@ const scheduleBuildJobs = (
   // The worlds built at once share the workers that build their tiles.
   const worlds = byKind.get('world')?.length ?? 1;
   const tileWorkers = Math.max(1, Math.floor(resolveWorkerCount(Number.MAX_SAFE_INTEGER) / worlds));
-  const jobs: Promise<void>[] = [];
-  for (const kind of BUILD_SCHEDULING_ORDER) {
+  return BUILD_SCHEDULING_ORDER.map(async (kind) => {
     const entries = byKind.get(kind);
-    if (!entries?.length) continue;
-    if (kind === 'sound') {
-      jobs.push(
-        resolveUncachedSoundBuilds(entries, targetsByEntry, cache, resolved, pool, batchSignal),
+    if (!entries?.length) return;
+    if (kind === 'sound')
+      return resolveUncachedSoundBuilds(
+        entries,
+        targetsByEntry,
+        cache,
+        resolved,
+        pool,
+        batchSignal,
       );
-    } else {
-      const tasks = entries.map((e) => {
-        const targets = targetsByEntry.get(entrySelectorKey(e.entry)) ?? [];
-        return buildEntryTask(e, targets, cache, tileWorkers, settings);
-      });
-      jobs.push(
-        pool.run(tasks, executor.executeWorkerTask, batchSignal).then((replies) => {
-          assertNotAborted(outerSignal);
-          entries.forEach((entry, idx) =>
-            storeBuildReply(
-              entry,
-              replies[idx]! as CompleteReply,
-              targetsByEntry.get(entrySelectorKey(entry.entry)) ?? [],
-              cache,
-              resolved,
-            ),
-          );
-        }),
-      );
-    }
-  }
-  return jobs;
+    const tasks = entries.map((e) =>
+      buildEntryTask(
+        e,
+        targetsByEntry.get(entrySelectorKey(e.entry)) ?? [],
+        cache,
+        tileWorkers,
+        settings,
+      ),
+    );
+    const replies = await pool.run(tasks, executor.executeWorkerTask, batchSignal);
+    assertNotAborted(outerSignal);
+    entries.forEach((entry, idx) =>
+      storeBuildReply(
+        entry,
+        replies[idx]! as CompleteReply,
+        targetsByEntry.get(entrySelectorKey(entry.entry)) ?? [],
+        cache,
+        resolved,
+      ),
+    );
+  });
 };
 
 const partitionBuildEntries = (

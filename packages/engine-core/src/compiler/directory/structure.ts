@@ -36,7 +36,8 @@ import {
   createPropMeasure,
   FootprintBudget,
 } from '../assets/assetProfile';
-import { compileAssetWorkspaceEntry } from '../program/asset/compile';
+import { prepareCompilationSnapshot } from '../../project/workspace/graph';
+import { compileAssetWorkspaceEntryFromSnapshot } from '../program/asset/compile';
 import {
   compileStructureDesignVariants,
   compileStructureUnits,
@@ -120,10 +121,14 @@ const compileImportedModel = (
     closurePaths,
   );
   const entry = { packageName: selected.packageName, entryName: selected.entryName };
-  const compiled = compileAssetWorkspaceEntry(
+  const snapshot = prepareCompilationSnapshot(
     { manifest: workspaceManifest(selected.packages), files: [...closure.values()] },
-    entry,
+    {},
+    (source, path) => readUnit(assetUnits, parseAssetSource, source, path),
   );
+  if (!snapshot.ok)
+    throw new SourceFailureError(workspaceFailures(snapshot.diagnostics, modelPath));
+  const compiled = compileAssetWorkspaceEntryFromSnapshot(snapshot.value, entry);
   if (!compiled.ok)
     throw new SourceFailureError(workspaceFailures(compiled.diagnostics, modelPath));
   if (entryUnit.kind !== 'asset') throw new Error('Expected model entry: ' + modelPath);

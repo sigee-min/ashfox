@@ -16,7 +16,8 @@ import {
   readPaletteBlockWithEnv,
   readVfxElement,
 } from '../../project/vfx/source';
-import type { VfxTextureLookup } from '../../project/vfx/texture';
+import type { DirectoryWorkspaceCache } from './workspace';
+import type { VfxTextureLookup, VfxTextureCache } from '../../project/vfx/texture';
 import { defaultPaths, INDEX_PATH } from '../../project/stdlib/defaults';
 import { auditVfx } from '../../vfx/audit';
 import { lowerBedrockParticles, type BedrockParticlePack } from '../../vfx/bedrock';
@@ -131,10 +132,15 @@ const substituteVfxStmt = (stmt: AshfoxStatement, bind: BindExpr): AshfoxStateme
  * then in the texture module the standard index offers.
  */
 const vfxTextureLookup =
-  (files: FilesByPath, paths: Set<string>, parsed: Map<string, VfxSourceUnit>): VfxTextureLookup =>
+  (
+    files: FilesByPath,
+    paths: Set<string>,
+    parsed: Map<string, VfxSourceUnit>,
+    resolved?: VfxTextureCache,
+  ): VfxTextureLookup =>
   (ref, owner) => {
     const unitAt = (path: string) =>
-      readUnit(parsed, parseVfxSource, files.get(path)!.source, path);
+      parsed.get(path) ?? readUnit(parsed, parseVfxSource, files.get(path)!.source, path);
     const dot = ref.indexOf('.');
     const name = ref.slice(dot + 1);
     const offers = (path: string) =>
@@ -151,7 +157,7 @@ const vfxTextureLookup =
     if (!path || !offers(path)) return null;
     paths.add(path);
     const { textureBlocks, params } = unitAt(path);
-    return { block: textureBlocks[name]!, file: path, params };
+    return { block: textureBlocks[name]!, file: path, params, resolved };
   };
 
 const addVfxBlock = (
@@ -481,19 +487,19 @@ const compileSamples = (recipe: VfxRecipe, entryPath: string) => {
   }
 };
 
-export const compileDirectoryVfx = (
+export const prepareDirectoryVfx = (
   files: FilesByPath,
   entryPath: string,
-  parsed?: Map<string, VfxSourceUnit>,
+  cache?: DirectoryWorkspaceCache,
 ) => {
+  const parsed = cache?.vfxUnits ?? new Map<string, VfxSourceUnit>();
   const entry = files.get(entryPath);
   if (!entry) vfxErr('vfx.entry', entryPath, 'entry', 'vfx source file', 'missing');
   const unit = readUnit(parsed, parseVfxSource, entry!.source, entryPath);
   if (unit.kind !== 'vfx') vfxErr('vfx.entry', entryPath, 'vfx', 'vfx top declaration', unit.kind);
   const paths = new Set<string>([entryPath]);
-  const units = parsed ?? new Map<string, VfxSourceUnit>();
-  const idx = buildVfxModuleIndex(unit, entryPath, files, paths, units);
-  const textures = vfxTextureLookup(files, paths, units);
+  const idx = buildVfxModuleIndex(unit, entryPath, files, paths, parsed);
+  const textures = vfxTextureLookup(files, paths, parsed, cache?.textures);
   // A standalone parse that could not see a texture left no recipe; the workspace assembles it.
   const recipe = assembleVfxRecipe(unit, entryPath, { idx, textures });
   const timing = findVfxEmitterTimingIssue(recipe.emitters, recipe.durationSeconds, recipe.loop);
@@ -508,6 +514,10 @@ export const compileDirectoryVfx = (
       textureBudget,
     );
   }
+  return { unit, paths, recipe };
+};
+
+export const compilePreparedVfx = (recipe: VfxRecipe, entryPath: string) => {
   const compiled = compileSamples(recipe, entryPath);
   const audit = auditVfx(compiled);
   if (!audit.passed) {
@@ -520,12 +530,9 @@ export const compileDirectoryVfx = (
     );
   }
   return {
-    unit,
-    recipe,
-    compiled,
+    vfx: compiled,
     spec: emitVfxRuntimeSpec(compiled),
     bedrock: lowerBedrockParticles(recipe),
-    paths,
   };
 };
 

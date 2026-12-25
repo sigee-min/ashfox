@@ -36,6 +36,7 @@ import {
   resolveWorkspaceEntryCompilationFromSnapshot,
   type ResolveWorkspaceEntryOptions,
 } from '../../../project/workspace/graph';
+import type { AssetSourceReader } from '../../../project/workspace/graphSource';
 import type { WorkspaceEntrySelector } from '../../../project/workspace/graph/contract';
 import type {
   WorkspaceCompilationSnapshot,
@@ -814,6 +815,7 @@ const reportOrphanModules = (
 /** Validate every entry and module using one invocation-owned parser snapshot. */
 export const compileWorkspaceCandidate = (
   input: AuthoredAssetWorkspace,
+  readAsset?: AssetSourceReader,
 ):
   | Readonly<{
       readonly ok: true;
@@ -823,7 +825,7 @@ export const compileWorkspaceCandidate = (
     }>
   | Readonly<{ readonly ok: false; readonly diagnostics: readonly WorkspaceDiagnostic[] }> =>
   failClosed('workspace.change.failure', 'Workspace change validation failed closed.', () => {
-    const prepared = prepareCompilationSnapshot(input);
+    const prepared = prepareCompilationSnapshot(input, {}, readAsset);
     if (!prepared.ok) return failWithDiagnostics(prepared.diagnostics);
     const snapshot = prepared.value;
     const sink = createDiagnosticSink(snapshot.limits.maxDiagnostics);

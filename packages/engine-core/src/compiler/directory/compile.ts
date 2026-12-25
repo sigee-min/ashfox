@@ -27,10 +27,10 @@ import type { SpriteProduct } from '../sprite/contract';
 import type { StructureAuditEvaluator, StructureProduct } from '../structure/contract';
 import { compileModels, type ModelCompileFailure, type ModelCompileProduct } from './models';
 import { readPackModule } from './packWorkspace';
-import { compilePreparedSound, prepareSoundGraph } from './sound';
+import { compilePreparedSound, prepareDirectorySound } from './sound';
 import { compileWorkspaceSprite } from './sprite';
 import { compileDirectoryStructure } from './structure';
-import { compileDirectoryVfx, vfxExportWarnings } from './vfx';
+import { prepareDirectoryVfx, compilePreparedVfx, vfxExportWarnings } from './vfx';
 import {
   assertSoundWorkspaceBudget,
   compileFailure,
@@ -43,6 +43,7 @@ import {
   sortDirectoryProducts,
   type DirectoryCompilationOf,
   type DirectoryResources,
+  type DirectoryWorkspaceCache,
   type DirectoryWarning,
   type EntryProductBase,
 } from './workspace';
@@ -53,6 +54,7 @@ import {
   resolveDirectoryHooks,
   type DirectoryFailure,
   type FilesByPath,
+  type PreparedAssetModules,
 } from './units';
 
 export { computeDirectoryBuildIdentity };
@@ -123,6 +125,46 @@ export const validateEntryDeclarations = (
     createPresetLookResolver(entry.path, (p) => filesByPath.get(p)?.source),
   );
 };
+
+const checkEntryRecords = (
+  entry: DirectoryEntry,
+  files: FilesByPath,
+  packages: DirectoryWorkspace['packages'],
+  cache?: DirectoryWorkspaceCache,
+) =>
+  createRecordScope(
+    collectHookModuleClosure([entry.path], files, packages),
+    (p) => files.get(p)?.source,
+    undefined,
+    cache?.recordModules,
+  );
+
+export const prepareVfxEntry = (
+  entry: DirectoryEntry,
+  files: FilesByPath,
+  packages: DirectoryWorkspace['packages'],
+  cache?: DirectoryWorkspaceCache,
+) => {
+  checkEntryRecords(entry, files, packages, cache);
+  const { unit, recipe, paths } = prepareDirectoryVfx(files, entry.path, cache);
+  const declarations = validateEntryDeclarations(
+    'vfx',
+    unit.id,
+    unit.outputs,
+    unit.previews,
+    entry,
+    files,
+  );
+  return { prepared: { entry: entry.entry, sourcePath: entry.path, recipe, declarations }, paths };
+};
+
+export type PreparedVfxEntry = ReturnType<typeof prepareVfxEntry>['prepared'];
+
+export const compileVfxEntry = (prepared: PreparedVfxEntry) => ({
+  ...prepared,
+  kind: 'vfx' as const,
+  ...compilePreparedVfx(prepared.recipe, prepared.sourcePath),
+});
 
 const compileNonModelProduct = <TW extends EntryProductBase & { readonly kind: 'world' }>(
   kind: NonModelKind,
@@ -205,26 +247,8 @@ const compileNonModelProduct = <TW extends EntryProductBase & { readonly kind: '
     };
   }
   if (kind === 'vfx') {
-    const b = compileDirectoryVfx(filesByPath, entry.path, cache?.vfxUnits);
-    return {
-      product: {
-        ...base,
-        kind: 'vfx',
-        vfx: b.compiled,
-        recipe: b.recipe,
-        spec: b.spec,
-        bedrock: b.bedrock,
-        declarations: validateEntryDeclarations(
-          'vfx',
-          b.compiled.name,
-          b.unit.outputs,
-          b.unit.previews,
-          entry,
-          filesByPath,
-        ),
-      },
-      paths: b.paths,
-    };
+    const { prepared, paths } = prepareVfxEntry(entry, filesByPath, config.packages, cache);
+    return { product: compileVfxEntry(prepared), paths };
   }
   const resolvedHooks = resolveDirectoryHooks(entry.path, filesByPath, output.nonModelPaths);
   if (resolvedHooks.failure) return resolvedHooks.failure;
@@ -348,7 +372,7 @@ const runNonModelEntries = <TW extends EntryProductBase & { readonly kind: 'worl
   const soundTotal = { outputFrames: 0, eventFrames: 0, weightedFrames: 0 };
   for (const e of entries) {
     if (kinds.get(e.path) !== 'sound') continue;
-    const { unit, recipe, soundPaths } = prepareSoundGraph(cache?.soundUnits, filesByPath, e.path);
+    const { unit, recipe, soundPaths } = prepareDirectorySound(filesByPath, e.path, cache);
     preparedSounds.set(e.path, { unit, recipe, soundPaths });
     soundTotal.outputFrames += recipe.budget.outputFrames;
     soundTotal.eventFrames += recipe.budget.eventFrames;
@@ -361,14 +385,8 @@ const runNonModelEntries = <TW extends EntryProductBase & { readonly kind: 'worl
       raw === 'sprite' || raw === 'sound' || raw === 'structure' || raw === 'vfx' || raw === 'world'
         ? raw
         : undefined;
-    if (kind !== 'world' && kind !== 'structure') {
-      createRecordScope(
-        collectHookModuleClosure([e.path], filesByPath, config.packages),
-        (p) => filesByPath.get(p)?.source,
-        undefined,
-        cache?.recordModules,
-      );
-    }
+    if (kind !== 'world' && kind !== 'structure' && kind !== 'vfx')
+      checkEntryRecords(e, filesByPath, config.packages, cache);
     if (!kind) {
       output.modelEntries.push(e);
       continue;
@@ -402,11 +420,12 @@ export const compileDirectoryPipeline = <
   worldHooks?: WorldPipelineHooks<TW>,
   virtualLibraries?: ReadonlyMap<string, string>,
   settings?: AshfoxSettingsOverride,
+  assetModules?: PreparedAssetModules,
 ): DirectoryCompilationOf<NonWorldDirectoryProduct | TW> => {
   const prep = prepareWorkspaceInputs(
     configuration,
     files,
-    useCache ? createDirectoryWorkspaceCache() : undefined,
+    useCache ? createDirectoryWorkspaceCache(assetModules) : undefined,
     virtualLibraries,
     settings,
   );
@@ -482,6 +501,7 @@ export const compileNonWorldDirectoryWorkspace = (
   useCache = true,
   virtualLibraries?: ReadonlyMap<string, string>,
   settings?: AshfoxSettingsOverride,
+  assetModules?: PreparedAssetModules,
 ): DirectoryCompilationOf<NonWorldDirectoryProduct> => {
   try {
     return compileDirectoryPipeline<never>(
@@ -492,6 +512,7 @@ export const compileNonWorldDirectoryWorkspace = (
       undefined,
       virtualLibraries,
       settings,
+      assetModules,
     );
   } catch (error) {
     return compileFailure(error);

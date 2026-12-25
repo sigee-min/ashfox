@@ -174,6 +174,34 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
   assert.equal(JSON.parse(Buffer.from(lin6.bytes).toString('utf8')).revision, 'structure-1');
   assert.equal(JSON.parse(Buffer.from(lin4.bytes).toString('utf8')).revision, 'structure-1');
 
+  // Equal imports resolve beside their owner. Editing one leaf must only change its own GLB.
+  const ids = ['firefly_spiral', 'sand_eddy'];
+  const root = path.join(temp, 'effects');
+  const sources: Record<string, string> = {};
+  for (const id of ids) {
+    sources[`assets/vfx/${id}.ashfox`] = showcaseSource(`vfx/${id}.ashfox`)
+      .replace(`vfx ${id} {`, `$& import "std/${id}/style" as kit;`)
+      .replace(/texture \w+ \{[^}]*\}/, 'texture kit.paint {}');
+    sources[`library/std/${id}/style.ashfox`] =
+      'ashfox 1 module style { import "./leaf.ashfox" as m; export resource paint : m.ink {} }';
+    sources[`library/std/${id}/leaf.ashfox`] =
+      `ashfox 1 module leaf { export resource ink : texture { color = ${id === ids[0] ? 'core' : 'mid'}; alpha = 1; } }`;
+  }
+  const exports = ids.map((id) => exportSpec(id, 'vfx', id, 'glb'));
+  const cfg = workspaceConfig('effects', [pkgSpec('vfx', 'assets/vfx', ids)], { exports });
+  const config = writeWorkspace(root, cfg, sources);
+  const build = () => compileNodeBundle(readSnapshot(config), TOOLCHAIN);
+  const before = await build();
+  assertBundleParity(await build(), before);
+  const leaf = 'library/std/sand_eddy/leaf.ashfox';
+  fs.writeFileSync(path.join(root, leaf), sources[leaf]!.replace('mid', 'core'));
+  const after = await build();
+  for (const id of ids) {
+    const bytes = (bundle: CompiledBundle) =>
+      bundle.artifacts.find((a) => a.path.endsWith('/' + id + '.glb'))!.bytes;
+    assert.equal(Buffer.compare(bytes(before), bytes(after)) === 0, id === ids[0]);
+  }
+
   console.log('disk-cache metadata: cold/warm parity, recovery and build identity ok');
 }).catch((error) => {
   console.error(error);

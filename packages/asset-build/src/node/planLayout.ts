@@ -55,9 +55,13 @@ export const resolveBuildOptions = (
  * Per-file source metadata, indexed by content key. The index is rebuilt from the current
  * snapshot's keys only, so it stays bounded by the workspace instead of growing per edit.
  */
-const inspectFile = (file: DirectoryFile, errors: SourceFailure[]) => {
+const inspectFile = (
+  file: DirectoryFile,
+  errors: SourceFailure[],
+  inspect = inspectNativeSource,
+) => {
   try {
-    return inspectNativeSource(file.source, file.path);
+    return inspect(file.source, file.path);
   } catch (error) {
     const failures = sourceFailures(error);
     if (!failures) throw error;
@@ -68,6 +72,7 @@ const inspectFile = (file: DirectoryFile, errors: SourceFailure[]) => {
 export const loadSourceMetadata = (
   files: readonly DirectoryFile[],
   cache?: DiskCacheContext,
+  inspect = inspectNativeSource,
 ): ReadonlyMap<string, NativeSourceMetadata> => {
   const indexKey = cache ? `meta-${cache.fingerprint}` : '';
   const cached = cache?.enabled
@@ -81,7 +86,7 @@ export const loadSourceMetadata = (
     const fileKey = digest(`${file.path}\u0000${file.source}`);
     let meta = Object.hasOwn(cached, fileKey) ? cached[fileKey] : undefined;
     if (!meta) {
-      meta = inspectFile(file, errors);
+      meta = inspectFile(file, errors, inspect);
       if (!meta) continue;
       dirty = true;
     }

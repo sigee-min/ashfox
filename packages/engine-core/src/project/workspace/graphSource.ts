@@ -30,8 +30,11 @@ export interface ParsedState {
   readonly assetRefs: readonly PbrAssetMapRef[];
 }
 
+export type AssetSourceReader = (source: string, path: string) => AssetSourceParseResult;
+
 /** Memoized parser boundary shared by selected and whole-workspace passes. */
 export interface WorkspaceSourceParseCache {
+  readonly readAsset: AssetSourceReader;
   readonly attempted: Set<string>;
   readonly states: Map<string, ParsedState>;
 }
@@ -49,7 +52,10 @@ interface ImportValidationState extends ImportTraversal {
   readonly visited: Set<string>;
 }
 
-export const createWorkspaceSourceParseCache = (): WorkspaceSourceParseCache => ({
+export const createWorkspaceSourceParseCache = (
+  readAsset: AssetSourceReader = parseAssetSource,
+): WorkspaceSourceParseCache => ({
+  readAsset,
   attempted: new Set<string>(),
   states: new Map<string, ParsedState>(),
 });
@@ -223,8 +229,9 @@ const parseSource = (
   source: string,
   diagnostics: WorkspaceDiagnostic[],
   limits: WorkspaceLimits,
+  readAsset: AssetSourceReader,
 ): ParsedState | undefined => {
-  const parsed = parseAssetSource(source, path);
+  const parsed = readAsset(source, path);
   for (const diagnostic of parsed.diagnostics) {
     if (
       !addDiagnostic(diagnostics, limits, convertParserDiagnostic(packageName, path, diagnostic))
@@ -287,6 +294,7 @@ export const parseWorkspaceSource = (
     source.source,
     diagnostics,
     limits,
+    cache.readAsset,
   );
   if (parsed !== undefined) cache.states.set(key, parsed);
   return parsed;
