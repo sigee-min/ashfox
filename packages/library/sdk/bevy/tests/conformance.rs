@@ -168,11 +168,39 @@ fn client_gltf_label_helper_and_exit_cleanup() {
     }
     rels.sort();
     go(a, Active, 1);
-    rels.iter().for_each(|x| _ = sp(a, x));
-    let end = std::time::Instant::now() + Duration::from_secs(30);
-    while !rels.iter().all(|x| rs::<IM>(a).is_ready(&k(x))) {
-        assert!(!rels.is_empty() && std::time::Instant::now() < end);
-        tk(a, 1);
+    for planned in [false, true] {
+        for x in &rels {
+            if planned {
+                let plan =
+                    plan_world_look_from_json(k(x), b"{}", None, Default::default()).unwrap();
+                a.world_mut().resource_mut::<AshfoxLookRegistry>().set(plan);
+            }
+            sp(a, x);
+        }
+        let end = std::time::Instant::now() + Duration::from_secs(30);
+        while !rels.iter().all(|x| rs::<IM>(a).is_ready(&k(x))) {
+            assert!(std::time::Instant::now() < end);
+            tk(a, 1);
+        }
+        a.update();
+        let w = a.world_mut();
+        let mut meshes = w.query_filtered::<(Entity, &InheritedVisibility), With<Mesh3d>>();
+        assert!(meshes.iter(w).any(|(_, v)| v.get()));
+        for (mesh, visible) in meshes.iter(w) {
+            let mut ancestors =
+                std::iter::successors(Some(mesh), |&e| w.get::<ChildOf>(e).map(ChildOf::parent));
+            let coarse = ancestors.find(|&e| {
+                let Some(extras) = w.get::<bevy::gltf::GltfExtras>(e) else {
+                    return false;
+                };
+                let data: serde_json::Value = serde_json::from_str(&extras.value).unwrap();
+                matches!(data["ashfoxTier"].as_u64(), Some(1 | 2))
+            });
+            assert_eq!(visible.get(), coarse.is_none(), "planned={planned} {mesh}");
+            if let Some(root) = coarse {
+                assert!(w.get::<bevy::light::NotShadowCaster>(root).is_some());
+            }
+        }
     }
     println!("REAL_CLIENT_READY count={}", rels.len());
 }

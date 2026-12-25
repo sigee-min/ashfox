@@ -1356,14 +1356,13 @@ fn on_world_instance_ready(
     let Ok((root, arrays)) = roots.get(ready.entity) else {
         return;
     };
-    let Some(plan) = registry.get(&root.key) else {
-        return;
-    };
-    stats.readiness_events += 1;
-    let gain = plan.emissive.stage_gain;
+    let plan = registry.get(&root.key);
+    if plan.is_some() {
+        stats.readiness_events += 1;
+    }
     let wet = wetness.map_or_else(AshfoxWetnessState::default, |w| *w);
-    let mut stack = vec![(ready.entity, None, None, false)];
-    while let Some((entity, parent_cast, parent_tier, parent_no_role)) = stack.pop() {
+    let mut stack = vec![(ready.entity, None, false)];
+    while let Some((entity, parent_cast, parent_no_role)) = stack.pop() {
         let Ok((
             children,
             name_opt,
@@ -1378,13 +1377,12 @@ fn on_world_instance_ready(
         };
         let name = name_opt.map(|n| n.as_str()).unwrap_or("");
         let (own_tier, own_cast, own_role) = parse_node_extras_flags(node_extra_opt);
-        let eff_tier = own_tier.or(parent_tier);
         let eff_cast = own_cast.or(parent_cast);
         let eff_no_role = parent_no_role
             || own_role
                 .as_deref()
                 .is_some_and(|r| NO_SHADOW_ROLES.contains(&r));
-        let is_coarse_lod = eff_tier.is_some_and(|t| t >= 1) || name_is_coarse_lod(name);
+        let is_coarse_lod = own_tier.is_some_and(|t| t >= 1) || name_is_coarse_lod(name);
         if is_coarse_lod {
             commands
                 .entity(entity)
@@ -1392,6 +1390,13 @@ fn on_world_instance_ready(
             // Skip material binding and descendants for hidden coarse LOD tiers.
             continue;
         }
+        if let Some(children) = children {
+            for &child in children.iter() {
+                stack.push((child, eff_cast, eff_no_role));
+            }
+        }
+        let Some(plan) = plan else { continue };
+        let gain = plan.emissive.stage_gain;
         let mat_name = mat_name_opt.map(|n| n.0.as_str()).unwrap_or("");
         let alpha_for_shadow = if let Some(src) = gltf_src_opt {
             gltf_materials
@@ -1624,11 +1629,6 @@ fn on_world_instance_ready(
                         }
                     }
                 }
-            }
-        }
-        if let Some(children) = children {
-            for &child in children.iter() {
-                stack.push((child, eff_cast, eff_tier, eff_no_role));
             }
         }
     }
