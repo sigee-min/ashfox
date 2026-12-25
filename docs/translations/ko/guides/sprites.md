@@ -24,7 +24,7 @@
 
 `finish`가 없으면 `form = flat`은 조명 없이 중간색을 렌더링하며(이때는 `light`, `contrast`, `specular`를 생략해야 하고 지정하면 거부됩니다), 조명 폼의 `contrast = 0`도 중간색입니다. 조명이 적용되는 표면(`flat`이 아닌 폼, 또는 finish가 있는 모든 폼)에서는 `light`로 조명 방향을, `contrast`(0–3)로 명암 차이를, 선택 `specular`(0–2, 기본값 0)로 하이라이트 강도를 조절합니다. finish는 가장 낮은 설정에서도 고유의 반사를 유지하며, `form`이 그 위에 굴곡을 더하고 `flat`은 finish만 적용합니다.
 
-`bevel`과 `cylinder`는 서로 다른 두 `axis` 점으로 굴곡 방향을 정하며 캡슐, 선, 칼날은 양 끝점에서 축을 얻을 수 있습니다. `spine`이 있는 finish는 다른 폼(`flat`, `round`, `facet`)에서도 `axis`를 받아 능선의 위치와 방향을 정합니다. finish가 `spine`, `bevel`, `band` 중 하나를 선언하면 선택 `bevel_width`로 가장자리나 능선 폭을 픽셀 단위로 조절합니다. 원하는 모양은 [스프라이트 문법 레퍼런스](../language/sprites.md#명암과-입자)를 참고해 `export resource name : finish`를 직접 선언하세요.
+`bevel`과 `cylinder`는 서로 다른 두 `axis` 점으로 굴곡 방향을 정하며 캡슐, 선, 칼날은 양 끝점에서 축을 얻을 수 있습니다. `spine`이 있는 finish는 다른 폼(`flat`, `round`, `facet`)에서도 `axis`를 받아 능선의 위치와 방향을 정합니다. finish가 `spine`, `bevel`, `band` 중 하나를 선언하면 선택 `bevel_width`로 가장자리나 능선 폭을 픽셀 단위로 조절합니다. 원하는 모양은 [스프라이트 문법 레퍼런스](../language/sprites.md#shading-and-grain)를 참고해 `export resource name : finish`를 직접 선언하세요.
 
 ## 픽셀 리뷰하기
 

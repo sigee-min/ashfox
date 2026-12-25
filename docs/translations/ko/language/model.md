@@ -121,7 +121,7 @@ cube·plane 크기는 양수여야 합니다. plane의 size는 unit 두 성분�
 
 {{source-code:5}}
 
-chart는 `box`·`flat`, coverage는 기본값인 `opaque`·`binary`·`optional`, material은 `opaque`·`cutout`·`double`입니다. 레시피에는 atlas·background·palette·chart가 있고 `grain`은 선택입니다([grain 리소스](textures.md#grain-리소스) 또는 `none`, 예: `grain grains.clustered { seed = ...; }`). `tone voxel`은 조명을 받지 않는 `emissive` 텍스처에만 픽셀 명암을 적용하며, 면 로컬 stamp로 의도한 무늬를 추가하세요. 정밀 가이드는 정확한 픽셀 무늬·앵커 스탬프를 보여줍니다.
+chart는 `box`·`flat`, coverage는 기본값인 `opaque`·`binary`·`optional`, material은 `opaque`·`cutout`·`double`입니다. 레시피에는 atlas·background·palette·chart가 있고 `grain`은 선택입니다([grain 리소스](textures.md#grain-resources) 또는 `none`, 예: `grain grains.clustered { seed = ...; }`). `tone voxel`은 조명을 받지 않는 `emissive` 텍스처에만 픽셀 명암을 적용하며, 면 로컬 stamp로 의도한 무늬를 추가하세요. 정밀 가이드는 정확한 픽셀 무늬·앵커 스탬프를 보여줍니다.
 
 ## 4. 리그와 스켈레톤
 
