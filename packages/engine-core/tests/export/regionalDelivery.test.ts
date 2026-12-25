@@ -260,7 +260,7 @@ const startViews = (
   assert.deepEqual([eye.surface, middle.surface], ['street', 'plaza']);
   assert.equal(start.position[1], eye.y / 2 + 1.6);
 };
-/** Reads end before the next step; a lower rank `z` is nearer, and the budget holds one child set. */
+/** A lower rank `z` is nearer, and the budget holds one child set. */
 const residency = async (
   { header, tiles, tileBytes, ...given }: typeof vectors.residency,
   lost?: string,
@@ -272,6 +272,8 @@ const residency = async (
   const host = {
     requestBytes: () => tileBytes,
     load: async (tile: spec.RegionalTileRecord) => {
+      // The farther group finishes first. It must not mount just to be evicted.
+      if (!tile.level && tile.x < 2) await new Promise((done) => setImmediate(done));
       assert.notEqual(spec.regionalTileKey(tile.level, tile.x, tile.z), lost, 'lost tile');
       return tile;
     },
@@ -283,16 +285,13 @@ const residency = async (
   };
   const stream = createRegionalStream(index, host, given.budget);
   stream.retarget([given.eye[0]!, given.eye[1]!], given.reach);
-  for (let frame = 0; frame < 20; frame += 1) {
-    stream.step((tile) => tile.z);
-    await new Promise((done) => setImmediate(done));
-  }
+  await stream.settle((tile) => tile.z);
   if (!lost) {
     // From afar the finest tiles are hidden: they give way to what is held, the farthest first.
     stream.retarget([5000, 0], given.reach);
     stream.step((tile) => tile.z);
-    assert.ok(stream.hold(2 * tileBytes, 0), 'hidden tiles keep room from what is held');
-    assert.ok(!stream.hold(3 * tileBytes, 0), 'shown tiles gave way');
+    assert.ok(stream.hold(2 * tileBytes), 'hidden tiles keep room from what is held');
+    assert.ok(!stream.hold(3 * tileBytes), 'shown tiles gave way');
     assert.deepEqual(gone, ['0/0/1', '0/1/1']);
   }
   stream.dispose();
@@ -312,8 +311,7 @@ const residency = async (
     await new Promise((done) => setImmediate(done));
     near.step(() => 1);
     const room = given.budget.residentBytes * 0.75 - header.roots.length * tileBytes;
-    assert.ok(!near.hold(room, 2), 'a farther room took the near ground');
-    assert.ok(near.hold(room, 0), 'a pending refinement must yield to the room');
+    assert.equal(near.hold(room), true, 'a pending refinement must yield to the room');
     await near.settle(() => 0);
     assert.equal(near.stats().residentBytes, room + header.roots.length * tileBytes);
     assert.equal(near.shown().length, header.roots.length);
@@ -328,6 +326,26 @@ const residency = async (
         'far ground kept the slot',
       );
     }
+    // No hidden tiles remain. A covering swap must make progress even at equal rank.
+    assert.equal(near.hold(room), 'pending');
+    let swaps = 0;
+    await near.settle(
+      () => 0,
+      () => {
+        assert.equal(++swaps, 1);
+        const shown = near.shown().map((t) => spec.regionalTileKey(t.level, t.x, t.z));
+        assert.deepEqual(shown.sort(), given.uploads.slice(0, header.roots.length));
+        assert.equal(near.hold(room), true);
+      },
+    );
+    assert.equal(swaps, 1);
+    assert.equal(near.stats().residentBytes, room + header.roots.length * tileBytes);
+    const count = uploads.length;
+    await near.settle(() => 0);
+    assert.equal(uploads.length, count);
+    near.free(room);
+    await near.settle(() => 0);
+    assert.equal(near.shown().filter((t) => !t.level).length, 4);
     near.dispose();
   } else {
     // The other set of children gets the room that the set of the lost tile cannot use.
@@ -473,7 +491,7 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
     show: () => undefined,
     release: () => undefined,
   };
-  const run = async (lost?: number) => {
+  const run = async (lost?: number, shared = false) => {
     const stream = createRegionalStream(index as unknown as spec.RegionalIndex, host, budget);
     const present = new Map<number, never>();
     const errors = new Map<number, string>();
@@ -498,6 +516,7 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
     });
     const events: Parameters<typeof interiors.update>[2] = [];
     const placements = [{ id: 'h', archetype: 0, ...ANCHOR }];
+    if (shared) placements.push({ ...placements[0]!, id: 'second' });
     const ground = [{ tile: tiles[0] as unknown as spec.RegionalTileRecord, placements }];
     const eye = (x: number) => ({ x, y: 0, z: 0 }) as Parameters<typeof interiors.update>[1];
     const see = async (x: number) => {
@@ -508,6 +527,15 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
     const standingNow = () => standing;
     return { stream, see, events, standingNow, spot: () => spots.get(1)![0]!.elements };
   };
+  const pair = await run(undefined, true);
+  await Promise.all([pair.see(10), pair.see(100)]);
+  assert.equal(pair.stream.stats().residentBytes, 0);
+  await pair.see(10);
+  assert.deepEqual(await pair.see(10), [-1, 1]);
+  assert.deepEqual(pair.standingNow(), ['h', 'second']);
+  assert.equal(pair.stream.stats().residentBytes, room);
+  await pair.see(100);
+  assert.equal(pair.stream.stats().residentBytes, 0);
   const { stream, see, events, standingNow, spot } = await run();
   assert.deepEqual(await see(73.5), [], 'loads past 72 m');
   assert.deepEqual(await see(73), [-1, 1]);
