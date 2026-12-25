@@ -199,16 +199,15 @@ const packKey = (ci: number, originY: number, y: number, dir: number): number =>
   return (ci * Y_STRIDE + ly) * 4 + dir;
 };
 
-type Xz = readonly [number, number];
-
 /**
  * A node is the square a walk `width` wide covers, named by its lowest corner (x, z). A step
- * towards `dir` lays the front row of the square it reaches.
+ * towards `dir` lays the front row of the square it reaches; these are the cell `i` of that row.
+ * They are called for every square tried, so they build nothing.
  */
-const rowAt = (x: number, z: number, { dx, dz }: CardinalDir, width: number): Xz[] =>
-  Array.from({ length: width }, (_, i): Xz =>
-    dx !== 0 ? [dx > 0 ? x + width - 1 : x, z + i] : [x + i, dz > 0 ? z + width - 1 : z],
-  );
+const rowX = (x: number, { dx }: CardinalDir, width: number, i: number): number =>
+  dx === 0 ? x + i : dx > 0 ? x + width - 1 : x;
+const rowZ = (z: number, { dx, dz }: CardinalDir, width: number, i: number): number =>
+  dx !== 0 ? z + i : dz > 0 ? z + width - 1 : z;
 
 /** The least steps from a corner to a street: the square reaches it before its corner does. */
 const stepsLeft = ({ index, width }: Ctx, ci: number): number =>
@@ -325,11 +324,15 @@ const isBetterGoal = (
 const checkGoal = (run: PortRun, cur: number, cCol: number, cY: number): boolean => {
   const { index, arena, width } = run.ctx;
   const dir = CARDINAL_DIRS[arena.d[cur * S + 2]];
-  const [head, ...rest] = rowAt(O.colX(index, cCol), O.colZ(index, cCol), dir, width);
-  const here = index.publicTargets.get(O.colIndex(index, head[0], head[1]));
-  const onStreet = ([x, z]: Xz) =>
-    O.inBounds(index.bounds, x, z) && O.hasPublicAt(index, O.colIndex(index, x, z), cY);
-  if (!here || !rest.every(onStreet)) return false;
+  const x = O.colX(index, cCol);
+  const z = O.colZ(index, cCol);
+  const colOf = (i: number) => O.colIndex(index, rowX(x, dir, width, i), rowZ(z, dir, width, i));
+  const here = index.publicTargets.get(colOf(0));
+  if (!here) return false;
+  for (let i = 1; i < width; i += 1) {
+    const inside = O.inBounds(index.bounds, rowX(x, dir, width, i), rowZ(z, dir, width, i));
+    if (!inside || !O.hasPublicAt(index, colOf(i), cY)) return false;
+  }
   let matched = false;
   for (const t of here) {
     if (t.y !== cY) continue;
@@ -384,11 +387,19 @@ const layCell = (run: PortRun, cur: number, x: number, z: number, y: number): nu
   return held ? 0 : Math.abs(y - index.terrain.sample(x, z)!.groundY);
 };
 
-/** The cut of laying every cell, or null. */
-const layCells = (run: PortRun, cur: number, cells: readonly Xz[], y: number): number | null => {
+/** The cut of laying the front row of the square at (x, z) towards `dir`, or null. */
+const layRow = (
+  run: PortRun,
+  cur: number,
+  x: number,
+  z: number,
+  dir: CardinalDir,
+  y: number,
+): number | null => {
+  const { width } = run.ctx;
   let cut = 0;
-  for (const [x, z] of cells) {
-    const more = layCell(run, cur, x, z, y);
+  for (let i = 0; i < width; i += 1) {
+    const more = layCell(run, cur, rowX(x, dir, width, i), rowZ(z, dir, width, i), y);
     if (more === null) return null;
     cut += more;
   }
@@ -404,7 +415,7 @@ const tryNeighbor = (run: PortRun, cur: number, cCol: number, dirIdx: number, dy
   const nx = O.colX(index, cCol) + dir.dx;
   const nz = O.colZ(index, cCol) + dir.dz;
   const ny = a.d[bc + 1] + dy;
-  const cut = layCells(run, cur, rowAt(nx, nz, dir, width), ny);
+  const cut = layRow(run, cur, nx, nz, dir, ny);
   if (cut === null) return;
   const nCol = O.colIndex(index, nx, nz);
   const dist = a.d[bc + 3] + 1;
@@ -454,12 +465,13 @@ const laidCells = (ctx: Ctx, goal: number) => {
   for (const id of path.reverse()) {
     const [col, y, dirIdx] = [a.d[id * S], a.d[id * S + 1], a.d[id * S + 2]];
     const [x, z] = [O.colX(index, col), O.colZ(index, col)];
-    const row = rowAt(x, z, CARDINAL_DIRS[dirIdx], width);
-    for (const [cx, cz] of row) {
+    const dir = CARDINAL_DIRS[dirIdx];
+    for (let i = 0; i < width; i += 1) {
+      const [cx, cz] = [rowX(x, dir, width, i), rowZ(z, dir, width, i)];
       const ci = O.colIndex(index, cx, cz);
       if (!laid.has(ci)) laid.set(ci, { x: cx, z: cz, y });
+      if (id === goal) front.add(ci);
     }
-    if (id === goal) row.forEach(([cx, cz]) => front.add(O.colIndex(index, cx, cz)));
   }
   return { cells: [...laid.values()], front };
 };
@@ -552,7 +564,7 @@ const seedWalks = (run: PortRun): void => {
       t.z +
       Math.min(outward.dz, (2 - width) * outward.dz) +
       Math.min(lane * right.dz, far * right.dz);
-    const cut = layCells(run, -1, rowAt(x, z, outward, width), t.y);
+    const cut = layRow(run, -1, x, z, outward, t.y);
     if (cut === null) continue;
     const ci = O.colIndex(index, x, z);
     if (index.targetDist[ci] >= O.INF_DIST) continue;

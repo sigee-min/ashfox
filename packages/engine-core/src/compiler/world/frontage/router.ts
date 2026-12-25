@@ -70,6 +70,10 @@ export interface RouterWorkspace {
   readonly grid: UsableGrid;
   readonly pubState: Uint8Array; // 0 free, 1 street, 2 plaza
   readonly pubHeight: Int32Array;
+  /** Steps over eight headings from each cell to public ground, as of the last search. */
+  readonly offStreet: Int32Array;
+  /** Cells made public since. */
+  readonly opened: number[];
   readonly marks: Uint8Array; // a bit per lie a street runs along here, and CENTRE
   readonly maxCutFill: number;
   /** Clear cells between two streets that run side by side. */
@@ -159,6 +163,8 @@ export const createRouterWorkspace = (
     grid,
     pubState: new Uint8Array(total),
     pubHeight: new Int32Array(total),
+    offStreet: new Int32Array(total).fill(BRIDGE_LIMIT),
+    opened: [],
     marks: new Uint8Array(total),
     maxCutFill,
     spacing,
@@ -225,17 +231,11 @@ const invalidateStepCaches = (ws: RouterWorkspace, x: number, z: number): void =
     }
   }
 };
-const hLess = (d: Int32Array, i: number, j: number): boolean => {
-  const a = i * STRIDE;
-  const b = j * STRIDE;
-  return (d[a]! - d[b]! || d[a + 2]! - d[b + 2]!) < 0;
-};
-const hSwap = (d: Int32Array, i: number, j: number): void => {
-  for (let a = i * STRIDE, b = j * STRIDE, k = 0; k < STRIDE; k += 1) {
-    const t = d[a + k]!;
-    d[a + k] = d[b + k]!;
-    d[b + k] = t;
-  }
+/** Whether the entry of estimate `f` and state `st` comes before the heap entry at `a`. */
+const hBefore = (d: Int32Array, f: number, st: number, a: number): boolean =>
+  (f - d[a]! || st - d[a + 2]!) < 0;
+const hCopy = (d: Int32Array, to: number, from: number): void => {
+  for (let k = 0; k < STRIDE; k += 1) d[to + k] = d[from + k]!;
 };
 const hPush = (ws: RouterWorkspace): void => {
   if ((ws.heapSize + 1) * STRIDE > ws.heapData.length) {
@@ -243,30 +243,39 @@ const hPush = (ws: RouterWorkspace): void => {
     next.set(ws.heapData);
     ws.heapData = next;
   }
+  const d = ws.heapData;
+  const [f, st] = [ws.pushBuf[0]!, ws.pushBuf[2]!];
   let i = ws.heapSize++;
-  ws.heapData.set(ws.pushBuf, i * STRIDE);
-  while (i > 0 && hLess(ws.heapData, i, (i - 1) >> 1)) {
-    hSwap(ws.heapData, i, (i - 1) >> 1);
+  while (i > 0 && hBefore(d, f, st, ((i - 1) >> 1) * STRIDE)) {
+    hCopy(d, i * STRIDE, ((i - 1) >> 1) * STRIDE);
     i = (i - 1) >> 1;
   }
+  d.set(ws.pushBuf, i * STRIDE);
 };
+/** Drops the first entry: the last one sinks from the top into its place. */
 const hPop = (ws: RouterWorkspace): void => {
-  if (--ws.heapSize === 0) return;
-  hSwap(ws.heapData, 0, ws.heapSize);
-  for (let i = 0; ;) {
-    const l = i * 2 + 1;
-    const m0 = l < ws.heapSize && hLess(ws.heapData, l, i) ? l : i;
-    const m = l + 1 < ws.heapSize && hLess(ws.heapData, l + 1, m0) ? l + 1 : m0;
-    if (m === i) break;
-    hSwap(ws.heapData, i, m);
+  const size = --ws.heapSize;
+  if (size === 0) return;
+  const d = ws.heapData;
+  const last = size * STRIDE;
+  const [f, st] = [d[last]!, d[last + 2]!];
+  let i = 0;
+  for (let l = 1; l < size; l = i * 2 + 1) {
+    const right =
+      l + 1 < size && hBefore(d, d[(l + 1) * STRIDE]!, d[(l + 1) * STRIDE + 2]!, l * STRIDE);
+    const m = right ? l + 1 : l;
+    if (hBefore(d, f, st, m * STRIDE)) break;
+    hCopy(d, i * STRIDE, m * STRIDE);
     i = m;
   }
+  hCopy(d, i * STRIDE, last);
 };
 /** Makes (x, z) public ground at tick `y`: its neighbours stay within one tick of it. */
 const publish = (ws: RouterWorkspace, x: number, z: number, state: 1 | 2, y: number): void => {
   const i = gridIndex(ws.grid, x, z);
   ws.pubState[i] = state;
   ws.pubHeight[i] = y;
+  ws.opened.push(i);
   for (const { dx, dz } of CARDINALS) {
     if (!inGrid(ws.grid, x + dx, z + dz)) continue;
     const n = gridIndex(ws.grid, x + dx, z + dz);
@@ -586,7 +595,7 @@ const tryDir = (s: Seg, cur: readonly number[], cx: number, cz: number, nd: numb
   ws.stamp[next] = ws.curStamp;
   ws.bestDist[next] = ng;
   ws.parent[next] = st;
-  push(ws, next, nLo, nHi, Math.floor(distance(there, s.goal) * (BLOCK / 2)));
+  push(ws, next, nLo, nHi, leastCost(s, there, ni));
 };
 /**
  * Keeps overlapping cross-sections near a turn within a 1-tick band to prevent 2-tick cliffs.
@@ -669,13 +678,56 @@ const rebuild = (
   const turned = pts.filter((_, i) => i > 0 && headings[i] !== headings[i + 1]);
   return { turns: turned.slice(0, -1).map((p) => gridIndex(ws.grid, p.x, p.z)) };
 };
+/** Brings `offStreet` up to the ground made public since the last search. */
+const settle = ({ grid, offStreet, opened }: RouterWorkspace): void => {
+  for (const i of opened) offStreet[i] = 0;
+  for (let head = 0; head < opened.length; head += 1) {
+    const i = opened[head]!;
+    const { x, z } = cellAt(grid, i);
+    for (const { dx, dz } of HEADINGS) {
+      if (!inGrid(grid, x + dx, z + dz)) continue;
+      const n = gridIndex(grid, x + dx, z + dz);
+      if (offStreet[n]! <= offStreet[i]! + 1) continue;
+      offStreet[n] = offStreet[i]! + 1;
+      opened.push(n);
+    }
+  }
+  opened.length = 0;
+};
+/**
+ * The least a way from `from` to the goal can cost: half a block a block on streets, and near a
+ * whole one for the blocks it has to go before it reaches one. A step costs at least 7.5 eighths a
+ * block off a street and 4 on it.
+ */
+const leastCost = (s: Seg, from: Cell2, i: number): number => {
+  const far = distance(from, s.goal);
+  const off = Math.min(far, Math.max(0, s.ws.offStreet[i]! - 1));
+  return Math.floor(far * (BLOCK / 2) + off * (BLOCK / 2 - 0.5));
+};
+/**
+ * Whether any step may end on the goal: asked first, because a search for one that cannot is over
+ * only when all the ground has been tried.
+ */
+const enterable = (s: Seg): boolean => {
+  const { ws, cache, goal, goalIdx, goalY } = s;
+  return HEADINGS.some((_, nd) => {
+    const lie = lieOf(nd);
+    const at = ensureStep(ws, cache, goal.x, goal.z, lie);
+    if (cache.state[at] !== STEP_OK || blocked(s, goal.x, goal.z, lie)) return false;
+    if (goalY !== undefined && (cache.lo[at]! > goalY || cache.hi[at]! < goalY)) return false;
+    const near = tooNear(ws.grid, ws.shore, s.street, goal, lie);
+    return ws.pubState[goalIdx] !== 0 || !near || bridging(s, goal.x, goal.z, nd);
+  });
+};
 const search = (s: Seg, startY?: number): number => {
   const { ws, cache, start } = s;
   ws.curStamp += 1;
   ws.heapSize = 0;
   ws.spent.routes += 1;
+  settle(ws);
   const sIdx = gridIndex(ws.grid, start.x, start.z);
-  const h0 = Math.floor(distance(start, s.goal) * (BLOCK / 2));
+  if (sIdx !== s.goalIdx && !enterable(s)) return -1;
+  const h0 = leastCost(s, start, sIdx);
   for (let d = 0; d < 8; d += 1) {
     const slot = ensureStep(ws, cache, start.x, start.z, lieOf(d));
     if (cache.state[slot] !== STEP_OK) continue;
