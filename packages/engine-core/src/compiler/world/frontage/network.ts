@@ -377,7 +377,10 @@ const tried = (ctx: Ctx, path: PathInput, from: WalkCell, to: Cell2): readonly W
   const key = `${path.id} ${from.x},${from.z}>${to.x},${to.z}`;
   const known = ctx.routes.get(key);
   if (known) return known.cells;
-  const r = routeSegment(ctx.ws, path.id, from, to, path.street, { startY: from.y });
+  // A grown stretch goes no further round than it reaches; so a way that is not there is not
+  // sought across the whole zone.
+  const ends = { startY: from.y, detour: lengthFor(ctx, path) };
+  const r = routeSegment(ctx.ws, path.id, from, to, path.street, ends);
   const cells = r.ok ? freshPart(ctx, r.cells) : [];
   ctx.routes.set(key, { cells, bounds: boundsOf(r.ok ? r.cells : [from, to], 0) });
   return cells;
@@ -841,7 +844,7 @@ const closeLoops = (ctx: Ctx): void => {
       })
       .sort((a, b) => b.rate - a.rate || a.length - b.length);
     for (const { cell } of targets.slice(0, JOIN_TRIES)) {
-      const ends = { startY: tip.y, goalY: cell.y };
+      const ends = { startY: tip.y, goalY: cell.y, detour: reach };
       const r = routeSegment(ctx.ws, path.id, tip, cell, path.street, ends);
       const cells = r.ok ? freshPart(ctx, r.cells) : [];
       if (cells.length <= path.street.bend || !keep(ctx, path.id, path, cells, [cells])) continue;

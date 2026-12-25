@@ -312,12 +312,23 @@ const frontsOf = (
   free: Free,
   ...[claims, street]: Parameters<Places['fronts']>
 ): Cell2[] => {
-  const found: { at: Bounds2; front: Cell2 }[] = [];
+  const found: Cell2[] = [];
+  // The ground of the places found, so that no two share any.
+  const marked = new Uint8Array(grid.sizeX * grid.sizeZ);
+  const shared = ({ minX, maxX, minZ, maxZ }: Bounds2): boolean => {
+    for (let z = minZ; z <= maxZ; z += 1) {
+      for (let i = gridIndex(grid, minX, z), x = minX; x <= maxX; x += 1, i += 1)
+        if (marked[i] === 1) return true;
+    }
+    return false;
+  };
   const place = (house: House, from: Cell2): void => {
     for (const dir of CARDINALS) {
       const at = standingAt(from, dir, startOf(street, dir, house), house);
-      if (found.some((f) => overlaps(f.at, at)) || !free(claims, house, at, dir)) continue;
-      found.push({ at, front: from });
+      if (!free(claims, house, at, dir) || shared(at)) continue;
+      for (let z = at.minZ; z <= at.maxZ; z += 1)
+        marked.fill(1, gridIndex(grid, at.minX, z), gridIndex(grid, at.maxX, z) + 1);
+      found.push(from);
       return;
     }
   };
@@ -328,7 +339,7 @@ const frontsOf = (
       if (held === 0) place(houses[n]!, from);
     });
   }
-  return found.map((f) => f.front);
+  return found;
 };
 
 export const createPlaces = (grid: UsableGrid, houses: readonly House[]): Places => {

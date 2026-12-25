@@ -48,6 +48,8 @@ const DIAGONAL = Math.SQRT2;
 export interface RouteEnds {
   readonly startY?: number;
   readonly goalY?: number;
+  /** How much further than straight a way to the goal may go; no limit when none is said. */
+  readonly detour?: number;
   /** Pieces of the same path laid before, which this one may only leave, never meet again. */
   readonly behind?: readonly (readonly WalkCell[])[];
 }
@@ -102,6 +104,8 @@ interface Seg {
   readonly goal: Cell2;
   readonly goalIdx: number;
   readonly goalY?: number;
+  /** Most that the ways to a cell from both ends may come to, straight. */
+  readonly longest: number;
   readonly banned: Set<number>;
 }
 interface Acc {
@@ -555,6 +559,8 @@ const tryDir = (s: Seg, cur: readonly number[], cx: number, cz: number, nd: numb
   const nx = cx + dx;
   const nz = cz + dz;
   if (!inGrid(ws.grid, nx, nz)) return;
+  const there = { x: nx, z: nz };
+  if (distance(s.start, there) + distance(there, s.goal) > s.longest) return;
   if (blocked(s, nx, nz, lie) || (turn && blocked(s, cx, cz, lie))) return;
   const ni = gridIndex(ws.grid, nx, nz);
   const ns = ensureStep(ws, cache, nx, nz, lie);
@@ -580,7 +586,7 @@ const tryDir = (s: Seg, cur: readonly number[], cx: number, cz: number, nd: numb
   ws.stamp[next] = ws.curStamp;
   ws.bestDist[next] = ng;
   ws.parent[next] = st;
-  push(ws, next, nLo, nHi, Math.floor(distance({ x: nx, z: nz }, s.goal) * (BLOCK / 2)));
+  push(ws, next, nLo, nHi, Math.floor(distance(there, s.goal) * (BLOCK / 2)));
 };
 /**
  * Keeps overlapping cross-sections near a turn within a 1-tick band to prevent 2-tick cliffs.
@@ -721,6 +727,7 @@ export const routeSegment = (
     goal,
     goalIdx: gridIndex(ws.grid, goal.x, goal.z),
     goalY: ends?.goalY,
+    longest: distance(start, goal) + (ends?.detour ?? Infinity),
     banned: ownCells(ws, width, start, ends),
   };
   let why = 'no_legal_route';
