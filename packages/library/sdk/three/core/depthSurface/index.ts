@@ -641,7 +641,12 @@ export class ThreeWaterSnapshotPool {
         },
         scene,
       );
-      if (this.blended.size > 0) this.view = { scene, camera, water: waterMeshes };
+      // Panes blend once over the water in the continuation pass.
+      for (const material of this.blended.keys()) {
+        if (material.userData.ashfoxPane) continue;
+        this.view = { scene, camera, water: waterMeshes };
+        break;
+      }
     } finally {
       restoreBlended();
       restorePomState(this.pomState);
@@ -748,7 +753,8 @@ export class ThreeWaterSnapshotPool {
       view.water.forEach(hide);
       view.scene.traverseVisible((obj) => {
         const material = (obj as THREE.Mesh).material;
-        for (const m of material ? [material].flat() : []) if (!m.transparent) hide(m);
+        for (const m of material ? [material].flat() : [])
+          if (!m.transparent || m.userData.ashfoxPane) hide(m);
       });
       withRenderPassState(
         renderer,
