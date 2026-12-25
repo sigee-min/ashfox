@@ -206,6 +206,17 @@ const turnPort = (
   }
 };
 
+const shortfall = ({
+  stand,
+  asked,
+  size,
+  free,
+  water,
+  slope,
+  taken,
+}: NonNullable<Extract<FrontageResult, { readonly ok: false }>['error']['layout']>): string =>
+  ` ${stand} of ${asked} houses stand. For a footprint of ${size[0]} by ${size[1]} the zone's places are barred by water (${water}), slope (${slope}) and streets and houses (${taken}); ${free} are free yet took no house. The search ended without a layout, which does not prove that none exists.`;
+
 const frontageFailure = (
   context: LotContext,
   error: Extract<FrontageResult, { readonly ok: false }>['error'],
@@ -214,17 +225,15 @@ const frontageFailure = (
   const subject = error.requestId
     ? placeOf(error.requestId).symbol
     : (error.pathId ?? context.input.zone.id);
-  const { constraint, required, available, frontage, door } = error;
+  const { constraint, required, available, layout, door } = error;
   const count =
     constraint === 'plaza_no_room'
       ? ` (needs a tolerance of ${required} blocks, has ${available})`
       : constraint === 'no_ground'
         ? ` (the houses take ${required} cells, the zone has ${available} free)`
         : ` (${available} of ${required} found)`;
-  const room = required === undefined ? '' : count;
-  const searched = frontage
-    ? ` The search ended without a layout, which does not prove that none exists: the houses ask ${frontage.required} blocks of frontage, the streets laid have ${frontage.available}.`
-    : '';
+  const room = required === undefined || layout ? '' : count;
+  const searched = layout ? shortfall(layout) : '';
   const where = `Zone "${context.input.zone.id}" cannot be laid out at "${subject}"`;
   const by = door?.sourceId ? ` by ${door.sourceId}` : '';
   const walk =

@@ -274,8 +274,19 @@ export interface FrontageError extends FailIds {
   readonly bankDistance?: number; // no_shore_frontage: cardinal steps from a frontage to water
   /** door_unreachable: the door that no walk reached, and what stood in its way. */
   readonly door?: DoorBlock;
-  /** search_exhausted: blocks of frontage the houses ask and blocks of both sides laid. */
-  readonly frontage?: { readonly required: number; readonly available: number };
+  /**
+   * search_exhausted: the houses that stand of those asked, and the places the footprint left
+   * over has on dry level ground, by what bars them.
+   */
+  readonly layout?: {
+    readonly stand: number;
+    readonly asked: number;
+    readonly size: readonly [number, number];
+    readonly free: number;
+    readonly water: number;
+    readonly slope: number;
+    readonly taken: number;
+  };
 }
 export type FrontageResult =
   | {

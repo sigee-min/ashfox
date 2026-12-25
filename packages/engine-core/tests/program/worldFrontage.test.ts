@@ -558,6 +558,16 @@ for (const [count, size, code] of [
   const r = F.solveFrontage({ ...input, grid: g0 });
   assert.equal(r.ok ? '' : r.error.code, code, `${size} by ${size}`);
 }
+/** A search that ends says how many stand and what bars the ground for the rest. */
+for (const [grid, input, barred] of [
+  [g0, of('small', { paths: lane, placements: lots(99, 's') }), 'taken'],
+  [ramp, one, 'slope'],
+  [bank, of('small', { paths: lane, placements: lots(20, 's') }), 'water'],
+] as const) {
+  const r = F.solveFrontage({ ...input, grid });
+  const layout = r.ok ? undefined : r.error.layout;
+  assert.ok(layout && layout.stand < layout.asked && layout[barred] > 0, barred);
+}
 /** Every dead end joins another street when the zone says so. */
 const looped = of('medium', { ...town, paths: branches });
 const stretches = [0, 1].map((loops) => {

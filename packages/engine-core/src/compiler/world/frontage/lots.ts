@@ -627,7 +627,7 @@ const placeRequest = (
   input: FrontageInput,
   req: LotRequest,
   slots: readonly Slot[],
-): { ok: true; lots: SolvedLot[] } | { ok: false; error: FrontageError } => {
+): { ok: true; lots: SolvedLot[] } | { ok: false; error: FrontageError; lots: SolvedLot[] } => {
   const { seed } = input;
   const lots: SolvedLot[] = [];
   const needGap = !onLand(req);
@@ -650,7 +650,7 @@ const placeRequest = (
   const most = Math.max(...rejected);
   const why = most > 0 ? rejected.indexOf(most) : req.support === 'shore' ? R_BANK : R_UNUSABLE;
   const reason = REASONS[why]!;
-  return fail(reason.code, reason.constraint, {
+  const failure = fail(reason.code, reason.constraint, {
     ...(why === R_BANK ? { bankDistance: bankDistance(ctx, slots) } : {}),
     lotId: `lot:${seed}:${req.sourceId}:${lots.length}`,
     requestId: req.sourceId,
@@ -658,6 +658,7 @@ const placeRequest = (
     required: req.count,
     available: lots.length,
   });
+  return { ...failure, lots };
 };
 
 const initOcc = (grid: UsableGrid, built: Assembly): Uint8Array => {
@@ -706,6 +707,8 @@ export const solveLots = (
   net: Network,
   built: Assembly,
   doorLog: DoorLog,
+  /** Go on past a request that finds no place, to count what does stand. */
+  every = false,
 ):
   | { ok: true; lots: SolvedLot[]; held: HeldWalks }
   | { ok: false; error: FrontageError; lots?: SolvedLot[] } => {
@@ -720,6 +723,7 @@ export const solveLots = (
   const slots = slotsOf(built.publicCells, net, (owner) => classes.get(owner));
   const fronts = new Set([...net.streets.map((s) => s.pathId), ...net.plazas.map((p) => p.id)]);
   const lots: SolvedLot[] = [];
+  let short: FrontageError | undefined;
   let sea: Slot[] | undefined; // the water slots, one list for every water request
   const seen = new Set<string>();
   const squares = new Set(net.plazas.map((p) => p.id));
@@ -740,9 +744,13 @@ export const solveLots = (
     const wet = req.support === 'water' && (sea ??= waterSlots(ctx.g, built.rootCell, BANK_REACH));
     const own = wet || slots.filter((s) => req.front === undefined || s.owner === req.front);
     const res = placeRequest(ctx, input, req, own);
-    if (!res.ok) return { ...res, lots };
     lots.push(...res.lots);
+    if (!res.ok) {
+      short ??= res.error;
+      if (!every) break;
+    }
   }
+  if (short) return { ok: false, error: short, lots };
   // A stable sort: the lots of one request stay in the order they were taken.
   lots.sort((a, b) => compareText(a.sourceId, b.sourceId));
   return { ok: true, lots, held: walks.held };

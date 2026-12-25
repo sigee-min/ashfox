@@ -4,7 +4,15 @@
  * as the network grows. This ranks stretches only: the lot solver decides what stands.
  */
 import { CARDINALS, crossOffsets, gridIndex, inGrid, sideOf } from './grid';
-import type { Bounds2, Cardinal, Cell2, LotRequest, StreetClass, UsableGrid } from './types';
+import type {
+  Bounds2,
+  Cardinal,
+  Cell2,
+  FootprintEnvelope,
+  LotRequest,
+  StreetClass,
+  UsableGrid,
+} from './types';
 
 /** The footprints of one shape still wanted beside a street, as they stand to it. */
 export interface House {
@@ -146,6 +154,33 @@ const standing = (grid: UsableGrid, plinth: number, w: number, h: number): Uint8
     const at = { minX, minZ, maxX: minX + w - 1, maxZ: minZ + h - 1 };
     const flat = high[i]! + low[i]! <= 2 * plinth;
     out[i] = inside(grid, at) && dry(at) === w * h && flat ? 1 : 0;
+  }
+  return out;
+};
+
+/**
+ * Every place of a footprint of `w` by `h` cells on the zone's ground, by what bars it: water, a
+ * slope past its plinth, or the streets and houses that hold it; the rest is free.
+ */
+export const groundFor = (
+  grid: UsableGrid,
+  { plinth, sizeX: w, sizeZ: h }: FootprintEnvelope,
+  held: Uint8Array,
+): { free: number; water: number; slope: number; taken: number } => {
+  const level = standing(grid, plinth, w, h);
+  const wet = summed(grid, (i) => (grid.water[i] === 0 ? 0 : 1));
+  const own = summed(grid, (i) => (grid.water[i] === 0 ? grid.usable[i]! : 1));
+  const used = summed(grid, (i) => held[i]!);
+  const out = { free: 0, water: 0, slope: 0, taken: 0 };
+  for (let i = 0; i < level.length; i += 1) {
+    const [minX, minZ] = [grid.minX + (i % grid.sizeX), grid.minZ + Math.floor(i / grid.sizeX)];
+    const at = { minX, minZ, maxX: minX + w - 1, maxZ: minZ + h - 1 };
+    // Ground of another zone is no place at all.
+    if (!inside(grid, at) || own(at) < w * h) continue;
+    if (wet(at) > 0) out.water += 1;
+    else if (level[i] === 0) out.slope += 1;
+    else if (used(at) > 0) out.taken += 1;
+    else out.free += 1;
   }
   return out;
 };
