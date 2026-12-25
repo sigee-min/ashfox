@@ -15,7 +15,6 @@ import {
   type VoxelRayTier,
   type VoxelRayTierConfig,
 } from '../../../spec/voxelGi';
-import { worldChunkFile } from '../../../spec/worldManifest';
 import {
   makeNearest3DTex,
   type Phase2RayUniforms,
@@ -65,10 +64,6 @@ export const decodeVoxelRayChunk = async (
 ): Promise<VoxelRayChunkPayload | null> => {
   const rayPath = input.rayBinPath;
   if (!rayPath) return null;
-  const expectedPath = worldChunkFile(input.cx, input.cz, 'ray');
-  if (rayPath !== expectedPath) {
-    throw new Error(`Voxel ray payload path mismatch: ${rayPath} != ${expectedPath}`);
-  }
   const bytes = await input.readBytes(rayPath);
   if (!bytes || bytes.byteLength === 0) {
     throw new Error(`Voxel ray payload missing for chunk (${input.cx}, ${input.cz})`);

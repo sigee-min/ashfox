@@ -1,7 +1,11 @@
 import { crowdBindingError, GAME_WIRE_LIMITS } from '../../spec/gameManifest';
-import { NPC_CLIPS, type WorldModelBinding } from '../../spec/lifeModels';
+import {
+  NPC_CLIPS,
+  worldNpcFile,
+  type WorldModelBinding,
+  type WorldNpcFileKind,
+} from '../../spec/lifeModels';
 import * as THREE from 'three';
-import { worldNpcFile, type WorldNpcFileKind } from '../../spec/worldManifest';
 import type { AshfoxTemplate } from './assets';
 import { createCrowdGroup } from './crowd';
 import type { AshfoxCrowdHandle, AshfoxCrowdMeta } from './types';

@@ -9,7 +9,7 @@ import {
   type WaterFoamStyle,
   type WaterTuningSpec,
 } from '../../spec/water';
-import type { ResolvedWater } from '../../spec/worldManifest';
+import type { ResolvedWater } from '../../spec/waterWire';
 import type { RegionalWater } from '../../spec/regionalIndex';
 import { DEPTH_SURFACE_NEUTRAL_DEFAULTS } from '../../spec/depthSurface';
 import { threeAdapter } from './adapter';

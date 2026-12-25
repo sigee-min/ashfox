@@ -1,6 +1,6 @@
 import { ART_DIRECTION_BOUNDS } from './artDirection.ts';
 import type { ResolvedLook } from './look.ts';
-import type { WorldAtmosphereWire } from './worldManifest.ts';
+import type { WorldAtmosphereWire } from './lookWire.ts';
 
 /** Canonical clear near-air start distance (m), matching `aerial.core.glsl`. */
 export const AERIAL_CLEAR_AIR_M = ART_DIRECTION_BOUNDS.clearAirMinM;

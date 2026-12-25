@@ -13,7 +13,7 @@ import {
   type WorldAmbienceEnclosure,
 } from '../../spec/ambience';
 import { AMBIENCE_RAIN_REGION } from '../../spec/ambienceWire';
-import { WORLD_TIME_STAGES } from '../../spec/worldManifest';
+import { WORLD_TIME_STAGES } from '../../spec/timeStages';
 
 type AmbienceSource = WorldAmbienceEmitter | WorldAmbienceBed;
 interface AmbienceTrack {

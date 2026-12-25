@@ -15,7 +15,8 @@ import {
   type WorldAmbientPresetMap,
 } from '../../spec/ambient';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
-import { WORLD_TIME_STAGES, type WorldAmbientEmitter } from '../../spec/worldManifest';
+import type { WorldAmbientEmitter } from '../../spec/ambient';
+import { WORLD_TIME_STAGES } from '../../spec/timeStages';
 import { threeAdapter } from './adapter';
 import { lifeHash, type LifeGroundPoint } from './worldLifeWalk';
 import { refreshWorldTransform, WorldFrameClock } from './worldFrame';

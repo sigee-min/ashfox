@@ -1,4 +1,4 @@
-import type { WorldLightBakeSpec } from './worldManifest.ts';
+import type { WorldLightBakeSpec } from './lightBake.ts';
 
 type LinearRgb = readonly [number, number, number];
 const rgb = (r: number, g: number, b: number): LinearRgb => Object.freeze([r, g, b]);
