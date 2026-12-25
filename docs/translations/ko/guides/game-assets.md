@@ -73,6 +73,41 @@ GLB는 기존 glTF exporter와 같이 원본 `u` 하나를 1/16미터로 인코�
 
 Three.js에서는 `actor.colliders?.spaces`, Bevy에서는 `GameAssetEntry::Model`의 `colliders`를 읽습니다. 로컬 `box`(최솟값과 최댓값)나 `convex`(꼭짓점의 볼록 껍질)에 현재 `bone` 변환을 적용합니다. `aabb`는 기본 자세의 광역 제외 검사에만 씁니다. 소켓 좌표는 미터 단위입니다. `mirror`가 설정되면 X축을 반전한 뒤 XYZ 각도(도)로 회전하고 `origin`만큼 이동한 다음 본 변환을 적용합니다.
 
+### 속이 빈 모델 만들기와 적재
+
+바닥 가장자리에 판재를 세우고 테두리에도 두께를 줍니다. 각 상자의 안쪽 면에도 텍스처가 입혀집니다. 바닥부터 입구까지 가운데를 비워 두세요. 뚜껑이 있으면 짐을 들어 올릴 수 있는 자세를 지정합니다. 표준 `spruce_chest`는 `lid_open`의 0.5초 지점에서 짐을 꺼낼 수 있습니다. 걸쇠가 경첩 쪽 통로를 가로막아 적재점을 앞쪽에 두었습니다.
+
+아래 코드를 `travel_flask.ashfox`로 저장하세요. 표준 용기의 받침, 바닥, 벽, 목과 적재 프레임을 재사용합니다. 몸통 내부는 2u × 2u지만 목을 통과할 수 있는 짐의 단면은 1u × 1u입니다.
+
+```ashfox
+ashfox 1
+model travel_flask {
+  import "std/model/rig/rigid" as rigid;
+  import "std/model/prop/vessel" as vessel;
+  import "std/asset/furniture/decor_finishes" as finishes;
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use flask : vessel.Vessel {
+    height = 5u;
+    frame = rigid.RigidRig;
+    skin = finishes.HandledJugFinish;
+  }
+}
+```
+
+표준 탈것과 함께 `std/asset/folk/villager`, `std/asset/furniture/linen_stack`을 내보내세요. 매니페스트의 전체 공간 ID로 프레임을 찾고 지정된 본에 모델을 붙입니다. 자세가 바뀔 때마다 로컬 프레임을 적용합니다. 작성 단위 1u는 1/16 m입니다.
+
+| 모델 | 공간 | 배치 |
+| --- | --- | --- |
+| `freight_cart` | `body/body/tailgate` | 후방 입구를 쓰기 전에 `std/asset/prop/cart_tailgate`를 12u 들어 올려 분리합니다. |
+| `freight_cart` | `body/body/bed` | 4u × 3u × 4u 크기의 천 더미를 로컬 Z축 +20u 지점에서 바닥 중앙으로 밀고 뒷문을 다시 끼웁니다. |
+| `sailing_boat` | `body/root/well` | 바닥보다 8.5u 높은 위치에서 로컬 Z축 +14u 지점부터 접근해 늑재 사이로 짐을 내립니다. |
+| `freight_cart`와 `sailing_boat` | `body/body/driver`와 `body/root/bow_seat` | 주민의 `sit` 클립을 재생합니다. 좌석 프레임에서 모델 루트를 8.6165u 내리고 로컬 X축 +18u 지점에서 접근합니다. 배의 프레임은 이미 뱃머리를 향합니다. |
+
+좌석의 하중은 탑승자가 지지되는 부분을 나타냅니다. 주민의 엉덩이는 루트보다 11u 높습니다. 다리를 80° 굽힌 상태에서 엉덩이를 좌석 위 2.3835u에 두면 허벅지가 깊이 4u인 좌판의 앞쪽 모서리에 닿습니다. 바깥으로 뻗은 발과 머리, 팔도 움직이는 물체와 충돌하는지 확인하세요. 고정된 용기도 바닥 중심에 맞춰 배치합니다. `linen_basket`과 `linen_stack`, `fruit_bowl`과 `fruit`, `hammer_tray`와 `smiths_hammer`를 함께 써 보세요. 진입 경로를 거꾸로 따라가면 내용물을 꺼낼 수 있습니다.
+
+수면은 양면 `vessel.WaterSurface`의 평면 `water` 차트를 사용하는 별도의 `vessel.WaterLevel`로 만드세요. `quench_trough`에는 22u × 10u 평면을 Y = 10u에, `washstand`에는 10u × 10u 평면을 Y = 12u에 중앙 정렬합니다. 평면은 충돌 부피를 만들지 않으며 물을 빼면 제거합니다.
+
 ### 스프라이트 아틀라스
 
 팩에 스프라이트가 두 개 이상이고 `packAtlases`가 `false`가 아니면 `sprites/atlas.png`와 `sprites/atlas.json`도 생성하고 `manifest.json`의 `spriteAtlas`에 기록합니다. 읽을 수 없는 스프라이트 PNG나 맞지 않는 9-슬라이스 여백은 빌드를 실패시킵니다. 스프라이트가 2048 x 2048 아틀라스 하나에 들어가지 않으면 아틀라스를 만들지 않으며, 각 스프라이트 레코드는 여전히 자체 이미지와 `nineSlice`를 가집니다. `atlas.json`은 `format: ashfox-sprite-atlas`, `version: 1`, `uvOrigin: top-left`, `image`, `width`, `height`, `padding`, ID별 `sprites`를 가집니다. 각 스프라이트에는 픽셀 `frame`(`x`, `y`, `w`, `h`), `uv` 사각형 `[u0, v0, u1, v1]`, 선언한 경우 `nineSlice`가 있습니다. `frame`과 `uv`는 모두 왼쪽 위 텍셀 기준이며 V는 아래로 커집니다. 텍스처 원점이 왼쪽 아래인 엔진(`flipY`를 쓰는 Three.js 등)은 `1 - v`를 사용하며 생성된 SDK가 이 변환을 처리합니다. 각 프레임은 가장자리에서 복사한 `padding` 텍셀로 둘러싸이고 완전히 투명한 텍셀은 가장 가까운 보이는 색을 가지므로 선형 필터링에서도 스프라이트 가장자리가 어두워지지 않습니다.
