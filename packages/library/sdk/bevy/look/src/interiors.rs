@@ -145,6 +145,10 @@ impl RoomLighting {
             let [min, max] = self.bounds(at, room.clear);
             let size = max - min;
             let surfaces = 2. * (size.x * size.y + size.z * (size.x + size.y));
+            // Room records give boundary areas but no material IDs. Use diffuse
+            // reflectance estimates for plaster walls and timber floors/ceilings.
+            let mut horizontal = 2. * size.x * size.z;
+            let mut vertical = surfaces - horizontal;
             let mut incoming = Vec3::ZERO;
             let start = rows.len();
             rows.extend([min.extend(0.), max.extend(0.), Vec4::ZERO, Vec4::ZERO]);
@@ -166,6 +170,11 @@ impl RoomLighting {
                     let dir = at.rotation() * Vec3::from_array(o.outward.map(|x| x as f32));
                     let normal = if reverse { -dir } else { dir };
                     let area = o.clear_area as f32 * self.scale * self.scale / 256.;
+                    if o.outward[1] == 0 {
+                        vertical -= area;
+                    } else {
+                        horizontal -= area;
+                    }
                     let outside = other == "exterior";
                     let tr = transmission(&o.kind);
                     let radiance = if outside {
@@ -199,9 +208,11 @@ impl RoomLighting {
                 incoming += power * (4. * PI);
                 rows.extend([point.extend(l.radius), power.extend(l.flicker)]);
             }
-            // Meter the diffuse return, so a narrow beam or a flame in the
-            // frame cannot set exposure for the whole enclosure.
-            let albedo = Vec3::from_array(plan.environment.ground_bounce_linear);
+            // Openings let flux escape. Sum repeated diffuse returns without
+            // multiplying the receiving fragment's colour more than once.
+            let reflectance = (0.5 * vertical.max(0.) + 0.3 * horizontal.max(0.)) / surfaces;
+            let albedo =
+                Vec3::from_array(plan.environment.ground_bounce_linear) / (1. - reflectance);
             let illuminance = linear_rgb_to_luma((incoming * albedo).to_array()) / surfaces;
             rows[start].w = rows.len() as f32;
 
@@ -372,11 +383,12 @@ impl RoomBindings<'_, '_> {
             let Some(plan) = registry.get(&cam.key) else {
                 continue;
             };
-            // Incident-light meter (ISO 100, C=250). Limit adaptation to
-            // six stops with a soft shoulder to preserve exterior detail.
+            // A Lambertian grey card returns albedo * illuminance / PI.
+            // Cancel Bevy’s 1.2 exposure divisor to meter that grey, with
+            // a six-stop shoulder for the view through the glass.
             let ev_out = plan.exposure.ev100;
             let shift = meter.map_or(0., |lux| {
-                let ratio = lux / (2.5 * ev_out.exp2());
+                let ratio = lux / (PI * 1.2 * ev_out.exp2());
                 -(ratio + (1. - ratio).max(0.) / 64.).min(1.).log2()
             });
             let target = ev_out - shift * plan.sky.daylight;
