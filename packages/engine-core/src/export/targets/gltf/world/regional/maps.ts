@@ -320,7 +320,8 @@ const batchRuns = (
   binary: Uint8Array,
 ): RegionalClusterRun[] | undefined => {
   const nodes = document.nodes ?? [];
-  const channels = document.animations?.flatMap((a) => a.channels) ?? [];
+  // Both regional players bind only the first clip. Other clips can include scale.
+  const channels = document.animations?.[0]?.channels ?? [];
   if (channels.some((c) => !['rotation', 'translation'].includes(c.target.path))) return;
   if (document.samplers?.some((s) => s.wrapS !== 10497 || s.wrapT !== 10497)) return;
   if (

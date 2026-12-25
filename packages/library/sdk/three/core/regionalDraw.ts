@@ -11,10 +11,12 @@ import * as THREE from 'three';
 import {
   regionalTileKey,
   type RegionalArchetype,
+  type RegionalClusterRun,
   type RegionalHeader,
   type RegionalMaterialExtras,
   type RegionalPlacement,
 } from '../../spec/regionalIndex';
+import { ClusterDraw, type ClusterSource, type ClusterSurface } from './regionalClusters';
 import { threeAdapter, type ThreeGltf } from './adapter';
 import { getArrayCutout, patchArrayCutout, type ArraySurface } from './arraySurface';
 import {
@@ -153,6 +155,7 @@ const disposeGeometries = (meshes: readonly THREE.Mesh[]): void => {
 };
 
 export interface RegionalArchetypePart {
+  surface?: ClusterSurface;
   readonly joint?: { driver: THREE.Object3D; local: THREE.Matrix4 };
   readonly geometry: THREE.BufferGeometry;
   /** Replaced by the bound material when the part is first drawn. */
@@ -365,6 +368,10 @@ function jointParts(
     if (!indices) groups.set(driver, (indices = []));
     indices.push(vertex);
   }
+  return partition(part, groups);
+}
+
+function partition(part: RegionalArchetypePart, groups: Map<THREE.Object3D | null, number[]>) {
   return [...groups].map(([driver, indices]) => {
     const geometry = groups.size === 1 ? part.geometry : new THREE.BufferGeometry();
     if (geometry !== part.geometry) {
@@ -378,6 +385,64 @@ function jointParts(
     const local = driver.matrixWorld.clone().invert().multiply(part.matrix);
     return { ...part, geometry, joint: { driver, local } };
   });
+}
+
+/** The published runs use glTF node indices. One mesh node can hold several primitives. */
+function publishedParts(gltf: ThreeGltf, runs: readonly RegionalClusterRun[]) {
+  const nodes = new Map<number, THREE.Object3D>();
+  const { associations } = gltf.parser;
+  gltf.scene.traverse((obj) => {
+    const id = associations.get(obj)?.nodes;
+    if (id !== undefined) nodes.set(id, obj);
+  });
+  return (mesh: THREE.Mesh, part: RegionalArchetypePart) => {
+    const ref = associations.get(mesh) as { nodes?: number; primitives?: number } | undefined;
+    const node = ref?.nodes ?? associations.get(mesh.parent!)?.nodes;
+    const index = part.geometry.index!;
+    const groups = new Map<THREE.Object3D | null, number[]>();
+    let next = 0;
+    for (const run of runs) {
+      if (run.node !== node || run.primitive !== ref?.primitives) continue;
+      const driver = run.driver === undefined ? null : nodes.get(run.driver);
+      if (driver === undefined || run.first !== next)
+        throw new Error('Invalid prop driver or index range');
+      const indices = groups.get(driver) ?? [];
+      next += run.count;
+      for (let i = run.first; i < next; i++) indices.push(index.getX(i));
+      groups.set(driver, indices);
+    }
+    if (next !== index.count) throw new Error('Incomplete prop index ranges');
+    return partition(part, groups);
+  };
+}
+
+async function exteriorParts(
+  gltf: ThreeGltf,
+  textures: RegionalTextures,
+  batch?: RegionalArchetype['batch'],
+) {
+  const motion = propMotion(gltf);
+
+  const split = motion && batch && publishedParts(gltf, batch.runs);
+  const surfaces = await Promise.all(
+    (batch?.surfaces ?? []).map(async (layer) => ({
+      layer,
+      page: await textures.page(layer.page),
+    })),
+  );
+  const parts = meshesOf(gltf.scene).flatMap((mesh) => {
+    const part = partOf(mesh);
+    if (surfaces.length) {
+      const material = gltf.parser.associations.get(part.material)?.materials;
+      if (material === undefined || !surfaces[material])
+        throw new Error('Regional prop material has no surface');
+      part.surface = surfaces[material];
+    }
+    if (split) return split(mesh, part);
+    const skin = mesh as THREE.SkinnedMesh;
+    return motion && skin.isSkinnedMesh ? jointParts(skin, part, motion) : [part];
+  });
+  return { parts, motion };
 }
 
 /** The parts of an archetype, or the scene and clips of one that moves. */
@@ -405,13 +470,7 @@ const readModel = async (
     gltf.scene.updateMatrixWorld(true);
     if (!inside && archetype.maps) await dress(gltf, archetype.maps, textures, signal, own);
     if (!meta || !words) {
-      const motion = propMotion(gltf);
-      const parts = meshesOf(gltf.scene).flatMap((mesh) => {
-        const part = partOf(mesh);
-        const skin = mesh as THREE.SkinnedMesh;
-        return motion && skin.isSkinnedMesh ? jointParts(skin, part, motion) : [part];
-      });
-      return { parts, motion };
+      return await exteriorParts(gltf, textures, inside ? undefined : archetype.batch);
     }
     const crowd = {
       scene: gltf.scene,
@@ -436,6 +495,8 @@ const uploadInTurns = async (
 ): Promise<void> => {
   const made = crowd ? meshesOf(crowd.scene).flatMap((mesh) => mesh.material) : [];
   const held = [...parts.map((part) => part.material), ...made].flatMap(texturesOf);
+  for (const { surface } of parts)
+    if (surface) held.push(surface.page.base, surface.page.mr, surface.page.normal);
   for (const texture of new Set(held)) {
     await new Promise((done) => setTimeout(done));
     signal.throwIfAborted();
@@ -686,6 +747,7 @@ class RegionalDraw {
   /** Set by a swap: the closing walls of the shown tiles may stand elsewhere now. */
   private moved = false;
   private readonly sets = new Map<number, InstanceSet>();
+  private readonly clusters: ClusterDraw[] = [];
   private readonly relief: RegionalRelief;
   private readonly binder: ReturnType<typeof createTileBinder>;
   private readonly shadows = createCutShadows();
@@ -724,7 +786,7 @@ class RegionalDraw {
     current: () => boolean,
     linked: (current: () => boolean) => Promise<void> | undefined,
   ): Promise<void> {
-    if (model.crowd) return;
+    if (model.crowd || (key >= 0 && this.header.archetypes[key]?.batch)) return;
     const set = this.setFor(key, model, 1);
     let ready = false;
     try {
@@ -765,6 +827,7 @@ class RegionalDraw {
     if (!this.moved) return false;
     this.moved = false;
     closeSides(this.shownTiles);
+    if ([...this.dirty].some((k) => this.header.archetypes[k]?.batch)) this.rebuildClusters();
     for (const archetype of this.dirty) this.rebuild(archetype);
     this.dirty.clear();
     return true;
@@ -785,6 +848,7 @@ class RegionalDraw {
 
   /** Update only the moving instances. The far bucket always holds the rest pose. */
   animate(time: number | null, eye: THREE.Vector3): void {
+    for (const cluster of this.clusters) cluster.animate(time, eye);
     for (const [key, set] of this.sets) {
       const model = this.models.get(key);
       if (!model?.motion || !set.spots.length) continue;
@@ -871,6 +935,7 @@ class RegionalDraw {
       this.clearSet(set);
       set.holder.removeFromParent();
     }
+    this.clearClusters();
     this.sets.clear();
     this.shownTiles.clear();
     for (const material of this.binder.materials()) disposeRegionalMaterial(material);
@@ -995,17 +1060,81 @@ class RegionalDraw {
     }
   }
 
+  private clearClusters(): void {
+    for (const cluster of this.clusters) {
+      this.deps.atmosphere()?.releaseRoot(cluster.holder);
+      cluster.dispose();
+    }
+    this.clusters.length = 0;
+  }
+
+  private rebuildClusters(): void {
+    const byModel = new Map<number, THREE.Matrix4[]>();
+    for (const tile of this.shownTiles) {
+      for (const p of [...tile.placements, ...tile.plants]) {
+        const design = this.header.archetypes[p.archetype]!;
+        if (!design.batch) continue;
+        const spots = byModel.get(p.archetype) ?? [];
+        spots.push(regionalPlacementMatrix(this.header, design, p, new THREE.Matrix4()));
+        byModel.set(p.archetype, spots);
+      }
+    }
+    const groups = new Map<string, ClusterSource[]>();
+    for (const [key, spots] of byModel) {
+      const model = this.models.get(key);
+      if (!model) continue;
+      for (const part of model.parts) {
+        const { material, geometry, surface, castShadow } = part;
+        const id = JSON.stringify([
+          surface?.layer.page,
+          material.side,
+          material.alphaTest,
+          castShadow,
+          material.userData.ashfoxFlora,
+          material.userData.ashfoxSss,
+          material.userData.ashfoxLampGlow,
+          geometry.hasAttribute('_sky_edge'),
+        ]);
+        const group = groups.get(id) ?? [];
+        group.push({ model, part, spots });
+        groups.set(id, group);
+      }
+    }
+    this.clearClusters();
+    for (const sources of groups.values()) this.addCluster(sources);
+  }
+
+  private addCluster(sources: ClusterSource[]): void {
+    const cluster = new ClusterDraw(sources);
+    const { holder, mesh } = cluster;
+    const { deps } = this;
+    this.clusters.push(cluster);
+    deps.root.add(holder);
+    bindWorldRootPom(holder, deps.root, deps.pomOptions(), [mesh]);
+    deps.bindFlora(holder, [mesh]);
+    cluster.release = deps.bindWindows(holder, [mesh]) ?? undefined;
+    this.shadows.cut(mesh);
+    lit(deps, holder, [mesh], false);
+    mesh.castShadow = sources[0]!.part.castShadow;
+    cluster.bind();
+    deps.compile(holder);
+  }
+
   private rebuild(key: number): void {
     const model = this.models.get(key);
     if (!model || model.crowd) return;
     const design = this.header.archetypes[archetypeOf(key)]!;
-    const placed = [...this.shownTiles]
-      .flatMap((data) => [...data.placements, ...data.plants])
-      .filter((placement) => placement.archetype === key);
+    const placed =
+      key >= 0 && design.batch
+        ? []
+        : [...this.shownTiles]
+            .flatMap((data) => [...data.placements, ...data.plants])
+            .filter((placement) => placement.archetype === key);
     const outside = placed.map((at) =>
       regionalPlacementMatrix(this.header, design, at, new THREE.Matrix4()),
     );
     const spots = outside.concat(this.furnished.get(key) ?? []);
+    if (!spots.length && !this.sets.has(key)) return;
     const set = this.setFor(key, model, spots.length);
     // Fill depth from props to shell to facade before shading the street behind them.
     set.holder.renderOrder = key < 0 ? -2 : design.interior ? -1 : this.furnished.has(key) ? -3 : 0;

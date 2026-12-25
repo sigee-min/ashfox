@@ -728,21 +728,22 @@ const KTX2_MAGIC = 'ab4b5458203230bb0d0a1a0a';
  */
 export const checkRegionalArrayFile = (
   bytes: Uint8Array,
-  { tilePx, layers }: Pick<RegionalTextureArray, 'tilePx' | 'layers'>,
+  { tilePx, layers }: Pick<RegionalTextureArray | RegionalPropPage, 'tilePx' | 'layers'>,
   label: string,
 ): void => {
   const magic = Array.from(bytes.subarray(0, 12), (byte) => byte.toString(16).padStart(2, '0'));
   if (bytes.length < 48 || magic.join('') !== KTX2_MAGIC) fail(`${label} is no KTX2 file`);
   const header = new DataView(bytes.buffer, bytes.byteOffset, 48);
   const word = (at: number) => header.getUint32(at, true);
+  const count = typeof layers === 'number' ? layers : layers.length;
   // Width, height, layer count and level count of the KTX2 header.
   if (
     word(20) !== tilePx ||
     word(24) !== tilePx ||
-    Math.max(word(32), 1) !== layers.length ||
+    Math.max(word(32), 1) !== count ||
     word(40) !== Math.log2(tilePx) + 1
   ) {
-    fail(`${label} does not fit ${layers.length} layers of ${tilePx} texels with full mips`);
+    fail(`${label} does not fit ${count} layers of ${tilePx} texels with full mips`);
   }
 };
 
