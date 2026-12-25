@@ -182,6 +182,9 @@ const MAX_EXPOSURE_EV: f64 = 127.0;
 /// Fail-closed validation error produced when parsing or planning world look parameters.
 #[derive(Debug, Error)]
 pub enum LookError {
+    /// A standalone source has no usable bounds for its required room.
+    #[error("light '{0}' requires a valid enclosure to resolve its room")]
+    UnresolvedRoom(String),
     /// Strict JSON decode or closed-schema violation.
     #[error("invalid look JSON schema: {0}")]
     InvalidJson(#[from] serde_json::Error),
@@ -478,7 +481,7 @@ pub struct LookLightInput {
     pub source_kind: Option<String>,
 }
 
-/// Resolved local point light ready for native Bevy `PointLight` binding.
+/// A standalone source for a native point or a sealed enclosure.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LookLightPlan {
     /// Stable light identifier.
@@ -497,8 +500,8 @@ pub struct LookLightPlan {
     pub outdoor: bool,
     /// World-space enclosure of a local source.
     pub enclosure: Option<ashfox_bevy_foundation::regional::RegionalBox>,
-    /// Stable room identifier.
-    pub room: Option<String>,
+    /// Authored fraction of power that varies with time.
+    pub flicker: f32,
 }
 
 /// Look-relevant subset of the regional scene's `worldState`.
@@ -1723,13 +1726,17 @@ fn build_plan(
             RegionalLightWhen::Interior
         });
         for l in src {
-            // Off lamps still delimit their sealed enclosure.
-            if (level <= 0.0 && l.enclosure.is_none()) || l.intensity <= 0.0 || l.radius <= 0.0 {
-                continue;
+            // Regional emitters belong to their placement. A standalone room
+            // name cannot identify one, even if a placement is currently loaded.
+            match l.enclosure {
+                Some(b) if (0..3).any(|i| b.min[i] as f32 >= b.max[i] as f32) => {
+                    return Err(LookError::UnresolvedRoom(l.id.clone()));
+                }
+                None if level <= 0. || l.intensity <= 0. || l.radius <= 0. => continue,
+                None if l.room.is_some() => return Err(LookError::UnresolvedRoom(l.id.clone())),
+                _ => {}
             }
-            let Ok(bytes) = parse_hex_srgb(&l.color, "light.color") else {
-                continue;
-            };
+            let bytes = parse_hex_srgb(&l.color, "light.color")?;
             lights.push(LookLightPlan {
                 id: l.id.clone(),
                 position: [
@@ -1743,7 +1750,7 @@ fn build_plan(
                 shadows_enabled: l.shadow.unwrap_or(true),
                 outdoor,
                 enclosure: l.enclosure,
-                room: l.room.clone(),
+                flicker: l.flicker.unwrap_or_default() as f32,
             });
         }
     }

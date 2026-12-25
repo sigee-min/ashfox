@@ -1162,7 +1162,7 @@ fn sync_look_point_lights(
         let mut ranked: Vec<_> = plan
             .lights
             .iter()
-            .filter(|l| l.intensity_lumens > 0.0 && l.room.is_none() && l.enclosure.is_none())
+            .filter(|l| l.intensity_lumens > 0.0 && l.enclosure.is_none())
             .map(|l| {
                 let d2 = Vec3::from_array(l.position).distance_squared(cam_pos);
                 (!l.outdoor, d2, l)
