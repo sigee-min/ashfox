@@ -1,0 +1,285 @@
+use bevy::{
+    animation::{AnimatedBy, AnimationTargetId},
+    asset::uuid_handle,
+    camera::primitives::Aabb,
+    ecs::system::SystemParam,
+    gltf::{
+        GltfMaterial, GltfMesh, GltfNode, GltfPrimitive,
+        gltf::json::{Value, deserialize},
+    },
+    mesh::{MeshTag, MeshVertexBufferLayoutRef},
+    pbr::{MaterialPipeline, MaterialPipelineKey},
+    prelude::*,
+    render::{
+        erased_render_asset::ErasedRenderAssetPlugin,
+        render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError},
+        renderer::RenderDevice,
+        storage::ShaderBuffer,
+    },
+    shader::ShaderRef,
+};
+
+const SHADER: Handle<Shader> = uuid_handle!("1262722a-d24a-4324-a063-a34bb6655681");
+
+pub(super) fn install(app: &mut App) {
+    app.world_mut()
+        .resource_mut::<Assets<Shader>>()
+        .insert(
+            SHADER.id(),
+            Shader::from_wesl(include_str!("effect.wgsl"), "ashfox_effect.wesl"),
+        )
+        .unwrap();
+    Plugin::build(&MaterialPlugin::<EffectMaterial>::default(), app);
+    Plugin::finish(
+        &ErasedRenderAssetPlugin::<MeshMaterial3d<EffectMaterial>>::default(),
+        app,
+    );
+}
+
+#[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
+struct EffectMaterial {
+    #[texture(0)]
+    #[sampler(1)]
+    image: Handle<Image>,
+    #[storage(2, read_only)]
+    keys: Handle<ShaderBuffer>,
+    #[storage(3, read_only)]
+    clocks: Handle<ShaderBuffer>,
+    #[uniform(4)]
+    tint: Vec4,
+    blend: AlphaMode,
+}
+
+impl Material for EffectMaterial {
+    fn vertex_shader() -> ShaderRef {
+        SHADER.clone().into()
+    }
+    fn fragment_shader() -> ShaderRef {
+        Self::vertex_shader()
+    }
+    fn alpha_mode(&self) -> AlphaMode {
+        self.blend
+    }
+    fn enable_shadows() -> bool {
+        false
+    }
+    fn enable_prepass() -> bool {
+        false
+    }
+    fn specialize(
+        _: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        _: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        descriptor.primitive.cull_mode = None;
+        Ok(())
+    }
+}
+
+struct Layer {
+    mesh: Handle<Mesh>,
+    material: Handle<EffectMaterial>,
+    count: u32,
+    bounds: Option<Aabb>,
+    transform: Transform,
+    root: Transform,
+    target: AnimationTargetId,
+}
+
+pub(super) struct Product {
+    layers: Vec<Layer>,
+    pub(super) graph: Option<(Handle<AnimationGraph>, AnimationNodeIndex)>,
+}
+
+impl Product {
+    pub(super) fn check_slot(&self, slot: usize) -> Result<(), String> {
+        if self
+            .layers
+            .iter()
+            .any(|l| (slot + 1) * l.count as usize > u32::MAX as usize)
+        {
+            return Err("Effect instance tags exhausted".into());
+        }
+        Ok(())
+    }
+    pub(super) fn spawn(&self, commands: &mut Commands, entity: Entity, slot: usize) {
+        let mut player = AnimationPlayer::default();
+        if let Some((graph, node)) = &self.graph {
+            player.play(*node).pause();
+            commands
+                .entity(entity)
+                .insert(AnimationGraphHandle(graph.clone()));
+        }
+        commands.entity(entity).insert(player);
+        for layer in &self.layers {
+            let root = commands
+                .spawn((
+                    ChildOf(entity),
+                    layer.root,
+                    Visibility::Inherited,
+                    layer.target,
+                    AnimatedBy(entity),
+                ))
+                .id();
+            for i in 0..layer.count {
+                let mut draw = commands.spawn((
+                    ChildOf(root),
+                    layer.transform,
+                    Mesh3d(layer.mesh.clone()),
+                    MeshMaterial3d(layer.material.clone()),
+                    MeshTag::new(slot as u32 * layer.count + i),
+                ));
+                if let Some(bounds) = layer.bounds {
+                    draw.insert(bounds);
+                }
+            }
+        }
+    }
+}
+
+#[derive(SystemParam)]
+pub(super) struct Products<'w> {
+    gltfs: Res<'w, Assets<Gltf>>,
+    nodes: Res<'w, Assets<GltfNode>>,
+    meshes: Res<'w, Assets<GltfMesh>>,
+    materials: Res<'w, Assets<GltfMaterial>>,
+    graphs: ResMut<'w, Assets<AnimationGraph>>,
+    effects: ResMut<'w, Assets<EffectMaterial>>,
+    pub(super) buffers: ResMut<'w, Assets<ShaderBuffer>>,
+    device: Res<'w, RenderDevice>,
+}
+
+impl Products<'_> {
+    pub(super) fn prepare(
+        &mut self,
+        model: &Handle<Gltf>,
+        clocks: &Handle<ShaderBuffer>,
+    ) -> Result<Product, String> {
+        let gltf = self.gltfs.get(model).ok_or("Effect glTF unloaded")?;
+        let mut layers = Vec::new();
+        // Exported elements have a transform channel above the normalized mesh.
+        // A burst is itself a root, with all seeded motion in the material.
+        for handle in &gltf.nodes {
+            let node = self.nodes.get(handle).ok_or("Missing effect node")?;
+            let Some(mesh) = &node.mesh else { continue };
+            let parent = gltf
+                .nodes
+                .iter()
+                .filter_map(|n| self.nodes.get(n))
+                .find(|n| n.children.contains(handle));
+            let root = parent.unwrap_or(node);
+            for primitive in &self
+                .meshes
+                .get(mesh)
+                .ok_or("Missing effect mesh")?
+                .primitives
+            {
+                let source = primitive
+                    .material
+                    .as_ref()
+                    .and_then(|h| self.materials.get(h))
+                    .ok_or("Missing effect material")?;
+                let (keys, count, bounds, blend) = packet(primitive)?;
+                if keys.len() * size_of::<f32>()
+                    > self.device.limits().max_storage_buffer_binding_size as usize
+                {
+                    return Err("Effect keys exceed device storage binding limit".into());
+                }
+                let color = source.base_color.to_linear();
+                let material = self.effects.add(EffectMaterial {
+                    image: source
+                        .base_color_texture
+                        .clone()
+                        .ok_or("Missing effect texture")?,
+                    keys: self.buffers.add(ShaderBuffer::from(keys)),
+                    clocks: clocks.clone(),
+                    // The glTF alpha factor is the first curve value, not another opacity.
+                    tint: Vec4::new(color.red, color.green, color.blue, count as f32),
+                    blend,
+                });
+                layers.push(Layer {
+                    mesh: primitive.mesh.clone(),
+                    material,
+                    count,
+                    bounds,
+                    transform: parent.map_or(Transform::IDENTITY, |_| node.transform),
+                    root: root.transform,
+                    target: AnimationTargetId::from_name(&Name::new(root.name.clone())),
+                });
+            }
+        }
+        if layers.is_empty() {
+            return Err("No effect layers in glTF".into());
+        }
+        let graph = gltf.animations.first().map(|clip| {
+            let (graph, node) = AnimationGraph::from_clip(clip.clone());
+            (self.graphs.add(graph), node)
+        });
+        Ok(Product { layers, graph })
+    }
+}
+
+fn packet(primitive: &GltfPrimitive) -> Result<(Vec<f32>, u32, Option<Aabb>, AlphaMode), String> {
+    let extras = primitive
+        .material_extras
+        .as_ref()
+        .ok_or("Missing effect extras")?;
+    let mut json: Value = deserialize::from_str(&extras.value).map_err(|e| e.to_string())?;
+    let blend = match json["ashfoxBlendMode"].as_str() {
+        Some("additive") => AlphaMode::Add,
+        Some("blend") => AlphaMode::Blend,
+        _ => return Err("Invalid effect blend mode".into()),
+    };
+    let effect = json
+        .get_mut("ashfoxEffect")
+        .filter(|v| v.is_object())
+        .ok_or("Missing ashfoxEffect")?;
+    let count: u32 = deserialize::from_value(effect["count"].take()).map_err(|e| e.to_string())?;
+    let keys: Vec<f32> =
+        deserialize::from_value(effect["pixels"].take()).map_err(|e| e.to_string())?;
+    let rows = keys.len() / 4;
+    if rows < 2
+        || !keys.len().is_multiple_of(4)
+        || keys.iter().any(|v| !v.is_finite())
+        || !(0.0..=rows as f32).contains(&keys[2])
+        || keys[2].fract() != 0.0
+        || keys[4..7].iter().any(|&v| v < 1.0)
+        || keys[6] > keys[4] * keys[5]
+    {
+        return Err("Invalid effect header or atlas".into());
+    }
+    let first = 2 + keys[2] as usize;
+    let end = first + 2 * count as usize;
+    if end > rows || (count == 0) != (keys[3] == 0.0) {
+        return Err("Invalid effect capacity".into());
+    }
+    let bounds = if count > 0 {
+        if keys[2] < 1.0
+            || keys[3] <= 0.0
+            || keys[first * 4..end * 4].chunks_exact(8).any(|track| {
+                track[0] < end as f32
+                    || track[0] >= track[1]
+                    || track[1] >= track[2]
+                    || track[2] > rows as f32
+                    || track[..3].iter().any(|i| i.fract() != 0.0)
+            })
+        {
+            return Err("Invalid effect tracks".into());
+        }
+        let point = |v: Value| {
+            deserialize::from_value::<[f32; 3]>(v)
+                .map(|p| Vec3::from(p) * keys[3])
+                .map_err(|e| e.to_string())
+        };
+        let min = point(effect["min"].take())?;
+        let max = point(effect["max"].take())?;
+        if !min.is_finite() || !max.is_finite() || min.cmpgt(max).any() {
+            return Err("Invalid effect bounds".into());
+        }
+        Some(Aabb::from_min_max(min - keys[3], max + keys[3]))
+    } else {
+        None
+    };
+    Ok((keys, count.max(1), bounds, blend))
+}
