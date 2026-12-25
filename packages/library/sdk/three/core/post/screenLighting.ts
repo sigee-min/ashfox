@@ -309,6 +309,7 @@ export class PostScreenLightingPass {
     reset: boolean,
     producers?: Phase2ProducerBundle,
     indirectShare = 0.85,
+    weight = 1,
   ): number {
     const cfg = SCREEN_LIGHT_TIERS[tier];
     if (cfg.directions <= 0) return 0;
@@ -362,9 +363,9 @@ export class PostScreenLightingPass {
     au.uMaterialTex!.value = matTex!;
     au.uEmissiveTex!.value = emTex!;
     au.uGtaoTex!.value = gtaoTex;
-    au.uSsgiIntensity!.value = cfg.ssgiIntensity;
-    au.uContactStrength!.value = cfg.contactStrength;
-    au.uIndirectShare!.value = indirectShare;
+    au.uSsgiIntensity!.value = cfg.ssgiIntensity * weight;
+    au.uContactStrength!.value = cfg.contactStrength * weight;
+    au.uIndirectShare!.value = indirectShare * weight;
     au.uUseGtao!.value = useGtao ? 1 : 0;
     this.draw(this.applyMat, sceneLit);
 

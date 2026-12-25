@@ -537,7 +537,7 @@ export class PostPipeline {
     this.drawQuad(this.mats.ssr, writeHist);
     this.historyRead = 1 - this.historyRead;
     this.historyHasData = true;
-    producers?.setSsrHandoff(writeHist.texture, 1);
+    producers?.setSsrHandoff(writeHist.texture, options?.effectWeight ?? 1);
     return 1;
   }
 
@@ -775,9 +775,11 @@ export class PostPipeline {
     cu.uHistoryTex!.value = readHist.texture;
     cu.uTaaTex!.value = writeTaa.texture;
     cu.uExposureMul!.value = Math.pow(2, ev);
-    cu.uBloomIntensity!.value = spec.bloomIntensity;
+    const weight = options?.effectWeight ?? 1;
+    cu.uEffectWeight!.value = weight;
+    cu.uBloomIntensity!.value = spec.bloomIntensity * weight;
     cu.uIndirectShare!.value = options?.indirectShare ?? 0.85;
-    cu.uVignetteStrength!.value = options?.transparent ? 0 : 0.18;
+    cu.uVignetteStrength!.value = options?.transparent ? 0 : 0.18 * weight;
     bindFilmGradeUniforms(cu, options?.filmGrade);
     cu.uUseGtao!.value = useGtao && !aoApplied ? 1 : 0;
     cu.uUseSsr!.value = useSsr ? 1 : 0;
@@ -803,6 +805,7 @@ export class PostPipeline {
     transparent: boolean,
     debugView: string,
     indirectShare = 0.85,
+    weight = 1,
     producers?: Phase2ProducerBundle,
   ): { readonly tex: THREE.Texture; readonly passes: number } {
     if (!useGtao || transparent || (debugView !== 'final' && debugView !== 'taa')) {
@@ -826,6 +829,7 @@ export class PostPipeline {
       resetMotion,
       producers,
       indirectShare,
+      weight,
     );
     return { tex: this.targets.sceneLit!.texture, passes };
   }
@@ -884,6 +888,7 @@ export class PostPipeline {
       Boolean(options?.transparent),
       debugView,
       options?.indirectShare,
+      options?.effectWeight,
       producers,
     );
     passes += sl.passes;

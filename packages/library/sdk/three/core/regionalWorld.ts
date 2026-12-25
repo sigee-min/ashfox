@@ -190,6 +190,7 @@ class RegionalWorld {
   private post?: AshfoxPostGraph;
   private frameDelta = 0;
   private slowFrames = 0;
+  private effectWeight = 1;
   private readonly previousView = new THREE.Matrix4();
   private attachedCamera: THREE.Camera | undefined;
   private activeCamera: ResolvedCamera | undefined;
@@ -808,17 +809,6 @@ class RegionalWorld {
   private frame(dt: number, camera: THREE.Camera | undefined, still: boolean): void {
     if (this.activeCamera) applyWorldLens(camera, this.activeCamera);
     this.frameDelta = still ? 0 : dt;
-    // Leave headroom for input and composition during motion. Stay at the sustainable
-    // tier across pauses so the image never switches effects when the camera stops.
-    if (still) {
-      this.slowFrames = 0;
-      this.post?.setTier(this.quality);
-    } else if (this.quality === 'balanced' && dt > 0 && camera && this.post) {
-      const moving = !this.previousView.equals(camera.matrixWorld);
-      this.previousView.copy(camera.matrixWorld);
-      this.slowFrames = moving && dt > 1 / 120 ? this.slowFrames + 1 : 0;
-      if (this.slowFrames === 6) this.post.setTier('mobile');
-    }
     if (camera) this.lookFrom(camera);
     this.stream.retarget(this.eye, REACH[this.quality]);
     this.furnish(still);
@@ -915,6 +905,7 @@ class RegionalWorld {
     this.water.setQuality(quality);
     this.producers?.setTier(quality);
     this.slowFrames = 0;
+    this.effectWeight = 1;
     this.post?.setTier(quality);
     if (attached) this.attachAtmosphere(this.renderer, this.attachedCamera, enabled);
   }
@@ -987,6 +978,26 @@ class RegionalWorld {
     this.post = undefined;
   }
 
+  private adaptPost(camera: THREE.Camera, cut: boolean): void {
+    camera.updateWorldMatrix(true, false);
+    const moving = !this.previousView.equals(camera.matrixWorld);
+    this.previousView.copy(camera.matrixWorld);
+    const dt = this.frameDelta;
+    if (cut || dt <= 0 || this.quality !== 'balanced') {
+      this.slowFrames = 0;
+      this.effectWeight = 1;
+    } else if (moving) {
+      this.slowFrames = dt > 1 / 120 ? this.slowFrames + 1 : 0;
+      if (this.slowFrames >= 6 || this.effectWeight < 1) this.effectWeight = 0;
+    } else {
+      this.slowFrames = 0;
+      // Restore all passes on the first stationary frame. Fade their contribution
+      // over 200 ms without keeping another full-resolution image.
+      this.effectWeight = Math.min(1, this.effectWeight + Math.min(dt, 0.05) / 0.2);
+    }
+    this.post!.setTier(this.effectWeight === 0 ? 'mobile' : this.quality);
+  }
+
   private render(camera: THREE.Camera, options?: AshfoxWorldRenderOptions): boolean {
     const { renderer, producers, root } = this;
     if (this.disposed || !renderer || !(camera instanceof THREE.PerspectiveCamera)) return false;
@@ -1000,7 +1011,11 @@ class RegionalWorld {
       this.post = new AshfoxPostGraph(renderer, this.quality);
       renderer.domElement.addEventListener('webglcontextlost', this.releaseBuffers);
     }
+    this.adaptPost(camera, Boolean(options?.cameraCut));
+    const effectWeight = THREE.MathUtils.smoothstep(this.effectWeight, 0, 1);
     this.post.render(this.options.scene, camera, {
+      effectWeight,
+      shaftIntensity: effectWeight,
       producers,
       exposureEv: sceneExposure(root),
       filmGrade: meta.atmosphere.grade,
@@ -1085,6 +1100,7 @@ class RegionalWorld {
       weather: () => this.profile?.preset ?? '',
       atmosphere: () => this.atmosphere,
       producers: () => this.producers,
+      post: () => this.post?.getStats(),
     };
     return {
       id: world.id,
@@ -1104,6 +1120,9 @@ class RegionalWorld {
       },
       get producers() {
         return state.producers();
+      },
+      get postStats() {
+        return state.post();
       },
       stats: () => this.stats(),
       shownTiles: () => this.stream.shown(),

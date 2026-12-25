@@ -13,6 +13,7 @@ import type {
   PostDebugView,
   PostPassFlags,
 } from '../../spec/post';
+import type { PostFrameStats } from './postTargets';
 import type { RegionalStreamStats } from './regionalStream';
 import type { ResolvedCamera } from '../../spec/camera';
 import type { AshfoxWetnessState } from '../../spec/wetness';
@@ -108,6 +109,8 @@ export interface AshfoxRegionalWorldHandle {
   streamAround(
     target: THREE.Camera | readonly [number, number, number],
   ): Promise<RegionalStreamStats>;
+  /** Effective tier and measured layout of the last completed frame. */
+  readonly postStats?: PostFrameStats;
   stats(): RegionalStreamStats;
   shownTiles(): readonly RegionalTileRecord[];
   /** Told after each swap, of what happens from now on; answers how to stop. */

@@ -21,6 +21,7 @@ import type { PostUniformValue } from '../postGbuffer';
 import type { Phase2ProducerBundle } from '../temporalCamera/frame/contracts';
 
 export interface PostRenderOptions {
+  readonly effectWeight?: number;
   readonly exposureEv?: number;
   readonly exposureMode?: ExposureMode;
   readonly autoExposure?: boolean | Partial<AutoExposureConfig>;
@@ -312,6 +313,7 @@ export function createPostPassMaterials(
         uBloomIntensity: 0.5,
         uIndirectShare: 0.85,
         uVignetteStrength: 0,
+        uEffectWeight: 1,
         uGradeSaturation: DEFAULT_POST_FILM_GRADE.saturation,
         uGradeShadowFade: DEFAULT_POST_FILM_GRADE.shadowFade,
         uGradeHighlightFade: DEFAULT_POST_FILM_GRADE.highlightFade,

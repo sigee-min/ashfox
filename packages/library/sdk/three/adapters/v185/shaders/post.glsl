@@ -1663,6 +1663,7 @@ uniform float uExposureMul;
 uniform float uBloomIntensity;
 uniform float uIndirectShare;
 uniform float uVignetteStrength;
+uniform float uEffectWeight;
 uniform float uGradeSaturation;
 uniform float uGradeShadowFade;
 uniform float uGradeHighlightFade;
@@ -1776,6 +1777,7 @@ void main() {
   // emission remain intact; water reflections are reserved strictly for the water shader.
   bool isWaterPx = (mat.b > 0.5 && mat.a < 0.002);
   if (uUseSsr != 0 && !isWaterPx && em.a <= 0.5 && (mat.g > 0.001 || ssr.a > 0.001)) {
+    vec3 unreflected = lit;
     vec3 nonEm = max(lit - emOut, vec3(0.0));
     vec3 viewPos = dn.a > 0.0 ? ashfoxPostReconstructViewPos(vUv, dn.a, uInvProj) : vec3(0.0, 0.0, -1.0);
     vec3 viewNorm = ashfoxPostSafeNormalize(dn.rgb);
@@ -1818,6 +1820,7 @@ void main() {
       vec3 prevSpec = min(nonEm, max(envRef, vec3(0.0)) * specShare);
       lit = (nonEm - prevSpec) + max(ssr.rgb, vec3(0.0)) * specShare + emOut;
     }
+    if (uEffectWeight < 1.0) lit = mix(unreflected, lit, uEffectWeight);
   }
   lit += max(bloom, vec3(0.0)) * max(uBloomIntensity, 0.0);
   vec3 lin;

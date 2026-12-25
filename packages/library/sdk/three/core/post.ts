@@ -196,14 +196,14 @@ export class AshfoxPostGraph {
     width: number,
     height: number,
     producers: Phase2ProducerBundle | undefined,
-    specEnabled: boolean,
+    useWaterDepth: boolean,
     transparent: boolean,
     useSsr: boolean,
     ssrReset: boolean,
     resetMotion: boolean,
     options?: PostRenderOptions,
   ): { readonly precomputedSsrSwaps: number; readonly hasWater: boolean } {
-    if (producers?.depthSurface && !producers.isDisposed() && specEnabled && !transparent) {
+    if (producers?.depthSurface && !producers.isDisposed() && useWaterDepth && !transparent) {
       collectVisibleWaterMeshes(scene, this.waterMeshesTmp, this.waterSetTmp, this.waterMatsTmp);
     }
     if (producers?.depthSurface && this.waterMeshesTmp.length > 0) {
@@ -250,7 +250,7 @@ export class AshfoxPostGraph {
           this.renderer.shadowMap.needsUpdate = prevShadowNeeds;
         }
         precomputedSsrSwaps = prepass.gbufferSwaps;
-        handoff = { texture: prepass.texture, weight: 1 };
+        handoff = { texture: prepass.texture, weight: options?.effectWeight ?? 1 };
       } else if (!useSsr) {
         producers.setSsrHandoff(null, 0);
       }
@@ -267,13 +267,7 @@ export class AshfoxPostGraph {
           this.savedLayerMasks,
           this.savedWaterDepthWrite,
         );
-        const depthTex = this.continuationDepth.resolve(
-          this.renderer,
-          this.pipe.targets.scene!,
-          width,
-          height,
-        );
-        this.bindSoftParticleDepth(scene, depthTex, camera, width, height);
+        this.bindSoftParticleDepth(scene, camera, width, height);
         try {
           renderContinuationPass(
             this.renderer,
@@ -590,9 +584,10 @@ export class AshfoxPostGraph {
           width,
           height,
           producers,
-          specEnabled,
+          // Keep refraction during motion. Removing scene depth changes the water body instantly.
+          specEnabled || options?.effectWeight === 0,
           Boolean(options?.transparent),
-          passFlag(options, 'ssr'),
+          specEnabled && passFlag(options, 'ssr'),
           ssrReset,
           resetMotion,
           options,
@@ -832,15 +827,11 @@ export class AshfoxPostGraph {
 
   private bindSoftParticleDepth(
     scene: THREE.Scene,
-    depthTex: THREE.DepthTexture | null,
     camera: THREE.PerspectiveCamera,
     width: number,
     height: number,
   ): void {
     this.softDepthMatsTmp.length = 0;
-    if (!depthTex) return;
-    const reversed = this.renderer.capabilities.reversedDepthBuffer ? 1 : 0;
-    this.softResTmp.set(width, height);
     scene.traverseVisible((obj) => {
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh || this.waterSetTmp.has(obj)) return;
@@ -849,16 +840,27 @@ export class AshfoxPostGraph {
         const sm = m as THREE.ShaderMaterial;
         const u = sm?.uniforms;
         if (!sm?.isShaderMaterial || !u?.uHasSceneDepth || !u.uSceneDepthTex) continue;
-        u.uHasSceneDepth.value = 1;
-        u.uSceneDepthTex.value = depthTex;
-        if (u.uSceneProjectionInverse) {
-          (u.uSceneProjectionInverse.value as THREE.Matrix4).copy(camera.projectionMatrixInverse);
-        }
-        if (u.uResolution) (u.uResolution.value as THREE.Vector2).copy(this.softResTmp);
-        if (u.uReversedDepth) u.uReversedDepth.value = reversed;
         this.softDepthMatsTmp.push(sm);
       }
     });
+    if (!this.softDepthMatsTmp.length) return;
+    const depthTex = this.continuationDepth.resolve(
+      this.renderer,
+      this.pipe.targets.scene!,
+      width,
+      height,
+    );
+    if (!depthTex) return;
+    const reversed = this.renderer.capabilities.reversedDepthBuffer ? 1 : 0;
+    this.softResTmp.set(width, height);
+    for (const { uniforms: u } of this.softDepthMatsTmp) {
+      u.uHasSceneDepth!.value = 1;
+      u.uSceneDepthTex!.value = depthTex;
+      if (u.uSceneProjectionInverse)
+        (u.uSceneProjectionInverse.value as THREE.Matrix4).copy(camera.projectionMatrixInverse);
+      if (u.uResolution) (u.uResolution.value as THREE.Vector2).copy(this.softResTmp);
+      if (u.uReversedDepth) u.uReversedDepth.value = reversed;
+    }
   }
 
   private unbindSoftParticleDepth(): void {
