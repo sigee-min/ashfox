@@ -150,6 +150,11 @@ type RegionalPoint = readonly [number, number, number];
  * measured on the unwrapped UV as `min(uv - min, max - uv)`, never on `fract(uv)`: on a face smaller
  * than a tile the ray would otherwise reach into the repeated neighbour.
  * `TEXCOORD_1.x` of the ground is the contact ramp of `REGIONAL_CONTACT_AO`.
+ *
+ * A pane of glass has `ashfoxPane` and no `ashfoxArray`. It blends once by its material
+ * alone, at every distance, and casts no shadow. The node of role `window_backing` there stands in
+ * for rooms that are not loaded: an opaque batch a room, lit where its material has
+ * `ashfoxWindowGlow`. A placement shows it only while its interior does not stand.
  */
 export type RegionalArrayName = 'terrain' | 'archetype';
 
@@ -163,6 +168,7 @@ export const REGIONAL_CONTACT_AO = { texels: 16, strength: 0.65 } as const;
 /** The extras of a material of a world. */
 export interface RegionalMaterialExtras {
   readonly ashfoxArray?: RegionalArrayName;
+  readonly ashfoxPane?: true;
 }
 
 /** What a layer of an array is beyond its pixels. */

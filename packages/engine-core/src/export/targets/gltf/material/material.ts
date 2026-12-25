@@ -48,6 +48,18 @@ export const buildGltfMaterial = (
   textures: GltfMaterialTextureIndices,
   uvTransform?: UvTransform,
 ): GltfMaterial => {
+  if (policy.color)
+    return {
+      name,
+      extras: { ashfoxPane: true },
+      pbrMetallicRoughness: {
+        baseColorFactor: [...policy.color, policy.opacity],
+        metallicFactor: policy.metallic,
+        roughnessFactor: policy.roughness,
+      },
+      ...(policy.alphaMode !== 'OPAQUE' ? { alphaMode: policy.alphaMode } : {}),
+      ...(policy.doubleSided ? { doubleSided: true } : {}),
+    };
   const ext = buildUvExt(uvTransform);
   const mrInfo = buildTexInfo(textures.mr, ext);
   const normalInfo = policy.unlit

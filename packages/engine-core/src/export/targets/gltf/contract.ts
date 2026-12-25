@@ -35,6 +35,7 @@ type AshfoxRenderRole =
   | 'leaf_block'
   | 'scatter_solid'
   | 'structure_shell'
+  | 'window_backing'
   | 'interior_props'
   | 'horizon';
 

@@ -299,7 +299,11 @@ fn follow(
             draw.models
                 .request(&open.source, &header.archetypes, p.archetype);
             let anchor = anchor_of(header, p, picture.origin);
-            (p.archetype, stand(header, p.archetype, anchor, p.turn))
+            let id = header.archetypes[p.archetype]
+                .interior
+                .as_ref()
+                .map(|_| p.id.clone());
+            (p.archetype, stand(header, p.archetype, anchor, p.turn), id)
         });
         let wanted = wanted.collect();
         let side = header.tile_blocks;
