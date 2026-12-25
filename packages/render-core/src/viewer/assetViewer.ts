@@ -34,7 +34,7 @@ interface MediaQueryLike extends ReducedMotionLike {
 }
 
 type AssetViewerOptions = Partial<
-  Omit<ViewportHostOptions, 'canDraw' | 'onFrame' | 'onContextLost'>
+  Omit<ViewportHostOptions, 'canDraw' | 'onTick' | 'onFrame' | 'onContextLost'>
 > &
   Partial<Omit<OrbitControllerOptions, 'host' | 'eventTarget' | 'reducedMotionQuery'>> & {
     readonly createStudioEnvironment?: typeof defaultCreateStudioEnvironment;
@@ -184,6 +184,10 @@ export class AssetViewer {
   private loadToken = 0;
   private abortCtrl: AbortController | null = null;
   private renderedFrames = 0;
+  private worldView = false;
+  private readonly lastView = new THREE.Matrix4();
+  private idleTime = 0;
+  private deferredTime = 0;
 
   constructor(
     readonly host: HTMLElement,
@@ -203,6 +207,7 @@ export class AssetViewer {
         opts.onResize?.(next.w, next.h);
         this.renderIfLive();
       },
+      onTick: (delta) => this.tick(delta),
       onFrame: (delta, r) => this.renderFrame(delta, r),
       onContextLost: () => {
         this.contextLost = true;
@@ -232,12 +237,28 @@ export class AssetViewer {
     wakeViewportScheduler();
   };
 
+  private tick(delta: number): number | false {
+    if (!this.worldView || delta === 0) return delta;
+    this.orbit.update(delta);
+    const camera = this.orbit.camera;
+    camera.updateMatrix();
+    this.idleTime = camera.matrix.equals(this.lastView) ? this.idleTime + Math.min(delta, 0.05) : 0;
+    this.lastView.copy(camera.matrix);
+    // After the post transition, animate the full graph at 20 Hz (every third
+    // 60 Hz refresh). Allow 1 ms of rAF jitter so a short tick costs no frame.
+    this.deferredTime += delta;
+    if (this.idleTime > 0.3 && this.deferredTime + 0.001 < 1 / 20) return false;
+    const elapsed = this.deferredTime;
+    this.deferredTime = 0;
+    return elapsed;
+  }
+
   private renderFrame(delta: number, r: THREE.WebGLRenderer): void {
     const cam = this.orbit.camera;
-    const dt = Math.min(delta, 0.05);
+    const dt = this.worldView ? delta : Math.min(delta, 0.05);
     const wasPlaying = this.playback.getState().playing;
     this.playback.update(dt);
-    this.orbit.update(delta);
+    if (!this.worldView || delta === 0) this.orbit.update(delta);
     this.opts.onBeforeRender?.(dt, cam);
     if (this.opts.renderScene) this.opts.renderScene(this.scene, cam, r);
     else if (this.environment) this.environment.render(cam, dt);
@@ -256,7 +277,10 @@ export class AssetViewer {
     if (!this.disposed && !this.contextLost && this.ready) this.viewport.renderNow(0);
   };
   isCurrentLoad = (token: number): boolean => !this.disposed && this.loadToken === token;
-  renderNow = (delta = 0): void => this.viewport.renderNow(delta);
+  renderNow = (delta = 0): void => {
+    if (this.worldView && delta > 0) this.orbit.update(delta);
+    this.viewport.renderNow(delta);
+  };
   getPose = () => this.orbit.getPose();
 
   beginLoad() {
@@ -328,6 +352,8 @@ export class AssetViewer {
       }
     }
     this.clearContent(scene, spec.dispose);
+    this.worldView = domain === 'world';
+    this.idleTime = this.deferredTime = 0;
     this.environment = nextEnv;
     this.sceneBaseline = nextBaseline;
     this.rendererBaseline = nextRendererBaseline;

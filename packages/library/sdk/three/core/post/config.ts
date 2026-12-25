@@ -7,10 +7,7 @@ import {
   DEFAULT_AUTO_EXPOSURE,
   DEFAULT_POST_FILM_GRADE,
   DEFAULT_POST_PASS_FLAGS,
-  POST_QUALITY_TIERS,
   TEMPORAL_CAMERA_TIERS,
-  estimatePostTransientBytes,
-  estimateTemporalCameraBytes,
   validateAutoExposureConfig,
   type AutoExposureConfig,
   type ExposureMode,
@@ -18,11 +15,13 @@ import {
   type PostFilmGrade,
   type PostPassFlags,
 } from '../../../spec/post';
+import type { PostFrameStats, PostTargetPool } from '../postTargets';
 import type { ThreeCsm } from '../adapter';
 import type { PostUniformValue } from '../postGbuffer';
 import type { Phase2ProducerBundle } from '../temporalCamera/frame/contracts';
 
 export interface PostRenderOptions {
+  readonly effectWeight?: number;
   readonly exposureEv?: number;
   readonly exposureMode?: ExposureMode;
   readonly autoExposure?: boolean | Partial<AutoExposureConfig>;
@@ -53,24 +52,7 @@ export interface PostRenderOptions {
   readonly filmGrade?: Partial<PostFilmGrade>;
 }
 
-export interface PostFrameStats {
-  readonly width: number;
-  readonly height: number;
-  readonly tier: LookQualityTier;
-  readonly transientBytes: number;
-  readonly budgetBytes: number;
-  readonly temporalBytes: number;
-  readonly temporalBudgetBytes: number;
-  readonly gbufferSwaps: number;
-  readonly historyResets: number;
-  readonly targetAllocations: number;
-  readonly passesExecuted: number;
-  readonly jitterIndex: number;
-  readonly jitterFrames: number;
-  readonly exposureMode: ExposureMode;
-  readonly exposureEv: number;
-  readonly taaActive: boolean;
-}
+export type { PostFrameStats };
 
 export const DEBUG_VIEW_INDEX: Readonly<Record<PostDebugView, number>> = {
   final: 0,
@@ -111,6 +93,7 @@ export const passFlag = (
 ): boolean => options?.passes?.[k] ?? DEFAULT_POST_PASS_FLAGS[k];
 
 export const makePostStats = (
+  memory: PostTargetPool['memory'],
   tier: LookQualityTier,
   width: number,
   height: number,
@@ -124,16 +107,12 @@ export const makePostStats = (
   useAutoExp = false,
   useTaa = false,
 ): PostFrameStats => {
-  const [spec, camSpec] = [POST_QUALITY_TIERS[tier], TEMPORAL_CAMERA_TIERS[tier]];
-  const full = spec.enabled && width > 0;
+  const camSpec = TEMPORAL_CAMERA_TIERS[tier];
   return {
     width,
     height,
     tier,
-    transientBytes: full ? estimatePostTransientBytes(width, height, tier) : 0,
-    budgetBytes: full ? spec.transientBudgetMb * 1024 * 1024 : 0,
-    temporalBytes: full ? estimateTemporalCameraBytes(width, height, tier, spec.ssrScale) : 0,
-    temporalBudgetBytes: full ? camSpec.extraBudgetMb * 1024 * 1024 : 0,
+    ...memory,
     gbufferSwaps,
     historyResets,
     targetAllocations,
@@ -334,6 +313,7 @@ export function createPostPassMaterials(
         uBloomIntensity: 0.5,
         uIndirectShare: 0.85,
         uVignetteStrength: 0,
+        uEffectWeight: 1,
         uGradeSaturation: DEFAULT_POST_FILM_GRADE.saturation,
         uGradeShadowFade: DEFAULT_POST_FILM_GRADE.shadowFade,
         uGradeHighlightFade: DEFAULT_POST_FILM_GRADE.highlightFade,

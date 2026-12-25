@@ -18,7 +18,6 @@ import {
   getWorldAcquisitionStats,
   landingLook,
   loadWorldRuntime,
-  renderSceneWithLayers,
 } from './viewer/scene.js';
 import { mountWorldBackdrop } from './viewer/backdrop.js';
 import { createSpectatorCameraController } from './viewer/spectatorCamera.js';
@@ -148,9 +147,7 @@ const createStudioController = (host, initialOptions = {}) => {
         }
       }
     },
-    renderScene: (scene, cam, renderer) => {
-      if (!stage.render(cam)) renderSceneWithLayers(scene, cam, renderer);
-    },
+    renderScene: (_scene, cam) => stage.render(cam),
     onAfterRender: ({ wasPlaying, playback }) => {
       if (
         lodChanged ||
@@ -507,10 +504,8 @@ window.ashfoxViewer = {
   mount,
   mountBackdrop: mountWorldBackdrop,
   mountScene,
-  observeThumbnails: (root) => thumbCtrl.observe(root),
   renderThumbnail: (spec, opts) => thumbCtrl.render(spec, opts),
 };
 if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
   window.dispatchEvent(new CustomEvent('ashfox:viewer-ready'));
 }
-thumbCtrl.observe(document);

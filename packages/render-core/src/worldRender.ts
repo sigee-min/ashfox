@@ -10,11 +10,11 @@ import {
   type AshfoxRegionalWorldHandle,
   type AshfoxRuntime,
   type AshfoxWorldStateMeta,
+  type AshfoxWorldRenderOptions,
 } from '../../../packages/library/sdk/three/adapters/v185';
 import { captureWorldState } from './captureStages';
 import { attachMeshoptDecoder } from './meshoptDecoder';
 import type { WorldObservationLook, WorldObservationPayload } from './observation/contract';
-import { LookPostOutput, type LookPostRenderOptions } from './lookPost';
 
 const createWorldRenderer = (
   canvas: HTMLCanvasElement,
@@ -28,7 +28,7 @@ const createWorldRenderer = (
     alpha: true,
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  // Linear HDR scene pass; LookPostOutput applies AgX tone mapping and sRGB encode exactly once.
+  // The SDK applies AgX tone mapping and sRGB encode exactly once.
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.toneMappingExposure = 1;
   renderer.shadowMap.enabled = true;
@@ -95,20 +95,7 @@ type WorldPreparedHook = (frame: {
 
 interface CaptureHooks {
   readonly onPrepared?: WorldPreparedHook;
-  readonly post?: Pick<
-    LookPostRenderOptions,
-    | 'passes'
-    | 'debugView'
-    | 'cameraCut'
-    | 'historyValid'
-    | 'exposureMode'
-    | 'autoExposure'
-    | 'taa'
-    | 'dtSeconds'
-    | 'invalidHistory'
-    | 'windTime'
-    | 'waveTime'
-  >;
+  readonly post?: Omit<AshfoxWorldRenderOptions, 'transparent'>;
 }
 
 interface WorldRenderHost {
@@ -116,7 +103,6 @@ interface WorldRenderHost {
   readonly scene: THREE.Scene;
   readonly renderer: THREE.WebGLRenderer;
   readonly runtime: AshfoxRuntime;
-  readonly output: LookPostOutput;
 }
 
 const withObservationWeather = (
@@ -204,7 +190,7 @@ class ObservationWorld {
     hooks?: CaptureHooks,
   ): Promise<void> {
     const onPrepared = hooks?.onPrepared;
-    const { renderer, output } = this.host;
+    const { renderer } = this.host;
     const lookChanged = this.selectLook(payload);
     const camera = buildObservationCamera(this.handle.root, payload, aspect);
     this.handle.setCamera(payload.resolvedCamera);
@@ -229,42 +215,14 @@ class ObservationWorld {
     try {
       onPrepared?.({ worldRoot: this.handle.root, lifeGroup, weatherGroup, world: this.handle });
       if (first || onPrepared) pinWorldPrecision(this.handle.root);
-      const wet = this.handle.getWetness();
-      const waterEnv = this.handle.atmosphere?.getWaterEnv();
-      const sky = payload.resolvedLook.sky;
-      const envHorizon = waterEnv
-        ? waterEnv.horizonColor.clone()
-        : new THREE.Color(
-            sky.horizonRgb[0] / 255,
-            sky.horizonRgb[1] / 255,
-            sky.horizonRgb[2] / 255,
-          ).convertSRGBToLinear();
-      const envZenith = waterEnv
-        ? waterEnv.skyColor.clone()
-        : new THREE.Color(
-            sky.zenithRgb[0] / 255,
-            sky.zenithRgb[1] / 255,
-            sky.zenithRgb[2] / 255,
-          ).convertSRGBToLinear();
-      const exposureEv = Math.log2(Math.max(renderer.toneMappingExposure, 1e-4));
-      output.render(camera, {
-        transparent: Boolean(payload.transparent),
-        exposureEv,
-        worldKey: this.manifestUrl,
-        surfaceWetness: wet.surfaceWetness,
-        puddleCoverage: wet.puddleCoverage,
-        rainIntensity: wet.rainIntensity,
-        rippleTime: waterEnv?.rippleTime ?? 0,
-        envHorizon,
-        envZenith,
-        envStorm: waterEnv?.cloudStorm ?? 0,
-        envCloudCover: waterEnv?.cloudCoverage ?? 0,
-        envDaylight: waterEnv?.daylight ?? 1,
-        // A still stands alone: no history of the one before goes into it, whatever its camera.
-        cameraCut: true,
-        producers: this.handle.producers,
-        ...hooks?.post,
-      });
+      if (
+        !this.handle.render(camera, {
+          transparent: payload.transparent,
+          cameraCut: true,
+          ...hooks?.post,
+        })
+      )
+        throw new Error('World frame unavailable');
     } finally {
       lifeGroup.visible = prevLifeVis;
       if (weatherGroup && prevWeatherVis !== undefined) weatherGroup.visible = prevWeatherVis;
@@ -299,8 +257,7 @@ export class WorldObservationRenderer {
       loader: this.loader,
       fetchFn: fetch,
     });
-    const output = new LookPostOutput(this.renderer, scene, quality);
-    this.host = { quality, scene, renderer: this.renderer, runtime, output };
+    this.host = { quality, scene, renderer: this.renderer, runtime };
     return this.host;
   }
 
@@ -340,7 +297,6 @@ export class WorldObservationRenderer {
   private releaseHost(): void {
     if (!this.host) return;
     this.releaseWorld();
-    this.host.output.dispose();
     this.host.runtime.dispose();
     this.host = undefined;
   }

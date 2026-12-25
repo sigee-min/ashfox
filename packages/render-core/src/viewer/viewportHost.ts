@@ -18,6 +18,8 @@ export interface ViewportHostOptions {
   readonly canDraw?: () => boolean;
   readonly onResize?: (w: number, h: number) => void;
   readonly onVisibilityChange?: (visible: boolean) => void;
+  /** Advance controls before acquiring or clearing the shared canvas. */
+  readonly onTick?: (delta: number) => number | false;
   readonly onFrame?: (delta: number, renderer: THREE.WebGLRenderer) => void;
   readonly onContextLost?: () => void;
   readonly onContextRestored?: () => void;
@@ -162,10 +164,13 @@ const tick = (now: number): void => {
   for (let i = 0; i < pool.length; i += 1) {
     const c = pool[(rrCursor + i) % pool.length]!;
     if (now - c.lastTickMs < (c.opts.minIntervalMs ?? 0)) continue;
-    rrCursor = (rrCursor + i + 1) % pool.length;
     const prev = c.lastTickMs || now;
     c.lastTickMs = now;
-    c.draw(Math.min(Math.max(0, (now - prev) / 1000), 0.1));
+    const delta = Math.min(Math.max(0, (now - prev) / 1000), 0.1);
+    const frame = c.opts.onTick?.(delta) ?? delta;
+    if (frame === false) continue;
+    rrCursor = (rrCursor + i + 1) % pool.length;
+    c.draw(frame);
     break;
   }
   if (!isDocumentHidden() && activePool().ready.length > 0) {

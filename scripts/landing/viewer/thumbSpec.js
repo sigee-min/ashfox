@@ -28,25 +28,6 @@ const createThumbSpec = (entry, { stripQuery = false } = {}) => {
   };
 };
 
-const formatThumbAttrs = (entry, escapeAttr) => {
-  const spec = createThumbSpec(entry);
-  const attrs = [
-    ['data-thumb-src', spec.src],
-    ['data-thumb-domain', spec.domain],
-  ];
-  if (spec.peakTimeSec !== undefined) attrs.push(['data-thumb-peak', String(spec.peakTimeSec)]);
-  return attrs.map(([name, value]) => ` ${name}="${escapeAttr(value)}"`).join('');
-};
-
-const parseThumbSpec = (dataset) => {
-  if (!dataset) return null;
-  return normalizeThumbSpec({
-    src: dataset.thumbSrc,
-    domain: dataset.thumbDomain,
-    peakTimeSec: dataset.thumbPeak,
-  });
-};
-
 const thumbSpecKey = (spec) => {
   const normalized = normalizeThumbSpec(spec);
   if (!normalized) return '';
@@ -55,8 +36,6 @@ const thumbSpecKey = (spec) => {
 
 module.exports = {
   createThumbSpec,
-  formatThumbAttrs,
   normalizeThumbSpec,
-  parseThumbSpec,
   thumbSpecKey,
 };

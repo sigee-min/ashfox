@@ -590,8 +590,6 @@ export class ThreeWaterSnapshotPool {
     waterMeshes: readonly THREE.Object3D[],
   ): void {
     if (this.disposed) return;
-    renderer.getDrawingBufferSize(this.resTmp);
-    this.ensureSize(this.resTmp.x, this.resTmp.y);
     const target = this.target;
     if (!target) return;
 

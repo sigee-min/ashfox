@@ -1,4 +1,3 @@
-import { escapeHtml } from '@ashfox/internal-contracts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -13,9 +12,7 @@ const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/thumbs.js'));
 const { galleryDomain } = require(path.join(repoRoot, 'scripts/landing/domains.js'));
-const { formatThumbAttrs, parseThumbSpec, thumbSpecKey } = require(
-  path.join(repoRoot, 'scripts/landing/viewer/thumbSpec.js'),
-);
+const { thumbSpecKey } = require(path.join(repoRoot, 'scripts/landing/viewer/thumbSpec.js'));
 
 const SITE_ASSETS = {
   css: '/style.css',
@@ -25,35 +22,24 @@ const SITE_ASSETS = {
   social: { landing: '/social.png' },
 };
 const SITE_CONFIG = { siteOrigin: 'https://ashfox.io' };
-const extractImgDataset = (imgTag) =>
-  Object.fromEntries(
-    [...imgTag.matchAll(/\sdata-([a-z0-9-]+)="([^"]*)"/gu)].map(([, k, v]) => [
-      k.replace(/-([a-z0-9])/gu, (_, ch) => ch.toUpperCase()),
-      v
-        .replaceAll('&quot;', '"')
-        .replaceAll('&#39;', "'")
-        .replaceAll('&lt;', '<')
-        .replaceAll('&gt;', '>')
-        .replaceAll('&amp;', '&'),
-    ]),
-  );
-const world = {
-  id: 'fantasy_harbor',
-  domain: 'world',
-  outputHref: '/media/catalog/worlds/fantasy_harbor/current.json?v=abc123',
-};
-
 for (const bad of ['all', 'unknown', '__proto__'])
   assert.throws(() => buildThumbItems([{ domain: bad }]), /Unknown gallery domain/u);
 
-const imgTag = `<img${formatThumbAttrs(world, escapeHtml)}>`;
-const domSpec = parseThumbSpec(extractImgDataset(imgTag));
-assert.deepEqual(domSpec, { src: world.outputHref, domain: 'world' });
-const [built] = buildThumbItems([world]);
-assert.deepEqual(built, { id: world.id, src: world.outputHref.split('?')[0], domain: 'world' });
-assert.equal(thumbSpecKey(domSpec), thumbSpecKey({ ...domSpec }));
-assert.notEqual(thumbSpecKey(domSpec), thumbSpecKey(built));
-assert.equal(parseThumbSpec({}), null);
+const structures = ['tidal_observatory', 'kiln_hall'].map((id) => ({
+  id,
+  domain: 'structure',
+  outputHref: '/media/catalog/' + id.replaceAll('_', '-') + '.glb?v=abc',
+}));
+const items = buildThumbItems(structures);
+assert.deepEqual(items, [
+  { id: 'tidal_observatory', domain: 'structure', src: '/media/catalog/tidal-observatory.glb' },
+  { id: 'kiln_hall', domain: 'structure', src: '/media/catalog/kiln-hall.glb' },
+]);
+assert.equal(thumbSpecKey(items[0]), thumbSpecKey({ ...items[0], peakTimeSec: '' }));
+assert.notEqual(
+  thumbSpecKey(items[0]),
+  thumbSpecKey({ ...items[0], src: structures[0].outputHref }),
+);
 // Assets shows finished pictures only: every card has a local file of exactly the size it states.
 const publicRoot = path.join(repoRoot, 'apps/site/public');
 const readPicture = (href) => {
