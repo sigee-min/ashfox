@@ -106,7 +106,13 @@ const emitters = (grid: StructureGrid, room: string): StructureRoomRecord['emitt
     .flatMap((interior) => interior.playable_meta.hooks)
     .flatMap((hook) =>
       hook.kind === 'toggle_light'
-        ? [{ id: hook.light_id, at: sixteenths(hook.position.map((v) => v * 16)) }]
+        ? [
+            {
+              id: hook.light_id,
+              defaultOn: hook.default_on,
+              at: sixteenths(hook.position.map((v) => v * 16)),
+            },
+          ]
         : [],
     );
 
@@ -232,6 +238,40 @@ const clip = (
   return { ...op, from, to };
 };
 
+/** Only headroom carved through a shared slab can connect floors. Merge just the surviving
+ * cells, never the bounding box of a flight. The lower room stores the opening once. */
+const stairOpenings = (
+  grid: StructureGrid,
+  room: StructureRoomMeta,
+  idOf: (room: StructureRoomMeta) => string,
+): RoomOpeningRecord[] => {
+  const y = room.to[1];
+  const { holds } = roomGrid(grid);
+  const cuts = new Set<number>();
+  const key = (x: number, z: number) => x + z * grid.size[0];
+  for (const stair of grid.stairs ?? []) {
+    if (stair.yTo !== y || (stair.inRoom && stair.inRoom !== room.name)) continue;
+    for (const [x, , z] of stair.slabCuts) {
+      if (inside(room, x, z) && !holds(x, y, z) && !holds(x, y + 1, z)) cuts.add(key(x, z));
+    }
+  }
+  if (!cuts.size) return [];
+  const above = grid.rooms.filter((other) => stacked(room, other));
+  return spans(room.from[0] + 1, room.to[0] - 1, room.from[2] + 1, room.to[2] - 1, (x, z) =>
+    cuts.has(key(x, z)) ? (ownerAt(above, x, z) ?? undefined) : undefined,
+  ).map(({ start, end, low, high, peer }) => ({
+    id: `up_stair_${start}_${y}_${low}`,
+    kind: 'stair',
+    side: 'up',
+    outward: [0, 1, 0],
+    rect: cells([start, y, low], [end, y, high]),
+    clearArea: (end - start + 1) * (high - low + 1) * 256,
+    beyond: idOf(peer!),
+    transmits: true,
+    blockers: [],
+  }));
+};
+
 export const resolveRoomGeometry = (grid: StructureGrid) => {
   const idOf = (room: StructureRoomMeta): string => {
     const floor = grid.floors.find((f) => f.y === room.from[1])?.name ?? `y${room.from[1]}`;
@@ -244,10 +284,18 @@ export const resolveRoomGeometry = (grid: StructureGrid) => {
       {
         room,
         walls: SIDES.flatMap((side) => wallSpans(room, rooms, side)),
-        openings: [] as RoomOpeningRecord[],
+        openings: stairOpenings(grid, room, idOf),
+        adjacent: new Set<string>(),
       },
     ]),
   );
+  for (const { room, openings, adjacent } of boundaries.values()) {
+    for (const { beyond } of openings) {
+      adjacent.add(beyond);
+      const peer = rooms.find((other) => idOf(other) === beyond)!;
+      boundaries.get(peer.name)!.adjacent.add(idOf(room));
+    }
+  }
   const openings: StructureOpeningMeta[] = [];
   for (const op of grid.openings) {
     const owner = boundaries.get(op.room)!;
@@ -277,15 +325,17 @@ export const resolveRoomGeometry = (grid: StructureGrid) => {
       box: cells(from, to),
       neighbor: peer ? idOf(peer) : EXTERIOR,
     }));
+    for (const { neighbor } of walls) if (neighbor !== EXTERIOR) boundary.adjacent.add(neighbor);
     return {
       id: idOf(room),
+      acousticSpace: room.acousticSpace,
       clear: cells([f[0] + 1, f[1] + 1, f[2] + 1], [t[0] - 1, t[1] - 1, t[2] - 1]),
       slab: { box: cells(f, [t[0], f[1], t[2]]), owner: idOf(room) },
       ceiling: ceilingSpans(grid, room, rooms, idOf),
       walls,
       openings: boundary.openings.sort((a, b) => compareText(a.id, b.id)),
       occluders: occluders(grid, room),
-      adjacent: [...new Set(walls.map((w) => w.neighbor).filter((id) => id !== EXTERIOR))].sort(),
+      adjacent: [...boundary.adjacent].sort(),
       emitters: emitters(grid, room.name),
       supports: supports(grid, room.name),
     };

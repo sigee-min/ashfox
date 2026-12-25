@@ -3,7 +3,12 @@ import type { HooksDocument } from '../../hooks/contract';
 import type { CompiledModel } from '../../model/compiled';
 import type { ProjectDocument } from '../../model/document';
 import type { Vec3 } from '../../model/identity';
-import type { MountSurface } from '../../project/structure/interiorDef';
+import type { StructureRoomRecord } from '../../../../library/sdk/spec/regionalIndex';
+export type {
+  Box16,
+  RoomOpeningRecord,
+  StructureRoomRecord,
+} from '../../../../library/sdk/spec/regionalIndex';
 import type { TextureAsset } from '../../model/texture';
 import type { RecordEntry } from '../../project/stdlib/records';
 import type { BlockId, BlockState } from '../../project/structure/block';
@@ -98,48 +103,6 @@ export interface NbtSuspension {
   readonly light: number;
   readonly ceiling: number;
   readonly trussState?: number;
-}
-
-/** Structure-local, in 1/16 block, +Y up and half-open. */
-export type Box16 = readonly [number, number, number, number, number, number];
-
-export interface RoomOpeningRecord {
-  readonly id: string;
-  readonly kind: StructureOpeningMeta['kind'];
-  readonly side: CardinalFacing;
-  /** Unit direction from the room through the opening. */
-  readonly outward: IntVec3;
-  readonly rect: Box16;
-  /** Area left after every blocker, in 1/256 square block. */
-  readonly clearArea: number;
-  /** Room record id behind the opening, or `exterior`. */
-  readonly beyond: string;
-  readonly transmits: boolean;
-  readonly blockers: readonly Box16[];
-}
-
-export interface StructureRoomRecord {
-  /** `<structure>/<floor>/<room>` */
-  readonly id: string;
-  readonly clear: Box16;
-  readonly slab: { readonly box: Box16; readonly owner: string };
-  readonly ceiling: readonly { readonly box: Box16; readonly owner: string }[];
-  readonly walls: readonly {
-    readonly side: CardinalFacing;
-    readonly box: Box16;
-    readonly neighbor: string;
-  }[];
-  readonly openings: readonly RoomOpeningRecord[];
-  /** Solid blocks standing inside the clear volume. */
-  readonly occluders: readonly Box16[];
-  readonly adjacent: readonly string[];
-  readonly emitters: readonly { readonly id: string; readonly at: IntVec3 }[];
-  /** The surface each placed asset rests on or hangs from. */
-  readonly supports: readonly {
-    readonly id: string;
-    readonly on: MountSurface;
-    readonly at: IntVec3;
-  }[];
 }
 
 export interface StructureGrid {

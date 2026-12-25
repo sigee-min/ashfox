@@ -7,6 +7,7 @@ import { WorldSpatialBins } from './spatialBins';
 type StructureGrid = CompiledGrid;
 /** A box in the structure output frame, from its low corner to its high one. */
 interface FrameBox {
+  readonly room?: string;
   readonly from: Vec3;
   readonly to: Vec3;
 }
@@ -42,9 +43,9 @@ export const indexLightEnclosures = (grid: StructureGrid) => {
   const bins = new WorldSpatialBins<{ box: FrameBox; enclosed: boolean }>(
     Math.max(8, ...grid.size.map((n) => n / 16)),
   );
-  const zones = grid.rooms.map((room) => ({
+  const zones = grid.rooms.map((room, at) => ({
     enclosed: room.enclosed,
-    box: zoneFrameBox(grid, room),
+    box: { ...zoneFrameBox(grid, room), room: grid.roomRecords?.[at]?.id },
   }));
   zones.sort((a, b) => frameBoxVolume(a.box) - frameBoxVolume(b.box));
   for (const zone of zones) {

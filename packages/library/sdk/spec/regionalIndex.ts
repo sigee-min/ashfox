@@ -32,7 +32,11 @@
 import type { AmbientPresetId, WorldAmbientPresetMap } from './ambient.ts';
 import type { ResolvedCamera } from './camera.ts';
 import type { WorldTimeStage } from './timeStages.ts';
-import type { WorldAmbiencePresetWire } from './ambience.ts';
+import {
+  AMBIENCE_ACOUSTIC_SPACES,
+  type AmbienceAcousticSpace,
+  type WorldAmbiencePresetWire,
+} from './ambience.ts';
 import type { ResolvedWater } from './waterWire.ts';
 import { WATER_BODY_KINDS } from './water.ts';
 import {
@@ -252,6 +256,7 @@ export interface RegionalLight {
   readonly flicker?: number;
   readonly shadow?: boolean;
   /** The room of an indoor light: a light pool keeps it for a viewer inside. */
+  readonly room?: string;
   readonly enclosure?: { readonly min: RegionalPoint; readonly max: RegionalPoint };
   /** `night` is a lamp outdoors; the two others burn in the room of `enclosure`. */
   readonly when: 'night' | 'interior' | 'basement';
@@ -265,6 +270,7 @@ export interface RegionalEmitter {
 }
 
 export interface RegionalDesign {
+  readonly interior?: Pick<RegionalInterior, 'origin' | 'rooms'>;
   /** The fields of the actor design; `flightClearance` in half-block ticks for a flyer. */
   readonly behaviour?: Readonly<Record<string, unknown>> & { readonly actor: string };
   readonly lights?: readonly RegionalLight[];
@@ -373,8 +379,60 @@ export interface RegionalProp {
   readonly rotation: number;
 }
 
+/** Structure-local, in 1/16 block, +Y up and half-open. */
+export type Box16 = readonly [number, number, number, number, number, number];
+
+export interface RoomOpeningRecord {
+  readonly id: string;
+  readonly kind: 'door' | 'window' | 'arch' | 'bay_window' | 'arcade' | 'stair';
+  readonly side: 'north' | 'south' | 'east' | 'west' | 'up';
+  /** Unit direction from the room through the opening. */
+  readonly outward: RegionalPoint;
+  readonly rect: Box16;
+  /** Area left after every blocker, in 1/256 square block. */
+  readonly clearArea: number;
+  /** Room record id behind the opening, or `exterior`. */
+  readonly beyond: string;
+  readonly transmits: boolean;
+  readonly blockers: readonly Box16[];
+}
+
+export interface StructureRoomRecord {
+  /** `<structure>/<floor>/<room>` */
+  readonly id: string;
+  readonly acousticSpace: AmbienceAcousticSpace;
+  readonly clear: Box16;
+  readonly slab: { readonly box: Box16; readonly owner: string };
+  readonly ceiling: readonly { readonly box: Box16; readonly owner: string }[];
+  readonly walls: readonly {
+    readonly side: 'north' | 'south' | 'east' | 'west';
+    readonly box: Box16;
+    readonly neighbor: string;
+  }[];
+  readonly openings: readonly RoomOpeningRecord[];
+  /** Solid blocks standing inside the clear volume. */
+  readonly occluders: readonly Box16[];
+  readonly adjacent: readonly string[];
+  readonly emitters: readonly {
+    readonly id: string;
+    readonly defaultOn: boolean;
+    readonly at: RegionalPoint;
+  }[];
+  /** The surface each placed asset rests on or hangs from. */
+  readonly supports: readonly {
+    readonly id: string;
+    readonly on: 'floor' | 'wall' | 'ceiling' | 'counter_top' | 'alcove';
+    readonly at: RegionalPoint;
+  }[];
+}
+
 /** What is inside a building besides what its `interior.glb` draws. */
 export interface RegionalInterior {
+  /** Grid zero in blocks from the pivot. Add each room coordinate divided by 16 before turning. */
+  readonly origin: RegionalPoint;
+  readonly rooms: readonly StructureRoomRecord[];
+  /** Whether interior.glb is required. No shell and no props is intentionally empty. */
+  readonly shell: boolean;
   readonly props: readonly RegionalProp[];
 }
 
