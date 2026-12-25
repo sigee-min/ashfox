@@ -66,10 +66,10 @@ pub use water_material::{
 #[cfg(feature = "render")]
 pub use wet_material::{
     ASHFOX_SHELTER_TAG, AshfoxWetExtension, AshfoxWetMaterial, AshfoxWetParams, AshfoxWetnessState,
-    WET_EXT_SHADER_HANDLE, terrain_wet_hook_wgsl,
+    WET_EXT_SHADER_HANDLE,
 };
 
-use ashfox_bevy_foundation::{AssetKey, WORLD_TIME_STAGES, configure_ashfox_sets};
+use ashfox_bevy_foundation::{AssetKey, configure_ashfox_sets};
 use bevy::app::{App, Plugin};
 use bevy::ecs::component::Component;
 use bevy::ecs::resource::Resource;
@@ -219,7 +219,7 @@ pub enum LookError {
         /// Inclusive upper bound.
         max: f64,
     },
-    /// Stage identifier was not one of [`WORLD_TIME_STAGES`].
+    /// Stage identifier did not match a [`LookStage`].
     #[error("unknown diurnal stage '{0}'")]
     UnknownStage(String),
     /// JSON field violated a non-empty or type requirement.
@@ -273,7 +273,7 @@ pub enum LookDiagnostic {
     },
 }
 
-/// Canonical diurnal stages matching `ashfox_bevy_foundation::WORLD_TIME_STAGES`.
+/// Canonical diurnal stages of a regional scene.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
 )]
@@ -293,7 +293,7 @@ pub enum LookStage {
 impl LookStage {
     const ALL: [Self; 4] = [Self::Dawn, Self::Noon, Self::GoldenHour, Self::Night];
 
-    /// Parses a wire stage string against [`WORLD_TIME_STAGES`].
+    /// Parses a wire stage string.
     pub fn parse(raw: &str) -> Result<Self, LookError> {
         Self::ALL
             .into_iter()
@@ -303,7 +303,12 @@ impl LookStage {
 
     /// Canonical wire string.
     pub const fn as_str(self) -> &'static str {
-        WORLD_TIME_STAGES[self as usize]
+        match self {
+            Self::Dawn => "dawn",
+            Self::Noon => "noon",
+            Self::GoldenHour => "golden_hour",
+            Self::Night => "night",
+        }
     }
 }
 
@@ -488,7 +493,7 @@ pub struct LookLightPlan {
     pub outdoor: bool,
 }
 
-/// Look-relevant subset of `.world.json`'s `worldState`.
+/// Look-relevant subset of the regional scene's `worldState`.
 #[derive(Debug, Clone, Default)]
 pub struct LookWorldStateInput {
     /// Default diurnal stage when none is explicitly requested.
@@ -503,7 +508,7 @@ pub struct LookWorldStateInput {
     pub interior_lights: Vec<LookLightInput>,
 }
 
-/// Parsed look-relevant sections extracted from a `.world.json` manifest.
+/// Parsed look-relevant sections extracted from a regional scene file.
 #[derive(Debug, Clone, Default)]
 pub struct LookManifestSection {
     /// Optional closed `atmosphere` record.
@@ -560,7 +565,7 @@ struct RawWorldLook {
 
 impl LookManifestSection {
     /// Parses and validates `atmosphere`, `artDirection`, `worldState`, and `water` from
-    /// `.world.json` bytes.
+    /// Regional scene bytes.
     ///
     /// Non-look top-level keys are ignored; `atmosphere`, `artDirection`, and `timeStages` use closed schemas.
     pub fn from_world_json(bytes: &[u8]) -> Result<Self, LookError> {
@@ -1295,7 +1300,7 @@ impl<'a> LookInputs<'a> {
     }
 }
 
-/// Builds a validated [`AshfoxLookPlan`] from JSON bytes of a `.world.json` manifest.
+/// Builds a validated [`AshfoxLookPlan`] from JSON bytes of a regional scene file.
 pub fn plan_world_look_from_json(
     key: AssetKey,
     json_bytes: &[u8],

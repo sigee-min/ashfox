@@ -10,7 +10,6 @@ mod instances;
 mod material;
 mod mesh;
 
-use crate::delivery::TerrainArraysDescriptor;
 use bevy::app::App;
 use bevy::asset::io::{
     AssetReaderError, AssetSourceBuilder, AssetSourceId, ErasedAssetReader, PathStream, Reader,
@@ -19,9 +18,8 @@ use bevy::asset::io::{
 use bevy::asset::{AssetApp, AsyncReadExt};
 use bevy::tasks::BoxedFuture;
 use serde_json::Value;
-use std::collections::HashSet;
 use std::io::ErrorKind;
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use thiserror::Error;
@@ -954,305 +952,6 @@ fn build_glb(
     Ok(out)
 }
 
-/// Validated terrain-array context scoped to one world directory and generation digest.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TerrainArrayGlbContext {
-    /// Asset-root-relative directory containing `terrain-arrays.json` (empty for root world).
-    pub world_dir: PathBuf,
-    /// Validated generation digest from `terrain-arrays.json`.
-    pub generation: String,
-    /// Asset-root-relative paths of superseded terrain PNG sheets from `slots[].sourcePath`.
-    pub superseded_paths: HashSet<PathBuf>,
-}
-
-fn lex_normalize_path(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            c => out.push(c.as_os_str()),
-        }
-    }
-    out
-}
-
-impl TerrainArrayGlbContext {
-    /// Builds a validated context from a parsed [`TerrainArraysDescriptor`].
-    pub fn from_descriptor(world_dir: impl Into<PathBuf>, desc: &TerrainArraysDescriptor) -> Self {
-        let dir = lex_normalize_path(&world_dir.into());
-        let superseded_paths = desc
-            .slots
-            .iter()
-            .map(|s| lex_normalize_path(&dir.join(&s.source_path)))
-            .collect();
-        Self {
-            world_dir: dir,
-            generation: desc.generation.clone(),
-            superseded_paths,
-        }
-    }
-
-    fn matches_glb(&self, glb_path: &Path) -> bool {
-        let norm = lex_normalize_path(glb_path);
-        self.world_dir.as_os_str().is_empty() || norm.starts_with(&self.world_dir)
-    }
-
-    fn supersedes_uri(&self, glb_path: &Path, uri: &str) -> bool {
-        if uri.starts_with("data:") || uri.starts_with("blob:") || uri.contains("://") {
-            return false;
-        }
-        let clean = uri.split(['?', '#']).next().unwrap_or(uri);
-        let parent = glb_path.parent().unwrap_or_else(|| Path::new(""));
-        let resolved = lex_normalize_path(&parent.join(clean));
-        self.superseded_paths.contains(&resolved)
-    }
-}
-
-fn visit_material_tex_slots(
-    mat: &mut Value,
-    mut f: impl FnMut(&mut serde_json::Map<String, Value>),
-) {
-    let Some(obj) = mat.as_object_mut() else {
-        return;
-    };
-    if let Some(pbr) = obj
-        .get_mut("pbrMetallicRoughness")
-        .and_then(Value::as_object_mut)
-    {
-        for key in ["baseColorTexture", "metallicRoughnessTexture"] {
-            if let Some(slot) = pbr.get_mut(key).and_then(Value::as_object_mut) {
-                f(slot);
-            }
-        }
-    }
-    for key in ["normalTexture", "occlusionTexture", "emissiveTexture"] {
-        if let Some(slot) = obj.get_mut(key).and_then(Value::as_object_mut) {
-            f(slot);
-        }
-    }
-    if let Some(exts) = obj.get_mut("extensions").and_then(Value::as_object_mut) {
-        for ext_val in exts.values_mut() {
-            if let Some(ext_obj) = ext_val.as_object_mut() {
-                for val in ext_obj.values_mut() {
-                    if let Some(slot) = val.as_object_mut()
-                        && slot.get("index").and_then(Value::as_u64).is_some()
-                    {
-                        f(slot);
-                    }
-                }
-            }
-        }
-    }
-}
-
-fn is_superseded_tex(
-    doc: &Value,
-    tex_idx: usize,
-    glb_path: &Path,
-    ctx: &TerrainArrayGlbContext,
-) -> bool {
-    let Some(src) = doc
-        .get("textures")
-        .and_then(Value::as_array)
-        .and_then(|arr| arr.get(tex_idx))
-        .and_then(|t| t.get("source"))
-        .and_then(Value::as_u64)
-        .and_then(|v| usize::try_from(v).ok())
-    else {
-        return false;
-    };
-    doc.get("images")
-        .and_then(Value::as_array)
-        .and_then(|arr| arr.get(src))
-        .and_then(|img| img.get("uri"))
-        .and_then(Value::as_str)
-        .is_some_and(|uri| ctx.supersedes_uri(glb_path, uri))
-}
-
-fn forward_terrain_sky_edge_to_color(doc: &mut Value) -> bool {
-    let is_terrain_mat: Vec<bool> = doc
-        .get("materials")
-        .and_then(Value::as_array)
-        .map(|mats| {
-            mats.iter()
-                .map(|m| m.get("name").and_then(Value::as_str) == Some("world_voxel_terrain_pbr"))
-                .collect()
-        })
-        .unwrap_or_default();
-    if !is_terrain_mat.iter().any(|&b| b) {
-        return false;
-    }
-    let mut changed = false;
-    if let Some(meshes) = doc.get_mut("meshes").and_then(Value::as_array_mut) {
-        for mesh in meshes {
-            if let Some(prims) = mesh.get_mut("primitives").and_then(Value::as_array_mut) {
-                for prim in prims {
-                    let is_terrain = prim
-                        .get("material")
-                        .and_then(Value::as_u64)
-                        .and_then(|i| usize::try_from(i).ok())
-                        .and_then(|i| is_terrain_mat.get(i))
-                        .copied()
-                        .unwrap_or(false);
-                    if !is_terrain {
-                        continue;
-                    }
-                    if let Some(attrs) = prim.get_mut("attributes").and_then(Value::as_object_mut)
-                        && !attrs.contains_key("COLOR_0")
-                        && let Some(sky_edge) = attrs.get("_SKY_EDGE").cloned()
-                    {
-                        // Reuse `_SKY_EDGE` (VEC4 U8 norm) as `COLOR_0` with zero buffer copies.
-                        attrs.insert("COLOR_0".to_owned(), sky_edge);
-                        changed = true;
-                    }
-                }
-            }
-        }
-    }
-    changed
-}
-
-fn strip_superseded_terrain_slots(
-    doc: &mut Value,
-    glb_path: &Path,
-    ctx: &TerrainArrayGlbContext,
-) -> bool {
-    if !ctx.matches_glb(glb_path) {
-        return false;
-    }
-    let snapshot = doc.clone();
-    let mut removed_any = false;
-    if let Some(mats) = doc.get_mut("materials").and_then(Value::as_array_mut) {
-        for mat in mats.iter_mut() {
-            let extras = mat.get("extras");
-            let has_ta = extras.and_then(|e| e.get("ashfoxTerrainArray")).is_some();
-            let has_sc = extras.and_then(|e| e.get("ashfoxScatterGrid")).is_some();
-            let is_terrain = match mat.get("name").and_then(Value::as_str) {
-                Some("world_voxel_terrain_pbr") => has_ta,
-                Some("world_leaf_block") => true,
-                Some("world_scatter" | "world_scatter_emissive") => has_ta || has_sc,
-                _ => false,
-            };
-            if !is_terrain {
-                continue;
-            }
-            if let Some(pbr) = mat
-                .get_mut("pbrMetallicRoughness")
-                .and_then(Value::as_object_mut)
-            {
-                for key in ["baseColorTexture", "metallicRoughnessTexture"] {
-                    let drop = pbr
-                        .get(key)
-                        .and_then(|s| s.get("index"))
-                        .and_then(Value::as_u64)
-                        .and_then(|v| usize::try_from(v).ok())
-                        .is_some_and(|ti| is_superseded_tex(&snapshot, ti, glb_path, ctx));
-                    if drop {
-                        pbr.remove(key);
-                        removed_any = true;
-                    }
-                }
-            }
-            if let Some(obj) = mat.as_object_mut() {
-                for key in ["normalTexture", "occlusionTexture", "emissiveTexture"] {
-                    let drop = obj
-                        .get(key)
-                        .and_then(|s| s.get("index"))
-                        .and_then(Value::as_u64)
-                        .and_then(|v| usize::try_from(v).ok())
-                        .is_some_and(|ti| is_superseded_tex(&snapshot, ti, glb_path, ctx));
-                    if drop {
-                        obj.remove(key);
-                        removed_any = true;
-                    }
-                }
-            }
-        }
-    }
-    if !removed_any {
-        return false;
-    }
-    // Collect surviving texture indices.
-    let mut used_tex = HashSet::new();
-    if let Some(mats) = doc.get_mut("materials").and_then(Value::as_array_mut) {
-        for mat in mats.iter_mut() {
-            visit_material_tex_slots(mat, |slot| {
-                if let Some(idx) = slot
-                    .get("index")
-                    .and_then(Value::as_u64)
-                    .and_then(|v| usize::try_from(v).ok())
-                {
-                    used_tex.insert(idx);
-                }
-            });
-        }
-    }
-    // Compact textures and collect surviving image indices.
-    let mut tex_remap: Vec<Option<usize>> = Vec::new();
-    let mut used_img = HashSet::new();
-    if let Some(texs) = doc.get_mut("textures").and_then(Value::as_array_mut) {
-        let orig = std::mem::take(texs);
-        tex_remap.resize(orig.len(), None);
-        for (old_i, tex) in orig.into_iter().enumerate() {
-            if used_tex.contains(&old_i) {
-                if let Some(src) = tex
-                    .get("source")
-                    .and_then(Value::as_u64)
-                    .and_then(|v| usize::try_from(v).ok())
-                {
-                    used_img.insert(src);
-                }
-                tex_remap[old_i] = Some(texs.len());
-                texs.push(tex);
-            }
-        }
-    }
-    // Compact images.
-    let mut img_remap: Vec<Option<usize>> = Vec::new();
-    if let Some(imgs) = doc.get_mut("images").and_then(Value::as_array_mut) {
-        let orig = std::mem::take(imgs);
-        img_remap.resize(orig.len(), None);
-        for (old_i, img) in orig.into_iter().enumerate() {
-            if used_img.contains(&old_i) {
-                img_remap[old_i] = Some(imgs.len());
-                imgs.push(img);
-            }
-        }
-    }
-    // Remap surviving texture.source -> new image index.
-    if let Some(texs) = doc.get_mut("textures").and_then(Value::as_array_mut) {
-        for tex in texs.iter_mut() {
-            if let Some(src) = tex
-                .get("source")
-                .and_then(Value::as_u64)
-                .and_then(|v| usize::try_from(v).ok())
-                && let Some(Some(new_src)) = img_remap.get(src)
-            {
-                tex["source"] = Value::from(*new_src);
-            }
-        }
-    }
-    // Remap surviving material texture slot indices.
-    if let Some(mats) = doc.get_mut("materials").and_then(Value::as_array_mut) {
-        for mat in mats.iter_mut() {
-            visit_material_tex_slots(mat, |slot| {
-                if let Some(old_i) = slot
-                    .get("index")
-                    .and_then(Value::as_u64)
-                    .and_then(|v| usize::try_from(v).ok())
-                    && let Some(Some(new_i)) = tex_remap.get(old_i)
-                {
-                    slot.insert("index".to_owned(), Value::from(*new_i));
-                }
-            });
-        }
-    }
-    true
-}
-
 /// Validates and normalizes an original Ashfox GLB into stock Bevy 0.20.1-compatible GLB bytes.
 ///
 /// Plain GLBs without meshopt compression, Bevy-incompatible quantized vertex attributes,
@@ -1261,17 +960,6 @@ pub fn normalize_glb(
     bytes: &[u8],
     path: &str,
     limits: &GlbDecodeLimits,
-) -> Result<GlbNormalizeStats, GlbNormalizeError> {
-    normalize_glb_with_terrain(bytes, path, limits, None)
-}
-
-/// Validates and normalizes an Ashfox GLB, optionally stripping terrain slots superseded by
-/// a validated [`TerrainArrayGlbContext`].
-pub fn normalize_glb_with_terrain(
-    bytes: &[u8],
-    path: &str,
-    limits: &GlbDecodeLimits,
-    terrain_ctx: Option<&TerrainArrayGlbContext>,
 ) -> Result<GlbNormalizeStats, GlbNormalizeError> {
     let start = Instant::now();
     let mut peak = PeakTracker::default();
@@ -1325,9 +1013,6 @@ pub fn normalize_glb_with_terrain(
     let needs_dequant = mesh::needs_vertex_dequantization(&doc);
     let needs_uv_bake = material::needs_uv_bake(&doc, path)?;
     let has_instancing = instances::has_gpu_instancing(&doc);
-    let stripped_terrain = terrain_ctx
-        .is_some_and(|ctx| strip_superseded_terrain_slots(&mut doc, Path::new(path), ctx));
-    let forwarded_sky_edge = forward_terrain_sky_edge_to_color(&mut doc);
     let strip_meshopt_decl = extensions_used.iter().any(|e| e == EXT_MESHOPT)
         || extensions_required.iter().any(|e| e == EXT_MESHOPT);
     let strip_quant_decl = extensions_used.iter().any(|e| e == EXT_QUANTIZATION)
@@ -1343,8 +1028,6 @@ pub fn normalize_glb_with_terrain(
         && !needs_dequant
         && !needs_uv_bake
         && !has_instancing
-        && !stripped_terrain
-        && !forwarded_sky_edge
         && !strip_meshopt_decl
         && !strip_quant_decl
         && !strip_inst_decl
@@ -1417,30 +1100,12 @@ pub fn normalize_glb_with_terrain(
 pub struct AshfoxGlbAssetReader {
     inner: Box<dyn ErasedAssetReader>,
     limits: GlbDecodeLimits,
-    terrain_ctx: Option<Arc<TerrainArrayGlbContext>>,
 }
 
 impl AshfoxGlbAssetReader {
     /// Wraps an existing erased asset reader with bounded GLB normalization.
     pub fn new(inner: Box<dyn ErasedAssetReader>, limits: GlbDecodeLimits) -> Self {
-        Self {
-            inner,
-            limits,
-            terrain_ctx: None,
-        }
-    }
-
-    /// Wraps an existing erased asset reader with an explicit validated terrain-array context.
-    pub fn new_with_terrain(
-        inner: Box<dyn ErasedAssetReader>,
-        limits: GlbDecodeLimits,
-        terrain_ctx: Arc<TerrainArrayGlbContext>,
-    ) -> Self {
-        Self {
-            inner,
-            limits,
-            terrain_ctx: Some(terrain_ctx),
-        }
+        Self { inner, limits }
     }
 
     fn is_glb(path: &Path) -> bool {
@@ -1507,18 +1172,11 @@ impl ErasedAssetReader for AshfoxGlbAssetReader {
             return self.inner.read(path);
         }
         let limits = self.limits;
-        let terrain_ctx = self.terrain_ctx.clone();
         Box::pin(async move {
             let mut reader = self.inner.read(path).await?;
             let label = path.to_string_lossy();
             let raw = read_bounded(&mut *reader, &label, &limits).await?;
-            let normalized = normalize_glb_with_terrain(
-                &raw,
-                &label,
-                &limits,
-                terrain_ctx.as_deref(),
-            )
-            .map_err(|err| {
+            let normalized = normalize_glb(&raw, &label, &limits).map_err(|err| {
                 AssetReaderError::Io(Arc::new(std::io::Error::new(ErrorKind::InvalidData, err)))
             })?;
             Ok(Box::new(VecReader::new(normalized.bytes)) as Box<dyn Reader>)
@@ -1554,34 +1212,6 @@ impl ErasedAssetReader for AshfoxGlbAssetReader {
     }
 }
 
-/// Wraps an [`AssetSourceBuilder`] with an explicit validated [`TerrainArrayGlbContext`].
-pub fn ashfox_glb_source_with_terrain(
-    mut base: AssetSourceBuilder,
-    limits: GlbDecodeLimits,
-    terrain_ctx: Arc<TerrainArrayGlbContext>,
-) -> AssetSourceBuilder {
-    let mut inner_reader = base.reader;
-    let ctx_r = terrain_ctx.clone();
-    base.reader = Box::new(move || {
-        Box::new(AshfoxGlbAssetReader::new_with_terrain(
-            inner_reader(),
-            limits,
-            ctx_r.clone(),
-        ))
-    });
-    if let Some(mut inner_processed) = base.processed_reader.take() {
-        let ctx_p = terrain_ctx;
-        base.processed_reader = Some(Box::new(move || {
-            Box::new(AshfoxGlbAssetReader::new_with_terrain(
-                inner_processed(),
-                limits,
-                ctx_p.clone(),
-            ))
-        }));
-    }
-    base
-}
-
 /// Wraps an [`AssetSourceBuilder`] so `.glb` reads normalize asynchronously before `AssetLoader`.
 ///
 /// Preserves writers, watchers, source identity, relative asset resolution, and non-GLB reads.
@@ -1597,24 +1227,6 @@ pub fn ashfox_glb_source(
         }));
     }
     base
-}
-
-/// Registers the Ashfox normalizing GLB client asset source on `app` with an explicit
-/// validated [`TerrainArrayGlbContext`].
-pub fn register_ashfox_glb_source_with_terrain(
-    app: &mut App,
-    source_id: impl Into<AssetSourceId<'static>>,
-    asset_root: impl AsRef<Path>,
-    limits: GlbDecodeLimits,
-    terrain_ctx: Arc<TerrainArrayGlbContext>,
-) {
-    let root = asset_root.as_ref().to_string_lossy();
-    let source = ashfox_glb_source_with_terrain(
-        AssetSourceBuilder::platform_default(&root, None),
-        limits,
-        terrain_ctx,
-    );
-    app.register_asset_source(source_id, source);
 }
 
 /// Registers the Ashfox normalizing GLB client asset source on `app`.

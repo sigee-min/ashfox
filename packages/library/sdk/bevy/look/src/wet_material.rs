@@ -1,8 +1,5 @@
 //! Bevy 0.20.1 `MaterialExtension` binding runtime wetness, Lekner-Dorf darkening,
 //! flattened rain-film normals, and macro puddles onto solid PBR meshes.
-//!
-//! Shares [`WET_SHADER_WGSL`] so PR #3672's reserved `AshfoxTerrainArrayExtension` can call
-//! `ashfox_eval_wet_surface(...)` directly before `apply_pbr_lighting(pbr_input)`.
 
 use crate::atmosphere::{NIGHT_STORM_GLOW_HORIZON, NIGHT_STORM_GLOW_ZENITH};
 use crate::materials::WET_SHADER_WGSL;
@@ -127,7 +124,7 @@ impl AshfoxWetParams {
             LookStage::Night => 0.0,
         };
         // Convert post-exposure physical sky radiance to pre-exposure cd/m² so shaders that
-        // multiply `sky_miss * view.exposure` (wet extension & terrain array) match `aerial_agx.wgsl`.
+        // multiply `sky_miss * view.exposure` (wet extension and regional terrain) match `aerial_agx.wgsl`.
         let inv_exp = if plan.exposure.linear_scale > 1e-6 {
             1.0 / plan.exposure.linear_scale
         } else {
@@ -428,9 +425,4 @@ pub fn build_wet_extension_shader() -> Shader {
         build_wet_kernel_wgsl()
     );
     Shader::from_wesl(source, "ashfox://look/wet.wgsl")
-}
-
-/// Returns the canonical WGSL kernel source for PR #3672's reserved `streaming/src/terrain.rs` hook.
-pub fn terrain_wet_hook_wgsl() -> &'static str {
-    WET_SHADER_WGSL
 }

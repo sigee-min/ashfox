@@ -2,14 +2,12 @@
 //!
 //! This crate intentionally excludes `bevy_render` and `bevy_pbr`. It owns:
 //! - [`AshfoxSet`]: canonical frame ordering across all Ashfox domains.
-//! - [`AssetKey`], [`ChunkCoord`], [`SocketId`], and [`WorldChunkFileKind`]: typed identities.
-//! - [`AshfoxAssetsPlugin`]: async off-thread `AssetLoader`s for `manifest.json`, `.world.json`,
-//!   and chunk `.meta.json` with generation-tracked ready/failed/cancelled state.
+//! - [`AssetKey`] and [`SocketId`]: typed identities.
+//! - [`AshfoxAssetsPlugin`]: asynchronous game manifest and regional generation loaders.
 //! - [`AshfoxOriginPlugin`]: [`GridCell`] + bounded local [`bevy::transform::components::Transform`]
 //!   floating origin with checked wide/`f64` math and interpolation-preserving rebasing.
 
 pub mod assets;
-pub mod delivery;
 #[cfg(feature = "client")]
 pub mod glb;
 pub mod origin;
@@ -24,35 +22,15 @@ use thiserror::Error;
 
 pub use assets::{
     AshfoxAssetRequest, AshfoxAssetState, AshfoxAssetStatusEvent, AshfoxAssetTracker,
-    AshfoxAssetsPlugin, AshfoxChunkMeta, AshfoxChunkMetaLoader, AshfoxGameManifest,
-    AshfoxGameManifestLoader, AshfoxManifestError, AshfoxRegionalGeneration,
-    AshfoxRegionalGenerationLoader, AshfoxWorldEntry, AshfoxWorldManifest,
-    AshfoxWorldManifestLoader, GAME_ASSETS_FORMAT, GAME_ASSETS_VERSION, GameAssetEntry,
-    GameFileRecord, WORLD_HEIGHT_BIN_LAYOUT, WORLD_MANIFEST_SCHEMA_VERSION, WORLD_TIME_STAGES,
-    WorldChunkRef, WorldHeightBinFormat, regional_file_path, resolve_manifest_relative,
-    verify_regional_bytes,
-};
-pub use delivery::{
-    AshfoxWorldDeliveryLoader, Ktx2HeaderInfo, Sha256Hasher, TerrainArrayProfile,
-    TerrainArraySlotId, TerrainArraySlotRecord, TerrainArraysDescriptor, WORLD_DELIVERY_FILE,
-    WORLD_DELIVERY_FORMAT, WORLD_DELIVERY_GENERATION_DOMAIN, WORLD_DELIVERY_MAX_FILE_BYTES,
-    WORLD_DELIVERY_MAX_FILES, WORLD_DELIVERY_MAX_PARTS, WORLD_DELIVERY_VERSION,
-    WORLD_HOSTED_MAX_FILE_BYTES, WORLD_OOO_MAX_BYTES, WORLD_PART_MAX_BYTES,
-    WORLD_TERRAIN_ARRAY_SLOTS, WORLD_TERRAIN_ARRAYS_ENCODER_ID, WORLD_TERRAIN_ARRAYS_FILE,
-    WORLD_TERRAIN_ARRAYS_FORMAT, WORLD_TERRAIN_ARRAYS_GENERATION_DOMAIN,
-    WORLD_TERRAIN_ARRAYS_VERSION, WorldDeliveryError, WorldDeliveryFileRecord, WorldDeliveryLayout,
-    WorldDeliveryLimits, WorldDeliveryManifest, WorldDeliveryPartRecord, WorldDeliveryReader,
-    WorldDeliveryStats, compute_terrain_arrays_generation, compute_world_delivery_generation,
-    is_safe_world_delivery_path, is_world_delivery_part_path, parse_terrain_arrays_descriptor,
-    parse_world_delivery, sha256_hex, validate_ktx2_header, verify_world_delivery_dir,
-    world_delivery_part_path, world_delivery_physical_paths,
+    AshfoxAssetsPlugin, AshfoxGameManifest, AshfoxGameManifestLoader, AshfoxManifestError,
+    AshfoxRegionalGeneration, AshfoxRegionalGenerationLoader, AshfoxWorldEntry, GAME_ASSETS_FORMAT,
+    GAME_ASSETS_VERSION, GameAssetEntry, GameFileRecord, regional_file_path,
+    resolve_manifest_relative, sha256_hex, verify_regional_bytes,
 };
 #[cfg(feature = "client")]
 pub use glb::{
-    AshfoxGlbAssetReader, GlbDecodeLimits, GlbNormalizeError, GlbNormalizeStats,
-    TerrainArrayGlbContext, ashfox_glb_source, ashfox_glb_source_with_terrain, normalize_glb,
-    normalize_glb_with_terrain, register_ashfox_glb_source,
-    register_ashfox_glb_source_with_terrain,
+    AshfoxGlbAssetReader, GlbDecodeLimits, GlbNormalizeError, GlbNormalizeStats, ashfox_glb_source,
+    normalize_glb, register_ashfox_glb_source,
 };
 pub use origin::{
     AshfoxOriginConfig, AshfoxOriginPlugin, CellLocalOffset, DEFAULT_CELL_SIZE_M,
@@ -71,7 +49,7 @@ pub enum AshfoxSet {
     AssetSync,
     /// Rebases floating-origin roots and observer before streaming and physics.
     OriginShift,
-    /// Diffs loaded and target world chunks around the rebased observer.
+    /// Diffs loaded and target regional tiles around the rebased observer.
     StreamDiff,
     /// Spawns or despawns world entities within frame budgets.
     SpawnBudget,
@@ -248,68 +226,5 @@ impl From<SocketId> for String {
 impl fmt::Display for SocketId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
-    }
-}
-
-/// Per-chunk sidecar file kinds defined by `worldManifest.ts` (`WORLD_CHUNK_FILES`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum WorldChunkFileKind {
-    /// Chunk geometry (`chunks/c_<cx>_<cz>.glb`).
-    Glb,
-    /// Column-top u16 heightfield (`chunks/c_<cx>_<cz>.height.bin`).
-    Height,
-    /// Walkability bitmask (`chunks/c_<cx>_<cz>.nav.bin`).
-    Nav,
-    /// Subterranean span data (`chunks/c_<cx>_<cz>.sub.bin`).
-    Sub,
-    /// Voxel GI brick volume (`chunks/c_<cx>_<cz>.gi.bin`).
-    Gi,
-    /// Voxel ray grid (`chunks/c_<cx>_<cz>.ray.bin`).
-    Ray,
-    /// Chunk metadata sidecar (`chunks/c_<cx>_<cz>.meta.json`).
-    Meta,
-}
-
-impl WorldChunkFileKind {
-    /// Canonical filename suffix matching `worldManifest.ts`.
-    pub const fn suffix(self) -> &'static str {
-        match self {
-            Self::Glb => ".glb",
-            Self::Height => ".height.bin",
-            Self::Nav => ".nav.bin",
-            Self::Sub => ".sub.bin",
-            Self::Gi => ".gi.bin",
-            Self::Ray => ".ray.bin",
-            Self::Meta => ".meta.json",
-        }
-    }
-}
-
-/// Canonical integer world chunk coordinate `(cx, cz)`.
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
-)]
-pub struct ChunkCoord {
-    /// Chunk index along `+X`.
-    pub cx: i32,
-    /// Chunk index along `+Z`.
-    pub cz: i32,
-}
-
-impl ChunkCoord {
-    /// Creates a new chunk coordinate.
-    pub const fn new(cx: i32, cz: i32) -> Self {
-        Self { cx, cz }
-    }
-
-    /// Returns the manifest-relative path `chunks/c_<cx>_<cz><suffix>`.
-    pub fn file_path(self, kind: WorldChunkFileKind) -> String {
-        format!("chunks/c_{}_{}{}", self.cx, self.cz, kind.suffix())
-    }
-}
-
-impl fmt::Display for ChunkCoord {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "({}, {})", self.cx, self.cz)
     }
 }

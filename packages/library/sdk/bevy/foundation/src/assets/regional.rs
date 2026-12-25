@@ -3,8 +3,8 @@
 //! bytes whose digest is the generation and the scene the bytes the index names; anything else
 //! fails the load with its reason.
 
+use super::sha256::sha256_hex;
 use super::{AshfoxManifestError, invalid, resolve_manifest_relative};
-use crate::delivery::sha256_hex;
 use crate::regional::{REGIONAL_INDEX_FILE, RegionalIndex, read_regional_index};
 use bevy::asset::io::Reader;
 use bevy::asset::{Asset, AssetLoader, AssetPath, LoadContext};

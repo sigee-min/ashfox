@@ -474,6 +474,8 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
 #[test]
 #[ignore = "requires ASHFOX_REAL_EXPORT_DIR pointing at a CLI-exported game-assets pack"]
 fn real_cli_export() {
+    use ashfox_bevy_foundation::regional::{REGIONAL_INDEX_FILE, read_regional_index};
+    use ashfox_bevy_foundation::regional_file_path;
     let env = std::env::var("ASHFOX_REAL_EXPORT_DIR").expect("ASHFOX_REAL_EXPORT_DIR must be set");
     let dir = Path::new(&env);
     let m: Value = serde_json::from_slice(&read(dir.join("manifest.json")).unwrap()).unwrap();
@@ -482,7 +484,17 @@ fn real_cli_export() {
     for w in arr.iter().filter(|a| a["kind"] == "world") {
         n += 1;
         let id = w["id"].as_str().unwrap();
-        let b = read(dir.join(w["meta"].as_str().unwrap())).unwrap();
+        let current = bevy::asset::AssetPath::parse(w["meta"].as_str().unwrap());
+        let pointer: Value =
+            serde_json::from_slice(&read(dir.join(current.path())).unwrap()).unwrap();
+        let name = pointer["generation"].as_str().unwrap();
+        let file = |path| {
+            let at = regional_file_path(&current, name, path).unwrap();
+            read(dir.join(at.path())).unwrap()
+        };
+        let text = String::from_utf8(file(REGIONAL_INDEX_FILE)).unwrap();
+        let index = read_regional_index(&text).unwrap();
+        let b = file(&index.header.scene.path);
         for s in [Dawn, Noon, GoldenHour, Night] {
             let p = pr(id, &b, Some(s)).unwrap();
             let (lux, fog) = (p.sun.illuminance_lux, p.fog.density);
