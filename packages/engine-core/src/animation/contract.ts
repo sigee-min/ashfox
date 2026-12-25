@@ -66,6 +66,7 @@ export interface IkLimbSpec {
   readonly mirror?: string;
   readonly footLockWindows?: readonly FootLockWindow[];
   readonly groundVelocity?: Vec3;
+  readonly yawRate?: number;
 }
 
 export interface SecondarySpec {
@@ -109,17 +110,26 @@ export const GAIT_JOINT_ROLES = [
 
 export type GaitJointRole = (typeof GAIT_JOINT_ROLES)[number];
 
-/** Gait foot sides; each resolves to one rig `ik_limb` or is disabled (`null`). */
+/** Bilateral preset inputs; each resolves to one rig `ik_limb` or is disabled (`null`). */
 export const GAIT_FOOT_ROLES = ['foot_l', 'foot_r'] as const;
 
 export type GaitFootRole = (typeof GAIT_FOOT_ROLES)[number];
+
+export interface GaitFoot {
+  readonly pair: number;
+  readonly side: 'left' | 'right';
+  readonly limb: string;
+  readonly anchor: string;
+  readonly phase: number;
+}
 
 export interface GaitSpec {
   readonly kind: GaitKind;
   /** A null binding explicitly disables the track. */
   readonly joints: Readonly<Record<GaitJointRole, string | null>>;
-  /** A null binding explicitly disables the track. */
-  readonly feet: Readonly<Record<GaitFootRole, string | null>>;
+  readonly feet: readonly GaitFoot[];
+  readonly neighbors?: readonly (readonly [string, string])[];
+  readonly turn?: number;
   readonly stride?: number;
   readonly lift?: number;
   readonly bounce?: number;
@@ -132,8 +142,6 @@ export interface GaitSpec {
   readonly speed?: number;
   readonly direction?: Vec3;
   readonly footstepSound?: string;
-  readonly leftFootAnchor?: string;
-  readonly rightFootAnchor?: string;
 }
 
 export interface SquashOp {

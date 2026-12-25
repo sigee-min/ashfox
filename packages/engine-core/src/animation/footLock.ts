@@ -103,7 +103,23 @@ export const solveTwoBoneIk = (input: TwoBoneIkInput): TwoBoneIkResult => {
   };
 };
 
+// Exponential of constant local translation and yaw. Negative time is the inverse.
+export const travelPoint = (
+  [x, y, z]: Vec3,
+  [dx, , dz]: Vec3,
+  yawRate: number,
+  t: number,
+): Vec3 => {
+  const theta = yawRate * t;
+  const c = Math.cos(theta),
+    sin = Math.sin(theta);
+  const a = yawRate === 0 ? t : sin / yawRate;
+  const b = yawRate === 0 ? 0 : (2 * Math.sin(theta / 2) ** 2) / yawRate;
+  return [c * x + sin * z + dx * a + dz * b, y, c * z - sin * x + dz * a - dx * b];
+};
+
 interface FootLockResolveOptions {
+  readonly yawRate?: number;
   readonly soleOffsetY?: number;
   readonly loop?: boolean;
   readonly side?: string;
@@ -184,7 +200,11 @@ export const activeFootLockWindow = (
   phase: number,
   windows: readonly FootLockWindow[],
   meta: FootLockWindowMeta,
-): { readonly index: number; readonly group: number; readonly cycleOffset: number } => {
+): {
+  readonly index: number;
+  readonly group: number;
+  readonly cycleOffset: number;
+} => {
   for (let i = 0; i < windows.length; i += 1) {
     const w = windows[i]!;
     if (phase >= w.start - EPS && phase <= w.end + EPS) {
@@ -223,11 +243,8 @@ export const resolveFootLockTargets = (
     const hit = activeFootLockWindow(sample.phase, windows, meta);
     if (hit.group >= 0 && !anchors.has(hit.group)) {
       const travelT = (hit.cycleOffset + sample.phase) * duration;
-      anchors.set(hit.group, [
-        sample.desiredFootWorldPos[0] + vel[0] * travelT,
-        anchorY,
-        sample.desiredFootWorldPos[2] + vel[2] * travelT,
-      ]);
+      const [x, , z] = travelPoint(sample.desiredFootWorldPos, vel, options.yawRate ?? 0, travelT);
+      anchors.set(hit.group, [x, anchorY, z]);
     }
   }
   return samples.map((sample) => {
@@ -238,7 +255,7 @@ export const resolveFootLockTargets = (
     const anchor = anchors.get(hit.group)!;
     const travelT = (hit.cycleOffset + sample.phase) * duration;
     return {
-      target: [anchor[0] - vel[0] * travelT, anchor[1], anchor[2] - vel[2] * travelT],
+      target: travelPoint(anchor, vel, options.yawRate ?? 0, -travelT),
       weight: 1,
       groupIndex: hit.group,
     };

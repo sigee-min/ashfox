@@ -9,6 +9,7 @@ import {
   type CurveKind,
   type CurveSpec,
   type GaitFootRole,
+  type GaitFoot,
   type GaitJointRole,
   type GaitSpec,
   type HitstopOp,
@@ -158,6 +159,7 @@ const checkIkLimb = (
 // ── Gait, combat ops & cues ──────────────────────────────────────────────────────────────────
 
 const GAIT_SCALARS: readonly PropFieldSpec[] = [
+  ['turn', 'turn', 'scalar', ['degree']],
   ['stride', GAIT_INPUT_FIELDS.stride, 'scalar', ['unit', 'ratio']],
   ['lift', GAIT_INPUT_FIELDS.lift, 'scalar', ['unit', 'ratio']],
   ['bounce', GAIT_INPUT_FIELDS.bounce, 'scalar', ['unit', 'ratio']],
@@ -275,7 +277,7 @@ const resolveGaitFeet = (
   p: ReadonlyMap<string, AssetPropertyDecl>,
   rig: TypedRigContract,
   gaitSpan: SourceSpan,
-): Record<GaitFootRole, string | null> => {
+): GaitFoot[] => {
   const feet = {} as Record<GaitFootRole, string | null>;
   for (const role of GAIT_FOOT_ROLES) {
     const id = resolveGaitId(s, p, role, rig, 'ik_limb', gaitSpan);
@@ -297,14 +299,27 @@ const resolveGaitFeet = (
     );
     feet[offendingRole] = null;
   }
-  return feet;
+  return GAIT_FOOT_ROLES.flatMap((role, i): GaitFoot[] => {
+    const limb = feet[role];
+    return limb
+      ? [
+          {
+            pair: 0,
+            side: i === 0 ? 'left' : 'right',
+            limb,
+            anchor: rig.ikLimbs[limb]!.endEffector,
+            phase: 0,
+          },
+        ]
+      : [];
+  });
 };
 
 const resolveActiveGaitCues = (m: MotionScope, baseSpec: GaitSpec) => {
   try {
     const schedule = resolveGaitContactSchedule(baseSpec, toFloat(m.duration), m.loop);
-    const hasLeft = schedule.contacts.some((c) => c.foot === 'foot_l');
-    const hasRight = schedule.contacts.some((c) => c.foot === 'foot_r');
+    const hasLeft = schedule.contacts.some((c) => c.side === 'left');
+    const hasRight = schedule.contacts.some((c) => c.side === 'right');
     return {
       footstep_sound: hasLeft || hasRight,
       left_foot_anchor: hasLeft,
@@ -331,11 +346,13 @@ const readGaitCueFields = (
   p: ReadonlyMap<string, AssetPropertyDecl>,
   gait: NonNullable<AssetMotionLayerDecl['gait']>,
   baseSpec: GaitSpec,
-): Record<string, string> => {
+): GaitSpec => {
   const active = resolveActiveGaitCues(m, baseSpec);
-  if (!active) return {};
-  const out: Record<string, string> = {};
+  if (!active) return baseSpec;
+  const anchors = new Map<string, string>();
+  let footstepSound: string | undefined;
   for (const [propKey, side] of GAIT_STRINGS) {
+    if (gait.kind === 'indexed' && side !== null) continue;
     const prop = p.get(propKey);
     if (!active[propKey]) {
       if (prop) m.s.badProp(prop.span, inactiveGaitPropertyMessage(gait.kind, propKey));
@@ -344,19 +361,117 @@ const readGaitCueFields = (
     const text = prop !== undefined ? readGaitCueText(m.s, prop) : undefined;
     if (text === null) continue;
     if (side === null) {
-      if (text !== undefined) out[GAIT_INPUT_FIELDS[propKey]] = text;
+      footstepSound = text;
       continue;
     }
-    const limb = baseSpec.feet[side === 'left' ? 'foot_l' : 'foot_r'];
-    const id = text ?? m.rig.ikLimbs[limb!]!.endEffector;
-    out[GAIT_INPUT_FIELDS[propKey]] = id;
+    const id = text ?? baseSpec.feet.find((f) => f.side === side)!.anchor;
+    anchors.set(side, id);
     if (!uniqueCueTarget(m.rig, id))
       m.s.badProp(
         prop?.span ?? gait.span,
         `Gait ${side}_foot_anchor "${id}" must resolve to one anchor, socket or joint.`,
       );
   }
-  return out;
+  return {
+    ...baseSpec,
+    footstepSound,
+    feet: baseSpec.feet.map((f) => ({ ...f, anchor: anchors.get(f.side) ?? f.anchor })),
+  };
+};
+
+const contactRows = (s: LowerScope, prop: AssetPropertyDecl | undefined) => {
+  if (!prop) return [];
+  if (prop.value.kind !== 'vector') {
+    s.badProp(prop.span, 'Expected a list of contact groups.');
+    return [];
+  }
+  return prop.value.values.flatMap((row) => {
+    if (row.kind === 'vector' && row.values.length >= 2) return [row.values];
+    s.badProp(row.span, 'Expected a contact tuple.');
+    return [];
+  });
+};
+
+const contactPhases = (s: LowerScope, groups: AssetPropertyDecl | undefined) => {
+  const phases = new Map<string, number>();
+  for (const row of contactRows(s, groups)) {
+    const phase = s.eval(row[0]!, 'ratio');
+    if (phase?.kind !== 'number') continue;
+    for (const item of row.slice(1)) {
+      const id = nameValue(item);
+      if (!id || phases.has(id))
+        s.badProp(item.span, 'Expected a unique contact in a phase group.');
+      else phases.set(id, toFloat(phase));
+    }
+  }
+  return phases;
+};
+
+const contactUnderBody = (rig: TypedRigContract, limb: string, body: string | null) => {
+  const ik = rig.ikLimbs[limb]!;
+  const foot = rig.joints[ik.endEffector];
+  if (
+    !body ||
+    foot?.limb !== 'leg' ||
+    foot.role !== 'end_limb' ||
+    !uniqueCueTarget(rig, ik.endEffector)
+  )
+    return false;
+  let id = rig.joints[ik.chain[0]]?.parent;
+  const visited = new Set<string>();
+  while (id && !visited.has(id)) {
+    if (id === body) return true;
+    visited.add(id);
+    id = rig.joints[id]?.parent;
+  }
+  return false;
+};
+
+const indexedFeet = (
+  body: string | null,
+  m: MotionScope,
+  p: ReadonlyMap<string, AssetPropertyDecl>,
+  span: SourceSpan,
+) => {
+  const { s, rig } = m;
+  const phases = contactPhases(s, p.get('groups'));
+  const feet: GaitFoot[] = [];
+  const joints = new Set<string>();
+  contactRows(s, p.get('pairs')).forEach((row, pair) => {
+    if (row.length !== 2) s.badProp(span, 'A pair requires one left and one right IK limb.');
+    row.forEach((item, i) => {
+      const limb = nameValue(item);
+      const ik = limb && rig.ikLimbs[limb];
+      const side = i === 0 ? 'left' : 'right';
+      const phase = limb ? phases.get(limb) : undefined;
+      if (
+        !limb ||
+        !ik ||
+        phase === undefined ||
+        rig.joints[ik.endEffector]?.side !== side ||
+        !contactUnderBody(rig, limb, body)
+      ) {
+        s.badProp(
+          item.span,
+          'Each contact needs a distinct leg on the declared side below the gait pelvis and one phase group.',
+        );
+        return;
+      }
+      checkIkLimb(s, rig, limb, item.span);
+      for (const joint of [...ik.chain, ik.endEffector]) {
+        if (joints.has(joint)) s.badProp(item.span, 'Contact chains must be independent.');
+        joints.add(joint);
+      }
+      phases.delete(limb);
+      feet.push({ limb, pair, side, phase, anchor: ik.endEffector });
+    });
+  });
+  if (phases.size) s.badProp(span, 'Unknown contact in phase group.');
+  const neighbors = contactRows(s, p.get('neighbors')).map((row) => {
+    if (row.length !== 2) s.badProp(span, 'Expected a pair of neighboring contacts.');
+    return [nameValue(row[0]!) ?? '', nameValue(row[1]!) ?? ''] as const;
+  });
+  return { feet, neighbors };
 };
 
 const buildGaitSpec = (
@@ -365,8 +480,25 @@ const buildGaitSpec = (
 ): GaitSpec => {
   const { s, rig } = m;
   const p = propMap(gait.properties);
+  const indexed = gait.kind === 'indexed';
+  for (const key of indexed
+    ? [
+        ...GAIT_FOOT_ROLES,
+        'left_foot_anchor',
+        'right_foot_anchor',
+        'arm_swing',
+        ...GAIT_JOINT_ROLES.filter((k) => k !== 'pelvis' && k !== 'torso'),
+      ]
+    : ['pairs', 'groups', 'neighbors', 'turn']) {
+    const prop = p.get(key);
+    if (prop) s.badProp(prop.span, `Inactive ${key} on gait ${gait.kind}.`);
+  }
   const joints = {} as Record<GaitJointRole, string | null>;
   for (const role of GAIT_JOINT_ROLES) {
+    if (indexed && role !== 'pelvis' && role !== 'torso') {
+      joints[role] = null;
+      continue;
+    }
     const id = resolveGaitId(s, p, role, rig, 'joint', gait.span);
     joints[role] = id;
     if (id !== null) {
@@ -375,10 +507,17 @@ const buildGaitSpec = (
       if (role === 'pelvis') checkJointChannel(s, rig, id, 'position', span);
     }
   }
-  const feet = resolveGaitFeet(s, p, rig, gait.span);
+  const contacts = indexed
+    ? indexedFeet(joints.pelvis, m, p, gait.span)
+    : { feet: resolveGaitFeet(s, p, rig, gait.span) };
   const fields = readGaitFields(s, p, gait.kind);
-  const baseSpec = { kind: gait.kind, ...fields, joints, feet } as GaitSpec;
-  return { ...baseSpec, ...readGaitCueFields(m, p, gait, baseSpec) } as GaitSpec;
+  const baseSpec = {
+    kind: gait.kind,
+    ...fields,
+    joints,
+    ...contacts,
+  } as GaitSpec;
+  return readGaitCueFields(m, p, gait, baseSpec);
 };
 
 const COMBAT_FIELDS: Readonly<Record<AssetCombatOpDecl['kind'], readonly PropFieldSpec[]>> = {

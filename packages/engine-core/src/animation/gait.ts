@@ -7,24 +7,24 @@ import {
 import {
   type CueEvent,
   type FootLockWindow,
-  type GaitFootRole,
+  type GaitFoot,
   type GaitJointRole,
   type GaitSpec,
   type JointTrack,
   type TransformKeyframe,
 } from './contract';
-import { EPS, IkConstraintError } from './footLock';
+import { EPS, IkConstraintError, travelPoint } from './footLock';
 import type { Vec3 } from '../model/identity';
 
 const TAU = Math.PI * 2;
 const WINDOW_EPS = 1e-6;
 const SAFE_REACH_RATIO = 0.965;
 
-export interface FootTargetSample {
-  readonly time: number;
-  readonly offset: Vec3;
-  readonly grounded: boolean;
-}
+export type FootTrajectory = (
+  limb: string,
+  phase: number,
+  rest: Vec3,
+) => { readonly offset: Vec3; readonly yaw?: number };
 
 export interface GaitRigMetrics {
   readonly legLength: number;
@@ -37,11 +37,14 @@ export interface GaitRigMetrics {
 /** One touchdown of one foot, whether or not the gait binds a sound to it. */
 interface GaitContact {
   readonly time: number;
-  readonly foot: GaitFootRole;
-  readonly anchor: string | undefined;
+  readonly foot: string;
+  readonly side: GaitFoot['side'];
+  readonly anchor: string;
 }
 
 interface GaitContactSchedule {
+  readonly yawRate: number;
+  readonly phases: ReadonlyMap<string, number>;
   readonly windows: Readonly<Record<string, readonly FootLockWindow[]>>;
   readonly contacts: readonly GaitContact[];
   readonly cues: readonly CueEvent[];
@@ -57,8 +60,7 @@ interface GaitContactSchedule {
 interface GaitSynthesis {
   readonly tracks: readonly JointTrack[];
   readonly footContacts: Readonly<Record<string, readonly FootLockWindow[]>>;
-  readonly footTargets: Readonly<Record<string, readonly FootTargetSample[]>>;
-  readonly evaluateFootOffset?: (limbId: string, phase: number) => Vec3 | undefined;
+  readonly trajectory: FootTrajectory;
   readonly cues: readonly CueEvent[];
   readonly cycleDisplacement: Vec3;
   readonly groundVelocity: Vec3;
@@ -96,8 +98,6 @@ export const GAIT_INPUT_FIELDS = {
   speed: 'speed',
   direction: 'direction',
   footstep_sound: 'footstepSound',
-  left_foot_anchor: 'leftFootAnchor',
-  right_foot_anchor: 'rightFootAnchor',
 } as const satisfies Readonly<Record<string, GaitOptionalField>>;
 
 type GaitInputProperty = keyof typeof GAIT_INPUT_FIELDS;
@@ -124,12 +124,13 @@ const FLIGHT_COMMON_PROPS = [
 
 const isBipedTrajectory = (kind: GaitKind): boolean => {
   const p = GAIT_PRESETS[kind];
-  return !p.quadruped && !p.hop && !p.avian;
+  return kind !== 'indexed' && !p.hop && !p.avian;
 };
 
 /** Return authoring property names ignored by the preset's actual trajectory synthesizer. */
 export const inactiveGaitProperties = (kind: GaitKind): readonly GaitInputProperty[] => {
   const p: GaitPreset = GAIT_PRESETS[kind];
+  if (kind === 'indexed') return [];
   if (!isBipedTrajectory(kind)) return TRAVEL_PROPS;
   const mode = p.flightMode ?? 'none';
   if (mode !== 'none') {
@@ -142,7 +143,10 @@ export const inactiveGaitProperties = (kind: GaitKind): readonly GaitInputProper
 };
 
 /** Format the canonical invalid-property diagnostic for an inactive gait input. */
-export const inactiveGaitPropertyMessage = (kind: GaitKind, prop: GaitInputProperty): string => {
+export const inactiveGaitPropertyMessage = (
+  kind: GaitKind,
+  prop: GaitInputProperty | 'left_foot_anchor' | 'right_foot_anchor',
+): string => {
   if (prop === 'arm_swing' || prop === 'counter_twist')
     return `Gait property "${prop}" is inactive on lower-body biped preset "${kind}"; compose upper-body motion in a separate layer.`;
   if (prop === 'footstep_sound')
@@ -230,27 +234,6 @@ const flightModeWindows = (
   ];
 };
 
-const resolveFootWindows = (
-  spec: GaitSpec,
-  base: GaitPreset,
-  duty: number,
-  loop: boolean,
-): { readonly left: readonly FootLockWindow[]; readonly right: readonly FootLockWindow[] } => {
-  const mode = base.flightMode ?? 'none';
-  if (isBipedTrajectory(spec.kind) && mode !== 'none') {
-    const w = flightModeWindows(mode);
-    return { left: w, right: w };
-  }
-  const { leftOff, rightOff } = resolveFootOffsets(spec, base);
-  if (!loop && duty >= 1 - WINDOW_EPS) {
-    return { left: [{ start: 0, end: 1 }], right: [{ start: 0, end: 1 }] };
-  }
-  return {
-    left: createContactWindows(duty, leftOff),
-    right: createContactWindows(duty, rightOff),
-  };
-};
-
 const computeStrideAndVelocity = (
   spec: GaitSpec,
   base: GaitPreset,
@@ -267,12 +250,18 @@ const computeStrideAndVelocity = (
   readonly crouchDrop: number;
 } => {
   const biped = isBipedTrajectory(spec.kind);
-  const legScale = biped ? rig.legLength / GAIT_REFERENCE_LEG_LENGTH : 1;
+  const legScale = biped || spec.kind === 'indexed' ? rig.legLength / GAIT_REFERENCE_LEG_LENGTH : 1;
   const mode = base.flightMode ?? 'none';
   const dirLen = Math.hypot(dir[0], dir[1]);
   const rawCrouch = (base.crouchDrop ?? 0) * legScale;
   const crouchDrop = Math.min(rawCrouch, rig.hipHeight * 0.48);
-  if (!biped || mode !== 'none' || dirLen <= EPS || duty <= 0 || duty >= 1 - WINDOW_EPS) {
+  if (
+    (!biped && spec.kind !== 'indexed') ||
+    mode !== 'none' ||
+    dirLen <= EPS ||
+    duty <= 0 ||
+    duty >= 1 - WINDOW_EPS
+  ) {
     const rawStride = (spec.stride ?? base.stride) * legScale;
     return {
       legScale,
@@ -291,9 +280,10 @@ const computeStrideAndVelocity = (
   const capHalf = Math.min(reachHalf, lateralCap);
   const rawStride =
     spec.speed !== undefined
-      ? Math.max(0, spec.speed) * duty * duration
-      : Math.max(0, spec.stride ?? base.stride) * legScale;
-  const stride = Math.min(rawStride, Math.max(0, capHalf * 2));
+      ? spec.speed * duty * duration
+      : (spec.stride ?? base.stride) * legScale;
+  const stride =
+    spec.kind === 'indexed' ? rawStride : Math.max(0, Math.min(rawStride, capHalf * 2));
   const speed = duration > EPS ? stride / (duty * duration) : 0;
   const cycleDist = speed * duration;
   const dx = dir[0] * cycleDist;
@@ -308,9 +298,10 @@ const computeStrideAndVelocity = (
   };
 };
 
-export const gaitFootLimbId = (spec: GaitSpec, side: GaitFootRole) => spec.feet[side];
+const bilateralLimb = (spec: GaitSpec, side: GaitFoot['side']) =>
+  spec.feet.find((f) => f.side === side)?.limb;
 
-const assertGaitInputs = (spec: GaitSpec, left: string | null, right: string | null): void => {
+const assertGaitInputs = (spec: GaitSpec): void => {
   for (const prop of inactiveGaitProperties(spec.kind)) {
     if (spec[GAIT_INPUT_FIELDS[prop]] !== undefined) {
       throw new IkConstraintError(
@@ -331,34 +322,32 @@ const assertGaitInputs = (spec: GaitSpec, left: string | null, right: string | n
       `Gait preset "${spec.kind}" cannot specify both "speed" and "stride".`,
     );
   }
-  if (left !== null && right !== null && left === right) {
-    throw new IkConstraintError(
-      'asset.duplicate-ik-limb',
-      left,
-      -1,
-      0,
-      `Gait preset "${spec.kind}" aliases "foot_l" and "foot_r" to ik_limb "${left}"; bind distinct limbs or set one role to none.`,
-    );
-  }
 };
 
-const assertGaitCueInputs = (spec: GaitSpec, contacts: readonly GaitContact[]): void => {
-  const hasLeft = contacts.some((c) => c.foot === 'foot_l');
-  const hasRight = contacts.some((c) => c.foot === 'foot_r');
-  for (const [prop, active] of [
-    ['footstep_sound', hasLeft || hasRight],
-    ['left_foot_anchor', hasLeft],
-    ['right_foot_anchor', hasRight],
-  ] as const) {
-    if (!active && spec[GAIT_INPUT_FIELDS[prop]] !== undefined) {
-      throw new IkConstraintError(
-        'asset.invalid-property',
-        spec.kind,
-        -1,
-        0,
-        inactiveGaitPropertyMessage(spec.kind, prop),
-      );
-    }
+const validateContacts = (
+  spec: GaitSpec,
+  windows: GaitContactSchedule['windows'],
+  duty: number,
+) => {
+  const invalid = (msg: string): never => {
+    throw new IkConstraintError('asset.invalid-gait-contact', spec.kind, -1, 0, msg);
+  };
+  if (
+    spec.feet.length < 2 ||
+    spec.feet.length > 8 ||
+    spec.feet.length % 2 ||
+    Object.keys(windows).length !== spec.feet.length
+  )
+    invalid('Expected one to four ordered pairs of distinct contacts.');
+  if ((spec.lift ?? 0) < 0) invalid('Contact lift cannot be negative.');
+  if (!(duty > EPS && duty < 1 - EPS) || spec.feet.some((f) => !(f.phase >= 0 && f.phase < 1)))
+    invalid('Contact phases must be in [0,1) and stance duty in (0,1).');
+  for (const [a, b] of spec.neighbors ?? []) {
+    if (a === b || !windows[a] || !windows[b]) invalid('Expected two distinct bound neighbors.');
+    // Both lift together exactly where the union of their stance windows has a gap.
+    const union = mergeWindows([...windows[a]!, ...windows[b]!]);
+    if (union.length !== 1 || union[0]!.start > EPS || union[0]!.end < 1 - EPS)
+      invalid(`Adjacent contacts ${a} and ${b} lift together.`);
   }
 };
 
@@ -371,17 +360,21 @@ export const resolveGaitContactSchedule = (
 ): GaitContactSchedule => {
   const base: GaitPreset = GAIT_PRESETS[spec.kind];
   const safeDur = Math.max(0.1, duration);
-  const left = gaitFootLimbId(spec, 'foot_l');
-  const right = gaitFootLimbId(spec, 'foot_r');
-  assertGaitInputs(spec, left, right);
+  assertGaitInputs(spec);
   const duty = Math.max(0, Math.min(1, spec.stanceDuty ?? base.stanceDuty));
   const dir = resolveTravelDir(spec, base);
-  const { left: leftW, right: rightW } = resolveFootWindows(spec, base, duty, loop);
-  const windows: Record<string, readonly FootLockWindow[]> = {};
-  if (left !== null) windows[left] = leftW;
-  if (right !== null) windows[right] = rightW;
-
+  const windows: Record<string, readonly FootLockWindow[]> = Object.create(null);
+  const phases = new Map<string, number>();
+  const { leftOff, rightOff } = resolveFootOffsets(spec, base);
   const mode = base.flightMode ?? 'none';
+  for (const f of spec.feet) {
+    const offset =
+      spec.kind === 'indexed' ? f.phase + leftOff : f.side === 'left' ? leftOff : rightOff;
+    phases.set(f.limb, offset);
+    windows[f.limb] =
+      mode === 'none' ? createContactWindows(duty, offset) : flightModeWindows(mode);
+  }
+  if (spec.kind === 'indexed') validateContacts(spec, windows, duty);
   if (base.requiresSupport && mode === 'none' && duty <= 0) {
     throw new IkConstraintError(
       'asset.invalid-gait-contact',
@@ -403,23 +396,18 @@ export const resolveGaitContactSchedule = (
   }
 
   const kin = computeStrideAndVelocity(spec, base, duty, dir, safeDur, rig);
-  const contactsOf = (
-    foot: GaitFootRole,
-    footWindows: readonly FootLockWindow[],
-    anchor: string | undefined,
-  ) =>
-    base.avian || spec.feet[foot] === null
-      ? []
-      : touchdownTimes(footWindows, safeDur, loop).map((time) => ({
-          time,
-          foot,
-          anchor,
-        }));
-  const contacts = [
-    ...contactsOf('foot_l', leftW, spec.leftFootAnchor),
-    ...contactsOf('foot_r', rightW, spec.rightFootAnchor),
-  ].sort((a, b) => a.time - b.time);
-  assertGaitCueInputs(spec, contacts);
+  const contacts = base.avian
+    ? []
+    : spec.feet
+        .flatMap(({ limb, side, pair, anchor }) =>
+          touchdownTimes(windows[limb]!, safeDur, loop).map((time) => ({
+            time,
+            side,
+            foot: `${pair}:${side}`,
+            anchor,
+          })),
+        )
+        .sort((a, b) => a.time - b.time);
   const cues: CueEvent[] = contacts.map(({ time, foot, anchor }) => ({
     time,
     foot,
@@ -431,6 +419,8 @@ export const resolveGaitContactSchedule = (
 
   return {
     windows,
+    phases,
+    yawRate: ((spec.turn ?? 0) * Math.PI) / 180 / safeDur,
     contacts,
     cues,
     cycleDisplacement: kin.cycleDisplacement,
@@ -443,7 +433,7 @@ export const resolveGaitContactSchedule = (
   };
 };
 
-const evaluateLegacyFootOffset = (
+const evaluateHopFlightOffset = (
   phase: number,
   duty: number,
   stride: number,
@@ -756,8 +746,6 @@ const compileBipedGait = (
     ['arm_r', 'rotation'],
   ];
   const keyBufs: TransformKeyframe[][] = roleDefs.map(() => []);
-  const leftTargets: FootTargetSample[] = [];
-  const rightTargets: FootTargetSample[] = [];
 
   for (let i = 0; i <= steps; i += 1) {
     const u = i === steps && loop ? 0 : i / steps;
@@ -772,29 +760,86 @@ const compileBipedGait = (
       [0, 0, 0],
     ];
     for (let k = 0; k < vals.length; k += 1) keyBufs[k]!.push({ time: t, value: vals[k]!, curve });
-    leftTargets.push({ time: t, ...f.leftSample });
-    rightTargets.push({ time: t, ...f.rightSample });
   }
-
-  const left = gaitFootLimbId(spec, 'foot_l');
-  const right = gaitFootLimbId(spec, 'foot_r');
-  const footTargets: Record<string, readonly FootTargetSample[]> = {};
-  if (left !== null) footTargets[left] = leftTargets;
-  if (right !== null) footTargets[right] = rightTargets;
+  const left = bilateralLimb(spec, 'left');
   return {
     tracks: pushRoleTracks(spec, roleDefs, keyBufs),
     footContacts: schedule.windows,
-    footTargets,
-    evaluateFootOffset: (limbId, phase) => {
-      if (limbId === left) return evaluateBipedSide(params, loop, phase, -1, leftOff);
-      return limbId === right ? evaluateBipedSide(params, loop, phase, 1, rightOff) : undefined;
-    },
+    trajectory: (limb, phase) => ({
+      offset:
+        limb === left
+          ? evaluateBipedSide(params, loop, phase, -1, leftOff)
+          : evaluateBipedSide(params, loop, phase, 1, rightOff),
+    }),
     cues: schedule.cues,
     cycleDisplacement: schedule.cycleDisplacement,
     groundVelocity: schedule.groundVelocity,
     speed: schedule.speed,
     stride: schedule.stride,
     legScale: schedule.legScale,
+  };
+};
+
+// Constant body-frame twist. A planted paw is the inverse cycle transform
+// applied to its fixed mid-stance position, including the bind lever arm.
+const compileIndexed = (
+  spec: GaitSpec,
+  base: GaitPreset,
+  schedule: GaitContactSchedule,
+  duration: number,
+  steps: number,
+): GaitSynthesis => {
+  const {
+    duty,
+    legScale,
+    cycleDisplacement: [dx, , dz],
+  } = schedule;
+  const turn = schedule.yawRate * duration;
+  const trajectory: FootTrajectory = (limb, phase, [x, , z]) => {
+    const p = wrap01(phase - schedule.phases.get(limb)!);
+    const u = Math.max(0, (p - duty) / (1 - duty));
+    const t = duty / 2 - p + u * u * (3 - 2 * u);
+    return {
+      yaw: turn * t,
+      offset: travelPoint(
+        [x, Math.sin(Math.PI * u) ** 2 * (spec.lift ?? base.lift) * legScale, z],
+        [dx, 0, dz],
+        turn,
+        t,
+      ),
+    };
+  };
+  const keys: TransformKeyframe[][] = [[], [], []];
+  const bounce = (spec.bounce ?? base.bounce) * legScale;
+  for (let i = 0; i <= steps; i++) {
+    const a = TAU * (i / steps - (spec.phaseOffset ?? 0));
+    const twist = (spec.counterTwist ?? 0) * Math.sin(a);
+    const values: Vec3[] = [
+      [0, -legScale - bounce * Math.cos(2 * a - TAU * duty), 0],
+      [0, twist, Math.sin(a) * (spec.hipSway ?? 0)],
+      [spec.lean ?? 0, -twist, 0],
+    ];
+    values.forEach((value, j) =>
+      keys[j]!.push({
+        time: (duration * i) / steps,
+        value,
+        curve: { kind: 'linear' },
+      }),
+    );
+  }
+  return {
+    ...schedule,
+    tracks: pushRoleTracks(
+      spec,
+      [
+        ['pelvis', 'position'],
+        ['pelvis', 'rotation'],
+        ['torso', 'rotation'],
+      ],
+      keys,
+    ),
+    footContacts: schedule.windows,
+    trajectory,
   };
 };
 
@@ -810,6 +855,7 @@ export const compileGait = (
   const safeDur = Math.max(0.1, duration);
   const steps = Math.max(12, Math.round(safeDur * Math.max(12, fps)));
   const schedule = resolveGaitContactSchedule(spec, safeDur, loop, rig);
+  if (spec.kind === 'indexed') return compileIndexed(spec, base, schedule, safeDur, steps);
   if (isBipedTrajectory(spec.kind)) {
     return compileBipedGait(spec, base, schedule, safeDur, steps, loop, rig);
   }
@@ -836,8 +882,6 @@ export const compileGait = (
     ['arm_r', 'rotation'],
   ];
   const keyBufs: TransformKeyframe[][] = roleDefs.map(() => []);
-  const leftTargets: FootTargetSample[] = [];
-  const rightTargets: FootTargetSample[] = [];
   const { leftOff, rightOff } = resolveFootOffsets(spec, base);
   const swingScale = Math.min(48, p.stride * 3.4);
   const liftScale = Math.max(0.6, p.lift / 2.5);
@@ -856,8 +900,6 @@ export const compileGait = (
     const pelvisRoll = Math.sin(a) * p.hipSway;
     const legL = legAnglesDeg(leftPhase, swingScale, liftScale);
     const legR = legAnglesDeg(rightPhase, swingScale, liftScale);
-    const armPhaseL = p.quadruped ? wrap01(leftPhase + 0.35) : rightPhase;
-    const armPhaseR = p.quadruped ? wrap01(leftPhase + 0.85) : leftPhase;
     const vals: readonly Vec3[] = [
       [Math.sin(a) * (p.hipSway * 0.08), bounceY, 0],
       [-p.lean * 0.25, Math.cos(a) * (p.counterTwist * 0.45), pelvisRoll],
@@ -866,28 +908,22 @@ export const compileGait = (
       [legL[1], 0, 0],
       [legR[0], 0, 0],
       [legR[1], 0, 0],
-      p.avian ? [0, 0, Math.sin(a) * p.armSwing] : [Math.sin(TAU * armPhaseL) * p.armSwing, 0, 0],
-      p.avian ? [0, 0, -Math.sin(a) * p.armSwing] : [Math.sin(TAU * armPhaseR) * p.armSwing, 0, 0],
+      p.avian ? [0, 0, Math.sin(a) * p.armSwing] : [Math.sin(TAU * rightPhase) * p.armSwing, 0, 0],
+      p.avian ? [0, 0, -Math.sin(a) * p.armSwing] : [Math.sin(TAU * leftPhase) * p.armSwing, 0, 0],
     ];
     for (let k = 0; k < vals.length; k += 1) keyBufs[k]!.push({ time: t, value: vals[k]!, curve });
-    leftTargets.push({
-      time: t,
-      ...evaluateLegacyFootOffset(leftPhase, schedule.duty, p.stride, p.lift),
-    });
-    rightTargets.push({
-      time: t,
-      ...evaluateLegacyFootOffset(rightPhase, schedule.duty, p.stride, p.lift),
-    });
   }
-  const left = gaitFootLimbId(spec, 'foot_l');
-  const right = gaitFootLimbId(spec, 'foot_r');
-  const footTargets: Record<string, readonly FootTargetSample[]> = {};
-  if (left !== null) footTargets[left] = leftTargets;
-  if (right !== null) footTargets[right] = rightTargets;
+  const left = bilateralLimb(spec, 'left');
   return {
     tracks: pushRoleTracks(spec, roleDefs, keyBufs),
     footContacts: schedule.windows,
-    footTargets,
+    trajectory: (limb, phase) =>
+      evaluateHopFlightOffset(
+        phase - (limb === left ? leftOff : rightOff),
+        schedule.duty,
+        p.stride,
+        p.lift,
+      ),
     cues: schedule.cues,
     cycleDisplacement: [0, 0, 0],
     groundVelocity: [0, 0, 0],
