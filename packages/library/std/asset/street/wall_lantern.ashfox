@@ -14,16 +14,16 @@ model wall_lantern {
         cube cap { at = (-3u, 57u, 6u); size = (6u, 1u, 2u); surface = iron.foot; }
         cube plate { at = (-1.5u, 0u, 6u); size = (3u, 57u, 2u); surface = iron.back; }
         cube brace { at = (-1u, 50u, 1u); size = (2u, 4u, 5u); surface = iron.brace; }
-        cube arm { at = (-1u, 54u, -11u); size = (2u, 2u, 17u); surface = iron.arm; }
-        cube hook { at = (-1u, 50u, -9u); size = (2u, 4u, 2u); surface = iron.hook; }
+        cube arm { at = (-1u, 54u, -8u); size = (2u, 2u, 14u); surface = iron.arm; }
+        cube hook { at = (-1u, 50u, -6u); size = (2u, 4u, 2u); surface = iron.hook; }
       }
     }
   }
-  settings { density = 16; forward = north; profile = prop; }
+  settings { density = 16; forward = south; profile = prop; }
   skeleton = rigid.RigidRoot;
   use support : Carrier { rigging = rigid.RigidRig; iron = lamp.Mount; }
   use cage : lamp.Lantern {
-    offset = (0u, 40u, -8u);
+    offset = (0u, 40u, -5u);
     rigging = rigid.RigidRig; skin = lamp.LanternCage; glow = frame.Lamplight;
   }
 }

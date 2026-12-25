@@ -59,10 +59,10 @@ module edges {
     item blooming { use = garden.flowering_ivy; weight = 1; }
   }
 
-  export edge wall_lights {
-    at = [drop, wall_foot]; side = both; spacing = (14b, 18b);
+  export edge wall_lanterns {
+    at = [wall_foot]; side = both; spacing = (8b, 12b);
     order = even; attach = wall; from = foot; reach = (1b, 1b); clear = 1b;
-    item lamp { use = bracket; weight = 1; }
+    item lantern { use = bracket; weight = 1; }
   }
 
   export edge stair_lights {
@@ -80,7 +80,7 @@ module edges {
 
   export edge crowns {
     at = [verge]; side = alternate; spacing = (7b, 12b);
-    order = mixed; attach = ground; clear = 2b; over_walk = true;
+    order = mixed; attach = ground; clear = 2b;
     item oak { use = country.oak; weight = 2; }
     item park { use = garden.maple_park; weight = 2; }
     item birch { use = country.birch; weight = 3; }
@@ -103,7 +103,7 @@ module edges {
 
   export edge avenue {
     at = [verge]; side = both; spacing = (11b, 11b);
-    order = even; attach = ground; clear = 2b; over_walk = true;
+    order = even; attach = ground; clear = 2b;
     item avenue_tree { use = garden.street_tree; weight = 6; }
     item maple_autumn { use = garden.maple_autumn; weight = 1; }
     item pink { use = garden.sakura_graceful; weight = 1; }

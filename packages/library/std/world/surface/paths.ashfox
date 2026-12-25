@@ -98,7 +98,7 @@ module paths {
     junction = paving.worn_lane; crossing = paving.flags;
     stair = paving.warm_steps; bridge = paving.deck; threshold = paving.flags;
     verge { width = 1b; surface = land.meadow; }
-    edges = [edge.lane_lights, edge.stair_lights, edge.corner_lights, edge.wall_lights, edge.rails, edge.beds, edge.undergrowth];
+    edges = [edge.lane_lights, edge.stair_lights, edge.corner_lights, edge.wall_lanterns, edge.rails, edge.beds, edge.undergrowth];
     lot_edge = edge.trim;
     steps { landing = (2b, 4b); jag = 2b; bank = paving.retaining; }
     end { square = yard; size = (9b, 9b); }
@@ -112,7 +112,7 @@ module paths {
     stair = paving.brick_field; bridge = paving.deck; threshold = paving.flags;
     shoulder { width = 1b; surface = paving.flags; }
     verge { width = 1b; surface = land.meadow; }
-    edges = [edge.hill_lights, edge.avenue, edge.stair_lights, edge.corner_lights, edge.wall_lights, edge.rails, edge.vines, edge.beds];
+    edges = [edge.hill_lights, edge.avenue, edge.stair_lights, edge.corner_lights, edge.wall_lanterns, edge.rails, edge.vines, edge.beds];
     lot_edge = edge.trim;
     steps { landing = (2b, 4b); jag = 1b; bank = paving.retaining; }
     end { square = flower_square; size = (11b, 11b); }
