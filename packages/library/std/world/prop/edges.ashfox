@@ -3,7 +3,8 @@ module edges {
   import "std/world/prop/garden" as garden;
   import "std/world/prop/countryside" as country;
 
-  export prop hanging = "std/asset/furniture/ringed_lantern";
+  export prop bracket = "std/asset/street/wall_lantern";
+  export prop arm_post = "std/asset/street/arm_post";
   export prop light = "std/asset/street/modern_streetlight";
   export prop marker = "std/asset/street/modern_bollard";
   export prop board = "std/asset/notice_board";
@@ -58,10 +59,23 @@ module edges {
     item blooming { use = garden.flowering_ivy; weight = 1; }
   }
 
-  export edge pendants {
-    at = [verge, stair]; side = alternate; spacing = (12b, 19b);
-    order = even; attach = overhead; clear = 1b; over_walk = true;
-    item hanging { use = hanging; weight = 1; }
+  export edge wall_lights {
+    at = [drop, wall_foot]; side = both; spacing = (14b, 18b);
+    order = even; attach = wall; from = foot; reach = (1b, 1b); clear = 1b;
+    item lamp { use = bracket; weight = 1; }
+  }
+
+  export edge stair_lights {
+    at = [stair]; side = alternate; spacing = (14b, 18b);
+    order = even; attach = ground; clear = 1b;
+    item lamp { use = arm_post; weight = 1; }
+  }
+
+  // A corner is a single station, so use a share of corners rather than a run length.
+  export edge corner_lights {
+    at = [corner]; side = both; density = 0.0625;
+    order = even; attach = ground; clear = 1b;
+    item lamp { use = arm_post; weight = 1; }
   }
 
   export edge crowns {

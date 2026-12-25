@@ -5,7 +5,9 @@ module fixtures {
   export design VillageLanternFixture : world_fixture { asset = village_lantern;
     light = { colors = [#ffd28a]; radius = 15; intensity = 52; fixture = street_lamp; shadow = true; }; }
   export design WallLanternFixture : world_fixture { asset = wall_lantern;
-    light = { colors = [#ffd28a]; radius = 11; intensity = 38; height = 1.875; reach = 0.0625; fixture = door_lantern; shadow = true; }; }
+    light = { colors = [#ffd28a]; radius = 11; intensity = 38; height = 2.8125; reach = 0.5; fixture = door_lantern; shadow = true; }; }
+  export design ArmPostFixture : world_fixture { asset = arm_post;
+    light = { colors = [#ffd28a]; radius = 11; intensity = 38; height = 2.0625; reach = 0.5; fixture = street_lamp; shadow = true; }; }
   export design ModernStreetlightFixture : world_fixture { asset = modern_streetlight;
     light = { colors = [#eef4ff, #ffe6be]; radius = 14; intensity = 44; fixture = street_lamp; shadow = true; }; }
   export design ModernBollardFixture : world_fixture { asset = modern_bollard;
